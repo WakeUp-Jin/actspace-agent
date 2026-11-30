@@ -24,6 +24,13 @@
   },
   "dependencies": {},
   "devDependencies": {
+    "@actspace/boot": "workspace:*",
+    "@actspace/composition": "workspace:*",
+    "@actspace/cordis-adapter": "workspace:*",
+    "@actspace/harness-control": "workspace:*",
+    "@actspace/harness-repo": "workspace:*",
+    "@actspace/plugin-manager": "workspace:*",
+    "@actspace/tool-runtime": "workspace:*",
     "@types/node": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

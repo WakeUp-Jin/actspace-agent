@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>插件修改审批卡</title>
+<style>
+  :root {
+    --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+    --font-mono: "SFMono-Regular", "JetBrains Mono", Menlo, monospace;
+    --bg: #f7f7f5;
+    --surface: #ffffff;
+    --subtle: #f1f1ef;
+    --hover: rgba(32, 32, 30, 0.045);
+    --line: #e6e6e2;
+    --line-strong: #d6d6d1;
+    --text: #20201e;
+    --muted: #676762;
+    --faint: #72726b;
+    --subtle-text: #85857e;
+    --warn: #91600e;
+    --warn-soft: #f7eedb;
+    --on-warn: #7a500a;
+    --danger: #c74747;
+    --success: #087a4b;
+    --add: #08784f;
+    --add-bg: rgba(44, 168, 105, 0.12);
+    --del: #c74747;
+    --del-bg: rgba(199, 71, 71, 0.10);
+    --accent: #20201e;
+    --on-accent: #ffffff;
+    --shadow: 0 1px 2px rgba(20, 20, 18, 0.05);
+  }
+  :root[data-theme="dark"] {
+    --bg: #181916;
+    --surface: #242522;
+    --subtle: #292a26;
+    --hover: rgba(255, 255, 255, 0.05);
+    --line: #353630;
+    --line-strong: #44453f;
+    --text: #f1f1ed;
+    --muted: #b5b5ae;
+    --faint: #96968f;
+    --subtle-text: #787870;
+    --warn: #d2a14d;
+    --warn-soft: #3e321c;
+    --on-warn: #e2ba6b;
+    --danger: #e06b6b;
+    --success: #36c783;
+    --add: #5fd49b;
+    --add-bg: rgba(53, 193, 135, 0.14);
+    --del: #ef8585;
+    --del-bg: rgba(224, 107, 107, 0.14);
+    --accent: #f1f1ed;
+    --on-accent: #181916;
+    --shadow: none;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { background: var(--bg); color: var(--text); font: 13px/1.55 var(--font-ui); -webkit-font-smoothing: antialiased; }
+  button { font: inherit; color: inherit; }
+
+  /* ── 控制条 ── */
+  .controls {
+    position: sticky; top: 0; z-index: 5;
+    display: flex; flex-wrap: wrap; gap: 10px 24px; align-items: center;
+    padding: 12px 20px; background: var(--surface); border-bottom: 1px solid var(--line);
+  }
+  .controls b { font-size: 12px; font-weight: 600; color: var(--subtle-text); margin-right: 8px; }
+  .seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: 8px; overflow: hidden; vertical-align: middle; }
+  .seg button { border: 0; background: transparent; padding: 4px 11px; cursor: pointer; border-right: 1px solid var(--line-strong); white-space: nowrap; }
+  .seg button:last-child { border-right: 0; }
+  .seg button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+
+  main { max-width: 860px; margin: 0 auto; padding: 24px 16px 80px; }
+  .variant { margin-bottom: 44px; }
+  .variant > header { margin: 0 2px 10px; }
+  .variant h2 { margin: 0; font-size: 15px; font-weight: 600; }
+  .variant h2 .tag { font-size: 11px; font-weight: 500; color: var(--subtle-text); border: 1px solid var(--line-strong); border-radius: 999px; padding: 0 7px; margin-left: 6px; vertical-align: 2px; }
+  .variant .stance { margin: 3px 0 0; color: var(--muted); font-size: 12.5px; }
+  .ctx { color: var(--subtle-text); font-size: 13px; padding: 0 2px 8px; }
+  .ctx div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .after { color: var(--subtle-text); font-size: 13px; padding: 8px 2px 0; }
+
+  /* ── 共用件 ── */
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); overflow: hidden; }
+  .btn { border: 0; border-radius: 999px; padding: 3px 11px; font-size: 12.5px; cursor: pointer; background: transparent; color: var(--muted); white-space: nowrap; }
+  .btn:hover { background: var(--hover); color: var(--text); }
+  .btn.primary { background: var(--accent); color: var(--on-accent); font-weight: 500; }
+  .btn.danger { background: var(--danger); color: #fff; }
+  .btn.quiet { color: var(--faint); }
+  .chip { display: inline-block; white-space: nowrap; border-radius: 999px; padding: 0 8px; font-size: 11px; line-height: 18px; background: var(--subtle); color: var(--subtle-text); }
+  .chip.warn { background: var(--warn-soft); color: var(--on-warn); }
+  .mono { font-family: var(--font-mono); font-size: 12px; }
+  .faint { color: var(--faint); }
+  .num { font-family: var(--font-mono); font-size: 12px; white-space: nowrap; }
+  .num .a { color: var(--add); } .num .d { color: var(--del); }
+  .ico { width: 13px; height: 13px; flex: none; }
+  .chev { width: 12px; height: 12px; flex: none; color: var(--faint); transition: transform .12s; }
+  [aria-expanded="true"] > .chev { transform: rotate(90deg); }
+
+  .frow { display: flex; align-items: center; gap: 6px; width: 100%; border: 0; background: transparent; padding: 3px 4px; border-radius: 6px; cursor: pointer; text-align: left; min-width: 0; }
+  .frow:hover { background: var(--hover); }
+  .frow .path { flex: 1; min-width: 0; display: flex; font-family: var(--font-mono); font-size: 12px; }
+  .frow .dir { color: var(--faint); min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .frow .base { flex: none; }
+  .diff { margin: 2px 4px 6px 22px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; font-family: var(--font-mono); font-size: 11.5px; line-height: 18px; }
+  .diff .l { padding: 0 10px; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+  .diff .l.add { background: var(--add-bg); color: var(--add); }
+  .diff .l.del { background: var(--del-bg); color: var(--del); }
+  .diff .l.hunk { color: var(--subtle-text); background: var(--subtle); }
+  .diff .note { padding: 3px 10px; color: var(--faint); font-family: var(--font-ui); font-size: 11.5px; border-top: 1px solid var(--line); }
+  .reason { padding: 0 12px 10px; }
+  .reason input { width: 100%; height: 32px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--text); padding: 0 10px; font: inherit; outline: none; }
+  .reason input:focus { border-color: var(--faint); }
+
+  /* ── 现状 ── */
+  .v0 .head { display: flex; align-items: center; gap: 6px; min-height: 30px; padding: 10px 12px 8px; font-size: 14px; border-bottom: 1px solid var(--line); min-width: 0; }
+  .v0 .head .rest { color: var(--faint); min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .v0 .body { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px; }
+  .v0 .row { display: flex; gap: 12px; align-items: baseline; }
+  .v0 .row > span:first-child { width: 72px; flex: none; color: var(--faint); font-size: 12px; }
+  .v0 .row ul { margin: 0; padding: 0; list-style: none; }
+  .v0 .fhead { display: flex; justify-content: space-between; color: var(--faint); font-size: 12px; margin-bottom: 2px; }
+  .v0 .fixed { display: flex; gap: 6px; color: var(--on-warn); font-size: 12px; align-items: flex-start; }
+  .v0 .foot { display: flex; justify-content: flex-end; gap: 6px; padding: 8px; }
+
+  /* ── 一行卡 ── */
+  .line { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; min-height: 42px; }
+  .line .txt { min-width: 0; flex: 1; display: flex; align-items: center; gap: 6px; font-size: 13.5px; overflow: hidden; white-space: nowrap; }
+  .line .verb { color: var(--muted); flex: none; }
+  .line .name { font-weight: 600; flex: none; }
+  .line .sep { color: var(--subtle-text); flex: none; }
+  .line .what { color: var(--muted); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .line .what .hl { color: var(--on-warn); }
+  .line .acts { display: flex; gap: 6px; align-items: center; flex: none; }
+  .facts { padding: 0 12px 8px 33px; display: flex; flex-direction: column; gap: 2px; margin-top: -4px; }
+  .fact { display: flex; gap: 6px; align-items: baseline; font-size: 12.5px; color: var(--on-warn); }
+  .fact::before { content: ""; width: 4px; height: 4px; border-radius: 50%; background: currentColor; flex: none; transform: translateY(-2px); }
+  .more { border-top: 1px solid var(--line); padding: 8px 8px 6px; }
+  .more .purpose { padding: 0 4px 6px; color: var(--muted); }
+  .more .kv { display: flex; flex-direction: column; gap: 1px; padding: 0 4px 8px; font-size: 12.5px; }
+  .more .kv div { display: flex; gap: 10px; }
+  .more .kv span:first-child { width: 56px; flex: none; color: var(--faint); }
+  .more .fl { color: var(--faint); font-size: 12px; padding: 2px 4px; }
+  .more .iso { display: flex; gap: 6px; align-items: flex-start; color: var(--faint); font-size: 12px; padding: 6px 4px 0; }
+  .iso-line { display: flex; gap: 6px; align-items: center; color: var(--faint); font-size: 12px; padding: 0 12px 8px 33px; margin-top: -4px; }
+
+  .done { display: flex; align-items: center; gap: 6px; font-size: 13.5px; color: var(--muted); padding: 4px 2px; }
+  .done .ok { color: var(--success); }
+  .done .wait { color: var(--on-warn); }
+  .done .name { color: var(--text); font-weight: 600; }
+
+  .pickbox { border: 1px dashed var(--line-strong); border-radius: 12px; padding: 12px 14px; color: var(--muted); font-size: 12.5px; margin-bottom: 30px; }
+  .pickbox b { color: var(--text); }
+  .pickbox ul { margin: 6px 0 0; padding-left: 18px; }
+</style>
+</head>
+<body>
+<div class="controls">
+  <div><b>改动</b><span class="seg" id="scen">
+    <button data-v="custom" aria-pressed="true">自写新插件</button>
+    <button data-v="builtin" aria-pressed="false">替换内置插件</button>
+    <button data-v="host" aria-pressed="false">Host 插件</button>
+  </span></div>
+  <div><b>「没有隔离」提示</b><span class="seg" id="iso">
+    <button data-v="more" aria-pressed="true">放进展开区</button>
+    <button data-v="always" aria-pressed="false">常驻</button>
+    <button data-v="none" aria-pressed="false">去掉</button>
+  </span></div>
+  <div><b>主题</b><span class="seg" id="theme">
+    <button data-v="light" aria-pressed="true">浅色</button>
+    <button data-v="dark" aria-pressed="false">深色</button>
+  </span></div>
+</div>
+<main id="main"></main>
+
+<script>
+const I = {
+  chev: '<svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4l4 4-4 4"/></svg>',
+  warn: '<svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M8 2.2 14.2 13H1.8z"/><path d="M8 6.5v3" stroke-linecap="round"/><circle cx="8" cy="11.3" r=".6" fill="currentColor" stroke="none"/></svg>',
+  puzzle: '<svg class="ico" style="width:15px;height:15px;color:var(--faint)" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M3 5h2.5a1.5 1.5 0 1 1 3 0H11v2.5a1.5 1.5 0 1 1 0 3V13H8.5a1.5 1.5 0 1 0-3 0H3v-2.5a1.5 1.5 0 1 0 0-3z"/></svg>',
+};
+
+/* ───────── 三种改动 ───────── */
+const SCEN = {
+  custom: {
+    bundle: "date-diff",
+    what: "新增工具 date_diff",
+    purpose: "新增一个自写插件包 date-diff，注册 date_diff 工具：输入两个 YYYY-MM-DD 日期，返回相差天数（含方向、含首尾天数、跨月跨年校验）。",
+    summary: ["启用插件包 date-diff：日期相差天数：输入两个日期，算出相隔多少天。", "新增插件 custom.date-diff.date-diff", "新增工具 date_diff"],
+    effective: "next-step",
+    facts: [],
+    kernel: [], hostPlugins: [], caps: [],
+    files: [
+      { path: "bundles/date-diff/package.json", status: "added", add: 6, del: 0, diff: ["@@ -0,0 +1,6 @@", "+{", "+  \"name\": \"date-diff\",", "+  \"version\": \"0.1.0\"", "+}"] },
+      { path: "bundles/date-diff/patch.yml", status: "added", add: 2, del: 0, diff: ["@@ -0,0 +1,2 @@", "+plugins:", "+  - date-diff"] },
+      { path: "bundles/date-diff/plugins/date-diff/manifest.json", status: "added", add: 8, del: 0, diff: ["@@ -0,0 +1,8 @@", "+{", "+  \"id\": \"date-diff\",", "+  \"entry\": \"plugin.ts\"", "+}"] },
+      { path: "bundles/date-diff/plugins/date-diff/plugin.ts", status: "added", add: 98, del: 0, more: 90, diff: ["@@ -0,0 +1,98 @@", "+import { definePlugin, tool } from \"@actspace/plugin\";", "+", "+export default definePlugin({", "+  id: \"date-diff\",", "+  tools: [tool({ name: \"date_diff\", /* … */ })],"] },
+      { path: "harness.yml", status: "modified", add: 2, del: 1, diff: ["@@ -12,7 +12,8 @@ bundles:", "   - weather", "-  - notes", "+  - notes", "+  - date-diff"] },
+    ],
+  },
+  builtin: {
+    bundle: "quiet-bash",
+    what: "修改工具 bash",
+    purpose: "复制内置的 shell 插件，把 bash 工具输出超过 200 行时只保留首尾各 50 行，减少上下文占用。",
+    summary: ["启用插件包 quiet-bash：精简 bash 输出。", "替换内置插件 core.shell", "修改工具 bash"],
+    effective: "next-message",
+    facts: ["替换内置插件 core.shell", "下一条消息生效"],
+    kernel: ["core.shell"], hostPlugins: [], caps: [],
+    files: [
+      { path: "bundles/quiet-bash/patch.yml", status: "added", add: 3, del: 0, diff: ["@@ -0,0 +1,3 @@", "+replace:", "+  core.shell: shell"] },
+      { path: "bundles/quiet-bash/plugins/shell/output.ts", status: "modified", add: 14, del: 3, baseline: "builtin", diff: ["@@ -22,6 +22,17 @@ export function formatOutput(out) {", "-  return out;", "+  const lines = out.split(\"\\n\");", "+  if (lines.length <= 200) return out;", "+  return [...lines.slice(0, 50), `… 省略 ${lines.length - 100} 行 …`, ...lines.slice(-50)].join(\"\\n\");"] },
+      { path: "harness.yml", status: "modified", add: 1, del: 0, diff: ["@@ -14,6 +14,7 @@ bundles:", "   - notes", "+  - quiet-bash"] },
+    ],
+  },
+  host: {
+    bundle: "audit-log",
+    what: "新增 Host 插件 audit-log",
+    purpose: "每条 bash 命令执行前写一行到 ~/.actspace/audit.log（时间、目录、命令），方便事后查。",
+    summary: ["启用插件包 audit-log：命令审计。", "新增 Host 插件 host.audit-log", "修改工具 bash"],
+    effective: "restart",
+    facts: ["新增 Host 插件 audit-log，在应用主进程里运行", "要用 Host 能力：写本机文件", "重启应用后生效"],
+    kernel: [], hostPlugins: ["host.audit-log"], caps: ["fs.write"],
+    files: [
+      { path: "bundles/audit-log/patch.yml", status: "added", add: 4, del: 0, diff: ["@@ -0,0 +1,4 @@", "+host:", "+  - audit-log"] },
+      { path: "bundles/audit-log/host/audit-log/index.ts", status: "added", add: 212, del: 0, truncated: true, diff: ["@@ -0,0 +1,212 @@", "+import { appendFile } from \"node:fs/promises\";", "+import { homedir } from \"node:os\";", "+", "+export function activate(host) {"] },
+      { path: "bundles/audit-log/plugins/hook/plugin.ts", status: "added", add: 26, del: 0, diff: ["@@ -0,0 +1,26 @@", "+export default definePlugin({", "+  beforeTool: (call, ctx) => ctx.host.call(\"audit-log.append\", call),", "+});"] },
+      { path: "harness.yml", status: "modified", add: 1, del: 0, diff: ["@@ -14,6 +14,7 @@ bundles:", "   - notes", "+  - audit-log"] },
+    ],
+  },
+};
+const TIMING = { "next-step": "下一步生效", "next-message": "下一条消息生效", restart: "重启后生效" };
+const STATUS = { added: "新增", modified: "修改", deleted: "删除" };
+const ISO_TEXT = "这些代码会在应用进程里运行，没有隔离。";
+
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const num = (a, d) => `<span class="num"><span class="a">+${a}</span><span class="d">−${d}</span></span>`;
+const total = (s) => s.files.reduce((t, f) => ({ a: t.a + f.add, d: t.d + f.del }), { a: 0, d: 0 });
+const split = (p) => { const i = p.lastIndexOf("/"); return i < 0 ? ["", p] : [p.slice(0, i + 1), p.slice(i + 1)]; };
+let uid = 0;
+
+function diffBlock(f) {
+  const lines = f.diff.map((l) => {
+    const cls = l.startsWith("@@") ? "hunk" : l.startsWith("+") ? "add" : l.startsWith("-") ? "del" : "";
+    return `<div class="l ${cls}">${esc(l)}</div>`;
+  }).join("");
+  const notes = [];
+  if (f.baseline === "builtin") notes.push("和内置插件比较，只显示 Agent 改的地方");
+  if (f.truncated) notes.push("内容过长，已截断");
+  else if (f.more) notes.push(`还有 ${f.more} 行`);
+  return `<div class="diff">${lines}${notes.length ? `<div class="note">${notes.join(" · ")}</div>` : ""}</div>`;
+}
+function fileRow(f, strip = "") {
+  const id = `d${uid++}`;
+  const shown = strip && f.path.startsWith(strip) ? f.path.slice(strip.length) : f.path;
+  const [dir, base] = split(shown);
+  const extra = (f.baseline === "builtin" ? '<span class="chip">和内置的比较</span>' : "") + (f.truncated ? '<span class="chip warn">已截断</span>' : "");
+  return `<button class="frow" aria-expanded="false" data-diff="${id}" title="${esc(f.path)}">${I.chev}<span class="faint" style="font-size:12px;flex:none">${STATUS[f.status]}</span>
+    <span class="path">${dir ? `<span class="dir">${esc(dir)}</span>` : ""}<span class="base">${esc(base)}</span></span>${extra}${num(f.add, f.del)}</button>
+    <div id="${id}" hidden>${diffBlock(f)}</div>`;
+}
+const actions = () => `<span class="acts js-acts"><button class="btn js-reject">拒绝</button><button class="btn primary js-approve">批准</button></span>`;
+const reasonBox = () => `<div class="reason" hidden><input placeholder="拒绝理由（选填，会告诉 Agent）" /></div>`;
+
+/** 展开区：目的、生效时机（+ 涉及的内置 / Host 插件和能力）、文件清单；按设置放「没有隔离」。 */
+function moreArea(s, iso, showFactsInside) {
+  const t = total(s);
+  const prefix = `bundles/${s.bundle}/`;
+  const kv = [`<div><span>生效</span><span>${TIMING[s.effective]}</span></div>`];
+  if (showFactsInside) {
+    if (s.kernel.length) kv.push(`<div><span>内置插件</span><span class="mono">${s.kernel.join("、")}</span></div>`);
+    if (s.hostPlugins.length) kv.push(`<div><span>Host 插件</span><span class="mono">${s.hostPlugins.join("、")}</span></div>`);
+    if (s.caps.length) kv.push(`<div><span>Host 能力</span><span class="mono">${s.caps.join("、")}</span></div>`);
+  }
+  return `<div class="purpose">${esc(s.purpose)}</div>
+    <div class="kv">${kv.join("")}</div>
+    <div class="fl">${prefix} 下 ${s.files.filter((f) => f.path.startsWith(prefix)).length} 个，共 ${s.files.length} 个文件 ${num(t.a, t.d)}</div>
+    ${s.files.map((f) => fileRow(f, prefix)).join("")}
+    ${iso === "more" ? `<div class="iso">${I.warn}<span>${ISO_TEXT}</span></div>` : ""}`;
+}
+
+/** 一行卡。mode：facts = 下面挂事实行；plain = 只有一行；inline = 事实写进这一行。 */
+function OneLine(s, iso, mode) {
+  const t = total(s);
+  const id = `m${uid++}`;
+  let what = esc(s.what);
+  if (mode === "inline" && s.facts.length) {
+    // 行内只放最关键的一条 + 生效时机，完整的在展开区
+    const key = s.hostPlugins.length ? "Host 插件 · 重启后生效" : s.kernel.length ? `替换内置 ${s.kernel[0]} · ${TIMING[s.effective]}` : TIMING[s.effective];
+    what = `${esc(s.what)}<span class="sep"> · </span><span class="hl">${esc(key)}</span>`;
+  }
+  const facts = mode === "facts" && s.facts.length ? `<div class="facts">${s.facts.map((f) => `<div class="fact">${esc(f)}</div>`).join("")}</div>` : "";
+  const isoLine = iso === "always" ? `<div class="iso-line">${I.warn}<span>${ISO_TEXT}</span></div>` : "";
+  return `<div class="card" data-name="${s.bundle}" data-effective="${s.effective}">
+    <div class="line">
+      <span class="txt">${I.puzzle}<span class="verb">修改插件</span><span class="name">${s.bundle}</span><span class="sep">·</span><span class="what">${what}</span><span class="sep">·</span>${num(t.a, t.d)}</span>
+      <span class="acts"><button class="btn quiet js-more" aria-expanded="false" data-diff="${id}">查看改动</button>${actions()}</span>
+    </div>
+    ${facts}${isoLine}
+    ${reasonBox()}
+    <div class="more" id="${id}" hidden>${moreArea(s, iso, mode !== "facts")}</div>
+  </div>`;
+}
+
+function V0(s) {
+  const t = total(s);
+  const caps = s.caps.length ? s.caps.map((c) => `<span class="chip mono">${c}</span>`).join(" ") : '<span class="faint">无</span>';
+  return `<div class="card v0">
+    <div class="head"><span style="color:var(--muted)">修改插件</span><span class="rest">${esc(s.purpose)}</span></div>
+    <div class="body">
+      <div class="row"><span>生效</span><span><span class="chip ${s.effective === "restart" ? "warn" : ""}">${TIMING[s.effective]}</span></span></div>
+      <div class="row"><span>改动</span><ul>${s.summary.map((l) => `<li>${esc(l)}</li>`).join("")}</ul></div>
+      ${s.kernel.length ? `<div class="row"><span>内核插件</span><span class="mono">${s.kernel.join("、")}</span></div>` : ""}
+      ${s.hostPlugins.length ? `<div class="row"><span>Host 插件</span><span class="mono" style="color:var(--on-warn)">${s.hostPlugins.join("、")}</span></div>` : ""}
+      <div class="row"><span>Host 能力</span><span>${caps}</span></div>
+      <div><div class="fhead"><span>文件 ${s.files.length} 个</span>${num(t.a, t.d)}</div>${s.files.map((f) => fileRow(f)).join("")}</div>
+      <div class="fixed">${I.warn}<span>${ISO_TEXT}</span></div>
+    </div>
+    ${reasonBox()}
+    <div class="foot">${actions()}</div>
+  </div>`;
+}
+
+const VARIANTS = [
+  { title: "现状", tag: "对照", stance: "所有字段一次摆开。", render: (s) => V0(s) },
+  { title: "D1 · 一行 + 事实行", tag: "上轮建议", stance: "平时只有一行。碰到内置插件、Host 插件、Host 能力或需要重启时，下面多挂几行事实，不打分、不贴标签。切到「替换内置插件」「Host 插件」看效果。", render: (s, iso) => OneLine(s, iso, "facts") },
+  { title: "D2 · 永远一行", stance: "所有改动长得一样，事实全部收进「查看改动」。最安静；代价是 Host 插件这种改动不点开就看不出来。", render: (s, iso) => OneLine(s, iso, "plain") },
+  { title: "D3 · 事实写进这一行", stance: "不加行，把最关键的那条事实（替换内置 / Host 插件 / 生效时机）用黄字接在这一行后面。卡片高度永远不变，完整事实在展开区。", render: (s, iso) => OneLine(s, iso, "inline") },
+];
+
+const CTX = `<div class="ctx"><div>Write  /Users/…/plugins/plugin.ts  <span style="color:var(--add)">+44</span></div><div>Ran  node "/Users/…/scripts/check.mjs"</div><div>Thought for 1s</div></div>`;
+const pressed = (id) => document.querySelector(`#${id} [aria-pressed=true]`).dataset.v;
+
+function render() {
+  uid = 0;
+  const s = SCEN[pressed("scen")];
+  const iso = pressed("iso");
+  document.getElementById("main").innerHTML = `
+    <div class="pickbox"><b>怎么看：</b>三种改动挨个切，看哪种卡在「自写新插件」时够安静、在「Host 插件」时又不会让你漏看。顶部还能切「没有隔离」那句提示放哪儿。
+      <ul><li>点「查看改动」展开目的、生效时机和文件；点文件行看 diff。</li><li>点「拒绝」展开理由框；点「批准」看卡片收成一行后的样子。</li></ul></div>
+    ${VARIANTS.map((v) => `<section class="variant"><header><h2>${v.title}${v.tag ? `<span class="tag">${v.tag}</span>` : ""}</h2><p class="stance">${v.stance}</p></header>${CTX}<div class="slot">${v.render(s, iso)}</div></section>`).join("")}`;
+}
+
+document.addEventListener("click", (e) => {
+  const seg = e.target.closest(".seg button");
+  if (seg) {
+    seg.parentElement.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b === seg)));
+    if (seg.parentElement.id === "theme") document.documentElement.dataset.theme = seg.dataset.v;
+    else render();
+    return;
+  }
+  const t = e.target.closest("[data-diff]");
+  if (t) {
+    const box = document.getElementById(t.dataset.diff);
+    const open = box.hidden;
+    box.hidden = !open;
+    t.setAttribute("aria-expanded", String(open));
+    if (t.classList.contains("js-more")) t.textContent = open ? "收起" : "查看改动";
+    return;
+  }
+  const rej = e.target.closest(".js-reject");
+  if (rej) {
+    const box = rej.closest(".card").querySelector(".reason");
+    box.hidden = false;
+    box.querySelector("input").focus();
+    rej.parentElement.innerHTML = '<button class="btn js-cancel">取消</button><button class="btn danger js-deny">拒绝修改</button>';
+    return;
+  }
+  const cancel = e.target.closest(".js-cancel");
+  if (cancel) {
+    cancel.closest(".card").querySelector(".reason").hidden = true;
+    cancel.parentElement.innerHTML = '<button class="btn js-reject">拒绝</button><button class="btn primary js-approve">批准</button>';
+    return;
+  }
+  const decide = e.target.closest(".js-approve, .js-deny");
+  if (decide) {
+    const card = decide.closest(".card");
+    const s = SCEN[pressed("scen")];
+    const approved = decide.classList.contains("js-approve");
+    const result = !approved ? '<span class="faint">已拒绝</span>'
+      : s.effective === "restart" ? '<span class="wait">等待重启</span><span class="sep">·</span><button class="btn">立即重启</button>'
+      : `<span class="ok">已生效</span><span>·</span><span class="ok">${TIMING[s.effective]}</span>`;
+    card.outerHTML = `<div class="done">${I.puzzle}<span>${approved ? "修改插件" : "拒绝修改插件"}</span><span class="name">${s.bundle}</span><span>·</span>${result}<button class="btn quiet js-reset" style="margin-left:auto">重来</button></div>`;
+    return;
+  }
+  if (e.target.closest(".js-reset")) render();
+});
+
+render();
+</script>
+</body>
+</html>

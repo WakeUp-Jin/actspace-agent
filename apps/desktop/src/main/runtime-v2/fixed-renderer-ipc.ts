@@ -628,12 +628,13 @@ function registerFixedRendererHostCapabilities(options: FixedRendererIpcOptions,
         expiresAt: request.expiresAt,
         grantSuggestions: request.grantSuggestions,
         supportedLifetimes: request.supportedLifetimes,
+        ...(request.review ? { review: request.review } : {}),
       };
     }));
     const live = new Set(options.approvals.listPending(input.sessionId).map(request => request.id));
     return pending.filter(request => live.has(request.requestId));
   });
-  ipc.handle(contract.approvals.submit, (input) => options.approvals.decide(input.requestId, input.decision, input.decision === "session" ? input.suggestionId : undefined));
+  ipc.handle(contract.approvals.submit, (input) => options.approvals.decide(input.requestId, input.decision, input.decision === "session" ? input.suggestionId : undefined, input.decision === "deny" ? input.reason : undefined));
 
   if (options.browserBridge) registerBrowserBridgeIpc(options, ipc, options.browserBridge);
   else registerDisabledBrowserBridgeIpc(ipc);

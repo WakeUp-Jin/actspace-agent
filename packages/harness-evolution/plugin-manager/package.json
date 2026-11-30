@@ -32,12 +32,13 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@actspace/harness-control": "workspace:*",
-    "@actspace/harness-hmr": "workspace:*",
-    "@actspace/official-skills": "workspace:*",
-    "@actspace/cordis-adapter": "workspace:*",
-    "@actspace/tool-runtime": "workspace:*",
+    "@actspace/boot": "workspace:*",
     "@actspace/bundle": "workspace:*",
+    "@actspace/cordis-adapter": "workspace:*",
+    "@actspace/harness-control": "workspace:*",
+    "@actspace/harness-repo": "workspace:*",
+    "@actspace/shared": "workspace:*",
+    "@actspace/tool-runtime": "workspace:*",
     "typescript": "catalog:"
   },
   "devDependencies": {

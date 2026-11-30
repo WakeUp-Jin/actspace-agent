@@ -6,6 +6,7 @@ const { bootDesktopRuntime } = vi.hoisted(() => ({ bootDesktopRuntime: vi.fn() }
 vi.mock("../runtime-v2/desktop-host-adapter", () => ({ bootDesktopRuntime }));
 import { PendingApprovalRegistry } from "../approval-registry";
 import { DesktopRuntimeRegistry, type DesktopRuntimeRegistryOptions } from "../runtime-v2/runtime-registry";
+import { builtinLaunchModule } from "./fixtures/launch-module";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -45,7 +46,7 @@ describe("Browser Runtime restart admission", () => {
       context: { get: (name: string) => name === "desktop.app" ? app : name === "english-learning" ? learning : name === "tools.browser" ? { available: bridgeReady, registrations: [1], definitions: [1] } : undefined },
       getState: () => ({ state: "ready", runtimeInstanceId: "test" }), shutdown,
     } }));
-    const registry = new DesktopRuntimeRegistry({ roots: { dataRoot, workspaceRoot: join(dataRoot, "workspace"), defaultWorkspaceRoot: join(dataRoot, "workspace") }, ...(omitBrowser ? {} : { browser }), approvals, loadModule: async () => ({}) } as unknown as DesktopRuntimeRegistryOptions);
+    const registry = new DesktopRuntimeRegistry({ roots: { dataRoot, workspaceRoot: join(dataRoot, "workspace"), defaultWorkspaceRoot: join(dataRoot, "workspace") }, ...(omitBrowser ? {} : { browser }), approvals, loadModule: async () => builtinLaunchModule() } as unknown as DesktopRuntimeRegistryOptions);
     registries.push(registry);
     await registry.boot();
     return { registry, app, browser, approvals, learning, shutdown, connect: () => { bridgeReady = true; } };

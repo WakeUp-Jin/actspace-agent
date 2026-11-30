@@ -86,9 +86,13 @@ export function scopeContext(context: CordisContext, key: ScopeKey, ownerDispose
   const tagged = context.extend?.({ [scopeTag]: key }) ?? context;
   if (ownerDisposer === undefined || typeof tagged.on !== "function") return tagged;
 
-  const wrapRegistration = (method: "on" | "once") => (...args: readonly unknown[]): unknown => {
+  // A plain function, not an arrow: Cordis binds `on` to the context it is read from, and the
+  // listener belongs to that context's fiber (removed when that plugin unloads). Reading it from
+  // `tagged` itself would hand every plugin's listeners to the fiber that created this context.
+  const wrapRegistration = (method: "on" | "once") => function (this: unknown, ...args: readonly unknown[]): unknown {
     if (!scopeActiveOf(key)) throw new Error("Scope is already disposed.");
-    const register = tagged[method] as ((...values: readonly unknown[]) => unknown);
+    const caller = this !== null && typeof this === "object" ? this : tagged;
+    const register = Reflect.get(tagged, method, caller) as ((...values: readonly unknown[]) => unknown);
     const remove = register(...args);
     if (typeof remove !== "function") return remove;
     let active = true;

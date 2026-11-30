@@ -1,0 +1,6 @@
+{
+  "name": "tool-bundle",
+  "version": "0.1.0",
+  "description": "模板：一个注册了一个工具的插件包。复制成 bundles/<你的包名>/ 后改名字和内容。",
+  "type": "module"
+}

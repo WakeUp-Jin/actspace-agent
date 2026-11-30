@@ -1,41 +1,42 @@
 ---
-description: "Harness 的演进：候选的选择与授权、不重启的热替换、评估、运行时统计，以及帮 Agent 编写和安装插件的工具。"
+description: "Harness 的演进：Host 级的选择与授权、评估、运行时统计，以及让 Agent 新增、修改、删除插件的仓库、检查构建、工具和 SDK。"
 kind: "package-group"
 ---
 
 # harness-evolution
 
-Harness 是每个会话里装配好的一组会话插件。这里的包让它能被安全地替换：`harness-control` 管固定产物的选择和授权，`harness-hmr` 在会话之间提交替换，`harness-evaluation` 在沙箱里评估候选，`harness-stats` 记录插件的运行时使用情况（给「Harness 统计」页和自进化用），`plugin-manager` 是给 Agent 用的插件开发工具。授权始终由 Host 掌握，没有 Agent 能自己启用候选的入口。
+Harness 是装配好的一组会话插件，所有会话共用 `main` 这一份。这里的包让它能被安全地修改：`harness-repo` 是 Agent 改插件用的 git 仓库和共享契约，`plugin-manager` 把修改流程（开始、检查、审批、构建、应用、合并）接成四个工具，`harness-control` 管固定产物的选择、授权和应用，`harness-evaluation` 在沙箱里评估候选，`harness-stats` 记录插件的运行时使用情况（给「Harness 统计」页和自进化用）。授权始终由 Host 掌握：一次修改只有用户批准后才会应用，没有 Agent 能自己启用候选的入口。
 
 ## 包
 
 | 包 | 角色 | 类别 | 默认 | 职责 |
 | --- | --- | --- | --- | --- |
-| `harness-control` | 库 | 不在默认组合 | — | Host 级固定 Harness 选择服务：准备候选、独立授权、持久启用、恢复与回退；Agent 运行时直接调用，提供 `harness.control` |
-| `harness-hmr` | 库 | 不在默认组合 | — | 会话级提交协调：把会话绑定到新的 Harness 选择，不启动、停止或恢复 Run；Agent 运行时直接调用，提供 `harness.hmr` |
+| `harness-control` | 库 | 不在默认组合 | — | Host 级固定 Harness 选择服务：准备候选、独立授权、持久启用、就地应用与整体替换、恢复；Agent 运行时直接调用，提供 `harness.control` |
+| `harness-repo` | 库 | 库 | — | 自写插件底座的共享契约（生效时机、失败、插件包、修改记录、提交结果）和插件包文件（`package.json`、`patch.yml`、`manifest.json`、`harness.yml`）的校验，错误带文件和行号；用 `yaml` 解析 |
 | `harness-evaluation` | 库 | 不在默认组合 | — | 在评估沙箱里用 CLI 跑候选 Harness，返回结果文件；提供 `harness.evaluation`，评估候选时单独装配 |
 | `harness-stats` | 库 | 库 | — | Host 级运行时统计：通过挂载层观察口记录服务调用、监听、依赖与插件加载，按小时写入 `<dataRoot>/harness-stats/YYYY-MM.jsonl`；`core/runtime` 启动时直接创建，`ACTSPACE_HARNESS_STATS=0` 关闭 |
-| `plugin-manager` | 工具 | 会话 | 开 | `plugin_manager`、`harness_inspect`：帮 Agent 编写、构建和安装插件；提供 `tools.plugin-manager` |
+| `plugin-manager` | 工具 | 会话 | 开 | `harness_inspect`、`plugin_edit_start`、`plugin_edit_submit`、`plugin_edit_discard`：Agent 查看和修改插件；`PluginEdits` 是 Host 一侧的修改流程（检查、构建、审批后应用并合并、重启恢复）；提供 `tools.plugin-manager` |
+| `plugin-sdk` | 库 | 库 | — | 自写插件用的 SDK：只转发现有包的服务键和类型（工具、工具钩子、循环钩子、通知、上下文来源、服务），没有模块级状态 |
 
 ## 包之间怎么连
 
 ```
-会话 Harness 里：plugin-manager 插件（两个工具的代理）
-                        │ actspace.host.agent 的 evolution
-Host 里：agent-runtime 持有 PluginManager ──→ harness-control（准备 / 授权 / 启用）
-                        └──────────────────→ harness-hmr（把会话绑定到新选择）──→ harness-control
+会话 Harness 里：plugin-manager 插件（四个工具）
+                        │ actspace.host.agent 的 pluginEdits 端口
+Host 里：agent-runtime 懒打开 PluginEdits ──→ harness-repo（仓库、worktree、检查、合并）
+                        └──────────────────→ harness-control（applyInPlace / applySwap）
 harness-evaluation ──→ harness-control ，并 inject `sandbox`
 ```
 
-- `core/runtime` 的 `agent-runtime` 创建 `HarnessControl`、`HarnessHmr`、`PluginManager`，并提供 `harness.control`、`harness.hmr`、`harness.plugin-manager`；`harness-control`、`harness-hmr` 自己的插件入口只在需要独立装配时使用。
-- `plugin-manager` 插件是每个 Harness 里的代理：inject `tools.runtime`、`actspace.host.agent`，注册两个工具，调用转给 Host 的 `evolution`；Host 能力 `process`；授权通过 `PluginManager` 的 `authorize` 选项回到 Host。包依赖 `harness-control`、`harness-hmr`、`official-skills`（官方的插件开发 Skill）和 `bundle`。
+- `core/runtime` 的 `agent-runtime` 创建 `HarnessControl`，提供 `harness.control`；`PluginEdits` 在第一次用到时才打开（`pluginEdits()`），审批通过 `evolution-approval.ts` 的 `requestPluginEdit` 回到 Host；`harness-control` 自己的插件入口只在需要独立装配时使用。
+- `plugin-manager` 插件是每个 Harness 里的代理：inject `tools.runtime`、`actspace.host.agent`，注册四个工具，调用转给 Host 的 `pluginEdits` 端口；Host 能力 `process`。包依赖 `harness-control`、`harness-repo`、`boot`、`bundle`。
 - `harness-evaluation` inject `sandbox`，可选 inject Host 端口 `actspace.host.harness-evaluation`（没有时服务仍加载并报告不可用）。
 - `harness-stats` 只依赖 `cordis-adapter`（`HarnessMountObserver`）和 `shared`；`core/runtime` 的 `boot.ts` 创建 `HarnessStats`，把 `observeMount` 经 `actspace.host.agent` 交给 `harness-control`，每次挂载 Harness 时包装插件 ctx。Harness 插件拿不到它，自进化也改不到它。
-- `harness-control` 依赖 `boot`（Harness 组合生命周期）、`composition`、`bundle`、`session-persistence-jsonl`；`harness-hmr` 依赖 `harness-control` 和 `boot`。
+- `harness-control` 依赖 `boot`（Harness 组合生命周期）、`composition`、`bundle`、`session-persistence-jsonl`。
 
 ## 入口与测试
 
-- `harness-control/src/service.ts`、`authorization.ts`、`selection-store.ts`；`harness-hmr/src/service.ts`；`harness-evaluation/src/service.ts`；`plugin-manager/src/service.ts`、`build.ts`。包 README 见 [harness-control](harness-control/README.md)。
+- `harness-control/src/service.ts`、`authorization.ts`、`selection-store.ts`；`harness-evaluation/src/service.ts`；`plugin-manager/src/edits.ts`（修改流程）、`tools.ts`（四个工具）、`build.ts`（检查和构建）。包 README 见 [harness-control](harness-control/README.md)。
 - 测试在各包 `src/test/`：`pnpm --filter @actspace/harness-control test`，其他包同理。
 
 ## 怎么扩展

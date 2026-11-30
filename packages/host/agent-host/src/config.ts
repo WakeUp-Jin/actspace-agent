@@ -9,6 +9,8 @@ export interface HostConfig {
   workspaces: { id: string; name: string; path: string }[];
   providers: { id: string; type: "openai-completions" | "openai-responses" | "anthropic-messages"; baseUrl: string; keyEnv: string; models: string[] }[];
   defaultModel: string;
+  /** The master switch for self-written plugin bundles (settings `tools.customPluginsDisabled` on the desktop): when true the Host starts the built-in Harness only. */
+  customPluginsDisabled?: boolean;
 }
 function keys(value: unknown, allowed: readonly string[]): asserts value is Record<string, unknown> {
   if (!isRecord(value) || Object.keys(value).some(key => !allowed.includes(key))) throw new Error("Invalid Host configuration fields");
@@ -21,7 +23,7 @@ function identifier(value: unknown): string {
 }
 export async function readHostConfig(file: string, env: NodeJS.ProcessEnv = process.env): Promise<HostConfig> {
   const raw: unknown = JSON.parse(await readFile(file, "utf8"));
-  keys(raw, ["schemaVersion", "dataRoot", "listen", "tls", "allowedOrigins", "webRoot", "workspaces", "providers", "defaultModel"]);
+  keys(raw, ["schemaVersion", "dataRoot", "listen", "tls", "allowedOrigins", "webRoot", "workspaces", "providers", "defaultModel", "customPluginsDisabled"]);
   if (raw.schemaVersion !== 1) throw new Error("Unsupported Host configuration version");
   keys(raw.listen, ["address", "port"]);
   const address = string(raw.listen.address), port = raw.listen.port;
@@ -58,6 +60,7 @@ export async function readHostConfig(file: string, env: NodeJS.ProcessEnv = proc
     return { id: identifier(item.id), type: item.type as HostConfig["providers"][number]["type"], baseUrl, keyEnv, models };
   });
   if (new Set(providers.map(p => p.id)).size !== providers.length) throw new Error("Duplicate provider id");
+  if (raw.customPluginsDisabled !== undefined && typeof raw.customPluginsDisabled !== "boolean") throw new Error("customPluginsDisabled must be true or false");
   const defaultModel = string(raw.defaultModel);
   if (!providers.some(p => p.models.some(m => `${p.id}/${m}` === defaultModel))) throw new Error("defaultModel must reference a configured provider/model");
   const dataRoot = resolve(base, string(raw.dataRoot));
@@ -66,5 +69,5 @@ export async function readHostConfig(file: string, env: NodeJS.ProcessEnv = proc
     try { const info = await stat(parent); if (!info.isDirectory()) throw new Error("Host data path is not a directory"); await access(parent, constants.W_OK | constants.X_OK); break; }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT" || dirname(parent) === parent) throw error; parent = dirname(parent); }
   }
-  return { schemaVersion: 1, dataRoot: resolve(base, string(raw.dataRoot)), listen: { address, port }, ...(tls ? { tls } : {}), allowedOrigins: raw.allowedOrigins as string[], ...(webRoot ? { webRoot } : {}), workspaces, providers, defaultModel };
+  return { schemaVersion: 1, dataRoot: resolve(base, string(raw.dataRoot)), listen: { address, port }, ...(tls ? { tls } : {}), allowedOrigins: raw.allowedOrigins as string[], ...(webRoot ? { webRoot } : {}), workspaces, providers, defaultModel, ...(raw.customPluginsDisabled ? { customPluginsDisabled: true } : {}) };
 }

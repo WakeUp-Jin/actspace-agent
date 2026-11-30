@@ -85,9 +85,6 @@
       "path": "./../../harness-evolution/harness-control/tsconfig.build.json"
     },
     {
-      "path": "./../../harness-evolution/harness-hmr/tsconfig.build.json"
-    },
-    {
       "path": "./../../harness-evolution/harness-stats/tsconfig.build.json"
     },
     {
@@ -104,6 +101,9 @@
     },
     {
       "path": "./../../harness-evolution/plugin-manager/tsconfig.build.json"
+    },
+    {
+      "path": "./../../harness-evolution/plugin-sdk/tsconfig.build.json"
     },
     {
       "path": "./../../context/prompt/tsconfig.build.json"

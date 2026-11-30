@@ -1,0 +1,39 @@
+# 系统说明（`context-system`）
+
+什么时候读：想知道这个内置插件做什么、提供和依赖哪些服务、谁依赖它、改它何时生效时。
+
+<!-- 由 scripts/generate-actspace-docs.mjs 生成，勿手改；改源码或清单后运行 `pnpm generate:actspace-docs`。 -->
+
+把 ActSpace 的基本说明放进上下文
+
+| 项 | 值 |
+| --- | --- |
+| 条目 id | `context-system`（`patch.yml` 里 `target` 写这个） |
+| 分组 | 内核 |
+| 装载位置 | harness |
+| 插件 id | `actspace.context-system` |
+| 版本 | 0.1.0 |
+| 源码 | `packages/context/context-system`（包 `@actspace/context-system`） |
+| 作用范围 | session |
+| 默认开启 | 是 |
+| 用户可停用 | 否 |
+
+## 提供的服务
+
+- `context.source.system`
+
+## 依赖的服务
+
+- `context.assembly`（必需）
+
+## 注册的工具
+
+没有。
+
+## 谁依赖它
+
+没有别的插件依赖它提供的服务。
+
+## 改动何时生效
+
+替换或停用这个插件：下一条消息生效（换一份 Harness）。原因：内核插件。

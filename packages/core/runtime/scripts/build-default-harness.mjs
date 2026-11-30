@@ -14,7 +14,7 @@ import { join } from "node:path";
 // - each tool plugin (`isHarnessToolPlugin`): a self-contained `plugins/<entry>/plugin.js`,
 //   published under its own manifest so a Harness patch can replace that plugin alone.
 // Tool plugins only reach the kernel through services, so bundling them separately duplicates
-// nothing that relies on module identity (no shared `instanceof` classes, symbols or weak maps).
+// nothing that relies on module identity; `pnpm check:plugin-identity` (scripts/check-plugin-identity.mjs) enforces that.
 // A plugin names a kernel service by importing its definition (`TOOL_RUNTIME_SERVICE`, `LLM_SERVICE`, ...).
 // That import must not carry the implementation along: the owning package keeps its definitions in a
 // `service-keys.ts` that only type-imports the implementation and declares `"sideEffects": false`.
@@ -24,7 +24,7 @@ const outdir = join(root, "dist/default-harness");
 const harness = PLUGIN_CATALOG.filter(entry => entry.loaders.includes("harness"));
 const kernel = harness.filter(entry => !isHarnessToolPlugin(entry));
 const plugins = harness.filter(isHarnessToolPlugin);
-const external = ["@actspace/cordis-adapter", "@actspace/scope", "@actspace/shared", "@actspace/shared/*", "@actspace/session-journal", "@actspace/session-persistence", "@actspace/session-projection"];
+const external = ["@actspace/cordis-adapter", "@actspace/scope", "@actspace/shared", "@actspace/shared/*", "@actspace/session-journal", "@actspace/session-persistence", "@actspace/session-projection", "undici"];
 const common = { absWorkingDir: root, bundle: true, format: "esm", platform: "node", target: "node22", external, metafile: true, write: true };
 const relativeOutputs = (result, prefix) => Object.keys(result.metafile.outputs).map(path => path.slice(prefix.length)).sort();
 

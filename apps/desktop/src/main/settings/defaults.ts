@@ -115,6 +115,7 @@ export function defaultSettingsV4Metadata(): SettingsV4Metadata {
       deepseekFetchEnabled: false,
       deepseekDeepSearchEnabled: false,
       deepseekDocumentEnabled: false,
+      customPluginsDisabled: false,
       searchProviders: Object.fromEntries(SEARCH_PROVIDER_IDS.map((id) => [id, { enabled: id !== "deepseek" }])),
     },
     subagents: { routes: {} },

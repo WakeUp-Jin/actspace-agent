@@ -114,15 +114,16 @@ it("restores the approval card after a remote observation resets an existing run
 });
 
 for (const tool of [
-  { name: "list_directory", preview: { kind: "directory_list" as const, path: "/outside/templates", displayText: "Listed templates" } },
-  { name: "plugin_manager", preview: { kind: "generic" as const, title: "plugin_manager", content: "Prepare candidate" } },
+  { name: "list_directory", allow: "允许", preview: { kind: "directory_list" as const, path: "/outside/templates", displayText: "Listed templates" } },
+  // 插件修改有自己的审批卡，按钮叫「批准」。
+  { name: "plugin_edit_submit", allow: "批准", preview: { kind: "generic" as const, title: "plugin_edit_submit", content: "Prepare candidate" } },
 ]) {
   it(`restores an actionable approval for ${tool.name} after reload`, async () => {
     const f = fixture(false, tool);
-    await userEvent.click(await screen.findByRole("button", { name: "允许" }));
+    await userEvent.click(await screen.findByRole("button", { name: tool.allow }));
     expect(f.decide).toHaveBeenCalledWith({ requestId: "live-approval", decision: "once" });
     f.clear();
     f.emit({ type: "agent_run_finished" });
-    await waitFor(() => expect(screen.queryByRole("button", { name: "允许" })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("button", { name: tool.allow })).not.toBeInTheDocument());
   });
 }

@@ -8,7 +8,7 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import { ChevronRight } from "lucide-react";
-import type { PluginListItem, SettingsV4Tools } from "@actspace/shared";
+import type { PluginBuiltinMark, PluginListItem, SettingsV4Tools } from "@actspace/shared";
 import { BrowserConnectPanel } from "./BrowserConnectPanel";
 import { EnglishLearningCapability } from "./EnglishLearningCapability";
 import { PythonRuntimePanel } from "./PythonRuntimePanel";
@@ -18,6 +18,7 @@ import { Button } from "../ui/Button";
 import { pluginsApi } from "../../api/plugins";
 import { settingsApi } from "../../api/settings";
 import { PLUGIN_SETTINGS } from "./plugin-settings";
+import { PluginBundlesGroup, usePluginBundles } from "./PluginBundlesGroup";
 
 const GROUPS = [
   { scope: "global", title: "全局插件", description: "ActSpace 启动时加载，所有会话共用。" },
@@ -59,8 +60,10 @@ function PluginSettingsPanel({ item, pending, onChange }: { item: PluginListItem
   );
 }
 
-function PluginRow({ item, pending, onToggle, onSettingsChange, onConfigureSpeech }: {
+function PluginRow({ item, mark, pending, onToggle, onSettingsChange, onConfigureSpeech }: {
   item: PluginListItem;
+  /** 自写插件包对这个内置插件做了什么：替换了它，或把它停用了。 */
+  mark?: PluginBuiltinMark;
   pending: boolean;
   onToggle: (item: PluginListItem, next: boolean) => void;
   onSettingsChange: (item: PluginListItem, patch: Partial<SettingsV4Tools>) => void;
@@ -78,6 +81,8 @@ function PluginRow({ item, pending, onToggle, onSettingsChange, onConfigureSpeec
           </div>
           <p className="mt-px text-act-xs text-text-faint">{item.description}</p>
           {item.unavailableReason ? <p className="mt-px text-act-xs text-on-warning">不可用：{item.unavailableReason}</p> : null}
+          {mark?.replacedBy ? <p className="mt-px text-act-xs text-text-faint">已被 {mark.replacedBy} 替换</p> : null}
+          {mark?.disabledBy ? <p className="mt-px text-act-xs text-text-faint">已被 {mark.disabledBy} 停用</p> : null}
         </div>
         {item.canDisable ? (
           <>
@@ -106,6 +111,7 @@ export function PluginsSection({ query = "", onConfigureSpeech }: { query?: stri
   const [message, setMessage] = useState<string | null>(null);
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [open, setOpen] = useState<Record<string, boolean>>({});
+  const bundles = usePluginBundles();
 
   const load = useCallback(async () => {
     try {
@@ -138,6 +144,9 @@ export function PluginsSection({ query = "", onConfigureSpeech }: { query?: stri
   const toggle = (item: PluginListItem, next: boolean) => saveTools(item, { plugins: { [item.id]: next } }, "保存失败，请重试。开关状态未更改。");
   const changeSettings = (item: PluginListItem, patch: Partial<SettingsV4Tools>) => saveTools(item, patch, "保存失败，请重试。设置未更改。");
 
+  const marks = new Map((bundles.state?.builtinMarks ?? []).map((mark) => [mark.id, mark]));
+  const titleOf = (id: string) => items?.find((item) => item.id === id)?.title ?? id;
+
   const needle = query.trim().toLowerCase();
   const visible = (items ?? []).filter((item) => !needle || `${item.title} ${item.description} ${item.directory} ${item.id}`.toLowerCase().includes(needle));
 
@@ -152,10 +161,11 @@ export function PluginsSection({ query = "", onConfigureSpeech }: { query?: stri
         </div>
       ) : items === null ? (
         <p role="status" className="py-8 text-act-sm text-text-faint">加载插件中…</p>
-      ) : visible.length === 0 ? (
+      ) : visible.length === 0 && !(bundles.state?.bundles ?? []).some((bundle) => bundle.name.toLowerCase().includes(needle)) ? (
         <p className="py-10 text-center text-act-sm text-text-faint">没有找到匹配的插件。</p>
       ) : (
         <div className="flex flex-col gap-[26px]">
+          <PluginBundlesGroup resource={bundles} query={query} titleOf={titleOf} />
           {GROUPS.map((group) => {
             const list = visible.filter((item) => item.scope === group.scope);
             if (list.length === 0) return null;
@@ -163,7 +173,7 @@ export function PluginsSection({ query = "", onConfigureSpeech }: { query?: stri
             const builtin = list.filter((item) => !item.canDisable);
             const expanded = needle !== "" || open[group.scope] === true;
             const renderRow = (item: PluginListItem) => (
-              <PluginRow key={item.id} item={item} pending={pendingId === item.id} onToggle={(row, next) => void toggle(row, next)} onSettingsChange={(row, patch) => void changeSettings(row, patch)} onConfigureSpeech={onConfigureSpeech} />
+              <PluginRow key={item.id} item={item} mark={marks.get(item.id)} pending={pendingId === item.id} onToggle={(row, next) => void toggle(row, next)} onSettingsChange={(row, patch) => void changeSettings(row, patch)} onConfigureSpeech={onConfigureSpeech} />
             );
             return (
               <section key={group.scope} aria-label={group.title} className="flex flex-col gap-2">

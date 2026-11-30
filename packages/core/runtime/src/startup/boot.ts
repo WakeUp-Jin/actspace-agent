@@ -34,6 +34,9 @@ import { RuntimeStateController } from "./runtime-state.js";
 import { settleWithinDeadline } from "./shutdown.js";
 
 import { createContextHost } from "../harness/context-host.js";
+import { runtimeInstallation } from "../harness/plugin-paths.js";
+import { createPluginEditsPort } from "../harness/plugin-edits-host.js";
+import { PluginEditRoots } from "@actspace/plugin-manager";
 
 let runtimeClaimed = false;
 
@@ -57,6 +60,13 @@ export type BootRuntimeOptions = {
   readonly hostServices?: RuntimeHostServices;
   /** Boot this Harness selection instead of the built-in one; the data root must hold no selection history. */
   readonly pinnedHarness?: import("../harness/agent-host-port.js").PinnedHarness;
+  /** The launcher's choice (`@actspace/boot` `prepareLaunch`). Ignored with `pinnedHarness`. */
+  readonly launch?: import("../harness/agent-host-port.js").LaunchSelection;
+  /**
+   * The Host side of the launcher's selection (`loadHostSelection`): Host rows it replaces load from its artifacts,
+   * which boot verifies again first. Absent: every Host row is the built-in one.
+   */
+  readonly hostSelection?: import("../profiles/composition.js").HostSelection;
   /**
    * Session plugin Entry ids the Host switched off; they join `disabledHarnessEntries` even when their Host capabilities are present.
    * Absent: the Host has no plugin switches and every plugin that is off by default stays off.
@@ -133,6 +143,8 @@ async function bootDshClaimedRuntime(options: BootRuntimeOptions): Promise<Boote
   let runtimeContext: CordisContext | undefined;
   // Host-owned recorder: it outlives every Harness mount, so switching versions keeps its counts. ACTSPACE_HARNESS_STATS=0 creates nothing.
   const harnessStats = options.harnessStats !== false && harnessStatsEnabled() ? new HarnessStats({ dataRoot: options.dataRoot }) : undefined;
+  // Directories the plugin edit flow opens to the Agent; each Harness generation copies them into its file access checks.
+  const pluginEditRoots = new PluginEditRoots();
   const providedHostServices = Object.freeze({
     ...hostServices.services,
     "actspace.host.subagents": createSubagentHost(() => {
@@ -154,23 +166,20 @@ async function bootDshClaimedRuntime(options: BootRuntimeOptions): Promise<Boote
     // Hosts without a model list still publish the port, so subagent tools see an empty list rather than a missing service.
     [MODELS_HOST_PORT_ID]: hostServices.services[MODELS_HOST_PORT_ID] ?? EMPTY_MODELS_HOST_PORT,
     [AGENT_RUNTIME_HOST_PORT_ID]: Object.freeze({
+      installation: runtimeInstallation(),
       disabledHarnessEntries: [...toolTransportPatches(composition).filter(row => row.disabled).map(row => row.id), ...harnessEntriesMissingHostCapabilities(options.host.capabilityCeiling), ...(options.disabledPlugins ?? harnessEntriesOffByDefault())],
       authorizeHarness: options.authorizeHarness,
       ...(options.pluginConfig ? { harnessEntryConfig: options.pluginConfig } : {}),
       ...(harnessStats ? { observeHarnessMount: harnessStats.observeMount } : {}),
-      ...(options.pinnedHarness ? { pinnedHarness: options.pinnedHarness } : {}),
-      evolution: {
-        inspect: (context: import("@actspace/tool-runtime").ToolExecutionContext) => {
+      ...(options.pinnedHarness ? { pinnedHarness: options.pinnedHarness } : options.launch ? { launch: options.launch } : {}),
+      ...(options.pinnedHarness ? {} : {
+        pluginEditRoots,
+        pluginEdits: createPluginEditsPort(pluginEditRoots, () => {
           const runtime = getService(runtimeContext, AGENT_RUNTIME_SERVICE);
-          if (!runtime?.evolution) throw new Error("Evolution service is not ready");
-          return runtime.evolution.inspect(context);
-        },
-        execute: (args: Readonly<Record<string, unknown>>, context: import("@actspace/tool-runtime").ToolExecutionContext) => {
-          const runtime = getService(runtimeContext, AGENT_RUNTIME_SERVICE);
-          if (!runtime?.evolution) throw new Error("Evolution service is not ready");
-          return runtime.evolution.execute(args, context);
-        },
-      },
+          if (!runtime) throw new Error("Agent runtime is not ready");
+          return runtime.pluginEdits();
+        }),
+      }),
       onHarnessDiagnostic: (error: unknown) => diagnostics.record({ severity: "error", source: "boot", code: "HARNESS_RECOVERY_BLOCKED", message: error instanceof Error ? error.message : String(error) }),
       onSandboxStatus: (status: import("@actspace/sandbox").SandboxStatus | undefined) => diagnostics.record(sandboxStatusDiagnostic(status)),
       host: options.host,
@@ -193,7 +202,8 @@ async function bootDshClaimedRuntime(options: BootRuntimeOptions): Promise<Boote
     const boot = await bootDshCordis({
       configPath: options.cordis!.configPath!,
       composition,
-      transportPatches: hostTransportPatches(composition),
+      transportPatches: hostTransportPatches(composition, options.hostSelection),
+      artifacts: options.hostSelection?.artifacts ?? [],
       createRoot: options.cordis?.createRoot,
 
       requiredServices: ["actspace.runtime", "session.journal", "session.runtime", "llm.service", "core.agent", "agent.registry", "agent.service", "agent.runtime"],

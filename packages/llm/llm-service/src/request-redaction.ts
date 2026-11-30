@@ -1,5 +1,5 @@
 import type { LlmCredential } from "./credential-port.js";
-import { LlmRuntimeError, type LlmFailure } from "./failure.js";
+import { isLlmRuntimeError, LlmRuntimeError, type LlmFailure } from "./failure.js";
 import { redactLlmText } from "./redaction.js";
 import type { LlmStreamSource } from "./stream.js";
 
@@ -45,7 +45,7 @@ export function createRequestRedactor(credential?: LlmCredential) {
     ...(value.providerMessage === undefined ? {} : { providerMessage: text(value.providerMessage) }),
   });
   const error = (value: unknown): LlmRuntimeError => new LlmRuntimeError(
-    value instanceof LlmRuntimeError ? failure(value.failure) : {
+    isLlmRuntimeError(value) ? failure(value.failure) : {
       kind: "unknown", message: text(value instanceof Error ? value.message : String(value)), retryable: false, attempt: 1,
     },
   ); // Deliberately omit cause, raw stack, headers, and arbitrary provider properties.

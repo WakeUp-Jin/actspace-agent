@@ -131,8 +131,7 @@ esac
 node "${repo_root}/scripts/python-runtime/prepare.mjs" --target "${python_runtime_target}" --output "${deploy_dir}/${python_runtime_relative}"
 
 phase "prune deploy dir"
-find "${deploy_dir}" -type d -name test -prune -exec rm -rf {} +
-find "${deploy_dir}" \( -name "*.map" -o -name "*.d.ts" -o -name "*.d.mts" \) -type f -delete
+bash "${repo_root}/scripts/prune-deploy-dir.sh" "${deploy_dir}"
 if [[ ! -d "${electron_runtime_dir}" ]]; then
   # Since Electron 42 the npm package no longer downloads the binary in postinstall; requiring it
   # from the desktop package fetches the runtime for this platform on demand.

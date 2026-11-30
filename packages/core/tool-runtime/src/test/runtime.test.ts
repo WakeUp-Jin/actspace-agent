@@ -1,4 +1,5 @@
 import { getEventListeners } from "node:events";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,6 +10,7 @@ import type { ToolDefinition } from "../definition.js";
 import type { ToolBodyResult, ToolCapabilitySet } from "../executor.js";
 import type { ToolJournalPort, ToolPreparedEnvironment } from "../prepared-execution.js";
 import type { ToolExecutionResult } from "../result.js";
+import { isToolDefinitionDrift } from "../registry.js";
 import { ToolRuntime } from "../runtime.js";
 import { materializeToolArguments } from "../argument-validator.js";
 
@@ -311,6 +313,14 @@ describe("Tool Runtime execution contract", () => {
     });
     const [result] = await runtime.executeBatch([call("relative", { value: "src/index.ts" })], environment([]));
     expect(result).toMatchObject({ status: "completed" });
+  });
+
+  it("fails a call whose executor returns a malformed result and says what is wrong", async () => {
+    const runtime = new ToolRuntime();
+    runtime.register({ definition: definition(), executor: { concurrencySafe: true, async execute() { return { ok: true, output: { probed: true } } as never; } } });
+    const [result] = await runtime.executeBatch([call("malformed")], environment([]));
+    expect(result).toMatchObject({ status: "failed", failure: { code: "TOOL_EXECUTION_FAILED", message: expect.stringContaining('returned an invalid result: status is undefined. Expected { status: "completed" | "failed"') } });
+    expect(result?.modelOutput[0]).toMatchObject({ type: "text", text: expect.stringContaining("invalid result") });
   });
 
   it("asks before admitting a resource outside the workspace", async () => {
@@ -642,6 +652,30 @@ describe("Tool Runtime execution contract", () => {
     unsafe.register({ definition: definition({ concurrency: "declared-safe" }), executor: { async execute() { return success(); } } });
     const [result] = await unsafe.executeBatch([call("unsafe")], environment([]));
     expect(result).toMatchObject({ status: "denied", failure: { code: "CAPABILITY_DENIED" } });
+  });
+
+  it("refuses a changed definition under the same definitionVersion, even after the first registration is gone, and says so recognisably", async () => {
+    const runtime = new ToolRuntime();
+    const executor = { async execute() { return success(); } };
+    runtime.register({ definition: definition(), executor }).beginDrain();
+    const attempt = () => runtime.register({ definition: definition({ description: "Read a value, differently" }), executor });
+    expect(attempt).toThrow("two definition digests");
+    try { attempt(); } catch (error) { expect(isToolDefinitionDrift((error as Error).message)).toBe(true); }
+    expect(isToolDefinitionDrift("Duplicate tool name read.")).toBe(false);
+    runtime.register({ definition: definition({ description: "Read a value, differently", definitionVersion: 2 }), executor });
+  });
+
+  it("lists the digest it accepted per name@definitionVersion, also for tools that are gone", () => {
+    const runtime = new ToolRuntime();
+    const executor = { async execute() { return success(); } };
+    const handle = runtime.register({ definition: definition(), executor });
+    const digest = handle.registration.definition.definitionDigest;
+    handle.beginDrain();
+    const digests = runtime.registry.definitionDigests();
+    expect(digests.get(`${handle.registration.definition.name}@1`)).toBe(digest);
+    runtime.register({ definition: definition({ definitionVersion: 2, description: "Read, v2" }), executor });
+    expect(runtime.registry.definitionDigests().size).toBe(2);
+    expect(digests.size).toBe(1);
   });
 
   it("admits only flat provider-safe names and captures by name directly", async () => {

@@ -36,3 +36,13 @@ export class SessionDurabilityFailure extends SessionError {
     this.name = "SessionDurabilityFailure";
   }
 }
+
+/**
+ * Recognizes a `SessionError` (or `SessionDurabilityFailure`) by shape, not class identity: a copied
+ * plugin bundles its own copy of the class, so `instanceof` fails across copies.
+ */
+export function isSessionError(value: unknown): value is SessionError {
+  if (value === null || typeof value !== "object") return false;
+  const { name, code } = value as { readonly name?: unknown; readonly code?: unknown };
+  return (name === "SessionError" || name === "SessionDurabilityFailure") && typeof code === "string";
+}

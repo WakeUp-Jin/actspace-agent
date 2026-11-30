@@ -221,6 +221,8 @@ async function bootRuntime(roots: AppDataRoots): Promise<void> {
   speechPlayback = speech;
   runtimeRegistry = new DesktopRuntimeRegistry({
     speech,
+    // 「停用所有自定义插件」: read once here, like the plugin switches; a change takes effect on the next start.
+    customPluginsDisabled: settingsService.getV4().settings.tools.customPluginsDisabled === true,
     disabledPlugins: disabledPluginIds(startupSwitches),
     pluginConfig: startupPluginSettings,
     roots,
@@ -238,7 +240,16 @@ async function bootRuntime(roots: AppDataRoots): Promise<void> {
     getMainWindow,
     listSessions: async () => runtimeRegistry?.listSessions() ?? [],
   }).dispose;
-  await runtimeRegistry.boot();
+  // The plugin list and the restart channel work without a runtime: a start that failed can still be inspected and retried.
+  disposePluginsIpc = registerPluginsIpc({
+    getMainWindow, catalog: runtimeModule.PLUGIN_CATALOG, startupSwitches, startupPluginSettings, settings: settingsService,
+    getPluginEdits: () => runtimeRegistry?.pluginEdits() ?? Promise.resolve(undefined),
+    offlineInspector: ({ customDisabled }) => runtimeModule.createOfflinePluginInspector({ dataRoot: roots.dataRoot, customDisabled, appVersion: app.getVersion() }),
+    startupCustomDisabled: settingsService.getV4().settings.tools.customPluginsDisabled === true,
+    relaunch: () => { app.relaunch(); app.quit(); } });
+  // A failed start (every level, down to builtin) is rethrown at the end, after the remaining IPC is registered.
+  let bootFailure: { error: unknown } | undefined;
+  try { await runtimeRegistry.boot(); } catch (error) { bootFailure = { error }; }
   const syncBrowser = async () => {
     if (!browserBridgeService || !runtimeRegistry || shuttingDown) return;
     const status = await browserBridgeService.getStatus();
@@ -277,7 +288,6 @@ async function bootRuntime(roots: AppDataRoots): Promise<void> {
   disposeEnglishLearningIpc = englishLearningEnabled
     ? registerEnglishLearningIpc({ registry: runtimeRegistry, settings: settingsService, getMainWindow: getMainWindowOrNull })
     : registerDisabledEnglishLearningIpc({ getMainWindow: getMainWindowOrNull });
-  disposePluginsIpc = registerPluginsIpc({ getMainWindow, catalog: runtimeModule.PLUGIN_CATALOG, startupSwitches, startupPluginSettings, settings: settingsService });
   disposePythonRuntimeIpc = registerPythonRuntimeIpc({ getMainWindow, service: pythonRuntimeService });
   remoteHosts = new RemoteHostRegistry(roots.dataRoot);
   await remoteHosts.open();
@@ -298,6 +308,7 @@ async function bootRuntime(roots: AppDataRoots): Promise<void> {
     getMainWindow,
     log: (message, details) => void logMain(message, details),
   });
+  if (bootFailure) throw bootFailure.error;
 }
 
 app.whenReady().then(async () => {

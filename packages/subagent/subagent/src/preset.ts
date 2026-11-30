@@ -5,7 +5,7 @@ export const EXPLORE_TOOL_NAMES = Object.freeze(["read_file", "list_directory", 
 /** Every subagent can message its parent. */
 export const SUBAGENT_COORDINATION_TOOL_NAMES = Object.freeze(["send_message"]);
 /** Tools a subagent never runs: delegation (depth is 1), main-only management, background tasks, plugin development. */
-const BLOCKED = new Set(["agent", "agent_fork", "agent_codex", "agent_claude_code", "list_subagent_models", "present", "plugin_manager", "harness_inspect"]);
+const BLOCKED = new Set(["agent", "agent_fork", "agent_codex", "agent_claude_code", "list_subagent_models", "present", "harness_inspect", "plugin_edit_start", "plugin_edit_submit", "plugin_edit_discard"]);
 
 export function isSubagentBlockedTool(name: string): boolean { return BLOCKED.has(name) || name.startsWith("task_"); }
 

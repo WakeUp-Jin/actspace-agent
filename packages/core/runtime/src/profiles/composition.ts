@@ -1,14 +1,19 @@
 import type { RuntimeHostDescriptor } from "@actspace/shared/runtime-v2";
-import { composeRuntime, type ResolvedComposition } from "@actspace/composition";
-import type { Bundle, Patch, Profile } from "@actspace/bundle";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { applyPatch, artifactEntryResolver, composeRuntime, type ResolvedComposition } from "@actspace/composition";
+import type { Bundle, CompositionEntry, Patch, Profile } from "@actspace/bundle";
 import { entryId, pluginId, serviceId } from "@actspace/cordis-adapter";
-import type { PluginManifest } from "@actspace/cordis-adapter";
+import type { CordisTransportPatch, PluginArtifact, PluginManifest } from "@actspace/cordis-adapter";
 import { manifest as agentServiceManifest } from "@actspace/agent-service/manifest";
 import { manifest as hostManifest } from "@actspace/agent-host/manifest";
 import { manifest as headlessManifest } from "@actspace/headless/manifest";
 import { BASE_BUNDLE } from "./base.bundle.js";
 import { KERNEL_BUNDLE } from "./kernel.bundle.js";
 import { PLUGIN_CATALOG, pluginCatalogEntry } from "../plugin-catalog.js";
+
+/** The Host side of a launcher selection: its `hostPatch` (targets are catalog ids) and the verified artifacts it names. */
+export type HostSelection = { readonly patch: Patch; readonly artifacts: readonly PluginArtifact[] };
 
 export const RUNTIME_PROFILE_IDS = Object.freeze({
   headless: "actspace.headless",
@@ -64,17 +69,68 @@ export function toolTransportPatches(composition: ResolvedComposition) {
     return { id: item.id, disabled: !entry?.enabled || entry.state === "skipped" };
   });
 }
-/**
- * Host (Cordis) loader rows whose composition entry is disabled or skipped, as startup-only Include overrides.
- * This is what makes an `invocationPatch` `disable` (for example the english-learning switch) stop the loader
- * from mounting the plugin; the composition alone only records the decision.
- */
-export function hostTransportPatches(composition: ResolvedComposition) {
-  return PLUGIN_CATALOG.filter(item => item.loaders.includes("host")).flatMap(item => {
-    const entry = composition.entries.find(entry => entry.pluginId === item.manifest.pluginId && entry.entryId === item.manifest.behaviors[0]?.entryId);
-    return entry !== undefined && (!entry.enabled || entry.state === "skipped") ? [{ id: item.id, disabled: true }] : [];
-  });
+/** Loader row id of a Host entry that a selection artifact replaced; the built-in row stays in `cordis.yml`, switched off. */
+export function customLoaderRowId(catalogId: string): string { return `custom-${catalogId}`; }
+
+/** Host entry ids of the plugin catalog (loader `host`): the rows of `cordis.yml`, and the ids a selection's `hostPatch` targets. */
+export function hostCatalogIds(): readonly string[] {
+  return PLUGIN_CATALOG.filter(item => item.loaders.includes("host")).map(item => item.id);
 }
+
+/**
+ * The Host loader table (one entry per `cordis.yml` row, keyed by catalog id) with a selection's `hostPatch` applied.
+ * Most Host rows are not entries of the Profile composition (the Composer only describes the Bundles it admits), so
+ * the patch applies here, to the rows the loader actually mounts. Only `replace`, `disable`, `remove` and
+ * `replace-config` apply: a new Host plugin is not inserted by a patch.
+ */
+export function hostLoaderTable(selection?: HostSelection): readonly CompositionEntry[] {
+  const table: CompositionEntry[] = PLUGIN_CATALOG.filter(item => item.loaders.includes("host")).map(item => {
+    const behavior = item.manifest.behaviors[0];
+    return {
+      entryId: item.id, pluginId: item.manifest.pluginId, pluginVersion: item.manifest.version, module: item.module,
+      required: behavior?.required ?? true, enabled: true, config: {}, requiredCapabilities: [...(behavior?.host.required ?? [])], optionalCapabilities: [...(behavior?.host.optional ?? [])],
+      provides: [...(behavior?.provides ?? [])], injects: [...(behavior?.injects ?? [])], frontendRequired: false, provenance: item.manifest.source.reference, state: "candidate",
+    };
+  });
+  if (selection === undefined) return table;
+  const ids = hostCatalogIds();
+  for (const operation of selection.patch.operations) {
+    if (operation.kind === "insert") throw new Error(`Host patch operation ${operation.id} inserts "${operation.entry.entryId}"; Host rows can be replaced, switched off or reconfigured, not inserted. New plugins go into the Harness.`);
+    if (!ids.includes(operation.target)) throw new Error(`Host patch operation ${operation.id} targets "${operation.target}", which is not a Host entry. Host entries: ${ids.join(", ")}.`);
+  }
+  return applyPatch(table, selection.patch, artifactEntryResolver(selection.artifacts)).entries;
+}
+
+/**
+ * Startup-only Include overrides for the Host (Cordis) loader:
+ * - a row whose Profile composition entry is disabled or skipped is switched off. This is what makes an
+ *   `invocationPatch` `disable` (for example the english-learning switch) stop the loader from mounting the plugin;
+ *   the composition alone only records the decision.
+ * - a row the selection's `hostPatch` switched off or removed is switched off.
+ * - a row the selection replaced is switched off, and a row `custom-<id>` that loads the artifact's module by `file:`
+ *   URL is inserted, with the artifact manifest's injects. `bootDshCordis` checks the URL against the selection's
+ *   artifacts again, and verifies them, before loading.
+ */
+export function hostTransportPatches(composition: ResolvedComposition, selection?: HostSelection): CordisTransportPatch[] {
+  const table = new Map(hostLoaderTable(selection).map(entry => [entry.entryId, entry]));
+  const byId = new Map((selection?.artifacts ?? []).map(artifact => [artifact.artifactId, artifact]));
+  const disabled: CordisTransportPatch[] = [];
+  const inserted: { id: string; name: string; inject: string[] }[] = [];
+  for (const item of PLUGIN_CATALOG.filter(item => item.loaders.includes("host"))) {
+    const composed = composition.entries.find(entry => entry.pluginId === item.manifest.pluginId && entry.entryId === item.manifest.behaviors[0]?.entryId);
+    const switchedOff = composed !== undefined && (!composed.enabled || composed.state === "skipped");
+    const row = table.get(item.id);
+    const replaced = row?.artifactId !== undefined;
+    if (switchedOff || row === undefined || !row.enabled || replaced) disabled.push({ id: item.id, disabled: true });
+    if (switchedOff || row === undefined || !row.enabled || !replaced) continue;
+    const artifact = byId.get(row.artifactId!);
+    if (artifact === undefined) throw new Error(`Host entry ${item.id} is replaced by artifact ${row.artifactId}, but that artifact was not loaded for this startup.`);
+    if (!row.module.startsWith("./")) throw new Error(`Host entry ${item.id}: artifact ${row.artifactId} module "${row.module}" must be a ./ path inside the artifact.`);
+    inserted.push({ id: customLoaderRowId(item.id), name: pathToFileURL(join(artifact.root, row.module.slice(2))).href, inject: [...row.injects] });
+  }
+  return inserted.length === 0 ? disabled : [...disabled, { insert: inserted }];
+}
+
 // Admit the pure Context codecs on the Host; behavior lives only in the Harness.
 const contextManifest = pluginCatalogEntry("context-engine")!.manifest;
 const contextCodecManifest: PluginManifest = Object.freeze({ ...contextManifest, behaviors: [], contributions: { services: [], events: contextManifest.contributions.events, contributions: [] } });

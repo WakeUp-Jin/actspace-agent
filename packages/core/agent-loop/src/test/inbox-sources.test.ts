@@ -1,3 +1,4 @@
+import { describe, expect, it } from "vitest";
 import { createCoreCodecRegistry, createSessionHeader } from "@actspace/session-journal";
 import { SessionHandle } from "@actspace/session-persistence";
 import { MainAgentInbox } from "@actspace/agent";

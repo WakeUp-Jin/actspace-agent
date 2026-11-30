@@ -22,12 +22,16 @@ export type DesktopRuntimeApprovalRequest = {
   readonly createdAt: number;
   readonly grantSuggestions?: readonly import("@actspace/shared/runtime-v2").GrantSuggestion[];
   readonly supportedLifetimes?: readonly import("@actspace/shared/runtime-v2").GrantLifetime[];
+  /** A plugin edit submit carries what the user reviews; other approvals have none. */
+  readonly review?: import("@actspace/shared/runtime-v2").PluginEditReview;
 };
 
 export type DesktopRuntimeApprovalDecision = {
   readonly requestId: string;
   readonly decision: "once" | "session" | "deny" | "timeout" | "abort";
   readonly suggestionId?: string;
+  /** What the user wrote when denying (plugin edit); handed back to the Agent. */
+  readonly reason?: string;
   readonly decidedAt: number;
 };
 

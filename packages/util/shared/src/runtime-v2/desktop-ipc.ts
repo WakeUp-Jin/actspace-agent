@@ -5,6 +5,10 @@ export type RuntimeDesktopStatus = {
   readonly ready: boolean;
   readonly runtimeInstanceId: string | null;
   readonly error: string | null;
+  /** Which version of the custom plugins this start loaded (`pending`, `approved`, `last-good`, `builtin`); null before a start. */
+  readonly level: "pending" | "approved" | "last-good" | "builtin" | null;
+  /** Host start failures of this start that made it fall back a level, oldest first. */
+  readonly fallbacks: readonly { readonly at: string; readonly commit?: string; readonly message: string; readonly pluginId?: string }[];
 };
 export type RuntimeDesktopSnapshot = {
   readonly kind: "desktop-runtime-snapshot";
@@ -31,7 +35,8 @@ export type RuntimeAttachmentRef = {
   readonly textContent?: string;
 };
 export type RuntimeApprovalDecisionInput =
-  | { readonly requestId: string; readonly hostId?: string; readonly decision: "once" | "deny" }
+  | { readonly requestId: string; readonly hostId?: string; readonly decision: "once" }
+  | { readonly requestId: string; readonly hostId?: string; readonly decision: "deny"; readonly reason?: string }
   | { readonly requestId: string; readonly hostId?: string; readonly decision: "session"; readonly suggestionId: string };
 export type RuntimeDesktopLiveEnvelope = {
   readonly event: RuntimeLiveEvent;

@@ -7,6 +7,7 @@ vi.mock("../runtime-v2/desktop-host-adapter", () => ({ bootDesktopRuntime }));
 import type { RuntimeStreamEvent } from "@actspace/shared";
 import { PendingApprovalRegistry } from "../approval-registry";
 import { DesktopRuntimeRegistry, type DesktopRuntimeRegistryOptions } from "../runtime-v2/runtime-registry";
+import { builtinLaunchModule } from "./fixtures/launch-module";
 
 // 规范 agent-spec-live-assistant-stream §5：主进程持有当前运行的实时底稿，实时帧带 revision，读底稿前先冲掉攒着的帧。
 
@@ -33,7 +34,7 @@ describe("desktop registry live output", () => {
         getState: () => ({ state: "ready", runtimeInstanceId: "test" }), shutdown: vi.fn(async () => {}),
       } };
     });
-    const registry = new DesktopRuntimeRegistry({ roots: { dataRoot, workspaceRoot: join(dataRoot, "w"), defaultWorkspaceRoot: join(dataRoot, "w") }, approvals: new PendingApprovalRegistry(), loadModule: async () => ({}) } as unknown as DesktopRuntimeRegistryOptions);
+    const registry = new DesktopRuntimeRegistry({ roots: { dataRoot, workspaceRoot: join(dataRoot, "w"), defaultWorkspaceRoot: join(dataRoot, "w") }, approvals: new PendingApprovalRegistry(), loadModule: async () => builtinLaunchModule() } as unknown as DesktopRuntimeRegistryOptions);
     cleanups.push(async () => { await registry.dispose(); await rm(dataRoot, { recursive: true, force: true }); });
     await registry.boot();
     const frames: RuntimeStreamEvent[] = [];

@@ -47,6 +47,8 @@ export type DesktopRuntimeBootOptions = {
   }) => void;
   readonly onRuntimeLive?: (update: import("@actspace/runtime").AgentLoopLiveEvent) => void;
   readonly disposeCordis?: () => Promise<void>;
+  /** This start's level and the Host side of its selection (`launchWithFallback`); absent: the built-in Harness and Host. */
+  readonly launch?: import("@actspace/runtime").LaunchAttempt;
   /** Optional forensic/legacy plugin config; default boot never reads plugins.json. */
 };
 
@@ -160,6 +162,7 @@ export async function bootDesktopRuntime(options: DesktopRuntimeBootOptions) {
       ...(options.pluginConfig ? { pluginConfig: options.pluginConfig } : {}),
       cordis: { configPath: options.module.runtimeCordisConfigPath(), admission: await options.module.inspectCordisAdmission() },
       disposeCordis: options.disposeCordis,
+      ...(options.launch ? { launch: options.launch.launch, ...(options.launch.hostSelection ? { hostSelection: options.launch.hostSelection } : {}) } : {}),
       onLiveEvent: options.onRuntimeLive,
       rendererAllowlist: DESKTOP_RENDERER_ALLOWLIST,
     });

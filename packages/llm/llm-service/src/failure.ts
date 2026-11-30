@@ -13,7 +13,18 @@ export type LlmFailure = {
 };
 
 export class LlmRuntimeError extends Error {
-  constructor(readonly failure: LlmFailure, cause?: unknown) { super(failure.message, { cause }); this.name = "LlmRuntimeError"; }
+  override readonly name = "LlmRuntimeError" as const;
+  constructor(readonly failure: LlmFailure, cause?: unknown) { super(failure.message, { cause }); }
+}
+
+/**
+ * Recognizes an `LlmRuntimeError` by shape, not class identity: a copied plugin carries its own copy of
+ * the class, so `instanceof` fails across copies.
+ */
+export function isLlmRuntimeError(value: unknown): value is LlmRuntimeError {
+  if (value === null || typeof value !== "object") return false;
+  const { name, failure } = value as { readonly name?: unknown; readonly failure?: unknown };
+  return name === "LlmRuntimeError" && failure !== null && typeof failure === "object";
 }
 
 export function retryAfterMsFromUnknown(error: unknown): number | undefined {

@@ -29,6 +29,7 @@ import { PermissionModeControl } from "./workbench/PermissionModeControl";
 import { LEFT_MAX_WIDTH, LEFT_MIN_WIDTH, MAIN_MIN_WIDTH, RIGHT_MIN_WIDTH, usePanelLayout } from "./workbench/use-panel-layout";
 import { useSessionHistory } from "./workbench/use-session-history";
 import { SPACE_DEMO_ENABLED } from "./space/space-demo-enabled";
+import { PluginFallbackToast } from "./PluginFallbackToast";
 import { ExtensionsPage, NewSpaceDialog, SettingsPage, SpaceDemoHelpButton, SpaceObjectMenu, SpaceRightPanel, SpaceTabBar, SpaceWorkbench } from "./lazy-pages";
 import { useSpacePanelBinding } from "./space/use-space-panel-binding";
 import { TrajectoryNavigationProvider } from "./trajectory/TrajectoryNavigation";
@@ -460,6 +461,7 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
           </div>
         </div>
       ) : null}
+      <PluginFallbackToast onOpen={() => handleSelectView("extensions")} />
       {SPACE_DEMO_ENABLED ? <Suspense fallback={null}><NewSpaceDialog open={newSpaceOpen} onOpenChange={setNewSpaceOpen} onCreated={() => handleSelectView("space")} /></Suspense> : null}
       </ChatMarkdownHostProvider>
       </OpenFileFallbackProvider>

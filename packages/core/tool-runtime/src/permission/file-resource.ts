@@ -3,7 +3,7 @@ import { lstat, realpath } from "node:fs/promises";
 import * as nodePath from "node:path";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { isLexicallyInside } from "@actspace/shared";
-import { ToolRuntimeError } from "../errors.js";
+import { isToolRuntimeError, ToolRuntimeError } from "../errors.js";
 import type { ResourceSensitivity, ToolResource } from "./types.js";
 
 export async function canonicalizeFileResource(
@@ -39,7 +39,7 @@ export async function canonicalizeFileResource(
     const canonicalPath = resolve(canonicalAncestor, ...suffix);
     return Object.freeze({ kind: "file", access, canonicalPath, targetKind: "missing" });
   } catch (error) {
-    if (error instanceof ToolRuntimeError) throw error;
+    if (isToolRuntimeError(error)) throw error;
     throw denied("RESOURCE_CANONICALIZATION_FAILED", `Unable to verify filesystem resource: ${input}`);
   }
 }

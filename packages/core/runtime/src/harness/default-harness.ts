@@ -1,5 +1,4 @@
 import { readFile } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { join } from "node:path";
 import { artifactHash, publishPluginArtifact, entryId, pluginId, serviceId, type PluginBehaviorDescriptor, type PluginManifest, type SharedArtifactModule, type HarnessContract } from "@actspace/cordis-adapter";
@@ -18,6 +17,7 @@ const toolEvents: readonly HarnessContract[] = [
 
 import { DEFAULT_HARNESS_ENTRIES, DEFAULT_HARNESS_KERNEL_ID, type DefaultHarnessEntry } from "./default-harness-definition.js";
 import { isHarnessToolPlugin, pluginCatalogEntry, type PluginCatalogEntry } from "../plugin-catalog.js";
+import { SHARED_MODULES } from "./shared-modules.generated.js";
 
 const rows: readonly DefaultHarnessEntry[] = DEFAULT_HARNESS_ENTRIES;
 
@@ -44,13 +44,29 @@ export const DEFAULT_HARNESS_SHARED_SERVICES = Object.freeze([
 /** Shared services a Host may leave out; the Harness plugins that use them declare a fallback. */
 export const OPTIONAL_HOST_SHARED_SERVICES: readonly string[] = Object.freeze(["actspace.host.tools.browser", "actspace.host.filesystem", "actspace.host.process", "actspace.host.tools.deep-search", "actspace.host.tools.document"]);
 
-/** Resolve trusted Host contracts without touching persisted executable artifacts. */
-export async function defaultHarnessSharedModules(): Promise<SharedArtifactModule[]> {
-  return (await Promise.all(hostModules.map(async specifier => {
-    const url = pathToFileURL(createRequire(import.meta.url).resolve(specifier)).href;
-    return { specifier, url, integrity: artifactHash(await readFile(fileURLToPath(url))) };
-  }))).sort((a, b) => a.specifier.localeCompare(b.specifier));
+/** Resolves a shared module specifier for the package that imports it (`RuntimeInstallation.resolveModule`). */
+export type SharedModuleResolver = (specifier: string, from: string) => string;
+
+async function sharedModule(resolve: SharedModuleResolver, specifier: string, from = "@actspace/runtime"): Promise<SharedArtifactModule> {
+  const url = pathToFileURL(resolve(specifier, from)).href;
+  return { specifier, url, integrity: artifactHash(await readFile(fileURLToPath(url))) };
 }
+
+/** Resolve trusted Host contracts without touching persisted executable artifacts. */
+export async function defaultHarnessSharedModules(resolve: SharedModuleResolver): Promise<SharedArtifactModule[]> {
+  return (await Promise.all(hostModules.map(specifier => sharedModule(resolve, specifier)))).sort((a, b) => a.specifier.localeCompare(b.specifier));
+}
+
+/**
+ * Every module the Host shares with plugin artifacts (`shared-modules.generated.ts`, from `scripts/generate-shared-modules.mjs`):
+ * what a copied built-in plugin may import from the Host instead of bundling. The kernel's own `hostModules` are a subset.
+ */
+export async function hostSharedModules(resolve: SharedModuleResolver): Promise<SharedArtifactModule[]> {
+  return (await Promise.all(SHARED_MODULES.map(item => sharedModule(resolve, item.specifier, item.from)))).sort((a, b) => a.specifier.localeCompare(b.specifier));
+}
+
+/** The kernel artifact's own shared module specifiers, for tests that check them against the Host list. */
+export const DEFAULT_HARNESS_HOST_MODULES: readonly string[] = Object.freeze([...hostModules]);
 
 /** The manifest's `config` with the Host's settings for this entry on top. */
 function entryConfig(defaults: PluginBehaviorDescriptor["config"] | undefined, settings: Readonly<Record<string, unknown>> | undefined): PluginBehaviorDescriptor["config"] {
@@ -61,7 +77,9 @@ function entryConfig(defaults: PluginBehaviorDescriptor["config"] | undefined, s
 
 export interface PrepareDefaultHarnessOptions {
   readonly artifactRoot: string;
-  readonly sourceRoot?: string;
+  /** The built default Harness (`RuntimeInstallation.defaultHarnessRoot`). */
+  readonly sourceRoot: string;
+  readonly resolveModule: SharedModuleResolver;
   readonly disabledEntries?: readonly string[];
   /** Entry id -> settings over the manifest's `config` defaults. */
   readonly entryConfig?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
@@ -98,9 +116,9 @@ function toolPluginManifest(entry: PluginCatalogEntry, behavior: PluginBehaviorD
  * The kernel entries share one artifact (`DEFAULT_HARNESS_KERNEL_ID`); every tool plugin is its own artifact.
  */
 export async function prepareDefaultHarnessArtifact(options: PrepareDefaultHarnessOptions): Promise<HarnessMountRequest> {
-  const sourceRoot = options.sourceRoot ?? fileURLToPath(new URL("../default-harness", import.meta.url));
+  const { sourceRoot } = options;
   const inventory = parseInventory(JSON.parse(await readFile(join(sourceRoot, "files.json"), "utf8")));
-  const sharedModules = await defaultHarnessSharedModules();
+  const sharedModules = await defaultHarnessSharedModules(options.resolveModule);
   const kernelRows = rows.filter(([name]) => !isHarnessToolPlugin(pluginCatalogEntry(name)));
   const toolRows = rows.filter(([name]) => isHarnessToolPlugin(pluginCatalogEntry(name)));
   const kernel: PluginManifest = {

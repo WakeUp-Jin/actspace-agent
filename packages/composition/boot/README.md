@@ -1,6 +1,6 @@
 # Boot 与 Harness 组合生命周期
 
-现有 boot/config 入口继续负责默认应用启动。Harness 模块已作为独立导出能力接入 Runtime 的启动链路，并由 Harness Control 与 HMR 复用；Desktop、Headless 和真实 Run 仍通过各自的 Runtime/Host 入口消费，不由本包直接持有产品运行状态。
+现有 boot/config 入口继续负责默认应用启动。Harness 模块已作为独立导出能力接入 Runtime 的启动链路，并由 Harness Control 和启动器复用；Desktop、Headless 和真实 Run 仍通过各自的 Runtime/Host 入口消费，不由本包直接持有产品运行状态。
 
 ## 装配与选择
 

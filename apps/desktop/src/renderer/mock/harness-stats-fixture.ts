@@ -113,7 +113,7 @@ const TOOL_SEED: ReadonlyArray<readonly [string, string, number, number, number,
   ["web_fetch", "web", 12, 520, 0.25, 3, 0],
   ["glob", "filesystem-read", 9, 300, 0, 0, 0],
   ["web_search", "web", 4, 480, 0, 0, 0],
-  ["plugin_manager", "plugin-manager", 2, 1350, 0.5, 0, 0],
+  ["plugin_edit_submit", "plugin-manager", 2, 1350, 0.5, 0, 0],
   ["notebook_edit", "notebook", 0, 650, 0, 0, 0],
 ];
 const FAILURE_CODES: Record<string, ReadonlyArray<readonly [string, number]>> = {

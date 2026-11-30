@@ -1,186 +1,178 @@
-import { afterEach, expect, it } from "vitest";
-import { mkdtemp, mkdir, writeFile, readFile, readdir, rm, symlink } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
+import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createRequire } from "node:module";
-import { pathToFileURL } from "node:url";
-import { createCordisRoot, publishPluginArtifact, pluginId, entryId, serviceId, artifactHash } from "@actspace/cordis-adapter";
-import { HarnessControl, type SelectionRecord } from "@actspace/harness-control";
-import { HarnessHmr } from "@actspace/harness-hmr";
-import type { ToolRuntime, ToolExecutionContext } from "@actspace/tool-runtime";
-import { PluginManager } from "../service.js";
-import { apply, type PluginManagerPort } from "../plugin.js";
-import { buildTool } from "../build.js";
-const cleanup: Array<() => Promise<void>> = [];
-afterEach(async () => { for (const fn of cleanup.splice(0).reverse()) await fn(); });
-async function setup() {
-  const dir = await mkdtemp(join(tmpdir(), "evolution-test-")); cleanup.push(() => rm(dir, { recursive: true, force: true }));
-  const root = await createCordisRoot(); cleanup.push(() => root.dispose());
-  const sourceRoot = join(dir, "base"); const artifactRoot = join(dir, "artifacts"); await mkdir(sourceRoot);
-  const specifier = "@actspace/tool-runtime";
-  const modulePath = createRequire(import.meta.url).resolve(specifier);
-  const sharedModules = [{ specifier, url: pathToFileURL(modulePath).href, integrity: artifactHash(await readFile(modulePath)) }];
-  await writeFile(join(sourceRoot, "plugin.js"), `import { ToolRuntime } from '@actspace/tool-runtime'; export function apply(ctx) { ctx.provide('tools.runtime', new ToolRuntime()); }`);
-  const artifact = await publishPluginArtifact({ sourceRoot, artifactRoot, files: ["plugin.js"], sharedModules, plugin: { schemaVersion: 1, pluginId: pluginId("base"), version: "1", name: "base", runtimeContract: "actspace.runtime.v2", source: { kind: "builtin", reference: "test" }, codecs: [], behaviors: [{ entryId: entryId("base"), module: "./plugin.js", required: true, enabled: true, config: {}, host: { required: [], optional: [] }, frontend: null, provides: [serviceId("tools.runtime")], injects: [], contracts: { services: { provides: [{ id: "tools.runtime", version: 1 }], requires: [] }, events: { provides: [], requires: [] } } }], contributions: { services: ["tools.runtime"], events: [], contributions: [] } } });
-  const composition = { schemaVersion: 1 as const, profileId: "base", bundles: [], manifests: [artifact.manifest.plugin], entries: [{ entryId: "base", pluginId: "base", pluginVersion: "1", module: "./plugin.js", required: true, enabled: true, config: {}, requiredCapabilities: [], optionalCapabilities: [], provides: ["tools.runtime"], injects: [], frontendRequired: false, provenance: "test", state: "candidate" as const }], patchResults: [], hostCapabilities: ["process"], warnings: [], config: {}, digest: "base" };
-  const control = new HarnessControl({ context: root.context, dataRoot: dir, artifactRoot, runtimeId: "test", compatibility: { services: [], events: [], sharedModules, codecArtifacts: [], capabilities: ["process"] }, sharedServices: [], builtin: async () => ({ composition, artifacts: new Map([["base", artifact]]), sharedServices: [] }), authorize: async (r, context) => context === "approved" ? { ...r, actor: "test-user", decisionId: "yes", expiresAt: Date.now() + 30000 } : null });
-  await control.initialize(); cleanup.push(() => control.close());
-  expect(control.inspect().blocked).toBe("");
-  const hmr = new HarnessHmr({ dataRoot: dir, control }); cleanup.push(() => hmr.close());
-  let runSource: SelectionRecord = control.inspect().current!;
-  let permitted = true; const approvals: string[] = [];
-  const manager = new PluginManager({ dataRoot: dir, artifactRoot, control, hmr, source: async () => runSource, authorize: async input => { approvals.push(input.phase); if (!permitted) throw new Error("denied"); return "approved"; } }); cleanup.push(() => manager.close());
-  const context = { sessionId: "a", agentRunId: "run-a", workspaceRoot: dir, signal: new AbortController().signal } as ToolExecutionContext;
-  const run = (args: Record<string, unknown>, override = context) => manager.execute(args, override) as Promise<any>;
-  return { dir, root, manager, control, hmr, run, context, artifactRoot, approvals, nextRun: () => { runSource = control.inspect(hmr.branchId("a")).current!; }, deny: () => { permitted = false; } };
-}
-it("builds, mounts, invokes and copies a local tool while preserving old leases and main; recovers binding and rolls back", async () => {
-  const s = await setup();
-  const old = await s.hmr.acquire("a");
-  try {
-    let w = await s.run({ action: "create", purpose: "Add JSON transform", toolName: "json_transform" });
-    await writeFile(join(w.directory, "implementation.ts"), 'export async function execute(args: Record<string, unknown>): Promise<unknown> { return { first: args.value }; }');
-    w = await s.run({ action: "build", workspaceId: w.workspaceId }); const firstArtifact = w.artifactId;
-    const sourceBefore = await readFile(join(s.artifactRoot, firstArtifact, "implementation.ts"), "utf8");
-    w = await s.run({ action: "prepare", workspaceId: w.workspaceId });
-    expect((await s.hmr.inspect("a")).harnessId).toBe("main");
-    w = await s.run({ action: "apply", workspaceId: w.workspaceId });
-    expect(w.state).toBe("bound"); expect(w.currentRunUnchanged).toBe(true);
-    expect(old.getService<ToolRuntime>("tools.runtime")!.registry.listDefinitions()).toEqual([]);
-    expect((await s.hmr.inspect("b")).harnessId).toBe("main"); expect(s.control.inspect().current?.revision).toBe(1);
-    expect(s.approvals).toEqual(["initialize", "activate"]);
-    const first = await s.hmr.acquire("a");
-    try {
-      const tools = first.getService<ToolRuntime>("tools.runtime")!;
-      const result = await tools.registry.capture("json_transform").executor.execute({ value: 7 }, s.context);
-      expect(result.modelOutput).toEqual([{ type: "json", value: { first: 7 } }]);
-      s.nextRun();
-      let copy = await s.run({ action: "create", purpose: "Change output key", entryId: "evolved-json_transform" });
-      expect(await readFile(join(copy.directory, "implementation.ts"), "utf8")).toBe(sourceBefore);
-      await writeFile(join(copy.directory, "implementation.ts"), 'export async function execute(args: Record<string, unknown>): Promise<unknown> { return { second: args.value }; }');
-      copy = await s.run({ action: "build", workspaceId: copy.workspaceId }); expect(copy.artifactId).not.toBe(firstArtifact);
-      copy = await s.run({ action: "prepare", workspaceId: copy.workspaceId });
-      await s.run({ action: "apply", workspaceId: copy.workspaceId });
-      const second = await s.hmr.acquire("a");
-      try {
-        expect((await second.getService<ToolRuntime>("tools.runtime")!.registry.capture("json_transform").executor.execute({ value: 8 }, s.context)).modelOutput).toEqual([{ type: "json", value: { second: 8 } }]);
-        expect((await tools.registry.capture("json_transform").executor.execute({ value: 8 }, s.context)).modelOutput).toEqual([{ type: "json", value: { first: 8 } }]);
-        const pinned = await s.control.acquireForScope(first.scope.child("child")); expect(pinned.generationId).toBe(first.generationId); await pinned.release();
-      } finally { await second.release(); }
-      expect(await readFile(join(s.artifactRoot, firstArtifact, "implementation.ts"), "utf8")).toBe(sourceBefore);
-      const recovered = new HarnessHmr({ dataRoot: s.dir, control: s.control });
-      expect((await recovered.inspect("a")).executionDigest).not.toBe(first.executionDigest); await recovered.close();
-      await s.run({ action: "rollback", workspaceId: copy.workspaceId, executionDigest: first.executionDigest });
-      expect((await s.hmr.inspect("a")).executionDigest).toBe(first.executionDigest);
-      await rm(copy.directory, { recursive: true });
-      const after = await s.hmr.acquire("a"); await after.release();
-    } finally { await first.release(); }
-    await s.run({ action: "rollback", workspaceId: w.workspaceId, executionDigest: old.executionDigest });
-    const original = await s.hmr.acquire("a");
-    expect(original.getService<ToolRuntime>("tools.runtime")!.registry.listDefinitions()).toEqual([]);
-    await original.release();
-    expect(s.control.inspect().instances.filter(x => x.state === "retired")).toHaveLength(0);
-  } finally { await old.release(); }
-}, 30000);
-it("rejects foreign workspaces, invalid source, denied initialization and stale candidates", async () => {
-  const s = await setup();
-  const a = await s.run({ action: "create", purpose: "Make tool A", toolName: "tool_a" });
-  const b = await s.run({ action: "create", purpose: "Make tool B", toolName: "tool_b" });
-  await expect(s.run({ action: "status", workspaceId: a.workspaceId }, { ...s.context, sessionId: "other" })).rejects.toThrow("session");
-  await writeFile(join(a.directory, "implementation.ts"), 'export async function execute(args: Record<string, unknown>): Promise<unknown> { return args.; }');
-  await expect(s.run({ action: "build", workspaceId: a.workspaceId })).rejects.toThrow();
-  await writeFile(join(a.directory, "implementation.ts"), 'export async function execute(args: Record<string, unknown>): Promise<unknown> { return args; }');
-  for (const w of [a, b]) { await s.run({ action: "build", workspaceId: w.workspaceId }); await s.run({ action: "prepare", workspaceId: w.workspaceId }); }
-  await s.run({ action: "apply", workspaceId: a.workspaceId });
-  await expect(s.run({ action: "apply", workspaceId: b.workspaceId })).rejects.toThrow("baseline");
-  s.nextRun(); const c = await s.run({ action: "create", purpose: "Make tool C", toolName: "tool_c" });
-  await s.run({ action: "build", workspaceId: c.workspaceId }); s.deny();
-  await expect(s.run({ action: "prepare", workspaceId: c.workspaceId })).rejects.toThrow("denied");
-  await expect(s.run({ action: "create", purpose: "Change system", entryId: "base" })).rejects.toThrow("editable source");
-}, 30000);
-it("refuses to create a workspace through a link that leads out of the project", async () => {
-  const s = await setup();
-  const outside = await mkdtemp(join(tmpdir(), "evolution-outside-")); cleanup.push(() => rm(outside, { recursive: true, force: true }));
-  await mkdir(join(s.dir, ".actspace"), { recursive: true }); await symlink(outside, join(s.dir, ".actspace", "evolution"));
-  await expect(s.run({ action: "create", purpose: "Escape the project", toolName: "tool_out" })).rejects.toThrow("escapes project root");
-  expect(await readdir(outside)).toEqual([]);
-});
-it("keeps the old selection when activation is denied and makes discarded candidates unusable", async () => {
-  const s = await setup();
-  const before = await s.hmr.inspect("a");
-  const w = await s.run({ action: "create", purpose: "test activation refusal", toolName: "refused_tool" });
-  await s.run({ action: "build", workspaceId: w.workspaceId });
-  const prepared = await s.run({ action: "prepare", workspaceId: w.workspaceId });
-  s.deny();
-  await expect(s.run({ action: "apply", workspaceId: w.workspaceId })).rejects.toThrow("denied");
-  expect(await s.hmr.inspect("a")).toEqual(before);
-  expect(s.control.inspect().current?.revision).toBe(1);
-  const lease = await s.hmr.acquire("a");
-  try {
-    expect(lease.getService<ToolRuntime>("tools.runtime")!.registry.listDefinitions()).toEqual([]);
-  } finally { await lease.release(); }
-  expect(s.approvals).toEqual(["initialize", "activate"]);
-  expect(await s.run({ action: "discard", workspaceId: w.workspaceId })).toMatchObject({ state: "discarded" });
-  expect(s.control.inspect(prepared.candidate.harnessId).candidates).toEqual([]);
-  await expect(s.run({ action: "apply", workspaceId: w.workspaceId })).rejects.toThrow("Prepare");
-  await expect(s.run({ action: "build", workspaceId: w.workspaceId })).rejects.toThrow("source copy");
-  expect(await s.hmr.inspect("a")).toEqual(before);
-}, 30000);
+import { afterEach, describe, expect, it } from "vitest";
+import { HostReadableFiles, HostWritableRoots, type ToolExecutionContext, type ToolRuntime } from "@actspace/tool-runtime";
+import type { SubmitResult } from "@actspace/harness-repo";
+import { apply, type PluginEditsPort } from "../plugin.js";
+import { PluginEditRoots } from "../roots.js";
+import { manifest } from "../manifest.js";
+import { PLUGIN_EDIT_TOOL_NAMES } from "../tools.js";
 
-it("registers proxy tools and disposes their handles", async () => {
-  const s = await setup(); const lease = await s.hmr.acquire("a");
-  try {
-    const tools = lease.getService<ToolRuntime>("tools.runtime")!;
-    let cleanup!: () => Promise<void>;
-    apply({ get: (name: string) => name === "tools.runtime" ? tools : { evolution: s.manager }, provide: () => {}, effect: (fn: () => () => Promise<void>) => { cleanup = fn(); } } as never);
-    expect(tools.registry.listDefinitions().map(d => d.name)).toEqual(["harness_inspect", "plugin_manager"]);
-    await cleanup(); expect(tools.registry.listDefinitions()).toEqual([]);
-  } finally { await lease.release(); }
-});
-it("looks up the Host's evolution port each time a tool runs, and says so when the Host has none", async () => {
-  type Registration = Parameters<ToolRuntime["register"]>[0];
+const dirs: string[] = [];
+afterEach(async () => { for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true }); });
+
+type Calls = { name: string; input: unknown; context: unknown }[];
+
+function fakePort(roots = new PluginEditRoots(), overrides: Partial<PluginEditsPort> = {}): { port: PluginEditsPort; calls: Calls } {
+  const calls: Calls = [];
+  const record = (name: string) => (input: unknown, context: unknown) => { calls.push({ name, input, context }); };
+  const port: PluginEditsPort = {
+    roots,
+    inspect: async (input, context) => { record("inspect")(input, context); return { query: "edits", edits: [] }; },
+    start: async (input, context) => {
+      record("start")(input, context);
+      return { record: { schemaVersion: 1, name: input.name, purpose: input.purpose, branch: `edit/${input.name}`, worktree: `/w/${input.name}`, baseCommit: "abc123", sessionId: context.sessionId, status: "editing" }, existing: false, copied: ["bundles/x/plugins/a/manifest.json"], nextStep: "先读 actspace-docs。" };
+    },
+    submit: async (input, context) => { record("submit")(input, context); return { application: "applied", effective: "next-step", commit: "def456", summary: "新增插件包 x", purpose: "查天气\n并且按城市分组", nextStep: "已生效。" }; },
+    discard: async (input, context) => { record("discard")(input, context); return { archiveRef: `refs/archive/${input.name}-1`, commit: "999" }; },
+    ...overrides,
+  };
+  return { port, calls };
+}
+
+type Registration = Parameters<ToolRuntime["register"]>[0];
+type Mounted = { registered: Registration[]; writable: HostWritableRoots; readable: HostReadableFiles; dispose: () => Promise<void>; call: (name: string, args: Record<string, unknown>) => Promise<any> };
+
+/** Mounts the entry on a recording tool registry and real file access lists. */
+function mount(port: PluginEditsPort | undefined): Mounted {
   const registered: Registration[] = [];
   const tools = {
-    register: (input: Registration) => { registered.push(input); return { registration: { definition: input.definition }, beginDrain: () => {}, dispose: async () => {} }; },
-    registry: { listDefinitions: () => [{ name: "listed" }] },
+    register: (input: Registration) => {
+      registered.push(input);
+      return { registration: { definition: input.definition }, beginDrain: () => {}, dispose: async () => { registered.splice(registered.indexOf(input), 1); } };
+    },
   };
-  const host: { evolution?: PluginManagerPort } = {};
-  const context = { sessionId: "a" } as ToolExecutionContext;
-  const mount = (hostPort: unknown) => apply({ get: (name: string) => name === "tools.runtime" ? tools : hostPort, provide: () => {}, effect: () => {} } as never);
+  const writable = new HostWritableRoots();
+  const readable = new HostReadableFiles();
+  const services: Record<string, unknown> = {
+    "tools.runtime": tools, "actspace.host.agent": port ? { pluginEdits: port } : {},
+    "actspace.host-writable-roots": writable, "actspace.host-readable-files": readable,
+  };
+  let cleanup: () => Promise<void> = async () => {};
+  apply({ get: (name: string) => services[name], provide: () => {}, effect: (fn: () => () => Promise<void>) => { cleanup = fn(); } } as never);
+  const context = { sessionId: "session-1", callId: "call-1", agentRunId: "run-1", signal: new AbortController().signal } as unknown as ToolExecutionContext;
+  const call = (name: string, args: Record<string, unknown>) => registered.find((item) => item.definition.name === name)!.executor.execute(args as never, context);
+  return { registered, writable, readable, dispose: () => cleanup(), call };
+}
 
-  mount(host);
-  const [inspect, manage] = registered.map(registration => (args: Record<string, unknown>) => registration.executor.execute(args as never, context));
-  await expect(inspect!({})).rejects.toThrow("Harness evolution is unavailable on this Host");
-  await expect(manage!({ action: "status" })).rejects.toThrow("Harness evolution is unavailable on this Host");
+describe("plugin edit tools", () => {
+  it("registers exactly the four tools, Agent mode only, and the manifest names the same four", async () => {
+    const { port } = fakePort();
+    const m = mount(port);
+    const definitions = m.registered.map((item) => item.definition);
+    expect(definitions.map((definition) => definition.name).sort()).toEqual([...PLUGIN_EDIT_TOOL_NAMES].sort());
+    expect(definitions.every((definition) => definition.modes.length === 1 && definition.modes[0] === "agent")).toBe(true);
+    expect(definitions.find((definition) => definition.name === "harness_inspect")!.effects).toEqual([]);
+    expect([...manifest.contributions.tools!].sort()).toEqual([...PLUGIN_EDIT_TOOL_NAMES].sort());
+    expect(manifest.display?.title).toBe("插件编写");
+    await m.dispose();
+    expect(m.registered).toEqual([]);
+  });
 
-  // The port object is the same one the plugin was mounted with; only its `evolution` appeared afterwards.
-  const seen: unknown[] = [];
-  host.evolution = { inspect: async received => { seen.push(received); return { harnessId: "h" }; }, execute: async (args, received) => { seen.push(args, received); return { ok: true }; } };
-  expect(await inspect!({})).toMatchObject({ status: "completed", summary: "harness_inspect", modelOutput: [{ type: "json", value: { harnessId: "h", tools: [{ name: "listed" }] } }] });
-  expect(await manage!({ action: "status" })).toMatchObject({ status: "completed", summary: "plugin_manager", modelOutput: [{ type: "json", value: { ok: true } }] });
-  expect(seen).toEqual([context, { action: "status" }, context]);
+  it("passes parsed input and the call context to the Host port", async () => {
+    const { port, calls } = fakePort();
+    const m = mount(port);
+    expect(await m.call("harness_inspect", { query: "edits" })).toMatchObject({ status: "completed", modelOutput: [{ type: "json", value: { query: "edits", edits: [] } }] });
+    const started = await m.call("plugin_edit_start", { name: "weather", purpose: "查天气", copy: ["filesystem-read"] });
+    expect(started.status).toBe("completed");
+    expect(started.modelOutput[0].text).toContain("/w/weather");
+    expect(started.modelOutput[0].text).toContain("abc123");
+    expect(started.modelOutput[0].text).toContain("bundles/x/plugins/a/manifest.json");
+    const submitted = (await m.call("plugin_edit_submit", { name: "weather", summary: "加工具" })).modelOutput[0].text as string;
+    expect(submitted).toContain("application: applied");
+    // The purpose goes into the result text as one line, so a reloaded history still shows what the edit was for.
+    expect(submitted.split("\n")).toContain("目的：查天气 并且按城市分组");
+    expect((await m.call("plugin_edit_discard", { name: "weather", reason: "不要了" })).modelOutput[0].text).toContain("refs/archive/weather-1");
+    expect(calls.map((call) => [call.name, call.input])).toEqual([
+      ["inspect", { query: "edits" }],
+      ["start", { name: "weather", purpose: "查天气", copy: ["filesystem-read"] }],
+      ["submit", { name: "weather", summary: "加工具" }],
+      ["discard", { name: "weather", reason: "不要了" }],
+    ]);
+    expect(calls.every((call) => (call.context as ToolExecutionContext).sessionId === "session-1")).toBe(true);
+  });
 
-  registered.length = 0;
-  mount(undefined);
-  await expect(registered[0]!.executor.execute({} as never, context)).rejects.toThrow("Harness evolution is unavailable on this Host");
-});
-it("rejects external imports before emitting or executing candidate code", async () => {
-  const s = await setup();
-  await expect(buildTool({ metadata: { name: "bad", description: "bad", inputSchema: { type: "object" } }, implementation: 'import fs from "node:fs"; export async function execute() { return fs; }' }, s.artifactRoot)).rejects.toThrow("without external imports");
-});
+  it("rejects bad input of each tool before reaching the Host", async () => {
+    const { port, calls } = fakePort();
+    const m = mount(port);
+    const cases: [string, Record<string, unknown>, RegExp][] = [
+      ["harness_inspect", { plugin: "filesystem-read" }, /plugin 只能和 query/],
+      ["plugin_edit_start", { name: "Weather Tool", purpose: "x" }, /修改名 "Weather Tool" 不合法/],
+      ["plugin_edit_submit", { name: "weather" }, /缺少 summary/],
+      ["plugin_edit_discard", { name: "weather", reason: " " }, /缺少 reason/],
+    ];
+    for (const [name, args, message] of cases) {
+      const result = await m.call(name, args);
+      expect(result.status, name).toBe("failed");
+      expect(result.failure.code, name).toBe("INVALID_INPUT");
+      expect(result.modelOutput[0].text, name).toMatch(message);
+    }
+    expect(calls).toEqual([]);
+  });
 
-it("invalidates the last build when a rebuild fails, and rejects unsupported schemas", async () => {
-  const s = await setup();
-  const w = await s.run({ action: "create", purpose: "test rebuild", toolName: "rebuild" });
-  await s.run({ action: "build", workspaceId: w.workspaceId });
-  const prepared = await s.run({ action: "prepare", workspaceId: w.workspaceId });
-  await s.control.discard(prepared.candidate.candidateId);
-  expect(await s.run({ action: "status", workspaceId: w.workspaceId })).toMatchObject({ state: "built", artifactId: prepared.artifactId });
-  await s.run({ action: "prepare", workspaceId: w.workspaceId });
-  await writeFile(join(w.directory, "implementation.ts"), "broken source !!!");
-  await expect(s.run({ action: "build", workspaceId: w.workspaceId })).rejects.toThrow();
-  const status = await s.run({ action: "status", workspaceId: w.workspaceId });
-  expect(status).toMatchObject({ state: "editable" }); expect(status.artifactId).toBeUndefined(); expect(status.candidate).toBeUndefined();
-  await expect(s.run({ action: "prepare", workspaceId: w.workspaceId })).rejects.toThrow("Build");
-  await expect(buildTool({ metadata: { name: "bad", description: "bad", inputSchema: { type: "object", oneOf: [] } }, implementation: "" }, s.artifactRoot)).rejects.toThrow("Unsupported inputSchema");
+  it("writes each failure with stage, plugin, file:line:column, the whole message, the judgement and the next step; stacks last, cut at 40 lines", async () => {
+    const message = `类型错误：${"很长的消息".repeat(200)}`;
+    const stack = Array.from({ length: 60 }, (_, index) => `    at frame${index} (plugin.ts:${index}:1)`).join("\n");
+    const result: SubmitResult = {
+      application: "check-failed", nextStep: "按错误改了再提交。",
+      failures: [
+        { stage: "check", pluginId: "custom.weather", file: "bundles/weather/plugins/forecast/plugin.ts", line: 12, column: 7, message, judgement: "参数类型不对。", nextStep: "把 city 改成 string。", stack },
+        { stage: "check", file: "bundles/weather/patch.yml", message: "目标不存在。", nextStep: "改成存在的条目 id。" },
+      ],
+    };
+    const { port } = fakePort(undefined, { submit: async () => result });
+    const text: string = (await mount(port).call("plugin_edit_submit", { name: "weather", summary: "x" })).modelOutput[0].text;
+    expect(text).toContain("application: check-failed");
+    expect(text).toContain("阶段：check");
+    expect(text).toContain("插件：custom.weather");
+    expect(text).toContain("位置：bundles/weather/plugins/forecast/plugin.ts:12:7");
+    expect(text).toContain(message);
+    expect(text).toContain("Host 的判断：参数类型不对。");
+    expect(text).toContain("下一步：把 city 改成 string。");
+    expect(text).toContain("位置：bundles/weather/patch.yml");
+    expect(text).toContain("frame39");
+    expect(text).not.toContain("frame40");
+    expect(text).toContain("还有 20 行");
+    expect(text.indexOf("调用栈")).toBeGreaterThan(text.indexOf("改成存在的条目 id"));
+    expect(text.trimEnd().endsWith("下一步：按错误改了再提交。")).toBe(true);
+  });
+
+  it("says so when the Host has no plugin editing, and returns an unexpected error with its stack", async () => {
+    const none = await mount(undefined).call("harness_inspect", {});
+    expect(none).toMatchObject({ status: "failed", failure: { code: "PLUGIN_EDITS_UNAVAILABLE" } });
+    const { port } = fakePort(undefined, { submit: async () => { throw new Error("git 坏了"); } });
+    const broken = await mount(port).call("plugin_edit_submit", { name: "weather", summary: "x" });
+    expect(broken).toMatchObject({ status: "failed", failure: { code: "PLUGIN_EDIT_FAILED" } });
+    expect(broken.modelOutput[0].text).toContain("git 坏了");
+    expect(broken.modelOutput[0].text).toContain("调用栈");
+  });
+
+  it("copies the Host's roots into this generation, follows changes, and takes them back on dispose", async () => {
+    const dir = realpathSync(await mkdtemp(join(tmpdir(), "plugin-roots-")));
+    dirs.push(dir);
+    const repo = join(dir, "repo");
+    const worktree = join(dir, "worktrees", "weather");
+    const roots = new PluginEditRoots();
+    roots.addDirectory(repo);
+    const { port } = fakePort(roots);
+    const m = mount(port);
+    expect(m.readable.has(join(repo, "harness.yml"))).toBe(true);
+    roots.add(worktree, { allowDelete: true, sessionId: "session-1" });
+    expect(m.writable.has(join(worktree, "a.ts"), "delete", "session-1")).toBe(true);
+    expect(m.writable.has(join(worktree, "a.ts"), "write", "session-2")).toBe(false);
+    // A second generation made later starts with the same list.
+    const later = mount(port);
+    expect(later.writable.has(join(worktree, "a.ts"), "write", "session-1")).toBe(true);
+    roots.remove(worktree);
+    expect(m.writable.has(join(worktree, "a.ts"), "write", "session-1")).toBe(false);
+    expect(later.writable.has(join(worktree, "a.ts"), "write", "session-1")).toBe(false);
+    await m.dispose();
+    expect(m.readable.has(join(repo, "harness.yml"))).toBe(false);
+    expect(later.readable.has(join(repo, "harness.yml"))).toBe(true);
+    roots.add(worktree, {});
+    expect(m.writable.has(join(worktree, "a.ts"))).toBe(false);
+    await later.dispose();
+  });
 });

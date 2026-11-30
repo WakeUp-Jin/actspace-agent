@@ -11,7 +11,7 @@ declare module "@actspace/cordis-adapter" {
 }
 
 import type { SessionHandle } from "@actspace/session-persistence";
-import { SessionError, type SessionEventEnvelopeV1 } from "@actspace/session-journal";
+import { isSessionError, type SessionEventEnvelopeV1 } from "@actspace/session-journal";
 import type { RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import { TaskError, type TaskReceipt, type TaskSnapshot, type RunRecord, type TaskRecord } from "./contracts.js";
 import { SessionRunManager, type ExecutionConfiguration, type RunLease } from "./run-manager.js";
@@ -203,7 +203,7 @@ export class AgentService {
     this.#sessions.set(sessionId, opening);
     void opening.then(manager => { if (this.#sessions.get(sessionId) === opening) this.#settled.set(sessionId, manager); }, () => undefined);
     void opening.catch(error => {
-      const retryable = (error instanceof SessionError && error.code === "SESSION_WRITER_LOCKED") || (error instanceof TaskError && error.code === "SESSION_BUSY");
+      const retryable = (isSessionError(error) && error.code === "SESSION_WRITER_LOCKED") || (error instanceof TaskError && error.code === "SESSION_BUSY");
       if (!acquired && retryable && this.#sessions.get(sessionId) === opening) this.#sessions.delete(sessionId);
     });
     return opening;

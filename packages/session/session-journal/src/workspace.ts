@@ -24,4 +24,4 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-const WORKSPACE_ROOT = Symbol("workspace-root");
+const WORKSPACE_ROOT = Symbol.for("actspace.workspace-root");

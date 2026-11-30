@@ -11,8 +11,8 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 /** 由 `pnpm test:agent-cli:process` 在 Agent CLI 工作流里按 CLI 支持的最低 Node 版本单独跑。 */
 const EXCLUDED = new Set(["agent-cli-process.test.mjs", "agent-cli-safety.test.mjs"]);
-/** 各有一段写死的 31 s 等待。排在最前，让它们先占住两个并发槽睡眠，其余文件在剩下的槽里跑完。 */
-const SLOW_FIRST = ["harness-recovery-process.test.mjs", "host-receipt-process.test.mjs"];
+/** harness-recovery 和 host-receipt 各有一段写死的 31 s 等待；host-roundtrip（17 个 Host 插件的往返）和 plugin-edit（自写插件的端到端）每例启动一次 Host 进程，最慢。排在最前，其余文件在剩下的槽里跑完。 */
+const SLOW_FIRST = ["host-roundtrip-process.test.mjs", "plugin-edit-process.test.mjs", "harness-recovery-process.test.mjs", "host-receipt-process.test.mjs"];
 
 const files = readdirSync(join(repoRoot, "scripts", "test"))
   .filter((name) => name.endsWith(".test.mjs") && !EXCLUDED.has(name))

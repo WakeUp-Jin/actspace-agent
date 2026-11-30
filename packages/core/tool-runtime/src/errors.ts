@@ -26,8 +26,18 @@ export type ToolFailure = {
 };
 
 export class ToolRuntimeError extends Error {
+  override readonly name = "ToolRuntimeError" as const;
   constructor(readonly failure: ToolFailure, readonly cause?: unknown) {
     super(failure.message, { cause });
-    this.name = "ToolRuntimeError";
   }
+}
+
+/**
+ * Recognizes a `ToolRuntimeError` by shape, not class identity: each tool plugin artifact bundles its
+ * own copy of the class, so an error thrown inside a tool fails `instanceof` in the kernel.
+ */
+export function isToolRuntimeError(value: unknown): value is ToolRuntimeError {
+  if (value === null || typeof value !== "object") return false;
+  const { name, failure } = value as { readonly name?: unknown; readonly failure?: unknown };
+  return name === "ToolRuntimeError" && failure !== null && typeof failure === "object" && typeof (failure as { readonly code?: unknown }).code === "string";
 }

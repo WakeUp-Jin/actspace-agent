@@ -272,6 +272,7 @@ export function parseSettingsV4(raw: Record<string, unknown>, dataRoot: string):
       deepseekFetchEnabled: tools.deepseekFetchEnabled === true,
       deepseekDeepSearchEnabled: tools.deepseekDeepSearchEnabled === true,
       deepseekDocumentEnabled: tools.deepseekDocumentEnabled === true,
+      customPluginsDisabled: tools.customPluginsDisabled === true,
       ...sanitizePluginSwitches(tools.plugins),
       ...sanitizeExternalSubagents(tools.externalSubagents),
       searchProviders: Object.fromEntries(SEARCH_PROVIDER_IDS.map((id) => {

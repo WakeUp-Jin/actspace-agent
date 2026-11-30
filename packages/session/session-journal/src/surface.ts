@@ -1,6 +1,7 @@
 import { surfaceNode } from "@actspace/shared/runtime-v2";
 import type { SessionEventEnvelopeV1, SessionSurfaceNodeV1 } from "./event-envelope.js";
 import { SessionError } from "./errors.js";
+import { markTrustedSurfaceView } from "./surface-trust.js";
 
 export type SessionSurfaceEntry = {
   readonly node: SessionSurfaceNodeV1;
@@ -19,6 +20,15 @@ export class SessionSurface {
   #replaceGeneration = 0;
   /** 当前状态的视图；对话没变时反复读到同一个对象，变了才换新的（下游可以按对象身份判断「没变」）。 */
   #view: SessionSurfaceView | undefined;
+  /** 日志持有的对话（`SessionJournal` 构造时设置）：交出的视图在冻结前打上已信任标记。 */
+  #trusted = false;
+
+  /** 只给 `SessionJournal` 用：它的对话只由已校验、已冻结的事件推出。`fromView`、`fromEvents` 的不算。 */
+  static trusted(): SessionSurface {
+    const surface = new SessionSurface();
+    surface.#trusted = true;
+    return surface;
+  }
 
   static fromEvents(events: readonly SessionEventEnvelopeV1[]): SessionSurface {
     const surface = new SessionSurface();
@@ -35,6 +45,7 @@ export class SessionSurface {
 
   clone(): SessionSurface {
     const clone = new SessionSurface();
+    clone.#trusted = this.#trusted;
     clone.#entries = [...this.#entries];
     clone.#replaceGeneration = this.#replaceGeneration;
     return clone;
@@ -64,7 +75,11 @@ export class SessionSurface {
   }
 
   get view(): SessionSurfaceView {
-    this.#view ??= Object.freeze({ entries: Object.freeze([...this.#entries]), replaceGeneration: this.#replaceGeneration });
+    if (this.#view === undefined) {
+      const view: SessionSurfaceView = { entries: Object.freeze([...this.#entries]), replaceGeneration: this.#replaceGeneration };
+      if (this.#trusted) markTrustedSurfaceView(view);
+      this.#view = Object.freeze(view);
+    }
     return this.#view;
   }
 }

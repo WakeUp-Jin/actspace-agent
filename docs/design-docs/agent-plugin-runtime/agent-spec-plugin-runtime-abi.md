@@ -253,7 +253,7 @@ diagnostics 是 Host UI 和 CLI stderr 的来源。它不进入模型上下文�
 
 - 不支持不可信插件隔离、签名市场或自动更新。
 - 不支持插件前端代码。
-- 不支持生产 HMR、在线 reconcile 或运行中替换已有 Loop；完整 Harness 候选可以独立启用，后续 Run 使用新选择。
+- 不做源码热重载（HMR）、在线 reconcile 或运行中替换已有 Loop。自写插件的生效是：工具插件由 Harness Control 原地替换（产物换新地址，不清模块缓存），其它换一整份 Harness，后续 Run 使用新选择，见[自写插件底座](../自进化的方案设计/14-自写插件底座-修改流程与生效.md)。
 - 同进程 Host 可以消费 Context 中的应用 Service；Context、Fiber 和 Service object 不进入 IPC、renderer 或 Session 数据。
 - 不允许插件覆盖 Host ceiling、Trusted Boot 或稳定身份冲突规则。
 - v2 主分发采用 managed ESM runtime；strict standalone SEA 不在 v2 范围内。

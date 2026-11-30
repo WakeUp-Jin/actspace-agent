@@ -50,6 +50,10 @@ export type DesktopRuntimeRegistryOptions = {
   readonly disabledSkillIds?: () => readonly string[];
   readonly chatCompactionTriggerRatio?: () => number;
   readonly loadModule?: () => Promise<RuntimeModule>;
+  /** The settings switch 「停用所有自定义插件」, read once before the runtime is created: start the built-in version only. */
+  readonly customPluginsDisabled?: boolean;
+  /** The Harness repository's home; default `~/.actspace/harness` (`ACTSPACE_HARNESS_HOME`). */
+  readonly harnessHome?: string;
   readonly log?: (message: string, details?: Record<string, unknown>) => void;
 };
 
@@ -76,6 +80,7 @@ export class DesktopRuntimeRegistry {
   #browserReady = false;
   #browserSocketPath: string | undefined;
   #bootError: string | null = null;
+  #launch: Pick<RuntimeDesktopStatus, "level" | "fallbacks"> = { level: null, fallbacks: [] };
   #cursor = 0;
   #artifacts: {
     create(input: { readonly bytes: Uint8Array; readonly mediaType: string; readonly owner: { readonly sessionId: string; readonly callId: string; readonly pluginId: string; readonly name: string }; readonly fileName?: string }): Promise<{ readonly artifactId: string; readonly mediaType: string; readonly size: number }>;
@@ -145,7 +150,22 @@ export class DesktopRuntimeRegistry {
       ready: this.#profile?.getState().state === "ready",
       runtimeInstanceId: this.#profile?.getState().runtimeInstanceId ?? null,
       error: this.#bootError,
+      level: this.#launch.level,
+      fallbacks: this.#launch.fallbacks,
     });
+  }
+
+  /**
+   * The plugin edit flow of the running Host (inspect, switch a bundle). `undefined` when no Host runs or this run is
+   * pinned to a fixed Harness (it has nothing to edit).
+   */
+  async pluginEdits(): Promise<Awaited<ReturnType<NonNullable<ReturnType<typeof profileService<"agent.runtime">>>["pluginEdits"]>> | undefined> {
+    const runtime = this.#profile && profileService(this.#profile, "agent.runtime");
+    if (!runtime) return undefined;
+    try { return await runtime.pluginEdits(); } catch (error) {
+      this.options.log?.("plugin edits unavailable", { error: error instanceof Error ? error.message : String(error) });
+      return undefined;
+    }
   }
 
   async snapshot(sessionId?: string): Promise<RuntimeDesktopSnapshot> {
@@ -622,40 +642,23 @@ export class DesktopRuntimeRegistry {
   async #boot(): Promise<void> {
     try {
       const module = await (this.options.loadModule ?? loadRuntimeModule)();
-      const booted = await bootDesktopRuntime({
-        module,
-        roots: this.options.roots,
-        models: this.options.models,
-        approvals: this.options.approvals,
-        browser: this.options.browser,
-        disabledPlugins: this.options.disabledPlugins,
-        pluginConfig: this.options.pluginConfig,
-        nonoPath: this.options.nonoPath,
-        python: this.options.python,
-        disabledSkillIds: this.options.disabledSkillIds,
-        chatCompactionTriggerRatio: this.options.chatCompactionTriggerRatio ?? (() => 0.8),
-        speech: this.options.speech,
-        invocationId: randomUUID(),
-        onToolProgress: (update) => this.#emitToolProgress(update),
-        onRuntimeLive: (update) => this.#emitRuntimeLive(update),
+      // The launcher picks the level (pending → approved → last-good → builtin); a level whose Host does not start is recorded and the next one tried.
+      const launched = await module.launchWithFallback({
+        dataRoot: this.options.roots.dataRoot,
+        ...(this.options.harnessHome ? { harnessHome: this.options.harnessHome } : {}),
+        customDisabled: this.options.customPluginsDisabled === true,
+        boot: (launch) => this.#bootLevel(module, launch),
+        started: ({ booted }) => module.deliverRestartNotices(booted.profile),
+        onError: (error) => this.options.log?.("plugin launch bookkeeping failed", { error: error instanceof Error ? error.message : String(error) }),
       });
+      const { booted, browserAvailable } = launched.value;
+      this.#launch = { level: launched.level, fallbacks: launched.fallbacks.map((item) => ({ at: item.at, ...(item.commit ? { commit: item.commit } : {}), message: item.failure.message, ...(item.failure.pluginId ? { pluginId: item.failure.pluginId } : {}) })) };
+      if (launched.fallbacks.length > 0) this.options.log?.("runtime v2 fell back", { level: launched.level, fallbacks: this.#launch.fallbacks });
       this.#profile = booted.profile;
       this.#installSessionRelease(booted.profile);
-      const learningTarget = this.#learningTargetToRestore;
-      if (learningTarget?.enabled && learningTarget.sessionId) {
-        await this.requireApp().resumeMainSession(learningTarget.sessionId);
-        await this.englishLearning().enableSession(learningTarget.sessionId);
-      }
       this.#learningTargetToRestore = undefined;
       this.#bindLearningNotifications();
-      try {
-        this.#browserReady = booted.browserReady && await this.requireApp().browserAvailable();
-      } catch (error) {
-        const code = (error as { code?: string }).code;
-        if (code !== "RECOVERY_BLOCKED" && code !== "DURABILITY_BLOCKED" && code !== "STORE_LOCKED") throw error;
-        this.#browserReady = false;
-        this.options.log?.("Harness blocked; Host maintenance remains available", { code });
-      }
+      this.#browserReady = booted.browserReady && browserAvailable;
       this.#browserSocketPath = booted.browserReady ? this.options.browser?.socketPath : undefined;
       this.options.browser?.setRuntimeReady?.(this.#browserReady);
       // Startup only waits for registered workspaces. Discovery never grants
@@ -697,6 +700,62 @@ export class DesktopRuntimeRegistry {
       this.options.log?.("runtime v2 boot failed", { error: this.#bootError });
       throw error;
     }
+  }
+
+  /**
+   * One Host start at the launcher's level, including the first calls into what it loaded (restoring the learning
+   * Session, asking for the browser): a failure there is this level's failure, so the launcher records it and tries the
+   * next level before it counts the level as working. `bootProfileRuntime` cleans up after itself when it throws; a
+   * failure after it is cleaned up here.
+   */
+  async #bootLevel(module: RuntimeModule, launch: import("@actspace/runtime").LaunchAttempt) {
+    const booted = await this.#bootDesktop(module, launch);
+    try {
+      const app = profileService(booted.profile, "desktop.app");
+      if (app === undefined) throw new Error("Desktop application service is not ready.");
+      const learningTarget = this.#learningTargetToRestore;
+      if (learningTarget?.enabled && learningTarget.sessionId) {
+        const learning = profileService(booted.profile, "english-learning");
+        if (!learning) throw new Error("英语辅助学习尚未就绪。");
+        await app.resumeMainSession(learningTarget.sessionId);
+        await learning.enableSession(learningTarget.sessionId);
+      }
+      let browserAvailable = false;
+      try {
+        browserAvailable = booted.browserReady && await app.browserAvailable();
+      } catch (error) {
+        const code = (error as { code?: string }).code;
+        if (code !== "RECOVERY_BLOCKED" && code !== "DURABILITY_BLOCKED" && code !== "STORE_LOCKED") throw error;
+        this.options.log?.("Harness blocked; Host maintenance remains available", { code });
+      }
+      return { booted, browserAvailable };
+    } catch (error) {
+      await booted.profile.shutdown().catch((cleanupError: unknown) => {
+        this.options.log?.("runtime v2 level cleanup failed", { error: cleanupError instanceof Error ? cleanupError.message : String(cleanupError) });
+      });
+      throw error;
+    }
+  }
+
+  #bootDesktop(module: RuntimeModule, launch: import("@actspace/runtime").LaunchAttempt) {
+    return bootDesktopRuntime({
+      module,
+      roots: this.options.roots,
+      models: this.options.models,
+      approvals: this.options.approvals,
+      browser: this.options.browser,
+      disabledPlugins: this.options.disabledPlugins,
+      pluginConfig: this.options.pluginConfig,
+      nonoPath: this.options.nonoPath,
+      python: this.options.python,
+      disabledSkillIds: this.options.disabledSkillIds,
+      chatCompactionTriggerRatio: this.options.chatCompactionTriggerRatio ?? (() => 0.8),
+      speech: this.options.speech,
+      invocationId: randomUUID(),
+      onToolProgress: (update) => this.#emitToolProgress(update),
+      onRuntimeLive: (update) => this.#emitRuntimeLive(update),
+      launch,
+    });
   }
 
   private workspaceRegistryOptions() {

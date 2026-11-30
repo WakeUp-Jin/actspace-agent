@@ -31,3 +31,13 @@ it("resolves webRoot against the config dir and requires an existing directory",
   await writeFile(file, JSON.stringify({ ...config, webRoot: "./nope" })); await expect(readHostConfig(file, env)).rejects.toThrow("webRoot must be an existing directory");
   await writeFile(file, JSON.stringify({ ...config, webRoot: "./plain.txt" })); await expect(readHostConfig(file, env)).rejects.toThrow("webRoot must be an existing directory");
 });
+it("reads the master switch for self-written plugin bundles: off unless true, and only a boolean", async () => {
+  const root = await mkdtemp(join(tmpdir(), "host-switch-")); roots.push(root);
+  const file = join(root, "host.json");
+  const config = { schemaVersion: 1, dataRoot: "./data", listen: { address: "127.0.0.1", port: 4317 }, allowedOrigins: [], workspaces: [{ id: "main", name: "Main", path: "." }], providers: [{ id: "p", type: "openai-completions", baseUrl: "https://example.com", keyEnv: "FIXTURE_KEY", models: ["m"] }], defaultModel: "p/m" };
+  const read = async (extra: object) => { await writeFile(file, JSON.stringify({ ...config, ...extra })); return readHostConfig(file, { FIXTURE_KEY: "secret" }); };
+  expect((await read({})).customPluginsDisabled).toBeUndefined();
+  expect((await read({ customPluginsDisabled: false })).customPluginsDisabled).toBeUndefined();
+  expect((await read({ customPluginsDisabled: true })).customPluginsDisabled).toBe(true);
+  await expect(read({ customPluginsDisabled: "yes" })).rejects.toThrow("customPluginsDisabled");
+});

@@ -26,8 +26,8 @@ export const TRANSCRIPT_HOST_VIEW = serviceView<HostSession>(ACTSPACE_SERVICE_ID
 
 export const inject = Object.freeze(["actspace.host.session", "session.runtime", "session.storage"]);
 
-const PROJECTION = Symbol("actspace.session-transcript");
-const SUBAGENT_FACTS = Symbol("actspace.session-transcript.subagents");
+const PROJECTION = Symbol.for("actspace.session-transcript");
+const SUBAGENT_FACTS = Symbol.for("actspace.session-transcript.subagents");
 const NO_SUBAGENTS: Readonly<Record<string, TranscriptSubagentFacts>> = Object.freeze({});
 const HEADER_READ_LIMIT = 1024 * 1024;
 

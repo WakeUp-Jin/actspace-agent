@@ -40,7 +40,7 @@ const TOOLS = [
   ["web_fetch", 12, 3, 2.1, 6.4, 3800, { network: 2, timeout: 1 }],
   ["glob", 9, 0, 0.1, 0.2, 300, {}],
   ["web_search", 4, 0, 1.8, 2.4, 1100, {}],
-  ["plugin_manager", 2, 1, 4.2, 6, 340, { failed: 1 }],
+  ["plugin_edit_submit", 2, 1, 4.2, 6, 340, { failed: 1 }],
 ] as const;
 
 const COMMANDS: [string, number, number, number, [string, number][]][] = [

@@ -32,6 +32,8 @@ export type HostEventEnvelope = { hostId: string; event: HostEvent };
 export const desktopBridgeContract = {
   app: {
     getBootstrapState: invoke<void, S.BootstrapState>(CH.bootstrapState),
+    /** Quits and starts the app again, e.g. so a plugin edit waiting for a restart takes effect. */
+    relaunch: invoke<void, void>(CH.relaunchApp),
   },
   resourceMonitor: {
     /** 设置「资源占用」页可见时 `true`、离开或页面隐藏时 `false`；返回采集器当前的曲线与最新读数。 */
@@ -210,6 +212,10 @@ export const desktopBridgeContract = {
   },
   plugins: {
     list: invoke<void, S.PluginListItem[]>(CH.listPlugins),
+    /** 自写插件包一组：Host 没起来时直接读仓库和 approved.json。 */
+    getBundles: invoke<void, S.PluginBundlesState>(CH.getPluginBundles),
+    /** 启用或停用一个自写插件包；Host 检查、构建、应用，不再弹审批。 */
+    setBundleEnabled: invoke<S.PluginSetBundleEnabledInput, S.PluginSetBundleEnabledResult>(CH.setPluginBundleEnabled),
   },
   pythonRuntime: {
     getStatus: invoke<void, S.PythonRuntimeStatus>(CH.getPythonRuntimeStatus),

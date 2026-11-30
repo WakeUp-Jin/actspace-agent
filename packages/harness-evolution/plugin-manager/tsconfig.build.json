@@ -7,6 +7,9 @@
   },
   "references": [
     {
+      "path": "./../../composition/boot/tsconfig.build.json"
+    },
+    {
       "path": "./../../composition/bundle/tsconfig.build.json"
     },
     {
@@ -16,10 +19,10 @@
       "path": "./../harness-control/tsconfig.build.json"
     },
     {
-      "path": "./../harness-hmr/tsconfig.build.json"
+      "path": "./../harness-repo/tsconfig.build.json"
     },
     {
-      "path": "./../../skill/official-skills/tsconfig.build.json"
+      "path": "./../../util/shared/tsconfig.build.json"
     },
     {
       "path": "./../../core/tool-runtime/tsconfig.build.json"

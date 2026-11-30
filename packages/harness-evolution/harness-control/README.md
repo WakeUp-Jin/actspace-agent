@@ -2,7 +2,7 @@
 
 Host-owned selection control for fixed Harness artifacts. Coordinates existing composition and boot lifecycle primitives; does not execute tasks, build source, or evaluate improvements.
 
-`prepare` resolves artifact-backed patches; `activate` calls a Host-injected authorizer, persists the selection and publishes it before admitting new leases. Authorization defaults to denied. `prepareRollback` revalidates retained descriptions. Recovery blocks execution when artifacts or the Host contract no longer match; `recoverBuiltin` requires the same Host authorization.
+`prepare` resolves artifact-backed patches; `activate` calls a Host-injected authorizer, persists the selection and publishes it before admitting new leases. Authorization defaults to denied. Recovery blocks execution when artifacts or the Host contract no longer match; `recoverBuiltin` requires the same Host authorization.
 
 State lives in `harness-state/selections.jsonl` under an exclusive writer lease. Artifacts remain in the Host artifact store. Old instances retire after their final lease; code cache unloading and automatic artifact deletion are not promised.
 

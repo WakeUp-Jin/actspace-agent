@@ -28,12 +28,12 @@ async function setup(authorized = true, failOldDispose = false) {
     const current = control.inspect().current!;
     return control.prepare({ harnessId: "main", expectedRevision: current.revision, baseExecutionDigest: current.executionDigest, artifactIds: [artifact.artifactId], patch: { id: "patch", provenance: "test", operations: [{ id: "replace", kind: "replace", target: "old", artifactId: artifact.artifactId, manifestEntryId: artifact.manifest.plugin.behaviors[0].entryId }] } });
   }
-  return { control, options, next, prepare, artifact };
+  return { control, options, old, next, prepare, artifact };
 }
-it("authorizes and persists replacement while old leases keep their implementation, then recovers and rolls back", async () => {
-  const { control, options, next, prepare } = await setup();
+it("authorizes and persists replacement while old leases keep their implementation, then recovers and replaces it back", async () => {
+  const { control, options, old, next, prepare } = await setup();
   expect(control.inspect().blocked).toBe("");
-  const initial = control.inspect().current!; const oldLease = await control.acquire("main");
+  const oldLease = await control.acquire("main");
   const candidate = await prepare(control, next);
   const result = await control.activate("activate", candidate.candidateId);
   expect(result.revision).toBe(2); expect(await control.activate("activate", candidate.candidateId)).toEqual(result);
@@ -44,7 +44,8 @@ it("authorizes and persists replacement while old leases keep their implementati
   const restored = new HarnessControl(options); controls.push(restored); await restored.initialize();
   expect(restored.inspect().current?.revision).toBe(2);
   const lease = await restored.acquire("main"); expect(lease.getService<{ read(): string }>("reader")!.read()).toBe("new"); await lease.release();
-  const rollback = await restored.prepareRollback("main", 2, initial.executionDigest);
+  const current = restored.inspect().current!;
+  const rollback = await restored.prepare({ harnessId: "main", expectedRevision: current.revision, baseExecutionDigest: current.executionDigest, artifactIds: [old.artifactId], patch: { id: "back", provenance: "test", operations: [{ id: "replace", kind: "replace", target: "old", artifactId: old.artifactId, manifestEntryId: old.manifest.plugin.behaviors[0].entryId }] } });
   expect((await restored.activate("rollback", rollback.candidateId)).revision).toBe(3);
 });
 it("defaults to denied and retains the original selection", async () => {
@@ -178,16 +179,6 @@ it("keeps the current implementation usable when candidate initialization fails"
   expect(lease.getService<{read(): string}>("reader")!.read()).toBe("old");
   expect(control.inspect().current?.revision).toBe(1); expect(control.inspect().candidates).toHaveLength(0);
   await lease.release();
-});
-it("prepares first branches without publishing and rechecks their source during commit", async () => {
-  const { control, next, prepare } = await setup();
-  const source = control.inspect().current!;
-  const branch = await control.prepareBranch({ harnessId: "local", expectedRevision: 0, sourceHarnessId: "main", sourceRevision: source.revision, baseExecutionDigest: source.executionDigest, artifactIds: [next.artifactId], patch: { id: "branch", provenance: "test", operations: [{ id: "replace", kind: "replace", target: "old", artifactId: next.artifactId, manifestEntryId: "new" }] } });
-  expect(control.inspect("local").current).toBeUndefined();
-  expect(control.inspect().current).toEqual(source);
-  const main = await prepare(control, next); await control.activate("main-change", main.candidateId);
-  await expect(control.activate("stale-branch", branch.candidateId)).rejects.toMatchObject({ code: "BASELINE_CONFLICT" });
-  expect(control.inspect("local").current).toBeUndefined(); await control.discard(branch.candidateId);
 });
 it("allows the Host to upgrade only an untouched builtin while retaining its history", async () => {
   const { control, options, next } = await setup();

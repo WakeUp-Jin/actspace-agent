@@ -6,7 +6,7 @@ import type { CONTEXT_ENGINE_SERVICE } from "@actspace/context-engine";
 import type { TITLE_SESSIONS_VIEW } from "@actspace/desktop-app";
 import type { ENGLISH_LEARNING_SESSIONS_VIEW } from "@actspace/english-learning";
 import type { HEADLESS_AGENT_RUNTIME_VIEW, HEADLESS_SESSIONS_VIEW } from "@actspace/headless";
-import type { PLUGIN_MANAGER_HOST_VIEW } from "@actspace/plugin-manager";
+import type { PLUGIN_EDITS_HOST_VIEW } from "@actspace/plugin-manager";
 import type { CHECKPOINT_SESSIONS_VIEW, SESSION_CHECKPOINT_SERVICE } from "@actspace/session-checkpoint-policy";
 import type { JSONL_STORAGE_HOST_VIEW } from "@actspace/session-persistence-jsonl";
 import type { SESSION_STORAGE_SERVICE } from "@actspace/session-storage";
@@ -52,7 +52,7 @@ export type ServiceViewConformance = {
   readonly transcriptHost: Covers<SessionHost, ServiceOf<typeof TRANSCRIPT_HOST_VIEW>>;
   // actspace.host.agent
   readonly disclosureHost: Covers<AgentHost, ServiceOf<typeof DISCLOSURE_HOST_VIEW>>;
-  readonly pluginManagerHost: Covers<AgentHost, ServiceOf<typeof PLUGIN_MANAGER_HOST_VIEW>>;
+  readonly pluginEditsHost: Covers<AgentHost, ServiceOf<typeof PLUGIN_EDITS_HOST_VIEW>>;
   // 其它包拥有的服务
   readonly transcriptStorage: Covers<ServiceOf<typeof SESSION_STORAGE_SERVICE>, ServiceOf<typeof TRANSCRIPT_STORAGE_VIEW>>;
   readonly loopCheckpoint: Covers<ServiceOf<typeof SESSION_CHECKPOINT_SERVICE>, ServiceOf<typeof LOOP_CHECKPOINT_VIEW>>;

@@ -247,6 +247,7 @@
           "deepseekFetchEnabled": false,
           "deepseekDeepSearchEnabled": false,
           "deepseekDocumentEnabled": false,
+          "customPluginsDisabled": false,
           "searchProviders": {
             "deepseek": {
               "enabled": false
@@ -424,6 +425,7 @@
         "deepseekFetchEnabled": false,
         "deepseekDeepSearchEnabled": false,
         "deepseekDocumentEnabled": false,
+        "customPluginsDisabled": false,
         "searchProviders": {
           "deepseek": {
             "enabled": false

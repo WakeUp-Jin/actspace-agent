@@ -4,7 +4,7 @@ import { defaultSessionProvenance, snapshotSessionJson, type SessionEventCandida
 import { SessionError } from "./errors.js";
 import { SessionEventValidator, type SessionValidationResult } from "./invariant-validator.js";
 import { SessionSurface } from "./surface.js";
-import { trustSurfaceView, type TrustedSurfaceView } from "./surface-trust.js";
+import type { TrustedSurfaceView } from "./surface-trust.js";
 
 export type SessionJournalOptions = {
   readonly registry: EventCodecRegistry;
@@ -45,7 +45,7 @@ export class SessionJournal {
     this.#sizes = this.#events.map(event => Buffer.byteLength(JSON.stringify(event)));
     this.#bytes = this.#sizes.reduce((a, b) => a + b, 0);
     this.#validator = new SessionEventValidator(this.#registry);
-    this.#surface = new SessionSurface();
+    this.#surface = SessionSurface.trusted();
     this.#validation = this.#validator.append(this.#events, undefined, effective => { for (const event of effective) this.#surface.apply(event); });
   }
 
@@ -164,7 +164,7 @@ export class SessionJournal {
 
   /** 事件进日志前都经过 snapshotSessionJson 校验、深度冻结，所以这里交出的视图登记为已信任（agent-context-engine.md「已信任的对话视图」）。 */
   get surface(): TrustedSurfaceView {
-    return trustSurfaceView(this.#surface.view);
+    return this.#surface.view as TrustedSurfaceView;
   }
 
   get validation(): SessionValidationResult {

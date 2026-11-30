@@ -1,0 +1,152 @@
+/**
+ * `plugins.getBundles` / `plugins.setBundleEnabled`: the 「自写插件包」group of the 扩展 › 插件 page, mapped from
+ * `harness_inspect` (`plugins` and `runtime` queries). The same mapping serves a running Host (live `PluginEdits`) and a
+ * Host that never started (the runtime's offline inspector reads the repository and `approved.json` from disk).
+ */
+import type { PluginBundleItem, PluginBundlePlugin, PluginBundlesState, PluginBuiltinMark, PluginEffectiveTiming, PluginFallbackInfo, PluginLaunchLevel, PluginSetBundleEnabledResult } from "@actspace/shared";
+
+/** The part of `harness_inspect`'s `plugins` view this page reads. */
+type PluginsViewLike = {
+  readonly groups: readonly {
+    readonly name: string;
+    readonly enabled: boolean;
+    readonly failure?: { readonly message: string; readonly stack?: string };
+    readonly plugins: readonly {
+      readonly id: string;
+      readonly side: "harness" | "host";
+      readonly folder?: string;
+      readonly state: PluginBundlePlugin["state"];
+      readonly replacedBy?: string;
+      readonly disabledBy?: string;
+      readonly failure?: { readonly message: string; readonly stack?: string };
+      readonly effective: PluginEffectiveTiming;
+      readonly tools: readonly string[];
+    }[];
+  }[];
+};
+
+/** The part of its `runtime` view this page reads. */
+type RuntimeViewLike = {
+  readonly level: PluginLaunchLevel | null;
+  readonly lastFallback: PluginFallbackInfo | null;
+  readonly pending: { readonly edit: string; readonly commit: string } | null;
+};
+
+/** The part of its `edits` view this page reads. `InspectEdit` has no "attempted commit", so a failed edit is matched to the record by plugin id. */
+type EditsViewLike = {
+  readonly edits?: readonly {
+    readonly name: string;
+    readonly status: string;
+    readonly behindMain?: number;
+    readonly failure?: { readonly pluginId?: string };
+  }[];
+};
+
+export type PluginBundleInspector = { inspect(input: { query: "plugins" | "runtime" | "edits" }): Promise<unknown> };
+
+const BUILTIN_GROUP = "内置";
+const TIMING_ORDER: readonly PluginEffectiveTiming[] = ["next-step", "next-message", "restart"];
+
+export async function readBundlesState(input: {
+  readonly inspector: PluginBundleInspector;
+  readonly hostRunning: boolean;
+  /** The settings switch now; what the next start will do. */
+  readonly customDisabled: boolean;
+  /** The value this start ran with. */
+  readonly customDisabledAtStart: boolean;
+}): Promise<PluginBundlesState> {
+  const [plugins, runtime, edits] = await Promise.all([
+    input.inspector.inspect({ query: "plugins" }),
+    input.inspector.inspect({ query: "runtime" }),
+    // The edit list only refines the fallback banner; a failed read must not hide the rest of the page.
+    input.inspector.inspect({ query: "edits" }).catch(() => ({ edits: [] })),
+  ]) as [PluginsViewLike, RuntimeViewLike, EditsViewLike];
+  return mapBundlesState(plugins, runtime, edits, input);
+}
+
+export function mapBundlesState(
+  plugins: PluginsViewLike,
+  runtime: RuntimeViewLike,
+  edits: EditsViewLike,
+  input: { readonly hostRunning: boolean; readonly customDisabled: boolean; readonly customDisabledAtStart: boolean },
+): PluginBundlesState {
+  const bundles: PluginBundleItem[] = [];
+  const marks = new Map<string, { id: string; replacedBy?: string; disabledBy?: string }>();
+  for (const group of plugins.groups) {
+    if (group.name === BUILTIN_GROUP) {
+      for (const plugin of group.plugins) {
+        // One mark per entry id: the Harness and Host sides of the same entry are merged.
+        const replacedBy = plugin.state === "被替换" && plugin.replacedBy ? plugin.replacedBy.split("/")[0]! : undefined;
+        const disabledBy = plugin.state === "未启用" ? plugin.disabledBy : undefined;
+        if (replacedBy === undefined && disabledBy === undefined) continue;
+        marks.set(plugin.id, { ...marks.get(plugin.id), id: plugin.id, ...(replacedBy ? { replacedBy } : {}), ...(disabledBy ? { disabledBy } : {}) });
+      }
+      continue;
+    }
+    bundles.push(bundleOf(group));
+  }
+  return {
+    hostRunning: input.hostRunning,
+    level: runtime.level,
+    bundles,
+    builtinMarks: [...marks.values()] satisfies PluginBuiltinMark[],
+    fallback: runtime.lastFallback,
+    fallbackEdit: unresolvedFailedEdit(runtime.lastFallback, edits),
+    pendingRestart: runtime.pending,
+    customDisabled: input.customDisabled,
+    customDisabledAtStart: input.customDisabledAtStart,
+  };
+}
+
+/**
+ * The edit behind the latest fallback while it is unresolved: a `restart-failed` edit that main has not moved past (`behindMain` 0).
+ * Prefers the one whose failing plugin is the record's; without a plugin id on either side, any such edit.
+ * Discarding the edit, fixing and resubmitting it (its status changes), or another approved edit merging (main moves on) clears it.
+ */
+function unresolvedFailedEdit(fallback: PluginFallbackInfo | null, view: EditsViewLike): string | null {
+  if (fallback === null) return null;
+  const failed = (view.edits ?? []).filter((edit) => edit.status === "restart-failed" && (edit.behindMain ?? 0) === 0);
+  const pluginId = fallback.failure.pluginId;
+  const same = pluginId === undefined ? undefined : failed.find((edit) => edit.failure?.pluginId === pluginId);
+  return (same ?? failed.find((edit) => pluginId === undefined || edit.failure?.pluginId === undefined))?.name ?? null;
+}
+
+function bundleOf(group: PluginsViewLike["groups"][number]): PluginBundleItem {
+  const plugins: PluginBundlePlugin[] = group.plugins.flatMap((plugin) => plugin.folder === undefined ? [] : [{ id: plugin.id, side: plugin.side, folder: plugin.folder, state: plugin.state, effective: plugin.effective, tools: [...plugin.tools] }]);
+  const failedPlugin = group.plugins.find((plugin) => plugin.state === "加载失败");
+  const failure = group.failure ?? failedPlugin?.failure;
+  let status: PluginBundleItem["status"];
+  if (!group.enabled) status = "disabled";
+  else if (failure !== undefined || failedPlugin !== undefined) status = "failed";
+  else if (group.plugins.some((plugin) => plugin.state === "运行中")) status = "running";
+  else status = "not-loaded";
+  const effective = plugins.reduce<PluginEffectiveTiming | undefined>((latest, plugin) => latest === undefined || TIMING_ORDER.indexOf(plugin.effective) > TIMING_ORDER.indexOf(latest) ? plugin.effective : latest, undefined);
+  return {
+    name: group.name,
+    enabled: group.enabled,
+    status,
+    plugins,
+    ...(status === "failed" ? { failure: failure ?? { message: "加载失败" } } : {}),
+    ...(effective ? { effective } : {}),
+  };
+}
+
+type SubmitLike = {
+  readonly application: Exclude<PluginSetBundleEnabledResult["application"], "unavailable">;
+  readonly effective?: PluginEffectiveTiming;
+  readonly failures?: readonly { readonly message: string; readonly judgement?: string }[];
+  readonly nextStep: string;
+};
+
+export function mapSetBundleResult(result: SubmitLike): PluginSetBundleEnabledResult {
+  return {
+    application: result.application,
+    ...(result.effective ? { effective: result.effective } : {}),
+    ...(result.failures?.length ? { failures: result.failures.map((failure) => ({ message: failure.message, ...(failure.judgement ? { judgement: failure.judgement } : {}) })) } : {}),
+    nextStep: result.nextStep,
+  };
+}
+
+export function unavailableSetBundleResult(message: string): PluginSetBundleEnabledResult {
+  return { application: "unavailable", failures: [{ message }], nextStep: "重启应用后再试。" };
+}

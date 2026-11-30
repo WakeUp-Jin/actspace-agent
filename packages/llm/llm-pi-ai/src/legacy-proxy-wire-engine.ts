@@ -8,7 +8,7 @@ import type { LlmAdapterDispatchInput } from "@actspace/llm-service";
 import { providerCodeFromUnknown, retryAfterMsFromUnknown, type LlmFailure, type LlmFailureKind } from "@actspace/llm-service";
 import type { LlmContentBlock, LlmMessage, LlmToolDefinition } from "@actspace/llm-service";
 import type { PiAiArtifactReader, PiAiWireRoute } from "./pi-ai-stream.js";
-import { ProviderProxyError, type ProviderProxyPool } from "@actspace/llm-service";
+import { isProviderProxyError, type ProviderProxyPool } from "@actspace/llm-service";
 import { redactLlmText } from "@actspace/llm-service";
 import { describeTransportFailure, transportCauseOf, transportKind } from "./transport-failure.js";
 import type { LlmStreamEvent, LlmStreamSource } from "@actspace/llm-service";
@@ -276,7 +276,7 @@ function classifyFailure(error: unknown, endpoint?: string): LlmFailure {
   const message = redactLlmText(detail.message ? `${raw}: ${detail.message}` : raw).slice(0, 2_000);
   const status = Number((error as { status?: unknown } | null)?.status ?? /\b(400|401|402|403|404|422|429|5\d\d)\b/.exec(message)?.[1]);
   const httpStatus = Number.isFinite(status) && status > 0 ? status : undefined;
-  const kind: LlmFailureKind = error instanceof ProviderProxyError ? "proxy"
+  const kind: LlmFailureKind = isProviderProxyError(error) ? "proxy"
     : httpStatus === 401 ? "authentication"
     : httpStatus === 402 ? "quota"
     : httpStatus === 403 ? "permission"

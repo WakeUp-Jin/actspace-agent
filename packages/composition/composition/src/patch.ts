@@ -11,8 +11,10 @@ export function applyPatch(entries: readonly CompositionEntry[], patch: Patch, r
     const index = next.findIndex((entry) => entry.entryId === operation.target);
     if (index < 0) { const skipped = miss(operation.id, operation.optional, `Target ${operation.target} not found.`); if (skipped) results.push(result(operation.id, "skipped", `Optional target ${operation.target} not found.`)); continue; }
     if (operation.kind === "replace") {
-      if (!resolveReplacement) fail(operation.id, "Artifact resolver required for replacement.");
-      next[index] = resolveReplacement(operation.artifactId, operation.manifestEntryId, operation.target);
+      if (!resolveReplacement) fail(operation.id, `Replacing ${operation.target} needs artifact ${operation.artifactId}, but no artifacts were given with this patch.`);
+      // A replace swaps the implementation only: a slot that is off (switched off, or skipped for this Host) stays off.
+      const slot = next[index]!; const replacement = resolveReplacement(operation.artifactId, operation.manifestEntryId, operation.target);
+      next[index] = slot.enabled && slot.state !== "skipped" ? replacement : Object.freeze({ ...replacement, enabled: false, state: "skipped" as const });
     }
     else if (operation.kind === "remove") next.splice(index, 1);
     else if (operation.kind === "disable") next[index] = Object.freeze({ ...next[index], enabled: false, state: "skipped" });

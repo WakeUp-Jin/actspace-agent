@@ -1,0 +1,8 @@
+{
+  "id": "custom.tool-bundle.word-count",
+  "title": "字数统计",
+  "description": "统计一段文字的字数、词数和行数",
+  "host": { "required": [], "optional": [] },
+  "injects": ["tools.runtime"],
+  "contributions": { "services": [], "tools": ["word_count"], "events": [] }
+}

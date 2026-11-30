@@ -60,3 +60,24 @@ it("keeps parallel, serial and waterfall dispatch scoped with their original sem
   expect(await root.context.serial!(b, "probe/serial")).toBe("b");
   await trees[1].dispose(); await scopes[1].dispose();
 });
+it("under a scoped tree, a failed in-place add leaves running entries alone", async () => {
+  const root = await host(); const scope = new AgentScope("harness");
+  let applies = 0; let disposes = 0;
+  const tree = await mountIsolatedCordisTree({ parent: root.context, sharedServices: [], decorate: ctx => scopeContext(ctx, scope.scopeKey, scope.disposer), entries: [
+    { id: "base", provides: ["reader"], injects: [], config: {}, module: { apply: (ctx: any) => { applies++; ctx.provide("reader", { read: () => "base" }); ctx.effect(() => () => { disposes++; }); } } },
+  ] });
+  await expect(tree.replace([{ id: "broken", next: { id: "broken", provides: ["svc.broken"], injects: [], config: {}, module: { apply() { throw new Error("broken apply failed"); } } } }])).rejects.toThrow("broken apply failed");
+  expect(tree.getService<{ read(): string }>("reader")?.read()).toBe("base");
+  expect({ applies, disposes }).toEqual({ applies: 1, disposes: 0 });
+  await tree.dispose(); await scope.dispose();
+});
+it("under a scoped tree, a listener belongs to the entry that registered it and goes when it unloads", async () => {
+  const root = await host(); const scope = new AgentScope("harness"); const heard: string[] = [];
+  const tree = await mountIsolatedCordisTree({ parent: root.context, sharedServices: [], decorate: ctx => scopeContext(ctx, scope.scopeKey, scope.disposer), entries: [] });
+  await tree.replace([{ id: "listener", next: { id: "listener", provides: [], injects: [], config: {}, module: { apply: (ctx: any) => { ctx.on("probe/unload", () => { heard.push("listener"); }); } } } }]);
+  root.context.emit!(scopeTarget(root.context, scope.scopeKey), "probe/unload");
+  await tree.replace([{ id: "listener" }]);
+  root.context.emit!(scopeTarget(root.context, scope.scopeKey), "probe/unload");
+  expect(heard).toEqual(["listener"]);
+  await tree.dispose(); await scope.dispose();
+});

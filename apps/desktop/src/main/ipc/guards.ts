@@ -137,6 +137,7 @@ const taskCommand: IpcGuard = input => {
 const GUARDS: ReadonlyArray<readonly [InvokeSpec<unknown, unknown>, IpcGuard]> = [
   // 无入参
   [contract.app.getBootstrapState, NO_INPUT],
+  [contract.app.relaunch, NO_INPUT],
   [contract.resourceMonitor.copySnapshot, NO_INPUT],
   [contract.dialogs.selectImages, NO_INPUT],
   [contract.workspaces.list, NO_INPUT],
@@ -160,6 +161,8 @@ const GUARDS: ReadonlyArray<readonly [InvokeSpec<unknown, unknown>, IpcGuard]> =
   [contract.browserBridge.revealExtensionDirectory, NO_INPUT],
   [contract.browserBridge.installNativeHost, NO_INPUT],
   [contract.plugins.list, NO_INPUT],
+  [contract.plugins.getBundles, NO_INPUT],
+  [contract.plugins.setBundleEnabled, shape({ bundle: value => typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(value), enabled: "boolean" }, "Invalid plugin bundle switch")],
   [contract.pythonRuntime.getStatus, NO_INPUT],
   [contract.pythonRuntime.installExtension, NO_INPUT],
   [contract.skills.install, NO_INPUT],
@@ -177,7 +180,7 @@ const GUARDS: ReadonlyArray<readonly [InvokeSpec<unknown, unknown>, IpcGuard]> =
   [contract.tasks.readBackgroundOutput, backgroundTask],
   [contract.tasks.stopBackground, backgroundTask],
   [contract.approvals.submit, input => {
-    if (check(input, { requestId: "string", hostId: "string?", decision: oneOf(["once", "deny", "session"]) }, "Invalid approval decision")) return "Invalid approval decision";
+    if (check(input, { requestId: "string", hostId: "string?", decision: oneOf(["once", "deny", "session"]), reason: value => value === undefined || value === null || (typeof value === "string" && value.length <= 2000) }, "Invalid approval decision")) return "Invalid approval decision";
     const value = input as Record<string, unknown>;
     return value.decision !== "session" || typeof value.suggestionId === "string" ? null : "Invalid approval suggestion";
   }],

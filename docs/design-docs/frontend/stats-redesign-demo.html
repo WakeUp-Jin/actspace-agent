@@ -514,7 +514,7 @@ const TOOLS = [
   { n: 'web_fetch', calls: 12, fail: 3, avg: 2.1, p95: 6.4, out: 3.8e3, fails: [['网络错误', 2], ['超时', 1]] },
   { n: 'glob', calls: 9, fail: 0, avg: 0.1, p95: 0.2, out: 300, fails: [] },
   { n: 'web_search', calls: 4, fail: 0, avg: 1.8, p95: 2.4, out: 1.1e3, fails: [] },
-  { n: 'plugin_manager', calls: 2, fail: 1, avg: 4.2, p95: 6, out: 340, fails: [['插件加载失败', 1]] }
+  { n: 'plugin_edit_submit', calls: 2, fail: 1, avg: 4.2, p95: 6, out: 340, fails: [['插件加载失败', 1]] }
 ];
 const CMDS = [
   { n: 'grep', calls: 622, fail: 41, avg: 0.3, subs: [] },
@@ -661,7 +661,7 @@ const HT = [
   ['write_file', 'filesystem-write', 67, 380, 0], ['read_image', 'filesystem-read', 56, 240, 0], ['spawn_agent', 'subagent', 42, 890, 0.048],
   ['list_agents', 'subagent', 34, 220, 0], ['todo_write', 'todo', 33, 770, 0], ['grep', 'filesystem-read', 28, 450, 0.036],
   ['task_output', 'background', 18, 260, 0], ['web_fetch', 'web', 12, 520, 0.25], ['glob', 'filesystem-read', 9, 300, 0],
-  ['web_search', 'web', 4, 480, 0], ['plugin_manager', 'plugin-manager', 2, 1350, 0.5], ['notebook_edit', 'notebook', 0, 650, 0]
+  ['web_search', 'web', 4, 480, 0], ['plugin_edit_submit', 'plugin-manager', 2, 1350, 0.5], ['notebook_edit', 'notebook', 0, 650, 0]
 ];
 const PLUGIN_SRC = { shell: '内置', 'filesystem-read': '内置', 'filesystem-write': '内置', subagent: '内置', todo: '内置', background: '内置', web: '内置', 'plugin-manager': '内置', notebook: '用户', 'review-helper': '自进化' };
 const HSKILLS = [['baoyu-design', 320, 3, 7], ['meeting-task-agent', 280, 1, 2], ['office-pptx', 310, 1, 4], ['office-docx', 300, 1, 0], ['office-xlsx', 300, 1, 0], ['pdf-reader', 290, 0, 0]];

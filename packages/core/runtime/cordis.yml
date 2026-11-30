@@ -38,10 +38,10 @@
   inject: [session.runtime, agent.runtime]
 - id: desktop-app
   name: "@actspace/desktop-app/plugin"
-  inject: [session.runtime, agent.runtime, llm.service]
+  inject: [session.runtime, agent.runtime, llm.service, llm.auxiliary-requests]
 - id: english-learning
   name: "@actspace/english-learning/plugin"
-  inject: [agent.registry, session.runtime]
+  inject: [session.runtime]
 - id: side-chat
   name: "@actspace/side-chat/plugin"
   inject: [session.runtime]

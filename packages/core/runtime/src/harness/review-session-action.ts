@@ -4,7 +4,7 @@ import type { SessionHandle } from "@actspace/session-persistence";
 import type { AutoReviewInput } from "@actspace/tool-runtime";
 
 /** 审查上下文按会话投影：首次审查回放一次，之后每次只折叠新增事件（perf-backlog P1）。 */
-const REVIEW_CONTEXT = Symbol("auto-review-context");
+const REVIEW_CONTEXT = Symbol.for("actspace.auto-review-context");
 
 /** Billing facts from this review are expected; every other concurrent fact invalidates the snapshot. */
 export async function reviewSessionAction(session: SessionHandle, reviewer: AutoReviewer, input: AutoReviewInput) {

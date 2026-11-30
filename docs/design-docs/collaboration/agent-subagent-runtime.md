@@ -65,7 +65,7 @@
 
 | 预设 | 工具 |
 |---|---|
-| `general` | 父会话创建时所在模式允许、且已注册的工具，去掉 `agent`、`agent_fork`、`agent_codex`、`agent_claude_code`、`list_subagent_models`、`task_*`、`present`、`plugin_manager`、`harness_inspect`，加上 `send_message`。可写文件、跑命令 |
+| `general` | 父会话创建时所在模式允许、且已注册的工具，去掉 `agent`、`agent_fork`、`agent_codex`、`agent_claude_code`、`list_subagent_models`、`task_*`、`present`、`harness_inspect`、`plugin_edit_start`、`plugin_edit_submit`、`plugin_edit_discard`，加上 `send_message`。可写文件、跑命令 |
 | `explore` | `read_file`、`list_directory`、`grep`、`glob` 加 `send_message` |
 | fork | 与父会话完全相同的工具列表（为了命中缓存）；上面去掉的那些在执行时拦下，返回 `Subagents cannot use <name>.` |
 

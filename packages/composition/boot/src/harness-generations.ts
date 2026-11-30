@@ -101,6 +101,29 @@ export class HarnessGenerations {
     this.#observed(record, revision);
   }
 
+  /**
+   * Changes the current generation of `harnessId` to `request` without a new generation: the
+   * generation id stays, leases already held see the changed entries, and the revision moves on by
+   * one. `expectedRevision` must be the current revision. On failure the generation keeps its
+   * previous entries and digest.
+   */
+  async replaceInPlace(harnessId: string, expectedRevision: number, request: HarnessMountRequest): Promise<{ readonly revision: number; readonly generationId: string; readonly executionDigest: string }> {
+    this.#assertOpen(harnessId);
+    const current = this.#current.get(harnessId);
+    if (!current) throw new HarnessError("NO_CURRENT", harnessId, "No active Harness composition");
+    if (current.revision !== expectedRevision) throw new HarnessError("BASELINE_CONFLICT", harnessId, "Harness baseline changed; read the current revision and try again");
+    const { record } = current;
+    try { await record.mount.update(request); }
+    catch (cause) { throw new HarnessError("PREPARE_FAILED", harnessId, `Harness in-place update failed: ${harnessId}`, { cause }); }
+    if (this.#current.get(harnessId)?.record !== record) throw new HarnessError("BASELINE_CONFLICT", harnessId, "Harness changed during the in-place update");
+    const revision = expectedRevision + 1;
+    const candidate = Object.freeze({ harnessId, expectedRevision: expectedRevision, generationId: record.candidate.generationId, executionDigest: record.mount.executionDigest });
+    record.candidate = candidate;
+    this.#ownedRecords.set(candidate, record);
+    this.#current.set(harnessId, { record, revision });
+    return Object.freeze({ revision, generationId: candidate.generationId, executionDigest: candidate.executionDigest });
+  }
+
   acquire(harnessId: string, generationId?: string): HarnessLease {
     this.#assertOpen(harnessId);
     const pinned = generationId ? [...this.#records].find(r => r.candidate.harnessId === harnessId && r.candidate.generationId === generationId && (r.state === "current" || (r.state === "retired" && r.users > 0))) : undefined;

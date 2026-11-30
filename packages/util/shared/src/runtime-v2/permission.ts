@@ -103,7 +103,120 @@ export type ApprovalRequest = {
   readonly supportedLifetimes: readonly GrantLifetime[];
   readonly requestedAt: string;
   readonly expiresAt: string;
+  /** Present on a plugin edit submit: what the user reviews before the code runs in the app process. */
+  readonly review?: PluginEditReview;
 };
+
+export type PluginEditReviewFile = {
+  readonly path: string;
+  readonly status: "added" | "modified" | "deleted";
+  /** What the diff compares against: the approved commit, or the builtin source the file was copied from. */
+  readonly baseline: "approved" | "builtin";
+  /** Unified diff text. */
+  readonly diff: string;
+  readonly truncated: boolean;
+};
+
+/** The structured part of a plugin edit review: what the approval card's one line is built from (design 14 §2.4). */
+export type PluginEditReviewChanges = {
+  readonly tools: { readonly added: readonly string[]; readonly changed: readonly string[]; readonly removed: readonly string[] };
+  readonly builtins: { readonly replaced: readonly string[]; readonly disabled: readonly string[] };
+};
+
+export type PluginEditReview = {
+  readonly kind: "plugin-edit";
+  readonly edit: string;
+  readonly purpose: string;
+  /** The changes, one line each. */
+  readonly summary: readonly string[];
+  /** Added later: reviews from older sessions or Hosts have no `changes`, and the card falls back to `summary`. */
+  readonly changes?: PluginEditReviewChanges;
+  readonly effective: "next-step" | "next-message" | "restart";
+  readonly hostCapabilities: readonly string[];
+  readonly kernelPlugins: readonly string[];
+  readonly hostPlugins: readonly string[];
+  readonly files: readonly PluginEditReviewFile[];
+};
+
+/** A file diff longer than `fileLines` is cut; a review larger than `requestBytes` (UTF-8 JSON) is cut from the largest file down. */
+export const PLUGIN_EDIT_REVIEW_LIMITS = { fileLines: 2000, requestBytes: 400 * 1024 } as const;
+
+/** Applies `PLUGIN_EDIT_REVIEW_LIMITS`, marking every cut file `truncated`. */
+export function truncatePluginEditReview(review: PluginEditReview): PluginEditReview {
+  const files = review.files.map((file) => {
+    const lines = file.diff.split("\n");
+    return lines.length > PLUGIN_EDIT_REVIEW_LIMITS.fileLines ? { ...file, diff: lines.slice(0, PLUGIN_EDIT_REVIEW_LIMITS.fileLines).join("\n"), truncated: true } : { ...file };
+  });
+  const size = () => utf8Length(JSON.stringify({ ...review, files }));
+  while (size() > PLUGIN_EDIT_REVIEW_LIMITS.requestBytes) {
+    let largest = -1;
+    files.forEach((file, index) => { if (file.diff.length > 0 && (largest < 0 || file.diff.length > files[largest]!.diff.length)) largest = index; });
+    if (largest < 0) break;
+    const file = files[largest]!;
+    const lines = file.diff.split("\n");
+    files[largest] = { ...file, diff: lines.length > 1 ? lines.slice(0, Math.floor(lines.length / 2)).join("\n") : "", truncated: true };
+  }
+  return { ...review, files };
+}
+
+/** Returns why `value` is not a valid `PluginEditReview` within the limits, or `undefined` when it is. */
+export function pluginEditReviewProblem(value: unknown): string | undefined {
+  if (!isPlainRecord(value)) return "review must be an object";
+  if (value.kind !== "plugin-edit") return "review.kind must be plugin-edit";
+  for (const field of ["edit", "purpose"] as const) if (typeof value[field] !== "string" || value[field].length === 0) return `review.${field} must be a non-empty string`;
+  if (value.effective !== "next-step" && value.effective !== "next-message" && value.effective !== "restart") return "review.effective must be next-step, next-message or restart";
+  for (const field of ["summary", "hostCapabilities", "kernelPlugins", "hostPlugins"] as const) {
+    const list = value[field];
+    if (!Array.isArray(list) || list.some((item) => typeof item !== "string")) return `review.${field} must be an array of strings`;
+  }
+  if (value.changes !== undefined) {
+    const problem = pluginEditReviewChangesProblem(value.changes);
+    if (problem) return problem;
+  }
+  if (!Array.isArray(value.files)) return "review.files must be an array";
+  for (const [index, file] of value.files.entries()) {
+    if (!isPlainRecord(file)) return `review.files[${index}] must be an object`;
+    if (typeof file.path !== "string" || file.path.length === 0) return `review.files[${index}].path must be a non-empty string`;
+    if (file.status !== "added" && file.status !== "modified" && file.status !== "deleted") return `review.files[${index}].status is invalid`;
+    if (file.baseline !== "approved" && file.baseline !== "builtin") return `review.files[${index}].baseline is invalid`;
+    if (typeof file.diff !== "string") return `review.files[${index}].diff must be a string`;
+    if (typeof file.truncated !== "boolean") return `review.files[${index}].truncated must be a boolean`;
+    if (file.diff.split("\n").length > PLUGIN_EDIT_REVIEW_LIMITS.fileLines) return `review.files[${index}].diff exceeds ${PLUGIN_EDIT_REVIEW_LIMITS.fileLines} lines`;
+  }
+  if (utf8Length(JSON.stringify(value)) > PLUGIN_EDIT_REVIEW_LIMITS.requestBytes) return `review exceeds ${PLUGIN_EDIT_REVIEW_LIMITS.requestBytes} bytes`;
+  return undefined;
+}
+
+function pluginEditReviewChangesProblem(changes: unknown): string | undefined {
+  if (!isPlainRecord(changes)) return "review.changes must be an object";
+  const groups = { tools: ["added", "changed", "removed"], builtins: ["replaced", "disabled"] } as const;
+  for (const [group, fields] of Object.entries(groups)) {
+    const value = changes[group];
+    if (!isPlainRecord(value)) return `review.changes.${group} must be an object`;
+    for (const field of fields) {
+      const list = value[field];
+      if (!Array.isArray(list) || list.some((item) => typeof item !== "string")) return `review.changes.${group}.${field} must be an array of strings`;
+    }
+  }
+  return undefined;
+}
+
+/** UTF-8 byte length without `TextEncoder`, which this package's lib does not declare. */
+function utf8Length(text: string): number {
+  let bytes = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index);
+    if (code < 0x80) bytes += 1;
+    else if (code < 0x800) bytes += 2;
+    else if (code >= 0xd800 && code <= 0xdbff && index + 1 < text.length) { bytes += 4; index += 1; }
+    else bytes += 3;
+  }
+  return bytes;
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
 
 export type ApprovalDecision =
   | { readonly requestId: string; readonly kind: "once"; readonly decidedAt: string }
@@ -113,4 +226,6 @@ export type ApprovalDecision =
       readonly kind: "deny";
       readonly code: "user-denied" | "timeout" | "aborted" | "broker-unavailable" | "invalid-decision";
       readonly decidedAt: string;
+      /** What the user wrote when denying, e.g. on a plugin edit; handed back to the Agent. */
+      readonly reason?: string;
     };

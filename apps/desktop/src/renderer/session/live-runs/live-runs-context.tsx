@@ -29,3 +29,10 @@ export function useRequestOutputs(sessionId: string | null): ReadonlyMap<string,
   }, [store, sessionId]);
   return useSyncExternalStore(store?.subscribe ?? noStore, getSnapshot, getSnapshot);
 }
+
+/** 正在运行的会话数（含子会话）。没有 Provider（测试、fixture）时是 0。 */
+export function useBusySessionCount(): number {
+  const store = useContext(LiveRunsContext);
+  const getSnapshot = useCallback(() => (store === null ? 0 : store.busyIds().size), [store]);
+  return useSyncExternalStore(store?.subscribe ?? noStore, getSnapshot, getSnapshot);
+}

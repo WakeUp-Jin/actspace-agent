@@ -29,7 +29,12 @@ export function validatePluginManifest(value: PluginManifest): PluginManifest {
   for (const codec of value.codecs) for (const type of codec.eventTypes) eventTypeId(type);
   return Object.freeze(value);
 }
-function rejectSecretConfig(value: JsonValue, path = "config"): void { if (value === null || typeof value !== "object") return; if (Array.isArray(value)) { value.forEach((child, index) => { rejectSecretConfig(child, `${path}[${index}]`); }); return; } for (const [key, child] of Object.entries(value)) { if (/^(authorization|api[_-]?key|password|secret|token|cookie)$/i.test(key)) throw new Error(`Secret field ${path}.${key} is forbidden; use credentialRef.`); rejectSecretConfig(child, `${path}.${key}`); } }
+/** Field names that must never appear in plugin config; secrets go through `credentialRef`. */
+export const SECRET_CONFIG_FIELD = /^(authorization|api[_-]?key|password|secret|token|cookie)$/i;
+/** Returns the key path of the first secret-looking field in `value`, or `undefined` when there is none. */
+export function findSecretConfigField(value: unknown): readonly (string | number)[] | undefined { if (value === null || typeof value !== "object") return undefined; if (Array.isArray(value)) { for (const [index, child] of value.entries()) { const found = findSecretConfigField(child); if (found) return [index, ...found]; } return undefined; } for (const [key, child] of Object.entries(value)) { if (SECRET_CONFIG_FIELD.test(key)) return [key]; const found = findSecretConfigField(child); if (found) return [key, ...found]; } return undefined; }
+/** Throws when `value` carries a secret-looking field. */
+export function rejectSecretConfig(value: JsonValue, path = "config"): void { const found = findSecretConfigField(value); if (!found) return; const parent = found.slice(0, -1).reduce<string>((text, key) => typeof key === "number" ? `${text}[${key}]` : `${text}.${key}`, path); throw new Error(`Secret field ${parent}.${String(found[found.length - 1])} is forbidden; use credentialRef.`); }
 function isJsonValue(value: unknown): boolean { if (value === null || typeof value === "string" || typeof value === "boolean") return true; if (typeof value === "number") return Number.isFinite(value); if (Array.isArray(value)) return value.every(isJsonValue); if (typeof value !== "object" || Object.getPrototypeOf(value) !== Object.prototype) return false; return Object.values(value as Record<string, unknown>).every(isJsonValue); }
 
 function validateServiceDeclarations(manifest: PluginManifest): void {
