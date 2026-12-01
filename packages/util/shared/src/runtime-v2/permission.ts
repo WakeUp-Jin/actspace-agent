@@ -1,3 +1,4 @@
+import { evaluationOutcomeProblem, type EvaluationOutcome } from "../harness-evaluation";
 import type { ScriptCommand } from "./script-command";
 
 export type PermissionMode = "default" | "full-access" | "auto-review";
@@ -123,6 +124,9 @@ export type PluginEditReviewChanges = {
   readonly builtins: { readonly replaced: readonly string[]; readonly disabled: readonly string[] };
 };
 
+/** 被动修改的一条依据：一句话，可以带一个会话 id（页面上点它打开那个会话）。 */
+export type PluginEditEvidence = { readonly text: string; readonly sessionId?: string };
+
 export type PluginEditReview = {
   readonly kind: "plugin-edit";
   readonly edit: string;
@@ -136,13 +140,20 @@ export type PluginEditReview = {
   readonly kernelPlugins: readonly string[];
   readonly hostPlugins: readonly string[];
   readonly files: readonly PluginEditReviewFile[];
+  /** 被动修改（Harness 工程师提出）才有以下三项，`plugin_edit_submit` 时必填；主动修改没有。老的审阅内容也没有。 */
+  /** 列表上标题（`purpose`）下面那一句原因。 */
+  readonly reason?: string;
+  readonly evidence?: readonly PluginEditEvidence[];
+  /** 评估结果，或未评估、评估不到的原因（V2-02 §7、§8）；评估结束后由 Host 补进去，不由 Agent 填。 */
+  readonly evaluation?: EvaluationOutcome;
 };
 
 /** A file diff longer than `fileLines` is cut; a review larger than `requestBytes` (UTF-8 JSON) is cut from the largest file down. */
-export const PLUGIN_EDIT_REVIEW_LIMITS = { fileLines: 2000, requestBytes: 400 * 1024 } as const;
+export const PLUGIN_EDIT_REVIEW_LIMITS = { fileLines: 2000, requestBytes: 400 * 1024, reasonChars: 300, evidenceItems: 20, evidenceChars: 400 } as const;
 
-/** Applies `PLUGIN_EDIT_REVIEW_LIMITS`, marking every cut file `truncated`. */
-export function truncatePluginEditReview(review: PluginEditReview): PluginEditReview {
+/** Applies `PLUGIN_EDIT_REVIEW_LIMITS`, marking every cut file `truncated`. A passive edit's reason and evidence are cut to their limits too (no marker), so the result always passes `pluginEditReviewProblem`. */
+export function truncatePluginEditReview(input: PluginEditReview): PluginEditReview {
+  const review = truncatePassiveFields(input);
   const files = review.files.map((file) => {
     const lines = file.diff.split("\n");
     return lines.length > PLUGIN_EDIT_REVIEW_LIMITS.fileLines ? { ...file, diff: lines.slice(0, PLUGIN_EDIT_REVIEW_LIMITS.fileLines).join("\n"), truncated: true } : { ...file };
@@ -159,6 +170,15 @@ export function truncatePluginEditReview(review: PluginEditReview): PluginEditRe
   return { ...review, files };
 }
 
+function truncatePassiveFields(review: PluginEditReview): PluginEditReview {
+  const { reasonChars, evidenceItems, evidenceChars } = PLUGIN_EDIT_REVIEW_LIMITS;
+  const cut = (text: string, limit: number) => (text.length > limit ? `${text.slice(0, limit - 1)}…` : text);
+  const next: { -readonly [K in keyof PluginEditReview]: PluginEditReview[K] } = { ...review };
+  if (review.reason !== undefined) next.reason = cut(review.reason, reasonChars);
+  if (review.evidence !== undefined) next.evidence = review.evidence.slice(0, evidenceItems).map((item) => ({ ...item, text: cut(item.text, evidenceChars) }));
+  return next;
+}
+
 /** Returns why `value` is not a valid `PluginEditReview` within the limits, or `undefined` when it is. */
 export function pluginEditReviewProblem(value: unknown): string | undefined {
   if (!isPlainRecord(value)) return "review must be an object";
@@ -173,6 +193,8 @@ export function pluginEditReviewProblem(value: unknown): string | undefined {
     const problem = pluginEditReviewChangesProblem(value.changes);
     if (problem) return problem;
   }
+  const passive = passiveReviewProblem(value);
+  if (passive) return passive;
   if (!Array.isArray(value.files)) return "review.files must be an array";
   for (const [index, file] of value.files.entries()) {
     if (!isPlainRecord(file)) return `review.files[${index}] must be an object`;
@@ -184,6 +206,22 @@ export function pluginEditReviewProblem(value: unknown): string | undefined {
     if (file.diff.split("\n").length > PLUGIN_EDIT_REVIEW_LIMITS.fileLines) return `review.files[${index}].diff exceeds ${PLUGIN_EDIT_REVIEW_LIMITS.fileLines} lines`;
   }
   if (utf8Length(JSON.stringify(value)) > PLUGIN_EDIT_REVIEW_LIMITS.requestBytes) return `review exceeds ${PLUGIN_EDIT_REVIEW_LIMITS.requestBytes} bytes`;
+  return undefined;
+}
+
+function passiveReviewProblem(value: Record<string, unknown>): string | undefined {
+  if (value.reason !== undefined && (typeof value.reason !== "string" || value.reason.length === 0 || value.reason.length > PLUGIN_EDIT_REVIEW_LIMITS.reasonChars)) {
+    return `review.reason must be a non-empty string of at most ${PLUGIN_EDIT_REVIEW_LIMITS.reasonChars} characters`;
+  }
+  if (value.evidence !== undefined) {
+    if (!Array.isArray(value.evidence) || value.evidence.length > PLUGIN_EDIT_REVIEW_LIMITS.evidenceItems) return `review.evidence must be an array of at most ${PLUGIN_EDIT_REVIEW_LIMITS.evidenceItems} items`;
+    for (const [index, item] of value.evidence.entries()) {
+      if (!isPlainRecord(item)) return `review.evidence[${index}] must be an object`;
+      if (typeof item.text !== "string" || item.text.length === 0 || item.text.length > PLUGIN_EDIT_REVIEW_LIMITS.evidenceChars) return `review.evidence[${index}].text must be a non-empty string of at most ${PLUGIN_EDIT_REVIEW_LIMITS.evidenceChars} characters`;
+      if (item.sessionId !== undefined && (typeof item.sessionId !== "string" || item.sessionId.length === 0)) return `review.evidence[${index}].sessionId must be a non-empty string`;
+    }
+  }
+  if (value.evaluation !== undefined) return evaluationOutcomeProblem(value.evaluation);
   return undefined;
 }
 

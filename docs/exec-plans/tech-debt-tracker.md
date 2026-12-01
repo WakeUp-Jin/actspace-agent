@@ -159,7 +159,7 @@
 
 | 日期 | 区域 | 债务描述 | 后续动作 |
 |---|---|---|---|
-| 2026-11-29 | 测试 / vitest | `background-tasks`、`harness-evaluation`、`sandbox`、`session-journal`、`session-persistence` 里约 20 个测试文件没有引入 `vitest`，这些包没开 `globals`，整个文件一直没在跑（`tool-runtime`、`agent-loop` 里两个同类文件已补好，补完后 `runtime.test.ts` 的 58 个用例全部通过）。 | 逐个补上引入，跑一遍，失败的用例单独处理；或给这些包的 vitest 配置开 `globals`。 |
+| 2026-11-29 | 测试 / vitest | `background-tasks`、`sandbox`、`session-journal`、`session-persistence` 里约 20 个测试文件没有引入 `vitest`，这些包没开 `globals`，整个文件一直没在跑（`tool-runtime`、`agent-loop` 里两个同类文件已补好，补完后 `runtime.test.ts` 的 58 个用例全部通过）。 | 逐个补上引入，跑一遍，失败的用例单独处理；或给这些包的 vitest 配置开 `globals`。 |
 | 2026-11-29 | 工具权限 | tool-runtime 的登记表对没写权限的工具默认放行；只有经 `@actspace/plugin-sdk` 登记的工具会补一个每次询问的 `ask`。不经 SDK 直接登记、又没写权限的自写工具仍默认放行。 | 决定登记表对自写插件（`custom.` 前缀）的工具是否改成默认询问。 |
 | 2026-11-29 | 插件页 / 回退提示 | 插件页按插件 id 把回退记录对应到失败的修改，因为 `harness_inspect` 的 edits 里没有"这次尝试的提交"。同一个插件有两个失败修改时，可能对应错。 | 在 `InspectEdit` 加 `attemptedCommit`，插件页改成按提交对应。 |
 | 2026-11-29 | 命令行 Host | 命令行远程 Host（`apps/cli/src/runtime-v2/host.ts`）的启动回退没有进程级测试，只靠运行时 `launch.test.ts` 和桌面端测试覆盖回退循环。 | 加一条 `host serve` 的回退进程测试。 |

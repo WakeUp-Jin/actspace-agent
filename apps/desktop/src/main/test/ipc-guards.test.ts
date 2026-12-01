@@ -138,6 +138,19 @@ const CASES: Record<string, Case> = {
   "browserBridge.selectInstance": { spec: contract.browserBridge.selectInstance, valid: ["i1"], invalid: [null, 1] },
   "skills.list": { spec: contract.skills.list, valid: [undefined, {}, { workspaceRoot: "/w" }], invalid: [{ workspaceRoot: 1 }] },
   "skills.uninstall": { spec: contract.skills.uninstall, valid: [{ directory: "/d" }], invalid: [{}, "/d"] },
+  "harnessEvolution.getEdit": { spec: contract.harnessEvolution.getEdit, valid: ["fix-grep"], invalid: [undefined, "", 1, {}, "a b", "../x"] },
+  "harnessEvolution.retry": { spec: contract.harnessEvolution.retry, valid: ["fix-grep"], invalid: [undefined, "", 1, {}] },
+  "harnessEvolution.abandon": { spec: contract.harnessEvolution.abandon, valid: ["fix-grep"], invalid: [undefined, "", 1, {}] },
+  "harnessEvolution.decide": {
+    spec: contract.harnessEvolution.decide,
+    valid: [{ id: "fix-grep", decision: "approve" }, { id: "fix-grep", decision: "reject" }, { id: "fix-grep", decision: "reject", reason: "不需要" }],
+    invalid: [undefined, {}, { id: "fix-grep" }, { id: "fix-grep", decision: "maybe" }, { id: "", decision: "approve" }, { id: "fix-grep", decision: "approve", reason: "x" }, { id: "fix-grep", decision: "reject", reason: "x".repeat(501) }, "fix-grep"],
+  },
+  "harnessEvolution.setSettings": {
+    spec: contract.harnessEvolution.setSettings,
+    valid: [{}, { schedule: { time: "03:30" } }, { evaluation: { trialsPerTask: 3 } }, { evaluation: { place: "cloud", cloudConfirmed: true } }],
+    invalid: [undefined, "x", { schedule: { time: "3am" } }, { evaluation: { trialsPerTask: 0 } }, { evaluation: { place: "mars" } }, { unknown: 1 }],
+  },
 };
 
 /** 无入参通道只接受 undefined。 */
@@ -150,6 +163,8 @@ const NO_INPUT_SPECS: InvokeSpec<unknown, unknown>[] = [
   contract.browserBridge.selectSourceExtension, contract.browserBridge.switchToBundledExtension, contract.browserBridge.installFromRepo, contract.plugins.list, contract.plugins.getBundles,
   contract.pythonRuntime.getStatus, contract.pythonRuntime.installExtension, contract.skills.install,
   contract.updates.getState, contract.updates.selectSource, contract.updates.start, contract.hosts.list,
+  contract.harnessEvolution.overview, contract.harnessEvolution.listEdits, contract.harnessEvolution.history, contract.harnessEvolution.runNow, contract.harnessEvolution.stop,
+  contract.harnessEvolution.lastRunSession, contract.harnessEvolution.getSettings, contract.harnessEvolution.checkEnvironment,
 ];
 for (const spec of NO_INPUT_SPECS) CASES[`no-input ${spec.channel}`] = { spec, valid: [undefined], invalid: [null, {}, "x", 0] };
 

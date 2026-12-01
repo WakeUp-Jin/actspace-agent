@@ -53,7 +53,8 @@
     "@actspace/agent-service": "workspace:*",
     "@actspace/session-persistence-jsonl": "workspace:*",
     "@actspace/sandbox": "workspace:*",
-    "@actspace/harness-evaluation": "workspace:*"
+    "@actspace/harness-evaluation": "workspace:*",
+    "@actspace/stats-read-model": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "catalog:",

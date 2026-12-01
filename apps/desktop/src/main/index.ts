@@ -5,6 +5,7 @@ import { ResourceMonitorController } from "./resource-monitor/monitor-controller
 import { DesktopSpeechPlayback } from "./speech-playback";
 import { registerEnglishLearningIpc } from "./runtime-v2/english-learning-ipc";
 import { BROWSER_PLUGIN_ID, disabledPluginIds, ENGLISH_LEARNING_PLUGIN_ID, resolvePluginSettings, resolvePluginSwitches } from "./plugins/plugin-switches";
+import { registerHarnessEvolutionIpc } from "./harness-evolution/harness-evolution-ipc";
 import { registerPluginsIpc } from "./plugins/plugins-ipc";
 import { registerPythonRuntimeIpc } from "./python-runtime/python-runtime-ipc";
 import { PythonRuntimeService, resolveDesktopPythonRuntime } from "./python-runtime/python-runtime-service";
@@ -46,6 +47,7 @@ let runtimeRegistry: DesktopRuntimeRegistry | undefined;
 let resourceMonitor: ResourceMonitorController | undefined;
 let disposeEnglishLearningIpc: (() => void) | undefined;
 let disposePluginsIpc: (() => void) | undefined;
+let disposeHarnessEvolutionIpc: (() => void) | undefined;
 let disposePythonRuntimeIpc: (() => void) | undefined;
 let pythonRuntimeService: PythonRuntimeService | undefined;
 let speechPlayback: DesktopSpeechPlayback | undefined;
@@ -274,6 +276,8 @@ async function bootRuntime(roots: AppDataRoots): Promise<void> {
     offlineInspector: ({ customDisabled }) => runtimeModule.createOfflinePluginInspector({ dataRoot: roots.dataRoot, customDisabled, appVersion: app.getVersion() }),
     startupCustomDisabled: settingsService.getV4().settings.tools.customPluginsDisabled === true,
     relaunch: () => { app.relaunch(); app.quit(); } });
+  // 自进化页的 IPC：服务接线（`harness.evolution` 取自运行中的 Host）由 P6 补上，之前所有调用都以「Harness 还没有启动」reject。
+  disposeHarnessEvolutionIpc = registerHarnessEvolutionIpc({ getMainWindow, resolveEvolution: async () => undefined }).dispose;
   // A failed start (every level, down to builtin) is rethrown at the end, after the remaining IPC is registered.
   let bootFailure: { error: unknown } | undefined;
   try { await runtimeRegistry.boot(); } catch (error) { bootFailure = { error }; }
@@ -390,6 +394,7 @@ app.on("before-quit", (event) => {
       ["resource monitor", () => resourceMonitor?.dispose()],
       ["english learning ipc", () => disposeEnglishLearningIpc?.()],
       ["plugins ipc", () => disposePluginsIpc?.()],
+      ["harness evolution ipc", () => disposeHarnessEvolutionIpc?.()],
       ["python runtime ipc", () => disposePythonRuntimeIpc?.()],
       ["speech playback", () => speechPlayback?.dispose()],
       ["desktop shell", () => disposeRuntimeDesktopShell?.()],

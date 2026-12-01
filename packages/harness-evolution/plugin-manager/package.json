@@ -32,10 +32,12 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@actspace/background-tasks": "workspace:*",
     "@actspace/boot": "workspace:*",
     "@actspace/bundle": "workspace:*",
     "@actspace/cordis-adapter": "workspace:*",
     "@actspace/harness-control": "workspace:*",
+    "@actspace/harness-evaluation": "workspace:*",
     "@actspace/harness-repo": "workspace:*",
     "@actspace/shared": "workspace:*",
     "@actspace/tool-runtime": "workspace:*",

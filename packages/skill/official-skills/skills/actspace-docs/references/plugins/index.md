@@ -74,3 +74,6 @@
 | [`english-learning`](english-learning.md) | 英语学习 | 双语回答、生词与朗读 | `english-learning` | 重启应用后生效 |
 | [`side-chat`](side-chat.md) | 侧边对话 | 不打断主对话，在旁边提问 | `side-chat` | 重启应用后生效 |
 | [`session-transcript`](session-transcript.md) | 会话记录 | 每轮结束把对话写成 Markdown，供 Agent 读取历史会话 | `session.transcript` | 重启应用后生效 |
+| [`stats-read-model`](stats-read-model.md) | 统计读取 | 用量、Harness 统计和上下文历史的可丢弃读取模型 | `stats.read-model` | 重启应用后生效 |
+| [`harness-evaluation`](harness-evaluation.md) | Harness 评估 | 用 Harbor 对比当前版本和候选版本 | `harness.evaluation` | 重启应用后生效 |
+| [`harness-engineer`](harness-engineer.md) | Harness 自进化 | 调度 Harness 工程师，提供自进化页用的服务 | `harness.evolution` | 重启应用后生效 |

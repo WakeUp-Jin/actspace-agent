@@ -23,6 +23,9 @@ import { manifest as fsReadManifest } from "@actspace/tool-fs-read/manifest";
 import { manifest as fsSearchManifest } from "@actspace/tool-fs-search/manifest";
 import { manifest as fsWriteManifest } from "@actspace/tool-fs-write/manifest";
 import { manifest as pluginManagerManifest } from "@actspace/plugin-manager/manifest";
+import { manifest as harnessEngineerManifest } from "@actspace/harness-engineer/manifest";
+import { manifest as harnessEvaluationManifest } from "@actspace/harness-evaluation/manifest";
+import { manifest as statsReadModelManifest } from "@actspace/stats-read-model/manifest";
 import { manifest as agentHostManifest } from "@actspace/agent-host/manifest";
 import { manifest as desktopAppManifest } from "@actspace/desktop-app/manifest";
 import { manifest as headlessManifest } from "@actspace/headless/manifest";
@@ -94,6 +97,9 @@ export const PLUGIN_CATALOG: readonly PluginCatalogEntry[] = Object.freeze([
   { id: "english-learning", manifest: englishLearningManifest, module: "@actspace/english-learning/plugin", loaders: host, directory: "english-learning" },
   { id: "side-chat", manifest: sideChatManifest, module: "@actspace/side-chat/plugin", loaders: host, directory: "side-chat" },
   { id: "session-transcript", manifest: sessionTranscriptManifest, module: "@actspace/session-transcript/plugin", loaders: host, directory: "session" },
+  { id: "stats-read-model", manifest: statsReadModelManifest, module: "@actspace/stats-read-model/plugin", loaders: host, directory: "stats" },
+  { id: "harness-evaluation", manifest: harnessEvaluationManifest, module: "@actspace/harness-evaluation/plugin", loaders: host, directory: "harness-evolution" },
+  { id: "harness-engineer", manifest: harnessEngineerManifest, module: "@actspace/harness-engineer/plugin", loaders: host, directory: "harness-evolution" },
 
   { id: "auto-review", manifest: autoReviewManifest, module: "@actspace/auto-review/plugin", loaders: harness, directory: "approval" },
   { id: "tools-approval", manifest: approvalManifest, module: "@actspace/approval/plugin", loaders: harness, directory: "approval" },
@@ -137,7 +143,6 @@ export const PLUGIN_PACKAGES_OUTSIDE_DEFAULT: readonly { readonly package: strin
   { package: "@actspace/agent-loop", reason: "只在 CLI 装配（apps/cli/cordis.yml）里加载" },
   { package: "@actspace/agent-service", reason: "Codec 由基础 Bundle 准入，行为由应用直接调用" },
   { package: "@actspace/harness-control", reason: "Agent 运行时当库用，直接调用" },
-  { package: "@actspace/harness-evaluation", reason: "评估候选 Harness 时单独装配" },
   { package: "@actspace/scope", reason: "只提供作用域类，由 Agent 注册表等包直接引用" },
   { package: "@actspace/subagent", reason: "子智能体管理器与工具定义，由运行时创建、tool-subagent 注册" },
   { package: "@actspace/llm-pi-ai", reason: "模型适配库，由桌面端和远程 Host 直接构造适配器，运行时只重新导出" },

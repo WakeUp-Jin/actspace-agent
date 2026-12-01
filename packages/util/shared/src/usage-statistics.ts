@@ -1,9 +1,9 @@
-// 用量统计 IPC（`usage.*`）：Usage 页的查询输入、进度、读模型信息、活动行 / 汇总 / 聚合 / 趋势，
+// 用量统计的数据类型（桌面端 `usage.*` IPC 和 Host 端统计读取服务共用）：Usage 页的查询输入、进度、读模型信息、活动行 / 汇总 / 聚合 / 趋势，
 // 以及供应商余额快照。
 
-import type { UsageCostProvenance } from "../model-catalog";
-import type { ModelKey } from "../model-config";
-import type { ProviderId } from "../provider-config";
+import type { UsageCostProvenance } from "./model-catalog";
+import type { ModelKey } from "./model-config";
+import type { ProviderId } from "./provider-config";
 
 export type UsageStatisticsRange = "day" | "week" | "month" | "total";
 

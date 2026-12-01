@@ -12,7 +12,8 @@ export const HARNESS_STATS_QUERY_KINDS = ["options", "overview", "usage-vs", "co
 export type HarnessStatsQueryKind = (typeof HARNESS_STATS_QUERY_KINDS)[number];
 
 export type HarnessStatsRange = "day" | "week" | "month" | "total";
-export type HarnessStatsSessionKind = "main" | "child" | "side" | "all";
+/** `harness-engineer`：Harness 工程师的会话（会话头上有 `harnessEngineer` 标记，见 V2-01 §6），不算进 `main`。 */
+export type HarnessStatsSessionKind = "main" | "child" | "side" | "harness-engineer" | "all";
 
 /** 版本键：`<harnessId>@<revision>`；没有版本信息的旧记录为 `unknown`。 */
 export type HarnessRevisionKey = string;

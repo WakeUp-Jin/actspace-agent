@@ -9,7 +9,7 @@
 1. **搬代码。** 把 `apps/desktop/src/main/runtime-v2/` 下这些文件搬进新包：`usage-*.ts`、`harness-stats-*.ts`、`context-history-*.ts`、`read-model-*.ts`、`bash-programs*.ts`，以及只被它们用的辅助文件和测试。是"搬"，不是重写：逻辑和 SQL 保持原样。只改两处：
    - **读会话日志**：现在依赖 `DesktopRuntimeRegistry`（`usage-read-model.ts` 第 19–21 行的 `readSessionEventBatch`、`inspectSessionEvents`）。改成新包里定义的一个读取接口，插件在 Host 里用会话存储实现它。
    - **Worker 的路径**：现在是 `join(__dirname, "usage-read-model-worker.js")`（`usage-read-model.ts` 第 588 行）。改成在开发环境和打包后都能找到，照包里现有资源文件的解析方式做。
-2. **会话类型多一种。** P0 在 `HarnessStatsSessionKind` 里加了 Harness 工程师的会话。在 `harness-stats-archive.ts` 第 28 行的映射和 `harness_session_meta` 里，把带 Harness 工程师标记的会话（P0 在会话头上加的字段）归到这一类。
+2. **会话类型多一种。** P0 在 `HarnessStatsSessionKind` 里加了 Harness 工程师的会话。在 `harness-stats-archive.ts` 第 28 行的映射和 `harness_session_meta` 里，把带 Harness 工程师标记的会话归到这一类。标记在会话头 `harnessEngineer` 上；会话摘要（`RuntimeGlobalSessionSummary`）、快照（`RuntimeSessionSnapshot`）和列表项（`RuntimeSessionListItem`）上的同名可选字段 `harnessEngineer` 由 P3 同批填上值，你只读它，读会话头也行。
 3. **桌面端改为调用服务。** 在 `apps/desktop/src/main/runtime-v2/fixed-renderer-ipc.ts` 里：
    - `usage.*` 和 `harnessStats.*` 的处理函数（第 663–672、836–844 行附近）改为通过 runtimeRegistry 拿到统计读取服务再调用。拿服务的方式照 `plugins.getBundles` 拿 `pluginEdits()` 的写法（`apps/desktop/src/main/index.ts` 第 271–276 行，`runtime-v2/runtime-registry.ts` 第 160–168 行）。
    - 失效通知（第 321 行，收到 runtime-live 和 journal-update 时）照旧转给服务。

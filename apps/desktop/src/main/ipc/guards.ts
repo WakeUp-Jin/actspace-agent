@@ -1,6 +1,6 @@
 import { desktopBridgeContract as contract, type InvokeSpec } from "@actspace/shared/desktop-bridge";
 import { HOST_METHODS, isRecord } from "@actspace/shared/host-protocol";
-import { HARNESS_STATS_QUERY_KINDS, MODEL_REASONING_EFFORTS, PROVIDER_IDS, PURPOSE_IDS, SEARCH_PROVIDER_IDS, THINKING_LEVELS } from "@actspace/shared";
+import { DEFAULT_HARNESS_EVOLUTION_SETTINGS, evolutionDecideProblem, evolutionSettingsPatchProblem, HARNESS_STATS_QUERY_KINDS, MODEL_REASONING_EFFORTS, PROVIDER_IDS, PURPOSE_IDS, SEARCH_PROVIDER_IDS, THINKING_LEVELS } from "@actspace/shared";
 
 /**
  * IPC 入参 guard：只校验类型和形状，不校验业务规则（路径是否注册、会话是否存在等仍由 handler 负责）。
@@ -64,6 +64,7 @@ const nullable = (ok: (value: unknown) => boolean) => (value: unknown): boolean 
 const modelKey = (value: unknown): boolean => typeof value === "string" && value.includes(":") && value.length <= 300;
 
 /** 无入参通道：renderer 不该夹带任何 payload。 */
+const EDIT_ID: IpcGuard = input => typeof input === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(input) ? null : "Invalid edit id";
 export const NO_INPUT: IpcGuard = input => input === undefined ? null : "Unexpected input";
 
 const connectionId: IpcGuard = (input) => typeof input === "string" ? null : "Invalid connection id";
@@ -110,7 +111,7 @@ const harnessStatsInput: IpcGuard = input => {
   const filter = input.filter;
   if (!isRecord(filter)) return "Invalid Harness stats filter";
   if (typeof filter.range !== "string" || !["day", "week", "month", "total"].includes(filter.range)) return "Invalid Harness stats range";
-  if (typeof filter.sessionKind !== "string" || !["main", "child", "side", "all"].includes(filter.sessionKind)) return "Invalid Harness stats session kind";
+  if (typeof filter.sessionKind !== "string" || !["main", "child", "side", "harness-engineer", "all"].includes(filter.sessionKind)) return "Invalid Harness stats session kind";
   for (const field of ["mode", "model", "revision"]) if (filter[field] !== undefined && filter[field] !== null && (typeof filter[field] !== "string" || (filter[field] as string).length > 1024)) return `Invalid Harness stats ${field}`;
   if (input.compare !== undefined && input.compare !== null) {
     const compare = input.compare;
@@ -163,6 +164,21 @@ const GUARDS: ReadonlyArray<readonly [InvokeSpec<unknown, unknown>, IpcGuard]> =
   [contract.plugins.list, NO_INPUT],
   [contract.plugins.getBundles, NO_INPUT],
   [contract.plugins.setBundleEnabled, shape({ bundle: value => typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(value), enabled: "boolean" }, "Invalid plugin bundle switch")],
+  // Harness 自进化
+  [contract.harnessEvolution.overview, NO_INPUT],
+  [contract.harnessEvolution.listEdits, NO_INPUT],
+  [contract.harnessEvolution.getEdit, EDIT_ID],
+  [contract.harnessEvolution.decide, input => isRecord(input) ? evolutionDecideProblem(input.id, input.decision, input.reason) ?? null : "Invalid decision"],
+  [contract.harnessEvolution.retry, EDIT_ID],
+  [contract.harnessEvolution.abandon, EDIT_ID],
+  [contract.harnessEvolution.history, NO_INPUT],
+  [contract.harnessEvolution.runNow, NO_INPUT],
+  [contract.harnessEvolution.stop, NO_INPUT],
+  [contract.harnessEvolution.lastRunSession, NO_INPUT],
+  [contract.harnessEvolution.getSettings, NO_INPUT],
+  // 合并时再用当前设置检查「切云端要先确认」；这里只校验形状。
+  [contract.harnessEvolution.setSettings, input => evolutionSettingsPatchProblem(DEFAULT_HARNESS_EVOLUTION_SETTINGS, isRecord(input) && isRecord(input.evaluation) && input.evaluation.place === "cloud" ? { ...input, evaluation: { ...input.evaluation, cloudConfirmed: input.evaluation.cloudConfirmed ?? true } } : input) ?? null],
+  [contract.harnessEvolution.checkEnvironment, NO_INPUT],
   [contract.pythonRuntime.getStatus, NO_INPUT],
   [contract.pythonRuntime.installExtension, NO_INPUT],
   [contract.skills.install, NO_INPUT],

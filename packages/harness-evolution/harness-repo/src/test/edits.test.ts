@@ -2,7 +2,8 @@ import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { editsDir, isEditInputError, listEdits, readEdit, removeEdit, startEdit } from "../edits.js";
+import { editTrigger } from "../contracts.js";
+import { editsDir, isEditInputError, listEdits, readEdit, removeEdit, startEdit, writeEdit } from "../edits.js";
 import { runGit } from "../git.js";
 import { ensureRepo, harnessPaths, headOf } from "../repo.js";
 import { BUILTIN_MANIFESTS, cleanTempDirs, requireSources, tempDir } from "./fixtures.js";
@@ -120,5 +121,35 @@ describe("startEdit", () => {
     expect(await readEdit(dataRoot, "gone")).toBeUndefined();
     expect(await listEdits(dataRoot)).toEqual([]);
     expect(existsSync(record.worktree)).toBe(true);
+  });
+});
+
+describe("edit record status and trigger", () => {
+  it("reads a version 1 record as an active edit with no note", async () => {
+    const { dataRoot } = await setup();
+    const { record } = await startEdit(dataRoot, { name: "old-style", ...base });
+    const read = await readEdit(dataRoot, "old-style");
+    expect(read).toMatchObject({ status: "editing" });
+    expect(read?.trigger).toBeUndefined();
+    expect(read?.statusNote).toBeUndefined();
+    expect(editTrigger(read!)).toEqual({ kind: "active" });
+    expect(editTrigger({ trigger: { kind: "passive", runId: "r1" } })).toEqual({ kind: "passive", runId: "r1" });
+    expect(record.status).toBe("editing");
+  });
+
+  it("round trips a passive record with the new statuses", async () => {
+    const { dataRoot } = await setup();
+    const { record } = await startEdit(dataRoot, { name: "passive-one", ...base });
+    for (const status of ["evaluating", "pending-review", "approved-queued", "expired", "apply-failed"] as const) {
+      await writeEdit(dataRoot, { ...record, status, trigger: { kind: "passive", runId: "run-1" }, statusNote: `note for ${status}`, statusChangedAt: "2026-12-02T03:00:00.000Z" });
+      expect(await readEdit(dataRoot, "passive-one")).toMatchObject({ status, trigger: { kind: "passive", runId: "run-1" }, statusNote: `note for ${status}` });
+    }
+  });
+
+  it("keeps listing records next to a review file", async () => {
+    const { dataRoot } = await setup();
+    await startEdit(dataRoot, { name: "with-review", ...base });
+    await writeFile(join(editsDir(dataRoot), "with-review.review.json"), "{}");
+    expect((await listEdits(dataRoot)).map((record) => record.name)).toEqual(["with-review"]);
   });
 });

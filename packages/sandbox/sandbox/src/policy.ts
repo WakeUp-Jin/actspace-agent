@@ -8,8 +8,7 @@ import type { SandboxCapability, SandboxLimits, SandboxNetwork, SandboxPolicy, S
 /** A purpose template. Every field narrows the defaults; a request can only narrow it further. */
 export type SandboxTemplate = {
   readonly purpose: SandboxPurpose;
-  /** `domains: "requested"` caps the mode at allowlist and lets each request name its domains. */
-  readonly network: SandboxNetwork | { readonly mode: "allowlist"; readonly domains: "requested" };
+  readonly network: SandboxNetwork;
   readonly read: SandboxRead;
   readonly denyRead: readonly string[];
   /** Relative paths denied for writing below every writable root, e.g. `.git/hooks`. */
@@ -19,7 +18,7 @@ export type SandboxTemplate = {
 export type TemplateEnvironment = {
   readonly homeDir: string;
   readonly platform: NodeJS.Platform;
-  /** The Host's secrets file (`homePath(dataRoot, "secrets")`). Both purposes deny reading it. */
+  /** The Host's secrets file (`homePath(dataRoot, "secrets")`). The template denies reading it. */
   readonly secretsPath?: string;
 };
 export type PolicyResolution = { readonly ok: true; readonly policy: SandboxPolicy } | { readonly ok: false; readonly reasons: readonly string[] };
@@ -36,11 +35,6 @@ export function sandboxTemplate(purpose: SandboxPurpose, environment: TemplateEn
   const home = (path: string) => join(environment.homeDir, path);
   const platformPrivate = environment.platform === "darwin" ? [...MACOS_PRIVATE.map(home), "/Library/Keychains"] : environment.platform === "linux" ? LINUX_PRIVATE.map(home) : [];
   const denyRead = [...CREDENTIALS, ...SHELL_HISTORY].map(home).concat(platformPrivate, environment.secretsPath === undefined ? [] : [environment.secretsPath]);
-  // The candidate writes only its private copy, so nothing inside it needs write protection.
-  if (purpose === "evaluation") return Object.freeze<SandboxTemplate>({
-    purpose, network: { mode: "allowlist", domains: "requested" }, read: { mode: "all" }, denyRead, denyWriteWithinWritable: [],
-    requiredCapabilities: ["filesystem.write", "filesystem.read-deny", "network.allowlist", "process.inherit"],
-  });
   if (purpose !== "tool") return undefined;
   return Object.freeze<SandboxTemplate>({
     purpose, network: { mode: "unrestricted" }, read: { mode: "all" },
@@ -70,7 +64,7 @@ export async function resolvePolicy(request: SandboxRequest, template: SandboxTe
   for (const path of [request.cwd, request.scratchDir]) absolute("Path")(path);
   const fs = request.filesystem ?? {};
   [...fs.readWrite ?? [], ...fs.denyRead ?? [], ...fs.denyWrite ?? [], ...fs.read?.mode === "only" ? fs.read.paths : []].forEach(absolute("Filesystem path"));
-  const requestedNetwork: SandboxNetwork = request.network ?? (template.network.mode === "allowlist" && template.network.domains === "requested" ? { mode: "blocked" } : template.network as SandboxNetwork);
+  const requestedNetwork: SandboxNetwork = request.network ?? template.network;
   const network = narrowNetwork(template.network, requestedNetwork);
   if (!network) reasons.push(`Network ${requestedNetwork.mode} is wider than the ${template.purpose} template allows (${template.network.mode}).`);
   else if (network.mode === "allowlist") reasons.push(...allowlistProblems(network));
@@ -119,7 +113,7 @@ function narrowNetwork(allowed: SandboxTemplate["network"], requested: SandboxNe
   if (rank[requested.mode] > rank[allowed.mode]) return undefined;
   if (requested.mode !== "allowlist") return { mode: requested.mode };
   const network = normalizeAllowlist(requested);
-  if (allowed.mode === "allowlist" && allowed.domains !== "requested") {
+  if (allowed.mode === "allowlist") {
     const template = normalizeAllowlist(allowed);
     const within = (values: readonly (string | number)[] | undefined, limit: readonly (string | number)[] | undefined) => (values ?? []).every(value => (limit ?? []).includes(value));
     if (!within(network.domains, template.domains) || !within(network.localPorts, template.localPorts)

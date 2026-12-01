@@ -48,3 +48,9 @@
 - id: session-transcript
   name: "@actspace/session-transcript/plugin"
   inject: [actspace.host.session, session.runtime, session.storage]
+- id: stats-read-model
+  name: "@actspace/stats-read-model/plugin"
+- id: harness-evaluation
+  name: "@actspace/harness-evaluation/plugin"
+- id: harness-engineer
+  name: "@actspace/harness-engineer/plugin"

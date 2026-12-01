@@ -43,7 +43,8 @@
 │   ├── worktrees/         每次插件修改用的 worktree
 │   ├── state/             批准记录、修改记录、选择记录
 │   ├── artifacts/         插件构建产物，按内容寻址
-│   └── stats/             Harness 统计
+│   ├── stats/             Harness 统计
+│   └── evolution/         Harness 自进化：设置、状态、运行目录、评估基线与结果、自建题（V2-03 第 6 节）
 ├── plugins/               插件自带的程序（浏览器桥）
 ├── runtime/python-ext/    Python 扩展层
 ├── cache/                 可以整个删掉、会自动重建的数据（用量数据库）

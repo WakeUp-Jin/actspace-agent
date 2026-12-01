@@ -50,6 +50,8 @@ export type SessionHeaderV1 = {
   readonly cwd?: string;
   readonly worktree?: import("@actspace/shared").SessionWorktreeContext;
   readonly lineage: SessionLineageV1 | null;
+  /** Present only on a Harness engineer run's own Session (see `HarnessEngineerSessionMarker`); absent on every older log. */
+  readonly harnessEngineer?: import("@actspace/shared").HarnessEngineerSessionMarker;
   readonly createdWith: SessionCreatedWithV1;
 };
 
@@ -97,6 +99,7 @@ export function validateSessionHeader(value: unknown, expectedSessionId?: string
     if (value.worktree.workspaceRoot !== value.cwd) throw invalidHeader("Worktree must match Session cwd.");
   }
   if (value.lineage !== null) validateLineage(value.lineage);
+  if (value.harnessEngineer !== undefined) validateHarnessEngineerMarker(value.harnessEngineer);
   if (!isRecord(value.createdWith)) throw invalidHeader("createdWith must be an object.");
   requireString(value.createdWith.profileId, "createdWith.profileId");
   if (value.createdWith.presetId !== undefined) requireString(value.createdWith.presetId, "createdWith.presetId");
@@ -148,6 +151,12 @@ function validateLineage(value: unknown): asserts value is SessionLineageV1 {
     if (value.origin !== "delegation") throw invalidHeader("lineage.inheritedThroughSeq is only allowed for delegation.");
     if (!Number.isSafeInteger(value.inheritedThroughSeq) || (value.inheritedThroughSeq as number) < 0) throw invalidHeader("lineage.inheritedThroughSeq must be a non-negative integer.");
   }
+}
+
+function validateHarnessEngineerMarker(value: unknown): void {
+  if (!isRecord(value)) throw invalidHeader("harnessEngineer must be an object.");
+  requireString(value.runId, "harnessEngineer.runId");
+  for (const key of Object.keys(value)) if (key !== "runId") throw invalidHeader(`harnessEngineer.${key} is not allowed.`);
 }
 
 function requireString(value: unknown, field: string): asserts value is string {

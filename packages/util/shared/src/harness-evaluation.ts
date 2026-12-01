@@ -1,0 +1,208 @@
+/**
+ * 评估的共享契约：评估结果（存进审阅内容）、`harness.evaluation` 服务的接口，以及评估取模型连接用的 Host 接口。
+ * 设计见 docs/design-docs/自进化的方案设计/V2-02-评估-用Harbor对比两个版本.md；页面怎么显示见 V2-03 §3.4。
+ *
+ * 只有类型、常量和校验，没有 Node 依赖：`shared` 同时跑在浏览器和 Node 里。服务键（`serviceKey`）由用到它的包自己建，
+ * 这里只给 id。
+ */
+
+export const HARNESS_EVALUATION_SERVICE_ID = "harness.evaluation" as const;
+/** Host 一侧的模型连接接口：评估要把默认模型的连接传进容器（V2-02 §5.4）。桌面端用应用配置实现，独立 Host 先用环境变量实现。 */
+export const MODEL_CONNECTION_HOST_PORT_ID = "actspace.host.model-connection" as const;
+
+/** 取消信号。`shared` 的 `lib` 里没有 DOM 和 Node 类型，所以这里写结构；真正的 `AbortSignal` 可以直接传。 */
+export interface EvaluationAbortSignal {
+  readonly aborted: boolean;
+  addEventListener(type: "abort", listener: () => void, options?: { readonly once?: boolean }): void;
+  removeEventListener(type: "abort", listener: () => void): void;
+}
+
+/** 评估在哪跑：本机 Docker，或云端 Daytona。 */
+export type EvaluationPlace = "local" | "cloud";
+
+/** 一个版本在一次评估里的总成绩。得分是判分脚本给的数（0–1），一道题跑多次取平均。 */
+export type EvaluationVersionScore = {
+  /** 所有题、所有次数的平均得分。 */
+  readonly meanScore: number;
+  /** 满分的次数；页面上的「12 / 20」和「多做对 N 次」用它。 */
+  readonly correctTrials: number;
+  readonly totalTrials: number;
+  /** 只展示，不参与判定。 */
+  readonly inputTokens?: number;
+  readonly outputTokens?: number;
+  readonly durationMs?: number;
+};
+
+export type EvaluationTaskVersionScore = { readonly meanScore: number; readonly correctTrials: number };
+
+/** 「每道题」里的一行：两个版本各做对几次。 */
+export type EvaluationTaskScore = {
+  readonly task: string;
+  readonly trials: number;
+  readonly current: EvaluationTaskVersionScore;
+  readonly candidate: EvaluationTaskVersionScore;
+};
+
+/** 评估报告（V2-02 §7）。 */
+export type EvaluationReport = {
+  readonly schemaVersion: 1;
+  readonly generatedAt: string;
+  /** 数据集来源的名字或目录。 */
+  readonly datasets: readonly string[];
+  readonly model: string;
+  readonly place: EvaluationPlace;
+  readonly trialsPerTask: number;
+  readonly taskCount: number;
+  /** 一道题的分量，`1 / taskCount`；变差的阈值。 */
+  readonly taskWeight: number;
+  readonly current: EvaluationVersionScore;
+  readonly candidate: EvaluationVersionScore;
+  /** `candidate.meanScore - current.meanScore`。 */
+  readonly delta: number;
+  readonly tasks: readonly EvaluationTaskScore[];
+  /** 当前版本的成绩来自基线（这次只跑了候选）。 */
+  readonly currentFromBaseline: boolean;
+  /** Harbor 的结果目录，在 `<dataRoot>/harness/evolution/eval/<修改名字>/` 下。 */
+  readonly resultDir: string;
+};
+
+/** 没评估的原因：环境缺东西、评估本身出错（重试一次后仍错）、超时、没有可用的模型。 */
+export type EvaluationNotRunReason = "environment" | "error" | "timeout" | "no-model";
+
+/**
+ * 评估的四种结果（V2-02 §7、§8）：
+ * - `passed`：通过，带报告；
+ * - `worse`：变差，带报告；这种修改退回 Harness 工程师，不进待审核，所以审阅内容里不会存它；
+ * - `not-evaluated`（未评估）：带原因和日志位置，修改照常进待审核；
+ * - `unsupported`（评估不到）：改动里有 Host 插件，容器里跑的是命令行，评估不到；修改照常进待审核。
+ */
+export type EvaluationOutcome =
+  | { readonly status: "passed"; readonly report: EvaluationReport }
+  | { readonly status: "worse"; readonly report: EvaluationReport }
+  | { readonly status: "not-evaluated"; readonly reason: EvaluationNotRunReason; readonly message: string; readonly logPath?: string }
+  | { readonly status: "unsupported"; readonly message: string };
+
+/** 评估要比的一个版本：基线键，加命令行 `--harness` 吃的选择文件（`SelectionDescription` 的 JSON）和它指向的产物目录。 */
+export type HarnessEvaluationVersion = {
+  /** Harness 版本键，基线按「版本、数据集、模型」保存；格式同 `HarnessRevisionKey`（`<harnessId>@<revision>`）。 */
+  readonly key: string;
+  readonly selectionFile: string;
+  /** 选择文件里的产物都在这个目录下（`<dataRoot>/harness/artifacts`），只读。 */
+  readonly artifactRoot: string;
+};
+
+export type HarnessEvaluationRequest = {
+  /** 修改的名字；任务配置和 Harbor 结果放在 `<dataRoot>/harness/evolution/eval/<editName>/`。 */
+  readonly editName: string;
+  readonly current: HarnessEvaluationVersion;
+  readonly candidate: HarnessEvaluationVersion;
+  /** 这次修改动到的 Host 插件（`SubmitResult.hostPlugins`）。不为空就直接返回 `unsupported`，不启动 Harbor。 */
+  readonly hostPlugins: readonly string[];
+};
+
+export type EvaluationEnvironmentCheckId = "docker" | "python" | "harbor" | "daytona-api-key";
+
+export type EvaluationEnvironmentCheck = {
+  readonly id: EvaluationEnvironmentCheckId;
+  readonly ok: boolean;
+  /** 当前设置下是否必需：`daytona-api-key` 只在评估位置是云端时必需，其余都必需。 */
+  readonly required: boolean;
+  /** 有就写版本，没有就写缺什么（不提供一键安装）。 */
+  readonly detail?: string;
+};
+
+export type EvaluationEnvironment = {
+  /** 所有必需项都满足。 */
+  readonly available: boolean;
+  readonly checks: readonly EvaluationEnvironmentCheck[];
+};
+
+/**
+ * `harness.evaluation`：评估插件（`@actspace/harness-evaluation`）提供的 Host 服务。
+ * 调用方是修改流程（`PluginEdits`，P2）和 `harness.evolution`（环境检查，P5）。
+ */
+export interface HarnessEvaluationService {
+  /**
+   * 当前版本和候选版本跑同一批题，对比、判定。当前版本已有基线时只跑候选。
+   * 评估本身出错（Harbor、Docker、容器）时自动重试一次，还错就返回 `not-evaluated`；整次最长 2 小时。
+   * `signal` 被取消时 reject，抛 `AbortError`，不当成一种结果。
+   */
+  evaluate(request: HarnessEvaluationRequest, signal?: EvaluationAbortSignal): Promise<EvaluationOutcome>;
+  checkEnvironment(): Promise<EvaluationEnvironment>;
+  /**
+   * 候选被批准、生效以后成为当前版本：把 `eval/<editName>/` 里候选的结果存为 `version` 的基线（V2-02 §7）。
+   * 没有对应的评估结果时什么也不做。
+   */
+  adoptBaseline(input: { readonly editName: string; readonly version: string }): Promise<void>;
+}
+
+/** 默认模型的连接，评估把它转成容器里的环境变量：`LLM_PROVIDER`、`LLM_API`、`<PROVIDER>_BASE_URL`、`<PROVIDER>_API_KEY`、`LLM_PROXY_URL`。 */
+export type ResolvedModelConnection = {
+  /** 传给命令行 `--model` 的模型 id。 */
+  readonly model: string;
+  readonly provider: string;
+  readonly api: "openai-completions" | "openai-responses" | "anthropic-messages";
+  readonly baseUrl: string;
+  readonly apiKey: string;
+  readonly proxyUrl?: string;
+};
+
+/** 没有默认模型或缺 key 时返回 `undefined`，评估据此返回 `not-evaluated`（原因 `no-model`）。 */
+export interface ModelConnectionPort {
+  resolveDefaultModel(): Promise<ResolvedModelConnection | undefined>;
+}
+
+const ISO_PATTERN = /^\d{4}-\d{2}-\d{2}T/;
+
+/** 返回 `value` 为什么不是合法的 `EvaluationOutcome`，合法就返回 `undefined`。 */
+export function evaluationOutcomeProblem(value: unknown): string | undefined {
+  if (!isRecord(value)) return "evaluation must be an object";
+  switch (value.status) {
+    case "passed":
+    case "worse":
+      return evaluationReportProblem(value.report);
+    case "not-evaluated":
+      if (value.reason !== "environment" && value.reason !== "error" && value.reason !== "timeout" && value.reason !== "no-model") return "evaluation.reason is invalid";
+      if (typeof value.message !== "string" || value.message.length === 0) return "evaluation.message must be a non-empty string";
+      if (value.logPath !== undefined && typeof value.logPath !== "string") return "evaluation.logPath must be a string";
+      return undefined;
+    case "unsupported":
+      return typeof value.message === "string" && value.message.length > 0 ? undefined : "evaluation.message must be a non-empty string";
+    default:
+      return "evaluation.status must be passed, worse, not-evaluated or unsupported";
+  }
+}
+
+function evaluationReportProblem(report: unknown): string | undefined {
+  if (!isRecord(report)) return "evaluation.report must be an object";
+  if (report.schemaVersion !== 1) return "evaluation.report.schemaVersion must be 1";
+  if (typeof report.generatedAt !== "string" || !ISO_PATTERN.test(report.generatedAt)) return "evaluation.report.generatedAt must be an ISO timestamp";
+  if (!Array.isArray(report.datasets) || report.datasets.some((item) => typeof item !== "string")) return "evaluation.report.datasets must be an array of strings";
+  for (const field of ["model", "resultDir"] as const) if (typeof report[field] !== "string" || report[field].length === 0) return `evaluation.report.${field} must be a non-empty string`;
+  if (report.place !== "local" && report.place !== "cloud") return "evaluation.report.place must be local or cloud";
+  for (const field of ["trialsPerTask", "taskCount"] as const) if (!Number.isSafeInteger(report[field]) || (report[field] as number) < 1) return `evaluation.report.${field} must be a positive integer`;
+  for (const field of ["taskWeight", "delta"] as const) if (typeof report[field] !== "number" || !Number.isFinite(report[field])) return `evaluation.report.${field} must be a number`;
+  if (typeof report.currentFromBaseline !== "boolean") return "evaluation.report.currentFromBaseline must be a boolean";
+  for (const side of ["current", "candidate"] as const) {
+    const score = report[side];
+    if (!isRecord(score)) return `evaluation.report.${side} must be an object`;
+    if (typeof score.meanScore !== "number" || !Number.isFinite(score.meanScore)) return `evaluation.report.${side}.meanScore must be a number`;
+    for (const field of ["correctTrials", "totalTrials"] as const) if (!Number.isSafeInteger(score[field]) || (score[field] as number) < 0) return `evaluation.report.${side}.${field} must be a non-negative integer`;
+    for (const field of ["inputTokens", "outputTokens", "durationMs"] as const) if (score[field] !== undefined && (typeof score[field] !== "number" || !Number.isFinite(score[field]))) return `evaluation.report.${side}.${field} must be a number`;
+  }
+  if (!Array.isArray(report.tasks)) return "evaluation.report.tasks must be an array";
+  for (const [index, task] of report.tasks.entries()) {
+    if (!isRecord(task)) return `evaluation.report.tasks[${index}] must be an object`;
+    if (typeof task.task !== "string" || task.task.length === 0) return `evaluation.report.tasks[${index}].task must be a non-empty string`;
+    if (!Number.isSafeInteger(task.trials) || (task.trials as number) < 1) return `evaluation.report.tasks[${index}].trials must be a positive integer`;
+    for (const side of ["current", "candidate"] as const) {
+      const score = task[side];
+      if (!isRecord(score) || typeof score.meanScore !== "number" || !Number.isFinite(score.meanScore) || !Number.isSafeInteger(score.correctTrials)) return `evaluation.report.tasks[${index}].${side} is invalid`;
+    }
+  }
+  return undefined;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}

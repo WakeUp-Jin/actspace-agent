@@ -1,4 +1,4 @@
-import type { SessionListItem, SessionListPage, SessionListPageInput } from './ipc';
+import type { SessionListItem, SessionListPage, SessionListPageInput } from './session-list';
 import type { RuntimeBrowseList } from './runtime-v2';
 
 /** Only explicit delegation creates a child session. Forks and legacy origins stay accessible. */

@@ -97,7 +97,7 @@ hc run --bg --name <包名> --cwd <本 worktree> codex --dangerously-bypass-appr
 ## 进度记录
 
 - [x] 2026-12-01：设计确认（V2-01、V2-02、V2-03），分包和执行者确认。
-- [ ] 批 0：P4d、P0。
+- [x] 批 0：P4d、P0（2026-12-02 提交）。
 - [ ] 批 1：P1、P2、P3、P4。
 - [ ] 批 2：P5、P6。
 - [ ] 批 3：P7 验收和修复。
@@ -109,6 +109,8 @@ hc run --bg --name <包名> --cwd <本 worktree> codex --dangerously-bypass-appr
 - 2026-12-01：P4 的 Codex 开完全访问，因为评估要用 Docker 和网络。
 - 2026-12-01：P4d 从 P4 里拆出来，交给 Sonnet：要删的东西已经列成清单，照着删就行。它排在 P0 之前，这样旧包删干净以后，P0 能在同一个路径上搭新的评估包骨架。
 - 2026-12-01：每批在本地提交一次，作为审查基线；全部做完再推送、开 PR。
+- 2026-12-02：P0 的统计读取接口用到了 `shared/src/ipc/` 里的类型，被包边界检查拦下。统计搬到后端以后这些类型不再只属于桌面端，所以把 `ipc/usage.ts` 移成 `shared/src/usage-statistics.ts`，会话列表类型移到 `shared/src/session-list.ts`，没有放宽检查规则。
+- 2026-12-02：会话头的 Harness 工程师标记要带到会话摘要和列表项上，P1（统计分类）和 P3（列表过滤）都要用。主会话先在 shared 的三个类型上加了可选字段 `harnessEngineer`，填值交给 P3，P3 的「能改」相应加上 runtime 的 `durable-session.ts`、`session-controller.ts`。
 
 ## 收尾
 

@@ -95,6 +95,12 @@ importers:
       '@actspace/english-learning':
         specifier: workspace:*
         version: link:../../packages/english-learning/english-learning
+      '@actspace/harness-engineer':
+        specifier: workspace:*
+        version: link:../../packages/harness-evolution/harness-engineer
+      '@actspace/harness-evaluation':
+        specifier: workspace:*
+        version: link:../../packages/harness-evolution/harness-evaluation
       '@actspace/llm-pi-ai':
         specifier: workspace:*
         version: link:../../packages/llm/llm-pi-ai
@@ -125,6 +131,9 @@ importers:
       '@actspace/shared':
         specifier: workspace:*
         version: link:../../packages/util/shared
+      '@actspace/stats-read-model':
+        specifier: workspace:*
+        version: link:../../packages/stats/stats-read-model
       '@actspace/subagent':
         specifier: workspace:*
         version: link:../../packages/subagent/subagent
@@ -1269,6 +1278,12 @@ importers:
       '@actspace/harness-control':
         specifier: workspace:*
         version: link:../../harness-evolution/harness-control
+      '@actspace/harness-engineer':
+        specifier: workspace:*
+        version: link:../../harness-evolution/harness-engineer
+      '@actspace/harness-evaluation':
+        specifier: workspace:*
+        version: link:../../harness-evolution/harness-evaluation
       '@actspace/harness-stats':
         specifier: workspace:*
         version: link:../../harness-evolution/harness-stats
@@ -1332,6 +1347,9 @@ importers:
       '@actspace/side-chat':
         specifier: workspace:*
         version: link:../../side-chat/side-chat
+      '@actspace/stats-read-model':
+        specifier: workspace:*
+        version: link:../../stats/stats-read-model
       '@actspace/subagent':
         specifier: workspace:*
         version: link:../../subagent/subagent
@@ -1594,6 +1612,49 @@ importers:
         specifier: 'catalog:'
         version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@24.19.2)(jsdom@26.1.0)(vite@8.3.7(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
+  packages/harness-evolution/harness-engineer:
+    dependencies:
+      '@actspace/agent-service':
+        specifier: workspace:*
+        version: link:../../core/agent-service
+      '@actspace/cordis-adapter':
+        specifier: workspace:*
+        version: link:../../composition/cordis-adapter
+      '@actspace/harness-evaluation':
+        specifier: workspace:*
+        version: link:../harness-evaluation
+      '@actspace/harness-repo':
+        specifier: workspace:*
+        version: link:../harness-repo
+      '@actspace/plugin-manager':
+        specifier: workspace:*
+        version: link:../plugin-manager
+      '@actspace/prompt':
+        specifier: workspace:*
+        version: link:../../context/prompt
+      '@actspace/session-journal':
+        specifier: workspace:*
+        version: link:../../session/session-journal
+      '@actspace/session-transcript':
+        specifier: workspace:*
+        version: link:../../session/session-transcript
+      '@actspace/shared':
+        specifier: workspace:*
+        version: link:../../util/shared
+      '@actspace/stats-read-model':
+        specifier: workspace:*
+        version: link:../../stats/stats-read-model
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.2
+      typescript:
+        specifier: 'catalog:'
+        version: 5.9.3
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@24.19.2)(jsdom@26.1.0)(vite@8.3.7(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
   packages/harness-evolution/harness-evaluation:
     dependencies:
       '@actspace/cordis-adapter':
@@ -1602,16 +1663,13 @@ importers:
       '@actspace/harness-control':
         specifier: workspace:*
         version: link:../harness-control
-      '@actspace/sandbox':
+      '@actspace/harness-repo':
         specifier: workspace:*
-        version: link:../../sandbox/sandbox
+        version: link:../harness-repo
       '@actspace/shared':
         specifier: workspace:*
         version: link:../../util/shared
     devDependencies:
-      '@actspace/sandbox-nono':
-        specifier: workspace:*
-        version: link:../../sandbox/sandbox-nono
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.2
@@ -1671,6 +1729,9 @@ importers:
 
   packages/harness-evolution/plugin-manager:
     dependencies:
+      '@actspace/background-tasks':
+        specifier: workspace:*
+        version: link:../../background-tasks/background-tasks
       '@actspace/boot':
         specifier: workspace:*
         version: link:../../composition/boot
@@ -1683,6 +1744,9 @@ importers:
       '@actspace/harness-control':
         specifier: workspace:*
         version: link:../harness-control
+      '@actspace/harness-evaluation':
+        specifier: workspace:*
+        version: link:../harness-evaluation
       '@actspace/harness-repo':
         specifier: workspace:*
         version: link:../harness-repo
@@ -1763,6 +1827,9 @@ importers:
       '@actspace/shared':
         specifier: workspace:*
         version: link:../../util/shared
+      '@actspace/stats-read-model':
+        specifier: workspace:*
+        version: link:../../stats/stats-read-model
       '@actspace/tool-deep-search':
         specifier: workspace:*
         version: link:../../web/tool-deep-search
@@ -2182,6 +2249,9 @@ importers:
       '@actspace/session-journal':
         specifier: workspace:*
         version: link:../session-journal
+      '@actspace/session-storage':
+        specifier: workspace:*
+        version: link:../session-storage
       '@actspace/shared':
         specifier: workspace:*
         version: link:../../util/shared
@@ -2309,6 +2379,34 @@ importers:
       '@actspace/shared':
         specifier: workspace:*
         version: link:../../util/shared
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.2
+      typescript:
+        specifier: 'catalog:'
+        version: 5.9.3
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@24.19.2)(jsdom@26.1.0)(vite@8.3.7(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
+  packages/stats/stats-read-model:
+    dependencies:
+      '@actspace/cordis-adapter':
+        specifier: workspace:*
+        version: link:../../composition/cordis-adapter
+      '@actspace/session-journal':
+        specifier: workspace:*
+        version: link:../../session/session-journal
+      '@actspace/session-storage':
+        specifier: workspace:*
+        version: link:../../session/session-storage
+      '@actspace/shared':
+        specifier: workspace:*
+        version: link:../../util/shared
+      '@actspace/tool-runtime':
+        specifier: workspace:*
+        version: link:../../core/tool-runtime
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
