@@ -20,7 +20,7 @@ export async function startRemoteHost(config: HostConfig, options: { mock?: bool
       const router = new HostModelRouter(config, { mock: options.mock, readArtifact });
       const routes = [{ routeId: "default", providerId: "host", modelPattern: "*", credentialRef: "host-router", defaults: {}, adapter: router }];
       const credentials = { resolve: async () => ({}) };
-      // One start per launcher level (design 14 §4): each attempt gets its own Host services, like a fresh process.
+      // One start per launcher level (design V1-03 §4): each attempt gets its own Host services, like a fresh process.
       const bootLevel = async (attempt: import("@actspace/runtime").LaunchAttempt) => {
         const hostServices = runtime.createRuntimeHostServices({ descriptor: host, dataRoot: config.dataRoot, workspaceRoot, toolEnvironment: { hostCapabilities: new Set(capabilities), capabilitySet }, services: {
           "actspace.host.remote": {}, "host.approval": approvals, "host.artifacts": artifacts,

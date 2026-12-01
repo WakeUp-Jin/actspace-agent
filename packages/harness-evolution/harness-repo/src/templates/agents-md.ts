@@ -1,5 +1,5 @@
 /**
- * `AGENTS.md` written into the Harness repository when it is created (design 15 §7). Only this
+ * `AGENTS.md` written into the Harness repository when it is created (design V1-04 §7). Only this
  * repository's own rules; the authoritative docs live in the `actspace-docs` skill, which is
  * updated with the app. Kept as a string (not a `.md` file next to the code) so it survives any
  * bundling of this package.

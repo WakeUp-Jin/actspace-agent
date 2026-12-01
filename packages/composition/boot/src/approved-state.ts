@@ -29,7 +29,7 @@ export type FallbackRecord = {
 };
 
 /**
- * What a restart did with a pending edit, waiting to be written into the editing Session (design 14 §2.6). The
+ * What a restart did with a pending edit, waiting to be written into the editing Session (design V1-03 §2.6). The
  * runtime delivers it once Sessions are up, then removes it.
  */
 export type RestartNotice = {

@@ -87,7 +87,7 @@ export type LaunchOptions<T> = {
 };
 
 /**
- * Startup with fallback (design 14 §4, plan T3.9–T3.10). The launcher picks the highest level (`pending`, `approved`,
+ * Startup with fallback (design V1-03 §4, plan T3.9–T3.10). The launcher picks the highest level (`pending`, `approved`,
  * `last-good`, `builtin`); each attempt marks `trying`, rebuilds artifacts made for another app version, loads the
  * Host side of the selection, and starts the Host. When the Host does not start, the failure is recorded (`host`
  * fallback; at `pending` the edit becomes `restart-failed`) and the next level with another commit is tried. A

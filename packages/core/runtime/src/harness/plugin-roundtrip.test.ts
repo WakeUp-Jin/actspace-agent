@@ -114,7 +114,7 @@ async function waitForIdle(t: Fixture) {
   await expect.poll(() => harnesses.inspect("main").instances.reduce((sum, instance) => sum + instance.users, 0)).toBe(0);
 }
 
-describe("Harness plugin idle in-place roundtrip (design 16 §10)", () => {
+describe("Harness plugin idle in-place roundtrip (design V1-05 §10)", () => {
   let t: Fixture;
   let baseline: { first: Awaited<ReturnType<typeof observe>>; continued: Awaited<ReturnType<typeof observe>> };
   beforeAll(async () => {

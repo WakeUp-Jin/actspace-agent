@@ -1,0 +1,503 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Harness 自进化</title>
+<style>
+  :root {
+    --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+    --font-mono: "SFMono-Regular", "JetBrains Mono", Menlo, monospace;
+    --bg: #f7f7f5;
+    --sidebar: #efefed;
+    --surface: #ffffff;
+    --subtle: #f1f1ef;
+    --selected: #e4e4e1;
+    --hover: #f1f1ee;
+    --line: #e6e6e2;
+    --line-strong: #cfcfca;
+    --text: #20201e;
+    --muted: #676762;
+    --faint: #8a8a83;
+    --ok: #087a4b;
+    --warn: #91600e;
+    --danger: #c74747;
+    --add: #08784f;
+    --add-bg: rgba(44, 168, 105, 0.10);
+    --del: #c74747;
+    --del-bg: rgba(199, 71, 71, 0.08);
+    --track: #ecece8;
+    --accent: #20201e;
+    --on-accent: #ffffff;
+  }
+  :root[data-theme="dark"] {
+    --bg: #181916;
+    --sidebar: #1e1f1c;
+    --surface: #222320;
+    --subtle: #292a26;
+    --selected: #30312d;
+    --hover: #2a2b27;
+    --line: #33342f;
+    --line-strong: #4a4b45;
+    --text: #f1f1ed;
+    --muted: #b5b5ae;
+    --faint: #8d8d86;
+    --ok: #36c783;
+    --warn: #d2a14d;
+    --danger: #e06b6b;
+    --add: #5fd49b;
+    --add-bg: rgba(53, 193, 135, 0.12);
+    --del: #ef8585;
+    --del-bg: rgba(224, 107, 107, 0.12);
+    --track: #3a3b35;
+    --accent: #f1f1ed;
+    --on-accent: #181916;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { display: flex; flex-direction: column; overflow: hidden; background: var(--bg); color: var(--text); font: 13px/1.55 var(--font-ui); -webkit-font-smoothing: antialiased; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  button:active { transform: scale(0.98); }
+
+  /* demo 控制条，不属于页面 */
+  .controls { flex: none; display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; padding: 8px 16px; background: var(--subtle); border-bottom: 1px solid var(--line); font-size: 12px; color: var(--faint); }
+  .seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--bg); margin-left: 6px; }
+  .seg button { border: 0; background: transparent; padding: 2px 9px; border-radius: 6px; color: var(--muted); }
+  .seg button[aria-pressed="true"] { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+
+  /* 外壳 */
+  .app { flex: 1; min-height: 0; display: flex; }
+  .sidebar { width: 236px; flex: none; display: flex; flex-direction: column; gap: 1px; padding: 44px 8px 8px; background: var(--sidebar); position: relative; }
+  .lights { position: absolute; top: 15px; left: 14px; display: flex; gap: 8px; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; background: var(--line-strong); opacity: .6; }
+  .sb { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; border-radius: 6px; color: var(--muted); white-space: nowrap; }
+  .sb svg { width: 14px; height: 14px; flex: none; }
+  .sb .lab { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .sb .tail { font-size: 12px; color: var(--faint); }
+  .sb.active { background: var(--selected); color: var(--text); }
+  .sb-sec { margin: 16px 8px 4px; font-size: 12px; font-weight: 500; color: var(--faint); }
+  .sb.sub { padding-left: 30px; }
+  .sb-bottom { margin-top: auto; }
+  .page { flex: 1; min-width: 0; overflow-y: auto; }
+  .col { max-width: 700px; margin: 0 auto; padding: 48px 24px 80px; }
+
+  /* 页头 */
+  .phead { display: flex; align-items: center; gap: 12px; }
+  .phead h1 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -0.01em; }
+  .phead .right { margin-left: auto; display: flex; gap: 4px; align-items: center; }
+  .sub { margin-top: 6px; display: flex; align-items: center; gap: 8px; color: var(--faint); }
+  .rdot { width: 6px; height: 6px; border-radius: 50%; background: var(--line-strong); flex: none; }
+  .rdot.on { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 18%, transparent); }
+  .shim { background: linear-gradient(90deg, var(--faint) 0%, var(--text) 50%, var(--faint) 100%); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: shim 2.4s linear infinite; }
+  @keyframes shim { from { background-position: 200% 0; } to { background-position: 0 0; } }
+  @media (prefers-reduced-motion: reduce) { .shim { animation: none; background: none; color: var(--muted); } }
+
+  /* 按钮 */
+  .btn { border: 0; border-radius: 999px; height: 28px; padding: 0 12px; background: transparent; color: var(--muted); white-space: nowrap; transition: background-color .12s, color .12s; }
+  .btn:hover { background: var(--hover); color: var(--text); }
+  .btn.ghost { border: 1px solid var(--line); color: var(--text); }
+  .btn.primary { background: var(--accent); color: var(--on-accent); font-weight: 500; }
+  .btn.primary:hover { background: var(--accent); opacity: .86; }
+  .btn.danger { background: var(--danger); color: #fff; }
+  .icon-btn { width: 28px; height: 28px; border: 0; border-radius: 6px; background: transparent; color: var(--faint); display: inline-grid; place-items: center; }
+  .icon-btn:hover { background: var(--hover); color: var(--text); }
+  .icon-btn svg { width: 16px; height: 16px; }
+  .link { border: 0; background: transparent; padding: 0; color: var(--muted); text-align: left; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
+  .link:hover { color: var(--text); }
+  .link:active { transform: none; }
+
+  /* 菜单 */
+  .menu-wrap { position: relative; }
+  .menu { position: absolute; right: 0; top: 32px; z-index: 20; min-width: 180px; padding: 4px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line); box-shadow: 0 8px 24px rgba(0,0,0,.10); }
+  .menu button { display: flex; width: 100%; border: 0; background: transparent; padding: 6px 10px; border-radius: 6px; text-align: left; color: var(--text); }
+  .menu button:hover { background: var(--hover); }
+  .menu button:active { transform: none; }
+  .menu .hint { padding: 6px 10px 4px; color: var(--faint); font-size: 12px; border-top: 1px solid var(--line); margin-top: 4px; }
+
+  /* 运行卡片（A3） */
+  .runcard { margin-top: 24px; display: flex; align-items: center; gap: 12px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+  .runcard .av { width: 32px; height: 32px; border-radius: 8px; background: var(--subtle); color: var(--muted); display: grid; place-items: center; flex: none; }
+  .runcard .av svg { width: 16px; height: 16px; }
+  .runcard .tx { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; font-size: 14px; }
+  .runcard .name { font-weight: 500; }
+  .runcard .state { color: var(--muted); }
+  .item.slim .top { align-items: center; }
+  .item.slim .acts { padding-top: 0; }
+
+  /* 分组 */
+  .label { margin: 28px 4px 8px; display: flex; align-items: baseline; gap: 6px; font-size: 12px; font-weight: 500; color: var(--faint); }
+  .group { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .group > * + * { border-top: 1px solid var(--line); }
+  .pending { margin-top: 28px; }
+  .label + .group { margin-top: 0; }
+
+  /* 一条修改 */
+  .item { padding: 14px 16px; transition: background-color .12s; }
+  .item:hover:not(.open) { background: color-mix(in srgb, var(--subtle) 40%, var(--surface)); }
+  .item.open { background: color-mix(in srgb, var(--subtle) 45%, var(--surface)); }
+  .item .top { display: flex; align-items: flex-start; gap: 12px; }
+  .item .main { flex: 1; min-width: 0; border: 0; background: transparent; padding: 0; text-align: left; cursor: pointer; }
+  .item .main:active { transform: none; }
+  .item .acts { flex: none; display: flex; gap: 4px; padding-top: 1px; }
+  .op { width: 32px; height: 32px; border-radius: 8px; background: var(--subtle); color: var(--muted); display: grid; place-items: center; flex: none; margin-top: 1px; }
+  .op svg { width: 16px; height: 16px; }
+  .title { font-size: 15px; font-weight: 500; line-height: 1.45; }
+  .why { margin-top: 2px; color: var(--muted); line-height: 1.5; }
+  .evline { margin-top: 8px; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--faint); }
+  .pills { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; }
+  .pill { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 9px; border-radius: 999px; background: var(--subtle); color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .pill i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .pill.ok { background: color-mix(in srgb, var(--ok) 10%, var(--surface)); color: var(--ok); }
+  .pill.warn { background: color-mix(in srgb, var(--warn) 11%, var(--surface)); color: var(--warn); }
+  .pill.bad { background: color-mix(in srgb, var(--danger) 10%, var(--surface)); color: var(--danger); }
+  .indent { padding-left: 44px; }
+  .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--danger); } .faint { color: var(--faint); }
+  .chev { width: 12px; height: 12px; transition: transform .15s; flex: none; }
+  [aria-expanded="true"] .chev { transform: rotate(90deg); }
+  .toggle { display: inline-flex; align-items: center; gap: 4px; border: 0; background: transparent; padding: 0; color: var(--faint); font-size: 12px; }
+  .toggle:hover { color: var(--text); }
+  .toggle:active { transform: none; }
+  .done { display: flex; align-items: center; gap: 8px; padding: 14px 16px; color: var(--muted); }
+  .done b { font-weight: 500; color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .done span { flex: none; }
+  .done .link { margin-left: auto; font-size: 12px; flex: none; }
+
+  /* 拒绝理由 */
+  .reason { margin-top: 12px; display: flex; gap: 8px; align-items: center; }
+  .reason input { flex: 1; min-width: 0; height: 32px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--text); padding: 0 10px; font: inherit; outline: none; }
+  .reason input:focus { border-color: var(--line-strong); }
+
+  /* 详情 */
+  .detail { margin-top: 14px; }
+  .tabs { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--subtle); width: fit-content; }
+  .tabs button { border: 0; background: transparent; height: 24px; padding: 0 10px; border-radius: 6px; color: var(--muted); font-size: 12px; }
+  .tabs button:active { transform: none; }
+  .tabs button[aria-selected="true"] { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+  .pane { padding-top: 14px; }
+  .basis { margin: 0; padding: 0 0 0 16px; color: var(--muted); }
+  .basis li { margin: 3px 0; }
+  .basis li::marker { color: var(--faint); }
+  .kv { display: grid; grid-template-columns: 56px 1fr; gap: 4px 12px; color: var(--muted); }
+  .kv > :nth-child(odd) { color: var(--faint); }
+  .bars { display: grid; grid-template-columns: 64px 1fr 44px; gap: 8px 12px; align-items: center; max-width: 440px; }
+  .bars .name { color: var(--faint); font-size: 12px; }
+  .bar { height: 6px; border-radius: 3px; background: var(--track); overflow: hidden; }
+  .bar i { display: block; height: 100%; border-radius: 3px; background: var(--line-strong); }
+  .bar.cand i { background: var(--text); }
+  .bars .v { font-variant-numeric: tabular-nums; text-align: right; color: var(--muted); font-size: 12px; }
+  .verdict { margin-bottom: 12px; }
+  .tasks { margin-top: 10px; display: grid; grid-template-columns: 1fr auto auto; gap: 4px 20px; font-size: 12px; color: var(--muted); max-width: 440px; }
+  .tasks .h { color: var(--faint); }
+  .tasks .t { font-family: var(--font-mono); font-size: 11px; }
+  .files { margin-top: 10px; }
+  .file { display: flex; align-items: center; gap: 6px; width: calc(100% + 12px); border: 0; background: transparent; padding: 4px 6px; margin: 0 -6px; border-radius: 6px; text-align: left; font-family: var(--font-mono); font-size: 12px; color: var(--text); }
+  .file:hover { background: var(--hover); }
+  .file:active { transform: none; }
+  .file .p { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .file .n { color: var(--faint); font-size: 11px; flex: none; }
+  .diff { margin: 4px 0 8px 18px; border: 1px solid var(--line); border-radius: 8px; overflow: auto; font-family: var(--font-mono); font-size: 12px; line-height: 18px; background: var(--surface); }
+  .diff div { padding: 0 10px; white-space: pre; width: max-content; min-width: 100%; }
+  .diff .a { background: var(--add-bg); color: var(--add); }
+  .diff .d { background: var(--del-bg); color: var(--del); }
+  .diff .h { color: var(--faint); }
+
+  /* 其他状态 */
+  .others { margin-top: 24px; }
+  .others > .toggle { margin-left: 4px; font-size: 13px; }
+  .others .group { margin-top: 10px; }
+  .row { display: flex; align-items: center; gap: 12px; padding: 12px 16px; }
+  .row .tx { flex: 1; min-width: 0; }
+  .row .tx .title { font-size: 14px; }
+  .row .tx .why { font-size: 12px; }
+  .row .st { flex: none; font-size: 12px; color: var(--faint); }
+
+  /* 历史 */
+  .hday { margin: 28px 4px 8px; font-size: 12px; font-weight: 500; color: var(--faint); }
+  .hrow { display: flex; align-items: center; gap: 12px; padding: 12px 16px; }
+  .hrow .tx { flex: 1; min-width: 0; }
+  .hrow .src { font-size: 12px; color: var(--faint); margin-top: 1px; }
+  .hrow .res { flex: none; font-size: 12px; color: var(--faint); }
+
+  .empty { margin-top: 88px; text-align: center; color: var(--faint); }
+  .empty .big { font-size: 15px; color: var(--text); margin-bottom: 4px; }
+
+  @media (max-width: 860px) { .sidebar { display: none; } .col { padding: 32px 16px 64px; } }
+  @media (max-width: 560px) { .item .top { flex-wrap: wrap; } .item .acts { width: 100%; justify-content: flex-end; } .indent { padding-left: 0; } }
+</style>
+</head>
+<body>
+<div class="controls">
+  <span>版式<span class="seg" id="layout"><button data-v="d1" aria-pressed="true">D1 标题 + 原因</button><button data-v="d2" aria-pressed="false">D2 只有标题</button></span></span>
+  <span>Harness 工程师<span class="seg" id="run"><button data-v="idle" aria-pressed="true">空闲</button><button data-v="running" aria-pressed="false">运行中</button></span></span>
+  <span>内容<span class="seg" id="data"><button data-v="full" aria-pressed="true">有修改</button><button data-v="empty" aria-pressed="false">空</button></span></span>
+  <span>主题<span class="seg" id="theme"><button data-v="light" aria-pressed="true">浅色</button><button data-v="dark" aria-pressed="false">深色</button></span></span>
+  <button class="btn" style="height:24px" id="reset">重置</button>
+</div>
+
+<div class="app">
+  <aside class="sidebar" id="sidebar"></aside>
+  <section class="page" id="page"></section>
+</div>
+
+<script>
+const I = {
+  chev: '<svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4l4 4-4 4"/></svg>',
+  dots: '<svg viewBox="0 0 16 16" fill="currentColor"><circle cx="3.5" cy="8" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="12.5" cy="8" r="1.2"/></svg>',
+  check: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3.5 8.5 3 3 6-7"/></svg>',
+  // 三种产出：修改 / 新写 / 停用
+  edit: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M10.8 2.7a1.6 1.6 0 0 1 2.3 2.3L6 12.1l-3 .8.8-3z"/><path d="m9.6 3.9 2.3 2.3"/></svg>',
+  add: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><rect x="2.5" y="2.5" width="11" height="11" rx="2.5"/><path d="M8 5.5v5M5.5 8h5"/></svg>',
+  off: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="5.5"/><path d="M4.2 11.8l7.6-7.6"/></svg>',
+  spark: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M8 1.8 9.4 6.6 14.2 8 9.4 9.4 8 14.2 6.6 9.4 1.8 8 6.6 6.6z"/></svg>',
+  pen: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 2.5H3.5a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1V9"/><path d="M12.2 2.3a1.2 1.2 0 0 1 1.7 1.7L8.5 9.4l-2.3.6.6-2.3z"/></svg>',
+  blocks: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><rect x="2.5" y="8.5" width="5" height="5" rx="1"/><rect x="8.5" y="8.5" width="5" height="5" rx="1"/><rect x="2.5" y="2.5" width="5" height="5" rx="1"/><path d="M11 2.5v5M8.5 5h5" stroke-linecap="round"/></svg>',
+  folder: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M2 4.5a1 1 0 0 1 1-1h3l1.5 1.5H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z"/></svg>',
+  gear: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v1.7M8 12.5v1.7M1.8 8h1.7M12.5 8h1.7M3.6 3.6l1.2 1.2M11.2 11.2l1.2 1.2M12.4 3.6l-1.2 1.2M4.8 11.2l-1.2 1.2"/></svg>',
+};
+const OP = { edit: ["修改插件", I.edit], add: ["新写插件", I.add], off: ["停用插件", I.off] };
+
+/* ───────── 数据（示例） ───────── */
+const TIMING = { "next-step": "下一步生效", idle: "空闲后生效", restart: "重启后生效" };
+const TASKS = ["fix-git", "regex-log", "sqlite-with-gcov", "configure-git-webserver", "nginx-request-logging", "openssl-selfsigned-cert", "password-recovery", "chess-best-move", "polyglot-c-py", "build-linux-kernel-qemu"];
+const CUR = [2, 1, 0, 2, 2, 2, 0, 1, 0, 2]; // 每题 2 次里做对几次
+const cand = (over) => CUR.map((v, i) => over[TASKS[i]] ?? v);
+
+const EDITS = [
+  {
+    id: "quiet-bash", status: "review", op: "edit", effective: "idle",
+    title: "bash 输出太长时，只留开头和结尾",
+    why: "bash 输出占了 34% 的上下文，9 个会话因此被迫压缩。",
+    basis: ["近 7 天，bash 输出占上下文的 34%，是所有工具里最多的。", "9 个会话因为工具输出太长触发了压缩。", ["「修复登录回调」：一次 pnpm test 输出 2,140 行，下一步就压缩了。"]],
+    kind: "替换内置插件 core.shell", eval: { kind: "done", cand: cand({ "regex-log": 2, "sqlite-with-gcov": 1 }) },
+    files: [
+      { p: "bundles/quiet-bash/plugins/shell/output.ts", a: 14, d: 3, diff: ["@@ -22,6 +22,17 @@", "-  return out;", "+  const lines = out.split(\"\\n\");", "+  if (lines.length <= 200) return out;", "+  return [...lines.slice(0, 50), `… 省略 ${lines.length - 100} 行 …`, ...lines.slice(-50)].join(\"\\n\");"] },
+      { p: "bundles/quiet-bash/patch.yml", a: 3, d: 0, diff: ["@@ -0,0 +1,3 @@", "+replace:", "+  core.shell: shell"] },
+      { p: "harness.yml", a: 1, d: 0, diff: ["@@ -14,6 +14,7 @@", "   - notes", "+  - quiet-bash"] },
+    ],
+  },
+  {
+    id: "read-path-hint", status: "review", op: "add", effective: "next-step",
+    title: "读文件找不到路径时，提示相近的文件名",
+    why: "Read 失败的 212 次里，151 次是路径写错。",
+    basis: ["近 7 天 Read 失败 212 次（12%），其中 151 次是路径写错。", ["「整理文档目录」：连续读错 4 次路径才找到文件。"]],
+    kind: "新写插件 read-path-hint", eval: { kind: "done", cand: cand({}) },
+    files: [
+      { p: "bundles/read-path-hint/plugins/path-hint/plugin.ts", a: 46, d: 0, diff: ["@@ -0,0 +1,46 @@", "+export default definePlugin({", "+  id: \"path-hint\",", "+  afterTool: (call, result) => withHints(call, result),", "+});"] },
+      { p: "harness.yml", a: 1, d: 0, diff: ["@@ -14,6 +14,7 @@", "   - notes", "+  - read-path-hint"] },
+    ],
+  },
+  {
+    id: "idle-compact", status: "review", op: "add", effective: "restart",
+    title: "会话空闲 10 分钟后，提前压缩上下文",
+    why: "压缩平均要 41 秒，63% 发生在你刚发出消息的时候。",
+    basis: ["压缩平均用时 41 秒，其中 63% 发生在用户刚发出消息时。", ["「排查打包体积」：发消息后等了 58 秒才开始回复。"]],
+    kind: "新写 Host 插件 idle-compact", eval: { kind: "uncovered" },
+    files: [
+      { p: "bundles/idle-compact/host/idle-compact/index.ts", a: 88, d: 0, diff: ["@@ -0,0 +1,88 @@", "+const IDLE_MS = 10 * 60 * 1000;", "+export function activate(host) {", "+  host.sessions.onIdle(IDLE_MS, (s) => maybeCompact(host, s));", "+}"] },
+    ],
+  },
+  {
+    id: "web-search-legacy", status: "review", op: "off", effective: "next-step",
+    title: "停用旧的网页搜索插件",
+    why: "30 天里一次也没被调用，新的 web_fetch 已经覆盖它的用法。",
+    basis: ["近 30 天，web_search_legacy 工具被调用 0 次。", "它的工具说明每轮占 1.2k token。"],
+    kind: "停用插件包 web-search-legacy", eval: { kind: "done", cand: cand({}) },
+    files: [{ p: "harness.yml", a: 0, d: 1, diff: ["@@ -9,7 +9,6 @@", "   - notes", "-  - web-search-legacy"] }],
+  },
+  { id: "todo-check", status: "evaluating", title: "长任务每 10 步核对一次待办", why: "超过 30 步的会话里，27% 结束时待办没勾完。" },
+  { id: "edit-preview", status: "queued", title: "edit 成功后返回改动处前后 3 行", why: "edit 之后紧跟一次 read 的情况占 41%。" },
+  { id: "grep-limit", status: "expired", title: "grep 默认最多返回 200 条", why: "和现在的 Harness 有冲突，Harness 工程师下次会改好再提交。" },
+  { id: "compact-keep-tools", status: "failed", title: "压缩时保留最近 3 次工具调用的原文", why: "加载时出错，旧版本在继续运行。" },
+];
+
+const HISTORY = [
+  { day: "今天", title: "新增工具 date_diff", src: "你在「算一下项目周期」里要求的", res: "已生效", cls: "ok" },
+  { day: "11 月 29 日", title: "大文件默认只读前 400 行", src: "Harness 工程师", res: "已生效", cls: "ok" },
+  { day: "11 月 29 日", title: "每轮结束自动提交代码", src: "Harness 工程师 · 你的理由：不要替我提交代码", res: "已拒绝", cls: "" },
+  { day: "11 月 29 日", title: "删掉系统提示词里的工具示例", src: "Harness 工程师 · 评估变差，自己放弃了", res: "已放弃", cls: "" },
+  { day: "11 月 26 日", title: "停用插件包 grep-context", src: "Harness 工程师 · 14 天没被用过", res: "已生效", cls: "ok" },
+];
+
+/* ───────── 状态 ───────── */
+const S = { layout: "d1", run: "idle", data: "full" };
+const reset = () => Object.assign(S, { view: "todo", open: null, tab: {}, decided: {}, rejecting: null, others: false, files: {}, tasks: {}, menu: false });
+reset();
+
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const sum = (a) => a.reduce((x, y) => x + y, 0);
+const pending = () => (S.data === "empty" ? [] : EDITS.filter((e) => e.status === "review"));
+const waiting = () => pending().filter((e) => !S.decided[e.id]);
+const others = () => (S.data === "empty" ? [] : EDITS.filter((e) => e.status !== "review"));
+
+function verdict(e) {
+  const v = e.eval;
+  if (v.kind === "uncovered") return { cls: "warn", text: "评估不到", long: "评估不到（Host 插件）" };
+  const d = sum(v.cand) - sum(CUR);
+  if (d > 0) return { cls: "ok", text: `多做对 ${d} 次`, long: `评估通过，多做对 ${d} 次` };
+  if (d === 0) return { cls: "", text: "评估持平", long: "评估通过，和现在持平" };
+  return { cls: "bad", text: `少做对 ${-d} 次`, long: `评估变差，少做对 ${-d} 次` };
+}
+
+/* ───────── 详情 ───────── */
+function basisPane(e) {
+  return `<ul class="basis">${e.basis.map((b) => Array.isArray(b) ? `<li><button class="link">${esc(b[0])}</button></li>` : `<li>${esc(b)}</li>`).join("")}</ul>`;
+}
+function evalPane(e) {
+  const v = e.eval;
+  if (v.kind === "uncovered") return `<div style="color:var(--muted)">评估在容器里跑命令行版本，Host 插件的改动跑不到，所以没有评估结果。你可以照常批准。</div>`;
+  const a = sum(CUR), b = sum(v.cand), n = CUR.length * 2;
+  const vd = verdict(e);
+  const open = !!S.tasks[e.id];
+  return `<div class="verdict ${vd.cls}">${vd.long}<span class="faint" style="font-size:12px"> · 10 道题各做 2 次</span></div>
+    <div class="bars">
+      <span class="name">现在</span><span class="bar"><i style="width:${(a / n) * 100}%"></i></span><span class="v">${a} / ${n}</span>
+      <span class="name">改了以后</span><span class="bar cand"><i style="width:${(b / n) * 100}%"></i></span><span class="v">${b} / ${n}</span>
+    </div>
+    <div style="margin-top:10px"><button class="toggle js-tasks" data-id="${e.id}" aria-expanded="${open}">每道题 ${I.chev}</button></div>
+    ${open ? `<div class="tasks"><span class="h">题</span><span class="h">现在</span><span class="h">改了以后</span>${TASKS.map((t, i) => `<span class="t">${t}</span><span>${CUR[i]} / 2</span><span class="${v.cand[i] > CUR[i] ? "ok" : v.cand[i] < CUR[i] ? "bad" : ""}">${v.cand[i]} / 2</span>`).join("")}</div>` : ""}`;
+}
+function changePane(e) {
+  return `<div class="kv"><span>改动</span><span>${esc(e.kind)}</span><span>生效</span><span>${TIMING[e.effective]}</span></div>
+    <div class="files">${e.files.map((f, i) => {
+      const key = `${e.id}:${i}`;
+      const open = !!S.files[key];
+      return `<button class="file js-file" data-key="${key}" aria-expanded="${open}">${I.chev}<span class="p">${esc(f.p)}</span><span class="n">+${f.a} −${f.d}</span></button>
+        ${open ? `<div class="diff">${f.diff.map((l) => `<div class="${l.startsWith("@@") ? "h" : l.startsWith("+") ? "a" : l.startsWith("-") ? "d" : ""}">${esc(l)}</div>`).join("")}</div>` : ""}`;
+    }).join("")}</div>`;
+}
+const PANES = [["basis", "依据", basisPane], ["eval", "评估", evalPane], ["change", "改了什么", changePane]];
+function tabbedDetail(e) {
+  const cur = S.tab[e.id] || "basis";
+  return `<div class="detail"><div class="tabs" role="tablist">${PANES.map(([k, label]) => `<button role="tab" class="js-tab" data-id="${e.id}" data-k="${k}" aria-selected="${cur === k}">${label}</button>`).join("")}</div>
+    <div class="pane">${PANES.find(([k]) => k === cur)[2](e)}</div></div>`;
+}
+
+/* ───────── 小件 ───────── */
+function decisionButtons(e, primary) {
+  if (S.rejecting === e.id) return "";
+  return `<button class="btn js-reject" data-id="${e.id}">拒绝</button><button class="btn ${primary ? "primary" : "ghost"} js-approve" data-id="${e.id}">批准</button>`;
+}
+function reasonBox(e) {
+  if (S.rejecting !== e.id) return "";
+  return `<div class="reason"><input id="reason" placeholder="为什么不要？（选填，Harness 工程师以后会参考）" /><button class="btn js-cancel">取消</button><button class="btn danger js-deny" data-id="${e.id}">拒绝</button></div>`;
+}
+function doneLine(e) {
+  if (S.decided[e.id] === "rejected") return `<div class="done"><span>已拒绝</span><b>${esc(e.title)}</b><button class="link js-undo" data-id="${e.id}">撤销</button></div>`;
+  const when = e.effective === "restart" ? "重启后生效" : e.effective === "idle" ? "空闲后生效" : "已生效";
+  return `<div class="done"><span class="ok">${I.check}</span><b>${esc(e.title)}</b><span>· ${when}</span><button class="link js-undo" data-id="${e.id}">撤销</button></div>`;
+}
+const ST = { evaluating: () => '<span class="shim">评估中</span>', queued: () => "已批准，排队生效", expired: () => '<span class="warn">已过期</span>', failed: () => '<span class="bad">生效失败</span>' };
+function othersBlock() {
+  const list = others();
+  if (!list.length) return "";
+  return `<div class="others"><button class="toggle js-others" aria-expanded="${S.others}">${I.chev}<span>还有 ${list.length} 个在处理中</span></button>
+    ${S.others ? `<div class="group">${list.map((e) => `<div class="row"><div class="tx"><div class="title">${esc(e.title)}</div><div class="why">${esc(e.why)}</div></div><span class="st">${ST[e.status](e)}</span>${e.status === "failed" ? '<button class="btn ghost">重试</button>' : e.status === "expired" ? '<button class="btn">放弃</button>' : ""}</div>`).join("")}</div>` : ""}</div>`;
+}
+
+/* ───────── 页头 ───────── */
+function head() {
+  const running = S.run === "running";
+  const hist = S.view === "history";
+  const n = waiting().length;
+  let sub = "";
+  if (hist) sub = '<div class="sub">主动和被动的修改都在这里。</div>';
+  return `<div class="phead"><h1>${hist ? "自进化历史" : "Harness 自进化"}</h1><div class="right">
+      ${hist ? '<button class="btn js-view" data-v="todo">返回</button>' : '<button class="btn js-view" data-v="history">历史</button>'}
+      <span class="menu-wrap"><button class="icon-btn js-menu" aria-label="更多" aria-expanded="${S.menu}">${I.dots}</button>
+        ${S.menu ? `<div class="menu"><button>查看${running ? "这次" : "上次"}运行的轨迹</button><button>运行设置…</button><div class="hint">下次自动运行：明天 03:00</div></div>` : ""}
+      </span></div></div>${sub}`;
+}
+function runCard() {
+  const running = S.run === "running";
+  return `<div class="runcard"><div class="tx">
+      <span class="name">Harness 工程师</span>
+      ${running ? '<span class="rdot on"></span><span class="shim">正在运行</span>' : '<span class="state">今天 03:00 运行过</span>'}</div>
+    ${running ? '<button class="btn ghost js-stop">停止</button>' : '<button class="btn ghost js-run">立即运行</button>'}</div>`;
+}
+
+/* ───────── 列表 ───────── */
+function row(e, opts) {
+  if (S.decided[e.id]) return doneLine(e);
+  const open = S.open === e.id;
+  // 平时只有标题（D1 再加一句原因）；点开或者正在拒绝时，原因一定出现
+  const showWhy = !opts.slim || open || S.rejecting === e.id;
+  return `<div class="item ${open ? "open" : ""} ${opts.slim ? "slim" : ""}">
+    <div class="top">
+      <button class="main js-open" data-id="${e.id}" aria-expanded="${open}"><div class="title">${esc(e.title)}</div>${showWhy ? `<div class="why">${esc(e.why)}</div>` : ""}</button>
+      <div class="acts">${decisionButtons(e, open)}</div></div>
+    ${reasonBox(e)}${open ? tabbedDetail(e) : ""}
+  </div>`;
+}
+function todoView() {
+  if (S.data === "empty") return `${runCard()}<div class="empty"><div class="big">没有要你决定的修改</div><div>Harness 工程师提出修改后，会先评估，再放到这里。</div></div>`;
+  const opts = { d1: {}, d2: { slim: true } }[S.layout];
+  return `${runCard()}<div class="group pending">${pending().map((e) => row(e, opts)).join("")}</div>${othersBlock()}`;
+}
+function historyView() {
+  const days = [];
+  for (const h of HISTORY) {
+    let d = days.find((x) => x.day === h.day);
+    if (!d) days.push((d = { day: h.day, rows: [] }));
+    d.rows.push(h);
+  }
+  return days.map((d) => `<div class="hday">${d.day}</div><div class="group">${d.rows.map((h) => `<div class="hrow"><div class="tx"><div>${esc(h.title)}</div><div class="src">${esc(h.src)}</div></div><span class="res ${h.cls}">${h.res}</span></div>`).join("")}</div>`).join("");
+}
+
+function sidebar() {
+  const n = waiting().length;
+  return `<div class="lights"><i></i><i></i><i></i></div>
+    <span class="sb">${I.pen}<span class="lab">新建会话</span><span class="tail">⌘N</span></span>
+    <span class="sb">${I.blocks}<span class="lab">扩展</span></span>
+    <span class="sb active">${I.spark}<span class="lab">Harness 自进化</span>${n ? `<span class="tail">${n}</span>` : ""}</span>
+    <div class="sb-sec">工作区</div>
+    <span class="sb">${I.folder}<span class="lab">actspace-agent</span></span>
+    <span class="sb sub"><span class="lab">修复登录回调</span></span>
+    <span class="sb sub"><span class="lab">升级 Electron 34</span></span>
+    <span class="sb sub"><span class="lab">整理文档目录</span></span>
+    <span class="sb">${I.folder}<span class="lab">notes</span></span>
+    <span class="sb sub"><span class="lab">算一下项目周期</span></span>
+    <span class="sb sb-bottom">${I.gear}<span class="lab">设置</span></span>`;
+}
+
+function render() {
+  document.getElementById("page").innerHTML = `<div class="col">${head()}${S.view === "history" ? historyView() : todoView()}</div>`;
+  document.getElementById("sidebar").innerHTML = sidebar();
+  for (const k of ["layout", "run", "data"]) document.querySelectorAll(`#${k} button`).forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === S[k])));
+  document.getElementById("reason")?.focus();
+}
+
+document.addEventListener("click", (ev) => {
+  const q = (s) => ev.target.closest(s);
+  const id = (s) => q(s)?.dataset.id;
+  const hadMenu = S.menu;
+  if (hadMenu && !q(".menu") && !q(".js-menu")) S.menu = false;
+  const seg = q(".controls .seg button");
+  if (seg) {
+    const k = seg.parentElement.id;
+    if (k === "theme") { document.documentElement.dataset.theme = seg.dataset.v; seg.parentElement.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b === seg))); return render(); }
+    S[k] = seg.dataset.v; S.open = null; return render();
+  }
+  if (q("#reset")) { reset(); return render(); }
+  if (q(".js-menu")) { S.menu = !S.menu; return render(); }
+  if (q(".js-run")) { S.run = "running"; S.menu = false; return render(); }
+  if (q(".js-stop")) { S.run = "idle"; S.menu = false; return render(); }
+  if (q(".js-view")) { S.view = q(".js-view").dataset.v; return render(); }
+  if (q(".js-others")) { S.others = !S.others; return render(); }
+  if (q(".js-tab")) { S.tab[id(".js-tab")] = q(".js-tab").dataset.k; return render(); }
+  if (q(".js-tasks")) { const k = id(".js-tasks"); S.tasks[k] = !S.tasks[k]; return render(); }
+  if (q(".js-file")) { const k = q(".js-file").dataset.key; S.files[k] = !S.files[k]; return render(); }
+  if (q(".js-reject")) { S.rejecting = id(".js-reject"); return render(); }
+  if (q(".js-cancel")) { S.rejecting = null; return render(); }
+  if (q(".js-deny")) { S.decided[id(".js-deny")] = "rejected"; S.rejecting = null; S.open = null; return render(); }
+  if (q(".js-approve")) { S.decided[id(".js-approve")] = "approved"; S.open = null; return render(); }
+  if (q(".js-undo")) { delete S.decided[id(".js-undo")]; return render(); }
+  if (q(".js-open")) { const k = id(".js-open"); S.open = S.open === k ? null : k; return render(); }
+  if (hadMenu !== S.menu) render();
+});
+document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && S.menu) { S.menu = false; render(); } });
+
+render();
+</script>
+</body>
+</html>

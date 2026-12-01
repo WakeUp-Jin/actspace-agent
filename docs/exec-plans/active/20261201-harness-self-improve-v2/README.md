@@ -1,0 +1,115 @@
+# Harness 自我改进第二版：Harness 工程师、评估、自进化页
+
+## 目标
+
+按设计做完第二版的全部内容：
+- Harness 工程师定期或手动运行，读历史会话、Harness 指标和改进历史，提出被动修改。
+- 被动修改先用 Harbor 评估，再进入待审核。
+- 用户在左侧「Harness 自进化」页批准或拒绝，批准后走第一版的生效流程。
+
+## 必读
+
+- 设计：[V2-01](../../../design-docs/自进化的方案设计/V2-01-Harness工程师-被动自进化.md)、[V2-02](../../../design-docs/自进化的方案设计/V2-02-评估-用Harbor对比两个版本.md)、[V2-03](../../../design-docs/自进化的方案设计/V2-03-Harness自进化页与接口.md)。
+- 底座：[V1-03 修改流程与生效](../../../design-docs/自进化的方案设计/V1-03-自写插件底座-修改流程与生效.md)、[V1-05 生效路径合一](../../../design-docs/自进化的方案设计/V1-05-自写插件底座-生效路径合一.md)。
+- 页面样子：`docs/design-docs/frontend/harness-self-evolve-demo.html`，版式选 D1。
+- 规则：仓库根 `AGENTS.md`、`docs/ORCHESTRATION_GUIDE.md`。
+
+## 范围
+
+- 包含：V2-01 第 11 节的 6 项，以及 V2-02、V2-03 的全部内容。
+- 不包含：三份设计文档「不做」里列的事。还有远程 Host 的自进化页、ACP、「手」、多智能体。
+
+## 执行模式
+
+编排模式。主会话（Opus）负责派活、审查、跑验证、写进度和决策；实现交给下面三种执行者。
+
+| 执行者 | 怎么启动 |
+|---|---|
+| Opus | Agent 工具，类型 `opus-worker` |
+| Sonnet | Agent 工具，类型 `sonnet-worker` |
+| Codex（GPT-6.1 sol） | 用 `hc`（herdr-core）启动，完全访问。推理默认 high，P4 用 xhigh。命令见下面 |
+
+```sh
+export PATH=/Users/wakeup-jin/.nvm/versions/node/v22.23.4/bin:$PATH
+export https_proxy=http://127.0.0.1:7897 http_proxy=http://127.0.0.1:7897 all_proxy=socks5://127.0.0.1:7897
+hc run --bg --name <包名> --cwd <本 worktree> codex --dangerously-bypass-approvals-and-sandbox \
+  -c model_reasoning_effort=<high|xhigh> \
+  "先读 AGENTS.md 和 docs/exec-plans/active/20261201-harness-self-improve-v2/README.md「共同规则」，再读你的包文件 <pN-*.md> 并照做。做完或卡住时用 hc send $HC_TERMINAL_ID 交回报告。"
+```
+
+## 工作包
+
+| 包 | 做什么 | 执行者 | 写法 | 文件 |
+|---|---|---|---|---|
+| P4d | 删除旧的 nono 评估路径 | Sonnet | 步骤 | [p4d-delete-old-evaluation.md](p4d-delete-old-evaluation.md) |
+| P0 | 共用契约和新包骨架 | Opus | 分工 | [p0-contract.md](p0-contract.md) |
+| P1 | 统计搬到后端，加查询工具 | Codex high | 分工 | [p1-stats-read-model.md](p1-stats-read-model.md) |
+| P2 | 修改流程分两半 | Opus | 分工 | [p2-edit-flow.md](p2-edit-flow.md) |
+| P3 | 会话标记和历史会话输入 | Codex high | 分工 | [p3-session-marker.md](p3-session-marker.md) |
+| P4 | 用 Harbor 评估 | Codex xhigh | 分工 | [p4-evaluation.md](p4-evaluation.md) |
+| P5 | Harness 工程师 | Opus | 分工 | [p5-harness-engineer.md](p5-harness-engineer.md) |
+| P6 | 自进化页和桌面端接线 | Opus | 分工 | [p6-evolution-page.md](p6-evolution-page.md) |
+| P7 | 验收 | Sonnet | 步骤 | [p7-acceptance.md](p7-acceptance.md) |
+
+批次：
+
+```
+批 0：P4d → P0（先删旧的，再搭契约；顺序做）。同时派 Sonnet 截一组统计页的「搬家前」截图，给 P7 第 10 项对比
+批 1：P1、P2、P3、P4 同时做
+批 2：P5、P6 同时做
+批 3：P7；发现的问题交给对应包的执行者，或由主会话派 Opus 修
+```
+
+每批结束时，主会话做三件事：
+1. 审查 Codex 包的 diff，问题退回给原来的 Codex 会话修改。同一个包退回两次还不行，就换成 xhigh 重做，或者改派 Opus。
+2. 重新生成共用的生成文件（见共同规则第 3 条），跑全量验证。
+3. 本地提交这一批，作为下一批的审查基线。全部做完后才推送并开 PR。
+
+## 共同规则
+
+写进每个执行者的任务说明。
+
+1. **只改自己包文件里「能改」列出的文件。** 要改别人的文件时停下，在报告里写明要改什么、为什么，由主会话在批次之间处理。
+2. **契约以 P0 的产物为准。** 类型和服务的方法签名不够用时，不在自己包里另造一份，报告给主会话。
+3. **生成文件只由主会话在批次之间重新生成**：`pnpm-lock.yaml`、契约矩阵（`agent-contract-matrix.generated.md`）、桌面构建图。批 1 和批 2 的执行者不运行 `pnpm install`。
+4. **共用的构建要拿锁**：`pnpm build:deps` 以及任何会写别的包 `dist/` 的命令，都要用 `tmp/build-lock.sh <命令>` 来跑（主会话在批 1 开始前建好这个脚本）。只构建、测试自己的包时不用拿锁。
+5. **别人的文件报错不修。** 过一会儿重跑一次；还错，就写进报告。
+6. **不提交、不推送、不改本计划。**
+7. **命令输出只看结尾或失败的部分。**
+8. **交回四样东西**：改了哪些文件；跑了哪些验证命令、结果如何；和包文件不一样的地方及原因；还没做完的部分。
+
+## 验证方式
+
+- 每个包：包文件里的验证命令。
+- 每批结束：`pnpm typecheck`、`pnpm test`、`pnpm test:scripts`、`pnpm check:docs`，加上 `pnpm check:desktop-build-graph`，全部通过。
+- 批 3：P7 的实机清单，包括一次真实的 Harbor 评估和 Electron 里的页面验收。
+
+## 风险
+
+| 风险 | 缓解 |
+|---|---|
+| Codex 写的代码不合仓库的写法 | 包文件写明照哪段现有代码做；主会话逐包审 diff；退回两次就改派 |
+| 三种执行者在同一个 worktree 同时工作，互相踩文件 | 包文件写死「能改」的范围；生成文件只由主会话生成；共用构建拿锁 |
+| V2-02 第 11 节那些没验证过的事，有一条不成立 | P4 第一步就用一道题加当前版本跑通；不成立就停下来报告，主会话和用户商量 |
+| 统计搬家后数字变了 | P1 用同一份会话数据，对比搬家前后的查询结果 |
+| 被动修改的状态机有漏洞 | P2 为每条状态转换写单元测试，包括重启后状态还在、排队、过期 |
+
+## 进度记录
+
+- [x] 2026-12-01：设计确认（V2-01、V2-02、V2-03），分包和执行者确认。
+- [ ] 批 0：P4d、P0。
+- [ ] 批 1：P1、P2、P3、P4。
+- [ ] 批 2：P5、P6。
+- [ ] 批 3：P7 验收和修复。
+- [ ] 收尾：history、PR。
+
+## 决策记录
+
+- 2026-12-01：P1、P3、P4 交给 Codex（GPT-6.1 sol），以节省 Opus。P0、P2、P5、P6 留给 Opus：P0 是契约，P2、P5 是核心逻辑，P6 是界面。Codex 的包写分工计划，边界和验收比给 Opus 的写得更具体；需要时开 xhigh。
+- 2026-12-01：P4 的 Codex 开完全访问，因为评估要用 Docker 和网络。
+- 2026-12-01：P4d 从 P4 里拆出来，交给 Sonnet：要删的东西已经列成清单，照着删就行。它排在 P0 之前，这样旧包删干净以后，P0 能在同一个路径上搭新的评估包骨架。
+- 2026-12-01：每批在本地提交一次，作为审查基线；全部做完再推送、开 PR。
+
+## 收尾
+
+按 `docs/PLANS_GUIDE.md`「计划完成时」：确认今后要遵守的规则已写进 V2-01、V2-02、V2-03 和相关包的 README；写 history，没验证的写进「未验证与遗留」；删除本目录；去掉 `docs/exec-plans/README.md` 里的那一行。

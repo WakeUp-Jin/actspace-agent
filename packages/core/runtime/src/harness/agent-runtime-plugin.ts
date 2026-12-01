@@ -162,7 +162,7 @@ export class AgentRuntimeService {
   }
   #restartNotices: { dataRoot: string; sessions: import("../session/session-controller.js").RuntimeSessionController; report: (error: unknown) => void } | undefined;
   /**
-   * Writes each queued restart result (plan T3.9, design 14 §2.6) into the inbox of the Session that submitted the
+   * Writes each queued restart result (plan T3.9, design V1-03 §2.6) into the inbox of the Session that submitted the
    * edit, the same way a background task that ended during an exit is reported: the Session is opened if it is
    * closed, and not woken. A Session that no longer opens drops its notice; the result stays in `harness_inspect`.
    */

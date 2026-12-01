@@ -63,7 +63,7 @@ export function assertCopyable(input: Pick<CopyBuiltinInput, "sourcesRoot" | "pl
 }
 
 /**
- * Copies built-in plugin sources into `bundles/<bundle>/plugins/<id>/` (design 13 §6.3). Files are
+ * Copies built-in plugin sources into `bundles/<bundle>/plugins/<id>/` (design V1-02 §6.3). Files are
  * copied byte for byte; a folder that already exists is skipped, never overwritten. Writes the
  * plugin's `manifest.json`, creates the bundle's `package.json` when missing, adds a `replace` to
  * `patch.yml` and enables the bundle in `harness.yml`.

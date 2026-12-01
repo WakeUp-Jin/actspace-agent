@@ -117,7 +117,7 @@ export type PluginEditReviewFile = {
   readonly truncated: boolean;
 };
 
-/** The structured part of a plugin edit review: what the approval card's one line is built from (design 14 §2.4). */
+/** The structured part of a plugin edit review: what the approval card's one line is built from (design V1-03 §2.4). */
 export type PluginEditReviewChanges = {
   readonly tools: { readonly added: readonly string[]; readonly changed: readonly string[]; readonly removed: readonly string[] };
   readonly builtins: { readonly replaced: readonly string[]; readonly disabled: readonly string[] };

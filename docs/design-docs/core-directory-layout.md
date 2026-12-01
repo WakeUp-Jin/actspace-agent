@@ -60,7 +60,7 @@
 
 ### 自写插件的四个目录
 
-`harness/repo` 和 `harness/worktrees` 是 Agent 的编辑范围。`harness/state` 和 `harness/artifacts` 由 Host 写，Agent 的修改工具不直接写它们。它们放在同一个 `harness/` 下，是为了备份和排查时一眼看全；谁能写哪一个，由[修改流程与生效](自进化的方案设计/14-自写插件底座-修改流程与生效.md)规定，不靠目录位置隔离。
+`harness/repo` 和 `harness/worktrees` 是 Agent 的编辑范围。`harness/state` 和 `harness/artifacts` 由 Host 写，Agent 的修改工具不直接写它们。它们放在同一个 `harness/` 下，是为了备份和排查时一眼看全；谁能写哪一个，由[修改流程与生效](自进化的方案设计/V1-03-自写插件底座-修改流程与生效.md)规定，不靠目录位置隔离。
 
 ## 3. 桌面端目录
 

@@ -2,7 +2,7 @@ import { rename } from "node:fs/promises";
 import { approvedStatePath, ApprovedStateCorruptError, readApprovedState, writeApprovedState, MAX_FALLBACK_RECORDS, type ApprovedState, type FallbackRecord, type LaunchLevel, type StartupSelection } from "./approved-state.js";
 
 /**
- * The launcher: the one fixed part of startup (design 14 §4). It only reads and writes
+ * The launcher: the one fixed part of startup (design V1-03 §4). It only reads and writes
  * `approved.json`; it does not depend on any plugin, so a broken custom plugin can never stop it
  * from choosing a lower level.
  */

@@ -21,7 +21,7 @@ export type FinishPendingResult =
   | { status: "restart-failed" | "apply-failed"; edit: string; failure: EditFailure };
 
 /**
- * The restart half of an edit that takes effect on restart (design 14 §2.6, plan T3.9). Call it once the Host start
+ * The restart half of an edit that takes effect on restart (design V1-03 §2.6, plan T3.9). Call it once the Host start
  * with the `pending` level has succeeded or failed. Success merges the edit with the commit fields stored at submit,
  * writes the merged commit as `approved` and `lastGood`, and clears `pending` and `trying`. Failure records a
  * `host` fallback, clears `pending`, keeps the worktree and marks the edit `restart-failed` with the error. Either

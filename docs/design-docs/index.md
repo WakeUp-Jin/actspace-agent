@@ -22,7 +22,7 @@
 | `execution-safety/` | Tool Runtime、权限模式、审批、Grant、Bash 硬防线、沙箱 | [README](execution-safety/README.md) |
 | `browser/` | Browser Bridge、ActSpace 集成与 canonical command | [入口](browser/agent-browser-use-index.md) |
 | `collaboration/` | 子智能体、后台 Bash 任务、侧边对话 | [子智能体](collaboration/agent-subagent-runtime.md)、[后台任务](collaboration/agent-background-tasks.md)、[侧边对话](collaboration/side-chat-design.md) |
-| `自进化的方案设计/` | Harness 自进化：自写插件底座（git 仓库、插件包、所有内置插件都能改、一次审批、一种替换方式和三种生效时机（下一步、空闲后、重启后）、改坏自动回退，已实现）；失败触发与沙箱评估（留到下一版）；Harness 统计 | [README](自进化的方案设计/README.md)、[自写插件底座总览](自进化的方案设计/12-自写插件底座-总览.md)、[修改流程与生效](自进化的方案设计/14-自写插件底座-修改流程与生效.md)、[Harness 统计](自进化的方案设计/11-Harness统计设计.md) |
+| `自进化的方案设计/` | Harness 自进化：自写插件底座（git 仓库、插件包、所有内置插件都能改、一次审批、一种替换方式和三种生效时机（下一步、空闲后、重启后）、改坏自动回退，已实现）；失败触发与沙箱评估（留到下一版）；Harness 统计 | [README](自进化的方案设计/README.md)、[自写插件底座总览](自进化的方案设计/V1-01-自写插件底座-总览.md)、[修改流程与生效](自进化的方案设计/V1-03-自写插件底座-修改流程与生效.md)、[Harness 统计](自进化的方案设计/11-Harness统计设计.md) |
 | `架构优化/` | 功能减法（什么属于 ActSpace）与插件结构（`packages/<能力>/<包>`、全局 / 会话插件、插件清单） | [README](架构优化/README.md) |
 | `多智能体协作/` | Space 工作台、Actor 名册与一对一对话的产品与前端设计（只做前端演示，不是 v2 Runtime 事实） | [README](多智能体协作/README.md) |
 | `frontend/` | 桌面端与 Web 客户端的视觉、组件、区域与页面规范 | 前端相关一律从 [frontend/README.md](frontend/README.md) 进入 |

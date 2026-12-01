@@ -6,7 +6,7 @@ import { harnessPaths, MAIN_BRANCH } from "./repo.js";
 
 type Edit = Pick<EditRecord, "name" | "purpose" | "branch" | "worktree" | "sessionId">;
 
-/** First word of the commit title (design 13 §2). */
+/** First word of the commit title (design V1-02 §2). */
 export type CommitKind = "新增" | "修改" | "删除" | "回滚";
 export const COMMIT_KINDS: readonly CommitKind[] = ["新增", "修改", "删除", "回滚"];
 /** Only "用户要求" today; failure triggers come in the next version. */
@@ -94,7 +94,7 @@ export type MergeResult =
   | { status: "blocked"; failures: EditFailure[] };
 
 /**
- * Squashes the edit branch into one commit on `main` (design 13 §2), then removes the worktree,
+ * Squashes the edit branch into one commit on `main` (design V1-02 §2), then removes the worktree,
  * the branch and the record. The branch must already hold the final content (`commitWorktree`)
  * and be synced with `main` (`syncWithMain`); otherwise nothing is changed and `blocked` says why.
  */
@@ -127,7 +127,7 @@ export async function mergeEdit(dataRoot: string, edit: Edit, input: MergeInput)
 export type DiscardResult = { archiveRef: string; commit: string };
 
 /**
- * Keeps what the worktree held as `refs/archive/<name>-<UTC time>` (design 13 §2), then removes the
+ * Keeps what the worktree held as `refs/archive/<name>-<UTC time>` (design V1-02 §2), then removes the
  * worktree, the branch and the record. Unfinished merges and conflict markers are archived as they are.
  */
 export async function discardEdit(dataRoot: string, edit: Edit, reason: string): Promise<DiscardResult> {

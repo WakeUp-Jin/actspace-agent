@@ -13,7 +13,7 @@ export function builtinEntriesOf(catalog: readonly PluginCatalogEntry[] = PLUGIN
 }
 
 /**
- * The entry sets that decide when a change takes effect (design 13 §6.2): the kernel is every Harness entry that is
+ * The entry sets that decide when a change takes effect (design V1-02 §6.2): the kernel is every Harness entry that is
  * not a tool plugin; a context source is an entry that provides `context.source.<名>`.
  */
 export function effectiveTimingOf(catalog: readonly PluginCatalogEntry[] = PLUGIN_CATALOG): PluginEditsOptions["timing"] {

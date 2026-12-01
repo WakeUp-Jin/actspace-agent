@@ -52,7 +52,7 @@ export type PluginEditsOptions = {
   builtinEntries: BuiltinEntries;
   /** Host services, events, shared modules and codecs the composition is checked against. */
   compatibility: CheckCompositionInput["host"];
-  /** Entry ids that set when a change takes effect (design 13 §6.2). */
+  /** Entry ids that set when a change takes effect (design V1-02 §6.2). */
   timing: { kernelEntries: ReadonlySet<string>; contextSourceEntries: ReadonlySet<string>; selfEntries: ReadonlySet<string> };
   harness: PluginEditsHarness;
   approve: PluginEditApproval;
@@ -70,7 +70,7 @@ type Steps = { approval: { context: unknown } | null; merge?: { kind: CommitKind
 type Checked = { repo: RepoContent; resolved: ResolvedPatches; composition: Composition };
 
 /**
- * The edit flow of design 14 §1: start, submit (commit → sync → check → approve → build → apply →
+ * The edit flow of design V1-03 §1: start, submit (commit → sync → check → approve → build → apply →
  * merge), discard, and the settings switch that enables or disables a bundle. Every step that
  * touches the repository runs under one in-process lock. A failure stops the flow there: `main` is
  * unchanged, the worktree stays, and the result says where it stopped and what to do next.
@@ -99,7 +99,7 @@ export class PluginEdits {
   }
 
   /**
-   * `harness_inspect` (design 15 §2): without a query an overview; `plugins` the tree of built-in and custom plugins
+   * `harness_inspect` (design V1-04 §2): without a query an overview; `plugins` the tree of built-in and custom plugins
    * (with `plugin`, one plugin's config, manifest and source); `runtime` paths, commits and how this start went;
    * `edits` the open edits; `history` recent commits and discarded edits.
    */
@@ -192,7 +192,7 @@ export class PluginEdits {
     });
   }
 
-  /** `plugin_edit_submit`: the seven steps of design 14 §1. */
+  /** `plugin_edit_submit`: the seven steps of design V1-03 §1. */
   submit(name: string, summary: string, context: unknown): Promise<SubmitResult> {
     return this.#exclusive(async () => {
       const record = await this.#record(name);
