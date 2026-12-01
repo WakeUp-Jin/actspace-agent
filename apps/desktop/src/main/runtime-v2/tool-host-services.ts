@@ -8,9 +8,9 @@ import { createLlmImageInspector } from "@actspace/tool-image-inspection";
 import { createNodeSandboxHostPort, SANDBOX_HOST_PORT_ID } from "@actspace/sandbox";
 import { IMAGE_INSPECTION_CREDENTIAL_REF } from "./credential-resolver";
 import type { DesktopRuntimeModelPort } from "./model-port";
-export function createDesktopToolHostServices(options: { readonly workspaceRoot: string; readonly tmpRoot: string; readonly modelRuntime: DesktopRuntimeModelPort; readonly readArtifact: DocumentArtifactReader; readonly resolveArtifact?: import("@actspace/tool-runtime").SessionArtifactResolver; readonly nonoPath?: string; readonly python?: import("@actspace/python-runtime").PythonRuntimeForBash }) {
+export function createDesktopToolHostServices(options: { readonly workspaceRoot: string; readonly tmpRoot: string; readonly modelRuntime: DesktopRuntimeModelPort; readonly readArtifact: DocumentArtifactReader; readonly resolveArtifact?: import("@actspace/tool-runtime").SessionArtifactResolver; readonly nonoPath?: string; /** 主目录：里面的密钥文件在沙箱里不可读。 */ readonly dataRoot?: string; readonly python?: import("@actspace/python-runtime").PythonRuntimeForBash }) {
   return Object.freeze({
-    [SANDBOX_HOST_PORT_ID]: createNodeSandboxHostPort({ nonoPath: options.nonoPath }),
+    [SANDBOX_HOST_PORT_ID]: createNodeSandboxHostPort({ nonoPath: options.nonoPath, ...options.dataRoot === undefined ? {} : { dataRoot: options.dataRoot } }),
     // File and shell tools live in the Harness; Desktop only grants roots, artifact resolution and the bundled Python.
     [FILESYSTEM_HOST_PORT_ID]: Object.freeze({ workspaceRoot: options.workspaceRoot, resolveArtifact: options.resolveArtifact } satisfies FilesystemHostGrant),
     [PROCESS_HOST_PORT_ID]: Object.freeze({ workspaceRoot: options.workspaceRoot, tmpRoot: options.tmpRoot, python: options.python } satisfies ProcessHostGrant),

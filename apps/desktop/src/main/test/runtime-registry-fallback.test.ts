@@ -25,16 +25,16 @@ describe("DesktopRuntimeRegistry start with fallback", () => {
   async function setup() {
     const dataRoot = await mkdtemp("/tmp/actspace-fallback-");
     roots.push(dataRoot);
-    // `<dataRoot>/harness-state/approved.json` (@actspace/boot): two custom levels, neither with Host changes.
-    await mkdir(join(dataRoot, "harness-state"), { recursive: true });
-    await writeFile(join(dataRoot, "harness-state", "approved.json"), JSON.stringify({
+    // `<dataRoot>/harness/state/approved.json` (@actspace/boot): two custom levels, neither with Host changes.
+    await mkdir(join(dataRoot, "harness", "state"), { recursive: true });
+    await writeFile(join(dataRoot, "harness", "state", "approved.json"), JSON.stringify({
       schemaVersion: 1, fallbacks: [],
       approved: { commit: "c-approved", hostDigest: "h", bundles: {}, hostEntries: [] },
       lastGood: { commit: "c-good", hostDigest: "h", bundles: {}, hostEntries: [] },
     }));
     const runtime = await import("@actspace/runtime");
     const module = { launchWithFallback: runtime.launchWithFallback, deliverRestartNotices: runtime.deliverRestartNotices } as unknown as RuntimeModule;
-    const registry = new DesktopRuntimeRegistry({ roots: { dataRoot, workspaceRoot: join(dataRoot, "w"), defaultWorkspaceRoot: join(dataRoot, "w") }, harnessHome: join(dataRoot, "harness"), loadModule: async () => module } as unknown as DesktopRuntimeRegistryOptions);
+    const registry = new DesktopRuntimeRegistry({ roots: { dataRoot, workspaceRoot: join(dataRoot, "w"), defaultWorkspaceRoot: join(dataRoot, "w") }, loadModule: async () => module } as unknown as DesktopRuntimeRegistryOptions);
     registries.push(registry);
     return registry;
   }

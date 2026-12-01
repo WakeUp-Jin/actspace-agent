@@ -18,7 +18,7 @@ export type HarnessModelEnvironment = {
 export interface HarnessEvaluationHostPort {
   /** Command prefix that starts the CLI, e.g. `[node, <repo>/apps/cli/dist/cli.js]`. */
   readonly launcher: readonly string[];
-  /** The running app's `harness-artifacts` directory; only read. */
+  /** The running app's `<dataRoot>/harness/artifacts` directory; only read. */
   readonly artifactRoot: string;
   modelEnvironment(model: string | undefined): Promise<HarnessModelEnvironment>;
 }

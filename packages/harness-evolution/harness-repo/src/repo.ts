@@ -1,29 +1,22 @@
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
 import { join } from "node:path";
-import { resolveActSpaceHarnessHome } from "@actspace/shared";
+import { homePath } from "@actspace/shared";
 import { runGit } from "./git.js";
 import { REPO_AGENTS_MD } from "./templates/agents-md.js";
 import { processState } from "./process-state.js";
 
-/** Locations under the Harness home (`~/.actspace/harness`, or `ACTSPACE_HARNESS_HOME`). */
+/** Locations of the self-written plugin repository, all fixed under `<dataRoot>/harness/`. */
 export type HarnessPaths = { home: string; repo: string; worktrees: string };
 
-/** This machine's Harness home: `@actspace/shared` `resolveActSpaceHarnessHome` (`ACTSPACE_HARNESS_HOME`, else `~/.actspace/harness`). */
-export function defaultHarnessHome(env: NodeJS.ProcessEnv = process.env): string {
-  const platform = process.platform === "darwin" || process.platform === "linux" || process.platform === "win32" ? process.platform : "other";
-  return resolveActSpaceHarnessHome({ env, platform, homeDir: homedir() });
-}
-
-export function harnessPaths(home: string): HarnessPaths {
-  return { home, repo: join(home, "repo"), worktrees: join(home, "worktrees") };
+export function harnessPaths(dataRoot: string): HarnessPaths {
+  return { home: homePath(dataRoot, "harness"), repo: homePath(dataRoot, "harnessRepo"), worktrees: homePath(dataRoot, "harnessWorktrees") };
 }
 
 export const INITIAL_PROFILE = "bundles: []\noverrides: []\n";
 export const MAIN_BRANCH = "main";
 
-/** Per home, the `ensureRepo` in flight; shared by every copy of this package. */
+/** Per data root, the `ensureRepo` in flight; shared by every copy of this package. */
 const pending = processState("ensure-repo", () => new Map<string, Promise<EnsureRepoResult>>());
 export type EnsureRepoResult = { repo: string; created: boolean; head: string };
 
@@ -32,16 +25,16 @@ export type EnsureRepoResult = { repo: string; created: boolean; head: string };
  * `harness.yml`, and makes the first commit. An existing repository is left untouched. A repository
  * left half-made (e.g. the app quit during the first commit) is completed instead of failing.
  */
-export function ensureRepo(home: string): Promise<EnsureRepoResult> {
-  const running = pending.get(home);
+export function ensureRepo(dataRoot: string): Promise<EnsureRepoResult> {
+  const running = pending.get(dataRoot);
   if (running) return running;
-  const work = ensure(home).finally(() => pending.delete(home));
-  pending.set(home, work);
+  const work = ensure(dataRoot).finally(() => pending.delete(dataRoot));
+  pending.set(dataRoot, work);
   return work;
 }
 
-async function ensure(home: string): Promise<EnsureRepoResult> {
-  const paths = harnessPaths(home);
+async function ensure(dataRoot: string): Promise<EnsureRepoResult> {
+  const paths = harnessPaths(dataRoot);
   await mkdir(paths.worktrees, { recursive: true });
   await mkdir(paths.repo, { recursive: true });
   const existing = await headOf(paths.repo);

@@ -88,8 +88,8 @@ export async function cleanTempDirs(): Promise<void> {
 /** A worktree with the read-file plugin copied into bundle `my-read`. */
 export async function copiedReadFile(): Promise<{ bundleRoot: string }> {
   requireBuiltRuntime();
-  const home = await tempDir();
-  const { repo } = await ensureRepo(home);
+  const dataRoot = await tempDir();
+  const { repo } = await ensureRepo(dataRoot);
   await copyBuiltin({ worktree: repo, sourcesRoot: SOURCES_ROOT, pluginIds: ["filesystem-read"], bundle: "my-read", builtinManifests: new Map([["filesystem-read", FS_READ_MANIFEST]]) });
-  return { bundleRoot: join(harnessPaths(home).repo, "bundles/my-read") };
+  return { bundleRoot: join(harnessPaths(dataRoot).repo, "bundles/my-read") };
 }

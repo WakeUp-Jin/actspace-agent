@@ -31,10 +31,10 @@ if (!process.argv.includes('--child')) {
     if (bootstrap) {
       await mkdir(join(bootstrap, 'user-data'));
       await writeFile(join(bootstrap, 'package.json'), JSON.stringify({ name: 'usage-worker-package-probe', main: 'main.cjs' }));
-      // 路径走环境变量，不拼进代码文本：bootstrap 与 ACTSPACE_DATA_DIR 同为 probeRoot/user-data。
-      await writeFile(join(bootstrap, 'main.cjs'), "const { app } = require('electron'); app.setPath('userData', process.env.ACTSPACE_DATA_DIR); app.whenReady().then(() => import(process.env.ACTSPACE_USAGE_PROBE_ENTRY)).then(() => app.exit(0), error => { console.error(error); app.exit(1); });");
+      // 路径走环境变量，不拼进代码文本：bootstrap 与 ACTSPACE_DESKTOP_DATA_DIR 同为 probeRoot/user-data；主目录 ACTSPACE_HOME 是同一临时根下的 home。
+      await writeFile(join(bootstrap, 'main.cjs'), "const { app } = require('electron'); app.setPath('userData', process.env.ACTSPACE_DESKTOP_DATA_DIR); app.whenReady().then(() => import(process.env.ACTSPACE_USAGE_PROBE_ENTRY)).then(() => app.exit(0), error => { console.error(error); app.exit(1); });");
     }
-    const env = { ...process.env, ACTSPACE_DATA_DIR: join(probeRoot, 'user-data'), ACTSPACE_WORKSPACE_ROOT: join(probeRoot, 'workspace'), ACTSPACE_USAGE_PROBE_RESULT: join(probeRoot, 'result.json'), ACTSPACE_USAGE_PROBE_ENTRY: pathToFileURL(import.meta.filename).href };
+    const env = { ...process.env, ACTSPACE_HOME: join(probeRoot, 'home'), ACTSPACE_DESKTOP_DATA_DIR: join(probeRoot, 'user-data'), ACTSPACE_WORKSPACE_ROOT: join(probeRoot, 'workspace'), ACTSPACE_USAGE_PROBE_RESULT: join(probeRoot, 'result.json'), ACTSPACE_USAGE_PROBE_ENTRY: pathToFileURL(import.meta.filename).href };
     delete env.ACTSPACE_REPO_ROOT;
     if (browserProcess) delete env.ELECTRON_RUN_AS_NODE;
     else env.ELECTRON_RUN_AS_NODE = '1';
@@ -70,8 +70,8 @@ if (!process.argv.includes('--child')) {
   });
   try {
     const header = createSessionHeader({ sessionId: 'probe', createdAt: new Date().toISOString(), lineage: null, createdWith: { profileId: 'probe', runtimeContractVersion: 'v2', manifestDigest: 'probe', plugins: [], codecSetDigest: 'probe' } });
-    await mkdir(join(root, 'sessions-v2/probe'), { recursive: true });
-    const journal = join(root, 'sessions-v2/probe/journal.jsonl');
+    await mkdir(join(root, 'sessions/probe'), { recursive: true });
+    const journal = join(root, 'sessions/probe/journal.jsonl');
     await writeFile(journal, JSON.stringify(header) + '\n');
     assert.equal((await reader.source(journal, 'probe')).throughSeq, -1);
     assert.equal((await reader.read(journal, 'probe', { throughSeq: -1 })).done, true);

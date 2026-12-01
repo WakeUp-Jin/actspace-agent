@@ -33,12 +33,11 @@ description: Use when building or reviewing frontend interfaces.
 1. `<workspaceRoot>/.actspace/skills/`
 2. `<workspaceRoot>/.agents/skills/`
 3. `<workspaceRoot>/.claude/skills/`
-4. `<dataRoot>/skills/`
-5. `<dataRoot>/.actspace/skills/`
-6. `<home>/.agents/skills/`
-7. `<home>/.claude/skills/`
+4. `<主目录>/skills/`（`dataRoot` 下的 `skills/`，桌面端和命令行就是 `~/.actspace/skills/`；用户自己放的和设置里安装的都在这里）
+5. `<home>/.agents/skills/`
+6. `<home>/.claude/skills/`
 
-每个根按目录名稳定排序，递归深度上限为 6，每根最多处理 512 个 `SKILL.md`。重复判断使用 `id`，不是显示名称。Catalog 保留来源和绝对路径；来源包括 `.actspace/skills`、`actspace-userData`、`actspace-userData-legacy`、`agents-user` 等实际扫描标识。
+每个根按目录名稳定排序，递归深度上限为 6，每根最多处理 512 个 `SKILL.md`。重复判断使用 `id`，不是显示名称。Catalog 保留来源和绝对路径；来源标识按根目录依次是 `.actspace/skills`、`.agents/skills`、`.claude/skills`、`actspace-home`（界面显示「主目录」）、`agents-user`、`claude-user`。旧的 `<dataRoot>/.actspace/skills` 根和 `actspace-userData`、`actspace-userData-legacy` 标识已删除。主目录、规则文件的两条链和开发版隔离见[目录布局设计](../core-directory-layout.md)第 5、6 节。
 
 ## Prompt 与正文读取
 
@@ -52,7 +51,7 @@ Host 在构建运行所需的 prompt source 时调用 `discoverSkills()`。`core
 
 ## 所有权与安全
 
-- `packages/context/prompt/src/host-context.ts`：读取 Host / workspace 指令，发现 Skills，形成 prompt source。
+- `packages/context/prompt/src/host-context.ts`：读取全局和项目两条规则链，发现 Skills，形成 prompt source。
 - `packages/context/prompt/src/skills/`：扫描、catalog、prompt contributor。
 - `packages/core/runtime/src/harness/agent-factory-plugin.ts`：在 Harness 内装配 contributor，按 Agent mode 选择来源。
 - 文件工具：按统一 Tool Runtime 的读取权限执行正文与资源读取。

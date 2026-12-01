@@ -5,12 +5,12 @@
 ## 密钥与环境变量管理
 
 - **不提交密钥**：Desktop `secrets.json`、CLI 显式环境变量和进程内存都属于本机运行数据，不进入仓库；`.env.example` 只列出 CLI、CI、调试开关和非敏感首次默认值，不表示 Desktop 会自动加载仓库 `.env`。
-- **Desktop 凭据入口**：模型、搜索和图片服务 Key 只从应用内设置页写入 main-only `<userData>/secrets.json` v2，再由 Host credential resolver 按请求解析。Desktop 不从仓库 `.env` 或 renderer 状态读取 provider key。
+- **Desktop 凭据入口**：模型、搜索和图片服务 Key 只从应用内设置页写入 main-only `<主目录>/secrets.json` v2，再由 Host credential resolver 按请求解析。Desktop 不从仓库 `.env` 或 renderer 状态读取 provider key。
 - **CLI 凭据入口**：CLI Host 只读取启动进程显式提供的 provider 环境变量，例如 `DEEPSEEK_API_KEY`、`KIMI_API_KEY` 或 `OPENROUTER_API_KEY`。仓库没有通用 `loadEnv()` / dotenv 启动层，若开发者自行使用 `.env`，必须在启动 CLI 前显式导入到当前 shell。
 - **集中管理**：Runtime 只通过 LLM credential port 接收短生命周期凭据；Desktop 与 CLI 各自在 Host 边界解析来源，领域 package 不直接读取 provider key。
 - **DeepSeek API 格式边界**：Desktop 的 DeepSeek Base URL 与 Key 来自设置存储里的连接；CLI 的默认 Base URL 是 `https://api.deepseek.com`，并使用 OpenAI-compatible Chat Completions。
 - **Kimi key 边界**：Desktop Kimi Key 来自主进程凭据存储；CLI 才读取显式 `KIMI_API_KEY`。两种 Host 都不得把 Key 写入 renderer、Session Journal、Runtime Projection 或测试快照。
-- **本地凭据文件**：Desktop 设置页录入的 LLM、搜索和图片服务 Key 以明文写入 `<userData>/secrets.json` v2；目录沿用 `userData`，文件在创建、原子替换和启动读取时都收紧为 `0600`。`0600` 表示仅文件所有者可读写，避免 `0644` 允许同机其他用户读取，但它不是加密：当前 macOS 账号下的进程、备份或同步工具仍可能读取该文件。开发版与安装版共用同一 `userData` 和同一份凭据，稳定性优先于应用身份绑定的系统密钥串。
+- **本地凭据文件**：Desktop 设置页录入的 LLM、搜索和图片服务 Key 以明文写入 `<主目录>/secrets.json` v2（默认 `~/.actspace/secrets.json`，命令行和桌面端读同一份）；文件在创建、原子替换和启动读取时都收紧为 `0600`。`0600` 表示仅文件所有者可读写，避免 `0644` 允许同机其他用户读取，但它不是加密：当前 macOS 账号下的进程、备份或同步工具仍可能读取该文件。`pnpm dev` 默认用单独的开发主目录 `~/.actspace-dev/`，第一次从正式主目录复制 `settings.json`、`secrets.json`、`workspaces.json`，之后不再同步；想让开发版用真实数据要自己设置 `ACTSPACE_HOME`（见[目录布局设计](design-docs/core-directory-layout.md)第 9 节）。凭据不放系统密钥串，是为了命令行和开发版也读得到，改用钥匙串需要单独设计。工具沙箱和评估沙箱的拒读名单包含 `secrets.json` 的真实路径，沙箱里的命令读不到它；沙箱关闭时文件权限挡不住 Agent 自己运行的命令，这是已知限制。
 - **主进程边界**：`secrets.json` 只由 Electron main 读取；renderer、typed preload、settings view、session、Trace 和普通日志只接收 `hasApiKey`、连接状态或脱敏错误码，不接收文件正文或明文 Key。凭据不提交到仓库，也不得复制到 `settings.json`。
 - **OpenRouter key 边界**：OpenRouter 调用 Key 与 Management Key 在 `secrets.json` 中使用独立字段；renderer 只读取是否已配置、连接状态和脱敏诊断，不读取明文。
 - **模型目录边界**：OpenRouter 目录由 main 进程使用对应 provider 连接读取，不携带用户凭据。外部目录响应仍按不可信数据处理，只归一化白名单字段并限制响应和字符串大小。
@@ -36,7 +36,7 @@
 - **主文档 CSP**：main 在 `app.whenReady` 时用 `session.defaultSession.webRequest.onHeadersReceived` 给主框架 / 子框架响应加 `Content-Security-Policy`（`main/window-security.ts` 的 `buildContentSecurityPolicy`，对 `file://` 与 dev server 都生效）。生产策略：`default-src 'self'`、`script-src 'self'`、`img-src 'self' data: blob:`、`font-src 'self' data:`、`connect-src 'self'`、`media-src 'self' blob:`，`worker-src` / `object-src` / `frame-src` / `frame-ancestors` / `base-uri` / `form-action` 全部 `'none'`；dev 只额外放开 Vite react-refresh 的内联脚本和 dev server 的 http / ws 连接。`style-src` 暂保留 `'unsafe-inline'`：mermaid 输出靠 `style` 属性与内嵌 `<style>`，CodeMirror 的 style-mod 用 `<style>` 标签注入，去掉它需要 nonce 与 DOM 挂载，见「待补强」。
 - **生命周期**：退出时 dispose Browser Bridge（终止在途子进程）和本地更新服务（只清定时器，更新脚本必须比应用活得久）；`uncaughtExceptionMonitor` / `unhandledRejection` 写入主进程日志，不改变 Electron 的默认处理。
 - Desktop 的 provider Key 只在 main 进程凭据存储和短生命周期 Runtime credential 中可见，不会泄露到 renderer。CLI 环境变量只属于 CLI Host 进程。
-- 本地更新只通过 main 进程 IPC 暴露结构化操作：选择源码目录、读取状态、启动更新。renderer 不传 shell 命令；main 会验证所选目录是 `name: "actspace"` 且包含 `package:desktop:dmg` 与 `scripts/release-package.sh`，并确认当前进程路径解析出的目标是 `Actspace.app` / `actspace.app` 且不是 `node_modules` 下的 Electron 开发 runtime 后，才写入 helper 脚本。helper 位于 `<userData>/tmp/local-update/`，日志写同目录 `update.log`，阶段状态写 `status.json`；main 只在 helper 报告 `ready_to_replace` / `waiting_for_exit` / `replacing` 后触发 app 退出，避免构建阶段提前关闭当前应用。helper 默认对本地更新构建启用 ad-hoc signing，并在替换前验证新 `.app` 的 bundle 元数据、主可执行文件和 code signature；替换后如果系统无法打开新 app，会尝试恢复旧版本。
+- 本地更新只通过 main 进程 IPC 暴露结构化操作：选择源码目录、读取状态、启动更新。renderer 不传 shell 命令；main 会验证所选目录是 `name: "actspace"` 且包含 `package:desktop:dmg` 与 `scripts/release-package.sh`，并确认当前进程路径解析出的目标是 `Actspace.app` / `actspace.app` 且不是 `node_modules` 下的 Electron 开发 runtime 后，才写入 helper 脚本。helper 位于桌面端目录（Electron `userData`）的 `tmp/local-update/`，日志写同目录 `update.log`，阶段状态写 `status.json`；main 只在 helper 报告 `ready_to_replace` / `waiting_for_exit` / `replacing` 后触发 app 退出，避免构建阶段提前关闭当前应用。helper 默认对本地更新构建启用 ad-hoc signing，并在替换前验证新 `.app` 的 bundle 元数据、主可执行文件和 code signature；替换后如果系统无法打开新 app，会尝试恢复旧版本。
 - Browser Bridge 的源码扩展也不让 renderer 传路径：「选择源码扩展」由 main 弹系统目录对话框，把选中的目录解析成真实路径，确认里面是 ActSpace 自己的 Chrome 扩展（名称、manifest v3、由 `key` 算出的扩展 ID）之后才保存；「从源码编译」不带参数，只编译保存下来的那个目录，编译前重新校验一遍，并要求 `build.sh` 是目录内的普通文件，不能是符号链接。
 
 ## 文件系统访问控制
@@ -45,19 +45,19 @@
 - **文件工具边界**：v2 Tool Runtime 在审批前 canonicalize file resource，并由 `default/full-access`、敏感分类、Tool Permission 与 Host capability 合并决策；`default` 的 workspace 外读写需要审批，Desktop 可对非敏感核心文件签发当前 Session/当前主 Agent 的 exact 或显式 subtree Grant，CLI 不签发或消费。Grant 仍按 action/access/audience/policyVersion 和当前资源完整覆盖复验；`full-access` 只扩大非敏感文件范围。executor 在 syscall 前重新解析并核对已准入资源，路径、目标类型、Grant 或符号链接状态变化时 fail-closed。
 - **Bash 边界**：Bash 默认要求批准；本地 Desktop 主 Agent 可显式签发当前会话、当前工作区的命令前缀授权，后续符合工具规则的简单命令可复用。硬拒绝优先于授权，复杂语法、排除参数及申请出沙箱（`sandbox_permissions: "require_escalated"`）的命令不复用；`full-access` 不扩大工作目录范围。前缀授权不是只读保证，包含项目脚本，只在命令会进沙箱执行时提供。Bash 经 Harness `sandbox` 服务执行（macOS：nono，其次 Seatbelt），`full-access` 下不进沙箱；其他模式下出沙箱必须附 `justification` 并每次批准；沙箱缺失或不可用时转审批并标为“真实环境”，不会静默在沙箱外执行，详见[沙箱设计](design-docs/execution-safety/agent-沙箱设计.md)。前缀授权的规则见 [tool-shell 包说明](../packages/shell/tool-shell/README.md)「Bash 会话前缀授权」。
 - **读类工具边界**：v2 Tool Runtime 由 Host capability、Session permission mode 和 plugin manifest 共同约束读写范围；不得沿用 v1 的任意主 Agent 读边界。
-  - **当前取舍**：需要回读 Session artifact、诊断或工具输出时，通过显式 artifact / projection capability 授权，不把整个 `userData` 目录提升为默认 workspace。
+  - **当前取舍**：需要回读 Session artifact、诊断或工具输出时，通过显式 artifact / projection capability 授权，不把整个主目录或桌面端目录提升为默认 workspace。
   - **v1 guard**：旧 scheduler 双校验属于历史实现，已随 v1 产品路径从 v2 删除。
   - **后续收口方向**（记入 `docs/exec-plans/tech-debt-tracker.md`）：补「敏感路径 blocklist + 按需读审核」，而不是恢复 workspace 硬限制。
-- v2 Session 数据存储在统一的 `<dataRoot>/sessions-v2/<sessionId>/journal.jsonl`；macOS 默认 `<dataRoot>` 为 `~/Library/Application Support/ActSpace`，CLI 与 Electron 共用；旧 lowercase data root 和 `<dataRoot>/sessions/` 仅作为用户历史数据原位保留，v2 不混读或自动迁移。
-- 本地更新源码目录路径存储在 `<userData>/local-update.json`，不存密钥；该路径可暴露用户本机目录结构，日志或截图外发前应按需脱敏。
-- Agent 文件工具的工作区由 `ACTSPACE_WORKSPACE_ROOT` 或当前仓库根目录确定，不使用 `userData` 作为代码文件读取目录，避免把应用数据目录和用户工作区混淆。
+- v2 Session 数据存储在统一的 `<dataRoot>/sessions/<sessionId>/journal.jsonl`；`<dataRoot>` 是主目录，默认 `~/.actspace/`，CLI 与 Electron 共用。新布局不读旧位置（含旧版本的 `~/Library/Application Support/ActSpace/sessions-v2/`），也没有迁移代码，旧数据原位保留、不删除；位置规则见[目录布局设计](design-docs/core-directory-layout.md)。
+- 本地更新源码目录路径存储在桌面端目录的 `local-update.json`，不存密钥；该路径可暴露用户本机目录结构，日志或截图外发前应按需脱敏。
+- Agent 文件工具的工作区由 `ACTSPACE_WORKSPACE_ROOT` 或当前仓库根目录确定，不使用主目录或桌面端目录作为代码文件读取目录，避免把应用数据目录和用户工作区混淆。
 - **子进程环境**：Desktop 不把任何凭据写进 `process.env`（搜索 Key 由 `ModelRuntimeService.getToolEnvironment()` 直接注给工具端口）。子进程 env 由 `@actspace/shared` 的两个构造函数决定：`toolChildEnv` 继承用户 env 但剥离名字像凭据的变量（`API_KEY` / `ACCESS_KEY` / `PRIVATE_KEY` / `SECRET` / `TOKEN` / `PASSWORD` / `PASSWD` / `CREDENTIAL` / `DATABASE_URL`，以及以 `_PWD`、`_DSN` 结尾的），和值里有 `scheme://user:password@host` 这种带账号密码地址的变量（比如 `REDIS_URL`、带凭据的 `PIP_INDEX_URL`），用于 bash、`rg`、Browser Bridge 编译和本地更新脚本这类需要用户工具链的进程。代理变量（`HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY`）即使带账号密码也保留：剥掉以后，必须走代理才能上网的机器上命令全部连不出去；`hostChildEnv` 只放行 `PATH` / `HOME` / 代理 / locale 等基础白名单，用于 main 自己拼参数的 git 与 ssh。这是「不把 Desktop 持有的 Key 交给子进程」的保证，不是对用户 shell 里自带变量的穷举过滤。
 - Bash 大输出和工具 artifact 由 v2 Tool Runtime 按 Session-owned artifact policy 管理，不写进 workspace；具体落盘和回收边界以 `agent-plugin-runtime/agent-spec-tool-runtime-abi.md` 为准。
-- `generate_image` 只允许 Host 注入的 Session artifact root，图片位于 `<userData>/sessions-v2/<sessionId>/artifacts/` 下的受管子树；远程 URL 必须先通过 HTTPS/公网地址检查并下载到本地，不能直接作为 renderer 成功产物。
+- `generate_image` 只允许 Host 注入的 Session artifact root，图片位于 `<dataRoot>/sessions/<sessionId>/artifacts/` 下的受管子树；远程 URL 必须先通过 HTTPS/公网地址检查并下载到本地，不能直接作为 renderer 成功产物。
 - `inspect_image` 只允许读取 workspace 内普通文件、当前轮显式注册的图片附件，或当前 session `artifacts/` 子树；执行器对目标与允许根目录做 `realpath` 复验，拒绝符号链接逃逸、目录、设备、远程 URL 和未登记的工作区外路径。只接受文件签名匹配的 JPEG / PNG / WebP，单张上限 20 MiB。
 - renderer 不允许通过生成图片绝对路径自行拼接 `file://`。右侧预览必须走 `session:read-artifact`，main 使用 realpath 校验目标仍位于当前 session `artifacts/` 子树，并按大小和文件魔数确认后才返回 data URL。
 - Artifact 右键菜单里的打开、复制和 Finder 定位也是 main-owned 能力。Renderer 只能传递 `sessionId + artifactPath` 或 `workspaceRoot + relativePath`，main 必须重新校验 realpath 仍位于对应 session artifacts / workspace 边界内，不得直接对 renderer 传入的任意绝对路径调用 `shell.openPath` 或 `showItemInFolder`。
-- Sidebar 的 `Open in IDE` 同样是 main-owned Workspace 能力。Renderer 只传稳定 `workspaceId`，main 从 `<userData>/workspaces.json` 重新解析路径，并确认条目未隐藏、目标存在且是目录后，才能启动 Cursor；不接受 renderer 指定的任意绝对路径。
+- Sidebar 的 `Open in IDE` 同样是 main-owned Workspace 能力。Renderer 只传稳定 `workspaceId`，main 从 `<主目录>/workspaces.json` 重新解析路径，并确认条目未隐藏、目标存在且是目录后，才能启动 Cursor；不接受 renderer 指定的任意绝对路径。
 - **工作区访问入口**：renderer 传来的 `workspaceRoot` 一律经 `main/workspace-access.ts` 解析，不再直接 `resolve`。
   - 「MD 文档」面板的文件列表与读取、Git context、Skills 列表、工作区文件右键菜单走 `resolveWorkspaceAccess`：请求路径 realpath 后必须**等于** registry 中某个条目或某个已存在本地会话 `workspaceRoot`（含 worktree）的 realpath，子目录也不行；否则抛 `workspace_not_registered`。后续操作都基于返回的 realpath root。
   - `createSession` 只接受 registry 中的 root；`createWorkspaceFolder` 的父目录必须是用户最近一次在系统对话框中选中的目录（建成功后作废），或者通过上面的校验。

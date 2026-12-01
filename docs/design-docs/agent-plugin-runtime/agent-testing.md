@@ -94,7 +94,7 @@ Desktop 和 CLI 分别验证：
 下面的证据不能由 fake 或静态测试替代：
 
 - 真实 DeepSeek / Kimi / OpenRouter request 和 resume；
-- Electron 主窗口、preload、IPC、reload、quit 和 isolated `userData`；
+- Electron 主窗口、preload、IPC、reload、quit 和隔离的主目录与桌面端目录（显式设置 `ACTSPACE_HOME`、`ACTSPACE_DESKTOP_DATA_DIR`）；
 - Chrome Extension、Native Messaging、Bridge socket 与只读 Browser action；
 - macOS DMG、签名、公证、安装和首次启动；
 - 固定 renderer 的浅色 / 深色、长会话、滚动和关键交互。
@@ -104,7 +104,7 @@ Desktop 和 CLI 分别验证：
 ## Fixture 规则
 
 - golden fixture 固定协议事实，不依赖随机时间或真实 provider；
-- 临时 Session 和 artifact 使用测试临时目录，不写用户 `userData`；
+- 临时 Session 和 artifact 使用测试临时目录，不写真实的主目录和桌面端目录（测试显式传 `ACTSPACE_HOME`、`ACTSPACE_DESKTOP_DATA_DIR` 或 `--data-dir`）；
 - secret canary 必须覆盖 Session、日志、diagnostics、stdout、error 和 Projection；
 - Browser、network、filesystem 和 shell 使用明确 fake port，测试名称要说明不是实机；
 - 负向 fixture 与正向 package 同等重要，用于证明 verifier 能真正拒绝错误结构。

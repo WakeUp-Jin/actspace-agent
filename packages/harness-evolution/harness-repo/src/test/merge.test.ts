@@ -17,10 +17,9 @@ async function write(root: string, file: string, content: string): Promise<void>
 }
 
 async function setup(name = "weather") {
-  const home = await tempDir();
   const dataRoot = await tempDir("actspace-data-");
-  const record = (await startEdit(home, dataRoot, { name, purpose: "查天气\n要快", sessionId: "session-1" })).record;
-  return { home, dataRoot, record, repo: harnessPaths(home).repo };
+  const record = (await startEdit(dataRoot, { name, purpose: "查天气\n要快", sessionId: "session-1" })).record;
+  return { dataRoot, record, repo: harnessPaths(dataRoot).repo };
 }
 
 const INPUT = { kind: "新增", bundle: "weather", summary: "加一个查天气的工具", changes: ["新增插件 custom.weather.tools", "新增工具 weather"], verification: ["检查通过", "加载成功", "下一步生效"] } as const;
@@ -37,21 +36,21 @@ describe("commit message", () => {
 
 describe("mergeEdit", () => {
   it("adds exactly one commit to main with all five fields and removes the edit", async () => {
-    const { home, dataRoot, record, repo } = await setup();
+    const { dataRoot, record, repo } = await setup();
     const before = await headOf(repo);
     await write(record.worktree, "bundles/weather/a.txt", "a\n");
     await commitWorktree(record, "第一步");
     await write(record.worktree, "bundles/weather/b.txt", "b\n");
     await commitWorktree(record, "第二步");
 
-    const result = await mergeEdit(home, dataRoot, record, INPUT);
+    const result = await mergeEdit(dataRoot, record, INPUT);
     expect(result.status).toBe("merged");
     if (result.status !== "merged") return;
     expect((await runGit(repo, ["rev-list", "--count", `${before}..main`])).stdout.trim()).toBe("1");
     expect(await headOf(repo)).toBe(result.commit);
     expect((await runGit(repo, ["show", "--name-only", "--format=", "main"])).stdout.trim().split("\n").sort()).toEqual(["bundles/weather/a.txt", "bundles/weather/b.txt"]);
 
-    const { commits } = await history(home);
+    const { commits } = await history(dataRoot);
     expect(commits[0]).toMatchObject({ commit: result.commit, title: "新增(weather): 加一个查天气的工具" });
     expect(commits[0]!.fields).toEqual({ ...INPUT, purpose: "查天气 要快", trigger: "用户要求", session: "session-1" });
     expect(commits.at(-1)!.fields).toBeUndefined();
@@ -62,22 +61,22 @@ describe("mergeEdit", () => {
   });
 
   it("reports an empty edit and keeps it", async () => {
-    const { home, dataRoot, record } = await setup();
-    expect((await mergeEdit(home, dataRoot, record, INPUT)).status).toBe("empty");
+    const { dataRoot, record } = await setup();
+    expect((await mergeEdit(dataRoot, record, INPUT)).status).toBe("empty");
     expect(await readEdit(dataRoot, record.name)).toBeDefined();
   });
 
   it("is blocked by a conflict with main and leaves main unchanged", async () => {
-    const { home, dataRoot, record, repo } = await setup();
-    const other = (await startEdit(home, dataRoot, { name: "other", purpose: "x", sessionId: "s" })).record;
+    const { dataRoot, record, repo } = await setup();
+    const other = (await startEdit(dataRoot, { name: "other", purpose: "x", sessionId: "s" })).record;
     await write(other.worktree, "bundles/weather/a.txt", "other\n");
     await commitWorktree(other, "other");
-    await mergeEdit(home, dataRoot, other, { ...INPUT, summary: "other" });
+    await mergeEdit(dataRoot, other, { ...INPUT, summary: "other" });
     const head = await headOf(repo);
 
     await write(record.worktree, "bundles/weather/a.txt", "mine\n");
     await commitWorktree(record, "mine");
-    const result = await mergeEdit(home, dataRoot, record, INPUT);
+    const result = await mergeEdit(dataRoot, record, INPUT);
     expect(result.status).toBe("blocked");
     if (result.status === "blocked") expect(result.failures[0]!.nextStep).toContain("同步");
     expect(await headOf(repo)).toBe(head);
@@ -86,23 +85,23 @@ describe("mergeEdit", () => {
   });
 
   it("is blocked by uncommitted files in the main checkout and names them", async () => {
-    const { home, dataRoot, record, repo } = await setup();
+    const { dataRoot, record, repo } = await setup();
     await write(record.worktree, "bundles/weather/a.txt", "a\n");
     await commitWorktree(record, "a");
     await write(repo, "stray.txt", "x\n");
-    const result = await mergeEdit(home, dataRoot, record, INPUT);
+    const result = await mergeEdit(dataRoot, record, INPUT);
     expect(result.status === "blocked" && result.failures[0]!.message).toContain("stray.txt");
   });
 });
 
 describe("discardEdit", () => {
   it("archives the files as they were and removes the edit", async () => {
-    const { home, dataRoot, record, repo } = await setup();
+    const { dataRoot, record, repo } = await setup();
     await write(record.worktree, "bundles/weather/committed.txt", "committed\n");
     await commitWorktree(record, "已提交");
     await write(record.worktree, "bundles/weather/draft.txt", "not committed yet\n");
 
-    const result = await discardEdit(home, dataRoot, record, "用户不要了");
+    const result = await discardEdit(dataRoot, record, "用户不要了");
     expect(result.archiveRef).toMatch(/^refs\/archive\/weather-\d{8}T\d{6}Z$/);
     expect((await runGit(repo, ["show", `${result.archiveRef}:bundles/weather/draft.txt`])).stdout).toBe("not committed yet\n");
     expect((await runGit(repo, ["show", `${result.archiveRef}:bundles/weather/committed.txt`])).stdout).toBe("committed\n");
@@ -110,16 +109,16 @@ describe("discardEdit", () => {
     expect((await runGit(repo, ["branch", "--list", record.branch])).stdout.trim()).toBe("");
     expect(await readEdit(dataRoot, record.name)).toBeUndefined();
 
-    const { archived } = await history(home);
+    const { archived } = await history(dataRoot);
     expect(archived).toEqual([expect.objectContaining({ ref: result.archiveRef, name: "weather", commit: result.commit, title: "放弃 weather: 用户不要了" })]);
   });
 
   it("archives an edit whose worktree folder is already gone", async () => {
-    const { home, dataRoot, record, repo } = await setup();
+    const { dataRoot, record, repo } = await setup();
     await write(record.worktree, "bundles/weather/a.txt", "a\n");
     await commitWorktree(record, "a");
     await runGit(repo, ["worktree", "remove", "--force", record.worktree]);
-    const result = await discardEdit(home, dataRoot, record, "x");
+    const result = await discardEdit(dataRoot, record, "x");
     expect((await runGit(repo, ["show", `${result.archiveRef}:bundles/weather/a.txt`])).stdout).toBe("a\n");
   });
 });

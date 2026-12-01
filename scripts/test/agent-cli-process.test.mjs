@@ -166,7 +166,7 @@ for (const format of ["json", "jsonl"]) for (const scenario of ["success", "term
       assert.equal(first.result.status, scenario === "success" ? "completed" : "failed");
       assert.equal(first.result.exitCode, code);
       assert.equal(provider.requests.length, 1, "default policy performs exactly one wire attempt");
-      const journalPath = join(root, "data/sessions-v2", first.result.sessionId, "journal.jsonl");
+      const journalPath = join(root, "data/sessions", first.result.sessionId, "journal.jsonl");
       const before = jsonLines(await readFile(journalPath, "utf8"));
       assert.equal(before.filter(event => event.type === "user/message").length, 1);
       assert.equal(before.filter(event => event.type === "plugin/actspace.agent-service/task" && event.data.op === "accept").length, 1);
@@ -212,9 +212,9 @@ for (const scenario of ["retry-once", "persistent-error", "retry-wait"]) {
         const deadline = Date.now() + 10_000;
         while (Date.now() < deadline) {
           const { readdir } = await import("node:fs/promises");
-          const ids = await readdir(join(root, "data/sessions-v2")).catch(() => []);
+          const ids = await readdir(join(root, "data/sessions")).catch(() => []);
           for (const id of ids) {
-            const candidate = join(root, "data/sessions-v2", id, "journal.jsonl");
+            const candidate = join(root, "data/sessions", id, "journal.jsonl");
             const data = await readFile(candidate, "utf8").catch(() => "");
             if (data.includes('"type":"llm/retry"')) journalPath = candidate;
           }
@@ -238,7 +238,7 @@ for (const scenario of ["retry-once", "persistent-error", "retry-wait"]) {
       const result = finals[0].result;
       assert.equal(result.status, code === 0 ? "completed" : code === 130 ? "aborted" : "failed");
       assert.equal(provider.requests.length, code === 130 ? 1 : 2);
-      journalPath ??= join(root, "data/sessions-v2", result.sessionId, "journal.jsonl");
+      journalPath ??= join(root, "data/sessions", result.sessionId, "journal.jsonl");
       const before = jsonLines(await readFile(journalPath, "utf8"));
       assert.equal(before.filter(event => event.type === "llm/retry").length, 1);
       assert.equal(before.filter(event => event.type === "user/message").length, 1);

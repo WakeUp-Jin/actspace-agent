@@ -2,7 +2,7 @@
  * 扩展页「Skills」分区：已发现 Skill 的可视化管理。
  *
  * 每个 Skill 使用主 Agent 黑名单语义（默认全开，关闭 = 写入 settings.skills.disabled）。
- * 另支持从目录安装（复制到用户数据目录）与卸载（仅从应用安装的）。
+ * 另支持从目录安装（复制到主目录的 skills）与卸载（仅从应用安装的）。
  */
 import { useCallback, useEffect, useState } from "react";
 import { CircleExclamationPoint, FolderDown, Trash } from "lucide-react";
@@ -14,7 +14,7 @@ import { skillsApi } from "../../api/skills";
 
 const SOURCE_LABELS: Record<string, string> = {
   actspace: ".actspace",
-  "actspace-userData": "用户目录",
+  "actspace-home": "主目录",
   agents: ".agents",
   claude: ".claude",
 };

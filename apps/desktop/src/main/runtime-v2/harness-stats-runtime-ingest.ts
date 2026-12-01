@@ -1,12 +1,12 @@
 import { closeSync, fstatSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { addHarnessHistograms, emptyHarnessHistogram, harnessHistogramIndex, harnessRevisionKey, HARNESS_DURATION_BASE_MS, type HarnessStatsFileLine } from "@actspace/shared";
+import { addHarnessHistograms, emptyHarnessHistogram, harnessHistogramIndex, harnessRevisionKey, homePath, HARNESS_DURATION_BASE_MS, type HarnessStatsFileLine } from "@actspace/shared";
 import { prepare } from "./usage-sql";
 
 /**
- * 读 `<dataRoot>/harness-stats/YYYY-MM.jsonl` 的新增部分（按“文件名 → 已读字节”游标，只处理以换行结尾的完整行），
- * 以及 `<dataRoot>/harness-state/selections.jsonl` 的版本记录。文件变短视为被替换，运行时表整体重读。
+ * 读 `<dataRoot>/harness/stats/YYYY-MM.jsonl` 的新增部分（按“文件名 → 已读字节”游标，只处理以换行结尾的完整行），
+ * 以及 `<dataRoot>/harness/state/selections.jsonl` 的版本记录。文件变短视为被替换，运行时表整体重读。
  */
 const FILE_PATTERN = /^\d{4}-\d{2}\.jsonl$/;
 const CURSOR_PREFIX = "harness-stats-file:";
@@ -15,7 +15,7 @@ const MAX_READ_BYTES = 32 * 1024 * 1024;
 export type HarnessRuntimeIngestResult = { files: number; lines: number; bytes: number; reset: boolean };
 
 export function ingestHarnessRuntimeFiles(db: DatabaseSync, root: string): HarnessRuntimeIngestResult {
-  const dir = join(root, "harness-stats");
+  const dir = homePath(root, "harnessStats");
   let names: string[] = [];
   try { names = readdirSync(dir).filter(name => FILE_PATTERN.test(name)).sort(); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
   const cursor = prepare(db, "SELECT value FROM index_state WHERE key=?");
@@ -97,7 +97,7 @@ function applyLine(db: DatabaseSync, line: HarnessStatsFileLine): boolean {
 /** Harness 版本记录：文件很小（每次切换版本一行），每次整体重读。 */
 function ingestSelections(db: DatabaseSync, root: string): void {
   let content: string;
-  try { content = readFileSync(join(root, "harness-state", "selections.jsonl"), "utf8"); } catch { return; }
+  try { content = readFileSync(homePath(root, "harnessState", "selections.jsonl"), "utf8"); } catch { return; }
   const upsert = prepare(db, "INSERT INTO harness_revision_info(revision,harness_id,number,description,selected_at,selection_seq) VALUES(?,?,?,?,?,?) ON CONFLICT(revision) DO UPDATE SET description=excluded.description,selected_at=excluded.selected_at,selection_seq=excluded.selection_seq");
   for (const raw of content.split("\n")) {
     if (!raw.trim()) continue;

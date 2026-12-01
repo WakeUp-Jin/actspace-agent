@@ -30,7 +30,7 @@ test.after(async () => { await Promise.all(temps.splice(0).map(dir => rm(dir, { 
  * Starts the edit `bundle` with copies of `copy` on a fresh data root, as the Agent would (the real `PluginEdits` on a
  * booted built-in runtime, approval granted), and submits it. Host entries wait for a restart, so this leaves `pending`.
  */
-async function preparePending({ dataRoot, home, workspace, bundle, copy, mutate }) {
+async function preparePending({ dataRoot, workspace, bundle, copy, mutate }) {
   const host = { hostKind: 'cli-run', capabilityCeiling: ['filesystem.read', 'filesystem.write', 'network', 'approval', 'credential', 'process'], runtimeContract: 'actspace.runtime.v2', invocationId: `prepare-${bundle}` };
   const env = { workspaceRoot: workspace, hostCapabilities: new Set(host.capabilityCeiling), capabilitySet: { ids: host.capabilityCeiling, has: () => true, get: () => ({}) }, createArtifact: async () => { throw new Error('unused'); } };
   const ports = Object.fromEntries(['web-tools', 'image-generation', 'image-inspection'].map(id => [`actspace.host.tools.${id}`, { createPorts: () => ({}) }]));
@@ -42,7 +42,7 @@ async function preparePending({ dataRoot, home, workspace, bundle, copy, mutate 
     launch: { level: 'builtin', refreshed: true },
   });
   try {
-    const edits = runtime.createPluginEdits(profile.context.get('agent.runtime'), { home, approve: async () => ({ approved: true }) });
+    const edits = runtime.createPluginEdits(profile.context.get('agent.runtime'), { approve: async () => ({ approved: true }) });
     await edits.open();
     try {
       const { record } = await edits.start({ name: bundle, purpose: `原样复制 ${copy.join('、')}`, sessionId: 'roundtrip', copy, bundle });
@@ -67,9 +67,9 @@ async function freePort() {
 }
 
 /** Starts `actspace host serve --mock` on `dataRoot`, runs one turn in a new Session, stops it (which closes the Session). Returns its stderr. */
-async function hostTurn({ dataRoot, home, workspace }) {
+async function hostTurn({ dataRoot, workspace }) {
   const config = join(dataRoot, 'host.json'); const port = await freePort();
-  const env = { ...process.env, HOST_FIXTURE_KEY: 'fixture-only', ACTSPACE_HARNESS_HOME: home };
+  const env = { ...process.env, HOST_FIXTURE_KEY: 'fixture-only' };
   await writeFile(config, JSON.stringify({ schemaVersion: 1, dataRoot, listen: { address: '127.0.0.1', port }, allowedOrigins: [], workspaces: [{ id: 'main', name: 'Fixture', path: workspace }], providers: [{ id: 'fixture', type: 'openai-completions', baseUrl: 'http://127.0.0.1:1', keyEnv: 'HOST_FIXTURE_KEY', models: ['test'] }], defaultModel: 'fixture/test' }));
   const host = spawn(process.execPath, [cli, 'host', 'serve', '--config', config, '--mock'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   let output = '', error = ''; host.stderr.on('data', bytes => { error += bytes; });
@@ -91,11 +91,10 @@ async function hostTurn({ dataRoot, home, workspace }) {
 
 async function fixture(name) {
   const dataRoot = await temp(`actspace-host-rt-${name}-`);
-  const home = await temp(`actspace-host-rt-home-${name}-`);
   const workspace = join(dataRoot, 'workspace'); await mkdir(workspace, { recursive: true });
-  return { dataRoot, home, workspace };
+  return { dataRoot, workspace };
 }
-const approvedState = async dataRoot => JSON.parse(await readFile(join(dataRoot, 'harness-state', 'approved.json'), 'utf8'));
+const approvedState = async dataRoot => JSON.parse(await readFile(join(dataRoot, 'harness', 'state', 'approved.json'), 'utf8'));
 
 test('the catalog lists 17 Host entries', () => { assert.equal(HOST_ENTRIES.length, 17, HOST_ENTRIES.join(', ')); });
 
@@ -134,7 +133,7 @@ test('a copy whose apply throws: the Host falls back a level, stays usable, and 
   assert.match(stderr, /did not start \(custom\.rt-broken-side-chat\): .*roundtrip: broken copy of side-chat/, stderr);
   const state = await approvedState(t.dataRoot);
   assert.equal(state.pending, undefined);
-  const edit = JSON.parse(await readFile(join(t.dataRoot, 'harness-state', 'edits', `${bundle}.json`), 'utf8'));
+  const edit = JSON.parse(await readFile(join(t.dataRoot, 'harness', 'state', 'edits', `${bundle}.json`), 'utf8'));
   assert.equal(edit.status, 'restart-failed');
   assert.match(edit.failure.message, /roundtrip: broken copy of side-chat/);
 });

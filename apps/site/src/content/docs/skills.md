@@ -28,7 +28,7 @@ description: 阅读项目结构并整理启动与测试方法时使用。
 
 ## 放在哪个目录
 
-项目目录支持 `.actspace/skills/`、`.agents/skills/` 和 `.claude/skills/`。用户级目录还包括应用数据目录下的 `skills/`、`.actspace/skills/`，以及用户主目录下的 `.agents/skills/`、`.claude/skills/`。
+项目目录支持 `.actspace/skills/`、`.agents/skills/` 和 `.claude/skills/`。用户级目录依次是主目录 `~/.actspace/skills/`（自己放的和在设置里安装的 Skill 都在这里，界面里来源显示为「主目录」）、`~/.agents/skills/` 和 `~/.claude/skills/`。
 
 同名 Skill 按扫描优先级保留一个版本，项目级优先于用户级。每个 Skill 应直接放在扫描根的一级子目录中，避免额外嵌套导致无法发现。
 

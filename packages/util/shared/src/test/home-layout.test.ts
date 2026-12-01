@@ -1,36 +1,127 @@
 import { describe, expect, it } from "vitest";
-import { resolveActSpaceDataRoot, resolveActSpaceHarnessHome } from "../data-root";
+import {
+  ACTSPACE_DESKTOP_DATA_ENV,
+  ACTSPACE_HOME_ENV,
+  DESKTOP_LAYOUT,
+  HOME_LAYOUT,
+  desktopPath,
+  homePath,
+  resolveActSpaceDesktopDataRoot,
+  resolveActSpaceHome,
+} from "../home-layout";
 
-describe("resolveActSpaceDataRoot", () => {
-  it("uses an explicit data directory before environment and platform defaults", () => {
-    expect(resolveActSpaceDataRoot({ explicit: "/tmp/custom", env: { ACTSPACE_DATA_DIR: "/tmp/env" }, platform: "darwin", homeDir: "/Users/me" })).toBe("/tmp/custom");
+describe("resolveActSpaceHome", () => {
+  it("defaults to ~/.actspace on every platform", () => {
+    expect(resolveActSpaceHome({ platform: "darwin", homeDir: "/Users/me" })).toBe("/Users/me/.actspace");
+    expect(resolveActSpaceHome({ platform: "linux", homeDir: "/home/me", env: { XDG_DATA_HOME: "/home/me/.local/share" } })).toBe("/home/me/.actspace");
+    expect(resolveActSpaceHome({ platform: "win32", homeDir: "C:\\Users\\me", env: { APPDATA: "C:\\Users\\me\\AppData\\Roaming" } })).toBe("C:\\Users\\me\\.actspace");
+    expect(resolveActSpaceHome({ platform: "other", homeDir: "/home/me" })).toBe("/home/me/.actspace");
   });
 
-  it("uses ACTSPACE_DATA_DIR before the platform default", () => {
-    expect(resolveActSpaceDataRoot({ env: { ACTSPACE_DATA_DIR: "/tmp/env" }, platform: "darwin", homeDir: "/Users/me" })).toBe("/tmp/env");
+  it("uses ACTSPACE_HOME, and explicit wins over it", () => {
+    expect(resolveActSpaceHome({ env: { [ACTSPACE_HOME_ENV]: "/tmp/env-home" }, platform: "darwin", homeDir: "/Users/me" })).toBe("/tmp/env-home");
+    expect(resolveActSpaceHome({ explicit: "/tmp/explicit", env: { [ACTSPACE_HOME_ENV]: "/tmp/env-home" }, platform: "darwin", homeDir: "/Users/me" })).toBe("/tmp/explicit");
   });
 
-  it("uses the same ActSpace directory on macOS as Electron userData", () => {
-    expect(resolveActSpaceDataRoot({ platform: "darwin", homeDir: "/Users/me" })).toBe("/Users/me/Library/Application Support/ActSpace");
+  it("treats blank values as unset and trims the rest", () => {
+    expect(resolveActSpaceHome({ explicit: "  ", env: { [ACTSPACE_HOME_ENV]: "   " }, platform: "linux", homeDir: "/home/me" })).toBe("/home/me/.actspace");
+    expect(resolveActSpaceHome({ env: { [ACTSPACE_HOME_ENV]: " /tmp/h " }, platform: "linux", homeDir: "/home/me" })).toBe("/tmp/h");
+    expect(resolveActSpaceHome({ env: { [ACTSPACE_HOME_ENV]: "C:/data/home" }, platform: "win32", homeDir: "C:\\Users\\me" })).toBe("C:\\data\\home");
   });
 
-  it("uses XDG data home on Linux", () => {
-    expect(resolveActSpaceDataRoot({ env: { XDG_DATA_HOME: "/home/me/.local/share" }, platform: "linux", homeDir: "/home/me" })).toBe("/home/me/.local/share/ActSpace");
-  });
-
-  it("uses the Windows roaming data directory", () => {
-    expect(resolveActSpaceDataRoot({ env: { APPDATA: "C:\\Users\\me\\AppData\\Roaming" }, platform: "win32", homeDir: "C:\\Users\\me" })).toBe("C:\\Users\\me\\AppData\\Roaming\\ActSpace");
+  it("rejects the legacy variables and names ACTSPACE_HOME in the message", () => {
+    expect(() => resolveActSpaceHome({ env: { ACTSPACE_DATA_DIR: "/tmp/old" }, platform: "darwin", homeDir: "/Users/me" })).toThrow(/ACTSPACE_DATA_DIR.*ACTSPACE_HOME.*core-directory-layout\.md/s);
+    expect(() => resolveActSpaceHome({ env: { ACTSPACE_HARNESS_HOME: "/tmp/old" }, platform: "darwin", homeDir: "/Users/me" })).toThrow(/ACTSPACE_HARNESS_HOME.*ACTSPACE_HOME/s);
+    expect(() => resolveActSpaceHome({ explicit: "/tmp/x", env: { ACTSPACE_DATA_DIR: "/tmp/old" }, platform: "darwin", homeDir: "/Users/me" })).toThrow(/ACTSPACE_DATA_DIR/);
+    expect(resolveActSpaceHome({ env: { ACTSPACE_DATA_DIR: "  ", ACTSPACE_HARNESS_HOME: "" }, platform: "darwin", homeDir: "/Users/me" })).toBe("/Users/me/.actspace");
   });
 });
 
-describe("resolveActSpaceHarnessHome", () => {
-  it("defaults to ~/.actspace/harness", () => {
-    expect(resolveActSpaceHarnessHome({ platform: "darwin", homeDir: "/Users/me" })).toBe("/Users/me/.actspace/harness");
-    expect(resolveActSpaceHarnessHome({ platform: "win32", homeDir: "C:\\Users\\me" })).toBe("C:\\Users\\me\\.actspace\\harness");
+describe("resolveActSpaceDesktopDataRoot", () => {
+  it("uses the same ActSpace directory on macOS as Electron userData", () => {
+    expect(resolveActSpaceDesktopDataRoot({ platform: "darwin", homeDir: "/Users/me" })).toBe("/Users/me/Library/Application Support/ActSpace");
   });
 
-  it("uses ACTSPACE_HARNESS_HOME when set, ignoring blanks", () => {
-    expect(resolveActSpaceHarnessHome({ env: { ACTSPACE_HARNESS_HOME: " /tmp/harness " }, platform: "linux", homeDir: "/home/me" })).toBe("/tmp/harness");
-    expect(resolveActSpaceHarnessHome({ env: { ACTSPACE_HARNESS_HOME: "  " }, platform: "linux", homeDir: "/home/me" })).toBe("/home/me/.actspace/harness");
+  it("uses XDG data home on Linux, falling back to ~/.local/share", () => {
+    expect(resolveActSpaceDesktopDataRoot({ env: { XDG_DATA_HOME: "/home/me/xdg" }, platform: "linux", homeDir: "/home/me" })).toBe("/home/me/xdg/ActSpace");
+    expect(resolveActSpaceDesktopDataRoot({ env: { XDG_DATA_HOME: "relative" }, platform: "linux", homeDir: "/home/me" })).toBe("/home/me/.local/share/ActSpace");
+    expect(resolveActSpaceDesktopDataRoot({ platform: "linux", homeDir: "/home/me" })).toBe("/home/me/.local/share/ActSpace");
+  });
+
+  it("uses the Windows roaming data directory", () => {
+    expect(resolveActSpaceDesktopDataRoot({ env: { APPDATA: "C:\\Users\\me\\AppData\\Roaming" }, platform: "win32", homeDir: "C:\\Users\\me" })).toBe("C:\\Users\\me\\AppData\\Roaming\\ActSpace");
+    expect(resolveActSpaceDesktopDataRoot({ platform: "win32", homeDir: "C:\\Users\\me" })).toBe("C:\\Users\\me\\AppData\\Roaming\\ActSpace");
+  });
+
+  it("uses ACTSPACE_DESKTOP_DATA_DIR and ignores it when blank", () => {
+    expect(resolveActSpaceDesktopDataRoot({ env: { [ACTSPACE_DESKTOP_DATA_ENV]: "/tmp/desktop" }, platform: "darwin", homeDir: "/Users/me" })).toBe("/tmp/desktop");
+    expect(resolveActSpaceDesktopDataRoot({ env: { [ACTSPACE_DESKTOP_DATA_ENV]: "  " }, platform: "darwin", homeDir: "/Users/me" })).toBe("/Users/me/Library/Application Support/ActSpace");
+  });
+
+  it("rejects the legacy variables", () => {
+    expect(() => resolveActSpaceDesktopDataRoot({ env: { ACTSPACE_DATA_DIR: "/tmp/old" }, platform: "darwin", homeDir: "/Users/me" })).toThrow(/ACTSPACE_DATA_DIR.*ACTSPACE_HOME/s);
+    expect(() => resolveActSpaceDesktopDataRoot({ env: { ACTSPACE_HARNESS_HOME: "/tmp/old" }, platform: "darwin", homeDir: "/Users/me" })).toThrow(/ACTSPACE_HARNESS_HOME.*ACTSPACE_HOME/s);
+  });
+});
+
+describe("homePath and desktopPath", () => {
+  it("joins with / on POSIX roots and splits nested entries", () => {
+    expect(homePath("/Users/me/.actspace", "sessions")).toBe("/Users/me/.actspace/sessions");
+    expect(homePath("/Users/me/.actspace/", "harnessRepo")).toBe("/Users/me/.actspace/harness/repo");
+    expect(homePath("/Users/me/.actspace", "sessions", "s1", "events.jsonl")).toBe("/Users/me/.actspace/sessions/s1/events.jsonl");
+    expect(homePath("/", "tmp")).toBe("/tmp");
+  });
+
+  it("joins with \\ on Windows roots", () => {
+    expect(homePath("C:\\Users\\me\\.actspace", "pythonExtensions")).toBe("C:\\Users\\me\\.actspace\\runtime\\python-ext");
+    expect(homePath("C:\\Users\\me\\.actspace", "harnessState", "a/b")).toBe("C:\\Users\\me\\.actspace\\harness\\state\\a\\b");
+    expect(desktopPath("C:\\Users\\me\\AppData\\Roaming\\ActSpace", "logs", "desktop-v2.log")).toBe("C:\\Users\\me\\AppData\\Roaming\\ActSpace\\logs\\desktop-v2.log");
+  });
+
+  it("desktopPath resolves desktop entries", () => {
+    expect(desktopPath("/d", "remoteHosts")).toBe("/d/remote-hosts.json");
+    expect(desktopPath("/d", "tmp", "local-update")).toBe("/d/tmp/local-update");
+  });
+});
+
+describe("layout tables", () => {
+  it("pins every home layout entry", () => {
+    expect({ ...HOME_LAYOUT }).toEqual({
+      rules: "AGENTS.md",
+      skills: "skills",
+      prompts: "prompts",
+      settings: "settings.json",
+      secrets: "secrets.json",
+      workspaces: "workspaces.json",
+      sessions: "sessions",
+      artifacts: "artifacts",
+      composerAttachments: "artifacts/composer-attachments",
+      worktrees: "worktrees",
+      harness: "harness",
+      harnessRepo: "harness/repo",
+      harnessWorktrees: "harness/worktrees",
+      harnessState: "harness/state",
+      harnessArtifacts: "harness/artifacts",
+      harnessStats: "harness/stats",
+      plugins: "plugins",
+      pythonExtensions: "runtime/python-ext",
+      cache: "cache",
+      tmp: "tmp",
+    });
+    expect(Object.isFrozen(HOME_LAYOUT)).toBe(true);
+  });
+
+  it("pins every desktop layout entry", () => {
+    expect({ ...DESKTOP_LAYOUT }).toEqual({
+      resourceMonitorWindow: "resource-monitor-window.json",
+      localUpdateConfig: "local-update.json",
+      remoteHosts: "remote-hosts.json",
+      remoteHostCredentials: "remote-host-credentials.json",
+      remoteSubmissions: "remote-submissions",
+      remoteSessionCache: "remote-session-cache",
+      logs: "logs",
+      tmp: "tmp",
+    });
+    expect(Object.isFrozen(DESKTOP_LAYOUT)).toBe(true);
   });
 });

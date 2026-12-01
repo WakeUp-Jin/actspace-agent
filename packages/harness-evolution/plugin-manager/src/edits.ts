@@ -43,9 +43,7 @@ export type PluginEditDecision = { approved: true } | { approved: false; reason?
 export type PluginEditApproval = (review: PluginEditReview, context: unknown) => Promise<PluginEditDecision>;
 
 export type PluginEditsOptions = {
-  /** Harness home: `repo/` and `worktrees/` live here. */
-  home: string;
-  /** Holds `harness-state/` (edit records, `approved.json`). */
+  /** The Runtime's data root: the plugin repository, worktrees, edit records and `approved.json` all live under `<dataRoot>/harness/`. */
   dataRoot: string;
   artifactRoot: string;
   /** Shared modules of the running app; their specifiers are what plugin code may import besides relative paths and `node:`. */
@@ -93,8 +91,8 @@ export class PluginEdits {
   /** Creates the repository when missing and registers the read-only roots and every open edit's worktree. */
   open(): Promise<void> {
     return this.#exclusive(async () => {
-      const { repo } = harnessPaths(this.options.home);
-      await ensureRepo(this.options.home);
+      const { repo } = harnessPaths(this.options.dataRoot);
+      await ensureRepo(this.options.dataRoot);
       for (const root of [repo, this.options.builtin.sourcesRoot, this.options.typesRoot]) {
         this.options.readableFiles?.addDirectory(root);
         this.#readable.push(root);
@@ -110,8 +108,8 @@ export class PluginEdits {
    */
   async inspect(input: InspectInput = {}): Promise<InspectResult> {
     if (input.plugin !== undefined && input.query !== "plugins") throw new EditInputError("plugin 只能和 query: \"plugins\" 一起用。");
-    const { home } = this.options;
-    const paths = harnessPaths(home);
+    const { dataRoot } = this.options;
+    const paths = harnessPaths(dataRoot);
     const appVersion = this.options.inspection?.appVersion ?? "unknown";
     const docs = this.options.inspection?.docsRoot ?? null;
     switch (input.query) {
@@ -141,13 +139,13 @@ export class PluginEdits {
         const edits = await listEdits(this.options.dataRoot);
         return { query: "edits", edits: await Promise.all(edits.map(async (record) => editView(record, await behindMain(paths.repo, record.branch)))) };
       }
-      case "history": return { query: "history", ...(await history(home, 20)) };
+      case "history": return { query: "history", ...(await history(dataRoot, 20)) };
       default: throw new EditInputError(`不认识的查询项 ${String(input.query)}。可以用 plugins、runtime、edits、history，或者不带 query 看概览。`);
     }
   }
 
   async #runtimeView(appVersion: string, docs: string | null): Promise<InspectRuntimeView> {
-    const paths = harnessPaths(this.options.home);
+    const paths = harnessPaths(this.options.dataRoot);
     const state = await readApprovedState(this.options.dataRoot);
     const main = (await headOf(paths.repo)) ?? null;
     const approved = state.approved?.commit ?? null;
@@ -177,20 +175,20 @@ export class PluginEdits {
 
   /** The repository at the approved commit (what runs), or at `main` before anything was approved. */
   async #readApproved(): Promise<{ value: RepoContent | null; commit: string | null; failures?: EditFailure[] }> {
-    const { repo } = harnessPaths(this.options.home);
+    const { repo } = harnessPaths(this.options.dataRoot);
     if (!existsSync(join(repo, ".git"))) return { value: null, commit: null };
     const state = await readApprovedState(this.options.dataRoot);
     const approved = state.approved?.commit;
     const commit = approved && approved !== "builtin" ? approved : (await headOf(repo)) ?? null;
     if (commit === null) return { value: null, commit: null };
-    const read = await readRepoAt(this.options.home, commit);
+    const read = await readRepoAt(this.options.dataRoot, commit);
     return read.ok ? { value: read.value, commit } : { value: null, commit, failures: read.failures };
   }
 
   /** `plugin_edit_start`: branch and worktree from the current `main`; the worktree becomes writable for this session. */
   start(input: StartEditInput): Promise<StartEditResult> {
     return this.#exclusive(async () => {
-      const result = await startEdit(this.options.home, this.options.dataRoot, input, this.options.builtin);
+      const result = await startEdit(this.options.dataRoot, input, this.options.builtin);
       this.#allow(result.record);
       return result;
     });
@@ -209,7 +207,7 @@ export class PluginEdits {
   discard(name: string, reason: string): Promise<DiscardResult> {
     return this.#exclusive(async () => {
       const record = await this.#record(name);
-      const result = await discardEdit(this.options.home, this.options.dataRoot, record, reason);
+      const result = await discardEdit(this.options.dataRoot, record, reason);
       const state = await readApprovedState(this.options.dataRoot);
       if (state.pending?.edit === name) {
         const { pending: _dropped, ...rest } = state;
@@ -229,21 +227,21 @@ export class PluginEdits {
     return this.#exclusive(async () => {
       const verb = enabled ? "启用" : "停用";
       const name = `${enabled ? "enable" : "disable"}-${bundle}`.slice(0, 40).replace(/-+$/, "") + `-${Date.now().toString(36)}`;
-      const { record } = await startEdit(this.options.home, this.options.dataRoot, { name, purpose: `${verb}插件包 ${bundle}`, sessionId: HOST_EDIT_SESSION });
+      const { record } = await startEdit(this.options.dataRoot, { name, purpose: `${verb}插件包 ${bundle}`, sessionId: HOST_EDIT_SESSION });
       try {
         const file = join(record.worktree, "harness.yml");
         const text = await readFile(file, "utf8");
         const next = setProfileBundle(text, bundle, enabled);
         if (next === text) {
-          await discardEdit(this.options.home, this.options.dataRoot, record, "没有改动");
+          await discardEdit(this.options.dataRoot, record, "没有改动");
           return { application: "applied", nextStep: `插件包 ${bundle} 已经是${verb}状态。` };
         }
         await writeFile(file, next);
         const result = await this.#submit(record, `${verb}插件包 ${bundle}`, { approval: null, merge: { kind: "修改", bundle } });
-        if (result.application !== "applied" && result.application !== "restart-required") await discardEdit(this.options.home, this.options.dataRoot, record, `${verb}失败`);
+        if (result.application !== "applied" && result.application !== "restart-required") await discardEdit(this.options.dataRoot, record, `${verb}失败`);
         return result;
       } catch (error) {
-        try { await discardEdit(this.options.home, this.options.dataRoot, record, `${verb}出错`); } catch { /* the original error matters more */ }
+        try { await discardEdit(this.options.dataRoot, record, `${verb}出错`); } catch { /* the original error matters more */ }
         throw error;
       }
     });
@@ -259,7 +257,7 @@ export class PluginEdits {
   }
 
   async #submit(record: EditRecord, summary: string, steps: Steps): Promise<SubmitResult> {
-    const { home, dataRoot } = this.options;
+    const { dataRoot } = this.options;
     const fail = async (application: SubmitResult["application"], failures: EditFailure[], extra: Partial<SubmitResult> = {}): Promise<SubmitResult> => {
       const first = failures[0];
       if (first) await writeEdit(dataRoot, { ...record, failure: first });
@@ -288,7 +286,7 @@ export class PluginEdits {
     const checked = await this.#check(record);
     if (!checked.ok) return fail("check-failed", checked.failures);
 
-    const { repo } = harnessPaths(home);
+    const { repo } = harnessPaths(dataRoot);
     const base = await this.options.base();
     const before = this.options.harness.running() ?? base.composition;
     const approvedCommit = state.approved?.commit ?? (await rootCommit(repo)) ?? MAIN_BRANCH;
@@ -308,7 +306,7 @@ export class PluginEdits {
     const hostPlugins = changes.filter((change) => change.side === "host").map((change) => change.entryId);
 
     // 4 approve
-    const review = await buildReview({ home, edit: record, approvedCommit, sourcesRoot: this.options.builtin.sourcesRoot, timing: { effective: decided, kernelPlugins, hostPlugins } });
+    const review = await buildReview({ dataRoot, edit: record, approvedCommit, sourcesRoot: this.options.builtin.sourcesRoot, timing: { effective: decided, kernelPlugins, hostPlugins } });
     if (!review.ok) return fail("check-failed", [{ stage: "check", message: review.message, nextStep: "按消息改正后再提交。" }]);
     const changeLines = review.review.summary;
     if (drifted.length > 0) review.review = { ...review.review, summary: [...changeLines, toolDriftNote(drifted)] };
@@ -370,7 +368,7 @@ export class PluginEdits {
 
     // 7 merge
     const merge = steps.merge ?? (await this.#mergeLabel(record, approvedCommit, review.review));
-    const merged = await mergeEdit(home, dataRoot, record, { ...merge, summary, changes: changeLines, verification: ["检查通过", "构建成功", `${EFFECTIVE_TEXT[effective]}`] });
+    const merged = await mergeEdit(dataRoot, record, { ...merge, summary, changes: changeLines, verification: ["检查通过", "构建成功", `${EFFECTIVE_TEXT[effective]}`] });
     if (merged.status !== "merged") {
       const restored = await this.#restoreApproved(state.approved, record.name);
       const failures = merged.status === "blocked" ? merged.failures : [{ stage: "sync" as const, message: "这次修改和 main 一样，没有可合并的内容。", nextStep: merged.nextStep }];
@@ -405,14 +403,14 @@ export class PluginEdits {
   async #touchedSinceApproved(approved: string | undefined, branch: string, after: RepoContent): Promise<TouchedParts | undefined> {
     if (!approved || approved === "builtin") return undefined;
     try {
-      const before = await readRepoAt(this.options.home, approved);
-      return touchedParts(await changedPathsBetween(this.options.home, approved, branch), before.ok ? { before: before.value.profile, after: after.profile } : undefined);
+      const before = await readRepoAt(this.options.dataRoot, approved);
+      return touchedParts(await changedPathsBetween(this.options.dataRoot, approved, branch), before.ok ? { before: before.value.profile, after: after.profile } : undefined);
     } catch { return undefined; }
   }
 
   /** Step 3: structure (reading the branch), imports, types, then the composition with stand-in artifacts. */
   async #check(record: EditRecord): Promise<{ ok: true; value: Checked } | { ok: false; failures: EditFailure[] }> {
-    const repo = await readRepoAt(this.options.home, record.branch);
+    const repo = await readRepoAt(this.options.dataRoot, record.branch);
     if (!repo.ok) return repo;
     const resolved = resolveComposition({ builtin: this.options.builtinEntries, profile: repo.value.profile, bundles: repo.value.bundles });
     if (!resolved.ok) return resolved;
@@ -432,7 +430,7 @@ export class PluginEdits {
 
   /** Commit title for an Agent's edit: which bundles the files belong to, and whether they are new, gone or changed. */
   async #mergeLabel(record: EditRecord, approvedCommit: string, review: PluginEditReview): Promise<{ kind: CommitKind; bundle: string }> {
-    const { repo } = harnessPaths(this.options.home);
+    const { repo } = harnessPaths(this.options.dataRoot);
     const touched = [...new Set(review.files.flatMap((file) => /^bundles\/([^/]+)\//.exec(file.path)?.[1] ?? []))].sort();
     if (record.revert) return { kind: "回滚", bundle: touched.join("、") || "harness.yml" };
     if (touched.length === 0) return { kind: "修改", bundle: "harness.yml" };

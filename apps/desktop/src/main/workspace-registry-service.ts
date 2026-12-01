@@ -1,9 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { dirname, join, basename, resolve } from "node:path";
-import type { SessionListItem, WorkspaceEntry, WorkspaceRegistry } from "@actspace/shared";
+import { homePath, type SessionListItem, type WorkspaceEntry, type WorkspaceRegistry } from "@actspace/shared";
 
-const WORKSPACES_FILE = "workspaces.json";
 /** 首次启动兜底工作区的名字。登记后就是普通工作区：可以移除，移除后不再重建。 */
 const DEFAULT_WORKSPACE_LABEL = "默认工作区";
 const workspaceRegistryOperationChains = new Map<string, Promise<void>>();
@@ -81,7 +80,7 @@ async function addFirstRunWorkspace(registry: WorkspaceRegistry, root: string): 
 }
 
 export function workspaceRegistryPath(dataRoot: string): string {
-  return join(dataRoot, WORKSPACES_FILE);
+  return homePath(dataRoot, "workspaces");
 }
 
 export function resolveWorkspaceSelection(

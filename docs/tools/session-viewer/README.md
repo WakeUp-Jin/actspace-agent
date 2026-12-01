@@ -15,7 +15,7 @@ open docs/tools/session-viewer/session-viewer.html
 默认 Session 路径形如：
 
 ```text
-<dataRoot>/sessions-v2/<sessionId>/journal.jsonl
+<dataRoot>/sessions/<sessionId>/journal.jsonl
 ```
 
 ## 支持格式

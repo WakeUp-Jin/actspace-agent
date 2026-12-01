@@ -28,7 +28,7 @@ Actspace 是一个本地优先的 Agent 桌面应用，也是一套可观察、�
 - **简约干净**：优先采用小而明确的抽象，不建立第二套 Agent engine。
 - **上下文可观察**：每次真实模型请求的 request snapshot、usage、工具调用和 Agent Run 层级都由 Session Journal 派生。
 - **成本可控**：统一记录输入、输出、缓存和费用数据，并支持 DeepSeek、Kimi、OpenRouter 等模型来源。
-- **本地优先**：持久会话写入 `sessions-v2/<sessionId>/journal.jsonl`；旧 `sessions/` 数据原位保留，但 v2 不读取也不迁移。
+- **本地优先**：全部产品数据在主目录 `~/.actspace/`（`ACTSPACE_HOME` 可改），持久会话写入 `sessions/<sessionId>/journal.jsonl`；桌面端目录只放桌面外壳自己的状态。新布局不读旧位置、没有迁移代码，规则见 [目录布局设计](docs/design-docs/core-directory-layout.md)。
 - **真实插件包**：Session、LLM、Prompt、Context、Tools 和 Agent Loop 是独立 workspace package，并由 Cordis 管理插件生命周期。
 
 ## 当前能力
@@ -53,7 +53,7 @@ pnpm install
 pnpm dev:log
 ```
 
-Desktop 的模型、搜索和图片服务凭据在应用内“设置”页面配置，由 Electron main 写入权限为 `0600` 的 `<userData>/secrets.json`。Desktop 不读取仓库 `.env` 中的 provider key。
+Desktop 的模型、搜索和图片服务凭据在应用内“设置”页面配置，由 Electron main 写入权限为 `0600` 的 `~/.actspace/secrets.json`。`pnpm dev` 默认用单独的 `~/.actspace-dev/`，第一次从正式主目录复制设置和密钥。Desktop 不读取仓库 `.env` 中的 provider key。
 
 CLI 通过当前 shell 的显式环境变量读取 provider 配置。先在本机安全地设置 `DEEPSEEK_API_KEY`，再运行：
 

@@ -1,12 +1,12 @@
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { homePath } from "@actspace/shared";
 import type { DatabaseSync } from "node:sqlite";
 import { prepare } from "./usage-sql";
 import { HARNESS_TABLES, type HarnessTableSpec } from "./harness-stats-schema";
 
 /**
  * 会话删除后 Harness 统计永久保留（D9 / D15）：
- * 会话从目录移除时，把它在各会话级表里的行打包追加到 `<dataRoot>/harness-stats/archived-sessions.jsonl`；
+ * 会话从目录移除时，把它在各会话级表里的行打包追加到 `<dataRoot>/harness/stats/archived-sessions.jsonl`；
  * SQLite 里的行同时保留，只把 harness_session_meta 标为已删除。统计库重建时读回归档。
  * 归档行按列名写入，读回时只取当前表存在的列，缺的列为空，因此 Schema 变化不需要迁移脚本。
  */
@@ -19,7 +19,7 @@ type ArchiveLine = {
   tables: Record<string, { columns: string[]; rows: unknown[][] }>;
 };
 
-export function harnessArchivePath(root: string): string { return join(root, "harness-stats", "archived-sessions.jsonl"); }
+export function harnessArchivePath(root: string): string { return homePath(root, "harnessStats", "archived-sessions.jsonl"); }
 
 /** 用会话目录刷新工作区、会话类型；目录里没有的会话保持原样（已删除的会话靠它筛选）。 */
 export function refreshHarnessSessionMeta(db: DatabaseSync): void {
@@ -50,7 +50,7 @@ export function archiveHarnessSession(db: DatabaseSync, root: string, sessionId:
   prepare(db, "INSERT INTO harness_session_meta(session_id,workspace_root,kind,parent_id,deleted) VALUES(?,?,?,?,1) ON CONFLICT(session_id) DO UPDATE SET deleted=1").run(sessionId, meta?.workspace_root ?? null, meta?.kind ?? "main", meta?.parent_id ?? null);
   if (!rows) return;
   const line: ArchiveLine = { v: HARNESS_ARCHIVE_VERSION, sessionId, archivedAt: now.toISOString(), meta: { workspaceRoot: meta?.workspace_root ?? null, kind: meta?.kind ?? "main", parentId: meta?.parent_id ?? null }, tables };
-  mkdirSync(join(root, "harness-stats"), { recursive: true });
+  mkdirSync(homePath(root, "harnessStats"), { recursive: true });
   appendFileSync(harnessArchivePath(root), `${JSON.stringify(line)}\n`, { mode: 0o600 });
 }
 

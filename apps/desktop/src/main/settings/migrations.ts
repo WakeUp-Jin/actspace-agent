@@ -33,7 +33,6 @@ import {
   sanitizeShortcuts,
   sanitizeSkills,
   sanitizeSpeechSettings,
-  sanitizeSystemPromptPath,
   sanitizeTaskModels,
   sanitizeUsagePreferences,
 } from "./sanitize";
@@ -165,7 +164,6 @@ export function legacySettingsFromV4(settings: SettingsV4, dataRoot: string): Pe
     },
     imageGeneration: sanitizeImageGenerationSettings(settings.media.imageGeneration, seed.imageGeneration),
     agent: sanitizeAgentV2({
-      systemPromptPath: general.agentInstructions.systemPromptPath,
       temperature: general.taskDefaults.temperature,
       maxTokens: general.taskDefaults.maxOutputTokens,
       disabledTools: settings.tools.disabledTools,
@@ -185,7 +183,6 @@ export function parseSettingsV4(raw: Record<string, unknown>, dataRoot: string):
   const seed = defaultSettingsFromEnv(dataRoot);
   const general = isRecord(raw.general) ? raw.general : {};
   const personalization = isRecord(general.personalization) ? general.personalization : {};
-  const instructions = isRecord(general.agentInstructions) ? general.agentInstructions : {};
   const taskDefaults = isRecord(general.taskDefaults) ? general.taskDefaults : {};
   const tools = isRecord(raw.tools) ? raw.tools : {};
   const bash = isRecord(tools.bash) ? tools.bash : {};
@@ -212,7 +209,8 @@ export function parseSettingsV4(raw: Record<string, unknown>, dataRoot: string):
         responseStyle: typeof personalization.responseStyle === "string" ? personalization.responseStyle.slice(0, 500) : "",
       },
       agentInstructions: {
-        systemPromptPath: sanitizeSystemPromptPath(instructions.systemPromptPath, seed.agent.systemPromptPath),
+        // 每次加载按当前主目录重算，不使用文件里存的值。
+        systemPromptPath: seed.agent.systemPromptPath,
       },
       taskDefaults: {
         temperature: sanitizeNullableNumber(taskDefaults.temperature, -0, 2),
@@ -319,7 +317,6 @@ export function migrateV1Settings(
         subagentDefaultModel: null,
       },
       agent: sanitizeAgentV2({
-        systemPromptPath: agent.systemPromptPath,
         temperature: agent.temperature,
         maxTokens: agent.maxTokens,
         disabledTools: agent.disabledTools,

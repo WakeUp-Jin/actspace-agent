@@ -10,7 +10,7 @@ import type { SandboxHostPort, SandboxPurpose, SandboxService } from "./types.js
 export function createSandboxService(options: { readonly host: SandboxHostPort; readonly timing?: ExecutionTiming }): SandboxService {
   const mode = options.host.inherited === true ? "inherited" : "sandboxed";
   const registry = new BackendRegistry();
-  const template = (purpose: SandboxPurpose) => sandboxTemplate(purpose, { homeDir: options.host.homeDir, platform: options.host.platform });
+  const template = (purpose: SandboxPurpose) => sandboxTemplate(purpose, { homeDir: options.host.homeDir, platform: options.host.platform, ...options.host.secretsPath === undefined ? {} : { secretsPath: options.host.secretsPath } });
   return Object.freeze({
     register: backend => registry.register(backend),
     status: async (purpose = "tool") => {

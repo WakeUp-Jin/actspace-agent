@@ -25,8 +25,6 @@ export type LaunchSelection = import("@actspace/boot").LaunchChoice & {
   readonly refreshed?: true;
   /** The shared modules the launcher already worked out for this start (hashing them reads every file once). */
   readonly sharedModules?: readonly import("@actspace/cordis-adapter").SharedArtifactModule[];
-  /** The Harness repository's home the launcher used; the plugin edit flow works there. Default `defaultHarnessHome()`. */
-  readonly harnessHome?: string;
   /** The settings switch that starts the built-in Harness only was on for this start. */
   readonly customDisabled?: boolean;
 };

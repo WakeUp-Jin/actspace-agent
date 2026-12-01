@@ -20,14 +20,15 @@ import {
 /** 浏览器 mock 的静态样例数据。只服务 `renderer/mock/`，生产构建不会引用。 */
 
 export const MOCK_WORKSPACE_ROOT = "/Users/mock/code/actspace-demo";
-const MOCK_DATA_ROOT = "/Users/mock/Library/Application Support/ActSpace";
+const MOCK_DATA_ROOT = "/Users/mock/.actspace";
+const MOCK_DESKTOP_ROOT = "/Users/mock/Library/Application Support/ActSpace";
 const PROMPT_PATH = `${MOCK_DATA_ROOT}/prompts/main-agent.md`;
 
 export const mockBootstrapState: BootstrapState = {
   appVersion: "0.0.0-mock",
   dataRoot: MOCK_DATA_ROOT,
   sessionRoot: `${MOCK_DATA_ROOT}/sessions`,
-  logRoot: `${MOCK_DATA_ROOT}/logs`,
+  logRoot: `${MOCK_DESKTOP_ROOT}/logs`,
   tmpRoot: `${MOCK_DATA_ROOT}/tmp`,
   workspaceRoot: MOCK_WORKSPACE_ROOT,
 };
@@ -122,7 +123,7 @@ export function mockLocalUpdateState(): LocalUpdateState {
     installParent: null,
     canUpdate: false,
     reason: "浏览器 mock 模式不支持本地更新。",
-    logPath: `${MOCK_DATA_ROOT}/logs/update.log`,
+    logPath: `${MOCK_DESKTOP_ROOT}/tmp/local-update/update.log`,
     running: false,
     progress: { phase: "idle", message: "浏览器 mock 模式不支持本地更新。" },
   };
@@ -143,7 +144,7 @@ export function mockEnglishLearningState(): EnglishLearningState {
 }
 
 export function mockBrowserBridgeStatus(): BrowserBridgeStatus {
-  return { installed: false, abbPath: `${MOCK_DATA_ROOT}/browser-bridge`, runState: "not_installed", doctorChecks: [] };
+  return { installed: false, abbPath: `${MOCK_DATA_ROOT}/plugins/browser-bridge`, runState: "not_installed", doctorChecks: [] };
 }
 
 /** 设置 › 模型的浏览器预览数据；阶段 C 补全连接和模型。 */

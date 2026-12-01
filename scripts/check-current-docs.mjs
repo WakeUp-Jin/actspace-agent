@@ -74,7 +74,7 @@ const forbiddenCurrentClaims = [
   { pattern: /docs\/design-docs\/execution-safety\/agent-(?:bash-policy-allowlist-design|tool-approval-pause-resume|bash工具设计文档)\.md/g, message: "仍把 v1 execution-safety 文档当作当前入口" },
   { pattern: /docs\/design-docs\/model-context\/agent-cache-loss-audit\.md/g, message: "仍把 v1 cache audit 当作当前入口" },
   { pattern: /docs\/exec-plans\/active\/(?:20260711-agent-team|Bash工具和工具权限调度开发计划)/g, message: "仍把已丢弃的 v1 计划登记为 active" },
-  { pattern: /<userData>\/sessions\/<sessionId>/g, message: "仍描述 v1 Session 目录" },
+  { pattern: /<userData>\/sessions\/<sessionId>/g, message: "仍把会话目录写在 <userData> 下（会话在主目录的 <home>/sessions/<sessionId>/，桌面端目录里没有会话）" },
   { pattern: /apps\/desktop\/src\/main\/(?:agent-run|desktop-agent-runtime)\.ts/g, message: "仍链接已删除的 Desktop v1 Runtime" },
   { pattern: /apps\/cli\/src\/runtime-adapter\.ts/g, message: "仍链接已删除的 CLI v1 adapter" },
   { pattern: /@actspace\/(?:tools-|core-agent|core-scope|session-jsonl)/g, message: "仍使用插件结构调整前的旧包名", allowHistoricalLine: true, skipMigrationSubjectDocs: true },

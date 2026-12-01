@@ -74,7 +74,7 @@ export type BootRuntimeOptions = {
   readonly disabledPlugins?: readonly string[];
   /** Plugin settings by plugin Entry id, over the manifest's `config` defaults (e.g. the external subagents' permission settings). */
   readonly pluginConfig?: Readonly<Record<string, Readonly<Record<string, import("@actspace/shared/runtime-v2").RuntimeJsonValue>>>>;
-  /** Record Harness runtime stats under `<dataRoot>/harness-stats` (default true). Ephemeral runs pass false so they leave no stats behind. */
+  /** Record Harness runtime stats under `<dataRoot>/harness/stats` (default true). Ephemeral runs pass false so they leave no stats behind. */
   readonly harnessStats?: boolean;
 };
 
@@ -162,7 +162,7 @@ async function bootDshClaimedRuntime(options: BootRuntimeOptions): Promise<Boote
     [SESSION_RUNTIME_HOST_PORT_ID]: runtimeHost,
     [HEADLESS_HOST_PORT_ID]: hostServices.services[HEADLESS_HOST_PORT_ID] ?? Object.freeze({ enabled: false }),
     // Without a bundled nono only the macOS Seatbelt backend can probe available; Bash otherwise goes to approval.
-    [SANDBOX_HOST_PORT_ID]: hostServices.services[SANDBOX_HOST_PORT_ID] ?? createNodeSandboxHostPort(),
+    [SANDBOX_HOST_PORT_ID]: hostServices.services[SANDBOX_HOST_PORT_ID] ?? createNodeSandboxHostPort({ dataRoot: options.dataRoot }),
     // Hosts without a model list still publish the port, so subagent tools see an empty list rather than a missing service.
     [MODELS_HOST_PORT_ID]: hostServices.services[MODELS_HOST_PORT_ID] ?? EMPTY_MODELS_HOST_PORT,
     [AGENT_RUNTIME_HOST_PORT_ID]: Object.freeze({

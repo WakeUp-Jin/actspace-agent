@@ -23,7 +23,7 @@ export * from "./skills";
 export * from "./settings";
 export * from "./context-buckets";
 export * from "./context-panel";
-export * from "./data-root";
+export * from "./home-layout";
 export * from "./path-containment";
 export * from "./child-process-env";
 export * from "./session";

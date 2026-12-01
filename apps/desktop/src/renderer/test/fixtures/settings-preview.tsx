@@ -15,7 +15,7 @@ if (accent) {
   localStorage.setItem("actspace.appearance.v1", JSON.stringify({ version: 1, theme: document.documentElement.dataset.theme, accentPalette: accent }));
 }
 
-const promptPath = "/Users/me/Library/Application Support/ActSpace/prompts/main-agent.md";
+const promptPath = "/Users/me/.actspace/prompts/main-agent.md";
 const quickOpen = { enabled: true, accelerator: "CommandOrControl+Shift+Space", target: { kind: "automatic" } };
 const settings = {
   version: 1,

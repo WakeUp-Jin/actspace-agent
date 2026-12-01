@@ -27,7 +27,7 @@ export function mockContextPaths(activeCount = 87, sleepingCount = 342, cycle = 
     return { id: path, path, owners: [OWNER], visibility, readsInCycle, addedCycle, ...(lastRead ? { lastReadAt: new Date(lastRead).toISOString() } : {}) };
   };
   const paths = [
-    ...(activeCount ? [{ id: "journal", path: "/Users/mock/Library/Application Support/ActSpace/sessions/mock/journal.jsonl", description: "Original Session Journal", owners: [OWNER], visibility: "active" as const, readsInCycle: 0, addedCycle: cycle }] : []),
+    ...(activeCount ? [{ id: "journal", path: "/Users/mock/.actspace/sessions/mock/journal.jsonl", description: "Original Session Journal", owners: [OWNER], visibility: "active" as const, readsInCycle: 0, addedCycle: cycle }] : []),
     ...pool.slice(0, Math.max(0, activeCount - 1)).map(path => entry(path, "active")),
     ...pool.slice(Math.max(0, activeCount - 1), activeCount - 1 + sleepingCount).map(path => entry(path, "sleeping")),
   ];

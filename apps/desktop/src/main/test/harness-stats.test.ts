@@ -297,7 +297,7 @@ describe("运行时统计文件", () => {
   const histogram = [0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
   it("增量读取完整的行，文件变短时整体重读", () => {
-    const root = tempRoot(); const dir = join(root, "harness-stats"); mkdirSync(dir);
+    const root = tempRoot(); const dir = join(root, "harness", "stats"); mkdirSync(dir, { recursive: true });
     const file = join(dir, "2026-10.jsonl");
     writeFileSync(file, [
       line({ t: "inventory", at: "2026-10-30T08:00:00.000Z", revision: "main@3", plugin: "tools-runtime", source: "builtin", provides: ["tools.runtime"], loadMs: 3, ok: true, error: null }),
@@ -340,7 +340,7 @@ describe("运行时统计文件", () => {
   });
 
   it("插件归属统一用加载器 ID：工具自报的 toolPluginId 不同也能对上插件行和规则", () => {
-    const root = tempRoot(); const dir = join(root, "harness-stats"); mkdirSync(dir);
+    const root = tempRoot(); const dir = join(root, "harness", "stats"); mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "2026-10.jsonl"), [
       line({ t: "inventory", at: "2026-10-30T08:00:00.000Z", revision: "main@3", plugin: "filesystem-read", source: "builtin", provides: [], loadMs: 1, ok: true, error: null }),
       line({ t: "tool-owner", at: "2026-10-30T08:00:00.000Z", revision: "main@3", plugin: "filesystem-read", toolPluginId: "actspace.filesystem-read", tool: "read_file" }),
@@ -377,8 +377,8 @@ describe("运行时统计文件", () => {
   });
 
   it("读取 Harness 版本记录", () => {
-    const root = tempRoot(); mkdirSync(join(root, "harness-state"));
-    writeFileSync(join(root, "harness-state", "selections.jsonl"), [
+    const root = tempRoot(); mkdirSync(join(root, "harness", "state"), { recursive: true });
+    writeFileSync(join(root, "harness", "state", "selections.jsonl"), [
       JSON.stringify({ seq: 1, record: { harnessId: "main", revision: 1, requestDigest: "bootstrap", timestamp: "2026-10-01T00:00:00.000Z" } }),
       JSON.stringify({ seq: 2, record: { harnessId: "main", revision: 2, requestDigest: "abc", timestamp: "2026-10-20T00:00:00.000Z" } }),
     ].join("\n") + "\n");

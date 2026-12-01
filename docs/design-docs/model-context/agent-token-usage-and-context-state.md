@@ -24,7 +24,7 @@ Actspace 需要分别回答三类问题：
 持久 Session 只写：
 
 ```text
-sessions-v2/<sessionId>/journal.jsonl
+sessions/<sessionId>/journal.jsonl
 ```
 
 当前 Agent Loop 产生的关键事件包括：
@@ -160,12 +160,12 @@ Desktop 使用统计页面统一消费 Journal request/tool activity 的摘要�
 settings.json → activity.usage
   range / status / modelFilter / showDetails / activeTab
 
-sessions-v2/<sessionId>/journal.jsonl
+sessions/<sessionId>/journal.jsonl
   request、model、tool、token、cost、status 等运行事实
 ```
 
 - `activity.usage` 由 Main Settings Authority 通过 typed IPC 读写，跨窗口和重启恢复；它不能被解释为计费数据，也不能改变历史聚合结果。
-- Usage 明细继续由 Journal Projection 提供，当前通过 typed `usage-activity:get` IPC 返回事件级快照。`runtime-v2/usage-read-model.sqlite` 是可删除、可重建的查询读模型。Main 通过 Provider 有界读取，SQLite Worker 按需同步并查询；Agent Loop 和轨迹详情仍读取 Session，设计见[数据存储结构与职责](../core-data-storage-design.md)第 15–16 节。
+- Usage 明细继续由 Journal Projection 提供，当前通过 typed `usage-activity:get` IPC 返回事件级快照。`cache/usage-read-model.sqlite`（主目录下） 是可删除、可重建的查询读模型。Main 通过 Provider 有界读取，SQLite Worker 按需同步并查询；Agent Loop 和轨迹详情仍读取 Session，设计见[数据存储结构与职责](../core-data-storage-design.md)第 15–16 节。
 - 清理或重建 Usage 派生数据不得删除 Session Journal、会话历史、设置或凭据。
 - 页面筛选状态可以改变查询参数，但不能回写 Journal 中的 usage，也不能用 Context estimate 修正 provider usage。
 
@@ -263,7 +263,7 @@ Compaction 不删除 Journal 历史，而是为有效 Session Surface 追加 rep
 
 ## 验收
 
-- 持久 Session 只写 `sessions-v2/<id>/journal.jsonl`；
+- 持久 Session 只写 `sessions/<id>/journal.jsonl`；
 - 每次 dispatch 前存在关联同一 requestId 的 `request/header` 与 `request/context`；提示词或工具变化时，两者之间有同一 requestId 的 `request/system-prompt` / `request/tools`；
 - 每次真实 provider request 的 usage 不被其他 request 覆盖；
 - Context 面板可以仅凭 Journal 重建；

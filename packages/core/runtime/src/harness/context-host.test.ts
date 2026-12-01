@@ -61,8 +61,8 @@ it("plugin query capabilities preserve durable watermarks without initializing g
     const batch = await sessions.readEventBatch("persisted", { throughSeq: durable });
     expect(batch.done).toBe(true);
     expect(batch.events.some(event => event.type === "session/title-set")).toBe(true);
-    await mkdir(join(dataRoot, "sessions-v2", "broken"));
-    await writeFile(join(dataRoot, "sessions-v2", "broken", "journal.jsonl"), "not-json\n");
+    await mkdir(join(dataRoot, "sessions", "broken"));
+    await writeFile(join(dataRoot, "sessions", "broken", "journal.jsonl"), "not-json\n");
     const partial = await sessions.querySources();
     expect(partial?.sources.map(source => source.header.sessionId)).toEqual(["persisted"]);
     expect(partial?.failedSessionIds).toEqual(["broken"]);

@@ -52,8 +52,6 @@ export type DesktopRuntimeRegistryOptions = {
   readonly loadModule?: () => Promise<RuntimeModule>;
   /** The settings switch 「停用所有自定义插件」, read once before the runtime is created: start the built-in version only. */
   readonly customPluginsDisabled?: boolean;
-  /** The Harness repository's home; default `~/.actspace/harness` (`ACTSPACE_HARNESS_HOME`). */
-  readonly harnessHome?: string;
   readonly log?: (message: string, details?: Record<string, unknown>) => void;
 };
 
@@ -645,7 +643,6 @@ export class DesktopRuntimeRegistry {
       // The launcher picks the level (pending → approved → last-good → builtin); a level whose Host does not start is recorded and the next one tried.
       const launched = await module.launchWithFallback({
         dataRoot: this.options.roots.dataRoot,
-        ...(this.options.harnessHome ? { harnessHome: this.options.harnessHome } : {}),
         customDisabled: this.options.customPluginsDisabled === true,
         boot: (launch) => this.#bootLevel(module, launch),
         started: ({ booted }) => module.deliverRestartNotices(booted.profile),

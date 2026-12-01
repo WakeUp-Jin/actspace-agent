@@ -17,7 +17,7 @@ kind: "package-group"
 | `prompt` | 接口 | 会话 | 开 | 提示词模板与渲染、Prompt contributor、来源支持（`./source-support`）、Host 来源加载；提供 `prompt.runtime` |
 | `context-assembly` | 接口 | 会话 | 开 | 上下文装配登记表：来源按种类和 Agent 角色登记、工具结果观察者登记，按角色搭出 `ContextSourceRegistry`；提供 `context.assembly` |
 | `context-system` | 实现 | 会话 | 开 | 来源：ActSpace 的基本系统说明；提供 `context.source.system` |
-| `context-rules` | 实现 | 会话 | 开 | 来源：用户和工作区的 `AGENTS.md` 规则；提供 `context.source.rules` |
+| `context-rules` | 实现 | 会话 | 开 | 来源：全局和项目两条链上的规则文件；提供 `context.source.rules` |
 | `context-skills` | 实现 | 会话 | 开 | 来源：可用 Skill 的目录和选中的 Skill 正文；提供 `context.source.skills` |
 | `context-runtime` | 实现 | 会话 | 开 | 来源：模型事实（工作区、Host 能力等）和一条运行状态补充（模式、日期、时区）；提供 `context.source.runtime` |
 | `context-conversation` | 实现 | 会话 | 开 | 来源：之前的对话；提供 `context.source.conversation` |

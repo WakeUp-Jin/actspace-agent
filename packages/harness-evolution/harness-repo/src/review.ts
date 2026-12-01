@@ -17,7 +17,7 @@ export type ReviewTiming = {
 };
 
 export type BuildReviewInput = {
-  home: string;
+  dataRoot: string;
   edit: Pick<EditRecord, "name" | "purpose" | "branch">;
   /** The approved commit the diff is based on (design 13 §2). */
   approvedCommit: string;
@@ -27,8 +27,8 @@ export type BuildReviewInput = {
 };
 
 /** Repo-relative files that differ between two refs. */
-export async function changedPathsBetween(home: string, from: string, to: string): Promise<string[]> {
-  const { repo } = harnessPaths(home);
+export async function changedPathsBetween(dataRoot: string, from: string, to: string): Promise<string[]> {
+  const { repo } = harnessPaths(dataRoot);
   return (await runGit(repo, ["diff", "--no-renames", "--name-only", "-z", from, to])).stdout.split("\0").filter(Boolean);
 }
 
@@ -40,10 +40,10 @@ export type BuildReviewResult = { ok: true; review: PluginEditReview } | { ok: f
  * against the built-in source, so an unchanged copy shows nothing.
  */
 export async function buildReview(input: BuildReviewInput): Promise<BuildReviewResult> {
-  const { repo } = harnessPaths(input.home);
+  const { repo } = harnessPaths(input.dataRoot);
   const read = async (ref: string) => {
     try {
-      return await readRepoAt(input.home, ref);
+      return await readRepoAt(input.dataRoot, ref);
     } catch (error) {
       return { ok: false as const, failures: [{ stage: "check" as const, message: error instanceof Error ? error.message : String(error) }] };
     }
@@ -52,7 +52,7 @@ export async function buildReview(input: BuildReviewInput): Promise<BuildReviewR
   const after = await read(input.edit.branch);
   if (!before.ok) return { ok: false, message: `已批准的提交 ${input.approvedCommit} 读不出来：${before.failures.map((item) => item.message).join("；")}` };
   if (!after.ok) return { ok: false, message: `分支 ${input.edit.branch} 读不出来：${after.failures.map((item) => item.message).join("；")}` };
-  const changedPaths = await changedPathsBetween(input.home, input.approvedCommit, input.edit.branch);
+  const changedPaths = await changedPathsBetween(input.dataRoot, input.approvedCommit, input.edit.branch);
   const files = await reviewFiles(repo, input.approvedCommit, input.edit.branch, after.value, input.sourcesRoot);
   // Only the bundles this edit touches or adds: untouched custom plugins are not what the user is approving.
   const touched = touchedParts(changedPaths, { before: before.value.profile, after: after.value.profile });

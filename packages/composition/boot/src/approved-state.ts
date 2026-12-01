@@ -1,6 +1,7 @@
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 import type { Patch } from "@actspace/bundle";
+import { homePath } from "@actspace/shared";
 
 /** What one startup loads: an approved commit, the Host digest it was built against, and its artifacts. */
 export type StartupSelection = {
@@ -63,9 +64,9 @@ export type ApprovedState = {
 
 export const MAX_FALLBACK_RECORDS = 20;
 
-/** `<dataRoot>/harness-state/approved.json`. Read by the launcher before any Host plugin loads. */
+/** `<dataRoot>/harness/state/approved.json`. Read by the launcher before any Host plugin loads. */
 export function approvedStatePath(dataRoot: string): string {
-  return join(dataRoot, "harness-state", "approved.json");
+  return homePath(dataRoot, "harnessState", "approved.json");
 }
 
 /** The state file exists but is not valid JSON or has an unknown shape. The launcher moves it aside; other readers stop. */

@@ -32,8 +32,7 @@ export function fakeHarness(artifactRoot: string, host: typeof NO_HOST, failure?
 /** `hostReadFile`: the read-file plugin is a Host entry here, so replacing it waits for a restart. */
 export async function setup(options: { approve?: PluginEditApproval; failure?: ApplyFailure; inPlaceFailure?: ApplyFailure; toolDigests?: ReadonlyMap<string, string>; hostReadFile?: boolean; startup?: () => StartupReport | undefined; inspection?: PluginEditsOptions["inspection"] } = {}) {
   requireBuiltRuntime();
-  const home = await tempDir("actspace-edits-");
-  const dataRoot = await tempDir("actspace-edits-data-");
+  const dataRoot = await tempDir("actspace-edits-");
   const artifactRoot = join(dataRoot, "artifacts");
   const modules = await sharedModules();
   const compatibility = { ...NO_HOST, sharedModules: modules };
@@ -41,7 +40,7 @@ export async function setup(options: { approve?: PluginEditApproval; failure?: A
   const approvals: PluginEditReview[] = [];
   const roots = new HostWritableRoots();
   const config: PluginEditsOptions = {
-    home, dataRoot, artifactRoot, sharedModules: modules, typesRoot: TYPES_ROOT,
+    dataRoot, artifactRoot, sharedModules: modules, typesRoot: TYPES_ROOT,
     builtin: { sourcesRoot: SOURCES_ROOT, builtinManifests: new Map([["filesystem-read", FS_READ_MANIFEST]]) },
     base: async () => BASE, builtinEntries: options.hostReadFile ? { harness: ["tools-runtime"], host: ["filesystem-read"] } : BUILTIN, compatibility,
     timing: { kernelEntries: new Set(["tools-runtime"]), contextSourceEntries: new Set(), selfEntries: new Set() },
@@ -51,10 +50,10 @@ export async function setup(options: { approve?: PluginEditApproval; failure?: A
   };
   const edits = new PluginEdits(config);
   await edits.open();
-  const { repo } = harnessPaths(home);
-  /** Another instance on the same home and data, e.g. as the next app version would see it. */
+  const { repo } = harnessPaths(dataRoot);
+  /** Another instance on the same data root, e.g. as the next app version would see it. */
   const another = (overrides: Partial<PluginEditsOptions>) => new PluginEdits({ ...config, ...overrides });
-  return { home, dataRoot, repo, edits, harness, applied, approvals, roots, another, initial: (await headOf(repo))! };
+  return { dataRoot, repo, edits, harness, applied, approvals, roots, another, initial: (await headOf(repo))! };
 }
 
 /** Starts `name` with a copy of the read-file plugin in bundle `my-read` and changes one line. */

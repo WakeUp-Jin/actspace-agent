@@ -1,8 +1,12 @@
 import { officialSkillsRoot, OFFICIAL_SKILLS_VERSION } from "@actspace/official-skills";
+import { homePath } from "@actspace/shared";
 import { createHash } from "node:crypto";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { SkillCatalog, type SkillRecord } from "./catalog.js";
+
+/** Source id of `<dataRoot>/skills`: the user's own Skills and the ones installed from Settings. */
+export const ACTSPACE_HOME_SKILL_SOURCE = "actspace-home";
 
 export const DEFAULT_SKILL_ROOTS = Object.freeze([".actspace/skills", ".agents/skills", ".claude/skills"]);
 
@@ -20,8 +24,7 @@ export async function discoverSkills(input: string | SkillDiscoveryOptions, root
   const options = typeof input === "string" ? { workspaceRoot: input, roots } : input;
   const scanRoots = (options.roots ?? DEFAULT_SKILL_ROOTS).map((source) => ({ root: resolve(options.workspaceRoot, source), source }));
   if (options.dataRoot !== undefined) {
-    scanRoots.push({ root: resolve(options.dataRoot, "skills"), source: "actspace-userData" });
-    scanRoots.push({ root: resolve(options.dataRoot, ".actspace/skills"), source: "actspace-userData-legacy" });
+    scanRoots.push({ root: resolve(homePath(options.dataRoot, "skills")), source: ACTSPACE_HOME_SKILL_SOURCE });
   }
   if (options.homeDir !== undefined) {
     scanRoots.push({ root: resolve(options.homeDir, ".agents/skills"), source: "agents-user" });

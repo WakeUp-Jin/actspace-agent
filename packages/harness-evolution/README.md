@@ -14,7 +14,7 @@ Harness 是装配好的一组会话插件，所有会话共用 `main` 这一份�
 | `harness-control` | 库 | 不在默认组合 | — | Host 级固定 Harness 选择服务：准备候选、独立授权、持久启用、就地应用与整体替换、恢复；Agent 运行时直接调用，提供 `harness.control` |
 | `harness-repo` | 库 | 库 | — | 自写插件底座的共享契约（生效时机、失败、插件包、修改记录、提交结果）和插件包文件（`package.json`、`patch.yml`、`manifest.json`、`harness.yml`）的校验，错误带文件和行号；用 `yaml` 解析 |
 | `harness-evaluation` | 库 | 不在默认组合 | — | 在评估沙箱里用 CLI 跑候选 Harness，返回结果文件；提供 `harness.evaluation`，评估候选时单独装配 |
-| `harness-stats` | 库 | 库 | — | Host 级运行时统计：通过挂载层观察口记录服务调用、监听、依赖与插件加载，按小时写入 `<dataRoot>/harness-stats/YYYY-MM.jsonl`；`core/runtime` 启动时直接创建，`ACTSPACE_HARNESS_STATS=0` 关闭 |
+| `harness-stats` | 库 | 库 | — | Host 级运行时统计：通过挂载层观察口记录服务调用、监听、依赖与插件加载，按小时写入 `<dataRoot>/harness/stats/YYYY-MM.jsonl`；`core/runtime` 启动时直接创建，`ACTSPACE_HARNESS_STATS=0` 关闭 |
 | `plugin-manager` | 工具 | 会话 | 开 | `harness_inspect`、`plugin_edit_start`、`plugin_edit_submit`、`plugin_edit_discard`：Agent 查看和修改插件；`PluginEdits` 是 Host 一侧的修改流程（检查、构建、审批后应用并合并、重启恢复）；提供 `tools.plugin-manager` |
 | `plugin-sdk` | 库 | 库 | — | 自写插件用的 SDK：只转发现有包的服务键和类型（工具、工具钩子、循环钩子、通知、上下文来源、服务），没有模块级状态 |
 

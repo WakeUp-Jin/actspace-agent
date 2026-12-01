@@ -2,15 +2,16 @@
 import { chmod, readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
-import type {
-  SettingsV4,
-  SettingsV4ChangedNotification,
-  SettingsV4Namespace,
-  SettingsV4Snapshot,
+import {
+  homePath,
+  type SettingsV4,
+  type SettingsV4ChangedNotification,
+  type SettingsV4Namespace,
+  type SettingsV4Snapshot,
 } from "@actspace/shared";
 import { writeBackupOnce, writeJsonAtomic, writeSettingsV2Backup, writeSettingsV3Backup } from "./atomic-io";
 import { BUILTIN_MODEL_CATALOG } from "@actspace/shared/model-catalog-data";
-import { ALL_SETTINGS_V4_NAMESPACES, SECRETS_FILE, SETTINGS_FILE, SETTINGS_PRE_MODEL_LAYERS_BACKUP_FILE, SETTINGS_PRE_MODEL_LIST_BACKUP_FILE, SETTINGS_V1_BACKUP_FILE } from "./constants";
+import { ALL_SETTINGS_V4_NAMESPACES, SETTINGS_PRE_MODEL_LAYERS_BACKUP_FILE, SETTINGS_PRE_MODEL_LIST_BACKUP_FILE, SETTINGS_V1_BACKUP_FILE } from "./constants";
 import { legacyModelHints, migrateModelLayers } from "./model-layers-migration";
 import { blockingSettings, defaultSettingsFromEnv, defaultSettingsV4Metadata } from "./defaults";
 import { applyToEnv as applySettingsToEnv } from "./env";
@@ -182,7 +183,7 @@ export class SettingsStore {
   }
 
   private async readSettingsFile(): Promise<ReadSettingsResult> {
-    const filePath = join(this.dataRoot, SETTINGS_FILE);
+    const filePath = homePath(this.dataRoot, "settings");
     let raw: string;
     try {
       raw = await readFile(filePath, "utf8");
@@ -236,7 +237,7 @@ export class SettingsStore {
   }
 
   private async readSecretsFile(): Promise<ReadSecretsResult> {
-    const filePath = join(this.dataRoot, SECRETS_FILE);
+    const filePath = homePath(this.dataRoot, "secrets");
     let raw: string;
     try {
       raw = await readFile(filePath, "utf8");
@@ -285,7 +286,7 @@ export class SettingsStore {
 
   async writeSettingsFile(changedNamespaces: SettingsV4Namespace[] = ALL_SETTINGS_V4_NAMESPACES): Promise<void> {
     const next = toSettingsV4(this.settings, this.v4Metadata);
-    await this.writeJson(join(this.dataRoot, SETTINGS_FILE), next);
+    await this.writeJson(homePath(this.dataRoot, "settings"), next);
     const notification: SettingsV4ChangedNotification = {
       revision: computeSettingsRevision(next),
       changedNamespaces: [...new Set(changedNamespaces)],
@@ -301,15 +302,15 @@ export class SettingsStore {
 
   async writeSecretsFile(): Promise<void> {
     this.assertCredentialStorageWritable();
-    const filePath = join(this.dataRoot, SECRETS_FILE);
+    const filePath = homePath(this.dataRoot, "secrets");
     await this.writeJson(filePath, this.secrets, { mode: 0o600 });
     await chmod(filePath, 0o600);
   }
 
   async restoreFilesBestEffort(settings: PersistedSettingsV3, secrets: PersistedSecrets): Promise<void> {
     try {
-      await this.writeJson(join(this.dataRoot, SETTINGS_FILE), toSettingsV4(settings, this.v4Metadata));
-      const secretsPath = join(this.dataRoot, SECRETS_FILE);
+      await this.writeJson(homePath(this.dataRoot, "settings"), toSettingsV4(settings, this.v4Metadata));
+      const secretsPath = homePath(this.dataRoot, "secrets");
       await this.writeJson(secretsPath, secrets, { mode: 0o600 });
       await chmod(secretsPath, 0o600);
     } catch {

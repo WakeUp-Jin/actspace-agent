@@ -72,7 +72,7 @@ async function boot(dataRoot: string, workspace: string, attempt: LaunchAttempt,
   return bootProfileRuntime({ host, dataRoot, toolEnvironment: env, composition: createProfileComposition(RUNTIME_PROFILE_IDS.headless, host), harnessStats: false,
     hostServices: createRuntimeHostServices({ descriptor: host, dataRoot, workspaceRoot: workspace, toolEnvironment: env, services: {
       "host.approval": approvalBroker,
-      ...createNodeToolHostServices({ workspaceRoot: workspace, tmpRoot: join(dataRoot, "runtime/tmp"), model: "test", readArtifact }),
+      ...createNodeToolHostServices({ workspaceRoot: workspace, tmpRoot: join(dataRoot, "tmp"), model: "test", readArtifact }),
       "actspace.host.llm": { credentials: { resolve: async () => ({}) }, routes: [{ routeId: "default", providerId: "test", modelPattern: "*", credentialRef: "test", defaults: {}, adapter }] },
     } }),
     cordis: { configPath: runtimeCordisConfigPath(), admission: await inspectCordisAdmission() },
@@ -92,8 +92,7 @@ afterAll(async () => {
 it("runs the plugin edit pipeline: start, write a bundle, submit, deny, submit again, approve, use the new tool, restart", async () => {
   resetRuntimeProcessGuardForTest();
   const dataRoot = await mkdtemp(join(tmpdir(), "actspace-evolution-data-"));
-  const home = await mkdtemp(join(tmpdir(), "actspace-evolution-home-"));
-  cleanup.push(dataRoot, home);
+  cleanup.push(dataRoot);
   const workspace = join(dataRoot, "workspace");
   await mkdir(workspace, { recursive: true });
   const approvals: ApprovalRequest[] = [];
@@ -105,7 +104,7 @@ it("runs the plugin edit pipeline: start, write a bundle, submit, deny, submit a
     if (view.query !== "edits") throw new Error("harness_inspect edits returned another view");
     return view.edits.find(edit => edit.name === "word-tool")!.worktree;
   });
-  const launch = async () => { launched = await launchWithFallback({ dataRoot, harnessHome: home, customDisabled: false, boot: attempt => boot(dataRoot, workspace, attempt, approvals, adapter) }); };
+  const launch = async () => { launched = await launchWithFallback({ dataRoot, customDisabled: false, boot: attempt => boot(dataRoot, workspace, attempt, approvals, adapter) }); };
 
   await launch();
   const sessions = getService(launched!.value.context, SESSION_RUNTIME_SERVICE)!;

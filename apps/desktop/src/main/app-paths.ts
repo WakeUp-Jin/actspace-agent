@@ -1,12 +1,16 @@
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { desktopPath, homePath } from "@actspace/shared";
 import type { DesktopRuntimeRoots } from "./runtime-v2/host-ports";
 export type AppDataRoots = DesktopRuntimeRoots;
 
 type ReadText = (path: string) => Promise<string>;
 
 export type ResolveAppDataRootsInput = {
+  /** 主目录。 */
   dataRoot: string;
+  /** 桌面端目录（Electron userData）。 */
+  desktopRoot: string;
   defaultWorkspaceRoot: string;
   cwd: string;
   env: NodeJS.ProcessEnv;
@@ -56,9 +60,11 @@ export async function resolveAppDataRoots(input: ResolveAppDataRootsInput): Prom
   const workspaceRoot = input.env.ACTSPACE_WORKSPACE_ROOT || repoRoot || input.defaultWorkspaceRoot;
   return {
     dataRoot: input.dataRoot,
-    sessionRoot: join(input.dataRoot, "sessions-v2"),
-    logRoot: join(repoRoot ?? input.dataRoot, "logs"),
-    tmpRoot: join(input.dataRoot, "tmp"),
+    desktopRoot: input.desktopRoot,
+    sessionRoot: homePath(input.dataRoot, "sessions"),
+    // 从仓库启动的开发版写仓库的 logs/；安装版写桌面端目录的 logs/。
+    logRoot: repoRoot ? join(repoRoot, "logs") : desktopPath(input.desktopRoot, "logs"),
+    tmpRoot: homePath(input.dataRoot, "tmp"),
     defaultWorkspaceRoot: input.defaultWorkspaceRoot,
     workspaceRoot,
   };

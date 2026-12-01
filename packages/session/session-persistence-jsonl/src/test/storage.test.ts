@@ -27,7 +27,7 @@ it("joins provisional writer acquisition before provider close returns", async (
     const closing = storage.close().then(() => { closed = true; });
     await Promise.resolve(); expect(closed).toBe(false);
     release(); await rejected; await closing;
-    await expect(access(join(dataRoot, "sessions-v2", "closing", ".writer-lock", "owner.json"))).rejects.toThrow();
+    await expect(access(join(dataRoot, "sessions", "closing", ".writer-lock", "owner.json"))).rejects.toThrow();
   } finally { release?.(); await storage.close(); await rm(dataRoot, { recursive: true, force: true }); }
 });
 
@@ -99,7 +99,7 @@ it("reads indexed ranges from legacy JSONL containing empty lines and non-ASCII 
   const journal = new SessionJournal({ registry });
   journal.append({ type: "session/title-set", eventVersion: 1, source: { ownerPluginId: "@actspace/core" }, data: { title: "中文🌱" }, surface: null });
   try {
-    await mkdir(join(dataRoot, "sessions-v2", "legacy"), { recursive: true });
+    await mkdir(join(dataRoot, "sessions", "legacy"), { recursive: true });
     await writeFile(storage.journalPath("legacy"), `\n${JSON.stringify(header)}\n\n${JSON.stringify(journal.events[0])}\n\n`);
     const writer = await storage.open("legacy", "write");
     expect(writer.history!.readEvents(0, 1)).toEqual(journal.events);
@@ -172,11 +172,11 @@ it("rewind keeps the whole old Journal in recovery and retired children under th
     await writer.flush(); await writer.close();
     const before = await readFile(storage.journalPath("parent"), "utf8");
     const { archive } = await storage.rewritePrefix("parent", { expectedLastSeq: 2, cutSeq: 1, closing: [], label: "rewind-1" });
-    expect(await readFile(join(dataRoot, "sessions-v2", "parent", archive), "utf8")).toBe(before);
+    expect(await readFile(join(dataRoot, "sessions", "parent", archive), "utf8")).toBe(before);
     expect((await readFile(storage.journalPath("parent"), "utf8")).trim().split("\n")).toHaveLength(2);
     const child = await storage.create(header("child")); await child.close();
     await storage.retireInto("child", "parent", "rewind-1");
-    const retired = join(dataRoot, "sessions-v2", "parent", "recovery", "rewind-1", "sessions", "child");
+    const retired = join(dataRoot, "sessions", "parent", "recovery", "rewind-1", "sessions", "child");
     expect((await stat(join(retired, "journal.jsonl"))).isFile()).toBe(true);
     await expect(stat(join(retired, ".writer-lock"))).rejects.toThrow();
     // The parent's own lease is free again.

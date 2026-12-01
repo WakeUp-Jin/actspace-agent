@@ -124,14 +124,14 @@ describe("BackgroundTaskRegistry", () => {
   it("names the Bash log in the completion notification and passes since to the source", async () => {
     const { registry, inbox } = setup("parent");
     const reads: (number | undefined)[] = [];
-    const task = { ...source("bash_1"), bash: { command: "make", cwd: "/w", sandboxed: true, outputPath: "/data/sessions-v2/parent/bash-log/bash_1.log" }, output: async (options?: { since?: number }) => { reads.push(options?.since); return { text: "new", logSize: 9, nextOffset: 9 }; } };
+    const task = { ...source("bash_1"), bash: { command: "make", cwd: "/w", sandboxed: true, outputPath: "/data/sessions/parent/bash-log/bash_1.log" }, output: async (options?: { since?: number }) => { reads.push(options?.since); return { text: "new", logSize: 9, nextOffset: 9 }; } };
     await registry.register(task);
     await expect(registry.output("parent", "bash_1", { since: 4 })).resolves.toMatchObject({ output: { text: "new", nextOffset: 9 } });
     expect(reads).toEqual([4]);
     task.finish();
     await flush(); await flush();
     const content = String(inbox().pending()[0].content);
-    expect(content).toContain("</summary>\n<output_path>/data/sessions-v2/parent/bash-log/bash_1.log</output_path>\n<output_tail>");
+    expect(content).toContain("</summary>\n<output_path>/data/sessions/parent/bash-log/bash_1.log</output_path>\n<output_tail>");
   });
 
   it("records a pruned log once, for tasks of this or an earlier process, and reports it from task_output", async () => {

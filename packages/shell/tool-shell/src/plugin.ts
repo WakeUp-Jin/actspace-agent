@@ -53,7 +53,7 @@ export const SHELL_SESSION_HOST_VIEW = serviceView<{ readonly dataRoot?: string 
  * The Host grants process execution (roots, shutdown hook); this plugin owns Bash itself. `sandbox` is absent when
  * the sandbox plugin is not loaded; commands then only run after approval for outside the sandbox. Without the
  * process grant, `bash` registers but reports CAPABILITY_UNAVAILABLE. `session.dataRoot` holds
- * `sessions-v2/<id>/bash-log/`, where command logs go.
+ * `sessions/<id>/bash-log/`, where command logs go.
  */
 export async function apply(ctx: CordisContext): Promise<void> {
   const runtime = getService(ctx, TOOL_RUNTIME_SERVICE);

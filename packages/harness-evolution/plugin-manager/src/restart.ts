@@ -26,8 +26,8 @@ export type FinishPendingResult =
  * `host` fallback, clears `pending`, keeps the worktree and marks the edit `restart-failed` with the error. Either
  * way a `RestartNotice` is queued for the editing Session.
  */
-export async function finishPendingEdit(input: { home: string; dataRoot: string; now?: () => Date }, outcome: PendingOutcome): Promise<FinishPendingResult> {
-  const { home, dataRoot } = input;
+export async function finishPendingEdit(input: { dataRoot: string; now?: () => Date }, outcome: PendingOutcome): Promise<FinishPendingResult> {
+  const { dataRoot } = input;
   const at = (input.now?.() ?? new Date()).toISOString();
   const state = await readApprovedState(dataRoot);
   const pending = state.pending;
@@ -60,7 +60,7 @@ export async function finishPendingEdit(input: { home: string; dataRoot: string;
     return { status: "applied", edit, commit: selection.commit };
   }
   const fields = record.pendingMerge ?? { kind: "修改" as const, bundle: "harness.yml", summary: record.purpose, changes: [], verification: [] };
-  const merged = await mergeEdit(home, dataRoot, record, { ...fields, verification: [...fields.verification, "重启后加载成功"] });
+  const merged = await mergeEdit(dataRoot, record, { ...fields, verification: [...fields.verification, "重启后加载成功"] });
   if (merged.status !== "merged") {
     const failures: EditFailure[] = merged.status === "blocked" ? merged.failures : [{ stage: "sync", message: "这次修改和 main 一样，没有可合并的内容。", nextStep: merged.nextStep }];
     await write(dataRoot, rest, {}, notice("merge-failed", `重启后修改 ${edit} 加载成功，但合并进 main 失败：${failures[0]?.message ?? ""}。下次启动会回到已批准的版本。按 harness_inspect 的 edits 里的错误处理后重新提交。`));

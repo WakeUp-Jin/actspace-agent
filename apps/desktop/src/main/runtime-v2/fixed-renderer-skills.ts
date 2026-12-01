@@ -2,7 +2,7 @@ import { officialSkillsRoot, OFFICIAL_SKILLS_VERSION } from "@actspace/official-
 import { cp, mkdir, readFile, readdir, rm, stat } from "node:fs/promises";
 import * as nodePath from "node:path";
 import { basename, dirname, join, resolve } from "node:path";
-import { isLexicallyInside, type SkillInstallResult, type SkillListResult, type SkillUninstallResult } from "@actspace/shared";
+import { homePath, isLexicallyInside, type SkillInstallResult, type SkillListResult, type SkillUninstallResult } from "@actspace/shared";
 
 type SkillCandidate = {
   readonly id: string;
@@ -24,13 +24,12 @@ export async function listFixedRendererSkills(input: {
     { path: join(input.workspaceRoot, ".actspace", "skills"), source: ".actspace/skills", scope: "project" as const },
     { path: join(input.workspaceRoot, ".agents", "skills"), source: ".agents/skills", scope: "project" as const },
     { path: join(input.workspaceRoot, ".claude", "skills"), source: ".claude/skills", scope: "project" as const },
-    { path: join(input.dataRoot, "skills"), source: "actspace-userData", scope: "user" as const },
-    { path: join(input.dataRoot, ".actspace", "skills"), source: "actspace-userData-legacy", scope: "user" as const },
+    { path: homePath(input.dataRoot, "skills"), source: "actspace-home", scope: "user" as const },
     { path: join(input.homeDir, ".agents", "skills"), source: "agents-user", scope: "user" as const },
     { path: join(input.homeDir, ".claude", "skills"), source: "claude-user", scope: "user" as const },
     { path: officialSkillsRoot, source: `actspace-official@${OFFICIAL_SKILLS_VERSION}`, scope: "official" as const },
   ];
-  const managedRoot = resolve(input.dataRoot, "skills");
+  const managedRoot = resolve(homePath(input.dataRoot, "skills"));
   const disabled = new Set(input.disabled);
   const seen = new Set<string>();
   const items: SkillListResult["items"] = [];
@@ -55,7 +54,7 @@ export async function listFixedRendererSkills(input: {
 export async function installFixedRendererSkill(dataRoot: string, sourceDir: string): Promise<SkillInstallResult> {
   const skill = await readSkill(join(sourceDir, "SKILL.md"), "selected", "user");
   if (skill === null) return { ok: false, error: "所选目录里没有有效的 SKILL.md。" };
-  const root = resolve(dataRoot, "skills");
+  const root = resolve(homePath(dataRoot, "skills"));
   const target = resolve(root, basename(sourceDir));
   if (!isInside(root, target)) return { ok: false, error: "Skill 安装路径无效。" };
   try {
@@ -68,9 +67,9 @@ export async function installFixedRendererSkill(dataRoot: string, sourceDir: str
 }
 
 export async function uninstallFixedRendererSkill(dataRoot: string, directory: string): Promise<SkillUninstallResult> {
-  const root = resolve(dataRoot, "skills");
+  const root = resolve(homePath(dataRoot, "skills"));
   const target = resolve(directory);
-  if (target === root || !isInside(root, target)) return { ok: false, error: "只能卸载 ActSpace 用户目录中的 Skill。" };
+  if (target === root || !isInside(root, target)) return { ok: false, error: "只能卸载 ActSpace 主目录中的 Skill。" };
   try {
     await rm(target, { recursive: true, force: true });
     return { ok: true };

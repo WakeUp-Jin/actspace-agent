@@ -86,3 +86,14 @@ describe("Context content manifest", () => {
     expect(engine.getProjection(context.request)!.instanceGeneration).not.toBe(before.instanceGeneration);
   });
 });
+
+describe("Context rule entries", () => {
+  it("shows a rule file by its path and keeps the rule text as the preview and full text", () => {
+    const rule = { title: "User instructions", content: "Reply briefly." };
+    const withRule: Context = { ...context, content: { ...context.content, system: { sections: [{ id: "host/user-instructions", owner: "actspace.context-rules", order: 2020, content: rule, provenance: { path: "/data/AGENTS.md" } }], modelFacts: [] } } };
+    const { manifest, text } = describeContextContent(withRule);
+    const entry = manifest.entries.find(row => row.bucket === "rules")!;
+    expect(entry).toMatchObject({ title: "/data/AGENTS.md", path: "/data/AGENTS.md", preview: "Reply briefly.", fullTextAvailable: true });
+    expect(text.get(entry.key)).toBe("Reply briefly.");
+  });
+});

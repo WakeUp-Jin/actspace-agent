@@ -16,7 +16,12 @@ export type SandboxTemplate = {
   readonly denyWriteWithinWritable: readonly string[];
   readonly requiredCapabilities: readonly SandboxCapability[];
 };
-export type TemplateEnvironment = { readonly homeDir: string; readonly platform: NodeJS.Platform };
+export type TemplateEnvironment = {
+  readonly homeDir: string;
+  readonly platform: NodeJS.Platform;
+  /** The Host's secrets file (`homePath(dataRoot, "secrets")`). Both purposes deny reading it. */
+  readonly secretsPath?: string;
+};
 export type PolicyResolution = { readonly ok: true; readonly policy: SandboxPolicy } | { readonly ok: false; readonly reasons: readonly string[] };
 
 const DEFAULT_TEMPLATE: Omit<SandboxTemplate, "purpose"> = { network: { mode: "blocked" }, read: { mode: "all" }, denyRead: [], denyWriteWithinWritable: [], requiredCapabilities: ["process.inherit"] };
@@ -30,7 +35,7 @@ const LINUX_PRIVATE = [".op", ".local/share/keyrings", ".config/google-chrome", 
 export function sandboxTemplate(purpose: SandboxPurpose, environment: TemplateEnvironment): SandboxTemplate | undefined {
   const home = (path: string) => join(environment.homeDir, path);
   const platformPrivate = environment.platform === "darwin" ? [...MACOS_PRIVATE.map(home), "/Library/Keychains"] : environment.platform === "linux" ? LINUX_PRIVATE.map(home) : [];
-  const denyRead = [...CREDENTIALS, ...SHELL_HISTORY].map(home).concat(platformPrivate);
+  const denyRead = [...CREDENTIALS, ...SHELL_HISTORY].map(home).concat(platformPrivate, environment.secretsPath === undefined ? [] : [environment.secretsPath]);
   // The candidate writes only its private copy, so nothing inside it needs write protection.
   if (purpose === "evaluation") return Object.freeze<SandboxTemplate>({
     purpose, network: { mode: "allowlist", domains: "requested" }, read: { mode: "all" }, denyRead, denyWriteWithinWritable: [],

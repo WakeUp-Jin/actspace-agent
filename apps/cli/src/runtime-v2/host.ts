@@ -1,11 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { join } from "node:path";
 import { loadRuntimeModule } from "./loader";
 import { profileService } from "./profile-service";
 import type { HostConfig } from "@actspace/agent-host";
 import { HostModelRouter, createNodeToolHostServices, resolveNodeHostNonoPath, resolveNodeHostPython } from "@actspace/agent-host/node-ports";
 import { CLI_REPO_ROOT } from "./host-adapter";
-import { currentModelHostPort, MODELS_HOST_PORT_ID } from "@actspace/shared";
+import { currentModelHostPort, homePath, MODELS_HOST_PORT_ID } from "@actspace/shared";
 const dynamicImport = new Function("specifier", "return import(specifier)") as (specifier: string) => Promise<typeof import("@actspace/agent-host")>;
 
 export async function startRemoteHost(config: HostConfig, options: { mock?: boolean; forceExit?: () => void } = {}) {
@@ -29,7 +28,7 @@ export async function startRemoteHost(config: HostConfig, options: { mock?: bool
           [runtime.LLM_HOST_PORT_ID]: { credentials, routes },
           [runtime.HEADLESS_HOST_PORT_ID]: { enabled: false },
           [runtime.PROMPT_HOST_PORT_ID]: { workspaceRoot, resolveUserSource: () => runtime.prepareUserPromptSource(config.dataRoot), resolveSource: (root: string) => runtime.prepareRuntimePromptSource({ dataRoot: config.dataRoot, workspaceRoot: root }) },
-          ...createNodeToolHostServices({ nonoPath: resolveNodeHostNonoPath(process.env, CLI_REPO_ROOT), python: resolveNodeHostPython(process.env, CLI_REPO_ROOT, config.dataRoot), workspaceRoot, tmpRoot: join(config.dataRoot, "runtime/tmp"), model: config.defaultModel, readArtifact, resolveArtifact }),
+          ...createNodeToolHostServices({ nonoPath: resolveNodeHostNonoPath(process.env, CLI_REPO_ROOT), dataRoot: config.dataRoot, python: resolveNodeHostPython(process.env, CLI_REPO_ROOT, config.dataRoot), workspaceRoot, tmpRoot: homePath(config.dataRoot, "tmp"), model: config.defaultModel, readArtifact, resolveArtifact }),
         } });
         return runtime.bootProfileRuntime({ host, dataRoot: config.dataRoot, hostServices, gracefulShutdownMs: 10000, finalShutdownMs: 4000,
           composition: runtime.createProfileComposition(runtime.RUNTIME_PROFILE_IDS.host, host),

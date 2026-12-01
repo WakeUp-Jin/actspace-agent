@@ -61,7 +61,7 @@ it("rolls back copied files and child directory when a later artifact cannot be 
   await f.message("image"); await f.message("missing"); await f.parent.close();
   await expect(f.fork("parent", "child", 1)).rejects.toThrow("missing artifact");
   expect(f.copies.size).toBe(0);
-  expect(await readdir(join(f.dataRoot, "sessions-v2"))).toEqual(["parent"]);
+  expect(await readdir(join(f.dataRoot, "sessions"))).toEqual(["parent"]);
 });
 
 it("does not overwrite an existing child or copy artifacts for an invalid boundary", async () => {
@@ -85,5 +85,5 @@ it("rolls back artifacts when publishing the child Journal fails", async () => {
   await expect(f.fork()).rejects.toThrow("disk full");
   expect(f.artifacts.deleteForSession).toHaveBeenCalledWith("child", "child-image");
   expect(f.copies.size).toBe(0);
-  expect(await readdir(join(f.dataRoot, "sessions-v2"))).toEqual(["parent"]);
+  expect(await readdir(join(f.dataRoot, "sessions"))).toEqual(["parent"]);
 });

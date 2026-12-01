@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { parseCliArgs, usage } from "./args";
+import { ActSpaceLegacyPathEnvError } from "@actspace/shared";
 import { CliError, CliUsageError } from "./errors";
 import type { CliArtifactResult, CliExitCode } from "./types";
 import { formatCliVersion } from "./version";
@@ -78,6 +79,10 @@ function reportError(error: unknown): CliExitCode {
   if (error instanceof CliError) {
     process.stderr.write(`[${error.code}] ${error.message}\n`);
     return error.exitCode;
+  }
+  if (error instanceof ActSpaceLegacyPathEnvError) {
+    process.stderr.write(`[LEGACY_PATH_ENV] ${error.message}\n`);
+    return 2;
   }
   const message = error instanceof Error ? error.message : String(error);
   process.stderr.write(`[RUNTIME_ERROR] ${message}\n`);

@@ -34,7 +34,8 @@
   "dependencies": {
     "@actspace/cordis-adapter": "workspace:*",
     "@actspace/session-journal": "workspace:*",
-    "@actspace/session-storage": "workspace:*"
+    "@actspace/session-storage": "workspace:*",
+    "@actspace/shared": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "catalog:",

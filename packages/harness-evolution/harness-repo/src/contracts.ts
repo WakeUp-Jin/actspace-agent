@@ -47,7 +47,7 @@ export type HarnessProfile = { bundles: string[]; overrides: BundlePatchOp[] };
 
 export type EditStatus = "editing" | "pending-restart" | "restart-failed";
 
-/** One in-progress edit, kept under `edits/<name>.json` in the harness home. */
+/** One in-progress edit, kept under `edits/<name>.json` under `<dataRoot>/harness/state/`. */
 export type EditRecord = {
   schemaVersion: 1;
   name: string;

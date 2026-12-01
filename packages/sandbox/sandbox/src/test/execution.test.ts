@@ -46,6 +46,27 @@ describe("backend selection", () => {
 });
 
 describe("sandbox execution", () => {
+  it.each(["tool", "evaluation"] as const)("%s: the policy handed to the backend denies reading the Host's secrets file", async (purpose) => {
+    const secretsPath = "/data/actspace/secrets.json";
+    const host = { ...fakeHost(), secretsPath };
+    const service = createSandboxService({ host, timing });
+    const backend = fakeBackend("nono", 100, { available: true, version: "1.0.0", capabilities: { ...FULL, "network.allowlist": "full" } });
+    service.register(backend);
+    const execution = service.run(request({ purpose, ...purpose === "evaluation" ? { network: { mode: "allowlist", domains: ["api.example.com"] } } : {} }));
+    while (!host.processes[0]) await tick();
+    host.processes[0].exit({ exitCode: 0 });
+    await execution.result;
+    expect(backend.prepared[0]?.filesystem.denyRead).toContain(secretsPath);
+  });
+
+  it("refuses to run when a writable root contains the secrets file", async () => {
+    const host = { ...fakeHost(), secretsPath: "/data/actspace/secrets.json" };
+    const service = createSandboxService({ host, timing });
+    service.register(fakeBackend("nono", 100));
+    const result = await service.run(request({ filesystem: { readWrite: ["/data/actspace", "/scratch"] } })).result;
+    expect(JSON.stringify(result.outcome)).toContain("Writable path /data/actspace overlaps denied read path /data/actspace/secrets.json.");
+  });
+
   it("runs through the selected backend and reports facts separately from the exit", async () => {
     const host = fakeHost();
     const service = createSandboxService({ host, timing });

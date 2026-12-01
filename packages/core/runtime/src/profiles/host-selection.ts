@@ -1,11 +1,11 @@
-import { join } from "node:path";
 import type { StartupSelection } from "@actspace/boot";
+import { homePath } from "@actspace/shared";
 import { loadArtifact } from "@actspace/harness-control";
 import type { HostSelection } from "./composition.js";
 
-/** `<dataRoot>/harness-artifacts`: where every bundle build is published, for both sides. */
+/** `<dataRoot>/harness/artifacts`: where every bundle build is published, for both sides. */
 export function harnessArtifactRoot(dataRoot: string): string {
-  return join(dataRoot, "harness-artifacts");
+  return homePath(dataRoot, "harnessArtifacts");
 }
 
 /**

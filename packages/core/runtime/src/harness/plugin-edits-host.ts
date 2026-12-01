@@ -2,7 +2,7 @@ import type { HarnessControl } from "@actspace/harness-control";
 import { getService } from "@actspace/cordis-adapter";
 import { TOOL_RUNTIME_SERVICE } from "@actspace/tool-runtime";
 import { actspaceDocsRoot } from "@actspace/official-skills";
-import { defaultHarnessHome, PluginEdits, type PluginEditApproval, type PluginEditRoots, type PluginEditsOptions, type PluginEditsPort } from "@actspace/plugin-manager";
+import { PluginEdits, type PluginEditApproval, type PluginEditRoots, type PluginEditsOptions, type PluginEditsPort } from "@actspace/plugin-manager";
 import { isHarnessToolPlugin as isToolPlugin, PLUGIN_CATALOG, type PluginCatalogEntry } from "../plugin-catalog.js";
 import type { AgentRuntimeService } from "./agent-runtime-plugin.js";
 import { pluginSourcesRoot, pluginTypesRoot } from "./plugin-paths.js";
@@ -49,8 +49,6 @@ async function runningToolDigests(harnesses: HarnessControl): Promise<ReadonlyMa
 }
 
 export type CreatePluginEditsOptions = {
-  /** Harness home; default `defaultHarnessHome()`. */
-  readonly home?: string;
   readonly approve: PluginEditApproval;
   readonly writableRoots?: PluginEditsOptions["writableRoots"];
   readonly readableFiles?: PluginEditsOptions["readableFiles"];
@@ -67,7 +65,6 @@ export function createPluginEdits(runtime: AgentRuntimeService, options: CreateP
   if (inputs === undefined) throw new Error("Plugin edits need the launcher's Harness; this run is pinned to a fixed Harness selection.");
   const harnesses = runtime.harnesses;
   return new PluginEdits({
-    home: options.home ?? defaultHarnessHome(),
     dataRoot: inputs.dataRoot,
     artifactRoot: inputs.artifactRoot,
     sharedModules: inputs.sharedModules,
@@ -110,10 +107,9 @@ export function createPluginEditsPort(roots: PluginEditRoots, edits: () => Promi
  * disk. The desktop's plugin page uses it when no level of the Host started, so the user still sees the bundles and why
  * the start failed. `running` and the startup report are empty, so every bundle reads as "本次未加载".
  */
-export function createOfflinePluginInspector(options: { readonly dataRoot: string; readonly home?: string; readonly customDisabled?: boolean; readonly appVersion?: string }): Pick<PluginEdits, "inspect"> {
+export function createOfflinePluginInspector(options: { readonly dataRoot: string; readonly customDisabled?: boolean; readonly appVersion?: string }): Pick<PluginEdits, "inspect"> {
   const unavailable = async (): Promise<never> => { throw new Error("Host 没有启动，不能应用修改。"); };
   const edits = new PluginEdits({
-    home: options.home ?? defaultHarnessHome(),
     dataRoot: options.dataRoot,
     artifactRoot: "",
     sharedModules: [],

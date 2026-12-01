@@ -57,7 +57,7 @@
 
 ## 子会话
 
-子会话是普通的 v2 Session：`sessions-v2/<agent_id>/journal.jsonl`，头部 `lineage` 为 `origin: "delegation"`、`parentSessionId`、`parentCallId`、`delegationDepth: 1`（fork 另有 `inheritedThroughSeq`），`createdWith.presetId` 是 `actspace.subagent.` 加 `general`、`explore` 或 `fork`。`local` 子会话不继承父会话的对话，开头只有任务消息。不能当作主会话通过恢复入口续跑，也不接受主会话的任务调度（AgentService 对子会话只读快照，不打开、不占写锁）；子会话由管理器自己按激活路径取运行租约和 Ledger 来跑。
+子会话是普通的 v2 Session：`sessions/<agent_id>/journal.jsonl`，头部 `lineage` 为 `origin: "delegation"`、`parentSessionId`、`parentCallId`、`delegationDepth: 1`（fork 另有 `inheritedThroughSeq`），`createdWith.presetId` 是 `actspace.subagent.` 加 `general`、`explore` 或 `fork`。`local` 子会话不继承父会话的对话，开头只有任务消息。不能当作主会话通过恢复入口续跑，也不接受主会话的任务调度（AgentService 对子会话只读快照，不打开、不占写锁）；子会话由管理器自己按激活路径取运行租约和 Ledger 来跑。
 
 运行租约取在调用方那次运行所用的 Harness 组合上。子智能体的 Agent Scope 从这份租约派生，只管注册可见性和资源归属，不是权限边界；工作区、权限模式、工具上限和取消都是显式传入的，见 [Agent Scope 模型](../agent-plugin-runtime/agent-spec-agent-scope-model.md)。
 
@@ -92,7 +92,7 @@
 
 ## 留痕与通知
 
-- **transcript**：就是子会话自己的 `sessions-v2/<agent_id>/transcript.md`，不另写一份；启动时先写出头部和任务消息，此后每走完一步重写。路径在四处交给主智能体：同步结果、后台启动返回、`task_list`（后台子智能体）、完成通知。读取免审批。
+- **transcript**：就是子会话自己的 `sessions/<agent_id>/transcript.md`，不另写一份；启动时先写出头部和任务消息，此后每走完一步重写。路径在四处交给主智能体：同步结果、后台启动返回、`task_list`（后台子智能体）、完成通知。读取免审批。
 - **活跃路径**：`agent` / `agent_fork` 的工具结果带 `actspace.context.trace`，上下文引擎登记成活跃路径，之后照常按「一个压缩周期内没读过就转入睡眠」处理。登记要求文件存在，所以 transcript 必须在工具返回之前写出。
 - **结果**：同步调用的结果和通知里的结论最多 8KB（UTF-8），截断时注明全文在 transcript。
 - **完成通知**：后台子智能体结束时，由登记表给主会话收件箱放 `<task_notification>`（`<kind>agent</kind>`，来源 `task_notification`，通知类型 `subagent`），带状态、一句 summary、`<description>`、`<transcript>` 路径和原文不转义的 `<closing_message>`；主会话空闲则唤醒。版式在 `packages/background-tasks/background-tasks/src/notification.ts`。子智能体最后一个动作是给父会话发消息时，`<closing_message>` 换成一句 `<note>`，说明结论已在那条消息里。`task_stop` 与用户停止不发完成通知。

@@ -29,7 +29,7 @@ const toolsRecord=ids=>({...ids,digest:'benchmark-tools',tools:content.tools});
 await mkdir(root,{recursive:true});await writeFile(join(root,'global-usage-reset.json'),JSON.stringify({version:1,resetAt:'2000-01-01T00:00:00Z'}));
 let journalBytes=0;
 for(let s=0;s<sessions;s++){
- const id=`context-${s}`,path=join(root,'sessions-v2',id,'journal.jsonl');await mkdir(dirname(path),{recursive:true});const file=await open(path,'wx');let seq=0;
+ const id=`context-${s}`,path=join(root,'sessions',id,'journal.jsonl');await mkdir(dirname(path),{recursive:true});const file=await open(path,'wx');let seq=0;
  const append=async(type,data,surface=null)=>{const event={recordKind:'event',seq:seq++,type,eventVersion:1,criticality:registry.get(type).criticality,time:new Date(epoch+seq).toISOString(),source:{ownerPluginId:'@actspace/core'},provenance:{sourceEventSeqs:[],contributorIds:[],runtimeSelectionSeq:null},data,surface};registry.resolve(event);await file.write(JSON.stringify(event)+'\n');};
  await file.write(JSON.stringify(createSessionHeader({sessionId:id,createdAt:new Date(epoch).toISOString(),cwd:root,lineage:null,createdWith}))+'\n');
  await append('session/title-set',{title:`Context benchmark ${s}`});

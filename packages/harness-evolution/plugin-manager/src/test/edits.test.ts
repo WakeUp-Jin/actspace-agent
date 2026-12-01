@@ -59,7 +59,7 @@ describe("PluginEdits", () => {
       bundles: selection.bundles,
       harnessPatch: selection.harnessPatch,
     });
-    expect((await history(t.home, 1)).commits[0]!.fields).toMatchObject({
+    expect((await history(t.dataRoot, 1)).commits[0]!.fields).toMatchObject({
       kind: "新增",
       bundle: "my-read",
       summary: "改一行",
@@ -171,7 +171,7 @@ describe("PluginEdits", () => {
     expect(result.nextStep).toContain("definitionVersion");
     expect(t.applied.map((item) => item.way)).toEqual(["in-place", "swap"]);
     expect((await readApprovedState(t.dataRoot)).approved?.commit).toBe(result.commit);
-    expect((await history(t.home, 1)).commits[0]!.fields?.verification).toContain("下一条消息生效");
+    expect((await history(t.dataRoot, 1)).commits[0]!.fields?.verification).toContain("下一条消息生效");
     expect(t.approvals).toHaveLength(1);
   }, 60_000);
 
@@ -199,7 +199,7 @@ describe("PluginEdits", () => {
       expect(result).toMatchObject({ application: "applied", effective: "next-message" });
       expect(result.nextStep).toContain("probe_tool");
       expect(t.applied.map((item) => item.way)).toEqual(["swap"]);
-      const commit = (await history(t.home, 1)).commits[0]!;
+      const commit = (await history(t.dataRoot, 1)).commits[0]!;
       expect(commit.fields?.verification).toContain("下一条消息生效");
       expect(commit.fields?.changes).not.toContain("definitionVersion");
     }, 60_000);
@@ -256,7 +256,7 @@ describe("PluginEdits", () => {
     expect(t.harness.running()!.entries.find((entry) => entry.entryId === "filesystem-read")?.artifactId).toBe(
       "sha256-kernel",
     );
-    expect((await history(t.home, 1)).commits[0]!.fields).toMatchObject({
+    expect((await history(t.dataRoot, 1)).commits[0]!.fields).toMatchObject({
       kind: "修改",
       bundle: "my-read",
       summary: "停用插件包 my-read",
@@ -339,7 +339,7 @@ describe("restart edits", () => {
     const t = await restartEdit();
     const pending = (await readApprovedState(t.dataRoot)).pending!;
     const result = await finishPendingEdit(
-      { home: t.home, dataRoot: t.dataRoot, now: () => new Date("2026-11-29T00:00:00Z") },
+      { dataRoot: t.dataRoot, now: () => new Date("2026-11-29T00:00:00Z") },
       { ok: true },
     );
     const main = await headOf(t.repo);
@@ -359,7 +359,7 @@ describe("restart edits", () => {
         text: expect.stringContaining("已经生效"),
       },
     ]);
-    expect((await history(t.home, 1)).commits[0]!.fields).toMatchObject({
+    expect((await history(t.dataRoot, 1)).commits[0]!.fields).toMatchObject({
       kind: "新增",
       bundle: "my-read",
       summary: "改一行",
@@ -376,7 +376,7 @@ describe("restart edits", () => {
     const pending = (await readApprovedState(t.dataRoot)).pending!;
     const error = new Error("custom.my-read apply failed: boom");
     const result = await finishPendingEdit(
-      { home: t.home, dataRoot: t.dataRoot },
+      { dataRoot: t.dataRoot },
       { ok: false, error, pluginId: "custom.my-read" },
     );
     expect(result).toMatchObject({
@@ -416,7 +416,7 @@ describe("restart edits", () => {
     const t = await restartEdit();
     const record = (await readEdit(t.dataRoot, "host-read"))!;
     await writeEdit(t.dataRoot, { ...record, sessionId: HOST_EDIT_SESSION });
-    const result = await finishPendingEdit({ home: t.home, dataRoot: t.dataRoot }, { ok: true });
+    const result = await finishPendingEdit({ dataRoot: t.dataRoot }, { ok: true });
     expect(result).toMatchObject({ status: "applied", edit: "host-read" });
     expect((await readApprovedState(t.dataRoot)).notices).toBeUndefined();
   }, 60_000);
@@ -424,7 +424,7 @@ describe("restart edits", () => {
   it("finishPendingEdit merge-failed: the main checkout has changes outside the flow; the edit goes back to editing and approved stays", async () => {
     const t = await restartEdit();
     await writeFile(join(t.repo, "dirty.md"), "没提交\n");
-    const result = await finishPendingEdit({ home: t.home, dataRoot: t.dataRoot }, { ok: true });
+    const result = await finishPendingEdit({ dataRoot: t.dataRoot }, { ok: true });
     expect(result).toMatchObject({ status: "merge-failed", edit: "host-read" });
     const state = await readApprovedState(t.dataRoot);
     expect(state.pending).toBeUndefined();
@@ -440,7 +440,7 @@ describe("restart edits", () => {
 
   it("finishPendingEdit with nothing pending does nothing", async () => {
     const t = await setup();
-    expect(await finishPendingEdit({ home: t.home, dataRoot: t.dataRoot }, { ok: true })).toEqual({ status: "none" });
+    expect(await finishPendingEdit({ dataRoot: t.dataRoot }, { ok: true })).toEqual({ status: "none" });
   }, 60_000);
 });
 
@@ -453,7 +453,7 @@ describe("untouched custom bundles stay out of an edit's timing and affected plu
     await writeApprovedState(t.dataRoot, { schemaVersion: 1, fallbacks: [], approved: { commit: t.initial, hostDigest: "h", bundles: {}, hostEntries: [] } });
     await copyEdit(t.edits, "host-read");
     expect((await t.edits.submit("host-read", "Host 复制", {})).application).toBe("restart-required");
-    await finishPendingEdit({ home: t.home, dataRoot: t.dataRoot, now: () => new Date("2026-11-29T00:00:00Z") }, { ok: true });
+    await finishPendingEdit({ dataRoot: t.dataRoot, now: () => new Date("2026-11-29T00:00:00Z") }, { ok: true });
 
     const { record } = await t.edits.start({ name: "kernel-copy", purpose: "复制内核插件", sessionId: "session-1" });
     const bundle = join(record.worktree, "bundles/my-kernel");

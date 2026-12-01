@@ -14,12 +14,11 @@ afterEach(cleanTempDirs);
 describe("plugin edit pipeline", () => {
   it("start with a copy → change a line → commit → sync → check → review → build → merge", async () => {
     requireBuiltRuntime();
-    const home = await tempDir("actspace-pipeline-");
-    const dataRoot = await tempDir("actspace-pipeline-data-");
-    const { head: approved } = await ensureRepo(home);
+    const dataRoot = await tempDir("actspace-pipeline-");
+    const { head: approved } = await ensureRepo(dataRoot);
 
     // Start the edit with a copy of the built-in read-file plugin.
-    const started = await startEdit(home, dataRoot, { name: "my-read", purpose: "读文件时多给一行提示", sessionId: "session-1", copy: ["filesystem-read"] }, { sourcesRoot: SOURCES_ROOT, builtinManifests: new Map([["filesystem-read", FS_READ_MANIFEST]]) });
+    const started = await startEdit(dataRoot, { name: "my-read", purpose: "读文件时多给一行提示", sessionId: "session-1", copy: ["filesystem-read"] }, { sourcesRoot: SOURCES_ROOT, builtinManifests: new Map([["filesystem-read", FS_READ_MANIFEST]]) });
     expect(started).toMatchObject({ existing: false, record: { name: "my-read", branch: "edit/my-read", status: "editing" } });
     expect(started.copied).toContain("bundles/my-read/patch.yml");
     const { record } = started;
@@ -34,7 +33,7 @@ describe("plugin edit pipeline", () => {
     expect(await syncWithMain(record)).toMatchObject({ status: "up-to-date" });
 
     // Check: read the branch, imports, types, composition.
-    const repo = await readRepoAt(home, record.branch);
+    const repo = await readRepoAt(dataRoot, record.branch);
     if (!repo.ok) throw new Error(JSON.stringify(repo.failures));
     expect([...repo.value.bundles.keys()]).toEqual(["my-read"]);
     const bundleRoot = join(record.worktree, "bundles/my-read");
@@ -51,7 +50,7 @@ describe("plugin edit pipeline", () => {
     expect(timing.effective).toBe("next-step");
 
     // Review against the approved commit.
-    const review = await buildReview({ home, edit: record, approvedCommit: approved, sourcesRoot: SOURCES_ROOT, timing: { effective: timing.effective, kernelPlugins: [], hostPlugins: [] } });
+    const review = await buildReview({ dataRoot, edit: record, approvedCommit: approved, sourcesRoot: SOURCES_ROOT, timing: { effective: timing.effective, kernelPlugins: [], hostPlugins: [] } });
     if (!review.ok) throw new Error(review.message);
     expect(review.review.summary).toContain("替换内置插件 filesystem-read（用 插件包 my-read 的 filesystem-read）");
     const changed = review.review.files.filter((item) => item.baseline === "builtin");
@@ -64,11 +63,11 @@ describe("plugin edit pipeline", () => {
     expect((await verifyPluginArtifact(built.artifact)).manifest.plugin.pluginId).toBe("custom.my-read");
 
     // Merge.
-    const merged = await mergeEdit(home, dataRoot, record, { kind: "修改", bundle: "my-read", summary: "读文件时多给一行提示", changes: review.review.summary, verification: ["检查通过", "构建成功", "下一步生效"] });
+    const merged = await mergeEdit(dataRoot, record, { kind: "修改", bundle: "my-read", summary: "读文件时多给一行提示", changes: review.review.summary, verification: ["检查通过", "构建成功", "下一步生效"] });
     expect(merged.status).toBe("merged");
     if (merged.status !== "merged") return;
-    expect(await headOf(harnessPaths(home).repo)).toBe(merged.commit);
-    const { commits } = await history(home, 5);
+    expect(await headOf(harnessPaths(dataRoot).repo)).toBe(merged.commit);
+    const { commits } = await history(dataRoot, 5);
     expect(commits[0]!.fields).toMatchObject({ kind: "修改", bundle: "my-read", purpose: "读文件时多给一行提示", trigger: "用户要求", session: "session-1", verification: ["检查通过", "构建成功", "下一步生效"] });
   });
 });

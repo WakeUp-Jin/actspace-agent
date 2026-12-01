@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, open, readFile, rename } from "node:fs/promises";
 import { join } from "node:path";
+import { desktopPath } from "@actspace/shared";
 import type { SessionRef } from "@actspace/shared/host-protocol";
 export interface PendingSubmission { content: string; uploadIds: string[]; ready: boolean }
 /** Only previously attempted sends are recorded; this is not an offline task queue. */
@@ -11,7 +12,7 @@ export class PendingSubmissions {
     const key = createHash("sha256").update(JSON.stringify([ref.hostId, ref.sessionId, id])).digest("hex");
     const running = this.#inflight.get(key); if (running) { await running.catch(() => undefined); return this.withRecord(ref, id, content, action); }
     const operation = (async () => {
-      const directory = join(this.root, "remote-submissions"), path = join(directory, `${key}.json`);
+      const directory = desktopPath(this.root, "remoteSubmissions"), path = join(directory, `${key}.json`);
       let record: PendingSubmission;
       try { record = JSON.parse(await readFile(path, "utf8")); if (record.content !== content) throw new Error("Submission identity already belongs to different content"); }
       catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; record = { content, uploadIds: [], ready: false }; }

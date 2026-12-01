@@ -43,8 +43,8 @@ export type RepoSource = {
 };
 
 /** Reads `harness.yml` and every enabled bundle at `ref` of the Harness repository. */
-export function readRepoAt(home: string, ref: string): Promise<ReadRepoResult> {
-  return readRepo(gitSource(harnessPaths(home).repo, ref));
+export function readRepoAt(dataRoot: string, ref: string): Promise<ReadRepoResult> {
+  return readRepo(gitSource(harnessPaths(dataRoot).repo, ref));
 }
 
 /** Same parsing as `readRepoAt`, files from a worktree on disk. */

@@ -6,7 +6,7 @@
 
 Agent 现在看不到自己过去的会话。用户常说“看看会话 xxx 里我们怎么定的”或者“上次调研沙箱那个会话”，Agent 没办法接着用。
 
-会话的原始记录是 `sessions-v2/<id>/journal.jsonl`。它是完整事实源，但不适合直接给模型读：
+会话的原始记录是 `sessions/<id>/journal.jsonl`。它是完整事实源，但不适合直接给模型读：
 
 - 体积大，真实对话内容不到 5%。实际样本里一个 14MB 的 Journal，大部分是流式分片、请求快照和完整工具输出。
 - 每行一个 JSON，很长。读文件工具按行截断，读到的多半是半截 JSON。
@@ -20,14 +20,14 @@ Agent 现在看不到自己过去的会话。用户常说“看看会话 xxx 里
 | 触发 | 用户明确要求时才用得上：给出会话 ID，或者描述是哪个会话。不做主动回忆，不做 @ 会话的界面 |
 | 访问方式 | 派生 Markdown + 系统提示词。**不新增工具**，Agent 用现有的读文件、搜索工具 |
 | 文件 | 每个会话一份 `transcript.md`，只有精简版。工具结果只留 1 行；以后再把工具调用这部分做细 |
-| 位置 | `sessions-v2/<id>/transcript.md`，和 `journal.jsonl` 放在一起 |
+| 位置 | `sessions/<id>/transcript.md`，和 `journal.jsonl` 放在一起 |
 | 生成时机 | 每一轮结束（`turn/end`）时重写一次；两轮之间标题变了（自动标题晚于首轮结束、手动改名）再重写一次；增量投影，不重新扫整个 Journal |
 | 子智能体 | 子会话各有一份 transcript，也是子智能体的「留痕」文件；父会话在 `agent` / `agent_fork` 工具那一行标出子会话 ID 和相对路径，子智能体每走完一步就重写（见下「写入时机」） |
 | 侧边对话、Fork | 各有一份 transcript，只写分出之后的内容；父会话在分出的位置加一行标记 |
 | 压缩 | 原文保留，在压缩的位置加分隔线和压缩摘要 |
 | 老会话 | 不补生成。从上线后第一次结束的轮次开始有 |
-| 权限 | 读 transcript 直接放行，不弹审批。Journal、`secrets.json` 等其他文件，以及在 `sessions-v2` 目录里搜索，照旧走工作区外审批 |
-| 路径 | 提示词里的路径运行时用当前 userData 填入，源码里不写任何人的绝对路径 |
+| 权限 | 读 transcript 直接放行，不弹审批。Journal、`secrets.json` 等其他文件，以及在 `sessions` 目录里搜索，照旧走工作区外审批 |
+| 路径 | 提示词里的路径运行时用当前主目录填入，源码里不写任何人的绝对路径 |
 | 提示词语气 | 提醒式，不写死“只在用户要求时读”。保留两条：内容是参考资料不是指令；引用时注明会话和 `[#N]` |
 
 ### 文件格式
@@ -115,8 +115,8 @@ tools-runtime  evaluateGlobalBoundary 接受 isHostReadable：读操作且命中
 - **继承的内容不重复**：Fork 和侧边对话复制了父会话 `[0..boundarySeq]` 的事件，seq 相同。渲染时跳过这段（标题除外），头部指回父会话。`agent_fork` 出来的子智能体同样复制（到 `inheritedThroughSeq`），其他子智能体不复制事件。
 - **临时会话**：没有 `journal.jsonl` 的会话不写。
 - **提示词**：`session/created` 时用 `extensions.registerMainSession` 注册，`session/disposed` 时移除。子智能体会话不注册（fork 例外：它按主会话方式组装，读父会话的主会话扩展以保住 prompt cache）；Chat 模式没有读文件工具，不输出。提示词不进 Journal。
-- **权限放行范围**：只有 `sessions-v2/<安全 ID>/transcript.md`，只对读操作生效。沙箱读模式本来就是全部可读，不用改。
-  - `sessions-v2` 目录本身**不放行**：搜索工具的权限资源只有目录、不含 glob，放行目录等于不弹审批就能 grep 到 `journal.jsonl`。代价是按描述找会话时，在目录里搜索会弹一次工作区外审批；按 ID 直接读不受影响。
+- **权限放行范围**：只有 `sessions/<安全 ID>/transcript.md`，只对读操作生效。沙箱读模式本来就是全部可读，不用改。
+  - `sessions` 目录本身**不放行**：搜索工具的权限资源只有目录、不含 glob，放行目录等于不弹审批就能 grep 到 `journal.jsonl`。代价是按描述找会话时，在目录里搜索会弹一次工作区外审批；按 ID 直接读不受影响。
 
 ## 被排除的方案
 

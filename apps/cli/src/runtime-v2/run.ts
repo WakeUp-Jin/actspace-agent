@@ -1,6 +1,7 @@
 import { readFile, stat } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 import type { PinnedHarness } from "@actspace/runtime";
+import { homePath } from "@actspace/shared";
 import type { RuntimeLiveEvent, RuntimeRunTurnResponse, SessionEventEnvelopeV1 } from "@actspace/shared/runtime-v2";
 import { writeArtifacts } from "../artifacts";
 import { CliError, CliUsageError } from "../errors";
@@ -110,7 +111,7 @@ async function readPinnedHarness(path: string, dataRoot: string): Promise<Pinned
   const strings = (list: unknown) => Array.isArray(list) && list.every(item => typeof item === "string");
   if (typeof value.hostContractDigest !== "string" || !strings(value.artifactIds) || !strings(value.sharedServices) || typeof value.composition !== "object" || value.composition === null
     || (value.executionDigest !== undefined && typeof value.executionDigest !== "string")) throw invalid("Harness selection must hold hostContractDigest, composition, artifactIds and sharedServices");
-  try { await stat(join(dataRoot, "harness-state", "selections.jsonl")); throw new CliUsageError(`--harness needs a data directory without Harness selection history: ${dataRoot}`, "HARNESS_STATE_EXISTS"); }
+  try { await stat(homePath(dataRoot, "harnessState", "selections.jsonl")); throw new CliUsageError(`--harness needs a data directory without Harness selection history: ${dataRoot}`, "HARNESS_STATE_EXISTS"); }
   catch (error) { if (error instanceof CliUsageError) throw error; }
   const { executionDigest, ...description } = value;
   return { description: description as unknown as PinnedHarness["description"], ...(typeof executionDigest === "string" ? { executionDigest } : {}) };

@@ -25,16 +25,15 @@ const SAMPLE: Record<string, string> = {
   "bundles/draft/package.json": '{ "name": "draft", "version": "0.1.0", "description": "草稿", "type": "module" }\n',
 };
 
-async function worktreeWith(files: Record<string, string>): Promise<{ home: string; dir: string; commit: () => Promise<string> }> {
-  const home = await tempDir();
+async function worktreeWith(files: Record<string, string>): Promise<{ dataRoot: string; dir: string; commit: () => Promise<string> }> {
   const dataRoot = await tempDir("actspace-data-");
-  const { record } = await startEdit(home, dataRoot, { name: "sample", purpose: "p", sessionId: "s" });
+  const { record } = await startEdit(dataRoot, { name: "sample", purpose: "p", sessionId: "s" });
   for (const [file, content] of Object.entries(files)) {
     await mkdir(dirname(join(record.worktree, file)), { recursive: true });
     await writeFile(join(record.worktree, file), content);
   }
   return {
-    home,
+    dataRoot,
     dir: record.worktree,
     commit: async () => {
       const result = await commitWorktree(record, "sample");
@@ -46,9 +45,9 @@ async function worktreeWith(files: Record<string, string>): Promise<{ home: stri
 
 describe("readRepoAt / readWorktree", () => {
   it("parses a complete sample the same way from a commit and from disk", async () => {
-    const { home, dir, commit } = await worktreeWith(SAMPLE);
+    const { dataRoot, dir, commit } = await worktreeWith(SAMPLE);
     const fromDisk = await readWorktree(dir);
-    const fromGit = await readRepoAt(home, await commit());
+    const fromGit = await readRepoAt(dataRoot, await commit());
     expect(fromGit).toEqual(fromDisk);
     expect(fromDisk.ok).toBe(true);
     if (!fromDisk.ok) return;

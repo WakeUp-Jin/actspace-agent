@@ -4,7 +4,7 @@
 
 ## 结构总览
 
-图只表示存储归属与依赖，不表示每条事件的写入时序。Session 数据包是逻辑边界，附件当前仍位于独立的 `artifacts-v2` 目录。
+图只表示存储归属与依赖，不表示每条事件的写入时序。Session 数据包是逻辑边界，附件当前仍位于主目录下独立的 `artifacts/` 目录。
 
 ```mermaid
 flowchart TB
@@ -54,7 +54,7 @@ Session 数据包
 └── artifacts/        引用的图片、附件、大工具输出等正文
 ```
 
-这是逻辑完整性边界。本轮未搬迁目录，当前 concrete artifact store 位于独立的 `artifacts-v2`。Session 的 JSONL 导出接口不等于包含所有附件的完整备份包；不能只备份日志而遗漏其唯一正文。
+这是逻辑完整性边界。本轮未搬迁目录，当前 concrete artifact store 位于主目录下独立的 `artifacts/`。Session 的 JSONL 导出接口不等于包含所有附件的完整备份包；不能只备份日志而遗漏其唯一正文。
 
 结构化事实进入日志，大内容由配套存储承接，日志记录稳定引用及完整性校验信息。需要保留的内容不能只引用可能被清理的临时文件。恢复、复制和分叉都必须覆盖所需内容及归属校验，不能因更换目录或原会话被删除而留下悬空引用。
 
@@ -172,7 +172,7 @@ Agent 执行、上下轮衔接和恢复不查 SQLite。当前前端也不是所�
 - 会话功能是否存在只保存在索引、内存或旁路文件的权威事实。
 - Context 的压缩、补充、活跃/睡眠状态是否具有完整恢复依据。
 - 内存和历史投影的计算语义是否一致，检查点是否可安全失效重建。
-- artifacts-v2 与 Session 日志分离时，完整保存、复制、导出、分叉和恢复是否覆盖所有引用。
+- `artifacts/` 与 Session 日志分离时，完整保存、复制、导出、分叉和恢复是否覆盖所有引用。
 - `global-usage-reset.json` 已退役：首次查询不再创建统计起点，旧文件保留但不参与统计。历史请求和 Token 以 Session Journal 为准；SQLite schema 10 重建曾被截断的派生索引，时间范围只在查询时应用。
 - 暂存输入、临时输出与正式受管内容的转正、保留和清理边界。
 - 无索引、索引落后、损坏及查询预算不足时，是否正确区分未完成和真实空结果。
@@ -304,7 +304,7 @@ Q7 的出发点：模型 Context 由压缩控制，前端历史由 SQLite 查询
 | Runtime Projection | 完成定义注册后 `seal()`，不留第二份完整重放正文；仅保留 512 条事件指纹用于重复投递核对，超出证明范围明确要求 resync。未完成投影事务仍留存。 |
 | 实时统计 | `providerUsage` stateVersion=2；Step 结束后释放请求关联与用量纠正缓存，总量留存；已知费用计数增量维护，零费用与未知费用不混淆。旧 checkpoint 不匹配时重建。 |
 | 前端查询 | 保留现有 SQLite 查询协议。`flush` 不再主动全量重建冷历史缓存；实时数据来自 live model；打开会话的窗口从 Journal 按范围读取，冷缓存仍全量 inspect 后分页。SQLite 查询时按来源水位追赶，实时事件不强制触发索引。 |
-| 附件 | 保留 `artifacts-v2` 布局、归属和摘要校验；Desktop 与 Node 都在返回可靠引用前 fsync 正文、元数据和目录。已有 fork 复制/重写协议继续使用。 |
+| 附件 | 保留 `artifacts/` 布局、归属和摘要校验；Desktop 与 Node 都在返回可靠引用前 fsync 正文、元数据和目录。已有 fork 复制/重写协议继续使用。 |
 
 ### 历史读取契约
 
@@ -338,10 +338,12 @@ Q7 的出发点：模型 Context 由压缩控制，前端历史由 SQLite 查询
 
 #### 事实层与查询层
 
+以下相对路径都在主目录下（位置规则见[目录布局设计](core-directory-layout.md)）：
+
 ```text
-sessions-v2/<session-id>/journal.jsonl       <- 结构化会话事实，可读、可重放
-artifacts-v2/                              <- 被 Session 引用的正式正文与元数据
-runtime-v2/usage-read-model.sqlite           <- 派生查询索引，可删除、可重建
+sessions/<session-id>/journal.jsonl         <- 结构化会话事实，可读、可重放
+artifacts/                                  <- 被 Session 引用的正式正文与元数据
+cache/usage-read-model.sqlite               <- 派生查询索引，可删除、可重建
 ```
 
 Session Journal 继续负责 Agent Loop、恢复、上下文、轨迹详情和持久化语义。SQLite 保存用于查询的结构化字段、聚合结果、搜索文档和每个 Session 的同步水位。

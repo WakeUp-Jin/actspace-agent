@@ -54,3 +54,28 @@ it("installs into the user Skill directory, marks only those Skills removable an
     expect(after).toEqual(expect.arrayContaining(["root-skill", "project-skill"]));
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+it("scans the six sources in design order, tags the home directory as actspace-home and no longer reads <home>/.actspace/skills", async () => {
+  const root = await mkdtemp(join(tmpdir(), "renderer-skills-"));
+  const options = { workspaceRoot: join(root, "project"), dataRoot: join(root, "data"), homeDir: join(root, "home"), disabled: [] };
+  const skillFile = (id: string) => `---\nid: ${id}\nname: ${id}\ndescription: custom\n---\nbody`;
+  const put = async (dir: string, name: string) => { await mkdir(dir, { recursive: true }); await writeFile(join(dir, "SKILL.md"), skillFile(name)); };
+  try {
+    await put(join(options.workspaceRoot, ".actspace", "skills", "a"), "from-ws-actspace");
+    await put(join(options.workspaceRoot, ".agents", "skills", "b"), "from-ws-agents");
+    await put(join(options.workspaceRoot, ".claude", "skills", "c"), "from-ws-claude");
+    await put(join(options.dataRoot, "skills", "d"), "from-actspace-home");
+    await put(join(options.homeDir, ".agents", "skills", "e"), "from-agents-user");
+    await put(join(options.homeDir, ".claude", "skills", "f"), "from-claude-user");
+    await put(join(options.dataRoot, ".actspace", "skills", "g"), "from-old-nested-root");
+    const items = (await listFixedRendererSkills(options)).items.filter((item) => item.scope !== "official");
+    expect(items.map((item) => [item.id, item.source])).toEqual([
+      ["from-ws-actspace", ".actspace/skills"],
+      ["from-ws-agents", ".agents/skills"],
+      ["from-ws-claude", ".claude/skills"],
+      ["from-actspace-home", "actspace-home"],
+      ["from-agents-user", "agents-user"],
+      ["from-claude-user", "claude-user"],
+    ]);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

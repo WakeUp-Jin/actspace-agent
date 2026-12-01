@@ -50,12 +50,12 @@
 | [图片理解与生成](src/content/docs/images.md) | `docs/design-docs/tool-system/agent-image-inspection-tool.md`、`docs/design-docs/tool-system/agent-image-generation-tool.md`、`apps/desktop/src/renderer/components/settings/SettingsPage.tsx` |
 | [文件预览](src/content/docs/file-preview.md) | `docs/design-docs/frontend/front-右侧面板与文件渲染规范.md` |
 | [代码审阅与 Git 操作](src/content/docs/review.md) | `docs/design-docs/core-review-change-sources.md` |
-| [Skills](src/content/docs/skills.md) | `docs/design-docs/tool-system/agent-skill-loading.md` |
+| [Skills](src/content/docs/skills.md) | `docs/design-docs/tool-system/agent-skill-loading.md`、`docs/design-docs/core-directory-layout.md` |
 | [子 Agent 与 Explore](src/content/docs/subagents.md) | `packages/subagent/subagent/src/preset.ts`、`docs/design-docs/collaboration/agent-subagent-runtime.md` |
 | [英语辅助学习](src/content/docs/english-learning.md) | `docs/design-docs/agent-plugin-runtime/agent-english-learning.md` |
-| [设置与本地数据](src/content/docs/settings-and-data.md) | `apps/desktop/src/renderer/components/settings/SettingsNav.tsx`、`apps/desktop/src/renderer/components/settings/SettingsPage.tsx`、`README.md` |
+| [设置与本地数据](src/content/docs/settings-and-data.md) | `apps/desktop/src/renderer/components/settings/SettingsNav.tsx`、`apps/desktop/src/renderer/components/settings/SettingsPage.tsx`、`README.md`、`docs/design-docs/core-directory-layout.md` |
 | [常见问题](src/content/docs/troubleshooting.md) | `README.md`、`docs/design-docs/frontend/front-聊天输入框规范.md`、`docs/design-docs/frontend/front-workspace-git-worktree-context.md`、`docs/design-docs/model-context/agent-context-model-facts-and-composer.md` |
-| [命令行使用](src/content/docs/cli.md) | `README.md`、`apps/cli/src/args.ts`、`apps/cli/package.json` |
+| [命令行使用](src/content/docs/cli.md) | `README.md`、`apps/cli/src/args.ts`、`apps/cli/package.json`、`docs/design-docs/core-directory-layout.md` |
 | [一次 Agent 执行](src/content/docs/agent-turn.md) | `docs/ARCHITECTURE.md`、`docs/design-docs/agent-plugin-runtime/agent-task-run-lifecycle.md`、`packages/context/context-compaction/README.md` |
 | [开发与贡献](src/content/docs/contributing.md) | `AGENTS.md`、`docs/REPO_COLLAB_GUIDE.md`、`docs/ARCHITECTURE.md`、`package.json` |
 

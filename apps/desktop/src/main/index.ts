@@ -10,16 +10,17 @@ import { registerPythonRuntimeIpc } from "./python-runtime/python-runtime-ipc";
 import { PythonRuntimeService, resolveDesktopPythonRuntime } from "./python-runtime/python-runtime-service";
 import { registerDisabledEnglishLearningIpc } from "./plugins/optional-plugin-stubs";
 import { loadRuntimeModule } from "./runtime-v2/runtime-loader";
-import { app, BrowserWindow, globalShortcut, safeStorage, screen, session } from "electron";
+import { app, BrowserWindow, dialog, globalShortcut, safeStorage, screen, session } from "electron";
 import { presentQuickOpenWindow } from "./quick-open-window";
 import { appendFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { AppDataRoots } from "./app-paths";
 import { homedir } from "node:os";
-import { resolveActSpaceDataRoot } from "@actspace/shared";
+import { ActSpaceLegacyPathEnvError, homePath, resolveActSpaceDesktopDataRoot, resolveActSpaceHome, type ActSpaceDataRootPlatform } from "@actspace/shared";
 import { RUNTIME_FIXED_RENDERER_CHANNELS } from "@actspace/shared/runtime-v2";
 import type { RuntimeStreamEvent } from "@actspace/shared";
 import { resolveAppDataRoots } from "./app-paths";
+import { rotateLogIfOversized } from "./log-rotation";
 import { PendingApprovalRegistry } from "./approval-registry";
 import { BrowserBridgeService } from "./browser-bridge-service";
 import { resolveDesktopNonoPath } from "./sandbox-resources";
@@ -113,26 +114,52 @@ const electronSecretCrypto: SecretCrypto = {
   decrypt: async (cipher) => (await safeStorage.decryptStringAsync(cipher)).result,
 };
 
+function pathPlatform(): ActSpaceDataRootPlatform {
+  return process.platform === "darwin" || process.platform === "linux" || process.platform === "win32" ? process.platform : "other";
+}
+
+/** 在 ready 之前解析路径时出的错；到 `whenReady` 里再处理（旧环境变量要弹框，其余的照常进 `.catch`）。 */
+let pathConfigError: unknown;
+
+/**
+ * 桌面端目录（Electron userData）：只放这台电脑上桌面外壳自己的东西。主目录见 `ensureDataDirectories`。
+ * 必须在 `app` ready 之前设置，否则 Chromium 已经按默认路径初始化了缓存目录；所以在模块顶层调用。
+ * 解析出错（比如设了旧环境变量）时不设置任何路径，把错误留给 `whenReady`。
+ */
 function configureAppPaths(): void {
   app.setName(APP_DISPLAY_NAME);
-  app.setPath("userData", resolveActSpaceDataRoot({ env: process.env, platform: process.platform === "darwin" || process.platform === "linux" || process.platform === "win32" ? process.platform : "other", homeDir: homedir() }));
+  try {
+    const env = process.env, platform = pathPlatform(), homeDir = homedir();
+    // 主目录也在这里检查一遍：旧环境变量对两个目录的解析都会报错，先于任何 setPath。
+    resolveActSpaceHome({ env, platform, homeDir });
+    app.setPath("userData", resolveActSpaceDesktopDataRoot({ env, platform, homeDir }));
+  } catch (error) {
+    pathConfigError = error;
+  }
 }
+
+configureAppPaths();
 
 async function ensureDataDirectories(): Promise<AppDataRoots> {
   const roots = await resolveAppDataRoots({
-    dataRoot: app.getPath("userData"),
+    dataRoot: resolveActSpaceHome({ env: process.env, platform: pathPlatform(), homeDir: homedir() }),
+    desktopRoot: app.getPath("userData"),
     defaultWorkspaceRoot: join(app.getPath("documents"), "ActSpace", "default-workspace"),
     cwd: process.cwd(),
     env: process.env,
   });
+  // 主目录只有当前用户能进；已存在的目录不改权限。
+  await mkdir(roots.dataRoot, { recursive: true, mode: 0o700 });
   await Promise.all([
     mkdir(roots.sessionRoot, { recursive: true }),
     mkdir(roots.logRoot, { recursive: true }),
     mkdir(roots.tmpRoot, { recursive: true }),
-    mkdir(join(roots.dataRoot, "runtime-v2"), { recursive: true }),
+    mkdir(homePath(roots.dataRoot, "cache"), { recursive: true }),
   ]);
   startupLogPath = join(roots.logRoot, "desktop-v2.log");
-  await logMain("v2 data directories ready", { dataRoot: roots.dataRoot, sessionRoot: roots.sessionRoot });
+  // 第一次写日志之前：超过 5 MB 就滚动一次（改名失败不影响启动）。
+  await rotateLogIfOversized(startupLogPath);
+  await logMain("v2 data directories ready", { dataRoot: roots.dataRoot, desktopRoot: roots.desktopRoot, sessionRoot: roots.sessionRoot });
   return roots;
 }
 
@@ -205,7 +232,7 @@ async function bootRuntime(roots: AppDataRoots): Promise<void> {
     log: (message, details) => void logMain(message, details),
   }) : undefined;
   localUpdateService = new LocalUpdateService({
-    dataRoot: roots.dataRoot,
+    desktopRoot: roots.desktopRoot,
     appPath: app.getPath("exe"),
     isPackaged: app.isPackaged,
     onReadyToReplace: () => app.quit(),
@@ -279,7 +306,7 @@ async function bootRuntime(roots: AppDataRoots): Promise<void> {
   resourceMonitor = new ResourceMonitorController({
     settings: settingsService,
     getMainWindow,
-    dataRoot: roots.dataRoot,
+    desktopRoot: roots.desktopRoot,
     preloadPath: join(__dirname, "..", "preload", "index.bundle.js"),
     devServerUrl: DEV_SERVER_URL,
     distRoot: join(__dirname, "..", "..", "dist"),
@@ -289,10 +316,10 @@ async function bootRuntime(roots: AppDataRoots): Promise<void> {
     ? registerEnglishLearningIpc({ registry: runtimeRegistry, settings: settingsService, getMainWindow: getMainWindowOrNull })
     : registerDisabledEnglishLearningIpc({ getMainWindow: getMainWindowOrNull });
   disposePythonRuntimeIpc = registerPythonRuntimeIpc({ getMainWindow, service: pythonRuntimeService });
-  remoteHosts = new RemoteHostRegistry(roots.dataRoot);
+  remoteHosts = new RemoteHostRegistry(roots.desktopRoot);
   await remoteHosts.open();
   disposeRemoteHostIpc = registerRemoteHostIpc(remoteHosts, getMainWindowOrNull, async sessionId => { await remoteDesktop?.activate(sessionId); });
-  remoteDesktop = new RemoteDesktopAdapter(remoteHosts, getMainWindow, roots.dataRoot);
+  remoteDesktop = new RemoteDesktopAdapter(remoteHosts, getMainWindow, roots.desktopRoot);
   fixedRendererIpc = registerFixedRendererIpc({
     remote: remoteDesktop,
     registry: runtimeRegistry,
@@ -312,7 +339,13 @@ async function bootRuntime(roots: AppDataRoots): Promise<void> {
 }
 
 app.whenReady().then(async () => {
-  configureAppPaths();
+  if (pathConfigError !== undefined) {
+    // 设了旧环境变量：此时没有创建窗口、没有写任何数据目录，弹框后以 2 退出。
+    if (!(pathConfigError instanceof ActSpaceLegacyPathEnvError)) throw pathConfigError;
+    dialog.showErrorBox("ActSpace 无法启动", pathConfigError.message);
+    app.exit(2);
+    return;
+  }
   app.setAppUserModelId(APP_ID);
   installContentSecurityPolicy(session.defaultSession, buildContentSecurityPolicy({ devServerUrl: DEV_SERVER_URL }));
   const roots = await ensureDataDirectories();

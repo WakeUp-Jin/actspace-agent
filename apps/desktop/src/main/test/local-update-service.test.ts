@@ -47,7 +47,7 @@ async function makeInstalledApp(bundleName = "Actspace.app", executableName = "A
 
 function makeService(options: Partial<ConstructorParameters<typeof LocalUpdateService>[0]> = {}) {
   return new LocalUpdateService({
-    dataRoot: options.dataRoot ?? "",
+    desktopRoot: options.desktopRoot ?? "",
     appPath: options.appPath ?? "",
     isPackaged: options.isPackaged ?? true,
     platform: options.platform ?? "darwin",
@@ -77,7 +77,7 @@ describe("LocalUpdateService", () => {
   });
 
   it("reports missing source before update can start", async () => {
-    const svc = makeService({ dataRoot: await makeTempRoot("actspace-update-data-"), appPath: await makeInstalledApp() });
+    const svc = makeService({ desktopRoot: await makeTempRoot("actspace-update-desktop-"), appPath: await makeInstalledApp() });
     await svc.load();
 
     const state = await svc.getState();
@@ -88,11 +88,11 @@ describe("LocalUpdateService", () => {
   });
 
   it("validates source root and starts a detached helper", async () => {
-    const dataRoot = await makeTempRoot("actspace-update-data-");
+    const desktopRoot = await makeTempRoot("actspace-update-desktop-");
     const sourceRoot = await makeSourceRoot();
     const appExe = await makeInstalledApp();
     const spawnHelper = vi.fn((scriptPath: string) => ({ unref: vi.fn(), scriptPath }) as unknown as ChildProcess);
-    const svc = makeService({ dataRoot, appPath: appExe, spawnHelper });
+    const svc = makeService({ desktopRoot, appPath: appExe, spawnHelper });
     await svc.load();
 
     await svc.setSourceRoot(sourceRoot);
@@ -136,11 +136,11 @@ describe("LocalUpdateService", () => {
   });
 
   it("allows a copied Actspace app even when Electron reports isPackaged=false", async () => {
-    const dataRoot = await makeTempRoot("actspace-update-data-");
+    const desktopRoot = await makeTempRoot("actspace-update-desktop-");
     const sourceRoot = await makeSourceRoot();
     const appExe = await makeInstalledApp("actspace.app", "Electron");
     const spawnHelper = vi.fn((scriptPath: string) => ({ unref: vi.fn(), scriptPath }) as unknown as ChildProcess);
-    const svc = makeService({ dataRoot, appPath: appExe, isPackaged: false, spawnHelper });
+    const svc = makeService({ desktopRoot, appPath: appExe, isPackaged: false, spawnHelper });
     await svc.load();
 
     await svc.setSourceRoot(sourceRoot);
@@ -156,13 +156,13 @@ describe("LocalUpdateService", () => {
   });
 
   it("requests app quit only after helper reports it is ready to replace", async () => {
-    const dataRoot = await makeTempRoot("actspace-update-data-");
+    const desktopRoot = await makeTempRoot("actspace-update-desktop-");
     const sourceRoot = await makeSourceRoot();
     const appExe = await makeInstalledApp();
     const onReadyToReplace = vi.fn();
     const spawnHelper = vi.fn((_scriptPath: string) => {
       void writeFile(
-        join(dataRoot, "tmp", "local-update", "status.json"),
+        join(desktopRoot, "tmp", "local-update", "status.json"),
         JSON.stringify({
           phase: "ready_to_replace",
           message: "构建完成，准备退出并替换应用。",
@@ -174,7 +174,7 @@ describe("LocalUpdateService", () => {
       return { unref: vi.fn() } as unknown as ChildProcess;
     });
     const svc = makeService({
-      dataRoot,
+      desktopRoot,
       appPath: appExe,
       spawnHelper,
       onReadyToReplace,
@@ -192,13 +192,13 @@ describe("LocalUpdateService", () => {
   });
 
   it("dispose stops readiness polling without killing the detached helper", async () => {
-    const dataRoot = await makeTempRoot("actspace-update-data-");
+    const desktopRoot = await makeTempRoot("actspace-update-desktop-");
     const sourceRoot = await makeSourceRoot();
     const appExe = await makeInstalledApp();
     const onReadyToReplace = vi.fn();
     const helper = { unref: vi.fn(), kill: vi.fn() };
     const svc = makeService({
-      dataRoot,
+      desktopRoot,
       appPath: appExe,
       spawnHelper: vi.fn(() => helper as unknown as ChildProcess),
       onReadyToReplace,
@@ -212,7 +212,7 @@ describe("LocalUpdateService", () => {
     svc.dispose();
     await new Promise((resolve) => setTimeout(resolve, 30));
     await writeFile(
-      join(dataRoot, "tmp", "local-update", "status.json"),
+      join(desktopRoot, "tmp", "local-update", "status.json"),
       JSON.stringify({ phase: "ready_to_replace", message: "ready", updatedAt: "2026-05-31T16:00:01.000Z" }),
       "utf8",
     );
@@ -223,15 +223,15 @@ describe("LocalUpdateService", () => {
   });
 
   it("treats failed helper status as retryable instead of stuck running", async () => {
-    const dataRoot = await makeTempRoot("actspace-update-data-");
+    const desktopRoot = await makeTempRoot("actspace-update-desktop-");
     const sourceRoot = await makeSourceRoot();
     const appExe = await makeInstalledApp();
-    const svc = makeService({ dataRoot, appPath: appExe });
+    const svc = makeService({ desktopRoot, appPath: appExe });
     await svc.load();
     await svc.setSourceRoot(sourceRoot);
-    await mkdir(join(dataRoot, "tmp", "local-update"), { recursive: true });
+    await mkdir(join(desktopRoot, "tmp", "local-update"), { recursive: true });
     await writeFile(
-      join(dataRoot, "tmp", "local-update", "status.json"),
+      join(desktopRoot, "tmp", "local-update", "status.json"),
       JSON.stringify({
         phase: "failed",
         message: "未找到 pnpm，请确认 Homebrew 路径已加入环境。",
@@ -252,7 +252,7 @@ describe("LocalUpdateService", () => {
 
   it("rejects development mode because there is no installed app to replace", async () => {
     const svc = makeService({
-      dataRoot: await makeTempRoot("actspace-update-data-"),
+      desktopRoot: await makeTempRoot("actspace-update-desktop-"),
       appPath: "/tmp/electron",
       isPackaged: false,
     });
@@ -266,7 +266,7 @@ describe("LocalUpdateService", () => {
 
   it("rejects the Electron runtime inside node_modules", async () => {
     const svc = makeService({
-      dataRoot: await makeTempRoot("actspace-update-data-"),
+      desktopRoot: await makeTempRoot("actspace-update-desktop-"),
       appPath: "/repo/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron",
       isPackaged: false,
     });

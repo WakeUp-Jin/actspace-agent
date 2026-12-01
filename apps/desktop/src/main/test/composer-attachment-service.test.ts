@@ -111,7 +111,8 @@ describe("composer attachment service", () => {
       mimeType: "image/png",
       previewUrl: "data:image/png;base64,preview",
     });
-    expect(result.attachment.path).toContain(join(root, "composer-attachments"));
+    expect(result.attachment.path).toContain(join(root, "artifacts", "composer-attachments"));
+    expect(result.attachment.path).not.toContain(join(root, "tmp"));
     expect(await readFile(result.attachment.path!)).toEqual(Buffer.from(bytes));
     expect(loadPreview).toHaveBeenCalledWith(result.attachment.path);
   });

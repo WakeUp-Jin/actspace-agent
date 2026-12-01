@@ -36,7 +36,8 @@
     "@actspace/composition": "workspace:*",
     "@actspace/bundle": "workspace:*",
     "@actspace/cordis-adapter": "workspace:*",
-    "@actspace/session-persistence-jsonl": "workspace:*"
+    "@actspace/session-persistence-jsonl": "workspace:*",
+    "@actspace/shared": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "catalog:",

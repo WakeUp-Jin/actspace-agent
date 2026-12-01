@@ -103,7 +103,7 @@ describe("harness_inspect", () => {
     const t = await setup({ inspection: { ...inspection, customDisabled: true }, startup: () => ({ level: "builtin", skipped: [] }) });
     const clean: InspectRuntimeView = as(await t.edits.inspect({ query: "runtime" }), "runtime");
     expect(clean).toMatchObject({ appVersion: "9.9.9", level: "builtin", customDisabled: true, unapproved: null, pending: null, lastFallback: null, mainCommit: t.initial });
-    expect(clean.paths).toMatchObject({ home: t.home, repo: t.repo, docs: "/app/skills/actspace-docs", sources: SOURCES_ROOT, types: TYPES_ROOT });
+    expect(clean.paths).toMatchObject({ home: join(t.dataRoot, "harness"), repo: t.repo, docs: "/app/skills/actspace-docs", sources: SOURCES_ROOT, types: TYPES_ROOT });
     await writeFile(join(t.repo, "note.md"), "手改\n");
     await runGit(t.repo, ["add", "note.md"]);
     await runGit(t.repo, ["commit", "-m", "绕过流程"]);

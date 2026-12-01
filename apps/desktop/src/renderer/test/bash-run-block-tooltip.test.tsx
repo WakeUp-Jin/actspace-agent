@@ -54,16 +54,16 @@ describe("BashRunBlock tooltips", () => {
       createdAt: "2026-07-09T00:00:00.000Z",
       title: "Bash command",
       status: "success",
-      command: "\"/Users/wakeup-jin/Library/Application Support/actspace/browser-bridge/bin/abb\" doctor --json",
+      command: "\"/Users/me/.actspace/plugins/browser-bridge/bin/abb\" doctor --json",
       commandPreview:
-        "\"/Users/wakeup-jin/Library/Application Support/actspace/browser-bridge/bin/abb\" doctor",
+        "\"/Users/me/.actspace/plugins/browser-bridge/bin/abb\" doctor",
       exitCode: 0,
       sandboxed: true,
     });
 
     const summary = screen.getByText("Ran");
     const preview = screen.getByText(
-      "\"/Users/wakeup-jin/Library/Application Support/actspace/browser-bridge/bin/abb\" doctor",
+      "\"/Users/me/.actspace/plugins/browser-bridge/bin/abb\" doctor",
     );
     const trailing = screen.getByRole("button", { name: /Ran/ }).querySelector(".bash-run-trailing");
     const toggle = summary.closest("button");

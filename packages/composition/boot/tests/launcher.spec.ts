@@ -75,12 +75,12 @@ describe("state updates", () => {
 
   it("a corrupt approved.json is moved aside and startup goes on from an empty state that says why", async () => {
     const root = await dataRoot();
-    await mkdir(join(root, "harness-state"), { recursive: true });
+    await mkdir(join(root, "harness", "state"), { recursive: true });
     await writeFile(approvedStatePath(root), "{ not json", "utf8");
     expect(await prepareLaunch(root, { customDisabled: false })).toMatchObject({ level: "builtin" });
     const state = await readApprovedState(root);
     expect(state.fallbacks).toEqual([expect.objectContaining({ scope: "host", failure: { message: expect.stringMatching(/not valid JSON.*corrupt-/) } })]);
-    expect((await readdir(join(root, "harness-state"))).filter((name) => name.startsWith("approved.json.corrupt-"))).toHaveLength(1);
+    expect((await readdir(join(root, "harness", "state"))).filter((name) => name.startsWith("approved.json.corrupt-"))).toHaveLength(1);
   });
 
   it("clearTrying drops the mark without a record", async () => {

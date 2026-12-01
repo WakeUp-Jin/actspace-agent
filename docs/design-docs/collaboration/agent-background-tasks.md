@@ -31,14 +31,14 @@ Harness 侧                                   Host 侧
 
 | 项 | 规则 |
 |---|---|
-| 位置 | `sessions-v2/<sessionId>/bash-log/bash_<uuid>.log`；子智能体跑的 Bash 在子会话目录下。命令启动时分配的 `bash_<uuid>` 转后台后就是 `taskId` |
+| 位置 | `sessions/<sessionId>/bash-log/bash_<uuid>.log`；子智能体跑的 Bash 在子会话目录下。命令启动时分配的 `bash_<uuid>` 转后台后就是 `taskId` |
 | 谁写 | ActSpace 进程从 stdout / stderr 追加写，单文件 5MB 上限，目录 `0700`、文件 `0600` |
 | 读取 | 这个文件名格式的日志读取免审批；`bash-log` 目录本身不放行（判定在 `session-transcript` 的 `isBashLogReadPath`） |
 | 前台命令 | 在 `blockMs` 内结束（含失败和被用户取消，只要产生了工具结果），结果生成后立即删日志（超过 8000 字的完整输出先复制成会话 artifact） |
 | 转后台 | 日志保留，跟会话走，应用退出也不删；退出时进程被杀，重开后任务 `lost`，日志仍可读 |
 | 单会话上限 | `bash-log/` 合计超过 50MB 时，从最早**已结束**的后台日志开始删，运行中的不删；每次新建日志和后台任务结束时检查。写 `background/task` `prune`（`taskId`、`prunedAt`、`reason: "session-cap"`），`task_output` 与 transcript 标注 `log pruned` |
 
-沙箱里命令的 `TMPDIR` 仍在系统临时目录 `<tmpRoot>/bash-v2/<进程随机目录>/`。Harness 卸载只删这个目录；崩溃残留的、不属于当前进程且超过 1 天的目录在下次启动时清掉。
+沙箱里命令的 `TMPDIR` 在 Runtime 的临时根（`<dataRoot>/tmp/`）下的 `bash/<进程随机目录>/`。Harness 卸载只删这个目录；崩溃残留的、不属于当前进程且超过 1 天的目录在下次启动时清掉。
 
 转后台的 `bash` 结果带 `actspace.context.trace`（描述 `Background Bash log: <intent 或命令的前 80 个字符>`），日志因此进入上下文的活跃路径（与子智能体 transcript 同一机制）；前台命令的日志会被删，不登记。每个会话同时运行的后台 Bash 最多 5 个，超出返回 `BASH_TASK_LIMIT`。子会话里的 Bash 不转后台。
 

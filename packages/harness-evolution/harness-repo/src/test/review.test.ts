@@ -15,9 +15,9 @@ afterEach(cleanTempDirs);
 const TIMING: ReviewTiming = { effective: "next-step", kernelPlugins: [], hostPlugins: [] };
 const COPY = "bundles/my-read/plugins/filesystem-read";
 
-async function mergeToMain(home: string, edit: EditRecord): Promise<void> {
-  await runGit(harnessPaths(home).repo, ["merge", "--squash", edit.branch]);
-  await runGit(harnessPaths(home).repo, ["commit", "-m", `合并 ${edit.name}`]);
+async function mergeToMain(dataRoot: string, edit: EditRecord): Promise<void> {
+  await runGit(harnessPaths(dataRoot).repo, ["merge", "--squash", edit.branch]);
+  await runGit(harnessPaths(dataRoot).repo, ["commit", "-m", `合并 ${edit.name}`]);
 }
 
 async function changeOneLine(worktree: string): Promise<void> {
@@ -30,14 +30,13 @@ async function changeOneLine(worktree: string): Promise<void> {
 describe("buildReview", () => {
   it("diffs a copied built-in plugin against the built-in source", async () => {
     const sourcesRoot = requireSources();
-    const home = await tempDir();
     const dataRoot = await tempDir("actspace-data-");
-    const started = await startEdit(home, dataRoot, { name: "my-read", purpose: "读文件多给一行", sessionId: "s", copy: ["filesystem-read"] }, { sourcesRoot, builtinManifests: BUILTIN_MANIFESTS });
-    const approved = (await headOf(harnessPaths(home).repo))!;
+    const started = await startEdit(dataRoot, { name: "my-read", purpose: "读文件多给一行", sessionId: "s", copy: ["filesystem-read"] }, { sourcesRoot, builtinManifests: BUILTIN_MANIFESTS });
+    const approved = (await headOf(harnessPaths(dataRoot).repo))!;
     await changeOneLine(started.record.worktree);
     await commitWorktree(started.record, "复制读文件并改一行");
 
-    const result = await buildReview({ home, edit: started.record, approvedCommit: approved, sourcesRoot, timing: TIMING });
+    const result = await buildReview({ dataRoot, edit: started.record, approvedCommit: approved, sourcesRoot, timing: TIMING });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     const { review } = result;
@@ -68,23 +67,22 @@ describe("buildReview", () => {
 
   it("describes a later change with modify and remove lines", async () => {
     const sourcesRoot = requireSources();
-    const home = await tempDir();
     const dataRoot = await tempDir("actspace-data-");
-    const first = await startEdit(home, dataRoot, { name: "my-read", purpose: "复制", sessionId: "s", copy: ["filesystem-read"] }, { sourcesRoot, builtinManifests: BUILTIN_MANIFESTS });
+    const first = await startEdit(dataRoot, { name: "my-read", purpose: "复制", sessionId: "s", copy: ["filesystem-read"] }, { sourcesRoot, builtinManifests: BUILTIN_MANIFESTS });
     await commitWorktree(first.record, "复制");
-    await mergeToMain(home, first.record);
-    const approved = (await headOf(harnessPaths(home).repo))!;
+    await mergeToMain(dataRoot, first.record);
+    const approved = (await headOf(harnessPaths(dataRoot).repo))!;
 
-    const second = await startEdit(home, dataRoot, { name: "tweak", purpose: "改一行并停用插件包", sessionId: "s" });
+    const second = await startEdit(dataRoot, { name: "tweak", purpose: "改一行并停用插件包", sessionId: "s" });
     await changeOneLine(second.record.worktree);
     await commitWorktree(second.record, "改一行");
-    const modified = await buildReview({ home, edit: second.record, approvedCommit: approved, sourcesRoot, timing: TIMING });
+    const modified = await buildReview({ dataRoot, edit: second.record, approvedCommit: approved, sourcesRoot, timing: TIMING });
     expect(modified.ok && modified.review.summary).toEqual(["修改插件 custom.my-read.filesystem-read", "修改工具 list_directory、present、read_file"]);
     expect(modified.ok && modified.review.changes).toEqual({ tools: { added: [], changed: ["list_directory", "present", "read_file"], removed: [] }, builtins: { replaced: [], disabled: [] } });
 
     await writeFile(join(second.record.worktree, "harness.yml"), "bundles: []\noverrides: []\n");
     await commitWorktree(second.record, "停用");
-    const disabled = await buildReview({ home, edit: second.record, approvedCommit: approved, sourcesRoot, timing: TIMING });
+    const disabled = await buildReview({ dataRoot, edit: second.record, approvedCommit: approved, sourcesRoot, timing: TIMING });
     expect(disabled.ok && disabled.review.summary).toEqual([
       "停用插件包 my-read",
       "恢复内置插件 filesystem-read",
@@ -94,10 +92,9 @@ describe("buildReview", () => {
   });
 
   it("reports an unreadable approved commit", async () => {
-    const home = await tempDir();
     const dataRoot = await tempDir("actspace-data-");
-    const edit = (await startEdit(home, dataRoot, { name: "x", purpose: "x", sessionId: "s" })).record;
-    const result = await buildReview({ home, edit, approvedCommit: "0000000000000000000000000000000000000000", sourcesRoot: requireSources(), timing: TIMING });
+    const edit = (await startEdit(dataRoot, { name: "x", purpose: "x", sessionId: "s" })).record;
+    const result = await buildReview({ dataRoot, edit, approvedCommit: "0000000000000000000000000000000000000000", sourcesRoot: requireSources(), timing: TIMING });
     expect(result.ok === false && result.message).toContain("已批准的提交 0000000000000000000000000000000000000000 读不出来");
   });
 });

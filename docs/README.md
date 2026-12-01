@@ -4,7 +4,7 @@
 
 | 任务 | 入口 |
 |---|---|
-| 仓库协作与维护 | [协作约定](REPO_COLLAB_GUIDE.md)（含编码行为纪律）、[编码规范](coding-standards/README.md)、[执行计划约定](PLANS_GUIDE.md)、[history 约定](HISTORY_GUIDE.md) |
+| 仓库协作与维护 | [协作约定](REPO_COLLAB_GUIDE.md)（含编码行为纪律）、[编码规范](coding-standards/README.md)、[执行计划约定](PLANS_GUIDE.md)、[编排执行模式](ORCHESTRATION_GUIDE.md)、[history 约定](HISTORY_GUIDE.md) |
 | 性能与内存 | [性能与内存约定](coding-standards/perf-memory-conventions.md)、[性能待办](exec-plans/perf-backlog.md)、[内存采样工具](tools/heap-monitor/README.md) |
 | 理解当前架构 | [架构总览](ARCHITECTURE.md)、[v2 总体架构](design-docs/agent-plugin-runtime/agent-target-overall-architecture.md)、[packages 地图](../packages/README.md) |
 | 做前端 | [前端规范入口](design-docs/frontend/README.md)：先读[新功能开发清单](design-docs/frontend/front-新功能开发清单.md)，再读[视觉 token](design-docs/frontend/front-视觉token规范.md)、[文案与状态表达](design-docs/frontend/front-文案与状态表达规范.md)、[组件与交互模式](design-docs/frontend/front-组件与交互模式规范.md)；验收见[前端验证](FRONTEND_VERIFICATION.md) |

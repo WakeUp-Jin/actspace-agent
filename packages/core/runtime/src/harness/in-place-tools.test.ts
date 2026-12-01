@@ -91,7 +91,7 @@ it("a plugin changed in place mid-turn adds and removes its tool from the next s
   await root.mount("subagent-host", ctx => { ctx.provide("actspace.host.subagents", runtime.subagents); ctx.provide("actspace.host.background-tasks", runtime.backgroundTasks); }, { provides: ["actspace.host.subagents", "actspace.host.background-tasks"] });
   await runtime.initialize(root.context);
   try {
-    selection = await probeSelection(directory, join(directory, "harness-artifacts"));
+    selection = await probeSelection(directory, join(directory, "harness", "artifacts"));
     await sessions.create("agent", undefined, "agent");
     await sessions.create("chat", undefined, "chat");
     const outcome = await runtime.runs.run("agent", { content: "Probe", model: "test" });

@@ -1,6 +1,5 @@
 /** settings 的默认值：没有 settings 文件或文件不能用时的内存结构，部分字段从 env 读取。 */
-import { DEFAULT_SPEECH_SETTINGS } from "@actspace/shared";
-import { join } from "node:path";
+import { DEFAULT_SPEECH_SETTINGS, homePath } from "@actspace/shared";
 import {
   BUILTIN_MODEL_LIST,
   DEFAULT_IMAGE_GENERATION_BASE_URL,
@@ -17,7 +16,6 @@ import {
   LLM_MAX_TOKENS_DEFAULT,
   LLM_TEMPERATURE_DEFAULT,
   MAIN_AGENT_PROMPT_FILE,
-  PROMPTS_DIR,
 } from "./constants";
 import { normalizeImageGenerationBaseUrl, normalizeImageGenerationModel } from "./sanitize";
 import type { PersistedSettingsV3, ReadSettingsResult, SettingsV4Metadata } from "./types";
@@ -157,5 +155,5 @@ export function blockingSettings(dataRoot: string, message: string): ReadSetting
 }
 
 export function defaultSystemPromptPath(dataRoot: string): string {
-  return join(dataRoot, PROMPTS_DIR, MAIN_AGENT_PROMPT_FILE);
+  return homePath(dataRoot, "prompts", MAIN_AGENT_PROMPT_FILE);
 }

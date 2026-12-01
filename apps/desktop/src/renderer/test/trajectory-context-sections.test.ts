@@ -67,3 +67,13 @@ it('maps spawn, send_message and external subagent calls to delegation rows', ()
     { parentCallId: 'c3', agentId: null, kindLabel: 'Codex', description: 'Review', continuation: false },
   ]);
 });
+
+it('names every rule file: project-chain files by their path, the shared global file by ~/.agents', () => {
+  const rules = [
+    { id: 'host/shared-user-instructions', owner: 'actspace.context-rules', order: 21, content: 'shared' },
+    { id: 'host/project-instructions/packages/app/CLAUDE.md', owner: 'actspace.context-rules', order: 22, content: 'claude' },
+    { id: 'host/project-instructions/AGENTS.local.md', owner: 'actspace.context-rules', order: 23, content: 'local', provenance: { path: '/repo/AGENTS.local.md' } },
+  ];
+  const view = buildTrajectorySnapshot(snapshot([prompt('r1', [base, ...rules]), context('r1')]));
+  expect(view.records.filter(row => row.kind === 'context').map(row => row.contextPresentation?.title)).toEqual(['规则（~/.agents/AGENTS.md）', '规则（packages/app/CLAUDE.md）', '/repo/AGENTS.local.md']);
+});

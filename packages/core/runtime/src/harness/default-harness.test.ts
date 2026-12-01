@@ -226,7 +226,7 @@ it("executes the default Loop from its fixed closure with Harness-owned policies
       }) });
       ctx.provide('actspace.host-readable-files', { add() {}, has: () => false, remove() {} });
     }`);
-    const alternative = await publishPluginArtifact({ sourceRoot, artifactRoot: join(directory, "harness-artifacts"), files: ["loop.js"], plugin: { ...manifest, pluginId: pluginId("alternative-loop"), behaviors: [{ ...behavior, module: "./loop.js" }], contributions: { services: [...behavior.provides ?? []], events: [], contributions: [] }, codecs: [] } });
+    const alternative = await publishPluginArtifact({ sourceRoot, artifactRoot: join(directory, "harness", "artifacts"), files: ["loop.js"], plugin: { ...manifest, pluginId: pluginId("alternative-loop"), behaviors: [{ ...behavior, module: "./loop.js" }], contributions: { services: [...behavior.provides ?? []], events: [], contributions: [] }, codecs: [] } });
     const oldParent = await harnesses.acquire("main");
     try {
       const candidate = await harnesses.prepare({ harnessId: "main", expectedRevision: current.revision, baseExecutionDigest: current.executionDigest, artifactIds: [alternative.artifactId], patch: { id: "alternative", provenance: "test", operations: [{ id: "replace-loop", kind: "replace", target: "agent-factory", artifactId: alternative.artifactId, manifestEntryId: "agent-factory" }] } });

@@ -65,7 +65,7 @@
 ## 新建工作树
 
 - 延迟创建：选择只改变待执行上下文；用户首次发送后、Agent turn 启动前才创建，避免浏览菜单留下未使用 worktree。renderer 把新建页的 `runLocation` / `branch` 经 `sessions.create` 交给主进程：先准备真实 Git 目录，再以该 cwd 建立 Session，最后提交 Task；已有 worktree 会话禁止变更执行根。
-- 命名：任务标识 8 位数字（如 `92803054`）；分支 `actspace/92803054`；目录 `<userData>/worktrees/92803054/<repository-name>`；分支或目录冲突时重新生成标识，不覆盖现有路径或分支；不要求用户填写分支名。`actspace/` 明示来源，不照搬其它产品命名空间。
+- 命名：任务标识 8 位数字（如 `92803054`）；分支 `actspace/92803054`；目录 `<主目录>/worktrees/92803054/<repository-name>`；分支或目录冲突时重新生成标识，不覆盖现有路径或分支；不要求用户填写分支名。`actspace/` 明示来源，不照搬其它产品命名空间。
 - 原目录的未提交修改、untracked 文件、`.env` 与依赖目录不会进入新 worktree，选择新建工作树后菜单或发送前提示应简短说明；不提供勾选式迁移。
 - 失败：用户输入保留，Composer 不进入已发送状态；错误显示在执行上下文行或 Composer 附近，`role="alert"`，含原因和恢复动作（重试、换 base branch、切回本机）。首轮准备失败且 user event 尚未持久化时恢复原输入和附件；同 Turn 的 user event 已持久化时从 Session 恢复真实记录，避免重复回填。创建一半校验失败时只清理本次明确创建且尚未承载用户内容的目标，不得删除既有目录、分支或其它 worktree；失败不能启动 Agent，也不能把不完整 worktree 写成 execution root。
 - 生命周期：worktree 不自动删除，也不因归档或删除 Session 自动 `git worktree remove`；后续管理能力必须先设计脏 worktree、未推送 commit、分支占用的处理。

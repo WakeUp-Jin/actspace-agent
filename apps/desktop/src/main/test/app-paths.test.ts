@@ -14,7 +14,8 @@ describe("resolveRepoRoot", () => {
   it("walks up to the actspace repo root in development", async () => {
     const repoRoot = "/Users/me/projects/actspace-agent";
     const result = await resolveRepoRoot({
-      dataRoot: "/Users/me/Library/Application Support/ActSpace",
+      dataRoot: "/Users/me/.actspace",
+      desktopRoot: "/Users/me/Library/Application Support/ActSpace",
       defaultWorkspaceRoot: "/Users/me/Downloads",
       cwd: join(repoRoot, "apps", "desktop"),
       env: {},
@@ -28,7 +29,8 @@ describe("resolveRepoRoot", () => {
 
   it("returns null when an installed app starts outside the repo", async () => {
     const result = await resolveRepoRoot({
-      dataRoot: "/Users/me/Library/Application Support/ActSpace",
+      dataRoot: "/Users/me/.actspace",
+      desktopRoot: "/Users/me/Library/Application Support/ActSpace",
       defaultWorkspaceRoot: "/Users/me/Downloads",
       cwd: "/",
       env: {},
@@ -40,10 +42,14 @@ describe("resolveRepoRoot", () => {
 });
 
 describe("resolveAppDataRoots", () => {
+  const dataRoot = "/Users/me/.actspace";
+  const desktopRoot = "/Users/me/Library/Application Support/ActSpace";
+
   it("keeps development logs in the repo logs directory", async () => {
     const repoRoot = "/Users/me/projects/actspace-agent";
     const roots = await resolveAppDataRoots({
-      dataRoot: "/Users/me/Library/Application Support/ActSpace",
+      dataRoot,
+      desktopRoot,
       defaultWorkspaceRoot: "/Users/me/Downloads",
       cwd: join(repoRoot, "apps", "desktop"),
       env: {},
@@ -56,35 +62,44 @@ describe("resolveAppDataRoots", () => {
     expect(roots.workspaceRoot).toBe(repoRoot);
   });
 
-  it("falls back to userData logs and Downloads workspace when no repo is found", async () => {
-    const dataRoot = "/Users/me/Library/Application Support/ActSpace";
+  it("puts product data under the home directory and keeps the desktop directory separate", async () => {
+    const roots = await resolveAppDataRoots({ dataRoot, desktopRoot, defaultWorkspaceRoot: "/Users/me/Downloads", cwd: "/", env: {}, readText: makePackageReader({}) });
+
+    expect(roots.dataRoot).toBe(dataRoot);
+    expect(roots.desktopRoot).toBe(desktopRoot);
+    expect(roots.sessionRoot).toBe(join(dataRoot, "sessions"));
+    expect(roots.tmpRoot).toBe(join(dataRoot, "tmp"));
+  });
+
+  it("falls back to desktop-directory logs and Downloads workspace when no repo is found", async () => {
     const downloads = "/Users/me/Downloads";
     const roots = await resolveAppDataRoots({
       dataRoot,
+      desktopRoot,
       defaultWorkspaceRoot: downloads,
       cwd: "/",
       env: {},
       readText: makePackageReader({}),
     });
 
-    expect(roots.logRoot).toBe(join(dataRoot, "logs"));
+    expect(roots.logRoot).toBe(join(desktopRoot, "logs"));
     expect(roots.workspaceRoot).toBe(downloads);
     expect(roots.logRoot).not.toBe("/logs");
     expect(roots.workspaceRoot).not.toBe("/");
   });
 
-  it("uses an explicit workspace root while still keeping installed logs in userData", async () => {
-    const dataRoot = "/Users/me/Library/Application Support/ActSpace";
+  it("uses an explicit workspace root while still keeping installed logs in the desktop directory", async () => {
     const workspaceRoot = "/Users/me/workspace";
     const roots = await resolveAppDataRoots({
       dataRoot,
+      desktopRoot,
       defaultWorkspaceRoot: "/Users/me/Downloads",
       cwd: "/",
       env: { ACTSPACE_WORKSPACE_ROOT: workspaceRoot },
       readText: makePackageReader({}),
     });
 
-    expect(roots.logRoot).toBe(join(dataRoot, "logs"));
+    expect(roots.logRoot).toBe(join(desktopRoot, "logs"));
     expect(roots.workspaceRoot).toBe(workspaceRoot);
   });
 });

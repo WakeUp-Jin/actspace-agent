@@ -6,16 +6,18 @@
 
 Desktop 启动必须初始化：
 
-- Desktop 与 CLI 默认共享平台目录 `<dataRoot>`（macOS 为 `~/Library/Application Support/ActSpace`）；`--data-dir` / `ACTSPACE_DATA_DIR` 可显式覆盖；
-- `<dataRoot>/sessions-v2/`：持久 Session 目录；
+- 主目录 `<dataRoot>`（默认 `~/.actspace/`；`ACTSPACE_HOME` 可显式覆盖，命令行另有 `--data-dir`，优先级更高）：Desktop 与 CLI 共用；旧变量 `ACTSPACE_DATA_DIR`、`ACTSPACE_HARNESS_HOME` 设置了会报错，不会悄悄换位置；
+- `<dataRoot>/sessions/`：持久 Session 目录；
+- `<dataRoot>/cache/`：可整个删掉、会自动重建的数据（用量数据库）；
 - `<dataRoot>/tmp/`：可再生的临时文件与工具输出；
-- 开发态仓库 `logs/` 或安装态 `<dataRoot>/logs/`：本地排障日志。
+- 桌面端目录（Electron `userData`，默认 `~/Library/Application Support/ActSpace/`，`ACTSPACE_DESKTOP_DATA_DIR` 覆盖）：只放窗口位置、本地更新、远程 Host 这类桌面外壳自己的状态；
+- 开发态仓库 `logs/` 或安装态桌面端目录的 `logs/`：本地排障日志。`desktop-v2.log` 启动时超过 5 MB 就滚动成 `.log.1`。
 
-应用数据目录和用户 workspace 必须分离。文件工具默认操作显式 workspace；Session、凭据、运行时诊断和临时产物不得隐式成为 workspace 内容。
+每个目录放什么见[目录布局设计](design-docs/core-directory-layout.md)。应用数据目录和用户 workspace 必须分离。文件工具默认操作显式 workspace；Session、凭据、运行时诊断和临时产物不得隐式成为 workspace 内容。
 
 ## Session Journal
 
-- 每个持久 Session 的唯一恢复事实源是 `sessions-v2/<sessionId>/journal.jsonl`。
+- 每个持久 Session 的唯一恢复事实源是 `sessions/<sessionId>/journal.jsonl`。
 - Journal 第一条记录是 Header，后续记录是 append-only Event Envelope。当前 schema、codec、repair、fork 和 compaction 语义以 [`agent-spec-session-format-v1.md`](design-docs/agent-plugin-runtime/agent-spec-session-format-v1.md) 为准。
 - Desktop 和 CLI persistent mode 必须通过各自 Profile Bundle 使用同一 Session service；CLI `run` 默认 ephemeral，只有 `--persist` 或 `--resume` 才写 Journal。
 - 同一 Session 同时只能有一个 writer lease。发现陈旧 lease、尾部撕裂或非法事件时必须进入明确的 repair / forensic 路径，不能静默覆盖原 Journal。
@@ -49,8 +51,8 @@ Desktop 启动必须初始化：
 ## 本地排障入口
 
 - `pnpm dev:log`：启动 Desktop，并把监督器、构建、Electron main 和 renderer 日志写入 `logs/dev-*.log`，同时更新 `logs/latest-dev.log`。
-- 安装态主进程日志：`<userData>/logs/main-startup.log`。
-- 本地更新 helper：`<userData>/tmp/local-update/status.json` 与 `update.log`。
+- 安装态主进程日志：桌面端目录的 `logs/desktop-v2.log`（超过 5 MB 滚动成 `.log.1`）。
+- 本地更新 helper：桌面端目录的 `tmp/local-update/status.json` 与 `update.log`。
 - `pnpm check:packages`：校验 workspace package、manifest、behavior、codec 和 lifecycle 边界。
 - `pnpm check:v2-legacy-removal -- --strict`：确认当前生产入口没有回连 v1 engine、旧 Session 或已退役能力。
 - `pnpm typecheck`、`pnpm test`、`pnpm build`：类型、行为与制品构建基线。
@@ -61,7 +63,7 @@ Desktop 启动必须初始化：
 自动化通过不能替代以下外部验收：
 
 - 真实 DeepSeek、Kimi 或 OpenRouter request / resume；
-- 真实 Electron reload、quit、flush 和 isolated `userData`；
+- 真实 Electron reload、quit、flush 和隔离的主目录与桌面端目录（`ACTSPACE_HOME`、`ACTSPACE_DESKTOP_DATA_DIR`）；
 - Chrome Extension、Native Messaging 与 Browser Bridge；
 - macOS DMG、签名、公证和安装后启动；
 - 用户对固定 renderer 关键页面的人工验收。

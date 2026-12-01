@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { PluginManifest } from "@actspace/cordis-adapter";
+import { homePath } from "@actspace/shared";
 import type { EditFailure, EditRecord } from "./contracts.js";
 import { assertCopyable, copyBuiltin } from "./copy-builtin.js";
 import { isGitCommandError, runGit } from "./git.js";
@@ -51,7 +52,7 @@ export function editBranch(name: string): string {
 }
 
 export function editsDir(dataRoot: string): string {
-  return join(dataRoot, "harness-state", "edits");
+  return homePath(dataRoot, "harnessState", "edits");
 }
 
 export function assertEditName(name: string): void {
@@ -62,13 +63,13 @@ export function assertEditName(name: string): void {
 
 /**
  * Starts (or resumes) an edit: branch `edit/<name>` and worktree `worktrees/<name>/` based on the
- * current `main`, plus `EditRecord` under `<dataRoot>/harness-state/edits/<name>.json`. Calling it
+ * current `main`, plus `EditRecord` under `<dataRoot>/harness/state/edits/<name>.json`. Calling it
  * again with the same name returns the existing record and only copies plugins not yet copied.
  */
-export function startEdit(home: string, dataRoot: string, input: StartEditInput, builtin?: BuiltinSources): Promise<StartEditResult> {
+export function startEdit(dataRoot: string, input: StartEditInput, builtin?: BuiltinSources): Promise<StartEditResult> {
   // Calls for the same edit run one after another so a repeated call never races the first.
   const key = `${dataRoot}\0${input.name}`;
-  const work = (editLocks.get(key) ?? Promise.resolve()).catch(() => {}).then(() => start(home, dataRoot, input, builtin));
+  const work = (editLocks.get(key) ?? Promise.resolve()).catch(() => {}).then(() => start(dataRoot, input, builtin));
   const tail = work.catch(() => {}).finally(() => { if (editLocks.get(key) === tail) editLocks.delete(key); });
   editLocks.set(key, tail);
   return work;
@@ -77,7 +78,7 @@ export function startEdit(home: string, dataRoot: string, input: StartEditInput,
 /** Per edit (data root + name), the tail of the calls queued for it; shared by every copy of this package. */
 const editLocks = processState("edit-locks", () => new Map<string, Promise<unknown>>());
 
-async function start(home: string, dataRoot: string, input: StartEditInput, builtin?: BuiltinSources): Promise<StartEditResult> {
+async function start(dataRoot: string, input: StartEditInput, builtin?: BuiltinSources): Promise<StartEditResult> {
   assertEditName(input.name);
   const bundle = input.bundle ?? input.name;
   const copy = input.copy ?? [];
@@ -85,8 +86,8 @@ async function start(home: string, dataRoot: string, input: StartEditInput, buil
     if (!builtin) throw new EditInputError("这次调用带了 copy，但 Host 没有提供内置插件源码的位置。");
     assertCopyable({ sourcesRoot: builtin.sourcesRoot, builtinManifests: builtin.builtinManifests, pluginIds: copy, bundle });
   }
-  const { repo } = await ensureRepo(home);
-  const paths = harnessPaths(home);
+  const { repo } = await ensureRepo(dataRoot);
+  const paths = harnessPaths(dataRoot);
   const worktree = join(paths.worktrees, input.name);
   const branch = editBranch(input.name);
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { foldSubagentTree, lastActivationModel, listedSubagents, runningSubagentCount } from "../subagent-projection";
 
-const spawned = (agentId: string, kind = "local", extra: Record<string, unknown> = {}) => ({ type: "subagent/spawned", data: { agentId, callId: `call-${agentId}`, kind, ...(kind === "local" ? { preset: "general" } : {}), description: `task ${agentId}`, transcriptPath: `/data/sessions-v2/${agentId}/transcript.md`, createdAt: "2026-11-03T10:00:00.000Z", ...extra } });
+const spawned = (agentId: string, kind = "local", extra: Record<string, unknown> = {}) => ({ type: "subagent/spawned", data: { agentId, callId: `call-${agentId}`, kind, ...(kind === "local" ? { preset: "general" } : {}), description: `task ${agentId}`, transcriptPath: `/data/sessions/${agentId}/transcript.md`, createdAt: "2026-11-03T10:00:00.000Z", ...extra } });
 const start = (agentId: string, activationId: string, extra: Record<string, unknown> = {}) => ({ type: "subagent/activation", data: { op: "start", agentId, activationId, trigger: "spawn", callId: `call-${agentId}`, background: true, startedAt: "2026-11-03T10:00:01.000Z", ...extra } });
 const settle = (agentId: string, activationId: string, status = "completed") => ({ type: "subagent/activation", data: { op: "settle", agentId, activationId, status, summary: "done", delivery: "notified", endedAt: "2026-11-03T10:05:00.000Z" } });
 

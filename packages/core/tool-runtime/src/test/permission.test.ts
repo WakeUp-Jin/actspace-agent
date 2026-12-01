@@ -41,10 +41,10 @@ describe("permission engine", () => {
   });
 
   it("lets Host-readable paths skip the workspace scope only for reads", () => {
-    const readable = (path: string) => path === "/data/sessions-v2/s1/transcript.md";
-    expect(evaluateGlobalBoundary("default", "/workspace", [file("/data/sessions-v2/s1/transcript.md")], readable)).toEqual({ kind: "pass" });
-    expect(evaluateGlobalBoundary("default", "/workspace", [file("/data/sessions-v2/s1/journal.jsonl")], readable)).toMatchObject({ kind: "ask" });
-    expect(evaluateGlobalBoundary("default", "/workspace", [file("/data/sessions-v2/s1/transcript.md", "write")], readable)).toMatchObject({ kind: "ask" });
+    const readable = (path: string) => path === "/data/sessions/s1/transcript.md";
+    expect(evaluateGlobalBoundary("default", "/workspace", [file("/data/sessions/s1/transcript.md")], readable)).toEqual({ kind: "pass" });
+    expect(evaluateGlobalBoundary("default", "/workspace", [file("/data/sessions/s1/journal.jsonl")], readable)).toMatchObject({ kind: "ask" });
+    expect(evaluateGlobalBoundary("default", "/workspace", [file("/data/sessions/s1/transcript.md", "write")], readable)).toMatchObject({ kind: "ask" });
   });
 
   it("keeps sensitive files once-only and protected resources denied in every mode", () => {

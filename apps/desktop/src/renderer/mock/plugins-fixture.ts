@@ -87,7 +87,7 @@ function mockPluginSettings(id: string, settings: SettingsV4Snapshot["settings"]
 export function mockPythonRuntimeStatus(): PythonRuntimeStatus {
   return {
     runtime: { version: "3.12.16", root: "/Applications/ActSpace.app/Contents/Resources/app/runtime/python", corePackages: ["openpyxl", "xlsxwriter", "python-docx", "python-pptx", "lxml", "pillow", "pypdf", "pdfplumber", "pypdfium2"] },
-    extension: { packages: ["numpy", "pandas", "markitdown"], state: "missing", localWheelsDirectory: "/Users/me/Library/Application Support/ActSpace/runtime/python-ext/wheels" },
+    extension: { packages: ["numpy", "pandas", "markitdown"], state: "missing", localWheelsDirectory: "/Users/me/.actspace/runtime/python-ext/wheels" },
   };
 }
 

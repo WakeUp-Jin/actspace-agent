@@ -31,12 +31,12 @@ const temps = [];
 export async function makeTemp(prefix) { const dir = await mkdtemp(join(tmpdir(), prefix)); temps.push(dir); return dir; }
 export async function cleanTemps() { await Promise.all(temps.splice(0).map(dir => rm(dir, { recursive: true, force: true }))); }
 
-/** A data root, a harness home and a workspace of their own, plus the cleanup list of this fixture's processes. */
+/** A data root (the Harness repository lives under it) and a workspace of their own, plus the cleanup list of this fixture's processes. */
 export async function makeFixture(name) {
   const root = await makeTemp(`actspace-plugin-edit-${name}-`);
-  const dataRoot = join(root, 'data'), home = join(root, 'harness-home'), workspace = join(root, 'workspace');
-  await Promise.all([mkdir(dataRoot, { recursive: true }), mkdir(home, { recursive: true }), mkdir(workspace, { recursive: true })]);
-  const fixture = { name, root, dataRoot, home, workspace, closers: [], hosts: [], extra: {} };
+  const dataRoot = join(root, 'data'), workspace = join(root, 'workspace');
+  await Promise.all([mkdir(dataRoot, { recursive: true }), mkdir(workspace, { recursive: true })]);
+  const fixture = { name, root, dataRoot, workspace, closers: [], hosts: [], extra: {} };
   fixture.close = async () => { for (const close of fixture.closers.splice(0).reverse()) await close().catch(() => undefined); };
   return fixture;
 }
@@ -103,12 +103,12 @@ async function freePort() {
 }
 
 /**
- * Starts `actspace host serve` on the fixture (a fresh process every call, same data root and harness home) against the
+ * Starts `actspace host serve` on the fixture (a fresh process every call, same data root) against the
  * provider. `options.customPluginsDisabled` sets the Host's master switch. Returns what a test needs to drive it.
  */
 export async function startHost(fixture, provider, options = {}) {
   const config = join(fixture.root, 'host.json'), port = await freePort();
-  const env = { ...process.env, HOST_FIXTURE_KEY: 'fixture-only', ACTSPACE_HARNESS_HOME: fixture.home };
+  const env = { ...process.env, HOST_FIXTURE_KEY: 'fixture-only' };
   await writeFile(config, JSON.stringify({
     schemaVersion: 1, dataRoot: fixture.dataRoot, listen: { address: '127.0.0.1', port }, allowedOrigins: [], workspaces: [{ id: 'main', name: 'Fixture', path: fixture.workspace }],
     providers: [{ id: 'fixture', type: 'openai-completions', baseUrl: `http://127.0.0.1:${provider.port}/v1`, keyEnv: 'HOST_FIXTURE_KEY', models: ['fixture'] }], defaultModel: 'fixture/fixture',
@@ -206,5 +206,5 @@ export const effectiveOf = text => /effective: (\S+)/.exec(text)?.[1];
 export const commitOf = text => /提交：(\S+)/.exec(text)?.[1];
 
 export async function readJson(path) { return JSON.parse(await readFile(path, 'utf8')); }
-export const approvedState = fixture => readJson(join(fixture.dataRoot, 'harness-state', 'approved.json'));
+export const approvedState = fixture => readJson(join(fixture.dataRoot, 'harness', 'state', 'approved.json'));
 export { exec, cli };

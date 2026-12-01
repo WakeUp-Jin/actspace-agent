@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { constants } from "node:fs";
 import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { toolChildEnv } from "@actspace/shared";
+import { desktopPath, toolChildEnv } from "@actspace/shared";
 import type {
   LocalUpdateErrorCode,
   LocalUpdateProgress,
@@ -16,7 +16,8 @@ type LocalUpdateConfig = {
 };
 
 export type LocalUpdateServiceOptions = {
-  dataRoot: string;
+  /** 桌面端目录（Electron userData）。 */
+  desktopRoot: string;
   appPath: string;
   isPackaged: boolean;
   platform?: NodeJS.Platform;
@@ -27,12 +28,11 @@ export type LocalUpdateServiceOptions = {
   readinessPollMs?: number;
 };
 
-const CONFIG_FILE = "local-update.json";
 const UPDATE_DIR = "local-update";
 const RELEASE_SCRIPT = "scripts/release-package.sh";
 
 export class LocalUpdateService {
-  private readonly dataRoot: string;
+  private readonly desktopRoot: string;
   private readonly appPathInput: string;
   private readonly isPackaged: boolean;
   private readonly platform: NodeJS.Platform;
@@ -48,7 +48,7 @@ export class LocalUpdateService {
   private replacementQuitRequested = false;
 
   constructor(options: LocalUpdateServiceOptions) {
-    this.dataRoot = options.dataRoot;
+    this.desktopRoot = options.desktopRoot;
     this.appPathInput = options.appPath;
     this.isPackaged = options.isPackaged;
     this.platform = options.platform ?? process.platform;
@@ -71,7 +71,7 @@ export class LocalUpdateService {
 
   async setSourceRoot(sourceRoot: string): Promise<LocalUpdateState> {
     this.sourceRoot = sourceRoot;
-    await mkdir(this.dataRoot, { recursive: true });
+    await mkdir(this.desktopRoot, { recursive: true });
     await writeJson(this.configPath, { sourceRoot });
     return this.getState();
   }
@@ -249,11 +249,11 @@ export class LocalUpdateService {
   }
 
   private get configPath(): string {
-    return join(this.dataRoot, CONFIG_FILE);
+    return desktopPath(this.desktopRoot, "localUpdateConfig");
   }
 
   private get updateRoot(): string {
-    return join(this.dataRoot, "tmp", UPDATE_DIR);
+    return desktopPath(this.desktopRoot, "tmp", UPDATE_DIR);
   }
 
   private get logPath(): string {

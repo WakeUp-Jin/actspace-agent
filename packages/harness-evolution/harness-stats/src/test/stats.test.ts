@@ -12,7 +12,7 @@ async function tempRoot(): Promise<string> { const root = await mkdtemp(join(tmp
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))); });
 
 async function readLines(root: string, file = "2026-11.jsonl"): Promise<HarnessStatsFileLine[]> {
-  const text = await readFile(join(root, "harness-stats", file), "utf8");
+  const text = await readFile(join(root, "harness", "stats", file), "utf8");
   expect(text.endsWith("\n")).toBe(true);
   return text.trimEnd().split("\n").map(line => JSON.parse(line));
 }
@@ -91,7 +91,7 @@ describe("sink", () => {
     const runtime = (hour: string): HarnessRuntimeStatLine => ({ v: 1, t: "runtime", hour, revision: "main@1", kind: "listener", plugin: "p", name: "e", method: "", provider: null, calls: 1, errors: 0, totalMs: 1, histogram: new Array(16).fill(0) });
     const failed = await sink.append([runtime("2026-10-31T23:00:00.000Z"), runtime("2026-11-01T00:00:00.000Z")]);
     expect(failed).toEqual([]);
-    expect((await readdir(join(root, "harness-stats"))).sort()).toEqual(["2026-10.jsonl", "2026-11.jsonl"]);
+    expect((await readdir(join(root, "harness", "stats"))).sort()).toEqual(["2026-10.jsonl", "2026-11.jsonl"]);
     expect(await readLines(root, "2026-10.jsonl")).toHaveLength(1);
     expect(await readLines(root)).toHaveLength(1);
   });
@@ -104,7 +104,7 @@ describe("sink", () => {
       appendFile: async (path, data) => { if (broken) throw new Error("disk full"); await writeFile(path, data, { flag: "a" }); },
     } });
     // The directory is created by the fake mkdir no-op, so create it ourselves for the real writes.
-    await mkdir(join(root, "harness-stats"), { recursive: true });
+    await mkdir(join(root, "harness", "stats"), { recursive: true });
     const line: HarnessStatsFileLine = { v: 1, t: "runtime", hour: "2026-11-01T09:00:00.000Z", revision: "main@1", kind: "service", plugin: "p", name: "n", method: "m", provider: null, calls: 1, errors: 0, totalMs: 1, histogram: new Array(16).fill(0) };
     expect(await sink.append([line])).toEqual([line]);
     expect(sink.writeFailures).toBe(1);

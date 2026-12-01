@@ -2,6 +2,7 @@ import { mkdtemp, mkdir, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { canonicalPath, resolvePolicy, sandboxTemplate, templateCapabilities } from "../policy.js";
+import { homePath } from "@actspace/shared";
 import type { SandboxRequest } from "../types.js";
 
 const home = "/Users/agent";
@@ -105,5 +106,39 @@ describe("sandbox policy", () => {
     await symlink(join(root, "real"), join(root, "link"));
     const real = await canonicalPath(join(root, "real"));
     expect(await canonicalPath(join(root, "link", "missing", "file"))).toBe(join(real, "missing", "file"));
+  });
+
+  describe("secrets file", () => {
+    const dataRoot = "/Users/agent/.actspace";
+    const secretsPath = homePath(dataRoot, "secrets");
+
+    it.each(["tool", "evaluation"] as const)("%s: denies reading the secrets file under the Host's dataRoot", async (purpose) => {
+      const selected = sandboxTemplate(purpose, { homeDir: home, platform: "darwin", secretsPath })!;
+      expect(selected.denyRead).toContain(secretsPath);
+      const resolved = await resolvePolicy(request({ purpose, filesystem: { readWrite: ["/work"] }, ...purpose === "evaluation" ? { network: { mode: "allowlist", domains: ["api.example.com"] } } : {} }), selected);
+      if (!resolved.ok) throw new Error(resolved.reasons.join());
+      expect(resolved.policy.filesystem.denyRead).toContain(secretsPath);
+    });
+
+    it("follows a custom dataRoot instead of the user's home", async () => {
+      const custom = homePath("/srv/actspace-data", "secrets");
+      const selected = sandboxTemplate("tool", { homeDir: home, platform: "darwin", secretsPath: custom })!;
+      const resolved = await resolvePolicy(request(), selected);
+      if (!resolved.ok) throw new Error(resolved.reasons.join());
+      expect(resolved.policy.filesystem.denyRead).toContain("/srv/actspace-data/secrets.json");
+      expect(resolved.policy.filesystem.denyRead).not.toContain(secretsPath);
+    });
+
+    it("rejects a writable root that contains the secrets file", async () => {
+      const selected = sandboxTemplate("tool", { homeDir: home, platform: "darwin", secretsPath })!;
+      for (const root of [dataRoot, "/Users/agent", secretsPath]) {
+        const resolved = await resolvePolicy(request({ filesystem: { readWrite: [root, "/scratch"] } }), selected);
+        expect(resolved).toEqual({ ok: false, reasons: expect.arrayContaining([`Writable path ${root} overlaps denied read path ${secretsPath}.`]) });
+      }
+    });
+
+    it("leaves the template unchanged when the Host gives no secrets path", () => {
+      expect(sandboxTemplate("tool", { homeDir: home, platform: "darwin" })!.denyRead.some(path => path.endsWith("secrets.json"))).toBe(false);
+    });
   });
 });

@@ -34,7 +34,7 @@ export function ContextEntryList({ category, grandTotal }: { category: ContextCa
   const sources = category.key === "tools" ? countSources(category.entries) : [];
 
   const matched = category.entries
-    .filter((entry) => (source === null || entry.source === source) && (!needle || `${entry.title} ${entry.source ?? ""}`.toLowerCase().includes(needle)))
+    .filter((entry) => (source === null || entry.source === source) && (!needle || `${entry.path ?? entry.title} ${entry.source ?? ""}`.toLowerCase().includes(needle)))
     .sort(sort === "size" ? (a, b) => b.estimatedTokens - a.estimatedTokens : (a, b) => a.title.localeCompare(b.title));
   const removed = category.removed.filter((entry) => source === null && (!needle || removedTitle(entry).toLowerCase().includes(needle)));
   const rows: (CategoryEntry | RemovedEntry)[] = [...matched, ...removed];
@@ -92,7 +92,7 @@ function EntryRow({ entry, category, grandTotal, open, onToggle }: {
         <ChevronRight size={10} aria-hidden="true"
           className={cn("shrink-0 text-text-faint transition-transform duration-(--motion-fast)", open && "rotate-90")} />
         {entry.source ? <span className={cn(KIND_CHIP_CLASS, "font-mono")}>{entry.source}</span> : null}
-        <span className={ITEM_TITLE_CLASS} title={entry.title}>{entry.title}</span>
+        <EntryTitle entry={entry} />
         {entry.isNew
           ? <DeltaBadge tone="new">新增</DeltaBadge>
           : entry.tokenDelta !== 0 ? <DeltaBadge tone={entry.tokenDelta > 0 ? "up" : "down"}>{formatSignedTokens(entry.tokenDelta)}</DeltaBadge> : null}
@@ -118,6 +118,18 @@ function EntryRow({ entry, category, grandTotal, open, onToggle }: {
         </div>
       ) : null}
     </div>
+  );
+}
+
+/** 规则文件显示路径：放不下时先省略前面的目录，目录压完了文件名才省略；悬停提示是完整路径。其余分类不变。 */
+function EntryTitle({ entry }: { entry: CategoryEntry }) {
+  if (entry.path === undefined) return <span className={ITEM_TITLE_CLASS} title={entry.title}>{entry.title}</span>;
+  const cut = entry.path.lastIndexOf("/") + 1;
+  return (
+    <span className="flex min-w-0 flex-1 overflow-hidden text-act-xs text-text-main" title={entry.path}>
+      {cut > 0 ? <span className="min-w-0 truncate">{entry.path.slice(0, cut)}</span> : null}
+      <span className="max-w-full shrink-0 truncate">{entry.path.slice(cut)}</span>
+    </span>
   );
 }
 

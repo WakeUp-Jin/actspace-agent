@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { monitorEventLoopDelay } from "node:perf_hooks";
 import { app, BrowserWindow, nativeTheme, screen } from "electron";
 import { desktopBridgeContract as contract } from "@actspace/shared/desktop-bridge";
-import { RESOURCE_MONITOR_CHANNELS, type ResourceFloatLayout, type ResourceSampleNotice, type SettingsV4Snapshot, type SettingsV4UpdateInput } from "@actspace/shared";
+import { desktopPath, RESOURCE_MONITOR_CHANNELS, type ResourceFloatLayout, type ResourceSampleNotice, type SettingsV4Snapshot, type SettingsV4UpdateInput } from "@actspace/shared";
 import { createIpcRegistrar, type IpcRegistrar } from "../ipc/registry";
 import { attachNavigationGuards, createAppUrlMatcher } from "../window-security";
 import { FLOAT_HEIGHT_COLLAPSED, FLOAT_WIDTH_COLLAPSED, FLOAT_WIDTH_EXPANDED, readFloatWindowState, resolveFloatPosition, writeFloatWindowState } from "./float-bounds";
@@ -25,7 +25,8 @@ export interface ResourceMonitorSettings {
 export interface ResourceMonitorOptions {
   readonly settings: ResourceMonitorSettings;
   readonly getMainWindow: () => BrowserWindow | undefined;
-  readonly dataRoot: string;
+  /** 桌面端目录（Electron userData）。 */
+  readonly desktopRoot: string;
   readonly preloadPath: string;
   readonly devServerUrl: string | undefined;
   /** 打包后的 `dist` 目录；悬浮窗页面在 `dist/monitor/index.html`（来自 `apps/desktop/public/monitor/`）。 */
@@ -74,7 +75,7 @@ export class ResourceMonitorController {
   private disposed = false;
 
   constructor(private readonly options: ResourceMonitorOptions) {
-    this.floatStatePath = join(options.dataRoot, "resource-monitor-window.json");
+    this.floatStatePath = desktopPath(options.desktopRoot, "resourceMonitorWindow");
     this.collector = new ResourceCollector({
       getAppMetrics: () => app.getAppMetrics(),
       createHistogram: resolution => monitorEventLoopDelay({ resolution }),

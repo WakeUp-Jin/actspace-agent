@@ -158,7 +158,7 @@ Composer 是整页的操作中心，一套可复用的输入系统，有两种 s
 | 「图片与文件」本机 Chat（`dialogs.selectFiles`） | png、jpg、jpeg、webp、gif + txt、md、markdown、json、csv；不支持 PDF、DOC、DOCX |
 | 「图片与文件」远端 | 任意文件（Host 端读取） |
 | 「图片与文件」本机 Agent / Plan，文档解析可用（`dialogs.selectFiles({ documents: true })`） | png、jpg、jpeg、webp、gif + pdf、doc、docx、ppt、pptx；文档由 `read_document` 读取 |
-| 剪贴板粘贴 | PNG、JPEG、WebP；main 校验签名后写入应用 `tmpRoot/composer-attachments`，单张最大 20MB |
+| 剪贴板粘贴 | PNG、JPEG、WebP；main 校验签名后写入 `<主目录>/artifacts/composer-attachments/`（不在 `tmp/`，因为会话里记的是绝对路径，`tmp/` 可以整个删掉；发送后附件字节已复制进会话的 artifact 库，只有排队中、未发送的消息依赖这个文件），单张最大 20MB |
 | 拖放 | 图片按 MIME 与扩展名（含 bmp、svg、heic、heif）判为图片，其余为文件 |
 
 - 点击「图片」立即关闭 `+` 面板再调起系统文件选择器；取消不产生附件、错误或空占位；重复路径去重。

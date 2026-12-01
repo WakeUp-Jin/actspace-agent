@@ -230,8 +230,8 @@ adapter 负责：
 当前持久化路径由 Host Artifact Store 统一分配：
 
 ```text
-<dataRoot>/artifacts-v2/<artifactId>
-<dataRoot>/artifacts-v2/<artifactId>.json
+<dataRoot>/artifacts/<artifactId>
+<dataRoot>/artifacts/<artifactId>.json
 ```
 
 约束：
@@ -420,7 +420,7 @@ run log 可以记录：
 4. 断开 Key，确认下一次调用返回配置错误且不请求 Provider。
 5. 修改为另一个可用的 OpenAI-compatible Base URL 和对应模型名称，确认请求切换且不需要重新显示旧 Key。
 6. 输入无效模型名称，确认返回可诊断错误且不修改工具 schema。
-7. 检查 `sessions-v2/<sessionId>/journal.jsonl`、run log、artifact metadata 和 settings 文件没有 Key、Authorization、Base64 或签名 URL；`settings.json` 只包含非敏感 Base URL 与模型名称。
+7. 检查 `sessions/<sessionId>/journal.jsonl`、run log、artifact metadata 和 settings 文件没有 Key、Authorization、Base64 或签名 URL；`settings.json` 只包含非敏感 Base URL 与模型名称。
 
 ## 17. 后续演进
 

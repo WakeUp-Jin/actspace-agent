@@ -16,17 +16,16 @@ async function write(root: string, file: string, content: string): Promise<void>
 }
 
 /** Merges an edit branch into main the simple way, standing in for `mergeEdit` (T2.11). */
-async function mergeToMain(home: string, edit: EditRecord): Promise<void> {
-  await runGit(harnessPaths(home).repo, ["merge", "--squash", edit.branch]);
-  await runGit(harnessPaths(home).repo, ["commit", "-m", `合并 ${edit.name}`]);
+async function mergeToMain(dataRoot: string, edit: EditRecord): Promise<void> {
+  await runGit(harnessPaths(dataRoot).repo, ["merge", "--squash", edit.branch]);
+  await runGit(harnessPaths(dataRoot).repo, ["commit", "-m", `合并 ${edit.name}`]);
 }
 
 async function twoEdits() {
-  const home = await tempDir();
   const dataRoot = await tempDir("actspace-data-");
-  const a = (await startEdit(home, dataRoot, { name: "edit-a", purpose: "a", sessionId: "s" })).record;
-  const b = (await startEdit(home, dataRoot, { name: "edit-b", purpose: "b", sessionId: "s" })).record;
-  return { home, a, b };
+  const a = (await startEdit(dataRoot, { name: "edit-a", purpose: "a", sessionId: "s" })).record;
+  const b = (await startEdit(dataRoot, { name: "edit-b", purpose: "b", sessionId: "s" })).record;
+  return { dataRoot, a, b };
 }
 
 describe("commitWorktree", () => {
@@ -37,11 +36,11 @@ describe("commitWorktree", () => {
   });
 
   it("commits changes to the branch and reuses the commit when nothing new is written", async () => {
-    const { home, a } = await twoEdits();
+    const { dataRoot, a } = await twoEdits();
     await write(a.worktree, "bundles/x/notes.txt", "hello\n");
     const first = await commitWorktree(a, "加 notes");
     expect(first).toMatchObject({ status: "committed", created: true });
-    expect(await headOf(harnessPaths(home).repo, a.branch)).toBe(first.status === "committed" ? first.commit : "");
+    expect(await headOf(harnessPaths(dataRoot).repo, a.branch)).toBe(first.status === "committed" ? first.commit : "");
     const second = await commitWorktree(a, "再提交一次");
     expect(second).toMatchObject({ status: "committed", created: false, commit: first.status === "committed" ? first.commit : "" });
   });
@@ -54,23 +53,23 @@ describe("syncWithMain", () => {
   });
 
   it("merges main into a parallel edit without conflicts", async () => {
-    const { home, a, b } = await twoEdits();
+    const { dataRoot, a, b } = await twoEdits();
     await write(a.worktree, "bundles/a/a.txt", "a\n");
     await commitWorktree(a, "a");
-    await mergeToMain(home, a);
+    await mergeToMain(dataRoot, a);
     await write(b.worktree, "bundles/b/b.txt", "b\n");
     await commitWorktree(b, "b");
     const result = await syncWithMain(b);
     expect(result.status).toBe("merged");
     expect(await readFile(join(b.worktree, "bundles/a/a.txt"), "utf8")).toBe("a\n");
-    expect(result.status !== "conflict" && result.base).toBe(await headOf(harnessPaths(home).repo));
+    expect(result.status !== "conflict" && result.base).toBe(await headOf(harnessPaths(dataRoot).repo));
   });
 
   it("returns the conflicting files and leaves markers when both edits change the same line", async () => {
-    const { home, a, b } = await twoEdits();
+    const { dataRoot, a, b } = await twoEdits();
     await write(a.worktree, "harness.yml", "bundles: [a]\noverrides: []\n");
     await commitWorktree(a, "a");
-    await mergeToMain(home, a);
+    await mergeToMain(dataRoot, a);
     await write(b.worktree, "harness.yml", "bundles: [b]\noverrides: []\n");
     await commitWorktree(b, "b");
     const result = await syncWithMain(b);

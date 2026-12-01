@@ -7,6 +7,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { homePath } from "@actspace/shared";
 import type { PythonRuntimeManifest, PythonWheel } from "./runtime-manifest.js";
 import { installWheel } from "./wheel.js";
 
@@ -22,7 +23,7 @@ export type ExtensionLayerProgress = {
 };
 
 export function extensionLayerRoot(dataRoot: string): string {
-  return join(dataRoot, "runtime", "python-ext");
+  return homePath(dataRoot, "pythonExtensions");
 }
 
 export function extensionLayerDirectory(dataRoot: string, digest: string): string {

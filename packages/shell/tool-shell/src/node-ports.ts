@@ -43,7 +43,7 @@ const SANDBOX_DENIAL_HINT = "The sandbox may have blocked this command: it ran i
 
 export type NodeBashToolPorts = Pick<ToolPorts, "bash" | "python"> & {
   readonly hasRunningBackgroundTask: (sessionId: string) => boolean;
-  /** Canonical `bash-v2/<process>/`: the sandbox `TMPDIR`, and the root of every Session's `scripts/<sessionId>/`. */
+  /** Canonical `bash/<process>/`: the sandbox `TMPDIR`, and the root of every Session's `scripts/<sessionId>/`. */
   readonly scratchRoot: string;
   readonly dispose: () => Promise<void>;
   readonly forceTerminate: () => void;
@@ -51,9 +51,9 @@ export type NodeBashToolPorts = Pick<ToolPorts, "bash" | "python"> & {
 
 type BashOptions = {
   readonly workspaceRoot: string;
-  /** Holds `bash-v2/<process>/`, the sandbox `TMPDIR`; removed when the Harness unloads. */
+  /** Holds `bash/<process>/`, the sandbox `TMPDIR`; removed when the Harness unloads. */
   readonly tmpRoot: string;
-  /** Holds `sessions-v2/<sessionId>/bash-log/`, the command logs. */
+  /** Holds `sessions/<sessionId>/bash-log/`, the command logs. */
   readonly dataRoot: string;
   readonly sandbox?: SandboxService;
   readonly background?: BackgroundTaskHost;
@@ -75,7 +75,7 @@ type BashOptions = {
  * Creating the ports also sweeps scratch directories a crashed process left behind.
  */
 export function createNodeBashToolPorts(options: BashOptions): NodeBashToolPorts {
-  const bashRoot = join(options.tmpRoot, "bash-v2");
+  const bashRoot = join(options.tmpRoot, "bash");
   // Created now and canonicalized, so the writable-roots registration and the sandbox name the same directory.
   const ownScratch = join(bashRoot, randomUUID());
   const scratchRoot = canonicalScratchRoot(ownScratch);

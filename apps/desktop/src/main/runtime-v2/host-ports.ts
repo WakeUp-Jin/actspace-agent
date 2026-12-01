@@ -1,5 +1,8 @@
 export type DesktopRuntimeRoots = {
+  /** 主目录（`~/.actspace`）：产品数据，Runtime 的 `dataRoot`。 */
   readonly dataRoot: string;
+  /** 桌面端目录（Electron `userData`）：只属于这台电脑上桌面外壳的东西。 */
+  readonly desktopRoot: string;
   readonly sessionRoot: string;
   readonly logRoot: string;
   readonly tmpRoot: string;

@@ -1580,6 +1580,9 @@ importers:
       '@actspace/session-persistence-jsonl':
         specifier: workspace:*
         version: link:../../session/session-persistence-jsonl
+      '@actspace/shared':
+        specifier: workspace:*
+        version: link:../../util/shared
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -1602,6 +1605,9 @@ importers:
       '@actspace/sandbox':
         specifier: workspace:*
         version: link:../../sandbox/sandbox
+      '@actspace/shared':
+        specifier: workspace:*
+        version: link:../../util/shared
     devDependencies:
       '@actspace/sandbox-nono':
         specifier: workspace:*
@@ -2085,6 +2091,9 @@ importers:
       '@actspace/session-storage':
         specifier: workspace:*
         version: link:../session-storage
+      '@actspace/shared':
+        specifier: workspace:*
+        version: link:../../util/shared
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -2188,6 +2197,10 @@ importers:
         version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@24.19.2)(jsdom@26.1.0)(vite@8.3.7(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
   packages/shell/python-runtime:
+    dependencies:
+      '@actspace/shared':
+        specifier: workspace:*
+        version: link:../../util/shared
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -2293,6 +2306,9 @@ importers:
       '@actspace/official-skills':
         specifier: workspace:*
         version: link:../official-skills
+      '@actspace/shared':
+        specifier: workspace:*
+        version: link:../../util/shared
     devDependencies:
       '@types/node':
         specifier: 'catalog:'

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { desktopPath } from "@actspace/shared";
 import { WebSocket } from "ws";
 import { HostClient, type HostSocket } from "@actspace/client/host";
 import { HOST_PROTOCOL } from "@actspace/shared/host-protocol";
@@ -16,14 +16,14 @@ export class RemoteHostRegistry {
   #closed = false;
   #writes: Promise<unknown> = Promise.resolve();
   #adds: Promise<unknown> = Promise.resolve();
-  constructor(private readonly root: string) { this.#credentials = new HostCredentials(join(root, "remote-host-credentials.json")); }
+  constructor(private readonly root: string) { this.#credentials = new HostCredentials(desktopPath(root, "remoteHostCredentials")); }
   list(): HostConnection[] { return [...this.#entries.values()].map(entry => structuredClone(entry.info)); }
   subscribe(listener: () => void) { this.#listeners.add(listener); return () => { this.#listeners.delete(listener); }; }
   subscribeEvents(listener: (hostId: string, event: HostEvent) => void) { this.#events.add(listener); return () => { this.#events.delete(listener); }; }
   #emit() { for (const listener of this.#listeners) { try { listener(); } catch { /* observer */ } } }
   async open(): Promise<void> {
     let saved: unknown;
-    try { saved = JSON.parse(await readFile(join(this.root, "remote-hosts.json"), "utf8")); }
+    try { saved = JSON.parse(await readFile(desktopPath(this.root, "remoteHosts"), "utf8")); }
     catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return; throw error; }
     if (!Array.isArray(saved)) throw new Error("Invalid Host registry");
     for (const item of saved) {
@@ -116,7 +116,7 @@ export class RemoteHostRegistry {
   #entry(id: string) { const entry = this.#entries.get(id); if (!entry) throw new Error("Host connection not found"); return entry; }
   #save(): Promise<void> {
     const snapshot = this.list().map(({ id, hostId, name, endpoint }) => ({ id, hostId, name, endpoint }));
-    const next = this.#writes.then(async () => { await mkdir(this.root, { recursive: true, mode: 0o700 }); const temporary = join(this.root, `remote-hosts.${randomUUID()}.tmp`); await writeFile(temporary, JSON.stringify(snapshot), { mode: 0o600, flag: "wx" }); await rename(temporary, join(this.root, "remote-hosts.json")); });
+    const next = this.#writes.then(async () => { await mkdir(this.root, { recursive: true, mode: 0o700 }); const target = desktopPath(this.root, "remoteHosts"); const temporary = `${target}.${randomUUID()}.tmp`; await writeFile(temporary, JSON.stringify(snapshot), { mode: 0o600, flag: "wx" }); await rename(temporary, target); });
     this.#writes = next.catch(() => undefined); return next;
   }
   async dispose(): Promise<void> {

@@ -3,13 +3,15 @@ import { accessSync, constants, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
+import { homePath } from "@actspace/shared";
 import type { HostProcess, HostProcessExit, HostProcessSpec, OutputChunk, SandboxHostPort } from "./types.js";
 
 /** Host side of the sandbox: spawning and process-group signals. Whether to sandbox is decided in the Harness. */
-export function createNodeSandboxHostPort(options: { readonly nonoPath?: string; readonly inherited?: boolean } = {}): SandboxHostPort {
+export function createNodeSandboxHostPort(options: { readonly nonoPath?: string; readonly inherited?: boolean; /** The Host's home directory; the secrets file under it becomes unreadable inside the sandbox. */ readonly dataRoot?: string } = {}): SandboxHostPort {
   return Object.freeze({
     platform: process.platform,
     homeDir: homedir(),
+    ...options.dataRoot === undefined ? {} : { secretsPath: homePath(options.dataRoot, "secrets") },
     resources: Object.freeze(options.nonoPath === undefined ? {} : { nonoPath: options.nonoPath }),
     ...options.inherited ? { inherited: true as const } : {},
     spawn: spawnHostProcess,

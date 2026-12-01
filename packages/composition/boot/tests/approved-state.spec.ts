@@ -50,7 +50,7 @@ describe("ApprovedState", () => {
     circular.self = circular;
     await expect(writeApprovedState(root, { schemaVersion: 1, approved: { ...selection, bundles: circular as Record<string, string> }, fallbacks: [] })).rejects.toThrow();
     expect(await readApprovedState(root)).toEqual({ schemaVersion: 1, approved: selection, fallbacks: [] });
-    expect((await readdir(join(root, "harness-state"))).filter((name) => name.endsWith(".tmp"))).toEqual([]);
+    expect((await readdir(join(root, "harness", "state"))).filter((name) => name.endsWith(".tmp"))).toEqual([]);
   });
 
   it("ignores a stray temporary file left by a process that died before rename", async () => {

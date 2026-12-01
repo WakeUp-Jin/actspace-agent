@@ -10,7 +10,7 @@ import { basename, dirname, isAbsolute, join } from "node:path";
 import { spawn, type ChildProcess } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { homedir } from "node:os";
-import { toolChildEnv } from "@actspace/shared";
+import { homePath, toolChildEnv } from "@actspace/shared";
 import type {
   BrowserBridgeActionResult,
   BrowserBridgeDoctorCheck,
@@ -124,7 +124,7 @@ export class BrowserBridgeService {
   }
 
   get pluginRoot(): string {
-    return join(this.dataRoot, "plugins", "browser-bridge");
+    return homePath(this.dataRoot, "plugins", "browser-bridge");
   }
 
   get binPath(): string {
@@ -132,7 +132,7 @@ export class BrowserBridgeService {
   }
 
   get skillDir(): string {
-    return join(this.dataRoot, "skills", BROWSER_BRIDGE_SKILL_NAME);
+    return homePath(this.dataRoot, "skills", BROWSER_BRIDGE_SKILL_NAME);
   }
 
   get skillPath(): string {

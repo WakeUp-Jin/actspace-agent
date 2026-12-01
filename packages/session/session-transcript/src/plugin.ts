@@ -34,7 +34,7 @@ const HEADER_READ_LIMIT = 1024 * 1024;
 const TITLE_EVENTS = new Set(["session/title-set", "session/title"]);
 
 /**
- * Keeps `sessions-v2/<id>/transcript.md` in step with the Journal (rewritten at
+ * Keeps `sessions/<id>/transcript.md` in step with the Journal (rewritten at
  * every Turn end, again when the title changes between Turns, and whenever
  * `refresh` is called) and tells main agents where those transcripts live.
  */

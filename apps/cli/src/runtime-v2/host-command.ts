@@ -1,8 +1,10 @@
 import { writeFile, readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
+import { assertNoLegacyPathEnv } from "@actspace/shared";
 import { startRemoteHost } from "./host";
 const dynamicImport = new Function("specifier", "return import(specifier)") as (specifier: string) => Promise<typeof import("@actspace/agent-host")>;
 export async function runHostCommand(argv: readonly string[]): Promise<number> {
+  assertNoLegacyPathEnv(process.env);
   const [command, ...args] = argv;
   if (!command || !["init", "check", "serve", "status", "pair", "devices", "revoke", "stop"].includes(command)) throw new Error("Usage: host init|check|serve|status|pair|devices|revoke|stop --config PATH [--device ID] [--force]");
   let configPath: string | undefined, deviceId: string | undefined, force = false, mock = false;

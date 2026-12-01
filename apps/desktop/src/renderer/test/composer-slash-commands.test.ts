@@ -12,7 +12,7 @@ import {
 function skill(input: Pick<SkillCatalogItem, "name" | "description" | "scope">): SkillCatalogItem {
   return {
     ...input,
-    source: input.scope === "project" ? ".agents" : "actspace-userData",
+    source: input.scope === "project" ? ".agents" : "actspace-home",
     location: `/skills/${input.name}/SKILL.md`,
     directory: `/skills/${input.name}`,
     status: "available",

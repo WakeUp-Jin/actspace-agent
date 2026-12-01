@@ -404,7 +404,7 @@ OpenRouter 连接成功后自动安装少量精选模型，覆盖：
 
 - 仅在 main 进程发起。
 - 使用 OpenRouter 自己的 API Key、Base URL 和代理。
-- 成功结果归一化后缓存到 `<userData>/providers/openrouter/models-cache.json`。
+- 成功结果归一化后缓存到 主目录的 `cache/` 下（可重建的数据放 `cache/`，见[目录布局设计](../core-directory-layout.md)）。
 - 缓存记录 `fetchedAt` 和来源 URL；默认 24 小时后视为 stale，但仍可离线浏览。
 - 用户可显式“重新加载”；失败时保留旧缓存并显示错误与重试入口。
 - 重新加载成功后，main 进程同步重建所有已安装 `provider-catalog` 模型的能力快照，确保 reasoning、effort、价格和上下文等易变元数据不要求用户删除再添加。
@@ -501,7 +501,7 @@ Composer 只展示 `listUsableModels("chat")`，不会因为远端 catalog 增�
 
 ## Settings 与持久化
 
-当前持久化结构为 `settings.json` `version: 4`；旧版本通过 SettingsService 迁移读取。非敏感配置继续落 `<userData>/settings.json`，通过幂等迁移进入逻辑 namespace：
+当前持久化结构为 `settings.json` `version: 4`；旧版本通过 SettingsService 迁移读取。非敏感配置继续落 `<主目录>/settings.json`，通过幂等迁移进入逻辑 namespace：
 
 ```text
 settings.json
@@ -519,7 +519,7 @@ settings.json
 
 敏感值：
 
-- Desktop Key 集中写入 main-only `<userData>/secrets.json` v2 明文文件，创建、原子替换和启动读取时都收紧为 `0600`。
+- Desktop Key 集中写入 main-only `<主目录>/secrets.json` v2 明文文件，创建、原子替换和启动读取时都收紧为 `0600`。
 - renderer 的 `AppSettings` 只收到 `hasApiKey`、连接状态和非敏感配置。
 - 明文 key 只在 main Host / v2 Runtime 创建 runtime config、连接测试和目录请求时短暂使用。
 

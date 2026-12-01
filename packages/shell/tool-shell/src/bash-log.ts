@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { homePath } from "@actspace/shared";
 
 /** Per-Session cap of `bash-log/`: older finished logs are deleted past it. */
 export const SESSION_BASH_LOG_CAP_BYTES = 50 * 1024 * 1024;
@@ -13,10 +14,10 @@ const LOG_FILE = /^(bash_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 
 export type BashLog = { readonly id: string; readonly path: string };
 
-/** `<dataRoot>/sessions-v2/<sessionId>/bash-log/`. */
+/** `<dataRoot>/sessions/<sessionId>/bash-log/`. */
 export function bashLogDirectory(dataRoot: string, sessionId: string): string {
   if (!SESSION_ID.test(sessionId) || sessionId === "." || sessionId === "..") throw new Error("Session id is not path-safe.");
-  return join(dataRoot, "sessions-v2", sessionId, BASH_LOG_DIRECTORY_NAME);
+  return homePath(dataRoot, "sessions", sessionId, BASH_LOG_DIRECTORY_NAME);
 }
 
 /**
@@ -72,7 +73,7 @@ export class SessionBashLogs {
   }
 }
 
-/** Process scratch directories under `<tmpRoot>/bash-v2/` left by a crash: older than `maxAgeMs` and not `keep`. */
+/** Process scratch directories under `<tmpRoot>/bash/` left by a crash: older than `maxAgeMs` and not `keep`. */
 export async function sweepStaleScratchDirectories(bashRoot: string, keep: string, options: { readonly now?: number; readonly maxAgeMs?: number } = {}): Promise<readonly string[]> {
   const now = options.now ?? Date.now();
   const maxAgeMs = options.maxAgeMs ?? 24 * 60 * 60 * 1000;

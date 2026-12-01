@@ -2,6 +2,25 @@
 
 这份记录只保留用户能够感知的新功能、改进和问题修复。实现细节、测试数据和内部重构继续记录在 `docs/histories/` 与设计文档中；这里不等同于正式版本号、Git tag 或远程发布通道。
 
+## 2026-12
+
+### 2026-12-01 — 数据统一放进 `~/.actspace/`，规则文件和 Skill 来源补齐，开发版默认不碰真实数据
+
+#### 新功能
+
+- 桌面端、命令行和本机 Host 的全部数据现在放在同一个主目录 `~/.actspace/`（所有平台相同）：设置、密钥、工作区列表、会话、附件、Agent 写的插件、全局规则和 Skill 都在里面。桌面端自己的目录（macOS 是 `~/Library/Application Support/ActSpace/`）只留窗口位置、本地更新配置、远程 Host 这类只属于这台电脑上桌面应用的文件，清空它不会丢会话、设置和密钥。换电脑只需要带走主目录。
+- 旧版本留在 `~/Library/Application Support/ActSpace/` 里的会话和设置不会自动搬到新位置，也不会被新版本读取或删除；需要保留时请手动复制到 `~/.actspace/` 里，目录名去掉了 `-v2`（`sessions-v2` 变 `sessions`，`artifacts-v2` 变 `artifacts`）。说明见官网文档「设置与本地数据」。
+- 用环境变量 `ACTSPACE_HOME` 可以改主目录位置，命令行的 `--data-dir` 优先级更高；`ACTSPACE_DESKTOP_DATA_DIR` 改桌面端目录。旧变量 `ACTSPACE_DATA_DIR`、`ACTSPACE_HARNESS_HOME` 不再支持，设置了会直接报错并提示改用 `ACTSPACE_HOME`，不会悄悄把数据写到别处。
+- 规则文件读两条链：全局规则是 `~/.actspace/AGENTS.md` 和 `~/.agents/AGENTS.md`；项目规则从工作区所在 Git 仓库的根目录读到工作区目录，每一层依次读 `AGENTS.md`、`CLAUDE.md`、`AGENTS.local.md`、`CLAUDE.local.md`。内容相同的文件只保留一份，每条链最多读 64 KB。右侧「上下文」面板里每个规则文件单独一项，标题是它的路径，展开能看到规则正文。
+- Skill 的来源顺序是：工作区的 `.actspace/skills`、`.agents/skills`、`.claude/skills`，然后是 `~/.actspace/skills`（设置里安装的 Skill 也放这里，扩展页的来源显示「主目录」）、`~/.agents/skills`、`~/.claude/skills`；同名时靠前的生效。
+
+#### 改进
+
+- 用 `pnpm dev` 从源码启动的开发版默认使用单独的 `~/.actspace-dev/` 和 `ActSpace Dev` 目录，第一次使用时从 `~/.actspace/` 复制设置、密钥和工作区列表，之后互不影响；启动时终端会打印这两个目录。想让开发版用真实数据，启动前自己设置 `ACTSPACE_HOME`。
+- Bash 工具的沙箱现在拒绝读取主目录里的 `secrets.json`，沙箱里运行的命令读不到模型和工具的密钥。沙箱关闭时文件权限（0600）挡不住 Agent 自己运行的命令，这一点没有变。
+- 桌面端主进程日志 `desktop-v2.log` 超过 5 MB 时，下次启动会滚动成 `desktop-v2.log.1`，日志最多占两份文件。
+- 输入框粘贴的图片改存在主目录的 `artifacts/composer-attachments/`，不再放在可以整个清掉的临时目录里。
+
 ## 2026-11
 
 ### 2026-11-21 — 误触发送后停止，原文回到输入框；修复应用长时间运行后发不出消息

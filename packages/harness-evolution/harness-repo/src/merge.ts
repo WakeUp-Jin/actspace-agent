@@ -95,8 +95,8 @@ export type MergeResult =
  * the branch and the record. The branch must already hold the final content (`commitWorktree`)
  * and be synced with `main` (`syncWithMain`); otherwise nothing is changed and `blocked` says why.
  */
-export async function mergeEdit(home: string, dataRoot: string, edit: Edit, input: MergeInput): Promise<MergeResult> {
-  const { repo } = harnessPaths(home);
+export async function mergeEdit(dataRoot: string, edit: Edit, input: MergeInput): Promise<MergeResult> {
+  const { repo } = harnessPaths(dataRoot);
   const dirty = (await runGit(repo, ["status", "--porcelain", "-z", "--untracked-files=all"])).stdout.split("\0").filter(Boolean);
   if (dirty.length > 0) {
     return blocked(`仓库的 main 检出目录有没提交的改动：${dirty.map((line) => line.slice(3)).join("、")}`, "这些改动不是经过修改流程写进去的。先看清内容：要保留就放进一次修改里，不要就删掉，再合并。", repo);
@@ -127,8 +127,8 @@ export type DiscardResult = { archiveRef: string; commit: string };
  * Keeps what the worktree held as `refs/archive/<name>-<UTC time>` (design 13 §2), then removes the
  * worktree, the branch and the record. Unfinished merges and conflict markers are archived as they are.
  */
-export async function discardEdit(home: string, dataRoot: string, edit: Edit, reason: string): Promise<DiscardResult> {
-  const { repo } = harnessPaths(home);
+export async function discardEdit(dataRoot: string, edit: Edit, reason: string): Promise<DiscardResult> {
+  const { repo } = harnessPaths(dataRoot);
   if (existsSync(edit.worktree)) {
     await runGit(edit.worktree, ["add", "-A"]);
     await runGit(edit.worktree, ["commit", "--allow-empty", "--no-verify", "-F", "-"], { input: `放弃 ${edit.name}: ${oneLine(reason)}\n\n目的: ${oneLine(edit.purpose)}\n会话: ${edit.sessionId}\n` });
@@ -146,8 +146,8 @@ export type ArchivedEdit = { ref: string; name: string; commit: string; date: st
 export type HarnessHistory = { commits: HistoryCommit[]; archived: ArchivedEdit[] };
 
 /** Recent commits on `main` (fields parsed when the message has the fixed format) and archived edits, newest first. */
-export async function history(home: string, limit = 20): Promise<HarnessHistory> {
-  const { repo } = harnessPaths(home);
+export async function history(dataRoot: string, limit = 20): Promise<HarnessHistory> {
+  const { repo } = harnessPaths(dataRoot);
   const log = (await runGit(repo, ["log", MAIN_BRANCH, `-n${limit}`, "--format=%H%x1f%cI%x1f%B%x1e"])).stdout;
   const commits = log.split("\x1e").map((item) => item.trim()).filter(Boolean).map((item): HistoryCommit => {
     const [commit = "", date = "", message = ""] = item.split("\x1f");

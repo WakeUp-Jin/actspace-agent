@@ -1,5 +1,5 @@
 // Plan T4.9: the plugin edit flow end to end. A real `actspace host serve` process, a scripted model behind an HTTP
-// endpoint, `ACTSPACE_HARNESS_HOME` in a temporary directory. The model calls the four tools (and the file tools) the
+// endpoint, a temporary data root. The model calls the four tools (and the file tools) the
 // way the Agent does; the user's approval is answered through the Host's `approvals.*` methods.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -45,7 +45,7 @@ async function withFixture(name, body) {
   } finally { await fixture.close(); }
 }
 
-const git = (fixture, ...args) => exec('git', ['-C', join(fixture.home, 'repo'), ...args]).then(result => result.stdout);
+const git = (fixture, ...args) => exec('git', ['-C', join(fixture.dataRoot, 'harness', 'repo'), ...args]).then(result => result.stdout);
 
 /** Steps that write `files` (`[relative path, content]`) into the worktree `plugin_edit_start`'s result (step `at`) names, with `write_file`. */
 const writeSteps = (at, files) => files.map(([rel, content]) => ({ results }) => call('write_file', { path: join(worktreeOf(results[at]), rel), content }));

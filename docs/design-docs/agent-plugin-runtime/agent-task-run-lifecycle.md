@@ -49,7 +49,7 @@ Host 重启不恢复旧 Loop 内存，也不自动重放工具。已领取记录
 
 执行预算从真正执行开始计时，审批等待区间只暂停一次；绝对 deadline 不暂停。开始前已过 deadline 的输入取消，不获取执行租约。主 Run 取消传到子 Run；当前内置子智能体只读且不允许审批，沿用 preset 的执行时限。
 
-执行器在进入 execute 后以 outcome 表达正常取消；抛出的异常即使发生于 AbortSignal 已触发之后，也不能被调度器改写为取消成功。ManagedRuns 的调用取消必须关联原 task/run；调用响应延迟时不得取会话当前 Run 作为取消目标。CLI ephemeral 仅保证不保存会话历史/任务 Journal，Host 独立保存 harness-artifacts 固定代码及 harness-state 选择记录；这两类数据不属于临时会话历史。
+执行器在进入 execute 后以 outcome 表达正常取消；抛出的异常即使发生于 AbortSignal 已触发之后，也不能被调度器改写为取消成功。ManagedRuns 的调用取消必须关联原 task/run；调用响应延迟时不得取会话当前 Run 作为取消目标。CLI ephemeral 仅保证不保存会话历史/任务 Journal，Host 独立保存 `harness/artifacts/` 固定代码及 `harness/state/` 选择记录；这两类数据不属于临时会话历史。
 
 ## P3 的选择边界
 

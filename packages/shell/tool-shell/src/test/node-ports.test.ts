@@ -208,7 +208,7 @@ describe("shell-tools ports", () => {
     expect(foreground).toMatchObject({ status: "completed" }); expect(JSON.stringify(foreground)).toContain("hello");
     const background = await invoke(ports.bash, { command: "printf ready; sleep 30", intent: "verify background", blockMs: 0 });
     const taskId = JSON.stringify(background).match(/bash_[0-9a-f-]+/)?.[0]; expect(taskId).toBeTruthy();
-    expect(background.detail).toEqual([{ label: "background-task", value: { taskId, status: "running" } }, { label: "environment", value: { sandboxed: false } }, { label: "actspace.context.trace", value: { kind: "trace", path: join(tmpRoot, "sessions-v2", "session", "bash-log", `${taskId}.log`), description: "Background Bash log: verify background" } }]);
+    expect(background.detail).toEqual([{ label: "background-task", value: { taskId, status: "running" } }, { label: "environment", value: { sandboxed: false } }, { label: "actspace.context.trace", value: { kind: "trace", path: join(tmpRoot, "sessions", "session", "bash-log", `${taskId}.log`), description: "Background Bash log: verify background" } }]);
     expect(ports.hasRunningBackgroundTask("session")).toBe(true);
     expect(ports.hasRunningBackgroundTask("other-session")).toBe(false);
     const source = lastHost.sources.get(taskId!)!;
@@ -291,7 +291,7 @@ describe("shell-tools ports", () => {
   it("deletes a foreground log once the result exists and keeps long output as an artifact", async () => {
     const root = await workspace(); const tmpRoot = await workspace(); const dataRoot = await workspace();
     const ports = createNodeToolPorts({ workspaceRoot: root, tmpRoot, dataRoot });
-    const logs = join(dataRoot, "sessions-v2", "session", "bash-log");
+    const logs = join(dataRoot, "sessions", "session", "bash-log");
     try {
       expect(await invoke(ports.bash, { command: "printf short", intent: "short", blockMs: 5_000 })).toMatchObject({ status: "completed" });
       expect(await invoke(ports.bash, { command: "printf nope; exit 4", intent: "failing", blockMs: 5_000 })).toMatchObject({ status: "failed" });
@@ -308,7 +308,7 @@ describe("shell-tools ports", () => {
     const ports = createNodeToolPorts({ workspaceRoot: root, tmpRoot });
     try {
       expect(ports.scratchRoot).toBe(await realpath(ports.scratchRoot));
-      expect(ports.scratchRoot.startsWith(join(await realpath(tmpRoot), "bash-v2"))).toBe(true);
+      expect(ports.scratchRoot.startsWith(join(await realpath(tmpRoot), "bash"))).toBe(true);
       const result = await invoke(ports.bash, { command: "printf '%s' \"$ACTSPACE_SCRATCH\"", intent: "scratch env", blockMs: 5_000 }, "session-a");
       const expected = join(ports.scratchRoot, "scripts", "session-a");
       expect(result.status).toBe("completed");
@@ -354,15 +354,15 @@ describe("shell-tools ports", () => {
     const ports = createNodeToolPorts({ workspaceRoot: root, tmpRoot, dataRoot });
     const background = await invoke(ports.bash, { command: "printf ready; sleep 30", intent: "keep log", blockMs: 0 }, "child-session");
     const taskId = JSON.stringify(background).match(/bash_[0-9a-f-]+/)![0];
-    const logPath = join(dataRoot, "sessions-v2", "child-session", "bash-log", `${taskId}.log`);
+    const logPath = join(dataRoot, "sessions", "child-session", "bash-log", `${taskId}.log`);
     expect(JSON.stringify(background.modelOutput)).toContain(`output_path: ${logPath}`);
     expect(background.detail).toContainEqual({ label: "actspace.context.trace", value: { kind: "trace", path: logPath, description: "Background Bash log: keep log" } });
     expect(lastHost.sources.get(taskId)!.bash).toMatchObject({ outputPath: logPath });
     await vi.waitFor(async () => expect(await readFile(logPath, "utf8")).toBe("ready"));
-    const [scratch] = await readdir(join(tmpRoot, "bash-v2"));
+    const [scratch] = await readdir(join(tmpRoot, "bash"));
     await ports.dispose();
     expect(await readFile(logPath, "utf8")).toBe("ready");
-    expect(existsSync(join(tmpRoot, "bash-v2", scratch))).toBe(false);
+    expect(existsSync(join(tmpRoot, "bash", scratch))).toBe(false);
   });
 
   it("allows five running background tasks per Session", async () => {
@@ -376,7 +376,7 @@ describe("shell-tools ports", () => {
 
   it("prunes the oldest finished logs past the Session cap, never a running one, and reports each to the Host", async () => {
     const root = await workspace(); const tmpRoot = await workspace(); const dataRoot = await workspace();
-    const logs = join(dataRoot, "sessions-v2", "session", "bash-log");
+    const logs = join(dataRoot, "sessions", "session", "bash-log");
     await mkdir(logs, { recursive: true });
     const old = (n: number) => `bash_0000000${n}-0000-4000-8000-000000000000`;
     // Two finished logs from an earlier process, the older one first; 600 bytes each against a 1000 byte cap.
@@ -423,7 +423,7 @@ describe("shell-tools ports", () => {
 
   it("sweeps scratch directories older than a day that belong to no live process", async () => {
     const root = await workspace(); const tmpRoot = await workspace();
-    const stale = join(tmpRoot, "bash-v2", "stale"); const fresh = join(tmpRoot, "bash-v2", "fresh");
+    const stale = join(tmpRoot, "bash", "stale"); const fresh = join(tmpRoot, "bash", "fresh");
     await mkdir(stale, { recursive: true }); await mkdir(fresh, { recursive: true });
     const old = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000); await utimes(stale, old, old);
     const ports = createNodeToolPorts({ workspaceRoot: root, tmpRoot });

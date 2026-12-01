@@ -42,7 +42,7 @@ describe("Session Journal", () => {
 
   it("validates subagent spawned facts", () => {
     const journal = new SessionJournal({ registry: createCoreCodecRegistry(), now: () => "2026-11-03T12:00:00.000Z" });
-    const spawned = { agentId: "child-1", callId: "call-1", kind: "local", preset: "general", description: "review auth", transcriptPath: "/data/sessions-v2/child-1/transcript.md", createdAt: "2026-11-03T12:00:00.000Z" };
+    const spawned = { agentId: "child-1", callId: "call-1", kind: "local", preset: "general", description: "review auth", transcriptPath: "/data/sessions/child-1/transcript.md", createdAt: "2026-11-03T12:00:00.000Z" };
     journal.append(candidate("subagent/spawned", spawned));
     journal.append(candidate("subagent/spawned", { ...omit(spawned, "preset"), agentId: "child-2", kind: "fork", inheritedThroughSeq: 12 }));
     journal.append(candidate("subagent/spawned", { ...omit(spawned, "preset"), agentId: "child-3", kind: "codex" }));

@@ -8,6 +8,9 @@
   "references": [
     {
       "path": "./../official-skills/tsconfig.build.json"
+    },
+    {
+      "path": "./../../util/shared/tsconfig.build.json"
     }
   ]
 }

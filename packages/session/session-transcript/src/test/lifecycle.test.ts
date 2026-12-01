@@ -29,8 +29,8 @@ async function setup(sessions: Record<string, Fixture>, options: { withJournal?:
   directories.push(dataRoot);
   for (const [id, fixture] of Object.entries(sessions)) {
     if (options.withJournal && !options.withJournal.includes(id)) continue;
-    await mkdir(join(dataRoot, "sessions-v2", id), { recursive: true });
-    await writeFile(join(dataRoot, "sessions-v2", id, "journal.jsonl"), `${JSON.stringify(fixture.header)}\n`);
+    await mkdir(join(dataRoot, "sessions", id), { recursive: true });
+    await writeFile(join(dataRoot, "sessions", id, "journal.jsonl"), `${JSON.stringify(fixture.header)}\n`);
   }
   const root = await createCordisRoot();
   const extensions = new PromptExtensionRegistry();
@@ -75,7 +75,7 @@ describe("session transcript plugin", () => {
       const written: unknown[] = [];
       const write = (value: unknown) => { written.push(value); };
       await sources("s-main")[0].get({ request: { sessionId: "s-main" }, status: { plugins: { "actspace.loop": { mode: "agent" } } } } as never, write as never);
-      expect(JSON.stringify(written)).toContain(join(dataRoot, "sessions-v2"));
+      expect(JSON.stringify(written)).toContain(join(dataRoot, "sessions"));
       written.length = 0;
       await sources("s-main")[0].get({ request: { sessionId: "s-main" }, status: { plugins: { "actspace.loop": { mode: "chat" } } } } as never, write as never);
       expect(written).toEqual([]);
@@ -101,8 +101,8 @@ describe("session transcript plugin", () => {
     try {
       await service.render("s-main");
       expect(await readFile(transcriptPath(dataRoot, "s-main"), "utf8")).not.toContain("Side chat opened here");
-      await mkdir(join(dataRoot, "sessions-v2", "s-side"), { recursive: true });
-      await writeFile(join(dataRoot, "sessions-v2", "s-side", "journal.jsonl"), `${JSON.stringify(sessions["s-side"].header)}\n`);
+      await mkdir(join(dataRoot, "sessions", "s-side"), { recursive: true });
+      await writeFile(join(dataRoot, "sessions", "s-side", "journal.jsonl"), `${JSON.stringify(sessions["s-side"].header)}\n`);
       emitNotification(root.context, "session/created", { sessionId: "s-side" });
       await vi.waitFor(async () => expect(await readFile(transcriptPath(dataRoot, "s-main"), "utf8")).toContain("> Side chat opened here → session s-side"));
     } finally { await root.dispose(); }
@@ -197,12 +197,12 @@ describe("session transcript plugin", () => {
 describe("transcript read paths", () => {
   it("accepts only transcript files directly under the sessions root", () => {
     const dataRoot = "/data/actspace";
-    expect(isSessionTranscriptReadPath(dataRoot, "/data/actspace/sessions-v2/abc-123/transcript.md")).toBe(true);
+    expect(isSessionTranscriptReadPath(dataRoot, "/data/actspace/sessions/abc-123/transcript.md")).toBe(true);
     // Searching the root would also reach Journals, so it keeps the approval.
-    expect(isSessionTranscriptReadPath(dataRoot, "/data/actspace/sessions-v2")).toBe(false);
-    expect(isSessionTranscriptReadPath(dataRoot, "/data/actspace/sessions-v2/abc-123/journal.jsonl")).toBe(false);
-    expect(isSessionTranscriptReadPath(dataRoot, "/data/actspace/sessions-v2/abc-123")).toBe(false);
-    expect(isSessionTranscriptReadPath(dataRoot, "/data/actspace/sessions-v2/abc/nested/transcript.md")).toBe(false);
+    expect(isSessionTranscriptReadPath(dataRoot, "/data/actspace/sessions")).toBe(false);
+    expect(isSessionTranscriptReadPath(dataRoot, "/data/actspace/sessions/abc-123/journal.jsonl")).toBe(false);
+    expect(isSessionTranscriptReadPath(dataRoot, "/data/actspace/sessions/abc-123")).toBe(false);
+    expect(isSessionTranscriptReadPath(dataRoot, "/data/actspace/sessions/abc/nested/transcript.md")).toBe(false);
     expect(isSessionTranscriptReadPath(dataRoot, "/data/actspace/secrets.json")).toBe(false);
     expect(isSessionTranscriptReadPath(dataRoot, "/data/actspace/transcript.md")).toBe(false);
     expect(() => transcriptPath(dataRoot, "../escape")).toThrow();
@@ -210,15 +210,15 @@ describe("transcript read paths", () => {
 
   it("accepts only bash_<uuid>.log files inside a Session's bash-log directory", () => {
     const dataRoot = "/data/actspace";
-    const log = "/data/actspace/sessions-v2/abc-123/bash-log/bash_1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed.log";
+    const log = "/data/actspace/sessions/abc-123/bash-log/bash_1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed.log";
     expect(isBashLogReadPath(dataRoot, log)).toBe(true);
-    expect(isBashLogReadPath(dataRoot, "/data/actspace/sessions-v2/abc-123/bash-log")).toBe(false);
-    expect(isBashLogReadPath(dataRoot, "/data/actspace/sessions-v2/abc-123/bash-log/notes.log")).toBe(false);
-    expect(isBashLogReadPath(dataRoot, "/data/actspace/sessions-v2/abc-123/bash-log/bash_1.log")).toBe(false);
-    expect(isBashLogReadPath(dataRoot, "/data/actspace/sessions-v2/abc-123/journal.jsonl")).toBe(false);
-    expect(isBashLogReadPath(dataRoot, "/data/actspace/sessions-v2/abc-123/bash_1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed.log")).toBe(false);
-    expect(isBashLogReadPath(dataRoot, "/data/actspace/sessions-v2/abc-123/x/bash-log/bash_1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed.log")).toBe(false);
-    expect(isBashLogReadPath(dataRoot, "/elsewhere/sessions-v2/abc-123/bash-log/bash_1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed.log")).toBe(false);
-    expect(isBashLogReadPath(dataRoot, "/data/actspace/sessions-v2/abc-123/bash-log/../bash-log/bash_1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed.log")).toBe(true);
+    expect(isBashLogReadPath(dataRoot, "/data/actspace/sessions/abc-123/bash-log")).toBe(false);
+    expect(isBashLogReadPath(dataRoot, "/data/actspace/sessions/abc-123/bash-log/notes.log")).toBe(false);
+    expect(isBashLogReadPath(dataRoot, "/data/actspace/sessions/abc-123/bash-log/bash_1.log")).toBe(false);
+    expect(isBashLogReadPath(dataRoot, "/data/actspace/sessions/abc-123/journal.jsonl")).toBe(false);
+    expect(isBashLogReadPath(dataRoot, "/data/actspace/sessions/abc-123/bash_1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed.log")).toBe(false);
+    expect(isBashLogReadPath(dataRoot, "/data/actspace/sessions/abc-123/x/bash-log/bash_1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed.log")).toBe(false);
+    expect(isBashLogReadPath(dataRoot, "/elsewhere/sessions/abc-123/bash-log/bash_1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed.log")).toBe(false);
+    expect(isBashLogReadPath(dataRoot, "/data/actspace/sessions/abc-123/bash-log/../bash-log/bash_1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed.log")).toBe(true);
   });
 });

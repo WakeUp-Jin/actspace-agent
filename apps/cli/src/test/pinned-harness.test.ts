@@ -16,14 +16,14 @@ beforeAll(async () => {
   setRuntimeLoaderForTest(() => import("@actspace/runtime"));
   source = await temp("source");
   await runCommand({ input: "seed", workspace: await temp("work"), dataDir: source, permissionMode: "default", outputFormat: "json", mock: true });
-  const rows = (await readFile(join(source, "harness-state", "selections.jsonl"), "utf8")).trim().split("\n");
+  const rows = (await readFile(join(source, "harness", "state", "selections.jsonl"), "utf8")).trim().split("\n");
   const record = (JSON.parse(rows.at(-1)!) as { record: { description: Record<string, unknown>; executionDigest: string } }).record;
   selection = { ...record.description, executionDigest: record.executionDigest } as typeof selection;
 }, 60_000);
 
 async function run(file: Record<string, unknown> | string, options: { readonly artifacts?: boolean; readonly dataDir?: string } = {}) {
   const dataDir = options.dataDir ?? await temp("data");
-  if (options.artifacts !== false && !options.dataDir) await cp(join(source, "harness-artifacts"), join(dataDir, "harness-artifacts"), { recursive: true });
+  if (options.artifacts !== false && !options.dataDir) await cp(join(source, "harness", "artifacts"), join(dataDir, "harness", "artifacts"), { recursive: true });
   const harness = join(await temp("file"), "selection.json");
   await writeFile(harness, typeof file === "string" ? file : JSON.stringify(file));
   return runCommand({ input: "hello", workspace: await temp("work"), dataDir, permissionMode: "default", outputFormat: "json", mock: true, harness });

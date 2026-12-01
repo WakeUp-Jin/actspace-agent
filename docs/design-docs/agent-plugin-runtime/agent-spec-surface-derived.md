@@ -120,7 +120,7 @@ type SessionSurfaceOperationV1 =
 
 ## 8. 需要确认的决定
 
-1. **旧会话（已确认）：** envelope 校验拒绝带 `node` 的旧格式，不写兼容代码，`SESSION_FORMAT_VERSION` 保持 1。实现完成后，由主智能体先列出用户数据目录里的旧会话，确认后直接删除。
+1. **旧会话（已确认）：** envelope 校验拒绝带 `node` 的旧格式，不写兼容代码，`SESSION_FORMAT_VERSION` 保持 1。实现完成后，由主智能体先列出主目录 `sessions/` 里的旧会话，确认后直接删除。
 2. **Inbox claim 的内容（已确认）：** claim 的 data 带 `content`，enqueue 的 data 也保留 `content`。enqueue 要靠它显示待处理队列，claim 要靠它独立推出节点（只加载后半段日志时，可能看不到 enqueue）。两个事件各存一份，run5 一共才 23 KB。
    - 不采用：claim 不带内容，折叠时按 `provenance.sourceEventSeqs` 回查 enqueue。这样 `surfaceNode` 就不能只看单条事件，历史窗口也要额外把 enqueue 带上。
 3. **`tool-result` 的 `messageId` 和 `isError`（已确认）：** 由 `surfaceNode()` 计算（`tool-${callId}`、`status !== "completed"`），data 里不明写。

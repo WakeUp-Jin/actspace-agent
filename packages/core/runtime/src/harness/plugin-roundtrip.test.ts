@@ -49,7 +49,7 @@ function scriptedAdapter() {
   };
 }
 
-type Fixture = { dataRoot: string; home: string; workspace: string; launched: LaunchResult<BootedRuntimeProfile>; edits: PluginEdits };
+type Fixture = { dataRoot: string; workspace: string; launched: LaunchResult<BootedRuntimeProfile>; edits: PluginEdits };
 
 async function boot(dataRoot: string, workspace: string, attempt: LaunchAttempt): Promise<BootedRuntimeProfile> {
   const capabilitySet = { ids: host.capabilityCeiling, has: () => true, get: <T>() => ({}) as T };
@@ -59,7 +59,7 @@ async function boot(dataRoot: string, workspace: string, attempt: LaunchAttempt)
   return bootProfileRuntime({ host, dataRoot, toolEnvironment: env, composition: createProfileComposition(RUNTIME_PROFILE_IDS.headless, host), harnessStats: false,
     hostServices: createRuntimeHostServices({ descriptor: host, dataRoot, workspaceRoot: workspace, toolEnvironment: env, services: {
       "host.approval": approvalBroker,
-      ...createNodeToolHostServices({ workspaceRoot: workspace, tmpRoot: join(dataRoot, "runtime/tmp"), model: "test", readArtifact }),
+      ...createNodeToolHostServices({ workspaceRoot: workspace, tmpRoot: join(dataRoot, "tmp"), model: "test", readArtifact }),
       "actspace.host.llm": { credentials: { resolve: async () => ({}) }, routes: [{ routeId: "default", providerId: "test", modelPattern: "*", credentialRef: "test", defaults: {}, adapter: scriptedAdapter() }] },
     } }),
     cordis: { configPath: runtimeCordisConfigPath(), admission: await inspectCordisAdmission() },
@@ -69,10 +69,10 @@ async function boot(dataRoot: string, workspace: string, attempt: LaunchAttempt)
   });
 }
 
-async function launch(t: Pick<Fixture, "dataRoot" | "home" | "workspace">): Promise<Fixture> {
+async function launch(t: Pick<Fixture, "dataRoot" | "workspace">): Promise<Fixture> {
   resetRuntimeProcessGuardForTest();
-  const launched = await launchWithFallback({ dataRoot: t.dataRoot, harnessHome: t.home, customDisabled: false, boot: attempt => boot(t.dataRoot, t.workspace, attempt) });
-  const edits = createPluginEdits(getService(launched.value.context, AGENT_RUNTIME_SERVICE)!, { home: t.home, approve: async () => ({ approved: true }) });
+  const launched = await launchWithFallback({ dataRoot: t.dataRoot, customDisabled: false, boot: attempt => boot(t.dataRoot, t.workspace, attempt) });
+  const edits = createPluginEdits(getService(launched.value.context, AGENT_RUNTIME_SERVICE)!, { approve: async () => ({ approved: true }) });
   await edits.open();
   return { ...t, launched, edits };
 }
@@ -116,11 +116,10 @@ describe("Harness plugin roundtrip (plan T3.12)", () => {
   let baseline: Awaited<ReturnType<typeof observe>>;
   beforeAll(async () => {
     const dataRoot = await mkdtemp(join(tmpdir(), "actspace-roundtrip-data-"));
-    const home = await mkdtemp(join(tmpdir(), "actspace-roundtrip-home-"));
     const workspace = join(dataRoot, "workspace");
     await mkdir(workspace, { recursive: true });
     await writeFile(join(workspace, "note.txt"), "往返测试的文件\n");
-    t = await launch({ dataRoot, home, workspace });
+    t = await launch({ dataRoot, workspace });
     await getService(t.launched.value.context, SESSION_RUNTIME_SERVICE)!.create("roundtrip", workspace, "agent");
     baseline = await observe(t);
   }, 120_000);
@@ -128,7 +127,7 @@ describe("Harness plugin roundtrip (plan T3.12)", () => {
     await t?.edits.close();
     await t?.launched.value.shutdown();
     resetRuntimeProcessGuardForTest();
-    if (t) await Promise.all([rm(t.dataRoot, { recursive: true, force: true }), rm(t.home, { recursive: true, force: true })]);
+    if (t) await rm(t.dataRoot, { recursive: true, force: true });
   });
 
   it("the catalog lists every Harness entry, and the scripted turn is repeatable", async () => {

@@ -1,7 +1,7 @@
 import { chooseSelection, clearTrying, markSucceeded, markTrying, nextLevel, prepareLaunch, readApprovedState, recordFallback, type FallbackRecord, type LaunchChoice, type LaunchLevel, type StartupSelection } from "@actspace/boot";
 import type { SharedArtifactModule } from "@actspace/cordis-adapter";
 import { errorText, withoutBundle } from "@actspace/harness-control";
-import { defaultHarnessHome, finishPendingEdit, refreshSelection, type FinishPendingResult } from "@actspace/plugin-manager";
+import { finishPendingEdit, refreshSelection, type FinishPendingResult } from "@actspace/plugin-manager";
 import { hostSharedModules } from "../harness/default-harness.js";
 import { runtimeInstallation } from "../harness/plugin-paths.js";
 import type { LaunchSelection } from "../harness/agent-host-port.js";
@@ -39,8 +39,6 @@ export type LaunchResult<T> = {
 
 export type LaunchOptions<T> = {
   readonly dataRoot: string;
-  /** The Harness repository's home; default `defaultHarnessHome()`. Needed to merge a `pending` edit that started. */
-  readonly harnessHome?: string;
   /** The settings switch: start the built-in Harness and Host only. */
   readonly customDisabled: boolean;
   /** Starts the Host with this attempt; throws when it does not start (it cleans up after itself, like `bootProfileRuntime`). */
@@ -66,7 +64,6 @@ export type LaunchOptions<T> = {
 export async function launchWithFallback<T>(options: LaunchOptions<T>): Promise<LaunchResult<T>> {
   const { dataRoot } = options;
   const now = options.now ?? (() => new Date());
-  const home = options.harnessHome ?? defaultHarnessHome();
   const artifactRoot = harnessArtifactRoot(dataRoot);
   // Records are compared by content, not by count: the list keeps only the latest 20.
   const known = new Set((await readApprovedState(dataRoot).catch(() => ({ fallbacks: [] as FallbackRecord[] }))).fallbacks.map(record => JSON.stringify(record)));
@@ -79,7 +76,7 @@ export async function launchWithFallback<T>(options: LaunchOptions<T>): Promise<
     if (prepared.crashedPending) {
       // The previous start crashed while loading the `pending` edit: the edit gets the failure, once.
       failed.add(prepared.crashedPending.commit);
-      pending = await finishPendingEdit({ home, dataRoot, now }, { ok: false, error: new Error(prepared.crashedPending.message) });
+      pending = await finishPendingEdit({ dataRoot, now }, { ok: false, error: new Error(prepared.crashedPending.message) });
     }
   } catch (error) {
     // The state cannot be read or written (disk, permissions): the built-in Harness needs none of it.
@@ -97,7 +94,7 @@ export async function launchWithFallback<T>(options: LaunchOptions<T>): Promise<
   for (;;) {
     const selection = choice.selection;
     if (choice.level === "builtin" || selection === undefined) {
-      const value = await options.boot({ launch: { level: "builtin", refreshed: true, harnessHome: home, customDisabled: options.customDisabled } });
+      const value = await options.boot({ launch: { level: "builtin", refreshed: true, customDisabled: options.customDisabled } });
       try { await markSucceeded(dataRoot, "builtin"); } catch (error) { options.onError?.(error); }
       return done(value, "builtin");
     }
@@ -108,7 +105,7 @@ export async function launchWithFallback<T>(options: LaunchOptions<T>): Promise<
       const modules = await shared();
       const refreshed = (await refreshSelection({ dataRoot, artifactRoot, sharedModules: modules, typesRoot: options.typesRoot ?? runtimeInstallation().pluginTypesRoot, launch: choice })).launch;
       const hostSelection = await loadHostSelection(dataRoot, withoutSkipped(refreshed.selection!, refreshed.skip ?? []));
-      attempt = { launch: { ...refreshed, refreshed: true, sharedModules: modules, harnessHome: home, customDisabled: options.customDisabled }, ...(hostSelection ? { hostSelection } : {}) };
+      attempt = { launch: { ...refreshed, refreshed: true, sharedModules: modules, customDisabled: options.customDisabled }, ...(hostSelection ? { hostSelection } : {}) };
       value = await options.boot(attempt);
     } catch (error) {
       if (error instanceof RuntimeProfileConflictError) {
@@ -120,7 +117,7 @@ export async function launchWithFallback<T>(options: LaunchOptions<T>): Promise<
       const pluginId = culprit(error, attempt?.hostSelection);
       // Recording the failure must not stop the fall to the next level.
       try {
-        if (choice.level === "pending") pending = await finishPendingEdit({ home, dataRoot, now }, { ok: false, error, ...(pluginId ? { pluginId } : {}) });
+        if (choice.level === "pending") pending = await finishPendingEdit({ dataRoot, now }, { ok: false, error, ...(pluginId ? { pluginId } : {}) });
         else {
           const message = error instanceof Error ? error.message : String(error);
           await recordFallback(dataRoot, { at: now().toISOString(), scope: "host", commit: selection.commit, failure: { message, ...(error instanceof Error && error.stack ? { stack: error.stack } : {}), ...(pluginId ? { pluginId } : {}) } }, { clearTrying: true });
@@ -133,7 +130,7 @@ export async function launchWithFallback<T>(options: LaunchOptions<T>): Promise<
     }
     // The Host runs from here on: a failure to record the outcome is reported, never turned into another start.
     try {
-      if (choice.level === "pending") pending = await finishPendingEdit({ home, dataRoot, now }, { ok: true });
+      if (choice.level === "pending") pending = await finishPendingEdit({ dataRoot, now }, { ok: true });
       else await markSucceeded(dataRoot, choice.level, attempt.launch.selection);
     } catch (error) { options.onError?.(error); }
     return done(value, choice.level, (pending?.status === "applied" ? pending.commit : undefined) ?? attempt.launch.selection?.commit);

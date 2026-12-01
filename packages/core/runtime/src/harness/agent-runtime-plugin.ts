@@ -5,14 +5,13 @@ import { EvolutionApproval } from "./evolution-approval.js";
 import { createPluginEdits } from "./plugin-edits-host.js";
 import type { PluginEdits } from "@actspace/plugin-manager";
 import type { ToolExecutionContext } from "@actspace/tool-runtime";
-import { join } from "node:path";
 import { emitNotification, getLeasedService, getService, provideService, requireService, type CordisContext } from "@actspace/cordis-adapter";
 import { HARNESS_CONTROL_SERVICE, HarnessControl, loadArtifact, type SelectionDescription } from "@actspace/harness-control";
 import type { HarnessMountRequest } from "@actspace/boot";
 import { canonical } from "@actspace/composition";
 import { AGENT_REGISTRY_SERVICE, MainAgentInbox, type AgentRegistryContract } from "@actspace/agent";
 import { SubagentManager } from "@actspace/subagent";
-import { EMPTY_MODELS_HOST_PORT } from "@actspace/shared";
+import { EMPTY_MODELS_HOST_PORT, homePath } from "@actspace/shared";
 import { projectPermissionMode } from "@actspace/session-projection";
 import { SESSION_TRANSCRIPT_SERVICE, transcriptPath } from "@actspace/session-transcript";
 import { PinnedHarnessError, type AgentRuntimeHostPort, type PinnedHarness } from "./agent-host-port.js";
@@ -121,7 +120,7 @@ export class AgentRuntimeService {
     const sharedModules = host.launch?.sharedModules ?? await hostSharedModules(installation.resolveModule);
     const sessions = requireService(ctx, SESSION_RUNTIME_SERVICE, CONSUMER);
     const approval = new EvolutionApproval(host, sessions);
-    const artifactRoot = join(sessionHost.dataRoot, "harness-artifacts");
+    const artifactRoot = homePath(sessionHost.dataRoot, "harnessArtifacts");
     const pinned = host.pinnedHarness;
     // After an app upgrade, custom bundles are rebuilt against the running app before they mount (T3.4).
     // The launcher (`launchWithFallback`) refreshes before the Host starts, since Host rows load artifacts too; it marks its choice `refreshed`.
@@ -135,7 +134,6 @@ export class AgentRuntimeService {
       const roots = host.pluginEditRoots;
       this.#openPluginEdits = async () => {
         const edits = createPluginEdits(this, {
-          ...(host.launch?.harnessHome ? { home: host.launch.harnessHome } : {}),
           approve: (review, context) => approval.requestPluginEdit(review, context as ToolExecutionContext),
           ...(roots ? { writableRoots: roots, readableFiles: roots } : {}),
           inspection: { appVersion: installation.version, customDisabled: host.launch?.customDisabled ?? false, docsRoot: actspaceDocsRoot },

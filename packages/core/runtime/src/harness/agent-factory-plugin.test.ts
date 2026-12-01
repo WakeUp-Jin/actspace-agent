@@ -46,12 +46,12 @@ describe("host-readable paths", () => {
     const files = new HostReadableFiles();
     files.add("/home/me/.codex/sessions/rollout-1.jsonl");
     const readable = composeHostReadablePath("/data", files);
-    expect(readable("/data/sessions-v2/s1/transcript.md")).toBe(true);
-    expect(readable("/data/sessions-v2/s1/bash-log/bash_1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed.log")).toBe(true);
+    expect(readable("/data/sessions/s1/transcript.md")).toBe(true);
+    expect(readable("/data/sessions/s1/bash-log/bash_1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed.log")).toBe(true);
     expect(readable("/home/me/.codex/sessions/rollout-1.jsonl")).toBe(true);
-    for (const gated of ["/data/sessions-v2/s1/journal.jsonl", "/data/sessions-v2/s1/bash-log", "/data/sessions-v2/s1/bash-log/other.log", "/home/me/.codex/sessions/rollout-2.jsonl", "/home/me/.codex/sessions"]) expect(readable(gated)).toBe(false);
+    for (const gated of ["/data/sessions/s1/journal.jsonl", "/data/sessions/s1/bash-log", "/data/sessions/s1/bash-log/other.log", "/home/me/.codex/sessions/rollout-2.jsonl", "/home/me/.codex/sessions"]) expect(readable(gated)).toBe(false);
     // Without a data root only the list applies.
-    expect(composeHostReadablePath(undefined, files)("/data/sessions-v2/s1/transcript.md")).toBe(false);
+    expect(composeHostReadablePath(undefined, files)("/data/sessions/s1/transcript.md")).toBe(false);
     expect(composeHostReadablePath(undefined, files)("/home/me/.codex/sessions/rollout-1.jsonl")).toBe(true);
   });
 
@@ -62,7 +62,7 @@ describe("host-readable paths", () => {
     const records = new Map([["main", "/home/me/.codex/sessions/rollout-1.jsonl"], ["fork", "/home/me/.claude/projects/-w/f.jsonl"]]);
     const checked: string[] = [];
     const readable = composeSessionReadablePath(
-      path => path === "/data/sessions-v2/s1/transcript.md",
+      path => path === "/data/sessions/s1/transcript.md",
       id => (id === "main" ? main : undefined),
       (root, path) => { checked.push((root as { header: { sessionId: string } }).header.sessionId); return records.get((root as { header: { sessionId: string } }).header.sessionId) === path; },
     );
@@ -72,7 +72,7 @@ describe("host-readable paths", () => {
     expect(readable(child)("/home/me/.codex/sessions/rollout-2.jsonl")).toBe(false);
     // The main Session is not open: nothing beyond the Host-readable files.
     expect(readable(orphan)("/home/me/.codex/sessions/rollout-1.jsonl")).toBe(false);
-    expect(readable(orphan)("/data/sessions-v2/s1/transcript.md")).toBe(true);
+    expect(readable(orphan)("/data/sessions/s1/transcript.md")).toBe(true);
     // A user fork is a main Session of its own.
     expect(readable(userFork)("/home/me/.claude/projects/-w/f.jsonl")).toBe(true);
     expect(readable(userFork)("/home/me/.codex/sessions/rollout-1.jsonl")).toBe(false);

@@ -30,7 +30,8 @@
 ## 根层文档
 
 - [ActSpace 产品概念思路初稿](ActSpace产品概念思路初稿.md)：定位、信念“唯变所适，每一个问题都有它的空间”、Agent / 场景 / Actor / 名册 / 空间、意象与气质。
-- [存储与可观测性边界](core-storage-and-observability.md)：本地存储、workspace root 和可观测性边界。
+- [目录布局：主目录与桌面端目录](core-directory-layout.md)：文件放在 `~/.actspace/` 还是桌面端目录的判断规则、两个目录的内容、路径解析和环境变量、规则文件与 skill 来源、开发版隔离。2026-12-01 已实现。
+- [存储与可观测性边界](core-storage-and-observability.md)：Session、artifact、缓存在主目录里的物理布局（sessions/、artifacts/、cache/）、设置与凭据、Journal 与 Projection 边界、Fork 与恢复、日志和可观测性边界；目录位置规则见上一条。
 - [数据存储结构与职责](core-data-storage-design.md)：Session 数据包为唯一事实源；接纳与落盘写入、按用途读取、Q1–Q14 决策记录、运行态实现落点、SQLite 查询读模型与查询 Worker。
 - [Review 设计规范](core-review-change-sources.md)：Git-first 只读 Review，覆盖五种 scope、结构化 diff、Review Options、刷新时机、Standard / capped 大 Diff 加载与虚拟渲染。
 - 官网：内容归属与静态部署边界见 [apps/site/CONTENT_SOURCES.md](../../apps/site/CONTENT_SOURCES.md)，视觉规范见 [apps/site/DESIGN.md](../../apps/site/DESIGN.md)；候选视觉方向（V4 精修 + 五个新方向的可打开原型与截图）见 [site-v6/README.md](site-v6/README.md)，尚未定稿，不是现行规范；2026-11 更新日志节奏线与博客配图封面的原型见 [site-updates-blog/README.md](site-updates-blog/README.md)。

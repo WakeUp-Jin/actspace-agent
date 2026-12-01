@@ -3,6 +3,7 @@ import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { HarnessGenerations, recordFallback, type HarnessCandidate, type HarnessLease, type HarnessMountRequest, type StartupSelection } from "@actspace/boot";
 import type { Patch } from "@actspace/bundle";
+import { homePath } from "@actspace/shared";
 import { serviceKey, type PluginArtifact } from "@actspace/cordis-adapter";
 import { resolveHarnessPatch, harnessOptionalFallbacks } from "@actspace/composition";
 import { HarnessControlError, type ApplyFailure, type ApplyResult, type AuthorizationRequest, type HarnessControlOptions, type HarnessPatchRequest, type SelectionDescription, type SelectionRecord, type StartupReport } from "./contracts.js";
@@ -25,7 +26,7 @@ export class HarnessControl {
   #startup?: StartupReport;
   constructor(private readonly options: HarnessControlOptions) {
     this.#manager = new HarnessGenerations(options.context, options.observeMount ? { observe: options.observeMount } : {});
-    this.#store = new SelectionStore(join(options.dataRoot, "harness-state"), options.runtimeId);
+    this.#store = new SelectionStore(homePath(options.dataRoot, "harnessState"), options.runtimeId);
   }
   async initialize(): Promise<void> {
     try {

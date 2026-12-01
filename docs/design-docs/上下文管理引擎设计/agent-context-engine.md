@@ -63,8 +63,8 @@ Context 不是新的存储格式：对话直接用 Session 的 Surface 视图，
 
 规则与 Skill 的加载边界：
 
-- Agent 和 Plan 模式只读两处 `AGENTS.md`：用户数据目录和工作区根目录，用户规则在前。不读嵌套目录的规则，不读 `CLAUDE.md`。
-- Chat 模式只带用户规则，不带工作区规则、Skill、工作区事实和脚本说明。
+- Agent 和 Plan 模式读两条规则链，全局在前、项目在后：全局链是 `<主目录>/AGENTS.md` 和 `~/.agents/AGENTS.md`；项目链从工作区所在 git 根读到工作区目录，每层读 `AGENTS.md`、`CLAUDE.md`、`AGENTS.local.md`、`CLAUDE.local.md`，内容相同的只留一份，每条链合计最多 64 KB，超出后后面的文件不读；提示放在 `RuntimePromptSource.notices`，目前界面上没有展示位置，看不到。不读 `~/.claude/CLAUDE.md`。每个文件是一个独立的上下文来源。具体规则见[目录布局设计](../core-directory-layout.md)第 5 节。不在读文件或编辑文件之后再去发现更深层目录的规则，那属于[渐进式披露](agent-progressive-disclosure.md)。
+- Chat 模式只带全局链，不带项目规则、Skill、工作区事实和脚本说明。
 - 每个新 Turn 重新读一次，不监听文件。Turn 中途改了规则，下一个 Turn 生效。
 
 ## 补充与临时插槽

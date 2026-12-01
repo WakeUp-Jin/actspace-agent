@@ -30,6 +30,11 @@ describe.skipIf(process.platform === "win32")("node sandbox host port", () => {
     expect((await port.run({ command: "/nonexistent/binary", args: [], cwd: process.cwd(), env: process.env, timeoutMs: 1_000 })).error).toMatch(/ENOENT/);
   });
 
+  it("derives the secrets path from the Host's dataRoot, and has none without one", () => {
+    expect(createNodeSandboxHostPort({ dataRoot: "/data/actspace" }).secretsPath).toBe("/data/actspace/secrets.json");
+    expect(createNodeSandboxHostPort().secretsPath).toBeUndefined();
+  });
+
   it("finds only an absolute, executable bundled nono", async () => {
     const dir = await mkdtemp(join(tmpdir(), "find-nono-"));
     try {

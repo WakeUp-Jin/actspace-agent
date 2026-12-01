@@ -103,7 +103,7 @@
         "model": "image-model-v4"
       },
       "agent": {
-        "systemPromptPath": "<root>/prompts/v4-agent.md",
+        "systemPromptPath": "<root>/prompts/main-agent.md",
         "temperature": 1.2,
         "maxTokens": 2048,
         "disabledTools": [
@@ -144,7 +144,7 @@
             "responseStyle": "concise"
           },
           "agentInstructions": {
-            "systemPromptPath": "<root>/prompts/v4-agent.md"
+            "systemPromptPath": "<root>/prompts/main-agent.md"
           },
           "taskDefaults": {
             "temperature": 1.2,
@@ -310,7 +310,7 @@
     }
   },
   "files": {
-    "prompts/v4-agent.md": "You are ActSpace's main agent. Follow the active tool and safety policies.",
+    "prompts/main-agent.md": "You are ActSpace's main agent. Follow the active tool and safety policies.",
     "settings.json": {
       "version": 4,
       "general": {
@@ -326,7 +326,7 @@
           "responseStyle": "concise"
         },
         "agentInstructions": {
-          "systemPromptPath": "<root>/prompts/v4-agent.md"
+          "systemPromptPath": "<root>/prompts/main-agent.md"
         },
         "taskDefaults": {
           "temperature": 1.2,
