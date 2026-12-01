@@ -2,18 +2,6 @@ import { describe, expect, it } from "vitest";
 import type { ApprovalDecision, ApprovalRequest, PluginEditReview } from "@actspace/shared/runtime-v2";
 import { EvolutionApproval } from "./evolution-approval.js";
 import type { ToolExecutionContext } from "@actspace/tool-runtime";
-describe("authorize", () => {
-  const request = { activationId: "change", candidateId: "candidate", harnessId: "main", executionDigest: "digest", expectedRevision: 1 };
-  it("hands a selection to the Host's authorizer, and refuses when the Host has none", async () => {
-    const sessions = {} as never;
-    expect(await new EvolutionApproval({ toolEnvironment: {} } as never, sessions).authorize(request, { approved: true })).toBeNull();
-    const seen: unknown[] = [];
-    const host = { toolEnvironment: {}, authorizeHarness: async (asked: unknown, context: unknown) => { seen.push(asked, context); return { ...request, actor: "Host/user", decisionId: "d", expiresAt: 1 }; } };
-    expect(await new EvolutionApproval(host as never, sessions).authorize(request, "ctx")).toMatchObject({ decisionId: "d" });
-    expect(seen).toEqual([request, "ctx"]);
-  });
-});
-
 describe("requestPluginEdit", () => {
   const review: PluginEditReview = { kind: "plugin-edit", edit: "weather", purpose: "加一个查天气的工具", summary: ["新增插件包 weather"], effective: "next-step", hostCapabilities: [], kernelPlugins: [], hostPlugins: [], files: [{ path: "bundles/weather/patch.yml", status: "added", baseline: "approved", diff: "+insert", truncated: false }] };
   function setup(answer: (request: ApprovalRequest, signal: AbortSignal) => Promise<ApprovalDecision>, signal = new AbortController().signal) {

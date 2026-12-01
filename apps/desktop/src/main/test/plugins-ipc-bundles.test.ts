@@ -30,7 +30,7 @@ const PLUGINS_VIEW = {
     ] },
     { name: "weather-tool", enabled: true, plugins: [{ id: "weather", side: "harness", folder: "weather", state: "运行中", effective: "next-step", tools: ["weather_lookup"] }] },
     { name: "read-file-logging", enabled: true, plugins: [
-      { id: "filesystem-read", side: "harness", folder: "read-file", state: "运行中", effective: "next-message", tools: ["read_file"] },
+      { id: "filesystem-read", side: "harness", folder: "read-file", state: "运行中", effective: "idle", tools: ["read_file"] },
       { id: "extra", side: "harness", folder: "extra", state: "运行中", effective: "next-step", tools: [] },
     ] },
     { name: "side-chat-tweak", enabled: true, plugins: [{ id: "side-chat", side: "host", folder: "side-chat", state: "加载失败", failure: { message: "boom\nstack" }, effective: "restart", tools: [] }] },
@@ -64,10 +64,36 @@ describe("mapBundlesState", () => {
   });
 
   it("takes the latest timing among a bundle's plugins and lists their tools", () => {
-    expect(state.bundles[1]!.effective).toBe("next-message");
+    expect(state.bundles[1]!.effective).toBe("idle");
     expect(state.bundles[2]!.effective).toBe("restart");
     expect(state.bundles[0]!.plugins[0]).toMatchObject({ folder: "weather", tools: ["weather_lookup"] });
     expect(state.pendingRestart).toEqual({ edit: "weather-tool", commit: "abc" });
+  });
+
+  it("splits the one approved pending into waiting for idle or for a restart by the edit's status, and passes the lease count", () => {
+    const idle = mapBundlesState(PLUGINS_VIEW, RUNTIME_VIEW, { harnessUsers: 2, edits: [{ name: "weather-tool", status: "pending-idle" }] } as never, input);
+    expect(idle).toMatchObject({ pendingIdle: { edit: "weather-tool", commit: "abc" }, pendingRestart: null, harnessUsers: 2 });
+    const restart = mapBundlesState(PLUGINS_VIEW, RUNTIME_VIEW, { harnessUsers: 0, edits: [{ name: "weather-tool", status: "pending-restart" }] } as never, input);
+    expect(restart).toMatchObject({ pendingIdle: null, pendingRestart: { edit: "weather-tool", commit: "abc" }, harnessUsers: 0 });
+    // 修改列表读不到时按等重启算（和以前一样），也没有数量。
+    const unknown = mapBundlesState(PLUGINS_VIEW, RUNTIME_VIEW, NO_EDITS, input);
+    expect(unknown.pendingRestart).toEqual({ edit: "weather-tool", commit: "abc" });
+    expect(unknown.pendingIdle).toBeNull();
+    expect(unknown).not.toHaveProperty("harnessUsers");
+    expect(mapBundlesState(PLUGINS_VIEW, APPROVED_RUNTIME, NO_EDITS, input)).toMatchObject({ pendingIdle: null, pendingRestart: null });
+  });
+
+  it("orders timings next-step, idle, restart", () => {
+    const view = { groups: [{ name: "b", enabled: true, plugins: [
+      { id: "x", side: "harness", folder: "x", state: "运行中", effective: "restart", tools: [] },
+      { id: "y", side: "harness", folder: "y", state: "运行中", effective: "idle", tools: [] },
+    ] }] } as never;
+    expect(mapBundlesState(view, APPROVED_RUNTIME, NO_EDITS, input).bundles[0]!.effective).toBe("restart");
+    const idleOnly = { groups: [{ name: "b", enabled: true, plugins: [
+      { id: "x", side: "harness", folder: "x", state: "运行中", effective: "next-step", tools: [] },
+      { id: "y", side: "harness", folder: "y", state: "运行中", effective: "idle", tools: [] },
+    ] }] } as never;
+    expect(mapBundlesState(idleOnly, APPROVED_RUNTIME, NO_EDITS, input).bundles[0]!.effective).toBe("idle");
   });
 
   it("names the unresolved restart-failed edit behind a fallback to the approved level", () => {

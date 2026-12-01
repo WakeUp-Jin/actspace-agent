@@ -70,10 +70,9 @@ ActSpace v2 保留已经验证的具体工具 executor 和协议实现，替换 
 
 ### 3.4 Definition 与 registration 版本
 
-- `definitionVersion` 是插件维护的正整数。任何会改变输入校验、能力声明、审批摘要、并行类别或模型可见输出合同的修改都必须递增。
-- Core 对规范化 definition 计算 `definitionDigest`，用于 approval 绑定、Journal provenance 和漂移检测。
+- `definitionVersion` 是插件写的正整数标签，默认 1，会记进会话记录。登记表不检查它，工具定义的身份以 `definitionDigest` 为准。
+- Core 对规范化 definition 计算 `definitionDigest`，用于 approval 绑定和 Journal provenance。
 - `registrationId` 是一次进程内注册的 opaque 身份，只用于 lease 和 diagnostics，不是 Session 兼容性身份。
-- 同一 `name + definitionVersion` 不得发布不同 `definitionDigest`；发现冲突时注册失败。
 
 ## 4. Definition 与 executor 分离
 
@@ -492,7 +491,6 @@ Browser Bridge 的 Go 实现和协议保留，由 Host capability 提供连接�
 ### 13.1 身份与注册
 
 - 重复 `name` 注册失败且不替换旧 registration；
-- 同一 `name + definitionVersion` 的 digest 漂移失败；
 - registration unload / Runtime shutdown 期间，新 prepare 要么命中完整 active registration，要么稳定失败；
 - disposed registration 永不再次被解析。
 

@@ -1,5 +1,4 @@
 import { createHash, randomUUID } from "node:crypto";
-import type { HarnessAuthorizer } from "@actspace/harness-control";
 import type { PluginEditDecision } from "@actspace/plugin-manager";
 import type { ToolExecutionContext } from "@actspace/tool-runtime";
 import { coreEvent, truncatePluginEditReview, type ApprovalDecision, type ApprovalRequest, type CoreEventDataMap, type PluginEditReview } from "@actspace/shared/runtime-v2";
@@ -9,7 +8,6 @@ import type { RuntimeSessionController } from "../session/session-controller.js"
 /** Approvals the Harness asks of the user: Host authorization of a selection, and the one approval of a plugin edit submit. */
 export class EvolutionApproval {
   constructor(private readonly host: AgentRuntimeHostPort, private readonly sessions: RuntimeSessionController) {}
-  readonly authorize: HarnessAuthorizer = async (request, context) => await this.host.authorizeHarness?.(request, context) ?? null;
   /**
    * The one approval of a plugin edit submit (design 14 §2.4, plan T4.2): the request carries the review, offers
    * approve and deny only (no "allow for this session"), and goes to the user directly, not through auto-review.

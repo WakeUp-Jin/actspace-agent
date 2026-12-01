@@ -21,7 +21,7 @@ export async function apply(ctx: CordisContext): Promise<void> {
   const runtime = getService(ctx, TOOL_RUNTIME_SERVICE);
   if (!runtime) throw new Error("filesystem-read requires tools.runtime.");
   const grant = getService(ctx, FILESYSTEM_HOST_PORT);
-  const ports: ToolPorts = grant ? createNodeToolPorts(grant) : {};
+  const ports: ToolPorts = grant ? createNodeToolPorts({ ...grant, cache: grant.lifetime?.use(Symbol.for("actspace.filesystem-read.cache"), () => ({ value: new Map() })) }) : {};
   let registrations: readonly ToolRegistration[];
   try { registrations = registerTools(runtime, ports); }
   catch (error) { await ports.dispose?.(); throw error; }

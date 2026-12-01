@@ -10,6 +10,7 @@ const NOTICE_STATUS: Readonly<Record<string, string>> = { completed: "已完成"
 function noticeText(block: { readonly taskKind: string; readonly title: string; readonly status: string }): string {
   if (block.taskKind === "subagent") return `子智能体 ${block.title} ${subagentActivationStatusLabel(block.status)}`;
   if (block.taskKind === "agent_message") return `${block.title} 发来消息`;
+  if (block.taskKind === "plugin-edit") return block.status === "applied" ? `${block.title} 已生效` : `${block.title} 未生效 · ${block.status === "merge-failed" ? "合并失败" : "加载失败"}`;
   return `后台任务 · ${block.taskKind === "agent" ? "Agent" : "Bash"}: ${block.title} · ${NOTICE_STATUS[block.status] ?? block.status}`;
 }
 

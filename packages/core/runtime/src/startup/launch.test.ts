@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -12,7 +12,7 @@ import { harnessArtifactRoot } from "../profiles/host-selection.js";
 import { runtimeCordisConfigPath } from "../config-path.js";
 import { bootProfileRuntime, resetRuntimeProcessGuardForTest } from "./boot.js";
 import { createRuntimeHostServices } from "./host-services.js";
-import { deliverRestartNotices, launchWithFallback, type LaunchAttempt } from "./launch.js";
+import { deliverRestartNotices, launchApprovedReadOnly, launchWithFallback, type LaunchAttempt } from "./launch.js";
 import { getService } from "@actspace/cordis-adapter";
 import { MainAgentInbox } from "@actspace/agent";
 import { SESSION_RUNTIME_SERVICE } from "../service-keys.js";
@@ -34,7 +34,7 @@ async function boot(dataRoot: string, attempt: LaunchAttempt) {
       ...ports, "actspace.host.llm": { credentials: { resolve: async () => ({}) }, routes: [{ routeId: "test", providerId: "test", modelPattern: "*", credentialRef: "test", defaults: {}, adapter: { adapterVersion: "test", dispatch: async () => { throw new Error("No model calls in this test."); } } }] },
     } }),
     cordis: { configPath: runtimeCordisConfigPath(), admission: await inspectCordisAdmission() },
-    launch: attempt.launch, ...(attempt.hostSelection ? { hostSelection: attempt.hostSelection } : {}),
+    launch: { ...attempt.launch, sharedModules: undefined }, ...(attempt.hostSelection ? { hostSelection: attempt.hostSelection } : {}),
   });
 }
 
@@ -42,7 +42,7 @@ async function boot(dataRoot: string, attempt: LaunchAttempt) {
  * A Harness repository at `approved`, and an edit `my-chat` waiting for a restart: its branch has one commit, and its
  * selection replaces the side-chat Host row with a copy whose `apply` runs `body`.
  */
-async function pendingEdit(body: string) {
+async function pendingEdit(body: string, side: "host" | "harness" = "host") {
   const dataRoot = await temp("actspace-launch-data-");
   // The Session that submitted the edit, left by an earlier run.
   const earlier = await boot(dataRoot, { launch: { level: "builtin", refreshed: true } });
@@ -55,20 +55,21 @@ async function pendingEdit(body: string) {
   await writeFile(join(record.worktree, "bundles/my-chat/note.md"), "侧边对话换成自己的版本\n");
   const committed = await commitWorktree(record, "换一个侧边对话");
   expect(committed.status).toBe("committed");
-  await writeEdit(dataRoot, { ...record, status: "pending-restart", pendingMerge: { kind: "修改", bundle: "my-chat", summary: "换一个侧边对话", changes: ["替换 Host 插件 side-chat"], verification: ["检查通过", "构建成功", "重启后生效"] } });
+  await writeEdit(dataRoot, { ...record, status: side === "harness" ? "pending-idle" : "pending-restart", pendingMerge: { kind: "修改", bundle: "my-chat", summary: "换一个侧边对话", changes: ["替换 Host 插件 side-chat"], verification: ["检查通过", "构建成功", "重启后生效"] } });
 
   const source = join(dataRoot, "source");
   await mkdir(join(source, "plugins/side-chat"), { recursive: true });
-  await writeFile(join(source, "plugins/side-chat/plugin.js"), `export const name = "custom-side-chat";\nexport const inject = ["session.runtime"];\nexport function apply() { ${body} }\n`);
+  await writeFile(join(source, "plugins/side-chat/plugin.js"), `export const name = "custom-side-chat";\nexport const inject = ${JSON.stringify(side === "host" ? ["session.runtime"] : [])};\nexport function apply() { ${body} }\n`);
   await writeFile(join(source, BUILD_INFO_FILE), JSON.stringify({ schemaVersion: 1, bundle: "my-chat", version: "0.1.0", hostDigest: hostDigest([]) }));
-  const plugin = defineBuiltinPluginManifest({ pluginId: "custom.my-chat", version: "0.1.0", name: "my-chat", entry: { entryId: "custom.my-chat.side-chat", behavior: "./plugins/side-chat/plugin.js", required: false }, host: { required: [], optional: [] }, frontend: null, injects: ["session.runtime"], contributions: { services: [], tools: [], prompts: [], events: [] } });
+  const plugin = defineBuiltinPluginManifest({ pluginId: "custom.my-chat", version: "0.1.0", name: "my-chat", entry: { entryId: "custom.my-chat.side-chat", behavior: "./plugins/side-chat/plugin.js", required: false }, host: { required: [], optional: [] }, frontend: null, injects: side === "host" ? ["session.runtime"] : [], contributions: { services: [], tools: [], prompts: [], events: [] } });
+  plugin.behaviors[0]!.contracts = { services: { provides: [], requires: side === "host" ? [{ id: "session.runtime", version: 1 }] : [] }, events: { provides: [], requires: [] } };
   const artifact = await publishPluginArtifact({ sourceRoot: source, artifactRoot: harnessArtifactRoot(dataRoot), plugin, files: ["plugins/side-chat/plugin.js", BUILD_INFO_FILE] });
   const hostPatch: Patch = { id: "custom-bundles-host", provenance: "harness-repo", operations: [{ id: "my-chat#1", kind: "replace", target: "side-chat", artifactId: artifact.artifactId, manifestEntryId: "custom.my-chat.side-chat" }] };
   const branchHead = (await headOf(harnessPaths(dataRoot).repo, record.branch))!;
   await writeApprovedState(dataRoot, {
     schemaVersion: 1, fallbacks: [],
     approved: { commit: approved, hostDigest: hostDigest([]), bundles: {}, hostEntries: [] },
-    pending: { commit: branchHead, hostDigest: hostDigest([]), bundles: { "my-chat": artifact.artifactId }, hostEntries: ["side-chat"], hostPatch, edit: "my-chat" },
+    pending: { commit: branchHead, hostDigest: hostDigest([]), bundles: { "my-chat": artifact.artifactId }, hostEntries: side === "host" ? ["side-chat"] : [], ...(side === "host" ? { hostPatch } : { harnessPatch: { id: "custom-bundles", provenance: "harness-repo", operations: [{ id: "my-chat#1", kind: "insert" as const, entry: { entryId: "my-idle-entry", artifactId: artifact.artifactId, manifestEntryId: "custom.my-chat.side-chat" } }] } }), edit: "my-chat" },
   });
   return { dataRoot, approved, branchHead, artifact, record };
 }
@@ -187,3 +188,34 @@ describe("launchWithFallback", () => {
     expect(result).toMatchObject({ value: "builtin", level: "builtin", fallbacks: [expect.objectContaining({ failure: { message: expect.stringContaining("unknown shape") } })] });
   }, 60_000);
 });
+
+
+it.each(["missing artifact", "apply error"])("read-only approved launch skips a Host bundle with %s without changing desktop state", async reason => {
+  const t = await pendingEdit('throw new Error("custom side chat failed to start");');
+  const state = await readApprovedState(t.dataRoot);
+  const { edit: _edit, ...approved } = state.pending!;
+  await writeApprovedState(t.dataRoot, { ...state, approved });
+  if (reason === "missing artifact") await rm(t.artifact.root, { recursive: true, force: true });
+  const bytes = await readFile(approvedStatePath(t.dataRoot), "utf8");
+  const skipped: string[] = [];
+  const result = await launchApprovedReadOnly({ dataRoot: t.dataRoot, boot: attempt => boot(t.dataRoot, attempt), onSkip: name => { skipped.push(name); } });
+  try {
+    expect(skipped).toEqual(["my-chat"]);
+    expect(await readFile(approvedStatePath(t.dataRoot), "utf8")).toBe(bytes);
+    expect(result.context.get!("harness.control")).toBeDefined();
+  } finally { await result.shutdown(); }
+}, 60_000);
+
+
+it.each([false, true])("loads a pending-idle Harness after exit and finalizes its actual result (throws=%s)", async fails => {
+  const t = await pendingEdit(fails ? 'throw new Error("idle startup failed");' : "", "harness");
+  const levels: string[] = [];
+  const result = await launchWithFallback({ dataRoot: t.dataRoot, customDisabled: false, sharedModules: async () => [], boot: async attempt => { levels.push(attempt.launch.level); return boot(t.dataRoot, attempt); }, started: deliverRestartNotices });
+  try {
+    expect(levels).toEqual(fails ? ["pending", "approved"] : ["pending"]);
+    expect(result.pending?.status).toBe(fails ? "restart-failed" : "applied");
+    expect((await readApprovedState(t.dataRoot)).pending).toBeUndefined();
+    expect(await inbox(result.value)).toEqual([expect.objectContaining({ notice: expect.objectContaining({ status: fails ? "restart-failed" : "applied" }) })]);
+    if (fails) expect(await readEdit(t.dataRoot, "my-chat")).toMatchObject({ status: "restart-failed", failure: { message: expect.stringContaining("idle startup failed") } });
+  } finally { await result.value.shutdown(); }
+}, 60_000);

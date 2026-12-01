@@ -88,7 +88,7 @@
 1. Harness 插件彼此隔离，只能拿到清单声明的服务，无法包装兄弟插件（`cordis-tree.ts` 的注入校验）。
 2. Harness 插件没有数据目录服务，无处写文件。
 3. 自进化修改的正是 Harness；统计放在 Harness 里，会被被统计的对象删改，版本对比也会被它自身的变化干扰。
-4. 每次切换 Harness 版本都会重新挂载，内存计数会被打断。
+4. 原地替换时变了的条目会重启，放在 Harness 里的内存计数会被打断。
 
 **插件挂载层**（`packages/composition/cordis-adapter/src/cordis-tree.ts` 给每个插件包一层 `ctx.extend` 的位置，现有代码已经在这里限制 `provide`）只加一个通用的观察口：挂载选项里有观察者就把插件的 ctx 交给它包装，没有就原样挂载。Host 启动时把 `@actspace/harness-stats` 的观察者传进去（CLI 不持久化的临时运行不开统计，启动选项 `harnessStats: false`），**所有插件（包括用户安装的和自进化生成的）不用改一行代码就会被统计**。
 
@@ -105,7 +105,9 @@
 
 ### 3.3 版本列表
 
-来自 `<dataRoot>/harness/state/selections.jsonl`（Harness 选择记录：`harnessId, revision, description, 时间`），加上数据里出现过的版本号。
+来自 `<dataRoot>/harness/state/selections.jsonl`（版本日志：每行 `record` 只有 `harnessId`、`revision`、`executionDigest`、`source`、`timestamp`，`source` 是 `launch:<级别>:<提交|builtin>` 或 `edit:<修改名>`），加上数据里出现过的版本号。读取端（`harness-stats-runtime-ingest.ts` 的 `ingestSelections`）把 `source` 转成说明：启动时用内置的是“初始版本”，`edit:<名>` 是“插件修改 <名>”，其它启动是“启动 <级别>:<提交>”。
+
+**原地替换之后的版本号。** 自写插件的修改生效时做原地替换，版本号加一。`HarnessGenerations.replaceInPlace` 成功后通知挂载观察口 `activated(新版本号, 清单)`：之后的计数记在新版本号下，同时写一份新版本的插件清单和工具归属（`inventory`、`tool-owner` 行）。所以改完之后统计页的版本对比里出现新版本，插件统计记在新版本号下。
 
 ## 4. 汇总与存储
 
@@ -151,7 +153,7 @@ v18 删除的表：`harness_turn`、`harness_session_rollup`、`harness_aux_roll
 | `harness_runtime_hourly` | 小时 × 版本 × 插件 × 类型（service / listener）× 名称 × 方法 | 次数、报错、耗时和、耗时直方图（v18 起不再记 dependency，旧文件里的 dependency 行读取时忽略） |
 | `harness_plugin_inventory` | 版本 × 插件 | 插件 ID、来源（内置 / 用户安装 / 自进化 / 未知）、提供的服务、加载次数、失败次数、最近失败原因、加载耗时直方图、首次 / 最后出现时间 |
 | `harness_tool_owner` | 版本 × 工具 | 注册该工具的插件、工具定义里的 pluginId、最后出现时间（工具 tab 用它把工具归到插件） |
-| `harness_revision_info` | 版本 | Harness ID、版本号、说明、选择时间（来自 `selections.jsonl`） |
+| `harness_revision_info` | 版本 | Harness ID、版本号、说明（由 `source` 得出）、选择时间（来自 `selections.jsonl`） |
 
 v18 起统计文件不再写 `health` 行，旧文件里的 health 行读取时忽略。统计文件按“文件名 → 已读字节偏移”的游标增量读取（存在 `index_state`，键 `harness-stats-file:<文件名>`），只处理以换行结尾的完整行；文件变小或游标失效时整表重建。
 

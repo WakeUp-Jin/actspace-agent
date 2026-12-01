@@ -4,6 +4,7 @@ import { surfaceViewVersion } from "@actspace/session-journal";
 import { freezeContextView } from "./context-snapshot.js";
 
 const DEFAULT_LOGICAL_SCOPE = "main";
+const SESSION_INSTANCES = Symbol.for("actspace.context-engine.instances");
 
 type Entry = {
   readonly identity: ContextIdentity;
@@ -22,6 +23,21 @@ type Entry = {
 export class ContextInstanceRegistry {
   readonly #entries = new Map<string, Entry>();
   readonly #queues = new Map<string, Promise<void>>();
+  readonly #sessions = new Map<string, Map<string, Entry>>();
+
+  /** Session data survives replacement of the Harness facade; no class identity crosses the boundary. */
+  connect(sessionId: string, journal: object): void {
+    const owner = journal as { [SESSION_INSTANCES]?: Map<string, Entry> };
+    const entries = owner[SESSION_INSTANCES] ??= new Map();
+    this.#sessions.set(sessionId, entries);
+  }
+
+  /** Constant work per lookup, independent of the number of Sessions and Journal events. */
+  #entry(sessionId: string, key: string): Entry | undefined {
+    const entry = this.#entries.get(key) ?? this.#sessions.get(sessionId)?.get(key);
+    if (entry) this.#entries.set(key, entry);
+    return entry;
+  }
 
   /** Serialize commits for one logical Context while allowing other keys to proceed. */
   async commit(context: Context, logicalAgentScopeId = context.request.logicalAgentScopeId ?? DEFAULT_LOGICAL_SCOPE): Promise<Context> {
@@ -42,7 +58,7 @@ export class ContextInstanceRegistry {
   acquire(context: Context, logicalAgentScopeId = context.request.logicalAgentScopeId ?? DEFAULT_LOGICAL_SCOPE): Context {
     const identity = contextIdentity(context.request.sessionId, logicalAgentScopeId);
     const key = identityKey(identity);
-    const previous = this.#entries.get(key);
+    const previous = this.#entry(identity.sessionId, key);
     // A late async source may finish with an older Journal watermark. Keep the
     // newest committed state while still binding the caller's request metadata.
     const assembled = previous !== undefined && context.status.throughJournalSeq < previous.view.status.throughJournalSeq
@@ -63,38 +79,42 @@ export class ContextInstanceRegistry {
     entry.digest = digest;
     entry.view = view;
     this.#entries.set(key, entry);
+    this.#sessions.get(identity.sessionId)?.set(key, entry);
     return view;
   }
 
   bind(sessionId: string, logicalAgentScopeId = DEFAULT_LOGICAL_SCOPE): ContextInstanceSnapshot | undefined {
-    const entry = this.#entries.get(identityKey(contextIdentity(sessionId, logicalAgentScopeId)));
+    const entry = this.#entry(sessionId, identityKey(contextIdentity(sessionId, logicalAgentScopeId)));
     if (entry === undefined) return undefined;
     entry.activeBindings += 1;
     return snapshot(entry);
   }
 
   release(sessionId: string, logicalAgentScopeId = DEFAULT_LOGICAL_SCOPE): ContextInstanceSnapshot | undefined {
-    const entry = this.#entries.get(identityKey(contextIdentity(sessionId, logicalAgentScopeId)));
+    const entry = this.#entry(sessionId, identityKey(contextIdentity(sessionId, logicalAgentScopeId)));
     if (entry === undefined) return undefined;
     entry.activeBindings = Math.max(0, entry.activeBindings - 1);
     return snapshot(entry);
   }
 
   get(sessionId: string, logicalAgentScopeId = DEFAULT_LOGICAL_SCOPE): ContextInstanceSnapshot | undefined {
-    const entry = this.#entries.get(identityKey(contextIdentity(sessionId, logicalAgentScopeId)));
+    const entry = this.#entry(sessionId, identityKey(contextIdentity(sessionId, logicalAgentScopeId)));
     return entry === undefined ? undefined : snapshot(entry);
   }
 
   evict(sessionId: string, logicalAgentScopeId = DEFAULT_LOGICAL_SCOPE): boolean {
     const key = identityKey(contextIdentity(sessionId, logicalAgentScopeId));
-    const entry = this.#entries.get(key);
+    const entry = this.#entry(sessionId, key);
     if (entry === undefined) return false;
     if (entry.activeBindings > 0) throw new Error("Cannot evict a Context instance with active bindings.");
+    this.#sessions.get(sessionId)?.delete(key);
     return this.#entries.delete(key);
   }
 
   clear(): void {
     for (const entry of this.#entries.values()) if (entry.activeBindings > 0) throw new Error("Cannot clear Context instances with active bindings.");
+    for (const entries of this.#sessions.values()) entries.clear();
+    this.#sessions.clear();
     this.#entries.clear();
   }
 

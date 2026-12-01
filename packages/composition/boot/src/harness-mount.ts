@@ -11,6 +11,7 @@ export interface HarnessMountRequest {
 }
 
 export interface HarnessMount {
+  readonly request: HarnessMountRequest;
   readonly executionDigest: string;
   readonly compositionDigest: string;
   readonly scope: AgentScope;
@@ -33,6 +34,7 @@ type PreparedMount = {
   readonly sharedServices: readonly string[];
   readonly codecs: readonly EventCodec[];
   readonly rows: readonly IsolatedCordisEntry[];
+  readonly artifacts: ReadonlyMap<string, PluginArtifact>;
   /** Entry id → what decides whether it must restart. */
   readonly keys: ReadonlyMap<string, string>;
   readonly executionDigest: string;
@@ -84,12 +86,13 @@ async function prepareMount(request: HarnessMountRequest, observing: boolean): P
     keys.set(entry.entryId, stable({ artifactId: artifact.artifactId, module: entry.module, config: entry.config, provides: entry.provides, injects: entry.injects, optionalInjects: entry.optionalInjects ?? [] }));
   }
   const executionDigest = createHash("sha256").update(stable({ hostContractDigest: request.hostContractDigest, composition: { profileId: composition.profileId, entries: composition.entries, hostCapabilities: composition.hostCapabilities }, artifacts: [...artifacts].map(([id, artifact]) => [id, artifact.artifactId]).sort(), sharedServices: [...sharedServices].sort() })).digest("hex");
-  return { composition, sharedServices, codecs, rows, keys, executionDigest };
+  return { composition, artifacts, sharedServices, codecs, rows, keys, executionDigest };
 }
 
 /** Admit all codecs before importing behavior; mount a scoped tree under the existing Host. */
 export async function mountHarness(parent: CordisContext, request: HarnessMountRequest, observer?: HarnessMountObserver): Promise<HarnessMount> {
   let prepared = await prepareMount(request, observer !== undefined);
+  let currentRequest: HarnessMountRequest = { hostContractDigest: request.hostContractDigest, composition: prepared.composition, artifacts: prepared.artifacts, sharedServices: prepared.sharedServices };
   let hostContractDigest = request.hostContractDigest;
   const scope = new AgentScope("harness");
   try {
@@ -106,9 +109,11 @@ export async function mountHarness(parent: CordisContext, request: HarnessMountR
       for (const id of prepared.keys.keys()) if (!candidate.keys.has(id)) changes.push({ id });
       if (changes.length > 0) await tree.replace(changes);
       prepared = candidate;
+      currentRequest = { hostContractDigest: next.hostContractDigest, composition: candidate.composition, artifacts: candidate.artifacts, sharedServices: candidate.sharedServices };
       hostContractDigest = next.hostContractDigest;
     };
     return Object.freeze({
+      get request() { return currentRequest; },
       get executionDigest() { return prepared.executionDigest; },
       get compositionDigest() { return prepared.composition.digest; },
       get codecs() { return prepared.codecs; },

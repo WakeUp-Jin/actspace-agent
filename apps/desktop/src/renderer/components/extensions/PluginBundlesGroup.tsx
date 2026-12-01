@@ -2,7 +2,7 @@
  * 扩展 › 插件页的「自写插件包」一组，放在内置插件列表上面（`id="plugin-bundles"` 供回退提示点开后定位）。
  *
  * 每个包一行，与内置插件的行同构：名字、插件和工具、替换了哪个内置插件、状态和开关。开关的结果按生效时机提示
- * （下一步生效、下一条消息生效、重启后生效），失败时显示 Host 给的原因。顶部依次是「等待重启」和「回退」提示条，
+ * （下一步生效、空闲后生效、重启后生效；空闲时当场换好的写已生效），失败时显示 Host 给的原因。顶部依次是「等待空闲」「等待重启」和「回退」提示条，
  * 底部是「停用全部自写插件」总开关（写 `tools.customPluginsDisabled`，重启后生效）。
  * 这一组没有新建、编辑、删除插件包的入口：这些都通过对话让 Agent 做。
  */
@@ -15,7 +15,7 @@ import { Toggle } from "../settings/SettingsPrimitives";
 import { Button } from "../ui/Button";
 import { PlainButton } from "../ui/PlainButton";
 import { RestartAppButton } from "./RestartAppButton";
-import { BUNDLE_STATUS_TEXT, TIMING_TEXT, fallbackBanner, firstLine, outcomeOf, shouldShowFallback, type BundleSwitchOutcome } from "./plugin-bundles-model";
+import { BUNDLE_STATUS_TEXT, TIMING_TEXT, fallbackBanner, firstLine, idleWaitText, outcomeOf, outcomeText, shouldShowFallback, type BundleSwitchOutcome } from "./plugin-bundles-model";
 
 export type PluginBundlesResource = {
   /** 读到之前是 null。 */
@@ -37,6 +37,15 @@ export function usePluginBundles(): PluginBundlesResource {
     }
   }, []);
   useEffect(() => { void reload(); }, [reload]);
+  // 主进程没有「状态变了」的推送：等待空闲 / 等待重启的记录在别处（聊天里批准、会话变空闲）写入或清掉，
+  // 这一页回到前台时重新读一次，不用开着页面来回切换；读失败这一次不打扰。
+  useEffect(() => {
+    const refresh = () => { void pluginsApi.getBundles().then((next) => { setState(next); setError(null); }).catch(() => undefined); };
+    const onVisible = () => { if (document.visibilityState === "visible") refresh(); };
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => { window.removeEventListener("focus", refresh); document.removeEventListener("visibilitychange", onVisible); };
+  }, []);
   return { state, error, reload };
 }
 
@@ -60,6 +69,20 @@ function RestartBanner({ pending }: { pending: NonNullable<PluginBundlesState["p
         <div className="min-w-0 flex-1">
           <p className="text-act-sm font-medium">有 1 项修改在等待重启</p>
           <p className="text-act-xs">{pending.edit} 重启后生效。</p>
+        </div>
+        <RestartAppButton />
+      </div>
+    </Banner>
+  );
+}
+
+function IdleBanner({ pending, users }: { pending: NonNullable<PluginBundlesState["pendingIdle"]>; users: number | undefined }) {
+  return (
+    <Banner tone="warning">
+      <div className="flex items-center gap-3">
+        <div className="min-w-0 flex-1">
+          <p className="text-act-sm font-medium">有 1 项修改在等待空闲</p>
+          <p className="text-act-xs">{idleWaitText(pending, users)}</p>
         </div>
         <RestartAppButton />
       </div>
@@ -119,7 +142,7 @@ function BundleRow({ bundle, state, outcome, pending, titleOf, replaces, onToggl
           </div>
           {bundle.status === "failed" && bundle.failure ? <p className="mt-px text-act-xs text-on-danger">{firstLine(bundle.failure.message)}</p> : null}
         </div>
-        {outcome?.kind === "effective" ? <span className={`${CHIP} ${outcome.timing === "restart" ? "bg-warning-soft text-on-warning" : "bg-surface-subtle text-text-subtle"}`}>{TIMING_TEXT[outcome.timing]}</span> : null}
+        {outcome?.kind === "effective" ? <span className={`${CHIP} ${outcome.timing === "restart" || (outcome.timing === "idle" && !outcome.done) ? "bg-warning-soft text-on-warning" : "bg-surface-subtle text-text-subtle"}`}>{outcomeText(outcome)}</span> : null}
         <span className={`whitespace-nowrap text-act-xxs ${STATUS_CLASS[bundle.status]}`}>{statusText}</span>
         <Toggle checked={bundle.enabled} disabled={pending || allOff} onChange={(next) => onToggle(bundle, next)} ariaLabel={bundle.name} />
       </div>
@@ -188,6 +211,7 @@ export function PluginBundlesGroup({ resource, query = "", titleOf }: { resource
     <p role="status" className="px-3.5 py-3 text-act-sm text-text-faint">加载自写插件包中…</p>
   ) : (
     <>
+      {state.pendingIdle ? <IdleBanner pending={state.pendingIdle} users={state.harnessUsers} /> : null}
       {state.pendingRestart ? <RestartBanner pending={state.pendingRestart} /> : null}
       {shouldShowFallback(state) ? <FallbackBanner state={state} /> : null}
       {state.bundles.length === 0 ? <p className="px-3.5 py-3 text-act-sm text-text-faint">暂无自写插件包</p> : bundles.map((bundle) => (

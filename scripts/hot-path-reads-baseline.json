@@ -63,7 +63,7 @@
     "structured-clone": 1
   },
   "packages/harness-evolution/harness-control/src/service.ts": {
-    "structured-clone": 8
+    "structured-clone": 1
   },
   "packages/host/agent-host/src/auth.ts": {
     "structured-clone": 4

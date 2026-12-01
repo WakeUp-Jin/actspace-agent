@@ -4,12 +4,6 @@ import { canonical, checkHarnessCompatibility, resolveHarnessPatch, type Harness
 import type { BundlePatchOp, EditFailure, EffectiveTiming, HarnessProfile } from "./contracts.js";
 import type { BundleContent, PluginContent } from "./read.js";
 
-/**
- * T0.5 probe A passed: a single tool plugin can be swapped inside a running Harness tree. When this
- * is `false`, every `"next-step"` becomes `"next-message"`.
- */
-export const IN_PLACE_REPLACE_SUPPORTED = true;
-
 /** Fallback text for optional injects of custom plugins; the contract requires one. */
 const OPTIONAL_FALLBACK = "插件自己处理服务不存在的情况";
 
@@ -337,7 +331,7 @@ export type EffectiveContext = {
 
 export type EffectiveDecision = { effective: EffectiveTiming; entries: { entryId: string; effective: EffectiveTiming; reason: string }[] };
 
-const ORDER: readonly EffectiveTiming[] = ["next-step", "next-message", "restart"];
+const ORDER: readonly EffectiveTiming[] = ["next-step", "idle", "restart"];
 
 /** Design 13 §6.2: the whole edit takes effect at the slowest timing any changed entry needs. */
 export function classifyEffective(changes: readonly ChangedEntry[], context: EffectiveContext): EffectiveDecision {
@@ -348,13 +342,13 @@ export function classifyEffective(changes: readonly ChangedEntry[], context: Eff
   }
   const usedByOthers = (entry: CompositionEntry) => entry.provides.some((service) => [...injected].some((key) => key.endsWith(`\0${service}`) && !key.startsWith(`${entry.entryId}\0`)));
   const entries = changes.map((change) => {
-    const decide = (effective: EffectiveTiming, reason: string) => ({ entryId: change.entryId, effective: !IN_PLACE_REPLACE_SUPPORTED && effective === "next-step" ? "next-message" as const : effective, reason });
+    const decide = (effective: EffectiveTiming, reason: string) => ({ entryId: change.entryId, effective: effective, reason });
     if (change.side === "host") return decide("restart", "Host 插件，重启应用后加载");
-    if (context.selfEntries.has(change.entryId)) return decide("next-message", "插件编写插件自己");
-    if (context.kernelEntries.has(change.entryId)) return decide("next-message", "内核插件");
-    if (context.contextSourceEntries.has(change.entryId)) return decide("next-message", "提供上下文来源");
+    if (context.selfEntries.has(change.entryId)) return decide("idle", "插件编写插件自己");
+    if (context.kernelEntries.has(change.entryId)) return decide("idle", "内核插件");
+    if (context.contextSourceEntries.has(change.entryId)) return decide("idle", "提供上下文来源");
     const entries = [context.after.find((entry) => entry.entryId === change.entryId), context.before.find((entry) => entry.entryId === change.entryId)].filter((entry): entry is CompositionEntry => entry !== undefined);
-    if (entries.some(usedByOthers)) return decide("next-message", "提供了别的插件依赖的服务");
+    if (entries.some(usedByOthers)) return decide("idle", "提供了别的插件依赖的服务");
     return decide("next-step", "工具插件，原地替换");
   });
   const effective = entries.reduce<EffectiveTiming>((slowest, entry) => (ORDER.indexOf(entry.effective) > ORDER.indexOf(slowest) ? entry.effective : slowest), "next-step");

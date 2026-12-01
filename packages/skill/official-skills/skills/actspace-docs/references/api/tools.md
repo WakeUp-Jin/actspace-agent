@@ -248,7 +248,7 @@ type ToolInput = {
   readonly concurrency?: ToolConcurrency;
   /** 参数里要在记录中遮住的字段路径，例如 `/token`。 */
   readonly sensitiveArgumentPaths?: readonly string[];
-  /** 工具的定义改变时加一，默认 1。 */
+  /** 工具定义的版本标签，默认 1；只用于展示和记录，不决定修改何时生效。 */
   readonly definitionVersion?: number;
   readonly permission?: ToolPermissionInput;
   /** 返回 false 时对模型隐藏这个工具；同步、O(1)。 */

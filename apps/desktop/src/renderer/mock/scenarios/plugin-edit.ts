@@ -2,11 +2,14 @@ import type { PendingApprovalInfo } from "@actspace/shared";
 import type { PluginEditReview, PluginEditReviewFile } from "@actspace/shared/runtime-v2";
 import type { MockClock } from "../clock";
 import type { MockHandlers } from "../handlers";
+import { appendMockMessage, type MockDb, type MockSession } from "../mock-db";
 import { lastRunId, seedSession } from "./seed";
 
 /**
- * 插件修改审批：三个会话各停在一次 `plugin_edit_submit` 的审批上——自写新插件（下一步生效）、替换内置插件（下一条消息生效）、
+ * 插件修改审批：三个会话各停在一次 `plugin_edit_submit` 的审批上——自写新插件（下一步生效）、替换内置插件（空闲后生效）、
  * 新增 Host 插件（重启后生效）。演示一行卡的「做什么」和行尾关键事实，「查看改动」展开细节。
+ * 另有三个会话是批准之后的样子：空闲后生效的修改还在等（已批准 · 空闲后生效）、换好了（已生效）、换的时候出错（未生效 · 加载失败，
+ * 展开看错误）；后两个的结果来自下一轮开头领取的收件箱通知（`kind: "plugin-edit"`）。
  */
 export function pluginEditScenario({ db }: MockClock): MockHandlers | void {
   const cases: { title: string; ask: string; review: PluginEditReview }[] = [
@@ -32,6 +35,34 @@ export function pluginEditScenario({ db }: MockClock): MockHandlers | void {
     };
     db.pendingApprovals.set(session.id, [request]);
   });
+  seedApproved(db, "批准后还在等", "把 bash 输出超过 200 行的部分收起来。", BUILTIN, null);
+  seedApproved(db, "批准后已生效", "把 bash 输出超过 200 行的部分收起来。", BUILTIN, { status: "applied", text: "修改 quiet-bash 已经生效，并合并进 main（提交 9c41e07a2b3d）。" });
+  seedApproved(db, "批准后没换成", "把 bash 输出超过 200 行的部分收起来。", BUILTIN, {
+    status: "apply-failed",
+    text: "修改 quiet-bash 没能加载，已经换回旧版本。错误：TypeError: Cannot read properties of undefined (reading 'maxLines')。worktree 还在，按错误改了再提交；详情用 harness_inspect 查 edits。\n{\n  \"pluginId\": \"custom.quiet-bash.shell\",\n  \"message\": \"TypeError: Cannot read properties of undefined (reading 'maxLines')\"\n}",
+  });
+}
+
+/** 批准之后的会话：`plugin_edit_submit` 的结果是 pending-idle；有 `notice` 时，下一轮开头领取那条结果通知。 */
+function seedApproved(db: MockDb, title: string, ask: string, review: PluginEditReview, notice: { status: string; text: string } | null): void {
+  const session = seedSession(db, { title, minutesAgo: 8, turns: [[ask, null]] });
+  const run = lastRunId(session);
+  const lines = [`修改名：${review.edit}`, "application: pending-idle", "effective: idle", `目的：${review.purpose}`, "", "下一步：已批准；等进行中的对话都结束后生效；这一轮里还用不到新行为；结果会写回这个会话。"];
+  appendTool(db, session, run, { name: review.edit, summary: review.purpose }, lines.join("\n"));
+  appendMockMessage(db, session, "assistant", "修改已批准，等对话都结束后生效。", run);
+  if (notice === null) return;
+  const next = db.nextId("seed-run");
+  appendMockMessage(db, session, "tool", "", next);
+  session.messages[session.messages.length - 1] = {
+    ...session.messages[session.messages.length - 1]!,
+    events: [{ type: "agent/inbox/spliced", data: { operation: "claim", messageId: `notice-${review.edit}-${notice.status}`, target: "next-step", source: "task_notification", notice: { taskId: review.edit, kind: "plugin-edit", title: `插件修改 ${review.edit}`, status: notice.status }, opensTurn: true, content: notice.text }, surface: { kind: "append" } }],
+  };
+  appendMockMessage(db, session, "assistant", notice.status === "applied" ? "新版本已经生效。" : "新版本没加载成功，旧版本还在用。", next);
+}
+
+function appendTool(db: MockDb, session: MockSession, runId: string, args: Record<string, string>, text: string): void {
+  const message = appendMockMessage(db, session, "tool", "", runId);
+  session.messages[session.messages.length - 1] = { ...message, tool: { name: "plugin_edit_submit", args, result: { status: "completed", summary: "提交结果：pending-idle", modelOutput: [{ type: "text", text }] } } };
 }
 
 function file(path: string, status: PluginEditReviewFile["status"], lines: string[], extra: Partial<PluginEditReviewFile> = {}): PluginEditReviewFile {
@@ -66,7 +97,7 @@ const BUILTIN: PluginEditReview = {
   purpose: "复制内置的 shell 插件，bash 输出超过 200 行时只保留首尾各 50 行，减少上下文占用。",
   summary: ["启用插件包 quiet-bash：精简 bash 输出", "新增插件 custom.quiet-bash.shell（复制自内置插件 actspace.shell-tools）", "替换内置插件 shell（用 插件包 quiet-bash 的 shell）", "修改工具 bash"],
   changes: { tools: { added: [], changed: ["bash"], removed: [] }, builtins: { replaced: ["shell"], disabled: [] } },
-  effective: "next-message",
+  effective: "idle",
   hostCapabilities: [],
   kernelPlugins: [],
   hostPlugins: [],

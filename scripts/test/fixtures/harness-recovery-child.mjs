@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { createCordisRoot, publishPluginArtifact, pluginId, entryId, serviceId } from '../../../packages/composition/cordis-adapter/dist/index.js';
 import { composeRuntime } from '../../../packages/composition/composition/dist/index.js';
 import { HarnessControl } from '../../../packages/harness-evolution/harness-control/dist/index.js';
-import { SelectionStore } from '../../../packages/harness-evolution/harness-control/dist/selection-store.js';
+import { readApprovedState, writeApprovedState } from '../../../packages/composition/boot/dist/index.js';
 const [directory, phase] = process.argv.slice(2);
 const root = await createCordisRoot();
 const artifactRoot = join(directory, 'artifacts');
@@ -17,18 +17,22 @@ async function publish(id) {
 }
 const old = await publish('old'); const next = await publish('new');
 const composition = composeRuntime({ profile: { id: 'main', runtimeContract: 'actspace.runtime.v2', orderedBundleIds: ['base'] }, bundles: [{ id: 'base', version: '1', provenance: 'test', manifests: [old.manifest.plugin] }], hostCapabilities: [] });
-const append = SelectionStore.prototype.append;
 const stop = async () => {
   // Keep the process alive until the parent injects SIGKILL; the lease heartbeat is unref'd.
   setInterval(() => {}, 1000);
   process.send?.({ phase }); await new Promise(() => {});
 };
-SelectionStore.prototype.append = async function (record) {
-  if (record.activationId === 'swap' && phase === 'before-persist') await stop();
-  await append.call(this, record);
-  if (record.activationId === 'swap' && phase === 'after-persist') await stop();
-};
-const control = new HarnessControl({ context: root.context, dataRoot: directory, artifactRoot, runtimeId: `process-${process.pid}`, sharedServices: [], compatibility: { services: [], events: [], sharedModules: [], codecArtifacts: [] }, builtin: async () => ({ composition, artifacts: new Map([['old', old]]), sharedServices: [] }), authorize: async r => ({ ...r, actor: 'fixture', decisionId: 'test', expiresAt: Date.now() + 60000 }) });
+const { approved } = await readApprovedState(directory);
+const control = new HarnessControl({ context: root.context, dataRoot: directory, artifactRoot, runtimeId: `process-${process.pid}`, sharedServices: [], compatibility: { services: [], events: [], sharedModules: [], codecArtifacts: [] }, builtin: async () => ({ composition, artifacts: new Map([['old', old]]), sharedServices: [] }), launch: approved ? { level: 'approved', selection: approved } : { level: 'builtin' } });
+async function applyApproved(selection) {
+  const result = await control.applyInPlace(selection, { edit: 'recovery' });
+  if (!result.ok) throw new Error(`Apply failed: ${JSON.stringify(result.failure)}`);
+  // Version history is already recorded; approved.json is the restart selection commit point.
+  if (phase === 'before-persist') await stop();
+  await writeApprovedState(directory, { ...(await readApprovedState(directory)), approved: selection });
+  if (phase === 'after-persist') await stop();
+  return result;
+}
 try {
   await control.initialize();
   if (phase === 'lock-check') {
@@ -38,9 +42,8 @@ try {
     process.send?.({ revision: lease.revision, value: lease.getService('reader').read(), blocked: control.inspect().blocked });
     await lease.release();
   } else {
-    const current = control.inspect().current;
-    const c = await control.prepare({ harnessId: 'main', expectedRevision: current.revision, baseExecutionDigest: current.executionDigest, artifactIds: [next.artifactId], patch: { id: 'swap', provenance: 'test', operations: [{ id: 'replace', kind: 'replace', target: 'old', artifactId: next.artifactId, manifestEntryId: 'new' }] } });
-    await control.activate('swap', c.candidateId);
+    const result = await applyApproved({ commit: 'recovery', hostDigest: 'fixture', bundles: { new: next.artifactId }, hostEntries: [], harnessPatch: { id: 'recovery', provenance: 'test', operations: [{ id: 'new#1', kind: 'replace', target: 'old', artifactId: next.artifactId, manifestEntryId: 'new' }] } });
+    if (result.record.revision !== 2) throw new Error(`Unexpected applied revision: ${result.record.revision}`);
     if (phase === 'after-ack') await stop();
   }
 } catch (error) { process.send?.({ error: String(error), cause: String(error.cause) }); process.exitCode = 1; }

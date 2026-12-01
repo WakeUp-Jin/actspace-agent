@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createRuntimeHostServices } from "./host-services.js";
 
 describe("Runtime Host service contract", () => {
@@ -19,4 +19,31 @@ describe("Runtime Host service contract", () => {
     expect(services.descriptor).toBe(descriptor);
     expect(services.services).toEqual({ "host.approval": { ready: true } });
   });
+});
+
+
+it("owns resources across plugin copies, isolates Hosts and finalizes once even on failure", async () => {
+  const make = () => createRuntimeHostServices({
+    descriptor: { hostKind: "cli-run", capabilityCeiling: [], runtimeContract: "actspace.runtime.v2", invocationId: "test" },
+    dataRoot: "/tmp/data", workspaceRoot: "/tmp/workspace",
+    toolEnvironment: { hostCapabilities: new Set(), capabilitySet: { ids: [], has: () => false, get: <T>() => ({}) as T } },
+    services: { "actspace.host.process": { workspaceRoot: "/tmp/workspace", tmpRoot: "/tmp" } },
+  });
+  const host = make();
+  const other = make();
+  const owner = (value: ReturnType<typeof make>) => (value.services["actspace.host.process"] as { lifetime: import("@actspace/tool-runtime").HostResourceOwner }).lifetime;
+  const dispose = vi.fn(async () => {});
+  const failed = vi.fn(async () => { throw new Error("cleanup failed"); });
+  const create = vi.fn(() => ({ value: {}, dispose }));
+  const state = owner(host).use(Symbol.for("actspace.test.state"), create);
+  expect(owner(host).use(Symbol.for("actspace.test.state"), create)).toBe(state);
+  expect(create).toHaveBeenCalledTimes(1);
+  expect(owner(other).use(Symbol.for("actspace.test.state"), create)).not.toBe(state);
+  owner(host).use(Symbol.for("actspace.test.failed"), () => ({ value: {}, dispose: failed }));
+  await expect(host.dispose()).rejects.toThrow("Host resource cleanup failed");
+  expect(dispose).toHaveBeenCalledTimes(1);
+  await host.dispose();
+  expect(failed).toHaveBeenCalledTimes(1);
+  expect(() => owner(host).use(Symbol.for("actspace.test.state"), create)).toThrow("closed");
+  await other.dispose();
 });

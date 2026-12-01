@@ -86,6 +86,11 @@ export class EventCodecRegistry {
       data = upgrade(data);
       version += 1;
     }
+    if (event.type === "permission/asked" && data && typeof data === "object" && !Array.isArray(data)) {
+      const old = data as Record<string, unknown>;
+      const review = old.review as Record<string, unknown> | undefined;
+      if (review?.effective === "next-message") data = { ...old, review: { ...review, effective: "idle" } } as typeof data;
+    }
     codec.validate(data);
     return { kind: "known", codec, data };
   }

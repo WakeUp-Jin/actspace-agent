@@ -40,20 +40,8 @@ export class ToolRegistrationHandle {
   }
 }
 
-const DRIFT_TEXT = "was published with two definition digests";
-
-/**
- * True for the message `ToolRegistry.register` fails with when a tool's definition changed but its `definitionVersion`
- * did not (ABI §3.4). A running registry keeps that memory; a new Harness generation has a fresh one, which is how a
- * plugin edit recovers from it.
- */
-export function isToolDefinitionDrift(message: string): boolean {
-  return message.includes(DRIFT_TEXT);
-}
-
 export class ToolRegistry {
   readonly #byName = new Map<string, CapturedToolRegistration>();
-  readonly #digestByVersion = new Map<string, string>();
   readonly #listeners = new Set<() => void>();
 
   /**
@@ -65,22 +53,8 @@ export class ToolRegistry {
     return () => { this.#listeners.delete(listener); };
   }
 
-  /**
-   * The digest this registry has accepted for each `name@definitionVersion`, including tools that have since been
-   * unregistered: `register` refuses a different digest under the same key for the registry's whole life (ABI §3.4),
-   * so a plugin edit asks this before it applies, instead of finding out after the user approved.
-   */
-  definitionDigests(): ReadonlyMap<string, string> {
-    return new Map(this.#digestByVersion);
-  }
-
   register(input: ToolExecutorRegistration): ToolRegistrationHandle {
     const definition = normalizeToolDefinition(input.definition);
-    const versionKey = `${definition.name}@${definition.definitionVersion}`;
-    const priorDigest = this.#digestByVersion.get(versionKey);
-    if (priorDigest !== undefined && priorDigest !== definition.definitionDigest) {
-      throw conflict(`Tool ${versionKey} ${DRIFT_TEXT}.`);
-    }
     if (this.#byName.has(definition.name)) throw conflict(`Duplicate tool name ${definition.name}.`);
     const registrationId = randomUUID();
     const registration: CapturedToolRegistration = Object.freeze({
@@ -92,7 +66,6 @@ export class ToolRegistry {
       ...(input.visible === undefined ? {} : { visible: input.visible }),
     });
     this.#byName.set(definition.name, registration);
-    this.#digestByVersion.set(versionKey, definition.definitionDigest);
     this.#changed();
     let registered = true;
     return new ToolRegistrationHandle(registration, () => {

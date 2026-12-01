@@ -462,3 +462,31 @@ async function waitFor(predicate: () => boolean, timeoutMs = 1_000): Promise<voi
     await new Promise((resolveWait) => setTimeout(resolveWait, 10));
   }
 }
+
+
+it("keeps background processes and scratch across port replacement until the Host closes", async () => {
+  const root = await workspace();
+  let resource: { value: unknown; dispose?: () => Promise<void> } | undefined;
+  const lifetime: import("@actspace/tool-runtime").HostResourceOwner = {
+    use: <T>(_key: symbol, create: () => { value: T; dispose?: () => Promise<void> }) => {
+      resource ??= create();
+      return resource.value as T;
+    },
+  };
+  const background = fakeHost();
+  const options = { workspaceRoot: root, tmpRoot: root, dataRoot: root, background: background.host, lifetime };
+  const old = createNodeBashToolPorts(options);
+  try {
+    await writeFile(join(old.scratchRoot, "keep.txt"), "keep");
+    await invoke(old.bash, { command: "sleep 30", intent: "survive reload", blockMs: 0 });
+    await old.dispose();
+    const replacement = createNodeBashToolPorts(options);
+    expect(replacement.scratchRoot).toBe(old.scratchRoot);
+    expect(await readFile(join(replacement.scratchRoot, "keep.txt"), "utf8")).toBe("keep");
+    expect(replacement.hasRunningBackgroundTask("session")).toBe(true);
+    await replacement.dispose();
+    expect(replacement.hasRunningBackgroundTask("session")).toBe(true);
+  } finally { await resource?.dispose?.(); }
+  expect(existsSync(old.scratchRoot)).toBe(false);
+  expect(old.hasRunningBackgroundTask("session")).toBe(false);
+});

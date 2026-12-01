@@ -21,6 +21,25 @@ function context(input: ContextRequest, text = "hello"): Context {
 }
 
 describe("ContextInstanceRegistry", () => {
+  it("keeps Session state across replacement and isolates another Journal with the same Session id", () => {
+    const journal = {};
+    const old = new ContextInstanceRegistry();
+    old.connect("session-a", journal);
+    old.acquire(context(request()));
+    old.acquire(context(request(), "changed"));
+    const replacement = new ContextInstanceRegistry();
+    replacement.connect("session-a", journal);
+    const restored = replacement.acquire(context(request(), "changed"));
+    expect(restored.status.contextRevision).toBe(2);
+    expect(restored.status.instanceGeneration).toBe(old.get("session-a", "agent-main")!.view.status.instanceGeneration);
+    const independent = new ContextInstanceRegistry();
+    independent.connect("session-a", {});
+    expect(independent.acquire(context(request(), "changed")).status.contextRevision).toBe(1);
+    replacement.evict("session-a", "agent-main");
+    const fresh = new ContextInstanceRegistry();
+    fresh.connect("session-a", journal);
+    expect(fresh.get("session-a", "agent-main")).toBeUndefined();
+  });
   it("reuses one logical Context across per-step engine facades", async () => {
     const instances = new ContextInstanceRegistry();
     const first = new ContextEngine({ instances, resolve: input => context(input) });

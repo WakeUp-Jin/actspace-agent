@@ -14,6 +14,8 @@ import { ScrollToBottomButton } from "./ScrollToBottomButton";
 import { useRightPanel } from "./right-panel/RightPanelContext";
 import { BackgroundTaskLinkContext } from "./messages/BashRunBlock";
 import { SubagentStatusContext } from "./messages/subagent-status-context";
+import { PluginEditOutcomeContext } from "./messages/plugin-edit-outcome-context";
+import { pluginEditOutcomes, type PluginEditOutcome } from "./messages/plugin-edit-model";
 import { subagentStatusByAgent, type SubagentCardStatus } from "@actspace/client/sessions";
 import { CompactionRetryContext } from "./messages/CompactCommandBlock";
 import type { SessionMainView } from "./SessionViewToggle";
@@ -120,6 +122,15 @@ export function ConversationView({
     const previous = subagentStatusesRef.current;
     if (next.size === previous.size && [...next].every(([id, status]) => previous.get(id) === status)) return previous;
     subagentStatusesRef.current = next;
+    return next;
+  }, [messages]);
+  // 插件修改卡的最终结果（来自收件箱里的结果通知）：同样内容没变时沿用同一个 Map。
+  const pluginEditOutcomesRef = useRef<ReadonlyMap<string, PluginEditOutcome>>(new Map());
+  const pluginEditResults = useMemo(() => {
+    const next = pluginEditOutcomes(messages);
+    const previous = pluginEditOutcomesRef.current;
+    if (next.size === previous.size && [...next].every(([id, outcome]) => previous.get(id)?.status === outcome.status && previous.get(id)?.content === outcome.content)) return previous;
+    pluginEditOutcomesRef.current = next;
     return next;
   }, [messages]);
   // 输入历史只在用户消息变化时换新：输入框外壳靠它保持稳定，不随流式每帧重渲染。
@@ -372,6 +383,7 @@ export function ConversationView({
     <CompactionRetryContext.Provider value={onRetryCompaction}>
     <BackgroundTaskLinkContext.Provider value={openBackgroundTask}>
     <SubagentStatusContext.Provider value={subagentStatuses}>
+    <PluginEditOutcomeContext.Provider value={pluginEditResults}>
     <main className={CONVERSATION_SHELL_CLASS}>
       <ResponseSelectionMenu
         scrollContainerRef={scrollContainerRef}
@@ -458,6 +470,7 @@ export function ConversationView({
         </div>
       ) : null}
     </main>
+    </PluginEditOutcomeContext.Provider>
     </SubagentStatusContext.Provider>
     </BackgroundTaskLinkContext.Provider>
     </CompactionRetryContext.Provider>

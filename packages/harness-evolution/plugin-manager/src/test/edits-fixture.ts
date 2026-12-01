@@ -12,10 +12,10 @@ import { BASE, BUILTIN, FS_READ_MANIFEST, NO_HOST, requireBuiltRuntime, SOURCES_
 const EMPTY: Patch = { id: "custom-bundles", provenance: "harness-repo", operations: [] };
 
 /** Stands in for `HarnessControl`: records each apply and keeps the composition `main` would run. */
-export function fakeHarness(artifactRoot: string, host: typeof NO_HOST, failure?: ApplyFailure, startup?: () => StartupReport | undefined, inPlaceFailure?: ApplyFailure, toolDigests?: ReadonlyMap<string, string>) {
-  const applied: { way: "in-place" | "swap"; selection: StartupSelection }[] = [];
+export function fakeHarness(artifactRoot: string, host: typeof NO_HOST, failure?: ApplyFailure, startup?: () => StartupReport | undefined, inPlaceFailure?: ApplyFailure) {
+  const applied: { way: "in-place"; selection: StartupSelection }[] = [];
   let running: ReturnType<PluginEditsHarness["running"]>;
-  const apply = (way: "in-place" | "swap") => async (selection: StartupSelection) => {
+  const apply = (way: "in-place") => async (selection: StartupSelection) => {
     applied.push({ way, selection });
     if (failure) return { ok: false as const, failure };
     if (inPlaceFailure && way === "in-place") return { ok: false as const, failure: inPlaceFailure };
@@ -25,18 +25,18 @@ export function fakeHarness(artifactRoot: string, host: typeof NO_HOST, failure?
     running = checked.composition;
     return { ok: true as const, record: {} as SelectionRecord };
   };
-  const harness: PluginEditsHarness = { running: () => running, applyInPlace: apply("in-place"), applySwap: apply("swap"), ...(startup ? { startup } : {}), ...(toolDigests ? { toolDigests: () => toolDigests } : {}) };
+  const harness: PluginEditsHarness = { running: () => running, applyInPlace: apply("in-place"), users: () => 0, onIdle: work => { queueMicrotask(() => { void work(apply("in-place")); }); return () => {}; }, ...(startup ? { startup } : {}) };
   return { harness, applied };
 }
 
 /** `hostReadFile`: the read-file plugin is a Host entry here, so replacing it waits for a restart. */
-export async function setup(options: { approve?: PluginEditApproval; failure?: ApplyFailure; inPlaceFailure?: ApplyFailure; toolDigests?: ReadonlyMap<string, string>; hostReadFile?: boolean; startup?: () => StartupReport | undefined; inspection?: PluginEditsOptions["inspection"] } = {}) {
+export async function setup(options: { approve?: PluginEditApproval; failure?: ApplyFailure; inPlaceFailure?: ApplyFailure; hostReadFile?: boolean; startup?: () => StartupReport | undefined; inspection?: PluginEditsOptions["inspection"] } = {}) {
   requireBuiltRuntime();
   const dataRoot = await tempDir("actspace-edits-");
   const artifactRoot = join(dataRoot, "artifacts");
   const modules = await sharedModules();
   const compatibility = { ...NO_HOST, sharedModules: modules };
-  const { harness, applied } = fakeHarness(artifactRoot, compatibility, options.failure, options.startup, options.inPlaceFailure, options.toolDigests);
+  const { harness, applied } = fakeHarness(artifactRoot, compatibility, options.failure, options.startup, options.inPlaceFailure);
   const approvals: PluginEditReview[] = [];
   const roots = new HostWritableRoots();
   const config: PluginEditsOptions = {
@@ -62,20 +62,4 @@ export async function copyEdit(edits: PluginEdits, name: string): Promise<EditRe
   const file = join(record.worktree, "bundles/my-read/plugins/filesystem-read/src/line-range.ts");
   await writeFile(file, `// ${name}\n${await readFile(file, "utf8")}`);
   return record;
-}
-
-
-/** A tool the SDK way (`defineTool` with literal fields) in the copy's `src/probe.ts`; `defineTool` is local so the file type-checks on its own. */
-export async function addProbeTool(record: EditRecord, fields: { description?: string; definitionVersion?: number } = {}): Promise<void> {
-  const file = join(record.worktree, "bundles/my-read/plugins/filesystem-read/src/probe.ts");
-  await writeFile(file, [
-    "const defineTool = (input: unknown) => input;",
-    "export const probe = defineTool({",
-    '  pluginId: "custom.my-read", name: "probe_tool", description: ' + JSON.stringify(fields.description ?? "探针") + ',',
-    '  inputSchema: { type: "object", properties: {}, additionalProperties: false },',
-    ...(fields.definitionVersion === undefined ? [] : [`  definitionVersion: ${fields.definitionVersion},`]),
-    '  execute: () => "ok",',
-    "});",
-    "",
-  ].join("\n"));
 }

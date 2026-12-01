@@ -14,6 +14,13 @@ async function setup(): Promise<{ dataRoot: string }> {
 }
 const base = { purpose: "试一下", sessionId: "session-1" };
 
+it.each(["apply-in-place", "apply-swap"])("reads legacy failure stage %s as apply", async stage => {
+  const { dataRoot } = await setup();
+  const { record } = await startEdit(dataRoot, { name: "legacy", ...base });
+  await writeFile(join(editsDir(dataRoot), "legacy.json"), JSON.stringify({ ...record, failure: { stage, message: "old failure", nextStep: "fix" } }));
+  expect((await readEdit(dataRoot, "legacy"))?.failure).toMatchObject({ stage: "apply", message: "old failure" });
+});
+
 /** Commits a file straight to `main` (what a merged edit leaves behind). */
 async function commitOnMain(dataRoot: string, file: string, content: string, message: string): Promise<string> {
   const { repo } = await ensureRepo(dataRoot);

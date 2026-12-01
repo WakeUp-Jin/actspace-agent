@@ -23,6 +23,7 @@ export class PinnedHarnessError extends Error {
 export type LaunchSelection = import("@actspace/boot").LaunchChoice & {
   readonly skip?: readonly { readonly bundle: string; readonly message: string }[];
   readonly refreshed?: true;
+  readonly readOnly?: boolean;
   /** The shared modules the launcher already worked out for this start (hashing them reads every file once). */
   readonly sharedModules?: readonly import("@actspace/cordis-adapter").SharedArtifactModule[];
   /** The settings switch that starts the built-in Harness only was on for this start. */
@@ -57,7 +58,6 @@ export type AgentRuntimeHostPort = {
   /** The directories the Host's plugin edit flow opens to the Agent; the same list `pluginEdits.roots` hands to each generation. */
   readonly pluginEditRoots?: import("@actspace/plugin-manager").PluginEditRoots;
   readonly contextDisclosure?: import("@actspace/context-disclosure").DisclosureHost;
-  readonly authorizeHarness?: import("@actspace/harness-control").HarnessAuthorizer;
   readonly onHarnessDiagnostic?: (error: unknown) => void;
   /** Host-owned Harness statistics; absent when ACTSPACE_HARNESS_STATS=0. */
   readonly observeHarnessMount?: import("@actspace/boot").HarnessMountObservationFactory;

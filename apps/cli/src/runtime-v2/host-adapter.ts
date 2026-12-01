@@ -11,8 +11,16 @@ import type { RuntimePermissionMode } from "./types";
 export const CLI_REPO_ROOT = join(__dirname, "../../../..");
 
 
-export async function bootCli(options: { readonly onForceCleanup?: (cleanup: () => void) => void; readonly kind: "cli-run"; readonly workspace: string; readonly dataRoot: string; readonly persistentArtifacts?: boolean; readonly permissionMode: RuntimePermissionMode; readonly permissionModeExplicit?: boolean; readonly sandboxInherited?: boolean; readonly pinnedHarness?: import("@actspace/runtime").PinnedHarness; readonly mock: boolean; readonly model?: string; readonly headlessInput?: string; readonly headlessSessionId?: string; readonly env?: NodeJS.ProcessEnv; readonly onLiveEvent?: (event: Omit<RuntimeLiveEvent, "schemaVersion" | "runtimeInstanceId" | "liveSeq" | "throughJournalSeq">) => void; readonly onHeadlessSession?: (sessionId: string, abort: () => boolean) => void }) {
-  const runtime = await loadRuntimeModule(); const provider = resolveEnvModelProvider(options.env ?? process.env);
+type BootCliOptions = { readonly onForceCleanup?: (cleanup: () => void) => void; readonly kind: "cli-run"; readonly workspace: string; readonly dataRoot: string; readonly persistentArtifacts?: boolean; readonly permissionMode: RuntimePermissionMode; readonly permissionModeExplicit?: boolean; readonly sandboxInherited?: boolean; readonly pinnedHarness?: import("@actspace/runtime").PinnedHarness; readonly mock: boolean; readonly model?: string; readonly headlessInput?: string; readonly headlessSessionId?: string; readonly env?: NodeJS.ProcessEnv; readonly onLiveEvent?: (event: Omit<RuntimeLiveEvent, "schemaVersion" | "runtimeInstanceId" | "liveSeq" | "throughJournalSeq">) => void; readonly onHeadlessSession?: (sessionId: string, abort: () => boolean) => void };
+
+export async function bootCli(options: BootCliOptions) {
+  const runtime = await loadRuntimeModule();
+  if (options.pinnedHarness) return bootCliAttempt(options, runtime);
+  return runtime.launchApprovedReadOnly({ dataRoot: options.dataRoot, boot: attempt => bootCliAttempt(options, runtime, attempt), onSkip: (bundle, error) => process.stderr.write(`Skipped plugin bundle ${bundle}: ${error instanceof Error ? error.message : String(error)}\n`) });
+}
+
+async function bootCliAttempt(options: BootCliOptions, runtime: Awaited<ReturnType<typeof loadRuntimeModule>>, attempt?: import("@actspace/runtime").LaunchAttempt) {
+  const provider = resolveEnvModelProvider(options.env ?? process.env);
   const host = { hostKind: options.kind, capabilityCeiling: ["filesystem.read", "filesystem.write", "network", "approval", "credential", "process"] as const, runtimeContract: "actspace.runtime.v2" as const, invocationId: randomUUID(), workspaceRef: options.workspace };
   // The trusted CLI assembly is now a checked-in cordis.yml tree. External
   // plugin admission remains an explicit future surface; the default run does
@@ -57,13 +65,16 @@ export async function bootCli(options: { readonly onForceCleanup?: (cleanup: () 
       harnessStats: options.persistentArtifacts !== false,
       toolEnvironment: { workspaceRoot: options.workspace, permissionMode: options.permissionMode, permissionModeExplicit: options.permissionModeExplicit, hostCapabilities: new Set(capabilities), capabilitySet, approvalBroker: approval, createArtifact: (input) => artifacts.create(input), resolveArtifact: (sessionId, artifactId) => artifacts.resolveForSession(sessionId, artifactId) },
       composition,
-      ...(options.pinnedHarness ? { pinnedHarness: options.pinnedHarness } : {}),
+      ...(options.pinnedHarness ? { pinnedHarness: options.pinnedHarness } : attempt),
       onLiveEvent: (event) => {
         if (event.kind === "assistant-delta" || event.kind === "reasoning-delta" || event.kind === "run-state") options.onLiveEvent?.({ ...event });
       },
       cordis: { configPath: runtime.runtimeCordisConfigPath(), admission: await runtime.inspectCordisAdmission() },
       disposePlugins: disposeResources,
     });
+    const { getService, HARNESS_CONTROL_SERVICE } = runtime;
+    const control = getService(profile.context, HARNESS_CONTROL_SERVICE);
+    for (const skipped of control?.startupReport()?.skipped ?? []) process.stderr.write(`Skipped plugin bundle ${skipped.bundle}: ${skipped.message}\n`);
     return Object.freeze({ profile, approval, artifacts });
   } catch (error) {
     await disposeResources().catch(() => undefined);

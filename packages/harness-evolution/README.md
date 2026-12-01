@@ -1,21 +1,21 @@
 ---
-description: "Harness 的演进：Host 级的选择与授权、评估、运行时统计，以及让 Agent 新增、修改、删除插件的仓库、检查构建、工具和 SDK。"
+description: "Harness 的演进：Host 级的选择与原地替换、评估、运行时统计，以及让 Agent 新增、修改、删除插件的仓库、检查构建、工具和 SDK。"
 kind: "package-group"
 ---
 
 # harness-evolution
 
-Harness 是装配好的一组会话插件，所有会话共用 `main` 这一份。这里的包让它能被安全地修改：`harness-repo` 是 Agent 改插件用的 git 仓库和共享契约，`plugin-manager` 把修改流程（开始、检查、审批、构建、应用、合并）接成四个工具，`harness-control` 管固定产物的选择、授权和应用，`harness-evaluation` 在沙箱里评估候选，`harness-stats` 记录插件的运行时使用情况（给「Harness 统计」页和自进化用）。授权始终由 Host 掌握：一次修改只有用户批准后才会应用，没有 Agent 能自己启用候选的入口。
+Harness 是装配好的一组会话插件，所有会话共用 `main` 这一份。这里的包让它能被安全地修改：`harness-repo` 是 Agent 改插件用的 git 仓库和共享契约，`plugin-manager` 把修改流程（开始、检查、审批、构建、应用、合并）接成四个工具，`harness-control` 管 `main` 的挂载、原地替换和空闲后生效，`harness-evaluation` 在沙箱里评估候选，`harness-stats` 记录插件的运行时使用情况（给「Harness 统计」页和自进化用）。生效时机有三种：工具插件的修改马上生效（当前这一轮的下一步），其它 Harness 插件在没有对话运行时生效，Host 插件重启后生效；替换只有一种做法，原地替换。授权始终由 Host 掌握：一次修改只有用户批准后才会应用，没有 Agent 能自己启用修改的入口。
 
 ## 包
 
 | 包 | 角色 | 类别 | 默认 | 职责 |
 | --- | --- | --- | --- | --- |
-| `harness-control` | 库 | 不在默认组合 | — | Host 级固定 Harness 选择服务：准备候选、独立授权、持久启用、就地应用与整体替换、恢复；Agent 运行时直接调用，提供 `harness.control` |
+| `harness-control` | 库 | 不在默认组合 | — | Host 级 Harness 挂载与替换服务：按启动器的选择挂载 `main`、原地替换（`applyInPlace`）、等空闲后替换（`onIdle`、`users`）、版本日志；Agent 运行时直接调用，提供 `harness.control` |
 | `harness-repo` | 库 | 库 | — | 自写插件底座的共享契约（生效时机、失败、插件包、修改记录、提交结果）和插件包文件（`package.json`、`patch.yml`、`manifest.json`、`harness.yml`）的校验，错误带文件和行号；用 `yaml` 解析 |
 | `harness-evaluation` | 库 | 不在默认组合 | — | 在评估沙箱里用 CLI 跑候选 Harness，返回结果文件；提供 `harness.evaluation`，评估候选时单独装配 |
 | `harness-stats` | 库 | 库 | — | Host 级运行时统计：通过挂载层观察口记录服务调用、监听、依赖与插件加载，按小时写入 `<dataRoot>/harness/stats/YYYY-MM.jsonl`；`core/runtime` 启动时直接创建，`ACTSPACE_HARNESS_STATS=0` 关闭 |
-| `plugin-manager` | 工具 | 会话 | 开 | `harness_inspect`、`plugin_edit_start`、`plugin_edit_submit`、`plugin_edit_discard`：Agent 查看和修改插件；`PluginEdits` 是 Host 一侧的修改流程（检查、构建、审批后应用并合并、重启恢复）；提供 `tools.plugin-manager` |
+| `plugin-manager` | 工具 | 会话 | 开 | `harness_inspect`、`plugin_edit_start`、`plugin_edit_submit`、`plugin_edit_discard`：Agent 查看和修改插件；`PluginEdits` 是 Host 一侧的修改流程（检查、构建、审批后应用并合并、等空闲或重启后收尾）；提供 `tools.plugin-manager` |
 | `plugin-sdk` | 库 | 库 | — | 自写插件用的 SDK：只转发现有包的服务键和类型（工具、工具钩子、循环钩子、通知、上下文来源、服务），没有模块级状态 |
 
 ## 包之间怎么连
@@ -24,7 +24,7 @@ Harness 是装配好的一组会话插件，所有会话共用 `main` 这一份�
 会话 Harness 里：plugin-manager 插件（四个工具）
                         │ actspace.host.agent 的 pluginEdits 端口
 Host 里：agent-runtime 懒打开 PluginEdits ──→ harness-repo（仓库、worktree、检查、合并）
-                        └──────────────────→ harness-control（applyInPlace / applySwap）
+                        └──────────────────→ harness-control（applyInPlace / onIdle）
 harness-evaluation ──→ harness-control ，并 inject `sandbox`
 ```
 
@@ -36,10 +36,10 @@ harness-evaluation ──→ harness-control ，并 inject `sandbox`
 
 ## 入口与测试
 
-- `harness-control/src/service.ts`、`authorization.ts`、`selection-store.ts`；`harness-evaluation/src/service.ts`；`plugin-manager/src/edits.ts`（修改流程）、`tools.ts`（四个工具）、`build.ts`（检查和构建）。包 README 见 [harness-control](harness-control/README.md)。
+- `harness-control/src/service.ts`、`selection-store.ts`、`startup.ts`；`harness-evaluation/src/service.ts`；`plugin-manager/src/edits.ts`（修改流程）、`tools.ts`（四个工具）、`build.ts`（检查和构建）。包 README 见 [harness-control](harness-control/README.md)。
 - 测试在各包 `src/test/`：`pnpm --filter @actspace/harness-control test`，其他包同理。
 
 ## 怎么扩展
 
-- 新增一种 Agent 可用的演进工具：放进 `plugin-manager`（或新建 `harness-evolution/tool-<名>`），授权必须走 `harness-control` 的 Host 授权，不要绕过。
+- 新增一种 Agent 可用的演进工具：放进 `plugin-manager`（或新建 `harness-evolution/tool-<名>`），授权必须走 `PluginEdits` 的审批（`evolution-approval.ts` 的 `requestPluginEdit`），不要绕过。
 - 想让某个包不在默认组合里单独装配：登记到 `PLUGIN_PACKAGES_OUTSIDE_DEFAULT` 并写明原因。通用步骤见[总地图](../README.md)。

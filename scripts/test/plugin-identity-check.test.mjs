@@ -64,3 +64,14 @@ test("baseline: allowed findings pass, stale entries are reported", () => {
   assert.deepEqual(errors.map((item) => item.name), ["KEY"]);
   assert.deepEqual(stale.map((item) => item.file), ["gone.ts"]);
 });
+
+
+test("symbol: Session-owned state and Host resource slots use copy-stable keys", () => {
+  const files = [{ file: "packages/a/p/src/state.ts", pkg: "@actspace/p", text: [
+    'const SESSION = Symbol("session");',
+    'const HOST = Symbol("host");',
+    'const SAFE = Symbol.for("actspace.resource");',
+    'function connect(journal, lifetime) { journal[SESSION] ??= new Map(); lifetime.use(HOST, create); lifetime.use(SAFE, create); lifetime.use(Symbol("inline"), create); }',
+  ].join("\n") }];
+  assert.deepEqual(analyze(files).map(item => item.name).sort(), ["HOST", "SESSION", "Symbol"]);
+});

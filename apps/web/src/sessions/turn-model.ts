@@ -50,8 +50,10 @@ export function buildTurns(items: readonly TranscriptItem[]): Turn[] {
   }
   return raw.map(({ key, user, items: list }) => {
     if (list.length === 1 && isKind(list[0], SEPARATE)) return { key, user, process: [], reply: [], tail: list };
-    const tail = list.filter(item => isKind(item, TAIL_KINDS));
-    const rest = list.filter(item => !isKind(item, TAIL_KINDS));
+    // 插件修改的结果行入队就显示，常出现在最终回复之后：和错误一样放轮尾，不把回复挤进过程。
+    const isTail = (item: TranscriptItem) => isKind(item, TAIL_KINDS) || (item.type === "block" && item.block.kind === "background_notice" && item.block.taskKind === "plugin-edit");
+    const tail = list.filter(isTail);
+    const rest = list.filter(item => !isTail(item));
     let split = rest.length;
     while (split > 0 && isKind(rest[split - 1], ASSISTANT)) split -= 1;
     return { key, user, process: rest.slice(0, split), reply: rest.slice(split), tail };

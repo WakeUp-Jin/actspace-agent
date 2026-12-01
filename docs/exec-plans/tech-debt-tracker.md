@@ -161,9 +161,9 @@
 |---|---|---|---|
 | 2026-11-29 | 测试 / vitest | `background-tasks`、`harness-evaluation`、`sandbox`、`session-journal`、`session-persistence` 里约 20 个测试文件没有引入 `vitest`，这些包没开 `globals`，整个文件一直没在跑（`tool-runtime`、`agent-loop` 里两个同类文件已补好，补完后 `runtime.test.ts` 的 58 个用例全部通过）。 | 逐个补上引入，跑一遍，失败的用例单独处理；或给这些包的 vitest 配置开 `globals`。 |
 | 2026-11-29 | 工具权限 | tool-runtime 的登记表对没写权限的工具默认放行；只有经 `@actspace/plugin-sdk` 登记的工具会补一个每次询问的 `ask`。不经 SDK 直接登记、又没写权限的自写工具仍默认放行。 | 决定登记表对自写插件（`custom.` 前缀）的工具是否改成默认询问。 |
-| 2026-11-29 | 审批卡 / 定义漂移 | 工具定义变了（同一个 `name@definitionVersion`）的静态判断读不出计算出的定义，内置插件副本用的 `registerTools` 就是；这时审批卡可能先写"下一步生效"，批准后实际换一整份 Harness，下一条消息才生效。 | 让登记表或副本的定义可以在不执行插件代码的情况下读出，或在审批后改写卡片上的生效时机。 |
 | 2026-11-29 | 插件页 / 回退提示 | 插件页按插件 id 把回退记录对应到失败的修改，因为 `harness_inspect` 的 edits 里没有"这次尝试的提交"。同一个插件有两个失败修改时，可能对应错。 | 在 `InspectEdit` 加 `attemptedCommit`，插件页改成按提交对应。 |
 | 2026-11-29 | 命令行 Host | 命令行远程 Host（`apps/cli/src/runtime-v2/host.ts`）的启动回退没有进程级测试，只靠运行时 `launch.test.ts` 和桌面端测试覆盖回退循环。 | 加一条 `host serve` 的回退进程测试。 |
+| 2026-12-01 | 插件页 / 状态刷新 | 设置页的插件修改状态只在进入页面和窗口回到前台时重新读；用户一直停在设置页时，「等待空闲」变成「已生效」或失败不会自己刷新。生效路径合一的验收首轮观察到一次，复验没专门验。 | 让主进程在修改状态、`runtime.pending` 变化时推送，设置页订阅后刷新。 |
 
 ## 目录布局遗留
 

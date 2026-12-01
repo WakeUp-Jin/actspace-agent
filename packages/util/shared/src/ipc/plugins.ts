@@ -47,7 +47,7 @@ export interface PluginListItem {
 }
 
 /** When a change takes effect, as `PluginEdits` reports it (`EffectiveTiming`). */
-export type PluginEffectiveTiming = "next-step" | "next-message" | "restart";
+export type PluginEffectiveTiming = "next-step" | "idle" | "restart";
 
 /** One plugin inside a self-written bundle, for the bundle row's detail. */
 export interface PluginBundlePlugin {
@@ -105,6 +105,8 @@ export interface PluginFallbackInfo {
 export interface PluginBundlesState {
   /** Whether the Host is running; false means this is read straight from the repository. */
   hostRunning: boolean;
+  harnessUsers?: number;
+  pendingIdle?: { edit: string; commit: string } | null;
   /** Level this start ran at; null before a start succeeded. */
   level: PluginLaunchLevel | null;
   bundles: PluginBundleItem[];
@@ -128,7 +130,7 @@ export type PluginSetBundleEnabledInput = { bundle: string; enabled: boolean };
 
 /** What `plugins.setBundleEnabled` reports; `failures` carry the Host's message and judgement. */
 export interface PluginSetBundleEnabledResult {
-  application: "applied" | "restart-required" | "conflict" | "check-failed" | "rejected" | "build-failed" | "load-failed" | "unavailable";
+  application: "pending-idle" | "applied" | "restart-required" | "conflict" | "check-failed" | "rejected" | "build-failed" | "load-failed" | "unavailable";
   effective?: PluginEffectiveTiming;
   failures?: { message: string; judgement?: string }[];
   /** The Host's next-step text. */

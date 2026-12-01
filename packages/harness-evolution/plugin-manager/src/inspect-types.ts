@@ -5,7 +5,7 @@ import type { CustomPluginManifest, EditFailure, EditStatus, EffectiveTiming, Ha
 // `harness_inspect`'s input and views. Types only: the plugin entry (`plugin.ts`, `tools.ts`) uses them, and a copy of
 // that entry must not pull in Host modules (`inspect.ts` builds the views from harness-repo).
 
-export type InspectQuery = "plugins" | "runtime" | "edits" | "history";
+export type InspectQuery = "entries" | "plugins" | "runtime" | "edits" | "history";
 export type InspectInput = { query?: InspectQuery; plugin?: string };
 
 /** What only the Host knows about this run, for `harness_inspect`. */
@@ -97,7 +97,7 @@ export type InspectEdit = {
   failure?: EditFailure;
 };
 
-export type InspectEditsView = { query: "edits"; edits: InspectEdit[] };
+export type InspectEditsView = { query: "edits"; harnessUsers: number; edits: InspectEdit[] };
 export type InspectHistoryView = { query: "history" } & HarnessHistory;
 export type InspectOverview = {
   query: "overview";
@@ -107,5 +107,5 @@ export type InspectOverview = {
   docs: string | null;
   next: string;
 };
-export type InspectResult = InspectOverview | InspectPluginsView | InspectRuntimeView | InspectEditsView | InspectHistoryView;
+export type InspectResult = { query: "entries"; entries: readonly import("@actspace/bundle").CompositionEntry[] } | InspectOverview | InspectPluginsView | InspectRuntimeView | InspectEditsView | InspectHistoryView;
 

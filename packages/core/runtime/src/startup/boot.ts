@@ -42,7 +42,6 @@ let runtimeClaimed = false;
 
 export type BootRuntimeOptions = {
   /** Trusted Host-only hook; absent in production defaults. Never supplied by renderer input. */
-  readonly authorizeHarness?: import("@actspace/harness-control").HarnessAuthorizer;
   readonly host: RuntimeHostDescriptor;
   readonly dataRoot: string;
   readonly toolEnvironment: Omit<ToolPreparedEnvironment, "journal">;
@@ -114,7 +113,14 @@ async function bootDshClaimedRuntime(options: BootRuntimeOptions): Promise<Boote
   const state = new RuntimeStateController();
   const composition = options.composition;
   if (composition === undefined) throw new Error("Runtime boot requires an explicit Profile composition.");
-  const hostServices = options.hostServices ?? createRuntimeHostServices({ descriptor: options.host, dataRoot: options.dataRoot, workspaceRoot: options.toolEnvironment.workspaceRoot, toolEnvironment: options.toolEnvironment });
+  // A caller can reuse its capability descriptor for a restart; the resource owner belongs to this boot only.
+  const hostServices = createRuntimeHostServices({
+    descriptor: options.hostServices?.descriptor ?? options.host,
+    dataRoot: options.hostServices?.dataRoot ?? options.dataRoot,
+    workspaceRoot: options.hostServices?.workspaceRoot ?? options.toolEnvironment.workspaceRoot,
+    toolEnvironment: options.hostServices ? { hostCapabilities: options.hostServices.capabilityCeiling, capabilitySet: options.hostServices.capabilitySet } : options.toolEnvironment,
+    services: options.hostServices?.services,
+  });
   const cordisAdmission = options.cordis?.admission ?? await inspectCordisAdmission();
   const enabledPluginIds = new Set(composition.entries.filter(entry => entry.enabled && entry.state !== "skipped").map(entry => entry.pluginId));
   const pluginCodecs: readonly EventCodec[] = await discoverPluginCodecs(composition.manifests.filter(manifest => enabledPluginIds.has(manifest.pluginId) || (manifest.source.kind === "builtin" && manifest.pluginId === "actspace.context")), (specifier, manifest) =>
@@ -168,7 +174,6 @@ async function bootDshClaimedRuntime(options: BootRuntimeOptions): Promise<Boote
     [AGENT_RUNTIME_HOST_PORT_ID]: Object.freeze({
       installation: runtimeInstallation(),
       disabledHarnessEntries: [...toolTransportPatches(composition).filter(row => row.disabled).map(row => row.id), ...harnessEntriesMissingHostCapabilities(options.host.capabilityCeiling), ...(options.disabledPlugins ?? harnessEntriesOffByDefault())],
-      authorizeHarness: options.authorizeHarness,
       ...(options.pluginConfig ? { harnessEntryConfig: options.pluginConfig } : {}),
       ...(harnessStats ? { observeHarnessMount: harnessStats.observeMount } : {}),
       ...(options.pinnedHarness ? { pinnedHarness: options.pinnedHarness } : options.launch ? { launch: options.launch } : {}),
@@ -224,10 +229,11 @@ async function bootDshClaimedRuntime(options: BootRuntimeOptions): Promise<Boote
     const candidate = await createDshBootCandidate({ host: options.host, composition, cordisAdmission, root, discoveredCodecs: pluginCodecs });
     for (const item of candidate.diagnostics) diagnostics.record({ severity: item.severity, source: "boot", code: item.code, message: item.message, ...(item.provenance.pluginId === undefined ? {} : { pluginId: item.provenance.pluginId }), details: isRecord(item.details) ? item.details : { value: item.details } });
     state.ready();
-    return createBootedProfile({ state, manifest: candidate.manifest, diagnostics, context, root, agentRuntime, candidate, options, harnessStats });
+    return createBootedProfile({ state, manifest: candidate.manifest, diagnostics, context, root, agentRuntime, candidate, options: { ...options, hostServices }, harnessStats });
   } catch (error) {
     await harnessStats?.dispose().catch(() => undefined);
     await root?.dispose().catch(() => undefined);
+    await hostServices.dispose().catch(() => undefined);
     await options.disposeCordis?.().catch(() => undefined);
     await options.disposePlugins?.().catch(() => undefined);
     runtimeClaimed = false;
@@ -260,6 +266,7 @@ function createBootedProfile(input: {
         () => input.agentRuntime.dispose(),
         () => getService(input.context, SESSION_RUNTIME_SERVICE)?.closeAll(),
         () => input.candidate.disposeCandidate(),
+        () => input.options.hostServices?.dispose(),
         () => input.options.disposeCordis?.(),
         () => input.options.disposePlugins?.(),
         // Last: every Harness has stopped, so the final counts are in.

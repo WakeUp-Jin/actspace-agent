@@ -1,8 +1,9 @@
-import { cp, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, expect, it } from "vitest";
 import { setRuntimeLoaderForTest } from "../runtime-v2/loader";
+import { bootCli } from "../runtime-v2/host-adapter";
 import { runCommand } from "../runtime-v2/run";
 
 beforeEach(() => { setRuntimeLoaderForTest(() => import("@actspace/runtime")); });
@@ -15,10 +16,10 @@ let selection: Record<string, unknown> & { executionDigest: string; sharedServic
 beforeAll(async () => {
   setRuntimeLoaderForTest(() => import("@actspace/runtime"));
   source = await temp("source");
-  await runCommand({ input: "seed", workspace: await temp("work"), dataDir: source, permissionMode: "default", outputFormat: "json", mock: true });
-  const rows = (await readFile(join(source, "harness", "state", "selections.jsonl"), "utf8")).trim().split("\n");
-  const record = (JSON.parse(rows.at(-1)!) as { record: { description: Record<string, unknown>; executionDigest: string } }).record;
-  selection = { ...record.description, executionDigest: record.executionDigest } as typeof selection;
+  const booted = await bootCli({ kind: "cli-run", workspace: await temp("work"), dataRoot: source, permissionMode: "default", mock: true });
+  const current = (booted.profile.context.get!("harness.control") as import("@actspace/harness-control").HarnessControl).inspect().current!;
+  selection = { ...current.description, executionDigest: current.executionDigest } as typeof selection;
+  await booted.profile.shutdown();
 }, 60_000);
 
 async function run(file: Record<string, unknown> | string, options: { readonly artifacts?: boolean; readonly dataDir?: string } = {}) {
@@ -44,4 +45,19 @@ it("refuses instead of falling back to the built-in Harness", async () => {
   await expect(run("not json")).rejects.toMatchObject(invalid);
   await expect(run({ composition: {} })).rejects.toMatchObject(invalid);
   await expect(run(selection, { dataDir: source })).rejects.toMatchObject({ code: "HARNESS_STATE_EXISTS", exitCode: 2 });
+}, 60_000);
+
+it("reads only the approved choice for an ordinary run, ignoring pending and leaving approved state unchanged", async () => {
+  const { mkdir, readFile } = await import("node:fs/promises");
+  const dataRoot = await temp("approved"); const stateRoot = join(dataRoot, "harness", "state"); await mkdir(stateRoot, { recursive: true });
+  const choice = { commit: "approved-choice", hostDigest: "test", bundles: {}, hostEntries: [], harnessPatch: { id: "approved", provenance: "test", operations: [{ id: "profile#1", kind: "disable", target: "filesystem-read" }] } };
+  const bytes = JSON.stringify({ schemaVersion: 1, approved: choice, pending: { ...choice, commit: "pending-choice", edit: "pending", harnessPatch: undefined }, fallbacks: [], notices: [{ at: new Date().toISOString(), edit: "old", sessionId: "old-session", status: "applied", text: "keep notice" }] });
+  const path = join(stateRoot, "approved.json"); await writeFile(path, bytes);
+  const booted = await bootCli({ kind: "cli-run", workspace: await temp("work"), dataRoot, permissionMode: "default", mock: true });
+  try {
+    const control = booted.profile.context.get!("harness.control") as import("@actspace/harness-control").HarnessControl;
+    expect(control.startupReport()).toMatchObject({ level: "approved", commit: "approved-choice" });
+    expect(control.running()?.entries.find(entry => entry.entryId === "filesystem-read")?.enabled).toBe(false);
+    expect(await readFile(path, "utf8")).toBe(bytes);
+  } finally { await booted.profile.shutdown(); }
 }, 60_000);

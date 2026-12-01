@@ -18,6 +18,14 @@ const find = (view: InspectPluginsView, group: string, id: string) => view.group
 const inspection = { appVersion: "9.9.9", docsRoot: "/app/skills/actspace-docs" };
 
 describe("harness_inspect", () => {
+  it("entries returns the full mounted rows rather than rebuilding them from repository state", async () => {
+    const t = await setup();
+    const edits = t.another({ harness: { ...t.harness, running: () => BASE.composition } });
+    const view = as(await edits.inspect({ query: "entries" }), "entries");
+    expect(view.entries).toEqual(BASE.composition.entries);
+    expect(view.entries[0]).toMatchObject({ artifactId: expect.any(String), module: expect.any(String), config: expect.any(Object), provides: expect.any(Array), injects: expect.any(Array) });
+  }, 60_000);
+
   it("overview: app version, bundle count, open edits and where the docs are", async () => {
     const t = await setup({ inspection });
     await t.edits.start({ name: "weather", purpose: "查天气", sessionId: "s1" });
@@ -34,7 +42,7 @@ describe("harness_inspect", () => {
     expect(view.groups.map((group) => group.name)).toEqual(["内置", "my-read"]);
     expect(view.profile).toEqual({ bundles: ["my-read"], overrides: 0 });
     expect(find(view, "内置", "filesystem-read")).toMatchObject({ state: "被替换", replacedBy: "my-read/filesystem-read", tools: ["read_file", "list_directory", "present"] });
-    expect(find(view, "内置", "tools-runtime")).toMatchObject({ state: "运行中", provides: ["tools.runtime"], effective: "next-message", effectiveReason: "内核插件" });
+    expect(find(view, "内置", "tools-runtime")).toMatchObject({ state: "运行中", provides: ["tools.runtime"], effective: "idle", effectiveReason: "内核插件" });
     expect(find(view, "内置", "tools-runtime")!.dependents).toContain("filesystem-read");
     expect(find(view, "my-read", "filesystem-read")).toMatchObject({ state: "运行中", source: "插件包 my-read", folder: "filesystem-read", pluginId: "custom.my-read", effective: "next-step", copy: { from: "filesystem-read", copiedVersion: "2.0.0", builtinVersion: "2.0.0", stale: false } });
     expect(JSON.stringify(view)).not.toContain("inputSchema");

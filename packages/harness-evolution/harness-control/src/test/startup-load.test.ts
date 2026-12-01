@@ -7,6 +7,13 @@ import { cleanup, harness } from "./fixtures.js";
 afterEach(cleanup);
 
 describe("startup with a launcher selection", () => {
+  it("rejects a failed pending Harness so the launcher fails the edit instead of merging a skipped bundle", async () => {
+    const h = await harness();
+    const broken = await h.bundle("broken", true);
+    await expect(h.start({ level: "pending", selection: h.selection([broken]) })).rejects.toThrow();
+    expect((await readApprovedState(h.path)).fallbacks).toEqual([]);
+  });
+
   it("loads two bundles over the built-in Harness", async () => {
     const h = await harness();
     const a = await h.bundle("a");

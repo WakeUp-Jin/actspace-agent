@@ -197,7 +197,6 @@ export class SessionRunManager {
     let result: RunExecutionResult = { outcome: "failed", value: null };
     const errors: unknown[] = [];
     let fatal = false;
-    let disposed = true;
     let lostClaim = false;
     let executing = false;
     let acquiring = false;
@@ -257,13 +256,13 @@ export class SessionRunManager {
     } finally {
       budget?.dispose();
       // dispose is a stop-and-join barrier; never release a lease while work uses it.
-      try { await instance?.dispose(); } catch (error) { disposed = false; fatal = true; errors.push(error); result = { outcome: "failed", value: null }; }
+      try { await instance?.dispose(); } catch (error) { fatal = true; errors.push(error); result = { outcome: "failed", value: null }; }
       if (started) {
         try { await this.ledger.finish(runId, result.outcome, result.value); } catch (error) { fatal = true; errors.push(error); }
       } else if (signal.aborted && !this.ledger.blocked) {
         try { await this.ledger.pause(); } catch (error) { fatal = true; errors.push(error); }
       }
-      try { if (disposed) await lease?.release(); } catch (error) { fatal = true; errors.push(error); }
+      try { await lease?.release(); } catch (error) { fatal = true; errors.push(error); }
     }
     if (errors.length) {
       const failure = new AggregateError(errors, `Run ${runId} failed`);

@@ -71,7 +71,6 @@ it("boots the checked-in tree with shell and Todo disabled, leaves file tools av
     expect(() => tools.registry.capture("read_file")).toThrow(/not active/);
     // A pristine builtin upgrades to the new Host ceiling; it must not reuse the old execution environment.
     profile = await bootProfileRuntime({ ...options, host: { ...host, capabilityCeiling: ["filesystem.read"] },
-      authorizeHarness: async request => ({ ...request, actor: "maintenance-test", decisionId: "repair", expiresAt: Date.now() + 10000 }),
     });
     const restored = profile.context.get!("harness.control") as import("@actspace/harness-control").HarnessControl;
     expect(restored).toBeDefined();
@@ -80,7 +79,7 @@ it("boots the checked-in tree with shell and Todo disabled, leaves file tools av
       expect(upgraded.revision).toBe(2);
       expect(upgraded.executionDigest).not.toBe(previousDigest);
       expect(restored.inspect().current).toMatchObject({
-        authorization: { actor: "Host", decisionId: "trusted-builtin-upgrade" },
+        source: expect.stringContaining("launch:"),
         description: { composition: { hostCapabilities: ["filesystem.read"] } },
       });
       expect(restored.inspect().blocked).toBe("");

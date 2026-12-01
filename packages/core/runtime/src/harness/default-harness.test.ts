@@ -65,7 +65,7 @@ it("executes the default Loop from its fixed closure with Harness-owned policies
     "session.journal": { registry },
     "session.projection": {},
     "actspace.host.session": { dataRoot: directory, runtimeId: "test" },
-    "actspace.host.agent": { installation: runtimeInstallation(), authorizeHarness: async (r: import("@actspace/harness-control").AuthorizationRequest) => ({ ...r, actor: "test-host", decisionId: "approved", expiresAt: Date.now() + 10000 }), disabledHarnessEntries: ["browser-tools"], onSandboxStatus: reportSandbox, contextDisclosure: createContextHost(() => sessions, toolEnvironment), host, agentForm: MAIN_AGENT_FORM, toolEnvironment, workspaceRoot: directory, compositionDigest: "test", hostCapabilityDigest: "test", plugins: [] },
+    "actspace.host.agent": { installation: runtimeInstallation(), disabledHarnessEntries: ["browser-tools"], onSandboxStatus: reportSandbox, contextDisclosure: createContextHost(() => sessions, toolEnvironment), host, agentForm: MAIN_AGENT_FORM, toolEnvironment, workspaceRoot: directory, compositionDigest: "test", hostCapabilityDigest: "test", plugins: [] },
     "actspace.host.prompt": { workspaceRoot: directory, resolveSource: async () => emptyRuntimePromptSource() },
     "actspace.host.llm": { credentials: { resolve: async () => ({}) }, routes: [{ routeId: "default", providerId: "test", modelPattern: "*", credentialRef: "test", defaults: {}, adapter: { adapterVersion: "test", dispatch: async (input: { signal?: AbortSignal }) => (async function* () {
       if (holdRequest) {
@@ -162,9 +162,7 @@ it("executes the default Loop from its fixed closure with Harness-owned policies
     } finally { await reviewRoute.dispose(); }
     const parentScope = parentLease.scope.child("parent-generation-one");
     // A second candidate must not duplicate the Host's history projection.
-    const first = harnesses.inspect().current!;
-    const candidate = await harnesses.prepare({ harnessId: "main", expectedRevision: first.revision, baseExecutionDigest: first.executionDigest, artifactIds: [], patch: { id: "same-composition", provenance: "test", operations: [] } });
-    await harnesses.activate("second-selection", candidate.candidateId);
+    expect((await harnesses.applyInPlace({ commit: "test", hostDigest: "test", bundles: {}, hostEntries: [] }, { edit: "second-selection" })).ok).toBe(true);
     await app.submit("conversation", "two", "Again"); await app.waitForIdle("conversation");
     expect((await app.snapshot("conversation")).runs.map(run => run.harness.revision)).toEqual([1, 2]);
     expect(failures).toEqual([]);
@@ -191,12 +189,12 @@ it("executes the default Loop from its fixed closure with Harness-owned policies
       const child = await sessions.resume(childSessionId);
       const childLedger = await TaskLedger.open(child);
       expect(childLedger.snapshot().runs).toEqual([
-        expect.objectContaining({ state: "completed", harness: expect.objectContaining({ revision: 1 }), result: { status: "completed", text: "fixed loop result" } }),
+        expect.objectContaining({ state: "completed", harness: expect.objectContaining({ revision: 2 }), result: { status: "completed", text: "fixed loop result" } }),
       ]);
       expect(childLedger.snapshot().tasks).toEqual([expect.objectContaining({ state: "completed" })]);
       expect(parentLease.revision).toBe(1);
       expect(harnesses.inspect().instances.find(item => item.generationId === parentLease.generationId)?.users).toBe(1);
-      expect(harnesses.inspect().instances.find(item => item.state === "current")?.users).toBe(0);
+      expect(harnesses.inspect().instances.find(item => item.state === "current")?.users).toBe(1);
       expect(runtime.subagents.activeCount).toBe(0);
     } finally { await parentScope.dispose(); await parentLease.release(); }
     // Exercise the production adapter too: a normal stop must not reject its IPC-facing promise.
@@ -229,13 +227,13 @@ it("executes the default Loop from its fixed closure with Harness-owned policies
     const alternative = await publishPluginArtifact({ sourceRoot, artifactRoot: join(directory, "harness", "artifacts"), files: ["loop.js"], plugin: { ...manifest, pluginId: pluginId("alternative-loop"), behaviors: [{ ...behavior, module: "./loop.js" }], contributions: { services: [...behavior.provides ?? []], events: [], contributions: [] }, codecs: [] } });
     const oldParent = await harnesses.acquire("main");
     try {
-      const candidate = await harnesses.prepare({ harnessId: "main", expectedRevision: current.revision, baseExecutionDigest: current.executionDigest, artifactIds: [alternative.artifactId], patch: { id: "alternative", provenance: "test", operations: [{ id: "replace-loop", kind: "replace", target: "agent-factory", artifactId: alternative.artifactId, manifestEntryId: "agent-factory" }] } });
-      await harnesses.activate("alternative-loop", candidate.candidateId);
+      const applied = await harnesses.applyInPlace({ commit: "test", hostDigest: "test", bundles: { alternative: alternative.artifactId }, hostEntries: [], harnessPatch: { id: "alternative", provenance: "test", operations: [{ id: "alternative#1", kind: "replace", target: "agent-factory", artifactId: alternative.artifactId, manifestEntryId: "agent-factory" }] } }, { edit: "alternative-loop" });
+      expect(applied.ok).toBe(true);
       await app.submit("conversation", "alternative", "Continue existing history"); await app.waitForIdle("conversation");
       expect(failures).toEqual([]);
       expect((await app.snapshot("conversation")).runs.at(-1)).toMatchObject({ harness: { revision: 3 }, result: { implementation: "alternative", priorEvents: expect.any(Number) } });
       const child = await runtime.subagents.spawn({ sessionId: "conversation", callId: "alternative-child", scope: oldParent.scope, description: "parent loop", prompt: "Run parent Loop", preset: "explore", background: false, parentToolNames: [], registeredToolNames: [], signal: new AbortController().signal });
-      expect(child).toMatchObject({ ok: true, text: expect.stringContaining("fixed loop result") });
+      expect(child).toMatchObject({ ok: true, text: expect.stringContaining("alternative child") });
       expect(oldParent.revision).toBe(2);
     } finally { await oldParent.release(); }
 

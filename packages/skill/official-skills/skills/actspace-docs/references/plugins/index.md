@@ -4,7 +4,7 @@
 
 <!-- 由 scripts/generate-actspace-docs.mjs 生成，勿手改；改源码或清单后运行 `pnpm generate:actspace-docs`。 -->
 
-- 内核：Agent 循环、上下文、审批这类，替换后下一条消息才换上。
+- 内核：Agent 循环、上下文、审批这类，替换后要等没有对话在运行时才换上。
 - 工具：只注册工具的插件，替换后下一步就生效，除非它提供了别的插件依赖的服务。
 - Host：跑在 Host 进程里的插件，改动要重启应用。
 
@@ -12,26 +12,26 @@
 
 | 条目 id | 名称 | 做什么 | 提供的服务 | 改动生效 |
 | --- | --- | --- | --- | --- |
-| [`llm-service`](llm-service.md) | 模型服务 | 连接模型提供商并转发请求 | `llm.service`、`llm.routes` | 下一条消息生效 |
-| [`auto-review`](auto-review.md) | 自动审批 | 用模型判断低风险操作能否直接放行 | `approval.auto-review` | 下一条消息生效 |
-| [`tools-approval`](tools-approval.md) | 审批 | 危险操作前先征求你的同意 | `tools.approval` | 下一条消息生效 |
-| [`sandbox`](sandbox.md) | 沙箱 | 限制命令能访问的文件和网络 | `sandbox` | 下一条消息生效 |
-| [`sandbox-nono`](sandbox-nono.md) | 沙箱：nono | 跨平台的沙箱实现 |  | 下一条消息生效 |
-| [`sandbox-seatbelt`](sandbox-seatbelt.md) | 沙箱：Seatbelt | macOS 上的沙箱实现 |  | 下一条消息生效 |
-| [`tools-runtime`](tools-runtime.md) | 工具运行时 | 注册工具、执行并记录结果 | `tools.runtime`、`tools.runtime.types`、`actspace.host-writable-roots` | 下一条消息生效 |
-| [`context-engine`](context-engine.md) | 上下文引擎 | 组装每一轮发给模型的上下文 | `context.engine` | 下一条消息生效 |
-| [`prompt-runtime`](prompt-runtime.md) | 提示词 | 系统提示词的模板与渲染 | `prompt.runtime` | 下一条消息生效 |
-| [`context-assembly`](context-assembly.md) | 上下文装配 | 登记每个上下文来源，按 Agent 角色拼出每轮请求的上下文 | `context.assembly` | 下一条消息生效 |
-| [`context-system`](context-system.md) | 系统说明 | 把 ActSpace 的基本说明放进上下文 | `context.source.system` | 下一条消息生效 |
-| [`context-rules`](context-rules.md) | 规则 | 把 AGENTS.md 等规则文件放进上下文 | `context.source.rules` | 下一条消息生效 |
-| [`context-skills`](context-skills.md) | Skill 目录 | 告诉 Agent 有哪些 Skill 可用 | `context.source.skills` | 下一条消息生效 |
-| [`context-runtime`](context-runtime.md) | 运行环境 | 告诉 Agent 时间、系统和工作区 | `context.source.runtime` | 下一条消息生效 |
-| [`context-conversation`](context-conversation.md) | 对话历史 | 把之前的对话放进上下文 | `context.source.conversation` | 下一条消息生效 |
-| [`context-tools`](context-tools.md) | 工具说明 | 告诉 Agent 每个工具怎么用 | `context.source.tools` | 下一条消息生效 |
-| [`context-background-tasks`](context-background-tasks.md) | 后台任务状态 | 把正在运行的后台命令和子智能体告诉 Agent | `context.source.background-tasks` | 下一条消息生效 |
-| [`context-disclosure`](context-disclosure.md) | 上下文披露 | 按需把工作区路径和文件摘要告诉 Agent | `context.disclosure` | 下一条消息生效 |
-| [`compaction-runtime`](compaction-runtime.md) | 上下文压缩 | 上下文快满时压缩较早的历史 | `compaction.runtime`、`compaction.surface` | 下一条消息生效 |
-| [`agent-factory`](agent-factory.md) | Agent 循环 | 每一轮调用模型和工具的主循环 | `actspace.agent.factory`、`agent.run-factory`、`actspace.host-readable-files` | 下一条消息生效 |
+| [`llm-service`](llm-service.md) | 模型服务 | 连接模型提供商并转发请求 | `llm.service`、`llm.routes` | 空闲后生效 |
+| [`auto-review`](auto-review.md) | 自动审批 | 用模型判断低风险操作能否直接放行 | `approval.auto-review` | 空闲后生效 |
+| [`tools-approval`](tools-approval.md) | 审批 | 危险操作前先征求你的同意 | `tools.approval` | 空闲后生效 |
+| [`sandbox`](sandbox.md) | 沙箱 | 限制命令能访问的文件和网络 | `sandbox` | 空闲后生效 |
+| [`sandbox-nono`](sandbox-nono.md) | 沙箱：nono | 跨平台的沙箱实现 |  | 空闲后生效 |
+| [`sandbox-seatbelt`](sandbox-seatbelt.md) | 沙箱：Seatbelt | macOS 上的沙箱实现 |  | 空闲后生效 |
+| [`tools-runtime`](tools-runtime.md) | 工具运行时 | 注册工具、执行并记录结果 | `tools.runtime`、`tools.runtime.types`、`actspace.host-writable-roots` | 空闲后生效 |
+| [`context-engine`](context-engine.md) | 上下文引擎 | 组装每一轮发给模型的上下文 | `context.engine` | 空闲后生效 |
+| [`prompt-runtime`](prompt-runtime.md) | 提示词 | 系统提示词的模板与渲染 | `prompt.runtime` | 空闲后生效 |
+| [`context-assembly`](context-assembly.md) | 上下文装配 | 登记每个上下文来源，按 Agent 角色拼出每轮请求的上下文 | `context.assembly` | 空闲后生效 |
+| [`context-system`](context-system.md) | 系统说明 | 把 ActSpace 的基本说明放进上下文 | `context.source.system` | 空闲后生效 |
+| [`context-rules`](context-rules.md) | 规则 | 把 AGENTS.md 等规则文件放进上下文 | `context.source.rules` | 空闲后生效 |
+| [`context-skills`](context-skills.md) | Skill 目录 | 告诉 Agent 有哪些 Skill 可用 | `context.source.skills` | 空闲后生效 |
+| [`context-runtime`](context-runtime.md) | 运行环境 | 告诉 Agent 时间、系统和工作区 | `context.source.runtime` | 空闲后生效 |
+| [`context-conversation`](context-conversation.md) | 对话历史 | 把之前的对话放进上下文 | `context.source.conversation` | 空闲后生效 |
+| [`context-tools`](context-tools.md) | 工具说明 | 告诉 Agent 每个工具怎么用 | `context.source.tools` | 空闲后生效 |
+| [`context-background-tasks`](context-background-tasks.md) | 后台任务状态 | 把正在运行的后台命令和子智能体告诉 Agent | `context.source.background-tasks` | 空闲后生效 |
+| [`context-disclosure`](context-disclosure.md) | 上下文披露 | 按需把工作区路径和文件摘要告诉 Agent | `context.disclosure` | 空闲后生效 |
+| [`compaction-runtime`](compaction-runtime.md) | 上下文压缩 | 上下文快满时压缩较早的历史 | `compaction.runtime`、`compaction.surface` | 空闲后生效 |
+| [`agent-factory`](agent-factory.md) | Agent 循环 | 每一轮调用模型和工具的主循环 | `actspace.agent.factory`、`agent.run-factory`、`actspace.host-readable-files` | 空闲后生效 |
 
 ## 工具
 
@@ -52,7 +52,7 @@
 | [`subagent-tools`](subagent-tools.md) | 子智能体 | 把任务交给子智能体，用一个临时的上下文窗口完成；工具：`agent`、`agent_fork`、`send_message`、`list_subagent_models` | `tools.subagents` | 下一步生效 |
 | [`subagent-codex`](subagent-codex.md) | Codex 子智能体 | 用本机 Codex 跑子任务，用它自己的权限，不经审批和沙箱；工具：`agent_codex` | `tools.subagent-codex` | 下一步生效 |
 | [`subagent-claude-code`](subagent-claude-code.md) | Claude Code | 用本机 Claude Code 跑子任务，用它自己的权限，不经审批和沙箱；工具：`agent_claude_code` | `tools.subagent-claude-code` | 下一步生效 |
-| [`plugin-manager`](plugin-manager.md) | 插件编写 | 让 Agent 查看、新增、修改和删除插件；工具：`harness_inspect`、`plugin_edit_start`、`plugin_edit_submit`、`plugin_edit_discard` | `tools.plugin-manager` | 下一条消息生效 |
+| [`plugin-manager`](plugin-manager.md) | 插件编写 | 让 Agent 查看、新增、修改和删除插件；工具：`harness_inspect`、`plugin_edit_start`、`plugin_edit_submit`、`plugin_edit_discard` | `tools.plugin-manager` | 空闲后生效 |
 
 ## Host
 

@@ -157,7 +157,7 @@ describe("templates/tool-bundle", () => {
     expect(diagnostics.map(describeError)).toEqual([]);
 
     // Apply the way the edit's timing says: in place for `next-step`, as a swap otherwise.
-    const apply = timing.effective === "next-step" ? control.applyInPlace.bind(control) : control.applySwap.bind(control);
+    const apply = control.applyInPlace.bind(control);
     const applied = await apply(selection, { edit: "template" });
     if (!applied.ok) throw new Error(JSON.stringify(applied.failure, null, 2));
 

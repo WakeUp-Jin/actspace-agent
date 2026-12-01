@@ -323,3 +323,14 @@ describe("HarnessStats", () => {
     expect((await readLines(root)).some(line => line.t === "runtime")).toBe(false);
   });
 });
+
+it("stamps calls and a fresh inventory with the in-place revision", async () => {
+  const root = await tempRoot(); const stats = new HarnessStats({ dataRoot: root, now: () => T0 });
+  let call!: () => void;
+  const t = await mountPair(stats, { consumer: ctx => { call = () => ctx.get("svc").bump(); } });
+  t.mount.activated(3); call(); t.mount.activated(4); call(); await stats.flush();
+  const lines = await readLines(root);
+  expect(lines.filter(line => line.t === "inventory").map(line => line.revision)).toEqual(["main@3", "main@3", "main@4", "main@4"]);
+  expect(lines.filter(line => line.t === "runtime").map(line => line.revision)).toContain("main@4");
+  await t.close(); await stats.dispose();
+});

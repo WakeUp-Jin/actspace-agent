@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, open, readFile } from "node:fs/promises";
+import { mkdir, open, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { SessionWriterLease } from "@actspace/session-persistence-jsonl";
 import { canonical } from "@actspace/composition";
@@ -24,9 +24,15 @@ export class SelectionStore {
       catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return; throw error; }
       const completeEnd = bytes.lastIndexOf("\n") + 1;
       const complete = bytes.slice(0, completeEnd);
+      let migrated = false;
       for (const line of complete.length ? complete.slice(0, -1).split("\n") : []) {
         const row = JSON.parse(line) as { seq: number; checksum: string; record: SelectionRecord };
         if (row.seq !== this.records.length + 1 || row.checksum !== selectionHash({ seq: row.seq, record: row.record })) throw new Error("Selection checksum or sequence mismatch");
+        if ((row.record as unknown as { schemaVersion: number }).schemaVersion === 1) {
+          migrated = true;
+          const old = row.record as unknown as { harnessId: string; revision: number; executionDigest: string; requestDigest: string; timestamp: string };
+          row.record = { schemaVersion: 2, harnessId: old.harnessId, revision: old.revision, executionDigest: old.executionDigest, source: old.requestDigest, timestamp: old.timestamp };
+        }
         this.#validate(row.record);
         this.records.push(row.record);
       }
@@ -39,6 +45,14 @@ export class SelectionStore {
         await syncDirectory(this.root);
         const file = await open(join(this.root, "selections.jsonl"), "r+");
         try { await file.truncate(Buffer.byteLength(complete)); await file.sync(); } finally { await file.close(); }
+      }
+      if (migrated) {
+        const converted = this.records.map((record, i) => { const seq = i + 1; return JSON.stringify({ seq, record, checksum: selectionHash({ seq, record }) }); }).join("\n") + "\n";
+        const temp = join(this.root, "selections.jsonl.migrating");
+        await writeFile(temp, converted, { mode: 0o600 });
+        const file = await open(temp, "r+"); try { await file.sync(); } finally { await file.close(); }
+        await rename(temp, join(this.root, "selections.jsonl"));
+        await syncDirectory(this.root);
       }
     } catch (cause) { this.#failure = new HarnessControlError("RECOVERY_BLOCKED", "Harness selection log cannot be recovered", { cause }); throw this.#failure; }
   }
@@ -68,9 +82,8 @@ export class SelectionStore {
   latest(id: string): SelectionRecord | undefined { return [...this.records].reverse().find(r => r.harnessId === id); }
   async close(): Promise<void> { await this.#tail; await this.#lease?.dispose(); this.#lease = undefined; }
   #validate(record: SelectionRecord): void {
-    if (!record || typeof record.harnessId !== "string" || typeof record.activationId !== "string" || typeof record.requestDigest !== "string" || !record.requestDigest || typeof record.executionDigest !== "string" || !record.authorization?.actor || !record.authorization?.decisionId || !Number.isFinite(Date.parse(record.timestamp)) || !Array.isArray(record.description?.artifactIds) || !Array.isArray(record.description?.sharedServices) || !record.description?.composition) throw new HarnessControlError("RECOVERY_BLOCKED", "Malformed selection record");
     const previous = this.latest(record.harnessId)?.revision ?? 0;
-    if (record.schemaVersion !== 1 || !record.activationId || !record.harnessId || !record.executionDigest || !record.description || !Number.isSafeInteger(record.revision) || record.previousRevision !== previous || record.revision !== previous + 1 || this.records.some(r => r.activationId === record.activationId)) throw new HarnessControlError("RECOVERY_BLOCKED", "Invalid selection record or revision");
+    if (record.schemaVersion !== 2 || !record.harnessId || !record.executionDigest || !record.source || !Number.isFinite(Date.parse(record.timestamp)) || !Number.isSafeInteger(record.revision) || record.revision !== previous + 1) throw new HarnessControlError("RECOVERY_BLOCKED", "Malformed selection record");
   }
 }
 

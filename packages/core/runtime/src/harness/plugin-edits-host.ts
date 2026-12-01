@@ -1,14 +1,8 @@
-import type { HarnessControl } from "@actspace/harness-control";
-import { getService } from "@actspace/cordis-adapter";
-import { TOOL_RUNTIME_SERVICE } from "@actspace/tool-runtime";
 import { actspaceDocsRoot } from "@actspace/official-skills";
 import { PluginEdits, type PluginEditApproval, type PluginEditRoots, type PluginEditsOptions, type PluginEditsPort } from "@actspace/plugin-manager";
 import { isHarnessToolPlugin as isToolPlugin, PLUGIN_CATALOG, type PluginCatalogEntry } from "../plugin-catalog.js";
 import type { AgentRuntimeService } from "./agent-runtime-plugin.js";
 import { pluginSourcesRoot, pluginTypesRoot } from "./plugin-paths.js";
-
-/** The plugin edit flow's own entry: changing it waits for the next message. */
-const SELF_ENTRIES = ["plugin-manager"];
 
 /** Built-in entry ids by side, from the catalog's `loaders` (`llm-service` is on both). */
 export function builtinEntriesOf(catalog: readonly PluginCatalogEntry[] = PLUGIN_CATALOG): PluginEditsOptions["builtinEntries"] {
@@ -28,24 +22,8 @@ export function effectiveTimingOf(catalog: readonly PluginCatalogEntry[] = PLUGI
   return {
     kernelEntries: new Set(harness.filter(entry => !isTool(entry)).map(entry => entry.id)),
     contextSourceEntries: new Set(harness.filter(entry => entry.manifest.contributions.services.some(service => service.startsWith("context.source."))).map(entry => entry.id)),
-    selfEntries: new Set(SELF_ENTRIES),
+    selfEntries: new Set(["plugin-manager"]),
   };
-}
-
-/**
- * The definition digests the current `main` generation's tool registry has accepted. A short lease on the generation reads
- * them; a failure to lease or read answers "none" (the edit then finds a definition drift only when it applies).
- */
-async function runningToolDigests(harnesses: HarnessControl): Promise<ReadonlyMap<string, string>> {
-  let lease: Awaited<ReturnType<HarnessControl["acquire"]>> | undefined;
-  try {
-    lease = await harnesses.acquire("main");
-    return getService(lease.context, TOOL_RUNTIME_SERVICE)?.registry.definitionDigests() ?? new Map();
-  } catch {
-    return new Map();
-  } finally {
-    await lease?.release().catch(() => undefined);
-  }
 }
 
 export type CreatePluginEditsOptions = {
@@ -75,13 +53,14 @@ export function createPluginEdits(runtime: AgentRuntimeService, options: CreateP
     compatibility: inputs.compatibility,
     timing: effectiveTimingOf(),
     harness: {
-      running: () => harnesses.inspect("main").current?.description.composition,
+      running: () => harnesses.running(),
       applyInPlace: (selection, context) => harnesses.applyInPlace(selection, context),
-      applySwap: (selection, context) => harnesses.applySwap(selection, context),
+      users: () => harnesses.users(),
+      onIdle: (work, deferred) => harnesses.onIdle(work, deferred),
       startup: () => harnesses.startupReport(),
-      toolDigests: () => runningToolDigests(harnesses),
     },
     approve: options.approve,
+    deliverNotices: () => runtime.deliverRestartNotices(),
     ...(options.writableRoots ? { writableRoots: options.writableRoots } : {}),
     ...(options.readableFiles ? { readableFiles: options.readableFiles } : {}),
     ...(options.inspection ? { inspection: options.inspection } : {}),
@@ -119,7 +98,7 @@ export function createOfflinePluginInspector(options: { readonly dataRoot: strin
     builtinEntries: builtinEntriesOf(),
     compatibility: {} as PluginEditsOptions["compatibility"],
     timing: effectiveTimingOf(),
-    harness: { running: () => undefined, applyInPlace: unavailable, applySwap: unavailable },
+    harness: { running: () => undefined, applyInPlace: unavailable, users: () => 0, onIdle: () => { throw new Error("Host 没有启动，不能等待空闲。"); } },
     approve: async () => ({ approved: false, reason: "Host 没有启动" }),
     inspection: { appVersion: options.appVersion ?? "unknown", docsRoot: actspaceDocsRoot, ...(options.customDisabled ? { customDisabled: true } : {}) },
   });

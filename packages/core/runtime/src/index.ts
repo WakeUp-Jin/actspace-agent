@@ -49,7 +49,8 @@ export type { PromptHostPort, PromptRuntimeService } from "@actspace/prompt";
 export { SESSION_CODEC_HOST_PORT_ID } from "@actspace/session-journal";
 export type { ToolArtifactOwner, ToolArtifactRef, ToolBodyResult, ToolCapabilitySet, ToolExecutionContext } from "@actspace/tool-runtime";
 export type { SessionEventEnvelopeV1 } from "@actspace/session-journal";
-export { loadConfiguredPlugins, emptyPluginSet } from "@actspace/cordis-adapter";
+export { loadConfiguredPlugins, emptyPluginSet, getService } from "@actspace/cordis-adapter";
+export { HARNESS_CONTROL_SERVICE } from "@actspace/harness-control";
 export { inspectCordisAdmission } from "@actspace/cordis-adapter";
 export type { ExplicitPluginConfig, LoadedPluginSet, PluginManifest, PluginBehaviorDescriptor, PluginCodecDescriptor } from "@actspace/cordis-adapter";
 export type { Bundle, Profile, Patch, PatchOperation, PatchOperationResult } from "@actspace/bundle";
@@ -58,3 +59,7 @@ export type { BootDiagnostic } from "@actspace/diagnostics";
 
 export type { AgentLoopLiveEvent } from "@actspace/agent-loop";
 
+
+export { readApprovedState } from "@actspace/boot";
+
+export { loadHostSelection } from "./profiles/host-selection.js";

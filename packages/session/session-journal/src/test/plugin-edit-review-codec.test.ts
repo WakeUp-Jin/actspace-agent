@@ -36,3 +36,11 @@ describe("permission/decided reason", () => {
     expect(() => codec.validate(denied({ reason: 3 }) as never)).toThrow(/reason/);
   });
 });
+
+it("reads a legacy next-message review as idle without mutating the stored event", () => {
+  const registry = createCoreCodecRegistry();
+  const data = asked({ review: { ...review, effective: "next-message" } });
+  const resolved = registry.resolve({ type: "permission/asked", eventVersion: 1, criticality: "required", source: { ownerPluginId: "@actspace/core" }, data } as never);
+  expect(resolved).toMatchObject({ kind: "known", data: { review: { effective: "idle" } } });
+  expect(data.review).toMatchObject({ effective: "next-message" });
+});

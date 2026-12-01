@@ -170,7 +170,7 @@ test('4. a copy of the read-file tool, changed: applied at the next step; harnes
     const PLUGIN = 'bundles/my-read/plugins/filesystem-read/src/plugin.ts';
     const MARK = 'E2E-COPIED-READ';
     const EXECUTOR = 'execute: handler }';
-    // A change to what the tool does, not to its definition: a definition change needs a new definitionVersion (test 14).
+    // Change the executor; test 14 covers a changed definition.
     const { results, requests } = await turn([
       () => call('read_file', { path: 'note.txt' }),
       start('my-read', '读文件工具的结果后加标记', { copy: ['filesystem-read'], bundle: 'my-read' }),
@@ -179,7 +179,7 @@ test('4. a copy of the read-file tool, changed: applied at the next step; harnes
         return text.replace(EXECUTOR, 'execute: async (args, context) => { const result = await handler(args, context); return { ...result, modelOutput: [...result.modelOutput, { type: "text" as const, text: "' + MARK + '" }] }; } }');
       }),
       submit('my-read', '读文件工具的结果后加标记'),
-      () => call('read_file', { path: 'note.txt' }),
+      () => call('read_file', { path: 'note.txt', force: true }),
       () => call('harness_inspect', { query: 'plugins' }),
     ]);
     assert.match(results[0], /hello from the workspace/);
@@ -198,7 +198,7 @@ test('4. a copy of the read-file tool, changed: applied at the next step; harnes
   });
 });
 
-test('5. a copy of a kernel plugin: applied at the next message; this turn keeps the old behavior, the next turn has the new', { timeout: 240_000 }, async () => {
+test('5. a copy of a kernel plugin: pending until idle; this turn keeps the old behavior, the next turn has the new', { timeout: 240_000 }, async () => {
   await withFixture('copy-kernel', async ({ open }) => {
     const { approver, turn } = await open();
     const MARKER = 'E2E-KERNEL-MARKER';
@@ -209,8 +209,8 @@ test('5. a copy of a kernel plugin: applied at the next message; this turn keeps
       submit('sys-marker', '系统提示加标记'),
       () => call('harness_inspect', {}),
     ]);
-    assert.equal(applicationOf(first.results[2]), 'applied', first.results[2]);
-    assert.equal(effectiveOf(first.results[2]), 'next-message');
+    assert.equal(applicationOf(first.results[2]), 'pending-idle', first.results[2]);
+    assert.equal(effectiveOf(first.results[2]), 'idle');
     assert.ok(first.requests.length >= 5);
     assert.ok(first.requests.every(request => !request.system.includes(MARKER)), 'the running turn must keep the old system prompt');
     const second = await turn([]);
@@ -438,9 +438,8 @@ test('13. subagents and Chat Sessions do not get the four tools', { timeout: 300
   });
 });
 
-// Not in T4.9's list: found by case 4's first version. A tool whose definition changes without a new definitionVersion is
-// refused by the running tool registry (ABI §3.4); the edit falls back to a new generation instead of failing after approval.
-test('14. changing the definition of a running tool: next-message already on the approval card, applied by a swap, with a hint about definitionVersion', { timeout: 240_000 }, async () => {
+// A tool definition may change under the same definitionVersion after the old registration is removed.
+test('14. changing the definition of a running tool: next-step without bumping definitionVersion', { timeout: 240_000 }, async () => {
   await withFixture('definition-drift', async ({ fixture, open }) => {
     const { approver, turn } = await open();
     await turn([...(await addWordTool())]);
@@ -452,13 +451,12 @@ test('14. changing the definition of a running tool: next-message already on the
       () => call('word_count', { text: 'a' }),
     ]);
     assert.equal(applicationOf(first.results[2]), 'applied', first.results[2]);
-    assert.equal(effectiveOf(first.results[2]), 'next-message');
-    assert.match(first.results[2], /definitionVersion/);
+    assert.equal(effectiveOf(first.results[2]), 'next-step');
+    assert.doesNotMatch(first.results[2], /definitionVersion/);
     assert.doesNotMatch(first.results[2], /工具表不接受/, 'judged before approval, not by a failed in-place apply');
-    assert.equal(approver.seen[1].review.effective, 'next-message', 'the card the user approves already says next message');
-    assert.match(approver.seen[1].review.summary.at(-1), /word_count.*definitionVersion 没升.*下一条消息生效/);
+    assert.equal(approver.seen[1].review.effective, 'next-step', 'the card the user approves already says next message');
     assert.equal(approver.seen[0].review.effective, 'next-step', 'adding the tool is still next step');
-    assert.ok(first.requests.every(request => !request.descriptions.word_count.includes(NEW)), 'this turn keeps the old description');
+    assert.ok(first.requests.at(-1).descriptions.word_count.includes(NEW), 'the next step uses the new description');
     const second = await turn([]);
     assert.ok(second.requests[0].descriptions.word_count.includes(NEW), 'the next message has the new description');
     assert.match(await git(fixture, 'show', `main:${WORD_PLUGIN}`), /新说明/);

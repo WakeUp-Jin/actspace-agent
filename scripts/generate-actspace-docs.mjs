@@ -190,7 +190,7 @@ async function loadHostModules(root) {
   return { catalog, effectiveTimingOf, classifyEffective };
 }
 
-const TIMING_TEXT = { "next-step": "下一步生效（原地替换）", "next-message": "下一条消息生效（换一份 Harness）", restart: "重启应用后生效" };
+const TIMING_TEXT = { "next-step": "下一步生效（原地替换）", idle: "空闲后生效（没有对话在运行时原地替换）", restart: "重启应用后生效" };
 const groupOf = (entry, timing) => entry.loaders.includes("host") && !entry.loaders.includes("harness") ? "Host" : timing.kernelEntries.has(entry.id) ? "内核" : "工具";
 
 /** 在这个条目上做一次改动（换成自己的实现，或停用），何时生效：用的是编辑流程自己的判定函数。 */
@@ -281,7 +281,7 @@ function renderPluginIndex(ctx) {
     "# 内置插件一览", "",
     "什么时候读：想知道有哪些内置插件、哪个负责什么、改它何时生效时。每个条目一页，条目 id 就是 `patch.yml` 里 `target` 写的名字。", "",
     GENERATED, "",
-    "- 内核：Agent 循环、上下文、审批这类，替换后下一条消息才换上。",
+    "- 内核：Agent 循环、上下文、审批这类，替换后要等没有对话在运行时才换上。",
     "- 工具：只注册工具的插件，替换后下一步就生效，除非它提供了别的插件依赖的服务。",
     "- Host：跑在 Host 进程里的插件，改动要重启应用。",
   ];

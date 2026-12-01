@@ -2,7 +2,7 @@ import type { CompositionEntry } from "@actspace/bundle";
 import { entryId, pluginId, serviceId, type PluginArtifact, type PluginBehaviorDescriptor, type PluginManifest } from "@actspace/cordis-adapter";
 import type { HarnessCompatibilityHost, ResolvedComposition } from "@actspace/composition";
 import { describe, expect, it } from "vitest";
-import { changedEntries, changedHostEntries, checkComposition, classifyEffective, IN_PLACE_REPLACE_SUPPORTED, resolveComposition, settleArtifactChanges, touchedParts, type CustomEntry, type EffectiveContext } from "../composition.js";
+import { changedEntries, changedHostEntries, checkComposition, classifyEffective, resolveComposition, settleArtifactChanges, touchedParts, type CustomEntry, type EffectiveContext } from "../composition.js";
 import type { CustomPluginManifest, HarnessProfile } from "../contracts.js";
 import type { BundleContent } from "../read.js";
 
@@ -151,15 +151,14 @@ describe("classifyEffective", () => {
   const one = (entryId: string, side: "harness" | "host" = "harness") => classifyEffective([{ entryId, side, change: "artifact" }], context()).effective;
 
   it("uses the slowest timing per rule", () => {
-    expect(IN_PLACE_REPLACE_SUPPORTED).toBe(true);
     expect(one("weather-tools")).toBe("next-step");
     expect(one("side-chat", "host")).toBe("restart");
-    expect(one("tools-runtime")).toBe("next-message");
-    expect(one("geo")).toBe("next-message");
-    expect(one("ctx-source")).toBe("next-message");
-    expect(one("plugin-manager")).toBe("next-message");
+    expect(one("tools-runtime")).toBe("idle");
+    expect(one("geo")).toBe("idle");
+    expect(one("ctx-source")).toBe("idle");
+    expect(one("plugin-manager")).toBe("idle");
     // A replaced kernel entry is still a kernel change.
-    expect(one("agent-factory")).toBe("next-message");
+    expect(one("agent-factory")).toBe("idle");
     const mixed = classifyEffective([{ entryId: "weather-tools", side: "harness", change: "added" }, { entryId: "side-chat", side: "host", change: "removed" }], context());
     expect(mixed.effective).toBe("restart");
     expect(mixed.entries.map((item) => item.reason)).toEqual(["工具插件，原地替换", "Host 插件，重启应用后加载"]);

@@ -17,7 +17,7 @@ export function harnessStatsEnabled(env: Readonly<Record<string, string | undefi
 export interface HarnessMountObservation {
   readonly observer: HarnessMountObserver;
   /** The mount became the selected version: stamp it with its revision and write its inventory. */
-  activated(revision: number): void;
+  activated(revision: number, inventory?: readonly { readonly id: string; readonly origin?: string; readonly provides: readonly string[] }[]): void;
   /** The mount failed to come up: still write the inventory so load failures are visible. */
   failed(): void;
   /** The mount was thrown away without ever being selected: nothing is written. */
@@ -71,16 +71,19 @@ export class HarnessStats {
     const revision = { key: harnessRevisionKey(identity.harnessId, identity.expectedRevision + 1) as HarnessRevisionKey };
     const loads = new Map<string, Load>();
     let origins: ReadonlyMap<string, { readonly origin: string | undefined; readonly provides: readonly string[] }> = new Map();
-    const owners: HarnessToolOwnerLine[] = [];
+    let owners: HarnessToolOwnerLine[] = [];
     let state: "mounting" | "active" | "closed" = "mounting";
     const observer: HarnessMountObserver = { observePlugin: (info, all) => {
-      if (!origins.size) origins = new Map(all.map(entry => [entry.id, { origin: entry.origin, provides: entry.provides }]));
+      owners = owners.filter(owner => owner.plugin !== info.id);
+      origins = new Map(all.map(entry => [entry.id, { origin: entry.origin, provides: entry.provides }]));
       return createPluginObservation(info, all, {
         revision: () => revision.key,
         record: sample => { if (!this.#disposed) this.#recorder.record(sample); },
         toolRegistered: (plugin, tool, toolPluginId) => {
           const line: HarnessToolOwnerLine = { v: 1, t: "tool-owner", at: new Date(this.#now()).toISOString(), revision: revision.key, plugin, toolPluginId, tool };
-          if (state === "active") this.#enqueue(line); else if (state === "mounting") owners.push(line);
+          const index = owners.findIndex(owner => owner.tool === tool);
+          if (index >= 0) owners[index] = line; else owners.push(line);
+          if (state === "active") this.#enqueue(line);
         },
         applied: (plugin, result) => {
           if (result) loads.set(plugin, { ok: result.ok, error: result.ok ? null : describeError(result.error), loadMs: Math.round(result.ms * 1000) / 1000 });
@@ -94,13 +97,14 @@ export class HarnessStats {
         const line: HarnessInventoryLine = { v: 1, t: "inventory", at, revision: revision.key, plugin, source: pluginSource(meta.origin), provides: meta.provides, loadMs: load?.loadMs ?? null, ok: load?.ok ?? true, error: load?.error ?? null };
         this.#enqueue(line);
       }
-      for (const line of owners) this.#enqueue(line);
-      owners.length = 0;
+      for (const line of owners) this.#enqueue({ ...line, revision: revision.key, at });
+      // Keep owners to stamp the next in-place revision too.
     };
     return {
       observer,
-      activated: finalRevision => {
-        if (state !== "mounting") return;
+      activated: (finalRevision, inventory) => {
+        if (inventory) { origins = new Map(inventory.map(entry => [entry.id, { origin: entry.origin, provides: entry.provides }])); owners = owners.filter(owner => origins.has(owner.plugin)); }
+        if (state === "closed") return;
         revision.key = harnessRevisionKey(identity.harnessId, finalRevision);
         for (let index = 0; index < owners.length; index++) owners[index] = { ...owners[index], revision: revision.key };
         writeInventory();

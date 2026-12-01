@@ -155,7 +155,9 @@ export async function readEdit(dataRoot: string, name: string): Promise<EditReco
   assertEditName(name);
   const file = join(editsDir(dataRoot), `${name}.json`);
   try {
-    return JSON.parse(await readFile(file, "utf8")) as EditRecord;
+    const record = JSON.parse(await readFile(file, "utf8")) as EditRecord;
+    if (["apply-in-place", "apply-swap"].includes(record.failure?.stage ?? "")) record.failure!.stage = "apply";
+    return record;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
     throw new Error(`修改记录 ${file} 读不出来：${(error as Error).message}`);

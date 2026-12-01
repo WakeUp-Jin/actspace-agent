@@ -99,8 +99,8 @@ export function createMockBundles(): { get(settings: SettingsV4Snapshot["setting
       plugins: [{ id: "weather-tool", side: "harness", folder: "weather", state: "运行中", effective: "next-step", tools: ["weather_lookup"] }],
     },
     {
-      name: "read-file-logging", enabled: true, status: "running", effective: "next-message",
-      plugins: [{ id: "filesystem-read", side: "harness", folder: "read-file", state: "运行中", effective: "next-message", tools: ["read_file"] }],
+      name: "read-file-logging", enabled: true, status: "running", effective: "idle",
+      plugins: [{ id: "filesystem-read", side: "harness", folder: "read-file", state: "运行中", effective: "idle", tools: ["read_file"] }],
     },
     {
       name: "side-chat-tweak", enabled: true, status: "failed", effective: "restart",
@@ -120,6 +120,7 @@ export function createMockBundles(): { get(settings: SettingsV4Snapshot["setting
     // 记录指的是 bundle 级别的回退：包这次确实没加载才显示；approved 级别的回退看 fallbackEdit。
     fallbackEdit: null,
     pendingRestart: { edit: "side-chat-tweak", commit: "b7d02e1" },
+    pendingIdle: null,
     customDisabled,
     customDisabledAtStart: false,
   });

@@ -15,7 +15,7 @@ import { createNodeBashToolPorts } from "./node-ports.js";
 import { ScratchOwners, sessionScratchDirectory } from "./scratch.js";
 
 function createGrantedPorts(grant: ProcessHostGrant, background: BackgroundTaskHost | undefined, sandbox: SandboxService | undefined, dataRoot: string, scratchOwner: (sessionId: string) => string): ToolPorts {
-  const ports = createNodeBashToolPorts({ workspaceRoot: grant.workspaceRoot, tmpRoot: grant.tmpRoot, dataRoot, sandbox, background, scratchOwner, ...(grant.python === undefined ? {} : { python: grant.python }) });
+  const ports = createNodeBashToolPorts({ lifetime: grant.lifetime, workspaceRoot: grant.workspaceRoot, tmpRoot: grant.tmpRoot, dataRoot, sandbox, background, scratchOwner, ...(grant.python === undefined ? {} : { python: grant.python }) });
   grant.onProcesses?.(ports);
   return ports;
 }
@@ -61,7 +61,7 @@ export async function apply(ctx: CordisContext): Promise<void> {
   if (!runtime || !dataRoot) throw new Error("shell-tools requires tools.runtime and actspace.host.session.");
   const sandbox = getService(ctx, SANDBOX_SERVICE);
   const grant = getService(ctx, PROCESS_HOST_PORT);
-  const scratchOwners = new ScratchOwners();
+  const scratchOwners = grant?.lifetime?.use(Symbol.for("actspace.shell-tools.scratch-owners"), () => ({ value: new ScratchOwners() })) ?? new ScratchOwners();
   const ports: ToolPorts = grant ? createGrantedPorts(grant, getService(ctx, BACKGROUND_TASK_HOST_PORT), sandbox, dataRoot, scratchOwners.ownerOf) : {};
   let registrations: readonly ToolRegistration[];
   try { registrations = registerTools(runtime, ports, sandbox); }

@@ -113,7 +113,8 @@ export function hasToolLikeItem(messages: MessageBlock[]): boolean {
 /**
  * 把一个 turn 的消息拆成「过程」「最终回复」「失败」三段。
  *
- * 失败 = 运行失败的错误，单独放在轮次末尾，不收进活动组。
+ * 失败 = 运行失败的错误，以及插件修改的结果行（入队就显示，常常出现在最终回复之后），单独放在轮次末尾，
+ * 不收进活动组，也不把后面的最终回复挤进去。
  * 最终回复 = 其余消息末尾、后面不再跟任何工具/thinking 的连续 assistant 块。
  * 其余（thinking / 工具 / 工具间旁白 content）都归到过程段，统一收进一个 Worked for 活动组。
  */
@@ -122,8 +123,9 @@ export function splitTurnMessages(messages: MessageBlock[]): {
   finalReply: MessageBlock[];
   failures: MessageBlock[];
 } {
-  const failures = messages.filter((message) => message.kind === "error");
-  const rest = failures.length === 0 ? messages : messages.filter((message) => message.kind !== "error");
+  const isTail = (message: MessageBlock) => message.kind === "error" || (message.kind === "background_notice" && message.taskKind === "plugin-edit");
+  const failures = messages.filter(isTail);
+  const rest = failures.length === 0 ? messages : messages.filter((message) => !isTail(message));
   let splitIndex = rest.length;
   while (splitIndex > 0 && rest[splitIndex - 1].kind === "assistant") {
     splitIndex -= 1;

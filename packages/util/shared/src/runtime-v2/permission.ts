@@ -131,7 +131,7 @@ export type PluginEditReview = {
   readonly summary: readonly string[];
   /** Added later: reviews from older sessions or Hosts have no `changes`, and the card falls back to `summary`. */
   readonly changes?: PluginEditReviewChanges;
-  readonly effective: "next-step" | "next-message" | "restart";
+  readonly effective: "next-step" | "idle" | "restart";
   readonly hostCapabilities: readonly string[];
   readonly kernelPlugins: readonly string[];
   readonly hostPlugins: readonly string[];
@@ -164,7 +164,7 @@ export function pluginEditReviewProblem(value: unknown): string | undefined {
   if (!isPlainRecord(value)) return "review must be an object";
   if (value.kind !== "plugin-edit") return "review.kind must be plugin-edit";
   for (const field of ["edit", "purpose"] as const) if (typeof value[field] !== "string" || value[field].length === 0) return `review.${field} must be a non-empty string`;
-  if (value.effective !== "next-step" && value.effective !== "next-message" && value.effective !== "restart") return "review.effective must be next-step, next-message or restart";
+  if (value.effective !== "next-step" && value.effective !== "idle" && value.effective !== "restart") return "review.effective must be next-step, idle or restart";
   for (const field of ["summary", "hostCapabilities", "kernelPlugins", "hostPlugins"] as const) {
     const list = value[field];
     if (!Array.isArray(list) || list.some((item) => typeof item !== "string")) return `review.${field} must be an array of strings`;

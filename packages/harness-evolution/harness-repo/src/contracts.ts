@@ -1,8 +1,8 @@
 /** When a change takes effect after it is applied. */
-export type EffectiveTiming = "next-step" | "next-message" | "restart";
+export type EffectiveTiming = "next-step" | "idle" | "restart";
 
 /** Where in the submit process a failure happened. */
-export type EditStage = "sync" | "check" | "build" | "apply-in-place" | "apply-swap" | "restart-load";
+export type EditStage = "sync" | "check" | "build" | "apply" | "restart-load";
 
 /** One failure reported back to the Agent: where it happened, what went wrong, and what to do next. */
 export type EditFailure = {
@@ -45,7 +45,7 @@ export type CustomPluginManifest = {
 /** `harness.yml`: enabled bundles in order, then the profile's own overrides. */
 export type HarnessProfile = { bundles: string[]; overrides: BundlePatchOp[] };
 
-export type EditStatus = "editing" | "pending-restart" | "restart-failed";
+export type EditStatus = "editing" | "pending-idle" | "pending-restart" | "restart-failed";
 
 /** One in-progress edit, kept under `edits/<name>.json` under `<dataRoot>/harness/state/`. */
 export type EditRecord = {
@@ -66,6 +66,7 @@ export type EditRecord = {
 
 export type SubmitApplication =
   | "applied"
+  | "pending-idle"
   | "restart-required"
   | "conflict"
   | "check-failed"

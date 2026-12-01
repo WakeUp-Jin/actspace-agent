@@ -206,8 +206,8 @@ const SCEN = {
     what: "修改工具 bash",
     purpose: "复制内置的 shell 插件，把 bash 工具输出超过 200 行时只保留首尾各 50 行，减少上下文占用。",
     summary: ["启用插件包 quiet-bash：精简 bash 输出。", "替换内置插件 core.shell", "修改工具 bash"],
-    effective: "next-message",
-    facts: ["替换内置插件 core.shell", "下一条消息生效"],
+    effective: "idle",
+    facts: ["替换内置插件 core.shell", "空闲后生效"],
     kernel: ["core.shell"], hostPlugins: [], caps: [],
     files: [
       { path: "bundles/quiet-bash/patch.yml", status: "added", add: 3, del: 0, diff: ["@@ -0,0 +1,3 @@", "+replace:", "+  core.shell: shell"] },
@@ -231,7 +231,7 @@ const SCEN = {
     ],
   },
 };
-const TIMING = { "next-step": "下一步生效", "next-message": "下一条消息生效", restart: "重启后生效" };
+const TIMING = { "next-step": "下一步生效", idle: "空闲后生效", restart: "重启后生效" };
 const STATUS = { added: "新增", modified: "修改", deleted: "删除" };
 const ISO_TEXT = "这些代码会在应用进程里运行，没有隔离。";
 

@@ -1,4 +1,5 @@
 import { MAX_FALLBACK_RECORDS, readApprovedState, writeApprovedState, type ApprovedState, type FallbackRecord, type RestartNotice, type StartupSelection } from "@actspace/boot";
+import { errorText } from "@actspace/harness-control";
 import { mergeEdit, readEdit, writeEdit, type EditFailure } from "@actspace/harness-repo";
 
 /** Session id the Host uses for edits it opens itself (settings switches). No Session reads their restart results. */
@@ -7,7 +8,7 @@ export const HOST_EDIT_SESSION = "host";
 /** How the Host start with the `pending` selection went. */
 export type PendingOutcome =
   | { ok: true }
-  | { ok: false; error: unknown; /** The custom plugin the error points at, when known. */ pluginId?: string };
+  | { ok: false; error: unknown; /** The custom plugin the error points at, when known. */ pluginId?: string; failure?: EditFailure };
 
 export type FinishPendingResult =
   /** No `pending` in the state. */
@@ -17,7 +18,7 @@ export type FinishPendingResult =
   /** The Host started, but `main` could not take the branch; the edit is kept with the failure. Next start loads `approved`. */
   | { status: "merge-failed"; edit: string; failures: EditFailure[] }
   /** The Host did not start with it; a fallback was recorded and the edit is `restart-failed`. */
-  | { status: "restart-failed"; edit: string; failure: EditFailure };
+  | { status: "restart-failed" | "apply-failed"; edit: string; failure: EditFailure };
 
 /**
  * The restart half of an edit that takes effect on restart (design 14 §2.6, plan T3.9). Call it once the Host start
@@ -26,7 +27,7 @@ export type FinishPendingResult =
  * `host` fallback, clears `pending`, keeps the worktree and marks the edit `restart-failed` with the error. Either
  * way a `RestartNotice` is queued for the editing Session.
  */
-export async function finishPendingEdit(input: { dataRoot: string; now?: () => Date }, outcome: PendingOutcome): Promise<FinishPendingResult> {
+export async function finishPendingEdit(input: { dataRoot: string; now?: () => Date; mode?: "idle"; restore?: () => Promise<boolean> }, outcome: PendingOutcome): Promise<FinishPendingResult> {
   const { dataRoot } = input;
   const at = (input.now?.() ?? new Date()).toISOString();
   const state = await readApprovedState(dataRoot);
@@ -37,21 +38,22 @@ export async function finishPendingEdit(input: { dataRoot: string; now?: () => D
   const record = await readEdit(dataRoot, edit);
   const notice = (status: RestartNotice["status"], text: string): RestartNotice[] => record === undefined || record.sessionId === HOST_EDIT_SESSION ? [] : [{ at, edit, sessionId: record.sessionId, status, text }];
 
+  const idle = input.mode === "idle";
   if (!outcome.ok) {
-    const message = outcome.error instanceof Error ? outcome.error.message : String(outcome.error);
-    const stack = outcome.error instanceof Error ? outcome.error.stack : undefined;
-    const failure: EditFailure = {
-      stage: "restart-load", ...(outcome.pluginId ? { pluginId: outcome.pluginId } : {}), message, ...(stack ? { stack } : {}),
-      judgement: `重启后加载修改 ${edit} 时 Host 没能启动${outcome.pluginId ? `，出错的是 ${outcome.pluginId}` : ""}；这次启动换回了上一级。`,
+    const stack = outcome.error instanceof Error ? errorText(outcome.error) : undefined;
+    const message = (stack ?? String(outcome.error)).split("\n").filter(line => !/^\s+at /.test(line)).map(line => line.replace(/^Error: /, "")).join("\n");
+    const failure: EditFailure = idle && outcome.failure ? outcome.failure : {
+      stage: idle ? "apply" : "restart-load", ...(outcome.pluginId ? { pluginId: outcome.pluginId } : {}), message, ...(stack ? { stack } : {}),
+      judgement: `加载修改 ${edit} 时失败${outcome.pluginId ? `，出错的是 ${outcome.pluginId}` : ""}；已经换回旧版本。`,
       nextStep: `按错误里的插件和调用栈改 ${edit} 的代码，再用 plugin_edit_submit 提交；不要了就用 plugin_edit_discard 放弃。`,
     };
     const fallback: FallbackRecord = { at, scope: "host", commit: selection.commit, failure: { message, ...(stack ? { stack } : {}), ...(outcome.pluginId ? { pluginId: outcome.pluginId } : {}) } };
-    await write(dataRoot, rest, { fallbacks: [...state.fallbacks, fallback] }, notice("restart-failed", `重启后修改 ${edit} 没能加载，已经换回上一级。错误：${message}。worktree 还在，按错误改了再提交；详情用 harness_inspect 查 edits。`));
+    await write(dataRoot, rest, idle ? {} : { fallbacks: [...state.fallbacks, fallback] }, notice(idle ? "apply-failed" : "restart-failed", `修改 ${edit} 没能加载，已经换回旧版本。错误：${message}。worktree 还在，按错误改了再提交；详情用 harness_inspect 查 edits。${idle ? `\n${JSON.stringify(failure, null, 2)}` : ""}`));
     if (record) {
       const { pendingMerge: _merge, ...kept } = record;
-      await writeEdit(dataRoot, { ...kept, status: "restart-failed", failure });
+      await writeEdit(dataRoot, { ...kept, status: idle ? "editing" : "restart-failed", failure });
     }
-    return { status: "restart-failed", edit, failure };
+    return { status: idle ? "apply-failed" : "restart-failed", edit, failure };
   }
 
   if (record === undefined) {
@@ -60,16 +62,17 @@ export async function finishPendingEdit(input: { dataRoot: string; now?: () => D
     return { status: "applied", edit, commit: selection.commit };
   }
   const fields = record.pendingMerge ?? { kind: "修改" as const, bundle: "harness.yml", summary: record.purpose, changes: [], verification: [] };
-  const merged = await mergeEdit(dataRoot, record, { ...fields, verification: [...fields.verification, "重启后加载成功"] });
+  const merged = await mergeEdit(dataRoot, record, { ...fields, verification: [...fields.verification, idle ? "空闲后加载成功" : "重启后加载成功"] });
   if (merged.status !== "merged") {
+    if (input.restore && !await input.restore()) throw new Error("合并失败后无法恢复已批准的 Harness");
     const failures: EditFailure[] = merged.status === "blocked" ? merged.failures : [{ stage: "sync", message: "这次修改和 main 一样，没有可合并的内容。", nextStep: merged.nextStep }];
-    await write(dataRoot, rest, {}, notice("merge-failed", `重启后修改 ${edit} 加载成功，但合并进 main 失败：${failures[0]?.message ?? ""}。下次启动会回到已批准的版本。按 harness_inspect 的 edits 里的错误处理后重新提交。`));
+    await write(dataRoot, rest, {}, notice("merge-failed", `修改 ${edit} 加载成功，但合并进 main 失败：${failures[0]?.message ?? ""}。${idle ? "已换回已批准的版本" : "下次启动会回到已批准的版本"}。按 harness_inspect 的 edits 里的错误处理后重新提交。`));
     const { pendingMerge: _merge, ...kept } = record;
     await writeEdit(dataRoot, { ...kept, status: "editing", failure: failures[0]! });
     return { status: "merge-failed", edit, failures };
   }
   const approved: StartupSelection = { ...selection, commit: merged.commit };
-  await write(dataRoot, rest, { approved, lastGood: approved }, notice("applied", `重启后修改 ${edit} 已经生效，并合并进 main（提交 ${merged.commit.slice(0, 12)}）。`));
+  await write(dataRoot, rest, { approved, lastGood: approved }, notice("applied", `修改 ${edit} 已经生效，并合并进 main（提交 ${merged.commit.slice(0, 12)}）。`));
   return { status: "applied", edit, commit: merged.commit };
 }
 

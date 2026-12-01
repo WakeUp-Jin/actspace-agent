@@ -25,6 +25,39 @@ export async function deliverRestartNotices(profile: Pick<BootedRuntimeProfile, 
 /** What one startup attempt gets: pass both to `bootProfileRuntime` (`launch`, `hostSelection`). */
 export type LaunchAttempt = { readonly launch: LaunchSelection; readonly hostSelection?: HostSelection };
 
+/** One-shot CLI runs use only approved state and never record attempts or fallbacks. */
+export async function launchApprovedReadOnly<T>(options: { dataRoot: string; boot: (attempt: LaunchAttempt) => Promise<T>; onSkip: (bundle: string, error: unknown) => void }): Promise<T> {
+  let selection = (await readApprovedState(options.dataRoot)).approved;
+  for (;;) {
+    let hostSelection: HostSelection | undefined;
+    try {
+      hostSelection = await loadHostSelection(options.dataRoot, selection);
+      return await options.boot({ launch: { level: selection ? "approved" : "builtin", ...(selection ? { selection } : {}), refreshed: true, readOnly: true }, ...(hostSelection ? { hostSelection } : {}) });
+    } catch (error) {
+      if (!selection) throw error;
+      const text = errorText(error);
+      const plugin = culprit(error, hostSelection);
+      const bundle = Object.keys(selection.bundles).find(name => plugin === `custom.${name}` || text.includes(selection!.bundles[name]!));
+      if (!bundle) throw error;
+      const removed = new Set([bundle]);
+      let hostPatch = selection.hostPatch;
+      let harnessPatch = selection.harnessPatch;
+      // A dependent removed on one side can itself own entries on the other side.
+      for (const name of removed) {
+        for (const side of ["host", "harness"] as const) {
+          const patch = side === "host" ? hostPatch : harnessPatch;
+          if (!patch) continue;
+          const result = withoutBundle(patch, name);
+          if (side === "host") hostPatch = result.patch; else harnessPatch = result.patch;
+          for (const dependent of result.dependents) removed.add(dependent);
+        }
+      }
+      for (const name of removed) options.onSkip(name, error);
+      selection = { ...selection, bundles: Object.fromEntries(Object.entries(selection.bundles).filter(([name]) => !removed.has(name))), ...(hostPatch ? { hostPatch } : {}), ...(harnessPatch ? { harnessPatch } : {}) };
+    }
+  }
+}
+
 export type LaunchResult<T> = {
   readonly value: T;
   /** The level that started. */

@@ -2,8 +2,8 @@
 // 所以凡是靠"同一个对象"才成立的写法，在原件和副本之间都对不上。扫描 packages/ 下的非测试源码，报告三种：
 //   1. instanceof：`x instanceof C`，C 是从另一个 @actspace/* 包值导入的。副本里的错误类、服务类是另一份，
 //      判断永远为假。改法：按形状判断（`isXxx(value)`，照 background-tasks 的 isBackgroundTaskError）。
-//   2. symbol：模块顶层的 `Symbol("…")`（不是 `Symbol.for`），并且被导出，或者被用作会话日志投影的键
-//      （`.project(KEY, …)`）。副本里是另一个符号，读不到原件写下的状态。改法：`Symbol.for("actspace.…")`。
+//   2. symbol：模块顶层的 `Symbol("…")`（不是 `Symbol.for`），并且被导出，或者被用作共享状态的键
+//      （`.project(KEY, …)`、`owner[KEY]`、`lifetime.use(KEY, …)`）。副本里是另一个符号，读不到原件写下的状态。改法：`Symbol.for("actspace.…")`。
 //   3. module-state：模块顶层的 WeakMap、WeakSet、Map、Set 实例，并且别的包导入了它，
 //      或者导入了读写它的函数。副本里是另一份集合，原件登记的东西副本查不到。改法：把状态挂到对象上，或者交给服务。
 // 另外一条（T1.14）：
@@ -150,14 +150,15 @@ function mutatedNames(source) {
   return names;
 }
 
-/** 文件里用作投影键的名字：`x.project(KEY, …)` 的第一个参数。 */
+/** 会话对象、投影和 Host 生命周期槽位的共享状态键。 */
 function projectionKeys(source) {
   const keys = new Set();
   const visit = (node) => {
-    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === "project") {
+    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && ["project", "use"].includes(node.expression.name.text)) {
       const first = node.arguments[0];
       if (first && ts.isIdentifier(first)) keys.add(first.text);
     }
+    if (ts.isElementAccessExpression(node) && node.argumentExpression && ts.isIdentifier(node.argumentExpression)) keys.add(node.argumentExpression.text);
     ts.forEachChild(node, visit);
   };
   visit(source);
@@ -196,6 +197,9 @@ export function analyze(files, { harnessFiles = new Set() } = {}) {
           findings.push({ rule: "instanceof", file, line: lineOf(source, node), name: shown, message: `instanceof ${shown}：${shown} 来自 ${origin.pkg}，插件副本里是另一份类，判断会失败。改成按形状判断（isXxx(value)）。` });
         }
       }
+      if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && ["use", "project"].includes(node.expression.name.text) && symbolCall(node.arguments[0])) {
+        findings.push({ rule: "symbol", file, line: lineOf(source, node), name: "Symbol", message: "共享状态的键不能用临时 Symbol(…)；副本会创建另一份状态。改成 Symbol.for(\"actspace.…\")。" });
+      }
       ts.forEachChild(node, visit);
     };
     visit(source);
@@ -211,7 +215,7 @@ export function analyze(files, { harnessFiles = new Set() } = {}) {
       if (symbolCall(initializer)) {
         const reasons = [];
         if (declaration.exportedAs) reasons.push("被导出");
-        if (keys.has(declaration.name)) reasons.push("被用作会话日志投影的键");
+        if (keys.has(declaration.name) && !SINGLE_INSTANCE_PACKAGES.has(pkg)) reasons.push("被用作共享状态的键");
         if (reasons.length > 0) {
           findings.push({ rule: "symbol", file, line: lineOf(source, declaration.node), name: declaration.name, message: `${declaration.name} = Symbol(…) ${reasons.join("，并且")}：插件副本里是另一个符号，读不到原件的状态。改成 Symbol.for("actspace.…")。` });
         }

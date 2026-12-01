@@ -107,6 +107,14 @@ describe("splitTurnMessages", () => {
     expect(ids(failures)).toEqual(["failed"]);
   });
 
+  it("keeps the final reply out of the process when a plugin-edit result row lands after it", () => {
+    const notice = msg("background_notice", "n", { taskId: "e", taskKind: "plugin-edit", title: "插件修改 e", status: "applied", opensTurn: false });
+    const { workItems, finalReply, failures } = splitTurnMessages([msg("tool", "t"), msg("assistant", "reply"), notice]);
+    expect(ids(workItems)).toEqual(["t"]);
+    expect(ids(finalReply)).toEqual(["reply"]);
+    expect(ids(failures)).toEqual(["n"]);
+  });
+
   it("lists the final assistant messages of a turn", () => {
     const turn = { id: "u", user: null, messages: [msg("assistant", "a0"), msg("bash", "b"), msg("assistant", "a1")] };
     expect(ids(finalAssistantMessages(turn))).toEqual(["a1"]);

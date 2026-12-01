@@ -77,8 +77,9 @@ async function run(name: PluginEditToolName, port: PluginEditsPort | undefined, 
         return completed(result.existing ? `修改 ${result.record.name} 已存在` : `开始修改 ${result.record.name}`, formatStart(result));
       }
       case "plugin_edit_submit": {
-        const result = await port.submit(parseSubmitInput(args), context);
-        return completed(`提交结果：${result.application}`, formatSubmit(result));
+        const input = parseSubmitInput(args);
+        const result = await port.submit(input, context);
+        return completed(`提交结果：${result.application}`, formatSubmit(input.name, result));
       }
       case "plugin_edit_discard": {
         const input = parseDiscardInput(args);

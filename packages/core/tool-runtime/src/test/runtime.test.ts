@@ -10,7 +10,6 @@ import type { ToolDefinition } from "../definition.js";
 import type { ToolBodyResult, ToolCapabilitySet } from "../executor.js";
 import type { ToolJournalPort, ToolPreparedEnvironment } from "../prepared-execution.js";
 import type { ToolExecutionResult } from "../result.js";
-import { isToolDefinitionDrift } from "../registry.js";
 import { ToolRuntime } from "../runtime.js";
 import { materializeToolArguments } from "../argument-validator.js";
 
@@ -654,28 +653,14 @@ describe("Tool Runtime execution contract", () => {
     expect(result).toMatchObject({ status: "denied", failure: { code: "CAPABILITY_DENIED" } });
   });
 
-  it("refuses a changed definition under the same definitionVersion, even after the first registration is gone, and says so recognisably", async () => {
+  it("accepts a changed definition under the same definitionVersion once the old registration is draining, with a different digest", async () => {
     const runtime = new ToolRuntime();
     const executor = { async execute() { return success(); } };
-    runtime.register({ definition: definition(), executor }).beginDrain();
-    const attempt = () => runtime.register({ definition: definition({ description: "Read a value, differently" }), executor });
-    expect(attempt).toThrow("two definition digests");
-    try { attempt(); } catch (error) { expect(isToolDefinitionDrift((error as Error).message)).toBe(true); }
-    expect(isToolDefinitionDrift("Duplicate tool name read.")).toBe(false);
-    runtime.register({ definition: definition({ description: "Read a value, differently", definitionVersion: 2 }), executor });
-  });
-
-  it("lists the digest it accepted per name@definitionVersion, also for tools that are gone", () => {
-    const runtime = new ToolRuntime();
-    const executor = { async execute() { return success(); } };
-    const handle = runtime.register({ definition: definition(), executor });
-    const digest = handle.registration.definition.definitionDigest;
-    handle.beginDrain();
-    const digests = runtime.registry.definitionDigests();
-    expect(digests.get(`${handle.registration.definition.name}@1`)).toBe(digest);
-    runtime.register({ definition: definition({ definitionVersion: 2, description: "Read, v2" }), executor });
-    expect(runtime.registry.definitionDigests().size).toBe(2);
-    expect(digests.size).toBe(1);
+    const first = runtime.register({ definition: definition(), executor });
+    first.beginDrain();
+    const second = runtime.register({ definition: definition({ description: "Read a value, differently" }), executor });
+    expect(second.registration.definition.definitionVersion).toBe(first.registration.definition.definitionVersion);
+    expect(second.registration.definition.definitionDigest).not.toBe(first.registration.definition.definitionDigest);
   });
 
   it("admits only flat provider-safe names and captures by name directly", async () => {

@@ -3,7 +3,7 @@ import type { PluginBundleItem, PluginBundlesState, PluginEffectiveTiming, Plugi
 
 export const TIMING_TEXT: Record<PluginEffectiveTiming, string> = {
   "next-step": "下一步生效",
-  "next-message": "下一条消息生效",
+  idle: "空闲后生效",
   restart: "重启后生效",
 };
 
@@ -16,13 +16,19 @@ export const BUNDLE_STATUS_TEXT: Record<PluginBundleItem["status"], string> = {
 
 /** 一次开关操作的结果：生效时机的提示，或失败原因。 */
 export type BundleSwitchOutcome =
-  | { kind: "effective"; timing: PluginEffectiveTiming }
+  | { kind: "effective"; timing: PluginEffectiveTiming; /** 空闲时当场换好了，不用等。 */ done?: true }
   | { kind: "failed"; failures: { message: string; judgement?: string }[]; nextStep: string };
 
 export function outcomeOf(result: PluginSetBundleEnabledResult): BundleSwitchOutcome {
-  if (result.application === "applied") return { kind: "effective", timing: result.effective ?? "next-step" };
+  if (result.application === "applied") return result.effective === "idle" ? { kind: "effective", timing: "idle", done: true } : { kind: "effective", timing: result.effective ?? "next-step" };
+  if (result.application === "pending-idle") return { kind: "effective", timing: "idle" };
   if (result.application === "restart-required") return { kind: "effective", timing: "restart" };
   return { kind: "failed", failures: result.failures?.length ? result.failures : [{ message: result.nextStep }], nextStep: result.nextStep };
+}
+
+/** 开关结果旁的小标签：当场换好的写「已生效」，其余写生效时机。 */
+export function outcomeText(outcome: Extract<BundleSwitchOutcome, { kind: "effective" }>): string {
+  return outcome.done ? "已生效" : TIMING_TEXT[outcome.timing];
 }
 
 export function firstLine(text: string): string {
@@ -67,4 +73,9 @@ export function fallbackBanner(fallback: PluginFallbackInfo, level: PluginLaunch
 /** 重启确认的说明；没有运行中的会话时不需要确认。 */
 export function restartConfirmText(running: number): string {
   return `有 ${running} 个会话正在运行，重启会停止它们。`;
+}
+
+/** 等空闲的修改的说明：还有几个在运行；没读到数量时只说在等。 */
+export function idleWaitText(pending: NonNullable<PluginBundlesState["pendingIdle"]>, users: number | undefined): string {
+  return users === undefined ? `${pending.edit} 等进行中的对话都结束后生效。` : `${pending.edit} 等进行中的对话都结束后生效，现在还有 ${users} 个在运行。`;
 }

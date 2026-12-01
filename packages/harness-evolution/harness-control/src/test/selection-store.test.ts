@@ -7,7 +7,7 @@ import type { SelectionRecord } from "../contracts.js";
 const stores: SelectionStore[] = []; const roots: string[] = [];
 afterEach(async () => { await Promise.all(stores.splice(0).map(s => s.close())); await Promise.all(roots.splice(0).map(p => rm(p, { recursive: true, force: true }))); });
 async function create(root?: string) { root ??= await mkdtemp(join(tmpdir(), "harness-store-")); roots.push(root); const store = new SelectionStore(root, "test"); stores.push(store); await store.open(); return store; }
-const record = (revision: number): SelectionRecord => ({ schemaVersion: 1, activationId: `a${revision}`, requestDigest: "request", harnessId: "main", revision, previousRevision: revision - 1, executionDigest: "execution", description: { hostContractDigest: "test", composition: {} as never, artifactIds: [], sharedServices: [] }, authorization: { actor: "test", decisionId: "test" }, timestamp: new Date().toISOString() });
+const record = (revision: number): SelectionRecord => ({ schemaVersion: 2, source: "request", harnessId: "main", revision, executionDigest: "execution", timestamp: new Date().toISOString() });
 it("recovers durable revisions and rejects another writer", async () => {
   const first = await create(); await first.append(record(1));
   await expect(create(first.root)).rejects.toMatchObject({ code: "STORE_LOCKED" });
@@ -43,4 +43,15 @@ it("blocks further appends after a filesystem write failure", async () => {
   await rm(join(store.root, "selections.jsonl"), { recursive: true });
   await expect(store.append(record(1))).rejects.toMatchObject({ code: "DURABILITY_BLOCKED" });
   expect(store.records).toHaveLength(0);
+});
+
+it("converts a checksum-verified legacy log into compact version records", async () => {
+  const { selectionHash } = await import("../selection-store.js");
+  const first = await create(); await first.close();
+  const legacy = { schemaVersion: 1, activationId: "bootstrap", requestDigest: "bootstrap", harnessId: "main", revision: 1, previousRevision: 0, executionDigest: "execution", description: { composition: {}, artifactIds: [], sharedServices: [], hostContractDigest: "old" }, authorization: { actor: "Host", decisionId: "bootstrap" }, timestamp: new Date().toISOString() };
+  const path = join(first.root, "selections.jsonl");
+  await writeFile(path, JSON.stringify({ seq: 1, record: legacy, checksum: selectionHash({ seq: 1, record: legacy }) }) + "\n");
+  const converted = await create(first.root);
+  expect(converted.latest("main")).toMatchObject({ schemaVersion: 2, source: "bootstrap", revision: 1 });
+  expect(await readFile(path, "utf8")).not.toContain("description");
 });

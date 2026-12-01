@@ -15,7 +15,7 @@ plugin_edit_discard      不要了就放弃
 
 ### 1. 先看现状
 
-- `harness_inspect` 的 `edits`：有没有同名或相关的修改在进行，有没有修改在等待重启。有修改在等待重启时，别的修改可以写，但要等重启完成才能提交。
+- `harness_inspect` 的 `edits`：有没有同名或相关的修改在进行，有没有修改在等待空闲或等待重启（还有 `harnessUsers`：现在有几个在使用 Harness）。有修改在等待时，别的修改可以写，但要等它生效才能提交。
 - `harness_inspect` 的 `plugins`：要改的插件现在是什么状态、谁依赖它、改它之后何时生效。
 - 要停用或替换一个插件之前，先看它的 `dependents`。
 
@@ -59,6 +59,7 @@ Host 依次做：提交 worktree、和 `main` 同步、检查、请用户审批�
 | `application` | 含义 | 你接下来做什么 |
 |---|---|---|
 | `applied` | 已通过，已合并 | 看 `effective`，见下表。然后按 `verification.md` 确认 |
+| `pending-idle` | 已批准，等进行中的对话都结束后生效，还没合并 | 这一轮里用不到新行为。告诉用户：已批准，空闲后生效，发下一条消息后再验证。结果会写回这个会话，下一轮开始时读到。生效前别提交别的修改 |
 | `restart-required` | 已批准，等待重启，还没合并 | 告诉用户要重启（审批卡和设置页有"立即重启"）。结果列出涉及的 Host 插件。重启前别提交别的修改。重启后的结果会写回这个会话，也能用 `harness_inspect` 的 `edits` 查 |
 | `conflict` | 和 `main` 有冲突 | `conflicts` 列出冲突文件。冲突标记留在 worktree 的文件里。解决后重新提交 |
 | `check-failed` | 检查不通过 | 没有弹审批。逐条读 `failures`，改了再提交 |
@@ -73,7 +74,7 @@ Host 依次做：提交 worktree、和 `main` 同步、检查、请用户审批�
 | `effective` | 什么时候生效 | 你该做什么 |
 |---|---|---|
 | `next-step` | 这一轮的下一步 | 下一步工具清单里就有新工具。可以在这一轮里验证 |
-| `next-message` | 下一条用户消息 | 这一轮里不能验证新行为。告诉用户：已生效，发下一条消息后再试，并说明预期看到什么。正在进行的这一轮继续用旧的 |
+| `idle` | 没有对话在运行的时候 | 这一轮里用不到新行为。告诉用户：等对话都结束后生效，发下一条消息后再试，并说明预期看到什么。`application` 是 `pending-idle` 时修改还没生效；是 `applied` 时当场换好了 |
 | `restart` | 重启应用后 | 对应 `application` 是 `restart-required` |
 
 一次修改涉及几类插件时，按最慢的那一类生效。判断规则见 `modify-builtin.md`。

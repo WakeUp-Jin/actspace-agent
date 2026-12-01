@@ -82,6 +82,8 @@ describe("plugin edit tools", () => {
     expect(started.modelOutput[0].text).toContain("bundles/x/plugins/a/manifest.json");
     const submitted = (await m.call("plugin_edit_submit", { name: "weather", summary: "加工具" })).modelOutput[0].text as string;
     expect(submitted).toContain("application: applied");
+    // The edit name is the first line: the approval card matches it against the result notice's `taskId`.
+    expect(submitted.split("\n")[0]).toBe("修改名：weather");
     // The purpose goes into the result text as one line, so a reloaded history still shows what the edit was for.
     expect(submitted.split("\n")).toContain("目的：查天气 并且按城市分组");
     expect((await m.call("plugin_edit_discard", { name: "weather", reason: "不要了" })).modelOutput[0].text).toContain("refs/archive/weather-1");

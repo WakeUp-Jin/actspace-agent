@@ -1,4 +1,5 @@
 /** 插件修改审批卡和审批结束后那一行的纯函数。 */
+import type { MessageBlock } from "@actspace/shared";
 import type { PluginEditReview, PluginEditReviewFile } from "@actspace/shared/runtime-v2";
 import { TIMING_TEXT } from "../extensions/plugin-bundles-model";
 
@@ -76,7 +77,7 @@ export function baselineText(file: PluginEditReviewFile): string {
   return file.baseline === "builtin" ? "基准：复制来源的内置插件，只显示 Agent 改动的地方" : "基准：已批准的提交";
 }
 
-// ── 审批结束后的一行：内容来自 plugin_edit_submit 的工具结果文本（`application: …`、`effective: …`、`目的：…`）──
+// ── 审批结束后的一行：内容来自 plugin_edit_submit 的工具结果文本（`修改名：…`、`application: …`、`effective: …`、`目的：…`）──
 
 const RESULT_TITLE_PREFIX = "提交结果：";
 const PLUGIN_EDIT_SUBMIT_TOOL = "plugin_edit_submit";
@@ -86,7 +87,17 @@ export type PluginEditResult = {
   effective?: PluginEditReview["effective"];
   /** 结果文本里「目的：」那一行，用作这一行的说明。 */
   purpose?: string;
+  /** 修改名，对应收件箱里结果通知的 taskId；老会话的结果文本里没有。 */
+  edit?: string;
+  /** 失败时结果文本里「失败 N 条：」起的错误详情。 */
+  failureText?: string;
 };
+
+/** 旧会话记录里的 `next-message` 就是现在的 `idle`。 */
+function normalizeTiming(value: string | undefined): PluginEditReview["effective"] | undefined {
+  if (value === "next-message") return "idle";
+  return value === "next-step" || value === "idle" || value === "restart" ? value : undefined;
+}
 
 /**
  * 工具结果块是不是一次 plugin_edit_submit 的结果；不是返回 null。
@@ -100,25 +111,83 @@ export function parsePluginEditResult(block: { title: string; content: string; t
   const isSubmit = block.toolName === PLUGIN_EDIT_SUBMIT_TOOL || block.title === PLUGIN_EDIT_SUBMIT_TOOL;
   const application = fromTitle ?? fromFirstLine ?? (isSubmit ? fromContent : null);
   if (!application) return null;
-  const effective = /^effective:\s*(next-step|next-message|restart)\s*$/m.exec(block.content)?.[1] as PluginEditResult["effective"] | undefined;
+  const effective = normalizeTiming(/^effective:\s*(\S+)\s*$/m.exec(block.content)?.[1]);
   const purpose = /^目的：(.+)$/m.exec(block.content)?.[1]?.trim();
-  return { application, ...(effective ? { effective } : {}), ...(purpose ? { purpose } : {}) };
+  const edit = /^修改名：(.+)$/m.exec(block.content)?.[1]?.trim();
+  const failureStart = block.content.search(/^失败 \d+ 条：/m);
+  const failureText = failureStart < 0 ? undefined : block.content.slice(failureStart).trim();
+  return { application, ...(effective ? { effective } : {}), ...(purpose ? { purpose } : {}), ...(edit ? { edit } : {}), ...(failureText ? { failureText } : {}) };
+}
+
+/** 插件修改的结果通知（收件箱里 `kind: "plugin-edit"` 的那条）：`status` 取 `applied | apply-failed | restart-failed | merge-failed`，`content` 是带错误的原文。 */
+export type PluginEditOutcome = { status: string; content: string };
+
+type NoticeBlock = Extract<MessageBlock, { kind: "background_notice" }>;
+
+/** 结果通知的显示：已生效，或未生效的原因。老会话里没有 `apply-failed`，只有 `restart-failed`、`merge-failed`。 */
+export function outcomeReason(status: string): string | null {
+  if (status === "applied") return null;
+  return status === "merge-failed" ? "合并失败" : "加载失败";
+}
+
+/** 分隔行上的一句话：「插件修改 修改名 已生效」或「… 未生效 · 加载失败」。 */
+export function pluginEditNoticeLabel(notice: Pick<NoticeBlock, "title" | "status">): string {
+  const reason = outcomeReason(notice.status);
+  return reason ? `${notice.title} 未生效 · ${reason}` : `${notice.title} 已生效`;
+}
+
+/**
+ * 把收件箱里的结果通知对到会话里还在等的那几张卡（结果是 pending-idle 或 restart-required 的 plugin_edit_submit）。
+ * 通知的 taskId 是修改名；同名修改提交过几次时，对到它之前最近的一张还没有结果的卡。返回 卡片块 id → 结果。
+ */
+export function pluginEditOutcomes(messages: readonly MessageBlock[]): ReadonlyMap<string, PluginEditOutcome> {
+  const waiting = new Map<string, string[]>();
+  const outcomes = new Map<string, PluginEditOutcome>();
+  for (const message of messages) {
+    if (message.kind === "tool" && !message.isError) {
+      const result = parsePluginEditResult(message);
+      if ((result?.application === "pending-idle" || result?.application === "restart-required") && result.edit) {
+        waiting.set(result.edit, [...(waiting.get(result.edit) ?? []), message.id]);
+      }
+    } else if (message.kind === "background_notice" && message.taskKind === "plugin-edit") {
+      const cards = waiting.get(message.taskId);
+      const card = cards?.pop();
+      if (card !== undefined) outcomes.set(card, { status: message.status, content: message.content });
+    }
+  }
+  return outcomes;
 }
 
 export type PluginEditResultView = {
   verb: string;
   result: string;
   tone: "ok" | "wait" | "denied" | "failed";
-  /** 生效时机；被拒绝和没生效的没有。 */
+  /** 行尾的一段：生效时机，或未生效的原因；被拒绝的没有。 */
   timing?: string;
+  /** 行尾那段的颜色；不写时，等重启的是 wait，其余是 ok。 */
+  timingTone?: "ok" | "wait" | "failed";
+  /** 还在等（重启或空闲），带「立即重启」。 */
   restart: boolean;
+  /** 未生效时可以展开的错误原文。 */
+  detail?: string;
 };
 
-export function describeResult(result: PluginEditResult): PluginEditResultView {
+function failedView(reason: string | null, detail: string | undefined): PluginEditResultView {
+  return { verb: "修改插件", result: "未生效", tone: "failed", ...(reason ? { timing: reason, timingTone: "failed" as const } : {}), restart: false, ...(detail ? { detail } : {}) };
+}
+
+export function describeResult(result: PluginEditResult, outcome?: PluginEditOutcome): PluginEditResultView {
+  if (outcome && (result.application === "pending-idle" || result.application === "restart-required")) {
+    const reason = outcomeReason(outcome.status);
+    return reason ? failedView(reason, outcome.content.trim() || undefined) : { verb: "修改插件", result: "已生效", tone: "ok", restart: false };
+  }
   switch (result.application) {
-    case "applied": return { verb: "修改插件", result: "已生效", tone: "ok", timing: TIMING_TEXT[result.effective ?? "next-step"], restart: false };
-    case "restart-required": return { verb: "修改插件", result: "等待重启", tone: "wait", timing: TIMING_TEXT.restart, restart: true };
+    // 空闲时提交的当场换好了，没有「什么时候生效」可说。
+    case "applied": return { verb: "修改插件", result: "已生效", tone: "ok", ...(result.effective === "idle" ? {} : { timing: TIMING_TEXT[result.effective ?? "next-step"] }), restart: false };
+    case "pending-idle": return { verb: "修改插件", result: "已批准", tone: "ok", timing: TIMING_TEXT.idle, timingTone: "wait", restart: true };
+    case "restart-required": return { verb: "修改插件", result: "等待重启", tone: "wait", timing: TIMING_TEXT.restart, timingTone: "wait", restart: true };
     case "rejected": return { verb: "拒绝修改插件", result: "已拒绝", tone: "denied", restart: false };
-    default: return { verb: "修改插件", result: "未生效", tone: "failed", restart: false };
+    case "load-failed": return failedView("加载失败", result.failureText);
+    default: return failedView(null, undefined);
   }
 }

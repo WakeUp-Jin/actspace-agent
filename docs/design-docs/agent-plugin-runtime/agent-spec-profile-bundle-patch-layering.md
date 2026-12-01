@@ -165,15 +165,15 @@ Host 消费 Profile Context
 
 ## 10. 简单 Patch 与组合切换
 
-Patch 是定义变换：旧定义应用差异后产出完整新定义，再独立验证、装配和启用。不是对旧 live tree 做实例交换。
+Patch 是定义变换：旧定义应用差异后产出完整新定义。启动时按完整新定义装配；运行中生效时只有一种做法，对比前后的条目表，只重启变了的条目（原地替换），时机见[修改流程与生效](../自进化的方案设计/14-自写插件底座-修改流程与生效.md) 2.6。
 
 1. Host/Profile 基底保持运行，提供稳定服务和能力上界。
-2. 候选引用固定产物，验证服务、事件、codec 与 Host 能力契约，完整装配新的 Harness。
-3. 准备或启用失败保留原选择；成功后新 Run 取得最新组合。
-4. 旧 Run 的 Loop、工具和插件实例保持原样，至最后一个 Run 释放后回收旧组合。
-5. 同一 Session 的下一次运行不必新建会话；子 Run 在启动时独立选择最新组合。
+2. 新定义引用固定产物，验证服务、事件、codec 与 Host 能力契约。
+3. 启动时装配失败保留上一级选择；运行中原地替换失败，整组换回替换前的条目表。
+4. 运行中只有一代 `main`。工具插件马上替换；内核等其它 Harness 插件等没有任何租约时才替换，所以进行中的 Run 不会看到它们变化。
+5. 同一 Session 的下一次运行不必新建会话；子 Run 沿父 scope 使用同一代。
 
-不实现跨组合插件实例共享、插件级引用计数、自动影响图或增量树交换。固定文件可复用不代表实例复用。机制实验留在 cordis-adapter 测试，不能作为生产能力承诺。
+Host 插件、事件 codec、共享服务和 Host 契约不在线替换，走受控重启。机制实验留在 cordis-adapter 测试，不能作为生产能力承诺。
 
 Host Profile、codec 读取规则或基底服务变化走受控重启和兼容检查；不可在线改变历史解码。未来自进化先作用于 Harness，当前不提供源码自改工具或自进化控制流程。
 
@@ -184,7 +184,7 @@ Host Profile、codec 读取规则或基底服务变化走受控重启和兼容�
 3. required/optional capability、frontend、Service conflict、Codec discovery 和 Patch target 行为有测试。
 4. 生产默认路径不使用 `serviceValues`、手工 core activation 或第二份插件列表。
 5. `cordis.yml` 的 authoring/transport 角色在文件和 diagnostics 中可识别。
-6. Host 重启边界、失败候选保留原选择、新旧 Run 隔离与最后释放有 contract tests。
+6. Host 重启边界、原地替换失败换回旧条目表、空闲后才替换有 contract tests。
 7. CLI 单次无头 `run` 的 boot → submitTask → Run settlement → flush → dispose 回归通过。
 
 ## 12. 回退和非目标

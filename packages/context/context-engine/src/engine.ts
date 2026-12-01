@@ -31,7 +31,10 @@ export type ContextEngineOptions = {
 
 export class ContextEngine {
   readonly #instances: ContextInstanceRegistry;
-  constructor(private readonly options: ContextEngineOptions) { this.#instances = options.instances ?? new ContextInstanceRegistry(); }
+  constructor(private readonly options: ContextEngineOptions) {
+    this.#instances = options.instances ?? new ContextInstanceRegistry();
+    if (options.session) this.#instances.connect(options.session.header.sessionId, options.session.journal);
+  }
 
   async getContext(request: ContextRequest): Promise<Context> {
     const context = await this.#assemble(request);

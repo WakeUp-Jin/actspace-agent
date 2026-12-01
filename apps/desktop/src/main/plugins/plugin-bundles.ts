@@ -34,6 +34,8 @@ type RuntimeViewLike = {
 
 /** The part of its `edits` view this page reads. `InspectEdit` has no "attempted commit", so a failed edit is matched to the record by plugin id. */
 type EditsViewLike = {
+  /** How many leases hold the running Harness (sessions, background subagents, approval cards); absent from an offline inspector. */
+  readonly harnessUsers?: number;
   readonly edits?: readonly {
     readonly name: string;
     readonly status: string;
@@ -45,7 +47,7 @@ type EditsViewLike = {
 export type PluginBundleInspector = { inspect(input: { query: "plugins" | "runtime" | "edits" }): Promise<unknown> };
 
 const BUILTIN_GROUP = "内置";
-const TIMING_ORDER: readonly PluginEffectiveTiming[] = ["next-step", "next-message", "restart"];
+const TIMING_ORDER: readonly PluginEffectiveTiming[] = ["next-step", "idle", "restart"];
 
 export async function readBundlesState(input: {
   readonly inspector: PluginBundleInspector;
@@ -85,17 +87,30 @@ export function mapBundlesState(
     }
     bundles.push(bundleOf(group));
   }
+  const { pendingRestart, pendingIdle } = splitPending(runtime.pending, edits);
   return {
     hostRunning: input.hostRunning,
+    ...(typeof edits.harnessUsers === "number" ? { harnessUsers: edits.harnessUsers } : {}),
+    pendingIdle,
     level: runtime.level,
     bundles,
     builtinMarks: [...marks.values()] satisfies PluginBuiltinMark[],
     fallback: runtime.lastFallback,
     fallbackEdit: unresolvedFailedEdit(runtime.lastFallback, edits),
-    pendingRestart: runtime.pending,
+    pendingRestart,
     customDisabled: input.customDisabled,
     customDisabledAtStart: input.customDisabledAtStart,
   };
+}
+
+/**
+ * `approved.json.pending` serves both waits: an edit waiting for the Harness to go idle (`pending-idle`) and one waiting for a restart.
+ * They are told apart by the status of the edit of the same name; when that edit cannot be found (the edit list failed to read), it counts as waiting for a restart.
+ */
+function splitPending(pending: RuntimeViewLike["pending"], view: EditsViewLike): { pendingRestart: PluginBundlesState["pendingRestart"]; pendingIdle: PluginBundlesState["pendingIdle"] } {
+  if (pending === null) return { pendingRestart: null, pendingIdle: null };
+  const idle = (view.edits ?? []).some((edit) => edit.name === pending.edit && edit.status === "pending-idle");
+  return idle ? { pendingRestart: null, pendingIdle: pending } : { pendingRestart: pending, pendingIdle: null };
 }
 
 /**

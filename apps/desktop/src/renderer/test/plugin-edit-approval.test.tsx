@@ -3,10 +3,12 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { MessageBlock } from "@actspace/shared";
-import type { PluginEditReview } from "@actspace/shared/runtime-v2";
+import type { PluginEditReview, RuntimeSessionSnapshot, SessionEventEnvelopeV1 } from "@actspace/shared/runtime-v2";
+import { projectChatSession } from "@actspace/client/sessions";
 import { createEmptyStreamingState, type SessionRunState } from "@actspace/client/live";
 import { ToolLogLine } from "../components/messages/ToolLogLine";
-import { countDiff, describeResult, headlineText, keyFactText, parsePluginEditResult, sharedBundlePrefix } from "../components/messages/plugin-edit-model";
+import { countDiff, describeResult, headlineText, keyFactText, parsePluginEditResult, pluginEditNoticeLabel, pluginEditOutcomes, sharedBundlePrefix } from "../components/messages/plugin-edit-model";
+import { PluginEditOutcomeContext } from "../components/messages/plugin-edit-outcome-context";
 import { createLiveRunStore } from "../session/live-runs/live-run-store";
 import { LiveRunsProvider } from "../session/live-runs/live-runs-context";
 import { setupBridge } from "./helpers/bridge";
@@ -41,6 +43,10 @@ function resultBlock(application: string, effective?: string, id = "turn:r1:tool
   return { kind: "tool", id, title: `提交结果：${application}`, content: lines.join("\n"), createdAt: "2026-11-29T00:00:00.000Z" };
 }
 
+function withEditBlock(application: string, edit: string): ToolBlock {
+  return { ...resultBlock(application, application === "restart-required" ? "restart" : "idle"), content: `修改名：${edit}\n${resultBlock(application, "idle").content}` };
+}
+
 function withBusySessions(count: number, children: ReactNode) {
   const store = createLiveRunStore();
   for (let index = 0; index < count; index++) {
@@ -53,7 +59,7 @@ function withBusySessions(count: number, children: ReactNode) {
 describe("plugin edit approval card", () => {
   it.each([
     ["next-step", "要用 Host 能力 2 项"],
-    ["next-message", "要用 Host 能力 2 项 · 下一条消息生效"],
+    ["idle", "要用 Host 能力 2 项 · 空闲后生效"],
     ["restart", "Host 插件 side-chat · 重启后生效"],
   ] as const)("shows one line for %s with the key fact, and keeps the details folded", async (effective, fact) => {
     setupBridge({ "approvals.listPending": vi.fn(async () => [pendingInfo(review(effective))]) });
@@ -173,11 +179,11 @@ describe("plugin edit approval card", () => {
 describe("plugin edit result line", () => {
   it("collapses an applied edit to one line with its timing", () => {
     setupBridge();
-    render(<ToolLogLine message={resultBlock("applied", "next-message")} />);
+    render(<ToolLogLine message={resultBlock("applied", "next-step")} />);
     expect(screen.getByText("修改插件")).toBeVisible();
     expect(screen.getByText("新增天气查询工具")).toBeVisible();
     expect(screen.getByText("已生效")).toBeVisible();
-    expect(screen.getByText("下一条消息生效")).toBeVisible();
+    expect(screen.getByText("下一步生效")).toBeVisible();
     expect(screen.queryByRole("button", { name: "立即重启" })).toBeNull();
   });
 
@@ -249,6 +255,65 @@ describe("plugin edit result line", () => {
     await waitFor(() => expect(relaunch).toHaveBeenCalledTimes(1));
   });
 
+  it("shows an approved idle edit as waiting, with the restart button", async () => {
+    const user = userEvent.setup();
+    const relaunch = vi.fn(async () => undefined);
+    setupBridge({ "app.relaunch": relaunch });
+    render(<ToolLogLine message={resultBlock("pending-idle", "idle")} />);
+
+    expect(screen.getByText("已批准")).toBeVisible();
+    expect(screen.getByText("空闲后生效")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "立即重启" }));
+    await waitFor(() => expect(relaunch).toHaveBeenCalledTimes(1));
+  });
+
+  it("reads an old record's next-message as idle: applied, with no timing to wait for", () => {
+    setupBridge();
+    render(<ToolLogLine message={resultBlock("applied", "next-message")} />);
+    expect(screen.getByText("已生效")).toBeVisible();
+    expect(screen.queryByText(/下一条消息/)).toBeNull();
+    expect(screen.queryByText("空闲后生效")).toBeNull();
+  });
+
+  const withEdit = (application: string, effective: string): ToolBlock => ({ ...resultBlock(application, effective), content: `修改名：weather-tool\n${resultBlock(application, effective).content}` });
+  const outcomes = (status: string, content = "") => new Map([["turn:r1:tool:c-result", { status, content }]]);
+
+  it("turns a waiting card into 已生效 once the result notice is in the session", () => {
+    setupBridge();
+    render(<PluginEditOutcomeContext.Provider value={outcomes("applied", "修改 weather-tool 已经生效")}><ToolLogLine message={withEdit("pending-idle", "idle")} /></PluginEditOutcomeContext.Provider>);
+    expect(screen.getByText("已生效")).toBeVisible();
+    expect(screen.queryByText("已批准")).toBeNull();
+    expect(screen.queryByRole("button", { name: "立即重启" })).toBeNull();
+  });
+
+  it("shows 未生效 · 加载失败 with the error folded until opened", async () => {
+    const user = userEvent.setup();
+    setupBridge();
+    render(<PluginEditOutcomeContext.Provider value={outcomes("apply-failed", "修改 weather-tool 没能加载。错误：TypeError: boom")}><ToolLogLine message={withEdit("pending-idle", "idle")} /></PluginEditOutcomeContext.Provider>);
+    expect(screen.getByText("未生效")).toBeVisible();
+    expect(screen.getByText("加载失败")).toBeVisible();
+    expect(screen.queryByText(/TypeError: boom/)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "展开看错误" }));
+    expect(screen.getByText(/TypeError: boom/)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "收起错误" }));
+    expect(screen.queryByText(/TypeError: boom/)).toBeNull();
+  });
+
+  it("names a merge failure separately and treats restart-failed like a load failure", () => {
+    expect(describeResult({ application: "pending-idle" }, { status: "merge-failed", content: "x" })).toMatchObject({ result: "未生效", timing: "合并失败" });
+    expect(describeResult({ application: "restart-required" }, { status: "restart-failed", content: "x" })).toMatchObject({ result: "未生效", timing: "加载失败", detail: "x" });
+    expect(describeResult({ application: "restart-required" }, { status: "applied", content: "" })).toMatchObject({ result: "已生效", restart: false });
+  });
+
+  it("shows 未生效 · 加载失败 when the submit itself came back with a load failure", () => {
+    setupBridge();
+    const content = ["application: load-failed", "effective: idle", "目的：新增天气查询工具", "", "失败 1 条：", "1. 阶段：apply", "   消息：TypeError: boom"].join("\n");
+    render(<ToolLogLine message={{ ...resultBlock("load-failed"), content }} />);
+    expect(screen.getByText("未生效")).toBeVisible();
+    expect(screen.getByText("加载失败")).toBeVisible();
+    expect(screen.getByRole("button", { name: "展开看错误" })).toBeVisible();
+  });
+
   it("leaves an ordinary tool row alone", () => {
     setupBridge();
     render(<ToolLogLine message={{ kind: "tool", id: "t", title: "读取 a.txt", content: "ok", createdAt: "2026-11-29T00:00:00.000Z" }} />);
@@ -272,10 +337,10 @@ describe("plugin edit model", () => {
 
   it("picks the first key fact and appends the timing unless it is the next step", () => {
     expect(keyFactText(base)).toBeNull();
-    expect(keyFactText({ ...base, effective: "next-message" })).toBe("下一条消息生效");
-    expect(keyFactText({ ...base, changes: changes({}, { replaced: ["shell"] }), effective: "next-message" })).toBe("替换内置 shell · 下一条消息生效");
+    expect(keyFactText({ ...base, effective: "idle" })).toBe("空闲后生效");
+    expect(keyFactText({ ...base, changes: changes({}, { replaced: ["shell"] }), effective: "idle" })).toBe("替换内置 shell · 空闲后生效");
     expect(keyFactText({ ...base, changes: changes({}, { disabled: ["a", "b"] }) })).toBe("停用内置插件 2 个");
-    expect(keyFactText({ ...base, kernelPlugins: ["context-engine"], changes: changes({}, { replaced: ["shell"] }), effective: "next-message" })).toBe("改内核插件 context-engine · 下一条消息生效");
+    expect(keyFactText({ ...base, kernelPlugins: ["context-engine"], changes: changes({}, { replaced: ["shell"] }), effective: "idle" })).toBe("改内核插件 context-engine · 空闲后生效");
     expect(keyFactText({ ...base, hostCapabilities: ["process"], kernelPlugins: ["k"] })).toBe("要用 Host 能力 process");
     expect(keyFactText({ ...base, hostPlugins: ["audit-log"], hostCapabilities: ["fs"], effective: "restart" })).toBe("Host 插件 audit-log · 重启后生效");
   });
@@ -294,8 +359,43 @@ describe("plugin edit model", () => {
     expect(parsePluginEditResult(resultBlock("restart-required", "restart"))).toEqual({ application: "restart-required", effective: "restart", purpose: "新增天气查询工具" });
     expect(parsePluginEditResult({ title: "读文件", content: "application: x" })).toBeNull();
     expect(parsePluginEditResult({ title: "x", content: "application: applied", toolName: "plugin_edit_submit" })?.application).toBe("applied");
-    expect(parsePluginEditResult({ title: "plugin_edit_submit", content: "提交结果：applied\n\napplication: applied\neffective: next-message" })).toEqual({ application: "applied", effective: "next-message" });
+    expect(parsePluginEditResult({ title: "plugin_edit_submit", content: "提交结果：applied\n\napplication: applied\neffective: next-message" })).toEqual({ application: "applied", effective: "idle" });
     expect(parsePluginEditResult({ title: "plugin_edit_start", content: "提交结果说明\napplication: applied" })).toBeNull();
+  });
+
+  it("matches each result notice to the latest waiting card of the same edit, by order", () => {
+    const card = (id: string, application: string, edit: string): MessageBlock => ({ ...withEditBlock(application, edit), id });
+    const notice = (taskId: string, status: string): MessageBlock => ({ kind: "background_notice", id: `n-${taskId}-${status}`, content: `text ${status}`, createdAt: "2026-11-29T00:00:00.000Z", taskId, taskKind: "plugin-edit", title: `插件修改 ${taskId}`, status });
+    const result = pluginEditOutcomes([
+      card("c1", "pending-idle", "a"), notice("a", "apply-failed"),
+      card("c2", "pending-idle", "a"), card("c3", "restart-required", "b"),
+      notice("b", "applied"), notice("a", "applied"), notice("zzz", "applied"),
+    ]);
+    expect(Object.fromEntries(result)).toEqual({
+      c1: { status: "apply-failed", content: "text apply-failed" },
+      c2: { status: "applied", content: "text applied" },
+      c3: { status: "applied", content: "text applied" },
+    });
+  });
+
+  it("turns the card into its final state from a notice that is only enqueued, live and from history, with one row after the claim", () => {
+    const snapshot = { kind: "session-snapshot", schemaVersion: 1, sessionId: "s", createdAt: "2026-12-01T00:00:00.000Z", updatedAt: "2026-12-01T00:00:00.000Z", workspaceRoot: null, throughJournalSeq: 9, permissionMode: "default", accessState: "read-write", agentForm: "agent", metadata: { title: null, pinned: false, archived: false }, messages: [{ kind: "user", messageId: "m1", content: "" }], tools: [], pendingInbox: [], todos: [], delegations: [], usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0, costUsd: null }, activity: { turnCount: 1, completedTurnCount: 1, stepCount: 0, activeTurnId: null, activeStepId: null, compactionCount: 0, activeCompactionId: null, lastCompactionSummary: null, timing: { llmMs: 0, ttftMs: 0, ttftSteps: 0, decodeMs: 0, decodeTokens: 0 } }, lineage: null } as unknown as RuntimeSessionSnapshot;
+    const data = { messageId: "m1", target: "next-step", source: "task_notification", content: "修改 weather-tool 没能加载，已经换回旧版本。错误：boom", notice: { taskId: "weather-tool", kind: "plugin-edit", title: "插件修改 weather-tool", status: "apply-failed" } };
+    const envelope = (seq: number, operation: string, surface: SessionEventEnvelopeV1["surface"]): SessionEventEnvelopeV1 => ({ recordKind: "event", seq, type: "agent/inbox/spliced", eventVersion: 1, criticality: "required", time: "2026-12-01T00:00:00.000Z", source: { ownerPluginId: "@actspace/core" }, data: { ...data, operation }, surface, provenance: { sourceEventSeqs: [], contributorIds: [], runtimeSelectionSeq: null } });
+    const outcomeAfter = (journal: SessionEventEnvelopeV1[]) => {
+      const notices = projectChatSession(snapshot, journal, "/w").messageBlocks ?? [];
+      expect(notices.filter((block) => block.kind === "background_notice")).toHaveLength(1);
+      return pluginEditOutcomes([{ ...withEditBlock("pending-idle", "weather-tool"), id: "card" }, ...notices]).get("card");
+    };
+    const expected = { status: "apply-failed", content: data.content };
+    expect(outcomeAfter([envelope(1, "enqueue", null)])).toEqual(expected);
+    expect(outcomeAfter([envelope(1, "enqueue", null), envelope(2, "claim", { kind: "append" })])).toEqual(expected);
+  });
+
+  it("labels the result notice row", () => {
+    expect(pluginEditNoticeLabel({ title: "插件修改 a", status: "applied" })).toBe("插件修改 a 已生效");
+    expect(pluginEditNoticeLabel({ title: "插件修改 a", status: "apply-failed" })).toBe("插件修改 a 未生效 · 加载失败");
+    expect(pluginEditNoticeLabel({ title: "插件修改 a", status: "merge-failed" })).toBe("插件修改 a 未生效 · 合并失败");
   });
 
   it("describes failures as not in effect, without a timing", () => {

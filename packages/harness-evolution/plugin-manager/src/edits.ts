@@ -11,12 +11,11 @@ import {
   type BuiltinEntries, type BuiltinSources, type CheckCompositionInput, type CommitKind, type DiscardResult, type EditFailure, type EditRecord, type EffectiveTiming,
   type RepoContent, type ResolvedPatches, type StartEditInput, type StartEditResult, type SubmitResult, type TouchedParts,
 } from "@actspace/harness-repo";
-import { isToolDefinitionDrift, type HostReadableFiles, type HostWritableRoots } from "@actspace/tool-runtime";
+import { type HostReadableFiles, type HostWritableRoots } from "@actspace/tool-runtime";
 import type { PluginEditReview } from "@actspace/shared/runtime-v2";
 import { buildBundle, checkImports, checkTypes, hostDigest, readBundleSources } from "./build.js";
 import { editStatusText, editView, pluginsView, type InspectInput, type InspectResult, type InspectRuntimeView, type PluginEditsInspection } from "./inspect.js";
-import { HOST_EDIT_SESSION } from "./restart.js";
-import { findToolDrift, toolDriftNote, type DriftedTool } from "./tool-drift.js";
+import { finishPendingEdit, HOST_EDIT_SESSION } from "./restart.js";
 
 type Composition = CheckCompositionInput["base"]["composition"];
 
@@ -24,14 +23,9 @@ type Composition = CheckCompositionInput["base"]["composition"];
 export type PluginEditsHarness = {
   /** The composition `main` runs now (`HarnessControl.inspect().current.description.composition`). */
   running(): Composition | undefined;
-  /**
-   * The tool definition digests the running tool registry has accepted, by `name@definitionVersion` (the registry keeps them
-   * for its whole life). Lets a submit tell, before asking the user, that a changed tool definition needs a new generation.
-   * Without it the drift is only found when the in-place apply fails.
-   */
-  toolDigests?(): Promise<ReadonlyMap<string, string>> | ReadonlyMap<string, string>;
   applyInPlace(selection: StartupSelection, context: { edit: string }): Promise<ApplyResult>;
-  applySwap(selection: StartupSelection, context: { edit: string }): Promise<ApplyResult>;
+  users(): number;
+  onIdle(work: (apply: PluginEditsHarness["applyInPlace"]) => Promise<void>, deferred?: () => void): () => void;
   /** What happened to the custom bundles when `main` mounted this start (`HarnessControl.startupReport()`). */
   startup?(): StartupReport | undefined;
 };
@@ -62,6 +56,7 @@ export type PluginEditsOptions = {
   timing: { kernelEntries: ReadonlySet<string>; contextSourceEntries: ReadonlySet<string>; selfEntries: ReadonlySet<string> };
   harness: PluginEditsHarness;
   approve: PluginEditApproval;
+  deliverNotices?: () => Promise<void>;
   /** Worktrees are registered here for their editing session (writes and deletes pass without asking). */
   writableRoots?: Pick<HostWritableRoots, "add" | "remove">;
   /** The repository, the built-in sources and the types are registered here as read-only. */
@@ -83,6 +78,8 @@ type Checked = { repo: RepoContent; resolved: ResolvedPatches; composition: Comp
 export class PluginEdits {
   #gate: Promise<unknown> = Promise.resolve();
   #closed = false;
+  #cancelIdle?: () => void;
+  #pendingCompletion?: Promise<SubmitResult>;
   readonly #worktrees = new Map<string, string>();
   readonly #readable: string[] = [];
 
@@ -120,7 +117,7 @@ export class PluginEdits {
           query: "overview", appVersion,
           bundles: { enabled: repo.value?.bundles.size ?? 0, disabled: repo.value?.disabledBundles.length ?? 0 },
           edits: edits.map((record) => ({ name: record.name, purpose: record.purpose, status: editStatusText(record.status) })),
-          docs, next: "查询项：plugins（插件树，可带 plugin 看单个插件）、runtime（路径、提交、这次启动）、edits（进行中的修改）、history（最近的提交）。",
+          docs, next: "查询项：entries（运行中的完整条目表）、plugins（插件树，可带 plugin 看单个插件）、runtime（路径、提交、这次启动）、edits（进行中的修改）、history（最近的提交）。",
         };
       }
       case "plugins": {
@@ -134,13 +131,14 @@ export class PluginEdits {
           sourcesRoot: this.options.builtin.sourcesRoot, repoRoot: paths.repo, builtinEntryFile: (id) => (id === input.plugin ? entryFile : undefined),
         }, input.plugin);
       }
+      case "entries": return { query: "entries", entries: this.options.harness.running()?.entries ?? [] };
       case "runtime": return this.#runtimeView(appVersion, docs);
       case "edits": {
         const edits = await listEdits(this.options.dataRoot);
-        return { query: "edits", edits: await Promise.all(edits.map(async (record) => editView(record, await behindMain(paths.repo, record.branch)))) };
+        return { query: "edits", harnessUsers: this.options.harness.users() ?? 0, edits: await Promise.all(edits.map(async (record) => editView(record, await behindMain(paths.repo, record.branch)))) };
       }
       case "history": return { query: "history", ...(await history(dataRoot, 20)) };
-      default: throw new EditInputError(`不认识的查询项 ${String(input.query)}。可以用 plugins、runtime、edits、history，或者不带 query 看概览。`);
+      default: throw new EditInputError(`不认识的查询项 ${String(input.query)}。可以用 entries、plugins、runtime、edits、history，或者不带 query 看概览。`);
     }
   }
 
@@ -200,15 +198,16 @@ export class PluginEdits {
       const record = await this.#record(name);
       // The purpose goes with the result: the approval line in a reloaded history reads it from the tool result text.
       return { ...(await this.#submit(record, summary, { approval: { context } })), purpose: record.purpose };
-    });
+    }).then(async result => result.application === "pending-idle" && this.#pendingCompletion ? await this.#pendingCompletion : result);
   }
 
   /** `plugin_edit_discard`: keeps the worktree content as an archive ref, then removes the edit. */
   discard(name: string, reason: string): Promise<DiscardResult> {
     return this.#exclusive(async () => {
       const record = await this.#record(name);
-      const result = await discardEdit(this.options.dataRoot, record, reason);
       const state = await readApprovedState(this.options.dataRoot);
+      if (state.pending?.edit === name) this.#cancelIdle?.();
+      const result = await discardEdit(this.options.dataRoot, record, reason);
       if (state.pending?.edit === name) {
         const { pending: _dropped, ...rest } = state;
         await writeApprovedState(this.options.dataRoot, rest);
@@ -224,7 +223,7 @@ export class PluginEdits {
    * discarded (nobody else would finish it) and the result says why.
    */
   setBundleEnabled(bundle: string, enabled: boolean): Promise<SubmitResult> {
-    return this.#exclusive(async () => {
+    return this.#exclusive<SubmitResult>(async () => {
       const verb = enabled ? "启用" : "停用";
       const name = `${enabled ? "enable" : "disable"}-${bundle}`.slice(0, 40).replace(/-+$/, "") + `-${Date.now().toString(36)}`;
       const { record } = await startEdit(this.options.dataRoot, { name, purpose: `${verb}插件包 ${bundle}`, sessionId: HOST_EDIT_SESSION });
@@ -238,18 +237,19 @@ export class PluginEdits {
         }
         await writeFile(file, next);
         const result = await this.#submit(record, `${verb}插件包 ${bundle}`, { approval: null, merge: { kind: "修改", bundle } });
-        if (result.application !== "applied" && result.application !== "restart-required") await discardEdit(this.options.dataRoot, record, `${verb}失败`);
+        if (result.application !== "applied" && result.application !== "restart-required" && result.application !== "pending-idle") await discardEdit(this.options.dataRoot, record, `${verb}失败`);
         return result;
       } catch (error) {
         try { await discardEdit(this.options.dataRoot, record, `${verb}出错`); } catch { /* the original error matters more */ }
         throw error;
       }
-    });
+    }).then(async result => result.application === "pending-idle" && this.#pendingCompletion ? await this.#pendingCompletion : result);
   }
 
   /** Waits for the step in progress, then unregisters every root this instance added. */
   async close(): Promise<void> {
     if (this.#closed) return;
+    this.#cancelIdle?.();
     this.#closed = true;
     await this.#gate.catch(() => undefined);
     for (const name of [...this.#worktrees.keys()]) this.#revoke(name);
@@ -267,9 +267,9 @@ export class PluginEdits {
     const state = await readApprovedState(dataRoot);
     if (state.pending) {
       return fail("check-failed", [{
-        stage: "check", message: `有一个修改在等待重启：${state.pending.edit}。`,
-        judgement: `有一个修改在等待重启：${state.pending.edit}。重启后再提交，或者先放弃它。`,
-        nextStep: `请用户重启应用；或者用 plugin_edit_discard 放弃 ${state.pending.edit}，再提交这次修改。`,
+        stage: "check", message: `有一个修改在等待生效：${state.pending.edit}。`,
+        judgement: `有一个修改在等待生效：${state.pending.edit}。生效后再提交，或者先放弃它。`,
+        nextStep: `等待生效或请用户重启应用；或者用 plugin_edit_discard 放弃 ${state.pending.edit}，再提交这次修改。`,
       }]);
     }
 
@@ -299,9 +299,7 @@ export class PluginEdits {
     const changes = touched ? settleArtifactChanges(compared, checked.value.resolved.custom, touched) : compared;
     const contextSources = new Set([...this.options.timing.contextSourceEntries, ...checked.value.resolved.custom.filter((item) => (item.plugin.manifest.contributions.contextSources ?? []).length > 0).map((item) => item.entryId)]);
     const timing = classifyEffective(changes, { before: before.entries, after: checked.value.composition.entries, kernelEntries: this.options.timing.kernelEntries, contextSourceEntries: contextSources, selfEntries: this.options.timing.selfEntries });
-    // A tool whose definition changed under the same definitionVersion cannot be replaced in place: judge that before asking.
-    const drifted = timing.effective === "next-step" ? await this.#toolDrift(record, checked.value.resolved, changes) : [];
-    const decided: EffectiveTiming = drifted.length > 0 ? "next-message" : timing.effective;
+    const decided: EffectiveTiming = timing.effective;
     const kernelPlugins = changes.filter((change) => change.side === "harness" && this.options.timing.kernelEntries.has(change.entryId)).map((change) => change.entryId);
     const hostPlugins = changes.filter((change) => change.side === "host").map((change) => change.entryId);
 
@@ -309,7 +307,6 @@ export class PluginEdits {
     const review = await buildReview({ dataRoot, edit: record, approvedCommit, sourcesRoot: this.options.builtin.sourcesRoot, timing: { effective: decided, kernelPlugins, hostPlugins } });
     if (!review.ok) return fail("check-failed", [{ stage: "check", message: review.message, nextStep: "按消息改正后再提交。" }]);
     const changeLines = review.review.summary;
-    if (drifted.length > 0) review.review = { ...review.review, summary: [...changeLines, toolDriftNote(drifted)] };
     if (steps.approval) {
       const decision = await this.options.approve(review.review, steps.approval.context);
       if (!decision.approved) {
@@ -343,27 +340,37 @@ export class PluginEdits {
     };
 
     // 6 apply
-    if (decided === "restart") {
+    if (decided === "restart" || decided === "idle") {
       // The merge waits for the restart (`finishPendingEdit`); its commit fields are worked out now, with the review at hand.
       const merge = steps.merge ?? (await this.#mergeLabel(record, approvedCommit, review.review));
-      const pendingMerge = { ...merge, summary, changes: review.review.summary, verification: ["检查通过", "构建成功", EFFECTIVE_TEXT.restart] };
+      const pendingMerge = { ...merge, summary, changes: review.review.summary, verification: ["检查通过", "构建成功", EFFECTIVE_TEXT[decided]] };
       await writeApprovedState(dataRoot, { ...(await readApprovedState(dataRoot)), pending: { ...selection, edit: record.name } });
       const { failure: _cleared, ...rest } = record;
-      await writeEdit(dataRoot, { ...rest, status: "pending-restart", pendingMerge });
+      await writeEdit(dataRoot, { ...rest, status: decided === "idle" ? "pending-idle" : "pending-restart", pendingMerge });
+      if (decided === "idle") {
+        let resolveCompletion: ((result: SubmitResult) => void) | undefined;
+        let rejectCompletion: ((error: unknown) => void) | undefined;
+        const pendingResult: SubmitResult = { application: "pending-idle", effective: "idle", nextStep: "已批准；等进行中的对话都结束后生效；这一轮里还用不到新行为；结果会写回这个会话。" };
+        this.#pendingCompletion = this.options.harness.users() === 0 ? new Promise((resolve, reject) => { resolveCompletion = resolve; rejectCompletion = reject; }) : undefined;
+        const cancelIdle = this.options.harness.onIdle(apply => this.#exclusive(async () => {
+          const current = await readApprovedState(dataRoot);
+          if (current.pending?.edit !== record.name) { resolveCompletion?.(pendingResult); return; }
+          const applied = await apply(selection, { edit: record.name });
+          const outcome = await finishPendingEdit({ dataRoot, mode: "idle", restore: () => this.#restoreApproved(state.approved, record.name, apply) }, applied.ok ? { ok: true } : { ok: false, failure: applied.failure, error: Object.assign(new Error(applied.failure.message), { stack: applied.failure.stack }), ...(applied.failure.pluginId ? { pluginId: applied.failure.pluginId } : {}) });
+          if (outcome.status === "applied") this.#revoke(record.name);
+          await this.options.deliverNotices?.();
+          resolveCompletion?.(outcome.status === "applied" ? { application: "applied", effective: "idle", commit: outcome.commit, nextStep: "已生效。" } : { application: "load-failed", effective: "idle", ...(!applied.ok ? { failures: [applied.failure] } : {}), nextStep: "未生效；详情用 harness_inspect 查 edits。" });
+        }).catch(error => { rejectCompletion?.(error); throw error; }), () => resolveCompletion?.(pendingResult));
+        this.#cancelIdle = () => { cancelIdle?.(); resolveCompletion?.(pendingResult); };
+        return pendingResult;
+      }
       return {
         application: "restart-required", effective: "restart", summary: review.review.summary.join("\n"), hostPlugins,
         nextStep: `这次修改涉及 Host 插件（${hostPlugins.join("、")}），重启应用后生效。请用户重启；重启后的结果会写回这个会话，也能在 harness_inspect 的 edits 里查到。`,
       };
     }
-    let effective = decided;
-    let applied = await (effective === "next-step" ? this.options.harness.applyInPlace : this.options.harness.applySwap).call(this.options.harness, selection, { edit: record.name });
-    if (!applied.ok && effective === "next-step" && isToolDefinitionDrift(applied.failure.message)) {
-      // A tool's definition changed but its definitionVersion did not: the running tool registry refuses that (ABI §3.4)
-      // and has put the old plugin back. A new generation has a fresh registry, so take the change at the next message
-      // instead of failing after the user approved.
-      effective = "next-message";
-      applied = await this.options.harness.applySwap(selection, { edit: record.name });
-    }
+    const effective = decided;
+    const applied = await this.options.harness.applyInPlace(selection, { edit: record.name });
     if (!applied.ok) return fail("load-failed", [{ ...applied.failure }]);
 
     // 7 merge
@@ -378,25 +385,8 @@ export class PluginEdits {
     this.#revoke(record.name);
     return {
       application: "applied", effective, commit: merged.commit, summary: review.review.summary.join("\n"),
-      nextStep: effective === "next-step" ? "已生效：这一轮的下一步就能用到新的插件。"
-        : drifted.length > 0 && effective === decided ? `已生效，改在下一条消息：${toolDriftNote(drifted)}正在进行的这一轮继续用旧的。`
-        : effective !== decided ? "已生效，但改在下一条消息：有工具的定义（说明、参数或权限声明）变了而 definitionVersion 没有加 1，运行中的工具表不接受，所以换了一份新的 Harness。正在进行的这一轮继续用旧的；想让下次这类修改在下一步生效，把改了定义的工具的 definitionVersion 加 1。"
-        : "已生效：下一条消息开始用新的插件；正在进行的这一轮继续用旧的。",
+      nextStep: "已生效：这一轮的下一步就能用到新的插件。",
     };
-  }
-
-  /** The tools in the changed custom bundles whose definition differs from what the running registry holds (see `tool-drift.ts`). */
-  async #toolDrift(record: EditRecord, resolved: ResolvedPatches, changes: readonly { entryId: string; change: string }[]): Promise<DriftedTool[]> {
-    try {
-      const digests = await this.options.harness.toolDigests?.();
-      if (digests === undefined || digests.size === 0) return [];
-      const changed = new Set(changes.filter((change) => change.change !== "removed").map((change) => change.entryId));
-      const bundles = [...new Set(resolved.custom.filter((item) => changed.has(item.entryId)).map((item) => item.bundle))].sort();
-      const sources = (await Promise.all(bundles.map((bundle) => readBundleSources(join(record.worktree, "bundles", bundle), `bundles/${bundle}/`)))).flat();
-      return findToolDrift(sources, digests);
-    } catch {
-      return []; // not knowing is not a reason to stop the edit; the swap fallback after approval still covers it
-    }
   }
 
   /** What `branch` changes against the approved commit; `undefined` when there is no approved repository state to compare with. */
@@ -445,9 +435,9 @@ export class PluginEdits {
   }
 
   /** After a failed merge: put the running Harness back on the approved selection. `false` when that failed too. */
-  async #restoreApproved(approved: ApprovedState["approved"], edit: string): Promise<boolean> {
+  async #restoreApproved(approved: ApprovedState["approved"], edit: string, apply = this.options.harness.applyInPlace.bind(this.options.harness)): Promise<boolean> {
     const selection: StartupSelection = approved ?? { commit: "builtin", hostDigest: hostDigest(this.options.sharedModules), bundles: {}, hostEntries: [] };
-    const result = await this.options.harness.applySwap(selection, { edit: `${edit}-restore` });
+    const result = await apply(selection, { edit: `${edit}-restore` });
     return result.ok;
   }
 
@@ -478,7 +468,7 @@ export class PluginEdits {
   }
 }
 
-const EFFECTIVE_TEXT: Record<EffectiveTiming, string> = { "next-step": "下一步生效", "next-message": "下一条消息生效", restart: "重启后生效" };
+const EFFECTIVE_TEXT: Record<EffectiveTiming, string> = { "next-step": "下一步生效", idle: "空闲后生效", restart: "重启后生效" };
 
 /** Bundles whose plugins are inserted or replace something: these need checking and an artifact. */
 function previewBundles(resolved: ResolvedPatches): string[] {

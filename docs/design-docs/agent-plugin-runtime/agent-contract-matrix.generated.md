@@ -6,7 +6,7 @@
 This document is an audit view of the current ActSpace v2 declarations. It never activates Runtime services, plugins, Session persistence, tools or Cordis entries.
 
 - Services: 59
-- Events: 87 (Session core 14, Loop interventions 8, notifications 7)
+- Events: 86 (Session core 14, Loop interventions 8, notifications 7)
 - Plugins: 54
 - Packages: 76
 
@@ -81,7 +81,6 @@ This document is an audit view of the current ActSpace v2 declarations. It never
 | application/run-preparing | domain | domain | declared |  | emit | n/a | not-inferred |  | packages/core | packages/core/agent-service/src/application.ts | session-journal/core-codec-contract<br>cordis-adapter/event-contract |
 | application/session-rewound | domain | domain | declared |  | emit | n/a | not-inferred |  | packages/core | packages/core/agent-service/src/application.ts | session-journal/core-codec-contract<br>cordis-adapter/event-contract |
 | application/title-changing | domain | domain | declared |  | emit | n/a | not-inferred |  | packages/core | packages/core/agent-service/src/application.ts | session-journal/core-codec-contract<br>cordis-adapter/event-contract |
-| harness/selection-updated | domain | domain | declared |  | emit | n/a | not-inferred |  | packages/harness-evolution | packages/harness-evolution/harness-control/src/contracts.ts | session-journal/core-codec-contract<br>cordis-adapter/event-contract |
 | session/created | domain | domain | declared |  | emit | n/a | not-inferred |  | packages/core | packages/core/runtime/src/session/session-plugin.ts | session-journal/core-codec-contract<br>cordis-adapter/event-contract |
 | session/disposed | domain | domain | declared |  | emit | n/a | not-inferred |  | packages/core | packages/core/runtime/src/session/session-plugin.ts | session-journal/core-codec-contract<br>cordis-adapter/event-contract |
 | agent/pre-step | agent-loop | intervention | active | agent | waterfall | n/a | present | annotate-or-fail | @actspace/cordis-adapter | packages/composition/cordis-adapter/src/event-contract.ts#AgentLoopIntervention<br>packages/core/agent-loop/src/hooks.ts | session-journal/core-codec-contract<br>cordis-adapter/event-contract |

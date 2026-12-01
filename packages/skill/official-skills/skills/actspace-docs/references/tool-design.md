@@ -15,7 +15,7 @@
 | `modes` | 自写工具只在 Agent 模式下可见，不管这里写什么 |
 | `concurrency` | `read-only`、`declared-safe`、`exclusive` 三选一。除了 `exclusive`，同一步里的多个调用可以并发 |
 | `sensitiveArgumentPaths` | 参数里的敏感字段路径。记录里会遮住它们 |
-| `definitionVersion` | 默认 1。改了正在运行的工具的描述、参数、权限声明或并发类别时，把它加 1，修改才能在下一步生效；不加的话，运行中的工具表不接受同一版本的不同定义，提交时就会判成下一条消息生效，审批卡和结果里都会写明（只认写成字面量的定义；算出来的定义要到应用时才发现，同样改在下一条消息） |
+| `definitionVersion` | 默认 1。只是一个标签，改了工具的定义不用改它。 |
 
 ### `inputSchema` 能用的关键字
 

@@ -379,13 +379,13 @@ describe("运行时统计文件", () => {
   it("读取 Harness 版本记录", () => {
     const root = tempRoot(); mkdirSync(join(root, "harness", "state"), { recursive: true });
     writeFileSync(join(root, "harness", "state", "selections.jsonl"), [
-      JSON.stringify({ seq: 1, record: { harnessId: "main", revision: 1, requestDigest: "bootstrap", timestamp: "2026-10-01T00:00:00.000Z" } }),
-      JSON.stringify({ seq: 2, record: { harnessId: "main", revision: 2, requestDigest: "abc", timestamp: "2026-10-20T00:00:00.000Z" } }),
+      JSON.stringify({ seq: 1, record: { harnessId: "main", revision: 1, schemaVersion: 2, source: "launch:builtin:builtin", timestamp: "2026-10-01T00:00:00.000Z" } }),
+      JSON.stringify({ seq: 2, record: { harnessId: "main", revision: 2, schemaVersion: 2, source: "edit:read-tool", timestamp: "2026-10-20T00:00:00.000Z" } }),
     ].join("\n") + "\n");
     const db = database();
     ingestHarnessRuntimeFiles(db, root);
     const options = query(db, "options");
     expect(options.currentRevision).toBe("main@2");
-    expect(options.revisions.map(info => [info.key, info.description])).toEqual([["main@2", "自进化 / 插件变更"], ["main@1", "初始版本"]]);
+    expect(options.revisions.map(info => [info.key, info.description])).toEqual([["main@2", "插件修改 read-tool"], ["main@1", "初始版本"]]);
   });
 });

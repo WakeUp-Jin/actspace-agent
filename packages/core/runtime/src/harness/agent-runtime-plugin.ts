@@ -147,10 +147,6 @@ export class AgentRuntimeService {
       // A pinned selection takes the bootstrap path of a fresh data root: mounted as "main", validated like any candidate.
       builtin: pinned ? () => pinnedMount(artifactRoot, pinned.description) : builtin, sharedServices: DEFAULT_HARNESS_SHARED_SERVICES,
       compatibility,
-      // Pristine = every entry still comes from a builtin artifact (kernel or an unreplaced tool plugin); a patched plugin is user state.
-      ...(pinned ? {} : { upgradePristineBuiltin: (record: import("@actspace/harness-control").SelectionRecord) => record.description.composition.entries.every(entry => entry.provenance.startsWith("builtin:")) }),
-      authorize: approval.authorize,
-      onSelection: record => { emitNotification(ctx, "harness/selection-updated", record); },
       onDiagnostic: error => { host.onHarnessDiagnostic?.(error); },
       ...(host.observeHarnessMount ? { observeMount: host.observeHarnessMount } : {}),
       ...(launch ? { launch } : {}),
@@ -160,7 +156,7 @@ export class AgentRuntimeService {
     void this.reportSandboxStatus(host);
     provideService(ctx, HARNESS_CONTROL_SERVICE, this.harnesses);
     this.#restartNotices = { dataRoot: sessionHost.dataRoot, sessions, report: error => host.onHarnessDiagnostic?.(error) };
-    if (!pinned) await this.deliverRestartNotices();
+    if (!pinned && !host.launch?.readOnly) await this.deliverRestartNotices();
     // Started by the launcher: open the edit flow now, so the worktrees of open edits are writable before any tool call.
     if (!pinned && host.launch) void this.pluginEdits().catch(error => host.onHarnessDiagnostic?.(error));
   }

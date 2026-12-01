@@ -8,7 +8,7 @@ import type { InspectEdit, InspectGroup, InspectPlugin, InspectPluginDetail, Ins
 
 export type * from "./inspect-types.js";
 
-const STATUS_TEXT: Record<EditStatus, string> = { editing: "编辑中", "pending-restart": "等待重启", "restart-failed": "重启后加载失败" };
+const STATUS_TEXT: Record<EditStatus, string> = { editing: "编辑中", "pending-idle": "等待空闲", "pending-restart": "等待重启", "restart-failed": "重启后加载失败" };
 export function editStatusText(status: EditStatus): string { return STATUS_TEXT[status]; }
 
 export type PluginsInput = {

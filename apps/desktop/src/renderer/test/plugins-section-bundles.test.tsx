@@ -88,12 +88,38 @@ describe("自写插件包 group in 扩展 › 插件", () => {
   });
 
   it("toggles a bundle and shows when it takes effect", async () => {
-    const setBundleEnabled = vi.fn(async () => ({ application: "applied" as const, effective: "next-message" as const, nextStep: "" }));
+    const setBundleEnabled = vi.fn(async () => ({ application: "applied" as const, effective: "next-step" as const, nextStep: "" }));
     setupBridge({ "plugins.getBundles": vi.fn(async () => mockState()), "plugins.setBundleEnabled": setBundleEnabled });
     const { user, group } = await openPluginsTab();
     await user.click(await within(group).findByRole("switch", { name: "weather-tool" }));
     await waitFor(() => expect(setBundleEnabled).toHaveBeenCalledWith({ bundle: "weather-tool", enabled: false }));
-    expect(await within(group).findByText("下一条消息生效")).toBeVisible();
+    expect(await within(group).findByText("下一步生效")).toBeVisible();
+  });
+
+  it("says 已生效 when the switch was applied on the spot because nothing was running", async () => {
+    setupBridge({ "plugins.getBundles": vi.fn(async () => mockState()), "plugins.setBundleEnabled": vi.fn(async () => ({ application: "applied" as const, effective: "idle" as const, nextStep: "" })) });
+    const { user, group } = await openPluginsTab();
+    await user.click(await within(group).findByRole("switch", { name: "weather-tool" }));
+    expect(await within(group).findByText("已生效")).toBeVisible();
+  });
+
+  it("treats pending-idle as a normal result: 空闲后生效", async () => {
+    setupBridge({ "plugins.getBundles": vi.fn(async () => mockState()), "plugins.setBundleEnabled": vi.fn(async () => ({ application: "pending-idle" as const, effective: "idle" as const, nextStep: "" })) });
+    const { user, group } = await openPluginsTab();
+    await user.click(await within(group).findByRole("switch", { name: "weather-tool" }));
+    expect(await within(group).findByText("空闲后生效")).toBeVisible();
+    expect(within(group).queryByRole("alert")).toBeNull();
+  });
+
+  it("re-reads when the window comes back, so a waiting-for-idle edit shows up without leaving the page", async () => {
+    const getBundles = vi.fn(async () => mockState());
+    setupBridge({ "plugins.getBundles": getBundles });
+    const { group } = await openPluginsTab();
+    expect(within(group).queryByText("有 1 项修改在等待空闲")).toBeNull();
+
+    getBundles.mockImplementation(async () => mockState({ pendingIdle: { edit: "weather-tool", commit: "abc1234" } }));
+    window.dispatchEvent(new Event("focus"));
+    expect(await within(group).findByText("有 1 项修改在等待空闲")).toBeVisible();
   });
 
   it("shows the restart timing for a restart-required result", async () => {
@@ -174,6 +200,23 @@ describe("自写插件包 group in 扩展 › 插件", () => {
     setupBridge({ "plugins.getBundles": vi.fn(async () => mockState()) });
     const { group } = await openPluginsTab();
     expect(await within(group).findByText("有 1 项修改在等待重启")).toBeVisible();
+  });
+
+  it("shows the idle banner with how many are still running, and restarts from it", async () => {
+    const user = userEvent.setup();
+    const relaunch = vi.fn(async () => undefined);
+    setupBridge({
+      "plugins.getBundles": vi.fn(async () => mockState({ pendingRestart: null, pendingIdle: { edit: "quiet-bash", commit: "b7d02e1" }, harnessUsers: 3 })),
+      "app.relaunch": relaunch,
+    });
+    render(<ExtensionsPage />);
+    await user.click(await screen.findByRole("tab", { name: "插件" }));
+    const group = await screen.findByRole("region", { name: "自写插件包" });
+    expect(await within(group).findByText("有 1 项修改在等待空闲")).toBeVisible();
+    expect(within(group).getByText("quiet-bash 等进行中的对话都结束后生效，现在还有 3 个在运行。")).toBeVisible();
+    expect(within(group).queryByText("有 1 项修改在等待重启")).toBeNull();
+    await user.click(within(group).getByRole("button", { name: "立即重启" }));
+    await waitFor(() => expect(relaunch).toHaveBeenCalledTimes(1));
   });
 
   it("writes the master switch to settings and then asks for a restart", async () => {

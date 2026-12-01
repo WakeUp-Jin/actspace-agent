@@ -102,17 +102,19 @@ function ingestSelections(db: DatabaseSync, root: string): void {
   for (const raw of content.split("\n")) {
     if (!raw.trim()) continue;
     try {
-      const entry = JSON.parse(raw) as { seq?: number; record?: { harnessId?: string; revision?: number; requestDigest?: string; timestamp?: string | number } };
+      const entry = JSON.parse(raw) as { seq?: number; record?: { harnessId?: string; revision?: number; source?: string; timestamp?: string | number } };
       const value = entry.record; if (!value || typeof value.harnessId !== "string" || typeof value.revision !== "number") continue;
       const time = typeof value.timestamp === "number" ? new Date(value.timestamp).toISOString() : typeof value.timestamp === "string" ? value.timestamp : null;
-      upsert.run(harnessRevisionKey(value.harnessId, value.revision), value.harnessId, value.revision, describeSelection(value.requestDigest), time, entry.seq ?? null);
+      upsert.run(harnessRevisionKey(value.harnessId, value.revision), value.harnessId, value.revision, describeSelection(value.source), time, entry.seq ?? null);
     } catch { /* 跳过坏行 */ }
   }
 }
-function describeSelection(digest: string | undefined): string {
-  if (digest === "bootstrap") return "初始版本";
-  if (digest === "builtin-upgrade") return "内置升级";
-  return digest ? "自进化 / 插件变更" : "未知来源";
+function describeSelection(source: string | undefined): string {
+  if (source === "bootstrap" || source?.startsWith("launch:builtin:")) return "初始版本";
+  if (source === "builtin-upgrade") return "内置升级";
+  if (source?.startsWith("edit:")) return `插件修改 ${source.slice(5)}`;
+  if (source?.startsWith("launch:")) return `启动 ${source.slice(7)}`;
+  return source ? "自进化 / 插件变更" : "未知来源";
 }
 
 function safeHistogram(value: string): number[] { try { const parsed = JSON.parse(value) as unknown; return Array.isArray(parsed) ? addHarnessHistograms(emptyHarnessHistogram(), parsed as number[]) : emptyHarnessHistogram(); } catch { return emptyHarnessHistogram(); } }

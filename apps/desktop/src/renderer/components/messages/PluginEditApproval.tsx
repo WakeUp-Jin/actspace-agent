@@ -3,7 +3,8 @@
  *
  * 这一行是「修改插件 修改名 · 做什么 · +N -M」，行尾可选一条关键事实（Host 插件、Host 能力、内核插件、替换或停用内置、生效时机）；
  * 「查看改动」展开目的、事实行、改动摘要、文件清单（点一行看 diff）和"没有隔离"的固定提示。拒绝理由点「拒绝」才展开。
- * 审批结束后卡片收成一行：目的、结果和生效时机；结果是「等待重启」时带「立即重启」。
+ * 审批结束后卡片收成一行：目的、结果和生效时机；还在等（空闲后生效、等待重启）时带「立即重启」。
+ * 最终结果（已生效、未生效 · 加载失败）来自会话里 `kind: "plugin-edit"` 的结果通知，未生效时可以展开看错误。
  * 规则见 docs/design-docs/frontend/front-中间消息区规范.md「插件修改审批卡」。
  */
 import { useEffect, useState, type ReactNode } from "react";
@@ -14,6 +15,7 @@ import { approvalsApi } from "../../api/approvals";
 import { Button } from "../ui/Button";
 import { PlainButton } from "../ui/PlainButton";
 import { RestartAppButton } from "../extensions/RestartAppButton";
+import { usePluginEditOutcome } from "./plugin-edit-outcome-context";
 import { ApprovalCard, useApprovalDecision, type ApprovalDecisionState } from "./ApprovalParts";
 import { UnifiedDiffLines } from "./FileDiffBlock";
 import { TOOL_LOG_LINE_CLASS, TOOL_LOG_LINE_ERROR_CLASS } from "./toolLogStyles";
@@ -201,26 +203,38 @@ export function PluginEditApprovalCard({ message, className }: { message: ToolBl
 }
 
 const TONE_CLASS: Record<PluginEditResultView["tone"], string> = { ok: "text-success", wait: "text-on-warning", denied: "text-text-faint", failed: "text-danger" };
+const DETAIL_CLASS = "mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-act-sm bg-surface-subtle px-2.5 py-2 font-mono text-act-xxs text-text-muted";
 
-/** 审批结束后的一行：「修改插件 目的 · 结果 · 生效时机」，等待重启时带「立即重启」。 */
+/** 审批结束后的一行：「修改插件 目的 · 结果 · 生效时机」，还在等时带「立即重启」，未生效时可以展开看错误。 */
 export function PluginEditDoneLine({ view, purpose, restartable = false, className }: { view: PluginEditResultView; purpose: string; restartable?: boolean; className?: string }) {
-  return (
+  const [open, setOpen] = useState(false);
+  const timingTone = view.timingTone ?? (view.restart || restartable ? "wait" : "ok");
+  const line = (
     <div className={`${TOOL_LOG_LINE_CLASS}${view.tone === "failed" ? ` ${TOOL_LOG_LINE_ERROR_CLASS}` : ""} flex-wrap${className ? ` ${className}` : ""}`}>
       <span className="flex-none">{view.verb}</span>
       <span className="min-w-0 truncate text-text-faint" title={purpose}>{purpose}</span>
       <span className="flex-none text-text-subtle">·</span>
       <span className={`flex-none ${TONE_CLASS[view.tone]}`}>{view.result}</span>
-      {view.timing ? <><span className="flex-none text-text-subtle">·</span><span className={`flex-none ${view.restart || restartable ? "text-on-warning" : "text-success"}`}>{view.timing}</span></> : null}
+      {view.timing ? <><span className="flex-none text-text-subtle">·</span><span className={`flex-none ${TONE_CLASS[timingTone]}`}>{view.timing}</span></> : null}
+      {view.detail ? (
+        <PlainButton aria-expanded={open} onClick={() => setOpen((value) => !value)} className="flex flex-none items-center gap-0.5 rounded-act-sm text-text-faint hover:text-text-main">
+          <ChevronRight size={12} aria-hidden="true" className={`flex-none transition-transform ${open ? "rotate-90" : ""}`} />
+          {open ? "收起错误" : "展开看错误"}
+        </PlainButton>
+      ) : null}
       {view.restart || restartable ? <RestartAppButton /> : null}
     </div>
   );
+  if (!view.detail || !open) return line;
+  return <div>{line}<pre className={DETAIL_CLASS}>{view.detail}</pre></div>;
 }
 
 /** 已完成的 plugin_edit_submit 结果块：不是这个工具的结果返回 null，让调用方走普通的工具行。 */
 export function PluginEditResultLine({ message, className }: { message: ToolBlock; className?: string }) {
+  const outcome = usePluginEditOutcome(message.id);
   const result = parsePluginEditResult(message);
   if (result === null) return null;
-  return <PluginEditDoneLine className={className} view={describeResult(result)} purpose={result.purpose ?? "插件修改"} />;
+  return <PluginEditDoneLine className={className} view={describeResult(result, outcome)} purpose={result.purpose ?? "插件修改"} />;
 }
 
 export function isPluginEditResult(message: ToolBlock): boolean {

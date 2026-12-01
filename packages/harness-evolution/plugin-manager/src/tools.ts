@@ -15,12 +15,12 @@ export const PLUGIN_EDIT_TOOL_NAMES = ["harness_inspect", "plugin_edit_start", "
 export type PluginEditToolName = (typeof PLUGIN_EDIT_TOOL_NAMES)[number];
 
 const NAME = { type: "string", pattern: "^[a-z0-9][a-z0-9-]{0,39}$", description: "修改名：小写字母、数字、连字符，最长 40 个字符。" } as const;
-const QUERIES: readonly InspectQuery[] = ["plugins", "runtime", "edits", "history"];
+const QUERIES: readonly InspectQuery[] = ["entries", "plugins", "runtime", "edits", "history"];
 
 /** Definitions of the four tools (design 15 §1–5): description and input schema. */
 export const PLUGIN_EDIT_TOOLS: Record<PluginEditToolName, { description: string; inputSchema: Record<string, unknown> }> = {
   harness_inspect: {
-    description: "查询 Harness 现在运行成什么样。只读。不带参数返回概览；query: plugins 返回插件树（profile → 插件包 → 插件，带状态、依赖、生效时机），再带 plugin 返回某个插件的配置、清单和源码位置；runtime 返回路径、已批准的提交和这次启动的情况；edits 返回进行中的修改；history 返回最近的提交和放弃的修改。改插件之前先读 actspace-docs skill。",
+    description: "查询 Harness 现在运行成什么样。只读。不带参数返回概览；query: plugins 返回插件树（profile → 插件包 → 插件，带状态、依赖、生效时机），再带 plugin 返回某个插件的配置、清单和源码位置；runtime 返回路径、已批准的提交和这次启动的情况；entries 返回运行中的完整条目表；edits 返回进行中的修改和 harnessUsers（正在使用 Harness 的数量）；history 返回最近的提交和放弃的修改。改插件之前先读 actspace-docs skill。",
     inputSchema: {
       type: "object",
       properties: {
@@ -130,8 +130,9 @@ export function formatStart(result: StartEditResult): string {
   return lines.join("\n");
 }
 
-export function formatSubmit(result: SubmitResult): string {
-  const lines = [`application: ${result.application}`];
+/** `修改名：` is what the approval card matches against the result notice's `taskId`. */
+export function formatSubmit(name: string, result: SubmitResult): string {
+  const lines = [`修改名：${name}`, `application: ${result.application}`];
   if (result.effective) lines.push(`effective: ${result.effective}`);
   if (result.purpose) lines.push(`目的：${result.purpose.replace(/\s*\n\s*/g, " ")}`);
   if (result.commit) lines.push(`提交：${result.commit}`);

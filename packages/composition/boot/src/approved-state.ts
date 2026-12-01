@@ -36,7 +36,7 @@ export type RestartNotice = {
   at: string;
   edit: string;
   sessionId: string;
-  status: "applied" | "restart-failed" | "merge-failed";
+  status: "applied" | "apply-failed" | "restart-failed" | "merge-failed";
   /** What the model reads, one short paragraph. */
   text: string;
 };

@@ -31,7 +31,7 @@ describe("context plugin lifecycle", () => {
     await ctx.plugin({ apply: (inner) => apply(inner as never) });
     const service = ctx.get("context.engine") as { compaction: ContextCompactionCoordinator; create(options: { resolve: (request: ContextRequest) => unknown; session?: unknown }): { getContext(request: ContextRequest): Promise<{ status: { cycle: number } }> } };
     const resolve = (input: ContextRequest) => ({ request: input, content: { system: { sections: [], modelFacts: [] }, conversation: { replaceGeneration: 0, entries: [] }, supplements: [], tools: [] }, status: { throughJournalSeq: 0, cycle: 0, paths: [], facts: [], plugins: {} } });
-    const session = { header: { sessionId: "s", lineage: null }, lastSeq: 0, append: async () => 0, appendMany: async () => 0, flush: async () => {} };
+    const session = { journal: {}, header: { sessionId: "s", lineage: null }, lastSeq: 0, append: async () => 0, appendMany: async () => 0, flush: async () => {} };
     const hydrate = vi.fn(async (context: { status: { cycle: number } }) => ({ ...context, status: { ...context.status, cycle: 7 } }));
     const remove = service.compaction.registerDisclosure({ hydrate, recover: async () => {}, prepare: async () => {}, applied: async () => {} } as never);
     expect((await service.create({ resolve, session }).getContext(request)).status.cycle).toBe(7);

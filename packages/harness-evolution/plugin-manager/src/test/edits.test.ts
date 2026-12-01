@@ -15,8 +15,7 @@ import {
 import { afterEach, describe, expect, it } from "vitest";
 import { clearRestartNotices, finishPendingEdit, HOST_EDIT_SESSION } from "../restart.js";
 import { cleanTempDirs } from "./fixtures.js";
-import { readToolDefinitions } from "../tool-drift.js";
-import { addProbeTool, copyEdit, setup } from "./edits-fixture.js";
+import { copyEdit, setup } from "./edits-fixture.js";
 
 afterEach(cleanTempDirs);
 
@@ -136,7 +135,7 @@ describe("PluginEdits", () => {
 
   it("load-failed: the in-place apply fails; main and the approved state stay, the error is kept on the edit", async () => {
     const failure: ApplyFailure = {
-      stage: "apply-in-place",
+      stage: "apply",
       pluginId: "custom.my-read",
       message: "custom.my-read apply failed: boom",
       stack: "Error: boom\n    at apply",
@@ -148,7 +147,7 @@ describe("PluginEdits", () => {
     const result = await t.edits.submit("boom", "改一行", {});
     expect(result.application).toBe("load-failed");
     expect(result.failures?.[0]).toMatchObject({
-      stage: "apply-in-place",
+      stage: "apply",
       pluginId: "custom.my-read",
       stack: expect.stringContaining("at apply"),
     });
@@ -157,73 +156,8 @@ describe("PluginEdits", () => {
     expect((await readEdit(t.dataRoot, "boom"))?.failure?.message).toContain("boom");
   }, 60_000);
 
-  it("a changed tool definition without a new definitionVersion: the in-place apply is refused, the swap takes it at the next message", async () => {
-    const inPlaceFailure: ApplyFailure = {
-      stage: "apply-in-place",
-      message: "failed to apply loader entry filesystem-read: Tool read_file@1 was published with two definition digests.",
-      judgement: "原地替换失败，已经换回旧版本。",
-      nextStep: "按错误里的文件和插件改代码，再提交。",
-    };
-    const t = await setup({ inPlaceFailure });
-    await copyEdit(t.edits, "drift");
-    const result = await t.edits.submit("drift", "改了工具说明", {});
-    expect(result).toMatchObject({ application: "applied", effective: "next-message" });
-    expect(result.nextStep).toContain("definitionVersion");
-    expect(t.applied.map((item) => item.way)).toEqual(["in-place", "swap"]);
-    expect((await readApprovedState(t.dataRoot)).approved?.commit).toBe(result.commit);
-    expect((await history(t.dataRoot, 1)).commits[0]!.fields?.verification).toContain("下一条消息生效");
-    expect(t.approvals).toHaveLength(1);
-  }, 60_000);
-
-  describe("tool definition drift, judged before approval", () => {
-    /** The registry's memory for `probe_tool@1` as an earlier approved edit left it. */
-    const earlier = async (description: string) => {
-      const t = await setup();
-      const record = await copyEdit(t.edits, "earlier");
-      await addProbeTool(record, { description });
-      const file = join(record.worktree, "bundles/my-read/plugins/filesystem-read/src/probe.ts");
-      const { readFile } = await import("node:fs/promises");
-      const [definition] = readToolDefinitions([{ path: "probe.ts", text: await readFile(file, "utf8") }]);
-      return new Map([[`probe_tool@${definition!.definitionVersion}`, definition!.definitionDigest]]);
-    };
-
-    it("a changed definition under the same definitionVersion is next-message on the approval card and in the result, applied by a swap only", async () => {
-      const digests = await earlier("探针");
-      const t = await setup({ toolDigests: digests });
-      const record = await copyEdit(t.edits, "drift-early");
-      await addProbeTool(record, { description: "探针，说明改了" });
-      const result = await t.edits.submit("drift-early", "改了工具说明", {});
-      expect(t.approvals).toHaveLength(1);
-      expect(t.approvals[0]!.effective).toBe("next-message");
-      expect(t.approvals[0]!.summary.at(-1)).toMatch(/probe_tool.*definitionVersion.*下一条消息生效/);
-      expect(result).toMatchObject({ application: "applied", effective: "next-message" });
-      expect(result.nextStep).toContain("probe_tool");
-      expect(t.applied.map((item) => item.way)).toEqual(["swap"]);
-      const commit = (await history(t.dataRoot, 1)).commits[0]!;
-      expect(commit.fields?.verification).toContain("下一条消息生效");
-      expect(commit.fields?.changes).not.toContain("definitionVersion");
-    }, 60_000);
-
-    it("a raised definitionVersion, the same definition, or no known digests keep next-step", async () => {
-      const digests = await earlier("探针");
-      for (const [name, fields, known] of [
-        ["bumped", { description: "探针，说明改了", definitionVersion: 2 }, digests],
-        ["same", { description: "探针" }, digests],
-        ["unknown", { description: "探针，说明改了" }, undefined],
-      ] as const) {
-        const t = await setup(known ? { toolDigests: known } : {});
-        const record = await copyEdit(t.edits, `keep-${name}`);
-        await addProbeTool(record, fields);
-        const result = await t.edits.submit(`keep-${name}`, "改了", {});
-        expect(result, name).toMatchObject({ application: "applied", effective: "next-step" });
-        expect(t.approvals[0]!.effective, name).toBe("next-step");
-        expect(t.applied.map((item) => item.way), name).toEqual(["in-place"]);
-      }
-    }, 120_000);
-  });
-
-  it("an in-place failure that is not about definitions stays load-failed and is not retried as a swap", async () => {
-    const inPlaceFailure: ApplyFailure = { stage: "apply-in-place", message: "custom.my-read apply failed: boom", nextStep: "按错误改了再提交。" };
+  it("an in-place failure stays load-failed and is not retried as a swap", async () => {
+    const inPlaceFailure: ApplyFailure = { stage: "apply", message: "custom.my-read apply failed: boom", nextStep: "按错误改了再提交。" };
     const t = await setup({ inPlaceFailure });
     await copyEdit(t.edits, "boom2");
     expect((await t.edits.submit("boom2", "改一行", {})).application).toBe("load-failed");
@@ -240,7 +174,7 @@ describe("PluginEdits", () => {
     await copyEdit(t.edits, "waiting");
     const result = await t.edits.submit("waiting", "改一行", {});
     expect(result.application).toBe("check-failed");
-    expect(result.failures?.[0]?.judgement).toContain("有一个修改在等待重启：host-edit");
+    expect(result.failures?.[0]?.judgement).toContain("有一个修改在等待生效：host-edit");
     expect(t.approvals).toHaveLength(0);
   }, 60_000);
 
@@ -468,20 +402,20 @@ describe("untouched custom bundles stay out of an edit's timing and affected plu
     const profile = join(record.worktree, "harness.yml");
     await writeFile(profile, setProfileBundle(await readFile(profile, "utf8"), "my-kernel", true));
     const added = await t.edits.submit("kernel-copy", "内核复制", {});
-    expect(added).toMatchObject({ application: "applied", effective: "next-message" });
+    expect(added).toMatchObject({ application: "applied", effective: "idle" });
     expect(t.approvals).toHaveLength(2);
     return t;
   }
 
-  it("changing only the kernel copy is next-message and names only the kernel plugin", async () => {
+  it("changing only the kernel copy is idle and names only the kernel plugin", async () => {
     const t = await withHostAndKernelCopies();
     const { record } = await t.edits.start({ name: "kernel-boundary", purpose: "只改内核复制", sessionId: "session-1" });
     await writeFile(join(record.worktree, "bundles/my-kernel/plugins/tools-runtime/plugin.ts"), KERNEL_PLUGIN("second"));
     const result = await t.edits.submit("kernel-boundary", "只改内核", {});
     const review = t.approvals.at(-1)!;
     expect(review.files.map((file) => file.path)).toEqual(["bundles/my-kernel/plugins/tools-runtime/plugin.ts"]);
-    expect(review).toMatchObject({ effective: "next-message", kernelPlugins: ["tools-runtime"], hostPlugins: [], hostCapabilities: [] });
-    expect(result).toMatchObject({ application: "applied", effective: "next-message" });
+    expect(review).toMatchObject({ effective: "idle", kernelPlugins: ["tools-runtime"], hostPlugins: [], hostCapabilities: [] });
+    expect(result).toMatchObject({ application: "applied", effective: "idle" });
   }, 120_000);
 
   it("changing the Host copy still needs a restart", async () => {

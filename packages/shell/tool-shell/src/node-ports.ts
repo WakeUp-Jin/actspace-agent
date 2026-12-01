@@ -50,6 +50,7 @@ export type NodeBashToolPorts = Pick<ToolPorts, "bash" | "python"> & {
 };
 
 type BashOptions = {
+  readonly lifetime?: import("@actspace/tool-runtime").HostResourceOwner;
   readonly workspaceRoot: string;
   /** Holds `bash/<process>/`, the sandbox `TMPDIR`; removed when the Harness unloads. */
   readonly tmpRoot: string;
@@ -75,18 +76,21 @@ type BashOptions = {
  * Creating the ports also sweeps scratch directories a crashed process left behind.
  */
 export function createNodeBashToolPorts(options: BashOptions): NodeBashToolPorts {
-  const bashRoot = join(options.tmpRoot, "bash");
-  // Created now and canonicalized, so the writable-roots registration and the sandbox name the same directory.
-  const ownScratch = join(bashRoot, randomUUID());
-  const scratchRoot = canonicalScratchRoot(ownScratch);
-  const registry = new BashTaskRegistry(scratchRoot, new SessionBashLogs(options.dataRoot, options.sessionLogCapBytes), options.background);
-  void sweepStaleScratchDirectories(bashRoot, ownScratch).catch((error: unknown) => console.warn("[shell-tools] scratch sweep failed", error));
+  const create = () => {
+    const bashRoot = join(options.tmpRoot, "bash");
+    const ownScratch = join(bashRoot, randomUUID());
+    const scratchRoot = canonicalScratchRoot(ownScratch);
+    const registry = new BashTaskRegistry(scratchRoot, new SessionBashLogs(options.dataRoot, options.sessionLogCapBytes), options.background);
+    void sweepStaleScratchDirectories(bashRoot, ownScratch).catch((error: unknown) => console.warn("[shell-tools] scratch sweep failed", error));
+    return { value: { scratchRoot, registry }, dispose: () => registry.dispose() };
+  };
+  const { scratchRoot, registry } = options.lifetime?.use(Symbol.for("actspace.shell-tools.processes"), create) ?? create().value;
   return Object.freeze({
     bash: (args, context) => executeBash(args, context, options, registry),
     hasRunningBackgroundTask: (sessionId) => registry.running(sessionId) > 0,
     scratchRoot,
     ...(options.python === undefined ? {} : { python: options.python }),
-    dispose: () => registry.dispose(),
+    dispose: () => options.lifetime ? Promise.resolve() : registry.dispose(),
     forceTerminate: () => registry.forceTerminate(),
   });
 }
@@ -315,7 +319,7 @@ type BashTask = {
   completion: Promise<BackgroundTaskTerminal>;
 };
 
-/** Owns the processes; the Host registry owns delivery. Unloading the Harness still kills them. */
+/** Host-owned processes and scratch; a Harness reload only changes the command handlers. */
 class BashTaskRegistry {
   readonly #tasks = new Map<string, BashTask>();
   readonly #processes = new Set<ProcessHandle>();

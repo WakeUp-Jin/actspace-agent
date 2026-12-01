@@ -292,8 +292,8 @@ export function defaultHandlers(clock: MockClock): MockHandlers {
 
 /** 插件修改审批提交后，按真实结果文本的格式补一条 `plugin_edit_submit` 结果，让审批卡收成的那一行在 mock 里也能看到。 */
 function appendPluginEditResult(db: MockDb, session: MockSession, runId: string, review: PluginEditReview, denied: boolean): void {
-  const application = denied ? "rejected" : review.effective === "restart" ? "restart-required" : "applied";
-  const lines = [`application: ${application}`, ...(denied ? [] : [`effective: ${review.effective}`]), `目的：${review.purpose}`, "改动：", ...review.summary.map((line) => `  ${line}`)];
+  const application = denied ? "rejected" : review.effective === "restart" ? "restart-required" : review.effective === "idle" ? "pending-idle" : "applied";
+  const lines = [`修改名：${review.edit}`, `application: ${application}`, ...(denied ? [] : [`effective: ${review.effective}`]), `目的：${review.purpose}`, "改动：", ...review.summary.map((line) => `  ${line}`)];
   const message = appendMockMessage(db, session, "tool", "", runId);
   session.messages[session.messages.length - 1] = {
     ...message,
