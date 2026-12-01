@@ -229,10 +229,12 @@ export const HISTORY_RESULT_TEXT: Record<EvolutionHistoryResult, string> = { app
 export type HistorySourceView = { readonly before: string; readonly link?: { readonly text: string; readonly sessionId?: string }; readonly after: string };
 
 /** 主动修改写「你在「会话标题」里要求的」，被动修改写「Harness 工程师」，后面接用户的理由或「评估变差，自己放弃了」。 */
-export function historySource(entry: EvolutionHistoryEntry): HistorySourceView {
+export function historySource(entry: EvolutionHistoryEntry, resolveSessionTitle?: (sessionId: string) => string | undefined): HistorySourceView {
   const { source } = entry;
   if (source.kind === "user") {
-    return source.sessionTitle ? { before: "你在「", link: { text: source.sessionTitle, sessionId: source.sessionId }, after: "」里要求的" } : { before: "你要求的", after: "" };
+    // 历史记录只保证带会话 id；标题 Host 没写时，用页面手上的会话列表补。
+    const title = source.sessionTitle || (source.sessionId ? resolveSessionTitle?.(source.sessionId) : undefined);
+    return title ? { before: "你在「", link: { text: title, sessionId: source.sessionId }, after: "」里要求的" } : { before: "你要求的", after: "" };
   }
   if (source.userReason) return { before: `Harness 工程师 · 你的理由：${source.userReason}`, after: "" };
   if (source.abandonedBecause === "evaluation-worse") return { before: "Harness 工程师 · 评估变差，自己放弃了", after: "" };

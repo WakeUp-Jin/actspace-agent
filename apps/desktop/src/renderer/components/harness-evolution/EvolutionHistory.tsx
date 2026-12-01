@@ -9,11 +9,14 @@ export function EvolutionHistory({
   now,
   onReload,
   onOpenSession,
+  resolveSessionTitle,
 }: {
   state: EvolutionHistoryState;
   now: Date;
   onReload: () => void;
   onOpenSession?: (sessionId: string) => void;
+  /** 主动修改的历史只带会话 id 时，用它查会话标题。 */
+  resolveSessionTitle?: (sessionId: string) => string | undefined;
 }) {
   if (state.phase === "loading") return <p role="status" className="mt-7 text-act-sm text-text-faint">正在读取历史…</p>;
   if (state.phase === "error") {
@@ -40,7 +43,7 @@ export function EvolutionHistory({
           <GroupLabel>{day.label}</GroupLabel>
           <RowGroup>
             {day.entries.map((entry) => {
-              const source = historySource(entry);
+              const source = historySource(entry, resolveSessionTitle);
               return (
                 <div key={`${entry.id}-${entry.at}`} className="flex items-center gap-3 px-4 py-3">
                   <div className="min-w-0 flex-1">

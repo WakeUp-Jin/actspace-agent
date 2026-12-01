@@ -157,6 +157,18 @@ describe("5 秒撤销", () => {
     expect(within(items[1]!).queryByRole("button", { name: /撤销/ })).toBeNull();
   });
 
+  it("结果文字永远一行：不收缩、不换行，标题先截断", async () => {
+    install();
+    const u = user();
+    await renderPage();
+    await u.click(screen.getByRole("button", { name: "批准 读文件找不到路径时，提示相近的文件名" }));
+    await advance(5100);
+    const item = within(pendingList()).getAllByRole("listitem")[1]!;
+    const result = within(item).getByText("· 已生效");
+    expect(result).toHaveClass("shrink-0", "whitespace-nowrap");
+    expect(within(item).getByText("读文件找不到路径时，提示相近的文件名")).toHaveClass("truncate");
+  });
+
   it("离开页面时还没发的决定立刻发出去", async () => {
     const { decide } = install();
     const u = user();
@@ -251,6 +263,20 @@ describe("处理中", () => {
   });
 });
 
+describe("处理中：重试失败的原因只显示一次", () => {
+  it("重试的原因和行里已有的说明相同时，不再重复一遍", async () => {
+    install({}, { "harnessEvolution.retry": async () => ({ outcome: "failed", message: "加载时出错，旧版本在继续运行。" }) });
+    const u = user();
+    await renderPage();
+    await u.click(screen.getByRole("button", { name: /还有 4 个在处理中/ }));
+    const section = screen.getByRole("region", { name: "处理中的修改" });
+    await u.click(within(section).getByRole("button", { name: /重试/ }));
+    await advance(0);
+    expect(within(section).getAllByText("加载时出错，旧版本在继续运行。")).toHaveLength(1);
+    expect(within(section).queryByRole("alert")).toBeNull();
+  });
+});
+
 describe("运行卡片", () => {
   const withOverview = (patch: Partial<EvolutionOverview>) => install({ overview: patch });
 
@@ -286,6 +312,12 @@ describe("运行卡片", () => {
     withOverview({ state: "last-failed", lastRunAt: new Date().toISOString() });
     await renderPage();
     expect(within(screen.getByRole("region", { name: "Harness 工程师" })).getByText(/运行失败/)).toBeInTheDocument();
+  });
+
+  it("上次失败且有原因：显示「原因：…」", async () => {
+    withOverview({ state: "last-failed", lastRunAt: new Date().toISOString(), lastRunError: "模型 401" });
+    await renderPage();
+    expect(within(screen.getByRole("region", { name: "Harness 工程师" })).getByText("原因：模型 401")).toBeInTheDocument();
   });
 
   it("立即运行没有开始：显示 Host 给的原因", async () => {
@@ -414,5 +446,24 @@ describe("历史、菜单和运行设置", () => {
     expect(setSettings).toHaveBeenCalledTimes(1);
     await u.click(within(dialog).getByRole("button", { name: "确认并切换到云端" }));
     expect(setSettings).toHaveBeenLastCalledWith({ evaluation: { place: "cloud", cloudConfirmed: true } });
+  });
+
+  it("评估位置变了，评估环境马上重新检查，不用点「重新检查」", async () => {
+    const base = mockHarnessEvolution();
+    const checkEnvironment = vi.fn(base["harnessEvolution.checkEnvironment"]);
+    // 环境检查和设置要共用同一份示例状态，检查结果才会跟着评估位置变。
+    install({}, { "harnessEvolution.checkEnvironment": checkEnvironment, "harnessEvolution.getSettings": base["harnessEvolution.getSettings"], "harnessEvolution.setSettings": base["harnessEvolution.setSettings"] });
+    const u = user();
+    await renderPage();
+    await u.click(screen.getByRole("button", { name: "更多" }));
+    await u.click(await screen.findByRole("menuitem", { name: "运行设置…" }));
+    const dialog = await screen.findByRole("dialog", { name: "运行设置" });
+    expect(await within(dialog).findByText("只有云端评估需要")).toBeInTheDocument();
+    const before = checkEnvironment.mock.calls.length;
+    await u.click(within(dialog).getByRole("radio", { name: "云端" }));
+    await u.click(within(dialog).getByRole("button", { name: "确认并切换到云端" }));
+    expect(await within(dialog).findByText("没有设置 DAYTONA_API_KEY")).toBeInTheDocument();
+    expect(within(dialog).getByText("缺少")).toBeInTheDocument();
+    expect(checkEnvironment.mock.calls.length).toBeGreaterThan(before);
   });
 });

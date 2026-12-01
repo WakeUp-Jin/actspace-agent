@@ -249,7 +249,7 @@ export function createHarnessEvaluation(options: EvaluationOptions): HarnessEval
             return outcome;
           } catch (error) {
             if (controller.signal.aborted) throw error;
-            await writeJson(join(resultDir, `${jobName}-error.json`), { message: clean(error) });
+            await writeJson(join(resultDir, `${jobName}-error.json`), { message: clean(error), ...(error instanceof ComparisonUnavailableError && error.details !== undefined ? { details: error.details } : {}) });
             if (error instanceof ComparisonUnavailableError) throw error;
             if (error instanceof BaselineMismatchError) baseline = undefined;
             if (attempt === 1) throw error;

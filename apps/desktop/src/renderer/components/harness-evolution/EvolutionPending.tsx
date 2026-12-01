@@ -132,8 +132,9 @@ function DecidedLine({ entry, onUndo, onRetry }: { entry: QueuedDecision; onUndo
     <div role="status" className="flex items-center gap-2 px-4 py-3.5 text-act-sm text-text-muted">
       {view.check ? <Check size={14} aria-hidden="true" className="shrink-0 text-success" /> : null}
       {view.prefix ? <span className="shrink-0">{view.prefix}</span> : null}
-      <b className="min-w-0 truncate font-medium text-text-main">{entry.title}</b>
-      {view.suffix ? <span className={cn("min-w-0 shrink", TONE_TEXT_CLASS[view.tone])}>· {view.suffix}</span> : null}
+      <b title={entry.title} className="min-w-0 truncate font-medium text-text-main">{entry.title}</b>
+      {/* 结果永远一行：标题先被截断让位；失败、过期带一长句原因时，结果最多占一半宽并截断（完整原因在 title 里）。 */}
+      {view.suffix ? <span title={view.suffix} className={cn("shrink-0 max-w-[50%] truncate whitespace-nowrap", TONE_TEXT_CLASS[view.tone])}>· {view.suffix}</span> : null}
       <span className="ml-auto flex shrink-0 items-center gap-3">
         {entry.phase === "waiting" ? <LinkButton onClick={() => onUndo(entry.id)} aria-label={`撤销 ${entry.title}`}>撤销</LinkButton> : null}
         {entry.phase === "failed" ? (

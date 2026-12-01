@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { EvolutionEditDetail } from "@actspace/shared";
 import type { PluginEditReview } from "@actspace/shared/runtime-v2";
 import { Button } from "../ui/Button";
-import { UnderlineTabs } from "../ui/UnderlineTabs";
+import { SegmentedControl } from "../settings/SettingsPrimitives";
 import { UnifiedDiffLines } from "../messages/FileDiffBlock";
 import { harnessEvolutionApi } from "../../api/harness-evolution";
 import { barPercent, EFFECTIVE_TEXT, evaluationView, friendlyError, taskTone } from "./evolution-model";
@@ -67,7 +67,7 @@ export function EvolutionDetail({
   const idPrefix = `evolution-${editId}`;
   return (
     <div className="mt-3.5">
-      <UnderlineTabs value={tab} tabs={TABS} onChange={setTab} ariaLabel="修改详情" idPrefix={idPrefix} />
+      <SegmentedControl<DetailTab> semantics="tabs" size="sm" value={tab} options={TABS} onChange={setTab} ariaLabel="修改详情" idPrefix={idPrefix} />
       <div role="tabpanel" aria-labelledby={`${idPrefix}-tab-${tab}`} className="pt-3.5 text-act-sm leading-normal">
         {!review ? (
           <p className="text-text-muted">还没有审阅内容。评估完成后，这里会有依据、评估结果和改动。</p>

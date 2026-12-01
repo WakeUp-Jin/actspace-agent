@@ -62,6 +62,8 @@ export function EvolutionSettingsDialog({ onClose }: { onClose: () => void }) {
       const next = await harnessEvolutionApi.setSettings(patch);
       setSettings(next);
       setTime(next.schedule.time);
+      // 评估位置变了，要检查的东西（本机查 Docker，云端查 Daytona API key）也变了，马上重新检查。
+      if (patch.evaluation?.place) check();
       return true;
     } catch (error) {
       setSaveError(friendlyError(error, "保存失败，请重试。"));

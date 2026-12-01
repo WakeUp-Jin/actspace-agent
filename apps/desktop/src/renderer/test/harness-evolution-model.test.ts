@@ -102,6 +102,9 @@ describe("历史", () => {
   it("来源：主动带会话、被动带理由或放弃原因", () => {
     expect(historySource(entry("a", 2, { kind: "user", sessionId: "s", sessionTitle: "算一下" }))).toEqual({ before: "你在「", link: { text: "算一下", sessionId: "s" }, after: "」里要求的" });
     expect(historySource(entry("a", 2, { kind: "user" }))).toEqual({ before: "你要求的", after: "" });
+    // Host 只写了会话 id 时，用页面手上的会话列表补标题；查不到就保持「你要求的」。
+    expect(historySource(entry("a", 2, { kind: "user", sessionId: "s" }), (id) => (id === "s" ? "统计单词数" : undefined))).toEqual({ before: "你在「", link: { text: "统计单词数", sessionId: "s" }, after: "」里要求的" });
+    expect(historySource(entry("a", 2, { kind: "user", sessionId: "other" }), () => undefined)).toEqual({ before: "你要求的", after: "" });
     expect(historySource(entry("a", 2, { kind: "harness-engineer", userReason: "不要" })).before).toBe("Harness 工程师 · 你的理由：不要");
     expect(historySource(entry("a", 2, { kind: "harness-engineer", abandonedBecause: "evaluation-worse" })).before).toBe("Harness 工程师 · 评估变差，自己放弃了");
   });

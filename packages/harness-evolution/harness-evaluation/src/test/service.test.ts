@@ -1,6 +1,6 @@
 import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { writeEvolutionSettings } from "@actspace/harness-repo";
 import { DEFAULT_HARNESS_EVOLUTION_SETTINGS, type HarnessEvaluationRequest } from "@actspace/shared";
@@ -120,7 +120,13 @@ describe("Harbor 评估", () => {
   });
   it("只有一边环境异常，重试该题一次后未评估", async () => {
     const f = await fixture("one-env");
-    expect(await f.service.evaluate(request)).toMatchObject({ status: "not-evaluated", message: expect.stringContaining("只有一边") });
+    const outcome = await f.service.evaluate(request);
+    expect(outcome).toMatchObject({ status: "not-evaluated", message: expect.stringContaining("只有一边") });
+    // 页面上是一句话；完整的异常在结果目录的 error.json 里。
+    expect(outcome.status === "not-evaluated" && outcome.message).not.toContain("{");
+    const resultDir = dirname((outcome as { logPath: string }).logPath);
+    const errorFile = (await readdir(resultDir)).find(name => name.endsWith("-error.json"))!;
+    expect(JSON.parse(await readFile(join(resultDir, errorFile), "utf8"))).toMatchObject({ details: { task: "task-0", candidate: [{ kind: "environment" }] } });
     expect(await f.calls()).toHaveLength(2);
   });
   it("读不到逐题结果只重试该题，恢复后正常比较", async () => {

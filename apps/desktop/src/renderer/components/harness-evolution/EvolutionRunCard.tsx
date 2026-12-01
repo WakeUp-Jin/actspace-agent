@@ -50,6 +50,9 @@ export function EvolutionRunCard({ overview, now, onChanged }: { overview: Evolu
         </Button>
       </div>
       {message ? <p role={message.error ? "alert" : "status"} className={message.error ? "mt-2 px-1 text-act-xs text-danger" : "mt-2 px-1 text-act-xs text-text-muted"}>{message.text}</p> : null}
+      {!message && view.kind === "failed" && overview.lastRunError ? (
+        <p title={overview.lastRunError} className="mt-2 truncate px-1 text-act-xs text-text-muted">原因：{overview.lastRunError}</p>
+      ) : null}
     </section>
   );
 }

@@ -32,7 +32,9 @@ export function apply(ctx: CordisContext): void {
       effects: [], modes: ["agent"], concurrency: "exclusive", sensitiveArgumentPaths: [], resultSchemaVersion: 1 },
     executor: { execute: async args => {
       const result = await stats.queryHarnessStats({ ...args, requestId: randomUUID() } as HarnessStatsQueryInput);
-      return { status: "completed", summary: `Harness 指标：${result.kind}`, modelOutput: [{ type: "json", value: result as never }] };
+      // 会话日志只收纯 JSON：查询结果里有 undefined 字段（例如 sync.error），原样写进去整轮会失败。
+      const value = JSON.parse(JSON.stringify(result));
+      return { status: "completed", summary: `Harness 指标：${result.kind}`, modelOutput: [{ type: "json", value }] };
     } },
     permission: { extractResources: () => [], evaluate: () => ({ kind: "allow" }) },
   });

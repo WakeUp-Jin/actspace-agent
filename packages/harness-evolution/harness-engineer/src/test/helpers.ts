@@ -18,6 +18,8 @@ export type FakeApp = EngineerApplication & {
   idle: boolean;
   taskState: "pending" | "claimed" | "completed" | "failed" | "interrupted";
   runResult?: unknown;
+  /** 会话最后一个 `turn/end` 事件的 `data`；不设就读不到事件。 */
+  turnEnd?: unknown;
   /** 当前是否有运行在跑。 */
   active: boolean;
   fail?: Error;
@@ -44,6 +46,7 @@ export function fakeApp(): FakeApp {
     listBackgroundTasks: () => [],
     listSessions: async () => [],
     isIdleForReconfigure: async () => app.idle,
+    latestSessionEvent: (async (_sessionId: string, type: string) => type === "turn/end" && app.turnEnd !== undefined ? { type, data: app.turnEnd } : undefined) as never,
   };
   return app;
 }

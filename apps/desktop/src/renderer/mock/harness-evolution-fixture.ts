@@ -110,15 +110,19 @@ const INITIAL_HISTORY: readonly EvolutionHistoryEntry[] = [
   { id: "drop-examples", title: "删掉系统提示词里的工具示例", at: "2026-11-29T03:20:00.000Z", result: "abandoned", source: { kind: "harness-engineer", abandonedBecause: "evaluation-worse" } },
 ];
 
-const ENVIRONMENT: EvaluationEnvironment = {
-  available: true,
-  checks: [
-    { id: "docker", ok: true, required: true, detail: "27.3.1" },
-    { id: "python", ok: true, required: true, detail: "3.12.4" },
-    { id: "harbor", ok: true, required: true, detail: "0.1.40" },
-    { id: "daytona-api-key", ok: false, required: false, detail: "只有云端评估需要" },
-  ],
-};
+/** 评估环境跟着评估位置走：本机查 Docker，云端查 Daytona API key。 */
+function environmentFor(place: "local" | "cloud"): EvaluationEnvironment {
+  const cloud = place === "cloud";
+  return {
+    available: !cloud,
+    checks: [
+      { id: "docker", ok: true, required: !cloud, detail: "27.3.1" },
+      { id: "python", ok: true, required: true, detail: "3.12.4" },
+      { id: "harbor", ok: true, required: true, detail: "0.1.40" },
+      { id: "daytona-api-key", ok: false, required: cloud, detail: cloud ? "没有设置 DAYTONA_API_KEY" : "只有云端评估需要" },
+    ],
+  };
+}
 
 export type MockHarnessEvolutionOptions = {
   readonly overview?: Partial<EvolutionOverview>;
@@ -164,6 +168,6 @@ export function mockHarnessEvolution(options: MockHarnessEvolutionOptions = {}) 
       settings = { ...settings, schedule: { ...settings.schedule, ...patch.schedule }, evaluation: { ...settings.evaluation, ...patch.evaluation } };
       return settings;
     },
-    "harnessEvolution.checkEnvironment": async () => ENVIRONMENT,
+    "harnessEvolution.checkEnvironment": async () => environmentFor(settings.evaluation.place),
   };
 }

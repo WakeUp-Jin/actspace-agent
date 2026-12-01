@@ -53,7 +53,7 @@ function ProcessingRow({ edit, onChanged }: { edit: EvolutionEditSummary; onChan
       <div className="min-w-0 flex-1">
         <div className="text-act-md text-text-main">{edit.title}</div>
         {note ? <div className="text-act-xs leading-normal text-text-muted">{note}</div> : null}
-        {error ? <div role="alert" className="mt-1 text-act-xs text-danger">{error}</div> : null}
+        {error && error !== note ? <div role="alert" className="mt-1 text-act-xs text-danger">{error}</div> : null}
       </div>
       <span className={cn("shrink-0 text-act-xs", status.tone === "running" ? undefined : TONE_TEXT_CLASS[status.tone])}>
         {status.tone === "running" ? <RunningText text={status.text} /> : status.text}

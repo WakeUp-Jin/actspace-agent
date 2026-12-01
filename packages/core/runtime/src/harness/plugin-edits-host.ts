@@ -59,9 +59,12 @@ export async function writeEvaluationVersions(runtime: AgentRuntimeService, inpu
   const custom = await Promise.all(Object.values(input.candidate.bundles).map(id => loadArtifact(inputs.artifactRoot, id)));
   const all = [...builtin.artifacts.values(), ...custom];
   const composition = patch && patch.operations.length > 0 ? resolveHarnessPatch(builtin.composition, patch, all) : builtin.composition;
+  // A mounted Harness holds only the artifacts of its active entries (`prepareMount`), and a pinned run compares the file against what it mounted:
+  // an entry that is off or skipped (a default-off plugin, a missing Host capability, a disabled plugin) keeps its place in `composition` but not its artifact.
+  const activePlugins = new Set(composition.entries.filter(entry => entry.enabled && entry.state !== "skipped").map(entry => entry.pluginId));
   const candidate: SelectionDescription = {
     hostContractDigest: running.description.hostContractDigest, composition,
-    artifactIds: all.filter(artifact => composition.entries.some(entry => entry.artifactId === artifact.artifactId)).map(artifact => artifact.artifactId).sort(),
+    artifactIds: all.filter(artifact => activePlugins.has(artifact.manifest.plugin.pluginId) && composition.entries.some(entry => entry.artifactId === artifact.artifactId)).map(artifact => artifact.artifactId).sort(),
     sharedServices: [...builtin.sharedServices],
   };
   const dir = homePath(inputs.dataRoot, "harnessEvolutionEval", input.editName);

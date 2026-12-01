@@ -175,6 +175,51 @@ describe("one run", () => {
     await service.dispose();
   });
 
+  it("reads the reason of a failed turn from the session journal when the run result is empty", async () => {
+    const { dataRoot, app, service } = await setup();
+    app.runResult = null;
+    app.turnEnd = { turnId: "t1", reason: "failed", failure: { kind: "unknown", message: "Session records may contain only plain JSON values.", retryable: false, attempt: 1 } };
+    await service.open();
+    await service.runNow();
+    await until(() => app.calls.submitted.length === 1, "submit");
+    app.taskState = "failed";
+    await until(async () => (await readEvolutionState(dataRoot)).lastRun?.outcome === "failed", "failed");
+    expect((await readEvolutionState(dataRoot)).lastRun?.error).toBe("Session records may contain only plain JSON values.");
+    await service.dispose();
+  });
+
+  it("overview carries the last failure reason, and drops it after a successful run", async () => {
+    const { dataRoot, app, service } = await setup();
+    app.runResult = { error: { message: "模型 401" } };
+    await service.open();
+    await service.runNow();
+    await until(() => app.calls.submitted.length === 1, "submit");
+    app.taskState = "failed";
+    await until(async () => (await readEvolutionState(dataRoot)).lastRun?.outcome === "failed", "failed");
+    expect(await service.overview()).toMatchObject({ state: "last-failed", lastRunError: "模型 401" });
+    app.runResult = null;
+    app.taskState = "completed";
+    await service.runNow();
+    await until(async () => (await readEvolutionState(dataRoot)).lastRun?.outcome === "completed", "completed");
+    const overview = await service.overview();
+    expect(overview.state).toBe("idle");
+    expect(overview).not.toHaveProperty("lastRunError");
+    await service.dispose();
+  });
+
+  it("falls back to the generic text when neither the result nor the last turn says why", async () => {
+    const { dataRoot, app, service } = await setup();
+    app.runResult = null;
+    app.turnEnd = { turnId: "t1", reason: "completed" };
+    await service.open();
+    await service.runNow();
+    await until(() => app.calls.submitted.length === 1, "submit");
+    app.taskState = "failed";
+    await until(async () => (await readEvolutionState(dataRoot)).lastRun?.outcome === "failed", "failed");
+    expect((await readEvolutionState(dataRoot)).lastRun?.error).toBe("运行失败。");
+    await service.dispose();
+  });
+
   it("keeps a failing source from stopping the run and writes the error into its overview", async () => {
     const failing = { ...staticSource("bad"), overview: async () => { throw new Error("读不到"); } };
     const { dataRoot, app, errors, service } = await setup({ sources: () => [failing, staticSource("ok")] });

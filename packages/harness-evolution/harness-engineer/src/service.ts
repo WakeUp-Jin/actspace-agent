@@ -29,7 +29,7 @@ import {
 /** 调度插件用到的应用服务：创建带标记的会话、提交任务、看会话忙不忙。和命令行的一次性运行是同一条路。 */
 export type EngineerApplication = Pick<
   AgentApplicationContract,
-  "createMainSession" | "updateSessionPermissionMode" | "updateSessionMetadata" | "submitTask" | "taskCommand" | "isRunActive" | "abortRun" | "listBackgroundTasks" | "listSessions" | "isIdleForReconfigure"
+  "createMainSession" | "updateSessionPermissionMode" | "updateSessionMetadata" | "submitTask" | "taskCommand" | "isRunActive" | "abortRun" | "listBackgroundTasks" | "listSessions" | "isIdleForReconfigure" | "latestSessionEvent"
 >;
 /** 修改流程里 `harness.evolution` 要用的那几个方法（P2 的 `PluginEdits`）。 */
 export type EvolutionEdits = Pick<PluginEdits, "decide" | "retry" | "abandon" | "evolutionEdits" | "evolutionEdit" | "evolutionHistory" | "subscribe">;
@@ -252,7 +252,8 @@ export class HarnessEvolution implements HarnessEvolutionService {
         if (!task) return { outcome: "failed", error: "任务记录丢失。" };
         if (task.state === "completed") return { outcome: "completed" };
         const run = snapshot.runs.find((candidate) => candidate.runId === task.runId);
-        return { outcome: "failed", error: runError(run?.result) ?? (task.state === "failed" ? "运行失败。" : "运行被中断。") };
+        // 回合失败时运行的 `result` 是空的，真正的原因只记在会话日志最后一条 `turn/end` 上。
+        return { outcome: "failed", error: runError(run?.result) ?? await turnFailure(app, sessionId) ?? (task.state === "failed" ? "运行失败。" : "运行被中断。") };
       }
       await sleep(poll, signal);
     }
@@ -280,6 +281,7 @@ export class HarnessEvolution implements HarnessEvolutionService {
     return {
       state: this.#active ? "running" : !last ? "never-run" : last.outcome === "failed" ? "last-failed" : "idle",
       ...(last ? { lastRunAt: last.startedAt } : {}),
+      ...(!this.#active && last?.outcome === "failed" && last.error ? { lastRunError: last.error } : {}),
       ...(settings.schedule.enabled && this.#state.nextRunAt ? { nextRunAt: this.#state.nextRunAt } : {}),
       pendingReviewCount: edits.filter((edit) => edit.status === "pending-review").length,
       processingCount: edits.filter((edit) => edit.status !== "pending-review").length,
@@ -384,6 +386,14 @@ function runError(result: unknown): string | undefined {
     if (typeof value === "object" && value !== null && typeof (value as { message?: unknown }).message === "string") return (value as { message: string }).message;
   }
   return undefined;
+}
+/** 会话最后一个回合因失败结束时，它写下的原因；读不到或不是失败就返回 `undefined`（原因只是附带的说明，读不到不拦住收尾）。 */
+async function turnFailure(app: EngineerApplication, sessionId: string): Promise<string | undefined> {
+  try {
+    const data = (await app.latestSessionEvent(sessionId, "turn/end"))?.data as { reason?: unknown; failure?: { message?: unknown } } | undefined;
+    const message = data?.reason === "failed" ? data.failure?.message : undefined;
+    return typeof message === "string" && message !== "" ? message : undefined;
+  } catch { return undefined; }
 }
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise<void>((resolve) => {

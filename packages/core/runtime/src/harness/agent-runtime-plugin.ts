@@ -235,8 +235,11 @@ function assertPinned(state: ReturnType<HarnessControl["inspect"]>, pinned: Pinn
   if (state.blocked) throw new PinnedHarnessError(`Pinned Harness cannot mount: ${state.blocked}`);
   const current = state.current;
   const expected = pinned.description;
-  if (!current || canonical(current.description.composition) !== canonical(expected.composition) || canonical([...current.description.artifactIds].sort()) !== canonical([...expected.artifactIds].sort()))
-    throw new PinnedHarnessError("Harness state already holds another selection; pinned runs need a fresh data root.");
+  if (!current) throw new PinnedHarnessError("Pinned Harness did not mount.");
+  const mountedIds = new Set(current.description.artifactIds);
+  const differs = canonical(current.description.composition) !== canonical(expected.composition) ? "the composition differs"
+    : canonical([...mountedIds].sort()) !== canonical([...expected.artifactIds].sort()) ? `the artifacts differ (not mounted: ${expected.artifactIds.filter(id => !mountedIds.has(id)).join(", ") || "none"}; not in the selection: ${[...mountedIds].filter(id => !expected.artifactIds.includes(id)).join(", ") || "none"})` : undefined;
+  if (differs) throw new PinnedHarnessError(`Harness state does not match the pinned selection (${differs}): the data root already holds another selection, or the selection lists artifacts of entries that are off.`);
   if (pinned.executionDigest !== undefined && current.executionDigest !== pinned.executionDigest)
     throw new PinnedHarnessError(`Pinned Harness execution digest differs: expected ${pinned.executionDigest}, mounted ${current.executionDigest}.`);
 }

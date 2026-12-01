@@ -181,6 +181,8 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
     onSelectSession?.(sessionId);
   }, [onSelectSession]);
 
+  const resolveEvolutionSessionTitle = useCallback((sessionId: string) => sessions.find((session) => session.id === sessionId)?.title || undefined, [sessions]);
+
   const usageLoadSequence = useRef(0);
   const usageRequest = useRef<string>();
   const usageCursors = useRef(new Map<string, string>());
@@ -272,7 +274,7 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
     mainContent = (
       <div className="h-full min-h-0 pt-[var(--window-chrome-strip-height)]">
         <Suspense fallback={null}>
-          <HarnessEvolutionPage onOpenSession={openEvolutionSession} />
+          <HarnessEvolutionPage onOpenSession={openEvolutionSession} resolveSessionTitle={resolveEvolutionSessionTitle} />
         </Suspense>
       </div>
     );

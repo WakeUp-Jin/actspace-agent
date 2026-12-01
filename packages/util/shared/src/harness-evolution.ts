@@ -32,6 +32,8 @@ export type EvolutionOverview = {
   readonly state: EvolutionRunState;
   /** 上次（或当前这次）运行的开始时间，ISO；从没运行过时没有。 */
   readonly lastRunAt?: string;
+  /** 上次运行失败的原因（`state` 是 `last-failed` 时才有），运行卡片下面显示它。 */
+  readonly lastRunError?: string;
   /** 下次定时运行的时间，ISO；定时关闭时没有。 */
   readonly nextRunAt?: string;
   /** 待审核的数量，左侧入口显示它。 */

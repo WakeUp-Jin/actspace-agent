@@ -10,7 +10,25 @@ type TaskScore = { task: string; checksum: string; scores: number[]; attempts?: 
 export type VersionResults = { summary: EvaluationVersionScore; tasks: Record<string, TaskScore> };
 export type Results = Partial<Record<"current" | "candidate", VersionResults>>;
 export class BaselineMismatchError extends Error {}
-export class ComparisonUnavailableError extends Error {}
+/** 没法比较：`message` 是给人看的短句；完整的异常放在 `details`，由调用方写进报告文件。 */
+export class ComparisonUnavailableError extends Error {
+  constructor(message: string, readonly details?: unknown) { super(message); this.name = "ComparisonUnavailableError"; }
+}
+const SIDE_LABEL = { current: "当前版本", candidate: "候选版本" } as const;
+const clip = (text: string, length: number) => text.length > length ? `${text.slice(0, length)}…` : text;
+/** 一次异常的一句话：类型加消息的第一行；带 stderr 的多行消息再补最后一行（错误通常在末尾）。 */
+export function describeException(error: EvaluationTrialException): string {
+  const lines = error.message.split("\n").map(line => line.trim()).filter(Boolean);
+  const first = lines[0] ?? "";
+  const last = lines.length > 1 ? lines[lines.length - 1]! : "";
+  const text = [first, last && last !== first ? last : ""].filter(Boolean).map(line => clip(line, 120)).join(" / ");
+  return `${error.type}${text && text !== error.type ? `：${text}` : ""}`;
+}
+/** 一边的异常，最多写前两次。 */
+function describeSide(errors: readonly EvaluationTrialException[]): string {
+  const shown = errors.slice(0, 2).map(error => `第 ${error.trial} 次 ${describeException(error)}`).join("；");
+  return errors.length > 2 ? `${shown}；共 ${errors.length} 次` : shown;
+}
 const agentErrors = new Set(["AgentTimeoutError", "NonZeroAgentExitCodeError", "OutputTokenExceededError", "ContextWindowExceededError", "ContextLengthExceededError", "OutputLengthExceededError", "AgentSafetyRefusalError", "ContentPolicyViolationError", "UnsupportedModelParametersError"]);
 const connectionErrors = new Set(["authentication", "permission", "quota", "rate-limit", "provider", "proxy", "network", "timeout", "malformed-stream"]);
 
@@ -109,13 +127,19 @@ export function compareResults(current: VersionResults, candidate: VersionResult
     const ae = errors(a), be = errors(b);
     const envA = ae.some(e => e.kind === "environment"), envB = be.some(e => e.kind === "environment");
     if (envA && envB) { excludedTasks.push({ task: a.task, current: ae, candidate: be }); return []; }
-    if (envA || envB) throw new ComparisonUnavailableError(`题目 ${a.task} 只有一边环境异常，无法公平比较：${JSON.stringify({ current: ae, candidate: be })}`);
+    if (envA || envB) {
+      const side = envA ? "current" : "candidate";
+      throw new ComparisonUnavailableError(`题目 ${a.task} 只有一边环境异常，无法公平比较。${SIDE_LABEL[side]}：${describeSide((envA ? ae : be).filter(e => e.kind === "environment"))}`, { task: a.task, current: ae, candidate: be });
+    }
     if (a.checksum !== b.checksum || a.scores.length !== b.scores.length) throw new BaselineMismatchError(`题目 ${a.task} 内容或次数不同，基线需要重跑`);
     included.push(key);
     const score = (task: TaskScore) => ({ meanScore: task.scores.reduce((n, s) => n + s, 0) / task.scores.length, correctTrials: task.scores.filter(s => s === 1).length, exceptions: errors(task) });
     return [{ task: a.task, trials: a.scores.length, current: score(a), candidate: score(b) }];
   });
-  if (!included.length || included.length < keys.length / 2) throw new ComparisonUnavailableError(`环境异常剔除后只剩 ${included.length}/${keys.length} 道题，少于一半；剔除原因：${JSON.stringify(excludedTasks)}`);
+  if (!included.length || included.length < keys.length / 2) {
+    const shown = excludedTasks.slice(0, 3).map(item => `${item.task}（${[item.current.find(e => e.kind === "environment") ? `当前版本 ${describeException(item.current.find(e => e.kind === "environment")!)}` : "", item.candidate.find(e => e.kind === "environment") ? `候选版本 ${describeException(item.candidate.find(e => e.kind === "environment")!)}` : ""].filter(Boolean).join("；")}）`).join("；");
+    throw new ComparisonUnavailableError(`环境异常剔除后只剩 ${included.length}/${keys.length} 道题，少于一半，无法比较。剔除的题：${shown}${excludedTasks.length > 3 ? `；另有 ${excludedTasks.length - 3} 道` : ""}`, { excludedTasks });
+  }
   // 老单测构造没有 attempts；真实结果和基线均按保留题重新汇总。
   const aggregate = (version: VersionResults) => Object.values(version.tasks).every(t => t.attempts) ? summary(included.flatMap(key => attempts(version.tasks[key]!))) : { ...version.summary, meanScore: included.flatMap(key => version.tasks[key]!.scores).reduce((n, s) => n + s, 0) / included.flatMap(key => version.tasks[key]!.scores).length };
   const a = aggregate(current), b = aggregate(candidate);

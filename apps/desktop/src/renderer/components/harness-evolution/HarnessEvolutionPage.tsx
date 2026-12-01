@@ -21,7 +21,7 @@ type PageView = "todo" | "history";
  * 左侧「Harness 自进化」页（V2-03 §3）：Harness 工程师的运行卡片、待审核的修改、处理中的修改、历史和运行设置。
  * 所有数据来自 Host 的 `harness.evolution`；Host 没起来时只显示一句话和「重试」。
  */
-export function HarnessEvolutionPage({ onOpenSession }: { onOpenSession?: (sessionId: string) => void }) {
+export function HarnessEvolutionPage({ onOpenSession, resolveSessionTitle }: { onOpenSession?: (sessionId: string) => void; resolveSessionTitle?: (sessionId: string) => string | undefined }) {
   const { feed, refresh } = useEvolutionFeed(true);
   const queue = useDecisionQueue();
   const [view, setView] = useState<PageView>("todo");
@@ -110,7 +110,7 @@ export function HarnessEvolutionPage({ onOpenSession }: { onOpenSession?: (sessi
         ) : null}
 
         {feed.phase === "ready" && inHistory ? (
-          <EvolutionHistory state={history} now={now} onReload={reloadHistory} onOpenSession={onOpenSession} />
+          <EvolutionHistory state={history} now={now} onReload={reloadHistory} onOpenSession={onOpenSession} resolveSessionTitle={resolveSessionTitle} />
         ) : null}
 
         {feed.phase === "ready" && !inHistory ? (
