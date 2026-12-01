@@ -69,6 +69,23 @@ describe("history window slimming", () => {
 });
 
 describe("production Session projections", () => {
+  it("工程师标记从会话头带到快照、摘要和冷启动列表，普通会话不受影响", async () => {
+    const f = await fixture(0);
+    const marker = { runId: "run-1" };
+    const writer = f.controller();
+    const session = await writer.create("engineer", "/workspace", "agent", undefined, marker);
+    expect(session.header.harnessEngineer).toEqual(marker);
+    expect(writer.snapshot(session).harnessEngineer).toEqual(marker);
+    expect((await writer.globalSessionSummaries()).find(item => item.sessionId === "engineer")?.harnessEngineer).toEqual(marker);
+    await session.flush();
+    await writer.closeAll();
+    const reader = f.controller();
+    expect((await reader.inspect("engineer")).harnessEngineer).toEqual(marker);
+    expect((await reader.list()).find(item => item.sessionId === "engineer")?.harnessEngineer).toEqual(marker);
+    expect((await reader.list()).find(item => item.sessionId === "s")?.harnessEngineer).toBeUndefined();
+    await reader.closeAll();
+  });
+
   it("persists a new worktree binding through cold reopen and sidebar projection", async () => {
     const f = await fixture(0);
     const worktree = { kind: "worktree" as const, sourceWorkspaceRoot: "/repo", workspaceRoot: "/worktrees/new", baseBranch: "main", branch: "codex/new", baseCommit: "abc", createdAt: "2026-10-07T00:00:00Z" };

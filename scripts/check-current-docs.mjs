@@ -80,7 +80,7 @@ const forbiddenCurrentClaims = [
   { pattern: /@actspace\/(?:tools-|core-agent|core-scope|session-jsonl)/g, message: "仍使用插件结构调整前的旧包名", allowHistoricalLine: true, skipMigrationSubjectDocs: true },
   { pattern: /packages\/(?:tools-[a-z-]+|core-(?:agent|scope)[a-z-]*|session-jsonl)(?:\/|\b)/g, message: "仍使用插件结构调整前的一级包路径", allowHistoricalLine: true, skipMigrationSubjectDocs: true },
   { pattern: /`(?:request\/snapshot|llm\/usage|llm\/ended)`/g, message: "仍把旧 v2 草案的事件名当作当前事件词汇", allowHistoricalLine: true },
-  { pattern: /schema\s*(?:=\s*)?9\b|user_version\s*=\s*9\b/g, message: "仍把 SQLite 读模型写成 schema 9（以 usage-read-model-schema.ts 的 user_version 为准）", allowHistoricalLine: true },
+  { pattern: /schema\s*(?:=\s*)?9\b|user_version\s*=\s*9\b/g, message: "仍把 SQLite 读模型写成 schema 9（以 packages/stats/stats-read-model/src/usage-read-model-schema.ts 的 user_version 为准）", allowHistoricalLine: true },
   { pattern: /`billingMode`/g, message: "仍描述已删除的连接级 billingMode", allowHistoricalLine: true },
   { pattern: /\/Users\/[A-Za-z0-9_.-]+\//g, message: "仍包含个人机器的绝对路径" },
   { pattern: TRANSITIONAL_NAME, message: "仍使用改名前的标识符（哪些名字见 scripts/check-transitional-names.mjs）；node scripts/check-transitional-names.mjs --write <这份文档> 可以直接改", allowHistoricalLine: true },

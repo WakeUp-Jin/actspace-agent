@@ -1,3 +1,4 @@
+import { STATS_READ_MODEL_SERVICE } from "@actspace/stats-read-model";
 import type { ServiceKey, ServiceOf } from "@actspace/cordis-adapter";
 import { HOST_APPLICATION_SERVICE } from "@actspace/agent-host";
 import { DESKTOP_APP_SERVICE } from "@actspace/desktop-app";
@@ -17,6 +18,7 @@ import { AGENT_RUNTIME_SERVICE, SESSION_RUNTIME_SERVICE } from "../service-keys.
  * 两个 app 的 `profile-service.ts` 里各有一行检查，类型丢了时那边编译不过。
  */
 export type ProfileServices = {
+  readonly "stats.read-model": ServiceOf<typeof STATS_READ_MODEL_SERVICE>;
   readonly "session.runtime": ServiceOf<typeof SESSION_RUNTIME_SERVICE>;
   readonly "agent.runtime": ServiceOf<typeof AGENT_RUNTIME_SERVICE>;
   readonly "headless.runner": ServiceOf<typeof HEADLESS_RUNNER_SERVICE>;
@@ -31,6 +33,7 @@ export type ProfileServices = {
  * 左边的 id 是否等于右边定义自己的 id，由 `profile-services.test.ts` 核对。
  */
 export const PROFILE_SERVICE_KEYS: { readonly [K in keyof ProfileServices]: ServiceKey<ProfileServices[K]> } = Object.freeze({
+  "stats.read-model": STATS_READ_MODEL_SERVICE,
   "session.runtime": SESSION_RUNTIME_SERVICE,
   "agent.runtime": AGENT_RUNTIME_SERVICE,
   "headless.runner": HEADLESS_RUNNER_SERVICE,

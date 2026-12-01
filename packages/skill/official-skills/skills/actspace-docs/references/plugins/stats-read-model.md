@@ -24,7 +24,8 @@
 
 ## 依赖的服务
 
-没有。
+- `actspace.host.session`（必需）
+- `session.runtime`（必需）
 
 ## 注册的工具
 
@@ -32,7 +33,8 @@
 
 ## 谁依赖它
 
-没有别的插件依赖它提供的服务。
+- [`agent-runtime`](agent-runtime.md)：`stats.read-model`（必需）
+- [`stats-query`](stats-query.md)：`stats.read-model`（必需）
 
 ## 改动何时生效
 

@@ -44,6 +44,7 @@
 - [`english-learning`](english-learning.md)：`session.runtime`（必需）
 - [`side-chat`](side-chat.md)：`session.runtime`（必需）
 - [`session-transcript`](session-transcript.md)：`session.runtime`（必需）
+- [`stats-read-model`](stats-read-model.md)：`session.runtime`（必需）
 - [`auto-review`](auto-review.md)：`llm.auxiliary-requests`（必需）
 - [`compaction-runtime`](compaction-runtime.md)：`llm.auxiliary-requests`（必需）
 - [`image-inspection`](image-inspection.md)：`llm.auxiliary-requests`（必需）

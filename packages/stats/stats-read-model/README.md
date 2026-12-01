@@ -1,0 +1,11 @@
+# 统计读取
+
+Host 级插件 `stats-read-model` 提供 `stats.read-model`。会话 Runtime 经所选存储后端提供有界批次；Worker 在包内通过 `import.meta.url` 定位，开发和发布均消费同目录编译产物。SQLite 缓存、投影和查询来自原桌面主进程，统计口径不变。
+
+Harness 级入口 `stats-query` 注册只读工具 `harness_stats`，参数与统计页 Harness 查询一致，省略内部 requestId，由工具生成。Host 必须将 `stats.read-model` 加入 Harness 共享服务列表。工具返回当前缓存和同步状态，首次查询可能尚在补齐。
+
+工程师标记通过查询源的会话头或全局摘要传给读取模型，存入现有 `index_state` 的 `harness-kind:<sessionId>`；会话类型仍在 `harness_session_meta` 查询与归档，不新增表或列。
+
+`pnpm --filter @actspace/stats-read-model test` 覆盖原统计测试、生命周期、分类和搬迁对比。`migration-parity.test.ts` 使用三份会话日志和运行时统计文件，检查四种时间范围、四种原会话分类下的七类 Harness 查询、全局及会话用量查询和上下文历史。基准 `before-move.json` 是从搬迁前 HEAD 的桌面实现实际运行生成的结果；仅将随机索引代次固定，其他字段全部比较。
+
+`node-host-process.test.ts` 在独立 Node 进程注入空会话读取端口，启动真实编译后 Worker 并查询，证明包不依赖 Electron；完整 agent-host 启动仍由仓库的 `pnpm test:agent-host:process` 验证。

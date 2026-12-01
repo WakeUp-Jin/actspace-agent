@@ -17,6 +17,8 @@ export type SessionProjectionView = {
   readonly contextSnapshot: ContextUsageSnapshot | null;
   readonly status: ClientSessionCell["status"];
   readonly error: string | null;
+  /** 会话头上有 Harness 工程师标记：这是它自己的运行记录，输入框只读。 */
+  readonly harnessEngineer?: boolean;
   readonly permissionMode: NonNullable<NonNullable<ClientSessionCell["snapshot"]>["permissionMode"]> | "default";
   /** 上下文读取的刷新键：最近一条非 chunk 的 Journal 事件序号。chunk 只追加正文，不改上下文，不该每帧触发刷新。 */
   readonly contextRevision: number | undefined;
@@ -44,6 +46,7 @@ export function selectSessionView(cell: ClientSessionCell | null): SessionProjec
     contextSnapshot: estimate ? contextEstimateToSnapshot(estimate) : null,
     status: cell.status,
     error: cell.error,
+    ...(cell.snapshot?.harnessEngineer ? { harnessEngineer: true } : {}),
     permissionMode: cell.snapshot?.permissionMode ?? "default",
     contextRevision: contextRevisionOf(cell),
   };
@@ -54,6 +57,7 @@ export function sameSessionView(left: SessionProjectionView | null, right: Sessi
   if (!left || !right) return false;
   return left.surfaceMessageCount === right.surfaceMessageCount && left.composerPhase === right.composerPhase
     && left.contextState === right.contextState && left.status === right.status && left.error === right.error
+    && left.harnessEngineer === right.harnessEngineer
     && left.permissionMode === right.permissionMode && left.contextRevision === right.contextRevision
     && jsonEqual(left.contextSnapshot, right.contextSnapshot);
 }

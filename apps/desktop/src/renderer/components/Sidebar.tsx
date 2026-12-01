@@ -1,15 +1,17 @@
 import { memo } from "react";
 import { useSessionBrowse } from "../session/SessionBrowseContext";
-import { Blocks, Settings, SquarePen } from "lucide-react";
+import { Blocks, Settings, Sparkles, SquarePen } from "lucide-react";
 import type { SessionListItem, WorkspaceEntry } from "@actspace/shared";
 import { useSessionActions, type NewSessionInput } from "../session/session-actions-context";
+import { PlainButton } from "./ui/PlainButton";
 import { SidebarSessions } from "./sidebar/SidebarSessions";
 import { ActorRosterAction, NewSpaceAction, SpaceSidebarSection, SpaceSoloChatRows } from "./space/SpaceSidebarSection";
 import { SPACE_DEMO_ENABLED } from "./space/space-demo-enabled";
+import { useEvolutionPendingCount } from "./harness-evolution/use-harness-evolution";
 
 export type SidebarMode = "expanded" | "hidden";
 /** "space"：Space 演示区（协调 Agent、Actor 名册、一对一对话），具体页面由 Space 的 store 决定。 */
-export type SidebarView = "chat" | "settings" | "extensions" | "space";
+export type SidebarView = "chat" | "settings" | "extensions" | "evolution" | "space";
 export type { NewSessionInput } from "../session/session-actions-context";
 export type { SessionUiStatusKind } from "./sidebar/session-status";
 
@@ -53,6 +55,7 @@ export const Sidebar = memo(function Sidebar({
   // 新建、选择（先切回聊天视图）来自 SessionActionsContext；会话列表自己读其余操作。
   const { onNewSession, onSelectSession } = useSessionActions();
   const browse = useSessionBrowse();
+  const evolutionPending = useEvolutionPendingCount();
 
   if (mode === "hidden") {
     return null;
@@ -99,6 +102,17 @@ export const Sidebar = memo(function Sidebar({
           <Blocks size={14} />
           <span className={SIDEBAR_PRIMARY_ACTION_LABEL_CLASS}>扩展</span>
         </button>
+        <PlainButton
+          className={`${SIDEBAR_PRIMARY_ACTION_CLASS} ${view === "evolution" ? SIDEBAR_PRIMARY_ACTION_ACTIVE_CLASS : ""}`}
+          aria-current={view === "evolution" ? "page" : undefined}
+          onClick={() => onSelectView?.("evolution")}
+        >
+          <Sparkles size={14} />
+          <span className={SIDEBAR_PRIMARY_ACTION_LABEL_CLASS}>Harness 自进化</span>
+          {evolutionPending > 0 ? (
+            <span className={SIDEBAR_PRIMARY_ACTION_SHORTCUT_CLASS} aria-label={`${evolutionPending} 个待审核`}>{evolutionPending}</span>
+          ) : null}
+        </PlainButton>
         {newSpace ? (
           <ActorRosterAction
             className={SIDEBAR_PRIMARY_ACTION_CLASS}

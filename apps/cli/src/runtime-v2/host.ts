@@ -2,9 +2,9 @@ import { randomUUID } from "node:crypto";
 import { loadRuntimeModule } from "./loader";
 import { profileService } from "./profile-service";
 import type { HostConfig } from "@actspace/agent-host";
-import { HostModelRouter, createNodeToolHostServices, resolveNodeHostNonoPath, resolveNodeHostPython } from "@actspace/agent-host/node-ports";
+import { HostModelRouter, createNodeToolHostServices, resolveNodeHostNonoPath, resolveNodeHostPython, createHostModelConnectionPort } from "@actspace/agent-host/node-ports";
 import { CLI_REPO_ROOT } from "./host-adapter";
-import { currentModelHostPort, homePath, MODELS_HOST_PORT_ID } from "@actspace/shared";
+import { currentModelHostPort, homePath, MODELS_HOST_PORT_ID, MODEL_CONNECTION_HOST_PORT_ID } from "@actspace/shared";
 const dynamicImport = new Function("specifier", "return import(specifier)") as (specifier: string) => Promise<typeof import("@actspace/agent-host")>;
 
 export async function startRemoteHost(config: HostConfig, options: { mock?: boolean; forceExit?: () => void } = {}) {
@@ -25,6 +25,7 @@ export async function startRemoteHost(config: HostConfig, options: { mock?: bool
         const hostServices = runtime.createRuntimeHostServices({ descriptor: host, dataRoot: config.dataRoot, workspaceRoot, toolEnvironment: { hostCapabilities: new Set(capabilities), capabilitySet }, services: {
           "actspace.host.remote": {}, "host.approval": approvals, "host.artifacts": artifacts,
           [MODELS_HOST_PORT_ID]: currentModelHostPort(config.defaultModel),
+          [MODEL_CONNECTION_HOST_PORT_ID]: createHostModelConnectionPort(config),
           [runtime.LLM_HOST_PORT_ID]: { credentials, routes },
           [runtime.HEADLESS_HOST_PORT_ID]: { enabled: false },
           [runtime.PROMPT_HOST_PORT_ID]: { workspaceRoot, resolveUserSource: () => runtime.prepareUserPromptSource(config.dataRoot), resolveSource: (root: string) => runtime.prepareRuntimePromptSource({ dataRoot: config.dataRoot, workspaceRoot: root }) },

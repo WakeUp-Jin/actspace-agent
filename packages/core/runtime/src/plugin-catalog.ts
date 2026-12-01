@@ -25,7 +25,7 @@ import { manifest as fsWriteManifest } from "@actspace/tool-fs-write/manifest";
 import { manifest as pluginManagerManifest } from "@actspace/plugin-manager/manifest";
 import { manifest as harnessEngineerManifest } from "@actspace/harness-engineer/manifest";
 import { manifest as harnessEvaluationManifest } from "@actspace/harness-evaluation/manifest";
-import { manifest as statsReadModelManifest } from "@actspace/stats-read-model/manifest";
+import { manifest as statsReadModelManifest, toolManifest as statsQueryManifest } from "@actspace/stats-read-model/manifest";
 import { manifest as agentHostManifest } from "@actspace/agent-host/manifest";
 import { manifest as desktopAppManifest } from "@actspace/desktop-app/manifest";
 import { manifest as headlessManifest } from "@actspace/headless/manifest";
@@ -134,6 +134,7 @@ export const PLUGIN_CATALOG: readonly PluginCatalogEntry[] = Object.freeze([
   { id: "subagent-tools", manifest: subagentToolsManifest, module: "@actspace/tool-subagent/plugin", loaders: harness, directory: "subagent" },
   { id: "subagent-codex", manifest: subagentCodexManifest, module: "@actspace/subagent-codex/plugin", loaders: harness, directory: "subagent" },
   { id: "subagent-claude-code", manifest: subagentClaudeCodeManifest, module: "@actspace/subagent-claude-code/plugin", loaders: harness, directory: "subagent" },
+  { id: "stats-query", manifest: statsQueryManifest, module: "@actspace/stats-read-model/tools", loaders: harness, directory: "stats" },
   { id: "plugin-manager", manifest: pluginManagerManifest, module: "@actspace/plugin-manager/plugin", loaders: harness, directory: "harness-evolution" },
   { id: "agent-factory", manifest: agentFactoryManifest, module: "@actspace/runtime/agent-factory", loaders: harness, directory: "core" },
 ]);

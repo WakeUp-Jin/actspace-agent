@@ -36,6 +36,7 @@
 - `actspace.host.session`（必需）
 - `agent.registry`（必需）
 - `session.runtime`（必需）
+- `stats.read-model`（必需）
 - `llm.auxiliary-requests`（必需）
 - `session.checkpoint`（必需）
 - `session.journal`（必需）

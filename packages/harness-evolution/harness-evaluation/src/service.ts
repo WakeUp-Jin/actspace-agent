@@ -1,0 +1,124 @@
+import { randomUUID } from "node:crypto";
+import { access, mkdir, readdir, rm, writeFile } from "node:fs/promises";
+import { delimiter, dirname, join, resolve } from "node:path";
+import { readEvolutionSettings } from "@actspace/harness-repo";
+import { homePath, type EvaluationAbortSignal, type EvaluationOutcome, type HarnessEvaluationRequest, type HarnessEvaluationService, type ModelConnectionPort } from "@actspace/shared";
+import { checkEnvironment, evaluationEnvironment } from "./environment.js";
+import { abortable, abortError, runCommand } from "./process.js";
+import { BaselineMismatchError, ComparisonUnavailableError, compareResults, environmentRetries, replaceRetry, readResults } from "./results.js";
+import { evaluationResources, type EvaluationResources } from "./resources.js";
+import { baselineFile, editDirectory, readBaseline, writeJson, type Baseline } from "./storage.js";
+
+export type EvaluationOptions = { dataRoot: string; modelConnection?: ModelConnectionPort; env?: NodeJS.ProcessEnv; resources?: EvaluationResources; timeoutMs?: number; lifetime?: EvaluationAbortSignal };
+const TWO_HOURS = 2 * 60 * 60 * 1000;
+
+export function createHarnessEvaluation(options: EvaluationOptions): HarnessEvaluationService {
+  const env = options.env ?? process.env;
+  const active = new Set<string>();
+  return {
+    checkEnvironment: async () => checkEnvironment((await readEvolutionSettings(options.dataRoot)).evaluation.place, evaluationEnvironment(env).env),
+    adoptBaseline: async ({ editName, version }) => {
+      const candidate = await readBaseline(join(editDirectory(options.dataRoot, editName), "candidate.json"));
+      if (!candidate) return;
+      const { results, schemaVersion, ...identity } = candidate;
+      const adopted = { ...identity, version };
+      await writeJson(baselineFile(options.dataRoot, adopted), { schemaVersion, ...adopted, results });
+    },
+    evaluate: async (request, signal) => {
+      if (signal?.aborted || options.lifetime?.aborted) throw abortError();
+      const root = editDirectory(options.dataRoot, request.editName);
+      if (active.has(root)) return { status: "not-evaluated", reason: "error", message: "这个修改正在评估" };
+      active.add(root);
+      const controller = new AbortController();
+      let timedOut = false;
+      const timer = setTimeout(() => { timedOut = true; controller.abort(); }, Math.min(options.timeoutMs ?? TWO_HOURS, TWO_HOURS)); timer.unref();
+      const abort = () => controller.abort(); signal?.addEventListener("abort", abort, { once: true });
+      options.lifetime?.addEventListener("abort", abort, { once: true });
+      if (signal?.aborted || options.lifetime?.aborted) controller.abort();
+      const resultDir = join(root, `${Date.now()}-${randomUUID().slice(0, 8)}`);
+      const logPath = join(resultDir, "harbor.log");
+      let secrets: string[] = [];
+      const clean = (error: unknown) => secrets.reduce((message, secret) => message.replaceAll(secret, "[已隐藏]"), error instanceof Error ? error.message : String(error));
+      // perf-allow: 仅在 Harbor 整次或单题任务结束后脱敏结果，次数随评估题数增长，不在会话高频路径。
+      const scrub = <T>(value: T): T => JSON.parse(JSON.stringify(value, (_key, item: unknown) => typeof item === "string" ? clean(item) : item)) as T;
+      try {
+        await mkdir(resultDir, { recursive: true });
+        await writeFile(logPath, "", { mode: 0o600 });
+        await rm(join(root, "candidate.json"), { force: true });
+        if (request.hostPlugins.length) return { status: "unsupported", message: `命令行容器评估不到 Host 插件：${request.hostPlugins.join("、")}` };
+        const settings = (await readEvolutionSettings(options.dataRoot)).evaluation;
+        const environment = await checkEnvironment(settings.place, evaluationEnvironment(env).env, controller.signal);
+        if (controller.signal.aborted) throw abortError();
+        if (!environment.available) return { status: "not-evaluated", reason: "environment", message: environment.checks.filter(check => check.required && !check.ok).map(check => check.detail).join("；") };
+        if (settings.place === "cloud" && !settings.cloudConfirmed) return { status: "not-evaluated", reason: "environment", message: "云端评估尚未确认模型凭据会进入云端容器" };
+        const model = await abortable(options.modelConnection?.resolveDefaultModel() ?? Promise.resolve(undefined), controller.signal);
+        if (!model?.apiKey || !model.model || !model.baseUrl) return { status: "not-evaluated", reason: "no-model", message: "没有可用的默认模型连接" };
+        const connection = evaluationEnvironment(env, model, settings.place); secrets = connection.secrets;
+        const resources = options.resources ?? await evaluationResources(); await access(resources.adapter);
+        const sources = [...settings.datasets];
+        const tasks = homePath(options.dataRoot, "harnessEvolutionTasks"); await mkdir(tasks, { recursive: true });
+        const customTasks = await Promise.all((await readdir(tasks, { withFileTypes: true })).filter(entry => entry.isDirectory()).map(entry => access(join(tasks, entry.name, "task.toml")).then(() => true, () => false)));
+        if (customTasks.some(Boolean)) sources.push({ kind: "directory", path: tasks });
+        if (!sources.length) throw new Error("没有可评估的数据集或自建题");
+        const datasets = sources.map(source => source.kind === "registry" ? source.name : resolve(source.path));
+        const identity = { version: request.current.key, datasets, model: { model: model.model, provider: model.provider, api: model.api, baseUrl: model.baseUrl, ...(model.authScheme ? { authScheme: model.authScheme } : {}) }, trials: settings.trialsPerTask };
+        const currentFile = baselineFile(options.dataRoot, identity);
+        let baseline = await readBaseline(currentFile);
+        for (let attempt = 0; attempt < 2; attempt++) {
+          if (controller.signal.aborted) throw abortError();
+          const jobName = `attempt-${attempt + 1}`;
+          const versions = baseline ? ["candidate"] as const : ["current", "candidate"] as const;
+          const config = {
+            job_name: jobName, jobs_dir: resultDir, n_attempts: settings.trialsPerTask, n_concurrent_trials: 4, retry: { max_retries: 0 },
+            environment: { type: settings.place === "cloud" ? "daytona" : "docker" },
+            verifier: { env: connection.containerProxy ? { http_proxy: "${ACTSPACE_CONTAINER_PROXY_URL}", https_proxy: "${ACTSPACE_CONTAINER_PROXY_URL}" } : {} },
+            agents: versions.map(variant => ({ import_path: "actspace_agent:ActSpaceAgent", model_name: model.model, kwargs: { variant, archive_root: resources.archiveRoot, artifact_root: resolve(request[variant].artifactRoot), selection_file: resolve(request[variant].selectionFile) } })),
+            datasets: sources.map(source => {
+              if (source.kind === "directory") return { path: resolve(source.path) };
+              const separator = source.name.lastIndexOf("@");
+              return separator > 0 ? { name: source.name.slice(0, separator), version: source.name.slice(separator + 1) } : { name: source.name };
+            }),
+          };
+          const configPath = join(resultDir, `${jobName}.json`); await writeJson(configPath, config);
+          try {
+            const run = await runCommand("harbor", ["run", "-c", configPath], { env: { ...connection.env, PYTHONPATH: [dirname(resources.adapter), env.PYTHONPATH].filter(Boolean).join(delimiter) }, signal: controller.signal, logPath, secrets });
+            if (run.code !== 0) throw new Error(`Harbor 退出码 ${run.code}`);
+            const results = scrub(await readResults(join(resultDir, jobName), versions, settings.trialsPerTask));
+            const retries = environmentRetries(results);
+            for (const [index, retry] of retries.entries()) {
+              if (!retry.trial.taskConfig) throw new Error(`环境异常题 ${retry.task.task} 缺少重试配置`);
+              const retryName = `${jobName}-task-${index + 1}`;
+              const retryPath = join(resultDir, `${retryName}.json`);
+              const { datasets: _datasets, ...baseConfig } = config;
+              // Harbor 0.20.0 的独立 tasks 不为原 source 建指标表；改用 adhoc，题目身份仍按仓库和路径核对。
+              await writeJson(retryPath, { ...baseConfig, job_name: retryName, n_attempts: 1, agents: config.agents.filter(agent => agent.kwargs.variant === retry.side), tasks: [{ ...retry.trial.taskConfig, source: null }] });
+              const retried = await runCommand("harbor", ["run", "-c", retryPath], { env: { ...connection.env, PYTHONPATH: [dirname(resources.adapter), env.PYTHONPATH].filter(Boolean).join(delimiter) }, signal: controller.signal, logPath, secrets });
+              if (retried.code !== 0) throw new Error(`Harbor 单题重试退出码 ${retried.code}`);
+              const replacement = scrub(await readResults(join(resultDir, retryName), [retry.side], 1));
+              replaceRetry(results, retry, replacement[retry.side]!);
+            }
+            await writeJson(join(resultDir, `${jobName}-trials.json`), results);
+            const current = baseline?.results ?? results.current!;
+            const candidate = results.candidate!;
+            const outcome = compareResults(current, candidate, { schemaVersion: 1, generatedAt: new Date().toISOString(), datasets, model: model.model, place: settings.place, trialsPerTask: settings.trialsPerTask, currentFromBaseline: !!baseline, resultDir });
+            await writeJson(currentFile, { schemaVersion: 2, ...identity, results: current } satisfies Baseline);
+            await writeJson(join(root, "candidate.json"), { schemaVersion: 2, ...identity, version: request.candidate.key, results: candidate } satisfies Baseline);
+            await writeJson(join(resultDir, "report.json"), outcome);
+            return outcome;
+          } catch (error) {
+            if (controller.signal.aborted) throw error;
+            await writeJson(join(resultDir, `${jobName}-error.json`), { message: clean(error) });
+            if (error instanceof ComparisonUnavailableError) throw error;
+            if (error instanceof BaselineMismatchError) baseline = undefined;
+            if (attempt === 1) throw error;
+          }
+        }
+        throw new Error("评估没有返回结果");
+      } catch (error) {
+        if (signal?.aborted || options.lifetime?.aborted) throw abortError();
+        const outcome: EvaluationOutcome = { status: "not-evaluated", reason: timedOut ? "timeout" : "error", message: timedOut ? "评估超时（整次最长 2 小时）" : clean(error), logPath };
+        await writeJson(join(resultDir, "report.json"), outcome); return outcome;
+      } finally { clearTimeout(timer); signal?.removeEventListener("abort", abort); options.lifetime?.removeEventListener("abort", abort); active.delete(root); }
+    },
+  };
+}

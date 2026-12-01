@@ -112,6 +112,11 @@ hc run --bg --name <包名> --cwd <本 worktree> codex --dangerously-bypass-appr
 - 2026-12-02：P0 的统计读取接口用到了 `shared/src/ipc/` 里的类型，被包边界检查拦下。统计搬到后端以后这些类型不再只属于桌面端，所以把 `ipc/usage.ts` 移成 `shared/src/usage-statistics.ts`，会话列表类型移到 `shared/src/session-list.ts`，没有放宽检查规则。
 - 2026-12-02：会话头的 Harness 工程师标记要带到会话摘要和列表项上，P1（统计分类）和 P3（列表过滤）都要用。主会话先在 shared 的三个类型上加了可选字段 `harnessEngineer`，填值交给 P3，P3 的「能改」相应加上 runtime 的 `durable-session.ts`、`session-controller.ts`。
 
+- 2026-12-02：Codex 改用 `codex exec`（非交互）经 `hc run --bg` 启动，报告写进 `tmp/reports/<包>.md`，返工用 `codex exec resume <会话编号>`。交互模式做完不会退出，主会话没法按包等待和审查。AGENTS.md「写代码前先等批准」由主会话代为批准。
+- 2026-12-02：P4 第一步发现 V2-02 第 11 节的一条假设不成立：产物把共享模块的 import 改写成打包它的那个 Host 的绝对 file: URL，并计入完整性校验，所以不能直接搬进容器。用户在睡觉，主会话决定不改产物的安全模型，改为「重新定位」：`cordis-adapter` 加重新定位函数（校验产物文件 → 把 URL 还原成 specifier → 用目标 Host 的共享模块重新发布），命令行加一个评估容器专用的启动选项，把外来产物重新定位到本 Host 再启动。目标 Host 缺共享模块时报清楚的错，评估记「未评估」。用户看到的行为不变。同时确认：Harbor 判分失败时退出码仍是 0，评估按 `result.json` 判断。
+- 2026-12-02：P4 第一步的打包改在 `tmp/p4-base`（批 0 提交的干净 worktree）里做，因为 P1 的半成品让主 worktree 的全仓库构建暂时失败。批 1 结束后删除 `tmp/p4-base`。
+- 2026-12-02：P1 的读取服务依赖 `@actspace/client/sessions` 的 `projectSessionUsageActivities`（原桌面实现就用它），包边界检查允许，保留。
+
 ## 收尾
 
 按 `docs/PLANS_GUIDE.md`「计划完成时」：确认今后要遵守的规则已写进 V2-01、V2-02、V2-03 和相关包的 README；写 history，没验证的写进「未验证与遗留」；删除本目录；去掉 `docs/exec-plans/README.md` 里的那一行。

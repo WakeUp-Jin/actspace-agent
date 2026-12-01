@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -53,6 +53,27 @@ async function setup(sessions: Record<string, Fixture>, options: { withJournal?:
 }
 
 describe("session transcript plugin", () => {
+  it("补生成缺失和过期记录，保留新记录并跳过没有日志的目录", async () => {
+    const sessions = Object.fromEntries(["missing", "stale", "fresh", "ephemeral"].map(id => [id, { header: header(id), open: false, events: [userMessage(0, id)] }]));
+    const { dataRoot, root, service } = await setup(sessions, { withJournal: ["missing", "stale", "fresh"] });
+    try {
+      await mkdir(join(dataRoot, "sessions", "ephemeral"), { recursive: true });
+      for (const id of ["stale", "fresh"]) {
+        await writeFile(transcriptPath(dataRoot, id), "保留");
+        await utimes(transcriptPath(dataRoot, id), new Date(id === "stale" ? 0 : "2099-01-01"), new Date(id === "stale" ? 0 : "2099-01-01"));
+      }
+      expect([...(await service.backfill())].sort()).toEqual(["missing", "stale"]);
+      expect(await readFile(transcriptPath(dataRoot, "missing"), "utf8")).toContain("missing");
+      expect(await readFile(transcriptPath(dataRoot, "stale"), "utf8")).toContain("stale");
+      expect(await readFile(transcriptPath(dataRoot, "fresh"), "utf8")).toBe("保留");
+      expect(await service.backfill()).toEqual([]);
+      const target = join(dataRoot, "run", "sessions.jsonl");
+      await service.writeInventory(target, []);
+      expect(await readFile(target, "utf8")).toBe("");
+      expect((await stat(target)).mode & 0o777).toBe(0o600);
+    } finally { await root.dispose(); }
+  });
+
   it("writes transcripts at turn end, including delegated children, and registers the prompt for main sessions", async () => {
     const sessions: Record<string, Fixture> = {
       "s-main": { header: header("s-main"), open: true, events: [

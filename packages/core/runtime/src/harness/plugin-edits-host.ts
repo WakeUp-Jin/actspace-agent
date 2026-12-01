@@ -1,5 +1,11 @@
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import type { StartupSelection } from "@actspace/boot";
+import { resolveHarnessPatch } from "@actspace/composition";
+import { loadArtifact, type SelectionDescription } from "@actspace/harness-control";
 import { actspaceDocsRoot } from "@actspace/official-skills";
-import { PluginEdits, type PluginEditApproval, type PluginEditRoots, type PluginEditsOptions, type PluginEditsPort } from "@actspace/plugin-manager";
+import { PluginEdits, type PluginEditApproval, type PluginEditRoots, type PluginEditsEvaluation, type PluginEditsOptions, type PluginEditsPort } from "@actspace/plugin-manager";
+import { harnessRevisionKey, homePath, type HarnessEvaluationService, type HarnessEvaluationVersion } from "@actspace/shared";
 import { isHarnessToolPlugin as isToolPlugin, PLUGIN_CATALOG, type PluginCatalogEntry } from "../plugin-catalog.js";
 import type { AgentRuntimeService } from "./agent-runtime-plugin.js";
 import { pluginSourcesRoot, pluginTypesRoot } from "./plugin-paths.js";
@@ -31,7 +37,41 @@ export type CreatePluginEditsOptions = {
   readonly writableRoots?: PluginEditsOptions["writableRoots"];
   readonly readableFiles?: PluginEditsOptions["readableFiles"];
   readonly inspection?: PluginEditsOptions["inspection"];
+  /** Whether a Session is a Harness engineer's run: its edits are passive. */
+  readonly triggerOf?: PluginEditsOptions["triggerOf"];
+  /** The `harness.evaluation` service of the running Host, when it is mounted; without it a passive edit is "未评估". */
+  readonly evaluationService?: () => HarnessEvaluationService | undefined;
+  /** Errors of background work (evaluations, queued approvals). */
+  readonly onError?: (error: unknown) => void;
 };
+
+/**
+ * The two selection files an evaluation compares (V2-02 §5): what `main` runs now, and `candidate` over the built-in Harness,
+ * both as the `SelectionDescription` JSON the command line's `--harness` takes. The candidate becomes revision `current + 1`.
+ */
+export async function writeEvaluationVersions(runtime: AgentRuntimeService, input: { readonly editName: string; readonly candidate: StartupSelection }): Promise<{ current: HarnessEvaluationVersion; candidate: HarnessEvaluationVersion }> {
+  const inputs = runtime.harnessInputs;
+  if (inputs === undefined) throw new Error("这次运行的 Harness 固定在一个选择上，没有可评估的候选。");
+  const running = runtime.harnesses.inspect("main").current;
+  if (running === undefined) throw new Error("没有运行中的 Harness，不能评估。");
+  const builtin = await inputs.builtin();
+  const patch = input.candidate.harnessPatch;
+  const custom = await Promise.all(Object.values(input.candidate.bundles).map(id => loadArtifact(inputs.artifactRoot, id)));
+  const all = [...builtin.artifacts.values(), ...custom];
+  const composition = patch && patch.operations.length > 0 ? resolveHarnessPatch(builtin.composition, patch, all) : builtin.composition;
+  const candidate: SelectionDescription = {
+    hostContractDigest: running.description.hostContractDigest, composition,
+    artifactIds: all.filter(artifact => composition.entries.some(entry => entry.artifactId === artifact.artifactId)).map(artifact => artifact.artifactId).sort(),
+    sharedServices: [...builtin.sharedServices],
+  };
+  const dir = homePath(inputs.dataRoot, "harnessEvolutionEval", input.editName);
+  await mkdir(dir, { recursive: true });
+  const write = async (name: string, description: SelectionDescription) => { const file = join(dir, name); await writeFile(file, `${JSON.stringify(description, null, 2)}\n`); return file; };
+  return {
+    current: { key: harnessRevisionKey(running.harnessId, running.revision), selectionFile: await write("current.selection.json", running.description), artifactRoot: inputs.artifactRoot },
+    candidate: { key: harnessRevisionKey(running.harnessId, running.revision + 1), selectionFile: await write("candidate.selection.json", candidate), artifactRoot: inputs.artifactRoot },
+  };
+}
 
 /**
  * The plugin edit flow (`PluginEdits`) on the running Harness: copies come from `plugin-sources/`, types from
@@ -64,6 +104,9 @@ export function createPluginEdits(runtime: AgentRuntimeService, options: CreateP
     ...(options.writableRoots ? { writableRoots: options.writableRoots } : {}),
     ...(options.readableFiles ? { readableFiles: options.readableFiles } : {}),
     ...(options.inspection ? { inspection: options.inspection } : {}),
+    ...(options.triggerOf ? { triggerOf: options.triggerOf } : {}),
+    ...(options.onError ? { onError: options.onError } : {}),
+    ...(options.evaluationService ? { evaluation: { service: options.evaluationService, versions: input => writeEvaluationVersions(runtime, input) } satisfies PluginEditsEvaluation } : {}),
   });
 }
 
@@ -76,7 +119,7 @@ export function createPluginEditsPort(roots: PluginEditRoots, edits: () => Promi
     roots,
     inspect: async input => (await edits()).inspect(input),
     start: async (input, context) => (await edits()).start({ ...input, sessionId: context.sessionId }),
-    submit: async (input, context) => (await edits()).submit(input.name, input.summary, context),
+    submit: async (input, context) => (await edits()).submit(input.name, input.summary, context, { ...(input.reason !== undefined ? { reason: input.reason } : {}), ...(input.evidence !== undefined ? { evidence: input.evidence } : {}) }),
     discard: async input => (await edits()).discard(input.name, input.reason),
   } satisfies PluginEditsPort);
 }

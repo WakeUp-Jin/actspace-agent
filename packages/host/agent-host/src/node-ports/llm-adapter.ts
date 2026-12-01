@@ -11,6 +11,7 @@ export type NodePiAiProvider = {
   readonly apiKey?: string;
   readonly baseUrl: string;
   readonly proxyUrl?: string;
+  readonly authScheme?: "x-api-key" | "bearer";
 };
 
 export class NodeLlmAdapter implements LlmAdapter {
@@ -44,6 +45,7 @@ export class NodeLlmAdapter implements LlmAdapter {
         request: requestForAttempt,
         credential: {
           ...dispatchInput.credential,
+          ...(this.options.provider.route === "anthropic-messages" && this.options.provider.authScheme === "bearer" ? { apiKey: undefined, headers: { ...dispatchInput.credential.headers, Authorization: `Bearer ${dispatchInput.credential.apiKey ?? this.options.provider.apiKey}` } } : {}),
           baseUrl: this.options.provider.baseUrl,
           ...(this.options.provider.proxyUrl === undefined ? {} : { proxyUrl: this.options.provider.proxyUrl }),
         },

@@ -406,7 +406,7 @@ Revision 不是另一套事件事实，也不是“索引版本替代 Session �
 
 ### SQLite 读模型的内容
 
-当前读模型（版本号以 `apps/desktop/src/main/runtime-v2/usage-read-model-schema.ts` 的 `PRAGMA user_version` 为准，现为 18）限定用途，不复制完整 Journal：
+当前读模型（版本号以 `packages/stats/stats-read-model/src/usage-read-model-schema.ts` 的 `PRAGMA user_version` 为准，现为 18）限定用途，不复制完整 Journal：
 
 - `session_catalog`：标题、workspace/worktree、pin/archive、时间、会话类型、完成 turn 数和源 revision。
 - `usage_activity`：时间、model/provider/tool、token、费用、状态和有限 `row_json`。

@@ -5,3 +5,4 @@ export * from "./tool-host-services.js";
 export * from "./model-router.js";
 
 export * from "./workspace-file-reference.js";
+export { createEnvModelConnectionPort, createHostModelConnectionPort } from "./model-connection.js";

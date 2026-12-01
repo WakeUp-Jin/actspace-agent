@@ -33,7 +33,8 @@ export type EvaluationVersionScore = {
   readonly durationMs?: number;
 };
 
-export type EvaluationTaskVersionScore = { readonly meanScore: number; readonly correctTrials: number };
+export type EvaluationTrialException = { readonly trial: number; readonly kind: "agent" | "environment"; readonly type: string; readonly message: string };
+export type EvaluationTaskVersionScore = { readonly meanScore: number; readonly correctTrials: number; readonly exceptions?: readonly EvaluationTrialException[] };
 
 /** 「每道题」里的一行：两个版本各做对几次。 */
 export type EvaluationTaskScore = {
@@ -60,6 +61,8 @@ export type EvaluationReport = {
   /** `candidate.meanScore - current.meanScore`。 */
   readonly delta: number;
   readonly tasks: readonly EvaluationTaskScore[];
+  /** 两边重试后仍有环境异常而剔除的题，不参与 N 和平均分。 */
+  readonly excludedTasks?: readonly { readonly task: string; readonly current: readonly EvaluationTrialException[]; readonly candidate: readonly EvaluationTrialException[] }[];
   /** 当前版本的成绩来自基线（这次只跑了候选）。 */
   readonly currentFromBaseline: boolean;
   /** Harbor 的结果目录，在 `<dataRoot>/harness/evolution/eval/<修改名字>/` 下。 */
@@ -145,6 +148,8 @@ export type ResolvedModelConnection = {
   readonly baseUrl: string;
   readonly apiKey: string;
   readonly proxyUrl?: string;
+  /** Anthropic 自定义连接的鉴权方式，与桌面连接配置一致。 */
+  readonly authScheme?: "x-api-key" | "bearer";
 };
 
 /** 没有默认模型或缺 key 时返回 `undefined`，评估据此返回 `not-evaluated`（原因 `no-model`）。 */

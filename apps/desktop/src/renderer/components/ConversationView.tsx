@@ -35,6 +35,8 @@ import { useTurnEditing } from "./conversation/use-turn-editing";
 import { isQueueEmpty } from "../session/message-queue";
 import { useWorkspaceFileLinks } from "./conversation/use-workspace-file-links";
 
+/** Harness 工程师的运行记录：能看，不能在里面继续对话。 */
+const HARNESS_ENGINEER_READ_ONLY = "这是 Harness 工程师的运行记录";
 const CONVERSATION_SHELL_CLASS =
   "conversation-shell grid h-full min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)_auto] bg-surface pt-[var(--window-chrome-strip-height)]";
 const MESSAGE_VIEWPORT_CLASS = "conversation-message-viewport relative col-start-1 row-start-1 min-h-0 min-w-0";
@@ -370,6 +372,7 @@ export function ConversationView({
     focusRequestId,
     permissionControl,
     onConnectHost,
+    readOnlyReason: projectionView?.harnessEngineer ? HARNESS_ENGINEER_READ_ONLY : undefined,
   };
 
   if (!messageScrollMounted) {

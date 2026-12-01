@@ -1,3 +1,4 @@
+import type { STATS_HOST_VIEW, STATS_SESSIONS_VIEW } from "@actspace/stats-read-model";
 import type { ServiceOf } from "@actspace/cordis-adapter";
 import type { LOOP_CHECKPOINT_VIEW } from "@actspace/agent-loop";
 import type { APPLICATION_AGENT_RUNTIME_VIEW, APPLICATION_BROWSER_TOOLS_VIEW, APPLICATION_CONTEXT_ENGINE_VIEW, APPLICATION_SESSIONS_VIEW } from "@actspace/agent-service";
@@ -34,6 +35,8 @@ type SessionHost = ServiceOf<typeof SESSION_RUNTIME_HOST_PORT>;
 type AgentHost = ServiceOf<typeof AGENT_RUNTIME_HOST_PORT>;
 
 export type ServiceViewConformance = {
+  readonly statsSessions: Covers<Sessions, ServiceOf<typeof STATS_SESSIONS_VIEW>>;
+  readonly statsHost: Covers<SessionHost, ServiceOf<typeof STATS_HOST_VIEW>>;
   // session.runtime
   readonly checkpointSessions: Covers<Sessions, ServiceOf<typeof CHECKPOINT_SESSIONS_VIEW>>;
   readonly todoSessions: Covers<Sessions, ServiceOf<typeof TODO_SESSIONS_VIEW>>;

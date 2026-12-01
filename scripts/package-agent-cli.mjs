@@ -1,11 +1,13 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmod, lstat, mkdir, readFile, readdir, readlink, realpath, rm, writeFile } from "node:fs/promises";
+import { chmod, copyFile, lstat, mkdir, readFile, readdir, readlink, realpath, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const target = `${process.platform}-${process.arch}`;
+const portableLinux = process.argv.includes("--linux-portable");
+if (portableLinux && process.platform !== "linux") throw new Error("--linux-portable 必须在 Linux 上运行");
 const requestedArtifactRoot = resolve(readOption("--out-dir") ?? join(repoRoot, "artifacts", "agent-cli-managed", target));
 await mkdir(requestedArtifactRoot, { recursive: true });
 const artifactRoot = await realpath(requestedArtifactRoot);
@@ -49,7 +51,22 @@ const dependencies = await dependencyInventory(packageRoot);
 await writeFile(join(packageRoot, "DEPENDENCIES.json"), `${JSON.stringify({ schemaVersion: 1, generatedAt: new Date().toISOString(), packages: dependencies }, null, 2)}\n`, "utf8");
 await writeFile(join(packageRoot, "THIRD_PARTY_NOTICES.md"), licenseNotice(dependencies), "utf8");
 await writeFile(join(packageRoot, "MANIFEST.sha256"), await integrityManifest(packageRoot), "utf8");
+// 包不带 Node；只有确认生产依赖没有本机二进制时，同一份 JS 才能交给两种架构的 Node。
+if (portableLinux) {
+  for (const file of await regularFiles(packageRoot)) {
+    const bytes = await readFile(file);
+    const magic = bytes.subarray(0, 4).toString("hex");
+    if (/\.(node|so|dylib|exe)$/.test(file) || ["7f454c46", "feedfacf", "cffaedfe", "feedface", "cefaedfe", "cafebabe"].includes(magic) || bytes.subarray(0, 2).toString() === "MZ") throw new Error(`Linux 可移植包不能包含本机二进制：${file}`);
+  }
+}
 run("tar", ["-czf", archive, "-C", artifactRoot, "actspace-agent"]);
+if (portableLinux) {
+  for (const arch of ["arm64", "x64"]) {
+    const destination = join(dirname(artifactRoot), `linux-${arch}`);
+    await mkdir(destination, { recursive: true });
+    if (join(destination, "actspace-agent.tar.gz") !== archive) await copyFile(archive, join(destination, "actspace-agent.tar.gz"));
+  }
+}
 process.stdout.write(`${packageRoot}\n${archive}\n`);
 
 function readOption(name) { const index = process.argv.indexOf(name); if (index < 0) return undefined; const value = process.argv[index + 1]; if (!value || value.startsWith("--")) throw new Error(`Missing value for ${name}`); return value; }

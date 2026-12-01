@@ -1,21 +1,19 @@
-import { describe, expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+import { apply } from "../plugin.js";
 import { manifest } from "../manifest.js";
-import { createPlaceholderStatsReadModel } from "../plugin.js";
-import { STATS_READ_MODEL_SERVICE_ID } from "../types.js";
+import type { CordisContext } from "@actspace/cordis-adapter";
 
-describe("stats-read-model skeleton", () => {
-  it("declares the stats.read-model service", () => {
-    expect(STATS_READ_MODEL_SERVICE_ID).toBe("stats.read-model");
-    expect(manifest.behaviors[0]?.provides).toContain(STATS_READ_MODEL_SERVICE_ID);
-  });
-
-  it("covers every service method and each one says it is not implemented", async () => {
-    const service = createPlaceholderStatsReadModel();
-    expect(Object.keys(service).sort()).toEqual(
-      ["cancel", "cancelHarnessStats", "contextHistory", "dispose", "getActivity", "getHarnessStatus", "getSessionPage", "getStatus", "invalidate", "queryHarnessStats", "releaseContext"],
-    );
-    expect(() => service.getStatus("r")).toThrow("not implemented");
-    await expect(service.getActivity({} as never)).rejects.toThrow("not implemented");
-    await expect(service.dispose()).resolves.toBeUndefined();
-  });
+it("Host 生命周期提供读取模型，卸载时释放 Worker", async () => {
+  const services = new Map<string, unknown>([
+    ["actspace.host.session", { dataRoot: "/unused" }],
+    ["session.runtime", {}],
+  ]);
+  const effects: (() => Promise<void>)[] = [];
+  const provide = vi.fn((id: string, value: unknown) => services.set(id, value));
+  const ctx = { get: (id: string) => services.get(id), provide, effect: (effect: () => () => Promise<void>) => effects.push(effect()) };
+  apply(ctx as unknown as CordisContext);
+  expect(manifest.behaviors[0]?.provides).toContain("stats.read-model");
+  const service = services.get("stats.read-model") as { getHarnessStatus(): unknown };
+  expect(service.getHarnessStatus()).toMatchObject({ phase: "idle", dataVersion: 0 });
+  for (const dispose of effects) await dispose();
 });

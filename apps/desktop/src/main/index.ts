@@ -276,8 +276,10 @@ async function bootRuntime(roots: AppDataRoots): Promise<void> {
     offlineInspector: ({ customDisabled }) => runtimeModule.createOfflinePluginInspector({ dataRoot: roots.dataRoot, customDisabled, appVersion: app.getVersion() }),
     startupCustomDisabled: settingsService.getV4().settings.tools.customPluginsDisabled === true,
     relaunch: () => { app.relaunch(); app.quit(); } });
-  // 自进化页的 IPC：服务接线（`harness.evolution` 取自运行中的 Host）由 P6 补上，之前所有调用都以「Harness 还没有启动」reject。
-  disposeHarnessEvolutionIpc = registerHarnessEvolutionIpc({ getMainWindow, resolveEvolution: async () => undefined }).dispose;
+  // 自进化页的 IPC：`harness.evolution` 取自运行中的 Host，没起来时所有调用以「Harness 还没有启动」reject；状态变化经事件通道推给页面。
+  const harnessEvolutionIpc = registerHarnessEvolutionIpc({ getMainWindow, resolveEvolution: async () => runtimeRegistry?.harnessEvolution() });
+  const stopHarnessEvolutionPush = runtimeRegistry.subscribeHarnessEvolution(harnessEvolutionIpc.notify);
+  disposeHarnessEvolutionIpc = () => { stopHarnessEvolutionPush(); harnessEvolutionIpc.dispose(); };
   // A failed start (every level, down to builtin) is rethrown at the end, after the remaining IPC is registered.
   let bootFailure: { error: unknown } | undefined;
   try { await runtimeRegistry.boot(); } catch (error) { bootFailure = { error }; }

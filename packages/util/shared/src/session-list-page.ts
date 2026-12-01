@@ -34,9 +34,9 @@ export function paginateSessionSummaries(result: RuntimeBrowseList, input: Sessi
   const sideChatCounts = new Map<string, number>();
   for (const item of result.items) {
     const parent = sideChatParentId(item.lineage);
-    if (parent !== undefined && !item.metadata.archived) sideChatCounts.set(parent, (sideChatCounts.get(parent) ?? 0) + 1);
+    if (parent !== undefined && !item.metadata.archived && !item.harnessEngineer) sideChatCounts.set(parent, (sideChatCounts.get(parent) ?? 0) + 1);
   }
-  const sorted = [...result.items].filter(s => !s.metadata.archived && !isDelegatedSession(s.lineage) && sideChatParentId(s.lineage) === undefined).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.sessionId.localeCompare(b.sessionId));
+  const sorted = [...result.items].filter(s => !s.metadata.archived && !s.harnessEngineer && !isDelegatedSession(s.lineage) && sideChatParentId(s.lineage) === undefined).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.sessionId.localeCompare(b.sessionId));
   for (const item of sorted) {
     const key = JSON.stringify([item.worktree?.sourceWorkspaceRoot ?? item.workspaceRoot ?? '', item.metadata.pinned]);
     const group = grouped.get(key) ?? [];

@@ -28,7 +28,7 @@ describe("plugin catalog", () => {
       "llm-service", "auto-review", "tools-approval", "sandbox", "sandbox-nono", "sandbox-seatbelt", "tools-runtime", "context-engine", "prompt-runtime",
       "context-assembly", "context-system", "context-rules", "context-skills", "context-runtime", "context-conversation", "context-tools", "context-background-tasks",
       "context-disclosure", "compaction-runtime", "filesystem-read", "filesystem-search", "filesystem-write", "web-tools", "deep-search", "image-generation", "shell-tools",
-      "image-inspection", "document", "todo-tools", "browser-tools", "background-tasks", "subagent-tools", "subagent-codex", "subagent-claude-code", "plugin-manager", "agent-factory",
+      "image-inspection", "document", "todo-tools", "browser-tools", "background-tasks", "subagent-tools", "subagent-codex", "subagent-claude-code", "stats-query", "plugin-manager", "agent-factory",
     ]);
     const rows = new Map(DEFAULT_HARNESS_ENTRIES.map(row => [row[0], row]));
     expect(rows.get("llm-service")).toEqual(["llm-service", ["llm.service", "llm.routes"], ["actspace.host.llm"]]);
@@ -36,6 +36,7 @@ describe("plugin catalog", () => {
     expect(rows.get("filesystem-read")).toEqual(["filesystem-read", ["tools.filesystem-read"], ["tools.runtime"], [{ id: "actspace.host.filesystem", fallback: "file tools register but report the capability as unavailable" }]]);
     expect(rows.get("deep-search")).toEqual(["deep-search", ["tools.deep-search"], ["tools.runtime"], [{ id: "actspace.host.tools.deep-search", fallback: "deep_search is not registered" }]]);
     expect(rows.get("document")).toEqual(["document", ["tools.document"], ["tools.runtime"], [{ id: "actspace.host.tools.document", fallback: "read_document is not registered" }]]);
+    expect(rows.get("stats-query")).toEqual(["stats-query", [], ["tools.runtime", "stats.read-model"]]);
     expect(rows.get("todo-tools")).toEqual(["todo-tools", ["tools.todo"], ["tools.runtime", "session.runtime"]]);
     expect(rows.get("context-assembly")).toEqual(["context-assembly", ["context.assembly"], []]);
     expect(rows.get("context-system")).toEqual(["context-system", ["context.source.system"], ["context.assembly"]]);

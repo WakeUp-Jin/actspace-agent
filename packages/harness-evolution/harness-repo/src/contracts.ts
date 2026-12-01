@@ -114,7 +114,9 @@ export type SubmitApplication =
   | "check-failed"
   | "rejected"
   | "build-failed"
-  | "load-failed";
+  | "load-failed"
+  /** 被动修改：提交后进入评估，结果出来再进待审核。 */
+  | "evaluating";
 
 export type SubmitResult = {
   application: SubmitApplication;

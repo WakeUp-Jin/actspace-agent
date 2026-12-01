@@ -20,6 +20,9 @@ on:
     paths:
       - '.github/workflows/release.yml'
       - 'scripts/release-package.sh'
+      - 'scripts/package-agent-cli.mjs'
+      - 'scripts/package-evaluation-resources.mjs'
+      - 'packages/harness-evolution/harness-evaluation/**'
       - 'scripts/package-browser-components.mjs'
       - 'scripts/verify-browser-components.mjs'
       - 'scripts/check-provider-proxy-package.mjs'
@@ -40,9 +43,33 @@ env:
   RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag || '' }}
 
 jobs:
+  evaluation-cli:
+    name: 准备 Linux 评估命令行包
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm package:agent-cli --linux-portable
+      - run: pnpm test:agent-cli:package
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: evaluation-linux-cli
+          path: artifacts/agent-cli-managed/linux-*/actspace-agent.tar.gz
+          if-no-files-found: error
+          retention-days: 3
+
   package:
     name: 打包（${{ matrix.platform }}-${{ matrix.arch }}）
     runs-on: ${{ matrix.runner }}
+    needs: evaluation-cli
     # 正常 10–15 分钟；超时多半是某一步卡住，别让它占满 6 小时。
     timeout-minutes: 45
     permissions:
@@ -116,6 +143,11 @@ jobs:
 
       - name: 安装依赖
         run: pnpm install --frozen-lockfile
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: evaluation-linux-cli
+          path: artifacts/agent-cli-managed
 
       - name: 打包 release 制品
         env:

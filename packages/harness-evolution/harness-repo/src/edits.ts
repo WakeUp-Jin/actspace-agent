@@ -3,7 +3,8 @@ import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promise
 import { join } from "node:path";
 import type { PluginManifest } from "@actspace/cordis-adapter";
 import { homePath } from "@actspace/shared";
-import type { EditFailure, EditRecord } from "./contracts.js";
+import type { PluginEditReview } from "@actspace/shared/runtime-v2";
+import type { EditFailure, EditRecord, EditTrigger } from "./contracts.js";
 import { assertCopyable, copyBuiltin } from "./copy-builtin.js";
 import { isGitCommandError, runGit } from "./git.js";
 import { ensureRepo, harnessPaths, headOf, MAIN_BRANCH } from "./repo.js";
@@ -25,6 +26,8 @@ export type StartEditInput = {
   copy?: readonly string[];
   /** Bundle the copies go into. Defaults to the edit name. */
   bundle?: string;
+  /** 被动修改（Harness 工程师发起）才填；主动修改不填，记录上就没有 `trigger`。 */
+  trigger?: EditTrigger;
 };
 
 export type StartEditResult = {
@@ -109,7 +112,7 @@ async function start(dataRoot: string, input: StartEditInput, builtin?: BuiltinS
       await runGit(repo, ["worktree", "add", "-b", branch, worktree, MAIN_BRANCH]);
     }
     const baseCommit = branchHead ? (await runGit(repo, ["merge-base", MAIN_BRANCH, branch])).stdout.trim() : main;
-    record = { schemaVersion: 1, name: input.name, purpose: input.purpose, branch, worktree, baseCommit, sessionId: input.sessionId, status: "editing", ...(input.revert ? { revert: input.revert } : {}) };
+    record = { schemaVersion: 1, name: input.name, purpose: input.purpose, branch, worktree, baseCommit, sessionId: input.sessionId, status: "editing", ...(input.trigger?.kind === "passive" ? { trigger: input.trigger } : {}), ...(input.revert ? { revert: input.revert } : {}) };
     await writeEdit(dataRoot, record);
     if (input.revert) failure = await revertInto(worktree, input.revert);
   }
@@ -182,8 +185,43 @@ export async function writeEdit(dataRoot: string, record: EditRecord): Promise<v
   await rename(temp, file);
 }
 
-/** Deletes only the record; the worktree and branch are removed by merge/discard. */
+/** Deletes the record and its review file; the worktree and branch are removed by merge/discard. */
 export async function removeEdit(dataRoot: string, name: string): Promise<void> {
   assertEditName(name);
   await rm(join(editsDir(dataRoot), `${name}.json`), { force: true });
+  await rm(reviewFile(dataRoot, name), { force: true });
+}
+
+/**
+ * 被动修改的审阅内容，存在修改记录旁边（`<名字>.review.json`，V2-03 §5）。`commitSummary` 是提交时写的一句话，
+ * 批准以后合并进 `main` 时还要用，所以一起存。
+ */
+export type StoredReview = { schemaVersion: 1; commitSummary: string; review: PluginEditReview };
+
+export function reviewFile(dataRoot: string, name: string): string {
+  return join(editsDir(dataRoot), `${name}.review.json`);
+}
+
+export async function readReview(dataRoot: string, name: string): Promise<StoredReview | undefined> {
+  assertEditName(name);
+  const file = reviewFile(dataRoot, name);
+  try {
+    const stored = JSON.parse(await readFile(file, "utf8")) as StoredReview;
+    if (stored.schemaVersion !== 1 || typeof stored.commitSummary !== "string" || stored.review?.kind !== "plugin-edit") throw new Error("格式不对");
+    return stored;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw new Error(`审阅内容 ${file} 读不出来：${(error as Error).message}`);
+  }
+}
+
+/** Writes the review atomically (temp file + rename). */
+export async function writeReview(dataRoot: string, name: string, stored: StoredReview): Promise<void> {
+  assertEditName(name);
+  const dir = editsDir(dataRoot);
+  await mkdir(dir, { recursive: true });
+  const file = reviewFile(dataRoot, name);
+  const temp = `${file}.${process.pid}.tmp`;
+  await writeFile(temp, `${JSON.stringify(stored, null, 2)}\n`);
+  await rename(temp, file);
 }

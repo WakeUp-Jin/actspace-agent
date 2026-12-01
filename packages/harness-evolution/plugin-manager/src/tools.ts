@@ -1,9 +1,11 @@
 import type { DiscardResult, EditFailure, StartEditResult, SubmitResult } from "@actspace/harness-repo";
+import { PLUGIN_EDIT_REVIEW_LIMITS, type PluginEditEvidence } from "@actspace/shared/runtime-v2";
 import type { InspectInput, InspectQuery, InspectResult } from "./inspect-types.js";
 
 /** `plugin_edit_start` input as the tool receives it; the Host adds the calling Session. */
 export type PluginEditStartInput = { name: string; purpose: string; copy?: string[]; bundle?: string; revert?: string };
-export type PluginEditSubmitInput = { name: string; summary: string };
+/** `reason` and `evidence` are for a passive edit (a Harness engineer's run); the Host requires them there and ignores them for an active edit. */
+export type PluginEditSubmitInput = { name: string; summary: string; reason?: string; evidence?: PluginEditEvidence[] };
 export type PluginEditDiscardInput = { name: string; reason: string };
 
 /** A tool argument the Host refuses before doing anything. Recognised by `name`. */
@@ -46,10 +48,26 @@ export const PLUGIN_EDIT_TOOLS: Record<PluginEditToolName, { description: string
     },
   },
   plugin_edit_submit: {
-    description: "提交一次插件修改：Host 检查、请用户审批一次、构建、加载并合并。结果的 application 字段说明发生了什么，nextStep 说明下一步做什么。",
+    description: "提交一次插件修改：Host 检查、请用户审批一次、构建、加载并合并。结果的 application 字段说明发生了什么，nextStep 说明下一步做什么。Harness 工程师（被动修改）提交时必须写 reason 和 evidence：Host 检查、构建后先评估，application 是 evaluating 就表示已经交给后台评估，结果和审批都不在这一轮里等；评估变差的报告会送回这个会话。",
     inputSchema: {
       type: "object",
-      properties: { name: NAME, summary: { type: "string", minLength: 1, description: "一句话说明改了什么，写进提交信息。" } },
+      properties: {
+        name: NAME,
+        summary: { type: "string", minLength: 1, description: "一句话说明改了什么，写进提交信息。" },
+        reason: { type: "string", minLength: 1, maxLength: PLUGIN_EDIT_REVIEW_LIMITS.reasonChars, description: "被动修改必填：一句话说明为什么要改这里，显示在待审核列表的标题下面。" },
+        evidence: {
+          type: "array", maxItems: PLUGIN_EDIT_REVIEW_LIMITS.evidenceItems,
+          items: {
+            type: "object",
+            properties: {
+              text: { type: "string", minLength: 1, maxLength: PLUGIN_EDIT_REVIEW_LIMITS.evidenceChars, description: "一条依据，一句话。" },
+              sessionId: { type: "string", minLength: 1, description: "依据出自哪个会话；用户点这条依据能打开那个会话。" },
+            },
+            required: ["text"], additionalProperties: false,
+          },
+          description: "被动修改必填：这次修改的依据，至少一条。",
+        },
+      },
       required: ["name", "summary"],
       additionalProperties: false,
     },
@@ -87,7 +105,24 @@ export function parseStartInput(args: Args): PluginEditStartInput {
 }
 
 export function parseSubmitInput(args: Args): PluginEditSubmitInput {
-  return { name: editName(args), summary: requiredString(args, "summary") };
+  const reason = optionalString(args, "reason");
+  if (reason !== undefined && reason.length > PLUGIN_EDIT_REVIEW_LIMITS.reasonChars) throw new ToolInputError(`reason 最长 ${PLUGIN_EDIT_REVIEW_LIMITS.reasonChars} 个字符。`);
+  const evidence = parseEvidence(args.evidence);
+  return { name: editName(args), summary: requiredString(args, "summary"), ...(reason !== undefined ? { reason } : {}), ...(evidence ? { evidence } : {}) };
+}
+
+function parseEvidence(value: unknown): PluginEditEvidence[] | undefined {
+  if (value === undefined) return undefined;
+  const wrong = new ToolInputError("evidence 要写成列表，每一项是 { text: 一句话, sessionId?: 会话 id }。");
+  if (!Array.isArray(value)) throw wrong;
+  if (value.length > PLUGIN_EDIT_REVIEW_LIMITS.evidenceItems) throw new ToolInputError(`evidence 最多 ${PLUGIN_EDIT_REVIEW_LIMITS.evidenceItems} 条。`);
+  return value.map((item) => {
+    if (item === null || typeof item !== "object" || Array.isArray(item)) throw wrong;
+    const { text, sessionId } = item as Record<string, unknown>;
+    if (typeof text !== "string" || text.trim() === "" || text.length > PLUGIN_EDIT_REVIEW_LIMITS.evidenceChars) throw new ToolInputError(`evidence 每一项的 text 要是 1 到 ${PLUGIN_EDIT_REVIEW_LIMITS.evidenceChars} 个字符的一句话。`);
+    if (sessionId !== undefined && (typeof sessionId !== "string" || sessionId === "")) throw wrong;
+    return { text, ...(sessionId !== undefined ? { sessionId } : {}) };
+  });
 }
 
 export function parseDiscardInput(args: Args): PluginEditDiscardInput {

@@ -5,6 +5,7 @@ import { homePath } from "@actspace/shared";
 import type { RuntimeLiveEvent, RuntimeRunTurnResponse, SessionEventEnvelopeV1 } from "@actspace/shared/runtime-v2";
 import { writeArtifacts } from "../artifacts";
 import { CliError, CliUsageError } from "../errors";
+import { loadRuntimeModule } from "./loader";
 import { bootCli } from "./host-adapter";
 import { resolveRuntimeDataRoot } from "./data-root";
 import { profileService } from "./profile-service";
@@ -21,11 +22,18 @@ export type RunIo = {
 export async function runCommand(options: RuntimeRunCommandOptions, io: RunIo = {}): Promise<RuntimeCliArtifactResult> {
   const workspace = await resolveWorkspace(options.workspace, io.cwd?.() ?? process.cwd()); const input = await resolveInput(options, io); const persistent = options.persist === true || options.resume !== undefined;
   const dataRoot = resolveRuntimeDataRoot(options.dataDir, io.env); const startedAt = (io.now?.() ?? new Date()).toISOString();
-  const pinnedHarness = options.harness === undefined ? undefined : await readPinnedHarness(options.harness, dataRoot);
+  let pinnedHarness = options.harness === undefined ? undefined : await readPinnedHarness(options.harness, dataRoot);
+  if (options.foreignArtifacts) {
+    if (!pinnedHarness || !options.sandboxInherited) throw new CliUsageError("Foreign artifacts require a pinned Harness in an evaluation container");
+    try {
+      const description = await (await loadRuntimeModule()).relocateForeignHarness({ description: pinnedHarness.description, artifactRoot: resolve(options.foreignArtifacts), dataRoot });
+      pinnedHarness = { description };
+    } catch (cause) { throw new CliError(`外来产物重新定位失败：${cause instanceof Error ? cause.message : String(cause)}`, "HARNESS_SELECTION_INVALID", 3); }
+  }
   let liveSeq = 0; let runtimeInstanceId = "booting"; let throughJournalSeq = -1;
   let activeSessionId: string | undefined;
   let activeAbort: (() => boolean) | undefined;
-  const booted = await bootCli({ onForceCleanup: io.onForceCleanup, kind: "cli-run", workspace, dataRoot, persistentArtifacts: persistent, permissionMode: options.permissionMode, permissionModeExplicit: options.permissionModeExplicit, sandboxInherited: options.sandboxInherited, pinnedHarness, mock: options.mock, model: options.model, headlessInput: input, headlessSessionId: options.resume, env: io.env, onHeadlessSession: (sessionId, abort) => { activeSessionId = sessionId; activeAbort = abort; io.onControl?.({ sessionId, agentRunId: sessionId, abort }); }, onLiveEvent: (event) => io.onLiveEvent?.({ ...event, schemaVersion: 1, runtimeInstanceId, liveSeq: liveSeq++, throughJournalSeq }) }).catch((error: unknown) => {
+  const booted = await bootCli({ onForceCleanup: io.onForceCleanup, kind: "cli-run", workspace, dataRoot, persistentArtifacts: persistent, permissionMode: options.permissionMode, permissionModeExplicit: options.permissionModeExplicit, sandboxInherited: options.sandboxInherited, approveAll: options.approveAll, pinnedHarness, mock: options.mock, model: options.model, headlessInput: input, headlessSessionId: options.resume, env: io.env, onHeadlessSession: (sessionId, abort) => { activeSessionId = sessionId; activeAbort = abort; io.onControl?.({ sessionId, agentRunId: sessionId, abort }); }, onLiveEvent: (event) => io.onLiveEvent?.({ ...event, schemaVersion: 1, runtimeInstanceId, liveSeq: liveSeq++, throughJournalSeq }) }).catch((error: unknown) => {
     // Cordis startup wraps plugin failures; a pinned selection that cannot run keeps its own code.
     for (let cause = error; cause instanceof Error; cause = cause.cause)
       if ((cause as { code?: unknown }).code === "HARNESS_SELECTION_INVALID") throw new CliError(cause.message, "HARNESS_SELECTION_INVALID", 3);

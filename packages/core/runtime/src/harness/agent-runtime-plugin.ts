@@ -5,13 +5,13 @@ import { EvolutionApproval } from "./evolution-approval.js";
 import { createPluginEdits } from "./plugin-edits-host.js";
 import type { PluginEdits } from "@actspace/plugin-manager";
 import type { ToolExecutionContext } from "@actspace/tool-runtime";
-import { emitNotification, getLeasedService, getService, provideService, requireService, type CordisContext } from "@actspace/cordis-adapter";
+import { emitNotification, getLeasedService, getService, provideService, requireService, serviceKey, type CordisContext } from "@actspace/cordis-adapter";
 import { HARNESS_CONTROL_SERVICE, HarnessControl, loadArtifact, type SelectionDescription } from "@actspace/harness-control";
 import type { HarnessMountRequest } from "@actspace/boot";
 import { canonical } from "@actspace/composition";
 import { AGENT_REGISTRY_SERVICE, MainAgentInbox, type AgentRegistryContract } from "@actspace/agent";
 import { SubagentManager } from "@actspace/subagent";
-import { EMPTY_MODELS_HOST_PORT, homePath } from "@actspace/shared";
+import { EMPTY_MODELS_HOST_PORT, HARNESS_EVALUATION_SERVICE_ID, homePath, type HarnessEvaluationService } from "@actspace/shared";
 import { projectPermissionMode } from "@actspace/session-projection";
 import { SESSION_TRANSCRIPT_SERVICE, transcriptPath } from "@actspace/session-transcript";
 import { PinnedHarnessError, type AgentRuntimeHostPort, type PinnedHarness } from "./agent-host-port.js";
@@ -23,6 +23,8 @@ import { SANDBOX_SERVICE } from "@actspace/sandbox/types";
 import { AGENT_FACTORY_SERVICE, AGENT_RUNTIME_HOST_PORT, AGENT_RUNTIME_SERVICE, MODELS_HOST_PORT, SESSION_RUNTIME_HOST_PORT, SESSION_RUNTIME_SERVICE } from "../service-keys.js";
 
 const CONSUMER = "Agent runtime plugin";
+/** The evaluation plugin's service, looked up when an edit is evaluated (it may not be mounted). */
+const HARNESS_EVALUATION = serviceKey<HarnessEvaluationService>(HARNESS_EVALUATION_SERVICE_ID);
 
 export const inject = Object.freeze(DEFAULT_HARNESS_SHARED_SERVICES.filter(name => !OPTIONAL_HOST_SHARED_SERVICES.includes(name)));
 
@@ -137,6 +139,10 @@ export class AgentRuntimeService {
           approve: (review, context) => approval.requestPluginEdit(review, context as ToolExecutionContext),
           ...(roots ? { writableRoots: roots, readableFiles: roots } : {}),
           inspection: { appVersion: installation.version, customDisabled: host.launch?.customDisabled ?? false, docsRoot: actspaceDocsRoot },
+          // A Session with the Harness engineer marker proposes passive edits; their evaluation runs on the `harness.evaluation` service.
+          triggerOf: sessionId => { const marker = sessions.getOpen(sessionId)?.header.harnessEngineer; return marker ? { kind: "passive", runId: marker.runId } : undefined; },
+          evaluationService: () => getService(ctx, HARNESS_EVALUATION),
+          onError: error => host.onHarnessDiagnostic?.(error),
         });
         try { await edits.open(); } catch (error) { await edits.close(); throw error; }
         return edits;
@@ -174,7 +180,10 @@ export class AgentRuntimeService {
     for (const notice of notices) {
       try {
         const session = target.sessions.getOpen(notice.sessionId) ?? await target.sessions.resume(notice.sessionId);
-        await new MainAgentInbox(session).enqueue(notice.text, { taskId: notice.edit, kind: "plugin-edit", title: `插件修改 ${notice.edit}`, status: notice.status });
+        // An evaluation that came out worse goes back to the Harness engineer's Session, and wakes it: the engineer reads the report and goes on.
+        const evaluation = notice.status === "evaluation-worse";
+        await new MainAgentInbox(session).enqueue(notice.text, { taskId: notice.edit, kind: evaluation ? "evaluation" : "plugin-edit", title: `${evaluation ? "评估" : "插件修改"} ${notice.edit}`, status: notice.status });
+        if (evaluation) this.runs.service.wake(notice.sessionId);
       } catch (error) {
         target.report(new Error(`Restart result of plugin edit ${notice.edit} could not be written into Session ${notice.sessionId}: ${error instanceof Error ? error.message : String(error)}`, { cause: error }));
       }

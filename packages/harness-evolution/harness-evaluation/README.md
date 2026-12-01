@@ -1,16 +1,46 @@
 # Harness evaluation
 
-评估一个被动修改：当前版本和候选版本跑同一批题，对比后判定通过、变差、未评估或评估不到。题目和执行由 Harbor 负责，容器里跑的是命令行版本。设计见 `docs/design-docs/自进化的方案设计/V2-02-评估-用Harbor对比两个版本.md`。
+用 Harbor 对比当前 Harness 与候选。提供 `harness.evaluation`：`evaluate(request, signal)`、`checkEnvironment()`、`adoptBaseline({ editName, version })`。请求、结果与模型连接类型复用 `@actspace/shared`，设置由 `@actspace/harness-repo` 读取。
 
-目前是骨架：`harness.evaluation` 服务接口已定，方法都抛「未实现」，评估本身由后面的包实现。
+## 运行
 
-## 做什么
+- 必需 Docker、Python 3.12 以上和 Harbor；已实跑 Harbor 0.20.0。云端还需要 `harbor[daytona]`、`DAYTONA_API_KEY`，以及设置里的云端凭据提示确认。
+- 从 `actspace.host.session` 读取数据目录；可选端口 `actspace.host.model-connection` 提供默认模型连接，没有连接返回「未评估」。桌面端的实现是 `createDesktopModelConnectionPort`，独立 Host 的实现是 `createEnvModelConnectionPort` / `createHostModelConnectionPort`。
+- 默认 `terminal-bench-sample@2.0`，每题 2 次。设置里的目录和非空的 `harness/evolution/tasks/` 一起交给 Harbor。Host 插件修改直接返回「评估不到」。
+- `actspace_agent.py` 只负责安装 Node / rg / CLI、执行固定版本、回报 token。容器使用任务本身的工作目录和 `--sandbox-inherited --approve-all --permission-mode full-access`。`ask` 逐次自动批准，仅用于用完即弃的外层沙箱；普通 CLI 默认立即拒绝审批并退出 4。外来产物先通过 CLI 的 `--foreign-artifacts` 重新定位，再做正常的 `validateCandidate`；不绕过产物文件或目标共享模块的完整性校验。
+- 连接和 Key 只放子进程环境，不写任务配置。Harbor 使用 HTTP 代理；本机的回环代理在 Docker 容器中改为 `host.docker.internal`。云端应配置云端可访问的代理。模型的输入 token 统计包含缓存命中。
 
-- 提供全局服务 `harness.evaluation`：`evaluate(request, signal)`、`checkEnvironment()`、`adoptBaseline({ editName, version })`。接口、请求和结果类型在 `@actspace/shared` 的 `harness-evaluation.ts`；本包的 `./types` 只建服务键 `HARNESS_EVALUATION_SERVICE` 和 Host 端口键 `MODEL_CONNECTION_PORT`。
-- 可选 inject `actspace.host.model-connection`：桌面端和独立 Host 各提供一份，评估用它取默认模型的连接，没有时 `evaluate` 返回 `not-evaluated`（`no-model`）。
-- 设置（评估位置、每题次数、数据集）用 `@actspace/harness-repo` 的 `readEvolutionSettings` 读；目录在 `<dataRoot>/harness/evolution/` 下的 `eval/`、`baselines/`、`tasks/`。
+模型连接支持 OpenAI Completions / Responses 和 Anthropic。`ResolvedModelConnection.authScheme` 沿用桌面连接的 `x-api-key` / `bearer`，经 `LLM_AUTH_SCHEME` 交给 CLI；Bearer 只发送 `Authorization`，不再因鉴权方式返回「未评估」。
 
-## 入口与测试
+## 结果与基线
 
-- `src/plugin.ts`（占位服务）、`src/types.ts`（服务键）。
-- 测试在 `src/test/`：`pnpm --filter @actspace/harness-evaluation test`。
+配置、日志、逐题结果、`report.json` 放在 `harness/evolution/eval/<修改名>/<本次编号>/`。Harbor 判分失败时也可能退出 0，因此逐题检查 `result.json` 的异常、奖励和次数；奖励 0 是正常成绩。
+
+异常按 Harbor 源码（`src/harbor/trial/errors.py`、`agents/installed/base.py`、`environments/`、`verifier/verifier.py`、`models/trial/error_policy.py`）区分：
+
+| 归类 | 异常与处理 |
+|---|---|
+| Agent，记 0 分 | `AgentTimeoutError`、运行阶段的 `NonZeroAgentExitCodeError`、`OutputTokenExceededError`、`ContextWindowExceededError`、`ContextLengthExceededError`、`OutputLengthExceededError`、`AgentSafetyRefusalError`、`ContentPolicyViolationError`、`UnsupportedModelParametersError`。不重试，逐题报告保留异常类型。 |
+| 环境，单题重试一次 | `AgentSetupTimeoutError`、`EnvironmentStartTimeoutError`、`SandboxBuildFailedError`、`HealthcheckError`、`MemoryLimitExceededError` / `SandboxLikelyOutOfMemoryError`（整个环境的内存监测）、容器/Docker 异常、安装阶段的非零退出（含依赖 404）、`VerifierTimeoutError`、`AddTestsDirError`、`VerifierOutputParseError`、`DownloadVerifierDirError`、`RewardFileNotFoundError` / `RewardFileEmptyError`。 |
+| 环境，单题重试一次 | 模型服务/网络/凭据不可用：`ApiError`、`ApiRateLimitError`、`ApiUsageLimitError`、`ApiInternalServerError`、`ApiOverloadedError`、`ApiConnectionClosedError`、`ApiResponseStalledError`、`UnknownApiError`、`ApiProviderResourceNotFoundError`、`AgentAuthenticationError`、`ModelNotFoundError`、`AgentVersionTooOldError`、`NetworkConnectionError`。 |
+| 环境，单题重试一次 | 未识别异常、Harbor `RuntimeError`、无法读取逐题 `result.json`（本包标记 `ResultFileReadError`）、外来产物缺共享模块或选择不兼容。判分日志明确出现 QEMU 崩溃、架构错误或依赖下载 404 时标记 `VerifierEnvironmentError`，防止 Harbor 把环境失败写成零分。缺少逐题配置或整次结果无法读取时改为重试 Harbor 整次。 |
+
+CLI 会把模型连接错误统一包装成 `NonZeroAgentExitCodeError`。若 `agent/result.json` 的 `error.code` 明确为 `authentication`、`permission`、`quota`、`rate-limit`、`provider`、`proxy`、`network`、`timeout`、`malformed-stream`，仍归环境并重试；这是 `llm-service/src/failure.ts` 的连接错误分类。`context-overflow`、`invalid-request` 和未知非零退出保留为 Agent 零分，不根据模型文本或工具输出猜测。
+
+单题重试保留题目的仓库、提交和路径，但把 Harbor 的统计来源设为 `adhoc`，避免 Harbor 0.20.0 未给独立任务建立原来源指标表的问题。
+
+先看异常发生的阶段，再看类型；安装中的 `NonZeroAgentExitCodeError` 属于环境。环境异常重试后，两边在同一题上均有环境异常时剔除这题，报告的 `excludedTasks` 列出原因；只剩一边有环境异常则整次「未评估」。有效题少于原题数一半也「未评估」；正好一半仍可比较。剔除后重新汇总两边成绩，`N` 取有效题数。Agent 崩溃或超时始终计入成绩，不会被当作环境问题剔除。
+
+Harbor 进程本身失败时重试整次一次，仍失败返回「未评估」。整次包含单题和整次重试最长 2 小时；取消停止 Harbor 并抛 `AbortError`。
+
+候选均分下降超过 `1 / 题目数` 才算变差；相等、持平或进步都通过。token 和耗时不参与判定。
+
+基线在 `harness/evolution/baselines/`，键包含 Harness 版本、数据集来源、默认模型及其协议、鉴权方式和连接地址、每题次数。每题校验和或题集变化时重跑当前版本。普通重试保留有效基线，只重跑候选。**调用方在候选批准并生效后调用 `adoptBaseline`**，把这次候选结果提升为传入版本的基线；没有成功评估结果时不做事。
+
+## 打包与验证
+
+开发版从仓库 `artifacts/agent-cli-managed/linux-{arm64,x64}/actspace-agent.tar.gz` 读取；发布版在应用的 `evaluation/agent-cli-managed/`。Python 适配器随本包的 `files` 发布，也复制到应用 `evaluation/`。
+
+在 Linux 运行 `pnpm package:agent-cli --linux-portable` 会先拒绝含本机二进制的生产依赖，再把同一份 JS 包输出给两种架构的 Node。桌面发布工作流先准备这两个包；本地 macOS 打包需先准备这些文件，或设置 `ACTSPACE_EVALUATION_CLI_ROOT`。CLI 包自身不带 Node，适配器按容器架构安装 Node。
+
+`pnpm --filter @actspace/harness-evaluation test` 使用假 Harbor 进程验证判定、基线、重试、超时、取消和环境分支；真实运行另行验证 Docker、模型和题目。

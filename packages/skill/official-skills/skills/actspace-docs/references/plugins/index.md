@@ -52,6 +52,7 @@
 | [`subagent-tools`](subagent-tools.md) | 子智能体 | 把任务交给子智能体，用一个临时的上下文窗口完成；工具：`agent`、`agent_fork`、`send_message`、`list_subagent_models` | `tools.subagents` | 下一步生效 |
 | [`subagent-codex`](subagent-codex.md) | Codex 子智能体 | 用本机 Codex 跑子任务，用它自己的权限，不经审批和沙箱；工具：`agent_codex` | `tools.subagent-codex` | 下一步生效 |
 | [`subagent-claude-code`](subagent-claude-code.md) | Claude Code | 用本机 Claude Code 跑子任务，用它自己的权限，不经审批和沙箱；工具：`agent_claude_code` | `tools.subagent-claude-code` | 下一步生效 |
+| [`stats-query`](stats-query.md) | Harness 指标查询 | 让 Agent 查询与统计页一致的 Harness 指标；工具：`harness_stats` |  | 下一步生效 |
 | [`plugin-manager`](plugin-manager.md) | 插件编写 | 让 Agent 查看、新增、修改和删除插件；工具：`harness_inspect`、`plugin_edit_start`、`plugin_edit_submit`、`plugin_edit_discard` | `tools.plugin-manager` | 空闲后生效 |
 
 ## Host

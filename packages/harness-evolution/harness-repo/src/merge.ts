@@ -1,16 +1,17 @@
 import { existsSync } from "node:fs";
-import type { EditFailure, EditRecord } from "./contracts.js";
+import { editTrigger, type EditFailure, type EditRecord } from "./contracts.js";
 import { removeEdit } from "./edits.js";
 import { isGitCommandError, runGit } from "./git.js";
 import { harnessPaths, MAIN_BRANCH } from "./repo.js";
 
-type Edit = Pick<EditRecord, "name" | "purpose" | "branch" | "worktree" | "sessionId">;
+type Edit = Pick<EditRecord, "name" | "purpose" | "branch" | "worktree" | "sessionId" | "trigger">;
 
 /** First word of the commit title (design V1-02 §2). */
 export type CommitKind = "新增" | "修改" | "删除" | "回滚";
 export const COMMIT_KINDS: readonly CommitKind[] = ["新增", "修改", "删除", "回滚"];
-/** Only "用户要求" today; failure triggers come in the next version. */
-export type CommitTrigger = "用户要求";
+/** 谁发起的：用户在对话里要求，或 Harness 工程师自己提出（被动修改，V2-01）。 */
+export type CommitTrigger = "用户要求" | "Harness 工程师";
+export const COMMIT_TRIGGERS: readonly CommitTrigger[] = ["用户要求", "Harness 工程师"];
 
 export type CommitFields = {
   kind: CommitKind;
@@ -116,7 +117,9 @@ export async function mergeEdit(dataRoot: string, edit: Edit, input: MergeInput)
     await runGit(repo, ["reset", "--hard", "HEAD"]);
     return { status: "empty", nextStep: "这次修改和 main 一样，没有可合并的内容。不需要的话放弃这次修改。" };
   }
-  const message = formatCommitMessage({ ...input, trigger: input.trigger ?? "用户要求", purpose: edit.purpose, session: edit.sessionId });
+  // 触发默认跟着修改记录走：被动修改记成 Harness 工程师，其余是用户要求。
+  const trigger = input.trigger ?? (editTrigger(edit).kind === "passive" ? "Harness 工程师" : "用户要求");
+  const message = formatCommitMessage({ ...input, trigger, purpose: edit.purpose, session: edit.sessionId });
   await runGit(repo, ["commit", "-F", "-"], { input: message });
   const commit = (await runGit(repo, ["rev-parse", "HEAD"])).stdout.trim();
   await removeEditGit(repo, edit);
@@ -126,15 +129,31 @@ export async function mergeEdit(dataRoot: string, edit: Edit, input: MergeInput)
 
 export type DiscardResult = { archiveRef: string; commit: string };
 
+/** 归档提交里额外记下的几项，历史页（`evolutionHistory`）靠它们区分「已拒绝」「已放弃」和原因。 */
+export type DiscardMeta = {
+  result: "已拒绝" | "已放弃";
+  /** 用户拒绝时填的理由。 */
+  userReason?: string;
+  /** 放弃的原因类型：评估变差（Harness 工程师自己放弃）、已过期（用户放弃）。 */
+  because?: "evaluation-worse" | "expired";
+};
+
 /**
  * Keeps what the worktree held as `refs/archive/<name>-<UTC time>` (design V1-02 §2), then removes the
  * worktree, the branch and the record. Unfinished merges and conflict markers are archived as they are.
+ * 被动修改的归档多记触发和 `meta`（V2-03 §3.6）。
  */
-export async function discardEdit(dataRoot: string, edit: Edit, reason: string): Promise<DiscardResult> {
+export async function discardEdit(dataRoot: string, edit: Edit, reason: string, meta?: DiscardMeta): Promise<DiscardResult> {
   const { repo } = harnessPaths(dataRoot);
   if (existsSync(edit.worktree)) {
     await runGit(edit.worktree, ["add", "-A"]);
-    await runGit(edit.worktree, ["commit", "--allow-empty", "--no-verify", "-F", "-"], { input: `放弃 ${edit.name}: ${oneLine(reason)}\n\n目的: ${oneLine(edit.purpose)}\n会话: ${edit.sessionId}\n` });
+    const extra = [
+      ...(editTrigger(edit).kind === "passive" ? ["触发: Harness 工程师"] : []),
+      ...(meta ? [`结果: ${meta.result}`] : []),
+      ...(meta?.userReason ? [`用户理由: ${oneLine(meta.userReason)}`] : []),
+      ...(meta?.because ? [`原因类型: ${meta.because}`] : []),
+    ];
+    await runGit(edit.worktree, ["commit", "--allow-empty", "--no-verify", "-F", "-"], { input: `放弃 ${edit.name}: ${oneLine(reason)}\n\n目的: ${oneLine(edit.purpose)}\n会话: ${edit.sessionId}\n${extra.map((line) => `${line}\n`).join("")}` });
   }
   const commit = (await runGit(repo, ["rev-parse", edit.branch])).stdout.trim();
   const archiveRef = `refs/archive/${edit.name}-${new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z")}`;
@@ -145,24 +164,45 @@ export async function discardEdit(dataRoot: string, edit: Edit, reason: string):
 }
 
 export type HistoryCommit = { commit: string; date: string; title: string; fields?: CommitFields };
-export type ArchivedEdit = { ref: string; name: string; commit: string; date: string; title: string };
+/** 归档提交的正文里记下的几项（`discardEdit`）；老的归档只有 `purpose` 和 `session`。 */
+export type ArchivedDetail = { purpose?: string; session?: string; trigger?: CommitTrigger; result?: DiscardMeta["result"]; userReason?: string; because?: NonNullable<DiscardMeta["because"]> };
+export type ArchivedEdit = { ref: string; name: string; commit: string; date: string; title: string; detail: ArchivedDetail };
 export type HarnessHistory = { commits: HistoryCommit[]; archived: ArchivedEdit[] };
 
-/** Recent commits on `main` (fields parsed when the message has the fixed format) and archived edits, newest first. */
-export async function history(dataRoot: string, limit = 20): Promise<HarnessHistory> {
+/** Recent commits on `main` (fields parsed when the message has the fixed format) and archived edits, newest first. `"all"` reads everything. */
+export async function history(dataRoot: string, limit: number | "all" = 20): Promise<HarnessHistory> {
   const { repo } = harnessPaths(dataRoot);
-  const log = (await runGit(repo, ["log", MAIN_BRANCH, `-n${limit}`, "--format=%H%x1f%cI%x1f%B%x1e"])).stdout;
+  const log = (await runGit(repo, ["log", MAIN_BRANCH, ...(limit === "all" ? [] : [`-n${limit}`]), "--format=%H%x1f%cI%x1f%B%x1e"])).stdout;
   const commits = log.split("\x1e").map((item) => item.trim()).filter(Boolean).map((item): HistoryCommit => {
     const [commit = "", date = "", message = ""] = item.split("\x1f");
     const fields = parseCommitMessage(message.trim());
     return { commit, date, title: message.split("\n")[0]!.trim(), ...(fields ? { fields } : {}) };
   });
-  const refs = (await runGit(repo, ["for-each-ref", "--sort=-creatordate", `--count=${limit}`, "--format=%(refname)%1f%(objectname)%1f%(creatordate:iso-strict)%1f%(subject)", "refs/archive/"])).stdout;
-  const archived = refs.split("\n").filter(Boolean).map((line): ArchivedEdit => {
-    const [ref = "", commit = "", date = "", title = ""] = line.split("\x1f");
-    return { ref, name: ref.replace(/^refs\/archive\//, "").replace(/-\d{8}T\d{6}Z$/, ""), commit, date, title };
+  const refs = (await runGit(repo, ["for-each-ref", "--sort=-creatordate", ...(limit === "all" ? [] : [`--count=${limit}`]), "--format=%(refname)%1f%(objectname)%1f%(creatordate:iso-strict)%1f%(subject)%1f%(body)%1e", "refs/archive/"])).stdout;
+  const archived = refs.split("\x1e").map((item) => item.trim()).filter(Boolean).map((line): ArchivedEdit => {
+    const [ref = "", commit = "", date = "", title = "", body = ""] = line.split("\x1f");
+    return { ref, name: ref.replace(/^refs\/archive\//, "").replace(/-\d{8}T\d{6}Z$/, ""), commit, date, title, detail: parseArchiveBody(body) };
   });
   return { commits, archived };
+}
+
+function parseArchiveBody(body: string): ArchivedDetail {
+  const fields = new Map<string, string>();
+  for (const line of body.split("\n")) {
+    const match = /^(目的|会话|触发|结果|用户理由|原因类型): ?(.*)$/.exec(line);
+    if (match) fields.set(match[1]!, match[2]!);
+  }
+  const trigger = fields.get("触发");
+  const result = fields.get("结果");
+  const because = fields.get("原因类型");
+  return {
+    ...(fields.has("目的") ? { purpose: fields.get("目的")! } : {}),
+    ...(fields.has("会话") ? { session: fields.get("会话")! } : {}),
+    ...(trigger === "用户要求" || trigger === "Harness 工程师" ? { trigger } : {}),
+    ...(result === "已拒绝" || result === "已放弃" ? { result } : {}),
+    ...(fields.has("用户理由") ? { userReason: fields.get("用户理由")! } : {}),
+    ...(because === "evaluation-worse" || because === "expired" ? { because } : {}),
+  };
 }
 
 async function removeEditGit(repo: string, edit: Edit): Promise<void> {

@@ -8,8 +8,8 @@ import { createRequire } from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
 const require = createRequire(import.meta.url);
 const { ContextPanelService } = require('../dist-electron/main/runtime-v2/context-panel-service.js');
-const { UsageReadModelService } = require('../dist-electron/main/runtime-v2/usage-read-model.js');
-const workerPath = new URL('../dist-electron/main/runtime-v2/usage-read-model-worker.js', import.meta.url);
+const { UsageReadModelService } = await import("@actspace/stats-read-model");
+const workerPath = new URL(import.meta.resolve('@actspace/stats-read-model/usage-read-model-worker'));
 const time = '2026-10-11T00:00:00Z';
 const descriptor = (seq, stamp = 'one') => ({ header: { sessionId: 's', createdAt: time }, throughSeq: seq, stamp, codecSetDigest: 'codec' });
 const manifest = (n=12) => ({ schemaVersion:1,estimatorVersion:'context-content-1',comparable:true,totalEstimatedTokens:n,buckets:{systemPrompt:n},entries:[{key:'["section","system","base"]',bucket:'systemPrompt',title:'System',estimatedTokens:n,preview:'NEVER_INDEX_THIS'}] });
@@ -125,7 +125,7 @@ test('bounded fallback preserves semantics after an index input failure and retr
 });
 
 test('Worker scheduler lets current Context progress while background work is queued',async()=>{
-  const {ReadModelScheduler}=require('../dist-electron/main/runtime-v2/read-model-scheduler.js');
+  const { ReadModelScheduler } = await import("@actspace/stats-read-model/read-model-scheduler");
   const scheduler=new ReadModelScheduler();const order=[];let release;
   const first=scheduler.run(false,()=>new Promise(resolve=>{release=resolve;}));
   const jobs=[...Array.from({length:9},(_,i)=>scheduler.run(true,async()=>{order.push(`f${i}`);})),scheduler.run(false,async()=>{order.push('background');})];
@@ -134,8 +134,8 @@ test('Worker scheduler lets current Context progress while background work is qu
 
 test('history stores only non-conversation entries and never exposes stored body text',async t=>{
   const f=await fixture(t);
-  const appended=events([prompt(),['user/message',{messageId:'a'}],['request/context',{requestId:'r',snapshot:snapshot()}]]);
-  appended[1].surface={kind:'append',node:{kind:'user',messageId:'a',content:'NEVER_INDEX_THIS body'}};
+  const appended=events([prompt(),['user/message',{messageId:'a',content:'NEVER_INDEX_THIS body'}],['request/context',{requestId:'r',snapshot:snapshot()}]]);
+  appended[1].surface={kind:'append'};
   await f.send({type:'context-journal',source:descriptor(2),events:appended,cursor:'1',first:true,final:true,reset:true});
   const result=await f.send({type:'context-query',sessionId:'s'});
   assert.deepEqual(result.previous.entries.map(e=>e.bucket),['systemPrompt']);assert(result.previous.buckets.conversation>0);assert(!JSON.stringify(result).includes('NEVER_INDEX_THIS'));
