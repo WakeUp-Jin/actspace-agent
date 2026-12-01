@@ -4,6 +4,7 @@ import { HOST_APPLICATION_SERVICE } from "@actspace/agent-host";
 import { DESKTOP_APP_SERVICE } from "@actspace/desktop-app";
 import { ENGLISH_LEARNING_SERVICE } from "@actspace/english-learning";
 import { HARNESS_CONTROL_SERVICE } from "@actspace/harness-control";
+import { HARNESS_EVOLUTION_SERVICE } from "@actspace/harness-engineer";
 import { HEADLESS_RUNNER_SERVICE } from "@actspace/headless";
 import { AGENT_RUNTIME_SERVICE, SESSION_RUNTIME_SERVICE } from "../service-keys.js";
 
@@ -23,6 +24,7 @@ export type ProfileServices = {
   readonly "agent.runtime": ServiceOf<typeof AGENT_RUNTIME_SERVICE>;
   readonly "headless.runner": ServiceOf<typeof HEADLESS_RUNNER_SERVICE>;
   readonly "harness.control": ServiceOf<typeof HARNESS_CONTROL_SERVICE>;
+  readonly "harness.evolution": ServiceOf<typeof HARNESS_EVOLUTION_SERVICE>;
   readonly "host.application": ServiceOf<typeof HOST_APPLICATION_SERVICE>;
   readonly "desktop.app": ServiceOf<typeof DESKTOP_APP_SERVICE>;
   readonly "english-learning": ServiceOf<typeof ENGLISH_LEARNING_SERVICE>;
@@ -38,6 +40,7 @@ export const PROFILE_SERVICE_KEYS: { readonly [K in keyof ProfileServices]: Serv
   "agent.runtime": AGENT_RUNTIME_SERVICE,
   "headless.runner": HEADLESS_RUNNER_SERVICE,
   "harness.control": HARNESS_CONTROL_SERVICE,
+  "harness.evolution": HARNESS_EVOLUTION_SERVICE,
   "host.application": HOST_APPLICATION_SERVICE,
   "desktop.app": DESKTOP_APP_SERVICE,
   "english-learning": ENGLISH_LEARNING_SERVICE,

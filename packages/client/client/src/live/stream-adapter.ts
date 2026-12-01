@@ -203,8 +203,8 @@ export class FixedRendererStreamAdapter {
   }
 }
 
-function isNoticeKind(kind: string): kind is "bash" | "agent" | "subagent" | "agent_message" {
-  return kind === "bash" || kind === "agent" || kind === "subagent" || kind === "agent_message";
+function isNoticeKind(kind: string): kind is "bash" | "agent" | "subagent" | "agent_message" | "evaluation" {
+  return kind === "bash" || kind === "agent" || kind === "subagent" || kind === "agent_message" || kind === "evaluation";
 }
 
 type DeltaEvent = Extract<RuntimeStreamEvent, { type: "assistant_text_delta" | "assistant_thinking_delta" }>;

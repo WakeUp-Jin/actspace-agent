@@ -25,6 +25,11 @@
       "import": "./dist/plugin.js",
       "default": "./dist/plugin.js"
     },
+    "./prompt-plugin": {
+      "types": "./dist/prompt-plugin.d.ts",
+      "import": "./dist/prompt-plugin.js",
+      "default": "./dist/prompt-plugin.js"
+    },
     "./types": {
       "types": "./dist/types.d.ts",
       "import": "./dist/types.js",

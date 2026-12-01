@@ -2,7 +2,7 @@ import { readSessionWorkspaceFacts } from "./session-workspace-facts";
 import { attachmentMediaType } from "./attachment-media-type";
 import type { EnglishLearningService, SpeechHostPort } from "@actspace/english-learning";
 import { profileService } from "./profile-service";
-import { formatChatAttachmentIssue, HARNESS_EVOLUTION_SERVICE_ID, type ChatAttachmentIssue, type EnglishLearningTargetInput, type EnglishLearningState, type HarnessEvolutionChange, type HarnessEvolutionListener, type HarnessEvolutionService } from "@actspace/shared";
+import { formatChatAttachmentIssue, type ChatAttachmentIssue, type EnglishLearningTargetInput, type EnglishLearningState, type HarnessEvolutionChange, type HarnessEvolutionListener, type HarnessEvolutionService } from "@actspace/shared";
 import { readWorkspaceRegistry, resolveWorkspaceSelection } from "../workspace-registry-service";
 import { FixedRendererStreamAdapter } from "./fixed-renderer-stream-adapter";
 import { SubagentActivityBoard } from "./subagent-activity";
@@ -512,10 +512,9 @@ export class DesktopRuntimeRegistry {
 
   /**
    * 运行中 Host 的 `harness.evolution` 服务（V2-03 §4）；Host 没起来、或没有加载调度插件时是 `undefined`。
-   * 按 id 取、类型来自共享契约：`ProfileServices` 里还没有这一项（服务由 `@actspace/harness-engineer` 注册）。
    */
   harnessEvolution(): HarnessEvolutionService | undefined {
-    return this.#profile?.context.get?.(HARNESS_EVOLUTION_SERVICE_ID) as HarnessEvolutionService | undefined;
+    return this.#profile && profileService(this.#profile, "harness.evolution");
   }
 
   /** 订阅服务的状态变化；Host 重启后自动接到新服务上。返回取消订阅的函数。 */

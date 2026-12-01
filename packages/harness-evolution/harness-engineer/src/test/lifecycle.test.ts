@@ -1,21 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { manifest } from "../manifest.js";
-import { createPlaceholderHarnessEvolution } from "../plugin.js";
+import { HARNESS_ENGINEER_PROMPT_PLUGIN_ID } from "../engineer-prompt.js";
+import { manifest, promptManifest } from "../manifest.js";
 import { HARNESS_EVOLUTION_SERVICE_ID } from "../types.js";
 
-describe("harness-engineer skeleton", () => {
-  it("declares harness.evolution", () => {
+describe("harness-engineer manifests", () => {
+  it("declares harness.evolution and the input source registry", () => {
     expect(HARNESS_EVOLUTION_SERVICE_ID).toBe("harness.evolution");
-    expect(manifest.behaviors[0]?.provides).toContain(HARNESS_EVOLUTION_SERVICE_ID);
+    expect(manifest.behaviors[0]?.provides).toEqual(expect.arrayContaining([HARNESS_EVOLUTION_SERVICE_ID, "harness.input-sources"]));
   });
 
-  it("covers every method of the V2-03 table and each one says it is not implemented", async () => {
-    const service = createPlaceholderHarnessEvolution();
-    expect(Object.keys(service).sort()).toEqual(
-      ["abandon", "checkEnvironment", "decide", "getEdit", "getSettings", "history", "lastRunSession", "listEdits", "overview", "retry", "runNow", "setSettings", "stop", "subscribe"],
-    );
-    await expect(service.overview()).rejects.toThrow("not implemented");
-    await expect(service.decide("x", "approve")).rejects.toThrow("not implemented");
-    expect(() => service.subscribe(() => undefined)).toThrow("not implemented");
+  it("keeps the prompt in its own plugin so it can be edited on its own", () => {
+    expect(promptManifest.pluginId).toBe(HARNESS_ENGINEER_PROMPT_PLUGIN_ID);
+    expect(promptManifest.behaviors[0]?.module).toBe("./prompt-plugin.js");
+    expect(promptManifest.contributions.contributions).toEqual(["harness-engineer/v1"]);
   });
 });

@@ -21,10 +21,13 @@
 ## 提供的服务
 
 - `harness.evolution`
+- `harness.input-sources`
 
 ## 依赖的服务
 
-没有。
+- `actspace.host.session`（必需）
+- `session.runtime`（必需）
+- `agent.runtime`（必需）
 
 ## 注册的工具
 

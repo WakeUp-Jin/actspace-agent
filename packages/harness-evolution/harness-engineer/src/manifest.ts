@@ -1,4 +1,5 @@
 import { defineBuiltinPluginManifest } from "@actspace/cordis-adapter";
+import { HARNESS_ENGINEER_PROMPT_PLUGIN_ID as PROMPT_PLUGIN_ID } from "./engineer-prompt.js";
 
 export const HARNESS_ENGINEER_PLUGIN_ID = "actspace.harness-engineer" as const;
 
@@ -10,6 +11,19 @@ export const manifest = defineBuiltinPluginManifest({
   entry: { entryId: "harness-engineer", behavior: "./plugin.js", required: false },
   host: { required: [], optional: [] },
   frontend: null,
-  injects: [],
-  contributions: { services: ["harness.evolution"], tools: [], prompts: [], events: [] },
+  injects: ["actspace.host.session", "session.runtime", "agent.runtime"],
+  contributions: { services: ["harness.evolution", "harness.input-sources"], tools: [], prompts: [], events: [] },
+});
+
+/** Harness 工程师的提示词：只在带标记的会话里注册，和调度插件分开，方便单独改。 */
+export const promptManifest = defineBuiltinPluginManifest({
+  display: { title: "工程师提示词", description: "只给 Harness 工程师的会话加系统提示词", scope: "global", defaultEnabled: true, canDisable: false },
+  pluginId: PROMPT_PLUGIN_ID,
+  version: "0.1.0",
+  name: "ActSpace Harness Engineer Prompt",
+  entry: { entryId: "harness-engineer-prompt", behavior: "./prompt-plugin.js", required: false },
+  host: { required: [], optional: [] },
+  frontend: null,
+  injects: ["session.runtime"],
+  contributions: { services: ["harness-engineer-prompt"], tools: [], prompts: ["harness-engineer/v1"], events: [] },
 });

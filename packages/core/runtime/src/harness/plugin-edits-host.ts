@@ -5,7 +5,7 @@ import { resolveHarnessPatch } from "@actspace/composition";
 import { loadArtifact, type SelectionDescription } from "@actspace/harness-control";
 import { actspaceDocsRoot } from "@actspace/official-skills";
 import { PluginEdits, type PluginEditApproval, type PluginEditRoots, type PluginEditsEvaluation, type PluginEditsOptions, type PluginEditsPort } from "@actspace/plugin-manager";
-import { harnessRevisionKey, homePath, type HarnessEvaluationService, type HarnessEvaluationVersion } from "@actspace/shared";
+import { harnessRevisionKey, homePath, type HarnessEvaluationVersion } from "@actspace/shared";
 import { isHarnessToolPlugin as isToolPlugin, PLUGIN_CATALOG, type PluginCatalogEntry } from "../plugin-catalog.js";
 import type { AgentRuntimeService } from "./agent-runtime-plugin.js";
 import { pluginSourcesRoot, pluginTypesRoot } from "./plugin-paths.js";
@@ -40,7 +40,7 @@ export type CreatePluginEditsOptions = {
   /** Whether a Session is a Harness engineer's run: its edits are passive. */
   readonly triggerOf?: PluginEditsOptions["triggerOf"];
   /** The `harness.evaluation` service of the running Host, when it is mounted; without it a passive edit is "未评估". */
-  readonly evaluationService?: () => HarnessEvaluationService | undefined;
+  readonly evaluationService?: PluginEditsEvaluation["service"];
   /** Errors of background work (evaluations, queued approvals). */
   readonly onError?: (error: unknown) => void;
 };

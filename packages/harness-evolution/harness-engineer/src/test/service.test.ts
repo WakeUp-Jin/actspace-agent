@@ -1,0 +1,328 @@
+import { readFile, readdir } from "node:fs/promises";
+import { join } from "node:path";
+import { describe, expect, it, vi } from "vitest";
+import { homePath, type HarnessEvaluationService } from "@actspace/shared";
+import { updateEvolutionSettings } from "@actspace/harness-repo";
+import { HarnessEvolution, type HarnessEvolutionDeps } from "../service.js";
+import { readEvolutionState, writeEvolutionState } from "../state.js";
+import { fakeApp, fakeEdits, staticSource, tempRoot, until } from "./helpers.js";
+
+const at = (day: number, h: number, m = 0) => new Date(2026, 11, day, h, m, 0, 0).getTime();
+
+async function setup(overrides: Partial<HarnessEvolutionDeps> & { now?: () => number } = {}) {
+  const dataRoot = await tempRoot();
+  const app = fakeApp();
+  const edits = fakeEdits();
+  const errors: unknown[] = [];
+  const clock = { now: at(2, 20) };
+  const service = new HarnessEvolution({
+    dataRoot, application: () => app, edits: async () => edits, evaluation: () => undefined,
+    sources: () => [staticSource("a"), staticSource("b")],
+    now: () => clock.now, pollMs: 1, tickMs: 3_600_000, newRunId: (() => { let n = 0; return () => `run-${++n}`; })(),
+    onError: (error) => errors.push(error), ...overrides,
+  });
+  return { dataRoot, app, edits, errors, clock, service };
+}
+
+describe("schedule", () => {
+  it("starts a run when the daily time comes, only when the Harness is idle", async () => {
+    const { dataRoot, app, clock, service } = await setup();
+    await service.open();
+    expect((await service.overview()).nextRunAt).toBe(new Date(at(3, 3)).toISOString());
+    clock.now = at(3, 2, 59);
+    await service.tick();
+    expect(app.calls.created).toHaveLength(0);
+    clock.now = at(3, 3, 0);
+    app.idle = false;
+    await service.tick();
+    expect(app.calls.created).toHaveLength(0);
+    app.idle = true;
+    await service.tick();
+    await until(() => app.calls.submitted.length === 1, "submit");
+    expect((await readEvolutionState(dataRoot)).lastRun).toMatchObject({ runId: "run-1", trigger: "scheduled" });
+    expect((await service.overview()).state).toBe("running");
+    app.taskState = "completed";
+    await until(async () => (await readEvolutionState(dataRoot)).lastRun?.outcome === "completed", "completed");
+    const state = await readEvolutionState(dataRoot);
+    expect(state.nextRunAt).toBe(new Date(at(4, 3)).toISOString());
+    expect((await service.overview()).state).toBe("idle");
+    await service.dispose();
+  });
+
+  it("makes up a schedule missed while the app was closed exactly once", async () => {
+    const { dataRoot, app, clock, service } = await setup();
+    await writeEvolutionState(dataRoot, { schemaVersion: 1, nextRunAt: new Date(at(1, 3)).toISOString() });
+    await service.open();
+    expect((await readEvolutionState(dataRoot)).missedSchedule).toBe(true);
+    app.idle = false;
+    await service.tick();
+    expect(app.calls.created).toHaveLength(0);
+    app.idle = true;
+    await service.tick();
+    await until(() => app.calls.submitted.length === 1, "catch-up submit");
+    expect((await readEvolutionState(dataRoot)).lastRun?.trigger).toBe("catch-up");
+    app.taskState = "completed";
+    await until(async () => (await readEvolutionState(dataRoot)).lastRun?.outcome === "completed", "completed");
+    clock.now = at(2, 21);
+    await service.tick();
+    await service.tick();
+    expect(app.calls.created).toHaveLength(1);
+    expect((await readEvolutionState(dataRoot)).missedSchedule).toBeUndefined();
+    await service.dispose();
+  });
+
+  it("never runs on a schedule when the schedule is off, and a changed time applies at once", async () => {
+    const { dataRoot, app, clock, service } = await setup();
+    await updateEvolutionSettings(dataRoot, { schedule: { enabled: false } });
+    await service.open();
+    expect((await service.overview()).nextRunAt).toBeUndefined();
+    clock.now = at(5, 12);
+    await service.tick();
+    expect(app.calls.created).toHaveLength(0);
+    await service.setSettings({ schedule: { enabled: true, time: "13:30" } });
+    expect((await service.overview()).nextRunAt).toBe(new Date(at(5, 13, 30)).toISOString());
+    await service.setSettings({ schedule: { enabled: false } });
+    expect((await service.overview()).nextRunAt).toBeUndefined();
+    await service.dispose();
+  });
+
+  it("checks the schedule on its own timer", async () => {
+    vi.useFakeTimers();
+    try {
+      const { app, clock, service } = await setup({ tickMs: 1000 });
+      await service.open();
+      clock.now = at(3, 3, 1);
+      await vi.advanceTimersByTimeAsync(1100);
+      vi.useRealTimers();
+      await until(() => app.calls.created.length === 1, "timer tick run");
+      await service.dispose();
+    } finally { vi.useRealTimers(); }
+  });
+});
+
+describe("one run", () => {
+  it("creates a marked full-access session in the run directory and writes every source overview", async () => {
+    const { dataRoot, app, service } = await setup();
+    await service.open();
+    const started = await service.runNow();
+    expect(started).toEqual({ started: true, runId: "run-1" });
+    await until(() => app.calls.submitted.length === 1, "submit");
+    const runDir = join(homePath(dataRoot, "harnessEvolutionRuns"), "run-1");
+    expect(app.calls.created[0]).toEqual([undefined, runDir, "agent", undefined, { runId: "run-1" }]);
+    expect(app.calls.permission[0]).toEqual(["engineer-session", "full-access"]);
+    expect((await readdir(runDir)).sort()).toEqual(["a.md", "b.md", "overview.md"]);
+    expect(await readFile(join(runDir, "a.md"), "utf8")).toContain("概览 a");
+    const index = await readFile(join(runDir, "overview.md"), "utf8");
+    expect(index).toContain("源 a");
+    expect(index).toContain("读 b");
+    const task = String(app.calls.submitted[0]![2]);
+    expect(task).toContain(runDir);
+    expect(task).toContain("说明 a");
+    expect(await service.lastRunSession()).toEqual({ sessionId: "engineer-session", running: true });
+    app.taskState = "completed";
+    await until(async () => (await service.lastRunSession())?.running === false, "run end");
+    expect((await readEvolutionState(dataRoot)).lastRun).toMatchObject({ runId: "run-1", sessionId: "engineer-session", outcome: "completed", trigger: "manual" });
+    await service.dispose();
+  });
+
+  it("refuses a second run while one is running", async () => {
+    const { app, service } = await setup();
+    await service.open();
+    await service.runNow();
+    const again = await service.runNow();
+    expect(again).toMatchObject({ started: false, reason: "already-running" });
+    await until(() => app.calls.submitted.length === 1, "submit");
+    expect(app.calls.created).toHaveLength(1);
+    await service.stop();
+    await service.dispose();
+  });
+
+  it("stops the run: aborts the session and records stopped", async () => {
+    const { dataRoot, app, service } = await setup();
+    await service.open();
+    await service.runNow();
+    await until(() => app.calls.submitted.length === 1, "submit");
+    await service.stop();
+    expect(app.calls.aborted).toEqual([["engineer-session", "harness-evolution-stop"]]);
+    expect((await readEvolutionState(dataRoot)).lastRun).toMatchObject({ outcome: "stopped" });
+    expect((await service.overview()).state).toBe("idle");
+    expect((await service.runNow()).started).toBe(true);
+    await service.stop();
+    await service.dispose();
+  });
+
+  it("records a failed run with the reason when the session cannot be created", async () => {
+    const { dataRoot, app, errors, service } = await setup();
+    app.fail = new Error("没有可用的模型");
+    await service.open();
+    await service.runNow();
+    await until(async () => (await readEvolutionState(dataRoot)).lastRun?.outcome === "failed", "failed");
+    expect((await readEvolutionState(dataRoot)).lastRun?.error).toBe("没有可用的模型");
+    expect((await service.overview()).state).toBe("last-failed");
+    expect(errors).toHaveLength(1);
+    await service.dispose();
+  });
+
+  it("records the run error of a failed task", async () => {
+    const { dataRoot, app, service } = await setup();
+    app.runResult = { error: { message: "模型 401" } };
+    await service.open();
+    await service.runNow();
+    await until(() => app.calls.submitted.length === 1, "submit");
+    app.taskState = "failed";
+    await until(async () => (await readEvolutionState(dataRoot)).lastRun?.outcome === "failed", "failed");
+    expect((await readEvolutionState(dataRoot)).lastRun?.error).toBe("模型 401");
+    await service.dispose();
+  });
+
+  it("keeps a failing source from stopping the run and writes the error into its overview", async () => {
+    const failing = { ...staticSource("bad"), overview: async () => { throw new Error("读不到"); } };
+    const { dataRoot, app, errors, service } = await setup({ sources: () => [failing, staticSource("ok")] });
+    await service.open();
+    await service.runNow();
+    await until(() => app.calls.submitted.length === 1, "submit");
+    const runDir = join(homePath(dataRoot, "harnessEvolutionRuns"), "run-1");
+    expect(await readFile(join(runDir, "bad.md"), "utf8")).toContain("概览生成失败：读不到");
+    expect(await readFile(join(runDir, "ok.md"), "utf8")).toContain("概览 ok");
+    expect(errors).toHaveLength(1);
+    await service.stop();
+    await service.dispose();
+  });
+
+  it("marks a run that was cut off by an exit as failed after the restart", async () => {
+    const { dataRoot, service } = await setup();
+    await writeEvolutionState(dataRoot, { schemaVersion: 1, lastRun: { runId: "old", trigger: "manual", startedAt: new Date(at(2, 3)).toISOString(), sessionId: "s-old" } });
+    await service.open();
+    const state = await readEvolutionState(dataRoot);
+    expect(state.lastRun).toMatchObject({ runId: "old", outcome: "failed", error: "应用退出" });
+    expect(state.lastRun?.endedAt).toBeDefined();
+    expect(await service.overview()).toMatchObject({ state: "last-failed" });
+    expect(await service.lastRunSession()).toEqual({ sessionId: "s-old", running: false });
+    await service.dispose();
+  });
+
+  it("does not write an end state when the app shuts down mid-run, so the next start reads it as cut off", async () => {
+    const { dataRoot, app, service } = await setup();
+    await service.open();
+    await service.runNow();
+    await until(() => app.calls.submitted.length === 1, "submit");
+    await service.dispose();
+    const last = (await readEvolutionState(dataRoot)).lastRun;
+    expect(last?.endedAt).toBeUndefined();
+    expect(last?.sessionId).toBe("engineer-session");
+  });
+
+  it("waits for startup recovery when a run is requested before open() has finished", async () => {
+    const { dataRoot, app, service } = await setup();
+    const opening = service.open();
+    const started = service.runNow();
+    await opening;
+    expect(await started).toMatchObject({ started: true });
+    await until(() => app.calls.submitted.length === 1, "submit");
+    expect((await readEvolutionState(dataRoot)).lastRun).toMatchObject({ runId: "run-1", sessionId: "engineer-session" });
+    expect((await readEvolutionState(dataRoot)).lastRun?.error).toBeUndefined();
+    await service.stop();
+    await service.dispose();
+  });
+
+  it("says not-ready without an application service", async () => {
+    const { service } = await setup({ application: () => undefined });
+    await service.open();
+    expect(await service.runNow()).toMatchObject({ started: false, reason: "not-ready" });
+    await service.dispose();
+  });
+});
+
+describe("service methods", () => {
+  it("forwards edits, decisions and history to PluginEdits and maps the overview counts", async () => {
+    const { edits, service } = await setup();
+    edits.edits = [
+      { id: "a", title: "A", reason: "为了 A", status: "pending-review", runId: "r" },
+      { id: "b", title: "B", status: "evaluating" },
+      { id: "c", title: "C", status: "expired", statusNote: "冲突" },
+    ];
+    edits.history = [{ id: "h", title: "H", at: "2026-12-01T00:00:00.000Z", result: "applied", source: { kind: "user" } }];
+    await service.open();
+    expect(await service.overview()).toMatchObject({ pendingReviewCount: 1, processingCount: 2, state: "never-run" });
+    expect(await service.listEdits()).toEqual([
+      { id: "a", title: "A", reason: "为了 A", status: "pending-review" },
+      { id: "b", title: "B", status: "evaluating" },
+      { id: "c", title: "C", status: "expired", statusNote: "冲突" },
+    ]);
+    expect(await service.getEdit("a")).toMatchObject({ runId: "r" });
+    expect(await service.getEdit("zzz")).toBeUndefined();
+    await service.decide("a", "reject", "不要");
+    await service.retry("b");
+    await service.abandon("c");
+    expect(edits.calls).toEqual({ decide: [["a", "reject", "不要"]], retry: [["b"]], abandon: [["c"]] });
+    expect(await service.history()).toBe(edits.history);
+    await service.dispose();
+  });
+
+  it("returns empty lists and refuses decisions when the edit flow is not available", async () => {
+    const { errors, service } = await setup({ edits: async () => { throw new Error("固定 Harness"); } });
+    await service.open();
+    expect(await service.listEdits()).toEqual([]);
+    expect(await service.history()).toEqual([]);
+    await expect(service.decide("a", "approve")).rejects.toThrow("固定 Harness");
+    expect(errors.length).toBeGreaterThan(0);
+    await service.dispose();
+  });
+
+  it("forwards the environment check to harness.evaluation, and reports unavailable without it", async () => {
+    const environment = { available: true, checks: [{ id: "docker" as const, ok: true, required: true }] };
+    const evaluation = { checkEnvironment: vi.fn(async () => environment) } as unknown as HarnessEvaluationService;
+    const withService = await setup({ evaluation: () => evaluation });
+    await withService.service.open();
+    expect(await withService.service.checkEnvironment()).toBe(environment);
+    await withService.service.dispose();
+    const without = await setup();
+    await without.service.open();
+    expect(await without.service.checkEnvironment()).toEqual({ available: false, checks: [] });
+    await without.service.dispose();
+  });
+
+  it("reads and writes settings, rejecting a bad patch", async () => {
+    const { service } = await setup();
+    await service.open();
+    expect((await service.getSettings()).evaluation.trialsPerTask).toBe(2);
+    expect((await service.setSettings({ evaluation: { trialsPerTask: 4 } })).evaluation.trialsPerTask).toBe(4);
+    expect((await service.getSettings()).evaluation.trialsPerTask).toBe(4);
+    await expect(service.setSettings({ evaluation: { trialsPerTask: 99 } })).rejects.toThrow("trialsPerTask");
+    await service.dispose();
+  });
+
+  it("pushes passive edit changes, run changes and settings changes to subscribers", async () => {
+    const { app, edits, service } = await setup();
+    await service.open();
+    const seen: unknown[] = [];
+    const stop = service.subscribe((change) => seen.push(change));
+    await until(() => true);
+    edits.emit({ name: "x", status: "pending-review", passive: true });
+    edits.emit({ name: "y", status: "editing", passive: false });
+    await service.setSettings({ schedule: { time: "04:00" } });
+    await service.runNow();
+    await until(() => app.calls.submitted.length === 1, "submit");
+    app.taskState = "completed";
+    await until(() => seen.filter((change) => (change as { kind: string }).kind === "run").length >= 3, "run changes");
+    expect(seen).toContainEqual({ kind: "edit", editId: "x" });
+    expect(seen).not.toContainEqual({ kind: "edit", editId: "y" });
+    expect(seen).toContainEqual({ kind: "settings" });
+    stop();
+    const count = seen.length;
+    edits.emit({ name: "z", status: "pending-review", passive: true });
+    expect(seen).toHaveLength(count);
+    await service.dispose();
+  });
+
+  it("opens the edit flow once at startup, so edits that were evaluating resume", async () => {
+    const open = vi.fn(async () => fakeEdits());
+    const { service } = await setup({ edits: open });
+    await service.open();
+    await until(() => open.mock.calls.length === 1, "edit flow opened");
+    await service.listEdits();
+    await service.history();
+    expect(open).toHaveBeenCalledTimes(1);
+    await service.dispose();
+  });
+});

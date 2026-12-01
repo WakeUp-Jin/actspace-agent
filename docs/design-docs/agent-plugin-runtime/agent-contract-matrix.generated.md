@@ -5,7 +5,7 @@
 
 This document is an audit view of the current ActSpace v2 declarations. It never activates Runtime services, plugins, Session persistence, tools or Cordis entries.
 
-- Services: 61
+- Services: 62
 - Events: 86 (Session core 14, Loop interventions 8, notifications 7)
 - Plugins: 56
 - Packages: 78
@@ -40,6 +40,7 @@ This document is an audit view of the current ActSpace v2 declarations. It never
 | harness.control | actspace.harness-control | declared |  | harness.control | - | packages/harness-evolution/harness-control/src/manifest.ts | cordis-adapter/service-contract |
 | harness.evaluation | actspace.harness-evaluation | declared |  | harness-evaluation | - | packages/harness-evolution/harness-evaluation/src/manifest.ts | cordis-adapter/service-contract |
 | harness.evolution | actspace.harness-engineer | declared |  | harness-engineer | - | packages/harness-evolution/harness-engineer/src/manifest.ts | cordis-adapter/service-contract |
+| harness.input-sources | actspace.harness-engineer | declared |  | harness-engineer | - | packages/harness-evolution/harness-engineer/src/manifest.ts | cordis-adapter/service-contract |
 | headless.runner | actspace.headless | declared |  | headless.runner | - | packages/host/headless/src/manifest.ts | cordis-adapter/service-contract |
 | host.application | actspace.agent-host | declared |  | host.application | - | packages/host/agent-host/src/manifest.ts | cordis-adapter/service-contract |
 | llm.route.pi-ai | actspace.llm.pi-ai | declared |  | llm.pi-ai | - | packages/llm/llm-pi-ai/src/manifest.ts | cordis-adapter/service-contract |
@@ -224,7 +225,7 @@ This document is an audit view of the current ActSpace v2 declarations. It never
 | actspace.filesystem-search | ActSpace Filesystem Search | 2.0.0 | tools.filesystem-search | active | true | tools.filesystem-search | tools.runtime | filesystem.read | packages/fs/tool-fs-search/src/manifest.ts#manifest | cordis-adapter/event-contract<br>cordis-adapter/service-contract |
 | actspace.filesystem-write | ActSpace Filesystem Write | 2.0.0 | tools.filesystem-write | active | true | tools.filesystem-write | tools.runtime | filesystem.write | packages/fs/tool-fs-write/src/manifest.ts#manifest | cordis-adapter/event-contract<br>cordis-adapter/service-contract |
 | actspace.harness-control | Harness control | 1 | harness.control | active | true | harness.control | actspace.host.harness-control | - | packages/harness-evolution/harness-control/src/manifest.ts#manifest | cordis-adapter/event-contract<br>cordis-adapter/service-contract |
-| actspace.harness-engineer | ActSpace Harness Engineer | 0.1.0 | harness-engineer | optional | false | harness.evolution | - | - | packages/harness-evolution/harness-engineer/src/manifest.ts#manifest | cordis-adapter/event-contract<br>cordis-adapter/service-contract |
+| actspace.harness-engineer | ActSpace Harness Engineer | 0.1.0 | harness-engineer | optional | false | harness.evolution<br>harness.input-sources | actspace.host.session<br>agent.runtime<br>session.runtime | - | packages/harness-evolution/harness-engineer/src/manifest.ts#manifest | cordis-adapter/event-contract<br>cordis-adapter/service-contract |
 | actspace.harness-evaluation | ActSpace Harness Evaluation | 0.1.0 | harness-evaluation | optional | false | harness.evaluation | actspace.host.session | - | packages/harness-evolution/harness-evaluation/src/manifest.ts#manifest | cordis-adapter/event-contract<br>cordis-adapter/service-contract |
 | actspace.headless | ActSpace Headless Runner | 0.1.0 | headless.runner | active | true | headless.runner | actspace.host.headless<br>agent.runtime<br>session.runtime | - | packages/host/headless/src/manifest.ts#manifest | cordis-adapter/event-contract<br>cordis-adapter/service-contract |
 | actspace.image-generation | ActSpace Image Generation | 2.0.0 | tools.image-generation | active | true | tools.image-generation | actspace.host.tools.image-generation<br>tools.runtime | filesystem.write<br>network | packages/image/tool-image-generation/src/manifest.ts#manifest | cordis-adapter/event-contract<br>cordis-adapter/service-contract |
@@ -287,7 +288,7 @@ This document is an audit view of the current ActSpace v2 declarations. It never
 | @actspace/diagnostics | domain | active | . | @actspace/cordis-adapter | packages/util/diagnostics/package.json#package.json | composition/admission-contract |
 | @actspace/english-learning | domain | active | .<br>./manifest<br>./plugin | @actspace/agent<br>@actspace/cordis-adapter<br>@actspace/prompt<br>@actspace/scope<br>@actspace/session-journal<br>@actspace/shared | packages/english-learning/english-learning/package.json#package.json | composition/admission-contract |
 | @actspace/harness-control | domain | active | .<br>./manifest<br>./plugin | @actspace/boot<br>@actspace/bundle<br>@actspace/composition<br>@actspace/cordis-adapter<br>@actspace/session-persistence-jsonl<br>@actspace/shared | packages/harness-evolution/harness-control/package.json#package.json | composition/admission-contract |
-| @actspace/harness-engineer | domain | active | .<br>./manifest<br>./plugin<br>./types | @actspace/agent-service<br>@actspace/cordis-adapter<br>@actspace/harness-evaluation<br>@actspace/harness-repo<br>@actspace/plugin-manager<br>@actspace/prompt<br>@actspace/session-journal<br>@actspace/session-transcript<br>@actspace/shared<br>@actspace/stats-read-model | packages/harness-evolution/harness-engineer/package.json#package.json | composition/admission-contract |
+| @actspace/harness-engineer | domain | active | .<br>./manifest<br>./plugin<br>./prompt-plugin<br>./types | @actspace/agent-service<br>@actspace/cordis-adapter<br>@actspace/harness-evaluation<br>@actspace/harness-repo<br>@actspace/plugin-manager<br>@actspace/prompt<br>@actspace/session-journal<br>@actspace/session-transcript<br>@actspace/shared<br>@actspace/stats-read-model | packages/harness-evolution/harness-engineer/package.json#package.json | composition/admission-contract |
 | @actspace/harness-evaluation | domain | active | .<br>./manifest<br>./plugin<br>./types | @actspace/cordis-adapter<br>@actspace/harness-control<br>@actspace/harness-repo<br>@actspace/shared | packages/harness-evolution/harness-evaluation/package.json#package.json | composition/admission-contract |
 | @actspace/harness-repo | domain | active | . | @actspace/bundle<br>@actspace/composition<br>@actspace/cordis-adapter<br>@actspace/shared<br>yaml | packages/harness-evolution/harness-repo/package.json#package.json | composition/admission-contract |
 | @actspace/harness-stats | domain | active | . | @actspace/cordis-adapter<br>@actspace/shared | packages/harness-evolution/harness-stats/package.json#package.json | composition/admission-contract |

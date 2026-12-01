@@ -16,7 +16,7 @@ describe("plugin catalog", () => {
     expect(TRUSTED_LOADER_ENTRIES.map(entry => entry.id)).toEqual([
       "actspace-runtime", "session-journal", "session-persistence", "session-jsonl", "session-projection", "session-runtime", "session-checkpoint-policy",
       "llm-service", "todo-projection", "core-agent", "agent-runtime", "headless-runner", "agent-host", "desktop-app", "english-learning", "side-chat", "session-transcript",
-      "stats-read-model", "harness-evaluation", "harness-engineer",
+      "stats-read-model", "harness-evaluation", "harness-engineer", "harness-engineer-prompt",
     ]);
     expect(TRUSTED_LOADER_ENTRIES).toEqual(hostRows.map(entry => ({ id: entry.id, name: entry.module, inject: [...(behavior(entry.id).injects ?? [])] })));
     expect(TRUSTED_LOADER_ENTRIES).toContainEqual({ id: "todo-projection", name: "@actspace/tool-todo/projection", inject: ["session.projection"] });

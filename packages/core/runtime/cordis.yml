@@ -56,3 +56,7 @@
   inject: [actspace.host.session]
 - id: harness-engineer
   name: "@actspace/harness-engineer/plugin"
+  inject: [actspace.host.session, session.runtime, agent.runtime]
+- id: harness-engineer-prompt
+  name: "@actspace/harness-engineer/prompt-plugin"
+  inject: [session.runtime]

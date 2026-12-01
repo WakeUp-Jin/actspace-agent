@@ -26,6 +26,9 @@ const CONSUMER = "Agent runtime plugin";
 /** The evaluation plugin's service, looked up when an edit is evaluated (it may not be mounted). */
 const HARNESS_EVALUATION = serviceKey<HarnessEvaluationService>(HARNESS_EVALUATION_SERVICE_ID);
 
+/** The evaluation plugin is a later Host row than this one: for this long after startup an evaluation waits for it to mount. */
+const EVALUATION_STARTUP_WAIT_MS = 60_000;
+
 export const inject = Object.freeze(DEFAULT_HARNESS_SHARED_SERVICES.filter(name => !OPTIONAL_HOST_SHARED_SERVICES.includes(name)));
 
 /** Host owns scheduling and lifetime; execution services live in isolated Harness trees. */
@@ -117,6 +120,7 @@ export class AgentRuntimeService {
   async initialize(ctx: CordisContext): Promise<void> {
     const host = requireService(ctx, AGENT_RUNTIME_HOST_PORT, CONSUMER);
     const sessionHost = requireService(ctx, SESSION_RUNTIME_HOST_PORT, CONSUMER);
+    const startedAt = Date.now();
     const installation = host.installation;
     if (installation === undefined) throw new Error("The Host did not hand the Harness its installation (actspace.host.agent `installation`, from runtimeInstallation()).");
     const sharedModules = host.launch?.sharedModules ?? await hostSharedModules(installation.resolveModule);
@@ -141,7 +145,14 @@ export class AgentRuntimeService {
           inspection: { appVersion: installation.version, customDisabled: host.launch?.customDisabled ?? false, docsRoot: actspaceDocsRoot },
           // A Session with the Harness engineer marker proposes passive edits; their evaluation runs on the `harness.evaluation` service.
           triggerOf: sessionId => { const marker = sessions.getOpen(sessionId)?.header.harnessEngineer; return marker ? { kind: "passive", runId: marker.runId } : undefined; },
-          evaluationService: () => getService(ctx, HARNESS_EVALUATION),
+          // An edit resumed after a restart can reach its evaluation before the evaluation plugin is mounted: wait for it during startup.
+          evaluationService: async () => {
+            for (;;) {
+              const service = getService(ctx, HARNESS_EVALUATION);
+              if (service !== undefined || Date.now() - startedAt >= EVALUATION_STARTUP_WAIT_MS) return service;
+              await new Promise<void>(resolve => setTimeout(resolve, 250));
+            }
+          },
           onError: error => host.onHarnessDiagnostic?.(error),
         });
         try { await edits.open(); } catch (error) { await edits.close(); throw error; }

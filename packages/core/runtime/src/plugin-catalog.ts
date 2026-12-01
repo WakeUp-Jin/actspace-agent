@@ -23,7 +23,7 @@ import { manifest as fsReadManifest } from "@actspace/tool-fs-read/manifest";
 import { manifest as fsSearchManifest } from "@actspace/tool-fs-search/manifest";
 import { manifest as fsWriteManifest } from "@actspace/tool-fs-write/manifest";
 import { manifest as pluginManagerManifest } from "@actspace/plugin-manager/manifest";
-import { manifest as harnessEngineerManifest } from "@actspace/harness-engineer/manifest";
+import { manifest as harnessEngineerManifest, promptManifest as harnessEngineerPromptManifest } from "@actspace/harness-engineer/manifest";
 import { manifest as harnessEvaluationManifest } from "@actspace/harness-evaluation/manifest";
 import { manifest as statsReadModelManifest, toolManifest as statsQueryManifest } from "@actspace/stats-read-model/manifest";
 import { manifest as agentHostManifest } from "@actspace/agent-host/manifest";
@@ -100,6 +100,7 @@ export const PLUGIN_CATALOG: readonly PluginCatalogEntry[] = Object.freeze([
   { id: "stats-read-model", manifest: statsReadModelManifest, module: "@actspace/stats-read-model/plugin", loaders: host, directory: "stats" },
   { id: "harness-evaluation", manifest: harnessEvaluationManifest, module: "@actspace/harness-evaluation/plugin", loaders: host, directory: "harness-evolution" },
   { id: "harness-engineer", manifest: harnessEngineerManifest, module: "@actspace/harness-engineer/plugin", loaders: host, directory: "harness-evolution" },
+  { id: "harness-engineer-prompt", manifest: harnessEngineerPromptManifest, module: "@actspace/harness-engineer/prompt-plugin", loaders: host, directory: "harness-evolution" },
 
   { id: "auto-review", manifest: autoReviewManifest, module: "@actspace/auto-review/plugin", loaders: harness, directory: "approval" },
   { id: "tools-approval", manifest: approvalManifest, module: "@actspace/approval/plugin", loaders: harness, directory: "approval" },

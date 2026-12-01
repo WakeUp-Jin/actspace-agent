@@ -8,6 +8,8 @@ import type { TITLE_SESSIONS_VIEW } from "@actspace/desktop-app";
 import type { ENGLISH_LEARNING_SESSIONS_VIEW } from "@actspace/english-learning";
 import type { EVALUATION_HOST_VIEW } from "@actspace/harness-evaluation";
 import type { HEADLESS_AGENT_RUNTIME_VIEW, HEADLESS_SESSIONS_VIEW } from "@actspace/headless";
+import type { HARNESS_ENGINEER_AGENT_RUNTIME_VIEW, HARNESS_ENGINEER_DIAGNOSTIC_VIEW, HARNESS_ENGINEER_HOST_VIEW } from "@actspace/harness-engineer";
+import type { HARNESS_ENGINEER_SESSIONS_VIEW } from "@actspace/harness-engineer/prompt-plugin";
 import type { PLUGIN_EDITS_HOST_VIEW } from "@actspace/plugin-manager";
 import type { CHECKPOINT_SESSIONS_VIEW, SESSION_CHECKPOINT_SERVICE } from "@actspace/session-checkpoint-policy";
 import type { JSONL_STORAGE_HOST_VIEW } from "@actspace/session-persistence-jsonl";
@@ -47,17 +49,21 @@ export type ServiceViewConformance = {
   readonly applicationSessions: Covers<Sessions, ServiceOf<typeof APPLICATION_SESSIONS_VIEW>>;
   readonly headlessSessions: Covers<Sessions, ServiceOf<typeof HEADLESS_SESSIONS_VIEW>>;
   readonly titleSessions: Covers<Sessions, ServiceOf<typeof TITLE_SESSIONS_VIEW>>;
+  readonly harnessEngineerSessions: Covers<Sessions, ServiceOf<typeof HARNESS_ENGINEER_SESSIONS_VIEW>>;
   // agent.runtime
   readonly applicationAgentRuntime: Covers<AgentRuntime, ServiceOf<typeof APPLICATION_AGENT_RUNTIME_VIEW>>;
   readonly headlessAgentRuntime: Covers<AgentRuntime, ServiceOf<typeof HEADLESS_AGENT_RUNTIME_VIEW>>;
+  readonly harnessEngineerAgentRuntime: Covers<AgentRuntime, ServiceOf<typeof HARNESS_ENGINEER_AGENT_RUNTIME_VIEW>>;
   // actspace.host.session
   readonly jsonlStorageHost: Covers<SessionHost, ServiceOf<typeof JSONL_STORAGE_HOST_VIEW>>;
   readonly shellSessionHost: Covers<SessionHost, ServiceOf<typeof SHELL_SESSION_HOST_VIEW>>;
   readonly transcriptHost: Covers<SessionHost, ServiceOf<typeof TRANSCRIPT_HOST_VIEW>>;
   readonly evaluationHost: Covers<SessionHost, ServiceOf<typeof EVALUATION_HOST_VIEW>>;
+  readonly harnessEngineerHost: Covers<SessionHost, ServiceOf<typeof HARNESS_ENGINEER_HOST_VIEW>>;
   // actspace.host.agent
   readonly disclosureHost: Covers<AgentHost, ServiceOf<typeof DISCLOSURE_HOST_VIEW>>;
   readonly pluginEditsHost: Covers<AgentHost, ServiceOf<typeof PLUGIN_EDITS_HOST_VIEW>>;
+  readonly harnessEngineerDiagnostic: Covers<AgentHost, ServiceOf<typeof HARNESS_ENGINEER_DIAGNOSTIC_VIEW>>;
   // 其它包拥有的服务
   readonly transcriptStorage: Covers<ServiceOf<typeof SESSION_STORAGE_SERVICE>, ServiceOf<typeof TRANSCRIPT_STORAGE_VIEW>>;
   readonly loopCheckpoint: Covers<ServiceOf<typeof SESSION_CHECKPOINT_SERVICE>, ServiceOf<typeof LOOP_CHECKPOINT_VIEW>>;

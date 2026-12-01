@@ -78,8 +78,8 @@ export type PluginEditsOptions = {
 
 /** The evaluation side of the Host: the `harness.evaluation` service and the two selection files it compares. */
 export type PluginEditsEvaluation = {
-  /** `undefined` when the service is not mounted (then the edit is "not-evaluated"). */
-  service(): HarnessEvaluationService | undefined;
+  /** `undefined` when the service is not mounted (then the edit is "not-evaluated"). May wait for it: at startup the Host mounts the evaluation plugin after the Runtime resumed the edits that were still evaluating. */
+  service(): HarnessEvaluationService | undefined | Promise<HarnessEvaluationService | undefined>;
   /** Writes the selection files (`--harness` input) of the running Harness and of `candidate` under the edit's evaluation folder. */
   versions(input: { editName: string; candidate: StartupSelection }): Promise<{ current: HarnessEvaluationVersion; candidate: HarnessEvaluationVersion }>;
 };
@@ -689,7 +689,7 @@ export class PluginEdits {
     // The evaluation runs the command-line Harness in a container: Host plugins are out of its reach (V2-03 §3.4).
     if (hostPlugins.length > 0) return { status: "unsupported", message: UNSUPPORTED_MESSAGE };
     const evaluation = this.options.evaluation;
-    const service = evaluation?.service();
+    const service = await evaluation?.service();
     if (!evaluation || !service) return notEvaluated("environment", "评估服务没有启动（harness.evaluation 不可用）。");
     const problem = environmentProblem(await service.checkEnvironment());
     if (problem) return notEvaluated("environment", problem);
@@ -720,7 +720,7 @@ export class PluginEdits {
 
   /** The candidate has taken effect: its evaluation result becomes the baseline of the new version. */
   async #adoptBaseline(editName: string, record: SelectionRecord): Promise<void> {
-    try { await this.options.evaluation?.service()?.adoptBaseline({ editName, version: harnessRevisionKey(record.harnessId, record.revision) }); }
+    try { await (await this.options.evaluation?.service())?.adoptBaseline({ editName, version: harnessRevisionKey(record.harnessId, record.revision) }); }
     catch (error) { this.options.onError?.(error); }
   }
 

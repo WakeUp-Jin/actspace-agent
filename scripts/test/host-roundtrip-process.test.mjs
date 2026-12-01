@@ -96,7 +96,7 @@ async function fixture(name) {
 }
 const approvedState = async dataRoot => JSON.parse(await readFile(join(dataRoot, 'harness', 'state', 'approved.json'), 'utf8'));
 
-test('the catalog lists 20 Host entries', () => { assert.equal(HOST_ENTRIES.length, 20, HOST_ENTRIES.join(', ')); });
+test('the catalog lists 21 Host entries', () => { assert.equal(HOST_ENTRIES.length, 21, HOST_ENTRIES.join(', ')); });
 
 for (const id of HOST_ENTRIES) {
   test(`${id}: a copy waiting for a restart starts the Host at pending, is promoted, and a turn runs`, { timeout: 180_000 }, async () => {
@@ -111,7 +111,7 @@ for (const id of HOST_ENTRIES) {
   });
 }
 
-test('all 20 Host entries replaced at once: the Host starts at pending and a turn runs', { timeout: 300_000 }, async () => {
+test('all 21 Host entries replaced at once: the Host starts at pending and a turn runs', { timeout: 300_000 }, async () => {
   const t = await fixture('all');
   await preparePending({ ...t, bundle: 'rt-host-all', copy: HOST_ENTRIES });
   const stderr = await hostTurn(t);

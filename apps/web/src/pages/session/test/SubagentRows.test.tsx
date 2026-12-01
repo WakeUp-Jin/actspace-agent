@@ -8,7 +8,7 @@ import { TurnView } from "../TurnView";
 import { buildTurns } from "../../../sessions/turn-model";
 import type { TranscriptItem } from "../../../sessions/transcript-model";
 
-const notice = (taskKind: "bash" | "agent" | "subagent" | "agent_message", status: string) =>
+const notice = (taskKind: "bash" | "agent" | "subagent" | "agent_message" | "evaluation", status: string) =>
   ({ kind: "background_notice", id: "n", content: "", createdAt: "t", taskId: "x", taskKind, title: "整理文档", status }) as unknown as Extract<MessageBlock, { kind: "background_notice" }>;
 
 it("words subagent notices the same way as the desktop", () => {
@@ -18,6 +18,12 @@ it("words subagent notices the same way as the desktop", () => {
   expect(screen.getByText("整理文档 发来消息")).toBeInTheDocument();
   rerender(<EventRow block={notice("bash", "completed")} />);
   expect(screen.getByText("后台任务 · Bash: 整理文档 · 已完成")).toBeInTheDocument();
+});
+
+it("words the evaluation notice as 评估 <修改名>", () => {
+  const block = { ...notice("evaluation", "evaluation-worse"), title: "评估 quiet-bash" };
+  render(<EventRow block={block} />);
+  expect(screen.getByText("评估 quiet-bash · 变差，已退回")).toBeInTheDocument();
 });
 
 it("labels subagent cards by kind, preset and legacy agentKind", () => {
