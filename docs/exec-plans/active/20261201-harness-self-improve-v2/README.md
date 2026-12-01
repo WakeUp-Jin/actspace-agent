@@ -99,7 +99,7 @@ hc run --bg --name <包名> --cwd <本 worktree> codex --dangerously-bypass-appr
 - [x] 2026-12-01：设计确认（V2-01、V2-02、V2-03），分包和执行者确认。
 - [x] 批 0：P4d、P0（2026-12-02 提交）。
 - [x] 批 1：P1、P2、P3、P4，连同提前完成的 P6（2026-12-02 提交）。P4 实跑完整 sample：有效 8 题，两边都是 7/8，结论「通过」，耗时约 38 分钟。
-- [ ] 批 2：P5、P6。
+- [x] 批 2：P5、P6（P6 已随批 1 提交，P5 于 2026-12-02 拣回主分支）。
 - [ ] 批 3：P7 验收和修复。
 - [ ] 收尾：history、PR。
 
@@ -121,6 +121,8 @@ hc run --bg --name <包名> --cwd <本 worktree> codex --dangerously-bypass-appr
 - 2026-12-02：P4 最终的 sample 能跑通，靠的是临时设置 `force_build` 和构建代理。在 Apple Silicon 上，Docker 的 x64 仿真反复失效。这两样已经做进产品：本地 Docker 是 arm64 时，按 Dockerfile 原生构建题目环境；环境里有 HTTP 代理时，给这次评估建一个临时的 `DOCKER_CONFIG` 注入构建代理，用户自己的 Docker 配置不改。走产品路径实跑 hello-world 通过。
 - 2026-12-02：用量明细的 token 和花费换算（`usageActivityTokens`、`usageActivityCost`）放进 `@actspace/shared`，会话投影和统计读取服务共用，不复制两份。
 - 2026-12-02：批 1 提交后，P5 在单独的 worktree `tmp/p5-wt`（分支 feat/harness-v2-p5）里做，和批 1 的全量验证并行，做完再拣回主分支。P5 额外负责：`ProfileServices` 加 `harness.evolution`，评估通知 kind `"evaluation"` 的显示，以及 V1-03、V1-05 和模板 AGENTS.md 的更新。
+- 2026-12-02：P5 的提示词正文写成包里的 TS 常量，不用独立的 .md 文件，因为打包后读不到 .md。它单独成为一个可修改的插件 `actspace.harness-engineer-prompt`，所以 Host 的条目从 20 个变成 21 个。另外新加了 `harness.input-sources` 服务，以后加输入源不用改调度。评估服务改成延迟取用：最多等 60 秒，等它挂载好。
+- 2026-12-02：已经存在的 Harness 仓库里的 AGENTS.md 不会自动更新，模板只在新建仓库时写入。这一条留给用户决定，写进 history 的遗留。
 - 2026-12-02：P1 的读取服务原本从 `@actspace/client/sessions` 导入 `projectSessionUsageActivities`。批 1 的全量验证发现，统计插件的副本不能导入 `@actspace/client`，因为它不在共享模块名单里；而且这个函数带模块级缓存，身份检查也不通过。主会话把这个函数和 `IndexedUsageSource` 搬进了 `stats-read-model`，统计包不再依赖 `@actspace/client`。
 
 ## 收尾

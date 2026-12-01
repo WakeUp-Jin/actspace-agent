@@ -77,13 +77,13 @@ export class HarnessEvolution implements HarnessEvolutionService {
     this.#now = deps.now ?? Date.now;
   }
 
+  /** 启动时的恢复；服务在 `open()` 返回之前就能被调用，所以每个读写状态的方法先等它。 */
+  #ready: Promise<void> = Promise.resolve();
+
   /**
    * 启动：读状态，把运行中退出的那次记为失败，算好下次定时，接上修改流程（并让 P2 的流程在这个 Host 里先起来，
    * 处于评估中的修改才会在重启后重新评估），开始定时检查。
    */
-  /** 启动时的恢复（读状态、标记被打断的运行、算下一次运行）；服务在 `open()` 返回之前就能被调用，所以每个读写状态的方法先等它。 */
-  #ready: Promise<void> = Promise.resolve();
-
   open(): Promise<void> {
     this.#ready = this.#recover();
     return this.#ready;
