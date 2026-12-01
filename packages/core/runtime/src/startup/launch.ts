@@ -216,7 +216,7 @@ export async function relocateForeignHarness(input: { readonly description: impo
     if (!/^sha256-[a-f0-9]{64}$/.test(id)) throw new Error("Invalid foreign artifact identity");
     const root = join(input.artifactRoot, id);
     const manifest = JSON.parse(await readFile(join(root, "artifact.json"), "utf8"));
-    const relocated = await relocatePluginArtifact({ artifactId: id, root, manifest }, { artifactRoot: join(input.dataRoot, "harness", "artifacts"), sharedModules });
+    const relocated = await relocatePluginArtifact({ artifactId: id, root, manifest }, { artifactRoot: harnessArtifactRoot(input.dataRoot), sharedModules });
     ids.set(id, relocated.artifactId);
   }
   return { ...input.description, artifactIds: input.description.artifactIds.map(id => ids.get(id)!), composition: { ...input.description.composition, entries: input.description.composition.entries.map(entry => ({ ...entry, ...(entry.artifactId ? { artifactId: ids.get(entry.artifactId) ?? entry.artifactId } : {}) })) } };

@@ -1,6 +1,6 @@
 import { writeUsageBatch } from "./usage-batch-write.js";
 import type { ProjectionDatabase } from "./usage-sql.js";
-import type { IndexedUsageSource } from "@actspace/client/sessions";
+import type { IndexedUsageSource } from "./indexed-usage.js";
 import { prepare } from "./usage-sql.js";
 
 /** Shared row binding for the durable index and bounded Session fallback. */

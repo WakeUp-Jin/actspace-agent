@@ -22,7 +22,7 @@ import { homePath } from "@actspace/shared";
 import { parentPort, workerData } from "node:worker_threads";
 import { setImmediate as yieldWorker } from "node:timers/promises";
 import type { HarnessStatsData, HarnessStatsQueryInput, SessionListPage, SessionListPageInput, UsageActivitySnapshot, UsageStatisticsGetInput } from "@actspace/shared";
-import type { IndexedUsageSource } from "@actspace/client/sessions";
+import type { IndexedUsageSource } from "./indexed-usage.js";
 
 type Message =
   | { id: string; type: "context-fallback"; source: import("@actspace/session-storage").SessionQuerySource; events: readonly SessionEventEnvelopeV1[] }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { EvolutionEditDetail } from "@actspace/shared";
 import type { PluginEditReview } from "@actspace/shared/runtime-v2";
 import { Button } from "../ui/Button";
@@ -37,6 +37,9 @@ export function EvolutionDetail({
   const [tab, setTab] = useState<DetailTab>("basis");
   const [state, setState] = useState<DetailState>({ phase: "loading" });
   const [attempt, setAttempt] = useState(0);
+  // onLoaded 只是把结果记到页面上，不该让详情重取，所以放进 ref。
+  const onLoadedRef = useRef(onLoaded);
+  onLoadedRef.current = onLoaded;
 
   useEffect(() => {
     let canceled = false;
@@ -44,13 +47,11 @@ export function EvolutionDetail({
       (detail) => {
         if (canceled) return;
         setState({ phase: "ready", detail });
-        if (detail) onLoaded?.(detail);
+        if (detail) onLoadedRef.current?.(detail);
       },
       (error: unknown) => { if (!canceled) setState({ phase: "error", message: friendlyError(error, "读取详情失败。") }); },
     );
     return () => { canceled = true; };
-    // onLoaded 只是把结果记到页面上，不该让详情重取。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editId, refreshKey, attempt]);
 
   if (state.phase === "loading") return <p role="status" className="mt-3.5 text-act-sm text-text-faint">正在读取…</p>;

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SessionEventEnvelopeV1 } from "@actspace/shared/runtime-v2";
-import { projectSessionUsageActivities } from "../sessions/chat.js";
-import { projectTrajectoryWindow } from "../sessions/trajectory.js";
+import { projectSessionUsageActivities } from "../usage-activities.js";
 
 const snapshot = { sessionId: "s", throughJournalSeq: 100, workspaceRoot: "/workspace", metadata: { title: "Vision", pinned: false, archived: false } };
 const usage = { inputTokens: 90, outputTokens: 10, cacheReadTokens: 20, cacheWriteTokens: 0, reasoningTokens: null, cost: null, costCurrency: null, source: "provider-reported" };
@@ -15,7 +14,7 @@ function end(start: SessionEventEnvelopeV1, seq: number, status = "completed", r
   return event(seq, "llm/auxiliary-end", { ...start.data as object, status, finishedAt: "2026-10-23T00:00:02Z", usage: reported });
 }
 
-describe("auxiliary request activity and raw trajectory", () => {
+describe("auxiliary request activity", () => {
   it("counts Session-owned title and compaction usage without inventing another conversation", () => {
     const starts = ["session-title", "compaction"].map((purpose, index) => event(index * 2, "llm/auxiliary-start", { sessionId: "s", purpose, logicalRequestId: purpose, attemptId: purpose, attempt: 1, routeId: "utility", model: "utility-model", startedAt: "2026-10-23T00:00:00Z" }));
     const rows = projectSessionUsageActivities(snapshot, starts.flatMap((start, index) => [start, end(start, index * 2 + 1)]));
@@ -31,8 +30,6 @@ describe("auxiliary request activity and raw trajectory", () => {
     expect(rows.filter(row => row.kind === "llm_request")).toHaveLength(2);
     expect(rows.find(row => row.requestId === "main")).toMatchObject({ model: "main-model", tokens: { totalTokens: 120 } });
     expect(rows.find(row => row.requestId === "vision-1")).toMatchObject({ activityId: "s:auxiliary:vision-1", agentRunId: "run", turnId: "t", stepId: "step", callId: "image", logicalRequestId: "vision", purpose: "image-inspection", routeId: "vision-route", providerId: "vision-route", model: "vision-model", attempt: 1, status: "success", durationMs: 2000, tokens: { totalTokens: 120, reasoningTokens: null }, costUsd: null, sourceEventSeq: 3, relatedEventSeqs: [3, 4] });
-    const trajectory = projectTrajectoryWindow("s", { events: journal, fromSeq: 0, throughJournalSeq: 5, beforeSeq: null, turnOffset: 0, requestOffset: 0 });
-    expect(trajectory.nodes.find(node => node.eventSeq === 4)).toMatchObject({ kind: "request", state: "completed", callId: "image", data: { attemptId: "vision-1", usage } });
   });
 
   it("preserves reported values for retries/cancellation and keeps incomplete attempts unknown", () => {

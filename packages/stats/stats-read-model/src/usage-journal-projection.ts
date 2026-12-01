@@ -1,6 +1,6 @@
 import { prepare } from "./usage-sql.js";
 import type { ProjectionDatabase } from "./usage-sql.js";
-import { projectSessionUsageActivities } from "@actspace/client/sessions";
+import { projectSessionUsageActivities } from "./usage-activities.js";
 import type { SessionEventEnvelopeV1 } from "@actspace/session-journal";
 import type { UsageActivityRow } from "@actspace/shared";
 

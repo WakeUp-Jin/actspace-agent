@@ -4,6 +4,8 @@
 
 ## 运行
 
+- 本地 Docker 服务端为 arm64 / aarch64 时，按题目的原始 Dockerfile 原生构建环境；首次较慢，之后复用 Docker 构建缓存。x64 Docker 保留预构建镜像路径，Daytona 不变。
+- 有 HTTP 代理时，自动为构建注入容器可达的代理；在本次结果目录建立临时 `DOCKER_CONFIG`，保留原配置的认证、context 与插件路径，确认 buildx / compose 可用，评估结束后删除。原 Docker 配置不变；无代理时不创建。
 - 必需 Docker、Python 3.12 以上和 Harbor；已实跑 Harbor 0.20.0。云端还需要 `harbor[daytona]`、`DAYTONA_API_KEY`，以及设置里的云端凭据提示确认。
 - 从 `actspace.host.session` 读取数据目录；可选端口 `actspace.host.model-connection` 提供默认模型连接，没有连接返回「未评估」。桌面端的实现是 `createDesktopModelConnectionPort`，独立 Host 的实现是 `createEnvModelConnectionPort` / `createHostModelConnectionPort`。
 - 默认 `terminal-bench-sample@2.0`，每题 2 次。设置里的目录和非空的 `harness/evolution/tasks/` 一起交给 Harbor。Host 插件修改直接返回「评估不到」。

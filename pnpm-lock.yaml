@@ -2392,9 +2392,6 @@ importers:
 
   packages/stats/stats-read-model:
     dependencies:
-      '@actspace/client':
-        specifier: workspace:*
-        version: link:../../client/client
       '@actspace/cordis-adapter':
         specifier: workspace:*
         version: link:../../composition/cordis-adapter

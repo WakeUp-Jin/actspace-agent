@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { SessionEventEnvelopeV1 } from "@actspace/session-journal";
 import type { RuntimeJsonValue, RuntimeSessionSnapshot } from "@actspace/shared/runtime-v2";
-import { projectSubagentItems, subagentChildrenWithoutModel, latestRequestModel, projectSubagentTranscript, projectChatEvents, projectChatSession, projectSessionUsageActivities } from "@actspace/client/sessions";
+import { projectSubagentItems, subagentChildrenWithoutModel, latestRequestModel, projectSubagentTranscript, projectChatEvents, projectChatSession } from "@actspace/client/sessions";
+import { projectSessionUsageActivities } from "@actspace/stats-read-model";
 
 it("restores a durable failed turn as an error block, including old failures without details", () => {
   for (const failure of [undefined, { kind: "invalid-request", message: "Cannot send tool image", retryable: false }]) {

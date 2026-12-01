@@ -98,7 +98,7 @@ hc run --bg --name <包名> --cwd <本 worktree> codex --dangerously-bypass-appr
 
 - [x] 2026-12-01：设计确认（V2-01、V2-02、V2-03），分包和执行者确认。
 - [x] 批 0：P4d、P0（2026-12-02 提交）。
-- [ ] 批 1：P1、P2、P3、P4。
+- [x] 批 1：P1、P2、P3、P4，连同提前完成的 P6（2026-12-02 提交）。P4 实跑完整 sample：有效 8 题，两边都是 7/8，结论「通过」，耗时约 38 分钟。
 - [ ] 批 2：P5、P6。
 - [ ] 批 3：P7 验收和修复。
 - [ ] 收尾：history、PR。
@@ -115,7 +115,13 @@ hc run --bg --name <包名> --cwd <本 worktree> codex --dangerously-bypass-appr
 - 2026-12-02：Codex 改用 `codex exec`（非交互）经 `hc run --bg` 启动，报告写进 `tmp/reports/<包>.md`，返工用 `codex exec resume <会话编号>`。交互模式做完不会退出，主会话没法按包等待和审查。AGENTS.md「写代码前先等批准」由主会话代为批准。
 - 2026-12-02：P4 第一步发现 V2-02 第 11 节的一条假设不成立：产物把共享模块的 import 改写成打包它的那个 Host 的绝对 file: URL，并计入完整性校验，所以不能直接搬进容器。用户在睡觉，主会话决定不改产物的安全模型，改为「重新定位」：`cordis-adapter` 加重新定位函数（校验产物文件 → 把 URL 还原成 specifier → 用目标 Host 的共享模块重新发布），命令行加一个评估容器专用的启动选项，把外来产物重新定位到本 Host 再启动。目标 Host 缺共享模块时报清楚的错，评估记「未评估」。用户看到的行为不变。同时确认：Harbor 判分失败时退出码仍是 0，评估按 `result.json` 判断。
 - 2026-12-02：P4 第一步的打包改在 `tmp/p4-base`（批 0 提交的干净 worktree）里做，因为 P1 的半成品让主 worktree 的全仓库构建暂时失败。批 1 结束后删除 `tmp/p4-base`。
-- 2026-12-02：P1 的读取服务依赖 `@actspace/client/sessions` 的 `projectSessionUsageActivities`（原桌面实现就用它），包边界检查允许，保留。
+- 2026-12-02：评估的逐题异常分两类。Agent 一侧（超时、非零退出等）算这一次 0 分，照常比较：候选把 Agent 弄崩应当记「变差」，不应记「未评估」。环境一侧（构建、依赖下载 404、容器、结果文件）先重试一次。两边都失败就把这道题剔除，并写进报告。只有一边失败，或剔除后剩下的题不到一半，记「未评估」。第一次实跑中有 9 次异常都被记成「未评估」，这样评估在实际使用里几乎没有意义。
+- 2026-12-02：`delete_file` 在完全访问下仍然要审批，这是故意的，不改。命令行新增 `--approve-all`，只能和 `--sandbox-inherited` 一起用，评估容器的适配器会带上它。普通命令行遇到审批会立即拒绝，并以退出码 4 退出。
+- 2026-12-02：`ResolvedModelConnection` 加上鉴权方式（x-api-key 或 Bearer），Bearer 连接也能评估。桌面 Host 注册了模型连接接口。
+- 2026-12-02：P4 最终的 sample 能跑通，靠的是临时设置 `force_build` 和构建代理。在 Apple Silicon 上，Docker 的 x64 仿真反复失效。这两样已经做进产品：本地 Docker 是 arm64 时，按 Dockerfile 原生构建题目环境；环境里有 HTTP 代理时，给这次评估建一个临时的 `DOCKER_CONFIG` 注入构建代理，用户自己的 Docker 配置不改。走产品路径实跑 hello-world 通过。
+- 2026-12-02：用量明细的 token 和花费换算（`usageActivityTokens`、`usageActivityCost`）放进 `@actspace/shared`，会话投影和统计读取服务共用，不复制两份。
+- 2026-12-02：批 1 提交后，P5 在单独的 worktree `tmp/p5-wt`（分支 feat/harness-v2-p5）里做，和批 1 的全量验证并行，做完再拣回主分支。P5 额外负责：`ProfileServices` 加 `harness.evolution`，评估通知 kind `"evaluation"` 的显示，以及 V1-03、V1-05 和模板 AGENTS.md 的更新。
+- 2026-12-02：P1 的读取服务原本从 `@actspace/client/sessions` 导入 `projectSessionUsageActivities`。批 1 的全量验证发现，统计插件的副本不能导入 `@actspace/client`，因为它不在共享模块名单里；而且这个函数带模块级缓存，身份检查也不通过。主会话把这个函数和 `IndexedUsageSource` 搬进了 `stats-read-model`，统计包不再依赖 `@actspace/client`。
 
 ## 收尾
 

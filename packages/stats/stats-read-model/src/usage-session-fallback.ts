@@ -1,4 +1,4 @@
-import { projectSessionUsageActivities } from "@actspace/client/sessions";
+import { projectSessionUsageActivities } from "./usage-activities.js";
 import type { SessionEventEnvelopeV1 } from "@actspace/session-journal";
 import { DatabaseSync } from "node:sqlite";
 import { createReadModelSchema } from "./usage-read-model-schema.js";

@@ -51,8 +51,7 @@
     "@actspace/session-journal": "workspace:*",
     "@actspace/session-storage": "workspace:*",
     "@actspace/shared": "workspace:*",
-    "@actspace/tool-runtime": "workspace:*",
-    "@actspace/client": "workspace:*"
+    "@actspace/tool-runtime": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "catalog:",
