@@ -17,7 +17,7 @@ import { PLUGIN_SOURCES_DIR, RUNTIME_DIST, sharedInternalPackages } from "./gene
 const ts = createRequire(new URL("../packages/util/shared/package.json", import.meta.url))("typescript");
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const PLUGIN_TYPES_DIR = "plugin-types";
-const TEST_PATH = /(^|\/)(test|tests|__tests__|fixtures)\/|\.(test|spec)\.d\.ts$/;
+const isTestPath = (path) => /(^|\/)(test|tests|__tests__|fixtures)\//.test(path) || /\.(test|spec)\.d\.ts$/.test(path);
 
 /** 插件源码类型检查用的编译设置（和 tsconfig.package.json 一致）。tsconfig.json 里写的就是这些。 */
 export const PLUGIN_COMPILER_OPTIONS = Object.freeze({
@@ -40,7 +40,7 @@ function listDeclarations(dir) {
     if (!fs.existsSync(absolute)) return;
     for (const item of fs.readdirSync(absolute, { withFileTypes: true })) {
       const child = path.posix.join(relative, item.name);
-      if (TEST_PATH.test(child)) continue;
+      if (isTestPath(child)) continue;
       if (item.isDirectory()) walk(child);
       else if (/\.d\.(m|c)?ts$/.test(item.name)) out.push(child);
     }

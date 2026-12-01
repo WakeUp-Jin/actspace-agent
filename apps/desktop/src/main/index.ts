@@ -270,7 +270,7 @@ async function bootRuntime(roots: AppDataRoots): Promise<void> {
   // The plugin list and the restart channel work without a runtime: a start that failed can still be inspected and retried.
   disposePluginsIpc = registerPluginsIpc({
     getMainWindow, catalog: runtimeModule.PLUGIN_CATALOG, startupSwitches, startupPluginSettings, settings: settingsService,
-    getPluginEdits: () => runtimeRegistry?.pluginEdits() ?? Promise.resolve(undefined),
+    getPluginEdits: async () => await runtimeRegistry?.pluginEdits(),
     offlineInspector: ({ customDisabled }) => runtimeModule.createOfflinePluginInspector({ dataRoot: roots.dataRoot, customDisabled, appVersion: app.getVersion() }),
     startupCustomDisabled: settingsService.getV4().settings.tools.customPluginsDisabled === true,
     relaunch: () => { app.relaunch(); app.quit(); } });

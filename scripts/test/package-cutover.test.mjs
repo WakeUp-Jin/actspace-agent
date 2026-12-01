@@ -14,11 +14,22 @@ test("cutover ignores generated Astro caches but rejects retired production impo
     await mkdir(join(root, "apps/site/.astro"), { recursive: true });
     await writeFile(join(root, "apps/site/.astro/content.json"), '{"path":"/eval"}');
     await writeFile(join(root, "apps/site/migration.json"), '{"asset":"/evaluation/image.png"}');
+    // Package names in prose must not consume later lines and invent deep imports.
+    await writeFile(join(root, "apps/site/prose.ts"), '// @actspace/runtime build first\n// packages/fs/tool-fs-read/src/manifest.ts\n');
+    await mkdir(join(root, "packages/harness-evolution/harness-repo/src"), { recursive: true });
+    const allowed = join(root, "packages/harness-evolution/harness-repo/src/read.ts");
+    await writeFile(allowed, 'const path = "bundles/weather/plugins/tools/plugin.ts";');
     assert.equal(check().status, 0);
+    // A category exception must not exempt retired imports in the same file.
+    await writeFile(allowed, 'import "@actspace/agent-runtime";');
+    assert.equal(check().status, 1);
+    await rm(allowed);
     for (const [name, source] of [
       ["command.ts", 'const command = "/eval";'],
       ["retired.ts", 'import "@actspace/agent-core";'],
       ["monolith.mjs", 'import "@actspace/agent-runtime";'],
+      ["plugins.ts", 'const path = "/plugins/legacy/plugin.ts";'],
+      ["package-deep.ts", 'import "@actspace/shared/src/index";'],
       ["deep.ts", 'import "../../packages/agent-runtime/src/index";'],
     ]) {
       const path = join(root, "apps/site", name);

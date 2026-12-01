@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFile, stat } from "node:fs/promises";
+import { open, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { homePath } from "@actspace/shared";
@@ -123,10 +123,26 @@ async function readRuleChain(candidates: readonly RuleCandidate[]): Promise<Chai
   let bytes = 0;
   for (const candidate of candidates) {
     try {
-      const info = await stat(candidate.path);
-      if (!info.isFile() || info.size === 0) continue;
-      if (info.size > RULE_CHAIN_BYTE_LIMIT) { notices.push(overBudget(candidate.path)); break; }
-      const content = await readFile(candidate.path, "utf8");
+      const handle = await open(candidate.path, "r");
+      let content: string;
+      try {
+        const info = await handle.stat();
+        if (!info.isFile() || info.size === 0) continue;
+        if (info.size > RULE_CHAIN_BYTE_LIMIT) { notices.push(overBudget(candidate.path)); break; }
+        // Bound the read even if the opened file grows after fstat. Work depends on
+        // rule bytes (at most 64 KB + 1), never on session history.
+        const buffer = Buffer.alloc(RULE_CHAIN_BYTE_LIMIT + 1);
+        let length = 0;
+        while (length < buffer.length) {
+          const { bytesRead } = await handle.read(buffer, length, buffer.length - length, null);
+          if (bytesRead === 0) break;
+          length += bytesRead;
+        }
+        if (length > RULE_CHAIN_BYTE_LIMIT) { notices.push(overBudget(candidate.path)); break; }
+        content = buffer.toString("utf8", 0, length);
+      } finally {
+        await handle.close();
+      }
       const trimmed = content.trim();
       if (trimmed.length === 0 || seen.has(trimmed)) continue;
       const size = Buffer.byteLength(content);

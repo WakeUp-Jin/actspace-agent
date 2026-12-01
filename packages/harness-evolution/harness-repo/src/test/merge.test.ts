@@ -25,6 +25,11 @@ async function setup(name = "weather") {
 const INPUT = { kind: "新增", bundle: "weather", summary: "加一个查天气的工具", changes: ["新增插件 custom.weather.tools", "新增工具 weather"], verification: ["检查通过", "加载成功", "下一步生效"] } as const;
 
 describe("commit message", () => {
+  it("rejects a long malformed title without repeatedly scanning bundle delimiters", () => {
+    expect(parseCommitMessage(`新增(${"a): a".repeat(100_000)}\n`)).toBeUndefined();
+    const fields: CommitFields = { ...INPUT, bundle: "a(b)", summary: "has ): delimiter", purpose: "x", trigger: "用户要求", session: "s" };
+    expect(parseCommitMessage(formatCommitMessage(fields))).toEqual(fields);
+  });
   it("round-trips every field", () => {
     const fields: CommitFields = { ...INPUT, purpose: "查天气", trigger: "用户要求", session: "s1" };
     const text = formatCommitMessage(fields);

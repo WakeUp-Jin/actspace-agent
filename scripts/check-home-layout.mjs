@@ -163,7 +163,7 @@ function matchLines(text, pattern) {
   return hits;
 }
 
-const isTestFile = (path) => /(?:^|\/)(?:test|tests|__tests__)\/|\.(?:test|spec)\.[cm]?[jt]sx?$/u.test(path);
+const isTestFile = (path) => (/(?:^|\/)(?:test|tests|__tests__)\//u.test(path) || /\.(?:test|spec)\.[cm]?[jt]sx?$/u.test(path));
 
 /** 检查一个文件，返回 `文件:行号 说明` 的数组。`path` 是相对扫描根的 `/` 路径。 */
 export function checkFile(path, text, layoutValues) {

@@ -14,6 +14,39 @@ const findings = {
 const sourceExtensions = /\.(?:ts|tsx|js|jsx|mjs|cjs|json)$/;
 const retired = ["kairos:", "plugins:fs-watch:", "/eval", "@actspace/agent-core"];
 
+// These exact files describe custom bundle-local plugins/, not the retired workspace
+// plugins/ tree. Keep this exception category-specific: legacy imports remain forbidden.
+const bundlePluginFiles = new Set([
+  "apps/desktop/src/renderer/mock/scenarios/plugin-edit.ts",
+  "apps/desktop/src/renderer/test/plugin-edit-approval.test.tsx",
+  "packages/harness-evolution/harness-control/src/test/startup-load.test.ts",
+  "packages/harness-evolution/harness-repo/src/composition.ts",
+  "packages/harness-evolution/harness-repo/src/contracts.ts",
+  "packages/harness-evolution/harness-repo/src/copy-builtin.ts",
+  "packages/harness-evolution/harness-repo/src/read.ts",
+  "packages/harness-evolution/harness-repo/src/review.ts",
+  "packages/harness-evolution/harness-repo/src/validate.ts",
+  "packages/harness-evolution/harness-repo/src/test/composition.test.ts",
+  "packages/harness-evolution/harness-repo/src/test/copy-builtin.test.ts",
+  "packages/harness-evolution/harness-repo/src/test/edits.test.ts",
+  "packages/harness-evolution/harness-repo/src/test/read.test.ts",
+  "packages/harness-evolution/harness-repo/src/test/review.test.ts",
+  "packages/harness-evolution/harness-repo/src/test/validate.test.ts",
+  "packages/harness-evolution/plugin-manager/src/build.ts",
+  "packages/harness-evolution/plugin-manager/src/test/build.test.ts",
+  "packages/harness-evolution/plugin-manager/src/test/edits-fixture.ts",
+  "packages/harness-evolution/plugin-manager/src/test/edits.test.ts",
+  "packages/harness-evolution/plugin-manager/src/test/inspect.test.ts",
+  "packages/harness-evolution/plugin-manager/src/test/lifecycle.test.ts",
+  "packages/harness-evolution/plugin-manager/src/test/pipeline.test.ts",
+  "packages/harness-evolution/plugin-manager/src/test/refresh.test.ts",
+]);
+// Generated skill reference pages live under references/plugins/, not workspace plugins/.
+const pluginReferenceFiles = new Set([
+  "scripts/generate-actspace-docs.mjs",
+  "packages/skill/official-skills/src/test/resources.test.ts",
+]);
+
 async function walk(path) {
   let entries;
   try { entries = await readdir(path, { withFileTypes: true }); } catch { return; }
@@ -33,11 +66,12 @@ async function scanFile(path) {
   if (label.startsWith("scripts/test/")) return;
   if (!label.endsWith("scripts/check-package-cutover.mjs") && !label.endsWith("scripts/check-v2-legacy-removal.mjs") && !label.endsWith("scripts/check-package-boundaries.mjs")) {
     if (source.includes("@actspace/agent-runtime")) findings.monolith.push(label);
-    if (/packages\/agent-runtime\/src\//.test(source) || /@actspace\/[^"']+\/src\//.test(source)) findings.deepImports.push(label);
+    // A module specifier cannot span prose whitespace or backtick delimiters.
+    if (/packages\/agent-runtime\/src\//.test(source) || /@actspace\/[^"'`\s]+\/src\//.test(source)) findings.deepImports.push(label);
     // Relative imports (`../plugins/plugin-switches`, `../api/plugins`) point at modules inside the
     // current package, not at the retired workspace `plugins/` directory.
     const withoutRelativeImports = source.replace(/["'`]\.{1,2}\/[^"'`]*["'`]/g, "");
-    if (/(?:^|[\\/])plugins(?:[\\/]|['"])/.test(withoutRelativeImports) && !source.includes("browser-bridge")) findings.genericPlugins.push(label);
+    if (/(?:^|[\\/])plugins(?:[\\/]|['"])/.test(withoutRelativeImports) && !source.includes("browser-bridge") && !bundlePluginFiles.has(label) && !pluginReferenceFiles.has(label)) findings.genericPlugins.push(label);
     // Tests may use retired names as plain fixture data (for example "/eval" as a sandbox path).
     const isTest = /(?:^|[\\/])test[\\/]/.test(label) || /\.test\.[cm]?[jt]sx?$/.test(label);
     if (!isTest) for (const token of retired) if (token === "/eval" ? /\/eval(?=[\s/\x22\x27`]|$)/u.test(source) : source.includes(token)) findings.retiredPaths.push(`${label}: ${token}`);

@@ -59,8 +59,11 @@ export function formatCommitMessage(fields: CommitFields): string {
 /** Parses a message written by `formatCommitMessage`; `undefined` for any other commit. */
 export function parseCommitMessage(message: string): CommitFields | undefined {
   const [title = "", ...rest] = message.split("\n");
-  const head = /^(新增|修改|删除|回滚)\((.+?)\): (.*)$/.exec(title);
-  if (!head) return undefined;
+  const kind = /^(新增|修改|删除|回滚)\(/.exec(title)?.[1] as CommitKind | undefined;
+  if (!kind) return undefined;
+  const start = kind.length + 1;
+  const end = title.indexOf("): ", start);
+  if (end <= start) return undefined;
   const fields = new Map<string, string>();
   for (const line of rest) {
     const match = /^(目的|触发|变更|验证|会话): ?(.*)$/.exec(line);
@@ -69,9 +72,9 @@ export function parseCommitMessage(message: string): CommitFields | undefined {
   if (FIELD_LABELS.some(([, label]) => !fields.has(label))) return undefined;
   const list = (label: string) => fields.get(label)!.split("；").filter(Boolean);
   return {
-    kind: head[1] as CommitKind,
-    bundle: head[2]!,
-    summary: head[3]!,
+    kind,
+    bundle: title.slice(start, end),
+    summary: title.slice(end + 3),
     purpose: fields.get("目的")!,
     trigger: fields.get("触发") as CommitTrigger,
     changes: list("变更"),

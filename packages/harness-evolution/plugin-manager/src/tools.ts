@@ -134,7 +134,7 @@ export function formatStart(result: StartEditResult): string {
 export function formatSubmit(name: string, result: SubmitResult): string {
   const lines = [`修改名：${name}`, `application: ${result.application}`];
   if (result.effective) lines.push(`effective: ${result.effective}`);
-  if (result.purpose) lines.push(`目的：${result.purpose.replace(/\s*\n\s*/g, " ")}`);
+  if (result.purpose) lines.push(`目的：${result.purpose.replace(/\s+/g, (space) => space.includes("\n") ? " " : space)}`);
   if (result.commit) lines.push(`提交：${result.commit}`);
   if (result.summary) lines.push("改动：", ...result.summary.split("\n").map((line) => `  ${line}`));
   if (result.hostPlugins?.length) lines.push(`涉及的 Host 插件：${result.hostPlugins.join("、")}`);
