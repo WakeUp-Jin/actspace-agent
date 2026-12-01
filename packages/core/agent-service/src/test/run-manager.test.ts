@@ -121,11 +121,11 @@ describe("execution budget", () => {
   });
 });
 
-it("retains the generation when stop-and-join cannot prove disposal", async () => {
+it("releases the Harness lease even when disposal throws", async () => {
   let releases = 0;
   const { manager, ledger, session } = await fixture({ create: async () => ({ execute: async () => ({ outcome: "completed", value: "answer" }), dispose: async () => { throw new Error("still using generation"); } }) }, async () => { releases++; });
   await manager.submit("one", "one"); await manager.waitForIdle();
-  expect(releases).toBe(0);
+  expect(releases).toBe(1);
   expect(ledger.snapshot().runs[0]).toMatchObject({ state: "failed", result: null });
   await expect(manager.resume(ledger.snapshot().revision)).rejects.toThrow("failed");
   await expect(manager.dispose()).rejects.toThrow("failed"); await session.close();

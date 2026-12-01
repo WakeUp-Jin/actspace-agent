@@ -49,7 +49,7 @@ Host 重启不恢复旧 Loop 内存，也不自动重放工具。已领取记录
 
 执行预算从真正执行开始计时，审批等待区间只暂停一次；绝对 deadline 不暂停。开始前已过 deadline 的输入取消，不获取执行租约。主 Run 取消传到子 Run；当前内置子智能体只读且不允许审批，沿用 preset 的执行时限。
 
-执行器在进入 execute 后以 outcome 表达正常取消；抛出的异常即使发生于 AbortSignal 已触发之后，也不能被调度器改写为取消成功。ManagedRuns 的调用取消必须关联原 task/run；调用响应延迟时不得取会话当前 Run 作为取消目标。CLI ephemeral 仅保证不保存会话历史/任务 Journal，Host 独立保存 harness-artifacts 固定代码及 harness-state 选择记录；这两类数据不属于临时会话历史。
+执行器在进入 execute 后以 outcome 表达正常取消；抛出的异常即使发生于 AbortSignal 已触发之后，也不能被调度器改写为取消成功。ManagedRuns 的调用取消必须关联原 task/run；调用响应延迟时不得取会话当前 Run 作为取消目标。CLI ephemeral 仅保证不保存会话历史/任务 Journal，Host 独立保存 `harness/artifacts/` 固定代码及 `harness/state/` 选择记录；这两类数据不属于临时会话历史。
 
 ## P3 的选择边界
 
@@ -59,7 +59,7 @@ Run 已有 harnessId/generationId/revision 保持不变，跨重启稳定摘要�
 
 替换只改变后续获取的组合。旧 Run 持有旧租约，子 Run 沿调用方的 Scope 取同一 generation；同会话下一 Run 可更换 Loop。恢复缺产物、共享契约变化或选择日志损坏时执行 blocked，Host 控制服务仍存在；恢复内置组合需独立授权，成功产生新 revision。生产默认没有授权端口或面向用户的启用入口。普通任务失败不会触发 Harness 回退。
 
-Host 应用升级有一个受限例外：完整选择历史只含 `main` 的 Host 可信 bootstrap / builtin-upgrade，且 Runtime 确认当前组合全为内置插件时，启动可连续升级到随应用发布的内置版本，包括旧 Host 契约不兼容的情况。执行摘要和 Host 契约均未变化时不追加 revision；用户选择或分支历史不走此路径，其他恢复错误继续阻塞。HMR 获取租约时保留 `RECOVERY_BLOCKED` 语义，让任务队列进入可恢复暂停，避免普通异常造成 pending 且未暂停的悬挂状态。
+Host 应用升级有一个受限例外：完整选择历史只含 `main` 的 Host 可信 bootstrap / builtin-upgrade，且 Runtime 确认当前组合全为内置插件时，启动可连续升级到随应用发布的内置版本，包括旧 Host 契约不兼容的情况。执行摘要和 Host 契约均未变化时不追加 revision；用户选择或分支历史不走此路径，其他恢复错误继续阻塞。Harness 控制层获取租约时保留 `RECOVERY_BLOCKED` 语义，让任务队列进入可恢复暂停，避免普通异常造成 pending 且未暂停的悬挂状态。
 
 
 ## 远端接入

@@ -35,6 +35,7 @@ async function createRoots(): Promise<AppDataRoots> {
   await mkdir(workspaceRoot, { recursive: true });
   return {
     dataRoot,
+    desktopRoot: join(dataRoot, "desktop"),
     sessionRoot: join(dataRoot, "sessions"),
     logRoot: join(dataRoot, "logs"),
     tmpRoot: join(dataRoot, "tmp"),

@@ -71,10 +71,10 @@ test('real Host drains an active parent and child before closing', { timeout: 60
     const exited = once(host, 'exit'); finish(waiting.shift());
     assert.equal((await exited)[0], 0); assert.equal(requests, 3, 'parent must consume child result while draining');
     const { readdir, readFile } = await import('node:fs/promises');
-    const sessions = await readdir(join(root, 'data/sessions-v2'));
+    const sessions = await readdir(join(root, 'data/sessions'));
     assert.equal(sessions.length, 2);
     for (const id of sessions) {
-      const events = (await readFile(join(root, 'data/sessions-v2', id, 'journal.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+      const events = (await readFile(join(root, 'data/sessions', id, 'journal.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
       assert.ok(events.some(event => event.type === 'plugin/actspace.agent-service/run' && event.data.op === 'finish' && event.data.outcome === 'completed'), 'both parent and child must persist completion');
     }
   } finally {

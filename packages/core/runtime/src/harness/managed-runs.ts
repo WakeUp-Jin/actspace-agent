@@ -16,7 +16,7 @@ export class ManagedRuns {
   readonly #settings = new Map<string, Omit<ExecutionConfiguration, "mode">>();
   readonly #states = new Map<string, TaskSnapshot>();
   #closed = false;
-  constructor(private readonly sessions: RuntimeSessionController, private readonly harnesses: { acquire(id: string, signal?: AbortSignal): Promise<HarnessLease> | HarnessLease; acquireSession?(sessionId: string, signal?: AbortSignal): Promise<HarnessLease>; acquireVersion?(harnessId: string, generationId: string): Promise<HarnessLease> }, onSnapshot?: (snapshot: TaskSnapshot) => void, background?: { reconcile(session: SessionHandle): Promise<void> }) {
+  constructor(private readonly sessions: RuntimeSessionController, private readonly harnesses: { acquire(id: string, signal?: AbortSignal): Promise<HarnessLease> | HarnessLease; acquireVersion?(harnessId: string, generationId: string): Promise<HarnessLease> }, onSnapshot?: (snapshot: TaskSnapshot) => void, background?: { reconcile(session: SessionHandle): Promise<void> }) {
     this.service = new AgentService({
       openSession: async id => {
         const session = sessions.getOpen(id) ?? await sessions.resume(id);
@@ -36,7 +36,7 @@ export class ManagedRuns {
       operationForTask: (session, task) => {
         if (taskOperation(task.content) !== "compact") return undefined;
         return async signal => {
-          const lease = await (harnesses.acquireSession?.(session.header.sessionId, signal) ?? harnesses.acquire("main", signal));
+          const lease = await harnesses.acquire("main", signal);
           try {
             signal.throwIfAborted();
             const compaction = getLeasedService(lease, CONTEXT_ENGINE_SERVICE)?.compaction;
@@ -45,7 +45,7 @@ export class ManagedRuns {
           } finally { await lease.release(); }
         };
       },
-      harnessId: session => session.header.sessionId, acquire: (id, signal) => harnesses.acquireSession?.(id, signal) ?? harnesses.acquire("main", signal),
+      harnessId: session => session.header.sessionId, acquire: (_id, signal) => harnesses.acquire("main", signal),
       readConfiguration: session => ({ ...this.#settings.get(session.header.sessionId), mode: sessions.snapshot(session).agentMode ?? "agent" }),
       onSnapshot: (id, snapshot) => {
         this.#states.set(id, snapshot);
@@ -58,7 +58,7 @@ export class ManagedRuns {
   /** 在一个 Harness 租约内读一个服务；传服务定义，回调拿到的类型取自定义。 */
   async inspectCapability<T, R>(key: ServiceKey<T>, inspect: (service: T | undefined) => R, sessionId?: string): Promise<R> {
     const active = sessionId ? this.#states.get(sessionId)?.runs.find(run => run.state === "running") : undefined;
-    const selected = () => sessionId ? this.harnesses.acquireSession?.(sessionId) ?? this.harnesses.acquire("main") : this.harnesses.acquire("main");
+    const selected = () => this.harnesses.acquire("main");
     const lease = await (active && this.harnesses.acquireVersion ? this.harnesses.acquireVersion(active.harness.harnessId, active.harness.generationId).catch(error => {
       // A Run may settle while this read waits behind the Control gate.
       if (this.#states.get(sessionId!)?.runs.some(run => run.runId === active.runId && run.state === "running")) throw error;

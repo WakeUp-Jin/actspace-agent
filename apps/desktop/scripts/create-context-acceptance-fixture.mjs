@@ -17,7 +17,7 @@ const sections = [{ id: 'base', owner: 'system', order: 0, content: 'Synthetic h
 const tool = name => ({ name, description: 'Synthetic bounded tool metadata', inputSchema: { type: 'object', properties: {} } });
 const tools = count => count ? Array.from({ length: count }, (_, i) => tool(`fixture_tool_${String(i).padStart(3, '0')}`)) : [tool('fixture_tool_base')];
 const contextModel = { contextWindow: 32768, autoCompactAtTokens: 26000 };
-const directory = join(root, 'sessions-v2', id);
+const directory = join(root, 'sessions', id);
 await mkdir(directory, { recursive: true });
 const path = join(directory, 'journal.jsonl');
 const file = await open(path, 'wx', 0o600);

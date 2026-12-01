@@ -30,7 +30,7 @@ describe("plugin catalog", () => {
       "image-inspection", "document", "todo-tools", "browser-tools", "background-tasks", "subagent-tools", "subagent-codex", "subagent-claude-code", "plugin-manager", "agent-factory",
     ]);
     const rows = new Map(DEFAULT_HARNESS_ENTRIES.map(row => [row[0], row]));
-    expect(rows.get("llm-service")).toEqual(["llm-service", ["llm.service", "llm.routes", "llm.service.types"], ["actspace.host.llm"]]);
+    expect(rows.get("llm-service")).toEqual(["llm-service", ["llm.service", "llm.routes"], ["actspace.host.llm"]]);
     expect(rows.get("shell-tools")).toEqual(["shell-tools", ["tools.shell-tools"], ["tools.runtime", "actspace.host.background-tasks", "actspace.host.session"], [{ id: "sandbox", fallback: "bash runs outside the sandbox after approval" }, { id: "actspace.host.process", fallback: "bash registers but reports the capability as unavailable" }]]);
     expect(rows.get("filesystem-read")).toEqual(["filesystem-read", ["tools.filesystem-read"], ["tools.runtime"], [{ id: "actspace.host.filesystem", fallback: "file tools register but report the capability as unavailable" }]]);
     expect(rows.get("deep-search")).toEqual(["deep-search", ["tools.deep-search"], ["tools.runtime"], [{ id: "actspace.host.tools.deep-search", fallback: "deep_search is not registered" }]]);

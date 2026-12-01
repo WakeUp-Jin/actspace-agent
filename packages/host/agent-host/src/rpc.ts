@@ -182,9 +182,9 @@ export class HostRpc {
       case "tasks.command": return app.taskCommand(taskCommand(params, config));
       case "approvals.list": fields(params, ["sessionId"]); return approvals.list(params.sessionId === undefined ? undefined : stringParam(params, "sessionId", 128));
       case "approvals.decide": {
-        fields(params, ["sessionId", "requestId", "kind", "suggestionId"]);
+        fields(params, ["sessionId", "requestId", "kind", "suggestionId", "reason"]);
         if (params.kind !== "once" && params.kind !== "session" && params.kind !== "deny") throw new HostRequestError("Invalid approval decision");
-        approvals.decide(stringParam(params, "sessionId", 128), stringParam(params, "requestId", 128), params.kind, params.suggestionId === undefined ? undefined : stringParam(params, "suggestionId", 128)); return null;
+        approvals.decide(stringParam(params, "sessionId", 128), stringParam(params, "requestId", 128), params.kind, params.suggestionId === undefined ? undefined : stringParam(params, "suggestionId", 128), params.reason === undefined ? undefined : stringParam(params, "reason", 4000)); return null;
       }
       case "uploads.begin": {
         fields(params, ["sessionId", "name", "size", "sha256"]); const sessionId = stringParam(params, "sessionId", 128); await app.inspectSession(sessionId);

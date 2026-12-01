@@ -2,6 +2,7 @@ import { dirname, isAbsolute } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { CordisActivationScope, CordisContext, CordisEntryFact, CordisLifecycleProbe, CordisMountOptions, CordisRootHandle } from "./cordis-types.js";
 import { getService, serviceKey } from "./service-access.js";
+import type { JsonValue } from "./plugin-contract.js";
 
 export async function createCordisRoot(): Promise<CordisRootHandle> {
   return createCordisLoaderRootWithLoader(loadCordisRuntimeModules);
@@ -12,7 +13,12 @@ export async function createCordisRoot(): Promise<CordisRootHandle> {
  * The caller owns settlement and disposal; this function only creates the
  * Include entry so hosts can run preparation hooks before config activation.
  */
-export async function mountCordisConfig(root: CordisRootHandle, absoluteConfigPath: string, entryId = "include", patches: readonly { readonly id: string; readonly disabled: boolean }[] = []): Promise<string> {
+/** A startup-only Include patch: disable a row of the config file, or append rows (e.g. one whose `name` is an artifact `file:` URL). */
+export type CordisTransportPatch =
+  | { readonly id: string; readonly disabled: boolean }
+  | { readonly insert: readonly { readonly id: string; readonly name: string; readonly inject?: readonly string[]; readonly config?: JsonValue }[] };
+
+export async function mountCordisConfig(root: CordisRootHandle, absoluteConfigPath: string, entryId = "include", patches: readonly CordisTransportPatch[] = []): Promise<string> {
   if (!isAbsolute(absoluteConfigPath)) throw new Error(`Cordis config path must be absolute: ${absoluteConfigPath}`);
   const context = root.context as CordisLoaderContextLike;
   // Bare Loader entries are resolved from the loader Context base URL. The

@@ -5,8 +5,9 @@ import { createHash } from "node:crypto";
 import { access, mkdir, realpath, rm, rename } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { basename, dirname, join, resolve } from "node:path";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
+import { resolveDevDirectories, seedDevHome } from "./dev-home.mjs";
 import { runtimeIntegrityIssue } from "./electron-runtime-integrity.mjs";
 
 const scriptDirectory = dirname(fileURLToPath(import.meta.url));
@@ -143,10 +144,21 @@ async function main() {
     ? [`--inspect=127.0.0.1:${inspectPort}`, `--remote-debugging-port=${Number(inspectPort) + 1}`, "--remote-debugging-address=127.0.0.1"]
     : [];
   if (inspectArgs.length > 0) console.log(`[dev-runtime] main inspector on 127.0.0.1:${inspectPort}, renderer debugging on 127.0.0.1:${Number(inspectPort) + 1}`);
+
+  // 开发版默认不碰真实数据：主目录和桌面端目录都指向开发专用位置；启动前自己设置的值优先。
+  const devDirectories = resolveDevDirectories({ env: process.env, homeDir: homedir(), platform: process.platform });
+  console.log(`[dev-runtime] home ${devDirectories.home}, desktop data ${devDirectories.desktopData}`);
+  // 只在用默认的开发主目录时复制；启动前自己指定了 ACTSPACE_HOME（例如验收用的临时目录）就不往里复制真实密钥。
+  const homeOverridden = (process.env.ACTSPACE_HOME ?? "").trim() !== "";
+  const seeded = homeOverridden ? [] : await seedDevHome({ devHome: devDirectories.home, realHome: join(homedir(), ".actspace") });
+  if (seeded.length > 0) console.log(`[dev-runtime] copied from ~/.actspace: ${seeded.join(", ")}`);
+
   const child = spawn(executable, [...inspectArgs, appEntry], {
     cwd: process.cwd(),
     env: {
       ...process.env,
+      ACTSPACE_HOME: devDirectories.home,
+      ACTSPACE_DESKTOP_DATA_DIR: devDirectories.desktopData,
       ACTSPACE_DEV_APP_NAME: identity.appName,
       ACTSPACE_DEV_APP_ID: identity.appId,
     },

@@ -27,16 +27,17 @@ export function resolveNodeHostPython(env: NodeJS.ProcessEnv, repoRoot: string |
 }
 /**
  * The sandbox Host port on its own (the CLI's `--mock` has no tool ports). `sandboxInherited` comes only from an
- * explicit launch flag; Desktop never sets it.
+ * explicit launch flag; Desktop never sets it. `dataRoot` is the Host's home directory: the secrets file under it is
+ * unreadable inside the sandbox, so every Host that runs tools passes it.
  */
-export function createNodeSandboxHostServices(options: { readonly nonoPath?: string; readonly sandboxInherited?: boolean }) {
-  return Object.freeze({ [SANDBOX_HOST_PORT_ID]: createNodeSandboxHostPort({ nonoPath: options.nonoPath ?? resolveNodeHostNonoPath(), inherited: options.sandboxInherited === true }) });
+export function createNodeSandboxHostServices(options: { readonly nonoPath?: string; readonly sandboxInherited?: boolean; readonly dataRoot?: string }) {
+  return Object.freeze({ [SANDBOX_HOST_PORT_ID]: createNodeSandboxHostPort({ nonoPath: options.nonoPath ?? resolveNodeHostNonoPath(), inherited: options.sandboxInherited === true, ...options.dataRoot === undefined ? {} : { dataRoot: options.dataRoot } }) });
 }
 /**
  * File and shell tools live in the Harness tree; the Host only grants them the filesystem (roots, artifact resolution)
  * and process execution (roots, forced-shutdown hook, the bundled Python). Web and image tools still receive Host-built ports.
  */
-export function createNodeToolHostServices(options: { readonly onShellProcesses?: (control: { readonly forceTerminate: () => void }) => void; readonly workspaceRoot: string; readonly tmpRoot: string; readonly model: string; readonly readArtifact: SessionArtifactReader; readonly resolveArtifact?: import("@actspace/tool-runtime").SessionArtifactResolver; readonly nonoPath?: string; readonly sandboxInherited?: boolean; readonly python?: PythonRuntimeForBash }) {
+export function createNodeToolHostServices(options: { readonly onShellProcesses?: (control: { readonly forceTerminate: () => void }) => void; readonly workspaceRoot: string; readonly tmpRoot: string; readonly model: string; readonly readArtifact: SessionArtifactReader; readonly resolveArtifact?: import("@actspace/tool-runtime").SessionArtifactResolver; readonly nonoPath?: string; readonly sandboxInherited?: boolean; readonly dataRoot?: string; readonly python?: PythonRuntimeForBash }) {
   const keys = { deepseek: process.env.ACTSPACE_DEEPSEEK_SEARCH === "1" ? process.env.DEEPSEEK_API_KEY : undefined, zhipu: process.env.ZHIPU_API_KEY, tavily: process.env.TAVILY_API_KEY, tinyfish: process.env.TINYFISH_API_KEY, exa: process.env.EXA_API_KEY };
   const credentials = Object.fromEntries(Object.entries(keys).filter((entry): entry is [keyof WebSearchCredentials, string] => Boolean(entry[1]))) as WebSearchCredentials;
   const deepSearchKey = process.env.ACTSPACE_DEEPSEEK_DEEP_SEARCH === "1" ? process.env.DEEPSEEK_API_KEY || undefined : undefined;

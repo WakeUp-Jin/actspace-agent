@@ -1,8 +1,9 @@
-import { isAbsolute } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { readFile } from "node:fs/promises";
+import { pathToFileURL } from "node:url";
 import type { JsonValue } from "@actspace/cordis-adapter";
 import type { ResolvedComposition } from "@actspace/composition";
-import { createCordisRoot, mountCordisConfig, type CordisContext, type CordisLifecycleProbe, type CordisRootHandle } from "@actspace/cordis-adapter";
+import { createCordisRoot, mountCordisConfig, verifyPluginArtifact, type CordisContext, type CordisTransportPatch, type CordisLifecycleProbe, type CordisRootHandle, type PluginArtifact } from "@actspace/cordis-adapter";
 
 export type DshCordisBootOptions = {
   readonly configPath: string;
@@ -14,7 +15,9 @@ export type DshCordisBootOptions = {
   /** Resolved Composer facts used to verify the file-backed transport. */
   readonly composition?: ResolvedComposition;
   /** Startup-only Include overrides; production changes require a new Runtime. */
-  readonly transportPatches?: readonly { readonly id: string; readonly disabled: boolean }[];
+  readonly transportPatches?: readonly CordisTransportPatch[];
+  /** The selection's artifacts. An inserted loader row must point at a module file of one of them. */
+  readonly artifacts?: readonly PluginArtifact[];
 };
 
 export type DshCordisBoot = {
@@ -35,6 +38,7 @@ export async function bootDshCordis(options: DshCordisBootOptions): Promise<DshC
   const root = await (options.createRoot ?? createCordisRoot)();
   try {
     if (options.composition !== undefined) await assertLoaderTransport(options.configPath, options.composition.loaderConfig);
+    await assertTransportPatches(options.configPath, options.transportPatches ?? [], options.artifacts ?? []);
     await options.prepare?.(root.context);
     await mountCordisConfig(root, options.configPath, "include", options.transportPatches);
     const settlement = await root.awaitSettlement();
@@ -89,5 +93,36 @@ export async function assertLoaderTransport(configPath: string, loaderConfig: Js
   });
   if (JSON.stringify(normalize(expectedRows as unknown as JsonValue)) !== JSON.stringify(actual)) {
     throw new Error(`Cordis transport config diverges from ResolvedComposition (expected ${expectedRows.length} entries, found ${actual.length}).`);
+  }
+}
+
+/**
+ * Startup overrides may only switch off rows of the checked-in file and insert rows whose module is a
+ * file of a selection artifact that still verifies on disk (hashes, shared-module integrity).
+ */
+export async function assertTransportPatches(configPath: string, patches: readonly CordisTransportPatch[], artifacts: readonly PluginArtifact[]): Promise<void> {
+  if (patches.length === 0) return;
+  const rows = new Set([...(await readFile(configPath, "utf8")).matchAll(/^-\s+id:\s*["']?([^"'\s#]+)["']?/gmu)].map((match) => match[1]!));
+  const modules = new Map<string, PluginArtifact>();
+  for (const artifact of artifacts) {
+    for (const file of artifact.manifest.files) if (/\.m?js$/u.test(file.path)) modules.set(pathToFileURL(join(artifact.root, file.path)).href, artifact);
+  }
+  const verified = new Set<string>();
+  for (const patch of patches) {
+    if (!("insert" in patch)) {
+      if (!rows.has(patch.id)) throw new Error(`Cordis transport patch switches off "${patch.id}", which is not a row of ${configPath}.`);
+      continue;
+    }
+    for (const row of patch.insert) {
+      if (rows.has(row.id)) throw new Error(`Cordis transport insert "${row.id}" reuses the id of a row in ${configPath}; switch that row off and insert under a new id.`);
+      const artifact = modules.get(row.name);
+      if (artifact === undefined) throw new Error(`Cordis transport insert "${row.id}" loads ${row.name}, which is not a module file of any artifact in this selection (${artifacts.map((item) => item.artifactId).join(", ") || "none"}).`);
+      if (!verified.has(artifact.artifactId)) {
+        try { await verifyPluginArtifact(artifact); }
+        catch (error) { throw new Error(`Cordis transport insert "${row.id}": artifact ${artifact.artifactId} failed verification: ${error instanceof Error ? error.message : String(error)}`, { cause: error }); }
+        verified.add(artifact.artifactId);
+      }
+      rows.add(row.id);
+    }
   }
 }

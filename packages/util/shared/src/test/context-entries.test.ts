@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BLOCK_OVERHEAD, MESSAGE_OVERHEAD } from "../token-estimate";
+import { describeRequestSystemPrompt } from "../context-estimate";
 import { contextEntryKey, contextSummaryKeys, describeConversationEntries, describeStaticContextEntries, estimateConversationNode, renderSystemPrompt, sumContextBuckets } from "../context-entries";
 
 describe("context entries", () => {
@@ -47,5 +48,40 @@ describe("context entries", () => {
 
   it("renders the system prompt with runtime facts last", () => {
     expect(renderSystemPrompt([" a ", { b: 1 }, ""], [{ c: 2 }])).toBe('a\n\n{"b":1}\n\n<runtime_facts>\n[{"c":2}]\n</runtime_facts>');
+  });
+});
+
+describe("rule file entries", () => {
+  const rule = { title: "Project instructions: CLAUDE.md", content: "Always run the tests." };
+  const section = (extra: Record<string, unknown>) => ({ id: "host/project-instructions/CLAUDE.md", owner: "actspace.context-rules", order: 2000, content: rule, ...extra });
+  const entryOf = (input: ReturnType<typeof section>) => describeStaticContextEntries({ sections: [input], modelFacts: [], tools: [], supplements: [] })[0]!;
+
+  it("titles a rule by its file path, shows the rule text itself, and keeps the token count of what the model receives", () => {
+    const withPath = entryOf(section({ provenance: { path: "/repo/CLAUDE.md" } }));
+    const without = entryOf(section({}));
+    expect(withPath.entry).toMatchObject({ bucket: "rules", title: "/repo/CLAUDE.md", source: "actspace.context-rules" });
+    expect(withPath.text).toBe("Always run the tests.");
+    expect(withPath.entry.estimatedTokens).toBe(without.entry.estimatedTokens);
+    expect(withPath.entry.key).toBe(without.entry.key);
+  });
+
+  it("falls back to the section id and the raw content when there is no usable path", () => {
+    const fallback = entryOf(section({}));
+    expect(fallback.entry.title).toBe("host/project-instructions/CLAUDE.md");
+    expect(fallback.text).toBe(JSON.stringify(rule));
+    expect(entryOf(section({ provenance: { path: "" } })).entry.title).toBe("host/project-instructions/CLAUDE.md");
+    expect(entryOf({ ...section({ provenance: { path: "/repo/x.md" } }), content: "plain rule" }).text).toBe("plain rule");
+  });
+
+  it("keeps the full absolute path in `path`, a file-name-preserving short title, and carries both through the request-record path", () => {
+    const long = `/${"deep/".repeat(30)}CLAUDE.md`;
+    const { entry } = entryOf(section({ provenance: { path: long } }));
+    expect(entry.path).toBe(long);
+    expect(entry.title.length).toBeLessThanOrEqual(80);
+    expect(entry.title.endsWith("/CLAUDE.md")).toBe(true);
+    const projected = describeRequestSystemPrompt({ sections: [section({ provenance: { path: long } })], modelFacts: [] });
+    expect(projected).toEqual([expect.objectContaining({ bucket: "rules", path: long, title: entry.title })]);
+    expect(entryOf(section({ provenance: { path: "/repo/CLAUDE.md" } })).entry).toMatchObject({ title: "/repo/CLAUDE.md", path: "/repo/CLAUDE.md" });
+    expect(entryOf(section({})).entry.path).toBeUndefined();
   });
 });

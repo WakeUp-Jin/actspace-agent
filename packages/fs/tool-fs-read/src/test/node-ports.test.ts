@@ -202,3 +202,16 @@ describe("present", () => {
     await expect(invoke(ports.present, { files: [] })).resolves.toMatchObject({ status: "failed", failure: { code: "INVALID_ARGUMENTS" } });
   });
 });
+
+
+it("reuses the Host read cache across port replacements without sharing it with another Host", async () => {
+  const root = await workspace();
+  await writeFile(join(root, "note.txt"), "hello");
+  const cache = new Map();
+  const old = createNodeToolPorts({ workspaceRoot: root, cache });
+  await invoke(old.read_file, { path: "note.txt" });
+  const replacement = createNodeToolPorts({ workspaceRoot: root, cache });
+  expect(JSON.stringify(await invoke(replacement.read_file, { path: "note.txt" }))).toContain("File unchanged");
+  const independent = createNodeToolPorts({ workspaceRoot: root, cache: new Map() });
+  expect(JSON.stringify(await invoke(independent.read_file, { path: "note.txt" }))).toContain("1|hello");
+});

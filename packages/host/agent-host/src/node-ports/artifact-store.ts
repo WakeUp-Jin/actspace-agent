@@ -3,7 +3,7 @@ import { mkdir, open, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs
 import { tmpdir } from "node:os";
 import * as nodePath from "node:path";
 import { join } from "node:path";
-import { isLexicallyInside } from "@actspace/shared";
+import { homePath, isLexicallyInside } from "@actspace/shared";
 import type { ToolArtifactOwner, ToolArtifactRef } from "@actspace/tool-runtime";
 import { VerifiedContent } from "../verified-content.js";
 
@@ -13,7 +13,7 @@ export class NodeArtifactStore {
   readonly root: string;
   readonly #ephemeral: boolean;
   readonly #verified = new VerifiedContent();
-  constructor(dataRoot: string, options: { readonly ephemeral?: boolean; readonly root?: string } = {}) { this.root = options.root ?? join(dataRoot, "artifacts-v2"); this.#ephemeral = options.ephemeral === true; }
+  constructor(dataRoot: string, options: { readonly ephemeral?: boolean; readonly root?: string } = {}) { this.root = options.root ?? homePath(dataRoot, "artifacts"); this.#ephemeral = options.ephemeral === true; }
   static async ephemeral(): Promise<NodeArtifactStore> { return new NodeArtifactStore("", { ephemeral: true, root: await mkdtemp(join(tmpdir(), "actspace-cli-artifacts-")) }); }
   async create(input: { readonly bytes: Uint8Array; readonly mediaType: string; readonly owner: ToolArtifactOwner }): Promise<ToolArtifactRef> {
     await mkdir(this.root, { recursive: true, mode: 0o700 });

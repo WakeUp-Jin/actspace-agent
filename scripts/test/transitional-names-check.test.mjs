@@ -86,7 +86,7 @@ test("ignores paths, channel names, contract ids and names that only contain a l
     'import type { RuntimeJsonValue } from "@actspace/shared/runtime-v2";',
     'const channel = "runtime-v2:session/list";',
     'const contract = "actspace.runtime.v2";',
-    'const dir = join(dataRoot, "sessions-v2", sessionId);',
+    'const file = join(srcRoot, "runtime-v2", fileName);',
     "const settings: SettingsV4 = await bridge.settings.getV4();",
     "const a = runV2CommandLine, b = myRunV2Command, c = $runV2Command, d = RunV2Io2, e = bootCliV2_, f = XCliV2ApprovalBroker;",
     'assert(created.status === "completed", "Runtime v2 failed to create fixture tab");',

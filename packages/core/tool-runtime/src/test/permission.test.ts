@@ -41,10 +41,10 @@ describe("permission engine", () => {
   });
 
   it("lets Host-readable paths skip the workspace scope only for reads", () => {
-    const readable = (path: string) => path === "/data/sessions-v2/s1/transcript.md";
-    expect(evaluateGlobalBoundary("default", "/workspace", [file("/data/sessions-v2/s1/transcript.md")], readable)).toEqual({ kind: "pass" });
-    expect(evaluateGlobalBoundary("default", "/workspace", [file("/data/sessions-v2/s1/journal.jsonl")], readable)).toMatchObject({ kind: "ask" });
-    expect(evaluateGlobalBoundary("default", "/workspace", [file("/data/sessions-v2/s1/transcript.md", "write")], readable)).toMatchObject({ kind: "ask" });
+    const readable = (path: string) => path === "/data/sessions/s1/transcript.md";
+    expect(evaluateGlobalBoundary("default", "/workspace", [file("/data/sessions/s1/transcript.md")], readable)).toEqual({ kind: "pass" });
+    expect(evaluateGlobalBoundary("default", "/workspace", [file("/data/sessions/s1/journal.jsonl")], readable)).toMatchObject({ kind: "ask" });
+    expect(evaluateGlobalBoundary("default", "/workspace", [file("/data/sessions/s1/transcript.md", "write")], readable)).toMatchObject({ kind: "ask" });
   });
 
   it("keeps sensitive files once-only and protected resources denied in every mode", () => {
@@ -122,7 +122,7 @@ describe("host-readable exact files", () => {
       const scratch = join(root, "bash-v2", "process"); await mkdir(scratch, { recursive: true });
       const inside = join(scratch, "scripts", "session", "convert.py"); const other = join(root, "other", "convert.py");
       const roots = new HostWritableRoots(); roots.add(scratch);
-      const has = (path: string) => roots.has(path);
+      const has = (path: string, access: "read" | "write" | "delete") => roots.has(path, access);
       expect(evaluateGlobalBoundary("default", "/workspace", [file(inside, "write")], undefined, has)).toEqual({ kind: "pass" });
       expect(evaluateGlobalBoundary("default", "/workspace", [file(inside)], undefined, has)).toEqual({ kind: "pass" });
       expect(evaluateGlobalBoundary("default", "/workspace", [file(inside, "delete")], undefined, has)).toMatchObject({ kind: "ask", reasons: [{ code: "WORKSPACE_SCOPE_APPROVAL_REQUIRED" }] });
@@ -133,6 +133,40 @@ describe("host-readable exact files", () => {
     } finally { await rm(root, { recursive: true, force: true }); }
   });
 
+  it("lets an edit worktree registered with allowDelete pass writes and deletes for its Session only, and still denies .git", async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "actspace-edit-worktree-")));
+    try {
+      const worktree = join(root, "worktrees", "weather"); await mkdir(worktree, { recursive: true });
+      const inside = join(worktree, "bundles", "weather", "plugins", "tools", "plugin.ts");
+      const roots = new HostWritableRoots(); roots.add(worktree, { allowDelete: true, sessionId: "session-a" });
+      const forSession = (sessionId: string) => (path: string, access: "read" | "write" | "delete") => roots.has(path, access, sessionId);
+      const a = forSession("session-a");
+      expect(evaluateGlobalBoundary("default", "/workspace", [file(inside, "write")], undefined, a)).toEqual({ kind: "pass" });
+      expect(evaluateGlobalBoundary("default", "/workspace", [file(inside, "delete")], undefined, a)).toEqual({ kind: "pass" });
+      expect(evaluateGlobalBoundary("default", "/workspace", [file(join(worktree, ".git"), "write")], undefined, a)).toMatchObject({ kind: "deny" });
+      expect(evaluateGlobalBoundary("default", "/workspace", [file(join(worktree, ".git", "config"), "delete")], undefined, a)).toMatchObject({ kind: "deny" });
+      expect(evaluateGlobalBoundary("default", "/workspace", [file(inside, "write")], undefined, forSession("session-b"))).toMatchObject({ kind: "ask", reasons: [{ code: "WORKSPACE_SCOPE_APPROVAL_REQUIRED" }] });
+      expect(evaluateGlobalBoundary("default", "/workspace", [file(join(root, "worktrees", "other", "x.ts"), "write")], undefined, a)).toMatchObject({ kind: "ask" });
+      roots.remove(worktree);
+      expect(evaluateGlobalBoundary("default", "/workspace", [file(inside, "delete")], undefined, a)).toMatchObject({ kind: "ask" });
+    } finally { await rm(root, { recursive: true, force: true }); }
+  });
+
+  it("opens a whole directory registered with addDirectory for reads only", async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "actspace-host-readable-dir-")));
+    try {
+      const sources = join(root, "plugin-sources"); await mkdir(join(sources, "filesystem-read", "src"), { recursive: true });
+      const inside = join(sources, "filesystem-read", "src", "plugin.ts");
+      const files = new HostReadableFiles(); files.addDirectory(sources);
+      const has = (path: string) => files.has(path);
+      expect(evaluateGlobalBoundary("default", "/workspace", [file(inside)], has)).toEqual({ kind: "pass" });
+      expect(evaluateGlobalBoundary("default", "/workspace", [file(inside, "write")], has)).toMatchObject({ kind: "ask" });
+      expect(evaluateGlobalBoundary("default", "/workspace", [file(join(root, "plugin-sources-other", "x.ts"))], has)).toMatchObject({ kind: "ask" });
+      files.removeDirectory(sources);
+      expect(evaluateGlobalBoundary("default", "/workspace", [file(inside)], has)).toMatchObject({ kind: "ask" });
+    } finally { await rm(root, { recursive: true, force: true }); }
+  });
+
   it("matches the canonical path when a file was added through a symlinked directory", async () => {
     const root = await realpath(await mkdtemp(join(tmpdir(), "actspace-host-readable-")));
     try {
@@ -140,6 +174,24 @@ describe("host-readable exact files", () => {
       await symlink(real, join(root, "link"));
       const files = new HostReadableFiles(); files.add(join(root, "link", "a.jsonl"));
       expect(files.has(join(real, "a.jsonl"))).toBe(true);
+    } finally { await rm(root, { recursive: true, force: true }); }
+  });
+
+  it("removes a root added through a symlink after its directory is already deleted", async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "actspace-host-removed-")));
+    try {
+      const real = join(root, "real"); await mkdir(join(real, "worktree"), { recursive: true });
+      await symlink(real, join(root, "link"));
+      const added = join(root, "link", "worktree");
+      const inside = join(real, "worktree", "x.ts");
+      const roots = new HostWritableRoots(); roots.add(added, { sessionId: "s" });
+      const files = new HostReadableFiles(); files.addDirectory(added);
+      expect(roots.has(inside, "write", "s")).toBe(true);
+      expect(files.has(inside)).toBe(true);
+      await rm(join(real, "worktree"), { recursive: true });
+      roots.remove(added); files.removeDirectory(added);
+      expect(roots.has(inside, "write", "s")).toBe(false);
+      expect(files.has(inside)).toBe(false);
     } finally { await rm(root, { recursive: true, force: true }); }
   });
 });

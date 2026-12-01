@@ -45,9 +45,6 @@
   "packages/core/agent-service/src/task-projection.ts": {
     "structured-clone": 1
   },
-  "packages/core/runtime/src/harness/evolution-approval.ts": {
-    "json-roundtrip": 1
-  },
   "packages/core/runtime/src/harness/managed-runs.ts": {
     "full-read": 1,
     "structured-clone": 2
@@ -66,10 +63,7 @@
     "structured-clone": 1
   },
   "packages/harness-evolution/harness-control/src/service.ts": {
-    "structured-clone": 9
-  },
-  "packages/harness-evolution/plugin-manager/src/plugin.ts": {
-    "json-roundtrip": 1
+    "structured-clone": 1
   },
   "packages/host/agent-host/src/auth.ts": {
     "structured-clone": 4

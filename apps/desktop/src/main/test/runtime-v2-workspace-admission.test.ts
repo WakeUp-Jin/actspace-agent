@@ -7,6 +7,7 @@ import { readWorkspaceRegistry, resolveRegisteredWorkspaceSelection, setWorkspac
 const { bootDesktopRuntime } = vi.hoisted(() => ({ bootDesktopRuntime: vi.fn() }));
 vi.mock("../runtime-v2/desktop-host-adapter", () => ({ bootDesktopRuntime }));
 import { DesktopRuntimeRegistry, type DesktopRuntimeRegistryOptions } from "../runtime-v2/runtime-registry";
+import { builtinLaunchModule } from "./fixtures/launch-module";
 
 describe("runtime workspace admission", () => {
   it("binds and restores generated worktrees without adding their directories to Recents", async () => {
@@ -27,7 +28,7 @@ describe("runtime workspace admission", () => {
       }),
     };
     bootDesktopRuntime.mockResolvedValue({ profile: { context: { get: (name: string) => name === "desktop.app" ? app : undefined }, getState: () => ({ runtimeInstanceId: "test" }), shutdown: vi.fn() } });
-    const options = { roots, loadModule: async () => ({}) } as unknown as DesktopRuntimeRegistryOptions;
+    const options = { roots, loadModule: async () => builtinLaunchModule() } as unknown as DesktopRuntimeRegistryOptions;
     const runtime = new DesktopRuntimeRegistry(options);
     const restarted = new DesktopRuntimeRegistry(options);
     try {
@@ -47,7 +48,7 @@ describe("runtime workspace admission", () => {
     let release!: (value: { sources: []; failedSessionIds: [] }) => void;
     const app = { sessionQuerySources: vi.fn(() => new Promise(resolve => { release = resolve; })), listSessions: vi.fn(async () => []), subscribeSessionProjection: () => () => {} };
     bootDesktopRuntime.mockResolvedValue({ profile: { context: { get: (name: string) => name === "desktop.app" ? app : undefined }, getState: () => ({ runtimeInstanceId: "test" }), shutdown: vi.fn() } });
-    const runtime = new DesktopRuntimeRegistry({ roots, loadModule: async () => ({}) } as unknown as DesktopRuntimeRegistryOptions);
+    const runtime = new DesktopRuntimeRegistry({ roots, loadModule: async () => builtinLaunchModule() } as unknown as DesktopRuntimeRegistryOptions);
     try {
       await runtime.boot();
       await vi.waitFor(() => expect(app.sessionQuerySources).toHaveBeenCalledOnce());
@@ -77,7 +78,7 @@ describe("runtime workspace admission", () => {
     bootDesktopRuntime.mockResolvedValue({
       profile: { context: { get: (name: string) => name === "desktop.app" ? app : undefined }, getState: () => ({ runtimeInstanceId: "test" }), shutdown: vi.fn() },
     });
-    const runtime = new DesktopRuntimeRegistry({ roots, loadModule: async () => ({}) } as unknown as DesktopRuntimeRegistryOptions);
+    const runtime = new DesktopRuntimeRegistry({ roots, loadModule: async () => builtinLaunchModule() } as unknown as DesktopRuntimeRegistryOptions);
     try {
       await runtime.boot();
       if (existing) await vi.waitFor(async () => expect(await resolveRegisteredWorkspaceSelection(registryOptions, { workspaceRoot: oldRoot })).toMatchObject({ ok: true }));
@@ -94,7 +95,7 @@ describe("runtime workspace admission", () => {
       if (!restored.ok) throw new Error(restored.error);
       await setWorkspaceHidden(registryOptions, restored.workspaceId, true);
       await runtime.dispose();
-      const restarted = new DesktopRuntimeRegistry({ roots, loadModule: async () => ({}) } as unknown as DesktopRuntimeRegistryOptions);
+      const restarted = new DesktopRuntimeRegistry({ roots, loadModule: async () => builtinLaunchModule() } as unknown as DesktopRuntimeRegistryOptions);
       await restarted.boot();
       await restarted.dispose();
       const registry = await readWorkspaceRegistry(registryOptions);

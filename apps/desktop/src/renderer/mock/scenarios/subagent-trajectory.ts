@@ -23,7 +23,7 @@ const WAL = "mock-subagent-wal";
 const BENCH = "mock-subagent-bench";
 const SCRIPT = "mock-subagent-script";
 const CODEX = "codex-019a4f2e";
-const transcript = (agentId: string) => `/Users/demo/Library/Application Support/ActSpace/sessions/${agentId}/transcript.md`;
+const transcript = (agentId: string) => `/Users/demo/.actspace/sessions/${agentId}/transcript.md`;
 const CODEX_LOG = "/Users/demo/.codex/sessions/2026/10/06/rollout-2026-10-06T08-59-00-019a4f2e.jsonl";
 
 function appendTool(db: MockDb, session: MockSession, runId: string, name: string, args: Record<string, RuntimeJsonValue>, text: string, during?: (callId: string) => MockRawEvent[]): string {

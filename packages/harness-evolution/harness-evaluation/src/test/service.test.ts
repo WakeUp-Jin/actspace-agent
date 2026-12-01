@@ -13,7 +13,7 @@ describe("harness evaluation service", () => {
   let base: string; let artifactRoot: string; let workspace: string; let tempRoot: string;
   beforeEach(async () => {
     base = await realpath(await mkdtemp(join(tmpdir(), "harness-evaluation-")));
-    artifactRoot = join(base, "harness-artifacts"); workspace = join(base, "workspace"); tempRoot = join(base, "temp");
+    artifactRoot = join(base, "harness", "artifacts"); workspace = join(base, "workspace"); tempRoot = join(base, "temp");
     await mkdir(join(artifactRoot, ARTIFACT), { recursive: true });
     await writeFile(join(artifactRoot, ARTIFACT, "artifact.json"), "{}");
     await mkdir(workspace); await mkdir(tempRoot);
@@ -33,7 +33,7 @@ describe("harness evaluation service", () => {
       seen.selection = await readFile(argv.harness, "utf8");
       seen.task = await readFile(argv["input-file"], "utf8");
       seen.copy = await readFile(join(argv.workspace, "README.md"), "utf8");
-      seen.artifact = (await readdir(join(argv["data-dir"], "harness-artifacts"))).join(",");
+      seen.artifact = (await readdir(join(argv["data-dir"], "harness", "artifacts"))).join(",");
       await writeFile(join(argv.workspace, "README.md"), "changed by candidate");
       await writeResult(argv.out, completedResult);
       return exited();

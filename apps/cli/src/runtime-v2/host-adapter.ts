@@ -4,15 +4,23 @@ import type { RuntimeLiveEvent } from "@actspace/shared/runtime-v2";
 import { CliApprovalBroker } from "./approval";
 import { NodeArtifactStore, NodeLlmAdapter, resolveEnvModelProvider } from "@actspace/agent-host/node-ports";
 import { loadRuntimeModule } from "./loader";
-import { currentModelHostPort, MODELS_HOST_PORT_ID } from "@actspace/shared";
+import { currentModelHostPort, homePath, MODELS_HOST_PORT_ID } from "@actspace/shared";
 import type { RuntimePermissionMode } from "./types";
 
 /** The CLI runs from `apps/cli/dist/runtime-v2`; a repo checkout keeps the fetched nono under `<repo>/dist/sandbox-components`. */
 export const CLI_REPO_ROOT = join(__dirname, "../../../..");
 
 
-export async function bootCli(options: { readonly onForceCleanup?: (cleanup: () => void) => void; readonly kind: "cli-run"; readonly workspace: string; readonly dataRoot: string; readonly persistentArtifacts?: boolean; readonly permissionMode: RuntimePermissionMode; readonly permissionModeExplicit?: boolean; readonly sandboxInherited?: boolean; readonly pinnedHarness?: import("@actspace/runtime").PinnedHarness; readonly mock: boolean; readonly model?: string; readonly headlessInput?: string; readonly headlessSessionId?: string; readonly env?: NodeJS.ProcessEnv; readonly onLiveEvent?: (event: Omit<RuntimeLiveEvent, "schemaVersion" | "runtimeInstanceId" | "liveSeq" | "throughJournalSeq">) => void; readonly onHeadlessSession?: (sessionId: string, abort: () => boolean) => void }) {
-  const runtime = await loadRuntimeModule(); const provider = resolveEnvModelProvider(options.env ?? process.env);
+type BootCliOptions = { readonly onForceCleanup?: (cleanup: () => void) => void; readonly kind: "cli-run"; readonly workspace: string; readonly dataRoot: string; readonly persistentArtifacts?: boolean; readonly permissionMode: RuntimePermissionMode; readonly permissionModeExplicit?: boolean; readonly sandboxInherited?: boolean; readonly pinnedHarness?: import("@actspace/runtime").PinnedHarness; readonly mock: boolean; readonly model?: string; readonly headlessInput?: string; readonly headlessSessionId?: string; readonly env?: NodeJS.ProcessEnv; readonly onLiveEvent?: (event: Omit<RuntimeLiveEvent, "schemaVersion" | "runtimeInstanceId" | "liveSeq" | "throughJournalSeq">) => void; readonly onHeadlessSession?: (sessionId: string, abort: () => boolean) => void };
+
+export async function bootCli(options: BootCliOptions) {
+  const runtime = await loadRuntimeModule();
+  if (options.pinnedHarness) return bootCliAttempt(options, runtime);
+  return runtime.launchApprovedReadOnly({ dataRoot: options.dataRoot, boot: attempt => bootCliAttempt(options, runtime, attempt), onSkip: (bundle, error) => process.stderr.write(`Skipped plugin bundle ${bundle}: ${error instanceof Error ? error.message : String(error)}\n`) });
+}
+
+async function bootCliAttempt(options: BootCliOptions, runtime: Awaited<ReturnType<typeof loadRuntimeModule>>, attempt?: import("@actspace/runtime").LaunchAttempt) {
+  const provider = resolveEnvModelProvider(options.env ?? process.env);
   const host = { hostKind: options.kind, capabilityCeiling: ["filesystem.read", "filesystem.write", "network", "approval", "credential", "process"] as const, runtimeContract: "actspace.runtime.v2" as const, invocationId: randomUUID(), workspaceRef: options.workspace };
   // The trusted CLI assembly is now a checked-in cordis.yml tree. External
   // plugin admission remains an explicit future surface; the default run does
@@ -23,7 +31,7 @@ export async function bootCli(options: { readonly onForceCleanup?: (cleanup: () 
   const llmAdapter = new NodeLlmAdapter({ mock: options.mock, model: options.model, provider, readArtifact: (sessionId, artifactId) => artifacts.readForSession(sessionId, artifactId) });
   const credentials = { resolve: async () => ({ apiKey: provider.apiKey, baseUrl: provider.baseUrl, ...(provider.proxyUrl === undefined ? {} : { proxyUrl: provider.proxyUrl }) }) };
   const disposeResources = onceAsync(async () => { await artifacts.dispose(); });
-  const sandbox = { nonoPath: toolModule.resolveNodeHostNonoPath(process.env, CLI_REPO_ROOT), sandboxInherited: options.sandboxInherited === true };
+  const sandbox = { nonoPath: toolModule.resolveNodeHostNonoPath(process.env, CLI_REPO_ROOT), sandboxInherited: options.sandboxInherited === true, dataRoot: options.dataRoot };
   try {
     const approval = new CliApprovalBroker();
     const capabilities = host.capabilityCeiling;
@@ -44,7 +52,7 @@ export async function bootCli(options: { readonly onForceCleanup?: (cleanup: () 
         "host.artifacts": artifacts,
         [MODELS_HOST_PORT_ID]: currentModelHostPort(options.model),
         [runtime.LLM_HOST_PORT_ID]: Object.freeze({ credentials, routes: Object.freeze([{ routeId: "default", providerId: provider.providerId, modelPattern: "*", adapter: llmAdapter, credentialRef: "cli-env", defaults: {} }]) }),
-        ...(options.mock ? { ...toolModule.createUnavailableToolHostServices(), ...toolModule.createNodeSandboxHostServices(sandbox) } : toolModule.createNodeToolHostServices({ ...sandbox, python: toolModule.resolveNodeHostPython(process.env, CLI_REPO_ROOT, options.dataRoot), onShellProcesses: (control) => options.onForceCleanup?.(control.forceTerminate), workspaceRoot: options.workspace, tmpRoot: `${options.dataRoot}/runtime/tmp`, model: options.model ?? "default", readArtifact: (sessionId, artifactId) => artifacts.readForSession(sessionId, artifactId), resolveArtifact: (sessionId, artifactId) => artifacts.resolveForSession(sessionId, artifactId) })),
+        ...(options.mock ? { ...toolModule.createUnavailableToolHostServices(), ...toolModule.createNodeSandboxHostServices(sandbox) } : toolModule.createNodeToolHostServices({ ...sandbox, python: toolModule.resolveNodeHostPython(process.env, CLI_REPO_ROOT, options.dataRoot), onShellProcesses: (control) => options.onForceCleanup?.(control.forceTerminate), workspaceRoot: options.workspace, tmpRoot: homePath(options.dataRoot, "tmp"), model: options.model ?? "default", readArtifact: (sessionId, artifactId) => artifacts.readForSession(sessionId, artifactId), resolveArtifact: (sessionId, artifactId) => artifacts.resolveForSession(sessionId, artifactId) })),
         [runtime.PROMPT_HOST_PORT_ID]: Object.freeze({ workspaceRoot: options.workspace, resolveUserSource: async () => runtime.prepareUserPromptSource(options.dataRoot), resolveSource: async (workspaceRoot: string) => runtime.prepareRuntimePromptSource({ dataRoot: options.dataRoot, workspaceRoot }) }),
         [runtime.HEADLESS_HOST_PORT_ID]: options.headlessInput === undefined
           ? Object.freeze({ enabled: false })
@@ -57,13 +65,16 @@ export async function bootCli(options: { readonly onForceCleanup?: (cleanup: () 
       harnessStats: options.persistentArtifacts !== false,
       toolEnvironment: { workspaceRoot: options.workspace, permissionMode: options.permissionMode, permissionModeExplicit: options.permissionModeExplicit, hostCapabilities: new Set(capabilities), capabilitySet, approvalBroker: approval, createArtifact: (input) => artifacts.create(input), resolveArtifact: (sessionId, artifactId) => artifacts.resolveForSession(sessionId, artifactId) },
       composition,
-      ...(options.pinnedHarness ? { pinnedHarness: options.pinnedHarness } : {}),
+      ...(options.pinnedHarness ? { pinnedHarness: options.pinnedHarness } : attempt),
       onLiveEvent: (event) => {
         if (event.kind === "assistant-delta" || event.kind === "reasoning-delta" || event.kind === "run-state") options.onLiveEvent?.({ ...event });
       },
       cordis: { configPath: runtime.runtimeCordisConfigPath(), admission: await runtime.inspectCordisAdmission() },
       disposePlugins: disposeResources,
     });
+    const { getService, HARNESS_CONTROL_SERVICE } = runtime;
+    const control = getService(profile.context, HARNESS_CONTROL_SERVICE);
+    for (const skipped of control?.startupReport()?.skipped ?? []) process.stderr.write(`Skipped plugin bundle ${skipped.bundle}: ${skipped.message}\n`);
     return Object.freeze({ profile, approval, artifacts });
   } catch (error) {
     await disposeResources().catch(() => undefined);

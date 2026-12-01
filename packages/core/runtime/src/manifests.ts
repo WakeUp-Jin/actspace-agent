@@ -38,7 +38,7 @@ export const agentRuntimeManifest = defineBuiltinPluginManifest({
   host: { required: [], optional: [] },
   frontend: null,
   injects: ["actspace.host.llm", "actspace.host.prompt", "actspace.host.agent", "actspace.host.subagents", "actspace.host.background-tasks", "actspace.host.sandbox", "actspace.host.models", "actspace.host.session", "agent.registry", "session.runtime", "llm.auxiliary-requests", "session.checkpoint", "session.journal", "session.projection", "actspace.host.tools.web-tools", "actspace.host.tools.image-generation", "actspace.host.tools.image-inspection"],
-  contributions: { services: ["agent.runtime", "agent.service", "harness.control", "harness.hmr", "harness.plugin-manager"], tools: [], prompts: [], events: [] },
+  contributions: { services: ["agent.runtime", "agent.service", "harness.control"], tools: [], prompts: [], events: [] },
 });
 
 /** The per-session Agent loop. Lives in the runtime package but is loaded into every Harness. */
@@ -50,6 +50,6 @@ export const agentFactoryManifest = defineBuiltinPluginManifest({
   entry: { entryId: "agent-factory", behavior: "./harness/agent-factory-plugin.js" },
   host: { required: [], optional: [] },
   frontend: null,
-  injects: ["actspace.host.agent", "agent.registry", "session.runtime", "session.checkpoint", "llm.service", "tools.runtime", "prompt.runtime", "context.engine", "context.assembly"],
+  injects: ["actspace.host.agent", "agent.registry", "session.runtime", "llm.service", "tools.runtime", "prompt.runtime", "context.engine", "context.assembly"],
   contributions: { services: ["actspace.agent.factory", "agent.run-factory", "actspace.host-readable-files"], tools: [], prompts: [], events: [] },
 });

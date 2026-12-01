@@ -106,10 +106,10 @@ it("rewinds a five-Turn Session to its second prompt: the Journal, Context cache
     expect(subagentStops).toEqual(["main"]);
     expect(after.journal.readEvents().filter(event => event.type === "agent/inbox/spliced")).toEqual([]);
     expect(background.list("main")).toEqual([]);
-    const recovery = await readdir(join(root, "sessions-v2", "main", "recovery"));
+    const recovery = await readdir(join(root, "sessions", "main", "recovery"));
     expect(recovery.some(name => name.endsWith(".journal.jsonl"))).toBe(true);
     const retired = recovery.find(name => !name.endsWith(".journal.jsonl"))!;
-    expect((await stat(join(root, "sessions-v2", "main", "recovery", retired, "sessions", "child-2"))).isDirectory()).toBe(true);
+    expect((await stat(join(root, "sessions", "main", "recovery", retired, "sessions", "child-2"))).isDirectory()).toBe(true);
     expect((await sessions.globalSessionSummaries()).map(item => item.sessionId)).toEqual(["main"]);
     // Settings changed in the dropped part keep their latest value.
     expect(sessions.snapshot(after)).toMatchObject({ metadata: { title: "kept title" }, permissionMode: "full-access" });

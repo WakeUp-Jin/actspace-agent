@@ -65,6 +65,22 @@ describe.skipIf(process.platform !== "darwin")("seatbelt enforcement", () => {
     expect((await run("cat /etc/hosts >/dev/null && echo readable")).output.trim()).toBe("readable");
   });
 
+  it("denies reading the Host's secrets file but not its sibling files", async () => {
+    const dataRoot = await realpath(await mkdtemp(join(tmpdir(), "seatbelt-home-")));
+    const workspace = await realpath(await mkdtemp(join(tmpdir(), "seatbelt-ws-")));
+    const scratch = await realpath(await mkdtemp(join(tmpdir(), "seatbelt-scratch-")));
+    await writeFile(join(dataRoot, "secrets.json"), "{\"key\":\"not-a-real-secret\"}");
+    await writeFile(join(dataRoot, "settings.json"), "{}");
+    const host = createNodeSandboxHostPort({ dataRoot });
+    const service = createSandboxService({ host });
+    service.register(createSeatbeltBackend(host));
+    const execution = service.run({ purpose: "tool", isolation: "sandboxed", argv: ["/bin/sh", "-c", `cat ${join(dataRoot, "secrets.json")} >/dev/null 2>&1 && echo secrets-readable || echo secrets-denied; cat ${join(dataRoot, "settings.json")} >/dev/null && echo settings-readable`], cwd: workspace, env: { ...process.env, TMPDIR: scratch }, scratchDir: scratch, filesystem: { readWrite: [workspace, scratch] } });
+    let output = "";
+    execution.onOutput(chunk => { output += chunk.text; });
+    await execution.result;
+    expect(output.trim().split("\n")).toEqual(["secrets-denied", "settings-readable"]);
+  });
+
   it("blocks the network when requested", async () => {
     const blocked = await run("/usr/bin/curl -sS -m 5 -o /dev/null https://example.com && echo online || echo offline", { mode: "blocked" });
     expect(blocked.output.trim().split("\n").at(-1)).toBe("offline");

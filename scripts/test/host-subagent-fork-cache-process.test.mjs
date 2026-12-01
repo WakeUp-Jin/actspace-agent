@@ -70,7 +70,7 @@ test('a forked subagent sends its first request with the parent\'s prompt, tools
       const summary = bodies.map(body => ({ fork: isFork(body), tools: toolMessages(body), last: JSON.stringify(body.messages.at(-1)).slice(0, 400) }));
       const { readdir, readFile } = await import('node:fs/promises');
       const journals = [];
-      for (const id of await readdir(join(root, 'data/sessions-v2')).catch(() => [])) journals.push((await readFile(join(root, 'data/sessions-v2', id, 'journal.jsonl'), 'utf8').catch(() => '')).split('\n').map(line => line.slice(0, 300)).slice(-15).join('\n'));
+      for (const id of await readdir(join(root, 'data/sessions')).catch(() => [])) journals.push((await readFile(join(root, 'data/sessions', id, 'journal.jsonl'), 'utf8').catch(() => '')).split('\n').map(line => line.slice(0, 300)).slice(-15).join('\n'));
       throw new Error(`${error.message}\n${JSON.stringify(summary, null, 1)}\n${errors}\n${journals.join('\n----\n')}`);
     });
 

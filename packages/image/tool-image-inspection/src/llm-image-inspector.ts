@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
-import { EMPTY_LLM_USAGE, LlmRuntimeError, normalizeRetryPolicy, retryDelay, type AuxiliaryRequestRecorder, type LlmFailure, type LlmRetryPolicy, type LlmServiceContract, type LlmUsage } from "@actspace/llm-service";
+import { EMPTY_LLM_USAGE, isLlmRuntimeError, normalizeRetryPolicy, retryDelay, type AuxiliaryRequestRecorder, type LlmFailure, type LlmRetryPolicy, type LlmServiceContract, type LlmUsage } from "@actspace/llm-service";
 
 export type ImageInspectorInput = {
   readonly sessionId: string;
@@ -73,7 +73,7 @@ export function createLlmImageInspector(options: LlmImageInspectorOptions): Imag
       } catch (caught) {
         error = caught;
         terminal = input.signal.aborted ? "aborted" : "failed";
-        if (caught instanceof LlmRuntimeError) failure = caught.failure;
+        if (isLlmRuntimeError(caught)) failure = caught.failure;
       } finally { prepared.release(); }
       // Keep this outside the transport catch: a failed persistence barrier must
       // neither append a second terminal nor retry an already dispatched request.

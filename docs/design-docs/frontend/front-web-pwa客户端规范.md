@@ -138,7 +138,7 @@ PWA 必须运行在安全上下文（HTTPS 或 `localhost`），否则 Service W
 
 - 数据来自会话快照和 `approvals` 事件里的 `ApprovalRequest`；卡片放在时间线里，挂在对应工具条目之后（按条目 key），等审批的命令由卡片代替那一行，找不到对应条目的放最后一轮末尾。
 - 样式与桌面端一致：一个框，卡上方不加文字行（「等待审批」只在容器 `aria-label`）；卡头图标 + 动作（运行命令 / 写入文件 / 删除文件）+ 目标；命令块带 `$ ` 提示符；底栏左边「沙盒 / 真实环境 · 目录」（知道时才显示），右边胶囊按钮：「拒绝」（ghost）、「本会话允许 `<前缀>`」（tonal，仅有 `command_prefix` 授权建议时显示，前缀用 `getCommandPrefixGrant` 同样规则从 `grantSuggestions` 取）、主操作「运行」（删除类用危险色「删除」）。
-- 点击调用 `approvals.decide { sessionId, requestId, kind, suggestionId? }`；请求期间按钮不可用并在被点按钮上转圈；成功后被选中的按钮打勾、其余降到 45% 不透明度；失败恢复可用并在卡下方显示原因。拒绝后输入框占位变「告诉 Agent 应该怎么做…」并自动聚焦；待审批时输入框上方状态行显示琥珀色「● 等待确认」。
+- 点击调用 `approvals.decide { sessionId, requestId, kind, suggestionId?, reason? }`（`reason` 只随 `deny`，会原样交给 Agent）；请求期间按钮不可用并在被点按钮上转圈；成功后被选中的按钮打勾、其余降到 45% 不透明度；失败恢复可用并在卡下方显示原因。拒绝后输入框占位变「告诉 Agent 应该怎么做…」并自动聚焦；待审批时输入框上方状态行显示琥珀色「● 等待确认」。
 
 ### 8.5 输入框
 

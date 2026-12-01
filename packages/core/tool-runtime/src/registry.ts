@@ -42,15 +42,19 @@ export class ToolRegistrationHandle {
 
 export class ToolRegistry {
   readonly #byName = new Map<string, CapturedToolRegistration>();
-  readonly #digestByVersion = new Map<string, string>();
+  readonly #listeners = new Set<() => void>();
+
+  /**
+   * Called after a tool is registered or unregistered (a plugin loaded or unloaded, including an
+   * in-place replacement during a turn). Returns the unsubscribe function. Listener errors are ignored.
+   */
+  onChange(listener: () => void): () => void {
+    this.#listeners.add(listener);
+    return () => { this.#listeners.delete(listener); };
+  }
 
   register(input: ToolExecutorRegistration): ToolRegistrationHandle {
     const definition = normalizeToolDefinition(input.definition);
-    const versionKey = `${definition.name}@${definition.definitionVersion}`;
-    const priorDigest = this.#digestByVersion.get(versionKey);
-    if (priorDigest !== undefined && priorDigest !== definition.definitionDigest) {
-      throw conflict(`Tool ${versionKey} was published with two definition digests.`);
-    }
     if (this.#byName.has(definition.name)) throw conflict(`Duplicate tool name ${definition.name}.`);
     const registrationId = randomUUID();
     const registration: CapturedToolRegistration = Object.freeze({
@@ -62,13 +66,19 @@ export class ToolRegistry {
       ...(input.visible === undefined ? {} : { visible: input.visible }),
     });
     this.#byName.set(definition.name, registration);
-    this.#digestByVersion.set(versionKey, definition.definitionDigest);
+    this.#changed();
     let registered = true;
     return new ToolRegistrationHandle(registration, () => {
       if (!registered) return;
       registered = false;
-      if (this.#byName.get(definition.name) === registration) this.#byName.delete(definition.name);
+      if (this.#byName.get(definition.name) === registration) { this.#byName.delete(definition.name); this.#changed(); }
     });
+  }
+
+  #changed(): void {
+    for (const listener of [...this.#listeners]) {
+      try { listener(); } catch { /* a listener never affects registration */ }
+    }
   }
 
   capture(name: string): CapturedToolRegistration {

@@ -4,10 +4,10 @@ import type { ModelPricingSnapshot } from "@actspace/shared";
 import { calculateUsageCost } from "@actspace/llm-service";
 import { withReasoningPayload, withoutReasoningPayload } from "./reasoning-options.js";
 import { builtinChatModel, builtinProviderForBaseUrl, loadBuiltinProvider, type PiAiBuiltinLoader, type PiAiBuiltinProvider } from "./builtin-providers.js";
-import { ProviderProxyError, type ProviderProxyPool } from "@actspace/llm-service";
+import { isProviderProxyError, type ProviderProxyPool } from "@actspace/llm-service";
 import type { RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import type { LlmAdapterDispatchInput } from "@actspace/llm-service";
-import { LlmRuntimeError, providerCodeFromUnknown, retryAfterMsFromUnknown, type LlmFailure, type LlmFailureKind } from "@actspace/llm-service";
+import { isLlmRuntimeError, LlmRuntimeError, providerCodeFromUnknown, retryAfterMsFromUnknown, type LlmFailure, type LlmFailureKind } from "@actspace/llm-service";
 import type { LlmContentBlock, LlmMessage, LlmReplayEnvelope } from "@actspace/llm-service";
 import { redactLlmText } from "@actspace/llm-service";
 import { describeTransportFailure, transportCauseOf, transportKind } from "./transport-failure.js";
@@ -102,7 +102,7 @@ export async function streamPiAi(options: PiAiConnectionOptions, input: LlmAdapt
       const events = models.streamSimple(resolved, context, { apiKey: input.credential.apiKey, signal: input.signal, maxRetries: 0, maxRetryDelayMs: 0, temperature: requestOptions.temperature, maxTokens: requestOptions.maxTokens ?? Math.min(32_768, options.modelFacts?.maxTokens ?? 32_768), reasoning, sessionId: input.request.sessionId, cacheRetention: options.cacheRetention, onPayload, headers: input.credential.headers, ...(fetch === undefined ? {} : { fetch }) } as never);
       return fromPiAiEvents(events, input.request.requestId, options.pricing ?? null, { providerId: options.providerId, protocol: wireApi, modelId, endpoint: baseUrl }, proxyState);
     } catch (error) {
-      if (error instanceof LlmRuntimeError) throw error;
+      if (isLlmRuntimeError(error)) throw error;
       throw new LlmRuntimeError(classifyFailure(error, input.credential.baseUrl ?? options.baseUrl, proxyState.failed), error);
     }
 }
@@ -144,7 +144,7 @@ async function proxyFetch(options: PiAiConnectionOptions, input: LlmAdapterDispa
   try { base = await options.proxies.getFetch(proxyUrl); } catch (error) { state.failed = true; throw error; }
   return async (url, init) => {
     try { return await base(url, init); } catch (error) {
-      if (error instanceof ProviderProxyError) state.failed = true;
+      if (isProviderProxyError(error)) state.failed = true;
       throw error;
     }
   };
@@ -257,7 +257,7 @@ function classifyFailure(error: unknown, endpoint?: string, proxyFailed = false)
   const httpStatus = Number.isFinite(status) && status > 0 ? status : undefined;
   const providerCode = providerCodeFromUnknown(error);
   const contextOverflow = /context(?:_|\s|-)*(?:length|window)|too many tokens|maximum context/i.test(`${providerCode ?? ""} ${message}`);
-  const kind: LlmFailureKind = proxyFailed || error instanceof ProviderProxyError
+  const kind: LlmFailureKind = proxyFailed || isProviderProxyError(error)
     ? "proxy"
     : contextOverflow
     ? "context-overflow"

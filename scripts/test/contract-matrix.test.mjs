@@ -69,7 +69,7 @@ test("matrix covers workspace packages and plugin manifests without stale source
   assert.deepEqual([...MANIFEST_PATHS].sort(), manifests.sort());
   const matrix = await buildMatrix();
   for (const id of ["agent.service", "harness.control", "host.application", "session.storage"]) assert.ok(matrix.services.some(row => row.id === id), id);
-  for (const event of ["harness/selection-updated", "application/run-preparing", "session/disposed"]) assert.ok(matrix.events.some(row => row.eventType === event), event);
+  for (const event of ["application/run-preparing", "session/disposed"]) assert.ok(matrix.events.some(row => row.eventType === event), event);
   const invalid = structuredClone(matrix);
   invalid.services[0].sourceRefs = ["missing/source.ts#value"];
   invalid.sourceDigest = "forged";

@@ -57,6 +57,25 @@ test("a catalog row without display, with a wrong scope, or with an unresolved m
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test("an entry's exported inject must match the manifest injects", async () => {
+  const root = await repoWithPlugins(["alpha", "beta", "gamma"]);
+  try {
+    const behaviors = injects => [{ injects }];
+    const failures = await checkPluginCatalog({
+      repoRoot: root,
+      catalog: [
+        row("alpha", { manifest: { pluginId: "actspace.alpha", display, behaviors: behaviors(["b", "a"]) } }),
+        row("beta", { manifest: { pluginId: "actspace.beta", display, behaviors: behaviors(["a"]) } }),
+        row("gamma", { manifest: { pluginId: "actspace.gamma", display, behaviors: behaviors(["a", "b"]) } }),
+      ],
+      outsideDefault: [],
+      resolveSpecifier: resolveAll,
+      loadInject: async specifier => ({ "@actspace/alpha/plugin": ["a", "b"], "@actspace/beta/plugin": ["a", "c"] })[specifier],
+    });
+    assert.deepEqual(failures, ['beta: exported inject ["a","c"] differs from manifest injects ["a"]']);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("desktop bundle manifests and CLI loader entries must be catalogued", async () => {
   const root = await repoWithPlugins([]);
   try {

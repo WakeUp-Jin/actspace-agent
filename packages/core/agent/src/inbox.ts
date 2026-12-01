@@ -11,7 +11,7 @@ export type InboxEnqueueOptions = { readonly source?: Exclude<InboxSource, "stee
 export type InboxNotice = CoreInboxNotice;
 export type InboxItem = { readonly messageId: string; readonly target: InboxTarget; readonly content: RuntimeJsonValue; readonly enqueuedSeq: number; readonly source?: InboxSource; readonly senderId?: string; readonly notice?: InboxNotice };
 
-const INBOX_STATE = Symbol("inbox-state");
+const INBOX_STATE = Symbol.for("actspace.inbox-state");
 
 export class MainAgentInbox {
   constructor(private readonly session: SessionHandle) {}

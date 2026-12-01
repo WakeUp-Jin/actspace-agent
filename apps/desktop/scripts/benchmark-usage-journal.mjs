@@ -35,7 +35,7 @@ function requestEvents(index,startSeq) {
 const generated=performance.now();
 if (!option('reuse')) {
   for(let session=0;session<sessions;session++) {
-    const id=`benchmark-${session}`,path=join(root,'sessions-v2',id,'journal.jsonl');
+    const id=`benchmark-${session}`,path=join(root,'sessions',id,'journal.jsonl');
     await mkdir(dirname(path),{recursive:true});
     const file=await open(path,'wx',0o600);
     let seq=0;
@@ -56,7 +56,7 @@ if (!option('reuse')) {
   const descriptors=new JsonlQueryReader();
   try {
     for(let i=0;i<sessions;i++) {
-      const id=`benchmark-${i}`,path=join(root,'sessions-v2',id,'journal.jsonl');
+      const id=`benchmark-${i}`,path=join(root,'sessions',id,'journal.jsonl');
       revisions.set(id,(await descriptors.source(path,id)).throughSeq);paths.set(id,path);
     }
   } finally {await descriptors.close();}

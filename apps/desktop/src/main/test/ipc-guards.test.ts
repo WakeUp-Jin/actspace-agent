@@ -75,7 +75,8 @@ const CASES: Record<string, Case> = {
   "tasks.listBackground": { spec: contract.tasks.listBackground, valid: [{ sessionId: "s" }], invalid: [undefined, {}, "s"] },
   "tasks.readBackgroundOutput": { spec: contract.tasks.readBackgroundOutput, valid: [{ sessionId: "s", taskId: "t" }], invalid: [{ sessionId: "s" }] },
   "tasks.stopBackground": { spec: contract.tasks.stopBackground, valid: [{ sessionId: "s", taskId: "t" }], invalid: [{ sessionId: "s", taskId: 1 }] },
-  "approvals.submit": { spec: contract.approvals.submit, valid: [{ requestId: "r", decision: "once" }, { requestId: "r", hostId: "h", decision: "deny" }, { requestId: "r", decision: "session", suggestionId: "g" }], invalid: [undefined, { decision: "once" }, { requestId: "r", decision: "always" }, { requestId: "r", decision: "session" }] },
+  "approvals.submit": { spec: contract.approvals.submit, valid: [{ requestId: "r", decision: "once" }, { requestId: "r", hostId: "h", decision: "deny" }, { requestId: "r", decision: "deny", reason: "不要联网" }, { requestId: "r", decision: "session", suggestionId: "g" }], invalid: [undefined, { decision: "once" }, { requestId: "r", decision: "always" }, { requestId: "r", decision: "session" }, { requestId: "r", decision: "deny", reason: 1 }] },
+  "plugins.setBundleEnabled": { spec: contract.plugins.setBundleEnabled, valid: [{ bundle: "weather-tool", enabled: true }, { bundle: "a", enabled: false }], invalid: [undefined, { bundle: "weather-tool" }, { bundle: "../x", enabled: true }, { bundle: "", enabled: true }, { bundle: "b", enabled: "yes" }] },
   "approvals.listPending": { spec: contract.approvals.listPending, valid: [undefined, {}, { sessionId: "s" }], invalid: [{ sessionId: 1 }, "s"] },
   // 会话
   "sessions.list": { spec: contract.sessions.list, valid: [undefined, {}, { archived: true }], invalid: [{ archived: "yes" }, null] },
@@ -141,12 +142,12 @@ const CASES: Record<string, Case> = {
 
 /** 无入参通道只接受 undefined。 */
 const NO_INPUT_SPECS: InvokeSpec<unknown, unknown>[] = [
-  contract.app.getBootstrapState, contract.resourceMonitor.copySnapshot, contract.dialogs.selectImages, contract.workspaces.list, contract.workspaces.listOpenTools,
+  contract.app.getBootstrapState, contract.app.relaunch, contract.resourceMonitor.copySnapshot, contract.dialogs.selectImages, contract.workspaces.list, contract.workspaces.listOpenTools,
   contract.harnessStats.getStatus, contract.settings.get, contract.settings.getV4, contract.settings.readSystemPrompt, contract.settings.getSearchUsage,
   contract.quickOpen.consume, contract.quickOpen.getShortcutStatus, contract.modelConnections.list, contract.englishLearning.getState, contract.englishLearning.stopSpeech,
   contract.englishLearning.previewSpeech, contract.browserBridge.getStatus, contract.browserBridge.connect, contract.browserBridge.prepareUpdate, contract.browserBridge.disconnect,
   contract.browserBridge.openExtensions, contract.browserBridge.revealExtensionDirectory, contract.browserBridge.installNativeHost,
-  contract.browserBridge.selectSourceExtension, contract.browserBridge.switchToBundledExtension, contract.browserBridge.installFromRepo, contract.plugins.list,
+  contract.browserBridge.selectSourceExtension, contract.browserBridge.switchToBundledExtension, contract.browserBridge.installFromRepo, contract.plugins.list, contract.plugins.getBundles,
   contract.pythonRuntime.getStatus, contract.pythonRuntime.installExtension, contract.skills.install,
   contract.updates.getState, contract.updates.selectSource, contract.updates.start, contract.hosts.list,
 ];

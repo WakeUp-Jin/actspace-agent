@@ -4,22 +4,30 @@ import type { PluginArtifact } from "@actspace/cordis-adapter";
 import { applyPatch } from "./patch.js";
 import type { ResolvedComposition } from "./types.js";
 
-/** Resolve only verified artifact manifests; caller owns artifact verification and admission. */
-export function resolveHarnessPatch(base: ResolvedComposition, patch: Patch, artifacts: readonly PluginArtifact[]): ResolvedComposition {
+/** Resolves a patch's `replace` (and artifact-backed `insert`) to the entry an artifact's manifest describes, under the slot's entry id. */
+export type ArtifactEntryResolver = (artifactId: string, manifestEntryId: string, slot: string) => CompositionEntry;
+
+/** Builds the resolver `applyPatch` needs from verified artifacts; a missing artifact or manifest entry is an error naming it. */
+export function artifactEntryResolver(artifacts: readonly PluginArtifact[]): ArtifactEntryResolver {
   const byArtifact = new Map(artifacts.map(a => [a.artifactId, a]));
   if (byArtifact.size !== artifacts.length) throw new Error("Duplicate artifact identity");
-  const resolve = (artifactId: string, manifestEntryId: string, slot: string): CompositionEntry => {
+  return (artifactId, manifestEntryId, slot) => {
     const artifact = byArtifact.get(artifactId);
-    if (!artifact) throw new Error(`Missing artifact ${artifactId}`);
+    if (!artifact) throw new Error(`Missing artifact ${artifactId} for ${slot}; loaded: ${[...byArtifact.keys()].join(", ") || "none"}`);
     const manifest = artifact.manifest.plugin;
     const row = manifest.behaviors.find(b => b.entryId === manifestEntryId);
-    if (!row) throw new Error(`Missing manifest entry ${manifestEntryId}`);
+    if (!row) throw new Error(`Missing manifest entry ${manifestEntryId} in artifact ${artifactId} (${manifest.pluginId})`);
     return { entryId: slot, manifestEntryId, artifactId, pluginId: manifest.pluginId, pluginVersion: manifest.version,
       module: row.module, required: row.required, enabled: row.enabled, config: structuredClone(row.config),
       requiredCapabilities: row.host.required, optionalCapabilities: row.host.optional, provides: row.provides ?? [],
       injects: row.injects ?? [], ...(row.optionalInjects?.length ? { optionalInjects: row.optionalInjects } : {}), frontendRequired: row.frontend?.required ?? false,
       provenance: manifest.source.reference, state: row.enabled ? "candidate" : "skipped" };
   };
+}
+
+/** Resolve only verified artifact manifests; caller owns artifact verification and admission. */
+export function resolveHarnessPatch(base: ResolvedComposition, patch: Patch, artifacts: readonly PluginArtifact[]): ResolvedComposition {
+  const resolve = artifactEntryResolver(artifacts);
   const prepared: Patch = { ...patch, operations: patch.operations.map(op => {
     if (op.kind !== "insert") return op;
     if (!op.entry.artifactId) throw new Error("Inserted entry requires an artifact identity");

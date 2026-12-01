@@ -1,4 +1,5 @@
 import { emptyRuntimePromptSource } from "./host-context.js";
+export { isInstructionId } from "./host-context.js";
 import type { Context, ContextSource } from "@actspace/context-engine";
 import type { RuntimeJsonValue, RuntimeAgentMode } from "@actspace/shared/runtime-v2";
 import type { CoreContributorOptions } from "./core-contributors.js";

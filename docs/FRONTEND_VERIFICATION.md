@@ -53,6 +53,7 @@ pnpm build
 | `context-pagination` | 长会话 + 620 个额外工具条目，初始历史失败、重试后同步；路径活跃满 100、睡眠 1284 条多页，每页 400ms 延迟，首次读睡眠失败一次 | Context 错误 / 重试、条件刷新、加载更多、全文分段、路径满额提示与分页重试。不证明真实 SQLite、Loop 或披露引擎 |
 | `approval-pending` | 会话停在高风险 `bash`（`rm -rf …`）审批 | 审批卡片、允许 / 拒绝、刷新后经 `approvals.listPending` 恢复。不覆盖真实工具执行 |
 | `approval-prefix` | `pnpm test` 待审批，含 command_prefix 建议 | 三按钮、会话授权文案、主题布局。不覆盖授权复用与持久化 |
+| `plugin-edit` | 三个会话各停在一次插件修改审批上：自写新插件 `date-diff`（下一步生效）、替换内置 shell 的 `quiet-bash`（空闲后生效）、新增 Host 插件的 `audit-log`（重启后生效） | 一行卡的修改名、做什么、行尾关键事实、「查看改动」展开（目的、事实行、改动、文件与 diff、"没有隔离"提示）、拒绝理由框、窄宽换行、浅深主题。批准 / 拒绝后只收成一行，不覆盖构建、生效和「立即重启」 |
 | `remote-host` | 三台 Host（已连接 / 离线 / 已撤销），各有会话 | 侧栏 Host 分组与离线标记、运行位置菜单、Host 删除 / 重连后的列表。`hosts.call` / `preview` / `download` 未实现，远端读文件与下载产物只能由单测和真实 Host 覆盖 |
 | `sidebar` | 三个工作区、15 个会话按真实时间分布，2 置顶、2 已归档 | 侧栏视图选项（按工作区 / 单列表 / 按时间、手动排序、归档筛选）、拖拽排序、标题行搜索、取消归档、每组 5 条与「展开其余」。状态点由真实运行产生，单测覆盖 |
 | `side-chat` | 主会话三轮完成、第 4 轮流式运行；下有两个收起的侧边对话，另有一个普通会话 | 侧栏角标、右栏启动页「侧边对话」与「已收起」分组、继承分隔线、侧边对话内发送 / 停止 / 收起重开、`/side 问题`。不覆盖 Journal 复制、Plan 拦截、重启恢复 |
@@ -95,11 +96,11 @@ pnpm dev
 
 - 启动器先完成依赖与本轮 Electron main/preload 构建，成功后才启动 watch、renderer 和 Electron。本轮构建失败会停止启动，磁盘上旧的 `dist-electron` 不能替代这道构建屏障；请从 `pnpm dev` / `pnpm dev:log` 启动，不直接运行内部的 `dev:electron:run`。
 - 修复 Runtime 内置行为包后，单独构建该 package 不足以验证 Desktop：执行实现会被打入 `packages/core/runtime/dist/default-harness/`。若用隔离验收启动器直接运行已构建入口，先重建 Runtime Harness（`pnpm --filter @actspace/runtime build`），确认制品包含本轮改动再重启；只检查源文件或依赖包 `dist` 不能证明运行中的 Harness 已更新。
-- macOS 开发启动会在系统临时目录缓存一份当前 workspace 专属的开发 runtime，带唯一应用名、bundle ID 与可执行文件名。启动日志里的 `[dev-runtime]` JSON 是本次运行的事实来源：Computer Use 必须使用其中的 `appName`（优先）或 `appId`，不要用通用的 `Electron`。不同 worktree 因此可并存。该身份只改系统识别与进程名，main 仍使用既有的 `actspace` userData 目录，会话与设置不受影响。
+- macOS 开发启动会在系统临时目录缓存一份当前 workspace 专属的开发 runtime，带唯一应用名、bundle ID 与可执行文件名。启动日志里的 `[dev-runtime]` JSON 是本次运行的事实来源：Computer Use 必须使用其中的 `appName`（优先）或 `appId`，不要用通用的 `Electron`。不同 worktree 因此可并存。该身份只改系统识别与进程名，数据目录不由这个缓存决定：`pnpm dev` 默认用 `~/.actspace-dev/`（主目录）和 `…/ActSpace Dev/`（桌面端目录），第一次从 `~/.actspace/` 复制 `settings.json`、`secrets.json`、`workspaces.json`，启动日志里有一行 `[dev-runtime] home …, desktop data …`；想用真实数据时启动前设置 `ACTSPACE_HOME`，规则见[目录布局设计](design-docs/core-directory-layout.md)第 9 节。
 - 缓存复用前会检查文件结构、资源大小、可执行权限、framework 符号链接与 Info.plist 身份，缺失或损坏时输出 `rebuilding cached Electron` 并重建；这不是签名或字节哈希验证，也不会清理会话、设置或 Chromium 缓存。可用 `node scripts/run-electron-dev.mjs --prepare-only` 单独验证，回归测试 `node --test scripts/test/electron-runtime-integrity.test.mjs`（macOS）。
 - 开发启动默认不弹独立 DevTools 窗口（避免抢走 Computer Use 焦点）；需要时 `ACTSPACE_OPEN_DEVTOOLS=1 pnpm dev:log`。
 
-需要确认：窗口弹出、renderer 正常加载而不是空白页、`window.actspace` 注入后能加载 bootstrap state、首次启动能创建或恢复会话、本地数据目录正常初始化。有 Computer Use 的 Agent 从 `[dev-runtime]` 读取 `appName` / `appId`，直接观察并截图；没有的，说明无法观察桌面窗口，请用户提供 Electron 窗口截图、`pnpm dev` 终端日志，必要时提供 `sessions-v2/<sessionId>/journal.jsonl` 的脱敏摘要（不要发完整 Journal、凭据或含敏感工具输出的原始文件）。
+需要确认：窗口弹出、renderer 正常加载而不是空白页、`window.actspace` 注入后能加载 bootstrap state、首次启动能创建或恢复会话、本地数据目录正常初始化。有 Computer Use 的 Agent 从 `[dev-runtime]` 读取 `appName` / `appId`，直接观察并截图；没有的，说明无法观察桌面窗口，请用户提供 Electron 窗口截图、`pnpm dev` 终端日志，必要时提供 `sessions/<sessionId>/journal.jsonl` 的脱敏摘要（不要发完整 Journal、凭据或含敏感工具输出的原始文件）。
 
 ## 默认验收矩阵
 

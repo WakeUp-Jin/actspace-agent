@@ -56,7 +56,7 @@ export const plugins = {
       <div class="local rise" style="${at(3.9)}">
         <b>本地优先</b>
         <span>会话与轨迹，写在你自己的磁盘上</span>
-        <code>sessions-v2/&lt;sessionId&gt;/journal.jsonl</code>
+        <code>sessions/&lt;sessionId&gt;/journal.jsonl</code>
       </div>
     </div>`,
 };

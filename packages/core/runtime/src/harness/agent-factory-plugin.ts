@@ -8,7 +8,7 @@ import type { ShellToolsService } from "@actspace/tool-shell";
 import type { RUN_FACTORY, RunFactory } from "@actspace/agent-service";
 import { AgentLoop } from "@actspace/agent-loop";
 import type { AgentLoopAssembly } from "@actspace/agent-loop";
-import { AGENT_REGISTRY_SERVICE, MAIN_AGENT_DESCRIPTOR, MainAgentInbox, resolveMainAgentPreset, activateAgentFormTools, allowedAgentModeTools, isEvolvedPluginId } from "@actspace/agent";
+import { AGENT_REGISTRY_SERVICE, MAIN_AGENT_DESCRIPTOR, MainAgentInbox, resolveMainAgentPreset, activateAgentFormTools, allowedAgentModeTools, isCustomPluginId } from "@actspace/agent";
 import type { AgentSubject } from "@actspace/agent";
 import { type AgentScope, scopeContext } from "@actspace/scope";
 import { LLM_SERVICE } from "@actspace/llm-service";
@@ -102,15 +102,20 @@ function createAgentFactory(ctx: CordisContext, hostReadableFiles: HostReadableF
   const sessionDataRoot = getService(ctx, SESSION_RUNTIME_HOST_PORT)?.dataRoot;
   const isHostReadablePath = composeHostReadablePath(sessionDataRoot, hostReadableFiles);
   const readableFor = composeSessionReadablePath(isHostReadablePath, id => sessions.getOpen(id));
-  // Resolved per call: shell-tools registers its scratch directory after this plugin is applied.
-  const isHostWritablePath = (canonicalPath: string) => getService(ctx, HOST_WRITABLE_ROOTS_SERVICE)?.has(canonicalPath) === true;
+  // Resolved per call: shell-tools registers its scratch directory after this plugin is applied, and the
+  // plugin manager registers an edit worktree for the Session that started the edit (its subagents included).
+  const writableFor = (session: import("@actspace/session-persistence").SessionHandle) => {
+    const lineage = session.header.lineage;
+    const owner = lineage?.origin === "delegation" ? lineage.parentSessionId : session.header.sessionId;
+    return (canonicalPath: string, access: "read" | "write" | "delete") => getService(ctx, HOST_WRITABLE_ROOTS_SERVICE)?.has(canonicalPath, access, owner) === true;
+  };
   const toolEnvironmentFor = (session: import("@actspace/session-persistence").SessionHandle) => {
     activeSessions.set(session.header.sessionId, session);
     const configuredMode = host.toolEnvironment.permissionMode;
     return Object.freeze({
       ...host.toolEnvironment,
       isHostReadablePath: readableFor(session),
-      isHostWritablePath,
+      isHostWritablePath: writableFor(session),
       autoReview: async (input: import("@actspace/tool-runtime").AutoReviewInput) => {
         const reviewer = getService(ctx, AUTO_REVIEW_SERVICE);
         if (!reviewer) throw new Error("Auto reviewer unavailable");
@@ -131,12 +136,27 @@ function createAgentFactory(ctx: CordisContext, hostReadableFiles: HostReadableF
   };
 
   if (host.agentForm === undefined) throw new Error("Agent factory plugin requires actspace.host.agent.agentForm.");
-  // The main agent's tools in its scope: the Host-declared form members and evolved plugins.
+  // The main agent's tools in its scope: the Host-declared form members and custom plugins' tools.
+  // Custom tools follow the registry for the scope's lifetime (one turn): a plugin changed in place
+  // mid-turn adds or removes its tools from the next step on.
   const registerMainTools = (scope: AgentScope) => {
     activateAgentFormTools(host.agentForm, scope, tools);
-    for (const definition of tools.registry.listDefinitions()) {
-      if (isEvolvedPluginId(definition.pluginId)) scope.tools.register({ id: definition.name, owner: definition.pluginId, value: definition.pluginId });
-    }
+    const custom = new Map<string, { pluginId: string; remove: () => void }>();
+    const sync = () => {
+      if (scope.disposer.state !== "active") return;
+      const present = new Map(tools.registry.listDefinitions().filter(definition => isCustomPluginId(definition.pluginId)).map(definition => [definition.name, definition.pluginId]));
+      for (const [name, entry] of custom) {
+        if (present.get(name) === entry.pluginId) continue;
+        entry.remove();
+        custom.delete(name);
+      }
+      for (const [name, pluginId] of present) {
+        if (custom.has(name) || scope.tools.localEntries().some(entry => entry.id === name)) continue;
+        custom.set(name, { pluginId, remove: scope.tools.register({ id: name, owner: pluginId, value: pluginId }) });
+      }
+    };
+    sync();
+    scope.disposer.add(tools.registry.onChange(sync));
   };
 
   /**
@@ -323,7 +343,7 @@ function taskContent(content: import("@actspace/shared/runtime-v2").RuntimeJsonV
   return content && typeof content === "object" && !Array.isArray(content) && "kind" in content && content.kind === "composer-task" ? content.prepared : content;
 }
 
-const SESSION_GRANTS = Symbol("session-grants");
+const SESSION_GRANTS = Symbol.for("actspace.session-grants");
 function activeGrants(session: import("@actspace/session-persistence").SessionHandle) {
   return session.journal.project(SESSION_GRANTS, () => [], applySessionGrantEvent).flatMap(item => item.grant && item.revokedAt === null ? [item.grant] : []);
 }

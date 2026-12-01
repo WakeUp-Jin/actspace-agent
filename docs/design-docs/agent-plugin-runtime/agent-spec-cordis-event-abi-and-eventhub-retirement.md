@@ -90,7 +90,7 @@ ctx.on("session/event", containNotification(ctx, function (event) {
 
 `createAgentEventDispatcher()` 将真实 Agent subject 与 opaque scope carrier 绑定，拒绝身份不一致；`scopeContext()` 沿 Cordis filter chain 隔离 Agent。父 scope 可观察子 scope，兄弟 scope 不能串线。同一 descriptor 的两个运行实例也必须分离。
 
-`serial`、`waterfall` 持有 scope 直到业务完成；通知不持有。新旧 Harness 独立装配，旧 Run 保留旧树至最后释放；不跨组合共享插件实例。Fiber/Effect 回收插件登记的监听和资源，Run 租约保护仍在执行的领域操作。
+`serial`、`waterfall` 持有 scope 直到业务完成；通知不持有。运行中只有一代 Harness，原地替换只重启变了的条目；内核等插件等没有 Run 持有租约时才替换。Fiber/Effect 回收插件登记的监听和资源，Run 租约保护仍在执行的领域操作。
 
 ## 声明与验证入口
 
@@ -178,6 +178,6 @@ Loop 等待四类屏障：
 - core-agent：subject/carrier 一致、父子与兄弟隔离、scope dispose 后拒绝调用、通知不延长 Run 生命周期。
 - core-agent-loop：模型与工具 checkpoint 顺序、取消结算失败、stream/retry、干预和工具结果。
 - checkpoint-policy：服务存在、等待 flush、存活 Session 校验与失败传播。
-- boot/harness-control：新旧组合独立、失败候选不切换、最后 Run 释放后卸载。
+- boot/harness-control：原地替换只重启变了的条目、失败时换回旧条目表、租约数降到 0 才做空闲替换。
 
 CLI 单次运行、Desktop 会话与远端 Host 复用以上语义；真实界面验收与自动化测试分开报告。

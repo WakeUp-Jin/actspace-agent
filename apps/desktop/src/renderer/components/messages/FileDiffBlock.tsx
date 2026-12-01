@@ -59,6 +59,26 @@ function DiffLines({ message }: { message: FileDiffMessage }) {
   );
 }
 
+/** 一段 unified diff 文本（插件修改审批卡的文件改动）：`+`/`-` 行着色，`+++`/`---` 文件头和 `@@` 行不着色。 */
+export function UnifiedDiffLines({ diff, keyPrefix }: { diff: string; keyPrefix: string }) {
+  return (
+    <pre className="file-diff-content">
+      {diff.split("\n").map((line, index) => (
+        <span
+          className={
+            line.startsWith("+") && !line.startsWith("+++") ? "diff-line is-add"
+            : line.startsWith("-") && !line.startsWith("---") ? "diff-line is-remove"
+            : "diff-line"
+          }
+          key={`${keyPrefix}-${index}`}
+        >
+          {line || " "}
+        </span>
+      ))}
+    </pre>
+  );
+}
+
 function FileDiffApprovalCard({
   message,
   actionLabel,

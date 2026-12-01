@@ -38,7 +38,7 @@ sessionId
 公共投影消费当前 Session 的：
 
 ```text
-sessions-v2/<sessionId>/journal.jsonl
+sessions/<sessionId>/journal.jsonl
 ```
 
 关键事件：

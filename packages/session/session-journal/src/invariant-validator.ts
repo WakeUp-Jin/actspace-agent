@@ -1,7 +1,7 @@
 import { surfaceNode, type RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import { relationContext, type EventCodecRegistry } from "./codec-registry.js";
 import { validateEventEnvelopeShape, type SessionEventEnvelopeV1 } from "./event-envelope.js";
-import { SessionError } from "./errors.js";
+import { isSessionError, SessionError } from "./errors.js";
 import { AUXILIARY_IDENTITY_FIELDS } from "./auxiliary-codec.js";
 
 export type SessionAccessState = "read-write" | "degraded" | "browse-only" | "corrupt";
@@ -108,7 +108,7 @@ export class SessionEventValidator {
       this.diagnostics.length = checkpoint.diagnostics;
       this.pending = checkpoint.pending; this.pending.length = checkpoint.pendingLength;
       this.kind = checkpoint.kind; this.transactionId = checkpoint.transactionId;
-      if (error instanceof SessionError) throw error;
+      if (isSessionError(error)) throw error;
       throw new SessionError("SESSION_CORRUPT", `Invalid event batch at seq ${checkpoint.nextSeq}.`, error);
     }
   }

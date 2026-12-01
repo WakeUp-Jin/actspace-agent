@@ -126,7 +126,7 @@ type Activation = {
   readonly result: Deferred<Settled>;
 };
 
-const TREE = Symbol("actspace.subagent.tree");
+const TREE = Symbol.for("actspace.subagent.tree");
 /** `task_output` on a subagent: the end of its transcript. */
 const OUTPUT_TAIL_BYTES = 32 * 1024;
 

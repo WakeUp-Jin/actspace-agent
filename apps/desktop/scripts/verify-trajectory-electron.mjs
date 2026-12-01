@@ -43,7 +43,7 @@ for (let turn = 1; turn <= 25; turn++) {
 }
 await session.close();
 await storage.close();
-const env = { ...process.env, ACTSPACE_DATA_DIR: dataRoot, ACTSPACE_REPO_ROOT: resolve(desktop, '../..'), ACTSPACE_DEV_APP_NAME: 'ActSpace Trajectory Verification' };
+const env = { ...process.env, ACTSPACE_HOME: dataRoot, ACTSPACE_DESKTOP_DATA_DIR: join(dataRoot, 'desktop-data'), ACTSPACE_REPO_ROOT: resolve(desktop, '../..'), ACTSPACE_DEV_APP_NAME: 'ActSpace Trajectory Verification' };
 delete env.ELECTRON_RUN_AS_NODE; delete env.VITE_DEV_SERVER_URL;
 const app = await _electron.launch({ executablePath: require('electron'), args: [join(desktop, 'dist-electron/main/index.js')], cwd: desktop, env, timeout: 30000 });
 try {

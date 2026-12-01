@@ -28,11 +28,11 @@ describe("Runtime v2 CLI candidate", () => {
     expect(ephemeral.totalUsage).toEqual(ephemeral.snapshot?.usage);
     expect(ephemeral.messageCount).toBe(ephemeral.snapshot?.messages.length);
     // Host Harness code and selection persist independently of ephemeral conversation data.
-    expect(await readdir(dataDir)).toEqual(["harness-artifacts", "harness-state"]);
+    expect(await readdir(dataDir)).toEqual(["harness"]);
     const persistent = await runCommand({ input: "first", workspace, dataDir, permissionMode: "full-access", permissionModeExplicit: true, outputFormat: "json", mock: true, persist: true });
     expect(persistent.persistent).toBe(true);
     expect(persistent.permissionMode).toBe("full-access");
-    const journal = await readFile(join(dataDir, "sessions-v2", persistent.sessionId, "journal.jsonl"), "utf8");
+    const journal = await readFile(join(dataDir, "sessions", persistent.sessionId, "journal.jsonl"), "utf8");
     expect(journal).toContain('"recordKind":"header"');
     expect(journal).toContain('"type":"turn/start"');
     expect(journal).toContain('"type":"permission/mode-set"');
@@ -53,4 +53,21 @@ describe("Runtime v2 CLI candidate", () => {
     expect(resumed.messageCount).toBeGreaterThan(persistent.messageCount);
   }, 30_000);
 
+  it("refuses the retired path variables and points at ACTSPACE_HOME", async () => {
+    const workspace = await mkdtemp(join(tmpdir(), "actspace-v2-cli-work-"));
+    for (const name of [["ACTSPACE", "DATA", "DIR"].join("_"), ["ACTSPACE", "HARNESS", "HOME"].join("_")]) {
+      await expect(runCommand({ input: "hello", workspace, permissionMode: "default", outputFormat: "json", mock: true }, { env: { [name]: "/tmp/old" } }))
+        .rejects.toThrow(new RegExp(`${name}.*ACTSPACE_HOME`));
+    }
+  });
+
+  it("uses ACTSPACE_HOME as the home directory and --data-dir over it", async () => {
+    const workspace = await mkdtemp(join(tmpdir(), "actspace-v2-cli-work-"));
+    const fromEnv = await mkdtemp(join(tmpdir(), "actspace-v2-cli-home-")); const explicit = await mkdtemp(join(tmpdir(), "actspace-v2-cli-data-"));
+    await runCommand({ input: "hello", workspace, permissionMode: "default", outputFormat: "json", mock: true, persist: true }, { env: { ACTSPACE_HOME: fromEnv } });
+    expect(await readdir(join(fromEnv, "sessions"))).toHaveLength(1);
+    await runCommand({ input: "hello", workspace, dataDir: explicit, permissionMode: "default", outputFormat: "json", mock: true, persist: true }, { env: { ACTSPACE_HOME: fromEnv } });
+    expect(await readdir(join(explicit, "sessions"))).toHaveLength(1);
+    expect(await readdir(join(fromEnv, "sessions"))).toHaveLength(1);
+  }, 30_000);
 });

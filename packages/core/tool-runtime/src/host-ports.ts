@@ -1,6 +1,11 @@
 import { serviceKey } from "@actspace/cordis-adapter";
 import type { SessionArtifactResolver } from "./executor.js";
 
+/** Resources survive Harness reloads and are disposed once, when their owning Host closes. */
+export type HostResourceOwner = {
+  use<T>(key: symbol, create: () => { value: T; dispose?: () => Promise<void> }): T;
+};
+
 /**
  * Capability grants the Host hands to the Harness tree. They carry only what the Host decides (roots, artifact
  * resolution, process lifetime hooks); the tool implementations themselves live in the Harness plugins, so a
@@ -8,6 +13,7 @@ import type { SessionArtifactResolver } from "./executor.js";
  */
 export const FILESYSTEM_HOST_PORT_ID = "actspace.host.filesystem" as const;
 export type FilesystemHostGrant = {
+  readonly lifetime?: HostResourceOwner;
   readonly workspaceRoot: string;
   /** Resolves `session artifact` references for tools that read artifacts as files. */
   readonly resolveArtifact?: SessionArtifactResolver;
@@ -18,6 +24,7 @@ export const FILESYSTEM_HOST_PORT = serviceKey<FilesystemHostGrant>(FILESYSTEM_H
 
 export const PROCESS_HOST_PORT_ID = "actspace.host.process" as const;
 export type ProcessHostGrant = {
+  readonly lifetime?: HostResourceOwner;
   readonly workspaceRoot: string;
   readonly tmpRoot: string;
   /** Called once the Harness has process control; the Host uses it to kill stragglers on forced shutdown. */

@@ -87,6 +87,7 @@ export function projectChatEvents(
   const index = buildIndex(snapshot, journal);
   const activeSurface = indexActiveSurface(snapshot, journal);
   const projected: SessionEvent[] = [];
+  const shownAtEnqueue = new Set<string>();
   for (const event of journal) {
     // Old Sessions only: streamed text is shown by the settled message (or, mid-run, by the live baseline).
     if (event.type === "assistant/chunk") continue;
@@ -102,6 +103,21 @@ export function projectChatEvents(
       // 同一条 envelope 投影出的多个事件（如 assistant 与它的 thinking）共用这个 seq。
       sourceSeq: event.seq,
     };
+    // 插件修改的结果通知给用户看（审批卡跟着变状态）：入队就显示，不等 Agent 下一次读到它。
+    // 入队行已经显示的，读到时（claim）不再显示第二条；窗口里只有 claim 时照常显示。
+    if (event.type === "agent/inbox/spliced") {
+      const messageId = string(data.messageId);
+      if (string(data.operation) === "enqueue") {
+        const notice = pluginEditNotice(data);
+        if (notice === undefined || messageId === null) continue;
+        shownAtEnqueue.add(messageId);
+        projected.push({ ...base, id: eventId(event), type: "user_message", payload: {
+          content: contentText(data.content ?? null), attachments: [], source: string(data.source) ?? "task_notification", backgroundNotice: notice,
+        } });
+        continue;
+      }
+      if (string(data.operation) === "claim" && messageId !== null && shownAtEnqueue.has(messageId)) continue;
+    }
     if (event.type === "user/message" || (event.type === "agent/inbox/spliced" && string(data.operation) === "claim")) {
       const node = appendNode(event);
       if (node === null || !activeSurface.showsMessage(node.messageId, event.seq)) continue;
@@ -663,7 +679,12 @@ function identityFor(event: SessionEventEnvelopeV1, data: EventRecord, index: Ev
 
 function backgroundNotice(value: RuntimeJsonValue | undefined, opensTurn: boolean): BackgroundNotice | undefined {
   const notice = record(value); const taskId = string(notice.taskId); const kind = notice.kind;
-  return taskId && (kind === "bash" || kind === "agent" || kind === "subagent" || kind === "agent_message") ? { taskId, taskKind: kind, title: string(notice.title) ?? taskId, status: string(notice.status) ?? "completed", opensTurn } : undefined;
+  return taskId && (kind === "bash" || kind === "agent" || kind === "subagent" || kind === "agent_message" || kind === "plugin-edit") ? { taskId, taskKind: kind, title: string(notice.title) ?? taskId, status: string(notice.status) ?? "completed", opensTurn } : undefined;
+}
+/** 入队事件里的插件修改通知；别的通知（bash、子智能体、来信）仍然等 Agent 读到时才显示。 */
+function pluginEditNotice(data: EventRecord): BackgroundNotice | undefined {
+  const notice = record(data.notice);
+  return notice.kind === "plugin-edit" ? backgroundNotice(data.notice, false) : undefined;
 }
 function appendNode(event: SessionEventEnvelopeV1) { return event.surface?.kind === "append" ? surfaceNode(event) : null; }
 function contentBlocks(value: RuntimeJsonValue): readonly EventRecord[] { return Array.isArray(value) ? value.filter(isRecord) : []; }

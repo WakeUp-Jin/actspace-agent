@@ -28,8 +28,8 @@ type Entry = {
   settled: Promise<void>;
 };
 
-const OPEN_TASKS = Symbol("background-open-tasks");
-const PRUNABLE_TASKS = Symbol("background-prunable-tasks");
+const OPEN_TASKS = Symbol.for("actspace.background-open-tasks");
+const PRUNABLE_TASKS = Symbol.for("actspace.background-prunable-tasks");
 
 /** Host-level registry of background work, viewed per Session. */
 export class BackgroundTaskRegistry {

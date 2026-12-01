@@ -153,6 +153,27 @@
 | 2026-11-14 | `context-engine` / 包清单 | `packages/context/context-engine/src/modules.ts` 的 `CONTEXT_PLUGIN_PACKAGES`、`contextPluginPackage` 只有 `src/test/modules.test.ts` 在用；包表已经由 `packages/context/README.md` 和 `pnpm check:docs` 管。 | 删文件和测试。 |
 | 2026-11-14 | 插件页说明 | `packages/context/context-disclosure/src/manifest.ts` 的 `display.description` 写「按需把工作区路径和文件摘要告诉 Agent」，显示在 扩展 › 插件 里；披露只列路径和工具给的简短说明，不生成文件摘要。同一句还在 `apps/desktop/src/renderer/mock/plugins-fixture.ts` 和 `docs/design-docs/架构优化/02-插件结构设计.md`。 | 三处一起改成「把读过和产生的文件路径列给 Agent」。 |
 
+## 自写插件底座遗留
+
+2026-11-29 自写插件底座交付（history `20261129-1926-agent-plugin-authoring.md`）时留下的：
+
+| 日期 | 区域 | 债务描述 | 后续动作 |
+|---|---|---|---|
+| 2026-11-29 | 测试 / vitest | `background-tasks`、`harness-evaluation`、`sandbox`、`session-journal`、`session-persistence` 里约 20 个测试文件没有引入 `vitest`，这些包没开 `globals`，整个文件一直没在跑（`tool-runtime`、`agent-loop` 里两个同类文件已补好，补完后 `runtime.test.ts` 的 58 个用例全部通过）。 | 逐个补上引入，跑一遍，失败的用例单独处理；或给这些包的 vitest 配置开 `globals`。 |
+| 2026-11-29 | 工具权限 | tool-runtime 的登记表对没写权限的工具默认放行；只有经 `@actspace/plugin-sdk` 登记的工具会补一个每次询问的 `ask`。不经 SDK 直接登记、又没写权限的自写工具仍默认放行。 | 决定登记表对自写插件（`custom.` 前缀）的工具是否改成默认询问。 |
+| 2026-11-29 | 插件页 / 回退提示 | 插件页按插件 id 把回退记录对应到失败的修改，因为 `harness_inspect` 的 edits 里没有"这次尝试的提交"。同一个插件有两个失败修改时，可能对应错。 | 在 `InspectEdit` 加 `attemptedCommit`，插件页改成按提交对应。 |
+| 2026-11-29 | 命令行 Host | 命令行远程 Host（`apps/cli/src/runtime-v2/host.ts`）的启动回退没有进程级测试，只靠运行时 `launch.test.ts` 和桌面端测试覆盖回退循环。 | 加一条 `host serve` 的回退进程测试。 |
+| 2026-12-01 | 插件页 / 状态刷新 | 设置页的插件修改状态只在进入页面和窗口回到前台时重新读；用户一直停在设置页时，「等待空闲」变成「已生效」或失败不会自己刷新。生效路径合一的验收首轮观察到一次，复验没专门验。 | 让主进程在修改状态、`runtime.pending` 变化时推送，设置页订阅后刷新。 |
+
+## 目录布局遗留
+
+2026-12-01 主目录与桌面端目录重构（[目录布局设计](../design-docs/core-directory-layout.md)）之后仍未处理的项：
+
+| 日期 | 区域 | 债务描述 | 后续动作 |
+|---|---|---|---|
+| 2026-12-01 | 规则文件 | 规则链超过 64 KB 时，后面的文件被跳过，提示放在 `RuntimePromptSource.notices`，界面没有展示位置，用户看不到。放进 `warnings` 会让整轮失败，所以没放。 | 给 `notices` 找一个展示位置（上下文面板的规则分类或输入框提示），再把设计文档第 5 节「给出一条警告」写成实际行为。 |
+| 2026-12-01 | 旧附件路径 | 旧会话里的输入框附件记录的是 `~/Library/Application Support/ActSpace/tmp/composer-attachments/` 的绝对路径，旧位置还没删，所以现在能显示。已发送的附件字节在会话 artifact 库里，主要影响排队未发送的消息和直接引用这个路径的显示。 | 删旧桌面端目录之前，先确认没有会话还依赖这个路径，或者把旧附件复制进主目录再改写记录。 |
+
 ## 没有实机验证记录的功能
 
 下面这些功能交付时只有自动化测试和浏览器 mock，没有在 Electron 里验过的记录（日常使用可能已经覆盖了一部分）。验过一项就删掉一行，发现问题另行登记。
@@ -170,3 +191,4 @@
 | 2026-11-11 | 简化思考过程 | 真实模型下思考行保持一行、点标题看全文、多段思考、回复完成后收进 Worked、关闭开关后回到原样。 |
 | 2026-11-11 | 三层字号 | 浅色、深色下的历史会话；用户消息、正文、输入框字号一致；展开 `Worked for`；界面字号调到 12 和 18。 |
 | 2026-11-12 | 子智能体简化 | 同步子智能体、后台子智能体与通知、面板停止与 `task_stop`、结束后 `send_message`、改动前的老会话。Codex 子智能体的成功链路从 2026-11-03 起就没验过（当时本机 Codex CLI 不能用）。 |
+| 2026-11-29 | 自写插件底座 | Electron 验收 E1–E12 已在开发版上用 CDP 跑过，全部通过（三处失败修好后复验）。还没覆盖的：原生窗口和菜单层面；真实模型下 Agent 照 `actspace-docs` 写插件的成功率；`构建并更新` 后打包版的启动器、重建、回退，以及"立即重启"能不能自己重开窗口（开发模式下不会）。 |

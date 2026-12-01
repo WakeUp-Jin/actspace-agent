@@ -26,7 +26,7 @@ async function makeRoots(): Promise<AppDataRoots> {
   const workspaceRoot = join(dataRoot, "workspace");
   await mkdir(join(workspaceRoot, "out"), { recursive: true });
   await writeFile(join(workspaceRoot, "out", "report.docx"), "doc");
-  return { dataRoot, sessionRoot: join(dataRoot, "sessions"), logRoot: join(dataRoot, "logs"), tmpRoot: join(dataRoot, "tmp"), defaultWorkspaceRoot: workspaceRoot, workspaceRoot };
+  return { dataRoot, desktopRoot: join(dataRoot, "desktop"), sessionRoot: join(dataRoot, "sessions"), logRoot: join(dataRoot, "logs"), tmpRoot: join(dataRoot, "tmp"), defaultWorkspaceRoot: workspaceRoot, workspaceRoot };
 }
 
 const handlers = [

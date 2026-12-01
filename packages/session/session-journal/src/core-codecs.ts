@@ -1,4 +1,4 @@
-import { isCommandPrefixSelector, isSurfaceNode, SUBAGENT_ACTIVATION_STATUSES, SUBAGENT_DELIVERIES, SUBAGENT_KINDS, SUBAGENT_PRESETS, SUBAGENT_RESULT_LIMIT_BYTES, type CoreEventType, type RuntimeJsonValue } from "@actspace/shared/runtime-v2";
+import { isCommandPrefixSelector, isSurfaceNode, pluginEditReviewProblem, SUBAGENT_ACTIVATION_STATUSES, SUBAGENT_DELIVERIES, SUBAGENT_KINDS, SUBAGENT_PRESETS, SUBAGENT_RESULT_LIMIT_BYTES, type CoreEventType, type RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import { EventCodecRegistry, type EventCodec } from "./codec-registry.js";
 import { SessionError } from "./errors.js";
 import { validateAuxiliaryRequest } from "./auxiliary-codec.js";
@@ -267,6 +267,10 @@ function validatePermissionData(type: PersistedExtensionEventType, data: Readonl
     if (!data.supportedLifetimes.includes("once")) throw invalid(type, "supportedLifetimes must include once");
     for (const suggestion of data.grantSuggestions) validateGrantSuggestion(type, record(suggestion));
     if (data.supportedLifetimes.includes("session") !== (data.grantSuggestions.length > 0)) throw invalid(type, "session lifetime and grantSuggestions must appear together");
+    if (data.review !== undefined) {
+      const problem = pluginEditReviewProblem(data.review);
+      if (problem) throw invalid(type, problem);
+    }
     return;
   }
   if (data.kind !== "once" && data.kind !== "session" && data.kind !== "deny") throw invalid(type, "kind must be once, session or deny");
@@ -274,6 +278,7 @@ function validatePermissionData(type: PersistedExtensionEventType, data: Readonl
   requireTimestamp(data.decidedAt, type, "decidedAt");
   if (data.kind === "session") requireId(data.suggestionId, type, "suggestionId");
   if (data.kind === "deny" && !["user-denied", "timeout", "aborted", "broker-unavailable", "invalid-decision"].includes(String(data.code))) throw invalid(type, "deny code is invalid");
+  if (data.reason !== undefined && (data.kind !== "deny" || typeof data.reason !== "string")) throw invalid(type, "reason must be a string on a deny");
 }
 
 function validateGrantAdded(type: PersistedExtensionEventType, data: Readonly<Record<string, RuntimeJsonValue>>): void {

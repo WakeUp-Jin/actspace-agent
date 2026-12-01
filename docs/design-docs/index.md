@@ -22,7 +22,7 @@
 | `execution-safety/` | Tool Runtime、权限模式、审批、Grant、Bash 硬防线、沙箱 | [README](execution-safety/README.md) |
 | `browser/` | Browser Bridge、ActSpace 集成与 canonical command | [入口](browser/agent-browser-use-index.md) |
 | `collaboration/` | 子智能体、后台 Bash 任务、侧边对话 | [子智能体](collaboration/agent-subagent-runtime.md)、[后台任务](collaboration/agent-background-tasks.md)、[侧边对话](collaboration/side-chat-design.md) |
-| `自进化的方案设计/` | Harness 自进化：V1 用户显式修改、下一条消息使用新版本；V2 失败触发与沙箱评估；Harness 统计 | [README](自进化的方案设计/README.md)、[V1 使用说明](自进化的方案设计/10-V1实现与使用说明.md)、[Harness 统计](自进化的方案设计/11-Harness统计设计.md) |
+| `自进化的方案设计/` | Harness 自进化：自写插件底座（git 仓库、插件包、所有内置插件都能改、一次审批、一种替换方式和三种生效时机（下一步、空闲后、重启后）、改坏自动回退，已实现）；失败触发与沙箱评估（留到下一版）；Harness 统计 | [README](自进化的方案设计/README.md)、[自写插件底座总览](自进化的方案设计/12-自写插件底座-总览.md)、[修改流程与生效](自进化的方案设计/14-自写插件底座-修改流程与生效.md)、[Harness 统计](自进化的方案设计/11-Harness统计设计.md) |
 | `架构优化/` | 功能减法（什么属于 ActSpace）与插件结构（`packages/<能力>/<包>`、全局 / 会话插件、插件清单） | [README](架构优化/README.md) |
 | `多智能体协作/` | Space 工作台、Actor 名册与一对一对话的产品与前端设计（只做前端演示，不是 v2 Runtime 事实） | [README](多智能体协作/README.md) |
 | `frontend/` | 桌面端与 Web 客户端的视觉、组件、区域与页面规范 | 前端相关一律从 [frontend/README.md](frontend/README.md) 进入 |
@@ -30,7 +30,8 @@
 ## 根层文档
 
 - [ActSpace 产品概念思路初稿](ActSpace产品概念思路初稿.md)：定位、信念“唯变所适，每一个问题都有它的空间”、Agent / 场景 / Actor / 名册 / 空间、意象与气质。
-- [存储与可观测性边界](core-storage-and-observability.md)：本地存储、workspace root 和可观测性边界。
+- [目录布局：主目录与桌面端目录](core-directory-layout.md)：文件放在 `~/.actspace/` 还是桌面端目录的判断规则、两个目录的内容、路径解析和环境变量、规则文件与 skill 来源、开发版隔离。2026-12-01 已实现。
+- [存储与可观测性边界](core-storage-and-observability.md)：Session、artifact、缓存在主目录里的物理布局（sessions/、artifacts/、cache/）、设置与凭据、Journal 与 Projection 边界、Fork 与恢复、日志和可观测性边界；目录位置规则见上一条。
 - [数据存储结构与职责](core-data-storage-design.md)：Session 数据包为唯一事实源；接纳与落盘写入、按用途读取、Q1–Q14 决策记录、运行态实现落点、SQLite 查询读模型与查询 Worker。
 - [Review 设计规范](core-review-change-sources.md)：Git-first 只读 Review，覆盖五种 scope、结构化 diff、Review Options、刷新时机、Standard / capped 大 Diff 加载与虚拟渲染。
 - 官网：内容归属与静态部署边界见 [apps/site/CONTENT_SOURCES.md](../../apps/site/CONTENT_SOURCES.md)，视觉规范见 [apps/site/DESIGN.md](../../apps/site/DESIGN.md)；候选视觉方向（V4 精修 + 五个新方向的可打开原型与截图）见 [site-v6/README.md](site-v6/README.md)，尚未定稿，不是现行规范；2026-11 更新日志节奏线与博客配图封面的原型见 [site-updates-blog/README.md](site-updates-blog/README.md)。

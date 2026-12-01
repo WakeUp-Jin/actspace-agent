@@ -22,6 +22,7 @@ export class DesktopApprovalBroker implements ApprovalBroker {
       createdAt: Date.parse(request.requestedAt),
       grantSuggestions: request.grantSuggestions,
       supportedLifetimes: request.supportedLifetimes,
+      ...(request.review ? { review: request.review } : {}),
     } as const;
     const decisionPromise = this.approvals.waitForDecision(hostRequest);
     this.approvals.onApprovalRequired(hostRequest);
@@ -40,7 +41,10 @@ export class DesktopApprovalBroker implements ApprovalBroker {
       const decidedAt = new Date(decision.decidedAt).toISOString();
       if (decision.decision === "once") return Object.freeze({ requestId: request.requestId, kind: "once", decidedAt });
       if (decision.decision === "session" && decision.suggestionId !== undefined) return Object.freeze({ requestId: request.requestId, kind: "session", suggestionId: decision.suggestionId, decidedAt });
-      return Object.freeze({ requestId: request.requestId, kind: "deny", decidedAt, code: decision.decision === "timeout" ? "timeout" : decision.decision === "abort" ? "aborted" : "user-denied" });
+      return Object.freeze({
+        requestId: request.requestId, kind: "deny", decidedAt, code: decision.decision === "timeout" ? "timeout" : decision.decision === "abort" ? "aborted" : "user-denied",
+        ...(decision.decision === "deny" && decision.reason ? { reason: decision.reason } : {}),
+      });
     } catch {
       return denied(request.requestId, "aborted");
     } finally {

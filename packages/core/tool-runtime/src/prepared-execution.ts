@@ -7,7 +7,7 @@ import { canonicalJson } from "./definition.js";
 import type { ToolArtifactOwner, ToolArtifactRef, ToolBodyResult, ToolCapabilitySet, ToolExecutionContext, ToolProgressUpdate } from "./executor.js";
 import type { ToolArgumentsPatch, ToolExecutePatch } from "./hooks.js";
 import { enforceCoreToolGuards } from "./core-guards.js";
-import { ToolRuntimeError, type ToolFailure } from "./errors.js";
+import { isToolRuntimeError, ToolRuntimeError, type ToolFailure } from "./errors.js";
 import type { OrderedCommitSlot } from "./ordered-commit.js";
 import { boundToolResult, capToolResultText, toolModelOutputChars, type ToolOutputBudget } from "./output-limits.js";
 import { redactToolText, redactToolValue } from "./redaction.js";
@@ -62,8 +62,8 @@ export type ToolPreparedEnvironment = {
   readonly workspaceRoot: string;
   /** Read-only paths outside the workspace that the Host lets tools read without a scope approval. */
   readonly isHostReadablePath?: (canonicalPath: string) => boolean;
-  /** Host-created scratch directories outside the workspace where tools may read and write without a scope approval. */
-  readonly isHostWritablePath?: (canonicalPath: string) => boolean;
+  /** Host-created directories outside the workspace where tools may work without a scope approval; deletes pass only where the Host allows them. */
+  readonly isHostWritablePath?: (canonicalPath: string, access: "read" | "write" | "delete") => boolean;
   readonly contextGeneration?: number;
   readonly permissionMode?: PermissionMode | (() => PermissionMode);
   readonly permissionModeExplicit?: boolean;
@@ -319,6 +319,13 @@ export class PreparedToolExecution {
         summary: this.#controller.signal.aborted ? "Aborted" : "Execution failed",
         failure: { code: this.#controller.signal.aborted ? "TOOL_ABORTED" : "TOOL_EXECUTION_FAILED", message: redactToolText(error instanceof Error ? error.message : String(error)), retryable: this.#controller.signal.aborted },
       };
+    }
+    // An executor (often a plugin the Agent wrote) that returns a malformed result fails this call
+    // with a message saying what is wrong, instead of breaking the run later.
+    const problem = envelopeProblem(this.#body);
+    if (problem !== undefined) {
+      const message = `Tool ${this.name} (plugin ${this.pluginId}) returned an invalid result: ${problem}. ${EXPECTED_ENVELOPE}`;
+      this.#body = { status: "failed", modelOutput: [{ type: "text", text: message }], summary: "Invalid tool result", failure: { code: "TOOL_EXECUTION_FAILED", message, retryable: false } };
     }
     return this.#body;
   }
@@ -673,6 +680,27 @@ export class PreparedToolExecution {
   }
 }
 
+const EXPECTED_ENVELOPE = `Expected { status: "completed" | "failed", summary: string, modelOutput: [{ type: "text", text } | { type: "json", value } | { type: "artifact", artifact }], detail?: [{ label, value }], artifacts?: [], failure?: { code, message, retryable } (only when status is "failed") }.`;
+
+/** What is wrong with an executor's result shape, or `undefined` when it is usable. */
+function envelopeProblem(body: unknown): string | undefined {
+  if (body === null || typeof body !== "object" || Array.isArray(body)) return `got ${body === null ? "null" : Array.isArray(body) ? "an array" : typeof body} instead of an object`;
+  const value = body as Record<string, unknown>;
+  if (value.status !== "completed" && value.status !== "failed") return `status is ${JSON.stringify(value.status) ?? "undefined"}`;
+  if (typeof value.summary !== "string") return `summary is ${typeof value.summary}, not a string`;
+  if (!Array.isArray(value.modelOutput)) return `modelOutput is ${typeof value.modelOutput}, not an array`;
+  for (const [index, block] of value.modelOutput.entries()) {
+    const item = block as Record<string, unknown> | null;
+    const ok = item !== null && typeof item === "object"
+      && ((item.type === "text" && typeof item.text === "string") || (item.type === "json" && "value" in item) || (item.type === "artifact" && typeof item.artifact === "object" && item.artifact !== null));
+    if (!ok) return `modelOutput[${index}] is not a text, json or artifact block`;
+  }
+  if (value.detail !== undefined && (!Array.isArray(value.detail) || value.detail.some(item => item === null || typeof item !== "object" || typeof (item as { label?: unknown }).label !== "string"))) return "detail is not an array of { label, value }";
+  if (value.artifacts !== undefined && !Array.isArray(value.artifacts)) return "artifacts is not an array";
+  if (value.failure !== undefined && (value.failure === null || typeof value.failure !== "object" || typeof (value.failure as { message?: unknown }).message !== "string")) return "failure is not { code, message, retryable }";
+  return undefined;
+}
+
 function normalizeRenderer(renderer: ToolBodyResult["renderer"]): NonNullable<ToolBodyResult["renderer"]> | undefined {
   if (renderer === undefined || !renderer.id || !Number.isSafeInteger(renderer.schemaVersion) || renderer.schemaVersion < 1) return undefined;
   return Object.freeze({ id: redactToolText(renderer.id), schemaVersion: renderer.schemaVersion, props: redactToolValue(renderer.props) });
@@ -691,7 +719,7 @@ function isExecutePatch(value: unknown): value is Required<ToolExecutePatch> {
 }
 
 function toFailure(error: unknown, phase: ToolFailure["phase"]): ToolFailure {
-  if (error instanceof ToolRuntimeError) return error.failure;
+  if (isToolRuntimeError(error)) return error.failure;
   return { code: "TOOL_EXECUTION_FAILED", message: redactToolText(error instanceof Error ? error.message : String(error)), retryable: false, phase };
 }
 

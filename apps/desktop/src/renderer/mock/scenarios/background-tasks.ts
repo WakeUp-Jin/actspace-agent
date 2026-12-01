@@ -52,7 +52,7 @@ export function backgroundTasksScenario({ db }: MockClock): MockHandlers {
     modelOutput: [{ type: "text", text: "status: backgrounded\ntask_id: bash_mock_test" }],
     detail: [{ label: "background-task", value: { taskId: "bash_mock_test", status: "running" } }, { label: "environment", value: { sandboxed: true } }],
   }, (callId) => [{ type: "background/task", data: { op: "start", taskId: "bash_mock_test", kind: "bash", callId, description: "运行全量测试", startedAt: new Date().toISOString() } }]);
-  const transcriptPath = "/Users/demo/Library/Application Support/ActSpace/sessions/mock-child-session/transcript.md";
+  const transcriptPath = "/Users/demo/.actspace/sessions/mock-child-session/transcript.md";
   appendTool(db, session, first, "agent", { description: "调研 Kimi Code 的后台任务工具", prompt: "调研 Kimi Code 的后台任务工具", agent_preset: "general", background: true }, {
     status: "completed", summary: "agent",
     modelOutput: [{ type: "text", text: `Started subagent mock-child-session (调研 Kimi Code 的后台任务工具) in the background.\ntranscript: ${transcriptPath}\nYou will be notified when it finishes. Use send_message only to give it information it is missing; task_stop stops it.` }],

@@ -128,6 +128,7 @@ flowchart TD
 - `allow_domain` 为空时 nono 不启动代理、网络完全放开。所以只有本机端口、没有域名的白名单写成 `block: true` 加 `open_port`。
 - nono profile 默认带系统写入组：macOS 的 `system_write_macos` 放行 `/tmp`、`/private/tmp`、整个 `/private/var/folders`（所有临时目录）与 `$TMPDIR`，Linux 的 `system_write_linux` 放行 `/tmp`。评估沙箱用 `groups.exclude` 排除它们，候选只能写本次评估的临时根目录；工具沙箱仍保留这两个组。
 - 策略用配置文件一次性给出，不拼命令行参数：Linux 用权限清单（`-c`），macOS 用 profile（`-p`）。原因是 nono 权限清单的 `deny` 不生效，只有 macOS profile 的 Seatbelt 规则能在可写的工作区里禁止写入 `.git/hooks`、`.git/config`。
+- 拒读名单里，除了 `~/.ssh` 这类凭据目录，还有 ActSpace 自己的密钥文件 `<dataRoot>/secrets.json`。路径（`secretsPath`）由 Host 的沙箱端口按 `dataRoot` 算出，策略模板（`sandboxTemplate`）把它并进 `denyRead`，工具和评估两种用途都拒读，`dataRoot` 是自定义目录时拒读的是那个目录下的文件；解析策略时再取真实路径。桌面端、命令行和 Host 创建沙箱端口时都传入 `dataRoot`，有测试固定不会漏传。沙箱里的命令读不到它；沙箱关闭时文件权限（0600）挡不住 Agent 自己运行的命令，这是已知限制。可写目录包含这个文件时，沙箱按“可写目录与拒读路径重叠”的规则拒绝创建，所以工作区不能是主目录或它的上级。位置见[目录布局设计](../core-directory-layout.md)第 8 节。
 - “全部可读，减去凭据目录”用拆分覆盖表达：从 `/` 开始，不含排除路径的目录整体授权，含排除路径的展开子项。nono 不允许授权它自己状态目录的上级（`/`、`$HOME`），拆分覆盖同时绕开这个限制。单独授权的符号链接若指向排除路径之内或之上就跳过，因为 nono 按链接目标授权。
 - macOS 上拆分只绕开 nono 状态目录，禁止读取写成 `(deny file-read* …)` 规则：把禁止读取的路径也拆开会让授权条目从约 110 条涨到约 1100 条，nono 每次启动从约 40ms 涨到约 900ms。Linux 只能靠不授权来禁止读取。
 - Linux（Landlock）无法在可写目录里挖出只读子目录，`filesystem.write-deny` 报告 `unsupported`，第一期 Linux 上 nono 不合格，bash 走审批。评估沙箱只写副本与临时目录，不需要这项能力，Linux 上可以使用。
@@ -170,7 +171,7 @@ flowchart LR
 - **启动方式**：CLI `run` 加两个参数：`--harness <选择文件>` 用指定的候选组合与产物启动（不写入持久选择）；`--sandbox-inherited` 打开继承模式（4.6）。启动入口与 Node 程序由 Host 评估端口（`actspace.host.harness-evaluation`）提供；打包版 Desktop 暂不带 CLI，第二期只在开发环境与 CLI 中可用，打包版入口随自进化 V2 一起做。
 - **选择文件**：Harness `SelectionDescription`，可带期望的 `executionDigest`。带了就要求候选启动后实际挂载的摘要与它相同，不同就以退出码 3（`HARNESS_SELECTION_INVALID`）结束。它是可选的，因为摘要包含 Host 契约摘要：Desktop 下选出的组合在 CLI Host 里摘要不同，兼容性由 `validateCandidate` 判断，结果里报告实际运行的摘要。
 - **服务**：`harness-evaluation` 插件提供 `harness.evaluation` 服务（`status()`、`run(request, signal)`），不在默认组合里。结果状态是 `completed` / `failed` / `timed_out` / `cancelled` / `unavailable`，附候选写的结果、沙箱事实、输出末尾 8000 字符与临时目录的清理情况。
-- **文件系统**：候选只能写本次评估的临时目录：独立的 dataRoot（候选需要的产物复制进去）、工作区副本、结果目录、临时目录。原工作区与主应用数据只读，凭据目录不能读。不禁止写入 `.git`，所以不需要 `filesystem.write-deny`，Linux 上也能用。第二期的使用方只用临时测试工作区；真实工作区怎么复制留给自进化 V2（git worktree 会写原仓库的 `.git`，多半要用文件复制）。
+- **文件系统**：候选只能写本次评估的临时目录：独立的 dataRoot（候选需要的产物复制进去）、工作区副本、结果目录、临时目录。原工作区与主应用数据只读，凭据目录和 `secrets.json` 不能读。不禁止写入 `.git`，所以不需要 `filesystem.write-deny`，Linux 上也能用。第二期的使用方只用临时测试工作区；真实工作区怎么复制留给自进化 V2（git worktree 会写原仓库的 `.git`，多半要用文件复制）。
 - **网络**：`network.allowlist` 只放行模型服务域名，由 Host 根据模型连接的 `baseUrl` 推出；`baseUrl` 指向本机时推出本机端口。模型连接配置了代理（`LLM_PROXY_URL`，只支持 `http://`）时，代理地址交给 nono 的上游代理，候选环境里去掉代理配置。
 - **环境变量**：评估不继承 v1 的进程环境，只给 `PATH`、`HOME`、`LANG`、`LC_ALL`，加 Host 给出的模型连接变量，`TMPDIR` 指向临时根目录下的 `tmp/`。`HOME` 是真实的 HOME，候选只能读（凭据目录除外）不能写：nono 的状态目录在 `~/.nono`，可写目录不能覆盖它。
 - **密钥**：第二期通过环境变量传给候选，候选能读到它。契约里预留 `network.credentials`，以后改由 nono 反向代理注入，候选只拿到替身 token。
@@ -178,7 +179,7 @@ flowchart LR
 - **评分**：候选只写结果文件（CLI `--out`），v1 在沙箱退出后读取并校验。第二期不打分，只返回结果；打分属于自进化 V2，且放在沙箱外。
 - **超时与资源**：默认 10 分钟；超时与取消复用第一期的进程组终止与残留检查。内存、CPU 上限 nono 做不了，报告 `unsupported`，第二期不实现。
 - **不可用时**：Seatbelt 做不了域名白名单，没有可用的 nono 时评估沙箱不可用，直接拒绝评估，不转审批：评估跑的是整个 Harness，风险比单条 bash 大得多。
-- **接入点**：自进化 V1 已经实现（`packages/harness-evolution/plugin-manager`、`packages/harness-evolution/harness-hmr`，见[自进化的方案设计](../自进化的方案设计/README.md)），流程是 build → prepare → apply。自进化 V2 把评估插在 prepare 与 apply 之间：评估通过才允许 apply。
+- **接入点**：自写插件底座已经实现（`packages/harness-evolution/plugin-manager`，见[自进化的方案设计](../自进化的方案设计/README.md)），流程是检查 → 审批 → 构建 → 生效。下一版把评估插在检查与审批之间（评估的输入是 worktree）：评估通过才允许进入审批。
 
 ## 7. 排除的方案
 

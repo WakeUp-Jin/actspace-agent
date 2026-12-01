@@ -161,7 +161,8 @@ describe("ContextPaths", () => {
     expect(within(first).getByText("本周期读取")).toBeInTheDocument();
     const calls = handler.mock.calls.length;
     await userEvent.click(within(first).getAllByRole("button", { name: "复制完整路径" })[1]);
-    expect(writeText).toHaveBeenCalledWith(expect.stringContaining(MOCK_WORKSPACE_ROOT));
+    // 第一行按路径排序；主目录下的会话日志（/Users/mock/.actspace/…）排在工作区文件前面，所以只断言复制的是该行的完整绝对路径。
+    expect(writeText).toHaveBeenCalledWith(expect.stringMatching(/^\/Users\/mock\/./));
     expect(handler).toHaveBeenCalledTimes(calls);
   });
 

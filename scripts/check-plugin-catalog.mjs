@@ -34,7 +34,12 @@ async function pluginPackages(repoRoot) {
 }
 
 /** @returns {Promise<string[]>} failure messages; empty when the catalog is consistent. */
-export async function checkPluginCatalog({ repoRoot, catalog, outsideDefault, resolveSpecifier, desktopBundleManifests = [], cliEntries = [] }) {
+/**
+ * `loadInject(specifier)` returns the entry module's exported `inject` (or undefined when it exports none).
+ * When an entry exports one, it must name the same services as the manifest's `injects`: a copied plugin
+ * is loaded from its manifest, so a service the code reads but the manifest omits is missing after the copy.
+ */
+export async function checkPluginCatalog({ repoRoot, catalog, outsideDefault, resolveSpecifier, loadInject, desktopBundleManifests = [], cliEntries = [] }) {
   const failures = [];
   const outside = new Set(outsideDefault.map(item => item.package));
   const catalogPackages = new Set(catalog.map(entry => packageOf(entry.module)));
@@ -52,6 +57,12 @@ export async function checkPluginCatalog({ repoRoot, catalog, outsideDefault, re
     for (const [kind, specifier] of [["module", entry.module], ["codec", entry.codec]]) {
       if (specifier === undefined) continue;
       try { resolveSpecifier(specifier); } catch (error) { failures.push(`${entry.id}: ${kind} ${specifier} does not resolve (${error instanceof Error ? error.message : String(error)})`); }
+    }
+    const inject = loadInject ? await loadInject(entry.module) : undefined;
+    if (inject !== undefined) {
+      const declared = [...(entry.manifest.behaviors?.[0]?.injects ?? [])].sort();
+      const exported = [...inject].sort();
+      if (JSON.stringify(declared) !== JSON.stringify(exported)) failures.push(`${entry.id}: exported inject ${JSON.stringify(exported)} differs from manifest injects ${JSON.stringify(declared)}`);
     }
   }
   for (const pkg of await pluginPackages(repoRoot)) {
@@ -90,6 +101,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     catalog: catalogModule.PLUGIN_CATALOG,
     outsideDefault: catalogModule.PLUGIN_PACKAGES_OUTSIDE_DEFAULT,
     resolveSpecifier: specifier => require.resolve(specifier),
+    loadInject: async specifier => (await import(pathToFileURL(require.resolve(specifier)).href)).inject,
     desktopBundleManifests: desktopApp.DESKTOP_APP_BUNDLE.manifests,
     cliEntries,
   });

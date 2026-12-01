@@ -1,3 +1,4 @@
+import type { Patch } from "@actspace/bundle";
 import type { PluginManifest } from "@actspace/cordis-adapter";
 import { manifest as approvalManifest } from "@actspace/approval/manifest";
 import { manifest as autoReviewManifest } from "@actspace/auto-review/manifest";
@@ -136,7 +137,6 @@ export const PLUGIN_PACKAGES_OUTSIDE_DEFAULT: readonly { readonly package: strin
   { package: "@actspace/agent-loop", reason: "只在 CLI 装配（apps/cli/cordis.yml）里加载" },
   { package: "@actspace/agent-service", reason: "Codec 由基础 Bundle 准入，行为由应用直接调用" },
   { package: "@actspace/harness-control", reason: "Agent 运行时当库用，直接调用" },
-  { package: "@actspace/harness-hmr", reason: "Agent 运行时当库用，直接调用" },
   { package: "@actspace/harness-evaluation", reason: "评估候选 Harness 时单独装配" },
   { package: "@actspace/scope", reason: "只提供作用域类，由 Agent 注册表等包直接引用" },
   { package: "@actspace/subagent", reason: "子智能体管理器与工具定义，由运行时创建、tool-subagent 注册" },
@@ -181,4 +181,33 @@ export function harnessEntriesMissingHostCapabilities(capabilityCeiling: readonl
   return PLUGIN_CATALOG
     .filter(entry => entry.loaders.includes("harness") && entry.manifest.behaviors[0]?.required === false && entry.manifest.behaviors[0].host.required.some(capability => !capabilityCeiling.includes(capability)))
     .map(entry => entry.id);
+}
+
+/** A catalog row as this startup runs it: replaced by a bundle's copy, or switched off by a bundle or `harness.yml`. */
+export type EffectiveCatalogEntry = PluginCatalogEntry & {
+  /** The bundle (`<bundle>#n` operation id) and artifact that replaced this entry. */
+  readonly replacedBy?: { readonly bundle: string; readonly artifactId: string; readonly manifestEntryId: string };
+  /** The bundle (or `profile` for a `harness.yml` override) that switched this entry off. */
+  readonly disabledBy?: string;
+};
+
+/**
+ * The catalog with a launcher selection's patches applied, so the plugin page, the switches and the loader agree
+ * on what this startup runs. Targets are catalog ids on both sides. Rows keep their built-in manifest (title, switch
+ * settings); `replacedBy` says which artifact runs instead. A target that is not in the catalog is left out: the
+ * composition check already refused it at submit time.
+ */
+export function effectiveCatalog(patches: readonly (Patch | undefined)[], catalog: readonly PluginCatalogEntry[] = PLUGIN_CATALOG): readonly EffectiveCatalogEntry[] {
+  const replaced = new Map<string, NonNullable<EffectiveCatalogEntry["replacedBy"]>>();
+  const disabled = new Map<string, string>();
+  for (const patch of patches) for (const operation of patch?.operations ?? []) {
+    const bundle = operation.id.split("#")[0] ?? operation.id;
+    if (operation.kind === "replace") replaced.set(operation.target, { bundle, artifactId: operation.artifactId, manifestEntryId: operation.manifestEntryId });
+    else if (operation.kind === "disable" || operation.kind === "remove") disabled.set(operation.target, bundle);
+  }
+  return catalog.map((entry) => {
+    const replacedBy = replaced.get(entry.id);
+    const disabledBy = disabled.get(entry.id);
+    return replacedBy === undefined && disabledBy === undefined ? entry : Object.freeze({ ...entry, ...(replacedBy ? { replacedBy } : {}), ...(disabledBy ? { disabledBy } : {}) });
+  });
 }

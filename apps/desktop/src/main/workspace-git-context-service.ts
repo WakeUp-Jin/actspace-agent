@@ -1,6 +1,7 @@
 import { randomInt } from "node:crypto";
 import { mkdir, rm, stat } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
+import { homePath } from "@actspace/shared";
 import type {
   SessionWorktreeContext,
   TurnExecutionContextInput,
@@ -333,7 +334,7 @@ async function createAvailableWorktreeTarget(
     const id = createId?.() ?? String(randomInt(0, 100_000_000)).padStart(8, "0");
     if (!/^\d{8}$/.test(id)) continue;
     const branch = `actspace/${id}`;
-    const parentRoot = resolve(dataRoot, "worktrees", id);
+    const parentRoot = resolve(homePath(dataRoot, "worktrees", id));
     const workspaceRoot = join(parentRoot, repositoryName);
     if (await pathExists(parentRoot)) continue;
     const ref = await runGit(runner, ["show-ref", "--verify", "--quiet", `refs/heads/${branch}`], repositoryRoot);

@@ -47,11 +47,11 @@ for (const lockedSession of [false, true]) test(`blocked recovery retains diagno
     const client = await connect(port, (await management('pair')).code); clients.push(client);
     const session = await client.call('sessions.create', { workspaceId: 'main' });
     let exited = once(host, 'exit'); await management('stop'); await exited;
-    const artifactRoot = join(root, 'data', 'harness-artifacts');
+    const artifactRoot = join(root, 'data', 'harness', 'artifacts');
     const [artifactId] = await readdir(artifactRoot);
     await appendFile(join(artifactRoot, artifactId, 'agent-factory.js'), '\n// isolated corruption fixture\n');
     if (lockedSession) {
-      const lock = join(root, 'data', 'sessions-v2', session.sessionId, '.writer-lock');
+      const lock = join(root, 'data', 'sessions', session.sessionId, '.writer-lock');
       await mkdir(lock);
       await writeFile(join(lock, 'owner.json'), JSON.stringify({ sessionId: session.sessionId, runtimeId: 'foreign-fixture', pid: process.pid, nonce: 'foreign-fixture', acquiredAt: new Date().toISOString(), heartbeatAt: new Date().toISOString() }));
     }

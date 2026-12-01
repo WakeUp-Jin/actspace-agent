@@ -1,32 +1,120 @@
 import { ACTSPACE_SERVICE_IDS, getService, serviceView, type CordisContext } from "@actspace/cordis-adapter";
-import { TOOL_RUNTIME_SERVICE, type ToolRuntimeContract, type ToolExecutionContext } from "@actspace/tool-runtime";
-export type PluginManagerPort = { inspect(context: ToolExecutionContext): Promise<unknown>; execute(args: Readonly<Record<string, unknown>>, context: ToolExecutionContext): Promise<unknown> };
-/** 这个包用到的 Agent Host 端口：Host 给了 `evolution` 才能开发插件。 */
-export const PLUGIN_MANAGER_HOST_VIEW = serviceView<{ readonly evolution?: PluginManagerPort }>(ACTSPACE_SERVICE_IDS.hostAgent);
-export const inject = ["tools.runtime", "actspace.host.agent"];
-/** A per-generation proxy; durable management lives in the stable Host. */
+import type { DiscardResult, StartEditResult, SubmitResult } from "@actspace/harness-repo";
+import { HOST_READABLE_FILES_SERVICE, HOST_WRITABLE_ROOTS_SERVICE, TOOL_RUNTIME_SERVICE, type ToolExecutionContext, type ToolRuntimeContract } from "@actspace/tool-runtime";
+import type { InspectInput, InspectResult } from "./inspect-types.js";
+import type { PluginEditRootsSnapshot } from "./roots.js";
+import {
+  formatDiscard, formatStart, formatSubmit, inspectOutput, parseDiscardInput, parseInspectInput, parseStartInput, parseSubmitInput, PLUGIN_EDIT_TOOL_NAMES, PLUGIN_EDIT_TOOLS,
+  stackLines, type PluginEditDiscardInput, type PluginEditStartInput, type PluginEditSubmitInput, type PluginEditToolName,
+} from "./tools.js";
+
+/**
+ * The plugin edit flow as the Host hands it to each Harness generation (`actspace.host.agent` `pluginEdits`). The
+ * flow itself (`PluginEdits`) lives on the Host and outlives generations; `roots` is the list of directories it
+ * opens to the Agent, which this entry copies into its generation's file access checks.
+ */
+export type PluginEditsPort = {
+  readonly roots: { subscribe(listener: (snapshot: PluginEditRootsSnapshot) => void): () => void };
+  inspect(input: InspectInput, context: ToolExecutionContext): Promise<InspectResult>;
+  start(input: PluginEditStartInput, context: ToolExecutionContext): Promise<StartEditResult>;
+  submit(input: PluginEditSubmitInput, context: ToolExecutionContext): Promise<SubmitResult>;
+  discard(input: PluginEditDiscardInput, context: ToolExecutionContext): Promise<DiscardResult>;
+};
+
+/** 这个包用到的 Agent Host 端口：Host 给了 `pluginEdits` 才能编写插件。 */
+export const PLUGIN_EDITS_HOST_VIEW = serviceView<{ readonly pluginEdits?: PluginEditsPort }>(ACTSPACE_SERVICE_IDS.hostAgent);
+
+export const inject = ["tools.runtime", "actspace.host.agent", "actspace.host-writable-roots", "actspace.host-readable-files"];
+
+const INPUT_ERRORS = new Set(["ToolInputError", "EditInputError", "InspectInputError", "CopyBuiltinError"]);
+
+/** A per-generation entry: registers the four tools and keeps this generation's file access in step with the Host's roots. */
 export function apply(ctx: CordisContext): void {
   const tools = getService(ctx, TOOL_RUNTIME_SERVICE);
-  const host = getService(ctx, PLUGIN_MANAGER_HOST_VIEW);
-  if (!tools) throw new Error("Plugin Manager requires tools.runtime");
+  if (!tools) throw new Error("插件编写需要 tools.runtime。");
+  const host = getService(ctx, PLUGIN_EDITS_HOST_VIEW);
+  const port = host?.pluginEdits;
+
+  const stopRoots = port ? syncRoots(ctx, port) : () => undefined;
   const handles: ReturnType<ToolRuntimeContract["register"]>[] = [];
-  try { for (const name of ["harness_inspect", "plugin_manager"]) handles.push(tools.register({
-    definition: { abiVersion: 2, pluginId: "actspace.plugin-manager", name, definitionVersion: 1,
-      description: name === "harness_inspect" ? "Inspect the current Run Harness, selected session version, editable plugins, tools and official development contract. Read-only." : "Develop a session-local tool ONLY on explicit user request. Read actspace-plugin-development first. Actions: create (purpose, toolName or entryId), build/prepare/apply/status/discard (workspaceId), rollback (workspaceId, executionDigest). Changes apply to the next user message, never this Run. Preparation executes trusted code and activation requires Host approval.",
-      inputSchema: name === "harness_inspect" ? { type: "object", properties: {}, additionalProperties: false } : { type: "object", properties: { action: { type: "string", enum: ["create", "build", "prepare", "apply", "status", "discard", "rollback"] }, purpose: { type: "string" }, toolName: { type: "string" }, entryId: { type: "string" }, workspaceId: { type: "string" }, executionDigest: { type: "string" } }, required: ["action"], additionalProperties: false },
-      effects: name === "harness_inspect" ? [] : [{ capabilityId: "process", mode: "execute", resourceScope: "workspace" }], modes: ["agent"], concurrency: "exclusive", sensitiveArgumentPaths: [], resultSchemaVersion: 1 },
-    executor: { execute: async (args, context) => {
-      if (!host?.evolution) throw new Error("Harness evolution is unavailable on this Host");
-      try {
-        const value = name === "harness_inspect" ? { ...(await host.evolution.inspect(context) as object), tools: tools.registry.listDefinitions() } : await host.evolution.execute(args, context);
-        return { status: "completed", summary: name, modelOutput: [{ type: "json", value: JSON.parse(JSON.stringify(value)) }] };
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        return { status: "failed", summary: message, modelOutput: [{ type: "text", text: message }], failure: { code: "EVOLUTION_FAILED", message, retryable: false } };
+  try {
+    for (const name of PLUGIN_EDIT_TOOL_NAMES) {
+      const spec = PLUGIN_EDIT_TOOLS[name];
+      handles.push(tools.register({
+        definition: {
+          abiVersion: 2, pluginId: "actspace.plugin-manager", name, definitionVersion: 1, description: spec.description, inputSchema: spec.inputSchema as never,
+          effects: name === "harness_inspect" ? [] : [{ capabilityId: "process", mode: "execute", resourceScope: "workspace" }],
+          modes: ["agent"], concurrency: "exclusive", sensitiveArgumentPaths: [], resultSchemaVersion: 1,
+        },
+        executor: { execute: (args, context) => run(name, port, args, context) },
+        // Nothing to ask here: start and discard only touch the edit's worktree; submit asks the user itself (one approval with the review).
+        permission: { extractResources: () => [], evaluate: () => ({ kind: "allow" }) },
+      }));
+    }
+  } catch (error) {
+    for (const handle of handles) { handle.beginDrain(); void handle.dispose(); }
+    stopRoots();
+    throw error;
+  }
+  ctx.provide?.("tools.plugin-manager", { definitions: handles.map((handle) => handle.registration.definition) });
+  ctx.effect?.(() => async () => {
+    for (const handle of handles) handle.beginDrain();
+    await Promise.all(handles.map((handle) => handle.dispose()));
+    stopRoots();
+  }, "tools.plugin-manager");
+}
+
+async function run(name: PluginEditToolName, port: PluginEditsPort | undefined, args: Readonly<Record<string, unknown>>, context: ToolExecutionContext) {
+  if (!port) return failed("PLUGIN_EDITS_UNAVAILABLE", "这次运行没有插件编写：Host 没有提供 pluginEdits（例如固定 Harness 的评估运行）。");
+  try {
+    switch (name) {
+      case "harness_inspect": {
+        const result = await port.inspect(parseInspectInput(args), context);
+        return { status: "completed" as const, summary: result.query === "overview" ? "Harness 概览" : `Harness ${result.query}`, modelOutput: [{ type: "json" as const, value: inspectOutput(result) as never }] };
       }
-    } },
-    permission: { extractResources: () => [], evaluate: () => ({ kind: "allow" }) },
-  })); } catch (error) { for (const handle of handles) { handle.beginDrain(); void handle.dispose(); } throw error; }
-  ctx.provide?.("tools.plugin-manager", { definitions: handles.map(h => h.registration.definition) });
-  ctx.effect?.(() => async () => { for (const handle of handles) handle.beginDrain(); await Promise.all(handles.map(h => h.dispose())); }, "tools.plugin-manager");
+      case "plugin_edit_start": {
+        const result = await port.start(parseStartInput(args), context);
+        return completed(result.existing ? `修改 ${result.record.name} 已存在` : `开始修改 ${result.record.name}`, formatStart(result));
+      }
+      case "plugin_edit_submit": {
+        const input = parseSubmitInput(args);
+        const result = await port.submit(input, context);
+        return completed(`提交结果：${result.application}`, formatSubmit(input.name, result));
+      }
+      case "plugin_edit_discard": {
+        const input = parseDiscardInput(args);
+        return completed(`放弃修改 ${input.name}`, formatDiscard(input.name, await port.discard(input, context)));
+      }
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (error instanceof Error && INPUT_ERRORS.has(error.name)) return failed("INVALID_INPUT", message);
+    const stack = error instanceof Error && error.stack ? ["", "调用栈：", ...stackLines(error.stack)].join("\n") : "";
+    return failed("PLUGIN_EDIT_FAILED", `${message}${stack}`);
+  }
+}
+
+function completed(summary: string, text: string) {
+  return { status: "completed" as const, summary, modelOutput: [{ type: "text" as const, text }] };
+}
+
+function failed(code: string, message: string) {
+  return { status: "failed" as const, summary: message.split("\n")[0]!, modelOutput: [{ type: "text" as const, text: message }], failure: { code, message, retryable: false } };
+}
+
+/** Copies the Host's roots into this generation's `HostWritableRoots` / `HostReadableFiles` and follows them; returns the stop. */
+function syncRoots(ctx: CordisContext, port: PluginEditsPort): () => void {
+  const writable = getService(ctx, HOST_WRITABLE_ROOTS_SERVICE);
+  const readable = getService(ctx, HOST_READABLE_FILES_SERVICE);
+  let current: PluginEditRootsSnapshot = { readable: [], writable: [] };
+  const sync = (next: PluginEditRootsSnapshot) => {
+    const keep = new Set(next.writable.map((item) => item.root));
+    for (const item of current.writable) if (!keep.has(item.root)) writable?.remove(item.root);
+    for (const root of current.readable) if (!next.readable.includes(root)) readable?.removeDirectory(root);
+    for (const item of next.writable) writable?.add(item.root, item.options);
+    for (const root of next.readable) readable?.addDirectory(root);
+    current = next;
+  };
+  const unsubscribe = port.roots.subscribe(sync);
+  return () => { unsubscribe(); sync({ readable: [], writable: [] }); };
 }

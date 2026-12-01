@@ -1,6 +1,7 @@
 import { SESSION_JOURNAL_SERVICE, SessionError, createSessionForkSeed, validateSessionEvents, type EventCodecRegistry, type CreateSessionHeaderInput, type SessionValidationResult, type SessionLineageOrigin } from "@actspace/session-journal";
 import { SESSION_STORAGE_SERVICE, type SessionStorage, type SessionStorageHandle, type SessionStorageSnapshot } from "@actspace/session-storage";
-import { ACTSPACE_SERVICE_DEFINITIONS, bindServiceType, getService, requireService, Service, serviceKey, type CordisServiceContext } from "@actspace/cordis-adapter";
+import { getService, requireService, Service, type CordisServiceContext } from "@actspace/cordis-adapter";
+import { SESSION_FORK_ARTIFACTS_HOST_PORT, SESSION_STORE_SERVICE } from "./service-keys.js";
 import { SessionHandle } from "./session.js";
 import { SessionPersistenceCoordinator } from "./coordinator.js";
 import { createPersistedSessionHeader, type SessionForkArtifactPort, type SessionPersistenceCreateOptions, type SessionPersistenceOpenOptions } from "./session-persistence.js";
@@ -107,10 +108,7 @@ export class SessionStore {
   }
 }
 
-/** Host 提供的产物存储里，fork 会话时要用到的那部分；Host 不提供时 fork 不复制产物。 */
-export const SESSION_FORK_ARTIFACTS_HOST_PORT = serviceKey<SessionForkArtifactPort>("host.artifacts");
-
-export const SESSION_STORE_SERVICE = bindServiceType<SessionStoreService>(ACTSPACE_SERVICE_DEFINITIONS.sessionStore);
+export { SESSION_FORK_ARTIFACTS_HOST_PORT, SESSION_STORE_SERVICE } from "./service-keys.js";
 
 /** Cordis-owned live-log service. The concrete persistence backend is injected. */
 export class SessionStoreService extends Service {

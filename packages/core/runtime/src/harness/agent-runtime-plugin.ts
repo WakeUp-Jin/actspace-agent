@@ -1,18 +1,21 @@
-import { PluginManager } from "@actspace/plugin-manager";
-import { HARNESS_HMR_SERVICE, HarnessHmr } from "@actspace/harness-hmr";
+import { clearRestartNotices, refreshSelection } from "@actspace/plugin-manager";
+import { readApprovedState, type RestartNotice } from "@actspace/boot";
+import { actspaceDocsRoot } from "@actspace/official-skills";
 import { EvolutionApproval } from "./evolution-approval.js";
-import { join } from "node:path";
+import { createPluginEdits } from "./plugin-edits-host.js";
+import type { PluginEdits } from "@actspace/plugin-manager";
+import type { ToolExecutionContext } from "@actspace/tool-runtime";
 import { emitNotification, getLeasedService, getService, provideService, requireService, type CordisContext } from "@actspace/cordis-adapter";
 import { HARNESS_CONTROL_SERVICE, HarnessControl, loadArtifact, type SelectionDescription } from "@actspace/harness-control";
 import type { HarnessMountRequest } from "@actspace/boot";
 import { canonical } from "@actspace/composition";
-import { AGENT_REGISTRY_SERVICE, type AgentRegistryContract } from "@actspace/agent";
+import { AGENT_REGISTRY_SERVICE, MainAgentInbox, type AgentRegistryContract } from "@actspace/agent";
 import { SubagentManager } from "@actspace/subagent";
-import { EMPTY_MODELS_HOST_PORT } from "@actspace/shared";
+import { EMPTY_MODELS_HOST_PORT, homePath } from "@actspace/shared";
 import { projectPermissionMode } from "@actspace/session-projection";
 import { SESSION_TRANSCRIPT_SERVICE, transcriptPath } from "@actspace/session-transcript";
 import { PinnedHarnessError, type AgentRuntimeHostPort, type PinnedHarness } from "./agent-host-port.js";
-import { prepareDefaultHarnessArtifact, defaultHarnessSharedModules, DEFAULT_HARNESS_SHARED_SERVICES, OPTIONAL_HOST_SHARED_SERVICES } from "./default-harness.js";
+import { prepareDefaultHarnessArtifact, hostSharedModules, DEFAULT_HARNESS_SHARED_SERVICES, OPTIONAL_HOST_SHARED_SERVICES } from "./default-harness.js";
 import { AGENT_SERVICE, TaskLedger } from "@actspace/agent-service";
 import { BackgroundTaskRegistry } from "@actspace/background-tasks";
 import { ManagedRuns } from "./managed-runs.js";
@@ -29,9 +32,23 @@ export class AgentRuntimeService {
   readonly subagents: SubagentManager;
   readonly backgroundTasks: BackgroundTaskRegistry;
   harnesses!: HarnessControl;
-  hmr!: HarnessHmr;
-  evolution!: PluginManager;
+  /**
+   * What the running Harness was built from, for the plugin edit flow (`createPluginEdits`): the built-in mount, the
+   * Host contract it is checked against, the app's shared modules, where artifacts go. Absent for pinned runs.
+   */
+  harnessInputs?: { readonly dataRoot: string; readonly artifactRoot: string; readonly builtin: () => Promise<HarnessMountRequest>; readonly compatibility: import("@actspace/composition").HarnessCompatibilityHost; readonly sharedModules: readonly import("@actspace/cordis-adapter").SharedArtifactModule[] };
   #unregisterRelease: (() => void)[] = [];
+  #pluginEdits: Promise<PluginEdits> | undefined;
+  #openPluginEdits: (() => Promise<PluginEdits>) | undefined;
+  /**
+   * The plugin edit flow, created and opened (repository made, roots registered) on first use. Throws for a pinned
+   * run. A failed open is not kept: the next call tries again.
+   */
+  pluginEdits(): Promise<PluginEdits> {
+    const open = this.#openPluginEdits;
+    if (open === undefined) return Promise.reject(new Error("这次运行没有插件编写：Harness 固定在一个选择上，或者还没有初始化。"));
+    return this.#pluginEdits ??= open().catch(error => { this.#pluginEdits = undefined; throw error; });
+  }
   readonly registry: AgentRegistryContract;
   constructor(ctx: CordisContext) {
     const host = requireService(ctx, AGENT_RUNTIME_HOST_PORT, CONSUMER);
@@ -40,7 +57,7 @@ export class AgentRuntimeService {
     this.backgroundTasks = new BackgroundTaskRegistry({ openSession: async id => sessions.getOpen(id) ?? await sessions.resume(id), wake: id => this.runs.service.wake(id), onError: error => host.onHarnessDiagnostic?.(error) });
     // Opening a main Session settles what an exit cut off: background Bash first, then subagent activations.
     const recover = { reconcile: async (session: import("@actspace/session-persistence").SessionHandle) => { await this.backgroundTasks.reconcile(session); await this.subagents.recoverLost(session); } };
-    this.runs = new ManagedRuns(sessions, { acquire: (id, signal) => this.harnesses.acquire(id, signal), acquireSession: (id, signal) => this.hmr.acquire(id, signal), acquireVersion: (id, generationId) => this.harnesses.acquire(id, undefined, generationId) }, snapshot => { emitNotification(ctx, "agent/tasks-updated", snapshot); if (!snapshot.runs.some(run => run.state === "running")) sessions.requestSweep(); }, recover);
+    this.runs = new ManagedRuns(sessions, { acquire: (id, signal) => this.harnesses.acquire(id, signal), acquireVersion: (id, generationId) => this.harnesses.acquire(id, undefined, generationId) }, snapshot => { emitNotification(ctx, "agent/tasks-updated", snapshot); if (!snapshot.runs.some(run => run.state === "running")) sessions.requestSweep(); }, recover);
     // Read when a subagent is created: the session Host is required by `initialize`, not by construction.
     const dataRoot = () => requireService(ctx, SESSION_RUNTIME_HOST_PORT, CONSUMER).dataRoot;
     const transcripts = () => getService(ctx, SESSION_TRANSCRIPT_SERVICE);
@@ -98,42 +115,72 @@ export class AgentRuntimeService {
   async initialize(ctx: CordisContext): Promise<void> {
     const host = requireService(ctx, AGENT_RUNTIME_HOST_PORT, CONSUMER);
     const sessionHost = requireService(ctx, SESSION_RUNTIME_HOST_PORT, CONSUMER);
-    const sharedModules = await defaultHarnessSharedModules();
+    const installation = host.installation;
+    if (installation === undefined) throw new Error("The Host did not hand the Harness its installation (actspace.host.agent `installation`, from runtimeInstallation()).");
+    const sharedModules = host.launch?.sharedModules ?? await hostSharedModules(installation.resolveModule);
     const sessions = requireService(ctx, SESSION_RUNTIME_SERVICE, CONSUMER);
     const approval = new EvolutionApproval(host, sessions);
-    const artifactRoot = join(sessionHost.dataRoot, "harness-artifacts");
+    const artifactRoot = homePath(sessionHost.dataRoot, "harnessArtifacts");
     const pinned = host.pinnedHarness;
+    // After an app upgrade, custom bundles are rebuilt against the running app before they mount (T3.4).
+    // The launcher (`launchWithFallback`) refreshes before the Host starts, since Host rows load artifacts too; it marks its choice `refreshed`.
+    const launch = !pinned && host.launch ? host.launch.refreshed ? host.launch : await refreshSelection({ dataRoot: sessionHost.dataRoot, artifactRoot, sharedModules, typesRoot: installation.pluginTypesRoot, launch: host.launch })
+      .then(result => result.launch, error => { host.onHarnessDiagnostic?.(error); return host.launch!; }) : undefined;
+    const builtin = () => prepareDefaultHarnessArtifact({ artifactRoot, sourceRoot: installation.defaultHarnessRoot, resolveModule: installation.resolveModule, hostCapabilities: host.host.capabilityCeiling, disabledEntries: host.disabledHarnessEntries ?? [], ...(host.harnessEntryConfig ? { entryConfig: host.harnessEntryConfig } : {}) });
+    const compatibility = { capabilities: host.host.capabilityCeiling, requiredServices: [{ id: "agent.run-factory", version: 1 }, { id: "actspace.agent.factory", version: 1 }], services: DEFAULT_HARNESS_SHARED_SERVICES.map(id => ({ id, version: 1 })), events: [],
+      sharedModules, codecArtifacts: [] };
+    if (!pinned) this.harnessInputs = { dataRoot: sessionHost.dataRoot, artifactRoot, builtin, compatibility, sharedModules };
+    if (!pinned) {
+      const roots = host.pluginEditRoots;
+      this.#openPluginEdits = async () => {
+        const edits = createPluginEdits(this, {
+          approve: (review, context) => approval.requestPluginEdit(review, context as ToolExecutionContext),
+          ...(roots ? { writableRoots: roots, readableFiles: roots } : {}),
+          inspection: { appVersion: installation.version, customDisabled: host.launch?.customDisabled ?? false, docsRoot: actspaceDocsRoot },
+        });
+        try { await edits.open(); } catch (error) { await edits.close(); throw error; }
+        return edits;
+      };
+    }
     this.harnesses = new HarnessControl({ context: ctx, dataRoot: sessionHost.dataRoot,
       artifactRoot, runtimeId: sessionHost.runtimeId,
       // A pinned selection takes the bootstrap path of a fresh data root: mounted as "main", validated like any candidate.
-      builtin: pinned ? () => pinnedMount(artifactRoot, pinned.description) : () => prepareDefaultHarnessArtifact({ artifactRoot, hostCapabilities: host.host.capabilityCeiling, disabledEntries: host.disabledHarnessEntries ?? [], ...(host.harnessEntryConfig ? { entryConfig: host.harnessEntryConfig } : {}) }), sharedServices: DEFAULT_HARNESS_SHARED_SERVICES,
-      compatibility: { capabilities: host.host.capabilityCeiling, requiredServices: [{ id: "agent.run-factory", version: 1 }, { id: "actspace.agent.factory", version: 1 }], services: DEFAULT_HARNESS_SHARED_SERVICES.map(id => ({ id, version: 1 })), events: [],
-        sharedModules, codecArtifacts: [] },
-      // Pristine = every entry still comes from a builtin artifact (kernel or an unreplaced tool plugin); a patched plugin is user state.
-      ...(pinned ? {} : { upgradePristineBuiltin: (record: import("@actspace/harness-control").SelectionRecord) => record.description.composition.entries.every(entry => entry.provenance.startsWith("builtin:")) }),
-      authorize: approval.authorize,
-      onSelection: record => { emitNotification(ctx, "harness/selection-updated", record); },
+      builtin: pinned ? () => pinnedMount(artifactRoot, pinned.description) : builtin, sharedServices: DEFAULT_HARNESS_SHARED_SERVICES,
+      compatibility,
       onDiagnostic: error => { host.onHarnessDiagnostic?.(error); },
       ...(host.observeHarnessMount ? { observeMount: host.observeHarnessMount } : {}),
+      ...(launch ? { launch } : {}),
     });
     await this.harnesses.initialize();
     if (pinned) assertPinned(this.harnesses.inspect("main"), pinned);
     void this.reportSandboxStatus(host);
     provideService(ctx, HARNESS_CONTROL_SERVICE, this.harnesses);
-    this.hmr = new HarnessHmr({ dataRoot: sessionHost.dataRoot, control: this.harnesses });
-    this.evolution = new PluginManager({ dataRoot: sessionHost.dataRoot, artifactRoot: join(sessionHost.dataRoot, "harness-artifacts"), control: this.harnesses, hmr: this.hmr,
-      source: async context => {
-        const state = await this.runs.service.snapshot(context.sessionId);
-        const run = state.runs.find(r => r.runId === context.agentRunId && r.state === "running");
-        if (!run) throw new Error("Evolution requires the calling active Run");
-        const record = this.harnesses.inspect(run.harness.harnessId).history.find(r => r.revision === run.harness.revision);
-        if (!record) throw new Error("Calling Run version is unavailable");
-        return record;
-      },
-      authorize: (request, context) => approval.request(request, context),
-    });
-    provideService(ctx, HARNESS_HMR_SERVICE, this.hmr);
-    ctx.provide?.("harness.plugin-manager", this.evolution);
+    this.#restartNotices = { dataRoot: sessionHost.dataRoot, sessions, report: error => host.onHarnessDiagnostic?.(error) };
+    if (!pinned && !host.launch?.readOnly) await this.deliverRestartNotices();
+    // Started by the launcher: open the edit flow now, so the worktrees of open edits are writable before any tool call.
+    if (!pinned && host.launch) void this.pluginEdits().catch(error => host.onHarnessDiagnostic?.(error));
+  }
+  #restartNotices: { dataRoot: string; sessions: import("../session/session-controller.js").RuntimeSessionController; report: (error: unknown) => void } | undefined;
+  /**
+   * Writes each queued restart result (plan T3.9, design 14 §2.6) into the inbox of the Session that submitted the
+   * edit, the same way a background task that ended during an exit is reported: the Session is opened if it is
+   * closed, and not woken. A Session that no longer opens drops its notice; the result stays in `harness_inspect`.
+   */
+  async deliverRestartNotices(): Promise<void> {
+    const target = this.#restartNotices;
+    if (target === undefined) return;
+    const notices = (await readApprovedState(target.dataRoot)).notices ?? [];
+    const done: RestartNotice[] = [];
+    for (const notice of notices) {
+      try {
+        const session = target.sessions.getOpen(notice.sessionId) ?? await target.sessions.resume(notice.sessionId);
+        await new MainAgentInbox(session).enqueue(notice.text, { taskId: notice.edit, kind: "plugin-edit", title: `插件修改 ${notice.edit}`, status: notice.status });
+      } catch (error) {
+        target.report(new Error(`Restart result of plugin edit ${notice.edit} could not be written into Session ${notice.sessionId}: ${error instanceof Error ? error.message : String(error)}`, { cause: error }));
+      }
+      done.push(notice);
+    }
+    await clearRestartNotices(target.dataRoot, done);
   }
   /** Probing runs the backends, so it stays off the startup path; a blocked Harness is already reported. */
   private async reportSandboxStatus(host: AgentRuntimeHostPort): Promise<void> {
@@ -151,8 +198,10 @@ export class AgentRuntimeService {
     await this.backgroundTasks.dispose();
     await this.subagents.dispose();
     await this.runs.dispose();
-    await this.evolution?.close();
-    await this.hmr?.close();
+    const edits = this.#pluginEdits;
+    this.#pluginEdits = undefined;
+    this.#openPluginEdits = undefined;
+    if (edits) await edits.then(value => value.close(), () => undefined);
     await this.harnesses?.close();
   }
 }

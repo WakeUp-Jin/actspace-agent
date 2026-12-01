@@ -103,7 +103,7 @@
         "model": "image-model-v3"
       },
       "agent": {
-        "systemPromptPath": "<root>/prompts/v3-agent.md",
+        "systemPromptPath": "<root>/prompts/main-agent.md",
         "temperature": null,
         "maxTokens": 2048,
         "disabledTools": [],
@@ -140,7 +140,7 @@
             "responseStyle": ""
           },
           "agentInstructions": {
-            "systemPromptPath": "<root>/prompts/v3-agent.md"
+            "systemPromptPath": "<root>/prompts/main-agent.md"
           },
           "taskDefaults": {
             "temperature": null,
@@ -247,6 +247,7 @@
           "deepseekFetchEnabled": false,
           "deepseekDeepSearchEnabled": false,
           "deepseekDocumentEnabled": false,
+          "customPluginsDisabled": false,
           "searchProviders": {
             "deepseek": {
               "enabled": false
@@ -301,7 +302,7 @@
     }
   },
   "files": {
-    "prompts/v3-agent.md": "You are ActSpace's main agent. Follow the active tool and safety policies.",
+    "prompts/main-agent.md": "You are ActSpace's main agent. Follow the active tool and safety policies.",
     "settings.json": {
       "version": 4,
       "general": {
@@ -317,7 +318,7 @@
           "responseStyle": ""
         },
         "agentInstructions": {
-          "systemPromptPath": "<root>/prompts/v3-agent.md"
+          "systemPromptPath": "<root>/prompts/main-agent.md"
         },
         "taskDefaults": {
           "temperature": null,
@@ -424,6 +425,7 @@
         "deepseekFetchEnabled": false,
         "deepseekDeepSearchEnabled": false,
         "deepseekDocumentEnabled": false,
+        "customPluginsDisabled": false,
         "searchProviders": {
           "deepseek": {
             "enabled": false

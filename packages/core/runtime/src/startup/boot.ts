@@ -34,12 +34,14 @@ import { RuntimeStateController } from "./runtime-state.js";
 import { settleWithinDeadline } from "./shutdown.js";
 
 import { createContextHost } from "../harness/context-host.js";
+import { runtimeInstallation } from "../harness/plugin-paths.js";
+import { createPluginEditsPort } from "../harness/plugin-edits-host.js";
+import { PluginEditRoots } from "@actspace/plugin-manager";
 
 let runtimeClaimed = false;
 
 export type BootRuntimeOptions = {
   /** Trusted Host-only hook; absent in production defaults. Never supplied by renderer input. */
-  readonly authorizeHarness?: import("@actspace/harness-control").HarnessAuthorizer;
   readonly host: RuntimeHostDescriptor;
   readonly dataRoot: string;
   readonly toolEnvironment: Omit<ToolPreparedEnvironment, "journal">;
@@ -57,6 +59,13 @@ export type BootRuntimeOptions = {
   readonly hostServices?: RuntimeHostServices;
   /** Boot this Harness selection instead of the built-in one; the data root must hold no selection history. */
   readonly pinnedHarness?: import("../harness/agent-host-port.js").PinnedHarness;
+  /** The launcher's choice (`@actspace/boot` `prepareLaunch`). Ignored with `pinnedHarness`. */
+  readonly launch?: import("../harness/agent-host-port.js").LaunchSelection;
+  /**
+   * The Host side of the launcher's selection (`loadHostSelection`): Host rows it replaces load from its artifacts,
+   * which boot verifies again first. Absent: every Host row is the built-in one.
+   */
+  readonly hostSelection?: import("../profiles/composition.js").HostSelection;
   /**
    * Session plugin Entry ids the Host switched off; they join `disabledHarnessEntries` even when their Host capabilities are present.
    * Absent: the Host has no plugin switches and every plugin that is off by default stays off.
@@ -64,7 +73,7 @@ export type BootRuntimeOptions = {
   readonly disabledPlugins?: readonly string[];
   /** Plugin settings by plugin Entry id, over the manifest's `config` defaults (e.g. the external subagents' permission settings). */
   readonly pluginConfig?: Readonly<Record<string, Readonly<Record<string, import("@actspace/shared/runtime-v2").RuntimeJsonValue>>>>;
-  /** Record Harness runtime stats under `<dataRoot>/harness-stats` (default true). Ephemeral runs pass false so they leave no stats behind. */
+  /** Record Harness runtime stats under `<dataRoot>/harness/stats` (default true). Ephemeral runs pass false so they leave no stats behind. */
   readonly harnessStats?: boolean;
 };
 
@@ -104,7 +113,14 @@ async function bootDshClaimedRuntime(options: BootRuntimeOptions): Promise<Boote
   const state = new RuntimeStateController();
   const composition = options.composition;
   if (composition === undefined) throw new Error("Runtime boot requires an explicit Profile composition.");
-  const hostServices = options.hostServices ?? createRuntimeHostServices({ descriptor: options.host, dataRoot: options.dataRoot, workspaceRoot: options.toolEnvironment.workspaceRoot, toolEnvironment: options.toolEnvironment });
+  // A caller can reuse its capability descriptor for a restart; the resource owner belongs to this boot only.
+  const hostServices = createRuntimeHostServices({
+    descriptor: options.hostServices?.descriptor ?? options.host,
+    dataRoot: options.hostServices?.dataRoot ?? options.dataRoot,
+    workspaceRoot: options.hostServices?.workspaceRoot ?? options.toolEnvironment.workspaceRoot,
+    toolEnvironment: options.hostServices ? { hostCapabilities: options.hostServices.capabilityCeiling, capabilitySet: options.hostServices.capabilitySet } : options.toolEnvironment,
+    services: options.hostServices?.services,
+  });
   const cordisAdmission = options.cordis?.admission ?? await inspectCordisAdmission();
   const enabledPluginIds = new Set(composition.entries.filter(entry => entry.enabled && entry.state !== "skipped").map(entry => entry.pluginId));
   const pluginCodecs: readonly EventCodec[] = await discoverPluginCodecs(composition.manifests.filter(manifest => enabledPluginIds.has(manifest.pluginId) || (manifest.source.kind === "builtin" && manifest.pluginId === "actspace.context")), (specifier, manifest) =>
@@ -133,6 +149,8 @@ async function bootDshClaimedRuntime(options: BootRuntimeOptions): Promise<Boote
   let runtimeContext: CordisContext | undefined;
   // Host-owned recorder: it outlives every Harness mount, so switching versions keeps its counts. ACTSPACE_HARNESS_STATS=0 creates nothing.
   const harnessStats = options.harnessStats !== false && harnessStatsEnabled() ? new HarnessStats({ dataRoot: options.dataRoot }) : undefined;
+  // Directories the plugin edit flow opens to the Agent; each Harness generation copies them into its file access checks.
+  const pluginEditRoots = new PluginEditRoots();
   const providedHostServices = Object.freeze({
     ...hostServices.services,
     "actspace.host.subagents": createSubagentHost(() => {
@@ -150,27 +168,23 @@ async function bootDshClaimedRuntime(options: BootRuntimeOptions): Promise<Boote
     [SESSION_RUNTIME_HOST_PORT_ID]: runtimeHost,
     [HEADLESS_HOST_PORT_ID]: hostServices.services[HEADLESS_HOST_PORT_ID] ?? Object.freeze({ enabled: false }),
     // Without a bundled nono only the macOS Seatbelt backend can probe available; Bash otherwise goes to approval.
-    [SANDBOX_HOST_PORT_ID]: hostServices.services[SANDBOX_HOST_PORT_ID] ?? createNodeSandboxHostPort(),
+    [SANDBOX_HOST_PORT_ID]: hostServices.services[SANDBOX_HOST_PORT_ID] ?? createNodeSandboxHostPort({ dataRoot: options.dataRoot }),
     // Hosts without a model list still publish the port, so subagent tools see an empty list rather than a missing service.
     [MODELS_HOST_PORT_ID]: hostServices.services[MODELS_HOST_PORT_ID] ?? EMPTY_MODELS_HOST_PORT,
     [AGENT_RUNTIME_HOST_PORT_ID]: Object.freeze({
+      installation: runtimeInstallation(),
       disabledHarnessEntries: [...toolTransportPatches(composition).filter(row => row.disabled).map(row => row.id), ...harnessEntriesMissingHostCapabilities(options.host.capabilityCeiling), ...(options.disabledPlugins ?? harnessEntriesOffByDefault())],
-      authorizeHarness: options.authorizeHarness,
       ...(options.pluginConfig ? { harnessEntryConfig: options.pluginConfig } : {}),
       ...(harnessStats ? { observeHarnessMount: harnessStats.observeMount } : {}),
-      ...(options.pinnedHarness ? { pinnedHarness: options.pinnedHarness } : {}),
-      evolution: {
-        inspect: (context: import("@actspace/tool-runtime").ToolExecutionContext) => {
+      ...(options.pinnedHarness ? { pinnedHarness: options.pinnedHarness } : options.launch ? { launch: options.launch } : {}),
+      ...(options.pinnedHarness ? {} : {
+        pluginEditRoots,
+        pluginEdits: createPluginEditsPort(pluginEditRoots, () => {
           const runtime = getService(runtimeContext, AGENT_RUNTIME_SERVICE);
-          if (!runtime?.evolution) throw new Error("Evolution service is not ready");
-          return runtime.evolution.inspect(context);
-        },
-        execute: (args: Readonly<Record<string, unknown>>, context: import("@actspace/tool-runtime").ToolExecutionContext) => {
-          const runtime = getService(runtimeContext, AGENT_RUNTIME_SERVICE);
-          if (!runtime?.evolution) throw new Error("Evolution service is not ready");
-          return runtime.evolution.execute(args, context);
-        },
-      },
+          if (!runtime) throw new Error("Agent runtime is not ready");
+          return runtime.pluginEdits();
+        }),
+      }),
       onHarnessDiagnostic: (error: unknown) => diagnostics.record({ severity: "error", source: "boot", code: "HARNESS_RECOVERY_BLOCKED", message: error instanceof Error ? error.message : String(error) }),
       onSandboxStatus: (status: import("@actspace/sandbox").SandboxStatus | undefined) => diagnostics.record(sandboxStatusDiagnostic(status)),
       host: options.host,
@@ -193,7 +207,8 @@ async function bootDshClaimedRuntime(options: BootRuntimeOptions): Promise<Boote
     const boot = await bootDshCordis({
       configPath: options.cordis!.configPath!,
       composition,
-      transportPatches: hostTransportPatches(composition),
+      transportPatches: hostTransportPatches(composition, options.hostSelection),
+      artifacts: options.hostSelection?.artifacts ?? [],
       createRoot: options.cordis?.createRoot,
 
       requiredServices: ["actspace.runtime", "session.journal", "session.runtime", "llm.service", "core.agent", "agent.registry", "agent.service", "agent.runtime"],
@@ -214,10 +229,11 @@ async function bootDshClaimedRuntime(options: BootRuntimeOptions): Promise<Boote
     const candidate = await createDshBootCandidate({ host: options.host, composition, cordisAdmission, root, discoveredCodecs: pluginCodecs });
     for (const item of candidate.diagnostics) diagnostics.record({ severity: item.severity, source: "boot", code: item.code, message: item.message, ...(item.provenance.pluginId === undefined ? {} : { pluginId: item.provenance.pluginId }), details: isRecord(item.details) ? item.details : { value: item.details } });
     state.ready();
-    return createBootedProfile({ state, manifest: candidate.manifest, diagnostics, context, root, agentRuntime, candidate, options, harnessStats });
+    return createBootedProfile({ state, manifest: candidate.manifest, diagnostics, context, root, agentRuntime, candidate, options: { ...options, hostServices }, harnessStats });
   } catch (error) {
     await harnessStats?.dispose().catch(() => undefined);
     await root?.dispose().catch(() => undefined);
+    await hostServices.dispose().catch(() => undefined);
     await options.disposeCordis?.().catch(() => undefined);
     await options.disposePlugins?.().catch(() => undefined);
     runtimeClaimed = false;
@@ -250,6 +266,7 @@ function createBootedProfile(input: {
         () => input.agentRuntime.dispose(),
         () => getService(input.context, SESSION_RUNTIME_SERVICE)?.closeAll(),
         () => input.candidate.disposeCandidate(),
+        () => input.options.hostServices?.dispose(),
         () => input.options.disposeCordis?.(),
         () => input.options.disposePlugins?.(),
         // Last: every Harness has stopped, so the final counts are in.

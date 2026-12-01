@@ -28,7 +28,7 @@ export class HostApprovalBroker {
       this.#emit(request.sessionId);
     });
   }
-  decide(sessionId: string, requestId: string, kind: "once" | "session" | "deny", suggestionId?: string): void {
+  decide(sessionId: string, requestId: string, kind: "once" | "session" | "deny", suggestionId?: string, reason?: string): void {
     const pending = this.#pending.get(requestId);
     if (!pending || pending.request.sessionId !== sessionId) throw new HostError("CONFLICT", "Approval already settled or unavailable");
     const { request, settle } = pending;
@@ -37,8 +37,9 @@ export class HostApprovalBroker {
       throw new HostError("CONFLICT", "Approval expired");
     }
     if (kind === "session" && (!suggestionId || !request.grantSuggestions.some(item => item.suggestionId === suggestionId))) throw new HostRequestError("Invalid grant suggestion");
+    if (reason !== undefined && kind !== "deny") throw new HostRequestError("A reason can only come with a deny");
     if (kind !== "deny" && !request.supportedLifetimes.includes(kind)) throw new HostRequestError("Unsupported approval lifetime");
     const decidedAt = new Date().toISOString();
-    settle(kind === "deny" ? { requestId, kind, code: "user-denied", decidedAt } : kind === "session" ? { requestId, kind, suggestionId: suggestionId!, decidedAt } : { requestId, kind, decidedAt });
+    settle(kind === "deny" ? { requestId, kind, code: "user-denied", decidedAt, ...(reason ? { reason } : {}) } : kind === "session" ? { requestId, kind, suggestionId: suggestionId!, decidedAt } : { requestId, kind, decidedAt });
   }
 }

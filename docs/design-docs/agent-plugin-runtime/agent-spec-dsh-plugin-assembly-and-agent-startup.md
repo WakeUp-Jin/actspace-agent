@@ -6,7 +6,7 @@
 
 1. CLI run、Desktop、独立 Host 分别选取 headless、desktop、host Profile，调用 `bootProfileRuntime()`。
 2. Boot 发现 codec、注入 Host ports，经 `bootDshCordis()` 挂载受控 `cordis.yml`，等待 required services 就绪。
-3. `AgentRuntimeService` 组装 Host 调度器与 HarnessControl；后者恢复选择或发布默认固定产物。恢复失败保留 Host 诊断和维护入口，阻断新 Run。
+3. `AgentRuntimeService` 组装 Host 调度器与 HarnessControl；后者按启动器的选择挂载 `main`（内置 Harness 加已批准的插件包），没有选择时挂内置的。恢复失败保留 Host 诊断和维护入口，阻断新 Run。
 4. 客户端提交内容，`AgentApplication.submitTask()` → `ManagedRuns.service` → `AgentService` → `TaskLedger`。接收回执与执行结束分离。
 5. `SessionRunManager` 消费队列时读取配置，获取当时选中的 Harness lease，通过 `agent.run-factory` 创建 Run。Run 固定本次组合；后续任务可以选择新组合。
 6. Run 完成后提交终态，释放 instance/lease；Headless 等待 settlement 后返回通用 outcome/value。Desktop 通过 task snapshot、durable projection 和 live stream 展示结果。

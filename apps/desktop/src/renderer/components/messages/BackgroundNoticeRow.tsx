@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ChevronRight, RotateCcw } from "lucide-react";
 import { agentMessageBody, subagentActivationStatusLabel, type MessageBlock } from "@actspace/shared";
 import { Button } from "../ui/Button";
+import { pluginEditNoticeLabel } from "./plugin-edit-model";
 
 type BackgroundNoticeMessage = Extract<MessageBlock, { kind: "background_notice" }>;
 
@@ -19,10 +20,11 @@ const BODY_CLASS =
 
 const STATUS_LABELS: Record<string, string> = { completed: "已完成", failed: "失败", stopped: "已停止", lost: "已失联", output_match: "输出匹配", subscription_stopped: "输出订阅已停止" };
 
-/** 子智能体一次激活结束：「子智能体 ‹描述› 已完成」；子智能体发来消息：「‹描述› 发来消息」；Bash 照旧（front-子Agent与后台任务规范.md §2.1）。 */
+/** 插件修改的结果：「插件修改 ‹修改名› 已生效」「… 未生效 · 加载失败」。子智能体一次激活结束：「子智能体 ‹描述› 已完成」；子智能体发来消息：「‹描述› 发来消息」；Bash 照旧（front-子Agent与后台任务规范.md §2.1）。 */
 export function backgroundNoticeLabel(message: Pick<BackgroundNoticeMessage, "taskKind" | "title" | "status">): string {
   if (message.taskKind === "subagent") return `子智能体 ${message.title} ${subagentActivationStatusLabel(message.status)}`;
   if (message.taskKind === "agent_message") return `${message.title} 发来消息`;
+  if (message.taskKind === "plugin-edit") return pluginEditNoticeLabel(message);
   return `后台任务 · ${message.taskKind === "agent" ? "Agent" : "Bash"}: ${message.title} · ${STATUS_LABELS[message.status] ?? message.status}`;
 }
 

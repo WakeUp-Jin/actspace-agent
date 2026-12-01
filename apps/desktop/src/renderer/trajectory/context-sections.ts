@@ -23,7 +23,8 @@ export function contextCategory(owner: string, id = ''): string {
   if (owner === 'runtime' || owner === 'actspace.context-runtime') return '运行信息';
   return '动态补充';
 }
-const titleOf = (section: ContextSection) => ({ 'host/user-instructions': '用户规则', 'host/workspace-instructions': '工作区规则（AGENTS.md）', 'core/skills-catalog': '可用技能目录', 'core/selected-skills': '本次加载的技能', 'background-tasks': '后台任务清单' }[section.id] ?? section.id);
+const PROJECT_RULE_PREFIX = 'host/project-instructions/';
+const titleOf = (section: ContextSection) => section.id.startsWith(PROJECT_RULE_PREFIX) ? `规则（${section.id.slice(PROJECT_RULE_PREFIX.length)}）` : ({ 'host/user-instructions': '用户规则', 'host/shared-user-instructions': '规则（~/.agents/AGENTS.md）', 'host/workspace-instructions': '工作区规则（AGENTS.md）', 'core/skills-catalog': '可用技能目录', 'core/selected-skills': '本次加载的技能', 'background-tasks': '后台任务清单' } as Record<string, string>)[section.id] ?? section.id;
 
 /**
  * 上下文增减行：比较相邻两条 `request/system-prompt`（只在提示词变化时写，agent-spec-request-record.md §4.3）。

@@ -7,7 +7,7 @@
 import type { ContextPanelBucketKey, ContextPanelEntry } from "./context-panel";
 import { MESSAGE_OVERHEAD, estimateBlock, estimateContent, estimateItem, estimateMessage } from "./token-estimate";
 
-export type ContextSystemSectionInput = { readonly id: string; readonly owner: string; readonly order: number; readonly content: unknown };
+export type ContextSystemSectionInput = { readonly id: string; readonly owner: string; readonly order: number; readonly content: unknown; readonly provenance?: unknown };
 export type ContextModelFactSource = { readonly id: string; readonly owner: string };
 export type ContextSupplementInput = { readonly id: string; readonly owner: string; readonly text: string };
 export type ContextToolInput = { readonly name: string; readonly pluginId?: string };
@@ -54,6 +54,15 @@ function described(entry: EntryBase, value: unknown, price: (value: unknown) => 
 }
 function push(list: DescribedContextEntry[], item: DescribedContextEntry | null): void { if (item) list.push(item); }
 
+/** 规则 section 的值是 `{ title, content }`，来源路径在 provenance 里；缺任何一项就不当作规则文件。 */
+function ruleFileOf(section: ContextSystemSectionInput): { readonly path: string; readonly content: string } | null {
+  const value = record(section.content);
+  const path = record(section.provenance).path;
+  return typeof value.content === "string" && typeof path === "string" && path.length > 0 ? { path, content: value.content } : null;
+}
+/** 标题最多 80 个字符；路径超长时保留末尾，文件名不能被切掉。完整路径另放在条目的 `path` 里。 */
+function shortenPath(path: string): string { return path.length <= 80 ? path : `…${path.slice(-79)}`; }
+
 /** 系统提示词各段、规则、技能、模型事实。 */
 export function describeSystemEntries(input: { readonly sections: readonly ContextSystemSectionInput[]; readonly modelFacts: readonly unknown[]; readonly modelFactSources?: readonly (ContextModelFactSource | undefined)[] }): DescribedContextEntry[] {
   const list: DescribedContextEntry[] = [];
@@ -64,7 +73,10 @@ export function describeSystemEntries(input: { readonly sections: readonly Conte
       continue;
     }
     // 来源段落的 plugin/id 本身就是稳定身份；技能调用与目录用插件给的不同段落 id。
-    push(list, described({ key: contextEntryKey("section", section.owner, section.id), bucket, title: section.id, source: section.owner }, typeof section.content === "string" ? section.content.trim() : section.content, estimateItem));
+    // 规则文件：标题是文件路径，展开是规则正文；估算仍按发给模型的内容算。
+    const rule = bucket === "rules" ? ruleFileOf(section) : null;
+    const item = described({ key: contextEntryKey("section", section.owner, section.id), bucket, title: rule ? shortenPath(rule.path) : section.id, source: section.owner, ...(rule ? { path: rule.path } : {}) }, typeof section.content === "string" ? section.content.trim() : section.content, estimateItem);
+    push(list, item && rule ? { entry: item.entry, text: rule.content } : item);
   }
   if (input.modelFacts.length) {
     const unknown: unknown[] = [];

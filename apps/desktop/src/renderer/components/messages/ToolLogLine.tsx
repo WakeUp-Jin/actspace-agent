@@ -3,6 +3,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import type { DocumentReadInfo, MessageBlock } from "@actspace/shared";
 import { ToolLogShimmer } from "./ToolLogShimmer";
+import { PluginEditApprovalCard, PluginEditResultLine, isPluginEditResult } from "./PluginEditApproval";
 import { observeOverflow } from "./overflow-observer";
 import {
   ApprovalActions,
@@ -292,7 +293,12 @@ function DocumentReadLine({ message, document, className, onExpand }: { message:
 }
 
 export function ToolLogLine({ message, className, onOpenFile, onExpand, onOpenSubagent }: { onExpand?: () => void; message: ToolLogMessage; className?: string; onOpenFile?: (message: Extract<MessageBlock, { kind: "read" }>) => void; onOpenSubagent?: (agentId: string) => void }) {
-  if (message.kind === "tool" && message.status === "pending" && message.approvalRequestId) return <GenericToolApprovalLine message={message} className={className} />;
+  if (message.kind === "tool" && message.status === "pending" && message.approvalRequestId) {
+    return message.toolName === "plugin_edit_submit"
+      ? <PluginEditApprovalCard message={message} className={className} />
+      : <GenericToolApprovalLine message={message} className={className} />;
+  }
+  if (message.kind === "tool" && !message.isError && isPluginEditResult(message)) return <PluginEditResultLine message={message} className={className} />;
   if (message.kind === "tool" && message.subagentLink) return <SubagentToolLine message={message} className={className} onOpenSubagent={onOpenSubagent} />;
   if ((message.kind === "read" || message.kind === "grep" || message.kind === "glob") && message.status === "pending") return <FileReadApprovalLine message={message} className={className} />;
   if (message.kind === "read" && message.document) return <DocumentReadLine message={message} document={message.document} className={className} onExpand={onExpand} />;

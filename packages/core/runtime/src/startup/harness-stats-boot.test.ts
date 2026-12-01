@@ -28,14 +28,14 @@ async function bootAndStop(options: { readonly harnessStats?: boolean } = {}): P
   return root;
 }
 
-it("writes the Harness inventory and tool owners to <dataRoot>/harness-stats when the Host stops", async () => {
+it("writes the Harness inventory and tool owners to <dataRoot>/harness/stats when the Host stops", async () => {
   delete process.env.ACTSPACE_HARNESS_STATS;
   const root = await bootAndStop();
   try {
-    const files = await readdir(join(root, "harness-stats"));
+    const files = await readdir(join(root, "harness", "stats"));
     expect(files).toHaveLength(1);
     expect(files[0]).toMatch(/^\d{4}-\d{2}\.jsonl$/);
-    const lines = (await readFile(join(root, "harness-stats", files[0]), "utf8")).trimEnd().split("\n").map(line => JSON.parse(line) as { t: string; plugin?: string; tool?: string; revision?: string; source?: string; ok?: boolean });
+    const lines = (await readFile(join(root, "harness", "stats", files[0]), "utf8")).trimEnd().split("\n").map(line => JSON.parse(line) as { t: string; plugin?: string; tool?: string; revision?: string; source?: string; ok?: boolean });
     const inventory = lines.filter(line => line.t === "inventory");
     expect(inventory.length).toBeGreaterThan(5);
     expect(inventory.every(line => line.revision === "main@1" && line.ok === true)).toBe(true);
@@ -48,7 +48,7 @@ it("creates no statistics at all when ACTSPACE_HARNESS_STATS=0", async () => {
   process.env.ACTSPACE_HARNESS_STATS = "0";
   const root = await bootAndStop();
   try {
-    await expect(readdir(join(root, "harness-stats"))).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(readdir(join(root, "harness", "stats"))).rejects.toMatchObject({ code: "ENOENT" });
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
@@ -56,6 +56,6 @@ it("creates no statistics for an ephemeral boot (harnessStats: false)", async ()
   delete process.env.ACTSPACE_HARNESS_STATS;
   const root = await bootAndStop({ harnessStats: false });
   try {
-    await expect(readdir(join(root, "harness-stats"))).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(readdir(join(root, "harness", "stats"))).rejects.toMatchObject({ code: "ENOENT" });
   } finally { await rm(root, { recursive: true, force: true }); }
 });

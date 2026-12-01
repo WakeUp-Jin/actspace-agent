@@ -97,9 +97,9 @@ describe("mode policy", () => {
     expect(() => allowedAgentModeTools("other" as never, definitions)).toThrow(/Unsupported Agent mode/);
   });
 
-  it("admits evolved tools only in Agent mode whatever they declare", () => {
-    const evolved = tool("custom_echo", ["chat", "plan", "agent"], "actspace.evolved.custom_echo");
-    for (const mode of ["chat", "plan"] as const) expect([...allowedAgentModeTools(mode, [evolved])]).toEqual([]);
-    expect([...allowedAgentModeTools("agent", [evolved])]).toEqual(["custom_echo"]);
+  it("admits custom plugins' tools only in Agent mode whatever they declare", () => {
+    const custom = tool("custom_echo", ["chat", "plan", "agent"], "custom.echo");
+    for (const mode of ["chat", "plan"] as const) expect([...allowedAgentModeTools(mode, [custom])]).toEqual([]);
+    expect([...allowedAgentModeTools("agent", [custom])]).toEqual(["custom_echo"]);
   });
 });

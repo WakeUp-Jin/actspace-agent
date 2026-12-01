@@ -2,16 +2,14 @@ import { createContextHost } from "./context-host.js";
 import { codecs as contextCodecs } from "@actspace/context-engine/codec";
 import { SessionStore } from "@actspace/session-persistence";
 import { JsonlSessionStorage } from "@actspace/session-persistence-jsonl";
-import { mkdtemp, rm, mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { expect, it, vi } from "vitest";
+import { runtimeInstallation } from "./plugin-paths.js";
 import { fileURLToPath } from "node:url";
-vi.mock("./default-harness.js", async importOriginal => {
-  const original = await importOriginal<typeof import("./default-harness.js")>();
-  return { ...original, prepareDefaultHarnessArtifact: (options: Parameters<typeof original.prepareDefaultHarnessArtifact>[0]) => original.prepareDefaultHarnessArtifact({ ...options, sourceRoot: fileURLToPath(new URL("../../dist/default-harness", import.meta.url)) }) };
-});
-import { defaultHarnessSharedModules } from "./default-harness.js";
+import { defaultHarnessSharedModules, hostSharedModules, DEFAULT_HARNESS_HOST_MODULES } from "./default-harness.js";
+import { SHARED_MODULE_SPECIFIERS } from "./shared-modules.generated.js";
 import { createCordisRoot, publishPluginArtifact, pluginId } from "@actspace/cordis-adapter";
 import { AgentRuntimeService } from "./agent-runtime-plugin.js";
 import { AgentRegistry, allowedAgentModeTools } from "@actspace/agent";
@@ -67,7 +65,7 @@ it("executes the default Loop from its fixed closure with Harness-owned policies
     "session.journal": { registry },
     "session.projection": {},
     "actspace.host.session": { dataRoot: directory, runtimeId: "test" },
-    "actspace.host.agent": { authorizeHarness: async (r: import("@actspace/harness-control").AuthorizationRequest) => ({ ...r, actor: "test-host", decisionId: "approved", expiresAt: Date.now() + 10000 }), disabledHarnessEntries: ["browser-tools"], onSandboxStatus: reportSandbox, contextDisclosure: createContextHost(() => sessions, toolEnvironment), host, agentForm: MAIN_AGENT_FORM, toolEnvironment, workspaceRoot: directory, compositionDigest: "test", hostCapabilityDigest: "test", plugins: [] },
+    "actspace.host.agent": { installation: runtimeInstallation(), disabledHarnessEntries: ["browser-tools"], onSandboxStatus: reportSandbox, contextDisclosure: createContextHost(() => sessions, toolEnvironment), host, agentForm: MAIN_AGENT_FORM, toolEnvironment, workspaceRoot: directory, compositionDigest: "test", hostCapabilityDigest: "test", plugins: [] },
     "actspace.host.prompt": { workspaceRoot: directory, resolveSource: async () => emptyRuntimePromptSource() },
     "actspace.host.llm": { credentials: { resolve: async () => ({}) }, routes: [{ routeId: "default", providerId: "test", modelPattern: "*", credentialRef: "test", defaults: {}, adapter: { adapterVersion: "test", dispatch: async (input: { signal?: AbortSignal }) => (async function* () {
       if (holdRequest) {
@@ -108,7 +106,7 @@ it("executes the default Loop from its fixed closure with Harness-owned policies
     const visible = (mode: import("@actspace/shared/runtime-v2").RuntimeAgentMode) => [...allowedAgentModeTools(mode, definitions)].sort();
     expect(visible("chat")).toEqual(["generate_image", "web"]);
     expect(visible("plan")).toEqual(["agent", "agent_fork", "glob", "grep", "inspect_image", "list_directory", "list_subagent_models", "read_file", "send_message", "task_list", "task_output", "task_stop", "todo_read", "todo_write", "web_fetch", "web_search"]);
-    expect(visible("agent")).toEqual(expect.arrayContaining(["bash", "edit_file", "present", "generate_image", "plugin_manager", "harness_inspect"]));
+    expect(visible("agent")).toEqual(expect.arrayContaining(["bash", "edit_file", "present", "generate_image", "harness_inspect", "plugin_edit_start", "plugin_edit_submit", "plugin_edit_discard"]));
     expect(visible("agent")).not.toContain("web");
     expect(visible("chat")).not.toContain("deep_search");
     deepSearchAvailable = true;
@@ -164,8 +162,7 @@ it("executes the default Loop from its fixed closure with Harness-owned policies
     } finally { await reviewRoute.dispose(); }
     const parentScope = parentLease.scope.child("parent-generation-one");
     // A second candidate must not duplicate the Host's history projection.
-    const candidate = await harnesses.prepareRollback("main", 1, harnesses.inspect().current!.executionDigest);
-    await harnesses.activate("second-selection", candidate.candidateId);
+    expect((await harnesses.applyInPlace({ commit: "test", hostDigest: "test", bundles: {}, hostEntries: [] }, { edit: "second-selection" })).ok).toBe(true);
     await app.submit("conversation", "two", "Again"); await app.waitForIdle("conversation");
     expect((await app.snapshot("conversation")).runs.map(run => run.harness.revision)).toEqual([1, 2]);
     expect(failures).toEqual([]);
@@ -192,12 +189,12 @@ it("executes the default Loop from its fixed closure with Harness-owned policies
       const child = await sessions.resume(childSessionId);
       const childLedger = await TaskLedger.open(child);
       expect(childLedger.snapshot().runs).toEqual([
-        expect.objectContaining({ state: "completed", harness: expect.objectContaining({ revision: 1 }), result: { status: "completed", text: "fixed loop result" } }),
+        expect.objectContaining({ state: "completed", harness: expect.objectContaining({ revision: 2 }), result: { status: "completed", text: "fixed loop result" } }),
       ]);
       expect(childLedger.snapshot().tasks).toEqual([expect.objectContaining({ state: "completed" })]);
       expect(parentLease.revision).toBe(1);
       expect(harnesses.inspect().instances.find(item => item.generationId === parentLease.generationId)?.users).toBe(1);
-      expect(harnesses.inspect().instances.find(item => item.state === "current")?.users).toBe(0);
+      expect(harnesses.inspect().instances.find(item => item.state === "current")?.users).toBe(1);
       expect(runtime.subagents.activeCount).toBe(0);
     } finally { await parentScope.dispose(); await parentLease.release(); }
     // Exercise the production adapter too: a normal stop must not reject its IPC-facing promise.
@@ -227,16 +224,16 @@ it("executes the default Loop from its fixed closure with Harness-owned policies
       }) });
       ctx.provide('actspace.host-readable-files', { add() {}, has: () => false, remove() {} });
     }`);
-    const alternative = await publishPluginArtifact({ sourceRoot, artifactRoot: join(directory, "harness-artifacts"), files: ["loop.js"], plugin: { ...manifest, pluginId: pluginId("alternative-loop"), behaviors: [{ ...behavior, module: "./loop.js" }], contributions: { services: [...behavior.provides ?? []], events: [], contributions: [] }, codecs: [] } });
+    const alternative = await publishPluginArtifact({ sourceRoot, artifactRoot: join(directory, "harness", "artifacts"), files: ["loop.js"], plugin: { ...manifest, pluginId: pluginId("alternative-loop"), behaviors: [{ ...behavior, module: "./loop.js" }], contributions: { services: [...behavior.provides ?? []], events: [], contributions: [] }, codecs: [] } });
     const oldParent = await harnesses.acquire("main");
     try {
-      const candidate = await harnesses.prepare({ harnessId: "main", expectedRevision: current.revision, baseExecutionDigest: current.executionDigest, artifactIds: [alternative.artifactId], patch: { id: "alternative", provenance: "test", operations: [{ id: "replace-loop", kind: "replace", target: "agent-factory", artifactId: alternative.artifactId, manifestEntryId: "agent-factory" }] } });
-      await harnesses.activate("alternative-loop", candidate.candidateId);
+      const applied = await harnesses.applyInPlace({ commit: "test", hostDigest: "test", bundles: { alternative: alternative.artifactId }, hostEntries: [], harnessPatch: { id: "alternative", provenance: "test", operations: [{ id: "alternative#1", kind: "replace", target: "agent-factory", artifactId: alternative.artifactId, manifestEntryId: "agent-factory" }] } }, { edit: "alternative-loop" });
+      expect(applied.ok).toBe(true);
       await app.submit("conversation", "alternative", "Continue existing history"); await app.waitForIdle("conversation");
       expect(failures).toEqual([]);
       expect((await app.snapshot("conversation")).runs.at(-1)).toMatchObject({ harness: { revision: 3 }, result: { implementation: "alternative", priorEvents: expect.any(Number) } });
       const child = await runtime.subagents.spawn({ sessionId: "conversation", callId: "alternative-child", scope: oldParent.scope, description: "parent loop", prompt: "Run parent Loop", preset: "explore", background: false, parentToolNames: [], registeredToolNames: [], signal: new AbortController().signal });
-      expect(child).toMatchObject({ ok: true, text: expect.stringContaining("fixed loop result") });
+      expect(child).toMatchObject({ ok: true, text: expect.stringContaining("alternative child") });
       expect(oldParent.revision).toBe(2);
     } finally { await oldParent.release(); }
 
@@ -255,13 +252,24 @@ it("derives the main Agent form from the catalog entries that declare tools", ()
   expect(members.get("actspace.filesystem-read")).toMatchObject({ version: 2, required: true, toolNames: ["read_file", "list_directory", "present"] });
   expect(members.get("actspace.browser-tools")?.required).toBe(false);
   expect(members.get("actspace.subagent-codex")).toMatchObject({ version: 1, required: false, toolNames: ["agent_codex"] });
-  expect(members.get("actspace.plugin-manager")).toMatchObject({ required: true, toolNames: ["plugin_manager", "harness_inspect"] });
+  expect(members.get("actspace.plugin-manager")).toMatchObject({ required: true, toolNames: ["harness_inspect", "plugin_edit_start", "plugin_edit_submit", "plugin_edit_discard"] });
   expect(MAIN_AGENT_FORM.members.every(member => !member.id.startsWith("actspace.context"))).toBe(true);
 });
 
 it("keeps Host compatibility modules in the persisted artifact canonical order", async () => {
-  const modules = await defaultHarnessSharedModules();
+  const modules = await defaultHarnessSharedModules(runtimeInstallation().resolveModule);
   expect(modules.map(module => module.specifier)).toEqual(modules.map(module => module.specifier).sort((a, b) => a.localeCompare(b)));
+});
+
+it("shares every module the kernel artifact declares through the Host's generated list", () => {
+  for (const specifier of DEFAULT_HARNESS_HOST_MODULES) expect(SHARED_MODULE_SPECIFIERS, specifier).toContain(specifier);
+});
+
+it("resolves every module in the Host's shared list to an existing file", async () => {
+  // hostSharedModules reads and hashes each resolved file, so a missing one rejects here.
+  const modules = await hostSharedModules(runtimeInstallation().resolveModule);
+  expect(modules.map(module => module.specifier)).toEqual([...SHARED_MODULE_SPECIFIERS].sort((a, b) => a.localeCompare(b)));
+  for (const module of modules) expect(module.url.startsWith("file:"), module.specifier).toBe(true);
 });
 
 it("registers the sandbox manager and both backends as replaceable Harness entries", () => {
@@ -275,7 +283,7 @@ it("publishes every tool plugin as its own artifact so a patch replaces one plug
   const { prepareDefaultHarnessArtifact, DEFAULT_HARNESS_SHARED_SERVICES } = await import("./default-harness.js");
   const artifactRoot = await mkdtemp(join(tmpdir(), "actspace-tool-artifacts-"));
   try {
-    const request = await prepareDefaultHarnessArtifact({ artifactRoot, hostCapabilities: ["process"] });
+    const request = await prepareDefaultHarnessArtifact({ artifactRoot, sourceRoot: runtimeInstallation().defaultHarnessRoot, resolveModule: runtimeInstallation().resolveModule, hostCapabilities: ["process"] });
     const toolPlugins = harnessToolPluginEntries();
     expect(toolPlugins.map(entry => entry.id)).toEqual(["filesystem-read", "filesystem-search", "filesystem-write", "web-tools", "deep-search", "image-generation", "shell-tools", "image-inspection", "document", "todo-tools", "browser-tools", "background-tasks", "subagent-tools", "subagent-codex", "subagent-claude-code", "plugin-manager"]);
     expect(request.artifacts.size).toBe(toolPlugins.length + 1);
@@ -306,7 +314,7 @@ it("publishes every tool plugin as its own artifact so a patch replaces one plug
     expect(replaced).toMatchObject({ pluginId: "actspace.filesystem-read", pluginVersion: "2.0.1", artifactId: alternative.artifactId, module: "./plugin.js" });
     expect(patched.entries.filter(row => row.entryId !== "filesystem-read").map(row => row.artifactId)).toEqual(request.composition.entries.filter(row => row.entryId !== "filesystem-read").map(row => row.artifactId));
     expect(patched.entries.some(row => row.artifactId === request.artifacts.get(pluginId("actspace.filesystem-read"))!.artifactId)).toBe(false);
-    const host = { capabilities: ["process"], services: DEFAULT_HARNESS_SHARED_SERVICES.map(id => ({ id, version: 1 })), events: [], sharedModules: await defaultHarnessSharedModules(), codecArtifacts: [] };
+    const host = { capabilities: ["process"], services: DEFAULT_HARNESS_SHARED_SERVICES.map(id => ({ id, version: 1 })), events: [], sharedModules: await defaultHarnessSharedModules(runtimeInstallation().resolveModule), codecArtifacts: [] };
     expect(checkHarnessCompatibility(patched, [...request.artifacts.values(), alternative], host)).toEqual([]);
     expect(patched.digest).not.toBe(request.composition.digest);
   } finally { await rm(artifactRoot, { recursive: true, force: true }); }
@@ -324,6 +332,20 @@ it("keeps kernel service implementations out of the tool plugin artifacts", asyn
   }
   // 这里失败时：把服务定义放进只对实现做类型引用的模块（各包的 `service-keys.ts`），并在定义所属的包的 package.json 里写 `"sideEffects": false`。
   expect(carried).toEqual([]);
+});
+
+it("recognizes shared error types by shape in every built artifact, never by class identity", async () => {
+  // 每份产物（内核、每个工具插件）都打包了一份自己的错误类。读文件工具里抛出的权限拒绝错误，
+  // 在内核里用 instanceof 判断会失败，退化成通用的"执行失败"。所以产物里不能出现对这些类的 instanceof。
+  const root = fileURLToPath(new URL("../../dist/default-harness/", import.meta.url));
+  const files = [...(await readdir(root)).filter(name => name.endsWith(".js")), ...harnessToolPluginEntries().map(entry => join("plugins", entry.id, "plugin.js"))];
+  expect(files.length).toBeGreaterThan(1);
+  const found: string[] = [];
+  for (const file of files) {
+    const source = await readFile(join(root, file), "utf8");
+    for (const match of source.matchAll(/instanceof (ToolRuntimeError|LlmRuntimeError|ProviderProxyError|SessionError|AgentRuntimeError)\d*\b/g)) found.push(`${file}: ${match[1]}`);
+  }
+  expect(found).toEqual([]);
 });
 
 it("keeps the service contract's owner table in step with the tool plugin manifests", () => {
@@ -345,7 +367,7 @@ it("puts the Host's plugin settings over each manifest's config defaults", async
   const { prepareDefaultHarnessArtifact } = await import("./default-harness.js");
   const artifactRoot = await mkdtemp(join(tmpdir(), "actspace-entry-config-"));
   try {
-    const request = await prepareDefaultHarnessArtifact({ artifactRoot, hostCapabilities: ["process"], entryConfig: { "subagent-codex": { sandbox: "read-only" } } });
+    const request = await prepareDefaultHarnessArtifact({ artifactRoot, sourceRoot: runtimeInstallation().defaultHarnessRoot, resolveModule: runtimeInstallation().resolveModule, hostCapabilities: ["process"], entryConfig: { "subagent-codex": { sandbox: "read-only" } } });
     const config = (id: string) => request.composition.entries.find(entry => entry.entryId === id)?.config;
     expect(config("subagent-codex")).toEqual({ approvalPolicy: "never", sandbox: "read-only" });
     expect(config("subagent-claude-code")).toEqual({ permissionMode: "dontAsk" });

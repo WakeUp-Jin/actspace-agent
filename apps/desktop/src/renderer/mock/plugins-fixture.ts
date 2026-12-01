@@ -1,4 +1,4 @@
-import type { PluginListItem, PythonRuntimeStatus, SettingsV4Snapshot } from "@actspace/shared";
+import type { PluginBundleItem, PluginBundlesState, PluginListItem, PluginSetBundleEnabledInput, PluginSetBundleEnabledResult, PythonRuntimeStatus, SettingsV4Snapshot } from "@actspace/shared";
 
 type Row = readonly [id: string, title: string, description: string, directory: string];
 
@@ -87,6 +87,55 @@ function mockPluginSettings(id: string, settings: SettingsV4Snapshot["settings"]
 export function mockPythonRuntimeStatus(): PythonRuntimeStatus {
   return {
     runtime: { version: "3.12.16", root: "/Applications/ActSpace.app/Contents/Resources/app/runtime/python", corePackages: ["openpyxl", "xlsxwriter", "python-docx", "python-pptx", "lxml", "pillow", "pypdf", "pdfplumber", "pypdfium2"] },
-    extension: { packages: ["numpy", "pandas", "markitdown"], state: "missing", localWheelsDirectory: "/Users/me/Library/Application Support/ActSpace/runtime/python-ext/wheels" },
+    extension: { packages: ["numpy", "pandas", "markitdown"], state: "missing", localWheelsDirectory: "/Users/me/.actspace/runtime/python-ext/wheels" },
+  };
+}
+
+/** 自写插件包的假数据：三个包（一个替换内置、一个加载失败）、一条回退记录、一个等待重启。 */
+export function createMockBundles(): { get(settings: SettingsV4Snapshot["settings"]): PluginBundlesState; setEnabled(input: PluginSetBundleEnabledInput): PluginSetBundleEnabledResult } {
+  const bundles: PluginBundleItem[] = [
+    {
+      name: "weather-tool", enabled: true, status: "running", effective: "next-step",
+      plugins: [{ id: "weather-tool", side: "harness", folder: "weather", state: "运行中", effective: "next-step", tools: ["weather_lookup"] }],
+    },
+    {
+      name: "read-file-logging", enabled: true, status: "running", effective: "idle",
+      plugins: [{ id: "filesystem-read", side: "harness", folder: "read-file", state: "运行中", effective: "idle", tools: ["read_file"] }],
+    },
+    {
+      name: "side-chat-tweak", enabled: true, status: "failed", effective: "restart",
+      failure: { message: "TypeError: host.sessions.create is not a function", stack: "    at create (plugins/side-chat/service.ts:58:30)\n    at apply (plugins/side-chat/service.ts:21:5)" },
+      plugins: [{ id: "side-chat", side: "host", folder: "side-chat", state: "加载失败", effective: "restart", tools: [] }],
+    },
+  ];
+  const state = (customDisabled: boolean): PluginBundlesState => ({
+    hostRunning: true,
+    level: "approved",
+    bundles: bundles.map((bundle) => ({ ...bundle, plugins: bundle.plugins.map((plugin) => ({ ...plugin })) })),
+    builtinMarks: [{ id: "filesystem-read", replacedBy: "read-file-logging" }, { id: "auto-review", disabledBy: "weather-tool" }],
+    fallback: {
+      at: "2026-11-29T01:20:00.000Z", scope: "bundle", bundle: "side-chat-tweak", commit: "a41c9e0",
+      failure: { message: "TypeError: host.sessions.create is not a function", stack: "    at create (plugins/side-chat/service.ts:58:30)\n    at apply (plugins/side-chat/service.ts:21:5)", pluginId: "side-chat" },
+    },
+    // 记录指的是 bundle 级别的回退：包这次确实没加载才显示；approved 级别的回退看 fallbackEdit。
+    fallbackEdit: null,
+    pendingRestart: { edit: "side-chat-tweak", commit: "b7d02e1" },
+    pendingIdle: null,
+    customDisabled,
+    customDisabledAtStart: false,
+  });
+  return {
+    get: (settings) => state(settings.tools.customPluginsDisabled === true),
+    setEnabled: ({ bundle, enabled }) => {
+      const target = bundles.find((item) => item.name === bundle);
+      if (!target) return { application: "check-failed", failures: [{ message: `没有插件包 ${bundle}。` }], nextStep: "刷新后再试。" };
+      // 加载失败的包再启用还是会失败：显示 Host 给的原因和判断。
+      if (enabled && target.status === "failed") {
+        return { application: "load-failed", failures: [{ message: "TypeError: host.sessions.create is not a function", judgement: "这个包调用了 Host 没有的接口" }], nextStep: "让 Agent 修复后再启用。" };
+      }
+      target.enabled = enabled;
+      target.status = enabled ? "running" : "disabled";
+      return { application: "applied", effective: target.effective ?? "next-step", nextStep: "" };
+    },
   };
 }

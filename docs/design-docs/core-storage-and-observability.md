@@ -6,45 +6,27 @@ Runtime 公共契约见 [`agent-plugin-runtime/`](agent-plugin-runtime/README.md
 
 整体结构及读写流程见[数据存储结构与职责](core-data-storage-design.md)；模块 API、默认预算与已知限制见该文第 11–14 节。本文维护物理布局、Host 配置和观测边界。
 
-## 数据根目录
+## 目录位置
 
-Desktop 与 CLI 使用同一个平台默认 `dataRoot`，目录名固定为大小写敏感的 `ActSpace`；Host 仍可通过显式 `--data-dir` 或 `ACTSPACE_DATA_DIR` 覆盖。Electron 的 `userData` 被设置为同一 canonical root，因此两端共享 Session、artifact 和运行时数据。
+ActSpace 的数据分在两个目录：**主目录**（默认 `~/.actspace/`，所有平台相同，用 `ACTSPACE_HOME` 或命令行 `--data-dir` 覆盖）放全部产品数据，桌面端、命令行、本机 Host 共用；**桌面端目录**（Electron 的 `userData`，macOS 是 `~/Library/Application Support/ActSpace/`，用 `ACTSPACE_DESKTOP_DATA_DIR` 覆盖）只放这台电脑上桌面外壳自己的东西。哪样东西放哪、规则文件和 skill 怎么找、开发版怎么隔离，只在[目录布局设计](core-directory-layout.md)里写一遍，本文不重复目录表。旧变量 `ACTSPACE_DATA_DIR`、`ACTSPACE_HARNESS_HOME` 不再支持，设置了会报错。
 
-默认路径：
-
-```text
-macOS:   ~/Library/Application Support/ActSpace
-Linux:   $XDG_DATA_HOME/ActSpace，未设置时 ~/.local/share/ActSpace
-Windows: %APPDATA%/ActSpace
-```
-
-Desktop 以这个 canonical root 作为 Electron `userData`，并解析以下根目录：
-
-```text
-<dataRoot>/
-├── sessions-v2/
-├── artifacts-v2/
-├── tmp/
-├── settings.json
-├── secrets.json
-└── ...其他 Desktop registry / preference 文件
-```
+本文里的 `<dataRoot>` 指一个 Runtime 持久化用的根目录：桌面端和命令行传的是主目录，远程 Host 传的是它配置里的 `dataRoot`。Runtime 写的子目录有 `sessions/`、`artifacts/`、`cache/`、`tmp/` 和 `harness/`（自写插件的仓库、批准记录、构建产物、统计）；设置、密钥、工作区列表和主 Agent 提示词文件也在主目录。
 
 日志根目录分两种情况：
 
 - 在仓库开发态启动时写入仓库 `logs/`；
-- 安装态或无法定位仓库时写入 `<dataRoot>/logs/`。
+- 安装态或无法定位仓库时写入桌面端目录的 `logs/`，`desktop-v2.log` 超过 5 MB 时滚动成 `desktop-v2.log.1`。
 
-用户 workspace 与 `dataRoot` 是不同概念。`ACTSPACE_WORKSPACE_ROOT`、识别到的仓库根或 Host 默认目录决定文件工具 workspace；不得把 `userData` 当作代码 workspace。
+用户 workspace 与 `dataRoot` 是不同概念。`ACTSPACE_WORKSPACE_ROOT`、识别到的仓库根或 Host 默认目录决定文件工具 workspace；不得把主目录或桌面端目录当作代码 workspace。
 
 ## 存储接口与当前 JSONL 实现
 
-Session 业务依赖 `@actspace/session-storage` 的 provider/handle 契约；创建、读写、列表、恢复、fork 和投影缓存经同一后端。JSONL 的目录、writer lease、fsync 和物理修复归 `@actspace/session-persistence-jsonl`。独立内存实现验证契约可替换；SQLite/MySQL 作为 Session 事实存储后端尚未实现。当前 `runtime-v2/usage-read-model.sqlite` 仅为 Usage/历史查询派生索引，通过 Provider 的有界事件读取同步，不能据此推导为已支持 SQLite Session 后端；详见[数据存储结构与职责](core-data-storage-design.md)第 15 节。详见[存储规范](agent-plugin-runtime/agent-spec-session-core-persistence-separation.md)。
+Session 业务依赖 `@actspace/session-storage` 的 provider/handle 契约；创建、读写、列表、恢复、fork 和投影缓存经同一后端。JSONL 的目录、writer lease、fsync 和物理修复归 `@actspace/session-persistence-jsonl`。独立内存实现验证契约可替换；SQLite/MySQL 作为 Session 事实存储后端尚未实现。当前 `<dataRoot>/cache/usage-read-model.sqlite` 仅为 Usage/历史查询派生索引，通过 Provider 的有界事件读取同步，不能据此推导为已支持 SQLite Session 后端；详见[数据存储结构与职责](core-data-storage-design.md)第 15 节。详见[存储规范](agent-plugin-runtime/agent-spec-session-core-persistence-separation.md)。
 
 下列是默认 JSONL 后端的物理布局，不是所有后端必须使用的公共格式：
 
 ```text
-<dataRoot>/sessions-v2/<sessionId>/
+<dataRoot>/sessions/<sessionId>/
 ├── journal.jsonl
 ├── artifacts/
 ├── recovery/
@@ -70,9 +52,7 @@ context-state.json
 traces/<agentRunId>.jsonl
 ```
 
-旧 `~/.actspace/`、`~/Library/Application Support/actspace/` 等 lowercase data root 不会被新默认路径自动混合读取、删除或迁移；在大小写不敏感文件系统上，lowercase 与 `ActSpace` 可能是同一目录。需要保留的数据通过显式 `--data-dir` 访问，迁移应由单独的、可审核流程完成。
-
-旧 `<dataRoot>/sessions/` 原位保留，只用于用户历史数据和迁移取证；v2 不自动导入、恢复或删除。
+新布局不读旧位置，也没有迁移代码：旧版本留在 `~/Library/Application Support/ActSpace/` 里的 `sessions-v2/`、`artifacts-v2/` 等不会被读取、移动或删除。需要保留的数据由用户手动复制到主目录里对应的新名字下，见[目录布局设计](core-directory-layout.md)第 11 节。
 
 ## Journal、Surface 与 Projection
 
@@ -114,8 +94,8 @@ Usage 和成本来自 Session Journal 的 request / assistant terminal usage fac
 Artifact 的语义所有权属于 Session / Tool call，但当前 Desktop 与 persistent CLI 的 concrete store 使用：
 
 ```text
-<dataRoot>/artifacts-v2/<artifactId>
-<dataRoot>/artifacts-v2/<artifactId>.json
+<dataRoot>/artifacts/<artifactId>
+<dataRoot>/artifacts/<artifactId>.json
 ```
 
 元数据记录 `sessionId`、`callId`、`pluginId`、`toolId`、MIME、大小与 SHA-256。Desktop 与 Node store 在返回引用前 fsync 正文、元数据及目录；日志中的引用不等于正文已经包含在 JSONL 导出中。读取时必须：
@@ -146,7 +126,7 @@ Desktop fork 会将该前缀实际引用的附件与工具制品复制为子会�
 ## 设置与凭据
 
 - `settings.json`：main-owned 非敏感设置。P0 后物理写入 `version: 4` 逻辑 namespace，包括 provider/connection、模型选择、Prompt 路径、工具开关和快捷键；v1/v2/v3 只作为迁移输入并保留备份，具体结构见 `packages/util/shared/src/settings.ts` 的 `SettingsV4`；
-- `secrets.json` v2：main-only 明文凭据，文件权限收紧为 `0600`；
+- `secrets.json` v2：main-only 明文凭据，文件权限收紧为 `0600`，位于主目录；工具沙箱和评估沙箱的拒读名单包含它（路径由沙箱端口按 `dataRoot` 算出），见[沙箱设计](execution-safety/agent-沙箱设计.md)；
 - renderer 只接收 `hasApiKey`、连接状态、模型目录和脱敏错误；
 - Desktop provider key 不从仓库 `.env` 读取；CLI 才读取启动进程显式提供的环境变量。
 
@@ -173,18 +153,19 @@ Main 侧实现位于 `apps/desktop/src/main/settings/`。`settings-service.ts` �
 
 - `settings.json` 仍是单个物理文件，但内部按 `general`、`models`、`tools`、`media`、`skills`、`subagents` 和 `activity.usage` 划分逻辑 namespace；不因为页面分组而拆出多个配置文件。
 - `models` 的 `connections`、`definitions` 和 `installed` 使用稳定 ID，任务默认只保存稳定的 `modelKey` / binding 引用，不通过展示名称关联。
-- `general.personalization` 保存 `displayName` 和 `responseStyle`；System Prompt 正文继续保存在 `<dataRoot>/prompts/main-agent.md`，身份偏好不能覆盖系统约束、项目指令或安全策略。
+- `general.personalization` 保存 `displayName` 和 `responseStyle`；System Prompt 正文继续保存在 `<dataRoot>/prompts/main-agent.md`（`agent.systemPromptPath` 每次加载按当前主目录重算，不用文件里存的旧值），身份偏好不能覆盖系统约束、项目指令或安全策略。
 - 主题、字体、字号等首屏 Client UI 偏好第一阶段继续保存在 renderer `localStorage`，不进入 Runtime 设置 namespace。
 - `activity.usage` 只保存 Usage 页面筛选和展示偏好，例如时间范围、状态、模型筛选、明细开关和当前 Tab；Token、成本、请求状态和运行轨迹 仍以 Session Journal 为事实来源。
-- 当前 `runtime-v2/usage-read-model.sqlite` 是可删除、可重建的查询缓存。查询时检查来源水位并按游标追赶；实时事件不强制更新 SQLite，它不参与 Agent 执行或恢复。
+- 当前 `cache/usage-read-model.sqlite` 是可删除、可重建的查询缓存，放在主目录的 `cache/` 下。查询时检查来源水位并按游标追赶；实时事件不强制更新 SQLite，它不参与 Agent 执行或恢复。
 - Renderer 通过 typed IPC 提交 namespace partial patch；Main 校验、合并并原子写入。第一阶段只需要 root revision 和现有 mutation queue，namespace revision、外部编辑热加载和插件自定义 schema 暂缓到确有多写入方需求时再引入。
-- 设置属于 `<dataRoot>` 全局作用域，不跟随 workspace root；未来若需要项目级设置，另行定义显式 scope 和迁移规则。
+- 设置属于主目录（`<dataRoot>`）全局作用域，不跟随 workspace root；未来若需要项目级设置，另行定义显式 scope 和迁移规则。
 
 ## 日志
 
 - `pnpm dev:log` 写 `logs/dev-*.log` 并更新 `logs/latest-dev.log`；
-- 安装态 main 日志写 `<userData>/logs/main-startup.log`；
-- 本地更新 helper 写 `<userData>/tmp/local-update/status.json` 与 `update.log`；
+- 安装态 main 日志写桌面端目录的 `logs/desktop-v2.log`，启动时超过 5 MB 就滚动成 `.log.1`，最多占两份；
+- 每个会话的命令日志跟着会话走，在 `sessions/<id>/bash-log/`；
+- 本地更新 helper 写桌面端目录的 `tmp/local-update/status.json` 与 `update.log`；
 - 日志、Session、Projection 和诊断都不得包含 provider key、Authorization、Cookie、长 Base64 或未经脱敏的外部错误正文。
 
 日志是排障证据，不是 Session 恢复事实。清理日志不得改变 Session；清理 Journal、artifact 或凭据属于不同的数据操作，必须分别授权。
@@ -196,7 +177,7 @@ Main 侧实现位于 `apps/desktop/src/main/settings/`。`settings-service.ts` �
 - `packages/session/session-persistence-jsonl/src/writer-lease.ts`：单 writer lease；
 - `packages/core/runtime/src/session/session-controller.ts`：Host-facing Session 操作；
 - `packages/core/runtime/src/projection/durable-session.ts`：durable snapshot；
-- `apps/desktop/src/main/app-paths.ts`：Desktop data / log / tmp root；
+- `apps/desktop/src/main/app-paths.ts`：Desktop 主目录 / 桌面端目录 / 日志 / tmp 根；
 - `packages/core/runtime/src/projection/durable-session.ts`：Host durable facts、Surface、工具和 request context 派生；`packages/client/client/src/sessions/`：Client Chat、Trajectory、Tool Card 与 usage selectors；
 - `apps/desktop/src/main/runtime-v2/artifact-store.ts`：Desktop artifact integrity 与 owner 校验。
 

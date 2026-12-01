@@ -46,7 +46,7 @@ test('Context canonical usage crosses batches, survives restart, ignores global 
   // Global Usage may be empty/reset; Context owns independent canonical totals.
   await f.send({type:'sync',sources:[],replaceSessionIds:[]});
   assert.deepEqual((await f.send({type:'context-query',sessionId:'s'})).stats,result.stats);
-  const db=new DatabaseSync(join(f.root,'runtime-v2/usage-read-model.sqlite'),{readOnly:true});
+  const db=new DatabaseSync(join(f.root,'cache/usage-read-model.sqlite'),{readOnly:true});
   try { for(const table of ['context_request','context_manifest_entry','context_estimate_state','context_usage_projection_events','context_usage_row']) assert(!JSON.stringify(db.prepare(`SELECT * FROM ${table}`).all()).includes('NEVER_INDEX_THIS'),table); } finally { db.close(); }
 });
 test('Context rebuild retains published data until the replacement build is final',async t=>{
@@ -67,7 +67,7 @@ test('history windows are bounded while counts cover all history and recent mani
   for(let i=0;i<all.length;i+=128)await f.send({type:'context-journal',source,events:all.slice(i,i+128),cursor:String(i+128),first:i===0,final:i+128>=all.length,reset:true});
   const result=await f.send({type:'context-query',sessionId:'s'});
   assert.equal(result.trend.length,500);assert.equal(result.events.length,200);assert.equal(result.limits.trend.total,510);assert.equal(result.limits.events.total,510);assert.equal(result.limits.trend.truncated,true);
-  const db=new DatabaseSync(join(f.root,'runtime-v2/usage-read-model.sqlite'),{readOnly:true});
+  const db=new DatabaseSync(join(f.root,'cache/usage-read-model.sqlite'),{readOnly:true});
   try { assert.equal(db.prepare('SELECT count(DISTINCT request_id) AS n FROM context_manifest_entry').get().n,2); } finally { db.close(); }
 });
 test('panel conditional reads, generation guards, pagination and UTF8 text pages stay independent of history',async()=>{

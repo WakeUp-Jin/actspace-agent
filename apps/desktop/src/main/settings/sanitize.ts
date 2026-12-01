@@ -1,6 +1,5 @@
 /** settings 字段的 sanitize / normalize：把磁盘上读到的未知值收敛成合法值，不合法时回落到 fallback 或抛 ProviderSettingsError。不含 custom connection。 */
 import { DEFAULT_SPEECH_SETTINGS, isSpeechModel, type SpeechSettings } from "@actspace/shared";
-import { dirname, isAbsolute, join } from "node:path";
 import {
   DEEPSEEK_FLASH_KEY,
   DEFAULT_QUICK_OPEN_ACCELERATOR,
@@ -319,7 +318,8 @@ export function sanitizeAgentV2(input: unknown, fallback: AgentSettingsV2): Agen
   const temperature = value.temperature;
   const maxTokens = value.maxTokens;
   return {
-    systemPromptPath: sanitizeSystemPromptPath(value.systemPromptPath, fallback.systemPromptPath),
+    // 系统提示词路径每次加载按当前主目录重算，不使用文件里存的值（设计第 7 节）。
+    systemPromptPath: fallback.systemPromptPath,
     temperature: typeof temperature === "number" && Number.isFinite(temperature) && temperature >= 0 && temperature <= 2
       ? temperature : temperature === null ? null : fallback.temperature,
     maxTokens: typeof maxTokens === "number" && Number.isFinite(maxTokens) && maxTokens >= 1
@@ -364,13 +364,6 @@ export function redactProxyUrl(value: string | null): string | null {
   } catch {
     return null;
   }
-}
-
-export function sanitizeSystemPromptPath(value: unknown, fallback: string): string {
-  if (typeof value !== "string") return fallback;
-  const trimmed = value.trim();
-  if (!trimmed) return fallback;
-  return isAbsolute(trimmed) ? trimmed : join(dirname(fallback), trimmed);
 }
 
 export function sanitizeSpeechSettings(value: unknown): SpeechSettings {

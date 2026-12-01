@@ -71,8 +71,8 @@ async function serve(previous) {
   };
   process.once("SIGTERM", () => void stop()); process.once("SIGINT", () => void stop());
   try {
-    const workspace = join(root, "workspace"), remoteWorkspace = join(root, "remote-workspace"), desktopData = join(root, "desktop-data");
-    for (const path of [workspace, remoteWorkspace, desktopData]) await mkdir(path, { recursive: true });
+    const workspace = join(root, "workspace"), remoteWorkspace = join(root, "remote-workspace"), desktopData = join(root, "desktop-data"), home = join(root, "home");
+    for (const path of [workspace, remoteWorkspace, desktopData, home]) await mkdir(path, { recursive: true });
     const logPath = join(root, "provider-requests.jsonl");
     const priorRequests = previous ? (await readFile(logPath, "utf8").catch(error => { if (error.code === "ENOENT") return ""; throw error; })).trim().split("\n").filter(Boolean).map(line => JSON.parse(line)) : [];
     provider = await startAgentProvider({ logPath, port: previous ? Number(new URL(previous.providerUrl).port) : 0, initialRequestId: Math.max(0, ...priorRequests.map(item => item.id)) });
@@ -80,8 +80,8 @@ async function serve(previous) {
     const { build } = createRequire(join(repo, "apps/desktop/package.json"))("esbuild");
     const seed = join(root, "seed-settings.cjs");
     await build({ entryPoints: [join(repo, "scripts/acceptance/agent-refactor/seed-settings.ts")], outfile: seed, bundle: true, platform: "node", format: "cjs", logLevel: "silent" });
-    await createRequire(pathToFileURL(seed))(seed).seedSettings(desktopData, provider.baseUrl);
-    const skill = join(desktopData, "skills", "acceptance-fixture"); await mkdir(skill, { recursive: true });
+    await createRequire(pathToFileURL(seed))(seed).seedSettings(home, provider.baseUrl);
+    const skill = join(home, "skills", "acceptance-fixture"); await mkdir(skill, { recursive: true });
     await writeFile(join(skill, "SKILL.md"), "---\nname: acceptance-fixture\ndescription: ACTSPACE_FIXTURE_SKILL isolated acceptance marker\n---\nInclude ACTSPACE_FIXTURE_SKILL_BODY in the response when this skill is selected.\n");
     const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAQklEQVR4nGP4ulMXK5LruYQVkaqeYdSCUQuGgAXUMgiX+lELRi0YChZQyyBc6kctGLVgKFhALYNwqR+1YNSCIWABAHOvrluV+BNZAAAAAElFTkSuQmCC", "base64");
     await writeFile(join(root, "valid.png"), png); const large = await open(join(root, "oversized.png"), "w"); await large.write(png); await large.truncate(21 * 1024 * 1024); await large.close();
@@ -128,8 +128,8 @@ async function serve(previous) {
       } catch { res.writeHead(400); res.end(JSON.stringify({ error: "Unknown control action" })); }
     });
     control.listen(previous?.controlPort ?? 0, "127.0.0.1"); await once(control, "listening");
-    const desktopCommand = `ACTSPACE_DATA_DIR=${quote(desktopData)} ACTSPACE_WORKSPACE_ROOT=${quote(workspace)} NODE_EXTRA_CA_CERTS=${quote(cert)} pnpm dev:log`;
-    state = { instanceId, pid: process.pid, hostPid: host.pid, root, workspace, remoteWorkspace, desktopData, providerUrl: provider.baseUrl, hostPort, wssUrl: `wss://127.0.0.1:${proxy.address().port}/rpc`, controlPort: control.address().port, cert, desktopCommand, pairCommand: `node apps/cli/dist/cli.js host pair --config ${quote(hostConfig)}` };
+    const desktopCommand = `ACTSPACE_HOME=${quote(home)} ACTSPACE_DESKTOP_DATA_DIR=${quote(desktopData)} ACTSPACE_WORKSPACE_ROOT=${quote(workspace)} NODE_EXTRA_CA_CERTS=${quote(cert)} pnpm dev:log`;
+    state = { instanceId, pid: process.pid, hostPid: host.pid, root, workspace, remoteWorkspace, home, desktopData, providerUrl: provider.baseUrl, hostPort, wssUrl: `wss://127.0.0.1:${proxy.address().port}/rpc`, controlPort: control.address().port, cert, desktopCommand, pairCommand: `node apps/cli/dist/cli.js host pair --config ${quote(hostConfig)}` };
     await writeFile(join(root, "start-desktop.sh"), `#!/bin/sh\ncd ${quote(repo)}\n${desktopCommand}\n`, { mode: 0o700 });
     await json(statePath, state);
   } catch (error) { await stop(); throw error; }

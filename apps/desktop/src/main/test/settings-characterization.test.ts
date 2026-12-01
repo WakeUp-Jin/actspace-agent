@@ -384,12 +384,12 @@ describe("rollback when settings.json fails after secrets.json was written", () 
     await expect(service.updateProviderConnection({ provider: "kimi", apiKey: "kimi-extra-key" })).rejects.toMatchObject({ code: "write_failed" });
     const after = await readTree(root);
     // 现有行为：原来没有 secrets.json，恢复后多出一份空的；settings.json 按内存重新序列化。
-    // 样本是四层模型之前的 v4，加载时已经迁移重写过一次，相对 systemPromptPath 在 before 里就成了绝对路径。
+    // 样本是四层模型之前的 v4，加载时已经迁移重写过一次；文件里存的 systemPromptPath 不被使用，在 before 里就成了当前主目录下的路径。
     expect(after["secrets.json"]).toEqual({ version: 2, providerCredentials: {} });
     expect(after["secrets.json mode"]).toBe("600");
     expect(after["settings.json"]).toEqual(normalized(service.getV4().settings, root));
-    expect((before["settings.json"] as { general: { agentInstructions: unknown } }).general.agentInstructions).toEqual({ systemPromptPath: "<root>/prompts/v4-agent.md" });
-    expect((after["settings.json"] as { general: { agentInstructions: unknown } }).general.agentInstructions).toEqual({ systemPromptPath: "<root>/prompts/v4-agent.md" });
+    expect((before["settings.json"] as { general: { agentInstructions: unknown } }).general.agentInstructions).toEqual({ systemPromptPath: "<root>/prompts/main-agent.md" });
+    expect((after["settings.json"] as { general: { agentInstructions: unknown } }).general.agentInstructions).toEqual({ systemPromptPath: "<root>/prompts/main-agent.md" });
   });
 
   it("stops restoring secrets.json when restoring settings.json also fails (best effort)", async () => {
@@ -640,22 +640,35 @@ describe("secrets file mode", () => {
 });
 
 describe("agent system prompt file", () => {
-  it("keeps an existing prompt file untouched on load and returns it on read", async () => {
-    const root = await makeRoot({ "settings.json": "v4.json" });
-    await mkdir(join(root, "prompts"), { recursive: true });
-    await writeFile(join(root, "prompts", "v4-agent.md"), "existing prompt", "utf8");
+  it("recomputes the system prompt path from the current home instead of using the stored value", async () => {
+    const stored = JSON.parse(await readFile(join(FIXTURES, "v4.json"), "utf8")) as { general: { agentInstructions: { systemPromptPath: string } } };
+    stored.general.agentInstructions.systemPromptPath = "/some/other/home/prompts/main-agent.md";
+    const root = await makeRoot();
+    await writeFile(join(root, "settings.json"), JSON.stringify(stored), "utf8");
     const service = new SettingsService({ dataRoot: root, crypto: fixtureCrypto });
     await service.load();
 
-    expect(await readFile(join(root, "prompts", "v4-agent.md"), "utf8")).toBe("existing prompt");
-    expect(await service.readAgentSystemPrompt()).toEqual({ path: join(root, "prompts", "v4-agent.md"), content: "existing prompt" });
+    expect(service.get().agent.systemPromptPath).toBe(join(root, "prompts", "main-agent.md"));
+    expect(service.getV4().settings.general.agentInstructions.systemPromptPath).toBe(join(root, "prompts", "main-agent.md"));
+    expect((await service.readAgentSystemPrompt()).path).toBe(join(root, "prompts", "main-agent.md"));
+  });
+
+  it("keeps an existing prompt file untouched on load and returns it on read", async () => {
+    const root = await makeRoot({ "settings.json": "v4.json" });
+    await mkdir(join(root, "prompts"), { recursive: true });
+    await writeFile(join(root, "prompts", "main-agent.md"), "existing prompt", "utf8");
+    const service = new SettingsService({ dataRoot: root, crypto: fixtureCrypto });
+    await service.load();
+
+    expect(await readFile(join(root, "prompts", "main-agent.md"), "utf8")).toBe("existing prompt");
+    expect(await service.readAgentSystemPrompt()).toEqual({ path: join(root, "prompts", "main-agent.md"), content: "existing prompt" });
   });
 
   it("recreates the default prompt when the file is missing at read time", async () => {
     const root = await makeRoot({ "settings.json": "v4.json" });
     const service = new SettingsService({ dataRoot: root, crypto: fixtureCrypto });
     await service.load();
-    const promptPath = join(root, "prompts", "v4-agent.md");
+    const promptPath = join(root, "prompts", "main-agent.md");
     const created = await readFile(promptPath, "utf8");
     expect(created.length).toBeGreaterThan(0);
 
@@ -668,7 +681,7 @@ describe("agent system prompt file", () => {
     const root = await makeRoot({ "settings.json": "v4.json" });
     const service = new SettingsService({ dataRoot: root, crypto: fixtureCrypto });
     await service.load();
-    const promptPath = join(root, "prompts", "v4-agent.md");
+    const promptPath = join(root, "prompts", "main-agent.md");
     const long = "abcdefghij".repeat(2_500);
 
     const written = await service.writeAgentSystemPrompt(long);

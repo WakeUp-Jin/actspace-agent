@@ -6,8 +6,8 @@
 //      `RUNTIME_V2_FIXED_RENDERER_CHANNELS`；
 //   2. RENAMES 里逐个列出的名字。
 // 不查的：
-//   - `runtime-v2` 这个目录名、文件名和引入路径（`@actspace/shared/runtime-v2`），IPC channel（`runtime-v2:*`），
-//     契约 id（`actspace.runtime.v2`），落盘目录（`sessions-v2`）。这些是落盘或跨进程可见的字符串，不跟着标识符改；
+//   - `runtime-v2` 这个源码目录名、文件名和引入路径（`@actspace/shared/runtime-v2`），IPC channel（`runtime-v2:*`），
+//     契约 id（`actspace.runtime.v2`）。这些是跨进程可见的字符串，不跟着标识符改（数据目录里的文件夹已经去掉 `-v2` 后缀）；
 //   - 设置和 Session 事件的格式版本（`SettingsV4`、`AppSettingsV2`、`SessionEventEnvelopeV1` 等），它们是真实的版本号；
 //   - 说的是旧数据和迁移的 `legacy*`（`migrateLegacyRemoteModels`、`legacyCallArgs` 等）；
 //   - `LegacyProxyWireEngine`：LLM 设计里的 legacy transport，指采用 pi-ai 之前的那条 wire，只在列明的路线上保留，

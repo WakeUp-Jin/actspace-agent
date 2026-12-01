@@ -39,7 +39,7 @@ node apps/cli/dist/cli.js run --workspace ./example-project --input "阅读 READ
 
 ## 保存和继续会话
 
-`--persist` 启用会话 Journal 写入，`--data-dir` 指定数据目录；`--resume` 接受之前保存的会话 ID，并隐含启用持久化。
+`--persist` 启用会话 Journal 写入，`--data-dir` 指定数据目录（默认是 `~/.actspace`，也可以用环境变量 `ACTSPACE_HOME`，`--data-dir` 优先）；旧变量 `ACTSPACE_DATA_DIR` 设置了会报错；`--resume` 接受之前保存的会话 ID，并隐含启用持久化。
 
 ```sh
 node apps/cli/dist/cli.js run --persist --data-dir ./local-agent-data --input "阅读 README"

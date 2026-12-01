@@ -75,7 +75,7 @@ if (sessions.items.length !== 1 || sessions.items[0]?.id !== "one") throw new Er
 await send({ type: "sync", sources: [sources[0]], activeSessionIds: [sources[0].sessionId] });
 const removed = await send({ type: "query", request: "activity", input: { scope: "session", sessionId: "two", range: "total" } });
 if (removed !== null) throw new Error("Deleted session was not pruned from the read model.");
-const databasePath = join(root, "runtime-v2/usage-read-model.sqlite");
+const databasePath = join(root, "cache/usage-read-model.sqlite");
 const databaseBytes = (await readFile(databasePath)).byteLength;
 if (databaseBytes <= 0) throw new Error("SQLite read model was not created.");
 console.log(JSON.stringify({ ok: true, ftsRows: firstPage.rows.length, cursorRows: secondPage.rows.length, statisticsRows: statistics.requestRows.length, sessionRows: sessions.items.length, databaseBytes }, null, 2));

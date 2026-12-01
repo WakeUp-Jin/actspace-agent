@@ -1,6 +1,6 @@
 import { appendFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import type { HarnessStatsFileLine } from "@actspace/shared";
+import { homePath, type HarnessStatsFileLine } from "@actspace/shared";
 
 export type HarnessStatsFileSystem = {
   readonly mkdir: (path: string, options: { readonly recursive: true }) => Promise<unknown>;
@@ -8,8 +8,8 @@ export type HarnessStatsFileSystem = {
 };
 const nodeFileSystem: HarnessStatsFileSystem = { mkdir: (path, options) => mkdir(path, options), appendFile: (path, data, encoding) => appendFile(path, data, encoding) };
 
-/** `<dataRoot>/harness-stats/YYYY-MM.jsonl` (UTC month of the line's own time), one JSON object per line. */
-export function harnessStatsDirectory(dataRoot: string): string { return join(dataRoot, "harness-stats"); }
+/** `<dataRoot>/harness/stats/YYYY-MM.jsonl` (UTC month of the line's own time), one JSON object per line. */
+export function harnessStatsDirectory(dataRoot: string): string { return homePath(dataRoot, "harnessStats"); }
 
 function monthOf(line: HarnessStatsFileLine): string {
   return (line.t === "runtime" ? line.hour : line.at).slice(0, 7);

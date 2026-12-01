@@ -24,9 +24,9 @@ async function fixture(turns = 25) {
     journal.append({ type: "turn/end", eventVersion: 1, source: { ownerPluginId: "@actspace/core" }, data: { turnId: `t${id}` }, surface: null });
   };
   for (let id = 0; id < turns; id++) turn(id);
-  await mkdir(join(root, "sessions-v2", "s"), { recursive: true });
-  const path = join(root, "sessions-v2", "s", "journal.jsonl");
-  const cache = join(root, "sessions-v2", "s", "projection-checkpoint.json");
+  await mkdir(join(root, "sessions", "s"), { recursive: true });
+  const path = join(root, "sessions", "s", "journal.jsonl");
+  const cache = join(root, "sessions", "s", "projection-checkpoint.json");
   await writeFile(path, [header, ...journal.events].map(value => JSON.stringify(value)).join("\n") + "\n");
   const controller = () => new RuntimeSessionController({ dataRoot: root, registry, runtimeId: "test", profileId: "test", manifestDigest: "test", plugins: [] }, new SessionStore({ registry }, new JsonlSessionStorage({ dataRoot: root, registry, runtimeId: "test" })));
   return { root, path, cache, journal, turn, controller };

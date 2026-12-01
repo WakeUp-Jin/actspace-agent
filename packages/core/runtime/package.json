@@ -46,7 +46,7 @@
   },
   "scripts": {
     "clean": "rm -rf dist",
-    "build": "tsc -p tsconfig.json && node scripts/build-default-harness.mjs",
+    "build": "tsc -p tsconfig.json && node scripts/build-default-harness.mjs && node ../../../scripts/generate-plugin-sources.mjs && node ../../../scripts/generate-plugin-types.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run --globals --passWithNoTests"
   },
@@ -107,7 +107,7 @@
     "@actspace/harness-control": "workspace:*",
     "@actspace/official-skills": "workspace:*",
     "@actspace/plugin-manager": "workspace:*",
-    "@actspace/harness-hmr": "workspace:*",
+    "@actspace/plugin-sdk": "workspace:*",
     "@actspace/harness-stats": "workspace:*",
     "@actspace/auto-review": "workspace:*",
     "@actspace/sandbox": "workspace:*",
@@ -121,6 +121,7 @@
     "typescript": "catalog:",
     "vitest": "catalog:",
     "esbuild": "0.28.2",
-    "@actspace/session-storage": "workspace:*"
+    "@actspace/session-storage": "workspace:*",
+    "@actspace/harness-repo": "workspace:*"
   }
 }

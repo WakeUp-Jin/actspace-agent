@@ -15,7 +15,7 @@ async function walk(dir, kind) {
   let entries;
   try { entries = await readdir(dir, { withFileTypes: true }); } catch { return; }
   for (const entry of entries) {
-    if (entry.name === "node_modules" || entry.name === "dist") continue;
+    if (entry.name === "node_modules" || entry.name === "dist" || entry.name === "templates") continue;
     const path = join(dir, entry.name);
     // 隐藏目录不放包（如 apps/web/.host-data 是本地 Host 数据，里面的产物带 package.json）
     if (entry.isDirectory()) { if (!entry.name.startsWith(".")) await walk(path, kind); }

@@ -47,7 +47,7 @@ for (const signal of ["SIGINT", "SIGTERM"]) {
         pids.splice(0, pids.length, ...ids.map(Number));
         return pids.every(alive) && provider.requests.some(request => request.toolResults === 1);
       } catch { return false; } }, "background descendants or post-tool request never started");
-      const paths = (await files(join(root, "data/sessions-v2"))).filter(path => path.endsWith("journal.jsonl"));
+      const paths = (await files(join(root, "data/sessions"))).filter(path => path.endsWith("journal.jsonl"));
       assert.equal(paths.length, 1);
       const journalPath = paths[0];
       assert.match(await readFile(journalPath, "utf8"), /background-task/,

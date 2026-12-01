@@ -1,0 +1,3 @@
+# 往 Harness 里加一个条目：id 是条目在整个 Harness 里的名字，不能和内置条目或别的插件包重名；
+# plugin 指向 plugins/ 下的插件文件夹。
+- insert: { id: word-count, plugin: ./plugins/word-count }

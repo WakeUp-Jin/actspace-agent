@@ -1,6 +1,6 @@
 import { coreEvent, isBackgroundWake, taskOperation } from "@actspace/shared/runtime-v2";
 import { randomUUID } from "node:crypto";
-import { SessionError, snapshotSessionJson, type SessionEventCandidateV1 } from "@actspace/session-journal";
+import { isSessionError, snapshotSessionJson, type SessionEventCandidateV1 } from "@actspace/session-journal";
 import type { SessionHandle } from "@actspace/session-persistence";
 import type { RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import { TaskError, type TaskSnapshot, type TaskRecord, type TaskReceipt, type HarnessIdentity, type RunOutcome } from "./contracts.js";
@@ -176,7 +176,7 @@ export class TaskLedger {
     } catch (cause) {
       // Journal validation rolls the whole batch back. Rejected input is not a
       // durability failure; retain the conservative block for every other error.
-      if (!appended && this.session.lastSeq === previousSeq && cause instanceof SessionError && cause.code === "INVALID_EVENT") throw cause;
+      if (!appended && this.session.lastSeq === previousSeq && isSessionError(cause) && cause.code === "INVALID_EVENT") throw cause;
       // The in-memory Journal may already contain accepted but undurable events.
       // Do not retry against it or report them through snapshots as committed.
       this.#failure = cause; this.#blocked = true;

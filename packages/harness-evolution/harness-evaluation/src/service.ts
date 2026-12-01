@@ -1,6 +1,7 @@
 import { cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { homePath } from "@actspace/shared";
 import type { SandboxResult, SandboxService } from "@actspace/sandbox/types";
 import { HARNESS_EVALUATION_HOST_PORT_ID, type HarnessEvaluationCliResult, type HarnessEvaluationHostPort, type HarnessEvaluationOutcome, type HarnessEvaluationRequest, type HarnessEvaluationService } from "./types.js";
 
@@ -55,7 +56,7 @@ async function evaluate(root: string, request: HarnessEvaluationRequest, host: H
   for (const dir of [dirs.data, dirs.tmp, dirs.scratch]) await mkdir(dir);
   for (const id of request.selection.artifactIds) {
     if (!ARTIFACT_ID.test(id)) throw new Error(`Invalid Harness artifact identity: ${id}`);
-    await cp(join(host.artifactRoot, id), join(dirs.data, "harness-artifacts", id), { recursive: true, errorOnExist: true, force: false })
+    await cp(join(host.artifactRoot, id), homePath(dirs.data, "harnessArtifacts", id), { recursive: true, errorOnExist: true, force: false })
       .catch((error: unknown) => { throw new Error(`Cannot copy Harness artifact ${id} from ${host.artifactRoot}: ${message(error)}`); });
   }
   await cp(request.workspace, dirs.workspace, { recursive: true, verbatimSymlinks: true })

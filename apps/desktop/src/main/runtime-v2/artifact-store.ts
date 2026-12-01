@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, open, readFile, realpath, rm } from "node:fs/promises";
 import * as nodePath from "node:path";
 import { join } from "node:path";
-import { isLexicallyInside } from "@actspace/shared";
+import { homePath, isLexicallyInside } from "@actspace/shared";
 import type { ToolArtifactOwner, ToolArtifactRef } from "@actspace/tool-runtime";
 
 type ArtifactMetadata = ToolArtifactRef & {
@@ -17,7 +17,7 @@ export class DesktopArtifactStore {
   readonly root: string;
 
   constructor(dataRoot: string) {
-    this.root = join(dataRoot, "artifacts-v2");
+    this.root = homePath(dataRoot, "artifacts");
   }
 
   async create(input: { readonly bytes: Uint8Array; readonly mediaType: string; readonly owner: ToolArtifactOwner; readonly fileName?: string }): Promise<ToolArtifactRef> {

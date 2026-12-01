@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { desktopPath } from "@actspace/shared";
 import { isDelegatedSession } from "@actspace/shared/session-list-page";
 import { toolPreview } from "@actspace/client/sessions";
 import { RemoteArtifacts } from "./artifacts";
@@ -39,7 +39,7 @@ export class RemoteDesktopAdapter {
   readonly #cleanup: (() => void)[] = [];
   #sequence = 0;
   constructor(private readonly hosts: RemoteHostRegistry, private readonly getWindow: () => BrowserWindow | undefined, root: string) {
-    this.#cache = new RemoteSessionCache(join(root, "remote-session-cache"));
+    this.#cache = new RemoteSessionCache(desktopPath(root, "remoteSessionCache"));
     this.#cacheReady = this.#cache.open();
     this.#router = new RemoteSessionRouter(hosts);
     this.#pending = new PendingSubmissions(root);

@@ -19,9 +19,10 @@ const IMAGE_MIME_BY_EXT: Readonly<Record<string, string>> = Object.freeze({
   ".webp": "image/webp",
   ".bmp": "image/bmp",
 });
-export type NodeToolPortsOptions = { readonly workspaceRoot: string; readonly resolveArtifact?: SessionArtifactResolver };
+export type ReadFileCache = Map<string, { readonly size: number; readonly mtimeMs: number }>;
+export type NodeToolPortsOptions = { readonly cache?: ReadFileCache; readonly workspaceRoot: string; readonly resolveArtifact?: SessionArtifactResolver };
 export function createNodeToolPorts(options: NodeToolPortsOptions): ToolPorts {
-  const cache = new Map<string, { readonly size: number; readonly mtimeMs: number }>();
+  const cache = options.cache ?? new Map<string, { readonly size: number; readonly mtimeMs: number }>();
   return Object.freeze({ read_file: (args, context) => readFileTool(args, context, contextWorkspaceRoot(context, options.workspaceRoot), cache, options.resolveArtifact), list_directory: (args, context) => listDirectoryTool(args, context, contextWorkspaceRoot(context, options.workspaceRoot)), present: (args, context) => presentTool(args, contextWorkspaceRoot(context, options.workspaceRoot)) });
 }
 function contextWorkspaceRoot(context: ToolExecutionContext, fallback: string): string {

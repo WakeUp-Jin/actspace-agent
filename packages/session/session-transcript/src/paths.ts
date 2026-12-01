@@ -1,5 +1,6 @@
 import { existsSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
+import { homePath } from "@actspace/shared";
 
 export const TRANSCRIPT_FILE_NAME = "transcript.md";
 
@@ -7,7 +8,7 @@ export const TRANSCRIPT_FILE_NAME = "transcript.md";
 const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 export function sessionsRoot(dataRoot: string): string {
-  return join(dataRoot, "sessions-v2");
+  return homePath(dataRoot, "sessions");
 }
 
 export function transcriptPath(dataRoot: string, sessionId: string): string {
@@ -28,7 +29,7 @@ export function isSessionTranscriptReadPath(dataRoot: string, canonicalPath: str
   return dirname(sessionDir) === root && SESSION_ID.test(basename(sessionDir));
 }
 
-/** Background Bash logs: `sessions-v2/<id>/bash-log/bash_<uuid>.log`, the id `node-ports.ts` assigns. */
+/** Background Bash logs: `sessions/<id>/bash-log/bash_<uuid>.log`, the id `node-ports.ts` assigns. */
 const BASH_LOG_FILE = /^bash_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.log$/;
 export const BASH_LOG_DIRECTORY_NAME = "bash-log";
 

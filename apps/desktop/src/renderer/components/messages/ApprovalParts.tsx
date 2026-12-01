@@ -18,6 +18,12 @@ const APPROVAL_TRAY_CLASS = "approval-tray rounded-act-lg bg-surface-subtle";
 const APPROVAL_CARD_CLASS = "approval-card rounded-act-lg border border-line bg-surface shadow-act-xs";
 const APPROVAL_CARD_HEAD_CLASS = "approval-card-head flex min-h-[30px] min-w-0 items-center gap-1.5 px-3 pt-2.5 text-act-md leading-5";
 const APPROVAL_CARD_HEAD_DIVIDED_CLASS = "border-b border-line pb-2";
+// 一行卡（插件修改审批）：按钮放在头行右侧，没有底栏。target 的基础宽度是它最窄时的宽度（w-min），放不下时先截断 target 里
+// 可收缩的部分，再依次把按钮、meta 换到下一行。
+const APPROVAL_CARD_INLINE_HEAD_CLASS = "approval-card-head flex min-h-10 min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 py-1.5 pr-2 pl-3 text-act-md leading-5";
+const APPROVAL_INLINE_TARGET_CLASS = "approval-target flex w-min min-w-0 grow items-center gap-1.5 text-text-faint";
+// meta 不收缩换行；自己独占一行还放不下时（极窄）才收缩，由 meta 内部截断。
+const APPROVAL_INLINE_META_CLASS = "flex min-w-0 max-w-full";
 const APPROVAL_CARD_FOOTER_CLASS = "approval-card-footer flex min-h-10 flex-wrap items-center gap-1.5 py-2 pr-2 pl-3";
 const APPROVAL_CARD_FOOTER_META_CLASS = "approval-card-meta mr-auto flex min-w-0 items-center gap-1.5 truncate text-act-sm leading-5 text-text-faint";
 const APPROVAL_NOTE_CLASS = "approval-note px-3 pt-1.5 pb-2 text-act-sm leading-normal text-text-faint";
@@ -77,7 +83,8 @@ export type ApprovalDecisionState = {
   readonly submitting: ApprovalChoice | null;
   readonly resolved: ApprovalChoice | null;
   readonly disabled: boolean;
-  readonly decide: (choice: ApprovalChoice, suggestionId?: string) => Promise<void>;
+  /** `reason`：拒绝时用户写的原因（插件修改审批卡），会回给 Agent。 */
+  readonly decide: (choice: ApprovalChoice, suggestionId?: string, reason?: string) => Promise<void>;
 };
 
 export function useApprovalDecision(requestId: string | undefined): ApprovalDecisionState {
@@ -92,7 +99,7 @@ export function useApprovalDecision(requestId: string | undefined): ApprovalDeci
   const current = useRef(requestId);
   current.current = requestId;
   useEffect(() => { busy.current = false; setSubmitting(null); setResolved(null); }, [requestId]);
-  const decide = async (choice: ApprovalChoice, suggestionId?: string) => {
+  const decide = async (choice: ApprovalChoice, suggestionId?: string, reason?: string) => {
     if (!requestId || busy.current || unavailable) return;
     if (choice === "session" && !suggestionId) return;
     busy.current = true;
@@ -100,7 +107,9 @@ export function useApprovalDecision(requestId: string | undefined): ApprovalDeci
     const host = remoteHost ? { hostId: remoteHost } : {};
     const input: RuntimeApprovalDecisionInput = choice === "session" && suggestionId
       ? { requestId, ...host, decision: "session", suggestionId }
-      : { requestId, ...host, decision: choice === "deny" ? "deny" : "once" };
+      : choice === "deny"
+        ? { requestId, ...host, decision: "deny", ...(reason ? { reason } : {}) }
+        : { requestId, ...host, decision: "once" };
     const accepted = await submitApprovalDecision(input);
     if (current.current !== requestId) return;
     if (accepted) setResolved(choice);
@@ -227,6 +236,7 @@ export function ApprovalCard({
   footerMeta,
   actions,
   note,
+  inline = false,
   className,
   children,
 }: {
@@ -238,21 +248,27 @@ export function ApprovalCard({
   footerMeta?: ReactNode;
   actions: ReactNode;
   note?: ReactNode;
+  /** 一行卡：按钮在头行右侧，不要底栏（`footerMeta` 不显示）；`meta` 是 target 后面单独的一项，窄时整体换行。 */
+  inline?: boolean;
   className?: string;
   children?: ReactNode;
 }) {
   const card = (
     <div className={APPROVAL_CARD_CLASS}>
-      <header className={`${APPROVAL_CARD_HEAD_CLASS}${divided ? ` ${APPROVAL_CARD_HEAD_DIVIDED_CLASS}` : ""}`}>
+      <header className={inline ? APPROVAL_CARD_INLINE_HEAD_CLASS : `${APPROVAL_CARD_HEAD_CLASS}${divided ? ` ${APPROVAL_CARD_HEAD_DIVIDED_CLASS}` : ""}`}>
         {icon ? <span className={APPROVAL_ICON_CLASS} aria-hidden="true">{icon}</span> : null}
         {verb ? <span className={APPROVAL_VERB_CLASS}>{verb}</span> : null}
-        <span className={APPROVAL_TARGET_CLASS}>{target}{meta}</span>
+        {inline
+          ? <><span className={APPROVAL_INLINE_TARGET_CLASS}>{target}</span>{meta ? <span className={APPROVAL_INLINE_META_CLASS}>{meta}</span> : null}<span className={APPROVAL_ACTIONS_CLASS}>{actions}</span></>
+          : <span className={APPROVAL_TARGET_CLASS}>{target}{meta}</span>}
       </header>
       {children}
-      <footer className={APPROVAL_CARD_FOOTER_CLASS}>
-        <span className={APPROVAL_CARD_FOOTER_META_CLASS}>{footerMeta}</span>
-        <span className={APPROVAL_ACTIONS_CLASS}>{actions}</span>
-      </footer>
+      {inline ? null : (
+        <footer className={APPROVAL_CARD_FOOTER_CLASS}>
+          <span className={APPROVAL_CARD_FOOTER_META_CLASS}>{footerMeta}</span>
+          <span className={APPROVAL_ACTIONS_CLASS}>{actions}</span>
+        </footer>
+      )}
     </div>
   );
   return (

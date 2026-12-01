@@ -34,9 +34,9 @@ describe.skipIf(!nonoPath || !existsSync(cliEntry) || process.platform === "win3
     // A mock run under the same CLI Host gives a real selection and its artifacts.
     const source = await temp("source");
     await promisify(execFile)(process.execPath, [cliEntry, "run", "--mock", "--json", "--input", "seed", "--data-dir", source, "--workspace", await temp("seed")]);
-    const rows = (await readFile(join(source, "harness-state", "selections.jsonl"), "utf8")).trim().split("\n");
+    const rows = (await readFile(join(source, "harness", "state", "selections.jsonl"), "utf8")).trim().split("\n");
     const record = (JSON.parse(rows.at(-1)!) as { record: { description: SelectionDescription; executionDigest: string } }).record;
-    selection = record.description; executionDigest = record.executionDigest; artifactRoot = join(source, "harness-artifacts");
+    selection = record.description; executionDigest = record.executionDigest; artifactRoot = join(source, "harness", "artifacts");
   }, 60_000);
 
   async function evaluate(steps: readonly FakeStep[], options: { readonly digest?: string; readonly timeoutMs?: number; readonly selection?: SelectionDescription } = {}) {

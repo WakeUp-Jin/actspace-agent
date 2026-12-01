@@ -12,18 +12,17 @@ kind: "package-group"
 | 包 | 角色 | 类别 | 默认 | 职责 |
 | --- | --- | --- | --- | --- |
 | `skill` | 库 | 库 | — | 技能目录与发现：`SkillCatalog`、`discoverSkills`、`DEFAULT_SKILL_ROOTS`；发现时包含官方 Skill 的根目录 |
-| `official-skills` | 库 | 库 | — | 官方 Skill 内容与路径：`officialSkillsRoot`、`pluginDevelopmentRoot`（`actspace-plugin-development`）、`SCRIPTING_SKILL_IDS`（脚本类 Skill 的 id），按 Node 资源路径解析 |
+| `official-skills` | 库 | 库 | — | 官方 Skill 内容与路径：`officialSkillsRoot`、`actspaceDocsRoot`（`actspace-docs`，插件编写文档）、`SCRIPTING_SKILL_IDS`（脚本类 Skill 的 id），按 Node 资源路径解析 |
 
 ## 包之间怎么连
 
 ```
 official-skills ──→ skill ──→ prompt（在 context/，建 Skill 目录）
-       ├──→ plugin-manager（在 harness-evolution/，插件开发 Skill）
        └──→ core/runtime、apps/desktop（取根路径）
 ```
 
 - `skill` 依赖 `official-skills`，让官方 Skill 总在发现范围内。
-- 依赖方：`prompt` 依赖 `skill`；`plugin-manager`、`core/runtime`、`apps/desktop` 依赖 `official-skills`。
+- 依赖方：`prompt` 依赖 `skill`；`core/runtime`、`apps/desktop` 依赖 `official-skills`（`actspace-docs` 的路径经 `actspaceDocsRoot` 取）。
 - 想看 Skill 怎么进入上下文，见 [`context/`](../context/README.md)。
 
 ## 入口与测试

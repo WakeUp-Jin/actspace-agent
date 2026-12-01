@@ -94,7 +94,7 @@ describe("Harness 统计页", () => {
     expect(detailTab(/^工具/)).toHaveAttribute("aria-selected", "true");
     const table = screen.getByRole("table", { name: "工具明细" });
     expect(header(table, "失败率")).toHaveAttribute("aria-sort", "descending");
-    expect(firstCell(table)).toBe("plugin_manager");
+    expect(firstCell(table)).toBe("plugin_edit_submit");
   });
 
   it("值得关注：插件加载失败切到运行时的加载 tab，并显示最近一次失败", async () => {
@@ -171,7 +171,7 @@ describe("Harness 统计页", () => {
     // 按每用一次的成本倒序：从未调用的排最前。
     expect(within(list()).getAllByRole("listitem")[0]).toHaveTextContent("notebook_edit");
     expect(within(list()).getAllByRole("listitem")[0]).toHaveTextContent("一次没调用");
-    expect(within(list()).getAllByRole("listitem")[1]).toHaveTextContent("plugin_manager");
+    expect(within(list()).getAllByRole("listitem")[1]).toHaveTextContent("plugin_edit_submit");
     expect(within(list()).getAllByRole("listitem")[1]).toHaveTextContent("占用高 · 少用");
     expect(within(list()).getAllByRole("listitem")[1]).toHaveTextContent("token / 每调用一次");
     expect(within(list()).getAllByRole("listitem")[1]).toHaveTextContent("每次请求带着 1,350 token × 3,842 次请求 = 5.2M，调用了 2 次");
@@ -238,7 +238,7 @@ describe("Harness 统计页", () => {
     expect(firstCell(tools)).toBe("notebook_edit");
     await userEvent.click(within(header(tools, "定义（token）")).getByRole("button"));
     expect(header(tools, "定义（token）")).toHaveAttribute("aria-sort", "descending");
-    expect(firstCell(tools)).toBe("plugin_manager");
+    expect(firstCell(tools)).toBe("plugin_edit_submit");
   });
 
   it("版本对比：两个下拉，改了带 compare 重查；样本少时提示", async () => {

@@ -17,3 +17,13 @@ it("expires independently of device connections", async () => {
   try { const broker = new HostApprovalBroker(); const pending = broker.requestApproval(request(), new AbortController().signal); await vi.advanceTimersByTimeAsync(1001); expect(await pending).toMatchObject({ kind: "deny", code: "timeout" }); }
   finally { vi.useRealTimers(); }
 });
+it("a deny carries the reason the user wrote, and only a deny may", async () => {
+  const broker = new HostApprovalBroker();
+  const pending = broker.requestApproval(request(), new AbortController().signal);
+  expect(() => broker.decide("session", "approval", "once", undefined, "no")).toThrow("only come with a deny");
+  broker.decide("session", "approval", "deny", undefined, "把名字改成 word_count");
+  expect(await pending).toMatchObject({ kind: "deny", code: "user-denied", reason: "把名字改成 word_count" });
+  const plain = broker.requestApproval(request(), new AbortController().signal);
+  broker.decide("session", "approval", "deny");
+  expect(await plain).not.toHaveProperty("reason");
+});

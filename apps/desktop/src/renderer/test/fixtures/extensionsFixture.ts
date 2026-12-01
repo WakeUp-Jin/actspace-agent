@@ -12,7 +12,7 @@ export function extensionsSettings(): AppSettings {
 }
 
 export const extensionSkills: SkillCatalogItem[] = [
-  { name: "writing", description: "整理思路，润色中英文文稿。", scope: "user", source: "actspace-userData", location: "/fixture/skills/writing/SKILL.md", directory: "/fixture/skills/writing", status: "available", removable: true, enabledForAgent: true, shadowed: false },
+  { name: "writing", description: "整理思路，润色中英文文稿。", scope: "user", source: "actspace-home", location: "/fixture/skills/writing/SKILL.md", directory: "/fixture/skills/writing", status: "available", removable: true, enabledForAgent: true, shadowed: false },
   { name: "code-review", description: "检查代码中的边界情况和潜在回归。", scope: "project", source: "agents", location: "/fixture/project/.agents/skills/code-review/SKILL.md", directory: "/fixture/project/.agents/skills/code-review", status: "available", removable: false, enabledForAgent: true, shadowed: false },
 ];
 

@@ -4,10 +4,11 @@ const { monitorEventLoopDelay, performance } = require('node:perf_hooks');
 const { writeFileSync, renameSync, mkdirSync, existsSync, unlinkSync } = require('node:fs');
 const { resolve, join } = require('node:path');
 
-const root = resolve(process.env.ACTSPACE_DATA_DIR || '.');
+const root = resolve(process.env.ACTSPACE_HOME || '.');
+const desktopData = resolve(process.env.ACTSPACE_DESKTOP_DATA_DIR || '.');
 const workspace = resolve(process.env.ACTSPACE_WORKSPACE_ROOT || '.');
-if (!root.startsWith('/tmp/actspace-context-') || !workspace.startsWith('/tmp/actspace-context-')) {
-  throw new Error('Acceptance host requires isolated /tmp/actspace-context-* data and workspace.');
+if (!root.startsWith('/tmp/actspace-context-') || !desktopData.startsWith('/tmp/actspace-context-') || !workspace.startsWith('/tmp/actspace-context-')) {
+  throw new Error('Acceptance host requires isolated /tmp/actspace-context-* home, desktop data and workspace.');
 }
 mkdirSync(root, { recursive: true });
 mkdirSync(workspace, { recursive: true });

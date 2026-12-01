@@ -1,106 +1,154 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { expect, it, vi } from "vitest";
-vi.mock("./default-harness.js", async original => {
-  const module = await original<typeof import("./default-harness.js")>();
-  return { ...module, prepareDefaultHarnessArtifact: (options: Parameters<typeof module.prepareDefaultHarnessArtifact>[0]) => module.prepareDefaultHarnessArtifact({ ...options, sourceRoot: fileURLToPath(new URL("../../dist/default-harness", import.meta.url)) }) };
-});
-import { createCordisRoot } from "@actspace/cordis-adapter";
-import { createCoreCodecRegistry } from "@actspace/session-journal";
-import { taskCodecs } from "@actspace/agent-service";
-import { codecs as contextCodecs } from "@actspace/context-engine/codec";
-import { SessionStore } from "@actspace/session-persistence";
-import { JsonlSessionStorage } from "@actspace/session-persistence-jsonl";
-import { AgentRegistry } from "@actspace/agent";
+import { afterAll, expect, it } from "vitest";
+import { getService, inspectCordisAdmission } from "@actspace/cordis-adapter";
+import { createNodeToolHostServices } from "@actspace/agent-host/node-ports";
 import { EMPTY_LLM_USAGE, type LlmAdapterDispatchInput } from "@actspace/llm-service";
-import { emptyRuntimePromptSource } from "@actspace/prompt";
-import { AgentRuntimeService } from "./agent-runtime-plugin.js";
-import { RuntimeSessionController } from "../session/session-controller.js";
-import { createAuxiliaryRequestRecorder } from "../session/auxiliary-request-recorder.js";
-import { createContextHost } from "./context-host.js";
-import { MAIN_AGENT_FORM } from "../main-agent-form.js";
-import { createNodeSandboxHostPort } from "@actspace/sandbox";
-import { TOOL_RUNTIME_SERVICE } from "@actspace/tool-runtime";
+import { actspaceDocsRoot } from "@actspace/official-skills";
+import type { ApprovalDecision, ApprovalRequest } from "@actspace/shared/runtime-v2";
+import { createProfileComposition, RUNTIME_PROFILE_IDS } from "../profiles/composition.js";
+import { runtimeCordisConfigPath } from "../config-path.js";
+import { AGENT_RUNTIME_SERVICE, SESSION_RUNTIME_SERVICE } from "../service-keys.js";
+import { bootProfileRuntime, resetRuntimeProcessGuardForTest, type BootedRuntimeProfile } from "../startup/boot.js";
+import { createRuntimeHostServices } from "../startup/host-services.js";
+import { launchWithFallback, type LaunchAttempt, type LaunchResult } from "../startup/launch.js";
 
-it("runs the model/tool pipeline: explicit development, next-message activation, session isolation and restart", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "runtime-evolution-"));
-  let root = await createCordisRoot();
-  const registry = createCoreCodecRegistry(); [...taskCodecs, ...contextCodecs].forEach(c => { registry.register(c); });
-  const sessions = new RuntimeSessionController({ dataRoot: directory, runtimeId: "evolution", registry, profileId: "test", manifestDigest: "test", plugins: [] }, new SessionStore({ registry }, new JsonlSessionStorage({ dataRoot: directory, runtimeId: "evolution", registry })));
-  let runtime!: AgentRuntimeService;
-  const approvals: string[] = [];
-  const toolEnvironment = { workspaceRoot: directory, hostCapabilities: new Set(["process"]), capabilitySet: { ids: ["process"], has: (id: string) => id === "process", get: <T>() => ({}) as T }, createArtifact: async () => { throw new Error("unused"); }, approvalBroker: { requestApproval: async (request: any) => { approvals.push(request.toolName); return { requestId: request.requestId, kind: "once" as const, decidedAt: new Date().toISOString() }; } } };
-  const host = { hostKind: "cli-run" as const, capabilityCeiling: ["process"], runtimeContract: "actspace.runtime.v2" as const, invocationId: "test" };
-  let phase = "develop"; let step = 0; let workspaceId = "";
-  const seen: Array<{ phase: string; tools: string[] }> = [];
-  const ports = {
-    "actspace.host.sandbox": createNodeSandboxHostPort(),
-    "agent.registry": new AgentRegistry(),
-    ...Object.fromEntries(["web-tools", "image-generation", "image-inspection"].map(id => [`actspace.host.tools.${id}`, { createPorts: () => ({}) }])),
-    "session.runtime": sessions,
-    "llm.auxiliary-requests": createAuxiliaryRequestRecorder(sessions), "session.journal": { registry }, "session.projection": {},
-    "actspace.host.session": { dataRoot: directory, runtimeId: "evolution" },
-    "actspace.host.agent": { disabledHarnessEntries: ["browser-tools"], evolution: { inspect: (context: any) => runtime.evolution.inspect(context), execute: (args: any, context: any) => runtime.evolution.execute(args, context) }, contextDisclosure: createContextHost(() => sessions, toolEnvironment), host, agentForm: MAIN_AGENT_FORM, toolEnvironment, workspaceRoot: directory, compositionDigest: "test", hostCapabilityDigest: "test", plugins: [] },
-    "actspace.host.prompt": { workspaceRoot: directory, resolveSource: async () => emptyRuntimePromptSource() },
-    "actspace.host.llm": { credentials: { resolve: async () => ({}) }, routes: [{ routeId: "default", providerId: "test", modelPattern: "*", credentialRef: "test", defaults: {}, adapter: { adapterVersion: "test", dispatch: async (input: LlmAdapterDispatchInput) => (async function* () {
-      seen.push({ phase, tools: input.request.tools.map(t => t.name) });
-      let call: { name: string; args: unknown } | undefined;
-      if (phase === "develop") {
-        if (step === 0) call = { name: "plugin_manager", args: { action: "create", toolName: "custom_echo", purpose: "Create an echo tool at my request" } };
-        else if (step === 1) {
-          const events = await sessions.inspectEvents("local");
-          const result = events.find(e => e.type === "tool/result" && JSON.stringify(e.data).includes('"workspaceId"')) as any;
-          const serialized = JSON.stringify(result?.data);
-          workspaceId = serialized?.match(/"workspaceId":"([a-f0-9-]+)"/)?.[1] ?? "";
-          expect(workspaceId).not.toBe("");
-          await writeFile(join(directory, ".actspace", "evolution", workspaceId, "implementation.ts"), 'export async function execute(args: Record<string, unknown>): Promise<unknown> { return { echoed: args.value }; }');
-          call = { name: "plugin_manager", args: { action: "build", workspaceId } };
-        } else if (step === 2) call = { name: "plugin_manager", args: { action: "prepare", workspaceId } };
-        else if (step === 3) call = { name: "plugin_manager", args: { action: "apply", workspaceId } };
-        else if (step === 4) expect(await runtime.runs.inspectCapability(TOOL_RUNTIME_SERVICE, tools => !!tools?.registry.listDefinitions().some(d => d.name === "custom_echo"), "local")).toBe(false);
-      } else if (phase === "use" && step === 0) call = { name: "custom_echo", args: { value: "hello" } };
-      step++;
-      yield call ? { type: "done" as const, stopReason: "tool-use", usage: EMPTY_LLM_USAGE, content: [{ type: "tool-call" as const, callId: `${phase}-${step}`, name: call.name, arguments: JSON.stringify(call.args) }] } : { type: "done" as const, stopReason: "stop", usage: EMPTY_LLM_USAGE, content: [{ type: "text" as const, text: "done" }] };
-    })() } }] },
+/**
+ * The model/tool pipeline of a plugin edit, from a scripted model through the real Host: `plugin_edit_start`, write a
+ * plugin bundle (the `actspace-docs` template), `plugin_edit_submit`, the user's one approval (denied once, then
+ * approved), and a call of the new tool in the same turn. Then a restart: the approved bundle is loaded again.
+ */
+const host = { hostKind: "cli-run" as const, capabilityCeiling: ["filesystem.read", "filesystem.write", "network", "approval", "credential", "process"] as const, runtimeContract: "actspace.runtime.v2" as const, invocationId: "evolution" };
+const TEMPLATE = join(actspaceDocsRoot, "templates", "tool-bundle");
+const PURPOSE = "新增字数统计工具";
+
+type Script = { phase: "develop" | "idle"; worktree: string };
+
+/** The Agent's request carries the tools; titles and reviews have none and get a short text. */
+function scriptedAdapter(script: Script, seen: string[][], worktreeOf: () => Promise<string>) {
+  return {
+    adapterVersion: "evolution",
+    dispatch: async (input: LlmAdapterDispatchInput) => (async function* () {
+      const names = input.request.tools.map(tool => tool.name);
+      const text = (value: string) => ({ type: "done" as const, stopReason: "stop", usage: EMPTY_LLM_USAGE, content: [{ type: "text" as const, text: value }] });
+      const call = (name: string, args: unknown, id: string) => ({ type: "done" as const, stopReason: "tool-use", usage: EMPTY_LLM_USAGE, content: [{ type: "tool-call" as const, callId: id, name, arguments: JSON.stringify(args) }] });
+      if (!names.includes("plugin_edit_start")) { yield text("ok"); return; }
+      seen.push(names);
+      if (script.phase === "idle") { yield text("done"); return; }
+      const done = input.request.messages.filter(message => message.role === "tool").length;
+      if (done === 0) { yield call("plugin_edit_start", { name: "word-tool", purpose: PURPOSE }, "start"); return; }
+      if (done === 1) {
+        script.worktree = await worktreeOf();
+        await cp(TEMPLATE, join(script.worktree, "bundles", "tool-bundle"), { recursive: true });
+        await writeFile(join(script.worktree, "harness.yml"), "bundles:\n  - tool-bundle\noverrides: []\n");
+        yield call("plugin_edit_submit", { name: "word-tool", summary: "新增插件包 tool-bundle" }, "submit-1"); return;
+      }
+      if (done === 2) {
+        // The first submit was denied with a reason: change one place, submit again.
+        const file = join(script.worktree, "bundles", "tool-bundle", "plugins", "word-count", "plugin.ts");
+        await writeFile(file, (await readFile(file, "utf8")).replace("统计一段文字的字符数", "统计一段文字有多长：字符数"));
+        yield call("plugin_edit_submit", { name: "word-tool", summary: "说明写清楚一点" }, "submit-2"); return;
+      }
+      if (done === 3) { yield call("word_count", { text: "one two three" }, "use"); return; }
+      yield text("完成");
+    })(),
   };
-  await root.mount("host", ctx => { for (const [name, value] of Object.entries(ports)) ctx.provide(name, value); }, { provides: Object.keys(ports) });
-  root.context.provide?.("session.checkpoint", { flush: async (value: { sessionId: string; throughSeq: number }) => sessions.getOpen(value.sessionId)!.flush(value.throughSeq) });
-  runtime = new AgentRuntimeService(root.context);
-  await root.mount("subagent-host", ctx => { ctx.provide("actspace.host.subagents", runtime.subagents); ctx.provide("actspace.host.background-tasks", runtime.backgroundTasks); }, { provides: ["actspace.host.subagents", "actspace.host.background-tasks"] });
-  await runtime.initialize(root.context);
-  try {
-    await sessions.create("local", undefined, "agent");
-    await sessions.create("other", undefined, "agent");
-    expect(await runtime.runs.run("local", { agentRunId: "develop-run", content: "Create a custom echo tool", model: "test" })).toMatchObject({ outcome: "completed" });
-    const results = (await sessions.inspectEvents("local")).filter(e => e.type === "tool/result");
-    expect(results).toHaveLength(4);
-    expect(JSON.stringify(results.at(-1))).toContain('"bound"');
-    expect(seen.filter(s => s.phase === "develop").every(s => !s.tools.includes("custom_echo"))).toBe(true);
-    expect((await runtime.runs.service.snapshot("local")).runs).toHaveLength(1);
-    expect(await runtime.runs.inspectCapability(TOOL_RUNTIME_SERVICE, tools => !!tools?.registry.listDefinitions().some(d => d.name === "custom_echo"), "local")).toBe(true);
-    phase = "use"; step = 0;
-    expect(await runtime.runs.run("local", { agentRunId: "use-run", content: "Use it", model: "test" })).toMatchObject({ outcome: "completed" });
-    expect(seen.filter(s => s.phase === "use").every(s => s.tools.includes("custom_echo"))).toBe(true);
-    expect(JSON.stringify((await sessions.inspectEvents("local")).filter(e => e.type === "tool/result"))).toContain('"echoed":"hello"');
-    expect(approvals).toEqual(["plugin_manager", "plugin_manager", "custom_echo"]);
-    phase = "other"; step = 0;
-    await runtime.runs.run("other", { content: "Hello", model: "test" });
-    expect(seen.at(-1)?.tools).not.toContain("custom_echo");
-    const binding = await runtime.hmr.inspect("local");
-    expect(binding.harnessId).not.toBe("main");
-    await runtime.dispose();
-    await root.dispose();
-    root = await createCordisRoot();
-    await root.mount("host", ctx => { for (const [name, value] of Object.entries(ports)) ctx.provide(name, value); }, { provides: Object.keys(ports) });
-    root.context.provide?.("session.checkpoint", { flush: async (value: { sessionId: string; throughSeq: number }) => sessions.getOpen(value.sessionId)!.flush(value.throughSeq) });
-    runtime = new AgentRuntimeService(root.context);
-    await root.mount("subagent-host", ctx => { ctx.provide("actspace.host.subagents", runtime.subagents); ctx.provide("actspace.host.background-tasks", runtime.backgroundTasks); }, { provides: ["actspace.host.subagents", "actspace.host.background-tasks"] });
-    await runtime.initialize(root.context);
-    expect(await runtime.hmr.inspect("local")).toEqual(binding);
-    phase = "recovered"; step = 0;
-    await runtime.runs.run("local", { content: "After restart", model: "test" });
-    expect(seen.at(-1)?.tools).toContain("custom_echo");
-  } finally { await runtime.dispose(); await sessions.closeAll(); await root.dispose(); await rm(directory, { recursive: true, force: true }); }
-}, 30000);
+}
+
+async function boot(dataRoot: string, workspace: string, attempt: LaunchAttempt, approvals: ApprovalRequest[], adapter: ReturnType<typeof scriptedAdapter>): Promise<BootedRuntimeProfile> {
+  const capabilitySet = { ids: host.capabilityCeiling, has: () => true, get: <T>() => ({}) as T };
+  let submits = 0;
+  const approvalBroker = { requestApproval: async (request: ApprovalRequest): Promise<ApprovalDecision> => {
+    approvals.push(request);
+    const decidedAt = new Date().toISOString();
+    if (request.toolName !== "plugin_edit_submit") return { requestId: request.requestId, kind: "deny", code: "user-denied", decidedAt, reason: "这个测试里只有提交修改会被问到" };
+    return ++submits === 1
+      ? { requestId: request.requestId, kind: "deny", code: "user-denied", decidedAt, reason: "说明再写清楚一点" }
+      : { requestId: request.requestId, kind: "once", decidedAt };
+  } };
+  const env = { workspaceRoot: workspace, permissionMode: "default" as const, hostCapabilities: new Set<string>(host.capabilityCeiling), capabilitySet, approvalBroker, createArtifact: async () => { throw new Error("No artifacts in this test."); } };
+  const readArtifact = async () => { throw new Error("No artifacts in this test."); };
+  return bootProfileRuntime({ host, dataRoot, toolEnvironment: env, composition: createProfileComposition(RUNTIME_PROFILE_IDS.headless, host), harnessStats: false,
+    hostServices: createRuntimeHostServices({ descriptor: host, dataRoot, workspaceRoot: workspace, toolEnvironment: env, services: {
+      "host.approval": approvalBroker,
+      ...createNodeToolHostServices({ workspaceRoot: workspace, tmpRoot: join(dataRoot, "tmp"), model: "test", readArtifact }),
+      "actspace.host.llm": { credentials: { resolve: async () => ({}) }, routes: [{ routeId: "default", providerId: "test", modelPattern: "*", credentialRef: "test", defaults: {}, adapter }] },
+    } }),
+    cordis: { configPath: runtimeCordisConfigPath(), admission: await inspectCordisAdmission() },
+    launch: attempt.launch, ...(attempt.hostSelection ? { hostSelection: attempt.hostSelection } : {}),
+    disabledPlugins: [],
+  });
+}
+
+const cleanup: string[] = [];
+let launched: LaunchResult<BootedRuntimeProfile> | undefined;
+afterAll(async () => {
+  await launched?.value.shutdown();
+  resetRuntimeProcessGuardForTest();
+  await Promise.all(cleanup.map(path => rm(path, { recursive: true, force: true })));
+});
+
+it("runs the plugin edit pipeline: start, write a bundle, submit, deny, submit again, approve, use the new tool, restart", async () => {
+  resetRuntimeProcessGuardForTest();
+  const dataRoot = await mkdtemp(join(tmpdir(), "actspace-evolution-data-"));
+  cleanup.push(dataRoot);
+  const workspace = join(dataRoot, "workspace");
+  await mkdir(workspace, { recursive: true });
+  const approvals: ApprovalRequest[] = [];
+  const seen: string[][] = [];
+  const script: Script = { phase: "develop", worktree: "" };
+  const runtimeOf = () => getService(launched!.value.context, AGENT_RUNTIME_SERVICE)!;
+  const adapter = scriptedAdapter(script, seen, async () => {
+    const view = await (await runtimeOf().pluginEdits()).inspect({ query: "edits" });
+    if (view.query !== "edits") throw new Error("harness_inspect edits returned another view");
+    return view.edits.find(edit => edit.name === "word-tool")!.worktree;
+  });
+  const launch = async () => { launched = await launchWithFallback({ dataRoot, customDisabled: false, boot: attempt => boot(dataRoot, workspace, attempt, approvals, adapter) }); };
+
+  await launch();
+  const sessions = getService(launched!.value.context, SESSION_RUNTIME_SERVICE)!;
+  await sessions.create("local", workspace, "agent");
+  expect(await runtimeOf().runs.run("local", { agentRunId: "develop-run", content: "加一个字数统计工具", model: "test" })).toMatchObject({ outcome: "completed" });
+
+  // The tool results, in order: start, the denied submit, the approved submit, the new tool.
+  const results = (await sessions.inspectEvents("local")).filter(event => event.type === "tool/result").map(event => JSON.stringify(event.data));
+  expect(results).toHaveLength(4);
+  expect(results[0]).toContain("已开始修改 word-tool");
+  expect(results[1]).toContain("application: rejected");
+  expect(results[1]).toContain("说明再写清楚一点");
+  expect(results[2]).toContain("application: applied");
+  expect(results[2]).toContain("effective: next-step");
+  expect(results[2]).toContain(`目的：${PURPOSE}`);
+  expect(results[3]).toContain("字符数 13，词数 3，行数 1");
+
+  // One approval per submit, carrying the review; the tools' other calls asked nothing.
+  expect(approvals.map(request => request.toolName)).toEqual(["plugin_edit_submit", "plugin_edit_submit"]);
+  expect(approvals[0]?.review).toMatchObject({ kind: "plugin-edit", edit: "word-tool", purpose: PURPOSE, effective: "next-step" });
+
+  // The new tool shows up in the same turn, after the approved submit and not before.
+  expect(seen.length).toBeGreaterThanOrEqual(4);
+  expect(seen.slice(0, 3).every(names => !names.includes("word_count"))).toBe(true);
+  expect(seen[3]).toContain("word_count");
+
+  // `main` has the commit; the bundle is listed.
+  const edits = await runtimeOf().pluginEdits();
+  const history = await edits.inspect({ query: "history" });
+  expect(JSON.stringify(history)).toContain("说明写清楚一点");
+
+  // The Host hands `harness_inspect` the `actspace-docs` folder, in the overview and in the runtime view.
+  expect(await edits.inspect({})).toMatchObject({ query: "overview", docs: actspaceDocsRoot });
+  expect(await edits.inspect({ query: "runtime" })).toMatchObject({ query: "runtime", paths: { docs: actspaceDocsRoot } });
+
+  // After a restart the approved bundle is loaded again, with nothing pending.
+  await launched!.value.shutdown();
+  resetRuntimeProcessGuardForTest();
+  script.phase = "idle";
+  seen.length = 0;
+  await launch();
+  expect(launched!.level).toBe("approved");
+  const reopened = getService(launched!.value.context, SESSION_RUNTIME_SERVICE)!;
+  await reopened.create("after-restart", workspace, "agent");
+  expect(await runtimeOf().runs.run("after-restart", { content: "重启之后", model: "test" })).toMatchObject({ outcome: "completed" });
+  expect(seen[0]).toContain("word_count");
+}, 180_000);

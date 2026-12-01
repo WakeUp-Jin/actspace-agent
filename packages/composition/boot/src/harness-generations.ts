@@ -27,7 +27,7 @@ export interface HarnessLease {
 export interface HarnessMountObservation {
   readonly observer: HarnessMountObserver;
   /** The mount was selected under this revision. */
-  activated(revision: number): void;
+  activated(revision: number, inventory?: readonly { readonly id: string; readonly origin?: string; readonly provides: readonly string[] }[]): void;
   /** Preparation failed after the observer saw some plugins. */
   failed(): void;
   /** The mount was thrown away without being selected. */
@@ -49,7 +49,7 @@ export class HarnessGenerations {
   #closed = false;
   #closing?: Promise<void>;
   readonly #waiters = new Set<() => void>();
-  constructor(private readonly parent: CordisContext, private readonly options: { readonly observe?: HarnessMountObservationFactory } = {}) {}
+  constructor(private readonly parent: CordisContext, private readonly options: { readonly onIdle?: (harnessId: string) => void; readonly observe?: HarnessMountObservationFactory } = {}) {}
 
   prepare(harnessId: string, expectedRevision: number, request: HarnessMountRequest): Promise<HarnessCandidate> {
     this.#assertOpen(harnessId);
@@ -76,21 +76,6 @@ export class HarnessGenerations {
     return promise;
   }
 
-  /** This synchronous commit is the ordering point shared with acquire(). */
-  activate(candidate: HarnessCandidate): { readonly revision: number; readonly generationId: string } {
-    this.#assertOpen(candidate.harnessId);
-    const record = this.#owned(candidate);
-    if (record.state !== "ready") throw new HarnessError("INVALID_CANDIDATE", candidate.harnessId, "Candidate is already consumed");
-    const previous = this.#current.get(candidate.harnessId);
-    if ((previous?.revision ?? 0) !== candidate.expectedRevision) throw new HarnessError("BASELINE_CONFLICT", candidate.harnessId, "Harness baseline changed; discard and prepare again");
-    const revision = candidate.expectedRevision + 1;
-    record.state = "current";
-    this.#current.set(candidate.harnessId, { record, revision });
-    this.#observed(record, revision);
-    if (previous) { previous.record.state = "retired"; void this.#collect(previous.record); }
-    return Object.freeze({ revision, generationId: candidate.generationId });
-  }
-
   /** Restore durable selection before admitting any leases. */
   restore(candidate: HarnessCandidate, revision: number): void {
     this.#assertOpen(candidate.harnessId);
@@ -99,6 +84,30 @@ export class HarnessGenerations {
     record.state = "current";
     this.#current.set(candidate.harnessId, { record, revision });
     this.#observed(record, revision);
+  }
+
+  /**
+   * Changes the current generation of `harnessId` to `request` without a new generation: the
+   * generation id stays, leases already held see the changed entries, and the revision moves on by
+   * one. `expectedRevision` must be the current revision. On failure the generation keeps its
+   * previous entries and digest.
+   */
+  async replaceInPlace(harnessId: string, expectedRevision: number, request: HarnessMountRequest): Promise<{ readonly revision: number; readonly generationId: string; readonly executionDigest: string }> {
+    this.#assertOpen(harnessId);
+    const current = this.#current.get(harnessId);
+    if (!current) throw new HarnessError("NO_CURRENT", harnessId, "No active Harness composition");
+    if (current.revision !== expectedRevision) throw new HarnessError("BASELINE_CONFLICT", harnessId, "Harness baseline changed; read the current revision and try again");
+    const { record } = current;
+    try { await record.mount.update(request); }
+    catch (cause) { throw new HarnessError("PREPARE_FAILED", harnessId, `Harness in-place update failed: ${harnessId}`, { cause }); }
+    if (this.#current.get(harnessId)?.record !== record) throw new HarnessError("BASELINE_CONFLICT", harnessId, "Harness changed during the in-place update");
+    const revision = expectedRevision + 1;
+    const candidate = Object.freeze({ harnessId, expectedRevision: expectedRevision, generationId: record.candidate.generationId, executionDigest: record.mount.executionDigest });
+    record.candidate = candidate;
+    this.#ownedRecords.set(candidate, record);
+    this.#current.set(harnessId, { record, revision });
+    this.#observed(record, revision);
+    return Object.freeze({ revision, generationId: candidate.generationId, executionDigest: candidate.executionDigest });
   }
 
   acquire(harnessId: string, generationId?: string): HarnessLease {
@@ -117,12 +126,16 @@ export class HarnessGenerations {
         const errors: unknown[] = [];
         try { await scope.dispose(); } catch (error) { errors.push(error); }
         record.users--;
+        if (record.users === 0 && !this.#closed) this.options.onIdle?.(harnessId);
         try { await this.#collect(record); } catch (error) { errors.push(error); }
         this.#notify();
         if (errors.length) throw new AggregateError(errors, "Harness lease cleanup failed");
       })(),
     });
   }
+
+  users(harnessId = "main"): number { return this.#current.get(harnessId)?.record.users ?? 0; }
+  running(harnessId = "main"): HarnessMountRequest | undefined { return this.#current.get(harnessId)?.record.mount.request; }
 
   identityForScope(scope: AgentScope): { harnessId: string; generationId: string } {
     scope.assertActive();
@@ -161,7 +174,10 @@ export class HarnessGenerations {
   #observe(harnessId: string, expectedRevision: number): HarnessMountObservation | undefined {
     try { return this.options.observe?.({ harnessId, expectedRevision }); } catch { return undefined; }
   }
-  #observed(record: Generation, revision: number): void { try { record.observation?.activated(revision); } catch { /* statistics never affect selection */ } }
+  #observed(record: Generation, revision: number): void { try { record.observation?.activated(revision, record.mount.request.composition.entries.filter(entry => entry.enabled && entry.state !== "skipped").map(entry => {
+    const source = record.mount.request.artifacts.get(entry.pluginId)?.manifest.plugin.source;
+    return { id: entry.entryId, provides: entry.provides, origin: source?.reference.startsWith("evolution:") ? "evolved" : source?.kind === "builtin" ? "builtin" : "user" };
+  })); } catch { /* statistics never affect selection */ } }
   #discarded(record: Generation): void { try { record.observation?.discarded(); } catch { /* ignored */ } }
   #collect(record: Generation): Promise<void> | undefined {
     if (record.cleanup) return record.cleanup;

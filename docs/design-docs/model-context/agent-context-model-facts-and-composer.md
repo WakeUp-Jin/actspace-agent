@@ -40,7 +40,7 @@ ContextPopup 当前优先消费 provider usage，并把它压缩成 Conversation
 ModelDefinition / provider catalog
   └─ 模型能力：contextWindow、maxTokens、reasoning、input
 
-SettingsService → <userData>/settings.json
+SettingsService → <主目录>/settings.json
   └─ 模型定义、installed 状态、taskBindings.defaultChat/utility/explore
 
 Composer 临时状态
@@ -52,7 +52,7 @@ Session Journal
   └─ request/context：小快照（digest、prepared metadata、contextModel）
 ```
 
-API Key 继续只进入 `<userData>/secrets.json`，不得进入 settings、request snapshot、Journal 或 Projection。
+API Key 继续只进入 `<主目录>/secrets.json`，不得进入 settings、request snapshot、Journal 或 Projection。
 
 ## 5. 数据契约入口
 
@@ -71,7 +71,7 @@ Request Model Facts、Journal 事件、容量优先级、Usage 与 Context estim
 
 ## 7. 模型配置与持久化规范
 
-ActSpace 的非敏感模型配置继续写入 `<userData>/settings.json`：
+ActSpace 的非敏感模型配置继续写入 `<主目录>/settings.json`：
 
 - builtin / curated definitions 由代码注册表提供；
 - provider catalog / custom definitions 写入 `models.definitions`；

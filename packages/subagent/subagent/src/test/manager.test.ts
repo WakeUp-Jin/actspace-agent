@@ -75,7 +75,7 @@ async function fixture(options: { script?: TurnScript; syncWaitMs?: number; sett
         release: async () => { if (session) live.delete(session.header.sessionId); await leaseScope.dispose(); },
       };
     },
-    transcriptPath: id => `/data/sessions-v2/${id}/transcript.md`,
+    transcriptPath: id => `/data/sessions/${id}/transcript.md`,
     refreshTranscript: async id => { refreshed.push(id); },
     models: () => ({ listUsableModels: () => MODELS, subagentDefaultModel: () => options.setting ?? null }),
     parentConfiguration: () => options.parent ?? { model: "conn/fast", thinkingEnabled: false },
@@ -119,7 +119,7 @@ describe("SubagentManager", () => {
     const started = await f.spawn({ background: true });
     expect(started.ok).toBe(true);
     const agentId = idOf(started);
-    const transcript = `/data/sessions-v2/${agentId}/transcript.md`;
+    const transcript = `/data/sessions/${agentId}/transcript.md`;
     expect(started.text).toBe([
       `Started subagent ${agentId} (review auth) in the background.`,
       `transcript: ${transcript}`,
@@ -162,7 +162,7 @@ describe("SubagentManager", () => {
     const f = await fixture({ syncWaitMs: 30 });
     const done = await f.spawn();
     const first = idOf(done);
-    expect(done.text).toBe(`Subagent ${first} (review auth) finished.\ntranscript: /data/sessions-v2/${first}/transcript.md\n\ndone`);
+    expect(done.text).toBe(`Subagent ${first} (review auth) finished.\ntranscript: /data/sessions/${first}/transcript.md\n\ndone`);
     expect(subagentTree(f.root).agents[first].activations[0]).toMatchObject({ background: false, settle: { delivery: "returned" } });
     expect(f.backgroundTasks.list("root", { activeOnly: false })).toEqual([]);
     expect(pendingTexts(f.root)).toEqual([]);
@@ -235,7 +235,7 @@ describe("SubagentManager", () => {
     expect(subagentTree(f.root).agents[background].activations[0].settle).toMatchObject({ status: "interrupted", delivery: "stopped" });
     expect(pendingTexts(f.root)).toEqual([[
       "<task_notification>", `<task_id>${background}</task_id>`, "<kind>agent</kind>", "<description>review auth</description>", "<status>stopped</status>",
-      `<summary>The user stopped subagent ${background} (review auth) from the app.</summary>`, `<transcript>/data/sessions-v2/${background}/transcript.md</transcript>`, "</task_notification>",
+      `<summary>The user stopped subagent ${background} (review auth) from the app.</summary>`, `<transcript>/data/sessions/${background}/transcript.md</transcript>`, "</task_notification>",
     ].join("\n")]);
     const syncId = Object.keys(subagentTree(f.root).agents).find(id => id !== background)!;
     expect(await f.manager.stopByUser("root", syncId)).toEqual({ ok: true, message: `Stopped subagent ${syncId}.` });
@@ -290,7 +290,7 @@ describe("SubagentManager", () => {
     expect(pendingTexts(second.root)).toEqual([[
       "<task_notification>", `<task_id>${background}</task_id>`, "<kind>agent</kind>", "<description>review auth</description>", "<status>lost</status>",
       `<summary>Subagent ${background} (review auth) was interrupted because the app exited. Its transcript shows how far it got; start a new subagent if the work still needs doing.</summary>`,
-      `<transcript>/data/sessions-v2/${background}/transcript.md</transcript>`, "</task_notification>",
+      `<transcript>/data/sessions/${background}/transcript.md</transcript>`, "</task_notification>",
     ].join("\n")]);
     await second.backgroundTasks.reconcile(second.root);
     await second.manager.recoverLost(second.root);
@@ -420,7 +420,7 @@ describe("SubagentManager forks", () => {
     const boundary = await parentMidTurn(f.root);
     const started = await fork(f);
     const agentId = idOf(started);
-    const transcriptPath = `/data/sessions-v2/${agentId}/transcript.md`;
+    const transcriptPath = `/data/sessions/${agentId}/transcript.md`;
     expect(started.text.split("\n")[0]).toBe(`Started forked subagent ${agentId} (try plan B) in the background.`);
     expect(started.ok && started.detail).toEqual([
       { label: "actspace.context.trace", value: { kind: "trace", path: transcriptPath, description: "Subagent transcript: try plan B" } },

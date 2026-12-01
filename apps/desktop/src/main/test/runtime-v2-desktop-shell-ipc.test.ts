@@ -50,7 +50,7 @@ describe("runtime v2 desktop shell IPC", () => {
     const snapshotSpy = vi.spyOn(ReviewGitEngine.prototype, "getSnapshot").mockImplementation(realSnapshot);
     const trusted = trustedWindow();
     const registration = registerRuntimeDesktopShell({
-      roots: { dataRoot: root, sessionRoot: join(root, "sessions-v2"), logRoot: join(root, "logs"), tmpRoot: join(root, "tmp"), defaultWorkspaceRoot: registered, workspaceRoot: registered },
+      roots: { dataRoot: root, desktopRoot: join(root, "desktop"), sessionRoot: join(root, "sessions"), logRoot: join(root, "logs"), tmpRoot: join(root, "tmp"), defaultWorkspaceRoot: registered, workspaceRoot: registered },
       getMainWindow: () => trusted.window as never,
       listSessions: async () => [{ workspaceRoot: workspace }],
     });
@@ -93,7 +93,7 @@ describe("runtime v2 desktop shell IPC", () => {
     const trusted = trustedWindow();
     const send = vi.spyOn(trusted.window.webContents, "send");
     const registration = registerRuntimeDesktopShell({
-      roots: { dataRoot: root, sessionRoot: join(root, "sessions-v2"), logRoot: join(root, "logs"), tmpRoot: join(root, "tmp"), defaultWorkspaceRoot: registeredRoot, workspaceRoot: registeredRoot },
+      roots: { dataRoot: root, desktopRoot: join(root, "desktop"), sessionRoot: join(root, "sessions"), logRoot: join(root, "logs"), tmpRoot: join(root, "tmp"), defaultWorkspaceRoot: registeredRoot, workspaceRoot: registeredRoot },
       getMainWindow: () => trusted.window as never,
       listSessions: async () => sessionOnly ? [{ workspaceRoot: workspace }] : [],
     });
@@ -129,7 +129,7 @@ describe("runtime v2 desktop shell IPC", () => {
   it("rejects calls when the main window is missing", async () => {
     handlers.clear();
     const registration = registerRuntimeDesktopShell({
-      roots: { dataRoot: "/data", sessionRoot: "/data/sessions-v2", logRoot: "/logs", tmpRoot: "/tmp", defaultWorkspaceRoot: "/workspace", workspaceRoot: "/workspace" },
+      roots: { dataRoot: "/data", desktopRoot: "/desktop", sessionRoot: "/data/sessions", logRoot: "/logs", tmpRoot: "/tmp", defaultWorkspaceRoot: "/workspace", workspaceRoot: "/workspace" },
       getMainWindow: () => undefined,
       listSessions: async () => [],
     });
@@ -148,7 +148,7 @@ describe("runtime v2 desktop shell IPC", () => {
     await Promise.all([workspace, worktree, outside].map((dir) => writeFile(join(dir, "a.md"), dir)));
     const trusted = trustedWindow();
     const registration = registerRuntimeDesktopShell({
-      roots: { dataRoot, sessionRoot: join(dataRoot, "sessions-v2"), logRoot: join(dataRoot, "logs"), tmpRoot: join(dataRoot, "tmp"), defaultWorkspaceRoot: workspace, workspaceRoot: workspace },
+      roots: { dataRoot, desktopRoot: join(dataRoot, "desktop"), sessionRoot: join(dataRoot, "sessions"), logRoot: join(dataRoot, "logs"), tmpRoot: join(dataRoot, "tmp"), defaultWorkspaceRoot: workspace, workspaceRoot: workspace },
       getMainWindow: () => trusted.window as never,
       listSessions: async () => [{ workspaceRoot: worktree }],
     });

@@ -9,7 +9,7 @@ node scripts/acceptance/agent-refactor/fixture.mjs control --root /tmp/actspace-
 node scripts/acceptance/agent-refactor/fixture.mjs stop --root /tmp/actspace-final-cu-new
 ```
 
-start 输出并保存 `fixture.json`：Provider/Host/WSS/control 动态回环端口、PID、证书、独立数据目录、Desktop 启动命令和 Host 配对命令。执行生成的 `start-desktop.sh`；以日志 `[dev-runtime]` 的 appId 操作应用。首屏必须核实 workspace 是 fixture 的 workspace；新建会话若落到默认 Downloads，通过 UI 选择隔离 workspace 后再发任务。
+start 输出并保存 `fixture.json`：Provider/Host/WSS/control 动态回环端口、PID、证书、独立主目录和桌面端目录、Desktop 启动命令和 Host 配对命令。执行生成的 `start-desktop.sh`；以日志 `[dev-runtime]` 的 appId 操作应用。首屏必须核实 workspace 是 fixture 的 workspace；新建会话若落到默认 Downloads，通过 UI 选择隔离 workspace 后再发任务。
 
 控制命令仅访问带本次 instanceId 的独立 control HTTP 端口；产品 Provider/WSS 端口不接受控制。支持 hold/release、summary-hold/summary-release、summary-error/summary-ok、title-hold/title-release、offline/online、upload-error/upload-ok、status。stop 等待本次拥有的 Host 退出，不按名称杀进程；保留证据，重复 stop 安全。已停止目录保留原状。`resume --root <原目录>` 只用于继续同一验收：沿用 Provider/WSS/Host/control 端口、设置、证书和数据，不重新 seed；Host 重新启动，控制 instanceId 更新，Provider 请求编号继续。新一轮独立验收仍创建新目录。
 
@@ -46,7 +46,7 @@ node scripts/acceptance/agent-refactor/ssh-fixture.mjs --root /tmp/actspace-ssh-
 ```sh
 pnpm --filter @actspace/desktop dev:renderer
 # 另一个终端；使用原 fixture 的实际绝对路径
-ACTSPACE_DATA_DIR="/tmp/actspace-final-cu-new/desktop-data" ACTSPACE_WORKSPACE_ROOT="/tmp/actspace-final-cu-new/workspace" \
+ACTSPACE_HOME="/tmp/actspace-final-cu-new/home" ACTSPACE_DESKTOP_DATA_DIR="/tmp/actspace-final-cu-new/desktop-data" ACTSPACE_WORKSPACE_ROOT="/tmp/actspace-final-cu-new/workspace" \
 NODE_EXTRA_CA_CERTS="/tmp/actspace-final-cu-new/cert.pem" ACTSPACE_ACCEPTANCE_SSH_CONFIG="/tmp/actspace-ssh-cu-new/ssh_config" \
 VITE_DEV_SERVER_URL=http://127.0.0.1:5173 \
 node scripts/run-electron-dev.mjs scripts/acceptance/agent-refactor/ssh-desktop-entry.cjs

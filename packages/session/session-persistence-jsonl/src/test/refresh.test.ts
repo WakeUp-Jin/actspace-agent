@@ -231,7 +231,7 @@ it("a snapshot not produced by this storage (or a missing file) refreshes as a f
   const base = await storage.inspect("foreign");
   const copy = { ...base };
   expect((await storage.refresh("foreign", copy)).kind).toBe("replaced");
-  await rm(join(dataRoot, "sessions-v2", "foreign"), { recursive: true });
+  await rm(join(dataRoot, "sessions", "foreign"), { recursive: true });
   await expect(storage.refresh("foreign", base)).rejects.toThrow();
 });
 

@@ -6,17 +6,17 @@ import { estimateMessage, estimateRequestInput } from "@actspace/shared";
 import type { LlmContentBlock, LlmMessage, LlmToolDefinition } from "@actspace/llm-service";
 import type { LlmServiceContract, PreparedLlmCall } from "@actspace/llm-service";
 import type { LlmStreamEvent } from "@actspace/llm-service";
-import { LlmRuntimeError, redactLlmText, type LlmFailure } from "@actspace/llm-service";
+import { isLlmRuntimeError, redactLlmText, type LlmFailure } from "@actspace/llm-service";
 import { DEFAULT_LLM_RETRY_POLICY, retryDelay, retryPolicySnapshot } from "@actspace/llm-service";
 import type { PreparedRequestMetadata } from "@actspace/prompt";
 import type { AgentScope } from "@actspace/scope";
 import { settleOpenTurnWork, type SessionHandle } from "@actspace/session-persistence";
-import type { ToolCallInput, ToolPreparedEnvironment } from "@actspace/tool-runtime";
+import { isToolRuntimeError, type ToolCallInput, type ToolPreparedEnvironment } from "@actspace/tool-runtime";
 import type { ToolRuntimeContract } from "@actspace/tool-runtime";
 import type { ToolExecutionResult } from "@actspace/tool-runtime";
 import { allowedAgentModeTools, createAgentEventDispatcher, defaultAgentSubject, type AgentDescriptor, type AgentSubject, type AgentEventDispatcher, type AgentHookInput } from "@actspace/agent";
 import type { ContextCompactor } from "@actspace/context-engine";
-import { AgentRuntimeError } from "@actspace/agent";
+import { AgentRuntimeError, isAgentRuntimeError } from "@actspace/agent";
 import type { MainAgentInbox } from "@actspace/agent";
 import type { RunTurnResult } from "@actspace/agent";
 import { ACTSPACE_SERVICE_IDS, getService, serviceView, type CordisContext, type AgentNotification } from "@actspace/cordis-adapter";
@@ -263,7 +263,7 @@ export class AgentLoop {
       this.emitLive({ kind: "run-state", agentRunId, turnId, message: "step-limit" });
       return Object.freeze({ agentRunId, turnId, reason: "step-limit", steps: stepCount, finalText });
     } catch (error) {
-      const cause = error instanceof AgentRuntimeError && isRecord(error.cause) ? error.cause : undefined;
+      const cause = isAgentRuntimeError(error) && isRecord(error.cause) ? error.cause : undefined;
       const failure = { ...normalizeLlmFailure(error, 1), ...(cause as LlmFailure | undefined), message: redactLlmText(error instanceof Error ? error.message : String(error)).slice(0, 2000) };
       let settlementFailure: unknown;
       if (this.options.session.durabilityState !== "blocked") {
@@ -482,26 +482,10 @@ export class AgentLoop {
 
   private async runTools(calls: readonly CollectedToolCall[], ids: { agentRunId: string; turnId: string; stepId: string; requestId: string }, signal: AbortSignal, visibleToolNames: ReadonlySet<string>, mainModel?: string, modelOutputBatchChars?: number): Promise<readonly ToolExecutionResult[]> {
     const unavailable = calls.find((call) => !visibleToolNames.has(call.name));
-    if (unavailable !== undefined) {
-      // The assistant message already contains every call. Settle the whole
-      // rejected batch without executing it so the next request remains valid.
-      const results: ToolExecutionResult[] = [];
-      for (const call of calls) {
-        const summary = `Tool batch rejected: ${unavailable.name} is not visible in this Agent scope. No tools in this batch were executed.`;
-        const result: ToolExecutionResult = { callId: call.callId, pluginId: "@actspace/core", name: call.name,
-          registrationId: "scope-rejected", definitionVersion: 1, definitionDigest: "scope-rejected",
-          status: "denied", summary, modelOutput: [{ type: "text", text: summary }], detail: [], artifacts: [],
-          finalizerFailures: [], dispatched: false };
-        await this.options.session.append(coreEvent("tool/call", { ...ids, callId: call.callId, pluginId: result.pluginId, name: call.name, args: parseArgs(call.arguments) }));
-        const event = await this.options.session.append(coreEvent("tool/result", { callId: call.callId, pluginId: result.pluginId, name: call.name, status: result.status, summary, modelOutput: result.modelOutput, detail: [], artifacts: [], failure: null, renderer: null }, {
-          surface: { kind: "append" },
-        }));
-        this.emitLive({ kind: "tool-finished", ...ids, callId: call.callId, name: call.name, result, resultEventId: `v2-${event.seq}` });
-        this.notify("tools/result", result);
-        results.push(result);
-      }
-      return results;
-    }
+    if (unavailable !== undefined) return this.settleUnexecuted(calls, `Tool batch rejected: ${unavailable.name} is not visible in this Agent scope. No tools in this batch were executed.`, ids, true);
+    // A plugin changed in place can unload a tool after this step's tool list was sent.
+    const unloaded = calls.find((call) => !this.toolStillLoaded(call.name));
+    if (unloaded !== undefined) return this.settleUnexecuted(calls, unloadedSummary(unloaded.name), ids, true);
     const resolvedCalls = calls.map((call) => ({ call, definition: this.options.tools.registry.capture(call.name).definition }));
     for (const { call, definition } of resolvedCalls) {
       const args = parseArgs(call.arguments);
@@ -527,8 +511,46 @@ export class AgentLoop {
       },
     } };
     const inputs: ToolCallInput[] = resolvedCalls.map(({ call, definition }) => ({ callId: call.callId, name: definition.name, arguments: parseArgs(call.arguments), sessionId: this.options.session.header.sessionId, agentId: this.subject.agentId, ...ids, signal }));
-    return this.options.tools.executeBatch(inputs, environment);
+    try {
+      return await this.options.tools.executeBatch(inputs, environment);
+    } catch (error) {
+      // The batch captures every tool before running any: TOOL_NOT_FOUND here means nothing ran.
+      if (!isToolRuntimeError(error) || error.failure.code !== "TOOL_NOT_FOUND") throw error;
+      const gone = calls.find((call) => !this.toolStillLoaded(call.name)) ?? calls[0]!;
+      return this.settleUnexecuted(calls, unloadedSummary(gone.name), ids, false);
+    }
   }
+
+  private toolStillLoaded(name: string): boolean {
+    try { this.options.tools.registry.capture(name); } catch { return false; }
+    return this.options.toolScopeToken === undefined || this.options.descriptor.kind === "subagent" || this.options.scope.tools.get(name) !== undefined;
+  }
+
+  /**
+   * The assistant message already contains every call: settle the whole batch without executing it
+   * so the next request stays valid. `recordCalls` is false when the `tool/call` events were already written.
+   */
+  private async settleUnexecuted(calls: readonly CollectedToolCall[], summary: string, ids: { agentRunId: string; turnId: string; stepId: string; requestId: string }, recordCalls: boolean): Promise<readonly ToolExecutionResult[]> {
+    const results: ToolExecutionResult[] = [];
+    for (const call of calls) {
+      const result: ToolExecutionResult = { callId: call.callId, pluginId: "@actspace/core", name: call.name,
+        registrationId: "scope-rejected", definitionVersion: 1, definitionDigest: "scope-rejected",
+        status: "denied", summary, modelOutput: [{ type: "text", text: summary }], detail: [], artifacts: [],
+        finalizerFailures: [], dispatched: false };
+      if (recordCalls) await this.options.session.append(coreEvent("tool/call", { ...ids, callId: call.callId, pluginId: result.pluginId, name: call.name, args: parseArgs(call.arguments) }));
+      const event = await this.options.session.append(coreEvent("tool/result", { callId: call.callId, pluginId: result.pluginId, name: call.name, status: result.status, summary, modelOutput: result.modelOutput, detail: [], artifacts: [], failure: null, renderer: null }, {
+        surface: { kind: "append" },
+      }));
+      this.emitLive({ kind: "tool-finished", ...ids, callId: call.callId, name: call.name, result, resultEventId: `v2-${event.seq}` });
+      this.notify("tools/result", result);
+      results.push(result);
+    }
+    return results;
+  }
+}
+
+function unloadedSummary(name: string): string {
+  return `Tool batch rejected: ${name} was unloaded after this step's tool list was sent (its plugin was changed or removed while the step ran). No tools in this batch were executed. Use the tools listed in the next request.`;
 }
 
 type CollectedToolCall = { readonly callId: string; readonly name: string; readonly arguments: string };
@@ -570,7 +592,7 @@ function cancellableDelay(delayMs: number, signal: AbortSignal): Promise<boolean
   });
 }
 function normalizeLlmFailure(error: unknown, attempt: number): LlmFailure {
-  if (error instanceof LlmRuntimeError) return Object.freeze({ ...error.failure, attempt });
+  if (isLlmRuntimeError(error)) return Object.freeze({ ...error.failure, attempt });
   const message = error instanceof Error ? error.message : String(error);
   return Object.freeze({ kind: "unknown", message, retryable: false, attempt });
 }
@@ -619,7 +641,7 @@ function compactionSummaries(surface: import("@actspace/session-journal").Sessio
   for (const entry of surface.entries) if (entry.compactionId !== undefined) summaries.push({ messageId: entry.node.messageId, compactionId: entry.compactionId });
   return summaries;
 }
-const USER_MESSAGE_IDS = Symbol("user-message-ids");
+const USER_MESSAGE_IDS = Symbol.for("actspace.user-message-ids");
 function hasUserMessage(session: SessionHandle, messageId: string): boolean {
   const ids = session.journal.project(USER_MESSAGE_IDS, () => new Set<string>(), (prior, event) => {
     if (event.type !== "user/message" || !isRecord(event.data) || typeof event.data.messageId !== "string") return prior;

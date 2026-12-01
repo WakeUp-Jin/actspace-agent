@@ -8,6 +8,7 @@ import { deepseekToolsScenario } from "./deepseek-tools";
 import { emptyScenario, noWorkspaceScenario } from "./empty";
 import { longSessionScenario } from "./long-session";
 import { markdownScenario } from "./markdown";
+import { pluginEditScenario } from "./plugin-edit";
 import { remoteHostScenario } from "./remote-host";
 import { scriptExecutionScenario } from "./script-execution";
 import { sideChatScenario } from "./side-chat";
@@ -24,6 +25,7 @@ export type MockScenario =
   | "approval-pending"
   | "remote-host"
   | "approval-prefix"
+  | "plugin-edit"
   | "context-pagination"
   | "turn-deliverables"
   | "no-workspace"
@@ -48,6 +50,7 @@ export const MOCK_SCENARIOS: Readonly<Record<MockScenario, (clock: MockClock) =>
   "long-session": longSessionScenario,
   "approval-pending": approvalPendingScenario,
   "approval-prefix": approvalPrefixScenario,
+  "plugin-edit": pluginEditScenario,
   "remote-host": remoteHostScenario,
   "turn-deliverables": turnDeliverablesScenario,
   sidebar: sidebarScenario,

@@ -7,6 +7,7 @@ const { bootDesktopRuntime } = vi.hoisted(() => ({ bootDesktopRuntime: vi.fn() }
 vi.mock("../runtime-v2/desktop-host-adapter", () => ({ bootDesktopRuntime }));
 import { DesktopArtifactStore } from "../runtime-v2/artifact-store";
 import { DesktopRuntimeRegistry, type DesktopRuntimeRegistryOptions } from "../runtime-v2/runtime-registry";
+import { builtinLaunchModule } from "./fixtures/launch-module";
 
 const fixtures: Array<{ root: string; registry: DesktopRuntimeRegistry }> = [];
 afterEach(async () => {
@@ -34,7 +35,7 @@ async function fixture() {
     context: { get: (name: string) => name === "desktop.app" ? app : undefined },
     getState: () => ({ runtimeInstanceId: "test" }), shutdown: vi.fn(),
   } });
-  const registry = new DesktopRuntimeRegistry({ roots: { dataRoot: root, workspaceRoot: root, defaultWorkspaceRoot: root }, loadModule: async () => ({}) } as unknown as DesktopRuntimeRegistryOptions);
+  const registry = new DesktopRuntimeRegistry({ roots: { dataRoot: root, workspaceRoot: root, defaultWorkspaceRoot: root }, loadModule: async () => builtinLaunchModule() } as unknown as DesktopRuntimeRegistryOptions);
   fixtures.push({ root, registry });
   await registry.boot();
   return { root, store, ref, content, journal, snapshot, app, registry };

@@ -55,7 +55,7 @@ async function fixture(options: { limit?: number; dataRoot?: string } = {}) {
     openSession: async id => live.get(id) ?? store.open(id),
     getOpenSession: id => live.get(id),
     acquireRun: async () => { throw new Error("external subagents take no Harness lease"); },
-    transcriptPath: id => `/data/sessions-v2/${id}/transcript.md`,
+    transcriptPath: id => `/data/sessions/${id}/transcript.md`,
     refreshTranscript: async id => { refreshed.push(id); },
     models: () => ({ listUsableModels: () => [], subagentDefaultModel: () => null }),
     parentConfiguration: () => ({}),

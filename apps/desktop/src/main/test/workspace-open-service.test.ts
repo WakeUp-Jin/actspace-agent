@@ -16,6 +16,7 @@ async function makeRoots(): Promise<AppDataRoots> {
   created.push(workspaceRoot);
   return {
     dataRoot: workspaceRoot,
+    desktopRoot: join(workspaceRoot, "desktop"),
     sessionRoot: join(workspaceRoot, "sessions"),
     logRoot: join(workspaceRoot, "logs"),
     tmpRoot: join(workspaceRoot, "tmp"),

@@ -21,6 +21,8 @@ node apps/cli/dist/cli.js host serve --config /absolute/path/host.json
 
 默认回环端口 4317。公网直接监听必须配置 TLS cert/key；WSS 地址以 `/rpc` 结尾。也可保持回环监听，通过既有 SSH 配置别名转发。Desktop 不接受未知 SSH 指纹，不忽略证书错误，不转发 SSH agent。
 
+配置里可选 `customPluginsDisabled: true`：自写插件包的总开关（桌面端是设置里的 `tools.customPluginsDisabled`），打开后重启，Host 只加载内置插件；改回 `false` 再重启，已批准的自写插件包恢复。
+
 开发测试可在 `serve` 命令显式添加 `--mock`。它仍使用真实 Host、持久化和网络协议，但不证明真实 Provider 可用。
 
 ## 配对与管理

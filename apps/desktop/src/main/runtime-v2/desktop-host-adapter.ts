@@ -1,7 +1,6 @@
 import { createDesktopToolHostServices } from "./tool-host-services";
 import { DESKTOP_TRUSTED_GRANT_AUDIENCES } from "./trusted-grant-audiences";
 import type { SpeechHostPort } from "@actspace/english-learning";
-import { join } from "node:path";
 import type { RuntimeHostCapability, RuntimeHostDescriptor, RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import { DesktopApprovalBroker } from "./approval-broker";
 import { DesktopArtifactStore } from "./artifact-store";
@@ -11,7 +10,7 @@ import { DEFAULT_CREDENTIAL_REF, DesktopCredentialResolver } from "./credential-
 import { DesktopLlmAdapter } from "./llm-adapter";
 import type { RuntimeModule } from "./runtime-loader";
 import { createDesktopModelsHostPort, type DesktopRuntimeModelPort } from "./model-port";
-import { MODELS_HOST_PORT_ID } from "@actspace/shared";
+import { homePath, MODELS_HOST_PORT_ID } from "@actspace/shared";
 import type { DesktopRuntimeApprovalPort, DesktopRuntimeBrowserPort, DesktopRuntimeRoots } from "./host-ports";
 
 export type DesktopRuntimeBootOptions = {
@@ -47,6 +46,8 @@ export type DesktopRuntimeBootOptions = {
   }) => void;
   readonly onRuntimeLive?: (update: import("@actspace/runtime").AgentLoopLiveEvent) => void;
   readonly disposeCordis?: () => Promise<void>;
+  /** This start's level and the Host side of its selection (`launchWithFallback`); absent: the built-in Harness and Host. */
+  readonly launch?: import("@actspace/runtime").LaunchAttempt;
   /** Optional forensic/legacy plugin config; default boot never reads plugins.json. */
 };
 
@@ -132,7 +133,7 @@ export async function bootDesktopRuntime(options: DesktopRuntimeBootOptions) {
           defaults: {},
         }]),
       }),
-      ...createDesktopToolHostServices({ workspaceRoot: options.roots.workspaceRoot, tmpRoot: options.roots.tmpRoot, modelRuntime: options.models, readArtifact: (sessionId, artifactId) => artifacts.readForSession(sessionId, artifactId), resolveArtifact: (sessionId, artifactId) => artifacts.resolveForSession(sessionId, artifactId), nonoPath: options.nonoPath, ...(options.python === undefined ? {} : { python: options.python }) }),
+      ...createDesktopToolHostServices({ workspaceRoot: options.roots.workspaceRoot, tmpRoot: options.roots.tmpRoot, modelRuntime: options.models, readArtifact: (sessionId, artifactId) => artifacts.readForSession(sessionId, artifactId), resolveArtifact: (sessionId, artifactId) => artifacts.resolveForSession(sessionId, artifactId), nonoPath: options.nonoPath, dataRoot: options.roots.dataRoot, ...(options.python === undefined ? {} : { python: options.python }) }),
       [options.module.PROMPT_HOST_PORT_ID]: Object.freeze({
         workspaceRoot: options.roots.workspaceRoot,
         resolveUserSource: () => options.module.prepareUserPromptSource(options.roots.dataRoot),
@@ -160,11 +161,12 @@ export async function bootDesktopRuntime(options: DesktopRuntimeBootOptions) {
       ...(options.pluginConfig ? { pluginConfig: options.pluginConfig } : {}),
       cordis: { configPath: options.module.runtimeCordisConfigPath(), admission: await options.module.inspectCordisAdmission() },
       disposeCordis: options.disposeCordis,
+      ...(options.launch ? { launch: options.launch.launch, ...(options.launch.hostSelection ? { hostSelection: options.launch.hostSelection } : {}) } : {}),
       onLiveEvent: options.onRuntimeLive,
       rendererAllowlist: DESKTOP_RENDERER_ALLOWLIST,
     });
     if (browser && !browser.ready) profile.recordDiagnostic({ severity: "warning", source: "host", code: "BROWSER_BRIDGE_UNAVAILABLE", message: "Browser Bridge is not ready; browser tools were not activated." });
-    return Object.freeze({ profile, host, artifacts, browserReady: browser?.ready === true, sessionRoot: join(options.roots.dataRoot, "sessions-v2") });
+    return Object.freeze({ profile, host, artifacts, browserReady: browser?.ready === true, sessionRoot: homePath(options.roots.dataRoot, "sessions") });
 }
 
 const DESKTOP_RENDERER_ALLOWLIST = new Map([

@@ -1,6 +1,6 @@
 import type { DesktopBridge } from "@actspace/shared/desktop-bridge";
 import type { SessionListPage, SessionListPageInput, SettingsV4Tools } from "@actspace/shared";
-import type { TaskReceipt, TaskSnapshot } from "@actspace/shared/runtime-v2";
+import type { PluginEditReview, TaskReceipt, TaskSnapshot } from "@actspace/shared/runtime-v2";
 import {
   mockBrowserBridgeStatus,
   mockEnglishLearningState,
@@ -17,6 +17,8 @@ import {
   requireSession,
   sessionObservation,
   sessionProjection,
+  type MockDb,
+  type MockSession,
 } from "./mock-db";
 import { emitLiveMessage, type MockClock } from "./clock";
 import { MOCK_REPLY, MOCK_SIDE_CHAT_REPLY, playReply, type ReplyPlayback } from "./stream-player";
@@ -24,7 +26,7 @@ import { MOCK_CONTEXT_PATHS, MOCK_CONTEXT_PATHS_REVISION, mockContextPanelView }
 import { mockContextPathsPage } from "./context-paths-fixture";
 import { createModelConnectionsMock } from "./model-connections-fixture";
 import { MOCK_HARNESS_STATS_SYNC, mockHarnessStats } from "./harness-stats-fixture";
-import { mockPluginList, mockPythonRuntimeStatus } from "./plugins-fixture";
+import { createMockBundles, mockPluginList, mockPythonRuntimeStatus } from "./plugins-fixture";
 import { mockUsageActivity } from "./usage-stats-fixture";
 import { mockListMarkdownFiles, mockReadMarkdown, mockStatMarkdown, mockWriteMarkdown } from "./docs-fixture";
 
@@ -51,6 +53,7 @@ async function listPage(clock: MockClock, input: SessionListPageInput): Promise<
 export function defaultHandlers(clock: MockClock): MockHandlers {
   const { db } = clock;
   const playbacks = new Map<string, ReplyPlayback>();
+  const bundles = createMockBundles();
   const taskSnapshot = (sessionId: string): TaskSnapshot => db.tasks.get(sessionId) ?? emptyTaskSnapshot(sessionId);
   const publishTasks = (snapshot: TaskSnapshot) => {
     db.tasks.set(snapshot.sessionId, { ...snapshot, revision: snapshot.revision + 1 });
@@ -62,7 +65,7 @@ export function defaultHandlers(clock: MockClock): MockHandlers {
   };
 
   return {
-    app: { getBootstrapState: async () => db.bootstrap },
+    app: { getBootstrapState: async () => db.bootstrap, relaunch: async () => undefined },
     resourceMonitor: { watch: async () => ({ history: [], latest: null }), copySnapshot: async () => "" },
     tasks: {
       command: async (command) => {
@@ -104,7 +107,10 @@ export function defaultHandlers(clock: MockClock): MockHandlers {
           db.pendingApprovals.set(sessionId, pending.filter((item) => item !== request));
           const { agentRunId, toolCallId } = request.recovery;
           clock.emit("agentStream", { type: "tool_approval_resolved", sessionId, agentRunId, toolCallId, requestId, decision });
-          const reply = decision === "deny" ? "已拒绝执行该命令。" : "命令已在 mock 中“执行”，没有真正运行。";
+          if (request.review) appendPluginEditResult(db, requireSession(db, sessionId), agentRunId, request.review, decision === "deny");
+          const reply = request.review
+            ? decision === "deny" ? "修改已被拒绝，worktree 保留。" : "插件修改已提交（mock 没有真的构建和加载）。"
+            : decision === "deny" ? "已拒绝执行该命令。" : "命令已在 mock 中“执行”，没有真正运行。";
           const message = appendMockMessage(db, requireSession(db, sessionId), "assistant", reply, agentRunId);
           clock.emit("agentStream", { type: "agent_run_finished", sessionId, agentRunId, resultEventIds: [message.id] });
           return { ok: true };
@@ -254,7 +260,11 @@ export function defaultHandlers(clock: MockClock): MockHandlers {
     modelConnections: createModelConnectionsMock(),
     englishLearning: { getState: async () => mockEnglishLearningState() },
     browserBridge: { getStatus: async () => mockBrowserBridgeStatus() },
-    plugins: { list: async () => mockPluginList(db.settingsV4.settings) },
+    plugins: {
+      list: async () => mockPluginList(db.settingsV4.settings),
+      getBundles: async () => bundles.get(db.settingsV4.settings),
+      setBundleEnabled: async (input) => bundles.setEnabled(input),
+    },
     pythonRuntime: {
       getStatus: async () => mockPythonRuntimeStatus(),
       installExtension: async () => ({ ...mockPythonRuntimeStatus(), extension: { ...mockPythonRuntimeStatus().extension, state: "installing" as const, progress: { completed: 3, total: 22 } } }),
@@ -277,5 +287,16 @@ export function defaultHandlers(clock: MockClock): MockHandlers {
         clock.emit("hostsChanged", db.hosts);
       },
     },
+  };
+}
+
+/** 插件修改审批提交后，按真实结果文本的格式补一条 `plugin_edit_submit` 结果，让审批卡收成的那一行在 mock 里也能看到。 */
+function appendPluginEditResult(db: MockDb, session: MockSession, runId: string, review: PluginEditReview, denied: boolean): void {
+  const application = denied ? "rejected" : review.effective === "restart" ? "restart-required" : review.effective === "idle" ? "pending-idle" : "applied";
+  const lines = [`修改名：${review.edit}`, `application: ${application}`, ...(denied ? [] : [`effective: ${review.effective}`]), `目的：${review.purpose}`, "改动：", ...review.summary.map((line) => `  ${line}`)];
+  const message = appendMockMessage(db, session, "tool", "", runId);
+  session.messages[session.messages.length - 1] = {
+    ...message,
+    tool: { name: "plugin_edit_submit", args: { name: review.edit }, result: { status: "completed", summary: `提交结果：${application}`, modelOutput: [{ type: "text", text: lines.join("\n") }] } },
   };
 }

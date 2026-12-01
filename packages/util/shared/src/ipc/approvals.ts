@@ -1,6 +1,6 @@
 // 审批与中止 IPC（`approvals.*`、`agent.abort`）。
 
-import type { GrantLifetime, GrantSuggestion } from "../runtime-v2/permission";
+import type { GrantLifetime, GrantSuggestion, PluginEditReview } from "../runtime-v2/permission";
 import type { ToolUiPreview } from "../session";
 
 export type AbortAgentRunInput = {
@@ -10,7 +10,9 @@ export type AbortAgentRunInput = {
 
 /** `hostId`：远端审批所在的 Host，main 按它路由（15 T10）；本机审批不带。 */
 export type ApprovalDecideInput =
-  | { requestId: string; hostId?: string; decision: "once" | "deny" }
+  | { requestId: string; hostId?: string; decision: "once" }
+  /** `reason`：用户在插件修改审批卡上写的拒绝原因，会回给 Agent。 */
+  | { requestId: string; hostId?: string; decision: "deny"; reason?: string }
   | { requestId: string; hostId?: string; decision: "session"; suggestionId: string };
 
 export type ApprovalDecideResult = {
@@ -40,6 +42,8 @@ export type PendingApprovalInfo = {
   command?: string;
   createdAt: number;
   expiresAt: number;
+  /** 插件修改审批（`plugin_edit_submit`）带的审阅内容；其他审批没有。 */
+  review?: PluginEditReview;
   grantSuggestions?: readonly GrantSuggestion[];
   supportedLifetimes?: readonly GrantLifetime[];
 };

@@ -15,7 +15,7 @@ export type TodoItem = {
 };
 export type TodoWriteItem = { readonly id?: string; readonly content: string; readonly status: Exclude<TodoState, "cancelled">; readonly activeForm?: string };
 
-const TODO_STATE = Symbol("todo-state");
+const TODO_STATE = Symbol.for("actspace.todo-state");
 
 export class TodoService {
   constructor(private readonly session: SessionHandle) {}

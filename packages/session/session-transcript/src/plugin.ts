@@ -26,15 +26,15 @@ export const TRANSCRIPT_HOST_VIEW = serviceView<HostSession>(ACTSPACE_SERVICE_ID
 
 export const inject = Object.freeze(["actspace.host.session", "session.runtime", "session.storage"]);
 
-const PROJECTION = Symbol("actspace.session-transcript");
-const SUBAGENT_FACTS = Symbol("actspace.session-transcript.subagents");
+const PROJECTION = Symbol.for("actspace.session-transcript");
+const SUBAGENT_FACTS = Symbol.for("actspace.session-transcript.subagents");
 const NO_SUBAGENTS: Readonly<Record<string, TranscriptSubagentFacts>> = Object.freeze({});
 const HEADER_READ_LIMIT = 1024 * 1024;
 
 const TITLE_EVENTS = new Set(["session/title-set", "session/title"]);
 
 /**
- * Keeps `sessions-v2/<id>/transcript.md` in step with the Journal (rewritten at
+ * Keeps `sessions/<id>/transcript.md` in step with the Journal (rewritten at
  * every Turn end, again when the title changes between Turns, and whenever
  * `refresh` is called) and tells main agents where those transcripts live.
  */

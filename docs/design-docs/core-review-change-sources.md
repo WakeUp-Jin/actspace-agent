@@ -48,7 +48,7 @@ Renderer 只发送稳定 selection 和 snapshot id。Main 重新解析 registere
 
 ### 工作区注册与 Git 仓库的边界
 
-工作区注册只把用户选用的目录加入应用数据目录中的 `workspaces.json`，不创建 `.git`、不运行 `git init`，也不提交文件。用户选择“添加工作区”或“使用现有文件夹”时，目录选择 IPC 显式传入 `registerWorkspace: true`；选父目录或能力配置目录时不注册。
+工作区注册只把用户选用的目录加入主目录中的 `workspaces.json`，不创建 `.git`、不运行 `git init`，也不提交文件。用户选择“添加工作区”或“使用现有文件夹”时，目录选择 IPC 显式传入 `registerWorkspace: true`；选父目录或能力配置目录时不注册。
 
 Desktop Host 在创建会话前注册其工作区，在启动完成前从持久化会话摘要补齐旧工作区。恢复操作合并已有条目，保留稳定 ID 和隐藏偏好。Review 和环境只读查询允许已注册目录或持久化本地会话持有的执行目录，经 realpath 授权检查；不因收到路径就自动注册。非 Git 目录返回不可用状态（界面显示“当前目录不是 Git 仓库”），Review 不提供初始化 Git。
 

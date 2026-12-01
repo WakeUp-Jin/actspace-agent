@@ -88,7 +88,7 @@ export class PendingApprovalRegistry implements DesktopRuntimeApprovalPort {
 
   // ─── IPC 消费的公共方法 ───
 
-  decide(requestId: string, decision: DesktopRuntimeApprovalDecision["decision"], suggestionId?: string): { ok: true } | { ok: false; reason: string } {
+  decide(requestId: string, decision: DesktopRuntimeApprovalDecision["decision"], suggestionId?: string, denyReason?: string): { ok: true } | { ok: false; reason: string } {
     const entry = this.pending.get(requestId);
 
     if (!entry) {
@@ -98,7 +98,7 @@ export class PendingApprovalRegistry implements DesktopRuntimeApprovalPort {
     if (decision === "session" && (suggestionId === undefined || !entry.request.grantSuggestions?.some((suggestion) => suggestion.suggestionId === suggestionId))) {
       return { ok: false, reason: "invalid_grant_suggestion" };
     }
-    this.resolveEntry(requestId, entry, decision, suggestionId);
+    this.resolveEntry(requestId, entry, decision, suggestionId, decision === "deny" ? denyReason : undefined);
 
     return { ok: true };
   }
@@ -149,6 +149,7 @@ export class PendingApprovalRegistry implements DesktopRuntimeApprovalPort {
     entry: PendingEntry,
     decision: DesktopRuntimeApprovalDecision["decision"],
     suggestionId?: string,
+    denyReason?: string,
   ): void {
     clearTimeout(entry.timer);
     this.pending.delete(requestId);
@@ -157,6 +158,7 @@ export class PendingApprovalRegistry implements DesktopRuntimeApprovalPort {
       decision,
       decidedAt: Date.now(),
       ...(suggestionId === undefined ? {} : { suggestionId }),
+      ...(denyReason ? { reason: denyReason } : {}),
     };
     entry.resolve(resolvedDecision);
     this.externalOnApprovalResolved?.(

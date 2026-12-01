@@ -16,9 +16,9 @@ describe("harness evaluation Host port", () => {
   });
 
   it("launches the given CLI entry with this Node", async () => {
-    const port = createNodeHarnessEvaluationHostPort({ cliEntry: "/repo/apps/cli/dist/cli.js", artifactRoot: "/data/harness-artifacts", env: { LLM_PROVIDER: "kimi", KIMI_API_KEY: "sk-k" } });
+    const port = createNodeHarnessEvaluationHostPort({ cliEntry: "/repo/apps/cli/dist/cli.js", artifactRoot: "/data/harness/artifacts", env: { LLM_PROVIDER: "kimi", KIMI_API_KEY: "sk-k" } });
     expect(port.launcher).toEqual([process.execPath, "/repo/apps/cli/dist/cli.js"]);
-    expect(port.artifactRoot).toBe("/data/harness-artifacts");
+    expect(port.artifactRoot).toBe("/data/harness/artifacts");
     expect(await port.modelEnvironment("kimi/k2")).toMatchObject({ domains: ["api.moonshot.cn"], env: { KIMI_API_KEY: "sk-k" } });
   });
 });

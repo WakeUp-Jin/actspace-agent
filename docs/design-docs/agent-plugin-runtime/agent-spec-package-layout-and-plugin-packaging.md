@@ -161,7 +161,7 @@ flowchart LR
 | `src/runtime/`、`src/boot/` | `packages/core/runtime/`、`packages/composition/boot/` | Runtime 提供生产 BootedRuntimeProfile，App Bundle 拥有产品操作；packages/composition/boot 提供 Harness/Run 生命周期契约，不再提供旧 Profile 启动门面 |
 | `browser-bridge/` | `browser-bridge/` | 顶层使用产品能力名称，保留独立 Go/Extension 构建边界 |
 
-旧 v1 Session 只保留一份迁移参考数据，不由新 Runtime 读取或导入。新格式只使用 `sessions-v2/<id>/journal.jsonl`。
+旧 v1 Session 只保留一份迁移参考数据，不由新 Runtime 读取或导入。新格式只使用 `sessions/<id>/journal.jsonl`（在主目录下）。
 
 ## 10. 前端边界
 

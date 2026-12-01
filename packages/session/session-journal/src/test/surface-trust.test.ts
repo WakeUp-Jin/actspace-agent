@@ -101,4 +101,17 @@ describe("trusted Surface view", () => {
     expect(isTrustedSurfaceView(null)).toBe(false);
     expect(surfaceViewVersion(impostor)).toBe(JSON.stringify(impostor));
   });
+
+  it("recognizes a view marked by another copy of this package, and the marker stays out of JSON and clones", () => {
+    const journal = journalWithTwoMessages();
+    const real = journal.surface;
+    // 插件副本带着自己的一份 surface-trust.ts；它按同一个字符串打标记，这里按同一个字符串认。
+    const fromCopy = { entries: real.entries, replaceGeneration: real.replaceGeneration };
+    Object.defineProperty(fromCopy, Symbol.for("actspace.trusted-surface"), { value: true });
+    expect(isTrustedSurfaceView(Object.freeze(fromCopy))).toBe(true);
+    expect(Object.getOwnPropertySymbols(real)).toEqual([Symbol.for("actspace.trusted-surface")]);
+    expect(Object.keys(real)).toEqual(["entries", "replaceGeneration"]);
+    expect(JSON.parse(JSON.stringify(real))).toEqual({ entries: JSON.parse(JSON.stringify(real.entries)), replaceGeneration: real.replaceGeneration });
+    expect(isTrustedSurfaceView(structuredClone(real))).toBe(false);
+  });
 });

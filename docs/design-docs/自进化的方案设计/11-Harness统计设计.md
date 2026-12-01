@@ -24,7 +24,7 @@
 | D5 | 筛选：时间、模式、模型、工作区、会话类型、Harness 版本；子 Agent 会话默认分开 | 用户要求按模式判断“哪些工具在哪种模式下没用” |
 | D6 | 所有数据带 Harness 版本，支持两个版本对比 | 自进化改完要能验证效果 |
 | D7 | 设置「活动」分组新增「Harness 统计」页，视觉方向 A（与「使用统计」同构） | 已选定 |
-| D8 | 会话日志里没有的运行时数据，另存到 `<dataRoot>/harness-stats/YYYY-MM.jsonl`（方案 C），不写进会话日志，也不直接写 SQLite | 会话日志只放会话事实；原始文件保证新指标能补算历史 |
+| D8 | 会话日志里没有的运行时数据，另存到 `<dataRoot>/harness/stats/YYYY-MM.jsonl`（方案 C），不写进会话日志，也不直接写 SQLite | 会话日志只放会话事实；原始文件保证新指标能补算历史 |
 | D9 | 会话删除后统计数据保留 | 统计只存名字、次数和耗时，不存参数和对话内容 |
 | D10 | 服务调用记“插件 × 服务 × 方法”的次数、耗时、报错，加“调用方 → 被调用方”次数汇总；不逐次记录 | 一切以不消耗资源为前提 |
 | D11 | 增量读取 + 只读一遍（并入使用统计的 Worker）+ 按小时预汇总 + 按 tab 按需查询 + 缓存 | 打开页面的开销只和新增数据量有关 |
@@ -66,7 +66,7 @@
 | 后台任务 | `background/task`（`start` / `settle`），没人读输出 = 没有任何 `task_output` 调用（老日志还有 `task_wait`）的 `args.taskId` 指向它，且 `settle.delivery` 不是 `wait`（老日志） |
 | 侧边对话 | 会话头 `lineage.origin="side-chat"`（目录已有 `side_chat_parent_id`） |
 | Harness 版本 | `plugin/actspace.agent-service/run` 的 `start.harness.revision`，按 `runId`（= `agentRunId`）关联到 turn；没有 run 事件的会话（子 Agent、侧边对话）取父会话发起调用时的版本，仍取不到记为“未知版本” |
-| 自进化操作 | `tool/call.name="plugin_manager"` 的 `args.action` 与对应 `tool/result.status` |
+| 自进化操作 | `tool/call.name` 为 `plugin_edit_start`、`plugin_edit_submit`、`plugin_edit_discard` 的调用与对应 `tool/result.status`；提交的结果看结果文本里的 `application` |
 
 `compaction/prune` 事件只注册、没有生产者，不使用；“压缩拿掉的工具输出”以 `surface/replaced` 为准。
 
@@ -88,7 +88,7 @@
 1. Harness 插件彼此隔离，只能拿到清单声明的服务，无法包装兄弟插件（`cordis-tree.ts` 的注入校验）。
 2. Harness 插件没有数据目录服务，无处写文件。
 3. 自进化修改的正是 Harness；统计放在 Harness 里，会被被统计的对象删改，版本对比也会被它自身的变化干扰。
-4. 每次切换 Harness 版本都会重新挂载，内存计数会被打断。
+4. 原地替换时变了的条目会重启，放在 Harness 里的内存计数会被打断。
 
 **插件挂载层**（`packages/composition/cordis-adapter/src/cordis-tree.ts` 给每个插件包一层 `ctx.extend` 的位置，现有代码已经在这里限制 `provide`）只加一个通用的观察口：挂载选项里有观察者就把插件的 ctx 交给它包装，没有就原样挂载。Host 启动时把 `@actspace/harness-stats` 的观察者传进去（CLI 不持久化的临时运行不开统计，启动选项 `harnessStats: false`），**所有插件（包括用户安装的和自进化生成的）不用改一行代码就会被统计**。
 
@@ -99,17 +99,19 @@
 - 返回 Promise 的方法在 Promise 结束时记耗时和是否报错。
 - 计数只在内存里累加（Map 键：小时 + 版本 + 插件 + 类型 + 名称 + 方法），耗时记成固定 16 档对数直方图，不存每一次调用。
 
-**写文件**：每 60 秒（有新数据时）以及 Host 退出时，把内存累加值追加成若干行写进 `<dataRoot>/harness-stats/YYYY-MM.jsonl`，然后清零。每行一个“小时 × 版本 × 插件 × 类型 × 名称 × 方法”的累计值。内存键数量上限 20,000，超过时立即写一次文件。写失败时把失败次数计入健康指标，数据留在内存等下次再写。
+**写文件**：每 60 秒（有新数据时）以及 Host 退出时，把内存累加值追加成若干行写进 `<dataRoot>/harness/stats/YYYY-MM.jsonl`，然后清零。每行一个“小时 × 版本 × 插件 × 类型 × 名称 × 方法”的累计值。内存键数量上限 20,000，超过时立即写一次文件。写失败时把失败次数计入健康指标，数据留在内存等下次再写。
 
 **归属的取舍**（D10“以不消耗资源为前提”）：服务、监听、生命周期这类运行时数据**只按时间和 Harness 版本归属**，不归属到会话、模式、模型、工作区。面板上选了这些筛选时，插件 tab 里的服务、监听、加载三块显示一行提示“只支持按时间和版本筛选”。要精确归属到会话需要在每一步建立异步上下文，开销和改动面都不划算。
 
 ### 3.3 版本列表
 
-来自 `<dataRoot>/harness-state/selections.jsonl`（Harness 选择记录：`harnessId, revision, description, 时间`），加上数据里出现过的版本号。
+来自 `<dataRoot>/harness/state/selections.jsonl`（版本日志：每行 `record` 只有 `harnessId`、`revision`、`executionDigest`、`source`、`timestamp`，`source` 是 `launch:<级别>:<提交|builtin>` 或 `edit:<修改名>`），加上数据里出现过的版本号。读取端（`harness-stats-runtime-ingest.ts` 的 `ingestSelections`）把 `source` 转成说明：启动时用内置的是“初始版本”，`edit:<名>` 是“插件修改 <名>”，其它启动是“启动 <级别>:<提交>”。
+
+**原地替换之后的版本号。** 自写插件的修改生效时做原地替换，版本号加一。`HarnessGenerations.replaceInPlace` 成功后通知挂载观察口 `activated(新版本号, 清单)`：之后的计数记在新版本号下，同时写一份新版本的插件清单和工具归属（`inventory`、`tool-owner` 行）。所以改完之后统计页的版本对比里出现新版本，插件统计记在新版本号下。
 
 ## 4. 汇总与存储
 
-所有表都在现有使用统计的 SQLite（`<dataRoot>/runtime-v2/usage-read-model.sqlite`）里，由同一个 Worker 维护。Schema 版本从 14 升到 15，升级时按现有机制整库重建；16 改为不再统计分叉 / 侧边对话复制来的父会话前缀（见下文“继承的历史”），同样整库重建以去掉旧库里的重复计数。
+所有表都在现有使用统计的 SQLite（`<dataRoot>/cache/usage-read-model.sqlite`）里，由同一个 Worker 维护。Schema 版本从 14 升到 15，升级时按现有机制整库重建；16 改为不再统计分叉 / 侧边对话复制来的父会话前缀（见下文“继承的历史”），同样整库重建以去掉旧库里的重复计数。
 
 **v18 瘦身（2026-11-07）**：页面不显示的数据停采并删表删列，新增 Bash 程序与 Skill 文件两张表；逐列清单见 [统计页规范](../frontend/front-统计页规范.md) §5.2–§5.3。下表已按 v18 更新。
 
@@ -119,7 +121,7 @@
 
 维度：汇总表的主键是 `session_id × hour × revision × mode × model × 对象`（`hour` 为 UTC 整点），任意时间段、版本、模式、模型的筛选都由小时行相加得出。按编号存的明细表（turn、请求、压缩、披露周期、子 Agent、后台任务、自进化操作）把这四个维度存成普通列。工作区和会话类型存在 `harness_session_meta`（每次查询前从 `session_catalog` 刷新，会话删除后标记 `deleted` 保留），不在每行重复存。
 
-**会话删除后保留（D9）**：会话从目录移除时，Worker 先把这个会话在各会话级表里的行（连同工作区、会话类型等目录字段）打包成一行，追加到 `<dataRoot>/harness-stats/archived-sessions.jsonl`，再按现有逻辑清理。查询时归档会话与现存会话一起参与汇总；统计库重建时把归档文件重新读回来。归档行带 Schema 版本，版本不一致的归档行在读回时按字段名迁移，缺的列记为空。
+**会话删除后保留（D9）**：会话从目录移除时，Worker 先把这个会话在各会话级表里的行（连同工作区、会话类型等目录字段）打包成一行，追加到 `<dataRoot>/harness/stats/archived-sessions.jsonl`，再按现有逻辑清理。查询时归档会话与现存会话一起参与汇总；统计库重建时把归档文件重新读回来。归档行带 Schema 版本，版本不一致的归档行在读回时按字段名迁移，缺的列记为空。
 
 “维度”= 小时 × 版本 × 模式 × 模型。
 
@@ -151,7 +153,7 @@ v18 删除的表：`harness_turn`、`harness_session_rollup`、`harness_aux_roll
 | `harness_runtime_hourly` | 小时 × 版本 × 插件 × 类型（service / listener）× 名称 × 方法 | 次数、报错、耗时和、耗时直方图（v18 起不再记 dependency，旧文件里的 dependency 行读取时忽略） |
 | `harness_plugin_inventory` | 版本 × 插件 | 插件 ID、来源（内置 / 用户安装 / 自进化 / 未知）、提供的服务、加载次数、失败次数、最近失败原因、加载耗时直方图、首次 / 最后出现时间 |
 | `harness_tool_owner` | 版本 × 工具 | 注册该工具的插件、工具定义里的 pluginId、最后出现时间（工具 tab 用它把工具归到插件） |
-| `harness_revision_info` | 版本 | Harness ID、版本号、说明、选择时间（来自 `selections.jsonl`） |
+| `harness_revision_info` | 版本 | Harness ID、版本号、说明（由 `source` 得出）、选择时间（来自 `selections.jsonl`） |
 
 v18 起统计文件不再写 `health` 行，旧文件里的 health 行读取时忽略。统计文件按“文件名 → 已读字节偏移”的游标增量读取（存在 `index_state`，键 `harness-stats-file:<文件名>`），只处理以换行结尾的完整行；文件变小或游标失效时整表重建。
 

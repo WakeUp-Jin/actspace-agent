@@ -3,7 +3,7 @@ import { mkdir, open, rename, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { SessionEventEnvelopeV1 } from "@actspace/session-journal";
 import type { SessionHeaderV1 } from "@actspace/session-journal";
-import { SessionError } from "@actspace/session-journal";
+import { isSessionError, SessionError } from "@actspace/session-journal";
 
 export type JsonlWriteOperation = "open" | "header-write" | "append-write" | "file-fsync" | "truncate" | "directory-fsync" | "rename";
 
@@ -54,7 +54,7 @@ export class JsonlSessionWriter {
     } catch (error) {
       await temporary.close().catch(() => undefined);
       await rm(temporaryPath, { force: true }).catch(() => undefined);
-      if (error instanceof SessionError) throw error;
+      if (isSessionError(error)) throw error;
       throw new SessionError("SESSION_DURABILITY_FAILED", "Failed to publish Session Header.", error);
     }
   }

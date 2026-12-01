@@ -8,10 +8,15 @@ type UndiciModule = {
 export type ProviderProxyPoolLoader = () => Promise<UndiciModule>;
 
 export class ProviderProxyError extends Error {
+  override readonly name = "ProviderProxyError" as const;
   constructor(options?: { readonly cause?: unknown }) {
     super("Provider proxy connection failed.", options);
-    this.name = "ProviderProxyError";
   }
+}
+
+/** Recognizes a `ProviderProxyError` by shape, not class identity (see `isLlmRuntimeError`). */
+export function isProviderProxyError(value: unknown): value is ProviderProxyError {
+  return value !== null && typeof value === "object" && (value as { readonly name?: unknown }).name === "ProviderProxyError";
 }
 
 export class ProviderProxyPool {
@@ -59,7 +64,7 @@ export function normalizeProviderProxyUrl(rawUrl: string): string {
   return parsed.toString();
 }
 
+// A literal specifier, so a copied plugin's build and the artifact import check can see it.
 async function loadUndici(): Promise<UndiciModule> {
-  const name: string = "undici";
-  return import(name) as Promise<UndiciModule>;
+  return import("undici") as Promise<UndiciModule>;
 }

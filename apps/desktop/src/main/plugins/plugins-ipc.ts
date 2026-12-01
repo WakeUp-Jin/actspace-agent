@@ -1,9 +1,10 @@
 /** `plugins.list`: rows for the 扩展 › 插件 page, derived from the plugin catalog, the startup switches and settings. */
 import type { BrowserWindow } from "electron";
 import type { PluginCatalogEntry } from "@actspace/runtime";
-import type { PluginListItem } from "@actspace/shared";
+import type { PluginBundlesState, PluginListItem, PluginSetBundleEnabledResult } from "@actspace/shared";
 import { desktopBridgeContract as contract } from "@actspace/shared/desktop-bridge";
 import { createIpcRegistrar } from "../ipc/registry";
+import { mapSetBundleResult, readBundlesState, unavailableSetBundleResult, type PluginBundleInspector } from "./plugin-bundles";
 import { CLAUDE_CODE_PLUGIN_ID, CODEX_PLUGIN_ID, resolvePluginSettings, resolvePluginSwitches, type PluginSettingValues, type PluginSwitchSettings } from "./plugin-switches";
 
 /** Host rows that exist only in one application form; the desktop form lists just its own. */
@@ -84,6 +85,14 @@ export function registerPluginsIpc(options: {
   readonly startupPluginSettings?: PluginSettingValues;
   /** Defaults to the login-shell lookup the subagent plugins use (`resolveCommand` of `@actspace/subagent`). */
   readonly resolveCommand?: CommandResolver;
+  /** The running Host's plugin edit flow; `undefined` when no Host runs (or it is pinned to a fixed Harness). */
+  readonly getPluginEdits?: () => Promise<(PluginBundleInspector & { setBundleEnabled(bundle: string, enabled: boolean): Promise<Parameters<typeof mapSetBundleResult>[0]> }) | undefined>;
+  /** Reads the repository and `approved.json` from disk when no Host runs (the runtime's offline inspector). */
+  readonly offlineInspector?: (input: { readonly customDisabled: boolean }) => PluginBundleInspector;
+  /** The `customPluginsDisabled` setting this start ran with. */
+  readonly startupCustomDisabled?: boolean;
+  /** `app.relaunch`: quit normally (sessions flush, the runtime shuts down) and start again. */
+  readonly relaunch: () => void;
 }): () => void {
   const ipc = createIpcRegistrar({ getWindow: () => options.getMainWindow() ?? null, untrustedMessage: "无效的插件列表请求来源。" });
   // Settings are read on every call so `enabled` follows the latest switch; `loaded` stays at the startup value.
@@ -95,5 +104,24 @@ export function registerPluginsIpc(options: {
     startupPluginSettings: options.startupPluginSettings,
     unavailable: await unavailablePluginReasons(options.catalog, resolve),
   }));
+  const customDisabled = () => (options.settings.getV4().settings.tools as { customPluginsDisabled?: boolean }).customPluginsDisabled === true;
+  ipc.handle(contract.plugins.getBundles, async (): Promise<PluginBundlesState> => {
+    const live = await options.getPluginEdits?.();
+    const inspector = live ?? options.offlineInspector?.({ customDisabled: options.startupCustomDisabled === true });
+    const state = { hostRunning: live !== undefined, customDisabled: customDisabled(), customDisabledAtStart: options.startupCustomDisabled === true };
+    if (!inspector) return { ...state, level: null, bundles: [], builtinMarks: [], fallback: null, fallbackEdit: null, pendingRestart: null };
+    return readBundlesState({ inspector, ...state });
+  });
+  ipc.handle(contract.plugins.setBundleEnabled, async (input): Promise<PluginSetBundleEnabledResult> => {
+    const edits = await options.getPluginEdits?.();
+    if (!edits) return unavailableSetBundleResult("Host 没有启动，现在不能启用或停用插件包。");
+    try {
+      return mapSetBundleResult(await edits.setBundleEnabled(input.bundle, input.enabled));
+    } catch (error) {
+      return unavailableSetBundleResult(error instanceof Error ? error.message : String(error));
+    }
+  });
+  // Registered with the plugin list, before the runtime boots: a start that failed can still be retried from the UI.
+  ipc.handle(contract.app.relaunch, async () => { options.relaunch(); });
   return () => ipc.dispose();
 }

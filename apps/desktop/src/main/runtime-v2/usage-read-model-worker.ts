@@ -18,6 +18,7 @@ import { DatabaseSync } from "node:sqlite";
 import { getHeapStatistics } from "node:v8";
 import { chmod, mkdir, unlink } from "node:fs/promises";
 import { join } from "node:path";
+import { homePath } from "@actspace/shared";
 import { parentPort, workerData } from "node:worker_threads";
 import { setImmediate as yieldWorker } from "node:timers/promises";
 import type { HarnessStatsData, HarnessStatsQueryInput, SessionListPage, SessionListPageInput, UsageActivitySnapshot, UsageStatisticsGetInput } from "@actspace/shared";
@@ -48,7 +49,9 @@ type Source = IndexedUsageSource & { querySource?: UsageJournalSource["querySour
 type CatalogRow = { sessionId: string; title: string | null; revision: number; createdAt: string; updatedAt: string; workspaceRoot: string | null; worktree?: unknown; pinned: boolean; archived: boolean; accessState: string; isChildSession: boolean; sideChatParentId?: string; agentRunCount: number; agentForm?: string; agentMode?: string; agentModeRevision?: number; querySource?: import("@actspace/session-storage").SessionQuerySource };
 
 const root = String((workerData as { dataRoot: string }).dataRoot);
-const databasePath = join(root, "runtime-v2", "usage-read-model.sqlite");
+const cacheRoot = homePath(root, "cache");
+const databasePath = join(cacheRoot, "usage-read-model.sqlite");
+const ownerPath = join(cacheRoot, "usage-read-model-owner.sqlite");
 let db: DatabaseSync | undefined;
 let owner: DatabaseSync | undefined;
 let chain = Promise.resolve();
@@ -97,11 +100,11 @@ async function fallbackMessage(message: Message) {
  * Worker releases it automatically; no PID-file reclamation or unlink race. */
 async function acquireOwner(): Promise<void> {
   if (owner) return;
-  await mkdir(join(root, "runtime-v2"), { recursive: true });
-  const lease = new DatabaseSync(join(root, "runtime-v2", "usage-read-model-owner.sqlite"));
+  await mkdir(cacheRoot, { recursive: true });
+  const lease = new DatabaseSync(ownerPath);
   try {
     lease.exec("PRAGMA busy_timeout=50; BEGIN EXCLUSIVE; CREATE TABLE IF NOT EXISTS owner(singleton INTEGER PRIMARY KEY)");
-    await chmod(join(root, "runtime-v2", "usage-read-model-owner.sqlite"), 0o600);
+    await chmod(ownerPath, 0o600);
     owner = lease;
   } catch (error) { lease.close(); throw error; }
 }
@@ -118,7 +121,7 @@ async function resetDatabase(): Promise<null> {
 async function open(): Promise<DatabaseSync> {
   if (db) return db;
   await acquireOwner();
-  await mkdir(join(root, "runtime-v2"), { recursive: true });
+  await mkdir(cacheRoot, { recursive: true });
   db = new DatabaseSync(databasePath);
   try {
   const appId = Number((prepare(db, "PRAGMA application_id").get() as { application_id: number }).application_id);

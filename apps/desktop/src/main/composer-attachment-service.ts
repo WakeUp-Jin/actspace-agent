@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, unlink, writeFile } from "node:fs/promises";
 import { basename, extname, join } from "node:path";
-import type {
-  ComposerAttachment,
-  ImportComposerImageInput,
-  ImportComposerImageResult,
-  SessionRecord,
-  UserMessagePayload,
+import {
+  homePath,
+  type ComposerAttachment,
+  type ImportComposerImageInput,
+  type ImportComposerImageResult,
+  type SessionRecord,
+  type UserMessagePayload,
 } from "@actspace/shared";
 
 export const COMPOSER_IMAGE_MAX_BYTES = 20 * 1024 * 1024;
@@ -86,7 +87,7 @@ function displayName(inputName: string, image: SupportedImage): string {
 
 export async function importComposerImage(
   input: ImportComposerImageInput,
-  tmpRoot: string,
+  dataRoot: string,
   loadPreview: ComposerImagePreviewLoader,
 ): Promise<ImportComposerImageResult> {
   const bytes = input.bytes instanceof Uint8Array ? input.bytes : new Uint8Array(input.bytes);
@@ -105,7 +106,8 @@ export async function importComposerImage(
     };
   }
 
-  const attachmentRoot = join(tmpRoot, "composer-attachments");
+  // 放主目录的 artifacts/ 而不是 tmp/：任务内容（含排队中的消息）会一直引用这个绝对路径，发送时才读取字节。
+  const attachmentRoot = homePath(dataRoot, "composerAttachments");
   const filePath = join(attachmentRoot, `pasted-${randomUUID()}${image.extension}`);
   try {
     await mkdir(attachmentRoot, { recursive: true });
