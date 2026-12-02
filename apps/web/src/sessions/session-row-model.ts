@@ -1,5 +1,5 @@
 import type { ApprovalRequest, RuntimeSessionListItem } from "@actspace/shared/runtime-v2";
-import type { HostWorkspace } from "../connection/connection-store";
+import type { HostWorkspace } from "../connection/hosts-store";
 
 // 列表行的纯函数模型（front-web-pwa客户端规范 §8.1）。
 export type RowStatus = "approval" | "running" | "unread" | "idle";
@@ -47,14 +47,6 @@ export function approvalSummary(request: ApprovalRequest): string {
   }
   if (resource?.kind === "process") return `${request.toolName} · ${resource.dynamic ? "动态命令" : "执行命令"}`;
   return request.toolName;
-}
-
-export type SplitSessions<T extends RuntimeSessionListItem> = { readonly active: readonly T[]; readonly archived: readonly T[] };
-
-/** 按 archived 分组，各自按 updatedAt 倒序。 */
-export function splitSessions<T extends RuntimeSessionListItem>(items: readonly T[]): SplitSessions<T> {
-  const sorted = [...items].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  return { active: sorted.filter(item => !item.metadata.archived), archived: sorted.filter(item => item.metadata.archived) };
 }
 
 export type SessionGroup<T> = { readonly key: string; readonly label: string; readonly items: readonly T[] };

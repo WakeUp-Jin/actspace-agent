@@ -28,28 +28,31 @@ export function resetUnreadCache(): void {
 }
 
 /** 记录会话已读到 updatedAt（只前进不后退）。 */
-export function markSeen(sessionId: string, updatedAt: string): void {
+const seenKey = (hostId: string, sessionId: string) => JSON.stringify([hostId, sessionId]);
+
+export function markSeen(hostId: string, sessionId: string, updatedAt: string): void {
   const seen = load();
-  if ((seen[sessionId] ?? "") >= updatedAt) return;
-  cache = { ...seen, [sessionId]: updatedAt };
+  const key = seenKey(hostId, sessionId);
+  if ((seen[key] ?? "") >= updatedAt) return;
+  cache = { ...seen, [key]: updatedAt };
   try { localStorage.setItem(KEY, JSON.stringify(cache)); } catch { /* 只在本次页面内有效 */ }
   for (const listener of [...listeners]) listener();
 }
 
 /** 给没有记录过的会话记下当前 updatedAt 作为基线，之后的更新才能显示未读。 */
-export function seedSeen(items: readonly { readonly sessionId: string; readonly updatedAt: string }[]): void {
+export function seedSeen(hostId: string, items: readonly { readonly sessionId: string; readonly updatedAt: string }[]): void {
   const seen = load();
-  const missing = items.filter(item => seen[item.sessionId] === undefined);
+  const missing = items.filter(item => seen[seenKey(hostId, item.sessionId)] === undefined);
   if (missing.length === 0) return;
-  cache = { ...seen, ...Object.fromEntries(missing.map(item => [item.sessionId, item.updatedAt])) };
+  cache = { ...seen, ...Object.fromEntries(missing.map(item => [seenKey(hostId, item.sessionId), item.updatedAt])) };
   try { localStorage.setItem(KEY, JSON.stringify(cache)); } catch { /* 只在本次页面内有效 */ }
   for (const listener of [...listeners]) listener();
 }
 
 /** 没有记录过的会话视为已读（首次连接时不把历史会话都标成未读）。 */
-export function isUnread(sessionId: string, updatedAt: string, openSessionId: string | null, seen: Seen = load()): boolean {
+export function isUnread(hostId: string, sessionId: string, updatedAt: string, openSessionId: string | null, seen: Seen = load()): boolean {
   if (sessionId === openSessionId) return false;
-  const last = seen[sessionId];
+  const last = seen[seenKey(hostId, sessionId)];
   return last !== undefined && updatedAt > last;
 }
 
@@ -59,6 +62,6 @@ function subscribe(listener: () => void) {
 }
 
 /** 订阅已读表；列表页用它重新计算未读。 */
-export function useSeen(): Seen {
+export function useSeen(_hostId: string): Seen {
   return useSyncExternalStore(subscribe, load, load);
 }

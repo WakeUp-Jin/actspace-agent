@@ -1,5 +1,5 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { connectionWrapper, fakeClient, fakeConnection, FakeConnectionStore, observeResult, observationFixture, taskSnapshot } from "../../test/helpers/fake-session";
+import { hostsWrapper, fakeClient, fakeConnection, FakeHostsStore, observeResult, observationFixture, taskSnapshot } from "../../test/helpers/fake-session";
 import { useSessionObservation } from "../use-session-observation";
 
 const run = (state = "running") => ({ runId: "r1", taskId: "t1", harness: {}, configuration: { model: "mock/mock" }, state, result: null });
@@ -8,8 +8,8 @@ const liveDelta = (message: string) => ({ kind: "live", event: { kind: "assistan
 it("observes on mount, shows live deltas and unobserves on unmount", async () => {
   const client = fakeClient(method => method === "sessions.observe" ? observeResult("s1", { tasks: taskSnapshot({ runs: [run()] }) }) : null);
   const connection = fakeConnection(client);
-  const store = new FakeConnectionStore(connection);
-  const { result, unmount } = renderHook(() => useSessionObservation("s1"), { wrapper: connectionWrapper(store) });
+  const store = new FakeHostsStore(connection);
+  const { result, unmount } = renderHook(() => useSessionObservation("h1", "s1"), { wrapper: hostsWrapper(store) });
   await waitFor(() => expect(result.current.status).toBe("ready"));
   expect(result.current).toMatchObject({ title: "测试会话", running: true, runId: "r1", agentMode: "agent", agentModeRevision: 3 });
   act(() => { connection.events.accept({ subscriptionId: "sub-1", epoch: "e1", cursor: 2, value: liveDelta("你好") }); });
@@ -24,8 +24,8 @@ it("buffers events that arrive before the snapshot is applied", async () => {
   const gate = new Promise<void>(resolve => { release = resolve; });
   const client = fakeClient(async method => { if (method === "sessions.observe") { await gate; return observeResult("s1", { tasks: taskSnapshot({ runs: [run()] }) }); } return null; });
   const connection = fakeConnection(client);
-  const store = new FakeConnectionStore(connection);
-  const { result } = renderHook(() => useSessionObservation("s1"), { wrapper: connectionWrapper(store) });
+  const store = new FakeHostsStore(connection);
+  const { result } = renderHook(() => useSessionObservation("h1", "s1"), { wrapper: hostsWrapper(store) });
   release();
   await waitFor(() => expect(client.calls.length).toBe(1));
   connection.events.accept({ subscriptionId: "sub-1", epoch: "e1", cursor: 2, value: liveDelta("早到") });
@@ -36,8 +36,8 @@ it("buffers events that arrive before the snapshot is applied", async () => {
 it("replaces the snapshot on a new epoch and re-observes after reconnect, keeping old content meanwhile", async () => {
   const first = fakeClient(method => method === "sessions.observe" ? observeResult("s1", { title: "旧标题" }) : null);
   const connection1 = fakeConnection(first, { epoch: "e1" });
-  const store = new FakeConnectionStore(connection1);
-  const { result } = renderHook(() => useSessionObservation("s1"), { wrapper: connectionWrapper(store) });
+  const store = new FakeHostsStore(connection1);
+  const { result } = renderHook(() => useSessionObservation("h1", "s1"), { wrapper: hostsWrapper(store) });
   await waitFor(() => expect(result.current.title).toBe("旧标题"));
 
   act(() => store.set(null));
@@ -59,8 +59,8 @@ it("pages older history through sessions.page with beforeSeq", async () => {
   const observed = observeResult("s1");
   (observed.snapshot.observation.window as { beforeSeq: number | null }).beforeSeq = 4;
   const client = fakeClient(method => method === "sessions.observe" ? observed : method === "sessions.page" ? observationFixture("s1") : null);
-  const store = new FakeConnectionStore(fakeConnection(client));
-  const { result } = renderHook(() => useSessionObservation("s1"), { wrapper: connectionWrapper(store) });
+  const store = new FakeHostsStore(fakeConnection(client));
+  const { result } = renderHook(() => useSessionObservation("h1", "s1"), { wrapper: hostsWrapper(store) });
   await waitFor(() => expect(result.current.hasMore).toBe(true));
   await act(async () => { await result.current.loadOlder(); });
   expect(client.calls.find(call => call.method === "sessions.page")?.params).toEqual({ sessionId: "s1", beforeSeq: 4 });
@@ -76,8 +76,8 @@ it("reloads the whole Session and its task snapshot when the Journal was rewound
     return null;
   });
   const connection = fakeConnection(client);
-  const store = new FakeConnectionStore(connection);
-  const { result } = renderHook(() => useSessionObservation("s1"), { wrapper: connectionWrapper(store) });
+  const store = new FakeHostsStore(connection);
+  const { result } = renderHook(() => useSessionObservation("h1", "s1"), { wrapper: hostsWrapper(store) });
   await waitFor(() => expect(result.current.status).toBe("ready"));
   rewound = true;
   // The rewind's own update carries a seq below what the store holds; it must not count as a gap or be merged.
@@ -86,4 +86,17 @@ it("reloads the whole Session and its task snapshot when the Journal was rewound
   // The smaller task revision is accepted after the rewind.
   await waitFor(() => expect(result.current.tasks?.revision).toBe(1));
   expect(client.calls.find(call => call.method === "tasks.command")?.params).toEqual({ sessionId: "s1", op: "snapshot" });
+});
+
+it("never carries a same-named session across server boundaries even at the same epoch", async () => {
+  const a = fakeClient(method => method === "sessions.observe" ? observeResult("s1", { title: "A" }) : null);
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const b = fakeClient(async method => { if (method === "sessions.observe") { await gate; return observeResult("s1", { title: "B" }); } return null; });
+  const store = new FakeHostsStore([fakeConnection(a, { hostId: "a" }), fakeConnection(b, { hostId: "b" })]);
+  const { result, rerender } = renderHook(({ hostId }) => useSessionObservation(hostId, "s1"), { initialProps: { hostId: "a" }, wrapper: hostsWrapper(store) });
+  await waitFor(() => expect(result.current.title).toBe("A"));
+  rerender({ hostId: "b" });
+  expect(result.current.title).toBeNull();
+  release(); await waitFor(() => expect(result.current.title).toBe("B"));
 });

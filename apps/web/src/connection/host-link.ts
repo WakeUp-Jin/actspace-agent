@@ -1,17 +1,11 @@
 import { HostClient, type HostSocket } from "@actspace/client/host";
-import { HostError, isRecord, type HostErrorKind, type HostHello, type HostObserveSnapshot } from "@actspace/shared/host-protocol";
+import { HostError, isRecord, type HostErrorKind, type HostObserveSnapshot, type HostDescribeResult } from "@actspace/shared/host-protocol";
 import { HostEventRouter } from "./host-events";
-import { activeSavedHost, clearHostToken, removeHost, saveHost, type SavedHost } from "./saved-hosts";
+import { clearHostToken, type SavedHost } from "./saved-hosts";
 
-export type HostWorkspace = { readonly id: string; readonly name: string; readonly path: string };
-export type HostModel = { readonly id: string; readonly provider: string; readonly name: string };
-export type HostDescription = {
-  readonly state: HostHello["state"];
-  readonly workspaces: readonly HostWorkspace[];
-  readonly models: readonly HostModel[];
-  readonly defaultModel: string;
-  readonly capabilities: Readonly<Record<string, boolean>>;
-};
+export type HostDescription = HostDescribeResult;
+export type HostWorkspace = HostDescription["workspaces"][number];
+export type HostModel = HostDescription["models"][number];
 
 /** 一次成功的连接；断线重连后换成新对象，订阅方据此重新 observe。 */
 export type HostConnection = {
@@ -25,7 +19,7 @@ export type HostConnection = {
   readonly hostSnapshot: HostObserveSnapshot;
 };
 
-export type ConnectionStatus = "idle" | "connecting" | "ready" | "reconnecting" | "revoked" | "failed";
+export type ConnectionStatus = "idle" | "connecting" | "ready" | "reconnecting" | "revoked" | "unauthenticated" | "failed";
 export type ConnectionError = { readonly kind?: HostErrorKind; readonly closeCode?: number; readonly message: string; readonly url?: string };
 export type ConnectionState = {
   readonly status: ConnectionStatus;
@@ -41,9 +35,10 @@ export type ConnectionState = {
   readonly retryAt: number | null;
 };
 
-export type ConnectionStoreOptions = {
+export type HostLinkOptions = {
   readonly createSocket?: (url: string) => HostSocket;
   readonly storage?: Storage;
+  readonly host?: SavedHost;
   readonly target?: Pick<Window, "addEventListener" | "removeEventListener">;
   readonly isVisible?: () => boolean;
   readonly openTimeoutMs?: number;
@@ -55,17 +50,14 @@ const PROBE_TIMEOUT_MS = 4_000;
 
 type Mode = { readonly kind: "pair"; readonly url: string; readonly code: string; readonly name: string } | { readonly kind: "resume" };
 
-/** 用户输入的地址统一成 origin；没写协议时按 https。 */
+/** 手填地址默认用明文 WebSocket；只接受 Host 的 /rpc 入口。 */
 export function normalizeHostUrl(input: string): string {
-  const trimmed = input.trim().replace(/\/+$/, "");
-  const url = new URL(/^[a-z]+:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`);
-  if (url.protocol !== "https:" && url.protocol !== "http:") throw new TypeError("地址必须以 https:// 或 http:// 开头");
-  return url.origin;
-}
-
-export function rpcUrl(origin: string): string {
-  const url = new URL(origin);
-  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+  const trimmed = input.trim();
+  let url: URL;
+  try { url = new URL(/^[a-z]+:\/\//i.test(trimmed) ? trimmed : `ws://${trimmed}`); }
+  catch { throw new TypeError("服务器地址格式不正确，请填写 IP:端口"); }
+  if (!["ws:", "wss:", "http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash || !["/", "/rpc", "/rpc/"].includes(url.pathname)) throw new TypeError("服务器地址格式不正确，请填写 IP:端口");
+  url.protocol = url.protocol === "https:" || url.protocol === "wss:" ? "wss:" : "ws:";
   url.pathname = "/rpc";
   return url.toString();
 }
@@ -99,28 +91,27 @@ function errorOf(error: unknown, closeCode: number | undefined, url: string | un
  * 连接状态机（front-web-pwa客户端规范 §4）：host.hello → auth.pair / auth.resume → host.describe → host.observe。
  * HostClient 不重连、不重试写操作，这两件事在这里和调用方处理。
  */
-export class ConnectionStore {
+export class HostLink {
   #state: ConnectionState;
   readonly #listeners = new Set<() => void>();
-  readonly #options: Required<Omit<ConnectionStoreOptions, "target">> & { target?: ConnectionStoreOptions["target"] };
+  readonly #options: Required<Omit<HostLinkOptions, "target" | "host">> & { target?: HostLinkOptions["target"] };
   #generation = 0;
   #attempt = 0;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #socket: HostSocket | undefined;
-  #hostListener: (() => void) | undefined;
   #disposed = false;
 
-  constructor(options: ConnectionStoreOptions = {}) {
+  constructor(options: HostLinkOptions = {}) {
     this.#options = {
       createSocket: options.createSocket ?? (url => new WebSocket(url) as unknown as HostSocket),
       storage: options.storage ?? localStorage,
       isVisible: options.isVisible ?? (() => typeof document === "undefined" || document.visibilityState === "visible"),
       openTimeoutMs: options.openTimeoutMs ?? 10_000,
-      target: options.target ?? (typeof window === "undefined" ? undefined : window),
+      target: options.target,
     };
-    this.#state = { status: "idle", host: activeSavedHost(this.#options.storage), connection: null, description: null, maintenance: false, error: null, revokedReason: null, retryAt: null };
-    this.#options.target?.addEventListener("online", this.#wake);
-    this.#options.target?.addEventListener("visibilitychange", this.#wake);
+    this.#state = { status: "idle", host: options.host ?? null, connection: null, description: null, maintenance: false, error: null, revokedReason: null, retryAt: null };
+    this.#options.target?.addEventListener("online", this.wake);
+    this.#options.target?.addEventListener("visibilitychange", this.wake);
   }
 
   getState = (): ConnectionState => this.#state;
@@ -128,6 +119,14 @@ export class ConnectionStore {
     this.#listeners.add(listener);
     return () => { this.#listeners.delete(listener); };
   };
+
+  setMaintenance(maintenance: boolean): void {
+    if (this.#state.maintenance !== maintenance) this.#set({ maintenance });
+  }
+
+  rename(name: string): void {
+    if (this.#state.host) this.#set({ host: { ...this.#state.host, name } });
+  }
 
   /** 启动时调用：有保存的 token 就恢复连接。 */
   start(): void {
@@ -151,14 +150,6 @@ export class ConnectionStore {
     this.#set({ status: "idle", connection: null, error: null, retryAt: null, maintenance: false });
   }
 
-  /** 设置页「断开并移除」。 */
-  forget(): void {
-    const hostId = this.#state.host?.hostId;
-    this.disconnect();
-    if (hostId) removeHost(hostId, this.#options.storage);
-    this.#set({ host: null, description: null, revokedReason: null });
-  }
-
   /** 调用方把 RPC 错误报回来：维护中只置标记；凭据失效回到连接页。 */
   reportError(error: unknown): void {
     if (!(error instanceof HostError)) return;
@@ -169,8 +160,8 @@ export class ConnectionStore {
   dispose(): void {
     this.#disposed = true;
     this.disconnect();
-    this.#options.target?.removeEventListener("online", this.#wake);
-    this.#options.target?.removeEventListener("visibilitychange", this.#wake);
+    this.#options.target?.removeEventListener("online", this.wake);
+    this.#options.target?.removeEventListener("visibilitychange", this.wake);
     this.#listeners.clear();
   }
 
@@ -182,8 +173,6 @@ export class ConnectionStore {
   #teardown(): void {
     clearTimeout(this.#timer);
     this.#timer = undefined;
-    this.#hostListener?.();
-    this.#hostListener = undefined;
     const connection = this.#state.connection;
     if (connection) connection.client.close();
     else this.#socket?.close(1000, "Client closed");
@@ -196,7 +185,7 @@ export class ConnectionStore {
     const stale = () => generation !== this.#generation;
     const wasConnected = this.#state.connection !== null || this.#state.status === "reconnecting";
     this.#teardown();
-    const saved = mode.kind === "resume" ? activeSavedHost(this.#options.storage) : null;
+    const saved = mode.kind === "resume" ? this.#state.host : null;
     if (mode.kind === "resume" && !saved?.token) {
       this.#set({ status: "idle", host: saved, connection: null, retryAt: null });
       return;
@@ -206,7 +195,7 @@ export class ConnectionStore {
     let closeCode: number | undefined;
     let socket: HostSocket | undefined;
     try {
-      socket = this.#options.createSocket(rpcUrl(url));
+      socket = this.#options.createSocket(normalizeHostUrl(url));
       this.#socket = socket;
       socket.addEventListener("close", event => {
         closeCode = event.code;
@@ -217,26 +206,22 @@ export class ConnectionStore {
       const client = new HostClient(socket);
       const auth = await client.authenticate(mode.kind === "pair" ? { code: mode.code, name: mode.name } : { token: saved!.token, expectedHostId: saved!.hostId });
       if (stale()) { client.close(); return; }
-      const host: SavedHost = mode.kind === "pair"
-        ? { hostId: auth.hostId, deviceId: auth.deviceId, url, token: auth.token ?? "", name: mode.name, pairedAt: new Date().toISOString() }
+      let host: SavedHost = mode.kind === "pair"
+        ? { hostId: auth.hostId, deviceId: auth.deviceId, url, token: auth.token ?? "", name: "", deviceName: mode.name, pairedAt: new Date().toISOString() }
         : saved!;
-      if (mode.kind === "pair") saveHost(host, this.#options.storage);
       const events = new HostEventRouter();
       client.subscribe(events.accept);
       const description = await client.call("host.describe") as HostDescription;
       const observed = await client.call("host.observe") as { subscriptionId: string; snapshot: HostObserveSnapshot };
       if (stale()) { client.close(); return; }
       if (!isRecord(observed) || typeof observed.subscriptionId !== "string") throw new Error("Invalid host.observe response");
+      if (mode.kind === "pair") host = { ...host, name: description.hostName };
       const connection: HostConnection = { id: generation, client, events, hostId: host.hostId, epoch: client.hello!.epoch, description, hostSubscriptionId: observed.subscriptionId, hostSnapshot: observed.snapshot };
-      this.#hostListener = events.on(observed.subscriptionId, value => {
-        if (isRecord(value) && value.kind === "state" && typeof value.state === "string") this.#set({ maintenance: value.state !== "ready" });
-      });
       this.#attempt = 0;
       this.#set({ status: "ready", host, connection, description, error: null, revokedReason: null, retryAt: null, maintenance: client.hello!.state !== "ready" || observed.snapshot.state !== "ready" });
     } catch (error) {
       if (stale()) return;
-      socket?.close();
-      this.#socket = undefined;
+      this.#teardown();
       this.#failed(mode, errorOf(error, closeCode, url));
     }
   }
@@ -254,8 +239,6 @@ export class ConnectionStore {
 
   #dropped(generation: number, code: number | undefined): void {
     if (generation !== this.#generation) return;
-    this.#hostListener?.();
-    this.#hostListener = undefined;
     if (code === 4003) return this.#revoke("revoked", { closeCode: code, message: "Device revoked" });
     this.#set({ connection: null });
     // 4008 是 Host 要求重新同步，直接重连。
@@ -277,11 +260,11 @@ export class ConnectionStore {
     this.#generation++;
     this.#teardown();
     if (hostId) clearHostToken(hostId, this.#options.storage);
-    this.#set({ status: "revoked", host: activeSavedHost(this.#options.storage), connection: null, error: error ?? null, revokedReason: reason, retryAt: null, maintenance: false });
+    this.#set({ status: reason, host: this.#state.host ? { ...this.#state.host, token: "" } : null, connection: null, error: error ?? null, revokedReason: reason, retryAt: null, maintenance: false });
   }
 
   /** 回到前台或网络恢复：重连中就立刻重连；已连接时探一下连接是否还活着（iOS 后台会静默断开）。 */
-  #wake = (): void => {
+  wake = (): void => {
     if (!this.#options.isVisible()) return;
     if (this.#state.status === "reconnecting") {
       this.#attempt = 0;
