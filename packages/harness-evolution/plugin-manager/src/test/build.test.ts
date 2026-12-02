@@ -112,7 +112,8 @@ describe("read-file copy", () => {
     const result = await rebuildFromSource({ artifactRoot, artifactId: brokenBuild.artifact.artifactId, sharedModules: shared, typesRoot: TYPES_ROOT });
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.failures[0]).toMatchObject({ file: "bundles/my-read/plugins/filesystem-read/src/line-range.ts", line: 1 });
-  });
+    // 两次构建加两次带类型检查的重建，CI 上会超过默认的 5 秒。
+  }, 30_000);
 
   it("returns a build failure for a syntax error", async () => {
     const { bundleRoot } = await copiedReadFile();

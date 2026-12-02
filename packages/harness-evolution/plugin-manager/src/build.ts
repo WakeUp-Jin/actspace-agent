@@ -10,7 +10,7 @@ const NODE_PATH = { relative, isAbsolute, sep };
 /** `./x` or `../x`: resolved inside the bundle. */
 const RELATIVE_SPECIFIER = /^\.\.?\//;
 
-// ── Bundle checks and build (design 13 §5, 14 §2.3/§2.5) ─────────────────────────────────────────
+// ── Bundle checks and build (design V1-02 §5, V1-03 §2.3/§2.5) ─────────────────────────────────────────
 
 /** One source file of a bundle. `path` is what failures report (e.g. `bundles/weather/plugins/x/plugin.ts`). */
 export type SourceFile = { path: string; text: string };
@@ -39,7 +39,7 @@ function isTypeOnlyDeclaration(node: ts.ImportDeclaration | ts.ExportDeclaration
 }
 
 /**
- * Static import rules (design 13 §5): relative paths inside the bundle, `node:` built-ins and the
+ * Static import rules (design V1-02 §5): relative paths inside the bundle, `node:` built-ins and the
  * shared-module list. `require`, `eval` and `import()` with a computed argument are rejected. `root`
  * is the bundle prefix of the paths (e.g. `bundles/weather/`); a relative import may not resolve above it.
  * Type-only imports of packages are not limited to the list: the build erases them, and the type check reports

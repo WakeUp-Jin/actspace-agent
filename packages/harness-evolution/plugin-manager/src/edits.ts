@@ -4,18 +4,23 @@ import { join } from "node:path";
 import { readApprovedState, writeApprovedState, type ApprovedState, type StartupSelection } from "@actspace/boot";
 import type { Patch } from "@actspace/bundle";
 import type { PluginArtifact, SharedArtifactModule } from "@actspace/cordis-adapter";
-import type { ApplyResult, StartupReport } from "@actspace/harness-control";
+import type { ApplyResult, SelectionRecord, StartupReport } from "@actspace/harness-control";
 import {
-  buildReview, changedEntries, changedHostEntries, changedPathsBetween, checkComposition, classifyEffective, commitWorktree, discardEdit, EditInputError, ensureRepo, harnessPaths,
-  headOf, history, listEdits, MAIN_BRANCH, mergeEdit, readEdit, readRepoAt, resolveComposition, runGit, setProfileBundle, settleArtifactChanges, startEdit, syncWithMain, touchedParts, writeEdit,
-  type BuiltinEntries, type BuiltinSources, type CheckCompositionInput, type CommitKind, type DiscardResult, type EditFailure, type EditRecord, type EffectiveTiming,
+  buildReview, changedEntries, changedHostEntries, changedPathsBetween, checkComposition, classifyEffective, commitWorktree, discardEdit, EditInputError, editTrigger, ensureRepo, evolutionHistory, harnessPaths,
+  headOf, history, listEdits, MAIN_BRANCH, mergeEdit, readEdit, readRepoAt, readReview, resolveComposition, runGit, setProfileBundle, settleArtifactChanges, startEdit, syncWithMain, touchedParts, writeEdit, writeReview,
+  type BuiltinEntries, type BuiltinSources, type CheckCompositionInput, type CommitKind, type DiscardMeta, type DiscardResult, type EditFailure, type EditRecord, type EditStatus, type EditTrigger, type EffectiveTiming,
   type RepoContent, type ResolvedPatches, type StartEditInput, type StartEditResult, type SubmitResult, type TouchedParts,
 } from "@actspace/harness-repo";
+import {
+  evaluationOutcomeProblem, harnessRevisionKey,
+  type EvaluationOutcome, type EvolutionApplyResult, type EvolutionEditDetail, type EvolutionHistoryEntry, type HarnessEvaluationService, type HarnessEvaluationVersion,
+} from "@actspace/shared";
 import { type HostReadableFiles, type HostWritableRoots } from "@actspace/tool-runtime";
-import type { PluginEditReview } from "@actspace/shared/runtime-v2";
+import { truncatePluginEditReview, type PluginEditEvidence, type PluginEditReview } from "@actspace/shared/runtime-v2";
 import { buildBundle, checkImports, checkTypes, hostDigest, readBundleSources } from "./build.js";
 import { editStatusText, editView, pluginsView, type InspectInput, type InspectResult, type InspectRuntimeView, type PluginEditsInspection } from "./inspect.js";
-import { finishPendingEdit, HOST_EDIT_SESSION } from "./restart.js";
+import { environmentProblem, EVALUATION_WORSE_NOTE, evaluationVerification, notEvaluated, renderWorseNotice, toEvolutionDetail, UNSUPPORTED_MESSAGE, worseNote } from "./passive.js";
+import { finishPendingEdit, HOST_EDIT_SESSION, queueRestartNotice } from "./restart.js";
 
 type Composition = CheckCompositionInput["base"]["composition"];
 
@@ -52,7 +57,7 @@ export type PluginEditsOptions = {
   builtinEntries: BuiltinEntries;
   /** Host services, events, shared modules and codecs the composition is checked against. */
   compatibility: CheckCompositionInput["host"];
-  /** Entry ids that set when a change takes effect (design 13 §6.2). */
+  /** Entry ids that set when a change takes effect (design V1-02 §6.2). */
   timing: { kernelEntries: ReadonlySet<string>; contextSourceEntries: ReadonlySet<string>; selfEntries: ReadonlySet<string> };
   harness: PluginEditsHarness;
   approve: PluginEditApproval;
@@ -63,17 +68,61 @@ export type PluginEditsOptions = {
   readableFiles?: Pick<HostReadableFiles, "addDirectory" | "removeDirectory">;
   /** App version, docs folder and the settings switch, for `harness_inspect`. */
   inspection?: PluginEditsInspection;
+  /** Whether a Session is a Harness engineer's run (session header marker); its edits are passive (V2-01 §8). Without it every edit is active. */
+  triggerOf?: (sessionId: string) => EditTrigger | undefined;
+  /** What a passive edit is evaluated with (V2-02). Without it a passive edit goes to review as "未评估". */
+  evaluation?: PluginEditsEvaluation;
+  /** Errors of background work (evaluation, queued approvals); nobody awaits them. */
+  onError?: (error: unknown) => void;
 };
 
+/** The evaluation side of the Host: the `harness.evaluation` service and the two selection files it compares. */
+export type PluginEditsEvaluation = {
+  /** `undefined` when the service is not mounted (then the edit is "not-evaluated"). May wait for it: at startup the Host mounts the evaluation plugin after the Runtime resumed the edits that were still evaluating. */
+  service(): HarnessEvaluationService | undefined | Promise<HarnessEvaluationService | undefined>;
+  /** Writes the selection files (`--harness` input) of the running Harness and of `candidate` under the edit's evaluation folder. */
+  versions(input: { editName: string; candidate: StartupSelection }): Promise<{ current: HarnessEvaluationVersion; candidate: HarnessEvaluationVersion }>;
+};
+
+/** What a passive edit adds to `plugin_edit_submit`: why, and what it rests on (required for a passive edit). */
+export type PassiveSubmitExtra = { reason?: string; evidence?: readonly PluginEditEvidence[] };
+
+
+/** A status change of an edit, for `subscribe` (the `harness.evolution` page follows the passive ones). */
+export type PluginEditChange = { name: string; status: EditStatus | "removed"; passive: boolean };
 
 type Steps = { approval: { context: unknown } | null; merge?: { kind: CommitKind; bundle: string } };
 type Checked = { repo: RepoContent; resolved: ResolvedPatches; composition: Composition };
+type PrepareMode = "active" | "submit" | "approve";
+type Prepared = {
+  checked: Checked; base: CheckCompositionInput["base"]; state: ApprovedState; approvedCommit: string; decided: EffectiveTiming;
+  kernelPlugins: string[]; hostPlugins: string[]; review: PluginEditReview;
+};
+type Prepare = { ok: true; value: Prepared } | { ok: false; result: SubmitResult };
+type Built = { ok: true; selection: StartupSelection } | { ok: false; failures: EditFailure[] };
+type Tail = {
+  summary: string; merge?: { kind: CommitKind; bundle: string };
+  /** Extra "验证" lines of the commit message (the evaluation, for a passive edit). */
+  verification: string[];
+  /** Passive: the result goes on the edit record, nothing is written back to a Session, and no caller waits for the idle apply. */
+  passive: boolean;
+  /** Passive and evaluated `passed`: the candidate's result becomes the baseline once it is applied. */
+  adopt: boolean;
+  fail: (application: SubmitResult["application"], failures: EditFailure[], extra?: Partial<SubmitResult>) => Promise<SubmitResult>;
+};
 
 /**
- * The edit flow of design 14 §1: start, submit (commit → sync → check → approve → build → apply →
+ * The edit flow of design V1-03 §1: start, submit (commit → sync → check → approve → build → apply →
  * merge), discard, and the settings switch that enables or disables a bundle. Every step that
  * touches the repository runs under one in-process lock. A failure stops the flow there: `main` is
  * unchanged, the worktree stays, and the result says where it stopped and what to do next.
+ *
+ * A *passive* edit (started in a Harness engineer's Session, V2-01 §8) splits the flow in two. The front half
+ * (commit, sync, check, build) ends at `evaluating`: the call returns at once and the evaluation runs in the
+ * background without holding the lock. Its outcome puts the edit into `pending-review` (with the outcome in the
+ * review), or, when worse, back to `editing` with the report sent to the engineer's Session. The back half
+ * (`decide`, `retry`, `abandon`) is called by the page, without a Session: approving re-syncs, re-checks and
+ * rebuilds, then applies; its result stays on the edit record.
  */
 export class PluginEdits {
   #gate: Promise<unknown> = Promise.resolve();
@@ -82,6 +131,9 @@ export class PluginEdits {
   #pendingCompletion?: Promise<SubmitResult>;
   readonly #worktrees = new Map<string, string>();
   readonly #readable: string[] = [];
+  readonly #evaluations = new Map<string, AbortController>();
+  readonly #tasks = new Set<Promise<void>>();
+  readonly #listeners = new Set<(change: PluginEditChange) => void>();
 
   constructor(private readonly options: PluginEditsOptions) {}
 
@@ -94,12 +146,22 @@ export class PluginEdits {
         this.options.readableFiles?.addDirectory(root);
         this.#readable.push(root);
       }
-      for (const edit of await listEdits(this.options.dataRoot)) this.#allow(edit);
+      const edits = await listEdits(this.options.dataRoot);
+      for (const edit of edits) this.#allow(edit);
+      // After a restart: an evaluation that was cut off runs again; approvals that waited for the slot go on.
+      for (const edit of edits) if (edit.status === "evaluating") this.#resumeEvaluation(edit.name);
+      this.#scheduleDrain();
     });
   }
 
+  /** Follows the status of every edit (changes, and removal once merged or archived). Returns the unsubscribe. */
+  subscribe(listener: (change: PluginEditChange) => void): () => void {
+    this.#listeners.add(listener);
+    return () => { this.#listeners.delete(listener); };
+  }
+
   /**
-   * `harness_inspect` (design 15 §2): without a query an overview; `plugins` the tree of built-in and custom plugins
+   * `harness_inspect` (design V1-04 §2): without a query an overview; `plugins` the tree of built-in and custom plugins
    * (with `plugin`, one plugin's config, manifest and source); `runtime` paths, commits and how this start went;
    * `edits` the open edits; `history` recent commits and discarded edits.
    */
@@ -137,7 +199,7 @@ export class PluginEdits {
         const edits = await listEdits(this.options.dataRoot);
         return { query: "edits", harnessUsers: this.options.harness.users() ?? 0, edits: await Promise.all(edits.map(async (record) => editView(record, await behindMain(paths.repo, record.branch)))) };
       }
-      case "history": return { query: "history", ...(await history(dataRoot, 20)) };
+      case "history": return { query: "history", ...(await history(dataRoot, "all")) };
       default: throw new EditInputError(`不认识的查询项 ${String(input.query)}。可以用 entries、plugins、runtime、edits、history，或者不带 query 看概览。`);
     }
   }
@@ -186,35 +248,87 @@ export class PluginEdits {
   /** `plugin_edit_start`: branch and worktree from the current `main`; the worktree becomes writable for this session. */
   start(input: StartEditInput): Promise<StartEditResult> {
     return this.#exclusive(async () => {
-      const result = await startEdit(this.options.dataRoot, input, this.options.builtin);
+      const trigger = input.trigger ?? this.options.triggerOf?.(input.sessionId);
+      const result = await startEdit(this.options.dataRoot, { ...input, ...(trigger ? { trigger } : {}) }, this.options.builtin);
       this.#allow(result.record);
+      this.#changed(result.record, result.record.status);
       return result;
     });
   }
 
-  /** `plugin_edit_submit`: the seven steps of design 14 §1. */
-  submit(name: string, summary: string, context: unknown): Promise<SubmitResult> {
-    return this.#exclusive(async () => {
+  /**
+   * `plugin_edit_submit`: the seven steps of design V1-03 §1. A passive edit takes `extra` (reason and evidence are
+   * required) and ends the front half at `evaluating`; the evaluation and what follows run in the background.
+   */
+  submit(name: string, summary: string, context: unknown, extra: PassiveSubmitExtra = {}): Promise<SubmitResult> {
+    return this.#exclusive<SubmitResult>(async () => {
       const record = await this.#record(name);
       // The purpose goes with the result: the approval line in a reloaded history reads it from the tool result text.
+      if (editTrigger(record).kind === "passive") return { ...(await this.#submitPassive(record, summary, extra)), purpose: record.purpose };
       return { ...(await this.#submit(record, summary, { approval: { context } })), purpose: record.purpose };
     }).then(async result => result.application === "pending-idle" && this.#pendingCompletion ? await this.#pendingCompletion : result);
   }
 
-  /** `plugin_edit_discard`: keeps the worktree content as an archive ref, then removes the edit. */
+  /**
+   * `plugin_edit_discard`: keeps the worktree content as an archive ref, then removes the edit. A passive edit can be
+   * discarded by its engineer while it is being edited, evaluated or expired; once it waits for the user it is theirs to decide.
+   */
   discard(name: string, reason: string): Promise<DiscardResult> {
     return this.#exclusive(async () => {
       const record = await this.#record(name);
-      const state = await readApprovedState(this.options.dataRoot);
-      if (state.pending?.edit === name) this.#cancelIdle?.();
-      const result = await discardEdit(this.options.dataRoot, record, reason);
-      if (state.pending?.edit === name) {
-        const { pending: _dropped, ...rest } = state;
-        await writeApprovedState(this.options.dataRoot, rest);
-      }
-      this.#revoke(record.name);
-      return result;
+      if (editTrigger(record).kind !== "passive") return this.#discardNow(record, reason);
+      this.#assertStatus(record, ["editing", "evaluating", "expired"], "放弃");
+      return this.#discardNow(record, reason, { result: "已放弃", ...(record.statusNote?.startsWith(EVALUATION_WORSE_NOTE) ? { because: "evaluation-worse" as const } : {}) });
     });
+  }
+
+  /**
+   * The user's answer to a passive edit in `pending-review` (the page, no Session). Reject archives it with the
+   * reason (`discardEdit`). Approve re-syncs, re-checks and rebuilds, then takes the waiting slot and applies; when the
+   * slot is taken it waits as `approved-queued`; a conflict or a failed check makes it `expired`.
+   */
+  decide(name: string, decision: "approve" | "reject", reason?: string): Promise<EvolutionApplyResult> {
+    return this.#exclusive(async () => {
+      const record = await this.#passiveRecord(name, ["pending-review"], decision === "approve" ? "批准" : "拒绝");
+      if (decision === "approve") return this.#applyApproved(record);
+      const userReason = reason?.trim();
+      await this.#discardNow(record, userReason || "用户拒绝", { result: "已拒绝", ...(userReason ? { userReason } : {}) });
+      return { outcome: "rejected" };
+    });
+  }
+
+  /** Runs the apply step again for a passive edit whose apply failed (`apply-failed`, or `restart-failed`). */
+  retry(name: string): Promise<EvolutionApplyResult> {
+    return this.#exclusive(async () => this.#applyApproved(await this.#passiveRecord(name, ["apply-failed", "restart-failed"], "重试")));
+  }
+
+  /** Archives a passive edit that expired or failed to apply, without a reason (the page's 放弃). */
+  abandon(name: string): Promise<void> {
+    return this.#exclusive(async () => {
+      const record = await this.#passiveRecord(name, ["expired", "apply-failed", "restart-failed"], "放弃");
+      await this.#discardNow(record, "已放弃", { result: "已放弃", ...(record.status === "expired" ? { because: "expired" as const } : {}) });
+    });
+  }
+
+  /** Every passive edit that is on the page: waiting for review first, then the ones being processed. Edits still being written are not here. */
+  async evolutionEdits(): Promise<EvolutionEditDetail[]> {
+    const details: EvolutionEditDetail[] = [];
+    for (const record of await listEdits(this.options.dataRoot)) {
+      const detail = toEvolutionDetail(record, await this.#storedReview(record));
+      if (detail) details.push(detail);
+    }
+    return details.sort((a, b) => Number(b.status === "pending-review") - Number(a.status === "pending-review"));
+  }
+
+  /** One passive edit's detail; `undefined` when it is gone, still being edited, or not a passive edit. */
+  async evolutionEdit(name: string): Promise<EvolutionEditDetail | undefined> {
+    const record = await readEdit(this.options.dataRoot, name);
+    return record ? toEvolutionDetail(record, await this.#storedReview(record)) : undefined;
+  }
+
+  /** The history page (V2-03 §3.6): applied, rejected and abandoned edits, active and passive, newest first. */
+  evolutionHistory(): Promise<EvolutionHistoryEntry[]> {
+    return evolutionHistory(this.options.dataRoot);
   }
 
   /**
@@ -246,26 +360,74 @@ export class PluginEdits {
     }).then(async result => result.application === "pending-idle" && this.#pendingCompletion ? await this.#pendingCompletion : result);
   }
 
-  /** Waits for the step in progress, then unregisters every root this instance added. */
+  /** Stops the evaluations (they run again after the next start), waits for the step in progress, then unregisters every root this instance added. */
   async close(): Promise<void> {
     if (this.#closed) return;
     this.#cancelIdle?.();
+    for (const controller of this.#evaluations.values()) controller.abort();
     this.#closed = true;
     await this.#gate.catch(() => undefined);
+    await Promise.allSettled([...this.#tasks]);
     for (const name of [...this.#worktrees.keys()]) this.#revoke(name);
     for (const root of this.#readable.splice(0)) this.options.readableFiles?.removeDirectory(root);
+    this.#listeners.clear();
   }
 
+  /** The active flow: commit, sync, check, ask the user, build, apply, merge. */
   async #submit(record: EditRecord, summary: string, steps: Steps): Promise<SubmitResult> {
+    const prepared = await this.#prepare(record, summary, "active");
+    if (!prepared.ok) return prepared.result;
+    const { review } = prepared.value;
+    if (steps.approval) {
+      const decision = await this.options.approve(review, steps.approval.context);
+      if (!decision.approved) {
+        const nextStep = decision.stopped
+          ? "这一轮被停止了，修改还在，可以再次提交。"
+          : `用户拒绝了这次修改${decision.reason ? `：${decision.reason}` : ""}。修改还在 worktree 里，按用户的意见改了再提交，或者用 plugin_edit_discard 放弃。`;
+        return { application: "rejected", summary: review.summary.join("\n"), nextStep };
+      }
+    }
+    const built = await this.#build(record, prepared.value);
+    if (!built.ok) return this.#failed(record, "build-failed", built.failures);
+    return this.#tail(record, prepared.value, built.selection, {
+      summary, ...(steps.merge ? { merge: steps.merge } : {}), verification: [], passive: false, adopt: false,
+      fail: (application, failures, extra) => this.#failed(record, application, failures, extra),
+    });
+  }
+
+  /** The passive front half: commit, sync, check, build; then the evaluation starts in the background and the call returns. */
+  async #submitPassive(record: EditRecord, summary: string, extra: PassiveSubmitExtra): Promise<SubmitResult> {
     const { dataRoot } = this.options;
-    const fail = async (application: SubmitResult["application"], failures: EditFailure[], extra: Partial<SubmitResult> = {}): Promise<SubmitResult> => {
-      const first = failures[0];
-      if (first) await writeEdit(dataRoot, { ...record, failure: first });
-      return { application, failures, nextStep: first?.nextStep ?? "按错误改了再提交。", ...extra };
+    this.#assertStatus(record, ["editing", "expired"], "提交");
+    const reason = extra.reason?.trim();
+    if (!reason) throw new EditInputError("被动修改提交时必须写 reason：一句话说明为什么要改这里。");
+    if (!extra.evidence || extra.evidence.length === 0) throw new EditInputError("被动修改提交时必须写 evidence：至少一条依据（可以带 sessionId，指向出问题的会话）。");
+    const prepared = await this.#prepare(record, summary, "submit");
+    if (!prepared.ok) return prepared.result;
+    const built = await this.#build(record, prepared.value);
+    if (!built.ok) return this.#failed(record, "build-failed", built.failures);
+    const review = truncatePluginEditReview({ ...prepared.value.review, reason, evidence: extra.evidence.map(item => ({ ...item })) });
+    await writeReview(dataRoot, record.name, { schemaVersion: 1, commitSummary: summary.trim() || `修改 ${record.name}`, review });
+    const next = await this.#transition(record, "evaluating");
+    this.#revoke(record.name);
+    this.#startEvaluation(next, built.selection, review.hostPlugins);
+    return {
+      application: "evaluating", effective: review.effective, summary: review.summary.join("\n"),
+      ...(review.hostPlugins.length > 0 ? { hostPlugins: [...review.hostPlugins] } : {}),
+      nextStep: "已提交评估：评估在后台跑，要等一阵。评估通过，或者评估不到、没评估，修改进入待审核，由用户决定；评估变差，报告会送回这个会话，到时再改再提交，或者放弃。现在可以结束这一轮。",
     };
+  }
+
+  /** Steps 0–3 and the review: the waiting slot (active only), commit, sync, check, when it takes effect, what the user is shown. */
+  async #prepare(record: EditRecord, summary: string, mode: PrepareMode): Promise<Prepare> {
+    const { dataRoot } = this.options;
+    // Approving does not touch the record on a failure: the caller turns it into `expired`.
+    const fail = (application: SubmitResult["application"], failures: EditFailure[], extra: Partial<SubmitResult> = {}): Promise<Prepare> =>
+      (mode === "approve" ? Promise.resolve(this.#failure(application, failures, extra)) : this.#failed(record, application, failures, extra)).then(result => ({ ok: false as const, result }));
 
     const state = await readApprovedState(dataRoot);
-    if (state.pending) {
+    // A passive edit waits for the slot after the user approves (`#applyApproved`), not here.
+    if (mode === "active" && state.pending) {
       return fail("check-failed", [{
         stage: "check", message: `有一个修改在等待生效：${state.pending.edit}。`,
         judgement: `有一个修改在等待生效：${state.pending.edit}。生效后再提交，或者先放弃它。`,
@@ -274,13 +436,19 @@ export class PluginEdits {
     }
 
     // 1 commit
-    const committed = await commitWorktree(record, summary);
-    if (committed.status === "empty") return { application: "check-failed", failures: [{ stage: "check", message: "没有可以提交的改动。", nextStep: committed.nextStep }], nextStep: committed.nextStep };
-    if (committed.status === "unresolved") return fail("conflict", committed.failures, { conflicts: committed.failures.flatMap((item) => (item.file ? [item.file] : [])) });
+    if (mode !== "approve") {
+      const committed = await commitWorktree(record, summary);
+      if (committed.status === "empty") return { ok: false, result: { application: "check-failed", failures: [{ stage: "check", message: "没有可以提交的改动。", nextStep: committed.nextStep }], nextStep: committed.nextStep } };
+      if (committed.status === "unresolved") return fail("conflict", committed.failures, { conflicts: committed.failures.flatMap((item) => (item.file ? [item.file] : [])) });
+    }
 
     // 2 sync
     const synced = await syncWithMain(record);
-    if (synced.status === "conflict") return fail(synced.result.application, synced.result.failures ?? [], { ...synced.result });
+    if (synced.status === "conflict") {
+      // Approving leaves nothing half-merged in the worktree: the edit expires and stays as it was committed.
+      if (mode === "approve") await runGit(record.worktree, ["merge", "--abort"]).catch(() => undefined);
+      return fail(synced.result.application, synced.result.failures ?? [], { ...synced.result });
+    }
 
     // 3 check
     const checked = await this.#check(record);
@@ -303,90 +471,320 @@ export class PluginEdits {
     const kernelPlugins = changes.filter((change) => change.side === "harness" && this.options.timing.kernelEntries.has(change.entryId)).map((change) => change.entryId);
     const hostPlugins = changes.filter((change) => change.side === "host").map((change) => change.entryId);
 
-    // 4 approve
+    // 4 the review the user is shown
     const review = await buildReview({ dataRoot, edit: record, approvedCommit, sourcesRoot: this.options.builtin.sourcesRoot, timing: { effective: decided, kernelPlugins, hostPlugins } });
     if (!review.ok) return fail("check-failed", [{ stage: "check", message: review.message, nextStep: "按消息改正后再提交。" }]);
-    const changeLines = review.review.summary;
-    if (steps.approval) {
-      const decision = await this.options.approve(review.review, steps.approval.context);
-      if (!decision.approved) {
-        const nextStep = decision.stopped
-          ? "这一轮被停止了，修改还在，可以再次提交。"
-          : `用户拒绝了这次修改${decision.reason ? `：${decision.reason}` : ""}。修改还在 worktree 里，按用户的意见改了再提交，或者用 plugin_edit_discard 放弃。`;
-        return { application: "rejected", summary: review.review.summary.join("\n"), nextStep };
-      }
-    }
+    return { ok: true, value: { checked: checked.value, base, state, approvedCommit, decided, kernelPlugins, hostPlugins, review: review.review } };
+  }
 
-    // 5 build
+  /** Step 5: builds every bundle the composition uses, checks the result against the Host once more, and works out the selection to apply. */
+  async #build(record: EditRecord, prepared: Prepared): Promise<Built> {
+    const { dataRoot } = this.options;
+    const { repo } = harnessPaths(dataRoot);
+    const { checked, base } = prepared;
     const built = new Map<string, PluginArtifact>();
-    for (const bundle of previewBundles(checked.value.resolved)) {
+    for (const bundle of previewBundles(checked.resolved)) {
       const result = await buildBundle({ bundleRoot: join(record.worktree, "bundles", bundle), sharedModules: this.options.sharedModules, artifactRoot: this.options.artifactRoot });
-      if (!result.ok) return fail("build-failed", result.failures);
+      if (!result.ok) return { ok: false, failures: result.failures };
       built.set(bundle, result.artifact);
     }
-    const final = resolveComposition({ builtin: this.options.builtinEntries, profile: checked.value.repo.profile, bundles: checked.value.repo.bundles, artifacts: built });
-    if (!final.ok) return fail("build-failed", final.failures);
+    const final = resolveComposition({ builtin: this.options.builtinEntries, profile: checked.repo.profile, bundles: checked.repo.bundles, artifacts: built });
+    if (!final.ok) return { ok: false, failures: final.failures };
     // The check above used stand-in artifacts; the built ones also carry their shared-module imports.
     const recheck = checkComposition({ base, patches: final.value, host: this.options.compatibility });
-    if (!recheck.ok) return fail("build-failed", recheck.failures.map((failure) => ({ ...failure, stage: "build" as const })));
+    if (!recheck.ok) return { ok: false, failures: recheck.failures.map((failure) => ({ ...failure, stage: "build" as const })) };
     const branchHead = (await headOf(repo, record.branch)) ?? record.branch;
-    const selection: StartupSelection = {
-      commit: branchHead,
-      hostDigest: hostDigest(this.options.sharedModules),
-      bundles: Object.fromEntries([...built].map(([bundle, artifact]) => [bundle, artifact.artifactId])),
-      hostEntries: [...new Set(final.value.host.operations.map((op) => (op.kind === "insert" ? op.entry.entryId : op.target)))],
-      ...(final.value.harness.operations.length > 0 ? { harnessPatch: final.value.harness } : {}),
-      ...(final.value.host.operations.length > 0 ? { hostPatch: final.value.host } : {}),
+    return {
+      ok: true,
+      selection: {
+        commit: branchHead,
+        hostDigest: hostDigest(this.options.sharedModules),
+        bundles: Object.fromEntries([...built].map(([bundle, artifact]) => [bundle, artifact.artifactId])),
+        hostEntries: [...new Set(final.value.host.operations.map((op) => (op.kind === "insert" ? op.entry.entryId : op.target)))],
+        ...(final.value.harness.operations.length > 0 ? { harnessPatch: final.value.harness } : {}),
+        ...(final.value.host.operations.length > 0 ? { hostPatch: final.value.host } : {}),
+      },
     };
+  }
+
+  /** Steps 6–7: apply (now, when idle, or after a restart) and merge. */
+  async #tail(record: EditRecord, prepared: Prepared, selection: StartupSelection, tail: Tail): Promise<SubmitResult> {
+    const { dataRoot } = this.options;
+    const { decided, review, hostPlugins, state, approvedCommit } = prepared;
+    const verification = ["检查通过", "构建成功", EFFECTIVE_TEXT[decided], ...tail.verification];
+    const summary = tail.summary;
 
     // 6 apply
     if (decided === "restart" || decided === "idle") {
       // The merge waits for the restart (`finishPendingEdit`); its commit fields are worked out now, with the review at hand.
-      const merge = steps.merge ?? (await this.#mergeLabel(record, approvedCommit, review.review));
-      const pendingMerge = { ...merge, summary, changes: review.review.summary, verification: ["检查通过", "构建成功", EFFECTIVE_TEXT[decided]] };
+      const merge = tail.merge ?? (await this.#mergeLabel(record, approvedCommit, review));
+      const pendingMerge = { ...merge, summary, changes: review.summary, verification };
       await writeApprovedState(dataRoot, { ...(await readApprovedState(dataRoot)), pending: { ...selection, edit: record.name } });
-      const { failure: _cleared, ...rest } = record;
-      await writeEdit(dataRoot, { ...rest, status: decided === "idle" ? "pending-idle" : "pending-restart", pendingMerge });
+      const { failure: _cleared, statusNote: _note, ...rest } = record;
+      const waiting = { ...rest, status: decided === "idle" ? "pending-idle" as const : "pending-restart" as const, statusChangedAt: new Date().toISOString(), pendingMerge };
+      await writeEdit(dataRoot, waiting);
+      this.#changed(waiting, waiting.status);
       if (decided === "idle") {
         let resolveCompletion: ((result: SubmitResult) => void) | undefined;
         let rejectCompletion: ((error: unknown) => void) | undefined;
-        const pendingResult: SubmitResult = { application: "pending-idle", effective: "idle", nextStep: "已批准；等进行中的对话都结束后生效；这一轮里还用不到新行为；结果会写回这个会话。" };
-        this.#pendingCompletion = this.options.harness.users() === 0 ? new Promise((resolve, reject) => { resolveCompletion = resolve; rejectCompletion = reject; }) : undefined;
+        const pendingResult: SubmitResult = { application: "pending-idle", effective: "idle", nextStep: tail.passive ? "已批准；等进行中的对话都结束后生效。" : "已批准；等进行中的对话都结束后生效；这一轮里还用不到新行为；结果会写回这个会话。" };
+        // A passive edit's result goes on its record; nobody waits for it.
+        this.#pendingCompletion = !tail.passive && this.options.harness.users() === 0 ? new Promise((resolve, reject) => { resolveCompletion = resolve; rejectCompletion = reject; }) : undefined;
         const cancelIdle = this.options.harness.onIdle(apply => this.#exclusive(async () => {
           const current = await readApprovedState(dataRoot);
           if (current.pending?.edit !== record.name) { resolveCompletion?.(pendingResult); return; }
           const applied = await apply(selection, { edit: record.name });
           const outcome = await finishPendingEdit({ dataRoot, mode: "idle", restore: () => this.#restoreApproved(state.approved, record.name, apply) }, applied.ok ? { ok: true } : { ok: false, failure: applied.failure, error: Object.assign(new Error(applied.failure.message), { stack: applied.failure.stack }), ...(applied.failure.pluginId ? { pluginId: applied.failure.pluginId } : {}) });
-          if (outcome.status === "applied") this.#revoke(record.name);
+          if (outcome.status === "applied") {
+            this.#revoke(record.name);
+            if (tail.adopt && applied.ok) await this.#adoptBaseline(record.name, applied.record);
+          }
           await this.options.deliverNotices?.();
+          await this.#refreshed(record.name, tail.passive);
+          this.#scheduleDrain();
           resolveCompletion?.(outcome.status === "applied" ? { application: "applied", effective: "idle", commit: outcome.commit, nextStep: "已生效。" } : { application: "load-failed", effective: "idle", ...(!applied.ok ? { failures: [applied.failure] } : {}), nextStep: "未生效；详情用 harness_inspect 查 edits。" });
         }).catch(error => { rejectCompletion?.(error); throw error; }), () => resolveCompletion?.(pendingResult));
         this.#cancelIdle = () => { cancelIdle?.(); resolveCompletion?.(pendingResult); };
         return pendingResult;
       }
       return {
-        application: "restart-required", effective: "restart", summary: review.review.summary.join("\n"), hostPlugins,
+        application: "restart-required", effective: "restart", summary: review.summary.join("\n"), hostPlugins,
         nextStep: `这次修改涉及 Host 插件（${hostPlugins.join("、")}），重启应用后生效。请用户重启；重启后的结果会写回这个会话，也能在 harness_inspect 的 edits 里查到。`,
       };
     }
     const effective = decided;
     const applied = await this.options.harness.applyInPlace(selection, { edit: record.name });
-    if (!applied.ok) return fail("load-failed", [{ ...applied.failure }]);
+    if (!applied.ok) return tail.fail("load-failed", [{ ...applied.failure }]);
 
     // 7 merge
-    const merge = steps.merge ?? (await this.#mergeLabel(record, approvedCommit, review.review));
-    const merged = await mergeEdit(dataRoot, record, { ...merge, summary, changes: changeLines, verification: ["检查通过", "构建成功", `${EFFECTIVE_TEXT[effective]}`] });
+    const merge = tail.merge ?? (await this.#mergeLabel(record, approvedCommit, review));
+    const merged = await mergeEdit(dataRoot, record, { ...merge, summary, changes: review.summary, verification });
     if (merged.status !== "merged") {
       const restored = await this.#restoreApproved(state.approved, record.name);
       const failures = merged.status === "blocked" ? merged.failures : [{ stage: "sync" as const, message: "这次修改和 main 一样，没有可合并的内容。", nextStep: merged.nextStep }];
-      return fail("conflict", restored ? failures : [...failures, { stage: "sync", message: "合并没有完成，运行中的 Harness 也没能换回已批准的版本；重启应用会加载已批准的版本。", nextStep: "按上一条错误处理后重新提交。" }]);
+      return tail.fail("conflict", restored ? failures : [...failures, { stage: "sync", message: "合并没有完成，运行中的 Harness 也没能换回已批准的版本；重启应用会加载已批准的版本。", nextStep: "按上一条错误处理后重新提交。" }]);
     }
     await writeApprovedState(dataRoot, { ...(await readApprovedState(dataRoot)), approved: { ...selection, commit: merged.commit } });
     this.#revoke(record.name);
+    this.#changed(record, "removed");
+    if (tail.adopt) await this.#adoptBaseline(record.name, applied.record);
     return {
-      application: "applied", effective, commit: merged.commit, summary: review.review.summary.join("\n"),
+      application: "applied", effective, commit: merged.commit, summary: review.summary.join("\n"),
       nextStep: "已生效：这一轮的下一步就能用到新的插件。",
     };
+  }
+
+  /** A failed step of the active flow: the failure goes on the record, and the result says where it stopped. */
+  async #failed(record: EditRecord, application: SubmitResult["application"], failures: EditFailure[], extra: Partial<SubmitResult> = {}): Promise<SubmitResult> {
+    const first = failures[0];
+    if (first) await writeEdit(this.options.dataRoot, { ...record, failure: first });
+    return this.#failure(application, failures, extra);
+  }
+
+  #failure(application: SubmitResult["application"], failures: EditFailure[], extra: Partial<SubmitResult> = {}): SubmitResult {
+    return { application, failures, nextStep: failures[0]?.nextStep ?? "按错误改了再提交。", ...extra };
+  }
+
+  // ── Passive back half ──
+
+  /** Approve and retry: re-sync, re-check, rebuild, then take the waiting slot and apply (or wait for the slot). The result stays on the record. */
+  async #applyApproved(record: EditRecord): Promise<EvolutionApplyResult> {
+    const { dataRoot } = this.options;
+    const stored = await this.#storedReview(record);
+    if (!stored) return this.#applyFailed(record, [{ stage: "apply", message: "审阅内容没有了（review.json 缺失），不能批准。", nextStep: "放弃这个修改，让 Harness 工程师重新提出。" }]);
+    const state = await readApprovedState(dataRoot);
+    if (state.pending) {
+      await this.#transition(record, "approved-queued");
+      return { outcome: "approved", effective: stored.review.effective, applied: false };
+    }
+    const prepared = await this.#prepare(record, "", "approve");
+    if (!prepared.ok) return this.#expire(record, prepared.result.failures?.[0]?.message ?? prepared.result.nextStep);
+    const built = await this.#build(record, prepared.value);
+    if (!built.ok) return this.#applyFailed(record, built.failures);
+    // The timing and the files may have changed with `main`; what the engineer wrote and the evaluation stay.
+    const review = truncatePluginEditReview({
+      ...prepared.value.review,
+      ...(stored.review.reason ? { reason: stored.review.reason } : {}),
+      ...(stored.review.evidence ? { evidence: stored.review.evidence } : {}),
+      ...(stored.review.evaluation ? { evaluation: stored.review.evaluation } : {}),
+    });
+    await writeReview(dataRoot, record.name, { ...stored, review });
+    const result = await this.#tail(record, { ...prepared.value, review }, built.selection, {
+      summary: stored.commitSummary, verification: [evaluationVerification(stored.review.evaluation)], passive: true, adopt: stored.review.evaluation?.status === "passed",
+      fail: (application, failures, extra) => this.#applyFailed(record, failures).then(() => this.#failure(application, failures, extra)),
+    });
+    switch (result.application) {
+      case "applied": return { outcome: "approved", effective: result.effective ?? prepared.value.decided, applied: true };
+      case "pending-idle": case "restart-required": return { outcome: "approved", effective: prepared.value.decided, applied: false };
+      default: return { outcome: "failed", message: result.failures?.[0]?.message ?? result.nextStep };
+    }
+  }
+
+  /** The approval cannot go on: `main` moved and the re-sync or re-check failed. The worktree stays; `abandon` archives it. */
+  async #expire(record: EditRecord, message: string): Promise<EvolutionApplyResult> {
+    this.#allow(await this.#transition(record, "expired", message));
+    return { outcome: "expired", message };
+  }
+
+  /** Applying failed after the approval; the old version keeps running and `retry` runs the step again. */
+  async #applyFailed(record: EditRecord, failures: EditFailure[]): Promise<EvolutionApplyResult> {
+    const failure = failures[0] ?? { stage: "apply" as const, message: "生效失败。", nextStep: "重试，或者放弃这个修改。" };
+    await this.#transition(record, "apply-failed", failure.message, { failure });
+    return { outcome: "failed", message: failure.message };
+  }
+
+  /** Approvals that waited for the slot go on, oldest first, while the slot is free. */
+  #scheduleDrain(): void {
+    if (this.#closed) return;
+    void this.#exclusive(() => this.#drain()).catch(error => this.options.onError?.(error));
+  }
+
+  async #drain(): Promise<void> {
+    if ((await readApprovedState(this.options.dataRoot)).pending) return;
+    const queued = (await listEdits(this.options.dataRoot)).filter(record => record.status === "approved-queued").sort((a, b) => (a.statusChangedAt ?? "").localeCompare(b.statusChangedAt ?? ""))[0];
+    if (!queued) return;
+    await this.#applyApproved(queued);
+    await this.#drain();
+  }
+
+  // ── Evaluation ──
+
+  /** Starts the evaluation of a passive edit in the background (V2-02): it does not hold the lock; its outcome comes back through `#finishEvaluation`. */
+  #startEvaluation(record: EditRecord, selection: StartupSelection, hostPlugins: readonly string[]): void {
+    const controller = new AbortController();
+    this.#evaluations.set(record.name, controller);
+    const aborted = new Promise<never>((_resolve, reject) => controller.signal.addEventListener("abort", () => reject(new Error("评估被取消")), { once: true }));
+    const task: Promise<void> = (async () => {
+      let outcome: EvaluationOutcome;
+      try { outcome = await Promise.race([this.#evaluate(record.name, selection, hostPlugins, controller.signal), aborted]); }
+      catch (error) {
+        if (controller.signal.aborted) return;
+        this.options.onError?.(error);
+        outcome = notEvaluated("error", `评估出错：${error instanceof Error ? error.message : String(error)}`);
+      }
+      if (controller.signal.aborted || this.#closed) return;
+      await this.#exclusive(() => this.#finishEvaluation(record.name, outcome));
+    })().catch(error => this.options.onError?.(error)).finally(() => {
+      if (this.#evaluations.get(record.name) === controller) this.#evaluations.delete(record.name);
+      this.#tasks.delete(task);
+    });
+    this.#tasks.add(task);
+  }
+
+  /** After a restart cut an evaluation off: work out the candidate again (sync, check, build) and run it again. */
+  #resumeEvaluation(name: string): void {
+    void this.#exclusive(async () => {
+      const record = await readEdit(this.options.dataRoot, name);
+      if (!record || record.status !== "evaluating") return;
+      const prepared = await this.#prepare(record, "", "approve");
+      if (!prepared.ok) { await this.#expire(record, prepared.result.failures?.[0]?.message ?? prepared.result.nextStep); return; }
+      const built = await this.#build(record, prepared.value);
+      if (!built.ok) { await this.#expire(record, built.failures[0]?.message ?? "构建失败。"); return; }
+      this.#startEvaluation(record, built.selection, prepared.value.review.hostPlugins);
+    }).catch(error => this.options.onError?.(error));
+  }
+
+  /** One evaluation: Host plugins in the change, no service or a missing environment, then `harness.evaluation`. Anything but a result is `not-evaluated`. */
+  async #evaluate(name: string, selection: StartupSelection, hostPlugins: readonly string[], signal: AbortSignal): Promise<EvaluationOutcome> {
+    // The evaluation runs the command-line Harness in a container: Host plugins are out of its reach (V2-03 §3.4).
+    if (hostPlugins.length > 0) return { status: "unsupported", message: UNSUPPORTED_MESSAGE };
+    const evaluation = this.options.evaluation;
+    const service = await evaluation?.service();
+    if (!evaluation || !service) return notEvaluated("environment", "评估服务没有启动（harness.evaluation 不可用）。");
+    const problem = environmentProblem(await service.checkEnvironment());
+    if (problem) return notEvaluated("environment", problem);
+    const versions = await evaluation.versions({ editName: name, candidate: selection });
+    const outcome = await service.evaluate({ editName: name, current: versions.current, candidate: versions.candidate, hostPlugins }, signal);
+    const invalid = evaluationOutcomeProblem(outcome);
+    return invalid ? notEvaluated("error", `评估服务返回的结果不合法：${invalid}`) : outcome;
+  }
+
+  /** The evaluation is over. Worse: back to `editing`, the report goes to the engineer's Session. Anything else: into review with the outcome. */
+  async #finishEvaluation(name: string, outcome: EvaluationOutcome): Promise<void> {
+    const { dataRoot } = this.options;
+    const record = await readEdit(dataRoot, name);
+    if (!record || record.status !== "evaluating") return;
+    if (outcome.status === "worse") {
+      const stored = await readReview(dataRoot, name);
+      const next = await this.#transition(record, "editing", worseNote(outcome.report));
+      this.#allow(next);
+      await queueRestartNotice(dataRoot, { at: new Date().toISOString(), edit: name, sessionId: record.sessionId, status: "evaluation-worse", text: renderWorseNotice(name, stored?.review.purpose ?? record.purpose, outcome.report) });
+      await this.options.deliverNotices?.();
+      return;
+    }
+    const stored = await readReview(dataRoot, name);
+    if (!stored) { await this.#expire(record, "审阅内容没有了（review.json 缺失），评估结果没处放。"); return; }
+    await writeReview(dataRoot, name, { ...stored, review: { ...stored.review, evaluation: outcome } });
+    await this.#transition(record, "pending-review");
+  }
+
+  /** The candidate has taken effect: its evaluation result becomes the baseline of the new version. */
+  async #adoptBaseline(editName: string, record: SelectionRecord): Promise<void> {
+    try { await (await this.options.evaluation?.service())?.adoptBaseline({ editName, version: harnessRevisionKey(record.harnessId, record.revision) }); }
+    catch (error) { this.options.onError?.(error); }
+  }
+
+  // ── Records ──
+
+  async #storedReview(record: EditRecord) {
+    if (editTrigger(record).kind !== "passive") return undefined;
+    try { return await readReview(this.options.dataRoot, record.name); }
+    catch (error) { this.options.onError?.(error); return undefined; }
+  }
+
+  async #passiveRecord(name: string, allowed: readonly EditStatus[], verb: string): Promise<EditRecord> {
+    const record = await this.#record(name);
+    if (editTrigger(record).kind !== "passive") throw new EditInputError(`${name} 不是 Harness 工程师提出的修改，页面上不处理它。`);
+    this.#assertStatus(record, allowed, verb);
+    return record;
+  }
+
+  #assertStatus(record: EditRecord, allowed: readonly EditStatus[], verb: string): void {
+    if (!allowed.includes(record.status)) throw new EditInputError(`修改 ${record.name} 现在是 ${record.status}，不能${verb}（要在 ${allowed.join("、")} 时）。`);
+  }
+
+  /** Writes the next status (clearing the old failure, note and merge fields; `note` and `extra` set the new ones) and tells the subscribers. */
+  async #transition(record: EditRecord, status: EditStatus, note?: string, extra: Partial<EditRecord> = {}): Promise<EditRecord> {
+    const { failure: _failure, statusNote: _note, pendingMerge: _merge, ...rest } = record;
+    const next: EditRecord = { ...rest, ...extra, status, statusChangedAt: new Date().toISOString(), ...(note ? { statusNote: note } : {}) };
+    await writeEdit(this.options.dataRoot, next);
+    this.#changed(next, status);
+    return next;
+  }
+
+  #changed(record: Pick<EditRecord, "name" | "trigger">, status: EditStatus | "removed"): void {
+    const change: PluginEditChange = { name: record.name, status, passive: editTrigger(record).kind === "passive" };
+    for (const listener of [...this.#listeners]) {
+      try { listener(change); } catch (error) { this.options.onError?.(error); }
+    }
+  }
+
+  /** The record changed outside this class (the idle apply, `finishPendingEdit`): read it and tell the subscribers. */
+  async #refreshed(name: string, passive: boolean): Promise<void> {
+    if (this.#listeners.size === 0) return;
+    const record = await readEdit(this.options.dataRoot, name).catch(() => undefined);
+    if (record) this.#changed(record, record.status);
+    else this.#changed({ name, ...(passive ? { trigger: { kind: "passive" as const, runId: "" } } : {}) }, "removed");
+  }
+
+  /** Archives the edit and removes it; frees the waiting slot when it held it. */
+  async #discardNow(record: EditRecord, reason: string, meta?: DiscardMeta): Promise<DiscardResult> {
+    const { dataRoot } = this.options;
+    const state = await readApprovedState(dataRoot);
+    const evaluation = this.#evaluations.get(record.name);
+    this.#evaluations.delete(record.name);
+    evaluation?.abort();
+    const holdsSlot = state.pending?.edit === record.name;
+    if (holdsSlot) this.#cancelIdle?.();
+    const result = await discardEdit(dataRoot, record, reason, meta);
+    if (holdsSlot) {
+      const { pending: _dropped, ...rest } = state;
+      await writeApprovedState(dataRoot, rest);
+    }
+    this.#revoke(record.name);
+    this.#changed(record, "removed");
+    if (holdsSlot) this.#scheduleDrain();
+    return result;
   }
 
   /** What `branch` changes against the approved commit; `undefined` when there is no approved repository state to compare with. */
@@ -447,8 +845,10 @@ export class PluginEdits {
     return record;
   }
 
+  /** Makes the worktree writable for its editing Session. A passive edit is only writable while it is being edited: from submit to the user's decision it is read-only. */
   #allow(record: EditRecord): void {
     if (record.sessionId === HOST_EDIT_SESSION) return;
+    if (editTrigger(record).kind === "passive" && record.status !== "editing" && record.status !== "expired") return;
     this.options.writableRoots?.add(record.worktree, { allowDelete: true, sessionId: record.sessionId });
     this.#worktrees.set(record.name, record.worktree);
   }

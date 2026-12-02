@@ -175,11 +175,14 @@ describe("inbox notices from subagents", () => {
     adapter.accept({ ...base, messageId: "m4", source: "subagent_notification", opensTurn: true, notice: { taskId: "sa-2", kind: "subagent", title: "Fork", status: "failed" } });
     // 新会话：后台子智能体的结束通知走后台任务登记表的 task_notification。
     adapter.accept({ ...base, messageId: "m5", source: "task_notification", notice: { taskId: "sa-3", kind: "subagent", title: "Scan", status: "stopped" } });
+    // Harness 工程师会话里的评估结果通知。
+    adapter.accept({ ...base, messageId: "m6", source: "task_notification", opensTurn: true, notice: { taskId: "quiet-bash", kind: "evaluation", title: "评估 quiet-bash", status: "evaluation-worse" } });
     expect(seen).toEqual([
       { taskId: "sa-1", taskKind: "subagent", title: "Map the repo", status: "completed", opensTurn: false },
       { taskId: "sa-1", taskKind: "agent_message", title: "Map the repo", status: "message", opensTurn: false },
       { taskId: "sa-2", taskKind: "subagent", title: "Fork", status: "failed", opensTurn: true },
       { taskId: "sa-3", taskKind: "subagent", title: "Scan", status: "stopped", opensTurn: false },
+      { taskId: "quiet-bash", taskKind: "evaluation", title: "评估 quiet-bash", status: "evaluation-worse", opensTurn: true },
     ]);
   });
 

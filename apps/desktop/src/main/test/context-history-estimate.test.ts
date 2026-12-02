@@ -5,11 +5,11 @@ import type { SessionEventEnvelopeV1 } from "@actspace/session-journal";
 import type { SessionQuerySource } from "@actspace/session-storage";
 import { surfaceNode } from "@actspace/shared/runtime-v2";
 import { ESTIMATOR_VERSION, estimateConversationNode, foldContextEstimate, viewContextEstimate, type ContextPanelView } from "@actspace/shared";
-import { createReadModelSchema } from "../runtime-v2/usage-read-model-schema";
-import { commitContextBatch } from "../runtime-v2/context-history-projection";
-import { queryContextHistory } from "../runtime-v2/context-history-query";
+import { createReadModelSchema } from "@actspace/stats-read-model/usage-read-model-schema";
+import { commitContextBatch } from "@actspace/stats-read-model/context-history-projection";
+import { queryContextHistory } from "@actspace/stats-read-model/context-history-query";
 import { ContextPanelService } from "../runtime-v2/context-panel-service";
-import type { UsageReadModelService } from "../runtime-v2/usage-read-model";
+import type { StatsReadModelService as UsageReadModelService } from "@actspace/stats-read-model";
 
 const SESSION = "s";
 const source = (throughSeq: number) => ({ header: { sessionId: SESSION, createdAt: "2026-11-06T00:00:00.000Z" }, throughSeq, stamp: `stamp-${throughSeq}`, codecSetDigest: "codec" }) as unknown as SessionQuerySource;

@@ -85,6 +85,12 @@
       "path": "./../../harness-evolution/harness-control/tsconfig.build.json"
     },
     {
+      "path": "./../../harness-evolution/harness-engineer/tsconfig.build.json"
+    },
+    {
+      "path": "./../../harness-evolution/harness-evaluation/tsconfig.build.json"
+    },
+    {
       "path": "./../../harness-evolution/harness-stats/tsconfig.build.json"
     },
     {
@@ -146,6 +152,9 @@
     },
     {
       "path": "./../../side-chat/side-chat/tsconfig.build.json"
+    },
+    {
+      "path": "./../../stats/stats-read-model/tsconfig.build.json"
     },
     {
       "path": "./../../subagent/subagent/tsconfig.build.json"

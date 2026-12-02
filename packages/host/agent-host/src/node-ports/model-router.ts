@@ -9,7 +9,7 @@ export class HostModelRouter implements LlmAdapter {
     this.#env = options.env ?? process.env;
     for (const provider of config.providers) for (const model of provider.models) this.#models.set(`${provider.id}/${model}`, {
       keyEnv: provider.keyEnv, baseUrl: provider.baseUrl,
-      adapter: new NodeLlmAdapter({ mock: options.mock === true, model, provider: { providerId: provider.id, route: provider.type, baseUrl: provider.baseUrl }, readArtifact: options.readArtifact }),
+      adapter: new NodeLlmAdapter({ mock: options.mock === true, model, provider: { providerId: provider.id, route: provider.type, baseUrl: provider.baseUrl, ...(this.#env.LLM_AUTH_SCHEME === "bearer" || this.#env.LLM_AUTH_SCHEME === "x-api-key" ? { authScheme: this.#env.LLM_AUTH_SCHEME } : {}) }, readArtifact: options.readArtifact }),
     });
   }
   readonly #env: NodeJS.ProcessEnv;

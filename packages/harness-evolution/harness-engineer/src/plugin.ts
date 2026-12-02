@@ -1,0 +1,45 @@
+import { AgentApplication } from "@actspace/agent-service";
+import { ACTSPACE_SERVICE_IDS, getService, provideService, serviceView, type CordisContext } from "@actspace/cordis-adapter";
+import { HARNESS_EVALUATION_SERVICE } from "@actspace/harness-evaluation/types";
+import type { PluginEdits } from "@actspace/plugin-manager";
+import { SESSION_TRANSCRIPT_SERVICE } from "@actspace/session-transcript";
+import { STATS_READ_MODEL_SERVICE } from "@actspace/stats-read-model/types";
+import { HarnessEvolution } from "./service.js";
+import { historySource, InputSourceRegistry, metricsSource, sessionsSource, HARNESS_INPUT_SOURCES_SERVICE } from "./sources.js";
+import { HARNESS_EVOLUTION_SERVICE } from "./types.js";
+
+/** 数据目录：和 Agent factory 一样，只读取现有 Session Host 端口的数据目录。 */
+export const HARNESS_ENGINEER_HOST_VIEW = serviceView<{ readonly dataRoot: string }>(ACTSPACE_SERVICE_IDS.hostSession);
+/** 修改流程的入口。`PluginEdits` 在 Host 里首次用到才创建，调度插件启动时调用一次，处于评估中的修改重启后才会重新评估。 */
+export const HARNESS_ENGINEER_AGENT_RUNTIME_VIEW = serviceView<{ pluginEdits(): Promise<PluginEdits> }>(ACTSPACE_SERVICE_IDS.agentRuntime);
+
+/** Host 的诊断出口：后台出错（修改流程、一次运行）记在这里，没人在等它们的结果。 */
+export const HARNESS_ENGINEER_DIAGNOSTIC_VIEW = serviceView<{ readonly onHarnessDiagnostic?: (error: unknown) => void }>(ACTSPACE_SERVICE_IDS.hostAgent);
+
+export const inject = Object.freeze(["actspace.host.session", "session.runtime", "agent.runtime"]);
+
+export function apply(ctx: CordisContext): void | Promise<void> {
+  const host = getService(ctx, HARNESS_ENGINEER_HOST_VIEW);
+  const runtime = getService(ctx, HARNESS_ENGINEER_AGENT_RUNTIME_VIEW);
+  if (!host || !runtime) throw new Error("Harness 自进化需要会话 Host 的数据目录和 Agent Runtime。");
+  // 和命令行的一次性运行、桌面端是同一条路：`createMainSession`、`submitTask`。
+  const application = new AgentApplication(ctx, "harness-engineer");
+  const registry = new InputSourceRegistry();
+  const transcripts = () => getService(ctx, SESSION_TRANSCRIPT_SERVICE);
+  const edits = () => runtime.pluginEdits();
+  registry.register(sessionsSource({ transcripts, listSessions: () => application.listSessions() }));
+  registry.register(metricsSource({ stats: () => getService(ctx, STATS_READ_MODEL_SERVICE) }));
+  registry.register(historySource({ edits: () => edits().catch(() => undefined) }));
+  const service = new HarnessEvolution({
+    dataRoot: host.dataRoot,
+    application: () => application,
+    edits,
+    evaluation: () => getService(ctx, HARNESS_EVALUATION_SERVICE),
+    sources: () => registry.list(),
+    onError: (error) => { getService(ctx, HARNESS_ENGINEER_DIAGNOSTIC_VIEW)?.onHarnessDiagnostic?.(error); },
+  });
+  provideService(ctx, HARNESS_EVOLUTION_SERVICE, service);
+  provideService(ctx, HARNESS_INPUT_SOURCES_SERVICE, registry);
+  ctx.effect?.(() => () => service.dispose(), "harness.evolution");
+  return service.open();
+}

@@ -67,7 +67,7 @@ export type AgentRuntimeHostPort = {
   /** Settings of default Harness entries, merged over each manifest's `config`. */
   readonly harnessEntryConfig?: Readonly<Record<string, Readonly<Record<string, import("@actspace/shared/runtime-v2").RuntimeJsonValue>>>>;
   readonly pinnedHarness?: PinnedHarness;
-  /** The launcher's choice for this startup (design 14 §4); `main` is the built-in Harness plus its bundles. Absent with `pinnedHarness`. */
+  /** The launcher's choice for this startup (design V1-03 §4); `main` is the built-in Harness plus its bundles. Absent with `pinnedHarness`. */
   readonly launch?: LaunchSelection;
   readonly host: RuntimeHostDescriptor;
   /** Where the app keeps the built default Harness, plugin sources and types, and how it resolves shared modules. */

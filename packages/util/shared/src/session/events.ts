@@ -57,11 +57,12 @@ export type UserMessagePayload = {
  * `taskKind`：`bash` 来自 `task_notification`；`subagent` 是子智能体结束的通知——新会话来自 `task_notification`（登记表 `kind: "agent"`），
  * 老会话来自 `subagent_notification`；
  * `agent_message` 来自另一个智能体的 `send_message`（`taskId` 为发送方 agent id）；`agent` 只出现在老会话；
- * `plugin-edit` 是插件修改的结果通知（`taskId` 为修改名，`status` 取 `applied | apply-failed | restart-failed | merge-failed`）。
+ * `plugin-edit` 是插件修改的结果通知（`taskId` 为修改名，`status` 取 `applied | apply-failed | restart-failed | merge-failed`）；
+ * `evaluation` 是被动修改的评估结果通知，写进 Harness 工程师的会话（`taskId` 为修改名，`status` 取 `evaluation-worse` 等），按通用后台通知显示。
  */
 export type BackgroundNotice = {
   taskId: string;
-  taskKind: "bash" | "agent" | "subagent" | "agent_message" | "plugin-edit";
+  taskKind: "bash" | "agent" | "subagent" | "agent_message" | "plugin-edit" | "evaluation";
   title: string;
   status: string;
   /**

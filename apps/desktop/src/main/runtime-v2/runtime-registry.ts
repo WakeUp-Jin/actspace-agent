@@ -2,7 +2,7 @@ import { readSessionWorkspaceFacts } from "./session-workspace-facts";
 import { attachmentMediaType } from "./attachment-media-type";
 import type { EnglishLearningService, SpeechHostPort } from "@actspace/english-learning";
 import { profileService } from "./profile-service";
-import { formatChatAttachmentIssue, type ChatAttachmentIssue, type EnglishLearningTargetInput, type EnglishLearningState } from "@actspace/shared";
+import { formatChatAttachmentIssue, type ChatAttachmentIssue, type EnglishLearningTargetInput, type EnglishLearningState, type HarnessEvolutionChange, type HarnessEvolutionListener, type HarnessEvolutionService } from "@actspace/shared";
 import { readWorkspaceRegistry, resolveWorkspaceSelection } from "../workspace-registry-service";
 import { FixedRendererStreamAdapter } from "./fixed-renderer-stream-adapter";
 import { SubagentActivityBoard } from "./subagent-activity";
@@ -153,10 +153,18 @@ export class DesktopRuntimeRegistry {
     });
   }
 
+  /** Host 持有统计服务；IPC 注册和注销不改变它的生命周期。 */
+  statsReadModel() {
+    const service = profileService(this.requireProfile(), "stats.read-model");
+    if (!service) throw new Error("统计读取服务尚未就绪。");
+    return service;
+  }
+
   /**
    * The plugin edit flow of the running Host (inspect, switch a bundle). `undefined` when no Host runs or this run is
    * pinned to a fixed Harness (it has nothing to edit).
    */
+
   async pluginEdits(): Promise<Awaited<ReturnType<NonNullable<ReturnType<typeof profileService<"agent.runtime">>>["pluginEdits"]>> | undefined> {
     const runtime = this.#profile && profileService(this.#profile, "agent.runtime");
     if (!runtime) return undefined;
@@ -499,6 +507,42 @@ export class DesktopRuntimeRegistry {
     return service;
   }
 
+  readonly #evolutionListeners = new Set<HarnessEvolutionListener>();
+  #stopEvolutionNotifications: (() => void) | undefined;
+
+  /**
+   * 运行中 Host 的 `harness.evolution` 服务（V2-03 §4）；Host 没起来、或没有加载调度插件时是 `undefined`。
+   */
+  harnessEvolution(): HarnessEvolutionService | undefined {
+    return this.#profile && profileService(this.#profile, "harness.evolution");
+  }
+
+  /** 订阅服务的状态变化；Host 重启后自动接到新服务上。返回取消订阅的函数。 */
+  subscribeHarnessEvolution(listener: HarnessEvolutionListener): () => void {
+    this.#evolutionListeners.add(listener);
+    this.#bindEvolutionNotifications();
+    return () => {
+      this.#evolutionListeners.delete(listener);
+      if (this.#evolutionListeners.size === 0) {
+        this.#stopEvolutionNotifications?.();
+        this.#stopEvolutionNotifications = undefined;
+      }
+    };
+  }
+
+  #bindEvolutionNotifications(): void {
+    if (this.#stopEvolutionNotifications || this.#evolutionListeners.size === 0) return;
+    const service = this.harnessEvolution();
+    if (!service) return;
+    this.#stopEvolutionNotifications = service.subscribe((change) => this.#notifyEvolution(change));
+  }
+
+  #notifyEvolution(change: HarnessEvolutionChange): void {
+    for (const listener of [...this.#evolutionListeners]) {
+      try { listener(change); } catch (error) { this.options.log?.("harness evolution listener failed", { error: error instanceof Error ? error.message : String(error) }); }
+    }
+  }
+
   subscribeEnglishLearning(listener: (state: EnglishLearningState) => void): () => void {
     this.#learningListeners.add(listener);
     this.#bindLearningNotifications();
@@ -548,6 +592,8 @@ export class DesktopRuntimeRegistry {
     this.#stopSessionRevisions = undefined;
     this.#stopLearningNotifications?.();
     this.#stopLearningNotifications = undefined;
+    this.#stopEvolutionNotifications?.();
+    this.#stopEvolutionNotifications = undefined;
     this.#workspaceDiscovery?.controller.abort();
     await this.#workspaceDiscovery?.task;
     this.#workspaceDiscovery = undefined;
@@ -655,6 +701,9 @@ export class DesktopRuntimeRegistry {
       this.#installSessionRelease(booted.profile);
       this.#learningTargetToRestore = undefined;
       this.#bindLearningNotifications();
+      this.#bindEvolutionNotifications();
+      // 页面在 Host 启动前读到的是「Harness 还没有启动」：启动好以后通知一次，让它重新读。
+      this.#notifyEvolution({ kind: "run" });
       this.#browserReady = booted.browserReady && browserAvailable;
       this.#browserSocketPath = booted.browserReady ? this.options.browser?.socketPath : undefined;
       this.options.browser?.setRuntimeReady?.(this.#browserReady);

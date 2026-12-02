@@ -153,6 +153,24 @@ export const desktopBridgeContract = {
     getStatus: invoke<void, S.HarnessStatsSyncStatus | null>(CH.getHarnessStatsStatus),
     cancel: invoke<{ requestId: string }, void>(CH.cancelHarnessStats),
   },
+  /** 左侧「Harness 自进化」页：每个方法对应 `harness.evolution` 服务的一个方法（V2-03 第 4 节）；Host 没起来时都 reject。 */
+  harnessEvolution: {
+    overview: invoke<void, S.EvolutionOverview>(CH.getEvolutionOverview),
+    listEdits: invoke<void, S.EvolutionEditSummary[]>(CH.listEvolutionEdits),
+    /** 参数是修改的名字（`EvolutionEditSummary.id`）；没有这个修改时是 `null`。 */
+    getEdit: invoke<string, S.EvolutionEditDetail | null>(CH.getEvolutionEdit),
+    decide: invoke<S.EvolutionDecideInput, S.EvolutionApplyResult>(CH.decideEvolutionEdit),
+    retry: invoke<string, S.EvolutionApplyResult>(CH.retryEvolutionEdit),
+    abandon: invoke<string, void>(CH.abandonEvolutionEdit),
+    history: invoke<void, S.EvolutionHistoryEntry[]>(CH.getEvolutionHistory),
+    runNow: invoke<void, S.EvolutionRunNowResult>(CH.runEvolutionNow),
+    stop: invoke<void, void>(CH.stopEvolutionRun),
+    /** 上次（或当前）运行的会话；从没运行过是 `null`。 */
+    lastRunSession: invoke<void, S.EvolutionRunSession | null>(CH.getEvolutionRunSession),
+    getSettings: invoke<void, S.HarnessEvolutionSettings>(CH.getEvolutionSettings),
+    setSettings: invoke<S.HarnessEvolutionSettingsPatch, S.HarnessEvolutionSettings>(CH.setEvolutionSettings),
+    checkEnvironment: invoke<void, S.EvaluationEnvironment>(CH.checkEvolutionEnvironment),
+  },
   settings: {
     get: invoke<void, S.AppSettings>(CH.getSettings),
     update: invoke<S.SettingsUpdateInput, S.AppSettings>(CH.updateSettings),
@@ -252,6 +270,8 @@ export const desktopBridgeContract = {
     agentStream: event<S.RuntimeStreamEvent>(CH.agentStream),
     sessionLive: event<RV2.RuntimeDesktopLiveEnvelope>(CH.sessionLiveEvent),
     reviewChanged: event<S.ReviewChangeNotification>(CH.reviewChanged),
+    /** 自进化的状态变了：运行开始和结束、修改的状态变化、设置变化。页面收到后重新拉数据。 */
+    harnessEvolutionChanged: event<S.HarnessEvolutionChange>(CH.harnessEvolutionChanged),
     settingsChanged: event<S.SettingsV4ChangedNotification>(CH.settingsChangedV4),
     quickOpenRequested: event<void>(CH.quickOpenRequested),
     englishLearningStateChanged: event<S.EnglishLearningState>(ENGLISH_LEARNING_CHANNELS.stateChanged),

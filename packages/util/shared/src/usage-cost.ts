@@ -1,4 +1,6 @@
+import type { RuntimeJsonValue } from "./runtime-v2";
 import type { LlmUsageCost } from "./session";
+import type { UsageActivityRow, UsageActivityTokens } from "./usage-statistics";
 
 /** Usage 页面当前统一采用的固定折算口径：7.2 CNY = 1 USD。 */
 export const CNY_PER_USD = 7.2;
@@ -8,4 +10,32 @@ export function convertUsageCostToUsd(
 ): number {
   if (!cost || !Number.isFinite(cost.total)) return 0;
   return cost.currency === "USD" ? cost.total : cost.total / CNY_PER_USD;
+}
+
+type UsageRecord = Readonly<Record<string, RuntimeJsonValue>>;
+const nonNegative = (value: RuntimeJsonValue | undefined): number | null => typeof value === "number" && Number.isFinite(value) ? Math.max(0, value) : null;
+
+/** 日志里一份 usage 记录 → 用量明细的 token 数；四项都没报时总数为 null。会话投影和统计读取服务共用。 */
+export function usageActivityTokens(usage: UsageRecord): UsageActivityTokens {
+  const inputTokens = nonNegative(usage.inputTokens);
+  const outputTokens = nonNegative(usage.outputTokens);
+  const cacheReadTokens = nonNegative(usage.cacheReadTokens);
+  const cacheWriteTokens = nonNegative(usage.cacheWriteTokens);
+  const reasoningTokens = nonNegative(usage.reasoningTokens);
+  const known = [inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens];
+  const cacheWrite1h = nonNegative(usage.cacheWrite1hTokens);
+  return { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, ...(cacheWrite1h && cacheWriteTokens !== null ? { cacheWrite1hTokens: Math.min(cacheWrite1h, cacheWriteTokens) } : {}), reasoningTokens, totalTokens: known.every((value) => value === null) ? null : known.reduce<number>((sum, value) => sum + (value ?? 0), 0) };
+}
+
+/** 日志里一份 usage 记录 → 用量明细的花费（统一折成美元）；口径不明时记为 unavailable。 */
+export function usageActivityCost(usage: UsageRecord): Pick<UsageActivityRow, "costUsd" | "costBasis" | "costAmount" | "costCurrency" | "costProvenance" | "historicalUnverified"> {
+  const cost = nonNegative(usage.cost);
+  const currency = typeof usage.costCurrency === "string" && usage.costCurrency ? usage.costCurrency.toUpperCase() : undefined;
+  const raw = usage.costProvenance !== null && typeof usage.costProvenance === "object" && !Array.isArray(usage.costProvenance) ? usage.costProvenance as UsageRecord : {};
+  const provenance = raw.version === 1 && ["provider-reported", "estimated", "unknown"].includes(String(raw.basis)) ? raw as unknown as NonNullable<UsageActivityRow["costProvenance"]> : undefined;
+  const unknown = { costUsd: null, costAmount: null, costCurrency: null, costBasis: "unavailable" as const, ...(provenance ? { costProvenance: provenance } : {}) };
+  if (cost === null || (currency !== "USD" && currency !== "CNY") || provenance?.basis === "unknown") return unknown;
+  if (!provenance && cost === 0) return unknown;
+  const usd = currency === "CNY" ? cost / CNY_PER_USD : cost;
+  return { costUsd: usd, costAmount: usd, costCurrency: "USD", costBasis: provenance?.basis === "provider-reported" ? "priced" : "estimated", ...(provenance ? { costProvenance: provenance } : { historicalUnverified: true }) };
 }

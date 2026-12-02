@@ -5,6 +5,8 @@ import { ACTSPACE_SERVICE_IDS, containNotification, getService, provideService, 
 import { PROMPT_HOST_PORT } from "@actspace/prompt";
 import { runtimeInfo } from "@actspace/prompt/source-support";
 import type { SessionEventEnvelopeV1, SessionHeaderV1 } from "@actspace/session-journal";
+import type { RuntimeSessionListItem } from "@actspace/shared/runtime-v2";
+import { backfillTranscripts, sessionInventory } from "./history.js";
 import { sessionsRoot, transcriptPath } from "./paths.js";
 import { PLUGIN_ID, PROMPT_ID, sessionHistorySection } from "./prompt.js";
 import { EMPTY_TRANSCRIPT, foldTranscript, inheritedThroughSeq, reduceSubagentFacts, reduceTranscript, renderTranscript, type TranscriptBranch, type TranscriptState, type TranscriptSubagentFacts } from "./render.js";
@@ -70,6 +72,14 @@ export class SessionTranscriptService {
   }
 
   get root(): string { return sessionsRoot(this.dataRoot); }
+
+  /** 运行历史输入源前调用，复用正常的渲染和原子写入通路。 */
+  backfill(): Promise<readonly string[]> { return backfillTranscripts(this.dataRoot, this); }
+
+  /** 清单写进本次运行目录，由调用者提供原始会话列表和上次运行时间。 */
+  async writeInventory(path: string, sessions: readonly RuntimeSessionListItem[], updatedAfter?: string): Promise<void> {
+    await writeAtomic(path, sessionInventory(this.dataRoot, sessions, updatedAfter));
+  }
 
   hasPrompt(sessionId: string): boolean { return this.#prompts.has(sessionId); }
 

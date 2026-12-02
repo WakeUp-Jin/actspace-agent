@@ -1,4 +1,3 @@
-import { INHERITED_EVALUATION } from "../execution.js";
 import { createSandboxService } from "../service.js";
 import { BackendRegistry } from "../select.js";
 import type { SandboxRequest } from "../types.js";
@@ -46,13 +45,13 @@ describe("backend selection", () => {
 });
 
 describe("sandbox execution", () => {
-  it.each(["tool", "evaluation"] as const)("%s: the policy handed to the backend denies reading the Host's secrets file", async (purpose) => {
+  it("the policy handed to the backend denies reading the Host's secrets file", async () => {
     const secretsPath = "/data/actspace/secrets.json";
     const host = { ...fakeHost(), secretsPath };
     const service = createSandboxService({ host, timing });
     const backend = fakeBackend("nono", 100, { available: true, version: "1.0.0", capabilities: { ...FULL, "network.allowlist": "full" } });
     service.register(backend);
-    const execution = service.run(request({ purpose, ...purpose === "evaluation" ? { network: { mode: "allowlist", domains: ["api.example.com"] } } : {} }));
+    const execution = service.run(request());
     while (!host.processes[0]) await tick();
     host.processes[0].exit({ exitCode: 0 });
     await execution.result;
@@ -212,7 +211,6 @@ describe("sandbox service status", () => {
     expect(await service.status()).toEqual({ available: false, isolation: "sandboxed", reasons: ["No sandbox backend is registered."] });
     const unregister = service.register(fakeBackend("seatbelt", 50));
     expect(await service.status()).toEqual({ available: true, isolation: "sandboxed", backend: { id: "seatbelt", version: "1.0.0" }, reasons: [] });
-    expect(await service.status("evaluation")).toMatchObject({ available: false, reasons: ["seatbelt 1.0.0: network.allowlist=unsupported"] });
     unregister();
     expect((await service.status()).available).toBe(false);
   });
@@ -231,20 +229,16 @@ describe("sandbox service status", () => {
     while (!host.processes[1]) await tick();
     host.processes[1].exit({ exitCode: 0 });
     expect((await unsandboxed.result).facts.isolation).toBe("inherited");
-    // A candidate never starts a nested evaluation.
-    expect(await service.status("evaluation")).toEqual({ available: false, isolation: "inherited", reasons: [INHERITED_EVALUATION] });
-    const nested = await service.run(request({ purpose: "evaluation", network: { mode: "allowlist", domains: ["api.example.com"] } })).result;
-    expect(nested.outcome).toEqual({ status: "prepare_failed", reasons: [INHERITED_EVALUATION] });
     expect(host.processes).toHaveLength(2);
   });
 
-  it("refuses evaluation when the backend lacks a reserved capability", async () => {
+  it("refuses a request when the backend lacks a reserved capability", async () => {
     const service = createSandboxService({ host: fakeHost(), timing });
     service.register(fakeBackend("nono", 100, { available: true, version: "1", capabilities: { ...FULL, "network.allowlist": "full" } }));
-    expect(await service.status("evaluation")).toMatchObject({ available: true, backend: { id: "nono" } });
-    const evaluation = (overrides: Partial<SandboxRequest>) => service.run(request({ purpose: "evaluation", network: { mode: "allowlist", domains: ["api.example.com"] }, ...overrides })).result;
-    expect((await evaluation({ limits: { memoryBytes: 1 << 30 } })).outcome).toEqual({ status: "prepare_failed", reasons: ["nono 1: process.resource-limits=unsupported"] });
-    expect((await evaluation({ network: { mode: "allowlist", domains: ["api.example.com"], credentials: [{ domain: "api.example.com", header: "Authorization", source: { env: "KEY" } }] } })).outcome)
+    expect(await service.status()).toMatchObject({ available: true, backend: { id: "nono" } });
+    const restricted = (overrides: Partial<SandboxRequest>) => service.run(request({ network: { mode: "allowlist", domains: ["api.example.com"] }, ...overrides })).result;
+    expect((await restricted({ limits: { memoryBytes: 1 << 30 } })).outcome).toEqual({ status: "prepare_failed", reasons: ["nono 1: process.resource-limits=unsupported"] });
+    expect((await restricted({ network: { mode: "allowlist", domains: ["api.example.com"], credentials: [{ domain: "api.example.com", header: "Authorization", source: { env: "KEY" } }] } })).outcome)
       .toEqual({ status: "prepare_failed", reasons: ["nono 1: network.credential-injection=unsupported"] });
   });
 });

@@ -69,3 +69,29 @@ it("pins explicitly shared Host module entries and checks them again at admissio
   await writeFile(sharedPath, 'export const host = "changed";');
   await expect(verifyPluginArtifact(artifact)).rejects.toThrow("Shared module integrity");
 });
+
+it("重新定位不读取源 Host，仍验证产物文件和目标 Host", async () => {
+  const { artifactHash, relocatePluginArtifact } = await import("../src/index.js");
+  const { pathToFileURL } = await import("node:url");
+  const input = await fixture();
+  const sourceHost = join(input.sourceRoot, "source-host.mjs");
+  const targetHost = join(input.sourceRoot, "target-host.mjs");
+  await writeFile(sourceHost, 'export const host = "source";');
+  await writeFile(targetHost, 'export const host = "target";');
+  const module = async (file: string) => ({ specifier: "host-contract", url: pathToFileURL(file).href, integrity: artifactHash(await readFile(file)) });
+  await writeFile(join(input.sourceRoot, "main.mjs"), 'import { host } from "host-contract"; export const read = () => host; export const dynamic = () => import("host-contract");');
+  const source = await publishPluginArtifact({ ...input, sharedModules: [await module(sourceHost)] });
+  const sharedModules = [await module(targetHost)];
+  await rm(sourceHost);
+  await expect(verifyPluginArtifact(source)).rejects.toThrow();
+  await expect(relocatePluginArtifact(source, { artifactRoot: input.artifactRoot, sharedModules: [] })).rejects.toThrow(/fixture.artifact.*host-contract/);
+  const relocated = await relocatePluginArtifact(source, { artifactRoot: input.artifactRoot, sharedModules });
+  expect(relocated.artifactId).not.toBe(source.artifactId);
+  const loaded = await importArtifactModule(relocated, "./main.mjs") as { read(): string; dynamic(): Promise<{ host: string }> };
+  expect(loaded.read()).toBe("target");
+  expect((await loaded.dynamic()).host).toBe("target");
+  await writeFile(join(source.root, "main.mjs"), 'import "file:///unlisted.mjs";');
+  await expect(relocatePluginArtifact(source, { artifactRoot: input.artifactRoot, sharedModules })).rejects.toThrow("integrity");
+  await writeFile(targetHost, "changed");
+  await expect(verifyPluginArtifact(relocated)).rejects.toThrow("Shared module integrity");
+});

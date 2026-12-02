@@ -3,12 +3,12 @@ import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import type { SessionEventEnvelopeV1 } from "@actspace/session-journal";
 import type { SessionQuerySource } from "@actspace/session-storage";
-import { createReadModelSchema } from "../runtime-v2/usage-read-model-schema";
-import { CONTEXT_BASH_COMMAND_LIMIT, CONTEXT_BASH_COMMAND_TEXT_LIMIT, CONTEXT_BASH_PROGRAM_LIMIT, commitContextBatch, contextTables, ensureContextBashTables } from "../runtime-v2/context-history-projection";
-import { queryContextHistory, type ContextHistoryResult } from "../runtime-v2/context-history-query";
-import { CONTEXT_PROJECTOR_VERSION } from "../runtime-v2/context-history-version";
+import { createReadModelSchema } from "@actspace/stats-read-model/usage-read-model-schema";
+import { CONTEXT_BASH_COMMAND_LIMIT, CONTEXT_BASH_COMMAND_TEXT_LIMIT, CONTEXT_BASH_PROGRAM_LIMIT, commitContextBatch, contextTables, ensureContextBashTables } from "@actspace/stats-read-model/context-history-projection";
+import { queryContextHistory, type ContextHistoryResult } from "@actspace/stats-read-model/context-history-query";
+import { CONTEXT_PROJECTOR_VERSION } from "@actspace/stats-read-model/context-history-version";
 import { ContextPanelService } from "../runtime-v2/context-panel-service";
-import type { UsageReadModelService } from "../runtime-v2/usage-read-model";
+import type { StatsReadModelService as UsageReadModelService } from "@actspace/stats-read-model";
 
 const SESSION = "session-bash";
 const BASE = Date.parse("2026-11-02T08:00:00.000Z");

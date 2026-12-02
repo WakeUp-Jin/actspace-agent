@@ -39,7 +39,7 @@ const hoursAgoIso = (hours: number) => new Date(Date.now() - hours * HOUR_MS).to
 
 function scaleOf(filter: HarnessStatsFilter): number {
   const range = { day: 1 / 30, week: 7 / 30, month: 1, total: 2.6 }[filter.range];
-  const session = { main: 1, child: 0.22, side: 0.06, all: 1.3 }[filter.sessionKind];
+  const session = { main: 1, child: 0.22, side: 0.06, "harness-engineer": 0.04, all: 1.34 }[filter.sessionKind];
   return range * session;
 }
 /** 插件运行时只按时间和版本统计。 */

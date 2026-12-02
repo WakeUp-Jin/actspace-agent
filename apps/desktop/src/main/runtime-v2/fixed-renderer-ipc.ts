@@ -3,7 +3,6 @@ import { ContextPanelService } from "./context-panel-service";
 import { validateRunReferences as validateSharedRunReferences } from "@actspace/shared/composer-reference-validation";
 import type { RemoteDesktopAdapter } from "../remote-hosts/desktop-adapter";
 import { createSessionGateway } from "../session-gateway";
-import { UsageReadModelService } from "./usage-read-model";
 import { isDeepStrictEqual } from "node:util";
 import { randomUUID } from "node:crypto";
 import { prepareExecutionContext, rollbackPreparedExecution } from "../workspace-git-context-service";
@@ -100,8 +99,10 @@ export type FixedRendererIpcRegistration = {
 };
 
 export function registerFixedRendererIpc(options: FixedRendererIpcOptions): FixedRendererIpcRegistration {
-  const readModel = usageReadModels.get(options.registry) ?? new UsageReadModelService(options.registry, options.roots.dataRoot);
-  usageReadModels.set(options.registry, readModel);
+  const readModel = {
+    contextHistory: (...args: Parameters<ReturnType<DesktopRuntimeRegistry["statsReadModel"]>["contextHistory"]>) => usageReadModelFor(options.registry, options.roots.dataRoot).contextHistory(...args),
+    releaseContext: (sessionId: string, consumerId: string) => usageReadModelFor(options.registry, options.roots.dataRoot).releaseContext(sessionId, consumerId),
+  };
   const contextPanel = new ContextPanelService(options.registry, readModel);
   let pendingQuickOpen = false;
   let unsubscribeSettingsV4: () => void = () => undefined;
@@ -123,15 +124,14 @@ export function registerFixedRendererIpc(options: FixedRendererIpcOptions): Fixe
 
   ipc.handle(contract.sessions.listPage, async (input = {}) => {
     if (input.hostId) return { items: [], groups: [], indexing: false, failed: 0 };
-    const service = usageReadModels.get(options.registry) ?? new UsageReadModelService(options.registry, options.roots.dataRoot);
-    usageReadModels.set(options.registry, service);
+    const service = usageReadModelFor(options.registry, options.roots.dataRoot);
     return service.getSessionPage(input);
   });
   ipc.handle(contract.sessions.getToolDetail, (input) => options.registry.browseToolDetail(input.sessionId, input.callId));
   ipc.handle(contract.sessions.getPage, (input) => options.registry.readSessionProjection(input));
   ipc.handle(contract.sessions.list, async (input = {}) => {
     const items = await options.registry.listSessions();
-    const selected = items.filter((item) => item.metadata.archived === (input.archived === true) && !isDelegatedSession(item.lineage));
+    const selected = items.filter((item) => item.metadata.archived === (input.archived === true) && !isDelegatedSession(item.lineage) && !item.harnessEngineer);
     return Promise.all(selected.map((item) => toSessionListItem(item, options.registry)));
   });
   ipc.handle(contract.sessions.get, async (input) => {
@@ -367,7 +367,6 @@ export function registerFixedRendererIpc(options: FixedRendererIpcOptions): Fixe
     flushLive: () => { options.registry.flushRendererStream(); },
     dispose: () => {
       unsubscribeLive();
-      void usageReadModels.get(options.registry)?.dispose();
       usageReadModels.delete(options.registry);
       unsubscribeRendererStream();
       unsubscribeSettingsV4();
@@ -660,11 +659,11 @@ function registerFixedRendererHostCapabilities(options: FixedRendererIpcOptions,
   });
   ipc.handle(contract.updates.start, () => options.localUpdate.start());
 
-  ipc.handle(contract.usage.getStatus, input => usageReadModels.get(options.registry)?.getStatus(input.requestId) ?? null);
-  ipc.handle(contract.usage.cancel, input => usageReadModels.get(options.registry)?.cancel(input.requestId));
+  ipc.handle(contract.usage.getStatus, input => options.registry.statsReadModel()?.getStatus(input.requestId) ?? null);
+  ipc.handle(contract.usage.cancel, input => options.registry.statsReadModel()?.cancel(input.requestId));
   ipc.handle(contract.harnessStats.query, input => usageReadModelFor(options.registry, options.roots.dataRoot).queryHarnessStats(input));
-  ipc.handle(contract.harnessStats.getStatus, () => usageReadModels.get(options.registry)?.getHarnessStatus() ?? null);
-  ipc.handle(contract.harnessStats.cancel, input => usageReadModels.get(options.registry)?.cancelHarnessStats(input.requestId));
+  ipc.handle(contract.harnessStats.getStatus, () => options.registry.statsReadModel()?.getHarnessStatus() ?? null);
+  ipc.handle(contract.harnessStats.cancel, input => options.registry.statsReadModel()?.cancelHarnessStats(input.requestId));
   ipc.handle(contract.sessions.describeContextPanel, input => contextPanel.describe(input));
   ipc.handle(contract.sessions.listContextPaths, input => contextPanel.listPaths(input));
   ipc.handle(contract.sessions.listContextEntries, input => contextPanel.listEntries(input));
@@ -833,18 +832,15 @@ async function toRunContent(
   return { content: blocks, importedArtifactIds };
 }
 
-const usageReadModels = new WeakMap<DesktopRuntimeRegistry, UsageReadModelService>();
-
-function usageReadModelFor(registry: DesktopRuntimeRegistry, dataRoot: string): UsageReadModelService {
-  const service = usageReadModels.get(registry) ?? new UsageReadModelService(registry, dataRoot);
+const usageReadModels = new WeakMap<DesktopRuntimeRegistry, ReturnType<DesktopRuntimeRegistry["statsReadModel"]>>();
+function usageReadModelFor(registry: DesktopRuntimeRegistry, _dataRoot: string) {
+  const service = registry.statsReadModel();
   usageReadModels.set(registry, service);
   return service;
 }
 
-async function createUsageActivity(registry: DesktopRuntimeRegistry, dataRoot: string, input: UsageStatisticsGetInput): Promise<UsageActivitySnapshot | null> {
-  const service = usageReadModels.get(registry) ?? new UsageReadModelService(registry, dataRoot);
-  usageReadModels.set(registry, service);
-  return service.getActivity({ ...input, search: input.search?.slice(0, 300) });
+async function createUsageActivity(registry: DesktopRuntimeRegistry, _dataRoot: string, input: UsageStatisticsGetInput): Promise<UsageActivitySnapshot | null> {
+  return usageReadModelFor(registry, _dataRoot).getActivity({ ...input, search: input.search?.slice(0, 300) });
 }
 
 async function imagePreviewDataUrl(path: string): Promise<string | undefined> {

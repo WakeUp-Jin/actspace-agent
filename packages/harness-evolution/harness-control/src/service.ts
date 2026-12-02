@@ -119,7 +119,7 @@ export class HarnessControl {
     return { ...builtin, composition, artifacts: new Map(selected.map(a => [a.manifest.plugin.pluginId, a])) };
   }
   /**
-   * Changes `main` in place (design 14 §3, way one): the current generation keeps its id, turns in
+   * Changes `main` in place (design V1-03 §3, way one): the current generation keeps its id, turns in
    * progress see the changed entries at their next step. A failing entry leaves `main` as it was.
    * Codec, shared service or Host contract changes are refused here; they need a restart.
    */

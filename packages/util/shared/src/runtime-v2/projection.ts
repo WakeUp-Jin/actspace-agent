@@ -52,6 +52,8 @@ export type RuntimeGlobalSessionSummary = {
   readonly usage: RuntimeUsageSummary;
   readonly accessState: RuntimeSessionSnapshot["accessState"];
   readonly lineage: RuntimeJsonValue | null;
+  /** 会话头上的 Harness 工程师标记（`SessionHeaderV1.harnessEngineer`）；普通会话没有。 */
+  readonly harnessEngineer?: import("../harness-evolution").HarnessEngineerSessionMarker;
 };
 
 export type RuntimeProjectionValues = Readonly<Partial<Record<RuntimeProjectionKey, RuntimeJsonValue>>>;
@@ -379,6 +381,8 @@ export type RuntimeSessionSnapshot = {
   readonly usage: RuntimeUsageSummary;
   readonly activity: RuntimeSessionActivity;
   readonly lineage: RuntimeJsonValue | null;
+  /** 会话头上的 Harness 工程师标记（`SessionHeaderV1.harnessEngineer`）；普通会话没有。 */
+  readonly harnessEngineer?: import("../harness-evolution").HarnessEngineerSessionMarker;
 };
 
 export type RuntimeLiveEvent = {

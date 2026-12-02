@@ -87,7 +87,7 @@ export type LaunchOptions<T> = {
 };
 
 /**
- * Startup with fallback (design 14 §4, plan T3.9–T3.10). The launcher picks the highest level (`pending`, `approved`,
+ * Startup with fallback (design V1-03 §4, plan T3.9–T3.10). The launcher picks the highest level (`pending`, `approved`,
  * `last-good`, `builtin`); each attempt marks `trying`, rebuilds artifacts made for another app version, loads the
  * Host side of the selection, and starts the Host. When the Host does not start, the failure is recorded (`host`
  * fallback; at `pending` the edit becomes `restart-failed`) and the next level with another commit is tried. A
@@ -203,4 +203,21 @@ function culprit(error: unknown, selection: HostSelection | undefined): string |
     if (artifact) return artifact.manifest.plugin.pluginId;
   }
   return undefined;
+}
+
+/** 仅供评估容器：把外来选择重新发布到当前 Host，再走固定选择的正常启动校验。 */
+export async function relocateForeignHarness(input: { readonly description: import("@actspace/harness-control").SelectionDescription; readonly artifactRoot: string; readonly dataRoot: string }): Promise<import("@actspace/harness-control").SelectionDescription> {
+  const { readFile } = await import("node:fs/promises");
+  const { join } = await import("node:path");
+  const { relocatePluginArtifact } = await import("@actspace/cordis-adapter");
+  const sharedModules = await hostSharedModules(runtimeInstallation().resolveModule);
+  const ids = new Map<string, string>();
+  for (const id of input.description.artifactIds) {
+    if (!/^sha256-[a-f0-9]{64}$/.test(id)) throw new Error("Invalid foreign artifact identity");
+    const root = join(input.artifactRoot, id);
+    const manifest = JSON.parse(await readFile(join(root, "artifact.json"), "utf8"));
+    const relocated = await relocatePluginArtifact({ artifactId: id, root, manifest }, { artifactRoot: harnessArtifactRoot(input.dataRoot), sharedModules });
+    ids.set(id, relocated.artifactId);
+  }
+  return { ...input.description, artifactIds: input.description.artifactIds.map(id => ids.get(id)!), composition: { ...input.description.composition, entries: input.description.composition.entries.map(entry => ({ ...entry, ...(entry.artifactId ? { artifactId: ids.get(entry.artifactId) ?? entry.artifactId } : {}) })) } };
 }

@@ -19,13 +19,13 @@ const core = (type: string, data: Record<string, unknown>) => ({ type, eventVers
 const taskFact = (data: Record<string, unknown>) => ({ type: "plugin/actspace.agent-service/task", eventVersion: 1, source: { ownerPluginId: "actspace.agent-service" }, data: { sessionId: "parent", ...data }, surface: null }) as never;
 const runFact = (data: Record<string, unknown>) => ({ type: "plugin/actspace.agent-service/run", eventVersion: 1, source: { ownerPluginId: "actspace.agent-service" }, data: { sessionId: "parent", ...data }, surface: null }) as never;
 
-async function fixture(options: { changedCodec?: boolean; missingRequired?: boolean; openTurn?: boolean; mode?: "chat" | "plan" | "agent"; title?: string; runs?: number } = {}) {
+async function fixture(options: { changedCodec?: boolean; missingRequired?: boolean; openTurn?: boolean; mode?: "chat" | "plan" | "agent"; title?: string; runs?: number; engineer?: boolean } = {}) {
   const dataRoot = await mkdtemp(join(tmpdir(), "fork-provenance-")); roots.push(dataRoot);
   const oldRegistry = createCoreCodecRegistry([...(options.missingRequired ? [codec("required")] : []), ...(options.runs ? taskCodecs : [])]);
   const registry = createCoreCodecRegistry([...(options.changedCodec ? [codec("ignorable")] : []), ...(options.runs ? taskCodecs : [])]);
   const oldStore = new SessionStore({ registry: oldRegistry }, new JsonlSessionStorage({ dataRoot, runtimeId: "old", registry: oldRegistry }));
   const oldProvenance = { profileId: "old-profile", manifestDigest: "old-manifest", runtimeContractVersion: "old-runtime", plugins: [{ id: "old-plugin", version: "1" }], codecSetDigest: oldRegistry.digest, initialAgentMode: options.mode ?? "agent" };
-  const parent = await oldStore.create({ sessionId: "parent", cwd: "/workspace", createdAt: "2026-10-22T00:00:00Z", lineage: null, createdWith: oldProvenance });
+  const parent = await oldStore.create({ sessionId: "parent", cwd: "/workspace", createdAt: "2026-10-22T00:00:00Z", lineage: null, ...(options.engineer ? { harnessEngineer: { runId: "r1" } } : {}), createdWith: oldProvenance });
   for (let index = 1; index <= (options.runs ?? 0); index++) {
     const run = { taskId: `task${index}`, runId: `run${index}` };
     await parent.append(taskFact({ op: "accept", taskId: run.taskId, submissionId: `s${index}`, content: `q${index}`, continuationOf: null }));
@@ -128,5 +128,14 @@ it("rejects an unknown or unfinished Turn without creating a session", async () 
     await expect(f.app.forkMainSession("parent", { turnId: "missing" }, "child")).rejects.toThrow(/找不到这一轮/);
     await expect(f.app.forkMainSession("parent", { turnId: "running" }, "child")).rejects.toThrow(/请等待当前轮次结束后再分叉/);
     expect(await f.store.listSessionIds()).toEqual(["parent"]);
+  } finally { await f.close(); }
+});
+
+it("分叉不继承 Harness 工程师标记", async () => {
+  const f = await fixture({ engineer: true });
+  try {
+    expect((await f.store.inspect("parent")).header?.harnessEngineer).toEqual({ runId: "r1" });
+    await f.app.forkMainSession("parent", f.boundarySeq, "child");
+    expect((await f.store.inspect("child")).header?.harnessEngineer).toBeUndefined();
   } finally { await f.close(); }
 });

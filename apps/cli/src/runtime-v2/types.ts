@@ -19,7 +19,9 @@ export type RuntimeRunCommandOptions = {
   readonly persist?: boolean;
   readonly resume?: string;
   readonly sandboxInherited?: boolean;
+  readonly approveAll?: boolean;
   readonly harness?: string;
+  readonly foreignArtifacts?: string;
 };
 
 export type RuntimeCliArtifactResult = {

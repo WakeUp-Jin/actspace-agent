@@ -71,17 +71,17 @@ async function regularFile(root: string, path: string): Promise<Buffer> {
     await handle.close();
   }
 }
-async function verifyShared(modules: readonly SharedArtifactModule[]): Promise<void> {
+async function verifyShared(modules: readonly SharedArtifactModule[], contents = true): Promise<void> {
   const seen = new Set<string>();
   for (const module of modules) {
     if (seen.has(module.specifier) || module.specifier.startsWith(".") || isBuiltin(module.specifier)) throw new Error(`Invalid shared module: ${module.specifier}`);
     seen.add(module.specifier);
-    if (!module.url.startsWith("file:") || artifactHash(await readFile(fileURLToPath(module.url))) !== module.integrity) throw new Error(`Shared module integrity mismatch: ${module.specifier}`);
+    if (!module.url.startsWith("file:") || (contents && artifactHash(await readFile(fileURLToPath(module.url))) !== module.integrity)) throw new Error(`Shared module integrity mismatch: ${module.specifier}`);
   }
 }
 
 /** Validate enumerated ESM imports and rewrite only approved Host module references. */
-function fixedModule(path: string, source: string, files: ReadonlySet<string>, shared: readonly SharedArtifactModule[]): string {
+function fixedModule(path: string, source: string, files: ReadonlySet<string>, shared: readonly SharedArtifactModule[], restore = false): string {
   const ast = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
   const edits: { start: number; end: number; value: string }[] = [];
   const resolve = (literal: ts.StringLiteralLike) => {
@@ -94,7 +94,7 @@ function fixedModule(path: string, source: string, files: ReadonlySet<string>, s
     }
     const approved = shared.find(item => item.specifier === name || item.url === name);
     if (!approved) throw new Error(`Unapproved external import ${name} in ${path}`);
-    edits.push({ start: literal.getStart(ast), end: literal.end, value: JSON.stringify(approved.url) });
+    edits.push({ start: literal.getStart(ast), end: literal.end, value: JSON.stringify(restore ? approved.specifier : approved.url) });
   };
   const visit = (node: ts.Node): void => {
     if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier) {
@@ -158,10 +158,14 @@ export async function publishPluginArtifact(input: PublishPluginArtifact): Promi
 
 /** Verify disk bytes on every admission, including reuse of a previously published artifact. */
 export async function verifyPluginArtifact(reference: PluginArtifact): Promise<PluginArtifact> {
+  return verifyArtifact(reference, true);
+}
+
+async function verifyArtifact(reference: PluginArtifact, sharedContents: boolean): Promise<PluginArtifact> {
   const disk = JSON.parse(await readFile(join(reference.root, manifestFile), "utf8")) as PluginArtifactManifest;
   if (disk.schemaVersion !== 1 || identity(disk) !== reference.artifactId || identity(reference.manifest) !== reference.artifactId) throw new Error("Artifact manifest integrity mismatch");
   validatePluginManifest(disk.plugin);
-  await verifyShared(disk.sharedModules);
+  await verifyShared(disk.sharedModules, sharedContents);
   const expected = new Set(disk.files.map(file => file.path));
   if (expected.size !== disk.files.length) throw new Error("Duplicate artifact files");
   const walk = async (directory: string, prefix = ""): Promise<void> => {
@@ -186,4 +190,27 @@ export async function importArtifactModule(artifact: PluginArtifact, specifier: 
   if (!specifier.startsWith("./") || !/\.(mjs|js)$/.test(specifier) || !artifact.manifest.files.some(file => file.path === specifier.slice(2))) throw new Error(`Unlisted or unsupported artifact module: ${specifier}`);
   validPath(specifier.slice(2));
   return import(pathToFileURL(join(artifact.root, specifier.slice(2))).href);
+}
+
+/** 外来产物先验文件，再由本 Host 重新发布；源 Host 的路径不参与加载。 */
+export async function relocatePluginArtifact(source: PluginArtifact, target: { readonly artifactRoot: string; readonly sharedModules: readonly SharedArtifactModule[] }): Promise<PluginArtifact> {
+  const verified = await verifyArtifact(source, false);
+  const shared = verified.manifest.sharedModules.map(module => {
+    const found = target.sharedModules.find(item => item.specifier === module.specifier);
+    if (!found) throw new Error(`插件 ${verified.manifest.plugin.pluginId} 无法重新定位：目标 Host 缺少模块 ${module.specifier}`);
+    return found;
+  });
+  await mkdir(target.artifactRoot, { recursive: true });
+  const staging = await mkdtemp(join(target.artifactRoot, ".relocate-"));
+  try {
+    const paths = new Set(verified.manifest.files.map(file => file.path));
+    for (const file of verified.manifest.files) {
+      const bytes = await regularFile(verified.root, file.path);
+      if (artifactHash(bytes) !== file.integrity) throw new Error(`Artifact integrity mismatch: ${file.path}`);
+      const content = /\.(mjs|js)$/.test(file.path) ? fixedModule(file.path, bytes.toString("utf8"), paths, verified.manifest.sharedModules, true) : bytes;
+      await mkdir(dirname(join(staging, file.path)), { recursive: true });
+      await writeFile(join(staging, file.path), content);
+    }
+    return await publishPluginArtifact({ sourceRoot: staging, artifactRoot: target.artifactRoot, plugin: verified.manifest.plugin, files: [...paths], sharedModules: shared });
+  } finally { await rm(staging, { recursive: true, force: true }); }
 }

@@ -23,7 +23,7 @@ if (datasets.length) {
   process.exit(0);
 }
 
-const workerPath = join(new URL("..", import.meta.url).pathname, "dist-electron/main/runtime-v2/usage-read-model-worker.js");
+const workerPath = new URL(import.meta.resolve('@actspace/stats-read-model/usage-read-model-worker'));
 const root = await mkdtemp(join(tmpdir(), "actspace-usage-read-model-verify-"));
 const worker = new Worker(workerPath, { workerData: { dataRoot: root } });
 let sequence = 0;
@@ -68,8 +68,8 @@ const firstPage = await send({ type: "query", request: "activity", input: { scop
 if (firstPage.rows.length !== 3 || !firstPage.rowsPage.nextCursor) throw new Error("FTS activity page did not return a bounded cursor page.");
 const secondPage = await send({ type: "query", request: "activity", input: { scope: "global", range: "total", search: "model-1", requestRowsPage: { limit: 3, cursor: firstPage.rowsPage.nextCursor } } });
 if (secondPage.rows.length === 0 || secondPage.rows[0]?.activityId === firstPage.rows[0]?.activityId) throw new Error("Cursor page did not advance.");
-const statistics = await send({ type: "query", request: "statistics", input: { scope: "global", range: "total", requestRowsPage: { limit: 4 } } });
-if (statistics.requestRows.length !== 4 || statistics.summary.totalTokens <= 0 || statistics.dailyRows.length !== 1) throw new Error("SQL statistics aggregation returned an unexpected shape.");
+const statistics = await send({ type: "query", request: "activity", input: { scope: "global", range: "total", requestRowsPage: { limit: 4 } } });
+if (statistics.rows.length !== 4 || statistics.summary.totalTokens <= 0 || !statistics.series?.buckets.length) throw new Error("SQL statistics aggregation returned an unexpected shape.");
 const sessions = await send({ type: "query", request: "sessions", input: { pinned: true } });
 if (sessions.items.length !== 1 || sessions.items[0]?.id !== "one") throw new Error("Session catalog pagination did not return the expected pinned session.");
 await send({ type: "sync", sources: [sources[0]], activeSessionIds: [sources[0].sessionId] });
@@ -78,6 +78,6 @@ if (removed !== null) throw new Error("Deleted session was not pruned from the r
 const databasePath = join(root, "cache/usage-read-model.sqlite");
 const databaseBytes = (await readFile(databasePath)).byteLength;
 if (databaseBytes <= 0) throw new Error("SQLite read model was not created.");
-console.log(JSON.stringify({ ok: true, ftsRows: firstPage.rows.length, cursorRows: secondPage.rows.length, statisticsRows: statistics.requestRows.length, sessionRows: sessions.items.length, databaseBytes }, null, 2));
+console.log(JSON.stringify({ ok: true, ftsRows: firstPage.rows.length, cursorRows: secondPage.rows.length, statisticsRows: statistics.rows.length, sessionRows: sessions.items.length, databaseBytes }, null, 2));
 await worker.terminate();
 await rm(root, { recursive: true, force: true });

@@ -58,7 +58,7 @@ if (!process.argv.includes('--child')) {
   const { JsonlQueryReader } = await import(pathToFileURL(join(dirname(providerEntry), 'query-reader.js')).href);
   const reader = new JsonlQueryReader();
   const root = await mkdtemp(join(tmpdir(), 'usage-package-probe-'));
-  const worker = new Worker(join(appRoot, 'dist-electron/main/runtime-v2/usage-read-model-worker.js'), { workerData: { dataRoot: root } });
+  const worker = new Worker(requireApp.resolve('@actspace/stats-read-model/usage-read-model-worker'), { workerData: { dataRoot: root } });
   let sequence = 0;
   const send = message => new Promise((resolveMessage, reject) => {
     const id = String(++sequence);
@@ -83,7 +83,10 @@ if (!process.argv.includes('--child')) {
     assert.equal((await send({type:'catalog-fallback-query',input:{search:'needle'}})).items[0]?.id,'fallback');
     await send({type:'catalog-fallback-end'});
     await send({type:'fallback-begin'});
-    await send({type:'fallback-append',source:{sessionId:'usage-fallback',title:'Usage needle',throughJournalSeq:0,workspaceRoot:null},events:[{seq:0,type:'tool/call',time:header.createdAt,data:{callId:'probe-call',name:'read'}}]});
+    await send({type:'fallback-append',source:{sessionId:'usage-fallback',title:'Usage needle',throughJournalSeq:1,workspaceRoot:null},events:[
+      {seq:0,type:'request/header',time:header.createdAt,data:{requestId:'probe-request',turnId:'probe-turn',stepId:'probe-step',model:'probe'}},
+      {seq:1,type:'assistant/message',time:header.createdAt,data:{requestId:'probe-request',finishReason:'stop',usage:{inputTokens:10,outputTokens:5,cacheReadTokens:0,cost:0,costCurrency:'USD',source:'provider-reported'}}},
+    ]});
     assert.equal((await send({type:'fallback-query',request:'activity',input:{range:'total',search:'needle'}})).rows[0]?.sessionId,'usage-fallback');
     await send({type:'fallback-end'});
     const report = { ok: true, appRoot, processType: process.type, electron: process.versions.electron, node: process.versions.node, sqlite: process.versions.sqlite, providerWorker: true, sqliteWorker: true, fts5: true, historyFallback:true,usageFallback:true };

@@ -36,7 +36,7 @@ describe("sandbox policy", () => {
     expect(await resolvePolicy(request({ filesystem: { readWrite: ["/"] } }), template)).toMatchObject({ ok: false });
     expect(await resolvePolicy(request({ cwd: "relative" }), template)).toMatchObject({ ok: false });
     expect(await resolvePolicy(request({ argv: [] }), template)).toMatchObject({ ok: false });
-    expect(await resolvePolicy(request({ purpose: "evaluation" }), undefined)).toEqual({ ok: false, reasons: ['No sandbox template for purpose "evaluation".'] });
+    expect(await resolvePolicy(request(), undefined)).toEqual({ ok: false, reasons: ['No sandbox template for purpose "tool".'] });
   });
 
   it("treats a name that merely starts with two dots as inside its parent", async () => {
@@ -67,20 +67,14 @@ describe("sandbox policy", () => {
     expect(linux.denyRead.some(path => path.includes("Library"))).toBe(false);
   });
 
-  it("evaluation: allowlist only, domains from the request, no git write protection", async () => {
-    const evaluation = sandboxTemplate("evaluation", { homeDir: home, platform: "darwin" })!;
-    const run = (network?: SandboxRequest["network"], extra: Partial<SandboxRequest> = {}) => resolvePolicy(request({ purpose: "evaluation", filesystem: { readWrite: ["/eval"] }, ...network ? { network } : {}, ...extra }), evaluation);
+  it("tool: allowlist requests are normalized and validated", async () => {
+    const run = (network?: SandboxRequest["network"], extra: Partial<SandboxRequest> = {}) => resolvePolicy(request({ filesystem: { readWrite: ["/eval"] }, ...network ? { network } : {}, ...extra }), template);
     const resolved = await run({ mode: "allowlist", domains: ["API.Example.com.", "api.example.com", "b.example.com"], localPorts: [8080, 8080, 3000], upstreamProxy: "127.0.0.1:7897" });
     expect(resolved.ok).toBe(true);
     if (!resolved.ok) return;
     expect(resolved.policy.network).toEqual({ mode: "allowlist", domains: ["api.example.com", "b.example.com"], localPorts: [3000, 8080], upstreamProxy: "127.0.0.1:7897" });
-    expect(resolved.policy.filesystem.denyWrite).toEqual([]);
     expect(resolved.policy.filesystem.denyRead).toContain(`${home}/.ssh`);
-    expect(resolved.policy.requiredCapabilities).toEqual(["filesystem.read-deny", "filesystem.write", "network.allowlist", "network.local-ports", "network.upstream-proxy", "process.inherit"]);
-    expect(templateCapabilities(evaluation)).toEqual(["filesystem.read-deny", "filesystem.write", "network.allowlist", "process.inherit"]);
-    // Omitting the network falls back to the narrowest mode, never to unrestricted.
-    expect(await run()).toMatchObject({ ok: true, policy: { network: { mode: "blocked" } } });
-    expect(await run({ mode: "unrestricted" })).toEqual({ ok: false, reasons: [expect.stringContaining("wider")] });
+    expect(resolved.policy.requiredCapabilities).toEqual(["filesystem.read-deny", "filesystem.write", "filesystem.write-deny", "network.allowlist", "network.local-ports", "network.upstream-proxy", "process.inherit"]);
     expect(await run({ mode: "allowlist", domains: [] })).toEqual({ ok: false, reasons: [expect.stringContaining("at least one domain")] });
     expect(await run({ mode: "allowlist", domains: [], localPorts: [11434] })).toMatchObject({ ok: true });
     expect(await run({ mode: "allowlist", domains: ["https://api.example.com"] })).toEqual({ ok: false, reasons: [expect.stringContaining("Invalid allowlist domain")] });
@@ -112,10 +106,10 @@ describe("sandbox policy", () => {
     const dataRoot = "/Users/agent/.actspace";
     const secretsPath = homePath(dataRoot, "secrets");
 
-    it.each(["tool", "evaluation"] as const)("%s: denies reading the secrets file under the Host's dataRoot", async (purpose) => {
-      const selected = sandboxTemplate(purpose, { homeDir: home, platform: "darwin", secretsPath })!;
+    it("denies reading the secrets file under the Host's dataRoot", async () => {
+      const selected = sandboxTemplate("tool", { homeDir: home, platform: "darwin", secretsPath })!;
       expect(selected.denyRead).toContain(secretsPath);
-      const resolved = await resolvePolicy(request({ purpose, filesystem: { readWrite: ["/work"] }, ...purpose === "evaluation" ? { network: { mode: "allowlist", domains: ["api.example.com"] } } : {} }), selected);
+      const resolved = await resolvePolicy(request({ filesystem: { readWrite: ["/work"] } }), selected);
       if (!resolved.ok) throw new Error(resolved.reasons.join());
       expect(resolved.policy.filesystem.denyRead).toContain(secretsPath);
     });

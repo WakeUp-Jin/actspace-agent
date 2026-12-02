@@ -37,6 +37,14 @@ describe("desktop bridge contract", () => {
     expect(channels().map(({ channel }) => channel).sort()).toEqual([...known].sort());
   });
 
+  it("exposes one harnessEvolution invoke per harness.evolution method, plus the change event", () => {
+    expect(Object.keys(desktopBridgeContract.harnessEvolution).sort()).toEqual(
+      ["abandon", "checkEnvironment", "decide", "getEdit", "getSettings", "history", "lastRunSession", "listEdits", "overview", "retry", "runNow", "setSettings", "stop"],
+    );
+    expect(Object.values(desktopBridgeContract.harnessEvolution).every((spec) => spec.kind === "invoke")).toBe(true);
+    expect(desktopBridgeContract.events.harnessEvolutionChanged.channel).toBe(RUNTIME_FIXED_RENDERER_CHANNELS.harnessEvolutionChanged);
+  });
+
   it("keeps only preload-implemented members as local", () => {
     expect(entries().filter(({ spec }) => spec.kind === "local").map(({ path }) => path).sort()).toEqual([
       "appearance.setUiZoom",

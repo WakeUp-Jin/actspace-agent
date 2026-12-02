@@ -85,7 +85,7 @@ export type ResolvedPatches = {
 export type ResolveCompositionResult = { ok: true; value: ResolvedPatches } | { ok: false; failures: EditFailure[] };
 
 /**
- * Layers the composition in the order of design 13 §3: built-in entries (settings already applied by
+ * Layers the composition in the order of design V1-02 §3: built-in entries (settings already applied by
  * the caller) → each enabled bundle's `patch.yml` in `harness.yml` order → `harness.yml` overrides.
  * Produces one Patch for Harness entries and one for Host entries.
  */
@@ -333,7 +333,7 @@ export type EffectiveDecision = { effective: EffectiveTiming; entries: { entryId
 
 const ORDER: readonly EffectiveTiming[] = ["next-step", "idle", "restart"];
 
-/** Design 13 §6.2: the whole edit takes effect at the slowest timing any changed entry needs. */
+/** Design V1-02 §6.2: the whole edit takes effect at the slowest timing any changed entry needs. */
 export function classifyEffective(changes: readonly ChangedEntry[], context: EffectiveContext): EffectiveDecision {
   const injected = new Set<string>();
   for (const entry of [...context.before, ...context.after]) {

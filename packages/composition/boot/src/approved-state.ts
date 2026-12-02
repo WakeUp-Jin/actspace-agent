@@ -29,14 +29,15 @@ export type FallbackRecord = {
 };
 
 /**
- * What a restart did with a pending edit, waiting to be written into the editing Session (design 14 §2.6). The
+ * What a restart did with a pending edit, waiting to be written into the editing Session (design V1-03 §2.6). The
  * runtime delivers it once Sessions are up, then removes it.
  */
 export type RestartNotice = {
   at: string;
   edit: string;
   sessionId: string;
-  status: "applied" | "apply-failed" | "restart-failed" | "merge-failed";
+  /** `evaluation-worse`：被动修改评估变差，退回 Harness 工程师的会话（V2-02 §4）；运行时写进会话以后还要唤醒它。 */
+  status: "applied" | "apply-failed" | "restart-failed" | "merge-failed" | "evaluation-worse";
   /** What the model reads, one short paragraph. */
   text: string;
 };

@@ -9,6 +9,7 @@ import { SPACE_DEMO_ENABLED } from "./space/space-demo-enabled";
 
 export const SettingsPage = lazy(() => import("./settings/SettingsPage").then((module) => ({ default: module.SettingsPage })));
 export const ExtensionsPage = lazy(() => import("./extensions/ExtensionsPage").then((module) => ({ default: module.ExtensionsPage })));
+export const HarnessEvolutionPage = lazy(() => import("./harness-evolution/HarnessEvolutionPage").then((module) => ({ default: module.HarnessEvolutionPage })));
 export const TrajectoryView = lazy(() => import("./TrajectoryView").then((module) => ({ default: module.TrajectoryView })));
 
 export const SubagentsPanel = lazy(() => import("./right-panel/SubagentsPanel").then((module) => ({ default: module.SubagentsPanel })));

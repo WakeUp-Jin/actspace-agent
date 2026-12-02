@@ -8,14 +8,11 @@ import {
   type ContextEstimateView,
   type SessionEvent,
   type SessionRecord,
-  normalizeModelKey,
   readFileReferenceBlocks,
   readResponseExcerptBlocks,
-  type UsageActivityRow,
-  type UsageActivityStatus,
-  type UsageActivityTokens,
-  CNY_PER_USD,
   hasVisibleText,
+  usageActivityCost,
+  usageActivityTokens,
 } from "@actspace/shared";
 import { foldSubagentTree, lastActivationModel, surfaceNode, type SessionSurfaceNodeV1, type RuntimeJsonValue, type RuntimeSessionSnapshot, type RuntimeToolView, type SubagentView } from "@actspace/shared/runtime-v2";
 import type { LiveOutputBaseline, SessionEventEnvelopeV1 } from "@actspace/shared/runtime-v2";
@@ -179,7 +176,7 @@ export function projectChatEvents(
       const usage = record(data.usage);
       if (Object.keys(usage).length === 0) continue;
       // 轮尾只累加已报告的 Token；全未知和未终结尝试仍由 activity/轨迹展示未知。
-      if (auxiliary && activityTokens(usage).totalTokens === null) continue;
+      if (auxiliary && usageActivityTokens(usage).totalTokens === null) continue;
       const stepId = string(data.stepId);
       const requestId = (auxiliary ? string(data.attemptId) : string(data.requestId) ?? (stepId ? index.lastRequestByStep.get(stepId) : undefined)) ?? `request-${event.seq}`;
       const request = index.requestById.get(requestId);
@@ -188,7 +185,7 @@ export function projectChatEvents(
       const cacheHitTokens = nonNegative(usage.cacheReadTokens);
       const cacheMissTokens = nonNegative(usage.cacheWriteTokens);
       const reasoningTokens = nonNegative(usage.reasoningTokens);
-      const cost = activityCost(usage);
+      const cost = usageActivityCost(usage);
       // request/context 里的 route 常是 "default"；计价快照里有真实的提供方和模型。
       const pricing = cost.costProvenance?.pricingSnapshot;
       const provider = pricing?.providerId ?? (auxiliary ? string(data.routeId) : request?.provider) ?? "default";
@@ -344,256 +341,6 @@ export function latestRequestModel(journal: readonly SessionEventEnvelopeV1[]): 
   return undefined;
 }
 
-type UsageSession = Pick<RuntimeSessionSnapshot, "sessionId" | "throughJournalSeq" | "workspaceRoot" | "metadata">;
-
-type ActivityRequestState = {
-  requestId: string;
-  agentRunId: string;
-  turnId: string;
-  stepId: string;
-  providerId?: string;
-  model?: string;
-  modelKey?: UsageActivityRow["modelKey"];
-  attempt?: number;
-  header: SessionEventEnvelopeV1;
-  context?: SessionEventEnvelopeV1;
-  assistant?: SessionEventEnvelopeV1;
-  stepEnd?: SessionEventEnvelopeV1;
-  retry?: SessionEventEnvelopeV1;
-  retryStarted?: SessionEventEnvelopeV1;
-  retryOfRequestId?: string;
-};
-
-const activityRowsCache = new WeakMap<readonly SessionEventEnvelopeV1[], { revision: number; sessionId: string; rows: UsageActivityRow[] }>();
-
-export function projectSessionUsageActivities(snapshot: UsageSession, journal: readonly SessionEventEnvelopeV1[]): UsageActivityRow[] {
-  const cached = activityRowsCache.get(journal);
-  if (cached?.revision === snapshot.throughJournalSeq && cached.sessionId === snapshot.sessionId) return cached.rows;
-  const runByTurn = new Map<string, string>();
-  for (const event of journal) {
-    const data = record(event.data);
-    const turnId = string(data.turnId);
-    const runId = string(data.agentRunId);
-    if (turnId && runId) runByTurn.set(turnId, runId);
-  }
-
-  const requests = new Map<string, ActivityRequestState>();
-  const requestsByStep = new Map<string, ActivityRequestState[]>();
-  const retries = new Map<string, SessionEventEnvelopeV1>();
-  const retryStarted = new Map<string, SessionEventEnvelopeV1>();
-  const auxiliary = new Map<string, { start: SessionEventEnvelopeV1; end?: SessionEventEnvelopeV1 }>();
-
-  for (const event of journal) {
-    const data = record(event.data);
-    if (event.type === "llm/auxiliary-start") {
-      const attemptId = string(data.attemptId);
-      if (attemptId) auxiliary.set(attemptId, { start: event });
-      continue;
-    }
-    if (event.type === "llm/auxiliary-end") {
-      const attemptId = string(data.attemptId);
-      const attempt = attemptId ? auxiliary.get(attemptId) : undefined;
-      if (attempt) attempt.end = event;
-      continue;
-    }
-    if (event.type === "request/header") {
-      const requestId = string(data.requestId);
-      const turnId = string(data.turnId);
-      const stepId = string(data.stepId);
-      if (!requestId || !turnId || !stepId) continue;
-      const state: ActivityRequestState = {
-        requestId,
-        agentRunId: runByTurn.get(turnId) ?? "system",
-        turnId,
-        stepId,
-        providerId: string(data.routeId) ?? undefined,
-        model: string(data.model) ?? undefined,
-        attempt: finiteInteger(data.attempt) ?? undefined,
-        header: event,
-      };
-      requests.set(requestId, state);
-      const stepRequests = requestsByStep.get(stepId) ?? [];
-      stepRequests.push(state);
-      requestsByStep.set(stepId, stepRequests);
-      continue;
-    }
-    if (event.type === "request/context") {
-      const requestId = string(data.requestId);
-      const state = requestId ? requests.get(requestId) : undefined;
-      if (!state) continue;
-      state.context = event;
-      const contextSnapshot = record(data.snapshot);
-      const prepared = record(contextSnapshot.prepared);
-      state.providerId = string(prepared.route) ?? state.providerId;
-      state.model = string(prepared.model) ?? state.model;
-      state.modelKey = modelKeyFor(state.providerId, state.model);
-      continue;
-    }
-    if (event.type === "assistant/message") {
-      const requestId = string(data.requestId);
-      const state = requestId ? requests.get(requestId) : undefined;
-      if (state) state.assistant = event;
-      continue;
-    }
-    if (event.type === "llm/retry") {
-      const requestId = string(data.requestId);
-      if (requestId) retries.set(requestId, event);
-      continue;
-    }
-    if (event.type === "llm/retry-started") {
-      const requestId = string(data.requestId);
-      if (requestId) retryStarted.set(requestId, event);
-      continue;
-    }
-    if (event.type === "step/end") {
-      const stepId = string(data.stepId);
-      if (!stepId) continue;
-      const candidates = requestsByStep.get(stepId) ?? [];
-      const candidate = [...candidates].reverse()[0];
-      if (candidate && candidate.stepEnd === undefined) candidate.stepEnd = event;
-      continue;
-    }
-  }
-
-  for (const state of requests.values()) {
-    state.retry = retries.get(state.requestId);
-    state.retryStarted = retryStarted.get(state.requestId);
-  }
-  for (const state of requests.values()) {
-    if (!state.retry) continue;
-    const nextAttempt = finiteInteger(record(state.retry.data).nextAttempt);
-    const successor = (requestsByStep.get(state.stepId) ?? []).find((candidate) => candidate.header.seq > state.retry!.seq && candidate.attempt === nextAttempt);
-    if (successor) successor.retryOfRequestId = state.requestId;
-  }
-
-  const rows: UsageActivityRow[] = [];
-  for (const state of requests.values()) rows.push(activityRowForRequest(snapshot, state));
-  const previousAttempts = new Map<string, string>();
-  for (const { start, end } of auxiliary.values()) {
-    const row = activityRowForAuxiliary(snapshot, start, end);
-    const previous = previousAttempts.get(row.logicalRequestId!);
-    if (previous) row.retryOfRequestId = previous;
-    previousAttempts.set(row.logicalRequestId!, row.requestId!);
-    rows.push(row);
-  }
-  for (const row of rows) row.sessionTitle = snapshot.metadata.title ?? undefined;
-  activityRowsCache.set(journal, { revision: snapshot.throughJournalSeq, sessionId: snapshot.sessionId, rows });
-  return rows;
-}
-
-function activityRowForAuxiliary(snapshot: UsageSession, start: SessionEventEnvelopeV1, end: SessionEventEnvelopeV1 | undefined): UsageActivityRow {
-  const data = record(start.data);
-  const terminal = record(end?.data);
-  const usage = record(terminal.usage);
-  const cost = activityCost(usage);
-  const pricing = cost.costProvenance?.pricingSnapshot;
-  const providerId = pricing?.providerId ?? string(data.routeId) ?? undefined;
-  const model = pricing?.apiModel ?? string(data.model) ?? undefined;
-  const startedAt = string(data.startedAt) ?? start.time;
-  const endedAt = end ? string(terminal.finishedAt) ?? end.time : undefined;
-  return {
-    activityId: `${snapshot.sessionId}:auxiliary:${data.attemptId}`,
-    kind: "llm_request", sessionId: snapshot.sessionId,
-    agentRunId: string(data.agentRunId) ?? "system",
-    turnId: string(data.turnId) ?? undefined, stepId: string(data.stepId) ?? undefined,
-    requestId: string(data.attemptId) ?? undefined, callId: string(data.callId) ?? undefined,
-    logicalRequestId: string(data.logicalRequestId) ?? undefined, purpose: data.purpose as UsageActivityRow["purpose"],
-    routeId: string(data.routeId) ?? undefined, providerId, model,
-    modelKey: modelKeyFor(providerId, model),
-    ...(pricing?.connectionId ? { connectionId: pricing.connectionId } : {}),
-    ...(snapshot.workspaceRoot ? { workspaceRoot: snapshot.workspaceRoot } : {}),
-    startedAt, ...(endedAt ? { endedAt, durationMs: duration(startedAt, endedAt) } : {}),
-    attempt: finiteInteger(data.attempt) ?? undefined,
-    tokens: activityTokens(usage), ...cost,
-    status: end ? requestActivityStatus(string(terminal.status)) : "running",
-    sourceEventSeq: start.seq, relatedEventSeqs: [start.seq, ...(end ? [end.seq] : [])],
-  };
-}
-
-function activityRowForRequest(snapshot: UsageSession, state: ActivityRequestState): UsageActivityRow {
-  const terminal = state.assistant && Object.keys(record(record(state.assistant.data).usage)).length ? state.assistant : state.stepEnd ?? state.assistant;
-  const terminalData = terminal ? record(terminal.data) : {};
-  const usage = record(terminalData.usage ?? record(state.retry?.data).usage);
-  const retryData = state.retry ? record(state.retry.data) : {};
-  const reason = string(terminalData.finishReason) ?? string(terminalData.reason);
-  const status = terminal ? requestActivityStatus(reason) : state.retry ? "error" : "running";
-  const cost = activityCost(usage);
-  const relatedEventSeqs = [state.header.seq, state.context?.seq, state.retry?.seq, state.retryStarted?.seq, state.assistant?.seq, state.stepEnd?.seq].filter((seq): seq is number => typeof seq === "number");
-  const endedAt = terminal?.time ?? state.retry?.time;
-  // 首字时间只在新日志里有；老会话缺失时两段都不记（页面算「没有首字记录」）。
-  const firstTokenAt = string(record(state.assistant?.data).firstTokenAt);
-  const ttftMs = firstTokenAt ? nonNegativeSpan(state.header.time, firstTokenAt) : undefined;
-  const decodeMs = firstTokenAt && endedAt && ttftMs !== undefined ? nonNegativeSpan(firstTokenAt, endedAt) : undefined;
-  return {
-    activityId: `${snapshot.sessionId}:request:${state.requestId}`,
-    kind: "llm_request",
-    sessionId: snapshot.sessionId,
-    agentRunId: state.agentRunId,
-    turnId: state.turnId,
-    stepId: state.stepId,
-    requestId: state.requestId,
-    ...(state.retry?.data && string(retryData.retryId) ? { retryId: string(retryData.retryId)! } : {}),
-    ...(state.retryOfRequestId ? { retryOfRequestId: state.retryOfRequestId } : {}),
-    ...(state.providerId ? { providerId: state.providerId } : {}),
-    ...(state.modelKey ? { modelKey: state.modelKey } : {}),
-    ...(state.model ? { model: state.model } : {}),
-    ...(snapshot.workspaceRoot ? { workspaceRoot: snapshot.workspaceRoot } : {}),
-    startedAt: state.header.time,
-    ...(endedAt ? { endedAt } : {}),
-    ...(endedAt ? { durationMs: duration(state.header.time, endedAt) } : {}),
-    ...(ttftMs === undefined ? {} : { ttftMs }),
-    ...(decodeMs === undefined ? {} : { decodeMs }),
-    ...(state.attempt === undefined ? {} : { attempt: state.attempt }),
-    tokens: activityTokens(usage),
-    ...cost,
-    ...(cost.costProvenance?.pricingSnapshot ? { providerId: cost.costProvenance.pricingSnapshot.providerId, model: cost.costProvenance.pricingSnapshot.apiModel, ...(cost.costProvenance.pricingSnapshot.connectionId ? { connectionId: cost.costProvenance.pricingSnapshot.connectionId } : {}) } : {}),
-    status,
-    sourceEventSeq: state.header.seq,
-    relatedEventSeqs: [...new Set(relatedEventSeqs)].sort((left, right) => left - right),
-  };
-}
-
-function nonNegativeSpan(from: string, to: string): number | undefined {
-  const ms = Date.parse(to) - Date.parse(from);
-  return Number.isFinite(ms) && ms >= 0 ? ms : undefined;
-}
-
-function modelKeyFor(provider: string | undefined, model: string | undefined): UsageActivityRow["modelKey"] {
-  if (!provider || !model) return undefined;
-  return normalizeModelKey(`${provider}:${model}`);
-}
-
-function activityTokens(usage: EventRecord): UsageActivityTokens {
-  const inputTokens = nullableNonNegative(usage.inputTokens);
-  const outputTokens = nullableNonNegative(usage.outputTokens);
-  const cacheReadTokens = nullableNonNegative(usage.cacheReadTokens);
-  const cacheWriteTokens = nullableNonNegative(usage.cacheWriteTokens);
-  const reasoningTokens = nullableNonNegative(usage.reasoningTokens);
-  const known = [inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens];
-  const cacheWrite1h = nullableNonNegative(usage.cacheWrite1hTokens);
-  return { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, ...(cacheWrite1h && cacheWriteTokens !== null ? { cacheWrite1hTokens: Math.min(cacheWrite1h, cacheWriteTokens) } : {}), reasoningTokens, totalTokens: known.every((value) => value === null) ? null : known.reduce<number>((sum, value) => sum + (value ?? 0), 0) };
-}
-
-
-function activityCost(usage: EventRecord): Pick<UsageActivityRow, "costUsd" | "costBasis" | "costAmount" | "costCurrency" | "costProvenance" | "historicalUnverified"> {
-  const cost = nullableNonNegative(usage.cost);
-  const currency = string(usage.costCurrency)?.toUpperCase();
-  const raw = record(usage.costProvenance);
-  const provenance = raw.version === 1 && ["provider-reported", "estimated", "unknown"].includes(String(raw.basis)) ? raw as unknown as NonNullable<UsageActivityRow["costProvenance"]> : undefined;
-  const unknown = { costUsd: null, costAmount: null, costCurrency: null, costBasis: "unavailable" as const, ...(provenance ? { costProvenance: provenance } : {}) };
-  if (cost === null || (currency !== "USD" && currency !== "CNY") || provenance?.basis === "unknown") return unknown;
-  if (!provenance && cost === 0) return unknown;
-  const usd = currency === "CNY" ? cost / CNY_PER_USD : cost;
-  return { costUsd: usd, costAmount: usd, costCurrency: "USD", costBasis: provenance?.basis === "provider-reported" ? "priced" : "estimated", ...(provenance ? { costProvenance: provenance } : { historicalUnverified: true }) };
-}
-
-function requestActivityStatus(reason: string | null): UsageActivityStatus {
-  if (reason === "aborted") return "aborted";
-  if (reason === "failed" || reason === "error") return "error";
-  if (reason === "completed" || reason === "stop" || reason === "tool-use" || reason === "tool-calls" || reason === "success") return "success";
-  return "unknown";
-}
-
 function buildIndex(snapshot: RuntimeSessionSnapshot, journal: readonly SessionEventEnvelopeV1[]): EventIndex {
   const runByTurn = new Map<string, string>(); const turnByStep = new Map<string, string>(); const runByInboxMessage = new Map<string, string>(); const turnByInboxMessage = new Map<string, string>(); const requestById = new Map<string, RequestInfo>(); const lastRequestByStep = new Map<string, string>(); const callData = new Map<string, EventRecord>(); const childByCall = new Map<string, ChildFacts>(); const backgroundByCall = new Map<string, { status: string }>(); const callByTask = new Map<string, string>();
   const turnStarts = journal
@@ -679,7 +426,7 @@ function identityFor(event: SessionEventEnvelopeV1, data: EventRecord, index: Ev
 
 function backgroundNotice(value: RuntimeJsonValue | undefined, opensTurn: boolean): BackgroundNotice | undefined {
   const notice = record(value); const taskId = string(notice.taskId); const kind = notice.kind;
-  return taskId && (kind === "bash" || kind === "agent" || kind === "subagent" || kind === "agent_message" || kind === "plugin-edit") ? { taskId, taskKind: kind, title: string(notice.title) ?? taskId, status: string(notice.status) ?? "completed", opensTurn } : undefined;
+  return taskId && (kind === "bash" || kind === "agent" || kind === "subagent" || kind === "agent_message" || kind === "plugin-edit" || kind === "evaluation") ? { taskId, taskKind: kind, title: string(notice.title) ?? taskId, status: string(notice.status) ?? "completed", opensTurn } : undefined;
 }
 /** 入队事件里的插件修改通知；别的通知（bash、子智能体、来信）仍然等 Agent 读到时才显示。 */
 function pluginEditNotice(data: EventRecord): BackgroundNotice | undefined {
@@ -701,4 +448,3 @@ function string(value: RuntimeJsonValue | undefined): string | null { return typ
 function nonNegative(value: RuntimeJsonValue | undefined): number { return typeof value === "number" && Number.isFinite(value) ? Math.max(0, value) : 0; }
 function nullableNonNegative(value: RuntimeJsonValue | undefined): number | null { return typeof value === "number" && Number.isFinite(value) ? Math.max(0, value) : null; }
 function finiteInteger(value: RuntimeJsonValue | undefined): number | null { return typeof value === "number" && Number.isSafeInteger(value) && value >= 1 ? value : null; }
-function duration(start: string, end?: string): number { if (!end) return 0; const value = Date.parse(end) - Date.parse(start); return Number.isFinite(value) && value > 0 ? value : 0; }

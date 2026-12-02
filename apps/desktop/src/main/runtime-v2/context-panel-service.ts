@@ -3,7 +3,7 @@ import type { ContextPathsInput, ContextPathsPage } from "@actspace/shared";
 import { createHash } from "node:crypto";
 import type { ContextEntriesInput, ContextEntriesPage, ContextEntryInput, ContextEntryText, ContextEstimateView, ContextPanelBucketKey, ContextPanelEntry, ContextPanelHistory, ContextPanelResponse, ContextPanelView, ContextSurfaceNodeInput, DescribeContextPanelInput, ManagedContextProjection } from "@actspace/shared";
 import { contextEstimateSummaryKeys, describeConversationNode } from "@actspace/shared";
-import type { UsageReadModelService } from "./usage-read-model";
+import type { StatsReadModelService as UsageReadModelService } from "@actspace/stats-read-model";
 import type { DesktopRuntimeRegistry } from "./runtime-registry";
 
 type Current = { historyVersion: string; projection: ManagedContextProjection | null; version: string; entries: ContextPanelEntry[]; previous: NonNullable<ContextPanelView["previous"]>["entries"]; view: ContextPanelView };
@@ -12,7 +12,7 @@ const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(va
  * wait for global indexing, recover a Session or initiate Context assembly. */
 export class ContextPanelService {
   #views = new Map<string, Current>();
-  constructor(private readonly runtime: Pick<DesktopRuntimeRegistry, "readContextProjection" | "readContextEntryText" | "sessionQuerySource" | "readSessionProjectionValue">, private readonly history: UsageReadModelService) {}
+  constructor(private readonly runtime: Pick<DesktopRuntimeRegistry, "readContextProjection" | "readContextEntryText" | "sessionQuerySource" | "readSessionProjectionValue">, private readonly history: Pick<UsageReadModelService, "contextHistory" | "releaseContext">) {}
   async describe(input: DescribeContextPanelInput): Promise<ContextPanelResponse | null> {
     const { sessionId } = input;
     if (input.release) { if (input.consumerId) this.history.releaseContext(sessionId, input.consumerId); return null; }

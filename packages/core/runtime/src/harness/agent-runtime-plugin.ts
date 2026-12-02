@@ -5,13 +5,13 @@ import { EvolutionApproval } from "./evolution-approval.js";
 import { createPluginEdits } from "./plugin-edits-host.js";
 import type { PluginEdits } from "@actspace/plugin-manager";
 import type { ToolExecutionContext } from "@actspace/tool-runtime";
-import { emitNotification, getLeasedService, getService, provideService, requireService, type CordisContext } from "@actspace/cordis-adapter";
+import { emitNotification, getLeasedService, getService, provideService, requireService, serviceKey, type CordisContext } from "@actspace/cordis-adapter";
 import { HARNESS_CONTROL_SERVICE, HarnessControl, loadArtifact, type SelectionDescription } from "@actspace/harness-control";
 import type { HarnessMountRequest } from "@actspace/boot";
 import { canonical } from "@actspace/composition";
 import { AGENT_REGISTRY_SERVICE, MainAgentInbox, type AgentRegistryContract } from "@actspace/agent";
 import { SubagentManager } from "@actspace/subagent";
-import { EMPTY_MODELS_HOST_PORT, homePath } from "@actspace/shared";
+import { EMPTY_MODELS_HOST_PORT, HARNESS_EVALUATION_SERVICE_ID, homePath, type HarnessEvaluationService } from "@actspace/shared";
 import { projectPermissionMode } from "@actspace/session-projection";
 import { SESSION_TRANSCRIPT_SERVICE, transcriptPath } from "@actspace/session-transcript";
 import { PinnedHarnessError, type AgentRuntimeHostPort, type PinnedHarness } from "./agent-host-port.js";
@@ -23,6 +23,11 @@ import { SANDBOX_SERVICE } from "@actspace/sandbox/types";
 import { AGENT_FACTORY_SERVICE, AGENT_RUNTIME_HOST_PORT, AGENT_RUNTIME_SERVICE, MODELS_HOST_PORT, SESSION_RUNTIME_HOST_PORT, SESSION_RUNTIME_SERVICE } from "../service-keys.js";
 
 const CONSUMER = "Agent runtime plugin";
+/** The evaluation plugin's service, looked up when an edit is evaluated (it may not be mounted). */
+const HARNESS_EVALUATION = serviceKey<HarnessEvaluationService>(HARNESS_EVALUATION_SERVICE_ID);
+
+/** The evaluation plugin is a later Host row than this one: for this long after startup an evaluation waits for it to mount. */
+const EVALUATION_STARTUP_WAIT_MS = 60_000;
 
 export const inject = Object.freeze(DEFAULT_HARNESS_SHARED_SERVICES.filter(name => !OPTIONAL_HOST_SHARED_SERVICES.includes(name)));
 
@@ -115,6 +120,7 @@ export class AgentRuntimeService {
   async initialize(ctx: CordisContext): Promise<void> {
     const host = requireService(ctx, AGENT_RUNTIME_HOST_PORT, CONSUMER);
     const sessionHost = requireService(ctx, SESSION_RUNTIME_HOST_PORT, CONSUMER);
+    const startedAt = Date.now();
     const installation = host.installation;
     if (installation === undefined) throw new Error("The Host did not hand the Harness its installation (actspace.host.agent `installation`, from runtimeInstallation()).");
     const sharedModules = host.launch?.sharedModules ?? await hostSharedModules(installation.resolveModule);
@@ -137,6 +143,17 @@ export class AgentRuntimeService {
           approve: (review, context) => approval.requestPluginEdit(review, context as ToolExecutionContext),
           ...(roots ? { writableRoots: roots, readableFiles: roots } : {}),
           inspection: { appVersion: installation.version, customDisabled: host.launch?.customDisabled ?? false, docsRoot: actspaceDocsRoot },
+          // A Session with the Harness engineer marker proposes passive edits; their evaluation runs on the `harness.evaluation` service.
+          triggerOf: sessionId => { const marker = sessions.getOpen(sessionId)?.header.harnessEngineer; return marker ? { kind: "passive", runId: marker.runId } : undefined; },
+          // An edit resumed after a restart can reach its evaluation before the evaluation plugin is mounted: wait for it during startup.
+          evaluationService: async () => {
+            for (;;) {
+              const service = getService(ctx, HARNESS_EVALUATION);
+              if (service !== undefined || Date.now() - startedAt >= EVALUATION_STARTUP_WAIT_MS) return service;
+              await new Promise<void>(resolve => setTimeout(resolve, 250));
+            }
+          },
+          onError: error => host.onHarnessDiagnostic?.(error),
         });
         try { await edits.open(); } catch (error) { await edits.close(); throw error; }
         return edits;
@@ -162,7 +179,7 @@ export class AgentRuntimeService {
   }
   #restartNotices: { dataRoot: string; sessions: import("../session/session-controller.js").RuntimeSessionController; report: (error: unknown) => void } | undefined;
   /**
-   * Writes each queued restart result (plan T3.9, design 14 §2.6) into the inbox of the Session that submitted the
+   * Writes each queued restart result (plan T3.9, design V1-03 §2.6) into the inbox of the Session that submitted the
    * edit, the same way a background task that ended during an exit is reported: the Session is opened if it is
    * closed, and not woken. A Session that no longer opens drops its notice; the result stays in `harness_inspect`.
    */
@@ -174,7 +191,10 @@ export class AgentRuntimeService {
     for (const notice of notices) {
       try {
         const session = target.sessions.getOpen(notice.sessionId) ?? await target.sessions.resume(notice.sessionId);
-        await new MainAgentInbox(session).enqueue(notice.text, { taskId: notice.edit, kind: "plugin-edit", title: `插件修改 ${notice.edit}`, status: notice.status });
+        // An evaluation that came out worse goes back to the Harness engineer's Session, and wakes it: the engineer reads the report and goes on.
+        const evaluation = notice.status === "evaluation-worse";
+        await new MainAgentInbox(session).enqueue(notice.text, { taskId: notice.edit, kind: evaluation ? "evaluation" : "plugin-edit", title: `${evaluation ? "评估" : "插件修改"} ${notice.edit}`, status: notice.status });
+        if (evaluation) this.runs.service.wake(notice.sessionId);
       } catch (error) {
         target.report(new Error(`Restart result of plugin edit ${notice.edit} could not be written into Session ${notice.sessionId}: ${error instanceof Error ? error.message : String(error)}`, { cause: error }));
       }
@@ -215,8 +235,11 @@ function assertPinned(state: ReturnType<HarnessControl["inspect"]>, pinned: Pinn
   if (state.blocked) throw new PinnedHarnessError(`Pinned Harness cannot mount: ${state.blocked}`);
   const current = state.current;
   const expected = pinned.description;
-  if (!current || canonical(current.description.composition) !== canonical(expected.composition) || canonical([...current.description.artifactIds].sort()) !== canonical([...expected.artifactIds].sort()))
-    throw new PinnedHarnessError("Harness state already holds another selection; pinned runs need a fresh data root.");
+  if (!current) throw new PinnedHarnessError("Pinned Harness did not mount.");
+  const mountedIds = new Set(current.description.artifactIds);
+  const differs = canonical(current.description.composition) !== canonical(expected.composition) ? "the composition differs"
+    : canonical([...mountedIds].sort()) !== canonical([...expected.artifactIds].sort()) ? `the artifacts differ (not mounted: ${expected.artifactIds.filter(id => !mountedIds.has(id)).join(", ") || "none"}; not in the selection: ${[...mountedIds].filter(id => !expected.artifactIds.includes(id)).join(", ") || "none"})` : undefined;
+  if (differs) throw new PinnedHarnessError(`Harness state does not match the pinned selection (${differs}): the data root already holds another selection, or the selection lists artifacts of entries that are off.`);
   if (pinned.executionDigest !== undefined && current.executionDigest !== pinned.executionDigest)
     throw new PinnedHarnessError(`Pinned Harness execution digest differs: expected ${pinned.executionDigest}, mounted ${current.executionDigest}.`);
 }

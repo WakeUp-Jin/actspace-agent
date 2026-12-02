@@ -59,4 +59,17 @@ describe("parseCliArgs", () => {
     expect(usage()).toContain("<task> | actspace-agent run");
     expect(usage()).not.toContain("<task actspace-agent");
   });
+
+  it("requires a pinned selection and an outer sandbox for foreign artifacts", () => {
+    const args = ["run", "--input", "x", "--foreign-artifacts", "/artifacts"];
+    expect(() => parseCliArgs(args)).toThrow(/--harness/);
+    expect(() => parseCliArgs([...args, "--harness", "/selection.json"])).toThrow(/--sandbox-inherited/);
+    expect(parseCliArgs([...args, "--harness", "/selection.json", "--sandbox-inherited"])).toMatchObject({ options: { foreignArtifacts: "/artifacts" } });
+    expect(usage()).toContain("--foreign-artifacts");
+  });
+});
+
+it("自动审批仅允许在继承外层沙箱时开启", () => {
+  expect(() => parseCliArgs(["run", "--approve-all"])).toThrow("requires --sandbox-inherited");
+  expect(parseCliArgs(["run", "--approve-all", "--sandbox-inherited"])).toMatchObject({ options: { approveAll: true, sandboxInherited: true } });
 });

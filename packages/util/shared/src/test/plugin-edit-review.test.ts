@@ -55,4 +55,54 @@ describe("plugin edit review", () => {
     expect(pluginEditReviewProblem(review([file("big.ts", lines(2001))]))).toContain("2000");
     expect(pluginEditReviewProblem(review([file("a.ts", lines(1900, 150)), file("b.ts", lines(1900, 150))]))).toContain("bytes");
   });
+
+  describe("passive edit fields", () => {
+    const report = {
+      schemaVersion: 1 as const,
+      generatedAt: "2026-12-02T03:10:00.000Z",
+      datasets: ["terminal-bench-sample@2.0"],
+      model: "m",
+      place: "local" as const,
+      trialsPerTask: 2,
+      taskCount: 10,
+      taskWeight: 0.1,
+      current: { meanScore: 0.5, correctTrials: 10, totalTrials: 20 },
+      candidate: { meanScore: 0.6, correctTrials: 12, totalTrials: 20 },
+      delta: 0.1,
+      tasks: [{ task: "a", trials: 2, current: { meanScore: 0.5, correctTrials: 1 }, candidate: { meanScore: 1, correctTrials: 2 } }],
+      currentFromBaseline: false,
+      resultDir: "/tmp/eval/x",
+    };
+
+    it("accepts a review with reason, evidence and every evaluation outcome; old reviews still pass", () => {
+      const passive = { ...review(), reason: "bash 输出占了 34% 的上下文", evidence: [{ text: "9 个会话被迫压缩", sessionId: "s1" }, { text: "没有会话 id 的一条" }] };
+      expect(pluginEditReviewProblem(passive)).toBeUndefined();
+      for (const evaluation of [
+        { status: "passed", report },
+        { status: "worse", report },
+        { status: "not-evaluated", reason: "environment", message: "没装 Docker" },
+        { status: "not-evaluated", reason: "error", message: "评估出错", logPath: "/tmp/log" },
+        { status: "unsupported", message: "Host 插件评估不到" },
+      ]) expect(pluginEditReviewProblem({ ...passive, evaluation })).toBeUndefined();
+      expect(pluginEditReviewProblem(review())).toBeUndefined();
+    });
+
+    it("names the bad passive field", () => {
+      expect(pluginEditReviewProblem({ ...review(), reason: "" })).toContain("review.reason");
+      expect(pluginEditReviewProblem({ ...review(), reason: "x".repeat(PLUGIN_EDIT_REVIEW_LIMITS.reasonChars + 1) })).toContain("review.reason");
+      expect(pluginEditReviewProblem({ ...review(), evidence: [{ text: 1 }] })).toContain("evidence[0].text");
+      expect(pluginEditReviewProblem({ ...review(), evidence: [{ text: "ok", sessionId: "" }] })).toContain("evidence[0].sessionId");
+      expect(pluginEditReviewProblem({ ...review(), evidence: Array.from({ length: 21 }, () => ({ text: "x" })) })).toContain("review.evidence");
+      expect(pluginEditReviewProblem({ ...review(), evaluation: { status: "maybe" } })).toContain("evaluation.status");
+      expect(pluginEditReviewProblem({ ...review(), evaluation: { status: "passed", report: { ...report, place: "moon" } } })).toContain("evaluation.report.place");
+      expect(pluginEditReviewProblem({ ...review(), evaluation: { status: "not-evaluated", reason: "nope", message: "x" } })).toContain("evaluation.reason");
+    });
+
+    it("cuts an over-long reason and evidence so the result is valid", () => {
+      const cut = truncatePluginEditReview({ ...review(), reason: "x".repeat(1000), evidence: Array.from({ length: 30 }, () => ({ text: "y".repeat(900) })) });
+      expect(cut.reason!.length).toBe(PLUGIN_EDIT_REVIEW_LIMITS.reasonChars);
+      expect(cut.evidence).toHaveLength(PLUGIN_EDIT_REVIEW_LIMITS.evidenceItems);
+      expect(pluginEditReviewProblem(cut)).toBeUndefined();
+    });
+  });
 });
