@@ -133,7 +133,7 @@ jobs:
           cache: ${{ matrix.platform == 'linux' && 'pnpm' || '' }}
 
       # release-package.sh 会 go build 浏览器桥 CLI；runner 预装的 Go 可能低于 go.mod 要求。
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: browser-bridge/apps/cli/go.mod
           cache: ${{ matrix.platform == 'linux' || github.event_name == 'pull_request' }}
@@ -217,7 +217,7 @@ jobs:
           merge-multiple: true
 
       - name: 生成 SBOM
-        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           path: .
           format: spdx-json
