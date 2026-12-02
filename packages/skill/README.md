@@ -11,7 +11,7 @@ kind: "package-group"
 
 | 包 | 角色 | 类别 | 默认 | 职责 |
 | --- | --- | --- | --- | --- |
-| `skill` | 库 | 库 | — | 技能目录与发现：`SkillCatalog`、`discoverSkills`、`DEFAULT_SKILL_ROOTS`；发现时包含官方 Skill 的根目录 |
+| `skill` | 库 | 库 | — | 技能目录与发现：`SkillCatalog`、`discoverSkills`、`DEFAULT_SKILL_ROOTS`；发现时包含官方 Skill 的根目录；`packageSkills`（`bundle-sources.ts`）从文本登记表的快照里取启用的插件包带的 Skill，作为一种来源 |
 | `official-skills` | 库 | 库 | — | 官方 Skill 内容与路径：`officialSkillsRoot`、`actspaceDocsRoot`（`actspace-docs`，插件编写文档）、`SCRIPTING_SKILL_IDS`（脚本类 Skill 的 id），按 Node 资源路径解析 |
 
 ## 包之间怎么连
@@ -22,12 +22,13 @@ official-skills ──→ skill ──→ prompt（在 context/，建 Skill 目�
 ```
 
 - `skill` 依赖 `official-skills`，让官方 Skill 总在发现范围内。
+- **包带 Skill 这个来源。** 自写插件包可以在 `context/skills/<id>/SKILL.md` 带 Skill，格式和别的 Skill 一样（见 [V3-02](../../docs/design-docs/自进化的方案设计/V3-02-上下文自进化-文本条目与上下文文件.md) 第 6.2 节）。`context-files` 读到它们交给文本登记表；`prompt` 包（`user-texts.ts`）建 Skill 目录时调用 `packageSkills`，从登记表的快照里取启用的、有效的那些，不用模块级状态，所以 Harness 插件和 Host 各打包一份也看到同一批 Skill。顺序是项目的 Skill 之后、全局 Skill 之前，所以项目里同名的 Skill 仍然优先；id 和现有全局或官方 Skill 相同的是整个替换（要带 `base`），不同的是新增。包 Skill 的描述计入常驻用量，正文不计。
 - 依赖方：`prompt` 依赖 `skill`；`core/runtime`、`apps/desktop` 依赖 `official-skills`（`actspace-docs` 的路径经 `actspaceDocsRoot` 取）。
 - 想看 Skill 怎么进入上下文，见 [`context/`](../context/README.md)。
 
 ## 入口与测试
 
-- `skill/src/catalog.ts`、`discovery.ts`；`official-skills/src/index.ts` 和包内 `skills/`。
+- `skill/src/catalog.ts`、`discovery.ts`、`bundle-sources.ts`；`official-skills/src/index.ts` 和包内 `skills/`。
 - 测试：`pnpm --filter @actspace/skill test`、`pnpm --filter @actspace/official-skills test`。
 
 ## 怎么扩展
