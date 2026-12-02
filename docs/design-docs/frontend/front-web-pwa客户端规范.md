@@ -155,7 +155,7 @@ type SavedHosts = { version: 1; activeHostId: string; hosts: SavedHost[] };
 - **运行中发送**：Host 自动排队。排队的消息显示在输入框上方的小托盘里，每条一行，右侧「撤回」（`tasks.command { op: "cancel" }`）。
 - **小菜单**（点左下胶囊，从输入框上方弹出）：
   - 模型：第一项「跟随服务器（默认模型名）」，下面是 `host.describe().models`。选择调用 `tasks.command { op: "configure", configuration: { model } }`。
-  - 权限模式：默认 / 自动审核 / 完全权限，文案和桌面端 `permissionModeLabel` 一致，每项一句说明。选择调用 `sessions.update { patch: { permissionMode, expectedRevision } }`，`CONFLICT` 时重取 revision 再试一次。
+  - 权限模式：自动 / 替我审批 / 完全权限（`default` / `auto-review` / `full-access`），文案和桌面端 `permissionModeLabel` 一致，每项一句说明；切到完全权限前二次确认，文案同桌面端。选择调用 `sessions.update { patch: { permissionMode, expectedRevision } }`，`CONFLICT` 时重取 revision 再试一次。
 - **占位**：「继续补充，或等它做完…」（运行中）/「继续追问…」（空闲）/「告诉 Agent 应该怎么做…」（刚拒绝了审批，并自动聚焦）/「等待审批…」（等审批，输入框可用）/「已断开，正在重连…」（不可发送，草稿保留）。
 - 草稿按会话存 `sessionStorage`；`tasks.submit` 的 `submissionId` 用 `crypto.randomUUID()`，重试沿用。
 

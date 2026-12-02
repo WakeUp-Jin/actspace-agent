@@ -1,31 +1,4 @@
-/* V1 专用的材质与动效（front-web-pwa客户端规范 §9）。颜色只引用 --act-* / --web-*。 */
-
-.glass {
-  background: var(--act-color-surface);
-  box-shadow: 0 0 0 0.5px var(--act-color-border), var(--web-glass-shadow);
-}
-
-@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .glass {
-    background: var(--web-glass);
-    box-shadow: 0 0 0 0.5px var(--web-glass-edge), var(--web-glass-shadow);
-    -webkit-backdrop-filter: blur(18px) saturate(1.6);
-    backdrop-filter: blur(18px) saturate(1.6);
-  }
-
-  .glass-strong {
-    background: var(--web-glass-strong);
-  }
-}
-
-/* 顶栏与底部输入坞后面的渐隐，让滚动内容在玻璃件下淡出。--fade-bg 跟随所在栏的底色。 */
-.fade-top {
-  background: linear-gradient(var(--fade-bg, var(--act-color-bg)) 55%, transparent);
-}
-
-.fade-bottom {
-  background: linear-gradient(transparent, var(--fade-bg, var(--act-color-bg)) 30px);
-}
+/* 手机端「甲 延续桌面端」的通用件与动效（front-web-pwa客户端规范 §8）。颜色只引用 --act-*，没有玻璃材质。 */
 
 .safe-top {
   padding-top: env(safe-area-inset-top);
@@ -35,7 +8,7 @@
   padding-bottom: env(safe-area-inset-bottom);
 }
 
-/* 等审批的黄点、引导中的蓝点：轻微呼吸。 */
+/* 等审批的琥珀点：轻微呼吸。 */
 .pulse-dot {
   animation: web-pulse 1.5s ease-in-out infinite;
 }
@@ -45,7 +18,7 @@
   50% { transform: scale(1); opacity: 1; }
 }
 
-/* 运行中：10px 细线转圈（列表状态位、状态行）。 */
+/* 运行中：10px 细线转圈（列表状态位、过程行）。 */
 .spinner {
   width: 10px;
   height: 10px;
@@ -60,7 +33,13 @@
   to { transform: rotate(360deg); }
 }
 
-/* 进行中的过程行文字扫光（Running / 思考中 / 正在探索）。 */
+/* 按钮里的转圈：跟随文字色。 */
+.spinner-current {
+  border-color: currentColor;
+  border-top-color: transparent;
+}
+
+/* 进行中的过程行文字扫光（思考 / 执行中）。 */
 .shimmer-text {
   background: linear-gradient(90deg, var(--act-color-text-faint) 0 40%, var(--act-color-text) 50%, var(--act-color-text-faint) 60% 100%);
   background-size: 250% 100%;
@@ -115,28 +94,21 @@
   animation: web-dialog-in var(--motion-base) ease;
 }
 
-/* 底部弹层 / 宽屏对话框：玻璃。 */
-.glass-sheet {
+/* 底部面板 / 宽屏对话框：实色 surface，发丝边。 */
+.sheet-panel {
   background: var(--act-color-surface);
+  border: 1px solid var(--act-color-border);
 }
 
-@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .glass-sheet {
-    background: var(--web-glass-strong);
-    -webkit-backdrop-filter: blur(24px) saturate(1.6);
-    backdrop-filter: blur(24px) saturate(1.6);
-  }
-}
-
-/* 白底分组卡（列表分组、设置分组）：发丝外圈，不用边框。 */
+/* 白底分组卡（设置分组、服务器列表）：发丝边框。 */
 .inset-group {
   background: var(--act-color-surface);
+  border: 1px solid var(--act-color-border);
   border-radius: var(--act-radius-lg);
-  box-shadow: 0 0 0 0.5px var(--web-glass-edge);
   overflow: hidden;
 }
 
-/* 分组内的行：从 --row-inset 开始的发丝分隔线。 */
+/* 分组内的行：行与行之间一条发丝分隔线。 */
 .inset-row {
   position: relative;
 }
@@ -147,19 +119,19 @@
   top: 0;
   right: 0;
   left: var(--row-inset, 14px);
-  height: 0.5px;
+  height: 1px;
   background: var(--act-color-border);
 }
 
-/* 胶囊按钮（审批、排队托盘）：ghost / tonal / accent。 */
+/* 小按钮（审批、排队托盘）：outline 描边 / ink 墨色实心 / text 纯文字 / ghost。 */
 .pill-btn {
   display: inline-flex;
   flex: none;
   align-items: center;
   justify-content: center;
   gap: 5px;
-  height: 30px;
-  padding: 0 12px;
+  height: 32px;
+  padding: 0 14px;
   border-radius: var(--act-radius-pill);
   font-size: 13px;
   font-weight: 500;
@@ -169,15 +141,17 @@
 
 .pill-btn:active:not(:disabled) { transform: scale(0.97); }
 .pill-btn:disabled { cursor: default; opacity: 0.45; }
-.pill-btn[data-size="xs"] { height: 26px; padding: 0 9px; font-size: 12px; }
-.pill-btn[data-tone="ghost"] { color: var(--act-color-text-muted); }
-.pill-btn[data-tone="ghost"]:hover:not(:disabled), .pill-btn[data-tone="ghost"]:active:not(:disabled) { background: var(--act-color-hover-overlay); }
-.pill-btn[data-tone="tonal"] { background: color-mix(in srgb, var(--act-color-text) 7%, transparent); color: var(--act-color-text); }
-.pill-btn[data-tone="accent"] { background: var(--act-color-accent); color: var(--act-color-on-accent); }
-.pill-btn[data-tone="danger"] { background: var(--act-color-danger); color: var(--act-color-on-danger-solid); }
+.pill-btn[data-size="lg"] { height: 38px; padding: 0 18px; font-size: 14px; }
+.pill-btn[data-size="xs"] { height: 28px; padding: 0 10px; font-size: 12px; }
+.pill-btn[data-tone="outline"] { border: 1px solid var(--act-color-border-strong); color: var(--act-color-text); background: var(--act-color-surface); }
+.pill-btn[data-tone="outline"]:hover:not(:disabled) { background: var(--act-color-hover-overlay); }
+.pill-btn[data-tone="ink"] { background: var(--act-color-action); color: var(--act-color-on-action); }
+.pill-btn[data-tone="ink"]:hover:not(:disabled) { background: var(--act-color-action-hover); }
+.pill-btn[data-tone="text"] { padding: 0 4px; color: var(--act-color-text-muted); }
+.pill-btn[data-tone="text"]:hover:not(:disabled) { color: var(--act-color-text); }
 .pill-btn code { font-family: var(--act-font-mono); font-size: 12px; font-weight: 400; }
 
-/* 输入框发送按钮：34px 圆；模式着色；空输入为浅灰。 */
+/* 输入框发送按钮：34px 圆，墨色实心；停止是墨色方块；不可用置灰。 */
 .send-btn {
   display: grid;
   flex: none;
@@ -185,18 +159,29 @@
   width: 34px;
   height: 34px;
   border-radius: var(--act-radius-pill);
-  background: var(--act-color-accent);
-  color: var(--act-color-on-accent);
+  background: var(--act-color-action);
+  color: var(--act-color-on-action);
   transition: background var(--motion-fast), color var(--motion-fast), transform var(--motion-fast);
 }
 
 .send-btn:active:not(:disabled) { transform: scale(0.94); }
-.send-btn[data-tone="plan"] { background: var(--act-color-warning); color: var(--act-color-on-warning-solid); }
-.send-btn[data-tone="chat"] { background: var(--act-color-operational); color: var(--act-color-on-operational); }
-.send-btn[data-tone="stop"] { background: var(--act-color-action); color: var(--act-color-on-action); }
-.send-btn:disabled { cursor: default; background: color-mix(in srgb, var(--act-color-text) 8%, transparent); color: var(--act-color-text-subtle); }
+.send-btn:disabled { cursor: default; background: var(--act-color-surface-subtle); color: var(--act-color-text-subtle); }
 .send-stop { width: 10px; height: 10px; border-radius: 2px; background: currentColor; }
-.send-btn[data-tone="off"] { background: color-mix(in srgb, var(--act-color-text) 8%, transparent); color: var(--act-color-text-subtle); }
 
 /* 正文里的行内代码（连接页提示等，Markdown 之外）。 */
 .inline-code { font-family: var(--act-font-mono); font-size: 11px; padding: 1px 4px; border-radius: 3px; background: var(--act-color-inline-code-bg); color: var(--act-color-inline-code-text); }
+
+/* 状态点：运行中翡翠，等审批琥珀，已完成墨色，空闲灰，断线红。 */
+.status-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--act-color-text-subtle); }
+.status-dot[data-tone="running"] { background: var(--act-color-operational); }
+.status-dot[data-tone="approval"] { background: var(--act-color-warning); }
+.status-dot[data-tone="unread"] { background: var(--act-color-text-faint); }
+.status-dot[data-tone="ok"] { background: var(--act-color-operational); }
+.status-dot[data-tone="bad"] { background: var(--act-color-danger); }
+
+/* 页面骨架：顶栏 + 可滚动内容 + 底部固定区，高度跟随所在栏。 */
+.page { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--act-color-bg); }
+.page-scroll { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.page-header { flex: none; padding-top: env(safe-area-inset-top); border-bottom: 1px solid var(--act-color-border); background: var(--act-color-bg); }
+.page-header-bar { display: flex; align-items: center; gap: 4px; min-height: 52px; padding: 0 6px 0 4px; }
+.page-header-title { min-width: 0; flex: 1; }

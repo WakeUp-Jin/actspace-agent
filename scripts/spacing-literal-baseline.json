@@ -46,11 +46,8 @@
     "components/ui/Button.tsx": 1
   },
   "web": {
-    "pages/connect/ConnectPage.tsx": 3,
+    "pages/connect/ConnectPage.tsx": 2,
     "pages/session/blocks/ErrorRow.tsx": 1,
-    "pages/session/blocks/ExploreGroup.tsx": 1,
-    "pages/session/blocks/TodoCard.tsx": 1,
-    "pages/session/TurnView.tsx": 1,
-    "pages/settings/SettingsPage.tsx": 1
+    "pages/session/blocks/TodoCard.tsx": 1
   }
 }

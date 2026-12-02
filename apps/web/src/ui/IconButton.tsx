@@ -5,7 +5,7 @@ export type IconButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "ari
   /** 必填：同时作为 aria-label 和悬停提示。 */
   readonly label: string;
   readonly children: ReactNode;
-  /** xs 22（芯片里的 ×）、sm 30（回复尾部、托盘）、md 36（顶栏玻璃圆钮）、lg 44。 */
+  /** xs 22（芯片里的 ×）、sm 30（回复尾部、托盘）、md 36（顶栏按钮）、lg 44。 */
   readonly size?: "xs" | "sm" | "md" | "lg";
   readonly round?: boolean;
   /** faint：浅灰图标（回复尾部、弹层关闭）。颜色只能从这里给，className 里再写 text-* 会和默认色冲突。 */
