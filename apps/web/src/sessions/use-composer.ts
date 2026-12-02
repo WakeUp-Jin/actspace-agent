@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useHost, useHostConnection, useHostsStore } from "../connection/use-hosts";
 
 import { useSessionObservation, type SessionObservation } from "./use-session-observation";
+import { randomId } from "./random-id";
 
 export type ComposerClient = { call(method: string, params?: Record<string, unknown>): Promise<unknown> };
 export type ComposerDeps = {
@@ -29,7 +30,7 @@ export class ComposerController {
   async send(text: string): Promise<void> {
     const content = text.trim();
     if (!content) return;
-    const id = this.#box.current?.text === content ? this.#box.current.id : (this.#box.current = { text: content, id: (this.deps.randomId ?? (() => crypto.randomUUID()))() }).id;
+    const id = this.#box.current?.text === content ? this.#box.current.id : (this.#box.current = { text: content, id: (this.deps.randomId ?? randomId)() }).id;
     await this.deps.client.call("tasks.submit", { sessionId: this.deps.sessionId, submissionId: id, content });
     this.#box.current = null;
   }

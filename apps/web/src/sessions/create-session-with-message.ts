@@ -1,4 +1,5 @@
 import type { HostsStore } from "../connection/hosts-store";
+import { randomId } from "./random-id";
 
 export type CreateSessionResult = { ok: true; sessionId: string } | { ok: false; message: string };
 
@@ -16,7 +17,7 @@ export async function createSessionWithMessage(store: HostsStore, hostId: string
   try {
     const created = await connection.client.call("sessions.create", { workspaceId: workspace.id }) as { sessionId: string };
     step = "发送消息";
-    await connection.client.call("tasks.submit", { sessionId: created.sessionId, submissionId: crypto.randomUUID(), content });
+    await connection.client.call("tasks.submit", { sessionId: created.sessionId, submissionId: randomId(), content });
     return { ok: true, sessionId: created.sessionId };
   } catch (error) {
     store.reportError(hostId, error);

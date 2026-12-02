@@ -70,7 +70,7 @@ pnpm deploy:dev:web EV2
 pnpm deploy:dev:web EV2 --port 4318 --skip-build
 ```
 
-网页必须用 `http://` 打开：本版 Agent 用明文 `ws://`，HTTPS 页面会阻止它。CSP 已写在 `index.html` 的 meta 标签里，静态服务不用另配。http 下浏览器不注册 Service Worker，没有离线外壳或推送；页面开着时接收审批。
+网页必须用 `http://` 打开：本版 Agent 用明文 `ws://`，HTTPS 页面会阻止它。CSP 已写在 `index.html` 的 meta 标签里，静态服务不用另配。静态服务要把不存在的路径（`/assets/` 以外）回退到 `index.html`，否则会话地址直接打开或刷新会 404；nginx 写 `try_files $uri /index.html;`。http 下浏览器不注册 Service Worker，没有离线外壳或推送；页面开着时接收审批。
 
 网页可以和 Agent 分开部署。种子安装默认 `allowedOrigins: ["*"]`；`host serve` 的配置需明确填写网页的精确 http(s) 来源（不带末尾斜杠）或 `"*"`，默认不变。访问仍需要一次性配对码和设备凭证，凭证不通过 cookie 发送。
 
@@ -86,7 +86,7 @@ pnpm deploy:dev:agent EV2 --skip-build
 
 命令接受 SSH 别名，本机打包后上传三个 tgz 和安装脚本到远端 `~/actspace-dev/`，从本地包安装，不发布 npm。安装脚本也支持 `ACTSPACE_PACKAGE_DIR=/path/to/packages sh install.sh`：目录必须恰有一个 `agent-cli-<版本>.tgz`，以及匹配版本的平台包；同时把平台包和主包传给 npm。Node 下载和其他依赖仍需要联网，registry 可用 `ACTSPACE_REGISTRY` 设置。升级时保留同一个环境变量。
 
-网页脚本上传静态文件到 `~/actspace-web/`，创建用户服务 `actspace-web-dev`（需要 python3）；需预先开启 linger，未开启时脚本会打印 `sudo loginctl enable-linger <用户名>`。两条命令都会清空各自的上传目录，失败会指出步骤。
+网页脚本上传静态文件到 `~/actspace-web/`，再上传带回退的小静态服务 `scripts/web-static-server.py`，创建用户服务 `actspace-web-dev`（需要 python3）；需预先开启 linger，未开启时脚本会打印 `sudo loginctl enable-linger <用户名>`。两条命令都会清空各自的上传目录，失败会指出步骤。
 
 仅部署到测试机 `EV2`，不要使用日常机器 `EV`。试装结束且不需继续使用时：
 

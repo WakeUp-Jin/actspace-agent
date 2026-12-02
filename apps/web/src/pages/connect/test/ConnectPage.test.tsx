@@ -10,12 +10,24 @@ it("shows the title, both entry routes and the unencrypted notice, without a bac
   renderWithStore(store, <ConnectPage />);
   expect(screen.getByRole("heading", { name: "连接到你的 Agent" })).toBeVisible();
   expect(screen.getByLabelText("连接码")).toBeVisible();
-  expect(screen.getByRole("button", { name: "粘贴" })).toBeVisible();
+  // jsdom 不是安全上下文，和 http 打开的网页一样读不了剪贴板，所以没有「粘贴」按钮（长按输入框粘贴）。
+  expect(screen.queryByRole("button", { name: "粘贴" })).toBeNull();
   expect(screen.getByText("或手动填写")).toBeVisible();
   expect(screen.getByLabelText("服务器地址")).toBeVisible();
   expect(screen.getByLabelText("配对码")).toBeVisible();
   expect(screen.getByText("连接未加密，只在信任的网络或自己的服务器上使用")).toBeVisible();
   expect(screen.queryByRole("button", { name: "返回" })).toBeNull();
+});
+
+it("offers the paste button only where the page may read the clipboard", async () => {
+  Object.defineProperty(window, "isSecureContext", { configurable: true, value: true });
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { readText: async () => " actspace://1.2.3.4:4317/K7QD-M2XP " } });
+  try {
+    const { store } = await realHosts({ pair: [] });
+    renderWithStore(store, <ConnectPage />);
+    await userEvent.click(screen.getByRole("button", { name: "粘贴" }));
+    expect(screen.getByLabelText("连接码")).toHaveValue("actspace://1.2.3.4:4317/K7QD-M2XP");
+  } finally { Reflect.deleteProperty(window, "isSecureContext"); Reflect.deleteProperty(navigator, "clipboard"); }
 });
 
 it("has a back button once a server exists", async () => {

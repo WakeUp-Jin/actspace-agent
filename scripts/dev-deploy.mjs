@@ -40,7 +40,9 @@ try {
     run("web linger check", "ssh", [alias, 'if [ "$(loginctl show-user "$(id -un)" -p Linger)" != Linger=yes ]; then echo "Run: sudo loginctl enable-linger $(id -un)" >&2; exit 1; fi']);
     run("web prepare", "ssh", [alias, "rm -rf ~/actspace-web && mkdir -p ~/actspace-web"]);
     run("web upload", "scp", ["-r", "apps/web/dist/.", `${alias}:actspace-web/`]);
-    const unit = `[Unit]\nDescription=ActSpace Web development server\nAfter=network-online.target\n\n[Service]\nExecStart=/usr/bin/python3 -m http.server ${port} --bind 0.0.0.0 --directory %h/actspace-web\nRestart=on-failure\n\n[Install]\nWantedBy=default.target\n`;
+    // 静态服务带 SPA 回退：会话地址直接打开或刷新时返回 index.html（plain http.server 会 404）。
+    run("web server upload", "scp", ["scripts/web-static-server.py", `${alias}:actspace-web-server.py`]);
+    const unit = `[Unit]\nDescription=ActSpace Web development server\nAfter=network-online.target\n\n[Service]\nExecStart=/usr/bin/python3 %h/actspace-web-server.py %h/actspace-web ${port}\nRestart=on-failure\n\n[Install]\nWantedBy=default.target\n`;
     run("web service", "ssh", [alias, `mkdir -p ~/.config/systemd/user && cat > ~/.config/systemd/user/actspace-web-dev.service <<'UNIT'\n${unit}UNIT\nsystemctl --user daemon-reload && systemctl --user enable --now actspace-web-dev && systemctl --user restart actspace-web-dev`]);
     const config = run("web address", "ssh", ["-G", alias], true);
     const host = /^hostname\s+(\S+)$/mi.exec(config)?.[1];

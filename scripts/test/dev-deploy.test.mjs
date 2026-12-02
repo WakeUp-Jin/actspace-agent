@@ -39,19 +39,20 @@ test("web uses requested port in user service and resolves HostName for http add
   const result = run(["web", "EV2", "--port", "4400"]);
   assert.equal(result.status, 0, result.stderr);
   const rows = calls();
-  assert.deepEqual(rows.map(row => row.name), ["pnpm", "ssh", "ssh", "scp", "ssh", "ssh"]);
+  assert.deepEqual(rows.map(row => row.name), ["pnpm", "ssh", "ssh", "scp", "scp", "ssh", "ssh"]);
   assert.deepEqual(rows[0].args, ["build:web"]);
   assert.match(rows[1].args[1], /sudo loginctl enable-linger/);
   assert.deepEqual(rows[3].args, ["-r", "apps/web/dist/.", "EV2:actspace-web/"]);
-  assert.match(rows[4].args[1], /ExecStart=\/usr\/bin\/python3 -m http.server 4400 --bind 0.0.0.0 --directory %h\/actspace-web/);
-  assert.match(rows[4].args[1], /systemctl --user daemon-reload && systemctl --user enable --now actspace-web-dev && systemctl --user restart actspace-web-dev/);
-  assert.deepEqual(rows[5].args, ["-G", "EV2"]);
+  assert.deepEqual(rows[4].args, ["scripts/web-static-server.py", "EV2:actspace-web-server.py"]);
+  assert.match(rows[5].args[1], /ExecStart=\/usr\/bin\/python3 %h\/actspace-web-server.py %h\/actspace-web 4400/);
+  assert.match(rows[5].args[1], /systemctl --user daemon-reload && systemctl --user enable --now actspace-web-dev && systemctl --user restart actspace-web-dev/);
+  assert.deepEqual(rows[6].args, ["-G", "EV2"]);
   assert.match(result.stdout, /http:\/\/192.0.2.10:4400\//);
 }));
 test("skip-build omits the build and uses default web port", () => fixture(({ run, calls }) => {
   assert.equal(run(["web", "EV2", "--skip-build"]).status, 0);
   assert.ok(calls().every(row => row.name !== "pnpm"));
-  assert.match(calls().find(row => row.args[1]?.includes("ExecStart" )).args[1], /http.server 4318/);
+  assert.match(calls().find(row => row.args[1]?.includes("ExecStart" )).args[1], /actspace-web 4318/);
 }));
 test("invalid arguments exit 2", () => fixture(({ run }) => {
   for (const args of [[], ["other", "EV2"], ["agent"], ["agent", "-bad"], ["agent", "user@host"], ["web", "EV2", "--port", "0"], ["web", "EV2", "--port", "65536"], ["web", "EV2", "--port"], ["agent", "EV2", "--port", "4318"], ["web", "EV2", "--unknown"]]) {

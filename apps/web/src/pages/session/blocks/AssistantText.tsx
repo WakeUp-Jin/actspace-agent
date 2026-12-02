@@ -3,6 +3,7 @@ import { isValidElement, useState, type ComponentProps, type ReactNode } from "r
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { IconButton } from "../../../ui/IconButton";
+import { copyText } from "../../../ui/clipboard";
 
 const SAFE_PROTOCOL = /^(https?:|mailto:)/i;
 
@@ -21,11 +22,11 @@ function textOf(node: ReactNode): string {
   return "";
 }
 
-/** 复制后图标变成对勾 1.5 秒。剪贴板不可用（非 HTTPS）时不报错。 */
+/** 复制后图标变成对勾 1.5 秒；http 下也能复制（见 ui/clipboard）。 */
 export function CopyButton({ text, label = "复制", size = 13 }: { readonly text: string; readonly label?: string; readonly size?: number }) {
   const [done, setDone] = useState(false);
   const copy = () => {
-    void navigator.clipboard?.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1500); }).catch(() => undefined);
+    void copyText(text).then(ok => { if (!ok) return; setDone(true); setTimeout(() => setDone(false), 1500); });
   };
   return <IconButton label={done ? "已复制" : label} size="xs" tone="faint" onClick={copy}>{done ? <Check size={size} aria-hidden /> : <Copy size={size} aria-hidden />}</IconButton>;
 }
