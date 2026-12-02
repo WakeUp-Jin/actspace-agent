@@ -40,6 +40,10 @@ const bundlePluginFiles = new Set([
   "packages/harness-evolution/plugin-manager/src/test/lifecycle.test.ts",
   "packages/harness-evolution/plugin-manager/src/test/pipeline.test.ts",
   "packages/harness-evolution/plugin-manager/src/test/refresh.test.ts",
+  "packages/harness-evolution/plugin-manager/src/test/passive.test.ts",
+  "packages/core/runtime/src/harness/evaluation-candidate.test.ts",
+  "apps/desktop/src/renderer/mock/harness-evolution-fixture.ts",
+  "apps/desktop/src/renderer/test/harness-evolution-page.test.tsx",
 ]);
 // Generated skill reference pages live under references/plugins/, not workspace plugins/.
 const pluginReferenceFiles = new Set([
@@ -74,7 +78,8 @@ async function scanFile(path) {
     if (/(?:^|[\\/])plugins(?:[\\/]|['"])/.test(withoutRelativeImports) && !source.includes("browser-bridge") && !bundlePluginFiles.has(label) && !pluginReferenceFiles.has(label)) findings.genericPlugins.push(label);
     // Tests may use retired names as plain fixture data (for example "/eval" as a sandbox path).
     const isTest = /(?:^|[\\/])test[\\/]/.test(label) || /\.test\.[cm]?[jt]sx?$/.test(label);
-    if (!isTest) for (const token of retired) if (token === "/eval" ? /\/eval(?=[\s/\x22\x27`]|$)/u.test(source) : source.includes(token)) findings.retiredPaths.push(`${label}: ${token}`);
+    // "/eval" is the retired top-level sandbox mount; a nested segment such as `harness/evolution/eval` is a different directory.
+    if (!isTest) for (const token of retired) if (token === "/eval" ? /(?<![\w.-])\/eval(?=[\s/\x22\x27`]|$)/u.test(source) : source.includes(token)) findings.retiredPaths.push(`${label}: ${token}`);
   }
 }
 

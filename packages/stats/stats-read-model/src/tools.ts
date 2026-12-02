@@ -33,6 +33,7 @@ export function apply(ctx: CordisContext): void {
     executor: { execute: async args => {
       const result = await stats.queryHarnessStats({ ...args, requestId: randomUUID() } as HarnessStatsQueryInput);
       // 会话日志只收纯 JSON：查询结果里有 undefined 字段（例如 sync.error），原样写进去整轮会失败。
+      // perf-allow: 只在模型调用一次 harness_stats 时拷贝这一份查询结果，不在每步或每条日志上
       const value = JSON.parse(JSON.stringify(result));
       return { status: "completed", summary: `Harness 指标：${result.kind}`, modelOutput: [{ type: "json", value }] };
     } },
