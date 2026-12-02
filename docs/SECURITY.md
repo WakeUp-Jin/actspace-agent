@@ -155,7 +155,7 @@ git grep -n -I -E '(sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|ghp_[0-9A-Za-z]{36}|g
 
 - 配对得到的设备 token 存在该浏览器 `localStorage`（键 `actspace.web.hosts`），不加密；防护依赖同源隔离、CSP 与不渲染不可信 HTML（Markdown 不启用原始 HTML，链接只允许 https/http/mailto）。丢失设备时在服务器执行 `host revoke`；页面收到 4003 或 `REVOKED` 后清除本地 token 并回到连接页。
 - Host 静态托管（`webRoot`）对每个请求 `realpath` 后校验仍在 `webRoot` 内，拒绝目录穿越和指向外部的符号链接；只允许 GET/HEAD。响应带 `Content-Security-Policy`（`default-src 'self'`，`connect-src` 只额外列出页面自身主机的 ws/wss，`frame-ancestors 'none'`）、`nosniff` 与 `Referrer-Policy: no-referrer`。
-- WebSocket 的 Origin：`allowedOrigins` 只接受精确的 https origin；回环 http 来源（`http://127.0.0.1|localhost|[::1]:*`）仅在 Host 未启用 TLS（即只能回环监听）时放行，用于本机开发和同源预览。手机经 `tailscale serve` 访问时必须把 `ts.net` 地址写进 `allowedOrigins`。
+- WebSocket 的 Origin：`allowedOrigins` 接受 `"*"` 或精确的 http(s) 来源。种子默认 `"*"`，`host serve` 默认不变；凭证不走 cookie，来源检查不是唯一的门，访问靠一次性配对码和设备凭证。明文 http / ws 只在信任的网络使用，公网安全组只放行自己的 IP。
 - Service Worker 只缓存导航页面与 `/assets/*`，从不缓存或拦截 `/rpc`。
 
 操作说明与当前验收边界见 [Agent Host](design-docs/agent-plugin-runtime/agent-host-guide.md)。

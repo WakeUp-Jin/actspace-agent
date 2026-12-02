@@ -24,7 +24,7 @@ export function defaultWorkspacePath(home: string = homedir()): string { return 
 /** The default configuration of a fresh server (design agent-core-seed-and-hand.md 11): no model, so a hand; `~/workspace` as workspace; listening on all interfaces. */
 export function seedHostConfig(options: { workspace?: string } = {}): Record<string, unknown> {
   return {
-    schemaVersion: 1, dataRoot: ".", listen: { address: "0.0.0.0", port: DEFAULT_LISTEN_PORT }, allowedOrigins: [],
+    schemaVersion: 1, dataRoot: ".", listen: { address: "0.0.0.0", port: DEFAULT_LISTEN_PORT }, allowedOrigins: ["*"],
     workspaces: [{ id: "main", name: "Workspace", path: options.workspace ?? defaultWorkspacePath() }], providers: [],
     hand: { permissionCeiling: "default" },
   };

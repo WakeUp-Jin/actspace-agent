@@ -40,7 +40,12 @@ export async function readHostConfig(file: string, env: NodeJS.ProcessEnv = proc
   const base = dirname(resolve(file)); let tls: HostConfig["tls"];
   if (raw.tls !== undefined) { keys(raw.tls, ["cert", "key"]); tls = { cert: resolve(base, string(raw.tls.cert)), key: resolve(base, string(raw.tls.key)) }; createSecureContext({ cert: await readFile(tls.cert), key: await readFile(tls.key) }); }
   const allowedOrigins = raw.allowedOrigins ?? [];
-  if (!Array.isArray(allowedOrigins) || allowedOrigins.some(origin => typeof origin !== "string" || new URL(origin).origin !== origin || !origin.startsWith("https://"))) throw new Error("Origins must be exact HTTPS origins");
+  if (!Array.isArray(allowedOrigins) || allowedOrigins.some(origin => {
+    if (origin === "*") return false;
+    if (typeof origin !== "string") return true;
+    try { const url = new URL(origin); return url.origin !== origin || !["http:", "https:"].includes(url.protocol); }
+    catch { return true; }
+  })) throw new Error('Origins must be "*" or exact http(s) origins');
   let webRoot: string | undefined;
   if (raw.webRoot !== undefined) {
     try { webRoot = await realpath(resolve(base, string(raw.webRoot))); if (!(await stat(webRoot)).isDirectory()) throw new Error(); await access(webRoot, constants.R_OK | constants.X_OK); }
