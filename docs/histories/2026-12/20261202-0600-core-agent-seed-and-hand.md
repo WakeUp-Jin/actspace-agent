@@ -22,6 +22,7 @@
 - **Linux 沙箱**：nono 后端的工具模板把 `.git/hooks`、`.git/config` 改成守护路径，命令前后快照、对比、还原（前台和后台都做）；还原失败时结果标为失败。
 - **桌面端**：远端工具注册成 `<前缀>__<工具>` 代理工具，离线 60 秒移除、重连加回；审批卡和工具行显示服务器名；`explore` 预设带远端只读工具；设置里的服务器列表可收起工具清单；远端会话有子 Agent、后台任务、上下文三个面板。
 - **安装发布**：`pnpm release:agent-cli` 打出主包和 linux-x64、linux-arm64 平台子包（带 nono 0.80.0、ripgrep 14.1.1）；安装脚本从 npmmirror 下载 Node 22 并校验，root 装系统级 systemd 服务，普通用户装用户级服务（先检查 linger）。
+- **PR #132 CI 修复**：shell 测试按平台检查 Linux Git 守护路径与其他平台禁写路径；远端工具前缀用线性下标裁剪横线，加入 5 万横线性能回归用例；本地 registry 将异常写入控制台，HTTP 仅返回固定错误文案。shell 206 条、remote-hand 34 条、policy 13 条测试、lint 和带代理发布包测试通过；Docker Node 22 的 Linux policy 解析检查通过，目标 Vitest 单测因挂载的依赖缺少 Linux Rolldown 原生绑定未运行。
 
 ### 🧠 Design Intent (Why)
 

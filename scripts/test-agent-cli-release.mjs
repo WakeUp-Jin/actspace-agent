@@ -51,7 +51,7 @@ with tarfile.open(sys.argv[1], "r:gz") as archive:
       const manifest = { ...pkg.manifest, dist: { tarball: `${registry}/tarballs/${pkg.file}` } };
       res.setHeader("content-type", "application/json");
       res.end(JSON.stringify({ name: manifest.name, "dist-tags": { latest: manifest.version }, versions: { [manifest.version]: manifest } }));
-    } catch (error) { res.writeHead(500); res.end(String(error)); }
+    } catch (error) { console.error(error); res.writeHead(500); res.end("internal error"); }
   });
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   const registry = `http://127.0.0.1:${server.address().port}`;

@@ -92,7 +92,13 @@ describe("shell-tools ports", () => {
           expect(outputRoot.startsWith(await realpath(tmpRoot))).toBe(true);
           expect(policy).toMatchObject({ purpose: "tool", isolation: "sandboxed", cwd: await realpath(root), env: { TMPDIR: outputRoot } });
           expect(policy.filesystem.readWrite).toEqual(expect.arrayContaining([await realpath(root), outputRoot, await realpath(tmpdir())]));
-          expect(policy.filesystem.denyWrite).toEqual(expect.arrayContaining([join(await realpath(root), ".git", "hooks"), join(await realpath(root), ".git", "config")]));
+          const gitPaths = [join(await realpath(root), ".git", "hooks"), join(await realpath(root), ".git", "config")];
+          if (process.platform === "linux") {
+            expect(policy.filesystem.guardedWithinWritable).toEqual(expect.arrayContaining([".git/hooks", ".git/config"]));
+            for (const path of gitPaths) expect(policy.filesystem.denyWrite).not.toContain(path);
+          } else {
+            expect(policy.filesystem.denyWrite).toEqual(expect.arrayContaining(gitPaths));
+          }
         }
       }
     } finally { await ports.dispose(); }

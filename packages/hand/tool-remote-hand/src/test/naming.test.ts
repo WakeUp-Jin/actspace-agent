@@ -24,6 +24,14 @@ describe("proxy tool names", () => {
     expect(makeServerPrefix("prod_db.1", [])).toBe("proddb1");
   });
 
+  it("trims long dash sequences without backtracking", () => {
+    const dashes = "-".repeat(50_000);
+    const started = performance.now();
+    expect(makeServerPrefix(`${dashes}a`, [])).toBe("a");
+    expect(makeServerPrefix(`a${dashes}a`, [])).toBe("a");
+    expect(performance.now() - started).toBeLessThan(250);
+  });
+
   it("makes prefixes unique and falls back to h1, h2 when nothing is left", () => {
     expect(makeServerPrefix("web", ["web"])).toBe("web-2");
     expect(makeServerPrefix("web", ["web", "web-2"])).toBe("web-3");
