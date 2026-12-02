@@ -11,7 +11,7 @@ export function Segmented<T extends string>({ value, options, onChange, label, c
           role="radio"
           aria-checked={option.value === value}
           onClick={() => onChange(option.value)}
-          className={cx("flex-1 whitespace-nowrap rounded-act-sm text-text-muted transition-colors duration-(--motion-fast)", compact ? "h-7 px-2.5 text-act-sm" : "min-h-9 px-3.5 text-act-md")}
+          className={cx("hit flex-1 whitespace-nowrap rounded-act-sm text-text-muted transition-colors duration-(--motion-fast)", compact ? "h-7 px-2.5 text-act-sm" : "min-h-9 px-3.5 text-act-md")}
         >
           {option.label}
         </button>

@@ -22,7 +22,7 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(functio
       aria-label={label}
       title={label}
       className={cx(
-        "inline-grid flex-none place-items-center transition-colors duration-(--motion-fast) disabled:cursor-default disabled:opacity-45",
+        "hit inline-grid flex-none place-items-center transition-colors duration-(--motion-fast) disabled:cursor-default disabled:opacity-45",
         tone === "faint" ? "text-text-faint hover:bg-hover-overlay hover:text-text-main active:bg-hover-overlay" : "text-text-main hover:bg-hover-overlay active:bg-hover-overlay",
         SIZES[size],
         round ? "rounded-full" : "rounded-act-md",

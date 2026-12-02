@@ -76,7 +76,7 @@ export function Composer({ hostId, observation, composer, awaitingApproval, queu
         disabled={!connected}
         enterKeyHint={wide ? "send" : "enter"}
         footer={
-          <Pressable className="composer-chip inline-flex w-auto" aria-label="模型和权限" aria-expanded={menuOpen} disabled={!connected} onClick={() => (menuOpen ? closeMenu() : setMenuOpen(true))}>
+          <Pressable className="composer-chip hit inline-flex w-auto" aria-label="模型和权限" aria-expanded={menuOpen} disabled={!connected} onClick={() => (menuOpen ? closeMenu() : setMenuOpen(true))}>
             <SlidersHorizontal size={14} aria-hidden />
             <span className="truncate">{chipLabel}</span>
             <ChevronDown size={12} aria-hidden className="flex-none" />

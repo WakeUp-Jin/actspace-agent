@@ -185,3 +185,14 @@
 .page-header { flex: none; padding-top: env(safe-area-inset-top); border-bottom: 1px solid var(--act-color-border); background: var(--act-color-bg); }
 .page-header-bar { display: flex; align-items: center; gap: 4px; min-height: 52px; padding: 0 6px 0 4px; }
 .page-header-title { min-width: 0; flex: 1; }
+
+/* 小控件的点击区补到 44×44（规范 §8）：透明伪元素向四周扩，外观不变；本身够大的方向不扩。 */
+.hit { position: relative; }
+.hit::after {
+  content: "";
+  position: absolute;
+  top: min(0px, calc((100% - 44px) / 2));
+  bottom: min(0px, calc((100% - 44px) / 2));
+  left: min(0px, calc((100% - 44px) / 2));
+  right: min(0px, calc((100% - 44px) / 2));
+}
