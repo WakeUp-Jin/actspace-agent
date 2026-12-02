@@ -41,6 +41,8 @@ export type ContextTextSkill = {
 
 export type ContextTextBundle = {
   readonly name: string;
+  /** Absolute artifact bundle directory at mount time; previews may omit it. Skill asset paths resolve from here. */
+  readonly root?: string;
   /** Position in harness.yml, independent of registration/mount order. */
   readonly order: number;
   readonly files: readonly ContextTextFile[];

@@ -1,4 +1,4 @@
-import { rm } from "node:fs/promises";
+import { mkdir, writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { readApprovedState } from "@actspace/boot";
 import { afterEach, describe, expect, it } from "vitest";
@@ -96,4 +96,32 @@ describe("startup with a launcher selection", () => {
     expect(builtin.inspect().current!.revision).toBe(revision + 1);
     expect(await h.services(builtin, ["svc.a"])).toEqual({ "svc.a": undefined });
   });
+});
+
+it("restarts with a pure context artifact, retains it in the mount and exposes the selected commit on runs", async () => {
+  const { publishPluginArtifact, pluginId } = await import("@actspace/cordis-adapter");
+  const { contextBundleNames, operationBundle, remapArtifacts, withoutBundle } = await import("../startup.js");
+  const h = await harness(true);
+  const sourceRoot = join(h.path, "context-only"); await mkdir(join(sourceRoot, "context"), { recursive: true });
+  await writeFile(join(sourceRoot, "context/system.md"), "---\nmode: append\n---\ncheck\n");
+  const artifact = await publishPluginArtifact({ sourceRoot, artifactRoot: h.options.artifactRoot, files: ["context/system.md"], plugin: { schemaVersion: 1, pluginId: pluginId("custom.texts"), version: "1", name: "texts", runtimeContract: "actspace.runtime.v2", source: { kind: "evolved", reference: "custom:texts" }, codecs: [], behaviors: [], contributions: { services: [], events: [], contributions: [] } } });
+  const operation = { id: "context-files#host", kind: "replace-config" as const, target: "context-files", config: { bundles: [{ name: "texts", artifactId: artifact.artifactId }], residentLimit: 1234 } };
+  const selection = { ...h.selection([], [operation], "merged-commit"), bundles: { texts: artifact.artifactId } };
+  expect(operationBundle(operation)).toBeUndefined();
+  expect(contextBundleNames(selection.harnessPatch!)).toEqual(["texts"]);
+  const control = await h.start({ level: "approved", selection });
+  expect(control.startupReport()?.skipped).toEqual([]);
+  expect(control.startupReport()?.builtinOnly).toBeUndefined();
+  const lease = await control.acquire("main");
+  try {
+    expect(lease.commit).toBe("merged-commit");
+    expect(lease.getService<{ read(): unknown }>("context.config")!.read()).toEqual(operation.config);
+    expect(control.inspect().current?.description.artifactIds).toContain(artifact.artifactId);
+  } finally { await lease.release(); }
+  expect(remapArtifacts(selection.harnessPatch!, new Map([[artifact.artifactId, "rebuilt"]])).operations[0]).toMatchObject({ config: { bundles: [{ name: "texts", artifactId: "rebuilt" }], residentLimit: 1234 } });
+  expect(withoutBundle(selection.harnessPatch!, "texts").patch.operations[0]).toMatchObject({ config: { bundles: [] } });
+  await control.close();
+  await rm(artifact.root, { recursive: true, force: true });
+  const fallback = await h.start({ level: "approved", selection });
+  expect(fallback.startupReport()?.skipped).toEqual([expect.objectContaining({ bundle: "texts" })]);
 });

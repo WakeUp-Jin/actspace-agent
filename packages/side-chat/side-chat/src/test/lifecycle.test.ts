@@ -1,3 +1,4 @@
+import { ContextTextRegistry } from "../../../../context/context-texts/src/registry.js";
 import { describe, expect, it } from "vitest";
 import { createCordisRoot, emitNotification } from "@actspace/cordis-adapter";
 import { PromptExtensionRegistry } from "@actspace/prompt";
@@ -8,6 +9,7 @@ import { PROMPT_ID } from "../prompt.js";
 describe("side chat prompt lifecycle", () => {
   it("registers the boundary prompt only for side chats and removes it on dispose", async () => {
     const root = await createCordisRoot();
+    root.context.provide?.("context.texts", new ContextTextRegistry());
     const extensions = new PromptExtensionRegistry();
     const lineage = (origin: string | null) => origin === null ? null : { parentSessionId: "main", parentBoundarySeq: 3, origin, delegationDepth: 0 };
     const open = new Map([["main", lineage(null)], ["side", lineage("side-chat")], ["fork", lineage("fork")]]);

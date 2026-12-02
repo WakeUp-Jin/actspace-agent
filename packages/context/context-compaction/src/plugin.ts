@@ -1,3 +1,6 @@
+import { CONTEXT_TEXTS_SERVICE_ID, type ContextTextsService } from "@actspace/shared";
+import { requireService as requireTextsService, serviceKey as textsServiceKey } from "@actspace/cordis-adapter";
+import { TEXTS } from "./texts.js";
 import { CONTEXT_ENGINE_SERVICE, ContextCompactionCoordinator, type Context, type CompactionRegion, type ContextCompactionStrategy } from "@actspace/context-engine";
 import type { SessionHandle } from "@actspace/session-persistence";
 import { chooseCompactionRegion } from "./region.js";
@@ -16,7 +19,7 @@ export type CompactionObserver = import("@actspace/context-engine").CompactionOb
 
 /** Cordis owner for compaction policy and summarizer resources. */
 export class CompactionService extends Service {
-  static inject = Object.freeze(["llm.service", "context.engine", "llm.auxiliary-requests"]);
+  static inject = Object.freeze(["context.texts", "llm.service", "context.engine", "llm.auxiliary-requests"]);
   static Config = {
     "~standard": {
       version: 1,
@@ -32,6 +35,10 @@ export class CompactionService extends Service {
 
   constructor(ctx: CordisServiceContext, config: CompactionPluginConfig = {}) {
     super(ctx, COMPACTION_RUNTIME_SERVICE.id);
+    const texts = requireTextsService(ctx, textsServiceKey<ContextTextsService>(CONTEXT_TEXTS_SERVICE_ID), "context-compaction");
+    if (!ctx.effect) throw new Error("Context text registration requires effect.");
+    for (const entry of TEXTS) ctx.effect(() => texts.register(entry));
+    const getText: import("@actspace/shared").ContextTextGetter = (id, variables) => texts.get(id, variables);
     const llm = requireService(ctx, LLM_SERVICE, "Compaction Service");
     const recorder = getService(ctx, LLM_AUXILIARY_REQUESTS_SERVICE);
     if (!recorder) throw new Error("Compaction requires llm.auxiliary-requests.");
@@ -42,7 +49,7 @@ export class CompactionService extends Service {
       if (found === undefined) throw new Error("Compaction requires an active LLM route; configure a model first.");
       return found;
     };
-    this.runtime = new CompactionPlugin(DEFAULT_COMPACTION_POLICY, new LlmCompactionSummarizer({ llm, recorder, routeId, model: config.model ?? "default" }));
+    this.runtime = new CompactionPlugin(DEFAULT_COMPACTION_POLICY, new LlmCompactionSummarizer({ llm, recorder, routeId, model: config.model ?? "default", getText }));
   }
 
   withTriggerRatio(triggerRatio: number | (() => number)): CompactionPlugin { return this.runtime.withTriggerRatio(triggerRatio); }

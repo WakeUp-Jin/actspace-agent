@@ -65,8 +65,8 @@ describe("default context text registry", () => {
     const second = texts.registerBundles([bundle("two")], { residentLimit: 20 });
     first();
     expect(texts.snapshot().bundles[0]!.files[0]!.text).toBe("two");
-    expect(texts.snapshot().resident).toEqual({ used: 0, limit: 20 });
-    expect(texts.get("system/test")).toBe("default");
+    expect(texts.snapshot().resident).toEqual({ used: 3, limit: 20 });
+    expect(texts.get("system/test")).toBe("default\n\ntwo");
     second();
     expect(texts.snapshot().bundles).toEqual([]);
   });
@@ -76,18 +76,21 @@ describe("default context text registry", () => {
     texts.register(registration("default"));
     texts.registerBundles([], { residentLimit: 100 });
     texts.subscribe(listener);
-    const before = texts.snapshot(), candidate = [bundle("candidate")];
+    const before = texts.snapshot(), candidate = [{ ...bundle("candidate"), root: "/artifacts/candidate" }];
     const preview = texts.preview(candidate, { warnings: [{ code: "invalid-file", message: "draft warning" }] });
-    expect(preview.get("system/test")).toBe("default");
-    expect(preview.list()).toEqual(texts.list());
-    expect(preview.entry("system/test")).toEqual(texts.entry("system/test"));
-    expect(preview.snapshot()).toMatchObject({ bundles: candidate, resident: { used: 0, limit: 100 }, warnings: [{ message: "draft warning" }] });
+    expect(preview.get("system/test")).toBe("default\n\ncandidate");
+    expect(preview.entry("system/test")!.appendedBy).toEqual(["test"]);
+    expect(preview.snapshot()).toMatchObject({ bundles: candidate, resident: { used: 9, limit: 100 }, warnings: [{ message: "draft warning" }] });
     expect(Object.keys(preview).sort()).toEqual(["entry", "get", "list", "snapshot"]);
     expect(texts.snapshot()).toBe(before);
     expect(listener).not.toHaveBeenCalled();
     texts.register(registration("new generation"));
-    expect(preview.get("system/test")).toBe("default");
+    expect(preview.get("system/test")).toBe("default\n\ncandidate");
     expect(Object.isFrozen(preview.snapshot().bundles[0]!.files[0])).toBe(true);
+    const withdraw = texts.registerBundles(candidate);
+    expect(texts.snapshot().bundles[0]!.root).toBe(preview.snapshot().bundles[0]!.root);
+    withdraw();
+    expect(texts.snapshot().bundles).toEqual([]);
   });
 
   it("rejects invalid ids and limits before changing state", () => {

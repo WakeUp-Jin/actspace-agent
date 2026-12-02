@@ -1,3 +1,4 @@
+import { ContextTextRegistry } from "../../../../context/context-texts/src/registry.js";
 import { ContextEngine, ContextSourceRegistry } from "@actspace/context-engine";
 import { describe, expect, it, vi } from "vitest";
 import { createCordisRoot, emitNotification } from "@actspace/cordis-adapter";
@@ -18,6 +19,7 @@ export function fakeHost(): SpeechHostPort {
 describe("English learning lifecycle and scoped prompt", () => {
   it("enables an idle Session without a live Run Agent", async () => {
     const root = await createCordisRoot();
+    root.context.provide?.("context.texts", new ContextTextRegistry());
     const extensions = new PromptExtensionRegistry();
     root.context.provide?.("actspace.host.prompt", { extensions });
     root.context.provide?.("agent.registry", { list: () => [] });
@@ -29,6 +31,7 @@ describe("English learning lifecycle and scoped prompt", () => {
   });
   it("rebinds to the reopened handle when its Session rewinds, from the new Journal end", async () => {
     const root = await createCordisRoot();
+    root.context.provide?.("context.texts", new ContextTextRegistry());
     const extensions = new PromptExtensionRegistry();
     root.context.provide?.("actspace.host.prompt", { extensions });
     let current = { header: { sessionId: "s", lineage: null }, journal: { lastSeq: 40, events: [] } };
@@ -47,6 +50,7 @@ describe("English learning lifecycle and scoped prompt", () => {
   });
   it("releases host subscriptions and playback with its owning Cordis effect", async () => {
     const root = await createCordisRoot();
+    root.context.provide?.("context.texts", new ContextTextRegistry());
     const host = fakeHost();
     const unsubscribe = vi.fn();
     host.subscribeSettings = () => unsubscribe;
@@ -71,6 +75,7 @@ describe("English learning lifecycle and scoped prompt", () => {
 
   it("only injects target main requests, excludes child and sibling, and releases bindings", async () => {
     const root = await createCordisRoot();
+    root.context.provide?.("context.texts", new ContextTextRegistry());
     const extensions = new PromptExtensionRegistry();
     root.context.provide?.("actspace.host.prompt", { workspaceRoot: "/fixture", extensions });
     const service = new EnglishLearningService(root.context, fakeHost());

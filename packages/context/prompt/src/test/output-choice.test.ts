@@ -19,7 +19,7 @@ describe("output-choice guidance", () => {
   });
 
   it("tells Chat mode that mermaid fences render without a present tool", async () => {
-    const identity = createCoreContributors({ ...base, profile: "chat" } as Parameters<typeof createCoreContributors>[0]).find(item => item.id === "core/identity");
+    const identity = createCoreContributors({ ...base, profile: "chat" } as Parameters<typeof createCoreContributors>[0]).find(item => item.id === "chat/identity");
     const value = (await identity!.resolve({} as never)).value as string;
     expect(value).toContain("```mermaid fences");
     expect(value).not.toContain("present");

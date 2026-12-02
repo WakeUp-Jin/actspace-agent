@@ -25,7 +25,7 @@ export async function contribute(options: SourceOptions, context: Context, owner
   const sections = []; const modelFacts: RuntimeJsonValue[] = []; const modelFactSources: { id: string; owner: string }[] = [];
   for (const item of contributors) {
     const result = await item.resolve(input);
-    if (item.kind === "prompt-section") sections.push({ id: item.id, owner, order: ["core", "profile", "host", "agent", "plugin"].indexOf(item.layer) * 1000 + item.order, content: result.value, ...(result.provenance ? { provenance: result.provenance } : {}) });
+    if (item.kind === "prompt-section") sections.push({ id: item.id, owner, order: ["core", "profile", "host", "agent", "plugin"].indexOf(item.layer) * 1000 + item.order, content: result.value, ...(result.entry ? { entry: result.entry } : {}), ...(result.provenance ? { provenance: result.provenance } : {}) });
     if (item.kind === "model-fact") { modelFacts.push(result.value); modelFactSources.push({ id: item.id, owner }); }
   }
   write({ system: { sections, modelFacts, modelFactSources } });

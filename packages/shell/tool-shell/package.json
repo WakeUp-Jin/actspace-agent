@@ -43,6 +43,7 @@
     "@actspace/sandbox-seatbelt": "workspace:*",
     "@types/node": "catalog:",
     "typescript": "catalog:",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "@actspace/context-texts": "workspace:*"
   }
 }

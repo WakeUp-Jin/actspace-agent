@@ -56,6 +56,7 @@ function behavior(row: Row): PluginBehaviorDescriptor {
   };
 }
 const ROWS: Row[] = [
+  { id: "context-files", provides: [], injects: [] },
   { id: "tools-runtime", provides: ["tools.runtime"], injects: [] },
   { id: "filesystem-read", provides: ["tools.filesystem-read"], injects: ["tools.runtime"] },
 ];

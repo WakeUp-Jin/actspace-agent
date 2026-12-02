@@ -150,6 +150,22 @@ export function resolveComposition(input: ResolveCompositionInput): ResolveCompo
     for (const [index, op] of bundle.patch.entries()) apply(op, `${name}#${index + 1}`, `bundles/${name}/patch.yml`, name);
   }
   for (const [index, op] of input.profile.overrides.entries()) apply(op, `profile#${index + 1}`, "harness.yml", undefined);
+  const contextBundles = input.profile.bundles.flatMap(name => {
+    const bundle = input.bundles.get(name);
+    if (!bundle?.files.some(file => file.startsWith("context/"))) return [];
+    const artifact = artifacts.get(name) ?? input.artifacts?.get(name) ?? previewArtifact(name, bundle);
+    artifacts.set(name, artifact);
+    return [{ name, artifactId: artifact.artifactId }];
+  });
+  if (contextBundles.length > 0) {
+    if (!harnessIds.has("context-files")) unknownTarget("harness.yml", "context", "context-files");
+    else {
+      // Preserve the configured resident limit; bundle locations are always Host-owned.
+      const configured = [...harnessOps].reverse().find(op => op.kind === "replace-config" && op.target === "context-files");
+      const config = configured?.kind === "replace-config" && configured.config && typeof configured.config === "object" && !Array.isArray(configured.config) ? configured.config : {};
+      harnessOps.push({ id: "context-files#host", kind: "replace-config", target: "context-files", config: { ...config, bundles: contextBundles } });
+    }
+  }
   if (failures.length > 0) return { ok: false, failures };
   return {
     ok: true,
@@ -281,7 +297,7 @@ export function changedHostEntries(before: Patch, after: Patch): ChangedEntry[] 
 }
 
 /** Which parts of the repository a diff touches: bundle names (from `bundles/<name>/…`) and whether `harness.yml` changes how existing bundles layer. */
-export type TouchedParts = { bundles: ReadonlySet<string>; profile: boolean };
+export type TouchedParts = { bundles: ReadonlySet<string>; contextBundles?: ReadonlySet<string>; profile: boolean };
 
 /**
  * `harness.yml` counts as touched only when it changes more than the set of enabled bundles: the overrides differ, or
@@ -290,16 +306,18 @@ export type TouchedParts = { bundles: ReadonlySet<string>; profile: boolean };
  */
 export function touchedParts(changedPaths: readonly string[], profiles?: { before: HarnessProfile; after: HarnessProfile }): TouchedParts {
   const bundles = new Set<string>();
+  const contextBundles = new Set<string>();
   let profileFile = false;
   for (const path of changedPaths) {
     const name = /^bundles\/([^/]+)\//.exec(path)?.[1];
-    if (name) bundles.add(name);
+    if (name) { bundles.add(name); if (path.startsWith(`bundles/${name}/context/`)) contextBundles.add(name); }
     else if (path === "harness.yml") profileFile = true;
   }
-  if (!profileFile || !profiles) return { bundles, profile: profileFile };
+  if (!profileFile || !profiles) return { bundles, contextBundles, profile: profileFile };
   const kept = (names: readonly string[], other: readonly string[]) => names.filter((name) => other.includes(name));
+  for (const name of [...profiles.before.bundles, ...profiles.after.bundles]) if (profiles.before.bundles.includes(name) !== profiles.after.bundles.includes(name)) { bundles.add(name); contextBundles.add(name); }
   const reordered = canonical(kept(profiles.before.bundles, profiles.after.bundles)) !== canonical(kept(profiles.after.bundles, profiles.before.bundles));
-  return { bundles, profile: reordered || canonical(profiles.before.overrides) !== canonical(profiles.after.overrides) };
+  return { bundles, contextBundles, profile: reordered || canonical(profiles.before.overrides) !== canonical(profiles.after.overrides) };
 }
 
 /**
@@ -308,9 +326,10 @@ export function touchedParts(changedPaths: readonly string[], profiles?: { befor
  * bundles have no changed file, with `harness.yml` unchanged, is the same plugin: drop that false change. Added, removed
  * and config changes are structural and stay.
  */
-export function settleArtifactChanges(changes: readonly ChangedEntry[], custom: readonly CustomEntry[], touched: TouchedParts): ChangedEntry[] {
+export function settleArtifactChanges(changes: readonly ChangedEntry[], custom: readonly CustomEntry[], touched: TouchedParts, contextBundles: ReadonlySet<string> = new Set()): ChangedEntry[] {
   if (touched.profile) return [...changes];
   return changes.filter((change) => {
+    if (change.entryId === "context-files" && change.change === "config") return [...(touched.contextBundles ?? touched.bundles)].some(name => contextBundles.has(name));
     if (change.change !== "artifact") return true;
     const owners = custom.filter((item) => item.entryId === change.entryId && item.side === change.side);
     return owners.length === 0 || owners.some((item) => touched.bundles.has(item.bundle));

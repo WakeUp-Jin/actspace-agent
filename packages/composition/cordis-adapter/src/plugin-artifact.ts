@@ -32,6 +32,8 @@ export interface PublishPluginArtifact {
   readonly sharedModules?: readonly SharedArtifactModule[];
 }
 const manifestFile = "artifact.json";
+/** Bundle context and its preserved source are data, including executable Skill assets. */
+function isModule(path: string): boolean { return !path.startsWith("context/") && !path.startsWith("source/context/") && /\.(mjs|js)$/.test(path); }
 export function artifactHash(bytes: string | Uint8Array): string {
   return `sha256-${createHash("sha256").update(bytes).digest("hex")}`;
 }
@@ -130,8 +132,8 @@ export async function publishPluginArtifact(input: PublishPluginArtifact): Promi
     if (!entry.module.startsWith("./") || !/\.(mjs|js)$/.test(entry.module) || !files.has(entry.module.slice(2))) throw new Error(`Missing or unsupported ESM artifact entry: ${entry.module}`);
   }
   for (const [path, bytes] of files) {
-    if (/\.(mjs|js)$/.test(path)) files.set(path, Buffer.from(fixedModule(path, bytes.toString("utf8"), new Set(paths), sharedModules)));
-    else if (path.endsWith(".node")) throw new Error(`Native artifact dependency unsupported: ${path}`);
+    if (isModule(path)) files.set(path, Buffer.from(fixedModule(path, bytes.toString("utf8"), new Set(paths), sharedModules)));
+    else if (!path.startsWith("context/") && !path.startsWith("source/context/") && path.endsWith(".node")) throw new Error(`Native artifact dependency unsupported: ${path}`);
   }
   // Explicit module type prevents a relocated .js file from inheriting ambient package semantics.
   if (files.has("package.json")) {
@@ -180,7 +182,7 @@ async function verifyArtifact(reference: PluginArtifact, sharedContents: boolean
   for (const file of disk.files) {
     const bytes = await regularFile(reference.root, file.path);
     if (artifactHash(bytes) !== file.integrity) throw new Error(`Artifact integrity mismatch: ${file.path}`);
-    if (/\.(mjs|js)$/.test(file.path)) fixedModule(file.path, bytes.toString("utf8"), expected, disk.sharedModules);
+    if (isModule(file.path)) fixedModule(file.path, bytes.toString("utf8"), expected, disk.sharedModules);
   }
   return Object.freeze({ artifactId: reference.artifactId, root: reference.root, manifest: disk });
 }
@@ -207,7 +209,7 @@ export async function relocatePluginArtifact(source: PluginArtifact, target: { r
     for (const file of verified.manifest.files) {
       const bytes = await regularFile(verified.root, file.path);
       if (artifactHash(bytes) !== file.integrity) throw new Error(`Artifact integrity mismatch: ${file.path}`);
-      const content = /\.(mjs|js)$/.test(file.path) ? fixedModule(file.path, bytes.toString("utf8"), paths, verified.manifest.sharedModules, true) : bytes;
+      const content = isModule(file.path) ? fixedModule(file.path, bytes.toString("utf8"), paths, verified.manifest.sharedModules, true) : bytes;
       await mkdir(dirname(join(staging, file.path)), { recursive: true });
       await writeFile(join(staging, file.path), content);
     }

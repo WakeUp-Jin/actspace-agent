@@ -1,3 +1,6 @@
+import { requireService } from "@actspace/cordis-adapter";
+import type { ContextTextsService } from "@actspace/shared";
+import { sessionHistoryPrompt } from "./prompt.js";
 import { existsSync } from "node:fs";
 import { mkdir, open, rename, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -78,7 +81,22 @@ export class SessionTranscriptService {
 
   /** 清单写进本次运行目录，由调用者提供原始会话列表和上次运行时间。 */
   async writeInventory(path: string, sessions: readonly RuntimeSessionListItem[], updatedAfter?: string): Promise<void> {
-    await writeAtomic(path, sessionInventory(this.dataRoot, sessions, updatedAfter));
+    const models = new Map<string, string>();
+    const modelFromEvent = (prior: string, event: SessionEventEnvelopeV1): string => {
+      const data = event.data as Readonly<Record<string, unknown>>;
+      return event.type === "request/header" && typeof data.model === "string" ? data.model : prior;
+    };
+    // Explicit inventory export is a cold path; inspect one closed Session at a time.
+    for (const session of sessions) {
+      if (session.harnessEngineer) continue;
+      const live = getService(this.ctx, TRANSCRIPT_SESSIONS_VIEW)?.getOpen(session.sessionId);
+      if (live) models.set(session.sessionId, live.journal.project(Symbol.for("actspace.session-transcript.inventory-model"), () => "", modelFromEvent));
+      else {
+        const stored = await this.#storage().inspect(session.sessionId);
+        models.set(session.sessionId, stored.events.reduce(modelFromEvent, ""));
+      }
+    }
+    await writeAtomic(path, sessionInventory(this.dataRoot, sessions, updatedAfter, models));
   }
 
   hasPrompt(sessionId: string): boolean { return this.#prompts.has(sessionId); }
@@ -180,7 +198,7 @@ export class SessionTranscriptService {
       get: (context, write) => {
         // Chat mode has no file tools to read a transcript with.
         if (runtimeInfo(context).mode === "chat") return;
-        write({ system: { sections: [{ id: PROMPT_ID, owner: PLUGIN_ID, order: 4800, content: section }], modelFacts: [] } });
+        write({ system: { sections: [{ id: PROMPT_ID, owner: PLUGIN_ID, order: 4800, content: section, entry: { id: `system/${PROMPT_ID}`, variables: { root: this.root } } }], modelFacts: [] } });
       },
     }));
   }
@@ -267,6 +285,9 @@ async function readHeader(path: string): Promise<SessionHeaderV1 | undefined> {
 export function apply(ctx: CordisContext): void {
   const host = getService(ctx, TRANSCRIPT_HOST_VIEW);
   if (!host?.dataRoot) throw new Error("Session transcripts require actspace.host.session.dataRoot.");
+  const texts = requireService(ctx, serviceKey<ContextTextsService>("context.texts"), "Session prompt");
+  const removeText = texts.register({ id: `system/${PROMPT_ID}`, text: sessionHistoryPrompt("{{root}}"), variables: ["root"], resident: true, owner: { kind: "builtin", pluginId: PLUGIN_ID } });
+  ctx.effect?.(() => removeText, "session-prompt.text");
   const service = new SessionTranscriptService(ctx, host.dataRoot);
   provideService(ctx, SESSION_TRANSCRIPT_SERVICE, service);
   ctx.effect?.(() => () => service.dispose(), "session-transcript");

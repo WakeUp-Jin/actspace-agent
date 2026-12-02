@@ -4,12 +4,29 @@ import type { Patch, PatchOperation } from "@actspace/bundle";
 export function operationBundle(operation: Pick<PatchOperation, "id">): string | undefined {
   const at = operation.id.lastIndexOf("#");
   const owner = at > 0 ? operation.id.slice(0, at) : undefined;
-  return owner === "profile" ? undefined : owner;
+  return owner === "profile" || operation.id === "context-files#host" ? undefined : owner;
 }
 
-/** Entry ids a bundle's operations touch: the ids it inserts and the targets it replaces. */
+type ContextOperation = Omit<Extract<PatchOperation, { kind: "replace-config" }>, "config"> & {
+  config: { readonly bundles: readonly { readonly name: string; readonly artifactId: string }[] };
+};
+function isContextOperation(op: PatchOperation): op is ContextOperation {
+  if (op.kind !== "replace-config" || op.target !== "context-files" || !op.config || typeof op.config !== "object" || Array.isArray(op.config)) return false;
+  const bundles = (op.config as { bundles?: unknown }).bundles;
+  return Array.isArray(bundles) && bundles.every(row => row && typeof row === "object" && typeof row.name === "string" && typeof row.artifactId === "string");
+}
+
+export function contextBundleNames(patch: Patch): string[] {
+  return patch.operations.flatMap(op => isContextOperation(op)
+    ? op.config.bundles.flatMap(row => row && typeof row === "object" && "name" in row && typeof row.name === "string" ? [row.name] : []) : []);
+}
+
+export function patchUsesBundle(patch: Patch, bundle: string): boolean {
+  return patch.operations.some(op => operationBundle(op) === bundle) || contextBundleNames(patch).includes(bundle);
+}
+
 export function bundleEntryIds(patch: Patch, bundle: string): string[] {
-  return patch.operations.filter((op) => operationBundle(op) === bundle).map((op) => (op.kind === "insert" ? op.entry.entryId : op.target));
+  return [...patch.operations.filter((op) => operationBundle(op) === bundle).map((op) => (op.kind === "insert" ? op.entry.entryId : op.target)), ...(contextBundleNames(patch).includes(bundle) ? ["context-files"] : [])];
 }
 
 export type BundleRemoval = {
@@ -35,7 +52,8 @@ export function withoutBundle(patch: Patch, bundle: string): BundleRemoval {
         if (owner !== undefined) return !removed.has(owner);
         return !referencesEntry(op, inserted);
       });
-      return { patch: { ...patch, operations }, dependents };
+      return { patch: { ...patch, operations: operations.map(op => isContextOperation(op)
+        ? { ...op, config: { ...op.config, bundles: op.config.bundles.filter(row => !(row && typeof row === "object" && "name" in row && removed.has(String(row.name)))) } } : op) }, dependents };
     }
     removed.add(operationBundle(next)!);
     dependents.push(operationBundle(next)!);
@@ -83,6 +101,7 @@ export function remapArtifacts(patch: Patch, ids: ReadonlyMap<string, string>): 
     operations: patch.operations.map((op) => {
       if (op.kind === "replace") return { ...op, artifactId: ids.get(op.artifactId) ?? op.artifactId };
       if (op.kind === "insert" && op.entry.artifactId) return { ...op, entry: { ...op.entry, artifactId: ids.get(op.entry.artifactId) ?? op.entry.artifactId } };
+      if (isContextOperation(op)) return { ...op, config: { ...op.config, bundles: op.config.bundles.map(row => row && typeof row === "object" && "artifactId" in row && typeof row.artifactId === "string" ? { ...row, artifactId: ids.get(row.artifactId) ?? row.artifactId } : row) } };
       return op;
     }),
   };

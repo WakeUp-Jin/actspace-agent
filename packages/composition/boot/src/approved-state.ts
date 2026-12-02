@@ -39,7 +39,8 @@ export type RestartNotice = {
   /** `evaluation-worse`：被动修改评估变差，退回 Harness 工程师的会话（V2-02 §4）；运行时写进会话以后还要唤醒它。 */
   status: "applied" | "apply-failed" | "restart-failed" | "merge-failed" | "evaluation-worse";
   /** What the model reads, one short paragraph. */
-  text: string;
+  text?: string;
+  template?: { id: string; variables: import("@actspace/shared").ContextTextVariables };
 };
 
 /** Which level the launcher used for this startup. Order of fallback: pending → approved → last-good → builtin. */
@@ -117,7 +118,7 @@ function isApprovedState(value: unknown): value is ApprovedState {
   if (state.pending !== undefined && typeof state.pending.edit !== "string") return false;
   if (state.trying !== undefined && (typeof state.trying?.commit !== "string" || typeof state.trying.startedAt !== "string")) return false;
   if (state.crashed !== undefined && (!Array.isArray(state.crashed) || state.crashed.some((commit) => typeof commit !== "string"))) return false;
-  if (state.notices !== undefined && (!Array.isArray(state.notices) || state.notices.some((notice) => typeof notice?.edit !== "string" || typeof notice.sessionId !== "string" || typeof notice.text !== "string"))) return false;
+  if (state.notices !== undefined && (!Array.isArray(state.notices) || state.notices.some((notice) => typeof notice?.edit !== "string" || typeof notice.sessionId !== "string" || (notice.template !== undefined ? !isNoticeTemplate(notice.template) : typeof notice.text !== "string")))) return false;
   return true;
 }
 
@@ -127,4 +128,11 @@ function isSelection(value: unknown): value is StartupSelection {
   return typeof selection.commit === "string" && typeof selection.hostDigest === "string"
     && selection.bundles !== null && typeof selection.bundles === "object" && !Array.isArray(selection.bundles)
     && Array.isArray(selection.hostEntries);
+}
+
+function isNoticeTemplate(value: unknown): value is NonNullable<RestartNotice["template"]> {
+  if (!value || typeof value !== "object") return false;
+  const template = value as Partial<NonNullable<RestartNotice["template"]>>;
+  return typeof template.id === "string" && template.id.length > 0 && !!template.variables && typeof template.variables === "object" && !Array.isArray(template.variables)
+    && Object.values(template.variables).every(item => typeof item === "string" || typeof item === "boolean" || (typeof item === "number" && Number.isFinite(item)));
 }

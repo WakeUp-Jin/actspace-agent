@@ -59,3 +59,17 @@ it("scans workspace roots, then <dataRoot>/skills, ~/.agents/skills and ~/.claud
   });
   expect(ACTSPACE_HOME_SKILL_SOURCE).toBe("actspace-home");
 });
+
+it("retains shadowed global candidates and whole-file base digests", async () => {
+  const root = await mkdtemp(join(tmpdir(), "package-discovery-")); roots.push(root);
+  const work = join(root, "work"), data = join(root, "data");
+  const write = async (path: string, description: string) => { await mkdir(join(path, "review"), { recursive: true }); await writeFile(join(path, "review/SKILL.md"), `---\nname: review\ndescription: ${description}\nbase: 123456789abc\n---\nSame body`); };
+  await write(join(data, "skills"), "Global"); await write(join(work, ".agents/skills"), "Project");
+  const input = { workspaceRoot: work, dataRoot: data, officialRoot: false as const };
+  const catalog = await discoverSkills(input);
+  expect(catalog.get("review")!.description).toBe("Project");
+  expect(catalog.get("review")!.base).toBe("123456789abc");
+  expect(catalog.all()).toHaveLength(2);
+  expect(catalog.all()[0]!.contentDigest).toBe(catalog.all()[1]!.contentDigest);
+  expect(catalog.all()[0]!.fileDigest).not.toBe(catalog.all()[1]!.fileDigest);
+});

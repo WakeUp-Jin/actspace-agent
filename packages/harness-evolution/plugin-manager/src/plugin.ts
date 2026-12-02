@@ -1,6 +1,8 @@
-import { ACTSPACE_SERVICE_IDS, getService, serviceView, type CordisContext } from "@actspace/cordis-adapter";
+import { ACTSPACE_SERVICE_IDS, getService, requireService, serviceKey, serviceView, type CordisContext } from "@actspace/cordis-adapter";
 import type { DiscardResult, StartEditResult, SubmitResult } from "@actspace/harness-repo";
 import { HOST_READABLE_FILES_SERVICE, HOST_WRITABLE_ROOTS_SERVICE, TOOL_RUNTIME_SERVICE, type ToolExecutionContext, type ToolRuntimeContract } from "@actspace/tool-runtime";
+import { registerPluginEditTexts } from "./texts.js";
+import type { ContextTextsService, ContextTextGetter } from "@actspace/shared";
 import type { InspectInput, InspectResult } from "./inspect-types.js";
 import type { PluginEditRootsSnapshot } from "./roots.js";
 import {
@@ -30,8 +32,10 @@ const INPUT_ERRORS = new Set(["ToolInputError", "EditInputError", "InspectInputE
 
 /** A per-generation entry: registers the four tools and keeps this generation's file access in step with the Host's roots. */
 export function apply(ctx: CordisContext): void {
+  const texts = requireService(ctx, serviceKey<ContextTextsService>("context.texts"), "plugin-manager");
+  const stopTexts = registerPluginEditTexts(texts);
   const tools = getService(ctx, TOOL_RUNTIME_SERVICE);
-  if (!tools) throw new Error("插件编写需要 tools.runtime。");
+  if (!tools) { stopTexts(); throw new Error("插件编写需要 tools.runtime。"); }
   const host = getService(ctx, PLUGIN_EDITS_HOST_VIEW);
   const port = host?.pluginEdits;
 
@@ -46,7 +50,7 @@ export function apply(ctx: CordisContext): void {
           effects: name === "harness_inspect" ? [] : [{ capabilityId: "process", mode: "execute", resourceScope: "workspace" }],
           modes: ["agent"], concurrency: "exclusive", sensitiveArgumentPaths: [], resultSchemaVersion: 1,
         },
-        executor: { execute: (args, context) => run(name, port, args, context) },
+        executor: { execute: (args, context) => run(name, port, args, context, (id, variables) => texts.get(id, variables)) },
         // Nothing to ask here: start and discard only touch the edit's worktree; submit asks the user itself (one approval with the review).
         permission: { extractResources: () => [], evaluate: () => ({ kind: "allow" }) },
       }));
@@ -54,6 +58,7 @@ export function apply(ctx: CordisContext): void {
   } catch (error) {
     for (const handle of handles) { handle.beginDrain(); void handle.dispose(); }
     stopRoots();
+    stopTexts();
     throw error;
   }
   ctx.provide?.("tools.plugin-manager", { definitions: handles.map((handle) => handle.registration.definition) });
@@ -61,10 +66,11 @@ export function apply(ctx: CordisContext): void {
     for (const handle of handles) handle.beginDrain();
     await Promise.all(handles.map((handle) => handle.dispose()));
     stopRoots();
+    stopTexts();
   }, "tools.plugin-manager");
 }
 
-async function run(name: PluginEditToolName, port: PluginEditsPort | undefined, args: Readonly<Record<string, unknown>>, context: ToolExecutionContext) {
+async function run(name: PluginEditToolName, port: PluginEditsPort | undefined, args: Readonly<Record<string, unknown>>, context: ToolExecutionContext, getText?: ContextTextGetter) {
   if (!port) return failed("PLUGIN_EDITS_UNAVAILABLE", "这次运行没有插件编写：Host 没有提供 pluginEdits（例如固定 Harness 的评估运行）。");
   try {
     switch (name) {
@@ -74,16 +80,16 @@ async function run(name: PluginEditToolName, port: PluginEditsPort | undefined, 
       }
       case "plugin_edit_start": {
         const result = await port.start(parseStartInput(args), context);
-        return completed(result.existing ? `修改 ${result.record.name} 已存在` : `开始修改 ${result.record.name}`, formatStart(result));
+        return completed(result.existing ? `修改 ${result.record.name} 已存在` : `开始修改 ${result.record.name}`, formatStart(result, getText));
       }
       case "plugin_edit_submit": {
         const input = parseSubmitInput(args);
         const result = await port.submit(input, context);
-        return completed(`提交结果：${result.application}`, formatSubmit(input.name, result));
+        return completed(`提交结果：${result.application}`, formatSubmit(input.name, result, getText));
       }
       case "plugin_edit_discard": {
         const input = parseDiscardInput(args);
-        return completed(`放弃修改 ${input.name}`, formatDiscard(input.name, await port.discard(input, context)));
+        return completed(`放弃修改 ${input.name}`, formatDiscard(input.name, await port.discard(input, context), getText));
       }
     }
   } catch (error) {

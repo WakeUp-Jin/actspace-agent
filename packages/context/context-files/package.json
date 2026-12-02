@@ -33,7 +33,9 @@
   },
   "dependencies": {
     "@actspace/cordis-adapter": "workspace:*",
-    "@actspace/shared": "workspace:*"
+    "@actspace/shared": "workspace:*",
+    "@actspace/context-texts": "workspace:*",
+    "@actspace/skill": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "catalog:",

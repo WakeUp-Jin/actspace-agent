@@ -80,12 +80,12 @@ async function launch(t: Pick<Fixture, "dataRoot" | "workspace">): Promise<Fixtu
   return { ...t, launched, edits };
 }
 
-/** Drops what differs between two identical runs: ids, times, durations, sequence and Harness revision numbers, the Session id and per-Harness UUIDs in paths. */
+/** Drops what differs between two identical runs: ids, times, durations, sequence and Harness revision numbers and commit ids, the Session id and per-Harness UUIDs in paths. */
 function normalize(value: unknown, sessionId: string): unknown {
   if (typeof value === "string") return value.replaceAll(sessionId, "<session>").replace(/\b\d+ms\b/g, "<n>ms").replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, "<uuid>");
   if (Array.isArray(value)) return value.map(item => normalize(item, sessionId));
   if (value === null || typeof value !== "object") return value;
-  return Object.fromEntries(Object.entries(value).filter(([key]) => !/(^id$|Id$|At$|^at$|^timestamp$|^time$|Ms$|^seq$|Seq$|^digest$|Digest$|^revision$)/.test(key)).map(([key, item]) => [key, normalize(item, sessionId)]));
+  return Object.fromEntries(Object.entries(value).filter(([key]) => !/(^id$|Id$|At$|^at$|^timestamp$|^time$|Ms$|^seq$|Seq$|^digest$|Digest$|^revision$|^commit$)/.test(key)).map(([key, item]) => [key, normalize(item, sessionId)]));
 }
 
 let turns = 0;

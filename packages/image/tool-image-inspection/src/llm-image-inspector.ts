@@ -1,3 +1,4 @@
+import { resolveText } from "./texts.js";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { EMPTY_LLM_USAGE, isLlmRuntimeError, normalizeRetryPolicy, retryDelay, type AuxiliaryRequestRecorder, type LlmFailure, type LlmRetryPolicy, type LlmServiceContract, type LlmUsage } from "@actspace/llm-service";
@@ -15,6 +16,7 @@ export type ImageInspectorInput = {
 };
 export type ImageInspector = (input: ImageInspectorInput) => Promise<string>;
 export type LlmImageInspectorOptions = {
+  readonly getText?: import("@actspace/shared").ContextTextGetter;
   readonly llm: LlmServiceContract;
   readonly recorder: AuxiliaryRequestRecorder;
   readonly routeId: string;
@@ -33,7 +35,7 @@ export function createLlmImageInspector(options: LlmImageInspectorOptions): Imag
         ...(options.credentialRef === undefined ? {} : { credentialRef: options.credentialRef }),
         signal: input.signal,
         messages: [
-          { role: "system", content: "Inspect the supplied image. Answer only the user's specific visual question. Report uncertainty and never invent unreadable text." },
+          { role: "system", content: resolveText("prompt/image-inspection/system", {}, options.getText) },
           { role: "user", content: [{ type: "text", text: input.question }, { type: "image", artifactId: input.artifactId, mimeType: input.mediaType }] },
         ],
         tools: [], options: { maxTokens: 12_000, reasoning: true },

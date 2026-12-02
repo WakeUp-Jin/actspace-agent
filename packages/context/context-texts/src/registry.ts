@@ -1,9 +1,9 @@
 import {
   DEFAULT_CONTEXT_RESIDENT_LIMIT, type ContextTextBundle, type ContextTextEntryDetail, type ContextTextRegistration,
-  type ContextTextsOptions, type ContextTextsService, type ContextTextsView,
+  type ContextTextsOptions, type ContextTextsService, type ContextTextsView, type ContextTextContribution, type ContextTextWarning,
 } from "./types.js";
 import { contextTextDigest, isContextTextId } from "./files.js";
-import { renderContextTemplate } from "./templates.js";
+import { checkContextTemplateVariables, renderContextTemplate } from "./templates.js";
 
 type Batch = { readonly bundles: readonly ContextTextBundle[]; readonly options: ContextTextsOptions };
 
@@ -69,16 +69,73 @@ export class ContextTextRegistry implements ContextTextsService {
   }
 }
 
-/** Both live state and previews use this builder. Bundle merging is implemented by B. */
+/** The same cold-path builder serves live state and submit previews. */
 function defaultView(defaults: readonly ContextTextRegistration[], bundles: readonly ContextTextBundle[], options: ContextTextsOptions, version: number): ContextTextsView {
+  const ordered = [...bundles].sort((a, b) => a.order - b.order);
+  const registrations = new Map(defaults.map(entry => [entry.id, entry]));
+  const contributions = new Map<string, ContextTextContribution[]>();
+  const warnings: ContextTextWarning[] = [...(options.warnings ?? [])];
+  const add = (id: string, contribution: ContextTextContribution, skillDescription?: string) => {
+    let entry = registrations.get(id);
+    const ownSystem = id === `system/bundle/${contribution.bundle}`;
+    const skill = skillDescription !== undefined;
+    if (!entry && skill && contribution.base !== undefined) {
+      warnings.push({ code: "missing-entry", message: `Skill target ${id} is absent; replacement skipped.`, entryId: id, bundle: contribution.bundle, path: contribution.path });
+      return;
+    }
+    if (!entry && (ownSystem || skill)) {
+      entry = { id, text: "", variables: [], resident: true, owner: { kind: "builtin", pluginId: contribution.bundle }, ...(skill ? { residentText: "" } : {}) };
+      registrations.set(id, entry);
+    }
+    const warn = (code: ContextTextWarning["code"], message: string) => warnings.push({ code, message, entryId: id, bundle: contribution.bundle, path: contribution.path });
+    if (!entry) { warn("missing-entry", `Context target ${id} does not exist; file skipped.`); return; }
+    let active = true;
+    const replace = contribution.mode === "replace" || contribution.mode === "skill-replace";
+    const previous = contributions.get(id) ?? [];
+    if (ownSystem && contribution.mode !== "append") { warn("invalid-file", "Bundle system text only supports append."); active = false; }
+    if (replace && previous.some(item => item.active && (item.mode === "replace" || item.mode === "skill-replace" || item.mode === "skill-add"))) {
+      warn("replace-conflict", `Context target ${id} is already replaced by ${previous.find(item => item.active && item.mode !== "append")!.bundle}.`); active = false;
+    }
+    if (replace && entry.owner.kind === "user-file" && (!entry.owner.exists || contribution.base !== contextTextDigest(entry.text))) {
+      warn("user-content-changed", `User content for ${id} changed or is absent; replacement disabled.`); active = false;
+    } else if (replace && contribution.base !== contextTextDigest(entry.text)) warn("stale-base", `Replacement for ${id} is based on an older default text.`);
+    if (!skill) {
+      const check = checkContextTemplateVariables(contribution.text, entry.variables);
+      if (check.unknown.length) { warn("unknown-variable", `Unknown variables: ${check.unknown.join(", ")}. Available: ${entry.variables.join(", ")}.`); active = false; }
+      if (replace && check.missing.length) warn("missing-variable", `Replacement omits variables: ${check.missing.join(", ")}.`);
+      if (replace && id.startsWith("tool/") && !contribution.text.trim()) { warn("invalid-file", "Tool descriptions cannot be empty."); active = false; }
+    }
+    previous.push({ ...contribution, active });
+    contributions.set(id, previous);
+    if (skill && active) skillUsage.set(id, skillDescription!);
+  };
+  const skillUsage = new Map<string, string>();
+  for (const bundle of ordered) {
+    for (const file of bundle.files) add(file.entryId, { bundle: bundle.name, mode: file.mode, path: file.path, text: file.text, ...(file.base === undefined ? {} : { base: file.base }), active: true });
+    for (const skill of bundle.skills ?? []) add(skill.entryId, { bundle: bundle.name, mode: registrations.has(skill.entryId) ? "skill-replace" : "skill-add", path: skill.path, text: skill.text, ...(skill.base === undefined ? {} : { base: skill.base }), active: true }, skill.description);
+  }
   const details = new Map<string, ContextTextEntryDetail>();
-  for (const entry of [...defaults].sort((a, b) => a.id.localeCompare(b.id))) details.set(entry.id, immutable({
-    id: entry.id, owner: entry.owner, resident: entry.resident, defaultLength: entry.text.length, residentDelta: 0,
-    appendedBy: [], warnings: [], defaultText: entry.text, defaultDigest: contextTextDigest(entry.text), variables: entry.variables,
-    finalText: entry.text, contributions: [],
-  }));
+  let used = 0;
+  for (const entry of [...registrations.values()].sort((a, b) => a.id.localeCompare(b.id))) {
+    const items = contributions.get(entry.id) ?? [];
+    const replacement = items.find(item => item.active && item.mode !== "append");
+    const appends = items.filter(item => item.active && item.mode === "append");
+    const base = replacement?.text ?? entry.text;
+    const finalText = [base, ...appends.map(item => item.text)].filter(text => text.length > 0).join("\n\n");
+    const residentDelta = !entry.resident ? 0 : entry.id.startsWith("skills/") ? (skillUsage.get(entry.id)?.length ?? 0)
+      : (replacement ? replacement.text.length - entry.text.length : 0) + appends.reduce((sum, item) => sum + item.text.length, 0);
+    used += residentDelta;
+    details.set(entry.id, immutable({
+      id: entry.id, owner: entry.owner, resident: entry.resident, defaultLength: entry.text.length, residentDelta,
+      appendedBy: appends.map(item => item.bundle), ...(replacement ? { replacedBy: replacement.bundle } : {}),
+      warnings: warnings.filter(warning => warning.entryId === entry.id), defaultText: entry.text, defaultDigest: contextTextDigest(entry.text), variables: entry.variables,
+      finalText, contributions: items,
+    }));
+  }
+  const limit = options.residentLimit ?? DEFAULT_CONTEXT_RESIDENT_LIMIT;
+  if (used > limit) warnings.push({ code: "resident-limit", message: `Resident context uses ${used} characters; limit ${limit}.` });
   const entries = Object.freeze([...details.values()].map(({ defaultText: _default, defaultDigest: _digest, variables: _vars, finalText: _final, contributions: _contributions, ...summary }) => Object.freeze(summary)));
-  const snapshot = immutable({ version, entries, bundles, resident: { used: 0, limit: options.residentLimit ?? DEFAULT_CONTEXT_RESIDENT_LIMIT }, warnings: options.warnings ?? [] });
+  const snapshot = immutable({ version, entries, bundles, resident: { used, limit }, warnings });
   return Object.freeze<ContextTextsView>({
     get: (id, variables) => {
       const entry = details.get(id);

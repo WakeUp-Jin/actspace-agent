@@ -140,3 +140,16 @@ describe("harness_inspect", () => {
     expect(view.archived.map((item) => item.name)).toEqual(["dropped"]);
   }, 60_000);
 });
+
+it("context query groups entries, accepts prefixes, and returns defaults/digest/variables/final text for an exact id", async () => {
+  const t = await setup();
+  t.texts.register({ id: "tool/read_file/description", text: "Read {{limit}} lines", variables: ["limit"], resident: true, owner: { kind: "builtin", pluginId: "read" } });
+  t.texts.register({ id: "message/check", text: "check", variables: [], resident: false, owner: { kind: "builtin", pluginId: "check" } });
+  const all = as(await t.edits.inspect({ query: "context" }), "context");
+  expect(Object.keys(all.groups).sort()).toEqual(["message", "tool"]);
+  expect(all.resident).toEqual({ used: 0, limit: 8000 });
+  expect(Object.keys(as(await t.edits.inspect({ query: "context", entry: "tool/" }), "context").groups)).toEqual(["tool"]);
+  const exact = as(await t.edits.inspect({ query: "context", entry: "tool/read_file/description" }), "context");
+  expect(exact.entry).toMatchObject({ defaultText: "Read {{limit}} lines", finalText: "Read {{limit}} lines", variables: ["limit"], defaultDigest: expect.stringMatching(/^[a-f0-9]{12}$/) });
+  expect(as(await t.edits.inspect({}), "overview").context).toMatchObject({ resident: { limit: 8000 } });
+});

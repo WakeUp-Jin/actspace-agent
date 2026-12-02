@@ -7,8 +7,9 @@ import { HostReadableFiles, HostWritableRoots, type ToolExecutionContext, type T
 import type { SubmitResult } from "@actspace/harness-repo";
 import { apply, type PluginEditsPort } from "../plugin.js";
 import { PluginEditRoots } from "../roots.js";
+import { fakeContextTexts } from "./context-fixture.js";
 import { manifest } from "../manifest.js";
-import { formatSubmit, PLUGIN_EDIT_TOOL_NAMES } from "../tools.js";
+import { parseSubmitInput, formatSubmit, PLUGIN_EDIT_TOOL_NAMES } from "../tools.js";
 
 const dirs: string[] = [];
 afterEach(async () => { for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true }); });
@@ -47,7 +48,7 @@ function mount(port: PluginEditsPort | undefined): Mounted {
   const writable = new HostWritableRoots();
   const readable = new HostReadableFiles();
   const services: Record<string, unknown> = {
-    "tools.runtime": tools, "actspace.host.agent": port ? { pluginEdits: port } : {},
+    "context.texts": fakeContextTexts(), "tools.runtime": tools, "actspace.host.agent": port ? { pluginEdits: port } : {},
     "actspace.host-writable-roots": writable, "actspace.host-readable-files": readable,
   };
   let cleanup: () => Promise<void> = async () => {};
@@ -184,4 +185,9 @@ describe("submit result text", () => {
     const result: SubmitResult = { application: "rejected", nextStep: "retry", purpose: `  keep  spaces${" ".repeat(100_000)}\n \n  next  ` };
     expect(formatSubmit("edit", result)).toContain("目的：  keep  spaces next  ");
   });
+});
+
+it("rejects replay lists longer than three before reaching the Host", () => {
+  expect(() => parseSubmitInput({ name: "replay", summary: "x", replay: ["a", "b", "c", "d"] })).toThrow("最多 3 个");
+  expect(parseSubmitInput({ name: "replay", summary: "x", replay: ["a", "b", "c"] }).replay).toEqual(["a", "b", "c"]);
 });

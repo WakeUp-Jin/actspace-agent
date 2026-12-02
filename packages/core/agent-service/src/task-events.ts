@@ -70,7 +70,8 @@ export function validateSchedulingEvent(type: string, value: unknown): asserts v
       if (!record(value.harness)) invalid();
       text(value.harness.harnessId); text(value.harness.generationId);
       if (!Number.isSafeInteger(value.harness.revision) || (value.harness.revision as number) < 1) invalid();
-      if (Object.keys(value.harness).some(key => !["harnessId", "generationId", "revision"].includes(key))) invalid();
+      if (Object.keys(value.harness).some(key => !["harnessId", "generationId", "revision", "commit"].includes(key))) invalid();
+      if (value.harness.commit !== undefined) text(value.harness.commit);
       snapshotSessionJson(value.configuration);
       keys = ["runId", "taskId", "harness", "configuration"];
     } else if (op === "finish") {

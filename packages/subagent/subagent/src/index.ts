@@ -9,3 +9,4 @@ export * from "./messages.js";
 export * from "./preset.js";
 export * from "./tools.js";
 export * from "./types.js";
+export { TEXTS as SUBAGENT_TEXTS } from "./texts.js";

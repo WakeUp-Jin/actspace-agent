@@ -138,6 +138,17 @@ Codex 用交互式会话跑（`docs/ORCHESTRATION_GUIDE.md` 第 80 行的做法�
 - 2026-12-03 批 0：A 的范围按需扩大过三次，都由主会话当场批准：已有包的依赖声明和 `source-registry.mjs`、`conversion.ts` 只加可选参数、9 个 `plugin.ts` 只同步 inject 数组。批 0 由 A 自己跑了生成器（loader、契约矩阵、共享模块表、actspace-docs 参考页、锁文件）。
 - 2026-12-03：Codex 用 `tmp/codex.sh` 启动（绝对路径的 nvm codex，加 `--disable hooks`）。hc 启动的进程不继承当前 shell 的 PATH，会用到 homebrew 里坏掉的 codex；不加 `--disable hooks` 会停在 hooks 确认页面。
 
+- 2026-12-03 批 1：常驻上限的配置名沿用 A 契约里的 `residentLimit`，不用包文件里的 `alwaysOnLimit`。
+- 2026-12-03 批 1：同一次修改里新写的工具，它的 context 追加在提交时不计常驻额度（预览时这个条目还不存在），生效时由登记表计算，超额会出 `resident-limit` 提醒。没有为此扩展 `preview`。
+- 2026-12-03 批 1：段的来源记录写 `contextTexts: [{bundle, mode}]`，G 把它映射到上下文面板的 `modifiedBy`。设置页的 Skill 来源读取器（`fixed-renderer-skills.ts`）要加「包」来源行，归 G。
+- 2026-12-03 批 1：包 Skill 不用任何模块级状态。Harness 插件打包后是另一份模块副本，模块级的表 Host 读不到（`check:plugin-identity` 查出）。现在 Host 的 Skill 目录直接从 `context.texts` 快照的 `bundles[].skills` 和生效的贡献算出；`ContextTextBundle` 加可选的 `root`（包的绝对目录），用来找 Skill 正文和附件。
+- 2026-12-03 批 1：只在库里、不被 catalog 当插件加载的包（`agent-loop`、`subagent`、`background-tasks`），它们的文本由 Host 的 AgentRuntime effect 唯一登记。曾把 `agent-loop` 文本登记在只有 CLI 才执行的 `plugin.apply` 里，导致桌面端从没登记过；现在有启动测试逐条断言全部 77 个旁路条目、核心条目和工具条目都在。
+- 2026-12-03 批 1：轮中删除包时，本步结束的 reconcile 仍会处理冻结的旧工具定义。`apply-texts` 只覆盖仍有条目的工具和参数，已撤销的保留冻结时的原文；`get` 对未知 id 照旧报错，用来抓漏登记。
+- 2026-12-03 批 1：默认 Harness 打包加 `createRequire` banner，Harness 插件可以带 CommonJS 依赖（`yaml`）。内置插件声明的 `configValidator` 会一起打包并映射到产物里；`context-files` 是第一个用它的内置插件。
+- 2026-12-03 批 1：run 记录里的 `harness.commit` 来自进程内缓存（选代、应用、合并后更新），每个 run 不读仓库、不起 git 进程。
+- 2026-12-03 批 1：回放首条探针失败的原因是 v2 旧包和旧 selection 不配套（缺 stats-query），不是规则或 Skill。正式双版回放和真实判定已跑通（结论 same）；用本 worktree 新打的 CLI 包复验留到批 3。
+- 2026-12-03 批 1：给 F 的交接：submit 模板首行「修改名：{{name}}」审批卡要用，登记契约没有说明字段，F 要在工程师提示词和 actspace-docs 里写明这一行不能改。B、D、E 的新句子草稿在各自报告末尾。
+
 ## 收尾
 
 按 `docs/PLANS_GUIDE.md`「计划完成时」：确认今后要遵守的规则已写进 V3-01、V3-02、V3-03、上下文引擎设计和相关包的 README；写 history，没验证的写进「未验证与遗留」；删除本目录；去掉 `docs/exec-plans/README.md` 里的那一行。

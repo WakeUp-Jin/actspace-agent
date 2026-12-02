@@ -1,11 +1,13 @@
 import type { DiscardResult, EditFailure, StartEditResult, SubmitResult } from "@actspace/harness-repo";
 import { PLUGIN_EDIT_REVIEW_LIMITS, type PluginEditEvidence } from "@actspace/shared/runtime-v2";
+import { pluginEditText } from "./texts.js";
+import type { ContextTextGetter } from "@actspace/shared";
 import type { InspectInput, InspectQuery, InspectResult } from "./inspect-types.js";
 
 /** `plugin_edit_start` input as the tool receives it; the Host adds the calling Session. */
 export type PluginEditStartInput = { name: string; purpose: string; copy?: string[]; bundle?: string; revert?: string };
-/** `reason` and `evidence` are for a passive edit (a Harness engineer's run); the Host requires them there and ignores them for an active edit. */
-export type PluginEditSubmitInput = { name: string; summary: string; reason?: string; evidence?: PluginEditEvidence[] };
+/** `reason` and `evidence` are for a passive edit (a Harness engineer's run); the Host requires them there and also preserves them for an active edit. */
+export type PluginEditSubmitInput = { name: string; summary: string; reason?: string; evidence?: PluginEditEvidence[]; replay?: string[] };
 export type PluginEditDiscardInput = { name: string; reason: string };
 
 /** A tool argument the Host refuses before doing anything. Recognised by `name`. */
@@ -17,23 +19,24 @@ export const PLUGIN_EDIT_TOOL_NAMES = ["harness_inspect", "plugin_edit_start", "
 export type PluginEditToolName = (typeof PLUGIN_EDIT_TOOL_NAMES)[number];
 
 const NAME = { type: "string", pattern: "^[a-z0-9][a-z0-9-]{0,39}$", description: "修改名：小写字母、数字、连字符，最长 40 个字符。" } as const;
-const QUERIES: readonly InspectQuery[] = ["entries", "plugins", "runtime", "edits", "history"];
+const QUERIES: readonly InspectQuery[] = ["entries", "plugins", "runtime", "edits", "history", "context"];
 
 /** Definitions of the four tools (design V1-04 §1–5): description and input schema. */
 export const PLUGIN_EDIT_TOOLS: Record<PluginEditToolName, { description: string; inputSchema: Record<string, unknown> }> = {
   harness_inspect: {
-    description: "查询 Harness 现在运行成什么样。只读。不带参数返回概览；query: plugins 返回插件树（profile → 插件包 → 插件，带状态、依赖、生效时机），再带 plugin 返回某个插件的配置、清单和源码位置；runtime 返回路径、已批准的提交和这次启动的情况；entries 返回运行中的完整条目表；edits 返回进行中的修改和 harnessUsers（正在使用 Harness 的数量）；history 返回最近的提交和放弃的修改。改插件之前先读 actspace-docs skill。",
+    description: "查询 Harness 现在运行成什么样。只读。不带参数返回概览；query: plugins 返回插件树（profile → 插件包 → 插件，带状态、依赖、生效时机），再带 plugin 返回某个插件的配置、清单和源码位置；runtime 返回路径、已批准的提交和这次启动的情况；entries 返回运行中的完整条目表；edits 返回进行中的修改和 harnessUsers（正在使用 Harness 的数量）；history 返回最近的提交和放弃的修改；context 返回文本登记表、默认文本摘要和常驻用量，可带 entry 查询 id 或前缀。改插件之前先读 actspace-docs skill。",
     inputSchema: {
       type: "object",
       properties: {
         query: { type: "string", enum: [...QUERIES], description: "查询项。不填返回概览。" },
+        entry: { type: "string", description: "文本条目 id 或前缀，例如 tool/。只和 query: context 一起用。" },
         plugin: { type: "string", description: "插件 id（内置插件的条目 id，或者 插件包/插件文件夹）。只和 query: plugins 一起用。" },
       },
       additionalProperties: false,
     },
   },
   plugin_edit_start: {
-    description: "开始一次插件修改：Host 从 main 开一个 worktree，返回它的路径。之后在这个目录里写文件，再用 plugin_edit_submit 提交。只在用户要求新增、修改或删除插件时使用。同名的修改已经存在时返回它的现状。",
+    description: "开始一次插件修改：Host 从 main 开一个 worktree，返回它的路径。之后在这个目录里写文件，再用 plugin_edit_submit 提交。只在用户要求新增、修改或删除插件时使用。同名的修改已经存在时返回它的现状。只改文本时在 context/ 下写文件，不需要复制插件；patch.yml 留空。",
     inputSchema: {
       type: "object",
       properties: {
@@ -54,6 +57,7 @@ export const PLUGIN_EDIT_TOOLS: Record<PluginEditToolName, { description: string
       properties: {
         name: NAME,
         summary: { type: "string", minLength: 1, description: "一句话说明改了什么，写进提交信息。" },
+        replay: { type: "array", maxItems: 3, items: { type: "string", minLength: 1 }, description: "被动修改可选：用于回放的会话 id，最多 3 个。主动修改忽略。" },
         reason: { type: "string", minLength: 1, maxLength: PLUGIN_EDIT_REVIEW_LIMITS.reasonChars, description: "被动修改必填：一句话说明为什么要改这里，显示在待审核列表的标题下面。" },
         evidence: {
           type: "array", maxItems: PLUGIN_EDIT_REVIEW_LIMITS.evidenceItems,
@@ -88,9 +92,11 @@ type Args = Readonly<Record<string, unknown>>;
 export function parseInspectInput(args: Args): InspectInput {
   const query = optionalString(args, "query");
   const plugin = optionalString(args, "plugin");
+  const entry = optionalString(args, "entry");
+  if (entry !== undefined && query !== "context") throw new ToolInputError("entry 只能和 query: context 一起用。");
   if (query !== undefined && !QUERIES.includes(query as InspectQuery)) throw new ToolInputError(`query 只能是 ${QUERIES.join("、")}，或者不填。`);
   if (plugin !== undefined && query !== "plugins") throw new ToolInputError("plugin 只能和 query: \"plugins\" 一起用。");
-  return { ...(query !== undefined ? { query: query as InspectQuery } : {}), ...(plugin !== undefined ? { plugin } : {}) };
+  return { ...(query !== undefined ? { query: query as InspectQuery } : {}), ...(plugin !== undefined ? { plugin } : {}), ...(entry !== undefined ? { entry } : {}) };
 }
 
 export function parseStartInput(args: Args): PluginEditStartInput {
@@ -108,7 +114,9 @@ export function parseSubmitInput(args: Args): PluginEditSubmitInput {
   const reason = optionalString(args, "reason");
   if (reason !== undefined && reason.length > PLUGIN_EDIT_REVIEW_LIMITS.reasonChars) throw new ToolInputError(`reason 最长 ${PLUGIN_EDIT_REVIEW_LIMITS.reasonChars} 个字符。`);
   const evidence = parseEvidence(args.evidence);
-  return { name: editName(args), summary: requiredString(args, "summary"), ...(reason !== undefined ? { reason } : {}), ...(evidence ? { evidence } : {}) };
+  const replay = args.replay;
+  if (replay !== undefined && (!Array.isArray(replay) || replay.length > 3 || replay.some(id => typeof id !== "string" || !id.trim()))) throw new ToolInputError("replay 要写会话 id 的列表，最多 3 个。");
+  return { name: editName(args), summary: requiredString(args, "summary"), ...(reason !== undefined ? { reason } : {}), ...(evidence ? { evidence } : {}), ...(replay !== undefined ? { replay: replay as string[] } : {}) };
 }
 
 function parseEvidence(value: unknown): PluginEditEvidence[] | undefined {
@@ -152,7 +160,7 @@ function optionalString(args: Args, key: string): string | undefined {
 
 const STACK_LINES = 40;
 
-export function formatStart(result: StartEditResult): string {
+export function formatStart(result: StartEditResult, getText?: ContextTextGetter): string {
   const lines = [
     result.existing ? `修改 ${result.record.name} 已经存在，返回它的现状。` : `已开始修改 ${result.record.name}。`,
     `worktree：${result.record.worktree}`,
@@ -162,11 +170,11 @@ export function formatStart(result: StartEditResult): string {
   if (result.copied.length > 0) lines.push(`复制的文件：`, ...result.copied.map((file) => `  ${file}`));
   if (result.failure) lines.push("", "这个修改上次的失败：", ...formatFailures([result.failure]));
   lines.push("", `下一步：${result.nextStep}`);
-  return lines.join("\n");
+  return pluginEditText("start", { headline: lines[0]!, worktree: result.record.worktree, baseCommit: result.record.baseCommit, status: result.record.status, details: lines.slice(4, -2).length ? `\n${lines.slice(4, -2).join("\n")}` : "", nextStep: `${result.nextStep} 只改文本时在 context/ 下写文件，不需要复制插件；patch.yml 留空。` }, getText);
 }
 
 /** `修改名：` is what the approval card matches against the result notice's `taskId`. */
-export function formatSubmit(name: string, result: SubmitResult): string {
+export function formatSubmit(name: string, result: SubmitResult, getText?: ContextTextGetter): string {
   const lines = [`修改名：${name}`, `application: ${result.application}`];
   if (result.effective) lines.push(`effective: ${result.effective}`);
   if (result.purpose) lines.push(`目的：${result.purpose.replace(/\s+/g, (space) => space.includes("\n") ? " " : space)}`);
@@ -176,11 +184,11 @@ export function formatSubmit(name: string, result: SubmitResult): string {
   if (result.conflicts?.length) lines.push("冲突文件：", ...result.conflicts.map((file) => `  ${file}`));
   if (result.failures?.length) lines.push("", ...formatFailures(result.failures));
   lines.push("", `下一步：${result.nextStep}`);
-  return lines.join("\n");
+  return pluginEditText("submit", { name, application: result.application, details: lines.slice(2, -2).length ? `\n${lines.slice(2, -2).join("\n")}` : "", nextStep: result.nextStep }, getText);
 }
 
-export function formatDiscard(name: string, result: DiscardResult): string {
-  return [`已放弃修改 ${name}。`, `内容存在归档引用 ${result.archiveRef}（提交 ${result.commit}），harness_inspect 的 history 里能查到。`].join("\n");
+export function formatDiscard(name: string, result: DiscardResult, getText?: ContextTextGetter): string {
+  return pluginEditText("discard", { name, archiveRef: result.archiveRef, commit: result.commit }, getText);
 }
 
 /**

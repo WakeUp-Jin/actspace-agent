@@ -5,8 +5,8 @@ import type { CustomPluginManifest, EditFailure, EditStatus, EffectiveTiming, Ha
 // `harness_inspect`'s input and views. Types only: the plugin entry (`plugin.ts`, `tools.ts`) uses them, and a copy of
 // that entry must not pull in Host modules (`inspect.ts` builds the views from harness-repo).
 
-export type InspectQuery = "entries" | "plugins" | "runtime" | "edits" | "history";
-export type InspectInput = { query?: InspectQuery; plugin?: string };
+export type InspectQuery = "entries" | "plugins" | "runtime" | "edits" | "history" | "context";
+export type InspectInput = { query?: InspectQuery; plugin?: string; entry?: string };
 
 /** What only the Host knows about this run, for `harness_inspect`. */
 export type PluginEditsInspection = {
@@ -106,6 +106,8 @@ export type InspectOverview = {
   edits: { name: string; purpose: string; status: string }[];
   docs: string | null;
   next: string;
+  context?: { modified: number; resident: import("@actspace/shared").ContextResidentUsage };
 };
-export type InspectResult = { query: "entries"; entries: readonly import("@actspace/bundle").CompositionEntry[] } | InspectOverview | InspectPluginsView | InspectRuntimeView | InspectEditsView | InspectHistoryView;
+export type InspectContextView = { query: "context"; resident: import("@actspace/shared").ContextResidentUsage; warnings: readonly import("@actspace/shared").ContextTextWarning[]; groups: Readonly<Record<string, readonly import("@actspace/shared").ContextTextEntrySummary[]>>; entry?: import("@actspace/shared").ContextTextEntryDetail };
+export type InspectResult = InspectContextView | { query: "entries"; entries: readonly import("@actspace/bundle").CompositionEntry[] } | InspectOverview | InspectPluginsView | InspectRuntimeView | InspectEditsView | InspectHistoryView;
 

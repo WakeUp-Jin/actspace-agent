@@ -11,11 +11,12 @@ from harbor.models.agent.context import AgentContext
 
 
 class ActSpaceAgent(BaseInstalledAgent):
-    def __init__(self, *args, archive_root, artifact_root, selection_file, variant, **kwargs):
+    def __init__(self, *args, archive_root, artifact_root, selection_file, variant, user_context_root=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.archive_root = Path(archive_root)
         self.artifact_root = Path(artifact_root)
         self.selection_file = Path(selection_file)
+        self.user_context_root = Path(user_context_root) if user_context_root else None
 
     @staticmethod
     def name():
@@ -29,6 +30,8 @@ class ActSpaceAgent(BaseInstalledAgent):
         names = ["LLM_PROVIDER", "LLM_API", "LLM_PROXY_URL", "LLM_AUTH_SCHEME", "http_proxy", "https_proxy",
                  "all_proxy", f"{provider}_BASE_URL", f"{provider}_API_KEY"]
         env = {name: os.environ[name] for name in names if name in os.environ}
+        if self.user_context_root:
+            env["HOME"] = "/installed-agent/home"
         proxy = os.environ.get("ACTSPACE_CONTAINER_PROXY_URL")
         if proxy:
             env.update(http_proxy=proxy, https_proxy=proxy, all_proxy=proxy)
@@ -62,6 +65,9 @@ class ActSpaceAgent(BaseInstalledAgent):
         await environment.upload_file(self.archive_root / f"linux-{arch}" / "actspace-agent.tar.gz", "/installed-agent/agent.tar.gz")
         await environment.upload_dir(self.artifact_root, "/installed-agent/data/harness/artifacts")
         await environment.upload_file(self.selection_file, "/installed-agent/selection.json")
+        if self.user_context_root:
+            await environment.upload_dir(self.user_context_root / "data", "/installed-agent/data")
+            await environment.upload_dir(self.user_context_root / "home", "/installed-agent/home")
         await self.exec_as_root(
             environment,
             command="tar -xzf /installed-agent/agent.tar.gz -C /opt",

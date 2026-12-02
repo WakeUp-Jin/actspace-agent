@@ -1,3 +1,4 @@
+import { TEXTS } from "./texts.js";
 import type { ToolCallInput, ToolPreparedEnvironment } from "./prepared-execution.js";
 import type { ToolExecutorRegistration, ToolRegistrationHandle } from "./registry.js";
 import { ToolRegistry } from "./registry.js";
@@ -81,7 +82,9 @@ export class ToolRuntimeService extends Service implements ToolRuntimeContract {
 
   constructor(ctx: CordisServiceContext, config: { readonly maxParallel?: number; readonly texts?: ContextTextsService } = {}) {
     super(ctx, TOOL_RUNTIME_SERVICE.id);
-    this.runtime = new ToolRuntime({ ...config, texts: config.texts ?? requireService(ctx, serviceKey<ContextTextsService>(CONTEXT_TEXTS_SERVICE_ID), "Tool runtime"), requireAgentScope: true });
+    const texts = config.texts ?? requireService(ctx, serviceKey<ContextTextsService>(CONTEXT_TEXTS_SERVICE_ID), "Tool runtime");
+    for (const entry of TEXTS) ctx.effect(() => texts.register(entry));
+    this.runtime = new ToolRuntime({ ...config, texts, requireAgentScope: true });
     this.registry = this.runtime.registry;
     this.scheduler = this.runtime.scheduler;
   }

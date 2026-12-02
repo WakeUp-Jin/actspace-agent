@@ -1,3 +1,4 @@
+import { ContextTextRegistry } from "../../../context-texts/src/registry.js";
 import { describe, expect, it, vi } from "vitest";
 import { apply } from "../plugin.js";
 import type { ContextCompactionCoordinator } from "../compaction.js";
@@ -10,6 +11,7 @@ describe("context plugin lifecycle", () => {
 
   it("owns its engine factory through the Cordis lifecycle", async () => {
     const ctx = new CordisContextClass();
+    ctx.provide("context.texts", new ContextTextRegistry());
     await ctx.plugin({ apply: (inner) => apply(inner as never) });
     expect(ctx.get("context.engine")).toHaveProperty("create");
     await ctx.fiber.dispose();
@@ -18,6 +20,7 @@ describe("context plugin lifecycle", () => {
 
   it("publishes a read-only projection from the Harness registry", async () => {
     const ctx = new CordisContextClass();
+    ctx.provide("context.texts", new ContextTextRegistry());
     await ctx.plugin({ apply: (inner) => apply(inner as never) });
     const service = ctx.get("context.engine") as { create(options: { resolve: (request: ContextRequest) => unknown }): { getContext(request: ContextRequest): Promise<unknown> }; getProjection(sessionId: string, scope?: string): { identity: { sessionId: string } } | undefined };
     const engine = service.create({ resolve: input => ({ request: input, content: { system: { sections: [], modelFacts: [] }, conversation: { replaceGeneration: 0, entries: [] }, supplements: [], tools: [] }, status: { throughJournalSeq: 0, cycle: 0, paths: [], facts: [], plugins: {} } }) });
@@ -28,6 +31,7 @@ describe("context plugin lifecycle", () => {
 
   it("hydrates every engine with the disclosure registered on the coordinator", async () => {
     const ctx = new CordisContextClass();
+    ctx.provide("context.texts", new ContextTextRegistry());
     await ctx.plugin({ apply: (inner) => apply(inner as never) });
     const service = ctx.get("context.engine") as { compaction: ContextCompactionCoordinator; create(options: { resolve: (request: ContextRequest) => unknown; session?: unknown }): { getContext(request: ContextRequest): Promise<{ status: { cycle: number } }> } };
     const resolve = (input: ContextRequest) => ({ request: input, content: { system: { sections: [], modelFacts: [] }, conversation: { replaceGeneration: 0, entries: [] }, supplements: [], tools: [] }, status: { throughJournalSeq: 0, cycle: 0, paths: [], facts: [], plugins: {} } });

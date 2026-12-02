@@ -1,3 +1,6 @@
+import { CONTEXT_TEXTS_SERVICE_ID, type ContextTextsService } from "@actspace/shared";
+import { requireService as requireTextsService, serviceKey as textsServiceKey } from "@actspace/cordis-adapter";
+import { TEXTS } from "./texts.js";
 import { describeContextContent } from "./content-manifest.js";
 import { ContextCompactionCoordinator } from "./compaction.js";
 import { ContextEngine, type ContextEngineOptions } from "./engine.js";
@@ -21,6 +24,9 @@ export type ContextEngineService = ContextProjectionService & {
 export const CONTEXT_ENGINE_SERVICE = bindServiceType<ContextEngineService>(ACTSPACE_SERVICE_DEFINITIONS.contextEngine);
 
 export function apply(ctx: CordisContext): void {
+  const texts = requireTextsService(ctx, textsServiceKey<ContextTextsService>(CONTEXT_TEXTS_SERVICE_ID), "context-engine");
+  if (!ctx.effect) throw new Error("Context text registration requires effect.");
+  for (const entry of TEXTS) ctx.effect(() => texts.register(entry));
   const instances = new ContextInstanceRegistry();
   const reducers = new ContextReducerRegistry();
   const compaction = new ContextCompactionCoordinator();

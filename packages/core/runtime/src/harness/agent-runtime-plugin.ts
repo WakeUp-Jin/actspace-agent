@@ -1,5 +1,5 @@
-import { CONTEXT_TEXTS_SERVICE } from "@actspace/context-texts/types";
-import { clearRestartNotices, refreshSelection } from "@actspace/plugin-manager";
+import { CONTEXT_TEXTS_SERVICE_ID, type ContextTextsService } from "@actspace/shared";
+import { clearRestartNotices, refreshSelection, registerPluginEditNoticeTexts, restartNoticeText } from "@actspace/plugin-manager";
 import { readApprovedState, type RestartNotice } from "@actspace/boot";
 import { actspaceDocsRoot } from "@actspace/official-skills";
 import { EvolutionApproval } from "./evolution-approval.js";
@@ -11,14 +11,15 @@ import { HARNESS_CONTROL_SERVICE, HarnessControl, loadArtifact, type SelectionDe
 import type { HarnessMountRequest } from "@actspace/boot";
 import { canonical } from "@actspace/composition";
 import { AGENT_REGISTRY_SERVICE, MainAgentInbox, type AgentRegistryContract } from "@actspace/agent";
-import { SubagentManager } from "@actspace/subagent";
+import { LOOP_TEXTS } from "@actspace/agent-loop";
+import { SubagentManager, SUBAGENT_TEXTS } from "@actspace/subagent";
 import { EMPTY_MODELS_HOST_PORT, HARNESS_EVALUATION_SERVICE_ID, homePath, type HarnessEvaluationService } from "@actspace/shared";
 import { projectPermissionMode } from "@actspace/session-projection";
 import { SESSION_TRANSCRIPT_SERVICE, transcriptPath } from "@actspace/session-transcript";
 import { PinnedHarnessError, type AgentRuntimeHostPort, type PinnedHarness } from "./agent-host-port.js";
 import { prepareDefaultHarnessArtifact, hostSharedModules, DEFAULT_HARNESS_SHARED_SERVICES, OPTIONAL_HOST_SHARED_SERVICES } from "./default-harness.js";
 import { AGENT_SERVICE, TaskLedger } from "@actspace/agent-service";
-import { BackgroundTaskRegistry } from "@actspace/background-tasks";
+import { BackgroundTaskRegistry, BACKGROUND_TASK_TEXTS } from "@actspace/background-tasks";
 import { ManagedRuns } from "./managed-runs.js";
 import { SANDBOX_SERVICE } from "@actspace/sandbox/types";
 import { AGENT_FACTORY_SERVICE, AGENT_RUNTIME_HOST_PORT, AGENT_RUNTIME_SERVICE, MODELS_HOST_PORT, SESSION_RUNTIME_HOST_PORT, SESSION_RUNTIME_SERVICE } from "../service-keys.js";
@@ -55,12 +56,17 @@ export class AgentRuntimeService {
     if (open === undefined) return Promise.reject(new Error("这次运行没有插件编写：Harness 固定在一个选择上，或者还没有初始化。"));
     return this.#pluginEdits ??= open().catch(error => { this.#pluginEdits = undefined; throw error; });
   }
+  #noticeText!: import("@actspace/shared").ContextTextGetter;
   readonly registry: AgentRegistryContract;
   constructor(ctx: CordisContext) {
     const host = requireService(ctx, AGENT_RUNTIME_HOST_PORT, CONSUMER);
     const sessions = requireService(ctx, SESSION_RUNTIME_SERVICE, CONSUMER);
     this.registry = requireService(ctx, AGENT_REGISTRY_SERVICE, CONSUMER);
-    const texts = requireService(ctx, CONTEXT_TEXTS_SERVICE, CONSUMER);
+    const texts = requireService(ctx, serviceKey<ContextTextsService>(CONTEXT_TEXTS_SERVICE_ID), CONSUMER);
+    this.#noticeText = (id, variables) => texts.get(id, variables);
+    if (!ctx.effect) throw new Error("Agent runtime requires effect.");
+    ctx.effect(() => registerPluginEditNoticeTexts(texts));
+    for (const entry of [...BACKGROUND_TASK_TEXTS, ...SUBAGENT_TEXTS, ...LOOP_TEXTS]) ctx.effect(() => texts.register(entry));
     this.backgroundTasks = new BackgroundTaskRegistry({ getText: (id, variables) => texts.get(id, variables), openSession: async id => sessions.getOpen(id) ?? await sessions.resume(id), wake: id => this.runs.service.wake(id), onError: error => host.onHarnessDiagnostic?.(error) });
     // Opening a main Session settles what an exit cut off: background Bash first, then subagent activations.
     const recover = { reconcile: async (session: import("@actspace/session-persistence").SessionHandle) => { await this.backgroundTasks.reconcile(session); await this.subagents.recoverLost(session); } };
@@ -74,6 +80,7 @@ export class AgentRuntimeService {
       sessions.addReleaseGate({ canRelease: id => this.runs.canRelease(id), release: id => this.runs.release(id) }),
     ];
     this.subagents = new SubagentManager({
+      getText: (id, variables) => texts.get(id, variables),
       store: sessions.store, manifestDigest: host.compositionDigest, plugins: host.plugins,
       openSession: async id => sessions.getOpen(id) ?? await sessions.resume(id),
       getOpenSession: id => sessions.getOpen(id),
@@ -94,7 +101,7 @@ export class AgentRuntimeService {
             await clearChildQueue(ledger);
             releaseLedger = this.runs.service.registerExternalLedger(ledger);
             const receipt = await ledger.submit(id, content);
-            await ledger.start(receipt.task.taskId, id, { harnessId: lease.harnessId, generationId: lease.generationId, revision: lease.revision }, { harnessExecutionDigest: lease.executionDigest, kind: "subagent" });
+            await ledger.start(receipt.task.taskId, id, { harnessId: lease.harnessId, generationId: lease.generationId, revision: lease.revision, ...(lease.commit ? { commit: lease.commit } : {}) }, { harnessExecutionDigest: lease.executionDigest, kind: "subagent" });
             runId = id;
             return { messageId: receipt.task.taskId };
           },
@@ -147,7 +154,7 @@ export class AgentRuntimeService {
           inspection: { appVersion: installation.version, customDisabled: host.launch?.customDisabled ?? false, docsRoot: actspaceDocsRoot },
           // A Session with the Harness engineer marker proposes passive edits; their evaluation runs on the `harness.evaluation` service.
           triggerOf: sessionId => { const marker = sessions.getOpen(sessionId)?.header.harnessEngineer; return marker ? { kind: "passive", runId: marker.runId } : undefined; },
-          contextTexts: () => requireService(ctx, CONTEXT_TEXTS_SERVICE, CONSUMER),
+          contextTexts: () => requireService(ctx, serviceKey<ContextTextsService>(CONTEXT_TEXTS_SERVICE_ID), CONSUMER),
           // An edit resumed after a restart can reach its evaluation before the evaluation plugin is mounted: wait for it during startup.
           evaluationService: async () => {
             for (;;) {
@@ -196,7 +203,7 @@ export class AgentRuntimeService {
         const session = target.sessions.getOpen(notice.sessionId) ?? await target.sessions.resume(notice.sessionId);
         // An evaluation that came out worse goes back to the Harness engineer's Session, and wakes it: the engineer reads the report and goes on.
         const evaluation = notice.status === "evaluation-worse";
-        await new MainAgentInbox(session).enqueue(notice.text, { taskId: notice.edit, kind: evaluation ? "evaluation" : "plugin-edit", title: `${evaluation ? "评估" : "插件修改"} ${notice.edit}`, status: notice.status });
+        await new MainAgentInbox(session).enqueue(restartNoticeText(notice, this.#noticeText), { taskId: notice.edit, kind: evaluation ? "evaluation" : "plugin-edit", title: `${evaluation ? "评估" : "插件修改"} ${notice.edit}`, status: notice.status });
         if (evaluation) this.runs.service.wake(notice.sessionId);
       } catch (error) {
         target.report(new Error(`Restart result of plugin edit ${notice.edit} could not be written into Session ${notice.sessionId}: ${error instanceof Error ? error.message : String(error)}`, { cause: error }));

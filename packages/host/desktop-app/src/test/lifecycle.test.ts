@@ -1,3 +1,4 @@
+import { ContextTextRegistry } from "@actspace/context-texts";
 import type { CordisContext } from "@actspace/cordis-adapter";
 import { describe, expect, it } from "vitest";
 import { manifest } from "../manifest.js";
@@ -15,6 +16,7 @@ describe("desktop app plugin", () => {
 it("mounts the title behavior before publishing the Desktop application and releases it with the plugin", async () => {
   const { CordisContextClass } = await import("@actspace/cordis-adapter");
   const ctx = new CordisContextClass();
+    ctx.provide("context.texts", new ContextTextRegistry());
     ctx.provide("llm.auxiliary-requests", { start: async () => ({ finish: async () => {} }) });
   ctx.provide("actspace.host.desktop", {});
   ctx.provide("session.runtime", { snapshot: () => ({ metadata: { title: null } }) });

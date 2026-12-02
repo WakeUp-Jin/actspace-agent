@@ -1,4 +1,4 @@
-import { HarnessGenerations, recordFallback, type HarnessCandidate, type HarnessLease, type HarnessMountRequest, type StartupSelection } from "@actspace/boot";
+import { HarnessGenerations, recordFallback, currentHarnessCommit, publishHarnessCommit, type HarnessCandidate, type HarnessLease, type HarnessMountRequest, type StartupSelection } from "@actspace/boot";
 import type { Patch } from "@actspace/bundle";
 import { homePath } from "@actspace/shared";
 import { serviceKey, type PluginArtifact } from "@actspace/cordis-adapter";
@@ -6,7 +6,7 @@ import { resolveHarnessPatch } from "@actspace/composition";
 import { HarnessControlError, type ApplyFailure, type ApplyResult, type HarnessControlOptions, type SelectionRecord, type StartupReport } from "./contracts.js";
 import { describeMount, loadArtifact, validateCandidate } from "./candidate.js";
 import { SelectionStore, selectionHash } from "./selection-store.js";
-import { bundleEntryIds, errorText, findCulprit, operationBundle, withoutBundle } from "./startup.js";
+import { bundleEntryIds, errorText, findCulprit, operationBundle, patchUsesBundle, contextBundleNames, withoutBundle } from "./startup.js";
 /** Host 给 harness-control 插件的选项；`context` 由插件自己补上。 */
 export const HARNESS_CONTROL_HOST_PORT = serviceKey<Omit<HarnessControlOptions, "context">>("actspace.host.harness-control");
 /** Host-owned coordinator. The raw generation manager never escapes this boundary. */
@@ -72,10 +72,10 @@ export class HarnessControl {
     };
     if (selection && patch) {
       for (const item of launch.skip ?? []) {
-        if (patch.operations.some(op => operationBundle(op) === item.bundle)) await skip(item.bundle, { message: item.message });
+        if (patchUsesBundle(patch, item.bundle)) await skip(item.bundle, { message: item.message });
       }
       for (const [bundle, artifactId] of Object.entries(selection.bundles)) {
-        if (!patch.operations.some(op => operationBundle(op) === bundle)) continue;
+        if (!patchUsesBundle(patch, bundle)) continue;
         try { loaded.set(bundle, await loadArtifact(this.options.artifactRoot, artifactId)); }
         catch (error) { await skip(bundle, error); }
       }
@@ -92,7 +92,7 @@ export class HarnessControl {
         break;
       } catch (error) {
         if (launch.level === "pending" || !current || current.operations.length === 0) throw error;
-        const remaining = [...loaded.keys()].filter(bundle => current.operations.some(op => operationBundle(op) === bundle));
+        const remaining = [...loaded.keys()].filter(bundle => patchUsesBundle(current, bundle));
         const culprit = findCulprit(error, remaining.map(bundle => ({ bundle, artifactId: loaded.get(bundle)!.artifactId, pluginId: loaded.get(bundle)!.manifest.plugin.pluginId, entryIds: bundleEntryIds(current, bundle) })));
         if (culprit === undefined) {
           builtinOnly = { message: errorMessage(error), ...(error instanceof Error && error.stack ? { stack: error.stack } : {}) };
@@ -101,6 +101,7 @@ export class HarnessControl {
         } else await skip(culprit, error);
       }
     }
+    publishHarnessCommit(this.options.dataRoot, selection?.commit ?? "builtin");
     this.#startup = { level: launch.level, ...(selection ? { commit: selection.commit } : {}), skipped, ...(builtinOnly ? { builtinOnly } : {}) };
     const latest = this.#store.latest("main");
     if (latest && latest.executionDigest === handle.executionDigest) {
@@ -115,7 +116,8 @@ export class HarnessControl {
   #withPatch(builtin: HarnessMountRequest, patch: Patch, custom: readonly PluginArtifact[]): HarnessMountRequest {
     const all = [...builtin.artifacts.values(), ...custom];
     const composition = resolveHarnessPatch(builtin.composition, patch, all);
-    const selected = all.filter(a => composition.entries.some(e => e.artifactId === a.artifactId));
+    const context = new Set(contextBundleNames(patch).map(name => `custom.${name}`));
+    const selected = all.filter(a => context.has(a.manifest.plugin.pluginId) || composition.entries.some(e => e.artifactId === a.artifactId));
     return { ...builtin, composition, artifacts: new Map(selected.map(a => [a.manifest.plugin.pluginId, a])) };
   }
   /**
@@ -145,6 +147,7 @@ export class HarnessControl {
         try { await this.#manager.replaceInPlace("main", record.revision, previousRequest!); } catch (cleanup) { this.#diagnostic(cleanup); }
         return { ok: false, failure: applyFailure("apply", error, artifacts, selection.harnessPatch) };
       }
+      publishHarnessCommit(this.options.dataRoot, selection.commit);
       this.#blocked.delete("main");
       // perf-allow: once per applied plugin edit (user-approved), the same copies commit() hands out.
       try { this.options.onSelection?.(structuredClone(record)); } catch (error) { this.#diagnostic(error); }
@@ -156,7 +159,7 @@ export class HarnessControl {
     let artifacts: PluginArtifact[] = [];
     try {
       const builtin = this.#bindHost(await this.options.builtin());
-      artifacts = await Promise.all(Object.entries(selection.bundles).filter(([bundle]) => selection.harnessPatch?.operations.some(op => operationBundle(op) === bundle)).map(([, id]) => loadArtifact(this.options.artifactRoot, id)));
+      artifacts = await Promise.all(Object.entries(selection.bundles).filter(([bundle]) => selection.harnessPatch && patchUsesBundle(selection.harnessPatch, bundle)).map(([, id]) => loadArtifact(this.options.artifactRoot, id)));
       const request = selection.harnessPatch && selection.harnessPatch.operations.length > 0 ? this.#withPatch(builtin, selection.harnessPatch, artifacts) : builtin;
       await validateCandidate(request, this.options.compatibility, this.options.sharedServices);
       return { ok: true, request, artifacts };
@@ -212,7 +215,8 @@ export class HarnessControl {
       if (blocked) throw new HarnessControlError("RECOVERY_BLOCKED", "Harness execution is blocked", { cause: blocked });
       await this.#store.assertOwned();
       signal?.throwIfAborted();
-      return this.#manager.acquire(harnessId, generationId);
+      const lease = this.#manager.acquire(harnessId, generationId);
+      return { ...lease, ...(currentHarnessCommit(this.options.dataRoot) ? { commit: currentHarnessCommit(this.options.dataRoot) } : {}) };
     });
     if (!signal) return pending;
     return new Promise<HarnessLease>((resolve, reject) => {

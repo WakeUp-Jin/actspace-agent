@@ -1,7 +1,7 @@
 import { officialSkillsRoot, OFFICIAL_SKILLS_VERSION } from "@actspace/official-skills";
 import { homePath } from "@actspace/shared";
 import { createHash } from "node:crypto";
-import { readdir, readFile, stat } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { SkillCatalog, type SkillRecord } from "./catalog.js";
 
@@ -32,13 +32,17 @@ export async function discoverSkills(input: string | SkillDiscoveryOptions, root
   }
   if (options.officialRoot !== false) scanRoots.push({ root: options.officialRoot ?? officialSkillsRoot, source: `actspace-official@${OFFICIAL_SKILLS_VERSION}` });
   for (const { root, source } of scanRoots) await scanRoot(root, source, catalog, 0, { files: 0 });
-  return new SkillCatalog(catalog.list().filter(skill => !options.disabled?.includes(skill.id) && !options.disabled?.includes(skill.name)));
+  const disabledIds = new Set(catalog.list().filter(skill => options.disabled?.includes(skill.id) || options.disabled?.includes(skill.name)).map(skill => skill.id));
+  return new SkillCatalog(catalog.all().filter(skill => !disabledIds.has(skill.id)));
 }
 
 async function scanRoot(root: string, source: string, catalog: SkillCatalog, depth: number, state: { files: number }): Promise<void> {
   if (depth > 6 || state.files >= 512) return;
   let entries;
-  try { entries = await readdir(root, { withFileTypes: true }); } catch { return; }
+  try { entries = await readdir(root, { withFileTypes: true }); } catch (error) {
+    if (error && typeof error === "object" && "code" in error && (error.code === "ENOENT" || error.code === "ENOTDIR")) return;
+    throw error;
+  }
   for (const entry of entries.sort((left, right) => left.name.localeCompare(right.name))) {
     const fullPath = join(root, entry.name);
     if (entry.isDirectory()) { await scanRoot(fullPath, source, catalog, depth + 1, state); continue; }
@@ -49,8 +53,11 @@ async function scanRoot(root: string, source: string, catalog: SkillCatalog, dep
   }
 }
 
-async function parseSkill(path: string, source: string): Promise<SkillRecord | null> {
-  const text = await readFile(path, "utf8");
+export async function parseSkill(path: string, source: string): Promise<SkillRecord | null> {
+  return parseSkillText(await readFile(path, "utf8"), path, source);
+}
+
+export function parseSkillText(text: string, path: string, source: string): SkillRecord | null {
   const match = text.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/);
   if (match === null) return null;
   const fields = new Map<string, string>();
@@ -63,8 +70,8 @@ async function parseSkill(path: string, source: string): Promise<SkillRecord | n
   const name = fields.get("name") ?? id;
   const description = fields.get("description") ?? "";
   if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(id) || description.length === 0 || description.length > 1024) return null;
-  await stat(path);
-  return Object.freeze({ id, name, description, path, source, contentDigest: createHash("sha256").update(match[2]).digest("hex") });
+
+  return Object.freeze({ id, name, description, path, source, contentDigest: createHash("sha256").update(match[2]).digest("hex"), fileText: text, fileDigest: createHash("sha256").update(text).digest("hex").slice(0, 12), ...(fields.has("base") ? { base: fields.get("base")! } : {}) });
 }
 
 function basenameSkill(path: string): string {

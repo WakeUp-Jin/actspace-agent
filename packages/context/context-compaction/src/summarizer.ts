@@ -1,4 +1,4 @@
-import { COMPACTION_SYSTEM, COMPACTION_TEMPLATE, PRIOR_SUMMARY_RULES } from "./prompts.js";
+import { resolveText } from "./texts.js";
 import type { RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import type { SessionSurfaceEntry } from "@actspace/session-journal";
 import { completeAuxiliaryText, type AuxiliaryRequestRecorder, type LlmServiceContract } from "@actspace/llm-service";
@@ -17,7 +17,7 @@ export class DeterministicCompactionSummarizer implements CompactionSummarizer {
 }
 
 export class LlmCompactionSummarizer implements CompactionSummarizer {
-  constructor(private readonly options: { readonly llm: LlmServiceContract; readonly recorder: AuxiliaryRequestRecorder; readonly routeId: string | (() => string); readonly model: string }) {}
+  constructor(private readonly options: { readonly llm: LlmServiceContract; readonly recorder: AuxiliaryRequestRecorder; readonly routeId: string | (() => string); readonly model: string; readonly getText?: import("@actspace/shared").ContextTextGetter }) {}
 
   async summarize(entries: readonly SessionSurfaceEntry[], context: { readonly sessionId: string; readonly turnId?: string; readonly summaryIds?: readonly string[]; readonly signal?: AbortSignal }): Promise<CompactionSummary> {
     const prior = entries.filter(entry => context.summaryIds?.includes(entry.node.messageId));
@@ -26,8 +26,8 @@ export class LlmCompactionSummarizer implements CompactionSummarizer {
       routeId: typeof this.options.routeId === "function" ? this.options.routeId() : this.options.routeId,
       model: this.options.model,
       messages: [
-        { role: "system", content: COMPACTION_SYSTEM },
-        { role: "user", content: `${prior.length ? `<prior-summary>\n${prior.map(entry => summaryText(entry.node.content)).join("\n")}\n</prior-summary>\n` : ""}<conversation>\n${conversation.map(entry => `${entry.node.kind}: ${summaryText(entry.node.content)}`).join("\n")}\n</conversation>\n${COMPACTION_TEMPLATE}${prior.length ? `\n${PRIOR_SUMMARY_RULES}` : ""}` },
+        { role: "system", content: resolveText("prompt/compaction/system", {}, this.options.getText) },
+        { role: "user", content: `${prior.length ? `<prior-summary>\n${prior.map(entry => summaryText(entry.node.content)).join("\n")}\n</prior-summary>\n` : ""}<conversation>\n${conversation.map(entry => `${entry.node.kind}: ${summaryText(entry.node.content)}`).join("\n")}\n</conversation>\n${resolveText("prompt/compaction/template", {}, this.options.getText)}${prior.length ? `\n${resolveText("prompt/compaction/prior-summary-rules", {}, this.options.getText)}` : ""}` },
       ],
       tools: [],
       sessionId: context.sessionId,

@@ -76,7 +76,7 @@ export function sessionsSource(deps: {
         `- 会话数：${sessions.length}`,
         `- 上次运行（${since ?? "没有上一次"}）之后有更新的新会话：${fresh}`,
         `- 这次运行前补生成了 ${generated.length} 份 transcript`,
-        `- 会话清单：\`${inventory}\`，每行一个 JSON：id、标题、时间、工作区、类型、轮数、transcriptPath、updatedSinceLastRun`,
+        `- 会话清单：\`${inventory}\`，每行一个 JSON：id、标题、时间、工作区、类型、轮数、model（使用的模型）、transcriptPath、updatedSinceLastRun`,
         "- Harness 工程师自己的会话不在清单里",
       ].join("\n");
     },
@@ -165,7 +165,7 @@ export function historySource(deps: { readonly edits: () => Promise<EditsHistory
       const lines = [`- 历史共 ${history.length} 条（已生效 ${count(history, "applied")}，已拒绝 ${count(history, "rejected")}，已放弃 ${count(history, "abandoned")}）`];
       if (history.length > 0) {
         lines.push("", `## 最近 ${Math.min(HISTORY_SHOWN, history.length)} 条（全部用 \`harness_inspect\` history 读）`);
-        for (const entry of history.slice(0, HISTORY_SHOWN)) lines.push(`- ${entry.at.slice(0, 10)} ${RESULT_LABEL[entry.result]}：${entry.title}${sourceNote(entry)}`);
+        for (const entry of history.slice(0, HISTORY_SHOWN)) lines.push(`- ${entry.at.slice(0, 10)} ${RESULT_LABEL[entry.result]}：${entry.title}${sourceNote(entry)}${historyFacts(entry)}`);
         lines.push("", "被拒绝的修改不要再提；被放弃的先想清楚为什么放弃。");
       }
       if (open.length > 0) {
@@ -189,3 +189,31 @@ function sourceNote(entry: EvolutionHistoryEntry): string {
 }
 function num(value: number | null): string { return value === null ? "无" : String(Math.round(value)); }
 function pct(value: number | null): string { return value === null ? "无" : `${(value * 100).toFixed(1)}%`; }
+
+const KIND_NAMES = { context: "上下文", "tool-plugin": "工具插件", "auxiliary-plugin": "辅助插件" } as const;
+function historyFacts(entry: EvolutionHistoryEntry): string {
+  const cut = (text: string) => text.replace(/\s+/g, " ").slice(0, 220);
+  return [entry.kinds?.length ? `种类：${entry.kinds.map(kind => KIND_NAMES[kind]).join("、")}` : "", entry.rationale ? `依据：${cut(entry.rationale)}` : "", entry.evaluation ? `评估：${cut(entry.evaluation)}` : ""].filter(Boolean).map(text => `；${text}`).join("");
+}
+
+/** All data comes from the same global registry the running Harness reads. */
+export function contextSource(deps: { readonly texts: () => import("@actspace/shared").ContextTextsService }): InputSource {
+  return {
+    id: "context", name: "上下文现状",
+    description: "常驻文本用量、已被包改过的文本条目，以及需要处理的覆盖提醒。",
+    access: "调用 harness_inspect，query: context；entry 可以填条目 id 或前缀，读取默认文本、摘要和最终文本。",
+    async overview() {
+      const snapshot = deps.texts().snapshot();
+      const lines = [`- 常驻用量：${snapshot.resident.used} / ${snapshot.resident.limit} 字符`];
+      const modified = snapshot.entries.filter(entry => entry.appendedBy.length || entry.replacedBy);
+      lines.push(`- 改过的文本条目：${modified.length}`);
+      for (const entry of modified) lines.push(`- ${entry.id}：${entry.replacedBy ? `覆盖 ${entry.replacedBy}` : ""}${entry.appendedBy.length ? `；追加 ${entry.appendedBy.join("、")}` : ""}；常驻变化 ${entry.residentDelta}`);
+      if (snapshot.bundles.length === 0) lines.push("- 没有启用的上下文文件包，当前使用默认文本。");
+      if (snapshot.warnings.length) {
+        lines.push("", "需要处理的提醒：");
+        for (const warning of snapshot.warnings) lines.push(`- ${warning.bundle ?? ""} ${warning.entryId ?? warning.path ?? ""}：${warning.message}`);
+      }
+      return lines.join("\n");
+    },
+  };
+}

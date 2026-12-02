@@ -88,12 +88,14 @@ export interface PrepareDefaultHarnessOptions {
 
 /** The Harness-side behavior row for one catalog entry; `module` is where the build put it inside its artifact. */
 function behaviorFor([name, provides, injects, optional = []]: DefaultHarnessEntry, module: string, options: PrepareDefaultHarnessOptions): PluginBehaviorDescriptor {
+  const declared = pluginCatalogEntry(name)?.manifest.behaviors[0];
   return {
     entryId: entryId(name), module, required: true, enabled: !options.disabledEntries?.includes(name),
-    config: entryConfig(pluginCatalogEntry(name)?.manifest.behaviors[0]?.config, options.entryConfig?.[name]),
+    config: entryConfig(declared?.config, options.entryConfig?.[name]),
     host: { required: [], optional: [] }, frontend: null,
     provides: provides.map(serviceId), injects: injects.map(serviceId), ...(optional.length ? { optionalInjects: optional.map(o => serviceId(o.id)) } : {}),
     contracts: {
+      ...(declared?.contracts?.configValidator ? { configValidator: module.replace(/\.js$/, "-validate.js") } : {}),
       services: { provides: provides.map(id => ({ id, version: 1 })), requires: [...injects.map(id => ({ id, version: 1 })), ...optional.map(o => ({ id: o.id, version: 1, optional: true, fallback: o.fallback }))] },
       events: { provides: name === "agent-factory" ? loopEvents : name === "tools-runtime" ? toolEvents : [], requires: [] },
     },

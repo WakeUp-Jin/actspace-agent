@@ -1,3 +1,4 @@
+import { ContextTextRegistry } from "@actspace/context-texts";
 import { EMPTY_LLM_USAGE } from "@actspace/llm-service";
 import { describe, it, expect } from "vitest";
 import { CordisContextClass } from "@actspace/cordis-adapter";
@@ -15,11 +16,16 @@ describe("auto reviewer", () => {
     ctx.provide("llm.auxiliary-requests", { start: async () => ({ finish: async () => {} }) });
     expect(() => apply(ctx)).toThrow("llm.service");
     ctx.provide?.("llm.service", {});
-    await ctx.plugin({ inject: ["llm.service"], apply: inner => apply(inner as never) });
+    expect(() => apply(ctx)).toThrow("context.texts");
+    const texts = new ContextTextRegistry();
+    ctx.provide("context.texts", texts);
+    await ctx.plugin({ inject: manifest.injects, apply: inner => apply(inner as never) });
+    expect(texts.entry("prompt/auto-review/policy")).toMatchObject({ resident: false, variables: [], owner: { kind: "builtin", pluginId: "actspace.auto-review" } });
     expect(ctx.get?.("approval.auto-review")).toHaveProperty("review");
     expect(manifest).toBeDefined();
     await ctx.fiber.dispose();
     expect(ctx.get("approval.auto-review")).toBeUndefined();
+    expect(texts.entry("prompt/auto-review/policy")).toBeUndefined();
   });
   it("retains original user revisions, excludes reasoning and ordinary tool bodies", () => {
     const events = [

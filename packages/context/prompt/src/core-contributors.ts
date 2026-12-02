@@ -39,14 +39,14 @@ const HOST_INSTRUCTION_OWNER = "@actspace/prompt";
 export function createCoreContributors(options: CoreContributorOptions): readonly PromptContributor[] {
   const chat = options.profile === "chat";
   const contributors: PromptContributor[] = [
-    contributor(options.scopeId, "core/identity", "core", 0, "prompt-section", chat ? chatIdentity() : coreIdentity()),
-    contributor(options.scopeId, "core/safety", "core", 10, "prompt-section", chat ? chatSafety() : coreSafety()),
+    contributor(options.scopeId, chat ? "chat/identity" : "core/identity", "core", 0, "prompt-section", chat ? chatIdentity() : coreIdentity()),
+    contributor(options.scopeId, chat ? "chat/safety" : "core/safety", "core", 10, "prompt-section", chat ? chatSafety() : coreSafety()),
     contributor(options.scopeId, "core/agent-descriptor", "profile", 0, "model-fact", { agent: options.agent }),
   ];
   if (!chat && options.deliverables) contributors.push(contributor(options.scopeId, "core/output-choice", "core", 20, "prompt-section", coreOutputChoice()));
   const scripting = options.scripting;
   if (!chat && scripting) {
-    contributors.push(contributor(options.scopeId, "core/scripting", "core", 30, "prompt-section", coreScripting(scripting.python !== undefined)));
+    contributors.push(contributor(options.scopeId, "core/scripting", "core", 30, "prompt-section", coreScripting(scripting.python !== undefined), { id: scripting.python ? "system/core/scripting-bundled" : "system/core/scripting", variables: { interpreter: scripting.python ? "actspace-python" : "python3" } }));
     contributors.push(Object.freeze({
       id: "host/scripting-facts", ownerPluginId: "@actspace/core", scopeId: options.scopeId, kind: "model-fact", layer: "host", order: 15, criticality: "required",
       resolve: (input) => ({ value: scriptingFacts(scripting, input.sessionId), provenance: { contributorId: "host/scripting-facts", ownerPluginId: "@actspace/core", layer: "host", order: 15 } }),
@@ -75,6 +75,7 @@ export function createCoreContributors(options: CoreContributorOptions): readonl
       criticality: "required",
       resolve: () => ({
         value: { title: instruction.title, content: instruction.content },
+        ...(isGlobalInstructionId(instruction.id) ? { entry: { id: `system/${instruction.id}` } } : {}),
         provenance: { contributorId: instruction.id, ownerPluginId: HOST_INSTRUCTION_OWNER, path: instruction.path, contentDigest: instruction.contentDigest },
       }),
     }));
@@ -86,7 +87,7 @@ export function createCoreContributors(options: CoreContributorOptions): readonl
   return Object.freeze(contributors);
 }
 
-function contributor(scopeId: string, id: string, layer: PromptContributor["layer"], order: number, kind: PromptContributor["kind"], value: RuntimeJsonValue): PromptContributor {
+function contributor(scopeId: string, id: string, layer: PromptContributor["layer"], order: number, kind: PromptContributor["kind"], value: RuntimeJsonValue, entry?: import("@actspace/context-engine").SystemSection["entry"]): PromptContributor {
   return Object.freeze({
     id,
     ownerPluginId: "@actspace/core",
@@ -95,7 +96,7 @@ function contributor(scopeId: string, id: string, layer: PromptContributor["laye
     layer,
     order,
     criticality: "required",
-    resolve: () => ({ value, provenance: { contributorId: id, ownerPluginId: "@actspace/core", layer, order } }),
+    resolve: () => ({ value, ...(entry ? { entry } : kind === "prompt-section" ? { entry: { id: `system/${id}` } } : {}), provenance: { contributorId: id, ownerPluginId: "@actspace/core", layer, order } }),
   });
 }
 
@@ -178,4 +179,16 @@ function chatSafety(): string {
     "- Do not claim network or image actions unless the corresponding tool result confirms them.",
     "- Do not expose credentials, private transport state, or hidden reasoning.",
   ].join("\n");
+}
+
+/** Register literal defaults once per prompt plugin generation; no prompt wording changes. */
+export function registerCoreTexts(texts: import("@actspace/shared").ContextTextsService): () => void {
+  const values: Array<[string, string, readonly string[]]> = [
+    ["core/identity", coreIdentity(), []], ["core/safety", coreSafety(), []], ["core/output-choice", coreOutputChoice(), []],
+    ["chat/identity", chatIdentity(), []], ["chat/safety", chatSafety(), []],
+    ["core/scripting", coreScripting(false).replaceAll("`python3", "`{{interpreter}}"), ["interpreter"]],
+    ["core/scripting-bundled", coreScripting(true).replaceAll("`actspace-python", "`{{interpreter}}"), ["interpreter"]],
+  ];
+  const removals = values.map(([id, text, variables]) => texts.register({ id: `system/${id}`, text, variables, resident: true, owner: { kind: "builtin", pluginId: "actspace.context-system" } }));
+  return () => { for (const remove of removals) remove(); };
 }

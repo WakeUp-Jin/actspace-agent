@@ -1,7 +1,7 @@
 import type { RuntimeJsonValue } from "./host-dto";
 export type TaskState = "pending" | "claimed" | "completed" | "failed" | "cancelled" | "interrupted";
 export type RunOutcome = "completed" | "failed" | "cancelled" | "interrupted";
-export type HarnessIdentity = { readonly harnessId: string; readonly generationId: string; readonly revision: number };
+export type HarnessIdentity = { readonly harnessId: string; readonly generationId: string; readonly revision: number; readonly commit?: string };
 export type TaskRecord = {
   readonly taskId: string;
   readonly submissionId: string;

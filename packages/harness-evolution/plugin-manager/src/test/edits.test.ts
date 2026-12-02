@@ -290,7 +290,7 @@ describe("restart edits", () => {
         edit: "host-read",
         sessionId: "session-1",
         status: "applied",
-        text: expect.stringContaining("已经生效"),
+        template: { id: "message/plugin-edit/applied", variables: { edit: "host-read", commit: main!.slice(0, 12) } },
       },
     ]);
     expect((await history(t.dataRoot, 1)).commits[0]!.fields).toMatchObject({
@@ -334,7 +334,7 @@ describe("restart edits", () => {
         edit: "host-read",
         sessionId: "session-1",
         status: "restart-failed",
-        text: expect.stringContaining("boom"),
+        template: expect.objectContaining({ id: "message/plugin-edit/load-failed", variables: expect.objectContaining({ message: expect.stringContaining("boom") }) }),
       }),
     ]);
     const record = await readEdit(t.dataRoot, "host-read");
@@ -364,7 +364,7 @@ describe("restart edits", () => {
     expect(state.pending).toBeUndefined();
     expect(state.approved?.commit).toBe(t.initial);
     expect(state.notices).toEqual([
-      expect.objectContaining({ status: "merge-failed", text: expect.stringContaining("合并进 main 失败") }),
+      expect.objectContaining({ status: "merge-failed", template: expect.objectContaining({ id: "message/plugin-edit/merge-failed" }) }),
     ]);
     expect(await readEdit(t.dataRoot, "host-read")).toMatchObject({
       status: "editing",

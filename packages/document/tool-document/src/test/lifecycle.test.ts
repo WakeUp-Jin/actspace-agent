@@ -1,3 +1,4 @@
+import { ContextTextRegistry } from "@actspace/context-texts";
 import { describe, expect, it, vi } from "vitest";
 import { ToolRuntime, type ToolExecutionContext } from "@actspace/tool-runtime";
 import { apply, DOCUMENT_GRANT_AUDIENCE, DOCUMENT_HOST_PORT_ID, registerTools, TOOL_DEFINITIONS, type HostPort, type ToolPorts } from "../plugin.js";
@@ -5,10 +6,11 @@ import { manifest } from "../manifest.js";
 
 type Provided = { available: boolean; registrations: readonly unknown[] };
 function fakeContext(runtime: ToolRuntime, host?: HostPort) {
+  const texts = new ContextTextRegistry();
   const provided = new Map<string, unknown>();
   let cleanup: (() => Promise<void>) | undefined;
   const ctx = {
-    get: (id: string) => id === "tools.runtime" ? runtime : id === DOCUMENT_HOST_PORT_ID ? host : undefined,
+    get: (id: string) => id === "context.texts" ? texts : id === "tools.runtime" ? runtime : id === DOCUMENT_HOST_PORT_ID ? host : undefined,
     provide: (id: string, value: unknown) => { provided.set(id, value); },
     effect: (factory: () => () => Promise<void>) => { cleanup = factory(); },
   };

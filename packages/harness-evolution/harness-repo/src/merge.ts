@@ -1,6 +1,10 @@
 import { existsSync } from "node:fs";
 import { editTrigger, type EditFailure, type EditRecord } from "./contracts.js";
-import { removeEdit } from "./edits.js";
+import { changeKinds } from "./context-review.js";
+import { readRepoAt } from "./read.js";
+import { reviewCommitFields } from "./review-fields.js";
+import type { EvolutionChangeKind } from "@actspace/shared";
+import { removeEdit, readReview } from "./edits.js";
 import { isGitCommandError, runGit } from "./git.js";
 import { harnessPaths, MAIN_BRANCH } from "./repo.js";
 
@@ -25,6 +29,8 @@ export type CommitFields = {
   /** e.g. 检查通过；加载成功；下一步生效. */
   verification: readonly string[];
   session: string;
+  rationale?: string;
+  evaluation?: string;
 };
 
 const FIELD_LABELS = [
@@ -53,7 +59,7 @@ export function formatCommitMessage(fields: CommitFields): string {
     const raw = fields[key];
     return typeof raw === "string" ? oneLine(raw) : raw.map(oneLine).join("；");
   };
-  const body = FIELD_LABELS.map(([key, label]) => `${label}: ${value(key)}`).join("\n");
+  const body = FIELD_LABELS.flatMap(([key, label]) => [`${label}: ${value(key)}`, ...(key === "changes" ? [["依据", fields.rationale], ["评估", fields.evaluation]].flatMap(([name, text]) => text ? [`${name}: ${oneLine(text)}`] : []) : [])]).join("\n");
   return `${fields.kind}(${oneLine(fields.bundle)}): ${oneLine(fields.summary)}\n\n${body}\n`;
 }
 
@@ -67,7 +73,7 @@ export function parseCommitMessage(message: string): CommitFields | undefined {
   if (end <= start) return undefined;
   const fields = new Map<string, string>();
   for (const line of rest) {
-    const match = /^(目的|触发|变更|验证|会话): ?(.*)$/.exec(line);
+    const match = /^(目的|触发|变更|依据|评估|验证|会话): ?(.*)$/.exec(line);
     if (match) fields.set(match[1]!, match[2]!);
   }
   if (FIELD_LABELS.some(([, label]) => !fields.has(label))) return undefined;
@@ -81,10 +87,12 @@ export function parseCommitMessage(message: string): CommitFields | undefined {
     changes: list("变更"),
     verification: list("验证"),
     session: fields.get("会话")!,
+    ...(fields.has("依据") ? { rationale: fields.get("依据")! } : {}),
+    ...(fields.has("评估") ? { evaluation: fields.get("评估")! } : {}),
   };
 }
 
-export type MergeInput = Pick<CommitFields, "kind" | "bundle" | "summary" | "changes" | "verification"> & { trigger?: CommitTrigger };
+export type MergeInput = Pick<CommitFields, "kind" | "bundle" | "summary" | "changes" | "verification" | "rationale" | "evaluation"> & { trigger?: CommitTrigger };
 
 export type MergeResult =
   /** One new commit on `main`; worktree, branch and record are gone. */
@@ -119,7 +127,9 @@ export async function mergeEdit(dataRoot: string, edit: Edit, input: MergeInput)
   }
   // 触发默认跟着修改记录走：被动修改记成 Harness 工程师，其余是用户要求。
   const trigger = input.trigger ?? (editTrigger(edit).kind === "passive" ? "Harness 工程师" : "用户要求");
-  const message = formatCommitMessage({ ...input, trigger, purpose: edit.purpose, session: edit.sessionId });
+  const saved = await readReview(dataRoot, edit.name);
+  const facts = reviewCommitFields(saved?.review, edit.purpose, editTrigger(edit).kind === "passive");
+  const message = formatCommitMessage({ ...input, ...facts, trigger, purpose: edit.purpose, session: edit.sessionId });
   await runGit(repo, ["commit", "-F", "-"], { input: message });
   const commit = (await runGit(repo, ["rev-parse", "HEAD"])).stdout.trim();
   await removeEditGit(repo, edit);
@@ -147,7 +157,9 @@ export async function discardEdit(dataRoot: string, edit: Edit, reason: string, 
   const { repo } = harnessPaths(dataRoot);
   if (existsSync(edit.worktree)) {
     await runGit(edit.worktree, ["add", "-A"]);
+    const facts = reviewCommitFields((await readReview(dataRoot, edit.name))?.review, edit.purpose, editTrigger(edit).kind === "passive");
     const extra = [
+      `依据: ${oneLine(facts.rationale)}`, `评估: ${oneLine(facts.evaluation)}`,
       ...(editTrigger(edit).kind === "passive" ? ["触发: Harness 工程师"] : []),
       ...(meta ? [`结果: ${meta.result}`] : []),
       ...(meta?.userReason ? [`用户理由: ${oneLine(meta.userReason)}`] : []),
@@ -163,10 +175,10 @@ export async function discardEdit(dataRoot: string, edit: Edit, reason: string, 
   return { archiveRef, commit };
 }
 
-export type HistoryCommit = { commit: string; date: string; title: string; fields?: CommitFields };
+export type HistoryCommit = { commit: string; date: string; title: string; fields?: CommitFields; kinds?: readonly EvolutionChangeKind[] };
 /** 归档提交的正文里记下的几项（`discardEdit`）；老的归档只有 `purpose` 和 `session`。 */
-export type ArchivedDetail = { purpose?: string; session?: string; trigger?: CommitTrigger; result?: DiscardMeta["result"]; userReason?: string; because?: NonNullable<DiscardMeta["because"]> };
-export type ArchivedEdit = { ref: string; name: string; commit: string; date: string; title: string; detail: ArchivedDetail };
+export type ArchivedDetail = { purpose?: string; session?: string; rationale?: string; evaluation?: string; trigger?: CommitTrigger; result?: DiscardMeta["result"]; userReason?: string; because?: NonNullable<DiscardMeta["because"]> };
+export type ArchivedEdit = { ref: string; name: string; commit: string; date: string; title: string; detail: ArchivedDetail; kinds?: readonly EvolutionChangeKind[] };
 export type HarnessHistory = { commits: HistoryCommit[]; archived: ArchivedEdit[] };
 
 /** Recent commits on `main` (fields parsed when the message has the fixed format) and archived edits, newest first. `"all"` reads everything. */
@@ -183,19 +195,23 @@ export async function history(dataRoot: string, limit: number | "all" = 20): Pro
     const [ref = "", commit = "", date = "", title = "", body = ""] = line.split("\x1f");
     return { ref, name: ref.replace(/^refs\/archive\//, "").replace(/-\d{8}T\d{6}Z$/, ""), commit, date, title, detail: parseArchiveBody(body) };
   });
+  // Explicit history query, never on a request/stream path. Read manifests only for the commits being listed.
+  for (const item of [...commits, ...archived]) item.kinds = await historicalKinds(dataRoot, item.commit, "ref" in item);
   return { commits, archived };
 }
 
 function parseArchiveBody(body: string): ArchivedDetail {
   const fields = new Map<string, string>();
   for (const line of body.split("\n")) {
-    const match = /^(目的|会话|触发|结果|用户理由|原因类型): ?(.*)$/.exec(line);
+    const match = /^(目的|会话|依据|评估|触发|结果|用户理由|原因类型): ?(.*)$/.exec(line);
     if (match) fields.set(match[1]!, match[2]!);
   }
   const trigger = fields.get("触发");
   const result = fields.get("结果");
   const because = fields.get("原因类型");
   return {
+    ...(fields.has("依据") ? { rationale: fields.get("依据")! } : {}),
+    ...(fields.has("评估") ? { evaluation: fields.get("评估")! } : {}),
     ...(fields.has("目的") ? { purpose: fields.get("目的")! } : {}),
     ...(fields.has("会话") ? { session: fields.get("会话")! } : {}),
     ...(trigger === "用户要求" || trigger === "Harness 工程师" ? { trigger } : {}),
@@ -213,4 +229,14 @@ async function removeEditGit(repo: string, edit: Edit): Promise<void> {
 
 function blocked(message: string, nextStep: string, repo: string): MergeResult {
   return { status: "blocked", failures: [{ stage: "sync", file: repo, message, nextStep }] };
+}
+
+async function historicalKinds(dataRoot: string, commit: string, archived: boolean): Promise<EvolutionChangeKind[]> {
+  const { repo } = harnessPaths(dataRoot);
+  const base = (await runGit(repo, archived ? ["merge-base", MAIN_BRANCH, commit] : ["rev-parse", "--verify", `${commit}^`], { okCodes: [1, 128] })).stdout.trim();
+  if (!base) return [];
+  const paths = (await runGit(repo, ["diff", "--no-renames", "--name-only", "-z", base, commit])).stdout.split("\0").filter(Boolean);
+  if (!paths.some(path => /^bundles\/[^/]+\/(context|plugins)\//.test(path))) return [];
+  const [before, after] = await Promise.all([readRepoAt(dataRoot, base), readRepoAt(dataRoot, commit)]);
+  return before.ok && after.ok ? changeKinds(before.value, after.value, paths) : [];
 }

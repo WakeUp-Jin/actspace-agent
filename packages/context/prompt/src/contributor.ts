@@ -16,6 +16,7 @@ export type AssemblyInput = {
 };
 
 export type ContributorOutput = {
+  readonly entry?: import("@actspace/context-engine").SystemSection["entry"];
   readonly value: RuntimeJsonValue;
   readonly provenance?: RuntimeJsonValue;
 };

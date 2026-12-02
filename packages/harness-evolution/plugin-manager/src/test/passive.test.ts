@@ -122,7 +122,7 @@ it("a worse evaluation sends the edit back to editing and delivers the report to
   await vi.waitFor(() => expect(t.delivered.count).toBe(1));
   const record = await readEdit(t.dataRoot, "worse-edit");
   expect(record).toMatchObject({ status: "editing", statusNote: expect.stringContaining("评估变差") });
-  expect((await readApprovedState(t.dataRoot)).notices).toEqual([expect.objectContaining({ edit: "worse-edit", sessionId: "engineer-1", status: "evaluation-worse", text: expect.stringContaining("/tmp/eval/result") })]);
+  expect((await readApprovedState(t.dataRoot)).notices).toEqual([expect.objectContaining({ edit: "worse-edit", sessionId: "engineer-1", status: "evaluation-worse", template: expect.objectContaining({ id: "message/plugin-edit/evaluation-worse", variables: expect.objectContaining({ report: expect.stringContaining("/tmp/eval/result") }) }) })]);
   expect(await t.edits.evolutionEdits()).toEqual([]);
   // The engineer can change the code and submit again.
   const { evaluation: next } = fakeEvaluation(PASSED);
@@ -307,4 +307,21 @@ it("harness_inspect history returns every commit, not just the latest 20", async
   for (let index = 0; index < 25; index++) await runGit(t.repo, ["commit", "--allow-empty", "-m", `历史 ${index}`]);
   const view = await t.edits.inspect({ query: "history" });
   expect(view.query === "history" && view.commits.length).toBe(26);
+}, 60_000);
+
+it("forwards up to three requested replay sessions and reason to the evaluator and keeps replay in the detail", async () => {
+  const replay = { status: "skipped" as const, reason: "没有可回放的会话", sessions: [] };
+  const { evaluation, calls } = fakeEvaluation({ ...PASSED, replay });
+  const t = await setup({ evaluation }); await copyEdit(t.edits, "with-replay", "engineer-1");
+  const done = reaches(t.edits, "with-replay", "pending-review");
+  await t.edits.submit("with-replay", "回放检查", {}, { reason: "读文件不对", evidence: EVIDENCE, replay: ["s-1", "s-2", "s-3"] }); await done;
+  expect(calls.evaluate[0]).toMatchObject({ replay: ["s-1", "s-2", "s-3"], reason: "读文件不对" });
+  expect((await t.edits.evolutionEdits())[0]?.review).toMatchObject({ replay, replaySessions: ["s-1", "s-2", "s-3"] });
+  await t.edits.close();
+}, 60_000);
+
+it("stores active rationale and evidence, ignores replay and uses the active evaluation label", async () => {
+  const t = await setup(); await copyEdit(t.edits, "active-reason");
+  await t.edits.submit("active-reason", "改一行", {}, { reason: "用户指出说明有错", evidence: EVIDENCE, replay: ["s-1"] });
+  expect((await history(t.dataRoot, 1)).commits[0]?.fields).toMatchObject({ rationale: "用户指出说明有错；读文件总是读到旧内容（会话 s-9）", evaluation: "未评估：主动修改，用户当场验证" });
 }, 60_000);

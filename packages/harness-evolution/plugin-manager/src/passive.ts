@@ -1,3 +1,4 @@
+import { pluginEditText } from "./texts.js";
 import { editTrigger, type EditRecord, type EffectiveTiming, type StoredReview } from "@actspace/harness-repo";
 import type {
   EvaluationEnvironment, EvaluationNotRunReason, EvaluationOutcome, EvaluationReport, EvolutionEditDetail, EvolutionEditStatus, EvolutionEffectiveTiming,
@@ -40,7 +41,7 @@ export function worseNote(report: EvaluationReport): string {
 }
 
 /** 评估变差时投递给 Harness 工程师会话的报告（V2-02 §4）：它读完接着改再提交，或者放弃。 */
-export function renderWorseNotice(edit: string, purpose: string, report: EvaluationReport): string {
+export function renderWorseNotice(edit: string, purpose: string, report: EvaluationReport, getText?: import("@actspace/shared").ContextTextGetter): string {
   const worseTasks = report.tasks.filter((task) => task.candidate.meanScore < task.current.meanScore);
   const lines = [
     `修改 ${edit}（${purpose}）评估变差，已退回编辑中，没有进入待审核。`,
@@ -50,7 +51,7 @@ export function renderWorseNotice(edit: string, purpose: string, report: Evaluat
     `Harbor 的结果目录：${report.resultDir}`,
     `下一步：读结果目录里变差的题，改 worktree 里的代码后再用 plugin_edit_submit 提交；这个改法不对的话，用 plugin_edit_discard 放弃。`,
   ];
-  return lines.join("\n");
+  return pluginEditText("evaluation-worse", { edit, purpose, report: lines.slice(1, -1).join("\n") }, getText);
 }
 
 /** 修改记录 → 页面上的状态；编辑中不上页面（返回 `undefined`）。 */
@@ -82,6 +83,7 @@ export function toEvolutionDetail(record: EditRecord, stored: StoredReview | und
     title: record.purpose,
     ...(stored?.review.reason ? { reason: stored.review.reason } : {}),
     status,
+    ...(stored?.review.kinds ? { kinds: stored.review.kinds } : {}),
     ...(record.statusNote ? { statusNote: record.statusNote } : {}),
     ...(effective ? { effective } : {}),
     runId: trigger.runId,

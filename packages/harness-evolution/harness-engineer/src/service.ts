@@ -21,6 +21,7 @@ import {
   type HarnessEvolutionSettingsPatch,
 } from "@actspace/shared";
 import type { InputSource } from "./sources.js";
+import { resolveText } from "./texts.js";
 import {
   nextOccurrence, readEvolutionState, writeEvolutionState,
   type EvolutionRunOutcome, type EvolutionRunRecord, type EvolutionRunTrigger, type EvolutionState,
@@ -35,6 +36,7 @@ export type EngineerApplication = Pick<
 export type EvolutionEdits = Pick<PluginEdits, "decide" | "retry" | "abandon" | "evolutionEdits" | "evolutionEdit" | "evolutionHistory" | "subscribe">;
 
 export type HarnessEvolutionDeps = {
+  readonly getText?: import("@actspace/shared").ContextTextGetter;
   readonly dataRoot: string;
   /** 每次用到时才取：Host 里的服务不一定比本插件先挂载。 */
   readonly application: () => EngineerApplication | undefined;
@@ -42,6 +44,7 @@ export type HarnessEvolutionDeps = {
   readonly evaluation: () => HarnessEvaluationService | undefined;
   /** 这次运行读的全部输入源，运行开始时取。 */
   readonly sources: () => readonly InputSource[];
+  readonly contextSnapshot?: () => import("@actspace/shared").ContextTextsSnapshot;
   readonly now?: () => number;
   /** 检查定时的间隔，默认 30 秒。 */
   readonly tickMs?: number;
@@ -215,7 +218,7 @@ export class HarnessEvolution implements HarnessEvolutionService {
     await app.updateSessionPermissionMode(sessionId, "full-access");
     await app.updateSessionMetadata(sessionId, { title: `Harness 工程师 ${formatLocal(this.#now())}` });
     if (signal.aborted) return { outcome: "stopped" };
-    const receipt = await app.submitTask(sessionId, `${record.runId}-task`, firstTask(record, runDir, index));
+    const receipt = await app.submitTask(sessionId, `${record.runId}-task`, firstTask(record, runDir, index, this.#deps.getText));
     return this.#waitForEnd(app, sessionId, receipt.task.taskId, signal);
   }
 
@@ -283,6 +286,7 @@ export class HarnessEvolution implements HarnessEvolutionService {
       ...(last ? { lastRunAt: last.startedAt } : {}),
       ...(!this.#active && last?.outcome === "failed" && last.error ? { lastRunError: last.error } : {}),
       ...(settings.schedule.enabled && this.#state.nextRunAt ? { nextRunAt: this.#state.nextRunAt } : {}),
+      ...contextUsage(this.#deps.contextSnapshot?.()),
       pendingReviewCount: edits.filter((edit) => edit.status === "pending-review").length,
       processingCount: edits.filter((edit) => edit.status !== "pending-review").length,
     };
@@ -349,22 +353,16 @@ export class HarnessEvolution implements HarnessEvolutionService {
 
 const TRIGGER_LABEL: Record<EvolutionRunTrigger, string> = { manual: "手动运行", scheduled: "定时运行", "catch-up": "错过的定时，补跑" };
 
-function summary(edit: EvolutionEditDetail): EvolutionEditSummary {
-  return { id: edit.id, title: edit.title, status: edit.status, ...(edit.reason ? { reason: edit.reason } : {}), ...(edit.statusNote ? { statusNote: edit.statusNote } : {}), ...(edit.effective ? { effective: edit.effective } : {}) };
+function contextUsage(snapshot: import("@actspace/shared").ContextTextsSnapshot | undefined) {
+  return snapshot ? { resident: snapshot.resident, contextWarnings: snapshot.warnings } : {};
 }
 
-function firstTask(record: EvolutionRunRecord, runDir: string, sources: string): string {
-  return [
-    `这是 Harness 工程师的一次运行（运行编号 ${record.runId}，${TRIGGER_LABEL[record.trigger]}）。`,
-    "",
-    `运行目录：${runDir}`,
-    `运行概览：${join(runDir, "overview.md")}`,
-    "",
-    "这次的输入：",
-    sources,
-    "",
-    "先读运行概览和每个输入的概览，再按系统提示词里的流程做。",
-  ].join("\n");
+function summary(edit: EvolutionEditDetail): EvolutionEditSummary {
+  return { id: edit.id, title: edit.title, status: edit.status, ...(edit.kinds ? { kinds: edit.kinds } : {}), ...(edit.reason ? { reason: edit.reason } : {}), ...(edit.statusNote ? { statusNote: edit.statusNote } : {}), ...(edit.effective ? { effective: edit.effective } : {}) };
+}
+
+function firstTask(record: EvolutionRunRecord, runDir: string, sources: string, getText?: import("@actspace/shared").ContextTextGetter): string {
+  return resolveText("message/harness-engineer/first-task", { runId: record.runId, triggerLabel: TRIGGER_LABEL[record.trigger], runDir, overviewPath: join(runDir, "overview.md"), sources }, getText);
 }
 
 function newRunId(nowMs: number): string {

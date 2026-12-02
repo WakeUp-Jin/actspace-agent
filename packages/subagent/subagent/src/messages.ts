@@ -1,3 +1,5 @@
+import { resolveText } from "./texts.js";
+import type { ContextTextGetter } from "@actspace/shared";
 import { trimTrailing } from "@actspace/shared";
 import { SUBAGENT_RESULT_LIMIT_BYTES, type SubagentActivationStatus } from "@actspace/shared/runtime-v2";
 
@@ -67,130 +69,132 @@ export const SEND_MESSAGE_PARAMETERS = Object.freeze({ agent_id: "The recipient:
 
 export const LIST_SUBAGENT_MODELS_DESCRIPTION = "List the models a subagent can use, with their reasoning efforts. Call it before choosing a model or reasoning effort for agent or agent_fork.";
 
-/** Failure text of an `ask` in a subagent, which has no approval broker. */
-export const SUBAGENT_APPROVAL_UNAVAILABLE = "This action needs the user's approval, which a subagent cannot request. Report what you need to your parent instead.";
-
-export const SUBAGENT_LIMIT_REACHED = `${SUBAGENT_CONCURRENCY_LIMIT} subagents are already running. Wait for one to finish, or stop a background one with task_stop.`;
-
-export function unknownModel(key: string): string { return `Unknown model ${key}. Call list_subagent_models to see the available models.`; }
-export function unknownEffort(effort: string, key: string): string { return `Unknown reasoning effort ${effort} for ${key}. Call list_subagent_models to see the available efforts.`; }
-export function blockedTool(name: string): string { return `Subagents cannot use ${name}.`; }
-export function externalCannotReceive(agentId: string): string { return `${agentId} is an external subagent and cannot receive messages.`; }
-export function unknownAgent(agentId: string): string { return `Unknown agent ${agentId}. Use the agent id the agent call returned, or task_list for background subagents.`; }
-export function agentFinished(agentId: string): string { return `Subagent ${agentId} has finished and cannot receive messages. Start a new subagent if there is more to do.`; }
-export const CANNOT_MESSAGE_SELF = "You cannot send a message to yourself.";
-export const SIBLING_MESSAGE_BLOCKED = "A subagent can only send messages to its parent.";
-
-/** `external`: the CLI label of an external subagent (agent-subagent-runtime.md「外部子智能体」), which takes no messages. */
 type StartedText = { readonly agentId: string; readonly description: string; readonly transcriptPath: string; readonly forked?: boolean; readonly external?: string; readonly logMissing?: boolean };
 
-export function backgroundStarted(input: StartedText): string {
-  const what = input.external ? `${input.external} subagent` : input.forked ? "forked subagent" : "subagent";
-  return [`Started ${what} ${input.agentId} (${input.description}) in the background.`, transcriptLine(input), whileRunning(input.external)].join("\n");
-}
+type AgentRelation = "parent" | "child";
 
-export function movedToBackground(input: Omit<StartedText, "forked">): string {
-  return [
-    `Subagent ${input.agentId} (${input.description}) is still running and has moved to the background (30 minute wait limit).`,
-    transcriptLine(input),
-    whileRunning(input.external),
-  ].join("\n");
-}
+export type { AgentRelation };
 
-/** Appended to an external subagent's record path when the CLI has not written the file within the wait (agent-subagent-runtime.md「外部子智能体」). */
-export const LOG_FILE_MISSING = "(the log file does not exist yet)";
+export function createSubagentMessages(getText?: ContextTextGetter) {
+  function unknownModel(key: string): string { return resolveText("message/subagent/unknown-model", { key: key }, getText); }
+  function unknownEffort(effort: string, key: string): string { return resolveText("message/subagent/unknown-effort", { effort: effort, key: key }, getText); }
+  function blockedTool(name: string): string { return resolveText("message/subagent/blocked-tool", { name: name }, getText); }
+  function externalCannotReceive(agentId: string): string { return resolveText("message/subagent/external-cannot-receive", { agentId: agentId }, getText); }
+  function unknownAgent(agentId: string): string { return resolveText("message/subagent/unknown-agent", { agentId: agentId }, getText); }
+  function agentFinished(agentId: string): string { return resolveText("message/subagent/agent-finished", { agentId: agentId }, getText); }
 
-function transcriptLine(input: { readonly transcriptPath: string; readonly logMissing?: boolean }): string {
-  return `transcript: ${input.transcriptPath}${input.logMissing ? ` ${LOG_FILE_MISSING}` : ""}`;
-}
-
-function whileRunning(external: string | undefined): string {
-  return external
-    ? "You will be notified when it finishes. task_stop stops it."
-    : "You will be notified when it finishes. Use send_message only to give it information it is missing; task_stop stops it.";
-}
-
-export const RESULT_TRUNCATED_SUFFIX = "[truncated; read the transcript for the full answer]";
-
-/** How one activation ended, as the phrase after `Subagent <id> (<description>)`. */
-function statusPhrase(status: SubagentActivationStatus, error?: string): string {
-  switch (status) {
-    case "completed": return "finished";
-    case "interrupted": return "was stopped before it finished";
-    case "failed": return `failed before it finished: ${sentence(error)}`;
-    case "max_steps": return "reached the step limit before it finished";
-    case "lost": return "was interrupted because the app exited";
+  function backgroundStarted(input: StartedText): string {
+    const what = input.external ? resolveText("message/subagent/background-started", { external: input.external }, getText) : input.forked ? resolveText("message/subagent/background-started-2", {}, getText) : "subagent";
+    return [resolveText("message/subagent/background-started-3", { what: what, agentId: input.agentId, description: input.description }, getText), transcriptLine(input), whileRunning(input.external)].join("\n");
   }
-}
 
-/** `byUser`: the user stopped it from the 子 Agent panel. */
-export function syncResult(input: { readonly agentId: string; readonly description: string; readonly transcriptPath: string; readonly logMissing?: boolean; readonly status: SubagentActivationStatus; readonly error?: string; readonly result: string; readonly truncated: boolean; readonly byUser?: boolean }): string {
-  const phrase = input.byUser && input.status === "interrupted" ? "was stopped by the user before it finished" : statusPhrase(input.status, input.error);
-  return [
-    `Subagent ${input.agentId} (${input.description}) ${phrase}.`,
-    transcriptLine(input),
-    "",
-    resultBody(input.result, input.truncated),
-  ].join("\n").trimEnd();
-}
-
-/** The `<summary>` line of a completion notice and of a settle record (agent-subagent-runtime.md「留痕与通知」). A finished subagent takes no more work. */
-export function settleSummary(input: { readonly agentId: string; readonly description: string; readonly status: SubagentActivationStatus; readonly error?: string }): string {
-  const id = input.agentId;
-  switch (input.status) {
-    case "completed": return `Subagent ${id} finished.`;
-    case "interrupted": return `Subagent ${id} was stopped before it finished.`;
-    case "failed": return `Subagent ${id} failed before it finished: ${sentence(input.error)}.`;
-    case "max_steps": return `Subagent ${id} reached the step limit before it finished.`;
-    case "lost": return `Subagent ${id} (${input.description}) was interrupted because the app exited. Its transcript shows how far it got.`;
+  function movedToBackground(input: Omit<StartedText, "forked">): string {
+    return [
+      resolveText("message/subagent/moved-to-background", { agentId: input.agentId, description: input.description }, getText),
+      transcriptLine(input),
+      whileRunning(input.external),
+    ].join("\n");
   }
+
+  function transcriptLine(input: { readonly transcriptPath: string; readonly logMissing?: boolean }): string {
+    return resolveText("message/subagent/transcript-line", { transcriptPath: input.transcriptPath, logMissingNote: input.logMissing ? ` ${(resolveText("message/subagent/log-file-missing", {}, getText))}` : "" }, getText);
+  }
+
+  function whileRunning(external: string | undefined): string {
+    return external
+      ? resolveText("message/subagent/while-running", {}, getText)
+      : resolveText("message/subagent/while-running-2", {}, getText);
+  }
+
+  /** How one activation ended, as the phrase after `Subagent <id> (<description>)`. */
+  function statusPhrase(status: SubagentActivationStatus, error?: string): string {
+    switch (status) {
+      case "completed": return "finished";
+      case "interrupted": return resolveText("message/subagent/status-phrase", {}, getText);
+      case "failed": return resolveText("message/subagent/status-phrase-2", { errorSentence: sentence(error) }, getText);
+      case "max_steps": return resolveText("message/subagent/status-phrase-3", {}, getText);
+      case "lost": return resolveText("message/subagent/status-phrase-4", {}, getText);
+    }
+  }
+
+  /** `byUser`: the user stopped it from the 子 Agent panel. */
+  function syncResult(input: { readonly agentId: string; readonly description: string; readonly transcriptPath: string; readonly logMissing?: boolean; readonly status: SubagentActivationStatus; readonly error?: string; readonly result: string; readonly truncated: boolean; readonly byUser?: boolean }): string {
+    const phrase = input.byUser && input.status === "interrupted" ? resolveText("message/subagent/sync-result", {}, getText) : statusPhrase(input.status, input.error);
+    return [
+      resolveText("message/subagent/sync-result-2", { agentId: input.agentId, description: input.description, phrase: phrase }, getText),
+      transcriptLine(input),
+      "",
+      resultBody(input.result, input.truncated),
+    ].join("\n").trimEnd();
+  }
+
+  /** The `<summary>` line of a completion notice and of a settle record (agent-subagent-runtime.md「留痕与通知」). A finished subagent takes no more work. */
+  function settleSummary(input: { readonly agentId: string; readonly description: string; readonly status: SubagentActivationStatus; readonly error?: string }): string {
+    const id = input.agentId;
+    switch (input.status) {
+      case "completed": return resolveText("message/subagent/settle-summary", { agentId: id }, getText);
+      case "interrupted": return resolveText("message/subagent/settle-summary-2", { agentId: id }, getText);
+      case "failed": return resolveText("message/subagent/settle-summary-3", { agentId: id, errorSentence: sentence(input.error) }, getText);
+      case "max_steps": return resolveText("message/subagent/settle-summary-4", { agentId: id }, getText);
+      case "lost": return resolveText("message/subagent/settle-summary-5", { agentId: id, description: input.description }, getText);
+    }
+  }
+
+  /** A closing message as the notice carries it: the bounded final answer, with the truncation suffix. */
+  function closingBody(text: string, truncated: boolean): string { return resultBody(text, truncated); }
+
+  /** What the recipient of `send_message` reads; `relation` is the sender as seen from the recipient. */
+  function agentMessage(from: string, relation: AgentRelation, message: string): string {
+    return [`<agent_message from="${escapeXml(from)}" relation="${relation}">`, message, "</agent_message>"].join("\n");
+  }
+
+  function messageDelivered(agentId: string, recipientRunning: boolean): string {
+    return recipientRunning ? resolveText("message/subagent/message-delivered", { agentId: agentId }, getText) : resolveText("message/subagent/message-delivered-2", { agentId: agentId }, getText);
+  }
+
+  /** Appended to the first task message of a `local` or fork subagent (agent-subagent-runtime.md「留痕与通知」); `explore` drops the last line. */
+  function taskGuidance(transcriptPath: string, preset: "general" | "explore" | "fork"): string {
+    return [
+      resolveText("message/subagent/task-guidance", { transcriptPath: transcriptPath }, getText),
+      resolveText("message/subagent/task-guidance-2", {}, getText),
+      ...(preset === "explore" ? [] : [resolveText("message/subagent/task-guidance-3", {}, getText)]),
+    ].join("\n");
+  }
+
+  /** Cut at a UTF-8 byte budget without splitting a character. */
+  function truncateUtf8(text: string, limitBytes = SUBAGENT_RESULT_LIMIT_BYTES): { readonly text: string; readonly truncated: boolean } {
+    const bytes = Buffer.from(text, "utf8");
+    if (bytes.length <= limitBytes) return { text, truncated: false };
+    let end = limitBytes;
+    while (end > 0 && (bytes[end] & 0xc0) === 0x80) end -= 1;
+    return { text: bytes.subarray(0, end).toString("utf8"), truncated: true };
+  }
+
+  function resultBody(text: string, truncated: boolean): string {
+    return truncated ? resolveText("message/subagent/result-body", { text: text, suffix: (resolveText("message/subagent/result-truncated-suffix", {}, getText)) }, getText) : text;
+  }
+
+  /** One sentence of an error message, without its own final period (the template adds one). */
+  function sentence(error: string | undefined): string {
+    const line = (error ?? "").split("\n").map(value => value.trim()).find(Boolean) ?? "unknown error";
+    return trimTrailing(line, ".。");
+  }
+
+  function escapeXml(value: string): string {
+    return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  return {
+    unknownModel, unknownEffort, blockedTool, externalCannotReceive, unknownAgent, agentFinished, backgroundStarted, movedToBackground, syncResult, settleSummary, closingBody, agentMessage, messageDelivered, taskGuidance, truncateUtf8,
+    get SUBAGENT_APPROVAL_UNAVAILABLE() { return resolveText("message/subagent/subagent-approval-unavailable", {}, getText); },
+    get SUBAGENT_LIMIT_REACHED() { return resolveText("message/subagent/subagent-limit-reached", { limit: SUBAGENT_CONCURRENCY_LIMIT }, getText); },
+    get CANNOT_MESSAGE_SELF() { return resolveText("message/subagent/cannot-message-self", {}, getText); },
+    get SIBLING_MESSAGE_BLOCKED() { return resolveText("message/subagent/sibling-message-blocked", {}, getText); },
+    get LOG_FILE_MISSING() { return resolveText("message/subagent/log-file-missing", {}, getText); },
+    get RESULT_TRUNCATED_SUFFIX() { return resolveText("message/subagent/result-truncated-suffix", {}, getText); },
+    get CLOSING_OMITTED_NOTE() { return resolveText("message/subagent/closing-omitted-note", {}, getText); },
+  };
 }
 
-/** Replaces the closing message when the subagent's last action was a message to its parent. */
-export const CLOSING_OMITTED_NOTE = "It sent you a message just before finishing, so its closing message is omitted.";
-
-/** A closing message as the notice carries it: the bounded final answer, with the truncation suffix. */
-export function closingBody(text: string, truncated: boolean): string { return resultBody(text, truncated); }
-
-export type AgentRelation = "parent" | "child";
-
-/** What the recipient of `send_message` reads; `relation` is the sender as seen from the recipient. */
-export function agentMessage(from: string, relation: AgentRelation, message: string): string {
-  return [`<agent_message from="${escapeXml(from)}" relation="${relation}">`, message, "</agent_message>"].join("\n");
-}
-
-export function messageDelivered(agentId: string, recipientRunning: boolean): string {
-  return recipientRunning ? `Message delivered to ${agentId} (running; it will see it at its next step).` : `Message delivered to ${agentId} (it was idle and will read it now).`;
-}
-
-/** Appended to the first task message of a `local` or fork subagent (agent-subagent-runtime.md「留痕与通知」); `explore` drops the last line. */
-export function taskGuidance(transcriptPath: string, preset: "general" | "explore" | "fork"): string {
-  return [
-    `Your final answer is delivered to your parent automatically. Your parent can read your transcript file (${transcriptPath}) to see every step you took, so your final answer only needs the conclusion and the key evidence (file paths, line numbers, command results); do not retell the process. If your last action is a message to your parent, your final answer is not delivered; put the result in that message.`,
-    "You cannot ask the user anything or request approval. If you are blocked, say so in your final answer.",
-    ...(preset === "explore" ? [] : ["Other agents may be editing files at the same time; change only the files your task covers."]),
-  ].join("\n");
-}
-
-/** Cut at a UTF-8 byte budget without splitting a character. */
-export function truncateUtf8(text: string, limitBytes = SUBAGENT_RESULT_LIMIT_BYTES): { readonly text: string; readonly truncated: boolean } {
-  const bytes = Buffer.from(text, "utf8");
-  if (bytes.length <= limitBytes) return { text, truncated: false };
-  let end = limitBytes;
-  while (end > 0 && (bytes[end] & 0xc0) === 0x80) end -= 1;
-  return { text: bytes.subarray(0, end).toString("utf8"), truncated: true };
-}
-
-function resultBody(text: string, truncated: boolean): string {
-  return truncated ? `${text}\n${RESULT_TRUNCATED_SUFFIX}` : text;
-}
-
-/** One sentence of an error message, without its own final period (the template adds one). */
-function sentence(error: string | undefined): string {
-  const line = (error ?? "").split("\n").map(value => value.trim()).find(Boolean) ?? "unknown error";
-  return trimTrailing(line, ".。");
-}
-
-function escapeXml(value: string): string {
-  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-}
+// Standalone callers and legacy imports retain the original defaults.
+export const { unknownModel, unknownEffort, blockedTool, externalCannotReceive, unknownAgent, agentFinished, backgroundStarted, movedToBackground, syncResult, settleSummary, closingBody, agentMessage, messageDelivered, taskGuidance, truncateUtf8, SUBAGENT_APPROVAL_UNAVAILABLE, SUBAGENT_LIMIT_REACHED, CANNOT_MESSAGE_SELF, SIBLING_MESSAGE_BLOCKED, LOG_FILE_MISSING, RESULT_TRUNCATED_SUFFIX, CLOSING_OMITTED_NOTE } = createSubagentMessages();

@@ -1,3 +1,4 @@
+import { resolveText } from "./texts.js";
 import { randomUUID } from "node:crypto";
 import { createWriteStream, mkdirSync, realpathSync } from "node:fs";
 import { mkdir, open, readFile, realpath, rm } from "node:fs/promises";
@@ -50,6 +51,7 @@ export type NodeBashToolPorts = Pick<ToolPorts, "bash" | "python"> & {
 };
 
 type BashOptions = {
+  readonly getText?: import("@actspace/shared").ContextTextGetter;
   readonly lifetime?: import("@actspace/tool-runtime").HostResourceOwner;
   readonly workspaceRoot: string;
   /** Holds `bash/<process>/`, the sandbox `TMPDIR`; removed when the Harness unloads. */
@@ -111,7 +113,7 @@ async function executeBash(
   const realCwd = await realpath(cwd).catch(() => undefined);
   if (realCwd === undefined || !within(await realpath(workspaceRoot), realCwd)) return failed("WORKSPACE_BOUNDARY_DENIED", "Bash cwd is unavailable or escapes the workspace.", false);
   const duplicate = registry.find(context.sessionId, realCwd, command);
-  if (duplicate !== undefined) return backgrounded(duplicate, "already_running");
+  if (duplicate !== undefined) return backgrounded(duplicate, "already_running", options.getText);
   if (registry.running(context.sessionId) >= MAX_BACKGROUND_PER_SESSION) return failed("BASH_TASK_LIMIT", `Background task limit reached (${MAX_BACKGROUND_PER_SESSION}).`, false);
 
   const noSandbox = admittedNoSandbox(args, context);
@@ -160,7 +162,7 @@ async function executeBash(
       }
       const task = await registry.register({ taskId: log.id, sessionId: context.sessionId, callId: context.callId, command, intent: stringArg(args, "intent") || undefined, cwd: realCwd, outputPath: log.path, process: processHandle, sandboxed, monitor, subscription, reportProgress: context.reportProgress });
       keepLog = true;
-      return backgrounded(task, blockMs === 0 ? "explicit" : "block_timeout");
+      return backgrounded(task, blockMs === 0 ? "explicit" : "block_timeout", options.getText);
     } finally {
       boundary.cancel();
       context.signal.removeEventListener("abort", abort);
@@ -492,9 +494,9 @@ async function foreground(command: string, cwd: string, status: ProcessStatus, o
     : { status: "failed", summary: text, modelOutput, ...(artifact === undefined ? {} : { artifacts: [artifact] }), detail, failure: { code: "BASH_EXIT_NONZERO", message: text, retryable: false } };
 }
 
-function backgrounded(task: BashTask, reason: "explicit" | "block_timeout" | "already_running"): ToolBodyResult {
+function backgrounded(task: BashTask, reason: "explicit" | "block_timeout" | "already_running", getText?: import("@actspace/shared").ContextTextGetter): ToolBodyResult {
   const summary = `Bash task ${task.taskId} is running in the background (${reason}).`;
-  const next = "You will be notified automatically when it finishes; continue with other work. Use task_output to inspect output or task_stop to stop it. Do not poll with sleep loops or repeated task_output.";
+  const next = resolveText("message/tool-result/shell-background-started", {}, getText);
   return { ...completed(`${summary}\noutput_path: ${task.outputPath}\n${next}`, summary), detail: [{ label: "background-task", value: { taskId: task.taskId, status: "running" } }, environmentDetail(task.sandboxed), traceDetail(task)] };
 }
 

@@ -25,7 +25,7 @@ export const MAX_TYPE_FAILURES = 50;
 
 /** Reads every file of a bundle folder as text. `prefix` is prepended to each path (e.g. `bundles/weather/`). */
 export async function readBundleSources(bundleRoot: string, prefix = ""): Promise<SourceFile[]> {
-  const files = (await walk(bundleRoot, bundleRoot)).filter((file) => CODE_FILE.test(file)).sort();
+  const files = (await walk(bundleRoot, bundleRoot)).filter((file) => !file.startsWith("context/") && CODE_FILE.test(file)).sort();
   return Promise.all(files.map(async (file) => ({ path: `${prefix}${file}`, text: await readFile(join(bundleRoot, ...file.split("/")), "utf8") })));
 }
 
@@ -100,7 +100,7 @@ export function checkImports(files: readonly SourceFile[], allowed: readonly str
  * bundle's `package.json` must say `"type": "module"`. `prefix` is prepended to reported paths.
  */
 export async function checkTypes(bundleRoot: string, typesRoot: string, prefix = ""): Promise<EditFailure[]> {
-  const rootNames = (await walk(bundleRoot, bundleRoot)).filter((file) => TS_FILE.test(file)).map((file) => join(bundleRoot, ...file.split("/")));
+  const rootNames = (await walk(bundleRoot, bundleRoot)).filter((file) => !file.startsWith("context/") && TS_FILE.test(file)).map((file) => join(bundleRoot, ...file.split("/")));
   if (rootNames.length === 0) return [];
   const config = ts.readConfigFile(join(typesRoot, "tsconfig.json"), ts.sys.readFile);
   if (config.error) throw new Error(`类型声明目录 ${typesRoot} 不可用：${ts.flattenDiagnosticMessageText(config.error.messageText, "\n")}`);
@@ -151,6 +151,7 @@ export async function buildBundle(input: BuildBundleInput): Promise<BuildResult>
   for (const file of bundle.files) {
     const bytes = await readFile(join(input.bundleRoot, ...file.split("/")));
     outputs.set(`source/${file}`, bytes);
+    if (file.startsWith("context/")) { outputs.set(file, bytes); continue; }
     if (DECLARATION_FILE.test(file)) continue;
     if (!TS_FILE.test(file)) { outputs.set(file, bytes); continue; }
     const out = ts.transpileModule(bytes.toString("utf8"), {
@@ -161,13 +162,13 @@ export async function buildBundle(input: BuildBundleInput): Promise<BuildResult>
     for (const diagnostic of out.diagnostics ?? []) if (diagnostic.category === ts.DiagnosticCategory.Error) failures.push(diagnosticFailure(diagnostic, input.bundleRoot, prefix, "build", file));
     outputs.set(file.replace(/\.ts$/, ".js").replace(/\.mts$/, ".mjs"), Buffer.from(out.outputText));
   }
-  if (outputs.size !== bundle.files.length + bundle.files.filter((file) => !DECLARATION_FILE.test(file)).length) {
+  if (outputs.size !== bundle.files.length + bundle.files.filter((file) => (file.startsWith("context/") || !DECLARATION_FILE.test(file))).length) {
     failures.push({ stage: "build", message: "构建后的文件和 source/ 里的源码路径重名。", judgement: "插件包根目录下有一个叫 source 的文件夹，和构建存放源码的位置冲突；或者同一个文件夹里同时有 x.ts 和 x.js。", nextStep: "给这个文件夹或文件改个名字。" });
   }
   if (failures.length > 0) return { ok: false, failures };
 
   const used = new Set<string>();
-  for (const [path, bytes] of outputs) if (/\.m?js$/.test(path) && !path.startsWith("source/")) for (const spec of bareImports(path, bytes.toString("utf8"))) used.add(spec);
+  for (const [path, bytes] of outputs) if (/\.m?js$/.test(path) && !path.startsWith("source/") && !path.startsWith("context/")) for (const spec of bareImports(path, bytes.toString("utf8"))) used.add(spec);
   const shared = input.sharedModules.filter((item) => used.has(item.specifier));
   const missing = [...used].filter((spec) => !shared.some((item) => item.specifier === spec));
   if (missing.length > 0) return { ok: false, failures: [{ stage: "build", message: `这些导入不在共享模块名单里：${missing.join("、")}。`, nextStep: "改用名单里的包，或者把需要的代码写进这个插件包。" }] };

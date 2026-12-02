@@ -39,6 +39,7 @@
 
 - [`session-persistence`](session-persistence.md)：`session.storage`（必需）
 - [`session-transcript`](session-transcript.md)：`session.storage`（必需）
+- [`harness-evaluation`](harness-evaluation.md)：`session.storage`（可选）
 
 ## 改动何时生效
 

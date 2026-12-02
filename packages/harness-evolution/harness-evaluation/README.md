@@ -46,3 +46,17 @@ Harbor 进程本身失败时重试整次一次，仍失败返回「未评估」�
 在 Linux 运行 `pnpm package:agent-cli --linux-portable` 会先拒绝含本机二进制的生产依赖，再把同一份 JS 包输出给两种架构的 Node。桌面发布工作流先准备这两个包；本地 macOS 打包需先准备这些文件，或设置 `ACTSPACE_EVALUATION_CLI_ROOT`。CLI 包自身不带 Node，适配器按容器架构安装 Node。
 
 `pnpm --filter @actspace/harness-evaluation test` 使用假 Harbor 进程验证判定、基线、重试、超时、取消和环境分支；真实运行另行验证 Docker、模型和题目。
+
+## 会话回放
+
+`evaluate` 收到 `replay` 会话 id 后，在原评估结束后，最多对三个会话分别运行一次 Harbor job。需要本机 Docker；云端评估、没有 Docker、带附件、没有独立首条用户文本或工作区不可用时，结果写明「未回放」。首条消息含结构化引用也跳过，避免丢失原始输入。
+
+指令保留首条用户文本原文，工作区使用**当前文件**，不是历史快照。git 目录仅复制已跟踪的普通文件，其他目录复制全部普通文件；忽略符号链接，复制文件超过 200 MiB 时跳过并删除半成品。题目基础镜像为带 apt 的 `ubuntu:24.04`，不带项目运行环境的历史状态。
+
+同一份用户全局文件供两版使用：`dataRoot/AGENTS.md`、`dataRoot/skills/` 进入容器数据目录；`~/.agents/AGENTS.md`、`~/.agents/skills/`、`~/.claude/skills/` 进入隔离的 `/installed-agent/home`，CLI 的 HOME 指向该目录。Skill 的符号链接会解引用复制。两版各自的选择文件负责应用其上下文修改。
+
+每个会话独立 job，当前/候选各一次，`verifier.disable=true`，不要求奖励文件。优先按原会话的首个请求模型查连接；找不到或连接查询失败则使用评估默认模型，记录 `originalModel`、`model` 和 `modelFallback`。CLI 环境模式只认识当前配置的模型；配置型 Host 和桌面端能查可用模型目录。
+
+轨迹去掉请求快照与流片段，按 `session-transcript` 折叠，工具调用压成一行，每条轨迹限制 16000 字符并保留头尾。`llm.service` 的 utility 路由发一次无 sessionId 的辅助请求，使用已登记的 `prompt/replay-judge`，匿名甲乙并随机顺序，记录顺序和判定理由。判定失败显示未知，回放及判定均不改变原 Harbor 评估结论。
+
+回放结果在原报告的 `replay` 字段，以及 `replay/report.json`。每个 `replay/session-N/` 内有题目、`job.json`、`harbor.log`、`run/<trial>/agent/{trace.jsonl,final-response.md,result.json}` 和 `judge.json`；结果附两版原始轨迹与 trial 路径。`session.storage` 是可选 Host 服务，不进入 Harness 共享服务；缺失时明确跳过回放。

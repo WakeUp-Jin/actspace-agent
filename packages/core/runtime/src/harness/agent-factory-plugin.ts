@@ -1,4 +1,5 @@
-import { CONTEXT_TEXTS_SERVICE } from "@actspace/context-texts/types";
+import { serviceKey } from "@actspace/cordis-adapter";
+import { CONTEXT_TEXTS_SERVICE_ID, type ContextTextsService } from "@actspace/shared";
 import { AUTO_REVIEW_SERVICE } from "@actspace/auto-review";
 import { reviewSessionAction } from "./review-session-action.js";
 import { CONTEXT_ENGINE_SERVICE } from "@actspace/context-engine";
@@ -23,7 +24,7 @@ import { HOST_READABLE_FILES_SERVICE, HOST_WRITABLE_ROOTS_SERVICE, HostReadableF
 import { projectPermissionMode, applySessionGrantEvent } from "@actspace/session-projection";
 import { isBackgroundWake } from "@actspace/shared/runtime-v2";
 import { AGENT_FACTORY_SERVICE, AGENT_RUNTIME_HOST_PORT, FACTORY_SHELL_TOOLS_VIEW, SESSION_RUNTIME_HOST_PORT, SESSION_RUNTIME_SERVICE } from "../service-keys.js";
-import { blockedTool, isExternalRecordPath, isSubagentBlockedTool, SUBAGENT_APPROVAL_UNAVAILABLE, type ChildLoopInput } from "@actspace/subagent";
+import { createSubagentMessages, isExternalRecordPath, isSubagentBlockedTool, type ChildLoopInput } from "@actspace/subagent";
 
 const PURPOSE_ROUTE_IDS = new Set(["utility", "auto-review"]);
 const CONSUMER = "Agent factory plugin";
@@ -109,7 +110,7 @@ function createAgentFactory(ctx: CordisContext, hostReadableFiles: HostReadableF
   const tools = requireService(ctx, TOOL_RUNTIME_SERVICE, CONSUMER);
   const prompt = requireService(ctx, PROMPT_RUNTIME_SERVICE, CONSUMER);
 
-  const texts = requireService(ctx, CONTEXT_TEXTS_SERVICE, CONSUMER);
+  const texts = requireService(ctx, serviceKey<ContextTextsService>(CONTEXT_TEXTS_SERVICE_ID), CONSUMER);
   const engine = requireService(ctx, CONTEXT_ENGINE_SERVICE, CONSUMER);
   const assembly = requireService(ctx, CONTEXT_ASSEMBLY_SERVICE, CONSUMER);
   const activeSessions = new Map<string, import("@actspace/session-persistence").SessionHandle>();
@@ -193,9 +194,9 @@ function createAgentFactory(ctx: CordisContext, hostReadableFiles: HostReadableF
       const parentId = activeSession.header.lineage?.parentSessionId;
       return {
         ...environment,
-        approvalUnavailableMessage: SUBAGENT_APPROVAL_UNAVAILABLE,
+        approvalUnavailableMessage: createSubagentMessages((id, variables) => texts.get(id, variables)).SUBAGENT_APPROVAL_UNAVAILABLE,
         backgroundAllowed: false,
-        blockedToolMessage: (name: string) => isSubagentBlockedTool(name) ? blockedTool(name) : undefined,
+        blockedToolMessage: (name: string) => isSubagentBlockedTool(name) ? createSubagentMessages((id, variables) => texts.get(id, variables)).blockedTool(name) : undefined,
         sessionGrantCapability: false,
         ...(parentId === undefined || !host.toolEnvironment.sessionGrantCapability ? {} : { sessionGrantOwner: { sessionId: parentId, agentId: `main:${parentId}` } }),
         sessionGrants: () => {

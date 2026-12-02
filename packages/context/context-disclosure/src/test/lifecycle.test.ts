@@ -1,3 +1,4 @@
+import { ContextTextRegistry } from "@actspace/context-texts";
 import { describe, expect, it, vi } from "vitest";
 import { CordisContextClass } from "@actspace/cordis-adapter";
 import { apply as applyAssembly, type ContextAssemblyService } from "@actspace/context-assembly";
@@ -6,6 +7,7 @@ import { apply } from "../plugin.js";
 
 async function tree(withHost: boolean) {
   const ctx = new CordisContextClass();
+    ctx.provide("context.texts", new ContextTextRegistry());
   const compaction = new ContextCompactionCoordinator();
   ctx.provide("context.engine", { compaction });
   ctx.provide("actspace.host.agent", withHost ? { contextDisclosure: { normalizeFile: async () => undefined, historyPath: async () => "", createIndex: vi.fn(), resolveArtifact: vi.fn() } } : {});
@@ -39,6 +41,7 @@ describe("context disclosure plugin lifecycle", () => {
 
   it("rejects a tree without context.assembly", async () => {
     const ctx = new CordisContextClass();
+    ctx.provide("context.texts", new ContextTextRegistry());
     ctx.provide("context.engine", { compaction: new ContextCompactionCoordinator() });
     ctx.provide("actspace.host.agent", { contextDisclosure: {} });
     await expect(ctx.plugin({ apply: inner => apply(inner as never) })).rejects.toThrow("context.assembly");

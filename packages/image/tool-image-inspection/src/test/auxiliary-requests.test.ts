@@ -90,3 +90,14 @@ describe("image inspection auxiliary request lifecycle", () => {
     expect(f.finish.mock.calls).toEqual([[{ status: "failed", usage }], [{ status: "completed", usage }]]);
   });
 });
+
+it("sends the context policy override to the vision model", async () => {
+  const { ContextTextRegistry } = await import("@actspace/context-texts");
+  const { TEXTS } = await import("../texts.js");
+  const texts = new ContextTextRegistry(); TEXTS.forEach(entry => { texts.register(entry); });
+  const id = TEXTS[0].id;
+  texts.registerBundles([{ name: "fixture", order: 0, files: [{ entryId: id, path: `context/${id}.md`, mode: "replace", text: "Vision override" }] }]);
+  const f = fixture();
+  await createLlmImageInspector({ ...f.options, getText: (id, vars) => texts.get(id, vars) })(input);
+  expect(f.prepare).toHaveBeenCalledWith(expect.objectContaining({ messages: [expect.objectContaining({ content: "Vision override" }), expect.any(Object)] }));
+});

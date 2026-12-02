@@ -7,7 +7,7 @@ import type { CONTEXT_ENGINE_SERVICE } from "@actspace/context-engine";
 import type { TITLE_SESSIONS_VIEW } from "@actspace/desktop-app";
 import type { ENGLISH_LEARNING_SESSIONS_VIEW } from "@actspace/english-learning";
 import type { HAND_SESSIONS_VIEW } from "@actspace/hand-service";
-import type { EVALUATION_HOST_VIEW } from "@actspace/harness-evaluation";
+import type { EVALUATION_HOST_VIEW, EVALUATION_STORAGE_VIEW } from "@actspace/harness-evaluation";
 import type { HEADLESS_AGENT_RUNTIME_VIEW, HEADLESS_SESSIONS_VIEW } from "@actspace/headless";
 import type { HARNESS_ENGINEER_AGENT_RUNTIME_VIEW, HARNESS_ENGINEER_DIAGNOSTIC_VIEW, HARNESS_ENGINEER_HOST_VIEW } from "@actspace/harness-engineer";
 import type { HARNESS_ENGINEER_SESSIONS_VIEW } from "@actspace/harness-engineer/prompt-plugin";
@@ -68,6 +68,7 @@ export type ServiceViewConformance = {
   readonly harnessEngineerDiagnostic: Covers<AgentHost, ServiceOf<typeof HARNESS_ENGINEER_DIAGNOSTIC_VIEW>>;
   // 其它包拥有的服务
   readonly transcriptStorage: Covers<ServiceOf<typeof SESSION_STORAGE_SERVICE>, ServiceOf<typeof TRANSCRIPT_STORAGE_VIEW>>;
+  readonly evaluationStorage: Covers<ServiceOf<typeof SESSION_STORAGE_SERVICE>, ServiceOf<typeof EVALUATION_STORAGE_VIEW>>;
   readonly loopCheckpoint: Covers<ServiceOf<typeof SESSION_CHECKPOINT_SERVICE>, ServiceOf<typeof LOOP_CHECKPOINT_VIEW>>;
   readonly applicationBrowserTools: Covers<ServiceOf<typeof BROWSER_TOOLS_SERVICE>, ServiceOf<typeof APPLICATION_BROWSER_TOOLS_VIEW>>;
   readonly applicationContextEngine: Covers<ServiceOf<typeof CONTEXT_ENGINE_SERVICE>, ServiceOf<typeof APPLICATION_CONTEXT_ENGINE_VIEW>>;

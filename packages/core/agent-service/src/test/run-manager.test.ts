@@ -17,7 +17,7 @@ async function fixture(factory: RunFactory, release: () => Promise<void> = async
   const manager = new SessionRunManager({ ledger, canStart, harnessId: "main", readConfiguration: () => ({ model, mode }), acquire: async () => {
     await beforeAcquire();
     acquired++;
-    return { scope: new AgentScope("test-run"), context: {}, executionDigest: "stable-content", harnessId: "main", generationId: `g${acquired}`, revision: acquired, getService: <T>() => factory as T, release };
+    return { scope: new AgentScope("test-run"), context: {}, executionDigest: "stable-content", harnessId: "main", generationId: `g${acquired}`, revision: acquired, commit: `commit-${acquired}`, getService: <T>() => factory as T, release };
   } });
   return { manager, ledger, session, setConfig: (next: string) => { model = next; mode = "agent"; }, acquired: () => acquired };
 }
@@ -63,6 +63,7 @@ describe("SessionRunManager", () => {
     fixtureState.setConfig("latest"); proceed.resolve();
     await manager.waitForIdle();
     expect(seen).toEqual([{ model: "first", mode: "plan" }, { model: "latest", mode: "plan" }, { model: "latest", mode: "agent" }]);
+    expect(ledger.snapshot().runs.map(run => run.harness.commit)).toEqual(["commit-1", "commit-2"]);
     expect(fixtureState.acquired()).toBe(2); expect(released).toBe(2); expect(disposed).toBe(2);
     expect(ledger.snapshot().tasks.map(task => task.state)).toEqual(["completed", "completed", "completed"]);
     await manager.dispose(); await fixtureState.session.close();
@@ -207,7 +208,7 @@ it("reads updated model configuration only after the asynchronous Harness lease 
   setConfig("changed-while-waiting"); permit.resolve(); await manager.waitForIdle();
   expect(seen).toEqual([{ model: "changed-while-waiting", mode: "agent" }]);
   expect(ledger.snapshot().runs[0]?.configuration).toMatchObject({ harnessExecutionDigest: "stable-content" });
-  expect(Object.keys(ledger.snapshot().runs[0].harness).sort()).toEqual(["generationId", "harnessId", "revision"]);
+  expect(Object.keys(ledger.snapshot().runs[0].harness).sort()).toEqual(["commit", "generationId", "harnessId", "revision"]);
   await manager.dispose(); await session.close();
 });
 

@@ -1,3 +1,4 @@
+import { applyContextTexts } from "./apply-texts.js";
 import { contextEvents } from "./supplements.js";
 import { renderContextSupplement, sortSystemSections } from "@actspace/shared";
 import type { CompactionSession, ContextHydrator } from "./compaction.js";
@@ -74,7 +75,7 @@ export class ContextEngine {
       await supplements.refresh(owners);
       context = { ...context, content: { ...context.content, supplements: supplements.get(request, owners) }, status: { ...context.status, throughJournalSeq: this.options.session.lastSeq } };
     }
-    return freezeContextView(context);
+    return freezeContextView(applyContextTexts(context, this.options.texts));
   }
 
   getInstance(request: ContextRequest): ContextInstanceSnapshot | undefined {

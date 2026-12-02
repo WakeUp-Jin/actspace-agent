@@ -1,3 +1,7 @@
+import { CONTEXT_TEXTS_SERVICE_ID, type ContextTextsService } from "@actspace/shared";
+import { requireService as requireTextsService, serviceKey as textsServiceKey } from "@actspace/cordis-adapter";
+import { TEXTS } from "./texts.js";
+import { resolveText } from "./texts.js";
 import { ACTSPACE_SERVICE_IDS, getService, serviceView, type CordisContext } from "@actspace/cordis-adapter";
 import { CONTEXT_ASSEMBLY_SERVICE, CONTEXT_ASSEMBLY_SERVICE_ID } from "@actspace/context-assembly";
 import { CONTEXT_TRACE_DETAIL_LABEL, type RuntimeJsonValue } from "@actspace/shared/runtime-v2";
@@ -14,7 +18,7 @@ export const DISCLOSURE_OWNER = "actspace.context-disclosure";
 export class ProgressiveDisclosure implements CompactionDisclosure {
   private readonly states = new WeakMap<CompactionSession, DisclosureState>();
   private readonly scanned = new WeakMap<CompactionSession, { seq: number; enabled: boolean }>();
-  constructor(private readonly host: DisclosureHost) {}
+  constructor(private readonly host: DisclosureHost, private readonly getText?: import("@actspace/shared").ContextTextGetter) {}
 
   private state(session: CompactionSession): DisclosureState {
     let state = this.states.get(session);
@@ -62,7 +66,7 @@ export class ProgressiveDisclosure implements CompactionDisclosure {
     const owners = context.status.plugins["actspace.context.owners"];
     const indexPaths = await this.indexPaths(session);
     const paths = [...state.paths.values()].filter(path => !indexPaths.has(path.path) && (!Array.isArray(owners) || path.owners.some(owner => owners.includes(owner))));
-    const index = await sleepingIndex(this.host, session.header.sessionId, paths, state);
+    const index = await sleepingIndex(this.host, session.header.sessionId, paths, state, this.getText);
     const resolved = index.index ? await this.host.resolveArtifact(session.header.sessionId, index.index.artifactId) : undefined;
     if (resolved) indexPaths.add(resolved.path);
     if (index.indexDigest !== state.indexDigest || index.index?.artifactId !== state.index?.artifactId || [...indexPaths].some(path => !state.indexPaths.has(path))) await this.append(session, { op: "index", ...index, indexPaths: [...indexPaths] });
@@ -140,7 +144,7 @@ export class ProgressiveDisclosure implements CompactionDisclosure {
     const activeIds = selectActive([...next.paths.values()], next.cycle);
     const active = new Set(activeIds);
     const nextPaths: ContextPathState[] = [...next.paths.values()].map(path => ({ ...path, visibility: active.has(path.id) ? "active" : "sleeping" }));
-    const index = await sleepingIndex(this.host, session.header.sessionId, nextPaths, state);
+    const index = await sleepingIndex(this.host, session.header.sessionId, nextPaths, state, this.getText);
     if (index.index) indexPaths.add((await this.host.resolveArtifact(session.header.sessionId, index.index.artifactId)).path);
     await this.append(session, { op: "applied", compactionId, cycle: state.cycle, activeIds, ...index, indexPaths: [...indexPaths] });
     await session.flush();
@@ -157,11 +161,11 @@ export function batchReferences(paths: readonly PathReference[]): readonly (read
   }
   return batches;
 }
-export function createDisclosureSource(): ContextSource {
-  return { id: "context-disclosure", owner: DISCLOSURE_OWNER, order: 60, criticality: "required", fields: ["supplements"], cacheKey: context => JSON.stringify([context.status.cycle, context.status.paths, context.status.sleepingDirectory]), get: (context, write) => {
+export function createDisclosureSource(getText?: import("@actspace/shared").ContextTextGetter): ContextSource {
+  return { id: "context-disclosure", owner: DISCLOSURE_OWNER, order: 60, criticality: "required", fields: ["supplements"], cacheKey: context => JSON.stringify([context.status.cycle, context.status.paths, context.status.sleepingDirectory, getText ? resolveText("message/supplement/navigation", { activeList: "" }, getText) + resolveText("message/supplement/navigation-sleeping", { indexPath: "" }, getText) : ""]), get: (context, write) => {
     const active = context.status.paths.filter(path => path.visibility === "active");
     const sleeping = context.status.sleepingDirectory;
-    const text = [...(active.length ? ["Current active context files (this list supersedes earlier navigation lists):", ...active.map(path => `- ${referenceText(path)}`)] : []), ...(sleeping ? [`Sleeping references index: ${JSON.stringify(sleeping.path)}. Read it to discover other files.`] : [])].join("\n");
+    const text = [...(active.length ? [resolveText("message/supplement/navigation", { activeList: active.map(path => `- ${referenceText(path, getText)}`).join("\n") }, getText)] : []), ...(sleeping ? [resolveText("message/supplement/navigation-sleeping", { indexPath: JSON.stringify(sleeping.path) }, getText)] : [])].join("\n");
     write({ supplements: [{ id: "navigation", owner: DISCLOSURE_OWNER, afterEventSeq: -1, sourceEventSeq: -1, text }] });
   } };
 }
@@ -173,14 +177,18 @@ export const DISCLOSURE_HOST_VIEW = serviceView<{ readonly contextDisclosure?: D
  * the navigation source and the tool-result observer through `context.assembly`. The loop references none of them.
  */
 export function apply(ctx: CordisContext): void {
+  const texts = requireTextsService(ctx, textsServiceKey<ContextTextsService>(CONTEXT_TEXTS_SERVICE_ID), "context-disclosure");
+  if (!ctx.effect) throw new Error("Context text registration requires effect.");
+  for (const entry of TEXTS) ctx.effect(() => texts.register(entry));
+  const getText: import("@actspace/shared").ContextTextGetter = (id, variables) => texts.get(id, variables);
   const host = getService(ctx, DISCLOSURE_HOST_VIEW);
   if (!host?.contextDisclosure) { ctx.provide?.("context.disclosure", undefined); return; }
-  const disclosure = new ProgressiveDisclosure(host.contextDisclosure);
+  const disclosure = new ProgressiveDisclosure(host.contextDisclosure, getText);
   const engine = getService(ctx, CONTEXT_ENGINE_SERVICE);
   const assembly = getService(ctx, CONTEXT_ASSEMBLY_SERVICE);
   if (!engine || !assembly) throw new Error(`Context disclosure requires context.engine and ${CONTEXT_ASSEMBLY_SERVICE_ID}.`);
   const remove = engine.compaction.registerDisclosure(disclosure); ctx.effect?.(() => remove);
-  ctx.effect?.(() => assembly.register({ kind: "disclosure", create: () => createDisclosureSource() }), "context.source.disclosure");
+  ctx.effect?.(() => assembly.register({ kind: "disclosure", create: () => createDisclosureSource(getText) }), "context.source.disclosure");
   ctx.effect?.(() => assembly.registerToolResultObserver((session, event) => disclosure.observe(session, event)), "context.disclosure.observer");
   ctx.provide?.("context.disclosure", disclosure);
 }
