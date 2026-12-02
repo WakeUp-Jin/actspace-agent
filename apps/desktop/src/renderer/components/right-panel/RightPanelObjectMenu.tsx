@@ -1,4 +1,4 @@
-import { BookOpen, Eye, GitBranch, GitFork, Plus } from "lucide-react";
+import { BookOpen, Eye, GitBranch, GitFork, Layers, MessageSquare, Plus } from "lucide-react";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "../ui/Menu";
 import { useRightPanel } from "./RightPanelContext";
 import { useOpenSideChat } from "./side-chat/use-open-side-chat";
@@ -11,15 +11,19 @@ import { useOpenSideChat } from "./side-chat/use-open-side-chat";
  * - 改动：打开当前 workspace 的 Git Review。
  * - Context：完整只读上下文视图。
  * - 侧边对话：从当前会话分出一条新对话（本机运行目标才有）。
+ * - 子 Agent、后台任务：本机和远端（完整 Agent）会话都有，需要有会话。
  */
 
 export function RightPanelObjectMenu({
   sessionId,
   developmentEnabled = true,
+  agentPanelsEnabled = false,
   onOpenReview,
 }: {
   sessionId: string | null;
   developmentEnabled?: boolean;
+  /** 子 Agent、后台任务两项；读运行目标的 `agentPanels`。 */
+  agentPanelsEnabled?: boolean;
   onOpenReview?: () => void;
 }) {
   const { openTab } = useRightPanel();
@@ -40,6 +44,18 @@ export function RightPanelObjectMenu({
               <GitFork size={15} />
               侧边对话
             </MenuItem>
+          ) : null}
+          {agentPanelsEnabled ? (
+            <>
+              <MenuItem disabled={!sessionId} onSelect={() => sessionId && openTab({ id: "subagents", kind: "subagents", title: "子 Agent", sessionId })}>
+                <MessageSquare size={15} />
+                子 Agent
+              </MenuItem>
+              <MenuItem disabled={!sessionId} onSelect={() => sessionId && openTab({ id: "background-tasks", kind: "backgroundTasks", title: "后台任务", sessionId })}>
+                <Layers size={15} />
+                后台任务
+              </MenuItem>
+            </>
           ) : null}
           {developmentEnabled ? (
             <>

@@ -1,0 +1,114 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import test from "node:test";
+
+const installer = resolve("scripts/agent-cli/install.sh");
+function shell(code, args = []) {
+  return spawnSync("sh", ["-c", '. "$1"; shift; ' + code, "test", installer, ...args], { encoding: "utf8", env: { ...process.env, ACTSPACE_INSTALL_LIBRARY: "1" } });
+}
+test("resolves latest and selects numerically newest Node 22 rather than mirror alias/order", () => {
+  const root = mkdtempSync(join(tmpdir(), "actspace-release-"));
+  try {
+    const latest = join(root, "latest.json"), index = join(root, "index.json");
+    writeFileSync(latest, JSON.stringify({ name: "@example/agent-cli", version: "1.2.3-rc.1", dist: { tarball: "irrelevant" } }));
+    writeFileSync(index, JSON.stringify([{ version: "v24.1.0" }, { version: "v22.9.0" }, { version: "v22.20.1" }, { version: "v22.20.0" }]));
+    assert.equal(shell('latest_version "$1"', [latest]).stdout.trim(), "1.2.3-rc.1");
+    assert.equal(shell('node_version "$1"', [index]).stdout.trim(), "v22.20.1");
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+test("checks the selected archive against SHASUMS and rejects tampering or missing entry", () => {
+  const root = mkdtempSync(join(tmpdir(), "actspace-checksum-"));
+  try {
+    const file = "node-v22.20.1-linux-arm64.tar.xz";
+    writeFileSync(join(root, file), "verified");
+    const hash = createHash("sha256").update("verified").digest("hex");
+    writeFileSync(join(root, "SHASUMS256.txt"), `${hash}  ${file}\n`);
+    assert.equal(shell('verify_node "$1" "$2"', [root, file]).status, 0);
+    writeFileSync(join(root, file), "tampered");
+    assert.notEqual(shell('verify_node "$1" "$2"', [root, file]).status, 0);
+    assert.notEqual(shell('verify_node "$1" missing', [root]).status, 0);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+test("generates system and user units with private Node, env file and the right boot target", () => {
+  for (const [home, target] of [["/root", "multi-user.target"], ["/home/alice", "default.target"]]) {
+    const result = shell('service_file "$1" @example/agent-cli "$2"', [home, target]);
+    assert.equal(result.status, 0);
+    assert.ok(result.stdout.includes(`EnvironmentFile=${home}/.actspace/env\n`));
+    assert.ok(result.stdout.includes(`WorkingDirectory=${home}\n`));
+    assert.ok(result.stdout.includes(`Environment="HOME=${home}"`));
+    assert.ok(result.stdout.includes(`ExecStart="${home}/.actspace/runtime/current/bin/node" "${home}/.actspace/node_modules/@example/agent-cli/bin/actspace-agent" host serve`));
+    assert.ok(result.stdout.includes(`WantedBy=${target}`));
+    assert.match(result.stdout, /Restart=always/);
+  }
+  assert.ok(shell('service_file "$1" @example/agent-cli default.target', ["/home/percent%user"]).stdout.includes("percent%%user"));
+});
+test("rejects HOME with spaces or newlines before installing or emitting a unit", () => {
+  for (const home of ["/home/space user", "/home/line\nbreak"]) {
+    const install = spawnSync("sh", [installer], { encoding: "utf8", env: { ...process.env, HOME: home, ACTSPACE_INSTALL_LIBRARY: "0" } });
+    const unit = shell('service_file "$1" @example/agent-cli default.target', [home]);
+    for (const result of [install, unit]) {
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /HOME containing spaces or newlines is unsupported/);
+      assert.equal(result.stdout, "");
+    }
+  }
+});
+test("installer parses as POSIX sh", () => { execFileSync("sh", ["-n", installer]); });
+
+test("user installation pins latest, starts the service and preserves env/config/data on upgrade", () => {
+  const root = mkdtempSync(join(tmpdir(), "actspace-install-"));
+  try {
+    const home = join(root, "home"), fixtures = join(root, "fixtures"), mocks = join(root, "mocks");
+    const release = "node-v22.20.1-linux-x64";
+    const nodeRoot = join(fixtures, release);
+    execFileSync("mkdir", ["-p", home, mocks, join(nodeRoot, "bin"), join(nodeRoot, "lib/node_modules/npm/bin")]);
+    const executable = (name, text) => { writeFileSync(name, text, { mode: 0o755 }); };
+    executable(join(nodeRoot, "bin/node"), `#!/bin/sh\nexec '${process.execPath}' "$@"\n`);
+    writeFileSync(join(fixtures, "cli.js"), `const fs=require('node:fs'),p=require('node:path');const a=process.argv.slice(2);fs.appendFileSync(process.env.TRACE,JSON.stringify(a)+'\\n');if(a[0]==='host'){fs.writeFileSync(a[3],JSON.stringify({providers:[],workspaces:[{path:process.env.HOME}]}));}else if(a[0]==='pair'){console.log('actspace://192.168.1.2:4317/ABCD-EFGH');}else console.log('{}');`);
+    writeFileSync(join(nodeRoot, "lib/node_modules/npm/bin/npm-cli.js"), `const fs=require('node:fs'),p=require('node:path'),a=process.argv.slice(2);fs.appendFileSync(process.env.TRACE,JSON.stringify(a)+'\\n');const prefix=a[a.indexOf('--prefix')+1],dir=p.join(prefix,'node_modules/@actspace/agent-cli/bin');fs.mkdirSync(dir,{recursive:true});fs.copyFileSync(p.join(process.env.FIXTURES,'cli.js'),p.join(dir,'actspace-agent'));`);
+    const archive = `${release}.tar.xz`;
+    execFileSync("tar", ["-cJf", join(fixtures, archive), "-C", fixtures, release]);
+    // Read through a child Node so the fixture setup remains synchronous like shell execution.
+    const checksum = execFileSync(process.execPath, ["-e", "process.stdout.write(require('crypto').createHash('sha256').update(require('fs').readFileSync(process.argv[1])).digest('hex'))", join(fixtures, archive)], { encoding: "utf8" });
+    writeFileSync(join(fixtures, "SHASUMS256.txt"), `${checksum}  ${archive}\n`);
+    writeFileSync(join(fixtures, "index.json"), '[{"version":"v22.20.1"}]');
+    writeFileSync(join(fixtures, "latest"), '{"version":"2.3.4"}');
+    executable(join(mocks, "uname"), '#!/bin/sh\ncase "$1" in -s) echo Linux;; -m) echo x86_64;; esac\n');
+    executable(join(mocks, "getconf"), '#!/bin/sh\necho "glibc 2.36"\n');
+    executable(join(mocks, "id"), '#!/bin/sh\ncase "$1" in -u) echo 1000;; -un) echo alice;; esac\n');
+    for (const tool of ["systemctl"]) executable(join(mocks, tool), `#!/bin/sh\necho '${tool}' "$@" XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" >> "$TRACE"\n`);
+    executable(join(mocks, "loginctl"), '#!/bin/sh\necho loginctl "$@" >> "$TRACE"\ncase "$1" in show-user) echo "Linger=${TEST_LINGER:-no}";; enable-linger) exit "${TEST_LINGER_EXIT:-0}";; esac\n');
+    executable(join(mocks, "curl"), `#!/bin/sh\nfor arg do case "$arg" in http*) url=$arg;; esac; done\nwhile [ "$1" != -o ]; do shift; done\ncp "$FIXTURES/\${url##*/}" "$2"\n`);
+    const trace = join(root, "trace");
+    const env = { ...process.env, HOME: home, PATH: `${mocks}:${process.env.PATH}`, FIXTURES: fixtures, TRACE: trace, ACTSPACE_REGISTRY: "http://local.registry", ACTSPACE_INSTALL_LIBRARY: "0" };
+    const install = () => execFileSync("sh", [installer], { env, encoding: "utf8" });
+    env.XDG_RUNTIME_DIR = "";
+    const denied = spawnSync("sh", [installer], { env: { ...env, TEST_LINGER_EXIT: "1" }, encoding: "utf8" });
+    assert.notEqual(denied.status, 0);
+    assert.match(denied.stderr, /run as root: loginctl enable-linger alice/);
+    assert.equal(existsSync(join(home, ".actspace")), false);
+    assert.doesNotMatch(execFileSync("cat", [trace], { encoding: "utf8" }), /install|curl|systemctl/);
+    rmSync(trace);
+    assert.match(install(), /ActSpace Agent 2\.3\.4 installed/);
+    const envFile = join(home, ".actspace/env"), data = join(home, ".actspace/saved-data");
+    writeFileSync(envFile, "SECRET=preserved\n"); writeFileSync(data, "saved");
+    const firstTrace = execFileSync("cat", [trace], { encoding: "utf8" });
+    env.TEST_LINGER = "yes";
+    env.TEST_LINGER_EXIT = "1"; // Already enabled: must never attempt the denied enable operation.
+    assert.match(install(), /actspace:\/\/192\.168\.1\.2:4317/);
+    const output = execFileSync("cat", [trace], { encoding: "utf8" });
+    assert.match(output, /@actspace\/agent-cli@2\.3\.4/);
+    assert.match(firstTrace, /loginctl enable-linger alice/);
+    assert.equal(output.split("loginctl enable-linger alice").length - 1, 1);
+    assert.match(output, /XDG_RUNTIME_DIR=\/run\/user\/1000/);
+    assert.match(output, /systemctl --user restart actspace-agent.service/);
+    assert.equal(output.split('"host","init"').length - 1, 1);
+    assert.equal(execFileSync("cat", [envFile], { encoding: "utf8" }), "SECRET=preserved\n");
+    assert.equal(execFileSync("cat", [data], { encoding: "utf8" }), "saved");
+    assert.equal(execFileSync(process.execPath, ["-e", "process.stdout.write(String(require('fs').statSync(process.argv[1]).mode&511))", envFile], { encoding: "utf8" }), "384");
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});

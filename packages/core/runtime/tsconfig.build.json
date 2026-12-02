@@ -82,6 +82,9 @@
       "path": "./../../english-learning/english-learning/tsconfig.build.json"
     },
     {
+      "path": "./../../hand/hand-service/tsconfig.build.json"
+    },
+    {
       "path": "./../../harness-evolution/harness-control/tsconfig.build.json"
     },
     {
@@ -182,6 +185,9 @@
     },
     {
       "path": "./../../image/tool-image-inspection/tsconfig.build.json"
+    },
+    {
+      "path": "./../../hand/tool-remote-hand/tsconfig.build.json"
     },
     {
       "path": "./../tool-runtime/tsconfig.build.json"

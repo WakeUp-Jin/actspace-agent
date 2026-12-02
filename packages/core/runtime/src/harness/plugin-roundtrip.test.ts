@@ -123,7 +123,7 @@ describe("Harness plugin idle in-place roundtrip (design 16 §10)", () => {
     await mkdir(workspace, { recursive: true });
     await writeFile(join(workspace, "note.txt"), "往返测试的文件\n");
     t = await launch({ dataRoot, workspace });
-    expect(HARNESS_ENTRIES).toHaveLength(36);
+    expect(HARNESS_ENTRIES).toHaveLength(37);
     const builtin = getService(t.launched.value.context, AGENT_RUNTIME_SERVICE)!.harnesses.inspect("main").current!.description.composition;
     expect(builtin.entries.filter(entry => HARNESS_ENTRIES.includes(entry.entryId) && !(entry.enabled && entry.state !== "skipped")).map(entry => entry.entryId)).toEqual([]);
     const first = await observe(t, "baseline");

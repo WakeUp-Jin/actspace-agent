@@ -247,6 +247,11 @@ export const desktopBridgeContract = {
     call: invoke<HostCallInput, unknown>(HOST_IPC.call),
     preview: invoke<HostArtifactRef, HostArtifactPreview>(HOST_IPC.preview),
     download: invoke<HostArtifactRef, void>(HOST_IPC.download),
+    /** 每个连接一项：手或 Agent、给本机会话使用的开关、代理工具清单。 */
+    handList: invoke<void, S.RemoteHandView[]>(CH.listHostHands),
+    setHandEnabled: invoke<S.RemoteHandSetEnabledInput, void>(CH.setHostHandEnabled),
+    /** 粘贴连接码添加服务器；名称取服务器的主机名。 */
+    addByCode: invoke<S.AddHostByCodeInput, HostConnection>(CH.addHostByCode),
   },
   events: {
     agentStream: event<S.RuntimeStreamEvent>(CH.agentStream),
@@ -258,6 +263,7 @@ export const desktopBridgeContract = {
     /** 主进程开始优雅退出；main 不带 payload 时按正常退出处理。 */
     shuttingDown: event<S.AppShutdownNotice>(CH.appShuttingDown, { reason: "normal" }),
     hostsChanged: event<HostConnection[]>(HOST_IPC.changed),
+    hostHandsChanged: event<S.RemoteHandView[]>(CH.hostHandsChanged),
     hostEvent: event<HostEventEnvelope>(HOST_IPC.event),
     hostUploadProgress: event<HostUploadProgress>(HOST_IPC.uploadProgress),
     resourceSample: event<S.ResourceSampleNotice>(RESOURCE_MONITOR_CHANNELS.sample),

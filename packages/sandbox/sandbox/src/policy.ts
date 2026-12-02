@@ -14,6 +14,7 @@ export type SandboxTemplate = {
   readonly denyRead: readonly string[];
   /** Relative paths denied for writing below every writable root, e.g. `.git/hooks`. */
   readonly denyWriteWithinWritable: readonly string[];
+  readonly guardedWithinWritable?: readonly string[];
   readonly requiredCapabilities: readonly SandboxCapability[];
 };
 export type TemplateEnvironment = {
@@ -46,8 +47,11 @@ export function sandboxTemplate(purpose: SandboxPurpose, environment: TemplateEn
     purpose, network: { mode: "unrestricted" }, read: { mode: "all" },
     denyRead,
     // Hooks and config run outside the sandbox on the user's next git command.
-    denyWriteWithinWritable: [".git/hooks", ".git/config"],
-    requiredCapabilities: ["filesystem.write", "filesystem.read-deny", "filesystem.write-deny", "process.inherit"],
+    denyWriteWithinWritable: environment.platform === "linux" ? [] : [".git/hooks", ".git/config"],
+    ...(environment.platform === "linux" ? { guardedWithinWritable: [".git/hooks", ".git/config"] } : {}),
+    requiredCapabilities: environment.platform === "linux"
+      ? ["filesystem.write", "filesystem.read-deny", "process.inherit"]
+      : ["filesystem.write", "filesystem.read-deny", "filesystem.write-deny", "process.inherit"],
   });
 }
 
@@ -103,7 +107,9 @@ export async function resolvePolicy(request: SandboxRequest, template: SandboxTe
   if (network!.mode === "allowlist" && network!.credentials?.length) derived.push("network.credential-injection");
   if (limits && Object.keys(limits).length) derived.push("process.resource-limits");
   const requiredCapabilities = unique([...DEFAULT_TEMPLATE.requiredCapabilities, ...template.requiredCapabilities, ...request.requiredCapabilities ?? [], ...derived]).sort() as SandboxCapability[];
-  const filesystem = Object.freeze({ read: readPolicy, readWrite, denyRead, denyWrite });
+  const filesystem = Object.freeze({ read: readPolicy, readWrite, denyRead, denyWrite,
+    ...(template.guardedWithinWritable ? { guardedWithinWritable: template.guardedWithinWritable } : {}),
+  });
   const bounds = { purpose: request.purpose, isolation: request.isolation, filesystem, network: network, requiredCapabilities, timeoutMs: request.timeoutMs ?? null, limits: limits ?? null };
   const policy: SandboxPolicy = {
     purpose: request.purpose, isolation: request.isolation, argv: Object.freeze([...request.argv]), cwd: resolve(request.cwd), env: Object.freeze({ ...request.env }), scratchDir: resolve(request.scratchDir),

@@ -9,11 +9,14 @@ import type { SidebarView } from "../Sidebar";
  * 只在开发构建里生效（`import.meta.env.DEV` 在打包版是常量 false），Electron 与打包版永远从聊天页开始。
  */
 const START_SECTION: Record<string, SettingsSectionId> = { "harness-stats": "harnessStats", "usage-stats": "usage" };
+// `?mock=hands&view=settings` 打开「设置 → Agent 服务器」；不带 `view=settings` 时 `hands` 场景从聊天页开始（看审批卡的服务器标签）。
+const HANDS_SETTINGS = "hands";
 
 function params(): URLSearchParams | null {
   if (!import.meta.env.DEV || typeof window === "undefined") return null;
   const search = new URLSearchParams(window.location.search);
-  return START_SECTION[search.get("mock") ?? ""] ? search : null;
+  const mock = search.get("mock") ?? "";
+  return START_SECTION[mock] || (mock === HANDS_SETTINGS && search.get("view") === "settings") ? search : null;
 }
 
 export function devStartView(): SidebarView | null {
@@ -22,6 +25,7 @@ export function devStartView(): SidebarView | null {
 
 export function devStartSettingsSection(): SettingsSectionId | null {
   const mock = params()?.get("mock");
+  if (mock === HANDS_SETTINGS) return "hosts";
   return mock ? START_SECTION[mock] ?? null : null;
 }
 

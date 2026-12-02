@@ -339,6 +339,7 @@ function BashApprovalBlock({
   const heads = script ? scriptSummary(script, "运行 ") : getShellCommandHeads(message.command).join(", ");
   return (
     <ApprovalCard
+      serverName={decision.serverName}
       icon={<SquareTerminal size={14} />}
       target={
         <>

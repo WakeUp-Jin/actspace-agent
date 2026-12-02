@@ -1,6 +1,7 @@
 import type { AgentLiveEvent } from "@actspace/shared/runtime-v2";
 import type { RuntimeStreamEvent } from "@actspace/shared";
 import type { RuntimeJsonValue } from "@actspace/shared/runtime-v2";
+import type { HandOrigin } from "@actspace/shared/host-protocol";
 import { FileGenerationCounter } from "./file-generation-counter.js";
 import { toolPreview } from "../sessions/tool-card.js";
 import { SubagentActivity } from "./subagent-activity.js";
@@ -15,7 +16,15 @@ export class FixedRendererStreamAdapter {
    * `coalesceMs`. Any other event flushes the pending delta first, so order never changes; the run end,
    * `clearTransient` and `dispose` flush as well. 0 (default) emits every delta immediately.
    */
-  constructor(private readonly workspaceFor: (sessionId: string) => string | undefined = () => undefined, private readonly coalesceMs = 0) {}
+  constructor(
+    private readonly workspaceFor: (sessionId: string) => string | undefined = () => undefined,
+    private readonly coalesceMs = 0,
+    /**
+     * Tells which connected server a proxy tool name (`<prefix>__<tool>`) belongs to; the desktop passes its server list.
+     * A call to such a tool is drawn as the original tool (`prefix__bash` as `bash`), the same as a local call.
+     */
+    private readonly remoteOrigin: (toolName: string) => HandOrigin | undefined = () => undefined,
+  ) {}
   #pendingDelta: Extract<RuntimeStreamEvent, { type: "assistant_text_delta" | "assistant_thinking_delta" }> | undefined;
   #deltaTimer: ReturnType<typeof setTimeout> | undefined;
   readonly #calls = new Map<string, Entry>();
@@ -68,7 +77,7 @@ export class FixedRendererStreamAdapter {
   }
   #key(sessionId: string, agentRunId: string, callId: string): string { return JSON.stringify([sessionId, agentRunId, callId]); }
   #preview(entry: Entry) {
-    const preview = toolPreview(entry.identity.toolName, undefined, entry.message ? { summary: entry.message } : {}, { args: entry.args }, undefined, entry.identity.sessionId, entry.identity.agentRunId, entry.phase, this.workspaceFor(entry.identity.sessionId), entry.additions === undefined && entry.deletions === undefined ? undefined : { additions: entry.additions ?? 0, deletions: entry.deletions ?? 0 });
+    const preview = toolPreview(this.remoteOrigin(entry.identity.toolName)?.tool ?? entry.identity.toolName, undefined, entry.message ? { summary: entry.message } : {}, { args: entry.args }, undefined, entry.identity.sessionId, entry.identity.agentRunId, entry.phase, this.workspaceFor(entry.identity.sessionId), entry.additions === undefined && entry.deletions === undefined ? undefined : { additions: entry.additions ?? 0, deletions: entry.deletions ?? 0 });
     if ((preview.kind === "write" || preview.kind === "edit_diff") && entry.phase !== "finished") {
       preview.generationProgress = { phase: entry.phase === "streaming" ? "generating" : entry.phase === "prepared" ? "preparing" : "saving", characters: entry.counter?.count ?? 0 };
     }
@@ -188,8 +197,11 @@ export class FixedRendererStreamAdapter {
       this.#clearTimer(entry);
       entry.counter = undefined;
       entry.phase = "finished";
-      const preview = toolPreview(event.name, undefined, event.result as unknown as Record<string, RuntimeJsonValue>, { args: entry.args }, undefined, event.sessionId, event.agentRunId, "finished", this.workspaceFor(event.sessionId));
-      this.#emit({ type: "tool_finished", ...entry.identity, resultEventId: event.resultEventId, isError: event.result.status !== "completed", status: event.result.status, preview });
+      // A refusal on a connected server (the user said no, or the server's policy did) ends as `failed` in the Tool Runtime; it reads as 已拒绝, like a local one.
+      const origin = this.remoteOrigin(event.name) ?? originOfResult(event.result);
+      const status = origin !== undefined && event.result.status === "failed" && isRemoteDenial(event.result) ? "denied" : event.result.status;
+      const preview = toolPreview(origin?.tool ?? event.name, undefined, { ...event.result, status, ...(origin !== undefined && Array.isArray(event.result.detail) ? { detail: event.result.detail.filter((block) => (block as { label?: unknown })?.label !== "background-task") } : {}) } as unknown as Record<string, RuntimeJsonValue>, { args: entry.args }, undefined, event.sessionId, event.agentRunId, "finished", this.workspaceFor(event.sessionId));
+      this.#emit({ type: "tool_finished", ...entry.identity, resultEventId: event.resultEventId, isError: status !== "completed", status, preview });
       entry.args = {};
     }
   }
@@ -201,6 +213,21 @@ export class FixedRendererStreamAdapter {
     if (update.deletions !== undefined) entry.deletions = Math.max(0, update.deletions);
     this.#publish(entry);
   }
+}
+
+/** Failure codes of a connected server's call that mean "refused", not "went wrong" (`tool-remote-hand` execute.ts). */
+const REMOTE_DENIAL_CODES: ReadonlySet<string> = new Set(["APPROVAL_DENIED", "POLICY_DENIED"]);
+function isRemoteDenial(result: object): boolean {
+  const failure = (result as { failure?: unknown }).failure;
+  return typeof failure === "object" && failure !== null && REMOTE_DENIAL_CODES.has(String((failure as { code?: unknown }).code));
+}
+/** A finished remote call carries the exact `{ serverId, serverName, tool }` in an `origin` detail block. */
+function originOfResult(result: object): HandOrigin | undefined {
+  const detail = (result as { detail?: unknown }).detail;
+  if (!Array.isArray(detail)) return undefined;
+  const block = detail.find((item) => typeof item === "object" && item !== null && (item as { label?: unknown }).label === "origin") as { value?: unknown } | undefined;
+  const value = block?.value as Partial<HandOrigin> | null | undefined;
+  return value && typeof value.serverId === "string" && typeof value.serverName === "string" && typeof value.tool === "string" ? { serverId: value.serverId, serverName: value.serverName, tool: value.tool } : undefined;
 }
 
 function isNoticeKind(kind: string): kind is "bash" | "agent" | "subagent" | "agent_message" {

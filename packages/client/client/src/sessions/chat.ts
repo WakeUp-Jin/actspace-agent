@@ -137,7 +137,7 @@ export function projectChatEvents(
       projected.push({ ...base, id: eventId(event), type: "tool_call", payload: { id: callId, name: string(data.name) ?? "tool", arguments: record(data.args) } });
       if (tool?.state === "running") {
         projected.push({ ...base, id: `${eventId(event)}-running`, type: "tool_result", payload: {
-          toolCallId: callId, toolName: tool.name, status: "running",
+          toolCallId: callId, toolName: tool.name, status: "running", ...(tool.origin ? { origin: tool.origin } : {}),
           uiPreview: toolPreview(tool.name, tool, {}, data, index.childByCall.get(callId), snapshot.sessionId, identity.agentRunId, "running", snapshot.workspaceRoot ?? undefined, undefined, undefined, index.describeAgent),
         } });
       }
@@ -157,8 +157,9 @@ export function projectChatEvents(
         payload: {
           toolCallId: callId,
           toolName,
+          ...(tool?.origin ? { origin: tool.origin } : {}),
           ok,
-          status: string(data.status) ?? tool?.state,
+          status: tool?.state === "denied" ? "denied" : string(data.status) ?? tool?.state,
           summary: string(data.summary) ?? tool?.summary ?? (ok ? "Tool completed" : "Tool failed"),
           modelOutput: modelOutputText(data.modelOutput) || toolModelOutputText(tool),
           uiPreview: preview,
@@ -323,7 +324,7 @@ export function projectSubagentTranscript(snapshot: RuntimeSessionSnapshot, jour
     if (events.some(event => event.type === "tool_result" && (event.payload as { toolCallId?: string }).toolCallId === tool.callId)) continue;
     const call = index.callData.get(tool.callId);
     events.push({ id: `live-tool:${tool.callId}`, sessionId: snapshot.sessionId, agentRunId: "subagent-live", timestamp: tool.startedAt ?? new Date(0).toISOString(), type: "tool_result",
-      payload: { toolCallId: tool.callId, status: "running", uiPreview: toolPreview(tool.name, tool, {}, call, index.childByCall.get(tool.callId), snapshot.sessionId, "subagent-live", "running", snapshot.workspaceRoot ?? undefined) } } as SessionEvent);
+      payload: { toolCallId: tool.callId, status: "running", ...(tool.origin ? { origin: tool.origin } : {}), uiPreview: toolPreview(tool.name, tool, {}, call, index.childByCall.get(tool.callId), snapshot.sessionId, "subagent-live", "running", snapshot.workspaceRoot ?? undefined) } } as SessionEvent);
   }
   return events;
 }

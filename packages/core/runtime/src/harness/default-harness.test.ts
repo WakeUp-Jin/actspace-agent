@@ -245,7 +245,7 @@ it("executes the default Loop from its fixed closure with Harness-owned policies
 it("derives the main Agent form from the catalog entries that declare tools", () => {
   const members = new Map(MAIN_AGENT_FORM.members.map(member => [member.id, member]));
   expect([...members.keys()]).toEqual([
-    "actspace.filesystem-read", "actspace.filesystem-search", "actspace.filesystem-write", "actspace.web-tools", "actspace.deep-search", "actspace.image-generation",
+    "actspace.filesystem-read", "actspace.filesystem-search", "actspace.filesystem-write", "actspace.web-tools", "actspace.deep-search", "actspace.tool-remote-hand", "actspace.image-generation",
     "actspace.shell-tools", "actspace.image-inspection", "actspace.document", "actspace.todo", "actspace.browser-tools", "actspace.background-tasks",
     "actspace.subagent-tools", "actspace.subagent-codex", "actspace.subagent-claude-code", "actspace.plugin-manager",
   ]);
@@ -285,7 +285,7 @@ it("publishes every tool plugin as its own artifact so a patch replaces one plug
   try {
     const request = await prepareDefaultHarnessArtifact({ artifactRoot, sourceRoot: runtimeInstallation().defaultHarnessRoot, resolveModule: runtimeInstallation().resolveModule, hostCapabilities: ["process"] });
     const toolPlugins = harnessToolPluginEntries();
-    expect(toolPlugins.map(entry => entry.id)).toEqual(["filesystem-read", "filesystem-search", "filesystem-write", "web-tools", "deep-search", "image-generation", "shell-tools", "image-inspection", "document", "todo-tools", "browser-tools", "background-tasks", "subagent-tools", "subagent-codex", "subagent-claude-code", "plugin-manager"]);
+    expect(toolPlugins.map(entry => entry.id)).toEqual(["filesystem-read", "filesystem-search", "filesystem-write", "web-tools", "deep-search", "remote-hand", "image-generation", "shell-tools", "image-inspection", "document", "todo-tools", "browser-tools", "background-tasks", "subagent-tools", "subagent-codex", "subagent-claude-code", "plugin-manager"]);
     expect(request.artifacts.size).toBe(toolPlugins.length + 1);
     expect(request.composition.manifests.map(manifest => manifest.pluginId)).toEqual([DEFAULT_HARNESS_KERNEL_ID, ...toolPlugins.map(entry => entry.manifest.pluginId)]);
     // The kernel keeps the loop, context and tools runtime; it no longer carries any tool plugin.

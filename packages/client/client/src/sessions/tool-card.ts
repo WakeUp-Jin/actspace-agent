@@ -10,11 +10,13 @@ const PATH_RULES: PathRules = { relative, isAbsolute, sep: "/" };
 
 export function toolPreview(toolName: string, tool: RuntimeToolView | undefined, data: EventRecord, call: EventRecord | undefined, child: { childSessionId: string; presetId: string; status: string; model?: string; subagent?: SubagentView } | undefined, sessionId: string, agentRunId: string, phase: "streaming" | "prepared" | "running" | "finished" = "finished", workspaceRoot?: string, fileChangeStats?: FileChangeStats, background?: { readonly status: string }, describeAgent?: (agentId: string) => string | undefined): ToolUiPreview {
   data = { ...(tool?.approvalMode ? { approvalMode: tool.approvalMode } : {}), ...(tool?.approvalReason ? { approvalReason: tool.approvalReason } : {}), ...data };
-  const localName = toolName;
+  // A call that ran on a connected server looks like the original tool (`ubuntu-dev__read` renders as `read`).
+  const localName = tool?.origin?.tool ?? toolName;
   const args = record(call?.args);
   const displayPath = (value: string) => workspaceDisplayPath(value, workspaceRoot);
   const terminal = phase === "finished";
-  const state = string(data.status) ?? tool?.state;
+  // The projection settles a refusal on a connected server as `denied`; the journal fact says `failed`.
+  const state = tool?.state === "denied" ? "denied" : string(data.status) ?? tool?.state;
   const failure = record(data.failure);
   const errorMessage = string(failure.message) ?? tool?.failure?.message;
   const summary = tool?.summary ?? string(data.summary) ?? (terminal ? "Tool completed" : phase === "streaming" ? "Preparing tool arguments" : phase === "prepared" ? "Preparing tool" : "Running");
@@ -58,7 +60,8 @@ export function toolPreview(toolName: string, tool: RuntimeToolView | undefined,
   if (localName === "bash" || localName === "bash_output" || localName === "bash_kill") {
     // Summary is diagnostic detail, never the title of a compact tool row.
     // Missing environment/exit facts stay unknown; do not parse them from prose.
-    const backgroundTask = record(detailValue(data, "background-task"));
+    // A command that went to the background on a connected server is a task of that server: this machine's 「后台任务」 panel has no such task, so the row has no link and is done when the call returns.
+    const backgroundTask = tool?.origin ? {} : record(detailValue(data, "background-task"));
     const backgroundTaskId = string(backgroundTask.taskId);
     const environment = record(detailValue(data, "environment"));
     const sandboxed = typeof environment.sandboxed === "boolean" ? environment.sandboxed : undefined;
@@ -85,7 +88,7 @@ export function toolPreview(toolName: string, tool: RuntimeToolView | undefined,
   // 查看类子智能体工具只显示标题：工具结果（模型清单原文；老会话的「wait_agent completed」「Input arrived.」）是给模型看的，失败时才带错误。
   const titleOnly = SUBAGENT_TITLE_ONLY_TOOLS.has(toolName);
   const content = titleOnly ? errorMessage ?? "" : [toolName === "send_message" ? string(args.message) : undefined, summary, output, errorMessage].filter(Boolean).join("\n\n");
-  return { kind: "generic", title: subagentTitle ?? toolName, content, ...(artifacts.length ? { artifacts } : {}), ...(subagentLink ? { subagentLink } : {}) };
+  return { kind: "generic", title: subagentTitle ?? localName, content, ...(artifacts.length ? { artifacts } : {}), ...(subagentLink ? { subagentLink } : {}) };
 }
 
 /** Subagent tools whose result is only for the model: the row shows just the title. `wait_agent` / `list_agents` appear only in old Sessions. */

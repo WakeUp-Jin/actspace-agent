@@ -69,6 +69,24 @@ describe("main Agent form", () => {
     await scope.dispose();
   });
 
+  it("lets a member leave its optional tools unregistered, and still requires the others", async () => {
+    const form = defineMainAgentForm([{ id: "test.web", version: 1, required: true, toolNames: ["web", "web_search"], optionalToolNames: ["web_search"] }]);
+    const fake = (names: readonly string[]) => ({ registry: { listDefinitions: () => names.map(name => ({ name, pluginId: "test.web" })) } }) as unknown as ToolRuntime;
+    const without = new AgentScope("no-search");
+    expect(activateAgentFormTools(form, without, fake(["web"])).members[0]!.toolNames).toEqual(["web"]);
+    expect(without.tools.get("web_search")).toBeUndefined();
+    const withSearch = new AgentScope("search");
+    expect(activateAgentFormTools(form, withSearch, fake(["web", "web_search"])).members[0]!.toolNames).toEqual(["web", "web_search"]);
+    const broken = new AgentScope("broken");
+    expect(() => activateAgentFormTools(form, broken, fake(["web_search"]))).toThrow(/incomplete or unavailable/);
+    await Promise.all([without.dispose(), withSearch.dispose(), broken.dispose()]);
+  });
+
+  it("accepts a member with only run-time tools and refuses an optional tool it does not declare", () => {
+    expect(() => defineMainAgentForm([{ id: "test.dynamic", version: 1, required: false, toolNames: [], dynamicTools: true }])).not.toThrow();
+    expect(() => defineMainAgentForm([{ id: "test.bad", version: 1, required: true, toolNames: ["a"], optionalToolNames: ["b"] }])).toThrow(/does not declare/);
+  });
+
   it("rejects duplicate members, shared tool names, toolless members and zero versions", () => {
     expect(() => defineMainAgentForm([MEMBERS[0]!, MEMBERS[0]!])).toThrow(/listed twice/);
     expect(() => defineMainAgentForm([MEMBERS[0]!, { id: "test.other", version: 1, required: true, toolNames: ["read_file"] }])).toThrow(/claimed by both/);

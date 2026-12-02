@@ -44,6 +44,8 @@ it("switches the new server form to an SSH tunnel and pairs with the alias and p
   const add = vi.fn(async () => ({}));
   setupBridge({ "hosts.list": async () => [], "hosts.add": add, "events.hostsChanged": () => () => {} } as never);
   render(<HostConnectionsSettings />);
+  // 没有服务器时直接展开添加面板，默认填连接码；手动填写和 SSH 隧道从面板里的链接进入。
+  await userEvent.click(await screen.findByRole("button", { name: "手动填写地址" }));
   const kind = screen.getByRole("combobox", { name: "连接方式" });
   expect(kind).toHaveTextContent("WSS");
   fireEvent.change(screen.getByLabelText("服务器地址"), { target: { value: "wss://typed.example" } });
@@ -207,8 +209,8 @@ it("reports a recorded workspace that no longer exists on the Host", async () =>
   remoteSessionPrefs.remove(id);
 });
 
-it("opens 设置 › 远端 Host from 连接远端机器… when no Host is configured", async () => {
-  // 09 T18：没有 Host 时运行位置菜单的第二项是「连接远端机器…」，点击进入设置的远端 Host 页。
+it("opens 设置 › Agent 服务器 from 连接远端机器… when no Host is configured", async () => {
+  // 09 T18：没有 Host 时运行位置菜单的第二项是「连接远端机器…」，点击进入设置的 Agent 服务器页。
   setupBridge({
     "app.getBootstrapState": async () => ({ appVersion: "test", dataRoot: "/tmp/test", sessionRoot: "/tmp/test", logRoot: "/tmp/test", tmpRoot: "/tmp/test", workspaceRoot: "/tmp/workspace" }),
     "workspaces.list": async () => ({ version: 1, items: [] }),

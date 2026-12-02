@@ -22,7 +22,10 @@ export function createSessionGateway(remote: SessionGatewayRemote | undefined): 
     if (channel === RUNTIME_FIXED_RENDERER_CHANNELS.createSession && input.hostId) return remote.create(input);
     // 审批按 hostId 路由（15 T10/T11），不看 requestId 的格式。
     if (channel === RUNTIME_FIXED_RENDERER_CHANNELS.submitApproval && isHostId(input.hostId)) return remote.decide(input);
-    const ref: SessionLocatorRef | null = typeof input.sessionId === "string" ? decodeSessionLocator(input.sessionId) : null;
+    // 子 Agent 过程的入参把会话 id 放在 transcriptRef 里。
+    const owner = typeof input.sessionId === "string" ? input.sessionId
+      : channel === RUNTIME_FIXED_RENDERER_CHANNELS.getSubAgentTranscript && input.transcriptRef && typeof input.transcriptRef === "object" && typeof (input.transcriptRef as { sessionId?: unknown }).sessionId === "string" ? (input.transcriptRef as { sessionId: string }).sessionId : undefined;
+    const ref: SessionLocatorRef | null = owner !== undefined ? decodeSessionLocator(owner) : null;
     if (ref) return remote.handle(channel, input, ref);
     return remote.mergeList(channel, input, await next());
   };

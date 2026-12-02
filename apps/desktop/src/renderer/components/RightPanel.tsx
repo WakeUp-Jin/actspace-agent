@@ -40,6 +40,7 @@ const RIGHT_PANEL_CLASS = "flex h-full min-h-0 min-w-0 flex-col overflow-hidden 
 const RIGHT_PANEL_CONTENT_CLASS = "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden";
 export const RightPanel = memo(function RightPanel({
   developmentEnabled = true,
+  agentPanelsEnabled = developmentEnabled,
   contextState,
   contextRevision,
   sessionId,
@@ -50,6 +51,8 @@ export const RightPanel = memo(function RightPanel({
   onSendToAgent,
 }: {
   developmentEnabled?: boolean;
+  /** 子 Agent、后台任务面板；远端会话开它不开 developmentEnabled。 */
+  agentPanelsEnabled?: boolean;
   contextState?: ContextState | null;
   contextRevision?: number;
   sessionId?: string | null;
@@ -74,12 +77,13 @@ export const RightPanel = memo(function RightPanel({
 
   return (
     <aside className={RIGHT_PANEL_CLASS}>
-      <RightPanelTabs developmentEnabled={developmentEnabled} sessionId={sessionId ?? null} />
+      <RightPanelTabs developmentEnabled={developmentEnabled} agentPanelsEnabled={agentPanelsEnabled} sessionId={sessionId ?? null} />
       {showFileBar ? <WorkspaceOperationBar activeTab={activeTab} workspaceRoot={workspaceRoot} /> : null}
       <div className={RIGHT_PANEL_CONTENT_CLASS}>
         <RightPanelBody
-          tab={!developmentEnabled && visibleActiveTab && isDevelopmentTab(visibleActiveTab) ? null : visibleActiveTab}
+          tab={visibleActiveTab && isTabDisabled(visibleActiveTab, developmentEnabled, agentPanelsEnabled) ? null : visibleActiveTab}
           developmentEnabled={developmentEnabled}
+          agentPanelsEnabled={agentPanelsEnabled}
           contextState={contextState}
           contextRevision={contextRevision}
           sessionId={sessionId}
@@ -107,14 +111,23 @@ function SideChatTabIcon({ status }: { status: SessionUiStatusKind | undefined }
 }
 
 function isDevelopmentTab(tab: RightPanelTab): boolean {
-  return isWorkspaceFileTab(tab) || ["docs", "review", "turnReview", "subagents", "backgroundTasks"].includes(tab.kind);
+  return isWorkspaceFileTab(tab) || ["docs", "review", "turnReview"].includes(tab.kind);
+}
+
+function isAgentTab(tab: RightPanelTab): boolean {
+  return tab.kind === "subagents" || tab.kind === "backgroundTasks";
+}
+
+/** 当前运行目标不支持的面板：它的 Tab 不显示，内容回到启动页。 */
+function isTabDisabled(tab: RightPanelTab, developmentEnabled: boolean, agentPanelsEnabled: boolean): boolean {
+  return (!developmentEnabled && isDevelopmentTab(tab)) || (!agentPanelsEnabled && isAgentTab(tab));
 }
 
 // 展示部分在 RightPanelTabStrip；这里只管普通会话的 Tab 来源。
-function RightPanelTabs({ developmentEnabled, sessionId }: { developmentEnabled: boolean; sessionId: string | null }) {
+function RightPanelTabs({ developmentEnabled, agentPanelsEnabled, sessionId }: { developmentEnabled: boolean; agentPanelsEnabled: boolean; sessionId: string | null }) {
   const { tabs: allTabs, activeTabId, setActiveTab, requestCloseTab } = useRightPanel();
   const sideChat = useSideChatRuntime();
-  const tabs = allTabs.filter((tab) => isVisibleTab(tab, sessionId) && (developmentEnabled || !isDevelopmentTab(tab)));
+  const tabs = allTabs.filter((tab) => isVisibleTab(tab, sessionId) && !isTabDisabled(tab, developmentEnabled, agentPanelsEnabled));
   return (
     <RightPanelTabStrip
       label="右侧面板"
@@ -134,6 +147,7 @@ function RightPanelTabs({ developmentEnabled, sessionId }: { developmentEnabled:
 
 function RightPanelBody({
   developmentEnabled,
+  agentPanelsEnabled,
   tab,
   contextState,
   contextRevision,
@@ -145,6 +159,7 @@ function RightPanelBody({
   onSendToAgent,
 }: {
   developmentEnabled: boolean;
+  agentPanelsEnabled: boolean;
   tab: RightPanelTab | null;
   contextState?: ContextState | null;
   contextRevision?: number;
@@ -159,6 +174,7 @@ function RightPanelBody({
     return (
       <RightPanelLauncher
         developmentEnabled={developmentEnabled}
+        agentPanelsEnabled={agentPanelsEnabled}
         sessionId={sessionId ?? null}
         onOpenReview={onOpenReview}
       />
@@ -200,10 +216,12 @@ function RightPanelBody({
 
 function RightPanelLauncher({
   developmentEnabled,
+  agentPanelsEnabled,
   sessionId,
   onOpenReview,
 }: {
   developmentEnabled: boolean;
+  agentPanelsEnabled: boolean;
   sessionId: string | null;
   onOpenReview?: () => void;
 }) {
@@ -221,7 +239,7 @@ function RightPanelLauncher({
       onClick: () => void sideChat.open().catch(() => undefined),
     });
   }
-  if (developmentEnabled) {
+  if (agentPanelsEnabled) {
     items.push(
       {
         id: "subagents",
@@ -239,6 +257,10 @@ function RightPanelLauncher({
         disabled: !sessionId,
         onClick: () => sessionId && openTab({ id: "background-tasks", kind: "backgroundTasks", title: "后台任务", sessionId }),
       },
+    );
+  }
+  if (developmentEnabled) {
+    items.push(
       {
         id: "docs",
         label: "MD 文档",

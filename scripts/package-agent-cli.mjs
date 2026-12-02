@@ -5,6 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const deployOptions = process.argv.includes("--npm-release") ? ["--config.node-linker=hoisted"] : [];
 const target = `${process.platform}-${process.arch}`;
 const requestedArtifactRoot = resolve(readOption("--out-dir") ?? join(repoRoot, "artifacts", "agent-cli-managed", target));
 await mkdir(requestedArtifactRoot, { recursive: true });
@@ -17,12 +18,12 @@ await rm(archive, { force: true });
 await mkdir(artifactRoot, { recursive: true });
 run("pnpm", ["--filter", "@actspace/agent-cli...", "build"]);
 try {
-  run("pnpm", ["--filter", "@actspace/agent-cli", "deploy", "--legacy", "--prod", "--offline", packageRoot]);
+  run("pnpm", [...deployOptions, "--filter", "@actspace/agent-cli", "deploy", "--legacy", "--prod", "--offline", packageRoot]);
 } catch {
   process.stderr.write("Offline managed CLI deploy failed; retrying with registry access.\n");
   // A failed deploy leaves a partial tree behind, and pnpm refuses to deploy into a non-empty directory.
   await rm(packageRoot, { recursive: true, force: true });
-  run("pnpm", ["--filter", "@actspace/agent-cli", "deploy", "--legacy", "--prod", packageRoot]);
+  run("pnpm", [...deployOptions, "--filter", "@actspace/agent-cli", "deploy", "--legacy", "--prod", packageRoot]);
 }
 run("node", [join(repoRoot, "scripts/check-provider-proxy-package.mjs"), packageRoot]);
 await rm(join(packageRoot, "node_modules", ".pnpm", "node_modules", "@actspace", "agent-cli"), { force: true });

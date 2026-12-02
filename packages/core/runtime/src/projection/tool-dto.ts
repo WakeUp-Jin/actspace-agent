@@ -7,6 +7,7 @@ import type {
   RuntimeToolRendererHint,
   RuntimeToolView,
 } from "@actspace/shared/runtime-v2/projection";
+import type { HandOrigin } from "@actspace/shared/host-protocol";
 import type { SessionEventEnvelopeV1 } from "@actspace/session-journal";
 import type { ToolExecutionResult } from "@actspace/tool-runtime";
 import type { ToolDetailBlock, ToolModelOutputBlock } from "@actspace/tool-runtime";
@@ -39,7 +40,33 @@ export function createArgsSummary(args: RuntimeJsonValue): RuntimeToolArgsSummar
   return Object.freeze({ text: truncate(text, 1200), fields: Object.freeze(fields) });
 }
 
+/** Plugin id of the desktop's remote-hand proxy tools (`@actspace/tool-remote-hand`); their names are `<prefix>__<tool>`. */
+const REMOTE_HAND_PLUGIN_ID = "actspace.tool-remote-hand";
+
+/**
+ * Where a call ran. A running call only has its name, so the server is its name prefix; a finished one carries the exact
+ * `{ serverId, serverName, tool }` in an `origin` detail block, which wins.
+ */
+function originFromIdentity(identity: ToolProjectionIdentity): HandOrigin | undefined {
+  if (identity.pluginId !== REMOTE_HAND_PLUGIN_ID) return undefined;
+  const at = identity.name.indexOf("__");
+  if (at <= 0 || at + 2 >= identity.name.length) return undefined;
+  const prefix = identity.name.slice(0, at);
+  return Object.freeze({ serverId: prefix, serverName: prefix, tool: identity.name.slice(at + 2) });
+}
+
+/** Failure codes of a connected server's call that mean "refused" (`tool-remote-hand` execute.ts). */
+const REMOTE_DENIAL_CODES: ReadonlySet<string> = new Set(["APPROVAL_DENIED", "POLICY_DENIED"]);
+
+function originFromDetail(detail: readonly ToolDetailBlock[]): HandOrigin | undefined {
+  const block = detail.find(item => item.label === "origin");
+  const value = block?.value;
+  if (!isRecord(value) || typeof value.serverId !== "string" || typeof value.serverName !== "string" || typeof value.tool !== "string") return undefined;
+  return Object.freeze({ serverId: value.serverId, serverName: redactProjectionText(value.serverName, 160), tool: value.tool });
+}
+
 export function createRunningToolView(identity: ToolProjectionIdentity, event: SessionEventEnvelopeV1, args: RuntimeJsonValue, renderer: RuntimeToolRendererHint | null = null): RuntimeToolView {
+  const origin = originFromIdentity(identity);
   return Object.freeze({
     kind: "tool",
     schemaVersion: 1,
@@ -56,14 +83,21 @@ export function createRunningToolView(identity: ToolProjectionIdentity, event: S
     artifacts: Object.freeze([]),
     failure: null,
     renderer,
+    ...(origin === undefined ? {} : { origin }),
   });
 }
 
 export function completeToolView(previous: RuntimeToolView, result: ToolExecutionResult, finishedAt: string, renderer: RuntimeToolRendererHint | null = previous.renderer): RuntimeToolView {
   const failure = result.status === "outcome-unknown" || result.failure !== undefined ? toFailure(result) : null;
-  const state = result.status === "outcome-unknown" ? "failed" : result.status;
+  const reported = originFromDetail(result.detail);
+  const origin = reported ?? previous.origin;
+  // A refusal on a connected server ends as `failed` in the Tool Runtime (an executor cannot return `denied`); it is projected as denied, like a local one.
+  const state = result.status === "outcome-unknown" ? "failed"
+    : result.status === "failed" && origin !== undefined && REMOTE_DENIAL_CODES.has(result.failure?.code ?? "") ? "denied"
+    : result.status;
   return Object.freeze({
     ...previous,
+    ...(origin === undefined ? {} : { origin }),
     ...(result.approvalMode ? { approvalMode: result.approvalMode } : {}),
     ...(result.approvalReason ? { approvalReason: redactProjectionText(result.approvalReason, 600) } : {}),
     state,
@@ -72,7 +106,7 @@ export function completeToolView(previous: RuntimeToolView, result: ToolExecutio
     durationMs: duration(previous.startedAt, finishedAt),
     modelOutput: Object.freeze(result.modelOutput.map(toModelOutput)),
     summary: redactProjectionText(result.summary),
-    detail: Object.freeze(result.detail.map(toDetail)),
+    detail: Object.freeze((reported === undefined ? result.detail : result.detail.filter(block => block.label !== "origin")).map(toDetail)),
     artifacts: Object.freeze(result.artifacts.map((artifact) => projectUnknownArtifact(artifact)).filter((artifact): artifact is NonNullable<typeof artifact> => artifact !== null)),
     failure,
     renderer,

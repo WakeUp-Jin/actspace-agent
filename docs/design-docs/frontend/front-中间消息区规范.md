@@ -146,6 +146,15 @@
   4. `finished`：emit `tool_finished`，清除临时进度，用真实结果与 diff 增删，切换为折叠摘要。
 - 事件契约：`tool_started.preview` 只含当前能确定的最小字段（filePath / command / query），不传未生成的数值；完成态字段在 `tool_finished` / 持久化事件补齐；`tool_call_streaming`、`tool_started`、审批、`tool_finished` 必须 upsert 同一条目，终态先到也创建条目；终态之后迟到的参数、progress、approval-resolved 不得降级。进度 / 子 Agent 事件不得把终态改回 running。
 
+## 远端工具的服务器标签
+
+「手」或完整 Agent 服务器上执行的工具，在行尾带一个服务器名小标签（`components/messages/ServerTag.tsx`，浅蓝底、服务器图标加名字）。只有远端调用才有，本机工具行不变。
+
+- **执行中**：标签显示。**完成后**：标签淡出（宽度、透明度、内边距一起过渡，`--motion-slow`），整行 `title` 写「在 ubuntu-dev 上执行」，鼠标停在这一行上能看到。**失败**（失败、结果未知）：标签保留。**拒绝、中止**：不带标签。
+- **重新打开历史会话**：成功的行没有标签，只有 `title`；失败的行带标签。判断依据是这一行是不是「看着它从执行中变成完成」，所以包装组件用同一个 key 包住工具行，块种类在执行中到完成之间变化（通用行变成 Bash 行）时淡出状态不丢。
+- **审批卡**：等待审批时服务器名作为同款标签放在标题行右端，来自 `approvals.listPending` 的 `origin`；批准或拒绝后审批卡收成工具行，标签规则回到上面。
+- **名字来源**：持久化的 `tool_result` 带 `origin {serverId, serverName, tool}`，按 toolCallId 挂到块上（`session/tool-origin.ts`）；实时流的工具行没有 origin，只有代理工具名 `<前缀>__<原名>`，前缀在服务器列表（手视图）里对得上才显示，对不上（本机工具名里恰好有 `__`）不加标签。显示名以手视图里的服务器名为准。
+
 ## 工具审批
 
 共享部件在 `components/messages/ApprovalParts.tsx` 的 `ApprovalCard` / `ApprovalActions`。

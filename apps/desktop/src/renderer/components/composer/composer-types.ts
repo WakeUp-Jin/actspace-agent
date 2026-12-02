@@ -83,7 +83,7 @@ export type ComposerProps = {
   /** `/side 问题`：开一个侧边对话并把问题发过去。不传时没有 /side。 */
   onOpenSideChat?: (question: string, options: ComposerSendOptions) => Promise<void>;
   onAbort?: () => void;
-  /** 运行位置菜单的「连接远端机器…」「连接新机器…」：打开 设置 › 远端 Host。 */
+  /** 运行位置菜单的「连接远端机器…」「连接新机器…」：打开 设置 › Agent 服务器。 */
   onConnectHost?: () => void;
   surface?: ComposerSurface;
   /** 来自设置页的默认模型；首次到达时同步选中，用户手动选过后不再覆盖。 */

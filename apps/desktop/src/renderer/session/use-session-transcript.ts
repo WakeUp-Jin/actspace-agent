@@ -6,6 +6,7 @@ import { useLiveRunView, type LiveRunStore, type LiveRunView } from "./live-runs
 import { useSessionLocalState, type SessionLocalState, type SessionLocalStore } from "./session-local-store";
 import type { CompactionBlock } from "@actspace/client/live";
 import { mergeTranscript } from "./transcript";
+import { tagToolOrigins } from "./tool-origin";
 
 const EMPTY_EVENTS: SessionEvent[] = [];
 export const selectCompactionFailure = (state: SessionLocalState) => state.compactionFailure ?? null;
@@ -24,11 +25,16 @@ export type SessionTranscript = {
 export function useMergedMessages(sessionRecord: SessionRecord | null, live: LiveRunView, compactionFailure: CompactionBlock | null, rewindFromSeq?: number): MessageBlock[] {
   const persistedEvents = sessionRecord?.events ?? EMPTY_EVENTS;
   const { blocks, runId, recovered, isStreaming } = live;
+  // 远端工具块的 origin 只在持久化块上挂一次（输入不变就不重算），不进每帧的合并。
+  const durableBlocks = useMemo(
+    () => sessionRecord?.messageBlocks ? tagToolOrigins(persistedEvents, sessionRecord.messageBlocks) : undefined,
+    [sessionRecord?.messageBlocks, persistedEvents],
+  );
   return useMemo<MessageBlock[]>(() => mergeTranscript(
-    { blocks: sessionRecord?.messageBlocks, events: persistedEvents },
+    { blocks: durableBlocks, events: persistedEvents },
     { blocks, runId, recovered },
     { compactionFailure: compactionFailure ?? undefined, isStreaming, rewindFromSeq },
-  ), [sessionRecord?.messageBlocks, persistedEvents, blocks, runId, recovered, compactionFailure, isStreaming, rewindFromSeq]);
+  ), [durableBlocks, persistedEvents, blocks, runId, recovered, compactionFailure, isStreaming, rewindFromSeq]);
 }
 
 /**

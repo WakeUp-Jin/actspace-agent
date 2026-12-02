@@ -5,6 +5,7 @@ import type { DISCLOSURE_HOST_VIEW } from "@actspace/context-disclosure";
 import type { CONTEXT_ENGINE_SERVICE } from "@actspace/context-engine";
 import type { TITLE_SESSIONS_VIEW } from "@actspace/desktop-app";
 import type { ENGLISH_LEARNING_SESSIONS_VIEW } from "@actspace/english-learning";
+import type { HAND_SESSIONS_VIEW } from "@actspace/hand-service";
 import type { HEADLESS_AGENT_RUNTIME_VIEW, HEADLESS_SESSIONS_VIEW } from "@actspace/headless";
 import type { PLUGIN_EDITS_HOST_VIEW } from "@actspace/plugin-manager";
 import type { CHECKPOINT_SESSIONS_VIEW, SESSION_CHECKPOINT_SERVICE } from "@actspace/session-checkpoint-policy";
@@ -43,6 +44,7 @@ export type ServiceViewConformance = {
   readonly applicationSessions: Covers<Sessions, ServiceOf<typeof APPLICATION_SESSIONS_VIEW>>;
   readonly headlessSessions: Covers<Sessions, ServiceOf<typeof HEADLESS_SESSIONS_VIEW>>;
   readonly titleSessions: Covers<Sessions, ServiceOf<typeof TITLE_SESSIONS_VIEW>>;
+  readonly handSessions: Covers<Sessions, ServiceOf<typeof HAND_SESSIONS_VIEW>>;
   // agent.runtime
   readonly applicationAgentRuntime: Covers<AgentRuntime, ServiceOf<typeof APPLICATION_AGENT_RUNTIME_VIEW>>;
   readonly headlessAgentRuntime: Covers<AgentRuntime, ServiceOf<typeof HEADLESS_AGENT_RUNTIME_VIEW>>;

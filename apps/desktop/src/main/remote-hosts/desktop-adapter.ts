@@ -8,10 +8,11 @@ import { executionEnvironment } from "../runtime-v2/approval-broker";
 import { randomUUID } from "node:crypto";
 import type { BrowserWindow } from "electron";
 import { RUNTIME_FIXED_RENDERER_CHANNELS as C, mergePieces, rewindErrorMessage, type LiveOutputPage, type LiveOutputPiece, type RuntimeSessionListItem, type RuntimeSessionObservation, type TaskSnapshot } from "@actspace/shared/runtime-v2";
-import type { SessionListItem, SessionListPage, SessionListPageInput } from "@actspace/shared";
+import type { ContextEntriesInput, ContextEntryInput, ContextPathsInput, DescribeContextPanelInput, SessionListItem, SessionListPage, SessionListPageInput } from "@actspace/shared";
 import { HOST_IPC, isRecord, type SessionRef } from "@actspace/shared/host-protocol";
 import { RemoteSessionRouter, attachmentUploadSources, parseRemoteSessionKey, remoteSessionKey } from "./session-router";
 import { RemoteSessionCache } from "./session-cache";
+import { RemotePanels } from "./panels";
 import { hasSessionLocatorPrefix } from "@actspace/shared/session-locator";
 import { desktopRemoteObservation, desktopRemotePage } from "./projection";
 import type { RemoteHostRegistry } from "./registry";
@@ -29,6 +30,7 @@ export class RemoteDesktopAdapter {
   readonly #pending: PendingSubmissions;
   readonly #approvalRefs = new Map<string, { ref: SessionRef; requestId: string }>();
   readonly #cache: RemoteSessionCache;
+  readonly #panels: RemotePanels;
   readonly #cacheReady: Promise<void>;
   readonly #subscribed = new Map<string, string>();
   #activeKey: string | null = null;
@@ -42,6 +44,7 @@ export class RemoteDesktopAdapter {
     this.#cache = new RemoteSessionCache(desktopPath(root, "remoteSessionCache"));
     this.#cacheReady = this.#cache.open();
     this.#router = new RemoteSessionRouter(hosts);
+    this.#panels = new RemotePanels(hosts);
     this.#pending = new PendingSubmissions(root);
     this.#artifacts = new RemoteArtifacts(this.#router, getWindow);
     this.#cleanup.push(this.#stream.subscribe(event => this.#send(C.agentStream, event)));
@@ -51,6 +54,9 @@ export class RemoteDesktopAdapter {
       this.#cursors.set(cursorKey, envelope.cursor);
       const value = envelope.value;
       if (!isRecord(value)) return;
+      // 三个右侧面板按这些通知重读（面板内容缓存在 RemotePanels，没有通知就不再问 Host）。
+      const changed = value.kind === "projection" && isRecord(value.update) ? value.update.sessionId : value.kind === "tasks" && isRecord(value.snapshot) ? value.snapshot.sessionId : value.kind === "session-changed" || value.kind === "approvals" ? value.sessionId : undefined;
+      if (typeof changed === "string") this.#panels.invalidate({ hostId, sessionId: changed });
       if (value.kind === "live" && isRecord(value.event) && typeof value.event.sessionId === "string") {
         const key = remoteSessionKey({ hostId, sessionId: value.event.sessionId });
         const accept = () => this.#stream.accept({ ...value.event as object, sessionId: key } as unknown as import("@actspace/runtime").AgentLoopLiveEvent);
@@ -70,6 +76,7 @@ export class RemoteDesktopAdapter {
       else this.#emitLive("", "runtime-live", "session-title-updated");
     }));
     this.#cleanup.push(hosts.subscribe(() => {
+      for (const host of hosts.list()) if (host.state !== "connected") this.#panels.forgetHost(host.hostId);
       for (const key of this.#subscribed.keys()) {
         const hostId = JSON.parse(key)[0];
         if (hosts.list().find(host => host.hostId === hostId)?.state !== "connected") this.#subscribed.delete(key);
@@ -277,6 +284,14 @@ export class RemoteDesktopAdapter {
         });
       }
       case C.abortAgentRun: await call("tasks.command", { op: "stop", runId: input.agentRunId }); return true;
+      // 右侧三个面板（子 Agent、后台任务、上下文）；停止、后台输出、轨迹、全文 Host 没有对应方法，面板按运行目标的能力表不显示这些入口。
+      case C.getSubagents: return this.#panels.subagents(ref);
+      case C.listBackgroundTasks: return this.#panels.backgroundTasks(ref);
+      case C.getSubAgentTranscript: return this.#panels.transcript(ref.hostId, String((input.transcriptRef as { runId?: unknown } | undefined)?.runId));
+      case C.describeContextPanel: return this.#panels.describeContext(input as unknown as DescribeContextPanelInput);
+      case C.listContextPaths: return this.#panels.listContextPaths(input as unknown as ContextPathsInput);
+      case C.listContextEntries: return this.#panels.listContextEntries(input as unknown as ContextEntriesInput);
+      case C.readContextEntry: return this.#panels.readContextEntry(input as unknown as ContextEntryInput);
       default: throw new Error("This operation is unavailable for remote sessions");
     }
   }

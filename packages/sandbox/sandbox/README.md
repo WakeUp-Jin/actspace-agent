@@ -1,0 +1,9 @@
+# Sandbox service
+
+The sandbox service resolves purpose policies, selects a backend, and owns each command through process completion and cleanup.
+
+On Linux, the `tool` template guards `.git/hooks` and `.git/config` under every writable root instead of requiring `filesystem.write-deny`. Before spawning it snapshots hook content, modes, and config; after completion it restores additions, deletions and modifications. Worktree `.git` pointers and relative `commondir` pointers are resolved before snapshotting and protected against changes. Overlapping commands share the earliest active baseline; filesystem checks and restoration serialize, while commands remain concurrent. Normal process exit checks and restores guards without terminating surviving child processes (for example, a background service). Cancellation and timeout retain the existing process-group cleanup and residual reporting. Explicit caller `denyWrite` requirements still require backend support. macOS retains OS write protection; evaluation templates and approved unsandboxed runs do not use these guards.
+
+`SandboxResult.guard` lists restored paths and failed restorations without changing the process exit code. Consumers must treat a nonempty `failed` list as failure. The shell consumer uses `Command modified <path>; restored.` and `Command modified <path>; restore failed: <reason>`, persists notices in command logs and includes them in foreground results and background completion notifications. Guard work scales with guarded file count and content, independently of Session history. Snapshot failure prevents process creation. Restoration refuses redirected parent paths and reports unsupported file types or inaccessible paths as failures.
+
+Run `pnpm --filter @actspace/sandbox test`. Guard tests use real temporary files and a fake backend; they do not establish Linux Landlock enforcement.

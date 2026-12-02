@@ -49,6 +49,8 @@ const CASES: Record<string, Case> = {
   "settings.updateV4": { spec: contract.settings.updateV4, valid: [{ expectedRevision: "r1", namespace: "general", patch: {} }], invalid: [{ expectedRevision: "r1", namespace: "general" }, { expectedRevision: 1, namespace: "general", patch: {} }] },
   "settings.writeSystemPrompt": { spec: contract.settings.writeSystemPrompt, valid: [{ content: "" }], invalid: [{ content: null }] },
   "hosts.add": { spec: contract.hosts.add, valid: [{ name: "box", code: "123456", endpoint: { kind: "wss", url: "wss://h" } }], invalid: [{ name: "box", code: "123456" }, { name: "box", code: 123456, endpoint: {} }] },
+  "hosts.addByCode": { spec: contract.hosts.addByCode, valid: [{ code: "actspace://10.0.0.5:4317/K7QD-M2XP" }], invalid: [undefined, { code: 1 }, "actspace://x"] },
+  "hosts.setHandEnabled": { spec: contract.hosts.setHandEnabled, valid: [{ connectionId: "c1", enabled: false }], invalid: [undefined, { connectionId: "c1" }, { connectionId: "c1", enabled: "yes" }] },
   "hosts.remove": { spec: contract.hosts.remove, valid: ["c1"], invalid: [{ id: "c1" }] },
   "hosts.reconnect": { spec: contract.hosts.reconnect, valid: ["c1"], invalid: [1] },
   "hosts.activate": { spec: contract.hosts.activate, valid: [null, "host:s1"], invalid: [undefined, 1] },
@@ -149,7 +151,7 @@ const NO_INPUT_SPECS: InvokeSpec<unknown, unknown>[] = [
   contract.browserBridge.openExtensions, contract.browserBridge.revealExtensionDirectory, contract.browserBridge.installNativeHost,
   contract.browserBridge.selectSourceExtension, contract.browserBridge.switchToBundledExtension, contract.browserBridge.installFromRepo, contract.plugins.list, contract.plugins.getBundles,
   contract.pythonRuntime.getStatus, contract.pythonRuntime.installExtension, contract.skills.install,
-  contract.updates.getState, contract.updates.selectSource, contract.updates.start, contract.hosts.list,
+  contract.updates.getState, contract.updates.selectSource, contract.updates.start, contract.hosts.list, contract.hosts.handList,
 ];
 for (const spec of NO_INPUT_SPECS) CASES[`no-input ${spec.channel}`] = { spec, valid: [undefined], invalid: [null, {}, "x", 0] };
 

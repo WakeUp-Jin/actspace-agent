@@ -5,3 +5,4 @@ export * from "./harness-evaluation.js";
 export * from "./model-router.js";
 
 export * from "./workspace-file-reference.js";
+export * from "./workspace-sandbox.js";

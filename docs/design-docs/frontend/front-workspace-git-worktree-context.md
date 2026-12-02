@@ -57,7 +57,7 @@
 ```
 
 - 主菜单 240px：本机（默认）／ 远端机器 ›（右侧写当前 Host 名）／ 分隔 ／ 新建工作树（第二行说明）。选「本机」同时离开远端 Host。
-- 远端机器子菜单（宽 `min(260px, 可用宽度)`，hover 或 → 打开）：行依次是状态点（connected 绿、连接中黄闪烁、离线空心圈、需重新配对 / 版本不兼容红）、名称、非 connected 时的状态文字、当前 ✓；底部「＋ 连接新机器…」打开 设置 › Agent 服务器。Host 达到 5 台时顶部有「搜索机器」：打开即聚焦，字母和 ← 只给搜索框，↓ 进列表，无结果写「没有匹配的机器」。没有 Host 时第二项是「连接远端机器…」，打开同一设置页。
+- 远端机器子菜单只列完整 Agent 服务器：「手」没有模型、会话只能在本机，不是运行位置，不出现在这里（`target/run-location-hosts.ts`：以 `host.describe` 的 `role` 为准，还没 describe 时看手视图，都没有按完整 Agent 处理）。子菜单（宽 `min(260px, 可用宽度)`，hover 或 → 打开）：行依次是状态点（connected 绿、连接中黄闪烁、离线空心圈、需重新配对 / 版本不兼容红）、名称、非 connected 时的状态文字、当前 ✓；底部「＋ 连接新机器…」打开 设置 › Agent 服务器。Host 达到 5 台时顶部有「搜索机器」：打开即聚焦，字母和 ← 只给搜索框，↓ 进列表，无结果写「没有匹配的机器」。没有 Host 时第二项是「连接远端机器…」，打开同一设置页。
 - 不可用的 Host 也能选中：草稿照常编辑，发送按 readiness 禁用并在 tooltip 说明原因。
 - 新建工作树读 `capabilities.newWorktree`：Git 仓库有有效 `HEAD` 时可用，第二行「从 {branch} 创建隔离分支」；尚无首次提交禁用并写「需要先创建提交」（Branch 仍显示 symbolic 名称，本机可直接运行）；非 Git 禁用并写「当前工作区不是可用的 Git 仓库」；远端禁用并写「远端机器暂不支持」。禁用项保留在菜单里。ActSpace 不为启用 worktree 自动创建首次提交，也不用 `git worktree add --orphan`（它得到独立空 Index，不代表当前 staged workspace）。
 - `menuitemradio` + `aria-checked`、`aria-disabled`、`aria-haspopup` 都要被屏幕阅读器正确宣布。
@@ -111,7 +111,9 @@ type RunTarget =
 | `newWorktree` | Git ready 可用；`no_head`「需要先创建提交」；否则「当前工作区不是可用的 Git 仓库」 | 「远端机器暂不支持」 | 「会话标识损坏」 |
 | `branchSwitch` | Git 有分支（ready / no_head）可用，否则「当前工作区不是 Git 仓库」 | 同上 | 同上 |
 | `localFileOpen` | 可用 | 同上（打开文件改为经 Host 下载） | 同上 |
-| `workspacePanels`（文档、改动、子 Agent、后台任务等工作区面板） | 可用 | 同上 | 同上 |
+| `workspacePanels`（文档、改动等依赖本机路径的面板） | 可用 | 同上 | 同上 |
+| `agentPanels`（子 Agent、后台任务；上下文面板远端本来就有） | 可用 | 可用（数据来自 Host 的 `sessions.panel`） | 「会话标识损坏」 |
+| `agentPanelControls`（停止子 Agent、停止后台命令与读输出、子 Agent 轨迹、在 Finder 中显示） | 可用 | 「远端机器暂不支持」：这些要本机运行时，面板只读、对应入口不显示 | 同上 |
 | `review`（Review 面板、改动摘要条、工作区标题栏控件） | 可用 | 同上 | 同上 |
 | `attachments` | 只收图片（Chat 形态另放开文件） | 图片和文件都收（经 Host 上传） | 都不收 |
 

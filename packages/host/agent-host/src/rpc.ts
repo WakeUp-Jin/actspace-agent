@@ -6,7 +6,10 @@ import { isDeepStrictEqual } from "node:util";
 import { randomUUID } from "node:crypto";
 import type { AgentApplicationContract } from "@actspace/agent-service";
 import type { RuntimeJsonValue, TaskCommand, TaskConfiguration } from "@actspace/shared/runtime-v2";
-import { HostError, HostRequestError, integerParam, isRecord, stringParam, type HostMethod } from "@actspace/shared/host-protocol";
+import { hostname } from "node:os";
+import { EMPTY_SUBAGENT_TREE, reduceSubagentTree, type SubagentTree } from "@actspace/shared/runtime-v2";
+import { HostError, HostRequestError, SESSION_PANELS, integerParam, isRecord, stringParam, type HandCallParams, type HandEvaluateParams, type HostDescribeResult, type HostMethod, type SessionPanelName, type SessionPanelResult } from "@actspace/shared/host-protocol";
+import type { HostHandPort } from "./hand-port.js";
 import type { HostConfig } from "./config.js";
 import type { HostRequestContext } from "./server.js";
 import type { HostApprovalBroker } from "./approval.js";
@@ -61,23 +64,53 @@ export interface HostRpcOptions {
   state(): "ready" | "draining" | "blocked";
   /** Sessions with a running Run; `activity` host events carry later changes. */
   runningSessions?(): readonly string[];
+  /** 手服务；没有就不回应 `hand.*`。 */
+  hand?: HostHandPort;
+  /** 服务器的显示名字，默认取主机名。 */
+  hostName?: string;
+}
+const PERMISSION_MODES = ["default", "full-access", "auto-review"] as const;
+function permissionMode(params: Params): HandEvaluateParams["permissionMode"] {
+  if (!(PERMISSION_MODES as readonly unknown[]).includes(params.permissionMode)) throw new HostRequestError("Invalid permissionMode");
+  return params.permissionMode as HandEvaluateParams["permissionMode"];
+}
+function handArguments(params: Params): Readonly<Record<string, unknown>> {
+  if (!isRecord(params.arguments)) throw new HostRequestError("Invalid arguments");
+  return params.arguments;
+}
+function noModel(): HostError {
+  return new HostError("FORBIDDEN", "NO_MODEL_CONFIGURED: this server has no model configured, so it only offers its tools. Run `actspace-agent model add` on the server to make it a full Agent.");
 }
 /** Wire validation and Host policy only; durable task ownership stays in AgentService. */
 export class HostRpc {
+  /** 子 Agent 面板的折叠结果，按会话缓存，只往后追加。 */
+  readonly #subagentTrees = new Map<string, { lastSeq: number; tree: SubagentTree }>();
   constructor(private readonly options: HostRpcOptions) {}
   async dispatch(method: HostMethod, params: Params, context: HostRequestContext): Promise<unknown> {
     const { application: app, config, approvals, observations, uploads } = this.options;
     const state = this.options.state();
-    const mutating = ["sessions.create", "sessions.fork", "sessions.update", "tasks.submit", "uploads.begin", "uploads.write", "uploads.finish", "files.reference"].includes(method)
+    const mutating = ["sessions.create", "sessions.fork", "sessions.update", "tasks.submit", "uploads.begin", "uploads.write", "uploads.finish", "files.reference", "hand.call"].includes(method)
       || (method === "tasks.command" && !["snapshot", "stop", "cancel"].includes(String(params.op)));
     if (state !== "ready" && mutating) throw new HostError(state === "blocked" ? "RECOVERY_BLOCKED" : "MAINTENANCE", "Host is not accepting new work");
     switch (method) {
-      case "host.describe": fields(params, []); return { state, workspaces: config.workspaces, models: config.providers.flatMap(provider => provider.models.map(model => ({ id: `${provider.id}/${model}`, provider: provider.id, name: model }))), defaultModel: config.defaultModel, capabilities: { terminal: false, gitReview: false, browser: false } };
-      case "sessions.list": fields(params, []); return app.listSessions();
+      case "host.describe": {
+        fields(params, []);
+        const described: HostDescribeResult = {
+          state, workspaces: config.workspaces,
+          models: config.providers.flatMap(provider => provider.models.map(model => ({ id: `${provider.id}/${model}`, provider: provider.id, name: model }))),
+          ...(config.defaultModel === undefined ? {} : { defaultModel: config.defaultModel }),
+          role: config.providers.length ? "agent" : "hand",
+          hostName: this.options.hostName ?? config.hostName ?? hostname(),
+          platform: { os: process.platform, arch: process.arch },
+          capabilities: { terminal: false, gitReview: false, browser: false, ...(this.options.hand ? { hand: true } : {}), panels: true },
+        };
+        return described;
+      }
+      case "sessions.list": fields(params, []); return this.#visible(await app.listSessions());
       case "sessions.browse": {
         fields(params, ["workspaceRoot", "pinned", "after"]);
         if (params.workspaceRoot !== undefined && typeof params.workspaceRoot !== "string" || params.pinned !== undefined && typeof params.pinned !== "boolean" || params.after !== undefined && typeof params.after !== "string") throw new HostRequestError("Invalid list cursor");
-        return paginateSessionSummaries({ items: await app.listSessions(), indexing: false, failed: 0 }, params);
+        return paginateSessionSummaries({ items: this.#visible(await app.listSessions()), indexing: false, failed: 0 }, params);
       }
       case "host.observe": fields(params, []); return observations.observe("host", async () => ({ approvals: approvals.list(), state: this.options.state(), running: this.options.runningSessions?.() ?? [] }), context);
       case "sessions.observe": {
@@ -87,6 +120,7 @@ export class HostRpc {
       case "host.unobserve": case "sessions.unobserve": fields(params, ["subscriptionId"]); observations.unobserve(stringParam(params, "subscriptionId", 128), context.connectionId); return null;
       case "sessions.create": {
         fields(params, ["sessionId", "workspaceId", "agentForm"]);
+        if (config.defaultModel === undefined) throw noModel();
         const workspace = config.workspaces.find(item => item.id === stringParam(params, "workspaceId", 128));
         if (!workspace) throw new HostError("NOT_FOUND", "Workspace not published by Host");
         if (params.agentForm !== undefined && params.agentForm !== "agent" && params.agentForm !== "chat") throw new HostRequestError("Invalid agent form");
@@ -134,6 +168,7 @@ export class HostRpc {
       case "sessions.output": fields(params, ["sessionId", "runId", "afterRevision"]); return this.options.output.page(stringParam(params, "sessionId", 128), stringParam(params, "runId", 128), integerParam(params, "afterRevision", Number.MAX_SAFE_INTEGER));
       case "tasks.submit": {
         fields(params, ["sessionId", "submissionId", "content", "uploadIds", "fileReferences", "responseAnnotations", "rewind", "agentRunId"]);
+        if (config.defaultModel === undefined) throw noModel();
         if (typeof params.content !== "string") throw new HostRequestError("Task content must be text");
         const sessionId = stringParam(params, "sessionId", 128), submissionId = stringParam(params, "submissionId", 128);
         const agentRunId = params.agentRunId === undefined ? undefined : stringParam(params, "agentRunId", 128);
@@ -202,7 +237,74 @@ export class HostRpc {
       }
       case "artifacts.describe": fields(params, ["sessionId", "artifactId"]); return (this.options.artifacts ?? uploads).describe(stringParam(params, "sessionId", 128), stringParam(params, "artifactId", 128));
       case "artifacts.read": fields(params, ["sessionId", "artifactId", "offset", "length"]); return (this.options.artifacts ?? uploads).read(stringParam(params, "sessionId", 128), stringParam(params, "artifactId", 128), integerParam(params, "offset", Number.MAX_SAFE_INTEGER), integerParam(params, "length", 262144));
+      case "sessions.panel": {
+        fields(params, ["sessionId", "panel"]);
+        const sessionId = stringParam(params, "sessionId", 128), panel = stringParam(params, "panel", 32);
+        if (!(SESSION_PANELS as readonly string[]).includes(panel)) throw new HostRequestError("Invalid panel");
+        if (this.options.hand?.isHandSession(sessionId)) throw new HostError("NOT_FOUND", "Session not found");
+        return this.#panel(sessionId, panel as SessionPanelName);
+      }
+      case "hand.tools": fields(params, []); return this.#hand().tools();
+      case "hand.evaluate": {
+        fields(params, ["sessionId", "toolName", "arguments", "permissionMode"]);
+        const input: HandEvaluateParams = { sessionId: stringParam(params, "sessionId", 128), toolName: stringParam(params, "toolName", 128), arguments: handArguments(params), permissionMode: permissionMode(params) };
+        return this.#hand().evaluate(context.deviceId, input);
+      }
+      case "hand.call": {
+        fields(params, ["sessionId", "callId", "turnId", "stepId", "agentRunId", "toolName", "arguments", "permissionMode", "approved", "sessionGrant"]);
+        if (typeof params.approved !== "boolean") throw new HostRequestError("Invalid approved");
+        let sessionGrant: HandCallParams["sessionGrant"];
+        if (params.sessionGrant !== undefined) {
+          if (!isRecord(params.sessionGrant)) throw new HostRequestError("Invalid sessionGrant");
+          fields(params.sessionGrant, ["suggestionId"]);
+          sessionGrant = { suggestionId: stringParam(params.sessionGrant, "suggestionId", 128) };
+          if (!params.approved) throw new HostRequestError("A session grant needs approved");
+        }
+        const input: HandCallParams = {
+          sessionId: stringParam(params, "sessionId", 128), callId: stringParam(params, "callId", 128), turnId: stringParam(params, "turnId", 128), stepId: stringParam(params, "stepId", 128),
+          ...(params.agentRunId === undefined ? {} : { agentRunId: stringParam(params, "agentRunId", 128) }),
+          toolName: stringParam(params, "toolName", 128), arguments: handArguments(params), permissionMode: permissionMode(params), approved: params.approved,
+          ...(sessionGrant ? { sessionGrant } : {}),
+        };
+        return this.#hand().call(context.deviceId, input);
+      }
+      case "hand.cancel": fields(params, ["sessionId", "callId"]); return this.#hand().cancel(context.deviceId, { sessionId: stringParam(params, "sessionId", 128), callId: stringParam(params, "callId", 128) });
+      case "hand.result": {
+        fields(params, ["sessionId", "callId"]);
+        const controller = new AbortController();
+        context.onClose(() => controller.abort());
+        return this.#hand().result(context.deviceId, { sessionId: stringParam(params, "sessionId", 128), callId: stringParam(params, "callId", 128) }, controller.signal);
+      }
       default: throw new HostRequestError("Host method is not implemented");
+    }
+  }
+  #hand(): HostHandPort {
+    if (!this.options.hand) throw new HostError("FORBIDDEN", "This Host does not provide hand tools");
+    return this.options.hand;
+  }
+  /** 手会话是服务器内部的，不出现在会话列表里。 */
+  #visible<T extends { readonly sessionId: string }>(items: readonly T[]): readonly T[] {
+    const hand = this.options.hand;
+    return hand ? items.filter(item => !hand.isHandSession(item.sessionId)) : items;
+  }
+  async #panel(sessionId: string, panel: SessionPanelName): Promise<SessionPanelResult> {
+    const app = this.options.application;
+    await app.inspectSession(sessionId);
+    switch (panel) {
+      case "subagents": {
+        // Folded once per session, then only the events after the last one seen: the panel is re-read on every session change.
+        const known = this.#subagentTrees.get(sessionId) ?? { lastSeq: 0, tree: EMPTY_SUBAGENT_TREE };
+        let batch = await app.inspectSessionEventsAfter(sessionId, known.lastSeq), tree = known.tree;
+        // The journal got shorter than what was folded (a rewind): start over.
+        if (batch.lastSeq < known.lastSeq) { tree = EMPTY_SUBAGENT_TREE; batch = await app.inspectSessionEventsAfter(sessionId, 0); }
+        for (const event of batch.events) if (event.type.startsWith("subagent/") || event.type.startsWith("delegation/")) tree = reduceSubagentTree(tree, { type: event.type, time: event.time, data: event.data as RuntimeJsonValue });
+        this.#subagentTrees.delete(sessionId);
+        this.#subagentTrees.set(sessionId, { lastSeq: batch.lastSeq, tree });
+        if (this.#subagentTrees.size > 32) this.#subagentTrees.delete(this.#subagentTrees.keys().next().value as string);
+        return { panel, sessionId, tree, runningCount: Object.values(tree.agents).filter(agent => agent.status === "running").length };
+      }
+      case "background-tasks": return { panel, sessionId, tasks: app.listBackgroundTasks(sessionId) };
+      case "context": return { panel, sessionId, projection: await app.readContextProjection(sessionId) };
     }
   }
 }

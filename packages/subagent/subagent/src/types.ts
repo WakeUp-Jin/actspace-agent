@@ -24,6 +24,8 @@ export type SpawnSubagentInput = SubagentCaller & {
   /** Tools the caller may use right now and every registered tool name; the subagent's tools derive from both. */
   readonly parentToolNames: readonly string[];
   readonly registeredToolNames: readonly string[];
+  /** Read-only tools a run-time plugin registered (a connected server's); `explore` takes the ones its parent can see. */
+  readonly runtimeReadOnlyToolNames?: readonly string[];
   /** The calling tool's signal: stopping the parent's turn interrupts a synchronous wait. */
   readonly signal: AbortSignal;
 };

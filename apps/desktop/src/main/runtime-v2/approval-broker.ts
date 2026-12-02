@@ -23,6 +23,7 @@ export class DesktopApprovalBroker implements ApprovalBroker {
       grantSuggestions: request.grantSuggestions,
       supportedLifetimes: request.supportedLifetimes,
       ...(request.review ? { review: request.review } : {}),
+      ...(request.origin ? { origin: request.origin } : {}),
     } as const;
     const decisionPromise = this.approvals.waitForDecision(hostRequest);
     this.approvals.onApprovalRequired(hostRequest);

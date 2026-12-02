@@ -91,3 +91,41 @@ it("publishes Session run activity on the host topic and in the host.observe sna
     ]));
   } finally { ws.close(); await host.stop(); }
 });
+
+it("runs a Host with no model as a hand: describes itself so, tells the device when the tool list changes, and reports device connections to the hand", async () => {
+  const cfg = await config(), { r } = runtime();
+  delete (cfg as { defaultModel?: string }).defaultModel;
+  let changed: (digest: string) => void = () => {};
+  const hand = {
+    tools: async () => ({ tools: [], digest: "d1", sandbox: false, workspaceRoot: cfg.workspaces[0]!.path }),
+    evaluate: vi.fn(), call: vi.fn(), cancel: vi.fn(), result: vi.fn(), isHandSession: () => false,
+    onToolsChanged: (listener: (digest: string) => void) => { changed = listener; return () => {}; },
+    deviceConnected: vi.fn(), deviceDisconnected: vi.fn(),
+  };
+  (r as { hand?: unknown }).hand = hand;
+  const host = await bootstrapHost(cfg, { log: () => {}, bootRuntime: async () => r });
+  const { default: WebSocket } = await import("ws");
+  const ws = new WebSocket(`ws://127.0.0.1:${host.port}/rpc`);
+  try {
+    await new Promise<void>((resolve, reject) => { ws.once("open", resolve); ws.once("error", reject); });
+    const events: any[] = [];
+    let id = 0, subscriptionId = "";
+    const call = (method: string, params: unknown = {}) => new Promise<any>((resolve, reject) => {
+      const current = ++id;
+      const listener = (data: Buffer) => { const reply = JSON.parse(data.toString()); if (reply.id === current) { ws.off("message", listener); reply.error ? reject(new Error(reply.error.message)) : resolve(reply.result); } };
+      ws.on("message", listener); ws.send(JSON.stringify({ jsonrpc: "2.0", id: current, method, params }));
+    });
+    ws.on("message", (data: Buffer) => { const item = JSON.parse(data.toString()); if (item.method === "host.event" && item.params.subscriptionId === subscriptionId) events.push(item.params.value); });
+    await call("host.hello", { protocol: "actspace-host/1" });
+    await call("auth.pair", { code: (await host.auth.createPairCode()).code, name: "desktop" });
+    expect(hand.deviceConnected).toHaveBeenCalledTimes(1);
+    expect(await call("host.describe")).toMatchObject({ role: "hand", models: [], capabilities: { hand: true, panels: true } });
+    expect(await call("hand.tools")).toMatchObject({ digest: "d1" });
+    await expect(call("sessions.create", { workspaceId: "main" })).rejects.toThrow("NO_MODEL_CONFIGURED");
+    subscriptionId = (await call("host.observe")).subscriptionId;
+    changed("d2");
+    await vi.waitFor(() => expect(events).toContainEqual({ kind: "hand-tools-changed", digest: "d2" }));
+  } finally { ws.close(); }
+  await vi.waitFor(() => expect(hand.deviceDisconnected).toHaveBeenCalledTimes(1));
+  await host.stop();
+});

@@ -24,6 +24,7 @@ import { emitLiveMessage, type MockClock } from "./clock";
 import { MOCK_REPLY, MOCK_SIDE_CHAT_REPLY, playReply, type ReplyPlayback } from "./stream-player";
 import { MOCK_CONTEXT_PATHS, MOCK_CONTEXT_PATHS_REVISION, mockContextPanelView } from "./context-panel-fixture";
 import { mockContextPathsPage } from "./context-paths-fixture";
+import { createHandsMock, mockHostDescription } from "./hands-fixture";
 import { createModelConnectionsMock } from "./model-connections-fixture";
 import { MOCK_HARNESS_STATS_SYNC, mockHarnessStats } from "./harness-stats-fixture";
 import { createMockBundles, mockPluginList, mockPythonRuntimeStatus } from "./plugins-fixture";
@@ -276,6 +277,12 @@ export function defaultHandlers(clock: MockClock): MockHandlers {
       setNativeTheme: () => undefined,
     },
     hosts: {
+      ...createHandsMock(clock),
+      // 只回应 host.describe（运行位置菜单、设置页读角色和模型）；别的 Host 方法 mock 里没有数据。
+      call: async ({ hostId, method }) => {
+        if (method === "host.describe") return mockHostDescription(db, hostId);
+        throw new Error(`Unsupported mock host method: ${method}`);
+      },
       list: async () => db.hosts,
       activate: async () => undefined,
       reconnect: async (id) => {

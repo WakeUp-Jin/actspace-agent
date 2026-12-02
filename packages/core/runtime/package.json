@@ -53,6 +53,7 @@
   "dependencies": {
     "@actspace/agent-host": "workspace:*",
     "@actspace/english-learning": "workspace:*",
+    "@actspace/hand-service": "workspace:*",
     "@actspace/side-chat": "workspace:*",
     "@actspace/session-transcript": "workspace:*",
     "@actspace/boot": "workspace:*",
@@ -101,6 +102,7 @@
     "@actspace/tool-image-generation": "workspace:*",
     "@actspace/tool-image-inspection": "workspace:*",
     "@actspace/tool-deep-search": "workspace:*",
+    "@actspace/tool-remote-hand": "workspace:*",
     "@actspace/tool-document": "workspace:*",
     "@actspace/agent-service": "workspace:*",
     "@actspace/background-tasks": "workspace:*",

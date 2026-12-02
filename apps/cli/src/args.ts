@@ -109,6 +109,22 @@ function setOutputFormat(options: RunCommandOptions, format: "json" | "jsonl"): 
   options.outputFormat = format;
 }
 
+/** `actspace-agent pair | status | devices | revoke | model add`: the commands a person runs on the server after the install (`runtime-v2/seed-command.ts`). */
+export const SEED_COMMANDS = ["pair", "status", "devices", "revoke", "model"] as const;
+export const SEED_USAGE = [
+  "Server commands (the config is ~/.actspace/host.json unless --config is given):",
+  "  actspace-agent pair [--address <IP>]       print a connection code (valid 10 minutes, one use)",
+  "  actspace-agent upgrade                     install the latest version and restart the service",
+  "  actspace-agent uninstall [--purge]         remove service and command; --purge also deletes data",
+  "  actspace-agent status                      show the running server",
+  "  actspace-agent devices                     list paired devices",
+  "  actspace-agent revoke <device-id>          revoke a paired device",
+  "  actspace-agent model add --provider <id> --type <openai-completions|openai-responses|anthropic-messages>",
+  "                           --base-url <url> --model <name> [--model <name> ...] [--key-env <NAME>] [--key <value> | --key-stdin]",
+  "                           [--default] [--restart]",
+  "                                             add a model; the server becomes a full Agent after it restarts",
+].join("\n");
+
 export function usage(): string {
   return [
     "Usage:",
@@ -131,5 +147,7 @@ export function usage(): string {
     "                              that holds its artifacts in harness/artifacts/)",
     "  --sandbox-inherited (only for the evaluation sandbox launcher: Bash runs without its own sandbox,",
     "                       relying on the outer one)",
+    "",
+    SEED_USAGE,
   ].join("\n");
 }

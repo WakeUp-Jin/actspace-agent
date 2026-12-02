@@ -3,12 +3,21 @@ import { readFile, realpath, stat, access } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { constants } from "node:fs";
 import { isRecord } from "@actspace/shared/host-protocol";
+import type { PermissionMode } from "@actspace/shared/runtime-v2";
 export interface HostConfig {
   schemaVersion: 1; dataRoot: string; listen: { address: string; port: number };
   tls?: { cert: string; key: string }; allowedOrigins: string[]; webRoot?: string;
   workspaces: { id: string; name: string; path: string }[];
+  /** 可以为空：没有模型的服务器是「手」（设计 agent-core-seed-and-hand.md 第 6 节）。 */
   providers: { id: string; type: "openai-completions" | "openai-responses" | "anthropic-messages"; baseUrl: string; keyEnv: string; models: string[] }[];
-  defaultModel: string;
+  /** 有 providers 时必填，没有 providers 时不能写。 */
+  defaultModel?: string;
+  /** 服务器的显示名字，默认取主机名。 */
+  hostName?: string;
+  /** 手模式的设置。 */
+  hand?: { permissionCeiling: PermissionMode };
+  /** 在种子清单之上增减内置 Harness 插件（条目 id）。自写插件不经过这里。 */
+  plugins?: { enable?: string[]; disable?: string[] };
   /** The master switch for self-written plugin bundles (settings `tools.customPluginsDisabled` on the desktop): when true the Host starts the built-in Harness only. */
   customPluginsDisabled?: boolean;
 }
@@ -23,15 +32,15 @@ function identifier(value: unknown): string {
 }
 export async function readHostConfig(file: string, env: NodeJS.ProcessEnv = process.env): Promise<HostConfig> {
   const raw: unknown = JSON.parse(await readFile(file, "utf8"));
-  keys(raw, ["schemaVersion", "dataRoot", "listen", "tls", "allowedOrigins", "webRoot", "workspaces", "providers", "defaultModel", "customPluginsDisabled"]);
+  keys(raw, ["schemaVersion", "dataRoot", "listen", "tls", "allowedOrigins", "webRoot", "workspaces", "providers", "defaultModel", "hostName", "hand", "plugins", "customPluginsDisabled"]);
   if (raw.schemaVersion !== 1) throw new Error("Unsupported Host configuration version");
   keys(raw.listen, ["address", "port"]);
   const address = string(raw.listen.address), port = raw.listen.port;
   if (typeof port !== "number" || !Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid listen port");
   const base = dirname(resolve(file)); let tls: HostConfig["tls"];
   if (raw.tls !== undefined) { keys(raw.tls, ["cert", "key"]); tls = { cert: resolve(base, string(raw.tls.cert)), key: resolve(base, string(raw.tls.key)) }; createSecureContext({ cert: await readFile(tls.cert), key: await readFile(tls.key) }); }
-  if (!tls && !["127.0.0.1", "::1"].includes(address)) throw new Error("Public Host binding requires TLS");
-  if (!Array.isArray(raw.allowedOrigins) || raw.allowedOrigins.some(origin => typeof origin !== "string" || new URL(origin).origin !== origin || !origin.startsWith("https://"))) throw new Error("Origins must be exact HTTPS origins");
+  const allowedOrigins = raw.allowedOrigins ?? [];
+  if (!Array.isArray(allowedOrigins) || allowedOrigins.some(origin => typeof origin !== "string" || new URL(origin).origin !== origin || !origin.startsWith("https://"))) throw new Error("Origins must be exact HTTPS origins");
   let webRoot: string | undefined;
   if (raw.webRoot !== undefined) {
     try { webRoot = await realpath(resolve(base, string(raw.webRoot))); if (!(await stat(webRoot)).isDirectory()) throw new Error(); await access(webRoot, constants.R_OK | constants.X_OK); }
@@ -46,8 +55,8 @@ export async function readHostConfig(file: string, env: NodeJS.ProcessEnv = proc
     workspaces.push({ id: identifier(item.id), name: string(item.name), path });
   }
   if (new Set(workspaces.map(w => w.id)).size !== workspaces.length) throw new Error("Duplicate workspace id");
-  if (!Array.isArray(raw.providers) || !raw.providers.length) throw new Error("At least one provider required");
-  const providers: HostConfig["providers"] = raw.providers.map(item => {
+  if (raw.providers !== undefined && !Array.isArray(raw.providers)) throw new Error("providers must be a list");
+  const providers: HostConfig["providers"] = (raw.providers ?? []).map((item: unknown) => {
     keys(item, ["id", "type", "baseUrl", "keyEnv", "models"]);
     if (!["openai-completions", "openai-responses", "anthropic-messages"].includes(String(item.type))) throw new Error("Invalid provider type");
     const baseUrl = string(item.baseUrl), url = new URL(baseUrl);
@@ -61,13 +70,35 @@ export async function readHostConfig(file: string, env: NodeJS.ProcessEnv = proc
   });
   if (new Set(providers.map(p => p.id)).size !== providers.length) throw new Error("Duplicate provider id");
   if (raw.customPluginsDisabled !== undefined && typeof raw.customPluginsDisabled !== "boolean") throw new Error("customPluginsDisabled must be true or false");
-  const defaultModel = string(raw.defaultModel);
-  if (!providers.some(p => p.models.some(m => `${p.id}/${m}` === defaultModel))) throw new Error("defaultModel must reference a configured provider/model");
+  let defaultModel: string | undefined;
+  if (providers.length === 0) { if (raw.defaultModel !== undefined) throw new Error("defaultModel needs at least one provider"); }
+  else {
+    defaultModel = string(raw.defaultModel);
+    if (!providers.some(p => p.models.some(m => `${p.id}/${m}` === defaultModel))) throw new Error("defaultModel must reference a configured provider/model");
+  }
+  const hostName = raw.hostName === undefined ? undefined : string(raw.hostName);
+  let hand: HostConfig["hand"];
+  if (raw.hand !== undefined) {
+    keys(raw.hand, ["permissionCeiling"]);
+    if (raw.hand.permissionCeiling !== "default" && raw.hand.permissionCeiling !== "full-access" && raw.hand.permissionCeiling !== "auto-review") throw new Error("hand.permissionCeiling must be default, full-access or auto-review");
+    hand = { permissionCeiling: raw.hand.permissionCeiling };
+  }
+  let plugins: HostConfig["plugins"];
+  if (raw.plugins !== undefined) {
+    keys(raw.plugins, ["enable", "disable"]);
+    const list = (value: unknown, name: string): string[] | undefined => {
+      if (value === undefined) return undefined;
+      if (!Array.isArray(value)) throw new Error(`plugins.${name} must be a list of plugin entry ids`);
+      return value.map(string);
+    };
+    const enable = list(raw.plugins.enable, "enable"), disable = list(raw.plugins.disable, "disable");
+    plugins = { ...(enable ? { enable } : {}), ...(disable ? { disable } : {}) };
+  }
   const dataRoot = resolve(base, string(raw.dataRoot));
   let parent = dataRoot;
   for (;;) {
     try { const info = await stat(parent); if (!info.isDirectory()) throw new Error("Host data path is not a directory"); await access(parent, constants.W_OK | constants.X_OK); break; }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT" || dirname(parent) === parent) throw error; parent = dirname(parent); }
   }
-  return { schemaVersion: 1, dataRoot: resolve(base, string(raw.dataRoot)), listen: { address, port }, ...(tls ? { tls } : {}), allowedOrigins: raw.allowedOrigins as string[], ...(webRoot ? { webRoot } : {}), workspaces, providers, defaultModel, ...(raw.customPluginsDisabled ? { customPluginsDisabled: true } : {}) };
+  return { schemaVersion: 1, dataRoot: resolve(base, string(raw.dataRoot)), listen: { address, port }, ...(tls ? { tls } : {}), allowedOrigins: allowedOrigins as string[], ...(webRoot ? { webRoot } : {}), workspaces, providers, ...(defaultModel === undefined ? {} : { defaultModel }), ...(hostName === undefined ? {} : { hostName }), ...(hand ? { hand } : {}), ...(plugins ? { plugins } : {}), ...(raw.customPluginsDisabled ? { customPluginsDisabled: true } : {}) };
 }

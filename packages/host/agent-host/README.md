@@ -20,9 +20,30 @@ remembered per file version (`verified-content.ts`), so a chunked download hashe
 the file once instead of once per chunk. `uploads.begin` counts a device's staged
 bytes from memory; only startup and the periodic cleanup read every upload's state.
 
+A Host with no model configured (`providers: []`) is a hand: `host.describe` reports `role: "hand"`,
+`sessions.create` and `tasks.submit` answer `NO_MODEL_CONFIGURED`, and the `hand.*` methods
+(`hand.tools`, `hand.evaluate`, `hand.call`, `hand.cancel`, `hand.result`; types in
+`@actspace/shared/host-protocol`) serve the main Harness's tools to a desktop. `hand.service` is
+the Cordis service from `@actspace/hand-service`, passed in through `HostRuntime.hand` and typed here
+as `HostHandPort`, so this package does not depend on it. The device id comes from the connection's
+authentication; a hand session never shows in `sessions.list`. `sessions.panel` returns the
+sub-agent, background-task or context panel of a session. `hand-tools-changed` goes out on the host
+topic when the tool list changes.
+
+Pairing codes are 8 characters from an alphabet without `0 O 1 I L`, valid 10 minutes, one use, and
+void after 5 wrong entries (`auth.ts`). The Host listens on plain `ws://`; TLS stays optional.
+Without a model, `config.ts` accepts `providers: []` and no `defaultModel`; `hostName`,
+`hand.permissionCeiling` and `plugins.enable` / `plugins.disable` are optional.
+
 `node-ports` contains shared CLI/Host LLM, tool and artifact adapters; the CJS
 entry keeps the existing CLI compatible. Host bootstrap lives in the CLI launcher
 to avoid an agent-host -> Runtime dependency cycle.
+
+`assertWorkspacesUsableInSandbox` (node-ports) is called by `host check` and `host serve`: a
+configured workspace that contains or sits inside a path the tool sandbox keeps unreadable
+(for example the home directory, which holds `~/.ssh`) stops startup with a message naming
+the workspace and the paths, because every command there would fail. It reads the list from
+the sandbox template, not from a copy.
 
 Tests: `pnpm --filter @actspace/agent-host test`.
 Real isolated process fixture: `node --test scripts/test/host-process.test.mjs`

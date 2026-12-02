@@ -1,3 +1,4 @@
+import { platformNonoPath } from "./binary.js";
 import { randomUUID } from "node:crypto";
 import { rm, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join } from "node:path";
@@ -21,12 +22,13 @@ export function nonoCapabilities(platform: NodeJS.Platform): CapabilityLevels {
 
 /** The bundled nono (Seatbelt on macOS, Landlock on Linux). Never falls back to a nono found on PATH. */
 export function createNonoBackend(host: SandboxHostPort, fs: CoverFs = nodeCoverFs): SandboxBackend {
+  // Resolve once at backend creation; tool calls do no package-manifest reads.
+  const nonoPath = host.resources.nonoPath ?? platformNonoPath();
   const unavailable = (reason: string) => ({ available: false as const, reason });
   return Object.freeze({
     id: "nono",
     priority: 100,
     probe: async () => {
-      const nonoPath = host.resources.nonoPath;
       if (!nonoPath) return unavailable("The bundled nono binary was not found.");
       if (host.platform !== "darwin" && host.platform !== "linux") return unavailable(`nono does not support ${host.platform}.`);
       const env = { HOME: host.homeDir, PATH: "/usr/bin:/bin" };
@@ -40,7 +42,6 @@ export function createNonoBackend(host: SandboxHostPort, fs: CoverFs = nodeCover
       return { available: true as const, version: parsed[1], capabilities: nonoCapabilities(host.platform) };
     },
     prepare: async (policy: SandboxPolicy) => {
-      const nonoPath = host.resources.nonoPath;
       if (!nonoPath) throw new Error("The bundled nono binary was not found.");
       const run = policy.network.mode === "allowlist";
       // Under an allowlist nono sets the proxy variables itself; a caller's own proxy would point past it.

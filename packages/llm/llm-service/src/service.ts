@@ -176,7 +176,6 @@ export class LlmRuntimeService extends Service implements LlmServiceContract {
     this.routes = new LlmRouteRegistry();
     this.runtime = new LlmService(this.routes, host.credentials);
     const registrations = host.routes.map((route) => this.runtime.register(route));
-    if (registrations.length === 0) throw new Error("LLM Runtime Service requires at least one route.");
     this.registrations = Object.freeze(registrations);
     ctx.effect(() => async () => {
       const results = await Promise.allSettled([...registrations].reverse().map((registration) => registration.dispose()));

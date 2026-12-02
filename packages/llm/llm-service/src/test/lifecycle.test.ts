@@ -20,4 +20,15 @@ describe("LLM service plugin", () => {
     await ctx.fiber.dispose();
     expect(ctx.get("llm.service")).toBeUndefined();
   });
+
+  it("mounts with no routes (a server without a model) and offers an empty route list", async () => {
+    const ctx = new CordisContextClass();
+    ctx.provide(LLM_HOST_PORT_ID, { credentials: { resolve: async () => ({}) }, routes: [] });
+    await ctx.plugin({ apply: (inner) => apply(inner as never) });
+    const service = ctx.get("llm.service") as LlmRuntimeService;
+    expect(service).toBeInstanceOf(LlmRuntimeService);
+    expect(service.routes.list()).toEqual([]);
+    await ctx.fiber.dispose();
+    expect(ctx.get("llm.service")).toBeUndefined();
+  });
 });

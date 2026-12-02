@@ -7,7 +7,8 @@ export type ToolName = (typeof WEB_TOOLS_TOOLS)[number];
 export type ToolHandler = (args: Readonly<Record<string, RuntimeJsonValue>>, context: ToolExecutionContext) => Promise<ToolBodyResult>;
 export type ToolPorts = Partial<Readonly<Record<ToolName, ToolHandler>>> & { readonly dispose?: () => Promise<void> };
 export const WEB_TOOLS_HOST_PORT_ID = "actspace.host.tools.web-tools" as const;
-export type HostPort = { readonly createPorts: () => ToolPorts | Promise<ToolPorts> };
+/** `available` 说某个工具此刻有没有条件用；返回 false 的工具不注册（例如没有搜索 key 时的 `web_search`）。不写就全部注册。 */
+export type HostPort = { readonly available?: (tool: ToolName) => boolean; readonly createPorts: () => ToolPorts | Promise<ToolPorts> };
 export const WEB_TOOLS_HOST_PORT = serviceKey<HostPort>(WEB_TOOLS_HOST_PORT_ID);
 export type ToolRegistration = { readonly name: string; readonly localName: ToolName; readonly handle: ReturnType<ToolRuntimeContract["register"]> };
 
@@ -17,7 +18,7 @@ export async function apply(ctx: CordisContext): Promise<void> {
   if (!runtime || !host) throw new Error("web-tools requires tools.runtime and actspace.host.tools.web-tools.");
   const ports = await host.createPorts();
   let registrations: readonly ToolRegistration[];
-  try { registrations = registerTools(runtime, ports); }
+  try { registrations = registerTools(runtime, ports, host.available); }
   catch (error) { await ports.dispose?.(); throw error; }
   ctx.provide?.("tools.web-tools", Object.freeze({ registrations, definitions: TOOL_DEFINITIONS }));
   ctx.effect?.(() => async () => {
@@ -27,10 +28,11 @@ export async function apply(ctx: CordisContext): Promise<void> {
     if (failures.length) throw new AggregateError(failures.map((item) => item.reason), "web-tools cleanup failed.");
   }, "web-tools");
 }
-export function registerTools(runtime: ToolRuntimeContract, ports: ToolPorts): readonly ToolRegistration[] {
+export function registerTools(runtime: ToolRuntimeContract, ports: ToolPorts, available?: (tool: ToolName) => boolean): readonly ToolRegistration[] {
   const registrations: ToolRegistration[] = [];
   try {
     for (const item of TOOL_DEFINITIONS) {
+      if (available?.(item.localName) === false) continue;
       const handler = ports[item.localName] ?? (async () => ({ status: "failed" as const, modelOutput: [{ type: "text" as const, text: `${item.localName} Host capability is unavailable.` }], summary: `${item.localName} unavailable`, failure: { code: "CAPABILITY_UNAVAILABLE", message: `${item.localName} Host capability is unavailable.`, retryable: false } }));
       registrations.push(Object.freeze({ name: item.definition.name, localName: item.localName, handle: runtime.register({ definition: item.definition, executor: { concurrencySafe: item.definition.concurrency !== "exclusive", execute: handler }, permission: permissionContract() }) }));
     }

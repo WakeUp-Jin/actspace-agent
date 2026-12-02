@@ -4,22 +4,31 @@ Host 在服务器持有 Session、任务、审批及 Provider 凭据。Desktop M
 
 ## 启动
 
-先构建：
+Linux x64 / arm64（glibc，需 systemd）使用安装脚本。发布包名默认是 `@actspace/agent-cli`，正式发布时以实际组织名替换；尚未发布时不能从公共 registry 安装。
+
+```sh
+curl -fsSL https://registry.npmmirror.com/@actspace/agent-cli/latest/files/scripts/install.sh | sh
+```
+
+脚本先从 `ACTSPACE_REGISTRY`（默认 `https://registry.npmmirror.com`）解析具体版本，再安装该版本；从 npmmirror Node 镜像选择最新 Node 22，校验 SHASUMS 后放到 `~/.actspace/runtime/`，不改系统 Node。nono 0.80.0 和 ripgrep 14.1.1 随 npm 平台可选依赖安装，不支持 Alpine/musl；文件搜索优先用 `ACTSPACE_RG_PATH`，其次用平台包内的 rg，均未提供时才从 PATH 查找。Python 使用服务器自己的 `python3`。
+
+程序、配置和数据在 `~/.actspace/`，命令链接在 `~/.local/bin/actspace-agent`，需要将 `~/.local/bin` 加入 PATH。首次安装默认无模型，作为「手」提供工具；工作区是 `~/workspace`（安装时创建；不用家目录，因为 Linux 沙箱做不到在可写目录里再禁读 `~/.ssh` 等，工作区和禁读路径重叠时 Host 启动就报错），监听 `0.0.0.0:4317`。重复运行安装脚本会升级并重启服务，保留现有配置、env 和数据。root 安装系统级 systemd 服务；普通用户安装用户级服务，并检查 linger：已开启则跳过，否则用 `loginctl enable-linger` 开启离线运行；无权限时在安装前退出，提示 root 执行命令后重试。没有 `XDG_RUNTIME_DIR` 的登录会话使用 `/run/user/<uid>` 连接用户总线。
+
+密钥存于 `~/.actspace/env`（0600），systemd 用 `EnvironmentFile` 读取；配置文件不写 key，也不自动读取仓库 `.env`。`model add` 配置模型后，服务转为完整 Agent。
+
+从仓库开发启动：
 
 ```sh
 pnpm --filter @actspace/runtime... build
 pnpm --filter @actspace/agent-cli build
 node apps/cli/dist/cli.js host init --config /absolute/path/host.json
-```
-
-编辑生成的配置，指定已存在的工作区、独立 dataRoot、Provider 地址、模型及凭据环境变量名。相对路径以配置文件目录为基准。凭据由启动进程的环境提供；配置里不写 key，Host 不自动读取仓库 `.env`。
-
-```sh
 node apps/cli/dist/cli.js host check --config /absolute/path/host.json
 node apps/cli/dist/cli.js host serve --config /absolute/path/host.json
 ```
 
-默认回环端口 4317。公网直接监听必须配置 TLS cert/key；WSS 地址以 `/rpc` 结尾。也可保持回环监听，通过既有 SSH 配置别名转发。Desktop 不接受未知 SSH 指纹，不忽略证书错误，不转发 SSH agent。
+可编辑配置指定工作区、独立 dataRoot、Provider 地址和模型；相对路径以配置文件目录为基准。默认配置无需模型即可启动。
+
+连接使用明文 `ws://IP:4317/rpc`，TLS 可选。同一网络路径上的人可能看到凭据与内容；V4 加密层交付前，公网部署请在云安全组只放行自己的 IP，或使用 SSH 隧道。`pair` 检测到公网地址会打印提醒。也可保持回环监听，通过既有 SSH 配置别名转发。Desktop 不接受未知 SSH 指纹，不忽略证书错误，不转发 SSH agent。
 
 配置里可选 `customPluginsDisabled: true`：自写插件包的总开关（桌面端是设置里的 `tools.customPluginsDisabled`），打开后重启，Host 只加载内置插件；改回 `false` 再重启，已批准的自写插件包恢复。
 
@@ -27,16 +36,22 @@ node apps/cli/dist/cli.js host serve --config /absolute/path/host.json
 
 ## 配对与管理
 
-另一个服务器终端、同一 OS 用户下运行：
+安装后会打印版本、模式、工作区及连接码。之后在同一 OS 用户的另一个终端运行：
 
 ```sh
-node apps/cli/dist/cli.js host status --config /absolute/path/host.json
-node apps/cli/dist/cli.js host pair --config /absolute/path/host.json
-node apps/cli/dist/cli.js host devices --config /absolute/path/host.json
-node apps/cli/dist/cli.js host revoke --config /absolute/path/host.json --device DEVICE_ID
+actspace-agent status
+actspace-agent pair
+actspace-agent pair --address YOUR_PUBLIC_IP
+actspace-agent devices
+actspace-agent revoke DEVICE_ID
+actspace-agent upgrade
+actspace-agent uninstall          # 停服务、移除服务和命令链接，保留数据
+actspace-agent uninstall --purge  # 同时删除 ~/.actspace
 ```
 
-配对码有效十分钟且只用一次。Desktop 设置的“远端 Host”页填写名称、WSS 地址或 SSH 别名、配对码。token 在 Main 使用 safeStorage 加密保存，不交给 renderer；Host 仅持久保存 hash。移除 Desktop 连接不会停止 Host；要吊销设备权限需执行服务器 revoke。
+`upgrade` 重跑随包安装脚本，从 `ACTSPACE_REGISTRY` 取最新版本并重启服务。开发启动时将上述命令前缀换成 `node apps/cli/dist/cli.js`；可用 `--config` 指定配对等管理命令的配置。
+
+连接码形如 `actspace://192.168.1.20:4317/K7QD-M2XP`，地址取默认路由网卡；云公网 IP 不在网卡上时，用 `pair --address` 指定。Desktop 添加服务器时粘贴连接码，或填写地址和配对码。8 位配对码十分钟有效且只用一次，输错五次作废。token 在 Main 使用 safeStorage 加密保存，不交给 renderer；Host 仅持久保存 hash。移除 Desktop 连接不会停止 Host；要吊销设备权限需执行服务器 revoke。
 
 重复添加已连接的 Host 会在消费配对码前按 HostId 拒绝。连接变化会刷新会话列表与标签；移除后当前已显示会话仍绑定原远端，位置显示“远端 · 未连接”。
 

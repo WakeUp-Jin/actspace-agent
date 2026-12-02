@@ -12,6 +12,16 @@ export type AgentFormMember = Readonly<{
   version: number;
   required: boolean;
   toolNames: readonly string[];
+  /**
+   * `toolNames` entries the plugin may leave unregistered because the Host has no port for them (for example
+   * `web_search` without a search key). A missing optional tool does not make the member incomplete.
+   */
+  optionalToolNames?: readonly string[];
+  /**
+   * The plugin registers tools at run time (the remote hand's proxy tools): every tool it registers is visible to
+   * the main Agent, not only `toolNames`. `toolNames` may be empty.
+   */
+  dynamicTools?: boolean;
 }>;
 
 export type AgentForm = Readonly<{
@@ -38,7 +48,8 @@ export function defineMainAgentForm(members: readonly AgentFormMember[]): AgentF
     if (ids.has(member.id)) throw new Error(`Agent form member ${member.id} is listed twice.`);
     ids.add(member.id);
     if (!Number.isSafeInteger(member.version) || member.version < 1) throw new Error(`Agent form member ${member.id} needs a positive version.`);
-    if (member.toolNames.length === 0) throw new Error(`Agent form member ${member.id} contributes no tools.`);
+    if (member.toolNames.length === 0 && member.dynamicTools !== true) throw new Error(`Agent form member ${member.id} contributes no tools.`);
+    for (const name of member.optionalToolNames ?? []) if (!member.toolNames.includes(name)) throw new Error(`Agent form member ${member.id} marks ${name} optional but does not declare it.`);
     for (const name of member.toolNames) {
       const owner = tools.get(name);
       if (owner !== undefined) throw new Error(`Tool ${name} is claimed by both ${owner} and ${member.id}.`);
@@ -66,12 +77,14 @@ export function activateAgentFormTools(form: AgentForm, scope: AgentScope, runti
   for (const member of form.members) {
     const definitions = member.toolNames.map(name => available.get(name));
     const present = definitions.filter((definition) => definition?.pluginId === member.id);
+    const optional = new Set(member.optionalToolNames ?? []);
+    const required = member.toolNames.filter(name => !optional.has(name));
     if (present.length === 0 && !member.required) continue;
-    if (present.length !== member.toolNames.length) {
+    if (required.some(name => available.get(name)?.pluginId !== member.id)) {
       throw new Error(`Agent form member ${member.id} is incomplete or unavailable.`);
     }
     for (const definition of present) scope.tools.register({ id: definition!.name, owner: member.id, value: definition!.pluginId });
-    members.push(Object.freeze({ id: member.id, version: member.version, toolNames: member.toolNames }));
+    members.push(Object.freeze({ id: member.id, version: member.version, toolNames: Object.freeze(present.map(definition => definition!.name)) }));
   }
   return Object.freeze({ id: form.id, version: form.version, members: Object.freeze(members) });
 }

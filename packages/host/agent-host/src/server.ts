@@ -26,6 +26,10 @@ export interface HostGatewayOptions {
   readonly dispatch: (method: HostMethod, params: Readonly<Record<string, unknown>>, context: HostRequestContext) => Promise<unknown>;
   /** Called for a failure the device only sees as "Host operation failed". */
   readonly onFailure?: (method: string, error: unknown) => void;
+  /** 一台设备的第一条已认证连接建立。 */
+  readonly onDeviceConnected?: (deviceId: string) => void;
+  /** 一台设备的最后一条连接断开（断线重连时先收到它再收到 `onDeviceConnected`）。 */
+  readonly onDeviceDisconnected?: (deviceId: string) => void;
 }
 export function isAllowedOrigin(origin: string, options: { allowedOrigins?: readonly string[]; loopback: boolean }): boolean {
   if (options.allowedOrigins?.includes(origin)) return true;
@@ -41,9 +45,7 @@ export class HostGateway {
   #unsubscribe: (() => void) | undefined;
   readonly #devices = new Map<WebSocket, string>();
   constructor(private readonly options: HostGatewayOptions) {
-    const address = options.address ?? "127.0.0.1";
-    if (!options.tls && !["127.0.0.1", "::1"].includes(address)) throw new Error("Public Host binding requires TLS");
-    this.#http = options.tls ? createHttpsServer(options.tls) : createHttpServer();
+        this.#http = options.tls ? createHttpsServer(options.tls) : createHttpServer();
     const serveStatic = options.webRoot ? createStaticHandler(options.webRoot) : undefined, loopback = !options.tls;
     this.#http.on("request", (request, response) => { if (serveStatic) serveStatic(request, response); else { response.writeHead(404); response.end(); } });
     this.#http.on("upgrade", (request, socket, head) => {
@@ -68,6 +70,13 @@ export class HostGateway {
     for (const ws of this.#ws.clients) ws.terminate();
     await new Promise<void>(resolve => this.#ws.close(() => resolve()));
     await new Promise<void>((resolve, reject) => this.#http.close(error => error && (error as NodeJS.ErrnoException).code !== "ERR_SERVER_NOT_RUNNING" ? reject(error) : resolve()));
+  }
+  #announce(deviceId: string, change: "connected" | "disconnected") {
+    const others = [...this.#devices.values()].filter(id => id === deviceId).length;
+    try {
+      if (change === "connected" && others === 1) this.options.onDeviceConnected?.(deviceId);
+      if (change === "disconnected" && others === 0) this.options.onDeviceDisconnected?.(deviceId);
+    } catch (error) { this.options.onFailure?.(`device ${change}`, error); }
   }
   #connect(ws: WebSocket, source: string) {
     const connectionId = randomUUID(), cleanups = new Set<() => void>();
@@ -116,7 +125,7 @@ export class HostGateway {
               await this.options.auth.touch(deviceId);
               result = { hostId: this.options.auth.hostId, deviceId };
             }
-            if (ws.readyState === WebSocket.OPEN) this.#devices.set(ws, deviceId);
+            if (ws.readyState === WebSocket.OPEN) { this.#devices.set(ws, deviceId); this.#announce(deviceId, "connected"); }
             clearTimeout(timeout);
           } finally { authenticating = false; }
         } else {
@@ -164,7 +173,9 @@ export class HostGateway {
       }).finally(() => { inflight -= items.length; });
     });
     ws.on("close", () => {
-      clearTimeout(timeout); clearInterval(liveness); this.#devices.delete(ws); payloads.clear();
+      clearTimeout(timeout); clearInterval(liveness); payloads.clear();
+      const gone = this.#devices.get(ws); this.#devices.delete(ws);
+      if (gone !== undefined) this.#announce(gone, "disconnected");
       for (const cleanup of cleanups) { try { cleanup(); } catch { /* subscriptions only */ } }
     });
   }

@@ -3,11 +3,13 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { desktopPath } from "@actspace/shared";
 import { WebSocket } from "ws";
 import { HostClient, type HostSocket } from "@actspace/client/host";
-import { HOST_PROTOCOL } from "@actspace/shared/host-protocol";
+import { HOST_PROTOCOL, connectionCodeEndpoint, parseConnectionCode } from "@actspace/shared/host-protocol";
+import { makeServerPrefix } from "@actspace/tool-remote-hand";
 import type { AddHostInput, HostConnection, HostEndpoint, HostEvent, HostMethod } from "@actspace/shared/host-protocol";
 import { HostCredentials } from "./credentials";
 import { openSshTunnel, type SshTunnel } from "./ssh";
-type Entry = { info: HostConnection; client?: HostClient; tunnel?: SshTunnel; retry?: ReturnType<typeof setTimeout>; attempt: number; generation: number; connecting?: Promise<void> };
+/** `prefix` is the proxy tool name prefix, fixed at pairing; `handEnabled` is the user's switch (absent: the server role decides). */
+type Entry = { info: HostConnection; prefix: string; handEnabled?: boolean; client?: HostClient; tunnel?: SshTunnel; retry?: ReturnType<typeof setTimeout>; attempt: number; generation: number; connecting?: Promise<void> };
 export class RemoteHostRegistry {
   readonly #entries = new Map<string, Entry>();
   readonly #credentials: HostCredentials;
@@ -29,21 +31,38 @@ export class RemoteHostRegistry {
     for (const item of saved) {
       if (!item || typeof item.id !== "string" || typeof item.hostId !== "string" || typeof item.name !== "string") throw new Error("Invalid Host registry entry");
       validateEndpoint(item.endpoint);
-      this.#entries.set(item.id, { info: { id: item.id, hostId: item.hostId, name: item.name, endpoint: item.endpoint, state: "offline" }, attempt: 0, generation: 0 });
+      const prefix = typeof item.prefix === "string" && item.prefix ? item.prefix : makeServerPrefix(item.name, [...this.#entries.values()].map(entry => entry.prefix));
+      this.#entries.set(item.id, { info: { id: item.id, hostId: item.hostId, name: item.name, endpoint: item.endpoint, state: "offline" }, prefix, ...(typeof item.handEnabled === "boolean" ? { handEnabled: item.handEnabled } : {}), attempt: 0, generation: 0 });
     }
     for (const id of this.#entries.keys()) void this.reconnect(id).catch(() => undefined);
   }
   add(input: AddHostInput): Promise<HostConnection> {
     const copied = structuredClone(input);
-    const next = this.#adds.then(() => this.#add(copied));
+    const next = this.#adds.then(() => this.#add(copied, false));
     this.#adds = next.catch(() => undefined);
     return next;
   }
-  async #add(input: AddHostInput): Promise<HostConnection> {
+  /** Adds a server from a pasted connection code (`actspace://host:port/CODE`); the name is the server's own host name. */
+  addByCode(text: string): Promise<HostConnection> {
+    const parsed = typeof text === "string" ? parseConnectionCode(text) : null;
+    if (parsed === null) return Promise.reject(new Error("Invalid connection code"));
+    const input: AddHostInput = { name: parsed.host, endpoint: { kind: "wss", url: connectionCodeEndpoint(parsed) }, code: parsed.code };
+    const next = this.#adds.then(() => this.#add(input, true));
+    this.#adds = next.catch(() => undefined);
+    return next;
+  }
+  async #add(input: AddHostInput, nameFromHost: boolean): Promise<HostConnection> {
     if (!input.name?.trim() || input.name.length > 128 || !input.code || input.code.length > 128) throw new Error("Invalid Host name or pairing code");
     validateEndpoint(input.endpoint);
-    const entry: Entry = { info: { id: randomUUID(), hostId: "", name: input.name.trim(), endpoint: structuredClone(input.endpoint), state: "connecting" }, attempt: 0, generation: 0 };
+    const entry: Entry = { info: { id: randomUUID(), hostId: "", name: input.name.trim(), endpoint: structuredClone(input.endpoint), state: "connecting" }, prefix: "", attempt: 0, generation: 0 };
     await this.#connect(entry, input.code);
+    if (nameFromHost) {
+      try {
+        const described = await entry.client!.call("host.describe", {}) as { hostName?: unknown };
+        if (typeof described?.hostName === "string" && described.hostName.trim()) entry.info.name = described.hostName.trim().slice(0, 128);
+      } catch { /* the address stays as the name */ }
+    }
+    entry.prefix = makeServerPrefix(entry.info.name, [...this.#entries.values()].map(value => value.prefix));
     if ([...this.#entries.values()].some(value => value.info.hostId === entry.info.hostId)) { entry.client?.close(); await entry.tunnel?.close(); throw new Error("Host is already connected"); }
     this.#entries.set(entry.info.id, entry);
     try { await this.#save(); } catch (error) { this.#entries.delete(entry.info.id); entry.client?.close(); await entry.tunnel?.close(); await this.#credentials.set(entry.info.hostId, undefined).catch(() => undefined); throw error; }
@@ -57,6 +76,15 @@ export class RemoteHostRegistry {
   reconnect(id: string): Promise<void> {
     const entry = this.#entry(id);
     return entry.connecting ??= this.#connect(entry).finally(() => { entry.connecting = undefined; });
+  }
+  /** What the 「手」 directory needs besides the connection itself. */
+  handPrefs(): readonly { readonly id: string; readonly hostId: string; readonly prefix: string; readonly handEnabled: boolean | undefined }[] {
+    return [...this.#entries.values()].map(entry => ({ id: entry.info.id, hostId: entry.info.hostId, prefix: entry.prefix, handEnabled: entry.handEnabled }));
+  }
+  async setHandEnabled(id: string, enabled: boolean): Promise<void> {
+    const entry = this.#entry(id);
+    entry.handEnabled = enabled;
+    await this.#save(); this.#emit();
   }
   call(hostId: string, method: HostMethod, params: Readonly<Record<string, unknown>>): Promise<unknown> {
     const entry = [...this.#entries.values()].find(entry => entry.info.hostId === hostId);
@@ -115,7 +143,7 @@ export class RemoteHostRegistry {
   }
   #entry(id: string) { const entry = this.#entries.get(id); if (!entry) throw new Error("Host connection not found"); return entry; }
   #save(): Promise<void> {
-    const snapshot = this.list().map(({ id, hostId, name, endpoint }) => ({ id, hostId, name, endpoint }));
+    const snapshot = [...this.#entries.values()].map(({ info, prefix, handEnabled }) => ({ id: info.id, hostId: info.hostId, name: info.name, endpoint: info.endpoint, prefix, ...(handEnabled === undefined ? {} : { handEnabled }) }));
     const next = this.#writes.then(async () => { await mkdir(this.root, { recursive: true, mode: 0o700 }); const target = desktopPath(this.root, "remoteHosts"); const temporary = `${target}.${randomUUID()}.tmp`; await writeFile(temporary, JSON.stringify(snapshot), { mode: 0o600, flag: "wx" }); await rename(temporary, target); });
     this.#writes = next.catch(() => undefined); return next;
   }
@@ -125,11 +153,12 @@ export class RemoteHostRegistry {
     await this.#writes;
   }
 }
-function validateEndpoint(endpoint: HostEndpoint): void {
+export function validateEndpoint(endpoint: HostEndpoint): void {
   if (!endpoint || typeof endpoint !== "object") throw new Error("Invalid Host endpoint");
   if (endpoint.kind === "wss") {
     const url = new URL(endpoint.url);
-    if (url.protocol !== "wss:" || url.username || url.password || url.hash || url.search || url.pathname !== "/rpc") throw new Error("Use a WSS URL ending in /rpc without credentials or query parameters");
+    // `ws://` is what a connection code gives (V1 sends plain text); `wss://` stays for a Host behind TLS.
+    if ((url.protocol !== "wss:" && url.protocol !== "ws:") || url.username || url.password || url.hash || url.search || url.pathname !== "/rpc") throw new Error("Use a ws:// or wss:// URL ending in /rpc without credentials or query parameters");
   } else if (endpoint.kind === "ssh") {
     if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(endpoint.alias) || !Number.isInteger(endpoint.port) || endpoint.port < 1 || endpoint.port > 65535) throw new Error("Invalid SSH alias or Host port");
   } else throw new Error("Unsupported Host transport");

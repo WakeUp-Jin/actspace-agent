@@ -35,9 +35,13 @@ export class CompactionService extends Service {
     const llm = requireService(ctx, LLM_SERVICE, "Compaction Service");
     const recorder = getService(ctx, LLM_AUXILIARY_REQUESTS_SERVICE);
     if (!recorder) throw new Error("Compaction requires llm.auxiliary-requests.");
-    const routes = llm.routes.list();
-    const routeId = config.routeId ?? routes.find(route => route.routeId === "utility")?.routeId ?? routes[0]?.routeId;
-    if (routeId === undefined) throw new Error("Compaction Service requires an active LLM route.");
+    // 路由在真要压缩时才去找：不配模型的服务器（手模式）没有任何路由，也要能挂载。
+    const routeId = (): string => {
+      const routes = llm.routes.list();
+      const found = config.routeId ?? routes.find(route => route.routeId === "utility")?.routeId ?? routes[0]?.routeId;
+      if (found === undefined) throw new Error("Compaction requires an active LLM route; configure a model first.");
+      return found;
+    };
     this.runtime = new CompactionPlugin(DEFAULT_COMPACTION_POLICY, new LlmCompactionSummarizer({ llm, recorder, routeId, model: config.model ?? "default" }));
   }
 

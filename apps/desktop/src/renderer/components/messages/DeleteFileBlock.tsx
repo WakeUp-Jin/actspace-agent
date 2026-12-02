@@ -24,6 +24,7 @@ export function DeleteFileBlock({ message, className }: { message: DeleteMessage
 
   return (
     <ApprovalCard
+      serverName={decision.serverName}
       className={className}
       verb="删除"
       target={<ApprovalPath path={message.filePath} />}

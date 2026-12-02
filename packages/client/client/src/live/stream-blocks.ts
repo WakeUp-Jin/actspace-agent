@@ -83,7 +83,23 @@ export function getStreamingDeleteText(
   return `Delete ${fileLabel}`;
 }
 
+/**
+ * A call to a connected server is drawn as the original tool (a `bash` or `read` row), which no longer shows its proxy name,
+ * so the row carries `origin` for the server label. `serverName` is the name prefix: the desktop turns it into the display name
+ * through its server list, and a prefix it does not know gets no label. Generic rows are left alone; they still have their name.
+ */
+function withProxyOrigin(block: MessageBlock, tool: ToolEntry): MessageBlock {
+  if (block.kind === "tool" || tool.preview === undefined || tool.preview.kind === "generic") return block;
+  const at = tool.toolName.indexOf("__");
+  if (at <= 0 || at + 2 >= tool.toolName.length) return block;
+  return { ...block, origin: { serverId: "", serverName: tool.toolName.slice(0, at), tool: tool.toolName.slice(at + 2) } } as unknown as MessageBlock;
+}
+
 export function toolEntryToBlock(toolCallId: string, tool: ToolEntry, now: string, agentRunId?: string): MessageBlock {
+  return withProxyOrigin(buildToolBlock(toolCallId, tool, now, agentRunId), tool);
+}
+
+function buildToolBlock(toolCallId: string, tool: ToolEntry, now: string, agentRunId?: string): MessageBlock {
   const blockId = agentRunId ? `turn:${agentRunId}:tool:${toolCallId}` : `streaming-tool-${toolCallId}`;
 
   // Previews without a dedicated approval component must retain an actionable fallback.

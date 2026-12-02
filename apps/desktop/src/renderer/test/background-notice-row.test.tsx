@@ -1,6 +1,9 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import type { MessageBlock } from "@actspace/shared";
+import { BackgroundTaskLinkContext } from "../components/messages/BashRunBlock";
+import { capabilitiesOf, type RunTarget } from "../target/run-target";
+import { RunTargetContext } from "../target/run-target-context";
 import { BackgroundNoticeRow, backgroundNoticeBody, backgroundNoticeLabel } from "../components/messages/BackgroundNoticeRow";
 import { TurnView } from "../components/conversation/TurnView";
 
@@ -61,4 +64,19 @@ it("opens the subagent from a notice that starts a turn", () => {
   fireEvent.click(screen.getByRole("button", { name: /子智能体 复核提交顺序 已完成/ }));
   fireEvent.click(screen.getByRole("button", { name: "打开子智能体" }));
   expect(open).toHaveBeenCalledWith("child-1");
+});
+
+it("expands a remote session's Bash notice and opens that command in 后台任务; a local session has no such button", () => {
+  const bash = notice({ taskKind: "bash", taskId: "bash_1", title: "sleep 90", content: "<task_notification>\n<task_id>bash_1</task_id>\n</task_notification>" });
+  const open = vi.fn();
+  const remote: RunTarget = { kind: "remote", hostId: "devbox", hostName: "开发机 devbox" };
+  const { unmount } = render(<RunTargetContext.Provider value={{ target: remote, capabilities: capabilitiesOf(remote), locked: true, readiness: { state: "ready" } }}><BackgroundTaskLinkContext.Provider value={open}><BackgroundNoticeRow message={bash} /></BackgroundTaskLinkContext.Provider></RunTargetContext.Provider>);
+  expect(screen.queryByRole("button", { name: "打开后台任务" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: /后台任务 · Bash: sleep 90 · 已完成/ }));
+  fireEvent.click(screen.getByRole("button", { name: "打开后台任务" }));
+  expect(open).toHaveBeenCalledWith("bash_1");
+  unmount();
+  render(<BackgroundTaskLinkContext.Provider value={open}><BackgroundNoticeRow message={bash} /></BackgroundTaskLinkContext.Provider>);
+  fireEvent.click(screen.getByRole("button", { name: /后台任务 · Bash/ }));
+  expect(screen.queryByRole("button", { name: "打开后台任务" })).not.toBeInTheDocument();
 });

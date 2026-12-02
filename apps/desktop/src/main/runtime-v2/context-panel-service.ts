@@ -7,12 +7,16 @@ import type { UsageReadModelService } from "./usage-read-model";
 import type { DesktopRuntimeRegistry } from "./runtime-registry";
 
 type Current = { historyVersion: string; projection: ManagedContextProjection | null; version: string; entries: ContextPanelEntry[]; previous: NonNullable<ContextPanelView["previous"]>["entries"]; view: ContextPanelView };
+/** 面板读取需要的运行时方法；远端会话用同一个 describe，由 `remote-hosts/panels.ts` 提供这几个方法。 */
+export type ContextPanelRuntime = Pick<DesktopRuntimeRegistry, "readContextProjection" | "readContextEntryText" | "sessionQuerySource" | "readSessionProjectionValue">;
+/** 面板只用历史索引的这两个方法。 */
+export type ContextPanelHistorySource = Pick<UsageReadModelService, "contextHistory" | "releaseContext">;
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 /** Main only composes already materialized, versioned data. Current reads never
  * wait for global indexing, recover a Session or initiate Context assembly. */
 export class ContextPanelService {
   #views = new Map<string, Current>();
-  constructor(private readonly runtime: Pick<DesktopRuntimeRegistry, "readContextProjection" | "readContextEntryText" | "sessionQuerySource" | "readSessionProjectionValue">, private readonly history: UsageReadModelService) {}
+  constructor(private readonly runtime: ContextPanelRuntime, private readonly history: ContextPanelHistorySource) {}
   async describe(input: DescribeContextPanelInput): Promise<ContextPanelResponse | null> {
     const { sessionId } = input;
     if (input.release) { if (input.consumerId) this.history.releaseContext(sessionId, input.consumerId); return null; }

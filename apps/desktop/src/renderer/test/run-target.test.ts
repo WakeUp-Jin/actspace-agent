@@ -14,7 +14,7 @@ describe("capabilitiesOf", () => {
   });
   it("enables everything for a local Git workspace and keeps attachments to images", () => {
     const capabilities = capabilitiesOf(local, { gitStatus: "ready" });
-    for (const key of ["newWorktree", "branchSwitch", "localFileOpen", "workspacePanels", "review"] as const) expect(capabilities[key]).toEqual({ enabled: true });
+    for (const key of ["newWorktree", "branchSwitch", "localFileOpen", "workspacePanels", "review", "agentPanels", "agentPanelControls"] as const) expect(capabilities[key]).toEqual({ enabled: true });
     expect(capabilities.attachments).toEqual({ images: true, files: false });
   });
 
@@ -37,6 +37,13 @@ describe("capabilitiesOf", () => {
     expect(capabilities.newWorktree).toEqual({ enabled: false, reason: "远端机器暂不支持" });
     for (const key of ["branchSwitch", "localFileOpen", "workspacePanels", "review"] as const) expect(capabilities[key]).toEqual({ enabled: false, reason: "远端机器暂不支持" });
     expect(capabilities.attachments).toEqual({ images: true, files: true });
+  });
+
+  it("keeps the subagent, background task and context panels on a remote target, without the actions the Host cannot do", () => {
+    const capabilities = capabilitiesOf(remote, { gitStatus: "ready" });
+    expect(capabilities.agentPanels).toEqual({ enabled: true });
+    expect(capabilities.agentPanelControls).toEqual({ enabled: false, reason: "远端机器暂不支持" });
+    expect(capabilitiesOf({ kind: "invalid", key: "host:***" }).agentPanels.enabled).toBe(false);
   });
 
   it("disables everything for a corrupt session key", () => {

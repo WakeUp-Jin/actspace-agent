@@ -13,3 +13,4 @@ export * from "./artifacts";
 export * from "./usage";
 export * from "./local-update";
 export * from "./plugins";
+export * from "./hands";

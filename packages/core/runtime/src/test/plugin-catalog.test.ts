@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_HARNESS_ENTRIES } from "../harness/default-harness-definition.js";
 import { TRUSTED_LOADER_ENTRIES } from "../profiles/composition.js";
-import { harnessEntriesOffByDefault, PLUGIN_CATALOG, PLUGIN_PACKAGES_OUTSIDE_DEFAULT, pluginCatalogEntry } from "../plugin-catalog.js";
+import { agentFormFor, MAIN_AGENT_FORM } from "../main-agent-form.js";
+import { handExcludedToolNames, harnessEntriesOffByDefault, PLUGIN_CATALOG, SEED_DISABLED_HARNESS_ENTRIES, SEED_DISABLED_HOST_ENTRIES, seedDisabledPlugins, PLUGIN_PACKAGES_OUTSIDE_DEFAULT, pluginCatalogEntry } from "../plugin-catalog.js";
 
 const behavior = (id: string) => pluginCatalogEntry(id)!.manifest.behaviors[0];
 
@@ -15,7 +16,7 @@ describe("plugin catalog", () => {
     const hostRows = PLUGIN_CATALOG.filter(entry => entry.loaders.includes("host"));
     expect(TRUSTED_LOADER_ENTRIES.map(entry => entry.id)).toEqual([
       "actspace-runtime", "session-journal", "session-persistence", "session-jsonl", "session-projection", "session-runtime", "session-checkpoint-policy",
-      "llm-service", "todo-projection", "core-agent", "agent-runtime", "headless-runner", "agent-host", "desktop-app", "english-learning", "side-chat", "session-transcript",
+      "llm-service", "todo-projection", "core-agent", "agent-runtime", "hand-service", "headless-runner", "agent-host", "desktop-app", "english-learning", "side-chat", "session-transcript",
     ]);
     expect(TRUSTED_LOADER_ENTRIES).toEqual(hostRows.map(entry => ({ id: entry.id, name: entry.module, inject: [...(behavior(entry.id).injects ?? [])] })));
     expect(TRUSTED_LOADER_ENTRIES).toContainEqual({ id: "todo-projection", name: "@actspace/tool-todo/projection", inject: ["session.projection"] });
@@ -26,7 +27,7 @@ describe("plugin catalog", () => {
     expect(DEFAULT_HARNESS_ENTRIES.map(row => row[0])).toEqual([
       "llm-service", "auto-review", "tools-approval", "sandbox", "sandbox-nono", "sandbox-seatbelt", "tools-runtime", "context-engine", "prompt-runtime",
       "context-assembly", "context-system", "context-rules", "context-skills", "context-runtime", "context-conversation", "context-tools", "context-background-tasks",
-      "context-disclosure", "compaction-runtime", "filesystem-read", "filesystem-search", "filesystem-write", "web-tools", "deep-search", "image-generation", "shell-tools",
+      "context-disclosure", "compaction-runtime", "filesystem-read", "filesystem-search", "filesystem-write", "web-tools", "deep-search", "remote-hand", "image-generation", "shell-tools",
       "image-inspection", "document", "todo-tools", "browser-tools", "background-tasks", "subagent-tools", "subagent-codex", "subagent-claude-code", "plugin-manager", "agent-factory",
     ]);
     const rows = new Map(DEFAULT_HARNESS_ENTRIES.map(row => [row[0], row]));
@@ -34,6 +35,7 @@ describe("plugin catalog", () => {
     expect(rows.get("shell-tools")).toEqual(["shell-tools", ["tools.shell-tools"], ["tools.runtime", "actspace.host.background-tasks", "actspace.host.session"], [{ id: "sandbox", fallback: "bash runs outside the sandbox after approval" }, { id: "actspace.host.process", fallback: "bash registers but reports the capability as unavailable" }]]);
     expect(rows.get("filesystem-read")).toEqual(["filesystem-read", ["tools.filesystem-read"], ["tools.runtime"], [{ id: "actspace.host.filesystem", fallback: "file tools register but report the capability as unavailable" }]]);
     expect(rows.get("deep-search")).toEqual(["deep-search", ["tools.deep-search"], ["tools.runtime"], [{ id: "actspace.host.tools.deep-search", fallback: "deep_search is not registered" }]]);
+    expect(rows.get("remote-hand")).toEqual(["remote-hand", ["tools.remote-hand"], ["tools.runtime"], [{ id: "actspace.host.tools.remote-hand", fallback: "no remote tools are registered" }]]);
     expect(rows.get("document")).toEqual(["document", ["tools.document"], ["tools.runtime"], [{ id: "actspace.host.tools.document", fallback: "read_document is not registered" }]]);
     expect(rows.get("todo-tools")).toEqual(["todo-tools", ["tools.todo"], ["tools.runtime", "session.runtime"]]);
     expect(rows.get("context-assembly")).toEqual(["context-assembly", ["context.assembly"], []]);
@@ -77,5 +79,35 @@ describe("plugin catalog", () => {
     for (const id of optional) expect(pluginCatalogEntry(id)!.manifest.display!.defaultEnabled).toBe(false);
     // A Host without plugin switches keeps the Harness ones off.
     expect(harnessEntriesOffByDefault()).toEqual(["browser-tools", "subagent-codex", "subagent-claude-code"]);
+  });
+
+  it("names the tools a hand never gets: subagent and plugin-manager tools and `present`", () => {
+    const names = handExcludedToolNames();
+    expect(names).toContain("present");
+    for (const tool of ["agent", "agent_fork", "send_message", "list_subagent_models", "harness_inspect", "plugin_edit_start"]) expect(names, tool).toContain(tool);
+    for (const tool of ["read_file", "bash", "write_file", "web", "web_search", "task_list"]) expect(names, tool).not.toContain(tool);
+  });
+
+  it("builds the seed's off list from the off-by-default entries plus its own, and lets the server switch entries", () => {
+    const off = seedDisabledPlugins();
+    for (const id of [...SEED_DISABLED_HARNESS_ENTRIES, ...harnessEntriesOffByDefault()]) expect(off).toContain(id);
+    expect(off).not.toContain("compaction-runtime");
+    expect(seedDisabledPlugins({ enable: ["todo-tools"] })).not.toContain("todo-tools");
+    expect(seedDisabledPlugins({ disable: ["document", "web-tools"] })).toContain("web-tools");
+    for (const id of SEED_DISABLED_HOST_ENTRIES) expect(PLUGIN_CATALOG.find(entry => entry.id === id)?.loaders, id).toContain("host");
+    for (const id of SEED_DISABLED_HARNESS_ENTRIES) expect(PLUGIN_CATALOG.find(entry => entry.id === id)?.loaders, id).toContain("harness");
+  });
+
+  it("trims the main Agent form by the disabled entries and keeps optional tools optional", () => {
+    const trimmed = agentFormFor(seedDisabledPlugins());
+    const ids = trimmed.members.map(member => member.id);
+    expect(ids.length).toBeLessThan(MAIN_AGENT_FORM.members.length);
+    const kept = new Set(trimmed.members.flatMap(member => member.toolNames));
+    expect(kept.has("read_file")).toBe(true);
+    const todoTools = pluginCatalogEntry("todo-tools")!.manifest.contributions.tools ?? [];
+    expect(todoTools.length).toBeGreaterThan(0);
+    for (const tool of todoTools) expect(kept.has(tool), tool).toBe(false);
+    expect(trimmed.members.find(member => member.toolNames.includes("web_search"))?.optionalToolNames).toEqual(["web_search"]);
+    expect(agentFormFor([]).members).toHaveLength(MAIN_AGENT_FORM.members.length);
   });
 });

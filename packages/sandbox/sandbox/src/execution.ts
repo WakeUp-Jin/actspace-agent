@@ -1,3 +1,4 @@
+import { snapshotGuardedPaths, restoreGuardedPaths } from "./guard.js";
 import { resolvePolicy, type SandboxTemplate } from "./policy.js";
 import type { BackendRegistry } from "./select.js";
 import type { HostProcess, HostProcessExit, HostProcessSpec, OutputChunk, PreparedLaunch, SandboxExecution, SandboxFacts, SandboxHostPort, SandboxIsolation, SandboxOutcome, SandboxRequest, SandboxResult } from "./types.js";
@@ -55,16 +56,24 @@ export function startExecution(input: { readonly request: SandboxRequest; readon
     } else {
       spec = { command: policy.argv[0], args: policy.argv.slice(1), cwd: policy.cwd, env: policy.env };
     }
+    let snapshot: Awaited<ReturnType<typeof snapshotGuardedPaths>> | undefined;
     const finish = async (outcome: SandboxOutcome): Promise<SandboxResult> => {
       finished = true;
       if (killTimer !== undefined) clearTimeout(killTimer);
+      const guard = snapshot === undefined ? undefined : await restoreGuardedPaths(snapshot);
       let cleanup: SandboxFacts["cleanup"] = "ok";
       if (launch) try { await launch.dispose(); } catch (error) { cleanup = { failed: message(error) }; }
-      return { outcome, facts: { ...facts, cleanup } };
+      return { outcome, facts: { ...facts, cleanup }, ...(guard === undefined ? {} : { guard }) };
     };
     if (stopReason) return finish({ status: stopReason, exitCode: null, signal: null, residual: false });
 
-    child = input.host.spawn(spec);
+    if (isolation !== "none" && policy.filesystem.guardedWithinWritable?.length) {
+      try { snapshot = await snapshotGuardedPaths(policy.filesystem.readWrite, policy.filesystem.guardedWithinWritable); }
+      catch (error) { return finish({ status: "prepare_failed", reasons: [`Guard snapshot failed: ${message(error)}`] }); }
+    }
+    if (stopReason) return finish({ status: stopReason, exitCode: null, signal: null, residual: false });
+    try { child = input.host.spawn(spec); }
+    catch (error) { return finish({ status: "prepare_failed", reasons: [`spawn failed: ${message(error)}`] }); }
     child.onOutput(chunk => { for (const listener of listeners) listener(chunk); });
     const timeout = policy.timeoutMs === undefined ? undefined : setTimeout(() => stop("timed_out"), policy.timeoutMs);
     timeout?.unref?.();

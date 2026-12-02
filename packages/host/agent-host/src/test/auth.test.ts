@@ -27,3 +27,27 @@ it("rejects expired codes and rate limits sources", async () => {
   for (let i = 0; i < 5; i++) await expect(auth.pair(code, "Mac", "same")).rejects.toThrow(/expired/);
   await expect(auth.pair(code, "Mac", "same")).rejects.toThrow(/rate limit/);
 });
+it("makes 8-character pairing codes from the readable alphabet only, and accepts them typed loosely", async () => {
+  const { auth } = await fixture();
+  const forbidden = /[01OIL]/;
+  const codes = new Set<string>();
+  for (let i = 0; i < 15; i++) { const { code } = await auth.createPairCode(); expect(code).toMatch(/^[A-HJKMNP-Z2-9]{8}$/); expect(code).not.toMatch(forbidden); codes.add(code); }
+  expect(codes.size).toBe(15);
+  const { code } = await auth.createPairCode();
+  const typed = `${code.slice(0, 4).toLowerCase()} - ${code.slice(4)}`.replace(/ - /g, "-");
+  expect((await auth.pair(typed, "Mac", "typed")).deviceId).toBeTruthy();
+});
+it("voids a pairing code after five wrong entries, even when the sixth is correct", async () => {
+  const { auth } = await fixture();
+  const { code } = await auth.createPairCode();
+  for (let i = 0; i < 5; i++) await expect(auth.pair("AAAAAAAA", "Mac", `guess-${i}`)).rejects.toThrow(/invalid or expired/);
+  await expect(auth.pair(code, "Mac", "fresh-source")).rejects.toThrow(/invalid or expired/);
+  const { code: next } = await auth.createPairCode();
+  expect((await auth.pair(next, "Mac", "another")).deviceId).toBeTruthy();
+});
+it("keeps a pairing code alive through four wrong entries", async () => {
+  const { auth } = await fixture();
+  const { code } = await auth.createPairCode();
+  for (let i = 0; i < 4; i++) await expect(auth.pair("BBBBBBBB", "Mac", `guess-${i}`)).rejects.toThrow(/invalid or expired/);
+  expect((await auth.pair(code, "Mac", "right")).deviceId).toBeTruthy();
+});

@@ -17,8 +17,8 @@ export async function startRemoteHost(config: HostConfig, options: { mock?: bool
       const workspaceRoot = config.workspaces[0].path;
       const host = { hostKind: "host" as const, runtimeContract: "actspace.runtime.v2" as const, invocationId: randomUUID(), workspaceRef: workspaceRoot, capabilityCeiling: capabilities };
       const capabilitySet = { ids: capabilities, has: (id: string) => (capabilities as readonly string[]).includes(id), get: <T>(id: string): T => { throw new Error(`Unavailable capability ${id}`); } };
-      const router = new HostModelRouter(config, { mock: options.mock, readArtifact });
-      const routes = [{ routeId: "default", providerId: "host", modelPattern: "*", credentialRef: "host-router", defaults: {}, adapter: router }];
+      // No model configured: this Host is a hand. No router, no model adapters, no route; asking for a model fails with a clear message.
+      const routes = config.providers.length === 0 ? [] : [{ routeId: "default", providerId: "host", modelPattern: "*", credentialRef: "host-router", defaults: {}, adapter: new HostModelRouter(config, { mock: options.mock, readArtifact }) }];
       const credentials = { resolve: async () => ({}) };
       // One start per launcher level (design 14 §4): each attempt gets its own Host services, like a fresh process.
       const bootLevel = async (attempt: import("@actspace/runtime").LaunchAttempt) => {
@@ -31,6 +31,9 @@ export async function startRemoteHost(config: HostConfig, options: { mock?: bool
           ...createNodeToolHostServices({ nonoPath: resolveNodeHostNonoPath(process.env, CLI_REPO_ROOT), dataRoot: config.dataRoot, python: resolveNodeHostPython(process.env, CLI_REPO_ROOT, config.dataRoot), workspaceRoot, tmpRoot: homePath(config.dataRoot, "tmp"), model: config.defaultModel, readArtifact, resolveArtifact }),
         } });
         return runtime.bootProfileRuntime({ host, dataRoot: config.dataRoot, hostServices, gracefulShutdownMs: 10000, finalShutdownMs: 4000,
+          // The seed (design agent-core-seed-and-hand.md 5): what a freshly installed server loads; the config's `plugins` adds or removes built-in entries.
+          disabledPlugins: runtime.seedDisabledPlugins(config.plugins), disabledHostEntries: runtime.SEED_DISABLED_HOST_ENTRIES,
+          hand: { permissionCeiling: config.hand?.permissionCeiling ?? "default" },
           composition: runtime.createProfileComposition(runtime.RUNTIME_PROFILE_IDS.host, host),
           toolEnvironment: { workspaceRoot, permissionMode: "default", hostCapabilities: new Set(capabilities), capabilitySet, approvalBroker: approvals, createArtifact: input => artifacts.create(input), resolveArtifact },
           cordis: { configPath: runtime.runtimeCordisConfigPath(), admission: await runtime.inspectCordisAdmission() },
@@ -52,8 +55,10 @@ export async function startRemoteHost(config: HostConfig, options: { mock?: bool
         if (!application) throw new Error("Host application plugin unavailable");
         const agentRuntime = profileService(profile, "agent.runtime");
         if (!agentRuntime) throw new Error("Agent runtime unavailable");
+        const hand = profileService(profile, "hand.service");
         return {
           application,
+          ...(hand ? { hand } : {}),
           beginDrain: () => agentRuntime.runs.service.beginDrain(),
           waitForOwnedRuns: () => agentRuntime.runs.service.waitForOwnedRuns(),
           backgroundTask: async sessionId => agentRuntime.backgroundTasks.hasRunning(sessionId),

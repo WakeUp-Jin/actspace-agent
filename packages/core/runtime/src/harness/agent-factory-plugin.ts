@@ -9,7 +9,7 @@ import type { RUN_FACTORY, RunFactory } from "@actspace/agent-service";
 import { AgentLoop } from "@actspace/agent-loop";
 import type { AgentLoopAssembly } from "@actspace/agent-loop";
 import { AGENT_REGISTRY_SERVICE, MAIN_AGENT_DESCRIPTOR, MainAgentInbox, resolveMainAgentPreset, activateAgentFormTools, allowedAgentModeTools, isCustomPluginId } from "@actspace/agent";
-import type { AgentSubject } from "@actspace/agent";
+import type { AgentForm, AgentSubject } from "@actspace/agent";
 import { type AgentScope, scopeContext } from "@actspace/scope";
 import { LLM_SERVICE } from "@actspace/llm-service";
 // 引 `/plugin` 这个入口：从包的根入口引，会把内核用不到的清单定义一起带进来。
@@ -18,7 +18,7 @@ import { getService, provideService, requireService, type CordisContext, type Se
 import { resolveSessionWorkspaceRoot } from "@actspace/session-journal";
 import { isBashLogReadPath, isSessionTranscriptReadPath } from "@actspace/session-transcript";
 import type { SessionHandle } from "@actspace/session-persistence";
-import { HOST_READABLE_FILES_SERVICE, HOST_WRITABLE_ROOTS_SERVICE, HostReadableFiles, TOOL_RUNTIME_SERVICE } from "@actspace/tool-runtime";
+import { HOST_READABLE_FILES_SERVICE, HOST_WRITABLE_ROOTS_SERVICE, HostReadableFiles, TOOL_RUNTIME_SERVICE, type ToolRuntimeContract } from "@actspace/tool-runtime";
 import { projectPermissionMode, applySessionGrantEvent } from "@actspace/session-projection";
 import { isBackgroundWake } from "@actspace/shared/runtime-v2";
 import { AGENT_FACTORY_SERVICE, AGENT_RUNTIME_HOST_PORT, FACTORY_SHELL_TOOLS_VIEW, SESSION_RUNTIME_HOST_PORT, SESSION_RUNTIME_SERVICE } from "../service-keys.js";
@@ -70,6 +70,33 @@ export function composeSessionReadablePath(
     const root = lineage?.origin === "delegation" ? getOpen(lineage.parentSessionId) : session;
     return root !== undefined && isRecordPath(root, canonicalPath);
   };
+}
+
+/**
+ * The main agent's tools in its scope: the Host-declared form members, custom plugins' tools, and the tools of
+ * members that register at run time (`dynamicTools`, e.g. the remote hand's proxy tools).
+ * Those follow the registry for the scope's lifetime (one turn): a plugin changed in place, or a server that
+ * went offline, adds or removes its tools from the next step on.
+ */
+export function registerMainAgentTools(form: AgentForm, scope: AgentScope, tools: ToolRuntimeContract): void {
+  activateAgentFormTools(form, scope, tools);
+  const dynamicOwners = new Set(form.members.filter(member => member.dynamicTools === true).map(member => member.id));
+  const custom = new Map<string, { pluginId: string; remove: () => void }>();
+  const sync = () => {
+    if (scope.disposer.state !== "active") return;
+    const present = new Map(tools.registry.listDefinitions().filter(definition => isCustomPluginId(definition.pluginId) || dynamicOwners.has(definition.pluginId)).map(definition => [definition.name, definition.pluginId]));
+    for (const [name, entry] of custom) {
+      if (present.get(name) === entry.pluginId) continue;
+      entry.remove();
+      custom.delete(name);
+    }
+    for (const [name, pluginId] of present) {
+      if (custom.has(name) || scope.tools.localEntries().some(entry => entry.id === name)) continue;
+      custom.set(name, { pluginId, remove: scope.tools.register({ id: name, owner: pluginId, value: pluginId }) });
+    }
+  };
+  sync();
+  scope.disposer.add(tools.registry.onChange(sync));
 }
 
 function createAgentFactory(ctx: CordisContext, hostReadableFiles: HostReadableFiles): AgentFactoryService {
@@ -136,28 +163,7 @@ function createAgentFactory(ctx: CordisContext, hostReadableFiles: HostReadableF
   };
 
   if (host.agentForm === undefined) throw new Error("Agent factory plugin requires actspace.host.agent.agentForm.");
-  // The main agent's tools in its scope: the Host-declared form members and custom plugins' tools.
-  // Custom tools follow the registry for the scope's lifetime (one turn): a plugin changed in place
-  // mid-turn adds or removes its tools from the next step on.
-  const registerMainTools = (scope: AgentScope) => {
-    activateAgentFormTools(host.agentForm, scope, tools);
-    const custom = new Map<string, { pluginId: string; remove: () => void }>();
-    const sync = () => {
-      if (scope.disposer.state !== "active") return;
-      const present = new Map(tools.registry.listDefinitions().filter(definition => isCustomPluginId(definition.pluginId)).map(definition => [definition.name, definition.pluginId]));
-      for (const [name, entry] of custom) {
-        if (present.get(name) === entry.pluginId) continue;
-        entry.remove();
-        custom.delete(name);
-      }
-      for (const [name, pluginId] of present) {
-        if (custom.has(name) || scope.tools.localEntries().some(entry => entry.id === name)) continue;
-        custom.set(name, { pluginId, remove: scope.tools.register({ id: name, owner: pluginId, value: pluginId }) });
-      }
-    };
-    sync();
-    scope.disposer.add(tools.registry.onChange(sync));
-  };
+  const registerMainTools = (scope: AgentScope) => registerMainAgentTools(host.agentForm, scope, tools);
 
   /**
    * A child Loop. `subagent`: its own descriptor, child prompt extensions and every allowed tool.

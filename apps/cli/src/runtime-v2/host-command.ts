@@ -1,12 +1,14 @@
-import { writeFile, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { assertNoLegacyPathEnv } from "@actspace/shared";
 import { startRemoteHost } from "./host";
+import { assertWorkspacesUsableInSandbox } from "@actspace/agent-host/node-ports";
+import { defaultHostConfigPath, defaultHostEnvPath, initSeedHome, loadEnvFileInto } from "./seed-home";
 const dynamicImport = new Function("specifier", "return import(specifier)") as (specifier: string) => Promise<typeof import("@actspace/agent-host")>;
 export async function runHostCommand(argv: readonly string[]): Promise<number> {
   assertNoLegacyPathEnv(process.env);
   const [command, ...args] = argv;
-  if (!command || !["init", "check", "serve", "status", "pair", "devices", "revoke", "stop"].includes(command)) throw new Error("Usage: host init|check|serve|status|pair|devices|revoke|stop --config PATH [--device ID] [--force]");
+  if (!command || !["init", "check", "serve", "status", "pair", "devices", "revoke", "stop"].includes(command)) throw new Error("Usage: host init|check|serve|status|pair|devices|revoke|stop [--config PATH] [--device ID] [--force] (default config: ~/.actspace/host.json)");
   let configPath: string | undefined, deviceId: string | undefined, force = false, mock = false;
   for (let index = 0; index < args.length; index++) {
     const flag = args[index];
@@ -15,10 +17,10 @@ export async function runHostCommand(argv: readonly string[]): Promise<number> {
     else if (flag === "--mock" && command === "serve") mock = true;
     else throw new Error(`Unknown Host option ${flag}`);
   }
-  if (!configPath) throw new Error("--config PATH is required");
+  configPath ??= defaultHostConfigPath();
   const module = await dynamicImport("@actspace/agent-host");
   if (command === "init") {
-    await writeFile(configPath, JSON.stringify({ schemaVersion: 1, dataRoot: "./host-data", listen: { address: "127.0.0.1", port: 4317 }, allowedOrigins: [], workspaces: [{ id: "main", name: "Main", path: "./workspace" }], providers: [{ id: "deepseek", type: "openai-completions", baseUrl: "https://api.deepseek.com", keyEnv: "DEEPSEEK_API_KEY", models: ["deepseek-chat"] }], defaultModel: "deepseek/deepseek-chat" }, null, 2) + "\n", { flag: "wx", mode: 0o600 });
+    await initSeedHome(configPath);
     process.stdout.write(`Created ${configPath}\n`); return 0;
   }
   if (["status", "pair", "devices", "revoke", "stop"].includes(command)) {
@@ -28,7 +30,11 @@ export async function runHostCommand(argv: readonly string[]): Promise<number> {
     const result = await module.requestHostAdmin(resolve(dirname(configPath), raw.dataRoot), command as import("@actspace/agent-host").AdminCommand, { ...(deviceId ? { deviceId } : {}), ...(force ? { force } : {}) });
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`); return 0;
   }
+  // Keys the install and `model add` store in the home directory's secrets file; the process environment wins.
+  await loadEnvFileInto(defaultHostEnvPath());
   const config = await module.readHostConfig(configPath);
+  // A workspace the sandbox cannot make writable would fail every command; say so now rather than at the first one.
+  await assertWorkspacesUsableInSandbox(config, { configPath });
   if (command === "check") {
     process.stdout.write("Host configuration valid\n");
     if (config.webRoot && config.allowedOrigins.length === 0) process.stdout.write("Warning: webRoot is set but allowedOrigins is empty; only http://127.0.0.1 / localhost pages can connect to /rpc (and only without TLS). Add the HTTPS page origin (e.g. https://<mac>.<tailnet>.ts.net) to allowedOrigins for phones.\n");

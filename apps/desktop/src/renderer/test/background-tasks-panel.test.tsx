@@ -5,6 +5,8 @@ import type { BackgroundBashTaskView } from "@actspace/shared/runtime-v2";
 import { BackgroundTaskLinkContext, BashRunBlock } from "../components/messages/BashRunBlock";
 import { BackgroundTasksPanel } from "../components/right-panel/BackgroundTasksPanel";
 import { TooltipProvider } from "../components/ui/Tooltip";
+import { capabilitiesOf, type RunTarget } from "../target/run-target";
+import { RunTargetContext } from "../target/run-target-context";
 import { overrideBridge } from "./helpers/bridge";
 
 const now = Date.now();
@@ -66,4 +68,18 @@ it("turns the chat's 后台 tag into a link to the panel only where the conversa
   render(<TooltipProvider><BashRunBlock message={message} /></TooltipProvider>);
   expect(screen.queryByRole("button", { name: "后台" })).not.toBeInTheDocument();
   expect(screen.getByText("后台")).toBeInTheDocument();
+});
+
+it("lists a remote session's commands without the output card or the stop action the Host cannot serve", async () => {
+  const read = vi.fn().mockResolvedValue({ task: dev, text: "x" });
+  const stop = vi.fn();
+  overrideBridge({ "tasks.listBackground": vi.fn().mockResolvedValue([dev]), "tasks.readBackgroundOutput": read, "tasks.stopBackground": stop });
+  const remote: RunTarget = { kind: "remote", hostId: "devbox", hostName: "devbox", workspaceId: "w", workspaceName: "api" };
+  render(<TooltipProvider><RunTargetContext.Provider value={{ target: remote, capabilities: capabilitiesOf(remote), locked: true, readiness: { state: "ready" } }}><BackgroundTasksPanel sessionId="host:devbox:s" /></RunTargetContext.Provider></TooltipProvider>);
+  fireEvent.click(await screen.findByRole("button", { name: /启动开发服务器/ }));
+  expect(await screen.findByText("pnpm dev", { selector: "dd" })).toBeInTheDocument();
+  expect(screen.queryByLabelText("后台命令输出")).toBeNull();
+  expect(screen.queryByRole("button", { name: "停止" })).toBeNull();
+  expect(read).not.toHaveBeenCalled();
+  expect(stop).not.toHaveBeenCalled();
 });

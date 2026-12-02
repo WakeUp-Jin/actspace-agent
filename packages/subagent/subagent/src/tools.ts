@@ -6,6 +6,7 @@ import {
   SEND_MESSAGE_DESCRIPTION, SEND_MESSAGE_PARAMETERS, externalAgentDescription, externalAgentParameters,
 } from "./messages.js";
 import type { ExternalSubagentBackend } from "./external.js";
+import { runtimeReadOnlyToolNames } from "./preset.js";
 import type { SubagentCaller, SubagentHostPort, SubagentToolOutcome } from "./types.js";
 
 /** The Harness entry (`@actspace/tool-subagent`) that contributes these tools; the Host-side manager is `actspace.subagent`. */
@@ -34,7 +35,8 @@ export function registerSubagentTools(runtime: ToolRuntimeContract, port: Subage
       reasoning_effort: { type: "string", minLength: 1, description: AGENT_PARAMETERS.reasoning_effort },
     }, ["description", "prompt"], (args, context) => {
       const self = caller(context);
-      const registered = runtime.registry.listDefinitions().map(definition => definition.name);
+      const definitions = runtime.registry.listDefinitions();
+      const registered = definitions.map(definition => definition.name);
       const parent = runtime.allowedToolNames(context.sessionId, `main:${context.sessionId}`);
       return port.spawn({
         ...self,
@@ -46,6 +48,7 @@ export function registerSubagentTools(runtime: ToolRuntimeContract, port: Subage
         ...(typeof args.reasoning_effort === "string" ? { reasoningEffort: args.reasoning_effort } : {}),
         parentToolNames: parent ? [...parent] : registered,
         registeredToolNames: registered,
+        runtimeReadOnlyToolNames: runtimeReadOnlyToolNames(definitions),
         signal: context.signal,
       });
     }),

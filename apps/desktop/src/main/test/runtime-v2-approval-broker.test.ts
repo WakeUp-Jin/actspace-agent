@@ -41,6 +41,17 @@ describe("DesktopApprovalBroker", () => {
     expect(onApprovalRequired.mock.calls[0][0].executionEnvironment).toBe(environment);
   });
 
+  it("forwards the server origin of a remote tool call to the approval card", async () => {
+    const onApprovalRequired = vi.fn();
+    const broker = new DesktopApprovalBroker({ waitForDecision: async () => ({ requestId: "approval", decision: "once", decidedAt: Date.now() }), onApprovalRequired });
+    const origin = { serverId: "host-1", serverName: "ubuntu-dev", tool: "bash" };
+    const base = { schemaVersion: 1 as const, requestId: "approval", pluginId: "actspace.tool-remote-hand", toolName: "ubuntu-dev__bash", callId: "call", sessionId: "session", agentRunId: "run", agentId: "main:session", definitionDigest: "definition", normalizedArgsDigest: "args", reasons: [{ code: "TEST", message: "run", risk: "high" as const }], resources: [], grantSuggestions: [], supportedLifetimes: ["once" as const], requestedAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 60_000).toISOString() };
+    await broker.requestApproval({ ...base, origin }, new AbortController().signal);
+    await broker.requestApproval({ ...base, requestId: "local", toolName: "bash" }, new AbortController().signal);
+    expect(onApprovalRequired.mock.calls[0][0].origin).toEqual(origin);
+    expect(onApprovalRequired.mock.calls[1][0]).not.toHaveProperty("origin");
+  });
+
   it("returns the Runtime suggestion id without accepting scope fields from Renderer", async () => {
     const broker = new DesktopApprovalBroker({
       waitForDecision: async () => ({ requestId: "approval", decision: "session", suggestionId: "suggestion-1", decidedAt: Date.now() }),

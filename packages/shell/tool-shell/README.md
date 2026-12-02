@@ -16,6 +16,10 @@
 
 详细契约见 [Tool 插件边界](../../../docs/design-docs/agent-plugin-runtime/agent-tool-plugin-boundaries.md)。
 
+## Linux 守护结果
+
+Linux 的命令沙箱由 sandbox 服务快照、检查并还原 Git hooks/config。前台和后台共用 ProcessHandle，保留 `SandboxResult.guard`，将 `Command modified <path>; restored.` 或 `Command modified <path>; restore failed: <reason>` 写进命令输出和任务日志。还原失败映射为 failed，保留真实进程退出码，不误报为命令未启动。对应传播测试运行 `pnpm --filter @actspace/tool-shell test`；测试使用直通后端与真实临时文件，不代表操作系统隔离验收。
+
 ## 脚本临时目录
 
 `node-ports.ts` 创建端口时就建好并 realpath 它的 scratch 根 `<tmpRoot>/bash/<process>/`，`plugin.ts` 在 `apply` 时把它登记到 `tools.runtime` 插件提供的 `actspace.host-writable-roots`：这个目录下的路径 `read_file` / `write_file` / `edit_file` 免审批，`delete_file` 仍问。每条命令执行前确保 `scripts/<sessionId>/` 存在，并以环境变量 `ACTSPACE_SCRATCH` 传给子进程；`python3 "$ACTSPACE_SCRATCH"/run.py` 这类脚本路径在前缀授权里算作工作区内（`query-paths.ts` 的 `extraRoots`）。fork 子智能体保留父会话的系统提示词，所以它用父会话的目录：Agent 工厂调 `tools.shell-tools` 的 `shareScratchDirectory(forkId, parentId)`，之后 `scratchDirectory(forkId)` 和 fork 命令的 `ACTSPACE_SCRATCH` 都是父会话那个（`scratch.ts` 的 `ScratchOwners`）。Harness 卸载时整个 scratch 根随 `dispose` 删除，上次崩溃残留的由下次创建端口时的 sweep 清。

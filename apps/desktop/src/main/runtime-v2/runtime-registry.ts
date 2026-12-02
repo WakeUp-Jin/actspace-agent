@@ -7,6 +7,8 @@ import { readWorkspaceRegistry, resolveWorkspaceSelection } from "../workspace-r
 import { FixedRendererStreamAdapter } from "./fixed-renderer-stream-adapter";
 import { SubagentActivityBoard } from "./subagent-activity";
 import { randomUUID } from "node:crypto";
+import type { HandOrigin } from "@actspace/shared/host-protocol";
+import { splitProxyToolName } from "@actspace/tool-remote-hand";
 import { LiveOutputBuffer, surfaceNode, type LiveOutputBaseline } from "@actspace/shared/runtime-v2";
 import type { Stats } from "node:fs";
 import { open } from "node:fs/promises";
@@ -49,6 +51,8 @@ export type DesktopRuntimeRegistryOptions = {
   readonly python?: import("@actspace/python-runtime").PythonRuntimeForBash;
   readonly disabledSkillIds?: () => readonly string[];
   readonly chatCompactionTriggerRatio?: () => number;
+  /** Connected servers and their tools, for the remote-hand proxy tools. */
+  readonly remoteHand?: import("@actspace/tool-remote-hand").RemoteHandPorts;
   readonly loadModule?: () => Promise<RuntimeModule>;
   /** The settings switch 「停用所有自定义插件」, read once before the runtime is created: start the built-in version only. */
   readonly customPluginsDisabled?: boolean;
@@ -63,7 +67,7 @@ type SessionReleaseControl = {
 
 export class DesktopRuntimeRegistry {
   readonly #streamWorkspaces = new Map<string, string>();
-  readonly #rendererStream = new FixedRendererStreamAdapter((sessionId) => this.#streamWorkspaces.get(sessionId), RENDERER_STREAM_INTERVAL_MS);
+  readonly #rendererStream = new FixedRendererStreamAdapter((sessionId) => this.#streamWorkspaces.get(sessionId), RENDERER_STREAM_INTERVAL_MS, (toolName) => this.#remoteToolOrigin(toolName));
   readonly #listeners = new Set<(event: RuntimeDesktopLiveEnvelope) => void>();
   /** Unsettled text of each running Session, for renderers that reattach mid-run (agent-spec-live-assistant-stream §5). */
   readonly #liveOutput = new LiveOutputBuffer();
@@ -88,6 +92,14 @@ export class DesktopRuntimeRegistry {
   } | undefined;
 
   constructor(private readonly options: DesktopRuntimeRegistryOptions) {}
+
+  /** Which connected server a proxy tool name (`<prefix>__<tool>`) belongs to, so its row is drawn as the original tool. */
+  #remoteToolOrigin(toolName: string): HandOrigin | undefined {
+    const split = splitProxyToolName(toolName);
+    if (split === undefined) return undefined;
+    const server = this.options.remoteHand?.list().find((item) => item.prefix === split.prefix && item.tools.some((tool) => tool.name === split.tool));
+    return server === undefined ? undefined : { serverId: server.serverId, serverName: server.serverName, tool: split.tool };
+  }
 
   async boot(): Promise<void> {
     this.#bootPromise ??= this.#boot().catch((error: unknown) => {
@@ -747,6 +759,7 @@ export class DesktopRuntimeRegistry {
       python: this.options.python,
       disabledSkillIds: this.options.disabledSkillIds,
       chatCompactionTriggerRatio: this.options.chatCompactionTriggerRatio ?? (() => 0.8),
+      ...(this.options.remoteHand === undefined ? {} : { remoteHand: this.options.remoteHand }),
       speech: this.options.speech,
       invocationId: randomUUID(),
       onToolProgress: (update) => this.#emitToolProgress(update),

@@ -1,12 +1,14 @@
 import { expect, it, vi } from "vitest";
-import { HostRequestError } from "@actspace/shared/host-protocol";
+import { HostRequestError, SESSION_PANELS } from "@actspace/shared/host-protocol";
 import { HostRpc } from "../rpc.js";
 import type { HostRpcOptions } from "../rpc.js";
 import type { HostRequestContext } from "../server.js";
+const WITH_MODEL = { workspaces: [{ id: "main", path: "/workspace" }], providers: [{ id: "p", models: ["m"] }], defaultModel: "p/m" };
+const NO_MODEL = { workspaces: [{ id: "main", path: "/workspace" }], providers: [] };
 const context: HostRequestContext = { deviceId: "d", connectionId: "c", notify() {}, onClose() {}, afterReply() {} };
 it("keeps ordinary attachments as artifact references instead of exposing Host paths in user text", async () => {
   const submitTask = vi.fn();
-  const rpc = new HostRpc({ state: () => "ready", application: { submitTask, taskCommand: async () => ({ snapshot: { tasks: [] } }), inspectSession: async () => ({}) }, uploads: { pin: async () => [{ id: "file", name: "notes.txt" }], resolve: async () => ({ mediaType: "text/plain", path: "/private/host/uploads/file" }) } } as unknown as HostRpcOptions);
+  const rpc = new HostRpc({ state: () => "ready", config: WITH_MODEL, application: { submitTask, taskCommand: async () => ({ snapshot: { tasks: [] } }), inspectSession: async () => ({}) }, uploads: { pin: async () => [{ id: "file", name: "notes.txt" }], resolve: async () => ({ mediaType: "text/plain", path: "/private/host/uploads/file" }) } } as unknown as HostRpcOptions);
   await rpc.dispatch("tasks.submit", { sessionId: "s", submissionId: "id", content: "read it", uploadIds: ["file"] }, context);
   expect(submitTask.mock.calls[0]?.[2].prepared).toEqual([{ type: "text", text: "read it" }, { type: "artifact", artifact: { artifactId: "file", mediaType: "text/plain" }, label: "notes.txt" }]);
 });
@@ -27,7 +29,7 @@ it("validates response ownership before accepting a reference and reuses accepte
   let tasks: unknown[] = [], valid = false;
   const submitTask = vi.fn(async (_session, submissionId, content) => { tasks = [{ submissionId, content }]; return { accepted: true }; });
   const readSessionProjection = vi.fn(async () => ({ window: { events: valid ? [{ seq: 2, type: "assistant/message", data: { messageId: "a", content: "reply" }, surface: { kind: "append" } }] : [] } }));
-  const rpc = new HostRpc({ state: () => "ready", application: { submitTask, taskCommand: async () => ({ snapshot: { tasks } }), inspectSession: async () => ({ throughJournalSeq: 2 }), readSessionProjection } } as unknown as HostRpcOptions);
+  const rpc = new HostRpc({ state: () => "ready", config: WITH_MODEL, application: { submitTask, taskCommand: async () => ({ snapshot: { tasks } }), inspectSession: async () => ({ throughJournalSeq: 2 }), readSessionProjection } } as unknown as HostRpcOptions);
   const input = { sessionId: "s", submissionId: "id", content: "", responseAnnotations: [annotation] };
   await expect(rpc.dispatch("tasks.submit", input, context)).rejects.toThrow("annotation_source_missing");
   expect(submitTask).not.toHaveBeenCalled(); valid = true;
@@ -72,7 +74,7 @@ it("passes a rewind and the client's Run id to the application and maps rewind r
   const submitTask = vi.fn(async () => ({ task: { taskId: "plain" } }));
   let refusal: string | undefined;
   const rewindAndSubmit = vi.fn(async () => { if (refusal) throw Object.assign(new Error(refusal), { code: refusal }); return { task: { taskId: "edited" } }; });
-  const rpc = new HostRpc({ state: () => "ready", application: { submitTask, rewindAndSubmit, taskCommand: async () => ({ snapshot: { tasks: [] } }), inspectSession: async () => ({}) } } as unknown as HostRpcOptions);
+  const rpc = new HostRpc({ state: () => "ready", config: WITH_MODEL, application: { submitTask, rewindAndSubmit, taskCommand: async () => ({ snapshot: { tasks: [] } }), inspectSession: async () => ({}) } } as unknown as HostRpcOptions);
   await rpc.dispatch("tasks.submit", { sessionId: "s", submissionId: "a", content: "hi", agentRunId: "run-new" }, context);
   expect(submitTask).toHaveBeenCalledWith("s", "a", "hi", "run-new");
   await rpc.dispatch("tasks.submit", { sessionId: "s", submissionId: "b", content: "edited", rewind: { runId: "run-2", expectedThroughSeq: 40 }, agentRunId: "run-new" }, context);
@@ -83,4 +85,87 @@ it("passes a rewind and the client's Run id to the application and maps rewind r
     refusal = code;
     await expect(rpc.dispatch("tasks.submit", { sessionId: "s", submissionId: `d-${code}`, content: "x", rewind: { runId: "r", expectedThroughSeq: 1 } }, context)).rejects.toMatchObject({ kind, message: code });
   }
+});
+
+const hand = (overrides: Record<string, unknown> = {}) => ({
+  tools: vi.fn(async () => ({ tools: [], digest: "d", sandbox: false, workspaceRoot: "/workspace" })),
+  evaluate: vi.fn(async () => ({ decision: "allow" })),
+  call: vi.fn(async () => ({ callId: "c", status: "completed" })),
+  cancel: vi.fn(async () => ({ cancelled: false })),
+  result: vi.fn(async () => ({ found: false })),
+  isHandSession: (id: string) => id === "hand:d:desk",
+  ...overrides,
+});
+
+it("describes a server without a model as a hand, and one with a model as an agent", async () => {
+  const bare = new HostRpc({ state: () => "ready", config: NO_MODEL, hostName: "box", hand: hand() as never, application: {} } as unknown as HostRpcOptions);
+  expect(await bare.dispatch("host.describe", {}, context)).toMatchObject({ role: "hand", hostName: "box", models: [], capabilities: { hand: true, panels: true } });
+  const full = new HostRpc({ state: () => "ready", config: WITH_MODEL, application: {} } as unknown as HostRpcOptions);
+  const described = await full.dispatch("host.describe", {}, context) as { role: string; defaultModel?: string; capabilities: Record<string, unknown> };
+  expect(described).toMatchObject({ role: "agent", defaultModel: "p/m" });
+  expect(described.capabilities.hand).toBeUndefined();
+});
+
+it("refuses sessions and tasks on a server without a model with NO_MODEL_CONFIGURED, and keeps hand.tools working", async () => {
+  const h = hand();
+  const rpc = new HostRpc({ state: () => "ready", config: NO_MODEL, hand: h as never, application: {} } as unknown as HostRpcOptions);
+  await expect(rpc.dispatch("sessions.create", { workspaceId: "main" }, context)).rejects.toMatchObject({ kind: "FORBIDDEN", message: expect.stringContaining("NO_MODEL_CONFIGURED") });
+  await expect(rpc.dispatch("tasks.submit", { sessionId: "s", submissionId: "i", content: "hi" }, context)).rejects.toMatchObject({ message: expect.stringContaining("NO_MODEL_CONFIGURED") });
+  expect(await rpc.dispatch("hand.tools", {}, context)).toMatchObject({ digest: "d" });
+});
+
+it("routes hand.* to the hand service with the calling device, validates parameters, and refuses them when the Host has no hand", async () => {
+  const h = hand();
+  const rpc = new HostRpc({ state: () => "ready", config: NO_MODEL, hand: h as never, application: {} } as unknown as HostRpcOptions);
+  await rpc.dispatch("hand.evaluate", { sessionId: "s", toolName: "bash", arguments: { command: "ls" }, permissionMode: "full-access" }, context);
+  expect(h.evaluate).toHaveBeenCalledWith("d", { sessionId: "s", toolName: "bash", arguments: { command: "ls" }, permissionMode: "full-access" });
+  await rpc.dispatch("hand.call", { sessionId: "s", callId: "c1", turnId: "t", stepId: "p", toolName: "bash", arguments: {}, permissionMode: "default", approved: true, sessionGrant: { suggestionId: "g" } }, context);
+  expect(h.call).toHaveBeenCalledWith("d", expect.objectContaining({ callId: "c1", approved: true, sessionGrant: { suggestionId: "g" } }));
+  await rpc.dispatch("hand.cancel", { sessionId: "s", callId: "c1" }, context);
+  expect(h.cancel).toHaveBeenCalledWith("d", { sessionId: "s", callId: "c1" });
+  await expect(rpc.dispatch("hand.call", { sessionId: "s", callId: "c1", turnId: "t", stepId: "p", toolName: "bash", arguments: {}, permissionMode: "default", approved: false, sessionGrant: { suggestionId: "g" } }, context)).rejects.toBeInstanceOf(HostRequestError);
+  await expect(rpc.dispatch("hand.evaluate", { sessionId: "s", toolName: "bash", arguments: {}, permissionMode: "yolo" }, context)).rejects.toBeInstanceOf(HostRequestError);
+  const without = new HostRpc({ state: () => "ready", config: NO_MODEL, application: {} } as unknown as HostRpcOptions);
+  await expect(without.dispatch("hand.tools", {}, context)).rejects.toMatchObject({ kind: "FORBIDDEN" });
+});
+
+it("aborts a waiting hand.result when the connection closes and refuses hand.call while the Host drains", async () => {
+  let aborted = false;
+  const h = hand({ result: vi.fn(async (_device: string, _params: unknown, signal: AbortSignal) => { signal.addEventListener("abort", () => { aborted = true; }); return { found: false }; }) });
+  let close = () => {};
+  const rpc = new HostRpc({ state: () => "ready", config: NO_MODEL, hand: h as never, application: {} } as unknown as HostRpcOptions);
+  await rpc.dispatch("hand.result", { sessionId: "s", callId: "c" }, { ...context, onClose: callback => { close = callback; } });
+  close();
+  expect(aborted).toBe(true);
+  const draining = new HostRpc({ state: () => "draining", config: NO_MODEL, hand: h as never, application: {} } as unknown as HostRpcOptions);
+  await expect(draining.dispatch("hand.call", { sessionId: "s", callId: "c", turnId: "t", stepId: "p", toolName: "bash", arguments: {}, permissionMode: "default", approved: true }, context)).rejects.toMatchObject({ kind: "MAINTENANCE" });
+});
+
+it("serves the session panels, rejects unknown panels, and hides hand sessions from lists and panels", async () => {
+  expect([...SESSION_PANELS]).toEqual(["subagents", "background-tasks", "context"]);
+  const application = {
+    inspectSession: vi.fn(async () => ({})), inspectSessionEventsAfter: vi.fn(async () => ({ lastSeq: 0, events: [] })),
+    listBackgroundTasks: vi.fn(() => [{ taskId: "t1" }]), readContextProjection: vi.fn(async () => ({ used: 1 })),
+    listSessions: vi.fn(async () => [{ sessionId: "desk" }, { sessionId: "hand:d:desk" }]),
+  };
+  const rpc = new HostRpc({ state: () => "ready", config: WITH_MODEL, hand: hand() as never, application } as unknown as HostRpcOptions);
+  expect(await rpc.dispatch("sessions.panel", { sessionId: "desk", panel: "background-tasks" }, context)).toEqual({ panel: "background-tasks", sessionId: "desk", tasks: [{ taskId: "t1" }] });
+  expect(await rpc.dispatch("sessions.panel", { sessionId: "desk", panel: "context" }, context)).toEqual({ panel: "context", sessionId: "desk", projection: { used: 1 } });
+  expect(await rpc.dispatch("sessions.panel", { sessionId: "desk", panel: "subagents" }, context)).toMatchObject({ panel: "subagents", runningCount: 0 });
+  await expect(rpc.dispatch("sessions.panel", { sessionId: "desk", panel: "terminal" }, context)).rejects.toBeInstanceOf(HostRequestError);
+  await expect(rpc.dispatch("sessions.panel", { sessionId: "hand:d:desk", panel: "context" }, context)).rejects.toMatchObject({ kind: "NOT_FOUND" });
+  expect(await rpc.dispatch("sessions.list", {}, context)).toEqual([{ sessionId: "desk" }]);
+});
+
+it("reads the sub-agent panel incrementally and starts over after a rewind", async () => {
+  let lastSeq = 5;
+  const inspectSessionEventsAfter = vi.fn(async (_id: string, after: number) => ({ lastSeq, events: after >= lastSeq ? [] : [{ seq: 1, type: "turn/start", data: {} }] }));
+  const rpc = new HostRpc({ state: () => "ready", config: WITH_MODEL, application: { inspectSession: async () => ({}), inspectSessionEventsAfter } } as unknown as HostRpcOptions);
+  const read = () => rpc.dispatch("sessions.panel", { sessionId: "s", panel: "subagents" }, context);
+  expect(await read()).toMatchObject({ runningCount: 0, tree: { order: [] } });
+  await read();
+  expect(inspectSessionEventsAfter.mock.calls.map(call => call[1])).toEqual([0, 5]);
+  lastSeq = 3;
+  await read();
+  expect(inspectSessionEventsAfter.mock.calls.map(call => call[1])).toEqual([0, 5, 5, 0]);
 });
