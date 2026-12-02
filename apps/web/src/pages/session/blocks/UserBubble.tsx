@@ -34,7 +34,7 @@ export function UserBubble({ block }: { readonly block: UserBlock }) {
   return (
     <div className="user-bubble anim-rise">
       <div ref={area} className="user-text" data-clamp={open ? undefined : true}>{text}</div>
-      {long ? <Pressable className="user-fold w-auto" aria-expanded={open} onClick={() => setOpen(value => !value)}>{open ? "收起" : "展开"}</Pressable> : null}
+      {long ? <Pressable className="user-fold hit w-auto" aria-expanded={open} onClick={() => setOpen(value => !value)}>{open ? "收起" : "展开"}</Pressable> : null}
     </div>
   );
 }

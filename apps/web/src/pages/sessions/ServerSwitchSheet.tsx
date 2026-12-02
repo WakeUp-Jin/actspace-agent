@@ -22,7 +22,7 @@ export function ServerSwitchSheet({ open, onOpenChange }: { readonly open: boole
     navigate({ name: "home" });
   };
   return (
-    <Sheet open={open} onOpenChange={onOpenChange} title="服务器" action={<Pressable className="inline-flex h-9 w-auto items-center px-2 text-act-md text-text-muted" onClick={() => { close(); navigate({ name: "settings" }); }}>管理</Pressable>}>
+    <Sheet open={open} onOpenChange={onOpenChange} title="服务器" action={<Pressable className="hit inline-flex h-9 w-auto items-center px-2 text-act-md text-text-muted" onClick={() => { close(); navigate({ name: "settings" }); }}>管理</Pressable>}>
       <div className="inset-group" style={{ "--row-inset": "42px" } as CSSProperties}>
         {state.hosts.map(host => <HostRow key={host.hostId} host={host} waiting={waitingCount(state.pendingApprovals, host.hostId)} current={host.hostId === state.activeHostId} onClick={() => pick(host.hostId)} />)}
       </div>

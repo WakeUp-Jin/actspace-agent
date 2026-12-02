@@ -45,7 +45,8 @@ export function Sheet({ open, onOpenChange, title, description, action, children
             {action ?? <IconButton label="关闭" size="sm" tone="faint" onClick={() => onOpenChange(false)}><X size={18} aria-hidden /></IconButton>}
           </div>
           {description ? <Dialog.Description className="m-0 pb-1 text-act-sm leading-relaxed text-text-muted">{description}</Dialog.Description> : null}
-          <div className="no-scrollbar -mx-4 min-h-0 flex-1 overflow-y-auto px-4">{children}</div>
+          {/* 底部留 4px：最后一行按钮的 .hit 点击区向下扩 3px，滚动容器会裁掉它。 */}
+          <div className="no-scrollbar -mx-4 min-h-0 flex-1 overflow-y-auto px-4 pb-1">{children}</div>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

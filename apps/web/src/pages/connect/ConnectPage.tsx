@@ -59,7 +59,7 @@ export function ConnectPage() {
           <label htmlFor="connect-code" className="text-act-xs font-medium text-text-faint">连接码</label>
           <div className="relative">
             <input id="connect-code" value={code} onChange={event => { setCode(event.target.value); setError(null); }} placeholder="actspace://43.142.183.224:4317/K7QD-M2XP" inputMode="url" autoCapitalize="off" autoCorrect="off" spellCheck={false} aria-invalid={error?.field === "connection-code" || undefined} aria-describedby="connect-code-error" className={cx("connect-field pr-[88px] font-mono text-act-md", error?.field === "connection-code" && "is-invalid")} />
-            {canReadClipboard() && <Pressable onClick={() => void paste()} className="absolute right-1.5 top-[12px] inline-flex h-[34px] w-auto items-center gap-1.5 rounded-act-md bg-surface-subtle px-3 text-act-base font-medium text-text-main"><ClipboardPaste size={14} aria-hidden />粘贴</Pressable>}
+            {canReadClipboard() && <Pressable onClick={() => void paste()} className="hit absolute right-1.5 top-[12px] inline-flex h-[34px] w-auto items-center gap-1.5 rounded-act-md bg-surface-subtle px-3 text-act-base font-medium text-text-main"><ClipboardPaste size={14} aria-hidden />粘贴</Pressable>}
           </div>
           <FieldError id="connect-code-error" message={at("connection-code")} />
           <div className="my-5 flex items-center gap-3 text-act-xs text-text-faint"><span className="h-px flex-1 bg-line" /><span>或手动填写</span><span className="h-px flex-1 bg-line" /></div>

@@ -62,7 +62,7 @@ function SheetBody({ entry, queued, onDecided, onClose }: { readonly entry: Pend
       open
       onOpenChange={next => { if (!next) onClose(); }}
       title={<span className="flex items-center gap-2"><ShieldHalf size={18} aria-hidden className="approval-shield flex-none" />另一个会话在等你审批</span>}
-      action={<Pressable className="inline-flex h-9 w-auto flex-none items-center gap-0.5 px-1 text-act-md text-text-muted" onClick={go}>去会话<ChevronRight size={16} aria-hidden /></Pressable>}
+      action={<Pressable className="hit inline-flex h-9 w-auto flex-none items-center gap-0.5 px-1 text-act-md text-text-muted" onClick={go}>去会话<ChevronRight size={16} aria-hidden /></Pressable>}
     >
       <div className="flex min-w-0 items-center gap-2 pb-3 text-act-sm text-text-muted">
         <span className="approval-host-tag flex-none"><Server size={12} aria-hidden /><span className="truncate">{entry.hostName}</span></span>
