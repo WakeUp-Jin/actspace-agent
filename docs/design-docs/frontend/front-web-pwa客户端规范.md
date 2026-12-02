@@ -57,6 +57,8 @@
 
 - 连接没有加密，同一网络里的人能看到内容和凭据。公网服务器用安全组只放行自己的 IP。
 - 浏览器不让 http 页面注册 Service Worker，所以没有推送、没有离线外壳。网页开着时，审批在页面里弹出；关掉后要等下次打开才看到。
+- http 页面不是安全上下文，浏览器还会拿掉 `crypto.randomUUID` 和剪贴板 API：提交 ID 用 `crypto.getRandomValues` 生成；复制用 `execCommand`；连接页的「粘贴」按钮只在能读剪贴板时显示，http 下长按输入框粘贴。
+- 静态服务要把不存在的路径回退到 `index.html`，会话地址才能直接打开和刷新（开发部署脚本自带，nginx 用 `try_files`）。
 - 「添加到主屏幕」仍可用（iOS 按 manifest 和 `apple-mobile-web-app-capable` 全屏打开；安卓是一个快捷方式）。
 
 以后要 https：每台 Agent 配证书（或者前面加反代），网页和 Agent 都换成 https / wss，推送和 Service Worker 再回来。这一版不做。
@@ -86,7 +88,7 @@
 
 ## 5. 连接与配对
 
-**连接页**：标题「连接到你的 Agent」，一个输入框粘贴连接码（`actspace://IP:端口/XXXX-XXXX`，右侧「粘贴」按钮），下面「或手动填写」：服务器地址（`IP:端口`）和配对码两个输入框；一个「连接」按钮。底部一行小字：「连接未加密，只在信任的网络或自己的服务器上使用」。
+**连接页**：标题「连接到你的 Agent」，一个输入框粘贴连接码（`actspace://IP:端口/XXXX-XXXX`，能读剪贴板时右侧有「粘贴」按钮，见 3.1），下面「或手动填写」：服务器地址（`IP:端口`）和配对码两个输入框；一个「连接」按钮。底部一行小字：「连接未加密，只在信任的网络或自己的服务器上使用」。
 
 - 连接码用 `parseConnectionCode` 解析，得到地址和配对码；手填时地址补上 `ws://` 和 `/rpc`，配对码用 `normalizePairCode` 整理。
 - 依次 `host.hello`、`auth.pair { code, name }`（`name` 默认「浏览器 · 系统」，如「Safari · iPhone」）、`host.describe`；成功后存入服务器列表，设为当前服务器，进入会话列表。
