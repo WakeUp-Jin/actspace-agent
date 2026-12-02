@@ -30,7 +30,7 @@ import { LEFT_MAX_WIDTH, LEFT_MIN_WIDTH, MAIN_MIN_WIDTH, RIGHT_MIN_WIDTH, usePan
 import { useSessionHistory } from "./workbench/use-session-history";
 import { SPACE_DEMO_ENABLED } from "./space/space-demo-enabled";
 import { PluginFallbackToast } from "./PluginFallbackToast";
-import { ExtensionsPage, NewSpaceDialog, SettingsPage, SpaceDemoHelpButton, SpaceObjectMenu, SpaceRightPanel, SpaceTabBar, SpaceWorkbench } from "./lazy-pages";
+import { ExtensionsPage, HarnessEvolutionPage, NewSpaceDialog, SettingsPage, SpaceDemoHelpButton, SpaceObjectMenu, SpaceRightPanel, SpaceTabBar, SpaceWorkbench } from "./lazy-pages";
 import { useSpacePanelBinding } from "./space/use-space-panel-binding";
 import { TrajectoryNavigationProvider } from "./trajectory/TrajectoryNavigation";
 import { devStartSettingsSection, devStartView } from "./harness-stats/dev-start";
@@ -176,6 +176,14 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
     if (next === "space" && isCompactLayout) setSpacePanelOpen(false);
   }, [isCompactLayout, setSpacePanelOpen, setCompactSidebarOpen]);
 
+  /** 依据、历史和运行轨迹里的会话链接：回到对话视图并打开那个会话。 */
+  const openEvolutionSession = useCallback((sessionId: string) => {
+    setView("chat");
+    onSelectSession?.(sessionId);
+  }, [onSelectSession]);
+
+  const resolveEvolutionSessionTitle = useCallback((sessionId: string) => sessions.find((session) => session.id === sessionId)?.title || undefined, [sessions]);
+
   const usageLoadSequence = useRef(0);
   const usageRequest = useRef<string>();
   const usageCursors = useRef(new Map<string, string>());
@@ -263,6 +271,14 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
         </Suspense>
       </div>
     );
+  } else if (view === "evolution") {
+    mainContent = (
+      <div className="h-full min-h-0 pt-[var(--window-chrome-strip-height)]">
+        <Suspense fallback={null}>
+          <HarnessEvolutionPage onOpenSession={openEvolutionSession} resolveSessionTitle={resolveEvolutionSessionTitle} />
+        </Suspense>
+      </div>
+    );
   } else {
     mainContent = (
       <ConversationView
@@ -281,7 +297,7 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
     );
   }
 
-  const chromeTitle = view === "extensions" ? "扩展" : isSpace ? "Space" : title;
+  const chromeTitle = view === "extensions" ? "扩展" : view === "evolution" ? "Harness 自进化" : isSpace ? "Space" : title;
   const currentSession = view === "chat"
     ? sessions.find((session) => session.id === activeSessionId) ?? null
     : null;

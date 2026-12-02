@@ -27,6 +27,7 @@ export function backgroundNoticeLabel(message: Pick<BackgroundNoticeMessage, "ta
   if (message.taskKind === "subagent") return `子智能体 ${message.title} ${subagentActivationStatusLabel(message.status)}`;
   if (message.taskKind === "agent_message") return `${message.title} 发来消息`;
   if (message.taskKind === "plugin-edit") return pluginEditNoticeLabel(message);
+  if (message.taskKind === "evaluation") return message.status === "evaluation-worse" ? `${message.title} · 变差，已退回` : message.title;
   return `后台任务 · ${message.taskKind === "agent" ? "Agent" : "Bash"}: ${message.title} · ${STATUS_LABELS[message.status] ?? message.status}`;
 }
 

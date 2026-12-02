@@ -230,8 +230,8 @@ function originOfResult(result: object): HandOrigin | undefined {
   return value && typeof value.serverId === "string" && typeof value.serverName === "string" && typeof value.tool === "string" ? { serverId: value.serverId, serverName: value.serverName, tool: value.tool } : undefined;
 }
 
-function isNoticeKind(kind: string): kind is "bash" | "agent" | "subagent" | "agent_message" {
-  return kind === "bash" || kind === "agent" || kind === "subagent" || kind === "agent_message";
+function isNoticeKind(kind: string): kind is "bash" | "agent" | "subagent" | "agent_message" | "evaluation" {
+  return kind === "bash" || kind === "agent" || kind === "subagent" || kind === "agent_message" || kind === "evaluation";
 }
 
 type DeltaEvent = Extract<RuntimeStreamEvent, { type: "assistant_text_delta" | "assistant_thinking_delta" }>;

@@ -1,0 +1,70 @@
+import { Button } from "../ui/Button";
+import { GroupLabel, LinkButton, RowGroup, TONE_TEXT_CLASS } from "./evolution-ui";
+import { groupHistory, HISTORY_RESULT_TEXT, historySource } from "./evolution-model";
+import type { EvolutionHistoryState } from "./use-harness-evolution";
+
+/** 历史：按天分组，主动和被动的修改都在这里；来源写在标题下面，会话可以点开（V2-03 §3.6）。 */
+export function EvolutionHistory({
+  state,
+  now,
+  onReload,
+  onOpenSession,
+  resolveSessionTitle,
+}: {
+  state: EvolutionHistoryState;
+  now: Date;
+  onReload: () => void;
+  onOpenSession?: (sessionId: string) => void;
+  /** 主动修改的历史只带会话 id 时，用它查会话标题。 */
+  resolveSessionTitle?: (sessionId: string) => string | undefined;
+}) {
+  if (state.phase === "loading") return <p role="status" className="mt-7 text-act-sm text-text-faint">正在读取历史…</p>;
+  if (state.phase === "error") {
+    return (
+      <div role="alert" className="mt-7 flex items-center gap-3 text-act-sm text-danger">
+        <span>{state.message}</span>
+        <Button variant="secondary" size="xs" onClick={onReload}>重试</Button>
+      </div>
+    );
+  }
+  const days = groupHistory(state.entries, now);
+  if (days.length === 0) {
+    return (
+      <div className="mt-20 text-center">
+        <div className="text-act-base text-text-main">还没有历史</div>
+        <div className="mt-1 text-act-sm text-text-faint">修改被批准、拒绝或放弃后，会记在这里。</div>
+      </div>
+    );
+  }
+  return (
+    <div>
+      {days.map((day) => (
+        <section key={day.label} aria-label={day.label}>
+          <GroupLabel>{day.label}</GroupLabel>
+          <RowGroup>
+            {day.entries.map((entry) => {
+              const source = historySource(entry, resolveSessionTitle);
+              return (
+                <div key={`${entry.id}-${entry.at}`} className="flex items-center gap-3 px-4 py-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="text-act-md text-text-main">{entry.title}</div>
+                    <div className="mt-px text-act-xs text-text-faint">
+                      <span>{source.before}</span>
+                      {source.link ? (
+                        source.link.sessionId && onOpenSession ? (
+                          <LinkButton onClick={() => onOpenSession(source.link!.sessionId!)}>{source.link.text}</LinkButton>
+                        ) : <span>{source.link.text}</span>
+                      ) : null}
+                      {source.after ? <span>{source.after}</span> : null}
+                    </div>
+                  </div>
+                  <span className={`shrink-0 text-act-xs ${entry.result === "applied" ? TONE_TEXT_CLASS.ok : "text-text-faint"}`}>{HISTORY_RESULT_TEXT[entry.result]}</span>
+                </div>
+              );
+            })}
+          </RowGroup>
+        </section>
+      ))}
+    </div>
+  );
+}

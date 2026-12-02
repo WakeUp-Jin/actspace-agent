@@ -17,6 +17,7 @@
     "@actspace/cordis-adapter": "workspace:*",
     "@actspace/prompt": "workspace:*",
     "@actspace/session-journal": "workspace:*",
+    "@actspace/session-storage": "workspace:*",
     "@actspace/shared": "workspace:*"
   },
   "devDependencies": { "@types/node": "catalog:", "typescript": "catalog:", "vitest": "catalog:" }

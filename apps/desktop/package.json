@@ -44,6 +44,9 @@
     "@actspace/session-journal": "workspace:*",
     "@actspace/session-storage": "workspace:*",
     "@actspace/session-transcript": "workspace:*",
+    "@actspace/harness-evaluation": "workspace:*",
+    "@actspace/harness-engineer": "workspace:*",
+    "@actspace/stats-read-model": "workspace:*",
     "@actspace/shared": "workspace:*",
     "@actspace/subagent": "workspace:*",
     "@actspace/tool-browser": "workspace:*",
@@ -107,7 +110,7 @@
     "unified": "11.0.5",
     "unist-util-visit": "5.0.0",
     "vfile": "6.0.3",
-    "ws": "8.21.0"
+    "ws": "8.23.0"
   },
   "devDependencies": {
     "@actspace/agent-loop": "workspace:*",

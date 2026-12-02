@@ -87,6 +87,12 @@ git_sha="${GITHUB_SHA:-$(git -C "${repo_root}" rev-parse HEAD 2>/dev/null || ech
 rm -rf "${dist_dir}"
 mkdir -p "${artifact_root}"
 
+# Linux 命令行与桌面平台无关：在 Linux 预先打好，两个架构都随应用发布。
+evaluation_cli_root="${ACTSPACE_EVALUATION_CLI_ROOT:-${repo_root}/artifacts/agent-cli-managed}"
+if [[ "${platform}" == "linux" && ( ! -f "${evaluation_cli_root}/linux-arm64/actspace-agent.tar.gz" || ! -f "${evaluation_cli_root}/linux-x64/actspace-agent.tar.gz" ) ]]; then
+  pnpm package:agent-cli --out-dir "${evaluation_cli_root}/linux-${artifact_arch}" --linux-portable
+fi
+
 phase "build desktop"
 pnpm --filter @actspace/desktop build
 phase "deploy production dependencies"
@@ -102,6 +108,9 @@ if ! pnpm "${deploy_args[@]}" --offline "${deploy_dir}"; then
   rm -rf "${deploy_dir}"
   pnpm "${deploy_args[@]}" "${deploy_dir}"
 fi
+
+phase "prepare evaluation resources"
+node "${repo_root}/scripts/package-evaluation-resources.mjs" "${deploy_dir}" "${evaluation_cli_root}"
 
 phase "check provider proxy package"
 node "${repo_root}/scripts/check-provider-proxy-package.mjs" "${deploy_dir}"

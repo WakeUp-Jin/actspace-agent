@@ -23,6 +23,7 @@ type ConversationComposerSlotProps = Pick<
   | "onResponseAnnotationsChange"
   | "responseAnnotationNotice"
   | "onConnectHost"
+  | "readOnlyReason"
 >;
 
 /**

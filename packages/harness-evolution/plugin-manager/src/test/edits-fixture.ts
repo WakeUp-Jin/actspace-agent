@@ -14,6 +14,7 @@ const EMPTY: Patch = { id: "custom-bundles", provenance: "harness-repo", operati
 /** Stands in for `HarnessControl`: records each apply and keeps the composition `main` would run. */
 export function fakeHarness(artifactRoot: string, host: typeof NO_HOST, failure?: ApplyFailure, startup?: () => StartupReport | undefined, inPlaceFailure?: ApplyFailure) {
   const applied: { way: "in-place"; selection: StartupSelection }[] = [];
+  let revision = 0;
   let running: ReturnType<PluginEditsHarness["running"]>;
   const apply = (way: "in-place") => async (selection: StartupSelection) => {
     applied.push({ way, selection });
@@ -23,14 +24,14 @@ export function fakeHarness(artifactRoot: string, host: typeof NO_HOST, failure?
     const checked = checkComposition({ base: BASE, patches: { harness: selection.harnessPatch ?? EMPTY, host: { ...EMPTY, id: "custom-bundles-host" }, artifacts, custom: [] }, host });
     if (!checked.ok) throw new Error(JSON.stringify(checked.failures));
     running = checked.composition;
-    return { ok: true as const, record: {} as SelectionRecord };
+    return { ok: true as const, record: { harnessId: "main", revision: ++revision } as SelectionRecord };
   };
   const harness: PluginEditsHarness = { running: () => running, applyInPlace: apply("in-place"), users: () => 0, onIdle: work => { queueMicrotask(() => { void work(apply("in-place")); }); return () => {}; }, ...(startup ? { startup } : {}) };
   return { harness, applied };
 }
 
 /** `hostReadFile`: the read-file plugin is a Host entry here, so replacing it waits for a restart. */
-export async function setup(options: { approve?: PluginEditApproval; failure?: ApplyFailure; inPlaceFailure?: ApplyFailure; hostReadFile?: boolean; startup?: () => StartupReport | undefined; inspection?: PluginEditsOptions["inspection"] } = {}) {
+export async function setup(options: { approve?: PluginEditApproval; failure?: ApplyFailure; inPlaceFailure?: ApplyFailure; hostReadFile?: boolean; startup?: () => StartupReport | undefined; inspection?: PluginEditsOptions["inspection"]; evaluation?: PluginEditsOptions["evaluation"] } = {}) {
   requireBuiltRuntime();
   const dataRoot = await tempDir("actspace-edits-");
   const artifactRoot = join(dataRoot, "artifacts");
@@ -38,6 +39,8 @@ export async function setup(options: { approve?: PluginEditApproval; failure?: A
   const compatibility = { ...NO_HOST, sharedModules: modules };
   const { harness, applied } = fakeHarness(artifactRoot, compatibility, options.failure, options.startup, options.inPlaceFailure);
   const approvals: PluginEditReview[] = [];
+  const errors: unknown[] = [];
+  const delivered = { count: 0 };
   const roots = new HostWritableRoots();
   const config: PluginEditsOptions = {
     dataRoot, artifactRoot, sharedModules: modules, typesRoot: TYPES_ROOT,
@@ -47,19 +50,33 @@ export async function setup(options: { approve?: PluginEditApproval; failure?: A
     harness, writableRoots: roots,
     approve: async (review, context) => { approvals.push(review); return options.approve ? options.approve(review, context) : { approved: true }; },
     ...(options.inspection ? { inspection: options.inspection } : {}),
+    // A Session whose id starts with "engineer" is a Harness engineer's run: its edits are passive.
+    triggerOf: sessionId => (sessionId.startsWith("engineer") ? { kind: "passive", runId: "run-1" } : undefined),
+    ...(options.evaluation ? { evaluation: options.evaluation } : {}),
+    deliverNotices: async () => { delivered.count++; },
+    onError: error => { errors.push(error); },
   };
   const edits = new PluginEdits(config);
   await edits.open();
   const { repo } = harnessPaths(dataRoot);
   /** Another instance on the same data root, e.g. as the next app version would see it. */
   const another = (overrides: Partial<PluginEditsOptions>) => new PluginEdits({ ...config, ...overrides });
-  return { dataRoot, repo, edits, harness, applied, approvals, roots, another, initial: (await headOf(repo))! };
+  return { dataRoot, repo, edits, harness, applied, approvals, roots, another, errors, delivered, initial: (await headOf(repo))! };
 }
 
 /** Starts `name` with a copy of the read-file plugin in bundle `my-read` and changes one line. */
-export async function copyEdit(edits: PluginEdits, name: string): Promise<EditRecord> {
-  const { record } = await edits.start({ name, purpose: "读文件时多给一行提示", sessionId: "session-1", copy: ["filesystem-read"], bundle: "my-read" });
+export async function copyEdit(edits: PluginEdits, name: string, sessionId = "session-1"): Promise<EditRecord> {
+  const { record } = await edits.start({ name, purpose: "读文件时多给一行提示", sessionId, copy: ["filesystem-read"], bundle: "my-read" });
   const file = join(record.worktree, "bundles/my-read/plugins/filesystem-read/src/line-range.ts");
   await writeFile(file, `// ${name}\n${await readFile(file, "utf8")}`);
+  return record;
+}
+
+/** An edit on top of the `my-read` bundle that `copyEdit` merged: adds one line at the top (`where: "top"`) or at the end of the same file. */
+export async function touchEdit(edits: PluginEdits, name: string, sessionId: string, where: "top" | "end"): Promise<EditRecord> {
+  const { record } = await edits.start({ name, purpose: `改 ${name}`, sessionId });
+  const file = join(record.worktree, "bundles/my-read/plugins/filesystem-read/src/line-range.ts");
+  const text = await readFile(file, "utf8");
+  await writeFile(file, where === "top" ? `// ${name}\n${text}` : `${text}\n// ${name}\n`);
   return record;
 }

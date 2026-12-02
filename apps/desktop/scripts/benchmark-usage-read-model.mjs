@@ -10,7 +10,7 @@ const rowsCount = Number(option('rows') ?? 100_000);
 const sessionsCount = Number(option('sessions') ?? 100);
 assert(Number.isSafeInteger(rowsCount) && rowsCount > 0);
 assert(Number.isSafeInteger(sessionsCount) && sessionsCount > 0 && sessionsCount <= rowsCount);
-const workerPath = fileURLToPath(new URL('../dist-electron/main/runtime-v2/usage-read-model-worker.js', import.meta.url));
+const workerPath = fileURLToPath(new URL(import.meta.resolve('@actspace/stats-read-model/usage-read-model-worker')));
 const root = await mkdtemp(join(tmpdir(), 'actspace-usage-read-model-'));
 const worker = new Worker(workerPath, { workerData: { dataRoot: root } });
 let sequence = 0; const pending = new Map();
@@ -79,7 +79,7 @@ try {
     ['noMatch','activity',{...input,search:'no-match-unfindable-fixture'}],
     ['status','activity',{...input,status:'error'}],
     ['cursor','activity',{...input,requestRowsPage:{limit:100,cursor:full.rowsPage.nextCursor}}],
-    ['statistics','statistics',input],
+    ['statistics','activity',input],
   ]) {
     const samples = [];
     for (let i=0; i<iterations; i++) {

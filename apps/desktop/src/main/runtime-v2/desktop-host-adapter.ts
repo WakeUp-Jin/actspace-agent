@@ -9,8 +9,8 @@ import { createDesktopBrowserCapability } from "./browser-capability";
 import { DEFAULT_CREDENTIAL_REF, DesktopCredentialResolver } from "./credential-resolver";
 import { DesktopLlmAdapter } from "./llm-adapter";
 import type { RuntimeModule } from "./runtime-loader";
-import { createDesktopModelsHostPort, type DesktopRuntimeModelPort } from "./model-port";
-import { homePath, MODELS_HOST_PORT_ID } from "@actspace/shared";
+import { createDesktopModelConnectionPort, createDesktopModelsHostPort, type DesktopRuntimeModelPort } from "./model-port";
+import { homePath, MODELS_HOST_PORT_ID, MODEL_CONNECTION_HOST_PORT_ID } from "@actspace/shared";
 import type { DesktopRuntimeApprovalPort, DesktopRuntimeBrowserPort, DesktopRuntimeRoots } from "./host-ports";
 
 export type DesktopRuntimeBootOptions = {
@@ -109,6 +109,7 @@ export async function bootDesktopRuntime(options: DesktopRuntimeBootOptions) {
       ...(browser ? { "host.browser": browser, [BROWSER_TOOLS_HOST_PORT_ID]: browser } : {}),
       "host.artifacts": artifacts,
       [MODELS_HOST_PORT_ID]: createDesktopModelsHostPort(options.models),
+      [MODEL_CONNECTION_HOST_PORT_ID]: createDesktopModelConnectionPort(options.models),
       [options.module.LLM_HOST_PORT_ID]: Object.freeze({
         credentials: credentialResolver,
         routes: Object.freeze([{

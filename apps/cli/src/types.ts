@@ -20,8 +20,10 @@ export interface RunCommandOptions {
   resume?: string;
   /** Only the evaluation sandbox's launcher passes this: the CLI already runs inside an outer sandbox. */
   sandboxInherited?: boolean;
+  approveAll?: boolean;
   /** Selection file: boot this Harness instead of the built-in one. */
   harness?: string;
+  foreignArtifacts?: string;
 }
 
 export interface CliArtifactResult {

@@ -2,7 +2,7 @@
 
 自写插件底座的共享契约、插件包文件的校验，以及 Host 对自写插件仓库的 git 操作。它是库，不是插件。
 
-- `src/contracts.ts`：`EffectiveTiming`、`EditStage`、`EditFailure`、`BundlePackage`、`BundlePatchOp`、`CustomPluginManifest`、`HarnessProfile`、`EditRecord`、`SubmitResult` 等类型。设计见 `docs/design-docs/自进化的方案设计/13`–`15`。
+- `src/contracts.ts`：`EffectiveTiming`、`EditStage`、`EditFailure`、`BundlePackage`、`BundlePatchOp`、`CustomPluginManifest`、`HarnessProfile`、`EditRecord`、`SubmitResult` 等类型。设计见 `docs/design-docs/自进化的方案设计/V1-02`–`V1-04`。
 - `src/validate.ts`：`parseBundlePackage`、`parsePatch`、`parseManifest`、`parseProfile`。输入文件文本和路径，返回值或 `EditFailure[]`（`stage: "check"`，带行号和列号）。密钥字段的判断复用 `@actspace/cordis-adapter` 的 `findSecretConfigField`。
 - `src/git.ts`：`runGit`。不经过 shell 直接执行 `git`，不读用户和系统的 git 配置，提交身份固定为 `ActSpace <harness@actspace.local>`，不执行钩子。找不到 `git` 时抛 `GitUnavailableError`。
 - `src/repo.ts`：`ensureRepo(dataRoot)` 第一次使用时建 `<dataRoot>/harness/repo/`、`harness/worktrees/`，写 `AGENTS.md`（文本在 `src/templates/agents-md.ts`）和空的 `harness.yml`，做第一次提交。

@@ -10,7 +10,7 @@ import { SessionStore } from '../../../packages/session/session-persistence/dist
 import { RuntimeSessionController } from '../../../packages/core/runtime/dist/session/session-controller.js';
 import { ContextEngine } from '../../../packages/context/context-engine/dist/index.js';
 const require=createRequire(import.meta.url);
-const {UsageReadModelService}=require('../dist-electron/main/runtime-v2/usage-read-model.js');
+const { UsageReadModelService } = await import("@actspace/stats-read-model");
 const {ContextPanelService}=require('../dist-electron/main/runtime-v2/context-panel-service.js');
 const option=name=>process.argv.find(value=>value.startsWith(`--${name}=`))?.slice(name.length+3);
 const count=Number(option('requests')??600),sessions=Number(option('sessions')??3);
@@ -40,7 +40,7 @@ for(let s=0;s<sessions;s++){
  if(i===0){await append('request/system-prompt',promptRecord(ids));await append('request/tools',toolsRecord(ids));}
  await append('request/context',{...ids,snapshot:{schemaVersion:3,contextModel:projection.model,logicalAgentScopeId:`main:${id}`}});
  const body=[{type:'text',text:`Visible synthetic response ${i}`}],usage={inputTokens:100,outputTokens:20,cacheReadTokens:10,totalTokens:120};
- await append('assistant/message',{...ids,messageId:`a${i}`,content:body,finishReason:'stop',usage},{kind:'append',node:{kind:'assistant',messageId:`a${i}`,content:body}});
+ await append('assistant/message',{...ids,messageId:`a${i}`,content:body,finishReason:'stop',usage},{kind:'append'});
  await append('step/end',{...ids,reason:'completed',usage});await append('turn/end',{...ids,reason:'completed'});
  }
  await file.sync();await file.close();journalBytes+=(await stat(path)).size;
@@ -64,6 +64,6 @@ try{
  for(let i=0;i<20;i++){const start=performance.now();await panel.describe({sessionId:'context-0',consumerId:'bench',versionToken:view.versionToken});concurrent.push(performance.now()-start);await new Promise(r=>setTimeout(r,10));}
  assert.equal((await usage).rowsPage.totalRows,count*sessions);
  service.releaseContext('context-0','bench');const after=readEvents;await new Promise(r=>setTimeout(r,100));assert.equal(readEvents,after);
- const output={scope:'Legal JSONL -> Runtime codec -> SQLite Worker + engine projection -> Main facade; no Renderer or external model API',root,sessions,requestsPerSession:count,journalBytes,currentMs,historyColdMs:coldMs,hotMs:dist(hot),concurrentCurrentMs:dist(concurrent),contextOnlyEnumerations:0,contextOnlySessions:1,unchangedEventReads:0,closedConsumerEventReads:0,conditionalMeanBytes:conditionalBytes/20,initialResponseBytes:Buffer.byteLength(JSON.stringify(view)),totalEntries:view.entriesPage.total,sourceCalls,mainHeapSampledPeakMiB:heap/2**20,eventLoopMs:{p95:loop.percentile(95)/1e6,p99:loop.percentile(99)/1e6,max:loop.max/1e6},sqliteBytes:(await stat(join(root,'runtime-v2/usage-read-model.sqlite'))).size};
+ const output={scope:'Legal JSONL -> Runtime codec -> SQLite Worker + engine projection -> Main facade; no Renderer or external model API',root,sessions,requestsPerSession:count,journalBytes,currentMs,historyColdMs:coldMs,hotMs:dist(hot),concurrentCurrentMs:dist(concurrent),contextOnlyEnumerations:0,contextOnlySessions:1,unchangedEventReads:0,closedConsumerEventReads:0,conditionalMeanBytes:conditionalBytes/20,initialResponseBytes:Buffer.byteLength(JSON.stringify(view)),totalEntries:view.entriesPage.total,sourceCalls,mainHeapSampledPeakMiB:heap/2**20,eventLoopMs:{p95:loop.percentile(95)/1e6,p99:loop.percentile(99)/1e6,max:loop.max/1e6},sqliteBytes:(await stat(join(root,'cache/usage-read-model.sqlite'))).size};
  console.log(JSON.stringify(output,null,2));if(option('out')){await mkdir(dirname(option('out')),{recursive:true});await writeFile(option('out'),JSON.stringify(output,null,2)+'\n');}
 }finally{clearInterval(timer);loop.disable();await service.dispose();await storage.close();if(!option('root'))await rm(root,{recursive:true,force:true});}

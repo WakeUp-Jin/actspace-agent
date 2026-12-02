@@ -1,0 +1,53 @@
+import { ACTSPACE_SERVICE_IDS, containNotification, getService, serviceView, type CordisContext } from "@actspace/cordis-adapter";
+import { PROMPT_HOST_PORT } from "@actspace/prompt";
+import type { SessionHeaderV1 } from "@actspace/session-journal";
+import { HARNESS_ENGINEER_PROMPT_PLUGIN_ID, HARNESS_ENGINEER_PROMPT_ID, HARNESS_ENGINEER_SECTION } from "./engineer-prompt.js";
+
+type SessionRuntime = { getOpen(sessionId: string): { readonly header: SessionHeaderV1 } | undefined };
+/** 这个插件用到的 `session.runtime`：只看打开着的会话的 header。 */
+export const HARNESS_ENGINEER_SESSIONS_VIEW = serviceView<SessionRuntime>(ACTSPACE_SERVICE_IDS.sessionRuntime);
+
+export const inject = Object.freeze(["session.runtime"]);
+
+/** 只给带 Harness 工程师标记的会话注册系统提示词；别的会话不受影响，Journal 里什么也不写。做法同侧边对话插件。 */
+export class HarnessEngineerPrompt {
+  readonly #registrations = new Map<string, () => void>();
+  readonly #removeListeners: Array<() => void> = [];
+
+  constructor(private readonly ctx: CordisContext) {
+    const created = ctx.on?.("session/created", containNotification(ctx, (payload: { sessionId: string }) => this.#attach(payload.sessionId)));
+    const disposed = ctx.on?.("session/disposed", containNotification(ctx, (payload: { sessionId: string }) => this.#detach(payload.sessionId)));
+    for (const remove of [created, disposed]) if (typeof remove === "function") this.#removeListeners.push(remove as () => void);
+  }
+
+  isAttached(sessionId: string): boolean { return this.#registrations.has(sessionId); }
+
+  #attach(sessionId: string): void {
+    if (this.#registrations.has(sessionId)) return;
+    const session = getService(this.ctx, HARNESS_ENGINEER_SESSIONS_VIEW)?.getOpen(sessionId);
+    if (!session?.header.harnessEngineer) return;
+    const extensions = getService(this.ctx, PROMPT_HOST_PORT)?.extensions;
+    if (!extensions) throw new Error("Harness 工程师提示词需要 actspace.host.prompt 的扩展点。");
+    this.#registrations.set(sessionId, extensions.registerMainSession(sessionId, {
+      id: HARNESS_ENGINEER_PROMPT_ID, owner: HARNESS_ENGINEER_PROMPT_PLUGIN_ID, order: 100, criticality: "optional", fields: ["system"],
+      get: (_context, write) => { write({ system: { sections: [{ id: HARNESS_ENGINEER_PROMPT_ID, owner: HARNESS_ENGINEER_PROMPT_PLUGIN_ID, order: 4950, content: HARNESS_ENGINEER_SECTION }], modelFacts: [] } }); },
+    }));
+  }
+
+  #detach(sessionId: string): void {
+    this.#registrations.get(sessionId)?.();
+    this.#registrations.delete(sessionId);
+  }
+
+  dispose(): void {
+    for (const remove of this.#removeListeners.splice(0)) remove();
+    for (const remove of this.#registrations.values()) remove();
+    this.#registrations.clear();
+  }
+}
+
+export function apply(ctx: CordisContext): void {
+  const prompt = new HarnessEngineerPrompt(ctx);
+  ctx.provide?.("harness-engineer-prompt", prompt);
+  ctx.effect?.(() => () => prompt.dispose(), "harness-engineer-prompt");
+}

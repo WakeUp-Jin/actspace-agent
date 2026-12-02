@@ -30,7 +30,7 @@ export interface SandboxHostPort {
   run(spec: HostProcessSpec & { readonly timeoutMs: number }): Promise<{ readonly exitCode: number | null; readonly stdout: string; readonly stderr: string; readonly error?: string }>;
 }
 
-export type SandboxPurpose = "tool" | "evaluation";
+export type SandboxPurpose = "tool";
 export type SandboxNetwork =
   | { readonly mode: "unrestricted" }
   | { readonly mode: "blocked" }

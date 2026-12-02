@@ -51,4 +51,14 @@ describe("plugin-edit result notices", () => {
     const blocks = projectChatSession(snapshot(), [enqueue(1, "m1", "applied")], "/w").messageBlocks ?? [];
     expect(blocks.map(block => block.kind === "background_notice" ? [block.taskKind, block.status] : block.kind)).toEqual([["plugin-edit", "applied"]]);
   });
+
+  it("passes the evaluation notice written into the engineer's session, shown when the Agent claims it", () => {
+    const evaluation = { taskId: "quiet-bash", kind: "evaluation", title: "评估 quiet-bash", status: "evaluation-worse" };
+    const enqueueEval = envelope(1, "agent/inbox/spliced", { operation: "enqueue", messageId: "e1", target: "next-step", source: "task_notification", content: "评估变差", notice: evaluation });
+    const claimEval = envelope(2, "agent/inbox/spliced", { operation: "claim", agentRunId: "run-1", messageId: "e1", target: "next-step", source: "task_notification", content: "评估变差", notice: evaluation, opensTurn: true }, { kind: "append" });
+    const saved = snapshot([{ kind: "user", messageId: "e1", content: "" }] as RuntimeSessionSnapshot["messages"]);
+    expect(noticesOf(saved, [enqueueEval, claimEval])).toEqual([
+      { taskId: "quiet-bash", taskKind: "evaluation", title: "评估 quiet-bash", status: "evaluation-worse", opensTurn: true },
+    ]);
+  });
 });

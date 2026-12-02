@@ -1,3 +1,4 @@
+import { apply as applyStatsReadModel, inject as statsReadModelInject } from "@actspace/stats-read-model/plugin";
 import { createContextHost } from "./context-host.js";
 import { codecs as contextCodecs } from "@actspace/context-engine/codec";
 import { SessionStore } from "@actspace/session-persistence";
@@ -77,6 +78,8 @@ it("executes the default Loop from its fixed closure with Harness-owned policies
       yield { type: "done", stopReason: "stop", usage: EMPTY_LLM_USAGE, content: [{ type: "text", text: "fixed loop result" }] }; })() } }] },
   };
   await root.mount("host", ctx => { for (const [name, value] of Object.entries(ports)) ctx.provide(name, value); }, { provides: Object.keys(ports) });
+  // 手工装配的 Host 也提供默认 Harness 依赖的真实统计服务。
+  await root.mount("stats-read-model", ctx => applyStatsReadModel({ get: id => ctx.context.get?.(id), provide: ctx.provide, effect: (callback, key) => ctx.context.effect?.(callback, key) }), { provides: ["stats.read-model"], inject: statsReadModelInject });
   root.context.provide?.("session.checkpoint", { flush: async (value: { sessionId: string; throughSeq: number }) => { await sessions.getOpen(value.sessionId)!.flush(value.throughSeq); } });
   const runtime = new AgentRuntimeService(root.context);
   await root.mount("subagent-host", ctx => { ctx.provide("actspace.host.subagents", runtime.subagents); ctx.provide("actspace.host.background-tasks", runtime.backgroundTasks); }, { provides: ["actspace.host.subagents", "actspace.host.background-tasks"] });
@@ -247,11 +250,12 @@ it("derives the main Agent form from the catalog entries that declare tools", ()
   expect([...members.keys()]).toEqual([
     "actspace.filesystem-read", "actspace.filesystem-search", "actspace.filesystem-write", "actspace.web-tools", "actspace.deep-search", "actspace.tool-remote-hand", "actspace.image-generation",
     "actspace.shell-tools", "actspace.image-inspection", "actspace.document", "actspace.todo", "actspace.browser-tools", "actspace.background-tasks",
-    "actspace.subagent-tools", "actspace.subagent-codex", "actspace.subagent-claude-code", "actspace.plugin-manager",
+    "actspace.subagent-tools", "actspace.subagent-codex", "actspace.subagent-claude-code", "actspace.stats-query", "actspace.plugin-manager",
   ]);
   expect(members.get("actspace.filesystem-read")).toMatchObject({ version: 2, required: true, toolNames: ["read_file", "list_directory", "present"] });
   expect(members.get("actspace.browser-tools")?.required).toBe(false);
   expect(members.get("actspace.subagent-codex")).toMatchObject({ version: 1, required: false, toolNames: ["agent_codex"] });
+  expect(members.get("actspace.stats-query")).toMatchObject({ version: 1, required: true, toolNames: ["harness_stats"] });
   expect(members.get("actspace.plugin-manager")).toMatchObject({ required: true, toolNames: ["harness_inspect", "plugin_edit_start", "plugin_edit_submit", "plugin_edit_discard"] });
   expect(MAIN_AGENT_FORM.members.every(member => !member.id.startsWith("actspace.context"))).toBe(true);
 });
@@ -285,7 +289,7 @@ it("publishes every tool plugin as its own artifact so a patch replaces one plug
   try {
     const request = await prepareDefaultHarnessArtifact({ artifactRoot, sourceRoot: runtimeInstallation().defaultHarnessRoot, resolveModule: runtimeInstallation().resolveModule, hostCapabilities: ["process"] });
     const toolPlugins = harnessToolPluginEntries();
-    expect(toolPlugins.map(entry => entry.id)).toEqual(["filesystem-read", "filesystem-search", "filesystem-write", "web-tools", "deep-search", "remote-hand", "image-generation", "shell-tools", "image-inspection", "document", "todo-tools", "browser-tools", "background-tasks", "subagent-tools", "subagent-codex", "subagent-claude-code", "plugin-manager"]);
+    expect(toolPlugins.map(entry => entry.id)).toEqual(["filesystem-read", "filesystem-search", "filesystem-write", "web-tools", "deep-search", "remote-hand", "image-generation", "shell-tools", "image-inspection", "document", "todo-tools", "browser-tools", "background-tasks", "subagent-tools", "subagent-codex", "subagent-claude-code", "stats-query", "plugin-manager"]);
     expect(request.artifacts.size).toBe(toolPlugins.length + 1);
     expect(request.composition.manifests.map(manifest => manifest.pluginId)).toEqual([DEFAULT_HARNESS_KERNEL_ID, ...toolPlugins.map(entry => entry.manifest.pluginId)]);
     // The kernel keeps the loop, context and tools runtime; it no longer carries any tool plugin.

@@ -147,13 +147,15 @@ function bundleOf(group: PluginsViewLike["groups"][number]): PluginBundleItem {
 }
 
 type SubmitLike = {
-  readonly application: Exclude<PluginSetBundleEnabledResult["application"], "unavailable">;
+  /** `evaluating` 只出现在 Harness 工程师的被动修改里；用户在扩展页开关插件是主动修改，不会拿到它。 */
+  readonly application: Exclude<PluginSetBundleEnabledResult["application"], "unavailable"> | "evaluating";
   readonly effective?: PluginEffectiveTiming;
   readonly failures?: readonly { readonly message: string; readonly judgement?: string }[];
   readonly nextStep: string;
 };
 
 export function mapSetBundleResult(result: SubmitLike): PluginSetBundleEnabledResult {
+  if (result.application === "evaluating") throw new Error("开关插件是主动修改，不应进入评估。");
   return {
     application: result.application,
     ...(result.effective ? { effective: result.effective } : {}),

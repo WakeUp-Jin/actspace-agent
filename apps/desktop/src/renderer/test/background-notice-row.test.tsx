@@ -37,6 +37,12 @@ it("labels subagent, agent message and Bash notices", () => {
   expect(backgroundNoticeLabel(notice({ taskKind: "bash", title: "pnpm test" }))).toBe("后台任务 · Bash: pnpm test · 已完成");
 });
 
+it("labels the evaluation notice written into the engineer's session as 评估 <修改名>", () => {
+  expect(backgroundNoticeLabel(notice({ taskKind: "evaluation", title: "评估 quiet-bash", status: "evaluation-worse" }))).toBe("评估 quiet-bash · 变差，已退回");
+  expect(backgroundNoticeLabel(notice({ taskKind: "evaluation", title: "评估 quiet-bash", status: "other" }))).toBe("评估 quiet-bash");
+  expect(backgroundNoticeBody(notice({ taskKind: "evaluation", content: "评估报告原文" }))).toBe("评估报告原文");
+});
+
 it("shows a subagent's conclusion, a message's body and a Bash notice as is", () => {
   expect(backgroundNoticeBody(notice({ content: done }))).toBe("顺序没问题，`a < b` 成立。");
   // 没有结论（或结论为空）时看 summary；结束前刚来过信时带上说明。

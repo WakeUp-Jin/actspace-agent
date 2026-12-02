@@ -73,6 +73,12 @@ export function parseCliArgs(argv: string[]): ParsedCli {
       case "--sandbox-inherited":
         options.sandboxInherited = true;
         break;
+      case "--approve-all":
+        options.approveAll = true;
+        break;
+      case "--foreign-artifacts":
+        options.foreignArtifacts = readValue(rest, ++i, arg);
+        break;
       case "--harness":
         options.harness = readValue(rest, ++i, arg);
         break;
@@ -84,6 +90,8 @@ export function parseCliArgs(argv: string[]): ParsedCli {
     }
   }
 
+  if (options.approveAll && !options.sandboxInherited) throw new CliUsageError("--approve-all requires --sandbox-inherited");
+  if (options.foreignArtifacts && (!options.harness || !options.sandboxInherited)) throw new CliUsageError("--foreign-artifacts requires --harness and --sandbox-inherited (evaluation containers only)");
   return { command: "run", options };
 }
 
@@ -145,6 +153,8 @@ export function usage(): string {
     "  --mock",
     "  --harness <selection.json> (boot this Harness selection; needs a --data-dir without selection history",
     "                              that holds its artifacts in harness/artifacts/)",
+    "  --approve-all (evaluation containers only: automatically approve ask; requires --sandbox-inherited)",
+    "  --foreign-artifacts <directory> (evaluation containers only: relocate foreign artifacts for --harness)",
     "  --sandbox-inherited (only for the evaluation sandbox launcher: Bash runs without its own sandbox,",
     "                       relying on the outer one)",
     "",

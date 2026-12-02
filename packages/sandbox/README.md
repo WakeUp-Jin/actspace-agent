@@ -22,12 +22,12 @@ actspace.host.sandbox（Host 端口：spawn / run）
         ↓ inject
      sandbox ──provides──→ `sandbox` 服务 ←── register(backend) ── sandbox-nono
         ↑                         ↑                              └─ sandbox-seatbelt
-   tool-shell（可选 inject）   harness-evaluation（inject）
+   tool-shell（可选 inject）
 ```
 
 - `sandbox` inject `actspace.host.sandbox`，提供 `sandbox` 服务。后端按优先级排序，选择时要求所需能力全部是 `full`；没有任何可用后端就返回原因。
 - `sandbox-nono`、`sandbox-seatbelt` 都 inject `sandbox` 和 `actspace.host.sandbox`，在 `apply` 里 `sandbox.register(createXBackend(host))`，卸载时自动取消注册。后端实现 `SandboxBackend`（`id`、`priority`、`probe()`、`prepare(policy)`，定义在 `sandbox/src/types.ts`）。
-- 使用方依赖的是接口包：`tool-shell` 可选 inject `sandbox`（没有沙箱时 Bash 改走审批），`harness-evaluation`（在 [`harness-evolution/`](../harness-evolution/README.md)）用 `sandbox` 跑候选 Harness 的评估。
+- 使用方依赖的是接口包：`tool-shell` 可选 inject `sandbox`（没有沙箱时 Bash 改走审批）。
 - 三个包的清单行都带 `admitOnHost: true`，Host 的基础组合会准入它们的 manifest；行为只在每个会话的 Harness 里加载。
 
 ## 入口与测试

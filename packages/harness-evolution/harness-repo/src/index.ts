@@ -2,6 +2,8 @@ export * from "./composition.js";
 export * from "./contracts.js";
 export * from "./copy-builtin.js";
 export * from "./edits.js";
+export * from "./evolution-history.js";
+export * from "./evolution-settings.js";
 export * from "./git.js";
 export * from "./merge.js";
 export * from "./profile.js";

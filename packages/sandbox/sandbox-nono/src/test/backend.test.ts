@@ -99,13 +99,13 @@ describe("nono configuration", () => {
   });
 
   it("writes allowlists as profile network fields, on Linux too", async () => {
-    const evaluation = sandboxTemplate("evaluation", { homeDir: "/Users/agent", platform: "linux" });
-    const resolved = await resolvePolicy(request({ purpose: "evaluation", network: { mode: "allowlist", domains: ["api.example.com"], localPorts: [8080], upstreamProxy: "127.0.0.1:7897" } }), evaluation);
+    // Linux cannot deny writes inside a writable directory, so the template drops the git write protection.
+    const allowlisted = { ...sandboxTemplate("tool", { homeDir: "/Users/agent", platform: "linux" })!, denyWriteWithinWritable: [] };
+    const resolved = await resolvePolicy(request({ network: { mode: "allowlist", domains: ["api.example.com"], localPorts: [8080], upstreamProxy: "127.0.0.1:7897" } }), allowlisted);
     if (!resolved.ok) throw new Error(resolved.reasons.join());
     const network = { allow_domain: ["api.example.com"], open_port: [8080], upstream_proxy: "127.0.0.1:7897" };
     expect(buildLinuxProfile(resolved.policy, grants)).toEqual({
-      meta: { name: "actspace-sandbox", description: `ActSpace evaluation sandbox ${resolved.policy.fingerprint}` },
-      groups: { exclude: ["system_write_linux"] },
+      meta: { name: "actspace-sandbox", description: `ActSpace tool sandbox ${resolved.policy.fingerprint}` },
       filesystem: { read: ["/bin"], read_file: ["/.file"], allow: ["/work"], allow_file: ["/work.log", "/dev/null"] },
       network,
     });
@@ -116,10 +116,8 @@ describe("nono configuration", () => {
     const portsOnly = { ...resolved.policy, network: { mode: "allowlist" as const, domains: [], localPorts: [8080] } };
     expect(buildLinuxProfile(portsOnly, grants).network).toEqual({ block: true, open_port: [8080] });
     expect(buildMacosProfile(portsOnly, grants, "/Users/agent").network).toEqual({ block: true, open_port: [8080] });
-    // Only evaluations drop nono's system temp write groups.
-    expect(buildMacosProfile(resolved.policy, grants, "/Users/agent").groups).toEqual({ exclude: ["system_write_macos"] });
-    const tool = await policyFor("darwin");
-    expect(buildMacosProfile(tool, grants, "/Users/agent").groups).toBeUndefined();
+    // nono's system temp write groups stay in the profile.
+    expect(buildMacosProfile(resolved.policy, grants, "/Users/agent").groups).toBeUndefined();
     const darwin = await policyFor("darwin");
     expect(() => buildLinuxProfile(darwin, grants)).toThrow(/cannot deny writes/);
   });
@@ -182,8 +180,8 @@ describe("nono backend", () => {
   it.each(["darwin", "linux"] as const)("uses nono run with a profile for allowlists on %s and drops the caller's proxy", async platform => {
     const scratch = await mkdtemp(join(tmpdir(), "nono-run-"));
     const tree = { ...TREE, "/work": "dir" as const, [scratch]: "dir" as const };
-    const evaluation = sandboxTemplate("evaluation", { homeDir: "/Users/agent", platform });
-    const resolved = await resolvePolicy(request({ purpose: "evaluation", scratchDir: scratch, filesystem: { readWrite: ["/work"] }, env: { HOME: "/Users/agent", HTTPS_PROXY: "http://corp:8080", NONO_ALLOW: "/" }, network: { mode: "allowlist", domains: ["a.com"] } }), evaluation);
+    const allowlisted = { ...sandboxTemplate("tool", { homeDir: "/Users/agent", platform })!, denyWriteWithinWritable: [] };
+    const resolved = await resolvePolicy(request({ scratchDir: scratch, filesystem: { readWrite: ["/work"] }, env: { HOME: "/Users/agent", HTTPS_PROXY: "http://corp:8080", NONO_ALLOW: "/" }, network: { mode: "allowlist", domains: ["a.com"] } }), allowlisted);
     if (!resolved.ok) throw new Error(resolved.reasons.join());
     const launch = await createNonoBackend(fakeHost(platform, "/n"), fakeFs(tree)).prepare(resolved.policy);
     const configPath = launch.spawn.args[6];

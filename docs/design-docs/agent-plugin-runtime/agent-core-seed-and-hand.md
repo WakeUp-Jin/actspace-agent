@@ -81,8 +81,9 @@
 | 子智能体 | `subagent-tools` | 加载 |
 | 自写插件底座 | `plugin-manager` | 加载 |
 | 自动审核 | `auto-review` | 加载（挂载时只要求模型服务存在，零路由也能挂上） |
-| 其余 Harness 条目 | `todo-tools`、`deep-search`、`image-generation`、`image-inspection`、`document`、`browser-tools`、`subagent-codex`、`subagent-claude-code`、`sandbox-seatbelt` | 不加载 |
-| 其余 Host 条目 | `todo-projection`、`side-chat`、`english-learning`、`desktop-app`、`headless-runner` | 不加载（在 CLI Host 上它们本来就休眠或无副作用，关掉只为少加载） |
+| 其余 Harness 条目 | `todo-tools`、`deep-search`、`image-generation`、`image-inspection`、`document`、`browser-tools`、`subagent-codex`、`subagent-claude-code`、`sandbox-seatbelt`、`stats-query` | 不加载 |
+| 其余 Host 条目 | `todo-projection`、`side-chat`、`english-learning`、`desktop-app`、`headless-runner`、`harness-evaluation`、`harness-engineer`、`harness-engineer-prompt` | 不加载（在 CLI Host 上它们本来就休眠或无副作用，关掉只为少加载；后三个是 Harness 自进化，手模式不自进化） |
+| 统计读取 | `stats-read-model` | 加载（`agent-runtime` 要注入它，只读已有会话，没有自进化的副作用） |
 
 做法：
 

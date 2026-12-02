@@ -10,7 +10,6 @@ export * from "./sessions";
 export * from "./workspace-git";
 export * from "./workspace-files";
 export * from "./artifacts";
-export * from "./usage";
 export * from "./local-update";
 export * from "./plugins";
 export * from "./hands";

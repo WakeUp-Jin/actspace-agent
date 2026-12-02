@@ -3,7 +3,7 @@ import type { ContextPathsInput, ContextPathsPage } from "@actspace/shared";
 import { createHash } from "node:crypto";
 import type { ContextEntriesInput, ContextEntriesPage, ContextEntryInput, ContextEntryText, ContextEstimateView, ContextPanelBucketKey, ContextPanelEntry, ContextPanelHistory, ContextPanelResponse, ContextPanelView, ContextSurfaceNodeInput, DescribeContextPanelInput, ManagedContextProjection } from "@actspace/shared";
 import { contextEstimateSummaryKeys, describeConversationNode } from "@actspace/shared";
-import type { UsageReadModelService } from "./usage-read-model";
+import type { StatsReadModelService as UsageReadModelService } from "@actspace/stats-read-model";
 import type { DesktopRuntimeRegistry } from "./runtime-registry";
 
 type Current = { historyVersion: string; projection: ManagedContextProjection | null; version: string; entries: ContextPanelEntry[]; previous: NonNullable<ContextPanelView["previous"]>["entries"]; view: ContextPanelView };

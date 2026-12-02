@@ -19,7 +19,7 @@ export type ReviewTiming = {
 export type BuildReviewInput = {
   dataRoot: string;
   edit: Pick<EditRecord, "name" | "purpose" | "branch">;
-  /** The approved commit the diff is based on (design 13 §2). */
+  /** The approved commit the diff is based on (design V1-02 §2). */
   approvedCommit: string;
   /** `plugin-sources/` of the running app; baseline for copied built-in plugins. */
   sourcesRoot: string;
@@ -135,7 +135,7 @@ function patchEffects(state: RepoContent): Map<string, PatchEffect> {
 }
 
 /**
- * Tool changes (design 14 §2.4 "工具怎么算"). Added and removed count only custom plugins' own tools: a copied
+ * Tool changes (design V1-03 §2.4 "工具怎么算"). Added and removed count only custom plugins' own tools: a copied
  * built-in plugin provides a new version of built-in tools, and disabling it hands them back to the built-in.
  * Changed are the tools of the plugins this edit touches: a newly copied built-in plugin, or a plugin present
  * before and after whose files changed (tools it had before and still has).

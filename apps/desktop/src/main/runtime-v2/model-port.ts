@@ -80,3 +80,17 @@ export function createDesktopModelsHostPort(models: Pick<DesktopRuntimeModelPort
   });
 }
 
+/** resolveMainModel 内部已用 getConnectionRuntimeConfig 解析用户连接，每次调用都取最新值。 */
+export function createDesktopModelConnectionPort(models: Pick<DesktopRuntimeModelPort, "resolveMainModel">): import("@actspace/shared").ModelConnectionPort {
+  return Object.freeze({ resolveDefaultModel: async () => {
+    const result = models.resolveMainModel();
+    if (!result.ok) return undefined;
+    const { definition, providerRuntime } = result.model;
+    if (!["openai-completions", "openai-responses", "anthropic-messages"].includes(definition.api) || !providerRuntime.apiKey?.trim() || !providerRuntime.baseUrl?.trim()) return undefined;
+    return { model: definition.apiModel, provider: definition.provider, api: definition.api as "openai-completions" | "openai-responses" | "anthropic-messages", baseUrl: providerRuntime.baseUrl, apiKey: providerRuntime.apiKey,
+      ...(providerRuntime.authScheme ? { authScheme: providerRuntime.authScheme } : {}),
+      ...(providerRuntime.transport?.proxyUrl ? { proxyUrl: providerRuntime.transport.proxyUrl } : {}),
+    };
+  } });
+}
+

@@ -1,6 +1,6 @@
 import { MAX_FALLBACK_RECORDS, readApprovedState, writeApprovedState, type ApprovedState, type FallbackRecord, type RestartNotice, type StartupSelection } from "@actspace/boot";
 import { errorText } from "@actspace/harness-control";
-import { mergeEdit, readEdit, writeEdit, type EditFailure } from "@actspace/harness-repo";
+import { editTrigger, mergeEdit, readEdit, writeEdit, type EditFailure } from "@actspace/harness-repo";
 
 /** Session id the Host uses for edits it opens itself (settings switches). No Session reads their restart results. */
 export const HOST_EDIT_SESSION = "host";
@@ -21,7 +21,7 @@ export type FinishPendingResult =
   | { status: "restart-failed" | "apply-failed"; edit: string; failure: EditFailure };
 
 /**
- * The restart half of an edit that takes effect on restart (design 14 §2.6, plan T3.9). Call it once the Host start
+ * The restart half of an edit that takes effect on restart (design V1-03 §2.6, plan T3.9). Call it once the Host start
  * with the `pending` level has succeeded or failed. Success merges the edit with the commit fields stored at submit,
  * writes the merged commit as `approved` and `lastGood`, and clears `pending` and `trying`. Failure records a
  * `host` fallback, clears `pending`, keeps the worktree and marks the edit `restart-failed` with the error. Either
@@ -36,7 +36,9 @@ export async function finishPendingEdit(input: { dataRoot: string; now?: () => D
   const { edit, ...selection } = pending;
   const { pending: _done, trying: _tried, ...rest } = state;
   const record = await readEdit(dataRoot, edit);
-  const notice = (status: RestartNotice["status"], text: string): RestartNotice[] => record === undefined || record.sessionId === HOST_EDIT_SESSION ? [] : [{ at, edit, sessionId: record.sessionId, status, text }];
+  // 被动修改的结果记在修改记录上，不写回 Harness 工程师的会话（V2-01 §8.1）。
+  const passive = record !== undefined && editTrigger(record).kind === "passive";
+  const notice = (status: RestartNotice["status"], text: string): RestartNotice[] => record === undefined || record.sessionId === HOST_EDIT_SESSION || passive ? [] : [{ at, edit, sessionId: record.sessionId, status, text }];
 
   const idle = input.mode === "idle";
   if (!outcome.ok) {
@@ -51,7 +53,8 @@ export async function finishPendingEdit(input: { dataRoot: string; now?: () => D
     await write(dataRoot, rest, idle ? {} : { fallbacks: [...state.fallbacks, fallback] }, notice(idle ? "apply-failed" : "restart-failed", `修改 ${edit} 没能加载，已经换回旧版本。错误：${message}。worktree 还在，按错误改了再提交；详情用 harness_inspect 查 edits。${idle ? `\n${JSON.stringify(failure, null, 2)}` : ""}`));
     if (record) {
       const { pendingMerge: _merge, ...kept } = record;
-      await writeEdit(dataRoot, { ...kept, status: idle ? "editing" : "restart-failed", failure });
+      // 被动修改生效失败是「生效失败」，页面上可以重试；主动修改空闲生效失败仍退回编辑中。
+      await writeEdit(dataRoot, { ...kept, status: idle ? (passive ? "apply-failed" : "editing") : "restart-failed", statusChangedAt: at, ...(passive ? { statusNote: failure.message } : {}), failure });
     }
     return { status: idle ? "apply-failed" : "restart-failed", edit, failure };
   }
@@ -68,12 +71,18 @@ export async function finishPendingEdit(input: { dataRoot: string; now?: () => D
     const failures: EditFailure[] = merged.status === "blocked" ? merged.failures : [{ stage: "sync", message: "这次修改和 main 一样，没有可合并的内容。", nextStep: merged.nextStep }];
     await write(dataRoot, rest, {}, notice("merge-failed", `修改 ${edit} 加载成功，但合并进 main 失败：${failures[0]?.message ?? ""}。${idle ? "已换回已批准的版本" : "下次启动会回到已批准的版本"}。按 harness_inspect 的 edits 里的错误处理后重新提交。`));
     const { pendingMerge: _merge, ...kept } = record;
-    await writeEdit(dataRoot, { ...kept, status: "editing", failure: failures[0]! });
+    await writeEdit(dataRoot, { ...kept, status: passive ? "apply-failed" : "editing", statusChangedAt: at, ...(passive ? { statusNote: failures[0]!.message } : {}), failure: failures[0]! });
     return { status: "merge-failed", edit, failures };
   }
   const approved: StartupSelection = { ...selection, commit: merged.commit };
   await write(dataRoot, rest, { approved, lastGood: approved }, notice("applied", `修改 ${edit} 已经生效，并合并进 main（提交 ${merged.commit.slice(0, 12)}）。`));
   return { status: "applied", edit, commit: merged.commit };
+}
+
+/** 往 `approved.json` 的通知队列里加一条，运行时在会话起来以后写进对应会话（`deliverRestartNotices`）。 */
+export async function queueRestartNotice(dataRoot: string, notice: RestartNotice): Promise<void> {
+  const state = await readApprovedState(dataRoot);
+  await writeApprovedState(dataRoot, { ...state, notices: [...(state.notices ?? []), notice].slice(-MAX_FALLBACK_RECORDS) });
 }
 
 /** Removes the notices that were written into their Sessions. */

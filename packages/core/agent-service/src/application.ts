@@ -39,7 +39,7 @@ export type ApplicationSessionService = {
       readonly origin?: "fork" | "side-chat";
     }): Promise<SessionHandle>;
   };
-  create(sessionId?: string, workspaceRoot?: string, agentForm?: MainAgentForm, worktree?: import("@actspace/shared").SessionWorktreeContext): Promise<SessionHandle>;
+  create(sessionId?: string, workspaceRoot?: string, agentForm?: MainAgentForm, worktree?: import("@actspace/shared").SessionWorktreeContext, harnessEngineer?: import("@actspace/shared").HarnessEngineerSessionMarker): Promise<SessionHandle>;
   resume(sessionId: string): Promise<SessionHandle>;
   snapshot(session: SessionHandle): RuntimeSessionSnapshot;
   inspect(sessionId: string): Promise<RuntimeSessionSnapshot>;
@@ -134,7 +134,7 @@ export type AgentApplicationContract = {
   readonly readContextEntryText: (sessionId: string, scope: string, key: string, revision: number, generation: string) => Promise<string | null>;
   readonly readContextProjection: (sessionId: string, logicalAgentScopeId?: string) => Promise<ManagedContextProjection | null>;
   readonly exportSession: (sessionId: string) => Promise<string>;
-  readonly createMainSession: (sessionId?: string, workspaceRoot?: string, agentForm?: MainAgentForm, worktree?: import("@actspace/shared").SessionWorktreeContext) => Promise<RuntimeSessionSnapshot>;
+  readonly createMainSession: (sessionId?: string, workspaceRoot?: string, agentForm?: MainAgentForm, worktree?: import("@actspace/shared").SessionWorktreeContext, harnessEngineer?: import("@actspace/shared").HarnessEngineerSessionMarker) => Promise<RuntimeSessionSnapshot>;
   readonly resumeMainSession: (sessionId: string) => Promise<RuntimeSessionSnapshot>;
   readonly forkMainSession: (parentSessionId: string, boundary: number | ForkBoundary, newSessionId: string) => Promise<RuntimeSessionSnapshot>;
   readonly openSideChat: (parentSessionId: string, newSessionId: string) => Promise<SideChatOpened>;
@@ -334,8 +334,8 @@ export class AgentApplication implements AgentApplicationContract {
   }
   exportSession(sessionId: string) { return this.#sessions.export(sessionId); }
 
-  async createMainSession(sessionId?: string, workspaceRoot?: string, agentForm: MainAgentForm = "agent", worktree?: import("@actspace/shared").SessionWorktreeContext): Promise<RuntimeSessionSnapshot> {
-    const session = await this.#sessions.create(sessionId, workspaceRoot, agentForm, worktree);
+  async createMainSession(sessionId?: string, workspaceRoot?: string, agentForm: MainAgentForm = "agent", worktree?: import("@actspace/shared").SessionWorktreeContext, harnessEngineer?: import("@actspace/shared").HarnessEngineerSessionMarker): Promise<RuntimeSessionSnapshot> {
+    const session = await this.#sessions.create(sessionId, workspaceRoot, agentForm, worktree, harnessEngineer);
     await this.#runs.initialize(session.header.sessionId);
     return this.#sessions.snapshot(session);
   }

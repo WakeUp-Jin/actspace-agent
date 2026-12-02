@@ -479,43 +479,58 @@ export function SettingTag({ tone = "neutral", children }: { tone?: "neutral" | 
   );
 }
 
-/** 分段单选：2–4 个互斥选项。选中项抬起为 surface 底色，其余为中性文字。 */
+/**
+ * 分段单选：2–4 个互斥选项。选中项抬起为 surface 底色，其余为中性文字。
+ * `semantics="tabs"` 时按标签页读（tablist / tab，配合调用方的 tabpanel），外观不变，窄屏也不撑满。
+ */
 export function SegmentedControl<T extends string>({
   value,
   options,
   onChange,
   ariaLabel,
   size = "default",
+  semantics = "radio",
+  idPrefix,
 }: {
   value: T;
   options: readonly { value: T; label: string }[];
   onChange: (value: T) => void;
   ariaLabel: string;
   size?: "default" | "sm";
+  semantics?: "radio" | "tabs";
+  /** 标签页语义下给每个标签生成 `${idPrefix}-tab-${value}` 的 id，面板用 aria-labelledby 指回来。 */
+  idPrefix?: string;
 }) {
+  const tabs = semantics === "tabs";
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
-    event.preventDefault();
     const index = options.findIndex((option) => option.value === value);
-    const next = options[(index + (event.key === "ArrowRight" ? 1 : options.length - 1)) % options.length];
+    let nextIndex = -1;
+    if (event.key === "ArrowRight") nextIndex = (index + 1) % options.length;
+    else if (event.key === "ArrowLeft") nextIndex = (index + options.length - 1) % options.length;
+    else if (tabs && event.key === "Home") nextIndex = 0;
+    else if (tabs && event.key === "End") nextIndex = options.length - 1;
+    if (nextIndex < 0) return;
+    event.preventDefault();
+    const next = options[nextIndex];
     onChange(next.value);
     event.currentTarget.querySelector<HTMLButtonElement>(`[data-value="${next.value}"]`)?.focus();
   };
   return (
-    <div role="radiogroup" aria-label={ariaLabel} onKeyDown={onKeyDown} className="inline-flex max-w-full rounded-act-sm border border-line bg-surface-subtle p-0.5 max-[600px]:w-full">
+    <div role={tabs ? "tablist" : "radiogroup"} aria-label={ariaLabel} onKeyDown={onKeyDown} className={cx("inline-flex max-w-full rounded-act-sm border border-line bg-surface-subtle p-0.5", !tabs && "max-[600px]:w-full")}>
       {options.map((option) => {
         const selected = option.value === value;
         return (
           <button
             key={option.value}
             type="button"
-            role="radio"
-            aria-checked={selected}
+            role={tabs ? "tab" : "radio"}
+            {...(tabs ? { "aria-selected": selected, id: idPrefix ? `${idPrefix}-tab-${option.value}` : undefined } : { "aria-checked": selected })}
             tabIndex={selected ? 0 : -1}
             data-value={option.value}
             onClick={() => onChange(option.value)}
             className={cx(
-              "whitespace-nowrap rounded-act-xs max-[600px]:min-w-0 max-[600px]:flex-1 font-medium transition-colors duration-(--motion-fast) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring/30",
+              "whitespace-nowrap rounded-act-xs font-medium transition-colors duration-(--motion-fast) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring/30",
+              !tabs && "max-[600px]:min-w-0 max-[600px]:flex-1",
               size === "sm" ? "h-6 px-2.5 text-act-xs" : "h-7 px-3 text-act-sm",
               selected ? "bg-surface text-text-main shadow-act-thumb" : "text-text-muted hover:text-text-main",
             )}

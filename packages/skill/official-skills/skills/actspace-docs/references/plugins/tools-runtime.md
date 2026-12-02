@@ -50,6 +50,7 @@
 - [`subagent-tools`](subagent-tools.md)：`tools.runtime`（必需）
 - [`subagent-codex`](subagent-codex.md)：`tools.runtime`（必需）
 - [`subagent-claude-code`](subagent-claude-code.md)：`tools.runtime`（必需）
+- [`stats-query`](stats-query.md)：`tools.runtime`（必需）
 - [`plugin-manager`](plugin-manager.md)：`tools.runtime`（必需）、`actspace.host-writable-roots`（必需）
 - [`agent-factory`](agent-factory.md)：`tools.runtime`（必需）
 

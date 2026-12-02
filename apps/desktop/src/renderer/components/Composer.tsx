@@ -68,7 +68,7 @@ function getComposerPanelClass(surface: ComposerSurface, layout: ComposerLayout,
 }
 
 export const Composer = memo(function Composer({
-  surface = "followup", sessionId, contextSnapshot, contextState, statusNotice = null, permissionControl, placeholder, statusRow,
+  surface = "followup", sessionId, contextSnapshot, contextState, statusNotice = null, permissionControl, placeholder, readOnlyReason, statusRow,
   isStreaming = false, isAborting = false, isCompacting = false, messageQueue, onSend, onAbort, onOpenSideChat,
   models, defaultModelId, selectedModelId: controlledSelectedModelId, onSelectedModelChange,
   mode = "agent", onModeChange, selectedSkills = [], onSelectedSkillsChange,
@@ -86,7 +86,7 @@ export const Composer = memo(function Composer({
   const effectiveContextSnapshot = useComposerContextSnapshot(sessionId, contextState, contextSnapshot);
   const overlays = useComposerOverlay();
   // 有队列时运行中也能输入；没有队列的调用方保持运行中锁定输入框。
-  const inputLocked = isStreaming && !messageQueue;
+  const inputLocked = (isStreaming && !messageQueue) || readOnlyReason !== undefined;
   const attachmentState = useComposerAttachments({
     draftKey,
     readAttachmentDraft,
@@ -281,7 +281,7 @@ export const Composer = memo(function Composer({
       <ComposerInput
         inputRef={inputRef}
         surface={surface}
-        placeholder={placeholder ?? composerPlaceholder(mode, surface, isStreaming && Boolean(messageQueue))}
+        placeholder={readOnlyReason ?? placeholder ?? composerPlaceholder(mode, surface, isStreaming && Boolean(messageQueue))}
         value={message}
         disabled={inputLocked}
         slash={{ open: slash.open, menuId: slash.menuId, activeOptionId: slash.activeOptionId }}

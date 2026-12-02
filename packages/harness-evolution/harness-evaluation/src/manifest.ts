@@ -3,15 +3,15 @@ import { defineBuiltinPluginManifest } from "@actspace/cordis-adapter";
 export const HARNESS_EVALUATION_PLUGIN_ID = "actspace.harness-evaluation" as const;
 
 export const manifest = defineBuiltinPluginManifest({
-  display: { title: "Harness 评估", description: "评估候选 Harness 时单独装配", scope: "global", defaultEnabled: true, canDisable: false },
+  display: { title: "Harness 评估", description: "用 Harbor 对比当前版本和候选版本", scope: "global", defaultEnabled: true, canDisable: false },
   pluginId: HARNESS_EVALUATION_PLUGIN_ID,
   version: "0.1.0",
   name: "ActSpace Harness Evaluation",
-  entry: { entryId: "harness-evaluation", behavior: "./plugin.js" },
-  host: { required: ["process", "filesystem.write"], optional: [] },
+  entry: { entryId: "harness-evaluation", behavior: "./plugin.js", required: false },
+  host: { required: [], optional: [] },
   frontend: null,
-  injects: ["sandbox"],
-  // Without the Host port the service still loads and reports itself unavailable.
-  optionalInjects: ["actspace.host.harness-evaluation"],
+  injects: ["actspace.host.session"],
+  // 没有 Host 提供模型连接时，服务仍然加载，`evaluate` 返回 `not-evaluated`（`no-model`）。
+  optionalInjects: ["actspace.host.model-connection"],
   contributions: { services: ["harness.evaluation"], tools: [], prompts: [], events: [] },
 });

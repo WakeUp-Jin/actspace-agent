@@ -124,7 +124,7 @@ Composer 上下文弹层的「查看完整上下文」、对象启动页的「�
 - **命令原文**：只为「最慢」「重复最多」两行保存，每条最多 1000 个字符；程序统计只存程序名和子命令名。
 - 不做：逐条命令列表、执行输出、退出码明细、失败占比、按程序拆耗时、「可用专用工具替代」之类的提示、跨会话汇总、PowerShell 解析。
 
-解析细则以 `apps/desktop/src/main/runtime-v2/bash-programs.ts` 及其单测为准；存储表定义在 `apps/desktop/src/main/runtime-v2/context-history-projection.ts`：每个会话最多记 500 个「程序 + 子命令」组合，超出的归入「其他」；「重复最多」最多跟踪 500 条不同的命令。
+解析细则以 `packages/stats/stats-read-model/src/bash-programs.ts` 及其单测为准；存储表定义在 `packages/stats/stats-read-model/src/context-history-projection.ts`：每个会话最多记 500 个「程序 + 子命令」组合，超出的归入「其他」；「重复最多」最多跟踪 500 条不同的命令。
 
 ## 6. 数据来源与刷新
 
@@ -179,7 +179,7 @@ Composer 上下文弹层的「查看完整上下文」、对象启动页的「�
 - **响应体积。** `describeContextPanel` 以 200 KiB 为目标：超了先去掉预览，再把清单页减半，再把趋势、事件减半并在 `limits` 里标截断；仍超过 1 MiB 就报错。分页接口同样以 200 KiB 为目标、1 MiB 为上限。总量和分类在分页之前算好，截断不影响合计。
 - **历史索引按需建。** 只为打开了面板的会话建，不枚举其他会话。每次读取给消费者续 20 秒租约，没有消费者时暂停；同时最多 16 个会话。失败状态保留到用户点重试，不靠轮询反复重建。
 - **回退有限。** 索引失败时只回读当前会话的日志，最多 5,000 条事件、8 MiB；超出或查询超时就显示错误，不扩大扫描。
-- **历史表不存正文。** `context_*` 表只存每次请求的模型与分类合计、最近两次请求的非对话明细、事件、会话统计和 Bash 统计，不存对话、工具结果和请求体；唯一的原文是 §5.2 说的那两类 Bash 命令。表定义在 `apps/desktop/src/main/runtime-v2/context-history-projection.ts`；查询 Worker 与调度见[数据存储结构与职责](../core-data-storage-design.md)第 15–16 节。
+- **历史表不存正文。** `context_*` 表只存每次请求的模型与分类合计、最近两次请求的非对话明细、事件、会话统计和 Bash 统计，不存对话、工具结果和请求体；唯一的原文是 §5.2 说的那两类 Bash 命令。表定义在 `packages/stats/stats-read-model/src/context-history-projection.ts`；查询 Worker 与调度见[数据存储结构与职责](../core-data-storage-design.md)第 15–16 节。
 
 ### 6.4 远端会话
 

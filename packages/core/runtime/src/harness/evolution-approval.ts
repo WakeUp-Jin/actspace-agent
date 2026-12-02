@@ -9,7 +9,7 @@ import type { RuntimeSessionController } from "../session/session-controller.js"
 export class EvolutionApproval {
   constructor(private readonly host: AgentRuntimeHostPort, private readonly sessions: RuntimeSessionController) {}
   /**
-   * The one approval of a plugin edit submit (design 14 §2.4, plan T4.2): the request carries the review, offers
+   * The one approval of a plugin edit submit (design V1-03 §2.4, plan T4.2): the request carries the review, offers
    * approve and deny only (no "allow for this session"), and goes to the user directly, not through auto-review.
    * Request and decision are written into the submitting Session like any tool approval. A stopped turn or an
    * expired request counts as a deny; a deny's reason goes back to the Agent.

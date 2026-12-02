@@ -7,6 +7,9 @@
   },
   "references": [
     {
+      "path": "./../../background-tasks/background-tasks/tsconfig.build.json"
+    },
+    {
       "path": "./../../composition/boot/tsconfig.build.json"
     },
     {
@@ -17,6 +20,9 @@
     },
     {
       "path": "./../harness-control/tsconfig.build.json"
+    },
+    {
+      "path": "./../harness-evaluation/tsconfig.build.json"
     },
     {
       "path": "./../harness-repo/tsconfig.build.json"

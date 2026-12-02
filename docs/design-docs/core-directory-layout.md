@@ -43,7 +43,8 @@
 │   ├── worktrees/         每次插件修改用的 worktree
 │   ├── state/             批准记录、修改记录、选择记录
 │   ├── artifacts/         插件构建产物，按内容寻址
-│   └── stats/             Harness 统计
+│   ├── stats/             Harness 统计
+│   └── evolution/         Harness 自进化：设置、状态、运行目录、评估基线与结果、自建题（V2-03 第 6 节）
 ├── plugins/               插件自带的程序（浏览器桥）
 ├── runtime/python-ext/    Python 扩展层
 ├── cache/                 可以整个删掉、会自动重建的数据（用量数据库）
@@ -60,7 +61,7 @@
 
 ### 自写插件的四个目录
 
-`harness/repo` 和 `harness/worktrees` 是 Agent 的编辑范围。`harness/state` 和 `harness/artifacts` 由 Host 写，Agent 的修改工具不直接写它们。它们放在同一个 `harness/` 下，是为了备份和排查时一眼看全；谁能写哪一个，由[修改流程与生效](自进化的方案设计/14-自写插件底座-修改流程与生效.md)规定，不靠目录位置隔离。
+`harness/repo` 和 `harness/worktrees` 是 Agent 的编辑范围。`harness/state` 和 `harness/artifacts` 由 Host 写，Agent 的修改工具不直接写它们。它们放在同一个 `harness/` 下，是为了备份和排查时一眼看全；谁能写哪一个，由[修改流程与生效](自进化的方案设计/V1-03-自写插件底座-修改流程与生效.md)规定，不靠目录位置隔离。
 
 ## 3. 桌面端目录
 

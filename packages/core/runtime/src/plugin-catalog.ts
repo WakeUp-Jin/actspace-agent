@@ -24,6 +24,9 @@ import { manifest as fsReadManifest } from "@actspace/tool-fs-read/manifest";
 import { manifest as fsSearchManifest } from "@actspace/tool-fs-search/manifest";
 import { manifest as fsWriteManifest } from "@actspace/tool-fs-write/manifest";
 import { manifest as pluginManagerManifest } from "@actspace/plugin-manager/manifest";
+import { manifest as harnessEngineerManifest, promptManifest as harnessEngineerPromptManifest } from "@actspace/harness-engineer/manifest";
+import { manifest as harnessEvaluationManifest } from "@actspace/harness-evaluation/manifest";
+import { manifest as statsReadModelManifest, toolManifest as statsQueryManifest } from "@actspace/stats-read-model/manifest";
 import { manifest as agentHostManifest } from "@actspace/agent-host/manifest";
 import { manifest as desktopAppManifest } from "@actspace/desktop-app/manifest";
 import { manifest as headlessManifest } from "@actspace/headless/manifest";
@@ -109,6 +112,10 @@ export const PLUGIN_CATALOG: readonly PluginCatalogEntry[] = Object.freeze([
   { id: "english-learning", manifest: englishLearningManifest, module: "@actspace/english-learning/plugin", loaders: host, directory: "english-learning" },
   { id: "side-chat", manifest: sideChatManifest, module: "@actspace/side-chat/plugin", loaders: host, directory: "side-chat" },
   { id: "session-transcript", manifest: sessionTranscriptManifest, module: "@actspace/session-transcript/plugin", loaders: host, directory: "session" },
+  { id: "stats-read-model", manifest: statsReadModelManifest, module: "@actspace/stats-read-model/plugin", loaders: host, directory: "stats" },
+  { id: "harness-evaluation", manifest: harnessEvaluationManifest, module: "@actspace/harness-evaluation/plugin", loaders: host, directory: "harness-evolution" },
+  { id: "harness-engineer", manifest: harnessEngineerManifest, module: "@actspace/harness-engineer/plugin", loaders: host, directory: "harness-evolution" },
+  { id: "harness-engineer-prompt", manifest: harnessEngineerPromptManifest, module: "@actspace/harness-engineer/prompt-plugin", loaders: host, directory: "harness-evolution" },
 
   { id: "auto-review", manifest: autoReviewManifest, module: "@actspace/auto-review/plugin", loaders: harness, directory: "approval" },
   { id: "tools-approval", manifest: approvalManifest, module: "@actspace/approval/plugin", loaders: harness, directory: "approval" },
@@ -144,6 +151,7 @@ export const PLUGIN_CATALOG: readonly PluginCatalogEntry[] = Object.freeze([
   { id: "subagent-tools", manifest: subagentToolsManifest, module: "@actspace/tool-subagent/plugin", loaders: harness, directory: "subagent", handExcluded: true },
   { id: "subagent-codex", manifest: subagentCodexManifest, module: "@actspace/subagent-codex/plugin", loaders: harness, directory: "subagent" },
   { id: "subagent-claude-code", manifest: subagentClaudeCodeManifest, module: "@actspace/subagent-claude-code/plugin", loaders: harness, directory: "subagent" },
+  { id: "stats-query", manifest: statsQueryManifest, module: "@actspace/stats-read-model/tools", loaders: harness, directory: "stats", handExcluded: true },
   { id: "plugin-manager", manifest: pluginManagerManifest, module: "@actspace/plugin-manager/plugin", loaders: harness, directory: "harness-evolution", handExcluded: true },
   { id: "agent-factory", manifest: agentFactoryManifest, module: "@actspace/runtime/agent-factory", loaders: harness, directory: "core" },
 ]);
@@ -153,7 +161,6 @@ export const PLUGIN_PACKAGES_OUTSIDE_DEFAULT: readonly { readonly package: strin
   { package: "@actspace/agent-loop", reason: "只在 CLI 装配（apps/cli/cordis.yml）里加载" },
   { package: "@actspace/agent-service", reason: "Codec 由基础 Bundle 准入，行为由应用直接调用" },
   { package: "@actspace/harness-control", reason: "Agent 运行时当库用，直接调用" },
-  { package: "@actspace/harness-evaluation", reason: "评估候选 Harness 时单独装配" },
   { package: "@actspace/scope", reason: "只提供作用域类，由 Agent 注册表等包直接引用" },
   { package: "@actspace/subagent", reason: "子智能体管理器与工具定义，由运行时创建、tool-subagent 注册" },
   { package: "@actspace/llm-pi-ai", reason: "模型适配库，由桌面端和远程 Host 直接构造适配器，运行时只重新导出" },
@@ -199,10 +206,10 @@ export function handExcludedToolNames(catalog: readonly PluginCatalogEntry[] = P
  * with todo records would not read). Passing `disabledPlugins` replaces the off-by-default list, so the seed carries those too.
  */
 export const SEED_DISABLED_HARNESS_ENTRIES: readonly string[] = Object.freeze([
-  "todo-tools", "deep-search", "image-generation", "image-inspection", "document", "browser-tools", "subagent-codex", "subagent-claude-code", "sandbox-seatbelt",
+  "todo-tools", "deep-search", "image-generation", "image-inspection", "document", "browser-tools", "subagent-codex", "subagent-claude-code", "sandbox-seatbelt", "stats-query",
 ]);
 /** Host rows the seed leaves out (`disabledHostEntries`): on a CLI Host they sleep or have no effect, so switching them off only loads less. */
-export const SEED_DISABLED_HOST_ENTRIES: readonly string[] = Object.freeze(["todo-projection", "side-chat", "english-learning", "desktop-app", "headless-runner"]);
+export const SEED_DISABLED_HOST_ENTRIES: readonly string[] = Object.freeze(["todo-projection", "side-chat", "english-learning", "desktop-app", "headless-runner", "harness-evaluation", "harness-engineer", "harness-engineer-prompt"]);
 
 /** `disabledPlugins` for the seed, with the entries the server's `plugins.enable` / `plugins.disable` add or remove. */
 export function seedDisabledPlugins(overrides: { readonly enable?: readonly string[]; readonly disable?: readonly string[] } = {}): readonly string[] {

@@ -75,6 +75,7 @@ export class SessionReadModel {
       ...sessionFacts(this.projections, this.header.sessionId),
       messages: surface.entries.map(entry => ({ kind: entry.node.kind, messageId: entry.node.messageId, content: entry.node.content, ...(entry.node.kind === "tool-result" ? { callId: entry.node.callId } : {}) })),
       tools: values.tools as readonly RuntimeToolView[], lineage: this.header.lineage as RuntimeJsonValue | null,
+      ...(this.header.harnessEngineer ? { harnessEngineer: this.header.harnessEngineer } : {}),
     };
   }
 }

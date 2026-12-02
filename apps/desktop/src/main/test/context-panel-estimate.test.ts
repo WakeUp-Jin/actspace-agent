@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { contextEstimateUsage, describeConversationEntries, foldContextEstimate, viewContextEstimate, type ContextEstimateEvent, type ContextPanelView, type ManagedContextProjection } from "@actspace/shared";
 import { ContextPanelService } from "../runtime-v2/context-panel-service";
-import type { UsageReadModelService } from "../runtime-v2/usage-read-model";
+import type { StatsReadModelService as UsageReadModelService } from "@actspace/stats-read-model";
 
 const nodes = [
   { kind: "user", messageId: "u1", content: "inspect the repo" },

@@ -36,6 +36,7 @@
 - `actspace.host.session`（必需）
 - `agent.registry`（必需）
 - `session.runtime`（必需）
+- `stats.read-model`（必需）
 - `llm.auxiliary-requests`（必需）
 - `session.checkpoint`（必需）
 - `session.journal`（必需）
@@ -54,6 +55,7 @@
 - [`headless-runner`](headless-runner.md)：`agent.runtime`（必需）
 - [`agent-host`](agent-host.md)：`agent.runtime`（必需）
 - [`desktop-app`](desktop-app.md)：`agent.runtime`（必需）
+- [`harness-engineer`](harness-engineer.md)：`agent.runtime`（必需）
 
 ## 改动何时生效
 
