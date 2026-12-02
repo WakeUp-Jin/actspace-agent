@@ -15,6 +15,7 @@
 
 | 计划 | 当前状态与下一步 |
 |---|---|
+| [Harness 自我改进第三版：上下文自进化](active/20261202-harness-self-improve-v3/README.md) | 2026-12-02 立项，编排模式（Opus、Codex GPT-6.1 sol、Sonnet 混用），8 个包分 4 批。下一步：用户确认计划后开始批 0（A 契约和跨包接线 + G 演示稿）。 |
 | [种子 Agent 与「手」（V1）](active/20261201-core-agent-seed-and-hand/README.md) | 2026-12-01 立项，编排模式，未开始。A 服务器端、B Linux 沙箱并行，C 桌面端、D 安装发布在后，最后在 Docker 里验收。下一步：派第一批 A（Opus）和 B（Codex）。 |
 | [Harness 自我改进第二版：Harness 工程师、评估、自进化页](active/20261201-harness-self-improve-v2/README.md) | 2026-12-01 立项，编排模式（Opus、Codex GPT-6.1 sol、Sonnet 混用），9 个包分 4 批。下一步：用户确认后开始批 0（P4d 删除旧评估路径 → P0 契约）。 |
 | [代码库审查修复：工具结果体积上限、CI 门禁与中低优先级修复](active/20261110-codebase-review-fixes.md) | 2026-11-10 立项并开始执行（夜间模式）。8 个按顺序合并的 PR：CI 门禁、工具结果体积上限、修复合集、Loop 请求路径、路径安全模块、类型安全、命名、格式化；进度见计划的「进度记录」。 |
