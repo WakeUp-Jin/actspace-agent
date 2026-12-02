@@ -201,17 +201,17 @@ export function contextSource(deps: { readonly texts: () => import("@actspace/sh
   return {
     id: "context", name: "上下文现状",
     description: "常驻文本用量、已被包改过的文本条目，以及需要处理的覆盖提醒。",
-    access: "调用 harness_inspect，query: context；entry 可以填条目 id 或前缀，读取默认文本、摘要和最终文本。",
+    access: "`harness_inspect`，query 填 `context`；entry 填前缀（例如 `tool/`）列出这一类条目，填完整的 id 读默认文本、摘要和最终文本。",
     async overview() {
       const snapshot = deps.texts().snapshot();
       const lines = [`- 常驻用量：${snapshot.resident.used} / ${snapshot.resident.limit} 字符`];
       const modified = snapshot.entries.filter(entry => entry.appendedBy.length || entry.replacedBy);
       lines.push(`- 改过的文本条目：${modified.length}`);
-      for (const entry of modified) lines.push(`- ${entry.id}：${entry.replacedBy ? `覆盖 ${entry.replacedBy}` : ""}${entry.appendedBy.length ? `；追加 ${entry.appendedBy.join("、")}` : ""}；常驻变化 ${entry.residentDelta}`);
+      for (const entry of modified) lines.push(`- ${entry.id}：${[entry.replacedBy ? `覆盖 ${entry.replacedBy}` : "", entry.appendedBy.length ? `追加 ${entry.appendedBy.join("、")}` : "", `常驻长度变化 ${entry.residentDelta} 字符`].filter(Boolean).join("；")}`);
       if (snapshot.bundles.length === 0) lines.push("- 没有启用的上下文文件包，当前使用默认文本。");
       if (snapshot.warnings.length) {
         lines.push("", "需要处理的提醒：");
-        for (const warning of snapshot.warnings) lines.push(`- ${warning.bundle ?? ""} ${warning.entryId ?? warning.path ?? ""}：${warning.message}`);
+        for (const warning of snapshot.warnings) { const where = [warning.bundle, warning.entryId ?? warning.path].filter(Boolean).join(" "); lines.push(`- ${where ? `${where}：` : ""}${warning.message}`); }
       }
       return lines.join("\n");
     },

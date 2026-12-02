@@ -23,7 +23,7 @@ export async function readContextBundles(artifactRoot: string, configured: NonNu
   for (const [order, bundle] of configured.entries()) {
     const files: ContextTextBundle["files"][number][] = [], skills: NonNullable<ContextTextBundle["skills"]>[number][] = [];
     const warn = (path: string, error: unknown) => warnings.push({ code: "invalid-file", bundle: bundle.name, path, message: error instanceof Error ? error.message : String(error) });
-    if (!/^[a-zA-Z0-9_-]+$/.test(bundle.artifactId) || !bundle.name || bundle.name === "." || bundle.name === ".." || /[\\/\x00-\x1f]/.test(bundle.name)) { warn("context/", "Invalid bundle name or artifact id."); continue; }
+    if (!/^[a-zA-Z0-9_-]+$/.test(bundle.artifactId) || !bundle.name || bundle.name === "." || bundle.name === ".." || /[\\/\x00-\x1f]/.test(bundle.name)) { warn("context/", "包名或产物编号不合法，这个包的上下文文件没有加载。"); continue; }
     const root = join(artifactRoot, bundle.artifactId);
     const visit = async (path: string): Promise<void> => {
       let entries;
@@ -31,7 +31,7 @@ export async function readContextBundles(artifactRoot: string, configured: NonNu
       catch (error) { warn(path, error); return; }
       for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
         const relative = `${path}/${entry.name}`;
-        if (entry.isSymbolicLink()) { warn(relative, "Context symlinks are not supported."); continue; }
+        if (entry.isSymbolicLink()) { warn(relative, "上下文文件里不支持符号链接，已跳过。"); continue; }
         if (entry.isDirectory()) { await visit(relative); continue; }
         if (relative.startsWith("context/skills/") && !/^context\/skills\/[^/]+\/SKILL\.md$/.test(relative)) continue;
         try {
@@ -39,7 +39,7 @@ export async function readContextBundles(artifactRoot: string, configured: NonNu
           const text = await readFile(join(root, relative), "utf8");
           if (entryId.startsWith("skills/")) {
             const skill = parseSkillText(text, relative, `package:${bundle.name}`);
-            if (!skill || (skill.base !== undefined && !/^[0-9a-f]{12}$/.test(skill.base)) || `skills/${skill.id}` !== entryId) throw new Error("Skill id must match its context directory and have a valid description.");
+            if (!skill || (skill.base !== undefined && !/^[0-9a-f]{12}$/.test(skill.base)) || `skills/${skill.id}` !== entryId) throw new Error("Skill 的 name 要和它所在的目录名相同，description 不能为空，base（如果有）是 12 位小写十六进制。");
             skills.push({ entryId, path: relative, text, description: skill.description, ...(skill.base ? { base: skill.base } : {}) });
           } else files.push({ entryId, path: relative, ...parseContextTextFile(text) });
         } catch (error) { warn(relative, error); }

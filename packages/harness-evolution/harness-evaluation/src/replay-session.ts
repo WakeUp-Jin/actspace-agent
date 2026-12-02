@@ -84,7 +84,7 @@ export async function copyReplayWorkspace(source: string, destination: string, s
       const metadata = await lstat(path);
       if (!metadata.isFile()) continue;
       bytes += metadata.size;
-      if (bytes > limit) throw new ReplaySkipped(`工作区超过 ${Math.round(limit / 1024 / 1024)} MB，未回放`);
+      if (bytes > limit) throw new ReplaySkipped(`工作区里要复制的文件总大小超过上限 ${Math.round(limit / 1024 / 1024)} MB，未回放`);
       const target = join(destination, name);
       await mkdir(dirname(target), { recursive: true });
       await copyFile(path, target);

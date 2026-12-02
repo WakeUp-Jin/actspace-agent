@@ -15,14 +15,14 @@ describe("context file parsing", () => {
   });
 
   it.each([
-    ["No header", /frontmatter/],
+    ["No header", /缺少头部/],
     ["---\nbase: abcdef123456\n---\nbody", /mode/],
     ["---\nmode: remove\n---\nbody", /mode/],
-    ["---\nmode: replace\n---\nbody", /requires base/],
-    ["---\nmode: replace\nbase: short\n---\nbody", /12 lowercase/],
-    ["---\nmode: append\nmode: replace\n---\nbody", /Invalid context frontmatter/],
+    ["---\nmode: replace\n---\nbody", /必须带 base/],
+    ["---\nmode: replace\nbase: short\n---\nbody", /12 位小写/],
+    ["---\nmode: append\nmode: replace\n---\nbody", /头部格式不对/],
     ["---\nmode: [append]\n---\nbody", /mode/],
-    ["---\nmode: append\nother: ignored\n---\nbody", /Unknown.*other/],
+    ["---\nmode: append\nother: ignored\n---\nbody", /不认识的字段 other/],
   ])("rejects malformed or ambiguous metadata: %s", (source, error) => {
     expect(() => parseContextTextFile(source)).toThrow(error);
   });

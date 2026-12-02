@@ -80,7 +80,7 @@ function defaultView(defaults: readonly ContextTextRegistration[], bundles: read
     const ownSystem = id === `system/bundle/${contribution.bundle}`;
     const skill = skillDescription !== undefined;
     if (!entry && skill && contribution.base !== undefined) {
-      warnings.push({ code: "missing-entry", message: `Skill target ${id} is absent; replacement skipped.`, entryId: id, bundle: contribution.bundle, path: contribution.path });
+      warnings.push({ code: "missing-entry", message: `要覆盖的 Skill ${id} 现在不存在，这个覆盖已跳过。覆盖带 base；如果是要新增 Skill，去掉 base，否则检查 id。`, entryId: id, bundle: contribution.bundle, path: contribution.path });
       return;
     }
     if (!entry && (ownSystem || skill)) {
@@ -88,22 +88,22 @@ function defaultView(defaults: readonly ContextTextRegistration[], bundles: read
       registrations.set(id, entry);
     }
     const warn = (code: ContextTextWarning["code"], message: string) => warnings.push({ code, message, entryId: id, bundle: contribution.bundle, path: contribution.path });
-    if (!entry) { warn("missing-entry", `Context target ${id} does not exist; file skipped.`); return; }
+    if (!entry) { warn("missing-entry", `文本条目 ${id} 不存在，这个文件已跳过。条目可能被停用或改名，用 harness_inspect 的 context 查询确认现有的 id。`); return; }
     let active = true;
     const replace = contribution.mode === "replace" || contribution.mode === "skill-replace";
     const previous = contributions.get(id) ?? [];
-    if (ownSystem && contribution.mode !== "append") { warn("invalid-file", "Bundle system text only supports append."); active = false; }
+    if (ownSystem && contribution.mode !== "append") { warn("invalid-file", "context/system.md 只能 append，这个文件已忽略。要改现有的系统提示段，覆盖那一段（context/system/<段 id>.md）。"); active = false; }
     if (replace && previous.some(item => item.active && (item.mode === "replace" || item.mode === "skill-replace" || item.mode === "skill-add"))) {
-      warn("replace-conflict", `Context target ${id} is already replaced by ${previous.find(item => item.active && item.mode !== "append")!.bundle}.`); active = false;
+      warn("replace-conflict", `${id} 已被包 ${previous.find(item => item.active && item.mode !== "append")!.bundle} 覆盖，一个条目只能被一个包覆盖，这个包的覆盖没有生效。`); active = false;
     }
     if (replace && entry.owner.kind === "user-file" && (!entry.owner.exists || contribution.base !== contextTextDigest(entry.text))) {
-      warn("user-content-changed", `User content for ${id} changed or is absent; replacement disabled.`); active = false;
-    } else if (replace && contribution.base !== contextTextDigest(entry.text)) warn("stale-base", `Replacement for ${id} is based on an older default text.`);
+      warn("user-content-changed", `${id} 是用户自己的文件，它的内容已经变了或者文件不存在，基于旧内容的覆盖已停用，追加仍然有效。需要覆盖的话，读一遍现在的内容，更新覆盖和 base。`); active = false;
+    } else if (replace && contribution.base !== contextTextDigest(entry.text)) warn("stale-base", `${id} 的覆盖基于旧版默认文本：默认文本在这之后变过，覆盖仍然生效。读一遍新的默认文本，更新覆盖的内容和 base，或者删掉这个覆盖。`);
     if (!skill) {
       const check = checkContextTemplateVariables(contribution.text, entry.variables);
-      if (check.unknown.length) { warn("unknown-variable", `Unknown variables: ${check.unknown.join(", ")}. Available: ${entry.variables.join(", ")}.`); active = false; }
-      if (replace && check.missing.length) warn("missing-variable", `Replacement omits variables: ${check.missing.join(", ")}.`);
-      if (replace && id.startsWith("tool/") && !contribution.text.trim()) { warn("invalid-file", "Tool descriptions cannot be empty."); active = false; }
+      if (check.unknown.length) { warn("unknown-variable", `用了这个条目没有声明的变量：${check.unknown.join("、")}；可用的变量：${entry.variables.join("、") || "无"}。这个文件没有生效，删掉或改正变量名。`); active = false; }
+      if (replace && check.missing.length) warn("missing-variable", `覆盖的文本里没有用到默认文本的变量：${check.missing.join("、")}。不是有意去掉的话，把它们加回去。`);
+      if (replace && id.startsWith("tool/") && !contribution.text.trim()) { warn("invalid-file", "工具说明和参数说明不能为空，这个文件没有生效。只有系统提示段可以覆盖成空。"); active = false; }
     }
     previous.push({ ...contribution, active });
     contributions.set(id, previous);
@@ -133,7 +133,7 @@ function defaultView(defaults: readonly ContextTextRegistration[], bundles: read
     }));
   }
   const limit = options.residentLimit ?? DEFAULT_CONTEXT_RESIDENT_LIMIT;
-  if (used > limit) warnings.push({ code: "resident-limit", message: `Resident context uses ${used} characters; limit ${limit}.` });
+  if (used > limit) warnings.push({ code: "resident-limit", message: `常驻文本已用 ${used} 字符，超过上限 ${limit} 字符。把只在某些任务里有用的内容改写成 Skill，或者把已有的常驻文本改短。` });
   const entries = Object.freeze([...details.values()].map(({ defaultText: _default, defaultDigest: _digest, variables: _vars, finalText: _final, contributions: _contributions, ...summary }) => Object.freeze(summary)));
   const snapshot = immutable({ version, entries, bundles, resident: { used, limit }, warnings });
   return Object.freeze<ContextTextsView>({

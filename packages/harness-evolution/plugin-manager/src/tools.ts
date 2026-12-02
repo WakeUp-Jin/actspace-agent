@@ -24,19 +24,19 @@ const QUERIES: readonly InspectQuery[] = ["entries", "plugins", "runtime", "edit
 /** Definitions of the four tools (design V1-04 §1–5): description and input schema. */
 export const PLUGIN_EDIT_TOOLS: Record<PluginEditToolName, { description: string; inputSchema: Record<string, unknown> }> = {
   harness_inspect: {
-    description: "查询 Harness 现在运行成什么样。只读。不带参数返回概览；query: plugins 返回插件树（profile → 插件包 → 插件，带状态、依赖、生效时机），再带 plugin 返回某个插件的配置、清单和源码位置；runtime 返回路径、已批准的提交和这次启动的情况；entries 返回运行中的完整条目表；edits 返回进行中的修改和 harnessUsers（正在使用 Harness 的数量）；history 返回最近的提交和放弃的修改；context 返回文本登记表、默认文本摘要和常驻用量，可带 entry 查询 id 或前缀。改插件之前先读 actspace-docs skill。",
+    description: "查询 Harness 现在运行成什么样。只读。不带参数返回概览。query 可以填：plugins（插件树：profile → 插件包 → 插件，带状态、依赖、生效时机；再带 plugin 返回某个插件的配置、清单和源码位置）、runtime（路径、已批准的提交、这次启动的情况）、entries（运行中的完整条目表）、edits（进行中的修改，和 harnessUsers，即正在使用 Harness 的数量）、history（最近的提交和放弃的修改）、context（文本登记表：每个文本条目的默认文本、摘要、别的包做过的追加和覆盖、最终文本，以及常驻用量；可以带 entry）。改插件之前先读 actspace-docs skill。",
     inputSchema: {
       type: "object",
       properties: {
         query: { type: "string", enum: [...QUERIES], description: "查询项。不填返回概览。" },
-        entry: { type: "string", description: "文本条目 id 或前缀，例如 tool/。只和 query: context 一起用。" },
+        entry: { type: "string", description: "文本条目的 id 或前缀，例如 tool/ 或 tool/read_file/description。前缀返回这一类条目的列表，完整的 id 返回默认文本、摘要和最终文本。只和 query: context 一起用。" },
         plugin: { type: "string", description: "插件 id（内置插件的条目 id，或者 插件包/插件文件夹）。只和 query: plugins 一起用。" },
       },
       additionalProperties: false,
     },
   },
   plugin_edit_start: {
-    description: "开始一次插件修改：Host 从 main 开一个 worktree，返回它的路径。之后在这个目录里写文件，再用 plugin_edit_submit 提交。只在用户要求新增、修改或删除插件时使用。同名的修改已经存在时返回它的现状。只改文本时在 context/ 下写文件，不需要复制插件；patch.yml 留空。",
+    description: "开始一次插件修改：Host 从 main 开一个 worktree，返回它的路径。之后在这个目录里写文件，再用 plugin_edit_submit 提交。只在用户要求新增、修改或删除插件时使用。同名的修改已经存在时返回它的现状。只改文本（系统提示词、工具说明、Skill 等）时不用复制插件：在 worktree 的 bundles/<包名>/context/ 下写文件，写法见 actspace-docs 的 references/context.md。",
     inputSchema: {
       type: "object",
       properties: {
@@ -57,7 +57,7 @@ export const PLUGIN_EDIT_TOOLS: Record<PluginEditToolName, { description: string
       properties: {
         name: NAME,
         summary: { type: "string", minLength: 1, description: "一句话说明改了什么，写进提交信息。" },
-        replay: { type: "array", maxItems: 3, items: { type: "string", minLength: 1 }, description: "被动修改可选：用于回放的会话 id，最多 3 个。主动修改忽略。" },
+        replay: { type: "array", maxItems: 3, items: { type: "string", minLength: 1 }, description: "被动修改可选：这次修改想解决的问题是在哪几个会话里发现的，填会话 id，最多 3 个。Host 会把这些会话的第一条消息在当前版本和候选版本上各跑一遍，比较问题还在不在。主动修改忽略这一项。" },
         reason: { type: "string", minLength: 1, maxLength: PLUGIN_EDIT_REVIEW_LIMITS.reasonChars, description: "被动修改必填：一句话说明为什么要改这里，显示在待审核列表的标题下面。" },
         evidence: {
           type: "array", maxItems: PLUGIN_EDIT_REVIEW_LIMITS.evidenceItems,
@@ -93,7 +93,7 @@ export function parseInspectInput(args: Args): InspectInput {
   const query = optionalString(args, "query");
   const plugin = optionalString(args, "plugin");
   const entry = optionalString(args, "entry");
-  if (entry !== undefined && query !== "context") throw new ToolInputError("entry 只能和 query: context 一起用。");
+  if (entry !== undefined && query !== "context") throw new ToolInputError(`entry 只能和 query: "context" 一起用，现在 query 是 ${query ?? "没填"}。`);
   if (query !== undefined && !QUERIES.includes(query as InspectQuery)) throw new ToolInputError(`query 只能是 ${QUERIES.join("、")}，或者不填。`);
   if (plugin !== undefined && query !== "plugins") throw new ToolInputError("plugin 只能和 query: \"plugins\" 一起用。");
   return { ...(query !== undefined ? { query: query as InspectQuery } : {}), ...(plugin !== undefined ? { plugin } : {}), ...(entry !== undefined ? { entry } : {}) };
@@ -115,7 +115,7 @@ export function parseSubmitInput(args: Args): PluginEditSubmitInput {
   if (reason !== undefined && reason.length > PLUGIN_EDIT_REVIEW_LIMITS.reasonChars) throw new ToolInputError(`reason 最长 ${PLUGIN_EDIT_REVIEW_LIMITS.reasonChars} 个字符。`);
   const evidence = parseEvidence(args.evidence);
   const replay = args.replay;
-  if (replay !== undefined && (!Array.isArray(replay) || replay.length > 3 || replay.some(id => typeof id !== "string" || !id.trim()))) throw new ToolInputError("replay 要写会话 id 的列表，最多 3 个。");
+  if (replay !== undefined && (!Array.isArray(replay) || replay.length > 3 || replay.some(id => typeof id !== "string" || !id.trim()))) throw new ToolInputError(Array.isArray(replay) && replay.length > 3 ? `replay 最多 3 个会话 id，现在写了 ${replay.length} 个。` : "replay 要写成会话 id 的列表，每一项是非空字符串，最多 3 个。");
   return { name: editName(args), summary: requiredString(args, "summary"), ...(reason !== undefined ? { reason } : {}), ...(evidence ? { evidence } : {}), ...(replay !== undefined ? { replay: replay as string[] } : {}) };
 }
 
@@ -170,7 +170,7 @@ export function formatStart(result: StartEditResult, getText?: ContextTextGetter
   if (result.copied.length > 0) lines.push(`复制的文件：`, ...result.copied.map((file) => `  ${file}`));
   if (result.failure) lines.push("", "这个修改上次的失败：", ...formatFailures([result.failure]));
   lines.push("", `下一步：${result.nextStep}`);
-  return pluginEditText("start", { headline: lines[0]!, worktree: result.record.worktree, baseCommit: result.record.baseCommit, status: result.record.status, details: lines.slice(4, -2).length ? `\n${lines.slice(4, -2).join("\n")}` : "", nextStep: `${result.nextStep} 只改文本时在 context/ 下写文件，不需要复制插件；patch.yml 留空。` }, getText);
+  return pluginEditText("start", { headline: lines[0]!, worktree: result.record.worktree, baseCommit: result.record.baseCommit, status: result.record.status, details: lines.slice(4, -2).length ? `\n${lines.slice(4, -2).join("\n")}` : "", nextStep: `${result.nextStep} 只改文本（系统提示词、工具说明、Skill 等）时不用复制插件：在 bundles/<包名>/context/ 下写文件，写法见 actspace-docs 的 references/context.md。` }, getText);
 }
 
 /** `修改名：` is what the approval card matches against the result notice's `taskId`. */

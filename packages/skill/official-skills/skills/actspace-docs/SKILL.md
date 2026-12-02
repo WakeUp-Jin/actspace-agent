@@ -1,15 +1,16 @@
 ---
 name: actspace-docs
-description: "用户要求新增、修改、删除 ActSpace 的插件（包括停用或替换内置插件），或者问 Harness 自身怎么工作时使用：插件包怎么写、能 import 什么、改动什么时候生效、提交失败怎么排查、改坏了怎么恢复。加载它不等于获得修改授权。"
+description: "用户要求新增、修改、删除 ActSpace 的插件（包括停用或替换内置插件），或者要改发给模型的提示词、工具说明、Skill、规则，或者问 Harness 自身怎么工作时使用：插件包怎么写、上下文文件怎么写、能 import 什么、改动什么时候生效、提交失败怎么排查、改坏了怎么恢复。加载它不等于获得修改授权。"
 ---
 
 # ActSpace 文档
 
-ActSpace 的后端由插件组成。Agent 可以像开发者一样新增、修改、删除插件，也可以停用或替换任何一个内置插件。这个 skill 是插件编写的权威文档，内容和当前版本一致。
+ActSpace 的后端由插件组成。Agent 可以像开发者一样新增、修改、删除插件，也可以停用或替换任何一个内置插件。发给模型的文字（系统提示词、工具说明、Skill、规则等）不用写代码，在插件包里放上下文文件就能追加或覆盖。这个 skill 是插件编写和上下文修改的权威文档，内容和当前版本一致。
 
 ## 什么时候用
 
 - 用户要求新增、修改、删除插件，或者停用、替换某个内置插件。
+- 用户要求改模型看到的文字：系统提示词、工具说明、Skill、全局规则、压缩摘要等辅助提示词、对话里的固定文本。
 - 用户问 Harness 自身怎么工作：有哪些插件、谁依赖谁、某个行为是哪个插件做的。
 
 用户只是想要一个普通的文件、脚本或网页，不是要改 ActSpace 自己，就不用这个 skill。
@@ -26,7 +27,7 @@ ActSpace 的后端由插件组成。Agent 可以像开发者一样新增、修�
 
 | 工具 | 作用 | 审批 |
 |---|---|---|
-| `harness_inspect` | 查询现在运行成什么样：插件树、路径、进行中的修改、历史 | 不需要，只读 |
+| `harness_inspect` | 查询现在运行成什么样：插件树、路径、进行中的修改、历史，以及发给模型的文本条目和常驻用量（`query: "context"`） | 不需要，只读 |
 | `plugin_edit_start` | 开始一次修改，Host 建好 worktree 并返回路径 | 不需要 |
 | `plugin_edit_submit` | 提交修改：检查、审批、构建、生效、合并 | 用户批准一次 |
 | `plugin_edit_discard` | 放弃一次修改 | 不需要 |
@@ -47,6 +48,7 @@ ActSpace 的后端由插件组成。Agent 可以像开发者一样新增、修�
 |---|---|
 | 找仓库、文档、内置插件源码副本、类型声明 | `references/locate.md` |
 | 走一遍修改流程：开始 → 写代码 → 提交 → 读结果 → 修正 | `references/workflow.md` |
+| 改提示词、工具说明、Skill、规则；对文本追加或覆盖；包里带 Skill | `references/context.md` |
 | 写插件包：`package.json`、`patch.yml`、`manifest.json`、入口；能 import 什么 | `references/bundle.md` |
 | 写 `harness.yml` 和 `patch.yml`：insert、replace、disable、config | `references/composition.md` |
 | 选扩展点，决定状态放哪，清理函数怎么写 | `references/extension-points.md` |
@@ -55,7 +57,7 @@ ActSpace 的后端由插件组成。Agent 可以像开发者一样新增、修�
 | 修改、替换、停用内置插件 | `references/modify-builtin.md` |
 | 插件之间怎么往来：服务、普通数据、不用 `instanceof` | `references/decoupling.md` |
 | 提交失败、加载失败、改坏了 | `references/recovery.md` |
-| 提交成功后确认插件真的起来了 | `references/verification.md` |
+| 提交成功后确认插件真的起来了，或者确认文本改动生效了 | `references/verification.md` |
 | 查某个函数、类型的签名，来自哪个包 | `references/api/` |
 | 查某个内置插件做什么、提供和依赖哪些服务、谁依赖它 | `references/plugins/index.md` |
 | 从一个能用的插件包开始写 | `templates/tool-bundle/` |
@@ -64,7 +66,7 @@ ActSpace 的后端由插件组成。Agent 可以像开发者一样新增、修�
 
 - 一次修改审批一次，只有"批准"和"拒绝"。拒绝后修改还在 worktree 里，可以改了再提交。
 - 提交失败时 `main` 不变，旧插件继续运行。读 `failures`，改了再提交。
-- 提交结果的 `application` 和 `effective` 是依据，不看日志。`effective` 是 `idle` 时，这一轮里用不到新行为，结果会写回这个会话；告诉用户发下一条消息后再验证。
+- 提交结果的 `application` 和 `effective` 是依据，不看日志。`effective` 是 `idle` 时，这一轮里用不到新行为，结果会写回这个会话；告诉用户发下一条消息后再验证。只改上下文文件的修改固定是 `idle`。
 - 这一版不安装 npm 依赖，不安装别人的插件包，配置里不能放密钥。
 - 代码在应用进程里运行，没有隔离。写之前想清楚它能做什么。
 - 没有"不能改的插件"。某个插件改不了，说明它和别的模块缠在一起，告诉用户，不要说成限制。

@@ -10,17 +10,17 @@ export function contextTextDigest(text: string): string {
 /** Ordinary context files only; SKILL.md retains the existing Skill frontmatter format. */
 export function parseContextTextFile(source: string): ParsedContextTextFile {
   const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)([\s\S]*)$/.exec(source);
-  if (!match) throw new Error("Context file must start with frontmatter containing mode: append or replace");
+  if (!match) throw new Error("文件开头缺少头部。第一行写 ---，接着写 mode: append 或 mode: replace，再用一行 --- 结束头部。");
   // The failsafe schema preserves even all-digit (or leading-zero) SHA prefixes as strings.
   const document = parseDocument(match[1]!, { schema: "failsafe", uniqueKeys: true });
-  if (document.errors.length > 0) throw new Error(`Invalid context frontmatter: ${document.errors[0]!.message}`);
+  if (document.errors.length > 0) throw new Error(`文件开头的头部格式不对：${document.errors[0]!.message}`);
   const fields: unknown = document.toJS();
-  if (!fields || typeof fields !== "object" || Array.isArray(fields)) throw new Error("Context frontmatter must be a mapping");
+  if (!fields || typeof fields !== "object" || Array.isArray(fields)) throw new Error("文件开头的头部要写成「字段: 值」的形式，例如 mode: append。");
   const header = fields as Record<string, unknown>;
-  for (const key of Object.keys(header)) if (key !== "mode" && key !== "base") throw new Error(`Unknown context frontmatter field: ${key}`);
-  if (header.mode !== "append" && header.mode !== "replace") throw new Error("Context mode must be append or replace");
-  if (header.mode === "replace" && header.base === undefined) throw new Error("Context replace requires base (the default text digest)");
-  if (header.base !== undefined && (typeof header.base !== "string" || !/^[0-9a-f]{12}$/.test(header.base))) throw new Error("Context base must be 12 lowercase sha256 hex characters");
+  for (const key of Object.keys(header)) if (key !== "mode" && key !== "base") throw new Error(`头部里有不认识的字段 ${key}，只能写 mode 和 base。`);
+  if (header.mode !== "append" && header.mode !== "replace") throw new Error("mode 只能是 append 或 replace。");
+  if (header.mode === "replace" && header.base === undefined) throw new Error("mode: replace 必须带 base，值是被覆盖的默认文本的摘要。用 harness_inspect 的 context 查询（带 entry）取这个条目的 defaultDigest。");
+  if (header.base !== undefined && (typeof header.base !== "string" || !/^[0-9a-f]{12}$/.test(header.base))) throw new Error("base 必须是 12 位小写十六进制，是被覆盖的默认文本的摘要。");
   return { mode: header.mode, ...(header.base === undefined ? {} : { base: header.base as string }), text: match[2]! };
 }
 
@@ -51,13 +51,13 @@ function requireBundleName(bundle: string | undefined): string {
 
 /** Bundle-relative POSIX path, including context/. Skill assets are not text entries. */
 export function contextFilePathToEntryId(path: string, bundle?: string): string {
-  if (!safeSegments(path) || !path.startsWith("context/")) throw new Error(`Invalid context file path: ${path}`);
+  if (!safeSegments(path) || !path.startsWith("context/")) throw new Error(`上下文文件的路径不合法：${path}。路径要以 context/ 开头，不能有 .. 或反斜杠。`);
   const relative = path.slice("context/".length);
   if (relative === "system.md") return `system/bundle/${requireBundleName(bundle)}`;
-  if (relative.startsWith("system/bundle/")) throw new Error("Bundle system text must use context/system.md");
+  if (relative.startsWith("system/bundle/")) throw new Error("包自己的系统提示词只能写在 context/system.md。");
   const skill = /^skills\/([^/]+)\/SKILL\.md$/.exec(relative);
   const id = skill ? `skills/${skill[1]}` : relative.endsWith(".md") ? relative.slice(0, -3) : "";
-  if (!isContextTextId(id) || (!skill && id.startsWith("skills/"))) throw new Error(`Invalid context entry path: ${path}`);
+  if (!isContextTextId(id) || (!skill && id.startsWith("skills/"))) throw new Error(`路径 ${path} 对不上任何文本条目。条目路径的写法：system/…、tool/<工具名>/description.md、tool/<工具名>/params/<参数名>.md、prompt/…、message/…，Skill 是 skills/<id>/SKILL.md。`);
   return id;
 }
 

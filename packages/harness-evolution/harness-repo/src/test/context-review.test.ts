@@ -66,7 +66,7 @@ describe("context submit validation", () => {
     const next = fakeTexts({ used: 8001 });
     texts.preview = vi.fn(() => next);
     const result = await check("context/tool/read_file/description.md", append("x"), { texts });
-    expect(result.failures[0]).toMatchObject({ message: expect.stringContaining("已用 0，上限 8000，这次要加 8001"), nextStep: expect.stringContaining("Skill") });
+    expect(result.failures[0]).toMatchObject({ message: expect.stringContaining("现在已用 0 字符，上限 8000 字符，这次要增加 8001 字符"), nextStep: expect.stringContaining("Skill") });
     expect(result.failures[0]?.nextStep).toContain("改短");
   });
   it("rejects malformed Skills", async () => {

@@ -47,24 +47,26 @@ export async function checkContextFiles(input: {
       const involved = touched.has(name);
       const skillAsset = /^context\/skills\/([^/]+)\/(.+)$/.exec(path);
       if (skillAsset && skillAsset[2] !== "SKILL.md") {
-        if (involved && !bundle.files.includes(`context/skills/${skillAsset[1]}/SKILL.md`)) fail(file, "Skill 目录缺少 SKILL.md。", "在同目录添加带 name、description 的 SKILL.md。");
+        if (involved && !bundle.files.includes(`context/skills/${skillAsset[1]}/SKILL.md`)) fail(file, `这个文件在 Skill 目录 context/skills/${skillAsset[1]}/ 里，但这个目录没有 SKILL.md。`, `在 context/skills/${skillAsset[1]}/ 下添加 SKILL.md，开头写 name（和目录名相同）和 description。`);
         continue;
       }
       let target: ContextTextEntryDetail | undefined;
       try {
         const entryId = contextFilePathToEntryId(path, name);
-        if (/^system\/host\/(workspace-instructions|project-instructions)(\/|$)/.test(entryId)) throw new Error("项目规则不在上下文修改范围内；请在项目仓库中修改。");
+        if (/^system\/host\/(workspace-instructions|project-instructions)(\/|$)/.test(entryId)) throw new Explained(`这个文件指向项目里的规则（${entryId}）。项目规则属于项目，不在上下文文件的范围内。`, "要改项目规则，在项目仓库里改它的文件。上下文文件只能改内置文本、全局规则（system/host/user-instructions、system/host/shared-user-instructions）和 Skill。");
         target = texts.entry(entryId);
         const sourceText = await source.read(file);
         if (skillAsset) {
           const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(sourceText);
           const doc = match ? parseDocument(match[1]!, { schema: "failsafe", uniqueKeys: true }) : undefined;
-          const header = doc?.toJS() as Record<string, unknown> | undefined;
-          if (!header || doc!.errors.length > 0 || header.name !== skillAsset[1] || typeof header.description !== "string" || !header.description.trim()) throw new Error("Skill 格式错误：SKILL.md 需要 frontmatter，name 与目录 id 相同，description 不能为空。");
-          const base = header.base;
-          if (base !== undefined && (typeof base !== "string" || !/^[a-f0-9]{12}$/.test(base))) throw new Error("Skill base 必须是默认 SKILL.md 全文摘要（12 位小写十六进制）。");
-          if (involved && target && (!base || (changed.has(file) && base !== target.defaultDigest))) fail(file, defaultProblem(target), "复制原 Skill 整个目录，阅读默认 SKILL.md 后填写当前摘要 base。");
-          skills.push({ entryId, path, text: sourceText, description: header.description, ...(typeof base === "string" ? { base } : {}) });
+          const header = doc && doc.errors.length === 0 ? doc.toJS() as Record<string, unknown> : undefined;
+          const problems = !header ? ["开头没有用 --- 包起来的头部，或者头部的 YAML 写得不对"]
+            : [...(header.name !== skillAsset[1] ? [`name 是 ${JSON.stringify(header.name ?? null)}，要和目录名 ${skillAsset[1]} 相同`] : []), ...(typeof header.description !== "string" || !header.description.trim() ? ["description 缺失或者是空的"] : [])];
+          if (problems.length) throw new Explained(`SKILL.md 的开头格式不对：${problems.join("；")}。`, "改好 SKILL.md 开头的头部：name 和目录名相同，description 写一句话说明什么时候用这个 Skill。");
+          const base = header!.base;
+          if (base !== undefined && (typeof base !== "string" || !/^[a-f0-9]{12}$/.test(base))) throw new Explained(`Skill 的 base 是 ${JSON.stringify(base)}，不是 12 位小写十六进制。`, `base 填原 SKILL.md 整个文件的摘要：用 harness_inspect 的 context 查询，entry 填 ${entryId}，抄 defaultDigest。`);
+          if (involved && target && (!base || (changed.has(file) && base !== target.defaultDigest))) fail(file, defaultProblem(target, typeof base === "string" ? base : undefined), `复制原 Skill 的整个目录进这个包，读一遍上面的默认 SKILL.md，改完后把 SKILL.md 开头的 base 改成 ${target.defaultDigest}。`);
+          skills.push({ entryId, path, text: sourceText, description: header!.description as string, ...(typeof base === "string" ? { base } : {}) });
           continue;
         }
         const parsed = parseContextTextFile(sourceText);
@@ -72,24 +74,27 @@ export async function checkContextFiles(input: {
         const tool = /^tool\/([^/]+)\//.exec(entryId)?.[1];
         const newTool = tool !== undefined && newTools.has(tool) && !texts.entry(`tool/${tool}/description`);
         if (involved) {
-          if (ownSystem && parsed.mode !== "append") fail(file, "context/system.md 只能 append。", "要改现有系统提示段，请覆盖对应的 system/<段 id>.md。");
+          if (ownSystem && parsed.mode !== "append") fail(file, `context/system.md 只能 append，这个文件写的是 ${parsed.mode}。`, "要改现有的系统提示段，覆盖那一段：写 context/system/<段 id>.md，例如 context/system/core/safety.md。");
           if (!target && !ownSystem && !newTool) {
             const ids = texts.list().map(entry => entry.id);
             const near = nearbyIds(ids, entryId);
-            fail(file, tool && !texts.entry(`tool/${tool}/description`) ? `目标工具 ${tool} 没有启用。` : `文本条目 ${entryId} 不存在。`, `项目规则和项目 Skill 不在修改范围内。${tool ? "先启用目标工具；" : ""}检查路径，名字相近的 id：${near.join("、") || "无"}。`);
+            const toolOff = tool !== undefined && !texts.entry(`tool/${tool}/description`);
+            fail(file, toolOff ? `目标工具 ${tool} 没有启用，现在拿不到它的说明。` : `文本条目 ${entryId} 不存在。`, `${toolOff ? "先启用目标工具；" : ""}检查路径是不是写错了，名字相近的 id：${near.join("、") || "无"}。可以用 harness_inspect 的 context 查询确认现有的 id。${entryId.startsWith("skills/") ? "项目里的 Skill 不在范围内，这里只能改全局和官方的 Skill。" : ""}`);
           }
-          if (newTool && parsed.mode !== "append") fail(file, "这次新写的工具只能追加文本，不能覆盖。", "新工具的默认说明请直接改插件代码；参数和变量在生效时检查。");
-          if (target && parsed.mode === "replace" && changed.has(file) && parsed.base !== target.defaultDigest) fail(file, defaultProblem(target), "读默认文本，更新覆盖内容，并把 base 改成当前摘要。");
-          if (target?.owner.kind === "user-file" && !target.owner.exists && parsed.mode === "replace") fail(file, "全局规则文件不存在，不能覆盖。", "改用 mode: append。");
-          if (tool && !parsed.text.trim()) fail(file, "工具说明和参数说明不能为空。", "写入说明文字；只有系统提示段可以覆盖成空。");
+          if (newTool && parsed.mode !== "append") fail(file, `${tool} 是这次修改里新写的工具，它的说明只能追加，这个文件写的是 replace。`, "要改新工具的说明，直接改它的插件代码。参数说明和变量等它生效时再检查。");
+          if (target && parsed.mode === "replace" && changed.has(file) && parsed.base !== target.defaultDigest) fail(file, defaultProblem(target, parsed.base), `读一遍上面的默认文本，按需要更新覆盖的内容，再把 base 改成 ${target.defaultDigest}。`);
+          if (target?.owner.kind === "user-file" && !target.owner.exists && parsed.mode === "replace") fail(file, `全局规则文件 ${target.owner.path} 不存在，没有内容可以覆盖。`, "改成 mode: append，追加的内容会作为这份规则的内容。");
+          if (tool && !parsed.text.trim()) fail(file, "工具说明和参数说明不能为空，这个文件的正文是空的。", "写入说明文字。只有系统提示段可以覆盖成空。");
           if (target) {
             const variables = checkContextTemplateVariables(parsed.text, target.variables);
-            if (variables.unknown.length) fail(file, `使用了未声明的变量：${variables.unknown.join("、")}。`, `可用变量：${target.variables.join("、") || "无"}。删除或改正变量名。`);
+            if (variables.unknown.length) fail(file, `用了这个条目没有声明的变量：${variables.unknown.join("、")}。`, `这个条目可用的变量：${target.variables.join("、") || "无"}。删掉或者改正变量名；变量写成 {{名字}}。`);
           }
         }
         files.push({ entryId, path, ...parsed });
       } catch (error) {
-        if (involved) fail(file, `${error instanceof Error ? error.message : String(error)}${target && /base/.test(String(error)) ? `\n${defaultProblem(target)}` : ""}`, `检查文件路径与格式；普通文本以 frontmatter 开头，mode 只能 append 或 replace，覆盖还需当前 base。项目内容请在项目仓库修改。名字相近的 id：${nearbyIds(texts.list().map(entry => entry.id), path.replace(/^context\//, "").replace(/\.md$/, "")).join("、") || "无"}。`);
+        if (!involved) continue;
+        if (error instanceof Explained) { fail(file, error.message, error.nextStep); continue; }
+        fail(file, `${error instanceof Error ? error.message : String(error)}${target && /base/.test(String(error)) ? `\n${defaultProblem(target)}` : ""}`, `检查文件路径和开头的格式：文件开头是用 --- 包起来的头部，mode 写 append 或 replace，覆盖还要写 base。名字相近的 id：${nearbyIds(texts.list().map(entry => entry.id), path.replace(/^context\//, "").replace(/\.md$/, "")).join("、") || "无"}。`);
       }
     }
     if (files.length || skills.length) bundles.push({ ...candidate, files, skills });
@@ -107,16 +112,20 @@ export async function checkContextFiles(input: {
     const name = involved?.bundle ?? (warning.bundle && touched.has(warning.bundle) ? warning.bundle : undefined);
     if (!name || conflicts.has(warning.entryId ?? warning.message)) continue;
     conflicts.add(warning.entryId ?? warning.message);
-    fail(`bundles/${name}/${involved?.path ?? warning.path ?? "context/"}`, warning.message, `条目已被启用的包覆盖：${replacements.map(item => item.bundle).join("、") || warning.bundle || "见提醒"}。修改已有覆盖或先停用冲突包。`);
+    fail(`bundles/${name}/${involved?.path ?? warning.path ?? "context/"}`, warning.message, `改已经覆盖它的包里的文件（${replacements.map(item => item.bundle).join("、") || warning.bundle || "见上面的提醒"}），或者把这个文件改成追加（mode: append）。要换成这个包的覆盖，先停用那个包。`);
   }
   if ((touched.size || changed.has("harness.yml")) && view.snapshot().resident.used > view.snapshot().resident.limit) {
     const resident = view.snapshot().resident;
-    fail("harness.yml", `常驻文本超过上限：已用 ${snapshot.resident.used}，上限 ${resident.limit}，这次要加 ${resident.used - snapshot.resident.used}。`, "把仅部分任务需要的内容改写成 Skill，或者把已有常驻文本改短。");
+    fail("harness.yml", `常驻文本超过上限：现在已用 ${snapshot.resident.used} 字符，上限 ${resident.limit} 字符，这次要增加 ${resident.used - snapshot.resident.used} 字符。`, "有两个办法：把只在某些任务里有用的内容改写成 Skill（Skill 正文不占常驻长度）；或者把已有的常驻文本改短、删掉。");
   }
   return { bundles, view, failures, warnings: view.snapshot().warnings };
 }
 
-function defaultProblem(target: ContextTextEntryDetail): string { return `覆盖 base 与当前默认文本不符。当前摘要：${target.defaultDigest}。默认文本：\n${target.defaultText}`; }
+function defaultProblem(target: ContextTextEntryDetail, base?: string): string {
+  return `${base === undefined ? "覆盖没有写 base" : `覆盖的 base 是 ${base}`}，现在的默认文本的摘要是 ${target.defaultDigest}，两者对不上。现在的默认文本是：\n${target.defaultText}`;
+}
+/** A check failure whose next step is specific to the problem. */
+class Explained extends Error { constructor(message: string, readonly nextStep: string) { super(message); } }
 function nearbyIds(ids: string[], id: string): string[] { return ids.sort((a, b) => similarity(b, id) - similarity(a, id)).slice(0, 5); }
 function similarity(a: string, b: string): number { let n = 0; while (n < a.length && a[n] === b[n]) n++; return n; }
 

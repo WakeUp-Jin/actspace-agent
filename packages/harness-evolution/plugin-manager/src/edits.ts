@@ -168,7 +168,7 @@ export class PluginEdits {
    */
   async inspect(input: InspectInput = {}): Promise<InspectResult> {
     if (input.plugin !== undefined && input.query !== "plugins") throw new EditInputError("plugin 只能和 query: \"plugins\" 一起用。");
-    if (input.entry !== undefined && input.query !== "context") throw new EditInputError("entry 只能和 query: context 一起用。");
+    if (input.entry !== undefined && input.query !== "context") throw new EditInputError(`entry 只能和 query: "context" 一起用，现在 query 是 ${input.query ?? "没填"}。`);
     const { dataRoot } = this.options;
     const paths = harnessPaths(dataRoot);
     const appVersion = this.options.inspection?.appVersion ?? "unknown";
@@ -182,7 +182,7 @@ export class PluginEdits {
           bundles: { enabled: repo.value?.bundles.size ?? 0, disabled: repo.value?.disabledBundles.length ?? 0 },
           edits: edits.map((record) => ({ name: record.name, purpose: record.purpose, status: editStatusText(record.status) })),
           ...(this.options.contextTexts ? { context: { modified: this.options.contextTexts().list().filter(entry => entry.appendedBy.length || entry.replacedBy).length, resident: this.options.contextTexts().snapshot().resident } } : {}),
-          docs, next: "查询项：entries（运行中的完整条目表）、plugins（插件树，可带 plugin 看单个插件）、runtime（路径、提交、这次启动）、edits（进行中的修改）、history（最近的提交）、context（文本登记表与常驻用量）。",
+          docs, next: "查询项：entries（运行中的完整条目表）、plugins（插件树，可带 plugin 看单个插件）、runtime（路径、提交、这次启动）、edits（进行中的修改）、history（最近的提交）、context（文本登记表：每个文本条目的默认文本、追加和覆盖，加常驻用量；可带 entry）。",
         };
       }
       case "plugins": {

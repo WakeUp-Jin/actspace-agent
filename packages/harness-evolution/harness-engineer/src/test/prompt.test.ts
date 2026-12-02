@@ -38,9 +38,19 @@ describe("harness engineer prompt", () => {
     expect(prompt.isAttached("engineer")).toBe(false);
   });
 
-  it("states the engineer's job, the three outputs, and what to do with worse or expired edits", () => {
-    for (const phrase of ["改进当前的 Harness", "修改一个插件，新写一个插件，停用一个插件", "reason", "evidence", "sessionId", "被用户拒绝过的", "子 Agent", "评估变差", "plugin_edit_discard", "已过期", "不出评估题"]) {
+  it("states the engineer's job, the four kinds of output, and what to do with worse or expired edits", () => {
+    for (const phrase of ["改进当前的 Harness", "上下文改动", "工具插件", "辅助插件", "停用一个插件", "reason", "evidence", "sessionId", "被用户拒绝过的", "子 Agent", "评估变差", "plugin_edit_discard", "已过期", "不出评估题"]) {
       expect(HARNESS_ENGINEER_PROMPT).toContain(phrase);
     }
+  });
+
+  it("tells the engineer how to choose and write a context change, using names the code accepts", () => {
+    for (const phrase of [
+      "能用上下文改动解决的，不写代码", "常驻文本", "8000", "tool/read_file/description",
+      "`harness_inspect`", "`context`", "`entry`", "`mode: append`", "`mode: replace`", "`base`", "基于旧版默认文本",
+      "`replay`", "`model`", "references/context.md", "message/plugin-edit/submit", "「修改名：」",
+    ]) expect(HARNESS_ENGINEER_PROMPT).toContain(phrase);
+    // The prompt is a text entry without variables: a literal {{name}} would count as an undeclared variable in an override.
+    expect(HARNESS_ENGINEER_PROMPT).not.toMatch(/\{\{[^{}\s]+\}\}/);
   });
 });
