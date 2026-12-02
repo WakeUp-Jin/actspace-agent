@@ -1,0 +1,840 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Harness V3 上下文自进化 Demo</title>
+<style>
+:root {
+  --font-ui: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Segoe UI", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "SFMono-Regular", "Cascadia Code", "JetBrains Mono", Menlo, monospace;
+  /* 照 apps/desktop/src/renderer/styles/tokens.css 的 --act-color-*（浅色） */
+  --page: #ebebe8;
+  --bg: #f7f7f5; --surface: #ffffff; --surf2: #f1f1ef; --selected: #e4e4e1; --hover: #eaeae7;
+  --line: #deded9; --line2: #8c8c85; --track: #e9e9e5; --toggle-off: #d3d3ce;
+  --text: #20201e; --muted: #676762; --faint: #72726b; --subtle: #85857e;
+  --action: #20201e; --action-hover: #343430; --on-action: #ffffff;
+  --ok: #087a4b; --ok-soft: #e5f2ea;
+  --info: #3978b8; --info-soft: #e8f1f9; --on-info: #315f8e;
+  --warn: #91600e; --warn-soft: #f7eedb; --on-warn: #7a500a;
+  --danger: #c74747; --danger-soft: #f8e9e9; --on-danger: #a93a3a; --on-danger-solid: #ffffff;
+  --add-bg: rgba(44, 168, 105, 0.12); --add: #08784f; --del-bg: rgba(225, 70, 86, 0.12); --del: #a43342;
+  --knob: 0 1px 2px rgba(0, 0, 0, 0.22);
+  --focus: #4d4d48;
+  --k-system: #7d858b; --k-tools: #7a68ad; --k-rules: #087a4b; --k-skills: #91600e; --k-sum: #a84f7a; --k-conv: #b96831;
+}
+:root[data-theme="dark"] {
+  --page: #11120f;
+  --bg: #181916; --surface: #242522; --surf2: #292a26; --selected: #30312d; --hover: #2a2b27;
+  --line: #353630; --line2: #787870; --track: #3a3b35; --toggle-off: #4a4b45;
+  --text: #f1f1ed; --muted: #b5b5ae; --faint: #96968f; --subtle: #787870;
+  --action: #f1f1ed; --action-hover: #dbdbd5; --on-action: #181916;
+  --ok: #36c783; --ok-soft: #193a2b;
+  --info: #6ca6da; --info-soft: #1e3345; --on-info: #a9cbe7;
+  --warn: #d2a14d; --warn-soft: #3e321c; --on-warn: #e2ba6b;
+  --danger: #e06b6b; --danger-soft: #452525; --on-danger: #f08a8a; --on-danger-solid: #181916;
+  --add-bg: rgba(53, 193, 135, 0.14); --add: #5fd49b; --del-bg: rgba(239, 109, 109, 0.16); --del: #f08a8a;
+  --knob: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --focus: #c8c8c0;
+  --k-system: #a2aaa9; --k-tools: #aa96d7; --k-rules: #55d99a; --k-skills: #e2ba6b; --k-sum: #dc8db4; --k-conv: #dfa06a;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--page); color: var(--text); font: 13px/1.5 var(--font-ui); -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
+button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.mono { font-family: var(--font-mono); }
+.num { font-variant-numeric: tabular-nums; }
+.faint { color: var(--faint); }
+mark.hl { background: var(--add-bg); color: var(--add); border-radius: 3px; padding: 0 2px; }
+
+/* ───────── demo 自己的控制条和说明（不属于应用） ───────── */
+.top { position: sticky; top: 0; z-index: 40; display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; padding: 9px 20px; background: var(--surface); border-bottom: 1px solid var(--line); }
+.top h1 { margin: 0; font-size: 13px; font-weight: 600; }
+.top nav { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.top nav a { color: var(--faint); font-size: 12px; text-decoration: none; }
+.top nav a:hover { color: var(--text); }
+.xg { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 2px; border-radius: 8px; background: var(--surf2); border: 1px solid var(--line); }
+.seg button { height: 22px; padding: 0 10px; border-radius: 6px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.seg button[aria-pressed="true"] { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+:root[data-theme="dark"] .seg button[aria-pressed="true"] { background: var(--selected); }
+.intro { max-width: 860px; margin: 18px auto 0; padding: 0 20px; color: var(--faint); font-size: 12px; line-height: 1.8; }
+.intro b { color: var(--text); font-weight: 600; }
+main { max-width: 860px; margin: 0 auto; padding: 0 20px 96px; }
+.demo { margin-top: 44px; scroll-margin-top: 56px; }
+.sh h2 { margin: 0; font-size: 15px; font-weight: 600; }
+.sh .no { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--text); color: var(--bg); font-size: 11px; margin-right: 8px; vertical-align: 1px; }
+.shrow { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; margin-top: 8px; }
+.stance { margin: 6px 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.6; }
+.stage { margin-top: 12px; }
+.frame { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 20px; margin: 0 auto; }
+.frame.narrow { max-width: 480px; padding: 16px; }
+.frame + .frame { margin-top: 12px; }
+.cap { margin: 0 0 12px; font-size: 11px; color: var(--faint); }
+.col { max-width: 700px; margin: 0 auto; }
+#toast { position: fixed; left: 50%; bottom: 24px; z-index: 60; transform: translateX(-50%); padding: 7px 14px; border-radius: 999px; background: var(--action); color: var(--on-action); font-size: 12px; opacity: 0; pointer-events: none; transition: opacity .15s; }
+#toast.on { opacity: 1; }
+
+/* ───────── 按钮、小件（照 ui/Button、SettingsPrimitives） ───────── */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid transparent; border-radius: 999px; background: transparent; color: var(--muted); font-size: 13px; font-weight: 500; white-space: nowrap; transition: background-color .12s, border-color .12s, color .12s, transform .12s; }
+.btn:hover { background: var(--hover); color: var(--text); }
+.btn:active { transform: scale(.97); }
+.btn.xs { height: 26px; padding: 0 9px; font-size: 12px; }
+.btn.sec { border-color: var(--line); background: var(--surface); color: var(--text); }
+.btn.sec:hover { border-color: var(--line2); background: var(--surf2); }
+.btn.pri { background: var(--action); color: var(--on-action); }
+.btn.pri:hover { background: var(--action-hover); }
+.btn.dng { background: var(--danger); color: var(--on-danger-solid); }
+.icon-btn { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; color: var(--faint); }
+.icon-btn:hover { background: var(--hover); color: var(--text); }
+.icon-btn svg { width: 16px; height: 16px; }
+.link { padding: 0; color: var(--muted); font-size: 12px; text-decoration: underline; text-decoration-color: var(--line2); text-underline-offset: 4px; border-radius: 4px; }
+.link:hover { color: var(--text); }
+.link.sm { font-size: 13px; }
+.chev { width: 12px; height: 12px; flex: none; color: var(--faint); transition: transform .15s; }
+[aria-expanded="true"] > .chev { transform: rotate(90deg); }
+.chip { display: inline-block; flex: none; white-space: nowrap; border-radius: 999px; padding: 1px 8px; font-size: 11px; line-height: 16px; }
+.chip.n { background: var(--surf2); color: var(--subtle); }
+.chip.rep { background: var(--info-soft); color: var(--on-info); }
+.chip.w { background: var(--warn-soft); color: var(--on-warn); }
+.toggle { position: relative; flex: none; width: 32px; height: 18px; border-radius: 999px; background: var(--toggle-off); }
+.toggle.on { background: var(--ok); }
+.toggle::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: var(--knob); transition: transform .15s; }
+.toggle.on::after { transform: translateX(14px); }
+.ico { width: 13px; height: 13px; flex: none; }
+.vd { font-weight: 500; }
+.vd.ok { color: var(--ok); } .vd.plain { color: var(--muted); } .vd.danger { color: var(--danger); }
+.ok { color: var(--ok); }
+
+/* ───────── 自进化页（照 harness-evolution/*） ───────── */
+.phead { display: flex; align-items: center; gap: 12px; }
+.phead h1 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -0.01em; }
+.phead .right { position: relative; margin-left: auto; display: flex; gap: 4px; align-items: center; }
+.psub { margin-top: 6px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--faint); }
+.runcard { margin-top: 24px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+.rc-main { display: flex; align-items: center; gap: 12px; padding: 14px 16px; }
+.rc-main .tx { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; font-size: 14px; }
+.rc-main .nm { font-weight: 500; flex: none; }
+.rc-main .st { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.rc-row { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-top: 1px solid color-mix(in srgb, var(--line) 60%, transparent); font-size: 12px; color: var(--muted); }
+.rc-row .lab { flex: none; color: var(--faint); }
+.rc-row .ml { margin-left: auto; flex: none; }
+.rem { display: flex; align-items: flex-start; gap: 6px; color: var(--on-warn); font-size: 12px; }
+.rem svg { margin-top: 2px; }
+.rem .tx2 { min-width: 0; overflow-wrap: anywhere; }
+.rem .by { color: var(--faint); }
+.meter { flex: 1; min-width: 40px; height: 6px; border-radius: 999px; background: var(--selected); overflow: hidden; }
+.meter i { display: block; height: 100%; border-radius: 999px; background: var(--text); }
+.meter.hot i { background: var(--warn); }
+.glabel { margin: 28px 4px 8px; font-size: 12px; font-weight: 500; color: var(--faint); }
+.group { overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.group > * + * { border-top: 1px solid color-mix(in srgb, var(--line) 60%, transparent); }
+.group.pend { margin-top: 28px; }
+.glabel + .group { margin-top: 0; }
+.item { padding: 14px 16px; }
+.item.open { background: color-mix(in srgb, var(--surf2) 50%, var(--surface)); }
+.item .top2 { display: flex; align-items: flex-start; gap: 12px; }
+.item .main { flex: 1; min-width: 0; }
+.item .acts { flex: none; display: flex; gap: 4px; padding-top: 1px; }
+.trow { display: flex; align-items: flex-start; gap: 10px; }
+.title { flex: 1; min-width: 0; font-size: 15px; font-weight: 500; line-height: 1.45; }
+.kt { flex: none; padding-top: 3px; font-size: 12px; color: var(--faint); white-space: nowrap; }
+.why { margin-top: 2px; color: var(--muted); line-height: 1.5; }
+.pills { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; }
+.pill { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 999px; background: var(--surf2); color: var(--muted); font-size: 12px; white-space: nowrap; }
+.hday { margin: 28px 4px 8px; font-size: 12px; font-weight: 500; color: var(--faint); }
+.hday:first-of-type { margin-top: 0; }
+.hrow { display: flex; align-items: center; gap: 12px; padding: 12px 16px; }
+.hrow .tx { flex: 1; min-width: 0; }
+.hrow .src { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin-top: 1px; font-size: 12px; color: var(--faint); }
+.hrow .res { flex: none; font-size: 12px; color: var(--faint); }
+.hrow .pill { height: 18px; padding: 0 7px; font-size: 11px; }
+.hrow .kt { padding-top: 0; }
+.detail { margin-top: 14px; }
+.tabs { display: flex; flex-wrap: wrap; gap: 2px; padding: 2px; border-radius: 8px; background: var(--surf2); width: fit-content; max-width: 100%; }
+.tabs button { height: 24px; padding: 0 10px; border-radius: 6px; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.tabs button[aria-selected="true"] { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+:root[data-theme="dark"] .tabs button[aria-selected="true"] { background: var(--selected); }
+.pane { padding-top: 14px; font-size: 13px; line-height: 1.5; }
+.basis { margin: 0; padding: 0 0 0 16px; color: var(--muted); display: flex; flex-direction: column; gap: 4px; }
+.basis li::marker { color: var(--faint); }
+.kv { display: grid; grid-template-columns: 56px 1fr; gap: 4px 12px; color: var(--muted); }
+.kv > :nth-child(odd) { color: var(--faint); }
+.bars { display: grid; grid-template-columns: 64px 1fr 56px; gap: 8px 12px; align-items: center; max-width: 440px; }
+.bars .l { font-size: 12px; color: var(--faint); }
+.bars .v { text-align: right; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.bars .meter.cand i { background: var(--text); }
+.bars .meter i { background: var(--line2); }
+.bars .meter.cand i { background: var(--text); }
+.subh { margin-top: 18px; padding-top: 14px; border-top: 1px solid color-mix(in srgb, var(--line) 60%, transparent); color: var(--text); }
+.subh .faint { font-size: 12px; }
+.pf { margin: 8px 0 0; font-size: 12px; color: var(--faint); }
+
+/* 上下文改动一组 / 文本条目行 */
+.ctxg { margin-top: 12px; }
+.ctxh { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; margin-bottom: 4px; color: var(--muted); }
+.ctxh .r { font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.ehead { display: flex; align-items: center; gap: 6px; width: calc(100% + 12px); margin: 0 -6px; padding: 4px 6px; border-radius: 4px; font-size: 12px; min-width: 0; }
+.ehead:hover { background: var(--hover); }
+.ehead .eid { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-family: var(--font-mono); color: var(--text); }
+.ehead .ed { flex: none; width: 76px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ehead .ed small { font-size: 11px; color: var(--faint); margin-left: 2px; }
+.ebody { margin: 4px 0 8px 18px; }
+.diff { overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-family: var(--font-mono); font-size: 12px; line-height: 18px; }
+.diff .l { padding: 0 10px; white-space: pre-wrap; overflow-wrap: anywhere; min-height: 18px; }
+.diff .l.a { background: var(--add-bg); color: var(--add); }
+.diff .l.d { background: var(--del-bg); color: var(--del); }
+.diff .l.h { color: var(--faint); background: var(--surf2); }
+.dnote { padding: 3px 10px; border-top: 1px solid var(--line); font-family: var(--font-ui); font-size: 11.5px; color: var(--faint); }
+.sbs { display: grid; grid-template-columns: 1fr 1fr; overflow: hidden; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-family: var(--font-mono); font-size: 12px; line-height: 18px; }
+.sbs .hd { padding: 3px 10px; font-family: var(--font-ui); font-size: 11px; color: var(--faint); background: var(--surf2); border-bottom: 1px solid var(--line); }
+.sbs .hd + .hd { border-left: 1px solid var(--line); }
+.sbs .c { padding: 0 10px; white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
+.sbs .c + .c, .sbs .c.r { border-left: 1px solid var(--line); }
+.sbs .c.a { background: var(--add-bg); color: var(--add); }
+.sbs .c.d { background: var(--del-bg); color: var(--del); }
+.sbs .c.e { background: var(--surf2); }
+.sbs .nt { grid-column: 1 / -1; padding: 3px 10px; border-top: 1px solid var(--line); font-family: var(--font-ui); font-size: 11.5px; color: var(--faint); }
+.finh { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.finh .tabs button { height: 22px; font-size: 11.5px; }
+.empty-t { padding: 8px 10px; font-size: 12px; color: var(--faint); }
+
+/* 回放 */
+.rp { padding: 10px 0; }
+.rp + .rp { border-top: 1px solid color-mix(in srgb, var(--line) 60%, transparent); }
+.rp .h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.rp .why2 { margin: 2px 0 0; color: var(--muted); }
+.lk { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.rp .lk { margin-top: 6px; }
+.rph { display: flex; align-items: center; gap: 6px; width: 100%; padding: 8px 0; min-width: 0; }
+.rph .nm { font-weight: 500; }
+.rph .m { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--faint); }
+.traj { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 2px 0 8px 18px; }
+.traj > div { min-width: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); padding: 6px 10px 8px; }
+.traj h4 { margin: 0 0 4px; font-size: 11px; font-weight: 500; color: var(--faint); }
+.traj ol { margin: 0; padding: 0; list-style: none; font-family: var(--font-mono); font-size: 11.5px; line-height: 18px; }
+.traj li { overflow-wrap: anywhere; }
+.traj li.dif { color: var(--add); }
+.traj li.cut { color: var(--on-warn); }
+@media (max-width: 560px) { .traj { grid-template-columns: 1fr; } }
+
+/* ───────── 审批卡（照 PluginEditApproval、plugin-edit-approval-demo） ───────── */
+.chatcol { max-width: 800px; margin: 0 auto; }
+.ctx { padding: 0 2px 8px; color: var(--subtle); font-size: 13px; }
+.ctx div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card { overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: 0 1px 2px rgba(20,20,18,.05); }
+:root[data-theme="dark"] .card { box-shadow: none; }
+.line { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; padding: 6px 8px 6px 12px; min-height: 42px; }
+.line .txt { flex: 1 1 260px; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; font-size: 13.5px; }
+.line .verb { flex: none; color: var(--muted); }
+.line .name { flex: none; font-weight: 600; }
+.line .sep { flex: none; color: var(--subtle); }
+.line .what { flex: 1 1 48px; min-width: 48px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.line .what .mono { font-size: 12px; color: var(--text); }
+.line .cnt { flex: none; font-family: var(--font-mono); font-size: 12px; }
+.line .kf { flex: none; display: flex; gap: 6px; white-space: nowrap; color: var(--on-warn); }
+.line .acts2 { margin-left: auto; display: flex; align-items: center; gap: 4px; flex: none; }
+.cnt .p { color: var(--add); font-weight: 600; } .cnt .m { color: var(--danger); font-weight: 600; margin-left: 2px; }
+.more { border-top: 1px solid var(--line); padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; }
+.more .purpose { margin: 0; color: var(--muted); font-size: 13px; }
+.more .kv2 { display: flex; flex-direction: column; gap: 1px; font-size: 12.5px; }
+.more .kv2 div { display: flex; gap: 10px; }
+.more .kv2 span:first-child { width: 56px; flex: none; color: var(--faint); }
+.reasonbox { padding: 0 12px 10px; }
+.reasonbox input { width: 100%; height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; outline: none; }
+.reasonbox input:focus { border-color: var(--line2); }
+.done { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 4px 2px; font-size: 13.5px; color: var(--muted); }
+.done .name { font-weight: 600; color: var(--text); }
+.done .wait { color: var(--on-warn); }
+
+/* ───────── 设置页：自写插件包（照 PluginBundlesGroup） ───────── */
+.setcol { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 8px; }
+.sechead { display: flex; align-items: baseline; gap: 10px; padding: 0 4px; }
+.sechead h2 { margin: 0; font-size: 14px; font-weight: 600; }
+.sgroup { overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.sgroup > * + * { border-top: 1px solid var(--line); }
+.brow { display: flex; align-items: center; gap: 14px; padding: 12px 14px; }
+.brow .bm { flex: 1; min-width: 0; }
+.brow .bn { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; }
+.brow .bn.btn2 { width: 100%; }
+.bmeta { margin-top: 1px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 12px; color: var(--faint); }
+.bmeta .chip.t { background: var(--surf2); color: var(--subtle); font-family: var(--font-mono); font-size: 11px; }
+.brow .bs { flex: none; font-size: 11px; white-space: nowrap; }
+.brow .bs.on { color: var(--ok); }
+.bwarn { margin: 2px 0 0; font-size: 12px; color: var(--on-warn); }
+.ents { margin: 6px 0 2px; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--muted); }
+.ents li { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ents .eid2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); }
+.brow .note { margin: 1px 0 0; font-size: 12px; color: var(--faint); }
+
+/* ───────── 右侧面板：上下文（照 context-panel-polish-demo、ContextEntryList） ───────── */
+.panelwrap { display: flex; justify-content: center; }
+.panel { width: 420px; max-width: 100%; background: var(--surface); border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
+.ptabs { display: flex; gap: 2px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.ptab { padding: 3px 9px; border-radius: 6px; font-size: 12px; color: var(--muted); }
+.ptab.on { background: var(--surf2); color: var(--text); font-weight: 500; }
+.pcard { padding: 0 0 8px; }
+.phd { display: flex; align-items: center; gap: 8px; padding: 12px 12px 8px; }
+.phd .t { font-size: 13px; font-weight: 600; }
+.phd .meta { margin-left: auto; font-size: 11px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.psubl { display: flex; align-items: center; gap: 6px; padding: 0 12px 8px; font-size: 11px; color: var(--faint); }
+.psubl b { color: var(--text); font-weight: 500; }
+.segbar { display: flex; height: 4px; margin: 0 12px 10px; border-radius: 9px; overflow: hidden; background: var(--track); }
+.segbar span { height: 100%; }
+.cat { border-top: 1px solid var(--line); }
+.cat-h { display: flex; align-items: center; gap: 7px; width: 100%; padding: 8px 12px; font-size: 13px; }
+.cat-h .cc { font-size: 11px; color: var(--faint); }
+.cat-h .tt { margin-left: auto; width: 50px; text-align: right; font-size: 12px; color: var(--muted); }
+.cat-h .ss { width: 32px; text-align: right; font-size: 11px; color: var(--faint); }
+.cat-h .pc { width: 10px; font-size: 10px; color: var(--faint); transition: transform .15s; }
+.cat-h[aria-expanded="true"] .pc { transform: rotate(90deg); }
+.sw { width: 8px; height: 8px; border-radius: 2px; flex: none; }
+.erw { margin: 0 8px 0 23px; border-radius: 6px; }
+.erw.open { background: var(--surf2); }
+.prow { display: flex; align-items: center; gap: 7px; width: 100%; padding: 5px 6px; border-radius: 6px; font-size: 12px; min-width: 0; }
+.prow:hover { background: var(--hover); }
+.prow .pch { width: 10px; height: 10px; flex: none; color: var(--faint); transition: transform .15s; }
+.prow[aria-expanded="true"] .pch { transform: rotate(90deg); }
+.kchip { flex: none; border: 1px solid var(--line); border-radius: 4px; padding: 0 6px; font-family: var(--font-mono); font-size: 11px; line-height: 16px; color: var(--muted); white-space: nowrap; }
+.kchip.pkg { border-color: color-mix(in srgb, var(--info) 35%, transparent); background: var(--info-soft); color: var(--on-info); }
+.ti { flex: 1; min-width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mk { flex: 0 1 auto; min-width: 0; max-width: 150px; overflow: hidden; text-overflow: ellipsis; border-radius: 4px; padding: 0 6px; font-size: 11px; line-height: 16px; white-space: nowrap; background: var(--info-soft); color: var(--on-info); }
+.mk.stale { background: var(--warn-soft); color: var(--on-warn); }
+.mk.plain { background: none; padding: 0 2px; }
+.gauge { flex: none; width: 36px; height: 3px; border-radius: 9px; background: var(--track); overflow: hidden; }
+.gauge i { display: block; height: 100%; }
+.tk { flex: none; width: 44px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.rx { padding: 0 8px 8px 23px; }
+.rx .rm { padding-bottom: 6px; font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.rx .rs { padding-bottom: 6px; font-size: 12px; color: var(--muted); }
+.rx .rs b { font-weight: 500; color: var(--text); }
+.pre { margin: 0; max-height: 220px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); padding: 8px 10px; font-family: var(--font-mono); font-size: 11px; line-height: 1.6; color: var(--text); }
+.grp-h { display: flex; align-items: center; gap: 8px; margin: 2px 12px 2px 23px; padding: 6px 6px 2px; font-size: 11px; color: var(--faint); }
+.grp-h::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.moreb { margin: 4px 0 8px 24px; padding: 3px 8px; border-radius: 6px; font-size: 12px; color: var(--muted); }
+.moreb:hover { background: var(--hover); color: var(--text); }
+.pfoot { padding: 6px 12px 10px; font-size: 11px; color: var(--faint); }
+
+/* 用量胶囊 + 弹层 */
+.uchip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--muted); font-size: 12px; white-space: nowrap; }
+.uchip:hover { border-color: var(--line2); color: var(--text); }
+.wdot { width: 6px; height: 6px; border-radius: 50%; background: var(--warn); }
+.pop { position: absolute; right: 0; top: 34px; z-index: 20; width: 320px; max-width: calc(100vw - 48px); padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); box-shadow: 0 8px 24px rgba(0,0,0,.12); display: flex; flex-direction: column; gap: 10px; }
+.pop .pt { font-size: 13px; font-weight: 600; }
+.pop .urow { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted); }
+.banner { margin-top: 14px; padding: 10px 14px; border-radius: 10px; background: var(--warn-soft); color: var(--on-warn); display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.banner .bt { font-size: 13px; font-weight: 500; }
+.banner ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.banner li { display: flex; align-items: flex-start; gap: 6px; }
+.banner .fn { color: var(--on-warn); opacity: .85; }
+@media (max-width: 560px) { .item .top2 { flex-wrap: wrap; } .item .acts { width: 100%; justify-content: flex-end; } .frame { padding: 12px; } }
+</style>
+</head>
+<body>
+<div class="top">
+  <h1>Harness V3 · 上下文自进化 Demo</h1>
+  <nav id="nav"></nav>
+  <span class="xg">主题<span class="seg" id="theme"><button data-v="light" aria-pressed="true">浅色</button><button data-v="dark" aria-pressed="false">深色</button></span></span>
+  <span class="xg">宽度<span class="seg" id="width"><button data-v="wide" aria-pressed="true">标准</button><button data-v="narrow" aria-pressed="false">窄窗 480</button></span></span>
+</div>
+<div class="intro">
+  <b>怎么看：</b>六处界面各给 2–3 个方向，每处标题下面的「方向」可以切换，下面一行小字是这个方向的取舍。顶部切浅色 / 深色和窄窗。数据都是假的：一次修改里追加 <span class="mono">tool/read_file/description</span>、覆盖 <span class="mono">system/core/identity</span>、再带一个 Skill；回放 2 个会话；常驻用量 2,140 / 8,000；一条「覆盖基于旧版默认文本」的提醒。
+  样式照现有页面的 token、间距、按钮和圆角，没有新风格。选定后结论写进对应区域规范，这份 demo 删除。
+</div>
+<main id="main"></main>
+<div id="toast" role="status"></div>
+
+<script>
+/* ═════════ 工具 ═════════ */
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const fmt = (n) => n.toLocaleString("en-US");
+const sgn = (n) => (n > 0 ? "+" : n < 0 ? "−" : "±") + fmt(Math.abs(n));
+const I = {
+  chev: '<svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4l4 4-4 4"/></svg>',
+  dots: '<svg viewBox="0 0 16 16" fill="currentColor"><circle cx="3.5" cy="8" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="12.5" cy="8" r="1.2"/></svg>',
+  warn: '<svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M8 2.2 14.2 13H1.8z"/><path d="M8 6.5v3" stroke-linecap="round"/><circle cx="8" cy="11.3" r=".6" fill="currentColor" stroke="none"/></svg>',
+  puzzle: '<svg class="ico" style="width:15px;height:15px;color:var(--faint)" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M3 5h2.5a1.5 1.5 0 1 1 3 0H11v2.5a1.5 1.5 0 1 1 0 3V13H8.5a1.5 1.5 0 1 0-3 0H3v-2.5a1.5 1.5 0 1 0 0-3z"/></svg>',
+  check: '<svg class="ico" style="width:14px;height:14px" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3.5 8.5 3 3 6-7"/></svg>',
+};
+let toastTimer;
+function toast(msg) { const t = document.getElementById("toast"); t.textContent = msg; t.classList.add("on"); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("on"), 1600); }
+
+/* ═════════ 文本条目（假数据，默认文本取自真实代码） ═════════ */
+const ID_LINES = [
+  "You are ActSpace, a local development agent.",
+  "Help the user make progress in the current workspace with careful changes and verifiable results.",
+  "Treat the Session Journal as the durable record of messages, model requests, tool calls, and outcomes.",
+  "Use the tools exposed in this request for external actions; never claim an action happened unless its tool result confirms it.",
+];
+const T = {
+  readDesc: { id: "tool/read_file/description", mode: "append", pkg: "read-hints", def: "Read a targeted line range from a workspace file. Prefer small ranges and page with offset/limit.", add: "For files longer than 2000 lines, read in ranges of at most 500 lines; never read the whole file in one call." },
+  readLimit: { id: "tool/read_file/params/limit", mode: "append", pkg: "read-hints", def: "Maximum lines to read.", add: "Use 500 or fewer per call." },
+  identity: { id: "system/core/identity", mode: "replace", pkg: "slim-identity", base: "3f9a1c2b7d10", def: ID_LINES.join("\n"), fin: [ID_LINES[0], ID_LINES[1], ID_LINES[3]].join("\n") },
+  skill: { id: "skills/review-pr", mode: "new", pkg: "review-kit", def: "", desc: "Review a pull request: read the diff, run the affected tests, and report findings by severity." },
+  rules: { id: "system/host/user-instructions", mode: "append", pkg: "team-rules", def: "# Working agreements\n- Reply in Chinese.\n- Prefer small, reviewable changes.", add: "Run pnpm check:docs before committing documentation changes." },
+  compaction: { id: "prompt/compaction/summary", mode: "append", pkg: "review-kit" },
+  dateDiff: { id: "tool/date_diff/description", mode: "append", pkg: "date-diff" },
+};
+const MODE = { append: "追加", replace: "覆盖", new: "新增" };
+const finalText = (e) => (e.mode === "append" ? `${e.def}\n\n${e.add}` : e.mode === "replace" ? e.fin : e.desc);
+/** 常驻长度变化（V3-02 第 7 节）：追加算追加文本的长度；覆盖算新减旧；Skill 算描述长度。 */
+const delta = (e) => (e.mode === "append" ? e.add.length : e.mode === "replace" ? e.fin.length - e.def.length : e.desc.length);
+const USED = 2140, LIMIT = 8000;
+
+function diffLines(a, b) {
+  const A = a === "" ? [] : a.split("\n"), B = b === "" ? [] : b.split("\n");
+  const m = A.length, n = B.length;
+  const L = Array.from({ length: m + 1 }, () => Array(n + 1).fill(0));
+  for (let i = m - 1; i >= 0; i--) for (let j = n - 1; j >= 0; j--) L[i][j] = A[i] === B[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const out = []; let i = 0, j = 0;
+  while (i < m && j < n) {
+    if (A[i] === B[j]) { out.push({ t: " ", s: A[i] }); i++; j++; }
+    else if (L[i + 1][j] >= L[i][j + 1]) out.push({ t: "-", s: A[i++] });
+    else out.push({ t: "+", s: B[j++] });
+  }
+  while (i < m) out.push({ t: "-", s: A[i++] });
+  while (j < n) out.push({ t: "+", s: B[j++] });
+  return out;
+}
+const entryDiff = (e) => diffLines(e.def, finalText(e));
+const counts = (es) => es.reduce((c, e) => { for (const l of entryDiff(e)) { if (l.t === "+") c.a++; else if (l.t === "-") c.d++; } return c; }, { a: 0, d: 0 });
+const total = (es) => es.reduce((s, e) => s + delta(e), 0);
+
+/* ═════════ 文本对比三种写法（2a 和 4 共用） ═════════ */
+function diffNote(e) {
+  if (e.mode === "replace") return `基于当前默认文本（${e.base}）`;
+  if (e.mode === "new") return "Skill 正文不计入常驻 · 目录 context/skills/review-pr/（SKILL.md + 1 个参考文件）";
+  return "";
+}
+function unifiedView(e) {
+  const d = entryDiff(e);
+  const a = d.filter((l) => l.t !== "+").length, b = d.filter((l) => l.t !== "-").length;
+  const rows = [`<div class="l h">@@ -${a ? 1 : 0},${a} +1,${b} @@</div>`].concat(d.map((l) => `<div class="l ${l.t === "+" ? "a" : l.t === "-" ? "d" : ""}">${l.t === " " ? " " : l.t}${esc(l.s)}</div>`));
+  const note = diffNote(e);
+  return `<div class="diff">${rows.join("")}${note ? `<div class="dnote">${esc(note)}</div>` : ""}</div>`;
+}
+function sideBySideView(e) {
+  const d = entryDiff(e);
+  const cells = [];
+  for (const l of d) {
+    if (l.t === " ") cells.push(`<div class="c">${esc(l.s) || " "}</div><div class="c r">${esc(l.s) || " "}</div>`);
+    else if (l.t === "-") cells.push(`<div class="c d">${esc(l.s)}</div><div class="c r e"> </div>`);
+    else cells.push(`<div class="c e"> </div><div class="c r a">${esc(l.s) || " "}</div>`);
+  }
+  const note = diffNote(e);
+  return `<div class="sbs"><div class="hd">默认文本${e.mode === "new" ? "（没有）" : ""}</div><div class="hd">最终文本</div>${cells.join("")}${note ? `<div class="nt">${esc(note)}</div>` : ""}</div>`;
+}
+function inlineView(e, st, key) {
+  const side = (st.side && st.side[key]) || "final";
+  const d = entryDiff(e);
+  let body;
+  if (side === "final") body = d.filter((l) => l.t !== "-").map((l) => `<div class="l ${l.t === "+" ? "a" : ""}">${esc(l.s) || " "}</div>`).join("");
+  else if (e.mode === "new") body = `<div class="empty-t">没有默认文本，这是新增的 Skill。</div>`;
+  else body = d.filter((l) => l.t !== "+").map((l) => `<div class="l ${l.t === "-" ? "d" : ""}">${esc(l.s) || " "}</div>`).join("");
+  const note = diffNote(e);
+  return `<div class="finh"><span class="tabs" role="tablist">
+      <button role="tab" class="js-side" data-key="${key}" data-v="final" aria-selected="${side === "final"}">最终文本</button>
+      <button role="tab" class="js-side" data-key="${key}" data-v="def" aria-selected="${side === "def"}">默认文本</button></span></div>
+    <div class="diff">${body}${note ? `<div class="dnote">${esc(note)}</div>` : ""}</div>`;
+}
+function diffView(dir, e, st, key) { return dir === "b" ? sideBySideView(e) : dir === "c" ? inlineView(e, st, key) : unifiedView(e); }
+function entryRow(e, key, dir, st, defaultOpen = false) {
+  const open = st.open[key] ?? defaultOpen;
+  const d = delta(e);
+  return `<div class="erow"><button class="ehead js-eopen" data-key="${key}" aria-expanded="${open}" title="常驻长度变化（字符）">${I.chev}<span class="eid">${esc(e.id)}</span>
+    <span class="chip ${e.mode === "replace" ? "rep" : "n"}">${MODE[e.mode]}</span><span class="ed">${sgn(d)}<small>字符</small></span></button>
+    ${open ? `<div class="ebody">${diffView(dir, e, st, key)}</div>` : ""}</div>`;
+}
+function ctxGroup(es, dir, st, prefix) {
+  const t = total(es);
+  return `<div class="ctxg"><div class="ctxh"><span>上下文改动<span class="faint"> · ${es.length} 个文本条目</span></span><span class="r">常驻 ${sgn(t)} 字符 · 批准后 ${fmt(USED)} → ${fmt(USED + t)} / ${fmt(LIMIT)}</span></div>
+    ${es.map((e, i) => entryRow(e, `${prefix}:${i}`, dir, st)).join("")}</div>`;
+}
+
+/* ═════════ 自进化页公共部分 ═════════ */
+const KIND = { context: "上下文", tool: "工具插件", aux: "辅助插件" };
+const kindLabel = (ks) => ks.map((k) => KIND[k]).join(" + ");
+const PENDING = [
+  { title: "读大文件时先用 offset / limit 分段读", why: "近 7 天，整文件读取超过 2000 行的有 38 次，其中 21 次随后触发了压缩。", kinds: ["context"] },
+  { title: "精简系统提示里的身份说明", why: "其中关于会话记录的一句，模型从来用不上，每个请求白占 103 字符。", kinds: ["context"] },
+  { title: "压缩摘要保留评审结论，并新增 review-pr Skill", why: "7 个评审类会话压缩后，评审结论没了，要重新读 diff。", kinds: ["context", "aux"] },
+  { title: "bash 输出太长时，只留开头和结尾", why: "bash 输出占了 34% 的上下文，9 个会话因此被迫压缩。", kinds: ["tool"] },
+];
+const HIST = [
+  { day: "今天", title: "读文件失败时提示相近的文件名", src: "Harness 工程师", kinds: ["tool"], res: "已生效", cls: "ok" },
+  { day: "11 月 29 日", title: "大文件默认只读前 400 行", src: "Harness 工程师", kinds: ["context"], res: "已生效", cls: "ok" },
+  { day: "11 月 29 日", title: "每轮结束自动提交代码", src: "Harness 工程师 · 你的理由：不要替我提交代码", kinds: ["aux"], res: "已拒绝" },
+  { day: "11 月 29 日", title: "删掉系统提示词里的工具示例", src: "Harness 工程师 · 评估变差，自己放弃了", kinds: ["context"], res: "已放弃" },
+  { day: "11 月 26 日", title: "停用插件包 grep-context", src: "Harness 工程师 · 14 天没被用过", kinds: [], res: "已生效", cls: "ok" },
+];
+const pageHead = ({ sub = "", chip = "" } = {}) => `<div class="phead"><h1>Harness 自进化</h1><div class="right">${chip}<button class="btn">历史</button><span class="icon-btn" aria-hidden="true">${I.dots}</span></div></div>${sub}`;
+const runCard = (rows = "") => `<div class="runcard"><div class="rc-main"><div class="tx"><span class="nm">Harness 工程师</span><span class="st">今天 03:00 运行过</span></div><button class="btn sec">立即运行</button></div>${rows}</div>`;
+const actionsBtns = (t) => `<button class="btn" aria-label="拒绝 ${esc(t)}">拒绝</button><button class="btn sec" aria-label="批准 ${esc(t)}">批准</button>`;
+function pendRow(e, dir) {
+  const showKt = dir === "b" && e.kinds.length;
+  return `<div class="item"><div class="top2"><div class="main"><div class="trow"><span class="title">${esc(e.title)}</span>${showKt ? `<span class="kt">${kindLabel(e.kinds)}</span>` : ""}</div>
+    <div class="why">${esc(e.why)}</div>${dir === "a" && e.kinds.length ? `<div class="pills">${e.kinds.map((k) => `<span class="pill">${KIND[k]}</span>`).join("")}</div>` : ""}</div>
+    <div class="acts">${actionsBtns(e.title)}</div></div></div>`;
+}
+function pendGroups(list, dir) {
+  if (dir !== "c") return `<div class="group pend">${list.map((e) => pendRow(e, dir)).join("")}</div>`;
+  const order = [];
+  for (const e of list) { const k = kindLabel(e.kinds); if (!order.includes(k)) order.push(k); }
+  return order.map((k, i) => { const rows = list.filter((e) => kindLabel(e.kinds) === k); return `<div class="glabel" ${i === 0 ? 'style="margin-top:28px"' : ""}>${k}<span style="margin-left:6px;font-weight:400">${rows.length}</span></div><div class="group">${rows.map((e) => pendRow(e, "c")).join("")}</div>`; }).join("");
+}
+function histView(dir) {
+  const days = [];
+  for (const h of HIST) { let d = days.find((x) => x.day === h.day); if (!d) days.push((d = { day: h.day, rows: [] })); d.rows.push(h); }
+  const kinds = (h) => (!h.kinds.length ? "" : dir === "a" ? h.kinds.map((k) => `<span class="pill">${KIND[k]}</span>`).join("") : dir === "c" ? `<span>· ${kindLabel(h.kinds)}</span>` : "");
+  return days.map((d) => `<div class="hday">${d.day}</div><div class="group">${d.rows.map((h) => `<div class="hrow"><div class="tx"><div>${esc(h.title)}</div><div class="src"><span>${esc(h.src)}</span>${kinds(h)}</div></div>${dir === "b" && h.kinds.length ? `<span class="kt">${kindLabel(h.kinds)}</span>` : ""}<span class="res ${h.cls || ""}">${h.res}</span></div>`).join("")}</div>`).join("");
+}
+
+/* ═════════ ① 改动种类 ═════════ */
+function s1(D) {
+  return `<div class="frame"><p class="cap">待审核列表</p><div class="col">${pageHead()}${runCard()}${pendGroups(PENDING, D)}</div></div>
+    <div class="frame"><p class="cap">历史（页头「历史」进入）</p><div class="col"><div class="phead"><h1>自进化历史</h1><div class="right"><button class="btn">返回</button></div></div><div class="psub">主动和被动的修改都在这里。</div><div style="margin-top:24px">${histView(D)}</div></div></div>`;
+}
+
+/* ═════════ ②a 修改详情：上下文改动一组 / ②b 回放结果 ═════════ */
+const EDIT = {
+  title: "读大文件先分段读，精简身份提示，并新增 review-pr Skill",
+  why: "近 7 天，整文件读取超过 2000 行的有 38 次，其中 21 次随后触发了压缩。",
+  entries: [T.readDesc, T.readLimit, T.identity, T.skill],
+  effective: "空闲后生效",
+  basis: ["数据来自 claude-sonnet-4-5 的 14 个会话。", "近 7 天，read_file 整文件读取超过 2000 行的有 38 次，其中 21 次随后触发了压缩。", ["「修复登录回调」：一次读取 2,310 行，下一步就压缩了。"], ["「升级 Electron 34」：连续 3 次整文件读取，共 5,800 行。"]],
+  harbor: [12, 13, 20],
+};
+const REPLAY = [
+  { name: "修复登录回调", model: "claude-sonnet-4-5", v: "better", why: "改了以后第一次读取就带了 offset 和 limit，三次读取共 1,200 行；现在的版本整文件读了 2,310 行，随后触发了压缩。",
+    cur: ["read_file  src/auth/callback.ts  整文件 2,310 行", "压缩上下文", "edit_file  src/auth/callback.ts", "bash  pnpm test auth"],
+    cand: ["read_file  src/auth/callback.ts  offset 1 limit 400", "read_file  src/auth/callback.ts  offset 401 limit 400", "read_file  src/auth/callback.ts  offset 801 limit 400", "edit_file  src/auth/callback.ts", "bash  pnpm test auth"] },
+  { name: "整理文档目录", model: "claude-sonnet-4-5", v: "same", why: "两边都只读了几个短文件，没有碰到这条说明，做法一样。",
+    cur: ["list_dir  docs/", "read_file  docs/README.md", "move_file  docs/old → docs/archive"], cand: ["list_dir  docs/", "read_file  docs/README.md", "move_file  docs/old → docs/archive"] },
+];
+const VERD = { better: ["有改善", "ok"], same: ["没看出区别", "plain"], worse: ["变差", "danger"] };
+const replaySummary = () => { const n = (v) => REPLAY.filter((r) => r.v === v).length; return `${REPLAY.length} 个会话：${n("better")} 个有改善，${n("same")} 个没看出区别`; };
+const trajLinks = (r, bare) => { const l = `<button class="link js-traj" data-s="${esc(r.name)}" data-w="现在">打开现在的轨迹</button><button class="link js-traj" data-s="${esc(r.name)}" data-w="改了以后">打开改了以后的轨迹</button>`; return bare ? l : `<span class="lk">${l}</span>`; };
+function replayBlock(r) {
+  const [t, tone] = VERD[r.v];
+  return `<div class="rp"><div class="h"><span class="vd ${tone}">${t}</span><button class="link sm js-session" data-s="${esc(r.name)}">${esc(r.name)}</button><span class="faint" style="font-size:12px">${r.model}</span></div><p class="why2">${esc(r.why)}</p>${trajLinks(r)}</div>`;
+}
+function replayRowC(r, st) {
+  const open = !!st.rpOpen[r.name];
+  const [t, tone] = VERD[r.v];
+  const marks = (list, other) => list.map((s, i) => `<li class="${other[i] !== s ? "dif" : ""}${s === "压缩上下文" ? " cut" : ""}">${esc(s)}</li>`).join("");
+  return `<div><button class="rph js-rp" data-s="${esc(r.name)}" aria-expanded="${open}">${I.chev}<span class="vd ${tone}">${t}</span><span class="nm">${esc(r.name)}</span><span class="m">${r.model}</span></button>
+    ${open ? `<p class="why2" style="margin:0 0 8px 18px;color:var(--muted)">${esc(r.why)}</p><div class="traj"><div><h4>现在 · ${r.cur.length} 步</h4><ol>${r.cur.map((s) => `<li class="${s === "压缩上下文" ? "cut" : ""}">${esc(s)}</li>`).join("")}</ol></div><div><h4>改了以后 · ${r.cand.length} 步</h4><ol>${r.cand.map((s, i) => `<li>${esc(s)}</li>`).join("")}</ol></div></div>
+    <div class="lk" style="margin:0 0 8px 18px">${trajLinks(r, true)}</div>` : ""}</div>`;
+}
+function replayGroup(dir, st, bare) {
+  if (S.opt.replay === "off") return `<div class="${bare ? "" : "subh"}"><div>会话回放</div><p class="pf" style="margin-top:4px;color:var(--muted)">未回放：本机没有 Docker。修改照常等你决定。</p></div>`;
+  const head = `<div>会话回放<span class="faint"> · ${replaySummary()}</span></div>`;
+  const foot = `<p class="pf">只回放每个会话的第一条消息，用的是现在的工作区；结果只作参考，不影响批准。</p>`;
+  const body = dir === "c" ? `<div style="margin-top:4px">${REPLAY.map((r) => replayRowC(r, st)).join("")}</div>` : `<div style="margin-top:2px">${REPLAY.map(replayBlock).join("")}</div>`;
+  return `<div class="${bare ? "" : "subh"}">${head}${body}${foot}</div>`;
+}
+function basisPane() {
+  return `<ul class="basis">${EDIT.basis.map((b) => (Array.isArray(b) ? `<li><button class="link sm">${esc(b[0])}</button></li>` : `<li>${esc(b)}</li>`)).join("")}</ul>`;
+}
+function harborBlock() {
+  const [a, b, n] = EDIT.harbor;
+  return `<div style="margin-bottom:12px" class="ok">评估通过，多做对 ${b - a} 次<span class="faint" style="font-size:12px"> · 10 道题各做 2 次</span></div>
+    <div class="bars"><span class="l">现在</span><span class="meter"><i style="width:${(a / n) * 100}%"></i></span><span class="v">${a} / ${n}</span>
+    <span class="l">改了以后</span><span class="meter cand"><i style="width:${(b / n) * 100}%"></i></span><span class="v">${b} / ${n}</span></div>`;
+}
+function detailItem(sec, o) {
+  const st = U[sec];
+  const tabs = [["basis", "依据"], ["eval", "评估"]].concat(o.replayTab ? [["replay", "回放"]] : []).concat([["change", "改了什么"]]);
+  const cur = tabs.some((t) => t[0] === st.tab) ? st.tab : "eval";
+  let pane;
+  if (cur === "basis") pane = basisPane();
+  else if (cur === "eval") pane = harborBlock() + (o.replayInEval ? replayGroup(o.replayDir, st) : "");
+  else if (cur === "replay") pane = replayGroup("a", st, true);
+  else pane = `<div class="kv"><span>改动</span><span>${EDIT.entries.length} 个文本条目</span><span>生效</span><span>${EDIT.effective}</span></div>${ctxGroup(EDIT.entries, o.ctxDir, st, sec)}`;
+  return `<div class="group"><div class="item open"><div class="top2"><div class="main"><div class="title">${esc(EDIT.title)}</div><div class="why">${esc(EDIT.why)}</div></div><div class="acts">${actionsBtns(EDIT.title).replace("btn sec", "btn pri")}</div></div>
+    <div class="detail"><div class="tabs" role="tablist">${tabs.map(([k, l]) => `<button role="tab" class="js-tab" data-k="${k}" aria-selected="${cur === k}">${l}</button>`).join("")}</div><div class="pane" role="tabpanel">${pane}</div></div></div></div>`;
+}
+const s2a = (D) => `<div class="frame"><p class="cap">待审核列表里展开的一条 · 「改了什么」标签</p><div class="col">${detailItem("s2a", { ctxDir: D, replayInEval: true, replayDir: "a" })}</div></div>`;
+const s2b = (D) => `<div class="frame"><p class="cap">待审核列表里展开的一条 · ${D === "b" ? "「回放」标签" : "「评估」标签"}</p><div class="col">${detailItem("s2b", { ctxDir: "a", replayTab: D === "b", replayInEval: D !== "b", replayDir: D })}</div></div>`;
+
+/* ═════════ ③ 常驻用量与提醒 ═════════ */
+const REMS = {
+  one: [{ id: "system/core/identity", text: "的覆盖基于旧版默认文本", by: "slim-identity" }],
+  three: [
+    { id: "system/core/identity", text: "的覆盖基于旧版默认文本", by: "slim-identity" },
+    { id: "system/host/user-instructions", text: "的覆盖已停用：你改过自己的 AGENTS.md", by: "team-rules" },
+    { id: "tool/web_search_legacy/description", text: "的追加被跳过：这个工具已停用", by: "search-tips" },
+  ],
+  none: [],
+};
+const pct = Math.round((USED / LIMIT) * 100);
+const remLine = (r) => `<div class="rem">${I.warn}<span class="tx2"><span class="mono">${r.id}</span> ${r.text}<span class="by"> · ${r.by}</span></span></div>`;
+function s3(D, st) {
+  const rems = REMS[S.opt.rem];
+  const items = pendGroups([PENDING[0], PENDING[3]], "none");
+  let head, run;
+  if (D === "a") {
+    head = pageHead();
+    run = runCard(`<div class="rc-row"><span class="lab">常驻文本</span><span class="meter"><i style="width:${pct}%"></i></span><span class="num ml">${fmt(USED)} / ${fmt(LIMIT)} 字符</span></div>${rems.length ? `<div class="rc-row" style="flex-direction:column;align-items:stretch;gap:6px">${rems.map(remLine).join("")}<span style="font-size:12px;color:var(--faint)">下次运行时，Harness 工程师会处理这些提醒。</span></div>` : ""}`);
+  } else if (D === "b") {
+    const open = st.remOpen;
+    head = pageHead({ sub: `<div class="psub"><span>上下文常驻 <span class="num">${fmt(USED)} / ${fmt(LIMIT)}</span> 字符</span>${rems.length ? `<span>·</span><button class="link js-rem" aria-expanded="${open}">${rems.length} 条提醒</button>` : ""}</div>` });
+    run = (rems.length && open ? `<div class="banner" role="status"><span class="bt">${rems.length} 条提醒</span><ul>${rems.map((r) => `<li>${I.warn}<span><span class="mono">${r.id}</span> ${r.text}<span class="fn"> · ${r.by}</span></span></li>`).join("")}</ul><span class="fn">下次运行时，Harness 工程师会处理这些提醒。</span></div>` : "") + runCard();
+  } else {
+    const chip = `<button class="uchip js-pop" aria-expanded="${!!st.pop}" aria-label="上下文常驻用量">常驻 ${pct}%${rems.length ? '<i class="wdot"></i>' : ""}</button>`;
+    const pop = st.pop ? `<div class="pop" role="dialog" aria-label="上下文常驻"><span class="pt">上下文常驻</span><div class="urow"><span class="meter"><i style="width:${pct}%"></i></span><span class="num">${fmt(USED)} / ${fmt(LIMIT)} 字符</span></div>${rems.length ? `<div style="display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--line);padding-top:10px">${rems.map(remLine).join("")}<span style="font-size:12px;color:var(--faint)">下次运行时，Harness 工程师会处理这些提醒。</span></div>` : ""}</div>` : "";
+    head = pageHead({ chip: chip + pop });
+    run = runCard();
+  }
+  return `<div class="frame" style="min-height:${D === "c" ? 340 : 0}px"><p class="cap">自进化页顶部</p><div class="col">${head}${run}${items}</div></div>`;
+}
+
+/* ═════════ ④ 会话里的审批卡（主动修改） ═════════ */
+const verbOf = (e) => (e.mode === "append" ? "追加文本" : e.mode === "replace" ? "覆盖文本" : "新增 Skill");
+function headline(D, es) {
+  if (D === "b") {
+    if (es.length === 1) return es[0].mode === "new" ? "新增 1 个 Skill" : `${MODE[es[0].mode]} 1 个文本条目`;
+    const c = { append: 0, replace: 0, new: 0 }; es.forEach((e) => c[e.mode]++);
+    const parts = []; if (c.append) parts.push(`追加 ${c.append}`); if (c.replace) parts.push(`覆盖 ${c.replace}`); if (c.new) parts.push(`新增 Skill ${c.new}`);
+    return `改 ${es.length} 个文本条目（${parts.join("、")}）`;
+  }
+  return `${verbOf(es[0])} <span class="mono">${esc(es[0].id)}</span>${es.length > 1 ? ` 等 ${es.length} 个` : ""}`;
+}
+function s4(D, st) {
+  const multi = S.opt.scen === "multi";
+  const es = multi ? EDIT.entries : [T.readDesc];
+  const bundle = multi ? "tune-context" : "read-hints";
+  const c = counts(es), t = total(es);
+  const ctxLines = `<div class="ctx"><div>Write  /Users/…/read-hints/context/tool/read_file/description.md  <span style="color:var(--add)">+2</span></div><div>Ran  node "/Users/…/scripts/check.mjs"</div><div>Thought for 1s</div></div>`;
+  let card;
+  if (st.done) {
+    const ok = st.done === "ok";
+    card = `<div class="done">${I.puzzle}<span>${ok ? "修改插件" : "拒绝修改插件"}</span><span class="name">${bundle}</span><span>·</span>${ok ? `<span class="ok">已批准</span><span>·</span><span class="wait">空闲后生效</span>` : '<span class="faint">已拒绝</span>'}<button class="link js-redo" style="margin-left:auto">重来</button></div>`;
+  } else {
+    const acts = st.rejecting
+      ? `<button class="btn xs js-cancel">取消</button><button class="btn xs dng js-deny">拒绝修改</button>`
+      : `<button class="btn xs js-more-toggle" aria-expanded="${st.more}">${st.more ? "收起" : "查看改动"}</button><button class="btn xs js-reject">拒绝</button><button class="btn xs pri js-approve">批准</button>`;
+    const more = st.more ? `<div class="more"><p class="purpose">${multi ? "补一句分段读的说明，删掉模型用不上的一句身份提示，并带上评审 Skill。" : "给 read_file 补一句：读大文件先用 offset / limit 分段读。"}</p>
+      <div class="kv2"><div><span>生效</span><span class="wait" style="color:var(--on-warn)">空闲后生效</span></div><div><span>常驻</span><span class="num">${sgn(t)} 字符（${fmt(USED)} → ${fmt(USED + t)} / ${fmt(LIMIT)}）</span></div></div>
+      <div>${es.map((e, i) => entryRow(e, `s4:${i}`, "a", st, D === "c")).join("")}</div></div>` : "";
+    card = `<div class="card"><div class="line"><span class="txt">${I.puzzle}<span class="verb">修改插件</span><span class="name">${bundle}</span><span class="sep">·</span><span class="what" title="${esc(es.map((e) => e.id).join("、"))}">${headline(D, es)}</span><span class="sep">·</span><span class="cnt"><span class="p">+${c.a}</span><span class="m">-${c.d}</span></span><span class="kf"><span class="sep">·</span>空闲后生效</span></span><span class="acts2">${acts}</span></div>
+      ${st.rejecting ? `<div class="reasonbox"><input aria-label="拒绝理由" placeholder="拒绝理由（选填，会告诉 Agent）" /></div>` : ""}${more}</div>`;
+  }
+  return `<div class="frame"><p class="cap">对话里 · Agent 主动修改，等你批准</p><div class="chatcol">${ctxLines}${card}</div></div>`;
+}
+
+/* ═════════ ⑤ 设置页插件包行 ═════════ */
+const BUNDLES = [
+  { name: "quiet-bash", folders: ["shell"], tools: ["bash"], replaces: "Shell", texts: [], skills: [] },
+  { name: "date-diff", folders: ["date-diff"], tools: ["date_diff"], texts: [T.dateDiff], skills: [] },
+  { name: "read-hints", folders: [], tools: [], texts: [T.readDesc, T.readLimit], skills: [] },
+  { name: "review-kit", folders: [], tools: [], texts: [T.compaction], skills: ["review-pr"] },
+  { name: "slim-identity", folders: [], tools: [], texts: [T.identity], skills: [], stale: true },
+];
+function extras(b, D) {
+  const nT = b.texts.length, nS = b.skills.length;
+  if (!nT && !nS) return "";
+  if (D === "b") return (nT ? `<span class="chip t" style="font-family:var(--font-ui)">${nT} 个文本条目</span>` : "") + (nS ? `<span class="chip t" style="font-family:var(--font-ui)">${nS} 个 Skill</span>` : "");
+  return (nT ? `<span>改了 ${nT} 个文本条目</span>` : "") + (nS ? `<span>带了 ${nS} 个 Skill</span>` : "");
+}
+function bundleRow(b, D, st) {
+  const open = D === "c" && !!st.rowOpen[b.name];
+  const expandable = D === "c" && (b.texts.length || b.skills.length);
+  const nameEl = expandable ? `<button class="bn btn2 js-brow" data-n="${b.name}" aria-expanded="${open}">${I.chev}<span>${b.name}</span></button>` : `<div class="bn">${D === "c" ? '<span style="width:12px;flex:none"></span>' : ""}<span>${b.name}</span></div>`;
+  const list = open ? `<ul class="ents">${b.texts.map((e) => `<li><span class="eid2">${e.id}</span><span class="chip ${e.mode === "replace" ? "rep" : "n"}">${MODE[e.mode]}</span></li>`).join("")}${b.skills.map((s) => `<li><span class="eid2">skills/${s}</span><span class="chip n">新增</span></li>`).join("")}</ul>` : "";
+  return `<div class="brow"><div class="bm">${nameEl}<div class="bmeta">${b.folders.map((f) => `<span class="mono">${f}</span>`).join("")}${b.tools.map((t) => `<span class="chip t">${t}</span>`).join("")}${b.replaces ? `<span>替换内置 ${b.replaces}</span>` : ""}${extras(b, D)}</div>${b.stale ? `<p class="bwarn">覆盖基于旧版默认文本</p>` : ""}${list}</div><span class="bs on">运行中</span><span class="toggle on" role="switch" aria-checked="true" aria-label="${b.name}"></span></div>`;
+}
+function s5(D, st) {
+  return `<div class="frame"><p class="cap">设置 · 扩展 · 插件</p><div class="setcol"><div class="sechead"><h2>自写插件包</h2><span class="faint" style="font-size:12px">${BUNDLES.length}</span></div>
+    <div class="sgroup">${BUNDLES.map((b) => bundleRow(b, D, st)).join("")}
+    <div class="brow"><div class="bm"><div class="bn">停用全部自写插件</div><p class="note">打开后只加载内置插件，重启后生效。自写插件包的文件不会被删除。</p></div><span class="toggle" role="switch" aria-checked="false" aria-label="停用全部自写插件"></span></div></div></div></div>`;
+}
+
+/* ═════════ ⑥ 上下文面板 ═════════ */
+const CATS = [
+  { k: "sys", name: "系统提示词", col: "--k-system", n: 4, tk: "1.3k", sh: "5%", rows: [
+    { src: "core", title: "core/identity", tk: "≈96", w: 44, e: T.identity, stale: true },
+    { src: "core", title: "core/safety", tk: "≈310", w: 70, prev: "Runtime safety rules:\n- Use only capabilities and tools granted by the current Host.\n- Ask before actions that leave the workspace." },
+    { src: "core", title: "core/output-choice", tk: "≈180", w: 50, prev: "Choose the output form that fits the task: answer in chat, or declare files with present." },
+    { src: "profile", title: "core/agent-descriptor", tk: "≈60", w: 26, prev: "agent: main · mode: agent" },
+  ] },
+  { k: "tools", name: "工具", col: "--k-tools", n: 41, tk: "9.1k", sh: "37%", rows: [
+    { src: "fs-read", title: "read_file", tk: "≈120", w: 38, e: T.readDesc },
+    { src: "fs-read", title: "list_dir", tk: "≈90", w: 30, prev: "List entries of a workspace directory." },
+    { src: "shell", title: "bash", tk: "≈410", w: 80, prev: "Run a shell command in the workspace and return its output." },
+    { src: "fs-edit", title: "edit_file", tk: "≈260", w: 60, prev: "Replace an exact string in a workspace file." },
+  ], more: 37 },
+  { k: "rules", name: "规则", col: "--k-rules", n: 2, tk: "0.6k", sh: "2%", rows: [
+    { src: "host", title: "~/AGENTS.md", tk: "≈380", w: 66, e: T.rules },
+    { src: "host", title: "~/.agents/AGENTS.md", tk: "≈210", w: 40, prev: "# Shared instructions\n- Keep answers short." },
+  ] },
+  { k: "skills", name: "Skills", col: "--k-skills", n: 6, tk: "0.7k", sh: "3%", rows: [
+    { src: "review-kit", title: "review-pr", tk: "≈40", w: 20, e: T.skill },
+    { src: "skill", title: "commit-helper", tk: "≈38", w: 20, prev: "Write a conventional commit message for staged changes." },
+    { src: "skill", title: "frontend-review", tk: "≈52", w: 24, prev: "Review frontend changes against the design tokens." },
+  ], more: 3 },
+];
+const CLOSED = [["会话摘要", "--k-sum", "1 项", "3.8k", "15%"], ["会话内容", "--k-conv", "205 项", "9.6k", "38%"]];
+const modeIn = (e) => (e.mode === "new" ? "新增" : MODE[e.mode]);
+function previewHtml(e, r) {
+  if (!e) return esc(r.prev || "");
+  if (e.mode === "append") return `${esc(e.def)}\n\n<mark class="hl">${esc(e.add)}</mark>`;
+  return esc(finalText(e));
+}
+function panelRow(cat, r, D, st) {
+  const key = `${cat.k}:${r.title}`;
+  const open = !!st.open[key];
+  const e = r.e;
+  let src = `<span class="kchip">${esc(r.src)}</span>`, mk = "";
+  if (e && D === "a") mk = `<span class="mk" title="${e.pkg} · ${modeIn(e)}">${e.pkg} · ${modeIn(e)}</span>${r.stale ? '<span class="mk stale">旧版基准</span>' : ""}`;
+  if (e && D === "b") src = `<span class="kchip pkg" title="被插件包 ${e.pkg} 修改">${e.pkg}</span>`;
+  if (e && D === "c") { src = `<span class="kchip pkg">${e.pkg}</span>`; mk = `<span class="mk plain ${r.stale ? "stale" : ""}">${modeIn(e)}${r.stale ? "（旧版）" : ""}</span>`; }
+  const meta = `<div class="rm">${r.tk} tokens · 占本类 ${Math.max(1, Math.round(r.w / 6))}%</div>`;
+  const srcLine = e && D === "b" ? `<div class="rs">来源：插件包 <b>${e.pkg}</b> · ${modeIn(e)}${e.mode === "replace" ? ` · 默认文本 ${e.def.length} → ${finalText(e).length} 字符${r.stale ? "，基于旧版默认文本" : ""}` : e.mode === "append" ? ` · 默认文本 ${e.def.length} → ${finalText(e).length} 字符` : ""}</div>` : "";
+  return `<div class="erw ${open ? "open" : ""}"><button class="prow js-prow" data-key="${key}" aria-expanded="${open}"><svg class="pch" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4l4 4-4 4"/></svg>${src}<span class="ti" title="${esc(r.title)}">${esc(r.title)}</span>${mk}<span class="gauge"><i style="width:${r.w}%;background:var(${cat.col})"></i></span><span class="tk">${r.tk}</span></button>
+    ${open ? `<div class="rx">${meta}${srcLine}<pre class="pre">${previewHtml(e, r)}</pre></div>` : ""}</div>`;
+}
+function panelCat(cat, D, st) {
+  const open = st.cats[cat.k] !== false;
+  const mod = cat.rows.filter((r) => r.e), rest = cat.rows.filter((r) => !r.e);
+  let body;
+  if (D === "c" && mod.length) body = `<div class="grp-h">被插件包修改 ${mod.length}</div>${mod.map((r) => panelRow(cat, r, D, st)).join("")}<div class="grp-h">其他</div>${rest.map((r) => panelRow(cat, r, D, st)).join("")}`;
+  else body = cat.rows.map((r) => panelRow(cat, r, D, st)).join("");
+  return `<div class="cat"><button class="cat-h js-cat" data-k="${cat.k}" aria-expanded="${open}"><span class="pc">▶</span><span class="sw" style="background:var(${cat.col})"></span><span style="font-weight:500">${cat.name}</span><span class="cc">${cat.n} 项</span><span class="tt num">${cat.tk}</span><span class="ss num">${cat.sh}</span></button>
+    ${open ? body + (cat.more ? `<button class="moreb">再显示 ${cat.more} 项（共 ${cat.n}）</button>` : "") : ""}</div>`;
+}
+function s6(D, st) {
+  const seg = [...CATS.map((c) => [c.col, parseFloat(c.sh)]), ...CLOSED.map((c) => [c[1], parseFloat(c[4])])].map(([c, w]) => `<span style="width:${w}%;background:var(${c})"></span>`).join("");
+  return `<div class="frame"><p class="cap">右侧面板 · 上下文 · 明细</p><div class="panelwrap"><aside class="panel"><div class="ptabs"><span class="ptab">MD 文档</span><span class="ptab on">上下文</span><span class="ptab">子 Agent</span><span class="ptab">后台任务</span></div>
+    <section class="pcard"><div class="phd"><span class="t">上下文明细</span><span class="meta">对比：最近请求输入（第 12 轮 · 步 3）</span></div>
+    <div class="psubl"><span><b class="num">25.1k</b> 估算 · 最近请求实际 <b class="num">24,630</b></span><span class="num" style="margin-left:auto">258 项</span></div><div class="segbar">${seg}</div>
+    ${CATS.map((c) => panelCat(c, D, st)).join("")}
+    ${CLOSED.map((c) => `<div class="cat"><button class="cat-h" aria-expanded="false"><span class="pc">▶</span><span class="sw" style="background:var(${c[1]})"></span><span style="font-weight:500">${c[0]}</span><span class="cc">${c[2]}</span><span class="tt num">${c[3]}</span><span class="ss num">${c[4]}</span></button></div>`).join("")}
+    <div class="pfoot">≈ 为本地估算</div></section></aside></div></div>`;
+}
+
+/* ═════════ 区块定义 ═════════ */
+const SECTIONS = [
+  { id: "s1", no: 1, nav: "改动种类", title: "自进化页 · 待审核列表和历史：改动种类标签", render: s1, dirs: [
+    ["a", "A 胶囊", "A · 种类做成一枚胶囊，放在原因下面（历史放在来源行）。像现有的状态胶囊，一眼能看到；代价是每条修改多占一行。"],
+    ["b", "B 标题旁灰字", "B · 种类写成标题右边的一小段灰字，不加行也不加底色，最安静；代价是容易被当成标题的一部分，多个种类要用「+」连起来。"],
+    ["c", "C 按种类分组", "C · 待审核列表按种类分组，种类写在组标题上，行里不重复（清单规则：组内一致的标记放组标题）；代价是多种类的修改要自成一组，列表被拆散，历史里仍要写在来源行。"],
+  ] },
+  { id: "s2a", no: 2, nav: "上下文改动", title: "自进化页 · 修改详情：上下文改动一组", render: s2a, dirs: [
+    ["a", "A 展开是 diff", "A · 展开是 unified diff，和文件改动同一个外观，直接复用 UnifiedDiffLines，实现最省；代价是追加只看到末尾多了几行，覆盖要看红绿行才懂。"],
+    ["b", "B 左右并排", "B · 默认文本和最终文本左右并排，整段改写时最好读；代价是要新写双栏组件，窄窗里两栏很挤。"],
+    ["c", "C 只看最终文本", "C · 展开先看最终文本，改动处高亮，贴近模型实际收到的样子，可切到「默认文本」；代价是删掉的部分要切一下才看得到。"],
+  ] },
+  { id: "s2b", no: 3, nav: "回放结果", title: "自进化页 · 修改详情：回放结果", render: s2b, extra: [{ key: "replay", label: "回放状态", opts: [["on", "已回放"], ["off", "未回放（没有 Docker）"]] }], dirs: [
+    ["a", "A 放进「评估」", "A · 放在「评估」标签里 Harbor 结果下面，评估相关的证据在一处，不加标签；代价是评估标签变长，轨迹只有两个链接。"],
+    ["b", "B 单独的「回放」标签", "B · 单独一个「回放」标签，只有带回放的修改才出现；Harbor 和回放各自完整；代价是标签变成四个，要多点一下。"],
+    ["c", "C 展开看轨迹并排", "C · 还在「评估」标签里，每个会话展开后直接并排看两条轨迹的摘要（一行一个工具调用），不离开页面就能比；代价是展开后很高，摘要只是压缩后的一行一步。"],
+  ] },
+  { id: "s3", no: 4, nav: "常驻用量与提醒", title: "自进化页 · 页头或运行卡片：常驻用量和提醒", render: s3, extra: [{ key: "rem", label: "提醒", opts: [["one", "1 条"], ["three", "3 种各一条"], ["none", "无"]] }], dirs: [
+    ["a", "A 运行卡片里", "A · 运行卡片里多出用量一行和提醒行，打开页面就看到；代价是卡片变高，没有提醒时也多一行常驻用量。"],
+    ["b", "B 页头副标题 + 提示条", "B · 页头下面一行小字写用量，有提醒时点「N 条提醒」展开一条黄色提示条，最醒目；代价是提示条会把列表往下推。"],
+    ["c", "C 页头胶囊 + 弹层", "C · 页头右侧一个「常驻 27%」胶囊，点开弹层看用量和提醒，有提醒时胶囊带黄点；页面本身几乎不变，代价是要点一下才看到提醒。"],
+  ] },
+  { id: "s4", no: 5, nav: "审批卡", title: "会话里的审批卡（主动修改，D3 一行卡）", render: s4, extra: [{ key: "scen", label: "改动", opts: [["single", "改一个条目"], ["multi", "改多个条目"]] }], dirs: [
+    ["a", "A 一行写条目 id", "A · 一行里写「追加文本 tool/read_file/description」，最具体；多个条目写「等 N 个」。长 id 会被截断（窄窗先截断这一段）。"],
+    ["b", "B 只写数量和方式", "B · 一行里只写「改 4 个文本条目（追加 2、覆盖 1、新增 Skill 1）」，长度稳定、最安静；代价是要点开才知道改了哪几个。"],
+    ["c", "C 展开直接铺开", "C · 一行写法同 A，展开后每个条目的文本对比默认就是打开的，审批时少点几下；代价是条目多时展开区很长。"],
+  ] },
+  { id: "s5", no: 6, nav: "插件包行", title: "设置页 · 插件包列表：改了几个文本条目、带了几个 Skill", render: s5, dirs: [
+    ["a", "A 一行灰字", "A · 和「替换内置 Shell」同一种写法的灰字，最像现有的；代价是数量不太显眼。"],
+    ["b", "B 胶囊", "B · 和工具名同一种胶囊，数量一眼可数；代价是只有 Skill 或文本的包，这一行全是胶囊。"],
+    ["c", "C 灰字 + 可展开", "C · 灰字同 A，包名前多一个箭头，展开列出每个条目的 id 和方式、Skill 的 id；代价是行多了一个展开动作。"],
+  ] },
+  { id: "s6", no: 7, nav: "上下文面板", title: "上下文面板 · 被改过的文本标出是哪个包、追加还是覆盖", render: s6, dirs: [
+    ["a", "A 标题后加标记", "A · 标题后面加一枚「包名 · 追加」标记，包名和方式都看得见；代价是面板窄时标题和包名会被截断（这里面板 420px）。"],
+    ["b", "B 来源标签换成包名", "B · 把行首的来源标签换成包名（蓝色），不加宽度；追加还是覆盖点开才看到，展开区第一行写来源。"],
+    ["c", "C 置顶成一组", "C · 每个分类里被改过的置顶成一组「被插件包修改」，行里写包名和方式；一眼看到本类全部改动，代价是行的顺序和默认不同。"],
+  ] },
+];
+
+/* ═════════ 状态与渲染 ═════════ */
+const S = { theme: "light", narrow: false, dir: {}, opt: { replay: "on", rem: "one", scen: "single" } };
+const U = {};
+SECTIONS.forEach((s) => (S.dir[s.id] = "a"));
+function resetU() {
+  Object.assign(U, {
+    s2a: { tab: "change", open: { "s2a:0": true, "s2a:2": true }, side: {}, rpOpen: {} },
+    s2b: { tab: "eval", open: {}, side: {}, rpOpen: { "修复登录回调": true } },
+    s3: { pop: false, remOpen: true },
+    s4: { more: false, rejecting: false, done: null, open: {}, side: {} },
+    s5: { rowOpen: { "read-hints": true } },
+    s6: { open: { "tools:read_file": true }, cats: {} },
+  });
+}
+resetU();
+
+function headerHtml(sec) {
+  const D = S.dir[sec.id];
+  const dirs = sec.dirs.map(([k, l]) => `<button data-k="${k}" aria-pressed="${D === k}">${l}</button>`).join("");
+  const xs = (sec.extra || []).map((x) => `<span class="xg">${x.label}<span class="seg xseg" data-opt="${x.key}">${x.opts.map(([v, l]) => `<button data-v="${v}" aria-pressed="${S.opt[x.key] === v}">${l}</button>`).join("")}</span></span>`).join("");
+  return `<header class="sh"><h2><span class="no">${sec.no}</span>${sec.title}</h2><div class="shrow"><span class="xg">方向<span class="seg dirseg">${dirs}</span></span>${xs}</div><p class="stance">${sec.dirs.find((d) => d[0] === D)[2]}</p></header>`;
+}
+function renderSec(id) {
+  const sec = SECTIONS.find((s) => s.id === id);
+  const el = document.getElementById(`sec-${id}`);
+  const stage = sec.render(S.dir[id], U[id]);
+  el.innerHTML = headerHtml(sec) + `<div class="stage">${stage.replace(/class="frame(?=[" ])/g, `class="frame${S.narrow ? " narrow" : ""}`)}</div>`;
+}
+function renderAll() { SECTIONS.forEach((s) => renderSec(s.id)); }
+document.getElementById("main").innerHTML = SECTIONS.map((s) => `<section class="demo" id="sec-${s.id}" data-id="${s.id}"></section>`).join("");
+document.getElementById("nav").innerHTML = SECTIONS.map((s) => `<a href="#sec-${s.id}">${s.no} ${s.nav}</a>`).join("");
+
+function setTab(id, dir) { if (id === "s2b") U.s2b.tab = dir === "b" ? "replay" : "eval"; }
+
+document.addEventListener("click", (ev) => {
+  const q = (s) => ev.target.closest(s);
+  const secEl = q(".demo");
+  const id = secEl && secEl.dataset.id;
+  let t;
+  if ((t = q("#theme button"))) { S.theme = t.dataset.v; document.documentElement.dataset.theme = S.theme; document.querySelectorAll("#theme button").forEach((b) => b.setAttribute("aria-pressed", String(b === t))); return; }
+  if ((t = q("#width button"))) { S.narrow = t.dataset.v === "narrow"; document.querySelectorAll("#width button").forEach((b) => b.setAttribute("aria-pressed", String(b === t))); return renderAll(); }
+  if (!id) return;
+  // 弹层：点外面关
+  if (id === "s3" && U.s3.pop && !q(".pop") && !q(".js-pop")) { U.s3.pop = false; renderSec(id); if (!q(".js-pop")) return; }
+  if ((t = q(".dirseg button"))) { S.dir[id] = t.dataset.k; setTab(id, t.dataset.k); return renderSec(id); }
+  if ((t = q(".xseg button"))) { S.opt[t.parentElement.dataset.opt] = t.dataset.v; return renderSec(id); }
+  const st = U[id];
+  if ((t = q(".js-eopen"))) { const k = t.dataset.key; const cur = t.getAttribute("aria-expanded") === "true"; st.open[k] = !cur; return renderSec(id); }
+  if ((t = q(".js-side"))) { st.side[t.dataset.key] = t.dataset.v; return renderSec(id); }
+  if ((t = q(".js-tab"))) { st.tab = t.dataset.k; return renderSec(id); }
+  if ((t = q(".js-rp"))) { st.rpOpen[t.dataset.s] = !st.rpOpen[t.dataset.s]; return renderSec(id); }
+  if ((t = q(".js-traj"))) return toast(`（演示）打开「${t.dataset.s}」${t.dataset.w}的轨迹`);
+  if ((t = q(".js-session"))) return toast(`（演示）打开会话「${t.dataset.s}」`);
+  if ((t = q(".js-rem"))) { st.remOpen = !st.remOpen; return renderSec(id); }
+  if ((t = q(".js-pop"))) { st.pop = !st.pop; return renderSec(id); }
+  if ((t = q(".js-more-toggle"))) { st.more = !st.more; return renderSec(id); }
+  if (q(".js-reject")) { st.rejecting = true; return renderSec(id); }
+  if (q(".js-cancel")) { st.rejecting = false; return renderSec(id); }
+  if (q(".js-approve")) { st.done = "ok"; return renderSec(id); }
+  if (q(".js-deny")) { st.done = "no"; st.rejecting = false; return renderSec(id); }
+  if (q(".js-redo")) { st.done = null; st.more = false; return renderSec(id); }
+  if ((t = q(".js-brow"))) { st.rowOpen[t.dataset.n] = !st.rowOpen[t.dataset.n]; return renderSec(id); }
+  if ((t = q(".js-prow"))) { st.open[t.dataset.key] = !st.open[t.dataset.key]; return renderSec(id); }
+  if ((t = q(".js-cat"))) { st.cats[t.dataset.k] = st.cats[t.dataset.k] === false; return renderSec(id); }
+});
+document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && U.s3.pop) { U.s3.pop = false; renderSec("s3"); } });
+
+/* 截图用：#theme=dark&narrow=1&s1=b&s2b=c&rem=three&replay=off&scen=multi&s3pop=1&s4more=1&s6open=tools:read_file */
+(function applyHash() {
+  const p = new URLSearchParams(location.hash.slice(1));
+  if (p.get("theme") === "dark") { S.theme = "dark"; document.documentElement.dataset.theme = "dark"; document.querySelectorAll("#theme button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === "dark"))); }
+  if (p.get("narrow") === "1") { S.narrow = true; document.querySelectorAll("#width button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === "narrow"))); }
+  SECTIONS.forEach((s) => { const v = p.get(s.id); if (v) { S.dir[s.id] = v; setTab(s.id, v); } });
+  for (const k of ["rem", "replay", "scen"]) if (p.get(k)) S.opt[k] = p.get(k);
+  if (p.get("s3pop")) U.s3.pop = true;
+  if (p.get("s4more")) U.s4.more = true;
+  if (p.get("s2aopen")) U.s2a.open["s2a:" + p.get("s2aopen")] = true;
+  if (p.get("s2bopen")) U.s2b.open["s2b:" + p.get("s2bopen")] = true;
+  if (p.get("s2atab")) U.s2a.tab = p.get("s2atab");
+  if (p.get("s6open")) p.get("s6open").split(",").forEach((k) => (U.s6.open[k] = true));
+})();
+renderAll();
+</script>
+</body>
+</html>
