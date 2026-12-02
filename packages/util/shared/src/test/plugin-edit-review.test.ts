@@ -56,6 +56,37 @@ describe("plugin edit review", () => {
     expect(pluginEditReviewProblem(review([file("a.ts", lines(1900, 150)), file("b.ts", lines(1900, 150))]))).toContain("bytes");
   });
 
+  describe("context and replay review fields", () => {
+    const entry = { entryId: "system/test", mode: "replace" as const, defaultText: "old", finalText: "new", diff: "--- default\n+++ final\n@@ -1 +1 @@\n-old\n+new", residentDelta: -1 };
+    const changes = { tools: { added: [], changed: [], removed: [] }, builtins: { replaced: [], disabled: [] }, context: [entry] };
+    const replay = { status: "ran" as const, sessions: [{ sessionId: "s1", status: "ran" as const, verdict: "same" as const, reason: "Same answer", tracePaths: { current: "/eval/current.json", candidate: "/eval/candidate.json" } }] };
+
+    it("accepts context-only reviews and rejects malformed new fields", () => {
+      expect(pluginEditReviewProblem({ ...review(), changes, kinds: ["context"], replaySessions: ["s1"], replay })).toBeUndefined();
+      for (const [field, value] of Object.entries({ entryId: "", mode: "edit", defaultText: 0, finalText: null, diff: [], residentDelta: 0.1, truncated: "true" })) {
+        expect(pluginEditReviewProblem({ ...review(), changes: { ...changes, context: [{ ...entry, [field]: value }] } })).toContain(`context[0].${field}`);
+      }
+      expect(pluginEditReviewProblem({ ...review(), changes: { ...changes, context: [{ ...entry, mode: ["replace"] }] } })).toContain("mode");
+      expect(pluginEditReviewProblem({ ...review(), kinds: ["code"] })).toContain("kinds");
+      expect(pluginEditReviewProblem({ ...review(), replaySessions: ["1", "2", "3", "4"] })).toContain("replaySessions");
+      expect(pluginEditReviewProblem({ ...review(), replay: { ...replay, sessions: [{ ...replay.sessions[0], verdict: "better" }] } })).toContain("verdict");
+    });
+
+    it("bounds multibyte context texts, unified diffs and replay explanations without mutating input", () => {
+      const input: PluginEditReview = { ...review([file("small.ts", "+untouched")]), changes: { ...changes, context: [{ ...entry, defaultText: "文😀".repeat(100_000), finalText: "变😀".repeat(100_000), diff: lines(3000, 100) }] }, replaySessions: ["s1", "s2", "s3", "s4"], replay: { ...replay, sessions: [{ ...replay.sessions[0]!, reason: "R".repeat(100_000) }] } };
+      const cut = truncatePluginEditReview(input);
+      expect(new TextEncoder().encode(JSON.stringify(cut)).length).toBeLessThanOrEqual(PLUGIN_EDIT_REVIEW_LIMITS.requestBytes);
+      expect(pluginEditReviewProblem(cut)).toBeUndefined();
+      expect(cut.changes!.context![0]!.truncated).toBe(true);
+      expect(cut.files[0]!.diff).toBe("+untouched");
+      expect(cut.replaySessions).toHaveLength(3);
+      expect(cut.replay!.sessions[0]!.reason.length).toBe(1000);
+      expect(cut.replay!.sessions[0]!.tracePaths).toEqual(replay.sessions[0]!.tracePaths);
+      expect(input.changes!.context![0]!.defaultText).toHaveLength(300_000);
+      expect(input.changes!.context![0]!.truncated).toBeUndefined();
+    });
+  });
+
   describe("passive edit fields", () => {
     const report = {
       schemaVersion: 1 as const,

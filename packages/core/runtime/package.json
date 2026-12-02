@@ -119,7 +119,9 @@
     "@actspace/sandbox-nono": "workspace:*",
     "@actspace/sandbox-seatbelt": "workspace:*",
     "@actspace/subagent-codex": "workspace:*",
-    "@actspace/subagent-claude-code": "workspace:*"
+    "@actspace/subagent-claude-code": "workspace:*",
+    "@actspace/context-texts": "workspace:*",
+    "@actspace/context-files": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "catalog:",

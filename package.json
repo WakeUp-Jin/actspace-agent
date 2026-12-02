@@ -111,7 +111,8 @@
     "test:package-cutover": "node --test scripts/test/package-cutover.test.mjs"
   },
   "dependencies": {
-    "@actspace/desktop-app": "workspace:*"
+    "@actspace/desktop-app": "workspace:*",
+    "@actspace/context-texts": "workspace:*"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.6",

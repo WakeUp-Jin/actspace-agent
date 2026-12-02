@@ -6,6 +6,7 @@ import { renderLostNotification, renderOutputMatchNotification, renderTaskNotifi
 import { BackgroundTaskError, type BackgroundTaskDelivery, type BackgroundTaskKind, type BackgroundTaskOutput, type BackgroundTaskOutputOptions, type BackgroundTaskRecord, type BackgroundTaskSource, type BackgroundTaskStatus, type BackgroundTaskTerminal } from "./types.js";
 
 export type BackgroundTaskRegistryOptions = {
+  readonly getText?: import("@actspace/shared").ContextTextGetter;
   readonly openSession: (sessionId: string) => Promise<SessionHandle>;
   /** Ask the scheduler to deliver pending notifications to an idle Session. */
   readonly wake: (sessionId: string) => void;

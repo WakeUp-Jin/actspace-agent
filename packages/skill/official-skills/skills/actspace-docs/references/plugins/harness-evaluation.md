@@ -24,6 +24,8 @@
 
 ## 依赖的服务
 
+- `context.texts`（必需）
+- `llm.service`（必需）
 - `actspace.host.session`（必需）
 - `actspace.host.model-connection`（可选）
 

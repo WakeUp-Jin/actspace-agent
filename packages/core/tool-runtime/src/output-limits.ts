@@ -40,6 +40,7 @@ const DETAIL_MAX_BLOCKS = 256;
 const DETAIL_LABEL_CHARS = 200;
 
 export type ToolResultBounds = {
+  readonly texts?: import("@actspace/shared").ContextTextsService;
   /**
    * 这次调用给模型的输出最多多少个字符（UTF-16 单元，和上下文估算用的单位一致）。
    * 来自这一批调用按上下文窗口共用的额度（ToolOutputBudget）；不给就只受字节上限约束。

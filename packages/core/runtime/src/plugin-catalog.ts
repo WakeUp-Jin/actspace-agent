@@ -52,6 +52,8 @@ import { manifest as subagentCodexManifest } from "@actspace/subagent-codex/mani
 import { manifest as subagentClaudeCodeManifest } from "@actspace/subagent-claude-code/manifest";
 import { manifest as todoToolsManifest, projectionManifest as todoProjectionManifest } from "@actspace/tool-todo/manifest";
 import { manifest as webManifest } from "@actspace/tool-web/manifest";
+import { manifest as contextTextsManifest } from "@actspace/context-texts/manifest";
+import { manifest as contextFilesManifest } from "@actspace/context-files/manifest";
 import { agentFactoryManifest, agentRuntimeManifest, runtimeManifest, sessionRuntimeManifest } from "./manifests.js";
 
 /** Where a plugin is loaded: the Host's Cordis loader (`cordis.yml`), a session's Harness, or both. */
@@ -104,6 +106,7 @@ export const PLUGIN_CATALOG: readonly PluginCatalogEntry[] = Object.freeze([
   { id: "llm-service", manifest: llmServiceManifest, module: "@actspace/llm-service/plugin", loaders: ["host", "harness"], directory: "llm" },
   { id: "todo-projection", manifest: todoProjectionManifest, module: "@actspace/tool-todo/projection", loaders: host, directory: "todo" },
   { id: "core-agent", manifest: coreAgentManifest, module: "@actspace/agent/plugin", loaders: host, directory: "core" },
+  { id: "context-texts", manifest: contextTextsManifest, module: "@actspace/context-texts/plugin", loaders: host, directory: "context" },
   { id: "agent-runtime", manifest: agentRuntimeManifest, module: "@actspace/runtime/agent-runtime", loaders: host, directory: "core" },
   { id: "hand-service", manifest: handServiceManifest, module: "@actspace/hand-service/plugin", loaders: host, directory: "hand" },
   { id: "headless-runner", manifest: headlessManifest, module: "@actspace/headless/plugin", loaders: host, directory: "host" },
@@ -123,6 +126,7 @@ export const PLUGIN_CATALOG: readonly PluginCatalogEntry[] = Object.freeze([
   { id: "sandbox-nono", manifest: sandboxNonoManifest, module: "@actspace/sandbox-nono/plugin", loaders: harness, directory: "sandbox", admitOnHost: true },
   { id: "sandbox-seatbelt", manifest: sandboxSeatbeltManifest, module: "@actspace/sandbox-seatbelt/plugin", loaders: harness, directory: "sandbox", admitOnHost: true },
   { id: "tools-runtime", manifest: toolRuntimeManifest, module: "@actspace/tool-runtime/plugin", loaders: harness, directory: "core" },
+  { id: "context-files", manifest: contextFilesManifest, module: "@actspace/context-files/plugin", loaders: harness, directory: "context" },
   { id: "context-engine", manifest: contextEngineManifest, module: "@actspace/context-engine/plugin", loaders: harness, codec: "@actspace/context-engine/codec", directory: "context" },
   { id: "prompt-runtime", manifest: promptManifest, module: "@actspace/prompt/plugin", loaders: harness, directory: "context" },
   { id: "context-assembly", manifest: contextAssemblyManifest, module: "@actspace/context-assembly/plugin", loaders: harness, directory: "context" },

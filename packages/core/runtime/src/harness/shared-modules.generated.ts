@@ -24,10 +24,13 @@ export const SHARED_MODULES = [
   { specifier: "@actspace/context-engine/codec", from: "@actspace/context-disclosure" },
   { specifier: "@actspace/context-engine/manifest", from: "@actspace/runtime" },
   { specifier: "@actspace/context-engine/state", from: "@actspace/context-disclosure" },
+  { specifier: "@actspace/context-files/manifest", from: "@actspace/runtime" },
   { specifier: "@actspace/context-rules/manifest", from: "@actspace/runtime" },
   { specifier: "@actspace/context-runtime/manifest", from: "@actspace/runtime" },
   { specifier: "@actspace/context-skills/manifest", from: "@actspace/runtime" },
   { specifier: "@actspace/context-system/manifest", from: "@actspace/runtime" },
+  { specifier: "@actspace/context-texts/manifest", from: "@actspace/runtime" },
+  { specifier: "@actspace/context-texts/types", from: "@actspace/runtime" },
   { specifier: "@actspace/context-tools/manifest", from: "@actspace/runtime" },
   { specifier: "@actspace/cordis-adapter", from: "@actspace/agent" },
   { specifier: "@actspace/desktop-app/manifest", from: "@actspace/runtime" },
@@ -93,6 +96,7 @@ export const SHARED_MODULES = [
   { specifier: "@actspace/tool-subagent/manifest", from: "@actspace/runtime" },
   { specifier: "@actspace/tool-todo/manifest", from: "@actspace/runtime" },
   { specifier: "@actspace/tool-web/manifest", from: "@actspace/runtime" },
+  { specifier: "yaml", from: "@actspace/context-texts" },
 ] as const satisfies readonly { readonly specifier: string; readonly from: string }[];
 
 export const SHARED_MODULE_SPECIFIERS: readonly string[] = SHARED_MODULES.map(item => item.specifier);

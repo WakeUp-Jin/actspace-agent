@@ -1,0 +1,2 @@
+import { defineBuiltinPluginManifest } from "@actspace/cordis-adapter";
+export const manifest = defineBuiltinPluginManifest({display: {title: "文本登记表", description: "管理发给模型的文本条目", scope: "global", defaultEnabled: true, canDisable: false}, pluginId: "actspace.context-texts", version: "0.1.0", name: "文本登记表", entry: {entryId: "context.texts", behavior: "./plugin.js"}, host: {required: [], optional: []}, frontend: null, injects: [], contributions: {services: ["context.texts"], tools: [], prompts: [], events: []}});

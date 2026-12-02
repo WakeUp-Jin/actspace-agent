@@ -4,7 +4,7 @@ import { HARNESS_EVALUATION_SERVICE, MODEL_CONNECTION_PORT } from "./types.js";
 
 // 和 Agent factory 一样，只读取现有 Session Host 端口的数据目录。
 export const EVALUATION_HOST_VIEW = serviceView<{ readonly dataRoot: string }>(ACTSPACE_SERVICE_IDS.hostSession);
-export const inject = ["actspace.host.session"];
+export const inject = ["context.texts", "llm.service", "actspace.host.session"];
 
 export function apply(ctx: CordisContext): void {
   const host = getService(ctx, EVALUATION_HOST_VIEW);

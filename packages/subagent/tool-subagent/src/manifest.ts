@@ -11,6 +11,6 @@ export const manifest = defineBuiltinPluginManifest({
   entry: { entryId: "subagent-tools", behavior: "./plugin.js" },
   host: { required: [], optional: [] },
   frontend: null,
-  injects: ["tools.runtime", "agent.registry", "actspace.host.subagents"],
+  injects: ["context.texts", "tools.runtime", "agent.registry", "actspace.host.subagents"],
   contributions: { services: ["tools.subagents"], tools: [...SUBAGENT_TOOL_NAMES], prompts: [], events: [] },
 });

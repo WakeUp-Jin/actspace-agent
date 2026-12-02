@@ -13,6 +13,8 @@ kind: "package-group"
 
 | 包 | 角色 | 类别 | 默认 | 职责 |
 | --- | --- | --- | --- | --- |
+| `context-texts` | 接口 | 全局 | 开 | Host 共享的文本登记表与默认文本查询；提供 `context.texts` |
+| `context-files` | 实现 | 会话 | 开 | 插件包上下文文件的加载入口，当前为空实现骨架 |
 | `context-engine` | 接口 | 会话 | 开 | 长期 Context 实例、来源注册表、reconcile、`LlmInput` 转换、状态事件、只读投影和唯一的压缩协调器；提供 `context.engine`，带 Codec |
 | `prompt` | 接口 | 会话 | 开 | 提示词模板与渲染、Prompt contributor、来源支持（`./source-support`）、Host 来源加载；提供 `prompt.runtime` |
 | `context-assembly` | 接口 | 会话 | 开 | 上下文装配登记表：来源按种类和 Agent 角色登记、工具结果观察者登记，按角色搭出 `ContextSourceRegistry`；提供 `context.assembly` |

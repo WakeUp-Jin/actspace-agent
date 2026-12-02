@@ -88,6 +88,7 @@ export interface LoopInputSource {
 /** Loop 用到的 `session.checkpoint`：只要 flush。 */
 export const LOOP_CHECKPOINT_VIEW = serviceView<{ flush(input: { readonly sessionId: string; readonly throughSeq: number; readonly reason: string }): Promise<void> }>(ACTSPACE_SERVICE_IDS.sessionCheckpoint);
 export type AgentLoopOptions = {
+  readonly getText?: import("@actspace/shared").ContextTextGetter;
   readonly descriptor: AgentDescriptor;
   readonly scope: AgentScope;
   readonly session: SessionHandle;

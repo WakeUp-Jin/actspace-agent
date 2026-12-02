@@ -7,7 +7,7 @@ type SessionRuntime = { getOpen(sessionId: string): { readonly header: SessionHe
 /** 这个包用到的 `session.runtime`：只看打开着的会话的 header。 */
 export const SIDE_CHAT_SESSIONS_VIEW = serviceView<SessionRuntime>(ACTSPACE_SERVICE_IDS.sessionRuntime);
 
-export const inject = Object.freeze(["session.runtime"]);
+export const inject = Object.freeze(["context.texts", "session.runtime"]);
 
 /** Gives every live side chat its boundary prompt; nothing is written to the Journal. */
 export class SideChatService {

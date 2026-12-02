@@ -3,7 +3,7 @@ import { AGENT_REGISTRY_SERVICE } from "@actspace/agent";
 import { TOOL_RUNTIME_SERVICE } from "@actspace/tool-runtime";
 import { registerSubagentTools, SUBAGENT_HOST_PORT } from "@actspace/subagent";
 
-export const inject = ["tools.runtime", "agent.registry", "actspace.host.subagents"];
+export const inject = ["context.texts", "tools.runtime", "agent.registry", "actspace.host.subagents"];
 /** Tool definitions belong to the Harness; scheduling belongs to the Host's SubagentManager. */
 export function apply(ctx: CordisContext): void {
   const tools = requireService(ctx, TOOL_RUNTIME_SERVICE, "Subagent tools plugin");

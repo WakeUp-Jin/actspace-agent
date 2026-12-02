@@ -16,7 +16,7 @@ export const HARNESS_ENGINEER_AGENT_RUNTIME_VIEW = serviceView<{ pluginEdits(): 
 /** Host 的诊断出口：后台出错（修改流程、一次运行）记在这里，没人在等它们的结果。 */
 export const HARNESS_ENGINEER_DIAGNOSTIC_VIEW = serviceView<{ readonly onHarnessDiagnostic?: (error: unknown) => void }>(ACTSPACE_SERVICE_IDS.hostAgent);
 
-export const inject = Object.freeze(["actspace.host.session", "session.runtime", "agent.runtime"]);
+export const inject = Object.freeze(["context.texts", "actspace.host.session", "session.runtime", "agent.runtime"]);
 
 export function apply(ctx: CordisContext): void | Promise<void> {
   const host = getService(ctx, HARNESS_ENGINEER_HOST_VIEW);

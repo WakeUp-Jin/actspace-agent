@@ -3,7 +3,7 @@ import { readFileReferenceBlocks, readResponseExcerptBlocks, renderFileReference
 import type { LlmMessage, LlmContentBlock } from "@actspace/llm-service";
 import type { ArtifactResolver } from "./types.js";
 
-export async function convertMessages(values: readonly RuntimeJsonValue[], sessionId: string, resolveArtifact?: ArtifactResolver): Promise<readonly LlmMessage[]> {
+export async function convertMessages(values: readonly RuntimeJsonValue[], sessionId: string, resolveArtifact?: ArtifactResolver, _texts?: import("@actspace/shared").ContextTextsService): Promise<readonly LlmMessage[]> {
     const paths = new Map<string, string>();
     for (const value of values) {
       if (!isRecord(value) || !Array.isArray(value.content)) continue;

@@ -25,6 +25,7 @@
 
 ## 依赖的服务
 
+- `context.texts`（必需）
 - `actspace.host.session`（必需）
 - `session.runtime`（必需）
 - `agent.runtime`（必需）

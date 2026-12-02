@@ -26,6 +26,7 @@
 
 ## 依赖的服务
 
+- `context.texts`（必需）
 - `tools.approval`（必需）
 
 ## 注册的工具

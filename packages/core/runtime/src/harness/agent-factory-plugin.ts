@@ -1,3 +1,4 @@
+import { CONTEXT_TEXTS_SERVICE } from "@actspace/context-texts/types";
 import { AUTO_REVIEW_SERVICE } from "@actspace/auto-review";
 import { reviewSessionAction } from "./review-session-action.js";
 import { CONTEXT_ENGINE_SERVICE } from "@actspace/context-engine";
@@ -42,6 +43,7 @@ export const inject = Object.freeze([
   "tools.runtime",
   "prompt.runtime",
   "context.engine",
+  "context.texts",
   CONTEXT_ASSEMBLY_SERVICE_ID,
 ]);
 
@@ -107,6 +109,7 @@ function createAgentFactory(ctx: CordisContext, hostReadableFiles: HostReadableF
   const tools = requireService(ctx, TOOL_RUNTIME_SERVICE, CONSUMER);
   const prompt = requireService(ctx, PROMPT_RUNTIME_SERVICE, CONSUMER);
 
+  const texts = requireService(ctx, CONTEXT_TEXTS_SERVICE, CONSUMER);
   const engine = requireService(ctx, CONTEXT_ENGINE_SERVICE, CONSUMER);
   const assembly = requireService(ctx, CONTEXT_ASSEMBLY_SERVICE, CONSUMER);
   const activeSessions = new Map<string, import("@actspace/session-persistence").SessionHandle>();
@@ -210,7 +213,7 @@ function createAgentFactory(ctx: CordisContext, hostReadableFiles: HostReadableF
     }
     const binding = tools.bindAgentScope(session.header.sessionId, subject.agentId, () => new Set(allowedToolNames ?? []));
     scope.disposer.add(binding.dispose);
-    const loop = new AgentLoop({ contextSources: createSources(scope, descriptor, workspaceRoot, role), contextExtensions: role === "fork" ? forkExtensions(session, scope.identity.scopeId) : extensions(session.header.sessionId, scope.identity.scopeId, "subagent"), observeContextToolResult, createContextEngine: options => engine.create(options), descriptor, scope, agentSubject: subject, session, inbox: new MainAgentInbox(session), llm, tools, toolEnvironment: scopedToolEnvironment, toolScopeToken: binding.token, compositionDigest: host.compositionDigest, hostCapabilityDigest: host.hostCapabilityDigest, host: host.host, ...(allowedToolNames === undefined ? {} : { allowedToolNames: new Set(allowedToolNames) }), compaction: engine.compaction, onLiveEvent: host.onLiveEvent, context: scopeContext(ctx, scope.scopeKey, scope.disposer) });
+    const loop = new AgentLoop({ contextSources: createSources(scope, descriptor, workspaceRoot, role), contextExtensions: role === "fork" ? forkExtensions(session, scope.identity.scopeId) : extensions(session.header.sessionId, scope.identity.scopeId, "subagent"), observeContextToolResult, createContextEngine: options => engine.create({ ...options, texts }), getText: (id, variables) => texts.get(id, variables), descriptor, scope, agentSubject: subject, session, inbox: new MainAgentInbox(session), llm, tools, toolEnvironment: scopedToolEnvironment, toolScopeToken: binding.token, compositionDigest: host.compositionDigest, hostCapabilityDigest: host.hostCapabilityDigest, host: host.host, ...(allowedToolNames === undefined ? {} : { allowedToolNames: new Set(allowedToolNames) }), compaction: engine.compaction, onLiveEvent: host.onLiveEvent, context: scopeContext(ctx, scope.scopeKey, scope.disposer) });
     if (signal !== undefined) {
       const abort = () => loop.abort(typeof signal.reason === "string" ? signal.reason : "parent-abort");
       if (signal.aborted) abort(); else signal.addEventListener("abort", abort, { once: true });
@@ -247,7 +250,7 @@ function createAgentFactory(ctx: CordisContext, hostReadableFiles: HostReadableF
       const subject: AgentSubject = Object.freeze({ agentId, scopeId: scope.identity.scopeId, descriptorId: descriptor.id });
       const inbox = new MainAgentInbox(session);
       const workspaceRoot = resolveSessionWorkspaceRoot(session.header, session.journal, host.workspaceRoot);
-      const loop = new AgentLoop({ contextSources: createSources(scope, descriptor, workspaceRoot, "main"), contextExtensions: extensions(session.header.sessionId, scope.identity.scopeId, "main"), observeContextToolResult, createContextEngine: options => engine.create(options), descriptor, scope, agentSubject: subject, session, inbox, inputSource: run.inputSource, modeRuntime: async mode => { const compaction = getService(ctx, COMPACTION_RUNTIME_SERVICE); return { compaction: mode === "chat" && compaction ? engine.compaction.withStrategy(compaction.withTriggerRatio(host.chatCompactionTriggerRatio ?? (() => 0.8))) : engine.compaction }; }, llm, tools, toolEnvironment: activeSession => {
+      const loop = new AgentLoop({ contextSources: createSources(scope, descriptor, workspaceRoot, "main"), contextExtensions: extensions(session.header.sessionId, scope.identity.scopeId, "main"), observeContextToolResult, createContextEngine: options => engine.create({ ...options, texts }), getText: (id, variables) => texts.get(id, variables), descriptor, scope, agentSubject: subject, session, inbox, inputSource: run.inputSource, modeRuntime: async mode => { const compaction = getService(ctx, COMPACTION_RUNTIME_SERVICE); return { compaction: mode === "chat" && compaction ? engine.compaction.withStrategy(compaction.withTriggerRatio(host.chatCompactionTriggerRatio ?? (() => 0.8))) : engine.compaction }; }, llm, tools, toolEnvironment: activeSession => {
         const environment = toolEnvironmentFor(activeSession);
         const broker = environment.approvalBroker;
         return !broker || !run.budget ? environment : { ...environment, approvalBroker: {

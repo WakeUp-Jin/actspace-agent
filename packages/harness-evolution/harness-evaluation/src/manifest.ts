@@ -10,7 +10,7 @@ export const manifest = defineBuiltinPluginManifest({
   entry: { entryId: "harness-evaluation", behavior: "./plugin.js", required: false },
   host: { required: [], optional: [] },
   frontend: null,
-  injects: ["actspace.host.session"],
+  injects: ["context.texts", "llm.service", "actspace.host.session"],
   // 没有 Host 提供模型连接时，服务仍然加载，`evaluate` 返回 `not-evaluated`（`no-model`）。
   optionalInjects: ["actspace.host.model-connection"],
   contributions: { services: ["harness.evaluation"], tools: [], prompts: [], events: [] },

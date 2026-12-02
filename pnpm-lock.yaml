@@ -40,6 +40,9 @@ importers:
 
   .:
     dependencies:
+      '@actspace/context-texts':
+        specifier: workspace:*
+        version: link:packages/context/context-texts
       '@actspace/desktop-app':
         specifier: workspace:*
         version: link:packages/host/desktop-app
@@ -923,6 +926,25 @@ importers:
         specifier: 'catalog:'
         version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@24.19.2)(jsdom@26.1.0)(vite@8.3.7(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
+  packages/context/context-files:
+    dependencies:
+      '@actspace/cordis-adapter':
+        specifier: workspace:*
+        version: link:../../composition/cordis-adapter
+      '@actspace/shared':
+        specifier: workspace:*
+        version: link:../../util/shared
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.2
+      typescript:
+        specifier: 'catalog:'
+        version: 5.9.3
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@24.19.2)(jsdom@26.1.0)(vite@8.3.7(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
   packages/context/context-rules:
     dependencies:
       '@actspace/context-assembly':
@@ -1012,6 +1034,28 @@ importers:
       '@actspace/prompt':
         specifier: workspace:*
         version: link:../prompt
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.2
+      typescript:
+        specifier: 'catalog:'
+        version: 5.9.3
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@24.19.2)(jsdom@26.1.0)(vite@8.3.7(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
+  packages/context/context-texts:
+    dependencies:
+      '@actspace/cordis-adapter':
+        specifier: workspace:*
+        version: link:../../composition/cordis-adapter
+      '@actspace/shared':
+        specifier: workspace:*
+        version: link:../../util/shared
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -1252,6 +1296,9 @@ importers:
       '@actspace/context-engine':
         specifier: workspace:*
         version: link:../../context/context-engine
+      '@actspace/context-files':
+        specifier: workspace:*
+        version: link:../../context/context-files
       '@actspace/context-rules':
         specifier: workspace:*
         version: link:../../context/context-rules
@@ -1264,6 +1311,9 @@ importers:
       '@actspace/context-system':
         specifier: workspace:*
         version: link:../../context/context-system
+      '@actspace/context-texts':
+        specifier: workspace:*
+        version: link:../../context/context-texts
       '@actspace/context-tools':
         specifier: workspace:*
         version: link:../../context/context-tools
@@ -1459,6 +1509,9 @@ importers:
         specifier: workspace:*
         version: link:../../util/shared
     devDependencies:
+      '@actspace/context-texts':
+        specifier: workspace:*
+        version: link:../../context/context-texts
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.2
@@ -1857,6 +1910,9 @@ importers:
         specifier: workspace:*
         version: link:../../core/tool-runtime
     devDependencies:
+      '@actspace/context-texts':
+        specifier: workspace:*
+        version: link:../../context/context-texts
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.2
@@ -2415,6 +2471,9 @@ importers:
       '@actspace/composition':
         specifier: workspace:*
         version: link:../../composition/composition
+      '@actspace/context-texts':
+        specifier: workspace:*
+        version: link:../../context/context-texts
       '@actspace/cordis-adapter':
         specifier: workspace:*
         version: link:../../composition/cordis-adapter

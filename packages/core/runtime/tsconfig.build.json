@@ -55,6 +55,9 @@
       "path": "./../../context/context-engine/tsconfig.build.json"
     },
     {
+      "path": "./../../context/context-files/tsconfig.build.json"
+    },
+    {
       "path": "./../../context/context-rules/tsconfig.build.json"
     },
     {
@@ -65,6 +68,9 @@
     },
     {
       "path": "./../../context/context-system/tsconfig.build.json"
+    },
+    {
+      "path": "./../../context/context-texts/tsconfig.build.json"
     },
     {
       "path": "./../../context/context-tools/tsconfig.build.json"

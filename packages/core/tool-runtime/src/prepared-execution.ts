@@ -49,6 +49,7 @@ export interface ToolJournalPort {
 
 export type AutoReviewInput = { readonly callId: string; readonly model?: string; readonly workspaceRoot: string; readonly action: unknown; readonly signal: AbortSignal };
 export type ToolPreparedEnvironment = {
+  readonly texts?: import("@actspace/shared").ContextTextsService;
   readonly mainModel?: string;
   readonly autoReview?: (input: AutoReviewInput) => Promise<{ readonly approved: boolean; readonly reason?: string | null }>;
 
@@ -353,6 +354,7 @@ export class PreparedToolExecution {
     // 超过上限的部分在这里截短；完整输出转存成这次调用拥有的文件（agent-spec-tool-runtime-abi.md §7.7）。
     const result = this.#normalizeBody({ ...body, ...outcome }, finalizerFailures);
     return boundToolResult(result, {
+      texts: this.environment.texts,
       modelOutputChars: this.#takeOutputAllowance(result),
       saveFullOutput: (text) => this.environment.createArtifact({ bytes: Buffer.from(text, "utf8"), mediaType: "text/plain", owner: { sessionId: this.input.sessionId, callId: this.callId, pluginId: this.pluginId, name: this.name } }),
     });

@@ -11,7 +11,7 @@ export const manifest = defineBuiltinPluginManifest({
   entry: { entryId: "harness-engineer", behavior: "./plugin.js", required: false },
   host: { required: [], optional: [] },
   frontend: null,
-  injects: ["actspace.host.session", "session.runtime", "agent.runtime"],
+  injects: ["context.texts", "actspace.host.session", "session.runtime", "agent.runtime"],
   contributions: { services: ["harness.evolution", "harness.input-sources"], tools: [], prompts: [], events: [] },
 });
 
@@ -24,6 +24,6 @@ export const promptManifest = defineBuiltinPluginManifest({
   entry: { entryId: "harness-engineer-prompt", behavior: "./prompt-plugin.js", required: false },
   host: { required: [], optional: [] },
   frontend: null,
-  injects: ["session.runtime"],
+  injects: ["context.texts", "session.runtime"],
   contributions: { services: ["harness-engineer-prompt"], tools: [], prompts: ["harness-engineer/v1"], events: [] },
 });

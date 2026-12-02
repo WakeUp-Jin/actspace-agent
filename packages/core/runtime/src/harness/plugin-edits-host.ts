@@ -39,6 +39,8 @@ export type CreatePluginEditsOptions = {
   readonly inspection?: PluginEditsOptions["inspection"];
   /** Whether a Session is a Harness engineer's run: its edits are passive. */
   readonly triggerOf?: PluginEditsOptions["triggerOf"];
+  /** Resolves the Host registry at the point an edit needs a preview. */
+  readonly contextTexts?: PluginEditsOptions["contextTexts"];
   /** The `harness.evaluation` service of the running Host, when it is mounted; without it a passive edit is "未评估". */
   readonly evaluationService?: PluginEditsEvaluation["service"];
   /** Errors of background work (evaluations, queued approvals). */
@@ -109,6 +111,7 @@ export function createPluginEdits(runtime: AgentRuntimeService, options: CreateP
     ...(options.inspection ? { inspection: options.inspection } : {}),
     ...(options.triggerOf ? { triggerOf: options.triggerOf } : {}),
     ...(options.onError ? { onError: options.onError } : {}),
+    ...(options.contextTexts ? { contextTexts: options.contextTexts } : {}),
     ...(options.evaluationService ? { evaluation: { service: options.evaluationService, versions: input => writeEvaluationVersions(runtime, input) } satisfies PluginEditsEvaluation } : {}),
   });
 }

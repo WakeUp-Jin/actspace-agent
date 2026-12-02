@@ -1,3 +1,4 @@
+import { ContextTextRegistry } from "@actspace/context-texts";
 import { apply as applyStatsReadModel, inject as statsReadModelInject } from "@actspace/stats-read-model/plugin";
 import { createContextHost } from "./context-host.js";
 import { codecs as contextCodecs } from "@actspace/context-engine/codec";
@@ -50,6 +51,7 @@ it("executes the default Loop from its fixed closure with Harness-owned policies
   let documentAvailable = false;
   const documentFetch = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ pages: [{ index: 0, text: "fixture page", finish_reason: "stop" }] }), { status: 200, headers: { "content-type": "application/json" } }));
   const ports = {
+    "context.texts": new ContextTextRegistry(),
     "actspace.host.sandbox": createNodeSandboxHostPort(),
     "agent.registry": agentRegistry,
     ...Object.fromEntries(["web-tools", "image-generation", "image-inspection"].map(id => [`actspace.host.tools.${id}`, { createPorts: () => ({}) }])),

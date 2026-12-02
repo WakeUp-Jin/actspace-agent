@@ -104,7 +104,7 @@ const INITIAL_EDITS: readonly EvolutionEditSummary[] = [
 ];
 
 const INITIAL_HISTORY: readonly EvolutionHistoryEntry[] = [
-  { id: "date-diff", title: "新增工具 date_diff", at: "2026-12-02T01:10:00.000Z", result: "applied", source: { kind: "user", sessionId: "mock-session-cycle", sessionTitle: "算一下项目周期" } },
+  { id: "date-diff", title: "新增工具 date_diff", at: new Date().toISOString(), result: "applied", source: { kind: "user", sessionId: "mock-session-cycle", sessionTitle: "算一下项目周期" } },
   { id: "read-limit", title: "大文件默认只读前 400 行", at: "2026-11-29T09:00:00.000Z", result: "applied", source: { kind: "harness-engineer" } },
   { id: "auto-commit", title: "每轮结束自动提交代码", at: "2026-11-29T08:30:00.000Z", result: "rejected", source: { kind: "harness-engineer", userReason: "不要替我提交代码" } },
   { id: "drop-examples", title: "删掉系统提示词里的工具示例", at: "2026-11-29T03:20:00.000Z", result: "abandoned", source: { kind: "harness-engineer", abandonedBecause: "evaluation-worse" } },

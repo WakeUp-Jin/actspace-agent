@@ -26,7 +26,7 @@ export const TRANSCRIPT_SESSIONS_VIEW = serviceView<SessionRuntime>(ACTSPACE_SER
 export const TRANSCRIPT_STORAGE_VIEW = serviceView<SessionStorage>(ACTSPACE_SERVICE_IDS.sessionStorage);
 export const TRANSCRIPT_HOST_VIEW = serviceView<HostSession>(ACTSPACE_SERVICE_IDS.hostSession);
 
-export const inject = Object.freeze(["actspace.host.session", "session.runtime", "session.storage"]);
+export const inject = Object.freeze(["context.texts", "actspace.host.session", "session.runtime", "session.storage"]);
 
 const PROJECTION = Symbol.for("actspace.session-transcript");
 const SUBAGENT_FACTS = Symbol.for("actspace.session-transcript.subagents");

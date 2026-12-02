@@ -24,7 +24,7 @@ export type PluginEditsPort = {
 /** 这个包用到的 Agent Host 端口：Host 给了 `pluginEdits` 才能编写插件。 */
 export const PLUGIN_EDITS_HOST_VIEW = serviceView<{ readonly pluginEdits?: PluginEditsPort }>(ACTSPACE_SERVICE_IDS.hostAgent);
 
-export const inject = ["tools.runtime", "actspace.host.agent", "actspace.host-writable-roots", "actspace.host-readable-files"];
+export const inject = ["context.texts", "tools.runtime", "actspace.host.agent", "actspace.host-writable-roots", "actspace.host-readable-files"];
 
 const INPUT_ERRORS = new Set(["ToolInputError", "EditInputError", "InspectInputError", "CopyBuiltinError"]);
 

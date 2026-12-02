@@ -24,6 +24,7 @@
 
 ## 依赖的服务
 
+- `context.texts`（必需）
 - `session.journal`（必需）
 
 ## 注册的工具

@@ -62,6 +62,7 @@ export type PluginEditsOptions = {
   harness: PluginEditsHarness;
   approve: PluginEditApproval;
   deliverNotices?: () => Promise<void>;
+  contextTexts?: () => import("@actspace/shared").ContextTextsService;
   /** Worktrees are registered here for their editing session (writes and deletes pass without asking). */
   writableRoots?: Pick<HostWritableRoots, "add" | "remove">;
   /** The repository, the built-in sources and the types are registered here as read-only. */

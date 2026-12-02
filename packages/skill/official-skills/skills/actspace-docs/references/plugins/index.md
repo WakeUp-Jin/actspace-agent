@@ -19,6 +19,7 @@
 | [`sandbox-nono`](sandbox-nono.md) | 沙箱：nono | 跨平台的沙箱实现 |  | 空闲后生效 |
 | [`sandbox-seatbelt`](sandbox-seatbelt.md) | 沙箱：Seatbelt | macOS 上的沙箱实现 |  | 空闲后生效 |
 | [`tools-runtime`](tools-runtime.md) | 工具运行时 | 注册工具、执行并记录结果 | `tools.runtime`、`tools.runtime.types`、`actspace.host-writable-roots` | 空闲后生效 |
+| [`context-files`](context-files.md) | 上下文文件 | 加载插件包里的上下文文件 |  | 空闲后生效 |
 | [`context-engine`](context-engine.md) | 上下文引擎 | 组装每一轮发给模型的上下文 | `context.engine` | 空闲后生效 |
 | [`prompt-runtime`](prompt-runtime.md) | 提示词 | 系统提示词的模板与渲染 | `prompt.runtime` | 空闲后生效 |
 | [`context-assembly`](context-assembly.md) | 上下文装配 | 登记每个上下文来源，按 Agent 角色拼出每轮请求的上下文 | `context.assembly` | 空闲后生效 |
@@ -69,6 +70,7 @@
 | [`session-checkpoint-policy`](session-checkpoint-policy.md) | 检查点 | 决定什么时候给会话存检查点 | `session.checkpoint` | 重启应用后生效 |
 | [`todo-projection`](todo-projection.md) | 待办视图 | 把 Agent 的待办整理给界面显示 |  | 重启应用后生效 |
 | [`core-agent`](core-agent.md) | Agent 注册表 | 管理 Agent 与子 Agent 的身份 | `core.agent`、`agent.registry` | 重启应用后生效 |
+| [`context-texts`](context-texts.md) | 文本登记表 | 管理发给模型的文本条目 | `context.texts` | 重启应用后生效 |
 | [`agent-runtime`](agent-runtime.md) | Agent 运行时 | 为每个会话挂载 Harness 并运行 | `agent.runtime`、`agent.service`、`harness.control` | 重启应用后生效 |
 | [`hand-service`](hand-service.md) | 手服务 | 把这台服务器的工具交给连上来的桌面端调用，不经过模型 | `hand.service` | 重启应用后生效 |
 | [`headless-runner`](headless-runner.md) | 命令行运行 | 在命令行和脚本里运行 Agent | `headless.runner` | 重启应用后生效 |

@@ -74,6 +74,8 @@ export type ContextPanelEntry = {
   /** 仅 conversation 分类。 */
   kind?: ContextPanelConversationKind;
   source?: string;
+  /** Final request text may include contributions from multiple bundles. */
+  modifiedBy?: readonly import("./context-texts").ContextTextModification[];
   /** 仅规则项：规则文件的完整绝对路径。`title` 是为列表缩短过的写法，悬停提示和复制用这个。 */
   path?: string;
   /** 截断预览；conversation 分类不返回。 */

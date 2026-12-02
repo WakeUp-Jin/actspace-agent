@@ -120,7 +120,7 @@ Codex 用交互式会话跑（`docs/ORCHESTRATION_GUIDE.md` 第 80 行的做法�
 
 - [x] 2026-12-02：设计确认（V3-01、V3-02、V3-03，含写文档时定下的 12 项细节和调查后的 7 处调整），分包和执行者确认。
 - [x] 2026-12-02：按用户要求调整执行者：A、B、D 改由 Codex xhigh；F 只写给模型看的文字；说明文档拆成 I 给 Sonnet。
-- [ ] 批 0：A；G 演示稿。
+- [x] 批 0：A；G 演示稿（`fc837cc0`，等用户挑方向）。
 - [ ] 批 1：B、C、D、E；端到端。
 - [ ] 批 2：F、G、I。
 - [ ] 批 3：H 和修复。
@@ -133,6 +133,10 @@ Codex 用交互式会话跑（`docs/ORCHESTRATION_GUIDE.md` 第 80 行的做法�
 - 2026-12-02：登记表是 Host 的全局插件（`loaders: host`），加进 Harness 的共享服务。「上下文文件」插件是 Harness 里的条目，把各个包的文件交给登记表，卸载时撤回。这样 Host 代码（会话标题、后台任务、`harness_inspect`）和会话里的引擎用的是同一份。
 
 - 2026-12-02：后端代码全部交给 Codex（A、B、D、E 用 xhigh，C 用 high），Opus 只做给模型看的文字（F）和界面（G），说明文档给 Sonnet（I）。理由：用户要求性价比；前端和提示词质量差别大，留在 Opus。
+
+- 2026-12-03 批 0：登记表的类型契约放在 `packages/util/shared/src/context-texts.ts`（浏览器也能用），服务实现和纯函数在 `@actspace/context-texts`。服务加只读 `preview(bundles)`，和线上用同一套合并逻辑，D 的提交检查用它，不另写合并。上下文文件以 `registerBundles` 一次整批交入（带顺序、上限、解析时的提醒），不逐包设置。
+- 2026-12-03 批 0：A 的范围按需扩大过三次，都由主会话当场批准：已有包的依赖声明和 `source-registry.mjs`、`conversion.ts` 只加可选参数、9 个 `plugin.ts` 只同步 inject 数组。批 0 由 A 自己跑了生成器（loader、契约矩阵、共享模块表、actspace-docs 参考页、锁文件）。
+- 2026-12-03：Codex 用 `tmp/codex.sh` 启动（绝对路径的 nvm codex，加 `--disable hooks`）。hc 启动的进程不继承当前 shell 的 PATH，会用到 homebrew 里坏掉的 codex；不加 `--disable hooks` 会停在 hooks 确认页面。
 
 ## 收尾
 

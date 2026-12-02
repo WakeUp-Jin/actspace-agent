@@ -41,6 +41,7 @@ export class ToolRegistrationHandle {
 }
 
 export class ToolRegistry {
+  constructor(readonly texts?: import("@actspace/shared").ContextTextsService) {}
   readonly #byName = new Map<string, CapturedToolRegistration>();
   readonly #listeners = new Set<() => void>();
 

@@ -1,3 +1,4 @@
+import { CONTEXT_TEXTS_SERVICE } from "@actspace/context-texts/types";
 import { clearRestartNotices, refreshSelection } from "@actspace/plugin-manager";
 import { readApprovedState, type RestartNotice } from "@actspace/boot";
 import { actspaceDocsRoot } from "@actspace/official-skills";
@@ -59,7 +60,8 @@ export class AgentRuntimeService {
     const host = requireService(ctx, AGENT_RUNTIME_HOST_PORT, CONSUMER);
     const sessions = requireService(ctx, SESSION_RUNTIME_SERVICE, CONSUMER);
     this.registry = requireService(ctx, AGENT_REGISTRY_SERVICE, CONSUMER);
-    this.backgroundTasks = new BackgroundTaskRegistry({ openSession: async id => sessions.getOpen(id) ?? await sessions.resume(id), wake: id => this.runs.service.wake(id), onError: error => host.onHarnessDiagnostic?.(error) });
+    const texts = requireService(ctx, CONTEXT_TEXTS_SERVICE, CONSUMER);
+    this.backgroundTasks = new BackgroundTaskRegistry({ getText: (id, variables) => texts.get(id, variables), openSession: async id => sessions.getOpen(id) ?? await sessions.resume(id), wake: id => this.runs.service.wake(id), onError: error => host.onHarnessDiagnostic?.(error) });
     // Opening a main Session settles what an exit cut off: background Bash first, then subagent activations.
     const recover = { reconcile: async (session: import("@actspace/session-persistence").SessionHandle) => { await this.backgroundTasks.reconcile(session); await this.subagents.recoverLost(session); } };
     this.runs = new ManagedRuns(sessions, { acquire: (id, signal) => this.harnesses.acquire(id, signal), acquireVersion: (id, generationId) => this.harnesses.acquire(id, undefined, generationId) }, snapshot => { emitNotification(ctx, "agent/tasks-updated", snapshot); if (!snapshot.runs.some(run => run.state === "running")) sessions.requestSweep(); }, recover);
@@ -145,6 +147,7 @@ export class AgentRuntimeService {
           inspection: { appVersion: installation.version, customDisabled: host.launch?.customDisabled ?? false, docsRoot: actspaceDocsRoot },
           // A Session with the Harness engineer marker proposes passive edits; their evaluation runs on the `harness.evaluation` service.
           triggerOf: sessionId => { const marker = sessions.getOpen(sessionId)?.header.harnessEngineer; return marker ? { kind: "passive", runId: marker.runId } : undefined; },
+          contextTexts: () => requireService(ctx, CONTEXT_TEXTS_SERVICE, CONSUMER),
           // An edit resumed after a restart can reach its evaluation before the evaluation plugin is mounted: wait for it during startup.
           evaluationService: async () => {
             for (;;) {

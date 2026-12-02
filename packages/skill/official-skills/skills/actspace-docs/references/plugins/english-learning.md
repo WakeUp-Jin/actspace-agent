@@ -24,6 +24,7 @@
 
 ## 依赖的服务
 
+- `context.texts`（必需）
 - `session.runtime`（必需）
 
 ## 需要的 Host 能力

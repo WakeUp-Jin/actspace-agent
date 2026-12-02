@@ -26,6 +26,7 @@
   "devDependencies": {
     "@actspace/boot": "workspace:*",
     "@actspace/composition": "workspace:*",
+    "@actspace/context-texts": "workspace:*",
     "@actspace/cordis-adapter": "workspace:*",
     "@actspace/harness-control": "workspace:*",
     "@actspace/harness-repo": "workspace:*",

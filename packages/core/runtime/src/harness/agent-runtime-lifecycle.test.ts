@@ -1,3 +1,4 @@
+import { ContextTextRegistry } from "@actspace/context-texts";
 import { describe, expect, it, vi } from "vitest";
 import { CordisContextClass } from "@actspace/cordis-adapter";
 import { SessionHandle } from "@actspace/session-persistence";
@@ -12,6 +13,7 @@ const releaseHooks = { addPin: () => () => undefined, addReleaseGate: () => () =
 describe("agent runtime service lifecycle", () => {
   it("publishes committed queue changes to Host Cordis observers", async () => {
     const ctx = new CordisContextClass();
+    ctx.provide("context.texts", new ContextTextRegistry());
     const codecs = createCoreCodecRegistry(); taskCodecs.forEach(codec => { codecs.register(codec); });
     const session = SessionHandle.createEphemeral({ registry: codecs, header: createSessionHeader({ sessionId: "notifications", createdAt: "2026-10-03T00:00:00Z", lineage: null, createdWith: { profileId: "test", runtimeContractVersion: "2", manifestDigest: "test", plugins: [], codecSetDigest: codecs.digest } }) });
     ctx.provide("actspace.host.agent", { host: {}, plugins: [] });
@@ -38,6 +40,7 @@ describe("agent runtime service lifecycle", () => {
 
   it("registers the idle-release pin and gate, answers for its own work, and unregisters both on dispose", async () => {
     const ctx = new CordisContextClass();
+    ctx.provide("context.texts", new ContextTextRegistry());
     ctx.provide("actspace.host.agent", { host: {}, toolEnvironment: {}, workspaceRoot: "/workspace", compositionDigest: "composition", plugins: [] });
     ctx.provide("agent.registry", { list: () => [] });
     const pins = new Set<(id: string) => boolean>();
@@ -63,6 +66,7 @@ describe("agent runtime service lifecycle", () => {
 
   it("owns Host scheduling without creating a session-long Loop", async () => {
     const ctx = new CordisContextClass();
+    ctx.provide("context.texts", new ContextTextRegistry());
     ctx.provide("actspace.host.agent", { host: {}, toolEnvironment: {}, workspaceRoot: "/workspace", compositionDigest: "composition", plugins: [] });
     const registry = { list: () => [] };
     ctx.provide("agent.registry", registry);

@@ -1,0 +1,2 @@
+import { defineBuiltinPluginManifest } from "@actspace/cordis-adapter";
+export const manifest = defineBuiltinPluginManifest({display: {title: "上下文文件", description: "加载插件包里的上下文文件", scope: "session", defaultEnabled: true, canDisable: false}, pluginId: "actspace.context-files", version: "0.1.0", name: "上下文文件", entry: {entryId: "context.files", behavior: "./plugin.js"}, config: { bundles: [] }, host: {required: [], optional: []}, frontend: null, injects: ["context.texts"], contributions: {services: [], tools: [], prompts: [], events: []}});

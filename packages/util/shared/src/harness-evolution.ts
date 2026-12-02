@@ -1,6 +1,7 @@
 import type { EvaluationEnvironment } from "./harness-evaluation";
 import type { HarnessEvolutionSettings, HarnessEvolutionSettingsPatch } from "./harness-evolution-settings";
 import type { PluginEditReview } from "./runtime-v2/permission";
+import type { ContextResidentUsage, ContextTextWarning } from "./context-texts";
 
 /**
  * `harness.evolution` 服务的共享契约：自进化页要看的数据和能做的操作（V2-03 §4）。
@@ -28,6 +29,9 @@ export type EvolutionEffectiveTiming = "next-step" | "idle" | "restart";
 /** Harness 工程师现在的状态（V2-03 §3.2）。 */
 export type EvolutionRunState = "never-run" | "idle" | "running" | "last-failed";
 
+/** Inferred by the Host from changed context files and plugin manifests. Multiple kinds may apply. */
+export type EvolutionChangeKind = "context" | "tool-plugin" | "auxiliary-plugin";
+
 export type EvolutionOverview = {
   readonly state: EvolutionRunState;
   /** 上次（或当前这次）运行的开始时间，ISO；从没运行过时没有。 */
@@ -40,6 +44,9 @@ export type EvolutionOverview = {
   readonly pendingReviewCount: number;
   /** 「还有 N 个在处理中」的 N：评估中、已批准排队、已过期、生效失败。 */
   readonly processingCount: number;
+  /** Absent on older Hosts. Units are characters, not tokens. */
+  readonly resident?: ContextResidentUsage;
+  readonly contextWarnings?: readonly ContextTextWarning[];
 };
 
 /**
@@ -65,6 +72,7 @@ export type EvolutionEditSummary = {
   readonly statusNote?: string;
   /** `approved` 时，生效时机；还没排到时可能还不知道。 */
   readonly effective?: EvolutionEffectiveTiming;
+  readonly kinds?: readonly EvolutionChangeKind[];
 };
 
 export type EvolutionEditDetail = EvolutionEditSummary & {
@@ -106,6 +114,10 @@ export type EvolutionHistoryEntry = {
   readonly at: string;
   readonly result: EvolutionHistoryResult;
   readonly source: EvolutionHistorySource;
+  readonly kinds?: readonly EvolutionChangeKind[];
+  readonly rationale?: string;
+  /** Commit's human-readable evaluation/replay summary. */
+  readonly evaluation?: string;
 };
 
 export type EvolutionRunNowResult =

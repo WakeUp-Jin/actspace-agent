@@ -7,7 +7,7 @@ type SessionRuntime = { getOpen(sessionId: string): { readonly header: SessionHe
 /** 这个插件用到的 `session.runtime`：只看打开着的会话的 header。 */
 export const HARNESS_ENGINEER_SESSIONS_VIEW = serviceView<SessionRuntime>(ACTSPACE_SERVICE_IDS.sessionRuntime);
 
-export const inject = Object.freeze(["session.runtime"]);
+export const inject = Object.freeze(["context.texts", "session.runtime"]);
 
 /** 只给带 Harness 工程师标记的会话注册系统提示词；别的会话不受影响，Journal 里什么也不写。做法同侧边对话插件。 */
 export class HarnessEngineerPrompt {
