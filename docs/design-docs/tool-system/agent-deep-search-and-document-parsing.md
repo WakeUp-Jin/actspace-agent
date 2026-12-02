@@ -402,7 +402,7 @@ Long pages were split; page numbers here are positions in this output, not the d
 
 ### 9.1 Deep Search 行
 
-投影在 `packages/client/client/src/sessions/deep-search-preview.ts`（失败文字在同目录 `tool-failure-text.ts`），流式行在 `packages/client/client/src/live/stream-blocks.ts`；桌面端行是 `apps/desktop/src/renderer/components/messages/DeepSearchBlock.tsx`，样式 `styles/deep-search.css`；Web / PWA 的单行在 `apps/web/src/pages/session/blocks/ExploreGroup.tsx`。mock 场景 `?mock=deepseek-tools`。
+投影在 `packages/client/client/src/sessions/deep-search-preview.ts`（失败文字在同目录 `tool-failure-text.ts`），流式行在 `packages/client/client/src/live/stream-blocks.ts`；桌面端行是 `apps/desktop/src/renderer/components/messages/DeepSearchBlock.tsx`，样式 `styles/deep-search.css`。手机端（`apps/web`）不做专门的行：Deep Search 并进工具组，显示成「深度搜索 <问题>」一行（`apps/web/src/pages/session/timeline-model.ts`），不展开搜索词和来源。mock 场景 `?mock=deepseek-tools`。
 
 - 运行中：`Deep Search <问题>`，有进度消息时接 ` · <消息>`，整行用共享的流光效果。
 - 完成：动作 `Deep Search`，目标是问题，行尾是 `6 searches · 11 sources` 这样的统计。
