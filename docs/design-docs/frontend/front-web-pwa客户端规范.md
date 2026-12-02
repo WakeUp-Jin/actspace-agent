@@ -2,7 +2,7 @@
 
 `apps/web` 是 ActSpace 的手机端：一个网页，手机浏览器打开，用来给服务器上的 Agent 发指令、看回复、做审批。它是一个轻的终端，不做代码 diff、文件下载、编辑这些复杂功能，复杂工作回桌面端。
 
-> 状态：**V2 实现中**（2026-12-02 用户确认本文和执行计划）。这一版是 [种子 Agent 与「手」](../agent-plugin-runtime/agent-core-seed-and-hand.md) 第 2 节的 V2。界面方向见三份 demo：[风格样张](mobile-client-demo.html)（选定「甲 延续桌面端」）、[审批卡](mobile-approval-demo.html)（选定「甲-3 主次分开」）、[多服务器](mobile-multi-server-demo.html)。实现期间只作参考（只看选中的方向），验收后删除。执行计划见 [手机端（V2）](../../exec-plans/active/20261202-mobile-web-client/README.md)。
+> 状态：**V2 已实现**（2026-12-02 用户确认本文和执行计划，2026-12-03 实现并通过浏览器验收，iPhone 真机待验）。这一版是 [种子 Agent 与「手」](../agent-plugin-runtime/agent-core-seed-and-hand.md) 第 2 节的 V2。界面方向见三份 demo：[风格样张](mobile-client-demo.html)（选定「甲 延续桌面端」）、[审批卡](mobile-approval-demo.html)（选定「甲-3 主次分开」）、[多服务器](mobile-multi-server-demo.html)。实现期间只作参考（只看选中的方向），验收后删除。执行计划见 [手机端（V2）](../../exec-plans/active/20261202-mobile-web-client/README.md)。
 
 ## 1. 目标
 
