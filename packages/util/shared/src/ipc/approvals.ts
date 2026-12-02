@@ -1,6 +1,7 @@
 // 审批与中止 IPC（`approvals.*`、`agent.abort`）。
 
 import type { GrantLifetime, GrantSuggestion, PluginEditReview } from "../runtime-v2/permission";
+import type { HandOrigin } from "../host-protocol/hand";
 import type { ToolUiPreview } from "../session";
 
 export type AbortAgentRunInput = {
@@ -46,4 +47,6 @@ export type PendingApprovalInfo = {
   review?: PluginEditReview;
   grantSuggestions?: readonly GrantSuggestion[];
   supportedLifetimes?: readonly GrantLifetime[];
+  /** 调用发生在连接的服务器上：`toolName` 是服务器上的原工具名，卡片按它的样子显示，再加服务器标签。 */
+  origin?: HandOrigin;
 };

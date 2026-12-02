@@ -30,7 +30,7 @@ export { apply as applyCordisRuntimeEntry } from "./startup/cordis-entry.js";
 export type { RuntimeCordisHost } from "./startup/cordis-entry.js";
 export type { ProfileServices } from "./startup/profile-services.js";
 export * from "./profiles/index.js";
-export { PLUGIN_CATALOG, PLUGIN_PACKAGES_OUTSIDE_DEFAULT, effectiveCatalog, pluginCatalogEntry } from "./plugin-catalog.js";
+export { PLUGIN_CATALOG, PLUGIN_PACKAGES_OUTSIDE_DEFAULT, SEED_DISABLED_HARNESS_ENTRIES, SEED_DISABLED_HOST_ENTRIES, effectiveCatalog, handExcludedToolNames, pluginCatalogEntry, seedDisabledPlugins } from "./plugin-catalog.js";
 export type { EffectiveCatalogEntry, PluginCatalogEntry, PluginLoader } from "./plugin-catalog.js";
 export { LlmRouteRegistry, LlmService, ProviderProxyPool } from "@actspace/llm-service";
 export { PiAiAdapter } from "@actspace/llm-pi-ai";

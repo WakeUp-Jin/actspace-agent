@@ -69,7 +69,7 @@ export type SandboxRequest = {
   /** Private directory for this execution; backends write their policy files here. */
   readonly scratchDir: string;
 };
-export type SandboxFilesystemPolicy = { readonly read: SandboxRead; readonly readWrite: readonly string[]; readonly denyRead: readonly string[]; readonly denyWrite: readonly string[] };
+export type SandboxFilesystemPolicy = { readonly read: SandboxRead; readonly readWrite: readonly string[]; readonly denyRead: readonly string[]; readonly denyWrite: readonly string[]; readonly guardedWithinWritable?: readonly string[] };
 /** Fixed once resolved: canonical absolute paths, merged limits, derived capabilities. */
 export type SandboxPolicy = {
   readonly purpose: SandboxPurpose;
@@ -109,7 +109,8 @@ export type SandboxFacts = {
   readonly policyFingerprint?: string;
   readonly cleanup: "ok" | { readonly failed: string };
 };
-export type SandboxResult = { readonly outcome: SandboxOutcome; readonly facts: SandboxFacts };
+export type SandboxGuardResult = { readonly restored: readonly string[]; readonly failed: readonly { readonly path: string; readonly reason: string }[] };
+export type SandboxResult = { readonly outcome: SandboxOutcome; readonly facts: SandboxFacts; readonly guard?: SandboxGuardResult };
 export interface SandboxExecution {
   onOutput(listener: (chunk: OutputChunk) => void): void;
   /** SIGTERM to the group, SIGKILL after the grace period, then residue is reported. */

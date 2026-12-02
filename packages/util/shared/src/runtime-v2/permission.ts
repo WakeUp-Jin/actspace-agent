@@ -1,5 +1,6 @@
 import { evaluationOutcomeProblem, type EvaluationOutcome } from "../harness-evaluation";
 import type { ScriptCommand } from "./script-command";
+import type { HandOrigin } from "../host-protocol/hand";
 
 export type PermissionMode = "default" | "full-access" | "auto-review";
 export type FileScope = "workspace" | "all";
@@ -106,6 +107,8 @@ export type ApprovalRequest = {
   readonly expiresAt: string;
   /** Present on a plugin edit submit: what the user reviews before the code runs in the app process. */
   readonly review?: PluginEditReview;
+  /** Set when the call runs on a connected server (a 「手」): the card shows the original tool and the server name. */
+  readonly origin?: HandOrigin;
 };
 
 export type PluginEditReviewFile = {

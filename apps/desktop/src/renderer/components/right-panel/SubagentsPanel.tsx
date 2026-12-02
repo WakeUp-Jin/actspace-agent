@@ -8,6 +8,7 @@ import { MarkdownProse } from "../messages/MarkdownProse";
 import { TurnView } from "../conversation/TurnView";
 import { groupMessagesIntoTurns } from "../conversation/turns";
 import { SessionActionsContext } from "../../session/session-actions-context";
+import { useRunTargetContext } from "../../target/run-target-context";
 import { sessionsApi } from "../../api/sessions";
 import { formatTokenCount } from "../../context-format";
 import { SessionViewToggle, type SessionMainView } from "../SessionViewToggle";
@@ -31,6 +32,8 @@ export const RECENT_MESSAGE_MS = 6000;
 
 /** 右侧「子 Agent」面板（front-子Agent与后台任务规范.md §2、§3）：一个子智能体一行；详情按种类分支，本地 / Fork 看对话与轨迹，Codex / Claude Code 看结果与原生记录。 */
 export function SubagentsPanel({ sessionId, focus }: { sessionId: string | null; focus?: SubagentFocus }) {
+  // 停止、轨迹、在 Finder 中显示要本机运行时；远端会话的面板只读，不显示这些入口。
+  const controls = useRunTargetContext().capabilities.agentPanelControls.enabled;
   const [agents, setAgents] = useState<SubagentListItem[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string>();
@@ -100,7 +103,8 @@ export function SubagentsPanel({ sessionId, focus }: { sessionId: string | null;
     return <SubagentDetail
       sessionId={sessionId}
       item={active}
-      view={view}
+      view={controls ? view : "chat"}
+      controls={controls}
       onToggleView={() => setView((current) => current === "chat" ? "trajectory" : "chat")}
       onBack={() => { setSelectedId(undefined); setStopError(undefined); }}
       stopping={stopping === active.agentId}
@@ -119,7 +123,7 @@ export function SubagentsPanel({ sessionId, focus }: { sessionId: string | null;
       return <div key={String(running)} className="mb-4.5" role="group" aria-label={`${title} · ${items.length}`}>
         <h2 className="mb-1.5 flex items-center justify-between px-1.5 text-act-xs font-normal text-text-faint"><span>{title}</span><span className="tabular-nums">{items.length}</span></h2>
         <div className="flex flex-col gap-px">
-          {items.map((agent) => <SubagentRow key={agent.agentId} agent={agent} stopping={stopping === agent.agentId}
+          {items.map((agent) => <SubagentRow key={agent.agentId} agent={agent} stopping={stopping === agent.agentId} stoppable={controls}
             onOpen={() => { setSelectedId(agent.agentId); setView("chat"); setMissingAgent(false); setStopError(undefined); }}
             onStop={() => void stop(agent.agentId)} />)}
         </div>
@@ -133,10 +137,10 @@ export function SubagentsPanel({ sessionId, focus }: { sessionId: string | null;
  * 一行：头像、描述、第二行（运行中是此刻在做什么，刚来信时是来信摘要，结束后是结论）；右上 token，右下状态文字 · 耗时。
  * 运行中的行最右一格平时转圈（刚来信时是蓝点），悬停或聚焦这一行时换成停止。
  */
-function SubagentRow({ agent, stopping, onOpen, onStop }: { agent: SubagentListItem; stopping: boolean; onOpen: () => void; onStop: () => void }) {
+function SubagentRow({ agent, stopping, stoppable, onOpen, onStop }: { agent: SubagentListItem; stopping: boolean; stoppable: boolean; onOpen: () => void; onStop: () => void }) {
   const running = agent.status === "running";
   const line = secondLine(agent, Date.now());
-  const idleClass = stopping ? "" : " group-hover/row:opacity-0 group-focus-within/row:opacity-0";
+  const idleClass = stopping || !stoppable ? "" : " group-hover/row:opacity-0 group-focus-within/row:opacity-0";
   return <div className="group/row flex items-center rounded-act-md transition-colors duration-(--motion-fast) hover:bg-hover-overlay">
     <button type="button" className={rowClass} onClick={onOpen}>
       <AgentAvatar identity={agent.agentId} size={28} />
@@ -157,19 +161,20 @@ function SubagentRow({ agent, stopping, onOpen, onStop }: { agent: SubagentListI
         {line?.letter && !stopping
           ? <span aria-hidden="true" data-testid="subagent-letter-dot" className={`${ROW_LETTER_DOT_CLASS}${idleClass}`} />
           : <LoaderCircle size={15} aria-hidden="true" className={`${ROW_SPINNER_CLASS}${idleClass}`} />}
-        <IconButton label={`停止 ${agent.description}`} tooltip="停止" variant="danger" shape="round" disabled={stopping} onClick={onStop}
+        {stoppable ? <IconButton label={`停止 ${agent.description}`} tooltip="停止" variant="danger" shape="round" disabled={stopping} onClick={onStop}
           className={`absolute inset-0 ${stopping ? "opacity-0" : "opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 group-focus-within/row:opacity-100"}`}>
           <Square size={11} fill="currentColor" />
-        </IconButton>
+        </IconButton> : null}
       </span>
       : null}
   </div>;
 }
 
-function SubagentDetail({ sessionId, item, view, onToggleView, onBack, stopping, stopError, onStop }: {
+function SubagentDetail({ sessionId, item, view, controls, onToggleView, onBack, stopping, stopError, onStop }: {
   sessionId: string;
   item: SubagentListItem;
   view: SessionMainView;
+  controls: boolean;
   onToggleView: () => void;
   onBack: () => void;
   stopping: boolean;
@@ -190,17 +195,17 @@ function SubagentDetail({ sessionId, item, view, onToggleView, onBack, stopping,
         {model ? <><span className="min-w-8 max-w-24 truncate text-text-muted" title={item.model}>{model}</span><Dot /></> : null}
         <SubagentStatus status={item.status} duration={formatAgentDuration(durationMs(item))} />
       </span>
-      {external ? null : <SessionViewToggle view={view} onToggle={onToggleView} />}
+      {external || !controls ? null : <SessionViewToggle view={view} onToggle={onToggleView} />}
     </header>
     {item.kind === "fork" && item.inheritedThroughSeq !== undefined
       ? <p className="m-0 shrink-0 border-b border-line px-5 py-2 text-act-xs text-text-faint">从主会话 #{item.inheritedThroughSeq} 分出</p>
       : null}
     {external
-      ? <ExternalDetail sessionId={sessionId} item={item} />
+      ? <ExternalDetail sessionId={sessionId} item={item} revealable={controls} />
       : view === "trajectory"
         ? <div className="flex min-h-0 flex-1 flex-col" aria-label="子 Agent 执行轨迹"><TrajectoryView sessionId={item.agentId} variant="panel" afterSeq={item.inheritedThroughSeq} /></div>
         : <TranscriptDetail sessionId={sessionId} item={item} />}
-    {running ? <footer className="flex shrink-0 items-center gap-3 border-t border-line px-4 py-3 text-act-xs text-text-muted">
+    {running && controls ? <footer className="flex shrink-0 items-center gap-3 border-t border-line px-4 py-3 text-act-xs text-text-muted">
       <span className="flex-1">{stopError ? <span role="alert" className="text-on-danger">停止失败：{stopError}</span> : null}</span>
       <Button variant="danger" busy={stopping} disabled={stopping} onClick={onStop}>
         {stopping ? null : <Square size={11} fill="currentColor" aria-hidden="true" />}停止
@@ -272,7 +277,7 @@ const TranscriptDetail = memo(function TranscriptDetail({ sessionId, item }: { s
 });
 
 /** Codex / Claude Code：只有最终回复和 CLI 自己的记录文件，没有 ActSpace 子会话，也就没有轨迹。 */
-function ExternalDetail({ sessionId, item }: { sessionId: string; item: SubagentListItem }) {
+function ExternalDetail({ sessionId, item, revealable }: { sessionId: string; item: SubagentListItem; revealable: boolean }) {
   const [copied, setCopied] = useState(false);
   const [revealError, setRevealError] = useState(false);
   useEffect(() => {
@@ -296,7 +301,7 @@ function ExternalDetail({ sessionId, item }: { sessionId: string; item: Subagent
       <div className="flex items-center gap-2 border-b border-line py-1 pr-1 pl-3 text-act-xs text-text-faint">
         <span className="flex-1">{kindLabel(item)} 记录文件</span>
         <IconButton label={copied ? "已复制" : "复制路径"} size="sm" onClick={() => void copy()}>{copied ? <Check size={14} /> : <Copy size={14} />}</IconButton>
-        <IconButton label="在 Finder 中显示" size="sm" onClick={() => void reveal()}><FolderOpen size={14} /></IconButton>
+        {revealable ? <IconButton label="在 Finder 中显示" size="sm" onClick={() => void reveal()}><FolderOpen size={14} /></IconButton> : null}
       </div>
       <p className="m-0 px-3 py-2.5 font-mono text-act-xs text-text-muted [overflow-wrap:anywhere]">{item.transcriptPath}</p>
     </div>

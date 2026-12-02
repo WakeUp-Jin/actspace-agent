@@ -121,3 +121,26 @@ it("disconnects a stalled subscriber without blocking another device", async () 
   expect(await closed).toBe(4008);
   expect((await fast.call("sessions.page")).result).toEqual({ accepted: true });
 }, 10000);
+it("listens on a public address over plain ws with no TLS, and reports the first connect and last disconnect of a device", async () => {
+  const root = await mkdtemp(join(tmpdir(), "host-gateway-plain-")); dispose.push(() => rm(root, { recursive: true, force: true }));
+  const auth = new HostAuth(root); await auth.open();
+  const events: string[] = [];
+  const server = new HostGateway({ auth, address: "0.0.0.0", port: 0, state: () => "ready", dispatch: async () => ({}), onDeviceConnected: id => events.push(`up:${id}`), onDeviceDisconnected: id => events.push(`down:${id}`) });
+  const port = await server.listen(); dispose.push(() => server.close());
+  const open = async () => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/rpc`); await new Promise<void>((resolve, reject) => { ws.once("open", resolve); ws.once("error", reject); });
+    const call = (id: number, method: string, params: unknown) => new Promise<any>(resolve => { const listener = (data: WebSocket.RawData) => { const reply = JSON.parse(data.toString()); if (reply.id === id) { ws.off("message", listener); resolve(reply); } }; ws.on("message", listener); ws.send(JSON.stringify({ jsonrpc: "2.0", id, method, params })); });
+    await call(1, "host.hello", { protocol: "actspace-host/1" });
+    return { ws, call };
+  };
+  const first = await open();
+  const paired = (await first.call(2, "auth.pair", { code: (await auth.createPairCode()).code, name: "desktop" })).result;
+  const second = await open();
+  await second.call(2, "auth.resume", { token: paired.token });
+  expect(events).toEqual([`up:${paired.deviceId}`]);
+  const closed = (ws: WebSocket) => new Promise(resolve => ws.once("close", resolve));
+  const a = closed(first.ws); first.ws.close(); await a;
+  expect(events).toEqual([`up:${paired.deviceId}`]);
+  const b = closed(second.ws); second.ws.close(); await b;
+  expect(events).toEqual([`up:${paired.deviceId}`, `down:${paired.deviceId}`]);
+});

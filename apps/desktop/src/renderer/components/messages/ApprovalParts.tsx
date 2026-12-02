@@ -1,12 +1,15 @@
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { Info } from "lucide-react";
+import type { HandOrigin } from "@actspace/shared/host-protocol";
 import type { GrantSuggestion, RuntimeApprovalDecisionInput } from "@actspace/shared/runtime-v2";
 import { Button } from "../ui/Button";
 import { approvalsApi } from "../../api/approvals";
+import { resolveServerName, useHandViews } from "../../target/hand-directory";
 import { useHostDirectory } from "../../target/host-directory";
 import { useRunTargetContext } from "../../target/run-target-context";
 import { FileGrantScope, grantScopeLabel } from "./FileGrantScope";
+import { ServerTagPill } from "./ServerTag";
 
 // 工具审批的共享外壳：只有一张卡片（标题一句话 + 可选内容 + 底部按钮），可选的说明底托垫在卡片下方；卡片上下不加文字行，「等待确认」只作为容器的 aria-label。
 // 规则见 docs/design-docs/frontend/front-中间消息区规范.md「工具审批」。
@@ -83,9 +86,26 @@ export type ApprovalDecisionState = {
   readonly submitting: ApprovalChoice | null;
   readonly resolved: ApprovalChoice | null;
   readonly disabled: boolean;
+  /** 这个审批是哪台服务器上的调用（远端工具）；本机审批和还没读到时为 null。显示在审批卡标题行（front-中间消息区规范「远端工具的服务器标签」）。 */
+  readonly serverName: string | null;
   /** `reason`：拒绝时用户写的原因（插件修改审批卡），会回给 Agent。 */
   readonly decide: (choice: ApprovalChoice, suggestionId?: string, reason?: string) => Promise<void>;
 };
+
+/** 审批请求的 `origin`（来自 `approvals.listPending`）换成服务器显示名。 */
+export function useApprovalServerName(requestId: string | undefined): string | null {
+  const views = useHandViews();
+  const [result, setResult] = useState<{ requestId: string; origin: HandOrigin }>();
+  useEffect(() => {
+    let active = true;
+    if (requestId) void approvalsApi.listPending().then((pending) => {
+      const origin = pending?.find((item) => item.requestId === requestId)?.origin;
+      if (active && origin) setResult({ requestId, origin });
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [requestId]);
+  return result && result.requestId === requestId ? resolveServerName(result.origin, views) : null;
+}
 
 export function useApprovalDecision(requestId: string | undefined): ApprovalDecisionState {
   // 15 T11：审批块属于当前会话，远端审批所在的 Host 就是会话的运行目标，不再从 requestId 里拆。
@@ -95,6 +115,7 @@ export function useApprovalDecision(requestId: string | undefined): ApprovalDeci
   const unavailable = Boolean(remoteHost && !remoteConnected);
   const [submitting, setSubmitting] = useState<ApprovalChoice | null>(null);
   const [resolved, setResolved] = useState<ApprovalChoice | null>(null);
+  const serverName = useApprovalServerName(requestId);
   const busy = useRef(false);
   const current = useRef(requestId);
   current.current = requestId;
@@ -115,7 +136,7 @@ export function useApprovalDecision(requestId: string | undefined): ApprovalDeci
     if (accepted) setResolved(choice);
     else { busy.current = false; setSubmitting(null); }
   };
-  return { submitting, resolved, disabled: !requestId || submitting !== null || unavailable, decide };
+  return { submitting, resolved, disabled: !requestId || submitting !== null || unavailable, serverName, decide };
 }
 
 // pick 必须是模块级常量，否则每次渲染都会重新取。
@@ -237,6 +258,7 @@ export function ApprovalCard({
   actions,
   note,
   inline = false,
+  serverName,
   className,
   children,
 }: {
@@ -250,6 +272,8 @@ export function ApprovalCard({
   note?: ReactNode;
   /** 一行卡：按钮在头行右侧，不要底栏（`footerMeta` 不显示）；`meta` 是 target 后面单独的一项，窄时整体换行。 */
   inline?: boolean;
+  /** 远端工具的服务器名：显示在标题行末尾的小标签；本机审批不传。 */
+  serverName?: string | null;
   className?: string;
   children?: ReactNode;
 }) {
@@ -260,7 +284,7 @@ export function ApprovalCard({
         {verb ? <span className={APPROVAL_VERB_CLASS}>{verb}</span> : null}
         {inline
           ? <><span className={APPROVAL_INLINE_TARGET_CLASS}>{target}</span>{meta ? <span className={APPROVAL_INLINE_META_CLASS}>{meta}</span> : null}<span className={APPROVAL_ACTIONS_CLASS}>{actions}</span></>
-          : <span className={APPROVAL_TARGET_CLASS}>{target}{meta}</span>}
+          : <><span className={APPROVAL_TARGET_CLASS}>{target}{meta}</span>{serverName ? <span className="ml-auto flex-none"><ServerTagPill name={serverName} /></span> : null}</>}
       </header>
       {children}
       {inline ? null : (

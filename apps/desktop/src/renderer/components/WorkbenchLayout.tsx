@@ -68,6 +68,7 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
   const executionRoot = localExecutionRoot(target, selectedWorkspaceRoot);
   const reviewEnabled = capabilities.review.enabled;
   const workspacePanelsEnabled = capabilities.workspacePanels.enabled;
+  const agentPanelsEnabled = capabilities.agentPanels.enabled;
   const {
     isOpen: isRightPanelOpen,
     openPanel: openRightPanel,
@@ -369,6 +370,7 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
   const rightPanel = isSpace ? <Suspense fallback={null}><SpaceRightPanel /></Suspense> : (
     <RightPanel
       developmentEnabled={composerMode !== "chat" && workspacePanelsEnabled}
+      agentPanelsEnabled={composerMode !== "chat" && agentPanelsEnabled}
       contextState={effectiveContextState}
       contextRevision={projectionView?.contextRevision}
       sessionId={activeSessionId}
@@ -423,6 +425,7 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
               {isRightPanelOpen ? (
                 <RightPanelObjectMenu
                   developmentEnabled={composerMode !== "chat" && workspacePanelsEnabled}
+                  agentPanelsEnabled={composerMode !== "chat" && agentPanelsEnabled && target.kind === "remote"}
                   sessionId={activeSessionId}
                   onOpenReview={openReviewTab}
                 />

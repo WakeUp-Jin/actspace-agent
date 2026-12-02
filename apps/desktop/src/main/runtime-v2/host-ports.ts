@@ -27,6 +27,8 @@ export type DesktopRuntimeApprovalRequest = {
   readonly supportedLifetimes?: readonly import("@actspace/shared/runtime-v2").GrantLifetime[];
   /** A plugin edit submit carries what the user reviews; other approvals have none. */
   readonly review?: import("@actspace/shared/runtime-v2").PluginEditReview;
+  /** The call runs on a connected server: the card shows `origin.tool` in the original tool's style plus the server name. */
+  readonly origin?: import("@actspace/shared/host-protocol").HandOrigin;
 };
 
 export type DesktopRuntimeApprovalDecision = {

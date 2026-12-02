@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { parseCliArgs, usage } from "./args";
+import { parseCliArgs, SEED_COMMANDS, usage } from "./args";
 import { ActSpaceLegacyPathEnvError } from "@actspace/shared";
 import { CliError, CliUsageError } from "./errors";
 import type { CliArtifactResult, CliExitCode } from "./types";
@@ -14,6 +14,9 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
   const onSigterm = () => termination.signal("SIGTERM");
 
   try {
+    if (argv[0] === "upgrade") return await (await import("./runtime-v2/upgrade-command")).runUpgradeCommand(argv.slice(1));
+    if (argv[0] === "uninstall") return await (await import("./runtime-v2/uninstall-command")).runUninstallCommand(argv.slice(1));
+    if ((SEED_COMMANDS as readonly string[]).includes(argv[0] ?? "")) return await (await import("./runtime-v2/seed-command")).runSeedCommand(argv);
     if (argv[0] === "host") return await (await import("./runtime-v2/host-command")).runHostCommand(argv.slice(1));
     const parsed = parseCliArgs(argv);
     if (parsed.command === "help") {

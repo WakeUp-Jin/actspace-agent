@@ -50,6 +50,7 @@ kind: "package-map"
 | [`host/`](host/README.md) | 三种宿主形态：桌面、远程、命令行 | 3 | 全局 |
 | [`client/`](client/README.md) | 固定界面用的 IPC 与投影契约 | 1 | 库 |
 | [`side-chat/`](side-chat/README.md) | 侧边对话 | 1 | 全局 |
+| [`hand/`](hand/README.md) | 手：服务器把工具交给连上来的桌面端；桌面端把它们注册成代理工具 | 2 | 全局、会话 |
 | [`stats/`](stats/README.md) | 统计读取：用量、Harness 统计和上下文历史的读取模型，以及 Agent 查询工具 | 1 | 全局、会话 |
 | [`browser/`](browser/README.md) | 操控浏览器的工具（默认关） | 1 | 会话 |
 | [`english-learning/`](english-learning/README.md) | 英语学习（默认关） | 1 | 全局 |

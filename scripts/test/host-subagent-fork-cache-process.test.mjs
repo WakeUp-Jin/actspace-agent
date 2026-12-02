@@ -2,7 +2,7 @@ import { realpathSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawn, execFile } from 'node:child_process';
@@ -32,7 +32,8 @@ const call = (id, name, args) => ({ role: 'assistant', tool_calls: [{ index: 0, 
 // 系统提示词、工具定义、模型与边界之前的消息逐项相同（agent-subagent-runtime.md「Fork」）。
 test('a forked subagent sends its first request with the parent\'s prompt, tools and message prefix', { timeout: 60000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'host-fork-cache-'));
-  await writeFile(join(root, 'a.txt'), 'alpha'); await writeFile(join(root, 'b.txt'), 'beta');
+  const workspace = join(root, 'workspace'); await mkdir(workspace);
+  await writeFile(join(workspace, 'a.txt'), 'alpha'); await writeFile(join(workspace, 'b.txt'), 'beta');
   const bodies = [];
   const provider = createServer(async (request, response) => {
     let text = ''; for await (const chunk of request) text += chunk;
@@ -52,7 +53,7 @@ test('a forked subagent sends its first request with the parent\'s prompt, tools
   provider.listen(0, '127.0.0.1'); await once(provider, 'listening');
   const net = await import('node:net'), reservation = net.createServer(); reservation.listen(0, '127.0.0.1'); await once(reservation, 'listening'); const port = reservation.address().port; await new Promise(resolve => reservation.close(resolve));
   const config = join(root, 'host.json'), env = { ...process.env, HOST_FIXTURE_KEY: 'isolated-fixture' };
-  await writeFile(config, JSON.stringify({ schemaVersion: 1, dataRoot: join(root, 'data'), listen: { address: '127.0.0.1', port }, allowedOrigins: [], workspaces: [{ id: 'main', name: 'Fixture', path: root }], providers: [{ id: 'fixture', type: 'openai-completions', baseUrl: `http://127.0.0.1:${provider.address().port}/v1`, keyEnv: 'HOST_FIXTURE_KEY', models: ['fixture'] }], defaultModel: 'fixture/fixture' }));
+  await writeFile(config, JSON.stringify({ schemaVersion: 1, dataRoot: join(root, 'data'), listen: { address: '127.0.0.1', port }, allowedOrigins: [], workspaces: [{ id: 'main', name: 'Fixture', path: workspace }], providers: [{ id: 'fixture', type: 'openai-completions', baseUrl: `http://127.0.0.1:${provider.address().port}/v1`, keyEnv: 'HOST_FIXTURE_KEY', models: ['fixture'] }], defaultModel: 'fixture/fixture' }));
   const children = [], clients = [];
   const management = async (command, ...args) => JSON.parse((await exec(process.execPath, [cli, 'host', command, '--config', config, ...args], { env })).stdout);
   try {

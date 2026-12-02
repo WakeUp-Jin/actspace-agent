@@ -28,7 +28,7 @@ export const SETTINGS_GROUPS: { label: string; sections: { id: SettingsSectionId
   {
     label: "能力",
     sections: [
-      { id: "hosts", label: "远端 Host", icon: Server },
+      { id: "hosts", label: "Agent 服务器", icon: Server },
       { id: "model", label: "模型", icon: Cpu },
       { id: "search", label: "搜索与网页读取", icon: Search },
       { id: "tools", label: "工具", icon: Wrench },

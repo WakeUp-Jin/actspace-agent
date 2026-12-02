@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { hostname } from "node:os";
 import { join } from "node:path";
 import { containNotification } from "@actspace/cordis-adapter";
 import { HostError } from "@actspace/shared/host-protocol";
@@ -66,10 +67,13 @@ export async function bootstrapHost(config: HostConfig, options: {
     };
     let lifecycle: HostLifecycle | undefined;
     let rpc: HostRpc | undefined;
+    let hand: HostRuntime["hand"];
     const gateway = new HostGateway({ auth, address: config.listen.address, port: config.listen.port,
       ...(config.tls ? { tls: { cert: await readFile(config.tls.cert, "utf8"), key: await readFile(config.tls.key, "utf8") } } : {}),
       allowedOrigins: config.allowedOrigins, ...(config.webRoot ? { webRoot: config.webRoot } : {}), state: () => lifecycle?.state() ?? "blocked",
       onFailure: (method, error) => options.log(`Host ${method} failed: ${String(error)}`),
+      onDeviceConnected: deviceId => hand?.deviceConnected(deviceId),
+      onDeviceDisconnected: deviceId => hand?.deviceDisconnected(deviceId),
       dispatch: async (method, params, context) => {
         await admin.assertOwned();
         if (!rpc) throw new Error("Host starting");
@@ -95,9 +99,11 @@ export async function bootstrapHost(config: HostConfig, options: {
       onState: state => observations.publish("host", { kind: "state", state }), forceExit: options.forceExit,
     });
     const { application } = runtime;
+    hand = runtime.hand;
     // Session lists observe the host topic only; run state is otherwise published per session.
     const running = new Set<string>();
-    rpc = new HostRpc({ application, config, approvals, observations, uploads, output, artifacts: new HostArtifacts(uploads, artifacts), state: () => lifecycle.state(), runningSessions: () => [...running] });
+    rpc = new HostRpc({ application, config, approvals, observations, uploads, output, artifacts: new HostArtifacts(uploads, artifacts), state: () => lifecycle.state(), runningSessions: () => [...running], ...(hand ? { hand } : {}) });
+    if (hand) own(hand.onToolsChanged(digest => observations.publish("host", { kind: "hand-tools-changed", digest })));
     own(runtime.subscribeTasks(containNotification({ logger: { error: (_message, error) => options.log(`Task notification observer failed: ${String(error)}`) } }, snapshot => {
       for (const run of snapshot.runs) if (run.state !== "running") output.clear(snapshot.sessionId, run.runId);
       observations.publish(snapshot.sessionId, { kind: "tasks", snapshot });
@@ -135,7 +141,7 @@ export async function bootstrapHost(config: HostConfig, options: {
     const handle = { auth, port, hostId: auth.hostId, application, state: () => lifecycle.state(), stop: (force = false) => lifecycle.stop(force) };
     adminDispatch = async request => {
       switch (request.command) {
-        case "status": return { hostId: auth.hostId, state: lifecycle.state(), port, approvals: approvals.list().length, ...await lifecycle.diagnostics() };
+        case "status": return { hostId: auth.hostId, state: lifecycle.state(), port, role: config.providers.length ? "agent" : "hand", hostName: config.hostName ?? hostname(), listen: config.listen.address, models: config.providers.reduce((count, provider) => count + provider.models.length, 0), approvals: approvals.list().length, ...await lifecycle.diagnostics() };
         case "pair": return auth.createPairCode();
         case "devices": return auth.list();
         case "revoke": if (!request.deviceId) throw new Error("deviceId required"); await auth.revoke(request.deviceId); return { revoked: true };

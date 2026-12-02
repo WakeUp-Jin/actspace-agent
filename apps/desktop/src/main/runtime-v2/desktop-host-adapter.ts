@@ -31,6 +31,8 @@ export type DesktopRuntimeBootOptions = {
   readonly python?: import("@actspace/python-runtime").PythonRuntimeForBash;
   readonly disabledSkillIds?: () => readonly string[];
   readonly chatCompactionTriggerRatio: () => number;
+  /** Connected servers and their tools: the data behind the remote-hand proxy tools. */
+  readonly remoteHand?: import("@actspace/tool-remote-hand").RemoteHandPorts;
   readonly invocationId: string;
   readonly onToolProgress?: (update: {
     readonly sessionId: string;
@@ -134,7 +136,7 @@ export async function bootDesktopRuntime(options: DesktopRuntimeBootOptions) {
           defaults: {},
         }]),
       }),
-      ...createDesktopToolHostServices({ workspaceRoot: options.roots.workspaceRoot, tmpRoot: options.roots.tmpRoot, modelRuntime: options.models, readArtifact: (sessionId, artifactId) => artifacts.readForSession(sessionId, artifactId), resolveArtifact: (sessionId, artifactId) => artifacts.resolveForSession(sessionId, artifactId), nonoPath: options.nonoPath, dataRoot: options.roots.dataRoot, ...(options.python === undefined ? {} : { python: options.python }) }),
+      ...createDesktopToolHostServices({ workspaceRoot: options.roots.workspaceRoot, ...(options.remoteHand === undefined ? {} : { remoteHand: options.remoteHand }), tmpRoot: options.roots.tmpRoot, modelRuntime: options.models, readArtifact: (sessionId, artifactId) => artifacts.readForSession(sessionId, artifactId), resolveArtifact: (sessionId, artifactId) => artifacts.resolveForSession(sessionId, artifactId), nonoPath: options.nonoPath, dataRoot: options.roots.dataRoot, ...(options.python === undefined ? {} : { python: options.python }) }),
       [options.module.PROMPT_HOST_PORT_ID]: Object.freeze({
         workspaceRoot: options.roots.workspaceRoot,
         resolveUserSource: () => options.module.prepareUserPromptSource(options.roots.dataRoot),

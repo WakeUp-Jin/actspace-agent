@@ -16,6 +16,7 @@ import type {
   RuntimeJsonValue,
   RuntimeSessionObservation,
   RuntimeSessionSnapshot,
+  RuntimeToolView,
   SessionEventEnvelopeV1,
   TaskSnapshot,
 } from "@actspace/shared/runtime-v2";
@@ -269,6 +270,29 @@ export function journal(session: MockSession): SessionEventEnvelopeV1[] {
   return events;
 }
 
+/** 远端调用的工具视图：和真实投影一样带 origin，被拒绝的调用是 denied（其余工具 mock 不投影视图，行由事件数据画）。 */
+function remoteToolViews(session: MockSession): RuntimeToolView[] {
+  const views: RuntimeToolView[] = [];
+  for (const message of session.messages) {
+    const detail = message.tool?.result.detail;
+    const origin = Array.isArray(detail) ? (detail as readonly { label?: unknown; value?: unknown }[]).find((block) => block.label === "origin")?.value : undefined;
+    if (!message.tool || typeof origin !== "object" || origin === null || Array.isArray(origin)) continue;
+    const failure = message.tool.result.failure;
+    const code = typeof failure === "object" && failure !== null && !Array.isArray(failure) ? String((failure as { code?: unknown }).code) : "";
+    const status = String(message.tool.result.status ?? "completed");
+    views.push({
+      kind: "tool", schemaVersion: 1, sessionId: session.id, agentRunId: message.agentRunId, turnId: "mock-turn", stepId: "mock-step",
+      pluginId: "actspace.tool-remote-hand", name: message.tool.name, callId: message.id,
+      state: status === "failed" && (code === "APPROVAL_DENIED" || code === "POLICY_DENIED") ? "denied" : (status as RuntimeToolView["state"]),
+      phase: null, startedAt: message.createdAt, finishedAt: message.createdAt, durationMs: 0,
+      argsSummary: { text: "", fields: [] } as unknown as RuntimeToolView["argsSummary"], modelOutput: null,
+      summary: String(message.tool.result.summary ?? ""), detail: (detail as readonly unknown[]).filter((block) => (block as { label?: unknown }).label !== "origin") as RuntimeToolView["detail"], artifacts: [],
+      failure: null, renderer: null, origin: origin as unknown as RuntimeToolView["origin"],
+    });
+  }
+  return views;
+}
+
 export function snapshot(session: MockSession, throughJournalSeq: number): RuntimeSessionSnapshot {
   const runs = new Set(session.messages.map((message) => message.agentRunId)).size;
   return {
@@ -293,7 +317,7 @@ export function snapshot(session: MockSession, throughJournalSeq: number): Runti
         ? { kind: "tool-result" as const, messageId: message.id, content: message.content, callId: message.id }
         : { kind: message.role, messageId: message.id, content: message.content }]),
     ]),
-    tools: [],
+    tools: remoteToolViews(session),
     pendingInbox: [],
     todos: [],
     delegations: [],

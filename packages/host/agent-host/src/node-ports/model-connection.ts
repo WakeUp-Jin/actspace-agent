@@ -15,9 +15,11 @@ export function createEnvModelConnectionPort(env: NodeJS.ProcessEnv = process.en
 /** 配置型 Host 和 HostModelRouter 共用默认模型、供应商配置及 Key 环境变量。 */
 export function createHostModelConnectionPort(config: Pick<HostConfig, "providers" | "defaultModel">, env: NodeJS.ProcessEnv = process.env): ModelConnectionPort {
   return Object.freeze({ resolveDefaultModel: async (): Promise<ResolvedModelConnection | undefined> => {
-    const provider = config.providers.find(item => config.defaultModel.startsWith(`${item.id}/`));
+    const defaultModel = config.defaultModel;
+    if (defaultModel === undefined) return undefined;
+    const provider = config.providers.find(item => defaultModel.startsWith(`${item.id}/`));
     if (!provider) return undefined;
-    const model = config.defaultModel.slice(provider.id.length + 1);
+    const model = defaultModel.slice(provider.id.length + 1);
     const apiKey = env[provider.keyEnv];
     if (!provider.models.includes(model) || !apiKey?.trim()) return undefined;
     return { model, provider: provider.id, api: provider.type, baseUrl: provider.baseUrl, apiKey, ...(env.LLM_AUTH_SCHEME === "bearer" || env.LLM_AUTH_SCHEME === "x-api-key" ? { authScheme: env.LLM_AUTH_SCHEME } : {}), ...(env.LLM_PROXY_URL ? { proxyUrl: env.LLM_PROXY_URL } : {}) };

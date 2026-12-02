@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>连接服务器与「手」</title>
+<style>
+  /* 色值照 apps/desktop/src/renderer/styles/tokens.css 的 --act-color-* 抄，demo 自带一份 */
+  :root {
+    --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+    --font-mono: "SFMono-Regular", "JetBrains Mono", Menlo, monospace;
+    --bg: #f7f7f5; --surface: #ffffff; --subtle: #f1f1ef; --hover: rgba(32, 32, 30, 0.045);
+    --line: #e6e6e2; --line-strong: #d6d6d1;
+    --text: #20201e; --muted: #676762; --faint: #72726b; --subtle-text: #85857e;
+    --ok: #087a4b; --ok-soft: #e5f2ea;
+    --warn: #91600e;
+    --danger: #c74747;
+    --info: #3978b8; --info-soft: #e8f1f9; --on-info: #315f8e;
+    --toggle-off: #d3d3ce;
+    --accent: #20201e; --on-accent: #ffffff;
+    --term-bg: #1c1d1a; --term-text: #d9d9d2; --term-dim: #8b8b83; --term-ok: #5fd49b; --term-hl: #e2ba6b;
+    --shadow: 0 1px 2px rgba(20, 21, 18, 0.06);
+    --shadow-pop: 0 24px 64px rgba(20, 21, 18, 0.14);
+  }
+  :root[data-theme="dark"] {
+    --bg: #181916; --surface: #242522; --subtle: #292a26; --hover: rgba(255, 255, 255, 0.05);
+    --line: #353630; --line-strong: #44453f;
+    --text: #f1f1ed; --muted: #b5b5ae; --faint: #96968f; --subtle-text: #787870;
+    --ok: #36c783; --ok-soft: #1d3327;
+    --warn: #d2a14d;
+    --danger: #e06b6b;
+    --info: #6aa5dc; --info-soft: #1f2d3b; --on-info: #9cc4ea;
+    --toggle-off: #4a4b45;
+    --accent: #f1f1ed; --on-accent: #181916;
+    --term-bg: #0f100e; --term-text: #d9d9d2; --term-dim: #7d7d75; --term-ok: #5fd49b; --term-hl: #e2ba6b;
+    --shadow: none;
+    --shadow-pop: 0 24px 64px rgba(0, 0, 0, 0.5);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  html { scroll-behavior: smooth; scroll-padding-top: 60px; }
+  body { background: var(--bg); color: var(--text); font: 13px/1.55 var(--font-ui); -webkit-font-smoothing: antialiased; }
+  button, input { font: inherit; color: inherit; }
+  svg { display: block; }
+
+  .controls { position: sticky; top: 0; z-index: 9; display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; padding: 10px 20px; background: var(--surface); border-bottom: 1px solid var(--line); }
+  .controls b { font-size: 12px; font-weight: 600; color: var(--subtle-text); margin-right: 8px; }
+  .controls nav { display: flex; gap: 2px; flex-wrap: wrap; }
+  .controls nav a { color: var(--muted); text-decoration: none; padding: 3px 9px; border-radius: 6px; white-space: nowrap; }
+  .controls nav a:hover { background: var(--hover); color: var(--text); }
+  .seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: 8px; overflow: hidden; vertical-align: middle; }
+  .seg button { border: 0; background: transparent; padding: 3px 11px; cursor: pointer; border-right: 1px solid var(--line-strong); white-space: nowrap; }
+  .seg button:last-child { border-right: 0; }
+  .seg button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+
+  main { max-width: 980px; margin: 0 auto; padding: 8px 20px 96px; }
+  .part { padding-top: 34px; }
+  .part > h1 { margin: 0; font-size: 19px; font-weight: 650; letter-spacing: -0.01em; }
+  .part > .lede { margin: 4px 0 18px; color: var(--muted); max-width: 66ch; }
+  .tag { font-size: 11px; font-weight: 500; color: var(--ok); border: 1px solid color-mix(in srgb, var(--ok) 45%, transparent); border-radius: 999px; padding: 0 7px; margin-left: 8px; vertical-align: 3px; white-space: nowrap; }
+  .note { margin: 10px 2px 0; color: var(--faint); font-size: 12px; max-width: 72ch; }
+  .note ul { margin: 4px 0 0; padding-left: 18px; }
+  .note li { margin: 2px 0; }
+
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); }
+  .btn { border: 1px solid var(--line-strong); border-radius: 8px; padding: 4px 12px; cursor: pointer; background: var(--surface); color: var(--text); white-space: nowrap; }
+  .btn:hover { background: var(--subtle); }
+  .btn.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 500; }
+  .btn.ghost { border-color: transparent; background: transparent; color: var(--muted); }
+  .btn.ghost:hover { background: var(--hover); color: var(--text); }
+  .btn.pill { border-radius: 999px; padding: 3px 11px; font-size: 12.5px; }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .mono { font-family: var(--font-mono); font-size: 12px; }
+  .ico { width: 14px; height: 14px; flex: none; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); flex: none; }
+  .dot.off { background: var(--subtle-text); }
+  .kind { display: inline-flex; align-items: center; gap: 4px; border-radius: 999px; padding: 0 8px; font-size: 11px; line-height: 18px; white-space: nowrap; flex: none; }
+  .kind.hand { background: var(--info-soft); color: var(--on-info); }
+  .kind.agent { background: var(--ok-soft); color: var(--ok); }
+  .field { display: block; }
+  .field > span { display: block; font-size: 12.5px; margin-bottom: 4px; }
+  .input { width: 100%; height: 32px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--text); padding: 0 10px; outline: none; }
+  .input:focus { border-color: var(--faint); }
+  .toggle { position: relative; width: 30px; height: 18px; border-radius: 999px; border: 0; background: var(--toggle-off); cursor: pointer; flex: none; padding: 0; transition: background .12s; }
+  .toggle::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(20, 21, 18, 0.24); transition: transform .12s; }
+  .toggle[aria-checked="true"] { background: var(--ok); }
+  .toggle[aria-checked="true"]::after { transform: translateX(12px); }
+
+  /* ── 一、连接 ── */
+  .pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+  @media (max-width: 760px) { .pair { grid-template-columns: 1fr; } }
+  .cap { font-size: 11.5px; color: var(--subtle-text); margin: 0 2px 5px; }
+  .term { background: var(--term-bg); color: var(--term-text); border-radius: 10px; padding: 12px 14px; font: 11.5px/1.7 var(--font-mono); overflow-x: auto; white-space: pre; }
+  .term .p { color: var(--term-dim); }
+  .term .ok { color: var(--term-ok); }
+  .term .hl { color: var(--term-hl); font-weight: 600; }
+  .term .dim { color: var(--term-dim); }
+  .form { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+  .form h3 { margin: 0; font-size: 13.5px; font-weight: 600; }
+  .form .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .parsed { display: flex; flex-wrap: wrap; gap: 6px; }
+  .parsed span { background: var(--subtle); border-radius: 6px; padding: 1px 8px; font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+  .parsed b { font-weight: 500; color: var(--text); font-family: var(--font-mono); font-size: 11.5px; }
+  .result { display: none; align-items: center; gap: 8px; padding: 9px 12px; border-radius: 8px; background: var(--ok-soft); color: var(--ok); font-size: 12.5px; }
+  .result.show { display: flex; }
+  .more { color: var(--faint); font-size: 12px; }
+  .more u { text-decoration: none; border-bottom: 1px dashed var(--line-strong); cursor: default; }
+
+  /* ── 二、设置页 ── */
+  .settings { padding: 22px 26px 26px; }
+  .settings h3 { margin: 0 0 12px; font-size: 16px; font-weight: 600; }
+  .group { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--surface); }
+  .srv { border-bottom: 1px solid var(--line); }
+  .srv:last-child { border-bottom: 0; }
+  .srv .top { display: flex; align-items: center; gap: 10px; padding: 11px 14px; min-height: 52px; }
+  .srv .id { min-width: 0; flex: 1; }
+  .srv .nm { display: flex; align-items: center; gap: 7px; font-weight: 500; }
+  .srv .sub { display: flex; align-items: center; gap: 4px; color: var(--faint); font-size: 12px; margin-top: 1px; white-space: nowrap; overflow: hidden; }
+  .srv .sub .mono { font-size: 11.5px; }
+  .srv .use { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12.5px; white-space: nowrap; }
+  .srv.off .nm, .srv.off .sub { opacity: .62; }
+  .fold { display: inline-flex; align-items: center; gap: 2px; border: 0; background: transparent; padding: 0 4px 0 3px; border-radius: 5px; color: var(--muted); cursor: pointer; font-size: 12px; }
+  .fold:hover { background: var(--hover); color: var(--text); }
+  .fold svg { width: 12px; height: 12px; transform: rotate(90deg); transition: transform .18s; }
+  .srv[data-open="true"] .fold svg { transform: rotate(-90deg); }
+  .tools { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .2s ease; }
+  .srv[data-open="true"] .tools { grid-template-rows: 1fr; }
+  .tools > .in { overflow: hidden; min-height: 0; }
+  .tools .box { padding: 0 14px 12px; }
+  .tools ul { margin: 0; padding: 8px 10px; list-style: none; background: var(--subtle); border-radius: 8px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 18px; }
+  @media (max-width: 560px) { .tools ul { grid-template-columns: 1fr; } }
+  .tools li { display: flex; gap: 8px; align-items: baseline; font-size: 12.5px; min-width: 0; }
+  .tools li code { font: 11.5px var(--font-mono); color: var(--faint); margin-left: auto; white-space: nowrap; }
+  .tools p { margin: 7px 2px 0; color: var(--faint); font-size: 11.5px; }
+  .addrow { display: flex; align-items: center; gap: 8px; padding: 11px 14px; color: var(--muted); cursor: pointer; }
+  .addrow:hover { background: var(--hover); color: var(--text); }
+
+  /* ── 三、新建会话 ── */
+  .stage { position: relative; padding: 18px 18px 22px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; }
+  .composer { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); padding: 12px 14px 10px; }
+  .composer .ph { color: var(--subtle-text); font-size: 14px; min-height: 44px; }
+  .composer .bar { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+  .composer .send { margin-left: auto; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; }
+  .trow { display: flex; align-items: center; gap: 4px; margin: 8px 6px 0; color: var(--muted); font-size: 12.5px; flex-wrap: wrap; }
+  .tbtn { display: inline-flex; align-items: center; gap: 5px; border: 0; background: transparent; padding: 3px 8px; border-radius: 6px; cursor: pointer; color: var(--muted); white-space: nowrap; }
+  .tbtn:hover, .tbtn.on { background: var(--hover); color: var(--text); }
+  .menu { width: 240px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow-pop); padding: 4px; }
+  .menu .mi { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; white-space: nowrap; }
+  .menu .mi.hov { background: var(--hover); }
+  .menu .mi .r { margin-left: auto; color: var(--faint); font-size: 12px; display: flex; align-items: center; gap: 4px; }
+  .menu .mi small { display: block; color: var(--faint); font-size: 11.5px; line-height: 1.3; }
+  .menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+  .menu .hint { padding: 6px 8px 4px; color: var(--faint); font-size: 11.5px; white-space: normal; line-height: 1.45; }
+  .menus { display: flex; gap: 6px; align-items: flex-start; margin: 10px 0 0 6px; flex-wrap: wrap; }
+  .menus .menu.sub { width: 260px; margin-top: 30px; }
+
+  /* ── 四、对话 ── */
+  .player { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 2px 10px; }
+  .player .phase { color: var(--muted); font-size: 12.5px; }
+  .player .phase b { font-weight: 500; color: var(--text); }
+  .chat { padding: 18px 22px; display: flex; flex-direction: column; gap: 3px; min-height: 300px; }
+  .hide { display: none !important; }
+  .umsg { align-self: flex-end; background: var(--subtle); border-radius: 14px; padding: 7px 12px; max-width: 78%; margin-bottom: 10px; font-size: 14px; }
+  .tl { display: flex; align-items: baseline; gap: 6px; color: var(--faint); font-size: 13px; min-width: 0; line-height: 22px; }
+  .tl .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tl .t b { font-weight: 400; color: var(--muted); }
+  .tl.err { color: var(--danger); }
+  .tl.err .t b { color: var(--danger); }
+  .tl.run .t { background: linear-gradient(90deg, var(--faint) 0%, var(--faint) 40%, var(--text) 50%, var(--faint) 60%, var(--faint) 100%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: shimmer 1.6s linear infinite; }
+  .tl.run .t b { color: transparent; }
+  @keyframes shimmer { from { background-position: 100% 0; } to { background-position: -150% 0; } }
+  .at { display: inline-flex; align-items: center; gap: 4px; flex: none; color: var(--on-info); font-size: 11.5px; white-space: nowrap; background: var(--info-soft); border-radius: 999px; padding: 0 7px; line-height: 17px; max-width: 140px; overflow: hidden; transition: opacity .35s ease, max-width .35s ease, padding .35s ease; }
+  .tl.done .at { opacity: 0; max-width: 0; padding: 0; }
+  .amsg { font-size: 14px; margin-top: 10px; max-width: 70ch; }
+  .appr { display: flex; align-items: center; gap: 8px; margin: 6px 0; padding: 6px 8px 6px 12px; min-height: 42px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); }
+  .appr .txt { min-width: 0; flex: 1; display: flex; align-items: center; gap: 6px; font-size: 13.5px; overflow: hidden; white-space: nowrap; }
+  .appr .verb { color: var(--muted); flex: none; }
+  .appr .name { font-weight: 600; flex: none; }
+  .appr .what { color: var(--muted); font-family: var(--font-mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .appr .acts { display: flex; gap: 6px; align-items: center; flex: none; }
+  .appr > .ico { color: var(--warn); }
+  .appr.pulse { animation: pulse 1.2s ease-in-out 2; }
+  @keyframes pulse { 50% { border-color: var(--warn); } }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-server" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></symbol>
+    <symbol id="i-laptop" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="11" rx="2"/><path d="M2 20h20"/></symbol>
+    <symbol id="i-hand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V11"/><path d="M11 10.5v-6a1.5 1.5 0 0 1 3 0V11"/><path d="M14 10.5V6a1.5 1.5 0 0 1 3 0v8"/><path d="M17 10.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-1.5a6 6 0 0 1-4.6-2.1L4.4 14.7a1.6 1.6 0 0 1 2.4-2.1L8 13.8"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+    <symbol id="i-branch" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="8" r="2"/><path d="M6 7v10M18 10c0 4-6 3-6 7"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6z"/><path d="M12 8v5M12 16h.01"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24" fill="currentColor"><path d="M7 5v14l12-7z"/></symbol>
+  </defs>
+</svg>
+
+<div class="controls">
+  <span><b>主题</b><span class="seg" id="theme"><button aria-pressed="true" data-v="light">浅色</button><button aria-pressed="false" data-v="dark">深色</button></span></span>
+  <nav>
+    <a href="#p1">一、连接一台服务器</a>
+    <a href="#p2">二、设置页的服务器列表</a>
+    <a href="#p3">三、新建会话</a>
+    <a href="#p4">四、对话里的远端工具</a>
+  </nav>
+</div>
+
+<main>
+
+<!-- ───────────────────────── 一 ───────────────────────── -->
+<section class="part" id="p1">
+  <h1>一、连接一台服务器<span class="tag">已选 A 一行连接码</span></h1>
+  <p class="lede">安装脚本最后打印一行连接码，地址和配对码都在里面。桌面端只有一个输入框，粘贴后自动拆出地址，名称默认取服务器的主机名。点「连接」看连上后的样子。</p>
+  <div class="pair">
+    <div><p class="cap">服务器终端</p><div class="term"><span class="p">$</span> curl -fsSL https://…/install.sh | sh
+<span class="ok">✓</span> 已安装 ActSpace Agent 0.1.0
+<span class="ok">✓</span> 已启动，开机自动运行
+  模式   手<span class="dim">（没有配置模型）</span>
+  工作区 /home/jin
+
+在桌面端「设置 › Agent 服务器」粘贴这一行：
+
+  <span class="hl">actspace://192.168.1.20:4317/K7QD-M2XP</span>
+
+<span class="dim">10 分钟内有效，只能用一次。
+重新生成：actspace-agent pair</span></div></div>
+    <div><p class="cap">桌面端</p><div class="card form" data-flow>
+      <h3>添加服务器</h3>
+      <label class="field"><span>连接码</span><input class="input mono" value="actspace://192.168.1.20:4317/K7QD-M2XP" /></label>
+      <div class="parsed"><span>地址 <b>192.168.1.20:4317</b></span><span>名称 <b>ubuntu-dev</b></span></div>
+      <div class="row"><button class="btn primary" data-go>连接</button><span class="more"><u>手动填写地址</u> · <u>通过 SSH 隧道</u></span></div>
+      <div class="result"><svg class="ico"><use href="#i-check"/></svg><span>已连接 ubuntu-dev · 手 · 14 个工具</span></div>
+    </div></div>
+  </div>
+</section>
+
+<!-- ───────────────────────── 二 ───────────────────────── -->
+<section class="part" id="p2">
+  <h1>二、设置页的服务器列表<span class="tag">已选 甲 · 工具清单可收起</span></h1>
+  <p class="lede">所有服务器排在一起，名字后面跟「手」或「Agent」。工具清单默认收起，点「14 个工具」展开，再点收起。</p>
+  <div class="card settings">
+    <h3>Agent 服务器</h3>
+    <div class="group">
+      <div class="srv" data-open="false">
+        <div class="top">
+          <span class="dot"></span>
+          <div class="id"><div class="nm">ubuntu-dev<span class="kind hand"><svg class="ico" style="width:11px;height:11px"><use href="#i-hand"/></svg>手</span></div>
+            <div class="sub"><span class="mono">192.168.1.20:4317</span> · 已连接 ·<button class="fold" data-fold aria-expanded="false">14 个工具<svg><use href="#i-chev"/></svg></button></div></div>
+          <div class="use">给本机会话使用<button class="toggle" role="switch" aria-checked="true"></button></div>
+          <button class="btn ghost">移除</button>
+        </div>
+        <div class="tools"><div class="in"><div class="box">
+          <ul>
+            <li>读取文件<code>read_file</code></li><li>写入文件<code>write_file</code></li>
+            <li>列出目录<code>list_directory</code></li><li>编辑文件<code>edit_file</code></li>
+            <li>Grep 搜索<code>grep</code></li><li>删除文件<code>delete_file</code></li>
+            <li>Glob 匹配<code>glob</code></li><li>Bash 终端<code>bash</code></li>
+            <li>网页<code>web</code></li><li>后台任务列表<code>task_list</code></li>
+            <li>联网搜索<code>web_search</code></li><li>后台任务输出<code>task_output</code></li>
+            <li>读取网页<code>web_fetch</code></li><li>停止后台任务<code>task_stop</code></li>
+          </ul>
+          <p>工具清单由服务器决定。命令在服务器的沙箱里执行，是否允许在这台电脑上审批。</p>
+        </div></div></div>
+      </div>
+      <div class="srv">
+        <div class="top">
+          <span class="dot"></span>
+          <div class="id"><div class="nm">nas<span class="kind agent">Agent</span></div>
+            <div class="sub"><span class="mono">192.168.1.35:4317</span> · 已连接 · deepseek-chat 等 2 个模型</div></div>
+          <div class="use">同时当作手<button class="toggle" role="switch" aria-checked="false"></button></div>
+          <button class="btn ghost">移除</button>
+        </div>
+      </div>
+      <div class="srv off">
+        <div class="top">
+          <span class="dot off"></span>
+          <div class="id"><div class="nm">build-box<span class="kind hand"><svg class="ico" style="width:11px;height:11px"><use href="#i-hand"/></svg>手</span></div>
+            <div class="sub"><span class="mono">10.0.0.8:4317</span> · 离线，正在重试</div></div>
+          <button class="btn">重新连接</button>
+          <button class="btn ghost">移除</button>
+        </div>
+      </div>
+      <div class="addrow"><svg class="ico"><use href="#i-plus"/></svg>添加服务器</div>
+    </div>
+  </div>
+</section>
+
+<!-- ───────────────────────── 三 ───────────────────────── -->
+<section class="part" id="p3">
+  <h1>三、新建会话<span class="tag">已选 甲 不提示手</span></h1>
+  <p class="lede">输入框下面和现在一样。「运行位置」菜单只列配置了模型的服务器；手在设置页里管，不出现在这里。</p>
+  <div class="stage">
+    <div class="composer"><div class="ph">想让 ActSpace 做什么？</div>
+      <div class="bar"><svg class="ico"><use href="#i-plus"/></svg><span style="margin-left:6px">DeepSeek V3</span><span class="send"><svg class="ico"><use href="#i-up"/></svg></span></div></div>
+    <div class="trow">
+      <button class="tbtn"><svg class="ico"><use href="#i-folder"/></svg>actspace-agent</button>
+      <button class="tbtn"><svg class="ico"><use href="#i-branch"/></svg>main</button>
+      <button class="tbtn on"><svg class="ico"><use href="#i-laptop"/></svg>本机</button>
+    </div>
+    <div class="menus">
+      <div class="menu">
+        <div class="mi"><svg class="ico"><use href="#i-laptop"/></svg>本机<span class="r"><svg class="ico"><use href="#i-check"/></svg></span></div>
+        <div class="mi hov"><svg class="ico"><use href="#i-server"/></svg>远端机器<span class="r"><svg class="ico"><use href="#i-chev"/></svg></span></div>
+        <hr />
+        <div class="mi"><svg class="ico"><use href="#i-branch"/></svg><span>新建工作树<small>从 main 创建隔离分支</small></span></div>
+      </div>
+      <div class="menu sub">
+        <div class="mi"><span class="dot"></span>nas</div>
+        <hr />
+        <div class="mi"><svg class="ico"><use href="#i-plus"/></svg>连接新机器…</div>
+        <div class="hint">这里只列配置了模型的服务器。ubuntu-dev、build-box 是手，不出现。</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ───────────────────────── 四 ───────────────────────── -->
+<section class="part" id="p4">
+  <h1>四、对话里的远端工具<span class="tag">已选 甲 · 只在执行中和等审批时显示</span></h1>
+  <p class="lede">服务器名只在两个时刻出现：工具正在服务器上执行、审批卡在等你决定。执行完、审批完就收起，消息流和全是本机工具时一样干净。点「播放」看一遍过程，审批卡出来时点「允许」或「拒绝」。</p>
+  <div class="player">
+    <button class="btn primary pill" id="play" style="display:inline-flex;align-items:center;gap:5px"><svg class="ico" style="width:11px;height:11px"><use href="#i-play"/></svg>播放</button>
+    <button class="btn pill" id="end">跳到结束</button>
+    <span class="phase" id="phase"></span>
+  </div>
+  <div class="card chat">
+    <div class="umsg" id="s-u">看看服务器上 nginx 为什么 502，然后对照一下本地的配置模板</div>
+    <div class="tl" id="s-1"><span class="t"><b>Read</b> deploy/nginx.conf.tpl</span></div>
+    <div class="tl" id="s-2" data-on="ubuntu-dev"><span class="t"><b>Read</b> /etc/nginx/conf.d/app.conf</span><span class="at"><svg class="ico" style="width:10px;height:10px"><use href="#i-server"/></svg>ubuntu-dev</span></div>
+    <div class="tl" id="s-3" data-on="ubuntu-dev"><span class="t"><b>Grep</b> "upstream" in /var/log/nginx/error.log</span><span class="at"><svg class="ico" style="width:10px;height:10px"><use href="#i-server"/></svg>ubuntu-dev</span></div>
+    <div class="appr" id="s-ap">
+      <svg class="ico"><use href="#i-shield"/></svg>
+      <div class="txt"><span class="verb">允许执行</span><span class="name">Bash</span><span class="at"><svg class="ico" style="width:10px;height:10px"><use href="#i-server"/></svg>ubuntu-dev</span><span class="what">systemctl restart app.service</span></div>
+      <div class="acts"><button class="btn ghost pill" data-deny>拒绝</button><button class="btn pill" data-allow>本会话允许</button><button class="btn primary pill" data-allow>允许</button></div>
+    </div>
+    <div class="tl" id="s-4" data-on="ubuntu-dev"><span class="t"><b>Bash</b> systemctl restart app.service</span><span class="at"><svg class="ico" style="width:10px;height:10px"><use href="#i-server"/></svg>ubuntu-dev</span></div>
+    <div class="tl" id="s-5" data-on="build-box"><span class="t"><b>Bash</b> uptime</span><span class="at"><svg class="ico" style="width:10px;height:10px"><use href="#i-server"/></svg>build-box</span></div>
+    <div class="amsg" id="s-a">502 的原因是 app.service 监听的端口从 8080 改成了 8081，而服务器上的 nginx 配置还指向 8080。我已经在 ubuntu-dev 上重启了服务；build-box 离线，没有查到。</div>
+  </div>
+  <div class="note">
+    规则：
+    <ul>
+      <li>执行中：行尾显示服务器名，文字流光，和本机工具执行中一样。</li>
+      <li>等审批：审批卡上显示服务器名。批完卡片消失，变成一行执行中的工具行。</li>
+      <li>执行完成：服务器名淡出。鼠标停在这一行上，提示「在 ubuntu-dev 上执行」。</li>
+      <li>失败：保留服务器名，好知道是哪台出的问题（我加的，你看要不要）。</li>
+      <li>重新打开历史会话：成功的行都不带服务器名。</li>
+    </ul>
+  </div>
+</section>
+
+</main>
+
+<script>
+  document.querySelectorAll("#theme button").forEach((button) => button.addEventListener("click", () => {
+    document.documentElement.dataset.theme = button.dataset.v;
+    document.querySelectorAll("#theme button").forEach((other) => other.setAttribute("aria-pressed", String(other === button)));
+  }));
+  document.querySelectorAll(".toggle").forEach((toggle) => toggle.addEventListener("click", () => {
+    toggle.setAttribute("aria-checked", String(toggle.getAttribute("aria-checked") !== "true"));
+  }));
+  document.querySelectorAll("[data-fold]").forEach((button) => button.addEventListener("click", () => {
+    const row = button.closest(".srv"), open = row.dataset.open !== "true";
+    row.dataset.open = String(open);
+    button.setAttribute("aria-expanded", String(open));
+  }));
+  document.querySelectorAll("[data-flow]").forEach((form) => {
+    const go = form.querySelector("[data-go]"), result = form.querySelector(".result");
+    go.addEventListener("click", () => {
+      if (result.classList.contains("show")) { result.classList.remove("show"); go.textContent = "连接"; return; }
+      go.textContent = "正在连接…"; go.disabled = true;
+      setTimeout(() => { go.disabled = false; go.textContent = "重置"; result.classList.add("show"); }, 700);
+    });
+  });
+
+  /* ── 四：播放一遍 ── */
+  const $ = (id) => document.getElementById(id);
+  const steps = ["s-u", "s-1", "s-2", "s-3", "s-ap", "s-4", "s-5", "s-a"].map($);
+  const phase = $("phase");
+  const BASH = "<b>Bash</b> systemctl restart app.service";
+  const DENIED = "<b>Bash · 已拒绝</b> systemctl restart app.service";
+  const FAILED = "<b>Bash · 失败</b> 服务器离线，命令没有执行";
+  const DONE_PHASE = "<b>全部完成</b>：成功的远端行不带服务器名，失败的那行保留";
+  let token = 0, decide = null;
+
+  const setPhase = (html) => { phase.innerHTML = "现在：" + html; };
+  const show = (el) => el.classList.remove("hide");
+  const text = (el, html) => { el.querySelector(".t").innerHTML = html; };
+  const state = (el, s) => {
+    el.classList.remove("run", "done", "err");
+    if (s) el.classList.add(s);
+    if (el.dataset.on) el.title = s === "done" ? `在 ${el.dataset.on} 上执行` : "";
+  };
+  const wait = (ms, my) => new Promise((resolve, reject) => setTimeout(() => (my === token ? resolve() : reject("stale")), ms));
+
+  function finish() {
+    token++; decide = null;
+    steps.forEach(show);
+    $("s-ap").classList.add("hide");
+    ["s-1", "s-2", "s-3", "s-4"].forEach((id) => state($(id), "done"));
+    text($("s-4"), BASH);
+    state($("s-5"), "err"); text($("s-5"), FAILED);
+    setPhase(DONE_PHASE);
+  }
+
+  async function play() {
+    const my = ++token; decide = null;
+    steps.forEach((el) => { el.classList.add("hide"); if (el.classList.contains("tl")) state(el, null); });
+    text($("s-4"), BASH); text($("s-5"), "<b>Bash</b> uptime");
+    try {
+      show($("s-u")); setPhase("<b>发送</b>"); await wait(500, my);
+      const s1 = $("s-1"); state(s1, "run"); show(s1); setPhase("<b>本机执行中</b>：本机工具不带服务器名"); await wait(1100, my); state(s1, "done");
+      for (const id of ["s-2", "s-3"]) {
+        const el = $(id); state(el, "run"); show(el); setPhase("<b>远端执行中</b>：行尾显示服务器名"); await wait(1400, my);
+        state(el, "done"); setPhase("<b>执行完成</b>：服务器名淡出"); await wait(600, my);
+      }
+      const ap = $("s-ap"); show(ap); ap.classList.remove("pulse"); void ap.offsetWidth; ap.classList.add("pulse");
+      setPhase("<b>等审批</b>：审批卡上显示服务器名，请点「允许」或「拒绝」");
+      const denied = await new Promise((resolve) => { decide = resolve; });
+      if (my !== token) return;
+      decide = null; ap.classList.add("hide");
+      const s4 = $("s-4");
+      if (denied) {
+        text(s4, DENIED); state(s4, "done"); show(s4); setPhase("<b>审批完成</b>：卡片消失，不留服务器名"); await wait(900, my);
+      } else {
+        state(s4, "run"); show(s4); setPhase("<b>审批完成，远端执行中</b>：卡片变成一行执行中的工具行"); await wait(1800, my);
+        state(s4, "done"); setPhase("<b>执行完成</b>：服务器名淡出"); await wait(700, my);
+      }
+      const s5 = $("s-5"); state(s5, "run"); show(s5); setPhase("<b>远端执行中</b>"); await wait(900, my);
+      state(s5, "err"); text(s5, FAILED); setPhase("<b>失败</b>：保留服务器名"); await wait(900, my);
+      show($("s-a")); setPhase(DONE_PHASE);
+    } catch (error) { if (error !== "stale") throw error; }
+  }
+
+  $("s-ap").querySelectorAll("[data-allow]").forEach((b) => b.addEventListener("click", () => decide && decide(false)));
+  $("s-ap").querySelector("[data-deny]").addEventListener("click", () => decide && decide(true));
+  $("play").addEventListener("click", play);
+  $("end").addEventListener("click", finish);
+  finish();
+</script>
+</body>
+</html>

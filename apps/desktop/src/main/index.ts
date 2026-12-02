@@ -1,6 +1,7 @@
 import { RemoteDesktopAdapter } from "./remote-hosts/desktop-adapter";
 import { RemoteHostRegistry } from "./remote-hosts/registry";
 import { registerRemoteHostIpc } from "./remote-hosts/ipc";
+import { RemoteHandDirectory } from "./remote-hosts/hand-directory";
 import { ResourceMonitorController } from "./resource-monitor/monitor-controller";
 import { DesktopSpeechPlayback } from "./speech-playback";
 import { registerEnglishLearningIpc } from "./runtime-v2/english-learning-ipc";
@@ -54,6 +55,8 @@ let speechPlayback: DesktopSpeechPlayback | undefined;
 let disposeRuntimeDesktopShell: (() => void) | undefined;
 let remoteDesktop: RemoteDesktopAdapter | undefined;
 let remoteHosts: RemoteHostRegistry | undefined;
+/** Created before the runtime (its port is a Host service) and filled once the connection registry exists. */
+const remoteHandDirectory = new RemoteHandDirectory();
 let disposeRemoteHostIpc: (() => void) | undefined;
 let fixedRendererIpc: FixedRendererIpcRegistration | undefined;
 let settingsService: SettingsService | undefined;
@@ -262,6 +265,7 @@ async function bootRuntime(roots: AppDataRoots): Promise<void> {
     python: pythonRuntimeService.forBash(),
     disabledSkillIds: () => settingsService?.get().skills.disabled ?? [],
     chatCompactionTriggerRatio: () => settingsService?.getV4().settings.general.taskDefaults.chatCompactionTriggerRatio ?? 0.8,
+    remoteHand: remoteHandDirectory.ports(),
     log: (message, details) => void logMain(message, details),
   });
   disposeRuntimeDesktopShell = registerRuntimeDesktopShell({
@@ -324,7 +328,8 @@ async function bootRuntime(roots: AppDataRoots): Promise<void> {
   disposePythonRuntimeIpc = registerPythonRuntimeIpc({ getMainWindow, service: pythonRuntimeService });
   remoteHosts = new RemoteHostRegistry(roots.desktopRoot);
   await remoteHosts.open();
-  disposeRemoteHostIpc = registerRemoteHostIpc(remoteHosts, getMainWindowOrNull, async sessionId => { await remoteDesktop?.activate(sessionId); });
+  remoteHandDirectory.attach(remoteHosts);
+  disposeRemoteHostIpc = registerRemoteHostIpc(remoteHosts, remoteHandDirectory, getMainWindowOrNull, async sessionId => { await remoteDesktop?.activate(sessionId); });
   remoteDesktop = new RemoteDesktopAdapter(remoteHosts, getMainWindow, roots.desktopRoot);
   fixedRendererIpc = registerFixedRendererIpc({
     remote: remoteDesktop,
@@ -386,6 +391,7 @@ app.on("before-quit", (event) => {
     await runShutdownSteps([
       ["notify renderer", () => getMainWindow()?.webContents.send(RUNTIME_FIXED_RENDERER_CHANNELS.appShuttingDown, { reason: "normal" })],
       ["remote desktop", () => remoteDesktop?.dispose()],
+      ["remote hand directory", () => remoteHandDirectory.dispose()],
       ["remote hosts", () => remoteHosts?.dispose()],
       ["remote host ipc", () => disposeRemoteHostIpc?.()],
       ["runtime", () => runtimeRegistry?.dispose()],

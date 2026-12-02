@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { readHostConfig } from "../config.js";
 const roots: string[] = [];
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))); });
-it("validates configured paths, provider references, unknown fields and public TLS policy", async () => {
+it("validates configured paths, provider references, unknown fields and a plain public listen address", async () => {
   const root = await mkdtemp(join(tmpdir(), "host-config-")); roots.push(root);
   const file = join(root, "host.json");
   const config = { schemaVersion: 1, dataRoot: "./data", listen: { address: "127.0.0.1", port: 4317 }, allowedOrigins: [], workspaces: [{ id: "main", name: "Main", path: "." }], providers: [{ id: "p", type: "openai-completions", baseUrl: "https://example.com", keyEnv: "FIXTURE_KEY", models: ["m"] }], defaultModel: "p/m" };
@@ -13,7 +13,8 @@ it("validates configured paths, provider references, unknown fields and public T
   expect((await readHostConfig(file, { FIXTURE_KEY: "secret" })).dataRoot).toBe(join(root, "data"));
   await expect(readHostConfig(file, {})).rejects.toThrow("Missing provider credential");
   await writeFile(file, JSON.stringify({ ...config, unknown: true })); await expect(readHostConfig(file)).rejects.toThrow("fields");
-  await writeFile(file, JSON.stringify({ ...config, listen: { address: "0.0.0.0", port: 4317 } })); await expect(readHostConfig(file)).rejects.toThrow("TLS");
+  await writeFile(file, JSON.stringify({ ...config, listen: { address: "0.0.0.0", port: 4317 } }));
+  expect((await readHostConfig(file, { FIXTURE_KEY: "secret" })).listen.address).toBe("0.0.0.0");
   await writeFile(file, JSON.stringify({ ...config, providers: [{ ...config.providers[0], models: ["m", "m"] }] }));
   await expect(readHostConfig(file, { FIXTURE_KEY: "secret" })).rejects.toThrow("duplicate provider model");
   await writeFile(file, JSON.stringify({ ...config, workspaces: [{ id: "a/b", name: "Main", path: "." }] }));
@@ -40,4 +41,19 @@ it("reads the master switch for self-written plugin bundles: off unless true, an
   expect((await read({ customPluginsDisabled: false })).customPluginsDisabled).toBeUndefined();
   expect((await read({ customPluginsDisabled: true })).customPluginsDisabled).toBe(true);
   await expect(read({ customPluginsDisabled: "yes" })).rejects.toThrow("customPluginsDisabled");
+});
+it("starts without any provider: no model, no defaultModel, optional hostName and hand ceiling", async () => {
+  const root = await mkdtemp(join(tmpdir(), "host-hand-")); roots.push(root);
+  const file = join(root, "host.json");
+  const base = { schemaVersion: 1, dataRoot: "./data", listen: { address: "0.0.0.0", port: 4317 }, workspaces: [{ id: "main", name: "Main", path: "." }] };
+  const read = async (extra: object) => { await writeFile(file, JSON.stringify({ ...base, ...extra })); return readHostConfig(file, {}); };
+  const hand = await read({});
+  expect(hand.providers).toEqual([]);
+  expect(hand.defaultModel).toBeUndefined();
+  expect(hand.allowedOrigins).toEqual([]);
+  expect((await read({ providers: [] })).providers).toEqual([]);
+  expect((await read({ hostName: "ubuntu-dev", hand: { permissionCeiling: "full-access" } })).hand).toEqual({ permissionCeiling: "full-access" });
+  await expect(read({ defaultModel: "p/m" })).rejects.toThrow("defaultModel needs");
+  await expect(read({ hand: { permissionCeiling: "root" } })).rejects.toThrow("permissionCeiling");
+  await expect(read({ providers: [{ id: "p", type: "openai-completions", baseUrl: "https://example.com", keyEnv: "FIXTURE_KEY", models: ["m"] }] })).rejects.toThrow(/Missing provider credential|defaultModel/);
 });

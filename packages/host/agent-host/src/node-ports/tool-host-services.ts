@@ -1,3 +1,4 @@
+import { resolveNodeHostRipgrepPath } from "./ripgrep-path.js";
 import { FILESYSTEM_HOST_PORT_ID, PROCESS_HOST_PORT_ID, type FilesystemHostGrant, type ProcessHostGrant } from "@actspace/tool-runtime";
 import { createNodeWebToolPorts as createWebtools, WEB_TOOLS_HOST_PORT_ID } from "@actspace/tool-web";
 import { createNodeDeepSearchPorts, DEEP_SEARCH_HOST_PORT_ID } from "@actspace/tool-deep-search";
@@ -37,7 +38,7 @@ export function createNodeSandboxHostServices(options: { readonly nonoPath?: str
  * File and shell tools live in the Harness tree; the Host only grants them the filesystem (roots, artifact resolution)
  * and process execution (roots, forced-shutdown hook, the bundled Python). Web and image tools still receive Host-built ports.
  */
-export function createNodeToolHostServices(options: { readonly onShellProcesses?: (control: { readonly forceTerminate: () => void }) => void; readonly workspaceRoot: string; readonly tmpRoot: string; readonly model: string; readonly readArtifact: SessionArtifactReader; readonly resolveArtifact?: import("@actspace/tool-runtime").SessionArtifactResolver; readonly nonoPath?: string; readonly sandboxInherited?: boolean; readonly dataRoot?: string; readonly python?: PythonRuntimeForBash }) {
+export function createNodeToolHostServices(options: { readonly onShellProcesses?: (control: { readonly forceTerminate: () => void }) => void; readonly workspaceRoot: string; readonly tmpRoot: string; readonly model?: string; readonly readArtifact: SessionArtifactReader; readonly resolveArtifact?: import("@actspace/tool-runtime").SessionArtifactResolver; readonly nonoPath?: string; readonly sandboxInherited?: boolean; readonly dataRoot?: string; readonly python?: PythonRuntimeForBash }) {
   const keys = { deepseek: process.env.ACTSPACE_DEEPSEEK_SEARCH === "1" ? process.env.DEEPSEEK_API_KEY : undefined, zhipu: process.env.ZHIPU_API_KEY, tavily: process.env.TAVILY_API_KEY, tinyfish: process.env.TINYFISH_API_KEY, exa: process.env.EXA_API_KEY };
   const credentials = Object.fromEntries(Object.entries(keys).filter((entry): entry is [keyof WebSearchCredentials, string] => Boolean(entry[1]))) as WebSearchCredentials;
   const deepSearchKey = process.env.ACTSPACE_DEEPSEEK_DEEP_SEARCH === "1" ? process.env.DEEPSEEK_API_KEY || undefined : undefined;
@@ -45,14 +46,14 @@ export function createNodeToolHostServices(options: { readonly onShellProcesses?
   const apiKey = process.env.IMAGE_GENERATION_API_KEY; const baseUrl = process.env.IMAGE_GENERATION_BASE_URL; const model = process.env.IMAGE_GENERATION_MODEL;
   return Object.freeze({
     ...createNodeSandboxHostServices(options),
-    [FILESYSTEM_HOST_PORT_ID]: Object.freeze({ workspaceRoot: options.workspaceRoot, resolveArtifact: options.resolveArtifact } satisfies FilesystemHostGrant),
+    [FILESYSTEM_HOST_PORT_ID]: Object.freeze({ workspaceRoot: options.workspaceRoot, ripgrepPath: resolveNodeHostRipgrepPath(), resolveArtifact: options.resolveArtifact } satisfies FilesystemHostGrant),
     [PROCESS_HOST_PORT_ID]: Object.freeze({ workspaceRoot: options.workspaceRoot, tmpRoot: options.tmpRoot, onProcesses: options.onShellProcesses, python: options.python } satisfies ProcessHostGrant),
-    [WEB_TOOLS_HOST_PORT_ID]: { createPorts: () => createWebtools({ credentials, deepseekFetchApiKey: process.env.ACTSPACE_DEEPSEEK_FETCH === "1" ? process.env.DEEPSEEK_API_KEY : undefined }) } satisfies import("@actspace/tool-web").HostPort,
+    [WEB_TOOLS_HOST_PORT_ID]: { available: (tool: string) => tool !== "web_search" || Object.keys(credentials).length > 0, createPorts: () => createWebtools({ credentials, deepseekFetchApiKey: process.env.ACTSPACE_DEEPSEEK_FETCH === "1" ? process.env.DEEPSEEK_API_KEY : undefined }) } satisfies import("@actspace/tool-web").HostPort,
     [DEEP_SEARCH_HOST_PORT_ID]: { available: () => deepSearchKey !== undefined, createPorts: () => createNodeDeepSearchPorts({ available: () => deepSearchKey !== undefined, apiKey: () => deepSearchKey }) } satisfies import("@actspace/tool-deep-search").HostPort,
     // Attachments here carry no file name, so an artifact_id read is named `attachment`.
     [DOCUMENT_HOST_PORT_ID]: { available: () => documentKey !== undefined, createPorts: () => createNodeDocumentPorts({ available: () => documentKey !== undefined, apiKey: () => documentKey, workspaceRoot: options.workspaceRoot, readArtifact: options.readArtifact }) } satisfies import("@actspace/tool-document").HostPort,
     [IMAGE_GENERATION_HOST_PORT_ID]: { createPorts: () => createImagegeneration({ generation: apiKey && baseUrl && model ? { apiKey, baseUrl, model } : undefined }) } satisfies import("@actspace/tool-image-generation").HostPort,
-    [IMAGE_INSPECTION_HOST_PORT_ID]: { createPorts: (llm: import("@actspace/llm-service").LlmServiceContract, recorder: import("@actspace/llm-service").AuxiliaryRequestRecorder) => createImageinspection({ readArtifact: options.readArtifact, inspect: createLlmImageInspector({ llm, recorder, routeId: "default", model: options.model }) }) } satisfies import("@actspace/tool-image-inspection").HostPort,
+    [IMAGE_INSPECTION_HOST_PORT_ID]: { createPorts: (llm: import("@actspace/llm-service").LlmServiceContract, recorder: import("@actspace/llm-service").AuxiliaryRequestRecorder) => createImageinspection({ readArtifact: options.readArtifact, inspect: createLlmImageInspector({ llm, recorder, routeId: "default", model: options.model ?? "default" }) }) } satisfies import("@actspace/tool-image-inspection").HostPort,
   });
 }
 /** No filesystem or process grant: the Harness file and shell tools register and report the capability as unavailable. */

@@ -15,8 +15,8 @@ export class HostModelRouter implements LlmAdapter {
   readonly #env: NodeJS.ProcessEnv;
   prepare(input: LlmAdapterPrepareInput): LlmPreparedAdapterCall {
     const key = input.request.model === "default" || !input.request.model ? this.config.defaultModel : input.request.model;
-    const entry = this.#models.get(key);
-    if (!entry) throw new Error("Model is not published by this Host");
+    const entry = key === undefined ? undefined : this.#models.get(key);
+    if (!entry) throw new Error(key === undefined ? "This Host has no model configured; add one with `actspace-agent model add`." : "Model is not published by this Host");
     const apiKey = this.#env[entry.keyEnv];
     const prepared = entry.adapter.prepare(input);
     const bind = (call: LlmPreparedAdapterCall): LlmPreparedAdapterCall => ({

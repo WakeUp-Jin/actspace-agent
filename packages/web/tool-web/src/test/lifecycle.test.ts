@@ -22,4 +22,11 @@ describe("web-tools lifecycle", () => {
     await expect(apply({ get: (id: string) => id === "tools.runtime" ? runtime : undefined } as never)).rejects.toThrow(/requires/);
     expect(runtime.registry.listDefinitions()).toEqual([]);
   });
+  it("leaves out a tool the Host port says is unavailable, and registers the rest", async () => {
+    const runtime = new ToolRuntime();
+    const registrations = registerTools(runtime, {}, tool => tool !== "web_search");
+    expect(registrations.map(item => item.localName)).toEqual(["web", "web_fetch"]);
+    expect(() => runtime.registry.capture("web_search")).toThrow(/not active/);
+    for (const item of registrations) await item.handle.dispose();
+  });
 });

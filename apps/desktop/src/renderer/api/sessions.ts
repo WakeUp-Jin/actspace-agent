@@ -1,6 +1,7 @@
 import { projectChatEvents, projectChatWindow } from "@actspace/client/sessions";
 import { createMessageBlocks, type MessageBlock, type SessionRecord } from "@actspace/shared";
 import type { DesktopBridge } from "@actspace/shared/desktop-bridge";
+import { tagToolOrigins } from "../session/tool-origin";
 import { domainApi, getBridge } from "./bridge";
 
 type Sessions = DesktopBridge["sessions"];
@@ -24,5 +25,6 @@ export async function getSession(input: Parameters<Sessions["get"]>[0]): Promise
 
 export async function getSessionToolDetail(input: Parameters<Sessions["getToolDetail"]>[0]): Promise<MessageBlock[]> {
   const page = await getBridge().sessions.getToolDetail(input);
-  return createMessageBlocks(projectChatEvents(page.snapshot, page.journal));
+  const events = projectChatEvents(page.snapshot, page.journal);
+  return tagToolOrigins(events, createMessageBlocks(events));
 }

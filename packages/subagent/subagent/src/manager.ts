@@ -154,7 +154,7 @@ export class SubagentManager implements SubagentHostPort {
     if (this.#running(caller.rootId) >= this.#limit) return fail("SUBAGENT_LIMIT", SUBAGENT_LIMIT_REACHED);
     const agentId = randomUUID();
     const transcriptPath = this.options.transcriptPath(agentId);
-    const toolNames = subagentToolNames(input.preset, input.parentToolNames, input.registeredToolNames);
+    const toolNames = subagentToolNames(input.preset, input.parentToolNames, input.registeredToolNames, input.runtimeReadOnlyToolNames);
     const activation = this.#reserve({ rootId: caller.rootId, agentId, description: input.description, kind: "local", preset: input.preset, transcriptPath, toolNames, model: model.config, callId: input.callId });
     const root = caller.root;
     try {

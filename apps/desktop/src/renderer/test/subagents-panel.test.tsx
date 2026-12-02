@@ -4,6 +4,8 @@ import type { MessageBlock, SubagentListItem } from "@actspace/shared";
 import { SubagentsPanel } from "../components/right-panel/SubagentsPanel";
 import { TooltipProvider } from "../components/ui/Tooltip";
 import { RightPanelProvider } from "../components/right-panel/RightPanelContext";
+import { capabilitiesOf, type RunTarget } from "../target/run-target";
+import { RunTargetContext } from "../target/run-target-context";
 import { overrideBridge } from "./helpers/bridge";
 
 // 子轨迹本身由 TrajectoryView 渲染（另有测试），这里只看面板把哪个会话、从哪个 seq 之后交给它。
@@ -268,4 +270,13 @@ it("shows a running agent's live activity, a recent message for 6 seconds with a
     await waitFor(() => expect(row("bench")).toHaveTextContent("正在执行 · node bench.ts"));
     expect(screen.queryByTestId("subagent-letter-dot")).toBeNull();
   } finally { vi.useRealTimers(); }
+});
+
+it("shows a remote session's subagents read-only: no stop button on a running row", async () => {
+  overrideBridge({ "sessions.getSubagents": vi.fn().mockResolvedValue([item("scan", "running"), item("done", "ended")]) });
+  const remote: RunTarget = { kind: "remote", hostId: "devbox", hostName: "devbox", workspaceId: "w", workspaceName: "api" };
+  render(<TooltipProvider><RightPanelProvider initialOpen><RunTargetContext.Provider value={{ target: remote, capabilities: capabilitiesOf(remote), locked: true, readiness: { state: "ready" } }}><SubagentsPanel sessionId="host:devbox:parent" /></RunTargetContext.Provider></RightPanelProvider></TooltipProvider>);
+  expect(await screen.findByRole("button", { name: /^scan/ })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /^done/ })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /^停止/ })).toBeNull();
 });

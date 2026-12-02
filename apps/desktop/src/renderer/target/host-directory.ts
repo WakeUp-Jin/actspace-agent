@@ -5,7 +5,14 @@ import { eventsApi } from "../api/events";
 import { hostsApi } from "../api/hosts";
 
 /** `host.describe` 的结果：Host 上的工作区和模型。 */
-export type HostDescription = { state: string; workspaces: { id: string; name: string; path: string }[]; models: { id: string; name: string }[]; defaultModel: string };
+export type HostDescription = {
+  state: string;
+  workspaces: { id: string; name: string; path: string }[];
+  models: { id: string; name: string }[];
+  defaultModel: string;
+  /** 配了模型是完整 Agent，没配是手；旧服务器没有这个字段，按完整 Agent 处理。 */
+  role?: "hand" | "agent";
+};
 
 export type HostDirectorySnapshot = {
   /** 第一次 list 已返回（成功或失败）。在此之前 `hosts` 为空不代表没有 Host。 */

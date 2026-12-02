@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { RuntimeHostDescriptor, RuntimeBootManifest, RuntimeStateView, RuntimeDiagnosticsSnapshot, RuntimeShutdownResult } from "@actspace/shared/runtime-v2";
+import type { PermissionMode, RuntimeHostDescriptor, RuntimeBootManifest, RuntimeStateView, RuntimeDiagnosticsSnapshot, RuntimeShutdownResult } from "@actspace/shared/runtime-v2";
 import type { AgentLoopLiveEvent } from "@actspace/agent-loop";
 import { PromptExtensionRegistry, emptyRuntimePromptSource, type RuntimePromptSource } from "@actspace/prompt";
 import { DiagnosticsCollector } from "../projection/diagnostics.js";
@@ -7,9 +7,10 @@ import type { RendererAllowlist } from "../projection/tool-dto.js";
 import type { DiagnosticInput } from "../projection/diagnostics.js";
 import { sandboxStatusDiagnostic } from "./sandbox-status.js";
 import { SESSION_CODEC_HOST_PORT_ID } from "@actspace/session-journal";
-import { hostTransportPatches, loadBuiltinToolCodec, toolTransportPatches } from "../profiles/composition.js";
-import { harnessEntriesMissingHostCapabilities, harnessEntriesOffByDefault } from "../plugin-catalog.js";
-import { MAIN_AGENT_FORM } from "../main-agent-form.js";
+import { hostCatalogIds, hostTransportPatches, loadBuiltinToolCodec, toolTransportPatches } from "../profiles/composition.js";
+import { handExcludedToolNames, harnessEntriesMissingHostCapabilities, harnessEntriesOffByDefault } from "../plugin-catalog.js";
+import { agentFormFor } from "../main-agent-form.js";
+import { HAND_HOST_PORT_ID, type HandHostPort } from "@actspace/hand-service";
 import type { EventCodec } from "@actspace/session-journal";
 import type { ToolPreparedEnvironment } from "@actspace/tool-runtime";
 import { LLM_SERVICE } from "@actspace/llm-service";
@@ -71,6 +72,13 @@ export type BootRuntimeOptions = {
    * Absent: the Host has no plugin switches and every plugin that is off by default stays off.
    */
   readonly disabledPlugins?: readonly string[];
+  /**
+   * Host catalog ids to leave unmounted, on top of the composition's own switches (the seed's `todo-projection`, `side-chat`, ...).
+   * Composition patches do not reach these rows: they are not entries of the Host composition.
+   */
+  readonly disabledHostEntries?: readonly string[];
+  /** Serve this Host's tools to connected desktops as a hand (`hand.*`); absent: no hand service (desktop Host). */
+  readonly hand?: { readonly permissionCeiling: PermissionMode; readonly disconnectGraceMs?: number };
   /** Plugin settings by plugin Entry id, over the manifest's `config` defaults (e.g. the external subagents' permission settings). */
   readonly pluginConfig?: Readonly<Record<string, Readonly<Record<string, import("@actspace/shared/runtime-v2").RuntimeJsonValue>>>>;
   /** Record Harness runtime stats under `<dataRoot>/harness/stats` (default true). Ephemeral runs pass false so they leave no stats behind. */
@@ -133,12 +141,19 @@ async function bootDshClaimedRuntime(options: BootRuntimeOptions): Promise<Boote
     if (value === undefined) throw new Error(`DSH Cordis config did not publish ${key.id}.`);
     return value;
   };
+  const disabledHostEntries = options.disabledHostEntries ?? [];
+  const knownHostEntries = hostCatalogIds();
+  for (const id of disabledHostEntries) if (!knownHostEntries.includes(id)) throw new Error(`disabledHostEntries names "${id}", which is not a Host entry. Host entries: ${knownHostEntries.join(", ")}.`);
+  const disabledHarnessEntries = [...toolTransportPatches(composition).filter(row => row.disabled).map(row => row.id), ...harnessEntriesMissingHostCapabilities(options.host.capabilityCeiling), ...(options.disabledPlugins ?? harnessEntriesOffByDefault())];
+  // The main Agent form follows the entries this start loads: a switched-off member would otherwise make the main Agent fail to activate.
+  const agentForm = agentFormFor(disabledHarnessEntries);
   const runtimeHost = Object.freeze({
     dataRoot: options.dataRoot,
     runtimeId: state.runtimeInstanceId,
     profileId: composition.profileId,
     manifestDigest: composition.digest,
     plugins: [...pluginVersions].map(([id, version]) => ({ id, version })),
+    agentForm,
     rendererAllowlist: options.rendererAllowlist,
   } satisfies RuntimeSessionHostPort);
   const originalPromptPort = hostServices.services["actspace.host.prompt"] ?? Object.freeze({
@@ -171,9 +186,18 @@ async function bootDshClaimedRuntime(options: BootRuntimeOptions): Promise<Boote
     [SANDBOX_HOST_PORT_ID]: hostServices.services[SANDBOX_HOST_PORT_ID] ?? createNodeSandboxHostPort({ dataRoot: options.dataRoot }),
     // Hosts without a model list still publish the port, so subagent tools see an empty list rather than a missing service.
     [MODELS_HOST_PORT_ID]: hostServices.services[MODELS_HOST_PORT_ID] ?? EMPTY_MODELS_HOST_PORT,
+    ...(options.hand === undefined ? {} : {
+      [HAND_HOST_PORT_ID]: Object.freeze({
+        workspaceRoot: options.toolEnvironment.workspaceRoot,
+        toolEnvironment: options.toolEnvironment,
+        permissionCeiling: options.hand.permissionCeiling,
+        excludedTools: handExcludedToolNames(),
+        ...(options.hand.disconnectGraceMs === undefined ? {} : { disconnectGraceMs: options.hand.disconnectGraceMs }),
+      } satisfies HandHostPort),
+    }),
     [AGENT_RUNTIME_HOST_PORT_ID]: Object.freeze({
       installation: runtimeInstallation(),
-      disabledHarnessEntries: [...toolTransportPatches(composition).filter(row => row.disabled).map(row => row.id), ...harnessEntriesMissingHostCapabilities(options.host.capabilityCeiling), ...(options.disabledPlugins ?? harnessEntriesOffByDefault())],
+      disabledHarnessEntries,
       ...(options.pluginConfig ? { harnessEntryConfig: options.pluginConfig } : {}),
       ...(harnessStats ? { observeHarnessMount: harnessStats.observeMount } : {}),
       ...(options.pinnedHarness ? { pinnedHarness: options.pinnedHarness } : options.launch ? { launch: options.launch } : {}),
@@ -188,7 +212,7 @@ async function bootDshClaimedRuntime(options: BootRuntimeOptions): Promise<Boote
       onHarnessDiagnostic: (error: unknown) => diagnostics.record({ severity: "error", source: "boot", code: "HARNESS_RECOVERY_BLOCKED", message: error instanceof Error ? error.message : String(error) }),
       onSandboxStatus: (status: import("@actspace/sandbox").SandboxStatus | undefined) => diagnostics.record(sandboxStatusDiagnostic(status)),
       host: options.host,
-      agentForm: MAIN_AGENT_FORM,
+      agentForm,
       toolEnvironment: options.toolEnvironment,
       contextDisclosure: createContextHost(() => getService(runtimeContext, SESSION_RUNTIME_SERVICE), options.toolEnvironment),
       workspaceRoot: options.toolEnvironment.workspaceRoot,
@@ -207,7 +231,11 @@ async function bootDshClaimedRuntime(options: BootRuntimeOptions): Promise<Boote
     const boot = await bootDshCordis({
       configPath: options.cordis!.configPath!,
       composition,
-      transportPatches: hostTransportPatches(composition, options.hostSelection),
+      transportPatches: (() => {
+        const patches = hostTransportPatches(composition, options.hostSelection);
+        const off = new Set(patches.flatMap(patch => "id" in patch && patch.disabled === true ? [patch.id] : []));
+        return [...patches, ...disabledHostEntries.filter(id => !off.has(id)).map(id => ({ id, disabled: true as const }))];
+      })(),
       artifacts: options.hostSelection?.artifacts ?? [],
       createRoot: options.cordis?.createRoot,
 

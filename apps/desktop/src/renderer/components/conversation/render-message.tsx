@@ -2,6 +2,7 @@ import { hasReadableText, type MessageBlock } from "@actspace/shared";
 import { Check, GitBranch, LoaderCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { getSessionToolDetail } from "../../api/sessions";
+import { blockOrigin } from "../../session/tool-origin";
 import { AgentRunBlock } from "../messages/AgentRunBlock";
 import { AssistantReply } from "../messages/AssistantReply";
 import { BackgroundNoticeRow } from "../messages/BackgroundNoticeRow";
@@ -12,6 +13,7 @@ import { DeepSearchBlock } from "../messages/DeepSearchBlock";
 import { DeleteFileBlock } from "../messages/DeleteFileBlock";
 import { FileDiffBlock } from "../messages/FileDiffBlock";
 import { messageFlowKind } from "../messages/messageFlowStyles";
+import { ServerTagged } from "../messages/ServerTag";
 import { SubagentMessageCard } from "../messages/SubagentMessageCard";
 import { ThinkingBlock } from "../messages/ThinkingBlock";
 import { TodoListBlock } from "../messages/TodoListBlock";
@@ -86,7 +88,37 @@ function DeferredToolMessage({
   );
 }
 
+const REMOTE_TOOL_KINDS = new Set<MessageBlock["kind"]>([
+  "read", "search", "grep", "glob", "web_search", "media_analysis", "image_generation",
+  "directory_list", "delete", "present", "tool", "bash", "edit_diff", "write_diff",
+]);
+
+/**
+ * 远端服务器执行的工具行带服务器标签（front-中间消息区规范「远端工具的服务器标签」）。
+ * 包装组件用同一个 key，块的种类在执行中到完成之间变化（通用行变成 bash / 读文件行）时也不会重挂，淡出状态得以保留。
+ */
 export function renderMessage(
+  message: MessageBlock,
+  className?: string,
+  onOpenSubagent?: SubagentOpenHandler,
+  replyCompleted = false,
+  onOpenReadFile?: (message: ReadMessageBlock) => void,
+  onOpenWorkspaceFile?: (path: string, line?: number) => void,
+  onExpand?: () => void,
+) {
+  const row = renderMessageRow(message, className, onOpenSubagent, replyCompleted, onOpenReadFile, onOpenWorkspaceFile, onExpand);
+  if (!REMOTE_TOOL_KINDS.has(message.kind)) return row;
+  const origin = blockOrigin(message);
+  if (!origin) return row;
+  const key = message.renderKey ?? message.id;
+  return (
+    <ServerTagged key={key} message={message} origin={origin}>
+      {row}
+    </ServerTagged>
+  );
+}
+
+function renderMessageRow(
   message: MessageBlock,
   className?: string,
   onOpenSubagent?: SubagentOpenHandler,

@@ -5,6 +5,8 @@ import type { TaskSnapshot } from "@actspace/shared/runtime-v2";
 /** Runtime-owned operations exposed to Host; no dependency on the Runtime package. */
 export interface HostRuntime {
   readonly application: AgentApplicationContract;
+  /** 手服务；种子清单里有 `hand-service` 时才有。 */
+  readonly hand?: import("./hand-port.js").HostHandPort;
   beginDrain(): void;
   waitForOwnedRuns(): Promise<void>;
   backgroundTask(sessionId: string): Promise<boolean>;

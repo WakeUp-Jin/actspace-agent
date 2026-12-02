@@ -339,6 +339,9 @@ const GUARDS: ReadonlyArray<readonly [InvokeSpec<unknown, unknown>, IpcGuard]> =
   // Host 配对与调用
   [contract.hosts.add, shape({ name: "string", code: "string", endpoint: "record" }, "Invalid Host connection")],
   [contract.hosts.remove, connectionId],
+  [contract.hosts.addByCode, shape({ code: "string" }, "Invalid connection code")],
+  [contract.hosts.handList, NO_INPUT],
+  [contract.hosts.setHandEnabled, shape({ connectionId: "string", enabled: "boolean" }, "Invalid Host hand setting")],
   [contract.hosts.reconnect, connectionId],
   [contract.hosts.activate, (input) => input === null || typeof input === "string" ? null : "Invalid Session identity"],
   [contract.hosts.preview, artifactRef],

@@ -49,6 +49,7 @@
 - Tool / Prompt：[Tool Runtime ABI](agent-plugin-runtime/agent-spec-tool-runtime-abi.md)、[Tool 插件边界与 Todo 领域事件](agent-plugin-runtime/agent-tool-plugin-boundaries.md)；提示词与上下文来源见[上下文引擎规范](上下文管理引擎设计/agent-context-engine.md)「来源」。
 - [Task / Run 生命周期](agent-plugin-runtime/agent-task-run-lifecycle.md)、[LLM Core Pi 收敛](agent-plugin-runtime/agent-llm-core-pi.md)、[契约矩阵生成](agent-plugin-runtime/agent-spec-contract-matrix-generation.md)、[测试分层](agent-plugin-runtime/agent-testing.md)。
 - 其余契约：[Agent scope 模型](agent-plugin-runtime/agent-spec-agent-scope-model.md)、[DSH 事件模型](agent-plugin-runtime/agent-spec-dsh-event-model.md)、[工具名契约](agent-plugin-runtime/agent-spec-tool-name-contract.md)、[Tool Runtime 边界](agent-plugin-runtime/agent-spec-tool-runtime-boundary.md)、[LLM Adapter](agent-plugin-runtime/agent-target-llm-adapter.md)；[契约矩阵](agent-plugin-runtime/agent-contract-matrix.generated.md)由脚本生成，不手改。
+- [种子 Agent 与「手」](agent-plugin-runtime/agent-core-seed-and-hand.md)（草稿）：装到服务器的小 Agent、不配模型时把工具交给桌面 Agent、连接码；界面方向已选，见 [demo](frontend/core-agent-connect-demo.html)。
 - [Host 部署指南](agent-plugin-runtime/agent-host-guide.md)（含 `apps/web` 所连接的 Host）、[英语辅助学习插件](agent-plugin-runtime/agent-english-learning.md)（默认不加载）。
 
 ## 模型、上下文与工具

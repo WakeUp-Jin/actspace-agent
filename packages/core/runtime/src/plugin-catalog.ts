@@ -18,6 +18,7 @@ import { manifest as contextToolsManifest } from "@actspace/context-tools/manife
 import { manifest as promptManifest } from "@actspace/prompt/manifest";
 import { manifest as coreAgentManifest } from "@actspace/agent/manifest";
 import { manifest as toolRuntimeManifest } from "@actspace/tool-runtime/manifest";
+import { manifest as handServiceManifest } from "@actspace/hand-service/manifest";
 import { manifest as englishLearningManifest } from "@actspace/english-learning/manifest";
 import { manifest as fsReadManifest } from "@actspace/tool-fs-read/manifest";
 import { manifest as fsSearchManifest } from "@actspace/tool-fs-search/manifest";
@@ -32,6 +33,7 @@ import { manifest as headlessManifest } from "@actspace/headless/manifest";
 import { manifest as imageGenerationManifest } from "@actspace/tool-image-generation/manifest";
 import { manifest as imageInspectionManifest } from "@actspace/tool-image-inspection/manifest";
 import { manifest as deepSearchManifest } from "@actspace/tool-deep-search/manifest";
+import { manifest as remoteHandManifest } from "@actspace/tool-remote-hand/manifest";
 import { manifest as documentManifest } from "@actspace/tool-document/manifest";
 import { manifest as llmServiceManifest } from "@actspace/llm-service/manifest";
 import { manifest as sandboxManifest } from "@actspace/sandbox/manifest";
@@ -68,6 +70,18 @@ export type PluginCatalogEntry = {
   readonly directory: string;
   /** The Host composition admits this manifest (host capability checks, codecs, plugin list). */
   readonly admitOnHost?: boolean;
+  /**
+   * Tools this entry does not hand to a desktop that connects to this server as a hand (设计：agent-core-seed-and-hand.md 7.1):
+   * `true` for every tool of the entry, or the listed names. Absent: all its tools are handed out.
+   */
+  readonly handExcluded?: true | readonly string[];
+  /**
+   * Manifest tools the Host may leave unregistered because it has no port for them (`web_search` without a search key).
+   * The main Agent form does not count them as missing.
+   */
+  readonly optionalTools?: readonly string[];
+  /** The entry registers tools at run time (the remote hand's proxy tools): the main Agent form lets all of them through. */
+  readonly dynamicTools?: true;
 };
 
 const host = ["host"] as const;
@@ -91,6 +105,7 @@ export const PLUGIN_CATALOG: readonly PluginCatalogEntry[] = Object.freeze([
   { id: "todo-projection", manifest: todoProjectionManifest, module: "@actspace/tool-todo/projection", loaders: host, directory: "todo" },
   { id: "core-agent", manifest: coreAgentManifest, module: "@actspace/agent/plugin", loaders: host, directory: "core" },
   { id: "agent-runtime", manifest: agentRuntimeManifest, module: "@actspace/runtime/agent-runtime", loaders: host, directory: "core" },
+  { id: "hand-service", manifest: handServiceManifest, module: "@actspace/hand-service/plugin", loaders: host, directory: "hand" },
   { id: "headless-runner", manifest: headlessManifest, module: "@actspace/headless/plugin", loaders: host, directory: "host" },
   { id: "agent-host", manifest: agentHostManifest, module: "@actspace/agent-host/plugin", loaders: host, directory: "host" },
   { id: "desktop-app", manifest: desktopAppManifest, module: "@actspace/desktop-app/plugin", loaders: host, directory: "host" },
@@ -120,11 +135,12 @@ export const PLUGIN_CATALOG: readonly PluginCatalogEntry[] = Object.freeze([
   { id: "context-background-tasks", manifest: contextBackgroundTasksManifest, module: "@actspace/context-background-tasks/plugin", loaders: harness, directory: "context" },
   { id: "context-disclosure", manifest: contextDisclosureManifest, module: "@actspace/context-disclosure/plugin", loaders: harness, directory: "context" },
   { id: "compaction-runtime", manifest: compactionManifest, module: "@actspace/context-compaction/plugin", loaders: harness, directory: "context" },
-  { id: "filesystem-read", manifest: fsReadManifest, module: "@actspace/tool-fs-read/plugin", loaders: harness, directory: "fs", admitOnHost: true },
+  { id: "filesystem-read", manifest: fsReadManifest, module: "@actspace/tool-fs-read/plugin", loaders: harness, directory: "fs", admitOnHost: true, handExcluded: ["present"] },
   { id: "filesystem-search", manifest: fsSearchManifest, module: "@actspace/tool-fs-search/plugin", loaders: harness, directory: "fs", admitOnHost: true },
   { id: "filesystem-write", manifest: fsWriteManifest, module: "@actspace/tool-fs-write/plugin", loaders: harness, directory: "fs", admitOnHost: true },
-  { id: "web-tools", manifest: webManifest, module: "@actspace/tool-web/plugin", loaders: harness, directory: "web", admitOnHost: true },
+  { id: "web-tools", manifest: webManifest, module: "@actspace/tool-web/plugin", loaders: harness, directory: "web", admitOnHost: true, optionalTools: ["web_search"] },
   { id: "deep-search", manifest: deepSearchManifest, module: "@actspace/tool-deep-search/plugin", loaders: harness, directory: "web", admitOnHost: true },
+  { id: "remote-hand", manifest: remoteHandManifest, module: "@actspace/tool-remote-hand/plugin", loaders: harness, directory: "hand", dynamicTools: true },
   { id: "image-generation", manifest: imageGenerationManifest, module: "@actspace/tool-image-generation/plugin", loaders: harness, directory: "image", admitOnHost: true },
   { id: "shell-tools", manifest: shellManifest, module: "@actspace/tool-shell/plugin", loaders: harness, directory: "shell", admitOnHost: true },
   { id: "image-inspection", manifest: imageInspectionManifest, module: "@actspace/tool-image-inspection/plugin", loaders: harness, directory: "image", admitOnHost: true },
@@ -132,11 +148,11 @@ export const PLUGIN_CATALOG: readonly PluginCatalogEntry[] = Object.freeze([
   { id: "todo-tools", manifest: todoToolsManifest, module: "@actspace/tool-todo/plugin", loaders: harness, codec: "@actspace/tool-todo/codec", directory: "todo", admitOnHost: true },
   { id: "browser-tools", manifest: browserToolsManifest, module: "@actspace/tool-browser/plugin", loaders: harness, directory: "browser" },
   { id: "background-tasks", manifest: backgroundTasksToolManifest, module: "@actspace/tool-background-tasks/plugin", loaders: harness, directory: "background-tasks" },
-  { id: "subagent-tools", manifest: subagentToolsManifest, module: "@actspace/tool-subagent/plugin", loaders: harness, directory: "subagent" },
+  { id: "subagent-tools", manifest: subagentToolsManifest, module: "@actspace/tool-subagent/plugin", loaders: harness, directory: "subagent", handExcluded: true },
   { id: "subagent-codex", manifest: subagentCodexManifest, module: "@actspace/subagent-codex/plugin", loaders: harness, directory: "subagent" },
   { id: "subagent-claude-code", manifest: subagentClaudeCodeManifest, module: "@actspace/subagent-claude-code/plugin", loaders: harness, directory: "subagent" },
-  { id: "stats-query", manifest: statsQueryManifest, module: "@actspace/stats-read-model/tools", loaders: harness, directory: "stats" },
-  { id: "plugin-manager", manifest: pluginManagerManifest, module: "@actspace/plugin-manager/plugin", loaders: harness, directory: "harness-evolution" },
+  { id: "stats-query", manifest: statsQueryManifest, module: "@actspace/stats-read-model/tools", loaders: harness, directory: "stats", handExcluded: true },
+  { id: "plugin-manager", manifest: pluginManagerManifest, module: "@actspace/plugin-manager/plugin", loaders: harness, directory: "harness-evolution", handExcluded: true },
   { id: "agent-factory", manifest: agentFactoryManifest, module: "@actspace/runtime/agent-factory", loaders: harness, directory: "core" },
 ]);
 
@@ -157,12 +173,12 @@ export function pluginCatalogEntry(id: string): PluginCatalogEntry | undefined {
 }
 
 /**
- * A Harness entry that contributes tools. Each one is published as its own artifact under its manifest's
+ * A Harness entry that contributes tools (statically in its manifest, or at run time: `dynamicTools`). Each one is published as its own artifact under its manifest's
  * plugin id (so a patch can replace that one plugin) and is a member of the main Agent form; the other
  * Harness entries (loop, context, tools runtime, sandbox, approval) form the shared kernel closure.
  */
 export function isHarnessToolPlugin(entry: PluginCatalogEntry | undefined): entry is PluginCatalogEntry {
-  return entry !== undefined && entry.loaders.includes("harness") && (entry.manifest.contributions.tools?.length ?? 0) > 0;
+  return entry !== undefined && entry.loaders.includes("harness") && ((entry.manifest.contributions.tools?.length ?? 0) > 0 || entry.dynamicTools === true);
 }
 
 export function harnessToolPluginEntries(): readonly PluginCatalogEntry[] {
@@ -177,6 +193,29 @@ export function harnessEntriesOffByDefault(): readonly string[] {
   return PLUGIN_CATALOG
     .filter(entry => entry.loaders.includes("harness") && entry.manifest.display?.canDisable === true && entry.manifest.display.defaultEnabled === false)
     .map(entry => entry.id);
+}
+
+/** Tool names that are not handed to a connected desktop (`handExcluded` rows). */
+export function handExcludedToolNames(catalog: readonly PluginCatalogEntry[] = PLUGIN_CATALOG): readonly string[] {
+  return catalog.flatMap(entry => entry.handExcluded === true ? entry.manifest.contributions.tools ?? [] : entry.handExcluded ?? []);
+}
+
+/**
+ * The seed (设计：agent-core-seed-and-hand.md 第 5 节): the entries a freshly installed server does not load. Harness entries
+ * are switched off through `disabledPlugins` only (a composition patch would drop `todo-tools`' event codecs and old sessions
+ * with todo records would not read). Passing `disabledPlugins` replaces the off-by-default list, so the seed carries those too.
+ */
+export const SEED_DISABLED_HARNESS_ENTRIES: readonly string[] = Object.freeze([
+  "todo-tools", "deep-search", "image-generation", "image-inspection", "document", "browser-tools", "subagent-codex", "subagent-claude-code", "sandbox-seatbelt", "stats-query",
+]);
+/** Host rows the seed leaves out (`disabledHostEntries`): on a CLI Host they sleep or have no effect, so switching them off only loads less. */
+export const SEED_DISABLED_HOST_ENTRIES: readonly string[] = Object.freeze(["todo-projection", "side-chat", "english-learning", "desktop-app", "headless-runner", "harness-evaluation", "harness-engineer", "harness-engineer-prompt"]);
+
+/** `disabledPlugins` for the seed, with the entries the server's `plugins.enable` / `plugins.disable` add or remove. */
+export function seedDisabledPlugins(overrides: { readonly enable?: readonly string[]; readonly disable?: readonly string[] } = {}): readonly string[] {
+  const off = new Set([...SEED_DISABLED_HARNESS_ENTRIES, ...harnessEntriesOffByDefault(), ...overrides.disable ?? []]);
+  for (const id of overrides.enable ?? []) off.delete(id);
+  return [...off];
 }
 
 /**

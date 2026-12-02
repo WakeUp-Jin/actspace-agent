@@ -287,6 +287,8 @@ export type RuntimeToolView = {
   readonly artifacts: readonly RuntimeArtifactRef[];
   readonly failure: RuntimeToolFailure | null;
   readonly renderer: RuntimeToolRendererHint | null;
+  /** Set when the call ran on a connected server (a 「手」); the row shows `origin.tool` in the original tool's style plus the server label. */
+  readonly origin?: import("../host-protocol/hand").HandOrigin;
 };
 
 export type RuntimeSessionMessage = {

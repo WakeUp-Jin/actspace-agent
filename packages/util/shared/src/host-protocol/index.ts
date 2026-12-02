@@ -16,7 +16,7 @@ export class HostError extends Error {
 export class HostRequestError extends Error {
   constructor(message: string, readonly code: -32600 | -32601 | -32602 = -32602) { super(message); this.name = "HostRequestError"; }
 }
-export const HOST_METHODS = ["host.hello", "auth.pair", "auth.resume", "host.describe", "host.observe", "host.unobserve", "sessions.list", "sessions.browse", "sessions.create", "sessions.fork", "sessions.update", "sessions.revokeGrant", "sessions.page", "sessions.tool", "sessions.observe", "sessions.unobserve", "sessions.output", "tasks.submit", "tasks.lookup", "tasks.command", "approvals.list", "approvals.decide", "files.reference", "uploads.begin", "uploads.status", "uploads.write", "uploads.finish", "uploads.abort", "artifacts.describe", "artifacts.read", "payloads.read"] as const;
+export const HOST_METHODS = ["host.hello", "auth.pair", "auth.resume", "host.describe", "host.observe", "host.unobserve", "sessions.list", "sessions.browse", "sessions.create", "sessions.fork", "sessions.update", "sessions.revokeGrant", "sessions.page", "sessions.tool", "sessions.observe", "sessions.unobserve", "sessions.output", "tasks.submit", "tasks.lookup", "tasks.command", "approvals.list", "approvals.decide", "files.reference", "uploads.begin", "uploads.status", "uploads.write", "uploads.finish", "uploads.abort", "artifacts.describe", "artifacts.read", "payloads.read", "sessions.panel", "hand.tools", "hand.evaluate", "hand.call", "hand.cancel", "hand.result"] as const;
 export type HostMethod = typeof HOST_METHODS[number];
 export type RpcId = string | number | null;
 export interface HostRequest { readonly jsonrpc: "2.0"; readonly id: RpcId; readonly method: HostMethod; readonly params: Readonly<Record<string, unknown>> }
@@ -45,3 +45,6 @@ export function integerParam(params: Readonly<Record<string, unknown>>, name: st
 }
 export * from "./connections";
 export * from "./events";
+export * from "./hand";
+export * from "./panels";
+export * from "./pairing";

@@ -1,10 +1,10 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomInt, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { HostError, HostRequestError } from "@actspace/shared/host-protocol";
+import { HostError, HostRequestError, normalizePairCode, PAIR_CODE_ALPHABET, PAIR_CODE_LENGTH, PAIR_CODE_MAX_WRONG_ATTEMPTS, PAIR_CODE_TTL_MS } from "@actspace/shared/host-protocol";
 import { SerialGate, writeDurableJson } from "./storage.js";
 export interface Device { id: string; name: string; tokenHash: string; createdAt: number; lastUsedAt: number; revoked: boolean }
-interface AuthState { schemaVersion: 1; hostId: string; devices: Device[]; codes: { hash: string; expiresAt: number }[] }
+interface AuthState { schemaVersion: 1; hostId: string; devices: Device[]; codes: { hash: string; expiresAt: number; /** 这个码存活期间别人输错的次数，到 PAIR_CODE_MAX_WRONG_ATTEMPTS 就作废。 */ failures?: number }[] }
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 /** Owned by the single Host writer. Secrets never enter list/describe or logs. */
 export class HostAuth {
@@ -30,7 +30,7 @@ export class HostAuth {
   async createPairCode(): Promise<{ code: string; expiresAt: number }> {
     return this.#gate.run(async () => {
       this.#assertHealthy();
-      const code = randomBytes(16).toString("hex"), expiresAt = this.now() + 600_000;
+      const code = Array.from({ length: PAIR_CODE_LENGTH }, () => PAIR_CODE_ALPHABET[randomInt(PAIR_CODE_ALPHABET.length)]).join(""), expiresAt = this.now() + PAIR_CODE_TTL_MS;
       const next = structuredClone(this.#state);
       next.codes = next.codes.filter(c => c.expiresAt > this.now());
       if (next.codes.length >= 20) throw new HostError("LIMIT_EXCEEDED", "Too many active pairing codes");
@@ -42,8 +42,18 @@ export class HostAuth {
     this.#limit(source);
     return this.#gate.run(async () => {
       this.#assertHealthy();
-      const next = structuredClone(this.#state), index = next.codes.findIndex(c => c.hash === hash(code) && c.expiresAt > this.now());
-      if (index < 0) throw new HostError("UNAUTHENTICATED", "Pairing code is invalid or expired");
+      const next = structuredClone(this.#state), normalized = normalizePairCode(code);
+      const index = normalized === null ? -1 : next.codes.findIndex(c => c.hash === hash(normalized) && c.expiresAt > this.now());
+      if (index < 0) {
+        // 一次输错：所有还有效的码各记一笔，记满就作废。配对码存的是哈希，没法知道对方想猜的是哪一个，所以同时计。
+        const active = next.codes.filter(c => c.expiresAt > this.now());
+        if (active.length) {
+          for (const entry of active) entry.failures = (entry.failures ?? 0) + 1;
+          next.codes = next.codes.filter(c => c.expiresAt > this.now() && (c.failures ?? 0) < PAIR_CODE_MAX_WRONG_ATTEMPTS);
+          await this.#persist(next);
+        }
+        throw new HostError("UNAUTHENTICATED", "Pairing code is invalid or expired");
+      }
       if (!name.trim() || name.length > 128) throw new HostRequestError("Invalid device name");
       const token = randomBytes(32).toString("hex"), id = randomUUID();
       next.codes.splice(index, 1);

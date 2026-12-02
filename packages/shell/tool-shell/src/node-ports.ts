@@ -171,6 +171,7 @@ async function executeBash(
 }
 
 type ProcessStatus = {
+  readonly guard?: SandboxResult["guard"];
   readonly exitCode: number | null;
   readonly signal: NodeJS.Signals | null;
   /** Stopped by cancellation, a limit, or the Harness unloading. */
@@ -216,14 +217,23 @@ class ProcessHandle {
         if (text.length > room) { truncated = true; this.kill(); }
       });
       output.once("error", (error) => { outputError = error.message; this.kill(); });
-      void run.result.catch((error: unknown): SandboxResult => ({ outcome: { status: "prepare_failed", reasons: [error instanceof Error ? error.message : String(error)] }, facts: { isolation: "none", cleanup: "ok" } })).then(({ outcome, facts }) => {
+      void run.result.catch((error: unknown): SandboxResult => ({ outcome: { status: "prepare_failed", reasons: [error instanceof Error ? error.message : String(error)] }, facts: { isolation: "none", cleanup: "ok" } })).then(({ outcome, facts, guard }) => {
         this.#settled = true;
+        const guardText = guard === undefined ? "" : [
+          ...guard.restored.map(path => `Command modified ${path}; restored.`),
+          ...guard.failed.map(({ path, reason }) => `Command modified ${path}; restore failed: ${reason}`),
+        ].join("\n");
+        // Guard reports bypass command-output caps; they are required completion facts.
+        if (guardText) {
+          head += `\n${guardText}\n`;
+          if (!output.destroyed) output.write(`\n${guardText}\n`);
+        }
         const notStarted = outcome.status === "prepare_failed" ? outcome.reasons : undefined;
         // task_output and the completion notice read the file, so a run that never started explains itself there.
         if (notStarted && !output.destroyed) output.write(`[command did not start]\n${notStarted.join("\n")}\n`);
         const exit = outcome.status === "prepare_failed" ? { exitCode: null, signal: null } : { exitCode: outcome.exitCode, signal: outcome.signal };
         const sandbox = facts.isolation === "sandboxed" ? facts.backend?.id ?? "unselected" : facts.isolation;
-        const finish = () => resolveStatus({ ...exit, stopped: outcome.status === "cancelled" || outcome.status === "timed_out", isolation: facts.isolation, sandbox, output: head, totalChars, truncated, durationMs: Date.now() - startedAt, ...(notStarted === undefined ? {} : { notStarted }), ...(outputError === undefined ? {} : { outputError }) });
+        const finish = () => resolveStatus({ ...exit, ...(guard === undefined ? {} : { guard }), stopped: outcome.status === "cancelled" || outcome.status === "timed_out", isolation: facts.isolation, sandbox, output: head, totalChars, truncated, durationMs: Date.now() - startedAt, ...(notStarted === undefined ? {} : { notStarted }), ...(outputError === undefined ? {} : { outputError }) });
         if (output.destroyed) finish();
         else output.end(finish);
       });
@@ -303,6 +313,7 @@ type BashTask = {
   readonly cwd: string;
   readonly outputPath: string;
   readonly process: ProcessHandle;
+  guard?: SandboxResult["guard"];
   readonly sandboxed: boolean;
   readonly startedAt: number;
   readonly monitor: OutputMonitor;
@@ -360,7 +371,9 @@ class BashTaskRegistry {
       clearTimeout(task.timer);
       task.endedAt = Date.now();
       task.exitCode = status.exitCode;
-      if (task.status === "running") task.status = status.stopped || status.signal !== null ? "killed" : status.exitCode === 0 ? "completed" : "failed";
+      task.guard = status.guard;
+      if (status.guard?.failed.length) task.status = "failed";
+      else if (task.status === "running") task.status = status.stopped || status.signal !== null ? "killed" : status.exitCode === 0 ? "completed" : "failed";
       task.notStarted = status.notStarted;
       task.monitor.dispose();
       task.reportProgress({ message: `Background Bash task ${task.taskId} ${task.status}.` });
@@ -398,6 +411,7 @@ class BashTaskRegistry {
 function terminal(task: BashTask, tail: string, hint?: string): BackgroundTaskTerminal {
   const exit = task.exitCode === undefined || task.exitCode === null ? "" : ` with exit code ${task.exitCode}`;
   const body = redactToolText(tail);
+  if (task.guard?.failed.length) return { status: "failed", summary: `Background command guard restoration failed: ${task.guard.failed.map(item => item.path).join(", ")}`, body, exitCode: task.exitCode ?? null };
   if (task.notStarted) return { status: "failed", summary: `Background command did not start: ${task.notStarted.join(" ")}`, body, exitCode: null };
   if (task.timedOut) return { status: "failed", summary: `Background command timed out after ${MAX_RUNTIME_MS / 60_000} minutes and was killed.`, body, exitCode: task.exitCode ?? null };
   if (task.status === "killed") return { status: "stopped", summary: "Background command was stopped.", body, exitCode: task.exitCode ?? null };
@@ -449,6 +463,7 @@ export async function readLog(path: string, since?: number): Promise<{ readonly 
 function isContinuationByte(byte: number): boolean { return (byte & 0xc0) === 0x80; }
 
 async function foreground(command: string, cwd: string, status: ProcessStatus, outputPath: string, context: ToolExecutionContext): Promise<ToolBodyResult> {
+  if (status.guard?.failed.length) return failed("SANDBOX_RESTORE_FAILED", `Bash guard restoration failed (exit ${status.exitCode ?? "signal"}):\n${status.output}`, false);
   if (status.notStarted !== undefined) {
     return status.isolation === "none"
       ? failed("BASH_START_FAILED", `Failed to start Bash command: ${status.notStarted.join(" ")}`, true)

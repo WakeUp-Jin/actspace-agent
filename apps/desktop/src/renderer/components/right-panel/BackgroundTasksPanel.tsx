@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Check, Copy, LoaderCircle, Square, SquareTerminal, X } from "lucide-react";
 import type { BackgroundBashTaskView } from "@actspace/shared/runtime-v2";
 import { tasksApi } from "../../api/tasks";
+import { useRunTargetContext } from "../../target/run-target-context";
 import { EnvironmentIcon } from "../messages/BashRunBlock";
 import { Button } from "../ui/Button";
 import { IconButton } from "../ui/IconButton";
@@ -12,6 +13,8 @@ const POLL_MS = 1000;
 const rowClass = "w-full rounded-act-md px-3 py-2.5 text-left hover:bg-surface-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus-ring";
 
 export function BackgroundTasksPanel({ sessionId, focus }: { sessionId: string | null; focus?: BackgroundTaskFocus }) {
+  // 读输出和停止要本机运行时；远端会话只列出命令和状态。
+  const controls = useRunTargetContext().capabilities.agentPanelControls.enabled;
   const [tasks, setTasks] = useState<readonly BackgroundBashTaskView[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string>();
@@ -52,6 +55,7 @@ export function BackgroundTasksPanel({ sessionId, focus }: { sessionId: string |
     return <BackgroundTaskDetail
       sessionId={sessionId}
       task={active}
+      controls={controls}
       onBack={() => setSelectedId(undefined)}
       onTask={(next) => setTasks((current) => current.map((task) => task.taskId === next.taskId ? next : task))}
     />;
@@ -82,9 +86,10 @@ export function BackgroundTasksPanel({ sessionId, focus }: { sessionId: string |
   </section>;
 }
 
-function BackgroundTaskDetail({ sessionId, task, onBack, onTask }: {
+function BackgroundTaskDetail({ sessionId, task, controls, onBack, onTask }: {
   sessionId: string;
   task: BackgroundBashTaskView;
+  controls: boolean;
   onBack: () => void;
   onTask: (task: BackgroundBashTaskView) => void;
 }) {
@@ -98,6 +103,7 @@ function BackgroundTaskDetail({ sessionId, task, onBack, onTask }: {
   const running = task.status === "running";
   // 运行中每秒拉一次输出；结束后再拉一次拿到最后的输出就停。
   useEffect(() => {
+    if (!controls) return;
     let disposed = false;
     let timer: ReturnType<typeof setTimeout>;
     async function refresh() {
@@ -111,7 +117,7 @@ function BackgroundTaskDetail({ sessionId, task, onBack, onTask }: {
     }
     void refresh();
     return () => { disposed = true; clearTimeout(timer); };
-  }, [sessionId, task.taskId, running]);
+  }, [sessionId, task.taskId, running, controls]);
   useEffect(() => {
     const element = outputRef.current;
     if (follow && element) element.scrollTop = element.scrollHeight;
@@ -152,7 +158,7 @@ function BackgroundTaskDetail({ sessionId, task, onBack, onTask }: {
       <dt className="text-text-faint">时间</dt>
       <dd className="m-0 text-text-muted">{running ? `已运行 ${elapsed(task)}` : `运行了 ${elapsed(task)}`}</dd>
     </dl>
-    <div className="mx-4 flex min-h-0 flex-1 flex-col overflow-hidden rounded-act-md border border-line bg-surface-subtle">
+    {controls ? <div className="mx-4 flex min-h-0 flex-1 flex-col overflow-hidden rounded-act-md border border-line bg-surface-subtle">
       <div className="flex shrink-0 items-center gap-2 border-b border-line py-1 pr-1 pl-3 text-act-xs text-text-faint">
         <span className="flex-1">输出{text === undefined ? "" : ` · ${lineCount} 行`}</span>
         <label className="flex cursor-pointer items-center gap-1.5 text-text-muted">
@@ -166,15 +172,15 @@ function BackgroundTaskDetail({ sessionId, task, onBack, onTask }: {
       <pre ref={outputRef} aria-label="后台命令输出" className="m-0 min-h-0 flex-1 overflow-auto whitespace-pre-wrap px-3 py-2.5 font-mono text-[length:var(--act-font-mono-size,13px)] leading-relaxed text-text-muted [word-break:break-word]">
         {outputError ? <span role="alert">无法读取输出：{outputError}</span> : text === undefined ? "正在读取输出…" : text || (running ? "还没有输出。" : "没有输出。")}
       </pre>
-    </div>
-    <footer className="flex shrink-0 items-center gap-3 px-4 py-3 text-act-xs text-text-muted">
+    </div> : null}
+    {controls ? <footer className="flex shrink-0 items-center gap-3 px-4 py-3 text-act-xs text-text-muted">
       {running ? <>
         <span className="flex-1">{stopError ? <span role="alert" className="text-on-danger">停止失败：{stopError}</span> : "停止后会告诉模型是你停的"}</span>
         <Button variant="danger" busy={stopping} disabled={stopping} onClick={() => void stop()}>
           {stopping ? null : <Square size={11} fill="currentColor" aria-hidden="true" />}停止
         </Button>
       </> : <span>命令已结束。</span>}
-    </footer>
+    </footer> : null}
   </section>;
 }
 

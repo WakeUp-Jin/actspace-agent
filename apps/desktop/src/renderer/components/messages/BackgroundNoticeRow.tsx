@@ -1,7 +1,9 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { ChevronRight, RotateCcw } from "lucide-react";
 import { agentMessageBody, subagentActivationStatusLabel, type MessageBlock } from "@actspace/shared";
 import { Button } from "../ui/Button";
+import { useRunTargetContext } from "../../target/run-target-context";
+import { BackgroundTaskLinkContext } from "./BashRunBlock";
 import { pluginEditNoticeLabel } from "./plugin-edit-model";
 
 type BackgroundNoticeMessage = Extract<MessageBlock, { kind: "background_notice" }>;
@@ -54,6 +56,11 @@ export function BackgroundNoticeRow({ message, onOpenSubagent }: { message: Back
   const label = backgroundNoticeLabel(message);
   // 两种子智能体通知的 taskId 都是子智能体 id（agent_message 是发送方）。
   const openable = onOpenSubagent && (message.taskKind === "subagent" || message.taskKind === "agent_message");
+  // Bash 通知的 taskId 是后台命令 id，在右侧「后台任务」里按它定位（本机和远端会话都一样）。
+  const openBackgroundTask = useContext(BackgroundTaskLinkContext);
+  // 本机会话的后台任务已有 Bash 卡片上的入口；通知行的按钮只给远端会话（它们没有那张卡片）。
+  const { target } = useRunTargetContext();
+  const openableTask = openBackgroundTask && target.kind === "remote" && message.taskKind === "bash";
   return (
     <article className={BLOCK_CLASS}>
       <div className={DIVIDER_CLASS}>
@@ -67,6 +74,7 @@ export function BackgroundNoticeRow({ message, onOpenSubagent }: { message: Back
       </div>
       {expanded ? <pre className={BODY_CLASS}>{backgroundNoticeBody(message)}</pre> : null}
       {expanded && openable ? <div className="mb-2 flex justify-end"><Button size="xs" variant="ghost" onClick={() => onOpenSubagent(message.taskId)}>打开子智能体</Button></div> : null}
+      {expanded && openableTask ? <div className="mb-2 flex justify-end"><Button size="xs" variant="ghost" onClick={() => openBackgroundTask(message.taskId)}>打开后台任务</Button></div> : null}
     </article>
   );
 }

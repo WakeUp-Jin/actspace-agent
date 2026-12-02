@@ -83,4 +83,31 @@ describe("compaction plugin lifecycle", () => {
     expect(ctx.get("compaction.runtime")).toBeUndefined();
   });
 
+  it("mounts without any LLM route and only looks for one when a compaction really runs", async () => {
+    const ctx = new CordisContextClass();
+    ctx.provide("llm.auxiliary-requests", { start: async () => ({ finish: async () => {} }) });
+    ctx.provide("context.engine", { compaction: new ContextCompactionCoordinator() });
+    const routes: { routeId: string }[] = [];
+    const prepare = vi.fn((request) => ({
+      request: { ...request, requestId: "fixture-request" },
+      registration: { registrationId: "fixture", adapter: { adapterVersion: "fixture" } },
+      dispatch: async () => (async function* () { yield { type: "done", usage: EMPTY_LLM_USAGE, stopReason: "stop", content: [{ type: "text", text: "summary" }] }; })(),
+      release: vi.fn(),
+    }));
+    ctx.provide("llm.service", { routes: { list: () => routes }, prepareAsync: prepare });
+    const session = await compactionSession();
+    try {
+      await ctx.plugin({ inject: ["llm.service", "context.engine"], apply: (inner) => apply(inner as never) });
+      const service = ctx.get("compaction.runtime") as CompactionService;
+      expect(service).toBeInstanceOf(CompactionService);
+      await expect(service.compact(session)).rejects.toThrow(/active LLM route/);
+      routes.push({ routeId: "late" });
+      expect(await service.compact(session)).toBe(true);
+      expect(prepare).toHaveBeenCalledWith(expect.objectContaining({ routeId: "late" }));
+    } finally {
+      await session.close();
+      await ctx.fiber.dispose();
+    }
+  });
+
 });

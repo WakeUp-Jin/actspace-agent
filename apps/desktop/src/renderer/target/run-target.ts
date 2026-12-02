@@ -24,8 +24,12 @@ export type RunTargetCapabilities = {
   readonly branchSwitch: Capability;
   /** 打开会话中的文件：本机从工作区读，远端经 Host 下载。 */
   readonly localFileOpen: Capability;
-  /** 文档、改动、子 Agent、后台任务等工作区面板（WorkbenchLayout 的 developmentEnabled）。 */
+  /** 文档、改动等工作区面板（WorkbenchLayout 的 developmentEnabled）。远端机器的文件不经过本机，这些面板不补。 */
   readonly workspacePanels: Capability;
+  /** 子 Agent、后台任务面板（上下文面板各处都有）。远端会话的内容由 Host 的 `sessions.panel` 提供。 */
+  readonly agentPanels: Capability;
+  /** 面板里要本机运行时才能做的操作：停止子 Agent / 后台命令、读后台输出、子 Agent 轨迹、在 Finder 中显示记录。Host 没有对应方法。 */
+  readonly agentPanelControls: Capability;
   /** Review 面板、改动摘要条、工作区标题栏控件。 */
   readonly review: Capability;
   /** 本机 Agent 只收图片；远端会话的附件经 Host 上传，图片和文件都收。Chat 形态另由 Composer 放开文件。 */
@@ -47,6 +51,8 @@ export function capabilitiesOf(target: RunTarget, env: { readonly gitStatus?: Wo
       branchSwitch: gitHasBranch ? enabled : off("当前工作区不是 Git 仓库"),
       localFileOpen: enabled,
       workspacePanels: enabled,
+      agentPanels: enabled,
+      agentPanelControls: enabled,
       review: enabled,
       attachments: { images: true, files: false },
     };
@@ -57,6 +63,8 @@ export function capabilitiesOf(target: RunTarget, env: { readonly gitStatus?: Wo
     branchSwitch: off(reason),
     localFileOpen: off(reason),
     workspacePanels: off(reason),
+    agentPanels: target.kind === "remote" ? enabled : off(reason),
+    agentPanelControls: off(reason),
     review: off(reason),
     attachments: target.kind === "remote" ? { images: true, files: true } : { images: false, files: false },
   };

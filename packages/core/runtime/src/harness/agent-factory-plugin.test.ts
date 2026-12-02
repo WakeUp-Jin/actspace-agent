@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 import { AgentScope } from "@actspace/scope";
 import { ContributorRegistry, type PromptContributor } from "@actspace/prompt";
 import { HostReadableFiles } from "@actspace/tool-runtime";
-import { composeHostReadablePath, composeSessionReadablePath, createModeContributorActivation } from "./agent-factory-plugin.js";
+import { defineMainAgentForm } from "@actspace/agent";
+import type { ToolRuntimeContract } from "@actspace/tool-runtime";
+import { composeHostReadablePath, composeSessionReadablePath, createModeContributorActivation, registerMainAgentTools } from "./agent-factory-plugin.js";
 
 function contributor(scope: AgentScope, id: string): PromptContributor {
   return { id, ownerPluginId: "test", scopeId: scope.identity.scopeId, kind: "prompt-section", layer: "core", order: 0, criticality: "required", resolve: () => ({ value: id }) };
@@ -77,5 +79,40 @@ describe("host-readable paths", () => {
     expect(readable(userFork)("/home/me/.claude/projects/-w/f.jsonl")).toBe(true);
     expect(readable(userFork)("/home/me/.codex/sessions/rollout-1.jsonl")).toBe(false);
     expect(checked).toEqual(["main", "main", "main", "fork", "fork"]);
+  });
+});
+
+describe("main Agent tools from run-time members", () => {
+  const form = defineMainAgentForm([
+    { id: "test.read", version: 1, required: true, toolNames: ["read_file"] },
+    { id: "test.remote", version: 1, required: false, toolNames: [], dynamicTools: true },
+  ]);
+  function fakeRuntime(initial: readonly { name: string; pluginId: string }[]) {
+    let definitions = [...initial];
+    const listeners = new Set<() => void>();
+    const runtime = { registry: { listDefinitions: () => definitions, onChange: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; } } } as unknown as ToolRuntimeContract;
+    return { runtime, set: (next: typeof definitions) => { definitions = [...next]; for (const listener of [...listeners]) listener(); } };
+  }
+  const names = (scope: AgentScope) => scope.tools.entries().map(entry => entry.id).sort();
+
+  it("shows the tools a dynamic member registers, follows the registry, and ignores other plugins' tools", async () => {
+    const fake = fakeRuntime([{ name: "read_file", pluginId: "test.read" }, { name: "remote_a", pluginId: "test.remote" }, { name: "stranger", pluginId: "test.other" }]);
+    const scope = new AgentScope("main:dynamic");
+    registerMainAgentTools(form, scope, fake.runtime);
+    expect(names(scope)).toEqual(["read_file", "remote_a"]);
+    fake.set([{ name: "read_file", pluginId: "test.read" }, { name: "remote_b", pluginId: "test.remote" }]);
+    expect(names(scope)).toEqual(["read_file", "remote_b"]);
+    fake.set([{ name: "read_file", pluginId: "test.read" }]);
+    expect(names(scope)).toEqual(["read_file"]);
+    await scope.dispose();
+    expect(scope.tools.entries()).toEqual([]);
+  });
+
+  it("does not expose tools of a plugin that is not a dynamic member (a Host without the hand)", async () => {
+    const fake = fakeRuntime([{ name: "read_file", pluginId: "test.read" }, { name: "remote_a", pluginId: "test.remote" }]);
+    const scope = new AgentScope("main:static");
+    registerMainAgentTools(defineMainAgentForm([{ id: "test.read", version: 1, required: true, toolNames: ["read_file"] }]), scope, fake.runtime);
+    expect(names(scope)).toEqual(["read_file"]);
+    await scope.dispose();
   });
 });

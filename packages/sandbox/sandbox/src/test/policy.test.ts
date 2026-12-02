@@ -64,6 +64,11 @@ describe("sandbox policy", () => {
     expect(templateCapabilities(template)).toEqual(["filesystem.read-deny", "filesystem.write", "filesystem.write-deny", "process.inherit"]);
     const linux = sandboxTemplate("tool", { homeDir: "/home/agent", platform: "linux" })!;
     expect(linux.denyRead).toContain("/home/agent/.local/share/keyrings");
+    expect(linux.denyWriteWithinWritable).toEqual([]);
+    expect(linux.guardedWithinWritable).toEqual([".git/hooks", ".git/config"]);
+    expect(templateCapabilities(linux)).not.toContain("filesystem.write-deny");
+    expect(template.guardedWithinWritable).toBeUndefined();
+    expect(template.denyWriteWithinWritable).toEqual([".git/hooks", ".git/config"]);
     expect(linux.denyRead.some(path => path.includes("Library"))).toBe(false);
   });
 

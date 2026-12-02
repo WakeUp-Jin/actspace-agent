@@ -30,6 +30,9 @@
 - id: agent-runtime
   name: "@actspace/runtime/agent-runtime"
   inject: [actspace.host.llm, actspace.host.prompt, actspace.host.agent, actspace.host.subagents, actspace.host.background-tasks, actspace.host.sandbox, actspace.host.models, actspace.host.session, agent.registry, session.runtime, stats.read-model, llm.auxiliary-requests, session.checkpoint, session.journal, session.projection, actspace.host.tools.web-tools, actspace.host.tools.image-generation, actspace.host.tools.image-inspection]
+- id: hand-service
+  name: "@actspace/hand-service/plugin"
+  inject: [session.runtime, agent.runtime]
 - id: headless-runner
   name: "@actspace/headless/plugin"
   inject: [actspace.host.headless, session.runtime, agent.runtime]

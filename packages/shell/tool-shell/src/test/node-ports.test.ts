@@ -92,7 +92,13 @@ describe("shell-tools ports", () => {
           expect(outputRoot.startsWith(await realpath(tmpRoot))).toBe(true);
           expect(policy).toMatchObject({ purpose: "tool", isolation: "sandboxed", cwd: await realpath(root), env: { TMPDIR: outputRoot } });
           expect(policy.filesystem.readWrite).toEqual(expect.arrayContaining([await realpath(root), outputRoot, await realpath(tmpdir())]));
-          expect(policy.filesystem.denyWrite).toEqual(expect.arrayContaining([join(await realpath(root), ".git", "hooks"), join(await realpath(root), ".git", "config")]));
+          const gitPaths = [join(await realpath(root), ".git", "hooks"), join(await realpath(root), ".git", "config")];
+          if (process.platform === "linux") {
+            expect(policy.filesystem.guardedWithinWritable).toEqual(expect.arrayContaining([".git/hooks", ".git/config"]));
+            for (const path of gitPaths) expect(policy.filesystem.denyWrite).not.toContain(path);
+          } else {
+            expect(policy.filesystem.denyWrite).toEqual(expect.arrayContaining(gitPaths));
+          }
         }
       }
     } finally { await ports.dispose(); }
@@ -489,4 +495,51 @@ it("keeps background processes and scratch across port replacement until the Hos
   } finally { await resource?.dispose?.(); }
   expect(existsSync(old.scratchRoot)).toBe(false);
   expect(old.hasRunningBackgroundTask("session")).toBe(false);
+});
+
+// The backend runs commands unchanged: these verify manager/consumer wiring, not OS isolation.
+describe("Linux guard result propagation", () => {
+  function linuxSandbox() {
+    const sandbox = createSandboxService({ host: { ...createNodeSandboxHostPort(), platform: "linux" } });
+    sandbox.register({ id: "guard-test", priority: 1,
+      probe: async () => ({ available: true, version: "test", capabilities: Object.fromEntries(SANDBOX_CAPABILITIES.map(key => [key, key === "filesystem.write-deny" ? "unsupported" : "full"])) as never }),
+      prepare: async policy => ({ spawn: { command: policy.argv[0], args: policy.argv.slice(1), cwd: policy.cwd, env: policy.env }, dispose: async () => undefined }),
+    });
+    return sandbox;
+  }
+  it.each([false, true])("restores before delivering the result (background=%s), with paths in output and logs", async background => {
+    const root = await realpath(await workspace()); const tmpRoot = await workspace();
+    await mkdir(join(root, ".git/hooks"), { recursive: true }); await writeFile(join(root, ".git/config"), "original");
+    const ports = createNodeToolPorts({ workspaceRoot: root, tmpRoot, sandbox: linuxSandbox() });
+    try {
+      const result = await invoke(ports.bash, { command: "sleep 0.1; printf changed > .git/config; printf hook > .git/hooks/new", intent: "guard test", blockMs: background ? 0 : 2_000 }, "session", undefined, "", false);
+      let output = JSON.stringify(result);
+      if (background) {
+        const source = [...lastHost.sources.values()][0]; const terminal = await source.done;
+        expect(terminal.status).toBe("completed"); expect(terminal.exitCode).toBe(0);
+        output = terminal.body ?? "";
+        expect((await source.output()).text).toContain("; restored.");
+      } else expect(result.status).toBe("completed");
+      expect(output).toContain("; restored."); expect(output).toContain(`Command modified ${join(root, ".git/config")}; restored.`); expect(output).toContain(join(root, ".git/hooks/new"));
+      expect(await readFile(join(root, ".git/config"), "utf8")).toBe("original"); expect(existsSync(join(root, ".git/hooks/new"))).toBe(false);
+    } finally { await ports.dispose(); }
+  });
+
+  it.each([false, true])("maps restore failure to failed and preserves exit 0 (background=%s)", async background => {
+    const root = await realpath(await workspace()); const tmpRoot = await workspace(); const outside = await workspace();
+    await mkdir(join(root, ".git")); await writeFile(join(root, ".git/config"), "original");
+    const ports = createNodeToolPorts({ workspaceRoot: root, tmpRoot, sandbox: linuxSandbox() });
+    try {
+      const command = `sleep 0.1; mv .git saved-git; ln -s '${outside}' .git; exit 0`;
+      const result = await invoke(ports.bash, { command, intent: "guard failure", blockMs: background ? 0 : 2_000 }, "session", undefined, "", false);
+      if (background) {
+        const source = [...lastHost.sources.values()][0]; const terminal = await source.done;
+        expect(terminal.status).toBe("failed"); expect(terminal.exitCode).toBe(0);
+        expect(terminal.body).toContain(`Command modified ${join(root, ".git/config")}; restore failed:`); expect(terminal.summary).toContain(join(root, ".git/config"));
+        expect((await source.output()).text).toContain("; restore failed:");
+      } else {
+        expect(result.status).toBe("failed"); expect(JSON.stringify(result)).toContain("SANDBOX_RESTORE_FAILED"); expect(result.summary).toContain("exit 0"); expect(result.summary).toContain(join(root, ".git/config"));
+      }
+    } finally { await ports.dispose(); }
+  });
 });

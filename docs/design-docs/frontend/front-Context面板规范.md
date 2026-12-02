@@ -181,6 +181,14 @@ Composer 上下文弹层的「查看完整上下文」、对象启动页的「�
 - **回退有限。** 索引失败时只回读当前会话的日志，最多 5,000 条事件、8 MiB；超出或查询超时就显示错误，不扩大扫描。
 - **历史表不存正文。** `context_*` 表只存每次请求的模型与分类合计、最近两次请求的非对话明细、事件、会话统计和 Bash 统计，不存对话、工具结果和请求体；唯一的原文是 §5.2 说的那两类 Bash 命令。表定义在 `packages/stats/stats-read-model/src/context-history-projection.ts`；查询 Worker 与调度见[数据存储结构与职责](../core-data-storage-design.md)第 15–16 节。
 
+### 6.4 远端会话
+
+完整 Agent 模式的远端会话也有这个面板：`RemoteDesktopAdapter` 经 `remote-hosts/panels.ts` 读 Host 的 `sessions.panel`（`panel: "context"`），把远端 `ManagedContextProjection` 交给同一个 `ContextPanelService`。
+
+- 「当前」的分类和非对话明细来自投影里的清单（`manifest`），预览随清单带来；全文只在 Host 引擎里，不给「可看全文」入口。
+- 会话还没发过请求（投影为空或没有清单）时，「当前」显示不可用的空状态。统计、趋势、事件、Bash 没有本机历史索引，显示不可用，不编造数据。
+- 缓存和重读同子 Agent、后台任务：Host 报告变化才重读。
+
 ## 7. 跳到轨迹
 
 会话行、「在轨迹中打开」和对话里压缩分隔线的「在轨迹中查看」调用 `revealInTrajectory(target)`（`WorkbenchLayout` 通过 Context 提供）：把中间区域切到轨迹视图（与标题栏「查看执行轨迹」同一份按会话记忆的状态），右侧面板保持打开。

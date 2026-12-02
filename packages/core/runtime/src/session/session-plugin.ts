@@ -16,6 +16,8 @@ export type RuntimeSessionHostPort = {
   readonly profileId: string;
   readonly manifestDigest: string;
   readonly plugins: readonly { readonly id: string; readonly version: string }[];
+  /** The main Agent form this start runs (trimmed by the entries the Host switched off); absent: the full catalog form. */
+  readonly agentForm?: import("@actspace/agent").AgentForm;
   readonly rendererAllowlist?: RendererAllowlist;
 };
 

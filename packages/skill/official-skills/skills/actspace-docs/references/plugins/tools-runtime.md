@@ -39,6 +39,7 @@
 - [`filesystem-write`](filesystem-write.md)：`tools.runtime`（必需）
 - [`web-tools`](web-tools.md)：`tools.runtime`（必需）
 - [`deep-search`](deep-search.md)：`tools.runtime`（必需）
+- [`remote-hand`](remote-hand.md)：`tools.runtime`（必需）
 - [`image-generation`](image-generation.md)：`tools.runtime`（必需）
 - [`shell-tools`](shell-tools.md)：`tools.runtime`（必需）
 - [`image-inspection`](image-inspection.md)：`tools.runtime`（必需）

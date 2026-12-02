@@ -83,7 +83,7 @@ export function ConversationView({
   isSessionReady?: boolean;
   reviewSummary?: ComposerReviewSummary | null;
   onOpenReview?: () => void;
-  /** 运行位置菜单的「连接远端机器…」：打开 设置 › 远端 Host。 */
+  /** 运行位置菜单的「连接远端机器…」：打开 设置 › Agent 服务器。 */
   onConnectHost?: () => void;
   activeView?: SessionMainView;
   permissionControl?: ReactNode;

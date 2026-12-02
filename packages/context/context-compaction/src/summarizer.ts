@@ -17,13 +17,13 @@ export class DeterministicCompactionSummarizer implements CompactionSummarizer {
 }
 
 export class LlmCompactionSummarizer implements CompactionSummarizer {
-  constructor(private readonly options: { readonly llm: LlmServiceContract; readonly recorder: AuxiliaryRequestRecorder; readonly routeId: string; readonly model: string }) {}
+  constructor(private readonly options: { readonly llm: LlmServiceContract; readonly recorder: AuxiliaryRequestRecorder; readonly routeId: string | (() => string); readonly model: string }) {}
 
   async summarize(entries: readonly SessionSurfaceEntry[], context: { readonly sessionId: string; readonly turnId?: string; readonly summaryIds?: readonly string[]; readonly signal?: AbortSignal }): Promise<CompactionSummary> {
     const prior = entries.filter(entry => context.summaryIds?.includes(entry.node.messageId));
     const conversation = entries.filter(entry => !context.summaryIds?.includes(entry.node.messageId));
     const prepared = await this.options.llm.prepareAsync({
-      routeId: this.options.routeId,
+      routeId: typeof this.options.routeId === "function" ? this.options.routeId() : this.options.routeId,
       model: this.options.model,
       messages: [
         { role: "system", content: COMPACTION_SYSTEM },
