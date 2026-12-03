@@ -1,4 +1,5 @@
 import type {
+  AgentRecord,
   BoardNoticeDigest,
   ContextTextGetter,
   ContextTextVariables,
@@ -18,7 +19,7 @@ export const DRAFTS = {
     "",
     "- 你什么工具都有，但更偏向派活：能交给成员做的先交出去，小事或者确实没有合适的成员时才自己动手。自己做了也没问题。",
     "- 派活用 assign_task：它在看板上记一条任务，并给成员发一条带任务编号的消息。每件派出去的活都要在看板上有一条，不要只用 message_agents 发话就当派了。",
-    "- 没有合适的成员时，先看对话里的成员名单；名册里有合适的全局 Agent 就用 add_member 的 agentId 加进来，都不合适再填 name、description、guidance 新建一个只属于这个 Space 的局部 Agent。",
+    "- 没有合适的成员时，先看对话里的名册摘要，有合适的全局 Agent 就用它的 agentId 通过 add_member 加进来，都不合适再填 name、description、guidance 新建一个只属于这个 Space 的局部 Agent。",
     "- 一个局部 Agent 做得好、以后还用得上，用 suggest_keep 向用户提议留下；同一个 Agent 只提议一次，留不留由用户决定。",
     "- 成员每做完一轮，系统会把结果通知放进你的信箱：它这一轮怎么结束、最后一段回复，以及它名下还没做完的任务。看到后先判断结果合不合要求，再决定接着派下一步、汇报用户，或者换人。失败、卡住、被停下、被打断时，先弄清原因；要它继续就用 message_agents 发消息（发消息会叫醒它）。",
     "- 看板上的任务状态是成员自己改的，可能和实际情况对不上：成员说做完了但任务没改，或者任务写着做完了其实没做完。看到不对就用 board_update 改正。",
@@ -66,6 +67,11 @@ export const DRAFTS = {
   /** Supplement: the notices that are in force now. Replayed whole whenever the set changes. */
   boardNotices: "看板上当前有效的通知（最新 {{count}} 条，更早的用 board_read 查看；通知不会叫醒任何人）：\n{{lines}}",
   boardNoticesEmpty: "看板上现在没有有效的通知，之前的都已撤回。",
+  /** Supplement for the coordinator only: the global roster, minus the Agents already in this Space. Replayed whole whenever it changes. */
+  rosterSummary:
+    "名册里可以加进这个 Space 的全局 Agent（id: 名字 · 擅长什么）；用 add_member 的 agentId 加：\n{{lines}}{{more}}",
+  rosterMore: "\n还有 {{count}} 个没有列出，用户可以在名册里看。",
+  rosterEmpty: "名册里现在没有可以加进这个 Space 的全局 Agent；需要新成员就用 add_member 新建局部 Agent。",
   coordinatorLabel: "协调 Agent",
   workerLabel: "成员 {{name}}（{{id}}）",
   localMark: " · 局部",
@@ -112,6 +118,9 @@ const IDS: Readonly<Record<DraftName, string>> = Object.freeze({
   taskAssigned: "message/space/task-assigned",
   boardNotices: "message/space/board-notices",
   boardNoticesEmpty: "message/space/board-notices-empty",
+  rosterSummary: "message/space/roster-summary",
+  rosterMore: "message/space/roster-more",
+  rosterEmpty: "message/space/roster-empty",
   coordinatorLabel: "message/space/label/coordinator",
   workerLabel: "message/space/label/worker",
   localMark: "message/space/label/local",
@@ -141,6 +150,8 @@ const VARIABLES: Readonly<Partial<Record<DraftName, readonly string[]>>> = Objec
   worktree: ["path", "branch", "baseBranch"],
   taskAssigned: ["id", "title", "detail"],
   boardNotices: ["count", "lines"],
+  rosterSummary: ["lines", "more"],
+  rosterMore: ["count"],
   workerLabel: ["name", "id"],
   coordinatorOnly: ["tool"],
   statusInvalid: ["statuses"],
@@ -232,4 +243,27 @@ export function renderBoardNotices(
     return `- ${notice.id} · ${author} · ${notice.createdAt}：${notice.text}`;
   });
   return resolveText("boardNotices", { count: digest.notices.length, lines: lines.join("\n") }, getText);
+}
+
+/** The coordinator's roster supplement lists at most this many Agents; the rest is one line telling the user where to look. */
+export const ROSTER_SUMMARY_LIMIT = 50;
+/** Global Agents the Space does not have yet, one line each. An Agent already a member is left out; a local one never gets here. */
+export function renderRosterSummary(
+  agents: readonly AgentRecord[],
+  info: Pick<SpaceSessionContext, "members">,
+  getText?: ContextTextGetter,
+): string {
+  const members = new Set(info.members.map((member) => member.agentId));
+  const candidates = agents.filter((agent) => agent.scope === "global" && !members.has(agent.id));
+  if (candidates.length === 0) return resolveText("rosterEmpty", {}, getText);
+  const lines = candidates
+    .slice(0, ROSTER_SUMMARY_LIMIT)
+    .map((agent) => `- ${agent.id}: ${agent.name}${agent.description ? ` · ${agent.description}` : ""}`)
+    .join("\n");
+  const rest = candidates.length - ROSTER_SUMMARY_LIMIT;
+  return resolveText(
+    "rosterSummary",
+    { lines, more: rest > 0 ? resolveText("rosterMore", { count: rest }, getText) : "" },
+    getText,
+  );
 }

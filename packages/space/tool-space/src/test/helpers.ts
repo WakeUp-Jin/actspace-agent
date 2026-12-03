@@ -14,7 +14,9 @@ import {
   type BoardNotice,
   type BoardNoticeDigest,
   type BoardSnapshot,
+  type AgentRecord,
   type BoardTask,
+  type RosterChange,
   type SessionSpaceRef,
   type SpaceBoardService,
   type SpaceSessionContext,
@@ -24,7 +26,57 @@ import { ContextAssembly } from "@actspace/context-assembly";
 import { apply } from "../plugin.js";
 import { TOOL_SPACE_SERVICE, type ToolSpaceService } from "../service-keys.js";
 import { TEXTS } from "../texts.js";
-import { createSpaceSource } from "../context.js";
+import { createSpaceSource, watchRoster } from "../context.js";
+
+export function globalAgent(
+  id: string,
+  name: string,
+  description = "",
+  scope: AgentRecord["scope"] = "global",
+): AgentRecord {
+  return {
+    schemaVersion: 1,
+    id,
+    name,
+    description,
+    avatar: 0,
+    model: null,
+    scope,
+    origin: "user",
+    createdAt: "t",
+  } as AgentRecord;
+}
+
+/** An in-memory roster with the two members the coordinator's summary uses; `add` emits like the real one and counts `list` calls. */
+export function fakeRoster(initial: AgentRecord[] = []) {
+  const agents = [...initial],
+    listeners = new Set<(change: RosterChange) => void>();
+  const calls = { list: 0 };
+  return {
+    calls,
+    add: (agent: AgentRecord) => {
+      agents.push(agent);
+      for (const listener of listeners) listener({ type: "added", agent });
+    },
+    remove: (agentId: string) => {
+      agents.splice(
+        agents.findIndex((agent) => agent.id === agentId),
+        1,
+      );
+      for (const listener of listeners) listener({ type: "removed", agentId });
+    },
+    list: async (options?: { scope?: "global" | "all" }) => {
+      calls.list += 1;
+      return agents.filter((agent) => options?.scope === "all" || agent.scope === "global");
+    },
+    observe: (listener: (change: RosterChange) => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}
 
 export type Header = { readonly space?: SessionSpaceRef };
 
@@ -118,6 +170,7 @@ export function setup(
     readonly withSubscription?: boolean;
     readonly withTranscript?: boolean;
     readonly members?: SpaceSessionContext["members"];
+    readonly roster?: AgentRecord[];
   } = {},
 ) {
   const provided = new Map<string, unknown>(),
@@ -159,6 +212,7 @@ export function setup(
   };
   const transcript = { queryOwnSessions: vi.fn(async () => ({ items: [] })) };
   const owners = options.owners ?? {};
+  const roster = fakeRoster(options.roster);
   const services: Record<string, unknown> = {
     "tools.runtime": tools,
     "context.assembly": assembly,
@@ -178,7 +232,7 @@ export function setup(
     },
     [SPACE_SERVICE_ID]: spaces,
     [SPACE_BOARD_SERVICE_ID]: board.service,
-    [ROSTER_SERVICE_ID]: { ownerOf: (id: string) => owners[id] },
+    [ROSTER_SERVICE_ID]: { ownerOf: (id: string) => owners[id], list: roster.list, observe: roster.observe },
     ...(options.withSubscription ? { [SUBSCRIPTION_SERVICE_ID]: subscription } : {}),
     ...(options.withTranscript ? { "session.transcript": transcript } : {}),
   };
@@ -194,7 +248,7 @@ export function setup(
   };
   apply(ctx as never);
   const service = provided.get(TOOL_SPACE_SERVICE.id) as ToolSpaceService;
-  const source = createSpaceSource(service, spaces, board.service);
+  const source = createSpaceSource(service, spaces, board.service, watchRoster(roster));
   return {
     service,
     tools,
@@ -202,6 +256,7 @@ export function setup(
     infos,
     spaces,
     board,
+    roster,
     subscription,
     transcript,
     assembly,

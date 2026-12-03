@@ -15,7 +15,7 @@ import {
 } from "./service-keys.js";
 import { TEXTS } from "./texts.js";
 import { registerSpaceTools } from "./tools.js";
-import { createSpaceSource } from "./context.js";
+import { createSpaceSource, watchRoster } from "./context.js";
 
 export const inject = Object.freeze([
   "context.texts",
@@ -63,10 +63,13 @@ export function apply(ctx: CordisContext): void {
     },
     "space-tools",
   );
-  publish(ctx, "space", () => createSpaceSource(service, spaces, board, (id, variables) => texts.get(id, variables)), [
-    "main",
-    "subagent",
-    "fork",
-  ]);
+  const rosterWatch = watchRoster(roster);
+  ctx.effect(() => () => rosterWatch.dispose(), "space-tools.roster-watch");
+  publish(
+    ctx,
+    "space",
+    () => createSpaceSource(service, spaces, board, rosterWatch, (id, variables) => texts.get(id, variables)),
+    ["main", "subagent", "fork"],
+  );
   provideService(ctx, TOOL_SPACE_SERVICE, service);
 }

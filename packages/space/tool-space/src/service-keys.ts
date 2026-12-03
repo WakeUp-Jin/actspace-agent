@@ -28,9 +28,12 @@ export const TOOL_SPACE_BOARD_VIEW =
   serviceView<
     Pick<SpaceBoardService, "read" | "noticeDigest" | "addTask" | "updateTask" | "postNotice" | "withdrawNotice">
   >(SPACE_BOARD_SERVICE_ID);
-/** `ownerOf` 只查内存里的对照表：每次请求前判断要不要给 `session_history` 都会用到。 */
+/**
+ * `ownerOf` 只查内存里的对照表：每次请求前判断要不要给 `session_history` 都会用到。
+ * `list` 和 `observe` 给协调 Agent 的名册摘要用：`observe` 维护一个内存版本号，名册没变就不再 `list`。
+ */
 export const TOOL_SPACE_ROSTER_VIEW =
-  serviceView<Pick<RosterService, "get" | "agentOfSession" | "ownerOf">>(ROSTER_SERVICE_ID);
+  serviceView<Pick<RosterService, "get" | "agentOfSession" | "ownerOf" | "list" | "observe">>(ROSTER_SERVICE_ID);
 /** 订阅模块是 Host 的可选能力：调用时 `getService`，没有就给写明原因的错误，不加进 `injects`。 */
 export const TOOL_SPACE_SUBSCRIPTION_VIEW =
   serviceView<Pick<SubscriptionService, "replyExternal" | "propose">>(SUBSCRIPTION_SERVICE_ID);

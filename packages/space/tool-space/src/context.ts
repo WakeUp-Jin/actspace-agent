@@ -1,9 +1,39 @@
 import type { ContextSource } from "@actspace/context-engine";
-import type { ContextTextGetter, SpaceBoardService, SpaceService } from "@actspace/shared";
+import type { AgentRecord, ContextTextGetter, RosterService, SpaceBoardService, SpaceService } from "@actspace/shared";
 import type { ToolSpaceService } from "./service-keys.js";
 import { TOOL_SPACE_PLUGIN_ID } from "./manifest.js";
-import { renderBoardNotices, renderSpaceContext, resolveText, textId } from "./texts.js";
+import { renderBoardNotices, renderRosterSummary, renderSpaceContext, resolveText, textId } from "./texts.js";
 import { HISTORY_TOOL_NAME, SPACE_TOOL_NAMES } from "./gate.js";
+
+/**
+ * The global roster as the coordinator sees it. `observe` keeps an in-memory version (only changes that touch the global
+ * roster bump it); `agents()` lists again only when that version moved, so a request that finds the roster unchanged reads nothing.
+ */
+export type RosterWatch = {
+  version(): number;
+  agents(): Promise<readonly AgentRecord[]>;
+  dispose(): void;
+};
+export function watchRoster(roster: Pick<RosterService, "list" | "observe">): RosterWatch {
+  let version = 0,
+    cache: { version: number; agents: readonly AgentRecord[] } | undefined;
+  const off = roster.observe((change) => {
+    // A local Agent being created or edited does not change what the coordinator can pick from.
+    if ((change.type === "added" || change.type === "updated") && change.agent.scope !== "global") return;
+    version += 1;
+  });
+  return {
+    version: () => version,
+    agents: async () => {
+      if (cache?.version === version) return cache.agents;
+      const seen = version,
+        agents = await roster.list();
+      cache = { version: seen, agents };
+      return agents;
+    },
+    dispose: off,
+  };
+}
 
 /**
  * One source per Agent scope; the context engine deduplicates unchanged supplements and restores them after compaction.
@@ -11,11 +41,13 @@ import { HISTORY_TOOL_NAME, SPACE_TOOL_NAMES } from "./gate.js";
  * The board notices ride the same source (V1-05 section 5): each request compares the board's notice version
  * (an in-memory number) and renders only when it, or the member list, changed; the engine appends a supplement only when
  * the text differs from the one already in the conversation. An idle member makes no request, so nothing is read or woken.
+ * The coordinator also gets a roster summary (global Agents it could add), re-rendered only when the roster or the member list changed.
  */
 export function createSpaceSource(
   service: ToolSpaceService,
   spaces: Pick<SpaceService, "sessionContext">,
   board: Pick<SpaceBoardService, "read" | "noticeDigest">,
+  roster: Pick<RosterWatch, "version" | "agents">,
   getText?: ContextTextGetter,
 ): ContextSource {
   let version: number | undefined,
@@ -23,6 +55,7 @@ export function createSpaceSource(
   // Per Space: the board file is read once, the first time a session of this source asks; after that only memory.
   const loaded = new Set<string>();
   const notices = new Map<string, { noticeVersion: number; spaceVersion: number; text: string | undefined }>();
+  const rosterTexts = new Map<string, { rosterVersion: number; spaceVersion: number; text: string }>();
   const names = new Set(Object.values(SPACE_TOOL_NAMES).flat());
   return {
     id: "space",
@@ -73,6 +106,25 @@ export function createSpaceSource(
             sourceEventSeq: -1,
             afterEventSeq: -1,
           });
+      }
+      if (info.role === "coordinator" && !info.archived) {
+        let cached = rosterTexts.get(info.spaceId);
+        if (!cached || cached.rosterVersion !== roster.version() || cached.spaceVersion !== info.version) {
+          const rosterVersion = roster.version();
+          cached = {
+            rosterVersion,
+            spaceVersion: info.version,
+            text: renderRosterSummary(await roster.agents(), info, getText),
+          };
+          rosterTexts.set(info.spaceId, cached);
+        }
+        supplements.push({
+          id: "space-roster",
+          owner: TOOL_SPACE_PLUGIN_ID,
+          text: cached.text,
+          sourceEventSeq: -1,
+          afterEventSeq: -1,
+        });
       }
       write({
         system: {
