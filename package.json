@@ -93,6 +93,8 @@
     "refactor:stats": "node scripts/refactor-stats.mjs",
     "reset:session-data": "node scripts/reset-session-data.mjs",
     "build:browser-locator": "node scripts/build-browser-locator-runtime.mjs",
+    "deploy:dev:agent": "node scripts/dev-deploy.mjs agent",
+    "deploy:dev:web": "node scripts/dev-deploy.mjs web",
     "release:agent-cli": "node scripts/release-agent-cli.mjs",
     "test:agent-cli:release": "node --test scripts/test/agent-cli-release.test.mjs",
     "test:agent-cli:release-package": "node scripts/test-agent-cli-release.mjs",

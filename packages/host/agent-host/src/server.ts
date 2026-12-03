@@ -32,6 +32,7 @@ export interface HostGatewayOptions {
   readonly onDeviceDisconnected?: (deviceId: string) => void;
 }
 export function isAllowedOrigin(origin: string, options: { allowedOrigins?: readonly string[]; loopback: boolean }): boolean {
+  if (options.allowedOrigins?.includes("*")) return true;
   if (options.allowedOrigins?.includes(origin)) return true;
   if (!options.loopback) return false;
   try { const url = new URL(origin); return url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname); } catch { return false; }

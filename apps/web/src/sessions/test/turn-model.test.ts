@@ -1,6 +1,6 @@
-import type { MessageBlock, TurnUsageSummary } from "@actspace/shared";
+import type { MessageBlock } from "@actspace/shared";
 import { buildTranscript } from "../transcript-model";
-import { buildTurns, formatWorked, turnChanges, turnUsage, workedMs } from "../turn-model";
+import { buildTurns, formatWorked, workedMs } from "../turn-model";
 
 const t = (seconds: number) => new Date(Date.UTC(2026, 9, 17, 0, 0, seconds)).toISOString();
 const user = (id: string, s = 0): MessageBlock => ({ kind: "user", id, content: id, createdAt: t(s) });
@@ -51,17 +51,4 @@ it("measures worked time from the first process block to the reply", () => {
   expect(formatWorked(60_000)).toBe("Worked for 1m");
   expect(formatWorked(4_200)).toBe("Worked for 4s");
   expect(formatWorked(undefined)).toBe("Worked");
-});
-
-it("merges successful file changes by path and skips failed or denied ones", () => {
-  const [turn] = turns([user("u1"), edit("e1", "/a.ts", 3, 1), edit("e2", "/a.ts", 2, 0), edit("e3", "/b.ts", 9, 9, { status: "failed" }), edit("e4", "/c.ts", 1, 1, { status: "denied" }), edit("e5", "/d.ts", 4, 0), text("done", 9)]);
-  expect(turnChanges(turn)).toEqual({ files: [{ path: "/a.ts", additions: 5, deletions: 1 }, { path: "/d.ts", additions: 4, deletions: 0 }], additions: 9, deletions: 1 });
-  const [plain] = turns([user("u1"), text("hi", 1)]);
-  expect(turnChanges(plain)).toBeNull();
-});
-
-it("takes usage from the last reply block that carries it", () => {
-  const usage = { totalTokens: 10 } as TurnUsageSummary;
-  const [turn] = turns([user("u1"), read("r", 1), text("a", 2, { usage: { totalTokens: 1 } as TurnUsageSummary }), text("b", 3, { usage }), text("c", 4)]);
-  expect(turnUsage(turn)).toBe(usage);
 });

@@ -51,14 +51,14 @@ it("shows an agent message as a card with the sender's status, not a divider", (
   expect(screen.queryByText(/运行中|已完成/)).toBeNull();
 });
 
-it("keeps a letter outside the folded Worked group, before the reply", () => {
+it("keeps a letter outside the folded 「工作了」group, before the reply", () => {
   const item = (block: MessageBlock): TranscriptItem => ({ type: "block", key: block.id, block });
   const user = { kind: "user", id: "u", content: "看看", createdAt: "2026-11-08T10:00:00.000Z" } as MessageBlock;
   const bash = { kind: "bash", id: "b", command: "ls", status: "completed", createdAt: "2026-11-08T10:00:01.000Z" } as unknown as MessageBlock;
   const reply = { kind: "assistant", id: "a", content: "改好了。", createdAt: "2026-11-08T10:00:09.000Z" } as MessageBlock;
   const [turn] = buildTurns([item(user), item(bash), item(letterBlock()), item(reply)]);
-  render(<TurnView turn={turn} sessionId="s" active={false} approvalsAfter={new Map()} renderApproval={() => null} />);
-  const worked = screen.getByRole("button", { name: /Worked/ });
+  render(<TurnView turn={turn} active={false} approvalsByCall={new Map()} renderApproval={() => null} />);
+  const worked = screen.getByRole("button", { name: /工作了|查看过程/ });
   expect(worked).toHaveAttribute("aria-expanded", "false");
   const card = screen.getByText("来信");
   expect(worked.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

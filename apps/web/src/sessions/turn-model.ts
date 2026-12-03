@@ -1,4 +1,4 @@
-import type { MessageBlock, TurnUsageSummary } from "@actspace/shared";
+import type { MessageBlock } from "@actspace/shared";
 import { itemBlocks, type TranscriptItem } from "./transcript-model";
 
 // 时间线按轮次拆分（规则对齐桌面端 renderer/components/conversation/turns.ts）：
@@ -80,26 +80,3 @@ export function formatWorked(ms: number | undefined): string {
 }
 
 export const replyAssistants = (turn: Turn): AssistantBlock[] => turn.reply.flatMap(itemBlocks).filter((block): block is AssistantBlock => block.kind === "assistant");
-
-export type TurnChanges = { readonly files: readonly { readonly path: string; readonly additions: number; readonly deletions: number }[]; readonly additions: number; readonly deletions: number };
-
-/** 本轮成功落盘的文件改动（edit_diff / write_diff），按路径合并；没有改动时为 null。 */
-export function turnChanges(turn: Turn): TurnChanges | null {
-  const byPath = new Map<string, { additions: number; deletions: number }>();
-  for (const block of turn.process.flatMap(itemBlocks)) {
-    if (block.kind !== "edit_diff" && block.kind !== "write_diff") continue;
-    if (block.status === "failed" || block.status === "denied" || block.status === "running" || block.status === "pending" || block.errorMessage) continue;
-    const entry = byPath.get(block.filePath) ?? { additions: 0, deletions: 0 };
-    entry.additions += block.additions; entry.deletions += block.deletions;
-    byPath.set(block.filePath, entry);
-  }
-  if (byPath.size === 0) return null;
-  const files = [...byPath].map(([path, value]) => ({ path, ...value }));
-  return { files, additions: files.reduce((sum, file) => sum + file.additions, 0), deletions: files.reduce((sum, file) => sum + file.deletions, 0) };
-}
-
-/** 本轮用量挂在最终可见回复上（Host 投影的 assistant.usage）。 */
-export function turnUsage(turn: Turn): TurnUsageSummary | undefined {
-  const withUsage = replyAssistants(turn).filter(block => block.usage);
-  return withUsage[withUsage.length - 1]?.usage;
-}

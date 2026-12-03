@@ -2,8 +2,8 @@ import { FixedRendererStreamAdapter, createEmptyStreamingState, createLiveRunSto
 import { ClientSessionStore, selectChatSession, type ClientSessionCell } from "@actspace/client/sessions";
 import type { MessageBlock, RuntimeStreamEvent, SessionRecord } from "@actspace/shared";
 import { isRecord } from "@actspace/shared/host-protocol";
-import { mergePieces, type AgentLiveEvent, type ApprovalRequest, type LiveOutputPage, type LiveOutputPiece, type RuntimeDesktopSessionProjection, type RuntimeSessionObservation, type TaskSnapshot } from "@actspace/shared/runtime-v2";
-import type { HostConnection } from "../connection/connection-store";
+import { mergePieces, type AgentLiveEvent, type ApprovalRequest, type PermissionMode, type LiveOutputPage, type LiveOutputPiece, type RuntimeDesktopSessionProjection, type RuntimeSessionObservation, type TaskSnapshot } from "@actspace/shared/runtime-v2";
+import type { HostConnection } from "../connection/hosts-store";
 import { buildTranscript, type TranscriptItem } from "./transcript-model";
 
 export type ObservationState = {
@@ -26,12 +26,12 @@ export type ObservationState = {
   readonly contextPercent: number | null;
   /** 最近一个 Run 的模型配置，作为输入框的默认显示。 */
   readonly runModel: string | null;
-  readonly runEffort: string | null;
+  readonly permissionMode: PermissionMode | null;
 };
 
 export const EMPTY_OBSERVATION: ObservationState = Object.freeze({
   status: "loading", error: null, epoch: null, session: null, title: null, items: [], tasks: null, approvals: [], running: false, runId: null, runStartedAt: null,
-  hasMore: false, loadingOlder: false, agentMode: null, agentModeRevision: null, contextPercent: null, runModel: null, runEffort: null,
+  hasMore: false, loadingOlder: false, agentMode: null, agentModeRevision: null, contextPercent: null, runModel: null, permissionMode: null,
 });
 
 export type ObserverOptions = {
@@ -318,7 +318,7 @@ export class SessionObserver {
       hasMore: cell?.window ? cell.window.beforeSeq !== null : carry?.hasMore ?? false, loadingOlder: this.#loadingOlder,
       agentMode: snapshot?.agentMode ?? carry?.agentMode ?? null, agentModeRevision: snapshot?.agentModeRevision ?? carry?.agentModeRevision ?? null,
       contextPercent: typeof percent === "number" && percent > 0 ? Math.round(percent) : null,
-      runModel: typeof config.model === "string" ? config.model : null, runEffort: typeof config.reasoningEffort === "string" ? config.reasoningEffort : null,
+      runModel: typeof config.model === "string" ? config.model : null, permissionMode: snapshot?.permissionMode ?? carry?.permissionMode ?? null,
     };
   }
 }

@@ -1,7 +1,6 @@
 /*
  * 来源：apps/desktop/src/renderer/styles/tokens.css 第 1–745 行（不含强调色调色板），2026-10-17 复制。
  * 改桌面 token 时同步这里；变量名保持 --act-* 不变（front-web-pwa客户端规范 §1）。
- * web 专用：--web-glass / --web-glass-strong / --web-glass-border / --web-glass-edge / --web-glass-shadow（玻璃材质），每个主题块末尾各一组。
  */
 :root {
   color: #20201e;
@@ -360,11 +359,6 @@
   --act-json-icon: #5f6368;
   --act-json-hover: rgba(60, 64, 67, 0.04);
   --act-trajectory-ease: cubic-bezier(0.4, 0, 0.2, 1);
-  --web-glass: rgba(255, 255, 255, 0.72);
-  --web-glass-strong: rgba(255, 255, 255, 0.9);
-  --web-glass-border: rgba(255, 255, 255, 0.95);
-  --web-glass-edge: rgba(0, 0, 0, 0.07);
-  --web-glass-shadow: 0 4px 14px -6px rgba(0, 0, 0, 0.14);
 }
 
 /*
@@ -562,11 +556,6 @@
   --act-json-punctuation: #e8eaed;
   --act-json-icon: #9aa0a6;
   --act-json-hover: rgba(232, 234, 237, 0.05);
-  --web-glass: rgba(36, 37, 34, 0.72);
-  --web-glass-strong: rgba(42, 43, 40, 0.92);
-  --web-glass-border: rgba(255, 255, 255, 0.1);
-  --web-glass-edge: rgba(255, 255, 255, 0.05);
-  --web-glass-shadow: 0 4px 14px -6px rgba(0, 0, 0, 0.5);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -756,10 +745,5 @@
     --act-json-punctuation: #e8eaed;
     --act-json-icon: #9aa0a6;
     --act-json-hover: rgba(232, 234, 237, 0.05);
-    --web-glass: rgba(36, 37, 34, 0.72);
-    --web-glass-strong: rgba(42, 43, 40, 0.92);
-    --web-glass-border: rgba(255, 255, 255, 0.1);
-    --web-glass-edge: rgba(255, 255, 255, 0.05);
-  --web-glass-shadow: 0 4px 14px -6px rgba(0, 0, 0, 0.5);
   }
 }

@@ -71,8 +71,19 @@ install_agent() {
   package=$ACTSPACE_PACKAGE_DEFAULT
   work=$(mktemp -d)
   trap 'rm -rf "$work"' EXIT HUP INT TERM
-  fetch "$registry/$package/latest" "$work/latest.json"
-  version=$(latest_version "$work/latest.json")
+  if [ -n "${ACTSPACE_PACKAGE_DIR:-}" ]; then
+    ACTSPACE_PACKAGE_DIR=$(cd "$ACTSPACE_PACKAGE_DIR" && pwd) || fail 'Package directory does not exist.'
+    set -- "$ACTSPACE_PACKAGE_DIR"/agent-cli-[0-9]*.tgz
+    [ "$#" -eq 1 ] && [ -f "$1" ] || fail 'Package directory must contain exactly one agent-cli-<version>.tgz.'
+    main_package=$1
+    version=${main_package##*/agent-cli-}
+    version=${version%.tgz}
+    platform_package="$ACTSPACE_PACKAGE_DIR/agent-cli-linux-$arch-$version.tgz"
+    [ -f "$platform_package" ] || fail "Missing platform package: $platform_package"
+  else
+    fetch "$registry/$package/latest" "$work/latest.json"
+    version=$(latest_version "$work/latest.json")
+  fi
   printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' || fail 'Registry returned an invalid latest version.'
   node_mirror=https://cdn.npmmirror.com/binaries/node
   fetch "$node_mirror/index.json" "$work/node-index.json"
@@ -90,7 +101,12 @@ install_agent() {
   ln -sfn "$runtime_dir" "$root/runtime/current"
   export PATH="$root/runtime/current/bin:$PATH"
   node="$root/runtime/current/bin/node"
-  "$node" "$root/runtime/current/lib/node_modules/npm/bin/npm-cli.js" install --prefix "$root" --registry "$registry" --omit=dev --no-audit --no-fund "$package@$version"
+  if [ -n "${ACTSPACE_PACKAGE_DIR:-}" ]; then
+    set -- "$platform_package" "$main_package"
+  else
+    set -- "$package@$version"
+  fi
+  "$node" "$root/runtime/current/lib/node_modules/npm/bin/npm-cli.js" install --prefix "$root" --registry "$registry" --omit=dev --no-audit --no-fund "$@"
   cli="$root/node_modules/$package/bin/actspace-agent"
   # This wrapper guarantees the private Node even when the login PATH contains an older Node.
   cat > "$root/actspace-agent" <<LAUNCHER

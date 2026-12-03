@@ -1,4 +1,4 @@
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { resolve } from "node:path";
@@ -10,9 +10,16 @@ const buildId = `${version}-${Date.now().toString(36)}`;
 // 开发时 /rpc 转给本机 Host；Origin 原样转发，由 Host 的回环来源规则放行（不改写 Origin）。
 const hostTarget = process.env.ACTSPACE_HOST_URL ?? "http://127.0.0.1:4317";
 
+// index.html 的 CSP meta 不允许内联脚本，会拦掉开发服务器注入的 React Refresh 前导脚本（白屏），所以只在 `vite dev` 时去掉；构建产物保留。
+const devWithoutCsp: Plugin = {
+  name: "actspace-dev-without-csp",
+  apply: "serve",
+  transformIndexHtml: html => html.replace(/\s*<meta http-equiv="Content-Security-Policy"[^>]*>/, ""),
+};
+
 export default defineConfig({
   base: "/",
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), devWithoutCsp],
   resolve: { alias: sharedAliases },
   define: { __APP_VERSION__: JSON.stringify(version), __BUILD_ID__: JSON.stringify(buildId) },
   build: {

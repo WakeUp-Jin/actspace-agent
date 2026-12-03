@@ -16,10 +16,11 @@ describe("host init", () => {
   it("writes the seed configuration and creates ~/workspace, which is not the home directory", async () => {
     const configPath = join(base, "actspace", "host.json");
     await initSeedHome(configPath);
-    const config = JSON.parse(await readFile(configPath, "utf8")) as { workspaces: { path: string }[]; providers: unknown[] };
+    const config = JSON.parse(await readFile(configPath, "utf8")) as { workspaces: { path: string }[]; providers: unknown[]; allowedOrigins: string[] };
     expect(config.workspaces[0]!.path).toBe(join(base, "home", "workspace"));
     expect((await stat(config.workspaces[0]!.path)).isDirectory()).toBe(true);
     expect(config.providers).toEqual([]);
+    expect(config.allowedOrigins).toEqual(["*"]);
     await expect(initSeedHome(configPath)).rejects.toThrow(/EEXIST/);
   });
 });

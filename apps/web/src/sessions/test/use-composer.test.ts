@@ -35,20 +35,20 @@ it("retries a mode change once with a fresh revision after CONFLICT", async () =
   const { client, controller } = setup(method => {
     if (method === "sessions.update" && ++attempts === 1) throw new Conflict("stale");
     if (method === "sessions.page") return { snapshot: { agentModeRevision: 9 } };
-    return { agentMode: "plan", agentModeRevision: 10 };
+    return { permissionMode: "auto-review", agentModeRevision: 10 };
   });
-  await controller.setMode("plan");
+  await controller.setPermissionMode("auto-review");
   expect(client.calls.map(call => call.method)).toEqual(["sessions.update", "sessions.page", "sessions.update"]);
-  expect(client.calls[0].params).toEqual({ sessionId: "s1", patch: { mode: "plan", expectedRevision: 3 } });
-  expect(client.calls[2].params).toEqual({ sessionId: "s1", patch: { mode: "plan", expectedRevision: 9 } });
+  expect(client.calls[0].params).toEqual({ sessionId: "s1", patch: { permissionMode: "auto-review", expectedRevision: 3 } });
+  expect(client.calls[2].params).toEqual({ sessionId: "s1", patch: { permissionMode: "auto-review", expectedRevision: 9 } });
 });
 
 it("gives up after the second CONFLICT and does not retry other errors", async () => {
   const conflict = setup(method => { if (method === "sessions.update") throw new Conflict("stale"); return { snapshot: { agentModeRevision: 9 } }; });
-  await expect(conflict.controller.setMode("chat")).rejects.toThrow("stale");
+  await expect(conflict.controller.setPermissionMode("default")).rejects.toThrow("stale");
   expect(conflict.client.calls.filter(call => call.method === "sessions.update")).toHaveLength(2);
   const other = setup(() => { throw new Error("boom"); });
-  await expect(other.controller.setMode("chat")).rejects.toThrow("boom");
+  await expect(other.controller.setPermissionMode("default")).rejects.toThrow("boom");
   expect(other.client.calls).toHaveLength(1);
 });
 
@@ -71,8 +71,8 @@ it("retries cancel once with the snapshot revision after CONFLICT, and configure
   await controller.cancel("t1");
   expect(client.calls.map(call => call.params.op)).toEqual(["cancel", "snapshot", "cancel"]);
   expect(client.calls[2].params.revision).toBe(12);
-  await controller.configure({ model: "p/m", reasoningEffort: "high" });
-  expect(client.calls[3].params).toEqual({ sessionId: "s1", op: "configure", configuration: { model: "p/m", reasoningEffort: "high" } });
+  await controller.setModel("p/m");
+  expect(client.calls[3].params).toEqual({ sessionId: "s1", op: "configure", configuration: { model: "p/m" } });
 });
 
 it("resumes explicitly with the current revision and refreshes once on conflict", async () => {
@@ -104,4 +104,10 @@ it("stops retrying resume after a second real-protocol revision conflict", async
   const { client, controller } = setup((_method, params) => ({ snapshot: taskSnapshot({ revision: 12, paused: true }), ...(params.op === "resume" ? { error: "REVISION_CONFLICT" } : {}) }));
   await expect(controller.resume()).rejects.toThrow("REVISION_CONFLICT");
   expect(client.calls.filter(call => call.params.op === "resume")).toHaveLength(2);
+});
+
+it("clears a model override using the existing empty configure payload", async () => {
+  const { client, controller } = setup(() => ({ snapshot: taskSnapshot() }));
+  await controller.setModel("p/m"); await controller.setModel(null);
+  expect(client.calls.map(call => call.params.configuration)).toEqual([{ model: "p/m" }, {}]);
 });
