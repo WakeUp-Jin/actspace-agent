@@ -123,7 +123,7 @@ Codex 用交互式会话跑（`docs/ORCHESTRATION_GUIDE.md` 第 80 行的做法�
 - [x] 批 0：A；G 演示稿（`fc837cc0`，等用户挑方向）。
 - [x] 批 1：B、C、D、E；端到端（`4970d5e5`，Sonnet 全量复验通过）。
 - [x] 批 2：F（`a0b2ccb0`）、I（`804d8e8e`）；G 按用户选的方向（1A 2A 3B 4A 5A 6A 7A）实现（`a0ff3b64`），前端规范同步（`eae3c569`）；B 补工具和 Skill 的来源记录、`context.texts` 进 `ProfileServices`（`8218f6f0`），Sonnet 全量复验通过。
-- [ ] 批 3：H 第 1–16 项完成（14 过、10/11 没覆盖留 Electron）；验收中修了依赖环 `c513b785`、三处观察项 `6a1dd564`、附件跳过原因 `b91b05b8`，修后冷构建 Linux 包一次通过。第 17–20 项 Electron 依赖 G；history（第 21 项）等全部验收后写。
+- [ ] 批 3：H 第 1–16 项完成（14 过、10/11 没覆盖留 Electron）；验收中修了依赖环 `c513b785`、三处观察项 `6a1dd564`、附件跳过原因 `b91b05b8`，修后冷构建 Linux 包一次通过。2026-12-03 Codex 开发版 Electron 跑第 17–20 项和第 10、11 项，除第 18 项的真实回放（Docker 没开）外全部通过，报告 `tmp/reports/v3-electron.md`；验收里发现的审批卡窄宽重叠、纯文本包误报内核插件已修（`587a73a3`）。剩用户周六亲手验收（`docs/todo.md`），history（第 21 项）等那之后写。
 - [ ] 收尾：history、PR。
 
 ## 决策记录
@@ -152,6 +152,7 @@ Codex 用交互式会话跑（`docs/ORCHESTRATION_GUIDE.md` 第 80 行的做法�
 - 2026-12-03 批 3：只有 default、没有 utility 路由时，回放判定不回退，记 `unknown` 并写明原因，评估照常。是否改成回退到 default 待用户定。
 - 2026-12-03 批 2：G 和演示稿不一样的三处：回放轨迹是「复制轨迹路径」（桌面端没有打开评估目录的接口）；审批卡只写「常驻 +N 字符」（审阅内容里没有当前已用量）；不做「旧版基准」标记（没有数据）。文本对比在界面上用默认文本和最终文本按行重算，后端的整段替换 diff 只在文本太长时兜底。
 - 2026-12-03 批 2：工具的来源记录放在 Context 内部的工具定义上，`toLlmInput` 去掉，请求字节和 `definitionDigest` 不变；Skill 的来源按 Skill id 记在段或目录来源上，只认 `package:<包名>`。
+- 2026-12-03 批 3：只改 `context-files` 包列表的修改，审阅内容的 `kernelPlugins` 不列它（生效时机照旧空闲后）；「没有隔离」只在有插件代码文件时显示（`harness.yml`、包的 `context/`、`package.json`、`patch.yml` 不算代码）。副作用：用户手改 `context-files` 的其他配置也不再列为内核插件。
 - 2026-12-03 批 1：给 F 的交接：submit 模板首行「修改名：{{name}}」审批卡要用，登记契约没有说明字段，F 要在工程师提示词和 actspace-docs 里写明这一行不能改。B、D、E 的新句子草稿在各自报告末尾。
 
 ## 收尾
