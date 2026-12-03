@@ -106,6 +106,23 @@ it("describes a server without a model as a hand, and one with a model as an age
   expect(described.capabilities.hand).toBeUndefined();
 });
 
+it("creates a session under an Agent from the roster (ownership goes to createMainSession), and refuses an unknown Agent or a Host without a roster", async () => {
+  const createMainSession = vi.fn(async (sessionId: string) => ({ sessionId })), taskCommand = vi.fn(async () => ({}));
+  const refuseNewSession = vi.fn(async (agentId: string) => agentId === "agt_known" ? null : agentId === "agt_local" ? `Agent ${agentId} is a local Agent` : `Agent ${agentId} is not in this Host's roster`);
+  const options = { state: () => "ready", config: WITH_MODEL, application: { createMainSession, taskCommand }, observations: { publish() {} } };
+  const rpc = new HostRpc({ ...options, agents: { refuseNewSession } } as unknown as HostRpcOptions);
+  await rpc.dispatch("sessions.create", { workspaceId: "main", sessionId: "s1", agentId: "agt_known" }, context);
+  expect(createMainSession).toHaveBeenCalledWith("s1", "/workspace", "agent", undefined, undefined, { agentId: "agt_known" });
+  await rpc.dispatch("sessions.create", { workspaceId: "main", sessionId: "s2" }, context);
+  expect(createMainSession).toHaveBeenLastCalledWith("s2", "/workspace", "agent", undefined, undefined, undefined);
+  await expect(rpc.dispatch("sessions.create", { workspaceId: "main", agentId: "agt_missing" }, context)).rejects.toMatchObject({ kind: "NOT_FOUND", message: expect.stringContaining("agt_missing") });
+  await expect(rpc.dispatch("sessions.create", { workspaceId: "main", agentId: "agt_local" }, context)).rejects.toMatchObject({ kind: "NOT_FOUND", message: expect.stringContaining("local Agent") });
+  await expect(rpc.dispatch("sessions.create", { workspaceId: "main", agentId: "" }, context)).rejects.toThrow("Invalid agentId");
+  const bare = new HostRpc(options as unknown as HostRpcOptions);
+  await expect(bare.dispatch("sessions.create", { workspaceId: "main", agentId: "agt_known" }, context)).rejects.toMatchObject({ kind: "NOT_FOUND", message: expect.stringContaining("no Agent roster") });
+  expect(createMainSession).toHaveBeenCalledTimes(2);
+});
+
 it("refuses sessions and tasks on a server without a model with NO_MODEL_CONFIGURED, and keeps hand.tools working", async () => {
   const h = hand();
   const rpc = new HostRpc({ state: () => "ready", config: NO_MODEL, hand: h as never, application: {} } as unknown as HostRpcOptions);

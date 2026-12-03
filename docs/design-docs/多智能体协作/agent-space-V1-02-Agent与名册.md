@@ -79,6 +79,8 @@ harness/repo/
 | Space 里 Worker Agent 的工作记录 | 这个 Agent | 它自己的 |
 | Space 里协调 Agent 的工作记录 | 没有 | `main`。协调 Agent 用官方配置（B2），它的派活能力来自一个内置插件，见 [V1-03](agent-space-V1-03-Space与协调Agent.md) 第 4 节 |
 
+远程 Host 的入口：RPC `sessions.create` 多一个可选入参 `agentId`，新建会话时写第一条 `session/agent-set`（即 `createMainSession` 的 ownership 参数），这条会话从第一轮起就是这个 Agent 的。`agentId` 不在名册里直接报 `NOT_FOUND`，不悄悄建成底座会话；Host 没有名册服务时一律拒绝 `agentId`。不带 `agentId` 就是底座会话。协议说明见 `packages/host/agent-host/README.md`。
+
 ## 5. 自进化只改自己
 
 现在的情况：`plugin_edit_*` 这组工具无条件改全局那一份 `harness.yml`，批准后所有会话一起变。

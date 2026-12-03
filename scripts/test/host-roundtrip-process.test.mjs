@@ -19,6 +19,7 @@ const { WebSocket } = require('ws');
 const exec = promisify(execFile);
 const cli = resolve('apps/cli/dist/cli.js');
 const runtime = await import(pathToFileURL(resolve('packages/core/runtime/dist/index.js')).href);
+const { writeAgentRecord } = await import(pathToFileURL(resolve('packages/space/roster/dist/index.js')).href);
 
 const HOST_ENTRIES = runtime.PLUGIN_CATALOG.filter(entry => entry.loaders.includes('host')).map(entry => entry.id);
 
@@ -29,8 +30,10 @@ test.after(async () => { await Promise.all(temps.splice(0).map(dir => rm(dir, { 
 /**
  * Starts the edit `bundle` with copies of `copy` on a fresh data root, as the Agent would (the real `PluginEdits` on a
  * booted built-in runtime, approval granted), and submits it. Host entries wait for a restart, so this leaves `pending`.
+ * Without `agentId` it is an edit of the base (the engine path the Host's own edits use; a base Session's edits grow an Agent instead,
+ * which the process tests in plugin-edit-process.test.mjs cover); with it, an edit of that Agent's harness.
  */
-async function preparePending({ dataRoot, workspace, bundle, copy, mutate, application = 'restart-required' }) {
+async function preparePending({ dataRoot, workspace, bundle, copy, mutate, application = 'restart-required', agentId }) {
   const host = { hostKind: 'cli-run', capabilityCeiling: ['filesystem.read', 'filesystem.write', 'network', 'approval', 'credential', 'process'], runtimeContract: 'actspace.runtime.v2', invocationId: `prepare-${bundle}` };
   const env = { workspaceRoot: workspace, hostCapabilities: new Set(host.capabilityCeiling), capabilitySet: { ids: host.capabilityCeiling, has: () => true, get: () => ({}) }, createArtifact: async () => { throw new Error('unused'); } };
   const ports = Object.fromEntries(['web-tools', 'image-generation', 'image-inspection'].map(id => [`actspace.host.tools.${id}`, { createPorts: () => ({}) }]));
@@ -45,9 +48,9 @@ async function preparePending({ dataRoot, workspace, bundle, copy, mutate, appli
     const edits = runtime.createPluginEdits(profile.context.get('agent.runtime'), { approve: async () => ({ approved: true }) });
     await edits.open();
     try {
-      const { record } = await edits.start({ name: bundle, purpose: `原样复制 ${copy.join('、')}`, sessionId: 'roundtrip', copy, bundle });
+      const { record } = await edits.start({ name: bundle, purpose: `原样复制 ${copy.join('、')}`, sessionId: 'roundtrip', copy, bundle, ...(agentId ? { agentId } : {}) });
       if (mutate) await mutate(join(record.worktree, 'bundles', bundle));
-      const submitted = await edits.submit(bundle, `原样复制 ${copy.join('、')}`, {});
+      const submitted = await edits.submit(bundle, `原样复制 ${copy.join('、')}`, {}, {}, agentId ? { agentId } : {});
       assert.equal(submitted.application, application, JSON.stringify(submitted, null, 2));
       return record;
     } finally { await edits.close(); }
@@ -66,8 +69,8 @@ async function freePort() {
   const { port } = reservation.address(); await new Promise(resolve => reservation.close(resolve)); return port;
 }
 
-/** Starts `actspace host serve --mock` on `dataRoot`, runs one turn in a new Session, stops it (which closes the Session). Returns its stderr. */
-async function hostTurn({ dataRoot, workspace }) {
+/** Starts `actspace host serve --mock` on `dataRoot`, runs one turn in a new Session (of the Agent `agentId`, which has to be in the roster; else a base Session), stops it (which closes the Session). Returns its stderr. */
+async function hostTurn({ dataRoot, workspace, agentId }) {
   const config = join(dataRoot, 'host.json'); const port = await freePort();
   const env = { ...process.env, HOST_FIXTURE_KEY: 'fixture-only' };
   await writeFile(config, JSON.stringify({ schemaVersion: 1, dataRoot, listen: { address: '127.0.0.1', port }, allowedOrigins: [], workspaces: [{ id: 'main', name: 'Fixture', path: workspace }], providers: [{ id: 'fixture', type: 'openai-completions', baseUrl: 'http://127.0.0.1:1', keyEnv: 'HOST_FIXTURE_KEY', models: ['test'] }], defaultModel: 'fixture/test' }));
@@ -77,7 +80,7 @@ async function hostTurn({ dataRoot, workspace }) {
     await new Promise((resolve, reject) => { const timer = setTimeout(() => reject(new Error(`Host start timed out ${error}`)), 60_000); host.stdout.on('data', bytes => { output += bytes; if (output.includes('hostId')) { clearTimeout(timer); resolve(); } }); host.once('exit', code => { clearTimeout(timer); reject(new Error(`Host exited ${code}: ${error}`)); }); });
     const management = async command => JSON.parse((await exec(process.execPath, [cli, 'host', command, '--config', config], { env })).stdout);
     const rpc = client(port); const code = await management('pair'); await rpc.call('host.hello', { protocol: 'actspace-host/1' }); await rpc.call('auth.pair', { code: code.code, name: 'Roundtrip' });
-    const session = await rpc.call('sessions.create', { workspaceId: 'main' });
+    const session = await rpc.call('sessions.create', { workspaceId: 'main', ...(agentId ? { agentId } : {}) });
     await rpc.call('tasks.submit', { sessionId: session.sessionId, submissionId: 'one', content: 'hello' });
     let snapshot;
     for (let i = 0; i < 200; i++) { snapshot = (await rpc.call('tasks.command', { sessionId: session.sessionId, op: 'snapshot' })).snapshot; if (snapshot.runs[0]?.state === 'completed') break; await new Promise(resolve => setTimeout(resolve, 50)); }
@@ -95,7 +98,7 @@ async function fixture(name) {
   await Promise.all([mkdir(dataRoot), mkdir(workspace)]);
   return { dataRoot, workspace };
 }
-const approvedState = async dataRoot => JSON.parse(await readFile(join(dataRoot, 'harness', 'state', 'approved.json'), 'utf8'));
+const approvedState = async (dataRoot, agentId) => JSON.parse(await readFile(agentId ? join(dataRoot, 'harness', 'state', 'agents', agentId, 'approved.json') : join(dataRoot, 'harness', 'state', 'approved.json'), 'utf8').catch(error => { if (error.code === 'ENOENT') return '{"fallbacks":[]}'; throw error; }));
 
 // Four rows moved into the Harness (one copy per Harness, V1-02 §5) and no longer have a Host row; the rest, including
 // the subscription group (which this Host leaves off for lack of a secrets store, see below), stay catalog Host entries.
@@ -108,19 +111,29 @@ test('the catalog lists 28 Host entries, none of the rows that moved into the Ha
 // those rows is still recorded and promoted; it loads on a Host that turns the group on.
 
 
-// Rows both sides carry change in the Harness copy only (the Host's own copy stays built-in), so a copy of one applies in
-// place instead of waiting for a restart; the Host then starts on the approved selection.
+// Rows both sides carry change in the Harness copy only (the Host's own copy stays built-in), so a copy of one is an edit of an
+// Agent's harness. The Agent's session then starts that harness from the Agent's approved selection; the base never changes
+// (the base Host stays at builtin: no "Harness started at level" line, and nothing in the base's approved state).
 const BOTH_SIDES = ['llm-service', 'context-texts'];
 for (const id of HOST_ENTRIES.filter(id => BOTH_SIDES.includes(id))) {
-  test(`${id}: a copy is applied in place and the next Host start loads it from the approved selection`, { timeout: 180_000 }, async () => {
+  test(`${id}: a copy is an edit of an Agent's harness: applied in place, and the Agent's next session starts it from its approved selection`, { timeout: 180_000 }, async () => {
     const t = await fixture(id); const bundle = `rt-${id}`;
-    await preparePending({ ...t, bundle, copy: [id], application: 'applied' });
-    const stderr = await hostTurn(t);
-    assert.match(stderr, /Harness started at level approved/, stderr);
+    const agentId = 'agt_roundtrip';
+    await writeAgentRecord(t.dataRoot, { id: agentId, name: '往返测试', description: '进程级测试用的 Agent', origin: 'user' });
+    await preparePending({ ...t, bundle, copy: [id], application: 'applied', agentId });
+    const before = await approvedState(t.dataRoot, agentId);
+    assert.equal(before.approved?.bundles?.[bundle] !== undefined, true, JSON.stringify(before));
+    assert.equal(before.lastGood, undefined, 'nothing has started it yet');
+    const stderr = await hostTurn({ ...t, agentId });
     assert.doesNotMatch(stderr, /did not start/, stderr);
-    const state = await approvedState(t.dataRoot);
+    // The Agent's harness started at level approved: that records it as last good, with no fallback and nothing pending.
+    const state = await approvedState(t.dataRoot, agentId);
     assert.equal(state.pending, undefined);
-    assert.equal(state.approved?.bundles?.[bundle] !== undefined, true, JSON.stringify(state));
+    assert.equal(state.lastGood?.bundles?.[bundle] !== undefined, true, JSON.stringify(state));
+    assert.deepEqual(state.fallbacks, []);
+    // The base was never touched: the Host started at builtin.
+    assert.doesNotMatch(stderr, /Harness started at level/, stderr);
+    assert.equal((await approvedState(t.dataRoot)).approved, undefined);
   });
 }
 

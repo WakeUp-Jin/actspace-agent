@@ -6,6 +6,7 @@ import { ENGLISH_LEARNING_SERVICE } from "@actspace/english-learning";
 import { HARNESS_CONTROL_SERVICE } from "@actspace/harness-control";
 import { HAND_SERVICE } from "@actspace/hand-service";
 import { CONTEXT_TEXTS_SERVICE } from "@actspace/context-texts";
+import { ROSTER_SERVICE } from "@actspace/roster";
 import { HARNESS_EVOLUTION_SERVICE } from "@actspace/harness-engineer";
 import { HEADLESS_RUNNER_SERVICE } from "@actspace/headless";
 import { AGENT_RUNTIME_SERVICE, SESSION_RUNTIME_SERVICE } from "../service-keys.js";
@@ -32,6 +33,7 @@ export type ProfileServices = {
   readonly "english-learning": ServiceOf<typeof ENGLISH_LEARNING_SERVICE>;
   readonly "hand.service": ServiceOf<typeof HAND_SERVICE>;
   readonly "context.texts": ServiceOf<typeof CONTEXT_TEXTS_SERVICE>;
+  readonly "space.roster": ServiceOf<typeof ROSTER_SERVICE>;
 };
 
 /**
@@ -50,4 +52,5 @@ export const PROFILE_SERVICE_KEYS: { readonly [K in keyof ProfileServices]: Serv
   "english-learning": ENGLISH_LEARNING_SERVICE,
   "hand.service": HAND_SERVICE,
   "context.texts": CONTEXT_TEXTS_SERVICE,
+  "space.roster": ROSTER_SERVICE,
 });

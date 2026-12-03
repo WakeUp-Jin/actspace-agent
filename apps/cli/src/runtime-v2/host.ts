@@ -57,9 +57,21 @@ export async function startRemoteHost(config: HostConfig, options: { mock?: bool
         const agentRuntime = profileService(profile, "agent.runtime");
         if (!agentRuntime) throw new Error("Agent runtime unavailable");
         const hand = profileService(profile, "hand.service");
+        const roster = profileService(profile, "space.roster");
         return {
           application,
           ...(hand ? { hand } : {}),
+          ...(roster ? {
+            agents: {
+              // 和名册的 assertCanOwnSession 同一条规则：只有全局 Agent 能新建会话。
+              refuseNewSession: async (agentId: string) => {
+                const agent = await roster.get(agentId);
+                if (!agent) return `Agent ${agentId} is not in this Host's roster or was deleted.`;
+                if (agent.scope !== "global") return `Agent ${agentId} is a local Agent; promote it to the global roster before creating sessions for it.`;
+                return null;
+              },
+            },
+          } : {}),
           beginDrain: () => agentRuntime.runs.service.beginDrain(),
           waitForOwnedRuns: () => agentRuntime.runs.service.waitForOwnedRuns(),
           backgroundTask: async sessionId => agentRuntime.backgroundTasks.hasRunning(sessionId),

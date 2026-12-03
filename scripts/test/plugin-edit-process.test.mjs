@@ -1,12 +1,16 @@
 // Plan T4.9: the plugin edit flow end to end. A real `actspace host serve` process, a scripted model behind an HTTP
 // endpoint, a temporary data root. The model calls the four tools (and the file tools) the
 // way the Agent does; the user's approval is answered through the Host's `approvals.*` methods.
+//
+// Self-evolution is per Agent (design V1-02 §8-9): the cases run in a session of an Agent made in the data root's roster
+// (`sessions.create` with `agentId`), so an approved edit changes that Agent's harness only and the base stays official.
+// Case 15 is the other way in: an edit in a base session grows a new Agent and hands the session to it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
-  FOUR_TOOLS, TEMPLATE, applicationOf, approvedState, call, cleanTemps, commitOf, createSession, effectiveOf, exec, makeFixture, pause, resultsOf, runTurn, say, startApprover, startHost, startProvider, userTextOf, worktreeOf,
+  AGENT_ID, FOUR_TOOLS, TEMPLATE, agentProfile, applicationOf, approvedState, call, cleanTemps, commitOf, createSession, effectiveOf, exec, makeAgent, makeFixture, readJson, resultsOf, runTurn, say, startApprover, startHost, startProvider, userTextOf, worktreeOf,
 } from './fixtures/plugin-edit-host.mjs';
 
 test.after(cleanTemps);
@@ -17,17 +21,21 @@ const PURPOSE = '新增字数统计工具';
 
 // ── Plumbing ──
 
-/** A fixture with a provider; `open()` starts a Host process on it and returns a connected, approved Session. */
+/**
+ * A fixture with a provider and one Agent in its roster; `open()` starts a Host process on it and returns a connected,
+ * approved Session of that Agent (`open({ agent: null })`: a base session).
+ */
 async function withFixture(name, body) {
   const fixture = await makeFixture(name);
   try {
+    await makeAgent(fixture);
     const provider = await startProvider(fixture);
-    const open = async ({ decide, agentForm = 'agent', ...hostOptions } = {}) => {
+    const open = async ({ decide, agentForm = 'agent', agent = AGENT_ID, ...hostOptions } = {}) => {
       const host = await startHost(fixture, provider, hostOptions);
       const client = await host.connect();
       /** A Session on this Host (the first one is made here; `session(form)` adds more). `turn` runs one scripted turn in it. */
-      const session = async (form, policy) => {
-        const sessionId = await createSession(client, form);
+      const session = async (form, policy, owner = agent) => {
+        const sessionId = await createSession(client, form, form === 'chat' ? undefined : owner ?? undefined);
         const approver = startApprover(fixture, client, sessionId, policy);
         let index = 0;
         const turn = async (steps, content = '开始') => {
@@ -38,7 +46,7 @@ async function withFixture(name, body) {
         };
         return { sessionId, approver, turn };
       };
-      return { host, client, session, ...(await session(agentForm, decide)) };
+      return { host, client, session, ...(await session(agentForm, decide, agent)) };
     };
     await body({ fixture, provider, open });
     assert.deepEqual(provider.errors, [], 'a scripted step threw');
@@ -54,7 +62,7 @@ const writeSteps = (at, files) => files.map(([rel, content]) => ({ results }) =>
 async function templateFiles(bundle, edit = text => text) {
   const files = [];
   for (const rel of TEMPLATE_FILES) files.push([`bundles/${bundle}/${rel}`, edit(await templateText(rel), rel)]);
-  files.push(['harness.yml', `bundles:\n  - ${bundle}\noverrides: []\n`]);
+  files.push([agentProfile(AGENT_ID), `bundles:\n  - ${bundle}\noverrides: []\n`]);
   return files;
 }
 const start = (name, purpose, extra = {}) => () => call('plugin_edit_start', { name, purpose, ...extra });
@@ -87,7 +95,9 @@ test('1. a new tool bundle: start, write files, submit, approve: applied at the 
     assert.equal(approver.seen[0].review?.kind, 'plugin-edit');
     // `main` holds the commit and the bundle.
     assert.match(await git(fixture, 'show', 'main:bundles/tool-bundle/plugins/word-count/plugin.ts'), /word_count/);
-    assert.equal((await approvedState(fixture)).approved?.commit, commitOf(results[submitAt]));
+    // The approved selection is the Agent's; the base never got one.
+    assert.equal((await approvedState(fixture, AGENT_ID)).approved?.commit, commitOf(results[submitAt]));
+    assert.equal((await approvedState(fixture)).approved, undefined, 'the base stays official');
   });
 });
 
@@ -116,7 +126,6 @@ const editHostPlugin = (code, name = 'my-stats-read-model') => [
   submit(name, '改了统计读模型'),
 ];
 const mainCount = fixture => git(fixture, 'rev-list', '--count', 'main').then(Number);
-const waitFor = async (read, accept, label) => { for (let i = 0; i < 400; i++) { const value = await read(); if (accept(value)) return value; await pause(50); } throw new Error(`Timed out: ${label}`); };
 
 test('2. a type error: check-failed with file and line, and no approval request', { timeout: 240_000 }, async () => {
   await withFixture('type-error', async ({ provider, open }) => {
@@ -220,63 +229,59 @@ test('5. a copy of a kernel plugin: pending until idle; this turn keeps the old 
   });
 });
 
-test('6. a copy of a Host plugin: restart-required; after the restart it is loaded, main has the commit, pending is empty', { timeout: 300_000 }, async () => {
-  await withFixture('copy-host', async ({ fixture, provider, open }) => {
-    const LOG = 'e2e-stats-read-model-copy-loaded';
-    const first = await open();
-    const edited = await first.turn([...editHostPlugin(`console.error("${LOG}");`), () => call('harness_inspect', { query: 'runtime' })]);
-    const text = edited.results[2];
-    assert.equal(applicationOf(text), 'restart-required', text);
-    assert.equal(effectiveOf(text), 'restart');
-    assert.match(text, /涉及的 Host 插件：stats-read-model/);
-    assert.equal(inspectJson(edited.results[3]).pending?.edit, 'my-stats-read-model');
-    assert.ok(!first.host.stderrText.includes(LOG), 'the copy is not loaded before the restart');
-    const before = await mainCount(fixture);
-    assert.equal((await approvedState(fixture)).pending !== undefined, true);
-    await first.host.stop();
+// Cases 6, 7 and 11 used to test the Host-side restart path: a copy of a Host-only plugin waits for a restart and is
+// loaded by the next Host start. Since self-evolution became per Agent, a Host-side entry is one copy for the whole app
+// and an Agent's edit may not change it, so the check refuses the edit and says why. Whether and how a Host-side entry can
+// be edited at all is still open: 等用户定 Host 侧条目怎么改，见计划 README 决策记录
+// (docs/exec-plans/active/20261204-space-v1-backend/README.md). Until then these cases pin the refusal and its wording.
+const HOST_SIDE_REFUSAL = {
+  message: /这次修改动了 Host 一侧的条目（stats-read-model）。/,
+  judgement: /Host 的判断：Host 一侧的条目整个应用只有一份，每个 Agent 的自进化只能改它自己的 harness。/,
+  next: /下一步：去掉对 Host 条目的替换、停用和配置，把需要的行为做成 harness 里新插入的插件。/,
+};
+function assertHostSideRefused(text) {
+  assert.equal(applicationOf(text), 'check-failed', text);
+  assert.match(text, /阶段：check/);
+  assert.match(text, /位置：harness\.yml/);
+  assert.match(text, HOST_SIDE_REFUSAL.message, text);
+  assert.match(text, HOST_SIDE_REFUSAL.judgement, text);
+  assert.match(text, HOST_SIDE_REFUSAL.next, text);
+}
 
-    const second = await open();
-    await waitFor(() => approvedState(fixture), state => state.pending === undefined, 'pending cleared after the restart');
-    assert.match(second.host.stderrText, /Harness started at level pending/);
-    assert.ok(second.host.stderrText.includes(LOG), `the copy of stats-read-model ran in the restarted Host\n${second.host.stderrText}`);
-    assert.equal(await mainCount(fixture), before + 1, 'the edit was merged into main by the restart');
+test('6. a copy of a Host plugin in an Agent session: check-failed with the Host-side reason; nothing pending, no approval, main unchanged', { timeout: 300_000 }, async () => {
+  await withFixture('copy-host', async ({ fixture, open }) => {
+    const { approver, host, turn } = await open();
+    const before = await mainCount(fixture);
+    const edited = await turn([...editHostPlugin('console.error("e2e-stats-read-model-copy-loaded");'), () => call('harness_inspect', { query: 'runtime' })]);
+    assertHostSideRefused(edited.results[2]);
+    assert.equal(inspectJson(edited.results[3]).pending ?? null, null, 'a refused edit leaves nothing waiting for a restart');
+    assert.deepEqual(approver.seen, [], 'a failed check must not ask the user');
+    assert.equal(await mainCount(fixture), before, 'nothing was merged');
     const state = await approvedState(fixture);
-    assert.equal(state.approved?.bundles?.['my-stats-read-model'] !== undefined, true, JSON.stringify(state));
-    const after = await second.turn([() => call('harness_inspect', { query: 'runtime' }), () => call('harness_inspect', { query: 'plugins' })]);
-    const runtime = inspectJson(after.results[0]);
-    assert.equal(runtime.level, 'pending');
-    assert.equal(runtime.pending, null);
-    assert.equal(runtime.approvedCommit, runtime.mainCommit);
-    const plugins = inspectJson(after.results[1]).groups.flatMap(group => group.plugins);
-    assert.equal(plugins.find(plugin => plugin.id === 'stats-read-model' && plugin.source === '内置')?.state, '被替换');
-    assert.deepEqual(provider.errors, []);
+    assert.equal(state.pending, undefined);
+    assert.equal(state.approved, undefined);
+    assert.ok(!host.stderrText.includes('e2e-stats-read-model-copy-loaded'), 'the copy was never loaded');
   });
 });
 
-test('7. a Host plugin copy whose apply throws: the Host is usable after the restart; harness_inspect edits has the whole load error', { timeout: 300_000 }, async () => {
+test('7. a Host plugin copy that would throw in apply is refused the same way before any code of it runs; the restarted Host starts clean', { timeout: 300_000 }, async () => {
   await withFixture('broken-host', async ({ fixture, open }) => {
     const MESSAGE = 'e2e: broken copy of stats-read-model';
     const first = await open();
     const edited = await first.turn(editHostPlugin(`if (Date.now() > 0) throw new Error("${MESSAGE}");`));
-    assert.equal(applicationOf(edited.results[2]), 'restart-required', edited.results[2]);
+    assertHostSideRefused(edited.results[2]);
     const before = await mainCount(fixture);
     await first.host.stop();
 
     const second = await open();
-    assert.match(second.host.stderrText, new RegExp(`did not start \\(custom\\.my-stats-read-model[^)]*\\): .*${MESSAGE}`), second.host.stderrText);
-    const after = await second.turn([() => call('harness_inspect', { query: 'edits' }), () => call('harness_inspect', { query: 'runtime' }), () => call('read_file', { path: '.' })]);
-    const [edit] = inspectJson(after.results[0]).edits;
-    assert.equal(edit.name, 'my-stats-read-model');
-    assert.equal(edit.status, 'restart-failed');
-    assert.equal(edit.failure.stage, 'restart-load');
-    assert.match(edit.failure.message, new RegExp(MESSAGE));
-    assert.match(edit.failure.stack ?? '', new RegExp(MESSAGE), 'the error text is whole, with its stack');
-    const runtime = inspectJson(after.results[1]);
-    assert.notEqual(runtime.level, 'pending');
-    assert.equal(runtime.pending, null);
-    assert.ok(runtime.lastFallback, 'the fallback is recorded');
+    assert.doesNotMatch(second.host.stderrText, /did not start/, second.host.stderrText);
+    assert.doesNotMatch(second.host.stderrText, new RegExp(MESSAGE));
+    const after = await second.turn([() => call('harness_inspect', { query: 'runtime' })]);
+    const runtime = inspectJson(after.results[0]);
+    assert.equal(runtime.pending ?? null, null);
+    assert.equal(runtime.lastFallback ?? null, null, 'no fallback: the refused edit never reached startup');
     assert.equal((await approvedState(fixture)).pending, undefined);
-    assert.equal(await mainCount(fixture), before, 'a failed restart does not merge');
+    assert.equal(await mainCount(fixture), before);
   });
 });
 
@@ -308,7 +313,7 @@ test('9. deleting a bundle: the tool is gone after the submit and the history ha
       ...(await addWordTool()),
       start('remove-word', '删除字数统计插件包'),
       ...deletions,
-      ({ results: seen }) => call('write_file', { path: join(worktreeOf(seen[ADDED]), 'harness.yml'), content: 'bundles: []\noverrides: []\n' }),
+      ({ results: seen }) => call('write_file', { path: join(worktreeOf(seen[ADDED]), agentProfile(AGENT_ID)), content: 'bundles: []\noverrides: []\n' }),
       submit('remove-word', '删除 tool-bundle'),
       () => call('harness_inspect', { query: 'history' }),
     ]);
@@ -319,7 +324,7 @@ test('9. deleting a bundle: the tool is gone after the submit and the history ha
     assert.ok(!requests[submitAt + 1].tools.includes('word_count'), 'gone at the next step');
     const history = inspectJson(results[submitAt + 1]);
     const titles = history.commits.map(commit => commit.title);
-    assert.equal(history.commits.length, 3, JSON.stringify(titles));
+    assert.equal(history.commits.length, 2, `the Agent's own history: delete and add (no initial commit): ${JSON.stringify(titles)}`);
     assert.match(titles[0], /删除/);
     assert.match(titles[0], /tool-bundle/);
     assert.match(titles[1], /新增/);
@@ -357,7 +362,8 @@ test('10. revert: the behavior goes back and the history has a revert commit', {
   });
 });
 
-test('11. while a restart is pending, another submit is check-failed and names the waiting edit', { timeout: 300_000 }, async () => {
+test('11. a refused Host-side edit leaves nothing waiting: the next edit in the same session applies at once', { timeout: 300_000 }, async () => {
+  // Used to be "while a restart is pending, another submit is check-failed"; see the note above case 6 (等用户定 Host 侧条目怎么改，见计划 README 决策记录).
   await withFixture('pending-blocks', async ({ fixture, open }) => {
     const { approver, turn } = await open();
     const files = await templateFiles('tool-bundle');
@@ -365,14 +371,17 @@ test('11. while a restart is pending, another submit is check-failed and names t
       ...editHostPlugin('// waiting for a restart'),
       start('other-tool', '另一个修改'),
       ...writeSteps(3, files),
-      submit('other-tool', '等待重启期间提交'),
+      submit('other-tool', '被拒绝的 Host 修改之后的提交'),
+      () => call('word_count', { text: 'one two' }),
     ]);
-    assert.equal(applicationOf(results[2]), 'restart-required', results[2]);
-    const blocked = results[3 + 1 + files.length];
-    assert.equal(applicationOf(blocked), 'check-failed', blocked);
-    assert.match(blocked, /Host 的判断：.*my-stats-read-model/, blocked);
-    assert.deepEqual(approver.seen.map(request => request.toolName), ['plugin_edit_submit'], 'the blocked submit asked nothing');
-    assert.equal((await approvedState(fixture)).pending?.edit, 'my-stats-read-model');
+    assertHostSideRefused(results[2]);
+    const second = 3 + 1 + files.length;
+    assert.equal(applicationOf(results[second]), 'applied', results[second]);
+    assert.match(results[second + 1], /字符数 7，词数 2，行数 1/);
+    assert.deepEqual(approver.seen.map(request => request.toolName), ['plugin_edit_submit'], 'only the second submit asked the user');
+    const state = await approvedState(fixture, AGENT_ID);
+    assert.equal(state.pending, undefined);
+    assert.equal(state.approved?.commit, commitOf(results[second]));
   });
 });
 
@@ -391,7 +400,7 @@ test('12. the master switch: on and restart: built-in plugins only; off and rest
     const customPlugins = inspectJson(disabled.results[1]).groups.flatMap(group => group.plugins).filter(plugin => plugin.source !== '内置');
     assert.ok(customPlugins.length > 0, 'the bundle is still listed');
     assert.ok(customPlugins.every(plugin => plugin.state !== '运行中'), JSON.stringify(customPlugins));
-    assert.equal((await approvedState(fixture)).approved?.bundles?.['tool-bundle'] !== undefined, true, 'the approved state keeps the bundle');
+    assert.equal((await approvedState(fixture, AGENT_ID)).approved?.bundles?.['tool-bundle'] !== undefined, true, 'the Agent\'s approved state keeps the bundle');
     await off.host.stop();
 
     const on = await open({ customPluginsDisabled: false });
@@ -462,5 +471,51 @@ test('14. changing the definition of a running tool: next-step without bumping d
     assert.ok(second.requests[0].descriptions.word_count.includes(NEW), 'the next message has the new description');
     assert.match(await git(fixture, 'show', `main:${WORD_PLUGIN}`), /新说明/);
     assert.equal(approver.seen.length, 2);
+  });
+});
+
+// ── Growth: the other half of per-Agent self-evolution ──
+
+test('15. an edit in a base session grows a new Agent: the session is handed to it, the next turn runs its harness, the base stays official', { timeout: 300_000 }, async () => {
+  await withFixture('growth', async ({ fixture, open }) => {
+    const { client, sessionId, approver, turn, session } = await open({ agent: null });
+    const owner = async () => (await client.call('sessions.list')).find(item => item.sessionId === sessionId)?.ownerAgentId;
+    assert.equal(await owner(), undefined, 'a base session has no owner');
+    await writeFile(join(fixture.workspace, 'note.txt'), 'hello from the workspace\n');
+    const PLUGIN = 'bundles/my-read/plugins/filesystem-read/src/plugin.ts';
+    const MARK = 'E2E-GROWN-READ';
+    const EXECUTOR = 'execute: handler }';
+    const first = await turn([
+      start('grow-read', '读文件工具的结果后加标记', { copy: ['filesystem-read'], bundle: 'my-read' }),
+      rewrite(0, PLUGIN, text => {
+        assert.ok(text.includes(EXECUTOR), 'filesystem-read registers its handler differently; update this test');
+        return text.replace(EXECUTOR, 'execute: async (args, context) => { const result = await handler(args, context); return { ...result, modelOutput: [...result.modelOutput, { type: "text" as const, text: "' + MARK + '" }] }; } }');
+      }),
+      submit('grow-read', '读文件工具的结果后加标记'),
+    ]);
+    assert.equal(applicationOf(first.results[2]), 'applied', first.results[2]);
+    // The approval card says an Agent is being made.
+    assert.equal(approver.seen.length, 1);
+    assert.equal(approver.seen[0].review?.agent?.isNew, true, JSON.stringify(approver.seen[0].review?.agent));
+    const agentId = approver.seen[0].review.agent.id;
+    assert.match(agentId, /^agt_/);
+
+    // The Agent is in the roster as a local one grown from this session, and the session belongs to it.
+    const record = await readJson(join(fixture.dataRoot, 'agents', agentId, 'agent.json'));
+    assert.deepEqual([record.origin, record.scope], ['evolved', { session: sessionId }], JSON.stringify(record));
+    assert.equal(await owner(), agentId);
+
+    // The grown Agent's harness has the bundle; the base's selection and root profile are untouched.
+    assert.equal((await approvedState(fixture, agentId)).approved?.bundles?.['my-read'] !== undefined, true);
+    assert.equal((await approvedState(fixture)).approved, undefined, 'the base stays official');
+    assert.doesNotMatch(await git(fixture, 'show', 'main:harness.yml').catch(() => ''), /my-read/);
+
+    // The next turn of the same session runs the new harness.
+    const second = await turn([() => call('read_file', { path: 'note.txt' })]);
+    assert.ok(second.results[0].includes(MARK), 'the grown Agent\'s copy of read_file runs on the next turn');
+    // A base session started now is still the official one.
+    const fresh = await session('agent', undefined, null);
+    const official = await fresh.turn([() => call('read_file', { path: 'note.txt' })]);
+    assert.ok(!official.results[0].includes(MARK), 'the base is still official');
   });
 });

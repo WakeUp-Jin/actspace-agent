@@ -47,3 +47,10 @@ pnpm check:scale-tests
 - 通知变化后下一次请求追加新的一份；不变时什么都不加；压缩后重新挂上；第 21 条通知不进输入但 `board_read` 读得到。
 - 尾部写了一半的 `board.jsonl` 重启后被截掉，其余条目都在。
 - `reply_external`：允许回复关着时返回写明原因的错误。
+
+## 批 3 之后补充（主会话）
+
+- E 已在 `tool-space/src/context.ts` 做了按 scope 的上下文来源（角色系统段 + Space 补充，按请求过滤工具）。看板通知的补充上下文接进这同一个来源，不另建一套；工具也登记在同一个 harness 注册表里，按 Space、角色过滤（看 `tool-space/README.md`）。
+- E 的 Space 服务已调用 `board.openTasksOf`（骨架返回空），F 实现它即可，第 4 条可能只剩测试。
+- 批 3 加了 Space 会话只读准入（`agent-service/src/admission.ts`，Space 提供）。看板写入工具在已归档 Space 里也要拒绝。
+- 收尾前对自己改的文件跑 `npx biome format --write <路径>`。
