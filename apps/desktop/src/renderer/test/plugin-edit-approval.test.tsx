@@ -7,7 +7,7 @@ import type { PluginEditReview, RuntimeSessionSnapshot, SessionEventEnvelopeV1 }
 import { projectChatSession } from "@actspace/client/sessions";
 import { createEmptyStreamingState, type SessionRunState } from "@actspace/client/live";
 import { ToolLogLine } from "../components/messages/ToolLogLine";
-import { countDiff, describeResult, headlineText, keyFactText, parsePluginEditResult, pluginEditNoticeLabel, pluginEditOutcomes, sharedBundlePrefix } from "../components/messages/plugin-edit-model";
+import { countDiff, describeResult, hasPluginCode, headlineText, keyFactText, parsePluginEditResult, pluginEditNoticeLabel, pluginEditOutcomes, sharedBundlePrefix } from "../components/messages/plugin-edit-model";
 import { PluginEditOutcomeContext } from "../components/messages/plugin-edit-outcome-context";
 import { createLiveRunStore } from "../session/live-runs/live-run-store";
 import { LiveRunsProvider } from "../session/live-runs/live-runs-context";
@@ -449,6 +449,22 @@ describe("plugin edit model", () => {
       expect(await screen.findByText("1 个文件", { exact: false })).toBeVisible();
       expect(screen.queryByRole("button", { name: /description\.md/ })).toBeNull();
       expect(screen.getByRole("button", { name: /index\.ts/ })).toBeVisible();
+    });
+
+    it("leaves out the no-isolation line for a text-only package, and keeps it once there is plugin code", async () => {
+      const user = userEvent.setup();
+      const file = (path: string) => ({ path, status: "added" as const, baseline: "approved" as const, diff: "+x", truncated: false });
+      const textOnly = [file("harness.yml"), file("bundles/kit/package.json"), file("bundles/kit/patch.yml"), file("bundles/kit/context/system.md")];
+      expect(hasPluginCode(textOnly)).toBe(false);
+      expect(hasPluginCode([...textOnly, file("bundles/kit/plugins/kit/index.ts")])).toBe(true);
+      expect(hasPluginCode([file("bundles/kit/context/skills/check/check.js")])).toBe(false);
+      expect(hasPluginCode([])).toBe(false);
+
+      setupBridge({ "approvals.listPending": vi.fn(async () => [pendingInfo(contextReview([entry()], textOnly))]) });
+      render(<ToolLogLine message={pending()} />);
+      await user.click(await screen.findByRole("button", { name: "查看改动" }));
+      expect(await screen.findByTestId("context-changes")).toBeVisible();
+      expect(screen.queryByText("这些代码会在应用进程里运行，没有隔离。")).toBeNull();
     });
 
     it("shows the resident row as unchanged when the changes cancel out", async () => {

@@ -7,7 +7,7 @@ import type { PluginArtifact, SharedArtifactModule } from "@actspace/cordis-adap
 import type { ApplyResult, SelectionRecord, StartupReport } from "@actspace/harness-control";
 import {
   buildReview, checkContextFiles, contextReviewChanges, contextBundleNamesInRepo, gitSource, changedEntries, changedHostEntries, changedPathsBetween, checkComposition, classifyEffective, commitWorktree, discardEdit, EditInputError, editTrigger, ensureRepo, evolutionHistory, harnessPaths,
-  headOf, history, listEdits, MAIN_BRANCH, mergeEdit, readEdit, readRepoAt, readReview, resolveComposition, runGit, setProfileBundle, settleArtifactChanges, startEdit, syncWithMain, touchedParts, writeEdit, writeReview,
+  headOf, history, isContextBundleListChange, listEdits, MAIN_BRANCH, mergeEdit, readEdit, readRepoAt, readReview, resolveComposition, runGit, setProfileBundle, settleArtifactChanges, startEdit, syncWithMain, touchedParts, writeEdit, writeReview,
   type BuiltinEntries, type BuiltinSources, type CheckCompositionInput, type CommitKind, type DiscardMeta, type DiscardResult, type EditFailure, type EditRecord, type EditStatus, type EditTrigger, type EffectiveTiming,
   type RepoContent, type ResolvedPatches, type StartEditInput, type StartEditResult, type SubmitResult, type TouchedParts,
 } from "@actspace/harness-repo";
@@ -483,7 +483,8 @@ export class PluginEdits {
     const contextSources = new Set([...this.options.timing.contextSourceEntries, ...checked.value.resolved.custom.filter((item) => (item.plugin.manifest.contributions.contextSources ?? []).length > 0).map((item) => item.entryId)]);
     const timing = classifyEffective(changes, { before: before.entries, after: checked.value.composition.entries, kernelEntries: this.options.timing.kernelEntries, contextSourceEntries: contextSources, selfEntries: this.options.timing.selfEntries });
     const decided: EffectiveTiming = timing.effective;
-    const kernelPlugins = changes.filter((change) => change.side === "harness" && this.options.timing.kernelEntries.has(change.entryId)).map((change) => change.entryId);
+    // Enabling a text-only bundle only rewrites the bundle list of `context-files`: no kernel code changed, so it is not listed (the timing above still counts it).
+    const kernelPlugins = changes.filter((change) => change.side === "harness" && this.options.timing.kernelEntries.has(change.entryId) && !isContextBundleListChange(change)).map((change) => change.entryId);
     const hostPlugins = changes.filter((change) => change.side === "host").map((change) => change.entryId);
 
     // 4 the review the user is shown

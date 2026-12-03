@@ -30,6 +30,8 @@ it("submits a pure context bundle, builds raw data, applies at idle and merges; 
   await write(record.worktree, "bundles/texts/context/skills/check/data.bin", asset);
   const submitted = await t.edits.submit("texts", "追加检查提示", {});
   expect(submitted).toMatchObject({ application: "applied", effective: "idle" });
+  // Only the Host-owned bundle list of `context-files` changed: no kernel code, so the review names no kernel plugin, but the timing stays idle.
+  expect(t.approvals.at(-1)).toMatchObject({ effective: "idle", kernelPlugins: [], hostPlugins: [] });
   const state = await readApprovedState(t.dataRoot);
   expect(state.pending).toBeUndefined(); expect(state.approved?.bundles.texts).toBeTruthy();
   const artifact = await loadArtifact(join(t.dataRoot, "artifacts"), state.approved!.bundles.texts!);

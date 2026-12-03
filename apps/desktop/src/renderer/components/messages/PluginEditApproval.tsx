@@ -2,7 +2,7 @@
  * 插件修改审批（`plugin_edit_submit`）：对话里的一张一行卡，只有「批准」和「拒绝」。
  *
  * 这一行是「修改插件 修改名 · 做什么 · +N -M」，行尾可选一条关键事实（Host 插件、Host 能力、内核插件、替换或停用内置、生效时机）；
- * 「查看改动」展开目的、事实行、改动摘要、文件清单（点一行看 diff）和"没有隔离"的固定提示。拒绝理由点「拒绝」才展开。
+ * 「查看改动」展开目的、事实行、改动摘要、文件清单（点一行看 diff）和"没有隔离"的固定提示（有插件代码文件才显示）。拒绝理由点「拒绝」才展开。
  * 审批结束后卡片收成一行：目的、结果和生效时机；还在等（空闲后生效、等待重启）时带「立即重启」。
  * 最终结果（已生效、未生效 · 加载失败）来自会话里 `kind: "plugin-edit"` 的结果通知，未生效时可以展开看错误。
  * 规则见 docs/design-docs/frontend/front-中间消息区规范.md「插件修改审批卡」。
@@ -21,7 +21,7 @@ import { UnifiedDiffLines } from "./FileDiffBlock";
 import { ContextChangeEntries } from "../context-changes/ContextChangeEntries";
 import { filesBesidesContext, signedChars, totalResidentDelta } from "../context-changes/context-change-model";
 import { TOOL_LOG_LINE_CLASS, TOOL_LOG_LINE_ERROR_CLASS } from "./toolLogStyles";
-import { FILE_STATUS_TEXT, PLUGIN_EDIT_FIXED_WARNING, baselineText, countDiff, describeResult, headlineText, keyFactText, parsePluginEditResult, sharedBundlePrefix, timingText, totalDiff, type PluginEditResultView } from "./plugin-edit-model";
+import { FILE_STATUS_TEXT, PLUGIN_EDIT_FIXED_WARNING, baselineText, countDiff, describeResult, hasPluginCode, headlineText, keyFactText, parsePluginEditResult, sharedBundlePrefix, timingText, totalDiff, type PluginEditResultView } from "./plugin-edit-model";
 
 type ToolBlock = Extract<MessageBlock, { kind: "tool" }>;
 
@@ -118,10 +118,12 @@ function ReviewDetails({ review, requestId }: { review: PluginEditReview; reques
         </div>
         {files.map((file) => <FileRow key={file.path} file={file} prefix={prefix} id={`${requestId}-${file.path}`} />)}
       </div> : null}
-      <p className="flex items-start gap-1.5 px-1 text-act-xs text-text-faint">
-        <TriangleExclamationPoint size={13} aria-hidden="true" className="mt-px flex-none text-on-warning" />
-        <span>{PLUGIN_EDIT_FIXED_WARNING}</span>
-      </p>
+      {hasPluginCode(review.files) ? (
+        <p className="flex items-start gap-1.5 px-1 text-act-xs text-text-faint">
+          <TriangleExclamationPoint size={13} aria-hidden="true" className="mt-px flex-none text-on-warning" />
+          <span>{PLUGIN_EDIT_FIXED_WARNING}</span>
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -131,7 +133,7 @@ function ReviewLine({ review }: { review: PluginEditReview }) {
   const total = totalDiff(review.files);
   const headline = headlineText(review);
   return <>
-    <span className="flex-none font-semibold text-text-main">{review.edit}</span>
+    <span className="flex-none whitespace-nowrap font-semibold text-text-main">{review.edit}</span>
     <span className="flex-none text-text-subtle">·</span>
     <span className="w-0 min-w-12 grow truncate text-text-muted" title={headline}>{headline}</span>
     <span className="flex-none text-text-subtle">·</span>

@@ -257,6 +257,14 @@ function entryTools(entry: CompositionEntry, composition: ResolvedComposition, c
   return manifest.contributions.tools ?? [];
 }
 
+/** The kernel plugin that loads context text bundles; the Host writes its `bundles` config whenever a bundle carries `context/` files. */
+export const CONTEXT_FILES_ENTRY = "context-files";
+
+/** Whether a change to this entry is only the Host-owned bundle list (no code of the kernel plugin changed). */
+export function isContextBundleListChange(change: { entryId: string; change: string }): boolean {
+  return change.entryId === CONTEXT_FILES_ENTRY && change.change === "config";
+}
+
 export type ChangedEntry = { entryId: string; side: "harness" | "host"; change: "added" | "removed" | "artifact" | "config" };
 
 /** Entries that differ between two Harness compositions: added, removed (or disabled), new artifact, new config. */
@@ -329,7 +337,7 @@ export function touchedParts(changedPaths: readonly string[], profiles?: { befor
 export function settleArtifactChanges(changes: readonly ChangedEntry[], custom: readonly CustomEntry[], touched: TouchedParts, contextBundles: ReadonlySet<string> = new Set()): ChangedEntry[] {
   if (touched.profile) return [...changes];
   return changes.filter((change) => {
-    if (change.entryId === "context-files" && change.change === "config") return [...(touched.contextBundles ?? touched.bundles)].some(name => contextBundles.has(name));
+    if (isContextBundleListChange(change)) return [...(touched.contextBundles ?? touched.bundles)].some(name => contextBundles.has(name));
     if (change.change !== "artifact") return true;
     const owners = custom.filter((item) => item.entryId === change.entryId && item.side === change.side);
     return owners.length === 0 || owners.some((item) => touched.bundles.has(item.bundle));
