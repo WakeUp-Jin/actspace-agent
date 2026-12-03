@@ -32,6 +32,7 @@
 | [`context-background-tasks`](context-background-tasks.md) | 后台任务状态 | 把正在运行的后台命令和子智能体告诉 Agent | `context.source.background-tasks` | 空闲后生效 |
 | [`context-disclosure`](context-disclosure.md) | 上下文披露 | 按需把工作区路径和文件摘要告诉 Agent | `context.disclosure` | 空闲后生效 |
 | [`compaction-runtime`](compaction-runtime.md) | 上下文压缩 | 上下文快满时压缩较早的历史 | `compaction.runtime`、`compaction.surface` | 空闲后生效 |
+| [`space-tools`](space-tools.md) | Space 工具 | Space 里 Agent 用的消息、看板和订阅工具 | `tools.space` | 空闲后生效 |
 | [`agent-factory`](agent-factory.md) | Agent 循环 | 每一轮调用模型和工具的主循环 | `actspace.agent.factory`、`agent.run-factory`、`actspace.host-readable-files` | 空闲后生效 |
 
 ## 工具
@@ -71,6 +72,9 @@
 | [`todo-projection`](todo-projection.md) | 待办视图 | 把 Agent 的待办整理给界面显示 |  | 重启应用后生效 |
 | [`core-agent`](core-agent.md) | Agent 注册表 | 管理 Agent 与子 Agent 的身份 | `core.agent`、`agent.registry` | 重启应用后生效 |
 | [`context-texts`](context-texts.md) | 文本登记表 | 管理发给模型的文本条目 | `context.texts` | 重启应用后生效 |
+| [`roster`](roster.md) | Agent 名册 | 管理 Agent 的名字、头像、模型和归属，所有 Space 共用 | `space.roster` | 重启应用后生效 |
+| [`space-board`](space-board.md) | Space 看板 | 每个 Space 的任务和通知看板 | `space.board` | 重启应用后生效 |
+| [`space`](space.md) | Space | 多个 Agent 协作的空间：成员、消息投递、归档和删除 | `space.service` | 重启应用后生效 |
 | [`agent-runtime`](agent-runtime.md) | Agent 运行时 | 为每个会话挂载 Harness 并运行 | `agent.runtime`、`agent.service`、`harness.control` | 重启应用后生效 |
 | [`hand-service`](hand-service.md) | 手服务 | 把这台服务器的工具交给连上来的桌面端调用，不经过模型 | `hand.service` | 重启应用后生效 |
 | [`headless-runner`](headless-runner.md) | 命令行运行 | 在命令行和脚本里运行 Agent | `headless.runner` | 重启应用后生效 |
@@ -83,3 +87,9 @@
 | [`harness-evaluation`](harness-evaluation.md) | Harness 评估 | 用 Harbor 对比当前版本和候选版本 | `harness.evaluation` | 重启应用后生效 |
 | [`harness-engineer`](harness-engineer.md) | Harness 自进化 | 调度 Harness 工程师，提供自进化页用的服务 | `harness.evolution`、`harness.input-sources` | 重启应用后生效 |
 | [`harness-engineer-prompt`](harness-engineer-prompt.md) | 工程师提示词 | 只给 Harness 工程师的会话加系统提示词 | `harness-engineer-prompt` | 重启应用后生效 |
+| [`subscription`](subscription.md) | 外部订阅 | 把飞书、邮件等外部来源的事件按订阅投进 Space，并管理来源账号 | `im.subscription` | 重启应用后生效 |
+| [`im-feishu`](im-feishu.md) | 飞书来源 | 接收飞书群消息和机器人消息，订阅用 | `im.feishu` | 重启应用后生效 |
+| [`im-schedule`](im-schedule.md) | 定时来源 | 按时间点或 cron 表达式产生事件，订阅用 | `im.schedule` | 重启应用后生效 |
+| [`im-github`](im-github.md) | GitHub 来源 | 接收 GitHub 仓库的 issue、PR 等事件，订阅用 | `im.github` | 重启应用后生效 |
+| [`im-email`](im-email.md) | 邮件来源 | 通过 IMAP 收邮件、SMTP 回信，订阅用 | `im.email` | 重启应用后生效 |
+| [`im-webhook`](im-webhook.md) | Webhook 来源 | 接收任意系统发来的 HTTP 回调，订阅用 | `im.webhook` | 重启应用后生效 |

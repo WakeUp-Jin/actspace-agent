@@ -131,7 +131,7 @@ export function registerFixedRendererIpc(options: FixedRendererIpcOptions): Fixe
   ipc.handle(contract.sessions.getPage, (input) => options.registry.readSessionProjection(input));
   ipc.handle(contract.sessions.list, async (input = {}) => {
     const items = await options.registry.listSessions();
-    const selected = items.filter((item) => item.metadata.archived === (input.archived === true) && !isDelegatedSession(item.lineage) && !item.harnessEngineer);
+    const selected = items.filter((item) => item.metadata.archived === (input.archived === true) && !isDelegatedSession(item.lineage) && !item.harnessEngineer && !item.space);
     return Promise.all(selected.map((item) => toSessionListItem(item, options.registry)));
   });
   ipc.handle(contract.sessions.get, async (input) => {
@@ -753,6 +753,8 @@ function rememberFinished<T>(cache: Map<string, T>, childSessionId: string, valu
 async function toSessionListItem(item: RuntimeSessionListItem, registry: DesktopRuntimeRegistry): Promise<SessionListItem> {
   const agentRunCount = item.completedTurnCount ?? 0;
   return {
+    ...(item.ownerAgentId ? { ownerAgentId: item.ownerAgentId } : {}),
+    ...(item.space ? { space: item.space } : {}),
     id: item.sessionId,
     title: item.metadata.title ?? "New chat",
     updatedAt: item.updatedAt,

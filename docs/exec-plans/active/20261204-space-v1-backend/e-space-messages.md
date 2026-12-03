@@ -15,7 +15,7 @@
    - 服务方法覆盖接口清单第 2 节 spaces 组（IPC 在前端计划接）。
 2. **消息投递**（V1-04 第 3、6 节）：`deliver({spaceId, from, to: agentId[], kind, body})`：
    - 给每个收信人会话的信箱 `MainAgentInbox.enqueue({source: "agent_message", senderId, …})`，正文包成 `<agent_message from="…" role="…">`；然后 `wakeSession(sessionId, { resumePaused: true })`（C 提供）。
-   - 叫醒前的 `prepare`：按会话的 `ownerAgentId` 从名册取模型并配置（C 的端口在这里接上）。
+   - 叫醒前的 `prepare`：按会话的 `ownerAgentId` 从名册取模型并配置（C 的接口是 `wakeSession(sessionId, { resumePaused, prepare })`，`prepare` 每次调用时传入；重启扫描用 `wakePendingSessions(sessionIds)`）。
    - `messages.jsonl`（A1 的追加存储）记一行索引：谁发给谁、时间、开头几十个字、种类；不存正文。
    - 订阅模块的外部事件经 `deliver` 交给协调 Agent（README 共同契约第 6 条）；把 G 的假实现换成真的。
    - Space 已归档时拒绝投递，错误写明。
@@ -34,6 +34,7 @@
 - `packages/space/space/**`、`packages/space/tool-space/**`（除 `texts.ts` 的最终文字外）。
 - `packages/im/subscription/**` 里只把假的 `deliver` 换成真的接线（改动写进报告）。
 - `packages/core/agent-service/**` 只在加运行结束的通知点时改，改动写进报告。
+- Space 服务拿到 `AgentService`（`wakeSession`、`wakePendingSessions`）和会话控制器（`createMainSession` 的 `ownership`、`listSessionsBySpace`）的接线：A1 说明 space 服务不能注入 `agent.runtime`（会成环），在调用处 `getService` 取；如需在 `packages/core/runtime/src/harness/agent-runtime-plugin.ts` 暴露方法，只加暴露的那几行，改动写进报告（D2 同批也改这个文件，改之前重新读、只做小块修改）。
 
 不能改：D2 的全部文件（同批）。
 

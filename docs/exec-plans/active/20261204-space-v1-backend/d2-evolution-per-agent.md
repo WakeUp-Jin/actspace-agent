@@ -13,11 +13,12 @@
 5. **Harness 控制和修改流程的接口带 Agent**（第 9、10、12、14 条）：`PluginEditsHarness` 的方法加 agentId；`plugin-edits-host.ts` 的评估基线按 Agent；`#prepare`、`#touchedSinceApproved`、审阅的基线换成这个 Agent 的已批准提交；`harness_inspect` 的查询按调用方的 Agent。修改流程的全局锁保持。
 6. **共享包检查**（r7 第 5 节）：提交检查里，被改动的已有 `bundles/<包>/` 如果还被别的 Agent 的 `harness.yml` 启用，就拒绝，错误写明「复制成新包、改成用新包」。新写「复制整个包并改名、把本 Agent 的启用改成新包」。合并时在锁内再查一次。
 7. **普通会话长出 Agent**（A26、Q3、r7 难点 5）：底座会话里的修改预留一个 Agent id；批准时才创建局部 Worker Agent（经 D1 的名册，scope 是这条会话），并写 `session/agent-set` 把会话归给它；拒绝或放弃就清掉预留。第一次换 harness 只能下一轮生效，不走 `applyInPlace`。
-8. **Harness 工程师按 Agent**（第 15 条、Q3）：每次运行按 Agent 逐个处理，状态按 Agent 存；会话输入源按 `ownerAgentId` 过滤；普通会话的历史照样用，得出的改进走第 7 条（批准时给新 Agent 起名，直接进名册：调 D1 的 create 建全局 Agent）。评估目录按 `agents/<agentId>/` 分（第 18 条）。
+8. **Harness 工程师按 Agent**（第 15 条、Q3）：每次运行按 Agent 逐个处理，状态按 Agent 存；会话输入源按 `ownerAgentId` 过滤；普通会话的历史照样用，得出的改进走第 7 条（批准时给新 Agent 起名，直接进名册：调 D1 的 create 建全局 Agent）。评估目录按 `agents/<agentId>/` 分（第 18 条）。按 S 的建议：`harness-engineer/src/sources.ts` 不一刀切排除 Space 会话，按 `ownerAgentId` 读目标 Agent 的全部记录，只排除工程师自己的会话；`harness-evaluation/src/replay-session.ts` 的通用回放 V1 先排除 Space 会话（Worker 依赖派活和协调上下文），在 V1-02 记下以后再开专用回放入口。
 9. **自进化页的后端数据带 Agent**（第 16、17 条）：`util/shared/src/harness-evolution.ts` 的类型加 agentId，列表和历史能按 Agent 筛，批准时能带新 Agent 的名字。审批卡的 review 里写明改的是哪个 Agent。只改共享类型和主进程服务层，界面在前端计划做。
 10. **升级迁移**（Q1、第 19 条）：启动时如果根 `harness.yml` 和已批准状态里有用户的自进化成果，就搬成一个全局 Worker Agent「我的 Agent」：建 `agent.json`、`agents/<id>/harness.yml`、拆出它的批准状态；底座回到官方的样子。只做一次，留标记；中途失败下次重来，不留半成品。
 11. **设置页「自写插件包」开关**（第 13 条）：开关改成作用于「我的 Agent」；「停用所有自定义插件」保持全局。
-12. **同步设计文档**：V1-02 第 9 节按实际改动更新。
+12. **批 1 留下的两件**：`agent-runtime-plugin.ts` 里重启后的通知改成 `await service.wakePendingSessions(ids)`（C 提供，带 Agent 模型的 `prepare` 由 E 的接线给，没有就不传）；统计 `observeMount` 在同一个 `harnessId@revision` 卸载后再装回时不重复写清单行。
+13. **同步设计文档**：V1-02 第 9 节按实际改动更新。
 
 ## 能改的文件
 

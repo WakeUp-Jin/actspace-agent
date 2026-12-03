@@ -38,7 +38,9 @@ export function createReadModelSchema(db: DatabaseSync): void {
       agent_mode TEXT,
       agent_mode_revision INTEGER,
       has_pending_tasks INTEGER,
-      side_chat_parent_id TEXT
+      side_chat_parent_id TEXT,
+      owner_agent_id TEXT,
+      space_id TEXT
     ) STRICT;
     CREATE TABLE IF NOT EXISTS catalog_pending_tasks(session_id TEXT NOT NULL,task_id TEXT NOT NULL,run_id TEXT,state TEXT NOT NULL,PRIMARY KEY(session_id,task_id),FOREIGN KEY(session_id) REFERENCES session_catalog(session_id) ON DELETE CASCADE) STRICT;
     CREATE TABLE IF NOT EXISTS usage_activity (

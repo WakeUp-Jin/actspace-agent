@@ -283,9 +283,9 @@ export class HostRpc {
     return this.options.hand;
   }
   /** 手会话是服务器内部的，不出现在会话列表里。 */
-  #visible<T extends { readonly sessionId: string }>(items: readonly T[]): readonly T[] {
+  #visible<T extends { readonly sessionId: string; readonly space?: unknown }>(items: readonly T[]): readonly T[] {
     const hand = this.options.hand;
-    return hand ? items.filter(item => !hand.isHandSession(item.sessionId)) : items;
+    return items.filter(item => !item.space && !hand?.isHandSession(item.sessionId));
   }
   async #panel(sessionId: string, panel: SessionPanelName): Promise<SessionPanelResult> {
     const app = this.options.application;

@@ -37,7 +37,7 @@ export const agentRuntimeManifest = defineBuiltinPluginManifest({
   entry: { entryId: "agent-runtime", behavior: "./harness/agent-runtime-plugin.js" },
   host: { required: [], optional: [] },
   frontend: null,
-  injects: ["actspace.host.llm", "actspace.host.prompt", "actspace.host.agent", "actspace.host.subagents", "actspace.host.background-tasks", "actspace.host.sandbox", "actspace.host.models", "actspace.host.session", "agent.registry", "context.texts", "session.runtime", "stats.read-model", "llm.auxiliary-requests", "session.checkpoint", "session.journal", "session.projection", "actspace.host.tools.web-tools", "actspace.host.tools.image-generation", "actspace.host.tools.image-inspection"],
+  injects: ["actspace.host.llm", "actspace.host.prompt", "actspace.host.agent", "actspace.host.subagents", "actspace.host.background-tasks", "actspace.host.sandbox", "actspace.host.models", "actspace.host.session", "agent.registry", "context.texts", "session.runtime", "space.roster", "space.service", "space.board", "stats.read-model", "llm.auxiliary-requests", "session.checkpoint", "session.journal", "session.projection", "actspace.host.tools.web-tools", "actspace.host.tools.image-generation", "actspace.host.tools.image-inspection"],
   contributions: { services: ["agent.runtime", "agent.service", "harness.control"], tools: [], prompts: [], events: [] },
 });
 

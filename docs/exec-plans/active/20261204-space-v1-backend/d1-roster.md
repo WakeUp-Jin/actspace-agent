@@ -12,7 +12,7 @@
 4. **Agent 读自己的记录**（V1-02 第 7 节）：
    - 给模型的清单：属于这个 Agent 的最近 20 条会话（标题、时间、在哪个 Space），用 S 提供的按 Agent 列会话的查询。放进 `tool-space` 还是 `session-transcript`，以 V1-02 第 7 节为准；本包实现查询函数，挂到 `session-transcript` 的读取工具上。
    - 读权限：Agent 能读它名下的全部会话；底座会话照旧。`session-transcript` 的读取工具加「按 `ownerAgentId` 放开」的判断。
-   - S 报告里列的「排除 `harnessEngineer` 的地方」中属于 `session-transcript` 的，按 S 的建议处理 Space 会话。
+   - S 报告里列的「排除 `harnessEngineer` 的地方」中属于 `session-transcript` 的，按 S 的建议处理 Space 会话：`history.ts`、`plugin.ts` 不在底层排除 Space 会话，保留生成能力，由调用方先按 Agent 或 Space 过滤；清单带归属、Space 和角色。S 提供的查询：`listSessionsByAgent(agentId, { after?, limit? })`、`listSessionsBySpace(spaceId, …)`（在 `AgentApplication` 上），读归属用 snapshot 的 `ownerAgentId`。
 5. **删除 Agent 时**：它名下的会话不删，归属保持（界面显示「已删除的 Agent」）；在报告里说明这样处理。
 
 写法照现有代码：JSON 文件存取照 `approved-state.ts` 的原子写；服务插件照后台任务（r8 第 2 节）。

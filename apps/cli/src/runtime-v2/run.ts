@@ -125,6 +125,7 @@ async function readPinnedHarness(path: string, dataRoot: string): Promise<Pinned
   return { description: description as unknown as PinnedHarness["description"], ...(typeof executionDigest === "string" ? { executionDigest } : {}) };
 }
 function mountedHarness(profile: Parameters<typeof profileService>[0]): RuntimeCliArtifactResult["harness"] {
+  // CLI runs only create base Sessions (no owner Agent), so the base Harness `main` is the one that ran.
   const current = profileService(profile, "harness.control")?.inspect("main").current;
   return current ? { harnessId: current.harnessId, revision: current.revision, executionDigest: current.executionDigest } : undefined;
 }

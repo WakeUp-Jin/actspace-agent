@@ -50,7 +50,7 @@
 
 ```sh
 hc run --bg --name space-<包> --cwd <本 worktree> /bin/sh tmp/codex.sh -c model_reasoning_effort=<high|xhigh> \
-  "先读 AGENTS.md 和 docs/exec-plans/active/20261204-space-v1-backend/README.md「共同规则」，再读你的包文件并照做。报告写到 tmp/reports/space-<包>.md，做完或卡住时用 hc send t6 告诉主会话。"
+  "先读 AGENTS.md 和 docs/exec-plans/active/20261204-space-v1-backend/README.md「共同规则」，再读你的包文件并照做。报告写到 tmp/reports/space-<包>.md，做完或卡住时把要点写进 tmp/reports/space-<包>-notes.md（主会话是后台任务，没有 herdr 窗格，会去读）。"
 ```
 
 `tmp/codex.sh` 用绝对路径的 nvm codex，带 `--disable hooks` 和代理（V3 的教训：hc 起的进程不继承当前 PATH）。主会话用 `hc wait`、`hc read` 看进度；返工用 `hc send` 发回同一个会话。
@@ -159,4 +159,23 @@ A1 落成代码，其余包照用。不够用时报告主会话，不在自己�
 ## 决策记录
 
 - 2026-12-04：界面接口（IPC）和实时事件推给界面放进前端计划，等 demo 定稿。后端服务方法照接口清单准备。
+- 2026-12-04 批 1：
+  - 主会话是后台任务，没有 herdr 窗格，执行者把通知写进 `tmp/reports/space-<包>-notes.md`，不用 `hc send`。
+  - S 实际要改的文件比包文件多（共享类型、`runtime/src/projection`、`agent-service/src/application.ts`、`rewind-cut.ts`、桌面 `runtime-v2/fixed-renderer-ipc.ts` 等），主会话批准扩围。
+  - 叫醒的准备不走单独端口：`wakeSession(id, { resumePaused, prepare })` 每次调用时传入 `prepare`；重启扫描是 `wakePendingSessions(ids)`。
+  - 新建会话：`createMainSession` 加第六个可选参数 `ownership: { agentId?, space? }`；改归属用 `updateSessionOwner`；按 Agent 或 Space 查会话用 `listSessionsByAgent` / `listSessionsBySpace`。
+  - Space 角色存在统计库的 `index_state`，不加第三列，数据库不升版本。
+  - A1 的类型和接口：
+    - shared 里只放服务 id，`serviceKey` 由提供服务的包自己建。
+    - `SourceHost` 加 `configuration()` / `onConfigurationChange()`。
+    - 追加存储是新库包 `@actspace/append-store`，租约改成可选注入。
+    - roster、space-board、space 三个服务进了 `DEFAULT_HARNESS_SHARED_SERVICES`，所以它们不能注入 `agent.runtime`（会成环），E、F 用到运行时就在调用处 `getService`。
+  - A2：
+    - Agent 的 harness 在第一次 `acquire` 时自动装载；装载失败下次重试。
+    - 底座起不来只挡 `main`。
+    - 非 main 不写全局批准状态，留给 D2。
+  - 留给后面批次：
+    - `agent-runtime-plugin.ts` 的重启通知还在用同步 `wake`，交 D2 改成 `wakePendingSessions`。
+    - Space 拿到 AgentService 的接线交 E。
+    - 同一 revision 卸载后再装回会重复写插件清单统计行，交 D2 去重。
 - 2026-12-04：调查后补进设计的两项（写进 V1-02）：文本登记表按 Agent 分开（r3）；Host 侧条目按「搬进 harness / 全局资源加适配层 / 全局契约按 Agent 路由」三种做法解耦，`hostPatch` 只留给追加事件编解码（r4 第 F 节）。

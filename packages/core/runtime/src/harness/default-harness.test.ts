@@ -54,6 +54,8 @@ it("executes the default Loop from its fixed closure with Harness-owned policies
     "context.texts": new ContextTextRegistry(),
     "actspace.host.sandbox": createNodeSandboxHostPort(),
     "agent.registry": agentRegistry,
+    // The Space services live on the Host and are handed into the Harness; the space tools only need them to exist.
+    "space.roster": {}, "space.service": {}, "space.board": {},
     ...Object.fromEntries(["web-tools", "image-generation", "image-inspection"].map(id => [`actspace.host.tools.${id}`, { createPorts: () => ({}) }])),
     "actspace.host.tools.deep-search": {
       available: () => deepSearchAvailable,

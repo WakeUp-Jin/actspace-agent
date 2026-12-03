@@ -64,6 +64,7 @@ it("a plugin changed in place mid-turn adds and removes its tool from the next s
     "context.texts": new ContextTextRegistry(),
     "actspace.host.sandbox": createNodeSandboxHostPort(),
     "agent.registry": new AgentRegistry(),
+    "space.roster": {}, "space.service": {}, "space.board": {},
     ...Object.fromEntries(["web-tools", "image-generation", "image-inspection"].map(id => [`actspace.host.tools.${id}`, { createPorts: () => ({}) }])),
     "session.runtime": sessions,
     "llm.auxiliary-requests": createAuxiliaryRequestRecorder(sessions), "session.journal": { registry }, "session.projection": {},

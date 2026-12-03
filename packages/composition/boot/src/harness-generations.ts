@@ -147,6 +147,21 @@ export class HarnessGenerations {
     throw new Error("Parent scope has no live Harness lease");
   }
 
+  /**
+   * Takes the current generation of `harnessId` out of service and disposes it, so a later `prepare` +
+   * `restore` can mount it again. Only a generation nobody holds can retire: with a live lease this
+   * returns `false` and changes nothing. `false` also when `harnessId` has no current generation.
+   */
+  async retire(harnessId: string): Promise<boolean> {
+    this.#assertOpen(harnessId);
+    const current = this.#current.get(harnessId);
+    if (!current || current.record.users > 0) return false;
+    this.#current.delete(harnessId);
+    current.record.state = "retired";
+    await this.#collect(current.record);
+    return true;
+  }
+
   discard(candidate: HarnessCandidate): Promise<void> {
     const record = this.#owned(candidate);
     if (record.state === "current") throw new HarnessError("INVALID_CANDIDATE", candidate.harnessId, "Cannot discard a current composition");

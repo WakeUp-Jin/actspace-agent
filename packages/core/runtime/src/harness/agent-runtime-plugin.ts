@@ -179,6 +179,7 @@ export class AgentRuntimeService {
       ...(launch ? { launch } : {}),
     });
     await this.harnesses.initialize();
+    // Fixed-Harness mode, the CLI and the sandbox report are Host-level and follow the base (`main`) on purpose: they ask about the Host, not about one Agent's Harness.
     if (pinned) assertPinned(this.harnesses.inspect("main"), pinned);
     void this.reportSandboxStatus(host);
     provideService(ctx, HARNESS_CONTROL_SERVICE, this.harnesses);
@@ -212,7 +213,10 @@ export class AgentRuntimeService {
     }
     await clearRestartNotices(target.dataRoot, done);
   }
-  /** Probing runs the backends, so it stays off the startup path; a blocked Harness is already reported. */
+  /**
+   * Probing runs the backends, so it stays off the startup path; a blocked Harness is already reported.
+   * The sandbox status is a Host-level fact (the same backends serve every Harness), so it is read through the base `main`.
+   */
   private async reportSandboxStatus(host: AgentRuntimeHostPort): Promise<void> {
     if (!host.onSandboxStatus) return;
     let lease;

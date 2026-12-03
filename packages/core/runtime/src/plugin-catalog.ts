@@ -54,6 +54,16 @@ import { manifest as todoToolsManifest, projectionManifest as todoProjectionMani
 import { manifest as webManifest } from "@actspace/tool-web/manifest";
 import { manifest as contextTextsManifest } from "@actspace/context-texts/manifest";
 import { manifest as contextFilesManifest } from "@actspace/context-files/manifest";
+import { manifest as rosterManifest } from "@actspace/roster/manifest";
+import { manifest as spaceBoardManifest } from "@actspace/space-board/manifest";
+import { manifest as spaceManifest } from "@actspace/space/manifest";
+import { manifest as spaceToolsManifest } from "@actspace/tool-space/manifest";
+import { manifest as subscriptionManifest } from "@actspace/subscription/manifest";
+import { manifest as imFeishuManifest } from "@actspace/im-feishu/manifest";
+import { manifest as imScheduleManifest } from "@actspace/im-schedule/manifest";
+import { manifest as imGithubManifest } from "@actspace/im-github/manifest";
+import { manifest as imEmailManifest } from "@actspace/im-email/manifest";
+import { manifest as imWebhookManifest } from "@actspace/im-webhook/manifest";
 import { agentFactoryManifest, agentRuntimeManifest, runtimeManifest, sessionRuntimeManifest } from "./manifests.js";
 
 /** Where a plugin is loaded: the Host's Cordis loader (`cordis.yml`), a session's Harness, or both. */
@@ -107,6 +117,9 @@ export const PLUGIN_CATALOG: readonly PluginCatalogEntry[] = Object.freeze([
   { id: "todo-projection", manifest: todoProjectionManifest, module: "@actspace/tool-todo/projection", loaders: host, directory: "todo" },
   { id: "core-agent", manifest: coreAgentManifest, module: "@actspace/agent/plugin", loaders: host, directory: "core" },
   { id: "context-texts", manifest: contextTextsManifest, module: "@actspace/context-texts/plugin", loaders: host, directory: "context" },
+  { id: "roster", manifest: rosterManifest, module: "@actspace/roster/plugin", loaders: host, directory: "space" },
+  { id: "space-board", manifest: spaceBoardManifest, module: "@actspace/space-board/plugin", loaders: host, directory: "space" },
+  { id: "space", manifest: spaceManifest, module: "@actspace/space/plugin", loaders: host, directory: "space" },
   { id: "agent-runtime", manifest: agentRuntimeManifest, module: "@actspace/runtime/agent-runtime", loaders: host, directory: "core" },
   { id: "hand-service", manifest: handServiceManifest, module: "@actspace/hand-service/plugin", loaders: host, directory: "hand" },
   { id: "headless-runner", manifest: headlessManifest, module: "@actspace/headless/plugin", loaders: host, directory: "host" },
@@ -119,6 +132,12 @@ export const PLUGIN_CATALOG: readonly PluginCatalogEntry[] = Object.freeze([
   { id: "harness-evaluation", manifest: harnessEvaluationManifest, module: "@actspace/harness-evaluation/plugin", loaders: host, directory: "harness-evolution" },
   { id: "harness-engineer", manifest: harnessEngineerManifest, module: "@actspace/harness-engineer/plugin", loaders: host, directory: "harness-evolution" },
   { id: "harness-engineer-prompt", manifest: harnessEngineerPromptManifest, module: "@actspace/harness-engineer/prompt-plugin", loaders: host, directory: "harness-evolution" },
+  { id: "subscription", manifest: subscriptionManifest, module: "@actspace/subscription/plugin", loaders: host, directory: "im" },
+  { id: "im-feishu", manifest: imFeishuManifest, module: "@actspace/im-feishu/plugin", loaders: host, directory: "im" },
+  { id: "im-schedule", manifest: imScheduleManifest, module: "@actspace/im-schedule/plugin", loaders: host, directory: "im" },
+  { id: "im-github", manifest: imGithubManifest, module: "@actspace/im-github/plugin", loaders: host, directory: "im" },
+  { id: "im-email", manifest: imEmailManifest, module: "@actspace/im-email/plugin", loaders: host, directory: "im" },
+  { id: "im-webhook", manifest: imWebhookManifest, module: "@actspace/im-webhook/plugin", loaders: host, directory: "im" },
 
   { id: "auto-review", manifest: autoReviewManifest, module: "@actspace/auto-review/plugin", loaders: harness, directory: "approval" },
   { id: "tools-approval", manifest: approvalManifest, module: "@actspace/approval/plugin", loaders: harness, directory: "approval" },
@@ -157,6 +176,7 @@ export const PLUGIN_CATALOG: readonly PluginCatalogEntry[] = Object.freeze([
   { id: "subagent-claude-code", manifest: subagentClaudeCodeManifest, module: "@actspace/subagent-claude-code/plugin", loaders: harness, directory: "subagent" },
   { id: "stats-query", manifest: statsQueryManifest, module: "@actspace/stats-read-model/tools", loaders: harness, directory: "stats", handExcluded: true },
   { id: "plugin-manager", manifest: pluginManagerManifest, module: "@actspace/plugin-manager/plugin", loaders: harness, directory: "harness-evolution", handExcluded: true },
+  { id: "space-tools", manifest: spaceToolsManifest, module: "@actspace/tool-space/plugin", loaders: harness, directory: "space", handExcluded: true },
   { id: "agent-factory", manifest: agentFactoryManifest, module: "@actspace/runtime/agent-factory", loaders: harness, directory: "core" },
 ]);
 

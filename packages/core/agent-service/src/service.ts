@@ -36,6 +36,12 @@ export interface AgentServicePorts {
   providerOwnedEvents?(sessionId: string): Promise<readonly SessionEventEnvelopeV1[] | undefined>;
 }
 
+export interface WakeSessionOptions {
+  readonly resumePaused?: boolean;
+  /** Configure the owning Agent's model after open/recovery and before scheduling its wake Run. */
+  readonly prepare?: (session: SessionHandle) => void | Promise<void>;
+}
+
 /** Host-scoped application owner. Opening a Session never creates a Loop or lease. */
 export class AgentService {
   readonly #sessions = new Map<string, Promise<SessionRunManager>>();
@@ -44,6 +50,8 @@ export class AgentService {
   readonly #settled = new Map<string, SessionRunManager>();
   /** Sessions a rewind holds: tasks may be accepted or cancelled, but no Run starts. */
   readonly #held = new Set<string>();
+  /** Short-lived wake preparation owns the handle until scheduling finishes; unread Inbox items do not. */
+  readonly #preparingWakes = new Map<string, number>();
   #closed = false;
   #draining = false;
   #closing: Promise<void> | undefined;
@@ -98,6 +106,34 @@ export class AgentService {
     if (!manager || this.#closed || this.#draining) return;
     void manager.then(value => value.wake(), () => undefined);
   }
+  /** Open a cold Session through normal recovery, prepare its model, then accept a wake task. */
+  async wakeSession(sessionId: string, options: WakeSessionOptions = {}): Promise<void> {
+    if (this.#closed) throw new Error("Agent service is closed");
+    if (this.#draining) throw new Error("HOST_DRAINING");
+    this.#preparingWakes.set(sessionId, (this.#preparingWakes.get(sessionId) ?? 0) + 1);
+    try {
+      const manager = await this.#manager(sessionId);
+      await options.prepare?.(manager.ledger.session);
+      if (this.#closed) throw new Error("Agent service is closed");
+      if (this.#draining) throw new Error("HOST_DRAINING");
+      await manager.wake(options);
+    } finally {
+      const remaining = this.#preparingWakes.get(sessionId)! - 1;
+      if (remaining) this.#preparingWakes.set(sessionId, remaining);
+      else this.#preparingWakes.delete(sessionId);
+    }
+  }
+  /** One startup scan over caller-selected Sessions; a failed member does not block the others. */
+  async wakePendingSessions(sessionIds: Iterable<string>, options: WakeSessionOptions = {}): Promise<void> {
+    const failures: unknown[] = [];
+    for (const sessionId of sessionIds) {
+      try {
+        const manager = await this.#manager(sessionId);
+        if (this.ports.hasPendingNotifications?.(manager.ledger.session)) await this.wakeSession(sessionId, { resumePaused: true, ...options });
+      } catch (cause) { failures.push(new Error(`Could not wake Session ${sessionId}`, { cause })); }
+    }
+    if (failures.length) throw new AggregateError(failures, "Session wake scan failed");
+  }
   /**
    * Hold a Session while it rewinds (agent-edit-resend-rewind.md §3.2): no Run, operation or wake starts
    * until the returned release runs, which then starts whatever is queued. A second hold is `SESSION_BUSY`.
@@ -112,7 +148,7 @@ export class AgentService {
       released = true;
       this.#held.delete(sessionId);
       const manager = this.#settled.get(sessionId);
-      if (manager && !this.#closed) { manager.wake(); manager.kick(); }
+      if (manager && !this.#closed) { void manager.wake(); manager.kick(); }
     };
   }
   isHeld(sessionId: string): boolean { return this.#held.has(sessionId); }
@@ -155,7 +191,7 @@ export class AgentService {
   async waitForIdle(sessionId: string): Promise<void> { await (await this.#manager(sessionId)).waitForIdle(); }
   /** True when this service holds nothing a release would lose: no manager, or an idle settled one. */
   canRelease(sessionId: string): boolean {
-    if (this.#closed || this.#externalLedgers.has(sessionId)) return false;
+    if (this.#closed || this.#externalLedgers.has(sessionId) || this.#preparingWakes.has(sessionId)) return false;
     if (!this.#sessions.has(sessionId)) return true;
     return this.#settled.get(sessionId)?.releasable === true;
   }

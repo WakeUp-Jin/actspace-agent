@@ -39,7 +39,7 @@ export type ApplicationSessionService = {
       readonly origin?: "fork" | "side-chat";
     }): Promise<SessionHandle>;
   };
-  create(sessionId?: string, workspaceRoot?: string, agentForm?: MainAgentForm, worktree?: import("@actspace/shared").SessionWorktreeContext, harnessEngineer?: import("@actspace/shared").HarnessEngineerSessionMarker): Promise<SessionHandle>;
+  create(sessionId?: string, workspaceRoot?: string, agentForm?: MainAgentForm, worktree?: import("@actspace/shared").SessionWorktreeContext, harnessEngineer?: import("@actspace/shared").HarnessEngineerSessionMarker, ownership?: import("@actspace/shared").SessionOwnershipInput): Promise<SessionHandle>;
   resume(sessionId: string): Promise<SessionHandle>;
   snapshot(session: SessionHandle): RuntimeSessionSnapshot;
   inspect(sessionId: string): Promise<RuntimeSessionSnapshot>;
@@ -49,6 +49,8 @@ export type ApplicationSessionService = {
   latestEvent(sessionId: string, type: string): Promise<SessionEventEnvelopeV1 | undefined>;
   list(): Promise<readonly RuntimeSessionListItem[]>;
   browseSessions(): Promise<import("@actspace/shared/runtime-v2").RuntimeBrowseList>;
+  listByAgent(agentId: string, input?: { readonly after?: string; readonly limit?: number }): Promise<{ readonly items: readonly RuntimeSessionListItem[]; readonly nextCursor?: string }>;
+  listBySpace(spaceId: string, input?: { readonly after?: string; readonly limit?: number }): Promise<{ readonly items: readonly RuntimeSessionListItem[]; readonly nextCursor?: string }>;
   querySource?(sessionId: string): Promise<import("@actspace/session-storage").SessionQuerySource | null>;
   querySources?(): Promise<import("@actspace/session-storage").SessionQueryCatalog | null>;
   readEventBatch?(sessionId: string, input: import("@actspace/session-storage").SessionEventBatchInput): Promise<import("@actspace/session-storage").SessionEventBatch>;
@@ -134,7 +136,9 @@ export type AgentApplicationContract = {
   readonly readContextEntryText: (sessionId: string, scope: string, key: string, revision: number, generation: string) => Promise<string | null>;
   readonly readContextProjection: (sessionId: string, logicalAgentScopeId?: string) => Promise<ManagedContextProjection | null>;
   readonly exportSession: (sessionId: string) => Promise<string>;
-  readonly createMainSession: (sessionId?: string, workspaceRoot?: string, agentForm?: MainAgentForm, worktree?: import("@actspace/shared").SessionWorktreeContext, harnessEngineer?: import("@actspace/shared").HarnessEngineerSessionMarker) => Promise<RuntimeSessionSnapshot>;
+  readonly createMainSession: (sessionId?: string, workspaceRoot?: string, agentForm?: MainAgentForm, worktree?: import("@actspace/shared").SessionWorktreeContext, harnessEngineer?: import("@actspace/shared").HarnessEngineerSessionMarker, ownership?: import("@actspace/shared").SessionOwnershipInput) => Promise<RuntimeSessionSnapshot>;
+  readonly listSessionsByAgent: ApplicationSessionService["listByAgent"];
+  readonly listSessionsBySpace: ApplicationSessionService["listBySpace"];
   readonly resumeMainSession: (sessionId: string) => Promise<RuntimeSessionSnapshot>;
   readonly forkMainSession: (parentSessionId: string, boundary: number | ForkBoundary, newSessionId: string) => Promise<RuntimeSessionSnapshot>;
   readonly openSideChat: (parentSessionId: string, newSessionId: string) => Promise<SideChatOpened>;
@@ -143,6 +147,7 @@ export type AgentApplicationContract = {
   readonly flushSession: (sessionId: string) => Promise<void>;
   readonly updateSessionMetadata: (sessionId: string, patch: { readonly title?: string | null; readonly pinned?: boolean; readonly archived?: boolean }) => Promise<RuntimeSessionSnapshot>;
   readonly updateSessionWorkspace: (sessionId: string, workspaceRoot: string) => Promise<RuntimeSessionSnapshot>;
+  readonly updateSessionOwner: (sessionId: string, ownerAgentId: string | null) => Promise<RuntimeSessionSnapshot>;
   readonly updateSessionPermissionMode: (sessionId: string, mode: import("@actspace/shared/runtime-v2").PermissionMode) => Promise<RuntimeSessionSnapshot>;
   readonly updateSessionAgentMode: (sessionId: string, mode: RuntimeAgentMode, expectedRevision?: number) => Promise<RuntimeSessionSnapshot>;
   readonly revokeSessionGrant: (sessionId: string, grantId: string) => Promise<RuntimeSessionSnapshot>;
@@ -178,6 +183,7 @@ export class AgentApplication implements AgentApplicationContract {
   }
 
   async browserAvailable(): Promise<boolean> {
+    // No sessionId on purpose: browser availability is a Host-level fact, read through the base Harness (`main`), not one Agent's.
     return this.#runs.inspectCapability(APPLICATION_BROWSER_TOOLS_VIEW, browser => browser?.available === true && (browser.registrations?.length ?? 0) > 0 && browser.registrations?.length === browser.definitions?.length);
   }
   async submitTask(sessionId: string, submissionId: string, content: RuntimeJsonValue, agentRunId?: string) {
@@ -334,8 +340,11 @@ export class AgentApplication implements AgentApplicationContract {
   }
   exportSession(sessionId: string) { return this.#sessions.export(sessionId); }
 
-  async createMainSession(sessionId?: string, workspaceRoot?: string, agentForm: MainAgentForm = "agent", worktree?: import("@actspace/shared").SessionWorktreeContext, harnessEngineer?: import("@actspace/shared").HarnessEngineerSessionMarker): Promise<RuntimeSessionSnapshot> {
-    const session = await this.#sessions.create(sessionId, workspaceRoot, agentForm, worktree, harnessEngineer);
+  listSessionsByAgent(agentId: string, input?: { readonly after?: string; readonly limit?: number }) { return this.#sessions.listByAgent(agentId, input); }
+  listSessionsBySpace(spaceId: string, input?: { readonly after?: string; readonly limit?: number }) { return this.#sessions.listBySpace(spaceId, input); }
+
+  async createMainSession(sessionId?: string, workspaceRoot?: string, agentForm: MainAgentForm = "agent", worktree?: import("@actspace/shared").SessionWorktreeContext, harnessEngineer?: import("@actspace/shared").HarnessEngineerSessionMarker, ownership?: import("@actspace/shared").SessionOwnershipInput): Promise<RuntimeSessionSnapshot> {
+    const session = await this.#sessions.create(sessionId, workspaceRoot, agentForm, worktree, harnessEngineer, ownership);
     await this.#runs.initialize(session.header.sessionId);
     return this.#sessions.snapshot(session);
   }
@@ -435,6 +444,16 @@ export class AgentApplication implements AgentApplicationContract {
     if (patch.archived !== undefined) events.push(coreEvent("session/archived-set", { archived: patch.archived }));
     if (events.length > 0) { await session.appendMany(events); await session.flush(); }
     return this.#sessions.snapshot(session);
+  }
+
+  async updateSessionOwner(sessionId: string, ownerAgentId: string | null): Promise<RuntimeSessionSnapshot> {
+    this.#assertNotHeld(sessionId);
+    return this.#runs.service.exclusive(sessionId, async () => {
+      const session = await this.#sessions.resume(sessionId);
+      await session.append(coreEvent("session/agent-set", { ownerAgentId }));
+      await session.flush();
+      return this.#sessions.snapshot(session);
+    });
   }
 
   async updateSessionWorkspace(sessionId: string, workspaceRoot: string) {

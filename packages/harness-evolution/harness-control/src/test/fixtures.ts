@@ -58,15 +58,15 @@ export async function harness(withContextFiles = false) {
     const harnessPatch: Patch = { id: "custom-bundles", provenance: "harness-repo", operations: [...bundles.map((item) => item.operation), ...extra] };
     return { commit, hostDigest: "h", bundles: Object.fromEntries(bundles.map((item) => [item.name, item.artifact.artifactId])), hostEntries: [], harnessPatch };
   }
-  async function start(launch?: HarnessControlOptions["launch"]) {
-    const control = new HarnessControl({ ...options, ...(launch ? { launch } : {}) });
+  async function start(launch?: HarnessControlOptions["launch"], extra: Partial<HarnessControlOptions> = {}) {
+    const control = new HarnessControl({ ...options, ...(launch ? { launch } : {}), ...extra });
     controls.push(control);
     await control.initialize();
     return control;
   }
-  /** Services visible through a fresh lease on `main`. */
-  async function services(control: HarnessControl, names: string[]): Promise<Record<string, string | undefined>> {
-    const lease = await control.acquire("main");
+  /** Services visible through a fresh lease on `harnessId`. */
+  async function services(control: HarnessControl, names: string[], harnessId = "main"): Promise<Record<string, string | undefined>> {
+    const lease = await control.acquire(harnessId);
     try { return Object.fromEntries(names.map((name) => [name, lease.getService<{ read(): string }>(name)?.read()])); }
     finally { await lease.release(); }
   }

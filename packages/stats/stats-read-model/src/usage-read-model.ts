@@ -23,7 +23,7 @@ type CatalogRow = {
   updatedAt: string;
   workspaceRoot: string | null;
   worktree?: unknown;
-  harnessEngineer?: { runId: string };
+  harnessEngineer?: { runId: string }; ownerAgentId?: string; space?: import("@actspace/shared").SessionSpaceRef;
   pinned: boolean;
   archived: boolean;
   accessState: string;
@@ -431,7 +431,7 @@ export class UsageReadModelService implements StatsReadModelService {
         createdAt: h.createdAt, updatedAt: h.createdAt, workspaceRoot: h.cwd ?? null, worktree: h.worktree,
         profileId: h.createdWith.profileId, agentForm: h.createdWith.presetId === "actspace.chat" ? "chat" : "agent",
         agentFormId: "actspace.main", agentMode: h.createdWith.initialAgentMode ?? (h.createdWith.presetId === "actspace.chat" ? "chat" : "agent"), agentModeRevision: 0,
-        title: null, pinned: false, archived: false, completedTurnCount: 0, accessState: "browse-only", lineage: h.lineage, harnessEngineer: h.harnessEngineer, querySource };
+        title: null, pinned: false, archived: false, completedTurnCount: 0, accessState: "browse-only", lineage: h.lineage, harnessEngineer: h.harnessEngineer, space: h.space, querySource };
     });
   }
 
@@ -628,9 +628,9 @@ export class UsageReadModelService implements StatsReadModelService {
 }
 
 function fingerprintCatalog(summary: Summary): string {
-  return JSON.stringify([summary.sessionId, summary.throughJournalSeq, summary.title, summary.createdAt, summary.updatedAt, summary.workspaceRoot, summary.worktree, summary.pinned, summary.archived, summary.completedTurnCount, summary.accessState, summary.agentForm, summary.agentMode, summary.agentModeRevision, summary.lineage, summary.harnessEngineer, summary.querySource?.stamp]);
+  return JSON.stringify([summary.sessionId, summary.throughJournalSeq, summary.title, summary.createdAt, summary.updatedAt, summary.workspaceRoot, summary.worktree, summary.pinned, summary.archived, summary.completedTurnCount, summary.accessState, summary.agentForm, summary.agentMode, summary.agentModeRevision, summary.lineage, summary.harnessEngineer, summary.ownerAgentId, summary.space, summary.querySource?.stamp]);
 }
 
 function toCatalogRow(summary: Summary): CatalogRow {
-  return { sessionId: summary.sessionId, title: summary.title, revision: summary.throughJournalSeq, createdAt: summary.createdAt, updatedAt: summary.updatedAt, workspaceRoot: summary.workspaceRoot, ...(summary.worktree ? { worktree: summary.worktree } : {}), pinned: summary.pinned, archived: summary.archived, accessState: summary.accessState, isChildSession: isDelegatedSession(summary.lineage), ...(sideChatParentId(summary.lineage) ? { sideChatParentId: sideChatParentId(summary.lineage) } : {}), agentRunCount: summary.completedTurnCount, agentForm: summary.agentForm, agentMode: summary.agentMode, agentModeRevision: summary.agentModeRevision, querySource: summary.querySource, harnessEngineer: summary.harnessEngineer };
+  return { sessionId: summary.sessionId, title: summary.title, revision: summary.throughJournalSeq, createdAt: summary.createdAt, updatedAt: summary.updatedAt, workspaceRoot: summary.workspaceRoot, ...(summary.worktree ? { worktree: summary.worktree } : {}), pinned: summary.pinned, archived: summary.archived, accessState: summary.accessState, isChildSession: isDelegatedSession(summary.lineage), ...(sideChatParentId(summary.lineage) ? { sideChatParentId: sideChatParentId(summary.lineage) } : {}), agentRunCount: summary.completedTurnCount, agentForm: summary.agentForm, agentMode: summary.agentMode, agentModeRevision: summary.agentModeRevision, querySource: summary.querySource, harnessEngineer: summary.harnessEngineer, ownerAgentId: summary.ownerAgentId, space: summary.space };
 }

@@ -9,6 +9,8 @@ import type { UsageReadModelInfo } from "./usage-statistics";
 export type ComposerMode = "chat" | "plan" | "agent";
 
 export type SessionListItem = {
+  ownerAgentId?: string;
+  space?: import("./space/common").SessionSpaceRef;
   hostId?: string;
   hostName?: string;
   connectionState?: HostConnectionState;

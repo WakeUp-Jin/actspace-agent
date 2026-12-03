@@ -7,7 +7,7 @@
 会话能记下「属于哪个 Agent」和「属于哪个 Space、什么角色」，读得出来，列表能按它过滤。字段名按 README 共同契约第 2、3、4 条。
 
 1. **可变记录 `session/agent-set`**：内容 `{ ownerAgentId: string | null }`。照 `session/workspace-set` 做：事件类型、codec 登记、写入方法、投影成会话上的只读 `ownerAgentId`（照 `durable-session.ts` 的 `workspaceRoot`）。加进回退保留的设置类型（`rewind-cut.ts` 的 `SETTING_TYPES`，否则回退会丢归属）。统计库的投影（`usage-catalog-projection.ts`）也加。
-   - **先交字段**：投影字段 `ownerAgentId` 一加好就 `hc send t6` 告诉主会话（A2 要接），然后继续。
+   - **先交字段**：投影字段 `ownerAgentId` 一加好就写进 `tmp/reports/space-s-notes.md` 告诉主会话（A2 要接），然后继续。
 2. **文件头可选字段 `space`**：`{ spaceId, role: "coordinator" | "worker" }`，照 `harnessEngineer` 的整条路径：类型、严格校验、创建参数、读取侧（r6 第 1 节列的每一处，包括容易漏的 `query-reader-worker.ts` 和 `session-storage` 的手挑字段）。不升 `FORMAT_VERSION`。
 3. **新建会话的入参**：多两个可选项 `agentId`、`space`。`agentId` 写成第一条 `session/agent-set`，`space` 写进文件头。本包不检查 Agent 是否存在、是否全局（D1 在服务层检查）。
 4. **会话摘要和列表**：摘要和列表项多 `ownerAgentId`、`space`。三层列表过滤（r6 第 4 节：SQL 分页、内存分页、桌面列表）都把带 `space` 的会话排除出普通列表，照 `harnessEngineer` 的排除方式。另加一个按 Space 列会话、按 Agent 列会话的查询（Space 服务和「Agent 读自己的记录」要用），放在会话控制器或统计读取模型里，以现有分页写法为准。

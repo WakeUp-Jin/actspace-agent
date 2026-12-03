@@ -3,6 +3,21 @@ import { createCoreCodecRegistry, createSessionHeader, SessionJournal } from "@a
 import type { RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import { SessionReadModel } from "./durable-session.js";
 
+it("projects the latest owner incrementally, restores base on null, and retains immutable Space identity", () => {
+  const registry = createCoreCodecRegistry();
+  const space = { spaceId: "spc_test", role: "worker" as const };
+  const header = createSessionHeader({ sessionId: "owner", createdAt: "2026-12-04T00:00:00Z", lineage: null, space, createdWith: { profileId: "test", runtimeContractVersion: "2", manifestDigest: "test", plugins: [], codecSetDigest: registry.digest } });
+  const journal = new SessionJournal({ registry });
+  const live = new SessionReadModel(header, registry);
+  expect(live.snapshot().ownerAgentId).toBeUndefined();
+  for (const ownerAgentId of ["agt_one", "agt_two", null]) {
+    live.apply(journal.append({ type: "session/agent-set", eventVersion: 1, source: { ownerPluginId: "@actspace/core" }, data: { ownerAgentId }, surface: null }));
+    expect(live.snapshot().ownerAgentId).toBe(ownerAgentId ?? undefined);
+    expect(new SessionReadModel(header, registry).replay(journal.events).snapshot()).toEqual(live.snapshot());
+    expect(live.snapshot().space).toEqual(space);
+  }
+});
+
 describe("durable usage summary", () => {
   it("keeps the live contextEstimate identical to a cold replay", () => {
     const codecs = createCoreCodecRegistry();

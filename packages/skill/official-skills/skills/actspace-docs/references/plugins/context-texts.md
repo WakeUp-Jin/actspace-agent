@@ -59,6 +59,7 @@
 - [`background-tasks`](background-tasks.md)：`context.texts`（必需）
 - [`subagent-tools`](subagent-tools.md)：`context.texts`（必需）
 - [`plugin-manager`](plugin-manager.md)：`context.texts`（必需）
+- [`space-tools`](space-tools.md)：`context.texts`（必需）
 - [`agent-factory`](agent-factory.md)：`context.texts`（必需）
 
 ## 改动何时生效
