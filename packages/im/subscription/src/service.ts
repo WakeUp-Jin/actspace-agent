@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import {
   homePath, isSpaceId, SpaceServiceError,
-  type ExternalEvent, type SourceAccount, type SourceAccountInput, type SourceConfiguration, type SourceDefinition,
+  type ContextTextGetter, type ExternalEvent, type SourceAccount, type SourceAccountInput, type SourceConfiguration, type SourceDefinition,
   type SourceField, type SourceHealth, type SourceReceiveResult, type SourceRegistration, type SourceRuntimeAccount,
   type SourceTestInput, type SourceTestResult, type SpaceDeliverPort, type SpaceJsonValue, type SubscriptionChange,
   type SubscriptionInput, type SubscriptionPatch, type SubscriptionProposal, type SubscriptionProposalInput,
@@ -13,13 +13,15 @@ import { SpaceEvents, type EventEntry, type EventRow, type StoredReply } from ".
 import { SourceRuntime } from "./runtime.js";
 import { SubscriptionStorage, type GlobalSubscriptions, type SpaceSubscriptions } from "./storage.js";
 import { subscriptionSecretId, type SubscriptionSecrets } from "./service-keys.js";
-import { formatExternalEvent, replyFailureText } from "./texts.js";
+import { formatExternalEvent, replyFailureText, subscriptionText, type SubscriptionTextName } from "./texts.js";
 
 type SpaceState = { data: SpaceSubscriptions; events: SpaceEvents };
 export interface SubscriptionServiceOptions {
   readonly dataRoot: string;
   readonly secrets: SubscriptionSecrets;
   readonly space: SpaceDeliverPort;
+  /** 渲染给模型看的文字；没有就用 `texts.ts` 里的默认文字。 */
+  readonly getText?: ContextTextGetter;
 }
 
 export class Subscriptions implements SubscriptionService {
@@ -361,13 +363,13 @@ export class Subscriptions implements SubscriptionService {
     return this.#mutate(async () => {
       const state = await this.#loadSpace(request.spaceId); this.#active(state);
       const entry = state.events.entries.get(request.eventId);
-      if (!entry) throw new SpaceServiceError("NOT_FOUND", "External event does not exist in this Space");
+      if (!entry) throw new SpaceServiceError("NOT_FOUND", this.#t("replyEventNotFound"));
       const subscription = this.#subscription(state, entry.record.subscriptionId);
       const source = this.#source(subscription.source);
-      if (!subscription.enabled || !subscription.replyAllowed || !source.plugin.send) throw new SpaceServiceError("REPLY_NOT_ALLOWED", "Replying is disabled for this subscription or source");
-      if (!request.text.trim()) throw new SpaceServiceError("INVALID_ARGUMENT", "Reply text cannot be empty");
+      if (!subscription.enabled || !subscription.replyAllowed || !source.plugin.send) throw new SpaceServiceError("REPLY_NOT_ALLOWED", this.#t("replyNotAllowed"));
+      if (!request.text.trim()) throw new SpaceServiceError("INVALID_ARGUMENT", this.#t("replyEmpty"));
       if (entry.reply && entry.reply.text === request.text) return this.#replyResult(entry.reply);
-      if (entry.reply?.state === "pending") throw new SpaceServiceError("CONFLICT", "A reply to this event is still pending");
+      if (entry.reply?.state === "pending") throw new SpaceServiceError("CONFLICT", this.#t("replyPending"));
       const reply: StoredReply = { id: `rpl_${randomUUID()}`, text: request.text, attempt: 0, state: "pending" };
       await this.#appendReply(request.spaceId, state, entry, reply);
       this.#kick();
@@ -409,7 +411,7 @@ export class Subscriptions implements SubscriptionService {
     if (!entry.delivered && entry.event) {
       await this.options.space.deliver({
         kind: "external", spaceId, source: subscription.source,
-        subscriptionId: subscription.id, subscriptionName: subscription.name, event: entry.event, text: formatExternalEvent(subscription.source, subscription.name, entry.event),
+        subscriptionId: subscription.id, subscriptionName: subscription.name, event: entry.event, text: formatExternalEvent(subscription.source, subscription.name, entry.event, this.options.getText),
       });
       await state.events.append(state.events.row(entry, "delivered"));
     }
@@ -448,7 +450,7 @@ export class Subscriptions implements SubscriptionService {
     } else {
       await this.options.space.deliver({
         kind: "agent", spaceId, from: { kind: "external", source: subscription.source }, to: [{ kind: "coordinator" }],
-        text: replyFailureText(entry.record.eventId),
+        text: replyFailureText(entry.record.eventId, this.options.getText),
       });
     }
     await this.#appendReply(spaceId, state, entry, { ...latest, notified: true });
@@ -529,14 +531,17 @@ export class Subscriptions implements SubscriptionService {
   #view(record: SpaceSubscriptions["subscriptions"][number]): SubscriptionView {
     return structuredClone({ ...record, status: this.#statuses.get(record.id) ?? { state: record.enabled ? "stopped" : "disabled" } }); // perf-allow: configuration CRUD or public snapshot; not a per-request journal clone
   }
+  #t(name: SubscriptionTextName, variables?: Record<string, string>): string {
+    return subscriptionText(name, variables, this.options.getText);
+  }
   #source(kind: string): SourceRegistration {
     const runtime = this.#runtimes.get(kind);
-    if (!runtime) throw new SpaceServiceError("SOURCE_UNKNOWN", "Source plugin is not registered");
+    if (!runtime) throw new SpaceServiceError("SOURCE_UNKNOWN", this.#t("sourceUnknown", { source: kind }));
     return runtime.registration;
   }
   #subscription(state: SpaceState, id: string): SpaceSubscriptions["subscriptions"][number] {
     const record = state.data.subscriptions.find(item => item.id === id);
-    if (!record) throw new SpaceServiceError("NOT_FOUND", "Subscription does not exist");
+    if (!record) throw new SpaceServiceError("NOT_FOUND", this.#t("subscriptionGone"));
     return record;
   }
   #account(id: string | undefined, kind: string): void {
@@ -579,7 +584,7 @@ export class Subscriptions implements SubscriptionService {
     const result = structuredClone(input) as Record<string, SpaceJsonValue>; // perf-allow: configuration CRUD or public snapshot; not a per-request journal clone
     for (const field of fields) {
       if (field.type === "secret") {
-        if (field.key in result) throw new SpaceServiceError("INVALID_ARGUMENT", "Secret fields must use the credential input");
+        if (field.key in result) throw new SpaceServiceError("INVALID_ARGUMENT", this.#t("filterSecret"));
         if (!partial && field.required && !secret) throw new SpaceServiceError("INVALID_ARGUMENT", "A source credential is required");
         continue;
       }
@@ -591,7 +596,7 @@ export class Subscriptions implements SubscriptionService {
         : field.type === "boolean" ? typeof value === "boolean"
         : field.type === "list" ? Array.isArray(value)
         : typeof value === "string" && (field.type !== "select" || !field.options || field.options.some(option => option.value === value));
-      if (!valid) throw new SpaceServiceError("INVALID_ARGUMENT", "Source field has an invalid value");
+      if (!valid) throw new SpaceServiceError("INVALID_ARGUMENT", this.#t("filterInvalid", { key: field.key }));
     }
     return result;
   }
@@ -600,8 +605,8 @@ export class Subscriptions implements SubscriptionService {
     for (const secret of [...this.#knownSecrets.values(), ...extra].filter((value): value is string => Boolean(value)).sort((a, b) => b.length - a.length)) result = result.split(secret).join("[redacted]");
     return result;
   }
-  #name(value: string): string { if (!value?.trim()) throw new SpaceServiceError("INVALID_ARGUMENT", "A nonempty name or reason is required"); return value.trim(); }
-  #active(state: SpaceState): void { if (state.data.archived) throw new SpaceServiceError("ARCHIVED", "Space is archived"); }
+  #name(value: string): string { if (!value?.trim()) throw new SpaceServiceError("INVALID_ARGUMENT", this.#t("nameRequired")); return value.trim(); }
+  #active(state: SpaceState): void { if (state.data.archived) throw new SpaceServiceError("ARCHIVED", this.#t("spaceArchived")); }
   #assertSpaceId(id: string): void { if (!isSpaceId(id) || !/^spc_[A-Za-z0-9_-]+$/.test(id)) throw new SpaceServiceError("INVALID_ARGUMENT", "Invalid Space id"); }
 
   async dispose(): Promise<void> {

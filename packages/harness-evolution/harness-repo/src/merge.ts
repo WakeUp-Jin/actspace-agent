@@ -3,7 +3,7 @@ import { editTrigger, type EditFailure, type EditRecord } from "./contracts.js";
 import { changeKinds } from "./context-review.js";
 import { readRepoAt } from "./read.js";
 import { reviewCommitFields } from "./review-fields.js";
-import type { EvolutionChangeKind } from "@actspace/shared";
+import type { ContextTextGetter, EvolutionChangeKind } from "@actspace/shared";
 import { removeEdit, readReview } from "./edits.js";
 import { isGitCommandError, runGit } from "./git.js";
 import { harnessPaths, MAIN_BRANCH } from "./repo.js";
@@ -126,7 +126,7 @@ export type MergeResult =
  * the branch and the record. The branch must already hold the final content (`commitWorktree`)
  * and be synced with `main` (`syncWithMain`); otherwise nothing is changed and `blocked` says why.
  */
-export async function mergeEdit(dataRoot: string, edit: Edit, input: MergeInput): Promise<MergeResult> {
+export async function mergeEdit(dataRoot: string, edit: Edit, input: MergeInput, options: { getText?: ContextTextGetter } = {}): Promise<MergeResult> {
   const { repo } = harnessPaths(dataRoot);
   await commitRemovedAgents(repo);
   const dirty = (await runGit(repo, ["status", "--porcelain", "-z", "--untracked-files=all"])).stdout.split("\0").filter(Boolean);
@@ -135,7 +135,7 @@ export async function mergeEdit(dataRoot: string, edit: Edit, input: MergeInput)
   }
   // The shared-package rule again, now that the lock is held and `main` cannot move: another Agent may have started using a package since the submit check.
   if (!isBaseAgent(edit.agentId)) {
-    const shared = await sharedPackageFailures({ dataRoot, branch: edit.branch, agentId: edit.agentId });
+    const shared = await sharedPackageFailures({ dataRoot, branch: edit.branch, agentId: edit.agentId, ...(options.getText ? { getText: options.getText } : {}) });
     if (shared.length > 0) return { status: "blocked", failures: shared.map((failure) => ({ ...failure, stage: "sync" as const })) };
   }
   try {

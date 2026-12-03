@@ -26,6 +26,7 @@
 
 - `space.service`（必需）
 - `actspace.host.subscription`（必需）
+- `context.texts`（必需）
 
 ## 注册的工具
 

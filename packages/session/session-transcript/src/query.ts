@@ -2,7 +2,9 @@ import { SpaceServiceError } from "@actspace/shared";
 import type { RuntimeJsonValue, RuntimeSessionListItem } from "@actspace/shared/runtime-v2";
 import { transcriptPath } from "./paths.js";
 import { PLUGIN_ID } from "./prompt.js";
-import { HISTORY_TOOL_DESCRIPTION } from "./texts.js";
+import { HISTORY_ERRORS, HISTORY_TOOL_DESCRIPTION } from "./texts.js";
+
+export { HISTORY_TOOL_DESCRIPTION };
 
 export type AgentHistoryQuery = {
   readonly query?: string;
@@ -21,8 +23,8 @@ export type AgentHistorySessions = {
 /** Explicit metadata query: at most 5 pages of 100 summaries, never reads Journals or transcript bodies. */
 export async function queryAgentHistory(dataRoot: string, sessions: AgentHistorySessions, agentId: string, query: AgentHistoryQuery = {}): Promise<AgentHistoryPage> {
   const limit = query.limit ?? 20;
-  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new SpaceServiceError("INVALID_ARGUMENT", "History limit must be between 1 and 100.");
-  for (const date of [query.updatedAfter, query.updatedBefore]) if (date !== undefined && !Number.isFinite(Date.parse(date))) throw new SpaceServiceError("INVALID_ARGUMENT", "History time must be an ISO timestamp.");
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new SpaceServiceError("INVALID_ARGUMENT", HISTORY_ERRORS.limit);
+  for (const date of [query.updatedAfter, query.updatedBefore]) if (date !== undefined && !Number.isFinite(Date.parse(date))) throw new SpaceServiceError("INVALID_ARGUMENT", HISTORY_ERRORS.time);
   const keywords = query.query?.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean) ?? [];
   const items: AgentHistoryEntry[] = [];
   let after = query.after;
@@ -39,7 +41,7 @@ export async function queryAgentHistory(dataRoot: string, sessions: AgentHistory
       if (items.length === limit) return { items, ...(index < page.items.length - 1 || page.nextCursor ? { nextCursor: item.sessionId } : {}) };
     }
     if (!page.nextCursor) return { items };
-    if (page.nextCursor === after) throw new Error("Agent history query did not advance its cursor.");
+    if (page.nextCursor === after) throw new Error(HISTORY_ERRORS.cursor);
     after = page.nextCursor;
   }
   return { items, ...(after ? { nextCursor: after } : {}) };
@@ -56,8 +58,8 @@ export const AGENT_HISTORY_TOOL = {
 export function createAgentHistoryExecutor(service: { queryOwnSessions(sessionId: string, query?: AgentHistoryQuery): Promise<AgentHistoryPage> }) {
   return { concurrencySafe: true, async execute(args: Readonly<Record<string, RuntimeJsonValue>>, context: { readonly sessionId: string }) {
     try {
-      for (const key of ["query", "updatedAfter", "updatedBefore", "after"] as const) if (args[key] !== undefined && typeof args[key] !== "string") throw new SpaceServiceError("INVALID_ARGUMENT", `${key} must be a string.`);
-      if (args.limit !== undefined && typeof args.limit !== "number") throw new SpaceServiceError("INVALID_ARGUMENT", "limit must be an integer.");
+      for (const key of ["query", "updatedAfter", "updatedBefore", "after"] as const) if (args[key] !== undefined && typeof args[key] !== "string") throw new SpaceServiceError("INVALID_ARGUMENT", HISTORY_ERRORS.argString(key));
+      if (args.limit !== undefined && typeof args.limit !== "number") throw new SpaceServiceError("INVALID_ARGUMENT", HISTORY_ERRORS.argLimit);
       const page = await service.queryOwnSessions(context.sessionId, args as AgentHistoryQuery);
       return { status: "completed" as const, summary: `${page.items.length} session records`, modelOutput: [{ type: "text" as const, text: JSON.stringify(page) }] };
     } catch (error) {

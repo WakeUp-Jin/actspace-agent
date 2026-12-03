@@ -191,7 +191,7 @@ describe("accounts, schemas and source state", () => {
       const publicData = JSON.stringify(await f.service.list("spc_one"));
       expect(publicData).not.toContain(first);
       expect(source.host.configuration().subscriptions[0]!.secret).toBe(f.secretValues.get(id));
-      await expect(f.service.update("spc_one", sub.id, { filter: { signature: "must-not-be-config" } })).rejects.toThrow("credential input");
+      await expect(f.service.update("spc_one", sub.id, { filter: { signature: "must-not-be-config" } })).rejects.toThrow("单独填");
     } finally { await f.cleanup(); }
   });
 

@@ -15,7 +15,7 @@ import {
 } from "@actspace/harness-repo";
 import {
   evaluationOutcomeProblem, harnessRevisionKey,
-  type EvaluationOutcome, type EvolutionApplyResult, type EvolutionEditDetail, type EvolutionHistoryEntry, type HarnessEvaluationService, type HarnessEvaluationVersion,
+  type ContextTextGetter, type ContextTextVariables, type EvaluationOutcome, type EvolutionApplyResult, type EvolutionEditDetail, type EvolutionHistoryEntry, type HarnessEvaluationService, type HarnessEvaluationVersion,
 } from "@actspace/shared";
 import { type HostReadableFiles, type HostWritableRoots } from "@actspace/tool-runtime";
 import { truncatePluginEditReview, type PluginEditEvidence, type PluginEditReview } from "@actspace/shared/runtime-v2";
@@ -23,6 +23,7 @@ import { buildBundle, checkImports, checkTypes, hostDigest, readBundleSources } 
 import { editStatusText, editView, pluginsView, type InspectInput, type InspectResult, type InspectRuntimeView, type PluginEditsInspection } from "./inspect.js";
 import { environmentProblem, EVALUATION_WORSE_NOTE, evaluationVerification, notEvaluated, renderWorseNotice, toEvolutionDetail, UNSUPPORTED_MESSAGE, worseNote } from "./passive.js";
 import { readAgentMigrationMarker } from "./migrate.js";
+import { COORDINATOR_NO_EVOLUTION, pluginEditText, type PluginEditTextName } from "./texts.js";
 import { finishPendingEdit, HOST_EDIT_SESSION, queueRestartNotice, type FinishPendingResult, type PendingOutcome } from "./restart.js";
 
 type Composition = CheckCompositionInput["base"]["composition"];
@@ -303,6 +304,19 @@ export class PluginEdits {
     return read.ok ? { value: read.value, commit } : { value: null, commit, failures: read.failures };
   }
 
+  /** The registry's `get` when the Host has one; otherwise the defaults in `texts.ts` (library use and unit tests). */
+  #getText(): ContextTextGetter | undefined {
+    const texts = this.options.contextTexts?.();
+    return texts ? (id, variables) => texts.get(id, variables) : undefined;
+  }
+  #getTextOption(): { getText?: ContextTextGetter } {
+    const getText = this.#getText();
+    return getText ? { getText } : {};
+  }
+  #t(name: PluginEditTextName, variables: ContextTextVariables = {}): string {
+    return pluginEditText(name, variables, this.#getText());
+  }
+
   /**
    * Which Agent a call is for. An explicit `agentId` wins; else the Session's owner through `agents.targetOf`; without that port, the base.
    * A coordinator Session does not evolve in the first version.
@@ -315,7 +329,7 @@ export class PluginEdits {
     const trigger = this.options.triggerOf?.(scope.sessionId);
     if (trigger?.kind === "passive") return trigger.agentId !== undefined && !isBaseAgent(trigger.agentId) ? { agentId: trigger.agentId, kind: "agent" } : { kind: "base" };
     const target = await agents.targetOf(scope.sessionId);
-    if (target.kind === "coordinator") throw new EditInputError(COORDINATOR_NO_EVOLUTION);
+    if (target.kind === "coordinator") throw new EditInputError(this.#t("coordinator-no-evolution"));
     return target.kind === "agent" ? { agentId: target.agentId, kind: "agent" } : { kind: "base" };
   }
 
@@ -732,7 +746,7 @@ export class PluginEdits {
 
     // 7 merge
     const merge = tail.merge ?? (await this.#mergeLabel(record, approvedCommit, review));
-    const merged = await mergeEdit(dataRoot, record, { ...merge, summary, changes: review.summary, verification });
+    const merged = await mergeEdit(dataRoot, record, { ...merge, summary, changes: review.summary, verification }, this.#getTextOption());
     if (merged.status !== "merged") {
       const restored = await this.#restoreApproved(state.approved, record.name, agent);
       const failures = merged.status === "blocked" ? merged.failures : [{ stage: "sync" as const, message: "这次修改和 main 一样，没有可合并的内容。", nextStep: merged.nextStep }];
@@ -762,12 +776,12 @@ export class PluginEdits {
     const creates = record.growth === true && !(await agents?.exists(agent));
     const passive = editTrigger(record).kind === "passive";
     if (creates) {
-      if (!agents) return tail.fail("load-failed", [{ stage: "apply", message: "这次修改要长出一个新 Agent，但名册没有接上，不能创建。", nextStep: "放弃这次修改，或者等名册可用以后再提交。" }]);
+      if (!agents) return tail.fail("load-failed", [{ stage: "apply", message: this.#t("agent-roster-missing"), nextStep: this.#t("agent-roster-missing-next-step") }]);
       try { await agents.create({ agentId: agent, name: record.agentName ?? agentNameFor(record), description: record.purpose, sessionId: record.sessionId, scope: passive ? "global" : "session" }); }
-      catch (error) { return tail.fail("load-failed", [{ stage: "apply", message: `创建 Agent 失败：${error instanceof Error ? error.message : String(error)}`, nextStep: "没有任何东西被改动。稍后再提交，或者放弃这次修改。" }]); }
+      catch (error) { return tail.fail("load-failed", [{ stage: "apply", message: this.#t("agent-create-failed", { error: error instanceof Error ? error.message : String(error) }), nextStep: this.#t("agent-create-failed-next-step") }]); }
     }
     const merge = tail.merge ?? (await this.#mergeLabel(record, approvedCommit, review));
-    const merged = await mergeEdit(dataRoot, record, { ...merge, summary: tail.summary, changes: review.summary, verification: [...verification.slice(0, 2), "下一轮生效", ...tail.verification] });
+    const merged = await mergeEdit(dataRoot, record, { ...merge, summary: tail.summary, changes: review.summary, verification: [...verification.slice(0, 2), "下一轮生效", ...tail.verification] }, this.#getTextOption());
     if (merged.status !== "merged") {
       if (creates) await agents?.remove?.(agent).catch(error => this.options.onError?.(error));
       const failures = merged.status === "blocked" ? merged.failures : [{ stage: "sync" as const, message: "这次修改和 main 一样，没有可合并的内容。", nextStep: merged.nextStep }];
@@ -779,7 +793,7 @@ export class PluginEdits {
     this.#changed(record, "removed");
     // The Session belongs to the new Agent from here on; a Session that is gone does not undo the approval.
     if (creates && !passive) await agents?.adopt?.(record.sessionId, agent).catch(error => this.options.onError?.(error));
-    return { application: "applied", effective: "next-step", commit: merged.commit, summary: review.summary.join("\n"), nextStep: creates ? "已批准：新 Agent 已经创建，这个会话从下一轮起由它接手，用新的 harness。" : "已批准：这个 Agent 的下一轮开始用新的插件。" };
+    return { application: "applied", effective: "next-step", commit: merged.commit, summary: review.summary.join("\n"), nextStep: this.#t(creates ? "agent-created" : "agent-updated") };
   }
 
   /** A failed step of the active flow: the failure goes on the record, and the result says where it stopped. */
@@ -1021,14 +1035,17 @@ export class PluginEdits {
     if (!repo.ok) return repo;
     const resolved = resolveComposition({ builtin: this.options.builtinEntries, profile: repo.value.profile, bundles: repo.value.bundles });
     if (!resolved.ok) return resolved;
-    const hostFailures = hostPatchFailures(resolved.value.host, this.options.builtinEntries);
+    const hostFailures = hostPatchFailures(resolved.value.host, this.options.builtinEntries, this.#getText());
     if (hostFailures.length > 0) return { ok: false, failures: hostFailures };
     if (agent !== undefined) {
       // The Host's own entries are loaded once for everyone; an Agent's edit may only change its own Harness.
       const hostOnly = resolved.value.host.operations;
-      if (hostOnly.length > 0) return { ok: false, failures: [{ stage: "check", file: "harness.yml", message: `这次修改动了 Host 一侧的条目（${[...new Set(hostOnly.map(op => op.kind === "insert" ? op.entry.entryId : op.target))].join("、")}）。`, judgement: "Host 一侧的条目整个应用只有一份，每个 Agent 的自进化只能改它自己的 harness。", nextStep: "去掉对 Host 条目的替换、停用和配置，把需要的行为做成 harness 里新插入的插件。" }] };
+      if (hostOnly.length > 0) {
+        const entries = [...new Set(hostOnly.map(op => op.kind === "insert" ? op.entry.entryId : op.target))].join("、");
+        return { ok: false, failures: [{ stage: "check", file: "harness.yml", message: this.#t("host-entry-message", { entries }), judgement: this.#t("host-entry-judgement"), nextStep: this.#t("host-entry-next-step") }] };
+      }
     }
-    const shared = await sharedPackageFailures({ dataRoot: this.options.dataRoot, branch: record.branch, agentId: agent });
+    const shared = await sharedPackageFailures({ dataRoot: this.options.dataRoot, branch: record.branch, agentId: agent, ...this.#getTextOption() });
     if (shared.length > 0) return { ok: false, failures: shared };
     const failures: EditFailure[] = [];
     const allowed = this.options.sharedModules.map((module) => module.specifier);
@@ -1140,7 +1157,7 @@ function agentNameFor(record: Pick<EditRecord, "purpose" | "name" | "displayName
 }
 
 /** `plugin_edit_*` in a coordinator Session. */
-export const COORDINATOR_NO_EVOLUTION = "协调 Agent 第一版不自进化。要改某个 Worker Agent 的行为，请让用户在那个 Agent 自己的会话里提出。";
+export { COORDINATOR_NO_EVOLUTION };
 
 const EFFECTIVE_TEXT: Record<EffectiveTiming, string> = { "next-step": "下一步生效", idle: "空闲后生效", restart: "重启后生效" };
 
@@ -1154,16 +1171,16 @@ function previewBundles(resolved: ResolvedPatches, repo: RepoContent): string[] 
  * only, so patching it would change nothing a Harness runs; the launcher refuses such a patch too (`assertHostPatchTargets`),
  * and refusing it here keeps the edit from being approved and then failing at the next start.
  */
-export function hostPatchFailures(host: Patch, builtin: BuiltinEntries): EditFailure[] {
+export function hostPatchFailures(host: Patch, builtin: BuiltinEntries, getText?: ContextTextGetter): EditFailure[] {
   const failures: EditFailure[] = [];
   for (const operation of host.operations) {
     if (operation.kind === "insert" || !builtin.harness.includes(operation.target)) continue;
     const bundle = operation.id.startsWith("profile#") ? undefined : operation.id.slice(0, Math.max(0, operation.id.indexOf("#")));
     failures.push({
       stage: "check", file: bundle ? `bundles/${bundle}/patch.yml` : "harness.yml",
-      message: `"${operation.target}" 在每套 harness 里都有一份，Host 一侧那一份只服务 Host 自己的代码，改它不会改变任何 harness 的行为。`,
-      judgement: "Host 一侧只能改只在 Host 才有的条目。",
-      nextStep: `改成在 harness 里装副本：不要在 patch.yml 里替换、停用或改 ${operation.target} 的配置，把需要不同的行为做成 harness 里新插入的插件。`,
+      message: pluginEditText("host-patch-message", { target: operation.target }, getText),
+      judgement: pluginEditText("host-patch-judgement", {}, getText),
+      nextStep: pluginEditText("host-patch-next-step", { target: operation.target }, getText),
     });
   }
   return failures;

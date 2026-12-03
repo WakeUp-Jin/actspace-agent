@@ -50,3 +50,14 @@ pnpm check:package-cutover
 ## 第四部分：报告
 
 写到 `tmp/reports/space-j.md`：每项过或不过、证据（测试名、日志位置）；第二部分的结果；没覆盖的项和原因。
+
+## 批 3–5 之后补充（主会话）
+
+- 已有测试能证明的项，直接引用（写测试名和文件），不重复写；只给没有覆盖的项新写 `acceptance` 测试。已知覆盖：`packages/core/runtime/src/space-e2e.test.ts`（真实 Host：冷 Worker 用自己的 harness 和模型、派活、看板通知、各类会话的工具列表）；B 包「只有底座时请求逐字节不变」的测试（第 1 项）；D2 的 `agent-launch.test.ts`、`plugin-manager/src/test/agents.test.ts`、`migrate.test.ts`（第 3、4、5、15、16 项）；`scripts/test/plugin-edit-process.test.mjs` 第 15 项（底座修改长出 Agent，进程级）。先读各报告 `tmp/reports/space-*.md` 再判断。
+- 加三项：
+  17. Space 会话只读：归档后用户给协调会话或成员会话发消息被拒、错误写明原因；取回后能发；被移除成员的会话被拒；普通会话不受影响。
+  18. Space 有 git 工作目录时，第一个 Worker 用原目录，第二个 Worker 自动开工作树（cwd 是工作树目录），非 git 目录不开。
+  19. Host RPC `sessions.create` 带全局 Agent 的 `agentId` 能建会话并归给它；局部 Agent、不存在的 Agent 被拒并写明原因。
+- 第二部分再加：`pnpm check:service-access`、`pnpm check:hot-path-reads`、`pnpm check:scale-tests`、`pnpm check:home-layout`、`pnpm check:core-events`。跑 `pnpm test:scripts` 前先 `sh tmp/build-lock.sh pnpm --filter @actspace/agent-cli build`。
+- 第一部分的文档同步把批 3 加的东西也写进去：只读准入、工作树端口、投影封存后追加、统计按 Agent、RPC `agentId`；V1-02 第 9 节、V1-03 的「要改的地方」按实际代码更新。
+- 测试夹具、计数类的小问题可以直接修并写进报告；产品代码问题仍报主会话。

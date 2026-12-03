@@ -14,7 +14,7 @@ import {
 } from "@actspace/shared";
 import type { SessionHandle } from "@actspace/session-persistence";
 import type { SpaceRuntimePort } from "./ports.js";
-import { agentMessage, resultText } from "./texts.js";
+import { agentMessage, resultText, spaceText, type SpaceTextName } from "./texts.js";
 
 type IndexRow = Omit<SpaceMessageIndexEntry, "seq">;
 const DELIVERED = Symbol.for("actspace.space.delivered");
@@ -35,6 +35,9 @@ function receiptInSession(session: SessionHandle, id: string): string | undefine
     .get(id);
 }
 export class SpaceMessages {
+  #t(name: SpaceTextName, variables?: Record<string, string>): string {
+    return spaceText(name, variables, this.getText);
+  }
   readonly #entries: SpaceMessageIndexEntry[] = [];
   readonly #byId = new Map<string, SpaceMessageIndexEntry>();
   readonly #external = new Map<string, SpaceMessageIndexEntry>();
@@ -113,7 +116,7 @@ export class SpaceMessages {
       const member = space.members.find(
         (m) => m.agentId === request.notice.agentId && m.sessionId === request.notice.sessionId,
       );
-      if (!member) throw new SpaceServiceError("NOT_MEMBER", "Result sender is not a current Space member.");
+      if (!member) throw new SpaceServiceError("NOT_MEMBER", this.#t("resultSenderGone"));
       from = { kind: "agent", agentId: member.agentId, name: request.notice.agentName };
       to = [{ kind: "coordinator" }];
       text = resultText(request.notice, this.getText);
@@ -125,18 +128,18 @@ export class SpaceMessages {
       to = [{ kind: "external", source: request.source }];
       text = request.text;
       senderId = "main";
-      name = "协调 Agent";
+      name = this.#t("senderCoordinator");
       role = "coordinator";
     } else {
       from = request.from;
       to = request.to;
       text = request.text;
-      if (!to.length) throw new SpaceServiceError("INVALID_ARGUMENT", "Choose at least one Space recipient.");
+      if (!to.length) throw new SpaceServiceError("INVALID_ARGUMENT", this.#t("recipientRequired"));
       if (
         from.kind === "agent" &&
         !space.members.some((m) => m.agentId === (from as Extract<SpaceParty, { kind: "agent" }>).agentId)
       )
-        throw new SpaceServiceError("NOT_MEMBER", "Sender is not a Space member.");
+        throw new SpaceServiceError("NOT_MEMBER", this.#t("senderNotMember"));
       if (from.kind === "agent") {
         senderId = from.agentId;
         name = from.name ?? from.agentId;
@@ -147,7 +150,7 @@ export class SpaceMessages {
         role = "external";
       } else {
         senderId = from.kind === "user" ? "user" : "main";
-        name = from.kind === "user" ? "用户" : "协调 Agent";
+        name = this.#t(from.kind === "user" ? "senderUser" : "senderCoordinator");
         role = from.kind;
       }
     }
@@ -161,7 +164,7 @@ export class SpaceMessages {
                 ? space.members.find((m) => m.agentId === p.agentId)?.sessionId
                 : undefined;
           if (request.kind !== "reply" && !sessionId)
-            throw new SpaceServiceError("NOT_MEMBER", "Recipient is not a current Space member or coordinator.");
+            throw new SpaceServiceError("NOT_MEMBER", this.#t("recipientNotMember"));
           return [sessionId ?? "external", { party: p, sessionId }];
         }),
       ).values(),
@@ -183,7 +186,7 @@ export class SpaceMessages {
         if (previous) at = previous;
         else {
           await new MainAgentInbox(session).enqueue(
-            request.kind === "external" ? text : agentMessage(name, role, text),
+            request.kind === "external" ? text : agentMessage(name, role, text, this.getText),
             { taskId: `space:${id}`, kind: "space", title: at, status: request.kind },
             { source: "agent_message", senderId },
           );
@@ -192,7 +195,7 @@ export class SpaceMessages {
         await session.flush();
         opened.push({ session, party: recipient.party });
       } catch (cause) {
-        throw new SpaceServiceError("DELIVERY_FAILED", `Could not deliver to Session ${recipient.sessionId}.`, {
+        throw new SpaceServiceError("DELIVERY_FAILED", this.#t("deliveryFailed", { sessionId: recipient.sessionId }), {
           cause,
         });
       }

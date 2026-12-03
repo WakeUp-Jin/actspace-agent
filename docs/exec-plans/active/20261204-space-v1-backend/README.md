@@ -152,7 +152,7 @@ A1 落成代码，其余包照用。不够用时报告主会话，不在自己�
 - [x] 批 2：B、D1、G、H1、H2 + 主会话派的接线（本地提交见 git log；Sonnet 全量检查后修了 6 处，`./scripts/ci.sh` 通过）。
 - [x] 批 3：D2、E + 主会话派的接线；端到端（`runtime/src/space-e2e.test.ts`，真实 Host 启动）通过（本地提交 f9f9430e；test:scripts 进程级用例另修）。
 - [x] 批 4：F（改派 Opus）；端到端加了派活、看板通知、各类会话的工具列表（Sonnet 全量检查通过）。
-- [ ] 批 5：I。
+- [x] 批 5：I（各包测试、typecheck、lint 通过）。
 - [ ] 批 6：J。
 - [ ] 收尾：PR（等前端一起，或用户另定）。
 
@@ -235,4 +235,10 @@ A1 落成代码，其余包照用。不够用时报告主会话，不在自己�
   - `im.subscription`、`session.transcript` 进了 harness 共享服务清单，也是可选 Host 服务；tool-space 调用时取，没有时工具返回写明原因的错误（headless/CLI 没有订阅模块）。
   - Space 包的测试加了真实看板下的结果通知用例（`space/src/test/board-result.test.ts`）。
   - `session-transcript` 加子路径导出 `./query`：tool-space 从根入口导入会把 `@actspace/prompt` 打进 space-tools 产物。
+- 2026-12-04 批 5：
+  - 看板服务原来写死的英文错误挪进 `space-board/src/texts.ts` 改成中文；space-board、subscription 插件注入 `context.texts`。
+  - D2 的固定文字走 plugin-manager / harness-repo 的文本登记，没有登记表时用默认文字。
+  - HEAD 上本来没格式化的 12 个老文件没跑格式化（会产生上千行无关 diff）。
+  - 工程师提示词里「子 Agent」指 `agent` 工具派出的帮手，不是 Space 概念，保留。
+  - 发现缺口：协调 Agent 看不到名册，但设计 V1-03 第 85 行要它「先从名册里找」。补法：协调 Agent 的 Space 补充上下文带全局名册（id、名字、一句说明），名册变了才更新，不加工具。
 - 2026-12-04：调查后补进设计的两项（写进 V1-02）：文本登记表按 Agent 分开（r3）；Host 侧条目按「搬进 harness / 全局资源加适配层 / 全局契约按 Agent 路由」三种做法解耦，`hostPatch` 只留给追加事件编解码（r4 第 F 节）。

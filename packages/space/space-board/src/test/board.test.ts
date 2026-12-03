@@ -10,6 +10,7 @@ import {
   type BoardChange,
   type SpaceBoardService,
 } from "@actspace/shared";
+import { CONTEXT_TEXTS_SERVICE_ID, type ContextTextRegistration } from "@actspace/shared";
 import { apply, inject } from "../plugin.js";
 import { manifest } from "../manifest.js";
 import { SPACE_BOARD_SERVICE } from "../service-keys.js";
@@ -63,7 +64,7 @@ describe("board permission table (V1-05 section 3)", () => {
     const error = await rejection(board.addTask(SPACE, alice, { title: "x", detail: "", assignee: alice.agentId }));
     expect(error).toBeInstanceOf(BoardPermissionError);
     expect(error).toMatchObject({ code: "BOARD_PERMISSION_DENIED", action: "add-task" });
-    expect((error as Error).message).toContain("message the coordinator");
+    expect((error as Error).message).toContain("告诉协调 Agent");
     expect((await board.read(SPACE)).tasks).toHaveLength(1);
   });
 
@@ -90,11 +91,11 @@ describe("board permission table (V1-05 section 3)", () => {
     const other = await rejection(board.updateTask(SPACE, bob, "T1", { status: "blocked", note: "x" }));
     expect(other).toMatchObject({ code: "BOARD_PERMISSION_DENIED", action: "update-task" });
     expect((other as Error).message).toContain("agt_alice");
-    expect((other as Error).message).toContain("assigned to itself");
+    expect((other as Error).message).toContain("只能改派给自己的任务");
     for (const patch of [{ assignee: "agt_bob" }, { title: "x" }, { detail: "x" }]) {
       const error = await rejection(board.updateTask(SPACE, alice, "T1", patch));
       expect(error).toMatchObject({ code: "BOARD_PERMISSION_DENIED", action: "update-task" });
-      expect((error as Error).message).toContain("status and note");
+      expect((error as Error).message).toContain("status 和 note");
     }
     expect((await board.read(SPACE)).tasks[0]).toMatchObject({ assignee: "agt_alice", title: "Build", status: "done" });
   });
@@ -118,7 +119,7 @@ describe("board permission table (V1-05 section 3)", () => {
     await board.postNotice(SPACE, bob, "bob notice");
     const denied = await rejection(board.withdrawNotice(SPACE, alice, "N1"));
     expect(denied).toMatchObject({ code: "BOARD_PERMISSION_DENIED", action: "withdraw-notice" });
-    expect((denied as Error).message).toContain("the coordinator");
+    expect((denied as Error).message).toContain("协调 Agent");
     expect(((await rejection(board.withdrawNotice(SPACE, alice, "N3"))) as Error).message).toContain("agt_bob");
     expect(await board.withdrawNotice(SPACE, alice, "N2")).toMatchObject({ id: "N2", withdrawnAt: expect.any(String) });
     expect(await board.withdrawNotice(SPACE, lead, "N3")).toMatchObject({ id: "N3", withdrawnAt: expect.any(String) });
@@ -335,11 +336,27 @@ describe("notice digest (V1-05 section 5)", () => {
 });
 
 describe("plugin", () => {
+  /** A registry stand-in: what a plugin registers is what it can read back. */
+  const textsService = (() => {
+    const entries = new Map<string, ContextTextRegistration>();
+    return {
+      register: (entry: ContextTextRegistration) => {
+        entries.set(entry.id, entry);
+        return () => entries.delete(entry.id);
+      },
+      get: (id: string, variables: Record<string, unknown> = {}) =>
+        (entries.get(id)?.text ?? `missing text ${id}`).replace(/\{\{(\w+)\}\}/g, (_, key: string) =>
+          String(variables[key]),
+        ),
+    };
+  })();
   function fakeContext(dataRoot: string) {
     const provided = new Map<string, unknown>(),
       effects: Array<() => unknown> = [];
     const ctx = {
-      get: (id: string) => provided.get(id) ?? (id === "actspace.host.session" ? { dataRoot } : undefined),
+      get: (id: string) =>
+        provided.get(id) ??
+        (id === "actspace.host.session" ? { dataRoot } : id === CONTEXT_TEXTS_SERVICE_ID ? textsService : undefined),
       provide: (id: string, value: unknown) => provided.set(id, value),
       effect: (factory: () => unknown) => {
         const cleanup = factory();
@@ -387,6 +404,7 @@ describe("plugin", () => {
     const dataRoot = await root();
     const cordis = await createCordisRoot();
     cordis.context.provide?.("actspace.host.session", { dataRoot });
+    cordis.context.provide?.(CONTEXT_TEXTS_SERVICE_ID, textsService);
     await cordis.mount("board-test", ({ context }) => apply(context!));
     const service = cordis.getService<SpaceBoardService>("space.board")!;
     expect(await service.postNotice(SPACE, lead, "mounted")).toMatchObject({ id: "N1" });

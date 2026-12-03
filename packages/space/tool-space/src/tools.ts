@@ -8,6 +8,7 @@ import {
   type BoardTaskPatch,
   type BoardTaskStatus,
   type ContextTextGetter,
+  type ContextTextVariables,
   type SpaceBoardService,
   type SpaceJsonValue,
   type SpaceParty,
@@ -22,9 +23,11 @@ import type { ToolBodyResult, ToolRuntimeContract } from "@actspace/tool-runtime
 import { COORDINATOR_ONLY_TOOLS, HISTORY_TOOL_NAME } from "./gate.js";
 import type { TOOL_SPACE_TRANSCRIPT_VIEW, ToolSpaceService } from "./service-keys.js";
 import { TOOL_SPACE_PLUGIN_ID } from "./manifest.js";
-import { resolveText } from "./texts.js";
+import { resolveText, type DraftName } from "./texts.js";
 
 type Args = Readonly<Record<string, RuntimeJsonValue>>;
+/** Renders a registered text (the registry when there is one, else the built-in default). */
+type T = (name: DraftName, variables?: ContextTextVariables) => string;
 type SpaceToolName =
   | "message_agents"
   | "add_member"
@@ -54,6 +57,7 @@ export function registerSpaceTools(
   getText?: ContextTextGetter,
 ) {
   const { spaces, board } = ports;
+  const t: T = (name, variables) => resolveText(name, variables, getText);
   const register = (
     name: SpaceToolName,
     properties: Record<string, unknown>,
@@ -67,7 +71,7 @@ export function registerSpaceTools(
         pluginId: TOOL_SPACE_PLUGIN_ID,
         name,
         definitionVersion: 1,
-        description: resolveText(name, {}, getText),
+        description: t(name),
         inputSchema: { type: "object", properties, required, additionalProperties: false },
         effects: [],
         modes: ["plan", "agent"],
@@ -81,15 +85,10 @@ export function registerSpaceTools(
           try {
             const plan = service.planFor(context.sessionId),
               info = spaces.sessionContext(context.sessionId);
-            if (!plan.active || !info)
-              throw new SpaceServiceError("NOT_MEMBER", "This session is not a current Space member.");
-            if (info.archived)
-              throw new SpaceServiceError("ARCHIVED", "This Space is archived; restore it before using Space tools.");
+            if (!plan.active || !info) throw new SpaceServiceError("NOT_MEMBER", t("notMemberSession"));
+            if (info.archived) throw new SpaceServiceError("ARCHIVED", t("spaceArchived"));
             if (COORDINATOR_ONLY_TOOLS.has(name) && plan.role !== "coordinator")
-              throw new SpaceServiceError(
-                "BOARD_PERMISSION_DENIED",
-                `Only the coordinator can use ${name}; Worker Agents cannot. Message the coordinator with message_agents if this needs doing.`,
-              );
+              throw new SpaceServiceError("BOARD_PERMISSION_DENIED", t("coordinatorOnly", { tool: name }));
             const result = await run(args, { sessionId: context.sessionId, spaceId: info.spaceId, info });
             return {
               status: "completed",
@@ -114,8 +113,8 @@ export function registerSpaceTools(
       ["to", "text"],
       async (args, { info, spaceId }) => {
         if (!Array.isArray(args.to) || !args.to.length)
-          throw new SpaceServiceError("INVALID_ARGUMENT", "to must contain at least one recipient.");
-        const to: SpaceParty[] = args.to.map((value) => party(info, string(value, "to")));
+          throw new SpaceServiceError("INVALID_ARGUMENT", t("recipientsEmpty"));
+        const to: SpaceParty[] = args.to.map((value) => party(info, string(value, "to", t), t));
         return spaces.deliver({
           kind: "agent",
           spaceId,
@@ -124,7 +123,7 @@ export function registerSpaceTools(
               ? { kind: "coordinator" }
               : { kind: "agent", agentId: info.self.agentId!, name: info.self.name },
           to,
-          text: string(args.text, "text"),
+          text: string(args.text, "text", t),
         });
       },
     ),
@@ -139,26 +138,23 @@ export function registerSpaceTools(
       [],
       async (args, { spaceId }) => {
         if ((args.agentId !== undefined) === (args.name !== undefined))
-          throw new SpaceServiceError(
-            "INVALID_ARGUMENT",
-            "Provide agentId or name + guidance, choosing exactly one mode.",
-          );
+          throw new SpaceServiceError("INVALID_ARGUMENT", t("addMemberMode"));
         const input: AddMemberInput =
           args.agentId !== undefined
-            ? { addedBy: "coordinator", agentId: string(args.agentId, "agentId") }
+            ? { addedBy: "coordinator", agentId: string(args.agentId, "agentId", t) }
             : {
                 addedBy: "coordinator",
                 create: {
-                  name: string(args.name, "name"),
-                  description: args.description === undefined ? "" : string(args.description, "description"),
-                  guidance: string(args.guidance, "guidance"),
+                  name: string(args.name, "name", t),
+                  description: args.description === undefined ? "" : string(args.description, "description", t),
+                  guidance: string(args.guidance, "guidance", t),
                 },
               };
         return spaces.addMember(spaceId, input);
       },
     ),
     register("suggest_keep", { agentId: { type: "string" } }, ["agentId"], async (args, { spaceId }) => ({
-      suggested: await spaces.suggestKeep(spaceId, string(args.agentId, "agentId")),
+      suggested: await spaces.suggestKeep(spaceId, string(args.agentId, "agentId", t)),
     })),
     register(
       "board_read",
@@ -170,12 +166,12 @@ export function registerSpaceTools(
       },
       [],
       async (args, { info, spaceId }) => {
-        const section = args.section === undefined ? "all" : string(args.section, "section");
+        const section = args.section === undefined ? "all" : string(args.section, "section", t);
         if (!["tasks", "notices", "all"].includes(section))
-          throw new SpaceServiceError("INVALID_ARGUMENT", "section must be tasks, notices or all.");
-        const status = args.status === undefined ? undefined : taskStatus(args.status);
+          throw new SpaceServiceError("INVALID_ARGUMENT", t("sectionInvalid"));
+        const status = args.status === undefined ? undefined : taskStatus(args.status, t);
         const assignee =
-          args.assignee === undefined ? undefined : memberOf(info, string(args.assignee, "assignee")).agentId;
+          args.assignee === undefined ? undefined : memberOf(info, string(args.assignee, "assignee", t), t).agentId;
         const snapshot = await board.read(spaceId);
         return {
           version: snapshot.version,
@@ -221,24 +217,24 @@ export function registerSpaceTools(
         switch (args.op) {
           case "update_task": {
             const patch: { -readonly [K in keyof BoardTaskPatch]: BoardTaskPatch[K] } = {};
-            if (args.status !== undefined) patch.status = taskStatus(args.status);
-            if (args.note !== undefined) patch.note = rawString(args.note, "note");
-            if (args.title !== undefined) patch.title = rawString(args.title, "title");
-            if (args.detail !== undefined) patch.detail = rawString(args.detail, "detail");
+            if (args.status !== undefined) patch.status = taskStatus(args.status, t);
+            if (args.note !== undefined) patch.note = rawString(args.note, "note", t);
+            if (args.title !== undefined) patch.title = rawString(args.title, "title", t);
+            if (args.detail !== undefined) patch.detail = rawString(args.detail, "detail", t);
             // Only the coordinator's reassignment is resolved to a member; a Worker's is passed on so the board explains the refusal.
             if (args.assignee !== undefined)
               patch.assignee =
                 actor.kind === "coordinator"
-                  ? memberOf(info, string(args.assignee, "assignee")).agentId
-                  : rawString(args.assignee, "assignee");
-            return taskView(await board.updateTask(spaceId, actor, string(args.taskId, "taskId"), patch), info);
+                  ? memberOf(info, string(args.assignee, "assignee", t), t).agentId
+                  : rawString(args.assignee, "assignee", t);
+            return taskView(await board.updateTask(spaceId, actor, string(args.taskId, "taskId", t), patch), info);
           }
           case "post_notice":
-            return noticeView(await board.postNotice(spaceId, actor, string(args.text, "text")), info);
+            return noticeView(await board.postNotice(spaceId, actor, string(args.text, "text", t)), info);
           case "withdraw_notice":
-            return noticeView(await board.withdrawNotice(spaceId, actor, string(args.noticeId, "noticeId")), info);
+            return noticeView(await board.withdrawNotice(spaceId, actor, string(args.noticeId, "noticeId", t)), info);
           default:
-            throw new SpaceServiceError("INVALID_ARGUMENT", "op must be update_task, post_notice or withdraw_notice.");
+            throw new SpaceServiceError("INVALID_ARGUMENT", t("opInvalid"));
         }
       },
     ),
@@ -247,13 +243,13 @@ export function registerSpaceTools(
       { to: { type: "string" }, title: { type: "string" }, detail: { type: "string" } },
       ["to", "title", "detail"],
       async (args, { info, spaceId }) => {
-        const member = memberOf(info, string(args.to, "to"));
+        const member = memberOf(info, string(args.to, "to", t), t);
         const task = await board.addTask(
           spaceId,
           { kind: "coordinator" },
           {
-            title: string(args.title, "title"),
-            detail: rawString(args.detail, "detail"),
+            title: string(args.title, "title", t),
+            detail: rawString(args.detail, "detail", t),
             assignee: member.agentId,
           },
         );
@@ -263,7 +259,7 @@ export function registerSpaceTools(
             spaceId,
             from: { kind: "coordinator" },
             to: [{ kind: "agent", agentId: member.agentId, name: member.name }],
-            text: resolveText("taskAssigned", { id: task.id, title: task.title, detail: task.detail }, getText),
+            text: t("taskAssigned", { id: task.id, title: task.title, detail: task.detail }),
           });
           return { task: taskView(task, info), messageId: receipt.messageId };
         } catch (error) {
@@ -272,21 +268,19 @@ export function registerSpaceTools(
           try {
             await board.updateTask(spaceId, { kind: "coordinator" }, task.id, {
               status: "cancelled",
-              note: `Message to ${member.name} was not delivered: ${reason}`.slice(0, 500),
+              note: t("deliveryCancelNote", { name: member.name, reason }).slice(0, 500),
             });
           } catch (cancelError) {
             const also = cancelError instanceof Error ? cancelError.message : String(cancelError);
             throw new SpaceServiceError(
               "DELIVERY_FAILED",
-              `Task ${task.id} was recorded but ${member.name} did not receive it (${reason}), and cancelling it failed too (${also}). Cancel ${task.id} with board_update.`,
+              t("deliveryCancelFailed", { id: task.id, name: member.name, reason, also }),
               { cause: error },
             );
           }
-          throw new SpaceServiceError(
-            "DELIVERY_FAILED",
-            `The task was cancelled because ${member.name} did not receive it: ${reason}`,
-            { cause: error },
-          );
+          throw new SpaceServiceError("DELIVERY_FAILED", t("deliveryCancelled", { name: member.name, reason }), {
+            cause: error,
+          });
         }
       },
     ),
@@ -296,15 +290,11 @@ export function registerSpaceTools(
       ["eventId", "text"],
       async (args, { spaceId }) => {
         const subscription = ports.subscription();
-        if (!subscription)
-          throw new SpaceServiceError(
-            "NOT_FOUND",
-            "The subscription module is not available in this app, so external events cannot be replied to.",
-          );
+        if (!subscription) throw new SpaceServiceError("NOT_FOUND", t("replyUnavailable"));
         return subscription.replyExternal({
           spaceId,
-          eventId: string(args.eventId, "eventId"),
-          text: string(args.text, "text"),
+          eventId: string(args.eventId, "eventId", t),
+          text: string(args.text, "text", t),
         });
       },
     ),
@@ -320,29 +310,25 @@ export function registerSpaceTools(
       ["source", "reason"],
       async (args, { spaceId }) => {
         const subscription = ports.subscription();
-        if (!subscription)
-          throw new SpaceServiceError(
-            "NOT_FOUND",
-            "The subscription module is not available in this app, so a subscription cannot be proposed.",
-          );
+        if (!subscription) throw new SpaceServiceError("NOT_FOUND", t("proposeUnavailable"));
         if (
           args.filter !== undefined &&
           (typeof args.filter !== "object" || args.filter === null || Array.isArray(args.filter))
         )
-          throw new SpaceServiceError("INVALID_ARGUMENT", "filter must be an object.");
+          throw new SpaceServiceError("INVALID_ARGUMENT", t("filterObject"));
         if (args.replyAllowed !== undefined && typeof args.replyAllowed !== "boolean")
-          throw new SpaceServiceError("INVALID_ARGUMENT", "replyAllowed must be true or false.");
+          throw new SpaceServiceError("INVALID_ARGUMENT", t("replyAllowedBoolean"));
         const proposal = await subscription.propose(spaceId, {
-          source: string(args.source, "source"),
-          reason: string(args.reason, "reason"),
-          ...(args.name === undefined ? {} : { name: string(args.name, "name") }),
+          source: string(args.source, "source", t),
+          reason: string(args.reason, "reason", t),
+          ...(args.name === undefined ? {} : { name: string(args.name, "name", t) }),
           ...(args.filter === undefined ? {} : { filter: args.filter as Readonly<Record<string, SpaceJsonValue>> }),
           ...(args.replyAllowed === undefined ? {} : { replyAllowed: args.replyAllowed }),
         });
         return { proposalId: proposal.id, status: proposal.status, source: proposal.source };
       },
     ),
-    registerHistoryTool(tools, service, ports),
+    registerHistoryTool(tools, service, ports, t),
   ];
 }
 
@@ -350,9 +336,9 @@ export function registerSpaceTools(
  * `session_history` reads the caller's own records. The Host transcript service owns the query; this executor only
  * passes the authenticated session id, and refuses a session that belongs to no Agent (the base has no history tool).
  */
-function registerHistoryTool(tools: ToolRuntimeContract, service: ToolSpaceService, ports: SpaceToolPorts) {
+function registerHistoryTool(tools: ToolRuntimeContract, service: ToolSpaceService, ports: SpaceToolPorts, t: T) {
   return tools.register({
-    definition: { ...AGENT_HISTORY_TOOL, pluginId: TOOL_SPACE_PLUGIN_ID },
+    definition: { ...AGENT_HISTORY_TOOL, pluginId: TOOL_SPACE_PLUGIN_ID, description: t("session_history") },
     executor: {
       concurrencySafe: true,
       execute: async (args, context): Promise<ToolBodyResult> => {
@@ -361,16 +347,9 @@ function registerHistoryTool(tools: ToolRuntimeContract, service: ToolSpaceServi
             !service.planFor(context.sessionId).tools.includes(HISTORY_TOOL_NAME) ||
             ports.ownerOf(context.sessionId) === undefined
           )
-            throw new SpaceServiceError(
-              "NOT_MEMBER",
-              "session_history is only available to sessions that belong to an Agent.",
-            );
+            throw new SpaceServiceError("NOT_MEMBER", t("historyNotOwned"));
           const transcript = ports.transcript();
-          if (!transcript)
-            throw new SpaceServiceError(
-              "NOT_FOUND",
-              "The session record service is not available, so history cannot be read.",
-            );
+          if (!transcript) throw new SpaceServiceError("NOT_FOUND", t("historyUnavailable"));
           return (await createAgentHistoryExecutor(transcript).execute(args, context)) as ToolBodyResult;
         } catch (error) {
           return failure(error);
@@ -392,21 +371,20 @@ function failure(error: unknown): ToolBodyResult {
 }
 
 /** A member by id or unique name. */
-function memberOf(info: SpaceSessionContext, name: string): Member {
+function memberOf(info: SpaceSessionContext, name: string, t: T): Member {
   const matches = info.members.filter((m) => m.agentId === name || m.name === name);
-  if (matches.length !== 1)
-    throw new SpaceServiceError("NOT_MEMBER", `Recipient '${name}' is missing or ambiguous; use the member id.`);
+  if (matches.length !== 1) throw new SpaceServiceError("NOT_MEMBER", t("recipientUnknown", { name }));
   return matches[0]!;
 }
-function party(info: SpaceSessionContext, name: string): SpaceParty {
+function party(info: SpaceSessionContext, name: string, t: T): SpaceParty {
   if (name === "coordinator" || name === "协调 Agent") return { kind: "coordinator" };
-  const member = memberOf(info, name);
+  const member = memberOf(info, name, t);
   return { kind: "agent", agentId: member.agentId, name: member.name };
 }
-function taskStatus(value: RuntimeJsonValue | undefined): BoardTaskStatus {
-  const status = string(value, "status") as BoardTaskStatus;
+function taskStatus(value: RuntimeJsonValue | undefined, t: T): BoardTaskStatus {
+  const status = string(value, "status", t) as BoardTaskStatus;
   if (!BOARD_TASK_STATUSES.includes(status))
-    throw new SpaceServiceError("INVALID_ARGUMENT", `status must be one of ${BOARD_TASK_STATUSES.join(", ")}.`);
+    throw new SpaceServiceError("INVALID_ARGUMENT", t("statusInvalid", { statuses: BOARD_TASK_STATUSES.join("、") }));
   return status;
 }
 function taskView(task: BoardTask, info: SpaceSessionContext) {
@@ -434,13 +412,13 @@ function noticeView(notice: BoardNotice, info: SpaceSessionContext) {
     ...(notice.withdrawnAt === undefined ? {} : { withdrawnAt: notice.withdrawnAt }),
   };
 }
-function string(value: RuntimeJsonValue | undefined, key: string): string {
+function string(value: RuntimeJsonValue | undefined, key: string, t: T): string {
   if (typeof value !== "string" || !value.trim())
-    throw new SpaceServiceError("INVALID_ARGUMENT", `${key} must be a non-empty string.`);
+    throw new SpaceServiceError("INVALID_ARGUMENT", t("argEmpty", { key }));
   return value;
 }
 /** A string that may be empty (a note or detail). */
-function rawString(value: RuntimeJsonValue | undefined, key: string): string {
-  if (typeof value !== "string") throw new SpaceServiceError("INVALID_ARGUMENT", `${key} must be a string.`);
+function rawString(value: RuntimeJsonValue | undefined, key: string, t: T): string {
+  if (typeof value !== "string") throw new SpaceServiceError("INVALID_ARGUMENT", t("argString", { key }));
   return value;
 }

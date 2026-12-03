@@ -38,7 +38,7 @@ describe("Space plugin lifecycle", () => {
       await one.service.update(one.original.id, { name: "Only one" });
       expect(await two.service.get(one.original.id)).toBeNull();
       expect((await two.service.list())[0].name).toBe("Build");
-      expect(one.texts.has("message/space/result")).toBe(true);
+      expect(one.texts.has("message/space/result/done")).toBe(true);
     } finally {
       await one.root.dispose();
       await two.root.dispose();

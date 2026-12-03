@@ -17,3 +17,4 @@ export * from "./context-review.js";
 export * from "./agent-layout.js";
 export * from "./copy-bundle.js";
 export * from "./shared-packages.js";
+export * from "./texts.js";

@@ -7,6 +7,7 @@ import { checkComposition, harnessPaths, headOf, type EditRecord } from "@actspa
 import { HostWritableRoots } from "@actspace/tool-runtime";
 import type { PluginEditReview } from "@actspace/shared/runtime-v2";
 import { PluginEdits, type PluginEditApproval, type PluginEditsHarness, type PluginEditsOptions } from "../edits.js";
+import { registerPluginEditNoticeTexts } from "../texts.js";
 import { fakeContextTexts } from "./context-fixture.js";
 import { BASE, BUILTIN, FS_READ_MANIFEST, NO_HOST, requireBuiltRuntime, SOURCES_ROOT, sharedModules, tempDir, TYPES_ROOT } from "./fixtures.js";
 
@@ -43,7 +44,9 @@ export async function setup(options: { approve?: PluginEditApproval; failure?: A
   const errors: unknown[] = [];
   const delivered = { count: 0 };
   const roots = new HostWritableRoots();
+  // The Host registers the notice texts once at start; the manager reads them back through the registry.
   const texts = fakeContextTexts();
+  registerPluginEditNoticeTexts(texts);
   const config: PluginEditsOptions = {
     dataRoot, artifactRoot, sharedModules: modules, typesRoot: TYPES_ROOT,
     builtin: { sourcesRoot: SOURCES_ROOT, builtinManifests: new Map([["filesystem-read", FS_READ_MANIFEST]]) },

@@ -3,12 +3,22 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { SPACE_SERVICE } from "@actspace/space";
+import { CONTEXT_TEXTS_SERVICE_ID } from "@actspace/shared";
 import { apply, inject } from "../plugin.js";
 import { manifest } from "../manifest.js";
 import { SUBSCRIPTION_HOST_PORT, SUBSCRIPTION_SERVICE } from "../service-keys.js";
 import type { Subscriptions } from "../service.js";
 import { fakeSource } from "./helpers.js";
 
+/** A registry stand-in: what a plugin registers is what it can read back. */
+function fakeTexts() {
+  const entries = new Map<string, { text: string }>();
+  return {
+    register: (entry: { id: string; text: string }) => { entries.set(entry.id, entry); return () => entries.delete(entry.id); },
+    get: (id: string, variables: Record<string, unknown> = {}) =>
+      (entries.get(id)?.text ?? "").replace(/\{\{(\w+)\}\}/g, (_, key: string) => String(variables[key])),
+  };
+}
 function fakeContext(services: Record<string, unknown> = {}) {
   const provided = new Map<string, unknown>();
   const disposers: (() => unknown)[] = [];
@@ -27,13 +37,13 @@ describe("subscription plugin", () => {
   });
   it("fails at load time when the Space or credential Host port is missing", async () => {
     await expect(apply(fakeContext().ctx)).rejects.toThrow("requires space.service");
-    await expect(apply(fakeContext({ [SPACE_SERVICE.id]: {} }).ctx)).rejects.toThrow("requires actspace.host.subscription");
+    await expect(apply(fakeContext({ [SPACE_SERVICE.id]: {}, [CONTEXT_TEXTS_SERVICE_ID]: fakeTexts() }).ctx)).rejects.toThrow("requires actspace.host.subscription");
   });
   it("two installed plugin copies isolate registrations, observers, cursors and lifecycle", async () => {
     const root = await mkdtemp(join(tmpdir(), "subscription-lifecycle-"));
     const host = (directory: string) => ({ dataRoot: join(root, directory), secrets: { get: async () => undefined, set: async () => {}, delete: async () => {} } });
-    const one = fakeContext({ [SPACE_SERVICE.id]: {}, [SUBSCRIPTION_HOST_PORT.id]: host("one") });
-    const two = fakeContext({ [SPACE_SERVICE.id]: {}, [SUBSCRIPTION_HOST_PORT.id]: host("two") });
+    const one = fakeContext({ [SPACE_SERVICE.id]: {}, [CONTEXT_TEXTS_SERVICE_ID]: fakeTexts(), [SUBSCRIPTION_HOST_PORT.id]: host("one") });
+    const two = fakeContext({ [SPACE_SERVICE.id]: {}, [CONTEXT_TEXTS_SERVICE_ID]: fakeTexts(), [SUBSCRIPTION_HOST_PORT.id]: host("two") });
     try {
       await apply(one.ctx); await apply(two.ctx);
       const first = one.provided.get(SUBSCRIPTION_SERVICE.id) as Subscriptions;

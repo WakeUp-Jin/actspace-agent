@@ -45,7 +45,7 @@ describe("assign_task", () => {
       status: "failed",
       failure: { code: "DELIVERY_FAILED", message: expect.stringContaining("mailbox is not writable") },
     });
-    expect(result.failure!.message).toContain("cancelled");
+    expect(result.failure!.message).toContain("已取消");
     expect(f.board.tasks).toMatchObject([
       { id: "T1", status: "cancelled", note: expect.stringContaining("mailbox is not writable") },
     ]);
@@ -85,7 +85,7 @@ describe("coordinator-only tools refuse a Worker even through a captured executo
     const result = await f.call(name, args, "member");
     expect(result).toMatchObject({
       status: "failed",
-      failure: { code: "BOARD_PERMISSION_DENIED", message: expect.stringContaining("Only the coordinator") },
+      failure: { code: "BOARD_PERMISSION_DENIED", message: expect.stringContaining("只有协调 Agent") },
     });
     expect(f.board.tasks).toEqual([]);
     expect(f.subscription.replyExternal).not.toHaveBeenCalled();
@@ -225,7 +225,7 @@ describe("reply_external and propose_subscription", () => {
     const bare = setup(headers, { members });
     expect(await bare.call("reply_external", { eventId: "evt_1", text: "x" }, "lead")).toMatchObject({
       status: "failed",
-      failure: { message: expect.stringContaining("subscription module is not available") },
+      failure: { message: expect.stringContaining("没有订阅模块") },
     });
     await f.dispose();
     await bare.dispose();
@@ -292,7 +292,7 @@ describe("session_history follows ownership, not the Space", () => {
     const f = setup({ ...headers, direct: {} }, { owners: { direct: "agt_x" } });
     expect(await f.call(HISTORY_TOOL_NAME, {}, "direct")).toMatchObject({
       status: "failed",
-      failure: { message: expect.stringContaining("not available") },
+      failure: { message: expect.stringContaining("不可用") },
     });
     await f.dispose();
   });

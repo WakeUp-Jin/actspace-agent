@@ -251,8 +251,8 @@ it("assign_task and the board: board entry, woken Worker, board_update, notice s
   expect(coordinatorRequests().every(item => noticeCount(item) === 0)).toBe(true);
   // Headless Host: no subscription module, so reply_external / propose_subscription fail with a stated reason.
   const turn1Last = coordinatorRequests()[coordinatorRequests().length - 1]!;
-  expect(turn1Last.toolText).toContain("subscription module is not available");
-  expect(turn1Last.toolText.split("subscription module is not available").length - 1).toBe(2);
+  expect(turn1Last.toolText).toContain("这个应用里没有订阅模块");
+  expect(turn1Last.toolText.split("这个应用里没有订阅模块").length - 1).toBe(2);
 
   // --- The Worker runs: board_update (done), board_update (notice), reply; the result notice wakes the coordinator.
   release();

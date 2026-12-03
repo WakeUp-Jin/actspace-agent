@@ -33,7 +33,7 @@ describe("Space tools lifecycle and session boundaries", () => {
       lead = await f.render("lead");
     expect(worker[0].tools?.map((t) => t.name).sort()).toEqual(["board_read", "board_update", "message_agents"]);
     expect(lead[0].tools?.map((t) => t.name).sort()).toEqual([...SPACE_TOOL_NAMES.coordinator].sort());
-    expect(JSON.stringify(worker[1].system)).toContain("Space 的成员");
+    expect(JSON.stringify(worker[1].system)).toContain("你是这个 Space 的一名成员");
     expect(worker[1].supplements?.[0].text).toContain("Be careful");
     // Nobody has posted a notice yet: no board supplement at all.
     expect(worker[1].supplements).toHaveLength(1);
@@ -51,7 +51,7 @@ describe("Space tools lifecycle and session boundaries", () => {
         .executor.execute({ agentId: "agt_worker" }, { sessionId: "member" } as never);
       expect(result).toMatchObject({
         status: "failed",
-        failure: { code: "BOARD_PERMISSION_DENIED", message: expect.stringContaining("Only the coordinator") },
+        failure: { code: "BOARD_PERMISSION_DENIED", message: expect.stringContaining("只有协调 Agent") },
       });
     }
     expect(f.spaces.addMember).not.toHaveBeenCalled();

@@ -16,6 +16,6 @@ export const manifest = defineBuiltinPluginManifest({
   entry: { entryId: "space-board", behavior: "./plugin.js" },
   host: { required: [], optional: [] },
   frontend: null,
-  injects: ["actspace.host.session"],
+  injects: ["actspace.host.session", "context.texts"],
   contributions: { services: ["space.board"], tools: [], prompts: [], events: [] },
 });

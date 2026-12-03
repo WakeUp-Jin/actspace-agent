@@ -25,6 +25,7 @@
 ## 依赖的服务
 
 - `actspace.host.session`（必需）
+- `context.texts`（必需）
 
 ## 注册的工具
 

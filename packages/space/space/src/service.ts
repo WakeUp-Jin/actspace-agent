@@ -27,7 +27,7 @@ import {
   type SubscriptionService,
 } from "@actspace/shared";
 import type { SessionAdmission } from "@actspace/agent-service";
-import { admissionText } from "./texts.js";
+import { admissionText, spaceText, type SpaceTextName } from "./texts.js";
 import type { SpaceRuntimePort } from "./ports.js";
 import { SpaceMessages } from "./messages.js";
 import { sessionFacts, type FinishedRun } from "./session-state.js";
@@ -240,7 +240,7 @@ export class SpaceManager implements SpaceService {
       this.#active(state);
       let agent: AgentRecord;
       if ("create" in input && typeof input.create.guidance !== "string")
-        throw new SpaceServiceError("INVALID_ARGUMENT", "A local Agent requires working guidance.");
+        throw new SpaceServiceError("INVALID_ARGUMENT", this.#t("guidanceRequired"));
       if ("agentId" in input) agent = await this.#globalAgent(input.agentId);
       else
         agent = await this.options.roster.create({
@@ -452,9 +452,9 @@ export class SpaceManager implements SpaceService {
     return this.#mutate(id, async (state) => {
       this.#active(state);
       if (!state.record.members.some((m) => m.agentId === agentId))
-        throw new SpaceServiceError("NOT_MEMBER", "Only a current Space member can be kept.");
+        throw new SpaceServiceError("NOT_MEMBER", this.#t("keepNotMember"));
       if (this.#agents.get(agentId)?.scope === "global")
-        throw new SpaceServiceError("INVALID_ARGUMENT", "This Agent is already global.");
+        throw new SpaceServiceError("INVALID_ARGUMENT", this.#t("keepAlreadyGlobal"));
       if (state.record.keepSuggested?.includes(agentId)) return false;
       await this.#save(
         state,
@@ -472,10 +472,14 @@ export class SpaceManager implements SpaceService {
   async admission(sessionId: string, ref: SessionSpaceRef): Promise<SessionAdmission> {
     await this.ready();
     const state = this.#states.get(ref.spaceId);
-    if (!state) return { ok: false, code: "SPACE_GONE", message: admissionText("gone") };
+    if (!state) return { ok: false, code: "SPACE_GONE", message: admissionText("gone", {}, this.options.getText) };
     const record = state.record;
     if (record.state === "archived")
-      return { ok: false, code: "SPACE_ARCHIVED", message: admissionText("archived", { name: record.name }) };
+      return {
+        ok: false,
+        code: "SPACE_ARCHIVED",
+        message: admissionText("archived", { name: record.name }, this.options.getText),
+      };
     const current =
       ref.role === "coordinator"
         ? record.coordinator.sessionId === sessionId
@@ -484,7 +488,7 @@ export class SpaceManager implements SpaceService {
       return {
         ok: false,
         code: "SPACE_NOT_MEMBER",
-        message: admissionText("notMember", { name: record.name, role: ref.role === "coordinator" ? "协调" : "成员" }),
+        message: admissionText("notMember", { name: record.name, role: ref.role }, this.options.getText),
       };
     return { ok: true };
   }
@@ -672,7 +676,11 @@ export class SpaceManager implements SpaceService {
       const sessionId = await runtime.create(result.workspaceRoot, ownership, result.worktree);
       return {
         sessionId,
-        worktree: { path: result.workspaceRoot, branch: result.worktree.branch, baseBranch: result.worktree.baseBranch },
+        worktree: {
+          path: result.workspaceRoot,
+          branch: result.worktree.branch,
+          baseBranch: result.worktree.baseBranch,
+        },
         undo,
       };
     } catch (error) {
@@ -749,11 +757,14 @@ export class SpaceManager implements SpaceService {
     this.#refresh(state);
     this.#emit(record.id, { type: "space-changed", space: record });
   }
+  #t(name: SpaceTextName, variables?: Record<string, string>): string {
+    return spaceText(name, variables, this.options.getText);
+  }
   async #state(id: string): Promise<State> {
     await this.ready();
     assertSpaceId(id);
     const state = this.#states.get(id);
-    if (!state) throw new SpaceServiceError("NOT_FOUND", `Space ${id} does not exist.`);
+    if (!state) throw new SpaceServiceError("NOT_FOUND", this.#t("spaceNotFound", { id }));
     return state;
   }
   async #mutate<T>(id: string, operation: (state: State) => Promise<T>): Promise<T> {
@@ -772,10 +783,7 @@ export class SpaceManager implements SpaceService {
   }
   #active(state: State): void {
     if (state.record.state === "archived")
-      throw new SpaceServiceError(
-        "ARCHIVED",
-        `Space ${state.record.name} is archived; restore it before sending messages or editing members.`,
-      );
+      throw new SpaceServiceError("ARCHIVED", this.#t("spaceArchived", { name: state.record.name }));
   }
   #sessionIds(record: SpaceRecord): string[] {
     return [record.coordinator.sessionId, ...record.members.map((m) => m.sessionId)];
@@ -790,9 +798,8 @@ export class SpaceManager implements SpaceService {
   }
   async #globalAgent(id: string): Promise<AgentRecord> {
     const agent = await this.options.roster.get(id);
-    if (!agent) throw new SpaceServiceError("NOT_FOUND", `Agent ${id} does not exist.`);
-    if (agent.scope !== "global")
-      throw new SpaceServiceError("NOT_GLOBAL", "Only global roster Agents can be added to a Space.");
+    if (!agent) throw new SpaceServiceError("NOT_FOUND", this.#t("agentNotFound", { id }));
+    if (agent.scope !== "global") throw new SpaceServiceError("NOT_GLOBAL", this.#t("agentNotGlobal"));
     this.#agents.set(id, agent);
     return agent;
   }

@@ -49,6 +49,7 @@ describe("harness engineer prompt", () => {
       "能用上下文改动解决的，不写代码", "常驻文本", "8000", "tool/read_file/description",
       "`harness_inspect`", "`context`", "`entry`", "`mode: append`", "`mode: replace`", "`base`", "基于旧版默认文本",
       "`replay`", "`model`", "references/context.md", "message/plugin-edit/submit", "「修改名：」",
+      "一次运行改谁", "Worker Agent", "bundle:<包名>", "先复制一份",
     ]) expect(HARNESS_ENGINEER_PROMPT).toContain(phrase);
     // The prompt is a text entry without variables: a literal {{name}} would count as an undeclared variable in an override.
     expect(HARNESS_ENGINEER_PROMPT).not.toMatch(/\{\{[^{}\s]+\}\}/);

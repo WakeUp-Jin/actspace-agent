@@ -33,7 +33,7 @@ describe("Feishu source", () => {
     expect(await source.receive(host, account, "bot", own)).toBe("filtered");
     const image = message(); image.message.message_type = "image";
     await source.receive(host, account, "bot", image);
-    expect(host.receive).toHaveBeenLastCalledWith(expect.objectContaining({ text: "[图片，第一版不接收]" }));
+    expect(host.receive).toHaveBeenLastCalledWith(expect.objectContaining({ text: "[对方发来一张图片，现在收不到图片内容]" }));
   });
 
   it("waits for persistence normally and returns at 2 seconds when persistence is stuck", async () => {

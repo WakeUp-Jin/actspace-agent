@@ -32,6 +32,7 @@
 
 ## 谁依赖它
 
+- [`space-board`](space-board.md)：`context.texts`（必需）
 - [`space`](space.md)：`context.texts`（必需）
 - [`agent-runtime`](agent-runtime.md)：`context.texts`（必需）
 - [`desktop-app`](desktop-app.md)：`context.texts`（必需）
@@ -41,6 +42,7 @@
 - [`harness-evaluation`](harness-evaluation.md)：`context.texts`（必需）
 - [`harness-engineer`](harness-engineer.md)：`context.texts`（必需）
 - [`harness-engineer-prompt`](harness-engineer-prompt.md)：`context.texts`（必需）
+- [`subscription`](subscription.md)：`context.texts`（必需）
 - [`auto-review`](auto-review.md)：`context.texts`（必需）
 - [`tools-runtime`](tools-runtime.md)：`context.texts`（必需）
 - [`context-files`](context-files.md)：`context.texts`（必需）

@@ -16,10 +16,12 @@ import {
   type BoardTask,
   type BoardTaskInput,
   type BoardTaskPatch,
+  type ContextTextGetter,
+  type ContextTextVariables,
   type SpaceBoardService,
   type Unsubscribe,
 } from "@actspace/shared";
-import { noticeLine } from "./texts.js";
+import { boardText, noticeLine, type BoardTextName } from "./texts.js";
 
 /** 骨架：看板服务能装载，方法先抛「还没实现」。其他包的单元测试想要一个不落盘的占位时用它。 */
 export function createBoardSkeleton(): SpaceBoardService {
@@ -54,6 +56,8 @@ export type BoardOptions = {
   readonly now?: () => Date;
   /** 监听器抛错时报告；不影响写入。 */
   readonly onError?: (error: unknown) => void;
+  /** 渲染给模型看的错误文字；没有就用 `texts.ts` 里的默认文字。 */
+  readonly getText?: ContextTextGetter;
 };
 
 const EMPTY_DIGEST: BoardNoticeDigest = Object.freeze({
@@ -147,21 +151,6 @@ function validActor(actor: BoardActor | undefined): actor is BoardActor {
 }
 const sameActor = (a: BoardActor, b: BoardActor) =>
   a.kind === "coordinator" ? b.kind === "coordinator" : b.kind === "worker" && a.agentId === b.agentId;
-const describe = (actor: BoardActor) => (actor.kind === "coordinator" ? "the coordinator" : `Agent ${actor.agentId}`);
-
-function text(value: unknown, key: string, max: number, options: { readonly allowEmpty?: boolean } = {}): string {
-  if (typeof value !== "string" || (!options.allowEmpty && !value.trim()))
-    throw new SpaceServiceError(
-      "INVALID_ARGUMENT",
-      `${key} must be ${options.allowEmpty ? "a string" : "a non-empty string"}.`,
-    );
-  if (value.length > max)
-    throw new SpaceServiceError(
-      "INVALID_ARGUMENT",
-      `${key} is too long (${value.length} characters, at most ${max}); shorten it.`,
-    );
-  return value;
-}
 
 /**
  * 看板服务（V1-05）。每个 Space 一份 `board.jsonl`（通用追加存储：顺序号、校验和、串行写、截掉写了一半的尾行）；
@@ -176,16 +165,32 @@ export class BoardManager implements SpaceBoardService {
   #disposed = false;
   constructor(private readonly options: BoardOptions) {}
 
+  #t(name: BoardTextName, variables?: ContextTextVariables): string {
+    return boardText(name, variables, this.options.getText);
+  }
+  #describe(actor: BoardActor): string {
+    return actor.kind === "coordinator"
+      ? this.#t("authorCoordinator")
+      : this.#t("authorWorker", { agentId: actor.agentId });
+  }
+  #text(value: unknown, key: string, max: number, options: { readonly allowEmpty?: boolean } = {}): string {
+    if (typeof value !== "string" || (!options.allowEmpty && !value.trim()))
+      throw new SpaceServiceError("INVALID_ARGUMENT", this.#t(options.allowEmpty ? "argString" : "argEmpty", { key }));
+    if (value.length > max)
+      throw new SpaceServiceError("INVALID_ARGUMENT", this.#t("tooLong", { key, length: value.length, max }));
+    return value;
+  }
+
   #assertId(spaceId: string): void {
     if (!/^spc_[A-Za-z0-9_-]{1,120}$/.test(spaceId))
-      throw new SpaceServiceError("INVALID_ARGUMENT", `Invalid Space id: ${spaceId}`);
+      throw new SpaceServiceError("INVALID_ARGUMENT", this.#t("invalidSpaceId", { spaceId }));
   }
 
   #board(spaceId: string): Promise<SpaceBoard> {
     this.#assertId(spaceId);
-    if (this.#disposed) return Promise.reject(new SpaceServiceError("NOT_FOUND", "The board service is shut down."));
+    if (this.#disposed) return Promise.reject(new SpaceServiceError("NOT_FOUND", this.#t("serviceStopped")));
     if (this.#forgotten.has(spaceId))
-      return Promise.reject(new SpaceServiceError("NOT_FOUND", `The board of Space ${spaceId} was deleted.`));
+      return Promise.reject(new SpaceServiceError("NOT_FOUND", this.#t("boardDeleted", { spaceId })));
     const loaded = this.#boards.get(spaceId);
     if (loaded) return Promise.resolve(loaded);
     let loading = this.#loading.get(spaceId);
@@ -245,15 +250,11 @@ export class BoardManager implements SpaceBoardService {
 
   addTask(spaceId: string, actor: BoardActor, input: BoardTaskInput): Promise<BoardTask> {
     return this.#write(spaceId, async (board) => {
-      if (!validActor(actor)) throw new SpaceServiceError("INVALID_ARGUMENT", "A valid actor is required.");
-      if (actor.kind !== "coordinator")
-        throw new BoardPermissionError(
-          "add-task",
-          "Only the coordinator can add tasks to the board. A Worker Agent that finds extra work should message the coordinator with message_agents.",
-        );
-      const title = text(input.title, "title", BOARD_TITLE_MAX_CHARS).trim();
-      const detail = text(input.detail ?? "", "detail", BOARD_DETAIL_MAX_CHARS, { allowEmpty: true });
-      const assignee = text(input.assignee, "assignee", 200).trim();
+      if (!validActor(actor)) throw new SpaceServiceError("INVALID_ARGUMENT", this.#t("actorRequired"));
+      if (actor.kind !== "coordinator") throw new BoardPermissionError("add-task", this.#t("addTaskDenied"));
+      const title = this.#text(input.title, "title", BOARD_TITLE_MAX_CHARS).trim();
+      const detail = this.#text(input.detail ?? "", "detail", BOARD_DETAIL_MAX_CHARS, { allowEmpty: true });
+      const assignee = this.#text(input.assignee, "assignee", 200).trim();
       const at = (this.options.now?.() ?? new Date()).toISOString();
       const task: BoardTask = Object.freeze({
         id: `T${board.nextTask}`,
@@ -271,43 +272,40 @@ export class BoardManager implements SpaceBoardService {
 
   updateTask(spaceId: string, actor: BoardActor, taskId: string, patch: BoardTaskPatch): Promise<BoardTask> {
     return this.#write(spaceId, async (board) => {
-      if (!validActor(actor)) throw new SpaceServiceError("INVALID_ARGUMENT", "A valid actor is required.");
+      if (!validActor(actor)) throw new SpaceServiceError("INVALID_ARGUMENT", this.#t("actorRequired"));
       const task = board.tasks.get(taskId);
-      if (!task)
-        throw new SpaceServiceError(
-          "NOT_FOUND",
-          `Board task ${taskId} does not exist; read the board to see the task ids.`,
-        );
-      if (!patch || typeof patch !== "object") throw new SpaceServiceError("INVALID_ARGUMENT", "patch is required.");
+      if (!task) throw new SpaceServiceError("NOT_FOUND", this.#t("taskNotFound", { taskId }));
+      if (!patch || typeof patch !== "object")
+        throw new SpaceServiceError("INVALID_ARGUMENT", this.#t("patchRequired"));
       const keys = (["title", "detail", "assignee", "status", "note"] as const).filter(
         (key) => patch[key] !== undefined,
       );
-      if (keys.length === 0)
-        throw new SpaceServiceError("INVALID_ARGUMENT", "patch changes nothing; give at least one field.");
+      if (keys.length === 0) throw new SpaceServiceError("INVALID_ARGUMENT", this.#t("patchEmpty"));
       if (actor.kind === "worker") {
         if (task.assignee !== actor.agentId)
           throw new BoardPermissionError(
             "update-task",
-            `Task ${taskId} is assigned to ${task.assignee}. A Worker Agent can only update tasks assigned to itself; message the coordinator if this one should change.`,
+            this.#t("workerOthersTask", { taskId, assignee: task.assignee }),
           );
         const forbidden = keys.filter((key) => key !== "status" && key !== "note");
         if (forbidden.length)
-          throw new BoardPermissionError(
-            "update-task",
-            `A Worker Agent can only change a task's status and note, not ${forbidden.join(", ")}. Ask the coordinator to change the title, details or assignee.`,
-          );
+          throw new BoardPermissionError("update-task", this.#t("workerFields", { fields: forbidden.join("、") }));
       }
       const next: { -readonly [K in keyof BoardTask]: BoardTask[K] } = { ...task };
-      if (patch.title !== undefined) next.title = text(patch.title, "title", BOARD_TITLE_MAX_CHARS).trim();
+      if (patch.title !== undefined) next.title = this.#text(patch.title, "title", BOARD_TITLE_MAX_CHARS).trim();
       if (patch.detail !== undefined)
-        next.detail = text(patch.detail, "detail", BOARD_DETAIL_MAX_CHARS, { allowEmpty: true });
-      if (patch.assignee !== undefined) next.assignee = text(patch.assignee, "assignee", 200).trim();
+        next.detail = this.#text(patch.detail, "detail", BOARD_DETAIL_MAX_CHARS, { allowEmpty: true });
+      if (patch.assignee !== undefined) next.assignee = this.#text(patch.assignee, "assignee", 200).trim();
       if (patch.status !== undefined) {
         if (!BOARD_TASK_STATUSES.includes(patch.status))
-          throw new SpaceServiceError("INVALID_ARGUMENT", `status must be one of ${BOARD_TASK_STATUSES.join(", ")}.`);
+          throw new SpaceServiceError(
+            "INVALID_ARGUMENT",
+            this.#t("statusInvalid", { statuses: BOARD_TASK_STATUSES.join("、") }),
+          );
         next.status = patch.status;
       }
-      if (patch.note !== undefined) next.note = text(patch.note, "note", BOARD_NOTE_MAX_CHARS, { allowEmpty: true });
+      if (patch.note !== undefined)
+        next.note = this.#text(patch.note, "note", BOARD_NOTE_MAX_CHARS, { allowEmpty: true });
       const unchanged =
         next.title === task.title &&
         next.detail === task.detail &&
@@ -328,8 +326,8 @@ export class BoardManager implements SpaceBoardService {
 
   postNotice(spaceId: string, actor: BoardActor, body: string): Promise<BoardNotice> {
     return this.#write(spaceId, async (board) => {
-      if (!validActor(actor)) throw new SpaceServiceError("INVALID_ARGUMENT", "A valid actor is required.");
-      const noticeText = text(body, "text", BOARD_NOTICE_MAX_CHARS).trim();
+      if (!validActor(actor)) throw new SpaceServiceError("INVALID_ARGUMENT", this.#t("actorRequired"));
+      const noticeText = this.#text(body, "text", BOARD_NOTICE_MAX_CHARS).trim();
       const notice: BoardNotice = Object.freeze({
         id: `N${board.nextNotice}`,
         text: noticeText,
@@ -343,18 +341,14 @@ export class BoardManager implements SpaceBoardService {
 
   withdrawNotice(spaceId: string, actor: BoardActor, noticeId: string): Promise<BoardNotice> {
     return this.#write(spaceId, async (board) => {
-      if (!validActor(actor)) throw new SpaceServiceError("INVALID_ARGUMENT", "A valid actor is required.");
+      if (!validActor(actor)) throw new SpaceServiceError("INVALID_ARGUMENT", this.#t("actorRequired"));
       const notice = board.notices.get(noticeId);
-      if (!notice)
-        throw new SpaceServiceError(
-          "NOT_FOUND",
-          `Board notice ${noticeId} does not exist; read the board to see the notice ids.`,
-        );
-      if (notice.withdrawnAt) throw new SpaceServiceError("CONFLICT", `Notice ${noticeId} was already withdrawn.`);
+      if (!notice) throw new SpaceServiceError("NOT_FOUND", this.#t("noticeNotFound", { noticeId }));
+      if (notice.withdrawnAt) throw new SpaceServiceError("CONFLICT", this.#t("noticeAlreadyWithdrawn", { noticeId }));
       if (actor.kind === "worker" && !sameActor(actor, notice.author))
         throw new BoardPermissionError(
           "withdraw-notice",
-          `Notice ${noticeId} was posted by ${describe(notice.author)}. A Worker Agent can only withdraw its own notices; ask the coordinator to withdraw this one.`,
+          this.#t("withdrawOthers", { noticeId, author: this.#describe(notice.author) }),
         );
       const withdrawn: BoardNotice = Object.freeze({
         ...notice,
