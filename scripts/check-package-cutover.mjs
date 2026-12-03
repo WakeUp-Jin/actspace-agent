@@ -43,6 +43,10 @@ const bundlePluginFiles = new Set([
   "packages/harness-evolution/plugin-manager/src/test/passive.test.ts",
   "packages/core/runtime/src/harness/evaluation-candidate.test.ts",
   "apps/desktop/src/renderer/mock/harness-evolution-fixture.ts",
+  "apps/desktop/src/renderer/test/context-change-model.test.ts",
+  "packages/harness-evolution/harness-repo/src/context-review.ts",
+  "packages/harness-evolution/harness-repo/src/test/context-review.test.ts",
+  "packages/harness-evolution/plugin-manager/src/test/context-flow.test.ts",
   "apps/desktop/src/renderer/test/harness-evolution-page.test.tsx",
 ]);
 // Generated skill reference pages live under references/plugins/, not workspace plugins/.

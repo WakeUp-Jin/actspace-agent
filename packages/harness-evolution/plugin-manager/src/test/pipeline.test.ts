@@ -69,5 +69,6 @@ describe("plugin edit pipeline", () => {
     expect(await headOf(harnessPaths(dataRoot).repo)).toBe(merged.commit);
     const { commits } = await history(dataRoot, 5);
     expect(commits[0]!.fields).toMatchObject({ kind: "修改", bundle: "my-read", purpose: "读文件时多给一行提示", trigger: "用户要求", session: "session-1", verification: ["检查通过", "构建成功", "下一步生效"] });
-  });
+    // git、构建和类型检查都是真跑的，CI 上会超过默认的 5 秒。
+  }, 60_000);
 });
