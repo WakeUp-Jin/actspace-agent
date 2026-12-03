@@ -57,6 +57,6 @@ Harbor 进程本身失败时重试整次一次，仍失败返回「未评估」�
 
 每个会话独立 job，当前/候选各一次，`verifier.disable=true`，不要求奖励文件。优先按原会话的首个请求模型查连接；找不到或连接查询失败则使用评估默认模型，记录 `originalModel`、`model` 和 `modelFallback`。CLI 环境模式只认识当前配置的模型；配置型 Host 和桌面端能查可用模型目录。
 
-轨迹去掉请求快照与流片段，按 `session-transcript` 折叠，工具调用压成一行，每条轨迹限制 16000 字符并保留头尾。`llm.service` 的 utility 路由发一次无 sessionId 的辅助请求，使用已登记的 `prompt/replay-judge`，匿名甲乙并随机顺序，记录顺序和判定理由。判定失败显示未知，回放及判定均不改变原 Harbor 评估结论。
+轨迹去掉请求快照与流片段，按 `session-journal` 的纯 `foldTranscript` 折叠（`session-transcript` 保留兼容重导出），工具调用压成一行，每条轨迹限制 16000 字符并保留头尾。`llm.service` 的 utility 路由发一次无 sessionId 的辅助请求，使用已登记的 `prompt/replay-judge`，匿名甲乙并随机顺序，记录顺序和判定理由。判定失败显示未知，回放及判定均不改变原 Harbor 评估结论。
 
 回放结果在原报告的 `replay` 字段，以及 `replay/report.json`。每个 `replay/session-N/` 内有题目、`job.json`、`harbor.log`、`run/<trial>/agent/{trace.jsonl,final-response.md,result.json}` 和 `judge.json`；结果附两版原始轨迹与 trial 路径。`session.storage` 是可选 Host 服务，不进入 Harness 共享服务；缺失时明确跳过回放。

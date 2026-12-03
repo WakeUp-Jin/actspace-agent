@@ -128,3 +128,42 @@ test("dependencies listed in the pnpm catalog must be referenced as catalog:", a
     await rm(root, { recursive: true, force: true });
   }
 });
+
+
+test("workspace cycles include development dependencies and report the full path", async () => {
+  const root = await mkdtemp(join(tmpdir(), "actspace-package-cycle-"));
+  const run = () => spawnSync(process.execPath, ["scripts/check-package-boundaries.mjs"], {
+    encoding: "utf8", env: { ...process.env, ACTSPACE_PACKAGE_BOUNDARY_ROOT: root },
+  });
+  const writePackage = async (name, dependencies = {}, devDependencies = {}) => {
+    const dir = join(root, "packages", "example", name);
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, "package.json"), JSON.stringify({
+      name: `@actspace/${name}`, private: true, type: "module", exports: { ".": "./dist/index.js" },
+      dependencies, devDependencies,
+    }));
+  };
+  try {
+    await writePackage("a", { "@actspace/b": "workspace:*" });
+    await writePackage("b", {}, { "@actspace/c": "workspace:*" });
+    await writePackage("c");
+    const acyclic = run();
+    assert.equal(acyclic.status, 0, acyclic.stderr);
+    assert.match(acyclic.stdout, /package boundary check passed/);
+    await writePackage("c", { "@actspace/a": "workspace:*" });
+    const mixed = run();
+    assert.equal(mixed.status, 1);
+    assert.match(mixed.stderr, /dependency cycle: @actspace\/a -> @actspace\/b -> @actspace\/c -> @actspace\/a/);
+    await writePackage("a", {}, { "@actspace/b": "workspace:*" });
+    await writePackage("c", {}, { "@actspace/a": "workspace:*" });
+    const developmentOnly = run();
+    assert.equal(developmentOnly.status, 1);
+    assert.match(developmentOnly.stderr, /dependency cycle: @actspace\/a -> @actspace\/b -> @actspace\/c -> @actspace\/a/);
+    await writePackage("c");
+    const repaired = run();
+    assert.equal(repaired.status, 0, repaired.stderr);
+    assert.match(repaired.stdout, /package boundary check passed/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

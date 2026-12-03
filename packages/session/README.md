@@ -11,7 +11,7 @@ kind: "package-group"
 
 | 包 | 角色 | 类别 | 默认 | 职责 |
 | --- | --- | --- | --- | --- |
-| `session-journal` | 接口 | 全局 | 开 | 日志语义：事件信封、Codec 注册表、校验、Surface、分叉、压缩事件；提供 `session.journal` |
+| `session-journal` | 接口 | 全局 | 开 | 日志语义：事件信封、Codec 注册表、校验、Surface、分叉、压缩事件和纯 Markdown 记录渲染；提供 `session.journal` |
 | `session-persistence` | 接口 | 全局 | 开 | 在日志与存储之间做业务协调：创建、打开、写入、恢复；提供 `session.store` |
 | `session-persistence-jsonl` | 实现 | 全局 | 开 | 把会话保存为本机 JSONL 文件（含写入租约、修复、查询读取）；提供 `session.storage` |
 | `session-projection` | 接口 | 全局 | 开 | 把日志事件整理成界面和 Agent 能读的状态（投影注册表）；提供 `session.projection` |
@@ -30,6 +30,7 @@ session-journal ──→ session-persistence ──→ session-storage（端口
                                              └──→ session-checkpoint-policy（session.checkpoint）
 ```
 
+- `session-journal` 导出 `foldTranscript`、`renderTranscript` 及增量 reducer，纯渲染仅依赖日志类型与 shared，不依赖 prompt；`session-transcript` 保留同名重导出并负责写文件与提示词装配。
 - `session-journal` 提供 `session.journal`，inject `actspace.host.session.codecs`，Codec 通过 `./codec` 导出。
 - `session-persistence-jsonl` 提供 `session.storage`，inject `actspace.host.session`、`session.journal`；`session-persistence` 提供 `session.store`，inject `session.journal`、`session.storage`。
 - `session-projection` 提供 `session.projection`；`todo-projection`（`todo/tool-todo`）等投影插件 inject 它来注册自己的投影。

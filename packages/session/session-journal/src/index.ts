@@ -17,3 +17,4 @@ export { isTrustedSurfaceView, surfaceViewVersion, type TrustedSurfaceView } fro
 export * from "./workspace.js";
 
 export * from "./history.js";
+export { EMPTY_TRANSCRIPT, foldTranscript, formatTime, inheritedThroughSeq, reduceSubagentFacts, reduceTranscript, renderTranscript, type TranscriptBlock, type TranscriptBranch, type TranscriptState, type TranscriptSubagentFacts } from "./transcript.js";

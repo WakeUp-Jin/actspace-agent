@@ -44,8 +44,7 @@
     "@actspace/shared": "workspace:*",
     "@actspace/context-texts": "workspace:*",
     "@actspace/llm-service": "workspace:*",
-    "@actspace/session-journal": "workspace:*",
-    "@actspace/session-transcript": "workspace:*"
+    "@actspace/session-journal": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "catalog:",

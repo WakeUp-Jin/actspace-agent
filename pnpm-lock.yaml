@@ -1842,9 +1842,6 @@ importers:
       '@actspace/session-journal':
         specifier: workspace:*
         version: link:../../session/session-journal
-      '@actspace/session-transcript':
-        specifier: workspace:*
-        version: link:../../session/session-transcript
       '@actspace/shared':
         specifier: workspace:*
         version: link:../../util/shared

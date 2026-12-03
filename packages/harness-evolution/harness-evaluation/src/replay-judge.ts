@@ -1,7 +1,7 @@
 import { createReadStream } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createInterface } from "node:readline";
-import { foldTranscript } from "@actspace/session-transcript";
+import { foldTranscript } from "@actspace/session-journal";
 import type { SessionEventEnvelopeV1 } from "@actspace/session-journal";
 import type { LlmServiceContract } from "@actspace/llm-service";
 import type { ContextTextGetter, ContextTextRegistration, EvaluationReplayVerdict, EvaluationReplaySession } from "@actspace/shared";

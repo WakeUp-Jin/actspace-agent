@@ -2,6 +2,8 @@
 
 `session.transcript` 在轮次结束、标题变化和回退时维护 `<dataRoot>/sessions/<id>/transcript.md`。
 
+纯渲染与事件折叠实现位于 `@actspace/session-journal`（`foldTranscript`、`renderTranscript` 等）。本包保留原同名导出；离线评估等不需要提示词装配的消费者直接依赖 `session-journal`。
+
 ## 历史输入材料
 
 - `SessionTranscriptService.backfill()`：对服务的 `dataRoot` 补生成缺失或比 `journal.jsonl` 旧的记录，返回处理过的会话 id。复用 `render()` 和原子写入，逐个生成，每个会话之间让出事件循环。不存在会话目录时返回空列表；读取或渲染失败向调用者报错。

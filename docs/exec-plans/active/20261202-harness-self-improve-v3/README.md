@@ -122,8 +122,8 @@ Codex 用交互式会话跑（`docs/ORCHESTRATION_GUIDE.md` 第 80 行的做法�
 - [x] 2026-12-02：按用户要求调整执行者：A、B、D 改由 Codex xhigh；F 只写给模型看的文字；说明文档拆成 I 给 Sonnet。
 - [x] 批 0：A；G 演示稿（`fc837cc0`，等用户挑方向）。
 - [x] 批 1：B、C、D、E；端到端（`4970d5e5`，Sonnet 全量复验通过）。
-- [ ] 批 2：F、G、I。
-- [ ] 批 3：H 和修复。
+- [ ] 批 2：F（`a0b2ccb0`）、I（`804d8e8e`）已完成；G 实现等用户挑演示方向。
+- [ ] 批 3：H 第 1–16 项进行中（Sonnet 自动检查+命令行端到端，Codex 回放）；第 17–20 项 Electron 依赖 G。
 - [ ] 收尾：history、PR。
 
 ## 决策记录
