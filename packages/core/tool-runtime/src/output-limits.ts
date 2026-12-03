@@ -1,3 +1,4 @@
+import { resolveText } from "./texts.js";
 import type { ToolArtifactRef, ToolDetailBlock, ToolModelOutputBlock } from "./executor.js";
 import type { ToolExecutionResult } from "./result.js";
 
@@ -40,6 +41,7 @@ const DETAIL_MAX_BLOCKS = 256;
 const DETAIL_LABEL_CHARS = 200;
 
 export type ToolResultBounds = {
+  readonly texts?: import("@actspace/shared").ContextTextsService;
   /**
    * 这次调用给模型的输出最多多少个字符（UTF-16 单元，和上下文估算用的单位一致）。
    * 来自这一批调用按上下文窗口共用的额度（ToolOutputBudget）；不给就只受字节上限约束。
@@ -67,9 +69,9 @@ export async function boundToolResult(result: ToolExecutionResult, bounds: ToolR
     const { renderer: _dropped, ...rest } = next;
     next = rest;
   }
-  if (!fitsJsonBytes(result.detail, TOOL_RESULT_DETAIL_BYTES)) next = { ...next, detail: Object.freeze(boundDetail(result.detail)) };
+  if (!fitsJsonBytes(result.detail, TOOL_RESULT_DETAIL_BYTES)) next = { ...next, detail: Object.freeze(boundDetail(result.detail, bounds.texts)) };
   if (!fitsJsonBytes(result.modelOutput, TOOL_RESULT_MODEL_OUTPUT_BYTES) || (maxChars !== undefined && toolModelOutputChars(result.modelOutput) > maxChars)) {
-    const bounded = await boundModelOutput(result.modelOutput, maxChars, bounds.saveFullOutput);
+    const bounded = await boundModelOutput(result.modelOutput, maxChars, bounds.saveFullOutput, bounds.texts);
     next = { ...next, modelOutput: Object.freeze(bounded.modelOutput), artifacts: Object.freeze(bounded.saved === undefined ? [...result.artifacts] : [...result.artifacts, bounded.saved]) };
   }
   return next === result ? result : Object.freeze(next);
@@ -119,7 +121,8 @@ export class ToolOutputBudget {
   }
 }
 
-async function boundModelOutput(blocks: readonly ToolModelOutputBlock[], maxChars: number | undefined, save: (text: string) => Promise<ToolArtifactRef>): Promise<{ readonly modelOutput: ToolModelOutputBlock[]; readonly saved?: ToolArtifactRef }> {
+async function boundModelOutput(blocks: readonly ToolModelOutputBlock[], maxChars: number | undefined, save: (text: string) => Promise<ToolArtifactRef>, texts?: import("@actspace/shared").ContextTextsService): Promise<{ readonly modelOutput: ToolModelOutputBlock[]; readonly saved?: ToolArtifactRef }> {
+  const getText = texts ? (id: string, vars?: import("@actspace/shared").ContextTextVariables) => texts.get(id, vars) : undefined;
   const maxBytes = TOOL_RESULT_MODEL_OUTPUT_BYTES;
   // 模型看到的 json 块本来就是序列化后的文本（context-engine 的转换），所以按文本合并。
   const full = blocks.flatMap((block) => block.type === "text" ? [block.text] : block.type === "json" ? [JSON.stringify(block.value) ?? "null"] : []).join("\n");
@@ -144,11 +147,11 @@ async function boundModelOutput(blocks: readonly ToolModelOutputBlock[], maxChar
     const notes: string[] = [];
     if (truncated) {
       const what = windowLimited
-        ? `this tool returned ${full.length} characters and the context window has room for about ${maxChars}. The first ${shown.length} characters are shown.`
-        : `this tool returned ${totalBytes} bytes, more than one result can hold. The first ${Buffer.byteLength(shown, "utf8")} bytes are shown.`;
-      notes.push(`[Output truncated: ${what} ${saved === undefined ? "The full output could not be saved." : "The full output was saved as a file."}]`);
+        ? resolveText("message/tool-output/truncated-by-window", { totalChars: full.length, windowChars: maxChars!, shownChars: shown.length }, getText)
+        : resolveText("message/tool-output/truncated-by-bytes", { totalBytes, shownBytes: Buffer.byteLength(shown, "utf8") }, getText);
+      notes.push(resolveText("message/tool-output/truncation-note", { what, savedNote: resolveText(saved === undefined ? "message/tool-output/not-saved" : "message/tool-output/saved", {}, getText) }, getText));
     }
-    if (listed.length < references.length) notes.push(`[${references.length} file references are not listed here: together they do not fit in one result.]`);
+    if (listed.length < references.length) notes.push(resolveText("message/tool-output/references-omitted", { count: references.length }, getText));
     const text = shown.length === 0 ? notes.join("\n") : notes.length === 0 ? shown : `${shown}\n\n${notes.join("\n")}`;
     return [{ type: "text", text }, ...listed, ...(saved === undefined ? [] : [{ type: "artifact" as const, artifact: saved, label: "Full tool output" }])];
   };
@@ -162,13 +165,13 @@ async function boundModelOutput(blocks: readonly ToolModelOutputBlock[], maxChar
   return { modelOutput, ...(saved === undefined ? {} : { saved }) };
 }
 
-function boundDetail(detail: readonly ToolDetailBlock[]): ToolDetailBlock[] {
+function boundDetail(detail: readonly ToolDetailBlock[], texts?: import("@actspace/shared").ContextTextsService): ToolDetailBlock[] {
   let used = 2;
   // 逐块处理：放不下的块换成一句说明，后面放得下的小块（比如计数）照常保留。
   return detail.slice(0, DETAIL_MAX_BLOCKS).map((block) => {
     const bytes = jsonBytes(block) + 1;
     if (used + bytes <= TOOL_RESULT_DETAIL_BYTES) { used += bytes; return block; }
-    const marker: ToolDetailBlock = { label: sliceWholeChars(block.label, DETAIL_LABEL_CHARS), value: `[Detail omitted: ${bytes} bytes is over the size limit for one tool result.]` };
+    const marker: ToolDetailBlock = { label: sliceWholeChars(block.label, DETAIL_LABEL_CHARS), value: resolveText("message/tool-output/detail-omitted", { bytes }, texts ? (id, vars) => texts.get(id, vars) : undefined) };
     used += jsonBytes(marker) + 1;
     return marker;
   });

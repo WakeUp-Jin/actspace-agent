@@ -1,3 +1,6 @@
+import { CONTEXT_TEXTS_SERVICE_ID, type ContextTextsService } from "@actspace/shared";
+import { requireService as requireTextsService, serviceKey as textsServiceKey } from "@actspace/cordis-adapter";
+import { TEXTS } from "./texts.js";
 import { dirname, resolve } from "node:path";
 import { homedir } from "node:os";
 import type { GrantAudience } from "@actspace/shared/runtime-v2";
@@ -20,8 +23,12 @@ export type ToolRegistration = { readonly name: string; readonly localName: Tool
 export async function apply(ctx: CordisContext): Promise<void> {
   const runtime = getService(ctx, TOOL_RUNTIME_SERVICE);
   if (!runtime) throw new Error("filesystem-read requires tools.runtime.");
+  const texts = requireTextsService(ctx, textsServiceKey<ContextTextsService>(CONTEXT_TEXTS_SERVICE_ID), "tool-fs-read");
+  if (!ctx.effect) throw new Error("Context text registration requires effect.");
+  for (const entry of TEXTS) ctx.effect(() => texts.register(entry));
+  const getText: import("@actspace/shared").ContextTextGetter = (id, variables) => texts.get(id, variables);
   const grant = getService(ctx, FILESYSTEM_HOST_PORT);
-  const ports: ToolPorts = grant ? createNodeToolPorts({ ...grant, cache: grant.lifetime?.use(Symbol.for("actspace.filesystem-read.cache"), () => ({ value: new Map() })) }) : {};
+  const ports: ToolPorts = grant ? createNodeToolPorts({ ...grant, getText, cache: grant.lifetime?.use(Symbol.for("actspace.filesystem-read.cache"), () => ({ value: new Map() })) }) : {};
   let registrations: readonly ToolRegistration[];
   try { registrations = registerTools(runtime, ports); }
   catch (error) { await ports.dispose?.(); throw error; }

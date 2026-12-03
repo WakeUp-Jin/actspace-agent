@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Check } from "lucide-react";
-import { EVOLUTION_DECISION_REASON_MAX_CHARS, type EvolutionEditDetail, type EvolutionEditSummary } from "@actspace/shared";
+import { EVOLUTION_DECISION_REASON_MAX_CHARS, type ContextResidentUsage, type EvolutionEditDetail, type EvolutionEditSummary } from "@actspace/shared";
 import { Button } from "../ui/Button";
 import { PlainButton } from "../ui/PlainButton";
 import { cn } from "../ui/cn";
 import { SettingsInput } from "../settings/SettingsPrimitives";
 import { EvolutionDetail } from "./EvolutionDetail";
-import { LinkButton, RowGroup, TONE_TEXT_CLASS } from "./evolution-ui";
-import { decidedView, type PendingRow, type QueuedDecision } from "./evolution-model";
+import { KindPills, LinkButton, RowGroup, TONE_TEXT_CLASS } from "./evolution-ui";
+import { decidedView, kindLabels, type PendingRow, type QueuedDecision } from "./evolution-model";
 
 /**
  * 待审核列表（版式 D1：标题 + 一句原因，列表上没有小字、胶囊和图标）。
@@ -15,6 +15,7 @@ import { decidedView, type PendingRow, type QueuedDecision } from "./evolution-m
  */
 export function EvolutionPending({
   rows,
+  resident,
   detailVersion,
   onDecide,
   onUndo,
@@ -23,6 +24,8 @@ export function EvolutionPending({
   onDetailLoaded,
 }: {
   rows: readonly PendingRow[];
+  /** 现在的常驻用量；上下文改动的「批准后」用它算。 */
+  resident?: ContextResidentUsage;
   /** 每条修改的详情版本；Host 推来某条变了的通知时加一，展开着的详情重新取。 */
   detailVersion: (id: string) => number;
   onDecide: (edit: EvolutionEditSummary, index: number, decision: "approve" | "reject", reason?: string) => void;
@@ -46,6 +49,7 @@ export function EvolutionPending({
               open={openId === row.id}
               rejecting={rejectingId === row.id}
               refreshKey={detailVersion(row.id)}
+              resident={resident}
               onToggle={() => setOpenId((current) => (current === row.id ? null : row.id))}
               onStartReject={() => setRejectingId(row.id)}
               onCancelReject={() => setRejectingId(null)}
@@ -62,12 +66,13 @@ export function EvolutionPending({
 }
 
 function PendingItem({
-  edit, open, rejecting, refreshKey, onToggle, onStartReject, onCancelReject, onApprove, onReject, onOpenSession, onDetailLoaded,
+  edit, open, rejecting, refreshKey, resident, onToggle, onStartReject, onCancelReject, onApprove, onReject, onOpenSession, onDetailLoaded,
 }: {
   edit: EvolutionEditSummary;
   open: boolean;
   rejecting: boolean;
   refreshKey: number;
+  resident?: ContextResidentUsage;
   onToggle: () => void;
   onStartReject: () => void;
   onCancelReject: () => void;
@@ -82,6 +87,7 @@ function PendingItem({
         <PlainButton aria-expanded={open} onClick={onToggle} className="min-w-0 flex-1 rounded-act-xs">
           <div className="text-act-base font-medium leading-snug text-text-main">{edit.title}</div>
           {edit.reason ? <div className="mt-0.5 text-act-sm leading-normal text-text-muted">{edit.reason}</div> : null}
+          <KindPills labels={kindLabels(edit.kinds)} className="mt-2" />
         </PlainButton>
         {rejecting ? null : (
           <div className="flex shrink-0 gap-1 pt-px">
@@ -91,7 +97,7 @@ function PendingItem({
         )}
       </div>
       {rejecting ? <ReasonBox title={edit.title} onCancel={onCancelReject} onSubmit={onReject} /> : null}
-      {open ? <EvolutionDetail editId={edit.id} refreshKey={refreshKey} onOpenSession={onOpenSession} onLoaded={onDetailLoaded} /> : null}
+      {open ? <EvolutionDetail editId={edit.id} refreshKey={refreshKey} resident={resident} onOpenSession={onOpenSession} onLoaded={onDetailLoaded} /> : null}
     </div>
   );
 }

@@ -34,7 +34,7 @@ kind: "package-map"
 | [`core/`](core/README.md) | Agent 身份与注册表、Agent 循环、任务调度、工具运行时，以及总装配 `runtime` | 6 | 全局、会话、库 |
 | [`session/`](session/README.md) | 会话日志、持久化、物理存储、视图、检查点和会话记录 Markdown | 8 | 全局、库 |
 | [`llm/`](llm/README.md) | 模型服务契约和提供商适配 | 2 | 全局、库 |
-| [`context/`](context/README.md) | 每一轮发给模型的上下文：引擎、提示词、各个来源、披露与压缩 | 12 | 会话 |
+| [`context/`](context/README.md) | 每一轮发给模型的上下文：引擎、提示词、各个来源、披露与压缩 | 14 | 全局、会话 |
 | [`fs/`](fs/README.md) | 读、搜索、写工作区文件的工具 | 3 | 会话 |
 | [`shell/`](shell/README.md) | 命令行（Bash）工具与随包 Python 运行时 | 2 | 会话、库 |
 | [`web/`](web/README.md) | 网页搜索、读取与深度搜索工具 | 2 | 会话 |
@@ -81,7 +81,7 @@ util/shared  composition/cordis-adapter        最底层：不依赖其他 @acts
 - **`host/*` 在能力之上。** 没有能力包依赖 `host/*`；只有 `core/runtime` 依赖三个宿主包。
 - **`apps/*` 不被包依赖。** 可复用包依赖应用会被 `check:packages` 拒绝，应用之间也不能互相依赖。
 - **测试辅助不单独成包。** 测试共用的夹具放在用到它的包的测试目录里（例如 `composition/cordis-adapter/tests/fixtures/`），不再设 `test-support` 这类没有消费者的库包。
-- 包之间不能成环，`check:packages` 会检查。依赖只走公开 exports，不能深导入别的包的 `src`。
+- 包之间不能成环，`check:packages` 会检查，包括 `dependencies`、`devDependencies`、可选依赖和 peer 依赖；开发依赖也影响 pnpm 递归构建顺序。依赖只走公开 exports，不能深导入别的包的 `src`。
 
 ## 4. 新增一个插件
 

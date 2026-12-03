@@ -1,4 +1,5 @@
-import { evaluationOutcomeProblem, type EvaluationOutcome } from "../harness-evaluation";
+import { evaluationOutcomeProblem, evaluationReplayProblem, truncateEvaluationReplay, type EvaluationOutcome, type EvaluationReplay } from "../harness-evaluation";
+import type { EvolutionChangeKind } from "../harness-evolution";
 import type { ScriptCommand } from "./script-command";
 import type { HandOrigin } from "../host-protocol/hand";
 
@@ -125,6 +126,18 @@ export type PluginEditReviewFile = {
 export type PluginEditReviewChanges = {
   readonly tools: { readonly added: readonly string[]; readonly changed: readonly string[]; readonly removed: readonly string[] };
   readonly builtins: { readonly replaced: readonly string[]; readonly disabled: readonly string[] };
+  readonly context?: readonly PluginEditReviewContextChange[];
+};
+
+export type PluginEditReviewContextChange = {
+  readonly entryId: string;
+  readonly mode: "append" | "replace" | "skill-add" | "skill-replace" | "delete";
+  readonly defaultText: string;
+  readonly finalText: string;
+  /** Unified diff between defaultText and finalText, usable by UnifiedDiffLines. */
+  readonly diff: string;
+  readonly residentDelta: number;
+  readonly truncated?: boolean;
 };
 
 /** 被动修改的一条依据：一句话，可以带一个会话 id（页面上点它打开那个会话）。 */
@@ -149,6 +162,10 @@ export type PluginEditReview = {
   readonly evidence?: readonly PluginEditEvidence[];
   /** 评估结果，或未评估、评估不到的原因（V2-02 §7、§8）；评估结束后由 Host 补进去，不由 Agent 填。 */
   readonly evaluation?: EvaluationOutcome;
+  readonly kinds?: readonly EvolutionChangeKind[];
+  /** Requested session ids survive the review/evaluation handoff. */
+  readonly replaySessions?: readonly string[];
+  readonly replay?: EvaluationReplay;
 };
 
 /** A file diff longer than `fileLines` is cut; a review larger than `requestBytes` (UTF-8 JSON) is cut from the largest file down. */
@@ -161,16 +178,31 @@ export function truncatePluginEditReview(input: PluginEditReview): PluginEditRev
     const lines = file.diff.split("\n");
     return lines.length > PLUGIN_EDIT_REVIEW_LIMITS.fileLines ? { ...file, diff: lines.slice(0, PLUGIN_EDIT_REVIEW_LIMITS.fileLines).join("\n"), truncated: true } : { ...file };
   });
-  const size = () => utf8Length(JSON.stringify({ ...review, files }));
+  const context = review.changes?.context?.map(item => ({ ...item }));
+  const result = () => ({ ...review, files, ...(context === undefined ? {} : { changes: { ...review.changes!, context } }) });
+  const size = () => utf8Length(JSON.stringify(result()));
   while (size() > PLUGIN_EDIT_REVIEW_LIMITS.requestBytes) {
     let largest = -1;
     files.forEach((file, index) => { if (file.diff.length > 0 && (largest < 0 || file.diff.length > files[largest]!.diff.length)) largest = index; });
+    let contextIndex = -1;
+    let contextField: "defaultText" | "finalText" | "diff" = "diff";
+    let contextLength = largest < 0 ? 0 : files[largest]!.diff.length;
+    context?.forEach((item, index) => {
+      for (const key of ["defaultText", "finalText", "diff"] as const) if (item[key].length > contextLength) {
+        contextIndex = index; contextField = key; contextLength = item[key].length;
+      }
+    });
+    if (contextIndex >= 0) {
+      const item = context![contextIndex]!;
+      context![contextIndex] = { ...item, [contextField]: item[contextField].slice(0, Math.floor(item[contextField].length / 2)), truncated: true };
+      continue;
+    }
     if (largest < 0) break;
     const file = files[largest]!;
     const lines = file.diff.split("\n");
     files[largest] = { ...file, diff: lines.length > 1 ? lines.slice(0, Math.floor(lines.length / 2)).join("\n") : "", truncated: true };
   }
-  return { ...review, files };
+  return result();
 }
 
 function truncatePassiveFields(review: PluginEditReview): PluginEditReview {
@@ -179,6 +211,13 @@ function truncatePassiveFields(review: PluginEditReview): PluginEditReview {
   const next: { -readonly [K in keyof PluginEditReview]: PluginEditReview[K] } = { ...review };
   if (review.reason !== undefined) next.reason = cut(review.reason, reasonChars);
   if (review.evidence !== undefined) next.evidence = review.evidence.slice(0, evidenceItems).map((item) => ({ ...item, text: cut(item.text, evidenceChars) }));
+  if (review.replaySessions !== undefined) next.replaySessions = review.replaySessions.slice(0, 3);
+  if (review.replay !== undefined) next.replay = truncateEvaluationReplay(review.replay);
+  if (review.evaluation?.replay !== undefined) next.evaluation = { ...review.evaluation, replay: truncateEvaluationReplay(review.evaluation.replay) };
+  if (review.changes?.context !== undefined) next.changes = { ...review.changes, context: review.changes.context.map(item => {
+    const diff = item.diff.split("\n").slice(0, PLUGIN_EDIT_REVIEW_LIMITS.fileLines).join("\n");
+    return { ...item, diff, ...(diff === item.diff ? {} : { truncated: true }) };
+  }) };
   return next;
 }
 
@@ -196,6 +235,9 @@ export function pluginEditReviewProblem(value: unknown): string | undefined {
     const problem = pluginEditReviewChangesProblem(value.changes);
     if (problem) return problem;
   }
+  if (value.kinds !== undefined && (!Array.isArray(value.kinds) || value.kinds.some(kind => !["context", "tool-plugin", "auxiliary-plugin"].includes(kind)))) return "review.kinds is invalid";
+  if (value.replaySessions !== undefined && (!Array.isArray(value.replaySessions) || value.replaySessions.length > 3 || value.replaySessions.some(id => typeof id !== "string" || id.length === 0))) return "review.replaySessions must contain at most 3 non-empty session ids";
+  if (value.replay !== undefined) { const problem = evaluationReplayProblem(value.replay); if (problem) return `review.${problem}`; }
   const passive = passiveReviewProblem(value);
   if (passive) return passive;
   if (!Array.isArray(value.files)) return "review.files must be an array";
@@ -239,6 +281,20 @@ function pluginEditReviewChangesProblem(changes: unknown): string | undefined {
       if (!Array.isArray(list) || list.some((item) => typeof item !== "string")) return `review.changes.${group}.${field} must be an array of strings`;
     }
   }
+  if (changes.context !== undefined) {
+    if (!Array.isArray(changes.context)) return "review.changes.context must be an array";
+    for (const [index, item] of changes.context.entries()) {
+      const path = `review.changes.context[${index}]`;
+      if (!isPlainRecord(item)) return `${path} must be an object`;
+      if (typeof item.entryId !== "string" || item.entryId.length === 0) return `${path}.entryId must be a non-empty string`;
+      if (typeof item.mode !== "string" || !["append", "replace", "skill-add", "skill-replace", "delete"].includes(item.mode)) return `${path}.mode is invalid`;
+      for (const key of ["defaultText", "finalText", "diff"] as const) if (typeof item[key] !== "string") return `${path}.${key} must be a string`;
+      if (!Number.isSafeInteger(item.residentDelta)) return `${path}.residentDelta must be an integer`;
+      if (item.truncated !== undefined && typeof item.truncated !== "boolean") return `${path}.truncated must be a boolean`;
+      if ((item.diff as string).split("\n").length > PLUGIN_EDIT_REVIEW_LIMITS.fileLines) return `${path}.diff exceeds ${PLUGIN_EDIT_REVIEW_LIMITS.fileLines} lines`;
+    }
+  }
+
   return undefined;
 }
 

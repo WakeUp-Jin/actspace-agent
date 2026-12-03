@@ -72,6 +72,9 @@ export interface PluginBundleItem {
   /** `running` loaded and working; `failed` was skipped with an error; `disabled` switched off; `not-loaded` is enabled but this start did not load it (for example the built-in level). */
   status: "running" | "failed" | "disabled" | "not-loaded";
   plugins: PluginBundlePlugin[];
+  /** Context targets changed by this bundle; absent on older Hosts. */
+  textEntries?: number;
+  skills?: number;
   /** Set with `failed`: the error as the Host recorded it. */
   failure?: { message: string; stack?: string };
   /** The latest timing among the bundle's plugins; what a switch change will take. */

@@ -11,6 +11,6 @@ export const manifest = defineBuiltinPluginManifest({
   entry: { entryId: "tools.background-tasks", behavior: "./plugin.js" },
   host: { required: [], optional: [] },
   frontend: null,
-  injects: ["tools.runtime", "actspace.host.background-tasks"],
+  injects: ["context.texts", "tools.runtime", "actspace.host.background-tasks"],
   contributions: { services: ["tools.background-tasks"], tools: [...BACKGROUND_TASK_TOOL_NAMES], prompts: [], events: [] },
 });

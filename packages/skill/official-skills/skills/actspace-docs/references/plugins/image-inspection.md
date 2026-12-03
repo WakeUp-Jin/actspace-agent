@@ -24,6 +24,7 @@
 
 ## 依赖的服务
 
+- `context.texts`（必需）
 - `tools.runtime`（必需）
 - `llm.service`（必需）
 - `llm.auxiliary-requests`（必需）

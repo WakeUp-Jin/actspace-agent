@@ -41,6 +41,7 @@ export class ToolRegistrationHandle {
 }
 
 export class ToolRegistry {
+  constructor(readonly texts?: import("@actspace/shared").ContextTextsService) {}
   readonly #byName = new Map<string, CapturedToolRegistration>();
   readonly #listeners = new Set<() => void>();
 
@@ -65,12 +66,19 @@ export class ToolRegistry {
       leaseOwner: new ToolRegistrationLeaseOwner(registrationId),
       ...(input.visible === undefined ? {} : { visible: input.visible }),
     });
+    const removeTexts: Array<() => void> = [];
+    if (this.texts) {
+      const addText = (id: string, text: string) => removeTexts.push(this.texts!.register({ id, text, variables: [], resident: true, owner: { kind: "builtin", pluginId: definition.pluginId } }));
+      addText(`tool/${definition.name}/description`, definition.description);
+      registerParameterTexts(definition.inputSchema, `tool/${definition.name}/params`, addText);
+    }
     this.#byName.set(definition.name, registration);
     this.#changed();
     let registered = true;
     return new ToolRegistrationHandle(registration, () => {
       if (!registered) return;
       registered = false;
+      for (const remove of removeTexts) remove();
       if (this.#byName.get(definition.name) === registration) { this.#byName.delete(definition.name); this.#changed(); }
     });
   }
@@ -108,4 +116,13 @@ const ALLOW_ALL_PERMISSION: ToolPermissionContract = Object.freeze({
 
 function conflict(message: string): ToolRuntimeError {
   return new ToolRuntimeError({ code: "TOOL_REGISTRATION_CONFLICT", message, retryable: false, phase: "prepare" });
+}
+
+/** The dot path is shared with the engine: array items keep their parent path. */
+function registerParameterTexts(schema: Readonly<Record<string, unknown>>, prefix: string, add: (id: string, text: string) => void, path = ""): void {
+  if (path && typeof schema.description === "string") add(`${prefix}/${path}`, schema.description);
+  if (schema.properties && typeof schema.properties === "object" && !Array.isArray(schema.properties)) {
+    for (const [name, value] of Object.entries(schema.properties)) if (value && typeof value === "object" && !Array.isArray(value)) registerParameterTexts(value as Record<string, unknown>, prefix, add, path ? `${path}.${name}` : name);
+  }
+  if (schema.items && typeof schema.items === "object" && !Array.isArray(schema.items)) registerParameterTexts(schema.items as Record<string, unknown>, prefix, add, path);
 }

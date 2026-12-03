@@ -309,3 +309,15 @@ it("recovers a compact operation without creating a Run or replaying it", async 
   const recovered = await TaskLedger.open(session);
   expect(recovered.snapshot()).toMatchObject({ paused: true, tasks: [{ state: "interrupted", runId: null }], runs: [] });
 });
+
+it("persists and validates the optional Harness commit while retaining old run records", async () => {
+  const { ledger, session, store } = await fixture();
+  const task = await ledger.submit("commit", "inspect");
+  await ledger.start(task.task.taskId, "commit-run", { ...harness, commit: "abc123" }, {});
+  expect(ledger.snapshot().runs[0]?.harness).toMatchObject({ commit: "abc123" });
+  await ledger.finish("commit-run", "completed");
+  await session.close();
+  const reopened = await store.open("tasks"); resources.push(() => reopened.close());
+  const recovered = await TaskLedger.open(reopened);
+  expect(recovered.snapshot().runs[0]?.harness).toMatchObject({ commit: "abc123" });
+});

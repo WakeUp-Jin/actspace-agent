@@ -1,3 +1,4 @@
+import { resolveText } from "./texts.js";
 import type { RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import type { ContextPathState, DisclosureArtifact } from "@actspace/context-engine";
 
@@ -37,6 +38,6 @@ export function collectPathHints(value: RuntimeJsonValue): readonly string[] {
   return [...hints];
 }
 
-export function referenceText(path: ContextPathState): string {
-  return `${JSON.stringify(path.path)}${path.description ? ` — ${path.description}` : ""}${path.history ? ` (Session ${path.history.sessionId}; event seq: ${path.history.sourceEventSeqs.join(", ")}; seq is not a line number)` : ""}`;
+export function referenceText(path: ContextPathState, getText?: import("@actspace/shared").ContextTextGetter): string {
+  return `${JSON.stringify(path.path)}${path.description ? resolveText("message/supplement/reference-description", { description: path.description }, getText) : ""}${path.history ? resolveText("message/supplement/reference-history", { sessionId: path.history.sessionId, seqs: path.history.sourceEventSeqs.join(", ") }, getText) : ""}`;
 }

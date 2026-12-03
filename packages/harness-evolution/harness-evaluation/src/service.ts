@@ -22,8 +22,9 @@ import {
   replaceRetry,
 } from "./results.js";
 import { type Baseline, baselineFile, editDirectory, readBaseline, writeJson } from "./storage.js";
+import { runReplay, skippedReplay, type ReplayOptions, type ReplayRuntime } from "./replay.js";
 
-export type EvaluationOptions = {
+export type EvaluationOptions = ReplayOptions & {
   dataRoot: string;
   modelConnection?: ModelConnectionPort;
   env?: NodeJS.ProcessEnv;
@@ -82,32 +83,51 @@ export function createHarnessEvaluation(options: EvaluationOptions): HarnessEval
         JSON.parse(
           JSON.stringify(value, (_key, item: unknown) => (typeof item === "string" ? clean(item) : item)),
         ) as T;
+      let replayRuntime: ReplayRuntime | undefined;
+      let replaySkipReason = "未回放：评估运行环境未准备完成";
+      const finish = async (outcome: EvaluationOutcome): Promise<EvaluationOutcome> => {
+        let completed = outcome;
+        if (request.replay?.length) {
+          let replay;
+          try {
+            replay = replayRuntime && !controller.signal.aborted
+              ? await runReplay({ options, request, resultDir, runtime: replayRuntime, signal: controller.signal, clean })
+              : skippedReplay(request, controller.signal.aborted ? "未回放：评估已取消或超时" : replaySkipReason);
+          } catch (error) { replay = { ...skippedReplay(request, clean(error)), status: "error" as const }; }
+          if (signal?.aborted || options.lifetime?.aborted) throw abortError();
+          completed = scrub({ ...outcome, replay });
+        }
+        await writeJson(join(resultDir, "report.json"), completed);
+        return completed;
+      };
       try {
         await mkdir(resultDir, { recursive: true });
         await writeFile(logPath, "", { mode: 0o600 });
         await rm(join(root, "candidate.json"), { force: true });
         if (request.hostPlugins.length)
-          return { status: "unsupported", message: `命令行容器评估不到 Host 插件：${request.hostPlugins.join("、")}` };
+          return await finish({ status: "unsupported", message: `命令行容器评估不到 Host 插件：${request.hostPlugins.join("、")}` });
         const settings = (await readEvolutionSettings(options.dataRoot)).evaluation;
+        if (settings.place === "cloud") replaySkipReason = "未回放：评估设在云端，工作区只允许在本机 Docker 回放";
         const environment = await checkEnvironment(settings.place, evaluationEnvironment(env).env, controller.signal);
+        if (!environment.checks.find(check => check.id === "docker")?.ok && settings.place === "local") replaySkipReason = "未回放：没有可用的 Docker";
         if (controller.signal.aborted) throw abortError();
         if (!environment.available)
-          return {
+          return await finish({
             status: "not-evaluated",
             reason: "environment",
             message: environment.checks
               .filter((check) => check.required && !check.ok)
               .map((check) => check.detail)
               .join("；"),
-          };
+          });
         if (settings.place === "cloud" && !settings.cloudConfirmed)
-          return { status: "not-evaluated", reason: "environment", message: "云端评估尚未确认模型凭据会进入云端容器" };
+          return await finish({ status: "not-evaluated", reason: "environment", message: "云端评估尚未确认模型凭据会进入云端容器" });
         const model = await abortable(
           options.modelConnection?.resolveDefaultModel() ?? Promise.resolve(undefined),
           controller.signal,
         );
         if (!model?.apiKey || !model.model || !model.baseUrl)
-          return { status: "not-evaluated", reason: "no-model", message: "没有可用的默认模型连接" };
+          return await finish({ status: "not-evaluated", reason: "no-model", message: "没有可用的默认模型连接" });
         const connection = evaluationEnvironment(env, model, settings.place);
         secrets = connection.secrets;
         const docker = await prepareDockerEvaluation({
@@ -120,6 +140,10 @@ export function createHarnessEvaluation(options: EvaluationOptions): HarnessEval
         cleanupDocker = docker.cleanup;
         const resources = options.resources ?? (await evaluationResources());
         await access(resources.adapter);
+        if (settings.place === "local") replayRuntime = {
+          env: docker.env, environment: docker.environment, resources, defaultModel: model,
+          addSecrets: values => { secrets = [...new Set([...secrets, ...values])]; },
+        };
         const sources = [...settings.datasets];
         const tasks = homePath(options.dataRoot, "harnessEvolutionTasks");
         await mkdir(tasks, { recursive: true });
@@ -245,8 +269,7 @@ export function createHarnessEvaluation(options: EvaluationOptions): HarnessEval
               version: request.candidate.key,
               results: candidate,
             } satisfies Baseline);
-            await writeJson(join(resultDir, "report.json"), outcome);
-            return outcome;
+            return await finish(outcome);
           } catch (error) {
             if (controller.signal.aborted) throw error;
             await writeJson(join(resultDir, `${jobName}-error.json`), { message: clean(error), ...(error instanceof ComparisonUnavailableError && error.details !== undefined ? { details: error.details } : {}) });
@@ -264,8 +287,7 @@ export function createHarnessEvaluation(options: EvaluationOptions): HarnessEval
           message: timedOut ? "评估超时（整次最长 2 小时）" : clean(error),
           logPath,
         };
-        await writeJson(join(resultDir, "report.json"), outcome);
-        return outcome;
+        return await finish(outcome);
       } finally {
         clearTimeout(timer);
         signal?.removeEventListener("abort", abort);

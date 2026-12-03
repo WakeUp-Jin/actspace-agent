@@ -15,6 +15,7 @@
 
 | 计划 | 当前状态与下一步 |
 |---|---|
+| [Harness 自我改进第三版：上下文自进化](active/20261202-harness-self-improve-v3/README.md) | 2026-12-02 立项，编排模式（Opus、Codex GPT-6.1 sol、Sonnet 混用）。4 批全部做完，命令行、Docker 回放和开发版 Electron 验收通过（只差真实回放的桌面端复看）。下一步：用户周六按 `docs/todo.md` 亲手验收，之后写 history、删本计划。 |
 | [手机端（V2）](active/20261202-mobile-web-client/README.md) | 2026-12-02 立项，编排模式：A 服务器端和部署脚本（Codex high）、B 网页连接与数据层（Codex xhigh）并行，C 网页界面（Opus）在后，D 验收（Sonnet，EV2 真机）。下一步：用户确认计划后派第一批 A、B。 |
 | [种子 Agent 与「手」（V1）](active/20261201-core-agent-seed-and-hand/README.md) | 2026-12-01 立项，编排模式，未开始。A 服务器端、B Linux 沙箱并行，C 桌面端、D 安装发布在后，最后在 Docker 里验收。下一步：派第一批 A（Opus）和 B（Codex）。 |
 | [Harness 自我改进第二版：Harness 工程师、评估、自进化页](active/20261201-harness-self-improve-v2/README.md) | 2026-12-01 立项，编排模式（Opus、Codex GPT-6.1 sol、Sonnet 混用），9 个包分 4 批。下一步：用户确认后开始批 0（P4d 删除旧评估路径 → P0 契约）。 |

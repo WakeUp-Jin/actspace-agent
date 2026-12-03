@@ -6,11 +6,12 @@ const { bootDesktopRuntime } = vi.hoisted(() => ({ bootDesktopRuntime: vi.fn() }
 vi.mock("../runtime-v2/desktop-host-adapter", () => ({ bootDesktopRuntime }));
 import { DesktopRuntimeRegistry, type DesktopRuntimeRegistryOptions } from "../runtime-v2/runtime-registry";
 import type { RuntimeModule } from "../runtime-v2/runtime-loader";
+import type { ContextTextBundle } from "@actspace/shared";
 
 /** A booted Host as far as the registry looks at it. */
-function booted() {
+function booted(bundles?: readonly ContextTextBundle[]) {
   const app = { subscribeSessionProjection: vi.fn(() => vi.fn()), listSessions: vi.fn(async () => []), browserAvailable: () => false, isIdleForReconfigure: vi.fn(async () => true) };
-  return { browserReady: false, profile: { context: { get: (name: string) => name === "desktop.app" ? app : undefined }, getState: () => ({ state: "ready", runtimeInstanceId: "test" }), shutdown: vi.fn(async () => {}) } };
+  return { browserReady: false, profile: { context: { get: (name: string) => name === "desktop.app" ? app : name === "context.texts" && bundles ? { snapshot: () => ({ bundles }) } : undefined }, getState: () => ({ state: "ready", runtimeInstanceId: "test" }), shutdown: vi.fn(async () => {}) } };
 }
 
 describe("DesktopRuntimeRegistry start with fallback", () => {
@@ -60,5 +61,14 @@ describe("DesktopRuntimeRegistry start with fallback", () => {
     await expect(registry.boot()).rejects.toThrow("level builtin broken");
     expect(bootDesktopRuntime).toHaveBeenCalledTimes(3);
     expect(registry.status()).toMatchObject({ ready: false, error: "level builtin broken", level: null });
+  }, 60_000);
+
+  it("reads the mounted context bundles through the typed Profile service", async () => {
+    const registry = await setup();
+    const bundles = [{ name: "skill-help", order: 0, files: [] }];
+    bootDesktopRuntime.mockResolvedValue(booted(bundles));
+    expect(registry.contextTextBundles()).toEqual([]);
+    await registry.boot();
+    expect(registry.contextTextBundles()).toBe(bundles);
   }, 60_000);
 });

@@ -1,3 +1,4 @@
+import { ContextTextRegistry } from "@actspace/context-texts";
 import { describe, expect, it, vi } from "vitest";
 import { ToolRuntime } from "@actspace/tool-runtime";
 import { apply, registerTools, TOOL_DEFINITIONS, IMAGE_INSPECTION_HOST_PORT_ID } from "../plugin.js";
@@ -21,6 +22,7 @@ describe("image-inspection lifecycle", () => {
     const runtime = new ToolRuntime();
     const createPorts = vi.fn(() => ({}));
     const services = new Map<string, unknown>([
+      ["context.texts", new ContextTextRegistry()],
       ["tools.runtime", runtime], ["llm.service", {}], [IMAGE_INSPECTION_HOST_PORT_ID, { createPorts }],
     ]);
     await expect(apply({ get: (id: string) => services.get(id) } as never)).rejects.toThrow(/llm\.auxiliary-requests/);
@@ -34,6 +36,7 @@ describe("image-inspection lifecycle", () => {
     const dispose = vi.fn(async () => undefined);
     const createPorts = vi.fn(async () => ({ dispose }));
     const services = new Map<string, unknown>([
+      ["context.texts", new ContextTextRegistry()],
       ["tools.runtime", runtime], ["llm.service", llm],
       ["llm.auxiliary-requests", recorder], [IMAGE_INSPECTION_HOST_PORT_ID, { createPorts }],
     ]);
@@ -43,7 +46,7 @@ describe("image-inspection lifecycle", () => {
       provide: (id: string, value: unknown) => services.set(id, value),
       effect: (setup: () => () => Promise<void>) => { cleanup = setup(); },
     } as never);
-    expect(createPorts).toHaveBeenCalledWith(llm, recorder);
+    expect(createPorts).toHaveBeenCalledWith(llm, recorder, expect.any(Function));
     expect(runtime.registry.listDefinitions().map(item => item.name)).toEqual(TOOL_DEFINITIONS.map(item => item.definition.name));
     expect(services.has("tools.image-inspection")).toBe(true);
     expect(cleanup).toBeTypeOf("function");

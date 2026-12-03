@@ -39,7 +39,7 @@ it("keeps the old approved choice, clears pending and delivers the original appl
   const t = await fixture(true); await t.run();
   const state = await readApprovedState(t.dataRoot);
   expect(state.pending).toBeUndefined(); expect(state.approved).toBeUndefined();
-  expect(state.notices).toEqual([expect.objectContaining({ status: "apply-failed", text: expect.stringContaining("original error") })]);
+  expect(state.notices).toEqual([expect.objectContaining({ status: "apply-failed", template: expect.objectContaining({ variables: expect.objectContaining({ message: expect.stringContaining("original error") }) }) })]);
   expect(await readEdit(t.dataRoot, "idle-edit")).toMatchObject({ status: "editing", failure: { stage: "apply", pluginId: "custom.my-read", stack: "original stack" } });
   expect(t.deliveries()).toBe(1);
 }, 60_000);
@@ -56,7 +56,7 @@ it("restores approved entries in place if idle loading succeeds but the merge fa
   expect(t.applied).toHaveLength(2);
   expect(t.applied.every(item => item.way === "in-place")).toBe(true);
   expect(t.harness.running()?.entries.find(entry => entry.entryId === "filesystem-read")?.artifactId).toBe("sha256-kernel");
-  expect((await readApprovedState(t.dataRoot)).notices).toEqual([expect.objectContaining({ status: "merge-failed", text: expect.stringContaining("已换回已批准的版本") })]);
+  expect((await readApprovedState(t.dataRoot)).notices).toEqual([expect.objectContaining({ status: "merge-failed", template: expect.objectContaining({ variables: expect.objectContaining({ recovery: "已换回已批准的版本" }) }) })]);
 }, 60_000);
 
 it("finishes settings switches immediately when already idle", async () => {

@@ -1,3 +1,4 @@
+import { resolveText } from "./texts.js";
 import { lstat, open, stat, readdir, realpath } from "node:fs/promises";
 import * as nodePath from "node:path";
 import { basename, extname, isAbsolute, resolve } from "node:path";
@@ -20,10 +21,10 @@ const IMAGE_MIME_BY_EXT: Readonly<Record<string, string>> = Object.freeze({
   ".bmp": "image/bmp",
 });
 export type ReadFileCache = Map<string, { readonly size: number; readonly mtimeMs: number }>;
-export type NodeToolPortsOptions = { readonly cache?: ReadFileCache; readonly workspaceRoot: string; readonly resolveArtifact?: SessionArtifactResolver };
+export type NodeToolPortsOptions = { readonly getText?: import("@actspace/shared").ContextTextGetter; readonly cache?: ReadFileCache; readonly workspaceRoot: string; readonly resolveArtifact?: SessionArtifactResolver };
 export function createNodeToolPorts(options: NodeToolPortsOptions): ToolPorts {
   const cache = options.cache ?? new Map<string, { readonly size: number; readonly mtimeMs: number }>();
-  return Object.freeze({ read_file: (args, context) => readFileTool(args, context, contextWorkspaceRoot(context, options.workspaceRoot), cache, options.resolveArtifact), list_directory: (args, context) => listDirectoryTool(args, context, contextWorkspaceRoot(context, options.workspaceRoot)), present: (args, context) => presentTool(args, contextWorkspaceRoot(context, options.workspaceRoot)) });
+  return Object.freeze({ read_file: (args, context) => readFileTool(args, context, contextWorkspaceRoot(context, options.workspaceRoot), cache, options.resolveArtifact), list_directory: (args, context) => listDirectoryTool(args, context, contextWorkspaceRoot(context, options.workspaceRoot), options.getText), present: (args, context) => presentTool(args, contextWorkspaceRoot(context, options.workspaceRoot)) });
 }
 function contextWorkspaceRoot(context: ToolExecutionContext, fallback: string): string {
   return resolve(context.workspaceRoot || fallback);
@@ -87,7 +88,7 @@ function numberedText(range: NumberedLines, offset: number, size: number): strin
   return notes.length === 0 ? range.text : `${range.text}\n\n${notes.join("\n")}`;
 }
 
-async function listDirectoryTool(args: Readonly<Record<string, RuntimeJsonValue>>, context: ToolExecutionContext, workspaceRoot: string): Promise<ToolBodyResult> {
+async function listDirectoryTool(args: Readonly<Record<string, RuntimeJsonValue>>, context: ToolExecutionContext, workspaceRoot: string, getText?: import("@actspace/shared").ContextTextGetter): Promise<ToolBodyResult> {
   const pathArg = stringArg(args, "path");
   if (!pathArg) return failure("INVALID_ARGUMENTS", "path is required");
   try {
@@ -106,7 +107,7 @@ async function listDirectoryTool(args: Readonly<Record<string, RuntimeJsonValue>
       chars += cost;
     }
     const listing = entries.length === 0 ? "(empty directory)" : shown.join("\n");
-    const text = shown.length < entries.length ? `${listing}\n\n[Showing first ${shown.length} of ${entries.length} entries (stopped at the ${TEXT_LIMIT_LABEL}). Use glob with a pattern, or list a subdirectory, to see the rest.]` : listing;
+    const text = shown.length < entries.length ? `${listing}\n\n${resolveText("message/tool-result/list-directory-truncated", { shown: shown.length, total: entries.length, limit: TEXT_LIMIT_LABEL }, getText)}` : listing;
     // 界面上的条目数读这里，不从给模型的文本里数。
     return { status: "completed", modelOutput: [{ type: "text", text }], summary: `Listed ${displayPath(directory, workspaceRoot)}`, detail: [{ label: "result", value: { entryCount: entries.length, shownCount: shown.length } }] };
   } catch (error) {

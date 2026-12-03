@@ -7,7 +7,7 @@ import type { PluginEditReview, RuntimeSessionSnapshot, SessionEventEnvelopeV1 }
 import { projectChatSession } from "@actspace/client/sessions";
 import { createEmptyStreamingState, type SessionRunState } from "@actspace/client/live";
 import { ToolLogLine } from "../components/messages/ToolLogLine";
-import { countDiff, describeResult, headlineText, keyFactText, parsePluginEditResult, pluginEditNoticeLabel, pluginEditOutcomes, sharedBundlePrefix } from "../components/messages/plugin-edit-model";
+import { countDiff, describeResult, hasPluginCode, headlineText, keyFactText, parsePluginEditResult, pluginEditNoticeLabel, pluginEditOutcomes, sharedBundlePrefix } from "../components/messages/plugin-edit-model";
 import { PluginEditOutcomeContext } from "../components/messages/plugin-edit-outcome-context";
 import { createLiveRunStore } from "../session/live-runs/live-run-store";
 import { LiveRunsProvider } from "../session/live-runs/live-runs-context";
@@ -401,5 +401,80 @@ describe("plugin edit model", () => {
   it("describes failures as not in effect, without a timing", () => {
     expect(describeResult({ application: "build-failed" })).toMatchObject({ result: "未生效", tone: "failed", restart: false });
     expect(describeResult({ application: "build-failed" }).timing).toBeUndefined();
+  });
+  describe("上下文改动", () => {
+    const entry = (patch: Record<string, unknown> = {}) => ({ entryId: "tool/read_file/description", mode: "append" as const, defaultText: "读取文件。", finalText: "读取文件。\n大文件先分段读。", diff: "", residentDelta: 8, ...patch });
+    const contextReview = (context: ReturnType<typeof entry>[], files: PluginEditReview["files"] = []) => review("next-step", {
+      edit: "read-hints", purpose: "补分段读的说明", summary: ["修改文本"], hostCapabilities: [], files,
+      changes: { tools: { added: [], changed: [], removed: [] }, builtins: { replaced: [], disabled: [] }, context },
+    });
+
+    it("writes one line for one entry and an N-count for several", () => {
+      const base = { summary: [] as string[] };
+      const none = { tools: { added: [], changed: [], removed: [] }, builtins: { replaced: [], disabled: [] } };
+      expect(headlineText({ ...base, changes: { ...none, context: [entry()] } })).toBe("追加文本 tool/read_file/description");
+      expect(headlineText({ ...base, changes: { ...none, context: [entry(), entry({ entryId: "tool/grep/description" })] } })).toBe("追加文本 tool/read_file/description 等 2 个");
+      expect(headlineText({ ...base, changes: { tools: { added: ["date_diff"], changed: [], removed: [] }, builtins: none.builtins, context: [entry()] } })).toBe("新增工具 date_diff，追加文本 tool/read_file/description");
+    });
+
+    it("shows the resident change and expands an entry to a line diff that only marks the added line", async () => {
+      const user = userEvent.setup();
+      setupBridge({ "approvals.listPending": vi.fn(async () => [pendingInfo(contextReview([entry()]))]) });
+      render(<ToolLogLine message={pending()} />);
+
+      await user.click(await screen.findByRole("button", { name: "查看改动" }));
+      const group = await screen.findByTestId("context-changes");
+      expect(within(group).getByText("1 个文本条目")).toBeVisible();
+      expect(screen.getByText("+8 字符")).toBeVisible();
+      expect(within(group).getByText("追加")).toBeVisible();
+      expect(document.querySelector(".diff-line")).toBeNull();
+
+      await user.click(within(group).getByRole("button", { name: /tool\/read_file\/description/ }));
+      expect(document.querySelectorAll(".diff-line.is-add")).toHaveLength(1);
+      expect(document.querySelectorAll(".diff-line.is-remove")).toHaveLength(0);
+      // 没有别的文件，就不显示空的文件清单。
+      expect(screen.queryByText(/个文件/)).toBeNull();
+    });
+
+    it("keeps non-context files in the file list and leaves the context files out of it", async () => {
+      const user = userEvent.setup();
+      const files = [
+        { path: "bundles/kit/context/tool/read_file/description.md", status: "added" as const, baseline: "approved" as const, diff: "+x", truncated: false },
+        { path: "bundles/kit/plugins/kit/index.ts", status: "added" as const, baseline: "approved" as const, diff: "+y", truncated: false },
+      ];
+      setupBridge({ "approvals.listPending": vi.fn(async () => [pendingInfo(contextReview([entry()], files))]) });
+      render(<ToolLogLine message={pending()} />);
+
+      await user.click(await screen.findByRole("button", { name: "查看改动" }));
+      expect(await screen.findByText("1 个文件", { exact: false })).toBeVisible();
+      expect(screen.queryByRole("button", { name: /description\.md/ })).toBeNull();
+      expect(screen.getByRole("button", { name: /index\.ts/ })).toBeVisible();
+    });
+
+    it("leaves out the no-isolation line for a text-only package, and keeps it once there is plugin code", async () => {
+      const user = userEvent.setup();
+      const file = (path: string) => ({ path, status: "added" as const, baseline: "approved" as const, diff: "+x", truncated: false });
+      const textOnly = [file("harness.yml"), file("bundles/kit/package.json"), file("bundles/kit/patch.yml"), file("bundles/kit/context/system.md")];
+      expect(hasPluginCode(textOnly)).toBe(false);
+      expect(hasPluginCode([...textOnly, file("bundles/kit/plugins/kit/index.ts")])).toBe(true);
+      expect(hasPluginCode([file("bundles/kit/context/skills/check/check.js")])).toBe(false);
+      expect(hasPluginCode([])).toBe(false);
+
+      setupBridge({ "approvals.listPending": vi.fn(async () => [pendingInfo(contextReview([entry()], textOnly))]) });
+      render(<ToolLogLine message={pending()} />);
+      await user.click(await screen.findByRole("button", { name: "查看改动" }));
+      expect(await screen.findByTestId("context-changes")).toBeVisible();
+      expect(screen.queryByText("这些代码会在应用进程里运行，没有隔离。")).toBeNull();
+    });
+
+    it("shows the resident row as unchanged when the changes cancel out", async () => {
+      const user = userEvent.setup();
+      setupBridge({ "approvals.listPending": vi.fn(async () => [pendingInfo(contextReview([entry({ residentDelta: 5 }), entry({ entryId: "system/core/identity", mode: "replace", residentDelta: -5 })]))]) });
+      render(<ToolLogLine message={pending()} />);
+
+      await user.click(await screen.findByRole("button", { name: "查看改动" }));
+      expect(screen.getByText("不变")).toBeVisible();
+      expect(screen.getByText("2 个文本条目")).toBeVisible();
+    });
   });
 });

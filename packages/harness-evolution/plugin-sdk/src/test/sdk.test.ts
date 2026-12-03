@@ -10,6 +10,7 @@ import {
   type CordisRootHandle,
 } from "@actspace/cordis-adapter";
 import { apply as applyAssembly, CONTEXT_ASSEMBLY_SERVICE } from "@actspace/context-assembly";
+import { apply as applyTexts } from "@actspace/context-texts/plugin";
 import { apply as applyTools, TOOL_RUNTIME_SERVICE, type ToolExecutionContext } from "@actspace/tool-runtime";
 import type { Context } from "@actspace/context-engine";
 import {
@@ -39,6 +40,7 @@ import {
 /** 真实的 Cordis 根 context，带上真实的工具运行时和上下文组装服务。 */
 async function withRoot<T>(run: (root: CordisRootHandle) => Promise<T>): Promise<T> {
   const root = await createCordisRoot();
+  applyTexts(root.context);
   applyTools(root.context);
   applyAssembly(root.context);
   try { return await run(root); } finally { await root.dispose(); }
@@ -146,6 +148,7 @@ describe("registerTool", () => {
 
   it("removes the tool when the plugin goes away", async () => {
     const root = await createCordisRoot();
+    applyTexts(root.context);
     applyTools(root.context);
     await mountPlugin(root, "custom.t.gone", (ctx) => {
       registerTool(ctx, { pluginId: "custom.t", name: "gone", description: "d", inputSchema: SCHEMA, execute: () => "a" });

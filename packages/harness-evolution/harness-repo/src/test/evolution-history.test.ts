@@ -47,6 +47,7 @@ describe("passive edits in the repository", () => {
     await writeReview(dataRoot, "weather", { schemaVersion: 1, commitSummary: "加天气", review });
     expect(await readReview(dataRoot, "weather")).toEqual({ schemaVersion: 1, commitSummary: "加天气", review });
     await discardEdit(dataRoot, record, "不要");
+    expect((await history(dataRoot)).archived[0]?.detail).toMatchObject({ rationale: "天气不对；依据", evaluation: "未评估：尚无评估结果" });
     expect(await readReview(dataRoot, "weather")).toBeUndefined();
   });
 

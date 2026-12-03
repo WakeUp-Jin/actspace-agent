@@ -57,6 +57,15 @@ async function prepareMount(request: HarnessMountRequest, observing: boolean): P
     if (!declared || stable({ ...declared, source: { kind: declared.source.kind } }) !== stable({ ...verified.manifest.plugin, source: { kind: verified.manifest.plugin.source.kind } })) throw new Error(`Harness manifest differs from artifact: ${id}`);
     artifacts.set(id, verified);
   }
+  // Context-only artifacts have no behavior entry, but remain part of admission, the pinned
+  // selection and the execution digest. Pure context artifacts declare no behavior or codecs.
+  const contextEntry = entries.find(entry => entry.entryId === "context-files");
+  const contextConfig = contextEntry?.config as { bundles?: { artifactId: string }[] } | undefined;
+  for (const row of contextConfig?.bundles ?? []) {
+    const artifact = [...requestedArtifacts.values()].find(item => item.artifactId === row.artifactId);
+    if (!artifact) throw new Error(`Missing context-files artifact: ${row.artifactId}`);
+    if (!artifacts.has(artifact.manifest.plugin.pluginId)) artifacts.set(artifact.manifest.plugin.pluginId, await verifyPluginArtifact(artifact));
+  }
   for (const entry of entries) {
     const selectedArtifact = artifacts.get(entry.pluginId)!;
     if (entry.artifactId && entry.artifactId !== selectedArtifact.artifactId) throw new Error(`Harness artifact differs from entry: ${entry.entryId}`);

@@ -248,3 +248,15 @@ describe("ToolOutputBudget", () => {
     expect(new ToolOutputBudget(0, 0).take(100)).toBe(0);
   });
 });
+
+it("uses the live context override in a bounded model result", async () => {
+  const { ContextTextRegistry } = await import("@actspace/context-texts");
+  const { TEXTS } = await import("../texts.js");
+  const texts = new ContextTextRegistry(); TEXTS.forEach(entry => { texts.register(entry); });
+  const id = "message/tool-output/truncated-by-window";
+  const input = result({ modelOutput: [{ type: "text", text: "x".repeat(10_000) }] });
+  const options = { modelOutputChars: 2048, saveFullOutput: async () => { throw new Error("fixture"); } };
+  expect(JSON.stringify(await boundToolResult(input, { ...options, texts }))).toBe(JSON.stringify(await boundToolResult(input, options)));
+  texts.registerBundles([{ name: "fixture", order: 0, files: [{ entryId: id, path: `context/${id}.md`, mode: "replace", text: "Window override {{totalChars}}" }] }]);
+  expect(firstText((await boundToolResult(input, { ...options, texts })).modelOutput)).toContain("Window override 10000");
+});

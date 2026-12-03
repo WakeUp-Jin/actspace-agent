@@ -311,3 +311,18 @@ describe("abort and dispose", () => {
     expect((await call({ path: "report.pdf" })).failure?.code).toBe("TOOL_ABORTED");
   });
 });
+
+
+it("returns the context override in unsupported-document model output", async () => {
+  const { ContextTextRegistry } = await import("@actspace/context-texts");
+  const { TEXTS } = await import("../texts.js");
+  const texts = new ContextTextRegistry();
+  for (const entry of TEXTS) texts.register(entry);
+  writeFileSync(join(root, "code.txt"), "plain text");
+  const plain = await setup().call({ path: "code.txt" });
+  const fixture = setup({ getText: (id, vars) => texts.get(id, vars) });
+  expect(JSON.stringify(await fixture.call({ path: "code.txt" }))).toBe(JSON.stringify(plain));
+  const id = TEXTS[0].id;
+  texts.registerBundles([{ name: "fixture", order: 0, files: [{ entryId: id, path: `context/${id}.md`, mode: "replace", text: "Document override" }] }]);
+  expect(textOf(await fixture.call({ path: "code.txt" }))).toBe("Document override");
+});

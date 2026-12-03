@@ -6,6 +6,6 @@ export const manifest = defineBuiltinPluginManifest({
   pluginId: IMAGE_INSPECTION_PLUGIN_ID, version: "2.0.0", name: "ActSpace Image Inspection",
   entry: { entryId: "tools.image-inspection", behavior: "./plugin.js" },
   host: { required: ["network"], optional: [] }, frontend: null,
-  injects: ["tools.runtime", "llm.service", "llm.auxiliary-requests", "actspace.host.tools.image-inspection"],
+  injects: ["context.texts", "tools.runtime", "llm.service", "llm.auxiliary-requests", "actspace.host.tools.image-inspection"],
   contributions: { services: ["tools.image-inspection"], tools: IMAGE_INSPECTION_TOOLS, prompts: [], events: [] },
 });

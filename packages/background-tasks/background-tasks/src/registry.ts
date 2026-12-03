@@ -6,6 +6,7 @@ import { renderLostNotification, renderOutputMatchNotification, renderTaskNotifi
 import { BackgroundTaskError, type BackgroundTaskDelivery, type BackgroundTaskKind, type BackgroundTaskOutput, type BackgroundTaskOutputOptions, type BackgroundTaskRecord, type BackgroundTaskSource, type BackgroundTaskStatus, type BackgroundTaskTerminal } from "./types.js";
 
 export type BackgroundTaskRegistryOptions = {
+  readonly getText?: import("@actspace/shared").ContextTextGetter;
   readonly openSession: (sessionId: string) => Promise<SessionHandle>;
   /** Ask the scheduler to deliver pending notifications to an idle Session. */
   readonly wake: (sessionId: string) => void;
@@ -106,7 +107,7 @@ export class BackgroundTaskRegistry {
     if (entry.status !== "running") return record(entry);
     await this.stop(sessionId, taskId, "user");
     const { source } = entry;
-    await this.#enqueue(sessionId, renderTaskNotification(notified(source), { status: "stopped", summary: userStoppedSummary(source), body: "" }), { taskId, kind: source.kind, title: source.description, status: "stopped" });
+    await this.#enqueue(sessionId, renderTaskNotification(notified(source), { status: "stopped", summary: userStoppedSummary(source, this.options.getText), body: "" }, this.options.getText), { taskId, kind: source.kind, title: source.description, status: "stopped" });
     return record(entry);
   }
 
@@ -115,7 +116,7 @@ export class BackgroundTaskRegistry {
     const entry = this.#entries.get(taskId);
     if (entry?.status !== "running" || this.#disposed) return;
     const { source } = entry;
-    await this.#enqueue(source.sessionId, renderOutputMatchNotification(source, summary, line), { taskId: source.taskId, kind: source.kind, title: source.description, status: "output_match" });
+    await this.#enqueue(source.sessionId, renderOutputMatchNotification(source, summary, line, this.options.getText), { taskId: source.taskId, kind: source.kind, title: source.description, status: "output_match" });
     this.options.wake(source.sessionId);
   }
 
@@ -124,7 +125,7 @@ export class BackgroundTaskRegistry {
     const entry = this.#entries.get(taskId);
     if (entry?.status !== "running" || this.#disposed) return;
     const { source } = entry;
-    await this.#enqueue(source.sessionId, renderTaskNotification(source, { status: "subscription_stopped", summary, body: "" }), { taskId: source.taskId, kind: source.kind, title: source.description, status: "subscription_stopped" });
+    await this.#enqueue(source.sessionId, renderTaskNotification(source, { status: "subscription_stopped", summary, body: "" }, this.options.getText), { taskId: source.taskId, kind: source.kind, title: source.description, status: "subscription_stopped" });
     this.options.wake(source.sessionId);
   }
 
@@ -146,7 +147,7 @@ export class BackgroundTaskRegistry {
     for (const [taskId, task] of open) {
       if (this.#entries.has(taskId)) continue;
       await session.append(coreEvent("background/task", { op: "settle", taskId, status: "lost", endedAt: new Date(this.#now()).toISOString(), delivery: "lost" }));
-      await new MainAgentInbox(session).enqueue(renderLostNotification({ taskId, ...task }), { taskId, kind: noticeKind(task.kind), title: task.description, status: "lost" });
+      await new MainAgentInbox(session).enqueue(renderLostNotification({ taskId, ...task }, this.options.getText), { taskId, kind: noticeKind(task.kind), title: task.description, status: "lost" });
     }
   }
 
@@ -183,7 +184,7 @@ export class BackgroundTaskRegistry {
     let delivery: BackgroundTaskDelivery;
     if (entry.delivery === "stopped") delivery = "stopped";
     else {
-      await this.#enqueue(source.sessionId, renderTaskNotification(notified(source), terminal), { taskId: source.taskId, kind: source.kind, title: source.description, status: terminal.status });
+      await this.#enqueue(source.sessionId, renderTaskNotification(notified(source), terminal, this.options.getText), { taskId: source.taskId, kind: source.kind, title: source.description, status: terminal.status });
       entry.delivery = "enqueued";
       delivery = "notified";
     }

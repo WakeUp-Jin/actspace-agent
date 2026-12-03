@@ -24,6 +24,7 @@
 
 ## 依赖的服务
 
+- `context.texts`（必需）
 - `session.runtime`（必需）
 - `agent.runtime`（必需）
 - `llm.service`（必需）

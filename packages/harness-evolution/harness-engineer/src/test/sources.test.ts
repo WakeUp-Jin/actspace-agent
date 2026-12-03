@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { historySource, InputSourceRegistry, metricsSource, sessionsSource } from "../sources.js";
+import { ContextTextRegistry } from "@actspace/context-texts";
+import { contextSource, historySource, InputSourceRegistry, metricsSource, sessionsSource } from "../sources.js";
 import { tempRoot } from "./helpers.js";
 
 const signal = new AbortController().signal;
@@ -72,7 +73,7 @@ describe("input sources", () => {
     const source = historySource({ edits: async () => ({
       evolutionHistory: async () => [
         { id: "1", title: "缩短 bash 输出", at: "2026-12-01T10:00:00.000Z", result: "rejected" as const, source: { kind: "harness-engineer" as const, userReason: "太激进" } },
-        { id: "2", title: "加重试", at: "2026-11-30T10:00:00.000Z", result: "applied" as const, source: { kind: "user" as const } },
+        { kinds: ["context"], rationale: "失败太多", evaluation: "未评估：主动修改", id: "2", title: "加重试", at: "2026-11-30T10:00:00.000Z", result: "applied" as const, source: { kind: "user" as const } },
         { id: "3", title: "换工具", at: "2026-11-29T10:00:00.000Z", result: "abandoned" as const, source: { kind: "harness-engineer" as const, abandonedBecause: "evaluation-worse" as const } },
       ],
       evolutionEdits: async () => [{ id: "old-edit", title: "旧修改", status: "expired" as const, statusNote: "main 变了，有冲突" }],
@@ -81,6 +82,7 @@ describe("input sources", () => {
     expect(text).toContain("历史共 3 条（已生效 1，已拒绝 1，已放弃 1）");
     expect(text).toContain("已拒绝：缩短 bash 输出（Harness 工程师提出；用户的理由：太激进）");
     expect(text).toContain("评估变差，自己放弃了");
+    expect(text).toContain("种类：上下文；依据：失败太多；评估：未评估：主动修改");
     expect(text).toContain("old-edit（已过期）：旧修改，main 变了，有冲突");
     expect(text).toContain("harness_inspect");
   });
@@ -99,4 +101,26 @@ describe("input sources", () => {
     expect(registry.list()).toHaveLength(1);
     expect(() => registry.register({ ...a, id: "Bad Id" })).toThrow("不合法");
   });
+});
+
+for (const state of ["modified", "warning", "default"] as const) it(`context source: ${state}`, async () => {
+  const entry = { id: "tool/read_file/description", owner: { kind: "builtin" as const, pluginId: "read" }, resident: true, defaultLength: 12, residentDelta: 4, appendedBy: state === "modified" ? ["checks"] : [], warnings: [] };
+  const snapshot = { version: 1, entries: [entry], bundles: state === "default" ? [] : [{ name: "checks", order: 0, files: [] }], resident: { used: 123, limit: 8000 }, warnings: state === "warning" ? [{ code: "stale-base" as const, entryId: entry.id, bundle: "checks", message: "基于旧版默认文本" }] : [] };
+  const source = contextSource({ texts: () => ({ snapshot: () => snapshot }) as never });
+  const text = await source.overview(await context());
+  expect(text).toContain("123 / 8000");
+  if (state === "modified") expect(text).toContain("追加 checks");
+  if (state === "warning") expect(text).toContain("基于旧版默认文本");
+  if (state === "default") expect(text).toContain("当前使用默认文本");
+});
+
+it("context source describes reductions and includes added Skills among modified entries", async () => {
+  const texts = new ContextTextRegistry();
+  texts.register({ id: "system/test", text: "original default", variables: [], resident: true, owner: { kind: "builtin", pluginId: "test" } });
+  texts.registerBundles([{ name: "checks", order: 0, files: [{ entryId: "system/test", path: "context/system/test.md", mode: "replace", text: "", base: "000000000000" }], skills: [{ entryId: "skills/new", path: "context/skills/new/SKILL.md", text: "body", description: "new" }] }]);
+  const text = await contextSource({ texts: () => texts }).overview(await context());
+  expect(text).toContain("包让常驻文本净减少 13 字符；上限 8000 字符");
+  expect(text).toContain("改过的文本条目：2");
+  expect(text).toContain("skills/new：新增 checks；常驻长度变化 3 字符");
+  expect(text).toContain("常驻文本净减少 16 字符");
 });

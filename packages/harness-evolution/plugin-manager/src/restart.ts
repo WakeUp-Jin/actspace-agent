@@ -1,4 +1,4 @@
-import { MAX_FALLBACK_RECORDS, readApprovedState, writeApprovedState, type ApprovedState, type FallbackRecord, type RestartNotice, type StartupSelection } from "@actspace/boot";
+import { MAX_FALLBACK_RECORDS, readApprovedState, publishHarnessCommit, writeApprovedState, type ApprovedState, type FallbackRecord, type RestartNotice, type StartupSelection } from "@actspace/boot";
 import { errorText } from "@actspace/harness-control";
 import { editTrigger, mergeEdit, readEdit, writeEdit, type EditFailure } from "@actspace/harness-repo";
 
@@ -38,19 +38,19 @@ export async function finishPendingEdit(input: { dataRoot: string; now?: () => D
   const record = await readEdit(dataRoot, edit);
   // 被动修改的结果记在修改记录上，不写回 Harness 工程师的会话（V2-01 §8.1）。
   const passive = record !== undefined && editTrigger(record).kind === "passive";
-  const notice = (status: RestartNotice["status"], text: string): RestartNotice[] => record === undefined || record.sessionId === HOST_EDIT_SESSION || passive ? [] : [{ at, edit, sessionId: record.sessionId, status, text }];
+  const notice = (status: RestartNotice["status"], template: NonNullable<RestartNotice["template"]>): RestartNotice[] => record === undefined || record.sessionId === HOST_EDIT_SESSION || passive ? [] : [{ at, edit, sessionId: record.sessionId, status, template }];
 
   const idle = input.mode === "idle";
   if (!outcome.ok) {
     const stack = outcome.error instanceof Error ? errorText(outcome.error) : undefined;
-    const message = (stack ?? String(outcome.error)).split("\n").filter(line => !/^\s+at /.test(line)).map(line => line.replace(/^Error: /, "")).join("\n");
+    const message = (idle && outcome.failure ? outcome.failure.message : stack ?? String(outcome.error)).split("\n").filter(line => !/^\s+at /.test(line)).map(line => line.replace(/^Error: /, "")).join("\n");
     const failure: EditFailure = idle && outcome.failure ? outcome.failure : {
       stage: idle ? "apply" : "restart-load", ...(outcome.pluginId ? { pluginId: outcome.pluginId } : {}), message, ...(stack ? { stack } : {}),
       judgement: `加载修改 ${edit} 时失败${outcome.pluginId ? `，出错的是 ${outcome.pluginId}` : ""}；已经换回旧版本。`,
       nextStep: `按错误里的插件和调用栈改 ${edit} 的代码，再用 plugin_edit_submit 提交；不要了就用 plugin_edit_discard 放弃。`,
     };
     const fallback: FallbackRecord = { at, scope: "host", commit: selection.commit, failure: { message, ...(stack ? { stack } : {}), ...(outcome.pluginId ? { pluginId: outcome.pluginId } : {}) } };
-    await write(dataRoot, rest, idle ? {} : { fallbacks: [...state.fallbacks, fallback] }, notice(idle ? "apply-failed" : "restart-failed", `修改 ${edit} 没能加载，已经换回旧版本。错误：${message}。worktree 还在，按错误改了再提交；详情用 harness_inspect 查 edits。${idle ? `\n${JSON.stringify(failure, null, 2)}` : ""}`));
+    await write(dataRoot, rest, idle ? {} : { fallbacks: [...state.fallbacks, fallback] }, notice(idle ? "apply-failed" : "restart-failed", { id: "message/plugin-edit/load-failed", variables: { edit, message, details: idle ? `\n${JSON.stringify(failure, null, 2)}` : "" } }));
     if (record) {
       const { pendingMerge: _merge, ...kept } = record;
       // 被动修改生效失败是「生效失败」，页面上可以重试；主动修改空闲生效失败仍退回编辑中。
@@ -69,13 +69,14 @@ export async function finishPendingEdit(input: { dataRoot: string; now?: () => D
   if (merged.status !== "merged") {
     if (input.restore && !await input.restore()) throw new Error("合并失败后无法恢复已批准的 Harness");
     const failures: EditFailure[] = merged.status === "blocked" ? merged.failures : [{ stage: "sync", message: "这次修改和 main 一样，没有可合并的内容。", nextStep: merged.nextStep }];
-    await write(dataRoot, rest, {}, notice("merge-failed", `修改 ${edit} 加载成功，但合并进 main 失败：${failures[0]?.message ?? ""}。${idle ? "已换回已批准的版本" : "下次启动会回到已批准的版本"}。按 harness_inspect 的 edits 里的错误处理后重新提交。`));
+    await write(dataRoot, rest, {}, notice("merge-failed", { id: "message/plugin-edit/merge-failed", variables: { edit, message: failures[0]?.message ?? "", recovery: idle ? "已换回已批准的版本" : "下次启动会回到已批准的版本" } }));
     const { pendingMerge: _merge, ...kept } = record;
     await writeEdit(dataRoot, { ...kept, status: passive ? "apply-failed" : "editing", statusChangedAt: at, ...(passive ? { statusNote: failures[0]!.message } : {}), failure: failures[0]! });
     return { status: "merge-failed", edit, failures };
   }
+  publishHarnessCommit(dataRoot, merged.commit);
   const approved: StartupSelection = { ...selection, commit: merged.commit };
-  await write(dataRoot, rest, { approved, lastGood: approved }, notice("applied", `修改 ${edit} 已经生效，并合并进 main（提交 ${merged.commit.slice(0, 12)}）。`));
+  await write(dataRoot, rest, { approved, lastGood: approved }, notice("applied", { id: "message/plugin-edit/applied", variables: { edit, commit: merged.commit.slice(0, 12) } }));
   return { status: "applied", edit, commit: merged.commit };
 }
 
@@ -98,4 +99,9 @@ export async function clearRestartNotices(dataRoot: string, delivered: readonly 
 async function write(dataRoot: string, base: Omit<ApprovedState, "pending" | "trying">, changes: Partial<ApprovedState>, notices: RestartNotice[]): Promise<void> {
   const all = [...(base.notices ?? []), ...notices].slice(-MAX_FALLBACK_RECORDS);
   await writeApprovedState(dataRoot, { ...base, ...changes, ...(all.length > 0 ? { notices: all } : {}) });
+}
+
+/** Old notices keep their stored text; V3 notices resolve the current registered template at delivery. */
+export function restartNoticeText(notice: RestartNotice, getText: import("@actspace/shared").ContextTextGetter): string {
+  return notice.template ? getText(notice.template.id, notice.template.variables) : notice.text!;
 }

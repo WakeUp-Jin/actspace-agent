@@ -1,3 +1,4 @@
+import { ContextTextRegistry } from "../../../../context/context-texts/src/registry.js";
 import { mkdtemp, mkdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -33,6 +34,7 @@ async function setup(sessions: Record<string, Fixture>, options: { withJournal?:
     await writeFile(join(dataRoot, "sessions", id, "journal.jsonl"), `${JSON.stringify(fixture.header)}\n`);
   }
   const root = await createCordisRoot();
+    root.context.provide?.("context.texts", new ContextTextRegistry());
   const extensions = new PromptExtensionRegistry();
   root.context.provide?.("actspace.host.session", { dataRoot, runtimeId: "test" });
   root.context.provide?.("actspace.host.prompt", { workspaceRoot: "/fixture", extensions });

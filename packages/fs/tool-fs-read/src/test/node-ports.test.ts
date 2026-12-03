@@ -178,6 +178,15 @@ describe("read_file and list_directory output limits", () => {
     expect(shown.at(-1)).toBe(`[file] entry-${String(shown.length - 1).padStart(5, "0")}-${"n".repeat(20)}.txt`);
     expect(trailer).toBe(`Showing first ${shown.length} of 5000 entries (stopped at the 64,000-character output limit). Use glob with a pattern, or list a subdirectory, to see the rest.]`);
     expect(result.detail).toEqual([{ label: "result", value: { entryCount: 5_000, shownCount: shown.length } }]);
+    const { ContextTextRegistry } = await import("@actspace/context-texts");
+    const { TEXTS } = await import("../texts.js");
+    const texts = new ContextTextRegistry();
+    for (const entry of TEXTS) texts.register(entry);
+    const withRegistry = createNodeToolPorts({ workspaceRoot: root, getText: (id, vars) => texts.get(id, vars) });
+    expect(JSON.stringify(await invoke(withRegistry.list_directory, { path: "many" }))).toBe(JSON.stringify(result));
+    const id = TEXTS[0].id;
+    texts.registerBundles([{ name: "fixture", order: 0, files: [{ entryId: id, path: `context/${id}.md`, mode: "replace", text: "Directory override {{total}}" }] }]);
+    expect(textOf(await invoke(withRegistry.list_directory, { path: "many" }))).toContain("Directory override 5000");
   });
 });
 

@@ -2,7 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { StartupSelection } from "@actspace/boot";
 import { resolveHarnessPatch } from "@actspace/composition";
-import { loadArtifact, type SelectionDescription } from "@actspace/harness-control";
+import { contextBundleNames, loadArtifact, type SelectionDescription } from "@actspace/harness-control";
 import { actspaceDocsRoot } from "@actspace/official-skills";
 import { PluginEdits, type PluginEditApproval, type PluginEditRoots, type PluginEditsEvaluation, type PluginEditsOptions, type PluginEditsPort } from "@actspace/plugin-manager";
 import { harnessRevisionKey, homePath, type HarnessEvaluationVersion } from "@actspace/shared";
@@ -39,6 +39,8 @@ export type CreatePluginEditsOptions = {
   readonly inspection?: PluginEditsOptions["inspection"];
   /** Whether a Session is a Harness engineer's run: its edits are passive. */
   readonly triggerOf?: PluginEditsOptions["triggerOf"];
+  /** Resolves the Host registry at the point an edit needs a preview. */
+  readonly contextTexts?: PluginEditsOptions["contextTexts"];
   /** The `harness.evaluation` service of the running Host, when it is mounted; without it a passive edit is "未评估". */
   readonly evaluationService?: PluginEditsEvaluation["service"];
   /** Errors of background work (evaluations, queued approvals). */
@@ -64,7 +66,7 @@ export async function writeEvaluationVersions(runtime: AgentRuntimeService, inpu
   const activePlugins = new Set(composition.entries.filter(entry => entry.enabled && entry.state !== "skipped").map(entry => entry.pluginId));
   const candidate: SelectionDescription = {
     hostContractDigest: running.description.hostContractDigest, composition,
-    artifactIds: all.filter(artifact => activePlugins.has(artifact.manifest.plugin.pluginId) && composition.entries.some(entry => entry.artifactId === artifact.artifactId)).map(artifact => artifact.artifactId).sort(),
+    artifactIds: all.filter(artifact => (patch && contextBundleNames(patch).some(name => artifact.manifest.plugin.pluginId === `custom.${name}`)) || (activePlugins.has(artifact.manifest.plugin.pluginId) && composition.entries.some(entry => entry.artifactId === artifact.artifactId))).map(artifact => artifact.artifactId).sort(),
     sharedServices: [...builtin.sharedServices],
   };
   const dir = homePath(inputs.dataRoot, "harnessEvolutionEval", input.editName);
@@ -109,6 +111,7 @@ export function createPluginEdits(runtime: AgentRuntimeService, options: CreateP
     ...(options.inspection ? { inspection: options.inspection } : {}),
     ...(options.triggerOf ? { triggerOf: options.triggerOf } : {}),
     ...(options.onError ? { onError: options.onError } : {}),
+    ...(options.contextTexts ? { contextTexts: options.contextTexts } : {}),
     ...(options.evaluationService ? { evaluation: { service: options.evaluationService, versions: input => writeEvaluationVersions(runtime, input) } satisfies PluginEditsEvaluation } : {}),
   });
 }
@@ -122,7 +125,7 @@ export function createPluginEditsPort(roots: PluginEditRoots, edits: () => Promi
     roots,
     inspect: async input => (await edits()).inspect(input),
     start: async (input, context) => (await edits()).start({ ...input, sessionId: context.sessionId }),
-    submit: async (input, context) => (await edits()).submit(input.name, input.summary, context, { ...(input.reason !== undefined ? { reason: input.reason } : {}), ...(input.evidence !== undefined ? { evidence: input.evidence } : {}) }),
+    submit: async (input, context) => (await edits()).submit(input.name, input.summary, context, { ...(input.reason !== undefined ? { reason: input.reason } : {}), ...(input.evidence !== undefined ? { evidence: input.evidence } : {}), ...(input.replay !== undefined ? { replay: input.replay } : {}) }),
     discard: async input => (await edits()).discard(input.name, input.reason),
   } satisfies PluginEditsPort);
 }

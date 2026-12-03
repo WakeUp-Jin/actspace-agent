@@ -1,8 +1,10 @@
 import { useState } from "react";
+import { TriangleExclamationPoint } from "lucide-react";
 import type { EvolutionOverview } from "@actspace/shared";
 import { Button } from "../ui/Button";
+import { cn } from "../ui/cn";
 import { harnessEvolutionApi } from "../../api/harness-evolution";
-import { friendlyError, runCardView } from "./evolution-model";
+import { friendlyError, reminderViews, residentView, runCardView } from "./evolution-model";
 import { RunningText } from "./evolution-ui";
 
 /**
@@ -13,6 +15,8 @@ export function EvolutionRunCard({ overview, now, onChanged }: { overview: Evolu
   const view = runCardView(overview, now);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
+  const resident = residentView(overview.resident);
+  const reminders = reminderViews(overview.contextWarnings);
 
   const act = async () => {
     setBusy(true);
@@ -33,21 +37,49 @@ export function EvolutionRunCard({ overview, now, onChanged }: { overview: Evolu
 
   return (
     <section aria-label="Harness 工程师" className="mt-6">
-      <div className="flex items-center gap-3 rounded-act-group border border-line bg-surface px-4 py-3.5">
-        <div className="flex min-w-0 flex-1 items-center gap-2.5 text-act-md">
-          <span className="font-medium text-text-main">Harness 工程师</span>
-          {view.kind === "running" ? (
-            <>
-              <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-success" />
-              <RunningText text={view.text} />
-            </>
-          ) : (
-            <span className={view.kind === "failed" ? "truncate text-danger" : "truncate text-text-muted"}>{view.text}</span>
-          )}
+      <div className="overflow-hidden rounded-act-group border border-line bg-surface">
+        <div className="flex items-center gap-3 px-4 py-3.5">
+          <div className="flex min-w-0 flex-1 items-center gap-2.5 text-act-md">
+            <span className="font-medium text-text-main">Harness 工程师</span>
+            {view.kind === "running" ? (
+              <>
+                <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-success" />
+                <RunningText text={view.text} />
+              </>
+            ) : (
+              <span className={view.kind === "failed" ? "truncate text-danger" : "truncate text-text-muted"}>{view.text}</span>
+            )}
+          </div>
+          <Button variant="secondary" shape="pill" busy={busy} disabled={busy} onClick={() => void act()}>
+            {view.action === "stop" ? "停止" : "立即运行"}
+          </Button>
         </div>
-        <Button variant="secondary" shape="pill" busy={busy} disabled={busy} onClick={() => void act()}>
-          {view.action === "stop" ? "停止" : "立即运行"}
-        </Button>
+        {resident ? (
+          <div className="flex items-center gap-3 border-t border-line/60 px-4 py-2.5 text-act-xs text-text-muted">
+            <span className="shrink-0 text-text-faint">常驻文本</span>
+            {resident.net ? <span className="flex-1" /> : (
+              <span role="img" aria-label={`常驻文本已用 ${Math.round(resident.percent)}%`} className="h-1.5 min-w-10 flex-1 overflow-hidden rounded-act-pill bg-selected">
+                <span className={cn("block h-full rounded-act-pill", resident.hot ? "bg-warning" : "bg-text-main")} style={{ width: `${resident.percent}%` }} />
+              </span>
+            )}
+            <span className="shrink-0 tabular-nums">{resident.text}</span>
+          </div>
+        ) : null}
+        {reminders.length > 0 ? (
+          <div className="flex flex-col gap-1.5 border-t border-line/60 px-4 py-2.5 text-act-xs">
+            {reminders.map((reminder) => (
+              <div key={reminder.key} className="flex items-start gap-1.5 text-on-warning">
+                <TriangleExclamationPoint size={13} aria-hidden="true" className="mt-0.5 shrink-0" />
+                <span className="min-w-0 [overflow-wrap:anywhere]">
+                  {reminder.entryId ? <span className="font-mono">{reminder.entryId}</span> : null}
+                  {reminder.entryId ? " " : null}{reminder.message}
+                  {reminder.bundle ? <span className="text-text-faint"> · {reminder.bundle}</span> : null}
+                </span>
+              </div>
+            ))}
+            <span className="text-text-faint">下次运行时，Harness 工程师会处理这些提醒。</span>
+          </div>
+        ) : null}
       </div>
       {message ? <p role={message.error ? "alert" : "status"} className={message.error ? "mt-2 px-1 text-act-xs text-danger" : "mt-2 px-1 text-act-xs text-text-muted"}>{message.text}</p> : null}
       {!message && view.kind === "failed" && overview.lastRunError ? (

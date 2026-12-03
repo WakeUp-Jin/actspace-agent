@@ -95,3 +95,20 @@ it("重新定位不读取源 Host，仍验证产物文件和目标 Host", async 
   await writeFile(targetHost, "changed");
   await expect(verifyPluginArtifact(relocated)).rejects.toThrow("Shared module integrity");
 });
+
+it("preserves executable-looking Skill assets as bytes, relocates them unchanged and still checks integrity", async () => {
+  const { relocatePluginArtifact } = await import("../src/index.js");
+  const input = await fixture();
+  const raw = Buffer.from('const target = "unapproved"; require(target); eval("1");\r\n');
+  const paths = ["context/skills/check/run.js", "source/context/skills/check/run.js"];
+  for (const path of paths) { await mkdir(join(input.sourceRoot, path, ".."), { recursive: true }); await writeFile(join(input.sourceRoot, path), raw); }
+  const artifact = await publishPluginArtifact({ ...input, files: [...input.files, ...paths] });
+  await verifyPluginArtifact(artifact);
+  const relocated = await relocatePluginArtifact(artifact, { artifactRoot: input.artifactRoot, sharedModules: [] });
+  for (const path of paths) expect(await readFile(join(relocated.root, path))).toEqual(raw);
+  await writeFile(join(artifact.root, paths[0]!), "tampered");
+  await expect(verifyPluginArtifact(artifact)).rejects.toThrow("integrity");
+  await expect(relocatePluginArtifact(artifact, { artifactRoot: input.artifactRoot, sharedModules: [] })).rejects.toThrow("integrity");
+  await writeFile(join(input.sourceRoot, "main.mjs"), raw);
+  await expect(publishPluginArtifact(input)).rejects.toThrow();
+});

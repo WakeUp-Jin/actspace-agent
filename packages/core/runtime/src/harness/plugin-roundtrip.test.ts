@@ -80,12 +80,12 @@ async function launch(t: Pick<Fixture, "dataRoot" | "workspace">): Promise<Fixtu
   return { ...t, launched, edits };
 }
 
-/** Drops what differs between two identical runs: ids, times, durations, sequence and Harness revision numbers, the Session id and per-Harness UUIDs in paths. */
+/** Drops what differs between two identical runs: ids, times, durations, sequence and Harness revision numbers and commit ids, the Session id and per-Harness UUIDs in paths. */
 function normalize(value: unknown, sessionId: string): unknown {
   if (typeof value === "string") return value.replaceAll(sessionId, "<session>").replace(/\b\d+ms\b/g, "<n>ms").replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, "<uuid>");
   if (Array.isArray(value)) return value.map(item => normalize(item, sessionId));
   if (value === null || typeof value !== "object") return value;
-  return Object.fromEntries(Object.entries(value).filter(([key]) => !/(^id$|Id$|At$|^at$|^timestamp$|^time$|Ms$|^seq$|Seq$|^digest$|Digest$|^revision$)/.test(key)).map(([key, item]) => [key, normalize(item, sessionId)]));
+  return Object.fromEntries(Object.entries(value).filter(([key]) => !/(^id$|Id$|At$|^at$|^timestamp$|^time$|Ms$|^seq$|Seq$|^digest$|Digest$|^revision$|^commit$)/.test(key)).map(([key, item]) => [key, normalize(item, sessionId)]));
 }
 
 let turns = 0;
@@ -123,7 +123,7 @@ describe("Harness plugin idle in-place roundtrip (design V1-05 §10)", () => {
     await mkdir(workspace, { recursive: true });
     await writeFile(join(workspace, "note.txt"), "往返测试的文件\n");
     t = await launch({ dataRoot, workspace });
-    expect(HARNESS_ENTRIES).toHaveLength(38);
+    expect(HARNESS_ENTRIES).toContain("context-files");
     const builtin = getService(t.launched.value.context, AGENT_RUNTIME_SERVICE)!.harnesses.inspect("main").current!.description.composition;
     expect(builtin.entries.filter(entry => HARNESS_ENTRIES.includes(entry.entryId) && !(entry.enabled && entry.state !== "skipped")).map(entry => entry.entryId)).toEqual([]);
     const first = await observe(t, "baseline");

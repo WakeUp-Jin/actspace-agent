@@ -1,3 +1,6 @@
+import { CONTEXT_TEXTS_SERVICE_ID, type ContextTextsService } from "@actspace/shared";
+import { requireService as requireTextsService, serviceKey as textsServiceKey } from "@actspace/cordis-adapter";
+import { TEXTS } from "./texts.js";
 import type { RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import { TOOL_RUNTIME_SERVICE, type ToolBodyResult, type ToolExecutionContext, type ToolDefinition, type ToolRuntimeContract, type ToolPermissionContract } from "@actspace/tool-runtime";
 import { getService, serviceKey, type CordisContext } from "@actspace/cordis-adapter";
@@ -8,7 +11,7 @@ export type ToolName = (typeof IMAGE_INSPECTION_TOOLS)[number];
 export type ToolHandler = (args: Readonly<Record<string, RuntimeJsonValue>>, context: ToolExecutionContext) => Promise<ToolBodyResult>;
 export type ToolPorts = Partial<Readonly<Record<ToolName, ToolHandler>>> & { readonly dispose?: () => Promise<void> };
 export const IMAGE_INSPECTION_HOST_PORT_ID = "actspace.host.tools.image-inspection" as const;
-export type HostPort = { readonly createPorts: (llm: LlmServiceContract, recorder: AuxiliaryRequestRecorder) => ToolPorts | Promise<ToolPorts> };
+export type HostPort = { readonly createPorts: (llm: LlmServiceContract, recorder: AuxiliaryRequestRecorder, getText: import("@actspace/shared").ContextTextGetter) => ToolPorts | Promise<ToolPorts> };
 export const IMAGE_INSPECTION_HOST_PORT = serviceKey<HostPort>(IMAGE_INSPECTION_HOST_PORT_ID);
 export type ToolRegistration = { readonly name: string; readonly localName: ToolName; readonly handle: ReturnType<ToolRuntimeContract["register"]> };
 
@@ -20,7 +23,11 @@ export async function apply(ctx: CordisContext): Promise<void> {
   if (!llm) throw new Error("image-inspection requires llm.service.");
   const recorder = getService(ctx, LLM_AUXILIARY_REQUESTS_SERVICE);
   if (!recorder) throw new Error("image-inspection requires llm.auxiliary-requests.");
-  const ports = await host.createPorts(llm, recorder);
+  const texts = requireTextsService(ctx, textsServiceKey<ContextTextsService>(CONTEXT_TEXTS_SERVICE_ID), "tool-image-inspection");
+  if (!ctx.effect) throw new Error("Context text registration requires effect.");
+  for (const entry of TEXTS) ctx.effect(() => texts.register(entry));
+  const getText: import("@actspace/shared").ContextTextGetter = (id, variables) => texts.get(id, variables);
+  const ports = await host.createPorts(llm, recorder, getText);
   let registrations: readonly ToolRegistration[];
   try { registrations = registerTools(runtime, ports); }
   catch (error) { await ports.dispose?.(); throw error; }

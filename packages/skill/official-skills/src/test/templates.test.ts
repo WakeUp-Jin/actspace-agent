@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { StartupSelection } from "@actspace/boot";
 import { composeRuntime, resolveHarnessPatch } from "@actspace/composition";
+import { apply as applyTexts } from "@actspace/context-texts/plugin";
 import {
   artifactHash, createCordisRoot, entryId, pluginId, publishPluginArtifact, serviceId, verifyPluginArtifact,
   type CordisRootHandle, type PluginArtifact, type SharedArtifactModule,
@@ -72,8 +73,8 @@ async function builtinHarness(root: string, artifactRoot: string, shared: Shared
       source: { kind: "builtin", reference: "builtin:tools-runtime" }, codecs: [],
       behaviors: [{
         entryId: entryId("tools-runtime"), module: "./plugin.js", required: true, enabled: true, config: {}, host: { required: [], optional: [] }, frontend: null,
-        provides: provides.map(serviceId), injects: [],
-        contracts: { services: { provides: provides.map(id => ({ id, version: 1 })), requires: [] }, events: { provides: [], requires: [] } },
+        provides: provides.map(serviceId), injects: [serviceId("context.texts")],
+        contracts: { services: { provides: provides.map(id => ({ id, version: 1 })), requires: [{ id: "context.texts", version: 1 }] }, events: { provides: [], requires: [] } },
       }],
       contributions: { services: provides, events: [], contributions: [] },
     },
@@ -112,7 +113,7 @@ describe("templates/tool-bundle", () => {
     const root = await tempDir("actspace-template-");
     const artifactRoot = join(root, "artifacts");
     const builtin = await builtinHarness(root, artifactRoot, modules);
-    const host: CheckCompositionInput["host"] = { services: [], events: [], sharedModules: modules, codecArtifacts: [] };
+    const host: CheckCompositionInput["host"] = { services: [{ id: "context.texts", version: 1 }], events: [], sharedModules: modules, codecArtifacts: [] };
     const base: CheckCompositionInput["base"] = { composition: builtin.composition, artifacts: [builtin.artifact] };
 
     // Read the folder the way an edit's submit does.
@@ -144,12 +145,13 @@ describe("templates/tool-bundle", () => {
 
     const cordis = await createCordisRoot();
     roots.push(cordis);
+    applyTexts(cordis.context);
     const diagnostics: unknown[] = [];
     const options: HarnessControlOptions = {
       context: cordis.context, dataRoot: root, artifactRoot, runtimeId: "template-test",
-      compatibility: host, sharedServices: [],
+      compatibility: host, sharedServices: ["context.texts"],
       onDiagnostic: (error) => diagnostics.push(error),
-      builtin: async () => ({ composition: builtin.composition, artifacts: new Map([[builtin.artifact.manifest.plugin.pluginId, builtin.artifact]]), sharedServices: [] }),
+      builtin: async () => ({ composition: builtin.composition, artifacts: new Map([[builtin.artifact.manifest.plugin.pluginId, builtin.artifact]]), sharedServices: ["context.texts"] }),
     };
     const control = new HarnessControl({ ...options, launch: { level: "builtin" } });
     controls.push(control);

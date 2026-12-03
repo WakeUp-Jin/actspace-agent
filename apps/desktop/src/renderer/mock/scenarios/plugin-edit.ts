@@ -16,6 +16,8 @@ export function pluginEditScenario({ db }: MockClock): MockHandlers | void {
     { title: "日期相差天数工具", ask: "写一个插件，给我一个算两个日期相差几天的工具。", review: CUSTOM },
     { title: "精简 bash 输出", ask: "bash 输出太长了，超过 200 行只留首尾各 50 行。", review: BUILTIN },
     { title: "命令审计日志", ask: "每条 bash 命令执行前记一行日志到 ~/.actspace/audit.log。", review: HOST },
+    { title: "给 read_file 补一句说明", ask: "read_file 的说明里加一句：读大文件先用 offset / limit 分段读。", review: CONTEXT_ONE },
+    { title: "整理几处提示并带评审 Skill", ask: "补分段读的说明，删掉模型用不上的一句身份提示，再带一个评审 Skill。", review: CONTEXT_MULTI },
   ];
   cases.forEach(({ title, ask, review }, index) => {
     const session = seedSession(db, { title, minutesAgo: 2 + index, turns: [[ask, null]] });
@@ -70,6 +72,22 @@ function file(path: string, status: PluginEditReviewFile["status"], lines: strin
   return { path, status, baseline: "approved", diff: [`--- a/${path}`, `+++ b/${path}`, hunk, ...lines].join("\n"), truncated: false, ...extra };
 }
 
+const READ_DESC_DEFAULT = "读取一个文件的内容。\n路径可以是绝对路径，也可以相对当前工作区。\n返回带行号的文本，最多 2000 行。";
+const IDENTITY_DEFAULT = "你是 ActSpace 的主 Agent，运行在用户的电脑上。\n你可以读写文件、运行命令、浏览网页。\n会话记录会保存在本机，你不需要自己记录它。\n先理解需求，再动手修改。";
+
+/** 上下文文件改动的一个条目：`diff` 照后端的做法写成整段替换，页面会自己按行重算。 */
+function contextChange(entryId: string, mode: "append" | "replace" | "skill-add", defaultText: string, finalText: string, residentDelta: number) {
+  const lines = (text: string) => (text === "" ? [] : text.split("\n"));
+  const before = lines(defaultText);
+  const after = lines(finalText);
+  const diff = [`--- a/${entryId}`, `+++ b/${entryId}`, `@@ -${before.length ? 1 : 0},${before.length} +1,${after.length} @@`, ...before.map((line) => `-${line}`), ...after.map((line) => `+${line}`)].join("\n");
+  return { entryId, mode, defaultText, finalText, diff, residentDelta };
+}
+
+const READ_DESC_FINAL = `${READ_DESC_DEFAULT}\n读大文件时先用 offset / limit 分段读，不要一次读整个文件。`;
+const IDENTITY_FINAL = "你是 ActSpace 的主 Agent，运行在用户的电脑上。\n你可以读写文件、运行命令、浏览网页。\n先理解需求，再动手修改。";
+const SKILL_TEXT = "---\nname: review-pr\ndescription: 评审一个 PR：先看改动范围，再逐个文件找问题。\n---\n\n先用 git diff 看改动范围，再逐个文件评审。";
+
 const NO_CHANGES = { tools: { added: [], changed: [], removed: [] }, builtins: { replaced: [], disabled: [] } };
 
 const CUSTOM: PluginEditReview = {
@@ -105,6 +123,47 @@ const BUILTIN: PluginEditReview = {
     file("bundles/quiet-bash/patch.yml", "added", ["+- replace:", "+    target: shell", "+    plugin: ./plugins/shell"]),
     { path: "bundles/quiet-bash/plugins/shell/src/output.ts", status: "modified", baseline: "builtin", truncated: false, diff: ["--- a/bundles/quiet-bash/plugins/shell/src/output.ts", "+++ b/bundles/quiet-bash/plugins/shell/src/output.ts", "@@ -22,3 +22,6 @@ export function formatOutput(out: string) {", "-  return out;", "+  const lines = out.split(\"\\n\");", "+  if (lines.length <= 200) return out;", "+  return [...lines.slice(0, 50), `… 省略 ${lines.length - 100} 行 …`, ...lines.slice(-50)].join(\"\\n\");"].join("\n") },
     file("harness.yml", "modified", ["   - notes", "+  - quiet-bash"]),
+  ],
+};
+
+const CONTEXT_ONE: PluginEditReview = {
+  kind: "plugin-edit",
+  edit: "read-hints",
+  purpose: "给 read_file 的说明补一句：读大文件先用 offset / limit 分段读。",
+  summary: ["启用插件包 read-hints：读文件提示", "追加文本 tool/read_file/description"],
+  changes: { ...NO_CHANGES, context: [contextChange("tool/read_file/description", "append", READ_DESC_DEFAULT, READ_DESC_FINAL, 31)] },
+  effective: "idle",
+  hostCapabilities: [],
+  kernelPlugins: [],
+  hostPlugins: [],
+  files: [
+    file("bundles/read-hints/context/tool/read_file/description.md", "added", ["+---", "+mode: append", "+---", "+读大文件时先用 offset / limit 分段读，不要一次读整个文件。"]),
+    file("harness.yml", "modified", ["   - notes", "+  - read-hints"]),
+  ],
+};
+
+const CONTEXT_MULTI: PluginEditReview = {
+  kind: "plugin-edit",
+  edit: "tune-context",
+  purpose: "补分段读的说明，删掉模型用不上的一句身份提示，并带上评审 Skill。",
+  summary: ["启用插件包 tune-context：整理提示", "追加文本 tool/read_file/description", "覆盖文本 system/core/identity", "新增 Skill review-pr"],
+  changes: {
+    ...NO_CHANGES,
+    context: [
+      contextChange("skills/review-pr", "skill-add", "", SKILL_TEXT, 24),
+      contextChange("system/core/identity", "replace", IDENTITY_DEFAULT, IDENTITY_FINAL, -41),
+      contextChange("tool/read_file/description", "append", READ_DESC_DEFAULT, READ_DESC_FINAL, 31),
+    ],
+  },
+  effective: "idle",
+  hostCapabilities: [],
+  kernelPlugins: [],
+  hostPlugins: [],
+  files: [
+    file("bundles/tune-context/context/system/core/identity.md", "added", ["+---", "+mode: replace", "+base: 3f9a1c20b7d4", "+---", "+你是 ActSpace 的主 Agent，运行在用户的电脑上。"]),
+    file("bundles/tune-context/context/tool/read_file/description.md", "added", ["+---", "+mode: append", "+---", "+读大文件时先用 offset / limit 分段读，不要一次读整个文件。"]),
+    file("bundles/tune-context/context/skills/review-pr/SKILL.md", "added", ["+---", "+name: review-pr", "+---"]),
+    file("harness.yml", "modified", ["   - notes", "+  - tune-context"]),
   ],
 };
 

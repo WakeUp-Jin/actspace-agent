@@ -1,7 +1,7 @@
 import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { writeEvolutionSettings } from "@actspace/harness-repo";
 import { DEFAULT_HARNESS_EVOLUTION_SETTINGS, type HarnessEvaluationRequest } from "@actspace/shared";
 import { createHarnessEvaluation } from "../service.js";
@@ -25,6 +25,17 @@ fs.appendFileSync(process.env.FIXTURE_CALLS, JSON.stringify(config) + '\\n');
 if (process.env.FIXTURE_MODE === 'timeout') { setInterval(() => {}, 1000); return; }
 if (process.env.FIXTURE_MODE === 'fail' || (process.env.FIXTURE_MODE === 'fail-first' && config.job_name === 'attempt-1')) { console.log(process.env.FIXTURE_API_KEY); process.exit(1); }
 const dir = path.join(config.jobs_dir, config.job_name); fs.mkdirSync(dir, {recursive:true});
+if (config.verifier.disable) {
+ if (process.env.FIXTURE_MODE === 'replay-fail') process.exit(1);
+ for (const agent of config.agents) {
+  const trial = path.join(dir, agent.kwargs.variant); fs.mkdirSync(path.join(trial, 'agent'), {recursive:true});
+  fs.writeFileSync(path.join(trial, 'result.json'),JSON.stringify({config:{agent},verifier_result:null}));
+  fs.writeFileSync(path.join(trial, 'agent/result.json'),JSON.stringify({status:'completed'}));
+  fs.writeFileSync(path.join(trial, 'agent/trace.jsonl'),'');
+  fs.writeFileSync(path.join(trial, 'agent/final-response.md'),agent.kwargs.variant);
+ }
+ fs.writeFileSync(path.join(dir,'result.json'),JSON.stringify({finished_at:'done'})); process.exit(0);
+}
 let count = 0;
 for (const agent of config.agents) for (let r = 0; r < config.n_attempts; r++) for (const i of (config.tasks ? config.tasks.map(t => Number(t.path.slice(-1))) : [0,1,2])) {
  const name = agent.kwargs.variant + r + i; fs.mkdirSync(path.join(dir, name));
@@ -182,4 +193,39 @@ it("剔除环境异常后正好剩一半可以比较，少于一半则不能比�
   const metadata = { schemaVersion: 1 as const, generatedAt: new Date().toISOString(), datasets: ["sample"], model: "fixture", place: "local" as const, trialsPerTask: 1, currentFromBaseline: false, resultDir: "/results" };
   expect(compareResults(version(2), version(2), metadata)).toMatchObject({ status: "passed", report: { taskCount: 2, taskWeight: 0.5, current: { meanScore: 1, totalTrials: 2, inputTokens: 20 } } });
   expect(() => compareResults(version(3), version(3), metadata)).toThrow("少于一半");
+});
+
+async function replayFixture(mode = "passed") {
+  const f = await fixture(mode);
+  const workspace = join(f.root, "workspace"); await mkdir(workspace); await writeFile(join(workspace, "note.txt"), "note");
+  const lookup = vi.fn(async (_model: string): Promise<typeof model | undefined> => undefined);
+  const storage = { inspect: async () => ({ header: { cwd: workspace }, events: [{ type: "user/message", surface: { kind: "append" }, data: { messageId: "m", content: "original task" } }, { type: "request/header", data: { model: "original" } }] }) } as never;
+  const service = createHarnessEvaluation({ dataRoot: f.root, userHome: join(f.root, "empty-home"), env: f.env, resources: { archiveRoot: f.root, adapter: join(f.root, "actspace_agent.py") }, storage, modelConnection: { resolveDefaultModel: async () => model, resolveModel: lookup } });
+  return { ...f, service, lookup };
+}
+it("评估之后每个会话独立运行两版，回退模型、无分数结果写进报告", async () => {
+  const f = await replayFixture();
+  const outcome = await f.service.evaluate({ ...request, replay: ["s1", "s2"], reason: "problem" });
+  expect(outcome).toMatchObject({ status: "passed", replay: { status: "ran", sessions: [{ sessionId: "s1", status: "ran", originalModel: "original", model: "fixture", modelFallback: true, verdict: "unknown" }, { sessionId: "s2", status: "ran" }] } });
+  const calls = await f.calls(); expect(calls).toHaveLength(3);
+  for (const call of calls.slice(1)) expect(call).toMatchObject({ n_attempts: 1, verifier: { disable: true }, agents: [{ kwargs: { variant: "current" } }, { kwargs: { variant: "candidate" } }] });
+  expect(calls[1].jobs_dir).not.toBe(calls[2].jobs_dir);
+  expect(f.lookup).toHaveBeenCalledWith("original");
+  const report = JSON.parse(await readFile(join(dirname(calls[1].jobs_dir), "report.json"), "utf8"));
+  expect(report.sessions[0].tracePaths).toHaveProperty("candidate");
+});
+it("原模型连接可用就使用它；回放进程失败不改变评估结论", async () => {
+  const f = await replayFixture("replay-fail");
+  f.lookup.mockResolvedValue({ ...model, model: "original" });
+  const outcome = await f.service.evaluate({ ...request, replay: ["s"] });
+  expect(outcome).toMatchObject({ status: "passed", replay: { status: "error", sessions: [{ model: "original", modelFallback: false, status: "error" }] } });
+});
+it("云端或没有 Docker 明确跳过回放，不上传工作区", async () => {
+  const f = await replayFixture();
+  await writeEvolutionSettings(f.root, { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS, evaluation: { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS.evaluation, place: "cloud" } });
+  expect(await f.service.evaluate({ ...request, replay: ["s"] })).toMatchObject({ replay: { status: "skipped", reason: expect.stringContaining("云端") } });
+  await writeEvolutionSettings(f.root, DEFAULT_HARNESS_EVOLUTION_SETTINGS);
+  await writeFile(join(f.root, "bin/docker"), "#!/bin/sh\nexit 1\n");
+  expect(await f.service.evaluate({ ...request, replay: ["s"] })).toMatchObject({ replay: { status: "skipped", reason: expect.stringContaining("Docker") } });
+  expect(f.lookup).not.toHaveBeenCalled();
 });

@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EvolutionEditSummary, EvolutionOverview } from "@actspace/shared";
 import { HarnessEvolutionPage } from "../components/harness-evolution/HarnessEvolutionPage";
-import { mockHarnessEvolution } from "../mock/harness-evolution-fixture";
+import { mockHarnessEvolution, mockHarnessEvolutionV3 } from "../mock/harness-evolution-fixture";
 import { setupBridge, type BridgeOverrides } from "./helpers/bridge";
 
 beforeEach(() => { vi.useFakeTimers({ shouldAdvanceTime: true }); });
@@ -465,5 +465,122 @@ describe("历史、菜单和运行设置", () => {
     expect(await within(dialog).findByText("没有设置 DAYTONA_API_KEY")).toBeInTheDocument();
     expect(within(dialog).getByText("缺少")).toBeInTheDocument();
     expect(checkEnvironment.mock.calls.length).toBeGreaterThan(before);
+  });
+});
+
+
+describe("V3：上下文自进化", () => {
+  const READ_HINTS = "读大文件时先用 offset / limit 分段读";
+  const SLIM = "精简系统提示里的身份说明";
+  const TUNE = "补分段读的说明，删掉一句身份提示，并带上评审 Skill";
+  const installV3 = (options: Parameters<typeof mockHarnessEvolutionV3>[0] = {}) => setupBridge(mockHarnessEvolutionV3(options));
+  const item = (title: string) => within(pendingList()).getByText(title).closest("[role=listitem]") as HTMLElement;
+  const openTab = async (u: ReturnType<typeof user>, title: string, tab: string) => {
+    await u.click(titleButton(title));
+    await u.click(within(await screen.findByRole("tablist", { name: "修改详情" })).getByRole("tab", { name: tab }));
+  };
+
+  it("待审核里的每一条在原因下面带改动种类标签，历史里在来源后面", async () => {
+    installV3();
+    const u = user();
+    await renderPage();
+    expect(within(within(item(READ_HINTS)).getByTestId("kind-pills")).getByText("上下文")).toBeInTheDocument();
+    expect(within(item("bash 输出太长时，只留开头和结尾")).getByTestId("kind-pills")).toHaveTextContent("工具插件");
+    expect(within(item("新写 date_diff 工具，并给它补一句使用说明")).getByTestId("kind-pills")).toHaveTextContent("工具插件上下文");
+
+    await u.click(screen.getByRole("button", { name: "历史" }));
+    await screen.findByRole("heading", { name: "自进化历史" });
+    expect(screen.getAllByTestId("kind-pills").length).toBeGreaterThanOrEqual(4);
+    expect(screen.getByText("压缩摘要里写明改过的文件路径").parentElement).toHaveTextContent("上下文");
+  });
+
+  it("旧数据没有 kinds 时不显示标签", async () => {
+    install();
+    await renderPage();
+    expect(screen.queryByTestId("kind-pills")).toBeNull();
+  });
+
+  it("回放标签只在有回放时出现：回放了的、没回放的各一条；没有回放的修改没有这个标签", async () => {
+    installV3();
+    const u = user();
+    await renderPage();
+    await u.click(titleButton(READ_HINTS));
+    const tabs = await screen.findByRole("tablist", { name: "修改详情" });
+    expect(within(tabs).getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["依据", "评估", "回放", "改了什么"]);
+    await u.click(within(tabs).getByRole("tab", { name: "回放" }));
+    expect(screen.getByText("3 个会话：2 个有改善，1 个没看出区别", { exact: false })).toBeInTheDocument();
+    const sessions = screen.getAllByTestId("replay-session");
+    expect(sessions).toHaveLength(3);
+    expect(within(sessions[0]!).getByText("有改善")).toBeInTheDocument();
+    expect(within(sessions[1]!).getByText(/原会话用 claude-opus-5-5/)).toBeInTheDocument();
+    expect(within(sessions[0]!).getByRole("button", { name: "复制现在的轨迹路径" })).toBeInTheDocument();
+    expect(screen.getByText("只回放每个会话的第一条消息，用的是现在的工作区；结果只作参考，不影响批准。")).toBeInTheDocument();
+
+    await u.click(titleButton(READ_HINTS));
+    await u.click(titleButton("bash 输出太长时，只留开头和结尾"));
+    expect(within(await screen.findByRole("tablist", { name: "修改详情" })).queryByRole("tab", { name: "回放" })).toBeNull();
+  });
+
+  it("没回放的修改：回放标签写明原因，并说修改照常等你决定", async () => {
+    installV3();
+    const u = user();
+    await renderPage();
+    await openTab(u, SLIM, "回放");
+    expect(screen.getByText("修改照常等你决定。", { exact: false })).toBeInTheDocument();
+    expect(screen.queryByTestId("replay-session")).toBeNull();
+  });
+
+  it("有变差的会话时，汇总里写出来；带附件跳过的写未回放", async () => {
+    installV3();
+    const u = user();
+    await renderPage();
+    await openTab(u, TUNE, "回放");
+    expect(screen.getByText("3 个会话：0 个有改善，1 个没看出区别，1 个变差，1 个没有结论", { exact: false })).toBeInTheDocument();
+    const sessions = screen.getAllByTestId("replay-session");
+    expect(within(sessions[0]!).getByText("变差")).toBeInTheDocument();
+    expect(within(sessions[2]!).getByText("未回放")).toBeInTheDocument();
+  });
+
+  it("改了什么：上下文改动成组，点开是按行的差异，常驻写出变化和批准后的用量", async () => {
+    installV3();
+    const u = user();
+    await renderPage();
+    await openTab(u, TUNE, "改了什么");
+    const group = await screen.findByTestId("context-changes");
+    expect(within(group).getByText(/4 个文本条目/)).toBeInTheDocument();
+    expect(group).toHaveTextContent(/常驻 [+\u2212][\d,]+ 字符 · 批准后/);
+    expect(within(group).getByText("新增")).toBeInTheDocument();
+    expect(document.querySelector(".diff-line")).toBeNull();
+    await u.click(within(group).getAllByRole("button")[0]!);
+    expect(document.querySelectorAll(".diff-line").length).toBeGreaterThan(0);
+  });
+
+  it("运行卡片：一条常驻用量行，三条提醒各占一行，包名跟在后面", async () => {
+    installV3({ reminders: "three" });
+    await renderPage();
+    const card = screen.getByRole("region", { name: "Harness 工程师" });
+    expect(within(card).getByText("常驻文本")).toBeInTheDocument();
+    expect(within(card).getByText("2,140 / 8,000 字符")).toBeInTheDocument();
+    expect(within(card).getByRole("img", { name: "常驻文本已用 27%" })).toBeInTheDocument();
+    expect(within(card).getByText("system/core/identity")).toBeInTheDocument();
+    expect(within(card).getByText(/的覆盖已停用：你改过自己的 AGENTS\.md/)).toBeInTheDocument();
+    expect(within(card).getByText("· team-rules")).toBeInTheDocument();
+    expect(within(card).getByText("下次运行时，Harness 工程师会处理这些提醒。")).toBeInTheDocument();
+  });
+
+  it("没有提醒时只有常驻用量行；净减少不画进度条", async () => {
+    installV3({ reminders: "none", resident: "negative" });
+    await renderPage();
+    const card = screen.getByRole("region", { name: "Harness 工程师" });
+    expect(within(card).getByText("净减少 320 字符")).toBeInTheDocument();
+    expect(within(card).queryByRole("img")).toBeNull();
+    expect(within(card).queryByText("下次运行时，Harness 工程师会处理这些提醒。")).toBeNull();
+  });
+
+  it("旧 Host 没有常驻和提醒字段时，运行卡片不多出这两行", async () => {
+    install();
+    await renderPage();
+    const card = screen.getByRole("region", { name: "Harness 工程师" });
+    expect(within(card).queryByText("常驻文本")).toBeNull();
   });
 });

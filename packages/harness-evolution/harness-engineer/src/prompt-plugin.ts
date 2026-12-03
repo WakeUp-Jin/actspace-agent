@@ -1,13 +1,13 @@
-import { ACTSPACE_SERVICE_IDS, containNotification, getService, serviceView, type CordisContext } from "@actspace/cordis-adapter";
+import { ACTSPACE_SERVICE_IDS, containNotification, getService, requireService, serviceKey, serviceView, type CordisContext } from "@actspace/cordis-adapter";
 import { PROMPT_HOST_PORT } from "@actspace/prompt";
 import type { SessionHeaderV1 } from "@actspace/session-journal";
-import { HARNESS_ENGINEER_PROMPT_PLUGIN_ID, HARNESS_ENGINEER_PROMPT_ID, HARNESS_ENGINEER_SECTION } from "./engineer-prompt.js";
+import { HARNESS_ENGINEER_PROMPT_PLUGIN_ID, HARNESS_ENGINEER_PROMPT_ID, HARNESS_ENGINEER_PROMPT, HARNESS_ENGINEER_SECTION } from "./engineer-prompt.js";
 
 type SessionRuntime = { getOpen(sessionId: string): { readonly header: SessionHeaderV1 } | undefined };
 /** 这个插件用到的 `session.runtime`：只看打开着的会话的 header。 */
 export const HARNESS_ENGINEER_SESSIONS_VIEW = serviceView<SessionRuntime>(ACTSPACE_SERVICE_IDS.sessionRuntime);
 
-export const inject = Object.freeze(["session.runtime"]);
+export const inject = Object.freeze(["context.texts", "session.runtime"]);
 
 /** 只给带 Harness 工程师标记的会话注册系统提示词；别的会话不受影响，Journal 里什么也不写。做法同侧边对话插件。 */
 export class HarnessEngineerPrompt {
@@ -30,7 +30,7 @@ export class HarnessEngineerPrompt {
     if (!extensions) throw new Error("Harness 工程师提示词需要 actspace.host.prompt 的扩展点。");
     this.#registrations.set(sessionId, extensions.registerMainSession(sessionId, {
       id: HARNESS_ENGINEER_PROMPT_ID, owner: HARNESS_ENGINEER_PROMPT_PLUGIN_ID, order: 100, criticality: "optional", fields: ["system"],
-      get: (_context, write) => { write({ system: { sections: [{ id: HARNESS_ENGINEER_PROMPT_ID, owner: HARNESS_ENGINEER_PROMPT_PLUGIN_ID, order: 4950, content: HARNESS_ENGINEER_SECTION }], modelFacts: [] } }); },
+      get: (_context, write) => { write({ system: { sections: [{ id: HARNESS_ENGINEER_PROMPT_ID, owner: HARNESS_ENGINEER_PROMPT_PLUGIN_ID, order: 4950, content: HARNESS_ENGINEER_SECTION, entry: { id: `system/${HARNESS_ENGINEER_PROMPT_ID}` } }], modelFacts: [] } }); },
     }));
   }
 
@@ -47,6 +47,9 @@ export class HarnessEngineerPrompt {
 }
 
 export function apply(ctx: CordisContext): void {
+  const texts = requireService(ctx, serviceKey<import("@actspace/shared").ContextTextsService>("context.texts"), "Harness engineer prompt");
+  const removeText = texts.register({ id: `system/${HARNESS_ENGINEER_PROMPT_ID}`, text: HARNESS_ENGINEER_PROMPT, variables: [], resident: false, owner: { kind: "builtin", pluginId: HARNESS_ENGINEER_PROMPT_PLUGIN_ID } });
+  ctx.effect?.(() => removeText, "harness-engineer.text");
   const prompt = new HarnessEngineerPrompt(ctx);
   ctx.provide?.("harness-engineer-prompt", prompt);
   ctx.effect?.(() => () => prompt.dispose(), "harness-engineer-prompt");

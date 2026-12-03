@@ -11,10 +11,16 @@ export type RuntimeInstructionSource = {
   readonly path: string;
   readonly content: string;
   readonly contentDigest: string;
+  readonly exists?: boolean;
 };
 
 export type RuntimePromptSource = {
   readonly instructions: readonly RuntimeInstructionSource[];
+  readonly globalInstructions?: readonly RuntimeInstructionSource[];
+  readonly skillsLoaded?: boolean;
+  readonly globalSkills?: SkillCatalog;
+  /** Startup discovery excludes all workspace roots and is deferred until after mount. */
+  readonly loadGlobalSkills?: () => Promise<SkillCatalog>;
   readonly skills: SkillCatalog;
   /** Problems that make the rules unusable (a file exists but cannot be read). The per-Turn loader fails the Turn on them. */
   readonly warnings: readonly string[];
@@ -46,7 +52,7 @@ export function isGlobalInstructionId(id: string): boolean { return id === USER_
 export function isInstructionId(id: string): boolean { return isGlobalInstructionId(id) || id === WORKSPACE_INSTRUCTION_ID || id.startsWith(PROJECT_INSTRUCTION_ID_PREFIX); }
 
 type RuleCandidate = { readonly id: string; readonly title: string; readonly path: string };
-type ChainResult = { readonly instructions: readonly RuntimeInstructionSource[]; readonly warnings: readonly string[]; readonly notices: readonly string[] };
+type ChainResult = { readonly instructions: readonly RuntimeInstructionSource[]; readonly defaults: readonly RuntimeInstructionSource[]; readonly warnings: readonly string[]; readonly notices: readonly string[] };
 
 /**
  * Work is a few stat/read calls per rule file: the number of files depends on directory depth, never on session length.
@@ -64,6 +70,8 @@ export async function prepareRuntimePromptSource(options: PrepareRuntimePromptSo
   return Object.freeze({
     instructions: Object.freeze([...global.instructions, ...projectInstructions]),
     skills,
+    globalInstructions: global.defaults,
+    skillsLoaded: true,
     warnings: Object.freeze([...global.warnings, ...project.warnings]),
     notices: Object.freeze([...global.notices, ...project.notices]),
   });
@@ -72,8 +80,7 @@ export async function prepareRuntimePromptSource(options: PrepareRuntimePromptSo
 /** The global chain only: what Chat sessions and the settings page see. */
 export async function prepareUserPromptSource(dataRoot: string, homeDir: string = homedir()): Promise<RuntimePromptSource> {
   const chain = await readRuleChain(globalCandidates(dataRoot, homeDir));
-  if (chain.instructions.length === 0 && chain.warnings.length === 0 && chain.notices.length === 0) return emptyRuntimePromptSource();
-  return Object.freeze({ instructions: chain.instructions, skills: new SkillCatalog(), warnings: chain.warnings, notices: chain.notices });
+  return Object.freeze({ instructions: chain.instructions, globalInstructions: chain.defaults, loadGlobalSkills: () => discoverSkills({ workspaceRoot: "/", roots: [], dataRoot, homeDir }), skills: new SkillCatalog(), warnings: chain.warnings, notices: chain.notices });
 }
 
 export function emptyRuntimePromptSource(): RuntimePromptSource {
@@ -117,17 +124,20 @@ function projectCandidates(directories: readonly string[], workspaceRoot: string
 
 async function readRuleChain(candidates: readonly RuleCandidate[]): Promise<ChainResult> {
   const instructions: RuntimeInstructionSource[] = [];
+  const defaults: RuntimeInstructionSource[] = [];
   const warnings: string[] = [];
   const notices: string[] = [];
   const seen = new Set<string>();
   let bytes = 0;
   for (const candidate of candidates) {
+    let present = false;
     try {
       const handle = await open(candidate.path, "r");
       let content: string;
       try {
         const info = await handle.stat();
-        if (!info.isFile() || info.size === 0) continue;
+        if (!info.isFile()) continue;
+        present = true;
         if (info.size > RULE_CHAIN_BYTE_LIMIT) { notices.push(overBudget(candidate.path)); break; }
         // Bound the read even if the opened file grows after fstat. Work depends on
         // rule bytes (at most 64 KB + 1), never on session history.
@@ -143,6 +153,7 @@ async function readRuleChain(candidates: readonly RuleCandidate[]): Promise<Chai
       } finally {
         await handle.close();
       }
+      defaults.push(Object.freeze({ ...candidate, content, contentDigest: digest(content), exists: true }));
       const trimmed = content.trim();
       if (trimmed.length === 0 || seen.has(trimmed)) continue;
       const size = Buffer.byteLength(content);
@@ -151,11 +162,11 @@ async function readRuleChain(candidates: readonly RuleCandidate[]): Promise<Chai
       seen.add(trimmed);
       instructions.push(Object.freeze({ ...candidate, content, contentDigest: digest(content) }));
     } catch (error) {
-      if (isNotFound(error)) continue;
+      if (isNotFound(error)) { defaults.push(Object.freeze({ ...candidate, content: "", contentDigest: digest(""), exists: present })); continue; }
       warnings.push(`${candidate.id}: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
-  return { instructions: Object.freeze(instructions), warnings: Object.freeze(warnings), notices: Object.freeze(notices) };
+  return { instructions: Object.freeze(instructions), defaults: Object.freeze(defaults), warnings: Object.freeze(warnings), notices: Object.freeze(notices) };
 }
 
 function overBudget(path: string): string { return `Rules skipped from ${path} on: the chain is limited to ${RULE_CHAIN_BYTE_LIMIT / 1024} KB.`; }

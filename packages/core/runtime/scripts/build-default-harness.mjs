@@ -25,17 +25,29 @@ const harness = PLUGIN_CATALOG.filter(entry => entry.loaders.includes("harness")
 const kernel = harness.filter(entry => !isHarnessToolPlugin(entry));
 const plugins = harness.filter(isHarnessToolPlugin);
 const external = ["@actspace/cordis-adapter", "@actspace/scope", "@actspace/shared", "@actspace/shared/*", "@actspace/session-journal", "@actspace/session-persistence", "@actspace/session-projection", "undici"];
-const common = { absWorkingDir: root, bundle: true, format: "esm", platform: "node", target: "node22", external, metafile: true, write: true };
+const common = {
+  absWorkingDir: root, bundle: true, format: "esm", platform: "node", target: "node22", external, metafile: true, write: true,
+  // Keep static CommonJS imports visible to esbuild; only its runtime Node requires need the shim.
+  banner: { js: 'import { createRequire as __actspaceCreateRequire } from "node:module"; const require = __actspaceCreateRequire(import.meta.url);' },
+};
 const relativeOutputs = (result, prefix) => Object.keys(result.metafile.outputs).map(path => path.slice(prefix.length)).sort();
+const entryPoints = (entry, out) => {
+  const behavior = entry.manifest.behaviors[0];
+  const validator = behavior?.contracts?.configValidator;
+  return [
+    { out, in: entry.module },
+    ...(validator ? [{ out: `${out}-validate`, in: fileURLToPath(new URL(validator, import.meta.resolve(entry.module))) }] : []),
+  ];
+};
 
 await rm(outdir, { recursive: true, force: true });
-const kernelBuild = await build({ ...common, entryPoints: kernel.map(entry => ({ out: entry.id, in: entry.module })), outdir, splitting: true });
+const kernelBuild = await build({ ...common, entryPoints: kernel.flatMap(entry => entryPoints(entry, entry.id)), outdir, splitting: true });
 const inventory = { kernel: relativeOutputs(kernelBuild, "dist/default-harness/"), plugins: {} };
 // Same segment join as `publishPluginArtifact`'s sourceRoot in default-harness.ts; this is the
 // artifact layout under dist, not the retired workspace plugins directory the cutover check hunts.
 for (const entry of plugins) {
   const pluginDir = join("dist/default-harness", "plugins", entry.id);
-  const result = await build({ ...common, entryPoints: [{ out: "plugin", in: entry.module }], outdir: join(root, pluginDir), splitting: false });
+  const result = await build({ ...common, entryPoints: entryPoints(entry, "plugin"), outdir: join(root, pluginDir), splitting: false });
   inventory.plugins[entry.id] = relativeOutputs(result, `${pluginDir}/`);
 }
 await mkdir(outdir, { recursive: true });

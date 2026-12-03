@@ -1,3 +1,4 @@
+import { ContextTextRegistry } from "../../../context-texts/src/registry.js";
 import { expect, it } from "vitest";
 import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -11,6 +12,7 @@ it("refreshes changed/deleted AGENTS between turns and keeps Chat outside worksp
   const dataRoot = join(root, "data"); const workspaceRoot = join(root, "work"); const home = join(root, "home");
   await Promise.all([dataRoot, workspaceRoot, home].map(path => mkdir(path)));
   const ctx = new CordisContextClass();
+    ctx.provide("context.texts", new ContextTextRegistry());
   ctx.provide(PROMPT_HOST_PORT_ID, { workspaceRoot, resolveUserSource: () => prepareUserPromptSource(dataRoot), resolveSource: () => prepareRuntimePromptSource({ dataRoot, workspaceRoot, homeDir: home }) });
   try {
     await writeFile(join(workspaceRoot, "AGENTS.md"), "First rule"); await writeFile(join(dataRoot, "AGENTS.md"), "User rule");
@@ -38,6 +40,7 @@ it("loads rule files once per Turn however many requests the Turn makes, and sho
   await writeFile(join(workspaceRoot, "CLAUDE.md"), "Project rule");
   let loads = 0;
   const ctx = new CordisContextClass();
+    ctx.provide("context.texts", new ContextTextRegistry());
   ctx.provide(PROMPT_HOST_PORT_ID, { workspaceRoot, resolveUserSource: () => prepareUserPromptSource(dataRoot, home), resolveSource: () => { loads += 1; return prepareRuntimePromptSource({ dataRoot, workspaceRoot, homeDir: home }); } });
   try {
     await ctx.plugin({ inject: [PROMPT_HOST_PORT_ID], apply: inner => apply(inner as never) });

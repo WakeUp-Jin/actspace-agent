@@ -1,13 +1,13 @@
 import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { readApprovedState, writeApprovedState, type ApprovedState, type StartupSelection } from "@actspace/boot";
+import { readApprovedState, writeApprovedState, publishHarnessCommit, type ApprovedState, type StartupSelection } from "@actspace/boot";
 import type { Patch } from "@actspace/bundle";
 import type { PluginArtifact, SharedArtifactModule } from "@actspace/cordis-adapter";
 import type { ApplyResult, SelectionRecord, StartupReport } from "@actspace/harness-control";
 import {
-  buildReview, changedEntries, changedHostEntries, changedPathsBetween, checkComposition, classifyEffective, commitWorktree, discardEdit, EditInputError, editTrigger, ensureRepo, evolutionHistory, harnessPaths,
-  headOf, history, listEdits, MAIN_BRANCH, mergeEdit, readEdit, readRepoAt, readReview, resolveComposition, runGit, setProfileBundle, settleArtifactChanges, startEdit, syncWithMain, touchedParts, writeEdit, writeReview,
+  buildReview, checkContextFiles, contextReviewChanges, contextBundleNamesInRepo, gitSource, changedEntries, changedHostEntries, changedPathsBetween, checkComposition, classifyEffective, commitWorktree, discardEdit, EditInputError, editTrigger, ensureRepo, evolutionHistory, harnessPaths,
+  headOf, history, isContextBundleListChange, listEdits, MAIN_BRANCH, mergeEdit, readEdit, readRepoAt, readReview, resolveComposition, runGit, setProfileBundle, settleArtifactChanges, startEdit, syncWithMain, touchedParts, writeEdit, writeReview,
   type BuiltinEntries, type BuiltinSources, type CheckCompositionInput, type CommitKind, type DiscardMeta, type DiscardResult, type EditFailure, type EditRecord, type EditStatus, type EditTrigger, type EffectiveTiming,
   type RepoContent, type ResolvedPatches, type StartEditInput, type StartEditResult, type SubmitResult, type TouchedParts,
 } from "@actspace/harness-repo";
@@ -62,6 +62,7 @@ export type PluginEditsOptions = {
   harness: PluginEditsHarness;
   approve: PluginEditApproval;
   deliverNotices?: () => Promise<void>;
+  contextTexts?: () => import("@actspace/shared").ContextTextsService;
   /** Worktrees are registered here for their editing session (writes and deletes pass without asking). */
   writableRoots?: Pick<HostWritableRoots, "add" | "remove">;
   /** The repository, the built-in sources and the types are registered here as read-only. */
@@ -85,14 +86,14 @@ export type PluginEditsEvaluation = {
 };
 
 /** What a passive edit adds to `plugin_edit_submit`: why, and what it rests on (required for a passive edit). */
-export type PassiveSubmitExtra = { reason?: string; evidence?: readonly PluginEditEvidence[] };
+export type PassiveSubmitExtra = { reason?: string; evidence?: readonly PluginEditEvidence[]; replay?: readonly string[] };
 
 
 /** A status change of an edit, for `subscribe` (the `harness.evolution` page follows the passive ones). */
 export type PluginEditChange = { name: string; status: EditStatus | "removed"; passive: boolean };
 
-type Steps = { approval: { context: unknown } | null; merge?: { kind: CommitKind; bundle: string } };
-type Checked = { repo: RepoContent; resolved: ResolvedPatches; composition: Composition };
+type Steps = { extra?: PassiveSubmitExtra; approval: { context: unknown } | null; merge?: { kind: CommitKind; bundle: string } };
+type Checked = { context?: Awaited<ReturnType<typeof checkContextFiles>>; repo: RepoContent; resolved: ResolvedPatches; composition: Composition };
 type PrepareMode = "active" | "submit" | "approve";
 type Prepared = {
   checked: Checked; base: CheckCompositionInput["base"]; state: ApprovedState; approvedCommit: string; decided: EffectiveTiming;
@@ -167,6 +168,7 @@ export class PluginEdits {
    */
   async inspect(input: InspectInput = {}): Promise<InspectResult> {
     if (input.plugin !== undefined && input.query !== "plugins") throw new EditInputError("plugin 只能和 query: \"plugins\" 一起用。");
+    if (input.entry !== undefined && input.query !== "context") throw new EditInputError(`entry 只能和 query: "context" 一起用，现在 query 是 ${input.query ?? "没填"}。`);
     const { dataRoot } = this.options;
     const paths = harnessPaths(dataRoot);
     const appVersion = this.options.inspection?.appVersion ?? "unknown";
@@ -179,7 +181,8 @@ export class PluginEdits {
           query: "overview", appVersion,
           bundles: { enabled: repo.value?.bundles.size ?? 0, disabled: repo.value?.disabledBundles.length ?? 0 },
           edits: edits.map((record) => ({ name: record.name, purpose: record.purpose, status: editStatusText(record.status) })),
-          docs, next: "查询项：entries（运行中的完整条目表）、plugins（插件树，可带 plugin 看单个插件）、runtime（路径、提交、这次启动）、edits（进行中的修改）、history（最近的提交）。",
+          ...(this.options.contextTexts ? { context: { modified: this.options.contextTexts().list().filter(entry => entry.owner.kind === "bundle" || entry.appendedBy.length || entry.replacedBy).length, resident: this.options.contextTexts().snapshot().resident } } : {}),
+          docs, next: "查询项：entries（运行中的完整条目表）、plugins（插件树，可带 plugin 看单个插件）、runtime（路径、提交、这次启动）、edits（进行中的修改）、history（最近的提交）、context（文本登记表：每个文本条目的默认文本、追加和覆盖，加常驻用量；可带 entry）。",
         };
       }
       case "plugins": {
@@ -193,6 +196,16 @@ export class PluginEdits {
           sourcesRoot: this.options.builtin.sourcesRoot, repoRoot: paths.repo, builtinEntryFile: (id) => (id === input.plugin ? entryFile : undefined),
         }, input.plugin);
       }
+      case "context": {
+        const texts = this.options.contextTexts?.();
+        if (!texts) throw new EditInputError("上下文文本登记表没有启动；请启动 Host 后查询。");
+        const snapshot = texts.snapshot();
+        const detail = input.entry ? texts.entry(input.entry) : undefined;
+        const entries = detail ? [detail] : texts.list(input.entry);
+        const groups: Record<string, import("@actspace/shared").ContextTextEntrySummary[]> = {};
+        for (const entry of entries) (groups[entry.id.split("/")[0]!] ??= []).push(entry);
+        return { query: "context", resident: snapshot.resident, warnings: snapshot.warnings, groups, ...(detail ? { entry: detail } : {}) };
+      }
       case "entries": return { query: "entries", entries: this.options.harness.running()?.entries ?? [] };
       case "runtime": return this.#runtimeView(appVersion, docs);
       case "edits": {
@@ -200,7 +213,7 @@ export class PluginEdits {
         return { query: "edits", harnessUsers: this.options.harness.users() ?? 0, edits: await Promise.all(edits.map(async (record) => editView(record, await behindMain(paths.repo, record.branch)))) };
       }
       case "history": return { query: "history", ...(await history(dataRoot, "all")) };
-      default: throw new EditInputError(`不认识的查询项 ${String(input.query)}。可以用 entries、plugins、runtime、edits、history，或者不带 query 看概览。`);
+      default: throw new EditInputError(`不认识的查询项 ${String(input.query)}。可以用 entries、plugins、runtime、edits、history、context，或者不带 query 看概览。`);
     }
   }
 
@@ -265,7 +278,7 @@ export class PluginEdits {
       const record = await this.#record(name);
       // The purpose goes with the result: the approval line in a reloaded history reads it from the tool result text.
       if (editTrigger(record).kind === "passive") return { ...(await this.#submitPassive(record, summary, extra)), purpose: record.purpose };
-      return { ...(await this.#submit(record, summary, { approval: { context } })), purpose: record.purpose };
+      return { ...(await this.#submit(record, summary, { approval: { context }, extra })), purpose: record.purpose };
     }).then(async result => result.application === "pending-idle" && this.#pendingCompletion ? await this.#pendingCompletion : result);
   }
 
@@ -377,7 +390,9 @@ export class PluginEdits {
   async #submit(record: EditRecord, summary: string, steps: Steps): Promise<SubmitResult> {
     const prepared = await this.#prepare(record, summary, "active");
     if (!prepared.ok) return prepared.result;
-    const { review } = prepared.value;
+    const review = truncatePluginEditReview({ ...prepared.value.review, reason: steps.extra?.reason ?? `用户要求：${record.purpose}`, ...(steps.extra?.evidence ? { evidence: steps.extra.evidence } : {}) });
+    prepared.value.review = review;
+    await writeReview(this.options.dataRoot, record.name, { schemaVersion: 1, commitSummary: summary, review });
     if (steps.approval) {
       const decision = await this.options.approve(review, steps.approval.context);
       if (!decision.approved) {
@@ -406,7 +421,7 @@ export class PluginEdits {
     if (!prepared.ok) return prepared.result;
     const built = await this.#build(record, prepared.value);
     if (!built.ok) return this.#failed(record, "build-failed", built.failures);
-    const review = truncatePluginEditReview({ ...prepared.value.review, reason, evidence: extra.evidence.map(item => ({ ...item })) });
+    const review = truncatePluginEditReview({ ...prepared.value.review, reason, evidence: extra.evidence.map(item => ({ ...item })), ...(extra.replay ? { replaySessions: extra.replay } : {}) });
     await writeReview(dataRoot, record.name, { schemaVersion: 1, commitSummary: summary.trim() || `修改 ${record.name}`, review });
     const next = await this.#transition(record, "evaluating");
     this.#revoke(record.name);
@@ -464,16 +479,18 @@ export class PluginEdits {
       ...changedEntries(before.entries, checked.value.composition.entries),
       ...changedHostEntries(state.approved?.hostPatch ?? emptyPatch("custom-bundles-host"), checked.value.resolved.host),
     ];
-    const changes = touched ? settleArtifactChanges(compared, checked.value.resolved.custom, touched) : compared;
+    const changes = touched ? settleArtifactChanges(compared, checked.value.resolved.custom, touched, new Set([...contextBundleNamesInRepo(checked.value.repo), ...(this.options.contextTexts?.().snapshot().bundles.map(bundle => bundle.name) ?? []), ...(touched?.contextOwners ?? [])])) : compared;
     const contextSources = new Set([...this.options.timing.contextSourceEntries, ...checked.value.resolved.custom.filter((item) => (item.plugin.manifest.contributions.contextSources ?? []).length > 0).map((item) => item.entryId)]);
     const timing = classifyEffective(changes, { before: before.entries, after: checked.value.composition.entries, kernelEntries: this.options.timing.kernelEntries, contextSourceEntries: contextSources, selfEntries: this.options.timing.selfEntries });
     const decided: EffectiveTiming = timing.effective;
-    const kernelPlugins = changes.filter((change) => change.side === "harness" && this.options.timing.kernelEntries.has(change.entryId)).map((change) => change.entryId);
+    // Enabling a text-only bundle only rewrites the bundle list of `context-files`: no kernel code changed, so it is not listed (the timing above still counts it).
+    const kernelPlugins = changes.filter((change) => change.side === "harness" && this.options.timing.kernelEntries.has(change.entryId) && !isContextBundleListChange(change)).map((change) => change.entryId);
     const hostPlugins = changes.filter((change) => change.side === "host").map((change) => change.entryId);
 
     // 4 the review the user is shown
-    const review = await buildReview({ dataRoot, edit: record, approvedCommit, sourcesRoot: this.options.builtin.sourcesRoot, timing: { effective: decided, kernelPlugins, hostPlugins } });
+    const review = await buildReview({ dataRoot, edit: record, approvedCommit, sourcesRoot: this.options.builtin.sourcesRoot, timing: { effective: decided, kernelPlugins, hostPlugins }, ...(checked.value.context && this.options.contextTexts ? { context: contextReviewChanges(this.options.contextTexts(), checked.value.context.view, await changedPathsBetween(dataRoot, approvedCommit, record.branch)) } : {}) });
     if (!review.ok) return fail("check-failed", [{ stage: "check", message: review.message, nextStep: "按消息改正后再提交。" }]);
+    if (checked.value.context?.warnings.length) review.review = { ...review.review, summary: [...review.review.summary, ...checked.value.context.warnings.map(warning => `上下文提醒：${warning.bundle ?? ""}/${warning.path ?? warning.entryId ?? ""}：${warning.message}`)] };
     return { ok: true, value: { checked: checked.value, base, state, approvedCommit, decided, kernelPlugins, hostPlugins, review: review.review } };
   }
 
@@ -483,7 +500,7 @@ export class PluginEdits {
     const { repo } = harnessPaths(dataRoot);
     const { checked, base } = prepared;
     const built = new Map<string, PluginArtifact>();
-    for (const bundle of previewBundles(checked.resolved)) {
+    for (const bundle of previewBundles(checked.resolved, checked.repo)) {
       const result = await buildBundle({ bundleRoot: join(record.worktree, "bundles", bundle), sharedModules: this.options.sharedModules, artifactRoot: this.options.artifactRoot });
       if (!result.ok) return { ok: false, failures: result.failures };
       built.set(bundle, result.artifact);
@@ -564,6 +581,7 @@ export class PluginEdits {
       const failures = merged.status === "blocked" ? merged.failures : [{ stage: "sync" as const, message: "这次修改和 main 一样，没有可合并的内容。", nextStep: merged.nextStep }];
       return tail.fail("conflict", restored ? failures : [...failures, { stage: "sync", message: "合并没有完成，运行中的 Harness 也没能换回已批准的版本；重启应用会加载已批准的版本。", nextStep: "按上一条错误处理后重新提交。" }]);
     }
+    publishHarnessCommit(dataRoot, merged.commit);
     await writeApprovedState(dataRoot, { ...(await readApprovedState(dataRoot)), approved: { ...selection, commit: merged.commit } });
     this.#revoke(record.name);
     this.#changed(record, "removed");
@@ -607,6 +625,8 @@ export class PluginEdits {
       ...(stored.review.reason ? { reason: stored.review.reason } : {}),
       ...(stored.review.evidence ? { evidence: stored.review.evidence } : {}),
       ...(stored.review.evaluation ? { evaluation: stored.review.evaluation } : {}),
+      ...(stored.review.replay ? { replay: stored.review.replay } : {}),
+      ...(stored.review.replaySessions ? { replaySessions: stored.review.replaySessions } : {}),
     });
     await writeReview(dataRoot, record.name, { ...stored, review });
     const result = await this.#tail(record, { ...prepared.value, review }, built.selection, {
@@ -694,7 +714,9 @@ export class PluginEdits {
     const problem = environmentProblem(await service.checkEnvironment());
     if (problem) return notEvaluated("environment", problem);
     const versions = await evaluation.versions({ editName: name, candidate: selection });
-    const outcome = await service.evaluate({ editName: name, current: versions.current, candidate: versions.candidate, hostPlugins }, signal);
+    const stored = await readReview(this.options.dataRoot, name);
+    const outcome = await service.evaluate({ editName: name, current: versions.current, candidate: versions.candidate, hostPlugins,
+      ...(stored?.review.reason ? { reason: stored.review.reason } : {}), ...(stored?.review.replaySessions ? { replay: stored.review.replaySessions } : {}) }, signal);
     const invalid = evaluationOutcomeProblem(outcome);
     return invalid ? notEvaluated("error", `评估服务返回的结果不合法：${invalid}`) : outcome;
   }
@@ -706,15 +728,16 @@ export class PluginEdits {
     if (!record || record.status !== "evaluating") return;
     if (outcome.status === "worse") {
       const stored = await readReview(dataRoot, name);
+      if (stored) await writeReview(dataRoot, name, { ...stored, review: { ...stored.review, evaluation: outcome, ...(outcome.replay ? { replay: outcome.replay } : {}) } });
       const next = await this.#transition(record, "editing", worseNote(outcome.report));
       this.#allow(next);
-      await queueRestartNotice(dataRoot, { at: new Date().toISOString(), edit: name, sessionId: record.sessionId, status: "evaluation-worse", text: renderWorseNotice(name, stored?.review.purpose ?? record.purpose, outcome.report) });
+      await queueRestartNotice(dataRoot, { at: new Date().toISOString(), edit: name, sessionId: record.sessionId, status: "evaluation-worse", template: { id: "message/plugin-edit/evaluation-worse", variables: { edit: name, purpose: stored?.review.purpose ?? record.purpose, report: renderWorseNotice(name, stored?.review.purpose ?? record.purpose, outcome.report).split("\n").slice(1, -1).join("\n") } } });
       await this.options.deliverNotices?.();
       return;
     }
     const stored = await readReview(dataRoot, name);
     if (!stored) { await this.#expire(record, "审阅内容没有了（review.json 缺失），评估结果没处放。"); return; }
-    await writeReview(dataRoot, name, { ...stored, review: { ...stored.review, evaluation: outcome } });
+    await writeReview(dataRoot, name, { ...stored, review: { ...stored.review, evaluation: outcome, ...(outcome.replay ? { replay: outcome.replay } : {}) } });
     await this.#transition(record, "pending-review");
   }
 
@@ -788,11 +811,11 @@ export class PluginEdits {
   }
 
   /** What `branch` changes against the approved commit; `undefined` when there is no approved repository state to compare with. */
-  async #touchedSinceApproved(approved: string | undefined, branch: string, after: RepoContent): Promise<TouchedParts | undefined> {
+  async #touchedSinceApproved(approved: string | undefined, branch: string, after: RepoContent): Promise<(TouchedParts & { contextOwners: ReadonlySet<string> }) | undefined> {
     if (!approved || approved === "builtin") return undefined;
     try {
       const before = await readRepoAt(this.options.dataRoot, approved);
-      return touchedParts(await changedPathsBetween(this.options.dataRoot, approved, branch), before.ok ? { before: before.value.profile, after: after.profile } : undefined);
+      return { ...touchedParts(await changedPathsBetween(this.options.dataRoot, approved, branch), before.ok ? { before: before.value.profile, after: after.profile } : undefined), contextOwners: new Set([...contextBundleNamesInRepo(after), ...(before.ok ? contextBundleNamesInRepo(before.value) : [])]) };
     } catch { return undefined; }
   }
 
@@ -804,16 +827,22 @@ export class PluginEdits {
     if (!resolved.ok) return resolved;
     const failures: EditFailure[] = [];
     const allowed = this.options.sharedModules.map((module) => module.specifier);
-    for (const bundle of previewBundles(resolved.value)) {
+    for (const bundle of previewBundles(resolved.value, repo.value)) {
       const prefix = `bundles/${bundle}/`;
       const bundleRoot = join(record.worktree, "bundles", bundle);
       failures.push(...checkImports(await readBundleSources(bundleRoot, prefix), allowed, prefix));
       failures.push(...(await checkTypes(bundleRoot, this.options.typesRoot, prefix)));
     }
+    const { repo: root } = harnessPaths(this.options.dataRoot);
+    const changedPaths = await changedPathsBetween(this.options.dataRoot, MAIN_BRANCH, record.branch);
+    const hasContext = contextBundleNamesInRepo(repo.value).size > 0 || (this.options.contextTexts?.().snapshot().bundles.length ?? 0) > 0 || changedPaths.some(path => /^bundles\/[^/]+\/context\//.test(path));
+    if (hasContext && !this.options.contextTexts) throw new EditInputError("上下文文本登记表没有启动，不能检查上下文文件。");
+    const context = hasContext ? await checkContextFiles({ repo: repo.value, source: gitSource(root, record.branch), changedPaths, texts: this.options.contextTexts!() }) : undefined;
+    if (context) failures.push(...context.failures);
     if (failures.length > 0) return { ok: false, failures };
     const composition = checkComposition({ base: await this.options.base(), patches: resolved.value, host: this.options.compatibility });
     if (!composition.ok) return composition;
-    return { ok: true, value: { repo: repo.value, resolved: resolved.value, composition: composition.composition } };
+    return { ok: true, value: { repo: repo.value, resolved: resolved.value, composition: composition.composition, ...(context ? { context } : {}) } };
   }
 
   /** Commit title for an Agent's edit: which bundles the files belong to, and whether they are new, gone or changed. */
@@ -871,8 +900,8 @@ export class PluginEdits {
 const EFFECTIVE_TEXT: Record<EffectiveTiming, string> = { "next-step": "下一步生效", idle: "空闲后生效", restart: "重启后生效" };
 
 /** Bundles whose plugins are inserted or replace something: these need checking and an artifact. */
-function previewBundles(resolved: ResolvedPatches): string[] {
-  return [...new Set(resolved.custom.map((item) => item.bundle))].sort();
+function previewBundles(resolved: ResolvedPatches, repo: RepoContent): string[] {
+  return [...new Set([...resolved.custom.map((item) => item.bundle), ...contextBundleNamesInRepo(repo)])].sort();
 }
 
 function emptyPatch(id: string): Patch {

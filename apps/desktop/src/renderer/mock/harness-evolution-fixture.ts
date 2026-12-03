@@ -1,5 +1,7 @@
 import type {
+  ContextTextWarning,
   EvaluationEnvironment,
+  EvaluationReplay,
   EvolutionApplyResult,
   EvolutionEditDetail,
   EvolutionEditSummary,
@@ -7,7 +9,7 @@ import type {
   EvolutionOverview,
   HarnessEvolutionSettings,
 } from "@actspace/shared";
-import type { PluginEditReview } from "@actspace/shared/runtime-v2";
+import type { PluginEditReview, PluginEditReviewContextChange } from "@actspace/shared/runtime-v2";
 import { DEFAULT_HARNESS_EVOLUTION_SETTINGS } from "@actspace/shared";
 
 /**
@@ -104,11 +106,153 @@ const INITIAL_EDITS: readonly EvolutionEditSummary[] = [
 ];
 
 const INITIAL_HISTORY: readonly EvolutionHistoryEntry[] = [
-  { id: "date-diff", title: "新增工具 date_diff", at: "2026-12-02T01:10:00.000Z", result: "applied", source: { kind: "user", sessionId: "mock-session-cycle", sessionTitle: "算一下项目周期" } },
+  { id: "date-diff", title: "新增工具 date_diff", at: new Date().toISOString(), result: "applied", source: { kind: "user", sessionId: "mock-session-cycle", sessionTitle: "算一下项目周期" } },
   { id: "read-limit", title: "大文件默认只读前 400 行", at: "2026-11-29T09:00:00.000Z", result: "applied", source: { kind: "harness-engineer" } },
   { id: "auto-commit", title: "每轮结束自动提交代码", at: "2026-11-29T08:30:00.000Z", result: "rejected", source: { kind: "harness-engineer", userReason: "不要替我提交代码" } },
   { id: "drop-examples", title: "删掉系统提示词里的工具示例", at: "2026-11-29T03:20:00.000Z", result: "abandoned", source: { kind: "harness-engineer", abandonedBecause: "evaluation-worse" } },
 ];
+
+// ── V3 上下文自进化：改动种类、上下文改动、回放、常驻用量和提醒 ──
+
+const READ_DESC_DEFAULT = "读取一个文件的内容。\n路径可以是绝对路径，也可以相对当前工作区。\n返回带行号的文本，最多 2000 行。\n文件太大时会被截断，截断处有提示。\n不能读目录，读目录请用 list。";
+const READ_DESC_FINAL = `${READ_DESC_DEFAULT}\n读大文件时先用 offset / limit 分段读，不要一次读整个文件。`;
+const IDENTITY_DEFAULT = "你是 ActSpace 的主 Agent，运行在用户的电脑上。\n你可以读写文件、运行命令、浏览网页。\n会话记录会保存在本机，你不需要自己记录它，也不需要告诉用户记录在哪里。\n先理解需求，再动手修改。";
+const IDENTITY_FINAL = "你是 ActSpace 的主 Agent，运行在用户的电脑上。\n你可以读写文件、运行命令、浏览网页。\n先理解需求，再动手修改。";
+const SKILL_TEXT = "---\nname: review-pr\ndescription: 评审一个 PR：先看改动范围，再逐个文件找问题。\n---\n\n先用 git diff 看改动范围，再逐个文件评审，最后给出结论。";
+const COMPACT_DEFAULT = "请把上面的对话压缩成一份摘要，保留目标、已做的决定和还没做完的事。";
+const COMPACT_FINAL = `${COMPACT_DEFAULT}\n摘要里写明改过的文件路径。`;
+
+function contextChange(entryId: string, mode: "append" | "replace" | "skill-add", defaultText: string, finalText: string, residentDelta: number): PluginEditReviewContextChange {
+  const lines = (text: string) => (text === "" ? [] : text.split("\n"));
+  const before = lines(defaultText);
+  const after = lines(finalText);
+  // 照后端的做法写成整段替换；页面自己按行重算，追加一句话不会显示成整段重写。
+  const diff = [`--- a/${entryId}`, `+++ b/${entryId}`, `@@ -${before.length ? 1 : 0},${before.length} +1,${after.length} @@`, ...before.map((line) => `-${line}`), ...after.map((line) => `+${line}`)].join("\n");
+  return { entryId, mode, defaultText, finalText, diff, residentDelta };
+}
+
+const emptyChanges = { tools: { added: [], changed: [], removed: [] }, builtins: { replaced: [], disabled: [] } };
+
+const REPLAY_RAN: EvaluationReplay = {
+  status: "ran",
+  sessions: [
+    { sessionId: "mock-session-login", title: "修复登录回调", status: "ran", verdict: "improved", reason: "改了以后先分段读了 callback.ts（400 行一段），没有整文件读入，后面没有触发压缩。", model: "claude-sonnet-5-5", workspaceNote: "回放用的是现在的工作区，和当时的不完全一样。", tracePaths: { current: "/mock/harbor/replay/login/current/trajectory.json", candidate: "/mock/harbor/replay/login/candidate/trajectory.json" } },
+    { sessionId: "mock-session-cycle", title: "算一下项目周期", status: "ran", verdict: "same", reason: "两边都只读了几十行的小文件，改动没起作用。", model: "claude-sonnet-5-5", modelFallback: true, originalModel: "claude-opus-5-5", tracePaths: { current: "/mock/harbor/replay/cycle/current/trajectory.json", candidate: "/mock/harbor/replay/cycle/candidate/trajectory.json" } },
+    { sessionId: "mock-session-sql", title: "排查慢查询", status: "ran", verdict: "improved", reason: "改了以后读 schema.sql 时用了 offset / limit，少读了 1,900 行。", model: "claude-sonnet-5-5", tracePaths: { current: "/mock/harbor/replay/sql/current/trajectory.json", candidate: "/mock/harbor/replay/sql/candidate/trajectory.json" } },
+  ],
+};
+
+const REPLAY_MIXED: EvaluationReplay = {
+  status: "ran",
+  sessions: [
+    { sessionId: "mock-session-login", title: "修复登录回调", status: "ran", verdict: "worse", reason: "覆盖后模型没有提醒用户会话记录的位置，用户追问了一次。", model: "claude-sonnet-5-5", tracePaths: { current: "/mock/harbor/replay/login/current/trajectory.json", candidate: "/mock/harbor/replay/login/candidate/trajectory.json" } },
+    { sessionId: "mock-session-cycle", title: "算一下项目周期", status: "ran", verdict: "same", reason: "两边的回答没有区别。", model: "claude-sonnet-5-5" },
+    { sessionId: "mock-session-attach", title: "看一下这份 PDF", status: "skipped", reason: "这个会话带附件，回放不重放附件。" },
+  ],
+};
+
+const REPLAY_SKIPPED: EvaluationReplay = { status: "skipped", reason: "本机没有 Docker，没法跑回放", sessions: [] };
+
+const V3_REVIEWS: Record<string, PluginEditReview> = {
+  "read-hints": review({
+    edit: "read-hints",
+    purpose: "读大文件时先用 offset / limit 分段读",
+    reason: "近 7 天，整文件读取超过 2000 行的有 38 次，其中 21 次随后触发了压缩。",
+    summary: ["追加文本 tool/read_file/description"],
+    effective: "idle",
+    kinds: ["context"],
+    evidence: [{ text: "近 7 天，整文件读取超过 2000 行的有 38 次，其中 21 次随后触发了压缩。" }, { text: "「修复登录回调」：一次读入 callback.ts 整个 2,310 行，下一步就压缩了。", sessionId: "mock-session-login" }],
+    evaluation: { status: "passed", report: evaluationReport(CURRENT.map((value, index) => (index === 0 || index === 3 ? value + 1 : value))), replay: REPLAY_RAN },
+    changes: { ...emptyChanges, context: [contextChange("tool/read_file/description", "append", READ_DESC_DEFAULT, READ_DESC_FINAL, 31)] },
+    files: [{ path: "bundles/read-hints/context/tool/read_file/description.md", status: "added", baseline: "approved", truncated: false, diff: "@@ -0,0 +1,4 @@\n+---\n+mode: append\n+---\n+读大文件时先用 offset / limit 分段读，不要一次读整个文件。" }],
+  }),
+  "slim-identity": review({
+    edit: "slim-identity",
+    purpose: "精简系统提示里的身份说明",
+    reason: "其中关于会话记录的一句，模型从来用不上，每个请求白占 103 字符。",
+    summary: ["覆盖文本 system/core/identity"],
+    effective: "idle",
+    kinds: ["context"],
+    evidence: [{ text: "近 30 天，会话记录位置这句话在 1,204 个请求里都没有被引用过。" }],
+    evaluation: { status: "not-evaluated", reason: "environment", message: "没有装好 Docker，所以没有评估。", replay: REPLAY_SKIPPED },
+    changes: { ...emptyChanges, context: [contextChange("system/core/identity", "replace", IDENTITY_DEFAULT, IDENTITY_FINAL, -41)] },
+    files: [{ path: "bundles/slim-identity/context/system/core/identity.md", status: "added", baseline: "approved", truncated: false, diff: "@@ -0,0 +1,5 @@\n+---\n+mode: replace\n+base: 3f9a1c20b7d4\n+---\n+你是 ActSpace 的主 Agent，运行在用户的电脑上。" }],
+  }),
+  "tune-context": review({
+    edit: "tune-context",
+    purpose: "补分段读的说明，删掉模型用不上的一句身份提示，并带上评审 Skill",
+    reason: "三处都和近 7 天的压缩与浪费有关；评审 Skill 把常用的评审步骤放到按需加载里。",
+    summary: ["追加文本 tool/read_file/description", "覆盖文本 system/core/identity", "覆盖文本 message/compaction/prompt", "新增 Skill review-pr"],
+    effective: "idle",
+    kinds: ["context"],
+    evidence: [{ text: "近 7 天，评审类会话里有 6 次重复写了同样的评审步骤。" }],
+    evaluation: { status: "passed", report: evaluationReport(CURRENT), replay: REPLAY_MIXED },
+    changes: {
+      ...emptyChanges,
+      context: [
+        contextChange("message/compaction/prompt", "replace", COMPACT_DEFAULT, COMPACT_FINAL, 17),
+        contextChange("skills/review-pr", "skill-add", "", SKILL_TEXT, 24),
+        contextChange("system/core/identity", "replace", IDENTITY_DEFAULT, IDENTITY_FINAL, -41),
+        contextChange("tool/read_file/description", "append", READ_DESC_DEFAULT, READ_DESC_FINAL, 31),
+      ],
+    },
+    files: [
+      { path: "bundles/tune-context/context/system/core/identity.md", status: "added", baseline: "approved", truncated: false, diff: "@@ -0,0 +1,2 @@\n+---\n+mode: replace" },
+      { path: "bundles/tune-context/context/skills/review-pr/SKILL.md", status: "added", baseline: "approved", truncated: false, diff: "@@ -0,0 +1,2 @@\n+---\n+name: review-pr" },
+    ],
+  }),
+  "quiet-bash": { ...REVIEWS["quiet-bash"]!, kinds: ["tool-plugin"] },
+  "date-diff-notes": review({
+    edit: "date-diff-notes",
+    purpose: "新写 date_diff 工具，并给它补一句使用说明",
+    reason: "近 7 天有 14 次在会话里手算日期差，算错了 3 次。",
+    summary: ["新写插件 date-diff", "追加文本 tool/date_diff/description"],
+    kinds: ["tool-plugin", "context"],
+    evidence: [{ text: "近 7 天有 14 次在会话里手算日期差，算错了 3 次。" }],
+    evaluation: { status: "passed", report: evaluationReport(CURRENT) },
+    changes: { tools: { added: ["date_diff"], changed: [], removed: [] }, builtins: { replaced: [], disabled: [] }, context: [contextChange("tool/date_diff/description", "append", "", "两个日期都写成 YYYY-MM-DD；结果含首尾两天。", 22)] },
+    files: [{ path: "bundles/date-diff-notes/plugins/date-diff/plugin.ts", status: "added", baseline: "approved", truncated: false, diff: "@@ -0,0 +1,3 @@\n+export default definePlugin({\n+  id: \"date-diff\",\n+});" }],
+  }),
+};
+
+const V3_EDITS: readonly EvolutionEditSummary[] = [
+  { id: "read-hints", title: "读大文件时先用 offset / limit 分段读", reason: "近 7 天，整文件读取超过 2000 行的有 38 次，其中 21 次随后触发了压缩。", status: "pending-review", kinds: ["context"] },
+  { id: "slim-identity", title: "精简系统提示里的身份说明", reason: "其中关于会话记录的一句，模型从来用不上，每个请求白占 103 字符。", status: "pending-review", kinds: ["context"] },
+  { id: "tune-context", title: "补分段读的说明，删掉一句身份提示，并带上评审 Skill", reason: "三处都和近 7 天的压缩与浪费有关；评审 Skill 把常用的评审步骤放到按需加载里。", status: "pending-review", kinds: ["context"] },
+  { id: "quiet-bash", title: "bash 输出太长时，只留开头和结尾", reason: "bash 输出占了 34% 的上下文，9 个会话因此被迫压缩。", status: "pending-review", kinds: ["tool-plugin"] },
+  { id: "date-diff-notes", title: "新写 date_diff 工具，并给它补一句使用说明", reason: "近 7 天有 14 次在会话里手算日期差，算错了 3 次。", status: "pending-review", kinds: ["tool-plugin", "context"] },
+  { id: "todo-check", title: "长任务每 10 步核对一次待办", reason: "超过 30 步的会话里，27% 结束时待办没勾完。", status: "evaluating", kinds: ["auxiliary-plugin"] },
+];
+
+const V3_HISTORY: readonly EvolutionHistoryEntry[] = [
+  { id: "read-limit", title: "大文件默认只读前 400 行", at: "2026-11-29T09:00:00.000Z", result: "applied", source: { kind: "harness-engineer" }, kinds: ["tool-plugin"] },
+  { id: "compaction-note", title: "压缩摘要里写明改过的文件路径", at: "2026-11-29T08:40:00.000Z", result: "applied", source: { kind: "harness-engineer" }, kinds: ["context"] },
+  { id: "auto-commit", title: "每轮结束自动提交代码", at: "2026-11-29T08:30:00.000Z", result: "rejected", source: { kind: "harness-engineer", userReason: "不要替我提交代码" }, kinds: ["auxiliary-plugin", "context"] },
+  { id: "drop-examples", title: "删掉系统提示词里的工具示例", at: "2026-11-29T03:20:00.000Z", result: "abandoned", source: { kind: "harness-engineer", abandonedBecause: "evaluation-worse" }, kinds: ["context"] },
+  { id: "date-diff", title: "新增工具 date_diff", at: new Date().toISOString(), result: "applied", source: { kind: "user", sessionId: "mock-session-cycle", sessionTitle: "算一下项目周期" }, kinds: ["tool-plugin"] },
+];
+
+const warning = (code: ContextTextWarning["code"], entryId: string, message: string, bundle: string): ContextTextWarning => ({ code, entryId, message: `${entryId} ${message}`, bundle });
+export const V3_REMINDERS: Record<"none" | "one" | "three", readonly ContextTextWarning[]> = {
+  none: [],
+  one: [warning("stale-base", "system/core/identity", "的覆盖基于旧版默认文本", "slim-identity")],
+  three: [
+    warning("stale-base", "system/core/identity", "的覆盖基于旧版默认文本", "slim-identity"),
+    warning("user-content-changed", "system/host/user-instructions", "的覆盖已停用：你改过自己的 AGENTS.md", "team-rules"),
+    warning("missing-entry", "tool/web_search_legacy/description", "的追加被跳过：这个工具已停用", "search-tips"),
+  ],
+};
+
+/** 「Harness 自进化」页的 V3 示例：改动种类、上下文改动、回放结果、常驻用量与提醒。`reminders` 是 0 / 1 / 3 条提醒，`resident` 是常驻用量（负数是净减少）。 */
+export function mockHarnessEvolutionV3(options: { readonly reminders?: "none" | "one" | "three"; readonly resident?: "normal" | "negative" | "hot" } = {}) {
+  const used = options.resident === "negative" ? -320 : options.resident === "hot" ? 7480 : 2140;
+  return mockHarnessEvolution({
+    edits: V3_EDITS,
+    reviews: V3_REVIEWS,
+    history: V3_HISTORY,
+    overview: { resident: { used, limit: 8000 }, contextWarnings: V3_REMINDERS[options.reminders ?? "one"] },
+  });
+}
 
 /** 评估环境跟着评估位置走：本机查 Docker，云端查 Daytona API key。 */
 function environmentFor(place: "local" | "cloud"): EvaluationEnvironment {
@@ -127,11 +271,15 @@ function environmentFor(place: "local" | "cloud"): EvaluationEnvironment {
 export type MockHarnessEvolutionOptions = {
   readonly overview?: Partial<EvolutionOverview>;
   readonly edits?: readonly EvolutionEditSummary[];
+  /** 每条修改的审阅内容，默认是上面那四条的；V3 示例用自己的一组。 */
+  readonly reviews?: Readonly<Record<string, PluginEditReview>>;
+  readonly history?: readonly EvolutionHistoryEntry[];
 };
 
 export function mockHarnessEvolution(options: MockHarnessEvolutionOptions = {}) {
   let edits = [...(options.edits ?? INITIAL_EDITS)];
-  let history = [...INITIAL_HISTORY];
+  let history = [...(options.history ?? INITIAL_HISTORY)];
+  const reviews = options.reviews ?? REVIEWS;
   let settings: HarnessEvolutionSettings = DEFAULT_HARNESS_EVOLUTION_SETTINGS;
   const overview = (): EvolutionOverview => ({
     state: "idle",
@@ -146,13 +294,13 @@ export function mockHarnessEvolution(options: MockHarnessEvolutionOptions = {}) 
     "harnessEvolution.listEdits": async () => edits,
     "harnessEvolution.getEdit": async (id: string): Promise<EvolutionEditDetail | null> => {
       const edit = edits.find((item) => item.id === id);
-      return edit ? { ...edit, review: REVIEWS[id] } : null;
+      return edit ? { ...edit, review: reviews[id] } : null;
     },
     "harnessEvolution.decide": async ({ id, decision }: { id: string; decision: "approve" | "reject" }): Promise<EvolutionApplyResult> => {
       const edit = edits.find((item) => item.id === id);
       edits = edits.filter((item) => item.id !== id);
       if (edit) history = [{ id, title: edit.title, at: new Date().toISOString(), result: decision === "approve" ? "applied" : "rejected", source: { kind: "harness-engineer" } }, ...history];
-      return decision === "approve" ? { outcome: "approved", effective: REVIEWS[id]?.effective ?? "next-step", applied: (REVIEWS[id]?.effective ?? "next-step") === "next-step" } : { outcome: "rejected" };
+      return decision === "approve" ? { outcome: "approved", effective: reviews[id]?.effective ?? "next-step", applied: (reviews[id]?.effective ?? "next-step") === "next-step" } : { outcome: "rejected" };
     },
     "harnessEvolution.retry": async (id: string): Promise<EvolutionApplyResult> => {
       edits = edits.filter((item) => item.id !== id);

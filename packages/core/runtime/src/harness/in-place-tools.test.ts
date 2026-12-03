@@ -1,3 +1,4 @@
+import { ContextTextRegistry } from "@actspace/context-texts";
 import { apply as applyStatsReadModel, inject as statsReadModelInject } from "@actspace/stats-read-model/plugin";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -60,6 +61,7 @@ it("a plugin changed in place mid-turn adds and removes its tool from the next s
   const seen: Array<{ phase: string; step: number; tools: string[] }> = [];
   const applied: boolean[] = [];
   const ports = {
+    "context.texts": new ContextTextRegistry(),
     "actspace.host.sandbox": createNodeSandboxHostPort(),
     "agent.registry": new AgentRegistry(),
     ...Object.fromEntries(["web-tools", "image-generation", "image-inspection"].map(id => [`actspace.host.tools.${id}`, { createPorts: () => ({}) }])),

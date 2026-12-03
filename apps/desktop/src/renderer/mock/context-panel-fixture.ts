@@ -17,6 +17,12 @@ const schema = (name: string, source: string) => JSON.stringify({
   input_schema: { type: "object", properties: { path: { type: "string", description: "Target path" } }, required: ["path"] },
 }, null, 2);
 
+/** 被上下文文件改过说明的工具：标题后写「包名 · 追加」。 */
+const MODIFIED_TOOLS: Record<string, ContextPanelEntry["modifiedBy"]> = {
+  read_file: [{ bundle: "read-hints", mode: "append" }],
+  grep: [{ bundle: "grep-tips", mode: "append" }, { bundle: "read-hints", mode: "append" }],
+};
+
 const TOOLS: [string, string, number][] = [
   ["bash", "内置", 1480], ["edit_file", "内置", 1210], ["read_file", "内置", 820], ["write_file", "内置", 640], ["grep", "内置", 760], ["glob", "内置", 420],
   ["web_fetch", "内置", 530], ["web_search", "内置", 470], ["agent", "内置", 1340], ["todo_write", "内置", 690],
@@ -113,13 +119,13 @@ export const MOCK_CONTEXT_BASH: ContextPanelBashStats = {
 
 export function mockContextPanelView(sessionId: string, session?: MockSession): ContextPanelView {
   const base: ContextPanelEntry[] = [
-    { key: "system:main", bucket: "systemPrompt", title: "ActSpace 系统提示词", estimatedTokens: 4210, preview: "You are ActSpace, an agent that works inside the user's workspace.\n\n# Tone\n- 先讨论，再执行…\n\n# Environment\nPlatform: darwin", fullTextAvailable: true },
-    ...TOOLS.map(([name, source, tokens]): ContextPanelEntry => ({ key: `tool:${name}`, bucket: "tools", title: name, source, estimatedTokens: tokens, preview: schema(name, source) })),
+    { key: "system:main", bucket: "systemPrompt", title: "ActSpace 系统提示词", estimatedTokens: 4210, preview: "You are ActSpace, an agent that works inside the user's workspace.\n\n# Tone\n- 先讨论，再执行…\n\n# Environment\nPlatform: darwin", fullTextAvailable: true, modifiedBy: [{ bundle: "slim-identity", mode: "replace" }] },
+    ...TOOLS.map(([name, source, tokens]): ContextPanelEntry => ({ key: `tool:${name}`, bucket: "tools", title: name, source, estimatedTokens: tokens, preview: schema(name, source), ...(MODIFIED_TOOLS[name] ? { modifiedBy: MODIFIED_TOOLS[name] } : {}) })),
     { key: "rule:AGENTS.md", bucket: "rules", title: "AGENTS.md", source: "仓库", estimatedTokens: 1680, preview: "# actspace-agent\n\n这个仓库是一个面向 Agent 协作开发的基础模板。\n\n## 每轮开始先读\n- docs/REPO_COLLAB_GUIDE.md\n- docs/ARCHITECTURE.md", fullTextAvailable: true },
-    { key: "rule:~/.claude/CLAUDE.md", bucket: "rules", title: "~/.claude/CLAUDE.md", source: "全局", estimatedTokens: 980, preview: "## 先讨论，再执行\n- 用户说“讨论”“一起梳理”时只做讨论…" },
+    { key: "rule:~/.claude/CLAUDE.md", bucket: "rules", title: "~/.claude/CLAUDE.md", source: "全局", estimatedTokens: 980, preview: "## 先讨论，再执行\n- 用户说“讨论”“一起梳理”时只做讨论…", modifiedBy: [{ bundle: "team-rules", mode: "append" }] },
     { key: "rule:front-新功能开发清单.md", bucket: "rules", title: "docs/design-docs/frontend/front-新功能开发清单.md", source: "引用", estimatedTokens: 440, preview: "新增或改动前端功能前必读…" },
     { key: "skill:catalog", bucket: "skills", title: "可用 Skills 目录", source: "目录", estimatedTokens: 620, preview: "- ui: Produces distinctive, production-grade UI…\n- hunt: Finds root cause before applying fixes…" },
-    { key: "skill:invoke:ui", bucket: "skills", title: "/ui", source: "调用", estimatedTokens: 1180, preview: "# ui skill\n\nUse the existing design tokens. Avoid generic AI aesthetics…" },
+    { key: "skill:invoke:ui", bucket: "skills", title: "/ui", source: "调用", estimatedTokens: 1180, preview: "# ui skill\n\nUse the existing design tokens. Avoid generic AI aesthetics…", modifiedBy: [{ bundle: "review-kit", mode: "skill-replace" }] },
     { key: "compaction:1", bucket: "summarizedConversation", title: "第 1–7 轮摘要（压缩于 10:42）", estimatedTokens: 5420, preview: "## 已完成\n- 定位 ModelSettings.tsx / ContextRenderView.tsx\n\n## 已确认的决定\n- 先讨论再执行\n- 右侧栏先出 HTML demo" },
   ];
   const conversation = conversationEntries(session);

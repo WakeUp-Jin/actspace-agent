@@ -16,6 +16,7 @@ export async function evolutionHistory(dataRoot: string): Promise<EvolutionHisto
     if (!fields) continue; // 初始提交和绕过流程的手改，不是一次修改
     entries.push({
       id: commit.commit, title: fields.purpose || fields.summary, at: commit.date, result: "applied",
+      kinds: commit.kinds, ...(fields.rationale ? { rationale: fields.rationale } : {}), ...(fields.evaluation ? { evaluation: fields.evaluation } : {}),
       source: fields.trigger === "Harness 工程师" ? { kind: "harness-engineer" } : userSource(fields.session),
     });
   }
@@ -23,6 +24,7 @@ export async function evolutionHistory(dataRoot: string): Promise<EvolutionHisto
     const { detail } = item;
     entries.push({
       id: item.ref, title: detail.purpose || item.name, at: item.date, result: detail.result === "已拒绝" ? "rejected" : "abandoned",
+      kinds: item.kinds, ...(detail.rationale ? { rationale: detail.rationale } : {}), ...(detail.evaluation ? { evaluation: detail.evaluation } : {}),
       source: detail.trigger === "Harness 工程师"
         ? { kind: "harness-engineer", ...(detail.userReason ? { userReason: detail.userReason } : {}), ...(detail.because === "evaluation-worse" ? { abandonedBecause: "evaluation-worse" as const } : {}) }
         : userSource(detail.session),

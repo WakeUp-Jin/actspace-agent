@@ -73,6 +73,19 @@ describe("ContextPanel", () => {
     expect(screen.getByRole("button", { name: "在轨迹中打开" })).toBeInTheDocument();
   });
 
+  it("marks an entry that a context package changed with a package · mode label after its title", async () => {
+    setupBridge();
+    renderPanel();
+    const browser = await screen.findByRole("region", { name: "上下文明细" });
+    const marks = within(browser).getAllByTestId("modified-by").map((node) => node.textContent);
+    expect(marks).toContain("read-hints · 追加");
+    // 两个包都改过同一条时写第一个，后面接「等 N 个」。
+    expect(marks.some((text) => /等 2 个$/.test(text ?? ""))).toBe(true);
+    // 没被改过的条目没有标记。
+    const rows = browser.querySelectorAll("[data-category] > button");
+    expect(within(browser).getAllByTestId("modified-by").length).toBeLessThan(rows.length);
+  });
+
   it("focuses a category from the legend and dims the others", async () => {
     setupBridge();
     renderPanel();

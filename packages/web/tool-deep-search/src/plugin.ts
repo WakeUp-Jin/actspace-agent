@@ -1,3 +1,6 @@
+import { CONTEXT_TEXTS_SERVICE_ID, type ContextTextsService } from "@actspace/shared";
+import { requireService as requireTextsService, serviceKey as textsServiceKey } from "@actspace/cordis-adapter";
+import { TEXTS } from "./texts.js";
 import type { RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import { TOOL_RUNTIME_SERVICE, type ToolBodyResult, type ToolExecutionContext, type ToolDefinition, type ToolRuntimeContract, type ToolPermissionContract } from "@actspace/tool-runtime";
 import { getService, serviceKey, type CordisContext } from "@actspace/cordis-adapter";
@@ -8,7 +11,7 @@ export type ToolName = (typeof DEEP_SEARCH_TOOLS)[number];
 export type ToolHandler = (args: Readonly<Record<string, RuntimeJsonValue>>, context: ToolExecutionContext) => Promise<ToolBodyResult>;
 export type ToolPorts = Partial<Readonly<Record<ToolName, ToolHandler>>> & { readonly dispose?: () => Promise<void> };
 /** `createPorts()` builds the network implementation once per Harness; `available()` is the O(1) visibility predicate. */
-export type HostPort = { readonly createPorts: () => ToolPorts | Promise<ToolPorts>; readonly available: () => boolean };
+export type HostPort = { readonly createPorts: (getText: import("@actspace/shared").ContextTextGetter) => ToolPorts | Promise<ToolPorts>; readonly available: () => boolean };
 export const DEEP_SEARCH_HOST_PORT = serviceKey<HostPort>(DEEP_SEARCH_HOST_PORT_ID);
 export type ToolRegistration = { readonly name: string; readonly localName: ToolName; readonly handle: ReturnType<ToolRuntimeContract["register"]> };
 
@@ -19,12 +22,16 @@ export type ToolRegistration = { readonly name: string; readonly localName: Tool
 export async function apply(ctx: CordisContext): Promise<void> {
   const runtime = getService(ctx, TOOL_RUNTIME_SERVICE);
   if (!runtime) throw new Error("deep-search requires tools.runtime.");
+  const texts = requireTextsService(ctx, textsServiceKey<ContextTextsService>(CONTEXT_TEXTS_SERVICE_ID), "tool-deep-search");
+  if (!ctx.effect) throw new Error("Context text registration requires effect.");
+  for (const entry of TEXTS) ctx.effect(() => texts.register(entry));
+  const getText: import("@actspace/shared").ContextTextGetter = (id, variables) => texts.get(id, variables);
   const host = getService(ctx, DEEP_SEARCH_HOST_PORT);
   if (!host) {
     ctx.provide?.("tools.deep-search", Object.freeze({ available: false, registrations: Object.freeze([]), definitions: TOOL_DEFINITIONS }));
     return;
   }
-  const ports = await host.createPorts();
+  const ports = await host.createPorts(getText);
   let registrations: readonly ToolRegistration[];
   try { registrations = registerTools(runtime, ports, () => host.available()); }
   catch (error) { await ports.dispose?.(); throw error; }

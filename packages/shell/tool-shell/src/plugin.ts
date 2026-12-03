@@ -1,3 +1,6 @@
+import { CONTEXT_TEXTS_SERVICE_ID, type ContextTextsService } from "@actspace/shared";
+import { requireService as requireTextsService, serviceKey as textsServiceKey } from "@actspace/cordis-adapter";
+import { TEXTS } from "./texts.js";
 import { realpath } from "node:fs/promises";
 import { analyzeCommandPrefixGrant } from "./command-prefix.js";
 import { queryPathsWithinWorkspace } from "./query-paths.js";
@@ -14,8 +17,8 @@ import { SHELL_TOOLS_PLUGIN_ID, type SHELL_TOOLS_TOOLS } from "./manifest.js";
 import { createNodeBashToolPorts } from "./node-ports.js";
 import { ScratchOwners, sessionScratchDirectory } from "./scratch.js";
 
-function createGrantedPorts(grant: ProcessHostGrant, background: BackgroundTaskHost | undefined, sandbox: SandboxService | undefined, dataRoot: string, scratchOwner: (sessionId: string) => string): ToolPorts {
-  const ports = createNodeBashToolPorts({ lifetime: grant.lifetime, workspaceRoot: grant.workspaceRoot, tmpRoot: grant.tmpRoot, dataRoot, sandbox, background, scratchOwner, ...(grant.python === undefined ? {} : { python: grant.python }) });
+function createGrantedPorts(grant: ProcessHostGrant, background: BackgroundTaskHost | undefined, sandbox: SandboxService | undefined, dataRoot: string, scratchOwner: (sessionId: string) => string, getText?: import("@actspace/shared").ContextTextGetter): ToolPorts {
+  const ports = createNodeBashToolPorts({ getText, lifetime: grant.lifetime, workspaceRoot: grant.workspaceRoot, tmpRoot: grant.tmpRoot, dataRoot, sandbox, background, scratchOwner, ...(grant.python === undefined ? {} : { python: grant.python }) });
   grant.onProcesses?.(ports);
   return ports;
 }
@@ -59,10 +62,14 @@ export async function apply(ctx: CordisContext): Promise<void> {
   const runtime = getService(ctx, TOOL_RUNTIME_SERVICE);
   const dataRoot = getService(ctx, SHELL_SESSION_HOST_VIEW)?.dataRoot;
   if (!runtime || !dataRoot) throw new Error("shell-tools requires tools.runtime and actspace.host.session.");
+  const texts = requireTextsService(ctx, textsServiceKey<ContextTextsService>(CONTEXT_TEXTS_SERVICE_ID), "tool-shell");
+  if (!ctx.effect) throw new Error("Context text registration requires effect.");
+  for (const entry of TEXTS) ctx.effect(() => texts.register(entry));
+  const getText: import("@actspace/shared").ContextTextGetter = (id, variables) => texts.get(id, variables);
   const sandbox = getService(ctx, SANDBOX_SERVICE);
   const grant = getService(ctx, PROCESS_HOST_PORT);
   const scratchOwners = grant?.lifetime?.use(Symbol.for("actspace.shell-tools.scratch-owners"), () => ({ value: new ScratchOwners() })) ?? new ScratchOwners();
-  const ports: ToolPorts = grant ? createGrantedPorts(grant, getService(ctx, BACKGROUND_TASK_HOST_PORT), sandbox, dataRoot, scratchOwners.ownerOf) : {};
+  const ports: ToolPorts = grant ? createGrantedPorts(grant, getService(ctx, BACKGROUND_TASK_HOST_PORT), sandbox, dataRoot, scratchOwners.ownerOf, getText) : {};
   let registrations: readonly ToolRegistration[];
   try { registrations = registerTools(runtime, ports, sandbox); }
   catch (error) { await ports.dispose?.(); throw error; }

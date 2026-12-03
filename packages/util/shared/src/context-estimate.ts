@@ -92,7 +92,7 @@ const count = (value: unknown): number => typeof value === "number" && Number.is
 const windowOf = (value: unknown): number | null => typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : null;
 
 /** 只保留明细字段：预览、全文不进投影。 */
-const entryOf = (entry: ContextPanelEntry): ContextPanelEntry => ({ key: entry.key, bucket: entry.bucket, title: entry.title, estimatedTokens: entry.estimatedTokens, ...(entry.source === undefined ? {} : { source: entry.source }), ...(entry.path === undefined ? {} : { path: entry.path }) });
+const entryOf = (entry: ContextPanelEntry): ContextPanelEntry => ({ key: entry.key, bucket: entry.bucket, title: entry.title, estimatedTokens: entry.estimatedTokens, ...(entry.source === undefined ? {} : { source: entry.source }), ...(entry.path === undefined ? {} : { path: entry.path }), ...(entry.modifiedBy === undefined ? {} : { modifiedBy: entry.modifiedBy }) });
 
 /** `request/system-prompt` 的数据 → 系统提示词各项。 */
 export function describeRequestSystemPrompt(data: unknown): ContextPanelEntry[] {
@@ -103,7 +103,7 @@ export function describeRequestSystemPrompt(data: unknown): ContextPanelEntry[] 
   return describeSystemEntries({
     sections,
     modelFacts: facts.map(fact => fact.content),
-    modelFactSources: facts.map(fact => typeof fact.owner === "string" && typeof fact.id === "string" ? { owner: fact.owner, id: fact.id } : undefined),
+    modelFactSources: facts.map(fact => typeof fact.owner === "string" && typeof fact.id === "string" ? { owner: fact.owner, id: fact.id, provenance: fact.provenance } : undefined),
   }).map(item => entryOf(item.entry));
 }
 

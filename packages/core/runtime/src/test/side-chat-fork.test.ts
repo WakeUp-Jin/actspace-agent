@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 import { createCordisRoot, emitNotification, type CordisContext } from "@actspace/cordis-adapter";
 import { PromptExtensionRegistry } from "@actspace/prompt";
+import { ContextTextRegistry } from "@actspace/context-texts";
 import { createCoreCodecRegistry, type SessionEventCandidateV1 } from "@actspace/session-journal";
 import type { SessionHandle } from "@actspace/session-persistence";
 import { DesktopAppService } from "@actspace/desktop-app";
@@ -29,6 +30,7 @@ async function turn(session: SessionHandle, turnId: string, finished: boolean): 
 it("opens a Plan-mode side chat from a running parent and attaches the boundary prompt", async () => {
   const root = await mkdtemp(join(tmpdir(), "side-chat-fork-"));
   const cordis = await createCordisRoot();
+  cordis.context.provide?.("context.texts", new ContextTextRegistry());
   const registry = createCoreCodecRegistry();
   const extensions = new PromptExtensionRegistry();
   const sessions = new RuntimeSessionController({

@@ -79,3 +79,11 @@ export function restartConfirmText(running: number): string {
 export function idleWaitText(pending: NonNullable<PluginBundlesState["pendingIdle"]>, users: number | undefined): string {
   return users === undefined ? `${pending.edit} 等进行中的对话都结束后生效。` : `${pending.edit} 等进行中的对话都结束后生效，现在还有 ${users} 个在运行。`;
 }
+
+/** 包带来的上下文改动，写在行里「替换内置」同一排的灰字：「改了 N 个文本条目」「带了 M 个 Skill」。数量是 0 或旧 Host 没给时不写。 */
+export function bundleContextNotes(bundle: Pick<PluginBundleItem, "textEntries" | "skills">): string[] {
+  return [
+    ...(bundle.textEntries ? [`改了 ${bundle.textEntries} 个文本条目`] : []),
+    ...(bundle.skills ? [`带了 ${bundle.skills} 个 Skill`] : []),
+  ];
+}

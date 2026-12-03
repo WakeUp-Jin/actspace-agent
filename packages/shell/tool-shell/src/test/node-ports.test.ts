@@ -543,3 +543,21 @@ describe("Linux guard result propagation", () => {
     } finally { await ports.dispose(); }
   });
 });
+
+
+it("puts the registered background hint into Bash model output", async () => {
+  const { ContextTextRegistry } = await import("@actspace/context-texts");
+  const { TEXTS, resolveText } = await import("../texts.js");
+  const texts = new ContextTextRegistry();
+  for (const entry of TEXTS) texts.register(entry);
+  const id = TEXTS[0].id;
+  const ports = createNodeToolPorts({ workspaceRoot: await workspace(), tmpRoot: await workspace(), getText: (key, vars) => texts.get(key, vars) });
+  try {
+    const original = JSON.stringify((await invoke(ports.bash, { command: "sleep 30", intent: "text fixture", blockMs: 0 })).modelOutput);
+    expect(original).toContain(resolveText(id));
+    texts.registerBundles([{ name: "fixture", order: 0, files: [{ entryId: id, path: `context/${id}.md`, mode: "replace", text: "Shell override" }] }]);
+    const changed = JSON.stringify((await invoke(ports.bash, { command: "sleep 30", intent: "text fixture", blockMs: 0 })).modelOutput);
+    expect(changed).toContain("Shell override");
+    expect(changed).not.toContain(resolveText(id));
+  } finally { await ports.dispose(); }
+});

@@ -79,3 +79,19 @@ it("scans the six sources in design order, tags the home directory as actspace-h
     ]);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+it("lists a Skill a context package carries with a package source, not removable, below the project roots and above the user roots", async () => {
+  const root = await mkdtemp(join(tmpdir(), "renderer-skills-"));
+  const options = { workspaceRoot: join(root, "project"), dataRoot: join(root, "data"), homeDir: join(root, "home"), disabled: [] };
+  const skillFile = (id: string) => `---\nid: ${id}\nname: ${id}\ndescription: custom\n---\nbody`;
+  try {
+    const bundleRoot = join(root, "bundles", "review-kit");
+    await mkdir(join(bundleRoot, "context", "skills", "review"), { recursive: true });
+    await writeFile(join(bundleRoot, "context", "skills", "review", "SKILL.md"), skillFile("review"));
+    const withPackage = await listFixedRendererSkills({ ...options, packageSkills: [{ bundle: "review-kit", root: bundleRoot, path: "context/skills/review/SKILL.md" }] });
+    expect(withPackage.items.find((item) => item.id === "review")).toMatchObject({ source: "package:review-kit", scope: "user", removable: false, enabledForAgent: true });
+    expect(withPackage.items.filter((item) => item.id !== "review").map((item) => item.id).sort()).toEqual(OFFICIAL_IDS);
+    // 没有包 Skill 时和以前一样。
+    expect((await listFixedRendererSkills(options)).items.some((item) => item.id === "review")).toBe(false);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

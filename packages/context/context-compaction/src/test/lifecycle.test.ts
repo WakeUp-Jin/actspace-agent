@@ -1,3 +1,4 @@
+import { ContextTextRegistry } from "@actspace/context-texts";
 import { EMPTY_LLM_USAGE } from "@actspace/llm-service";
 import { ContextCompactionCoordinator } from "@actspace/context-engine";
 import { describe, expect, it, vi } from "vitest";
@@ -15,6 +16,7 @@ describe("compaction plugin lifecycle", () => {
     { routes: ["fixture"], override: undefined, expected: "fixture" },
   ])("uses $expected for routes $routes and override $override", async ({ routes, override, expected }) => {
     const ctx = new CordisContextClass();
+    ctx.provide("context.texts", new ContextTextRegistry());
     ctx.provide("llm.auxiliary-requests", { start: async () => ({ finish: async () => {} }) });
     ctx.provide("context.engine", { compaction: new ContextCompactionCoordinator() });
     const session = await compactionSession();
@@ -37,6 +39,7 @@ describe("compaction plugin lifecycle", () => {
 
   it("owns the compaction runtime through a Cordis Service", async () => {
     const ctx = new CordisContextClass();
+    ctx.provide("context.texts", new ContextTextRegistry());
     ctx.provide("llm.auxiliary-requests", { start: async () => ({ finish: async () => {} }) });
     ctx.provide("context.engine", { compaction: new ContextCompactionCoordinator() });
     ctx.provide("llm.service", { routes: { list: () => [{ routeId: "fixture" }] } });
@@ -50,6 +53,7 @@ describe("compaction plugin lifecycle", () => {
 
   it("exposes live Chat trigger overrides through the registered Cordis service", async () => {
     const ctx = new CordisContextClass();
+    ctx.provide("context.texts", new ContextTextRegistry());
     ctx.provide("llm.auxiliary-requests", { start: async () => ({ finish: async () => {} }) });
     ctx.provide("context.engine", { compaction: new ContextCompactionCoordinator() });
     ctx.provide("llm.service", { routes: { list: () => [{ routeId: "fixture" }] } });
@@ -85,6 +89,7 @@ describe("compaction plugin lifecycle", () => {
 
   it("mounts without any LLM route and only looks for one when a compaction really runs", async () => {
     const ctx = new CordisContextClass();
+    ctx.provide("context.texts", new ContextTextRegistry());
     ctx.provide("llm.auxiliary-requests", { start: async () => ({ finish: async () => {} }) });
     ctx.provide("context.engine", { compaction: new ContextCompactionCoordinator() });
     const routes: { routeId: string }[] = [];

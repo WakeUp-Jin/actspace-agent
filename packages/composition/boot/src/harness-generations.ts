@@ -14,6 +14,7 @@ export interface HarnessCandidate {
   readonly executionDigest: string;
 }
 export interface HarnessLease {
+  readonly commit?: string;
   readonly harnessId: string;
   readonly generationId: string;
   readonly revision: number;

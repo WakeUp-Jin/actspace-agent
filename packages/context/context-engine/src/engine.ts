@@ -1,3 +1,4 @@
+import { applyContextTexts } from "./apply-texts.js";
 import { contextEvents } from "./supplements.js";
 import { renderContextSupplement, sortSystemSections } from "@actspace/shared";
 import type { CompactionSession, ContextHydrator } from "./compaction.js";
@@ -16,6 +17,7 @@ import type { LlmMessage } from "@actspace/llm-service";
 import { renderSystemPrompt } from "./system.js";
 
 export type ContextEngineOptions = {
+  readonly texts?: import("@actspace/shared").ContextTextsService;
   readonly resolve: (request: ContextRequest) => Context | Promise<Context>;
   readonly disclosure?: ContextHydrator;
   readonly extensions?: () => readonly ContextSource[];
@@ -73,7 +75,7 @@ export class ContextEngine {
       await supplements.refresh(owners);
       context = { ...context, content: { ...context.content, supplements: supplements.get(request, owners) }, status: { ...context.status, throughJournalSeq: this.options.session.lastSeq } };
     }
-    return freezeContextView(context);
+    return freezeContextView(applyContextTexts(context, this.options.texts));
   }
 
   getInstance(request: ContextRequest): ContextInstanceSnapshot | undefined {
@@ -134,7 +136,7 @@ export class ContextEngine {
     };
     appendSupplements(-1);
     entries.forEach((entry, index) => { values.push(surfaceMessage(entry.node)); appendSupplements(index); });
-    const converted = await convertMessages(values, context.request.sessionId, this.options.resolveArtifact);
+    const converted = await convertMessages(values, context.request.sessionId, this.options.resolveArtifact, this.options.texts);
     const messages = [...(system ? [{ role: "system", content: system } as LlmMessage] : []), ...converted];
     // 不再整份序列化复制（agent-context-engine.md「已信任的对话视图」）：消息由引擎新建，字段引用的是已检查、已冻结的
     // 对话节点、补充文字和系统提示词，外壳浅冻结即可。对话没经过日志或引擎检查（调用方直接传入的 Context）时，照旧整份检查、复制、冻结。
@@ -145,7 +147,11 @@ export class ContextEngine {
       requestId: context.request.requestId, sessionId: context.request.sessionId, routeId: context.request.routeId, model: context.request.model,
       options: contextValue(context.request.options),
       messages: checked,
-      tools: contextValue(context.content.tools),
+      tools: contextValue(context.content.tools.map(tool => {
+        if (tool.provenance === undefined) return tool;
+        const { provenance: _provenance, ...definition } = tool;
+        return definition;
+      })),
     });
   }
 }

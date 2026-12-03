@@ -2,7 +2,7 @@
 
 什么时候读：要新建或修改一个插件包，需要知道每个文件怎么写、能 import 什么。
 
-插件包是仓库里 `bundles/` 下的一个文件夹：一个或多个插件，加一份 `patch.yml`，说明它对组合做什么。Agent 写的单位就是插件包。
+插件包是仓库里 `bundles/` 下的一个文件夹：一个或多个插件，加一份 `patch.yml`，说明它对组合做什么。Agent 写的单位就是插件包。包也可以只带上下文文件（`context/`），不带插件，用来改发给模型的文字，见 `context.md`。
 
 ```
 bundles/weather/
@@ -13,6 +13,7 @@ bundles/weather/
       manifest.json       插件清单，静态数据
       plugin.ts           入口，导出 apply(ctx, config)
       *.ts                其它源码
+  context/              上下文文件：对提示词、工具说明等文本的追加或覆盖，和这个包带的 Skill。可以没有
 ```
 
 可以直接抄 `templates/tool-bundle/`，它是一个完整的"注册一个工具"的插件包。
@@ -46,6 +47,15 @@ overrides: []
 ## `patch.yml`
 
 写这个包对组合做什么：`insert`、`replace`、`disable`、`config` 四种。写法见 `composition.md`。
+
+## 只有上下文文件的包
+
+一个包可以只有 `context/`，没有 `plugins/`，也没有 `manifest.json`。这时 `package.json` 和 `patch.yml` 照常要有，`patch.yml` 写成空列表 `[]`，包名照常写进 `harness.yml` 的 `bundles`。
+
+- `context/` 整个排除在插件代码的检查和构建之外，原样复制进产物。里面的 Skill 带的脚本不会被当成插件代码检查，也不能 import 应用里的包。
+- 这类包也有自己的检查（上下文文件的规则见 `context.md`）、构建产物和审批。
+- 生效时机固定是空闲后；同时带代码时，按较慢的那一类。
+- 停用这个包，它的上下文文件就全部不再应用，默认文本自动恢复。
 
 ## `manifest.json`
 
@@ -98,7 +108,7 @@ overrides: []
 
 ## 构建
 
-- 每个 `.ts` 编译成同名的 `.js`，不打包。其它文件（例如提示词文本）原样带上。
+- 每个 `.ts` 编译成同名的 `.js`，不打包。其它文件（例如提示词文本）原样带上。`context/` 下的文件全部原样复制，不编译。
 - 产物按内容哈希存放，写入后不再改动。
 - 应用升级后，启动时会把所有自写插件包重新检查、重新构建。不通过的包会被跳过，被它替换的内置插件自动恢复；原因带文件和行号，在 `harness_inspect` 里能看到。
 

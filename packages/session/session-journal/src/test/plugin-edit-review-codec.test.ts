@@ -20,6 +20,14 @@ describe("permission/asked review", () => {
   it("rejects an invalid review", () => {
     expect(() => codec.validate(asked({ review: { ...review, effective: "soon" } }) as never)).toThrow(/effective/);
   });
+
+  it("decodes context and replay fields through shared validation", () => {
+    const changes = { tools: { added: [], changed: [], removed: [] }, builtins: { replaced: [], disabled: [] }, context: [{ entryId: "system/test", mode: "append", defaultText: "old", finalText: "old\nnew", diff: "+new", residentDelta: 4 }] };
+    const replay = { status: "ran", sessions: [{ sessionId: "s1", status: "ran", verdict: "same", reason: "No change", tracePaths: { current: "/current.json", candidate: "/candidate.json" } }] };
+    expect(() => codec.validate(asked({ review: { ...review, changes, kinds: ["context"], replay } }) as never)).not.toThrow();
+    expect(() => codec.validate(asked({ review: { ...review, changes: { ...changes, context: [{ ...changes.context[0], residentDelta: "4" }] } } }) as never)).toThrow(/residentDelta/);
+    expect(() => codec.validate(asked({ review: { ...review, evaluation: { status: "unsupported", message: "Host", replay: { ...replay, sessions: [{ ...replay.sessions[0], tracePaths: null }] } } } }) as never)).toThrow(/tracePaths/);
+  });
 });
 
 describe("permission/decided reason", () => {

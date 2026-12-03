@@ -1,9 +1,11 @@
+import { resolveText } from "./texts.js";
 import type { RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import { readFileReferenceBlocks, readResponseExcerptBlocks, renderFileReferencesForModel, renderResponseExcerptForModel } from "@actspace/shared";
 import type { LlmMessage, LlmContentBlock } from "@actspace/llm-service";
 import type { ArtifactResolver } from "./types.js";
 
-export async function convertMessages(values: readonly RuntimeJsonValue[], sessionId: string, resolveArtifact?: ArtifactResolver): Promise<readonly LlmMessage[]> {
+export async function convertMessages(values: readonly RuntimeJsonValue[], sessionId: string, resolveArtifact?: ArtifactResolver, texts?: import("@actspace/shared").ContextTextsService): Promise<readonly LlmMessage[]> {
+    const getText = texts ? (id: string, variables?: import("@actspace/shared").ContextTextVariables) => texts.get(id, variables) : undefined;
     const paths = new Map<string, string>();
     for (const value of values) {
       if (!isRecord(value) || !Array.isArray(value.content)) continue;
@@ -15,12 +17,14 @@ export async function convertMessages(values: readonly RuntimeJsonValue[], sessi
           try {
             const file = await resolveArtifact(sessionId, artifactId);
             if (file.mediaType !== mediaType) throw new Error("Artifact media type mismatch.");
-            paths.set(artifactId, `Full output file: ${JSON.stringify(file.path)}. Use read_file with path and offset/limit, or grep with path and pattern. Do not rerun the command just to recover its output.`);
-          } catch { paths.set(artifactId, "Full output file is unavailable; retained output is partial."); }
+            paths.set(artifactId, JSON.stringify(file.path));
+          } catch { paths.set(artifactId, ""); }
+          const path = paths.get(artifactId)!;
+          paths.set(artifactId, path ? resolveText("message/conversion/artifact-file-path", { path }, getText) : resolveText("message/conversion/artifact-file-unavailable", {}, getText));
         }
       }
     }
-    const messages = values.map((value) => toMessage(value, paths));
+    const messages = values.map((value) => toMessage(value, paths, getText));
     const repaired: LlmMessage[] = [];
     for (let index = 0; index < messages.length; index++) {
       const message = messages[index];
@@ -36,7 +40,7 @@ export async function convertMessages(values: readonly RuntimeJsonValue[], sessi
       index = next - 1;
       for (const block of message.content) {
         if (block.type === "tool-call" && !results.has(block.callId)) {
-          const missing: LlmMessage = { role: "tool", callId: block.callId, content: "No result was recorded for this tool call. Its outcome is unknown; do not assume it executed or succeeded." };
+          const missing: LlmMessage = { role: "tool", callId: block.callId, content: resolveText("message/conversion/tool-result-missing", {}, getText) };
           repaired.push(missing);
         }
       }
@@ -49,14 +53,14 @@ export function surfaceMessage(node: import("@actspace/session-journal").Session
   if (node.kind === "assistant") return { role: "assistant", content: node.content };
   return { role: "tool", callId: node.callId, content: node.content, isError: node.isError };
 }
-function toMessage(value: RuntimeJsonValue, paths: ReadonlyMap<string, string>): LlmMessage {
+function toMessage(value: RuntimeJsonValue, paths: ReadonlyMap<string, string>, getText?: import("@actspace/shared").ContextTextGetter): LlmMessage {
   if (value !== null && typeof value === "object" && !Array.isArray(value)) {
     const record = value as Readonly<Record<string, RuntimeJsonValue>>;
-    if (record.role === "user" || record.role === "assistant" || record.role === "tool") return { role: record.role, content: toLlmContent(record.content, paths), ...(record.role === "tool" && typeof record.callId === "string" ? { callId: record.callId } : {}) };
+    if (record.role === "user" || record.role === "assistant" || record.role === "tool") return { role: record.role, content: toLlmContent(record.content, paths, getText), ...(record.role === "tool" && typeof record.callId === "string" ? { callId: record.callId } : {}) };
   }
   return { role: "user", content: typeof value === "string" ? value : JSON.stringify(value) ?? "null" };
 }
-function toLlmContent(value: RuntimeJsonValue | undefined, paths: ReadonlyMap<string, string>): string | readonly LlmContentBlock[] {
+function toLlmContent(value: RuntimeJsonValue | undefined, paths: ReadonlyMap<string, string>, getText?: import("@actspace/shared").ContextTextGetter): string | readonly LlmContentBlock[] {
   if (typeof value === "string") return value;
   if (!Array.isArray(value)) return JSON.stringify(value ?? null) ?? "null";
   // 同一条消息里的文件引用合并成一段，出现在第一个 file-reference 块的位置。
@@ -73,7 +77,7 @@ function toLlmContent(value: RuntimeJsonValue | undefined, paths: ReadonlyMap<st
     if (block.type === "file-reference") {
       if (fileReferencesRendered || fileReferences.length === 0) return [];
       fileReferencesRendered = true;
-      return [{ type: "text", text: renderFileReferencesForModel(fileReferences) }];
+      return [{ type: "text", text: renderFileReferencesForModel(fileReferences, resolveText("message/conversion/file-reference-note", {}, getText)) }];
     }
     if (block.type === "response-excerpt") {
       const [excerpt] = readResponseExcerptBlocks([block]);
@@ -87,7 +91,7 @@ function toLlmContent(value: RuntimeJsonValue | undefined, paths: ReadonlyMap<st
           const label = typeof block.label === "string" ? block.label : "File";
           return [{ type: "text", text: `<attached_file name=${JSON.stringify(label)} media_type=${JSON.stringify(mediaType)}>\n${block.text}\n</attached_file>` }];
         }
-        return [{ type: "text", text: `${typeof block.label === "string" ? block.label : "File"} (${mediaType}, artifactId=${artifactId}). ${paths.get(artifactId) ?? "File reference only; this Host cannot resolve its read path."}` }];
+        return [{ type: "text", text: resolveText("message/conversion/artifact-reference", { label: typeof block.label === "string" ? block.label : "File", mediaType, artifactId, pathNote: paths.get(artifactId) ?? resolveText("message/conversion/artifact-reference-unavailable", {}, getText) }, getText) }];
       }
     }
     return [{ type: "text", text: JSON.stringify(block) }];

@@ -1,3 +1,4 @@
+import { ContextTextRegistry } from "@actspace/context-texts";
 import { mkdir, mkdtemp, realpath, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -202,7 +203,8 @@ describe("shell-tools lifecycle", () => {
       const root = await realpath(dir);
       const onProcesses = vi.fn();
       for (const grant of [undefined, { workspaceRoot: root, tmpRoot: join(root, "tmp"), onProcesses } satisfies ProcessHostGrant | undefined]) {
-        const ctx = new CordisContextClass(); const runtime = new ToolRuntime();
+        const ctx = new CordisContextClass();
+    ctx.provide("context.texts", new ContextTextRegistry()); const runtime = new ToolRuntime();
         ctx.provide("tools.runtime", runtime); ctx.provide("actspace.host.session", { dataRoot: join(root, "data") });
         if (grant) ctx.provide(PROCESS_HOST_PORT_ID, grant);
         await ctx.plugin({ apply: inner => apply(inner as never) });

@@ -24,6 +24,7 @@
 
 ## 依赖的服务
 
+- `context.texts`（必需）
 - `context.engine`（必需）
 - `context.assembly`（必需）
 - `actspace.host.agent`（必需）

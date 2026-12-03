@@ -52,7 +52,8 @@
   "devDependencies": {
     "@types/node": "catalog:",
     "typescript": "catalog:",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "@actspace/context-texts": "workspace:*"
   },
   "typesVersions": {
     "*": {

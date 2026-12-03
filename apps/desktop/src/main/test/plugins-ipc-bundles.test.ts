@@ -13,7 +13,7 @@ const { handlers, ipcMain } = vi.hoisted(() => {
   return { handlers, ipcMain };
 });
 vi.mock("electron", () => ({ ipcMain }));
-import { mapBundlesState, mapSetBundleResult } from "../plugins/plugin-bundles";
+import { contextCounts, mapBundlesState, mapSetBundleResult } from "../plugins/plugin-bundles";
 import { registerPluginsIpc } from "../plugins/plugins-ipc";
 
 afterEach(() => { handlers.clear(); vi.clearAllMocks(); });
@@ -201,5 +201,47 @@ describe("plugins.getBundles / plugins.setBundleEnabled", () => {
     try {
       expect(await handlers.get(contract.plugins.setBundleEnabled.channel)!(event, { bundle: "a", enabled: true })).toMatchObject({ application: "unavailable", failures: [{ message: "write lock lost" }] });
     } finally { dispose(); }
+  });
+});
+
+describe("context text counts", () => {
+  const CONTEXT_VIEW = {
+    groups: {
+      tools: [
+        { id: "tool/read_file/description", appendedBy: ["read-hints", "weather-tool"] },
+        { id: "tool/grep/description", appendedBy: ["read-hints"] },
+      ],
+      system: [{ id: "system/core/identity", replacedBy: "read-hints" }],
+      skills: [
+        { id: "skills/review", owner: { kind: "bundle", bundle: "review-kit" } },
+        { id: "skills/pdf", replacedBy: "review-kit" },
+      ],
+    },
+  };
+
+  it("counts text entries and Skills per bundle", () => {
+    const counts = contextCounts(CONTEXT_VIEW);
+    expect(counts.get("read-hints")).toEqual({ textEntries: 3, skills: 0 });
+    expect(counts.get("weather-tool")).toEqual({ textEntries: 1, skills: 0 });
+    expect(counts.get("review-kit")).toEqual({ textEntries: 0, skills: 2 });
+    expect(contextCounts(undefined).size).toBe(0);
+  });
+
+  it("puts the counts on the bundle row and omits them when zero", () => {
+    const state = mapBundlesState(PLUGINS_VIEW, RUNTIME_VIEW, NO_EDITS, input, CONTEXT_VIEW as never);
+    const weather = state.bundles.find((bundle) => bundle.name === "weather-tool")!;
+    expect(weather).toMatchObject({ textEntries: 1 });
+    expect(weather.skills).toBeUndefined();
+    expect(state.bundles.find((bundle) => bundle.name === "read-file-logging")!.textEntries).toBeUndefined();
+  });
+
+  it("shows a bundle that only carries context files, with no plugins, as running", () => {
+    const view = { groups: [...(PLUGINS_VIEW as { groups: object[] }).groups, { name: "review-kit", enabled: true, plugins: [] }, { name: "empty-bundle", enabled: true, plugins: [] }] } as never;
+    const state = mapBundlesState(view, RUNTIME_VIEW, NO_EDITS, input, CONTEXT_VIEW as never);
+    const kit = state.bundles.find((bundle) => bundle.name === "review-kit")!;
+    expect(kit).toMatchObject({ status: "running", skills: 2, plugins: [] });
+    expect(kit.textEntries).toBeUndefined();
+    // 没有任何上下文改动的空包仍然是「本次未加载」，不当成在运行。
+    expect(state.bundles.find((bundle) => bundle.name === "empty-bundle")!.status).not.toBe("running");
   });
 });

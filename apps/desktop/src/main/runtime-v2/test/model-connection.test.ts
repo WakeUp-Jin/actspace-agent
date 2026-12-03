@@ -10,3 +10,14 @@ it("评估默认模型沿用应用解析后的连接，并及时反映连接失�
   resolution = { ok: false, message: "没有可用连接" };
   expect(await port.resolveDefaultModel()).toBeUndefined();
 });
+
+it("从可用连接查原模型和推理别名，失效或未知模型交回评估默认值", async () => {
+  const current = { ok: true, model: { key: "current", definition: { api: "openai-responses", provider: "a", apiModel: "current", contextWindow: 10000 }, providerRuntime: { apiKey: "a", baseUrl: "https://a.invalid" } } } as const;
+  const original = { ok: true, model: { key: "original", definition: { api: "anthropic-messages", provider: "b", apiModel: "original", contextWindow: 10000, requestModelByReasoningEffort: { high: "original-thinking" } }, providerRuntime: { apiKey: "b", baseUrl: "https://b.invalid", authScheme: "bearer" } } } as const;
+  let valid = true;
+  const port = createDesktopModelConnectionPort({ resolveMainModel: key => key === "original" ? valid ? original : { ok: false, message: "disabled" } : current, listUsableModels: () => [{ key: "original" }] as never });
+  expect(await port.resolveModel?.("original")).toMatchObject({ provider: "b", apiKey: "b", authScheme: "bearer" });
+  expect(await port.resolveModel?.("original-thinking")).toMatchObject({ model: "original-thinking", provider: "b" });
+  expect(await port.resolveModel?.("unknown")).toBeUndefined();
+  valid = false; expect(await port.resolveModel?.("original")).toBeUndefined();
+});

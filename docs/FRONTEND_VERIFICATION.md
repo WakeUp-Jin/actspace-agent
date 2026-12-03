@@ -53,7 +53,7 @@ pnpm build
 | `context-pagination` | 长会话 + 620 个额外工具条目，初始历史失败、重试后同步；路径活跃满 100、睡眠 1284 条多页，每页 400ms 延迟，首次读睡眠失败一次 | Context 错误 / 重试、条件刷新、加载更多、全文分段、路径满额提示与分页重试。不证明真实 SQLite、Loop 或披露引擎 |
 | `approval-pending` | 会话停在高风险 `bash`（`rm -rf …`）审批 | 审批卡片、允许 / 拒绝、刷新后经 `approvals.listPending` 恢复。不覆盖真实工具执行 |
 | `approval-prefix` | `pnpm test` 待审批，含 command_prefix 建议 | 三按钮、会话授权文案、主题布局。不覆盖授权复用与持久化 |
-| `plugin-edit` | 三个会话各停在一次插件修改审批上：自写新插件 `date-diff`（下一步生效）、替换内置 shell 的 `quiet-bash`（空闲后生效）、新增 Host 插件的 `audit-log`（重启后生效） | 一行卡的修改名、做什么、行尾关键事实、「查看改动」展开（目的、事实行、改动、文件与 diff、"没有隔离"提示）、拒绝理由框、窄宽换行、浅深主题。批准 / 拒绝后只收成一行，不覆盖构建、生效和「立即重启」 |
+| `plugin-edit` | 五个会话各停在一次插件修改审批上：自写新插件 `date-diff`（下一步生效）、替换内置 shell 的 `quiet-bash`（空闲后生效）、新增 Host 插件的 `audit-log`（重启后生效）、只改一个文本条目的 `read-hints`、改三个文本条目并带 Skill 的 `tune-context`（空闲后生效） | 一行卡的修改名、做什么（含「追加文本 <条目 id>」「等 N 个」）、行尾关键事实、「查看改动」展开（目的、事实行、常驻、改动、文本条目的按行差异、文件与 diff、"没有隔离"提示）、拒绝理由框、窄宽换行、浅深主题。批准 / 拒绝后只收成一行，不覆盖构建、生效和「立即重启」 |
 | `hands` | 三台服务器：手 ubuntu-dev（14 个工具，其中一个名字过长）、完整 Agent devbox（两个模型）、离线的 GPU 服务器；一个会话停在 ubuntu-dev 上 `bash` 命令的审批 | 设置 › Agent 服务器：列表行、手 / Agent 标签、开关、工具清单折叠、连接码输入与解析、结果行、手动 / SSH 入口；运行位置菜单不列手；审批卡的服务器标签。mock 的 `addByCode` 把新服务器当手加入，`hosts.call` 只回应 `host.describe`。不覆盖真实连接码配对与远端工具执行 |
 | `remote-host` | 三台 Host（已连接 / 离线 / 已撤销），各有会话 | 侧栏 Host 分组与离线标记、运行位置菜单、Host 删除 / 重连后的列表；devbox 的右侧「子 Agent」「后台任务」面板（只读，无停止、轨迹和输出）。`hosts.call` / `preview` / `download` 未实现，远端读文件与下载产物只能由单测和真实 Host 覆盖 |
 | `sidebar` | 三个工作区、15 个会话按真实时间分布，2 置顶、2 已归档 | 侧栏视图选项（按工作区 / 单列表 / 按时间、手动排序、归档筛选）、拖拽排序、标题行搜索、取消归档、每组 5 条与「展开其余」。状态点由真实运行产生，单测覆盖 |
@@ -66,6 +66,7 @@ pnpm build
 | `subagent-trajectory` | 父会话含一次 `agent` 委派；`getSubagents` 返回五个子 Agent（已完成 Explore、运行中、后台运行中、失败、已停止） | 父轨迹只留 `agent` 一行、对话里单行派发卡片与 Fork 来信卡片（状态跟着派发卡片）、不出子智能体完成通知行、右侧子 Agent 列表（无外框、运行中悬停换停止；「压测 SQLite 写入」第二行每 3 秒换一句动态，打开后第 8–14 秒显示「来信：」和蓝点）与详情顶栏、「查看轨迹」、窄面板。`getSubAgentTranscript` 返回空，运行中的实时轨迹需真实运行 |
 | `compaction` | 四个会话：已提交压缩、压缩进行中、压缩后完成（打开约 8 秒后完成）、压缩失败 | 压缩分隔线三态：默认简洁分隔线；在 设置 › 外观 打开「精灵模式」后是像素精灵（推到墙角、完成收尾、失败瘫倒）、「在轨迹中查看」、轨迹概述。不覆盖手动 `/compact` 与真实压缩 |
 | `background-tasks` | 一个会话三轮：后台 `pnpm test`、后台 `agent`、完成通知唤醒（无用户消息）、仍在运行的 `pnpm dev` | Bash / 子 Agent 卡片的「后台」标签与状态、Bash 唤醒分隔行（子 Agent 完成唤醒没有分隔行）、右侧后台任务面板。不覆盖真实唤醒调度与 `task_*` 输出 |
+| `harness-evolution` | 直接打开左侧「Harness 自进化」页；数据来自 `mock/harness-evolution-fixture.ts` 的 V3 示例：五条待审核（上下文 / 工具插件 / 两者兼有）、一条评估中、历史里带改动种类。`&reminders=none\|one\|three` 选运行卡片的提醒条数，`&resident=normal\|negative\|hot` 选常驻用量（负数是净减少），`&theme=dark` 强制深色 | 待审核与历史里的改动种类标签、运行卡片的常驻文本行与提醒行、「回放」标签（回放了 / 未回放 / 有变差 / 换过模型）、「改了什么」里的上下文改动组和按行差异。回放结果和提醒来自真实 Host 与 `harness_inspect`，这里只是固定数据；设置页插件包的「改了 N 个文本条目」、上下文面板的「包名 · 追加」在 `empty` / `long-session` 的 mock 里看 |
 | `harness-stats` | 直接打开 设置 → Harness 统计；数据来自 `mock/harness-stats-fixture.ts`。`&theme=dark` 强制深色 | 值得关注、5 张指标卡与版本对比行、卡片网格（占用 vs 使用、上下文、压缩、披露、运行时、版本对比）、悬停卡、跳转高亮、底部明细排序。真实汇总 Worker 与日志同步由 main 单测和 Electron 覆盖 |
 | `usage-stats` | 直接打开 设置 → 使用统计；数据来自 `mock/usage-stats-fixture.ts`（demo v4 的 30 天口径，范围按比例缩放）。`&theme=dark` 强制深色 | 工具条筛选、5 张指标卡与跳转、Token / 耗时环形图、用量趋势、活跃度热力图、四个排行卡、底部 6 个明细 tab、请求明细悬停卡与分页。不覆盖真实统计库重建与时区分桶（main 单测覆盖） |
 

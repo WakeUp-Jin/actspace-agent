@@ -2,9 +2,18 @@
 import type { MessageBlock } from "@actspace/shared";
 import type { PluginEditReview, PluginEditReviewFile } from "@actspace/shared/runtime-v2";
 import { TIMING_TEXT } from "../extensions/plugin-bundles-model";
+import { contextHeadline } from "../context-changes/context-change-model";
 
-/** 固定的提示：这些代码没有隔离，审批卡上始终显示，不随内容变化。 */
+/** 固定的提示：这些代码没有隔离，只在这次修改带了插件代码时显示（见 `hasPluginCode`）。 */
 export const PLUGIN_EDIT_FIXED_WARNING = "这些代码会在应用进程里运行，没有隔离。";
+
+/**
+ * 这次修改有没有插件代码：`harness.yml`、包里的上下文文件（`bundles/<包>/context/**`）和包的描述文件
+ * （`package.json`、`patch.yml`）都不算，其余的文件才会在应用进程里运行。纯文本包因此没有「没有隔离」那一行。
+ */
+export function hasPluginCode(files: readonly Pick<PluginEditReviewFile, "path">[]): boolean {
+  return files.some(({ path }) => path !== "harness.yml" && !/^bundles\/[^/]+\/(?:context\/|package\.json$|patch\.yml$)/.test(path));
+}
 
 export const FILE_STATUS_TEXT: Record<PluginEditReviewFile["status"], string> = { added: "新增", modified: "修改", deleted: "删除" };
 
@@ -40,6 +49,9 @@ export function headlineText(review: Pick<PluginEditReview, "summary" | "changes
     tools.changed.length > 0 ? `修改工具 ${tools.changed.join("、")}` : "",
     tools.removed.length > 0 ? `去掉工具 ${tools.removed.join("、")}` : "",
   ].filter(Boolean) : [];
+  // 上下文改动：只有一个文本条目时写 id，多个写「等 N 个」；窄窗时这一段和其他「做什么」一起先被截断。
+  const context = review.changes?.context ?? [];
+  if (context.length > 0) parts.push(contextHeadline(context));
   if (parts.length > 0) return parts.join("，");
   const first = review.summary[0]?.split("：")[0]?.trim();
   return first || "插件修改";

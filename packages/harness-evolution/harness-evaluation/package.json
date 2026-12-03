@@ -41,7 +41,10 @@
     "@actspace/cordis-adapter": "workspace:*",
     "@actspace/harness-control": "workspace:*",
     "@actspace/harness-repo": "workspace:*",
-    "@actspace/shared": "workspace:*"
+    "@actspace/shared": "workspace:*",
+    "@actspace/context-texts": "workspace:*",
+    "@actspace/llm-service": "workspace:*",
+    "@actspace/session-journal": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "catalog:",

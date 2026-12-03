@@ -1,11 +1,14 @@
+import { CONTEXT_TEXTS_SERVICE_ID, type ContextTextsService } from "@actspace/shared";
+import { requireService as requireTextsService, serviceKey as textsServiceKey } from "@actspace/cordis-adapter";
+import { TEXTS } from "./texts.js";
 import { AgentApplication } from "@actspace/agent-service";
-import { ACTSPACE_SERVICE_IDS, getService, provideService, serviceView, type CordisContext } from "@actspace/cordis-adapter";
+import { ACTSPACE_SERVICE_IDS, getService, provideService, serviceView, requireService, serviceKey, type CordisContext } from "@actspace/cordis-adapter";
 import { HARNESS_EVALUATION_SERVICE } from "@actspace/harness-evaluation/types";
 import type { PluginEdits } from "@actspace/plugin-manager";
 import { SESSION_TRANSCRIPT_SERVICE } from "@actspace/session-transcript";
 import { STATS_READ_MODEL_SERVICE } from "@actspace/stats-read-model/types";
 import { HarnessEvolution } from "./service.js";
-import { historySource, InputSourceRegistry, metricsSource, sessionsSource, HARNESS_INPUT_SOURCES_SERVICE } from "./sources.js";
+import { contextSource, historySource, InputSourceRegistry, metricsSource, sessionsSource, HARNESS_INPUT_SOURCES_SERVICE } from "./sources.js";
 import { HARNESS_EVOLUTION_SERVICE } from "./types.js";
 
 /** 数据目录：和 Agent factory 一样，只读取现有 Session Host 端口的数据目录。 */
@@ -16,7 +19,7 @@ export const HARNESS_ENGINEER_AGENT_RUNTIME_VIEW = serviceView<{ pluginEdits(): 
 /** Host 的诊断出口：后台出错（修改流程、一次运行）记在这里，没人在等它们的结果。 */
 export const HARNESS_ENGINEER_DIAGNOSTIC_VIEW = serviceView<{ readonly onHarnessDiagnostic?: (error: unknown) => void }>(ACTSPACE_SERVICE_IDS.hostAgent);
 
-export const inject = Object.freeze(["actspace.host.session", "session.runtime", "agent.runtime"]);
+export const inject = Object.freeze(["context.texts", "actspace.host.session", "session.runtime", "agent.runtime"]);
 
 export function apply(ctx: CordisContext): void | Promise<void> {
   const host = getService(ctx, HARNESS_ENGINEER_HOST_VIEW);
@@ -29,13 +32,21 @@ export function apply(ctx: CordisContext): void | Promise<void> {
   const edits = () => runtime.pluginEdits();
   registry.register(sessionsSource({ transcripts, listSessions: () => application.listSessions() }));
   registry.register(metricsSource({ stats: () => getService(ctx, STATS_READ_MODEL_SERVICE) }));
+  const texts = () => requireService(ctx, serviceKey<import("@actspace/shared").ContextTextsService>("context.texts"), "harness-engineer");
+  registry.register(contextSource({ texts }));
   registry.register(historySource({ edits: () => edits().catch(() => undefined) }));
+  const contextTexts = requireTextsService(ctx, textsServiceKey<ContextTextsService>(CONTEXT_TEXTS_SERVICE_ID), "harness-engineer");
+  if (!ctx.effect) throw new Error("Context text registration requires effect.");
+  for (const entry of TEXTS) ctx.effect(() => contextTexts.register(entry));
+  const getText: import("@actspace/shared").ContextTextGetter = (id, variables) => contextTexts.get(id, variables);
   const service = new HarnessEvolution({
+    getText,
     dataRoot: host.dataRoot,
     application: () => application,
     edits,
     evaluation: () => getService(ctx, HARNESS_EVALUATION_SERVICE),
     sources: () => registry.list(),
+    contextSnapshot: () => texts().snapshot(),
     onError: (error) => { getService(ctx, HARNESS_ENGINEER_DIAGNOSTIC_VIEW)?.onHarnessDiagnostic?.(error); },
   });
   provideService(ctx, HARNESS_EVOLUTION_SERVICE, service);

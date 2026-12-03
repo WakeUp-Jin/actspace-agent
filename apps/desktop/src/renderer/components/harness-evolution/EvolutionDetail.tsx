@@ -1,20 +1,25 @@
 import { useEffect, useRef, useState } from "react";
-import type { EvolutionEditDetail } from "@actspace/shared";
+import type { ContextResidentUsage, EvolutionEditDetail } from "@actspace/shared";
 import type { PluginEditReview } from "@actspace/shared/runtime-v2";
 import { Button } from "../ui/Button";
 import { SegmentedControl } from "../settings/SettingsPrimitives";
 import { UnifiedDiffLines } from "../messages/FileDiffBlock";
 import { harnessEvolutionApi } from "../../api/harness-evolution";
-import { barPercent, EFFECTIVE_TEXT, evaluationView, friendlyError, taskTone } from "./evolution-model";
+import { ContextChangeEntries } from "../context-changes/ContextChangeEntries";
+import { filesBesidesContext, residentAfterText, residentDeltaText } from "../context-changes/context-change-model";
+import { barPercent, EFFECTIVE_TEXT, evaluationView, friendlyError, REPLAY_FOOTNOTE, replayOf, replayView, taskTone, type ReplaySessionView, type ReplayVerdictTone } from "./evolution-model";
 import { DisclosureButton, LinkButton } from "./evolution-ui";
 import { cn } from "../ui/cn";
 
-type DetailTab = "basis" | "evaluation" | "changes";
+type DetailTab = "basis" | "evaluation" | "replay" | "changes";
 const TABS = [
   { value: "basis", label: "依据" },
   { value: "evaluation", label: "评估" },
+  { value: "replay", label: "回放" },
   { value: "changes", label: "改了什么" },
 ] as const satisfies readonly { value: DetailTab; label: string }[];
+/** 「回放」标签只在这条修改有回放结果（跑了、跳过或出错）时出现。 */
+const tabsFor = (hasReplay: boolean) => TABS.filter((tab) => hasReplay || tab.value !== "replay");
 
 type DetailState =
   | { readonly phase: "loading" }
@@ -25,12 +30,15 @@ type DetailState =
 export function EvolutionDetail({
   editId,
   refreshKey,
+  resident,
   onOpenSession,
   onLoaded,
 }: {
   editId: string;
   /** 变了就重新取一次（Host 推来这条修改变了的通知）。 */
   refreshKey: number;
+  /** 现在的常驻用量，「改了什么」里算「批准后」。 */
+  resident?: ContextResidentUsage;
   onOpenSession?: (sessionId: string) => void;
   onLoaded?: (detail: EvolutionEditDetail) => void;
 }) {
@@ -65,18 +73,22 @@ export function EvolutionDetail({
   }
   const review = state.detail?.review;
   const idPrefix = `evolution-${editId}`;
+  const tabs = tabsFor(review !== undefined && replayOf(review) !== undefined);
+  const shownTab = tabs.some((item) => item.value === tab) ? tab : "basis";
   return (
     <div className="mt-3.5">
-      <SegmentedControl<DetailTab> semantics="tabs" size="sm" value={tab} options={TABS} onChange={setTab} ariaLabel="修改详情" idPrefix={idPrefix} />
-      <div role="tabpanel" aria-labelledby={`${idPrefix}-tab-${tab}`} className="pt-3.5 text-act-sm leading-normal">
+      <SegmentedControl<DetailTab> semantics="tabs" size="sm" value={shownTab} options={tabs} onChange={setTab} ariaLabel="修改详情" idPrefix={idPrefix} />
+      <div role="tabpanel" aria-labelledby={`${idPrefix}-tab-${shownTab}`} className="pt-3.5 text-act-sm leading-normal">
         {!review ? (
           <p className="text-text-muted">还没有审阅内容。评估完成后，这里会有依据、评估结果和改动。</p>
-        ) : tab === "basis" ? (
+        ) : shownTab === "basis" ? (
           <BasisPane review={review} onOpenSession={onOpenSession} />
-        ) : tab === "evaluation" ? (
+        ) : shownTab === "evaluation" ? (
           <EvaluationPane review={review} />
+        ) : shownTab === "replay" ? (
+          <ReplayPane review={review} onOpenSession={onOpenSession} />
         ) : (
-          <ChangesPane review={review} />
+          <ChangesPane review={review} resident={resident} editId={editId} />
         )}
       </div>
     </div>
@@ -178,13 +190,68 @@ function diffCounts(diff: string): { added: number; removed: number } {
   return { added, removed };
 }
 
-function ChangesPane({ review }: { review: PluginEditReview }) {
+const VERDICT_CLASS: Record<ReplayVerdictTone, string> = { ok: "text-success", plain: "text-text-muted", danger: "text-danger" };
+
+/** 「回放」标签：用候选版本重放几个旧会话的第一条消息，匿名对比后的结论（V3-03）。只作参考，不影响批准。 */
+function ReplayPane({ review, onOpenSession }: { review: PluginEditReview; onOpenSession?: (sessionId: string) => void }) {
+  const view = replayView(replayOf(review));
+  if (view.kind === "none") return <p className="text-text-muted">这条修改没有回放。</p>;
+  if (view.kind === "not-replayed") return <p className={cn("m-0", view.tone === "danger" ? "text-danger" : "text-text-muted")}>{view.message}</p>;
+  return (
+    <div>
+      <div className="text-text-main">会话回放<span className="text-act-xs text-text-faint"> · {view.summary}</span></div>
+      <div className="mt-2 flex flex-col gap-3">
+        {view.sessions.map((session) => <ReplaySession key={session.key} session={session} onOpenSession={onOpenSession} />)}
+      </div>
+      <p className="mb-0 mt-3 text-act-xs text-text-faint">{REPLAY_FOOTNOTE}</p>
+    </div>
+  );
+}
+
+function ReplaySession({ session, onOpenSession }: { session: ReplaySessionView; onOpenSession?: (sessionId: string) => void }) {
+  return (
+    <div className="flex flex-col gap-1" data-testid="replay-session">
+      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+        <span className={cn("font-medium", VERDICT_CLASS[session.verdict.tone])}>{session.verdict.text}</span>
+        {onOpenSession ? <LinkButton size="sm" onClick={() => onOpenSession(session.sessionId)}>{session.title}</LinkButton> : <span className="text-text-main">{session.title}</span>}
+        {session.model ? <span className="text-act-xs text-text-faint">用 {session.model}</span> : null}
+      </div>
+      <p className="m-0 text-text-muted">{session.reason}</p>
+      {session.workspaceNote ? <p className="m-0 text-act-xs text-text-faint">{session.workspaceNote}</p> : null}
+      {session.tracePaths ? (
+        <div className="flex flex-wrap gap-x-3 gap-y-0.5">
+          <CopyPathButton label="复制现在的轨迹路径" path={session.tracePaths.current} />
+          <CopyPathButton label="复制改了以后的轨迹路径" path={session.tracePaths.candidate} />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** 轨迹文件在 Harbor 的目录里，不在任何工作区，应用里没有打开它的入口，先给路径。 */
+function CopyPathButton({ label, path }: { label: string; path: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <LinkButton
+      title={path}
+      onClick={() => {
+        void Promise.resolve(navigator.clipboard?.writeText(path)).then(() => setCopied(true), () => setCopied(false));
+      }}
+    >
+      {copied ? "已复制" : label}
+    </LinkButton>
+  );
+}
+
+function ChangesPane({ review, resident, editId }: { review: PluginEditReview; resident?: ContextResidentUsage; editId: string }) {
   const [openFiles, setOpenFiles] = useState<ReadonlySet<string>>(new Set());
   const toggle = (path: string) => setOpenFiles((current) => {
     const next = new Set(current);
     if (!next.delete(path)) next.add(path);
     return next;
   });
+  const contextChanges = review.changes?.context ?? [];
+  const files = filesBesidesContext(review.files, contextChanges);
   return (
     <div>
       <div className="grid grid-cols-[56px_1fr] gap-x-3 gap-y-1 text-text-muted">
@@ -193,8 +260,17 @@ function ChangesPane({ review }: { review: PluginEditReview }) {
         <span className="text-text-faint">生效</span>
         <span>{EFFECTIVE_TEXT[review.effective]}</span>
       </div>
+      {contextChanges.length > 0 ? (
+        <div className="mt-3" data-testid="context-changes">
+          <div className="mb-1 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-text-muted">
+            <span>上下文改动<span className="text-text-faint"> · {contextChanges.length} 个文本条目</span></span>
+            <span className="text-act-xs tabular-nums text-text-faint">{[residentDeltaText(contextChanges), residentAfterText(contextChanges, resident)].filter(Boolean).join(" · ")}</span>
+          </div>
+          <ContextChangeEntries changes={contextChanges} keyPrefix={`evolution-${editId}`} />
+        </div>
+      ) : null}
       <div className="mt-2.5 flex flex-col">
-        {review.files.map((file) => {
+        {files.map((file) => {
           const open = openFiles.has(file.path);
           const { added, removed } = diffCounts(file.diff);
           return (

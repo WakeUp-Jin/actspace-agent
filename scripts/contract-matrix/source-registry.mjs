@@ -23,6 +23,8 @@ export const SERVICE_SOURCE = Object.freeze({
 });
 
 export const MANIFEST_PATHS = Object.freeze([
+  "packages/context/context-texts/src/manifest.ts",
+  "packages/context/context-files/src/manifest.ts",
   "packages/approval/auto-review/src/manifest.ts",
   "packages/english-learning/english-learning/src/manifest.ts",
   "packages/side-chat/side-chat/src/manifest.ts",
@@ -97,6 +99,8 @@ export const COMPOSITION_SOURCES = Object.freeze([
 ]);
 
 export const PACKAGE_PATHS = Object.freeze([
+  "packages/context/context-texts/package.json",
+  "packages/context/context-files/package.json",
   "packages/approval/auto-review/package.json",
   "packages/session/session-projection-cache/package.json",
   "packages/session/session-storage/package.json",

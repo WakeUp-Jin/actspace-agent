@@ -32,6 +32,7 @@
 - `llm.service`（必需）
 - `tools.runtime`（必需）
 - `prompt.runtime`（必需）
+- `context.texts`（必需）
 - `context.engine`（必需）
 - `context.assembly`（必需）
 

@@ -1,3 +1,4 @@
+import { resolveText } from "./texts.js";
 import { randomUUID } from "node:crypto";
 import { coreEvent, type CoreEventDataMap, type RuntimeAgentMode, type RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import type { RuntimeHostDescriptor } from "@actspace/shared/runtime-v2";
@@ -88,6 +89,7 @@ export interface LoopInputSource {
 /** Loop 用到的 `session.checkpoint`：只要 flush。 */
 export const LOOP_CHECKPOINT_VIEW = serviceView<{ flush(input: { readonly sessionId: string; readonly throughSeq: number; readonly reason: string }): Promise<void> }>(ACTSPACE_SERVICE_IDS.sessionCheckpoint);
 export type AgentLoopOptions = {
+  readonly getText?: import("@actspace/shared").ContextTextGetter;
   readonly descriptor: AgentDescriptor;
   readonly scope: AgentScope;
   readonly session: SessionHandle;
@@ -370,7 +372,7 @@ export class AgentLoop {
       resolveArtifact: this.options.toolEnvironment(this.options.session).resolveArtifact,
     };
     const engine = this.options.createContextEngine?.(configuration) ?? new ContextEngine(configuration);
-    if (runtime.budgetSummary) await engine.insert("actspace.context-conversation", `execution-budget:${candidate.stepId}`, budgetSummaryNotice(this.options.descriptor.kind), "request", candidate.turnId);
+    if (runtime.budgetSummary) await engine.insert("actspace.context-conversation", `execution-budget:${candidate.stepId}`, budgetSummaryNotice(this.options.descriptor.kind, this.options.getText), "request", candidate.turnId);
     const replayThrough = this.options.session.durableSeq ?? this.options.session.lastSeq;
     const context = engine.getInstance(request) === undefined ? await engine.getContext(request) : await engine.reconcile(request, replayThrough);
     return { context, engine, input: await engine.toLlmInput(context) };
@@ -482,10 +484,10 @@ export class AgentLoop {
 
   private async runTools(calls: readonly CollectedToolCall[], ids: { agentRunId: string; turnId: string; stepId: string; requestId: string }, signal: AbortSignal, visibleToolNames: ReadonlySet<string>, mainModel?: string, modelOutputBatchChars?: number): Promise<readonly ToolExecutionResult[]> {
     const unavailable = calls.find((call) => !visibleToolNames.has(call.name));
-    if (unavailable !== undefined) return this.settleUnexecuted(calls, `Tool batch rejected: ${unavailable.name} is not visible in this Agent scope. No tools in this batch were executed.`, ids, true);
+    if (unavailable !== undefined) return this.settleUnexecuted(calls, resolveText("message/tool-batch/not-visible", { toolName: unavailable.name }, this.options.getText), ids, true);
     // A plugin changed in place can unload a tool after this step's tool list was sent.
     const unloaded = calls.find((call) => !this.toolStillLoaded(call.name));
-    if (unloaded !== undefined) return this.settleUnexecuted(calls, unloadedSummary(unloaded.name), ids, true);
+    if (unloaded !== undefined) return this.settleUnexecuted(calls, unloadedSummary(unloaded.name, this.options.getText), ids, true);
     const resolvedCalls = calls.map((call) => ({ call, definition: this.options.tools.registry.capture(call.name).definition }));
     for (const { call, definition } of resolvedCalls) {
       const args = parseArgs(call.arguments);
@@ -517,7 +519,7 @@ export class AgentLoop {
       // The batch captures every tool before running any: TOOL_NOT_FOUND here means nothing ran.
       if (!isToolRuntimeError(error) || error.failure.code !== "TOOL_NOT_FOUND") throw error;
       const gone = calls.find((call) => !this.toolStillLoaded(call.name)) ?? calls[0]!;
-      return this.settleUnexecuted(calls, unloadedSummary(gone.name), ids, false);
+      return this.settleUnexecuted(calls, unloadedSummary(gone.name, this.options.getText), ids, false);
     }
   }
 
@@ -549,8 +551,8 @@ export class AgentLoop {
   }
 }
 
-function unloadedSummary(name: string): string {
-  return `Tool batch rejected: ${name} was unloaded after this step's tool list was sent (its plugin was changed or removed while the step ran). No tools in this batch were executed. Use the tools listed in the next request.`;
+function unloadedSummary(name: string, getText?: import("@actspace/shared").ContextTextGetter): string {
+  return resolveText("message/tool-batch/unloaded", { toolName: name }, getText);
 }
 
 type CollectedToolCall = { readonly callId: string; readonly name: string; readonly arguments: string };
@@ -657,6 +659,6 @@ function currentPermissionMode(events: readonly import("@actspace/session-journa
 }
 
 /** 最后一步的收尾提示：subagent 写给父 Agent，main 写给用户。 */
-function budgetSummaryNotice(kind: "main" | "subagent"): string {
-  return `Execution budget reached. No more tools are available. Summarize verified findings, unresolved questions and blockers for ${kind === "subagent" ? "the parent" : "the user"} now. Do not claim unperformed work is complete.`;
+function budgetSummaryNotice(kind: "main" | "subagent", getText?: import("@actspace/shared").ContextTextGetter): string {
+  return resolveText("message/supplement/execution-budget", { recipient: kind === "subagent" ? "the parent" : "the user" }, getText);
 }

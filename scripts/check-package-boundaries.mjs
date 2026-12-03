@@ -143,9 +143,10 @@ async function scanSource(dir, name, { desktopIpcContractNames } = {}) {
   }
 }
 
+// pnpm recursive builds also order workspace devDependencies; those edges must be acyclic.
 function findCycles() {
   const graph = new Map();
-  for (const [name, { manifest }] of manifests) graph.set(name, dependencyNames(manifest).filter((dependency) => manifests.has(dependency)));
+  for (const [name, { manifest }] of manifests) graph.set(name, [...new Set([...dependencyNames(manifest), ...Object.keys(manifest.devDependencies ?? {})])].filter((dependency) => manifests.has(dependency)));
   const active = new Set();
   const visited = new Set();
   const stack = [];

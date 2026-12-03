@@ -16,7 +16,7 @@ describe("plugin catalog", () => {
     const hostRows = PLUGIN_CATALOG.filter(entry => entry.loaders.includes("host"));
     expect(TRUSTED_LOADER_ENTRIES.map(entry => entry.id)).toEqual([
       "actspace-runtime", "session-journal", "session-persistence", "session-jsonl", "session-projection", "session-runtime", "session-checkpoint-policy",
-      "llm-service", "todo-projection", "core-agent", "agent-runtime", "hand-service", "headless-runner", "agent-host", "desktop-app", "english-learning", "side-chat", "session-transcript",
+      "llm-service", "todo-projection", "core-agent", "context-texts", "agent-runtime", "hand-service", "headless-runner", "agent-host", "desktop-app", "english-learning", "side-chat", "session-transcript",
       "stats-read-model", "harness-evaluation", "harness-engineer", "harness-engineer-prompt",
     ]);
     expect(TRUSTED_LOADER_ENTRIES).toEqual(hostRows.map(entry => ({ id: entry.id, name: entry.module, inject: [...(behavior(entry.id).injects ?? [])] })));
@@ -26,18 +26,18 @@ describe("plugin catalog", () => {
 
   it("derives the default Harness rows from the manifests", () => {
     expect(DEFAULT_HARNESS_ENTRIES.map(row => row[0])).toEqual([
-      "llm-service", "auto-review", "tools-approval", "sandbox", "sandbox-nono", "sandbox-seatbelt", "tools-runtime", "context-engine", "prompt-runtime",
+      "llm-service", "auto-review", "tools-approval", "sandbox", "sandbox-nono", "sandbox-seatbelt", "tools-runtime", "context-files", "context-engine", "prompt-runtime",
       "context-assembly", "context-system", "context-rules", "context-skills", "context-runtime", "context-conversation", "context-tools", "context-background-tasks",
       "context-disclosure", "compaction-runtime", "filesystem-read", "filesystem-search", "filesystem-write", "web-tools", "deep-search", "remote-hand", "image-generation", "shell-tools",
       "image-inspection", "document", "todo-tools", "browser-tools", "background-tasks", "subagent-tools", "subagent-codex", "subagent-claude-code", "stats-query", "plugin-manager", "agent-factory",
     ]);
     const rows = new Map(DEFAULT_HARNESS_ENTRIES.map(row => [row[0], row]));
     expect(rows.get("llm-service")).toEqual(["llm-service", ["llm.service", "llm.routes"], ["actspace.host.llm"]]);
-    expect(rows.get("shell-tools")).toEqual(["shell-tools", ["tools.shell-tools"], ["tools.runtime", "actspace.host.background-tasks", "actspace.host.session"], [{ id: "sandbox", fallback: "bash runs outside the sandbox after approval" }, { id: "actspace.host.process", fallback: "bash registers but reports the capability as unavailable" }]]);
-    expect(rows.get("filesystem-read")).toEqual(["filesystem-read", ["tools.filesystem-read"], ["tools.runtime"], [{ id: "actspace.host.filesystem", fallback: "file tools register but report the capability as unavailable" }]]);
-    expect(rows.get("deep-search")).toEqual(["deep-search", ["tools.deep-search"], ["tools.runtime"], [{ id: "actspace.host.tools.deep-search", fallback: "deep_search is not registered" }]]);
+    expect(rows.get("shell-tools")).toEqual(["shell-tools", ["tools.shell-tools"], ["context.texts", "tools.runtime", "actspace.host.background-tasks", "actspace.host.session"], [{ id: "sandbox", fallback: "bash runs outside the sandbox after approval" }, { id: "actspace.host.process", fallback: "bash registers but reports the capability as unavailable" }]]);
+    expect(rows.get("filesystem-read")).toEqual(["filesystem-read", ["tools.filesystem-read"], ["context.texts", "tools.runtime"], [{ id: "actspace.host.filesystem", fallback: "file tools register but report the capability as unavailable" }]]);
+    expect(rows.get("deep-search")).toEqual(["deep-search", ["tools.deep-search"], ["context.texts", "tools.runtime"], [{ id: "actspace.host.tools.deep-search", fallback: "deep_search is not registered" }]]);
     expect(rows.get("remote-hand")).toEqual(["remote-hand", ["tools.remote-hand"], ["tools.runtime"], [{ id: "actspace.host.tools.remote-hand", fallback: "no remote tools are registered" }]]);
-    expect(rows.get("document")).toEqual(["document", ["tools.document"], ["tools.runtime"], [{ id: "actspace.host.tools.document", fallback: "read_document is not registered" }]]);
+    expect(rows.get("document")).toEqual(["document", ["tools.document"], ["context.texts", "tools.runtime"], [{ id: "actspace.host.tools.document", fallback: "read_document is not registered" }]]);
     expect(rows.get("stats-query")).toEqual(["stats-query", [], ["tools.runtime", "stats.read-model"]]);
     expect(rows.get("todo-tools")).toEqual(["todo-tools", ["tools.todo"], ["tools.runtime", "session.runtime"]]);
     expect(rows.get("context-assembly")).toEqual(["context-assembly", ["context.assembly"], []]);
@@ -56,7 +56,7 @@ describe("plugin catalog", () => {
   });
 
   it("carries Harness behavior config in the manifest (context-assembly, browser-tools and the external subagents have one)", () => {
-    const configs: Record<string, unknown> = { "context-assembly": { required: ["system", "conversation"] }, "browser-tools": { disposeHost: false }, "subagent-codex": { approvalPolicy: "never", sandbox: "workspace-write" }, "subagent-claude-code": { permissionMode: "dontAsk" } };
+    const configs: Record<string, unknown> = { "context-files": { bundles: [] }, "context-assembly": { required: ["system", "conversation"] }, "browser-tools": { disposeHost: false }, "subagent-codex": { approvalPolicy: "never", sandbox: "workspace-write" }, "subagent-claude-code": { permissionMode: "dontAsk" } };
     for (const entry of PLUGIN_CATALOG.filter(item => item.loaders.includes("harness"))) {
       expect(behavior(entry.id).config, entry.id).toEqual(configs[entry.id] ?? {});
     }

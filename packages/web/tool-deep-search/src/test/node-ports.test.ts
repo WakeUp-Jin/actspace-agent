@@ -215,3 +215,14 @@ describe("createNodeDeepSearchPorts", () => {
     expect(result).toMatchObject({ status: "completed", summary: "0 searches · 0 sources" });
   });
 });
+
+it("sends the context policy override in the upstream request", async () => {
+  const { ContextTextRegistry } = await import("@actspace/context-texts");
+  const { TEXTS } = await import("../texts.js");
+  const texts = new ContextTextRegistry(); TEXTS.forEach(entry => { texts.register(entry); });
+  const id = TEXTS[0].id;
+  texts.registerBundles([{ name: "fixture", order: 0, files: [{ entryId: id, path: `context/${id}.md`, mode: "replace", text: "Search override" }] }]);
+  const fetchImpl = vi.fn(async () => sse(contentChunk("answer") + finishChunk() + "data: [DONE]\n\n"));
+  await ports(fetchImpl as never, { getText: (id, vars) => texts.get(id, vars) })({ question: "test" }, context().context);
+  expect(JSON.parse(String(fetchImpl.mock.calls[0]?.[1]?.body)).messages[0].content).toBe("Search override");
+});

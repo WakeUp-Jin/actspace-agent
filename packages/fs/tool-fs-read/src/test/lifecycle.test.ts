@@ -1,3 +1,4 @@
+import { ContextTextRegistry } from "@actspace/context-texts";
 import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -18,6 +19,7 @@ describe("filesystem-read lifecycle", () => {
   });
   it("rejects a tree without tools.runtime before registering", async () => {
     const ctx = new CordisContextClass();
+    ctx.provide("context.texts", new ContextTextRegistry());
     await expect(ctx.plugin({ apply: inner => apply(inner as never) })).rejects.toThrow(/requires tools.runtime/);
   });
   it("registers unavailable handlers without the filesystem grant and real ones with it", async () => {
@@ -26,7 +28,8 @@ describe("filesystem-read lifecycle", () => {
       const root = await realpath(dir);
       await writeFile(join(root, "hello.txt"), "hello\n");
       for (const grant of [undefined, { workspaceRoot: root } satisfies FilesystemHostGrant | undefined]) {
-        const ctx = new CordisContextClass(); const runtime = new ToolRuntime();
+        const ctx = new CordisContextClass();
+    ctx.provide("context.texts", new ContextTextRegistry()); const runtime = new ToolRuntime();
         ctx.provide("tools.runtime", runtime);
         if (grant) ctx.provide(FILESYSTEM_HOST_PORT_ID, grant);
         await ctx.plugin({ apply: inner => apply(inner as never) });

@@ -1,3 +1,6 @@
+import { requireService, serviceKey } from "@actspace/cordis-adapter";
+import type { ContextTextsService } from "@actspace/shared";
+import { SIDE_CHAT_PROMPT } from "./prompt.js";
 import { ACTSPACE_SERVICE_IDS, containNotification, getService, serviceView, type CordisContext } from "@actspace/cordis-adapter";
 import { PROMPT_HOST_PORT } from "@actspace/prompt";
 import type { SessionHeaderV1 } from "@actspace/session-journal";
@@ -7,7 +10,7 @@ type SessionRuntime = { getOpen(sessionId: string): { readonly header: SessionHe
 /** 这个包用到的 `session.runtime`：只看打开着的会话的 header。 */
 export const SIDE_CHAT_SESSIONS_VIEW = serviceView<SessionRuntime>(ACTSPACE_SERVICE_IDS.sessionRuntime);
 
-export const inject = Object.freeze(["session.runtime"]);
+export const inject = Object.freeze(["context.texts", "session.runtime"]);
 
 /** Gives every live side chat its boundary prompt; nothing is written to the Journal. */
 export class SideChatService {
@@ -30,7 +33,7 @@ export class SideChatService {
     if (!extensions) throw new Error("Side chat prompt requires actspace.host.prompt extensions.");
     this.registrations.set(sessionId, extensions.registerMainSession(sessionId, {
       id: PROMPT_ID, owner: PLUGIN_ID, order: 100, criticality: "optional", fields: ["system"],
-      get: (_context, write) => { write({ system: { sections: [{ id: PROMPT_ID, owner: PLUGIN_ID, order: 4900, content: SIDE_CHAT_SECTION }], modelFacts: [] } }); },
+      get: (_context, write) => { write({ system: { sections: [{ id: PROMPT_ID, owner: PLUGIN_ID, order: 4900, content: SIDE_CHAT_SECTION, entry: { id: `system/${PROMPT_ID}` } }], modelFacts: [] } }); },
     }));
   }
 
@@ -47,6 +50,9 @@ export class SideChatService {
 }
 
 export function apply(ctx: CordisContext): void {
+  const texts = requireService(ctx, serviceKey<ContextTextsService>("context.texts"), "Session prompt");
+  const removeText = texts.register({ id: `system/${PROMPT_ID}`, text: SIDE_CHAT_PROMPT, variables: [], resident: false, owner: { kind: "builtin", pluginId: PLUGIN_ID } });
+  ctx.effect?.(() => removeText, "session-prompt.text");
   const service = new SideChatService(ctx);
   ctx.provide?.("side-chat", service);
   ctx.effect?.(() => () => service.dispose(), "side-chat");

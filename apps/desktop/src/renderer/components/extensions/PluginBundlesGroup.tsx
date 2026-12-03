@@ -15,7 +15,7 @@ import { Toggle } from "../settings/SettingsPrimitives";
 import { Button } from "../ui/Button";
 import { PlainButton } from "../ui/PlainButton";
 import { RestartAppButton } from "./RestartAppButton";
-import { BUNDLE_STATUS_TEXT, TIMING_TEXT, fallbackBanner, firstLine, idleWaitText, outcomeOf, outcomeText, shouldShowFallback, type BundleSwitchOutcome } from "./plugin-bundles-model";
+import { BUNDLE_STATUS_TEXT, TIMING_TEXT, bundleContextNotes, fallbackBanner, firstLine, idleWaitText, outcomeOf, outcomeText, shouldShowFallback, type BundleSwitchOutcome } from "./plugin-bundles-model";
 
 export type PluginBundlesResource = {
   /** 读到之前是 null。 */
@@ -139,6 +139,7 @@ function BundleRow({ bundle, state, outcome, pending, titleOf, replaces, onToggl
             {bundle.plugins.map((plugin) => <span key={`${plugin.side}/${plugin.folder}`} className="font-mono">{plugin.folder}</span>)}
             {tools.map((tool) => <span key={tool} className={`${CHIP} bg-surface-subtle font-mono text-text-subtle`}>{tool}</span>)}
             {replaces.map((id) => <span key={id}>替换内置 {titleOf(id)}</span>)}
+            {bundleContextNotes(bundle).map((note) => <span key={note}>{note}</span>)}
           </div>
           {bundle.status === "failed" && bundle.failure ? <p className="mt-px text-act-xs text-on-danger">{firstLine(bundle.failure.message)}</p> : null}
         </div>

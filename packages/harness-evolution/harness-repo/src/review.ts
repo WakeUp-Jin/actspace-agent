@@ -6,6 +6,7 @@ import type { BundlePatchOp, EditRecord, EffectiveTiming } from "./contracts.js"
 import { runGit } from "./git.js";
 import { readRepoAt, type RepoContent } from "./read.js";
 import { harnessPaths } from "./repo.js";
+import { changeKinds } from "./context-review.js";
 import { touchedParts } from "./composition.js";
 
 export type ReviewTiming = {
@@ -24,6 +25,7 @@ export type BuildReviewInput = {
   /** `plugin-sources/` of the running app; baseline for copied built-in plugins. */
   sourcesRoot: string;
   timing: ReviewTiming;
+  context?: readonly import("@actspace/shared/runtime-v2").PluginEditReviewContextChange[];
 };
 
 /** Repo-relative files that differ between two refs. */
@@ -64,8 +66,9 @@ export async function buildReview(input: BuildReviewInput): Promise<BuildReviewR
       kind: "plugin-edit",
       edit: input.edit.name,
       purpose: input.edit.purpose,
-      summary: summarize(before.value, after.value, changedPaths),
-      changes: reviewChanges(before.value, after.value, changedPaths),
+      summary: [...summarize(before.value, after.value, changedPaths), ...(input.context ?? []).map(change => `${({ append: "追加文本", replace: "覆盖文本", "skill-add": "新增 Skill", "skill-replace": "覆盖 Skill", delete: "删除文本改动" })[change.mode]} ${change.entryId}`)],
+      kinds: changeKinds(before.value, after.value, changedPaths),
+      changes: { ...reviewChanges(before.value, after.value, changedPaths), ...(input.context ? { context: input.context } : {}) },
       effective: input.timing.effective,
       hostCapabilities,
       kernelPlugins: [...input.timing.kernelPlugins],

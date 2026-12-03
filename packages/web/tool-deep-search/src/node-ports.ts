@@ -1,3 +1,4 @@
+import { resolveText } from "./texts.js";
 import type { RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import type { ToolBodyResult, ToolExecutionContext } from "@actspace/tool-runtime";
 import { assembleDeepSearchResult } from "./assemble.js";
@@ -9,12 +10,13 @@ import { DeepSearchStreamState } from "./stream-state.js";
 export const DEEP_SEARCH_ENDPOINT = "https://api.deepseek.com/chat/completions";
 export const DEEP_SEARCH_MODEL = "deepseek-flash";
 /** Checked against the real API on 2026-11-15 (PA.1): key points only, so the main model does not rewrite a full answer. */
-export const DEEP_SEARCH_SYSTEM_PROMPT = "Search the web to answer the user's question, then reply with key points only: a short list of facts, numbers and dates. No introduction, no conclusion, no advice. If sources disagree, or you cannot find reliable information, say so plainly. Reply in the language of the question.";
+export { DEEP_SEARCH_SYSTEM_PROMPT } from "./texts.js";
 const MAX_QUESTION_CHARS = 4000;
 const MAX_ERROR_BODY_BYTES = 64 * 1024;
 
 export type NodeDeepSearchPortsOptions = {
   /** Read on every call, so a key saved or cleared in Settings applies to the next search. */
+  readonly getText?: import("@actspace/shared").ContextTextGetter;
   readonly apiKey: () => string | undefined;
   readonly available: () => boolean;
   readonly fetchImpl?: typeof fetch;
@@ -37,6 +39,7 @@ async function deepSearch(options: NodeDeepSearchPortsOptions, args: Readonly<Re
   if (!question || question.length > MAX_QUESTION_CHARS) return failedResult({ code: "INVALID_ARGUMENTS", message: `question must be 1-${MAX_QUESTION_CHARS} characters after trimming.`, retryable: false });
   if (context.signal.aborted) return aborted();
 
+  const policy = resolveText("prompt/deep-search/system", {}, options.getText);
   const idle = new AbortController();
   const total = new AbortController();
   const idleMs = options.idleTimeoutMs ?? 40_000;
@@ -63,7 +66,7 @@ async function deepSearch(options: NodeDeepSearchPortsOptions, args: Readonly<Re
         stream_options: { include_usage: true },
         thinking: { type: "enabled" },
         tools: [{ type: "deepseek_web_search" }],
-        messages: [{ role: "system", content: DEEP_SEARCH_SYSTEM_PROMPT }, { role: "user", content: question }],
+        messages: [{ role: "system", content: policy }, { role: "user", content: question }],
       }),
     });
     touch();

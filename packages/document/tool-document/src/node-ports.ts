@@ -1,3 +1,4 @@
+import { resolveText } from "./texts.js";
 import { open, realpath, type FileHandle } from "node:fs/promises";
 import * as nodePath from "node:path";
 import { isAbsolute, resolve } from "node:path";
@@ -18,6 +19,7 @@ const HEAD_BYTES = 1_024;
 export type DocumentArtifactReader = (sessionId: string, artifactId: string) => Promise<{ readonly bytes: Uint8Array; readonly mediaType: string; readonly fileName?: string }>;
 export type NodeDocumentPortsOptions = {
   /** Read on every call, so a key saved or cleared in Settings applies to the next call. */
+  readonly getText?: import("@actspace/shared").ContextTextGetter;
   readonly apiKey: () => string | undefined;
   readonly available: () => boolean;
   /** Used when `context.workspaceRoot` is empty. */
@@ -31,7 +33,7 @@ export type NodeDocumentPortsOptions = {
   readonly cache?: DocumentCache;
 };
 
-const UNSUPPORTED = "read_document only reads PDF, Word (.doc, .docx) and PowerPoint (.ppt, .pptx) files. Use read_file for text and code, a script for spreadsheets, inspect_image for images.";
+
 const PASSWORD = "The document is password-protected and cannot be parsed. Ask the user to remove the password.";
 
 /** One cache per port: every Session in this Harness shares it; `dispose()` clears it with the Harness. */
@@ -51,6 +53,7 @@ type Source =
 class Failure extends Error { constructor(readonly failure: DocumentFailure) { super(failure.message); } }
 
 async function readDocument(options: NodeDocumentPortsOptions, cache: DocumentCache, args: Readonly<Record<string, RuntimeJsonValue>>, context: ToolExecutionContext): Promise<ToolBodyResult> {
+  const unsupported = resolveText("message/tool-result/document-unsupported", {}, options.getText);
   if (!options.available() || !options.apiKey()?.trim()) return failedResult(documentFailure("DOCUMENT_UNAVAILABLE", "Document parsing is turned off or DeepSeek is not connected. Read the file locally with a script instead."));
   const pages = parsePagesArg(args.pages);
   if (pages === "invalid") return failedResult(documentFailure("INVALID_ARGUMENTS", 'pages must be one page like "7" or a range like "31-45", with the start not after the end.'));
@@ -90,7 +93,7 @@ async function readDocument(options: NodeDocumentPortsOptions, cache: DocumentCa
     const cached = cache.get(key);
     if (cached) return readPages({ document: cached, fileName, ...(pages ? { pages } : {}) });
 
-    precheck(source, fileName, maxBytes);
+    precheck(source, fileName, maxBytes, unsupported);
     const uploadName = fileName;
     const result = await cache.load(key, context.signal, control => load(options, workspaceRoot, context, source, uploadName, control));
     if (!result.ok) {
@@ -107,21 +110,22 @@ async function readDocument(options: NodeDocumentPortsOptions, cache: DocumentCa
 }
 
 /** Step 6: checks that need no full read. A path only has its first 1,024 bytes here; an artifact is already in memory. */
-function precheck(source: Source, fileName: string, maxBytes: number): void {
+function precheck(source: Source, fileName: string, maxBytes: number, unsupported: string): void {
   const size = source.kind === "path" ? source.size : source.bytes.byteLength;
   if (size > maxBytes) throw new Failure(documentFailure("DOCUMENT_TOO_LARGE", `The document is ${size} bytes; DeepSeek accepts at most ${maxBytes} bytes. Read it locally with a script.`));
-  if (hasSupportedExtension(fileName) === false) throw new Failure(documentFailure("DOCUMENT_UNSUPPORTED_FORMAT", UNSUPPORTED));
+  if (hasSupportedExtension(fileName) === false) throw new Failure(documentFailure("DOCUMENT_UNSUPPORTED_FORMAT", unsupported));
   if (source.kind === "path") {
-    if (sniffHead(source.head) === undefined) throw new Failure(documentFailure("DOCUMENT_UNSUPPORTED_FORMAT", UNSUPPORTED));
+    if (sniffHead(source.head) === undefined) throw new Failure(documentFailure("DOCUMENT_UNSUPPORTED_FORMAT", unsupported));
     return;
   }
   const type = sniffDocument(source.bytes);
   if (type === "encrypted") throw new Failure(documentFailure("DOCUMENT_PASSWORD_PROTECTED", PASSWORD));
-  if (type === undefined) throw new Failure(documentFailure("DOCUMENT_UNSUPPORTED_FORMAT", UNSUPPORTED));
+  if (type === undefined) throw new Failure(documentFailure("DOCUMENT_UNSUPPORTED_FORMAT", unsupported));
 }
 
 /** Step 7, once this load has a slot: read the whole file, check the type, upload, parse. */
 async function load(options: NodeDocumentPortsOptions, workspaceRoot: string, context: ToolExecutionContext, source: Source, fileName: string, control: LoadControl): Promise<DocumentLoadResult> {
+  const unsupported = resolveText("message/tool-result/document-unsupported", {}, options.getText);
   let bytes: Uint8Array;
   try {
     bytes = source.kind === "artifact" ? source.bytes : await readWholeFile(source, workspaceRoot, context);
@@ -131,7 +135,7 @@ async function load(options: NodeDocumentPortsOptions, workspaceRoot: string, co
   if (control.signal.aborted) return { ok: false, failure: ABORTED_FAILURE };
   const type = sniffDocument(bytes);
   if (type === "encrypted") return { ok: false, failure: documentFailure("DOCUMENT_PASSWORD_PROTECTED", PASSWORD) };
-  if (type === undefined) return { ok: false, failure: documentFailure("DOCUMENT_UNSUPPORTED_FORMAT", UNSUPPORTED) };
+  if (type === undefined) return { ok: false, failure: documentFailure("DOCUMENT_UNSUPPORTED_FORMAT", unsupported) };
   const apiKey = options.apiKey()?.trim();
   if (!options.available() || !apiKey) return { ok: false, failure: documentFailure("DOCUMENT_UNAVAILABLE", "Document parsing is turned off or DeepSeek is not connected. Read the file locally with a script instead.") };
   return upload(options, bytes, type, fileName, apiKey, control);

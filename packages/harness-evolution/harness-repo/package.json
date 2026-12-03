@@ -26,7 +26,8 @@
     "@actspace/composition": "workspace:*",
     "@actspace/cordis-adapter": "workspace:*",
     "@actspace/shared": "workspace:*",
-    "yaml": "2.9.1"
+    "yaml": "2.9.1",
+    "@actspace/context-texts": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "catalog:",

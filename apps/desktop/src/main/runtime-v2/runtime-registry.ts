@@ -2,7 +2,7 @@ import { readSessionWorkspaceFacts } from "./session-workspace-facts";
 import { attachmentMediaType } from "./attachment-media-type";
 import type { EnglishLearningService, SpeechHostPort } from "@actspace/english-learning";
 import { profileService } from "./profile-service";
-import { formatChatAttachmentIssue, type ChatAttachmentIssue, type EnglishLearningTargetInput, type EnglishLearningState, type HarnessEvolutionChange, type HarnessEvolutionListener, type HarnessEvolutionService } from "@actspace/shared";
+import { formatChatAttachmentIssue, type ContextTextBundle, type ChatAttachmentIssue, type EnglishLearningTargetInput, type EnglishLearningState, type HarnessEvolutionChange, type HarnessEvolutionListener, type HarnessEvolutionService } from "@actspace/shared";
 import { readWorkspaceRegistry, resolveWorkspaceSelection } from "../workspace-registry-service";
 import { FixedRendererStreamAdapter } from "./fixed-renderer-stream-adapter";
 import { SubagentActivityBoard } from "./subagent-activity";
@@ -184,6 +184,12 @@ export class DesktopRuntimeRegistry {
       this.options.log?.("plugin edits unavailable", { error: error instanceof Error ? error.message : String(error) });
       return undefined;
     }
+  }
+
+  /** 文本登记表里现在生效的包（带 Skill 的包在设置页 Skill 列表里有一行来源）；Host 没起来或没有登记表时是空的。 */
+  contextTextBundles(): readonly ContextTextBundle[] {
+    const texts = this.#profile && profileService(this.#profile, "context.texts");
+    try { return texts ? texts.snapshot().bundles : []; } catch { return []; }
   }
 
   async snapshot(sessionId?: string): Promise<RuntimeDesktopSnapshot> {

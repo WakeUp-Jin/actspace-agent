@@ -37,6 +37,14 @@ describe("commit message", () => {
     expect(parseCommitMessage(text)).toEqual(fields);
     expect(parseCommitMessage("初始化 Harness 仓库")).toBeUndefined();
   });
+  it("round-trips optional rationale and evaluation after changes, while old messages remain valid", () => {
+    const fields: CommitFields = { ...INPUT, purpose: "查天气", trigger: "Harness 工程师", session: "s1", rationale: "会话里反复失败", evaluation: "Harbor 持平；回放有改善" };
+    const text = formatCommitMessage(fields);
+    expect(text.indexOf("依据:")).toBeGreaterThan(text.indexOf("变更:"));
+    expect(text.indexOf("评估:")).toBeLessThan(text.indexOf("验证:"));
+    expect(parseCommitMessage(text)).toEqual(fields);
+  });
+
 });
 
 describe("mergeEdit", () => {
@@ -57,7 +65,7 @@ describe("mergeEdit", () => {
 
     const { commits } = await history(dataRoot);
     expect(commits[0]).toMatchObject({ commit: result.commit, title: "新增(weather): 加一个查天气的工具" });
-    expect(commits[0]!.fields).toEqual({ ...INPUT, purpose: "查天气 要快", trigger: "用户要求", session: "session-1" });
+    expect(commits[0]!.fields).toEqual({ ...INPUT, purpose: "查天气 要快", trigger: "用户要求", session: "session-1", rationale: "用户要求：查天气 要快", evaluation: "未评估：主动修改，用户当场验证" });
     expect(commits.at(-1)!.fields).toBeUndefined();
 
     expect(existsSync(record.worktree)).toBe(false);

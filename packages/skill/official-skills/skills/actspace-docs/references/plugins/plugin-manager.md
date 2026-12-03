@@ -24,6 +24,7 @@
 
 ## 依赖的服务
 
+- `context.texts`（必需）
 - `tools.runtime`（必需）
 - `actspace.host.agent`（必需）
 - `actspace.host-writable-roots`（必需）

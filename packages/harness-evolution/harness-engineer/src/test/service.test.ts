@@ -45,7 +45,8 @@ describe("schedule", () => {
     await until(async () => (await readEvolutionState(dataRoot)).lastRun?.outcome === "completed", "completed");
     const state = await readEvolutionState(dataRoot);
     expect(state.nextRunAt).toBe(new Date(at(4, 3)).toISOString());
-    expect((await service.overview()).state).toBe("idle");
+    // The outcome is written before the run slot is released; wait for the slot, not a fixed order.
+    await until(async () => (await service.overview()).state === "idle", "idle");
     await service.dispose();
   });
 
@@ -370,4 +371,18 @@ describe("service methods", () => {
     expect(open).toHaveBeenCalledTimes(1);
     await service.dispose();
   });
+});
+
+it("submits the overridden first-task template to the engineer", async () => {
+  const { ContextTextRegistry } = await import("@actspace/context-texts");
+  const { TEXTS } = await import("../texts.js");
+  const texts = new ContextTextRegistry(); TEXTS.forEach(entry => { texts.register(entry); });
+  const id = TEXTS[0].id;
+  texts.registerBundles([{ name: "fixture", order: 0, files: [{ entryId: id, path: `context/${id}.md`, mode: "replace", text: "Engineer override {{runId}}" }] }]);
+  const { service, app } = await setup({ getText: (id, vars) => texts.get(id, vars) });
+  try {
+    await service.open(); await service.runNow();
+    await until(() => app.calls.submitted.length === 1);
+    expect(app.calls.submitted[0]?.[2]).toBe("Engineer override run-1");
+  } finally { await service.dispose(); }
 });

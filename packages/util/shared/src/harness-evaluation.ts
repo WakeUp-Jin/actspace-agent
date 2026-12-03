@@ -72,6 +72,31 @@ export type EvaluationReport = {
 /** 没评估的原因：环境缺东西、评估本身出错（重试一次后仍错）、超时、没有可用的模型。 */
 export type EvaluationNotRunReason = "environment" | "error" | "timeout" | "no-model";
 
+export type EvaluationReplayVerdict = "improved" | "worse" | "same" | "unknown";
+export type EvaluationReplaySession = {
+  readonly sessionId: string;
+  readonly title?: string;
+  readonly status: "ran" | "skipped" | "error";
+  readonly verdict?: EvaluationReplayVerdict;
+  /** Judgement, or the reason this session was skipped/failed. */
+  readonly reason: string;
+  readonly model?: string;
+  readonly originalModel?: string;
+  readonly modelFallback?: boolean;
+  /** Replay uses today's workspace, not a snapshot from the original conversation. */
+  readonly workspaceNote?: string;
+  readonly tracePaths?: { readonly current: string; readonly candidate: string };
+  readonly trialDirs?: { readonly current: string; readonly candidate: string };
+  /** Records the anonymous comparison order for review. */
+  readonly judgeOrder?: readonly ["current", "candidate"] | readonly ["candidate", "current"];
+};
+
+export type EvaluationReplay = {
+  readonly status: "ran" | "skipped" | "error";
+  readonly reason?: string;
+  readonly sessions: readonly EvaluationReplaySession[];
+};
+
 /**
  * 评估的四种结果（V2-02 §7、§8）：
  * - `passed`：通过，带报告；
@@ -79,11 +104,12 @@ export type EvaluationNotRunReason = "environment" | "error" | "timeout" | "no-m
  * - `not-evaluated`（未评估）：带原因和日志位置，修改照常进待审核；
  * - `unsupported`（评估不到）：改动里有 Host 插件，容器里跑的是命令行，评估不到；修改照常进待审核。
  */
-export type EvaluationOutcome =
+export type EvaluationOutcome = (
   | { readonly status: "passed"; readonly report: EvaluationReport }
   | { readonly status: "worse"; readonly report: EvaluationReport }
   | { readonly status: "not-evaluated"; readonly reason: EvaluationNotRunReason; readonly message: string; readonly logPath?: string }
-  | { readonly status: "unsupported"; readonly message: string };
+  | { readonly status: "unsupported"; readonly message: string }
+) & { readonly replay?: EvaluationReplay };
 
 /** 评估要比的一个版本：基线键，加命令行 `--harness` 吃的选择文件（`SelectionDescription` 的 JSON）和它指向的产物目录。 */
 export type HarnessEvaluationVersion = {
@@ -101,6 +127,10 @@ export type HarnessEvaluationRequest = {
   readonly candidate: HarnessEvaluationVersion;
   /** 这次修改动到的 Host 插件（`SubmitResult.hostPlugins`）。不为空就直接返回 `unsupported`，不启动 Harbor。 */
   readonly hostPlugins: readonly string[];
+  /** Passive edits only, at most three session ids. */
+  readonly replay?: readonly string[];
+  /** Problem the anonymous replay comparison should assess. */
+  readonly reason?: string;
 };
 
 export type EvaluationEnvironmentCheckId = "docker" | "python" | "harbor" | "daytona-api-key";
@@ -155,6 +185,8 @@ export type ResolvedModelConnection = {
 /** 没有默认模型或缺 key 时返回 `undefined`，评估据此返回 `not-evaluated`（原因 `no-model`）。 */
 export interface ModelConnectionPort {
   resolveDefaultModel(): Promise<ResolvedModelConnection | undefined>;
+  /** Lookup by the API model id recorded on request/header. Missing connection returns undefined. */
+  resolveModel?(model: string): Promise<ResolvedModelConnection | undefined>;
 }
 
 const ISO_PATTERN = /^\d{4}-\d{2}-\d{2}T/;
@@ -162,6 +194,7 @@ const ISO_PATTERN = /^\d{4}-\d{2}-\d{2}T/;
 /** 返回 `value` 为什么不是合法的 `EvaluationOutcome`，合法就返回 `undefined`。 */
 export function evaluationOutcomeProblem(value: unknown): string | undefined {
   if (!isRecord(value)) return "evaluation must be an object";
+  if (value.replay !== undefined) { const problem = evaluationReplayProblem(value.replay); if (problem) return problem; }
   switch (value.status) {
     case "passed":
     case "worse":
@@ -176,6 +209,39 @@ export function evaluationOutcomeProblem(value: unknown): string | undefined {
     default:
       return "evaluation.status must be passed, worse, not-evaluated or unsupported";
   }
+}
+
+/** Shared by report and review decoding. Replay evidence never changes the Harbor outcome. */
+export function evaluationReplayProblem(value: unknown): string | undefined {
+  if (!isRecord(value)) return "replay must be an object";
+  if (typeof value.status !== "string" || !["ran", "skipped", "error"].includes(value.status)) return "replay.status is invalid";
+  if (value.reason !== undefined && typeof value.reason !== "string") return "replay.reason must be a string";
+  if (!Array.isArray(value.sessions) || value.sessions.length > 3) return "replay.sessions must contain at most 3 sessions";
+  for (const [index, session] of value.sessions.entries()) {
+    const path = `replay.sessions[${index}]`;
+    if (!isRecord(session)) return `${path} must be an object`;
+    for (const key of ["sessionId", "reason"] as const) if (typeof session[key] !== "string" || session[key].length === 0) return `${path}.${key} must be a non-empty string`;
+    if (typeof session.status !== "string" || !["ran", "skipped", "error"].includes(session.status)) return `${path}.status is invalid`;
+    if ((session.status === "ran" || session.verdict !== undefined) && (typeof session.verdict !== "string" || !["improved", "worse", "same", "unknown"].includes(session.verdict))) return `${path}.verdict is invalid`;
+    for (const key of ["title", "model", "originalModel", "workspaceNote"] as const) if (session[key] !== undefined && typeof session[key] !== "string") return `${path}.${key} must be a string`;
+    if (session.modelFallback !== undefined && typeof session.modelFallback !== "boolean") return `${path}.modelFallback must be a boolean`;
+    for (const key of ["tracePaths", "trialDirs"] as const) {
+      const paths = session[key];
+      if (paths !== undefined && (!isRecord(paths) || typeof paths.current !== "string" || paths.current.length === 0 || typeof paths.candidate !== "string" || paths.candidate.length === 0)) return `${path}.${key} must contain current and candidate paths`;
+    }
+    if (session.status === "ran" && session.tracePaths === undefined) return `${path}.tracePaths is required for a completed replay`;
+    if (session.judgeOrder !== undefined && (!Array.isArray(session.judgeOrder) || session.judgeOrder.length !== 2 || !((session.judgeOrder[0] === "current" && session.judgeOrder[1] === "candidate") || (session.judgeOrder[0] === "candidate" && session.judgeOrder[1] === "current")))) return `${path}.judgeOrder is invalid`;
+  }
+  return undefined;
+}
+
+/** Keeps model-written replay explanations bounded in approval payloads; trace paths remain intact. */
+export function truncateEvaluationReplay(replay: EvaluationReplay): EvaluationReplay {
+  const cut = (text: string) => text.length > 1000 ? `${text.slice(0, 999)}…` : text;
+  return { ...replay, ...(replay.reason === undefined ? {} : { reason: cut(replay.reason) }), sessions: replay.sessions.slice(0, 3).map(session => ({
+    ...session, reason: cut(session.reason), ...(session.title === undefined ? {} : { title: cut(session.title) }),
+    ...(session.workspaceNote === undefined ? {} : { workspaceNote: cut(session.workspaceNote) }),
+  })) };
 }
 
 function evaluationReportProblem(report: unknown): string | undefined {

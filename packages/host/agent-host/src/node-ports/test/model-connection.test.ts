@@ -16,3 +16,19 @@ it("配置型 Host 和模型路由选同一模型连接", async () => {
   expect(await port.resolveDefaultModel()).toEqual({ model: "model", provider: "fixture", api: "openai-responses", baseUrl: "https://example.invalid", apiKey: "first" });
   env.FIXTURE_KEY = ""; expect(await port.resolveDefaultModel()).toBeUndefined();
 });
+
+it("按原会话的 API 模型或供应商/模型取连接，不冒用默认连接", async () => {
+  const env = { FIRST_KEY: "first", SECOND_KEY: "second" };
+  const port = createHostModelConnectionPort({ defaultModel: "first/shared", providers: [
+    { id: "second", type: "anthropic-messages", baseUrl: "https://second.invalid", keyEnv: "SECOND_KEY", models: ["shared", "original"] },
+    { id: "first", type: "openai-responses", baseUrl: "https://first.invalid", keyEnv: "FIRST_KEY", models: ["shared"] },
+  ] }, env);
+  expect(await port.resolveModel?.("shared")).toMatchObject({ provider: "first" });
+  expect(await port.resolveModel?.("original")).toMatchObject({ model: "original", provider: "second", apiKey: "second" });
+  expect(await port.resolveModel?.("second/shared")).toMatchObject({ model: "shared", provider: "second" });
+  expect(await port.resolveModel?.("unknown")).toBeUndefined();
+  env.SECOND_KEY = ""; expect(await port.resolveModel?.("original")).toBeUndefined();
+  const environment = createEnvModelConnectionPort({ LLM_MODEL: "configured", LLM_PROVIDER: "custom", CUSTOM_API_KEY: "key" });
+  expect(await environment.resolveModel?.("configured")).toMatchObject({ model: "configured" });
+  expect(await environment.resolveModel?.("other")).toBeUndefined();
+});

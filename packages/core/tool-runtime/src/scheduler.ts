@@ -7,11 +7,13 @@ import type { ToolExecutionResult } from "./result.js";
 
 export class ToolExecutionScheduler {
   readonly maxParallel: number;
+  private readonly texts?: import("@actspace/shared").ContextTextsService;
 
   constructor(
     private readonly registry: ToolRegistry,
-    options: { readonly maxParallel?: number } = {},
+    options: { readonly maxParallel?: number; readonly texts?: import("@actspace/shared").ContextTextsService } = {},
   ) {
+    this.texts = options.texts;
     const requested = options.maxParallel ?? 4;
     if (!Number.isSafeInteger(requested) || requested < 1 || requested > 4) throw new TypeError("Tool maxParallel must be between 1 and 4.");
     this.maxParallel = requested;
@@ -25,7 +27,7 @@ export class ToolExecutionScheduler {
     try {
       for (const call of calls) {
         const registration = this.registry.capture(call.name);
-        prepared.push(new PreparedToolExecution(registration, call, environment, commits.reserve(), outputBudget));
+        prepared.push(new PreparedToolExecution(registration, call, { ...environment, texts: this.texts ?? environment.texts }, commits.reserve(), outputBudget));
       }
       return Object.freeze(prepared);
     } catch (error) {

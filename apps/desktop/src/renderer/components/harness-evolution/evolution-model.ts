@@ -3,8 +3,12 @@
  * 数字和状态都来自 Host 的 `harness.evolution`，这里只把它们写成页面上的话（V2-03 第 3 节）。
  */
 import type {
+  ContextTextWarning,
   EvaluationOutcome,
+  EvaluationReplay,
+  EvaluationReplaySession,
   EvaluationReport,
+  EvolutionChangeKind,
   EvolutionApplyResult,
   EvolutionEditSummary,
   EvolutionEffectiveTiming,
@@ -12,6 +16,7 @@ import type {
   EvolutionHistoryResult,
   EvolutionOverview,
 } from "@actspace/shared";
+import type { PluginEditReview } from "@actspace/shared/runtime-v2";
 
 /** 决定先在页面上停留的时间；过了才发给 Host（V2-03 §3.3）。 */
 export const EVOLUTION_UNDO_MS = 5000;
@@ -254,4 +259,108 @@ export function groupHistory(entries: readonly EvolutionHistoryEntry[], now: Dat
     else days.push({ label, entries: [entry] });
   }
   return days;
+}
+
+// ── 改动种类：待审核和历史里的小标签 ──
+
+export const KIND_TEXT: Record<EvolutionChangeKind, string> = { context: "上下文", "tool-plugin": "工具插件", "auxiliary-plugin": "辅助插件" };
+
+/** 一条修改要显示的种类标签；Host 没写 `kinds`（旧数据）就不显示。 */
+export function kindLabels(kinds: readonly EvolutionChangeKind[] | undefined): string[] {
+  return (kinds ?? []).map((kind) => KIND_TEXT[kind]);
+}
+
+// ── 运行卡片：常驻用量和提醒 ──
+
+export type ResidentView = { readonly text: string; readonly percent: number; readonly hot: boolean; readonly net: boolean };
+
+const fmt = (value: number) => value.toLocaleString("en-US");
+
+/** 常驻行：`2,140 / 8,000 字符` 和进度条。`used` 是包的有符号净贡献，负数写「净减少 N 字符」，条留空。 */
+export function residentView(resident: EvolutionOverview["resident"]): ResidentView | null {
+  if (!resident) return null;
+  if (resident.used < 0) return { text: `净减少 ${fmt(-resident.used)} 字符`, percent: 0, hot: false, net: true };
+  const percent = resident.limit > 0 ? Math.min(100, (resident.used / resident.limit) * 100) : 0;
+  return { text: `${fmt(resident.used)} / ${fmt(resident.limit)} 字符`, percent, hot: resident.limit > 0 && resident.used / resident.limit >= 0.9, net: false };
+}
+
+export type ReminderView = { readonly key: string; readonly entryId?: string; readonly message: string; readonly bundle?: string };
+
+/** 提醒行：`<条目 id> 的覆盖基于旧版默认文本 · 包名`。登记表的提醒文字本身常以条目 id 开头，这时不重复写。 */
+export function reminderViews(warnings: readonly ContextTextWarning[] | undefined): ReminderView[] {
+  return (warnings ?? []).map((warning, index) => {
+    const message = warning.entryId && warning.message.startsWith(warning.entryId) ? warning.message.slice(warning.entryId.length).trimStart() : warning.message;
+    return { key: `${index}-${warning.code}-${warning.entryId ?? ""}-${warning.bundle ?? ""}`, entryId: warning.entryId, message, bundle: warning.bundle };
+  });
+}
+
+// ── 回放标签页 ──
+
+export type ReplayVerdictTone = "ok" | "plain" | "danger";
+export type ReplaySessionView = {
+  readonly key: string;
+  readonly sessionId: string;
+  readonly title: string;
+  readonly verdict: { readonly text: string; readonly tone: ReplayVerdictTone };
+  readonly model?: string;
+  readonly reason: string;
+  readonly workspaceNote?: string;
+  readonly tracePaths?: EvaluationReplaySession["tracePaths"];
+};
+export type ReplayView =
+  | { readonly kind: "none" }
+  | { readonly kind: "not-replayed"; readonly tone: "plain" | "danger"; readonly message: string }
+  | { readonly kind: "replayed"; readonly summary: string; readonly sessions: readonly ReplaySessionView[] };
+
+export const REPLAY_FOOTNOTE = "只回放每个会话的第一条消息，用的是现在的工作区；结果只作参考，不影响批准。";
+
+/** 回放结果可能放在审阅内容顶层，也可能跟着评估结果；两处都没有就没有「回放」标签。 */
+export function replayOf(review: Pick<PluginEditReview, "replay" | "evaluation">): EvaluationReplay | undefined {
+  return review.replay ?? review.evaluation?.replay;
+}
+
+function verdictOf(session: EvaluationReplaySession): ReplaySessionView["verdict"] {
+  if (session.status === "skipped") return { text: "未回放", tone: "plain" };
+  if (session.status === "error") return { text: "回放出错", tone: "danger" };
+  switch (session.verdict) {
+    case "improved": return { text: "有改善", tone: "ok" };
+    case "worse": return { text: "变差", tone: "danger" };
+    case "same": return { text: "没看出区别", tone: "plain" };
+    default: return { text: "没能判断", tone: "plain" };
+  }
+}
+
+function modelText(session: EvaluationReplaySession): string | undefined {
+  if (!session.model) return undefined;
+  return session.modelFallback && session.originalModel && session.originalModel !== session.model
+    ? `${session.model}（原会话用 ${session.originalModel}，换成了这个）`
+    : session.model;
+}
+
+export function replayView(replay: EvaluationReplay | undefined): ReplayView {
+  if (!replay) return { kind: "none" };
+  if (replay.status !== "ran") {
+    const reason = replay.reason ? trimEnd(replay.reason) : replay.status === "error" ? "回放出错了" : "没有满足回放的会话";
+    return { kind: "not-replayed", tone: replay.status === "error" ? "danger" : "plain", message: `${replay.status === "error" ? "回放失败" : "未回放"}：${reason}。修改照常等你决定。` };
+  }
+  const count = (verdict: ReplayVerdictTone, text: string) => replay.sessions.filter((session) => session.status === "ran" && verdictOf(session).text === text && verdictOf(session).tone === verdict).length;
+  const improved = count("ok", "有改善");
+  const same = count("plain", "没看出区别");
+  const worse = count("danger", "变差");
+  const other = replay.sessions.length - improved - same - worse;
+  const parts = [`${improved} 个有改善`, `${same} 个没看出区别`, ...(worse > 0 ? [`${worse} 个变差`] : []), ...(other > 0 ? [`${other} 个没有结论`] : [])];
+  return {
+    kind: "replayed",
+    summary: `${replay.sessions.length} 个会话：${parts.join("，")}`,
+    sessions: replay.sessions.map((session, index) => ({
+      key: `${index}-${session.sessionId}`,
+      sessionId: session.sessionId,
+      title: session.title?.trim() || session.sessionId,
+      verdict: verdictOf(session),
+      model: modelText(session),
+      reason: session.reason,
+      workspaceNote: session.workspaceNote,
+      tracePaths: session.tracePaths,
+    })),
+  };
 }

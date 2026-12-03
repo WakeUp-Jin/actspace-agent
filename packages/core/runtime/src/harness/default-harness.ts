@@ -36,7 +36,7 @@ function parseInventory(value: unknown): DefaultHarnessInventory {
 /** Host modules supply data contracts, persistence, and scope identity, not execution policy. */
 const hostModules = ["@actspace/cordis-adapter", "@actspace/scope", "@actspace/shared", "@actspace/shared/runtime-v2", "@actspace/session-journal", "@actspace/session-persistence", "@actspace/session-projection"];
 export const DEFAULT_HARNESS_SHARED_SERVICES = Object.freeze([
-  "actspace.host.llm", "actspace.host.prompt", "actspace.host.agent", "actspace.host.subagents", "actspace.host.background-tasks", "actspace.host.sandbox", "actspace.host.models", "actspace.host.session", "agent.registry", "session.runtime", "stats.read-model", "llm.auxiliary-requests", "session.checkpoint", "session.journal", "session.projection", "actspace.host.tools.browser",
+  "actspace.host.llm", "actspace.host.prompt", "actspace.host.agent", "actspace.host.subagents", "actspace.host.background-tasks", "actspace.host.sandbox", "actspace.host.models", "actspace.host.session", "agent.registry", "context.texts", "session.runtime", "stats.read-model", "llm.auxiliary-requests", "session.checkpoint", "session.journal", "session.projection", "actspace.host.tools.browser",
   // Capability grants: the Host hands over roots and hooks, the Harness plugins own the file and shell tools.
   "actspace.host.filesystem", "actspace.host.process",
   ...["web-tools", "image-generation", "image-inspection", "deep-search", "document", "remote-hand"].map(id => `actspace.host.tools.${id}`),
@@ -88,12 +88,14 @@ export interface PrepareDefaultHarnessOptions {
 
 /** The Harness-side behavior row for one catalog entry; `module` is where the build put it inside its artifact. */
 function behaviorFor([name, provides, injects, optional = []]: DefaultHarnessEntry, module: string, options: PrepareDefaultHarnessOptions): PluginBehaviorDescriptor {
+  const declared = pluginCatalogEntry(name)?.manifest.behaviors[0];
   return {
     entryId: entryId(name), module, required: true, enabled: !options.disabledEntries?.includes(name),
-    config: entryConfig(pluginCatalogEntry(name)?.manifest.behaviors[0]?.config, options.entryConfig?.[name]),
+    config: entryConfig(declared?.config, options.entryConfig?.[name]),
     host: { required: [], optional: [] }, frontend: null,
     provides: provides.map(serviceId), injects: injects.map(serviceId), ...(optional.length ? { optionalInjects: optional.map(o => serviceId(o.id)) } : {}),
     contracts: {
+      ...(declared?.contracts?.configValidator ? { configValidator: module.replace(/\.js$/, "-validate.js") } : {}),
       services: { provides: provides.map(id => ({ id, version: 1 })), requires: [...injects.map(id => ({ id, version: 1 })), ...optional.map(o => ({ id: o.id, version: 1, optional: true, fallback: o.fallback }))] },
       events: { provides: name === "agent-factory" ? loopEvents : name === "tools-runtime" ? toolEvents : [], requires: [] },
     },

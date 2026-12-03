@@ -644,6 +644,7 @@ function registerFixedRendererHostCapabilities(options: FixedRendererIpcOptions,
     workspaceRoot: input.workspaceRoot ? await resolveWorkspaceAccess({ workspaceRoot: input.workspaceRoot }, workspaceAccess) : options.roots.workspaceRoot,
     homeDir: homedir(),
     disabled: options.settings.get().skills.disabled,
+    packageSkills: options.registry.contextTextBundles().flatMap((bundle) => bundle.root === undefined ? [] : (bundle.skills ?? []).map((skill) => ({ bundle: bundle.name, root: bundle.root!, path: skill.path }))),
   }));
   ipc.handle(contract.skills.install, async () => {
     const result = await showOpenDialog(options.getMainWindow(), { title: "选择 Skill 目录（需包含 SKILL.md）", properties: ["openDirectory"] });

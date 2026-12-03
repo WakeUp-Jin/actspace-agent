@@ -45,6 +45,15 @@ describe("ExtensionsPage", () => {
     expect(screen.getByRole("searchbox")).toBeDisabled();
   });
 
+  it("labels a Skill that a context package carries with its package name and offers no uninstall for it", async () => {
+    const user = userEvent.setup();
+    listSkills.mockResolvedValue({ items: [{ name: "review-pr", description: "先看改动范围，再逐个文件找问题。", scope: "user", source: "package:review-kit", location: "/fixture/bundles/review-kit/context/skills/review-pr/SKILL.md", directory: "/fixture/bundles/review-kit/context/skills/review-pr", status: "available", removable: false, enabledForAgent: true, shadowed: false }], warnings: [] });
+    render(<ExtensionsPage />);
+    await user.click(screen.getByRole("tab", { name: "Skills" }));
+    expect(await screen.findByText("用户 · 插件包 review-kit")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /卸载|删除/ })).toBeNull();
+  });
+
   it("filters Skills, persists disabled names, and preserves successful state across tabs", async () => {
     const user = userEvent.setup();
     const onSettingsChange = vi.fn();

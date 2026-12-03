@@ -60,3 +60,15 @@ export const TONE_TEXT_CLASS = {
   danger: "text-danger",
   running: "text-text-muted",
 } as const;
+
+/** 改动种类小标签（上下文、工具插件、辅助插件）。待审核里是 22px 高，历史里更小。 */
+export function KindPills({ labels, size = "md", className }: { labels: readonly string[]; size?: "md" | "sm"; className?: string }) {
+  if (labels.length === 0) return null;
+  return (
+    <span className={cn("flex flex-wrap gap-1.5", className)} data-testid="kind-pills">
+      {labels.map((label) => (
+        <span key={label} className={cn("inline-flex items-center whitespace-nowrap rounded-full bg-surface-subtle text-text-muted", size === "md" ? "h-5.5 px-2.25 text-act-xs" : "h-4.5 px-1.75 text-act-xxs")}>{label}</span>
+      ))}
+    </span>
+  );
+}

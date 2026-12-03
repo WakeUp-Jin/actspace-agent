@@ -1,3 +1,4 @@
+import { ContextTextRegistry } from "@actspace/context-texts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CordisContextClass, type CordisContext } from "@actspace/cordis-adapter";
 import { DesktopAppService } from "../service.js";
@@ -17,6 +18,7 @@ function fixture(initialTitle: string | null = null) {
     ["agent.runtime", { runs: { service: { submit: run }, configuration: () => ({ model: "main-model" }) } }], ["compaction.runtime", {}], ["llm.service", {}],
   ]);
   const ctx = new CordisContextClass();
+    ctx.provide("context.texts", new ContextTextRegistry());
   for (const [id, value] of services) ctx.provide(id, value);
   mountTitles(ctx as CordisContext);
   const app = new DesktopAppService(ctx as CordisContext);

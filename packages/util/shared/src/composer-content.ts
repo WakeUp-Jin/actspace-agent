@@ -184,14 +184,14 @@ export function readResponseExcerptBlocks(content: unknown): ResponseAnnotationR
   });
 }
 
-const FILE_REFERENCE_MODEL_NOTE =
+export const FILE_REFERENCE_MODEL_NOTE =
   "The user referenced the workspace file(s) above. They have not been read; use read tools if their content is needed.";
 
 /** 模型只看到路径和一句说明；不读文件、不带 UI 文案。 */
-export function renderFileReferencesForModel(references: readonly Pick<FileReference, "relativePath">[]): string {
+export function renderFileReferencesForModel(references: readonly Pick<FileReference, "relativePath">[], note = FILE_REFERENCE_MODEL_NOTE): string {
   if (references.length === 0) return "";
   const tags = references.map((reference) => `<workspace_file_reference path=${JSON.stringify(reference.relativePath)} />`);
-  return [...tags, FILE_REFERENCE_MODEL_NOTE].join("\n");
+  return [...tags, note].join("\n");
 }
 
 /** 模型只看到选中原文和用户评论；不暴露 message id、编号或偏移。 */

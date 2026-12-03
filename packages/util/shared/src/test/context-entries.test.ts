@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BLOCK_OVERHEAD, MESSAGE_OVERHEAD } from "../token-estimate";
-import { describeRequestSystemPrompt } from "../context-estimate";
+import { describeRequestSystemPrompt, describeRequestTools } from "../context-estimate";
 import { contextEntryKey, contextSummaryKeys, describeConversationEntries, describeStaticContextEntries, estimateConversationNode, renderSystemPrompt, sumContextBuckets } from "../context-entries";
 
 describe("context entries", () => {
@@ -49,6 +49,28 @@ describe("context entries", () => {
   it("renders the system prompt with runtime facts last", () => {
     expect(renderSystemPrompt([" a ", { b: 1 }, ""], [{ c: 2 }])).toBe('a\n\n{"b":1}\n\n<runtime_facts>\n[{"c":2}]\n</runtime_facts>');
   });
+
+  it("keeps tool provenance in panel entries without counting or displaying it as model text", () => {
+    const tool = { name: "read", description: "Read", inputSchema: { type: "object" } };
+    const baseline = describeStaticContextEntries({ sections: [], modelFacts: [], tools: [tool], supplements: [] })[0]!;
+    const modifiedBy = [{ bundle: "read-help", mode: "append" as const }];
+    const changed = { ...tool, provenance: { contextTexts: modifiedBy } };
+    const item = describeStaticContextEntries({ sections: [], modelFacts: [], tools: [changed], supplements: [] })[0]!;
+    expect(item.entry.modifiedBy).toEqual(modifiedBy);
+    expect(item.entry.estimatedTokens).toBe(baseline.entry.estimatedTokens);
+    expect(item.text).toBe(baseline.text);
+    expect(describeRequestTools({ tools: [changed] })[0]?.modifiedBy).toEqual(modifiedBy);
+  });
+
+  it("keeps Skill provenance per id for catalog facts and invocation sections", () => {
+    const content = [{ id: "added", name: "Added" }, { id: "plain", name: "Plain" }];
+    const modifiedBy = [{ bundle: "skills", mode: "skill-add" as const }];
+    const provenance = { contextTexts: modifiedBy, contextTextsBySkill: { added: modifiedBy } };
+    const sections = [{ id: "core/selected-skills", owner: "actspace.context-skills", order: 0, content, provenance }];
+    const entries = describeStaticContextEntries({ sections, modelFacts: [content], modelFactSources: [{ id: "core/skills-catalog", owner: "actspace.context-skills", provenance }], tools: [], supplements: [] });
+    expect(entries.filter(item => item.entry.bucket === "skills").map(item => item.entry.modifiedBy)).toEqual([modifiedBy, undefined, modifiedBy, undefined]);
+    expect(describeRequestSystemPrompt({ sections, modelFacts: [{ id: "core/skills-catalog", owner: "actspace.context-skills", content, provenance }] }).filter(entry => entry.bucket === "skills").map(entry => entry.modifiedBy)).toEqual([modifiedBy, undefined, modifiedBy, undefined]);
+  });
 });
 
 describe("rule file entries", () => {
@@ -83,5 +105,19 @@ describe("rule file entries", () => {
     expect(projected).toEqual([expect.objectContaining({ bucket: "rules", path: long, title: entry.title })]);
     expect(entryOf(section({ provenance: { path: "/repo/CLAUDE.md" } })).entry).toMatchObject({ title: "/repo/CLAUDE.md", path: "/repo/CLAUDE.md" });
     expect(entryOf(section({})).entry.path).toBeUndefined();
+  });
+  it("maps a section's contextTexts provenance to modifiedBy and ignores malformed items", () => {
+    const entries = describeStaticContextEntries({
+      sections: [
+        { id: "core/identity", owner: "actspace.context-system", order: 0, content: "base", provenance: { contextTexts: [{ bundle: "slim", mode: "replace" }, { bundle: 3, mode: "append" }, { bundle: "x", mode: "bogus" }] } },
+        { id: "plain", owner: "actspace.context-system", order: 1, content: "plain", provenance: { contextTexts: [] } },
+        { id: "none", owner: "actspace.context-system", order: 2, content: "none" },
+      ],
+      modelFacts: [], tools: [], supplements: [],
+    });
+    const byId = (id: string) => entries.find(item => item.entry.key === contextEntryKey("section", "actspace.context-system", id))!.entry;
+    expect(byId("core/identity").modifiedBy).toEqual([{ bundle: "slim", mode: "replace" }]);
+    expect(byId("plain").modifiedBy).toBeUndefined();
+    expect(byId("none").modifiedBy).toBeUndefined();
   });
 });

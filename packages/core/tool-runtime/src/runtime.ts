@@ -1,8 +1,11 @@
+import { TEXTS } from "./texts.js";
 import type { ToolCallInput, ToolPreparedEnvironment } from "./prepared-execution.js";
 import type { ToolExecutorRegistration, ToolRegistrationHandle } from "./registry.js";
 import { ToolRegistry } from "./registry.js";
 import type { ToolExecutionResult } from "./result.js";
 import { ToolExecutionScheduler } from "./scheduler.js";
+import { CONTEXT_TEXTS_SERVICE_ID, type ContextTextsService } from "@actspace/shared";
+import { requireService, serviceKey } from "@actspace/cordis-adapter";
 import { Service } from "@actspace/cordis-adapter";
 import type { CordisServiceContext } from "@actspace/cordis-adapter";
 import { TOOL_RUNTIME_SERVICE } from "./service-keys.js";
@@ -14,9 +17,9 @@ export class ToolRuntime {
   /** Latest live binding per Agent, so a tool can read what its caller may use. */
   readonly #latestBindings = new Map<string, object>();
 
-  constructor(options: { readonly maxParallel?: number; readonly registry?: ToolRegistry; readonly requireAgentScope?: boolean } = {}) {
-    this.registry = options.registry ?? new ToolRegistry();
-    this.scheduler = new ToolExecutionScheduler(this.registry, { maxParallel: options.maxParallel });
+  constructor(options: { readonly maxParallel?: number; readonly registry?: ToolRegistry; readonly requireAgentScope?: boolean; readonly texts?: ContextTextsService } = {}) {
+    this.registry = options.registry ?? new ToolRegistry(options.texts);
+    this.scheduler = new ToolExecutionScheduler(this.registry, { maxParallel: options.maxParallel, texts: options.texts });
     this.requireAgentScope = options.requireAgentScope ?? false;
   }
   private readonly requireAgentScope: boolean;
@@ -77,9 +80,11 @@ export class ToolRuntimeService extends Service implements ToolRuntimeContract {
   readonly registry: ToolRegistry;
   readonly scheduler: ToolExecutionScheduler;
 
-  constructor(ctx: CordisServiceContext, config: { readonly maxParallel?: number } = {}) {
+  constructor(ctx: CordisServiceContext, config: { readonly maxParallel?: number; readonly texts?: ContextTextsService } = {}) {
     super(ctx, TOOL_RUNTIME_SERVICE.id);
-    this.runtime = new ToolRuntime({ ...config, requireAgentScope: true });
+    const texts = config.texts ?? requireService(ctx, serviceKey<ContextTextsService>(CONTEXT_TEXTS_SERVICE_ID), "Tool runtime");
+    for (const entry of TEXTS) ctx.effect(() => texts.register(entry));
+    this.runtime = new ToolRuntime({ ...config, texts, requireAgentScope: true });
     this.registry = this.runtime.registry;
     this.scheduler = this.runtime.scheduler;
   }

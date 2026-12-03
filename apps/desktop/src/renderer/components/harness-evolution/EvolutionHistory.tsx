@@ -1,6 +1,6 @@
 import { Button } from "../ui/Button";
-import { GroupLabel, LinkButton, RowGroup, TONE_TEXT_CLASS } from "./evolution-ui";
-import { groupHistory, HISTORY_RESULT_TEXT, historySource } from "./evolution-model";
+import { GroupLabel, KindPills, LinkButton, RowGroup, TONE_TEXT_CLASS } from "./evolution-ui";
+import { groupHistory, HISTORY_RESULT_TEXT, historySource, kindLabels } from "./evolution-model";
 import type { EvolutionHistoryState } from "./use-harness-evolution";
 
 /** 历史：按天分组，主动和被动的修改都在这里；来源写在标题下面，会话可以点开（V2-03 §3.6）。 */
@@ -48,14 +48,17 @@ export function EvolutionHistory({
                 <div key={`${entry.id}-${entry.at}`} className="flex items-center gap-3 px-4 py-3">
                   <div className="min-w-0 flex-1">
                     <div className="text-act-md text-text-main">{entry.title}</div>
-                    <div className="mt-px text-act-xs text-text-faint">
-                      <span>{source.before}</span>
-                      {source.link ? (
-                        source.link.sessionId && onOpenSession ? (
-                          <LinkButton onClick={() => onOpenSession(source.link!.sessionId!)}>{source.link.text}</LinkButton>
-                        ) : <span>{source.link.text}</span>
-                      ) : null}
-                      {source.after ? <span>{source.after}</span> : null}
+                    <div className="mt-px flex flex-wrap items-center gap-x-2 gap-y-0.5 text-act-xs text-text-faint">
+                      <span>
+                        <span>{source.before}</span>
+                        {source.link ? (
+                          source.link.sessionId && onOpenSession ? (
+                            <LinkButton onClick={() => onOpenSession(source.link!.sessionId!)}>{source.link.text}</LinkButton>
+                          ) : <span>{source.link.text}</span>
+                        ) : null}
+                        {source.after ? <span>{source.after}</span> : null}
+                      </span>
+                      <KindPills labels={kindLabels(entry.kinds)} size="sm" />
                     </div>
                   </div>
                   <span className={`shrink-0 text-act-xs ${entry.result === "applied" ? TONE_TEXT_CLASS.ok : "text-text-faint"}`}>{HISTORY_RESULT_TEXT[entry.result]}</span>
