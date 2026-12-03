@@ -1,12 +1,17 @@
-import { provideService, requireService, type CordisContext } from "@actspace/cordis-adapter";
+import { type CordisContext, provideService, requireService } from "@actspace/cordis-adapter";
 import { SUBSCRIPTION_SERVICE } from "@actspace/subscription";
+import { createScheduleSource } from "./service.js";
 import { IM_SCHEDULE_SERVICE } from "./service-keys.js";
-import { createScheduleSourceSkeleton } from "./service.js";
 
 export const inject = Object.freeze(["im.subscription"]);
 
-/** 骨架：只确认订阅服务在，再提供自己的状态服务。H 在这里经 `registerSource` 把来源登记进订阅服务。 */
 export function apply(ctx: CordisContext): void {
-  requireService(ctx, SUBSCRIPTION_SERVICE, "im-schedule");
-  provideService(ctx, IM_SCHEDULE_SERVICE, createScheduleSourceSkeleton());
+  const subscriptions = requireService(ctx, SUBSCRIPTION_SERVICE, "im-schedule");
+  const source = createScheduleSource();
+  const unregister = subscriptions.registerSource({
+    definition: { kind: source.kind, displayName: "定时", configSchema: source.configSchema, supportsReply: false },
+    plugin: source,
+  });
+  provideService(ctx, IM_SCHEDULE_SERVICE, source);
+  ctx.effect?.(() => unregister, "im.schedule");
 }

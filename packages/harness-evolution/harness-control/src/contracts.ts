@@ -25,7 +25,8 @@ export const DEFAULT_IDLE_UNLOAD_MS = 10 * 60 * 1000;
 export interface HarnessControlOptions {
   readonly context: CordisContext; readonly dataRoot: string; readonly artifactRoot: string;
   readonly runtimeId: string; readonly compatibility: HarnessCompatibilityHost;
-  readonly sharedServices: readonly string[]; readonly builtin: () => Promise<HarnessMountRequest>;
+  readonly sharedServices: readonly string[]; /** The built-in Harness for `harnessId` (default `main`): entries that need to know their Harness get its id in their config. */
+  readonly builtin: (harnessId?: string) => Promise<HarnessMountRequest>;
   readonly now?: () => number;
   readonly onDiagnostic?: (error: unknown) => void;
   /** @mode emit: called after durable selection and memory publication. */

@@ -18,7 +18,10 @@
 10. **升级迁移**（Q1、第 19 条）：启动时如果根 `harness.yml` 和已批准状态里有用户的自进化成果，就搬成一个全局 Worker Agent「我的 Agent」：建 `agent.json`、`agents/<id>/harness.yml`、拆出它的批准状态；底座回到官方的样子。只做一次，留标记；中途失败下次重来，不留半成品。
 11. **设置页「自写插件包」开关**（第 13 条）：开关改成作用于「我的 Agent」；「停用所有自定义插件」保持全局。
 12. **批 1 留下的两件**：`agent-runtime-plugin.ts` 里重启后的通知改成 `await service.wakePendingSessions(ids)`（C 提供，带 Agent 模型的 `prepare` 由 E 的接线给，没有就不传）；统计 `observeMount` 在同一个 `harnessId@revision` 卸载后再装回时不重复写清单行。
-13. **同步设计文档**：V1-02 第 9 节按实际改动更新。
+13. **B 留下的注意点**：`harness-repo` 做组合时保留 `context-texts` 配置里的 `harnessId`，以及 B 新加的四个 harness 行（`session-checkpoint-policy`、`todo-projection`、`side-chat`、`harness-engineer-prompt`）和目录的 `instances` 字段。
+14. **批 2 接线留下的一件**：
+   - 投影贡献者集合封存后拒绝新 id：按 Agent 装 harness 时，新 harness 带来的投影 id 如果是新的，要么在第一个活会话之前注册，要么让封存规则允许「只读历史之外」的新 id 追加（读模型缓存靠 `stateVersions` 判失效）。选一种并加测试：Agent 的 harness 带一个新投影插件时，底座和别的 Agent 的会话不受影响。
+15. **同步设计文档**：V1-02 第 9 节按实际改动更新。
 
 ## 能改的文件
 

@@ -60,7 +60,7 @@ export class HarnessControl {
    */
   async #launch(harnessId: string, launch: HarnessLaunch, step: (name: string) => void = () => undefined): Promise<void> {
     step("读取内置 harness");
-    const builtin = this.#bindHost(await this.options.builtin());
+    const builtin = this.#bindHost(await this.options.builtin(harnessId));
     const selection = launch.selection;
     const skipped: { bundle: string; message: string; stack?: string; dependsOn?: string }[] = [];
     let builtinOnly: StartupReport["builtinOnly"];
@@ -154,7 +154,7 @@ export class HarnessControl {
    */
   async applyInPlace(selection: StartupSelection, context: { edit: string }, harnessId = BASE): Promise<ApplyResult> {
     this.#assertOpen();
-    const prepared = await this.#editRequest(selection, "apply");
+    const prepared = await this.#editRequest(selection, "apply", harnessId);
     if (!prepared.ok) return prepared;
     const { request, artifacts } = prepared;
     return this.#exclusive(() => this.#applyPrepared(harnessId, selection, context, request, artifacts), harnessId);
@@ -182,10 +182,10 @@ export class HarnessControl {
       return { ok: true, record: structuredClone(record) };
   }
   /** The built-in Harness plus the selection's bundles, validated like any candidate. */
-  async #editRequest(selection: StartupSelection, stage: ApplyFailure["stage"]): Promise<{ ok: true; request: HarnessMountRequest; artifacts: PluginArtifact[] } | { ok: false; failure: ApplyFailure }> {
+  async #editRequest(selection: StartupSelection, stage: ApplyFailure["stage"], harnessId = BASE): Promise<{ ok: true; request: HarnessMountRequest; artifacts: PluginArtifact[] } | { ok: false; failure: ApplyFailure }> {
     let artifacts: PluginArtifact[] = [];
     try {
-      const builtin = this.#bindHost(await this.options.builtin());
+      const builtin = this.#bindHost(await this.options.builtin(harnessId));
       artifacts = await Promise.all(Object.entries(selection.bundles).filter(([bundle]) => selection.harnessPatch && patchUsesBundle(selection.harnessPatch, bundle)).map(([, id]) => loadArtifact(this.options.artifactRoot, id)));
       const request = selection.harnessPatch && selection.harnessPatch.operations.length > 0 ? this.#withPatch(builtin, selection.harnessPatch, artifacts) : builtin;
       await validateCandidate(request, this.options.compatibility, this.options.sharedServices);
@@ -201,7 +201,7 @@ export class HarnessControl {
   /** Register without waiting. A zero transition reserves the serial queue synchronously. One slot per id. */
   onIdle(work: (apply: (selection: StartupSelection, context: { edit: string }) => Promise<ApplyResult>) => Promise<void>, deferred?: () => void, harnessId = BASE): () => void {
     const task = async () => work(async (selection, context) => {
-      const prepared = await this.#editRequest(selection, "apply");
+      const prepared = await this.#editRequest(selection, "apply", harnessId);
       return prepared.ok ? this.#applyPrepared(harnessId, selection, context, prepared.request, prepared.artifacts) : prepared;
     });
     this.#idle.set(harnessId, task);

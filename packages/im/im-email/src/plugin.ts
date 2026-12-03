@@ -1,12 +1,14 @@
 import { provideService, requireService, type CordisContext } from "@actspace/cordis-adapter";
 import { SUBSCRIPTION_SERVICE } from "@actspace/subscription";
 import { IM_EMAIL_SERVICE } from "./service-keys.js";
-import { createEmailSourceSkeleton } from "./service.js";
+import { createEmailSource } from "./service.js";
 
 export const inject = Object.freeze(["im.subscription"]);
 
-/** 骨架：只确认订阅服务在，再提供自己的状态服务。H 在这里经 `registerSource` 把来源登记进订阅服务。 */
 export function apply(ctx: CordisContext): void {
-  requireService(ctx, SUBSCRIPTION_SERVICE, "im-email");
-  provideService(ctx, IM_EMAIL_SERVICE, createEmailSourceSkeleton());
+  const subscription = requireService(ctx, SUBSCRIPTION_SERVICE, "im-email");
+  const source = createEmailSource();
+  if (!ctx.effect) throw new Error("来源登记需要插件生命周期 effect。");
+  ctx.effect(() => subscription.registerSource({ definition: { kind: source.kind, displayName: "邮件", configSchema: source.configSchema, supportsReply: true }, plugin: source }));
+  provideService(ctx, IM_EMAIL_SERVICE, source);
 }

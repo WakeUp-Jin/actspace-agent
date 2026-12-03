@@ -27,3 +27,14 @@ it("a deny carries the reason the user wrote, and only a deny may", async () => 
   broker.decide("session", "approval", "deny");
   expect(await plain).not.toHaveProperty("reason");
 });
+it("lists pending requests by the Agent that owns the session; a base session's request has no owner (V1-02 §5)", async () => {
+  const broker = new HostApprovalBroker(); const controller = new AbortController();
+  const owned = { ...request(), requestId: "worker", sessionId: "s-worker", ownerAgentId: "agt_worker" } as ApprovalRequest;
+  const base = { ...request(), requestId: "base", sessionId: "s-base" };
+  const pending = [broker.requestApproval(owned, controller.signal), broker.requestApproval(base, controller.signal)];
+  expect(broker.list().map(item => item.requestId).sort()).toEqual(["base", "worker"]);
+  expect(broker.list(undefined, "agt_worker").map(item => item.requestId)).toEqual(["worker"]);
+  expect(broker.list("s-base", "agt_worker")).toEqual([]);
+  expect(base).not.toHaveProperty("ownerAgentId");
+  controller.abort(); await Promise.all(pending);
+});

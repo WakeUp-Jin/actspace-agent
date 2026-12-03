@@ -30,7 +30,7 @@ test.after(async () => { await Promise.all(temps.splice(0).map(dir => rm(dir, { 
  * Starts the edit `bundle` with copies of `copy` on a fresh data root, as the Agent would (the real `PluginEdits` on a
  * booted built-in runtime, approval granted), and submits it. Host entries wait for a restart, so this leaves `pending`.
  */
-async function preparePending({ dataRoot, workspace, bundle, copy, mutate }) {
+async function preparePending({ dataRoot, workspace, bundle, copy, mutate, application = 'restart-required' }) {
   const host = { hostKind: 'cli-run', capabilityCeiling: ['filesystem.read', 'filesystem.write', 'network', 'approval', 'credential', 'process'], runtimeContract: 'actspace.runtime.v2', invocationId: `prepare-${bundle}` };
   const env = { workspaceRoot: workspace, hostCapabilities: new Set(host.capabilityCeiling), capabilitySet: { ids: host.capabilityCeiling, has: () => true, get: () => ({}) }, createArtifact: async () => { throw new Error('unused'); } };
   const ports = Object.fromEntries(['web-tools', 'image-generation', 'image-inspection'].map(id => [`actspace.host.tools.${id}`, { createPorts: () => ({}) }]));
@@ -48,7 +48,7 @@ async function preparePending({ dataRoot, workspace, bundle, copy, mutate }) {
       const { record } = await edits.start({ name: bundle, purpose: `原样复制 ${copy.join('、')}`, sessionId: 'roundtrip', copy, bundle });
       if (mutate) await mutate(join(record.worktree, 'bundles', bundle));
       const submitted = await edits.submit(bundle, `原样复制 ${copy.join('、')}`, {});
-      assert.equal(submitted.application, 'restart-required', JSON.stringify(submitted, null, 2));
+      assert.equal(submitted.application, application, JSON.stringify(submitted, null, 2));
       return record;
     } finally { await edits.close(); }
   } finally { await profile.shutdown(); runtime.resetRuntimeProcessGuardForTest(); }
@@ -97,9 +97,34 @@ async function fixture(name) {
 }
 const approvedState = async dataRoot => JSON.parse(await readFile(join(dataRoot, 'harness', 'state', 'approved.json'), 'utf8'));
 
-test('the catalog lists 32 Host entries', () => { assert.equal(HOST_ENTRIES.length, 32, HOST_ENTRIES.join(', ')); });
+// Four rows moved into the Harness (one copy per Harness, V1-02 §5) and no longer have a Host row; the rest, including
+// the subscription group (which this Host leaves off for lack of a secrets store, see below), stay catalog Host entries.
+const MOVED_TO_HARNESS = ['session-checkpoint-policy', 'todo-projection', 'side-chat', 'harness-engineer-prompt'];
+test('the catalog lists 28 Host entries, none of the rows that moved into the Harness', () => {
+  assert.equal(HOST_ENTRIES.length, 28, HOST_ENTRIES.join(', '));
+  for (const id of MOVED_TO_HARNESS) assert.equal(HOST_ENTRIES.includes(id), false, id);
+});
+// This Host has no secrets store (no `actspace.host.subscription`), so the subscription group is off here. A copy of one of
+// those rows is still recorded and promoted; it loads on a Host that turns the group on.
 
-for (const id of HOST_ENTRIES) {
+
+// Rows both sides carry change in the Harness copy only (the Host's own copy stays built-in), so a copy of one applies in
+// place instead of waiting for a restart; the Host then starts on the approved selection.
+const BOTH_SIDES = ['llm-service', 'context-texts'];
+for (const id of HOST_ENTRIES.filter(id => BOTH_SIDES.includes(id))) {
+  test(`${id}: a copy is applied in place and the next Host start loads it from the approved selection`, { timeout: 180_000 }, async () => {
+    const t = await fixture(id); const bundle = `rt-${id}`;
+    await preparePending({ ...t, bundle, copy: [id], application: 'applied' });
+    const stderr = await hostTurn(t);
+    assert.match(stderr, /Harness started at level approved/, stderr);
+    assert.doesNotMatch(stderr, /did not start/, stderr);
+    const state = await approvedState(t.dataRoot);
+    assert.equal(state.pending, undefined);
+    assert.equal(state.approved?.bundles?.[bundle] !== undefined, true, JSON.stringify(state));
+  });
+}
+
+for (const id of HOST_ENTRIES.filter(id => !BOTH_SIDES.includes(id))) {
   test(`${id}: a copy waiting for a restart starts the Host at pending, is promoted, and a turn runs`, { timeout: 180_000 }, async () => {
     const t = await fixture(id); const bundle = `rt-${id}`;
     await preparePending({ ...t, bundle, copy: [id] });
@@ -122,19 +147,20 @@ test('all Host entries replaced at once: the Host starts at pending and a turn r
 
 test('a copy whose apply throws: the Host falls back a level, stays usable, and the edit is restart-failed', { timeout: 180_000 }, async () => {
   const t = await fixture('broken');
-  const bundle = 'rt-broken-side-chat';
-  await preparePending({ ...t, bundle, copy: ['side-chat'], mutate: async root => {
-    const file = join(root, 'plugins/side-chat/src/plugin.ts');
+  const bundle = 'rt-broken-stats-read-model';
+  await preparePending({ ...t, bundle, copy: ['stats-read-model'], mutate: async root => {
+    const file = join(root, 'plugins/stats-read-model/src/plugin.ts');
     const source = await readFile(file, 'utf8');
+    // side-chat now lives in each Harness, so the Host-copy fallback is exercised on a Host-only row.
     const head = 'export function apply(ctx: CordisContext): void {';
-    assert.ok(source.includes(head), 'side-chat apply signature changed; update this test');
-    await writeFile(file, source.replace(head, `${head}\n  if (Date.now() > 0) throw new Error("roundtrip: broken copy of side-chat");`));
+    assert.ok(source.includes(head), 'stats-read-model apply signature changed; update this test');
+    await writeFile(file, source.replace(head, `${head}\n  if (Date.now() > 0) throw new Error("roundtrip: broken copy of stats-read-model");`));
   } });
   const stderr = await hostTurn(t);
-  assert.match(stderr, /did not start \(custom\.rt-broken-side-chat\): .*roundtrip: broken copy of side-chat/, stderr);
+  assert.match(stderr, /did not start \(custom\.rt-broken-stats-read-model\): .*roundtrip: broken copy of stats-read-model/, stderr);
   const state = await approvedState(t.dataRoot);
   assert.equal(state.pending, undefined);
   const edit = JSON.parse(await readFile(join(t.dataRoot, 'harness', 'state', 'edits', `${bundle}.json`), 'utf8'));
   assert.equal(edit.status, 'restart-failed');
-  assert.match(edit.failure.message, /roundtrip: broken copy of side-chat/);
+  assert.match(edit.failure.message, /roundtrip: broken copy of stats-read-model/);
 });

@@ -37,7 +37,7 @@ export async function launchApprovedReadOnly<T>(options: { dataRoot: string; boo
       if (!selection) throw error;
       const text = errorText(error);
       const plugin = culprit(error, hostSelection);
-      const bundle = Object.keys(selection.bundles).find(name => plugin === `custom.${name}` || text.includes(selection!.bundles[name]!));
+      const bundle = Object.keys(selection.bundles).find(name => plugin === `custom.${name}` || text.includes(selection!.bundles[name]!) || text.includes(`bundle "${name}"`));
       if (!bundle) throw error;
       const removed = new Set([bundle]);
       let hostPatch = selection.hostPatch;

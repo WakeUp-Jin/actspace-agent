@@ -22,6 +22,8 @@ export type DesktopRuntimeApprovalRequest = {
   readonly executionEnvironment?: "sandbox" | "real";
   readonly sessionId: string;
   readonly agentRunId: string;
+  /** The Agent that owns the Session; absent for a base session. */
+  readonly ownerAgentId?: string;
   readonly createdAt: number;
   readonly grantSuggestions?: readonly import("@actspace/shared/runtime-v2").GrantSuggestion[];
   readonly supportedLifetimes?: readonly import("@actspace/shared/runtime-v2").GrantLifetime[];
@@ -30,6 +32,13 @@ export type DesktopRuntimeApprovalRequest = {
   /** The call runs on a connected server: the card shows `origin.tool` in the original tool's style plus the server name. */
   readonly origin?: import("@actspace/shared/host-protocol").HandOrigin;
 };
+
+/** 订阅模块的来源密钥库（`SettingsService.subscriptionSecrets()`）：Host 端口 `actspace.host.subscription` 的 `secrets`。 */
+export interface DesktopSubscriptionSecrets {
+  get(id: string): Promise<string | undefined>;
+  set(id: string, value: string): Promise<void>;
+  delete(id: string): Promise<void>;
+}
 
 export type DesktopRuntimeApprovalDecision = {
   readonly requestId: string;

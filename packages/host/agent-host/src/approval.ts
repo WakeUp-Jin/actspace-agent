@@ -7,7 +7,11 @@ export class HostApprovalBroker {
   readonly #pending = new Map<string, Pending>();
   readonly #listeners = new Set<(sessionId: string, settled?: Settled) => void>();
   subscribe(listener: (sessionId: string, settled?: Settled) => void): () => void { this.#listeners.add(listener); return () => { this.#listeners.delete(listener); }; }
-  list(sessionId?: string): readonly ApprovalRequest[] { return [...this.#pending.values()].map(value => value.request).filter(request => sessionId === undefined || request.sessionId === sessionId); }
+  /** Pending requests, optionally of one session and/or of the sessions one Agent owns (the request carries `ownerAgentId`). */
+  list(sessionId?: string, ownerAgentId?: string): readonly ApprovalRequest[] {
+    return [...this.#pending.values()].map(value => value.request).filter(request => (sessionId === undefined || request.sessionId === sessionId)
+      && (ownerAgentId === undefined || request.ownerAgentId === ownerAgentId));
+  }
   #emit(sessionId: string, settled?: Settled) { for (const listener of this.#listeners) { try { listener(sessionId, settled); } catch { /* observational */ } } }
   requestApproval(request: ApprovalRequest, signal: AbortSignal): Promise<ApprovalDecision> {
     if (this.#pending.has(request.requestId)) return Promise.reject(new Error("Duplicate approval request"));

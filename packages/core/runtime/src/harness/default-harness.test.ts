@@ -1,4 +1,4 @@
-import { ContextTextRegistry } from "@actspace/context-texts";
+import { ContextTextHub, CONTEXT_TEXTS_HOST_PORT_ID, createContextTextsHostPort } from "@actspace/context-texts";
 import { apply as applyStatsReadModel, inject as statsReadModelInject } from "@actspace/stats-read-model/plugin";
 import { createContextHost } from "./context-host.js";
 import { codecs as contextCodecs } from "@actspace/context-engine/codec";
@@ -50,8 +50,11 @@ it("executes the default Loop from its fixed closure with Harness-owned policies
   const deepSearchFetch = vi.fn<typeof fetch>(async () => new Response('data: {"choices":[{"index":0,"delta":{"content":"- fact"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n', { status: 200, headers: { "content-type": "text/event-stream" } }));
   let documentAvailable = false;
   const documentFetch = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ pages: [{ index: 0, text: "fixture page", finish_reason: "stop" }] }), { status: 200, headers: { "content-type": "application/json" } }));
+  const contextHub = new ContextTextHub();
   const ports = {
-    "context.texts": new ContextTextRegistry(),
+    // One hub: the Host row reads the same table the Host texts land in, and each Harness copy sees them.
+    "context.texts": contextHub.host(),
+    [CONTEXT_TEXTS_HOST_PORT_ID]: createContextTextsHostPort(contextHub),
     "actspace.host.sandbox": createNodeSandboxHostPort(),
     "agent.registry": agentRegistry,
     // The Space services live on the Host and are handed into the Harness; the space tools only need them to exist.
@@ -68,7 +71,7 @@ it("executes the default Loop from its fixed closure with Harness-owned policies
     "session.runtime": sessions,
     "llm.auxiliary-requests": createAuxiliaryRequestRecorder(sessions),
     "session.journal": { registry },
-    "session.projection": {},
+    "session.projection": { registerContributor: () => () => {} },
     "actspace.host.session": { dataRoot: directory, runtimeId: "test" },
     "actspace.host.agent": { installation: runtimeInstallation(), disabledHarnessEntries: ["browser-tools"], onSandboxStatus: reportSandbox, contextDisclosure: createContextHost(() => sessions, toolEnvironment), host, agentForm: MAIN_AGENT_FORM, toolEnvironment, workspaceRoot: directory, compositionDigest: "test", hostCapabilityDigest: "test", plugins: [] },
     "actspace.host.prompt": { workspaceRoot: directory, resolveSource: async () => emptyRuntimePromptSource() },
@@ -84,7 +87,6 @@ it("executes the default Loop from its fixed closure with Harness-owned policies
   await root.mount("host", ctx => { for (const [name, value] of Object.entries(ports)) ctx.provide(name, value); }, { provides: Object.keys(ports) });
   // 手工装配的 Host 也提供默认 Harness 依赖的真实统计服务。
   await root.mount("stats-read-model", ctx => applyStatsReadModel({ get: id => ctx.context.get?.(id), provide: ctx.provide, effect: (callback, key) => ctx.context.effect?.(callback, key) }), { provides: ["stats.read-model"], inject: statsReadModelInject });
-  root.context.provide?.("session.checkpoint", { flush: async (value: { sessionId: string; throughSeq: number }) => { await sessions.getOpen(value.sessionId)!.flush(value.throughSeq); } });
   const runtime = new AgentRuntimeService(root.context);
   await root.mount("subagent-host", ctx => { ctx.provide("actspace.host.subagents", runtime.subagents); ctx.provide("actspace.host.background-tasks", runtime.backgroundTasks); }, { provides: ["actspace.host.subagents", "actspace.host.background-tasks"] });
   await runtime.initialize(root.context);

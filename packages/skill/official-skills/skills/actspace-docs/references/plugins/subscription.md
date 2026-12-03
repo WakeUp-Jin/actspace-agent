@@ -25,6 +25,7 @@
 ## 依赖的服务
 
 - `space.service`（必需）
+- `actspace.host.subscription`（必需）
 
 ## 注册的工具
 

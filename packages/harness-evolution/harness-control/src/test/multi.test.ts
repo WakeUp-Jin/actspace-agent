@@ -153,3 +153,14 @@ it("reports each mount to the statistics observer under its own id and revision"
   expect(events.filter(item => item.startsWith("agt_a"))).toEqual(["agt_a@1", "agt_a@1"]);
   expect(events.filter(item => item.startsWith("agt_b"))).toEqual(["agt_b@1"]);
 });
+
+it("asks the built-in Harness for the id being launched or edited, and for the base when none is named", async () => {
+  const h = await harness(); const asked: (string | undefined)[] = []; const a = await h.bundle("a");
+  const control = await h.start(undefined, { builtin: async harnessId => { asked.push(harnessId); return h.options.builtin(harnessId); }, selectionFor: () => ({ level: "builtin" } satisfies HarnessLaunch) });
+  await (await control.acquire("agt_a")).release();
+  expect(asked).toEqual(["main", "agt_a"]);
+  asked.length = 0;
+  expect((await control.applyInPlace(h.selection([a]), { edit: "e1" }, "agt_a")).ok).toBe(true);
+  expect((await control.applyInPlace(h.selection([]), { edit: "e2" })).ok).toBe(true);
+  expect(asked).toEqual(["agt_a", "main"]);
+});

@@ -7,6 +7,9 @@
   },
   "references": [
     {
+      "path": "./../../util/append-store/tsconfig.build.json"
+    },
+    {
       "path": "./../../composition/cordis-adapter/tsconfig.build.json"
     },
     {

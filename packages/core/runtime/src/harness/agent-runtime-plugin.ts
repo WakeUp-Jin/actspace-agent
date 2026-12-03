@@ -31,7 +31,11 @@ const HARNESS_EVALUATION = serviceKey<HarnessEvaluationService>(HARNESS_EVALUATI
 /** The evaluation plugin is a later Host row than this one: for this long after startup an evaluation waits for it to mount. */
 const EVALUATION_STARTUP_WAIT_MS = 60_000;
 
-export const inject = Object.freeze(DEFAULT_HARNESS_SHARED_SERVICES.filter(name => !OPTIONAL_HOST_SHARED_SERVICES.includes(name)));
+/**
+ * `context.texts` is not in the shared list (every Harness provides its own table), but this Host plugin reads the
+ * Host-level table by name for its notices and edit texts: it injects the one the Host `context-texts` row provides.
+ */
+export const inject = Object.freeze([...DEFAULT_HARNESS_SHARED_SERVICES.filter(name => !OPTIONAL_HOST_SHARED_SERVICES.includes(name)), CONTEXT_TEXTS_SERVICE_ID]);
 
 /** Host owns scheduling and lifetime; execution services live in isolated Harness trees. */
 export class AgentRuntimeService {
@@ -43,7 +47,7 @@ export class AgentRuntimeService {
    * What the running Harness was built from, for the plugin edit flow (`createPluginEdits`): the built-in mount, the
    * Host contract it is checked against, the app's shared modules, where artifacts go. Absent for pinned runs.
    */
-  harnessInputs?: { readonly dataRoot: string; readonly artifactRoot: string; readonly builtin: () => Promise<HarnessMountRequest>; readonly compatibility: import("@actspace/composition").HarnessCompatibilityHost; readonly sharedModules: readonly import("@actspace/cordis-adapter").SharedArtifactModule[] };
+  harnessInputs?: { readonly dataRoot: string; readonly artifactRoot: string; readonly builtin: (harnessId?: string) => Promise<HarnessMountRequest>; readonly compatibility: import("@actspace/composition").HarnessCompatibilityHost; readonly sharedModules: readonly import("@actspace/cordis-adapter").SharedArtifactModule[] };
   #unregisterRelease: (() => void)[] = [];
   #pluginEdits: Promise<PluginEdits> | undefined;
   #openPluginEdits: (() => Promise<PluginEdits>) | undefined;
@@ -141,7 +145,7 @@ export class AgentRuntimeService {
     // The launcher (`launchWithFallback`) refreshes before the Host starts, since Host rows load artifacts too; it marks its choice `refreshed`.
     const launch = !pinned && host.launch ? host.launch.refreshed ? host.launch : await refreshSelection({ dataRoot: sessionHost.dataRoot, artifactRoot, sharedModules, typesRoot: installation.pluginTypesRoot, launch: host.launch })
       .then(result => result.launch, error => { host.onHarnessDiagnostic?.(error); return host.launch!; }) : undefined;
-    const builtin = () => prepareDefaultHarnessArtifact({ artifactRoot, sourceRoot: installation.defaultHarnessRoot, resolveModule: installation.resolveModule, hostCapabilities: host.host.capabilityCeiling, disabledEntries: host.disabledHarnessEntries ?? [], ...(host.harnessEntryConfig ? { entryConfig: host.harnessEntryConfig } : {}) });
+    const builtin = (harnessId?: string) => prepareDefaultHarnessArtifact({ ...(harnessId === undefined ? {} : { harnessId }), artifactRoot, sourceRoot: installation.defaultHarnessRoot, resolveModule: installation.resolveModule, hostCapabilities: host.host.capabilityCeiling, disabledEntries: host.disabledHarnessEntries ?? [], ...(host.harnessEntryConfig ? { entryConfig: host.harnessEntryConfig } : {}) });
     const compatibility = { capabilities: host.host.capabilityCeiling, requiredServices: [{ id: "agent.run-factory", version: 1 }, { id: "actspace.agent.factory", version: 1 }], services: DEFAULT_HARNESS_SHARED_SERVICES.map(id => ({ id, version: 1 })), events: [],
       sharedModules, codecArtifacts: [] };
     if (!pinned) this.harnessInputs = { dataRoot: sessionHost.dataRoot, artifactRoot, builtin, compatibility, sharedModules };

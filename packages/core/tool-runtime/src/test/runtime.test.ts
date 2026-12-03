@@ -72,6 +72,7 @@ function environment(
     sessionGrants?: SessionGrant[];
     sessionGrantCapability?: boolean;
     trustedGrantAudiences?: ReadonlySet<string>;
+    ownerAgentId?: () => string | undefined;
   } = {},
 ): ToolPreparedEnvironment {
   const commits = options.commits ?? [];
@@ -101,6 +102,7 @@ function environment(
     sessionGrantCapability: options.sessionGrantCapability,
     sessionGrants: options.sessionGrants,
     trustedGrantAudiences: options.trustedGrantAudiences,
+    ...(options.ownerAgentId === undefined ? {} : { ownerAgentId: options.ownerAgentId }),
     journal,
     createArtifact: async () => ({ artifactId: "artifact-1", mediaType: "text/plain", size: 1, sha256: "digest" }),
   };
@@ -270,6 +272,22 @@ describe("Tool Runtime execution contract", () => {
       expect(accepted.status).toBe("completed");
       expect(trace).toContain("body");
     } finally { await root.dispose(); }
+  });
+
+  it("carries the owner Agent on the approval request; a base Session's request has no such field (V1-02 §5)", async () => {
+    const asked: Array<Record<string, unknown>> = [];
+    const broker: ApprovalBroker = { requestApproval: async request => { asked.push(request as unknown as Record<string, unknown>); return { requestId: request.requestId, kind: "once", decidedAt: new Date().toISOString() }; } };
+    const ask = async (ownerAgentId?: () => string | undefined) => {
+      const runtime = new ToolRuntime();
+      runtime.register({ definition: definition(), executor: { execute: async () => success() }, permission: { extractResources: () => [], evaluate: () => ({ kind: "ask", reason: "inspect file", risk: "low" }) } });
+      await runtime.executeBatch([call("call-1")], environment([], { approvalBroker: broker, ...(ownerAgentId === undefined ? {} : { ownerAgentId }) }));
+    };
+    await ask(() => "agt_worker");
+    await ask(() => undefined);
+    await ask();
+    expect(asked).toHaveLength(3);
+    expect(asked[0]).toMatchObject({ ownerAgentId: "agt_worker" });
+    for (const request of asked.slice(1)) expect(request).not.toHaveProperty("ownerAgentId");
   });
 
   it("runs the complete safety pipeline in the fixed order", async () => {

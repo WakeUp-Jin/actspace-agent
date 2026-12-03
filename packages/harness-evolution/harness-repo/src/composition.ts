@@ -133,7 +133,8 @@ export function resolveComposition(input: ResolveCompositionInput): ResolveCompo
       const target = op.replace.target;
       if (!harnessIds.has(target) && !hostIds.has(target)) { unknownTarget(file, "replace", target); return; }
       if (harnessIds.has(target)) { harnessOps.push({ id: opId, kind: "replace", target, artifactId: artifact.artifactId, manifestEntryId: plugin.manifest.id }); custom.push({ entryId: target, bundle: bundleName, plugin, side: "harness", kind: "replace" }); }
-      if (hostIds.has(target)) { hostOps.push({ id: opId, kind: "replace", target, artifactId: artifact.artifactId, manifestEntryId: plugin.manifest.id }); custom.push({ entryId: target, bundle: bundleName, plugin, side: "host", kind: "replace" }); }
+      // A row both sides carry (llm-service, context-texts) changes in the Harness copy only; the Host's own copy stays built-in.
+      if (hostIds.has(target) && !harnessIds.has(target)) { hostOps.push({ id: opId, kind: "replace", target, artifactId: artifact.artifactId, manifestEntryId: plugin.manifest.id }); custom.push({ entryId: target, bundle: bundleName, plugin, side: "host", kind: "replace" }); }
       return;
     }
     const target = "disable" in op ? op.disable : op.config.target;
@@ -141,7 +142,7 @@ export function resolveComposition(input: ResolveCompositionInput): ResolveCompo
     // perf-allow: once per plugin edit submit, a plugin's own config block.
     const operation = (): PatchOperation => "disable" in op ? { id: opId, kind: "disable", target } : { id: opId, kind: "replace-config", target, config: structuredClone(op.config.config) as never };
     if (harnessIds.has(target)) harnessOps.push(operation());
-    if (hostIds.has(target)) hostOps.push(operation());
+    if (hostIds.has(target) && !harnessIds.has(target)) hostOps.push(operation());
   };
 
   for (const name of input.profile.bundles) {

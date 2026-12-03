@@ -76,6 +76,12 @@ export type PluginCatalogEntry = {
   /** Load entry (package subpath) resolved by the Host loader and the default-Harness bundler. */
   readonly module: string;
   readonly loaders: readonly PluginLoader[];
+  /**
+   * How many instances run: `global` is one on the Host, `per-harness` is one in every Harness (and, when `loaders` also has
+   * `host`, a Host row for Host code on top of them, like `context-texts`). Absent: `global` for a Host-only row,
+   * `per-harness` for a Harness-only row, and `global` for `llm-service`, the one row listed once whichever way it loads.
+   */
+  readonly instances?: "global" | "per-harness";
   /** Codec subpath for plugins that own session event codecs. */
   readonly codec?: string;
   /** Capability directory under `packages/`; shown on the plugin page. */
@@ -112,11 +118,11 @@ export const PLUGIN_CATALOG: readonly PluginCatalogEntry[] = Object.freeze([
   { id: "session-jsonl", manifest: sessionJsonlManifest, module: "@actspace/session-persistence-jsonl/plugin", loaders: host, directory: "session" },
   { id: "session-projection", manifest: sessionProjectionManifest, module: "@actspace/session-projection/plugin", loaders: host, directory: "session" },
   { id: "session-runtime", manifest: sessionRuntimeManifest, module: "@actspace/runtime/session", loaders: host, directory: "core" },
-  { id: "session-checkpoint-policy", manifest: checkpointPolicyManifest, module: "@actspace/session-checkpoint-policy/plugin", loaders: host, directory: "session" },
+  { id: "session-checkpoint-policy", manifest: checkpointPolicyManifest, module: "@actspace/session-checkpoint-policy/plugin", loaders: harness, directory: "session" },
   { id: "llm-service", manifest: llmServiceManifest, module: "@actspace/llm-service/plugin", loaders: ["host", "harness"], directory: "llm" },
-  { id: "todo-projection", manifest: todoProjectionManifest, module: "@actspace/tool-todo/projection", loaders: host, directory: "todo" },
+  { id: "todo-projection", manifest: todoProjectionManifest, module: "@actspace/tool-todo/projection", loaders: harness, directory: "todo" },
   { id: "core-agent", manifest: coreAgentManifest, module: "@actspace/agent/plugin", loaders: host, directory: "core" },
-  { id: "context-texts", manifest: contextTextsManifest, module: "@actspace/context-texts/plugin", loaders: host, directory: "context" },
+  { id: "context-texts", manifest: contextTextsManifest, module: "@actspace/context-texts/plugin", loaders: ["host", "harness"], instances: "per-harness", directory: "context" },
   { id: "roster", manifest: rosterManifest, module: "@actspace/roster/plugin", loaders: host, directory: "space" },
   { id: "space-board", manifest: spaceBoardManifest, module: "@actspace/space-board/plugin", loaders: host, directory: "space" },
   { id: "space", manifest: spaceManifest, module: "@actspace/space/plugin", loaders: host, directory: "space" },
@@ -126,12 +132,12 @@ export const PLUGIN_CATALOG: readonly PluginCatalogEntry[] = Object.freeze([
   { id: "agent-host", manifest: agentHostManifest, module: "@actspace/agent-host/plugin", loaders: host, directory: "host" },
   { id: "desktop-app", manifest: desktopAppManifest, module: "@actspace/desktop-app/plugin", loaders: host, directory: "host" },
   { id: "english-learning", manifest: englishLearningManifest, module: "@actspace/english-learning/plugin", loaders: host, directory: "english-learning" },
-  { id: "side-chat", manifest: sideChatManifest, module: "@actspace/side-chat/plugin", loaders: host, directory: "side-chat" },
+  { id: "side-chat", manifest: sideChatManifest, module: "@actspace/side-chat/plugin", loaders: harness, directory: "side-chat" },
   { id: "session-transcript", manifest: sessionTranscriptManifest, module: "@actspace/session-transcript/plugin", loaders: host, directory: "session" },
   { id: "stats-read-model", manifest: statsReadModelManifest, module: "@actspace/stats-read-model/plugin", loaders: host, directory: "stats" },
   { id: "harness-evaluation", manifest: harnessEvaluationManifest, module: "@actspace/harness-evaluation/plugin", loaders: host, directory: "harness-evolution" },
   { id: "harness-engineer", manifest: harnessEngineerManifest, module: "@actspace/harness-engineer/plugin", loaders: host, directory: "harness-evolution" },
-  { id: "harness-engineer-prompt", manifest: harnessEngineerPromptManifest, module: "@actspace/harness-engineer/prompt-plugin", loaders: host, directory: "harness-evolution" },
+  { id: "harness-engineer-prompt", manifest: harnessEngineerPromptManifest, module: "@actspace/harness-engineer/prompt-plugin", loaders: harness, directory: "harness-evolution" },
   { id: "subscription", manifest: subscriptionManifest, module: "@actspace/subscription/plugin", loaders: host, directory: "im" },
   { id: "im-feishu", manifest: imFeishuManifest, module: "@actspace/im-feishu/plugin", loaders: host, directory: "im" },
   { id: "im-schedule", manifest: imScheduleManifest, module: "@actspace/im-schedule/plugin", loaders: host, directory: "im" },
@@ -192,6 +198,11 @@ export const PLUGIN_PACKAGES_OUTSIDE_DEFAULT: readonly { readonly package: strin
 
 const byId = new Map(PLUGIN_CATALOG.map(entry => [entry.id, entry]));
 
+/** `per-harness` when every Harness carries its own copy of the entry, `global` when there is one. */
+export function pluginInstances(entry: Pick<PluginCatalogEntry, "loaders" | "instances">): "global" | "per-harness" {
+  return entry.instances ?? (entry.loaders.includes("host") ? "global" : "per-harness");
+}
+
 export function pluginCatalogEntry(id: string): PluginCatalogEntry | undefined {
   return byId.get(id);
 }
@@ -231,9 +242,11 @@ export function handExcludedToolNames(catalog: readonly PluginCatalogEntry[] = P
  */
 export const SEED_DISABLED_HARNESS_ENTRIES: readonly string[] = Object.freeze([
   "todo-tools", "deep-search", "image-generation", "image-inspection", "document", "browser-tools", "subagent-codex", "subagent-claude-code", "sandbox-seatbelt", "stats-query",
+  // 行为类的行已经搬进 harness（每套 harness 一份）；它们在 CLI Host 上无事可做，种子照旧不装。
+  "todo-projection", "side-chat", "harness-engineer-prompt",
 ]);
 /** Host rows the seed leaves out (`disabledHostEntries`): on a CLI Host they sleep or have no effect, so switching them off only loads less. */
-export const SEED_DISABLED_HOST_ENTRIES: readonly string[] = Object.freeze(["todo-projection", "side-chat", "english-learning", "desktop-app", "headless-runner", "harness-evaluation", "harness-engineer", "harness-engineer-prompt"]);
+export const SEED_DISABLED_HOST_ENTRIES: readonly string[] = Object.freeze(["english-learning", "desktop-app", "headless-runner", "harness-evaluation", "harness-engineer"]);
 
 /** `disabledPlugins` for the seed, with the entries the server's `plugins.enable` / `plugins.disable` add or remove. */
 export function seedDisabledPlugins(overrides: { readonly enable?: readonly string[]; readonly disable?: readonly string[] } = {}): readonly string[] {

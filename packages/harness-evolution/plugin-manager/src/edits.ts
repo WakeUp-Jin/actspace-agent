@@ -825,6 +825,8 @@ export class PluginEdits {
     if (!repo.ok) return repo;
     const resolved = resolveComposition({ builtin: this.options.builtinEntries, profile: repo.value.profile, bundles: repo.value.bundles });
     if (!resolved.ok) return resolved;
+    const hostFailures = hostPatchFailures(resolved.value.host, this.options.builtinEntries);
+    if (hostFailures.length > 0) return { ok: false, failures: hostFailures };
     const failures: EditFailure[] = [];
     const allowed = this.options.sharedModules.map((module) => module.specifier);
     for (const bundle of previewBundles(resolved.value, repo.value)) {
@@ -902,6 +904,26 @@ const EFFECTIVE_TEXT: Record<EffectiveTiming, string> = { "next-step": "下一�
 /** Bundles whose plugins are inserted or replace something: these need checking and an artifact. */
 function previewBundles(resolved: ResolvedPatches, repo: RepoContent): string[] {
   return [...new Set([...resolved.custom.map((item) => item.bundle), ...contextBundleNamesInRepo(repo)])].sort();
+}
+
+/**
+ * A Host patch may only touch Host-only rows. A row that also loads inside each Harness has its Host copy for Host code
+ * only, so patching it would change nothing a Harness runs; the launcher refuses such a patch too (`assertHostPatchTargets`),
+ * and refusing it here keeps the edit from being approved and then failing at the next start.
+ */
+export function hostPatchFailures(host: Patch, builtin: BuiltinEntries): EditFailure[] {
+  const failures: EditFailure[] = [];
+  for (const operation of host.operations) {
+    if (operation.kind === "insert" || !builtin.harness.includes(operation.target)) continue;
+    const bundle = operation.id.startsWith("profile#") ? undefined : operation.id.slice(0, Math.max(0, operation.id.indexOf("#")));
+    failures.push({
+      stage: "check", file: bundle ? `bundles/${bundle}/patch.yml` : "harness.yml",
+      message: `"${operation.target}" 在每套 harness 里都有一份，Host 一侧那一份只服务 Host 自己的代码，改它不会改变任何 harness 的行为。`,
+      judgement: "Host 一侧只能改只在 Host 才有的条目。",
+      nextStep: `改成在 harness 里装副本：不要在 patch.yml 里替换、停用或改 ${operation.target} 的配置，把需要不同的行为做成 harness 里新插入的插件。`,
+    });
+  }
+  return failures;
 }
 
 function emptyPatch(id: string): Patch {

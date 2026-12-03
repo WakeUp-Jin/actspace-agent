@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { artifactHash, publishPluginArtifact, entryId, pluginId, serviceId, type PluginBehaviorDescriptor, type PluginManifest, type SharedArtifactModule, type HarnessContract } from "@actspace/cordis-adapter";
 import type { HarnessMountRequest } from "@actspace/boot";
 import type { ResolvedComposition } from "@actspace/composition";
+import { BASE_HARNESS_ID } from "@actspace/context-texts";
 
 const loopEvents: readonly HarnessContract[] = [
   ...["agent/pre-step", "agent/request", "llm/stream", "agent/request-error"].map(id => ({ id, version: 1, mode: "waterfall" as const })),
@@ -36,11 +37,28 @@ function parseInventory(value: unknown): DefaultHarnessInventory {
 /** Host modules supply data contracts, persistence, and scope identity, not execution policy. */
 const hostModules = ["@actspace/cordis-adapter", "@actspace/scope", "@actspace/shared", "@actspace/shared/runtime-v2", "@actspace/session-journal", "@actspace/session-persistence", "@actspace/session-projection"];
 export const DEFAULT_HARNESS_SHARED_SERVICES = Object.freeze([
-  "actspace.host.llm", "actspace.host.prompt", "actspace.host.agent", "actspace.host.subagents", "actspace.host.background-tasks", "actspace.host.sandbox", "actspace.host.models", "actspace.host.session", "agent.registry", "context.texts", "session.runtime", "space.roster", "space.service", "space.board", "stats.read-model", "llm.auxiliary-requests", "session.checkpoint", "session.journal", "session.projection", "actspace.host.tools.browser",
+  "actspace.host.llm", "actspace.host.prompt", "actspace.host.agent", "actspace.host.subagents", "actspace.host.background-tasks", "actspace.host.sandbox", "actspace.host.models", "actspace.host.session", "agent.registry", "actspace.host.context-texts", "session.runtime", "space.roster", "space.service", "space.board", "stats.read-model", "llm.auxiliary-requests", "session.journal", "session.projection", "actspace.host.tools.browser",
   // Capability grants: the Host hands over roots and hooks, the Harness plugins own the file and shell tools.
   "actspace.host.filesystem", "actspace.host.process",
   ...["web-tools", "image-generation", "image-inspection", "deep-search", "document", "remote-hand"].map(id => `actspace.host.tools.${id}`),
 ]);
+/**
+ * `context.texts` is not in the shared list: every Harness provides its own table over `actspace.host.context-texts`, and the
+ * Host row publishes a separate table for Host code (`agent-runtime` reads it by name; it loads after the `context-texts` row).
+ * Services a Harness row set provides itself must never also be shared, or the Harness has two providers.
+ */
+function harnessProvidedServices(): ReadonlySet<string> {
+  return new Set(rows.flatMap(([, provides]) => provides));
+}
+/** The shared services a Harness built from the current default rows takes from the Host. */
+export function defaultHarnessSharedServices(): readonly string[] {
+  const own = harnessProvidedServices();
+  return Object.freeze(DEFAULT_HARNESS_SHARED_SERVICES.filter(name => !own.has(name)));
+}
+
+/** Entries whose behavior needs to know which Harness it belongs to; they get `harnessId` in their config. */
+const PER_HARNESS_ENTRIES: readonly string[] = Object.freeze(["context-texts", "agent-factory", "todo-projection", "side-chat", "harness-engineer-prompt"]);
+
 /** Shared services a Host may leave out; the Harness plugins that use them declare a fallback. */
 export const OPTIONAL_HOST_SHARED_SERVICES: readonly string[] = Object.freeze(["actspace.host.tools.browser", "actspace.host.filesystem", "actspace.host.process", "actspace.host.tools.deep-search", "actspace.host.tools.document", "actspace.host.tools.remote-hand"]);
 
@@ -84,6 +102,8 @@ export interface PrepareDefaultHarnessOptions {
   /** Entry id -> settings over the manifest's `config` defaults. */
   readonly entryConfig?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
   readonly hostCapabilities: readonly string[];
+  /** The Harness this artifact is for; entries in `PER_HARNESS_ENTRIES` keep their per-Harness state under it. Defaults to the base Harness. */
+  readonly harnessId?: string;
 }
 
 /** The Harness-side behavior row for one catalog entry; `module` is where the build put it inside its artifact. */
@@ -91,7 +111,7 @@ function behaviorFor([name, provides, injects, optional = []]: DefaultHarnessEnt
   const declared = pluginCatalogEntry(name)?.manifest.behaviors[0];
   return {
     entryId: entryId(name), module, required: true, enabled: !options.disabledEntries?.includes(name),
-    config: entryConfig(declared?.config, options.entryConfig?.[name]),
+    config: entryConfig(declared?.config, PER_HARNESS_ENTRIES.includes(name) ? { ...options.entryConfig?.[name], harnessId: options.harnessId ?? BASE_HARNESS_ID } : options.entryConfig?.[name]),
     host: { required: [], optional: [] }, frontend: null,
     provides: provides.map(serviceId), injects: injects.map(serviceId), ...(optional.length ? { optionalInjects: optional.map(o => serviceId(o.id)) } : {}),
     contracts: {
@@ -147,5 +167,5 @@ export async function prepareDefaultHarnessArtifact(options: PrepareDefaultHarne
     patchResults: [], hostCapabilities: [...options.hostCapabilities], warnings: [], config: {},
     digest: artifactHash(JSON.stringify(published.map(item => item.artifact.artifactId))),
   };
-  return { composition, artifacts: new Map(published.map(item => [item.manifest.pluginId, item.artifact])), sharedServices: DEFAULT_HARNESS_SHARED_SERVICES };
+  return { composition, artifacts: new Map(published.map(item => [item.manifest.pluginId, item.artifact])), sharedServices: defaultHarnessSharedServices() };
 }

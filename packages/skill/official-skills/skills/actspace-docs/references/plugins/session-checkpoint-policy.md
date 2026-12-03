@@ -9,12 +9,12 @@
 | 项 | 值 |
 | --- | --- |
 | 条目 id | `session-checkpoint-policy`（`patch.yml` 里 `target` 写这个） |
-| 分组 | Host |
-| 装载位置 | host |
+| 分组 | 内核 |
+| 装载位置 | harness |
 | 插件 id | `actspace.session.checkpoint-policy` |
 | 版本 | 0.1.0 |
 | 源码 | `packages/session/session-checkpoint-policy`（包 `@actspace/session-checkpoint-policy`） |
-| 作用范围 | global |
+| 作用范围 | session |
 | 默认开启 | 是 |
 | 用户可停用 | 否 |
 
@@ -32,8 +32,8 @@
 
 ## 谁依赖它
 
-- [`agent-runtime`](agent-runtime.md)：`session.checkpoint`（必需）
+没有别的插件依赖它提供的服务。
 
 ## 改动何时生效
 
-替换或停用这个插件：重启应用后生效。原因：Host 插件，重启应用后加载。
+替换或停用这个插件：空闲后生效（没有对话在运行时原地替换）。原因：内核插件。

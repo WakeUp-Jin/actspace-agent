@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_HARNESS_ENTRIES } from "../harness/default-harness-definition.js";
 import { TRUSTED_LOADER_ENTRIES } from "../profiles/composition.js";
 import { agentFormFor, MAIN_AGENT_FORM } from "../main-agent-form.js";
-import { handExcludedToolNames, harnessEntriesOffByDefault, PLUGIN_CATALOG, SEED_DISABLED_HARNESS_ENTRIES, SEED_DISABLED_HOST_ENTRIES, seedDisabledPlugins, PLUGIN_PACKAGES_OUTSIDE_DEFAULT, pluginCatalogEntry } from "../plugin-catalog.js";
+import { handExcludedToolNames, harnessEntriesOffByDefault, PLUGIN_CATALOG, pluginInstances, SEED_DISABLED_HARNESS_ENTRIES, SEED_DISABLED_HOST_ENTRIES, seedDisabledPlugins, PLUGIN_PACKAGES_OUTSIDE_DEFAULT, pluginCatalogEntry } from "../plugin-catalog.js";
 
 const behavior = (id: string) => pluginCatalogEntry(id)!.manifest.behaviors[0];
 
@@ -15,19 +15,21 @@ describe("plugin catalog", () => {
   it("derives the Host loader entries from the manifests (id, name, inject)", () => {
     const hostRows = PLUGIN_CATALOG.filter(entry => entry.loaders.includes("host"));
     expect(TRUSTED_LOADER_ENTRIES.map(entry => entry.id)).toEqual([
-      "actspace-runtime", "session-journal", "session-persistence", "session-jsonl", "session-projection", "session-runtime", "session-checkpoint-policy",
-      "llm-service", "todo-projection", "core-agent", "context-texts", "roster", "space-board", "space", "agent-runtime", "hand-service", "headless-runner", "agent-host", "desktop-app", "english-learning", "side-chat", "session-transcript",
-      "stats-read-model", "harness-evaluation", "harness-engineer", "harness-engineer-prompt",
+      "actspace-runtime", "session-journal", "session-persistence", "session-jsonl", "session-projection", "session-runtime",
+      "llm-service", "core-agent", "context-texts", "roster", "space-board", "space", "agent-runtime", "hand-service", "headless-runner", "agent-host", "desktop-app", "english-learning", "session-transcript",
+      "stats-read-model", "harness-evaluation", "harness-engineer",
       "subscription", "im-feishu", "im-schedule", "im-github", "im-email", "im-webhook",
     ]);
     expect(TRUSTED_LOADER_ENTRIES).toEqual(hostRows.map(entry => ({ id: entry.id, name: entry.module, inject: [...(behavior(entry.id).injects ?? [])] })));
-    expect(TRUSTED_LOADER_ENTRIES).toContainEqual({ id: "todo-projection", name: "@actspace/tool-todo/projection", inject: ["session.projection"] });
+    // Behavior rows moved into each Harness (V1-02 §5): the Host no longer loads them.
+    for (const moved of ["session-checkpoint-policy", "todo-projection", "side-chat", "harness-engineer-prompt"]) expect(TRUSTED_LOADER_ENTRIES.map(entry => entry.id), moved).not.toContain(moved);
+    expect(TRUSTED_LOADER_ENTRIES).toContainEqual({ id: "context-texts", name: "@actspace/context-texts/plugin", inject: ["actspace.host.context-texts"] });
     expect(TRUSTED_LOADER_ENTRIES).toContainEqual({ id: "session-runtime", name: "@actspace/runtime/session", inject: ["actspace.host.session", "session.journal", "session.store", "session.projection"] });
   });
 
   it("derives the default Harness rows from the manifests", () => {
     expect(DEFAULT_HARNESS_ENTRIES.map(row => row[0])).toEqual([
-      "llm-service", "auto-review", "tools-approval", "sandbox", "sandbox-nono", "sandbox-seatbelt", "tools-runtime", "context-files", "context-engine", "prompt-runtime",
+      "session-checkpoint-policy", "llm-service", "todo-projection", "context-texts", "side-chat", "harness-engineer-prompt", "auto-review", "tools-approval", "sandbox", "sandbox-nono", "sandbox-seatbelt", "tools-runtime", "context-files", "context-engine", "prompt-runtime",
       "context-assembly", "context-system", "context-rules", "context-skills", "context-runtime", "context-conversation", "context-tools", "context-background-tasks",
       "context-disclosure", "compaction-runtime", "filesystem-read", "filesystem-search", "filesystem-write", "web-tools", "deep-search", "remote-hand", "image-generation", "shell-tools",
       "image-inspection", "document", "todo-tools", "browser-tools", "background-tasks", "subagent-tools", "subagent-codex", "subagent-claude-code", "stats-query", "plugin-manager", "space-tools", "agent-factory",
@@ -65,6 +67,15 @@ describe("plugin catalog", () => {
 
   it("registers codecs only where the manifest declares one", () => {
     for (const entry of PLUGIN_CATALOG) expect(entry.codec !== undefined, entry.id).toBe(entry.manifest.codecs.length > 0);
+  });
+
+  it("says which rows load one copy and which one copy per Harness (V1-02 §5)", () => {
+    expect(PLUGIN_CATALOG.filter(entry => pluginInstances(entry) === "per-harness").map(entry => entry.id)).toEqual(expect.arrayContaining(["context-texts", "session-checkpoint-policy", "todo-projection", "side-chat", "harness-engineer-prompt", "agent-factory", "tools-runtime"]));
+    // Engine rows stay single (one journal codec, one store, one session runtime): V1-02 §5.
+    for (const id of ["session-journal", "session-persistence", "session-runtime", "stats-read-model"]) expect(pluginInstances(pluginCatalogEntry(id)!), id).toBe("global");
+    // A row loaded on both sides is per-Harness exactly when it says so.
+    expect(pluginInstances(pluginCatalogEntry("llm-service")!)).toBe("global");
+    expect(pluginInstances(pluginCatalogEntry("context-texts")!)).toBe("per-harness");
   });
 
   it("has unique ids, a display on every row consistent with its loaders, and unique outside-default packages", () => {

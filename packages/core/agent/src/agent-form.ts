@@ -88,3 +88,16 @@ export function activateAgentFormTools(form: AgentForm, scope: AgentScope, runti
   }
   return Object.freeze({ id: form.id, version: form.version, members: Object.freeze(members) });
 }
+
+/**
+ * The form one Harness can actually fill. A required member whose plugin registered none of its tools in this Harness
+ * (the Harness switched the plugin off or left it out) is treated as optional there, so the main Agent of that Harness
+ * can still be created; a member that registered only part of its tools is still incomplete and still fails the activation.
+ * With every member present, the result has the same members and the same `required` flags as `form`.
+ */
+export function agentFormForRegisteredTools(form: AgentForm, runtime: ToolRuntimeContract): AgentForm {
+  const available = new Map(runtime.registry.listDefinitions().map(definition => [definition.name, definition]));
+  const absent = (member: AgentFormMember) => member.dynamicTools !== true && !member.toolNames.some(name => available.get(name)?.pluginId === member.id);
+  if (!form.members.some(member => member.required && absent(member))) return form;
+  return Object.freeze({ ...form, members: Object.freeze(form.members.map(member => member.required && absent(member) ? Object.freeze({ ...member, required: false }) : member)) });
+}

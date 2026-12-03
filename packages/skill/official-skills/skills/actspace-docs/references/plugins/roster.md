@@ -24,11 +24,16 @@
 
 ## 依赖的服务
 
-没有。
+- `actspace.host.session`（必需）
+- `session.runtime`（必需）
 
 ## 注册的工具
 
 没有。
+
+## 登记的事件类型
+
+- `space/roster-changed`
 
 ## 谁依赖它
 

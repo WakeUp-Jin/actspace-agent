@@ -36,6 +36,8 @@ export function sessionInventory(dataRoot: string, sessions: readonly RuntimeSes
       id: session.sessionId, title: session.metadata.title, createdAt: session.createdAt, updatedAt: session.updatedAt,
       workspaceRoot: session.workspaceRoot, model: models.get(session.sessionId) ?? "", kind, turnCount: session.completedTurnCount ?? 0,
       transcriptPath: transcriptPath(dataRoot, session.sessionId),
+      ...(session.ownerAgentId ? { ownerAgentId: session.ownerAgentId } : {}),
+      ...(session.space ? { space: session.space } : {}),
       updatedSinceLastRun: updatedAfter === undefined || Date.parse(session.updatedAt) > Date.parse(updatedAfter),
     });
   });

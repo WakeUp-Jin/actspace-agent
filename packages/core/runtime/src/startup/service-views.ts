@@ -14,12 +14,12 @@ import type { HARNESS_ENGINEER_SESSIONS_VIEW } from "@actspace/harness-engineer/
 import type { PLUGIN_EDITS_HOST_VIEW } from "@actspace/plugin-manager";
 import type { CHECKPOINT_SESSIONS_VIEW, SESSION_CHECKPOINT_SERVICE } from "@actspace/session-checkpoint-policy";
 import type { JSONL_STORAGE_HOST_VIEW } from "@actspace/session-persistence-jsonl";
-import type { ROSTER_SERVICE } from "@actspace/roster";
+import type { ROSTER_HOST_VIEW, ROSTER_SERVICE, ROSTER_SESSIONS_VIEW, ROSTER_SPACES_VIEW } from "@actspace/roster";
 import type { SESSION_STORAGE_SERVICE } from "@actspace/session-storage";
 import type { SPACE_SERVICE } from "@actspace/space";
 import type { SPACE_BOARD_SERVICE } from "@actspace/space-board";
 import type { TOOL_SPACE_BOARD_VIEW, TOOL_SPACE_ROSTER_VIEW, TOOL_SPACE_SESSIONS_VIEW, TOOL_SPACE_SPACE_VIEW } from "@actspace/tool-space";
-import type { TRANSCRIPT_HOST_VIEW, TRANSCRIPT_SESSIONS_VIEW, TRANSCRIPT_STORAGE_VIEW } from "@actspace/session-transcript";
+import type { TRANSCRIPT_HOST_VIEW, TRANSCRIPT_ROSTER_VIEW, TRANSCRIPT_SESSIONS_VIEW, TRANSCRIPT_STORAGE_VIEW } from "@actspace/session-transcript";
 import type { SIDE_CHAT_SESSIONS_VIEW } from "@actspace/side-chat";
 import type { BROWSER_TOOLS_SERVICE } from "@actspace/tool-browser";
 import type { SHELL_SESSION_HOST_VIEW, SHELL_TOOLS_SERVICE } from "@actspace/tool-shell";
@@ -57,6 +57,7 @@ export type ServiceViewConformance = {
   readonly handSessions: Covers<Sessions, ServiceOf<typeof HAND_SESSIONS_VIEW>>;
   readonly harnessEngineerSessions: Covers<Sessions, ServiceOf<typeof HARNESS_ENGINEER_SESSIONS_VIEW>>;
   readonly toolSpaceSessions: Covers<Sessions, ServiceOf<typeof TOOL_SPACE_SESSIONS_VIEW>>;
+  readonly rosterSessions: Covers<Sessions, ServiceOf<typeof ROSTER_SESSIONS_VIEW>>;
   // agent.runtime
   readonly applicationAgentRuntime: Covers<AgentRuntime, ServiceOf<typeof APPLICATION_AGENT_RUNTIME_VIEW>>;
   readonly headlessAgentRuntime: Covers<AgentRuntime, ServiceOf<typeof HEADLESS_AGENT_RUNTIME_VIEW>>;
@@ -67,6 +68,7 @@ export type ServiceViewConformance = {
   readonly transcriptHost: Covers<SessionHost, ServiceOf<typeof TRANSCRIPT_HOST_VIEW>>;
   readonly evaluationHost: Covers<SessionHost, ServiceOf<typeof EVALUATION_HOST_VIEW>>;
   readonly harnessEngineerHost: Covers<SessionHost, ServiceOf<typeof HARNESS_ENGINEER_HOST_VIEW>>;
+  readonly rosterHost: Covers<SessionHost, ServiceOf<typeof ROSTER_HOST_VIEW>>;
   // actspace.host.agent
   readonly disclosureHost: Covers<AgentHost, ServiceOf<typeof DISCLOSURE_HOST_VIEW>>;
   readonly pluginEditsHost: Covers<AgentHost, ServiceOf<typeof PLUGIN_EDITS_HOST_VIEW>>;
@@ -80,5 +82,7 @@ export type ServiceViewConformance = {
   readonly toolSpaceSpace: Covers<ServiceOf<typeof SPACE_SERVICE>, ServiceOf<typeof TOOL_SPACE_SPACE_VIEW>>;
   readonly toolSpaceBoard: Covers<ServiceOf<typeof SPACE_BOARD_SERVICE>, ServiceOf<typeof TOOL_SPACE_BOARD_VIEW>>;
   readonly toolSpaceRoster: Covers<ServiceOf<typeof ROSTER_SERVICE>, ServiceOf<typeof TOOL_SPACE_ROSTER_VIEW>>;
+  readonly rosterSpaces: Covers<ServiceOf<typeof SPACE_SERVICE>, ServiceOf<typeof ROSTER_SPACES_VIEW>>;
+  readonly transcriptRoster: Covers<ServiceOf<typeof ROSTER_SERVICE>, ServiceOf<typeof TRANSCRIPT_ROSTER_VIEW>>;
   readonly factoryShellTools: Covers<ServiceOf<typeof SHELL_TOOLS_SERVICE>, ServiceOf<typeof FACTORY_SHELL_TOOLS_VIEW>>;
 };

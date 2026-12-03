@@ -106,13 +106,14 @@ const DESCRIPTION = '统计一段文字的字符数、词数和行数';
 const addWordTool = async () => [start('word-tool', PURPOSE), ...writeSteps(0, await templateFiles('tool-bundle')), submit('word-tool', '新增插件包 tool-bundle')];
 const ADDED = 1 + (TEMPLATE_FILES.length + 1) + 1; // start, the files and harness.yml, submit
 
-const SIDE_CHAT_PLUGIN = 'bundles/my-side-chat/plugins/side-chat/src/plugin.ts';
-const SIDE_CHAT_HEAD = 'export function apply(ctx: CordisContext): void {';
-/** Copies the Host plugin `side-chat` into bundle `my-side-chat` and inserts `code` at the top of its `apply`, then submits. Steps 0–2 (results 0–2). */
-const editSideChat = (code, name = 'my-side-chat') => [
-  start(name, '复制侧边对话并改一处', { copy: ['side-chat'], bundle: 'my-side-chat' }),
-  rewrite(0, SIDE_CHAT_PLUGIN, text => { assert.ok(text.includes(SIDE_CHAT_HEAD), 'side-chat apply signature changed; update this test'); return text.replace(SIDE_CHAT_HEAD, `${SIDE_CHAT_HEAD}\n  ${code}`); }),
-  submit(name, '改了侧边对话'),
+// A Host-only row: side-chat now lives in every Harness, so a copy of it applies in place instead of waiting for a restart.
+const HOST_PLUGIN_FILE = 'bundles/my-stats-read-model/plugins/stats-read-model/src/plugin.ts';
+const HOST_PLUGIN_HEAD = 'export function apply(ctx: CordisContext): void {';
+/** Copies the Host plugin `stats-read-model` into bundle `my-stats-read-model` and inserts `code` at the top of its `apply`, then submits. Steps 0–2 (results 0–2). */
+const editHostPlugin = (code, name = 'my-stats-read-model') => [
+  start(name, '复制统计读模型并改一处', { copy: ['stats-read-model'], bundle: 'my-stats-read-model' }),
+  rewrite(0, HOST_PLUGIN_FILE, text => { assert.ok(text.includes(HOST_PLUGIN_HEAD), 'stats-read-model apply signature changed; update this test'); return text.replace(HOST_PLUGIN_HEAD, `${HOST_PLUGIN_HEAD}\n  ${code}`); }),
+  submit(name, '改了统计读模型'),
 ];
 const mainCount = fixture => git(fixture, 'rev-list', '--count', 'main').then(Number);
 const waitFor = async (read, accept, label) => { for (let i = 0; i < 400; i++) { const value = await read(); if (accept(value)) return value; await pause(50); } throw new Error(`Timed out: ${label}`); };
@@ -221,14 +222,14 @@ test('5. a copy of a kernel plugin: pending until idle; this turn keeps the old 
 
 test('6. a copy of a Host plugin: restart-required; after the restart it is loaded, main has the commit, pending is empty', { timeout: 300_000 }, async () => {
   await withFixture('copy-host', async ({ fixture, provider, open }) => {
-    const LOG = 'e2e-side-chat-copy-loaded';
+    const LOG = 'e2e-stats-read-model-copy-loaded';
     const first = await open();
-    const edited = await first.turn([...editSideChat(`console.error("${LOG}");`), () => call('harness_inspect', { query: 'runtime' })]);
+    const edited = await first.turn([...editHostPlugin(`console.error("${LOG}");`), () => call('harness_inspect', { query: 'runtime' })]);
     const text = edited.results[2];
     assert.equal(applicationOf(text), 'restart-required', text);
     assert.equal(effectiveOf(text), 'restart');
-    assert.match(text, /涉及的 Host 插件：side-chat/);
-    assert.equal(inspectJson(edited.results[3]).pending?.edit, 'my-side-chat');
+    assert.match(text, /涉及的 Host 插件：stats-read-model/);
+    assert.equal(inspectJson(edited.results[3]).pending?.edit, 'my-stats-read-model');
     assert.ok(!first.host.stderrText.includes(LOG), 'the copy is not loaded before the restart');
     const before = await mainCount(fixture);
     assert.equal((await approvedState(fixture)).pending !== undefined, true);
@@ -237,35 +238,35 @@ test('6. a copy of a Host plugin: restart-required; after the restart it is load
     const second = await open();
     await waitFor(() => approvedState(fixture), state => state.pending === undefined, 'pending cleared after the restart');
     assert.match(second.host.stderrText, /Harness started at level pending/);
-    assert.ok(second.host.stderrText.includes(LOG), `the copy of side-chat ran in the restarted Host\n${second.host.stderrText}`);
+    assert.ok(second.host.stderrText.includes(LOG), `the copy of stats-read-model ran in the restarted Host\n${second.host.stderrText}`);
     assert.equal(await mainCount(fixture), before + 1, 'the edit was merged into main by the restart');
     const state = await approvedState(fixture);
-    assert.equal(state.approved?.bundles?.['my-side-chat'] !== undefined, true, JSON.stringify(state));
+    assert.equal(state.approved?.bundles?.['my-stats-read-model'] !== undefined, true, JSON.stringify(state));
     const after = await second.turn([() => call('harness_inspect', { query: 'runtime' }), () => call('harness_inspect', { query: 'plugins' })]);
     const runtime = inspectJson(after.results[0]);
     assert.equal(runtime.level, 'pending');
     assert.equal(runtime.pending, null);
     assert.equal(runtime.approvedCommit, runtime.mainCommit);
     const plugins = inspectJson(after.results[1]).groups.flatMap(group => group.plugins);
-    assert.equal(plugins.find(plugin => plugin.id === 'side-chat' && plugin.source === '内置')?.state, '被替换');
+    assert.equal(plugins.find(plugin => plugin.id === 'stats-read-model' && plugin.source === '内置')?.state, '被替换');
     assert.deepEqual(provider.errors, []);
   });
 });
 
 test('7. a Host plugin copy whose apply throws: the Host is usable after the restart; harness_inspect edits has the whole load error', { timeout: 300_000 }, async () => {
   await withFixture('broken-host', async ({ fixture, open }) => {
-    const MESSAGE = 'e2e: broken copy of side-chat';
+    const MESSAGE = 'e2e: broken copy of stats-read-model';
     const first = await open();
-    const edited = await first.turn(editSideChat(`if (Date.now() > 0) throw new Error("${MESSAGE}");`));
+    const edited = await first.turn(editHostPlugin(`if (Date.now() > 0) throw new Error("${MESSAGE}");`));
     assert.equal(applicationOf(edited.results[2]), 'restart-required', edited.results[2]);
     const before = await mainCount(fixture);
     await first.host.stop();
 
     const second = await open();
-    assert.match(second.host.stderrText, new RegExp(`did not start \\(custom\\.my-side-chat[^)]*\\): .*${MESSAGE}`), second.host.stderrText);
+    assert.match(second.host.stderrText, new RegExp(`did not start \\(custom\\.my-stats-read-model[^)]*\\): .*${MESSAGE}`), second.host.stderrText);
     const after = await second.turn([() => call('harness_inspect', { query: 'edits' }), () => call('harness_inspect', { query: 'runtime' }), () => call('read_file', { path: '.' })]);
     const [edit] = inspectJson(after.results[0]).edits;
-    assert.equal(edit.name, 'my-side-chat');
+    assert.equal(edit.name, 'my-stats-read-model');
     assert.equal(edit.status, 'restart-failed');
     assert.equal(edit.failure.stage, 'restart-load');
     assert.match(edit.failure.message, new RegExp(MESSAGE));
@@ -361,7 +362,7 @@ test('11. while a restart is pending, another submit is check-failed and names t
     const { approver, turn } = await open();
     const files = await templateFiles('tool-bundle');
     const { results } = await turn([
-      ...editSideChat('// waiting for a restart'),
+      ...editHostPlugin('// waiting for a restart'),
       start('other-tool', '另一个修改'),
       ...writeSteps(3, files),
       submit('other-tool', '等待重启期间提交'),
@@ -369,9 +370,9 @@ test('11. while a restart is pending, another submit is check-failed and names t
     assert.equal(applicationOf(results[2]), 'restart-required', results[2]);
     const blocked = results[3 + 1 + files.length];
     assert.equal(applicationOf(blocked), 'check-failed', blocked);
-    assert.match(blocked, /Host 的判断：.*my-side-chat/, blocked);
+    assert.match(blocked, /Host 的判断：.*my-stats-read-model/, blocked);
     assert.deepEqual(approver.seen.map(request => request.toolName), ['plugin_edit_submit'], 'the blocked submit asked nothing');
-    assert.equal((await approvedState(fixture)).pending?.edit, 'my-side-chat');
+    assert.equal((await approvedState(fixture)).pending?.edit, 'my-stats-read-model');
   });
 });
 

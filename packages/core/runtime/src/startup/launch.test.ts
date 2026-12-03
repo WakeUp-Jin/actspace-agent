@@ -40,7 +40,7 @@ async function boot(dataRoot: string, attempt: LaunchAttempt) {
 
 /**
  * A Harness repository at `approved`, and an edit `my-chat` waiting for a restart: its branch has one commit, and its
- * selection replaces the side-chat Host row with a copy whose `apply` runs `body`.
+ * selection replaces the english-learning Host row (a Host-only row; side-chat now lives in each Harness) with a copy whose `apply` runs `body`.
  */
 async function pendingEdit(body: string, side: "host" | "harness" = "host") {
   const dataRoot = await temp("actspace-launch-data-");
@@ -55,7 +55,7 @@ async function pendingEdit(body: string, side: "host" | "harness" = "host") {
   await writeFile(join(record.worktree, "bundles/my-chat/note.md"), "侧边对话换成自己的版本\n");
   const committed = await commitWorktree(record, "换一个侧边对话");
   expect(committed.status).toBe("committed");
-  await writeEdit(dataRoot, { ...record, status: side === "harness" ? "pending-idle" : "pending-restart", pendingMerge: { kind: "修改", bundle: "my-chat", summary: "换一个侧边对话", changes: ["替换 Host 插件 side-chat"], verification: ["检查通过", "构建成功", "重启后生效"] } });
+  await writeEdit(dataRoot, { ...record, status: side === "harness" ? "pending-idle" : "pending-restart", pendingMerge: { kind: "修改", bundle: "my-chat", summary: "换一个侧边对话", changes: ["替换 Host 插件 english-learning"], verification: ["检查通过", "构建成功", "重启后生效"] } });
 
   const source = join(dataRoot, "source");
   await mkdir(join(source, "plugins/side-chat"), { recursive: true });
@@ -64,12 +64,12 @@ async function pendingEdit(body: string, side: "host" | "harness" = "host") {
   const plugin = defineBuiltinPluginManifest({ pluginId: "custom.my-chat", version: "0.1.0", name: "my-chat", entry: { entryId: "custom.my-chat.side-chat", behavior: "./plugins/side-chat/plugin.js", required: false }, host: { required: [], optional: [] }, frontend: null, injects: side === "host" ? ["session.runtime"] : [], contributions: { services: [], tools: [], prompts: [], events: [] } });
   plugin.behaviors[0]!.contracts = { services: { provides: [], requires: side === "host" ? [{ id: "session.runtime", version: 1 }] : [] }, events: { provides: [], requires: [] } };
   const artifact = await publishPluginArtifact({ sourceRoot: source, artifactRoot: harnessArtifactRoot(dataRoot), plugin, files: ["plugins/side-chat/plugin.js", BUILD_INFO_FILE] });
-  const hostPatch: Patch = { id: "custom-bundles-host", provenance: "harness-repo", operations: [{ id: "my-chat#1", kind: "replace", target: "side-chat", artifactId: artifact.artifactId, manifestEntryId: "custom.my-chat.side-chat" }] };
+  const hostPatch: Patch = { id: "custom-bundles-host", provenance: "harness-repo", operations: [{ id: "my-chat#1", kind: "replace", target: "english-learning", artifactId: artifact.artifactId, manifestEntryId: "custom.my-chat.side-chat" }] };
   const branchHead = (await headOf(harnessPaths(dataRoot).repo, record.branch))!;
   await writeApprovedState(dataRoot, {
     schemaVersion: 1, fallbacks: [],
     approved: { commit: approved, hostDigest: hostDigest([]), bundles: {}, hostEntries: [] },
-    pending: { commit: branchHead, hostDigest: hostDigest([]), bundles: { "my-chat": artifact.artifactId }, hostEntries: side === "host" ? ["side-chat"] : [], ...(side === "host" ? { hostPatch } : { harnessPatch: { id: "custom-bundles", provenance: "harness-repo", operations: [{ id: "my-chat#1", kind: "insert" as const, entry: { entryId: "my-idle-entry", artifactId: artifact.artifactId, manifestEntryId: "custom.my-chat.side-chat" } }] } }), edit: "my-chat" },
+    pending: { commit: branchHead, hostDigest: hostDigest([]), bundles: { "my-chat": artifact.artifactId }, hostEntries: side === "host" ? ["english-learning"] : [], ...(side === "host" ? { hostPatch } : { harnessPatch: { id: "custom-bundles", provenance: "harness-repo", operations: [{ id: "my-chat#1", kind: "insert" as const, entry: { entryId: "my-idle-entry", artifactId: artifact.artifactId, manifestEntryId: "custom.my-chat.side-chat" } }] } }), edit: "my-chat" },
   });
   return { dataRoot, approved, branchHead, artifact, record };
 }

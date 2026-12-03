@@ -73,6 +73,11 @@ export type ToolPreparedEnvironment = {
   readonly hostCapabilities: ReadonlySet<string>;
   readonly capabilitySet: ToolCapabilitySet;
   readonly approvalBroker?: ApprovalBroker;
+  /**
+   * The Agent that owns this Session, read when an approval request is built: a Session of an Agent in the roster names it,
+   * a base (main) Session has none. The request carries it as `ownerAgentId` so a UI can say which Agent is asking.
+   */
+  readonly ownerAgentId?: () => string | undefined;
   /** Failure text when an action needs approval and there is no broker (subagents set their own). */
   readonly approvalUnavailableMessage?: string;
   /** A forked subagent sees its parent's tools but may not run some of them; the text is the failure the model reads. */
@@ -410,6 +415,7 @@ export class PreparedToolExecution {
     const expiresAt = new Date(requestedAt.getTime() + (this.environment.approvalTimeoutMs ?? DEFAULT_APPROVAL_TIMEOUT_MS));
     const normalizedArgsDigest = createHash("sha256").update(canonicalJson(this.#args)).digest("hex");
     const grantSuggestions = await this.#grantSuggestions(reasons);
+    const ownerAgentId = this.environment.ownerAgentId?.();
     const request: ApprovalRequest = {
       schemaVersion: 1,
       requestId: randomUUID(),
@@ -417,6 +423,7 @@ export class PreparedToolExecution {
       sessionId: this.input.sessionId,
       agentRunId: this.input.agentRunId,
       agentId: this.input.agentId ?? `main:${this.input.sessionId}`,
+      ...(ownerAgentId === undefined ? {} : { ownerAgentId }),
       pluginId: this.pluginId,
       toolName: this.name,
       definitionDigest: this.definitionDigest,

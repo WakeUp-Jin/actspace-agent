@@ -1,5 +1,5 @@
 import { requireService } from "@actspace/cordis-adapter";
-import type { ContextTextsService } from "@actspace/shared";
+import { ROSTER_SERVICE_ID, SpaceServiceError, type ContextTextsService, type RosterService } from "@actspace/shared";
 import { sessionHistoryPrompt } from "./prompt.js";
 import { existsSync } from "node:fs";
 import { mkdir, open, rename, stat, writeFile } from "node:fs/promises";
@@ -10,6 +10,8 @@ import { runtimeInfo } from "@actspace/prompt/source-support";
 import type { SessionEventEnvelopeV1, SessionHeaderV1 } from "@actspace/session-journal";
 import type { RuntimeSessionListItem } from "@actspace/shared/runtime-v2";
 import { backfillTranscripts, sessionInventory } from "./history.js";
+import { queryAgentHistory, type AgentHistorySessions, type AgentHistoryQuery, type AgentHistoryPage } from "./query.js";
+import { OWN_HISTORY_PROMPT_ID, OWN_HISTORY_TEXT, TEXTS } from "./texts.js";
 import { sessionsRoot, transcriptPath } from "./paths.js";
 import { PLUGIN_ID, PROMPT_ID, sessionHistorySection } from "./prompt.js";
 import { EMPTY_TRANSCRIPT, foldTranscript, inheritedThroughSeq, reduceSubagentFacts, reduceTranscript, renderTranscript, type TranscriptBranch, type TranscriptState, type TranscriptSubagentFacts } from "./render.js";
@@ -18,7 +20,7 @@ type OpenSession = {
   readonly header: SessionHeaderV1;
   readonly journal: { project<T>(key: symbol, initial: () => T, reduce: (state: T, event: SessionEventEnvelopeV1) => T): T };
 };
-type SessionRuntime = { getOpen(sessionId: string): OpenSession | undefined };
+type SessionRuntime = { getOpen(sessionId: string): OpenSession | undefined } & AgentHistorySessions;
 type SessionStorage = {
   inspect(sessionId: string): Promise<{ readonly header: SessionHeaderV1 | null; readonly events: readonly SessionEventEnvelopeV1[] }>;
   listSessionIds(): Promise<readonly string[]>;
@@ -27,6 +29,7 @@ type HostSession = { readonly dataRoot: string };
 /** 这个包用到的三个服务各取一小块：打开着的会话、落盘的会话、数据目录。 */
 export const TRANSCRIPT_SESSIONS_VIEW = serviceView<SessionRuntime>(ACTSPACE_SERVICE_IDS.sessionRuntime);
 export const TRANSCRIPT_STORAGE_VIEW = serviceView<SessionStorage>(ACTSPACE_SERVICE_IDS.sessionStorage);
+export const TRANSCRIPT_ROSTER_VIEW = serviceView<Pick<RosterService, "ownerOf" | "sessionsOf">>(ROSTER_SERVICE_ID);
 export const TRANSCRIPT_HOST_VIEW = serviceView<HostSession>(ACTSPACE_SERVICE_IDS.hostSession);
 
 export const inject = Object.freeze(["context.texts", "actspace.host.session", "session.runtime", "session.storage"]);
@@ -97,6 +100,23 @@ export class SessionTranscriptService {
       }
     }
     await writeAtomic(path, sessionInventory(this.dataRoot, sessions, updatedAfter, models));
+  }
+
+  /** Caller cannot supply an Agent id: query scope always comes from the authenticated session. */
+  async queryOwnSessions(sessionId: string, query: AgentHistoryQuery = {}): Promise<AgentHistoryPage> {
+    const owner = this.#ownerOf(sessionId);
+    if (!owner) throw new SpaceServiceError("NOT_GLOBAL", "This session has no Agent owner; use the ordinary transcript files.");
+    const sessions = getService(this.ctx, TRANSCRIPT_SESSIONS_VIEW);
+    if (!sessions) throw new Error("Agent history requires session.runtime.");
+    return queryAgentHistory(this.dataRoot, sessions, owner, query);
+  }
+
+  #ownerOf(sessionId: string): string | undefined {
+    const roster = getService(this.ctx, TRANSCRIPT_ROSTER_VIEW);
+    const live = getService(this.ctx, TRANSCRIPT_SESSIONS_VIEW)?.getOpen(sessionId);
+    if (live) return live.journal.project<string | undefined>(Symbol.for("actspace.session-transcript.owner"), () => undefined,
+      (owner, event) => event.type === "session/agent-set" ? (event.data as { ownerAgentId: string | null }).ownerAgentId ?? undefined : owner);
+    return roster?.ownerOf(sessionId);
   }
 
   hasPrompt(sessionId: string): boolean { return this.#prompts.has(sessionId); }
@@ -195,10 +215,21 @@ export class SessionTranscriptService {
     const section = sessionHistorySection(this.root);
     this.#prompts.set(sessionId, extensions.registerMainSession(sessionId, {
       id: PROMPT_ID, owner: PLUGIN_ID, order: 100, criticality: "optional", fields: ["system"],
-      get: (context, write) => {
+      get: async (context, write) => {
         // Chat mode has no file tools to read a transcript with.
         if (runtimeInfo(context).mode === "chat") return;
-        write({ system: { sections: [{ id: PROMPT_ID, owner: PLUGIN_ID, order: 4800, content: section, entry: { id: `system/${PROMPT_ID}`, variables: { root: this.root } } }], modelFacts: [] } });
+        const owner = this.#ownerOf(sessionId);
+        if (owner) {
+          const roster = getService(this.ctx, TRANSCRIPT_ROSTER_VIEW);
+          if (!roster) throw new Error("Agent history requires space.roster.");
+          const records = (await roster.sessionsOf(owner, { limit: 20 })).map(item => ({
+            title: item.title ?? "", updatedAt: item.updatedAt, location: item.spaceId ? { spaceId: item.spaceId } : { kind: "standalone" },
+            transcriptPath: transcriptPath(this.dataRoot, item.sessionId),
+          }));
+          const variables = { records: JSON.stringify(records) };
+          write({ system: { sections: [{ id: OWN_HISTORY_PROMPT_ID, owner: PLUGIN_ID, order: 4800,
+            content: OWN_HISTORY_TEXT.replace("{{records}}", variables.records), entry: { id: `system/${OWN_HISTORY_PROMPT_ID}`, variables } }], modelFacts: [] } });
+        } else write({ system: { sections: [{ id: PROMPT_ID, owner: PLUGIN_ID, order: 4800, content: section, entry: { id: `system/${PROMPT_ID}`, variables: { root: this.root } } }], modelFacts: [] } });
       },
     }));
   }
@@ -288,6 +319,10 @@ export function apply(ctx: CordisContext): void {
   const texts = requireService(ctx, serviceKey<ContextTextsService>("context.texts"), "Session prompt");
   const removeText = texts.register({ id: `system/${PROMPT_ID}`, text: sessionHistoryPrompt("{{root}}"), variables: ["root"], resident: true, owner: { kind: "builtin", pluginId: PLUGIN_ID } });
   ctx.effect?.(() => removeText, "session-prompt.text");
+  for (const entry of TEXTS) {
+    const remove = texts.register(entry);
+    ctx.effect?.(() => remove, `session-prompt.text.${entry.id}`);
+  }
   const service = new SessionTranscriptService(ctx, host.dataRoot);
   provideService(ctx, SESSION_TRANSCRIPT_SERVICE, service);
   ctx.effect?.(() => () => service.dispose(), "session-transcript");

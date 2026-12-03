@@ -10,6 +10,6 @@ export const manifest = defineBuiltinPluginManifest({
   entry: { entryId: "subscription", behavior: "./plugin.js" },
   host: { required: [], optional: [] },
   frontend: null,
-  injects: ["space.service"],
+  injects: ["space.service", "actspace.host.subscription"],
   contributions: { services: ["im.subscription"], tools: [], prompts: [], events: [] },
 });

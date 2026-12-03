@@ -260,6 +260,7 @@ async function bootRuntime(roots: AppDataRoots): Promise<void> {
     roots,
     models: modelRuntimeService,
     approvals: approvalRegistry,
+    subscriptionSecrets: settingsService.subscriptionSecrets(),
     browser: browserBridgeService,
     nonoPath,
     python: pythonRuntimeService.forBash(),

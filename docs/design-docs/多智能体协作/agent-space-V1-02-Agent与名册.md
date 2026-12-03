@@ -108,6 +108,31 @@ harness/repo/
 - 设置页的内置插件开关。它在配置文件之前起作用，所以被开关关掉的内置插件，任何 Agent 的配置都开不回来。
 - 「停用所有自定义插件」。打开后所有 Agent 都退回到只用内置插件。
 
+### 5.1 共用的插件按三类拆（批 2）
+
+「每个 Agent 一套 harness」要成立，原来只在 Host 里装一份的插件得先分清：哪些是「这套 harness 怎么做事」，哪些是「大家共用的资源」，哪些是「整个应用只能有一个的引擎」。三类做法不同。
+
+| 类 | 做法 | 包括 |
+| --- | --- | --- |
+| 行为类 | 从 Host 搬进 harness，每套 harness 各装一份，互不影响 | `context-texts`（Host 里同时留一份给 Host 代码）、`session-checkpoint-policy`、`todo-projection`、`side-chat`、`harness-engineer-prompt` |
+| 资源类 | 还在 Host，只加一个「属于哪个 harness / 哪个 Agent」的维度 | 审批（请求带 `ownerAgentId`）、`agent.registry`（只记是哪套 harness 登记的，实例表仍是一张）、`session.projection` 的投影贡献者（按 harness 引用计数）、主 Agent 的形态（每套 harness 自己的，工具没装就把必选成员当可选） |
+| 引擎类 | 不复制，保持一份 | 日志编码（journal codec）、持久化、`session-runtime`、`stats-read-model` |
+
+**为什么引擎类不复制。**
+
+- 一个会话文件只能有一个写入者。复制持久化或 `session-runtime`，就会有两份对同一个目录写，顺序和落盘屏障都保证不了。
+- 日志编码是数据格式，不是策略。一份会话里的事件，不管哪套 harness 写的，读出来必须一样。
+- 会话归属已经记在会话里（`ownerAgentId`，没有就是 `main`）。引擎只需要在读的时候带上这个字段，不需要按 harness 分开存。V1 里没有需要按归属过滤的读法，所以也没加；将来要加，只加过滤，不拆引擎。
+- 统计读的是同一批日志，复制出来的两份只会各算一半。
+
+**文本登记表（`context-texts`）。** Host 里只有一个「表中心」。默认文本（通知、后台任务、子 Agent 这些）由 Host 登记一次，所有 harness 都看得到；每套 harness 自己登记的默认文本和上下文文件批次，只有它自己看得到，同一个文本 id 各取各的。Host 代码没有会话归属，读的是 `main` 的那一张。一套 harness 离开时，它登记的东西跟着撤掉。
+
+**审批。** 审批请求里的 `ownerAgentId` 是这条会话属于哪个 Agent；底座会话没有这个字段，请求和以前一样。列出待处理审批时可以按它过滤。
+
+**插件页。** 目录里新增一个字段，说明一行是「每套 harness 一份」还是「全局一份」；插件页按它显示，不再把 Host 里有行的都当全局。
+
+**`english-learning` 留在 Host。** 它只是 Host 一侧的功能（学习会话的入口），不影响任何一套 harness 怎么做事，搬进 harness 没有收益。
+
 ## 6. 局部和全局
 
 | 事项 | 做法 |
@@ -161,6 +186,12 @@ A20 留了一个问题：靠记忆，还是靠查历史。**建议靠查历史�
 
 要做的：这类插件现在在进程里只有一份，要继续解耦，让一个 Agent 的 harness 能带上自己的那一份副本，第一版就要做到。怎么拆在执行计划里定。生效时机照实写（比如要重启），但范围只是这一个 Agent。
 
+**怎么拆（批 2 已做，分类和理由见 5.1）：** 行为类的 Host 行搬进 harness，每套 harness 装自己的一份，改它走和别的 harness 插件一样的「复制、改副本」；资源类留在 Host，加上归属维度；引擎类不复制。
+
+**`hostPatch` 收窄。** 一个修改包的 Host 一侧，原来可以替换、停用、移除任何一个 Host 行。现在凡是「在 harness 里也装一份」的行（上面搬走的几个，以及两边都有的 `llm-service`、`context-texts`），`hostPatch` 碰它就报错，错误里写明「改成在 harness 里装副本」。只剩 Host 才有的行还能用 `hostPatch` 改。原因：改 Host 那一份只会影响 Host 代码，每套 harness 里的那一份原样不动，用户会以为改了其实没生效。
+
+升级时的后果：以前用 `hostPatch` 替换这几个行的自定义修改，下次启动会因为这条规则装不上，按现有的失败回退走（退回上一个能用的版本），修改包需要改成 harness 一侧的写法。
+
 ### 8.3 Harness 工程师按 Agent 工作（U3，已定 Q3）
 
 现在：读全部会话，改全局那一份。
@@ -191,6 +222,11 @@ A20 留了一个问题：靠记忆，还是靠查历史。**建议靠查历史�
 | `packages/harness-evolution/plugin-manager` | `plugin_edit_*` 按会话归属决定目标；普通会话长成 Agent 的流程 |
 | `packages/harness-evolution/harness-engineer` | 读历史、统计、运行的会话都按 Agent；提议合并 |
 | `packages/session/session-transcript` | 「属于你的记录」清单、查更早记录的工具、按 Agent 的读权限 |
+| `packages/context/context-texts`（批 2） | 一个表中心，每套 harness 一张表；默认文本全局登记一次；Host 代码读 `main` 的 |
+| `packages/core/runtime` 的 `default-harness.ts`、`plugin-catalog.ts`、`manifests.ts`、`startup/boot.ts`、`profiles/composition.ts`（批 2） | 五个行为类行搬进 harness；共享服务列表加 `actspace.host.context-texts`；目录加「每套一份 / 全局一份」字段；`hostPatch` 碰搬走的行报错 |
+| `packages/core/runtime` 的 `harness/agent-factory-plugin.ts`、`packages/core/agent`（批 2） | `agent.registry` 记登记的 harness；主 Agent 形态按每套 harness 已装的工具收窄；审批请求带 `ownerAgentId` |
+| `packages/session/session-projection`、`packages/todo/tool-todo`、`packages/side-chat/side-chat`、`packages/harness-evolution/harness-engineer`（批 2） | 投影贡献者按 harness 引用计数；侧边对话和工程师提示词只服务本套 harness 的会话 |
+| `packages/core/tool-runtime`、`packages/host/agent-host`、`apps/desktop/src/main`（批 2） | 审批请求、待处理列表带归属；插件页按目录字段显示范围 |
 | 新包（还不存在）`packages/space/roster` | 名册服务：Agent 的增删改查、局部变全局、会话到 Agent 的解析 |
 | `packages/util/shared/src/home-layout.ts`、[目录布局文档](../core-directory-layout.md) | 新增 `agents/` |
 | 升级迁移 | 第 8.1 节的搬迁，只跑一次，搬之前备份 |

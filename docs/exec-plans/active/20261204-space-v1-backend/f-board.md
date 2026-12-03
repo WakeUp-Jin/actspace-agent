@@ -18,6 +18,7 @@
    - 工具说明草稿放 `texts.ts`，I 统一改。
 3. **通知带进对话**（V1-05 第 5 节）：Space 里的每条会话在每次请求前比较版本号，变了才把当前有效通知作为补充上下文追加；压缩后重新挂上（照 `context-background-tasks`）。只比较内存里的版本号，不读文件。
 4. **结果通知里的未完成任务**：把 E 留的调用点接上看板服务。
+5. **Agent 读自己记录的工具**（D1 留下）：在 `tool-space` 的 harness 插件里注册 `AGENT_HISTORY_TOOL`，执行器用 `createAgentHistoryExecutor(transcriptService)`（`@actspace/session-transcript` 导出），transcript 服务经 serviceView 取 Host 共享服务。只在有 `ownerAgentId` 的会话里注册，包括不在 Space 里的 Agent 直聊（`gate.ts` 对这一个工具按 `ownerAgentId` 放开，其余 Space 工具仍只看 `space` 文件头）；底座会话不加。
 
 写法照现有代码：追加存储和折叠照 `SelectionStore`；补充上下文照 `context-background-tasks`。
 

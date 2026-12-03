@@ -1,6 +1,6 @@
 import { JsonlEventHistory } from "./event-history.js";
 import { randomUUID } from "node:crypto";
-import { mkdir, readdir, rename, rm, stat } from "node:fs/promises";
+import { readdir, rename, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { homePath } from "@actspace/shared";
 import { SessionError, SessionEventValidator, codecReadsHistory, validateSessionHeader, type EventCodecRegistry, type SessionHeaderV1 } from "@actspace/session-journal";
@@ -95,8 +95,9 @@ export class JsonlSessionStorage implements SessionStorage {
   async listSessionIds(): Promise<readonly string[]> {
     this.#assertOpen();
     const root = homePath(this.options.dataRoot, "sessions");
-    await mkdir(root, { recursive: true });
-    return (await readdir(root, { withFileTypes: true })).filter(item => item.isDirectory() && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(item.name)).map(item => item.name).sort();
+    // Listing must not create the directory: a run that never persists a Session leaves the data dir without `sessions/`.
+    const entries = await readdir(root, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => { if (error.code === "ENOENT") return []; throw error; });
+    return entries.filter(item => item.isDirectory() && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(item.name)).map(item => item.name).sort();
   }
 
   create(header: SessionHeaderV1): Promise<SessionStorageHandle> {

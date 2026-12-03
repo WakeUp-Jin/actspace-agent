@@ -1,0 +1,166 @@
+import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { homePath, type RosterChange, type SpaceRecord } from "@actspace/shared";
+import { AgentRoster, assertCanOwnSession, listLocalAgents } from "../service.js";
+
+const faults = vi.hoisted(() => ({ rename: false }));
+vi.mock("node:fs/promises", async importOriginal => {
+  const fs = await importOriginal<typeof import("node:fs/promises")>();
+  return { ...fs, rename: async (...args: Parameters<typeof fs.rename>) => { if (faults.rename) throw new Error("Injected rename failure"); return fs.rename(...args); } };
+});
+const roots: string[] = [];
+afterEach(async () => { faults.rename = false; for (const root of roots.splice(0)) await rm(root, { force: true, recursive: true }); });
+async function setup(options: Partial<ConstructorParameters<typeof AgentRoster>[0]> = {}) {
+  const dataRoot = await mkdtemp(join(tmpdir(), "roster-test-")); roots.push(dataRoot);
+  const roster = new AgentRoster({ dataRoot, listSessionsByAgent: async () => ({ items: [] }), ...options });
+  await roster.ready();
+  return { dataRoot, roster };
+}
+
+describe("AgentRoster", () => {
+  it("creates, updates and deletes atomically, reads memory, and reloads durable state", async () => {
+    const { dataRoot, roster } = await setup();
+    const changes: RosterChange[] = [];
+    const remove = roster.observe(change => changes.push(change));
+    const agent = await roster.create({ name: "  Reviewer  " });
+    expect(agent).toMatchObject({ schemaVersion: 1, name: "Reviewer", scope: "global", origin: "user", model: null, avatar: 0 });
+    expect(agent.id).toMatch(/^agt_/);
+    const path = homePath(dataRoot, "agents", agent.id, "agent.json");
+    expect((await stat(path)).mode & 0o777).toBe(0o600);
+    const model = { model: "openai:gpt-6.1" as const, thinking: "high" as const };
+    const updated = await roster.update(agent.id, { name: "Coder", description: "reviews changes", avatar: 3, model });
+    expect(Object.isFrozen(updated.model)).toBe(true);
+    expect((await new AgentRoster({ dataRoot }).get(agent.id))).toEqual(updated);
+    await writeFile(path, JSON.stringify({ ...updated, name: "disk-only" }));
+    expect((await roster.get(agent.id))?.name).toBe("Coder");
+    expect((await new AgentRoster({ dataRoot }).get(agent.id))?.name).toBe("disk-only");
+    await roster.delete(agent.id);
+    expect(await roster.get(agent.id)).toBeNull();
+    expect(await new AgentRoster({ dataRoot }).get(agent.id)).toBeNull();
+    expect(changes.map(change => change.type)).toEqual(["added", "updated", "removed"]);
+    remove();
+    await roster.create({ name: "Second" });
+    expect(changes).toHaveLength(3);
+  });
+
+  it("ignores partial temporary files after a crash and preserves the old value on rename failure", async () => {
+    const { dataRoot, roster } = await setup();
+    const agent = await roster.create({ name: "Old" });
+    const path = homePath(dataRoot, "agents", agent.id, "agent.json");
+    await writeFile(`${path}.interrupted.tmp`, '{"schemaVersion":');
+    const incomplete = homePath(dataRoot, "agents", "agt_incomplete");
+    await mkdir(incomplete);
+    await writeFile(join(incomplete, "agent.json.crashed.tmp"), "partial");
+    expect(await new AgentRoster({ dataRoot }).list()).toEqual([agent]);
+    faults.rename = true;
+    await expect(roster.update(agent.id, { name: "Lost" })).rejects.toThrow("Injected rename failure");
+    faults.rename = false;
+    expect(await roster.get(agent.id)).toEqual(agent);
+    expect(JSON.parse(await readFile(path, "utf8"))).toEqual(agent);
+    expect((await roster.update(agent.id, { name: "Recovered" })).name).toBe("Recovered");
+  });
+
+  it("lists only global Agents by default, scopes locals, and promotes without moving identity", async () => {
+    const { roster } = await setup({ getSpace: async id => ({ id, state: "active" }) as SpaceRecord });
+    const global = await roster.create({ name: "Global" });
+    const local = await roster.create({ name: "Worker", scope: { space: "spc_one" } });
+    const evolved = await roster.create({ name: "Evolved", scope: { session: "session-one" } });
+    expect(local.origin).toBe("coordinator");
+    expect(evolved.origin).toBe("evolved");
+    expect(await roster.list()).toEqual([global]);
+    expect(await listLocalAgents(roster, { space: "spc_one" })).toEqual([local]);
+    expect(await roster.listLocal({ session: "session-one" })).toEqual([evolved]);
+    expect(await roster.list({ scope: "all" })).toHaveLength(3);
+    const promoted = await roster.promote(local.id, { name: "Kept" });
+    expect(promoted).toMatchObject({ id: local.id, name: "Kept", scope: "global", origin: "coordinator", createdAt: local.createdAt });
+    expect(promoted.promotedAt).toBeDefined();
+    expect(await roster.list()).toEqual([global, promoted]);
+    expect((await roster.promote(local.id)).promotedAt).toBe(promoted.promotedAt);
+  });
+
+  it("rejects promotion from an archived or deleted Space and refuses unknown status", async () => {
+    const { roster } = await setup({ getSpace: async id => id === "spc_archived" ? ({ id, state: "archived" }) as SpaceRecord : null });
+    const archived = await roster.create({ name: "Archived", scope: { space: "spc_archived" } });
+    const removed = await roster.create({ name: "Removed", scope: { space: "spc_deleted" } });
+    await expect(roster.promote(archived.id)).rejects.toMatchObject({ code: "ARCHIVED", message: expect.stringMatching(/archived.*Restore/) });
+    await expect(roster.promote(removed.id)).rejects.toMatchObject({ code: "NOT_FOUND", message: expect.stringContaining("deleted") });
+    const { roster: noSpaces } = await setup();
+    const unverified = await noSpaces.create({ name: "Unknown", scope: { space: "spc_one" } });
+    await expect(noSpaces.promote(unverified.id)).rejects.toMatchObject({ code: "CONFLICT" });
+    expect((await roster.get(archived.id))?.scope).toEqual({ space: "spc_archived" });
+  });
+
+  it("only accepts a global, existing Agent for an ordinary new session", async () => {
+    const { roster } = await setup();
+    const global = await roster.create({ name: "Global" });
+    const local = await roster.create({ name: "Local", scope: { session: "session-one" } });
+    expect(await assertCanOwnSession(roster, global.id)).toBe(global);
+    await expect(roster.assertCanOwnSession(local.id)).rejects.toMatchObject({ code: "NOT_GLOBAL", message: expect.stringContaining("Promote") });
+    await expect(roster.assertCanOwnSession("agt_missing")).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await roster.delete(global.id);
+    await expect(roster.assertCanOwnSession(global.id)).rejects.toMatchObject({ code: "NOT_FOUND", message: expect.stringContaining("deleted") });
+  });
+
+  it("deletes local Agents and their configurations, preserving globals, bundles and session ownership", async () => {
+    const { dataRoot, roster } = await setup();
+    const local = await roster.create({ name: "Local", scope: { space: "spc_one" } });
+    const global = await roster.create({ name: "Global" });
+    const session = await roster.create({ name: "Session local", scope: { session: "s-one" } });
+    const other = await roster.create({ name: "Other local", scope: { space: "spc_other" } });
+    for (const id of [local.id, global.id]) {
+      await mkdir(homePath(dataRoot, "harnessRepo", "agents", id), { recursive: true });
+      await writeFile(homePath(dataRoot, "harnessRepo", "agents", id, "harness.yml"), "entries: []");
+    }
+    const pool = homePath(dataRoot, "harnessRepo", "bundles", "shared");
+    await mkdir(pool, { recursive: true });
+    await writeFile(join(pool, "package.json"), "{}");
+    roster.trackSession("old-work", local.id);
+    expect(await roster.deleteLocal({ space: "spc_one" })).toEqual([local.id]);
+    expect(await stat(homePath(dataRoot, "harnessRepo", "agents", local.id)).catch(() => null)).toBeNull();
+    expect(await stat(homePath(dataRoot, "agents", local.id)).catch(() => null)).toBeNull();
+    expect(await roster.list({ scope: "all" })).toEqual([global, session, other]);
+    expect(roster.ownerOf("old-work")).toBe(local.id);
+    expect(await roster.agentOfSession("old-work")).toBeNull();
+    expect(await readFile(join(pool, "package.json"), "utf8")).toBe("{}");
+    expect(await roster.deleteLocal({ session: "s-one" })).toEqual([session.id]);
+    expect(await roster.deleteLocal({ space: "spc_one" })).toEqual([]);
+  });
+
+  it("serializes concurrent updates and isolates listener failures from committed mutations", async () => {
+    const onObserverError = vi.fn();
+    const { roster } = await setup({ onObserverError });
+    roster.observe(() => { throw new Error("observer"); });
+    const agent = await roster.create({ id: "agt_fixed", name: "A" });
+    await Promise.all([roster.update(agent.id, { name: "B" }), roster.update(agent.id, { description: "C" })]);
+    expect(await roster.get(agent.id)).toMatchObject({ name: "B", description: "C" });
+    await expect(roster.create({ id: agent.id, name: "Duplicate" })).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(onObserverError).toHaveBeenCalledTimes(3);
+  });
+
+  it("validates paths and records, including unknown stored schema versions", async () => {
+    const { dataRoot, roster } = await setup();
+    await expect(roster.create({ id: "agt_../../escape", name: "bad" })).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+    await expect(roster.create({ name: " " })).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+    const agent = await roster.create({ name: "valid" });
+    const path = homePath(dataRoot, "agents", agent.id, "agent.json");
+    await writeFile(path, JSON.stringify({ ...agent, schemaVersion: 2 }));
+    await expect(new AgentRoster({ dataRoot }).ready()).rejects.toMatchObject({ code: "INVALID_ARGUMENT", message: expect.stringContaining(agent.id) });
+  });
+
+  it("adapts S pagination for recent sessions and resolves owners entirely in memory", async () => {
+    const listSessionsByAgent = vi.fn(async () => ({ items: [{ sessionId: "s-work", ownerAgentId: "agt_one", metadata: { title: "Work" }, updatedAt: "2026-12-04T00:00:00Z", space: { spaceId: "spc_one", role: "worker" } }] as never }));
+    const { roster } = await setup({ listSessionsByAgent });
+    const agent = await roster.create({ id: "agt_one", name: "One" });
+    roster.trackSession("s-work", agent.id);
+    expect(await roster.agentOfSession("s-work")).toBe(agent);
+    expect(await roster.sessionsOf(agent.id, { limit: 5, before: "cursor" })).toEqual([{ sessionId: "s-work", title: "Work", updatedAt: "2026-12-04T00:00:00Z", spaceId: "spc_one" }]);
+    expect(listSessionsByAgent).toHaveBeenCalledWith(agent.id, { limit: 5, after: "cursor" });
+    roster.trackSession("s-work", null);
+    expect(roster.ownerOf("s-work")).toBeUndefined();
+    expect(await roster.agentOfSession("s-work")).toBeNull();
+    await expect(roster.sessionsOf(agent.id, { limit: 0 })).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+    expect(await roster.detail(agent.id)).toMatchObject({ agent, config: { bundles: [], contextFiles: [] }, spaces: [] });
+  });
+});

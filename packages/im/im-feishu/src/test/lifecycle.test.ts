@@ -7,8 +7,9 @@ import { IM_FEISHU_SERVICE, IM_FEISHU_SERVICE_ID } from "../service-keys.js";
 
 function fakeContext(services: Record<string, unknown>) {
   const provided = new Map<string, unknown>();
-  const ctx = { get: (id: string) => provided.get(id) ?? services[id], provide: (id: string, value: unknown) => { provided.set(id, value); } };
-  return { ctx: ctx as never, provided };
+  const effects: (() => void)[] = [];
+  const ctx = { effect: (fn: () => unknown) => { const cleanup = fn(); if (typeof cleanup === "function") effects.push(cleanup as () => void); }, get: (id: string) => provided.get(id) ?? services[id], provide: (id: string, value: unknown) => { provided.set(id, value); } };
+  return { ctx: ctx as never, provided, dispose: () => effects.forEach(cleanup => { cleanup(); }) };
 }
 
 describe("im-feishu", () => {
@@ -22,15 +23,27 @@ describe("im-feishu", () => {
     expect(() => apply(fakeContext({}).ctx)).toThrow("requires im.subscription");
   });
 
+  it("unregisters its source when the plugin is disposed", () => {
+    let disposed = false;
+    const subscription = { registerSource: () => () => { disposed = true; } };
+    const context = fakeContext({ [SUBSCRIPTION_SERVICE_ID]: subscription });
+    apply(context.ctx);
+    expect(disposed).toBe(false);
+    context.dispose();
+    expect(disposed).toBe(true);
+  });
+
   it("two copies installed side by side do not share state", () => {
-    const subscription = {};
+    const registrations: unknown[] = [];
+    const subscription = { registerSource: (value: unknown) => { registrations.push(value); return () => {}; } };
     const first = fakeContext({ [SUBSCRIPTION_SERVICE_ID]: subscription });
     const second = fakeContext({ [SUBSCRIPTION_SERVICE_ID]: subscription });
     apply(first.ctx);
     apply(second.ctx);
     const one = first.provided.get(IM_FEISHU_SERVICE.id);
     const two = second.provided.get(IM_FEISHU_SERVICE.id);
-    expect(one).toMatchObject({ kind: "feishu", registered: false });
+    expect(one).toMatchObject({ kind: "feishu", registered: true });
     expect(one).not.toBe(two);
+    expect(registrations).toHaveLength(2);
   });
 });

@@ -148,8 +148,8 @@ A1 落成代码，其余包照用。不够用时报告主会话，不在自己�
 ## 进度记录
 
 - [x] 2026-12-04：设计确认（V1-01 到 V1-06，Q1–Q10），九份调查，分包和执行者确认。
-- [ ] 批 1：A1、A2、S、C。
-- [ ] 批 2：B、D1、G、H1、H2。
+- [x] 批 1：A1、A2、S、C（本地提交 7cfd1cf6；Sonnet 全量检查通过，test:scripts 两处由主会话修）。
+- [x] 批 2：B、D1、G、H1、H2 + 主会话派的接线（本地提交见 git log；Sonnet 全量检查后修了 6 处，`./scripts/ci.sh` 通过）。
 - [ ] 批 3：D2、E；端到端。
 - [ ] 批 4：F。
 - [ ] 批 5：I。
@@ -178,4 +178,33 @@ A1 落成代码，其余包照用。不够用时报告主会话，不在自己�
     - `agent-runtime-plugin.ts` 的重启通知还在用同步 `wake`，交 D2 改成 `wakePendingSessions`。
     - Space 拿到 AgentService 的接线交 E。
     - 同一 revision 卸载后再装回会重复写插件清单统计行，交 D2 去重。
+- 2026-12-04 批 2：
+  - 共同契约改了三处，由主会话在 shared 里改：
+    - `ExternalEvent.subscriptionIds`（必填）：来源按每条订阅过滤后，填上命中的订阅 id。
+    - `SourceField.generate`：secret 字段空着保存时，由订阅模块生成随机密钥。
+    - `SubscriptionChange` 加 `reply` 变体：回复外部时，发送中、已发、失败三种状态。
+  - 订阅：
+    - 同一事件命中同一 Space 的几条订阅时只投一次，按创建顺序取第一条为主订阅，回复也用它。
+    - 外部事件的正文包装用订阅模块导出的 `formatExternalEvent`。
+    - E 的 `deliver` 按 `(spaceId, event.id)` 幂等。
+    - 密钥经 Host 端口 `actspace.host.subscription` 读写，由桌面的 SettingsStore 提供，订阅模块不直接读写 `secrets.json`。
+  - 来源：
+    - 飞书的 handler 最多等 `receive` 2 秒，正常情况下先存再确认。
+    - 邮件用持久化的 replyId 加固定 Message-ID 防止重复发信。
+    - webhook 第一次分配端口后存下来，重启后地址不变；端口被占时报错，不悄悄换。
+  - 名册：
+    - `assertCanOwnSession`、`listLocalAgents` 是 roster 包的辅助函数，不进 shared 接口。
+    - 删除 Agent 时不删它的会话，归属保留。
+    - 「读自己的记录」的工具在 F 注册到 tool-space，Agent 直聊也能用。
+  - B：
+    - `english-learning` 留在 Host（只有 Host 侧入口，搬进 harness 没有好处）。
+    - `context-files` 不加 harnessId，它已经登记到所在 harness 自己的那张文本表。
+    - 用户已有的 `hostPatch` 如果替换的是搬走的行，升级后会装载失败、走回退，要写进升级说明。
+  - 接线：
+    - 两边都装的 `llm-service`、`context-texts`，bundle 补丁只改 harness 那份，Host 自己用的那份保持内置。Host 侧那份也要能替换，现在还没有路径，记为后续（显式指定 Host 一侧的重启生效补丁）。
+    - 本次启动被关掉的 Host 行（没有密钥端口时的订阅组），选择里的替换副本只记录（`HOST_REPLACEMENT_WAITING`），等有端口的 Host 再生效。
+    - CLI、无头、远程 Host 没有密钥库，整组订阅插件关掉，并记一条 `SUBSCRIPTION_UNAVAILABLE`。
+    - `JsonlSessionStorage.listSessionIds()` 不再顺手建目录。
+    - 投影注册表加 `seal:false` 的只读用法。
+  - 规模测试 `*.scale.test.ts` 专指会话日志在 1k 和 10k 事件上读取量相同的测试。订阅模块的事件量测试改名为 `events.volume.test.ts`，不登记。
 - 2026-12-04：调查后补进设计的两项（写进 V1-02）：文本登记表按 Agent 分开（r3）；Host 侧条目按「搬进 harness / 全局资源加适配层 / 全局契约按 Agent 路由」三种做法解耦，`hostPatch` 只留给追加事件编解码（r4 第 F 节）。

@@ -96,6 +96,8 @@ export type ApprovalRequest = {
   readonly sessionId: string;
   readonly agentRunId: string;
   readonly agentId: string;
+  /** The Agent (roster id, `agt_…`) that owns the Session; absent for a base (`main`) Session, so base requests are unchanged. */
+  readonly ownerAgentId?: string;
   readonly pluginId: string;
   readonly toolName: string;
   readonly definitionDigest: string;

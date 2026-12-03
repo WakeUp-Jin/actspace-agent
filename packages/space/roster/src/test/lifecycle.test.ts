@@ -1,41 +1,68 @@
-import { describe, expect, it } from "vitest";
-import { apply, inject } from "../plugin.js";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { createCordisRoot, emitNotification } from "@actspace/cordis-adapter";
+import { apply, inject, ROSTER_CHANGED_EVENT } from "../plugin.js";
 import { manifest } from "../manifest.js";
-import { ROSTER_SERVICE } from "../service-keys.js";
-import { createRosterSkeleton } from "../service.js";
+import type { AgentRoster } from "../service.js";
 
-function fakeContext(services: Record<string, unknown> = {}) {
-  const provided = new Map<string, unknown>();
-  const ctx = { get: (id: string) => provided.get(id) ?? services[id], provide: (id: string, value: unknown) => { provided.set(id, value); } };
-  return { ctx: ctx as never, provided };
+const directories: string[] = [];
+afterEach(async () => { for (const dir of directories.splice(0)) await rm(dir, { recursive: true, force: true }); });
+async function setup() {
+  const dataRoot = await mkdtemp(join(tmpdir(), "roster-plugin-")); directories.push(dataRoot);
+  const root = await createCordisRoot();
+  root.context.provide?.("actspace.host.session", { dataRoot });
+  root.context.provide?.("session.runtime", { list: async () => [{ sessionId: "s-old", ownerAgentId: "agt_existing" }], listByAgent: async () => ({ items: [] }), getOpen: () => undefined });
+  await root.mount("roster-test", ({ context }) => apply(context!));
+  return { root, service: root.getService<AgentRoster>("space.roster")! };
 }
 
-describe("roster", () => {
-  it("keeps the plugin inject list and the manifest in step and provides its service", () => {
+describe("roster plugin", () => {
+  it("keeps manifest injection in step, publishes global changes and maintains the owner index", async () => {
     expect([...inject]).toEqual([...(manifest.behaviors[0]?.injects ?? [])]);
-    expect(manifest.behaviors[0]?.provides).toEqual([ROSTER_SERVICE.id]);
+    const { root, service } = await setup();
+    try {
+      const changes: unknown[] = [];
+      root.context.on?.(ROSTER_CHANGED_EVENT, ((change: unknown) => changes.push(change)) as never);
+      expect(service.ownerOf("s-old")).toBe("agt_existing");
+      const agent = await service.create({ name: "One" });
+      expect(changes).toMatchObject([{ type: "added", agent }]);
+      emitNotification(root.context, "session/event", { type: "session/agent-set", data: { ownerAgentId: agent.id } }, { sessionId: "s-old" });
+      expect(service.ownerOf("s-old")).toBe(agent.id);
+      emitNotification(root.context, "session/event", { type: "session/agent-set", data: { ownerAgentId: null } }, { sessionId: "s-old" });
+      expect(service.ownerOf("s-old")).toBeUndefined();
+    } finally { await root.dispose(); }
   });
 
-  it("two copies installed side by side do not share state", () => {
-    const needed = {};
-    const first = fakeContext(needed);
-    const second = fakeContext(needed);
-    apply(first.ctx);
-    apply(second.ctx);
-    const one = first.provided.get(ROSTER_SERVICE.id);
-    const two = second.provided.get(ROSTER_SERVICE.id);
-    expect(one).toBeDefined();
-    expect(one).not.toBe(two);
+  it("an owner change during startup wins over the older inventory snapshot", async () => {
+    const dataRoot = await mkdtemp(join(tmpdir(), "roster-load-race-")); directories.push(dataRoot);
+    const root = await createCordisRoot();
+    let start!: () => void;
+    let release!: (items: unknown[]) => void;
+    const started = new Promise<void>(resolve => { start = resolve; });
+    const loaded = new Promise<unknown[]>(resolve => { release = resolve; });
+    root.context.provide?.("actspace.host.session", { dataRoot });
+    root.context.provide?.("session.runtime", { list: () => { start(); return loaded; }, listByAgent: async () => ({ items: [] }), getOpen: () => undefined });
+    const mounted = root.mount("roster-race", ({ context }) => apply(context!));
+    try {
+      await started;
+      emitNotification(root.context, "session/event", { type: "session/agent-set", data: { ownerAgentId: "agt_new" } }, { sessionId: "s-racing" });
+      release([{ sessionId: "s-racing", ownerAgentId: "agt_old" }]);
+      await mounted;
+      expect(root.getService<AgentRoster>("space.roster")!.ownerOf("s-racing")).toBe("agt_new");
+    } finally { await root.dispose(); }
   });
 
-  it("answers an unimplemented method with a clear error", async () => {
-    const service = createRosterSkeleton() as unknown as Record<string, (...args: unknown[]) => unknown>;
-    const names = Object.keys(service).filter(name => name !== "observe" && name !== "sessionContext" && name !== "sources");
-    expect(names.length).toBeGreaterThan(0);
-    for (const name of names) {
-      let failure: unknown;
-      try { await service[name]!(); } catch (error) { failure = error; }
-      expect(failure, name).toMatchObject({ code: "NOT_IMPLEMENTED" });
-    }
+  it("two installations do not share identities, owners or listeners", async () => {
+    const one = await setup();
+    const two = await setup();
+    try {
+      const agent = await one.service.create({ name: "Only one" });
+      one.service.trackSession("s-new", agent.id);
+      expect(await two.service.list()).toEqual([]);
+      expect(two.service.ownerOf("s-new")).toBeUndefined();
+      expect(one.service).not.toBe(two.service);
+    } finally { await one.root.dispose(); await two.root.dispose(); }
   });
 });

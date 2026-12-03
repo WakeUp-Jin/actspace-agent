@@ -30,7 +30,7 @@ import type { BootedRuntimeProfile } from "@actspace/runtime";
 import type { DesktopAppServiceContract } from "@actspace/desktop-app";
 import { bootDesktopRuntime } from "./desktop-host-adapter";
 import type { DesktopRuntimeModelPort } from "./model-port";
-import type { DesktopRuntimeApprovalPort, DesktopRuntimeBrowserPort, DesktopRuntimeRoots } from "./host-ports";
+import type { DesktopRuntimeApprovalPort, DesktopRuntimeBrowserPort, DesktopRuntimeRoots, DesktopSubscriptionSecrets } from "./host-ports";
 import { loadRuntimeModule, type RuntimeModule } from "./runtime-loader";
 
 /** Window in which consecutive text / thinking deltas share one renderer stream message. */
@@ -41,6 +41,8 @@ export type DesktopRuntimeRegistryOptions = {
   readonly roots: DesktopRuntimeRoots;
   readonly models: DesktopRuntimeModelPort;
   readonly approvals: DesktopRuntimeApprovalPort;
+  /** Source secrets for the subscription plugin: the settings store, never a second reader of secrets.json. */
+  readonly subscriptionSecrets?: DesktopSubscriptionSecrets;
   /** Absent when the 操控浏览器 plugin is switched off: no capability, no Browser Bridge reconfigure. */
   readonly browser?: DesktopRuntimeBrowserPort;
   /** Plugin ids switched off for this process (startup values; see resolvePluginSwitches). */
@@ -807,6 +809,7 @@ export class DesktopRuntimeRegistry {
       roots: this.options.roots,
       models: this.options.models,
       approvals: this.options.approvals,
+      ...(this.options.subscriptionSecrets === undefined ? {} : { subscriptionSecrets: this.options.subscriptionSecrets }),
       browser: this.options.browser,
       disabledPlugins: this.options.disabledPlugins,
       pluginConfig: this.options.pluginConfig,

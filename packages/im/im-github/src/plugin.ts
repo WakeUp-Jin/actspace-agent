@@ -1,12 +1,17 @@
-import { provideService, requireService, type CordisContext } from "@actspace/cordis-adapter";
+import { type CordisContext, provideService, requireService } from "@actspace/cordis-adapter";
 import { SUBSCRIPTION_SERVICE } from "@actspace/subscription";
+import { createGitHubSource } from "./service.js";
 import { IM_GITHUB_SERVICE } from "./service-keys.js";
-import { createGitHubSourceSkeleton } from "./service.js";
 
 export const inject = Object.freeze(["im.subscription"]);
 
-/** 骨架：只确认订阅服务在，再提供自己的状态服务。H 在这里经 `registerSource` 把来源登记进订阅服务。 */
 export function apply(ctx: CordisContext): void {
-  requireService(ctx, SUBSCRIPTION_SERVICE, "im-github");
-  provideService(ctx, IM_GITHUB_SERVICE, createGitHubSourceSkeleton());
+  const subscriptions = requireService(ctx, SUBSCRIPTION_SERVICE, "im-github");
+  const source = createGitHubSource();
+  const unregister = subscriptions.registerSource({
+    definition: { kind: source.kind, displayName: "GitHub", configSchema: source.configSchema, supportsReply: true },
+    plugin: source,
+  });
+  provideService(ctx, IM_GITHUB_SERVICE, source);
+  ctx.effect?.(() => unregister, "im.github");
 }

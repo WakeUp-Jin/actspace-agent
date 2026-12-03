@@ -1,4 +1,4 @@
-import { ContextTextRegistry } from "@actspace/context-texts";
+import { ContextTextHub, CONTEXT_TEXTS_HOST_PORT_ID, createContextTextsHostPort } from "@actspace/context-texts";
 import { apply as applyStatsReadModel, inject as statsReadModelInject } from "@actspace/stats-read-model/plugin";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -60,14 +60,17 @@ it("a plugin changed in place mid-turn adds and removes its tool from the next s
   const empty: StartupSelection = { commit: "c0", hostDigest: "h", bundles: {}, hostEntries: [] };
   const seen: Array<{ phase: string; step: number; tools: string[] }> = [];
   const applied: boolean[] = [];
+  const contextHub = new ContextTextHub();
   const ports = {
-    "context.texts": new ContextTextRegistry(),
+    // One hub: the Host row reads the same table the Host texts land in, and each Harness copy sees them.
+    "context.texts": contextHub.host(),
+    [CONTEXT_TEXTS_HOST_PORT_ID]: createContextTextsHostPort(contextHub),
     "actspace.host.sandbox": createNodeSandboxHostPort(),
     "agent.registry": new AgentRegistry(),
     "space.roster": {}, "space.service": {}, "space.board": {},
     ...Object.fromEntries(["web-tools", "image-generation", "image-inspection"].map(id => [`actspace.host.tools.${id}`, { createPorts: () => ({}) }])),
     "session.runtime": sessions,
-    "llm.auxiliary-requests": createAuxiliaryRequestRecorder(sessions), "session.journal": { registry }, "session.projection": {},
+    "llm.auxiliary-requests": createAuxiliaryRequestRecorder(sessions), "session.journal": { registry }, "session.projection": { registerContributor: () => () => {} },
     "actspace.host.session": { dataRoot: directory, runtimeId: "in-place" },
     "actspace.host.agent": { installation: runtimeInstallation(), disabledHarnessEntries: ["browser-tools"], evolution: { inspect: (context: any) => runtime.evolution.inspect(context), execute: (args: any, context: any) => runtime.evolution.execute(args, context) }, contextDisclosure: createContextHost(() => sessions, toolEnvironment), host, agentForm: MAIN_AGENT_FORM, toolEnvironment, workspaceRoot: directory, compositionDigest: "test", hostCapabilityDigest: "test", plugins: [] },
     "actspace.host.prompt": { workspaceRoot: directory, resolveSource: async () => emptyRuntimePromptSource() },
@@ -92,7 +95,6 @@ it("a plugin changed in place mid-turn adds and removes its tool from the next s
   await root.mount("host", ctx => { for (const [name, value] of Object.entries(ports)) ctx.provide(name, value); }, { provides: Object.keys(ports) });
   // 手工装配的 Host 也提供默认 Harness 依赖的真实统计服务。
   await root.mount("stats-read-model", ctx => applyStatsReadModel({ get: id => ctx.context.get?.(id), provide: ctx.provide, effect: (callback, key) => ctx.context.effect?.(callback, key) }), { provides: ["stats.read-model"], inject: statsReadModelInject });
-  root.context.provide?.("session.checkpoint", { flush: async (value: { sessionId: string; throughSeq: number }) => sessions.getOpen(value.sessionId)!.flush(value.throughSeq) });
   runtime = new AgentRuntimeService(root.context);
   await root.mount("subagent-host", ctx => { ctx.provide("actspace.host.subagents", runtime.subagents); ctx.provide("actspace.host.background-tasks", runtime.backgroundTasks); }, { provides: ["actspace.host.subagents", "actspace.host.background-tasks"] });
   await runtime.initialize(root.context);

@@ -11,7 +11,7 @@ kind: "package-group"
 
 | 包 | 角色 | 类别 | 默认 | 职责 |
 | --- | --- | --- | --- | --- |
-| `tool-todo` | 工具 | 全局+会话 | 开 | `todo_read`、`todo_write`（`todo-tools`，会话）和待办视图（`todo-projection`，全局）；带 Codec，事件 `plugin/actspace.todo/todo-write` |
+| `tool-todo` | 工具 | 会话 | 开 | `todo_read`、`todo_write`（`todo-tools`，会话）和待办视图（`todo-projection`，全局）；带 Codec，事件 `plugin/actspace.todo/todo-write` |
 
 ## 包之间怎么连
 

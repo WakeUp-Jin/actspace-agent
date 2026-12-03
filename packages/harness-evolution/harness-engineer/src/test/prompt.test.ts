@@ -3,13 +3,13 @@ import { PROMPT_HOST_PORT } from "@actspace/prompt";
 import { HARNESS_ENGINEER_PROMPT, HARNESS_ENGINEER_PROMPT_ID } from "../engineer-prompt.js";
 import { HARNESS_ENGINEER_SESSIONS_VIEW, HarnessEngineerPrompt } from "../prompt-plugin.js";
 
-function fakeContext(headers: Record<string, { harnessEngineer?: { runId: string } }>) {
+function fakeContext(headers: Record<string, { harnessEngineer?: { runId: string } }>, owners: Record<string, string | undefined> = {}) {
   const handlers = new Map<string, (payload: { sessionId: string }) => void>();
   const registered: Array<{ sessionId: string; contribution: { id: string; get(context: unknown, write: (value: unknown) => void): void } }> = [];
   const removed: string[] = [];
   const extensions = { registerMainSession: (sessionId: string, contribution: never) => { registered.push({ sessionId, contribution }); return () => { removed.push(sessionId); }; } };
   const services = new Map<string, unknown>([
-    [HARNESS_ENGINEER_SESSIONS_VIEW.id, { getOpen: (id: string) => (headers[id] ? { header: headers[id] } : undefined) }],
+    [HARNESS_ENGINEER_SESSIONS_VIEW.id, { getOpen: (id: string) => (headers[id] ? { header: { sessionId: id, ...headers[id] } } : undefined), snapshot: (session: { header: { sessionId: string } }) => ({ ownerAgentId: owners[session.header.sessionId] }) }],
     [PROMPT_HOST_PORT.id, { extensions }],
   ]);
   const ctx = {
@@ -52,5 +52,24 @@ describe("harness engineer prompt", () => {
     ]) expect(HARNESS_ENGINEER_PROMPT).toContain(phrase);
     // The prompt is a text entry without variables: a literal {{name}} would count as an undeclared variable in an override.
     expect(HARNESS_ENGINEER_PROMPT).not.toMatch(/\{\{[^{}\s]+\}\}/);
+  });
+
+  it("two Harness copies do not interfere: a session gets the prompt only from the copy of the Harness that runs its Agent (V1-02 §5)", () => {
+    const headers = { base: { harnessEngineer: { runId: "r1" } }, a: { harnessEngineer: { runId: "r2" } }, b: { harnessEngineer: { runId: "r3" } } };
+    const owners = { base: undefined, a: "agt_a", b: "agt_b" };
+    const copies = [["main", fakeContext(headers, owners)], ["agt_a", fakeContext(headers, owners)], ["agt_b", fakeContext(headers, owners)]] as const;
+    const prompts = copies.map(([harnessId, copy]) => new HarnessEngineerPrompt(copy.ctx, { harnessId }));
+    for (const [, copy] of copies) for (const sessionId of ["base", "a", "b"]) copy.handlers.get("session/created")!({ sessionId });
+    expect(copies.map(([, copy]) => copy.registered.map(entry => entry.sessionId))).toEqual([["base"], ["a"], ["b"]]);
+    prompts[1]!.dispose();
+    expect(copies[1]![1].removed).toEqual(["a"]);
+    expect(copies[0]![1].removed).toEqual([]);
+    expect(copies[2]![1].removed).toEqual([]);
+    expect(prompts[0]!.isAttached("base")).toBe(true);
+    // Without a Harness id (a Host row) every session is served, as before.
+    const host = fakeContext(headers, owners);
+    new HarnessEngineerPrompt(host.ctx);
+    for (const sessionId of ["base", "a", "b"]) host.handlers.get("session/created")!({ sessionId });
+    expect(host.registered.map(entry => entry.sessionId)).toEqual(["base", "a", "b"]);
   });
 });

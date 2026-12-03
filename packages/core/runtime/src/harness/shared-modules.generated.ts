@@ -7,6 +7,7 @@ export const SHARED_MODULES = [
   { specifier: "@actspace/agent-loop", from: "@actspace/runtime" },
   { specifier: "@actspace/agent-service", from: "@actspace/agent-host" },
   { specifier: "@actspace/agent/manifest", from: "@actspace/runtime" },
+  { specifier: "@actspace/append-store", from: "@actspace/subscription" },
   { specifier: "@actspace/approval/manifest", from: "@actspace/runtime" },
   { specifier: "@actspace/auto-review", from: "@actspace/runtime" },
   { specifier: "@actspace/auto-review/manifest", from: "@actspace/runtime" },
@@ -111,6 +112,10 @@ export const SHARED_MODULES = [
   { specifier: "@actspace/tool-subagent/manifest", from: "@actspace/runtime" },
   { specifier: "@actspace/tool-todo/manifest", from: "@actspace/runtime" },
   { specifier: "@actspace/tool-web/manifest", from: "@actspace/runtime" },
+  { specifier: "@larksuiteoapi/node-sdk", from: "@actspace/im-feishu" },
+  { specifier: "croner", from: "@actspace/im-schedule" },
+  { specifier: "imapflow", from: "@actspace/im-email" },
+  { specifier: "nodemailer", from: "@actspace/im-email" },
   { specifier: "yaml", from: "@actspace/context-texts" },
 ] as const satisfies readonly { readonly specifier: string; readonly from: string }[];
 

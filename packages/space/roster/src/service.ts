@@ -1,20 +1,190 @@
-import { notImplementedService, type RosterService } from "@actspace/shared";
+import { randomUUID } from "node:crypto";
+import { rm } from "node:fs/promises";
+import { homePath, SpaceServiceError, type AgentConfigSummary, type AgentCreateInput, type AgentDetail, type AgentPatch, type AgentRecord,
+  type AgentScope, type AgentSessionSummary, type AgentSpaceMembership, type RosterChange, type RosterListOptions, type RosterService, type SpaceRecord } from "@actspace/shared";
+import type { RuntimeSessionListItem } from "@actspace/shared/runtime-v2";
+import { assertAgentId, immutableRecord, loadAgents, validScope, writeAgent } from "./storage.js";
 
-/** 骨架：名册服务能装载，方法先抛「还没实现」。D1 在这个文件里换成真实现（agent.json 存取、会话对照表）。 */
-export function createRosterSkeleton(): RosterService {
-  return notImplementedService<RosterService>("roster", {
-    list: "async",
-    get: "async",
-    detail: "async",
-    create: "async",
-    update: "async",
-    promote: "async",
-    delete: "async",
-    deleteLocal: "async",
-    agentOfSession: "async",
-    ownerOf: "sync",
-    trackSession: "sync",
-    sessionsOf: "async",
-    observe: "sync",
-  }, { observe: () => () => undefined });
+export type RosterOptions = {
+  readonly dataRoot: string;
+  /** S's paged Agent query, adapted from AgentApplication.listSessionsByAgent / session.runtime.listByAgent. */
+  readonly listSessionsByAgent?: (agentId: string, input: { readonly after?: string; readonly limit: number }) => Promise<{ readonly items: readonly RuntimeSessionListItem[]; readonly nextCursor?: string }>;
+  readonly getSpace?: (spaceId: string) => Promise<SpaceRecord | null>;
+  readonly spacesOf?: (agentId: string) => Promise<readonly AgentSpaceMembership[]>;
+  /** D2 supplies the configuration summary; identity storage does not interpret harness configuration. */
+  readonly configOf?: (agentId: string) => Promise<AgentConfigSummary>;
+  readonly onChange?: (change: RosterChange) => void;
+  readonly onObserverError?: (error: unknown) => void;
+};
+
+export class AgentRoster implements RosterService {
+  readonly #agents = new Map<string, AgentRecord>();
+  readonly #owners = new Map<string, string>();
+  readonly #listeners = new Set<(change: RosterChange) => void>();
+  #tail: Promise<unknown> = Promise.resolve();
+  readonly #ready: Promise<void>;
+
+  constructor(private readonly options: RosterOptions) {
+    this.#ready = loadAgents(options.dataRoot).then(records => { for (const record of records) this.#agents.set(record.id, record); });
+  }
+
+  async ready(): Promise<void> { await this.#ready; }
+
+  async list(options: RosterListOptions = {}): Promise<readonly AgentRecord[]> {
+    await this.#ready;
+    return [...this.#agents.values()].filter(agent => options.scope === "all" || agent.scope === "global");
+  }
+
+  async get(agentId: string): Promise<AgentRecord | null> {
+    await this.#ready;
+    return this.#agents.get(agentId) ?? null;
+  }
+
+  async detail(agentId: string): Promise<AgentDetail | null> {
+    const agent = await this.get(agentId);
+    if (!agent) return null;
+    const [config, spaces, recentSessions] = await Promise.all([
+      this.options.configOf?.(agentId) ?? { bundles: [], contextFiles: [] },
+      this.options.spacesOf?.(agentId) ?? [], this.sessionsOf(agentId, { limit: 20 }),
+    ]);
+    return { agent, config, spaces, recentSessions };
+  }
+
+  async create(input: AgentCreateInput): Promise<AgentRecord> {
+    // Snapshot input before queuing; later caller mutation cannot change the pending write.
+    const scope = input.scope ?? "global";
+    if (!validScope(scope)) throw new SpaceServiceError("INVALID_ARGUMENT", "Agent scope must be global, a Space or a session.");
+    const next = immutableRecord({ schemaVersion: 1, id: input.id ?? `agt_${randomUUID()}`, name: typeof input.name === "string" ? input.name.trim() : input.name, description: input.description ?? "",
+      avatar: input.avatar ?? 0, model: input.model ?? null, scope,
+      origin: input.origin ?? (scope === "global" ? "user" : "space" in scope ? "coordinator" : "evolved"), createdAt: new Date().toISOString() });
+    return this.#mutate(async () => {
+      if (this.#agents.has(next.id)) throw new SpaceServiceError("CONFLICT", `Agent ${next.id} already exists.`);
+      await writeAgent(this.options.dataRoot, next);
+      this.#agents.set(next.id, next);
+      this.#emit({ type: "added", agent: next });
+      return next;
+    });
+  }
+
+  update(agentId: string, patch: AgentPatch): Promise<AgentRecord> {
+    // Whitelist mutable fields: never allow a runtime caller to patch identity or scope.
+    const fields: AgentPatch = { ...(patch.name !== undefined ? { name: patch.name.trim() } : {}),
+      ...(patch.description !== undefined ? { description: patch.description } : {}), ...(patch.avatar !== undefined ? { avatar: patch.avatar } : {}),
+      ...(patch.model !== undefined ? { model: patch.model === null ? null : { ...patch.model } } : {}) };
+    return this.#mutate(async () => {
+      const next = immutableRecord({ ...this.#require(agentId), ...fields });
+      await writeAgent(this.options.dataRoot, next);
+      this.#agents.set(agentId, next);
+      this.#emit({ type: "updated", agent: next });
+      return next;
+    });
+  }
+
+  promote(agentId: string, options: { readonly name?: string } = {}): Promise<AgentRecord> {
+    const name = options.name?.trim();
+    return this.#mutate(async () => {
+      const prior = this.#require(agentId);
+      if (typeof prior.scope === "object" && "space" in prior.scope) {
+        if (!this.options.getSpace) throw new SpaceServiceError("CONFLICT", `Cannot promote Agent ${agentId}: Space status is unavailable.`);
+        const space = await this.options.getSpace(prior.scope.space);
+        if (!space) throw new SpaceServiceError("NOT_FOUND", `Cannot promote Agent ${agentId}: its Space ${prior.scope.space} was deleted.`);
+        if (space.state === "archived") throw new SpaceServiceError("ARCHIVED", `Cannot promote Agent ${agentId}: Space ${space.id} is archived. Restore the Space first.`);
+      }
+      const next = immutableRecord({ ...prior, scope: "global", ...(name !== undefined ? { name } : {}),
+        ...(prior.scope !== "global" ? { promotedAt: new Date().toISOString() } : {}) });
+      await writeAgent(this.options.dataRoot, next);
+      this.#agents.set(agentId, next);
+      this.#emit({ type: "promoted", agent: next });
+      return next;
+    });
+  }
+
+  delete(agentId: string): Promise<void> { return this.#mutate(() => this.#remove(agentId)); }
+
+  deleteLocal(scope: Exclude<AgentScope, "global">): Promise<readonly string[]> {
+    if (!validScope(scope) || typeof scope !== "object") throw new SpaceServiceError("INVALID_ARGUMENT", "A Space or session scope is required.");
+    const target = { ...scope };
+    return this.#mutate(async () => {
+      const agents = [...this.#agents.values()].filter(agent => sameScope(agent.scope, target));
+      const removed: string[] = [];
+      for (const agent of agents) { await this.#remove(agent.id); removed.push(agent.id); }
+      return removed;
+    });
+  }
+
+  async #remove(agentId: string): Promise<void> {
+    assertAgentId(agentId);
+    if (!this.#agents.has(agentId)) return;
+    // Remove only this Agent's configuration; the shared bundle pool and all session ownership remain intact.
+    await rm(homePath(this.options.dataRoot, "harnessRepo", "agents", agentId), { recursive: true, force: true });
+    await rm(homePath(this.options.dataRoot, "agents", agentId), { recursive: true, force: true });
+    this.#agents.delete(agentId);
+    this.#emit({ type: "removed", agentId });
+  }
+
+  async agentOfSession(sessionId: string): Promise<AgentRecord | null> {
+    const owner = this.ownerOf(sessionId);
+    return owner === undefined ? null : this.get(owner);
+  }
+
+  /** O(1) per permission check, independent of all Journal lengths. */
+  ownerOf(sessionId: string): string | undefined { return this.#owners.get(sessionId); }
+  trackSession(sessionId: string, agentId: string | null): void {
+    if (agentId !== null) assertAgentId(agentId);
+    if (agentId === null) this.#owners.delete(sessionId);
+    else this.#owners.set(sessionId, agentId);
+  }
+
+  async sessionsOf(agentId: string, options: { readonly limit?: number; readonly before?: string } = {}): Promise<readonly AgentSessionSummary[]> {
+    assertAgentId(agentId);
+    const limit = options.limit ?? 20;
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 500) throw new SpaceServiceError("INVALID_ARGUMENT", "Session limit must be between 1 and 500.");
+    if (!this.options.listSessionsByAgent) throw new SpaceServiceError("CONFLICT", "Agent session query is unavailable.");
+    const page = await this.options.listSessionsByAgent(agentId, { limit, ...(options.before ? { after: options.before } : {}) });
+    return page.items.filter(item => item.ownerAgentId === agentId).map(item => ({ sessionId: item.sessionId,
+      ...(item.metadata.title ? { title: item.metadata.title } : {}), updatedAt: item.updatedAt, ...(item.space ? { spaceId: item.space.spaceId } : {}) }));
+  }
+
+  async assertCanOwnSession(agentId: string): Promise<AgentRecord> { return assertCanOwnSession(this, agentId); }
+  async listLocal(scope: Exclude<AgentScope, "global">): Promise<readonly AgentRecord[]> { return listLocalAgents(this, scope); }
+  observe(listener: (change: RosterChange) => void): () => void { this.#listeners.add(listener); return () => { this.#listeners.delete(listener); }; }
+
+  #require(agentId: string): AgentRecord {
+    const agent = this.#agents.get(agentId);
+    if (!agent) throw new SpaceServiceError("NOT_FOUND", `Agent ${agentId} does not exist or was deleted.`);
+    return agent;
+  }
+
+  #emit(change: RosterChange): void {
+    // An observer failure cannot turn a successful durable mutation into a rejected write.
+    for (const listener of [...this.#listeners, ...(this.options.onChange ? [this.options.onChange] : [])]) {
+      try { listener(change); } catch (error) { this.options.onObserverError?.(error); }
+    }
+  }
+
+  #mutate<T>(operation: () => Promise<T>): Promise<T> {
+    const result = this.#tail.then(() => this.#ready).then(operation);
+    this.#tail = result.catch(() => undefined);
+    return result;
+  }
+
+  async dispose(): Promise<void> { await this.#tail; this.#listeners.clear(); }
+}
+
+function sameScope(left: AgentScope, right: Exclude<AgentScope, "global">): boolean {
+  return typeof left === "object" && (("space" in left && "space" in right && left.space === right.space)
+    || ("session" in left && "session" in right && left.session === right.session));
+}
+
+/** Shared contract stays unchanged; session-creation callers can use this guard with any RosterService. */
+export async function assertCanOwnSession(roster: Pick<RosterService, "get">, agentId: string): Promise<AgentRecord> {
+  const agent = await roster.get(agentId);
+  if (!agent) throw new SpaceServiceError("NOT_FOUND", `Cannot create session: Agent ${agentId} does not exist or was deleted.`);
+  if (agent.scope !== "global") throw new SpaceServiceError("NOT_GLOBAL", `Cannot create session under local Agent ${agentId}. Promote it to the global roster first.`);
+  return agent;
+}
+
+export async function listLocalAgents(roster: Pick<RosterService, "list">, scope: Exclude<AgentScope, "global">): Promise<readonly AgentRecord[]> {
+  if (!validScope(scope) || typeof scope !== "object") throw new SpaceServiceError("INVALID_ARGUMENT", "A Space or session scope is required.");
+  return (await roster.list({ scope: "all" })).filter(agent => sameScope(agent.scope, scope));
 }

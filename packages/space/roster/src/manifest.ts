@@ -10,6 +10,6 @@ export const manifest = defineBuiltinPluginManifest({
   entry: { entryId: "roster", behavior: "./plugin.js" },
   host: { required: [], optional: [] },
   frontend: null,
-  injects: [],
-  contributions: { services: ["space.roster"], tools: [], prompts: [], events: [] },
+  injects: ["actspace.host.session", "session.runtime"],
+  contributions: { services: ["space.roster"], tools: [], prompts: [], events: ["space/roster-changed"] },
 });

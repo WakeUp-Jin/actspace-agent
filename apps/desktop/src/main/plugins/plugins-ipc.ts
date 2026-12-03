@@ -35,7 +35,7 @@ export async function unavailablePluginReasons(catalog: readonly Pick<PluginList
   return reasons;
 }
 
-export type PluginListCatalogEntry = Pick<PluginCatalogEntry, "id" | "loaders" | "directory"> & { readonly manifest: { readonly display?: NonNullable<PluginCatalogEntry["manifest"]["display"]> } };
+export type PluginListCatalogEntry = Pick<PluginCatalogEntry, "id" | "loaders" | "directory"> & { readonly instances?: PluginCatalogEntry["instances"] } & { readonly manifest: { readonly display?: NonNullable<PluginCatalogEntry["manifest"]["display"]> } };
 
 export function listPluginItems(input: {
   readonly catalog: readonly PluginListCatalogEntry[];
@@ -61,8 +61,9 @@ export function listPluginItems(input: {
       id: entry.id,
       title: display.title,
       description: display.description,
-      // llm-service is mounted on the Host and in every Harness; it is listed once, as a global plugin.
-      scope: entry.loaders.includes("host") ? "global" : display.scope,
+      // A row Harnesses carry a copy of (`instances: "per-harness"`, e.g. context-texts) is a session plugin even though it also has a Host row.
+      // llm-service is mounted on the Host and in every Harness too, but it is listed once, as a global plugin.
+      scope: entry.instances === "per-harness" ? "session" : entry.loaders.includes("host") ? "global" : display.scope,
       directory: entry.directory,
       canDisable: display.canDisable,
       loaded: display.canDisable ? input.startupSwitches.get(entry.id) ?? true : true,

@@ -16,6 +16,8 @@ export type SourceField = {
   readonly placeholder?: string;
   readonly options?: readonly { readonly value: string; readonly label: string }[];
   readonly default?: SpaceJsonValue;
+  /** 只用于 `secret` 字段：空着保存时由订阅模块生成随机密钥（32 字节十六进制），界面可以「重新生成」。来源不自己生成、不反写。 */
+  readonly generate?: boolean;
 };
 
 /** 账号和过滤条件各有哪些字段，用来校验和生成表单。没有账号的来源（定时、webhook）`account` 是空的。 */
@@ -35,6 +37,11 @@ export type SourceDefinition = {
 /** 来源整理成统一样子的一个事件。同一个事件无论从哪条路进来，`id` 都相同。 */
 export type ExternalEvent = {
   readonly id: string;
+  /**
+   * 这个事件落在哪几条订阅上（来源自己按每条订阅的过滤条件判断过）。同一个账号可以被几个 Space 的订阅共用，
+   * 订阅模块按这里逐条投递，不再自己猜。空数组等于被过滤。
+   */
+  readonly subscriptionIds: readonly string[];
   readonly account?: string;
   /** 同一段对话的标识：一个群、一个 PR、一封邮件的往来。 */
   readonly conversation: string;
@@ -153,7 +160,9 @@ export type SubscriptionProposal = SubscriptionProposalInput & {
 /** 订阅相关的变化（界面的 `subscription-status`、`subscription-proposed`）。 */
 export type SubscriptionChange =
   | { readonly type: "status"; readonly subscriptionId: string; readonly status: SubscriptionStatus }
-  | { readonly type: "proposed"; readonly proposal: SubscriptionProposal };
+  | { readonly type: "proposed"; readonly proposal: SubscriptionProposal }
+  /** 回复外部的状态变了（发送中 → 已发 / 失败），界面上那条回复据此更新。 */
+  | { readonly type: "reply"; readonly subscriptionId: string; readonly eventId: string; readonly stage: Extract<ExternalEventStage, "reply-pending" | "replied" | "reply-failed">; readonly error?: string };
 
 // ---------- 来源接口 ----------
 

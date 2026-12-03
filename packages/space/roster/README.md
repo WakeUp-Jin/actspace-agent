@@ -1,0 +1,20 @@
+# Agent 名册
+
+`space.roster` 是 Host 全局服务，维护 Agent 身份和「会话 → Agent」内存索引，不注入 `agent.runtime`，避免与 Harness 的共享服务形成依赖环。
+
+- 每个身份保存在 `homePath(dataRoot, "agents", agentId, "agent.json")`，包含 `schemaVersion: 1`。启动只读取完整的 `agent.json`；临时文件不参与恢复。写入串行执行，临时文件写完再 rename；成功落盘后更新内存并发布变化。
+- `list()` 默认只列全局 Agent；`list({scope: "all"})` 也列局部的。`listLocalAgents(roster, {space}|{session})` 查询某个来源的局部 Agent。
+- `promote` 保留 id 和配置位置，改为全局并记 `promotedAt`；Space 已归档、已删除或状态不可查询时拒绝提升。
+- `delete` / `deleteLocal` 删除身份目录和该 Agent 的仓库配置目录，保留共享包池、会话文件和既有会话归属。`ownerOf` 仍能返回已删除的 Agent id，`agentOfSession` 则返回 null。
+- `assertCanOwnSession(roster, agentId)` 供普通会话创建入口调用，只接受存在的全局 Agent。Space 创建 Worker 会话使用自己的成员规则，不调用这个普通会话 guard。
+- `sessionsOf(agentId, {limit?, before?})` 经 S 的按 Agent 会话查询读取摘要。`before` 是最后一个会话 id，适配为 S 的 `after` 游标；默认最近 20 条，不读会话正文。`detail` 聚合身份、配置摘要、Space 成员关系和最近 20 条记录。
+- `observe` 订阅名册变化，Host 插件同时发布 `space/roster-changed`；这是内部通知，前端 IPC 转发另行接线。监听者抛错不会撤销已提交的写入。
+
+`AgentRoster` 接受 `RosterOptions` 端口：按 Agent 列会话、读 Space 状态、列成员关系和 D2 的配置摘要。Host 插件使用 `session.runtime` 的现有查询，并在调用时查找 Space 服务。D2 尚未提供配置摘要时，`detail.config` 返回两个空清单。
+
+插件启动时从会话摘要建立归属索引，之后监听 `session/created` 和 `session/agent-set` 增量维护。`ownerOf` 是 O(1) 的内存查询，不随会话日志长度增长。删除身份不清空这份索引。
+
+```sh
+pnpm --filter @actspace/roster test
+pnpm --filter @actspace/roster typecheck
+```
