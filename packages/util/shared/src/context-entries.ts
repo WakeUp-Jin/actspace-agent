@@ -9,9 +9,9 @@ import type { ContextTextModification } from "./context-texts";
 import { MESSAGE_OVERHEAD, estimateBlock, estimateContent, estimateItem, estimateMessage } from "./token-estimate";
 
 export type ContextSystemSectionInput = { readonly id: string; readonly owner: string; readonly order: number; readonly content: unknown; readonly provenance?: unknown };
-export type ContextModelFactSource = { readonly id: string; readonly owner: string };
+export type ContextModelFactSource = { readonly id: string; readonly owner: string; readonly provenance?: unknown };
 export type ContextSupplementInput = { readonly id: string; readonly owner: string; readonly text: string };
-export type ContextToolInput = { readonly name: string; readonly pluginId?: string };
+export type ContextToolInput = { readonly name: string; readonly pluginId?: string; readonly provenance?: unknown };
 export type ContextSurfaceNodeInput = { readonly kind: string; readonly messageId: string; readonly callId?: string; readonly content: unknown };
 
 /** 一项明细与它的原文（预览、全文从原文截取）。 */
@@ -73,6 +73,11 @@ function modifiedByOf(provenance: unknown): { readonly modifiedBy?: readonly Con
   return modifiedBy.length > 0 ? { modifiedBy } : {};
 }
 
+function skillModifiedBy(provenance: unknown, id: string): ReturnType<typeof modifiedByOf> {
+  // Catalogs/invocations contain several Skills; only the corresponding id inherits its bundle's modifications.
+  return modifiedByOf({ contextTexts: record(record(provenance).contextTextsBySkill)[id] });
+}
+
 /** 标题最多 80 个字符；路径超长时保留末尾，文件名不能被切掉。完整路径另放在条目的 `path` 里。 */
 function shortenPath(path: string): string { return path.length <= 80 ? path : `…${path.slice(-79)}`; }
 
@@ -82,7 +87,7 @@ export function describeSystemEntries(input: { readonly sections: readonly Conte
   for (const section of sortSystemSections(input.sections)) {
     const bucket: ContextPanelBucketKey = RULE_OWNERS.has(section.owner) ? "rules" : section.owner === SKILLS_OWNER ? "skills" : "systemPrompt";
     if (bucket === "skills" && Array.isArray(section.content) && section.content.every(value => typeof record(value).id === "string")) {
-      for (const value of section.content) push(list, described({ key: contextEntryKey("skill", section.owner, section.id, String(record(value).id)), bucket, title: String(record(value).id), source: section.owner }, value, estimateItem));
+      for (const value of section.content) push(list, described({ key: contextEntryKey("skill", section.owner, section.id, String(record(value).id)), bucket, title: String(record(value).id), source: section.owner, ...skillModifiedBy(section.provenance, String(record(value).id)) }, value, estimateItem));
       continue;
     }
     // 来源段落的 plugin/id 本身就是稳定身份；技能调用与目录用插件给的不同段落 id。
@@ -96,7 +101,7 @@ export function describeSystemEntries(input: { readonly sections: readonly Conte
     input.modelFacts.forEach((fact, index) => {
       const source = input.modelFactSources?.[index];
       if (source?.owner === SKILLS_OWNER && source.id === SKILLS_CATALOG_ID && Array.isArray(fact) && fact.every(value => typeof record(value).id === "string")) {
-        for (const value of fact) push(list, described({ key: contextEntryKey("skill", source.owner, source.id, String(record(value).id)), bucket: "skills", title: String(record(value).name ?? record(value).id), source: source.owner }, value, estimateItem));
+        for (const value of fact) push(list, described({ key: contextEntryKey("skill", source.owner, source.id, String(record(value).id)), bucket: "skills", title: String(record(value).name ?? record(value).id), source: source.owner, ...skillModifiedBy(source.provenance, String(record(value).id)) }, value, estimateItem));
       } else unknown.push(fact);
     });
     push(list, described({ key: contextEntryKey("model-facts"), bucket: "systemPrompt", title: "模型运行信息" }, renderSystemPrompt([], unknown.length ? unknown : [[]]), estimateItem));
@@ -106,7 +111,10 @@ export function describeSystemEntries(input: { readonly sections: readonly Conte
 
 export function describeToolEntries(tools: readonly ContextToolInput[]): DescribedContextEntry[] {
   const list: DescribedContextEntry[] = [];
-  for (const tool of tools) push(list, described({ key: contextEntryKey("tool", String(tool.pluginId ?? "tools"), tool.name), bucket: "tools", title: tool.name }, tool, estimateItem));
+  for (const tool of tools) {
+    const { provenance, ...definition } = tool;
+    push(list, described({ key: contextEntryKey("tool", String(tool.pluginId ?? "tools"), tool.name), bucket: "tools", title: tool.name, ...modifiedByOf(provenance) }, definition, estimateItem));
+  }
   return list;
 }
 

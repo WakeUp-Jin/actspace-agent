@@ -102,6 +102,7 @@ Context 不是新的存储格式：对话直接用 Session 的 Surface 视图，
 3. 没有条目 id 的段，例如自写插件自己写的段，原样放过。
 4. 每个启用的包如果有自己的 `context/system.md`，作为独立的一段加在系统提示词最后，段 id 是 `system/bundle/<包名>`，owner 记 `actspace.context-system`，多个包按 `harness.yml` 的顺序排。
 5. 每个工具：说明换成 `tool/<名>/description` 的最终文本，`inputSchema` 里每个带 `description` 的属性（嵌套的用点连接，数组元素沿用父路径）换成对应的 `params/…` 最终文本。工具的名字、参数结构和类型不动。登记表里没有这个工具的条目时（例如这一步已经冻结的定义对应的插件已经卸载），保留冻结时的原文。
+6. 来源记录，Context 面板靠它标出是哪个包改的：工具的说明和参数说明被改过时，工具定义上多一项 `provenance.contextTexts`（同一个包同一种改法只记一次），`toLlmInput` 发给模型前去掉，请求记录里的工具清单保留；Skill 目录和 Skill 调用段被改过时，在段或目录来源上记 `contextTexts`（合计）和 `contextTextsBySkill[Skill id]`（每个 Skill 各自的），只认来源是 `package:<包名>` 的 Skill，Skill 正文不动。
 
 **不变的部分。**
 

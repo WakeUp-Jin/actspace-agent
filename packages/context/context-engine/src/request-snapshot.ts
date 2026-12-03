@@ -17,11 +17,19 @@ export function requestRecords(context: Context, input: Pick<LlmInput, "sessionI
   const system = context.content.system;
   const prompt = {
     sections: sortSystemSections(system.sections).map(section => ({ owner: section.owner, id: section.id, order: section.order, content: section.content, ...(section.provenance === undefined ? {} : { provenance: section.provenance }) })),
-    modelFacts: system.modelFacts.map((content, index) => ({ owner: system.modelFactSources?.[index]?.owner ?? "runtime", id: system.modelFactSources?.[index]?.id ?? `model-facts:${index}`, order: index, content })),
+    modelFacts: system.modelFacts.map((content, index) => {
+      const source = system.modelFactSources?.[index];
+      return { owner: source?.owner ?? "runtime", id: source?.id ?? `model-facts:${index}`, order: index, content, ...(source?.provenance === undefined ? {} : { provenance: source.provenance }) };
+    }),
     contributorProvenance: context.status.plugins["actspace.context.sources"] ?? [],
   };
   const systemPrompt = freezeRequest({ digest: digestOf(prompt), ...prompt } as unknown as RuntimeJsonValue) as unknown as RequestRecords["systemPrompt"];
-  const tools = freezeRequest({ digest: digestOf(input.tools), tools: input.tools } as unknown as RuntimeJsonValue) as unknown as RequestRecords["tools"];
+  const contextTools = new Map(context.content.tools.map(tool => [tool.name, tool]));
+  const recordedTools = input.tools.map(tool => {
+    const source = contextTools.get(tool.name);
+    return source?.definitionDigest === tool.definitionDigest && source.provenance !== undefined ? { ...tool, provenance: source.provenance } : tool;
+  });
+  const tools = freezeRequest({ digest: digestOf(recordedTools), tools: recordedTools } as unknown as RuntimeJsonValue) as unknown as RequestRecords["tools"];
   const snapshot = freezeRequest({
     schemaVersion: 3, sessionId: input.sessionId, logicalAgentScopeId: context.request.logicalAgentScopeId ?? "main",
     contextRevision: context.status.contextRevision ?? null, throughJournalSeq: context.status.throughJournalSeq, surfaceGeneration: context.content.conversation.replaceGeneration,

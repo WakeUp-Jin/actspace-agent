@@ -37,7 +37,7 @@ type Context = {
     readonly system: SystemContext;
     readonly conversation: SessionSurfaceView;
     readonly supplements: readonly ContextSupplement[];
-    readonly tools: readonly LlmToolDefinition[];
+    readonly tools: readonly (LlmToolDefinition & { readonly provenance?: RuntimeJsonValue })[];
   };
   readonly status: ContextStatus;
 };

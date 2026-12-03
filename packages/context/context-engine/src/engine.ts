@@ -147,7 +147,11 @@ export class ContextEngine {
       requestId: context.request.requestId, sessionId: context.request.sessionId, routeId: context.request.routeId, model: context.request.model,
       options: contextValue(context.request.options),
       messages: checked,
-      tools: contextValue(context.content.tools),
+      tools: contextValue(context.content.tools.map(tool => {
+        if (tool.provenance === undefined) return tool;
+        const { provenance: _provenance, ...definition } = tool;
+        return definition;
+      })),
     });
   }
 }

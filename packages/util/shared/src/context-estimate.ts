@@ -103,7 +103,7 @@ export function describeRequestSystemPrompt(data: unknown): ContextPanelEntry[] 
   return describeSystemEntries({
     sections,
     modelFacts: facts.map(fact => fact.content),
-    modelFactSources: facts.map(fact => typeof fact.owner === "string" && typeof fact.id === "string" ? { owner: fact.owner, id: fact.id } : undefined),
+    modelFactSources: facts.map(fact => typeof fact.owner === "string" && typeof fact.id === "string" ? { owner: fact.owner, id: fact.id, provenance: fact.provenance } : undefined),
   }).map(item => entryOf(item.entry));
 }
 

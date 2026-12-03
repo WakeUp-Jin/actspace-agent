@@ -5,6 +5,9 @@ import { applyContextTexts } from "../apply-texts.js";
 import { ContextEngine } from "../engine.js";
 import type { Context } from "../types.js";
 import { TEXTS } from "../texts.js";
+import { describeContextContent } from "../content-manifest.js";
+import { requestRecords } from "../request-snapshot.js";
+import { describeRequestSystemPrompt, describeRequestTools } from "@actspace/shared";
 const request = { sessionId: "s", requestId: "r", routeId: "route", model: "m", options: {} };
 const fixture = (): Context => ({ request, content: { system: { sections: [
   { id: "rule", owner: "rules", order: 20, content: { title: "Keep title", content: "Rule" }, entry: { id: "system/rule" } },
@@ -42,20 +45,31 @@ it("replaces only rule bodies, keeps wrappers and unknown sections, removes empt
   texts.registerBundles([{ name: "empty", order: 0, files: [{ entryId: "system/rule", path: "context/system/rule.md", mode: "replace", base: detail.defaultDigest, text: "" }] }]);
   expect(applyContextTexts(fixture(), texts).content.system.sections.map(section => section.id)).not.toContain("rule");
 });
-it("registers and rewrites frozen tool and nested array descriptions without changing execution digest", () => {
+it("registers and rewrites frozen tool and nested array descriptions without changing execution digest", async () => {
   const texts = setup(), registry = new ToolRegistry(texts);
   const handle = registry.register({ definition: { abiVersion: 2, pluginId: "test", name: "present", definitionVersion: 1, description: "Original", inputSchema: { type: "object", properties: { files: { type: "array", description: "Files", items: { type: "object", properties: { path: { type: "string", description: "Path" } } } } } }, effects: [], modes: ["agent"], concurrency: "read-only", sensitiveArgumentPaths: [], resultSchemaVersion: 1 }, executor: { execute: async () => ({ content: "" }) } as never });
   const definition = registry.listDefinitions()[0]!;
   texts.registerBundles([{ name: "bundle", order: 0, files: [
     { entryId: "tool/present/description", path: "context/tool/present/description.md", mode: "append", text: "Extra" },
+  ] }, { name: "params", order: 1, files: [
     { entryId: "tool/present/params/files.path", path: "context/tool/present/params/files.path.md", mode: "append", text: "Nested" },
   ] }]);
   const raw = fixture();
   const tools = [{ name: definition.name, definitionVersion: definition.definitionVersion, definitionDigest: definition.definitionDigest, description: definition.description, inputSchema: definition.inputSchema as never }];
-  const output = applyContextTexts({ ...raw, content: { ...raw.content, tools } }, texts).content.tools[0]!;
+  const applied = applyContextTexts({ ...raw, content: { ...raw.content, tools } }, texts);
+  const output = applied.content.tools[0]!;
   expect(output.description).toBe("Original\n\nExtra");
   expect(JSON.stringify(output.inputSchema)).toContain("Path\\n\\nNested");
   expect(output.definitionDigest).toBe(definition.definitionDigest);
+  const modifiedBy = [{ bundle: "bundle", mode: "append" }, { bundle: "params", mode: "append" }];
+  expect(output.provenance).toEqual({ contextTexts: modifiedBy });
+  expect(describeContextContent(applied).manifest.entries.find(entry => entry.bucket === "tools")?.modifiedBy).toEqual(modifiedBy);
+  const engine = new ContextEngine({ resolve: () => raw });
+  const input = await engine.toLlmInput(applied);
+  const { provenance: _provenance, ...expectedTool } = output;
+  expect(JSON.stringify(input.tools)).toBe(JSON.stringify([expectedTool]));
+  const recorded = requestRecords(applied, input, {}, "composition", "host");
+  expect(describeRequestTools(recorded.tools)[0]?.modifiedBy).toEqual(modifiedBy);
   expect(definition.description).toBe("Original");
   expect(Object.isFrozen(definition.inputSchema)).toBe(true);
   expect(JSON.stringify(applyContextTexts({ ...raw, content: { ...raw.content, tools } }, texts).content.tools[0])).toBe(JSON.stringify(output));
@@ -67,4 +81,45 @@ it("registers and rewrites frozen tool and nested array descriptions without cha
   const captured = { ...raw, content: { ...raw.content, tools } };
   expect(applyContextTexts(captured, texts).content.tools).toEqual(tools);
   expect(definition.description).toBe("Original");
+});
+
+it("marks parameter-only changes and deduplicates a bundle's contribution across descriptions", () => {
+  const texts = setup();
+  const tools = [{ name: "test", definitionVersion: 1, definitionDigest: "digest", description: "Tool", inputSchema: { type: "object", properties: { one: { description: "One" }, two: { description: "Two" } } } }];
+  const files = ["one", "two"].map(name => {
+    const entryId = `tool/test/params/${name}`;
+    texts.register({ id: entryId, text: name, variables: [], resident: true, owner: { kind: "builtin", pluginId: "test" } });
+    return { entryId, path: `context/${entryId}.md`, mode: "append" as const, text: "Extra" };
+  });
+  texts.registerBundles([{ name: "params", order: 0, files }]);
+  const raw = fixture();
+  const context = applyContextTexts({ ...raw, content: { ...raw.content, tools } }, texts);
+  expect(describeContextContent(context).manifest.entries.find(entry => entry.bucket === "tools")?.modifiedBy).toEqual([{ bundle: "params", mode: "append" }]);
+});
+
+it("marks added and replaced Skills in catalog and invocation entries without changing request bytes or marking project Skills", async () => {
+  const texts = setup();
+  const original = "Original Skill";
+  texts.register({ id: "skills/replaced", text: original, variables: [], resident: true, owner: { kind: "builtin", pluginId: "skills" } });
+  texts.registerBundles([{ name: "skills", order: 0, files: [], skills: [
+    { entryId: "skills/added", path: "context/skills/added/SKILL.md", text: "New Skill", description: "New" },
+    { entryId: "skills/replaced", path: "context/skills/replaced/SKILL.md", text: "Replacement", description: "Replacement", base: texts.entry("skills/replaced")!.defaultDigest },
+    { entryId: "skills/project", path: "context/skills/project/SKILL.md", text: "Shadowed", description: "Shadowed" },
+  ] }]);
+  const skills = [{ id: "added", source: "package:skills", content: "New Skill" }, { id: "replaced", source: "package:skills", content: "Replacement" }, { id: "project", source: "project", content: "Project wins" }];
+  const raw = fixture();
+  const input: Context = { ...raw, content: { ...raw.content, system: { sections: [{ id: "core/selected-skills", owner: "actspace.context-skills", order: 0, content: skills }], modelFacts: [skills], modelFactSources: [{ id: "core/skills-catalog", owner: "actspace.context-skills" }] } } };
+  const applied = applyContextTexts(input, texts);
+  const entries = describeContextContent(applied).manifest.entries.filter(entry => entry.bucket === "skills");
+  expect(entries).toHaveLength(6);
+  for (const entry of entries) {
+    expect(entry.modifiedBy).toEqual(entry.title === "project" ? undefined : [{ bundle: "skills", mode: entry.title === "added" ? "skill-add" : "skill-replace" }]);
+  }
+  expect(applied.content.system.sections[0]!.provenance).toMatchObject({ contextTexts: [{ bundle: "skills", mode: "skill-add" }, { bundle: "skills", mode: "skill-replace" }] });
+  expect(applied.content.system.modelFacts).toBe(input.content.system.modelFacts);
+  const engine = new ContextEngine({ resolve: () => input });
+  const llmInput = await engine.toLlmInput(applied);
+  expect(JSON.stringify(llmInput)).toBe(JSON.stringify(await engine.toLlmInput(input)));
+  const recorded = requestRecords(applied, llmInput, {}, "composition", "host");
+  expect(describeRequestSystemPrompt(recorded.systemPrompt).filter(entry => entry.bucket === "skills").map(entry => entry.modifiedBy)).toEqual(entries.map(entry => entry.modifiedBy));
 });
