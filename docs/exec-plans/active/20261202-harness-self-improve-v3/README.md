@@ -123,7 +123,7 @@ Codex 用交互式会话跑（`docs/ORCHESTRATION_GUIDE.md` 第 80 行的做法�
 - [x] 批 0：A；G 演示稿（`fc837cc0`，等用户挑方向）。
 - [x] 批 1：B、C、D、E；端到端（`4970d5e5`，Sonnet 全量复验通过）。
 - [ ] 批 2：F（`a0b2ccb0`）、I（`804d8e8e`）已完成；G 实现等用户挑演示方向。
-- [ ] 批 3：H 第 1–16 项进行中（Sonnet 自动检查+命令行端到端，Codex 回放）；第 17–20 项 Electron 依赖 G。
+- [ ] 批 3：H 第 1–16 项完成（14 过、10/11 没覆盖留 Electron）；验收中修了依赖环 `c513b785`、三处观察项 `6a1dd564`、附件跳过原因 `b91b05b8`，修后冷构建 Linux 包一次通过。第 17–20 项 Electron 依赖 G；history（第 21 项）等全部验收后写。
 - [ ] 收尾：history、PR。
 
 ## 决策记录
@@ -147,6 +147,9 @@ Codex 用交互式会话跑（`docs/ORCHESTRATION_GUIDE.md` 第 80 行的做法�
 - 2026-12-03 批 1：默认 Harness 打包加 `createRequire` banner，Harness 插件可以带 CommonJS 依赖（`yaml`）。内置插件声明的 `configValidator` 会一起打包并映射到产物里；`context-files` 是第一个用它的内置插件。
 - 2026-12-03 批 1：run 记录里的 `harness.commit` 来自进程内缓存（选代、应用、合并后更新），每个 run 不读仓库、不起 git 进程。
 - 2026-12-03 批 1：回放首条探针失败的原因是 v2 旧包和旧 selection 不配套（缺 stats-query），不是规则或 Skill。正式双版回放和真实判定已跑通（结论 same）；用本 worktree 新打的 CLI 包复验留到批 3。
+- 2026-12-03 批 3：harness-evaluation 不能依赖 session-transcript（会和 skill → official-skills 的开发依赖成环），转写渲染下沉到 session-journal。包边界检查的环检测把 devDependencies 也算进去。
+- 2026-12-03 批 3：常驻 `used` 是包的有符号净贡献，负数显示“净减少 N 字符”；不提供“默认常驻总长”，因为 Agent/Chat 文本互斥，登记总长不等于实际常驻。包新增条目的 owner 是 `{kind:"bundle"}`，没有 `defaultDigest`。
+- 2026-12-03 批 3：只有 default、没有 utility 路由时，回放判定不回退，记 `unknown` 并写明原因，评估照常。是否改成回退到 default 待用户定。
 - 2026-12-03 批 1：给 F 的交接：submit 模板首行「修改名：{{name}}」审批卡要用，登记契约没有说明字段，F 要在工程师提示词和 actspace-docs 里写明这一行不能改。B、D、E 的新句子草稿在各自报告末尾。
 
 ## 收尾
