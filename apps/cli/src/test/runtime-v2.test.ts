@@ -51,7 +51,8 @@ describe("Runtime v2 CLI candidate", () => {
     expect(resumed.sessionId).toBe(persistent.sessionId);
     expect(resumed.permissionMode).toBe("full-access");
     expect(resumed.messageCount).toBeGreaterThan(persistent.messageCount);
-  }, 30_000);
+    // 连着起三次运行时，CI 上要 25 秒以上。
+  }, 60_000);
 
   it("refuses the retired path variables and points at ACTSPACE_HOME", async () => {
     const workspace = await mkdtemp(join(tmpdir(), "actspace-v2-cli-work-"));

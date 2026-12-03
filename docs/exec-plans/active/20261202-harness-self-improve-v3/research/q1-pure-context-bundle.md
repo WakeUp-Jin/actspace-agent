@@ -47,17 +47,17 @@
    - 仓库侧改 config 的唯一路径是 `patch.yml` 的 `config:` 或 `harness.yml` `overrides` 的 `config:`。
    - 对应 `composition.ts:139-144` 生成 `replace-config` op，`composition/composition/src/patch.ts:21` 应用它。
 10. 停用包怎么从组合去掉。
-   - `PluginEdits.setBundleEnabled`（`edits.ts:339-366`）开一个 Host 自己的 edit，只改 `harness.yml` 的 `bundles`（`harness-repo/src/profile.ts:8` `setProfileBundle`），不要审批（`approval: null`），走完整提交流程。
-   - `read.ts:114` 只读 `profile.bundles` 里的包，停用的包进 `disabledBundles`（`:125`）。
-   - `composition.ts:147` 只遍历启用的包。所以「配置由启用包列表算出」天然随开关变化。
-   - 「停用所有自定义插件」是 `boot/src/launcher.ts:33`：`customDisabled` 直接选 `builtin` 级别，不带任何 patch。
+    - `PluginEdits.setBundleEnabled`（`edits.ts:339-366`）开一个 Host 自己的 edit，只改 `harness.yml` 的 `bundles`（`harness-repo/src/profile.ts:8` `setProfileBundle`），不要审批（`approval: null`），走完整提交流程。
+    - `read.ts:114` 只读 `profile.bundles` 里的包，停用的包进 `disabledBundles`（`:125`）。
+    - `composition.ts:147` 只遍历启用的包。所以「配置由启用包列表算出」天然随开关变化。
+    - 「停用所有自定义插件」是 `boot/src/launcher.ts:33`：`customDisabled` 直接选 `builtin` 级别，不带任何 patch。
 11. 配置变化后的原地重载已经能用。
-   - `composition.ts:244-263` 的 `changedEntries` 会产出 `change: "config"`（`:259`）。
-   - `boot/src/harness-mount.ts:78` 的 `keys` 包含 `config`，只要 config 不同该条目就进入 `changes`。
-   - 然后 `tree.replace`（`cordis-adapter/src/cordis-tree.ts:190-226`）重新挂载这个条目。失败时回滚到旧行（`:208-221`）。
-   - `boot/src/harness-generations.ts:95-114` 的 `replaceInPlace`：代号不变，已持有 lease 的轮次在下一步看到变化。
-   - 空闲后：`edits.ts:518-548` 写 `pending` 然后 `harness.onIdle(...)`，对应 `harness-control/src/service.ts:172-191`。用户为 0 就当场入队（`:179,183`）。
-   - 应用失败自动换回：`edits.ts:537` 的 `finishPendingEdit(... restore: ...)`，合并失败时的 `#restoreApproved`（`edits.ts:836`，调用在 `:563`）。
+    - `composition.ts:244-263` 的 `changedEntries` 会产出 `change: "config"`（`:259`）。
+    - `boot/src/harness-mount.ts:78` 的 `keys` 包含 `config`，只要 config 不同该条目就进入 `changes`。
+    - 然后 `tree.replace`（`cordis-adapter/src/cordis-tree.ts:190-226`）重新挂载这个条目。失败时回滚到旧行（`:208-221`）。
+    - `boot/src/harness-generations.ts:95-114` 的 `replaceInPlace`：代号不变，已持有 lease 的轮次在下一步看到变化。
+    - 空闲后：`edits.ts:518-548` 写 `pending` 然后 `harness.onIdle(...)`，对应 `harness-control/src/service.ts:172-191`。用户为 0 就当场入队（`:179,183`）。
+    - 应用失败自动换回：`edits.ts:537` 的 `finishPendingEdit(... restore: ...)`，合并失败时的 `#restoreApproved`（`edits.ts:836`，调用在 `:563`）。
 
 ## 二、要改的点（按流程顺序）
 
@@ -108,9 +108,9 @@
    - `:159` `#editRequest` 同理。
    - `:95-101` 的 `findCulprit`：`context-files` 挂载失败时，`remaining` 里是别的自写包，`findCulprit` 会落到「最后一个包」（`startup.ts:76`）去，误判。要让它认得 `context-files` 条目，或者先退回「去掉 context-files op 再试」。
 10. 升级后重建（`refresh.ts:72-80` `remapSelection`）。
-   - `remapArtifacts`（`harness-control/src/startup.ts:80-89`）只改 `replace`/`insert` 的产物 id。
-   - 选项 A（绝对路径）：重建后路径不更新，仍指向旧产物目录（没有产物回收，旧目录还在，内容相同），可以工作但是是陈旧的。
-   - 选项 B：给 `remapArtifacts` 加一个 `replace-config` 分支，按旧→新 id 重写 config。
+    - `remapArtifacts`（`harness-control/src/startup.ts:80-89`）只改 `replace`/`insert` 的产物 id。
+    - 选项 A（绝对路径）：重建后路径不更新，仍指向旧产物目录（没有产物回收，旧目录还在，内容相同），可以工作但是是陈旧的。
+    - 选项 B：给 `remapArtifacts` 加一个 `replace-config` 分支，按旧→新 id 重写 config。
 11. 评估（被动修改）：`core/runtime/src/harness/plugin-edits-host.ts:64-67` 写候选 selection 文件时，`artifactIds` 只留当前组合里条目用到的产物，纯上下文产物会被丢掉。评估容器因此读不到 context 文件。V3-03 §9 已列「评估里的位置」，这里确认这个点会漏。
 12. 检查展示（`plugin-manager/src/inspect.ts:106-130`）：纯上下文包显示成一个 `plugins: []` 的分组，不会崩，但看不出它在生效；要补「上下文文件」一栏（V3-03 §7.1）。
 
