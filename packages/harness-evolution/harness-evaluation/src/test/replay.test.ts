@@ -24,8 +24,28 @@ describe("回放准备", () => {
   it.each(["image", "attachment", "image_url"])("含 %s 的会话跳过（包括后续消息）", async type => {
     await expect(readReplaySession({ inspect: async () => ({ header, events: [message("first"), message([{ type, path: "/file" }], 1)] }) }, "s")).rejects.toThrow("附件");
   });
-  it("结构化引用不会静默丢失", async () => {
-    await expect(readReplaySession({ inspect: async () => ({ header, events: [message([{ type: "text", text: "task" }, { type: "file-reference", relativePath: "a" }])] }) }, "s")).rejects.toThrow("结构化引用");
+  // Host tasks.submit and desktop toRunContent persist these blocks before context conversion.
+  it.each([
+    { name: "Host 上传文件", block: { type: "artifact", artifact: { artifactId: "upload-1", mediaType: "application/pdf" }, label: "notes.pdf" } },
+    { name: "图片", block: { type: "artifact", artifact: { artifactId: "image-1", mediaType: "image/png" }, label: "image.png" } },
+    { name: "Chat 内联文本附件", block: { type: "artifact", artifact: { artifactId: "text-1", mediaType: "text/plain" }, label: "notes.txt", text: "attached text" } },
+  ])("$name 的真实 journal 格式识别为附件", async ({ block }) => {
+    for (const index of [0, 1]) {
+      const events = [...(index ? [message("first")] : []), message([{ type: "text", text: "task" }, block], index)];
+      await expect(readReplaySession({ inspect: async () => ({ header, events }) }, "s")).rejects.toThrow(index ? "会话后续消息带附件，无法原样回放" : "首条消息带附件，无法原样回放");
+    }
+  });
+  // @ file mentions and response annotations use the shared composer-content block contract.
+  it.each([
+    { name: "@ 文件引用", block: { type: "file-reference", relativePath: "src/index.ts", displayName: "index.ts" }, reason: "首条消息含工作区文件引用，无法原样回放" },
+    { name: "回复批注", block: { type: "response-excerpt", annotationId: "annotation-1", assistantMessageId: "v2-2", selectedText: "answer", startOffset: 0, endOffset: 6, prefixContext: "", suffixContext: "", comment: "please clarify" }, reason: "首条消息含助手回复批注，无法原样回放" },
+    { name: "未知结构化引用", block: { type: "future-reference", value: "reference" }, reason: "首条消息含结构化引用，无法原样回放" },
+  ])("$name 不会静默丢失，且保留准确原因", async ({ block, reason }) => {
+    await expect(readReplaySession({ inspect: async () => ({ header, events: [message([{ type: "text", text: "task" }, block])] }) }, "s")).rejects.toThrow(reason);
+  });
+  it("纯文本块原样保留，不误报为附件或引用", async () => {
+    const content = [{ type: "text", text: "  First\n" }, { type: "text", text: "message  " }];
+    await expect(readReplaySession({ inspect: async () => ({ header, events: [message(content)] }) }, "s")).resolves.toMatchObject({ instruction: "  First\nmessage  " });
   });
   it("缺失、工程师及子智能体会话不可回放", async () => {
     for (const value of [null, { ...header, harnessEngineer: { runId: "r" } }, { ...header, lineage: { origin: "delegation" } }]) {

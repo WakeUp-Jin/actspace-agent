@@ -24,7 +24,8 @@ export async function readReplaySession(storage: ReplayStorage, sessionId: strin
   if (header.harnessEngineer || header.lineage?.origin === "delegation") throw new ReplaySkipped("工程师或子智能体会话没有独立的用户任务");
   const messages = events.filter(event => event.type === "user/message" && event.surface?.kind === "append");
   const contents = messages.map(event => surfaceNode(event)?.content);
-  if (contents.some(hasAttachment)) throw new ReplaySkipped("会话带有附件，无法原样回放");
+  const attachmentIndex = contents.findIndex(hasAttachment);
+  if (attachmentIndex >= 0) throw new ReplaySkipped(attachmentIndex === 0 ? "首条消息带附件，无法原样回放" : "会话后续消息带附件，无法原样回放");
   const first = contents[0];
   const instruction = messageText(first);
   if (!instruction.trim()) throw new ReplaySkipped("会话没有可回放的首条用户消息");
@@ -37,12 +38,19 @@ export async function readReplaySession(storage: ReplayStorage, sessionId: strin
 function hasAttachment(value: unknown): boolean {
   if (Array.isArray(value)) return value.some(hasAttachment);
   const part = object(value);
+  // Composer persists attachment references before conversion turns images into LLM image blocks.
+  if (part.type === "artifact") {
+    const artifact = object(part.artifact);
+    return typeof artifact.artifactId === "string" && typeof artifact.mediaType === "string";
+  }
   return ["image", "image_url", "attachment", "file", "audio", "input_audio"].includes(String(part.type));
 }
 function messageText(value: unknown): string {
   if (typeof value === "string") return value;
   if (!Array.isArray(value)) throw new ReplaySkipped("首条消息不是可回放的纯文本");
   // Structured references need extra context; do not silently flatten away user input.
+  if (value.some(part => object(part).type === "file-reference")) throw new ReplaySkipped("首条消息含工作区文件引用，无法原样回放");
+  if (value.some(part => object(part).type === "response-excerpt")) throw new ReplaySkipped("首条消息含助手回复批注，无法原样回放");
   if (value.some(part => object(part).type !== "text")) throw new ReplaySkipped("首条消息含结构化引用，无法原样回放");
   return value.map(part => typeof object(part).text === "string" ? object(part).text : "").join("");
 }
