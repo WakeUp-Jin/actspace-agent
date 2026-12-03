@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -139,8 +139,9 @@ it("listens on a public address over plain ws with no TLS, and reports the first
   await second.call(2, "auth.resume", { token: paired.token });
   expect(events).toEqual([`up:${paired.deviceId}`]);
   const closed = (ws: WebSocket) => new Promise(resolve => ws.once("close", resolve));
-  const a = closed(first.ws); first.ws.close(); await a;
+  // The client sees its close before the server has handled it, so give the server a moment, then wait for the event.
+  const a = closed(first.ws); first.ws.close(); await a; await new Promise(resolve => setTimeout(resolve, 50));
   expect(events).toEqual([`up:${paired.deviceId}`]);
   const b = closed(second.ws); second.ws.close(); await b;
-  expect(events).toEqual([`up:${paired.deviceId}`, `down:${paired.deviceId}`]);
+  await vi.waitFor(() => expect(events).toEqual([`up:${paired.deviceId}`, `down:${paired.deviceId}`]));
 });

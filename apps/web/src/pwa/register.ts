@@ -1,5 +1,10 @@
+/** Service Worker 只在安全上下文里注册；http 下浏览器不允许，也就没有「有新版本」提示（规范 §9）。 */
+export function canRegisterServiceWorker(): boolean {
+  return typeof window !== "undefined" && window.isSecureContext && "serviceWorker" in navigator && import.meta.env.PROD;
+}
+
 export function registerServiceWorker(onUpdate: (activate: () => void) => void): void {
-  if (!("serviceWorker" in navigator) || !import.meta.env.PROD) return;
+  if (!canRegisterServiceWorker()) return;
   const container = navigator.serviceWorker;
   let reloaded = false;
   container.addEventListener("controllerchange", () => {

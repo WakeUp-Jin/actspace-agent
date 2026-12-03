@@ -1,15 +1,28 @@
 import { useSyncExternalStore } from "react";
 
-// History API 路由：/、/sessions/:id、/connect、/settings。未知路径回到 /。
-export type Route = { readonly name: "home" } | { readonly name: "session"; readonly sessionId: string } | { readonly name: "connect" } | { readonly name: "settings" };
+// History API 路由：/、/h/:hostId/sessions/:sessionId、/connect、/settings、/settings/servers/:hostId。未知路径回到 /。
+export type Route =
+  | { readonly name: "home" }
+  | { readonly name: "session"; readonly hostId: string; readonly sessionId: string }
+  | { readonly name: "connect" }
+  | { readonly name: "settings" }
+  | { readonly name: "server"; readonly hostId: string };
+
+const decode = (value: string): string | null => { try { return decodeURIComponent(value); } catch { return null; } };
 
 export function parseRoute(pathname: string): Route {
   const path = pathname.replace(/\/+$/, "") || "/";
   if (path === "/connect") return { name: "connect" };
   if (path === "/settings") return { name: "settings" };
-  const session = /^\/sessions\/([^/]+)$/.exec(path);
+  const session = /^\/h\/([^/]+)\/sessions\/([^/]+)$/.exec(path);
   if (session) {
-    try { return { name: "session", sessionId: decodeURIComponent(session[1]) }; } catch { return { name: "home" }; }
+    const hostId = decode(session[1]), sessionId = decode(session[2]);
+    return hostId !== null && sessionId !== null ? { name: "session", hostId, sessionId } : { name: "home" };
+  }
+  const server = /^\/settings\/servers\/([^/]+)$/.exec(path);
+  if (server) {
+    const hostId = decode(server[1]);
+    return hostId !== null ? { name: "server", hostId } : { name: "settings" };
   }
   return { name: "home" };
 }
@@ -19,7 +32,8 @@ export function formatRoute(route: Route): string {
     case "home": return "/";
     case "connect": return "/connect";
     case "settings": return "/settings";
-    case "session": return `/sessions/${encodeURIComponent(route.sessionId)}`;
+    case "session": return `/h/${encodeURIComponent(route.hostId)}/sessions/${encodeURIComponent(route.sessionId)}`;
+    case "server": return `/settings/servers/${encodeURIComponent(route.hostId)}`;
   }
 }
 

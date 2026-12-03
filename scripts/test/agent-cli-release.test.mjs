@@ -59,7 +59,7 @@ test("rejects HOME with spaces or newlines before installing or emitting a unit"
 });
 test("installer parses as POSIX sh", () => { execFileSync("sh", ["-n", installer]); });
 
-test("user installation pins latest, starts the service and preserves env/config/data on upgrade", () => {
+for (const mode of ["registry", "local", "missing", "duplicate", "missing-platform"]) test(`user installation: ${mode} packages, service and upgrade`, () => {
   const root = mkdtempSync(join(tmpdir(), "actspace-install-"));
   try {
     const home = join(root, "home"), fixtures = join(root, "fixtures"), mocks = join(root, "mocks");
@@ -93,6 +93,20 @@ test("user installation pins latest, starts the service and preserves env/config
     assert.equal(existsSync(join(home, ".actspace")), false);
     assert.doesNotMatch(execFileSync("cat", [trace], { encoding: "utf8" }), /install|curl|systemctl/);
     rmSync(trace);
+    if (mode !== "registry") {
+      env.ACTSPACE_PACKAGE_DIR = fixtures;
+      if (mode !== "missing") writeFileSync(join(fixtures, "agent-cli-2.3.4.tgz"), "fixture");
+      if (mode !== "missing-platform") writeFileSync(join(fixtures, "agent-cli-linux-x64-2.3.4.tgz"), "fixture");
+      if (mode === "duplicate") writeFileSync(join(fixtures, "agent-cli-2.3.5.tgz"), "fixture");
+      // Any latest lookup must fail in local mode.
+      rmSync(join(fixtures, "latest"));
+      if (["missing", "duplicate", "missing-platform"].includes(mode)) {
+        const failed = spawnSync("sh", [installer], { env, encoding: "utf8" });
+        assert.notEqual(failed.status, 0);
+        assert.match(failed.stderr, mode === "missing-platform" ? /Missing platform package/ : /exactly one agent-cli/);
+        return;
+      }
+    }
     assert.match(install(), /ActSpace Agent 2\.3\.4 installed/);
     const envFile = join(home, ".actspace/env"), data = join(home, ".actspace/saved-data");
     writeFileSync(envFile, "SECRET=preserved\n"); writeFileSync(data, "saved");
@@ -101,7 +115,13 @@ test("user installation pins latest, starts the service and preserves env/config
     env.TEST_LINGER_EXIT = "1"; // Already enabled: must never attempt the denied enable operation.
     assert.match(install(), /actspace:\/\/192\.168\.1\.2:4317/);
     const output = execFileSync("cat", [trace], { encoding: "utf8" });
-    assert.match(output, /@actspace\/agent-cli@2\.3\.4/);
+    if (mode === "registry") assert.match(output, /@actspace\/agent-cli@2\.3\.4/);
+    else {
+      const invocation = output.split("\n").filter(line => line.startsWith('["install"')).map(line => JSON.parse(line))[0];
+      assert.deepEqual(invocation.slice(-2), [join(fixtures, "agent-cli-linux-x64-2.3.4.tgz"), join(fixtures, "agent-cli-2.3.4.tgz")]);
+      assert.ok(invocation.includes("--registry"));
+      assert.doesNotMatch(output, /@actspace\/agent-cli@/);
+    }
     assert.match(firstTrace, /loginctl enable-linger alice/);
     assert.equal(output.split("loginctl enable-linger alice").length - 1, 1);
     assert.match(output, /XDG_RUNTIME_DIR=\/run\/user\/1000/);

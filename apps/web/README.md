@@ -1,9 +1,9 @@
 # @actspace/web
 
-ActSpace 的浏览器 / PWA 客户端：手机和电脑浏览器通过 WebSocket 连接一台 ActSpace Host（`@actspace/agent-host`），查看会话、实时看回复、审批工具调用、发送消息。设计规范见 [front-web-pwa客户端规范](../../docs/design-docs/frontend/front-web-pwa客户端规范.md)。
+ActSpace 的浏览器 / PWA 客户端：手机和电脑浏览器通过 WebSocket 连接多台 ActSpace Host（`@actspace/agent-host`），查看会话、实时看回复、审批工具调用、发送消息。设计规范见 [front-web-pwa客户端规范](../../docs/design-docs/frontend/front-web-pwa客户端规范.md)。
 
 - 窄屏（< 1024px）单栏，宽屏两栏；不含 desktop 独有功能（终端、Git 审阅、浏览器）。
-- 页面只和同一个 Host 通信：默认地址是 `location.origin`，WebSocket 走 `/rpc`。
+- 每台服务器独立配对、连接和恢复；连接码或手填地址指定 Host，WebSocket 走 `/rpc`。
 - 凭据（配对后得到的 token）保存在本浏览器的 `localStorage`，在服务器上执行 `host revoke` 即可失效。
 
 ## 前置：构建依赖
@@ -59,15 +59,40 @@ node ../cli/dist/cli.js host serve --config dev-host.config.json
 
 用其他服务商时修改 `providers`：`type` 可选 `openai-completions`、`openai-responses`、`anthropic-messages`；`baseUrl` 必须是 https（或回环 http）；`defaultModel` 写成 `<provider id>/<model>`。
 
-## 在手机上打开（Tailscale）
+## 单独部署网页
 
-Host 继续只监听 `127.0.0.1`，由 Tailscale 提供带有效证书的 HTTPS，手机不用装证书，离开局域网也能用。
+```sh
+pnpm build:web
+# 把 apps/web/dist/ 放到任意静态服务
+# 开发部署到测试机（默认端口 4318）
+pnpm deploy:dev:web EV2
+# 自定义端口或复用已有产物
+pnpm deploy:dev:web EV2 --port 4318 --skip-build
+```
 
-1. Mac 和手机都安装 Tailscale 并登录同一个账号；在 Tailscale 管理后台开启 MagicDNS 和 HTTPS Certificates。
-2. Mac 上执行 `tailscale serve --bg --https=443 http://127.0.0.1:4317`，记下输出的地址 `https://<机器名>.<tailnet>.ts.net`。
-3. 把这个地址（不带结尾斜杠）写进 `dev-host.config.json` 的 `allowedOrigins`，重启 Host（流程二，需要先 build）。
-4. 手机打开该地址 → Mac 上执行 `host pair` → 在手机输入配对码。iPhone Safari 可以「分享 → 添加到主屏幕」，以全屏方式使用。
-5. 不用时 `tailscale serve --https=443 off`。
+网页必须用 `http://` 打开：本版 Agent 用明文 `ws://`，HTTPS 页面会阻止它。CSP 已写在 `index.html` 的 meta 标签里，静态服务不用另配。静态服务要把不存在的路径（`/assets/` 以外）回退到 `index.html`，否则会话地址直接打开或刷新会 404；nginx 写 `try_files $uri /index.html;`。http 下浏览器不注册 Service Worker，没有离线外壳或推送；页面开着时接收审批。
+
+网页可以和 Agent 分开部署。种子安装默认 `allowedOrigins: ["*"]`；`host serve` 的配置需明确填写网页的精确 http(s) 来源（不带末尾斜杠）或 `"*"`，默认不变。访问仍需要一次性配对码和设备凭证，凭证不通过 cookie 发送。
+
+连接未加密，只在信任的网络或自己的服务器上使用；公网安全组只放行自己的 IP。使用 Tailscale 时也用 tailnet 地址的 http 页面连接 ws Host；HTTPS / WSS 部署留到后续版本。
+
+## 开发部署 Agent
+
+```sh
+# 先在调用环境设置可用的联网代理（如有需要）
+pnpm deploy:dev:agent EV2
+pnpm deploy:dev:agent EV2 --skip-build
+```
+
+命令接受 SSH 别名，本机打包后上传三个 tgz 和安装脚本到远端 `~/actspace-dev/`，从本地包安装，不发布 npm。安装脚本也支持 `ACTSPACE_PACKAGE_DIR=/path/to/packages sh install.sh`：目录必须恰有一个 `agent-cli-<版本>.tgz`，以及匹配版本的平台包；同时把平台包和主包传给 npm。Node 下载和其他依赖仍需要联网，registry 可用 `ACTSPACE_REGISTRY` 设置。升级时保留同一个环境变量。
+
+网页脚本上传静态文件到 `~/actspace-web/`，再上传带回退的小静态服务 `scripts/web-static-server.py`，创建用户服务 `actspace-web-dev`（需要 python3）；需预先开启 linger，未开启时脚本会打印 `sudo loginctl enable-linger <用户名>`。两条命令都会清空各自的上传目录，失败会指出步骤。
+
+仅部署到测试机 `EV2`，不要使用日常机器 `EV`。试装结束且不需继续使用时：
+
+```sh
+ssh EV2 'systemctl --user disable --now actspace-agent actspace-web-dev'
+```
 
 常用管理命令：`host status`、`host devices`、`host revoke --device <id>`、`host stop`（都需要 `--config dev-host.config.json`）。Ctrl+C / `host stop` 是优雅停止，会等进行中的 Run（包括卡在审批的）结束；急着停就用 `host stop --force`。
 

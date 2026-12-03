@@ -1,0 +1,205 @@
+<title>手机端多服务器样张</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+:root{color-scheme:light;
+  --pg-bg:#f4f4f1;--pg-text:#22221f;--pg-muted:#66665f;--pg-soft:#ecece8;--pg-line:#dcdcd6;--pg-surface:#fff;--bezel:#1c1c1e;
+  --bg:#f7f7f5;--surface:#ffffff;--subtle:#f1f1ef;--line:#deded9;--text:#20201e;--muted:#676762;--faint:#8a8a83;
+  --accent:#20201e;--on-accent:#ffffff;--wait:#91600e;--wait-soft:#f7eedb;--run:#087a4b;--off:#a93a3a;
+  --code-bg:#f1f1ef;--code-text:#343430;--scrim:rgba(17,24,39,.28);--sheet-bg:#ffffff;--shadow:rgba(20,21,18,.16)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;
+  --pg-bg:#141512;--pg-text:#efefea;--pg-muted:#a9a9a1;--pg-soft:#2a2b26;--pg-line:#363731;--pg-surface:#1f201c;--bezel:#3b3b3f;
+  --bg:#181916;--surface:#242522;--subtle:#2c2d29;--line:#393a34;--text:#f1f1ed;--muted:#b5b5ae;--faint:#8e8e87;
+  --accent:#f1f1ed;--on-accent:#181916;--wait:#d2a14d;--wait-soft:#3e321c;--run:#36c783;--off:#f08a8a;
+  --code-bg:#1d1e1b;--code-text:#d6d6cf;--scrim:rgba(0,0,0,.5);--sheet-bg:#262724;--shadow:rgba(0,0,0,.5)}}
+:root[data-theme="dark"]{color-scheme:dark;
+  --pg-bg:#141512;--pg-text:#efefea;--pg-muted:#a9a9a1;--pg-soft:#2a2b26;--pg-line:#363731;--pg-surface:#1f201c;--bezel:#3b3b3f;
+  --bg:#181916;--surface:#242522;--subtle:#2c2d29;--line:#393a34;--text:#f1f1ed;--muted:#b5b5ae;--faint:#8e8e87;
+  --accent:#f1f1ed;--on-accent:#181916;--wait:#d2a14d;--wait-soft:#3e321c;--run:#36c783;--off:#f08a8a;
+  --code-bg:#1d1e1b;--code-text:#d6d6cf;--scrim:rgba(0,0,0,.5);--sheet-bg:#262724;--shadow:rgba(0,0,0,.5)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--pg-bg);color:var(--pg-text);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Segoe UI","Microsoft YaHei",sans-serif;font-size:14px;line-height:1.55}
+.wrap{max-width:1560px;margin:0 auto;padding-block:28px 64px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+h1{margin:0 0 4px;font-size:24px;letter-spacing:-.2px;text-wrap:balance}
+.lead{margin:0 0 16px;color:var(--pg-muted);max-width:800px}
+.ctl{display:flex;align-items:center;gap:8px}
+.ctl span{font-size:12px;color:var(--pg-muted)}
+.seg{display:flex;gap:2px;padding:3px;background:var(--pg-soft);border-radius:10px}
+.seg button{font:inherit;font-size:13px;border:0;background:transparent;color:var(--pg-muted);padding:6px 12px;border-radius:8px;cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--pg-surface);color:var(--pg-text);box-shadow:0 0 0 1px var(--pg-line)}
+.track{display:flex;gap:30px;overflow-x:auto;scroll-snap-type:x mandatory;padding:26px 10px 14px;margin-inline:-10px}
+@media (min-width:1100px){.track{flex-wrap:wrap;overflow:visible;scroll-snap-type:none;row-gap:40px}}
+figure{margin:0;flex:none;width:340px;scroll-snap-align:start}
+figcaption{margin-top:16px;font-size:13px;color:var(--pg-muted)}
+figcaption b{display:block;color:var(--pg-text);font-size:14px}
+
+.phone{position:relative;width:340px;height:660px;border-radius:36px;overflow:hidden;background:var(--bg);color:var(--text);display:flex;flex-direction:column;box-shadow:0 0 0 7px var(--bezel),0 18px 40px var(--shadow);font-size:15px;line-height:1.5;isolation:isolate;-webkit-font-smoothing:antialiased}
+.phone button{font-family:inherit;cursor:pointer;color:inherit}
+.sb{flex:none;height:34px;display:flex;align-items:flex-end;justify-content:space-between;padding:0 26px 4px 30px;font-size:13px;font-weight:600}
+.ic{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.ic.s{width:13px;height:13px}
+.dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:currentColor;flex:none}
+.w{color:var(--wait)}.r{color:var(--run)}.o{color:var(--off)}.f{color:var(--faint)}
+
+/* 列表页 */
+.lh{flex:none;padding:6px 16px 10px;display:flex;flex-direction:column;gap:6px}
+.lh-top{display:flex;align-items:center;justify-content:space-between}
+.lh-top b{font-size:22px;font-weight:600}
+.ib{border:0;background:none;padding:4px;color:var(--muted)!important;display:grid;place-items:center}
+.srvbtn{align-self:flex-start;display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:3px 10px 3px 9px;font-size:12.5px;font-weight:500}
+.srvbtn .chev{color:var(--faint)}
+.srvbtn .also{display:inline-flex;align-items:center;gap:4px;margin-left:4px;padding-left:8px;border-left:1px solid var(--line);color:var(--wait);font-weight:600}
+.sum{display:flex;gap:8px;font-size:12.5px;color:var(--muted)}
+.sum b{font-weight:600}
+.rows{flex:1;min-height:0;overflow:hidden;border-top:1px solid var(--line)}
+.row{padding:10px 16px;border-bottom:1px solid var(--line)}
+.row .t{display:flex;justify-content:space-between;gap:8px;font-size:14.5px;font-weight:600}
+.row .t small{font-weight:400;font-size:11.5px;color:var(--faint);flex:none}
+.row .st{display:flex;align-items:center;gap:5px;margin-top:2px;font-size:12px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .st b{font-weight:600}
+.row.hot{background:var(--wait-soft)}
+.comp{flex:none;margin:8px 10px 14px;border:1px solid var(--line);border-radius:18px;background:var(--surface);padding:10px 12px 8px;color:var(--faint);font-size:14px}
+.comp .ft{display:flex;justify-content:space-between;align-items:center;margin-top:10px;font-size:11.5px}
+.send{width:28px;height:28px;border-radius:50%;background:var(--accent);display:grid;place-items:center;color:var(--on-accent)}
+
+/* 底部面板 */
+.scrim{position:absolute;inset:0;background:var(--scrim);z-index:5}
+.sheet{position:absolute;left:0;right:0;bottom:0;z-index:6;background:var(--sheet-bg);border-radius:18px 18px 0 0;padding:8px 16px 22px;box-shadow:0 -10px 30px var(--shadow)}
+.grab{display:block;width:36px;height:4px;border-radius:2px;background:var(--line);margin:0 auto 12px}
+.sh-t{display:flex;align-items:center;gap:7px;font-size:15px;font-weight:600}
+.sh-t .ic{color:var(--wait)}
+.go{margin-left:auto;border:0;background:none;color:var(--muted)!important;font-size:13px;display:inline-flex;align-items:center;gap:2px;padding:2px 0}
+.sh-sub{display:flex;align-items:center;gap:6px;margin:4px 0 12px 23px;font-size:12.5px;color:var(--muted)}
+.tag{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--line);border-radius:6px;padding:0 6px;font-size:12px;font-weight:600;color:var(--text);background:var(--subtle)}
+
+/* 服务器列表 */
+.slist{margin:4px -16px 0;border-top:1px solid var(--line)}
+.srow{display:flex;align-items:center;gap:10px;padding:11px 16px;border-bottom:1px solid var(--line)}
+.srow .ck{width:16px;color:var(--text)}
+.srow .m{flex:1;min-width:0}
+.srow .n{font-size:14.5px;font-weight:600;display:flex;align-items:center;gap:6px}
+.srow .a{font-size:12px;color:var(--faint);font-family:"SFMono-Regular",Menlo,monospace}
+.srow .s{font-size:12px;display:flex;align-items:center;gap:5px;flex:none}
+.srow.off .n,.srow.off .a{opacity:.55}
+.add{display:flex;align-items:center;gap:10px;padding:12px 16px 4px;margin:0 -16px;font-size:14.5px;border:0;background:none;width:calc(100% + 32px);text-align:left}
+.sh-hd{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.sh-hd b{font-size:15px;font-weight:600}
+.sh-hd button{border:0;background:none;font-size:13px;color:var(--muted)!important}
+
+/* 甲-3 审批卡（面板内） */
+.what{margin:0 0 8px;font-size:14px;line-height:1.5}
+.cmd{margin:0;font:12.5px/1.55 "SFMono-Regular",Menlo,Consolas,monospace;background:var(--code-bg);color:var(--code-text);border-radius:8px;padding:8px 10px;white-space:pre-wrap;word-break:break-all}
+.cmd i{font-style:normal;color:var(--faint)}
+.meta{display:flex;align-items:center;gap:5px;font-size:11.5px;color:var(--faint);margin-top:8px}
+.acts{display:flex;align-items:center;gap:6px;margin-top:14px}
+.acts .link{margin-right:auto;border:0;background:none;color:var(--muted)!important;font-size:13px;padding:6px 0}
+.btn{height:38px;padding:0 18px;border-radius:999px;font-size:13.5px;font-weight:500;border:1px solid transparent;white-space:nowrap}
+.btn.pri{background:var(--accent);color:var(--on-accent)!important}
+.btn.sec{background:var(--surface);border-color:var(--line)}
+.queue{margin:12px 0 0;text-align:center;font-size:12px;color:var(--faint)}
+
+/* 设置 */
+.hd{flex:none;display:flex;align-items:center;gap:6px;padding:6px 14px 10px}
+.hd b{font-size:17px;font-weight:600;margin:0 auto}
+.set{flex:1;min-height:0;overflow:hidden;padding:4px 16px;display:flex;flex-direction:column;gap:6px}
+.sec-t{font-size:12px;color:var(--faint);margin:10px 4px 2px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.card .srow{padding:10px 12px}
+.card .srow:last-child{border-bottom:0}
+.card .chev{color:var(--faint)}
+.card .add{margin:0;width:100%;padding:11px 12px}
+.segm{display:flex;padding:3px;background:var(--subtle);border-radius:9px;margin:10px 12px}
+.segm span{flex:1;text-align:center;font-size:13px;padding:5px;border-radius:7px;color:var(--muted)}
+.segm span.on{background:var(--surface);color:var(--text);box-shadow:0 0 0 1px var(--line)}
+.foot{font-size:11.5px;color:var(--faint);text-align:center;margin-top:8px}
+</style>
+
+<div class="wrap">
+  <h1>手机端多服务器 · 甲</h1>
+  <p class="lead">一个手机网页存多台服务器，全部保持连接。列表顶部显示当前是哪台，点一下切换；任何一台有会话要审批，都会从底部弹出，标明是哪台服务器。审批卡用甲-3。</p>
+  <div class="ctl"><span>外观</span>
+    <div class="seg" id="theme">
+      <button data-t="light" aria-pressed="false">浅色</button>
+      <button data-t="dark" aria-pressed="false">深色</button>
+      <button data-t="system" aria-pressed="true">跟随系统</button>
+    </div>
+  </div>
+  <div class="track" id="track"></div>
+</div>
+
+<script>
+(function(){
+var I={
+  shield:'<path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6z"/>',
+  server:'<rect x="4" y="4" width="16" height="7" rx="2"/><rect x="4" y="13" width="16" height="7" rx="2"/><path d="M8 7.5h.01M8 16.5h.01"/>',
+  lock:'<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.5-2"/>',
+  back:'<path d="M15 5l-7 7 7 7"/>',
+  chev:'<path d="M9 6l6 6-6 6"/>',
+  down:'<path d="M6 9l6 6 6-6"/>',
+  check:'<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  gear:'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+  up:'<path d="M12 19V5M6 11l6-6 6 6"/>',
+  plus:'<path d="M12 5v14M5 12h14"/>'
+};
+function ic(n,s){return '<svg class="ic'+(s?' s':'')+'" viewBox="0 0 24 24" aria-hidden="true">'+I[n]+'</svg>'}
+var sb='<div class="sb"><span>9:41</span><span>●●●</span></div>';
+function st(c,t){return '<span class="'+c+'"><span class="dot"></span> <b>'+t+'</b></span>'}
+
+var rows=[
+ ['修复登录页 302 循环','1 分钟前','r','运行中','正在读取 nginx.conf…'],
+ ['整理 nginx 访问日志','6 分钟前','r','运行中','统计昨天访问量前 10 的 IP'],
+ ['升级 Node 到 22','12 分钟前','r','运行中','nvm install 22 · 下载 63%'],
+ ['备份数据库到 OSS','28 分钟前','f','已完成','dump 完成，已上传 1.8 GB'],
+ ['排查磁盘占用','1 小时前','f','已完成','/var/lib/docker 占了 41 GB'],
+ ['给 Redis 加密码','昨天','f','空闲','已改好 requirepass，等你确认']];
+function listBody(withAlso){
+  var r=rows.map(function(x){return '<div class="row"><div class="t">'+x[0]+'<small>'+x[1]+'</small></div><div class="st">'+st(x[2],x[3])+'<span>'+x[4]+'</span></div></div>'}).join('');
+  return sb+'<div class="lh"><div class="lh-top"><b>会话</b><button class="ib" aria-label="设置">'+ic('gear')+'</button></div>'+
+   '<button class="srvbtn" aria-haspopup="dialog"><span class="r"><span class="dot"></span></span>VM-4-4-ubuntu'+
+   (withAlso?'<span class="also"><span class="dot"></span>另 1 台等你</span>':'')+'<span class="chev">'+ic('down','s')+'</span></button>'+
+   '<div class="sum"><span class="r"><b>3</b> 个运行中</span><span>·</span><span><b>2</b> 个完成</span></div></div>'+
+   '<div class="rows">'+r+'</div>'+
+   '<div class="comp">给 Agent 一个新指令，发送即新建会话<div class="ft"><span>VM-4-4-ubuntu · 服务器默认</span><span class="send">'+ic('up','s')+'</span></div></div>';
+}
+var servers=[
+ {n:'VM-4-4-ubuntu',a:'43.142.183.224:4317',cur:1,s:st('r','已连接')+'<span class="f">3 个运行中</span>'},
+ {n:'prod-web-01',a:'115.159.41.52:4317',s:st('w','1 个等你')},
+ {n:'lab-arm64',a:'10.0.0.12:4317',off:1,s:st('o','连不上')+'<span class="f">12 分钟前</span>'}];
+function srows(withChev){
+  return servers.map(function(x){return '<div class="srow'+(x.off?' off':'')+'">'+(withChev?'':'<span class="ck">'+(x.cur?ic('check'):'')+'</span>')+
+   '<div class="m"><div class="n">'+x.n+'</div><div class="a">'+x.a+'</div></div><div class="s">'+x.s+'</div>'+(withChev?'<span class="chev">'+ic('chev','s')+'</span>':'')+'</div>'}).join('');
+}
+
+var screens=[
+ {t:'1 · 会话列表（多服务器）',d:'标题下的胶囊是当前服务器，点它切换。别的服务器有会话等审批时，胶囊里多一段「另 1 台等你」。底部新建会话发到当前服务器。',
+  h:'<div class="phone">'+listBody(true)+'</div>'},
+ {t:'2 · 切换服务器',d:'从底部弹出全部服务器：当前的打勾；每台显示连接状态和要紧的事（等你 > 运行中）；连不上的变淡，点它会重连。最下面「添加服务器」进连接页。',
+  h:'<div class="phone">'+listBody(true)+'<div class="scrim"></div><div class="sheet" role="dialog" aria-label="切换服务器"><span class="grab"></span>'+
+   '<div class="sh-hd"><b>服务器</b><button>管理</button></div><div class="slist">'+srows(false)+'</div>'+
+   '<button class="add">'+ic('plus')+'添加服务器</button></div></div>'},
+ {t:'3 · 另一台服务器的审批',d:'停在 VM-4-4-ubuntu 的列表上，prod-web-01 的会话要审批，照样弹出。服务器名放进标签里，避免看错是哪台机器。「去会话」会切到那台服务器并打开会话。',
+  h:'<div class="phone">'+listBody(true)+'<div class="scrim"></div><div class="sheet" role="dialog" aria-label="另一台服务器的会话在等你审批"><span class="grab"></span>'+
+   '<div class="sh-t">'+ic('shield')+'另一个会话在等你审批<button class="go">去会话'+ic('chev','s')+'</button></div>'+
+   '<div class="sh-sub"><span class="tag">'+ic('server','s')+'prod-web-01</span>清理旧日志</div>'+
+   '<p class="what">删除 30 天前的日志压缩包，释放磁盘。</p>'+
+   '<pre class="cmd"><i>$</i> sudo find /var/log/app -name "*.gz" -mtime +30 -delete</pre>'+
+   '<div class="meta">'+ic('lock','s')+'出沙箱执行 · 会删除文件</div>'+
+   '<div class="acts"><button class="link">本会话都允许</button><button class="btn sec">拒绝</button><button class="btn pri">允许一次</button></div>'+
+   '<p class="queue">还有 1 个审批在排队</p></div></div>'},
+ {t:'4 · 设置',d:'服务器一组列出全部服务器，点进去看地址、改名、断开并移除；下面是添加服务器和外观。',
+  h:'<div class="phone">'+sb+'<div class="hd"><button class="ib" aria-label="返回">'+ic('back')+'</button><b>设置</b><span style="width:24px"></span></div>'+
+   '<div class="set"><div class="sec-t">服务器</div><div class="card">'+srows(true)+'<button class="add">'+ic('plus')+'添加服务器</button></div>'+
+   '<div class="sec-t">外观</div><div class="card"><div class="segm"><span>浅色</span><span>深色</span><span class="on">跟随系统</span></div></div>'+
+   '<p class="foot">ActSpace 手机端 · 连接未加密，只在信任的网络使用</p></div></div>'}
+];
+document.getElementById('track').innerHTML=screens.map(function(s){return '<figure>'+s.h+'<figcaption><b>'+s.t+'</b>'+s.d+'</figcaption></figure>'}).join('');
+
+var seg=document.getElementById('theme');
+function setTheme(t){
+  if(t==='system')document.documentElement.removeAttribute('data-theme');else document.documentElement.setAttribute('data-theme',t);
+  seg.querySelectorAll('button').forEach(function(b){b.setAttribute('aria-pressed',String(b.dataset.t===t))});
+  try{localStorage.setItem('mobile-multi-theme',t)}catch(e){}
+}
+seg.addEventListener('click',function(e){var b=e.target.closest('button');if(b)setTheme(b.dataset.t)});
+try{var saved=localStorage.getItem('mobile-multi-theme');if(saved)setTheme(saved)}catch(e){}
+})();
+</script>

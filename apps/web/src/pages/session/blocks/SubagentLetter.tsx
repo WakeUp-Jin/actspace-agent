@@ -30,7 +30,7 @@ export function SubagentLetter({ block }: { readonly block: Extract<MessageBlock
       </div>
       <div className="border-t border-line px-3 pt-1.5 pb-2 text-act-md">
         <div className={cx(long && !open && "max-h-[9.9em] overflow-hidden")}><AssistantText content={body} /></div>
-        {long ? <Pressable className="mt-1 w-auto rounded-act-xs text-act-xs text-text-muted" aria-expanded={open} onClick={() => setOpen(value => !value)}>{open ? "收起" : "展开"}</Pressable> : null}
+        {long ? <Pressable className="hit mt-1 w-auto rounded-act-xs text-act-xs text-text-muted" aria-expanded={open} onClick={() => setOpen(value => !value)}>{open ? "收起" : "展开"}</Pressable> : null}
       </div>
     </div>
   );

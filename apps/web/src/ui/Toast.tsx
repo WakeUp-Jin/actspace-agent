@@ -29,7 +29,7 @@ export function ToastProvider({ children }: { readonly children: ReactNode }) {
       {children}
       <div role="status" aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-[calc(96px+env(safe-area-inset-bottom))] z-(--act-z-popover) flex flex-col items-center gap-2 px-4">
         {items.map(item => (
-          <div key={item.id} className={cx("glass glass-strong anim-fade pointer-events-auto flex max-w-[480px] items-center gap-3 rounded-act-pill py-2 pl-4 pr-2 text-act-md", item.tone === "danger" ? "text-danger" : "text-text-main")}>
+          <div key={item.id} className={cx("anim-fade pointer-events-auto flex max-w-[480px] items-center gap-3 rounded-act-pill border border-line bg-surface py-2 pl-4 pr-2 text-act-md shadow-act-popover", item.tone === "danger" ? "text-danger" : "text-text-main")}>
             <span className="min-w-0 flex-1">{item.message}</span>
             {item.action ? (
               <button type="button" className="min-h-9 rounded-act-pill bg-action px-3 text-act-sm font-semibold text-on-action" onClick={() => { item.action!.run(); dismiss(item.id); }}>

@@ -18,5 +18,33 @@
 V1 已经在 Docker arm64 容器和用户的 x64 云服务器（ssh 别名 `EV`）上验收通过，下面三项还没做。设计见 [种子 Agent 与「手」](design-docs/agent-plugin-runtime/agent-core-seed-and-hand.md)，验收步骤见 [执行计划](exec-plans/active/20261201-core-agent-seed-and-hand/acceptance.md)。
 
 - [ ] **公网 IP 直连。** 在云安全组放行 TCP 4317（最好只放行自己的 IP），服务器上 `systemctl --user enable --now actspace-agent`，用 `actspace-agent pair --address <公网IP>` 生成连接码，桌面端直接粘贴连接，不走 SSH 转发。验完按需关掉端口或停服务。
-- [ ] **发布到 npm。** 用户给出组织名，`! npm login` 登录一次；`ACTSPACE_NPM_SCOPE=@<组织> pnpm release:agent-cli` 打包后发布三个包，等 npmmirror 同步，在服务器上用文档里的一行命令安装，确认能装上并打印连接码。
+- [ ] **发布到 npm（稳定后再发）。** 开发阶段不发官方 npm，用本机打包、scp 到服务器安装。稳定后：用户给出组织名，`! npm login` 登录一次；`ACTSPACE_NPM_SCOPE=@<组织> pnpm release:agent-cli` 打包后发布三个包，等 npmmirror 同步，在服务器上用文档里的一行命令安装，确认能装上并打印连接码。
 - [ ] **验收后的收尾。** 上面两项都过了，删掉执行计划目录 `exec-plans/active/20261201-core-agent-seed-and-hand/` 和它在 `exec-plans/README.md` 的那一行，删掉连接 demo `design-docs/frontend/core-agent-connect-demo.html`，把设计规范的状态改成已发布。
+
+## 手机端 V2 的真机验收（周六统一测）
+
+V2 已合并（PR #133），在测试服务器 EV2 上用 Chromium 手机视口验收通过（33 / 0 / 1）；下面是只能在 iPhone 上做的部分。设计见 [手机端规范](design-docs/frontend/front-web-pwa客户端规范.md)，执行摘要见 [execution-summary](exec-runs/20261202-mobile-web-client/execution-summary.md)。
+
+**准备**（验收后为了安全，EV2 上的服务停了、模型 key 删了）：
+
+```sh
+pnpm deploy:dev:agent EV2
+pnpm deploy:dev:web EV2
+ssh EV2 'systemctl --user enable --now actspace-agent actspace-web-dev'
+# 配一个模型才能发指令（key 走标准输入，不要写在命令行里）：
+#   actspace-agent model add --provider deepseek --type openai-completions --base-url https://api.deepseek.com --model deepseek-chat --default --key-stdin --restart
+ssh EV2 '~/.local/bin/actspace-agent pair --address 43.142.183.224'   # 拿连接码
+```
+
+iPhone Safari 打开 `http://43.142.183.224:4318/`：
+
+- [ ] **配对与列表。** 长按「连接码」输入框粘贴连接码（http 下读不了剪贴板，没有「粘贴」按钮），连上后看会话列表，服务器胶囊是绿点。
+- [ ] **流式回复。** 底部输入框发一条指令，回复逐步出现，结束后状态「空闲」，过程折叠成「工作了 N 秒」。
+- [ ] **两种审批。** 权限「自动」下让它 `touch` 一个文件：一次在对话里的卡片上处理，一次回到列表从底部面板处理。按钮好点、不误触。
+- [ ] **添加到主屏幕。** 从主屏幕打开，仍记得服务器、自动连上并显示列表（http 下没有 Service Worker，离线打不开是预期内的）。
+- [ ] **横竖屏和键盘。** 横竖屏各看一眼，没有横向滚动；键盘弹出时输入框不被遮挡。
+- [ ] **深色模式**（可选）。设置 → 外观 → 深色，走一遍列表、会话、审批面板。
+- [ ] **用完停服务。** `ssh EV2 'systemctl --user disable --now actspace-agent actspace-web-dev'`，并删掉 `~/.actspace/env` 里的 key 行：这是公网明文 ws。
+- [ ] **验收后的收尾。** 删掉执行计划目录 `exec-plans/active/20261202-mobile-web-client/` 和它在 `exec-plans/README.md` 的那一行、执行记录 `exec-runs/20261202-mobile-web-client/`、三份 demo `design-docs/frontend/mobile-{client,approval,multi-server}-demo.html`；规范状态去掉「iPhone 真机待验」；`exec-plans/tech-debt-tracker.md`「没有实机验证记录的功能」里手机端 V2 那一行删掉。
+
+EV2 的 4317 已经放行，V1 的「公网 IP 直连」也可以同一天在 EV2 上做。

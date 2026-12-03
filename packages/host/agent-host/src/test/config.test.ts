@@ -57,3 +57,16 @@ it("starts without any provider: no model, no defaultModel, optional hostName an
   await expect(read({ hand: { permissionCeiling: "root" } })).rejects.toThrow("permissionCeiling");
   await expect(read({ providers: [{ id: "p", type: "openai-completions", baseUrl: "https://example.com", keyEnv: "FIXTURE_KEY", models: ["m"] }] })).rejects.toThrow(/Missing provider credential|defaultModel/);
 });
+
+it.each([["*"], ["http://1.2.3.4:4318"], ["https://app.example"]])("accepts web origin %s", async origin => {
+  const root = await mkdtemp(join(tmpdir(), "host-origin-config-")); roots.push(root);
+  const file = join(root, "host.json");
+  await writeFile(file, JSON.stringify({ schemaVersion: 1, dataRoot: ".", listen: { address: "0.0.0.0", port: 4317 }, allowedOrigins: [origin], workspaces: [{ id: "main", name: "Main", path: "." }] }));
+  expect((await readHostConfig(file)).allowedOrigins).toEqual([origin]);
+});
+it.each(["http://1.2.3.4:4318/", "ftp://x", "*.example.com", "not a url", "https://user:pass@app.example", "https://app.example?q=1"])("rejects invalid web origin %s", async origin => {
+  const root = await mkdtemp(join(tmpdir(), "host-origin-config-")); roots.push(root);
+  const file = join(root, "host.json");
+  await writeFile(file, JSON.stringify({ schemaVersion: 1, dataRoot: ".", listen: { address: "0.0.0.0", port: 4317 }, allowedOrigins: [origin], workspaces: [{ id: "main", name: "Main", path: "." }] }));
+  await expect(readHostConfig(file)).rejects.toThrow('Origins must be "*" or exact http(s) origins');
+});

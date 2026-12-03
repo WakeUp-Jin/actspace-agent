@@ -1,5 +1,5 @@
-// 已配对的 Host（front-web-pwa客户端规范 §4）。v1 只保存一台，结构按列表设计。
-export type SavedHost = { readonly hostId: string; readonly deviceId: string; readonly url: string; readonly token: string; readonly name: string; readonly pairedAt: string };
+// 已配对的服务器，按首次添加顺序保存。name 是本机显示名。
+export type SavedHost = { readonly hostId: string; readonly deviceId: string; readonly url: string; readonly token: string; readonly name: string; readonly pairedAt: string; readonly deviceName?: string; readonly lastConnectedAt?: string };
 export type SavedHosts = { readonly version: 1; readonly activeHostId: string; readonly hosts: readonly SavedHost[] };
 
 const KEY = "actspace.web.hosts";
@@ -7,6 +7,11 @@ const KEY = "actspace.web.hosts";
 function isSavedHost(value: unknown): value is SavedHost {
   if (!value || typeof value !== "object") return false;
   const host = value as Record<string, unknown>;
+  try {
+    const url = new URL(String(host.url));
+    if (!["ws:", "wss:", "http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash || !["/", "/rpc", "/rpc/"].includes(url.pathname)) return false;
+  } catch { return false; }
+  if (["deviceName", "lastConnectedAt"].some(key => host[key] !== undefined && typeof host[key] !== "string")) return false;
   return ["hostId", "deviceId", "url", "token", "name", "pairedAt"].every(key => typeof host[key] === "string" && (key === "token" || (host[key] as string).length > 0));
 }
 
@@ -31,7 +36,25 @@ function write(value: SavedHosts | null, storage: Storage): void {
 }
 
 export function saveHost(host: SavedHost, storage: Storage = localStorage): void {
-  write({ version: 1, activeHostId: host.hostId, hosts: [host] }, storage);
+  const hosts = [...(readSavedHosts(storage)?.hosts ?? [])];
+  const index = hosts.findIndex(item => item.hostId === host.hostId);
+  if (index < 0) hosts.push(host); else hosts[index] = host;
+  write({ version: 1, activeHostId: host.hostId, hosts }, storage);
+}
+
+export function setActiveHost(hostId: string, storage: Storage = localStorage): void {
+  const saved = readSavedHosts(storage);
+  if (saved?.hosts.some(host => host.hostId === hostId)) write({ ...saved, activeHostId: hostId }, storage);
+}
+
+export function renameHost(hostId: string, name: string, storage: Storage = localStorage): void {
+  const saved = readSavedHosts(storage);
+  if (saved) write({ ...saved, hosts: saved.hosts.map(host => host.hostId === hostId ? { ...host, name } : host) }, storage);
+}
+
+export function connectedHost(hostId: string, lastConnectedAt: string, storage: Storage = localStorage): void {
+  const saved = readSavedHosts(storage);
+  if (saved) write({ ...saved, hosts: saved.hosts.map(host => host.hostId === hostId ? { ...host, lastConnectedAt } : host) }, storage);
 }
 
 /** 吊销或凭据失效：保留地址和设备名，方便重新配对。 */
@@ -45,7 +68,7 @@ export function removeHost(hostId: string, storage: Storage = localStorage): voi
   const saved = readSavedHosts(storage);
   if (!saved) return;
   const hosts = saved.hosts.filter(host => host.hostId !== hostId);
-  write(hosts.length ? { version: 1, activeHostId: hosts[0].hostId, hosts } : null, storage);
+  write(hosts.length ? { version: 1, activeHostId: saved.activeHostId === hostId ? hosts[0].hostId : saved.activeHostId, hosts } : null, storage);
 }
 
 /** 「Safari · iPhone」这样的默认设备名。 */

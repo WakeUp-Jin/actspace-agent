@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
 import { isRecord } from "@actspace/shared/host-protocol";
 import type { ApprovalRequest } from "@actspace/shared/runtime-v2";
-import { useHostConnection } from "../connection/use-connection";
+import { useHostConnection } from "../connection/use-hosts";
 
 /** A history page may omit the pending call. Recover it through the session-owned tool API. */
-export function useApprovalCommand(request: ApprovalRequest, provided?: string) {
-  const connection = useHostConnection();
-  const key = JSON.stringify([request.sessionId, request.requestId, request.callId]);
+export function useApprovalCommand(hostId: string, request: ApprovalRequest, provided?: string) {
+  const connection = useHostConnection(hostId);
+  const key = JSON.stringify([hostId, request.sessionId, request.requestId, request.callId]);
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<{ key: string; command?: string; error?: string } | null>(null);
   const required = request.resources.some(resource => resource.kind === "process");

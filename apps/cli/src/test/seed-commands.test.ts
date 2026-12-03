@@ -22,7 +22,7 @@ describe("seed home", () => {
   it("defaults to a model-less, all-interface server with ~/workspace, never the home directory itself", async () => {
     const root = await home();
     expect(defaultHostConfigPath({ ACTSPACE_HOME: root })).toBe(join(root, "host.json"));
-    expect(seedHostConfig({ workspace: "/srv" })).toMatchObject({ dataRoot: ".", listen: { address: "0.0.0.0", port: 4317 }, providers: [], workspaces: [{ path: "/srv" }], hand: { permissionCeiling: "default" } });
+    expect(seedHostConfig({ workspace: "/srv" })).toMatchObject({ dataRoot: ".", allowedOrigins: ["*"], listen: { address: "0.0.0.0", port: 4317 }, providers: [], workspaces: [{ path: "/srv" }], hand: { permissionCeiling: "default" } });
     expect(seedHostConfig()).not.toHaveProperty("defaultModel");
     expect(defaultWorkspacePath()).toBe(join(homedir(), "workspace"));
     expect(seedHostConfig()).toMatchObject({ workspaces: [{ id: "main", path: join(homedir(), "workspace") }] });
