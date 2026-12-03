@@ -24,7 +24,7 @@
 
 ## 依赖的服务
 
-没有。
+- `actspace.host.session`（必需）
 
 ## 注册的工具
 

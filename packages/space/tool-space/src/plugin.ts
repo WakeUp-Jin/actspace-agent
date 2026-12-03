@@ -1,5 +1,5 @@
 import { CONTEXT_TEXTS_SERVICE_ID, type ContextTextsService } from "@actspace/shared";
-import { provideService, requireService, serviceKey, type CordisContext } from "@actspace/cordis-adapter";
+import { getService, provideService, requireService, serviceKey, type CordisContext } from "@actspace/cordis-adapter";
 import { TOOL_RUNTIME_SERVICE } from "@actspace/tool-runtime";
 import { publish } from "@actspace/context-assembly";
 import { NO_SPACE_TOOLS, spaceToolPlan } from "./gate.js";
@@ -9,6 +9,8 @@ import {
   TOOL_SPACE_SERVICE,
   TOOL_SPACE_SESSIONS_VIEW,
   TOOL_SPACE_SPACE_VIEW,
+  TOOL_SPACE_SUBSCRIPTION_VIEW,
+  TOOL_SPACE_TRANSCRIPT_VIEW,
   type ToolSpaceService,
 } from "./service-keys.js";
 import { TEXTS } from "./texts.js";
@@ -28,8 +30,8 @@ const CONSUMER = "Space tools plugin";
 export function apply(ctx: CordisContext): void {
   const sessions = requireService(ctx, TOOL_SPACE_SESSIONS_VIEW, CONSUMER);
   const spaces = requireService(ctx, TOOL_SPACE_SPACE_VIEW, CONSUMER);
-  requireService(ctx, TOOL_SPACE_BOARD_VIEW, CONSUMER);
-  requireService(ctx, TOOL_SPACE_ROSTER_VIEW, CONSUMER);
+  const board = requireService(ctx, TOOL_SPACE_BOARD_VIEW, CONSUMER);
+  const roster = requireService(ctx, TOOL_SPACE_ROSTER_VIEW, CONSUMER);
   const tools = requireService(ctx, TOOL_RUNTIME_SERVICE, CONSUMER);
   const texts = requireService(ctx, serviceKey<ContextTextsService>(CONTEXT_TEXTS_SERVICE_ID), CONSUMER);
   if (!ctx.effect) throw new Error("Space tools plugin requires effect.");
@@ -37,17 +39,31 @@ export function apply(ctx: CordisContext): void {
   const service: ToolSpaceService = Object.freeze({
     planFor: (sessionId: string) => {
       const header = sessions.getOpen(sessionId)?.header;
-      return header === undefined ? NO_SPACE_TOOLS : spaceToolPlan(header.space);
+      return header === undefined
+        ? NO_SPACE_TOOLS
+        : spaceToolPlan(header.space, roster.ownerOf(sessionId) !== undefined);
     },
   });
-  const registrations = registerSpaceTools(tools, service, spaces, (id, variables) => texts.get(id, variables));
+  const registrations = registerSpaceTools(
+    tools,
+    service,
+    {
+      spaces,
+      board,
+      // Both are optional Host capabilities: looked up when a tool runs, so a Host without them still loads this plugin.
+      subscription: () => getService(ctx, TOOL_SPACE_SUBSCRIPTION_VIEW),
+      transcript: () => getService(ctx, TOOL_SPACE_TRANSCRIPT_VIEW),
+      ownerOf: (sessionId) => roster.ownerOf(sessionId),
+    },
+    (id, variables) => texts.get(id, variables),
+  );
   ctx.effect(
     () => async () => {
       for (const handle of registrations) await handle.dispose();
     },
     "space-tools",
   );
-  publish(ctx, "space", () => createSpaceSource(service, spaces, (id, variables) => texts.get(id, variables)), [
+  publish(ctx, "space", () => createSpaceSource(service, spaces, board, (id, variables) => texts.get(id, variables)), [
     "main",
     "subagent",
     "fork",

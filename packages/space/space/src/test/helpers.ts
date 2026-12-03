@@ -65,7 +65,7 @@ export function fakeSession(id: string, ownership: SessionOwnershipInput = {}) {
   };
   return { session: session as unknown as SessionHandle, events, reads, raw: session };
 }
-export async function fixture(options: Pick<SpaceOptions, "subscriptions" | "worktrees" | "onNote"> = {}) {
+export async function fixture(options: Pick<SpaceOptions, "subscriptions" | "worktrees" | "onNote" | "board"> = {}) {
   const root = await mkdtemp(join(tmpdir(), "space-e-"));
   cleanup.push(() => rm(root, { force: true, recursive: true }));
   const roster = new AgentRoster({ dataRoot: root });

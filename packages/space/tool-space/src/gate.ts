@@ -11,25 +11,54 @@ export type SpaceToolPlan = {
   readonly prompt: boolean;
 };
 
-/** 各角色的工具名。骨架阶段是空的：先有这张表，E、F 往里加，不用改判断的代码。 */
+/** 各角色的工具名。看板的两个工具两个角色都有（权限由看板服务检查），派活、回复、提议订阅只有协调 Agent。 */
 export const SPACE_TOOL_NAMES: Readonly<Record<SpaceRole, readonly string[]>> = Object.freeze({
-  coordinator: Object.freeze(["message_agents", "add_member", "suggest_keep"]),
-  worker: Object.freeze(["message_agents"]),
+  coordinator: Object.freeze([
+    "message_agents",
+    "add_member",
+    "suggest_keep",
+    "board_read",
+    "board_update",
+    "assign_task",
+    "reply_external",
+    "propose_subscription",
+  ]),
+  worker: Object.freeze(["message_agents", "board_read", "board_update"]),
 });
 
-export const NO_SPACE_TOOLS: SpaceToolPlan = Object.freeze({ active: false, tools: Object.freeze([]), prompt: false });
+/** 只有协调 Agent 能用的工具：Worker 直接调用执行器也会被拒绝。 */
+export const COORDINATOR_ONLY_TOOLS: ReadonlySet<string> = new Set([
+  "add_member",
+  "suggest_keep",
+  "assign_task",
+  "reply_external",
+  "propose_subscription",
+]);
 
 /**
- * 判断只看文件头的 `space` 字段（不可变，创建会话时写入），不读 Journal，也不问 Space 服务：
+ * 读自己记录的工具：不属于 Space，按会话有没有 `ownerAgentId` 放开（包括不在 Space 里的 Agent 直聊）。
+ * 底座会话没有归属，所以没有它。
+ */
+export const HISTORY_TOOL_NAME = "session_history";
+
+export const NO_SPACE_TOOLS: SpaceToolPlan = Object.freeze({ active: false, tools: Object.freeze([]), prompt: false });
+const OWNED_ONLY: SpaceToolPlan = Object.freeze({
+  active: false,
+  tools: Object.freeze([HISTORY_TOOL_NAME]),
+  prompt: false,
+});
+
+/**
+ * 判断只看文件头的 `space` 字段（不可变，创建会话时写入）和名册里的「会话 → Agent」对照表（内存），不读 Journal，也不问 Space 服务：
  * 没有这个字段，Space 的工具和提示都不加，对话里也不会多出一个字。
  */
-export function spaceToolPlan(space: SessionSpaceRef | undefined): SpaceToolPlan {
-  if (space === undefined) return NO_SPACE_TOOLS;
+export function spaceToolPlan(space: SessionSpaceRef | undefined, owned = false): SpaceToolPlan {
+  if (space === undefined) return owned ? OWNED_ONLY : NO_SPACE_TOOLS;
   return Object.freeze({
     active: true,
     spaceId: space.spaceId,
     role: space.role,
-    tools: SPACE_TOOL_NAMES[space.role],
+    tools: owned ? [...SPACE_TOOL_NAMES[space.role], HISTORY_TOOL_NAME] : SPACE_TOOL_NAMES[space.role],
     prompt: true,
   });
 }

@@ -151,7 +151,7 @@ A1 落成代码，其余包照用。不够用时报告主会话，不在自己�
 - [x] 批 1：A1、A2、S、C（本地提交 7cfd1cf6；Sonnet 全量检查通过，test:scripts 两处由主会话修）。
 - [x] 批 2：B、D1、G、H1、H2 + 主会话派的接线（本地提交见 git log；Sonnet 全量检查后修了 6 处，`./scripts/ci.sh` 通过）。
 - [x] 批 3：D2、E + 主会话派的接线；端到端（`runtime/src/space-e2e.test.ts`，真实 Host 启动）通过（本地提交 f9f9430e；test:scripts 进程级用例另修）。
-- [ ] 批 4：F。
+- [x] 批 4：F（改派 Opus）；端到端加了派活、看板通知、各类会话的工具列表（Sonnet 全量检查通过）。
 - [ ] 批 5：I。
 - [ ] 批 6：J。
 - [ ] 收尾：PR（等前端一起，或用户另定）。
@@ -226,4 +226,13 @@ A1 落成代码，其余包照用。不够用时报告主会话，不在自己�
     - 工作树：Host 可选端口 `worktrees`，桌面实现。Space 有显式 git `workDir` 时，第一个 Worker 和协调会话用原目录，之后的 Worker 各开工作树；说明写进模型上下文一行，不走信箱（会多叫醒一次）。删除 Space、移除成员时不删工作树。没有端口的 Host 用原目录并记日志。
     - 投影封存后允许追加新 id，新 id 只对之后打开的会话生效；已有 id 按形状（键和 `stateVersions`）判断，形状不同拒绝并写清原因，形状相同沿用先装上的实现。**后续**：一个 Agent 改已有投影的逻辑（形状不变）目前不生效，要按 harness 分投影注册表才能支持，写进 V1-02 9.1 待办。
     - 统计查询加 `agentId`（`main` 是底座：没有归属、也不是协调会话），工程师按目标 Agent 查；底座的概览从此只看底座。按小时的运行时表没有会话维度，不受筛选影响。
+  - 进程级测试：Host RPC `sessions.create` 加可选 `agentId`（只接受名册里的全局 Agent），plugin-edit / host-roundtrip 用例改在 Agent 会话里做（本地提交 c003d6c6）。
+  - **等用户定**：Host 一侧条目（引擎类 10 项、资源类 15 项、外壳 3 项，清单见 `tmp/reports/space-b3-scripts.md` 第 5 节）被 Agent 的修改碰到时，现在一律 `check-failed`，写明「整个应用只有一份，每个 Agent 的自进化只能改它自己的 harness」。这和「所有插件都能改」冲突，但设计 8.2「不设全局层、只对这个 Agent 生效」对引擎类做不到。要问用户：引擎类和外壳是否永远不让 Agent 改；两边都装的 `llm-service`、`context-texts` 的 Host 那份要不要能替换；资源类里哪些先搬进 harness。
+- 2026-12-04 批 4：F 原定 Codex，本机代理连不到外网（Codex 重连 24 分钟没成功），停掉后改派 Opus。
+  - 看板通知的版本号是「最近一次影响通知的变更序号」，任务变化不改它；通知全撤回时输出一句「没有有效的通知」。
+  - 长度上限：任务标题 200、详情 20000、备注 2000、通知 2000 字符。
+  - `space-board` 注入 `actspace.host.session` 取数据根目录。
+  - `im.subscription`、`session.transcript` 进了 harness 共享服务清单，也是可选 Host 服务；tool-space 调用时取，没有时工具返回写明原因的错误（headless/CLI 没有订阅模块）。
+  - Space 包的测试加了真实看板下的结果通知用例（`space/src/test/board-result.test.ts`）。
+  - `session-transcript` 加子路径导出 `./query`：tool-space 从根入口导入会把 `@actspace/prompt` 打进 space-tools 产物。
 - 2026-12-04：调查后补进设计的两项（写进 V1-02）：文本登记表按 Agent 分开（r3）；Host 侧条目按「搬进 harness / 全局资源加适配层 / 全局契约按 Agent 路由」三种做法解耦，`hostPatch` 只留给追加事件编解码（r4 第 F 节）。

@@ -1,7 +1,24 @@
 # Space 会话工具
 
-Harness 插件 `tools.space` 提供 `message_agents`、`add_member` 和 `suggest_keep`。工具调用同时检查会话文件头和 Space 当前成员关系；Worker 直接调用协调工具也会收到明确的权限错误。
+Harness 插件 `tools.space` 提供 Space 内的工具，按会话的 Space 角色分发：
 
-工具注册表由整套 Harness 共享。`context.source.space` 按每个请求过滤工具：普通会话没有 Space 工具、提示和补充信息；Worker 只看到消息工具；协调 Agent 看到全部三种工具。源由 context.assembly 按 Agent scope 创建，系统段按角色输出，Space 名字/说明/成员列表用 version 缓存，补充上下文去重和压缩后重挂复用 context engine。
+- 协调 Agent：`message_agents`、`add_member`、`suggest_keep`、`board_read`、`board_update`、`assign_task`、`reply_external`、`propose_subscription`。
+- Worker：`message_agents`、`board_read`、`board_update`。
+- `session_history`：只给有所属 Agent 的会话（Space 的 Worker、非 Space 的 Agent 直聊），基础会话没有；是否在 Space 内不影响。
 
-`texts.ts` 是交给批 I 统一编辑的文字草稿。看板、派活、订阅工具由批 F 扩充本包。
+工具调用同时检查会话文件头和 Space 当前成员关系，不信任模型传来的身份；Worker 直接调用协调工具（捕获的执行器也一样）会收到 `BOARD_PERMISSION_DENIED`。已归档的 Space 拒绝所有写入类工具。
+
+## 看板和订阅
+
+- `board_update` 的 `op` 为 `update_task` / `post_notice` / `withdraw_notice`；操作者由会话推出，权限表在 `@actspace/space-board`，工具只把拒绝原因原样转给模型。
+- `assign_task` 先在看板建任务，再投递一封带任务编号的消息；投递失败就把任务置为 `cancelled` 并让工具报错，取消也失败时报错里写明任务编号。
+- `reply_external`、`propose_subscription` 经订阅模块；该服务在调用处按需获取，Host 没有时返回明确错误，不影响装载。
+- `session_history` 经 `session.transcript`，同样在调用处获取。
+
+## 上下文
+
+工具注册表由整套 Harness 共享。`context.source.space` 按每个请求过滤工具和补充：普通会话没有 Space 工具；系统段按角色输出，Space 名字/说明/成员列表用 version 缓存。
+
+看板通知作为补充（id `space-board`）经同一个来源送进对话：同一 Space 在每个来源实例里只读一次看板文件，之后只比内存里的通知版本号。通知集合没变，文字完全相同，引擎不重复写；变了才追加新版本；压缩后引擎重挂最新一版。对话只带最新 20 条未撤回的通知，更早的用 `board_read` 查。通知全部撤回时输出一句「没有有效的通知」，而不是什么都不留。任务变化不改变通知版本号。
+
+`texts.ts` 是交给批 I 统一编辑的文字草稿（工具描述、角色提示、派活消息、看板通知）。

@@ -38,6 +38,12 @@ Space 里 Agent 用的消息、看板和订阅工具
 - `message_agents`
 - `add_member`
 - `suggest_keep`
+- `board_read`
+- `board_update`
+- `assign_task`
+- `reply_external`
+- `propose_subscription`
+- `session_history`
 
 ## 谁依赖它
 

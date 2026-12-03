@@ -58,7 +58,7 @@ it("executes the default Loop from its fixed closure with Harness-owned policies
     "actspace.host.sandbox": createNodeSandboxHostPort(),
     "agent.registry": agentRegistry,
     // The Space services live on the Host and are handed into the Harness; the space tools only need them to exist.
-    "space.roster": {}, "space.service": { sessionContext: () => null }, "space.board": {},
+    "space.roster": { ownerOf: () => undefined }, "space.service": { sessionContext: () => undefined }, "space.board": {},
     ...Object.fromEntries(["web-tools", "image-generation", "image-inspection"].map(id => [`actspace.host.tools.${id}`, { createPorts: () => ({}) }])),
     "actspace.host.tools.deep-search": {
       available: () => deepSearchAvailable,
@@ -115,7 +115,7 @@ it("executes the default Loop from its fixed closure with Harness-owned policies
     const visible = (mode: import("@actspace/shared/runtime-v2").RuntimeAgentMode) => [...allowedAgentModeTools(mode, definitions)].sort();
     expect(visible("chat")).toEqual(["generate_image", "web"]);
     // The Space tools are registered with the base Harness; each model request drops them for a Session that is not in a Space (tool-space lifecycle test).
-    expect(visible("plan")).toEqual(["add_member", "agent", "agent_fork", "glob", "grep", "inspect_image", "list_directory", "list_subagent_models", "message_agents", "read_file", "send_message", "suggest_keep", "task_list", "task_output", "task_stop", "todo_read", "todo_write", "web_fetch", "web_search"]);
+    expect(visible("plan")).toEqual(["add_member", "agent", "agent_fork", "assign_task", "board_read", "board_update", "glob", "grep", "inspect_image", "list_directory", "list_subagent_models", "message_agents", "propose_subscription", "read_file", "reply_external", "send_message", "session_history", "suggest_keep", "task_list", "task_output", "task_stop", "todo_read", "todo_write", "web_fetch", "web_search"]);
     expect(visible("agent")).toEqual(expect.arrayContaining(["bash", "edit_file", "present", "generate_image", "harness_inspect", "plugin_edit_start", "plugin_edit_submit", "plugin_edit_discard"]));
     expect(visible("agent")).not.toContain("web");
     expect(visible("chat")).not.toContain("deep_search");

@@ -18,9 +18,9 @@ import type { ROSTER_HOST_VIEW, ROSTER_SERVICE, ROSTER_SESSIONS_VIEW, ROSTER_SPA
 import type { SESSION_STORAGE_SERVICE } from "@actspace/session-storage";
 import type { SPACE_HOST_VIEW, SPACE_SERVICE, SPACE_SUBSCRIPTION_VIEW } from "@actspace/space";
 import type { SUBSCRIPTION_SERVICE } from "@actspace/subscription";
-import type { SPACE_BOARD_SERVICE } from "@actspace/space-board";
-import type { TOOL_SPACE_BOARD_VIEW, TOOL_SPACE_ROSTER_VIEW, TOOL_SPACE_SESSIONS_VIEW, TOOL_SPACE_SPACE_VIEW } from "@actspace/tool-space";
-import type { TRANSCRIPT_HOST_VIEW, TRANSCRIPT_ROSTER_VIEW, TRANSCRIPT_SESSIONS_VIEW, TRANSCRIPT_STORAGE_VIEW } from "@actspace/session-transcript";
+import type { SPACE_BOARD_HOST_VIEW, SPACE_BOARD_SERVICE } from "@actspace/space-board";
+import type { TOOL_SPACE_BOARD_VIEW, TOOL_SPACE_ROSTER_VIEW, TOOL_SPACE_SESSIONS_VIEW, TOOL_SPACE_SPACE_VIEW, TOOL_SPACE_SUBSCRIPTION_VIEW, TOOL_SPACE_TRANSCRIPT_VIEW } from "@actspace/tool-space";
+import type { SESSION_TRANSCRIPT_SERVICE, TRANSCRIPT_HOST_VIEW, TRANSCRIPT_ROSTER_VIEW, TRANSCRIPT_SESSIONS_VIEW, TRANSCRIPT_STORAGE_VIEW } from "@actspace/session-transcript";
 import type { SIDE_CHAT_SESSIONS_VIEW } from "@actspace/side-chat";
 import type { BROWSER_TOOLS_SERVICE } from "@actspace/tool-browser";
 import type { SHELL_SESSION_HOST_VIEW, SHELL_TOOLS_SERVICE } from "@actspace/tool-shell";
@@ -86,6 +86,10 @@ export type ServiceViewConformance = {
   readonly toolSpaceRoster: Covers<ServiceOf<typeof ROSTER_SERVICE>, ServiceOf<typeof TOOL_SPACE_ROSTER_VIEW>>;
   // The subscription module is an optional Host capability: Space reads it with getService, never injects it.
   readonly spaceSubscription: Covers<ServiceOf<typeof SUBSCRIPTION_SERVICE>, ServiceOf<typeof SPACE_SUBSCRIPTION_VIEW>>;
+  readonly spaceBoardHost: Covers<SessionHost, ServiceOf<typeof SPACE_BOARD_HOST_VIEW>>;
+  // Optional for tool-space too: reply_external / propose_subscription / session_history read them with getService.
+  readonly toolSpaceSubscription: Covers<ServiceOf<typeof SUBSCRIPTION_SERVICE>, ServiceOf<typeof TOOL_SPACE_SUBSCRIPTION_VIEW>>;
+  readonly toolSpaceTranscript: Covers<ServiceOf<typeof SESSION_TRANSCRIPT_SERVICE>, ServiceOf<typeof TOOL_SPACE_TRANSCRIPT_VIEW>>;
   // Optional: the Space service decides whether a Space session accepts user writes; agent-service reads it with getService.
   readonly agentSessionAdmission: Covers<ServiceOf<typeof SPACE_SERVICE>, ServiceOf<typeof AGENT_SESSION_ADMISSION_VIEW>>;
   readonly rosterSpaces: Covers<ServiceOf<typeof SPACE_SERVICE>, ServiceOf<typeof ROSTER_SPACES_VIEW>>;

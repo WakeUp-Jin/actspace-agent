@@ -36,9 +36,11 @@
     "@actspace/shared": "workspace:*",
     "@actspace/tool-runtime": "workspace:*",
     "@actspace/context-engine": "workspace:*",
-    "@actspace/context-assembly": "workspace:*"
+    "@actspace/context-assembly": "workspace:*",
+    "@actspace/session-transcript": "workspace:*"
   },
   "devDependencies": {
+    "@actspace/session-journal": "workspace:*",
     "@types/node": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

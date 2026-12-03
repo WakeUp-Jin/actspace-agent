@@ -3,12 +3,15 @@ import {
   ROSTER_SERVICE_ID,
   SPACE_BOARD_SERVICE_ID,
   SPACE_SERVICE_ID,
+  SUBSCRIPTION_SERVICE_ID,
   TOOL_SPACE_SERVICE_ID,
   type RosterService,
   type SessionSpaceRef,
   type SpaceBoardService,
   type SpaceService,
+  type SubscriptionService,
 } from "@actspace/shared";
+import type { AgentHistoryPage, AgentHistoryQuery } from "@actspace/session-transcript/query";
 import type { SpaceToolPlan } from "./gate.js";
 
 /**
@@ -25,7 +28,16 @@ export const TOOL_SPACE_BOARD_VIEW =
   serviceView<
     Pick<SpaceBoardService, "read" | "noticeDigest" | "addTask" | "updateTask" | "postNotice" | "withdrawNotice">
   >(SPACE_BOARD_SERVICE_ID);
-export const TOOL_SPACE_ROSTER_VIEW = serviceView<Pick<RosterService, "get" | "agentOfSession">>(ROSTER_SERVICE_ID);
+/** `ownerOf` 只查内存里的对照表：每次请求前判断要不要给 `session_history` 都会用到。 */
+export const TOOL_SPACE_ROSTER_VIEW =
+  serviceView<Pick<RosterService, "get" | "agentOfSession" | "ownerOf">>(ROSTER_SERVICE_ID);
+/** 订阅模块是 Host 的可选能力：调用时 `getService`，没有就给写明原因的错误，不加进 `injects`。 */
+export const TOOL_SPACE_SUBSCRIPTION_VIEW =
+  serviceView<Pick<SubscriptionService, "replyExternal" | "propose">>(SUBSCRIPTION_SERVICE_ID);
+/** 会话记录服务同样可选；只用 `queryOwnSessions`（按会话归属查，模型指定不了别的 Agent）。 */
+export const TOOL_SPACE_TRANSCRIPT_VIEW = serviceView<{
+  queryOwnSessions(sessionId: string, query?: AgentHistoryQuery): Promise<AgentHistoryPage>;
+}>("session.transcript");
 
 /** 本插件提供的服务：给装配层和测试看一条会话能用什么。 */
 export type ToolSpaceService = { planFor(sessionId: string): SpaceToolPlan };

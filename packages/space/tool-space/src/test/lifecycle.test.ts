@@ -1,120 +1,17 @@
-import { describe, expect, it, vi } from "vitest";
-import { ACTSPACE_SERVICE_IDS } from "@actspace/cordis-adapter";
-import {
-  CONTEXT_TEXTS_SERVICE_ID,
-  ROSTER_SERVICE_ID,
-  SPACE_BOARD_SERVICE_ID,
-  SPACE_SERVICE_ID,
-  type SessionSpaceRef,
-  type SpaceSessionContext,
-} from "@actspace/shared";
-import { ToolRuntime } from "@actspace/tool-runtime";
-import { ContextAssembly } from "@actspace/context-assembly";
+import { describe, expect, it } from "vitest";
+import { type SpaceSessionContext } from "@actspace/shared";
 import { manifest } from "../manifest.js";
-import { NO_SPACE_TOOLS, SPACE_TOOL_NAMES, spaceToolPlan } from "../gate.js";
+import { HISTORY_TOOL_NAME, NO_SPACE_TOOLS, SPACE_TOOL_NAMES, spaceToolPlan } from "../gate.js";
 import { apply, inject } from "../plugin.js";
-import { TOOL_SPACE_SERVICE, type ToolSpaceService } from "../service-keys.js";
-import { TEXTS, renderSpaceContext } from "../texts.js";
-import { createSpaceSource } from "../context.js";
-
-type Header = { readonly space?: SessionSpaceRef };
-function setup(headers: Record<string, Header> = {}) {
-  const provided = new Map<string, unknown>(),
-    registered: unknown[] = [],
-    effects: Array<() => unknown> = [];
-  const tools = new ToolRuntime(),
-    assembly = new ContextAssembly([]);
-  const infos: Record<string, SpaceSessionContext> = {};
-  for (const [id, header] of Object.entries(headers))
-    if (header.space)
-      infos[id] = {
-        spaceId: header.space.spaceId,
-        spaceName: "Build",
-        instructions: "Be careful",
-        role: header.space.role,
-        archived: false,
-        self: { ...(header.space.role === "worker" ? { agentId: "agt_worker" } : {}), name: id },
-        members: [{ agentId: "agt_worker", name: "Coder", description: "codes", local: true }],
-        version: 1,
-      };
-  const spaces = {
-    sessionContext: (id: string) => infos[id],
-    deliver: vi.fn(async () => ({ messageId: "sent" })),
-    addMember: vi.fn(async () => ({ added: true })),
-    suggestKeep: vi.fn(async () => true),
-  };
-  const services: Record<string, unknown> = {
-    "tools.runtime": tools,
-    "context.assembly": assembly,
-    [CONTEXT_TEXTS_SERVICE_ID]: {
-      get: (id: string, variables: Record<string, unknown> = {}) => {
-        const entry = TEXTS.find((t) => t.id === id);
-        if (!entry) throw new Error(`Unknown text ${id}`);
-        return entry.text.replace(/\{\{(\w+)\}\}/g, (_, key: string) => String(variables[key]));
-      },
-      register: (entry: unknown) => {
-        registered.push(entry);
-        return () => undefined;
-      },
-    },
-    [ACTSPACE_SERVICE_IDS.sessionRuntime]: {
-      getOpen: (id: string) => (headers[id] === undefined ? undefined : { header: headers[id] }),
-    },
-    [SPACE_SERVICE_ID]: spaces,
-    [SPACE_BOARD_SERVICE_ID]: {},
-    [ROSTER_SERVICE_ID]: {},
-  };
-  const ctx = {
-    get: (id: string) => provided.get(id) ?? services[id],
-    provide: (id: string, value: unknown) => {
-      provided.set(id, value);
-    },
-    effect: (factory: () => unknown) => {
-      const cleanup = factory();
-      if (typeof cleanup === "function") effects.push(cleanup as () => unknown);
-    },
-  };
-  apply(ctx as never);
-  const service = provided.get(TOOL_SPACE_SERVICE.id) as ToolSpaceService;
-  const source = createSpaceSource(service, spaces);
-  return {
-    service,
-    tools,
-    registered,
-    infos,
-    spaces,
-    assembly,
-    dispose: async () => {
-      for (const remove of effects.reverse()) await remove();
-    },
-    render: async (id: string) => {
-      const writes: unknown[] = [];
-      await source.get(
-        {
-          request: { sessionId: id },
-          content: { tools: tools.registry.listDefinitions().map((d) => ({ name: d.name })) },
-        } as never,
-        (content) => writes.push(content),
-      );
-      return writes as Array<{
-        tools?: Array<{ name: string }>;
-        system?: unknown;
-        supplements?: Array<{ text: string }>;
-      }>;
-    },
-  };
-}
-const headers = {
-  plain: {},
-  lead: { space: { spaceId: "spc_a", role: "coordinator" as const } },
-  member: { space: { spaceId: "spc_a", role: "worker" as const } },
-};
+import { TOOL_SPACE_SERVICE } from "../service-keys.js";
+import { renderSpaceContext } from "../texts.js";
+import { headers, setup } from "./helpers.js";
 
 describe("Space tools lifecycle and session boundaries", () => {
   it("keeps inject and contributions aligned with its manifest", async () => {
     expect([...inject]).toEqual([...(manifest.behaviors[0]?.injects ?? [])]);
     expect(manifest.behaviors[0]?.provides).toContain(TOOL_SPACE_SERVICE.id);
-    expect(manifest.contributions.tools).toEqual(SPACE_TOOL_NAMES.coordinator);
+    expect(manifest.contributions.tools).toEqual([...SPACE_TOOL_NAMES.coordinator, HISTORY_TOOL_NAME]);
     const f = setup(headers);
     expect(f.assembly.kinds()).toContain("space");
     await f.dispose();
@@ -126,7 +23,7 @@ describe("Space tools lifecycle and session boundaries", () => {
     const writes = await f.render("plain");
     expect(writes).toEqual([{ tools: [] }]);
     expect(f.service.planFor("lead").tools).toEqual(SPACE_TOOL_NAMES.coordinator);
-    expect(f.service.planFor("member").tools).toEqual(["message_agents"]);
+    expect(f.service.planFor("member").tools).toEqual(["message_agents", "board_read", "board_update"]);
     expect(spaceToolPlan(undefined)).toBe(NO_SPACE_TOOLS);
     await f.dispose();
   });
@@ -134,10 +31,12 @@ describe("Space tools lifecycle and session boundaries", () => {
     const f = setup(headers),
       worker = await f.render("member"),
       lead = await f.render("lead");
-    expect(worker[0].tools?.map((t) => t.name)).toEqual(["message_agents"]);
+    expect(worker[0].tools?.map((t) => t.name).sort()).toEqual(["board_read", "board_update", "message_agents"]);
     expect(lead[0].tools?.map((t) => t.name).sort()).toEqual([...SPACE_TOOL_NAMES.coordinator].sort());
     expect(JSON.stringify(worker[1].system)).toContain("Space 的成员");
     expect(worker[1].supplements?.[0].text).toContain("Be careful");
+    // Nobody has posted a notice yet: no board supplement at all.
+    expect(worker[1].supplements).toHaveLength(1);
     f.infos.lead = { ...f.infos.lead, version: 2, instructions: "Changed", archived: true };
     const changed = await f.render("lead");
     expect(changed[0].tools).toEqual([]);
@@ -223,7 +122,10 @@ describe("Space tools lifecycle and session boundaries", () => {
       version: 1,
     };
     expect(renderSpaceContext(base)).not.toContain("工作树");
-    const text = renderSpaceContext({ ...base, worktree: { path: "/wt/1", branch: "actspace/wt-1", baseBranch: "main" } });
+    const text = renderSpaceContext({
+      ...base,
+      worktree: { path: "/wt/1", branch: "actspace/wt-1", baseBranch: "main" },
+    });
     expect(text).toContain("/wt/1");
     expect(text).toContain("actspace/wt-1");
     expect(text).toContain("main");

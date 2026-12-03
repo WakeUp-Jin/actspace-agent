@@ -1,18 +1,28 @@
 import type { ContextSource } from "@actspace/context-engine";
-import type { ContextTextGetter, SpaceService } from "@actspace/shared";
+import type { ContextTextGetter, SpaceBoardService, SpaceService } from "@actspace/shared";
 import type { ToolSpaceService } from "./service-keys.js";
 import { TOOL_SPACE_PLUGIN_ID } from "./manifest.js";
-import { renderSpaceContext, resolveText, textId } from "./texts.js";
-import { SPACE_TOOL_NAMES } from "./gate.js";
+import { renderBoardNotices, renderSpaceContext, resolveText, textId } from "./texts.js";
+import { HISTORY_TOOL_NAME, SPACE_TOOL_NAMES } from "./gate.js";
 
-/** One source per Agent scope; the context engine deduplicates unchanged supplements and restores them after compaction. */
+/**
+ * One source per Agent scope; the context engine deduplicates unchanged supplements and restores them after compaction.
+ *
+ * The board notices ride the same source (V1-05 section 5): each request compares the board's notice version
+ * (an in-memory number) and renders only when it, or the member list, changed; the engine appends a supplement only when
+ * the text differs from the one already in the conversation. An idle member makes no request, so nothing is read or woken.
+ */
 export function createSpaceSource(
   service: ToolSpaceService,
   spaces: Pick<SpaceService, "sessionContext">,
+  board: Pick<SpaceBoardService, "read" | "noticeDigest">,
   getText?: ContextTextGetter,
 ): ContextSource {
   let version: number | undefined,
     text = "";
+  // Per Space: the board file is read once, the first time a session of this source asks; after that only memory.
+  const loaded = new Set<string>();
+  const notices = new Map<string, { noticeVersion: number; spaceVersion: number; text: string | undefined }>();
   const names = new Set(Object.values(SPACE_TOOL_NAMES).flat());
   return {
     id: "space",
@@ -20,18 +30,50 @@ export function createSpaceSource(
     order: 1000,
     criticality: "required",
     fields: ["system", "supplements", "tools"],
-    get: (context, write) => {
+    get: async (context, write) => {
       const plan = service.planFor(context.request.sessionId),
         info = spaces.sessionContext(context.request.sessionId);
-      const allowed = new Set(info && !info.archived ? plan.tools : []);
+      const spaceActive = info !== undefined && !info.archived;
+      const allowed = new Set(plan.tools.filter((name) => name === HISTORY_TOOL_NAME || spaceActive));
       // Tool registry belongs to a Harness; filter per request so ordinary sessions receive zero Space tools.
-      write({ tools: context.content.tools.filter((tool) => !names.has(tool.name) || allowed.has(tool.name)) });
+      write({
+        tools: context.content.tools.filter(
+          (tool) => (tool.name !== HISTORY_TOOL_NAME && !names.has(tool.name)) || allowed.has(tool.name),
+        ),
+      });
       if (!plan.active || !info) return;
       if (version !== info.version) {
         version = info.version;
         text = renderSpaceContext(info, getText);
       }
       const id = `space-${info.role}`;
+      const supplements = [
+        { id: "space-info", owner: TOOL_SPACE_PLUGIN_ID, text, sourceEventSeq: -1, afterEventSeq: -1 },
+      ];
+      if (!info.archived) {
+        if (!loaded.has(info.spaceId)) {
+          await board.read(info.spaceId);
+          loaded.add(info.spaceId);
+        }
+        const digest = board.noticeDigest(info.spaceId);
+        let cached = notices.get(info.spaceId);
+        if (!cached || cached.noticeVersion !== digest.version || cached.spaceVersion !== info.version) {
+          cached = {
+            noticeVersion: digest.version,
+            spaceVersion: info.version,
+            text: renderBoardNotices(digest, info, getText),
+          };
+          notices.set(info.spaceId, cached);
+        }
+        if (cached.text !== undefined)
+          supplements.push({
+            id: "space-board",
+            owner: TOOL_SPACE_PLUGIN_ID,
+            text: cached.text,
+            sourceEventSeq: -1,
+            afterEventSeq: -1,
+          });
+      }
       write({
         system: {
           sections: [
@@ -45,7 +87,7 @@ export function createSpaceSource(
           ],
           modelFacts: [],
         },
-        supplements: [{ id: "space-info", owner: TOOL_SPACE_PLUGIN_ID, text, sourceEventSeq: -1, afterEventSeq: -1 }],
+        supplements,
       });
     },
   };

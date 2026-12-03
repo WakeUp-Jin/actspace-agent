@@ -78,6 +78,7 @@ export const SHARED_MODULES = [
   { specifier: "@actspace/session-storage", from: "@actspace/session-persistence" },
   { specifier: "@actspace/session-transcript", from: "@actspace/harness-engineer" },
   { specifier: "@actspace/session-transcript/manifest", from: "@actspace/runtime" },
+  { specifier: "@actspace/session-transcript/query", from: "@actspace/tool-space" },
   { specifier: "@actspace/shared", from: "@actspace/auto-review" },
   { specifier: "@actspace/shared/host-protocol", from: "@actspace/hand-service" },
   { specifier: "@actspace/shared/runtime-v2", from: "@actspace/agent" },

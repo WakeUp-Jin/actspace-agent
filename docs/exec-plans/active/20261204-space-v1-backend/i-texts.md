@@ -30,3 +30,14 @@ pnpm --filter @actspace/session-transcript test
 ```
 
 期望：全部通过；文字里没有 Actor、子 Agent、工作 Agent、记忆（Space 记忆已作废）这些词。
+
+## 批 3、批 4 之后补充（主会话）
+
+后面的批次又加了几处给模型看的文字，一起统一：
+
+- Space 会话只读准入的拒绝文字（`packages/core/agent-service` 的 admission 相关 texts，或 Space 包里提供的那份）：已归档、Space 已删除、已不是成员。
+- 同一 git 仓库第二个 Worker 开工作树时，写进模型上下文的那一行说明（Space 包 texts.ts）。
+- D2 在 `packages/harness-evolution/plugin-manager/src/texts.ts`、`harness-repo` 里新加的错误和提示：共享包要复制、协调 Agent 第一版不自进化、Host 一侧条目的拒绝文字、长出新 Agent 的说明。
+- F 的看板服务错误是英文写在代码里的（`packages/space/space-board`），返回给模型的那些挪进 `space-board/src/texts.ts` 并改成最终文字。
+- 能改的文件相应扩到：`packages/core/agent-service/src/texts.ts`（如有）、`packages/harness-evolution/plugin-manager/src/texts.ts`、`packages/harness-evolution/harness-repo` 里本功能新加的文字，以及断言这些文字的测试（含 `scripts/test/plugin-edit-process.test.mjs` 里断言 Host 一侧拒绝文字的那几条）。
+- 收尾前对改过的文件跑 `npx biome format --write <具体文件>`。

@@ -37,7 +37,7 @@ function parseInventory(value: unknown): DefaultHarnessInventory {
 /** Host modules supply data contracts, persistence, and scope identity, not execution policy. */
 const hostModules = ["@actspace/cordis-adapter", "@actspace/scope", "@actspace/shared", "@actspace/shared/runtime-v2", "@actspace/session-journal", "@actspace/session-persistence", "@actspace/session-projection"];
 export const DEFAULT_HARNESS_SHARED_SERVICES = Object.freeze([
-  "actspace.host.llm", "actspace.host.prompt", "actspace.host.agent", "actspace.host.subagents", "actspace.host.background-tasks", "actspace.host.sandbox", "actspace.host.models", "actspace.host.session", "agent.registry", "actspace.host.context-texts", "session.runtime", "space.roster", "space.service", "space.board", "stats.read-model", "llm.auxiliary-requests", "session.journal", "session.projection", "actspace.host.tools.browser",
+  "actspace.host.llm", "actspace.host.prompt", "actspace.host.agent", "actspace.host.subagents", "actspace.host.background-tasks", "actspace.host.sandbox", "actspace.host.models", "actspace.host.session", "agent.registry", "actspace.host.context-texts", "session.runtime", "space.roster", "space.service", "space.board", "im.subscription", "session.transcript", "stats.read-model", "llm.auxiliary-requests", "session.journal", "session.projection", "actspace.host.tools.browser",
   // Capability grants: the Host hands over roots and hooks, the Harness plugins own the file and shell tools.
   "actspace.host.filesystem", "actspace.host.process",
   ...["web-tools", "image-generation", "image-inspection", "deep-search", "document", "remote-hand"].map(id => `actspace.host.tools.${id}`),
@@ -60,7 +60,7 @@ export function defaultHarnessSharedServices(): readonly string[] {
 const PER_HARNESS_ENTRIES: readonly string[] = Object.freeze(["context-texts", "agent-factory", "todo-projection", "side-chat", "harness-engineer-prompt"]);
 
 /** Shared services a Host may leave out; the Harness plugins that use them declare a fallback. */
-export const OPTIONAL_HOST_SHARED_SERVICES: readonly string[] = Object.freeze(["actspace.host.tools.browser", "actspace.host.filesystem", "actspace.host.process", "actspace.host.tools.deep-search", "actspace.host.tools.document", "actspace.host.tools.remote-hand"]);
+export const OPTIONAL_HOST_SHARED_SERVICES: readonly string[] = Object.freeze(["im.subscription", "session.transcript", "actspace.host.tools.browser", "actspace.host.filesystem", "actspace.host.process", "actspace.host.tools.deep-search", "actspace.host.tools.document", "actspace.host.tools.remote-hand"]);
 
 /** Resolves a shared module specifier for the package that imports it (`RuntimeInstallation.resolveModule`). */
 export type SharedModuleResolver = (specifier: string, from: string) => string;

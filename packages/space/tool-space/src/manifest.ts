@@ -27,7 +27,17 @@ export const manifest = defineBuiltinPluginManifest({
   ],
   contributions: {
     services: ["tools.space", "context.source.space"],
-    tools: ["message_agents", "add_member", "suggest_keep"],
+    tools: [
+      "message_agents",
+      "add_member",
+      "suggest_keep",
+      "board_read",
+      "board_update",
+      "assign_task",
+      "reply_external",
+      "propose_subscription",
+      "session_history",
+    ],
     prompts: [],
     events: [],
   },

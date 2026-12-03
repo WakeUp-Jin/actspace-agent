@@ -29,6 +29,7 @@
   inject: [actspace.host.session, session.runtime]
 - id: space-board
   name: "@actspace/space-board/plugin"
+  inject: [actspace.host.session]
 - id: space
   name: "@actspace/space/plugin"
   inject: [space.roster, space.board, actspace.host.session, session.runtime, context.texts]
