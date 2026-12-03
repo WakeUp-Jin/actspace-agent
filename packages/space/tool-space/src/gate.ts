@@ -12,7 +12,10 @@ export type SpaceToolPlan = {
 };
 
 /** 各角色的工具名。骨架阶段是空的：先有这张表，E、F 往里加，不用改判断的代码。 */
-export const SPACE_TOOL_NAMES: Readonly<Record<SpaceRole, readonly string[]>> = Object.freeze({ coordinator: Object.freeze([]), worker: Object.freeze([]) });
+export const SPACE_TOOL_NAMES: Readonly<Record<SpaceRole, readonly string[]>> = Object.freeze({
+  coordinator: Object.freeze(["message_agents", "add_member", "suggest_keep"]),
+  worker: Object.freeze(["message_agents"]),
+});
 
 export const NO_SPACE_TOOLS: SpaceToolPlan = Object.freeze({ active: false, tools: Object.freeze([]), prompt: false });
 
@@ -22,5 +25,11 @@ export const NO_SPACE_TOOLS: SpaceToolPlan = Object.freeze({ active: false, tool
  */
 export function spaceToolPlan(space: SessionSpaceRef | undefined): SpaceToolPlan {
   if (space === undefined) return NO_SPACE_TOOLS;
-  return Object.freeze({ active: true, spaceId: space.spaceId, role: space.role, tools: SPACE_TOOL_NAMES[space.role], prompt: true });
+  return Object.freeze({
+    active: true,
+    spaceId: space.spaceId,
+    role: space.role,
+    tools: SPACE_TOOL_NAMES[space.role],
+    prompt: true,
+  });
 }

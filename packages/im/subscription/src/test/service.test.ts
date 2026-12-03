@@ -2,6 +2,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SubscriptionChange } from "@actspace/shared";
+import { formatExternalEvent } from "../texts.js";
 import { createSubscriptionService } from "../service.js";
 import { subscriptionSecretId } from "../service-keys.js";
 import { event, fakeSource, fixture } from "./helpers.js";
@@ -19,6 +20,9 @@ describe("durable external events", () => {
       await f.service.flushPending();
       expect(f.deliver).toHaveBeenCalledTimes(1);
       expect(f.deliver.mock.calls[0]![0]).toMatchObject({ kind: "external", event: { text: "hello" } });
+      const delivered = f.deliver.mock.calls[0]![0];
+      if (delivered.kind !== "external") throw new Error("Expected external delivery");
+      expect(delivered.text).toBe(formatExternalEvent("fake", "Inbox", delivered.event));
       const lines = (await readFile(join(f.dataRoot, "spaces/spc_one/events.jsonl"), "utf8")).trim().split("\n").map(line => JSON.parse(line));
       expect(lines.map(line => line.record.stage)).toEqual(["stored", "delivered"]);
       expect(lines[0].checksum).toHaveLength(64);

@@ -1,12 +1,14 @@
-import { chooseSelection, clearTrying, markSucceeded, markTrying, nextLevel, prepareLaunch, readApprovedState, recordFallback, type FallbackRecord, type LaunchChoice, type LaunchLevel, type StartupSelection } from "@actspace/boot";
+import { clearTrying, markSucceeded, markTrying, prepareLaunch, readApprovedState, recordFallback, type FallbackRecord, type LaunchChoice, type LaunchLevel, type StartupSelection } from "@actspace/boot";
 import type { SharedArtifactModule } from "@actspace/cordis-adapter";
 import { errorText, withoutBundle } from "@actspace/harness-control";
-import { finishPendingEdit, refreshSelection, type FinishPendingResult } from "@actspace/plugin-manager";
+import { finishPendingEdit, migrateToMyAgent, refreshSelection, type FinishPendingResult } from "@actspace/plugin-manager";
+import { writeAgentRecord } from "@actspace/roster";
 import { hostSharedModules } from "../harness/default-harness.js";
 import { runtimeInstallation } from "../harness/plugin-paths.js";
 import type { LaunchSelection } from "../harness/agent-host-port.js";
 import type { HostSelection } from "../profiles/composition.js";
 import { customLoaderRowId } from "../profiles/composition.js";
+import { lowerChoice } from "../harness/launch-choice.js";
 import { harnessArtifactRoot, loadHostSelection } from "../profiles/host-selection.js";
 import { RuntimeProfileConflictError } from "./errors.js";
 import { getService } from "@actspace/cordis-adapter";
@@ -80,6 +82,12 @@ export type LaunchOptions<T> = {
   readonly started?: (value: T) => Promise<void>;
   /** A failure after the Host started (recording the outcome, `started`); the Host keeps running. */
   readonly onError?: (error: unknown) => void;
+  /**
+   * Before choosing a level: move the self-written plugins from before the Agents (root `harness.yml`, the Host-wide approved
+   * selection) into the global Agent 「我的 Agent」 and send the base back to the built-in Harness (plan D2; once, marker-guarded).
+   * Default on; `false` keeps the base's own approved state as it is (tests of the startup levels).
+   */
+  readonly migrateLegacy?: boolean;
   readonly now?: () => Date;
   /** Tests: the shared modules and `plugin-types/` artifacts are rebuilt against; default the running app's. */
   readonly sharedModules?: () => Promise<readonly SharedArtifactModule[]>;
@@ -100,6 +108,11 @@ export async function launchWithFallback<T>(options: LaunchOptions<T>): Promise<
   const artifactRoot = harnessArtifactRoot(dataRoot);
   // Records are compared by content, not by count: the list keeps only the latest 20.
   const known = new Set((await readApprovedState(dataRoot).catch(() => ({ fallbacks: [] as FallbackRecord[] }))).fallbacks.map(record => JSON.stringify(record)));
+  if (options.migrateLegacy !== false) {
+    // A migration that did not finish keeps its marker and is picked up at the next start; this start goes on with the base's current state.
+    const migration = await migrateToMyAgent({ dataRoot, now, createAgent: input => writeAgentRecord(dataRoot, { ...input, origin: "migrated" }).then(() => undefined) });
+    if (migration.status === "failed") options.onError?.(migration.error);
+  }
   const failed = new Set<string>();
   let pending: FinishPendingResult | undefined;
   let choice: LaunchChoice;
@@ -167,17 +180,6 @@ export async function launchWithFallback<T>(options: LaunchOptions<T>): Promise<
       else await markSucceeded(dataRoot, choice.level, attempt.launch.selection);
     } catch (error) { options.onError?.(error); }
     return done(value, choice.level, (pending?.status === "applied" ? pending.commit : undefined) ?? attempt.launch.selection?.commit);
-  }
-}
-
-/** The next level below `level` whose commit has not failed this startup. */
-function lowerChoice(state: Awaited<ReturnType<typeof readApprovedState>>, level: LaunchLevel, failed: ReadonlySet<string>): LaunchChoice {
-  let from = nextLevel(level);
-  for (;;) {
-    if (from === undefined || from === "builtin") return { level: "builtin" };
-    const choice = chooseSelection(state, { customDisabled: false, from });
-    if (choice.selection === undefined || !failed.has(choice.selection.commit)) return choice;
-    from = nextLevel(choice.level);
   }
 }
 

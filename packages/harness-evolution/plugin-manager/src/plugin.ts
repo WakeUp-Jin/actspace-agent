@@ -80,7 +80,8 @@ async function run(name: PluginEditToolName, port: PluginEditsPort | undefined, 
       }
       case "plugin_edit_start": {
         const result = await port.start(parseStartInput(args), context);
-        return completed(result.existing ? `修改 ${result.record.name} 已存在` : `开始修改 ${result.record.name}`, formatStart(result, getText));
+        const editName = result.record.displayName ?? result.record.name;
+        return completed(result.existing ? `修改 ${editName} 已存在` : `开始修改 ${editName}`, formatStart(result, getText));
       }
       case "plugin_edit_submit": {
         const input = parseSubmitInput(args);

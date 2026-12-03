@@ -112,7 +112,7 @@ const harnessStatsInput: IpcGuard = input => {
   if (!isRecord(filter)) return "Invalid Harness stats filter";
   if (typeof filter.range !== "string" || !["day", "week", "month", "total"].includes(filter.range)) return "Invalid Harness stats range";
   if (typeof filter.sessionKind !== "string" || !["main", "child", "side", "harness-engineer", "all"].includes(filter.sessionKind)) return "Invalid Harness stats session kind";
-  for (const field of ["mode", "model", "revision"]) if (filter[field] !== undefined && filter[field] !== null && (typeof filter[field] !== "string" || (filter[field] as string).length > 1024)) return `Invalid Harness stats ${field}`;
+  for (const field of ["mode", "model", "revision", "agentId"]) if (filter[field] !== undefined && filter[field] !== null && (typeof filter[field] !== "string" || (filter[field] as string).length > 1024)) return `Invalid Harness stats ${field}`;
   if (input.compare !== undefined && input.compare !== null) {
     const compare = input.compare;
     if (!isRecord(compare) || typeof compare.from !== "string" || typeof compare.to !== "string" || compare.from.length > 256 || compare.to.length > 256) return "Invalid Harness stats compare";
@@ -168,7 +168,7 @@ const GUARDS: ReadonlyArray<readonly [InvokeSpec<unknown, unknown>, IpcGuard]> =
   [contract.harnessEvolution.overview, NO_INPUT],
   [contract.harnessEvolution.listEdits, NO_INPUT],
   [contract.harnessEvolution.getEdit, EDIT_ID],
-  [contract.harnessEvolution.decide, input => isRecord(input) ? evolutionDecideProblem(input.id, input.decision, input.reason) ?? null : "Invalid decision"],
+  [contract.harnessEvolution.decide, input => isRecord(input) ? evolutionDecideProblem(input.id, input.decision, input.reason, input.agentName) ?? null : "Invalid decision"],
   [contract.harnessEvolution.retry, EDIT_ID],
   [contract.harnessEvolution.abandon, EDIT_ID],
   [contract.harnessEvolution.history, NO_INPUT],

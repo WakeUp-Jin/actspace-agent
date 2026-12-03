@@ -13,6 +13,7 @@ declare module "@actspace/cordis-adapter" {
 import type { SessionHandle } from "@actspace/session-persistence";
 import { isSessionError, type SessionEventEnvelopeV1 } from "@actspace/session-journal";
 import type { RuntimeJsonValue } from "@actspace/shared/runtime-v2";
+import { SessionAdmissionError, type SessionAdmissionCheck } from "./admission.js";
 import { TaskError, type TaskReceipt, type TaskSnapshot, type RunRecord, type TaskRecord } from "./contracts.js";
 import { SessionRunManager, type ExecutionConfiguration, type RunLease } from "./run-manager.js";
 import { TaskLedger } from "./task-ledger.js";
@@ -34,6 +35,8 @@ export interface AgentServicePorts {
    * the writer lease its provider needs to continue it.
    */
   providerOwnedEvents?(sessionId: string): Promise<readonly SessionEventEnvelopeV1[] | undefined>;
+  /** Owner-side read-only rule for user writes; absent means every Session is writable. */
+  admission?: SessionAdmissionCheck;
 }
 
 export interface WakeSessionOptions {
@@ -59,6 +62,7 @@ export class AgentService {
 
   async submit(sessionId: string, submissionId: string, content: RuntimeJsonValue, continuationOf: string | null = null): Promise<TaskReceipt> {
     const manager = await this.#manager(sessionId);
+    await this.#admit(manager);
     if (this.#draining) throw new Error("HOST_DRAINING");
     return manager.submit(submissionId, content, continuationOf);
   }
@@ -97,8 +101,16 @@ export class AgentService {
   }
   async resume(sessionId: string, revision: number): Promise<void> {
     const manager = await this.#manager(sessionId);
+    await this.#admit(manager);
     if (this.#draining) throw new Error("HOST_DRAINING");
     await manager.resume(revision);
+  }
+  /** Throw `SessionAdmissionError` when the Session's owner has made it read-only; callers run this before any user write. */
+  async admit(sessionId: string): Promise<void> { await this.#admit(await this.#manager(sessionId)); }
+  async #admit(manager: SessionRunManager): Promise<void> {
+    const header = manager.ledger.session.header;
+    const result = await this.ports.admission?.(header.sessionId, header);
+    if (result && !result.ok) throw new SessionAdmissionError(result.code, result.message);
   }
   /** A background notification arrived; open a wake Run if the Session scheduler is idle. */
   wake(sessionId: string): void {
@@ -113,6 +125,7 @@ export class AgentService {
     this.#preparingWakes.set(sessionId, (this.#preparingWakes.get(sessionId) ?? 0) + 1);
     try {
       const manager = await this.#manager(sessionId);
+      await this.#admit(manager);
       await options.prepare?.(manager.ledger.session);
       if (this.#closed) throw new Error("Agent service is closed");
       if (this.#draining) throw new Error("HOST_DRAINING");
@@ -129,6 +142,8 @@ export class AgentService {
     for (const sessionId of sessionIds) {
       try {
         const manager = await this.#manager(sessionId);
+        // A read-only Session is not a failed one: the scan skips it and it wakes after its owner reopens it.
+        try { await this.#admit(manager); } catch (error) { if (error instanceof SessionAdmissionError) continue; throw error; }
         if (this.ports.hasPendingNotifications?.(manager.ledger.session)) await this.wakeSession(sessionId, { resumePaused: true, ...options });
       } catch (cause) { failures.push(new Error(`Could not wake Session ${sessionId}`, { cause })); }
     }

@@ -1,4 +1,4 @@
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { Patch } from "@actspace/bundle";
 import { homePath } from "@actspace/shared";
@@ -66,9 +66,33 @@ export type ApprovedState = {
 
 export const MAX_FALLBACK_RECORDS = 20;
 
-/** `<dataRoot>/harness/state/approved.json`. Read by the launcher before any Host plugin loads. */
-export function approvedStatePath(dataRoot: string): string {
-  return homePath(dataRoot, "harnessState", "approved.json");
+/** The base Harness (and the coordinator): its state is the Host-wide `approved.json`. */
+export const BASE_HARNESS_ID = "main";
+const AGENT_ID_PATTERN = /^agt_[A-Za-z0-9_-]{1,120}$/;
+
+/** Throws for an id that is neither `main` nor an Agent id: it becomes a folder name, so nothing else may pass. */
+export function assertHarnessId(harnessId: string): void {
+  if (harnessId !== BASE_HARNESS_ID && !AGENT_ID_PATTERN.test(harnessId)) throw new Error(`Invalid harness id "${harnessId}": expected "main" or an agt_ id.`);
+}
+
+/**
+ * `<dataRoot>/harness/state/approved.json` for the base (read by the launcher before any Host plugin loads), and
+ * `<dataRoot>/harness/state/agents/<agentId>/approved.json` for an Agent: each Agent has its own approved, last-good,
+ * pending, trying, crashed, fallbacks and notices, so one Agent's broken version never moves another's.
+ */
+export function approvedStatePath(dataRoot: string, harnessId: string = BASE_HARNESS_ID): string {
+  assertHarnessId(harnessId);
+  return harnessId === BASE_HARNESS_ID ? homePath(dataRoot, "harnessState", "approved.json") : homePath(dataRoot, "harnessState", "agents", harnessId, "approved.json");
+}
+
+/** Agent ids that have an approved-state folder, sorted. The base is not listed. */
+export async function listAgentStateIds(dataRoot: string): Promise<string[]> {
+  try {
+    return (await readdir(homePath(dataRoot, "harnessState", "agents"), { withFileTypes: true })).filter(entry => entry.isDirectory() && AGENT_ID_PATTERN.test(entry.name)).map(entry => entry.name).sort();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
 }
 
 /** The state file exists but is not valid JSON or has an unknown shape. The launcher moves it aside; other readers stop. */
@@ -77,8 +101,8 @@ export class ApprovedStateCorruptError extends Error {
 }
 
 /** Returns an empty state when the file does not exist; throws with the path when it is unreadable (`ApprovedStateCorruptError` when corrupt). */
-export async function readApprovedState(dataRoot: string): Promise<ApprovedState> {
-  const path = approvedStatePath(dataRoot);
+export async function readApprovedState(dataRoot: string, harnessId: string = BASE_HARNESS_ID): Promise<ApprovedState> {
+  const path = approvedStatePath(dataRoot, harnessId);
   let text: string;
   try {
     text = await readFile(path, "utf8");
@@ -97,8 +121,8 @@ export async function readApprovedState(dataRoot: string): Promise<ApprovedState
 }
 
 /** Writes to a temporary file and renames it into place, so a crash never leaves half a file. */
-export async function writeApprovedState(dataRoot: string, next: ApprovedState): Promise<void> {
-  const path = approvedStatePath(dataRoot);
+export async function writeApprovedState(dataRoot: string, next: ApprovedState, harnessId: string = BASE_HARNESS_ID): Promise<void> {
+  const path = approvedStatePath(dataRoot, harnessId);
   await mkdir(dirname(path), { recursive: true });
   const temporary = `${path}.${process.pid}.${Date.now()}.tmp`;
   try {

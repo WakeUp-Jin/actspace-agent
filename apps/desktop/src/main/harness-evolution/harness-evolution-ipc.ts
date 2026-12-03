@@ -24,7 +24,10 @@ export function registerHarnessEvolutionIpc(options: HarnessEvolutionIpcOptions)
   ipc.handle(contract.harnessEvolution.overview, async () => (await service()).overview());
   ipc.handle(contract.harnessEvolution.listEdits, async () => [...(await (await service()).listEdits())]);
   ipc.handle(contract.harnessEvolution.getEdit, async (id) => (await (await service()).getEdit(id)) ?? null);
-  ipc.handle(contract.harnessEvolution.decide, async (input) => (await service()).decide(input.id, input.decision, input.reason));
+  ipc.handle(contract.harnessEvolution.decide, async (input) => {
+    const evolution = await service();
+    return input.agentName === undefined ? evolution.decide(input.id, input.decision, input.reason) : evolution.decide(input.id, input.decision, input.reason, input.agentName);
+  });
   ipc.handle(contract.harnessEvolution.retry, async (id) => (await service()).retry(id));
   ipc.handle(contract.harnessEvolution.abandon, async (id) => { await (await service()).abandon(id); });
   ipc.handle(contract.harnessEvolution.history, async () => [...(await (await service()).history())]);

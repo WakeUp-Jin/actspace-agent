@@ -14,3 +14,6 @@ export * from "./submit.js";
 export * from "./templates/agents-md.js";
 export * from "./validate.js";
 export * from "./context-review.js";
+export * from "./agent-layout.js";
+export * from "./copy-bundle.js";
+export * from "./shared-packages.js";

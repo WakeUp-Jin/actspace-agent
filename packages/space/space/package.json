@@ -35,11 +35,16 @@
     "@actspace/cordis-adapter": "workspace:*",
     "@actspace/roster": "workspace:*",
     "@actspace/shared": "workspace:*",
-    "@actspace/space-board": "workspace:*"
+    "@actspace/space-board": "workspace:*",
+    "@actspace/agent": "workspace:*",
+    "@actspace/agent-service": "workspace:*",
+    "@actspace/append-store": "workspace:*",
+    "@actspace/session-persistence": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "catalog:",
     "typescript": "catalog:",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "@actspace/session-journal": "workspace:*"
   }
 }

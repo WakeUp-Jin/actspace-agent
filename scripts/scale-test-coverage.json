@@ -1,6 +1,16 @@
 {
   "entries": [
     {
+      "path": "Space 消息投递（给成员会话放信并叫醒）",
+      "source": "packages/space/space/src/service.ts",
+      "tests": ["packages/space/space/src/test/delivery.scale.test.ts"]
+    },
+    {
+      "path": "Space 消息流水（messages.jsonl 索引）",
+      "source": "packages/space/space/src/messages.ts",
+      "tests": ["packages/space/space/src/test/delivery.scale.test.ts"]
+    },
+    {
       "path": "每次模型请求",
       "source": "packages/core/agent-loop/src/loop.ts",
       "tests": ["packages/core/agent-loop/src/test/context-input.scale.test.ts"]

@@ -161,8 +161,10 @@ function optionalString(args: Args, key: string): string | undefined {
 const STACK_LINES = 40;
 
 export function formatStart(result: StartEditResult, getText?: ContextTextGetter): string {
+  // An Agent's edit is stored under a namespaced key; the model knows it by the name it gave.
+  const name = result.record.displayName ?? result.record.name;
   const lines = [
-    result.existing ? `修改 ${result.record.name} 已经存在，返回它的现状。` : `已开始修改 ${result.record.name}。`,
+    result.existing ? `修改 ${name} 已经存在，返回它的现状。` : `已开始修改 ${name}。`,
     `worktree：${result.record.worktree}`,
     `基于提交：${result.record.baseCommit}`,
     `状态：${result.record.status}`,

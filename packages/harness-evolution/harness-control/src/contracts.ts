@@ -46,6 +46,14 @@ export interface HarnessControlOptions {
    * out, loads the built-in Harness unchanged. Per-Agent approved state plugs in here (plan D2).
    */
   readonly selectionFor?: (harnessId: string) => Promise<HarnessLaunch | undefined> | HarnessLaunch | undefined;
+  /**
+   * A non-base Harness did not load at `launch` (it is the `pending` version, or the built-in one). Returns the next
+   * level to try, after recording the failure in that Agent's own state (`pending` becomes a failed edit, a lower level a
+   * fallback record); `undefined` stops and blocks this Harness only. Asked again after each failure.
+   */
+  readonly onLaunchFailed?: (harnessId: string, launch: HarnessLaunch, error: unknown) => Promise<HarnessLaunch | undefined> | HarnessLaunch | undefined;
+  /** A non-base Harness loaded with `launch` (the level that worked): the place to mark `last-good` and clear `trying` in its own state. */
+  readonly onLaunched?: (harnessId: string, launch: HarnessLaunch) => Promise<void> | void;
   /** How long a loaded non-base Harness may have no user before it is unloaded; default ten minutes. */
   readonly idleUnloadMs?: number;
   /** Host-owned statistics observation of each prepared Harness mount; absent when statistics are off. */

@@ -148,6 +148,8 @@ export type PluginEditEvidence = { readonly text: string; readonly sessionId?: s
 export type PluginEditReview = {
   readonly kind: "plugin-edit";
   readonly edit: string;
+  /** Which Agent's harness the edit changes (V1-02 §6). Absent: the base. `isNew`: the edit grows a new Agent out of a base Session; `name` is then a proposal. */
+  readonly agent?: { readonly id: string; readonly name?: string; readonly isNew?: boolean };
   readonly purpose: string;
   /** The changes, one line each. */
   readonly summary: readonly string[];
@@ -233,6 +235,7 @@ export function pluginEditReviewProblem(value: unknown): string | undefined {
     const list = value[field];
     if (!Array.isArray(list) || list.some((item) => typeof item !== "string")) return `review.${field} must be an array of strings`;
   }
+  if (value.agent !== undefined && (!isPlainRecord(value.agent) || typeof value.agent.id !== "string" || value.agent.id.length === 0 || (value.agent.name !== undefined && typeof value.agent.name !== "string") || (value.agent.isNew !== undefined && typeof value.agent.isNew !== "boolean"))) return "review.agent is invalid";
   if (value.changes !== undefined) {
     const problem = pluginEditReviewChangesProblem(value.changes);
     if (problem) return problem;

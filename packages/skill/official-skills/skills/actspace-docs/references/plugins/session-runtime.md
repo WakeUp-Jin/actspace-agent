@@ -38,6 +38,7 @@
 
 - [`session-checkpoint-policy`](session-checkpoint-policy.md)：`session.runtime`（必需）
 - [`roster`](roster.md)：`session.runtime`（必需）
+- [`space`](space.md)：`session.runtime`（必需）
 - [`agent-runtime`](agent-runtime.md)：`session.runtime`（必需）、`llm.auxiliary-requests`（必需）
 - [`hand-service`](hand-service.md)：`session.runtime`（必需）
 - [`headless-runner`](headless-runner.md)：`session.runtime`（必需）

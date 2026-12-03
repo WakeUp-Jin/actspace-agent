@@ -15,6 +15,7 @@ export const HARNESS_STATS_TOOL = {
         range: { type: "string", enum: ["day", "week", "month", "total"] },
         sessionKind: { type: "string", enum: ["main", "child", "side", "harness-engineer", "all"] },
         mode: { type: "string" }, model: { type: "string" }, revision: { type: "string" },
+        agentId: { type: "string", description: "只看某个 Agent 名下的会话；填 main 表示底座（没有归属的普通会话）。" },
       }, required: ["range", "sessionKind"] },
       compare: { type: "object", properties: { from: { type: "string" }, to: { type: "string" } }, required: ["from", "to"], additionalProperties: false },
     }, required: ["kind", "filter"],

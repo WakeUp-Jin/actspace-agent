@@ -67,7 +67,7 @@ it("a plugin changed in place mid-turn adds and removes its tool from the next s
     [CONTEXT_TEXTS_HOST_PORT_ID]: createContextTextsHostPort(contextHub),
     "actspace.host.sandbox": createNodeSandboxHostPort(),
     "agent.registry": new AgentRegistry(),
-    "space.roster": {}, "space.service": {}, "space.board": {},
+    "space.roster": {}, "space.service": { sessionContext: () => null }, "space.board": {},
     ...Object.fromEntries(["web-tools", "image-generation", "image-inspection"].map(id => [`actspace.host.tools.${id}`, { createPorts: () => ({}) }])),
     "session.runtime": sessions,
     "llm.auxiliary-requests": createAuxiliaryRequestRecorder(sessions), "session.journal": { registry }, "session.projection": { registerContributor: () => () => {} },
@@ -110,6 +110,8 @@ it("a plugin changed in place mid-turn adds and removes its tool from the next s
     expect(tools(1)).toContain("probe_tool");
     expect(tools(2)).toContain("probe_tool");
     expect(tools(3)).not.toContain("probe_tool");
+    // The Space tools are registered with the base Harness, but a Session outside any Space never gets them in a model request.
+    expect(seen.flatMap(item => item.tools).filter(name => ["message_agents", "add_member", "suggest_keep"].includes(name))).toEqual([]);
     const results = (await sessions.inspectEvents("agent")).filter(e => e.type === "tool/result").map(e => e.data as { status: string; summary: string });
     expect(results).toHaveLength(3);
     expect(results[0]).toMatchObject({ status: "denied", summary: expect.stringContaining("not visible in this Agent scope") });

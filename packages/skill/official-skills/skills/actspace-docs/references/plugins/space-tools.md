@@ -9,7 +9,7 @@ Space 里 Agent 用的消息、看板和订阅工具
 | 项 | 值 |
 | --- | --- |
 | 条目 id | `space-tools`（`patch.yml` 里 `target` 写这个） |
-| 分组 | 内核 |
+| 分组 | 工具 |
 | 装载位置 | harness |
 | 插件 id | `actspace.space-tools` |
 | 版本 | 0.1.0 |
@@ -21,6 +21,7 @@ Space 里 Agent 用的消息、看板和订阅工具
 ## 提供的服务
 
 - `tools.space`
+- `context.source.space`
 
 ## 依赖的服务
 
@@ -30,10 +31,13 @@ Space 里 Agent 用的消息、看板和订阅工具
 - `space.roster`（必需）
 - `space.service`（必需）
 - `space.board`（必需）
+- `context.assembly`（必需）
 
 ## 注册的工具
 
-没有。
+- `message_agents`
+- `add_member`
+- `suggest_keep`
 
 ## 谁依赖它
 
@@ -41,4 +45,4 @@ Space 里 Agent 用的消息、看板和订阅工具
 
 ## 改动何时生效
 
-替换或停用这个插件：空闲后生效（没有对话在运行时原地替换）。原因：内核插件。
+替换或停用这个插件：空闲后生效（没有对话在运行时原地替换）。原因：提供上下文来源。

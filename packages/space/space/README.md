@@ -1,0 +1,14 @@
+# Space 服务
+
+Host 全局的 `space.service`。`SpaceManager` 实现共享包的 SpaceService：Space 和成员的原子持久化、消息流水、跨会话信箱投递、结果通知、归档/取回/删除，以及按会话的补充上下文。
+
+- `ready()` 只加载 Space 记录和追加存储；不依赖 agent.runtime。
+- Host 挂载 agent.runtime 后调用一次 `start()`，扫描未归档 Space 的未读来信和被中断轮次。
+- 会话和调度经 `SpaceRuntimePort`，插件在调用处取现有 AgentApplication/AgentService，不把 agent.runtime 注入装载依赖。
+- 外部事件正文由订阅模块的 `formatExternalEvent` 生成，deliver 原样投递 `request.text`。`(spaceId, event.id)` 的稳定消息 id、信箱增量投影和消息索引共同保证崩溃重试不重复入箱。
+- 正文只存收信会话；messages.jsonl 只存 80 字预览及索引。结果通知有稳定 id，来自用户直聊的轮次不通知。
+- `sessionChanged(id)` 处理调度/审批/信箱变化；`markViewed(id)` 清除「有结果」。正文流事件不进入 Space 实时事件通道。
+- 归档/恢复时暂停/重连订阅，删除先清理订阅与密钥，再移除 Space 目录；Space.observe 转发看板和订阅变化。订阅服务在调用处延迟获取，避免依赖环。
+- 移出成员或删除 Space 时将相关会话归档并 hold，保留文件。真正删除会话文件等通用删除会话功能一起做。
+
+`pnpm --filter @actspace/space test` 包含真实追加存储、模拟会话、真实 AgentService 调度集成、审批假时钟和 1k/10k 增量读取测试。真实 Host 的端到端验收由批次验证执行；Host 的只读拒绝、共享仓库工作树接线在装配层完成。

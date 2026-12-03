@@ -1,4 +1,4 @@
-import { CONTEXT_TEXTS_SERVICE_ID, type ContextTextsService } from "@actspace/shared";
+import { CONTEXT_TEXTS_SERVICE_ID, ROSTER_SERVICE_ID, type ContextTextsService, type RosterService } from "@actspace/shared";
 import { requireService as requireTextsService, serviceKey as textsServiceKey } from "@actspace/cordis-adapter";
 import { TEXTS } from "./texts.js";
 import { AgentApplication } from "@actspace/agent-service";
@@ -18,6 +18,8 @@ export const HARNESS_ENGINEER_AGENT_RUNTIME_VIEW = serviceView<{ pluginEdits(): 
 
 /** Host 的诊断出口：后台出错（修改流程、一次运行）记在这里，没人在等它们的结果。 */
 export const HARNESS_ENGINEER_DIAGNOSTIC_VIEW = serviceView<{ readonly onHarnessDiagnostic?: (error: unknown) => void }>(ACTSPACE_SERVICE_IDS.hostAgent);
+
+const ROSTER = serviceKey<RosterService>(ROSTER_SERVICE_ID);
 
 export const inject = Object.freeze(["context.texts", "actspace.host.session", "session.runtime", "agent.runtime"]);
 
@@ -46,6 +48,8 @@ export function apply(ctx: CordisContext): void | Promise<void> {
     edits,
     evaluation: () => getService(ctx, HARNESS_EVALUATION_SERVICE),
     sources: () => registry.list(),
+    // 名册不一定比本插件先挂载，每次用到时才取；取不到就不筛。
+    agents: { exists: async (agentId) => { const roster = getService(ctx, ROSTER); return roster === undefined ? true : (await roster.get(agentId)) !== null; }, nameOf: async (agentId) => (await getService(ctx, ROSTER)?.get(agentId))?.name },
     contextSnapshot: () => texts().snapshot(),
     onError: (error) => { getService(ctx, HARNESS_ENGINEER_DIAGNOSTIC_VIEW)?.onHarnessDiagnostic?.(error); },
   });

@@ -8,3 +8,4 @@ export { PLUGIN_EDITS_HOST_VIEW, type PluginEditsPort } from "./plugin.js";
 export * from "./passive.js";
 export * from "./restart.js";
 export * from "./texts.js";
+export * from "./migrate.js";

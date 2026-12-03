@@ -190,7 +190,16 @@ export class HarnessGenerations {
   #observe(harnessId: string, expectedRevision: number): HarnessMountObservation | undefined {
     try { return this.options.observe?.({ harnessId, expectedRevision }); } catch { return undefined; }
   }
-  #observed(record: Generation, revision: number): void { try { record.observation?.activated(revision, record.mount.request.composition.entries.filter(entry => entry.enabled && entry.state !== "skipped").map(entry => {
+  /** `harnessId@revision` pairs already reported as activated: a Harness unloaded when idle and loaded again under the same revision must not write its manifest rows a second time. */
+  readonly #reported = new Set<string>();
+  #observed(record: Generation, revision: number): void {
+    if (record.observation === undefined) return;
+    const key = `${record.candidate.harnessId}@${revision}`;
+    if (this.#reported.has(key)) return;
+    this.#reported.add(key);
+    this.#report(record, revision);
+  }
+  #report(record: Generation, revision: number): void { try { record.observation?.activated(revision, record.mount.request.composition.entries.filter(entry => entry.enabled && entry.state !== "skipped").map(entry => {
     const source = record.mount.request.artifacts.get(entry.pluginId)?.manifest.plugin.source;
     return { id: entry.entryId, provides: entry.provides, origin: source?.reference.startsWith("evolution:") ? "evolved" : source?.kind === "builtin" ? "builtin" : "user" };
   })); } catch { /* statistics never affect selection */ } }

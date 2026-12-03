@@ -30,9 +30,10 @@ import { AGENT_RUNTIME_HOST_PORT_ID, type AgentRuntimeHostPort } from "../harnes
 import type { AgentRuntimeService } from "../harness/agent-runtime-plugin.js";
 import { HEADLESS_HOST_PORT_ID } from "@actspace/headless";
 import { SUBSCRIPTION_HOST_PORT } from "@actspace/subscription";
+import { SPACE_SERVICE } from "@actspace/space";
 import { BACKGROUND_TASK_HOST_SERVICE, createBackgroundTaskHost } from "@actspace/background-tasks";
 import { createNodeSandboxHostPort, SANDBOX_HOST_PORT_ID } from "@actspace/sandbox";
-import { EMPTY_MODELS_HOST_PORT, MODELS_HOST_PORT_ID } from "@actspace/shared";
+import { EMPTY_MODELS_HOST_PORT, MODELS_HOST_PORT_ID, WORKTREE_HOST_PORT_ID, type HostWorktreePort } from "@actspace/shared";
 import { HarnessStats, harnessStatsEnabled } from "@actspace/harness-stats";
 import { RuntimeStateController } from "./runtime-state.js";
 import { settleWithinDeadline } from "./shutdown.js";
@@ -156,6 +157,8 @@ async function bootDshClaimedRuntime(options: BootRuntimeOptions): Promise<Boote
   const agentForm = agentFormFor(disabledHarnessEntries);
   const runtimeHost = Object.freeze({
     dataRoot: options.dataRoot,
+    workspaceRoot: options.toolEnvironment.workspaceRoot,
+    ...(hostServices.services[WORKTREE_HOST_PORT_ID] ? { worktrees: hostServices.services[WORKTREE_HOST_PORT_ID] as HostWorktreePort } : {}),
     runtimeId: state.runtimeInstanceId,
     profileId: composition.profileId,
     manifestDigest: composition.digest,
@@ -271,6 +274,9 @@ async function bootDshClaimedRuntime(options: BootRuntimeOptions): Promise<Boote
     published(context, SESSION_RUNTIME_SERVICE);
     published(context, LLM_SERVICE);
     const agentRuntime = published(context, AGENT_RUNTIME_SERVICE);
+    // Space recovery (unread letters, interrupted runs) needs `agent.runtime`, so it starts here after the mount, not inside the plugin.
+    // The service is absent when the Space plugin is off; a failed start only logs and never blocks the Host.
+    startSpaceRecovery(getService(context, SPACE_SERVICE), (error) => diagnostics.record({ severity: "warning", source: "boot", code: "SPACE_START_FAILED", message: `Space recovery failed: ${error instanceof Error ? error.message : String(error)}` }));
     const candidate = await createDshBootCandidate({ host: options.host, composition, cordisAdmission, root, discoveredCodecs: pluginCodecs });
     for (const item of candidate.diagnostics) diagnostics.record({ severity: item.severity, source: "boot", code: item.code, message: item.message, ...(item.provenance.pluginId === undefined ? {} : { pluginId: item.provenance.pluginId }), details: isRecord(item.details) ? item.details : { value: item.details } });
     state.ready();
@@ -283,6 +289,15 @@ async function bootDshClaimedRuntime(options: BootRuntimeOptions): Promise<Boote
     await options.disposePlugins?.().catch(() => undefined);
     runtimeClaimed = false;
     throw error;
+  }
+}
+
+function startSpaceRecovery(space: { start(): Promise<void> } | undefined, onError: (error: unknown) => void): void {
+  if (space === undefined) return;
+  try {
+    void space.start().catch(onError);
+  } catch (error) {
+    onError(error);
   }
 }
 

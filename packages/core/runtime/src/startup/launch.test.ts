@@ -5,8 +5,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { approvedStatePath, markTrying, readApprovedState, writeApprovedState } from "@actspace/boot";
 import type { Patch } from "@actspace/bundle";
 import { defineBuiltinPluginManifest, inspectCordisAdmission, publishPluginArtifact } from "@actspace/cordis-adapter";
-import { commitWorktree, ensureRepo, headOf, harnessPaths, history, readEdit, startEdit, writeEdit } from "@actspace/harness-repo";
-import { BUILD_INFO_FILE, hostDigest } from "@actspace/plugin-manager";
+import { commitWorktree, ensureRepo, headOf, harnessPaths, history, readEdit, runGit, startEdit, writeEdit } from "@actspace/harness-repo";
+import { BUILD_INFO_FILE, hostDigest, readAgentMigrationMarker } from "@actspace/plugin-manager";
 import { createProfileComposition, RUNTIME_PROFILE_IDS } from "../profiles/composition.js";
 import { harnessArtifactRoot } from "../profiles/host-selection.js";
 import { runtimeCordisConfigPath } from "../config-path.js";
@@ -85,7 +85,7 @@ describe("launchWithFallback", () => {
   it("a pending edit that starts is merged into main and promoted; its result is queued for the Session", async () => {
     const t = await pendingEdit("");
     const attempts: LaunchAttempt[] = [];
-    const result = await launchWithFallback({ dataRoot: t.dataRoot, customDisabled: false, sharedModules: async () => [],
+    const result = await launchWithFallback({ migrateLegacy: false, dataRoot: t.dataRoot, customDisabled: false, sharedModules: async () => [],
       boot: async attempt => { attempts.push(attempt); return boot(t.dataRoot, attempt); }, started: deliverRestartNotices });
     try {
       expect(attempts).toHaveLength(1);
@@ -107,7 +107,7 @@ describe("launchWithFallback", () => {
   it("a pending edit whose plugin throws falls back to approved; the edit is restart-failed with the error", async () => {
     const t = await pendingEdit('throw new Error("custom side chat failed to start");');
     const levels: string[] = [];
-    const result = await launchWithFallback({ dataRoot: t.dataRoot, customDisabled: false, sharedModules: async () => [],
+    const result = await launchWithFallback({ migrateLegacy: false, dataRoot: t.dataRoot, customDisabled: false, sharedModules: async () => [],
       boot: async attempt => { levels.push(attempt.launch.level); return boot(t.dataRoot, attempt); } });
     try {
       expect(levels).toEqual(["pending", "approved"]);
@@ -128,7 +128,7 @@ describe("launchWithFallback", () => {
   it("every level failing ends at builtin; builtin failing throws; the settings switch starts builtin at once", async () => {
     const t = await pendingEdit("");
     const levels: string[] = [];
-    await expect(launchWithFallback({ dataRoot: t.dataRoot, customDisabled: false, sharedModules: async () => [],
+    await expect(launchWithFallback({ migrateLegacy: false, dataRoot: t.dataRoot, customDisabled: false, sharedModules: async () => [],
       boot: async attempt => { levels.push(attempt.launch.level); throw new Error(`level ${attempt.launch.level} broken`); } })).rejects.toThrow("level builtin broken");
     expect(levels).toEqual(["pending", "approved", "builtin"]);
     const state = await readApprovedState(t.dataRoot);
@@ -137,7 +137,7 @@ describe("launchWithFallback", () => {
 
     const switched: string[] = [];
     await writeApprovedState(t.dataRoot, { ...state, approved: { commit: t.approved, hostDigest: hostDigest([]), bundles: {}, hostEntries: [] } });
-    const result = await launchWithFallback({ dataRoot: t.dataRoot, customDisabled: true, sharedModules: async () => [],
+    const result = await launchWithFallback({ migrateLegacy: false, dataRoot: t.dataRoot, customDisabled: true, sharedModules: async () => [],
       boot: async attempt => { switched.push(attempt.launch.level); return "started"; } });
     expect(switched).toEqual(["builtin"]);
     expect(result).toEqual({ value: "started", level: "builtin", fallbacks: [] });
@@ -147,7 +147,7 @@ describe("launchWithFallback", () => {
     const state = await readApprovedState(t.dataRoot);
     const old = Array.from({ length: 20 }, (_, index) => ({ at: `old-${index}`, scope: "bundle" as const, bundle: "b", commit: "old", failure: { message: `old ${index}` } }));
     await writeApprovedState(t.dataRoot, { ...state, fallbacks: old });
-    const result = await launchWithFallback({ dataRoot: t.dataRoot, customDisabled: false, sharedModules: async () => [],
+    const result = await launchWithFallback({ migrateLegacy: false, dataRoot: t.dataRoot, customDisabled: false, sharedModules: async () => [],
       boot: async attempt => { if (attempt.launch.level === "pending") throw new Error("pending broken"); return "started"; } });
     expect(result.level).toBe("approved");
     expect(result.fallbacks).toEqual([expect.objectContaining({ scope: "host", commit: t.branchHead, failure: expect.objectContaining({ message: "pending broken" }) })]);
@@ -158,7 +158,7 @@ describe("launchWithFallback", () => {
     const t = await pendingEdit("");
     await markTrying(t.dataRoot, t.branchHead);
     const levels: string[] = [];
-    const result = await launchWithFallback({ dataRoot: t.dataRoot, customDisabled: false, sharedModules: async () => [],
+    const result = await launchWithFallback({ migrateLegacy: false, dataRoot: t.dataRoot, customDisabled: false, sharedModules: async () => [],
       boot: async attempt => { levels.push(attempt.launch.level); return "started"; } });
     expect(levels).toEqual(["approved"]);
     expect(result).toMatchObject({ level: "approved", commit: t.approved, pending: { status: "restart-failed", edit: "my-chat" } });
@@ -172,7 +172,7 @@ describe("launchWithFallback", () => {
 
   it("another runtime in the process is not the selection's failure: the trying mark is cleared and the error thrown", async () => {
     const t = await pendingEdit("");
-    await expect(launchWithFallback({ dataRoot: t.dataRoot, customDisabled: false, sharedModules: async () => [],
+    await expect(launchWithFallback({ migrateLegacy: false, dataRoot: t.dataRoot, customDisabled: false, sharedModules: async () => [],
       boot: async () => { throw new RuntimeProfileConflictError(); } })).rejects.toBeInstanceOf(RuntimeProfileConflictError);
     const state = await readApprovedState(t.dataRoot);
     expect(state.trying).toBeUndefined();
@@ -184,8 +184,33 @@ describe("launchWithFallback", () => {
     const dataRoot = await temp("actspace-launch-corrupt-");
     await mkdir(join(dataRoot, "harness", "state"), { recursive: true });
     await writeFile(approvedStatePath(dataRoot), "[]", "utf8");
-    const result = await launchWithFallback({ dataRoot, customDisabled: false, sharedModules: async () => [], boot: async attempt => attempt.launch.level });
+    const result = await launchWithFallback({ migrateLegacy: false, dataRoot, customDisabled: false, sharedModules: async () => [], boot: async attempt => attempt.launch.level });
     expect(result).toMatchObject({ value: "builtin", level: "builtin", fallbacks: [expect.objectContaining({ failure: { message: expect.stringContaining("unknown shape") } })] });
+  }, 60_000);
+
+  it("by default the old self-written plugins move into one global Agent before the first level is chosen; a second start does not repeat it", async () => {
+    const dataRoot = await temp("actspace-launch-migrate-");
+    const { repo } = harnessPaths(dataRoot);
+    await ensureRepo(dataRoot);
+    await writeFile(join(repo, "harness.yml"), "bundles:\n  - old\noverrides: []\n");
+    await runGit(repo, ["add", "-A"]);
+    await runGit(repo, ["commit", "-m", "升级前的修改"]);
+    const old = { commit: (await headOf(repo))!, hostDigest: hostDigest([]), bundles: {}, hostEntries: [] };
+    await writeApprovedState(dataRoot, { schemaVersion: 1, approved: old, lastGood: old, fallbacks: [] });
+    const levels: string[] = [];
+    const run = () => launchWithFallback({ dataRoot, customDisabled: false, sharedModules: async () => [], boot: async attempt => { levels.push(attempt.launch.level); return "started"; } });
+    await run();
+    // The base starts builtin: its custom state moved to the Agent.
+    expect(levels).toEqual(["builtin"]);
+    const marker = await readAgentMigrationMarker(dataRoot);
+    expect(marker).toMatchObject({ status: "done", agentId: expect.stringMatching(/^agt_/) });
+    const agentId = (marker as { agentId: string }).agentId;
+    expect(JSON.parse(await readFile(join(dataRoot, "agents", agentId, "agent.json"), "utf8"))).toMatchObject({ id: agentId, name: "我的 Agent" });
+    expect((await readApprovedState(dataRoot, agentId)).approved?.commit).toBe(await headOf(repo));
+    const head = await headOf(repo);
+    await run();
+    expect(await headOf(repo)).toBe(head);
+    expect(levels).toEqual(["builtin", "builtin"]);
   }, 60_000);
 });
 
@@ -210,7 +235,7 @@ it.each(["missing artifact", "apply error"])("read-only approved launch skips a 
 it.each([false, true])("loads a pending-idle Harness after exit and finalizes its actual result (throws=%s)", async fails => {
   const t = await pendingEdit(fails ? 'throw new Error("idle startup failed");' : "", "harness");
   const levels: string[] = [];
-  const result = await launchWithFallback({ dataRoot: t.dataRoot, customDisabled: false, sharedModules: async () => [], boot: async attempt => { levels.push(attempt.launch.level); return boot(t.dataRoot, attempt); }, started: deliverRestartNotices });
+  const result = await launchWithFallback({ migrateLegacy: false, dataRoot: t.dataRoot, customDisabled: false, sharedModules: async () => [], boot: async attempt => { levels.push(attempt.launch.level); return boot(t.dataRoot, attempt); }, started: deliverRestartNotices });
   try {
     expect(levels).toEqual(fails ? ["pending", "approved"] : ["pending"]);
     expect(result.pending?.status).toBe(fails ? "restart-failed" : "applied");

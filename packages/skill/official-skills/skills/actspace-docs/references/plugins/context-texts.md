@@ -32,6 +32,7 @@
 
 ## 谁依赖它
 
+- [`space`](space.md)：`context.texts`（必需）
 - [`agent-runtime`](agent-runtime.md)：`context.texts`（必需）
 - [`desktop-app`](desktop-app.md)：`context.texts`（必需）
 - [`english-learning`](english-learning.md)：`context.texts`（必需）

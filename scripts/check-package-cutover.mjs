@@ -53,6 +53,9 @@ const bundlePluginFiles = new Set([
 const pluginReferenceFiles = new Set([
   "scripts/generate-actspace-docs.mjs",
   "packages/skill/official-skills/src/test/resources.test.ts",
+  // Per-Agent harness repo layout: `agents/<id>/plugins/...` is a path in the Agent's own Harness repository.
+  "packages/harness-evolution/harness-repo/src/test/agent-layout.test.ts",
+  "packages/harness-evolution/plugin-manager/src/test/agents.test.ts",
 ]);
 
 async function walk(path) {

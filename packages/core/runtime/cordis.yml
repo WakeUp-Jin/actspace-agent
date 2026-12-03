@@ -31,7 +31,7 @@
   name: "@actspace/space-board/plugin"
 - id: space
   name: "@actspace/space/plugin"
-  inject: [space.roster, space.board]
+  inject: [space.roster, space.board, actspace.host.session, session.runtime, context.texts]
 - id: agent-runtime
   name: "@actspace/runtime/agent-runtime"
   inject: [actspace.host.llm, actspace.host.prompt, actspace.host.agent, actspace.host.subagents, actspace.host.background-tasks, actspace.host.sandbox, actspace.host.models, actspace.host.session, agent.registry, context.texts, actspace.host.context-texts, session.runtime, space.roster, space.service, space.board, stats.read-model, llm.auxiliary-requests, session.journal, session.projection, actspace.host.tools.web-tools, actspace.host.tools.image-generation, actspace.host.tools.image-inspection]

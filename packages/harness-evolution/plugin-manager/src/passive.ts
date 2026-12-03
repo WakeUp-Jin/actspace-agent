@@ -73,13 +73,14 @@ function approvedTiming(record: EditRecord, stored: StoredReview | undefined): E
 }
 
 /** 被动修改在页面上的详情；不是被动修改，或还在编辑中，返回 `undefined`。 */
-export function toEvolutionDetail(record: EditRecord, stored: StoredReview | undefined): EvolutionEditDetail | undefined {
+export function toEvolutionDetail(record: EditRecord, stored: StoredReview | undefined, agent?: { agentId: string; agentName?: string; createsAgent?: true }): EvolutionEditDetail | undefined {
   const trigger = editTrigger(record);
   const status = evolutionStatusOf(record.status);
   if (trigger.kind !== "passive" || status === undefined) return undefined;
   const effective = status === "approved" ? approvedTiming(record, stored) : undefined;
   return {
     id: record.name,
+    ...(agent ? { agentId: agent.agentId, ...(agent.agentName ? { agentName: agent.agentName } : {}), ...(agent.createsAgent ? { createsAgent: true } : {}) } : {}),
     title: record.purpose,
     ...(stored?.review.reason ? { reason: stored.review.reason } : {}),
     status,

@@ -40,6 +40,7 @@
 - [`context-tools`](context-tools.md)：`context.assembly`（必需）
 - [`context-background-tasks`](context-background-tasks.md)：`context.assembly`（必需）
 - [`context-disclosure`](context-disclosure.md)：`context.assembly`（必需）
+- [`space-tools`](space-tools.md)：`context.assembly`（必需）
 - [`agent-factory`](agent-factory.md)：`context.assembly`（必需）
 
 ## 改动何时生效

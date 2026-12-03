@@ -8,6 +8,7 @@ import { readRepoAt, type RepoContent } from "./read.js";
 import { harnessPaths } from "./repo.js";
 import { changeKinds } from "./context-review.js";
 import { touchedParts } from "./composition.js";
+import { agentViewPaths, isBaseAgent } from "./agent-layout.js";
 
 export type ReviewTiming = {
   effective: EffectiveTiming;
@@ -26,12 +27,23 @@ export type BuildReviewInput = {
   sourcesRoot: string;
   timing: ReviewTiming;
   context?: readonly import("@actspace/shared/runtime-v2").PluginEditReviewContextChange[];
+  /** The Agent whose harness the edit changes; the review reads that Agent's part of the repository. Absent: the base. */
+  agentId?: string;
+  /**
+   * What the file diffs and the changed paths are taken against. Default `approvedCommit`. An Agent's edit passes `main`: the
+   * branch is synced with it, so the difference is exactly this edit, not the other Agents' commits made since its approval.
+   */
+  diffBase?: string;
 };
 
-/** Repo-relative files that differ between two refs. */
-export async function changedPathsBetween(dataRoot: string, from: string, to: string): Promise<string[]> {
+/**
+ * Repo-relative files that differ between two refs. With `agentId` the paths are that Agent's view of them
+ * (`agents/<id>/context/x` is `bundles/agent-context/context/x`, other Agents' files are left out).
+ */
+export async function changedPathsBetween(dataRoot: string, from: string, to: string, agentId?: string): Promise<string[]> {
   const { repo } = harnessPaths(dataRoot);
-  return (await runGit(repo, ["diff", "--no-renames", "--name-only", "-z", from, to])).stdout.split("\0").filter(Boolean);
+  const paths = (await runGit(repo, ["diff", "--no-renames", "--name-only", "-z", from, to])).stdout.split("\0").filter(Boolean);
+  return isBaseAgent(agentId) ? paths : agentViewPaths(agentId, paths);
 }
 
 export type BuildReviewResult = { ok: true; review: PluginEditReview } | { ok: false; message: string };
@@ -45,7 +57,7 @@ export async function buildReview(input: BuildReviewInput): Promise<BuildReviewR
   const { repo } = harnessPaths(input.dataRoot);
   const read = async (ref: string) => {
     try {
-      return await readRepoAt(input.dataRoot, ref);
+      return await readRepoAt(input.dataRoot, ref, input.agentId);
     } catch (error) {
       return { ok: false as const, failures: [{ stage: "check" as const, message: error instanceof Error ? error.message : String(error) }] };
     }
@@ -54,8 +66,9 @@ export async function buildReview(input: BuildReviewInput): Promise<BuildReviewR
   const after = await read(input.edit.branch);
   if (!before.ok) return { ok: false, message: `已批准的提交 ${input.approvedCommit} 读不出来：${before.failures.map((item) => item.message).join("；")}` };
   if (!after.ok) return { ok: false, message: `分支 ${input.edit.branch} 读不出来：${after.failures.map((item) => item.message).join("；")}` };
-  const changedPaths = await changedPathsBetween(input.dataRoot, input.approvedCommit, input.edit.branch);
-  const files = await reviewFiles(repo, input.approvedCommit, input.edit.branch, after.value, input.sourcesRoot);
+  const diffBase = input.diffBase ?? input.approvedCommit;
+  const changedPaths = await changedPathsBetween(input.dataRoot, diffBase, input.edit.branch, input.agentId);
+  const files = await reviewFiles(repo, diffBase, input.edit.branch, after.value, input.sourcesRoot, input.agentId);
   // Only the bundles this edit touches or adds: untouched custom plugins are not what the user is approving.
   const touched = touchedParts(changedPaths, { before: before.value.profile, after: after.value.profile });
   const involved = [...after.value.bundles].filter(([name]) => touched.bundles.has(name) || !before.value.bundles.has(name)).map(([, bundle]) => bundle);
@@ -188,9 +201,12 @@ function copiedFolders(state: RepoContent, sourcesRoot: string): Map<string, str
   return out;
 }
 
-async function reviewFiles(repo: string, approved: string, branch: string, after: RepoContent, sourcesRoot: string): Promise<PluginEditReviewFile[]> {
+async function reviewFiles(repo: string, approved: string, branch: string, after: RepoContent, sourcesRoot: string, agentId?: string): Promise<PluginEditReviewFile[]> {
   const { stdout } = await runGit(repo, ["diff", "--no-renames", "--name-status", "-z", approved, branch]);
-  const parts = stdout.split("\0").filter(Boolean);
+  const all = stdout.split("\0").filter(Boolean);
+  // An Agent's review lists its own part only: its files and the pool, not the root profile or other Agents' folders.
+  const parts: string[] = [];
+  for (let index = 0; index + 1 < all.length; index += 2) if (isBaseAgent(agentId) || agentViewPaths(agentId, [all[index + 1]!]).length > 0) parts.push(all[index]!, all[index + 1]!);
   const copied = copiedFolders(after, sourcesRoot);
   const files: PluginEditReviewFile[] = [];
   for (let index = 0; index + 1 < parts.length; index += 2) {

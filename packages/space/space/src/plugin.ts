@@ -1,15 +1,142 @@
-import { provideService, requireService, type CordisContext } from "@actspace/cordis-adapter";
+import { AgentApplication, APPLICATION_AGENT_RUNTIME_VIEW, APPLICATION_SESSIONS_VIEW } from "@actspace/agent-service";
+import {
+  containNotification,
+  getService,
+  provideService,
+  requireService,
+  serviceKey,
+  serviceView,
+  ACTSPACE_SERVICE_IDS,
+  type CordisContext,
+} from "@actspace/cordis-adapter";
 import { ROSTER_SERVICE } from "@actspace/roster";
 import { SPACE_BOARD_SERVICE } from "@actspace/space-board";
+import {
+  homePath,
+  CONTEXT_TEXTS_SERVICE_ID,
+  SUBSCRIPTION_SERVICE_ID,
+  type ContextTextsService,
+  type HostWorktreePort,
+  type SubscriptionService,
+} from "@actspace/shared";
+import { coreEvent } from "@actspace/shared/runtime-v2";
 import { SPACE_SERVICE } from "./service-keys.js";
-import { createSpaceSkeleton } from "./service.js";
+import { TEXTS } from "./texts.js";
+import { SpaceManager } from "./service.js";
+import type { SpaceRuntimePort } from "./ports.js";
 
-export const inject = Object.freeze(["space.roster","space.board"] as readonly string[]);
-
-export function apply(ctx: CordisContext): void {
-  // 名册和看板是这个服务的依赖：缺了就在装载时报错，不等到第一次调用。
-  requireService(ctx, ROSTER_SERVICE, "Space plugin");
-  requireService(ctx, SPACE_BOARD_SERVICE, "Space plugin");
-  const service = createSpaceSkeleton();
+export const SPACE_HOST_VIEW = serviceView<{
+  readonly dataRoot: string;
+  readonly workspaceRoot: string;
+  readonly worktrees?: HostWorktreePort;
+}>(
+  ACTSPACE_SERVICE_IDS.hostSession,
+);
+export const SPACE_SUBSCRIPTION_VIEW =
+  serviceView<Pick<SubscriptionService, "setSpaceArchived" | "forgetSpace" | "observe">>(SUBSCRIPTION_SERVICE_ID);
+export const inject = Object.freeze([
+  "space.roster",
+  "space.board",
+  "actspace.host.session",
+  "session.runtime",
+  "context.texts",
+] as readonly string[]);
+export async function apply(ctx: CordisContext): Promise<void> {
+  const texts = requireService(ctx, serviceKey<ContextTextsService>(CONTEXT_TEXTS_SERVICE_ID), "Space plugin");
+  for (const entry of TEXTS) ctx.effect?.(() => texts.register(entry), "space.text");
+  const roster = requireService(ctx, ROSTER_SERVICE, "Space plugin");
+  const board = requireService(ctx, SPACE_BOARD_SERVICE, "Space plugin");
+  const host = requireService(ctx, SPACE_HOST_VIEW, "Space plugin");
+  const sessions = requireService(ctx, APPLICATION_SESSIONS_VIEW, "Space plugin");
+  const runtime = (): SpaceRuntimePort => {
+    const runs = requireService(ctx, APPLICATION_AGENT_RUNTIME_VIEW, "Space operation").runs;
+    const application = new AgentApplication(ctx, "Space operation");
+    return {
+      create: async (workDir, ownership, worktree) =>
+        (await application.createMainSession(undefined, workDir, "agent", worktree, undefined, ownership)).sessionId,
+      open: async (id) => sessions.getOpen(id) ?? (await sessions.resume(id)),
+      prepare: async (session, model) => {
+        const owner = sessions.snapshot(session).ownerAgentId;
+        if (owner) {
+          const agent = await roster.get(owner);
+          if (!agent) throw new Error(`Space session owner ${owner} no longer exists.`);
+          model = agent.model;
+        }
+        const {
+          model: _oldModel,
+          thinkingEnabled: _oldThinking,
+          reasoningEffort: _oldEffort,
+          ...configuration
+        } = runs.configuration(session.header.sessionId);
+        runs.configure(session.header.sessionId, {
+          ...configuration,
+          ...(model ? { model: model.model } : {}),
+          ...(model?.thinking
+            ? {
+                thinkingEnabled: model.thinking !== "off",
+                ...(model.thinking !== "off" ? { reasoningEffort: model.thinking } : {}),
+              }
+            : {}),
+        });
+      },
+      wakeSession: (id, options) => runs.service.wakeSession(id, options),
+      wakePendingSessions: (ids, options) => runs.service.wakePendingSessions(ids, options),
+      hold: (id) => runs.service.hold(id),
+      stop: async (id) => {
+        runs.abort(id);
+        await runs.service.waitForIdle(id);
+      },
+      archive: async (id) => {
+        const session = sessions.getOpen(id) ?? (await sessions.resume(id));
+        await session.append(coreEvent("session/archived-set", { archived: true }));
+        await session.flush();
+      },
+      transcriptPath: (id) => homePath(host.dataRoot, "sessions", id, "transcript.md"),
+      workspace: async (id, workDir) => {
+        await application.updateSessionWorkspace(id, workDir ?? host.workspaceRoot);
+      },
+    };
+  };
+  const service = new SpaceManager({
+    dataRoot: host.dataRoot,
+    roster,
+    board,
+    runtime,
+    getText: (id, variables) => texts.get(id, variables),
+    subscriptions: () => getService(ctx, SPACE_SUBSCRIPTION_VIEW),
+    worktrees: () => host.worktrees,
+    // The cordis logger only has `error`; a fallback is not a failure, so the line says so.
+    onNote: (message) => ctx.logger?.error(`Space note (not an error): ${message}`),
+    onError: (error) => ctx.logger?.error("Space operation failed", error),
+  });
+  const removes: Array<() => void> = [];
+  const remove = ctx.on?.(
+    "session/event",
+    containNotification(ctx, function (this: { sessionId?: string } | undefined, event: { type: string }) {
+      // Body streaming never enters the Space event channel.
+      if (
+        this?.sessionId &&
+        (event.type.startsWith("plugin/actspace.agent-service/") ||
+          event.type === "permission/asked" ||
+          event.type === "permission/decided" ||
+          event.type === "agent/inbox/spliced")
+      ) {
+        void service
+          .sessionChanged(this.sessionId)
+          .catch((error) => ctx.logger?.error("Space session observation failed", error));
+      }
+    }),
+  );
+  if (typeof remove === "function") removes.push(remove as () => void);
+  ctx.effect?.(
+    () => async () => {
+      for (const unsubscribe of removes) unsubscribe();
+      await service.dispose();
+    },
+    "space",
+  );
+  await service.ready();
   provideService(ctx, SPACE_SERVICE, service);
+  // A caller can explicitly start recovery after Host mount. Calls during mount never inject agent.runtime.
+  if (getService(ctx, APPLICATION_AGENT_RUNTIME_VIEW)) await service.start();
 }

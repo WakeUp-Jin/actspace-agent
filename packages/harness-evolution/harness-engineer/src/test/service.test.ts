@@ -1,7 +1,7 @@
 import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { homePath, type HarnessEvaluationService } from "@actspace/shared";
+import { engineerRunId, homePath, parseEngineerRunId, type HarnessEvaluationService } from "@actspace/shared";
 import { updateEvolutionSettings } from "@actspace/harness-repo";
 import { HarnessEvolution, type HarnessEvolutionDeps } from "../service.js";
 import { readEvolutionState, writeEvolutionState } from "../state.js";
@@ -159,7 +159,8 @@ describe("one run", () => {
     await service.runNow();
     await until(async () => (await readEvolutionState(dataRoot)).lastRun?.outcome === "failed", "failed");
     expect((await readEvolutionState(dataRoot)).lastRun?.error).toBe("没有可用的模型");
-    expect((await service.overview()).state).toBe("last-failed");
+    // The state file is written a moment before the in-memory run flag clears, so wait for the overview to settle.
+    await until(async () => (await service.overview()).state === "last-failed", "last-failed");
     expect(errors).toHaveLength(1);
     await service.dispose();
   });
@@ -202,8 +203,9 @@ describe("one run", () => {
     app.taskState = "completed";
     await service.runNow();
     await until(async () => (await readEvolutionState(dataRoot)).lastRun?.outcome === "completed", "completed");
+    // The state file is written a moment before the in-memory run flag clears, so wait for the overview to settle.
+    await until(async () => (await service.overview()).state === "idle", "idle");
     const overview = await service.overview();
-    expect(overview.state).toBe("idle");
     expect(overview).not.toHaveProperty("lastRunError");
     await service.dispose();
   });
@@ -385,4 +387,61 @@ it("submits the overridden first-task template to the engineer", async () => {
     await until(() => app.calls.submitted.length === 1);
     expect(app.calls.submitted[0]?.[2]).toBe("Engineer override run-1");
   } finally { await service.dispose(); }
+});
+
+describe("per Agent", () => {
+  const X = "agt_xxxxxxxxxxxx";
+  const Y = "agt_yyyyyyyyyyyy";
+  const listed = (sessionId: string, updatedAt: string, ownerAgentId?: string) => ({ sessionId, updatedAt, ...(ownerAgentId ? { ownerAgentId } : {}) }) as never;
+
+  async function agentSetup(known: string[] = [X, Y]) {
+    const t = await setup({ agents: { exists: async (id: string) => known.includes(id), nameOf: async (id: string) => (id === X ? "天气助手" : undefined) } });
+    t.app.taskState = "completed";
+    return t;
+  }
+
+  it("the engineer's run marker carries the Agent it works for, and parses back", () => {
+    expect(engineerRunId("run-1")).toBe("run-1");
+    expect(engineerRunId("run-1", "main")).toBe("run-1");
+    expect(engineerRunId("run-1", X)).toBe(`run-1@${X}`);
+    expect(parseEngineerRunId("run-1")).toEqual({ runId: "run-1" });
+    expect(parseEngineerRunId(`run-1@${X}`)).toEqual({ runId: "run-1", agentId: X });
+  });
+
+  it("a run goes through the base group first, then each Agent that has new Sessions, one Session and run directory each", async () => {
+    const { dataRoot, app, service } = await agentSetup();
+    app.listSessions = async () => [listed("plain", "2026-12-02T01:00:00Z"), listed("x1", "2026-12-02T02:00:00Z", X), listed("y1", "2026-12-02T03:00:00Z", Y)];
+    await service.open();
+    await service.runNow();
+    await until(async () => app.calls.created.length === 3 && (await readEvolutionState(dataRoot)).lastRun?.endedAt !== undefined, "three targets");
+    const runRoot = join(homePath(dataRoot, "harnessEvolutionRuns"), "run-1");
+    expect(app.calls.created.map(call => [call[1], (call[4] as { runId: string }).runId])).toEqual([
+      [runRoot, "run-1"],
+      [join(runRoot, "agents", X), `run-1@${X}`],
+      [join(runRoot, "agents", Y), `run-1@${Y}`],
+    ]);
+    expect(String(app.calls.submitted[1]![2])).toContain("天气助手");
+    expect(String(app.calls.submitted[1]![2])).toContain(X);
+    const state = await readEvolutionState(dataRoot);
+    expect(Object.keys(state.agents ?? {}).sort()).toEqual(["main", X, Y].sort());
+    expect(state.lastRun).toMatchObject({ outcome: "completed" });
+    await service.dispose();
+  });
+
+  it("an Agent with no Session newer than its last run is left alone, and one that is gone from the roster is skipped", async () => {
+    const { dataRoot, app, service, clock } = await agentSetup([X]);
+    await service.open();
+    app.listSessions = async () => [listed("x1", "2026-12-02T02:00:00Z", X), listed("y1", "2026-12-02T03:00:00Z", Y)];
+    await service.runNow();
+    await until(async () => (await readEvolutionState(dataRoot)).lastRun?.endedAt !== undefined, "first run");
+    // The base group always runs; Y is not in the roster, so only X is added.
+    expect(app.calls.created.map(call => (call[4] as { runId: string }).runId)).toEqual(["run-1", `run-1@${X}`]);
+    clock.now = at(3, 20);
+    app.calls.created.length = 0;
+    await service.runNow();
+    await until(async () => (await readEvolutionState(dataRoot)).lastRun?.runId === "run-2" && (await readEvolutionState(dataRoot)).lastRun?.endedAt !== undefined, "second run");
+    // X has nothing new since the first run: only the base group goes again.
+    expect(app.calls.created.map(call => (call[4] as { runId: string }).runId)).toEqual(["run-2"]);
+    await service.dispose();
+  });
 });

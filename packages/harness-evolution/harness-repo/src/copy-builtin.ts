@@ -28,6 +28,8 @@ export type CopyBuiltinInput = {
   bundle: string;
   /** Built-in manifests by catalog entry id. */
   builtinManifests: ReadonlyMap<string, PluginManifest>;
+  /** The profile that enables the bundle, relative to the worktree: `harness.yml` (the base) or an Agent's `agents/<id>/harness.yml`. */
+  profile?: string;
 };
 
 export type CopyBuiltinResult = {
@@ -102,7 +104,9 @@ export async function copyBuiltin(input: CopyBuiltinInput): Promise<CopyBuiltinR
   }
   const patchFile = join(bundleDir, "patch.yml");
   if (await addReplaceOps(join(input.worktree, patchFile), input.pluginIds.filter((id) => !skipped.includes(id)))) copied.push(patchFile);
-  if (await enableBundle(join(input.worktree, "harness.yml"), input.bundle)) copied.push("harness.yml");
+  const profile = input.profile ?? "harness.yml";
+  await mkdir(dirname(join(input.worktree, profile)), { recursive: true });
+  if (await enableBundle(join(input.worktree, profile), input.bundle)) copied.push(profile);
   return { copied, skipped };
 }
 

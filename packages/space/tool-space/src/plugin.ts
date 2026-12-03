@@ -1,27 +1,38 @@
 import { CONTEXT_TEXTS_SERVICE_ID, type ContextTextsService } from "@actspace/shared";
 import { provideService, requireService, serviceKey, type CordisContext } from "@actspace/cordis-adapter";
 import { TOOL_RUNTIME_SERVICE } from "@actspace/tool-runtime";
+import { publish } from "@actspace/context-assembly";
 import { NO_SPACE_TOOLS, spaceToolPlan } from "./gate.js";
-import { TOOL_SPACE_BOARD_VIEW, TOOL_SPACE_ROSTER_VIEW, TOOL_SPACE_SERVICE, TOOL_SPACE_SESSIONS_VIEW, TOOL_SPACE_SPACE_VIEW, type ToolSpaceService } from "./service-keys.js";
+import {
+  TOOL_SPACE_BOARD_VIEW,
+  TOOL_SPACE_ROSTER_VIEW,
+  TOOL_SPACE_SERVICE,
+  TOOL_SPACE_SESSIONS_VIEW,
+  TOOL_SPACE_SPACE_VIEW,
+  type ToolSpaceService,
+} from "./service-keys.js";
 import { TEXTS } from "./texts.js";
+import { registerSpaceTools } from "./tools.js";
+import { createSpaceSource } from "./context.js";
 
-export const inject = Object.freeze(["context.texts", "tools.runtime", "session.runtime", "space.roster", "space.service", "space.board"]);
-
+export const inject = Object.freeze([
+  "context.texts",
+  "tools.runtime",
+  "session.runtime",
+  "space.roster",
+  "space.service",
+  "space.board",
+  "context.assembly",
+]);
 const CONSUMER = "Space tools plugin";
-
-/**
- * 骨架：判断「这条会话在不在 Space 里」并提供给后面的包用，现在不注册任何工具、不挂任何提示。
- * Harness 里的工具对所有会话一视同仁，所以 E、F 注册工具时要用 `service.planFor(sessionId)` 在调用处和提示挂载处把关：
- * 没有 `space` 文件头的会话看不到、也调不了这些工具。
- */
 export function apply(ctx: CordisContext): void {
   const sessions = requireService(ctx, TOOL_SPACE_SESSIONS_VIEW, CONSUMER);
-  requireService(ctx, TOOL_SPACE_SPACE_VIEW, CONSUMER);
+  const spaces = requireService(ctx, TOOL_SPACE_SPACE_VIEW, CONSUMER);
   requireService(ctx, TOOL_SPACE_BOARD_VIEW, CONSUMER);
   requireService(ctx, TOOL_SPACE_ROSTER_VIEW, CONSUMER);
-  requireService(ctx, TOOL_RUNTIME_SERVICE, CONSUMER);
+  const tools = requireService(ctx, TOOL_RUNTIME_SERVICE, CONSUMER);
   const texts = requireService(ctx, serviceKey<ContextTextsService>(CONTEXT_TEXTS_SERVICE_ID), CONSUMER);
-  if (!ctx.effect) throw new Error("Space tools plugin text registration requires effect.");
+  if (!ctx.effect) throw new Error("Space tools plugin requires effect.");
   for (const entry of TEXTS) ctx.effect(() => texts.register(entry), "space-tools.text");
   const service: ToolSpaceService = Object.freeze({
     planFor: (sessionId: string) => {
@@ -29,5 +40,17 @@ export function apply(ctx: CordisContext): void {
       return header === undefined ? NO_SPACE_TOOLS : spaceToolPlan(header.space);
     },
   });
+  const registrations = registerSpaceTools(tools, service, spaces, (id, variables) => texts.get(id, variables));
+  ctx.effect(
+    () => async () => {
+      for (const handle of registrations) await handle.dispose();
+    },
+    "space-tools",
+  );
+  publish(ctx, "space", () => createSpaceSource(service, spaces, (id, variables) => texts.get(id, variables)), [
+    "main",
+    "subagent",
+    "fork",
+  ]);
   provideService(ctx, TOOL_SPACE_SERVICE, service);
 }

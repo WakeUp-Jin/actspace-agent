@@ -26,6 +26,9 @@
 
 - `space.roster`（必需）
 - `space.board`（必需）
+- `actspace.host.session`（必需）
+- `session.runtime`（必需）
+- `context.texts`（必需）
 
 ## 注册的工具
 

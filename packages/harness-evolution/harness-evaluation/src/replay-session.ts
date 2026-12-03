@@ -22,6 +22,8 @@ export async function readReplaySession(storage: ReplayStorage, sessionId: strin
   const { header, events } = await storage.inspect(sessionId);
   if (!header) throw new ReplaySkipped("会话不存在或无法读取");
   if (header.harnessEngineer || header.lineage?.origin === "delegation") throw new ReplaySkipped("工程师或子智能体会话没有独立的用户任务");
+  // V1：Space 里的会话（协调 Agent 和 Worker）依赖派活、看板和协调上下文，通用回放还原不了；以后另开专用回放入口（V1-02 §8.3）。
+  if (header.space) throw new ReplaySkipped("Space 里的会话依赖派活和协调上下文，第一版不回放");
   const messages = events.filter(event => event.type === "user/message" && event.surface?.kind === "append");
   const contents = messages.map(event => surfaceNode(event)?.content);
   const attachmentIndex = contents.findIndex(hasAttachment);

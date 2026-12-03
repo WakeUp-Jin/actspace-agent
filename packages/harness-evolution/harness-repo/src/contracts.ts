@@ -76,7 +76,7 @@ export type EditStatus =
   | "restart-failed";
 
 /** Who started the edit. A record without `trigger` is an active edit (version 1 never wrote the field). */
-export type EditTrigger = { kind: "active" } | { kind: "passive"; /** The Harness engineer run that proposed it. */ runId: string };
+export type EditTrigger = { kind: "active" } | { kind: "passive"; /** The Harness engineer run that proposed it. */ runId: string; /** The Agent the run works on (`main`: the base, i.e. ordinary Sessions). Absent on older records: the base. */ agentId?: string };
 
 /** One in-progress edit, kept under `edits/<name>.json` under `<dataRoot>/harness/state/`. */
 export type EditRecord = {
@@ -87,6 +87,17 @@ export type EditRecord = {
   worktree: string;
   baseCommit: string;
   sessionId: string;
+  /**
+   * The Agent whose harness this edit changes (an `agt_` id). Absent (or `main`): the base, as before Agents existed.
+   * `name` is then the repository-wide key (`editKey`); `displayName` is the name the Agent chose.
+   */
+  agentId?: string;
+  /** What the Agent called the edit; `name` carries the Agent's tag in front when `agentId` is set. */
+  displayName?: string;
+  /** `agentId` was reserved by an edit in a base Session: the Agent is created (and the Session handed over) when the edit is approved. */
+  growth?: true;
+  /** The name the user gave the Agent when approving a growth edit (kept while the approval waits in the queue). */
+  agentName?: string;
   status: EditStatus;
   /** Active (the user asked in a conversation) or passive (a Harness engineer run). Absent means active. */
   trigger?: EditTrigger;

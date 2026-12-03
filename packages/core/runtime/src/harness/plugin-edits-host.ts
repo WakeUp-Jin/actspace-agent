@@ -41,6 +41,8 @@ export type CreatePluginEditsOptions = {
   readonly triggerOf?: PluginEditsOptions["triggerOf"];
   /** Resolves the Host registry at the point an edit needs a preview. */
   readonly contextTexts?: PluginEditsOptions["contextTexts"];
+  /** Per-Agent evolution: where a Session's edits go, and the roster side of growing a new Agent. */
+  readonly agents?: PluginEditsOptions["agents"];
   /** The `harness.evaluation` service of the running Host, when it is mounted; without it a passive edit is "未评估". */
   readonly evaluationService?: PluginEditsEvaluation["service"];
   /** Errors of background work (evaluations, queued approvals). */
@@ -51,12 +53,13 @@ export type CreatePluginEditsOptions = {
  * The two selection files an evaluation compares (V2-02 §5): what `main` runs now, and `candidate` over the built-in Harness,
  * both as the `SelectionDescription` JSON the command line's `--harness` takes. The candidate becomes revision `current + 1`.
  */
-export async function writeEvaluationVersions(runtime: AgentRuntimeService, input: { readonly editName: string; readonly candidate: StartupSelection }): Promise<{ current: HarnessEvaluationVersion; candidate: HarnessEvaluationVersion }> {
+export async function writeEvaluationVersions(runtime: AgentRuntimeService, input: { readonly editName: string; readonly candidate: StartupSelection; /** The Agent whose Harness is the baseline; absent: the base. */ readonly agentId?: string }): Promise<{ current: HarnessEvaluationVersion; candidate: HarnessEvaluationVersion }> {
   const inputs = runtime.harnessInputs;
   if (inputs === undefined) throw new Error("这次运行的 Harness 固定在一个选择上，没有可评估的候选。");
-  const running = runtime.harnesses.inspect("main").current;
+  // An Agent's Harness may not be loaded (a new Agent has none yet; an idle one is unloaded): its baseline is then the base's, which is the same built-in Harness.
+  const running = (input.agentId === undefined ? undefined : runtime.harnesses.inspect(input.agentId).current) ?? runtime.harnesses.inspect("main").current;
   if (running === undefined) throw new Error("没有运行中的 Harness，不能评估。");
-  const builtin = await inputs.builtin();
+  const builtin = await inputs.builtin(input.agentId);
   const patch = input.candidate.harnessPatch;
   const custom = await Promise.all(Object.values(input.candidate.bundles).map(id => loadArtifact(inputs.artifactRoot, id)));
   const all = [...builtin.artifacts.values(), ...custom];
@@ -69,7 +72,8 @@ export async function writeEvaluationVersions(runtime: AgentRuntimeService, inpu
     artifactIds: all.filter(artifact => (patch && contextBundleNames(patch).some(name => artifact.manifest.plugin.pluginId === `custom.${name}`)) || (activePlugins.has(artifact.manifest.plugin.pluginId) && composition.entries.some(entry => entry.artifactId === artifact.artifactId))).map(artifact => artifact.artifactId).sort(),
     sharedServices: [...builtin.sharedServices],
   };
-  const dir = homePath(inputs.dataRoot, "harnessEvolutionEval", input.editName);
+  // Evaluation files are kept per Agent: `harnessEvolutionEval/agents/<agentId>/<edit>/`.
+  const dir = input.agentId === undefined ? homePath(inputs.dataRoot, "harnessEvolutionEval", input.editName) : homePath(inputs.dataRoot, "harnessEvolutionEval", "agents", input.agentId, input.editName);
   await mkdir(dir, { recursive: true });
   const write = async (name: string, description: SelectionDescription) => { const file = join(dir, name); await writeFile(file, `${JSON.stringify(description, null, 2)}\n`); return file; };
   return {
@@ -93,16 +97,16 @@ export function createPluginEdits(runtime: AgentRuntimeService, options: CreateP
     sharedModules: inputs.sharedModules,
     typesRoot: pluginTypesRoot(),
     builtin: { sourcesRoot: pluginSourcesRoot(), builtinManifests: new Map(PLUGIN_CATALOG.map(entry => [entry.id, entry.manifest])) },
-    base: async () => { const request = await inputs.builtin(); return { composition: request.composition, artifacts: [...request.artifacts.values()] }; },
+    base: async agentId => { const request = await inputs.builtin(agentId); return { composition: request.composition, artifacts: [...request.artifacts.values()] }; },
     builtinEntries: builtinEntriesOf(),
     compatibility: inputs.compatibility,
     timing: effectiveTimingOf(),
     harness: {
-      running: () => harnesses.running(),
-      applyInPlace: (selection, context) => harnesses.applyInPlace(selection, context),
-      users: () => harnesses.users(),
-      onIdle: (work, deferred) => harnesses.onIdle(work, deferred),
-      startup: () => harnesses.startupReport(),
+      running: harnessId => harnesses.running(harnessId),
+      applyInPlace: (selection, context, harnessId) => harnesses.applyInPlace(selection, context, harnessId),
+      users: harnessId => harnesses.users(harnessId),
+      onIdle: (work, deferred, harnessId) => harnesses.onIdle(work, deferred, harnessId),
+      startup: harnessId => harnesses.startupReport(harnessId),
     },
     approve: options.approve,
     deliverNotices: () => runtime.deliverRestartNotices(),
@@ -112,6 +116,7 @@ export function createPluginEdits(runtime: AgentRuntimeService, options: CreateP
     ...(options.triggerOf ? { triggerOf: options.triggerOf } : {}),
     ...(options.onError ? { onError: options.onError } : {}),
     ...(options.contextTexts ? { contextTexts: options.contextTexts } : {}),
+    ...(options.agents ? { agents: options.agents } : {}),
     ...(options.evaluationService ? { evaluation: { service: options.evaluationService, versions: input => writeEvaluationVersions(runtime, input) } satisfies PluginEditsEvaluation } : {}),
   });
 }
@@ -123,10 +128,11 @@ export function createPluginEdits(runtime: AgentRuntimeService, options: CreateP
 export function createPluginEditsPort(roots: PluginEditRoots, edits: () => Promise<PluginEdits>): PluginEditsPort {
   return Object.freeze({
     roots,
-    inspect: async input => (await edits()).inspect(input),
+    // Every call carries its Session: the edit flow resolves the Agent from the Session's owner (a coordinator Session is refused there).
+    inspect: async (input, context) => (await edits()).inspect(input, { sessionId: context.sessionId }),
     start: async (input, context) => (await edits()).start({ ...input, sessionId: context.sessionId }),
-    submit: async (input, context) => (await edits()).submit(input.name, input.summary, context, { ...(input.reason !== undefined ? { reason: input.reason } : {}), ...(input.evidence !== undefined ? { evidence: input.evidence } : {}), ...(input.replay !== undefined ? { replay: input.replay } : {}) }),
-    discard: async input => (await edits()).discard(input.name, input.reason),
+    submit: async (input, context) => (await edits()).submit(input.name, input.summary, context, { ...(input.reason !== undefined ? { reason: input.reason } : {}), ...(input.evidence !== undefined ? { evidence: input.evidence } : {}), ...(input.replay !== undefined ? { replay: input.replay } : {}) }, { sessionId: context.sessionId }),
+    discard: async (input, context) => (await edits()).discard(input.name, input.reason, { sessionId: context.sessionId }),
   } satisfies PluginEditsPort);
 }
 

@@ -190,6 +190,7 @@ export class AgentApplication implements AgentApplicationContract {
     this.#modeWriter.assertAvailable(sessionId);
     this.#assertNotHeld(sessionId);
     const session = await this.#sessions.resume(sessionId);
+    await this.#runs.service.admit(sessionId);
     const model = this.#runs.configuration(sessionId).model;
     const receipt = await this.#submit(sessionId, submissionId, content, agentRunId);
     if (!taskOperation(content)) emitNotification(this.ctx, "application/run-preparing", { session, input: { sessionId, content, model }, snapshot: this.#sessions.snapshot(session) });
@@ -211,6 +212,7 @@ export class AgentApplication implements AgentApplicationContract {
     this.#modeWriter.assertAvailable(sessionId);
     const service = this.#runs.service;
     let session = await this.#sessions.resume(sessionId);
+    await service.admit(sessionId);
     // A retry whose first attempt rewound but lost its receipt must not rewind again.
     if ((await service.snapshot(sessionId)).tasks.some(task => task.submissionId === submissionId)) return service.submit(sessionId, submissionId, content);
     if (session.header.lineage?.origin === "delegation" || !this.#sessions.rewrite) throw new RewindError("REWIND_UNAVAILABLE", "这个会话不能编辑提问。");
@@ -266,6 +268,8 @@ export class AgentApplication implements AgentApplicationContract {
   async taskCommand(input: import("@actspace/shared/runtime-v2").TaskCommand): Promise<import("@actspace/shared/runtime-v2").TaskCommandResult> {
     const service = this.#runs.service;
     try {
+      // Stop and snapshot stay open on a read-only Session; every other command is a user write.
+      if (input.op !== "snapshot" && input.op !== "stop") await service.admit(input.sessionId);
       switch (input.op) {
         case "snapshot": break;
         case "configure": this.#runs.configure(input.sessionId, input.configuration); break;

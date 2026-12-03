@@ -1,4 +1,4 @@
-import { HarnessGenerations, recordFallback, currentHarnessCommit, publishHarnessCommit, type HarnessCandidate, type HarnessLease, type HarnessMountRequest, type StartupSelection } from "@actspace/boot";
+import { HarnessGenerations, recordFallback, currentHarnessCommit, forgetHarnessCommit, publishHarnessCommit, type HarnessCandidate, type HarnessLease, type HarnessMountRequest, type StartupSelection } from "@actspace/boot";
 import type { Patch } from "@actspace/bundle";
 import { homePath } from "@actspace/shared";
 import { serviceKey, type PluginArtifact } from "@actspace/cordis-adapter";
@@ -67,11 +67,11 @@ export class HarnessControl {
     let patch: Patch | undefined = selection?.harnessPatch;
     const loaded = new Map<string, PluginArtifact>();
     const fallback = async (scope: "bundle" | "harness", error: unknown, bundle?: string) => {
-      // Fallbacks go to the Host-wide approved state, which only follows `main` until per-Agent state exists (plan D2).
-      if (!selection || launch.readOnly || harnessId !== BASE) return;
+      // Each Harness records into its own approved state: `main` into the Host-wide file, an Agent into its own.
+      if (!selection || launch.readOnly) return;
       try {
         await recordFallback(this.options.dataRoot, { at: new Date(this.options.now?.() ?? Date.now()).toISOString(), scope, ...(bundle ? { bundle } : {}), commit: selection.commit,
-          failure: { message: errorMessage(error), ...(error instanceof Error && error.stack ? { stack: error.stack } : {}), ...(bundle ? { pluginId: `custom.${bundle}` } : {}) } });
+          failure: { message: errorMessage(error), ...(error instanceof Error && error.stack ? { stack: error.stack } : {}), ...(bundle ? { pluginId: `custom.${bundle}` } : {}) } }, { harnessId });
       } catch (cause) { this.#diagnostic(cause); }
     };
     const skip = async (bundle: string, error: unknown) => {
@@ -123,8 +123,8 @@ export class HarnessControl {
       }
     }
     step("记录版本");
-    // The published commit is the Host-wide approved one; only `main` follows it.
-    if (harnessId === BASE) publishHarnessCommit(this.options.dataRoot, selection?.commit ?? "builtin");
+    // The published commit is per Harness: `main` follows the Host-wide approved one, an Agent its own.
+    publishHarnessCommit(this.options.dataRoot, selection?.commit ?? "builtin", harnessId);
     this.#startups.set(harnessId, { level: launch.level, ...(selection ? { commit: selection.commit } : {}), skipped, ...(builtinOnly ? { builtinOnly } : {}) });
     const latest = this.#store.latest(harnessId);
     // Loaded again after an unload with the same content: back under the same revision.
@@ -174,7 +174,7 @@ export class HarnessControl {
         try { await this.#manager.replaceInPlace(harnessId, record.revision, previousRequest!); } catch (cleanup) { this.#diagnostic(cleanup); }
         return { ok: false, failure: applyFailure("apply", error, artifacts, selection.harnessPatch) };
       }
-      if (harnessId === BASE) publishHarnessCommit(this.options.dataRoot, selection.commit);
+      publishHarnessCommit(this.options.dataRoot, selection.commit, harnessId);
       this.#blocked.delete(harnessId);
       // perf-allow: once per applied plugin edit (user-approved), the same copies commit() hands out.
       try { this.options.onSelection?.(structuredClone(record)); } catch (error) { this.#diagnostic(error); }
@@ -274,7 +274,7 @@ export class HarnessControl {
   async #unload(harnessId: string): Promise<boolean> {
     this.#cancelUnload(harnessId);
     const retired = await this.#manager.retire(harnessId);
-    if (retired) this.#startups.delete(harnessId);
+    if (retired) { this.#startups.delete(harnessId); forgetHarnessCommit(this.options.dataRoot, harnessId); }
     return retired;
   }
   /** Checks that run before any use of an id: a store that cannot be used blocks all; `main` stays blocked if it failed to start. */
@@ -289,8 +289,19 @@ export class HarnessControl {
     if (harnessId === BASE || this.#manager.running(harnessId)) return;
     let step = "读取启动选择";
     try {
-      const launch = (await this.options.selectionFor?.(harnessId)) ?? { level: "builtin" as const };
-      await this.#launch(harnessId, launch, name => { step = name; });
+      let launch = (await this.options.selectionFor?.(harnessId)) ?? { level: "builtin" as const };
+      for (;;) {
+        try { await this.#launch(harnessId, launch, name => { step = name; }); break; }
+        catch (error) {
+          // A version that does not load (the `pending` one; lower levels skip their failing bundles inside `#launch`) falls to the next
+          // level of this Agent's own state. The hook records the failure there; without it, or at the bottom, the id is blocked.
+          const lower = launch.level === "builtin" ? undefined : await this.options.onLaunchFailed?.(harnessId, launch, error);
+          if (lower === undefined) throw error;
+          step = "读取启动选择";
+          launch = lower;
+        }
+      }
+      await this.options.onLaunched?.(harnessId, launch);
     } catch (error) {
       const failure = new HarnessControlError("PREPARE_FAILED", `Harness ${harnessId} 装载失败（${step}）：${errorMessage(error)}`, { cause: error, harnessId, step });
       this.#blocked.set(harnessId, failure);
@@ -325,8 +336,7 @@ export class HarnessControl {
       signal?.throwIfAborted();
       const lease = this.#manager.acquire(harnessId, generationId);
       this.#cancelUnload(harnessId);
-      // The approved commit is the Host-wide one and describes `main` only.
-      const commit = harnessId === BASE ? currentHarnessCommit(this.options.dataRoot) : undefined;
+      const commit = currentHarnessCommit(this.options.dataRoot, harnessId);
       return { ...lease, ...(commit ? { commit } : {}) };
     }, harnessId);
     if (!signal) return pending;

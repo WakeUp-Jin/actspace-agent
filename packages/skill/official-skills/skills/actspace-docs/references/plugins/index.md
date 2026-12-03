@@ -37,7 +37,6 @@
 | [`context-background-tasks`](context-background-tasks.md) | 后台任务状态 | 把正在运行的后台命令和子智能体告诉 Agent | `context.source.background-tasks` | 空闲后生效 |
 | [`context-disclosure`](context-disclosure.md) | 上下文披露 | 按需把工作区路径和文件摘要告诉 Agent | `context.disclosure` | 空闲后生效 |
 | [`compaction-runtime`](compaction-runtime.md) | 上下文压缩 | 上下文快满时压缩较早的历史 | `compaction.runtime`、`compaction.surface` | 空闲后生效 |
-| [`space-tools`](space-tools.md) | Space 工具 | Space 里 Agent 用的消息、看板和订阅工具 | `tools.space` | 空闲后生效 |
 | [`agent-factory`](agent-factory.md) | Agent 循环 | 每一轮调用模型和工具的主循环 | `actspace.agent.factory`、`agent.run-factory`、`actspace.host-readable-files` | 空闲后生效 |
 
 ## 工具
@@ -62,6 +61,7 @@
 | [`subagent-claude-code`](subagent-claude-code.md) | Claude Code | 用本机 Claude Code 跑子任务，用它自己的权限，不经审批和沙箱；工具：`agent_claude_code` | `tools.subagent-claude-code` | 下一步生效 |
 | [`stats-query`](stats-query.md) | Harness 指标查询 | 让 Agent 查询与统计页一致的 Harness 指标；工具：`harness_stats` |  | 下一步生效 |
 | [`plugin-manager`](plugin-manager.md) | 插件编写 | 让 Agent 查看、新增、修改和删除插件；工具：`harness_inspect`、`plugin_edit_start`、`plugin_edit_submit`、`plugin_edit_discard` | `tools.plugin-manager` | 空闲后生效 |
+| [`space-tools`](space-tools.md) | Space 工具 | Space 里 Agent 用的消息、看板和订阅工具；工具：`message_agents`、`add_member`、`suggest_keep` | `tools.space`、`context.source.space` | 空闲后生效 |
 
 ## Host
 

@@ -3,3 +3,4 @@ export { apply, inject, ROSTER_CHANGED_EVENT, ROSTER_HOST_VIEW, ROSTER_SESSIONS_
 export { ROSTER_SERVICE } from "./service-keys.js";
 export { AgentRoster, assertCanOwnSession, listLocalAgents, type RosterOptions } from "./service.js";
 export { TEXTS } from "./texts.js";
+export { writeAgentRecord } from "./record-file.js";

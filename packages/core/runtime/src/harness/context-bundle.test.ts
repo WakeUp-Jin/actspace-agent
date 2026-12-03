@@ -42,7 +42,7 @@ it("applies and restarts a pure context bundle with the official default-Harness
   }
   async function launch() {
     resetRuntimeProcessGuardForTest();
-    const launched = await launchWithFallback({ dataRoot, customDisabled: false, boot });
+    const launched = await launchWithFallback({ migrateLegacy: false, dataRoot, customDisabled: false, boot });
     profile = launched.value;
     const runtime = getService(profile.context, AGENT_RUNTIME_SERVICE)!;
     const texts = profile.context.get!("context.texts") as ContextTextsService;

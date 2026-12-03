@@ -207,4 +207,23 @@ A1 落成代码，其余包照用。不够用时报告主会话，不在自己�
     - `JsonlSessionStorage.listSessionIds()` 不再顺手建目录。
     - 投影注册表加 `seal:false` 的只读用法。
   - 规模测试 `*.scale.test.ts` 专指会话日志在 1k 和 10k 事件上读取量相同的测试。订阅模块的事件量测试改名为 `events.volume.test.ts`，不登记。
+- 2026-12-04 批 3：
+  - E（Space）：
+    - 外部事件正文由订阅模块用 `formatExternalEvent` 排好放进 `text`，Space 原样放进信箱，避免 subscription → space → subscription 成环。
+    - 删除 Space：删 Space 目录和记录、删局部 Agent；协调、局部、全局成员会话都归档并停住，会话文件保留。真正删除会话文件，等通用的「删除会话」功能一起做。
+    - 角色提示和 Space 补充用同一个按 scope 的上下文来源，经 `context.assembly` 输出；Space 工具登记在 harness 注册表，每次请求按 Space 和角色过滤，普通会话看不到。
+    - `SpaceSessionContext` 不含成员状态，状态经 `Space.get/observe` 取。
+    - `AgentModelRef.connectionId` V1 不接：`ModelKey` 已能定位模型，`TaskConfiguration` 不改。
+    - `SpaceManager.start()` 在 Host 的 `agent.runtime` 挂载后由启动层调一次；晚装载时插件自己调。
+  - D2（按 Agent 自进化）：
+    - 复制整包用 `copy: ["bundle:<包名>"]`，不加新工具。`copyBuiltin` 加 `profile` 参数（修了 Agent 复制内置插件会启用到底座根 `harness.yml` 的问题）。
+    - 迁移时用户的 `hostPatch` 跟着选择记录搬进「我的 Agent」，在 Agent 那里不起作用；底座回到官方。迁移由 `launchWithFallback` 默认触发。
+    - 工程师的目标 Agent 编进运行 id：`<runId>@<agentId>`（会话文件头只认 `runId`）。
+    - 名册里删掉的 Agent 留下的目录，由合并时一并提交，不拦合并。
+    - 普通会话长出 Agent 时，交接直接给打开的日志追加 `session/agent-set`。
+  - 接线（主会话派 Opus）：Space 启动、Covers、Space 会话只读准入、同一 git 仓库第二个 Worker 开工作树、Agent 自写插件登记新投影（D2 原来做成「不支持」，按「所有插件都能改」改成封存后可追加新 id）、工程师按 Agent 的统计。结果：
+    - 只读准入是 `space.service` 上的一个视图（agent-service 的 `admission.ts` 定义），按 Space 当前记录判断；拦 `submit`、`resume`、`wakeSession`、`submitTask`、`rewindAndSubmit`、`taskCommand`（快照、停止放行）；`wakePendingSessions` 遇到只读会话跳过。没有提供方的 Host 放行。
+    - 工作树：Host 可选端口 `worktrees`，桌面实现。Space 有显式 git `workDir` 时，第一个 Worker 和协调会话用原目录，之后的 Worker 各开工作树；说明写进模型上下文一行，不走信箱（会多叫醒一次）。删除 Space、移除成员时不删工作树。没有端口的 Host 用原目录并记日志。
+    - 投影封存后允许追加新 id，新 id 只对之后打开的会话生效；已有 id 按形状（键和 `stateVersions`）判断，形状不同拒绝并写清原因，形状相同沿用先装上的实现。**后续**：一个 Agent 改已有投影的逻辑（形状不变）目前不生效，要按 harness 分投影注册表才能支持，写进 V1-02 9.1 待办。
+    - 统计查询加 `agentId`（`main` 是底座：没有归属、也不是协调会话），工程师按目标 Agent 查；底座的概览从此只看底座。按小时的运行时表没有会话维度，不受筛选影响。
 - 2026-12-04：调查后补进设计的两项（写进 V1-02）：文本登记表按 Agent 分开（r3）；Host 侧条目按「搬进 harness / 全局资源加适配层 / 全局契约按 Agent 路由」三种做法解耦，`hostPatch` 只留给追加事件编解码（r4 第 F 节）。

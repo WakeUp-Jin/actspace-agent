@@ -7,7 +7,7 @@ export const SHARED_MODULES = [
   { specifier: "@actspace/agent-loop", from: "@actspace/runtime" },
   { specifier: "@actspace/agent-service", from: "@actspace/agent-host" },
   { specifier: "@actspace/agent/manifest", from: "@actspace/runtime" },
-  { specifier: "@actspace/append-store", from: "@actspace/subscription" },
+  { specifier: "@actspace/append-store", from: "@actspace/space" },
   { specifier: "@actspace/approval/manifest", from: "@actspace/runtime" },
   { specifier: "@actspace/auto-review", from: "@actspace/runtime" },
   { specifier: "@actspace/auto-review/manifest", from: "@actspace/runtime" },

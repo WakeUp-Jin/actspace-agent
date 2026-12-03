@@ -150,7 +150,8 @@ it("reports each mount to the statistics observer under its own id and revision"
   await control.ensure("agt_a"); await control.ensure("agt_b");
   expect(events.sort()).toEqual(["agt_a@1", "agt_b@1", "main@1"]);
   expect(await control.unload("agt_a")).toBe(true); await control.ensure("agt_a");
-  expect(events.filter(item => item.startsWith("agt_a"))).toEqual(["agt_a@1", "agt_a@1"]);
+  // Unloaded and loaded again under the same revision: its manifest rows are written once (plan D2 item 12b).
+  expect(events.filter(item => item.startsWith("agt_a"))).toEqual(["agt_a@1"]);
   expect(events.filter(item => item.startsWith("agt_b"))).toEqual(["agt_b@1"]);
 });
 
@@ -163,4 +164,43 @@ it("asks the built-in Harness for the id being launched or edited, and for the b
   expect((await control.applyInPlace(h.selection([a]), { edit: "e1" }, "agt_a")).ok).toBe(true);
   expect((await control.applyInPlace(h.selection([]), { edit: "e2" })).ok).toBe(true);
   expect(asked).toEqual(["agt_a", "main"]);
+});
+
+it("an Agent whose pending version does not load falls to its last good one; the hooks see each step and other Agents are untouched", async () => {
+  const h = await harness(); const good = await h.bundle("good"); const broken = await h.bundle("broken", true); const other = await h.bundle("other");
+  const events: string[] = [];
+  const control = await h.start(undefined, {
+    selectionFor: (id): HarnessLaunch => id === "agt_x" ? { level: "pending", selection: h.selection([broken]) } : { level: "approved", selection: h.selection([other]) },
+    onLaunchFailed: (id, launch, error) => {
+      events.push(`failed ${id} ${launch.level}: ${error instanceof Error ? error.message.slice(0, 20) : ""}`);
+      return launch.level === "pending" ? { level: "last-good", selection: h.selection([good]) } : undefined;
+    },
+    onLaunched: (id, launch) => { events.push(`launched ${id} ${launch.level}`); },
+  });
+  expect(await h.services(control, ["svc.good"], "agt_x")).toEqual({ "svc.good": "custom.good" });
+  expect(events).toEqual([expect.stringMatching(/^failed agt_x pending/), "launched agt_x last-good"]);
+  expect(control.inspect("agt_x").blocked).toBe("");
+  // Another Agent loads at its own level; the base is as before.
+  expect(await h.services(control, ["svc.other"], "agt_y")).toEqual({ "svc.other": "custom.other" });
+  expect(events).toContain("launched agt_y approved");
+  expect(await h.services(control, ["reader"], "main")).toEqual({ reader: "base" });
+  expect(events.filter(event => event.startsWith("failed"))).toHaveLength(1);
+});
+
+it("a pending version that fails with no lower level to offer blocks that Agent only; a failing bundle at a lower level is skipped without asking the hook", async () => {
+  const h = await harness(); const broken = await h.bundle("broken", true);
+  const asked: string[] = []; const launched: string[] = [];
+  const control = await h.start(undefined, {
+    selectionFor: (id): HarnessLaunch => ({ level: id === "agt_p" ? "pending" : "approved", selection: h.selection([broken]) }),
+    onLaunchFailed: (id, launch) => { asked.push(`${id} ${launch.level}`); return undefined; },
+    onLaunched: id => { launched.push(id); },
+  });
+  await expect(control.acquire("agt_p")).rejects.toMatchObject({ code: "PREPARE_FAILED", harnessId: "agt_p", step: "挂载" });
+  expect(control.inspect("agt_p").blocked).toContain("agt_p");
+  expect(asked).toEqual(["agt_p pending"]);
+  // At the approved level the failing bundle is dropped and the Agent runs with what is left (here: the built-in Harness).
+  expect(await h.services(control, ["reader"], "agt_q")).toEqual({ reader: "base" });
+  expect(asked).toEqual(["agt_p pending"]);
+  expect(launched).toEqual(["agt_q"]);
+  expect(control.inspect("agt_q").blocked).toBe("");
 });

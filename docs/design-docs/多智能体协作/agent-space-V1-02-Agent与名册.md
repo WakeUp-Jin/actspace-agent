@@ -231,6 +231,39 @@ A20 留了一个问题：靠记忆，还是靠查历史。**建议靠查历史�
 | `packages/util/shared/src/home-layout.ts`、[目录布局文档](../core-directory-layout.md) | 新增 `agents/` |
 | 升级迁移 | 第 8.1 节的搬迁，只跑一次，搬之前备份 |
 
+### 9.1 自进化按 Agent：实现时定下的做法（批 3）
+
+**仓库与目录。** 一个 git 仓库、一条 `main`。每个 Agent 在 `agents/<agentId>/` 下有自己的 `harness.yml` 和 `context/`；`bundles/` 是共用的池子。读这个 Agent 的视图时，`agents/<id>/harness.yml` 当作 `harness.yml`，`agents/<id>/context/**` 当作最后一个虚拟包 `agent-context`，别的 Agent 的内容看不到。底座和协调 Agent 用 `main`，沿用根目录的 `harness.yml`。
+
+**修改记录。** 每个修改记录带 `agentId`（长新 Agent 的那种还带一个预留 id）。修改的内部名字加 Agent 前缀（`a<id 前 10 位>-<名字>`），所以两个 Agent 可以各有一个叫 `tune` 的修改；界面上仍显示原名。提交信息里多一行 `Agent: <id>`，历史可以按 Agent 过滤。状态变化的事件里带的是加了前缀的名字。
+
+**修改落到谁身上。** 按会话的 `ownerAgentId`：普通会话走「长新 Agent」；协调 Agent 的会话返回「协调 Agent 第一版不自进化」；其余按所属 Agent。编辑锁仍然全局一把。
+
+**已批准状态按 Agent 分开。** 底座沿用 `approved.json`；Agent 的放在 `harness/state/agents/<id>/approved.json`。装载时 `selectionFor` 按「待生效、已批准、上一个能用的、官方」依次试。一个 Agent 的配置坏了只拦它自己，不影响底座和其他 Agent。
+
+**共用包规则。** 一个 Agent 改的包如果还有别的 Agent 也启用着，提交检查就报错，写明「先复制一份」；合并时在锁里再查一次，防止检查之后别的 Agent 也用上了它。复制走 `copy: ["bundle:<包名>"]`，复制后这个 Agent 的配置自动改成启用副本。从官方内置复制时，启用的是这个 Agent 自己的配置，不是底座的。
+
+**长新 Agent。** 普通会话里的修改在预留 id 下做；批准时通过名册创建一个本地 Worker Agent，再往当前会话的日志追加 `session/agent-set`，从下一轮起这个会话归新 Agent。创建之后合并失败的，把刚创建的 Agent 撤掉。目标 Agent 当前没装载时，直接写它的已批准状态。Harness 工程师在普通会话里提的改进批准后得到一个新的全局 Agent，不改当前会话的归属。
+
+**Harness 工程师。** 状态按 Agent 存；输入来源按 `ownerAgentId` 过滤；定时运行时没有新记录的 Agent 跳过，底座这一组始终运行，协调 Agent 的会话不进底座这一组。第一版回放不含 Space 里的会话。会话文件头只认 `runId`，所以把目标 Agent 编进去：`<runId>@<agentId>`，由共享包的 `engineerRunId` / `parseEngineerRunId` 读写。指标概览按 Agent 筛（见下面「按 Agent 的统计」）。
+
+**升级迁移（8.1）。** `harness/agent-migration.json` 记状态（开始、完成、没有可搬的）。每一步可以重跑；Agent id 在动手前先写进标记。失败的下次启动重试，不留半截状态。底座的选择记录和 `hostPatch` 一起带进「我的 Agent」（`hostPatch` 在 Agent 那里不起作用）；底座回到官方。底座上待审的修改按失败结束；还在做的修改分支不动。
+
+**设置页。** 「自写插件包」开关作用于「我的 Agent」；「停用所有自定义插件」仍然全局。
+
+**投影贡献者（第 9 节批 2 那一行的取舍）。** 会话投影按 id 登记。第一个活会话打开时，当时已有的 id 集合封住：已有的 id 不能换实现，也不能删。封住之后，Agent 的 harness 可以：
+
+- 加入已有的 id：登记的形状（投影的键和 `stateVersions`）必须和已有的一致，否则装载时被拒，错误里写明哪个 id、差在哪；形状一致就按引用计数加入，沿用最先登记的那份实现。
+- 登记新的 id（追加）：这是 Agent 自写插件带来新会话投影的路径。新 id 只对**之后**打开或之后读到的会话生效，已经打开的会话不回头补；读模型的缓存靠 `stateVersions` 判失效，新 id 的缓存从空开始。最后一个持有它的 harness 离开时，这个 id 一起撤掉。
+
+所以 Agent 自写的插件可以登记新的会话投影，提交检查不再提前拦。同一 id 不同实现的情况（形状对不上）装载时被拒，只影响这个 Agent，底座和别的 Agent 不受影响。测试证明一个 Agent 的 harness 装了新投影插件，它自己的会话用得上，底座和别的 Agent 的会话不受影响。
+
+待办：一个 Agent 改了已有投影的逻辑、但形状没变时，现在沿用先装上的实现，这个 Agent 的修改不生效。要支持，得把投影注册表按 harness 分开（每套 harness 一份实现，读模型按会话归属取）。V1 先这样，后续做。
+
+**按 Agent 的统计。** 统计读模型的 `HarnessStatsFilter` 有可选的 `agentId`：按会话**当前**的归属算（归属是可变的 `session/agent-set`，改了数字跟着变）；`main` 表示底座，即没有归属、也不是 Space 协调会话的会话；缺省不筛。统计页、`harness_stats` 工具和工程师的指标概览共用这一个筛选。工程师给某个 Agent 提议时，概览只算它名下的会话，对底座只算底座的。
+
+**没做到的。** CLI 和桌面入口单独接迁移（现在由 `launchWithFallback` 默认触发）。
+
 ## 10. 核实结果
 
 读代码确认过的：

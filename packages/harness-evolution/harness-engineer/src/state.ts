@@ -27,6 +27,11 @@ export type EvolutionState = {
   readonly nextRunAt?: string;
   /** 到点时应用没开，等着在 Harness 空闲时补跑一次。 */
   readonly missedSchedule?: boolean;
+  /**
+   * 每个目标上一次处理的开始时间（V1-02 §8.3：只处理上次之后有新记录的 Agent）。键是 Agent id，`main` 是底座（普通会话）。
+   * 没有这一项的旧状态，底座用 `lastRun.startedAt`。
+   */
+  readonly agents?: Readonly<Record<string, { readonly lastRunAt: string }>>;
 };
 
 export const EMPTY_EVOLUTION_STATE: EvolutionState = Object.freeze({ schemaVersion: 1 });
@@ -45,12 +50,20 @@ export async function readEvolutionState(dataRoot: string): Promise<EvolutionSta
 export function normalizeEvolutionState(raw: unknown): EvolutionState {
   if (!isRecord(raw)) return EMPTY_EVOLUTION_STATE;
   const lastRun = normalizeRun(raw.lastRun);
+  const agents = normalizeAgents(raw.agents);
   return {
     schemaVersion: 1,
     ...(lastRun ? { lastRun } : {}),
     ...(isIso(raw.nextRunAt) ? { nextRunAt: raw.nextRunAt } : {}),
     ...(raw.missedSchedule === true ? { missedSchedule: true } : {}),
+    ...(agents ? { agents } : {}),
   };
+}
+
+function normalizeAgents(raw: unknown): Record<string, { lastRunAt: string }> | undefined {
+  if (!isRecord(raw)) return undefined;
+  const entries = Object.entries(raw).flatMap(([id, value]) => isRecord(value) && isIso(value.lastRunAt) ? [[id, { lastRunAt: value.lastRunAt }] as const] : []);
+  return entries.length === 0 ? undefined : Object.fromEntries(entries);
 }
 
 function normalizeRun(raw: unknown): EvolutionRunRecord | undefined {

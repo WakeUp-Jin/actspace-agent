@@ -34,7 +34,9 @@
   "dependencies": {
     "@actspace/cordis-adapter": "workspace:*",
     "@actspace/shared": "workspace:*",
-    "@actspace/tool-runtime": "workspace:*"
+    "@actspace/tool-runtime": "workspace:*",
+    "@actspace/context-engine": "workspace:*",
+    "@actspace/context-assembly": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "catalog:",

@@ -1,11 +1,13 @@
 import { existsSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readApprovedState, writeApprovedState, publishHarnessCommit, type ApprovedState, type StartupSelection } from "@actspace/boot";
 import type { Patch } from "@actspace/bundle";
 import type { PluginArtifact, SharedArtifactModule } from "@actspace/cordis-adapter";
 import type { ApplyResult, SelectionRecord, StartupReport } from "@actspace/harness-control";
 import {
+  agentProfileFile, agentSource, AGENT_CONTEXT_BUNDLE, AGENT_CONTEXT_FILES, BASE_AGENT_ID, editBelongsTo, editKey, INITIAL_PROFILE, isBaseAgent, reserveAgentId, sharedPackageFailures,
   buildReview, checkContextFiles, contextReviewChanges, contextBundleNamesInRepo, gitSource, changedEntries, changedHostEntries, changedPathsBetween, checkComposition, classifyEffective, commitWorktree, discardEdit, EditInputError, editTrigger, ensureRepo, evolutionHistory, harnessPaths,
   headOf, history, isContextBundleListChange, listEdits, MAIN_BRANCH, mergeEdit, readEdit, readRepoAt, readReview, resolveComposition, runGit, setProfileBundle, settleArtifactChanges, startEdit, syncWithMain, touchedParts, writeEdit, writeReview,
   type BuiltinEntries, type BuiltinSources, type CheckCompositionInput, type CommitKind, type DiscardMeta, type DiscardResult, type EditFailure, type EditRecord, type EditStatus, type EditTrigger, type EffectiveTiming,
@@ -20,20 +22,47 @@ import { truncatePluginEditReview, type PluginEditEvidence, type PluginEditRevie
 import { buildBundle, checkImports, checkTypes, hostDigest, readBundleSources } from "./build.js";
 import { editStatusText, editView, pluginsView, type InspectInput, type InspectResult, type InspectRuntimeView, type PluginEditsInspection } from "./inspect.js";
 import { environmentProblem, EVALUATION_WORSE_NOTE, evaluationVerification, notEvaluated, renderWorseNotice, toEvolutionDetail, UNSUPPORTED_MESSAGE, worseNote } from "./passive.js";
-import { finishPendingEdit, HOST_EDIT_SESSION, queueRestartNotice } from "./restart.js";
+import { readAgentMigrationMarker } from "./migrate.js";
+import { finishPendingEdit, HOST_EDIT_SESSION, queueRestartNotice, type FinishPendingResult, type PendingOutcome } from "./restart.js";
 
 type Composition = CheckCompositionInput["base"]["composition"];
 
 /** The running Harness, as `HarnessControl` gives it. */
 export type PluginEditsHarness = {
-  /** The composition `main` runs now (`HarnessControl.inspect().current.description.composition`). */
-  running(): Composition | undefined;
-  applyInPlace(selection: StartupSelection, context: { edit: string }): Promise<ApplyResult>;
-  users(): number;
-  onIdle(work: (apply: PluginEditsHarness["applyInPlace"]) => Promise<void>, deferred?: () => void): () => void;
-  /** What happened to the custom bundles when `main` mounted this start (`HarnessControl.startupReport()`). */
-  startup?(): StartupReport | undefined;
+  /** The composition a Harness runs now (`HarnessControl.inspect(id).current.description.composition`); `undefined` for an Agent whose Harness is not loaded. `harnessId` is `main` (the default) or an Agent id. */
+  running(harnessId?: string): Composition | undefined;
+  applyInPlace(selection: StartupSelection, context: { edit: string }, harnessId?: string): Promise<ApplyResult>;
+  users(harnessId?: string): number;
+  onIdle(work: (apply: (selection: StartupSelection, context: { edit: string }) => Promise<ApplyResult>) => Promise<void>, deferred?: () => void, harnessId?: string): () => void;
+  /** What happened to the custom bundles when a Harness mounted this start (`HarnessControl.startupReport(id)`). */
+  startup?(harnessId?: string): StartupReport | undefined;
 };
+
+/** Where one Session's plugin edits go. */
+export type EditTarget = { kind: "base" } | { kind: "agent"; agentId: string } | { kind: "coordinator" };
+
+/**
+ * The roster and Session side of per-Agent evolution (design V1-02 §6, §8). Without it every edit is the base's.
+ * A Session of an Agent edits that Agent; a base Session's edit grows a new Agent (created when the edit is approved);
+ * a coordinator Session does not evolve in the first version.
+ */
+export type PluginEditsAgents = {
+  targetOf(sessionId: string): EditTarget | Promise<EditTarget>;
+  exists(agentId: string): Promise<boolean>;
+  /** The Agent's name for the approval card; `undefined` when it has none (an Agent that does not exist yet). */
+  nameOf?(agentId: string): Promise<string | undefined>;
+  /**
+   * Approval of a growth edit: creates the Agent with the reserved id (`scope: "session"`: a local one that belongs to `sessionId`; `"global"`: it
+   * goes to the roster) and, for a local one, hands the Session to it (`session/agent-set`). `remove` undoes the creation when the merge fails.
+   */
+  create(input: { agentId: string; name: string; description: string; sessionId: string; scope: "session" | "global" }): Promise<void>;
+  /** Hands the Session to the Agent (after the merge). */
+  adopt?(sessionId: string, agentId: string): Promise<void>;
+  remove?(agentId: string): Promise<void>;
+};
+
+/** Which Agent a call is for. `sessionId` resolves it through `PluginEditsAgents.targetOf`; `agentId` says it outright (the Host's own edits). */
+export type EditScope = { agentId?: string; sessionId?: string };
 
 /** The user's answer to a plugin edit: approved, denied (with what they wrote), or the turn was stopped while asking. */
 export type PluginEditDecision = { approved: true } | { approved: false; reason?: string; stopped?: true };
@@ -52,7 +81,7 @@ export type PluginEditsOptions = {
   /** `plugin-sources/` and the built-in manifests, for copying and for the review baseline. */
   builtin: BuiltinSources;
   /** The built-in Harness composition and its artifacts. */
-  base: () => Promise<CheckCompositionInput["base"]>;
+  base: (agentId?: string) => Promise<CheckCompositionInput["base"]>;
   /** Built-in entry ids by side (catalog `loaders`). */
   builtinEntries: BuiltinEntries;
   /** Host services, events, shared modules and codecs the composition is checked against. */
@@ -62,7 +91,10 @@ export type PluginEditsOptions = {
   harness: PluginEditsHarness;
   approve: PluginEditApproval;
   deliverNotices?: () => Promise<void>;
+  /** The Host's context text table, which an Agent's text files are checked against too (an Agent's Harness registers the same built-in entries). */
   contextTexts?: () => import("@actspace/shared").ContextTextsService;
+  /** Per-Agent evolution: where a Session's edits go and the roster side of growing a new Agent. */
+  agents?: PluginEditsAgents;
   /** Worktrees are registered here for their editing session (writes and deletes pass without asking). */
   writableRoots?: Pick<HostWritableRoots, "add" | "remove">;
   /** The repository, the built-in sources and the types are registered here as read-only. */
@@ -82,7 +114,7 @@ export type PluginEditsEvaluation = {
   /** `undefined` when the service is not mounted (then the edit is "not-evaluated"). May wait for it: at startup the Host mounts the evaluation plugin after the Runtime resumed the edits that were still evaluating. */
   service(): HarnessEvaluationService | undefined | Promise<HarnessEvaluationService | undefined>;
   /** Writes the selection files (`--harness` input) of the running Harness and of `candidate` under the edit's evaluation folder. */
-  versions(input: { editName: string; candidate: StartupSelection }): Promise<{ current: HarnessEvaluationVersion; candidate: HarnessEvaluationVersion }>;
+  versions(input: { editName: string; candidate: StartupSelection; /** The Agent whose Harness is the baseline (absent: the base). */ agentId?: string }): Promise<{ current: HarnessEvaluationVersion; candidate: HarnessEvaluationVersion }>;
 };
 
 /** What a passive edit adds to `plugin_edit_submit`: why, and what it rests on (required for a passive edit). */
@@ -90,9 +122,11 @@ export type PassiveSubmitExtra = { reason?: string; evidence?: readonly PluginEd
 
 
 /** A status change of an edit, for `subscribe` (the `harness.evolution` page follows the passive ones). */
-export type PluginEditChange = { name: string; status: EditStatus | "removed"; passive: boolean };
+export type PluginEditChange = { name: string; status: EditStatus | "removed"; passive: boolean; agentId?: string };
 
 type Steps = { extra?: PassiveSubmitExtra; approval: { context: unknown } | null; merge?: { kind: CommitKind; bundle: string } };
+/** The Agent an edit changes; `undefined` is the base. */
+const agentOf = (record: Pick<EditRecord, "agentId">): string | undefined => (isBaseAgent(record.agentId) ? undefined : record.agentId);
 type Checked = { context?: Awaited<ReturnType<typeof checkContextFiles>>; repo: RepoContent; resolved: ResolvedPatches; composition: Composition };
 type PrepareMode = "active" | "submit" | "approve";
 type Prepared = {
@@ -128,8 +162,8 @@ type Tail = {
 export class PluginEdits {
   #gate: Promise<unknown> = Promise.resolve();
   #closed = false;
-  #cancelIdle?: () => void;
-  #pendingCompletion?: Promise<SubmitResult>;
+  readonly #cancelIdle = new Map<string, () => void>();
+  readonly #pendingCompletions = new Map<string, Promise<SubmitResult>>();
   readonly #worktrees = new Map<string, string>();
   readonly #readable: string[] = [];
   readonly #evaluations = new Map<string, AbortController>();
@@ -166,7 +200,17 @@ export class PluginEdits {
    * (with `plugin`, one plugin's config, manifest and source); `runtime` paths, commits and how this start went;
    * `edits` the open edits; `history` recent commits and discarded edits.
    */
-  async inspect(input: InspectInput = {}): Promise<InspectResult> {
+  async inspect(input: InspectInput = {}, scope: EditScope = {}): Promise<InspectResult> {
+    const agent = (await this.#target(scope)).agentId;
+    return this.#inspect(input, agent, scope.sessionId);
+  }
+
+  /** The edits `harness_inspect` lists: the Agent's own; in a base Session also the growth edit of that Session (its Agent does not exist yet). */
+  async #visibleEdits(agent: string | undefined, sessionId: string | undefined): Promise<EditRecord[]> {
+    return (await listEdits(this.options.dataRoot)).filter(record => editBelongsTo(record, agent) || (agent === undefined && sessionId !== undefined && record.growth === true && record.sessionId === sessionId));
+  }
+
+  async #inspect(input: InspectInput, agent: string | undefined, sessionId?: string): Promise<InspectResult> {
     if (input.plugin !== undefined && input.query !== "plugins") throw new EditInputError("plugin 只能和 query: \"plugins\" 一起用。");
     if (input.entry !== undefined && input.query !== "context") throw new EditInputError(`entry 只能和 query: "context" 一起用，现在 query 是 ${input.query ?? "没填"}。`);
     const { dataRoot } = this.options;
@@ -175,23 +219,23 @@ export class PluginEdits {
     const docs = this.options.inspection?.docsRoot ?? null;
     switch (input.query) {
       case undefined: {
-        const edits = await listEdits(this.options.dataRoot);
-        const repo = await this.#readApproved();
+        const edits = await this.#visibleEdits(agent, sessionId);
+        const repo = await this.#readApproved(agent);
         return {
           query: "overview", appVersion,
           bundles: { enabled: repo.value?.bundles.size ?? 0, disabled: repo.value?.disabledBundles.length ?? 0 },
-          edits: edits.map((record) => ({ name: record.name, purpose: record.purpose, status: editStatusText(record.status) })),
+          edits: edits.map((record) => ({ name: record.displayName ?? record.name, purpose: record.purpose, status: editStatusText(record.status) })),
           ...(this.options.contextTexts ? { context: { modified: this.options.contextTexts().list().filter(entry => entry.owner.kind === "bundle" || entry.appendedBy.length || entry.replacedBy).length, resident: this.options.contextTexts().snapshot().resident } } : {}),
           docs, next: "查询项：entries（运行中的完整条目表）、plugins（插件树，可带 plugin 看单个插件）、runtime（路径、提交、这次启动）、edits（进行中的修改）、history（最近的提交）、context（文本登记表：每个文本条目的默认文本、追加和覆盖，加常驻用量；可带 entry）。",
         };
       }
       case "plugins": {
-        const repo = await this.#readApproved();
+        const repo = await this.#readApproved(agent);
         const entryFile = input.plugin === undefined ? undefined : await builtinEntryFile(this.options.builtin.sourcesRoot, input.plugin);
         return pluginsView({
           repo: repo.value, commit: repo.commit, ...(repo.failures ? { failures: repo.failures } : {}),
           builtinEntries: this.options.builtinEntries, builtinManifests: this.options.builtin.builtinManifests,
-          running: this.options.harness.running()?.entries, state: await readApprovedState(this.options.dataRoot), startup: this.options.harness.startup?.(),
+          running: this.options.harness.running(agent)?.entries, state: await readApprovedState(this.options.dataRoot, agent), startup: this.options.harness.startup?.(agent),
           customDisabled: this.options.inspection?.customDisabled ?? false, timing: this.options.timing,
           sourcesRoot: this.options.builtin.sourcesRoot, repoRoot: paths.repo, builtinEntryFile: (id) => (id === input.plugin ? entryFile : undefined),
         }, input.plugin);
@@ -206,25 +250,26 @@ export class PluginEdits {
         for (const entry of entries) (groups[entry.id.split("/")[0]!] ??= []).push(entry);
         return { query: "context", resident: snapshot.resident, warnings: snapshot.warnings, groups, ...(detail ? { entry: detail } : {}) };
       }
-      case "entries": return { query: "entries", entries: this.options.harness.running()?.entries ?? [] };
-      case "runtime": return this.#runtimeView(appVersion, docs);
+      case "entries": return { query: "entries", entries: this.options.harness.running(agent)?.entries ?? [] };
+      case "runtime": return this.#runtimeView(appVersion, docs, agent);
       case "edits": {
-        const edits = await listEdits(this.options.dataRoot);
-        return { query: "edits", harnessUsers: this.options.harness.users() ?? 0, edits: await Promise.all(edits.map(async (record) => editView(record, await behindMain(paths.repo, record.branch)))) };
+        const edits = await this.#visibleEdits(agent, sessionId);
+        return { query: "edits", harnessUsers: this.options.harness.users(agent) ?? 0, edits: await Promise.all(edits.map(async (record) => editView(record, await behindMain(paths.repo, record.branch)))) };
       }
-      case "history": return { query: "history", ...(await history(dataRoot, "all")) };
+      case "history": return { query: "history", ...forAgent(await history(dataRoot, "all"), agent) };
       default: throw new EditInputError(`不认识的查询项 ${String(input.query)}。可以用 entries、plugins、runtime、edits、history、context，或者不带 query 看概览。`);
     }
   }
 
-  async #runtimeView(appVersion: string, docs: string | null): Promise<InspectRuntimeView> {
+  async #runtimeView(appVersion: string, docs: string | null, agent?: string): Promise<InspectRuntimeView> {
     const paths = harnessPaths(this.options.dataRoot);
-    const state = await readApprovedState(this.options.dataRoot);
+    const state = await readApprovedState(this.options.dataRoot, agent);
     const main = (await headOf(paths.repo)) ?? null;
     const approved = state.approved?.commit ?? null;
     const baseline = approved ?? (await rootCommit(paths.repo));
     let unapproved: InspectRuntimeView["unapproved"] = null;
-    if (main && baseline && main !== baseline) {
+    // An Agent's part of the repository is not a comparison of commit ids: main also moves for other Agents' edits.
+    if (agent === undefined && main && baseline && main !== baseline) {
       const commits = (await runGit(paths.repo, ["log", "--format=%h %s", `${baseline}..${MAIN_BRANCH}`])).stdout.split("\n").filter(Boolean);
       if (commits.length > 0) {
         unapproved = {
@@ -234,7 +279,7 @@ export class PluginEdits {
         };
       }
     }
-    const startup = this.options.harness.startup?.();
+    const startup = this.options.harness.startup?.(agent);
     return {
       query: "runtime", appVersion,
       paths: { home: paths.home, repo: paths.repo, worktrees: paths.worktrees, docs, sources: this.options.builtin.sourcesRoot, types: this.options.typesRoot },
@@ -246,23 +291,73 @@ export class PluginEdits {
     };
   }
 
-  /** The repository at the approved commit (what runs), or at `main` before anything was approved. */
-  async #readApproved(): Promise<{ value: RepoContent | null; commit: string | null; failures?: EditFailure[] }> {
+  /** The repository at the approved commit (what runs), or at `main` before anything was approved; an Agent's own part for an Agent. */
+  async #readApproved(agent?: string): Promise<{ value: RepoContent | null; commit: string | null; failures?: EditFailure[] }> {
     const { repo } = harnessPaths(this.options.dataRoot);
     if (!existsSync(join(repo, ".git"))) return { value: null, commit: null };
-    const state = await readApprovedState(this.options.dataRoot);
+    const state = await readApprovedState(this.options.dataRoot, agent);
     const approved = state.approved?.commit;
     const commit = approved && approved !== "builtin" ? approved : (await headOf(repo)) ?? null;
     if (commit === null) return { value: null, commit: null };
-    const read = await readRepoAt(this.options.dataRoot, commit);
+    const read = await readRepoAt(this.options.dataRoot, commit, agent);
     return read.ok ? { value: read.value, commit } : { value: null, commit, failures: read.failures };
+  }
+
+  /**
+   * Which Agent a call is for. An explicit `agentId` wins; else the Session's owner through `agents.targetOf`; without that port, the base.
+   * A coordinator Session does not evolve in the first version.
+   */
+  async #target(scope: EditScope): Promise<{ agentId?: string; kind: "base" | "agent" }> {
+    if (scope.agentId !== undefined) return isBaseAgent(scope.agentId) ? { kind: "base" } : { agentId: scope.agentId, kind: "agent" };
+    const agents = this.options.agents;
+    if (!agents || scope.sessionId === undefined || scope.sessionId === HOST_EDIT_SESSION) return { kind: "base" };
+    // A Harness engineer's Session works on the Agent its run is for, not on its own (base) owner.
+    const trigger = this.options.triggerOf?.(scope.sessionId);
+    if (trigger?.kind === "passive") return trigger.agentId !== undefined && !isBaseAgent(trigger.agentId) ? { agentId: trigger.agentId, kind: "agent" } : { kind: "base" };
+    const target = await agents.targetOf(scope.sessionId);
+    if (target.kind === "coordinator") throw new EditInputError(COORDINATOR_NO_EVOLUTION);
+    return target.kind === "agent" ? { agentId: target.agentId, kind: "agent" } : { kind: "base" };
+  }
+
+  /**
+   * Which Agent a new edit changes and under which id. A passive edit works on the Agent its run is for; an active one on its Session's
+   * Agent. In a base Session (or an ordinary-Session proposal) the edit grows a new Agent: an id is reserved, the Agent is created when the edit is approved.
+   * The same Session keeps one reservation; a passive proposal one per edit name.
+   */
+  async #startTarget(input: StartEditInput, trigger: EditTrigger | undefined): Promise<{ agentId?: string; growth?: true }> {
+    if (input.agentId !== undefined) return isBaseAgent(input.agentId) ? {} : { agentId: input.agentId };
+    if (!this.options.agents || input.sessionId === HOST_EDIT_SESSION) return {};
+    if (trigger?.kind === "passive") {
+      const agent = trigger.agentId;
+      if (agent !== undefined && !isBaseAgent(agent)) return { agentId: agent };
+    } else {
+      const target = await this.#target({ sessionId: input.sessionId });
+      if (target.agentId !== undefined) return { agentId: target.agentId };
+    }
+    // Growth: reuse this edit's (or this Session's) open reservation, so a resumed `plugin_edit_start` finds its worktree again.
+    const passive = trigger?.kind === "passive";
+    const open = (await listEdits(this.options.dataRoot)).find(record => record.growth === true && record.sessionId === input.sessionId && editTrigger(record).kind === (passive ? "passive" : "active") && (!passive || (record.displayName ?? record.name) === input.name));
+    return { agentId: open?.agentId ?? reserveAgentId(), growth: true };
+  }
+
+  /** The record of `name` for this scope: the Agent's namespaced key, or the plain name; in a base Session also a growth edit of that Session. */
+  async #locate(name: string, scope: EditScope): Promise<EditRecord> {
+    const target = await this.#target(scope);
+    const direct = await readEdit(this.options.dataRoot, editKey(target.agentId, name));
+    if (direct) return direct;
+    if (target.agentId === undefined && scope.sessionId !== undefined) {
+      const grown = (await listEdits(this.options.dataRoot)).find(record => record.growth === true && record.sessionId === scope.sessionId && (record.displayName ?? record.name) === name);
+      if (grown) return grown;
+    }
+    return this.#record(name);
   }
 
   /** `plugin_edit_start`: branch and worktree from the current `main`; the worktree becomes writable for this session. */
   start(input: StartEditInput): Promise<StartEditResult> {
     return this.#exclusive(async () => {
       const trigger = input.trigger ?? this.options.triggerOf?.(input.sessionId);
-      const result = await startEdit(this.options.dataRoot, { ...input, ...(trigger ? { trigger } : {}) }, this.options.builtin);
+      const target = await this.#startTarget(input, trigger);
+      const result = await startEdit(this.options.dataRoot, { ...input, ...(trigger ? { trigger } : {}), ...target }, this.options.builtin);
       this.#allow(result.record);
       this.#changed(result.record, result.record.status);
       return result;
@@ -273,22 +368,24 @@ export class PluginEdits {
    * `plugin_edit_submit`: the seven steps of design V1-03 §1. A passive edit takes `extra` (reason and evidence are
    * required) and ends the front half at `evaluating`; the evaluation and what follows run in the background.
    */
-  submit(name: string, summary: string, context: unknown, extra: PassiveSubmitExtra = {}): Promise<SubmitResult> {
+  submit(name: string, summary: string, context: unknown, extra: PassiveSubmitExtra = {}, scope: EditScope = {}): Promise<SubmitResult> {
+    let key = name;
     return this.#exclusive<SubmitResult>(async () => {
-      const record = await this.#record(name);
+      const record = await this.#locate(name, scope);
+      key = record.name;
       // The purpose goes with the result: the approval line in a reloaded history reads it from the tool result text.
       if (editTrigger(record).kind === "passive") return { ...(await this.#submitPassive(record, summary, extra)), purpose: record.purpose };
       return { ...(await this.#submit(record, summary, { approval: { context }, extra })), purpose: record.purpose };
-    }).then(async result => result.application === "pending-idle" && this.#pendingCompletion ? await this.#pendingCompletion : result);
+    }).then(async result => result.application === "pending-idle" && this.#pendingCompletions.get(key) ? await this.#pendingCompletions.get(key)! : result);
   }
 
   /**
    * `plugin_edit_discard`: keeps the worktree content as an archive ref, then removes the edit. A passive edit can be
    * discarded by its engineer while it is being edited, evaluated or expired; once it waits for the user it is theirs to decide.
    */
-  discard(name: string, reason: string): Promise<DiscardResult> {
+  discard(name: string, reason: string, scope: EditScope = {}): Promise<DiscardResult> {
     return this.#exclusive(async () => {
-      const record = await this.#record(name);
+      const record = await this.#locate(name, scope);
       if (editTrigger(record).kind !== "passive") return this.#discardNow(record, reason);
       this.#assertStatus(record, ["editing", "evaluating", "expired"], "放弃");
       return this.#discardNow(record, reason, { result: "已放弃", ...(record.statusNote?.startsWith(EVALUATION_WORSE_NOTE) ? { because: "evaluation-worse" as const } : {}) });
@@ -300,10 +397,14 @@ export class PluginEdits {
    * reason (`discardEdit`). Approve re-syncs, re-checks and rebuilds, then takes the waiting slot and applies; when the
    * slot is taken it waits as `approved-queued`; a conflict or a failed check makes it `expired`.
    */
-  decide(name: string, decision: "approve" | "reject", reason?: string): Promise<EvolutionApplyResult> {
+  decide(name: string, decision: "approve" | "reject", reason?: string, agentName?: string): Promise<EvolutionApplyResult> {
     return this.#exclusive(async () => {
-      const record = await this.#passiveRecord(name, ["pending-review"], decision === "approve" ? "批准" : "拒绝");
-      if (decision === "approve") return this.#applyApproved(record);
+      let record = await this.#passiveRecord(name, ["pending-review"], decision === "approve" ? "批准" : "拒绝");
+      if (decision === "approve") {
+        const given = agentName?.trim();
+        if (given && record.growth) record = { ...record, agentName: given };
+        return this.#applyApproved(record);
+      }
       const userReason = reason?.trim();
       await this.#discardNow(record, userReason || "用户拒绝", { result: "已拒绝", ...(userReason ? { userReason } : {}) });
       return { outcome: "rejected" };
@@ -324,10 +425,11 @@ export class PluginEdits {
   }
 
   /** Every passive edit that is on the page: waiting for review first, then the ones being processed. Edits still being written are not here. */
-  async evolutionEdits(): Promise<EvolutionEditDetail[]> {
+  async evolutionEdits(filter: { agentId?: string } = {}): Promise<EvolutionEditDetail[]> {
     const details: EvolutionEditDetail[] = [];
     for (const record of await listEdits(this.options.dataRoot)) {
-      const detail = toEvolutionDetail(record, await this.#storedReview(record));
+      if (filter.agentId !== undefined && !editBelongsTo(record, filter.agentId)) continue;
+      const detail = toEvolutionDetail(record, await this.#storedReview(record), await this.#agentLabel(record));
       if (detail) details.push(detail);
     }
     return details.sort((a, b) => Number(b.status === "pending-review") - Number(a.status === "pending-review"));
@@ -336,12 +438,27 @@ export class PluginEdits {
   /** One passive edit's detail; `undefined` when it is gone, still being edited, or not a passive edit. */
   async evolutionEdit(name: string): Promise<EvolutionEditDetail | undefined> {
     const record = await readEdit(this.options.dataRoot, name);
-    return record ? toEvolutionDetail(record, await this.#storedReview(record)) : undefined;
+    return record ? toEvolutionDetail(record, await this.#storedReview(record), await this.#agentLabel(record)) : undefined;
+  }
+
+  /** Which Agent a page row is about: its id and name, and whether approving it creates the Agent. */
+  async #agentLabel(record: EditRecord): Promise<{ agentId: string; agentName?: string; createsAgent?: true } | undefined> {
+    const agent = agentOf(record);
+    if (agent === undefined) return undefined;
+    const creates = record.growth === true && !(await this.options.agents?.exists(agent));
+    const name = creates ? record.agentName : await this.options.agents?.nameOf?.(agent);
+    return { agentId: agent, ...(name ? { agentName: name } : {}), ...(creates ? { createsAgent: true as const } : {}) };
   }
 
   /** The history page (V2-03 §3.6): applied, rejected and abandoned edits, active and passive, newest first. */
-  evolutionHistory(): Promise<EvolutionHistoryEntry[]> {
-    return evolutionHistory(this.options.dataRoot);
+  evolutionHistory(filter: { agentId?: string } = {}): Promise<EvolutionHistoryEntry[]> {
+    return evolutionHistory(this.options.dataRoot, filter);
+  }
+
+  /** The id of the global Agent 「我的 Agent」 the upgrade migration made (the settings page's package switch acts on it); `undefined` when there is none. */
+  async myAgentId(): Promise<string | undefined> {
+    const marker = await readAgentMigrationMarker(this.options.dataRoot);
+    return marker?.status === "done" ? marker.agentId : undefined;
   }
 
   /**
@@ -349,19 +466,24 @@ export class PluginEdits {
    * then checks, builds, applies and merges it without asking. On failure the Host's edit is
    * discarded (nobody else would finish it) and the result says why.
    */
-  setBundleEnabled(bundle: string, enabled: boolean): Promise<SubmitResult> {
+  setBundleEnabled(bundle: string, enabled: boolean, scope: EditScope = {}): Promise<SubmitResult> {
+    let key = "";
     return this.#exclusive<SubmitResult>(async () => {
       const verb = enabled ? "启用" : "停用";
+      const agent = (await this.#target(scope)).agentId;
       const name = `${enabled ? "enable" : "disable"}-${bundle}`.slice(0, 40).replace(/-+$/, "") + `-${Date.now().toString(36)}`;
-      const { record } = await startEdit(this.options.dataRoot, { name, purpose: `${verb}插件包 ${bundle}`, sessionId: HOST_EDIT_SESSION });
+      const { record } = await startEdit(this.options.dataRoot, { name, purpose: `${verb}插件包 ${bundle}`, sessionId: HOST_EDIT_SESSION, ...(agent ? { agentId: agent } : {}) });
+      key = record.name;
       try {
-        const file = join(record.worktree, "harness.yml");
-        const text = await readFile(file, "utf8");
+        // An Agent's list of packages is its own `harness.yml` (not yet there for an Agent that never evolved).
+        const file = join(record.worktree, ...(agent ? agentProfileFile(agent).split("/") : ["harness.yml"]));
+        const text = existsSync(file) ? await readFile(file, "utf8") : INITIAL_PROFILE;
         const next = setProfileBundle(text, bundle, enabled);
         if (next === text) {
           await discardEdit(this.options.dataRoot, record, "没有改动");
           return { application: "applied", nextStep: `插件包 ${bundle} 已经是${verb}状态。` };
         }
+        await mkdir(join(file, ".."), { recursive: true });
         await writeFile(file, next);
         const result = await this.#submit(record, `${verb}插件包 ${bundle}`, { approval: null, merge: { kind: "修改", bundle } });
         if (result.application !== "applied" && result.application !== "restart-required" && result.application !== "pending-idle") await discardEdit(this.options.dataRoot, record, `${verb}失败`);
@@ -370,13 +492,30 @@ export class PluginEdits {
         try { await discardEdit(this.options.dataRoot, record, `${verb}出错`); } catch { /* the original error matters more */ }
         throw error;
       }
-    }).then(async result => result.application === "pending-idle" && this.#pendingCompletion ? await this.#pendingCompletion : result);
+    }).then(async result => result.application === "pending-idle" && this.#pendingCompletions.get(key) ? await this.#pendingCompletions.get(key)! : result);
+  }
+
+  /**
+   * The restart half of an Agent's Harness that was loaded with its `pending` version (the app quit before the idle apply): merges the edit
+   * when it loaded, records the failure when it did not (`finishPendingEdit`), under the edit lock. The base does the same at startup (`launchWithFallback`).
+   */
+  finishPending(agentId: string | undefined, outcome: PendingOutcome): Promise<FinishPendingResult> {
+    return this.#exclusive(async () => {
+      const result = await finishPendingEdit({ dataRoot: this.options.dataRoot, ...(agentId && !isBaseAgent(agentId) ? { agentId } : {}) }, outcome);
+      if (result.status !== "none") {
+        await this.options.deliverNotices?.();
+        await this.#refreshed(result.edit, false);
+        this.#scheduleDrain();
+      }
+      return result;
+    });
   }
 
   /** Stops the evaluations (they run again after the next start), waits for the step in progress, then unregisters every root this instance added. */
   async close(): Promise<void> {
     if (this.#closed) return;
-    this.#cancelIdle?.();
+    for (const cancel of this.#cancelIdle.values()) cancel();
+    this.#cancelIdle.clear();
     for (const controller of this.#evaluations.values()) controller.abort();
     this.#closed = true;
     await this.#gate.catch(() => undefined);
@@ -440,7 +579,8 @@ export class PluginEdits {
     const fail = (application: SubmitResult["application"], failures: EditFailure[], extra: Partial<SubmitResult> = {}): Promise<Prepare> =>
       (mode === "approve" ? Promise.resolve(this.#failure(application, failures, extra)) : this.#failed(record, application, failures, extra)).then(result => ({ ok: false as const, result }));
 
-    const state = await readApprovedState(dataRoot);
+    const agent = agentOf(record);
+    const state = await readApprovedState(dataRoot, agent);
     // A passive edit waits for the slot after the user approves (`#applyApproved`), not here.
     if (mode === "active" && state.pending) {
       return fail("check-failed", [{
@@ -470,11 +610,11 @@ export class PluginEdits {
     if (!checked.ok) return fail("check-failed", checked.failures);
 
     const { repo } = harnessPaths(dataRoot);
-    const base = await this.options.base();
-    const before = this.options.harness.running() ?? base.composition;
+    const base = await this.options.base(agent);
+    const before = this.options.harness.running(agent) ?? base.composition;
     const approvedCommit = state.approved?.commit ?? (await rootCommit(repo)) ?? MAIN_BRANCH;
     // The check composes stand-in artifacts, so against what runs every custom entry would look replaced: keep only the entries this edit touches.
-    const touched = await this.#touchedSinceApproved(state.approved?.commit, record.branch, checked.value.repo);
+    const touched = await this.#touchedSinceApproved(state.approved?.commit, record.branch, checked.value.repo, agent);
     const compared = [
       ...changedEntries(before.entries, checked.value.composition.entries),
       ...changedHostEntries(state.approved?.hostPatch ?? emptyPatch("custom-bundles-host"), checked.value.resolved.host),
@@ -482,14 +622,20 @@ export class PluginEdits {
     const changes = touched ? settleArtifactChanges(compared, checked.value.resolved.custom, touched, new Set([...contextBundleNamesInRepo(checked.value.repo), ...(this.options.contextTexts?.().snapshot().bundles.map(bundle => bundle.name) ?? []), ...(touched?.contextOwners ?? [])])) : compared;
     const contextSources = new Set([...this.options.timing.contextSourceEntries, ...checked.value.resolved.custom.filter((item) => (item.plugin.manifest.contributions.contextSources ?? []).length > 0).map((item) => item.entryId)]);
     const timing = classifyEffective(changes, { before: before.entries, after: checked.value.composition.entries, kernelEntries: this.options.timing.kernelEntries, contextSourceEntries: contextSources, selfEntries: this.options.timing.selfEntries });
-    const decided: EffectiveTiming = timing.effective;
+    // An Agent's Harness has no restart of its own: what would wait for a restart waits for the Agent's next idle moment instead.
+    const decided: EffectiveTiming = agent !== undefined && timing.effective === "restart" ? "idle" : timing.effective;
     // Enabling a text-only bundle only rewrites the bundle list of `context-files`: no kernel code changed, so it is not listed (the timing above still counts it).
     const kernelPlugins = changes.filter((change) => change.side === "harness" && this.options.timing.kernelEntries.has(change.entryId) && !isContextBundleListChange(change)).map((change) => change.entryId);
     const hostPlugins = changes.filter((change) => change.side === "host").map((change) => change.entryId);
 
     // 4 the review the user is shown
-    const review = await buildReview({ dataRoot, edit: record, approvedCommit, sourcesRoot: this.options.builtin.sourcesRoot, timing: { effective: decided, kernelPlugins, hostPlugins }, ...(checked.value.context && this.options.contextTexts ? { context: contextReviewChanges(this.options.contextTexts(), checked.value.context.view, await changedPathsBetween(dataRoot, approvedCommit, record.branch)) } : {}) });
+    const review = await buildReview({ dataRoot, edit: record, approvedCommit, sourcesRoot: this.options.builtin.sourcesRoot, timing: { effective: decided, kernelPlugins, hostPlugins }, ...(agent ? { agentId: agent, diffBase: MAIN_BRANCH } : {}), ...(checked.value.context && this.options.contextTexts ? { context: contextReviewChanges(this.options.contextTexts(), checked.value.context.view, await changedPathsBetween(dataRoot, approvedCommit, record.branch, agent)) } : {}) });
     if (!review.ok) return fail("check-failed", [{ stage: "check", message: review.message, nextStep: "按消息改正后再提交。" }]);
+    if (agent) {
+      const creates = record.growth === true && !(await this.options.agents?.exists(agent));
+      const name = creates ? record.agentName ?? agentNameFor(record) : await this.options.agents?.nameOf?.(agent);
+      review.review = { ...review.review, agent: { id: agent, ...(name ? { name } : {}), ...(creates ? { isNew: true } : {}) } };
+    }
     if (checked.value.context?.warnings.length) review.review = { ...review.review, summary: [...review.review.summary, ...checked.value.context.warnings.map(warning => `上下文提醒：${warning.bundle ?? ""}/${warning.path ?? warning.entryId ?? ""}：${warning.message}`)] };
     return { ok: true, value: { checked: checked.value, base, state, approvedCommit, decided, kernelPlugins, hostPlugins, review: review.review } };
   }
@@ -500,11 +646,14 @@ export class PluginEdits {
     const { repo } = harnessPaths(dataRoot);
     const { checked, base } = prepared;
     const built = new Map<string, PluginArtifact>();
-    for (const bundle of previewBundles(checked.resolved, checked.repo)) {
-      const result = await buildBundle({ bundleRoot: join(record.worktree, "bundles", bundle), sharedModules: this.options.sharedModules, artifactRoot: this.options.artifactRoot });
-      if (!result.ok) return { ok: false, failures: result.failures };
-      built.set(bundle, result.artifact);
-    }
+    const staged = await this.#stage(record);
+    try {
+      for (const bundle of previewBundles(checked.resolved, checked.repo)) {
+        const result = await buildBundle({ bundleRoot: staged.rootOf(bundle), sharedModules: this.options.sharedModules, artifactRoot: this.options.artifactRoot });
+        if (!result.ok) return { ok: false, failures: result.failures };
+        built.set(bundle, result.artifact);
+      }
+    } finally { await staged.dispose(); }
     const final = resolveComposition({ builtin: this.options.builtinEntries, profile: checked.repo.profile, bundles: checked.repo.bundles, artifacts: built });
     if (!final.ok) return { ok: false, failures: final.failures };
     // The check above used stand-in artifacts; the built ones also carry their shared-module imports.
@@ -528,15 +677,19 @@ export class PluginEdits {
   async #tail(record: EditRecord, prepared: Prepared, selection: StartupSelection, tail: Tail): Promise<SubmitResult> {
     const { dataRoot } = this.options;
     const { decided, review, hostPlugins, state, approvedCommit } = prepared;
+    const agent = agentOf(record);
     const verification = ["检查通过", "构建成功", EFFECTIVE_TEXT[decided], ...tail.verification];
     const summary = tail.summary;
+
+    // An Agent whose Harness is not loaded (a new one, or one unloaded after being idle) has nothing to apply in place: its next turn loads the approved version.
+    if (agent !== undefined && this.options.harness.running(agent) === undefined) return this.#tailUnloaded(record, prepared, selection, tail, verification);
 
     // 6 apply
     if (decided === "restart" || decided === "idle") {
       // The merge waits for the restart (`finishPendingEdit`); its commit fields are worked out now, with the review at hand.
       const merge = tail.merge ?? (await this.#mergeLabel(record, approvedCommit, review));
       const pendingMerge = { ...merge, summary, changes: review.summary, verification };
-      await writeApprovedState(dataRoot, { ...(await readApprovedState(dataRoot)), pending: { ...selection, edit: record.name } });
+      await writeApprovedState(dataRoot, { ...(await readApprovedState(dataRoot, agent)), pending: { ...selection, edit: record.name } }, agent);
       const { failure: _cleared, statusNote: _note, ...rest } = record;
       const waiting = { ...rest, status: decided === "idle" ? "pending-idle" as const : "pending-restart" as const, statusChangedAt: new Date().toISOString(), pendingMerge };
       await writeEdit(dataRoot, waiting);
@@ -546,12 +699,16 @@ export class PluginEdits {
         let rejectCompletion: ((error: unknown) => void) | undefined;
         const pendingResult: SubmitResult = { application: "pending-idle", effective: "idle", nextStep: tail.passive ? "已批准；等进行中的对话都结束后生效。" : "已批准；等进行中的对话都结束后生效；这一轮里还用不到新行为；结果会写回这个会话。" };
         // A passive edit's result goes on its record; nobody waits for it.
-        this.#pendingCompletion = !tail.passive && this.options.harness.users() === 0 ? new Promise((resolve, reject) => { resolveCompletion = resolve; rejectCompletion = reject; }) : undefined;
+        if (!tail.passive && this.options.harness.users(agent) === 0) {
+          const completion = new Promise<SubmitResult>((resolve, reject) => { resolveCompletion = resolve; rejectCompletion = reject; });
+          this.#pendingCompletions.set(record.name, completion);
+          void completion.then(() => undefined, () => undefined).finally(() => { if (this.#pendingCompletions.get(record.name) === completion) this.#pendingCompletions.delete(record.name); });
+        } else this.#pendingCompletions.delete(record.name);
         const cancelIdle = this.options.harness.onIdle(apply => this.#exclusive(async () => {
-          const current = await readApprovedState(dataRoot);
+          const current = await readApprovedState(dataRoot, agent);
           if (current.pending?.edit !== record.name) { resolveCompletion?.(pendingResult); return; }
           const applied = await apply(selection, { edit: record.name });
-          const outcome = await finishPendingEdit({ dataRoot, mode: "idle", restore: () => this.#restoreApproved(state.approved, record.name, apply) }, applied.ok ? { ok: true } : { ok: false, failure: applied.failure, error: Object.assign(new Error(applied.failure.message), { stack: applied.failure.stack }), ...(applied.failure.pluginId ? { pluginId: applied.failure.pluginId } : {}) });
+          const outcome = await finishPendingEdit({ dataRoot, mode: "idle", ...(agent ? { agentId: agent } : {}), restore: () => this.#restoreApproved(state.approved, record.name, agent, apply) }, applied.ok ? { ok: true } : { ok: false, failure: applied.failure, error: Object.assign(new Error(applied.failure.message), { stack: applied.failure.stack }), ...(applied.failure.pluginId ? { pluginId: applied.failure.pluginId } : {}) });
           if (outcome.status === "applied") {
             this.#revoke(record.name);
             if (tail.adopt && applied.ok) await this.#adoptBaseline(record.name, applied.record);
@@ -560,8 +717,8 @@ export class PluginEdits {
           await this.#refreshed(record.name, tail.passive);
           this.#scheduleDrain();
           resolveCompletion?.(outcome.status === "applied" ? { application: "applied", effective: "idle", commit: outcome.commit, nextStep: "已生效。" } : { application: "load-failed", effective: "idle", ...(!applied.ok ? { failures: [applied.failure] } : {}), nextStep: "未生效；详情用 harness_inspect 查 edits。" });
-        }).catch(error => { rejectCompletion?.(error); throw error; }), () => resolveCompletion?.(pendingResult));
-        this.#cancelIdle = () => { cancelIdle?.(); resolveCompletion?.(pendingResult); };
+        }).catch(error => { rejectCompletion?.(error); throw error; }), () => resolveCompletion?.(pendingResult), agent);
+        this.#cancelIdle.set(agent ?? BASE_AGENT_ID, () => { cancelIdle?.(); resolveCompletion?.(pendingResult); });
         return pendingResult;
       }
       return {
@@ -570,19 +727,19 @@ export class PluginEdits {
       };
     }
     const effective = decided;
-    const applied = await this.options.harness.applyInPlace(selection, { edit: record.name });
+    const applied = await this.options.harness.applyInPlace(selection, { edit: record.name }, agent);
     if (!applied.ok) return tail.fail("load-failed", [{ ...applied.failure }]);
 
     // 7 merge
     const merge = tail.merge ?? (await this.#mergeLabel(record, approvedCommit, review));
     const merged = await mergeEdit(dataRoot, record, { ...merge, summary, changes: review.summary, verification });
     if (merged.status !== "merged") {
-      const restored = await this.#restoreApproved(state.approved, record.name);
+      const restored = await this.#restoreApproved(state.approved, record.name, agent);
       const failures = merged.status === "blocked" ? merged.failures : [{ stage: "sync" as const, message: "这次修改和 main 一样，没有可合并的内容。", nextStep: merged.nextStep }];
       return tail.fail("conflict", restored ? failures : [...failures, { stage: "sync", message: "合并没有完成，运行中的 Harness 也没能换回已批准的版本；重启应用会加载已批准的版本。", nextStep: "按上一条错误处理后重新提交。" }]);
     }
-    publishHarnessCommit(dataRoot, merged.commit);
-    await writeApprovedState(dataRoot, { ...(await readApprovedState(dataRoot)), approved: { ...selection, commit: merged.commit } });
+    publishHarnessCommit(dataRoot, merged.commit, agent);
+    await writeApprovedState(dataRoot, { ...(await readApprovedState(dataRoot, agent)), approved: { ...selection, commit: merged.commit } }, agent);
     this.#revoke(record.name);
     this.#changed(record, "removed");
     if (tail.adopt) await this.#adoptBaseline(record.name, applied.record);
@@ -590,6 +747,39 @@ export class PluginEdits {
       application: "applied", effective, commit: merged.commit, summary: review.summary.join("\n"),
       nextStep: "已生效：这一轮的下一步就能用到新的插件。",
     };
+  }
+
+  /**
+   * An approved edit of an Agent whose Harness is not loaded. Nothing runs that could fail to switch: the merge and the approved state are
+   * written now, and the Agent's next turn loads the approved version (and falls back to its last good one if it does not load). A growth edit first
+   * creates the Agent (roster, with the reserved id) and, after the merge, hands the Session to it; a failed merge takes the new Agent back.
+   */
+  async #tailUnloaded(record: EditRecord, prepared: Prepared, selection: StartupSelection, tail: Tail, verification: string[]): Promise<SubmitResult> {
+    const { dataRoot } = this.options;
+    const agent = agentOf(record)!;
+    const { review, approvedCommit } = prepared;
+    const agents = this.options.agents;
+    const creates = record.growth === true && !(await agents?.exists(agent));
+    const passive = editTrigger(record).kind === "passive";
+    if (creates) {
+      if (!agents) return tail.fail("load-failed", [{ stage: "apply", message: "这次修改要长出一个新 Agent，但名册没有接上，不能创建。", nextStep: "放弃这次修改，或者等名册可用以后再提交。" }]);
+      try { await agents.create({ agentId: agent, name: record.agentName ?? agentNameFor(record), description: record.purpose, sessionId: record.sessionId, scope: passive ? "global" : "session" }); }
+      catch (error) { return tail.fail("load-failed", [{ stage: "apply", message: `创建 Agent 失败：${error instanceof Error ? error.message : String(error)}`, nextStep: "没有任何东西被改动。稍后再提交，或者放弃这次修改。" }]); }
+    }
+    const merge = tail.merge ?? (await this.#mergeLabel(record, approvedCommit, review));
+    const merged = await mergeEdit(dataRoot, record, { ...merge, summary: tail.summary, changes: review.summary, verification: [...verification.slice(0, 2), "下一轮生效", ...tail.verification] });
+    if (merged.status !== "merged") {
+      if (creates) await agents?.remove?.(agent).catch(error => this.options.onError?.(error));
+      const failures = merged.status === "blocked" ? merged.failures : [{ stage: "sync" as const, message: "这次修改和 main 一样，没有可合并的内容。", nextStep: merged.nextStep }];
+      return tail.fail("conflict", failures);
+    }
+    publishHarnessCommit(dataRoot, merged.commit, agent);
+    await writeApprovedState(dataRoot, { ...(await readApprovedState(dataRoot, agent)), approved: { ...selection, commit: merged.commit } }, agent);
+    this.#revoke(record.name);
+    this.#changed(record, "removed");
+    // The Session belongs to the new Agent from here on; a Session that is gone does not undo the approval.
+    if (creates && !passive) await agents?.adopt?.(record.sessionId, agent).catch(error => this.options.onError?.(error));
+    return { application: "applied", effective: "next-step", commit: merged.commit, summary: review.summary.join("\n"), nextStep: creates ? "已批准：新 Agent 已经创建，这个会话从下一轮起由它接手，用新的 harness。" : "已批准：这个 Agent 的下一轮开始用新的插件。" };
   }
 
   /** A failed step of the active flow: the failure goes on the record, and the result says where it stopped. */
@@ -610,7 +800,7 @@ export class PluginEdits {
     const { dataRoot } = this.options;
     const stored = await this.#storedReview(record);
     if (!stored) return this.#applyFailed(record, [{ stage: "apply", message: "审阅内容没有了（review.json 缺失），不能批准。", nextStep: "放弃这个修改，让 Harness 工程师重新提出。" }]);
-    const state = await readApprovedState(dataRoot);
+    const state = await readApprovedState(dataRoot, agentOf(record));
     if (state.pending) {
       await this.#transition(record, "approved-queued");
       return { outcome: "approved", effective: stored.review.effective, applied: false };
@@ -660,8 +850,11 @@ export class PluginEdits {
   }
 
   async #drain(): Promise<void> {
-    if ((await readApprovedState(this.options.dataRoot)).pending) return;
-    const queued = (await listEdits(this.options.dataRoot)).filter(record => record.status === "approved-queued").sort((a, b) => (a.statusChangedAt ?? "").localeCompare(b.statusChangedAt ?? ""))[0];
+    // Each Harness has its own waiting slot: the oldest queued approval whose Agent's slot is free goes first.
+    let queued: EditRecord | undefined;
+    for (const record of (await listEdits(this.options.dataRoot)).filter(record => record.status === "approved-queued").sort((a, b) => (a.statusChangedAt ?? "").localeCompare(b.statusChangedAt ?? ""))) {
+      if (!(await readApprovedState(this.options.dataRoot, agentOf(record))).pending) { queued = record; break; }
+    }
     if (!queued) return;
     await this.#applyApproved(queued);
     await this.#drain();
@@ -713,7 +906,8 @@ export class PluginEdits {
     if (!evaluation || !service) return notEvaluated("environment", "评估服务没有启动（harness.evaluation 不可用）。");
     const problem = environmentProblem(await service.checkEnvironment());
     if (problem) return notEvaluated("environment", problem);
-    const versions = await evaluation.versions({ editName: name, candidate: selection });
+    const agent = agentOf((await readEdit(this.options.dataRoot, name)) ?? {});
+    const versions = await evaluation.versions({ editName: name, candidate: selection, ...(agent ? { agentId: agent } : {}) });
     const stored = await readReview(this.options.dataRoot, name);
     const outcome = await service.evaluate({ editName: name, current: versions.current, candidate: versions.candidate, hostPlugins,
       ...(stored?.review.reason ? { reason: stored.review.reason } : {}), ...(stored?.review.replaySessions ? { replay: stored.review.replaySessions } : {}) }, signal);
@@ -731,7 +925,7 @@ export class PluginEdits {
       if (stored) await writeReview(dataRoot, name, { ...stored, review: { ...stored.review, evaluation: outcome, ...(outcome.replay ? { replay: outcome.replay } : {}) } });
       const next = await this.#transition(record, "editing", worseNote(outcome.report));
       this.#allow(next);
-      await queueRestartNotice(dataRoot, { at: new Date().toISOString(), edit: name, sessionId: record.sessionId, status: "evaluation-worse", template: { id: "message/plugin-edit/evaluation-worse", variables: { edit: name, purpose: stored?.review.purpose ?? record.purpose, report: renderWorseNotice(name, stored?.review.purpose ?? record.purpose, outcome.report).split("\n").slice(1, -1).join("\n") } } });
+      await queueRestartNotice(dataRoot, { at: new Date().toISOString(), edit: name, sessionId: record.sessionId, status: "evaluation-worse", template: { id: "message/plugin-edit/evaluation-worse", variables: { edit: name, purpose: stored?.review.purpose ?? record.purpose, report: renderWorseNotice(name, stored?.review.purpose ?? record.purpose, outcome.report).split("\n").slice(1, -1).join("\n") } } }, agentOf(record));
       await this.options.deliverNotices?.();
       return;
     }
@@ -775,8 +969,8 @@ export class PluginEdits {
     return next;
   }
 
-  #changed(record: Pick<EditRecord, "name" | "trigger">, status: EditStatus | "removed"): void {
-    const change: PluginEditChange = { name: record.name, status, passive: editTrigger(record).kind === "passive" };
+  #changed(record: Pick<EditRecord, "name" | "trigger" | "agentId">, status: EditStatus | "removed"): void {
+    const change: PluginEditChange = { name: record.name, status, passive: editTrigger(record).kind === "passive", ...(record.agentId && !isBaseAgent(record.agentId) ? { agentId: record.agentId } : {}) };
     for (const listener of [...this.#listeners]) {
       try { listener(change); } catch (error) { this.options.onError?.(error); }
     }
@@ -793,16 +987,17 @@ export class PluginEdits {
   /** Archives the edit and removes it; frees the waiting slot when it held it. */
   async #discardNow(record: EditRecord, reason: string, meta?: DiscardMeta): Promise<DiscardResult> {
     const { dataRoot } = this.options;
-    const state = await readApprovedState(dataRoot);
+    const agent = agentOf(record);
+    const state = await readApprovedState(dataRoot, agent);
     const evaluation = this.#evaluations.get(record.name);
     this.#evaluations.delete(record.name);
     evaluation?.abort();
     const holdsSlot = state.pending?.edit === record.name;
-    if (holdsSlot) this.#cancelIdle?.();
+    if (holdsSlot) this.#cancelIdle.get(agent ?? BASE_AGENT_ID)?.();
     const result = await discardEdit(dataRoot, record, reason, meta);
     if (holdsSlot) {
       const { pending: _dropped, ...rest } = state;
-      await writeApprovedState(dataRoot, rest);
+      await writeApprovedState(dataRoot, rest, agent);
     }
     this.#revoke(record.name);
     this.#changed(record, "removed");
@@ -811,60 +1006,93 @@ export class PluginEdits {
   }
 
   /** What `branch` changes against the approved commit; `undefined` when there is no approved repository state to compare with. */
-  async #touchedSinceApproved(approved: string | undefined, branch: string, after: RepoContent): Promise<(TouchedParts & { contextOwners: ReadonlySet<string> }) | undefined> {
+  async #touchedSinceApproved(approved: string | undefined, branch: string, after: RepoContent, agent?: string): Promise<(TouchedParts & { contextOwners: ReadonlySet<string> }) | undefined> {
     if (!approved || approved === "builtin") return undefined;
     try {
-      const before = await readRepoAt(this.options.dataRoot, approved);
-      return { ...touchedParts(await changedPathsBetween(this.options.dataRoot, approved, branch), before.ok ? { before: before.value.profile, after: after.profile } : undefined), contextOwners: new Set([...contextBundleNamesInRepo(after), ...(before.ok ? contextBundleNamesInRepo(before.value) : [])]) };
+      const before = await readRepoAt(this.options.dataRoot, approved, agent);
+      return { ...touchedParts(await changedPathsBetween(this.options.dataRoot, approved, branch, agent), before.ok ? { before: before.value.profile, after: after.profile } : undefined), contextOwners: new Set([...contextBundleNamesInRepo(after), ...(before.ok ? contextBundleNamesInRepo(before.value) : [])]) };
     } catch { return undefined; }
   }
 
   /** Step 3: structure (reading the branch), imports, types, then the composition with stand-in artifacts. */
   async #check(record: EditRecord): Promise<{ ok: true; value: Checked } | { ok: false; failures: EditFailure[] }> {
-    const repo = await readRepoAt(this.options.dataRoot, record.branch);
+    const agent = agentOf(record);
+    const repo = await readRepoAt(this.options.dataRoot, record.branch, agent);
     if (!repo.ok) return repo;
     const resolved = resolveComposition({ builtin: this.options.builtinEntries, profile: repo.value.profile, bundles: repo.value.bundles });
     if (!resolved.ok) return resolved;
     const hostFailures = hostPatchFailures(resolved.value.host, this.options.builtinEntries);
     if (hostFailures.length > 0) return { ok: false, failures: hostFailures };
+    if (agent !== undefined) {
+      // The Host's own entries are loaded once for everyone; an Agent's edit may only change its own Harness.
+      const hostOnly = resolved.value.host.operations;
+      if (hostOnly.length > 0) return { ok: false, failures: [{ stage: "check", file: "harness.yml", message: `这次修改动了 Host 一侧的条目（${[...new Set(hostOnly.map(op => op.kind === "insert" ? op.entry.entryId : op.target))].join("、")}）。`, judgement: "Host 一侧的条目整个应用只有一份，每个 Agent 的自进化只能改它自己的 harness。", nextStep: "去掉对 Host 条目的替换、停用和配置，把需要的行为做成 harness 里新插入的插件。" }] };
+    }
+    const shared = await sharedPackageFailures({ dataRoot: this.options.dataRoot, branch: record.branch, agentId: agent });
+    if (shared.length > 0) return { ok: false, failures: shared };
     const failures: EditFailure[] = [];
     const allowed = this.options.sharedModules.map((module) => module.specifier);
-    for (const bundle of previewBundles(resolved.value, repo.value)) {
-      const prefix = `bundles/${bundle}/`;
-      const bundleRoot = join(record.worktree, "bundles", bundle);
-      failures.push(...checkImports(await readBundleSources(bundleRoot, prefix), allowed, prefix));
-      failures.push(...(await checkTypes(bundleRoot, this.options.typesRoot, prefix)));
-    }
+    const staged = await this.#stage(record);
+    try {
+      for (const bundle of previewBundles(resolved.value, repo.value)) {
+        const prefix = `bundles/${bundle}/`;
+        const bundleRoot = staged.rootOf(bundle);
+        failures.push(...checkImports(await readBundleSources(bundleRoot, prefix), allowed, prefix));
+        failures.push(...(await checkTypes(bundleRoot, this.options.typesRoot, prefix)));
+      }
+    } finally { await staged.dispose(); }
     const { repo: root } = harnessPaths(this.options.dataRoot);
-    const changedPaths = await changedPathsBetween(this.options.dataRoot, MAIN_BRANCH, record.branch);
+    const changedPaths = await changedPathsBetween(this.options.dataRoot, MAIN_BRANCH, record.branch, agent);
     const hasContext = contextBundleNamesInRepo(repo.value).size > 0 || (this.options.contextTexts?.().snapshot().bundles.length ?? 0) > 0 || changedPaths.some(path => /^bundles\/[^/]+\/context\//.test(path));
     if (hasContext && !this.options.contextTexts) throw new EditInputError("上下文文本登记表没有启动，不能检查上下文文件。");
-    const context = hasContext ? await checkContextFiles({ repo: repo.value, source: gitSource(root, record.branch), changedPaths, texts: this.options.contextTexts!() }) : undefined;
+    const context = hasContext ? await checkContextFiles({ repo: repo.value, source: agent ? agentSource(gitSource(root, record.branch), agent) : gitSource(root, record.branch), changedPaths, texts: this.options.contextTexts!() }) : undefined;
     if (context) failures.push(...context.failures);
     if (failures.length > 0) return { ok: false, failures };
-    const composition = checkComposition({ base: await this.options.base(), patches: resolved.value, host: this.options.compatibility });
+    const composition = checkComposition({ base: await this.options.base(agent), patches: resolved.value, host: this.options.compatibility });
     if (!composition.ok) return composition;
     return { ok: true, value: { repo: repo.value, resolved: resolved.value, composition: composition.composition, ...(context ? { context } : {}) } };
+  }
+
+  /**
+   * Where each bundle's files are for checking and building. An Agent's `context/` folder is the package `agent-context`, which has no folder
+   * of its own under `bundles/`: it is staged (the folder's files plus the package files) under a temporary folder of that name.
+   */
+  async #stage(record: EditRecord): Promise<{ rootOf: (bundle: string) => string; dispose: () => Promise<void> }> {
+    const agent = agentOf(record);
+    const own = (bundle: string) => join(record.worktree, "bundles", bundle);
+    if (agent === undefined) return { rootOf: own, dispose: async () => undefined };
+    const source = join(record.worktree, "agents", agent, "context");
+    if (!existsSync(source)) return { rootOf: own, dispose: async () => undefined };
+    const temp = await mkdtemp(join(tmpdir(), "actspace-agent-context-"));
+    const root = join(temp, AGENT_CONTEXT_BUNDLE);
+    await mkdir(root, { recursive: true });
+    await cp(source, join(root, "context"), { recursive: true });
+    for (const [file, text] of Object.entries(AGENT_CONTEXT_FILES)) await writeFile(join(root, file), text);
+    return { rootOf: bundle => bundle === AGENT_CONTEXT_BUNDLE ? root : own(bundle), dispose: () => rm(temp, { recursive: true, force: true }) };
   }
 
   /** Commit title for an Agent's edit: which bundles the files belong to, and whether they are new, gone or changed. */
   async #mergeLabel(record: EditRecord, approvedCommit: string, review: PluginEditReview): Promise<{ kind: CommitKind; bundle: string }> {
     const { repo } = harnessPaths(this.options.dataRoot);
     const touched = [...new Set(review.files.flatMap((file) => /^bundles\/([^/]+)\//.exec(file.path)?.[1] ?? []))].sort();
-    if (record.revert) return { kind: "回滚", bundle: touched.join("、") || "harness.yml" };
+    // An Agent's review lists its files as that Agent sees them: `bundles/agent-context/…` is `agents/<id>/context/…` in the repository.
+    const agent = agentOf(record);
+    const named = (list: string[]) => list.map(item => item === AGENT_CONTEXT_BUNDLE && agent ? `agents/${agent}/context` : item);
+    if (record.revert) return { kind: "回滚", bundle: named(touched).join("、") || "harness.yml" };
     if (touched.length === 0) return { kind: "修改", bundle: "harness.yml" };
-    const has = async (ref: string, bundle: string) => (await runGit(repo, ["ls-tree", "--name-only", ref, `bundles/${bundle}`])).stdout.trim() !== "";
+    const path = (bundle: string) => bundle === AGENT_CONTEXT_BUNDLE && agent ? `agents/${agent}/context` : `bundles/${bundle}`;
+    const has = async (ref: string, bundle: string) => (await runGit(repo, ["ls-tree", "--name-only", ref, path(bundle)])).stdout.trim() !== "";
     const kinds = new Set<CommitKind>();
     for (const bundle of touched) {
       const before = await has(approvedCommit, bundle);
       const after = await has(record.branch, bundle);
       kinds.add(!before && after ? "新增" : before && !after ? "删除" : "修改");
     }
-    return { kind: kinds.size === 1 ? [...kinds][0]! : "修改", bundle: touched.join("、") };
+    return { kind: kinds.size === 1 ? [...kinds][0]! : "修改", bundle: named(touched).join("、") };
   }
 
   /** After a failed merge: put the running Harness back on the approved selection. `false` when that failed too. */
-  async #restoreApproved(approved: ApprovedState["approved"], edit: string, apply = this.options.harness.applyInPlace.bind(this.options.harness)): Promise<boolean> {
+  async #restoreApproved(approved: ApprovedState["approved"], edit: string, agent?: string, apply: (selection: StartupSelection, context: { edit: string }) => Promise<ApplyResult> = (selection, context) => this.options.harness.applyInPlace(selection, context, agent)): Promise<boolean> {
     const selection: StartupSelection = approved ?? { commit: "builtin", hostDigest: hostDigest(this.options.sharedModules), bundles: {}, hostEntries: [] };
     const result = await apply(selection, { edit: `${edit}-restore` });
     return result.ok;
@@ -898,6 +1126,21 @@ export class PluginEdits {
     return next;
   }
 }
+
+/** What `harness_inspect` history shows an Agent: its own commits and archives (a commit without an `Agent:` field is the base's). */
+function forAgent<T extends { commits: { fields?: { agent?: string } }[]; archived: { detail: { agent?: string } }[] }>(all: T, agent: string | undefined): T {
+  const own = (id: string | undefined) => (id ?? BASE_AGENT_ID) === (agent ?? BASE_AGENT_ID);
+  return { ...all, commits: all.commits.filter(item => own(item.fields?.agent)), archived: all.archived.filter(item => own(item.detail.agent)) };
+}
+
+/** The name given to an Agent that grows out of an edit when nobody named it: the edit's purpose, cut short. */
+function agentNameFor(record: Pick<EditRecord, "purpose" | "name" | "displayName">): string {
+  const text = record.purpose.replace(/\s+/g, " ").trim();
+  return (text.length > 0 ? text : record.displayName ?? record.name).slice(0, 24);
+}
+
+/** `plugin_edit_*` in a coordinator Session. */
+export const COORDINATOR_NO_EVOLUTION = "协调 Agent 第一版不自进化。要改某个 Worker Agent 的行为，请让用户在那个 Agent 自己的会话里提出。";
 
 const EFFECTIVE_TEXT: Record<EffectiveTiming, string> = { "next-step": "下一步生效", idle: "空闲后生效", restart: "重启后生效" };
 

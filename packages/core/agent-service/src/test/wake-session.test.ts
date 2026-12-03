@@ -8,7 +8,8 @@ import { SessionHandle, SessionStore } from "@actspace/session-persistence";
 import { JsonlSessionStorage } from "@actspace/session-persistence-jsonl";
 import { coreEvent, type RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AgentService } from "../service.js";
+import { AgentService, type AgentServicePorts } from "../service.js";
+import { SessionAdmissionError } from "../admission.js";
 import type { RunFactory, RunExecutionResult } from "../run-manager.js";
 import { taskCodecs } from "../task-events.js";
 import { TaskLedger } from "../task-ledger.js";
@@ -34,15 +35,15 @@ async function enqueue(session: SessionHandle, content: string): Promise<void> {
   await session.flush();
 }
 
-async function fixture(run?: (input: Parameters<RunFactory["create"]>[0], claim: () => Promise<void>) => Promise<RunExecutionResult>) {
+async function fixture(run?: (input: Parameters<RunFactory["create"]>[0], claim: () => Promise<void>) => Promise<RunExecutionResult>, admission?: AgentServicePorts["admission"]) {
   const registry = createCoreCodecRegistry(); taskCodecs.forEach(codec => { registry.register(codec); });
   const root = await mkdtemp(join(tmpdir(), "actspace-wake-"));
   resources.push(() => rm(root, { recursive: true, force: true }));
   const store = new SessionStore({ registry }, new JsonlSessionStorage({ dataRoot: root, runtimeId: "wake-test", registry }));
   const sessions = new Map<string, SessionHandle>();
   resources.push(async () => { for (const session of sessions.values()) await session.close(); });
-  const create = async (sessionId: string) => {
-    const session = await store.create({ sessionId, createdAt: "2026-12-04T00:00:00Z", lineage: null, createdWith: { profileId: "test", runtimeContractVersion: "1", manifestDigest: "test", plugins: [], codecSetDigest: registry.digest } });
+  const create = async (sessionId: string, space?: { spaceId: string; role: "coordinator" | "worker" }) => {
+    const session = await store.create({ sessionId, createdAt: "2026-12-04T00:00:00Z", lineage: null, ...(space ? { space } : {}), createdWith: { profileId: "test", runtimeContractVersion: "1", manifestDigest: "test", plugins: [], codecSetDigest: registry.digest } });
     sessions.set(sessionId, session); return session;
   };
   const cold = async (session: SessionHandle) => { await session.close(); sessions.delete(session.header.sessionId); };
@@ -72,6 +73,7 @@ async function fixture(run?: (input: Parameters<RunFactory["create"]>[0], claim:
   const service = new AgentService({ openSession: opened, harnessId: () => "main", acquire,
     readConfiguration: session => ({ mode: "agent", ...(models.has(session.header.sessionId) ? { model: models.get(session.header.sessionId)! } : {}) }),
     hasPendingNotifications: session => pending(session).length > 0,
+    ...(admission ? { admission } : {}),
   });
   resources.push(() => service.dispose());
   return { service, create, cold, sessions, models, received, opened, acquire };
@@ -191,5 +193,43 @@ describe("AgentService wakePendingSessions", () => {
     const scan = f.service.wakePendingSessions(["missing", "healthy"]);
     await expect(scan).rejects.toMatchObject({ errors: [expect.objectContaining({ message: "Could not wake Session missing" })] });
     await f.service.waitForIdle("healthy"); expect(f.received[0].contents).toEqual(["mail"]);
+  });
+});
+
+describe("AgentService session admission (read-only Space records)", () => {
+  // The owner's verdict is read per call from the current record, never cached from the header.
+  const readOnly = { value: false };
+  const admission: AgentServicePorts["admission"] = (_id, header) => header.space && readOnly.value
+    ? { ok: false, code: "SPACE_ARCHIVED", message: "这个 Space 已归档，工作记录只读" } : { ok: true };
+
+  it("refuses a user submit, resume and wake on a read-only Space session, then admits again", async () => {
+    readOnly.value = false;
+    const f = await fixture(undefined, admission);
+    await f.create("space-worker", { spaceId: "spc_1", role: "worker" });
+    await expect(f.service.submit("space-worker", "first", "hello")).resolves.toBeDefined();
+    await f.service.waitForIdle("space-worker");
+    readOnly.value = true;
+    await expect(f.service.submit("space-worker", "second", "hello")).rejects.toMatchObject({ name: "SessionAdmissionError", code: "SPACE_ARCHIVED", message: expect.stringContaining("已归档") });
+    await expect(f.service.resume("space-worker", (await f.service.snapshot("space-worker")).revision)).rejects.toBeInstanceOf(SessionAdmissionError);
+    await expect(f.service.wakeSession("space-worker")).rejects.toBeInstanceOf(SessionAdmissionError);
+    await expect(f.service.admit("space-worker")).rejects.toBeInstanceOf(SessionAdmissionError);
+    expect((await f.service.snapshot("space-worker")).tasks.map(task => task.submissionId)).toEqual(["first"]);
+    readOnly.value = false;
+    await expect(f.service.submit("space-worker", "third", "hello")).resolves.toBeDefined();
+    await f.service.waitForIdle("space-worker");
+  });
+
+  it("skips read-only sessions in the startup wake scan instead of failing it, and leaves ordinary sessions alone", async () => {
+    readOnly.value = true;
+    const f = await fixture(undefined, admission);
+    const archived = await f.create("archived", { spaceId: "spc_1", role: "worker" });
+    await enqueue(archived, "mail for archived");
+    const ordinary = await f.create("ordinary"); await enqueue(ordinary, "mail for ordinary");
+    await f.service.wakePendingSessions(["archived", "ordinary"], { resumePaused: true });
+    await f.service.waitForIdle("ordinary");
+    expect(f.received.map(item => item.sessionId)).toEqual(["ordinary"]);
+    expect(pending(archived)).toHaveLength(1);
+    await expect(f.service.submit("ordinary", "plain", "hello")).resolves.toBeDefined();
+    readOnly.value = false;
   });
 });

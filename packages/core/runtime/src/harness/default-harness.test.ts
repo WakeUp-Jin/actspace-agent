@@ -58,7 +58,7 @@ it("executes the default Loop from its fixed closure with Harness-owned policies
     "actspace.host.sandbox": createNodeSandboxHostPort(),
     "agent.registry": agentRegistry,
     // The Space services live on the Host and are handed into the Harness; the space tools only need them to exist.
-    "space.roster": {}, "space.service": {}, "space.board": {},
+    "space.roster": {}, "space.service": { sessionContext: () => null }, "space.board": {},
     ...Object.fromEntries(["web-tools", "image-generation", "image-inspection"].map(id => [`actspace.host.tools.${id}`, { createPorts: () => ({}) }])),
     "actspace.host.tools.deep-search": {
       available: () => deepSearchAvailable,
@@ -114,7 +114,8 @@ it("executes the default Loop from its fixed closure with Harness-owned policies
     const definitions = parentLease.getService<import("@actspace/tool-runtime").ToolRuntime>("tools.runtime")!.registry.listDefinitions();
     const visible = (mode: import("@actspace/shared/runtime-v2").RuntimeAgentMode) => [...allowedAgentModeTools(mode, definitions)].sort();
     expect(visible("chat")).toEqual(["generate_image", "web"]);
-    expect(visible("plan")).toEqual(["agent", "agent_fork", "glob", "grep", "inspect_image", "list_directory", "list_subagent_models", "read_file", "send_message", "task_list", "task_output", "task_stop", "todo_read", "todo_write", "web_fetch", "web_search"]);
+    // The Space tools are registered with the base Harness; each model request drops them for a Session that is not in a Space (tool-space lifecycle test).
+    expect(visible("plan")).toEqual(["add_member", "agent", "agent_fork", "glob", "grep", "inspect_image", "list_directory", "list_subagent_models", "message_agents", "read_file", "send_message", "suggest_keep", "task_list", "task_output", "task_stop", "todo_read", "todo_write", "web_fetch", "web_search"]);
     expect(visible("agent")).toEqual(expect.arrayContaining(["bash", "edit_file", "present", "generate_image", "harness_inspect", "plugin_edit_start", "plugin_edit_submit", "plugin_edit_discard"]));
     expect(visible("agent")).not.toContain("web");
     expect(visible("chat")).not.toContain("deep_search");
@@ -257,6 +258,8 @@ it("derives the main Agent form from the catalog entries that declare tools", ()
     "actspace.filesystem-read", "actspace.filesystem-search", "actspace.filesystem-write", "actspace.web-tools", "actspace.deep-search", "actspace.tool-remote-hand", "actspace.image-generation",
     "actspace.shell-tools", "actspace.image-inspection", "actspace.document", "actspace.todo", "actspace.browser-tools", "actspace.background-tasks",
     "actspace.subagent-tools", "actspace.subagent-codex", "actspace.subagent-claude-code", "actspace.stats-query", "actspace.plugin-manager",
+    // The Space tools are registered in the base Harness; each request filters them out for a Session that is not in a Space (tool-space test).
+    "actspace.space-tools",
   ]);
   expect(members.get("actspace.filesystem-read")).toMatchObject({ version: 2, required: true, toolNames: ["read_file", "list_directory", "present"] });
   expect(members.get("actspace.browser-tools")?.required).toBe(false);
@@ -295,7 +298,7 @@ it("publishes every tool plugin as its own artifact so a patch replaces one plug
   try {
     const request = await prepareDefaultHarnessArtifact({ artifactRoot, sourceRoot: runtimeInstallation().defaultHarnessRoot, resolveModule: runtimeInstallation().resolveModule, hostCapabilities: ["process"] });
     const toolPlugins = harnessToolPluginEntries();
-    expect(toolPlugins.map(entry => entry.id)).toEqual(["filesystem-read", "filesystem-search", "filesystem-write", "web-tools", "deep-search", "remote-hand", "image-generation", "shell-tools", "image-inspection", "document", "todo-tools", "browser-tools", "background-tasks", "subagent-tools", "subagent-codex", "subagent-claude-code", "stats-query", "plugin-manager"]);
+    expect(toolPlugins.map(entry => entry.id)).toEqual(["filesystem-read", "filesystem-search", "filesystem-write", "web-tools", "deep-search", "remote-hand", "image-generation", "shell-tools", "image-inspection", "document", "todo-tools", "browser-tools", "background-tasks", "subagent-tools", "subagent-codex", "subagent-claude-code", "stats-query", "plugin-manager", "space-tools"]);
     expect(request.artifacts.size).toBe(toolPlugins.length + 1);
     expect(request.composition.manifests.map(manifest => manifest.pluginId)).toEqual([DEFAULT_HARNESS_KERNEL_ID, ...toolPlugins.map(entry => entry.manifest.pluginId)]);
     // The kernel keeps the loop, context and tools runtime; it no longer carries any tool plugin.

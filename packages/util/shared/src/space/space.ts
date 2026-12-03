@@ -21,7 +21,11 @@ export type SpaceMember = {
   readonly addedBy: SpaceMemberAddedBy;
   readonly location: SpaceMemberLocation;
   readonly joinedAt: string;
+  /** Set when this Worker's session works in its own git worktree (the second and later Workers of a git-repo Space). */
+  readonly worktree?: SpaceMemberWorktree;
 };
+
+export type SpaceMemberWorktree = { readonly path: string; readonly branch: string; readonly baseBranch: string };
 
 export type SpaceCoordinator = {
   /** 协调 Agent 的工作记录（会话 id）。 */
@@ -163,6 +167,8 @@ export type SpaceSessionContext = {
   /** 这条会话自己；协调 Agent 没有 agentId。 */
   readonly self: { readonly agentId?: string; readonly name: string };
   readonly members: readonly { readonly agentId: string; readonly name: string; readonly description: string; readonly local: boolean }[];
+  /** The Worker's own git worktree, when it has one; tool-space tells the model about it. */
+  readonly worktree?: SpaceMemberWorktree;
   readonly version: number;
 };
 

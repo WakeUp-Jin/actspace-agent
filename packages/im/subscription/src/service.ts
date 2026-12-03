@@ -13,7 +13,7 @@ import { SpaceEvents, type EventEntry, type EventRow, type StoredReply } from ".
 import { SourceRuntime } from "./runtime.js";
 import { SubscriptionStorage, type GlobalSubscriptions, type SpaceSubscriptions } from "./storage.js";
 import { subscriptionSecretId, type SubscriptionSecrets } from "./service-keys.js";
-import { replyFailureText } from "./texts.js";
+import { formatExternalEvent, replyFailureText } from "./texts.js";
 
 type SpaceState = { data: SpaceSubscriptions; events: SpaceEvents };
 export interface SubscriptionServiceOptions {
@@ -409,7 +409,7 @@ export class Subscriptions implements SubscriptionService {
     if (!entry.delivered && entry.event) {
       await this.options.space.deliver({
         kind: "external", spaceId, source: subscription.source,
-        subscriptionId: subscription.id, subscriptionName: subscription.name, event: entry.event,
+        subscriptionId: subscription.id, subscriptionName: subscription.name, event: entry.event, text: formatExternalEvent(subscription.source, subscription.name, entry.event),
       });
       await state.events.append(state.events.row(entry, "delivered"));
     }

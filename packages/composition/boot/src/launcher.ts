@@ -1,5 +1,5 @@
 import { rename } from "node:fs/promises";
-import { approvedStatePath, ApprovedStateCorruptError, readApprovedState, writeApprovedState, MAX_FALLBACK_RECORDS, type ApprovedState, type FallbackRecord, type LaunchLevel, type StartupSelection } from "./approved-state.js";
+import { approvedStatePath, ApprovedStateCorruptError, BASE_HARNESS_ID, readApprovedState, writeApprovedState, MAX_FALLBACK_RECORDS, type ApprovedState, type FallbackRecord, type LaunchLevel, type StartupSelection } from "./approved-state.js";
 
 /**
  * The launcher: the one fixed part of startup (design V1-03 §4). It only reads and writes
@@ -52,9 +52,10 @@ export type CrashedPending = { edit: string; commit: string; message: string };
  * records it once. An `approved.json` that is not valid is moved aside (`approved.json.corrupt-<time>`)
  * and startup goes on from an empty state, with a fallback record saying why.
  */
-export async function prepareLaunch(dataRoot: string, options: { customDisabled: boolean; now?: () => Date }): Promise<LaunchChoice & { state: ApprovedState; crashedPending?: CrashedPending }> {
+export async function prepareLaunch(dataRoot: string, options: { customDisabled: boolean; now?: () => Date; /** `main` (default) or an Agent id: the Agent's own approved state. */ harnessId?: string }): Promise<LaunchChoice & { state: ApprovedState; crashedPending?: CrashedPending }> {
   const now = options.now ?? (() => new Date());
-  let state = await readLaunchState(dataRoot, now);
+  const harnessId = options.harnessId ?? BASE_HARNESS_ID;
+  let state = await readLaunchState(dataRoot, now, harnessId);
   let crashedPending: CrashedPending | undefined;
   if (state.trying) {
     const { trying, ...rest } = state;
@@ -68,46 +69,46 @@ export async function prepareLaunch(dataRoot: string, options: { customDisabled:
       const record: FallbackRecord = { at: now().toISOString(), scope: "host", commit: trying.commit, failure: { message } };
       state = { ...rest, crashed, fallbacks: [...state.fallbacks, record].slice(-MAX_FALLBACK_RECORDS) };
     }
-    await writeApprovedState(dataRoot, state);
+    await writeApprovedState(dataRoot, state, harnessId);
   }
   return { ...chooseSelection(state, options), state, ...(crashedPending ? { crashedPending } : {}) };
 }
 
 /** `readApprovedState`, except that a corrupt file is moved aside and replaced by an empty state that records why. */
-async function readLaunchState(dataRoot: string, now: () => Date): Promise<ApprovedState> {
+async function readLaunchState(dataRoot: string, now: () => Date, harnessId: string): Promise<ApprovedState> {
   try {
-    return await readApprovedState(dataRoot);
+    return await readApprovedState(dataRoot, harnessId);
   } catch (error) {
     if (!(error instanceof ApprovedStateCorruptError)) throw error;
-    const path = approvedStatePath(dataRoot);
+    const path = approvedStatePath(dataRoot, harnessId);
     const aside = `${path}.corrupt-${now().toISOString().replace(/[:.]/g, "-")}`;
     await rename(path, aside);
     const state: ApprovedState = { schemaVersion: 1, fallbacks: [{ at: now().toISOString(), scope: "host", commit: "", failure: { message: `${error.message} 已改名为 ${aside} 留存，这次从内置版本启动；已批准的修改仍在 Harness 仓库的 main 上。` } }] };
-    await writeApprovedState(dataRoot, state);
+    await writeApprovedState(dataRoot, state, harnessId);
     return state;
   }
 }
 
 /** Called right before loading a selection. Still present at the next startup means this attempt crashed. */
-export async function markTrying(dataRoot: string, commit: string, now: () => Date = () => new Date()): Promise<void> {
-  const state = await readApprovedState(dataRoot);
-  await writeApprovedState(dataRoot, { ...state, trying: { commit, startedAt: now().toISOString() } });
+export async function markTrying(dataRoot: string, commit: string, now: () => Date = () => new Date(), harnessId: string = BASE_HARNESS_ID): Promise<void> {
+  const state = await readApprovedState(dataRoot, harnessId);
+  await writeApprovedState(dataRoot, { ...state, trying: { commit, startedAt: now().toISOString() } }, harnessId);
 }
 
 /** Clears the `trying` mark without recording anything: the attempt stopped for a reason that is not the selection's (e.g. another process holds the profile). */
-export async function clearTrying(dataRoot: string): Promise<void> {
-  const { trying, ...state } = await readApprovedState(dataRoot);
-  if (trying !== undefined) await writeApprovedState(dataRoot, state);
+export async function clearTrying(dataRoot: string, harnessId: string = BASE_HARNESS_ID): Promise<void> {
+  const { trying, ...state } = await readApprovedState(dataRoot, harnessId);
+  if (trying !== undefined) await writeApprovedState(dataRoot, state, harnessId);
 }
 
 /**
  * Called after a startup succeeded: clears `trying` and remembers the selection as the last one that
  * worked. A `pending` selection that succeeded is merged and promoted by the caller (T3.9), not here.
  */
-export async function markSucceeded(dataRoot: string, level: LaunchLevel, selection?: StartupSelection): Promise<void> {
-  const { trying: _done, ...state } = await readApprovedState(dataRoot);
+export async function markSucceeded(dataRoot: string, level: LaunchLevel, selection?: StartupSelection, harnessId: string = BASE_HARNESS_ID): Promise<void> {
+  const { trying: _done, ...state } = await readApprovedState(dataRoot, harnessId);
   // perf-allow: once per startup, a small selection copied into the state file.
-  await writeApprovedState(dataRoot, level === "builtin" || selection === undefined ? state : { ...state, lastGood: structuredClone(selection) });
+  await writeApprovedState(dataRoot, level === "builtin" || selection === undefined ? state : { ...state, lastGood: structuredClone(selection) }, harnessId);
 }
 
 /**
@@ -115,9 +116,10 @@ export async function markSucceeded(dataRoot: string, level: LaunchLevel, select
  * that commit: the launcher passes it when the Host start itself failed. A bundle skipped inside a
  * Host start that goes on keeps the mark, so a crash later in the same start is still seen.
  */
-export async function recordFallback(dataRoot: string, record: FallbackRecord, options: { clearTrying?: boolean } = {}): Promise<void> {
-  const state = await readApprovedState(dataRoot);
+export async function recordFallback(dataRoot: string, record: FallbackRecord, options: { clearTrying?: boolean; harnessId?: string } = {}): Promise<void> {
+  const harnessId = options.harnessId ?? BASE_HARNESS_ID;
+  const state = await readApprovedState(dataRoot, harnessId);
   const { trying, ...rest } = state;
   const keep = trying !== undefined && !(options.clearTrying && trying.commit === record.commit);
-  await writeApprovedState(dataRoot, { ...rest, ...(keep ? { trying } : {}), fallbacks: [...state.fallbacks, record].slice(-MAX_FALLBACK_RECORDS) });
+  await writeApprovedState(dataRoot, { ...rest, ...(keep ? { trying } : {}), fallbacks: [...state.fallbacks, record].slice(-MAX_FALLBACK_RECORDS) }, harnessId);
 }

@@ -20,6 +20,18 @@ export type HarnessEngineerSessionMarker = {
   readonly runId: string;
 };
 
+/**
+ * 工程师会话文件头里的 `runId` 只放一个字符串，所以改进某个 Agent 的那一次，在编号后面接 `@<agentId>`；
+ * 底座（普通会话）的那一次就是原来的编号。`plugin_edit_*` 据此知道这条工程师会话改的是谁。
+ */
+export function engineerRunId(runId: string, agentId?: string): string {
+  return agentId === undefined || agentId === "main" ? runId : `${runId}@${agentId}`;
+}
+export function parseEngineerRunId(marker: string): { readonly runId: string; readonly agentId?: string } {
+  const at = marker.indexOf("@");
+  return at < 0 ? { runId: marker } : { runId: marker.slice(0, at), agentId: marker.slice(at + 1) };
+}
+
 /** 拒绝理由的最大字数。 */
 export const EVOLUTION_DECISION_REASON_MAX_CHARS = 500;
 
@@ -64,6 +76,12 @@ export type EvolutionEditStatus = "evaluating" | "pending-review" | "approved" |
 export type EvolutionEditSummary = {
   /** 修改的名字（`EditRecord.name`），在整个仓库里唯一。 */
   readonly id: string;
+  /** 改的是哪个 Agent 的 harness（V1-02 §6）。底座的修改没有这一项。 */
+  readonly agentId?: string;
+  /** 这个 Agent 的名字；还没建出来的新 Agent（普通会话长出来的）没有，批准时由用户给。 */
+  readonly agentName?: string;
+  /** 批准它会长出一个新的全局 Agent（普通会话的历史得出的改进）：页面在批准时要问名字。 */
+  readonly createsAgent?: boolean;
   readonly title: string;
   /** 标题下面那一句原因，`PluginEditReview.reason`；还没有审阅内容（评估中）时没有。 */
   readonly reason?: string;
@@ -85,7 +103,10 @@ export type EvolutionEditDetail = EvolutionEditSummary & {
 export type EvolutionDecision = "approve" | "reject";
 
 /** 桥接层 `harnessEvolution.decide` 的入参，对应 `HarnessEvolutionService.decide(id, decision, reason?)`。 */
-export type EvolutionDecideInput = { readonly id: string; readonly decision: EvolutionDecision; readonly reason?: string };
+export type EvolutionDecideInput = { readonly id: string; readonly decision: EvolutionDecision; readonly reason?: string; /** 批准一个会长出新 Agent 的修改时，新 Agent 的名字。 */ readonly agentName?: string };
+
+/** `listEdits` 和 `history` 可选的筛选：只看某个 Agent 的（`main` 是底座）。 */
+export type EvolutionAgentFilter = { readonly agentId?: string };
 
 /** `decide` 和 `retry` 的结果：生效三步里哪一步停了，页面据此写那一行的结果。 */
 export type EvolutionApplyResult =
@@ -109,6 +130,8 @@ export type EvolutionHistorySource =
 
 export type EvolutionHistoryEntry = {
   readonly id: string;
+  /** 改的是哪个 Agent 的 harness；底座的没有这一项。 */
+  readonly agentId?: string;
   readonly title: string;
   /** 结果发生的时间，ISO；历史按它倒序、按天分组。 */
   readonly at: string;
@@ -139,17 +162,17 @@ export type HarnessEvolutionListener = (change: HarnessEvolutionChange) => void;
 export interface HarnessEvolutionService {
   overview(): Promise<EvolutionOverview>;
   /** 所有被动修改，不含已生效和已归档的，也不含编辑中的。待审核在前，处理中在后。 */
-  listEdits(): Promise<readonly EvolutionEditSummary[]>;
+  listEdits(filter?: EvolutionAgentFilter): Promise<readonly EvolutionEditSummary[]>;
   /** 没有这个修改（已处理、已归档）时返回 `undefined`。 */
   getEdit(id: string): Promise<EvolutionEditDetail | undefined>;
   /** 批准或拒绝一个待审核的修改。拒绝时 `reason` 可选，写进归档。修改不在待审核时抛错。 */
-  decide(id: string, decision: EvolutionDecision, reason?: string): Promise<EvolutionApplyResult>;
+  decide(id: string, decision: EvolutionDecision, reason?: string, agentName?: string): Promise<EvolutionApplyResult>;
   /** 生效失败后重新执行生效那一步。 */
   retry(id: string): Promise<EvolutionApplyResult>;
   /** 放弃一个已过期的修改：归档，不写理由。 */
   abandon(id: string): Promise<void>;
   /** 全部历史，主动和被动都有，最新的在前。 */
-  history(): Promise<readonly EvolutionHistoryEntry[]>;
+  history(filter?: EvolutionAgentFilter): Promise<readonly EvolutionHistoryEntry[]>;
   runNow(): Promise<EvolutionRunNowResult>;
   stop(): Promise<void>;
   lastRunSession(): Promise<EvolutionRunSession | undefined>;
@@ -162,13 +185,17 @@ export interface HarnessEvolutionService {
 }
 
 /** 返回 `value` 为什么不是合法的 `decide` 入参，合法就返回 `undefined`。桌面端主进程用它做入参校验。 */
-export function evolutionDecideProblem(id: unknown, decision: unknown, reason: unknown): string | undefined {
+export function evolutionDecideProblem(id: unknown, decision: unknown, reason: unknown, agentName?: unknown): string | undefined {
   if (typeof id !== "string" || id.length === 0) return "edit id must be a non-empty string";
   if (decision !== "approve" && decision !== "reject") return "decision must be approve or reject";
   if (reason !== undefined) {
     if (typeof reason !== "string") return "reason must be a string";
     if (reason.length > EVOLUTION_DECISION_REASON_MAX_CHARS) return `reason must be at most ${EVOLUTION_DECISION_REASON_MAX_CHARS} characters`;
     if (decision === "approve") return "reason is only for reject";
+  }
+  if (agentName !== undefined) {
+    if (typeof agentName !== "string" || agentName.trim().length === 0 || agentName.length > 60) return "agentName must be a non-empty string of at most 60 characters";
+    if (decision === "reject") return "agentName is only for approve";
   }
   return undefined;
 }

@@ -5,3 +5,4 @@ export * from "./space";
 export * from "./message";
 export * from "./board";
 export * from "./subscription";
+export * from "./worktree";

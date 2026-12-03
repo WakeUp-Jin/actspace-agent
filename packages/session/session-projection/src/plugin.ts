@@ -10,9 +10,11 @@ export type ProjectionContributor = {
 export type ProjectionContributorOptions = { readonly harnessId?: string };
 
 type ContributorRecord = {
-  /** The implementation applied to sessions: the newest live holder's, or the last one after every holder left. */
+  /** The implementation applied to sessions: the oldest live holder's, or the last one after every holder left. */
   contributor: ProjectionContributor;
   readonly holders: Map<symbol, { readonly contributor: ProjectionContributor; readonly harnessId: string | undefined }>;
+  /** The id first appeared after the first live Session: an Agent's own projection, dropped again when its last holder leaves. */
+  readonly late: boolean;
 };
 
 export type SessionProjectionService = {
@@ -34,11 +36,23 @@ export type SessionProjectionService = {
 
 export const SESSION_PROJECTION_SERVICE = bindServiceType<SessionProjectionService>(ACTSPACE_SERVICE_DEFINITIONS.sessionProjection);
 
+/** What a contributor registers, probed on a throwaway registry: the keys with their state versions. Two holders of one id must agree on it. */
+function shapeOf(contributor: ProjectionContributor): string {
+  const probe = new SessionProjectionRegistry();
+  try { contributor.register(probe, text => text); }
+  catch (error) { throw new Error(`Projection contributor ${contributor.id} could not register its projections: ${error instanceof Error ? error.message : String(error)}`); }
+  return JSON.stringify(Object.entries(probe.stateVersions).sort(([a], [b]) => a.localeCompare(b)));
+}
+
 /**
  * Projection is derived from history, so it does not depend on which Harness is live. Contributors are added by Host rows
- * or by Harness copies (with a `harnessId`); the set of ids is fixed once the first live session is restored (reading history to build summaries does not count), after which
- * Harnesses may only join or leave an id that already exists. An id keeps its last implementation when every holder
- * has left, so a session restored between two Harness generations still projects the same way.
+ * or by Harness copies (with a `harnessId`). The first live session (reading history to build summaries does not count)
+ * closes the door only on CHANGING an id: a Harness (an Agent's, typically) may still bring a NEW id afterwards, which
+ * applies to the Sessions opened or read from then on, and leaves again with its last holder. An id that already exists can
+ * be joined and left by any Harness, but only with the same keys and state versions as the implementation in use, which stays
+ * the oldest holder's. An id that existed when the door closed keeps its last implementation when every holder has left, so a
+ * session restored between two Harness generations still projects the same way. Cached reads see a late id through
+ * their state versions, so they are rebuilt, never reused with a missing key.
  */
 export function createSessionProjectionService(): SessionProjectionService {
   const contributors = new Map<string, ContributorRecord>();
@@ -47,20 +61,28 @@ export function createSessionProjectionService(): SessionProjectionService {
     createRegistry: (accepts?: (event: SessionEventEnvelopeV1) => boolean) => new SessionProjectionRegistry(accepts),
     registerContributor: (contributor: ProjectionContributor, options: ProjectionContributorOptions = {}) => {
       const existing = contributors.get(contributor.id);
-      if (existing === undefined && sealed) throw new Error("Register projection contributors before restoring sessions.");
       if (existing !== undefined && (options.harnessId === undefined || [...existing.holders.values()].some(holder => holder.harnessId === undefined))) {
         throw new Error(`Duplicate projection contributor ${contributor.id}.`);
       }
-      const record = existing ?? { contributor, holders: new Map() };
+      if (existing !== undefined) {
+        // A different Harness may only join with the definition already in use: a changed key or state version would
+        // make cached reads and checkpoints of every Session disagree about this id.
+        const incumbent = [...existing.holders.values()][0];
+        if (incumbent !== undefined && incumbent.harnessId !== options.harnessId && shapeOf(incumbent.contributor) !== shapeOf(contributor)) {
+          throw new Error(`Projection id "${contributor.id}" is already in use by Harness "${incumbent.harnessId}" with different keys or state versions; Harness "${options.harnessId}" cannot change it. Keep the same keys and stateVersion, or register your projection under a new id.`);
+        }
+      }
+      const record: ContributorRecord = existing ?? { contributor, holders: new Map(), late: sealed };
       const token = Symbol(contributor.id);
+      // The implementation in use stays the oldest holder's; a newcomer never replaces it while that holder is live.
+      if (record.holders.size === 0) record.contributor = contributor;
       record.holders.set(token, { contributor, harnessId: options.harnessId });
-      record.contributor = contributor;
       contributors.set(contributor.id, record);
       return () => {
         if (!record.holders.delete(token)) return;
-        const newest = [...record.holders.values()].at(-1);
-        if (newest !== undefined) record.contributor = newest.contributor;
-        else if (!sealed && contributors.get(contributor.id) === record) contributors.delete(contributor.id);
+        const oldest = [...record.holders.values()][0];
+        if (oldest !== undefined) record.contributor = oldest.contributor;
+        else if ((!sealed || record.late) && contributors.get(contributor.id) === record) contributors.delete(contributor.id);
       };
     },
     contributorHolders: () => new Map([...contributors].map(([id, record]) => [id, [...record.holders.values()].flatMap(holder => holder.harnessId === undefined ? [] : [holder.harnessId])] as const)),

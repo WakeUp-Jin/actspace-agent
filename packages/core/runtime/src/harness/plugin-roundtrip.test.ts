@@ -74,7 +74,7 @@ async function boot(dataRoot: string, workspace: string, attempt: LaunchAttempt)
 
 async function launch(t: Pick<Fixture, "dataRoot" | "workspace">): Promise<Fixture> {
   resetRuntimeProcessGuardForTest();
-  const launched = await launchWithFallback({ dataRoot: t.dataRoot, customDisabled: false, boot: attempt => boot(t.dataRoot, t.workspace, attempt) });
+  const launched = await launchWithFallback({ migrateLegacy: false, dataRoot: t.dataRoot, customDisabled: false, boot: attempt => boot(t.dataRoot, t.workspace, attempt) });
   const edits = createPluginEdits(getService(launched.value.context, AGENT_RUNTIME_SERVICE)!, { approve: async () => ({ approved: true }) });
   await edits.open();
   return { ...t, launched, edits };
