@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { ContextTextRegistry } from "@actspace/context-texts";
 import { contextSource, historySource, InputSourceRegistry, metricsSource, sessionsSource } from "../sources.js";
 import { tempRoot } from "./helpers.js";
 
@@ -111,4 +112,15 @@ for (const state of ["modified", "warning", "default"] as const) it(`context sou
   if (state === "modified") expect(text).toContain("追加 checks");
   if (state === "warning") expect(text).toContain("基于旧版默认文本");
   if (state === "default") expect(text).toContain("当前使用默认文本");
+});
+
+it("context source describes reductions and includes added Skills among modified entries", async () => {
+  const texts = new ContextTextRegistry();
+  texts.register({ id: "system/test", text: "original default", variables: [], resident: true, owner: { kind: "builtin", pluginId: "test" } });
+  texts.registerBundles([{ name: "checks", order: 0, files: [{ entryId: "system/test", path: "context/system/test.md", mode: "replace", text: "", base: "000000000000" }], skills: [{ entryId: "skills/new", path: "context/skills/new/SKILL.md", text: "body", description: "new" }] }]);
+  const text = await contextSource({ texts: () => texts }).overview(await context());
+  expect(text).toContain("包让常驻文本净减少 13 字符；上限 8000 字符");
+  expect(text).toContain("改过的文本条目：2");
+  expect(text).toContain("skills/new：新增 checks；常驻长度变化 3 字符");
+  expect(text).toContain("常驻文本净减少 16 字符");
 });

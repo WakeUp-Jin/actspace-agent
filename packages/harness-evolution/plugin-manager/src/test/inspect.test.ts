@@ -1,6 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { StartupReport } from "@actspace/harness-control";
+import type { ContextTextEntryDetail } from "@actspace/shared";
 import { runGit } from "@actspace/harness-repo";
 import { afterEach, describe, expect, it } from "vitest";
 import { pluginsView, type InspectEditsView, type InspectHistoryView, type InspectOverview, type InspectPluginsView, type InspectResult, type InspectRuntimeView, type PluginsInput } from "../inspect.js";
@@ -152,4 +153,16 @@ it("context query groups entries, accepts prefixes, and returns defaults/digest/
   const exact = as(await t.edits.inspect({ query: "context", entry: "tool/read_file/description" }), "context");
   expect(exact.entry).toMatchObject({ defaultText: "Read {{limit}} lines", finalText: "Read {{limit}} lines", variables: ["limit"], defaultDigest: expect.stringMatching(/^[a-f0-9]{12}$/) });
   expect(as(await t.edits.inspect({}), "overview").context).toMatchObject({ resident: { limit: 8000 } });
+});
+
+it("context inspection preserves bundle-add provenance and counts it without a replacement", async () => {
+  const t = await setup();
+  const entry: ContextTextEntryDetail = { id: "skills/new", owner: { kind: "bundle", bundle: "checks" }, resident: true, defaultLength: 0, defaultText: "", finalText: "new Skill", variables: [], residentDelta: 3, appendedBy: [], warnings: [], contributions: [{ bundle: "checks", mode: "skill-add", path: "context/skills/new/SKILL.md", text: "new Skill", active: true }] };
+  const texts = { ...t.texts, entry: () => entry, list: () => [entry], snapshot: () => ({ ...t.texts.snapshot(), entries: [entry], resident: { used: 3, limit: 8000 } }) };
+  const edits = t.another({ contextTexts: () => texts });
+  const exact = as(await edits.inspect({ query: "context", entry: entry.id }), "context");
+  expect(exact.entry).toEqual(entry);
+  expect(exact.entry).not.toHaveProperty("defaultDigest");
+  expect(exact.entry).not.toHaveProperty("replacedBy");
+  expect(as(await edits.inspect(), "overview").context).toEqual({ modified: 1, resident: { used: 3, limit: 8000 } });
 });

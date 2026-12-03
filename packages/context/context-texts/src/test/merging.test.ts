@@ -47,6 +47,31 @@ it("counts bundle system text, skill descriptions and resident appends, excludin
   expect(texts.snapshot().resident).toEqual({ used: 15, limit: 10 });
   expect(texts.snapshot().warnings.at(-1)!.code).toBe("resident-limit");
 });
+it("reports bundle Skill additions without inventing a builtin default or replacement in live state and preview", () => {
+  const texts = setup();
+  const skill = { entryId: "skills/new", path: "context/skills/new/SKILL.md", text: "---\nname: new\ndescription: New Skill\n---\nbody", description: "New Skill" };
+  const bundles = [{ name: "added", order: 0, files: [], skills: [skill] }];
+  const preview = texts.preview(bundles);
+  const remove = texts.registerBundles(bundles);
+  const entry = texts.entry(skill.entryId)!;
+  expect(entry).toMatchObject({ owner: { kind: "bundle", bundle: "added" }, finalText: skill.text, contributions: [{ bundle: "added", mode: "skill-add", active: true }] });
+  expect(entry).not.toHaveProperty("replacedBy");
+  expect(entry).not.toHaveProperty("defaultDigest");
+  expect(preview.entry(skill.entryId)).toEqual(entry);
+  expect(texts.snapshot().entries.find(item => item.id === skill.entryId)).toMatchObject({ owner: entry.owner });
+  const conflict = texts.preview([...bundles, { name: "duplicate", order: 1, files: [], skills: [skill] }]);
+  expect(conflict.snapshot().warnings.map(warning => warning.code)).toEqual(["replace-conflict"]);
+  expect(conflict.entry(skill.entryId)?.replacedBy).toBeUndefined();
+  remove();
+  expect(texts.entry(skill.entryId)).toBeUndefined();
+});
+it("keeps the real default and replacement metadata when a bundle replaces an existing Skill", () => {
+  const texts = setup();
+  const original = "original Skill";
+  texts.register({ id: "skills/existing", text: original, variables: [], resident: true, residentText: "original", owner: { kind: "user-file", path: "/skills/existing/SKILL.md", exists: true } });
+  texts.registerBundles([{ name: "override", order: 0, files: [], skills: [{ entryId: "skills/existing", path: "context/skills/existing/SKILL.md", text: "new Skill", description: "new", base: contextTextDigest(original) }] }]);
+  expect(texts.entry("skills/existing")).toMatchObject({ owner: { kind: "user-file" }, defaultText: original, defaultDigest: contextTextDigest(original), replacedBy: "override", contributions: [{ mode: "skill-replace", active: true }] });
+});
 it("validates contribution variables and empty tool replacements without modifying defaults", () => {
   const texts = setup();
   texts.register({ id: "tool/test/description", text: "tool", variables: [], resident: true, owner: { kind: "builtin", pluginId: "test" } });

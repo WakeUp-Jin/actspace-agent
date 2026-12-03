@@ -204,10 +204,10 @@ export function contextSource(deps: { readonly texts: () => import("@actspace/sh
     access: "`harness_inspect`，query 填 `context`；entry 填前缀（例如 `tool/`）列出这一类条目，填完整的 id 读默认文本、摘要和最终文本。",
     async overview() {
       const snapshot = deps.texts().snapshot();
-      const lines = [`- 常驻用量：${snapshot.resident.used} / ${snapshot.resident.limit} 字符`];
-      const modified = snapshot.entries.filter(entry => entry.appendedBy.length || entry.replacedBy);
+      const lines = [snapshot.resident.used < 0 ? `- 包让常驻文本净减少 ${-snapshot.resident.used} 字符；上限 ${snapshot.resident.limit} 字符` : `- 常驻用量：${snapshot.resident.used} / ${snapshot.resident.limit} 字符`];
+      const modified = snapshot.entries.filter(entry => entry.owner.kind === "bundle" || entry.appendedBy.length || entry.replacedBy);
       lines.push(`- 改过的文本条目：${modified.length}`);
-      for (const entry of modified) lines.push(`- ${entry.id}：${[entry.replacedBy ? `覆盖 ${entry.replacedBy}` : "", entry.appendedBy.length ? `追加 ${entry.appendedBy.join("、")}` : "", `常驻长度变化 ${entry.residentDelta} 字符`].filter(Boolean).join("；")}`);
+      for (const entry of modified) lines.push(`- ${entry.id}：${[entry.owner.kind === "bundle" ? `新增 ${entry.owner.bundle}` : "", entry.replacedBy ? `覆盖 ${entry.replacedBy}` : "", entry.appendedBy.length ? `追加 ${entry.appendedBy.join("、")}` : "", entry.residentDelta < 0 ? `常驻文本净减少 ${-entry.residentDelta} 字符` : `常驻长度变化 ${entry.residentDelta} 字符`].filter(Boolean).join("；")}`);
       if (snapshot.bundles.length === 0) lines.push("- 没有启用的上下文文件包，当前使用默认文本。");
       if (snapshot.warnings.length) {
         lines.push("", "需要处理的提醒：");

@@ -181,7 +181,7 @@ export class PluginEdits {
           query: "overview", appVersion,
           bundles: { enabled: repo.value?.bundles.size ?? 0, disabled: repo.value?.disabledBundles.length ?? 0 },
           edits: edits.map((record) => ({ name: record.name, purpose: record.purpose, status: editStatusText(record.status) })),
-          ...(this.options.contextTexts ? { context: { modified: this.options.contextTexts().list().filter(entry => entry.appendedBy.length || entry.replacedBy).length, resident: this.options.contextTexts().snapshot().resident } } : {}),
+          ...(this.options.contextTexts ? { context: { modified: this.options.contextTexts().list().filter(entry => entry.owner.kind === "bundle" || entry.appendedBy.length || entry.replacedBy).length, resident: this.options.contextTexts().snapshot().resident } } : {}),
           docs, next: "查询项：entries（运行中的完整条目表）、plugins（插件树，可带 plugin 看单个插件）、runtime（路径、提交、这次启动）、edits（进行中的修改）、history（最近的提交）、context（文本登记表：每个文本条目的默认文本、追加和覆盖，加常驻用量；可带 entry）。",
         };
       }

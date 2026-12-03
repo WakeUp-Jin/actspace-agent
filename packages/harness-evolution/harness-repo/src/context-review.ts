@@ -65,7 +65,7 @@ export async function checkContextFiles(input: {
           if (problems.length) throw new Explained(`SKILL.md 的开头格式不对：${problems.join("；")}。`, "改好 SKILL.md 开头的头部：name 和目录名相同，description 写一句话说明什么时候用这个 Skill。");
           const base = header!.base;
           if (base !== undefined && (typeof base !== "string" || !/^[a-f0-9]{12}$/.test(base))) throw new Explained(`Skill 的 base 是 ${JSON.stringify(base)}，不是 12 位小写十六进制。`, `base 填原 SKILL.md 整个文件的摘要：用 harness_inspect 的 context 查询，entry 填 ${entryId}，抄 defaultDigest。`);
-          if (involved && target && (!base || (changed.has(file) && base !== target.defaultDigest))) fail(file, defaultProblem(target, typeof base === "string" ? base : undefined), `复制原 Skill 的整个目录进这个包，读一遍上面的默认 SKILL.md，改完后把 SKILL.md 开头的 base 改成 ${target.defaultDigest}。`);
+          if (involved && target?.defaultDigest !== undefined && (!base || (changed.has(file) && base !== target.defaultDigest))) fail(file, defaultProblem(target, typeof base === "string" ? base : undefined), `复制原 Skill 的整个目录进这个包，读一遍上面的默认 SKILL.md，改完后把 SKILL.md 开头的 base 改成 ${target.defaultDigest}。`);
           skills.push({ entryId, path, text: sourceText, description: header!.description as string, ...(typeof base === "string" ? { base } : {}) });
           continue;
         }
@@ -107,16 +107,18 @@ export async function checkContextFiles(input: {
   for (const warning of view.snapshot().warnings) {
     if (warning.code !== "replace-conflict") continue;
     const target = view.entry(warning.entryId ?? "");
-    const replacements = target?.contributions.filter(item => item.mode === "replace" || item.mode === "skill-replace") ?? [];
+    const replacements = target?.contributions.filter(item => item.mode !== "append") ?? [];
     const involved = replacements.find(item => touched.has(item.bundle));
     const name = involved?.bundle ?? (warning.bundle && touched.has(warning.bundle) ? warning.bundle : undefined);
     if (!name || conflicts.has(warning.entryId ?? warning.message)) continue;
     conflicts.add(warning.entryId ?? warning.message);
-    fail(`bundles/${name}/${involved?.path ?? warning.path ?? "context/"}`, warning.message, `改已经覆盖它的包里的文件（${replacements.map(item => item.bundle).join("、") || warning.bundle || "见上面的提醒"}），或者把这个文件改成追加（mode: append）。要换成这个包的覆盖，先停用那个包。`);
+    const others = [...new Set(replacements.filter(item => item.bundle !== name).map(item => item.bundle))];
+    fail(`bundles/${name}/${involved?.path ?? warning.path ?? "context/"}`, warning.message, `改已经覆盖它的包里的文件（${others.join("、") || "见上面的提醒"}），或者把这个文件改成追加（mode: append）。要换成这个包的覆盖，先停用那个包。`);
   }
   if ((touched.size || changed.has("harness.yml")) && view.snapshot().resident.used > view.snapshot().resident.limit) {
     const resident = view.snapshot().resident;
-    fail("harness.yml", `常驻文本超过上限：现在已用 ${snapshot.resident.used} 字符，上限 ${resident.limit} 字符，这次要增加 ${resident.used - snapshot.resident.used} 字符。`, "有两个办法：把只在某些任务里有用的内容改写成 Skill（Skill 正文不占常驻长度）；或者把已有的常驻文本改短、删掉。");
+    const currentUsage = snapshot.resident.used < 0 ? `当前启用的包让常驻文本净减少 ${-snapshot.resident.used} 字符` : `现在已用 ${snapshot.resident.used} 字符`;
+    fail("harness.yml", `常驻文本超过上限：${currentUsage}，上限 ${resident.limit} 字符，这次要增加 ${resident.used - snapshot.resident.used} 字符。`, "有两个办法：把只在某些任务里有用的内容改写成 Skill（Skill 正文不占常驻长度）；或者把已有的常驻文本改短、删掉。");
   }
   return { bundles, view, failures, warnings: view.snapshot().warnings };
 }

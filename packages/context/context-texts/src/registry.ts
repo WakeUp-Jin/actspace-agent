@@ -84,7 +84,7 @@ function defaultView(defaults: readonly ContextTextRegistration[], bundles: read
       return;
     }
     if (!entry && (ownSystem || skill)) {
-      entry = { id, text: "", variables: [], resident: true, owner: { kind: "builtin", pluginId: contribution.bundle }, ...(skill ? { residentText: "" } : {}) };
+      entry = { id, text: "", variables: [], resident: true, owner: { kind: "bundle", bundle: contribution.bundle }, ...(skill ? { residentText: "" } : {}) };
       registrations.set(id, entry);
     }
     const warn = (code: ContextTextWarning["code"], message: string) => warnings.push({ code, message, entryId: id, bundle: contribution.bundle, path: contribution.path });
@@ -98,7 +98,7 @@ function defaultView(defaults: readonly ContextTextRegistration[], bundles: read
     }
     if (replace && entry.owner.kind === "user-file" && (!entry.owner.exists || contribution.base !== contextTextDigest(entry.text))) {
       warn("user-content-changed", `${id} 是用户自己的文件，它的内容已经变了或者文件不存在，基于旧内容的覆盖已停用，追加仍然有效。需要覆盖的话，读一遍现在的内容，更新覆盖和 base。`); active = false;
-    } else if (replace && contribution.base !== contextTextDigest(entry.text)) warn("stale-base", `${id} 的覆盖基于旧版默认文本：默认文本在这之后变过，覆盖仍然生效。读一遍新的默认文本，更新覆盖的内容和 base，或者删掉这个覆盖。`);
+    } else if (replace && entry.owner.kind !== "bundle" && contribution.base !== contextTextDigest(entry.text)) warn("stale-base", `${id} 的覆盖基于旧版默认文本：默认文本在这之后变过，覆盖仍然生效。读一遍新的默认文本，更新覆盖的内容和 base，或者删掉这个覆盖。`);
     if (!skill) {
       const check = checkContextTemplateVariables(contribution.text, entry.variables);
       if (check.unknown.length) { warn("unknown-variable", `用了这个条目没有声明的变量：${check.unknown.join("、")}；可用的变量：${entry.variables.join("、") || "无"}。这个文件没有生效，删掉或改正变量名。`); active = false; }
@@ -127,8 +127,9 @@ function defaultView(defaults: readonly ContextTextRegistration[], bundles: read
     used += residentDelta;
     details.set(entry.id, immutable({
       id: entry.id, owner: entry.owner, resident: entry.resident, defaultLength: entry.text.length, residentDelta,
-      appendedBy: appends.map(item => item.bundle), ...(replacement ? { replacedBy: replacement.bundle } : {}),
-      warnings: warnings.filter(warning => warning.entryId === entry.id), defaultText: entry.text, defaultDigest: contextTextDigest(entry.text), variables: entry.variables,
+      appendedBy: appends.map(item => item.bundle), ...(replacement && replacement.mode !== "skill-add" ? { replacedBy: replacement.bundle } : {}),
+      warnings: warnings.filter(warning => warning.entryId === entry.id), defaultText: entry.text,
+      ...(entry.owner.kind === "bundle" ? {} : { defaultDigest: contextTextDigest(entry.text) }), variables: entry.variables,
       finalText, contributions: items,
     }));
   }

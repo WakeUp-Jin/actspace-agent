@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
+import { ContextTextRegistry } from "@actspace/context-texts";
 import type { ContextTextEntryDetail, ContextTextsService, ContextTextsView, ContextTextWarning } from "@actspace/shared";
 import { checkContextFiles, contextReviewChanges } from "../context-review.js";
 import type { RepoContent } from "../read.js";
@@ -52,8 +53,11 @@ describe("context submit validation", () => {
     expect(result.warnings[0]?.code).toBe("stale-base");
   });
   it("rejects competing replacements using the preview's conflict", async () => {
-    const texts = fakeTexts({ warnings: [{ code: "replace-conflict", bundle: "test", path: "context/tool/read_file/description.md", entryId: detail.id, message: "other already replaces it" }], entries: [{ ...detail, contributions: [{ bundle: "other", mode: "replace", path: "context/tool/read_file/description.md", text: "x", active: true }] }] });
-    expect((await check("context/tool/read_file/description.md", replace("x"), { texts })).failures[0]?.nextStep).toContain("other");
+    const texts = fakeTexts({ warnings: [{ code: "replace-conflict", bundle: "test", path: "context/tool/read_file/description.md", entryId: detail.id, message: "other already replaces it" }], entries: [{ ...detail, contributions: [
+      { bundle: "other", mode: "replace", path: "context/tool/read_file/description.md", text: "x", active: true },
+      { bundle: "test", mode: "replace", path: "context/tool/read_file/description.md", text: "y", active: false },
+    ] }] });
+    expect((await check("context/tool/read_file/description.md", replace("x"), { texts })).failures[0]?.nextStep).toContain("改已经覆盖它的包里的文件（other）");
   });
   it("rejects empty tool descriptions", async () => {
     expect((await check("context/tool/read_file/description.md", replace("  \n"))).failures[0]?.message).toContain("不能为空");
@@ -68,6 +72,22 @@ describe("context submit validation", () => {
     const result = await check("context/tool/read_file/description.md", append("x"), { texts });
     expect(result.failures[0]).toMatchObject({ message: expect.stringContaining("现在已用 0 字符，上限 8000 字符，这次要增加 8001 字符"), nextStep: expect.stringContaining("Skill") });
     expect(result.failures[0]?.nextStep).toContain("改短");
+  });
+  it("describes negative resident usage as a net reduction while preserving the signed calculation", async () => {
+    const texts = fakeTexts({ used: -244 });
+    texts.preview = vi.fn(() => fakeTexts({ used: 8001 }));
+    const result = await check("context/tool/read_file/description.md", append("x"), { texts });
+    expect(result.failures[0]?.message).toContain("当前启用的包让常驻文本净减少 244 字符，上限 8000 字符，这次要增加 8245 字符");
+    expect(result.failures[0]?.message).not.toContain("已用 -");
+  });
+  it("lets a bundle edit its own added Skill without asking for an invented default digest", async () => {
+    const texts = new ContextTextRegistry();
+    const path = "context/skills/review/SKILL.md";
+    texts.registerBundles([{ name: "test", order: 0, files: [], skills: [{ entryId: "skills/review", path, text: "---\nname: review\ndescription: Old\n---\nbody", description: "Old" }] }]);
+    const result = await check(path, "---\nname: review\ndescription: Review\n---\nnew body", { texts });
+    expect(result.failures).toEqual([]);
+    expect(result.view.entry("skills/review")).toMatchObject({ owner: { kind: "bundle", bundle: "test" }, contributions: [{ mode: "skill-add" }] });
+    expect(result.view.entry("skills/review")).not.toHaveProperty("defaultDigest");
   });
   it("rejects malformed Skills", async () => {
     expect((await check("context/skills/review/SKILL.md", "---\nname: review\n---\nbody")).failures[0]?.message).toContain("description");

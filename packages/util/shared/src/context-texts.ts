@@ -9,6 +9,7 @@ export type ContextTextGetter = (id: string, variables?: ContextTextVariables) =
 /** Missing global rule files are registered with an empty default and `exists: false`. */
 export type ContextTextOwner =
   | { readonly kind: "builtin"; readonly pluginId: string }
+  | { readonly kind: "bundle"; readonly bundle: string }
   | { readonly kind: "user-file"; readonly path: string; readonly exists: boolean };
 
 export type ContextTextRegistration = {
@@ -61,6 +62,7 @@ export type ContextTextWarning = {
   readonly path?: string;
 };
 
+/** `used` is the bundles' net resident-length change, not total prompt length; shorter replacements can make it negative. */
 export type ContextResidentUsage = { readonly used: number; readonly limit: number };
 export type ContextTextModification = {
   readonly bundle: string;
@@ -88,8 +90,8 @@ export type ContextTextEntrySummary = {
 
 export type ContextTextEntryDetail = ContextTextEntrySummary & {
   readonly defaultText: string;
-  /** sha256 of the entire default text, first 12 lowercase hex digits. */
-  readonly defaultDigest: string;
+  /** sha256 of the entire default text, first 12 lowercase hex digits. Absent for bundle additions with no default. */
+  readonly defaultDigest?: string;
   readonly variables: readonly string[];
   /** Final template before runtime variables are substituted. */
   readonly finalText: string;
