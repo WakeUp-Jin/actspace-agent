@@ -7,6 +7,7 @@ import { contextPaginationScenario } from "./context-pagination";
 import { deepseekToolsScenario } from "./deepseek-tools";
 import { emptyScenario, noWorkspaceScenario } from "./empty";
 import { handsScenario } from "./hands";
+import { harnessEvolutionScenario } from "./harness-evolution";
 import { longSessionScenario } from "./long-session";
 import { markdownScenario } from "./markdown";
 import { pluginEditScenario } from "./plugin-edit";
@@ -36,6 +37,7 @@ export type MockScenario =
   | "compaction"
   | "side-chat"
   | "harness-stats"
+  | "harness-evolution"
   | "usage-stats"
   | "markdown"
   | "script-execution"
@@ -67,6 +69,8 @@ export const MOCK_SCENARIOS: Readonly<Record<MockScenario, (clock: MockClock) =>
   hands: handsScenario,
   // 「Harness 统计」页的数据在 harness-stats-fixture.ts，会话侧沿用空场景；起始位置见 components/harness-stats/dev-start.ts。
   "harness-stats": emptyScenario,
+  // 「Harness 自进化」页（V3 上下文自进化示例）直接打开，数据在 harness-evolution-fixture.ts。
+  "harness-evolution": harnessEvolutionScenario,
   "usage-stats": emptyScenario,
 };
 

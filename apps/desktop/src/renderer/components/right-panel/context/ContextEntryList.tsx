@@ -1,4 +1,5 @@
 import { ContextEntryText } from "./ContextEntryText";
+import { modifiedByLabel } from "../../context-changes/context-change-model";
 import { useState } from "react";
 import { Check, ChevronRight, Copy, Search } from "lucide-react";
 import { formatApproxTokens, formatShare, formatSignedTokens } from "../../../context-format";
@@ -86,6 +87,7 @@ function EntryRow({ entry, category, grandTotal, open, onToggle }: {
   onToggle: () => void;
 }) {
   const share = category.totalTokens > 0 ? entry.estimatedTokens / category.totalTokens : 0;
+  const marker = modifiedByLabel(entry.modifiedBy);
   return (
     <div className={cn("ml-[23px] mr-2 rounded-act-sm", open && "bg-surface-subtle")}>
       <button type="button" aria-expanded={open} onClick={onToggle} className={cn(ITEM_ROW_CLASS, ROW_FOCUS_CLASS)}>
@@ -93,6 +95,7 @@ function EntryRow({ entry, category, grandTotal, open, onToggle }: {
           className={cn("shrink-0 text-text-faint transition-transform duration-(--motion-fast)", open && "rotate-90")} />
         {entry.source ? <span className={cn(KIND_CHIP_CLASS, "font-mono")}>{entry.source}</span> : null}
         <EntryTitle entry={entry} />
+        {marker ? <span className="max-w-[150px] shrink truncate rounded-act-xs bg-info-soft px-1.5 text-act-xxs leading-4 text-on-info" title={`${marker}（上下文文件改过这一条）`} data-testid="modified-by">{marker}</span> : null}
         {entry.isNew
           ? <DeltaBadge tone="new">新增</DeltaBadge>
           : entry.tokenDelta !== 0 ? <DeltaBadge tone={entry.tokenDelta > 0 ? "up" : "down"}>{formatSignedTokens(entry.tokenDelta)}</DeltaBadge> : null}

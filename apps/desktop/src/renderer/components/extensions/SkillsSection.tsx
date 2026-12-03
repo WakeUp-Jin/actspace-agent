@@ -19,6 +19,11 @@ const SOURCE_LABELS: Record<string, string> = {
   claude: ".claude",
 };
 
+/** 上下文文件包里的 Skill 来源是 `package:<包名>`，写成「插件包 包名」。 */
+function sourceLabel(source: string): string {
+  return source.startsWith("package:") ? `插件包 ${source.slice("package:".length)}` : SOURCE_LABELS[source] ?? source;
+}
+
 export function SkillsSection({
   settings,
   onUpdate,
@@ -139,7 +144,7 @@ export function SkillsSection({
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-act-sm font-medium text-text-main">{item.name}</span>
                     <span className="inline-flex items-center rounded-full bg-surface-subtle px-2 py-0.5 text-act-xxs font-medium text-text-faint">
-                      {item.scope === "project" ? "项目" : item.scope === "official" ? "官方" : "用户"} · {SOURCE_LABELS[item.source] ?? item.source}
+                      {item.scope === "project" ? "项目" : item.scope === "official" ? "官方" : "用户"} · {sourceLabel(item.source)}
                     </span>
                     {item.status === "warning" ? (
                       <span className="inline-flex items-center gap-1 rounded-full bg-danger-soft px-2 py-0.5 text-act-xxs font-medium text-on-danger">

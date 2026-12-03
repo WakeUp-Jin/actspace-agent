@@ -44,7 +44,36 @@ type EditsViewLike = {
   }[];
 };
 
-export type PluginBundleInspector = { inspect(input: { query: "plugins" | "runtime" | "edits" }): Promise<unknown> };
+/**
+ * The part of its `context` view this page reads: who touched each text entry. `appendedBy`, `replacedBy` and a bundle-owned
+ * entry (a Skill the bundle added) are the only ways a bundle shows up; Skill entries are `skills/<name>`.
+ */
+export type ContextViewLike = {
+  readonly groups?: Readonly<Record<string, readonly {
+    readonly id: string;
+    readonly owner?: { readonly kind: string; readonly bundle?: string };
+    readonly appendedBy?: readonly string[];
+    readonly replacedBy?: string;
+  }[]>>;
+};
+
+export type PluginBundleInspector = { inspect(input: { query: "plugins" | "runtime" | "edits" | "context" }): Promise<unknown> };
+
+/** Per bundle: how many ordinary text entries it changed and how many Skills it added or replaced. */
+export function contextCounts(view: ContextViewLike | undefined): ReadonlyMap<string, { textEntries: number; skills: number }> {
+  const counts = new Map<string, { textEntries: number; skills: number }>();
+  for (const entries of Object.values(view?.groups ?? {})) {
+    for (const entry of entries) {
+      const bundles = new Set([...(entry.appendedBy ?? []), ...(entry.replacedBy ? [entry.replacedBy] : []), ...(entry.owner?.kind === "bundle" && entry.owner.bundle ? [entry.owner.bundle] : [])]);
+      for (const bundle of bundles) {
+        const count = counts.get(bundle) ?? { textEntries: 0, skills: 0 };
+        if (entry.id.startsWith("skills/")) count.skills += 1; else count.textEntries += 1;
+        counts.set(bundle, count);
+      }
+    }
+  }
+  return counts;
+}
 
 const BUILTIN_GROUP = "内置";
 const TIMING_ORDER: readonly PluginEffectiveTiming[] = ["next-step", "idle", "restart"];
@@ -57,13 +86,15 @@ export async function readBundlesState(input: {
   /** The value this start ran with. */
   readonly customDisabledAtStart: boolean;
 }): Promise<PluginBundlesState> {
-  const [plugins, runtime, edits] = await Promise.all([
+  const [plugins, runtime, edits, context] = await Promise.all([
     input.inspector.inspect({ query: "plugins" }),
     input.inspector.inspect({ query: "runtime" }),
     // The edit list only refines the fallback banner; a failed read must not hide the rest of the page.
     input.inspector.inspect({ query: "edits" }).catch(() => ({ edits: [] })),
-  ]) as [PluginsViewLike, RuntimeViewLike, EditsViewLike];
-  return mapBundlesState(plugins, runtime, edits, input);
+    // The text registry only exists while the Host runs (the offline inspector throws); without it the rows just omit the counts.
+    input.inspector.inspect({ query: "context" }).catch(() => undefined),
+  ]) as [PluginsViewLike, RuntimeViewLike, EditsViewLike, ContextViewLike | undefined];
+  return mapBundlesState(plugins, runtime, edits, input, context);
 }
 
 export function mapBundlesState(
@@ -71,8 +102,10 @@ export function mapBundlesState(
   runtime: RuntimeViewLike,
   edits: EditsViewLike,
   input: { readonly hostRunning: boolean; readonly customDisabled: boolean; readonly customDisabledAtStart: boolean },
+  context?: ContextViewLike,
 ): PluginBundlesState {
   const bundles: PluginBundleItem[] = [];
+  const counts = contextCounts(context);
   const marks = new Map<string, { id: string; replacedBy?: string; disabledBy?: string }>();
   for (const group of plugins.groups) {
     if (group.name === BUILTIN_GROUP) {
@@ -85,7 +118,7 @@ export function mapBundlesState(
       }
       continue;
     }
-    bundles.push(bundleOf(group));
+    bundles.push(bundleOf(group, counts.get(group.name)));
   }
   const { pendingRestart, pendingIdle } = splitPending(runtime.pending, edits);
   return {
@@ -126,7 +159,7 @@ function unresolvedFailedEdit(fallback: PluginFallbackInfo | null, view: EditsVi
   return (same ?? failed.find((edit) => pluginId === undefined || edit.failure?.pluginId === undefined))?.name ?? null;
 }
 
-function bundleOf(group: PluginsViewLike["groups"][number]): PluginBundleItem {
+function bundleOf(group: PluginsViewLike["groups"][number], contextCount?: { textEntries: number; skills: number }): PluginBundleItem {
   const plugins: PluginBundlePlugin[] = group.plugins.flatMap((plugin) => plugin.folder === undefined ? [] : [{ id: plugin.id, side: plugin.side, folder: plugin.folder, state: plugin.state, effective: plugin.effective, tools: [...plugin.tools] }]);
   const failedPlugin = group.plugins.find((plugin) => plugin.state === "加载失败");
   const failure = group.failure ?? failedPlugin?.failure;
@@ -134,6 +167,8 @@ function bundleOf(group: PluginsViewLike["groups"][number]): PluginBundleItem {
   if (!group.enabled) status = "disabled";
   else if (failure !== undefined || failedPlugin !== undefined) status = "failed";
   else if (group.plugins.some((plugin) => plugin.state === "运行中")) status = "running";
+  // A context-only bundle has no plugin to be 「running」; the registry holding its entries is what running means.
+  else if (group.plugins.length === 0 && contextCount !== undefined) status = "running";
   else status = "not-loaded";
   const effective = plugins.reduce<PluginEffectiveTiming | undefined>((latest, plugin) => latest === undefined || TIMING_ORDER.indexOf(plugin.effective) > TIMING_ORDER.indexOf(latest) ? plugin.effective : latest, undefined);
   return {
@@ -141,6 +176,8 @@ function bundleOf(group: PluginsViewLike["groups"][number]): PluginBundleItem {
     enabled: group.enabled,
     status,
     plugins,
+    ...(contextCount?.textEntries ? { textEntries: contextCount.textEntries } : {}),
+    ...(contextCount?.skills ? { skills: contextCount.skills } : {}),
     ...(status === "failed" ? { failure: failure ?? { message: "加载失败" } } : {}),
     ...(effective ? { effective } : {}),
   };

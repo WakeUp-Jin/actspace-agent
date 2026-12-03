@@ -18,6 +18,8 @@ import { RestartAppButton } from "../extensions/RestartAppButton";
 import { usePluginEditOutcome } from "./plugin-edit-outcome-context";
 import { ApprovalCard, useApprovalDecision, type ApprovalDecisionState } from "./ApprovalParts";
 import { UnifiedDiffLines } from "./FileDiffBlock";
+import { ContextChangeEntries } from "../context-changes/ContextChangeEntries";
+import { filesBesidesContext, signedChars, totalResidentDelta } from "../context-changes/context-change-model";
 import { TOOL_LOG_LINE_CLASS, TOOL_LOG_LINE_ERROR_CLASS } from "./toolLogStyles";
 import { FILE_STATUS_TEXT, PLUGIN_EDIT_FIXED_WARNING, baselineText, countDiff, describeResult, headlineText, keyFactText, parsePluginEditResult, sharedBundlePrefix, timingText, totalDiff, type PluginEditResultView } from "./plugin-edit-model";
 
@@ -87,8 +89,11 @@ function FileRow({ file, id, prefix }: { file: PluginEditReviewFile; id: string;
 
 /** 「查看改动」展开的内容：目的、事实行、改动摘要、文件清单、固定提示。 */
 function ReviewDetails({ review, requestId }: { review: PluginEditReview; requestId: string }) {
-  const total = totalDiff(review.files);
-  const prefix = sharedBundlePrefix(review.files);
+  const contextChanges = review.changes?.context ?? [];
+  // 条目行已经写出了上下文文件的改动，文件清单里不再重复。
+  const files = filesBesidesContext(review.files, contextChanges);
+  const total = totalDiff(files);
+  const prefix = sharedBundlePrefix(files);
   return (
     <div className="flex flex-col gap-2.5 border-t border-line px-3 py-2.5">
       <p className="text-act-sm text-text-muted">{review.purpose}</p>
@@ -97,15 +102,22 @@ function ReviewDetails({ review, requestId }: { review: PluginEditReview; reques
         {review.kernelPlugins.length > 0 ? <Row label="内核插件"><span className="font-mono text-act-xs">{review.kernelPlugins.join("、")}</span></Row> : null}
         {review.hostPlugins.length > 0 ? <Row label="Host 插件"><span className="font-mono text-act-xs">{review.hostPlugins.join("、")}</span></Row> : null}
         {review.hostCapabilities.length > 0 ? <Row label="Host 能力"><span className="font-mono text-act-xs">{review.hostCapabilities.join("、")}</span></Row> : null}
+        {contextChanges.length > 0 ? <Row label="常驻"><span className="tabular-nums">{totalResidentDelta(contextChanges) === 0 ? "不变" : `${signedChars(totalResidentDelta(contextChanges))} 字符`}</span></Row> : null}
         {review.summary.length > 0 ? <Row label="改动"><ul className="flex flex-col gap-0.5">{review.summary.map((line, index) => <li key={index}>{line}</li>)}</ul></Row> : null}
       </div>
-      <div>
+      {contextChanges.length > 0 ? (
+        <div data-testid="context-changes">
+          <div className="mb-0.5 px-1 text-act-xs text-text-faint">{contextChanges.length} 个文本条目</div>
+          <ContextChangeEntries changes={contextChanges} keyPrefix={requestId} />
+        </div>
+      ) : null}
+      {files.length > 0 ? <div>
         <div className="mb-0.5 flex items-center justify-between gap-2 px-1 text-act-xs text-text-faint">
-          <span className="min-w-0 truncate">{prefix ? <><span className="font-mono">{prefix}</span> · </> : null}{review.files.length} 个文件</span>
+          <span className="min-w-0 truncate">{prefix ? <><span className="font-mono">{prefix}</span> · </> : null}{files.length} 个文件</span>
           <span className="flex-none font-mono"><span className="diff-additions">+{total.added}</span><span className="diff-deletions">-{total.removed}</span></span>
         </div>
-        {review.files.map((file) => <FileRow key={file.path} file={file} prefix={prefix} id={`${requestId}-${file.path}`} />)}
-      </div>
+        {files.map((file) => <FileRow key={file.path} file={file} prefix={prefix} id={`${requestId}-${file.path}`} />)}
+      </div> : null}
       <p className="flex items-start gap-1.5 px-1 text-act-xs text-text-faint">
         <TriangleExclamationPoint size={13} aria-hidden="true" className="mt-px flex-none text-on-warning" />
         <span>{PLUGIN_EDIT_FIXED_WARNING}</span>

@@ -19,11 +19,16 @@ export async function listFixedRendererSkills(input: {
   readonly workspaceRoot: string;
   readonly homeDir: string;
   readonly disabled: readonly string[];
+  /** 上下文文件包里带的 Skill：`root` 是包的目录，`path` 是包内的 SKILL.md（带 `context/`）。来源写 `package:<包名>`。 */
+  readonly packageSkills?: readonly { readonly bundle: string; readonly root: string; readonly path: string }[];
 }): Promise<SkillListResult> {
+  const packageRoots = (input.packageSkills ?? []).map((skill) => ({ path: dirname(join(skill.root, skill.path)), source: `package:${skill.bundle}`, scope: "user" as const }));
   const roots = [
     { path: join(input.workspaceRoot, ".actspace", "skills"), source: ".actspace/skills", scope: "project" as const },
     { path: join(input.workspaceRoot, ".agents", "skills"), source: ".agents/skills", scope: "project" as const },
     { path: join(input.workspaceRoot, ".claude", "skills"), source: ".claude/skills", scope: "project" as const },
+    // 包里的 Skill 在项目之后、用户目录之前：和 Host 的目录一样，包对内置 Skill 的覆盖排在内置之前。
+    ...packageRoots,
     { path: homePath(input.dataRoot, "skills"), source: "actspace-home", scope: "user" as const },
     { path: join(input.homeDir, ".agents", "skills"), source: "agents-user", scope: "user" as const },
     { path: join(input.homeDir, ".claude", "skills"), source: "claude-user", scope: "user" as const },

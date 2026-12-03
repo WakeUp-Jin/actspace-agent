@@ -12,6 +12,14 @@ export function profileService<K extends keyof ProfileServices>(profile: Profile
 }
 
 /**
+ * 取一个 `ProfileServices` 还没收录的服务（例如文本登记表 `context.texts`），调用方自己写出类型；没注册时是 `undefined`。
+ * 服务进了 `ProfileServices` 就改用 `profileService`。
+ */
+export function untypedProfileService<T>(profile: ProfileLike, id: string): T | undefined {
+  return profile.context.get?.(id) as T | undefined;
+}
+
+/**
  * `ProfileServices` 里有一项的类型丢了，下面这一行就编译不过（报「用不到的 @ts-expect-error」）。
  * Runtime 的声明文件里只要有一处引用在主进程这边解析不到，那一项就没有类型了，而且不报错：照样能编译，只是不再检查。
  */

@@ -5,6 +5,7 @@
  * 两边的数字因此一定相同。只返回明细与原文，预览、全文由调用方决定是否保留。
  */
 import type { ContextPanelBucketKey, ContextPanelEntry } from "./context-panel";
+import type { ContextTextModification } from "./context-texts";
 import { MESSAGE_OVERHEAD, estimateBlock, estimateContent, estimateItem, estimateMessage } from "./token-estimate";
 
 export type ContextSystemSectionInput = { readonly id: string; readonly owner: string; readonly order: number; readonly content: unknown; readonly provenance?: unknown };
@@ -60,6 +61,18 @@ function ruleFileOf(section: ContextSystemSectionInput): { readonly path: string
   const path = record(section.provenance).path;
   return typeof value.content === "string" && typeof path === "string" && path.length > 0 ? { path, content: value.content } : null;
 }
+/** 段的 provenance 里 `contextTexts: [{ bundle, mode }]` 是上下文文件改过这一段的记录（引擎写）；格式不对的项忽略。 */
+function modifiedByOf(provenance: unknown): { readonly modifiedBy?: readonly ContextTextModification[] } {
+  const list = record(provenance).contextTexts;
+  if (!Array.isArray(list)) return {};
+  const modes = new Set<string>(["append", "replace", "skill-add", "skill-replace"]);
+  const modifiedBy = list.flatMap(value => {
+    const item = record(value);
+    return typeof item.bundle === "string" && typeof item.mode === "string" && modes.has(item.mode) ? [{ bundle: item.bundle, mode: item.mode as ContextTextModification["mode"] }] : [];
+  });
+  return modifiedBy.length > 0 ? { modifiedBy } : {};
+}
+
 /** 标题最多 80 个字符；路径超长时保留末尾，文件名不能被切掉。完整路径另放在条目的 `path` 里。 */
 function shortenPath(path: string): string { return path.length <= 80 ? path : `…${path.slice(-79)}`; }
 
@@ -75,7 +88,7 @@ export function describeSystemEntries(input: { readonly sections: readonly Conte
     // 来源段落的 plugin/id 本身就是稳定身份；技能调用与目录用插件给的不同段落 id。
     // 规则文件：标题是文件路径，展开是规则正文；估算仍按发给模型的内容算。
     const rule = bucket === "rules" ? ruleFileOf(section) : null;
-    const item = described({ key: contextEntryKey("section", section.owner, section.id), bucket, title: rule ? shortenPath(rule.path) : section.id, source: section.owner, ...(rule ? { path: rule.path } : {}) }, typeof section.content === "string" ? section.content.trim() : section.content, estimateItem);
+    const item = described({ key: contextEntryKey("section", section.owner, section.id), bucket, title: rule ? shortenPath(rule.path) : section.id, source: section.owner, ...(rule ? { path: rule.path } : {}), ...modifiedByOf(section.provenance) }, typeof section.content === "string" ? section.content.trim() : section.content, estimateItem);
     push(list, item && rule ? { entry: item.entry, text: rule.content } : item);
   }
   if (input.modelFacts.length) {

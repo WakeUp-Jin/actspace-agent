@@ -45,6 +45,23 @@ describe("自写插件包 group in 扩展 › 插件", () => {
     expect(within(failed).getByText("TypeError: host.sessions.create is not a function")).toBeVisible();
   });
 
+  it("shows one gray line for the context text entries and Skills a bundle carries", async () => {
+    setupBridge({ "plugins.getBundles": vi.fn(async () => mockState()) });
+    const { group } = await openPluginsTab();
+
+    // 只带上下文文件的包没有插件，但仍然显示成运行中，并写明改了几个文本条目、带了几个 Skill。
+    const kit = within(group).getByText("review-kit").closest("[data-bundle]") as HTMLElement;
+    expect(within(kit).getByText("运行中")).toBeVisible();
+    expect(within(kit).getByText("改了 1 个文本条目")).toBeVisible();
+    expect(within(kit).getByText("带了 1 个 Skill")).toBeVisible();
+    const hints = within(group).getByText("read-hints").closest("[data-bundle]") as HTMLElement;
+    expect(within(hints).getByText("改了 2 个文本条目")).toBeVisible();
+    expect(within(hints).queryByText(/个 Skill/)).toBeNull();
+    // 没有上下文改动的包不显示这一行。
+    const logging = within(group).getByText("read-file-logging").closest("[data-bundle]") as HTMLElement;
+    expect(within(logging).queryByText(/个文本条目/)).toBeNull();
+  });
+
   it("marks the replaced row of the built-in list", async () => {
     const row = { id: "filesystem-read", title: "读文件", description: "读取工作区文件", scope: "session" as const, directory: "filesystem", canDisable: false, loaded: true, enabled: true };
     setupBridge({
@@ -233,7 +250,8 @@ describe("自写插件包 group in 扩展 › 插件", () => {
     expect(within(group).queryByText("重启后停用")).toBeNull();
     await user.click(await within(group).findByRole("switch", { name: "停用全部自写插件" }));
     await waitFor(() => expect(updateV4).toHaveBeenCalledWith(expect.objectContaining({ namespace: "tools", patch: { customPluginsDisabled: true } })));
-    expect((await within(group).findAllByText("重启后停用")).length).toBe(2);
+    // 每个启用的包一行：weather-tool、read-hints、review-kit 和 read-file-logging。
+    expect((await within(group).findAllByText("重启后停用")).length).toBe(4);
     // 行变淡、单个开关不可用。
     expect(within(group).getByRole("switch", { name: "weather-tool" })).toBeDisabled();
     expect(within(group).getAllByRole("button", { name: "立即重启" }).length).toBeGreaterThan(0);

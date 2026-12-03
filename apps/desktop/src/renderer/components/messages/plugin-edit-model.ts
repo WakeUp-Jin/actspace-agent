@@ -2,6 +2,7 @@
 import type { MessageBlock } from "@actspace/shared";
 import type { PluginEditReview, PluginEditReviewFile } from "@actspace/shared/runtime-v2";
 import { TIMING_TEXT } from "../extensions/plugin-bundles-model";
+import { contextHeadline } from "../context-changes/context-change-model";
 
 /** 固定的提示：这些代码没有隔离，审批卡上始终显示，不随内容变化。 */
 export const PLUGIN_EDIT_FIXED_WARNING = "这些代码会在应用进程里运行，没有隔离。";
@@ -40,6 +41,9 @@ export function headlineText(review: Pick<PluginEditReview, "summary" | "changes
     tools.changed.length > 0 ? `修改工具 ${tools.changed.join("、")}` : "",
     tools.removed.length > 0 ? `去掉工具 ${tools.removed.join("、")}` : "",
   ].filter(Boolean) : [];
+  // 上下文改动：只有一个文本条目时写 id，多个写「等 N 个」；窄窗时这一段和其他「做什么」一起先被截断。
+  const context = review.changes?.context ?? [];
+  if (context.length > 0) parts.push(contextHeadline(context));
   if (parts.length > 0) return parts.join("，");
   const first = review.summary[0]?.split("：")[0]?.trim();
   return first || "插件修改";

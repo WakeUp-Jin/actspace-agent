@@ -119,6 +119,7 @@ export function HarnessEvolutionPage({ onOpenSession, resolveSessionTitle }: { o
             {rows.length > 0 ? (
               <EvolutionPending
                 rows={rows}
+                resident={feed.overview.resident}
                 detailVersion={detailVersion}
                 onDecide={(edit, index, decision, reason) => queue.decide({ id: edit.id, title: edit.title, decision, reason, index, effective: effectiveById.current.get(edit.id) })}
                 onUndo={queue.undo}

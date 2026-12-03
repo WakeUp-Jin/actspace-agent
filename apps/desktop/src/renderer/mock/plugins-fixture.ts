@@ -91,11 +91,11 @@ export function mockPythonRuntimeStatus(): PythonRuntimeStatus {
   };
 }
 
-/** 自写插件包的假数据：三个包（一个替换内置、一个加载失败）、一条回退记录、一个等待重启。 */
+/** 自写插件包的假数据：五个包（一个替换内置、一个加载失败、两个只带上下文文件）、一条回退记录、一个等待重启。 */
 export function createMockBundles(): { get(settings: SettingsV4Snapshot["settings"]): PluginBundlesState; setEnabled(input: PluginSetBundleEnabledInput): PluginSetBundleEnabledResult } {
   const bundles: PluginBundleItem[] = [
     {
-      name: "weather-tool", enabled: true, status: "running", effective: "next-step",
+      name: "weather-tool", enabled: true, status: "running", effective: "next-step", textEntries: 1,
       plugins: [{ id: "weather-tool", side: "harness", folder: "weather", state: "运行中", effective: "next-step", tools: ["weather_lookup"] }],
     },
     {
@@ -107,6 +107,9 @@ export function createMockBundles(): { get(settings: SettingsV4Snapshot["setting
       failure: { message: "TypeError: host.sessions.create is not a function", stack: "    at create (plugins/side-chat/service.ts:58:30)\n    at apply (plugins/side-chat/service.ts:21:5)" },
       plugins: [{ id: "side-chat", side: "host", folder: "side-chat", state: "加载失败", effective: "restart", tools: [] }],
     },
+    // 只带上下文文件的包：没有插件，行里写改了几个文本条目、带了几个 Skill。
+    { name: "read-hints", enabled: true, status: "running", effective: "idle", textEntries: 2, plugins: [] },
+    { name: "review-kit", enabled: true, status: "running", effective: "idle", textEntries: 1, skills: 1, plugins: [] },
   ];
   const state = (customDisabled: boolean): PluginBundlesState => ({
     hostRunning: true,

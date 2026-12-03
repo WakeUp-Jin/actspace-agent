@@ -84,4 +84,18 @@ describe("rule file entries", () => {
     expect(entryOf(section({ provenance: { path: "/repo/CLAUDE.md" } })).entry).toMatchObject({ title: "/repo/CLAUDE.md", path: "/repo/CLAUDE.md" });
     expect(entryOf(section({})).entry.path).toBeUndefined();
   });
+  it("maps a section's contextTexts provenance to modifiedBy and ignores malformed items", () => {
+    const entries = describeStaticContextEntries({
+      sections: [
+        { id: "core/identity", owner: "actspace.context-system", order: 0, content: "base", provenance: { contextTexts: [{ bundle: "slim", mode: "replace" }, { bundle: 3, mode: "append" }, { bundle: "x", mode: "bogus" }] } },
+        { id: "plain", owner: "actspace.context-system", order: 1, content: "plain", provenance: { contextTexts: [] } },
+        { id: "none", owner: "actspace.context-system", order: 2, content: "none" },
+      ],
+      modelFacts: [], tools: [], supplements: [],
+    });
+    const byId = (id: string) => entries.find(item => item.entry.key === contextEntryKey("section", "actspace.context-system", id))!.entry;
+    expect(byId("core/identity").modifiedBy).toEqual([{ bundle: "slim", mode: "replace" }]);
+    expect(byId("plain").modifiedBy).toBeUndefined();
+    expect(byId("none").modifiedBy).toBeUndefined();
+  });
 });

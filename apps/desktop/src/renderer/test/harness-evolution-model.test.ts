@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { EvolutionEditSummary, EvolutionHistoryEntry, EvolutionOverview } from "@actspace/shared";
 import {
   decidedView, dayLabel, evaluationView, friendlyError, groupHistory, historySource, nextRunText, pendingRows,
-  processingNote, processingStatus, runCardView, splitEdits, whenText, type QueuedDecision,
+  kindLabels, processingNote, processingStatus, reminderViews, replayOf, replayView, residentView, runCardView, splitEdits, whenText, type QueuedDecision,
 } from "../components/harness-evolution/evolution-model";
 
 const NOW = new Date(2026, 11, 2, 15, 0);
@@ -114,5 +114,70 @@ describe("friendlyError", () => {
   it("去掉 IPC 包装", () => {
     expect(friendlyError(new Error("Error invoking remote method 'x': Error: Harness 还没有启动"))).toBe("Harness 还没有启动");
     expect(friendlyError(undefined, "没成功")).toBe("没成功");
+  });
+});
+
+describe("V3：改动种类、常驻用量、提醒", () => {
+  it("种类标签：没写 kinds 的旧数据不显示", () => {
+    expect(kindLabels(["context", "tool-plugin"])).toEqual(["上下文", "工具插件"]);
+    expect(kindLabels(["auxiliary-plugin"])).toEqual(["辅助插件"]);
+    expect(kindLabels(undefined)).toEqual([]);
+  });
+
+  it("常驻行：用量、百分比、接近上限；负数写净减少且不画条", () => {
+    expect(residentView(undefined)).toBeNull();
+    expect(residentView({ used: 2140, limit: 8000 })).toMatchObject({ text: "2,140 / 8,000 字符", hot: false, net: false });
+    expect(residentView({ used: 2140, limit: 8000 })!.percent).toBeCloseTo(26.75);
+    expect(residentView({ used: 7480, limit: 8000 })).toMatchObject({ hot: true });
+    expect(residentView({ used: 9000, limit: 8000 })).toMatchObject({ percent: 100, hot: true });
+    expect(residentView({ used: -320, limit: 8000 })).toEqual({ text: "净减少 320 字符", percent: 0, hot: false, net: true });
+  });
+
+  it("提醒行：消息已经以条目 id 开头就不重复", () => {
+    expect(reminderViews(undefined)).toEqual([]);
+    const [one, two] = reminderViews([
+      { code: "stale-base", entryId: "system/core/identity", bundle: "slim", message: "system/core/identity 的覆盖基于旧版默认文本" },
+      { code: "missing-entry", message: "某个条目不存在", bundle: "kit" },
+    ] as never);
+    expect(one).toMatchObject({ entryId: "system/core/identity", message: "的覆盖基于旧版默认文本", bundle: "slim" });
+    expect(two).toMatchObject({ message: "某个条目不存在", bundle: "kit" });
+    expect(one!.key).not.toBe(two!.key);
+  });
+});
+
+describe("V3：回放结果", () => {
+  const ran = (verdict: "improved" | "same" | "worse" | "unknown", extra: object = {}) => ({ sessionId: `s-${verdict}`, title: `会话 ${verdict}`, status: "ran" as const, verdict, reason: "原因", ...extra });
+
+  it("两处位置都能找到回放，都没有就没有标签", () => {
+    const replay = { status: "ran", sessions: [] } as never;
+    expect(replayOf({ replay } as never)).toBe(replay);
+    expect(replayOf({ evaluation: { replay } } as never)).toBe(replay);
+    expect(replayOf({} as never)).toBeUndefined();
+    expect(replayView(undefined)).toEqual({ kind: "none" });
+  });
+
+  it("没回放：写明原因，并说修改照常等用户决定", () => {
+    expect(replayView({ status: "skipped", reason: "没有满足条件的会话。", sessions: [] } as never)).toEqual({ kind: "not-replayed", tone: "plain", message: "未回放：没有满足条件的会话。修改照常等你决定。" });
+    expect(replayView({ status: "error", reason: "判定超时", sessions: [] } as never)).toMatchObject({ kind: "not-replayed", tone: "danger", message: "回放失败：判定超时。修改照常等你决定。" });
+    expect(replayView({ status: "skipped", sessions: [] } as never)).toMatchObject({ message: "未回放：没有满足回放的会话。修改照常等你决定。" });
+  });
+
+  it("回放了：汇总每种结论的个数，变差和没有结论只在有时出现", () => {
+    const view = replayView({ status: "ran", sessions: [ran("improved"), ran("same"), ran("improved")] } as never);
+    expect(view).toMatchObject({ kind: "replayed", summary: "3 个会话：2 个有改善，1 个没看出区别" });
+    const mixed = replayView({ status: "ran", sessions: [ran("worse"), ran("unknown"), { sessionId: "x", status: "skipped", reason: "带附件" }, ran("same")] } as never);
+    expect(mixed).toMatchObject({ summary: "4 个会话：0 个有改善，1 个没看出区别，1 个变差，2 个没有结论" });
+    if (mixed.kind !== "replayed") throw new Error("expected replayed");
+    expect(mixed.sessions.map((session) => session.verdict)).toEqual([
+      { text: "变差", tone: "danger" }, { text: "没能判断", tone: "plain" }, { text: "未回放", tone: "plain" }, { text: "没看出区别", tone: "plain" },
+    ]);
+    expect(mixed.sessions[2]!.title).toBe("x");
+  });
+
+  it("模型换过时写明原会话用的模型", () => {
+    const view = replayView({ status: "ran", sessions: [ran("same", { model: "sonnet", modelFallback: true, originalModel: "opus" }), ran("same", { model: "sonnet" })] } as never);
+    if (view.kind !== "replayed") throw new Error("expected replayed");
+    expect(view.sessions[0]!.model).toBe("sonnet（原会话用 opus，换成了这个）");
+    expect(view.sessions[1]!.model).toBe("sonnet");
   });
 });
