@@ -164,7 +164,11 @@ export function registerFixedRendererIpc(options: FixedRendererIpcOptions): Fixe
     if (prepared.ok === false) throw new Error(prepared.message);
     let snapshot: RuntimeSessionSnapshot;
     try {
-      snapshot = await options.registry.createSession(undefined, prepared.workspaceRoot, input.agentForm, "worktree" in prepared ? prepared.worktree : undefined);
+      const worktree = "worktree" in prepared ? prepared.worktree : undefined;
+      // `agentId` 由 registry 按名册检查（只收全局 Agent）；没带就和以前一样是底座。
+      snapshot = input.agentId === undefined || input.agentId === null
+        ? await options.registry.createSession(undefined, prepared.workspaceRoot, input.agentForm, worktree)
+        : await options.registry.createSession(undefined, prepared.workspaceRoot, input.agentForm, worktree, input.agentId);
     } catch (error) {
       await rollbackPreparedExecution("rollback" in prepared ? prepared.rollback : undefined);
       throw error;

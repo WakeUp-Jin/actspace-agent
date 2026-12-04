@@ -1,0 +1,356 @@
+import {
+  SpaceServiceError,
+  type AgentRecord,
+  type SourceAccount,
+  type SourceDefinition,
+  type SourceField,
+  type SpaceDetail,
+  type SpaceMessagePage,
+  type SubscriptionInput,
+  type SubscriptionPatch,
+  type SubscriptionView,
+} from "@actspace/shared";
+import type { MockClock } from "./clock";
+import type { MockHandlers } from "./handlers";
+import { mockCall, mockSpaceStoreOf, MOCK_SOURCE_DEFINITIONS, type MockSpace, type MockSpaceStore } from "./space-store";
+
+const iso = (): string => new Date().toISOString();
+const DEFAULT_PAGE = 50;
+
+function randomHex(bytes: number): string {
+  let out = "";
+  for (let i = 0; i < bytes; i += 1) out += Math.floor(Math.random() * 256).toString(16).padStart(2, "0");
+  return out;
+}
+
+function sourceOf(kind: string): SourceDefinition {
+  const source = MOCK_SOURCE_DEFINITIONS.find((item) => item.kind === kind);
+  if (!source) throw new SpaceServiceError("SOURCE_UNKNOWN", `没有这个来源：${kind}。`);
+  return source;
+}
+
+/** 来源里有「留空时系统生成」的密钥字段（只看过滤条件那一侧，订阅自己的密钥）。 */
+function generatesSecret(source: SourceDefinition): boolean {
+  return source.configSchema.filter.some((field: SourceField) => field.type === "secret" && field.generate === true);
+}
+
+function requireName(name: string | undefined, what: string): string {
+  const trimmed = name?.trim();
+  if (!trimmed) throw new SpaceServiceError("INVALID_ARGUMENT", `${what}的名字不能为空。`);
+  return trimmed;
+}
+
+/** 名册、Space、订阅三个域的 mock：数据在 `MockSpaceStore`，行为和后端一致（错误码、归档只读、推送只发给订阅方）。 */
+export function createSpaceMock(clock: MockClock): Pick<MockHandlers, "agents" | "spaces" | "subscriptions"> {
+  const store = mockSpaceStoreOf(clock);
+  const { db } = clock;
+
+  // ---------- 订阅的内部操作 ----------
+  const viewOf = (space: MockSpace, id: string): SubscriptionView => {
+    const view = space.subscriptions.find((item) => item.id === id);
+    if (!view) throw new SpaceServiceError("NOT_FOUND", `没有这个订阅：${id}。`);
+    return view;
+  };
+  const replaceSubscription = (space: MockSpace, next: SubscriptionView): void => {
+    space.subscriptions = space.subscriptions.map((item) => (item.id === next.id ? next : item));
+  };
+  const createSubscription = (space: MockSpace, input: SubscriptionInput) => {
+    const source = sourceOf(input.source);
+    const name = requireName(input.name, "订阅");
+    if (source.configSchema.account.length > 0) {
+      if (!input.account) throw new SpaceServiceError("INVALID_ARGUMENT", `${source.displayName} 需要选一个账号。`);
+      if (!store.accounts.some((account) => account.id === input.account)) throw new SpaceServiceError("NOT_FOUND", `没有这个账号：${input.account}。`);
+    }
+    const generated = generatesSecret(source) && !input.secret ? randomHex(32) : undefined;
+    const enabled = input.enabled ?? true;
+    const view: SubscriptionView = {
+      id: store.nextId("sub"), spaceId: space.record.id, name, source: input.source,
+      ...(input.account ? { account: input.account } : {}),
+      filter: input.filter ?? {}, replyAllowed: input.replyAllowed ?? false, enabled,
+      hasSecret: Boolean(input.secret) || generated !== undefined, createdAt: iso(), createdBy: input.createdBy ?? "user",
+      status: enabled ? { state: "connected" } : { state: "disabled" },
+    };
+    space.subscriptions = [...space.subscriptions, view];
+    return store.savedSubscription(view, generated);
+  };
+  const updateSubscription = (space: MockSpace, id: string, patch: SubscriptionPatch) => {
+    const view = viewOf(space, id);
+    const source = sourceOf(view.source);
+    if (patch.account !== undefined && !store.accounts.some((account) => account.id === patch.account)) {
+      throw new SpaceServiceError("NOT_FOUND", `没有这个账号：${patch.account}。`);
+    }
+    // 密钥：不给 = 保持；给空串 = 重新生成（有 generate 的来源）或清掉。
+    let generated: string | undefined;
+    let hasSecret = view.hasSecret;
+    if (patch.secret !== undefined) {
+      if (patch.secret === "") {
+        generated = generatesSecret(source) ? randomHex(32) : undefined;
+        hasSecret = generated !== undefined;
+      } else hasSecret = true;
+    }
+    const enabled = patch.enabled ?? view.enabled;
+    const status = enabled === view.enabled ? view.status : enabled ? { state: "connected" as const } : { state: "disabled" as const };
+    const next: SubscriptionView = {
+      ...view,
+      ...(patch.name !== undefined ? { name: requireName(patch.name, "订阅") } : {}),
+      ...(patch.account !== undefined ? { account: patch.account } : {}),
+      ...(patch.filter !== undefined ? { filter: patch.filter } : {}),
+      ...(patch.replyAllowed !== undefined ? { replyAllowed: patch.replyAllowed } : {}),
+      enabled, hasSecret, status,
+    };
+    replaceSubscription(space, next);
+    if (status !== view.status) store.pushSpace(space.record.id, { type: "subscription", change: { type: "status", subscriptionId: id, status } });
+    return store.savedSubscription(next, generated);
+  };
+
+  return {
+    agents: {
+      list: async (input = {}) => mockCall(() => (input.scope === "all" ? [...store.agents.values()] : store.globalAgents())),
+      get: async (agentId) => mockCall(() => store.agents.get(agentId) ?? null),
+      detail: async (agentId) => mockCall(() => {
+        const agent = store.agents.get(agentId);
+        return agent ? store.agentDetail(agent) : null;
+      }),
+      create: async (input) => mockCall(() => {
+        const agent: AgentRecord = {
+          schemaVersion: 1, id: store.nextId("agt"), name: requireName(input.name, "Agent"), description: input.description?.trim() ?? "",
+          avatar: input.avatar ?? 1, model: input.model ?? null, scope: "global", origin: "user", createdAt: iso(),
+        };
+        store.agents.set(agent.id, agent);
+        store.pushAgents({ type: "added", agent });
+        return agent;
+      }),
+      update: async ({ agentId, patch }) => mockCall(() => {
+        const prior = store.requireAgent(agentId);
+        const next: AgentRecord = {
+          ...prior,
+          ...(patch.name !== undefined ? { name: requireName(patch.name, "Agent") } : {}),
+          ...(patch.description !== undefined ? { description: patch.description.trim() } : {}),
+          ...(patch.avatar !== undefined ? { avatar: patch.avatar } : {}),
+          ...(patch.model !== undefined ? { model: patch.model } : {}),
+        };
+        store.agents.set(agentId, next);
+        store.pushAgents({ type: "updated", agent: next });
+        return next;
+      }),
+      promote: async ({ agentId, name }) => mockCall(() => {
+        const prior = store.requireAgent(agentId);
+        if (typeof prior.scope === "object" && "space" in prior.scope) {
+          const space = store.spaces.get(prior.scope.space);
+          if (!space) throw new SpaceServiceError("NOT_FOUND", `它所在的 Space 已经删除：${prior.scope.space}。`);
+          if (space.record.state === "archived") throw new SpaceServiceError("ARCHIVED", "这个 Space 已归档，取回后才能留下它的成员。");
+        }
+        const trimmed = name?.trim();
+        const next: AgentRecord = { ...prior, scope: "global", ...(trimmed ? { name: trimmed } : {}), ...(prior.scope !== "global" ? { promotedAt: iso() } : {}) };
+        store.agents.set(agentId, next);
+        store.pushAgents({ type: "promoted", agent: next });
+        // 「留下」处理掉了这条提议：和后端一样从各 Space 的待处理里去掉。
+        for (const space of store.spaces.values()) {
+          if (space.record.keepSuggested?.includes(agentId)) {
+            store.replaceRecord(space, { keepSuggested: space.record.keepSuggested.filter((id) => id !== agentId) });
+          }
+        }
+        return next;
+      }),
+      previewDelete: async (agentId) => mockCall(() => {
+        const agent = store.requireAgent(agentId);
+        return { spaces: store.agentDetail(agent).spaces, sessionCount: store.sessionCountOf(agentId) };
+      }),
+      delete: async (agentId) => mockCall(() => {
+        store.requireAgent(agentId);
+        for (const space of store.spaces.values()) {
+          if (space.record.members.some((member) => member.agentId === agentId)) store.removeMember(space, agentId);
+        }
+        store.agents.delete(agentId);
+        store.pushAgents({ type: "removed", agentId });
+      }),
+      watch: async (on) => mockCall(() => {
+        store.setWatch("agents", on);
+        return on ? store.globalAgents() : [];
+      }),
+    },
+
+    spaces: {
+      list: async () => mockCall(() => [...store.spaces.values()].map((space) => store.summary(space))),
+      get: async (spaceId) => mockCall(() => {
+        const space = store.spaces.get(spaceId);
+        return space ? store.detail(space) : null;
+      }),
+      create: async (input) => mockCall(() => {
+        const name = requireName(input.name, "Space");
+        const memberIds = [...new Set(input.memberAgentIds ?? [])];
+        for (const agentId of memberIds) {
+          const agent = store.requireAgent(agentId);
+          if (agent.scope !== "global") throw new SpaceServiceError("NOT_GLOBAL", `${agent.name} 是局部 Agent，不能直接拉进新 Space。`);
+        }
+        const id = store.nextId("spc");
+        const coordinator = store.newSession(id, "coordinator", undefined, `${name} · 协调`);
+        const space = store.emptySpace({
+          schemaVersion: 1, id, name, avatar: input.avatar ?? 1, instructions: input.instructions?.trim() ?? "",
+          ...(input.workDir ? { workDir: input.workDir } : {}),
+          coordinator: { sessionId: coordinator.id, model: input.coordinatorModel ?? null }, members: [], state: "active", createdAt: iso(),
+        });
+        space.states.set(coordinator.id, { status: "idle" });
+        for (const agentId of memberIds) store.addMember(space, agentId, "user");
+        store.pushList({ type: "added", summary: store.summary(space) });
+        return store.detail(space);
+      }),
+      update: async ({ spaceId, patch }) => mockCall(() => {
+        const space = store.activeSpace(spaceId);
+        return store.replaceRecord(space, {
+          ...(patch.name !== undefined ? { name: requireName(patch.name, "Space") } : {}),
+          ...(patch.instructions !== undefined ? { instructions: patch.instructions.trim() } : {}),
+          ...(patch.workDir !== undefined ? { workDir: patch.workDir ?? undefined } : {}),
+          ...(patch.avatar !== undefined ? { avatar: patch.avatar } : {}),
+          ...(patch.coordinatorModel !== undefined ? { coordinator: { ...space.record.coordinator, model: patch.coordinatorModel } } : {}),
+        });
+      }),
+      addMember: async ({ spaceId, agentId }) => mockCall(() => {
+        const space = store.activeSpace(spaceId);
+        const agent = store.requireAgent(agentId);
+        if (agent.scope !== "global") throw new SpaceServiceError("NOT_GLOBAL", `${agent.name} 是局部 Agent，要先「留下」才能拉进别的 Space。`);
+        if (space.record.members.some((member) => member.agentId === agentId)) throw new SpaceServiceError("CONFLICT", `${agent.name} 已经在这个 Space 里了。`);
+        return store.addMember(space, agentId, "user");
+      }),
+      removeMember: async ({ spaceId, agentId }) => mockCall(() => { store.removeMember(store.activeSpace(spaceId), agentId); }),
+      previewArchive: async (spaceId) => mockCall(() => ({ runningMembers: runningCount(store, store.require(spaceId)) })),
+      archive: async (spaceId) => mockCall(() => {
+        const space = store.require(spaceId);
+        if (space.record.state === "archived") return space.record;
+        const record = store.replaceRecord(space, { state: "archived", archivedAt: iso() });
+        for (const sessionId of store.sessionIdsOf(space)) store.setStatus(space, sessionId, "halted");
+        store.refreshAwaiting(space);
+        return record;
+      }),
+      restore: async (spaceId) => mockCall(() => {
+        const space = store.require(spaceId);
+        if (space.record.state === "active") return space.record;
+        const record = store.replaceRecord(space, { state: "active", archivedAt: undefined });
+        for (const sessionId of store.sessionIdsOf(space)) store.setStatus(space, sessionId, "idle");
+        return record;
+      }),
+      previewDelete: async (spaceId) => mockCall(() => {
+        const space = store.require(spaceId);
+        const localAgents = [...store.agents.values()]
+          .filter((agent) => typeof agent.scope === "object" && "space" in agent.scope && agent.scope.space === spaceId)
+          .map((agent) => ({ id: agent.id, name: agent.name }));
+        return { runningMembers: runningCount(store, space), localAgents, libraryFileCount: space.library.length };
+      }),
+      delete: async (spaceId) => mockCall(() => {
+        const space = store.require(spaceId);
+        for (const sessionId of store.sessionIdsOf(space)) db.sessions.delete(sessionId);
+        for (const agent of [...store.agents.values()]) {
+          if (typeof agent.scope === "object" && "space" in agent.scope && agent.scope.space === spaceId) {
+            store.agents.delete(agent.id);
+            store.pushAgents({ type: "removed", agentId: agent.id });
+          }
+        }
+        store.spaces.delete(spaceId);
+        store.pushList({ type: "removed", id: spaceId });
+        // 被观察的页面重读会拿到 null。
+        if (store.isObserved(spaceId)) clock.emit("spaceChanged", { spaceId, type: "resync" });
+        store.observe(spaceId, false);
+      }),
+      messages: async ({ spaceId, before, limit }) => mockCall((): SpaceMessagePage => {
+        const space = store.require(spaceId);
+        const size = Math.max(1, Math.min(limit ?? DEFAULT_PAGE, 200));
+        const older = before === undefined ? space.messages : space.messages.filter((entry) => entry.seq < before);
+        const entries = older.slice(-size);
+        const first = entries[0];
+        return { entries, ...(first && older.length > entries.length ? { nextBefore: first.seq } : {}) };
+      }),
+      library: async (spaceId) => mockCall(() => [...store.require(spaceId).library]),
+      revealLibraryFile: async ({ spaceId, path }) => mockCall(() => {
+        if (!store.require(spaceId).library.some((entry) => entry.path === path)) throw new SpaceServiceError("NOT_FOUND", `库里没有这个文件：${path}。`);
+      }),
+      markViewed: async (sessionId) => mockCall(() => {
+        for (const space of store.spaces.values()) {
+          if (!store.sessionIdsOf(space).includes(sessionId)) continue;
+          if (space.states.get(sessionId)?.status === "has-result") store.setStatus(space, sessionId, "idle");
+        }
+      }),
+      dismissKeep: async ({ spaceId, agentId }) => mockCall(() => {
+        const space = store.require(spaceId);
+        if (!space.record.keepSuggested?.includes(agentId)) return;
+        store.replaceRecord(space, {
+          keepSuggested: space.record.keepSuggested.filter((id) => id !== agentId),
+          keepDismissed: [...(space.record.keepDismissed ?? []), agentId],
+        });
+      }),
+      board: async (spaceId) => mockCall(() => {
+        const space = store.require(spaceId);
+        return { spaceId, version: space.board.version, tasks: [...space.board.tasks], notices: [...space.board.notices] };
+      }),
+      watchList: async (on) => mockCall(() => {
+        store.setWatch("list", on);
+        return on ? [...store.spaces.values()].map((space) => store.summary(space)) : [];
+      }),
+      observe: async (spaceId) => mockCall((): SpaceDetail | null => {
+        const space = store.spaces.get(spaceId);
+        if (!space) return null;
+        store.observe(spaceId, true);
+        return store.detail(space);
+      }),
+      unobserve: async (spaceId) => mockCall(() => { store.observe(spaceId, false); }),
+    },
+
+    subscriptions: {
+      list: async (spaceId) => mockCall(() => [...store.require(spaceId).subscriptions]),
+      create: async ({ spaceId, input }) => mockCall(() => createSubscription(store.activeSpace(spaceId), input)),
+      update: async ({ spaceId, subscriptionId, patch }) => mockCall(() => updateSubscription(store.activeSpace(spaceId), subscriptionId, patch)),
+      delete: async ({ spaceId, subscriptionId }) => mockCall(() => {
+        const space = store.activeSpace(spaceId);
+        viewOf(space, subscriptionId);
+        space.subscriptions = space.subscriptions.filter((item) => item.id !== subscriptionId);
+      }),
+      test: async ({ source, input }) => mockCall(() => {
+        sourceOf(source);
+        if (input.account && !input.account.secret) return { ok: false, message: "这个账号没有填凭据。" };
+        if (input.account?.secret === "bad") return { ok: false, message: "凭据被对方拒绝（401）。" };
+        return { ok: true, message: "连接正常。" };
+      }),
+      sources: async () => mockCall(() => [...MOCK_SOURCE_DEFINITIONS]),
+      listAccounts: async () => mockCall(() => [...store.accounts]),
+      saveAccount: async (input) => mockCall(() => {
+        const source = sourceOf(input.kind);
+        const name = requireName(input.name, "账号");
+        const prior = input.id ? store.accounts.find((account) => account.id === input.id) : undefined;
+        if (input.id && !prior) throw new SpaceServiceError("NOT_FOUND", `没有这个账号：${input.id}。`);
+        const hasSecret = input.secret === undefined ? prior?.hasSecret ?? false : input.secret !== "";
+        const account: SourceAccount = {
+          id: prior?.id ?? store.nextId("ac"), kind: source.kind, name, config: input.config, hasSecret,
+          createdAt: prior?.createdAt ?? iso(), updatedAt: iso(),
+        };
+        store.accounts = prior ? store.accounts.map((item) => (item.id === account.id ? account : item)) : [...store.accounts, account];
+        return store.sourceAccountSaved(account);
+      }),
+      deleteAccount: async (accountId) => mockCall(() => {
+        if (!store.accounts.some((account) => account.id === accountId)) throw new SpaceServiceError("NOT_FOUND", `没有这个账号：${accountId}。`);
+        const users = [...store.spaces.values()].flatMap((space) => space.subscriptions.filter((item) => item.account === accountId));
+        if (users.length > 0) throw new SpaceServiceError("CONFLICT", `还有 ${users.length} 条订阅在用这个账号，先删掉它们。`);
+        store.accounts = store.accounts.filter((account) => account.id !== accountId);
+      }),
+      listProposals: async (spaceId) => mockCall(() => store.require(spaceId).proposals.filter((proposal) => proposal.status === "pending")),
+      decideProposal: async ({ spaceId, proposalId, decision }) => mockCall(() => {
+        const space = store.activeSpace(spaceId);
+        const proposal = space.proposals.find((item) => item.id === proposalId && item.status === "pending");
+        if (!proposal) throw new SpaceServiceError("NOT_FOUND", `没有待处理的提议：${proposalId}。`);
+        const settle = (status: "approved" | "rejected") => {
+          space.proposals = space.proposals.map((item) => (item.id === proposalId ? { ...item, status } : item));
+          store.refreshAwaiting(space);
+        };
+        if (decision.decision === "reject") {
+          settle("rejected");
+          return null;
+        }
+        const saved = createSubscription(space, { ...decision.subscription, createdBy: "proposal" });
+        settle("approved");
+        return saved;
+      }),
+    },
+  };
+}
+
+function runningCount(store: MockSpaceStore, space: MockSpace): number {
+  return store.sessionIdsOf(space).filter((sessionId) => space.states.get(sessionId)?.status === "working").length;
+}

@@ -1,0 +1,131 @@
+import type {
+  AddMemberResult,
+  BoardSnapshot,
+  SpaceArchivePreview,
+  SpaceChange,
+  SpaceCreateInput,
+  SpaceDeletePreview,
+  SpaceDetail,
+  SpaceLibraryEntry,
+  SpaceListChange,
+  SpaceMessagePage,
+  SpaceMessagePageQuery,
+  SpacePatch,
+  SpaceRecord,
+  SpaceSummary,
+  Unsubscribe,
+} from "@actspace/shared";
+import { getBridge } from "./bridge";
+import { startSpaceWatch, unwrapSpaceCall, type SpaceWatchHandlers } from "./space-call";
+
+/**
+ * Space。每个函数失败时抛 `SpaceCallError`（`error.code`：NOT_FOUND、ARCHIVED、NOT_MEMBER、CONFLICT、UNAVAILABLE ……）。
+ * 「留下」一个局部 Agent 是 `agents` 的 `promoteAgent`；这里的 `dismissKeep` 是「不用」。
+ */
+
+export async function listSpaces(): Promise<SpaceSummary[]> {
+  return unwrapSpaceCall(getBridge().spaces.list());
+}
+
+export async function getSpace(spaceId: string): Promise<SpaceDetail | null> {
+  return unwrapSpaceCall(getBridge().spaces.get(spaceId));
+}
+
+export async function createSpace(input: SpaceCreateInput): Promise<SpaceDetail> {
+  return unwrapSpaceCall(getBridge().spaces.create(input));
+}
+
+export async function updateSpace(spaceId: string, patch: SpacePatch): Promise<SpaceRecord> {
+  return unwrapSpaceCall(getBridge().spaces.update({ spaceId, patch }));
+}
+
+/** 把一个全局 Agent 拉进 Space（用户加的；协调 Agent 新建局部 Agent 不经界面）。 */
+export async function addSpaceMember(spaceId: string, agentId: string): Promise<AddMemberResult> {
+  return unwrapSpaceCall(getBridge().spaces.addMember({ spaceId, agentId }));
+}
+
+export async function removeSpaceMember(spaceId: string, agentId: string): Promise<void> {
+  return unwrapSpaceCall(getBridge().spaces.removeMember({ spaceId, agentId }));
+}
+
+/** 归档前提示有几个 Agent 正在跑。 */
+export async function previewArchiveSpace(spaceId: string): Promise<SpaceArchivePreview> {
+  return unwrapSpaceCall(getBridge().spaces.previewArchive(spaceId));
+}
+
+export async function archiveSpace(spaceId: string): Promise<SpaceRecord> {
+  return unwrapSpaceCall(getBridge().spaces.archive(spaceId));
+}
+
+export async function restoreSpace(spaceId: string): Promise<SpaceRecord> {
+  return unwrapSpaceCall(getBridge().spaces.restore(spaceId));
+}
+
+/** 删除前列出会一起消失的局部 Agent 和库里的文件数。 */
+export async function previewDeleteSpace(spaceId: string): Promise<SpaceDeletePreview> {
+  return unwrapSpaceCall(getBridge().spaces.previewDelete(spaceId));
+}
+
+export async function deleteSpace(spaceId: string): Promise<void> {
+  return unwrapSpaceCall(getBridge().spaces.delete(spaceId));
+}
+
+/** 消息流水，最新的在前翻：下一页把上一页的 `nextBefore` 当 `before`。 */
+export async function listSpaceMessages(spaceId: string, query: SpaceMessagePageQuery = {}): Promise<SpaceMessagePage> {
+  return unwrapSpaceCall(getBridge().spaces.messages({ spaceId, ...query }));
+}
+
+export async function listSpaceLibrary(spaceId: string): Promise<SpaceLibraryEntry[]> {
+  return unwrapSpaceCall(getBridge().spaces.library(spaceId));
+}
+
+/** 在 Finder 里显示库里的一个文件；`path` 是 `SpaceLibraryEntry.path`。 */
+export async function revealSpaceLibraryFile(spaceId: string, path: string): Promise<void> {
+  return unwrapSpaceCall(getBridge().spaces.revealLibraryFile({ spaceId, path }));
+}
+
+/** 用户打开了某条会话标签：「有结果」回到空闲（后端落盘，重启后保留）。参数是会话 id。 */
+export async function markSpaceSessionViewed(sessionId: string): Promise<void> {
+  return unwrapSpaceCall(getBridge().spaces.markViewed(sessionId));
+}
+
+/** 对「留下」卡片点「不用」；之后 `space-changed` 带新的 `keepSuggested`。 */
+export async function dismissSpaceKeep(spaceId: string, agentId: string): Promise<void> {
+  return unwrapSpaceCall(getBridge().spaces.dismissKeep({ spaceId, agentId }));
+}
+
+export async function getSpaceBoard(spaceId: string): Promise<BoardSnapshot> {
+  return unwrapSpaceCall(getBridge().spaces.board(spaceId));
+}
+
+/**
+ * 订阅 Space 列表（左栏分区）：先给现状（含已归档的），之后推 added / updated / removed。
+ * `awaitingDecision` 变化也会推一条 updated。返回取消函数。
+ */
+export function watchSpaceList(handlers: SpaceWatchHandlers<SpaceSummary[], SpaceListChange>): Unsubscribe {
+  return startSpaceWatch({
+    key: "spaces",
+    listen: (listener) => getBridge().events.spacesChanged(listener),
+    start: () => unwrapSpaceCall(getBridge().spaces.watchList(true)),
+    stop: () => getBridge().spaces.watchList(false),
+    handlers,
+  });
+}
+
+/**
+ * 订阅一个 Space：先给现状（`SpaceDetail`，没有这个 Space 时是 `null`），之后推 `SpaceChange`
+ * （space-changed、members-changed、member-status、board-changed、message、subscription、keep-suggested）。
+ * 可以同时订阅几个 Space；返回取消函数。
+ */
+export function observeSpace(spaceId: string, handlers: SpaceWatchHandlers<SpaceDetail | null, SpaceChange>): Unsubscribe {
+  return startSpaceWatch({
+    key: `space:${spaceId}`,
+    listen: (listener) => getBridge().events.spaceChanged((push) => {
+      if (push.spaceId !== spaceId) return;
+      listener(push.type === "resync" ? { type: "resync" } : { type: "change", change: push.change });
+    }),
+    start: () => unwrapSpaceCall(getBridge().spaces.observe(spaceId)),
+    stop: () => getBridge().spaces.unobserve(spaceId),
+    handlers,
+  });
+}

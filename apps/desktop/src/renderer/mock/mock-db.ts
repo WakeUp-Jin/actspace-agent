@@ -73,6 +73,10 @@ export type MockSession = {
   parentSessionId?: string;
   /** Fork 子智能体：开头复制了主会话的这么多条消息，轨迹和记录只看之后的部分。 */
   forkInheritedMessages?: number;
+  /** 这条会话属于哪个 Agent（新建时带 `agentId`）。 */
+  ownerAgentId?: string;
+  /** Space 里的会话（协调 Agent、成员各一条）：和真实列表一样不进侧栏普通会话。 */
+  space?: { spaceId: string; role: "coordinator" | "worker" };
   messages: MockMessage[];
 };
 
@@ -131,6 +135,7 @@ export function createMockSession(db: MockDb, input: SessionCreateInput & { id?:
     pinned: false,
     archived: false,
     ...(input.hostId ? { hostId: input.hostId, hostName: host?.name } : {}),
+    ...(input.agentId ? { ownerAgentId: input.agentId } : {}),
     messages: [],
   };
   db.sessions.set(session.id, session);
@@ -209,6 +214,8 @@ export function sessionListItem(session: MockSession, db: MockDb): SessionListIt
     workspaceRoot: session.workspaceRoot,
     pinned: session.pinned,
     archived: session.archived,
+    ...(session.ownerAgentId ? { ownerAgentId: session.ownerAgentId } : {}),
+    ...(session.space ? { space: session.space } : {}),
     ...(session.parentSessionId ? { isChildSession: true } : {}),
     ...(session.sideChat ? { sideChatParentId: session.sideChat.parentId } : {}),
     ...(sideChatCount(db, session.id) ? { sideChatCount: sideChatCount(db, session.id) } : {}),
@@ -224,7 +231,7 @@ function sideChatCount(db: MockDb, parentId: string): number {
 
 export function listMockSessions(db: MockDb, archived = false): SessionListItem[] {
   return [...db.sessions.values()]
-    .filter((session) => session.archived === archived)
+    .filter((session) => session.archived === archived && !session.space)
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     .map((session) => sessionListItem(session, db));
 }
@@ -310,6 +317,8 @@ export function snapshot(session: MockSession, throughJournalSeq: number): Runti
     sessionGrants: [],
     accessState: "read-write",
     metadata: { title: session.title, pinned: session.pinned, archived: session.archived },
+    ...(session.ownerAgentId ? { ownerAgentId: session.ownerAgentId } : {}),
+    ...(session.space ? { space: session.space } : {}),
     messages: session.messages.flatMap((message) => [
       // 原始事件里的 surface append（如唤醒回合领取的任务通知）也是可见消息。
       ...(message.events ?? []).flatMap((raw) => { const node = raw.surface?.kind === "append" ? surfaceNode({ type: raw.type, data: raw.data, surface: raw.surface }) : null; return node?.kind === "user" ? [{ kind: "user" as const, messageId: node.messageId, content: node.content }] : []; }),

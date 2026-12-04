@@ -1,0 +1,290 @@
+import {
+  SpaceServiceError,
+  toSpaceCallFailure,
+  type AddMemberResult,
+  type AgentConfigSummary,
+  type AgentDetail,
+  type AgentRecord,
+  type BoardChange,
+  type BoardChangeBody,
+  type BoardNotice,
+  type BoardTask,
+  type MemberStatus,
+  type RosterChange,
+  type SourceAccount,
+  type SourceAccountSaved,
+  type SpaceCallResult,
+  type SpaceChange,
+  type SpaceDetail,
+  type SpaceLibraryEntry,
+  type SpaceListChange,
+  type SpaceMember,
+  type SpaceMemberState,
+  type SpaceMemberView,
+  type SpaceMessageIndexEntry,
+  type SpaceRecord,
+  type SpaceSummary,
+  type SubscriptionProposal,
+  type SubscriptionSaved,
+  type SubscriptionView,
+} from "@actspace/shared";
+import type { MockClock } from "./clock";
+import { createMockSession, type MockSession } from "./mock-db";
+import { MOCK_SOURCES } from "./space-sources-fixture";
+
+/** 一个 Space 在 mock 里的全部数据：记录、每条会话的状态、看板、消息流水、库、订阅和提议。 */
+export type MockSpace = {
+  record: SpaceRecord;
+  /** 会话 id → 状态（协调 Agent 和成员）。 */
+  readonly states: Map<string, SpaceMemberState>;
+  board: { version: number; tasks: BoardTask[]; notices: BoardNotice[] };
+  messages: SpaceMessageIndexEntry[];
+  library: SpaceLibraryEntry[];
+  subscriptions: SubscriptionView[];
+  proposals: SubscriptionProposal[];
+};
+
+const iso = (offsetMs = 0): string => new Date(Date.now() + offsetMs).toISOString();
+const ok = <T>(value: T): SpaceCallResult<T> => ({ ok: true, value });
+
+/** mock 里的名册、Space、订阅数据和推送。默认是空的（只有「我的 Agent」）；`?mock=space` 场景在它上面铺 demo 数据。 */
+export class MockSpaceStore {
+  readonly agents = new Map<string, AgentRecord>();
+  readonly spaces = new Map<string, MockSpace>();
+  accounts: SourceAccount[] = [];
+  readonly #watch = { agents: false, list: false, spaces: new Set<string>() };
+  #counter = 0;
+
+  constructor(readonly clock: MockClock) {
+    this.agents.set("agt_my", {
+      schemaVersion: 1, id: "agt_my", name: "我的 Agent", description: "以前攒下来的做法都在这里。想要它们，就在它下面开会话。",
+      avatar: 1, model: null, scope: "global", origin: "migrated", createdAt: "2026-10-01T09:00:00.000Z",
+    });
+  }
+
+  nextId(prefix: string): string { return `${prefix}_${++this.#counter}`; }
+
+  // ---------- 推送（只在页面订阅了才发，和主进程一致） ----------
+
+  pushAgents(change: RosterChange): void {
+    if (this.#watch.agents) this.clock.emit("agentsChanged", { type: "change", change });
+  }
+  pushList(change: SpaceListChange): void {
+    if (this.#watch.list) this.clock.emit("spacesChanged", { type: "change", change });
+  }
+  pushSpace(spaceId: string, change: SpaceChange): void {
+    if (this.#watch.spaces.has(spaceId)) this.clock.emit("spaceChanged", { spaceId, type: "change", change });
+  }
+  isObserved(spaceId: string): boolean { return this.#watch.spaces.has(spaceId); }
+  setWatch(kind: "agents" | "list", on: boolean): void { this.#watch[kind] = on; }
+  observe(spaceId: string, on: boolean): void { if (on) this.#watch.spaces.add(spaceId); else this.#watch.spaces.delete(spaceId); }
+  /** 模拟 Host 重启：让所有订阅者重新读现状。 */
+  resync(): void {
+    if (this.#watch.agents) this.clock.emit("agentsChanged", { type: "resync" });
+    if (this.#watch.list) this.clock.emit("spacesChanged", { type: "resync" });
+    for (const spaceId of this.#watch.spaces) this.clock.emit("spaceChanged", { spaceId, type: "resync" });
+  }
+
+  // ---------- 读 ----------
+
+  require(spaceId: string): MockSpace {
+    const space = this.spaces.get(spaceId);
+    if (!space) throw new SpaceServiceError("NOT_FOUND", `没有这个 Space：${spaceId}。`);
+    return space;
+  }
+
+  requireAgent(agentId: string): AgentRecord {
+    const agent = this.agents.get(agentId);
+    if (!agent) throw new SpaceServiceError("NOT_FOUND", `没有这个 Agent：${agentId}。`);
+    return agent;
+  }
+
+  /** 左栏数字 = 没处理的审批 + 「留下」提议 + 订阅提议；已归档是 0。 */
+  awaitingDecision(space: MockSpace): number {
+    if (space.record.state === "archived") return 0;
+    let count = space.record.keepSuggested?.length ?? 0;
+    // 审批数直接读 mock 会话的待审批表：用户在会话里批准或拒绝后，下一次汇总自然少一条。
+    for (const sessionId of this.sessionIdsOf(space)) count += this.clock.db.pendingApprovals.get(sessionId)?.length ?? 0;
+    return count + space.proposals.filter((proposal) => proposal.status === "pending").length;
+  }
+
+  summary(space: MockSpace): SpaceSummary {
+    const { record } = space;
+    return {
+      id: record.id, name: record.name, avatar: record.avatar, state: record.state, memberCount: record.members.length,
+      awaitingDecision: this.awaitingDecision(space), createdAt: record.createdAt, ...(record.archivedAt ? { archivedAt: record.archivedAt } : {}),
+    };
+  }
+
+  #state(space: MockSpace, sessionId: string): SpaceMemberState {
+    return space.states.get(sessionId) ?? { status: space.record.state === "archived" ? "halted" : "idle" };
+  }
+
+  memberView(space: MockSpace, member: SpaceMember): SpaceMemberView {
+    const agent = this.requireAgent(member.agentId);
+    return { ...member, ...this.#state(space, member.sessionId), name: agent.name, description: agent.description, avatar: agent.avatar, local: agent.scope !== "global" };
+  }
+
+  detail(space: MockSpace): SpaceDetail {
+    return {
+      space: space.record,
+      coordinator: { ...space.record.coordinator, ...this.#state(space, space.record.coordinator.sessionId) },
+      members: space.record.members.map((member) => this.memberView(space, member)),
+    };
+  }
+
+  agentDetail(agent: AgentRecord): AgentDetail {
+    const spaces = [...this.spaces.values()].flatMap((space) => {
+      const member = space.record.members.find((item) => item.agentId === agent.id);
+      return member ? [{ spaceId: space.record.id, spaceName: space.record.name, sessionId: member.sessionId, role: "worker" as const }] : [];
+    });
+    const config: AgentConfigSummary = agent.id === "agt_my"
+      ? { bundles: ["文件读写", "终端", "出周报"], contextFiles: ["AGENTS.md", "先说结论.md", "周报格式.md"] }
+      : { bundles: ["文件读写", "终端"], contextFiles: ["AGENTS.md"] };
+    const recentSessions = [...this.clock.db.sessions.values()]
+      .filter((session) => session.ownerAgentId === agent.id)
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 5)
+      .map((session) => ({ sessionId: session.id, ...(session.title ? { title: session.title } : {}), updatedAt: session.updatedAt, ...(session.space ? { spaceId: session.space.spaceId } : {}) }));
+    return { agent, config, spaces, recentSessions };
+  }
+
+  sessionCountOf(agentId: string): number {
+    return [...this.clock.db.sessions.values()].filter((session) => session.ownerAgentId === agentId).length;
+  }
+
+  // ---------- 写：Space、成员、会话 ----------
+
+  newSession(spaceId: string, role: "coordinator" | "worker", agentId: string | undefined, title: string): MockSession {
+    const session = createMockSession(this.clock.db, { id: this.nextId(`ses_${spaceId}`), title });
+    session.space = { spaceId, role };
+    if (agentId) session.ownerAgentId = agentId;
+    return session;
+  }
+
+  emptySpace(record: SpaceRecord): MockSpace {
+    const space: MockSpace = { record, states: new Map(), board: { version: 0, tasks: [], notices: [] }, messages: [], library: [], subscriptions: [], proposals: [] };
+    this.spaces.set(record.id, space);
+    return space;
+  }
+
+  /** 改记录并推 `space-changed` 和列表的 updated。 */
+  replaceRecord(space: MockSpace, patch: Partial<SpaceRecord>): SpaceRecord {
+    space.record = { ...space.record, ...patch };
+    this.pushSpace(space.record.id, { type: "space-changed", space: space.record });
+    this.pushList({ type: "updated", summary: this.summary(space) });
+    return space.record;
+  }
+
+  setStatus(space: MockSpace, sessionId: string, status: MemberStatus, extra: { pendingInbox?: number } = {}): void {
+    space.states.set(sessionId, { status, ...extra });
+    const member = space.record.members.find((item) => item.sessionId === sessionId);
+    this.pushSpace(space.record.id, { type: "member-status", sessionId, ...(member ? { agentId: member.agentId } : {}), role: member ? "worker" : "coordinator", state: space.states.get(sessionId)! });
+  }
+
+  sessionIdsOf(space: MockSpace): string[] {
+    return [space.record.coordinator.sessionId, ...space.record.members.map((member) => member.sessionId)];
+  }
+
+  /** 审批、提议这类影响「等你决定」的东西变了：重算并推列表更新。 */
+  refreshAwaiting(space: MockSpace): void {
+    this.pushList({ type: "updated", summary: this.summary(space) });
+  }
+
+  addMessage(space: MockSpace, entry: Omit<SpaceMessageIndexEntry, "seq" | "id" | "at"> & { at?: string }): SpaceMessageIndexEntry {
+    const seq = (space.messages.at(-1)?.seq ?? 0) + 1;
+    const full: SpaceMessageIndexEntry = { ...entry, seq, id: `msg_${space.record.id}_${seq}`, at: entry.at ?? iso() };
+    space.messages.push(full);
+    this.pushSpace(space.record.id, { type: "message", entry: full });
+    return full;
+  }
+
+  /** 看板的一次变化：改任务、加通知；带顺序号，和真实服务一样推 `board-changed`。 */
+  boardChange(space: MockSpace, body: BoardChangeBody, by: BoardChange["by"], at = iso()): void {
+    const seq = ++space.board.version;
+    const change = { ...body, seq, at, by } as BoardChange;
+    if (change.type === "task-added") space.board.tasks.push(change.task);
+    else if (change.type === "task-updated") space.board.tasks = space.board.tasks.map((task) => (task.id === change.taskId ? change.task : task));
+    else if (change.type === "notice-added") space.board.notices.push(change.notice);
+    else space.board.notices = space.board.notices.map((notice) => (notice.id === change.noticeId ? change.notice : notice));
+    this.pushSpace(space.record.id, { type: "board-changed", change });
+  }
+
+  suggestKeep(space: MockSpace, agentId: string): void {
+    const list = space.record.keepSuggested ?? [];
+    if (list.includes(agentId)) return;
+    this.replaceRecord(space, { keepSuggested: [...list, agentId] });
+    this.pushSpace(space.record.id, { type: "keep-suggested", agentId });
+  }
+
+  propose(space: MockSpace, proposal: Omit<SubscriptionProposal, "id" | "spaceId" | "proposedAt" | "status">): SubscriptionProposal {
+    const full: SubscriptionProposal = { ...proposal, id: this.nextId("prop"), spaceId: space.record.id, proposedAt: iso(), status: "pending" };
+    space.proposals.push(full);
+    this.pushSpace(space.record.id, { type: "subscription", change: { type: "proposed", proposal: full } });
+    this.pushList({ type: "updated", summary: this.summary(space) });
+    return full;
+  }
+
+  addMember(space: MockSpace, agentId: string, addedBy: "user" | "coordinator"): AddMemberResult {
+    const agent = this.requireAgent(agentId);
+    const session = this.newSession(space.record.id, "worker", agentId, agent.name);
+    const member: SpaceMember = { agentId, sessionId: session.id, addedBy, location: "local", joinedAt: iso() };
+    space.record = { ...space.record, members: [...space.record.members, member] };
+    space.states.set(session.id, { status: "idle" });
+    this.pushSpace(space.record.id, { type: "members-changed", members: space.record.members.map((item) => this.memberView(space, item)) });
+    this.pushList({ type: "updated", summary: this.summary(space) });
+    return { member, agent, created: false };
+  }
+
+  removeMember(space: MockSpace, agentId: string): void {
+    const member = space.record.members.find((item) => item.agentId === agentId);
+    if (!member) throw new SpaceServiceError("NOT_MEMBER", `这个 Agent 不在这个 Space 里：${agentId}。`);
+    space.record = { ...space.record, members: space.record.members.filter((item) => item !== member), keepSuggested: space.record.keepSuggested?.filter((id) => id !== agentId) };
+    space.states.delete(member.sessionId);
+    this.pushSpace(space.record.id, { type: "members-changed", members: space.record.members.map((item) => this.memberView(space, item)) });
+    this.pushSpace(space.record.id, { type: "space-changed", space: space.record });
+    this.pushList({ type: "updated", summary: this.summary(space) });
+  }
+
+  activeSpace(spaceId: string): MockSpace {
+    const space = this.require(spaceId);
+    if (space.record.state === "archived") throw new SpaceServiceError("ARCHIVED", "这个 Space 已归档，取回后才能改。");
+    return space;
+  }
+
+  /** 全局名册，「我的 Agent」排第一，其余按创建时间。 */
+  globalAgents(): AgentRecord[] {
+    return [...this.agents.values()].filter((agent) => agent.scope === "global")
+      .sort((a, b) => Number(b.origin === "migrated") - Number(a.origin === "migrated") || a.createdAt.localeCompare(b.createdAt));
+  }
+
+  sourceAccountSaved(account: SourceAccount, generatedSecret?: string): SourceAccountSaved {
+    return generatedSecret ? { ...account, generatedSecret } : account;
+  }
+
+  savedSubscription(view: SubscriptionView, generatedSecret?: string): SubscriptionSaved {
+    return generatedSecret ? { ...view, generatedSecret } : view;
+  }
+}
+
+const stores = new WeakMap<object, MockSpaceStore>();
+
+/** 同一个 mock bridge 里默认实现和场景共用一份 store（按 `db` 找）。 */
+export function mockSpaceStoreOf(clock: MockClock): MockSpaceStore {
+  let store = stores.get(clock.db);
+  if (!store) {
+    store = new MockSpaceStore(clock);
+    stores.set(clock.db, store);
+  }
+  return store;
+}
+
+export const MOCK_SOURCE_DEFINITIONS = MOCK_SOURCES;
+
+/** 把一次调用里抛的错转成结果信封，和主进程同一个转换。 */
+export async function mockCall<T>(run: () => Promise<T> | T): Promise<SpaceCallResult<T>> {
+  try {
+    return ok(await run());
+  } catch (error) {
+    return toSpaceCallFailure(error);
+  }
+}

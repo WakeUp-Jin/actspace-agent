@@ -108,8 +108,8 @@
 
 - [x] 2026-12-04：终版 demo 确认；四份调查；十条产品决定和分包确认。
 - [x] 批 0：界面规范（`front-space-V1-界面规范.md`，21 节；清单第 8 节逐条写了结论）
-- [ ] 批 1：A
-- [ ] 批 2：B
+- [x] 批 1：A（本地提交 1b894440；后端 23 个包的 test 和 typecheck、test:scripts、各项 check 都通过）
+- [x] 批 2：B（typecheck、lint、桌面测试 3440 项、check:ipc-channels 213 个、check:renderer-bridge 通过）
 - [ ] 批 3：C1、C2
 - [ ] 批 4：D
 
@@ -123,3 +123,15 @@
   - 提醒卡 = 结局为等审批的结果通知；
   - 去掉待办环和擅长标签；
   - 已删除的 Agent 名下的会话显示灰头像、只读。
+- 2026-12-04 批 1（A）：
+  - 「有结果」不再存在内存集合里，改成从事实推出：最近一轮正常结束、而且用户没看过那一轮。看过的轮次记在 `spaces/<id>/viewed.json`。顺带修了重启时回放日志、把所有会话都标成「有结果」的问题。
+  - `awaitingDecision` 按条数算：没处理的审批请求 + 留下提议 + 订阅提议；Space 归档后为 0。
+  - 生成的密钥在 `create`、`update`（重新生成）、`saveAccount`、`decideProposal(approve)` 的返回里各带一次。
+  - `SpaceRecord` 加 `keepDismissed`；Space 的订阅视图加 `listProposals`。
+- 2026-12-04 批 2（B）：
+  - 通道常量在 `packages/util/shared/src/runtime-v2/fixed-renderer.ts`（通道表本来就在这里），批准超出「能改」范围。
+  - 「只收全局 Agent」的规则抽成 `refuseNewSessionAgent`（`shared/src/ipc/space.ts`）。命令行 Host 那份规则相同，没改。
+  - 远程 Host 协议没有 `agentId`：同时带 `hostId` 和 `agentId` 的新建会话直接拒绝。
+  - 「留下」就是 `agents.promote`，没有单独的 `spaces.keep`。
+  - 推送的事件可能和快照重复，组件按 id 幂等合并。
+  - 渲染层的调用出错时抛 `SpaceCallError`，用 `isSpaceCallError` 判断。

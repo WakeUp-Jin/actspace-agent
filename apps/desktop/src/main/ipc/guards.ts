@@ -135,6 +135,19 @@ const taskCommand: IpcGuard = input => {
   return check(command, byOp[command.op as string], `Invalid task command (${command.op as string})`);
 };
 
+// Space V1：名册、Space、订阅。只校验形状和长度；Agent 是否存在、路径是否在库目录内由 handler 负责。
+const idField = (value: unknown): boolean => typeof value === "string" && value.length > 0 && value.length <= 256;
+const idInput = (what: string): IpcGuard => input => idField(input) ? null : `Invalid ${what}`;
+const watchFlag = (what: string): IpcGuard => input => typeof input === "boolean" ? null : `Invalid ${what} watch state`;
+const evolutionFilter = optionalShape({ agentId: "string?" }, "Invalid evolution filter");
+const agentModelRef = nested({ model: modelKey, thinking: nullable(oneOf(THINKING_LEVELS)), connectionId: "string?" });
+const avatarField = optional(integer(0));
+const pageLimit = optional(value => Number.isSafeInteger(value) && (value as number) >= 1 && (value as number) <= 500);
+const libraryPath = (value: unknown): boolean => typeof value === "string" && value.length > 0 && value.length <= 1024 && !value.includes("\0");
+const subscriptionInput: Fields = { name: "string", source: "string", account: "string?", filter: "record?", replyAllowed: "boolean?", enabled: "boolean?", secret: "string?", createdBy: optional(oneOf(["user", "proposal"])) };
+const subscriptionPatch: Fields = { name: "string?", account: "string?", filter: "record?", replyAllowed: "boolean?", enabled: "boolean?", secret: "string?" };
+const sourceRuntimeAccount = nested({ id: "string", name: "string", config: "record", secret: "string?" });
+
 const GUARDS: ReadonlyArray<readonly [InvokeSpec<unknown, unknown>, IpcGuard]> = [
   // 无入参
   [contract.app.getBootstrapState, NO_INPUT],
@@ -165,13 +178,13 @@ const GUARDS: ReadonlyArray<readonly [InvokeSpec<unknown, unknown>, IpcGuard]> =
   [contract.plugins.getBundles, NO_INPUT],
   [contract.plugins.setBundleEnabled, shape({ bundle: value => typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(value), enabled: "boolean" }, "Invalid plugin bundle switch")],
   // Harness 自进化
-  [contract.harnessEvolution.overview, NO_INPUT],
-  [contract.harnessEvolution.listEdits, NO_INPUT],
+  [contract.harnessEvolution.overview, evolutionFilter],
+  [contract.harnessEvolution.listEdits, evolutionFilter],
   [contract.harnessEvolution.getEdit, EDIT_ID],
   [contract.harnessEvolution.decide, input => isRecord(input) ? evolutionDecideProblem(input.id, input.decision, input.reason, input.agentName) ?? null : "Invalid decision"],
   [contract.harnessEvolution.retry, EDIT_ID],
   [contract.harnessEvolution.abandon, EDIT_ID],
-  [contract.harnessEvolution.history, NO_INPUT],
+  [contract.harnessEvolution.history, evolutionFilter],
   [contract.harnessEvolution.runNow, NO_INPUT],
   [contract.harnessEvolution.stop, NO_INPUT],
   [contract.harnessEvolution.lastRunSession, NO_INPUT],
@@ -223,12 +236,15 @@ const GUARDS: ReadonlyArray<readonly [InvokeSpec<unknown, unknown>, IpcGuard]> =
   [contract.sessions.interruptSubagent, subagentRef],
   [contract.sessions.revealSubagentRecord, subagentRef],
   [contract.sessions.create, (input) => {
-    const invalid = optionalShape({ hostId: "string?", workspaceId: "string?", workspaceRoot: "string?", title: "string?", branch: "string?" }, "Invalid session creation")(input);
+    const invalid = optionalShape({ hostId: "string?", workspaceId: "string?", workspaceRoot: "string?", title: "string?", branch: "string?", agentId: "string?" }, "Invalid session creation")(input);
     if (invalid || input === undefined) return invalid;
     const value = input as Record<string, unknown>;
     if (value.runLocation !== undefined && value.runLocation !== "this_mac" && value.runLocation !== "worktree") return "Invalid run location";
     if (value.agentForm !== undefined && value.agentForm !== "agent" && value.agentForm !== "chat") return "Invalid agent form";
     if (value.hostId && value.runLocation === "worktree") return "Remote worktree creation is not supported";
+    if (value.agentId !== undefined && value.agentId !== null && !idField(value.agentId)) return "Invalid Agent id";
+    // Host 协议的 `sessions.create` 还没有 `agentId`：远端 Host 暂时不能按 Agent 新建会话，不静默丢掉。
+    if (value.hostId && value.agentId) return "Remote Hosts cannot create Agent sessions yet";
     return null;
   }],
   [contract.sessions.fork, shape({ sessionId: "string", turnId: "string?" }, "Invalid session fork")],
@@ -336,6 +352,54 @@ const GUARDS: ReadonlyArray<readonly [InvokeSpec<unknown, unknown>, IpcGuard]> =
   [contract.browserBridge.installFromRepo, NO_INPUT],
   [contract.skills.list, workspaceRootOnly],
   [contract.skills.uninstall, shape({ directory: "string" }, "Invalid skill directory")],
+  // 名册（Space V1）
+  [contract.agents.list, optionalShape({ scope: optional(oneOf(["global", "all"])) }, "Invalid Agent list query")],
+  [contract.agents.get, idInput("Agent id")],
+  [contract.agents.detail, idInput("Agent id")],
+  [contract.agents.create, shape({ name: "string", description: "string?", avatar: avatarField, model: optional(agentModelRef) }, "Invalid Agent")],
+  [contract.agents.update, shape({ agentId: idField, patch: nested({ name: "string?", description: "string?", avatar: avatarField, model: optional(agentModelRef) }) }, "Invalid Agent update")],
+  [contract.agents.promote, shape({ agentId: idField, name: "string?" }, "Invalid Agent promotion")],
+  [contract.agents.previewDelete, idInput("Agent id")],
+  [contract.agents.delete, idInput("Agent id")],
+  [contract.agents.watch, watchFlag("Agent roster")],
+  // Space（Space V1）
+  [contract.spaces.list, NO_INPUT],
+  [contract.spaces.get, idInput("Space id")],
+  [contract.spaces.create, shape({ name: "string", instructions: "string?", workDir: "string?", avatar: avatarField, memberAgentIds: "string[]?", coordinatorModel: optional(agentModelRef) }, "Invalid Space")],
+  [contract.spaces.update, shape({ spaceId: idField, patch: nested({ name: "string?", instructions: "string?", workDir: "string?", avatar: avatarField, coordinatorModel: optional(agentModelRef) }) }, "Invalid Space update")],
+  [contract.spaces.addMember, shape({ spaceId: idField, agentId: idField }, "Invalid Space member")],
+  [contract.spaces.removeMember, shape({ spaceId: idField, agentId: idField }, "Invalid Space member")],
+  [contract.spaces.previewArchive, idInput("Space id")],
+  [contract.spaces.archive, idInput("Space id")],
+  [contract.spaces.restore, idInput("Space id")],
+  [contract.spaces.previewDelete, idInput("Space id")],
+  [contract.spaces.delete, idInput("Space id")],
+  [contract.spaces.messages, shape({ spaceId: idField, before: optional(integer(0)), limit: pageLimit }, "Invalid Space message query")],
+  [contract.spaces.library, idInput("Space id")],
+  [contract.spaces.revealLibraryFile, shape({ spaceId: idField, path: libraryPath }, "Invalid Space library file")],
+  [contract.spaces.markViewed, idInput("Session id")],
+  [contract.spaces.dismissKeep, shape({ spaceId: idField, agentId: idField }, "Invalid keep suggestion")],
+  [contract.spaces.board, idInput("Space id")],
+  [contract.spaces.watchList, watchFlag("Space list")],
+  [contract.spaces.observe, idInput("Space id")],
+  [contract.spaces.unobserve, idInput("Space id")],
+  // 订阅和来源账号（Space V1）：密钥字段只校验是字符串，错误原因里不带值
+  [contract.subscriptions.list, idInput("Space id")],
+  [contract.subscriptions.create, shape({ spaceId: idField, input: nested(subscriptionInput) }, "Invalid subscription")],
+  [contract.subscriptions.update, shape({ spaceId: idField, subscriptionId: idField, patch: nested(subscriptionPatch) }, "Invalid subscription update")],
+  [contract.subscriptions.delete, shape({ spaceId: idField, subscriptionId: idField }, "Invalid subscription")],
+  [contract.subscriptions.test, shape({ source: idField, input: nested({ account: optional(sourceRuntimeAccount), filter: "record", secret: "string?" }) }, "Invalid subscription test")],
+  [contract.subscriptions.sources, NO_INPUT],
+  [contract.subscriptions.listAccounts, NO_INPUT],
+  [contract.subscriptions.saveAccount, shape({ id: "string?", kind: "string", name: "string", config: "record", secret: "string?" }, "Invalid source account")],
+  [contract.subscriptions.deleteAccount, idInput("account id")],
+  [contract.subscriptions.listProposals, idInput("Space id")],
+  [contract.subscriptions.decideProposal, input => {
+    if (check(input, { spaceId: idField, proposalId: idField, decision: "record" }, "Invalid proposal decision")) return "Invalid proposal decision";
+    const decision = (input as { decision: Record<string, unknown> }).decision;
+    if (decision.decision === "reject") return null;
+    return decision.decision === "approve" && matches(decision.subscription, subscriptionInput) ? null : "Invalid proposal decision";
+  }],
   // Host 配对与调用
   [contract.hosts.add, shape({ name: "string", code: "string", endpoint: "record" }, "Invalid Host connection")],
   [contract.hosts.remove, connectionId],

@@ -1,5 +1,5 @@
 import type { DesktopBridge } from "@actspace/shared/desktop-bridge";
-import type { SessionListPage, SessionListPageInput, SettingsV4Tools } from "@actspace/shared";
+import { refuseNewSessionAgent, type SessionListPage, type SessionListPageInput, type SettingsV4Tools } from "@actspace/shared";
 import type { PluginEditReview, TaskReceipt, TaskSnapshot } from "@actspace/shared/runtime-v2";
 import {
   mockBrowserBridgeStatus,
@@ -29,6 +29,7 @@ import { createModelConnectionsMock } from "./model-connections-fixture";
 import { MOCK_HARNESS_STATS_SYNC, mockHarnessStats } from "./harness-stats-fixture";
 import { createMockBundles, mockPluginList, mockPythonRuntimeStatus } from "./plugins-fixture";
 import { mockUsageActivity } from "./usage-stats-fixture";
+import { createSpaceMock } from "./space-handlers";
 import { mockListMarkdownFiles, mockReadMarkdown, mockStatMarkdown, mockWriteMarkdown } from "./docs-fixture";
 
 /** 按域覆盖 mock 实现；未覆盖的成员用默认实现，默认也没有的成员调用时 reject。 */
@@ -66,6 +67,7 @@ export function defaultHandlers(clock: MockClock): MockHandlers {
   };
 
   return {
+    ...createSpaceMock(clock),
     app: { getBootstrapState: async () => db.bootstrap, relaunch: async () => undefined },
     resourceMonitor: { watch: async () => ({ history: [], latest: null }), copySnapshot: async () => "" },
     tasks: {
@@ -178,7 +180,15 @@ export function defaultHandlers(clock: MockClock): MockHandlers {
       getSubagents: async () => [],
       liveOutput: async () => ({ runId: null, revision: 0, segments: [] }),
       getSubAgentTranscript: async () => [],
-      create: async (input) => sessionProjection(createMockSession(db, input)),
+      create: async (input) => {
+        // 和主进程同一条规则：Agent 要在名册里、而且是全局的。
+        if (input?.agentId) {
+          const found = await clock.bridge.agents.get(input.agentId);
+          const refusal = await refuseNewSessionAgent({ get: async () => (found.ok ? found.value : null) }, input.agentId);
+          if (refusal) throw new Error(refusal.message);
+        }
+        return sessionProjection(createMockSession(db, input));
+      },
       fork: async ({ sessionId }) => sessionProjection(forkMockSession(db, sessionId)),
       openSideChat: async ({ parentSessionId }) => {
         const { session, inheritedTurnCount, runningTurnExcluded } = openMockSideChat(db, parentSessionId);

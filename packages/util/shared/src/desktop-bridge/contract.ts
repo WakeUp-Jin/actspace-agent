@@ -155,14 +155,15 @@ export const desktopBridgeContract = {
   },
   /** 左侧「Harness 自进化」页：每个方法对应 `harness.evolution` 服务的一个方法（V2-03 第 4 节）；Host 没起来时都 reject。 */
   harnessEvolution: {
-    overview: invoke<void, S.EvolutionOverview>(CH.getEvolutionOverview),
-    listEdits: invoke<void, S.EvolutionEditSummary[]>(CH.listEvolutionEdits),
+    /** 可带 `{ agentId }`：待审核数和处理中数只数这个 Agent（名册详情、自进化页的 Agent 筛选用）；不带就是全部。 */
+    overview: invokeWithDefault<S.EvolutionAgentFilter, S.EvolutionOverview>(CH.getEvolutionOverview, {}),
+    listEdits: invokeWithDefault<S.EvolutionAgentFilter, S.EvolutionEditSummary[]>(CH.listEvolutionEdits, {}),
     /** 参数是修改的名字（`EvolutionEditSummary.id`）；没有这个修改时是 `null`。 */
     getEdit: invoke<string, S.EvolutionEditDetail | null>(CH.getEvolutionEdit),
     decide: invoke<S.EvolutionDecideInput, S.EvolutionApplyResult>(CH.decideEvolutionEdit),
     retry: invoke<string, S.EvolutionApplyResult>(CH.retryEvolutionEdit),
     abandon: invoke<string, void>(CH.abandonEvolutionEdit),
-    history: invoke<void, S.EvolutionHistoryEntry[]>(CH.getEvolutionHistory),
+    history: invokeWithDefault<S.EvolutionAgentFilter, S.EvolutionHistoryEntry[]>(CH.getEvolutionHistory, {}),
     runNow: invoke<void, S.EvolutionRunNowResult>(CH.runEvolutionNow),
     stop: invoke<void, void>(CH.stopEvolutionRun),
     /** 上次（或当前）运行的会话；从没运行过是 `null`。 */
@@ -170,6 +171,70 @@ export const desktopBridgeContract = {
     getSettings: invoke<void, S.HarnessEvolutionSettings>(CH.getEvolutionSettings),
     setSettings: invoke<S.HarnessEvolutionSettingsPatch, S.HarnessEvolutionSettings>(CH.setEvolutionSettings),
     checkEnvironment: invoke<void, S.EvaluationEnvironment>(CH.checkEvolutionEnvironment),
+  },
+  /**
+   * 名册（Space V1）：全局 Agent 的增删改查。每个 invoke 返回 `SpaceCallResult`（服务报错时 `{ ok: false, code, message }`，不抛）；
+   * 渲染层用 `api/agents` 拆开，不直接读这里。
+   */
+  agents: {
+    list: invokeWithDefault<S.AgentsListInput, S.SpaceCallResult<S.AgentRecord[]>>(CH.listAgents, {}),
+    get: invoke<string, S.SpaceCallResult<S.AgentRecord | null>>(CH.getAgent),
+    /** 详情：身份、配置摘要、在哪些 Space、最近的记录。 */
+    detail: invoke<string, S.SpaceCallResult<S.AgentDetail | null>>(CH.getAgentDetail),
+    create: invoke<S.AgentCreateRequest, S.SpaceCallResult<S.AgentRecord>>(CH.createAgent),
+    update: invoke<S.AgentUpdateRequest, S.SpaceCallResult<S.AgentRecord>>(CH.updateAgent),
+    /** 「留下」：局部 Agent 变全局。 */
+    promote: invoke<S.AgentPromoteRequest, S.SpaceCallResult<S.AgentRecord>>(CH.promoteAgent),
+    previewDelete: invoke<string, S.SpaceCallResult<S.AgentDeletePreview>>(CH.previewDeleteAgent),
+    delete: invoke<string, S.SpaceCallResult<void>>(CH.deleteAgent),
+    /** `true` 开始推名册变化（`events.agentsChanged`），返回全局 Agent 现状；`false` 停。可重复调用：重复开不会多订阅，只是再给一次现状。 */
+    watch: invoke<boolean, S.SpaceCallResult<S.AgentRecord[]>>(CH.watchAgents),
+  },
+  /** Space（Space V1）：列表、详情、成员、归档删除、消息流水、库、看板、实时推送。返回 `SpaceCallResult`，见 `agents`。 */
+  spaces: {
+    list: invoke<void, S.SpaceCallResult<S.SpaceSummary[]>>(CH.listSpaces),
+    get: invoke<string, S.SpaceCallResult<S.SpaceDetail | null>>(CH.getSpace),
+    create: invoke<S.SpaceCreateInput, S.SpaceCallResult<S.SpaceDetail>>(CH.createSpace),
+    update: invoke<S.SpaceUpdateRequest, S.SpaceCallResult<S.SpaceRecord>>(CH.updateSpace),
+    addMember: invoke<S.SpaceMemberAddRequest, S.SpaceCallResult<S.AddMemberResult>>(CH.addSpaceMember),
+    removeMember: invoke<S.SpaceMemberRemoveRequest, S.SpaceCallResult<void>>(CH.removeSpaceMember),
+    previewArchive: invoke<string, S.SpaceCallResult<S.SpaceArchivePreview>>(CH.previewArchiveSpace),
+    archive: invoke<string, S.SpaceCallResult<S.SpaceRecord>>(CH.archiveSpace),
+    restore: invoke<string, S.SpaceCallResult<S.SpaceRecord>>(CH.restoreSpace),
+    previewDelete: invoke<string, S.SpaceCallResult<S.SpaceDeletePreview>>(CH.previewDeleteSpace),
+    delete: invoke<string, S.SpaceCallResult<void>>(CH.deleteSpace),
+    /** 消息流水，最新的在前翻；`before` 是上一页的 `nextBefore`。 */
+    messages: invoke<S.SpaceMessagesRequest, S.SpaceCallResult<S.SpaceMessagePage>>(CH.listSpaceMessages),
+    library: invoke<string, S.SpaceCallResult<S.SpaceLibraryEntry[]>>(CH.listSpaceLibrary),
+    /** 在 Finder 里显示库里的一个文件；主进程校验路径在库目录内。 */
+    revealLibraryFile: invoke<S.SpaceLibraryFileRequest, S.SpaceCallResult<void>>(CH.revealSpaceLibraryFile),
+    /** 打开了某条会话标签：「有结果」回到空闲。参数是会话 id。 */
+    markViewed: invoke<string, S.SpaceCallResult<void>>(CH.markSpaceSessionViewed),
+    /** 对「留下」卡片点「不用」。「留下」本身是 `agents.promote`。 */
+    dismissKeep: invoke<S.SpaceKeepDismissRequest, S.SpaceCallResult<void>>(CH.dismissSpaceKeep),
+    board: invoke<string, S.SpaceCallResult<S.BoardSnapshot>>(CH.getSpaceBoard),
+    /** `true` 开始推 Space 列表变化（`events.spacesChanged`），返回现状；`false` 停。可重复调用。 */
+    watchList: invoke<boolean, S.SpaceCallResult<S.SpaceSummary[]>>(CH.watchSpaces),
+    /** 开始推一个 Space 的变化（`events.spaceChanged`，带 `spaceId`），返回它的现状；没有这个 Space 返回 `null` 且不订阅。可重复调用。 */
+    observe: invoke<string, S.SpaceCallResult<S.SpaceDetail | null>>(CH.observeSpace),
+    unobserve: invoke<string, S.SpaceCallResult<void>>(CH.unobserveSpace),
+  },
+  /**
+   * 订阅和来源账号（Space V1）。密钥只进不出：界面提交的明文进来，读回只有「已设置」；
+   * 系统生成的密钥只在 create / update / saveAccount / decideProposal(approve) 那次返回的 `generatedSecret` 里带一次。
+   */
+  subscriptions: {
+    list: invoke<string, S.SpaceCallResult<S.SubscriptionView[]>>(CH.listSubscriptions),
+    create: invoke<S.SubscriptionCreateRequest, S.SpaceCallResult<S.SubscriptionSaved>>(CH.createSubscription),
+    update: invoke<S.SubscriptionUpdateRequest, S.SpaceCallResult<S.SubscriptionSaved>>(CH.updateSubscription),
+    delete: invoke<S.SubscriptionDeleteRequest, S.SpaceCallResult<void>>(CH.deleteSubscription),
+    test: invoke<S.SubscriptionTestRequest, S.SpaceCallResult<S.SourceTestResult>>(CH.testSubscriptionSource),
+    sources: invoke<void, S.SpaceCallResult<S.SourceDefinition[]>>(CH.listSubscriptionSources),
+    listAccounts: invoke<void, S.SpaceCallResult<S.SourceAccount[]>>(CH.listSourceAccounts),
+    saveAccount: invoke<S.SourceAccountSaveRequest, S.SpaceCallResult<S.SourceAccountSaved>>(CH.saveSourceAccount),
+    deleteAccount: invoke<string, S.SpaceCallResult<void>>(CH.deleteSourceAccount),
+    listProposals: invoke<string, S.SpaceCallResult<S.SubscriptionProposal[]>>(CH.listSubscriptionProposals),
+    decideProposal: invoke<S.SubscriptionProposalDecideRequest, S.SpaceCallResult<S.SubscriptionSaved | null>>(CH.decideSubscriptionProposal),
   },
   settings: {
     get: invoke<void, S.AppSettings>(CH.getSettings),
@@ -277,6 +342,12 @@ export const desktopBridgeContract = {
     reviewChanged: event<S.ReviewChangeNotification>(CH.reviewChanged),
     /** 自进化的状态变了：运行开始和结束、修改的状态变化、设置变化。页面收到后重新拉数据。 */
     harnessEvolutionChanged: event<S.HarnessEvolutionChange>(CH.harnessEvolutionChanged),
+    /** 名册变化，或要求重读（Host 重启后）；先 `agents.watch(true)`。 */
+    agentsChanged: event<S.AgentsPush>(CH.agentsChanged),
+    /** Space 列表变化，或要求重读；先 `spaces.watchList(true)`。 */
+    spacesChanged: event<S.SpaceListPush>(CH.spacesChanged),
+    /** 一个被观察的 Space 的变化，或要求重读；先 `spaces.observe(id)`。 */
+    spaceChanged: event<S.SpacePush>(CH.spaceChanged),
     settingsChanged: event<S.SettingsV4ChangedNotification>(CH.settingsChangedV4),
     quickOpenRequested: event<void>(CH.quickOpenRequested),
     englishLearningStateChanged: event<S.EnglishLearningState>(ENGLISH_LEARNING_CHANNELS.stateChanged),

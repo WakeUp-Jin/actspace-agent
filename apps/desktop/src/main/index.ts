@@ -7,12 +7,14 @@ import { DesktopSpeechPlayback } from "./speech-playback";
 import { registerEnglishLearningIpc } from "./runtime-v2/english-learning-ipc";
 import { BROWSER_PLUGIN_ID, disabledPluginIds, ENGLISH_LEARNING_PLUGIN_ID, resolvePluginSettings, resolvePluginSwitches } from "./plugins/plugin-switches";
 import { registerHarnessEvolutionIpc } from "./harness-evolution/harness-evolution-ipc";
+import { createSpaceSender, registerSpaceIpc } from "./space/space-ipc";
+import { SpaceWatchHub } from "./space/watch-hub";
 import { registerPluginsIpc } from "./plugins/plugins-ipc";
 import { registerPythonRuntimeIpc } from "./python-runtime/python-runtime-ipc";
 import { PythonRuntimeService, resolveDesktopPythonRuntime } from "./python-runtime/python-runtime-service";
 import { registerDisabledEnglishLearningIpc } from "./plugins/optional-plugin-stubs";
 import { loadRuntimeModule } from "./runtime-v2/runtime-loader";
-import { app, BrowserWindow, dialog, globalShortcut, safeStorage, screen, session } from "electron";
+import { app, BrowserWindow, dialog, globalShortcut, safeStorage, screen, session, shell } from "electron";
 import { presentQuickOpenWindow } from "./quick-open-window";
 import { appendFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -49,6 +51,8 @@ let resourceMonitor: ResourceMonitorController | undefined;
 let disposeEnglishLearningIpc: (() => void) | undefined;
 let disposePluginsIpc: (() => void) | undefined;
 let disposeHarnessEvolutionIpc: (() => void) | undefined;
+let spaceWatchHub: SpaceWatchHub | undefined;
+let disposeSpaceIpc: (() => void) | undefined;
 let disposePythonRuntimeIpc: (() => void) | undefined;
 let pythonRuntimeService: PythonRuntimeService | undefined;
 let speechPlayback: DesktopSpeechPlayback | undefined;
@@ -202,6 +206,11 @@ async function createMainWindow(): Promise<BrowserWindow> {
     },
   });
   resourceMonitor?.attachMainWindow(win);
+  // 名册、Space 的实时推送是页面订阅的：页面重新加载、渲染进程崩溃、窗口关闭后订阅作废。
+  const resetSpaceWatches = () => spaceWatchHub?.resetAll();
+  win.webContents.on("did-start-loading", resetSpaceWatches);
+  win.webContents.on("render-process-gone", resetSpaceWatches);
+  win.on("closed", resetSpaceWatches);
   if (DEV_SERVER_URL) await win.loadURL(DEV_SERVER_URL);
   else await win.loadFile(indexHtmlPath);
   return win;
@@ -285,6 +294,16 @@ async function bootRuntime(roots: AppDataRoots): Promise<void> {
   const harnessEvolutionIpc = registerHarnessEvolutionIpc({ getMainWindow, resolveEvolution: async () => runtimeRegistry?.harnessEvolution() });
   const stopHarnessEvolutionPush = runtimeRegistry.subscribeHarnessEvolution(harnessEvolutionIpc.notify);
   disposeHarnessEvolutionIpc = () => { stopHarnessEvolutionPush(); harnessEvolutionIpc.dispose(); };
+  // 名册、Space、订阅的 IPC 和实时推送：服务取自运行中的 Host，Host 重启后在 `ready` 时重绑并让页面重读。
+  const spaceHub = new SpaceWatchHub({
+    services: () => runtimeRegistry?.spaceServices() ?? {},
+    send: createSpaceSender(getMainWindow),
+    log: (message, details) => void logMain(message, details),
+  });
+  spaceWatchHub = spaceHub;
+  const spaceIpc = registerSpaceIpc({ getMainWindow, services: () => runtimeRegistry?.spaceServices() ?? {}, hub: spaceHub, dataRoot: roots.dataRoot, showItemInFolder: (path) => shell.showItemInFolder(path) });
+  const stopSpaceLifecycle = runtimeRegistry.subscribeProfileLifecycle((phase) => { if (phase === "ready") spaceHub.handleProfileReady(); else spaceHub.handleProfileClosing(); });
+  disposeSpaceIpc = () => { stopSpaceLifecycle(); spaceHub.dispose(); spaceIpc.dispose(); };
   // A failed start (every level, down to builtin) is rethrown at the end, after the remaining IPC is registered.
   let bootFailure: { error: unknown } | undefined;
   try { await runtimeRegistry.boot(); } catch (error) { bootFailure = { error }; }
@@ -404,6 +423,7 @@ app.on("before-quit", (event) => {
       ["english learning ipc", () => disposeEnglishLearningIpc?.()],
       ["plugins ipc", () => disposePluginsIpc?.()],
       ["harness evolution ipc", () => disposeHarnessEvolutionIpc?.()],
+      ["space ipc", () => disposeSpaceIpc?.()],
       ["python runtime ipc", () => disposePythonRuntimeIpc?.()],
       ["speech playback", () => speechPlayback?.dispose()],
       ["desktop shell", () => disposeRuntimeDesktopShell?.()],

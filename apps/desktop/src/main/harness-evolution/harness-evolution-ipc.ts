@@ -1,6 +1,6 @@
 import type { BrowserWindow } from "electron";
 import { desktopBridgeContract as contract } from "@actspace/shared/desktop-bridge";
-import type { HarnessEvolutionChange, HarnessEvolutionService } from "@actspace/shared";
+import type { EvolutionAgentFilter, HarnessEvolutionChange, HarnessEvolutionService } from "@actspace/shared";
 import { RUNTIME_FIXED_RENDERER_CHANNELS } from "@actspace/shared/runtime-v2";
 import { createIpcRegistrar } from "../ipc/registry";
 
@@ -21,8 +21,10 @@ export function registerHarnessEvolutionIpc(options: HarnessEvolutionIpcOptions)
     if (!current) throw new Error("Harness 还没有启动，现在不能使用自进化。");
     return current;
   };
-  ipc.handle(contract.harnessEvolution.overview, async () => (await service()).overview());
-  ipc.handle(contract.harnessEvolution.listEdits, async () => [...(await (await service()).listEdits())]);
+  // 页面不带筛选时是 `{}`：不传给服务，保持「全部」的老调用形状。
+  const filterOf = (input: EvolutionAgentFilter | undefined): EvolutionAgentFilter | undefined => input?.agentId ? { agentId: input.agentId } : undefined;
+  ipc.handle(contract.harnessEvolution.overview, async (input) => (await service()).overview(filterOf(input)));
+  ipc.handle(contract.harnessEvolution.listEdits, async (input) => [...(await (await service()).listEdits(filterOf(input)))]);
   ipc.handle(contract.harnessEvolution.getEdit, async (id) => (await (await service()).getEdit(id)) ?? null);
   ipc.handle(contract.harnessEvolution.decide, async (input) => {
     const evolution = await service();
@@ -30,7 +32,7 @@ export function registerHarnessEvolutionIpc(options: HarnessEvolutionIpcOptions)
   });
   ipc.handle(contract.harnessEvolution.retry, async (id) => (await service()).retry(id));
   ipc.handle(contract.harnessEvolution.abandon, async (id) => { await (await service()).abandon(id); });
-  ipc.handle(contract.harnessEvolution.history, async () => [...(await (await service()).history())]);
+  ipc.handle(contract.harnessEvolution.history, async (input) => [...(await (await service()).history(filterOf(input)))]);
   ipc.handle(contract.harnessEvolution.runNow, async () => (await service()).runNow());
   ipc.handle(contract.harnessEvolution.stop, async () => { await (await service()).stop(); });
   ipc.handle(contract.harnessEvolution.lastRunSession, async () => (await (await service()).lastRunSession()) ?? null);

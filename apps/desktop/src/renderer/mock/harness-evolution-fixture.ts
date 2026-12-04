@@ -2,6 +2,7 @@ import type {
   ContextTextWarning,
   EvaluationEnvironment,
   EvaluationReplay,
+  EvolutionAgentFilter,
   EvolutionApplyResult,
   EvolutionEditDetail,
   EvolutionEditSummary,
@@ -281,17 +282,20 @@ export function mockHarnessEvolution(options: MockHarnessEvolutionOptions = {}) 
   let history = [...(options.history ?? INITIAL_HISTORY)];
   const reviews = options.reviews ?? REVIEWS;
   let settings: HarnessEvolutionSettings = DEFAULT_HARNESS_EVOLUTION_SETTINGS;
-  const overview = (): EvolutionOverview => ({
+  // 和后端一致：带 `agentId` 只看这个 Agent 的（`main` 是底座，记录上没有 agentId 的也算底座）。
+  const mine = <T extends { readonly agentId?: string }>(items: readonly T[], filter: EvolutionAgentFilter): T[] =>
+    filter.agentId === undefined ? [...items] : items.filter((item) => (item.agentId ?? "main") === filter.agentId);
+  const overview = (filter: EvolutionAgentFilter = {}): EvolutionOverview => ({
     state: "idle",
     lastRunAt: "2026-12-02T03:00:00.000Z",
     nextRunAt: "2026-12-03T03:00:00.000Z",
-    pendingReviewCount: edits.filter((edit) => edit.status === "pending-review").length,
-    processingCount: edits.filter((edit) => edit.status !== "pending-review").length,
+    pendingReviewCount: mine(edits, filter).filter((edit) => edit.status === "pending-review").length,
+    processingCount: mine(edits, filter).filter((edit) => edit.status !== "pending-review").length,
     ...options.overview,
   });
   return {
-    "harnessEvolution.overview": async () => overview(),
-    "harnessEvolution.listEdits": async () => edits,
+    "harnessEvolution.overview": async (filter: EvolutionAgentFilter = {}) => overview(filter),
+    "harnessEvolution.listEdits": async (filter: EvolutionAgentFilter = {}) => mine(edits, filter),
     "harnessEvolution.getEdit": async (id: string): Promise<EvolutionEditDetail | null> => {
       const edit = edits.find((item) => item.id === id);
       return edit ? { ...edit, review: reviews[id] } : null;
@@ -307,7 +311,7 @@ export function mockHarnessEvolution(options: MockHarnessEvolutionOptions = {}) 
       return { outcome: "approved", effective: "next-step", applied: true };
     },
     "harnessEvolution.abandon": async (id: string) => { edits = edits.filter((item) => item.id !== id); },
-    "harnessEvolution.history": async () => history,
+    "harnessEvolution.history": async (filter: EvolutionAgentFilter = {}) => mine(history, filter),
     "harnessEvolution.runNow": async () => ({ started: true as const, runId: "mock-run" }),
     "harnessEvolution.stop": async () => undefined,
     "harnessEvolution.lastRunSession": async () => ({ sessionId: "mock-run-session", running: false }),
