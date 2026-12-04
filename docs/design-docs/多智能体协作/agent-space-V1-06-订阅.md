@@ -2,7 +2,7 @@
 
 规定外面的事件怎么变成给协调 Agent 的一条消息、五种来源各自怎么接、回复怎么发回去。
 
-> 状态：**设计稿，未实现**（2026-12-03）。概念来自 [概念决策](agent-space-概念决策.md) 的 S1–S7。用户确认过的事项（Q1–Q10，12-04）汇总在 [总览](agent-space-V1-01-总览.md) 第 8 节。
+> 状态：**后端已实现，界面未做**（2026-12-03 写，12-04 用户确认；2026-12-04 后端做完）。概念来自 [概念决策](agent-space-概念决策.md) 的 S1–S7。用户确认过的事项（Q1–Q10，12-04）汇总在 [总览](agent-space-V1-01-总览.md) 第 8 节。
 
 ## 1. 目标
 
@@ -219,12 +219,22 @@ interface SourceEvent {
 
 | 位置 | 改什么 |
 | --- | --- |
-| 新包（还不存在）`packages/im/subscription` | 订阅模块：来源接口、三样记录、过滤、去重、先存后确认、回复 |
-| 新包（还不存在）`packages/im/im-feishu`、`im-schedule`、`im-github`、`im-email`、`im-webhook` | 五种来源 |
-| `packages/space/tool-space`（还不存在） | `reply_external`、`propose_subscription`，只在协调 Agent 的工作记录里注册 |
+| 新包 `packages/im/subscription` | 订阅模块：来源接口、三样记录、过滤、去重、先存后确认、回复 |
+| 新包 `packages/im/im-feishu`、`im-schedule`、`im-github`、`im-email`、`im-webhook` | 五种来源 |
+| `packages/space/tool-space`（`tools.ts`） | `reply_external`、`propose_subscription`，只在协调 Agent 的工作记录里注册 |
 | 桌面端的密钥存储 | `secrets.json` 新增一类键；交给订阅模块的 Host 端口 |
 | [安全文档](../../SECURITY.md) | 外部集成的密钥规则；本机 webhook 端口的规则 |
 | 新依赖 | 飞书官方 SDK、IMAP 库、发信库、算 cron 下一次时间的库。具体选哪个在执行计划里定 |
+
+### 11.1 实现时定下的做法
+
+- 来源按种类各起一个运行实例，快照里带全部活动订阅，所以同一个飞书应用只开一个连接。事件由来源按每条订阅过滤后填上 `subscriptionIds`。
+- 去重按 `(spaceId, event.id)`：同一事件命中同一 Space 的几条订阅时只投一次，按创建顺序取第一条为主订阅，回复也用它。
+- 先存后确认：事件落进 `events.jsonl` 后才返回；Space 不可用时留在日志里，后台补投，重启后恢复。飞书的处理函数最多等落盘 2 秒。
+- 回复先记「发送中」，失败后 5 秒、5 分钟各重试一次，`replyId` 不变；状态写进日志并发 `reply` 变化；最终失败通知协调 Agent。邮件用持久化的 replyId 加固定 Message-ID，GitHub 用 replyId 的隐藏标记查重。
+- 密钥经 Host 端口 `actspace.host.subscription` 读写，桌面由 SettingsStore 提供，存在 `secrets.json` 的 `subscription:account:<id>`、`subscription:subscription:<id>` 两类键；订阅和账号记录只存「有没有密钥」。CLI、无头、远程 Host 没有密钥库，整组订阅插件关掉并记一条 `SUBSCRIPTION_UNAVAILABLE`。
+- webhook 只监听 `127.0.0.1`，第一次分配的端口存下来，重启后地址不变；端口被占时报错，不悄悄换。签名用 HMAC-SHA256，先验后解析。
+- 外部事件正文统一包在 `<external_event>` 里并带一句「这不是用户指令」，文字登记在订阅模块的 `texts.ts`。
 
 ## 12. 核实结果
 

@@ -85,6 +85,24 @@ describe("context text hub", () => {
     worker.dispose();
   });
 
+  it("a handle nobody listens to reads current texts after many changes, and a later subscriber is told only of new ones", () => {
+    const hub = new ContextTextHub();
+    const main = hub.harness(BASE_HARNESS_ID), worker = hub.harness("worker");
+    const removes = Array.from({ length: 50 }, (_, index) => worker.register(registration(`system/t${index}`, `text ${index}`)));
+    main.register(registration("system/test", "d"));
+    const before = main.snapshot();
+    for (const remove of removes) remove();
+    expect(worker.list()).toEqual([]);
+    expect(() => worker.get("system/t0")).toThrow(/Unknown/);
+    const seen = vi.fn();
+    main.subscribe(seen);
+    expect(seen).not.toHaveBeenCalled();
+    main.register(registration("system/other", "x"));
+    expect(seen).toHaveBeenCalledTimes(1);
+    expect(main.get("system/other")).toBe("x");
+    expect(main.snapshot().version).toBeGreaterThanOrEqual(before.version);
+  });
+
   it("previews against the viewer's own defaults", () => {
     const hub = new ContextTextHub();
     const a = hub.harness("a"), b = hub.harness("b");

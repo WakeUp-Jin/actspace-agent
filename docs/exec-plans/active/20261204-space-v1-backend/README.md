@@ -153,7 +153,7 @@ A1 落成代码，其余包照用。不够用时报告主会话，不在自己�
 - [x] 批 3：D2、E + 主会话派的接线；端到端（`runtime/src/space-e2e.test.ts`，真实 Host 启动）通过（本地提交 f9f9430e；test:scripts 进程级用例另修）。
 - [x] 批 4：F（改派 Opus）；端到端加了派活、看板通知、各类会话的工具列表（Sonnet 全量检查通过）。
 - [x] 批 5：I（各包测试、typecheck、lint 通过）。
-- [ ] 批 6：J。
+- [x] 批 6：J（文档同步、19 项验收 18 过；第 17 项和另两处产品问题由 Opus 修好后全过；`pnpm test`、`test:scripts`、`./scripts/ci.sh` 全绿）。
 - [ ] 收尾：PR（等前端一起，或用户另定）。
 
 ## 决策记录
@@ -241,4 +241,9 @@ A1 落成代码，其余包照用。不够用时报告主会话，不在自己�
   - HEAD 上本来没格式化的 12 个老文件没跑格式化（会产生上千行无关 diff）。
   - 工程师提示词里「子 Agent」指 `agent` 工具派出的帮手，不是 Space 概念，保留。
   - 发现缺口：协调 Agent 看不到名册，但设计 V1-03 第 85 行要它「先从名册里找」。补法：协调 Agent 的 Space 补充上下文带全局名册（id、名字、一句说明），名册变了才更新，不加工具。
+- 2026-12-05 批 6：
+  - 验收发现：只读准入在真实 Host 里没接上（`ManagedRuns` 没传端口），且 `submitTask` 先查 hold，用户只看到 `SESSION_BUSY`。改成调用时取准入、准入在 hold 之前。
+  - 名册 `config` 由 `plugin-manager` 的 `agentConfig(agentId)` 提供（该 Agent 已批准的包和 context 文件），roster 调用时取。
+  - CLI 测试变慢的原因：`context-texts` 每撤一条文本就让所有句柄重建视图（二次方），多套 harness 关闭时放大。改成没有订阅者的句柄延迟重建，没有加长超时。
+  - 本地 `main` 落后 `origin/main`，以后对比基线用 `origin/main`。
 - 2026-12-04：调查后补进设计的两项（写进 V1-02）：文本登记表按 Agent 分开（r3）；Host 侧条目按「搬进 harness / 全局资源加适配层 / 全局契约按 Agent 路由」三种做法解耦，`hostPatch` 只留给追加事件编解码（r4 第 F 节）。

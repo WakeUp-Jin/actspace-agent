@@ -39,4 +39,4 @@ receive 在 durable stored 后确认，不等待协调 Agent；投递失败后�
 
 ## 验证
 
-`pnpm --filter @actspace/subscription test`、`typecheck`、`build`。假来源覆盖持久化、幂等、跨 Space 分发、权限、取消、凭据隔离、失败重试、恢复和双实例隔离。规模测试比较 1k/10k 历史事件下的读取次数，不依赖计时。
+`pnpm --filter @actspace/subscription test`、`typecheck`、`build`。假来源覆盖持久化、幂等、跨 Space 分发、权限、取消、凭据隔离、失败重试、恢复和双实例隔离。`events.volume.test.ts` 比较 1k/10k 历史事件下的读取次数，不依赖计时；它不是会话日志读取计数的 `*.scale.test.ts`，不登记。

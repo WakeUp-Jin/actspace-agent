@@ -188,9 +188,10 @@ export class AgentApplication implements AgentApplicationContract {
   }
   async submitTask(sessionId: string, submissionId: string, content: RuntimeJsonValue, agentRunId?: string) {
     this.#modeWriter.assertAvailable(sessionId);
-    this.#assertNotHeld(sessionId);
     const session = await this.#sessions.resume(sessionId);
+    // Admission first: a read-only Session (archived Space, removed member) is held too, and the user should read why.
     await this.#runs.service.admit(sessionId);
+    this.#assertNotHeld(sessionId);
     const model = this.#runs.configuration(sessionId).model;
     const receipt = await this.#submit(sessionId, submissionId, content, agentRunId);
     if (!taskOperation(content)) emitNotification(this.ctx, "application/run-preparing", { session, input: { sessionId, content, model }, snapshot: this.#sessions.snapshot(session) });

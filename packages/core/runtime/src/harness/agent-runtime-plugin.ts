@@ -21,7 +21,7 @@ import { projectPermissionMode } from "@actspace/session-projection";
 import { SESSION_TRANSCRIPT_SERVICE, transcriptPath } from "@actspace/session-transcript";
 import { PinnedHarnessError, type AgentRuntimeHostPort, type PinnedHarness } from "./agent-host-port.js";
 import { prepareDefaultHarnessArtifact, hostSharedModules, DEFAULT_HARNESS_SHARED_SERVICES, OPTIONAL_HOST_SHARED_SERVICES } from "./default-harness.js";
-import { AGENT_SERVICE, TaskLedger } from "@actspace/agent-service";
+import { AGENT_SERVICE, AGENT_SESSION_ADMISSION_VIEW, TaskLedger } from "@actspace/agent-service";
 import { BackgroundTaskRegistry, BACKGROUND_TASK_TEXTS } from "@actspace/background-tasks";
 import { ManagedRuns } from "./managed-runs.js";
 import { SANDBOX_SERVICE } from "@actspace/sandbox/types";
@@ -79,7 +79,12 @@ export class AgentRuntimeService {
     this.backgroundTasks = new BackgroundTaskRegistry({ getText: (id, variables) => texts.get(id, variables), openSession: async id => sessions.getOpen(id) ?? await sessions.resume(id), wake: id => this.runs.service.wake(id), onError: error => host.onHarnessDiagnostic?.(error) });
     // Opening a main Session settles what an exit cut off: background Bash first, then subagent activations.
     const recover = { reconcile: async (session: import("@actspace/session-persistence").SessionHandle) => { await this.backgroundTasks.reconcile(session); await this.subagents.recoverLost(session); } };
-    this.runs = new ManagedRuns(sessions, { acquire: (id, signal) => this.harnesses.acquire(id, signal), acquireVersion: (id, generationId) => this.harnesses.acquire(id, undefined, generationId) }, snapshot => { emitNotification(ctx, "agent/tasks-updated", snapshot); if (!snapshot.runs.some(run => run.state === "running")) sessions.requestSweep(); }, recover);
+    this.runs = new ManagedRuns(sessions, { acquire: (id, signal) => this.harnesses.acquire(id, signal), acquireVersion: (id, generationId) => this.harnesses.acquire(id, undefined, generationId) }, snapshot => { emitNotification(ctx, "agent/tasks-updated", snapshot); if (!snapshot.runs.some(run => run.state === "running")) sessions.requestSweep(); }, recover,
+      // Looked up per call: the Space service mounts after this one (and injecting it here would be a cycle), and a Host without it admits everything.
+      (sessionId, header) => {
+        const provider = header.space ? getService(ctx, AGENT_SESSION_ADMISSION_VIEW) : undefined;
+        return provider && header.space ? provider.admission(sessionId, header.space) : { ok: true };
+      });
     // Read when a subagent is created: the session Host is required by `initialize`, not by construction.
     const dataRoot = () => requireService(ctx, SESSION_RUNTIME_HOST_PORT, CONSUMER).dataRoot;
     const transcripts = () => getService(ctx, SESSION_TRANSCRIPT_SERVICE);

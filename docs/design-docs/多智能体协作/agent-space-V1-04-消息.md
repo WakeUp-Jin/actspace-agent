@@ -2,7 +2,7 @@
 
 规定 Space 里 Agent 之间的消息怎么送到、对方忙和闲时分别怎样、Worker Agent 做完一轮后协调 Agent 怎么知道。
 
-> 状态：**设计稿，未实现**（2026-12-03）。概念来自 [概念决策](agent-space-概念决策.md) 的 C1–C8。用户确认过的事项（Q1–Q10，12-04）汇总在 [总览](agent-space-V1-01-总览.md) 第 8 节。界面怎么呈现（C8）不在这里，等 demo。
+> 状态：**后端已实现，界面未做**（2026-12-03 写，12-04 用户确认；2026-12-04 后端做完）。概念来自 [概念决策](agent-space-概念决策.md) 的 C1–C8。用户确认过的事项（Q1–Q10，12-04）汇总在 [总览](agent-space-V1-01-总览.md) 第 8 节。界面怎么呈现（C8）不在这里，等 demo。
 
 ## 1. 目标
 
@@ -130,10 +130,17 @@ Worker Agent 的工作记录里，每一轮结束时，系统往协调 Agent 的
 
 | 位置 | 改什么 |
 | --- | --- |
-| `packages/space/space`（还不存在） | 消息投递、叫醒前的准备、启动时的扫描、结果通知、流水 |
-| `packages/space/tool-space`（还不存在） | `message_agents` 工具 |
+| `packages/space/space`（`messages.ts`、`session-state.ts`、`service.ts`） | 消息投递、叫醒前的准备、启动时的扫描、结果通知、流水 |
+| `packages/space/tool-space`（`tools.ts`） | `message_agents` 工具 |
 | `packages/util/shared` 的信箱类型 | 消息格式加 `role`；结果通知用的新来信种类（要算进「会叫醒」的种类里） |
 | `packages/core/agent-service`、`core/runtime` | 提供「让一条没打开的会话变成可运行并叫醒」的入口，供 Space 服务调用；区分「用户停下的暂停」和「失败、被打断造成的暂停」；被叫醒后没跑完的保护从一次放宽到连续两次（Q5） |
+
+### 9.1 实现时定下的做法
+
+- 叫醒：`wakeSession(id, { resumePaused, prepare })`，冷会话先打开，`prepare` 由调用方每次传入（Space 用名册设模型和思考设置）；启动时 `wakePendingSessions(ids)` 只扫调用方给出的会话。用户按停止那一刻信箱里还有没读的信，不马上重跑，下一封新信来时一起处理。
+- 「连续两次没跑完才不再叫醒」对所有会话生效，不只 Space；用户停止和关机不计数，正常结束、用户发消息、解除暂停都清零。
+- 消息正文只存在收信会话的信箱日志里，`messages.jsonl` 只存 80 字预览和索引。外部事件按 `(spaceId, event.id)` 幂等；结果通知有稳定 id，用户直接给 Worker 发消息引起的那一轮不通知。审批等待超过 10 分钟通知一次。
+- 外部事件的正文由订阅模块的 `formatExternalEvent` 排好后放进 `text`，Space 原样入箱，避免订阅和 Space 互相依赖。
 
 ## 10. 核实结果
 

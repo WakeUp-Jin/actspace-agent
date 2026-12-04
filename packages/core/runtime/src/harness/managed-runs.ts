@@ -1,6 +1,6 @@
 import { taskOperation } from "@actspace/shared/runtime-v2";
 import { randomUUID } from "node:crypto";
-import { AgentService, type ExecutionConfiguration, type TaskSnapshot } from "@actspace/agent-service";
+import { AgentService, type AgentServicePorts, type ExecutionConfiguration, type TaskSnapshot } from "@actspace/agent-service";
 import type { HarnessLease } from "@actspace/boot";
 import { getLeasedService, type ServiceKey } from "@actspace/cordis-adapter";
 import { CONTEXT_ENGINE_SERVICE } from "@actspace/context-engine";
@@ -19,8 +19,10 @@ export class ManagedRuns {
   readonly #settings = new Map<string, Omit<ExecutionConfiguration, "mode">>();
   readonly #states = new Map<string, TaskSnapshot>();
   #closed = false;
-  constructor(private readonly sessions: RuntimeSessionController, private readonly harnesses: { acquire(id: string, signal?: AbortSignal): Promise<HarnessLease> | HarnessLease; acquireVersion?(harnessId: string, generationId: string): Promise<HarnessLease> }, onSnapshot?: (snapshot: TaskSnapshot) => void, background?: { reconcile(session: SessionHandle): Promise<void> }) {
+  constructor(private readonly sessions: RuntimeSessionController, private readonly harnesses: { acquire(id: string, signal?: AbortSignal): Promise<HarnessLease> | HarnessLease; acquireVersion?(harnessId: string, generationId: string): Promise<HarnessLease> }, onSnapshot?: (snapshot: TaskSnapshot) => void, background?: { reconcile(session: SessionHandle): Promise<void> }, admission?: AgentServicePorts["admission"]) {
     this.service = new AgentService({
+      // The Session's owner may refuse user writes (a Space's work records once archived); absent admits everything.
+      ...(admission ? { admission } : {}),
       openSession: async id => {
         const session = sessions.getOpen(id) ?? await sessions.resume(id);
         await background?.reconcile(session);

@@ -127,6 +127,8 @@ export class ContextTextsHandle implements ContextTextsService {
   #disposed = false;
   #version = 0;
   #view: ContextTextsView;
+  /** The hub changed while nobody listens: the view is rebuilt by the next read, not now. */
+  #stale = false;
 
   constructor(hub: ContextTextHub, viewer: ContextTextViewer) {
     this.#hub = hub;
@@ -142,10 +144,10 @@ export class ContextTextsHandle implements ContextTextsService {
     return this.#own(this.#hub.addDefault(this.#viewer.defaultOwner, input));
   }
 
-  get: ContextTextsView["get"] = (id, variables) => this.#view.get(id, variables);
-  list: ContextTextsView["list"] = prefix => this.#view.list(prefix);
-  entry: ContextTextsView["entry"] = id => this.#view.entry(id);
-  snapshot: ContextTextsView["snapshot"] = () => this.#view.snapshot();
+  get: ContextTextsView["get"] = (id, variables) => this.#current().get(id, variables);
+  list: ContextTextsView["list"] = prefix => this.#current().list(prefix);
+  entry: ContextTextsView["entry"] = id => this.#current().entry(id);
+  snapshot: ContextTextsView["snapshot"] = () => this.#current().snapshot();
 
   registerBundles(bundles: readonly ContextTextBundle[], options: ContextTextsOptions = {}): () => void {
     return this.#own(this.#hub.addBatch(this.#viewer.batchOwner, bundles, options));
@@ -157,6 +159,7 @@ export class ContextTextsHandle implements ContextTextsService {
   }
 
   subscribe(listener: () => void): () => void {
+    this.#current();
     this.#listeners.add(listener);
     return () => { this.#listeners.delete(listener); };
   }
@@ -177,8 +180,16 @@ export class ContextTextsHandle implements ContextTextsService {
     return () => { this.#owned.delete(remove); remove(); };
   }
 
-  #refresh(): void {
+  #current(): ContextTextsView {
+    if (this.#stale) { this.#stale = false; this.#refresh(true); }
+    return this.#view;
+  }
+
+  /** The hub changed. With listeners the view is rebuilt and they are told now; without, the next read does it (a Harness leaving changes the hub once per text). */
+  #refresh(now = false): void {
     if (this.#disposed) return;
+    if (!now && this.#listeners.size === 0) { this.#stale = true; return; }
+    this.#stale = false;
     const batch = this.#hub.batchFor(this.#viewer);
     const defaults = this.#hub.defaultsFor(this.#viewer);
     const next = defaultView(defaults, batch?.bundles ?? [], batch?.options ?? {}, this.#version);

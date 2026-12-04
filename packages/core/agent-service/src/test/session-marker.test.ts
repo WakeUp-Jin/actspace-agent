@@ -40,3 +40,20 @@ it("persists owner changes under the Session operation lock, including return to
   expect(exclusive).toHaveBeenCalledWith("owned", expect.any(Function));
   expect(flush).toHaveBeenCalledTimes(3);
 });
+
+it("submitTask asks the owner's admission before the hold check: a held read-only Session says why, not SESSION_BUSY", async () => {
+  const reason = new Error("这个 Space 已归档，工作记录只读");
+  const admit = vi.fn(async () => { throw reason; });
+  const submit = vi.fn();
+  const services: Record<string, unknown> = {
+    "session.runtime": { resume: async () => ({}), snapshot: () => ({}) },
+    "agent.runtime": { runs: { service: { admit, isHeld: () => true, submit }, configuration: () => ({}) } },
+  };
+  const app = new AgentApplication({ get: (key: string) => services[key] } as never);
+  await expect(app.submitTask("archived", "s1", "继续")).rejects.toBe(reason);
+  expect(admit).toHaveBeenCalledWith("archived");
+  expect(submit).not.toHaveBeenCalled();
+  // A held Session its owner still admits keeps the plain busy answer.
+  admit.mockResolvedValueOnce(undefined as never);
+  await expect(app.submitTask("rewinding", "s2", "继续")).rejects.toMatchObject({ code: "SESSION_BUSY" });
+});

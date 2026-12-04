@@ -15,7 +15,7 @@ import {
 } from "@actspace/harness-repo";
 import {
   evaluationOutcomeProblem, harnessRevisionKey,
-  type ContextTextGetter, type ContextTextVariables, type EvaluationOutcome, type EvolutionApplyResult, type EvolutionEditDetail, type EvolutionHistoryEntry, type HarnessEvaluationService, type HarnessEvaluationVersion,
+  type AgentConfigSummary, type ContextTextGetter, type ContextTextVariables, type EvaluationOutcome, type EvolutionApplyResult, type EvolutionEditDetail, type EvolutionHistoryEntry, type HarnessEvaluationService, type HarnessEvaluationVersion,
 } from "@actspace/shared";
 import { type HostReadableFiles, type HostWritableRoots } from "@actspace/tool-runtime";
 import { truncatePluginEditReview, type PluginEditEvidence, type PluginEditReview } from "@actspace/shared/runtime-v2";
@@ -473,6 +473,20 @@ export class PluginEdits {
   async myAgentId(): Promise<string | undefined> {
     const marker = await readAgentMigrationMarker(this.options.dataRoot);
     return marker?.status === "done" ? marker.agentId : undefined;
+  }
+
+  /**
+   * What the roster shows for an Agent: the packages its approved `harness.yml` enables, and the files of its own `context/`
+   * folder (relative to it). Empty for an Agent with nothing approved yet, or when the repository cannot be read.
+   */
+  async agentConfig(agentId: string): Promise<AgentConfigSummary> {
+    const { value } = await this.#readApproved(agentId);
+    if (value === null) return { bundles: [], contextFiles: [] };
+    const prefix = "context/";
+    return {
+      bundles: [...value.bundles.keys()].filter(name => name !== AGENT_CONTEXT_BUNDLE),
+      contextFiles: (value.bundles.get(AGENT_CONTEXT_BUNDLE)?.files ?? []).filter(file => file.startsWith(prefix)).map(file => file.slice(prefix.length)),
+    };
   }
 
   /**

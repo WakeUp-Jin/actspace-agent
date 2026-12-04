@@ -2,7 +2,7 @@
 
 规定一个 Space 存成什么、成员怎么进来、协调 Agent 由什么组成、Space 怎么归档和删除。
 
-> 状态：**设计稿，未实现**（2026-12-03）。概念来自 [概念决策](agent-space-概念决策.md) 的 A13、A14、A21–A24、B1–B16。用户确认过的事项（Q1–Q10，12-04）汇总在 [总览](agent-space-V1-01-总览.md) 第 8 节。
+> 状态：**后端已实现，界面未做**（2026-12-03 写，12-04 用户确认；2026-12-04 后端做完）。概念来自 [概念决策](agent-space-概念决策.md) 的 A13、A14、A21–A24、B1–B16。用户确认过的事项（Q1–Q10，12-04）汇总在 [总览](agent-space-V1-01-总览.md) 第 8 节。
 
 ## 1. 目标
 
@@ -175,12 +175,22 @@ space: { spaceId, role: "coordinator" | "worker" }
 
 | 位置 | 改什么 |
 | --- | --- |
-| 新包（还不存在）`packages/space/space` | Space 服务：记录、成员、归档和删除；消息投递和结果通知（V1-04） |
-| 新包（还不存在）`packages/space/tool-space` | 「Space 插件」：按角色加系统提示、注册工具、放入 Space 信息 |
+| 新包 `packages/space/space` | Space 服务 `SpaceManager`：记录、成员、归档和删除；消息投递和结果通知（V1-04）；启动由 `core/runtime/src/startup/boot.ts` 在 `agent.runtime` 挂载后调 `start()` 一次 |
+| 新包 `packages/space/tool-space` | 「Space 插件」`tools.space`：按角色加系统提示、注册工具、放入 Space 信息；协调 Agent 另带一份全局名册摘要（`space-roster` 补充，名册变了才更新） |
 | `packages/session/session-journal` | 文件头新增可选字段 `space`；摘要和列表带上它 |
 | 会话列表过滤 | 带 `space` 字段的会话不进普通列表（做法同 Harness 工程师的会话） |
 | 会话创建入口 | 能带上 `space` 和 `ownerAgentId` 创建 |
 | `home-layout.ts`、[目录布局文档](../core-directory-layout.md) | 新增 `spaces/` |
+
+### 10.1 实现时定下的做法
+
+**Space 会话只读（归档、被移除、已删除）。** 准入是 `space.service` 上的一个视图（`agent-service/src/admission.ts` 定义，错误码 `SPACE_ARCHIVED`、`SPACE_GONE`、`SPACE_NOT_MEMBER`），按 Space 当前记录判断，不看会话的归档标志。拦的入口：`submit`、`resume`、`wakeSession`、`submitTask`、`rewindAndSubmit`、`taskCommand`（快照和停止放行）；`wakePendingSessions` 遇到只读会话直接跳过，不报错。准入先于“会话被占住（hold）”的检查，所以用户看到的是写明原因的拒绝文字，而不是 `SESSION_BUSY`。Host 的 `AgentService`（`ManagedRuns`）在调用时才查 `space.service`（不能反向注入，会成环）。没有 Space 服务的 Host 放行。普通会话和没有 `space` 文件头的会话不受影响。
+
+**工作树。** Host 有可选端口 `worktrees`（`RuntimeSessionHostPort`），桌面在 `workspace-git-context-service.ts` 实现。Space 有显式的 git `workDir` 时，第一个 Worker 和协调会话用原目录，之后每个 Worker 开一个工作树（`<dataRoot>/worktrees/<id>/<repo>`）；非 git 目录和没有显式 `workDir` 的 Space 不开。说明写进模型上下文的一行，不走信箱（会多叫醒一次）。删除 Space、移除成员时不删工作树。没有端口的 Host 用原目录并记日志。
+
+**删除 Space。** 删 Space 目录和记录、删局部 Agent；协调、局部、全局成员的会话都归档并停住，会话文件保留，在任何列表里都看不到。真正删除会话文件，等通用的「删除会话」功能一起做。
+
+**Space 补充上下文。** 角色提示和 Space 信息用同一个按 scope 的上下文来源，经 `context.assembly` 输出；Space 工具登记在 harness 注册表，每次请求按 Space 和角色过滤，普通会话看不到。协调 Agent 另带一份全局名册摘要（id、名字、一句说明，每个一行，最多 50 个），名册变了才更新。`AgentModelRef.connectionId` 第一版不接，`ModelKey` 已能定位模型。
 
 ## 11. 核实结果
 

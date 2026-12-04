@@ -5,7 +5,7 @@ kind: "package-group"
 
 # im
 
-外部世界的消息进入 Space 的入口。`subscription` 管订阅、来源账号、提议和回复，来源包各自实现一种来源并向它登记；订阅不依赖任何来源的实现包。本目录的包现在是骨架，实现按[后端执行计划](../../docs/exec-plans/active/20261204-space-v1-backend/README.md)的 G、H 批填。
+外部世界的消息进入 Space 的入口。`subscription` 管订阅、来源账号、提议和回复，来源包各自实现一种来源并向它登记；订阅不依赖任何来源的实现包。后端已实现（[后端执行计划](../../docs/exec-plans/active/20261204-space-v1-backend/README.md)的 G、H 批），界面还没做。
 
 ## 包
 
@@ -18,6 +18,13 @@ kind: "package-group"
 | `im-email` | 来源 | 全局 | 开 | 邮件来源（`imapflow` 收信、`nodemailer` 回信） |
 | `im-webhook` | 来源 | 全局 | 开 | Webhook 来源 |
 
+## 存在哪、谁调用
+
+| 包 | 数据存在哪 | 谁调用 |
+| --- | --- | --- |
+| `subscription` | 订阅在 `<主目录>/spaces/<spaceId>/subscriptions.json`；来源账号（无密钥）和各来源的游标在 `<主目录>/plugins/subscription/state.json`；收到的事件、投递和回复状态在 `events.jsonl`（只追加）；密钥不落在这些文件里，经 Host 端口 `actspace.host.subscription` 存进 `secrets.json` | 来源包（`registerSource`、`receive`）、`tool-space` 的 `reply_external`、`propose_subscription`、`space`（归档、恢复、删除时通知订阅）、桌面的订阅密钥适配（`settings/facades/subscription-secrets.ts`） |
+| `im-feishu`、`im-email`、`im-github`、`im-schedule`、`im-webhook` | 来源自己的游标、端口等状态经 `SourceHost.state` 存，由订阅模块落盘 | 只有 `subscription`，按来源种类启动，每种一个运行实例 |
+
 ## 包之间怎么连
 
 - 接口（`SubscriptionService`、`SourcePlugin`、`SourceHost` 等）在 `util/shared` 的 `space/subscription.ts`。
@@ -26,7 +33,7 @@ kind: "package-group"
 
 ## 入口与测试
 
-- 各包 `src/plugin.ts`、`src/service.ts`（骨架）、`src/texts.ts`。
+- 各包 `src/plugin.ts`、`src/service.ts`、`src/texts.ts`（订阅模块把给模型看的文字登记到 `context.texts`）。每个包自己的 README 写各自的字段、限制和测试。
 - 测试：`pnpm --filter "./packages/im/*" test`。
 
 ## 怎么扩展

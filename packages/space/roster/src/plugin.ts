@@ -1,5 +1,5 @@
 import { ACTSPACE_SERVICE_IDS, containNotification, emitNotification, getService, provideService, requireService, serviceView, type CordisContext } from "@actspace/cordis-adapter";
-import { SPACE_SERVICE_ID, type SpaceService } from "@actspace/shared";
+import { SPACE_SERVICE_ID, type AgentConfigSummary, type SpaceService } from "@actspace/shared";
 import type { RuntimeSessionListItem } from "@actspace/shared/runtime-v2";
 import { ROSTER_SERVICE } from "./service-keys.js";
 import { AgentRoster } from "./service.js";
@@ -13,6 +13,8 @@ type RosterSessions = {
 export const ROSTER_HOST_VIEW = serviceView<{ readonly dataRoot: string }>(ACTSPACE_SERVICE_IDS.hostSession);
 export const ROSTER_SESSIONS_VIEW = serviceView<RosterSessions>(ACTSPACE_SERVICE_IDS.sessionRuntime);
 export const ROSTER_SPACES_VIEW = serviceView<Pick<SpaceService, "get" | "list">>(SPACE_SERVICE_ID);
+/** The plugin edit flow of `agent.runtime`: its approved repository is where an Agent's enabled packages and own texts are. */
+export const ROSTER_AGENT_RUNTIME_VIEW = serviceView<{ pluginEdits(): Promise<{ agentConfig(agentId: string): Promise<AgentConfigSummary> }> }>(ACTSPACE_SERVICE_IDS.agentRuntime);
 export const inject = Object.freeze(["actspace.host.session", "session.runtime"] as readonly string[]);
 export const ROSTER_CHANGED_EVENT = "space/roster-changed";
 const OWNER_PROJECTION = Symbol.for("actspace.roster.session-owner");
@@ -37,6 +39,13 @@ export async function apply(ctx: CordisContext): Promise<void> {
         if (detail && member) memberships.push({ spaceId: summary.id, spaceName: detail.space.name, sessionId: member.sessionId, role: "worker" as const });
       }
       return memberships;
+    },
+    // Looked up per call: agent.runtime mounts after the roster, and a Host without it (or a pinned run) has nothing to show.
+    configOf: async id => {
+      const runtime = getService(ctx, ROSTER_AGENT_RUNTIME_VIEW);
+      if (!runtime) return { bundles: [], contextFiles: [] };
+      try { return await (await runtime.pluginEdits()).agentConfig(id); }
+      catch (error) { ctx.logger?.error("Roster could not read an Agent's configuration", error); return { bundles: [], contextFiles: [] }; }
     },
     onChange: change => emitNotification(ctx, ROSTER_CHANGED_EVENT, change),
     onObserverError: error => { ctx.logger?.error("Roster observer failed", error); },

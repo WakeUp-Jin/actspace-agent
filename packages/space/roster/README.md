@@ -10,7 +10,7 @@
 - `sessionsOf(agentId, {limit?, before?})` 经 S 的按 Agent 会话查询读取摘要。`before` 是最后一个会话 id，适配为 S 的 `after` 游标；默认最近 20 条，不读会话正文。`detail` 聚合身份、配置摘要、Space 成员关系和最近 20 条记录。
 - `observe` 订阅名册变化，Host 插件同时发布 `space/roster-changed`；这是内部通知，前端 IPC 转发另行接线。监听者抛错不会撤销已提交的写入。
 
-`AgentRoster` 接受 `RosterOptions` 端口：按 Agent 列会话、读 Space 状态、列成员关系和 D2 的配置摘要。Host 插件使用 `session.runtime` 的现有查询，并在调用时查找 Space 服务。D2 尚未提供配置摘要时，`detail.config` 返回两个空清单。
+`AgentRoster` 接受 `RosterOptions` 端口：按 Agent 列会话、读 Space 状态、列成员关系和 D2 的配置摘要。Host 插件使用 `session.runtime` 的现有查询，并在调用时查找 Space 服务。配置摘要在调用时从 `agent.runtime` 取 `pluginEdits().agentConfig(agentId)`（读该 Agent 在 harness 仓库里已批准的状态：启用的包 + 自己的上下文文件）；没有 `agent.runtime` 或读取失败时，`detail.config` 返回两个空清单（读取失败记一条错误日志）。
 
 插件启动时从会话摘要建立归属索引，之后监听 `session/created` 和 `session/agent-set` 增量维护。`ownerOf` 是 O(1) 的内存查询，不随会话日志长度增长。删除身份不清空这份索引。
 

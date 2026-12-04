@@ -2,7 +2,7 @@
 
 规定看板上放什么、谁能写、怎么存、通知怎么让干活的 Agent 看到。
 
-> 状态：**设计稿，未实现**（2026-12-03）。概念来自 [概念决策](agent-space-概念决策.md) 的 K1–K7。界面怎么呈现不在这里，等 demo。
+> 状态：**后端已实现，界面未做**（2026-12-03 写，12-04 用户确认；2026-12-04 后端做完）。概念来自 [概念决策](agent-space-概念决策.md) 的 K1–K7。界面怎么呈现不在这里，等 demo。
 
 ## 1. 目标
 
@@ -97,9 +97,17 @@ Worker Agent 的系统提示里写明：开始做一件任务时把它改成「�
 
 | 位置 | 改什么 |
 | --- | --- |
-| 新包（还不存在）`packages/space/space-board` | 看板服务：存储、规则检查、当前有效通知的文字 |
-| `packages/space/tool-space`（还不存在） | `board_read`、`board_update`、`assign_task`；把通知作为补充上下文放进 Space 里的会话 |
+| 新包 `packages/space/space-board`（`BoardManager`，`board.jsonl` 建在追加存储上） | 看板服务：存储、规则检查、当前有效通知的文字 |
+| `packages/space/tool-space`（`tools.ts`、`context.ts`） | `board_read`、`board_update`、`assign_task`；把通知作为补充上下文放进 Space 里的会话 |
 | `home-layout.ts` | Space 目录下的 `board.jsonl` |
+
+### 8.1 实现时定下的做法
+
+- 通知的版本号是「最近一次影响通知的变更序号」，任务变化不改版本号；对话里只带最新 20 条未撤回的通知，全部撤回时输出一句「没有有效的通知」。
+- 长度上限：任务标题 200、详情 20000、备注 2000、通知 2000 字符。
+- 每个 Space 的写入串行排队，内存状态只在落盘成功后更新；启动回放时截掉写了一半的尾行，原行存到 `recovery/`。
+- 同一 Space 在每个来源实例里只读一次看板文件，之后只比内存里的版本号。看板服务注入 `actspace.host.session` 取数据根目录。
+- `assign_task` 先建任务再投递消息；投递失败把任务置为 `cancelled` 并让工具报错。
 
 ## 9. 核实结果
 

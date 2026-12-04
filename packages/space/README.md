@@ -5,7 +5,7 @@ kind: "package-group"
 
 # space
 
-多智能体协作 V1 的后端：名册管 Agent 本身，Space 管一群 Agent 怎么一起干活，看板记任务和通知，`tool-space` 把这些交给模型用。设计在[多智能体协作](../../docs/design-docs/多智能体协作/README.md)；本目录的包现在是骨架（服务能装载，方法抛「还没实现：<方法名>」），实现按[后端执行计划](../../docs/exec-plans/active/20261204-space-v1-backend/README.md)分批填。
+多智能体协作 V1 的后端：名册管 Agent 本身，Space 管一群 Agent 怎么一起干活，看板记任务和通知，`tool-space` 把这些交给模型用。设计在[多智能体协作](../../docs/design-docs/多智能体协作/README.md)；后端已实现（[后端执行计划](../../docs/exec-plans/active/20261204-space-v1-backend/README.md)），界面和界面接口（IPC）还没做。
 
 ## 包
 
@@ -16,6 +16,15 @@ kind: "package-group"
 | `space` | 服务 | 全局 | 开 | Space 和成员、消息流水与投递、结果通知、归档删除、库文件列表；提供 `space.service`，inject 名册和看板 |
 | `tool-space` | 工具 | 会话 | 开 | 给 Space 里的 Agent 用的消息、看板和订阅工具与系统提示段；只在带 `space` 文件头的会话里起作用；提供 `tools.space` |
 
+## 存在哪、谁调用
+
+| 包 | 数据存在哪 | 谁调用 |
+| --- | --- | --- |
+| `roster` | `<主目录>/agents/<agentId>/agent.json`；会话到 Agent 的对照表只在内存，启动时从会话摘要建 | `space`（建局部 Agent、成员）、`plugin-manager`（长新 Agent）、`harness-engineer`、Host RPC `sessions.create`、`session-transcript`（读自己的记录） |
+| `space-board` | `<主目录>/spaces/<spaceId>/board.jsonl`（只追加） | `space`（结果通知里列未完成任务）、`tool-space` 的看板工具和通知补充 |
+| `space` | `<主目录>/spaces/<spaceId>/space.json`、`messages.jsonl`（只存预览和索引）、`library/`；订阅相关的文件由 `subscription` 写在同一目录下 | `tool-space` 的消息和成员工具、`subscription`（`deliver` 外部事件）、`agent-service` 的只读准入视图、`core/runtime` 启动层（调 `start()`） |
+| `tool-space` | 不存数据 | 每个 harness 的工具注册表和上下文来源，每次请求按会话的 `space` 文件头和角色过滤 |
+
 ## 包之间怎么连
 
 - 服务 id 和接口（`RosterService`、`SpaceService`、`SpaceBoardService`）在 `util/shared` 的 `space/`，浏览器和第二版的 Host 协议也用同一份类型；提供方的取用键（`serviceKey`）在各自包的 `service-keys.ts`。
@@ -25,9 +34,9 @@ kind: "package-group"
 
 ## 入口与测试
 
-- 各包 `src/plugin.ts`（`apply`、`inject`）、`src/service.ts`（骨架，后面的包换成实现）、`src/texts.ts`（给模型的文字）。
+- 各包 `src/plugin.ts`（`apply`、`inject`）、`src/service.ts`（服务实现）、`src/texts.ts`（给模型的文字，登记到 `context.texts`）。每个包自己的 README 写各自的行为和边界。
 - 测试：`pnpm --filter "./packages/space/*" test`。
 
 ## 怎么扩展
 
-在对应的包里把骨架方法换成实现，接口不动；要加接口成员，先改 `util/shared/src/space/` 并同步 `core/runtime/src/startup/service-views.ts` 的对照行。`tool-space` 加工具时，用 `planFor(sessionId)`（`gate.ts`）把关：没有 `space` 文件头的会话不能看到、也不能调用这些工具。通用步骤见[总地图](../README.md)。
+在对应的包里改实现，接口不动；要加接口成员，先改 `util/shared/src/space/` 并同步 `core/runtime/src/startup/service-views.ts` 的对照行。`tool-space` 加工具时，用 `planFor(sessionId)`（`gate.ts`）把关：没有 `space` 文件头的会话不能看到、也不能调用这些工具。通用步骤见[总地图](../README.md)。

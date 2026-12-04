@@ -1,5 +1,5 @@
-import { readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { readApprovedState, type StartupSelection } from "@actspace/boot";
 import type { Patch } from "@actspace/bundle";
 import { loadArtifact, type SelectionRecord } from "@actspace/harness-control";
@@ -89,6 +89,10 @@ describe("edits per Agent", () => {
     expect(await bundlesOf(t.dataRoot, X)).toEqual(["my-read"]);
     expect(await bundlesOf(t.dataRoot)).toEqual([]);
     expect(await bundlesOf(t.dataRoot, Y)).toEqual([]);
+    // The roster's configuration summary is the approved state of that Agent only.
+    expect(await t.edits.agentConfig(X)).toEqual({ bundles: ["my-read"], contextFiles: [] });
+    expect(await t.edits.agentConfig(Y)).toEqual({ bundles: [], contextFiles: [] });
+    expect(await t.edits.agentConfig("agt_neverapproved")).toEqual({ bundles: [], contextFiles: [] });
     // The enabled list is the Agent's own file; the base's root file did not change.
     expect(await runGit(t.repo, ["show", `main:${agentProfileFile(X)}`]).then(r => r.stdout)).toContain("my-read");
     expect(await runGit(t.repo, ["show", "main:harness.yml"]).then(r => r.stdout)).not.toContain("my-read");
@@ -99,6 +103,19 @@ describe("edits per Agent", () => {
     expect(await t.edits.evolutionHistory({ agentId: X })).toHaveLength(1);
     expect(await t.edits.evolutionHistory({ agentId: Y })).toEqual([]);
   }, 90_000);
+
+  it("agentConfig lists an Agent's own context files, not the other Agents'", async () => {
+    const t = await world({ loaded: [] });
+    for (const [id, name] of [[X, "rules.md"], [X, "skills/check/SKILL.md"], [Y, "other.md"]] as const) {
+      const file = join(t.repo, `agents/${id}/context/${name}`);
+      await mkdir(dirname(file), { recursive: true });
+      await writeFile(file, "文本\n");
+    }
+    await runGit(t.repo, ["add", "-A"]);
+    await runGit(t.repo, ["commit", "-m", "文本"]);
+    expect(await t.edits.agentConfig(X)).toEqual({ bundles: [], contextFiles: ["rules.md", "skills/check/SKILL.md"] });
+    expect(await t.edits.agentConfig(Y)).toEqual({ bundles: [], contextFiles: ["other.md"] });
+  }, 60_000);
 
   it("an Agent whose Harness is not loaded gets the approved version at its next turn (nothing is applied)", async () => {
     const t = await world({ loaded: ["main"] });
