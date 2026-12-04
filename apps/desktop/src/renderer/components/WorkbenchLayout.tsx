@@ -82,6 +82,12 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
   const [docsRightWidth, setDocsRightWidth] = useState(DOCS_RIGHT_DEFAULT_WIDTH);
   const [view, setView] = useState<SidebarView>(() => devStartView() ?? "chat");
   const [returnFocusRequest, setReturnFocusRequest] = useState(0);
+  // 进设置前最后停留的视图（普通会话、Space、名册、扩展、自进化）：「返回应用」回到它，而不是一律回普通会话。
+  // Space 的 spaceId、当前标签、右栏状态都在 Space 自己的 store 里，换视图不会丢，回到 "space" 就接着看。
+  const viewBeforeSettingsRef = useRef<Exclude<SidebarView, "settings">>("chat");
+  useEffect(() => {
+    if (view !== "settings") viewBeforeSettingsRef.current = view;
+  }, [view]);
   const isSpace = view === "space";
   // Space 的右栏开关记在它自己的 store 里（每个标签各记一套内容）。
   const { isOpen: spacePanelOpen, openPanel: openSpacePanel, closePanel: closeSpacePanel } = useSpacePanel();
@@ -323,7 +329,7 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
     return (
       <Suspense fallback={<div className="h-full bg-surface" aria-busy="true" />}>
       <SettingsPage
-        onBack={() => { setView("chat"); setReturnFocusRequest((value) => value + 1); }}
+        onBack={() => { setView(viewBeforeSettingsRef.current); setReturnFocusRequest((value) => value + 1); }}
         initialSection={settingsSection}
         focusSpeech={focusSpeech}
         onSpeechFocused={() => setFocusSpeech(false)}

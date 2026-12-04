@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { TestWorkbenchLayout } from "./helpers/workbench";
 import { setupBridge } from "./helpers/bridge";
 import { RightPanelProvider } from "../components/right-panel/RightPanelContext";
-import { viewStore } from "../components/space/model/view-store";
+import { viewActions, viewStore } from "../components/space/model/view-store";
 import { clearSpaceToast } from "../components/space/toast/space-toast";
 
 type WorkbenchProps = Parameters<typeof TestWorkbenchLayout>[0];
@@ -87,5 +87,48 @@ describe("Space 入口", () => {
     const panel = await screen.findByTestId("compact-right-panel-overlay");
     expect(await within(panel).findByRole("tab", { name: /动态/ })).toBeTruthy();
     expect(within(panel).queryByText("侧边对话")).toBeNull();
+  });
+  describe("从设置返回应用", () => {
+    const openSettingsAndBack = async (user: ReturnType<typeof userEvent.setup>) => {
+      await user.click(screen.getByRole("button", { name: "设置" }));
+      await user.click(await screen.findByRole("button", { name: "返回应用" }, { timeout: 10_000 }));
+    };
+
+    it("在 Space 的成员标签里点设置再返回：回到原 Space 和原标签", async () => {
+      const user = userEvent.setup();
+      renderWorkbench();
+      const row = await within(await screen.findByRole("region", { name: "Space" })).findByRole("button", { name: /结算页改版/ });
+      await user.click(row);
+      await screen.findByRole("tablist", { name: "Space 标签" });
+      const spaceId = viewStore.getState().spaceId!;
+      act(() => viewActions.openTab(spaceId, "agt_fe"));
+      await waitFor(() => expect(screen.getAllByRole("tab", { selected: true })[0]!.textContent).not.toContain("协调 Agent"));
+      const activeTabText = screen.getAllByRole("tab", { selected: true })[0]!.textContent;
+
+      await openSettingsAndBack(user);
+
+      const tabs = await screen.findByRole("tablist", { name: "Space 标签" });
+      expect(viewStore.getState().spaceId).toBe(spaceId);
+      expect(within(tabs).getAllByRole("tab", { selected: true })[0]!.textContent).toBe(activeTabText);
+    });
+
+    it("在名册页点设置再返回：回到名册页", async () => {
+      const user = userEvent.setup();
+      renderWorkbench();
+      await user.click(screen.getByRole("button", { name: /Agent 名册/ }));
+      expect((await screen.findAllByText("Agent 名册", { selector: "h1, h1 *" })).length).toBeGreaterThan(0);
+      await openSettingsAndBack(user);
+      expect((await screen.findAllByText("Agent 名册", { selector: "h1, h1 *" })).length).toBeGreaterThan(0);
+      expect(screen.queryByLabelText("消息输入框")).toBeNull();
+    });
+
+    it("在普通会话里点设置再返回：回到原会话", async () => {
+      const user = userEvent.setup();
+      renderWorkbench();
+      await user.type(screen.getByLabelText("消息输入框"), "原会话草稿");
+      await openSettingsAndBack(user);
+      expect(screen.getByLabelText("消息输入框")).toHaveValue("原会话草稿");
+      expect(screen.queryByRole("tablist", { name: "Space 标签" })).toBeNull();
+    });
   });
 });
