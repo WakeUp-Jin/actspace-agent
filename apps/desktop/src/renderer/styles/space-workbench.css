@@ -1,0 +1,60 @@
+/*
+ * Space 工作台的全局样式（只放必须写成全局 CSS 的 keyframes）。由 index.css 以 layer(components) 引入。
+ *
+ *   .space-star       星点飞行：一个 8px 的发光点，位置由 JS 用 Web Animations API 移动（tabs/star-flight.ts）。
+ *   .space-tab-bump   星点到达后目标标签「顶」一下：上移 2px，浅 op 底，600ms。
+ *   .space-lit        跳转后定位到的那一条：淡蓝底闪 1.8 秒（对话里的信、看板任务、动态行共用）。
+ *   .space-rise       新来的实时块从下方 5px 淡入（0.3 秒）。
+ *
+ * 全部在 prefers-reduced-motion: reduce 时关闭。
+ */
+.space-star {
+  position: fixed;
+  z-index: var(--act-z-popover);
+  width: 8px;
+  height: 8px;
+  margin: -4px 0 0 -4px;
+  border-radius: 9999px;
+  background: var(--act-color-operational);
+  box-shadow: 0 0 10px 3px color-mix(in srgb, var(--act-color-operational) 55%, transparent);
+  pointer-events: none;
+}
+
+.space-tab-bump {
+  animation: space-tab-bump 0.6s var(--ease-standard);
+}
+
+@keyframes space-tab-bump {
+  0% { transform: none; background: transparent; }
+  30% { transform: translateY(-2px); background: color-mix(in srgb, var(--act-color-operational) 14%, transparent); }
+  100% { transform: none; background: transparent; }
+}
+
+.space-lit {
+  animation: space-lit 1.8s var(--ease-standard);
+}
+
+@keyframes space-lit {
+  0% {
+    background: color-mix(in srgb, var(--act-color-info) 18%, transparent);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--act-color-info) 40%, transparent);
+  }
+  100% {
+    background: transparent;
+    box-shadow: 0 0 0 1px transparent;
+  }
+}
+
+.space-rise {
+  animation: space-rise 0.3s var(--ease-standard) both;
+}
+
+@keyframes space-rise {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .space-star { display: none; }
+  .space-tab-bump, .space-lit, .space-rise { animation: none; }
+}

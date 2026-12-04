@@ -94,6 +94,8 @@ type ModelListProps = {
   onSelect: (modelId: string) => void;
   options?: ModelPickerOptions;
   optionsPanel?: ModelOptionsPanel;
+  /** 列表最上面的一行说明（Space 里：改的是这个 Agent 的模型）。 */
+  hint?: string;
 };
 
 export type ModelPickerMenuProps = ModelListProps & {
@@ -165,7 +167,7 @@ export function ModelPicker({ open, onOpenChange, triggerLabel, triggerTitle, di
 // 只在打开时挂载：搜索词、正在编辑的模型这些状态随浮层关闭一起丢掉。
 // 设置页的模型下拉也复用这个菜单，外面自己包 Popover 和触发器。
 export function ModelPickerMenu({
-  catalog, selectedModelId, onSelect, options, optionsPanel, side = "top", align = "start", ariaLabel = "模型", pinned = [],
+  catalog, selectedModelId, onSelect, options, optionsPanel, hint, side = "top", align = "start", ariaLabel = "模型", pinned = [],
 }: ModelPickerMenuProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [hoveredModelId, setHoveredModelId] = useState<string | null>(null);
@@ -227,6 +229,7 @@ export function ModelPickerMenu({
       }}
     >
       <div className={MODEL_MENU_SCROLL_CLASS} ref={scrollRef} onScroll={() => setEditingModelId(null)}>
+        {hint ? <p className="m-0 px-2.5 pb-1 pt-1.5 text-act-xs leading-5 text-text-faint">{hint}</p> : null}
         <label className={MODEL_SEARCH_WRAP_CLASS}>
           <Search size={14} aria-hidden="true" />
           <input

@@ -114,6 +114,8 @@ export type ComposerProps = {
   reviewSummary?: ComposerReviewSummary | null;
   onOpenReview?: () => void;
   models?: UsableModelView[];
+  /** 模型浮层顶部的一行说明（Space 里写「改的是这个 Agent 的模型…」）。 */
+  modelHint?: string;
   permissionControl?: ReactNode;
   /** 替换默认的输入框占位文字（Space 演示按协调 Agent / Actor 区分）。 */
   placeholder?: string;

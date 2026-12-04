@@ -62,6 +62,7 @@ import { useReviewSummary } from "./components/review/use-review-summary";
 import { AppProviders } from "./app/providers";
 import { clearPendingSubmission, readPendingSubmission, sweepExpiredPendingSubmissions, writePendingSubmission } from "./session/pending-submission";
 import { createSessionGateway } from "./session/session-gateway";
+import { draftAgentStore } from "./session/draft-agent-store";
 import { ClientSessionStore, selectChatSession, projectChatWindow } from "@actspace/client/sessions";
 import { getSession, sessionsApi } from "./api/sessions";
 import { ShutdownOverlay } from "./components/ShutdownOverlay";
@@ -843,7 +844,9 @@ export function App() {
         ...(input.agentForm ? { agentForm: input.agentForm } : {}),
         ...(input.runLocation ? { runLocation: input.runLocation } : {}),
         ...(input.branch ? { branch: input.branch } : {}),
+        ...(input.agentId ? { agentId: input.agentId } : {}),
       });
+      draftAgentStore.set(null);
       sessionStore.applyEnvelope(projection);
       const created = projectChatWindow(projection);
       if (selectionRequest === messageRequestRef.current) {
@@ -857,7 +860,8 @@ export function App() {
       return created;
     } catch (error) {
       console.error("Failed to create session", error);
-      if (input.runLocation) throw error;
+      // 指定了运行位置或 Agent 时，失败原因要让用户看到（例如 Agent 刚被删），不能悄悄返回空。
+      if (input.runLocation || input.agentId) throw error;
       return null;
     }
   }, [fallbackWorkspaceRoot, refreshWorkspaces, readSidebarSessions, sessionStore, setActiveSessionId]);
@@ -1016,6 +1020,7 @@ export function App() {
       target: runTarget.target, readiness: runTarget.readiness,
       remoteWorkspaceId: runTarget.target.kind === "remote" ? runTarget.target.workspaceId : undefined, remoteModelId: targetChoices.modelId, localWorkspaceRoot: selectedWorkspaceRoot,
       runLocation, branch: selectedBranch ?? undefined,
+      ...(draftAgentStore.get() ? { agentId: draftAgentStore.get() ?? undefined } : {}),
     }, options);
     const sessionId = visibleSessionId;
     patchLocal(sessionId, { composer: { mode: options.mode, selectedSkills: options.selectedSkills } });
@@ -1114,6 +1119,7 @@ export function App() {
     setActiveSessionId(null);
     setSessionBootstrapComplete(true);
     patchLocal(DRAFT_COMPOSER_KEY, { composer: { ...DEFAULT_COMPOSER_STATE, mode: input.agentForm === "chat" ? "chat" : "agent" } });
+    draftAgentStore.set(input.agentId ?? null);
     targetChoices.selectHost(input.hostId ?? null);
     if (input.workspaceId) targetChoices.selectWorkspace(input.workspaceId);
     if (input.workspaceRoot) setSelectedWorkspaceRoot(input.workspaceRoot);

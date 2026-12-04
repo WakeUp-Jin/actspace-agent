@@ -28,10 +28,11 @@ import { collectEditedFilePaths } from "./workbench/edited-files";
 import { PermissionModeControl } from "./workbench/PermissionModeControl";
 import { LEFT_MAX_WIDTH, LEFT_MIN_WIDTH, MAIN_MIN_WIDTH, RIGHT_MIN_WIDTH, usePanelLayout } from "./workbench/use-panel-layout";
 import { useSessionHistory } from "./workbench/use-session-history";
-import { SPACE_DEMO_ENABLED } from "./space/space-demo-enabled";
+import { useSpacePanel } from "./space/use-space-panel";
+import { useSpaceShell } from "./space/use-space-shell";
+import { SpaceNavContext } from "./space/nav/space-nav-context";
 import { PluginFallbackToast } from "./PluginFallbackToast";
-import { ExtensionsPage, HarnessEvolutionPage, NewSpaceDialog, SettingsPage, SpaceDemoHelpButton, SpaceObjectMenu, SpaceRightPanel, SpaceTabBar, SpaceWorkbench } from "./lazy-pages";
-import { useSpacePanelBinding } from "./space/use-space-panel-binding";
+import { ExtensionsPage, HarnessEvolutionPage, SettingsPage } from "./lazy-pages";
 import { TrajectoryNavigationProvider } from "./trajectory/TrajectoryNavigation";
 import { devStartSettingsSection, devStartView } from "./harness-stats/dev-start";
 import { OpenFileFallbackProvider } from "./files/open-file-fallback-context";
@@ -81,17 +82,9 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
   const [docsRightWidth, setDocsRightWidth] = useState(DOCS_RIGHT_DEFAULT_WIDTH);
   const [view, setView] = useState<SidebarView>(() => devStartView() ?? "chat");
   const [returnFocusRequest, setReturnFocusRequest] = useState(0);
-  // 所有 Space 分支都挂在 SPACE_DEMO_ENABLED 上：生产构建里它是常量 false，演示代码整块删掉。
-  const isSpace = SPACE_DEMO_ENABLED && view === "space";
-  // Space 演示的右栏开关记在它自己的 store 里（按上下文分别记标签，名册页没有右栏）。
-  const {
-    available: spacePanelAvailable,
-    isOpen: spacePanelOpen,
-    setOpen: setSpacePanelOpen,
-    openPanel: openSpacePanel,
-    closePanel: closeSpacePanel,
-  } = useSpacePanelBinding();
-  const [newSpaceOpen, setNewSpaceOpen] = useState(false);
+  const isSpace = view === "space";
+  // Space 的右栏开关记在它自己的 store 里（每个标签各记一套内容）。
+  const { isOpen: spacePanelOpen, openPanel: openSpacePanel, closePanel: closeSpacePanel } = useSpacePanel();
   const {
     isCompactLayout, leftMode, isSidebarHidden, displayedLeftWidth, rightWidth, rightMaxWidth, compactSidebarOpen, setCompactSidebarOpen, chromeLeftMode,
     handleContainerWidthChange, toggleSidebarMode, toggleRightPanel, resizeLeftPanel, keyResizeLeftPanel, resizeRightPanel, resetRightWidth,
@@ -169,12 +162,9 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
     setView("settings");
   }, []);
 
-  const handleSelectView = useCallback((next: SidebarView) => {
-    setView(next);
-    setCompactSidebarOpen(false);
-    // 窄窗口里右栏是浮层，进 Space 时先收起，免得一进来就盖住对话。
-    if (next === "space" && isCompactLayout) setSpacePanelOpen(false);
-  }, [isCompactLayout, setSpacePanelOpen, setCompactSidebarOpen]);
+  const closeCompactSidebar = useCallback(() => setCompactSidebarOpen(false), [setCompactSidebarOpen]);
+  const space = useSpaceShell({ view, setView, isCompactLayout, onNavigated: closeCompactSidebar, setPanelOpen: (open) => (open ? openSpacePanel() : closeSpacePanel()) });
+  const handleSelectView = space.selectView;
 
   /** 依据、历史和运行轨迹里的会话链接：回到对话视图并打开那个会话。 */
   const openEvolutionSession = useCallback((sessionId: string) => {
@@ -261,8 +251,8 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
   ) : null, [activeSessionId, composerMode, permissionMode, projectionBridge]);
 
   let mainContent;
-  if (isSpace) {
-    mainContent = <Suspense fallback={null}><SpaceWorkbench /></Suspense>;
+  if (space.mainContent) {
+    mainContent = space.mainContent;
   } else if (view === "extensions") {
     mainContent = (
       <div className="h-full min-h-0 pt-[var(--window-chrome-strip-height)]">
@@ -275,7 +265,7 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
     mainContent = (
       <div className="h-full min-h-0 pt-[var(--window-chrome-strip-height)]">
         <Suspense fallback={null}>
-          <HarnessEvolutionPage onOpenSession={openEvolutionSession} resolveSessionTitle={resolveEvolutionSessionTitle} />
+          <HarnessEvolutionPage onOpenSession={openEvolutionSession} resolveSessionTitle={resolveEvolutionSessionTitle} initialAgentId={space.evolutionAgentId} />
         </Suspense>
       </div>
     );
@@ -297,7 +287,7 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
     );
   }
 
-  const chromeTitle = view === "extensions" ? "扩展" : view === "evolution" ? "Harness 自进化" : isSpace ? "Space" : title;
+  const chromeTitle = view === "extensions" ? "扩展" : view === "evolution" ? "Harness 自进化" : space.chromeTitle ?? title;
   const currentSession = view === "chat"
     ? sessions.find((session) => session.id === activeSessionId) ?? null
     : null;
@@ -311,7 +301,6 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
   const toggleSidebarModeRef = useRef(toggleSidebarMode);
   toggleSidebarModeRef.current = toggleSidebarMode;
   const stableToggleSidebarMode = useCallback(() => toggleSidebarModeRef.current(), []);
-  const openNewSpace = useCallback(() => setNewSpaceOpen(true), []);
   // 右栏的「发送给 Agent」：回调保持稳定，右栏外壳不因这里的重渲染而重渲染。
   const sendToAgent = useMemo(() => onSend ? (text: string) => onSend(text, {
     model: selectedModelId ?? defaultModelId ?? DEFAULT_MODEL_ID,
@@ -364,10 +353,10 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
       sessionStatuses={sessionStatuses}
       onToggleMode={stableToggleSidebarMode}
       onSelectView={handleSelectView}
-      onNewSpace={SPACE_DEMO_ENABLED ? openNewSpace : undefined}
+      {...space.sidebarProps}
     />
   );
-  const rightPanel = isSpace ? <Suspense fallback={null}><SpaceRightPanel /></Suspense> : (
+  const rightPanel = isSpace ? space.rightPanel : (
     <RightPanel
       developmentEnabled={composerMode !== "chat" && workspacePanelsEnabled}
       agentPanelsEnabled={composerMode !== "chat" && agentPanelsEnabled}
@@ -382,8 +371,8 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
     />
   );
 
-  // 有右栏的视图：普通会话，以及 Space 演示里除名册以外的页面。
-  const hasRightPanel = view === "chat" || (isSpace && spacePanelAvailable);
+  // 有右栏的视图：普通会话，以及 Space 的对话页（设置页、名册没有）。
+  const hasRightPanel = view === "chat" || space.hasRightPanel;
   const rightPanelShown = view === "chat" ? isRightPanelOpen : hasRightPanel && spacePanelOpen;
   const docsTabActive = view === "chat" && activeRightTab?.kind === "docs";
   const effectiveRightWidth = docsTabActive ? Math.min(Math.max(docsRightWidth, RIGHT_MIN_WIDTH), rightMaxWidth) : rightWidth;
@@ -392,6 +381,7 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
   const rightExpanded = docsExpanded && activeRightTab?.kind === "docs" && rightPanelShown && !isCompactLayout;
 
   return (
+    <SpaceNavContext.Provider value={space.nav}>
     <TrajectoryNavigationProvider onShowTrajectory={showSessionTrajectory}>
       <OpenFileFallbackProvider>
       {/* 聊天区 Markdown 的宿主（打开路径带行号、读本地图片），对话区和右栏子 Agent 面板共用。 */}
@@ -415,8 +405,8 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
         getSessionPreview={view === "chat" ? getSessionPreview : undefined}
         sessionView={view === "chat" ? sessionMainView : undefined}
         onToggleSessionView={view === "chat" ? toggleSessionMainView : undefined}
-        center={isSpace ? <Suspense fallback={null}><SpaceTabBar /></Suspense> : undefined}
-        centerTrailing={isSpace ? <Suspense fallback={null}><SpaceDemoHelpButton /></Suspense> : view === "chat" ? <>
+        center={space.chromeCenter}
+        centerTrailing={isSpace ? space.chromeCenterTrailing : view === "chat" ? <>
           {reviewEnabled && composerMode !== "chat" && executionRoot ? <WorkspaceChromeControls workspaceRoot={executionRoot} title={title} reviewSummary={reviewSummary} onOpenReview={openReviewTab} onWorkspaceChanged={onReviewChanged} /> : null}
         </> : undefined}
         rightLeading={
@@ -431,7 +421,7 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
                 />
               ) : null}
             </>
-          ) : isSpace && rightPanelShown ? <Suspense fallback={null}><SpaceObjectMenu /></Suspense> : undefined
+          ) : isSpace && rightPanelShown ? space.chromeRightLeading : undefined
         }
       />
       <SplitView
@@ -481,9 +471,10 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
         </div>
       ) : null}
       <PluginFallbackToast onOpen={() => handleSelectView("extensions")} />
-      {SPACE_DEMO_ENABLED ? <Suspense fallback={null}><NewSpaceDialog open={newSpaceOpen} onOpenChange={setNewSpaceOpen} onCreated={() => handleSelectView("space")} /></Suspense> : null}
+      {space.overlays}
       </ChatMarkdownHostProvider>
       </OpenFileFallbackProvider>
     </TrajectoryNavigationProvider>
+    </SpaceNavContext.Provider>
   );
 });

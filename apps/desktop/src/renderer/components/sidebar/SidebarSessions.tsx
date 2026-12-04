@@ -73,8 +73,9 @@ export function SidebarSessions({
   // 已归档的只在筛选要求时拉，并且只放进还在侧栏里的工作区。侧边对话不进侧栏，只在主会话的右侧面板里出现。
   const archivedPool = useArchivedSessions(options.archived !== "hide", sessions);
   const pool = useMemo(() => {
-    const live = sessions.filter((session) => !session.archived && !session.sideChatParentId && !isOrphanSession(session, workspaces));
-    const archived = archivedPool.filter((session) => !session.sideChatParentId && isInRegisteredWorkspace(session, workspaces));
+    // 带 Space 字段的会话（Space 里成员的会话）只在 Space 里出现，不进这个列表。
+    const live = sessions.filter((session) => !session.archived && !session.space && !session.sideChatParentId && !isOrphanSession(session, workspaces));
+    const archived = archivedPool.filter((session) => !session.space && !session.sideChatParentId && isInRegisteredWorkspace(session, workspaces));
     if (options.archived === "only") return archived;
     return options.archived === "all" ? [...live, ...archived] : live;
   }, [archivedPool, options.archived, sessions, workspaces]);

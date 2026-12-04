@@ -68,7 +68,7 @@ function getComposerPanelClass(surface: ComposerSurface, layout: ComposerLayout,
 }
 
 export const Composer = memo(function Composer({
-  surface = "followup", sessionId, contextSnapshot, contextState, statusNotice = null, permissionControl, placeholder, readOnlyReason, statusRow,
+  surface = "followup", sessionId, modelHint, contextSnapshot, contextState, statusNotice = null, permissionControl, placeholder, readOnlyReason, statusRow,
   isStreaming = false, isAborting = false, isCompacting = false, messageQueue, onSend, onAbort, onOpenSideChat,
   models, defaultModelId, selectedModelId: controlledSelectedModelId, onSelectedModelChange,
   mode = "agent", onModeChange, selectedSkills = [], onSelectedSkillsChange,
@@ -335,6 +335,7 @@ export const Composer = memo(function Composer({
             overlays.setOpen({ kind: "model" }, false);
           },
           options: model.pickerOptions,
+          hint: modelHint,
           open: overlays.modelOpen,
           onOpenChange: (open) => overlays.setOpen({ kind: "model" }, open),
           triggerLabel: model.displayLabel,

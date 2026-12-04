@@ -1,0 +1,196 @@
+import { act, cleanup, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { SpaceModel } from "../components/space/model/space-store";
+import { COORD_TAB } from "../components/space/model/space-selectors";
+import { panelOf, selectSpaceUi, viewActions, viewStore } from "../components/space/model/view-store";
+import { ActivityPanel } from "../components/space/panel/ActivityPanel";
+import { COORD, SPACE_ID, agent, makeDetail, makeEntry, makeMember, makeModel, makeNotice, makeTask, ready } from "./space-panel-fixtures";
+
+const h = vi.hoisted(() => ({
+  model: null as unknown as SpaceModel,
+  actions: { loadEarlier: vi.fn(async () => {}), retry: vi.fn(), reloadLibrary: vi.fn() },
+}));
+vi.mock("../components/space/model/space-store-registry", () => ({
+  useSpaceModel: () => h.model,
+  useSpaceStoreActions: () => h.actions,
+}));
+
+const fe = makeMember("fe", { name: "前端", status: "working" });
+const be = makeMember("be", { name: "后端", status: "awaiting-decision" });
+const detail = makeDetail([fe, be]);
+
+function withData(over: Partial<SpaceModel> = {}): SpaceModel {
+  return makeModel({
+    detail,
+    messages: ready([
+      makeEntry({ kind: "agent", from: COORD, to: [agent("fe")], preview: "去做登录页" }),
+      makeEntry({ kind: "result", from: agent("fe"), to: [COORD], outcome: "done", preview: "登录页做完了" }),
+      makeEntry({ kind: "external", from: { kind: "external", source: "feishu", name: "小王" }, to: [COORD], preview: "有人发来一句话" }),
+    ]),
+    board: { spaceId: SPACE_ID, version: 2, tasks: [makeTask("T1", "fe", { title: "登录页" })], notices: [makeNotice("N1")] },
+    ...over,
+  });
+}
+
+const rows = () => document.querySelectorAll("[data-feed-row]");
+
+beforeEach(() => {
+  viewStore.reset();
+  h.actions.loadEarlier.mockClear();
+  h.actions.retry.mockClear();
+  h.model = withData();
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe("ActivityPanel", () => {
+  it("消息或看板在加载中：一行灰字，不显示空状态", () => {
+    h.model = withData({ messages: { status: "loading" } });
+    render(<ActivityPanel spaceId={SPACE_ID} tabKey={COORD_TAB} />);
+    expect(screen.getByText("加载中…")).toBeInTheDocument();
+    expect(screen.queryByText(/这里会按时间排下/)).not.toBeInTheDocument();
+  });
+
+  it("读取失败：写原因，点重试重读", async () => {
+    h.model = withData({ board: { status: "error", message: "看板坏了" } });
+    render(<ActivityPanel spaceId={SPACE_ID} tabKey={COORD_TAB} />);
+    expect(screen.getByText(/读取失败：看板坏了/)).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: "重试" }));
+    expect(h.actions.retry).toHaveBeenCalledTimes(1);
+  });
+
+  it("空：规范原文", () => {
+    h.model = makeModel({ detail: makeDetail([]) });
+    render(<ActivityPanel spaceId={SPACE_ID} tabKey={COORD_TAB} />);
+    expect(screen.getByText("这里会按时间排下 Space 里发生的事：消息、结果、看板、外面来的话、新成员。")).toBeInTheDocument();
+  });
+
+  it("有数据：信、结果、外部事件、看板、加入都出行，带标签和路线", () => {
+    render(<ActivityPanel spaceId={SPACE_ID} tabKey={COORD_TAB} />);
+    expect(screen.getByText("去做登录页")).toBeInTheDocument();
+    expect(screen.getByText("做完一轮")).toBeInTheDocument();
+    expect(screen.getByText("外部")).toBeInTheDocument();
+    expect(screen.getByText("T1：登录页")).toBeInTheDocument();
+    expect(screen.getByText("发了通知：通知 N1")).toBeInTheDocument();
+    expect(screen.getAllByText("协调 Agent → 前端").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText("小王 → 协调 Agent")).toBeInTheDocument();
+    expect(rows().length).toBeGreaterThanOrEqual(7);
+    expect(document.querySelector("[data-source-icon='feishu']")).not.toBeNull();
+  });
+
+  it("筛选行：协调 Agent 和成员的头像按钮，等你决定的那个有黄点", () => {
+    render(<ActivityPanel spaceId={SPACE_ID} tabKey={COORD_TAB} />);
+    const chips = document.querySelectorAll("[data-filter-chip]");
+    expect(Array.from(chips).map((el) => el.getAttribute("data-filter-chip"))).toEqual([COORD_TAB, "fe", "be"]);
+    expect(screen.getByRole("button", { name: "后端" })).toHaveAttribute("title", "后端 · 等你决定");
+  });
+
+  it("点头像切换筛选，提示行写名字和条数，「看全部」清掉", async () => {
+    const user = userEvent.setup();
+    render(<ActivityPanel spaceId={SPACE_ID} tabKey={COORD_TAB} />);
+    await user.click(screen.getByRole("button", { name: "后端" }));
+    expect(panelOf(selectSpaceUi(viewStore.getState(), SPACE_ID), COORD_TAB).feedFilter).toEqual(["be"]);
+    expect(screen.getByText(/只看和 后端 有关的 · 2 条/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "后端" })).toHaveAttribute("aria-pressed", "true");
+    await user.click(screen.getByRole("button", { name: "前端" }));
+    expect(screen.getByText(/只看和 后端、前端 有关的/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "看全部" }));
+    expect(panelOf(selectSpaceUi(viewStore.getState(), SPACE_ID), COORD_TAB).feedFilter).toEqual([]);
+  });
+
+  it("成员标签默认只看自己", () => {
+    h.model = makeModel({ detail: makeDetail([fe, be, makeMember("qa", { name: "测试" })]), messages: ready([makeEntry({ kind: "agent", from: COORD, to: [agent("fe")], preview: "只给前端" })]) });
+    render(<ActivityPanel spaceId={SPACE_ID} tabKey="qa" />);
+    expect(screen.getByText(/只看和 测试 有关的/)).toBeInTheDocument();
+    expect(screen.queryByText("只给前端")).not.toBeInTheDocument();
+  });
+
+  it("筛选后一行都没有：写「没有和它有关的。」", () => {
+    viewActions.setFeedFilter(SPACE_ID, COORD_TAB, ["ghost"]);
+    render(<ActivityPanel spaceId={SPACE_ID} tabKey={COORD_TAB} />);
+    expect(screen.getByText("没有和它有关的。")).toBeInTheDocument();
+    expect(screen.getByText(/只看和 已删除的 Agent 有关的 · 0 条/)).toBeInTheDocument();
+  });
+
+  it("点看板类的行：切到看板并高亮任务和通知", async () => {
+    const user = userEvent.setup();
+    render(<ActivityPanel spaceId={SPACE_ID} tabKey={COORD_TAB} />);
+    await user.click(screen.getByText("T1：登录页"));
+    let ui = selectSpaceUi(viewStore.getState(), SPACE_ID);
+    expect(panelOf(ui, COORD_TAB).active).toBe("board");
+    expect(ui.highlight).toMatchObject({ kind: "task", id: "T1" });
+    await user.click(screen.getByText("发了通知：通知 N1"));
+    ui = selectSpaceUi(viewStore.getState(), SPACE_ID);
+    expect(ui.highlight).toMatchObject({ kind: "notice", id: "N1" });
+  });
+
+  it("点信：打开对应标签并高亮那封信；窄窗口先收起右栏", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal("innerWidth", 800);
+    viewActions.setPanelOpen(true);
+    render(<ActivityPanel spaceId={SPACE_ID} tabKey={COORD_TAB} />);
+    await user.click(screen.getByText("去做登录页"));
+    const ui = selectSpaceUi(viewStore.getState(), SPACE_ID);
+    expect(ui.activeTab).toBe(COORD_TAB);
+    expect(ui.highlight?.kind).toBe("message");
+    expect(ui.highlight?.id).toMatch(/^msg:/);
+    expect(viewStore.getState().panelOpen).toBe(false);
+  });
+
+  it("只有本次实时到的行播入场动画", () => {
+    const live = makeEntry({ kind: "agent", from: COORD, to: [agent("be")], preview: "刚到的" });
+    h.model = withData({ messages: ready([makeEntry({ kind: "agent", from: COORD, to: [agent("fe")], preview: "旧的" }), live]), liveIds: new Set([live.id]) });
+    render(<ActivityPanel spaceId={SPACE_ID} tabKey={COORD_TAB} />);
+    expect(screen.getByText("刚到的").closest("[data-feed-row]")).toHaveClass("space-row-fresh");
+    expect(screen.getByText("旧的").closest("[data-feed-row]")).not.toHaveClass("space-row-fresh");
+  });
+
+  it("接收者最多三个头像，多了写 +N", () => {
+    const many = ["a", "b", "c", "d", "e"].map((id) => makeMember(id));
+    h.model = makeModel({
+      detail: makeDetail(many),
+      messages: ready([makeEntry({ kind: "agent", from: COORD, to: many.map((m) => agent(m.agentId)), preview: "群发" })]),
+    });
+    render(<ActivityPanel spaceId={SPACE_ID} tabKey={COORD_TAB} />);
+    const row = screen.getByText("群发").closest("[data-feed-row]") as HTMLElement;
+    expect(within(row).getByText("+2")).toBeInTheDocument();
+    expect(row.querySelectorAll("[data-agent-avatar]")).toHaveLength(3);
+  });
+
+  it("对外回复显示发送状态", () => {
+    h.model = makeModel({
+      detail,
+      messages: ready([makeEntry({ kind: "reply", from: COORD, to: [{ kind: "external", source: "feishu", name: "小王" }], eventId: "e9", preview: "回你了" })]),
+      replyStages: new Map([["e9", { stage: "reply-failed" as const, error: "网断了" }]]),
+    });
+    render(<ActivityPanel spaceId={SPACE_ID} tabKey={COORD_TAB} />);
+    expect(screen.getByText("失败")).toHaveAttribute("title", "网断了");
+  });
+
+  it("上滑到顶部哨兵：有更早的才加载", () => {
+    const callbacks: Array<(entries: Array<{ isIntersecting: boolean }>) => void> = [];
+    vi.stubGlobal("IntersectionObserver", class {
+      constructor(cb: (entries: Array<{ isIntersecting: boolean }>) => void) { callbacks.push(cb); }
+      observe() {}
+      disconnect() {}
+    });
+    h.model = withData({ nextBefore: 12 });
+    render(<ActivityPanel spaceId={SPACE_ID} tabKey={COORD_TAB} />);
+    act(() => callbacks.at(-1)?.([{ isIntersecting: true }]));
+    expect(h.actions.loadEarlier).toHaveBeenCalledTimes(1);
+    cleanup();
+    callbacks.length = 0;
+    h.model = withData({ nextBefore: undefined });
+    render(<ActivityPanel spaceId={SPACE_ID} tabKey={COORD_TAB} />);
+    expect(callbacks).toHaveLength(0);
+  });
+
+  it("已归档：照常显示动态（右栏可用，只是没有写入口）", () => {
+    h.model = withData({ detail: makeDetail([makeMember("fe", { name: "前端", status: "halted" })], "archived") });
+    render(<ActivityPanel spaceId={SPACE_ID} tabKey={COORD_TAB} />);
+    expect(screen.getByText("去做登录页")).toBeInTheDocument();
+  });
+});

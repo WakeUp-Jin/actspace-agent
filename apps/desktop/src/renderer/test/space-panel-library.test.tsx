@@ -1,0 +1,84 @@
+import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { SpaceModel } from "../components/space/model/space-store";
+import { COORD_TAB } from "../components/space/model/space-selectors";
+import { clearSpaceToast } from "../components/space/toast/space-toast";
+import { LibraryPanel } from "../components/space/panel/LibraryPanel";
+import { SPACE_ID, iso, makeDetail, makeMember, makeModel, ready } from "./space-panel-fixtures";
+
+const h = vi.hoisted(() => ({
+  model: null as unknown as SpaceModel,
+  actions: { retry: vi.fn(), reloadLibrary: vi.fn() },
+  reveal: vi.fn(async (_spaceId: string, _path: string) => {}),
+  toasts: [] as string[],
+}));
+vi.mock("../components/space/model/space-store-registry", () => ({
+  useSpaceModel: () => h.model,
+  useSpaceStoreActions: () => h.actions,
+}));
+vi.mock("../api/spaces", async (importOriginal) => ({ ...(await importOriginal<typeof import("../api/spaces")>()), revealSpaceLibraryFile: h.reveal }));
+vi.mock("../components/space/toast/space-toast", () => ({ notifySpace: (text: string) => { h.toasts.push(text); }, clearSpaceToast: () => {} }));
+
+const library = [
+  { path: "fe/登录页.md", origin: "artifact" as const, size: 10, modifiedAt: iso(30) },
+  { path: "report.md", origin: "artifact" as const, size: 10, modifiedAt: iso(20) },
+  { path: "需求.md", origin: "added" as const, size: 10, modifiedAt: iso(10) },
+];
+
+beforeEach(() => {
+  h.model = makeModel({ detail: makeDetail([makeMember("fe", { name: "前端" })]), library: ready(library) });
+  h.actions.reloadLibrary.mockClear();
+  h.actions.retry.mockClear();
+  h.reveal.mockClear();
+  h.toasts.length = 0;
+});
+afterEach(() => {
+  cleanup();
+  clearSpaceToast();
+});
+
+describe("LibraryPanel", () => {
+  it("进入时重读一次；顶部文件数，两个分组，产出者只在路径看得出时才写", () => {
+    render(<LibraryPanel spaceId={SPACE_ID} tabKey={COORD_TAB} />);
+    expect(h.actions.reloadLibrary).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("3 个文件")).toBeInTheDocument();
+    expect(screen.getByText("Agent 的产出")).toBeInTheDocument();
+    expect(screen.getByText("你放进去的")).toBeInTheDocument();
+    expect(screen.getAllByText(/^来自 /)).toHaveLength(1);
+    expect(screen.getByText("来自 前端")).toBeInTheDocument();
+    expect(screen.getAllByText("今天")).toHaveLength(3);
+  });
+
+  it("点文件在 Finder 中显示；失败 toast 原因", async () => {
+    const user = userEvent.setup();
+    render(<LibraryPanel spaceId={SPACE_ID} tabKey={COORD_TAB} />);
+    await user.click(screen.getByText("需求.md"));
+    expect(h.reveal).toHaveBeenCalledWith(SPACE_ID, "需求.md");
+    h.reveal.mockRejectedValueOnce(new Error("文件不存在了"));
+    await user.click(screen.getByText("report.md"));
+    await vi.waitFor(() => expect(h.toasts).toEqual(["文件不存在了"]));
+  });
+
+  it("空、加载中、读取失败", async () => {
+    h.model = makeModel({ detail: makeDetail([]), library: ready([]) });
+    const view = render(<LibraryPanel spaceId={SPACE_ID} tabKey={COORD_TAB} />);
+    expect(screen.getByText("库还是空的。")).toBeInTheDocument();
+    h.model = makeModel({ detail: makeDetail([]), library: { status: "loading" } });
+    view.rerender(<LibraryPanel spaceId={SPACE_ID} tabKey={COORD_TAB} />);
+    expect(screen.getByText("加载中…")).toBeInTheDocument();
+    h.model = makeModel({ detail: makeDetail([]), library: { status: "error", message: "目录读不了" } });
+    view.rerender(<LibraryPanel spaceId={SPACE_ID} tabKey={COORD_TAB} />);
+    expect(screen.getByText(/读取失败：目录读不了/)).toBeInTheDocument();
+    h.actions.reloadLibrary.mockClear();
+    await userEvent.setup().click(screen.getByRole("button", { name: "重试" }));
+    expect(h.actions.reloadLibrary).toHaveBeenCalledTimes(1);
+  });
+
+  it("已归档：照常能看和定位文件，没有添加入口", () => {
+    h.model = makeModel({ detail: makeDetail([], "archived"), library: ready(library) });
+    render(<LibraryPanel spaceId={SPACE_ID} tabKey={COORD_TAB} />);
+    expect(screen.getByText("report.md")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /添加/ })).not.toBeInTheDocument();
+  });
+});

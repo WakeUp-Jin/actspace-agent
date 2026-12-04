@@ -1,15 +1,13 @@
 import { Plus } from "lucide-react";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "../../ui/Menu";
-import { menuKinds, PANEL_KIND_META, panelContextOf } from "../model/selectors";
-import { useSpaceDemoActions, useSpaceDemoSelector } from "../model/use-space-demo";
+import { COORD_TAB } from "../model/space-selectors";
+import { SESSION_PANEL_KINDS, selectSpaceUi, useSpaceView, viewActions } from "../model/view-store";
 import { PanelKindIcon } from "./panel-kind-icons";
+import { PANEL_LABEL } from "./panel-meta";
 
-/** Space 右栏 chrome 右侧的「+」：只列当前上下文能开的标签（协调 Agent 和 Actor 不同）。 */
-export function SpaceObjectMenu() {
-  const context = useSpaceDemoSelector(panelContextOf);
-  const { openPanelTab } = useSpaceDemoActions();
-  if (!context) return null;
-
+/** Space 右栏 chrome 右侧的「+」：往当前标签的右栏加会话面板（Review、上下文、子 Agent、文件）。 */
+export function SpaceObjectMenu({ spaceId }: { spaceId: string }) {
+  const tab = useSpaceView((state) => selectSpaceUi(state, spaceId).activeTab) ?? COORD_TAB;
   return (
     <div className="flex items-center [-webkit-app-region:no-drag]">
       <Menu>
@@ -19,10 +17,10 @@ export function SpaceObjectMenu() {
           </button>
         </MenuTrigger>
         <MenuContent align="end" className="w-[188px]">
-          {menuKinds(context).map((kind) => (
-            <MenuItem key={kind} onSelect={() => openPanelTab(kind)}>
+          {SESSION_PANEL_KINDS.map((kind) => (
+            <MenuItem key={kind} onSelect={() => viewActions.openSessionPanel(spaceId, tab, kind)}>
               <PanelKindIcon kind={kind} />
-              {PANEL_KIND_META[kind].menuLabel ?? PANEL_KIND_META[kind].label}
+              {PANEL_LABEL[kind]}
             </MenuItem>
           ))}
         </MenuContent>

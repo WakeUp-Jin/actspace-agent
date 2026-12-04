@@ -1,0 +1,91 @@
+import { memo } from "react";
+import { ArrowRight, Check, Hourglass, LoaderCircle, X } from "lucide-react";
+import type { SpaceDetail } from "@actspace/shared";
+import { PlainButton } from "../../ui/PlainButton";
+import { agoText } from "../roster/roster-format";
+import { resolveParty, type ResolvedParty, type SpaceEvent } from "../model/space-selectors";
+import { PartyAvatar } from "./PartyAvatar";
+import { feedLine, REPLY_STATE_LABEL, routeText, type FeedTag, type FeedTone, type ReplyState } from "./feed-model";
+import type { ReplyStage } from "../model/space-store";
+
+const TAG_CLASS: Record<FeedTone, string> = { ok: "text-operational", warn: "text-warning", danger: "text-danger", muted: "text-text-muted" };
+const MAX_TO = 3;
+
+function awaitingOf(detail: SpaceDetail, party: ResolvedParty): boolean {
+  if (party.kind === "coordinator") return detail.coordinator.status === "awaiting-decision";
+  if (party.kind === "agent") return detail.members.find((member) => member.agentId === party.key)?.status === "awaiting-decision";
+  return false;
+}
+
+function TagLabel({ tag }: { tag: FeedTag }) {
+  const Icon = tag.label === "等你决定" ? Hourglass : null;
+  return (
+    <span className={`mr-1.5 inline-flex items-center gap-0.5 align-[1px] text-act-xxs font-medium ${TAG_CLASS[tag.tone]}`}>
+      {Icon ? <Icon size={11} aria-hidden="true" /> : null}
+      {tag.label}
+    </span>
+  );
+}
+
+function ReplyBadge({ state, error }: { state: ReplyState; error: string | undefined }) {
+  const Icon = state === "pending" ? LoaderCircle : state === "sent" ? Check : X;
+  const tone = state === "failed" ? "text-danger" : state === "sent" ? "text-operational" : "text-text-muted";
+  return (
+    <span className={`ml-1.5 inline-flex items-center gap-0.5 align-[1px] text-act-xxs ${tone}`} title={error}>
+      <Icon size={11} className={state === "pending" ? "motion-safe:animate-spin" : ""} aria-hidden="true" />
+      {REPLY_STATE_LABEL[state]}
+    </span>
+  );
+}
+
+export type FeedRowProps = {
+  event: SpaceEvent;
+  detail: SpaceDetail;
+  stages: ReadonlyMap<string, ReplyStage>;
+  /** 本次打开期间实时到的行才播 rise。 */
+  fresh: boolean;
+  onOpen: (event: SpaceEvent) => void;
+};
+
+/** 动态的一行（规范 10.1）。memo：只有这一行的事件、成员头像相关字段变了才重画。 */
+export const FeedRow = /* @__PURE__ */ memo(function FeedRow({ event, detail, stages, fresh, onOpen }: FeedRowProps) {
+  const line = feedLine(event, stages);
+  if (!line) return null;
+  const from = resolveParty(detail, line.from);
+  const to = line.to.map((party) => resolveParty(detail, party));
+  const shown = to.slice(0, MAX_TO);
+  return (
+    <PlainButton
+      className={`grid w-full grid-cols-[84px_minmax(0,1fr)] items-start gap-2 rounded-act-md px-1.5 py-2 transition-colors duration-(--motion-fast) hover:bg-hover-overlay [cursor:pointer] ${fresh ? "space-row-fresh" : ""}`}
+      data-feed-row={event.key}
+      title="点开看这一条"
+      onClick={() => onOpen(event)}
+    >
+      <span className="flex h-[22px] min-w-0 items-center gap-1">
+        <PartyAvatar party={from} spaceAvatar={detail.space.avatar} size={18} awaiting={awaitingOf(detail, from)} />
+        <ArrowRight size={12} className="shrink-0 text-text-faint" aria-hidden="true" />
+        <span className="inline-flex min-w-0 items-center">
+          {shown.map((party, index) => (
+            <PartyAvatar
+              key={index}
+              party={party} spaceAvatar={detail.space.avatar} size={18} awaiting={awaitingOf(detail, party)}
+              className={index > 0 ? "-ml-1.5 ring-[1.5px] ring-surface" : ""}
+            />
+          ))}
+          {to.length > MAX_TO ? <span className="ml-0.5 text-act-xxs tabular-nums text-text-faint">+{to.length - MAX_TO}</span> : null}
+        </span>
+      </span>
+      <span className="flex min-w-0 flex-col gap-px">
+        <span className="flex min-w-0 items-baseline gap-2 text-act-xxs text-text-faint">
+          <span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-text-muted">{routeText(from, to)}</span>
+          <span className="ml-auto shrink-0 tabular-nums">{agoText(event.at)}</span>
+        </span>
+        <span className="line-clamp-2 text-act-sm leading-normal text-text-main [overflow-wrap:anywhere]">
+          {line.tag ? <TagLabel tag={line.tag} /> : null}
+          {line.text}
+          {line.reply ? <ReplyBadge state={line.reply.state} error={line.reply.error} /> : null}
+        </span>
+      </span>
+    </PlainButton>
+  );
+});

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { KeyboardEvent as ReactKeyboardEvent } from "react";
+import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
 import { Archive, ArchiveArrowUp, GitFork, Ellipsis, Pin, PinOff } from "lucide-react";
 import type { SessionListItem } from "@actspace/shared";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/Tooltip";
@@ -10,6 +10,7 @@ import { openContextMenuAt, openContextMenuFromKeyboard, SessionContextMenuConte
 import { isSessionBusy, SESSION_STATUS_META, type SessionUiStatusKind } from "./session-status";
 import { formatRelativeTimeZh } from "./sidebar-view";
 import { DropIndicator } from "./DropIndicator";
+import { AgentRowMarker, AgentRowName } from "./AgentRowMarker";
 import type { RowDrag } from "./use-sidebar-drag";
 import { SIDEBAR_BUTTON_RESET_CLASS } from "./styles";
 
@@ -36,6 +37,8 @@ const SESSION_ROW_MARKER_CLASS = "relative flex h-4 w-4 flex-none items-center j
 const SESSION_ROW_TITLE_CLASS = "min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-act-sm font-medium";
 const SESSION_ROW_UNREAD_TITLE_CLASS = "font-semibold text-text-main";
 const SESSION_ROW_WORKSPACE_CLASS = "session-row-workspace max-w-[34%] flex-none overflow-hidden text-ellipsis whitespace-nowrap text-act-xxs text-text-faint";
+// 属于 Agent 的会话：标题后面跟 Agent 的名字（行高 30px 放不下第二行，名字和工作区名同一档灰字）。
+const SESSION_ROW_AGENT_CLASS = "max-w-[34%] flex-none overflow-hidden text-ellipsis whitespace-nowrap text-act-xxs text-text-muted";
 const SESSION_ROW_END_CLASS = "flex flex-none items-center justify-end";
 // 悬停、键盘聚焦或菜单打开时尾部文字让位给操作按钮。
 const SESSION_ROW_END_HIDE_CLASS = "group-hover/session-row:hidden group-has-[:focus-visible]/session-row:hidden group-[.is-menu-open]/session-row:hidden";
@@ -59,7 +62,7 @@ const SESSION_STATUS_DOT_CLASS = "session-status-dot block transition-opacity du
 // 点击状态点弹出的说明（16 T16b 改用 ui/Popover）。IconButton 自带 Tooltip，不能套 PopoverTrigger，所以用 PopoverAnchor 定位；
 // 点按钮本身不算点外面，否则按下时关闭、松开时又被 onClick 打开。打开期间行的悬停提示由 SessionRow 收起（和右键菜单一样），
 // 否则提示会盖在说明上面，Esc 先关掉的是提示。
-function SessionStatusButton({ status, dotClass, open, onOpenChange: setOpen }: { status: SessionUiStatusKind; dotClass: string; open: boolean; onOpenChange: (open: boolean) => void }) {
+function SessionStatusButton({ status, dotClass, open, onOpenChange: setOpen, marker }: { status: SessionUiStatusKind; dotClass: string; open: boolean; onOpenChange: (open: boolean) => void; marker?: ReactNode }) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const meta = SESSION_STATUS_META[status];
 
@@ -78,7 +81,7 @@ function SessionStatusButton({ status, dotClass, open, onOpenChange: setOpen }: 
               setOpen(!open);
             }}
           >
-            <span className={dotClass} data-state={status} aria-hidden="true" />
+            {marker ?? <span className={dotClass} data-state={status} aria-hidden="true" />}
           </IconButton>
         </div>
       </PopoverAnchor>
@@ -261,7 +264,13 @@ export function SessionRow({
             >
               <DropIndicator position={rowDrag?.dropPosition ?? null} />
               <span className={`session-row-marker ${SESSION_ROW_MARKER_CLASS}`}>
-                <SessionStatusButton status={status} dotClass={`${SESSION_STATUS_DOT_CLASS} ${statusMeta.dotClass}`} open={statusOpen} onOpenChange={setStatusOpen} />
+                <SessionStatusButton
+                  status={status}
+                  dotClass={`${SESSION_STATUS_DOT_CLASS} ${statusMeta.dotClass}`}
+                  open={statusOpen}
+                  onOpenChange={setStatusOpen}
+                  marker={session.ownerAgentId ? <AgentRowMarker agentId={session.ownerAgentId} status={status} /> : undefined}
+                />
               </span>
               {isRenaming ? (
                 <div className={mainClass}>
@@ -286,6 +295,7 @@ export function SessionRow({
                   aria-current={isActive ? "page" : undefined}
                 >
                   <span className={`session-row-title ${SESSION_ROW_TITLE_CLASS} ${status === "unread" ? SESSION_ROW_UNREAD_TITLE_CLASS : ""}`}>{displayTitle}</span>
+                  {session.ownerAgentId ? <AgentRowName agentId={session.ownerAgentId} className={SESSION_ROW_AGENT_CLASS} /> : null}
                   {workspaceLabel ? <span className={SESSION_ROW_WORKSPACE_CLASS}>{workspaceLabel}</span> : null}
                   {session.hostName ? <span className="shrink-0 text-act-xxs text-text-faint" title={session.connectionState}>{session.hostName}{session.connectionState !== "connected" ? " · 离线" : ""}</span> : null}
                   {session.sideChatCount ? (

@@ -28,6 +28,7 @@ import { SessionDefaultsSection } from "./sections/SessionDefaultsSection";
 import { SubagentSection } from "./sections/SubagentSection";
 import { TaskModelDefaultsSection } from "./sections/TaskModelDefaultsSection";
 import { ToolsSection } from "./sections/ToolsSection";
+import { SourceAccountsPage } from "./source-accounts/SourceAccountsPage";
 import { UsageStatisticsPage } from "../UsageStatisticsPage";
 import type { UsageQuery } from "../usage/usage-query";
 import { HarnessStatsPage } from "../harness-stats/HarnessStatsPage";
@@ -213,6 +214,8 @@ function SettingsContent({ section, ...rest }: SectionProps & { section: Setting
       return <PageShell title="外观"><AppearanceSection /></PageShell>;
     case "archivedChats":
       return <PageShell title="归档会话"><ArchivedChatsSection onArchivedSessionsChange={rest.onArchivedSessionsChange} /></PageShell>;
+    case "sourceAccounts":
+      return <SourceAccountsPage />;
     case "subagents":
       return <PageShell title="子 Agent"><SubagentSection onNavigate={rest.onNavigate} /></PageShell>;
     case "usage":

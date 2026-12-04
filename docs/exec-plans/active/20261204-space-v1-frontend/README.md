@@ -56,7 +56,7 @@
 | B 桌面接口层 | 三组 IPC（agents / spaces / subscriptions）走七步；Space 和名册的实时推送（照资源监控的 watch：先快照再推变化，窗口关闭退订，Host 重启重绑）；错误转成带 `code` 的结果；新建会话带 `agentId`（主进程按名册只收全局 Agent）；自进化 IPC 收 `EvolutionAgentFilter`；渲染层 `api/<领域>`；mock 默认实现和 `?mock=space` 场景（数据照 demo） | `packages/util/shared/src/ipc/`、`packages/util/shared/src/desktop-bridge/`、`apps/desktop/src/main/`、`apps/desktop/src/preload/`、`apps/desktop/src/renderer/api/`、`apps/desktop/src/renderer/mock/`、`docs/FRONTEND_VERIFICATION.md` | A | 分工 |
 | C1 Space 工作台 | 标签栏和星点（只在顶部标签之间飞）、每个标签一条真会话（照 `SideChatView` 的接法，泛化 `SideChatRuntimeValue`）、「信」、结果通知、外部事件和对外回复、提醒卡、留下卡、输入区状态胶囊和审批托盘、右栏四个标签 + 会话面板、Space 菜单 / 说明 / 设置页（含订阅表单和提议卡）、归档删除确认、已归档只读、左栏 Space 分区；删开发版开关和全部演示代码 | `apps/desktop/src/renderer/components/space/`（`roster/` 除外）、`WorkbenchLayout.tsx`（先抽 hook，控制在 500 行内）、`lazy-pages.tsx`、`right-panel/side-chat/`、`apps/desktop/src/renderer/test/space-*` | B | 分工 |
 | C2 Space 外的界面 | 名册页、详情（配置只读、名下记录）、新建 / 编辑 / 删除（带影响预览）、「我的 Agent」；新建会话选 Agent（草稿上带 `agentId`，沿 `handleCreateSession` 链传）；会话列表行首头像；普通会话长出 Agent（起名、头部常驻、留下）；自进化页 Agent 筛选；设置页「来源账号」 | `components/space/roster/`、`Sidebar.tsx`、`components/sidebar/`、`App.tsx` 里新建会话那条链、自进化页和设置页的组件、对应测试 | B | 分工 |
-| D 文档和验收 | 前端规范文档同步（左栏规范：行首头像）、旧工作台设计文档按清单第 6 节改、清单状态行；浏览器 mock 验收（浅色、深色、窄屏）；Electron 实机验收（agent-desktop）；history | `docs/` | C1、C2 | 步骤，写在本目录 `d-acceptance.md`（批 3 结束前由主会话写，写好后改成链接） |
+| D 文档和验收 | 前端规范文档同步（左栏规范：行首头像）、旧工作台设计文档按清单第 6 节改、清单状态行；浏览器 mock 验收（浅色、深色、窄屏）；Electron 实机验收（agent-desktop）；history | `docs/` | C1、C2 | 步骤，见 [d-acceptance.md](d-acceptance.md) |
 
 批次：
 
@@ -110,7 +110,7 @@
 - [x] 批 0：界面规范（`front-space-V1-界面规范.md`，21 节；清单第 8 节逐条写了结论）
 - [x] 批 1：A（本地提交 1b894440；后端 23 个包的 test 和 typecheck、test:scripts、各项 check 都通过）
 - [x] 批 2：B（typecheck、lint、桌面测试 3440 项、check:ipc-channels 213 个、check:renderer-bridge 通过）
-- [ ] 批 3：C1、C2
+- [x] 批 3：C1、C2（tsc 0 错误；桌面 vitest 3639 通过；tokens、theme、renderer-bridge、lint 通过）
 - [ ] 批 4：D
 
 ## 决策记录
@@ -135,3 +135,23 @@
   - 「留下」就是 `agents.promote`，没有单独的 `spaces.keep`。
   - 推送的事件可能和快照重复，组件按 id 幂等合并。
   - 渲染层的调用出错时抛 `SpaceCallError`，用 `isSpaceCallError` 判断。
+- 2026-12-04 批 3：
+  - C1 中途遇到 API 每日额度错误（402），已经从中断处恢复。
+  - C2 做完：桌面测试 3508 条通过。
+    - 偏离：Agent 名写在会话标题后面，头像占行首 marker 位；名册页没有「拉进 Space」，从 Space 的加成员拉。
+    - 没做：名下记录的「更多」、订阅在用数（后端没给这两样）。
+  - C2 做完后，`Sidebar.tsx` 交给 C1：左栏只留 Space 分区里的「+」新建 Space。
+  - C1 做完，外壳接线抽成 `components/space/use-space-shell.tsx`，`WorkbenchLayout.tsx` 480 行。顺带修了两处：
+    - `view-store` 的 `panelOf` 每次返回新对象，打开 Space 白屏；
+    - 待处理卡排序用的哨兵时间算错。
+  - C1 和界面规范不一样的地方：
+    - 没有终端面板（真实 App 里本来就没有）；
+    - 窄窗口沿用现有 `use-panel-layout` 的阈值；
+    - 「你停下了这一轮」没有数据来源，没做。
+  - 后端缺口留给后续：
+    - 对外回复的「重试」没有接口；
+    - webhook 地址是占位；
+    - 审批数量变化没有事件；
+    - 库文件没有产出者字段；
+    - 信的正文只有 80 字预览。
+  - 左栏顶部的「新建 Space」按钮没删：C1 改 `Sidebar.tsx` 时被权限拒绝，留给用户决定。

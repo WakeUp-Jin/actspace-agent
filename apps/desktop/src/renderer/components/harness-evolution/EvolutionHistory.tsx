@@ -1,4 +1,5 @@
 import { Button } from "../ui/Button";
+import { EvolutionTarget } from "./EvolutionTarget";
 import { GroupLabel, KindPills, LinkButton, RowGroup, TONE_TEXT_CLASS } from "./evolution-ui";
 import { groupHistory, HISTORY_RESULT_TEXT, historySource, kindLabels } from "./evolution-model";
 import type { EvolutionHistoryState } from "./use-harness-evolution";
@@ -7,12 +8,15 @@ import type { EvolutionHistoryState } from "./use-harness-evolution";
 export function EvolutionHistory({
   state,
   now,
+  filtered = false,
   onReload,
   onOpenSession,
   resolveSessionTitle,
 }: {
   state: EvolutionHistoryState;
   now: Date;
+  /** 正按某个 Agent 筛选：空了写「这个 Agent 还没有历史修改。」 */
+  filtered?: boolean;
   onReload: () => void;
   onOpenSession?: (sessionId: string) => void;
   /** 主动修改的历史只带会话 id 时，用它查会话标题。 */
@@ -31,8 +35,8 @@ export function EvolutionHistory({
   if (days.length === 0) {
     return (
       <div className="mt-20 text-center">
-        <div className="text-act-base text-text-main">还没有历史</div>
-        <div className="mt-1 text-act-sm text-text-faint">修改被批准、拒绝或放弃后，会记在这里。</div>
+        <div className="text-act-base text-text-main">{filtered ? "这个 Agent 还没有历史修改。" : "还没有历史"}</div>
+        {filtered ? null : <div className="mt-1 text-act-sm text-text-faint">修改被批准、拒绝或放弃后，会记在这里。</div>}
       </div>
     );
   }
@@ -58,6 +62,7 @@ export function EvolutionHistory({
                         ) : null}
                         {source.after ? <span>{source.after}</span> : null}
                       </span>
+                      <EvolutionTarget agentId={entry.agentId} />
                       <KindPills labels={kindLabels(entry.kinds)} size="sm" />
                     </div>
                   </div>

@@ -24,6 +24,7 @@ type ConversationComposerSlotProps = Pick<
   | "responseAnnotationNotice"
   | "onConnectHost"
   | "readOnlyReason"
+  | "placeholder"
 >;
 
 /**

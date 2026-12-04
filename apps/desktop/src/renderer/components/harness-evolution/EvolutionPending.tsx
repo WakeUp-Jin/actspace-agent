@@ -7,6 +7,8 @@ import { cn } from "../ui/cn";
 import { SettingsInput } from "../settings/SettingsPrimitives";
 import { EvolutionDetail } from "./EvolutionDetail";
 import { KindPills, LinkButton, RowGroup, TONE_TEXT_CLASS } from "./evolution-ui";
+import { EvolutionNameDialog } from "./EvolutionNameDialog";
+import { EvolutionTarget } from "./EvolutionTarget";
 import { decidedView, kindLabels, type PendingRow, type QueuedDecision } from "./evolution-model";
 
 /**
@@ -28,7 +30,7 @@ export function EvolutionPending({
   resident?: ContextResidentUsage;
   /** 每条修改的详情版本；Host 推来某条变了的通知时加一，展开着的详情重新取。 */
   detailVersion: (id: string) => number;
-  onDecide: (edit: EvolutionEditSummary, index: number, decision: "approve" | "reject", reason?: string) => void;
+  onDecide: (edit: EvolutionEditSummary, index: number, decision: "approve" | "reject", reason?: string, agentName?: string) => void;
   onUndo: (id: string) => void;
   onRetry: (id: string) => void;
   onOpenSession?: (sessionId: string) => void;
@@ -53,7 +55,7 @@ export function EvolutionPending({
               onToggle={() => setOpenId((current) => (current === row.id ? null : row.id))}
               onStartReject={() => setRejectingId(row.id)}
               onCancelReject={() => setRejectingId(null)}
-              onApprove={() => { setOpenId(null); onDecide(row.edit, index, "approve"); }}
+              onApprove={(agentName) => { setOpenId(null); onDecide(row.edit, index, "approve", undefined, agentName); }}
               onReject={(reason) => { setRejectingId(null); setOpenId(null); onDecide(row.edit, index, "reject", reason); }}
               onOpenSession={onOpenSession}
               onDetailLoaded={onDetailLoaded}
@@ -76,26 +78,39 @@ function PendingItem({
   onToggle: () => void;
   onStartReject: () => void;
   onCancelReject: () => void;
-  onApprove: () => void;
+  onApprove: (agentName?: string) => void;
   onReject: (reason?: string) => void;
   onOpenSession?: (sessionId: string) => void;
   onDetailLoaded: (detail: EvolutionEditDetail) => void;
 }) {
+  const [naming, setNaming] = useState(false);
+  const creates = edit.createsAgent === true;
   return (
     <div className={cn("px-4 py-3.5 transition-colors duration-(--motion-fast)", open ? "bg-surface-subtle/50" : "hover:bg-surface-subtle/40")}>
       <div className="flex items-start gap-3">
         <PlainButton aria-expanded={open} onClick={onToggle} className="min-w-0 flex-1 rounded-act-xs">
           <div className="text-act-base font-medium leading-snug text-text-main">{edit.title}</div>
           {edit.reason ? <div className="mt-0.5 text-act-sm leading-normal text-text-muted">{edit.reason}</div> : null}
-          <KindPills labels={kindLabels(edit.kinds)} className="mt-2" />
+          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <EvolutionTarget agentId={edit.agentId} agentName={edit.agentName} createsAgent={creates} />
+            <KindPills labels={kindLabels(edit.kinds)} />
+          </div>
         </PlainButton>
         {rejecting ? null : (
           <div className="flex shrink-0 gap-1 pt-px">
             <Button variant="ghost" shape="pill" aria-label={`拒绝 ${edit.title}`} onClick={onStartReject}>拒绝</Button>
-            <Button variant={open ? "primary" : "secondary"} shape="pill" aria-label={`批准 ${edit.title}`} onClick={onApprove}>批准</Button>
+            <Button variant={open ? "primary" : "secondary"} shape="pill" aria-label={`${creates ? "批准并起名" : "批准"} ${edit.title}`} onClick={creates ? () => setNaming(true) : () => onApprove()}>{creates ? "批准并起名" : "批准"}</Button>
           </div>
         )}
       </div>
+      {naming ? (
+        <EvolutionNameDialog
+          defaultName={edit.agentName ?? ""}
+          description={edit.reason}
+          onCancel={() => setNaming(false)}
+          onConfirm={(name) => { setNaming(false); onApprove(name); }}
+        />
+      ) : null}
       {rejecting ? <ReasonBox title={edit.title} onCancel={onCancelReject} onSubmit={onReject} /> : null}
       {open ? <EvolutionDetail editId={edit.id} refreshKey={refreshKey} resident={resident} onOpenSession={onOpenSession} onLoaded={onDetailLoaded} /> : null}
     </div>

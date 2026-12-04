@@ -9,6 +9,8 @@ export type NewSessionInput = {
   workspaceId?: string;
   workspaceRoot?: string;
   agentForm?: MainAgentForm;
+  /** 在名册里某个全局 Agent 名下开会话；不给就是普通会话（底座）。只作用于本机会话。 */
+  agentId?: string;
 };
 
 /**

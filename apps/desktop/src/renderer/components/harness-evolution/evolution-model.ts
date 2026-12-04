@@ -57,6 +57,7 @@ export type QueuedDecision = {
   /** 决定时它在列表里的位置；Host 把它从待审核里移走以后，这一行还回到这个位置。 */
   readonly index: number;
   readonly effective?: EvolutionEffectiveTiming;
+  readonly agentName?: string;
   readonly phase: DecisionPhase;
   readonly result?: EvolutionApplyResult;
   readonly error?: string;
