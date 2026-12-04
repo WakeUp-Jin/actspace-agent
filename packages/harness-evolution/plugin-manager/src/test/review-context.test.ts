@@ -1,0 +1,69 @@
+import { mkdir, rm, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { afterEach, expect, it } from "vitest";
+import { writeApprovedState } from "@actspace/boot";
+import { ContextTextRegistry } from "@actspace/context-texts";
+import { headOf, runGit } from "@actspace/harness-repo";
+import { registerPluginEditNoticeTexts } from "../texts.js";
+import { setup } from "./edits-fixture.js";
+import { cleanTempDirs } from "./fixtures.js";
+
+afterEach(cleanTempDirs);
+
+const agent = "agt_review_target";
+const tool = "tool/read_file/description";
+async function write(root: string, path: string, text: string) {
+  const file = join(root, path);
+  await mkdir(dirname(file), { recursive: true });
+  await writeFile(file, text);
+}
+const append = (text: string) => `---\nmode: append\n---\n${text}`;
+
+it.each(["agent", "growth", "base", "delete"] as const)("reviews only this %s proposal's texts against its own approved baseline", async kind => {
+  const t = await setup({ approve: async () => ({ approved: false }) });
+  const texts = new ContextTextRegistry();
+  registerPluginEditNoticeTexts(texts);
+  for (const id of [tool, "prompt/session-title", "message/tool-output/truncated-by-window", "system/host/user-instructions"]) {
+    texts.register({ id, owner: { kind: "builtin", pluginId: "fixture" }, text: "Default text", resident: true, variables: [] });
+  }
+  const oldText = "Existing private guidance";
+  const ownFile = `agents/${agent}/context/${tool}.md`;
+  await write(t.repo, ownFile, append(oldText));
+  await runGit(t.repo, ["add", "."]);
+  await runGit(t.repo, ["commit", "-m", "target Agent's approved text"]);
+  await writeApprovedState(t.dataRoot, { schemaVersion: 1, fallbacks: [], approved: { commit: (await headOf(t.repo))!, bundles: {}, hostEntries: [], hostDigest: "fixture" } }, agent);
+
+  // Other Agents add shared-pool files after this Agent's approval. main uses these texts, the target does not.
+  const foreignIds = ["prompt/session-title", "message/tool-output/truncated-by-window", "system/host/user-instructions"];
+  await write(t.repo, "harness.yml", "bundles: [foreign]\noverrides: []\n");
+  await write(t.repo, "agents/agt_other/harness.yml", "bundles: [foreign]\noverrides: []\n");
+  await write(t.repo, "bundles/foreign/package.json", JSON.stringify({ name: "foreign", version: "1", type: "module", description: "Other Agent and base texts" }));
+  await write(t.repo, "bundles/foreign/patch.yml", "[]\n");
+  const foreignFiles = foreignIds.map(id => ({ entryId: id, mode: "replace" as const, base: texts.entry(id)!.defaultDigest!, path: `context/${id}.md`, text: `FOREIGN_${id}` }));
+  for (const file of foreignFiles) await write(t.repo, `bundles/foreign/${file.path}`, `---\nmode: replace\nbase: ${file.base}\n---\n${file.text}`);
+  const skillText = "---\nname: foreign\ndescription: Other Agent skill\n---\nForeign body\n";
+  await write(t.repo, "bundles/foreign/context/skills/foreign/SKILL.md", skillText);
+  await runGit(t.repo, ["add", "."]);
+  await runGit(t.repo, ["commit", "-m", "unrelated Agent and base text changes"]);
+  texts.registerBundles([{ name: "foreign", order: 0, files: foreignFiles, skills: [{ entryId: "skills/foreign", path: "context/skills/foreign/SKILL.md", text: skillText, description: "Other Agent skill" }] }], kind === "growth" ? { residentLimit: 1 } : undefined);
+  if (kind === "base") await writeApprovedState(t.dataRoot, { schemaVersion: 1, fallbacks: [], approved: { commit: (await headOf(t.repo))!, bundles: {}, hostEntries: [], hostDigest: "fixture" } });
+  const edits = t.another({ contextTexts: () => texts, ...(kind === "growth" ? { agents: { targetOf: () => ({ kind: "base" as const }), exists: async () => false, create: async () => { throw new Error("Rejected edits must not create an Agent"); } } } : {}) });
+  await edits.open();
+  const scope = kind === "base" ? { agentId: "main" } : kind === "growth" ? { sessionId: "ordinary" } : { agentId: agent };
+  const { record } = await edits.start({ name: "one-text", purpose: "Only change my tool guidance", sessionId: "ordinary", ...scope });
+  const file = kind === "base" ? "bundles/foreign/context/prompt/session-title.md" : `agents/${record.agentId}/context/${tool}.md`;
+  const added = "New private guidance";
+  if (kind === "delete") await rm(join(record.worktree, file));
+  else await write(record.worktree, file, append(kind === "agent" ? `${oldText}\n${added}` : added));
+  expect(await edits.submit("one-text", "Only one text", {}, {}, scope)).toMatchObject({ application: "rejected" });
+  const review = t.approvals.at(-1)!;
+  expect(review.files).toHaveLength(1);
+  expect(review.changes.context).toHaveLength(1);
+  expect(review.changes.context![0]).toMatchObject({ entryId: kind === "base" ? "prompt/session-title" : tool, mode: kind === "delete" ? "delete" : "append",
+    residentDelta: kind === "agent" ? added.length + 1 : kind === "delete" ? -oldText.length : kind === "base" ? "Default text".length + added.length - `FOREIGN_prompt/session-title`.length : added.length });
+  expect(review.summary.filter(line => /^(追加文本|覆盖文本|删除文本改动|新增 Skill|覆盖 Skill)/.test(line))).toHaveLength(1);
+  if (kind !== "base") {
+    expect(JSON.stringify(review.changes.context)).not.toContain("FOREIGN_");
+    expect(review.summary.join("\n")).not.toContain("foreign");
+  }
+}, 60_000);

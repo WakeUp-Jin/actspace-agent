@@ -1,6 +1,6 @@
 import { parseDocument } from "yaml";
 import { checkContextTemplateVariables, contextFilePathToEntryId, parseContextTextFile } from "@actspace/context-texts";
-import type { ContextTextBundle, ContextTextEntryDetail, ContextTextsService, ContextTextsView, ContextTextWarning, EvolutionChangeKind } from "@actspace/shared";
+import { DEFAULT_CONTEXT_RESIDENT_LIMIT, type ContextTextBundle, type ContextTextEntryDetail, type ContextTextsService, type ContextTextsView, type ContextTextWarning, type EvolutionChangeKind } from "@actspace/shared";
 import type { PluginEditReviewContextChange } from "@actspace/shared/runtime-v2";
 import type { EditFailure } from "./contracts.js";
 import type { RepoContent, RepoSource } from "./read.js";
@@ -28,10 +28,13 @@ export type ContextCheck = { bundles: ContextTextBundle[]; view: ContextTextsVie
 /** Candidate files feed the live registry's read-only builder; this module never merges texts. */
 export async function checkContextFiles(input: {
   repo: RepoContent; source: RepoSource; changedPaths: readonly string[]; texts: ContextTextsService;
+  /** The target's approved texts, when the builder belongs to the Host rather than this Agent. */
+  current?: ContextTextsView;
 }): Promise<ContextCheck> {
   const { repo, source, texts } = input;
+  const current = input.current ?? texts;
   const failures: EditFailure[] = [];
-  const snapshot = texts.snapshot();
+  const snapshot = current.snapshot();
   const touched = new Set(input.changedPaths.flatMap(path => /^bundles\/([^/]+)\//.exec(path)?.[1] ?? []));
   if (input.changedPaths.includes("harness.yml")) for (const name of contextBundleNamesInRepo(repo)) if (!snapshot.bundles.some(bundle => bundle.name === name)) touched.add(name);
   const changed = new Set(input.changedPaths);
@@ -55,7 +58,7 @@ export async function checkContextFiles(input: {
       try {
         const entryId = contextFilePathToEntryId(path, name);
         if (/^system\/host\/(workspace-instructions|project-instructions)(\/|$)/.test(entryId)) throw new Explained(`这个文件指向项目里的规则（${entryId}）。项目规则属于项目，不在上下文文件的范围内。`, "要改项目规则，在项目仓库里改它的文件。上下文文件只能改内置文本、全局规则（system/host/user-instructions、system/host/shared-user-instructions）和 Skill。");
-        target = texts.entry(entryId);
+        target = current.entry(entryId);
         const sourceText = await source.read(file);
         if (skillAsset) {
           const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(sourceText);
@@ -73,13 +76,13 @@ export async function checkContextFiles(input: {
         const parsed = parseContextTextFile(sourceText);
         const ownSystem = path === "context/system.md";
         const tool = /^tool\/([^/]+)\//.exec(entryId)?.[1];
-        const newTool = tool !== undefined && newTools.has(tool) && !texts.entry(`tool/${tool}/description`);
+        const newTool = tool !== undefined && newTools.has(tool) && !current.entry(`tool/${tool}/description`);
         if (involved) {
           if (ownSystem && parsed.mode !== "append") fail(file, `context/system.md 只能 append，这个文件写的是 ${parsed.mode}。`, "要改现有的系统提示段，覆盖那一段：写 context/system/<段 id>.md，例如 context/system/core/safety.md。");
           if (!target && !ownSystem && !newTool) {
-            const ids = texts.list().map(entry => entry.id);
+            const ids = current.list().map(entry => entry.id);
             const near = nearbyIds(ids, entryId);
-            const toolOff = tool !== undefined && !texts.entry(`tool/${tool}/description`);
+            const toolOff = tool !== undefined && !current.entry(`tool/${tool}/description`);
             fail(file, toolOff ? `目标工具 ${tool} 没有启用，现在拿不到它的说明。` : `文本条目 ${entryId} 不存在。`, `${toolOff ? "先启用目标工具；" : ""}检查路径是不是写错了，名字相近的 id：${near.join("、") || "无"}。可以用 harness_inspect 的 context 查询确认现有的 id。${entryId.startsWith("skills/") ? "项目里的 Skill 不在范围内，这里只能改全局和官方的 Skill。" : ""}`);
           }
           if (newTool && parsed.mode !== "append") fail(file, `${tool} 是这次修改里新写的工具，它的说明只能追加，这个文件写的是 replace。`, "要改新工具的说明，直接改它的插件代码。参数说明和变量等它生效时再检查。");
@@ -95,14 +98,14 @@ export async function checkContextFiles(input: {
       } catch (error) {
         if (!involved) continue;
         if (error instanceof Explained) { fail(file, error.message, error.nextStep); continue; }
-        fail(file, `${error instanceof Error ? error.message : String(error)}${target && /base/.test(String(error)) ? `\n${defaultProblem(target)}` : ""}`, `检查文件路径和开头的格式：文件开头是用 --- 包起来的头部，mode 写 append 或 replace，覆盖还要写 base。名字相近的 id：${nearbyIds(texts.list().map(entry => entry.id), path.replace(/^context\//, "").replace(/\.md$/, "")).join("、") || "无"}。`);
+        fail(file, `${error instanceof Error ? error.message : String(error)}${target && /base/.test(String(error)) ? `\n${defaultProblem(target)}` : ""}`, `检查文件路径和开头的格式：文件开头是用 --- 包起来的头部，mode 写 append 或 replace，覆盖还要写 base。名字相近的 id：${nearbyIds(current.list().map(entry => entry.id), path.replace(/^context\//, "").replace(/\.md$/, "")).join("、") || "无"}。`);
       }
     }
     if (files.length || skills.length) bundles.push({ ...candidate, files, skills });
   }
   const configured = [...repo.profile.bundles.flatMap(name => repo.bundles.get(name)?.patch ?? []), ...repo.profile.overrides].reverse().find(op => "config" in op && op.config.target === "context-files");
   const config = configured && "config" in configured ? configured.config.config : undefined;
-  const residentLimit = config && typeof config === "object" && !Array.isArray(config) && "residentLimit" in config && typeof config.residentLimit === "number" ? config.residentLimit : undefined;
+  const residentLimit = config && typeof config === "object" && !Array.isArray(config) && "residentLimit" in config && typeof config.residentLimit === "number" ? config.residentLimit : input.current ? DEFAULT_CONTEXT_RESIDENT_LIMIT : undefined;
   const view = texts.preview(bundles, residentLimit === undefined ? undefined : { residentLimit });
   const conflicts = new Set<string>();
   for (const warning of view.snapshot().warnings) {

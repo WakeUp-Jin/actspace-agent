@@ -6,13 +6,19 @@ import { startEdit } from "../edits.js";
 import { runGit } from "../git.js";
 import { harnessPaths, headOf } from "../repo.js";
 import type { RepoContent } from "../read.js";
-import { buildReview, toolChanges, type ReviewTiming } from "../review.js";
+import { buildReview, summarize, toolChanges, type ReviewTiming } from "../review.js";
 import { commitWorktree } from "../submit.js";
 import { BUILTIN_MANIFESTS, cleanTempDirs, requireSources, tempDir } from "./fixtures.js";
 
 afterEach(cleanTempDirs);
 
 const TIMING: ReviewTiming = { effective: "next-step", kernelPlugins: [], hostPlugins: [] };
+
+it("keeps the not-enabled warning for a new bundle in this proposal, without listing an unrelated shared-pool addition", () => {
+  const before: RepoContent = { profile: { bundles: [], overrides: [] }, bundles: new Map(), disabledBundles: [] };
+  const after = { ...before, disabledBundles: ["mine", "foreign"] };
+  expect(summarize(before, after, ["bundles/mine/context/system.md"])).toEqual(["插件包 mine 已写好但没有启用：它不在 harness.yml 的 bundles 里，不会加载"]);
+});
 const COPY = "bundles/my-read/plugins/filesystem-read";
 
 async function mergeToMain(dataRoot: string, edit: EditRecord): Promise<void> {

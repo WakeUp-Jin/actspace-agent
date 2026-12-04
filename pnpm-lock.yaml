@@ -1973,6 +1973,9 @@ importers:
         specifier: 'catalog:'
         version: 5.9.3
     devDependencies:
+      '@actspace/context-texts':
+        specifier: workspace:*
+        version: link:../../context/context-texts
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.2

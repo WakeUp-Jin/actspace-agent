@@ -16,7 +16,7 @@ import {
 } from "@actspace/harness-repo";
 import {
   evaluationOutcomeProblem, harnessRevisionKey,
-  type AgentConfigSummary, type ContextTextGetter, type ContextTextVariables, type EvaluationOutcome, type EvolutionApplyResult, type EvolutionEditDetail, type EvolutionHistoryEntry, type HarnessEvaluationService, type HarnessEvaluationVersion,
+  type AgentConfigSummary, type ContextTextGetter, type ContextTextsView, type ContextTextVariables, type EvaluationOutcome, type EvolutionApplyResult, type EvolutionEditDetail, type EvolutionHistoryEntry, type HarnessEvaluationService, type HarnessEvaluationVersion,
 } from "@actspace/shared";
 import { type HostReadableFiles, type HostWritableRoots } from "@actspace/tool-runtime";
 import { truncatePluginEditReview, type PluginEditEvidence, type PluginEditReview } from "@actspace/shared/runtime-v2";
@@ -131,7 +131,7 @@ export type PluginEditChange = { name: string; status: EditStatus | "removed"; p
 type Steps = { extra?: PassiveSubmitExtra; approval: { context: unknown } | null; merge?: { kind: CommitKind; bundle: string } };
 /** The Agent an edit changes; `undefined` is the base. */
 const agentOf = (record: Pick<EditRecord, "agentId">): string | undefined => (isBaseAgent(record.agentId) ? undefined : record.agentId);
-type Checked = { context?: Awaited<ReturnType<typeof checkContextFiles>>; repo: RepoContent; resolved: ResolvedPatches; composition: Composition };
+type Checked = { context?: Awaited<ReturnType<typeof checkContextFiles>> & { before?: ContextTextsView }; repo: RepoContent; resolved: ResolvedPatches; composition: Composition };
 type PrepareMode = "active" | "submit" | "approve";
 type Prepared = {
   checked: Checked; base: CheckCompositionInput["base"]; state: ApprovedState; approvedCommit: string; decided: EffectiveTiming;
@@ -647,20 +647,21 @@ export class PluginEdits {
     }
 
     // 3 check
-    const checked = await this.#check(record);
+    const { repo } = harnessPaths(dataRoot);
+    const approvedCommit = state.approved?.commit ?? (await rootCommit(repo)) ?? MAIN_BRANCH;
+    const checked = await this.#check(record, approvedCommit);
     if (!checked.ok) return fail("check-failed", checked.failures);
 
-    const { repo } = harnessPaths(dataRoot);
     const base = await this.options.base(agent);
     const before = this.options.harness.running(agent) ?? base.composition;
-    const approvedCommit = state.approved?.commit ?? (await rootCommit(repo)) ?? MAIN_BRANCH;
     // The check composes stand-in artifacts, so against what runs every custom entry would look replaced: keep only the entries this edit touches.
     const touched = await this.#touchedSinceApproved(state.approved?.commit, record.branch, checked.value.repo, agent);
     const compared = [
       ...changedEntries(before.entries, checked.value.composition.entries),
       ...changedHostEntries(state.approved?.hostPatch ?? emptyPatch("custom-bundles-host"), checked.value.resolved.host),
     ];
-    const changes = touched ? settleArtifactChanges(compared, checked.value.resolved.custom, touched, new Set([...contextBundleNamesInRepo(checked.value.repo), ...(this.options.contextTexts?.().snapshot().bundles.map(bundle => bundle.name) ?? []), ...(touched?.contextOwners ?? [])])) : compared;
+    const textBundles = checked.value.context?.before?.snapshot().bundles ?? (agent === undefined ? this.options.contextTexts?.().snapshot().bundles : undefined) ?? [];
+    const changes = touched ? settleArtifactChanges(compared, checked.value.resolved.custom, touched, new Set([...contextBundleNamesInRepo(checked.value.repo), ...textBundles.map(bundle => bundle.name), ...(touched?.contextOwners ?? [])])) : compared;
     const contextSources = new Set([...this.options.timing.contextSourceEntries, ...checked.value.resolved.custom.filter((item) => (item.plugin.manifest.contributions.contextSources ?? []).length > 0).map((item) => item.entryId)]);
     const timing = classifyEffective(changes, { before: before.entries, after: checked.value.composition.entries, kernelEntries: this.options.timing.kernelEntries, contextSourceEntries: contextSources, selfEntries: this.options.timing.selfEntries });
     // An Agent's Harness has no restart of its own: what would wait for a restart waits for the Agent's next idle moment instead.
@@ -670,7 +671,7 @@ export class PluginEdits {
     const hostPlugins = changes.filter((change) => change.side === "host").map((change) => change.entryId);
 
     // 4 the review the user is shown
-    const review = await buildReview({ dataRoot, edit: record, approvedCommit, sourcesRoot: this.options.builtin.sourcesRoot, timing: { effective: decided, kernelPlugins, hostPlugins }, ...(agent ? { agentId: agent, diffBase: MAIN_BRANCH } : {}), ...(checked.value.context && this.options.contextTexts ? { context: contextReviewChanges(this.options.contextTexts(), checked.value.context.view, await changedPathsBetween(dataRoot, approvedCommit, record.branch, agent)) } : {}) });
+    const review = await buildReview({ dataRoot, edit: record, approvedCommit, sourcesRoot: this.options.builtin.sourcesRoot, timing: { effective: decided, kernelPlugins, hostPlugins }, ...(agent ? { agentId: agent, diffBase: MAIN_BRANCH } : {}), ...(checked.value.context && this.options.contextTexts ? { context: contextReviewChanges(checked.value.context.before ?? this.options.contextTexts(), checked.value.context.view, await changedPathsBetween(dataRoot, agent ? MAIN_BRANCH : approvedCommit, record.branch, agent)) } : {}) });
     if (!review.ok) return fail("check-failed", [{ stage: "check", message: review.message, nextStep: "按消息改正后再提交。" }]);
     if (agent) {
       const creates = record.growth === true && !(await this.options.agents?.exists(agent));
@@ -1055,7 +1056,7 @@ export class PluginEdits {
   }
 
   /** Step 3: structure (reading the branch), imports, types, then the composition with stand-in artifacts. */
-  async #check(record: EditRecord): Promise<{ ok: true; value: Checked } | { ok: false; failures: EditFailure[] }> {
+  async #check(record: EditRecord, approvedCommit: string): Promise<{ ok: true; value: Checked } | { ok: false; failures: EditFailure[] }> {
     const agent = agentOf(record);
     const repo = await readRepoAt(this.options.dataRoot, record.branch, agent);
     if (!repo.ok) return repo;
@@ -1086,14 +1087,23 @@ export class PluginEdits {
     } finally { await staged.dispose(); }
     const { repo: root } = harnessPaths(this.options.dataRoot);
     const changedPaths = await changedPathsBetween(this.options.dataRoot, MAIN_BRANCH, record.branch, agent);
-    const hasContext = contextBundleNamesInRepo(repo.value).size > 0 || (this.options.contextTexts?.().snapshot().bundles.length ?? 0) > 0 || changedPaths.some(path => /^bundles\/[^/]+\/context\//.test(path));
-    if (hasContext && !this.options.contextTexts) throw new EditInputError("上下文文本登记表没有启动，不能检查上下文文件。");
-    const context = hasContext ? await checkContextFiles({ repo: repo.value, source: agent ? agentSource(gitSource(root, record.branch), agent) : gitSource(root, record.branch), changedPaths, texts: this.options.contextTexts!() }) : undefined;
+    const texts = this.options.contextTexts?.();
+    let before: ContextTextsView | undefined;
+    if (agent !== undefined && texts) {
+      // Rebuild the Agent's approved files with the registry's default-text builder. preview replaces the whole batch,
+      // so Host/main contributions never enter this baseline, even when the Agent is unloaded or has not grown yet.
+      const approved = await readRepoAt(this.options.dataRoot, approvedCommit, agent);
+      if (!approved.ok) return approved;
+      before = (await checkContextFiles({ repo: approved.value, source: agentSource(gitSource(root, approvedCommit), agent), changedPaths: [], texts, current: texts.preview([]) })).view;
+    }
+    const hasContext = contextBundleNamesInRepo(repo.value).size > 0 || ((before ?? texts)?.snapshot().bundles.length ?? 0) > 0 || changedPaths.some(path => /^bundles\/[^/]+\/context\//.test(path));
+    if (hasContext && !texts) throw new EditInputError("上下文文本登记表没有启动，不能检查上下文文件。");
+    const context = hasContext ? await checkContextFiles({ repo: repo.value, source: agent ? agentSource(gitSource(root, record.branch), agent) : gitSource(root, record.branch), changedPaths, texts: texts!, ...(before ? { current: before } : {}) }) : undefined;
     if (context) failures.push(...context.failures);
     if (failures.length > 0) return { ok: false, failures };
     const composition = checkComposition({ base: await this.options.base(agent), patches: resolved.value, host: this.options.compatibility });
     if (!composition.ok) return composition;
-    return { ok: true, value: { repo: repo.value, resolved: resolved.value, composition: composition.composition, ...(context ? { context } : {}) } };
+    return { ok: true, value: { repo: repo.value, resolved: resolved.value, composition: composition.composition, ...(context ? { context: { ...context, ...(before ? { before } : {}) } } : {}) } };
   }
 
   /**
