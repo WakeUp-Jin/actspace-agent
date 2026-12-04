@@ -53,6 +53,8 @@ export type ParentConfiguration = SubagentModelConfiguration & { readonly select
 
 export type SubagentManagerOptions = {
   readonly getText?: import("@actspace/shared").ContextTextGetter;
+  /** Resolve the parent Session's Harness; each activation keeps its own immutable text view. */
+  readonly textsForSession?: (sessionId: string) => Promise<import("@actspace/shared").ContextTextGetter>;
   readonly store: SessionStore;
   readonly manifestDigest: string;
   readonly plugins: readonly { readonly id: string; readonly version: string }[];
@@ -92,6 +94,7 @@ type Settled = { readonly status: SubagentActivationStatus; readonly error?: str
 type Delivery = "caller" | "registry" | "stopped" | "dropped";
 
 type Activation = {
+  readonly messages: ReturnType<typeof createSubagentMessages>;
   readonly rootId: string;
   readonly agentId: string;
   readonly activationId: string;
@@ -142,21 +145,25 @@ export class SubagentManager implements SubagentHostPort {
   readonly #lock = new ChildLock();
   #disposing = false;
 
-  private readonly messages: ReturnType<typeof createSubagentMessages>;
-  constructor(private readonly options: SubagentManagerOptions) { this.messages = createSubagentMessages(options.getText); }
+  constructor(private readonly options: SubagentManagerOptions) {}
+  async #messages(sessionId: string) {
+    const getText = this.options.textsForSession ? await this.options.textsForSession(sessionId) : this.options.getText;
+    return createSubagentMessages(getText);
+  }
 
   async spawn(input: SpawnSubagentInput): Promise<SubagentToolOutcome> {
     const caller = await this.#caller(input);
     if (!caller.ok) return caller.outcome;
-    if (!caller.isRoot) return fail("SUBAGENT_BLOCKED", this.messages.blockedTool("agent"));
+    const messages = await this.#messages(caller.rootId);
+    if (!caller.isRoot) return fail("SUBAGENT_BLOCKED", messages.blockedTool("agent"));
     if (!caller.scope) return fail("PARENT_AGENT_UNAVAILABLE", `Parent Agent for Session ${input.sessionId} is unavailable.`);
-    const model = this.#chooseModel(caller.rootId, input.model, input.reasoningEffort, true);
+    const model = this.#chooseModel(caller.rootId, input.model, input.reasoningEffort, true, messages);
     if (!model.ok) return model.outcome;
-    if (this.#running(caller.rootId) >= this.#limit) return fail("SUBAGENT_LIMIT", this.messages.SUBAGENT_LIMIT_REACHED);
+    if (this.#running(caller.rootId) >= this.#limit) return fail("SUBAGENT_LIMIT", messages.SUBAGENT_LIMIT_REACHED);
     const agentId = randomUUID();
     const transcriptPath = this.options.transcriptPath(agentId);
     const toolNames = subagentToolNames(input.preset, input.parentToolNames, input.registeredToolNames, input.runtimeReadOnlyToolNames);
-    const activation = this.#reserve({ rootId: caller.rootId, agentId, description: input.description, kind: "local", preset: input.preset, transcriptPath, toolNames, model: model.config, callId: input.callId });
+    const activation = this.#reserve({ messages, rootId: caller.rootId, agentId, description: input.description, kind: "local", preset: input.preset, transcriptPath, toolNames, model: model.config, callId: input.callId });
     const root = caller.root;
     try {
       const workspaceRoot = resolveSessionWorkspaceRoot(root.header, root.journal);
@@ -170,12 +177,12 @@ export class SubagentManager implements SubagentHostPort {
       await activation.child?.close().catch(report(this.options.onError));
       return fail("SUBAGENT_FAILED", errorText(error));
     }
-    this.#begin(activation, caller.scope, `${input.prompt}\n\n${this.messages.taskGuidance(transcriptPath, input.preset)}`);
+    this.#begin(activation, caller.scope, `${input.prompt}\n\n${messages.taskGuidance(transcriptPath, input.preset)}`);
     // The transcript must exist with the task message before the path is handed out (agent-subagent-runtime.md「留痕与通知」).
     await Promise.race([activation.ready.promise, activation.result.promise]);
     await this.#refresh(agentId);
     const detail = details({ agentId, description: input.description, kind: "local", preset: input.preset, transcriptPath, background: input.background });
-    if (input.background) return ok(this.messages.backgroundStarted({ agentId, description: input.description, transcriptPath }), detail);
+    if (input.background) return ok(messages.backgroundStarted({ agentId, description: input.description, transcriptPath }), detail);
     return this.#awaitSync(activation, input.signal, detail);
   }
 
@@ -186,12 +193,13 @@ export class SubagentManager implements SubagentHostPort {
   async spawnFork(input: SpawnForkInput): Promise<SubagentToolOutcome> {
     const caller = await this.#caller(input);
     if (!caller.ok) return caller.outcome;
-    if (!caller.isRoot) return fail("SUBAGENT_BLOCKED", this.messages.blockedTool("agent_fork"));
+    const messages = await this.#messages(caller.rootId);
+    if (!caller.isRoot) return fail("SUBAGENT_BLOCKED", messages.blockedTool("agent_fork"));
     if (!caller.scope) return fail("PARENT_AGENT_UNAVAILABLE", `Parent Agent for Session ${input.sessionId} is unavailable.`);
     // Without a model the fork keeps the parent's model, thinking and effort; the default subagent model would lose the cache.
-    const model = this.#chooseModel(caller.rootId, input.model, input.reasoningEffort, false);
+    const model = this.#chooseModel(caller.rootId, input.model, input.reasoningEffort, false, messages);
     if (!model.ok) return model.outcome;
-    if (this.#running(caller.rootId) >= this.#limit) return fail("SUBAGENT_LIMIT", this.messages.SUBAGENT_LIMIT_REACHED);
+    if (this.#running(caller.rootId) >= this.#limit) return fail("SUBAGENT_LIMIT", messages.SUBAGENT_LIMIT_REACHED);
     const root = caller.root;
     // The copy is read from storage: everything up to this call must be durable first.
     await root.flush();
@@ -202,7 +210,7 @@ export class SubagentManager implements SubagentHostPort {
     const transcriptPath = this.options.transcriptPath(agentId);
     const toolNames = Object.freeze([...new Set(input.parentToolNames)].sort());
     const { selectedSkillIds } = this.options.parentConfiguration(caller.rootId);
-    const activation = this.#reserve({ rootId: caller.rootId, agentId, description: input.description, kind: "fork", transcriptPath, toolNames, model: model.config, ...(selectedSkillIds?.length ? { selectedSkillIds: [...selectedSkillIds] } : {}), callId: input.callId });
+    const activation = this.#reserve({ messages, rootId: caller.rootId, agentId, description: input.description, kind: "fork", transcriptPath, toolNames, model: model.config, ...(selectedSkillIds?.length ? { selectedSkillIds: [...selectedSkillIds] } : {}), callId: input.callId });
     try {
       const createdWith = { ...root.header.createdWith, presetId: FORKED_SUBAGENT_PRESET_ID, manifestDigest: this.options.manifestDigest, plugins: this.options.plugins, codecSetDigest: this.options.store.options.registry.digest };
       const child = await this.options.store.fork({ parentSessionId: caller.rootId, boundarySeq: boundary.boundarySeq, newSessionId: agentId, createdAt: this.#now(), createdWith, origin: "delegation", parentCallId: input.callId }, { onEvent: event => this.#observe(activation, event) });
@@ -221,11 +229,11 @@ export class SubagentManager implements SubagentHostPort {
       await activation.child?.close().catch(report(this.options.onError));
       return fail("SUBAGENT_FAILED", errorText(error));
     }
-    this.#begin(activation, caller.scope, `${input.prompt}\n\n${this.messages.taskGuidance(transcriptPath, "fork")}`);
+    this.#begin(activation, caller.scope, `${input.prompt}\n\n${messages.taskGuidance(transcriptPath, "fork")}`);
     await Promise.race([activation.ready.promise, activation.result.promise]);
     await this.#refresh(agentId);
     const detail = details({ agentId, description: input.description, kind: "fork", transcriptPath, background: input.background, inheritedThroughSeq: boundary.boundarySeq });
-    if (input.background) return ok(this.messages.backgroundStarted({ agentId, description: input.description, transcriptPath, forked: true }), detail);
+    if (input.background) return ok(messages.backgroundStarted({ agentId, description: input.description, transcriptPath, forked: true }), detail);
     return this.#awaitSync(activation, input.signal, detail);
   }
 
@@ -236,14 +244,15 @@ export class SubagentManager implements SubagentHostPort {
   async spawnExternal(backend: ExternalSubagentBackend, input: SpawnExternalInput): Promise<SubagentToolOutcome> {
     const caller = await this.#caller(input);
     if (!caller.ok) return caller.outcome;
-    if (!caller.isRoot) return fail("SUBAGENT_BLOCKED", this.messages.blockedTool(backend.toolName));
-    if (this.#running(caller.rootId) >= this.#limit) return fail("SUBAGENT_LIMIT", this.messages.SUBAGENT_LIMIT_REACHED);
+    const messages = await this.#messages(caller.rootId);
+    if (!caller.isRoot) return fail("SUBAGENT_BLOCKED", messages.blockedTool(backend.toolName));
+    if (this.#running(caller.rootId) >= this.#limit) return fail("SUBAGENT_LIMIT", messages.SUBAGENT_LIMIT_REACHED);
     const root = caller.root;
     const cwd = resolveSessionWorkspaceRoot(root.header, root.journal);
     if (!cwd) return fail("WORKSPACE_UNAVAILABLE", `Session ${caller.rootId} has no workspace.`);
     const agentId = randomUUID();
     const { kind, label } = backend;
-    const activation = this.#reserve({ rootId: caller.rootId, agentId, description: input.description, kind, transcriptPath: "", toolNames: [], model: input.model ? { model: input.model } : {}, callId: input.callId });
+    const activation = this.#reserve({ messages, rootId: caller.rootId, agentId, description: input.description, kind, transcriptPath: "", toolNames: [], model: input.model ? { model: input.model } : {}, callId: input.callId });
     let run: ExternalRun;
     try {
       run = await backend.start({ prompt: input.prompt, cwd, ...(input.model ? { model: input.model } : {}), signal: activation.controller.signal });
@@ -267,7 +276,7 @@ export class SubagentManager implements SubagentHostPort {
     const logReady = await waitForFile(transcriptPath, activation.result.promise, this.options.externalLogWaitMs ?? EXTERNAL_LOG_WAIT_MS);
     const detail = details({ agentId, description: input.description, kind, transcriptPath, background: input.background, trace: logReady });
     const text = { external: label, logMissing: !logReady };
-    if (input.background) return ok(this.messages.backgroundStarted({ agentId, description: input.description, transcriptPath, ...text }), detail);
+    if (input.background) return ok(messages.backgroundStarted({ agentId, description: input.description, transcriptPath, ...text }), detail);
     return this.#awaitSync(activation, input.signal, detail, text);
   }
 
@@ -278,29 +287,30 @@ export class SubagentManager implements SubagentHostPort {
   async sendMessage(input: SubagentCaller & { readonly agentId: string; readonly message: string }): Promise<SubagentToolOutcome> {
     const caller = await this.#caller(input);
     if (!caller.ok) return caller.outcome;
+    const messages = await this.#messages(caller.rootId);
     const target = input.agentId;
-    if (target === input.sessionId) return fail("INVALID_TARGET", this.messages.CANNOT_MESSAGE_SELF);
+    if (target === input.sessionId) return fail("INVALID_TARGET", messages.CANNOT_MESSAGE_SELF);
     const root = caller.root, rootId = caller.rootId;
     const tree = subagentTree(root);
     if (!caller.isRoot) {
-      if (target !== rootId) return tree.agents[target] ? fail("INVALID_TARGET", this.messages.SIBLING_MESSAGE_BLOCKED) : fail("UNKNOWN_AGENT", this.messages.unknownAgent(target));
+      if (target !== rootId) return tree.agents[target] ? fail("INVALID_TARGET", messages.SIBLING_MESSAGE_BLOCKED) : fail("UNKNOWN_AGENT", messages.unknownAgent(target));
       const sender = tree.agents[input.sessionId];
       const running = this.options.isSessionRunning(rootId);
-      await new MainAgentInbox(root).enqueue(this.messages.agentMessage(input.sessionId, "child", input.message), { taskId: input.sessionId, kind: "agent_message", title: sender?.description ?? input.sessionId, status: "message" }, { source: "agent_message", senderId: input.sessionId });
+      await new MainAgentInbox(root).enqueue(messages.agentMessage(input.sessionId, "child", input.message), { taskId: input.sessionId, kind: "agent_message", title: sender?.description ?? input.sessionId, status: "message" }, { source: "agent_message", senderId: input.sessionId });
       await root.flush();
       this.options.wake(rootId);
-      return ok(this.messages.messageDelivered(rootId, running));
+      return ok(messages.messageDelivered(rootId, running));
     }
     const view = tree.agents[target];
-    if (!view || view.legacy) return fail("UNKNOWN_AGENT", this.messages.unknownAgent(target));
-    if (view.kind === "codex" || view.kind === "claude-code") return fail("SUBAGENT_CLOSED", this.messages.externalCannotReceive(target));
-    const content = this.messages.agentMessage(input.sessionId, "parent", input.message);
+    if (!view || view.legacy) return fail("UNKNOWN_AGENT", messages.unknownAgent(target));
+    if (view.kind === "codex" || view.kind === "claude-code") return fail("SUBAGENT_CLOSED", messages.externalCannotReceive(target));
+    const content = messages.agentMessage(input.sessionId, "parent", input.message);
     // Under the child lock: a message either lands before the subagent decides it is done (and is read), or is refused.
     return this.#lock.run(target, async () => {
       const active = this.#active.get(target);
-      if (!active || active.rootId !== rootId || active.settling || !active.child) return fail("SUBAGENT_CLOSED", this.messages.agentFinished(target));
+      if (!active || active.rootId !== rootId || active.settling || !active.child) return fail("SUBAGENT_CLOSED", messages.agentFinished(target));
       await new MainAgentInbox(active.child).enqueue(content, undefined, { source: "agent_message", senderId: input.sessionId });
-      return ok(this.messages.messageDelivered(target, true));
+      return ok(messages.messageDelivered(target, true));
     });
   }
 
@@ -349,7 +359,8 @@ export class SubagentManager implements SubagentHostPort {
     for (const agent of listedSubagents(subagentTree(root))) {
       const open = runningActivation(agent);
       if (!open || this.#active.get(agent.agentId)?.activationId === open.activationId) continue;
-      const summary = this.messages.settleSummary({ agentId: agent.agentId, description: agent.description, status: "lost" });
+      const messages = await this.#messages(root.header.sessionId);
+      const summary = messages.settleSummary({ agentId: agent.agentId, description: agent.description, status: "lost" });
       await root.append(coreEvent("subagent/activation", { op: "settle", agentId: agent.agentId, activationId: open.activationId, status: "lost", summary, delivery: "lost", endedAt: this.#now() }));
     }
   }
@@ -383,7 +394,7 @@ export class SubagentManager implements SubagentHostPort {
 
   // ---- activation lifecycle ----
 
-  #reserve(input: Pick<Activation, "rootId" | "agentId" | "callId" | "description" | "kind" | "preset" | "transcriptPath" | "toolNames" | "model" | "selectedSkillIds">): Activation {
+  #reserve(input: Pick<Activation, "messages" | "rootId" | "agentId" | "callId" | "description" | "kind" | "preset" | "transcriptPath" | "toolNames" | "model" | "selectedSkillIds">): Activation {
     const activation: Activation = { ...input, activationId: randomUUID(), controller: new AbortController(), delivery: "caller", registered: false, settling: false, settled: false, admitted: false, startSeq: -1, ready: deferred(), terminal: deferred(), result: deferred() };
     this.#active.set(input.agentId, activation);
     return activation;
@@ -507,9 +518,10 @@ export class SubagentManager implements SubagentHostPort {
     if (loop) { try { loop.quiesce(); await loop.waitForIdle(); } catch (error) { onError(error); } }
     let omitted = false;
     try { omitted = child ? closingOmitted(child, activation.startSeq, rootId) : false; } catch (error) { onError(error); }
-    const bounded = this.messages.truncateUtf8(finalText);
+    const { messages } = activation;
+    const bounded = messages.truncateUtf8(finalText);
     if (activation.admitted) await activation.lease!.finish(outcome.status === "completed" ? "completed" : outcome.status === "interrupted" ? "cancelled" : "failed", { status: outcome.status, text: bounded.text }).catch(onError);
-    const summary = this.messages.settleSummary({ agentId, description: activation.description, status: outcome.status, ...(outcome.error === undefined ? {} : { error: outcome.error }) });
+    const summary = messages.settleSummary({ agentId, description: activation.description, status: outcome.status, ...(outcome.error === undefined ? {} : { error: outcome.error }) });
     // An exit leaves the activation open in the Journal; the next start records it as lost.
     if (!this.#disposing && activation.controller.signal.reason !== "host-shutdown") {
       try {
@@ -522,7 +534,7 @@ export class SubagentManager implements SubagentHostPort {
     if (!isExternal(activation.kind)) await this.#refresh(agentId);
     activation.terminal.resolve({
       status: TERMINAL_STATUS[outcome.status], summary,
-      ...(omitted ? { body: "", note: this.messages.CLOSING_OMITTED_NOTE } : { body: this.messages.closingBody(bounded.text, bounded.truncated) }),
+      ...(omitted ? { body: "", note: messages.CLOSING_OMITTED_NOTE } : { body: messages.closingBody(bounded.text, bounded.truncated) }),
     });
     await child?.close().catch(onError);
     await activation.scope?.dispose().catch(onError);
@@ -533,7 +545,7 @@ export class SubagentManager implements SubagentHostPort {
   }
 
   async #awaitSync(activation: Activation, signal: AbortSignal, detail: SubagentDetail, external: { readonly external?: string; readonly logMissing?: boolean } = {}): Promise<SubagentToolOutcome> {
-    const { agentId, description, transcriptPath } = activation;
+    const { agentId, description, transcriptPath, messages } = activation;
     const winner = await new Promise<Settled | "moved">(resolve => {
       const done = (value: Settled | "moved") => { clearTimeout(timer); signal.removeEventListener("abort", abort); resolve(value); };
       void activation.result.promise.then(done);
@@ -551,9 +563,9 @@ export class SubagentManager implements SubagentHostPort {
     });
     if (winner === "moved") {
       await activation.registration;
-      return ok(this.messages.movedToBackground({ agentId, description, transcriptPath, ...external }), withStatus(detail, "running"));
+      return ok(messages.movedToBackground({ agentId, description, transcriptPath, ...external }), withStatus(detail, "running"));
     }
-    return ok(this.messages.syncResult({ agentId, description, transcriptPath, ...(external.logMissing ? { logMissing: true } : {}), status: winner.status, ...(winner.error === undefined ? {} : { error: winner.error }), result: winner.text, truncated: winner.truncated, ...(winner.byUser ? { byUser: true } : {}) }), withStatus(detail, winner.status));
+    return ok(messages.syncResult({ agentId, description, transcriptPath, ...(external.logMissing ? { logMissing: true } : {}), status: winner.status, ...(winner.error === undefined ? {} : { error: winner.error }), result: winner.text, truncated: winner.truncated, ...(winner.byUser ? { byUser: true } : {}) }), withStatus(detail, winner.status));
   }
 
   #observe(activation: Activation, event: SessionEventEnvelopeV1): void {
@@ -578,22 +590,22 @@ export class SubagentManager implements SubagentHostPort {
   }
 
   /** `useSetting`: `agent` falls back to the default subagent model setting; `agent_fork` goes straight to the parent's settings. */
-  #chooseModel(rootId: string, requested: string | undefined, effort: string | undefined, useSetting: boolean): { readonly ok: true; readonly config: SubagentModelConfiguration } | { readonly ok: false; readonly outcome: SubagentToolOutcome } {
+  #chooseModel(rootId: string, requested: string | undefined, effort: string | undefined, useSetting: boolean, messages: ReturnType<typeof createSubagentMessages>): { readonly ok: true; readonly config: SubagentModelConfiguration } | { readonly ok: false; readonly outcome: SubagentToolOutcome } {
     const port = this.options.models();
     const usable = port.listUsableModels();
     const choose = (key: string) => {
       const model = usable.find(item => item.key === key)!;
-      if (effort !== undefined && !(model.reasoningEfforts as readonly string[]).includes(effort)) return { ok: false as const, outcome: fail("UNKNOWN_EFFORT", this.messages.unknownEffort(effort, key)) };
+      if (effort !== undefined && !(model.reasoningEfforts as readonly string[]).includes(effort)) return { ok: false as const, outcome: fail("UNKNOWN_EFFORT", messages.unknownEffort(effort, key)) };
       const reasoningEffort = effort ?? model.defaultEffort;
       return { ok: true as const, config: { model: key, thinkingEnabled: effort !== undefined || model.thinkingDefault, ...(reasoningEffort ? { reasoningEffort } : {}) } };
     };
-    if (requested !== undefined) return usable.some(item => item.key === requested) ? choose(requested) : { ok: false, outcome: fail("UNKNOWN_MODEL", this.messages.unknownModel(requested)) };
+    if (requested !== undefined) return usable.some(item => item.key === requested) ? choose(requested) : { ok: false, outcome: fail("UNKNOWN_MODEL", messages.unknownModel(requested)) };
     const setting = useSetting ? port.subagentDefaultModel() : undefined;
     if (setting && usable.some(item => item.key === setting)) return choose(setting);
     const { selectedSkillIds: _skills, ...parent } = this.options.parentConfiguration(rootId);
     if (effort === undefined) return { ok: true, config: parent };
     const current = parent.model ? usable.find(item => item.key === parent.model) : undefined;
-    if (current && !(current.reasoningEfforts as readonly string[]).includes(effort)) return { ok: false, outcome: fail("UNKNOWN_EFFORT", this.messages.unknownEffort(effort, current.key)) };
+    if (current && !(current.reasoningEfforts as readonly string[]).includes(effort)) return { ok: false, outcome: fail("UNKNOWN_EFFORT", messages.unknownEffort(effort, current.key)) };
     return { ok: true, config: { ...parent, thinkingEnabled: true, reasoningEffort: effort } };
   }
 

@@ -41,6 +41,8 @@ export type CreatePluginEditsOptions = {
   readonly triggerOf?: PluginEditsOptions["triggerOf"];
   /** Resolves the Host registry at the point an edit needs a preview. */
   readonly contextTexts?: PluginEditsOptions["contextTexts"];
+  /** Resolves only the inspected Harness's live text view; undefined means it is not loaded. */
+  readonly inspectContextTexts?: PluginEditsOptions["inspectContextTexts"];
   /** Per-Agent evolution: where a Session's edits go, and the roster side of growing a new Agent. */
   readonly agents?: PluginEditsOptions["agents"];
   /** The `harness.evaluation` service of the running Host, when it is mounted; without it a passive edit is "未评估". */
@@ -116,6 +118,7 @@ export function createPluginEdits(runtime: AgentRuntimeService, options: CreateP
     ...(options.triggerOf ? { triggerOf: options.triggerOf } : {}),
     ...(options.onError ? { onError: options.onError } : {}),
     ...(options.contextTexts ? { contextTexts: options.contextTexts } : {}),
+    ...(options.inspectContextTexts ? { inspectContextTexts: options.inspectContextTexts } : {}),
     ...(options.agents ? { agents: options.agents } : {}),
     ...(options.evaluationService ? { evaluation: { service: options.evaluationService, versions: input => writeEvaluationVersions(runtime, input) } satisfies PluginEditsEvaluation } : {}),
   });

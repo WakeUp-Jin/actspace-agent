@@ -10,6 +10,26 @@ const registration = (id: string, text: string): ContextTextRegistration => ({ i
 const bundle = (text: string): ContextTextBundle => ({ name: "test", order: 0, files: [{ entryId: "system/test", path: "context/system/test.md", mode: "append", text }] });
 
 describe("context text hub", () => {
+  it("takes a read-only Harness view with the same defaults, provenance, warnings and resident usage as its live table", () => {
+    const port = createContextTextsHostPort();
+    const host = port.host(), main = port.harness("main"), worker = port.harness("agt_worker");
+    host.register(registration("message/notice", "host notice"));
+    main.register(registration("system/test", "main default"));
+    worker.register(registration("system/test", "worker default"));
+    worker.registerBundles([bundle("worker rule")], { residentLimit: 100, warnings: [{ code: "invalid-file", message: "fixture warning" }] });
+    const view = port.view("agt_worker");
+    expect(view.entry("system/test")).toEqual(worker.entry("system/test"));
+    expect(view.get("message/notice")).toBe("host notice");
+    expect(view.snapshot().resident).toEqual(worker.snapshot().resident);
+    expect(view.snapshot().warnings).toEqual(worker.snapshot().warnings);
+    expect(port.view("main").entry("system/test")?.finalText).toBe("main default");
+    worker.dispose();
+    expect(port.view("agt_worker").entry("system/test")).toBeUndefined();
+    // An inspect result stays a snapshot; it owns no registrations or subscriptions.
+    expect(view.entry("system/test")?.finalText).toBe("worker default\n\nworker rule");
+    main.dispose(); host.dispose();
+  });
+
   it("keeps each Harness's context files apart and lets the Host read main's", () => {
     const hub = new ContextTextHub();
     const host = hub.host(), main = hub.harness(BASE_HARNESS_ID), worker = hub.harness("agt_worker");

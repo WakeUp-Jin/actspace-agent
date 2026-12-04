@@ -95,6 +95,8 @@ export type PluginEditsOptions = {
   deliverNotices?: () => Promise<void>;
   /** The Host's context text table, which an Agent's text files are checked against too (an Agent's Harness registers the same built-in entries). */
   contextTexts?: () => import("@actspace/shared").ContextTextsService;
+  /** The inspected Harness's read-only table (undefined: not loaded). Never substitutes the Host/main table for an Agent. */
+  inspectContextTexts?: (agentId?: string) => import("@actspace/shared").ContextTextsView | undefined;
   /** Per-Agent evolution: where a Session's edits go and the roster side of growing a new Agent. */
   agents?: PluginEditsAgents;
   /** Worktrees are registered here for their editing session (writes and deletes pass without asking). */
@@ -214,6 +216,10 @@ export class PluginEdits {
     return (await listEdits(this.options.dataRoot)).filter(record => editBelongsTo(record, agent) || (agent === undefined && sessionId !== undefined && record.growth === true && record.sessionId === sessionId));
   }
 
+  #inspectionTexts(agent: string | undefined): import("@actspace/shared").ContextTextsView | undefined {
+    return this.options.inspectContextTexts ? this.options.inspectContextTexts(agent) : agent === undefined ? this.options.contextTexts?.() : undefined;
+  }
+
   async #inspect(input: InspectInput, agent: string | undefined, sessionId?: string): Promise<InspectResult> {
     if (input.plugin !== undefined && input.query !== "plugins") throw new EditInputError("plugin 只能和 query: \"plugins\" 一起用。");
     if (input.entry !== undefined && input.query !== "context") throw new EditInputError(`entry 只能和 query: "context" 一起用，现在 query 是 ${input.query ?? "没填"}。`);
@@ -221,15 +227,19 @@ export class PluginEdits {
     const paths = harnessPaths(dataRoot);
     const appVersion = this.options.inspection?.appVersion ?? "unknown";
     const docs = this.options.inspection?.docsRoot ?? null;
+    const contextUnavailable = agent === undefined
+      ? "上下文文本登记表没有启动；请启动 Host 后查询。"
+      : "这个 Agent 的 Harness 尚未加载，暂时无法查询它的上下文文本；请先在它的会话中运行一轮后重试。";
     switch (input.query) {
       case undefined: {
         const edits = await this.#visibleEdits(agent, sessionId);
         const repo = await this.#readApproved(agent);
+        const texts = this.#inspectionTexts(agent);
         return {
           query: "overview", appVersion,
           bundles: { enabled: repo.value?.bundles.size ?? 0, disabled: repo.value?.disabledBundles.length ?? 0 },
           edits: edits.map((record) => ({ name: record.displayName ?? record.name, purpose: record.purpose, status: editStatusText(record.status) })),
-          ...(this.options.contextTexts ? { context: { modified: this.options.contextTexts().list().filter(entry => entry.owner.kind === "bundle" || entry.appendedBy.length || entry.replacedBy).length, resident: this.options.contextTexts().snapshot().resident } } : {}),
+          ...(texts ? { context: { modified: texts.list().filter(entry => entry.owner.kind === "bundle" || entry.appendedBy.length || entry.replacedBy).length, resident: texts.snapshot().resident } } : { contextUnavailable }),
           docs, next: "查询项：entries（运行中的完整条目表）、plugins（插件树，可带 plugin 看单个插件）、runtime（路径、提交、这次启动）、edits（进行中的修改）、history（最近的提交）、context（文本登记表：每个文本条目的默认文本、追加和覆盖，加常驻用量；可带 entry）。",
         };
       }
@@ -245,8 +255,8 @@ export class PluginEdits {
         }, input.plugin);
       }
       case "context": {
-        const texts = this.options.contextTexts?.();
-        if (!texts) throw new EditInputError("上下文文本登记表没有启动；请启动 Host 后查询。");
+        const texts = this.#inspectionTexts(agent);
+        if (!texts) throw new EditInputError(contextUnavailable);
         const snapshot = texts.snapshot();
         const detail = input.entry ? texts.entry(input.entry) : undefined;
         const entries = detail ? [detail] : texts.list(input.entry);

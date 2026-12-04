@@ -34,6 +34,7 @@ export const SPACE_HOST_VIEW = serviceView<{
 );
 export const SPACE_SUBSCRIPTION_VIEW =
   serviceView<Pick<SubscriptionService, "setSpaceArchived" | "forgetSpace" | "observe" | "listProposals">>(SUBSCRIPTION_SERVICE_ID);
+const SPACE_TEXTS_RUNTIME_VIEW = serviceView<{ contextTextsForSession(sessionId: string): Promise<import("@actspace/shared").ContextTextGetter> }>(ACTSPACE_SERVICE_IDS.agentRuntime);
 export const inject = Object.freeze([
   "space.roster",
   "space.board",
@@ -103,6 +104,7 @@ export async function apply(ctx: CordisContext): Promise<void> {
     board,
     runtime,
     getText: (id, variables) => texts.get(id, variables),
+    textsForSession: sessionId => requireService(ctx, SPACE_TEXTS_RUNTIME_VIEW, "Space delivery").contextTextsForSession(sessionId),
     subscriptions: () => getService(ctx, SPACE_SUBSCRIPTION_VIEW),
     worktrees: () => host.worktrees,
     // The cordis logger only has `error`; a fallback is not a failure, so the line says so.

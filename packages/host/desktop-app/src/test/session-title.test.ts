@@ -4,8 +4,12 @@ import { CordisContextClass, type CordisContext } from "@actspace/cordis-adapter
 import { DesktopAppService } from "../service.js";
 import * as textUtility from "../complete-text.js";
 import { apply as mountTitles } from "../session-title.js";
+import { TEXTS } from "../texts.js";
 
 function fixture(initialTitle: string | null = null) {
+  const agentTexts = new ContextTextRegistry();
+  for (const entry of TEXTS) agentTexts.register(entry);
+  const inspectCapability = vi.fn(async (_key: unknown, inspect: (texts: ContextTextRegistry) => unknown, _sessionId?: string) => inspect(agentTexts));
   let title = initialTitle;
   const events: { type: string; data: { title?: string } }[] = [];
   const append = vi.fn(async (event: typeof events[number]) => { events.push(event); if (event.type === "session/title-set") title = event.data.title ?? null; });
@@ -15,7 +19,7 @@ function fixture(initialTitle: string | null = null) {
   const services = new Map<string, unknown>([
     ["llm.auxiliary-requests", { start: async () => ({ finish: async () => {} }) }],
     ["session.runtime", { resume: async () => session, snapshot }],
-    ["agent.runtime", { runs: { service: { submit: run, admit: async () => undefined }, configuration: () => ({ model: "main-model" }) } }], ["compaction.runtime", {}], ["llm.service", {}],
+    ["agent.runtime", { runs: { inspectCapability, service: { submit: run, admit: async () => undefined }, configuration: () => ({ model: "main-model" }) } }], ["compaction.runtime", {}], ["llm.service", {}],
   ]);
   const ctx = new CordisContextClass();
     ctx.provide("context.texts", new ContextTextRegistry());
@@ -29,12 +33,33 @@ function fixture(initialTitle: string | null = null) {
   vi.spyOn(textUtility, "completeText").mockImplementation((_llm, input) => complete(input));
   let sequence = 0;
   const submit = (input: { sessionId: string; content: import("@actspace/shared/runtime-v2").RuntimeJsonValue }) => app.submitTask(input.sessionId, `submission-${sequence++}`, input.content);
-  return { submit, app, run, complete, resolve, reject, snapshot, session, events };
+  return { submit, app, run, complete, resolve, reject, snapshot, session, events, agentTexts, inspectCapability };
 }
 afterEach(() => vi.restoreAllMocks());
 const input = { sessionId: "session", content: "请帮我分析项目架构", model: "main-model" };
 
 describe("first message session title", () => {
+  it("reads the title policy through this Session's Harness, including the first request of an unloaded Agent", async () => {
+    const f = fixture();
+    f.agentTexts.registerBundles([{ name: "private", order: 0, files: [{ entryId: "prompt/session-title", path: "context/prompt/session-title.md", mode: "replace", text: "V3_TITLE_OVERRIDE" }] }]);
+    await f.submit(input);
+    await vi.waitFor(() => expect(f.complete).toHaveBeenCalledOnce());
+    expect(f.complete.mock.calls[0][0].messages[0]).toEqual({ role: "system", content: "V3_TITLE_OVERRIDE" });
+    expect(f.inspectCapability).toHaveBeenCalledWith(expect.objectContaining({ id: "context.texts" }), expect.any(Function), "session", { requireSession: true });
+    f.resolve({ text: "V3_TITLE_OVERRIDE" });
+    await vi.waitFor(() => expect(f.snapshot().metadata.title).toBe("V3_TITLE_OVERRIDE"));
+    await f.app.dispose();
+  });
+
+  it("uses the existing first-message fallback if the Agent Harness cannot load, without a base-policy request", async () => {
+    const f = fixture();
+    f.inspectCapability.mockRejectedValue(new Error("Agent Harness unavailable"));
+    await f.submit(input);
+    await vi.waitFor(() => expect(f.snapshot().metadata.title).toBe(input.content));
+    expect(f.complete).not.toHaveBeenCalled();
+    await f.app.dispose();
+  });
+
   it("generates once in the background and persists without awaiting the main reply", async () => {
     const f = fixture();
     await f.submit(input);

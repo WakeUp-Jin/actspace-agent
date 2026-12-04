@@ -55,6 +55,7 @@ export interface SpaceOptions {
     | Pick<SubscriptionService, "setSpaceArchived" | "forgetSpace" | "observe" | "listProposals">
     | undefined;
   readonly getText?: ContextTextGetter;
+  readonly textsForSession?: (sessionId: string) => Promise<ContextTextGetter>;
   readonly onError?: (error: unknown) => void;
   /** Optional Host capability (desktop): a git worktree per second-and-later Worker. Absent: Workers share the Space directory. */
   readonly worktrees?: () => HostWorktreePort | undefined;
@@ -115,7 +116,7 @@ export class SpaceManager implements SpaceService {
   async #load(): Promise<void> {
     for (const a of await this.options.roster.list({ scope: "all" })) this.#agents.set(a.id, a);
     for (const record of await loadSpaces(this.options.dataRoot)) {
-      const log = new SpaceMessages(this.options.dataRoot, record.id, this.options.getText);
+      const log = new SpaceMessages(this.options.dataRoot, record.id, this.options.getText, this.options.textsForSession);
       await log.open();
       const state = { record, log, version: 0, viewed: await loadViewed(this.options.dataRoot, record.id) };
       this.#states.set(record.id, state);
@@ -212,7 +213,7 @@ export class SpaceManager implements SpaceService {
       await mkdir(homePath(this.options.dataRoot, "spaces", id, "library", "artifacts"), { recursive: true });
       await mkdir(homePath(this.options.dataRoot, "spaces", id, "library", "added"), { recursive: true });
       await writeSpace(this.options.dataRoot, record);
-      log = new SpaceMessages(this.options.dataRoot, id, this.options.getText);
+      log = new SpaceMessages(this.options.dataRoot, id, this.options.getText, this.options.textsForSession);
       await log.open();
       const state: State = { record, log, version: 0, viewed: new Map() };
       this.#states.set(id, state);

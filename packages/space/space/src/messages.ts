@@ -46,6 +46,7 @@ export class SpaceMessages {
     dataRoot: string,
     spaceId: string,
     private readonly getText?: ContextTextGetter,
+    private readonly textsForSession?: (sessionId: string) => Promise<ContextTextGetter>,
   ) {
     this.#log = new AppendOnlyJsonl({
       root: homePath(dataRoot, "spaces", spaceId),
@@ -185,8 +186,10 @@ export class SpaceMessages {
         const previous = receiptInSession(session, id);
         if (previous) at = previous;
         else {
+          const getText = this.textsForSession ? await this.textsForSession(recipient.sessionId) : this.getText;
+          const content = request.kind === "result" ? resultText(request.notice, getText) : text;
           await new MainAgentInbox(session).enqueue(
-            request.kind === "external" ? text : agentMessage(name, role, text, this.getText),
+            request.kind === "external" ? text : agentMessage(name, role, content, getText),
             { taskId: `space:${id}`, kind: "space", title: at, status: request.kind },
             { source: "agent_message", senderId },
           );

@@ -7,6 +7,8 @@ import { BackgroundTaskError, type BackgroundTaskDelivery, type BackgroundTaskKi
 
 export type BackgroundTaskRegistryOptions = {
   readonly getText?: import("@actspace/shared").ContextTextGetter;
+  /** Host callers resolve the destination Session's Harness; rejection must not fall back to another Agent. */
+  readonly textsForSession?: (sessionId: string) => Promise<import("@actspace/shared").ContextTextGetter>;
   readonly openSession: (sessionId: string) => Promise<SessionHandle>;
   /** Ask the scheduler to deliver pending notifications to an idle Session. */
   readonly wake: (sessionId: string) => void;
@@ -38,6 +40,7 @@ export class BackgroundTaskRegistry {
   readonly #now: () => number;
   #disposed = false;
   constructor(private readonly options: BackgroundTaskRegistryOptions) { this.#now = options.now ?? Date.now; }
+  #texts(sessionId: string) { return this.options.textsForSession ? this.options.textsForSession(sessionId) : this.options.getText; }
 
   async register(source: BackgroundTaskSource): Promise<BackgroundTaskRecord> {
     if (this.#entries.has(source.taskId)) throw new BackgroundTaskError("TASK_ID_CONFLICT", `Background task ${source.taskId} is already registered.`);
@@ -107,7 +110,8 @@ export class BackgroundTaskRegistry {
     if (entry.status !== "running") return record(entry);
     await this.stop(sessionId, taskId, "user");
     const { source } = entry;
-    await this.#enqueue(sessionId, renderTaskNotification(notified(source), { status: "stopped", summary: userStoppedSummary(source, this.options.getText), body: "" }, this.options.getText), { taskId, kind: source.kind, title: source.description, status: "stopped" });
+    const getText = await this.#texts(sessionId);
+    await this.#enqueue(sessionId, renderTaskNotification(notified(source), { status: "stopped", summary: userStoppedSummary(source, getText), body: "" }, getText), { taskId, kind: source.kind, title: source.description, status: "stopped" });
     return record(entry);
   }
 
@@ -116,7 +120,7 @@ export class BackgroundTaskRegistry {
     const entry = this.#entries.get(taskId);
     if (entry?.status !== "running" || this.#disposed) return;
     const { source } = entry;
-    await this.#enqueue(source.sessionId, renderOutputMatchNotification(source, summary, line, this.options.getText), { taskId: source.taskId, kind: source.kind, title: source.description, status: "output_match" });
+    await this.#enqueue(source.sessionId, renderOutputMatchNotification(source, summary, line, await this.#texts(source.sessionId)), { taskId: source.taskId, kind: source.kind, title: source.description, status: "output_match" });
     this.options.wake(source.sessionId);
   }
 
@@ -125,7 +129,7 @@ export class BackgroundTaskRegistry {
     const entry = this.#entries.get(taskId);
     if (entry?.status !== "running" || this.#disposed) return;
     const { source } = entry;
-    await this.#enqueue(source.sessionId, renderTaskNotification(source, { status: "subscription_stopped", summary, body: "" }, this.options.getText), { taskId: source.taskId, kind: source.kind, title: source.description, status: "subscription_stopped" });
+    await this.#enqueue(source.sessionId, renderTaskNotification(source, { status: "subscription_stopped", summary, body: "" }, await this.#texts(source.sessionId)), { taskId: source.taskId, kind: source.kind, title: source.description, status: "subscription_stopped" });
     this.options.wake(source.sessionId);
   }
 
@@ -146,8 +150,9 @@ export class BackgroundTaskRegistry {
     });
     for (const [taskId, task] of open) {
       if (this.#entries.has(taskId)) continue;
+      const getText = await this.#texts(session.header.sessionId);
       await session.append(coreEvent("background/task", { op: "settle", taskId, status: "lost", endedAt: new Date(this.#now()).toISOString(), delivery: "lost" }));
-      await new MainAgentInbox(session).enqueue(renderLostNotification({ taskId, ...task }, this.options.getText), { taskId, kind: noticeKind(task.kind), title: task.description, status: "lost" });
+      await new MainAgentInbox(session).enqueue(renderLostNotification({ taskId, ...task }, getText), { taskId, kind: noticeKind(task.kind), title: task.description, status: "lost" });
     }
   }
 
@@ -184,7 +189,7 @@ export class BackgroundTaskRegistry {
     let delivery: BackgroundTaskDelivery;
     if (entry.delivery === "stopped") delivery = "stopped";
     else {
-      await this.#enqueue(source.sessionId, renderTaskNotification(notified(source), terminal, this.options.getText), { taskId: source.taskId, kind: source.kind, title: source.description, status: terminal.status });
+      await this.#enqueue(source.sessionId, renderTaskNotification(notified(source), terminal, await this.#texts(source.sessionId)), { taskId: source.taskId, kind: source.kind, title: source.description, status: terminal.status });
       entry.delivery = "enqueued";
       delivery = "notified";
     }
