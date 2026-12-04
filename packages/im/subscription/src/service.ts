@@ -7,7 +7,7 @@ import {
   type SourceTestInput, type SourceTestResult, type SpaceDeliverPort, type SpaceJsonValue, type SubscriptionChange,
   type SubscriptionInput, type SubscriptionPatch, type SubscriptionProposal, type SubscriptionProposalInput,
   type SubscriptionService, type SubscriptionStatus, type SubscriptionView, type Unsubscribe,
-  type ReplyExternalRequest, type ReplyExternalResult,
+  type ReplyExternalRequest, type ReplyExternalResult, type ReplyRetryRequest,
 } from "@actspace/shared";
 import { SpaceEvents, type EventEntry, type EventRow, type StoredReply } from "./events.js";
 import { SourceRuntime } from "./runtime.js";
@@ -383,6 +383,34 @@ export class Subscriptions implements SubscriptionService {
     });
   }
 
+  /**
+   * Retry a failed reply from the UI. Only a final-failed reply can be retried; it keeps its id so the source
+   * dedups, and starts a fresh 3-attempt cycle. A sent or still-sending reply is refused with the reason.
+   */
+  retryReply(request: ReplyRetryRequest): Promise<ReplyExternalResult> {
+    return this.#mutate(async () => {
+      const state = await this.#loadSpace(request.spaceId); this.#active(state);
+      const entry = state.events.entries.get(request.eventId);
+      if (!entry) throw new SpaceServiceError("NOT_FOUND", this.#t("replyEventNotFound"));
+      const subscription = this.#subscription(state, entry.record.subscriptionId);
+      const source = this.#source(subscription.source);
+      if (!subscription.enabled || !subscription.replyAllowed || !source.plugin.send) throw new SpaceServiceError("REPLY_NOT_ALLOWED", this.#t("replyNotAllowed"));
+      const reply = entry.reply;
+      if (!reply) throw new SpaceServiceError("CONFLICT", this.#t("replyRetryNone"));
+      if (reply.state === "sent") throw new SpaceServiceError("CONFLICT", this.#t("replyRetrySent"));
+      if (reply.state === "pending") throw new SpaceServiceError("CONFLICT", this.#t("replyPending"));
+      const { error: _error, retryAt: _retryAt, notified: _notified, ...kept } = reply;
+      const next: StoredReply = { ...kept, attempt: 0, state: "pending" };
+      await this.#appendReply(request.spaceId, state, entry, next);
+      this.#kick();
+      return this.#replyResult(next);
+    }).then(async result => {
+      await this.flushPending();
+      const entry = this.#spaces.get(request.spaceId)?.events.entries.get(request.eventId);
+      return entry?.reply?.id === result.replyId ? this.#replyResult(entry.reply) : result;
+    });
+  }
+
   /** Explicit drain is also used by integration tests and Host recovery. Timers call the same path. */
   async flushPending(): Promise<void> {
     await this.open();
@@ -529,7 +557,13 @@ export class Subscriptions implements SubscriptionService {
     for (const listener of this.#observers.get(spaceId) ?? []) { try { listener(structuredClone(change)); } catch { /* Observers cannot invalidate durable writes. */ } } // perf-allow: copy one event or notification only; independent of journal length
   }
   #view(record: SpaceSubscriptions["subscriptions"][number]): SubscriptionView {
-    return structuredClone({ ...record, status: this.#statuses.get(record.id) ?? { state: record.enabled ? "stopped" : "disabled" } }); // perf-allow: configuration CRUD or public snapshot; not a per-request journal clone
+    const endpoint = this.#endpoint(record);
+    return structuredClone({ ...record, status: this.#statuses.get(record.id) ?? { state: record.enabled ? "stopped" : "disabled" }, ...(endpoint ? { endpoint } : {}) }); // perf-allow: configuration CRUD or public snapshot; not a per-request journal clone
+  }
+  /** Local address a self-listening source (webhook) currently serves this subscription on; never contains the signing secret. */
+  #endpoint(record: SpaceSubscriptions["subscriptions"][number]): string | undefined {
+    if (!record.enabled) return undefined;
+    try { return this.#runtimes.get(record.source)?.registration.plugin.endpoint?.(record.id); } catch { return undefined; }
   }
   #t(name: SubscriptionTextName, variables?: Record<string, string>): string {
     return subscriptionText(name, variables, this.options.getText);

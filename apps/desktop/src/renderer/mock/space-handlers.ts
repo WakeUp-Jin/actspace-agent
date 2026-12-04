@@ -51,6 +51,15 @@ export function createSpaceMock(clock: MockClock): Pick<MockHandlers, "agents" |
     if (!view) throw new SpaceServiceError("NOT_FOUND", `没有这个订阅：${id}。`);
     return view;
   };
+  // webhook 订阅启用后才有本机地址：端口第一次分配后不变，路径是 48 位随机十六进制（和真实来源一致）。
+  const webhookPaths = new Map<string, string>();
+  const withEndpoint = (view: SubscriptionView): SubscriptionView => {
+    const { endpoint: _drop, ...rest } = view;
+    if (view.source !== "webhook" || !view.enabled) return rest;
+    const path = webhookPaths.get(view.id) ?? `/webhook/${randomHex(24)}`;
+    webhookPaths.set(view.id, path);
+    return { ...rest, endpoint: `http://127.0.0.1:4318${path}` };
+  };
   const replaceSubscription = (space: MockSpace, next: SubscriptionView): void => {
     space.subscriptions = space.subscriptions.map((item) => (item.id === next.id ? next : item));
   };
@@ -70,8 +79,9 @@ export function createSpaceMock(clock: MockClock): Pick<MockHandlers, "agents" |
       hasSecret: Boolean(input.secret) || generated !== undefined, createdAt: iso(), createdBy: input.createdBy ?? "user",
       status: enabled ? { state: "connected" } : { state: "disabled" },
     };
-    space.subscriptions = [...space.subscriptions, view];
-    return store.savedSubscription(view, generated);
+    const stored = withEndpoint(view);
+    space.subscriptions = [...space.subscriptions, stored];
+    return store.savedSubscription(stored, generated);
   };
   const updateSubscription = (space: MockSpace, id: string, patch: SubscriptionPatch) => {
     const view = viewOf(space, id);
@@ -90,14 +100,14 @@ export function createSpaceMock(clock: MockClock): Pick<MockHandlers, "agents" |
     }
     const enabled = patch.enabled ?? view.enabled;
     const status = enabled === view.enabled ? view.status : enabled ? { state: "connected" as const } : { state: "disabled" as const };
-    const next: SubscriptionView = {
+    const next: SubscriptionView = withEndpoint({
       ...view,
       ...(patch.name !== undefined ? { name: requireName(patch.name, "订阅") } : {}),
       ...(patch.account !== undefined ? { account: patch.account } : {}),
       ...(patch.filter !== undefined ? { filter: patch.filter } : {}),
       ...(patch.replyAllowed !== undefined ? { replyAllowed: patch.replyAllowed } : {}),
       enabled, hasSecret, status,
-    };
+    });
     replaceSubscription(space, next);
     if (status !== view.status) store.pushSpace(space.record.id, { type: "subscription", change: { type: "status", subscriptionId: id, status } });
     return store.savedSubscription(next, generated);
@@ -332,6 +342,21 @@ export function createSpaceMock(clock: MockClock): Pick<MockHandlers, "agents" |
       }),
       // 和真实服务一致：返回全部提议（含已同意、已拒绝的），界面用 status 决定卡片是待处理还是变灰。
       listProposals: async (spaceId) => mockCall(() => [...store.require(spaceId).proposals]),
+      // 和真实服务一致：只有失败的回复能重发；已发出的拒绝并写明原因。重发后推 reply-pending，再推 replied。
+      retryReply: async ({ spaceId, eventId }) => mockCall(() => {
+        const space = store.activeSpace(spaceId);
+        const reply = space.messages.find((entry) => entry.kind === "reply" && entry.eventId === eventId);
+        if (!reply) throw new SpaceServiceError("NOT_FOUND", "这个事件还没有回复过，没有可以重试的回复。");
+        if (!store.failedReplies.has(eventId)) throw new SpaceServiceError("CONFLICT", "这条回复已经发出去了，不用重试。");
+        const source = reply.to[0]?.kind === "external" ? reply.to[0].source : "";
+        const subscription = space.subscriptions.find((item) => item.source === source);
+        if (!subscription) throw new SpaceServiceError("NOT_FOUND", "这个事件对应的订阅已经不存在了，不能回复。");
+        store.failedReplies.delete(eventId);
+        const change = (stage: "reply-pending" | "replied") => store.pushSpace(spaceId, { type: "subscription", change: { type: "reply", subscriptionId: subscription.id, eventId, stage } });
+        change("reply-pending");
+        clock.schedule(() => change("replied"), 600);
+        return { replyId: `rpl_${eventId}`, state: "pending" as const };
+      }),
       decideProposal: async ({ spaceId, proposalId, decision }) => mockCall(() => {
         const space = store.activeSpace(spaceId);
         const proposal = space.proposals.find((item) => item.id === proposalId && item.status === "pending");

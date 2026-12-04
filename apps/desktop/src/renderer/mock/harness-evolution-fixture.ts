@@ -47,7 +47,7 @@ function review(input: Partial<PluginEditReview> & Pick<PluginEditReview, "edit"
   return { kind: "plugin-edit", summary: [], effective: "next-step", hostCapabilities: [], kernelPlugins: [], hostPlugins: [], ...input };
 }
 
-const REVIEWS: Record<string, PluginEditReview> = {
+export const MOCK_EVOLUTION_REVIEWS: Record<string, PluginEditReview> = {
   "quiet-bash": review({
     edit: "quiet-bash",
     purpose: "bash 输出太长时，只留开头和结尾",
@@ -95,7 +95,7 @@ const REVIEWS: Record<string, PluginEditReview> = {
   }),
 };
 
-const INITIAL_EDITS: readonly EvolutionEditSummary[] = [
+export const MOCK_EVOLUTION_EDITS: readonly EvolutionEditSummary[] = [
   { id: "quiet-bash", title: "bash 输出太长时，只留开头和结尾", reason: "bash 输出占了 34% 的上下文，9 个会话因此被迫压缩。", status: "pending-review" },
   { id: "read-path-hint", title: "读文件找不到路径时，提示相近的文件名", reason: "Read 失败的 212 次里，151 次是路径写错。", status: "pending-review" },
   { id: "idle-compact", title: "会话空闲 10 分钟后，提前压缩上下文", reason: "压缩平均要 41 秒，63% 发生在你刚发出消息的时候。", status: "pending-review" },
@@ -106,7 +106,7 @@ const INITIAL_EDITS: readonly EvolutionEditSummary[] = [
   { id: "compact-keep-tools", title: "压缩时保留最近 3 次工具调用的原文", status: "failed", statusNote: "加载时出错，旧版本在继续运行。" },
 ];
 
-const INITIAL_HISTORY: readonly EvolutionHistoryEntry[] = [
+export const MOCK_EVOLUTION_HISTORY: readonly EvolutionHistoryEntry[] = [
   { id: "date-diff", title: "新增工具 date_diff", at: new Date().toISOString(), result: "applied", source: { kind: "user", sessionId: "mock-session-cycle", sessionTitle: "算一下项目周期" } },
   { id: "read-limit", title: "大文件默认只读前 400 行", at: "2026-11-29T09:00:00.000Z", result: "applied", source: { kind: "harness-engineer" } },
   { id: "auto-commit", title: "每轮结束自动提交代码", at: "2026-11-29T08:30:00.000Z", result: "rejected", source: { kind: "harness-engineer", userReason: "不要替我提交代码" } },
@@ -202,7 +202,7 @@ const V3_REVIEWS: Record<string, PluginEditReview> = {
       { path: "bundles/tune-context/context/skills/review-pr/SKILL.md", status: "added", baseline: "approved", truncated: false, diff: "@@ -0,0 +1,2 @@\n+---\n+name: review-pr" },
     ],
   }),
-  "quiet-bash": { ...REVIEWS["quiet-bash"]!, kinds: ["tool-plugin"] },
+  "quiet-bash": { ...MOCK_EVOLUTION_REVIEWS["quiet-bash"]!, kinds: ["tool-plugin"] },
   "date-diff-notes": review({
     edit: "date-diff-notes",
     purpose: "新写 date_diff 工具，并给它补一句使用说明",
@@ -278,9 +278,9 @@ export type MockHarnessEvolutionOptions = {
 };
 
 export function mockHarnessEvolution(options: MockHarnessEvolutionOptions = {}) {
-  let edits = [...(options.edits ?? INITIAL_EDITS)];
-  let history = [...(options.history ?? INITIAL_HISTORY)];
-  const reviews = options.reviews ?? REVIEWS;
+  let edits = [...(options.edits ?? MOCK_EVOLUTION_EDITS)];
+  let history = [...(options.history ?? MOCK_EVOLUTION_HISTORY)];
+  const reviews = options.reviews ?? MOCK_EVOLUTION_REVIEWS;
   let settings: HarnessEvolutionSettings = DEFAULT_HARNESS_EVOLUTION_SETTINGS;
   // 和后端一致：带 `agentId` 只看这个 Agent 的（`main` 是底座，记录上没有 agentId 的也算底座）。
   const mine = <T extends { readonly agentId?: string }>(items: readonly T[], filter: EvolutionAgentFilter): T[] =>

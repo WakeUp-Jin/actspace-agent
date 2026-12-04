@@ -41,7 +41,7 @@ export const ExternalCard = memo(function ExternalCard({ entry, reply, eventKey,
   reply: SpaceMessageIndexEntry | null;
   eventKey: string;
   spaceId: string;
-  /** 重发失败的回复；后端暂时没有重发接口，不给就不出「重试」。 */
+  /** 重发失败的回复；不给就不出「重试」。 */
   onRetry?: (eventId: string) => void;
 }) {
   const lit = useEventHighlight(spaceId, eventKey);

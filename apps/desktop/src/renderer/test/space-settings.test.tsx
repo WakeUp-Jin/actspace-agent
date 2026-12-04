@@ -340,15 +340,50 @@ describe("订阅分区", () => {
     await waitFor(() => expect(screen.queryByText("feedface0123")).not.toBeInTheDocument());
   });
 
-  it("webhook 编辑：不显示明文，只有「已设置」和「重新生成」；重新生成保存时给空串并再显示一次新明文", async () => {
+  const ENDPOINT = `http://127.0.0.1:4318/webhook/${"ab".repeat(24)}`;
+
+  it("webhook 新建：还没分配端口，地址写「保存后分配」", async () => {
+    const user = userEvent.setup();
+    render(<SubscriptionsSection spaceId="spc_1" />);
+    await user.click(await screen.findByRole("button", { name: "新建订阅" }));
+    await user.click(await screen.findByRole("button", { name: /Webhook/ }));
+    expect(screen.getByTestId("webhook-address-hint")).toHaveTextContent("保存后分配");
+    expect(screen.queryByTestId("webhook-address")).not.toBeInTheDocument();
+  });
+
+  it("webhook 编辑：地址是后端给的真实 /webhook/<48 位十六进制>，不是占位，也不含密钥", async () => {
+    setModel({ subs: [view({ endpoint: ENDPOINT })] });
+    const user = userEvent.setup();
+    render(<SubscriptionsSection spaceId="spc_1" />);
+    await user.click(await screen.findByRole("button", { name: "编辑「发布回调」" }));
+    const address = screen.getByTestId("webhook-address");
+    expect(address).toHaveTextContent(ENDPOINT);
+    expect(address.textContent).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/webhook\/[a-f0-9]{48}$/);
+    expect(address.textContent).not.toContain("/hooks/");
+  });
+
+  it("webhook 编辑：订阅停用时没有地址，写「启用后分配」；启用但还没拿到地址写「保存后分配」", async () => {
+    setModel({ subs: [view({ enabled: false, status: { state: "disabled" } })] });
+    const user = userEvent.setup();
+    const { unmount } = render(<SubscriptionsSection spaceId="spc_1" />);
+    await user.click(await screen.findByRole("button", { name: "编辑「发布回调」" }));
+    expect(screen.getByTestId("webhook-address-hint")).toHaveTextContent("启用后分配");
+    unmount();
     setModel({ subs: [view()] });
+    render(<SubscriptionsSection spaceId="spc_1" />);
+    await user.click(await screen.findByRole("button", { name: "编辑「发布回调」" }));
+    expect(screen.getByTestId("webhook-address-hint")).toHaveTextContent("保存后分配");
+  });
+
+  it("webhook 编辑：不显示明文，只有「已设置」和「重新生成」；重新生成保存时给空串并再显示一次新明文", async () => {
+    setModel({ subs: [view({ endpoint: ENDPOINT })] });
     mocks.updateSubscription.mockResolvedValue({ ...view(), generatedSecret: "newsecret999" });
     const user = userEvent.setup();
     render(<SubscriptionsSection spaceId="spc_1" />);
     await user.click(await screen.findByRole("button", { name: "编辑「发布回调」" }));
     expect(screen.getByText("已设置")).toBeInTheDocument();
     expect(screen.queryByTestId("generated-secret")).not.toBeInTheDocument();
-    expect(screen.getByTestId("webhook-address")).toHaveTextContent("http://127.0.0.1:4318/hooks/");
+    expect(screen.getByTestId("webhook-address")).toHaveTextContent(ENDPOINT);
     await user.click(screen.getByRole("button", { name: "重新生成" }));
     await user.click(screen.getByRole("button", { name: "保存" }));
     await waitFor(() => expect(mocks.updateSubscription).toHaveBeenCalled());

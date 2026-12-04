@@ -195,6 +195,7 @@ const CASES: Record<string, Case> = {
   "subscriptions.deleteAccount": { spec: contract.subscriptions.deleteAccount, valid: ["acc_1"], invalid: [undefined, ""] },
   "subscriptions.listProposals": { spec: contract.subscriptions.listProposals, valid: ["spc_1"], invalid: [undefined] },
   "subscriptions.decideProposal": { spec: contract.subscriptions.decideProposal, valid: [{ spaceId: "spc_1", proposalId: "p1", decision: { decision: "reject" } }, { spaceId: "spc_1", proposalId: "p1", decision: { decision: "approve", subscription: { name: "x", source: "github" } } }], invalid: [{ spaceId: "spc_1", proposalId: "p1" }, { spaceId: "spc_1", proposalId: "p1", decision: { decision: "maybe" } }, { spaceId: "spc_1", proposalId: "p1", decision: { decision: "approve" } }, { spaceId: "spc_1", proposalId: "p1", decision: { decision: "approve", subscription: { name: 1, source: "g" } } }] },
+  "subscriptions.retryReply": { spec: contract.subscriptions.retryReply, valid: [{ spaceId: "spc_1", eventId: "evt-1" }], invalid: [undefined, { spaceId: "spc_1" }, { spaceId: "spc_1", eventId: "" }, { spaceId: 1, eventId: "e" }] },
 };
 
 /** 无入参通道只接受 undefined。 */

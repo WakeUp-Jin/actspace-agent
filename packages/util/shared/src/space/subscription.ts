@@ -149,8 +149,12 @@ export type SubscriptionStatus = {
   readonly lastEventAt?: string;
 };
 
-/** 订阅列表里的一条：记录加状态（已连接、出错和原因、上次收到事件的时间）。 */
-export type SubscriptionView = SubscriptionRecord & { readonly status: SubscriptionStatus };
+/**
+ * 订阅列表里的一条：记录加状态（已连接、出错和原因、上次收到事件的时间）。
+ * `endpoint`：这条订阅现在能被外面调用的本机地址（只有 webhook 这类自己监听的来源有；还没分配端口时没有）。
+ * 它不含签名密钥，密钥只在生成那一次出现。
+ */
+export type SubscriptionView = SubscriptionRecord & { readonly status: SubscriptionStatus; readonly endpoint?: string };
 
 /** 协调 Agent 提议加一条订阅；界面出一张卡片，用户同意后打开填好一半的表单，补上凭据再保存。 */
 export type SubscriptionProposalInput = {
@@ -262,6 +266,8 @@ export interface SourcePlugin {
   send?(reply: OutboundReply): Promise<"sent" | "gone">;
   /** 保存前检查凭据和连通性。 */
   test?(input: SourceTestInput): Promise<SourceTestResult>;
+  /** 自己监听端口的来源（webhook）给出某条订阅现在的本机地址；还没分配就返回 `undefined`。地址里不能带密钥。 */
+  endpoint?(subscriptionId: string): string | undefined;
 }
 
 export type SourceRegistration = { readonly definition: SourceDefinition; readonly plugin: SourcePlugin };
@@ -269,6 +275,7 @@ export type SourceRegistration = { readonly definition: SourceDefinition; readon
 // ---------- 服务 ----------
 
 export type ReplyExternalRequest = { readonly spaceId: string; readonly eventId: string; readonly text: string };
+export type ReplyRetryRequest = { readonly spaceId: string; readonly eventId: string };
 export type ReplyExternalResult = {
   readonly replyId: string;
   /** `pending`：已记待发，正在重试（5 秒、5 分钟各一次）；失败会通知协调 Agent。 */
@@ -302,6 +309,11 @@ export interface SubscriptionService {
   decideProposal(spaceId: string, proposalId: string, decision: { readonly decision: "reject" } | { readonly decision: "approve"; readonly subscription: SubscriptionInput }): Promise<SubscriptionSaved | null>;
   // 回复
   replyExternal(request: ReplyExternalRequest): Promise<ReplyExternalResult>;
+  /**
+   * 重发失败的回复（界面的「重试」）：只有最后一条回复是失败状态才重发，沿用原来的回复编号，来源按编号去重。
+   * 已经发出或正在发送的拒绝并写明原因（`CONFLICT`）。
+   */
+  retryReply(request: ReplyRetryRequest): Promise<ReplyExternalResult>;
   // Space 生命周期
   /** Space 归档：这个 Space 的订阅全部停下，不收事件；取回时再启动。 */
   setSpaceArchived(spaceId: string, archived: boolean): Promise<void>;

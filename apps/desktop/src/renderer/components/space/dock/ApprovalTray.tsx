@@ -42,15 +42,17 @@ const TrayCard = memo(function TrayCard({ item, index, total, busy, error, onPre
 }) {
   const command = item.approval.command;
   const detail = command ?? item.approval.summary;
+  // 说明占一行（太长才截断）；命令和摘要完整显示，窄屏自动换行，太长时在框里上下滚动，不用截成一小段。
+  // 文字列有最小宽度：放不下「头像 + 文字 + 按钮」时按钮整排掉到下一行靠右，文字不被挤成三行。
   return (
     <div className={`${TRAY_CLASS} flex-wrap`} role="group" aria-label="待你决定的命令">
       <TrayAvatar item={item} />
-      <div className="min-w-0 flex-1">
-        <div className="text-act-sm font-medium text-text-main">{item.agentName} {command ? "想运行一条命令" : "有一个操作等你决定"}</div>
-        <div className={`truncate text-act-xs text-text-muted ${command ? "font-mono" : ""}`} title={detail}>{detail}</div>
+      <div className="min-w-56 flex-1">
+        <div className="truncate text-act-sm font-medium text-text-main" data-tray-title>{item.agentName} {command ? "想运行一条命令" : "有一个操作等你决定"}</div>
+        <div className={`max-h-20 overflow-y-auto text-act-xs break-all whitespace-pre-wrap text-text-muted ${command ? "font-mono" : ""}`} data-tray-detail>{detail}</div>
         {error ? <div className="text-act-xs text-danger" role="alert">{error}</div> : null}
       </div>
-      <div className="flex shrink-0 items-center gap-1.5">
+      <div className="ml-auto flex shrink-0 items-center gap-1.5">
         {total > 1 ? (
           <>
             <IconButton label="上一个" size="xs" onClick={onPrev}><ChevronLeft size={14} aria-hidden="true" /></IconButton>

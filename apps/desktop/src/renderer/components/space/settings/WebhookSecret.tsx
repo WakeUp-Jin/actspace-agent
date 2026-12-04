@@ -6,11 +6,16 @@ import { SettingTag } from "../../settings/SettingsPrimitives";
 import { FormField } from "../roster/FormField";
 
 /**
- * webhook 本机地址。后端只在 webhook 来源内部记着真实路径、没有经订阅记录给界面，这里先用规范里的样子
- * `http://127.0.0.1:4318/hooks/{path}`，路径取订阅 id；后端补上地址字段后只改这一个函数。
+ * webhook 本机地址：后端读回的 `endpoint`（`http://127.0.0.1:{端口}/webhook/{48 位随机路径}`，端口第一次分配后存下来）。
+ * 还没分配（没保存、没启用或还在启动）时是 `null`，由 `webhookAddressHint` 写原因。
  */
-export function webhookAddress(record?: Pick<SubscriptionView, "id">): string | null {
-  return record ? `http://127.0.0.1:4318/hooks/${record.id}` : null;
+export function webhookAddress(record?: Pick<SubscriptionView, "endpoint">): string | null {
+  return record?.endpoint ?? null;
+}
+
+/** 没有地址时的一行说明：新建和刚保存的「保存后分配」，已停用的「启用后分配」。 */
+export function webhookAddressHint(record?: Pick<SubscriptionView, "enabled" | "endpoint">): string {
+  return record && !record.enabled ? "启用后分配。" : "保存后分配。";
 }
 
 function CopyButton({ text, label }: { text: string; label: string }) {
@@ -49,7 +54,7 @@ export function WebhookSecret({ field, record, regenerate, onRegenerate }: {
             <CopyButton text={address} label="复制地址" />
           </div>
         ) : (
-          <p className="text-act-sm text-text-muted">保存后生成本机地址。</p>
+          <p className="text-act-sm text-text-muted" data-testid="webhook-address-hint">{webhookAddressHint(record)}</p>
         )}
       </FormField>
       <FormField label={field.label} hint={field.description}>

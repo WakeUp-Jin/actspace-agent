@@ -111,6 +111,20 @@ describe("ApprovalTray", () => {
     expect(screen.queryByRole("button", { name: "下一个" })).not.toBeInTheDocument();
   });
 
+  it("窄屏布局：说明一行不折行，命令完整显示（换行、太长可滚动），文字列有最小宽度让按钮整排换行而不是把文字挤成几行", () => {
+    const long = "pnpm --filter @actspace/desktop exec vitest run src/renderer/test/space-dock-parts.test.tsx --reporter=verbose && git status";
+    render(<ApprovalTray items={[item("a", "后端 Agent", long)]} onView={vi.fn()} onDecide={vi.fn()} />);
+    const title = document.querySelector("[data-tray-title]") as HTMLElement;
+    expect(title).toHaveTextContent("后端 Agent 想运行一条命令");
+    expect(title.className).toContain("truncate");
+    const detail = document.querySelector("[data-tray-detail]") as HTMLElement;
+    expect(detail).toHaveTextContent(long);
+    expect(detail.className).not.toContain("truncate");
+    for (const name of ["break-all", "whitespace-pre-wrap", "overflow-y-auto", "max-h-20", "font-mono"]) expect(detail.className).toContain(name);
+    expect(title.parentElement?.className).toContain("min-w-56");
+    expect(screen.getByRole("button", { name: "运行" }).parentElement?.className).toContain("ml-auto");
+  });
+
   it("不是命令的审批用 summary 写", () => {
     render(<ApprovalTray items={[item("a", "后端")]} onView={vi.fn()} onDecide={vi.fn()} />);
     expect(screen.getByText("摘要-a")).toBeInTheDocument();

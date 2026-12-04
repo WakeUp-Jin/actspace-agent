@@ -120,4 +120,65 @@ describe("durable reply lifecycle", () => {
       expect(result).toMatchObject({ state: "failed", error: expect.stringContaining("no longer exists") });
     } finally { await f.cleanup(); }
   });
+  describe("retryReply", () => {
+    async function failedReply() {
+      const f = await replyFixture();
+      vi.useFakeTimers();
+      f.source.send.mockRejectedValue(new Error("offline"));
+      const first = await f.service.replyExternal({ spaceId: "spc_one", eventId: "evt-1", text: "answer" });
+      await f.service.flushPending();
+      await vi.advanceTimersByTimeAsync(5_000); await f.service.flushPending();
+      await vi.advanceTimersByTimeAsync(300_000); await f.service.flushPending();
+      expect(f.source.send).toHaveBeenCalledTimes(3);
+      return { ...f, first };
+    }
+
+    it("resends a failed reply with the same id and records the sent outcome", async () => {
+      const f = await failedReply();
+      try {
+        const changes: SubscriptionChange[] = []; f.service.observe("spc_one", change => changes.push(change));
+        f.source.send.mockResolvedValue("sent");
+        const result = await f.service.retryReply({ spaceId: "spc_one", eventId: "evt-1" });
+        expect(result).toMatchObject({ state: "sent", replyId: f.first.replyId });
+        expect(f.source.send).toHaveBeenCalledTimes(4);
+        expect(f.source.send.mock.calls[3]![0].replyId).toBe(f.first.replyId);
+        const stages = changes.filter(change => change.type === "reply").map(change => change.type === "reply" ? change.stage : "");
+        expect(stages).toEqual(["reply-pending", "replied"]);
+        expect(f.deliver.mock.calls.some(([request]) => request.kind === "reply")).toBe(true);
+      } finally { await f.cleanup(); }
+    });
+
+    it("fails again with a reason and can be retried once more", async () => {
+      const f = await failedReply();
+      try {
+        const result = await f.service.retryReply({ spaceId: "spc_one", eventId: "evt-1" });
+        expect(result.state).toBe("pending");
+        await vi.advanceTimersByTimeAsync(5_000); await f.service.flushPending();
+        await vi.advanceTimersByTimeAsync(300_000); await f.service.flushPending();
+        await expect(f.service.retryReply({ spaceId: "spc_one", eventId: "evt-1" })).resolves.toMatchObject({ replyId: f.first.replyId });
+      } finally { await f.cleanup(); }
+    });
+
+    it("refuses a reply that already went out and says why", async () => {
+      const f = await replyFixture();
+      try {
+        await f.service.replyExternal({ spaceId: "spc_one", eventId: "evt-1", text: "answer" }); await f.service.flushPending();
+        await expect(f.service.retryReply({ spaceId: "spc_one", eventId: "evt-1" })).rejects.toMatchObject({ code: "CONFLICT", message: expect.stringContaining("已经发出去") });
+        expect(f.source.send).toHaveBeenCalledTimes(1);
+      } finally { await f.cleanup(); }
+    });
+
+    it("refuses while still sending, when nothing was replied, for an unknown event and when replies are off", async () => {
+      const f = await replyFixture();
+      try {
+        await expect(f.service.retryReply({ spaceId: "spc_one", eventId: "evt-1" })).rejects.toMatchObject({ code: "CONFLICT", message: expect.stringContaining("还没有回复过") });
+        await expect(f.service.retryReply({ spaceId: "spc_one", eventId: "nope" })).rejects.toMatchObject({ code: "NOT_FOUND" });
+        vi.useFakeTimers(); f.source.send.mockRejectedValue(new Error("offline"));
+        await f.service.replyExternal({ spaceId: "spc_one", eventId: "evt-1", text: "answer" }); await f.service.flushPending();
+        await expect(f.service.retryReply({ spaceId: "spc_one", eventId: "evt-1" })).rejects.toMatchObject({ code: "CONFLICT", message: expect.stringContaining("还在发送中") });
+        await f.service.update("spc_one", (await f.service.list("spc_one"))[0]!.id, { replyAllowed: false });
+        await expect(f.service.retryReply({ spaceId: "spc_one", eventId: "evt-1" })).rejects.toMatchObject({ code: "REPLY_NOT_ALLOWED" });
+      } finally { await f.cleanup(); }
+    });
+  });
 });

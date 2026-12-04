@@ -3,6 +3,7 @@ import type {
   SourceAccountInput,
   SourceAccountSaved,
   SourceDefinition,
+  ReplyExternalResult,
   SourceTestInput,
   SourceTestResult,
   SubscriptionInput,
@@ -68,4 +69,12 @@ export async function listSubscriptionProposals(spaceId: string): Promise<Subscr
 /** 拒绝直接结束；同意时带上用户补全后的订阅内容，保存时建订阅并记为同意（返回新订阅，含这次生成的密钥）。 */
 export async function decideSubscriptionProposal(spaceId: string, proposalId: string, decision: SubscriptionProposalDecision): Promise<SubscriptionSaved | null> {
   return unwrapSpaceCall(getBridge().subscriptions.decideProposal({ spaceId, proposalId, decision }));
+}
+
+/**
+ * 重发失败的对外回复。只有失败的才行：已发出或正在发送的会抛 `SpaceCallError`（`CONFLICT`，`message` 是原因）。
+ * 结果也会经订阅推送（`reply` 变化）更新那一行的状态。
+ */
+export async function retrySubscriptionReply(spaceId: string, eventId: string): Promise<ReplyExternalResult> {
+  return unwrapSpaceCall(getBridge().subscriptions.retryReply({ spaceId, eventId }));
 }

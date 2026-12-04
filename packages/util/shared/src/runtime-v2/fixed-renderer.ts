@@ -174,6 +174,7 @@ export const RUNTIME_FIXED_RENDERER_CHANNELS = Object.freeze({
   deleteSourceAccount: "runtime-v2:fixed-renderer:delete-source-account",
   listSubscriptionProposals: "runtime-v2:fixed-renderer:list-subscription-proposals",
   decideSubscriptionProposal: "runtime-v2:fixed-renderer:decide-subscription-proposal",
+  retrySubscriptionReply: "runtime-v2:fixed-renderer:retry-subscription-reply",
   getPluginBundles: "runtime-v2:fixed-renderer:get-plugin-bundles",
   setPluginBundleEnabled: "runtime-v2:fixed-renderer:set-plugin-bundle-enabled",
   relaunchApp: "app:relaunch",

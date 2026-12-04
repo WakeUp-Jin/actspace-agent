@@ -9,6 +9,37 @@ import { event, fakeSource, fixture } from "./helpers.js";
 
 afterEach(() => vi.useRealTimers());
 
+describe("subscription endpoint", () => {
+  it("reads the source's live local address into the view without any secret, and drops it when disabled", async () => {
+    const f = await fixture();
+    try {
+      const source = fakeSource("hook"); f.service.registerSource(source.registration);
+      let address: string | undefined;
+      source.registration.plugin.endpoint = () => address;
+      const sub = await f.service.create("spc_one", { source: "hook", name: "Hook" });
+      expect((await f.service.list("spc_one"))[0]).not.toHaveProperty("endpoint");
+      address = "http://127.0.0.1:4318/webhook/" + "a".repeat(48);
+      const view = (await f.service.list("spc_one"))[0]!;
+      expect(view.endpoint).toBe(address);
+      expect(JSON.stringify(view)).not.toMatch(/secret"?:"/i);
+      await f.service.update("spc_one", sub.id, { enabled: false });
+      expect((await f.service.list("spc_one"))[0]).not.toHaveProperty("endpoint");
+    } finally { await f.cleanup(); }
+  });
+
+  it("leaves the address out for sources that do not listen and when the source throws", async () => {
+    const f = await fixture();
+    try {
+      const plain = fakeSource("plain"); f.service.registerSource(plain.registration);
+      const broken = fakeSource("broken"); f.service.registerSource(broken.registration);
+      broken.registration.plugin.endpoint = () => { throw new Error("boom"); };
+      await f.service.create("spc_one", { source: "plain", name: "A" });
+      await f.service.create("spc_one", { source: "broken", name: "B" });
+      for (const view of await f.service.list("spc_one")) expect(view).not.toHaveProperty("endpoint");
+    } finally { await f.cleanup(); }
+  });
+});
+
 describe("durable external events", () => {
   it("acknowledges only durable storage and deduplicates concurrent ids per subscription", async () => {
     const f = await fixture();

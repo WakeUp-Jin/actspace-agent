@@ -28,7 +28,7 @@ vi.mock("../components/space/settings/source-meta", () => ({
   }),
 }));
 vi.mock("../api/spaces", () => ({ dismissSpaceKeep: vi.fn(async () => {}) }));
-vi.mock("../api/subscriptions", () => ({ decideSubscriptionProposal: vi.fn(async () => null) }));
+vi.mock("../api/subscriptions", () => ({ decideSubscriptionProposal: vi.fn(async () => null), retrySubscriptionReply: vi.fn(async () => ({ replyId: "rpl_1", state: "pending" })) }));
 vi.mock("../components/space/roster/KeepAgentDialog", () => ({
   KeepAgentDialog: ({ onKept, onClose }: { onKept?: () => void; onClose: () => void }) => (
     <div role="dialog" aria-label="留下它"><button type="button" onClick={() => { onKept?.(); onClose(); }}>确认留下</button></div>
@@ -36,7 +36,7 @@ vi.mock("../components/space/roster/KeepAgentDialog", () => ({
 }));
 
 import { dismissSpaceKeep } from "../api/spaces";
-import { decideSubscriptionProposal } from "../api/subscriptions";
+import { decideSubscriptionProposal, retrySubscriptionReply } from "../api/subscriptions";
 import { SpaceEventBlock } from "../components/space/blocks/SpaceEventBlock";
 import { ReplyRow } from "../components/space/blocks/ReplyRow";
 import { TimeDivider } from "../components/space/blocks/TimeDivider";
@@ -257,6 +257,33 @@ describe("ExternalCard", () => {
     act(() => setModel({ subscriptions: [subscription()], replyStages: new Map([["evt_1", { stage: "reply-failed", error: "网络不通" }]]) }));
     expect(screen.getByText("失败")).toBeInTheDocument();
     expect(screen.getByText("没发出去：网络不通")).toBeInTheDocument();
+  });
+
+  it("失败的回复点「重试」调用重发；被拒绝时 toast 写明原因；进行中不重复发", async () => {
+    const user = userEvent.setup();
+    const failed = { subscriptions: [subscription()], replyStages: new Map([["evt_1", { stage: "reply-failed" as const, error: "网络不通" }]]) };
+    setModel(failed);
+    render(<><SpaceEventBlock event={externalEvent(replyEntry())} spaceId={SPACE} tabKey="coordinator" /><SpaceToastHost /></>);
+    await user.click(screen.getByRole("button", { name: "重试" }));
+    expect(retrySubscriptionReply).toHaveBeenCalledWith(SPACE, "evt_1");
+    vi.mocked(retrySubscriptionReply).mockRejectedValueOnce(new Error("这条回复已经发出去了，不用重试。"));
+    await user.click(screen.getByRole("button", { name: "重试" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("这条回复已经发出去了，不用重试。");
+    let release: (value: { replyId: string; state: "pending" }) => void = () => undefined;
+    vi.mocked(retrySubscriptionReply).mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+    vi.mocked(retrySubscriptionReply).mockClear();
+    await user.click(screen.getByRole("button", { name: "重试" }));
+    await user.click(screen.getByRole("button", { name: "重试" }));
+    expect(retrySubscriptionReply).toHaveBeenCalledTimes(1);
+    release({ replyId: "rpl_1", state: "pending" });
+  });
+
+  it("独立的失败回复行也能重试", async () => {
+    const user = userEvent.setup();
+    setModel({ subscriptions: [subscription()], replyStages: new Map([["evt_1", { stage: "reply-failed", error: "超时" }]]) });
+    block({ key: "msg:p1", at: AT, involves: ["coordinator"], type: "reply", entry: replyEntry() });
+    await user.click(screen.getByRole("button", { name: "重试" }));
+    expect(retrySubscriptionReply).toHaveBeenCalledWith(SPACE, "evt_1");
   });
 
   it("独立的对外回复事件只画一行回复", () => {

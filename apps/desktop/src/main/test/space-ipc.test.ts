@@ -102,6 +102,20 @@ describe("space IPC results", () => {
     for (const spy of spies) expect(JSON.stringify(spy.mock.calls)).not.toContain(secret);
   });
 
+  it("passes the endpoint a subscription view carries and retries a failed reply through the service", async () => {
+    const endpoint = `http://127.0.0.1:4318/webhook/${"a".repeat(48)}`;
+    const retryReply = vi.fn(async () => ({ replyId: "rpl_1", state: "sent" as const }));
+    const { call } = setup({ subscription: { list: async () => [{ id: "sb1", hasSecret: true, endpoint }], retryReply } as never });
+    await expect(call(contract.subscriptions.list, "spc_a")).resolves.toEqual({ ok: true, value: [{ id: "sb1", hasSecret: true, endpoint }] });
+    await expect(call(contract.subscriptions.retryReply, { spaceId: "spc_a", eventId: "evt-1" })).resolves.toEqual({ ok: true, value: { replyId: "rpl_1", state: "sent" } });
+    expect(retryReply).toHaveBeenCalledWith({ spaceId: "spc_a", eventId: "evt-1" });
+  });
+
+  it("tells the page why a reply cannot be retried", async () => {
+    const { call } = setup({ subscription: { retryReply: async () => { throw new SpaceServiceError("CONFLICT", "这条回复已经发出去了，不用重试。"); } } as never });
+    await expect(call(contract.subscriptions.retryReply, { spaceId: "spc_a", eventId: "evt-1" })).resolves.toEqual({ ok: false, code: "CONFLICT", message: "这条回复已经发出去了，不用重试。" });
+  });
+
   it("does not put submitted secrets into an error message", async () => {
     const { call } = setup({ subscription: { saveAccount: async () => { throw new SpaceServiceError("INVALID_ARGUMENT", "账号信息不完整。"); } } as never });
     const result = await call(contract.subscriptions.saveAccount, { kind: "github", name: "t", config: {}, secret: "ghp_topsecret" });

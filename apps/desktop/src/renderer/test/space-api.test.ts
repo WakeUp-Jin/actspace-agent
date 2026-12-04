@@ -3,8 +3,10 @@ import { SpaceCallError, isSpaceCallError, type SpaceCallResult } from "@actspac
 import { startSpaceWatch, unwrapSpaceCall } from "../api/space-call";
 import { listAgents, createAgent, promoteAgent, watchAgents, deleteAgent, getAgentDetail } from "../api/agents";
 import { addSpaceMember, archiveSpace, createSpace, dismissSpaceKeep, getSpaceBoard, listSpaceMessages, listSpaces, markSpaceSessionViewed, observeSpace, removeSpaceMember, updateSpace, watchSpaceList, previewDeleteSpace, deleteSpace, restoreSpace } from "../api/spaces";
-import { createSubscription, decideSubscriptionProposal, deleteSourceAccount, listSourceAccounts, listSubscriptionSources, listSubscriptions, saveSourceAccount, testSubscriptionSource, updateSubscription } from "../api/subscriptions";
+import { createSubscription, decideSubscriptionProposal, deleteSourceAccount, listSourceAccounts, listSubscriptionSources, listSubscriptions, retrySubscriptionReply, saveSourceAccount, testSubscriptionSource, updateSubscription } from "../api/subscriptions";
 import { createSession } from "../api/sessions";
+import { mockSpaceStoreOf } from "../mock/space-store";
+import type { MockClock } from "../mock/clock";
 import { setupBridge } from "./helpers/bridge";
 
 afterEach(() => { vi.useRealTimers(); });
@@ -318,6 +320,40 @@ describe("space mock: subscriptions, accounts and secrets", () => {
     expect((await listSubscriptions(ids.checkout)).some((s) => s.id === saved!.id)).toBe(true);
     expect((await listSpaces())[0]!.awaitingDecision).toBe(2);
     await expect(decideSubscriptionProposal(ids.checkout, "prop_gh", { decision: "reject" })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+});
+
+describe("space mock: webhook address and reply retry", () => {
+  it("a webhook subscription gets a real-looking local address once enabled, stable across edits, and never carries the secret", async () => {
+    setupBridge({}, "space");
+    const saved = await createSubscription(ids.site, { name: "回调", source: "webhook", filter: { template: "{event}" } });
+    expect(saved.endpoint).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/webhook\/[a-f0-9]{48}$/);
+    expect(JSON.stringify(saved.endpoint)).not.toContain(saved.generatedSecret!);
+    const edited = await updateSubscription(ids.site, saved.id, { name: "回调 2" });
+    expect(edited.endpoint).toBe(saved.endpoint);
+    const off = await updateSubscription(ids.site, saved.id, { enabled: false });
+    expect(off).not.toHaveProperty("endpoint");
+    const on = await updateSubscription(ids.site, saved.id, { enabled: true });
+    expect(on.endpoint).toBe(saved.endpoint);
+    const github = await listSubscriptions(ids.checkout);
+    expect(github.every((item) => item.source === "webhook" || item.endpoint === undefined)).toBe(true);
+  });
+
+  it("retry only works on a failed reply: sent ones are refused with the reason, failed ones go pending then replied", async () => {
+    vi.useFakeTimers();
+    const handle = setupBridge({}, "space");
+    const store = mockSpaceStoreOf({ db: handle.db } as unknown as MockClock);
+    await expect(retrySubscriptionReply(ids.checkout, "evt_nope")).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(retrySubscriptionReply(ids.checkout, "evt_fs_1")).rejects.toMatchObject({ code: "CONFLICT", message: expect.stringContaining("已经发出去") });
+    const stages: string[] = [];
+    const stop = observeSpace(ids.checkout, { onSnapshot: () => undefined, onChange: (change) => { if (change.type === "subscription" && change.change.type === "reply") stages.push(change.change.stage); } });
+    await vi.advanceTimersByTimeAsync(0);
+    store.failReply(store.require(ids.checkout), "sb1", "evt_fs_1", "网络不通");
+    await expect(retrySubscriptionReply(ids.checkout, "evt_fs_1")).resolves.toMatchObject({ state: "pending" });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(stages).toEqual(["reply-failed", "reply-pending", "replied"]);
+    await expect(retrySubscriptionReply(ids.checkout, "evt_fs_1")).rejects.toMatchObject({ code: "CONFLICT" });
+    stop();
   });
 });
 

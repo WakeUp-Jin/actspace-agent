@@ -35,6 +35,8 @@ receive 在 durable stored 后确认，不等待协调 Agent；投递失败后�
 
 回复按主订阅的权限和来源发送，先记 pending，再发送；失败在 5 秒、5 分钟后重试，使用相同 replyId。结果追加到日志，并发 `SubscriptionChange.type = "reply"`；最终失败给协调 Agent 一条通知。等待中的回复和重试时间可在重启后恢复。没有来源插件或 Space 已归档时等待，不消耗发送次数。归档不会撤回已经在网络上的发送。
 
+界面的「重试」走 `retryReply({ spaceId, eventId })`：只有最后一条回复是最终失败状态才重发，沿用原来的 replyId（来源按它去重）并重新开始一轮 5 秒、5 分钟的重试；已经发出（`sent`）、还在发送（`pending`）、从没回复过的拒绝，错误码 `CONFLICT`，原因写在 `message` 里。订阅读回（`list`、`create`、`update`）的视图带只读的 `endpoint`：来源插件（webhook）实现可选的 `endpoint(subscriptionId)` 时，给出这条订阅现在的本机地址 `http://127.0.0.1:<端口>/webhook/<48 位十六进制>`；还没分配端口、订阅停用或来源不监听时没有这个字段。地址里没有签名密钥。
+
 提议只存待定；`decideProposal(approve)` 要求用户已补全的 SubscriptionInput，在一次原子写中创建订阅并批准提议，拒绝不创建订阅。界面打开预填表单不应提前调用 approve。
 
 ## 验证

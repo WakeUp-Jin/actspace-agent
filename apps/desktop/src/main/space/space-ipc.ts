@@ -132,6 +132,7 @@ export function registerSpaceIpc(options: SpaceIpcOptions): { readonly dispose: 
   ipc.handle(contract.subscriptions.deleteAccount, (accountId) => call(() => subscription().deleteAccount(accountId)));
   ipc.handle(contract.subscriptions.listProposals, (spaceId) => call(async () => [...(await subscription().listProposals(spaceId))]));
   ipc.handle(contract.subscriptions.decideProposal, (input) => call(() => subscription().decideProposal(input.spaceId, input.proposalId, input.decision)));
+  ipc.handle(contract.subscriptions.retryReply, (input) => call(() => subscription().retryReply(input)));
 
   return { dispose: () => ipc.dispose() };
 }

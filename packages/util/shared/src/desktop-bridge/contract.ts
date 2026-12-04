@@ -235,6 +235,8 @@ export const desktopBridgeContract = {
     deleteAccount: invoke<string, S.SpaceCallResult<void>>(CH.deleteSourceAccount),
     listProposals: invoke<string, S.SpaceCallResult<S.SubscriptionProposal[]>>(CH.listSubscriptionProposals),
     decideProposal: invoke<S.SubscriptionProposalDecideRequest, S.SpaceCallResult<S.SubscriptionSaved | null>>(CH.decideSubscriptionProposal),
+    /** 重发失败的对外回复（只有失败的才行，已发出的拒绝并写明原因）。 */
+    retryReply: invoke<S.ReplyRetryRequest, S.SpaceCallResult<S.ReplyExternalResult>>(CH.retrySubscriptionReply),
   },
   settings: {
     get: invoke<void, S.AppSettings>(CH.getSettings),

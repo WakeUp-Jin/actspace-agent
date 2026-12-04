@@ -111,7 +111,9 @@
 - [x] 批 1：A（本地提交 1b894440；后端 23 个包的 test 和 typecheck、test:scripts、各项 check 都通过）
 - [x] 批 2：B（typecheck、lint、桌面测试 3440 项、check:ipc-channels 213 个、check:renderer-bridge 通过）
 - [x] 批 3：C1、C2（tsc 0 错误；桌面 vitest 3639 通过；tokens、theme、renderer-bridge、lint 通过）
-- [ ] 批 4：D
+- [x] 批 4：D（文档同步；全量检查和 ci.sh 通过；浏览器 mock 验收 17 项；Electron 实机因为 agent-desktop 没有辅助功能和录屏授权没跑，留给用户手动验）
+- [x] 验收后修复：webhook 真实地址、对外回复重试、mock 下的自进化页、窄窗口的审批托盘
+- [ ] 用户 Electron 手动验收（清单见 history）；之后收尾：删本计划、开 PR
 
 ## 决策记录
 
@@ -155,3 +157,11 @@
     - 库文件没有产出者字段；
     - 信的正文只有 80 字预览。
   - 左栏顶部的「新建 Space」按钮没删：C1 改 `Sidebar.tsx` 时被权限拒绝，留给用户决定。
+- 2026-12-04 批 4 和验收后修复：
+  - 订阅的读回视图加只读字段 `endpoint`，由来源插件现算；没启用时不给，也不含密钥。
+  - 订阅服务加 `retryReply`：用同一个 replyId 重发，只有发送失败的回复能重试，其他情况拒绝并写明原因。
+  - 还没做的：
+    - 审批数量变化没有专门的事件，托盘在状态变化时重读；
+    - 「你停下了这一轮」没有数据来源；
+    - 信的正文只有 80 字预览；
+    - 订阅服务和 im-webhook 之间没有跨包集成测试。

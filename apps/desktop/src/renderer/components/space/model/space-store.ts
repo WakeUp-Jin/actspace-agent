@@ -192,6 +192,14 @@ export function createSpaceStore(spaceId: string, api: SpaceStoreApi = defaultSp
   });
   const loadLibrary = () => loadPart(() => api.library(spaceId), (part) => patchModel((m) => ({ ...m, library: part })));
   const loadSubscriptions = () => loadPart(() => api.subscriptions(spaceId), (part) => patchModel((m) => ({ ...m, subscriptions: part })));
+  /** 静默重读订阅列表：成功才替换，失败保持现有列表（不把好好的列表变成读取失败）。 */
+  const refreshSubscriptions = (): void => {
+    const mine = sideEpoch;
+    api.subscriptions(spaceId).then(
+      (value) => { if (mine === sideEpoch) patchModel((m) => ({ ...m, subscriptions: { status: "ready", value } })); },
+      () => undefined,
+    );
+  };
   const loadProposals = () => loadPart(() => api.proposals(spaceId), (part) => patchModel((m) => ({ ...m, proposals: part })));
   const loadSide = () => { sideEpoch += 1; loadBoard(); loadMessages(); loadLibrary(); loadSubscriptions(); loadProposals(); };
 
@@ -255,8 +263,11 @@ export function createSpaceStore(spaceId: string, api: SpaceStoreApi = defaultSp
     switch (change.type) {
       case "status":
         if (model.subscriptions.status === "ready") {
+          const before = model.subscriptions.value.find((item) => item.id === change.subscriptionId);
           const value = applySubscriptionStatus(model.subscriptions.value, change.subscriptionId, change.status);
           patchModel((m) => ({ ...m, subscriptions: { status: "ready", value } }));
+          // 刚连上：来源这时才分配本机地址（webhook 的 endpoint），状态推送里没有它，重读一次列表。
+          if (before && before.status.state !== "connected" && change.status.state === "connected") refreshSubscriptions();
         }
         return;
       case "proposed":

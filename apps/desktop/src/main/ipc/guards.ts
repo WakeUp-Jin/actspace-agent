@@ -400,6 +400,7 @@ const GUARDS: ReadonlyArray<readonly [InvokeSpec<unknown, unknown>, IpcGuard]> =
     if (decision.decision === "reject") return null;
     return decision.decision === "approve" && matches(decision.subscription, subscriptionInput) ? null : "Invalid proposal decision";
   }],
+  [contract.subscriptions.retryReply, shape({ spaceId: idField, eventId: idField }, "Invalid reply retry")],
   // Host 配对与调用
   [contract.hosts.add, shape({ name: "string", code: "string", endpoint: "record" }, "Invalid Host connection")],
   [contract.hosts.remove, connectionId],

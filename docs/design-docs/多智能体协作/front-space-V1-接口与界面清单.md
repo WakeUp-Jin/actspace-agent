@@ -50,12 +50,13 @@
 
 | 接口 | 做什么 |
 | --- | --- |
-| `subscriptions.list` | 一个 Space 的订阅，带每条的状态（已连接、出错和原因、上次收到事件的时间） |
+| `subscriptions.list` | 一个 Space 的订阅，带每条的状态（已连接、出错和原因、上次收到事件的时间）；webhook 这类有地址的来源带只读 `endpoint`（启用并分配后才有） |
 | `subscriptions.create`、`update`、`delete` | 增、改（含开关）、删 |
 | `subscriptions.test` | 保存前检查凭据和连通性 |
 | `subscriptions.sources` | 有哪些来源，每种来源要填哪些字段。表单按它生成，加新来源不用改界面代码 |
 | `subscriptions.accounts.list`、`save`、`delete` | 来源账号。密钥只进不出：界面能提交，读回来的只有「已设置」 |
 | `subscriptions.proposals.decide` | 同意或拒绝 Agent 提议的订阅 |
+| `subscriptions.retryReply` | 重发一条发送失败的对外回复（同一个 replyId；只有失败的能重试） |
 
 **对现有接口的扩展**
 

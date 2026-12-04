@@ -52,6 +52,8 @@ export class MockSpaceStore {
   readonly agents = new Map<string, AgentRecord>();
   readonly spaces = new Map<string, MockSpace>();
   accounts: SourceAccount[] = [];
+  /** 对外回复的结局（事件 id → 失败原因）；只有失败过的才记，没记的当作已发出。 */
+  readonly failedReplies = new Map<string, string>();
   readonly #watch = { agents: false, list: false, spaces: new Set<string>() };
   #counter = 0;
 
@@ -74,6 +76,11 @@ export class MockSpaceStore {
   }
   pushSpace(spaceId: string, change: SpaceChange): void {
     if (this.#watch.spaces.has(spaceId)) this.clock.emit("spaceChanged", { spaceId, type: "change", change });
+  }
+  /** 让一条对外回复变成失败（给界面「重试」用）：记下原因并推 `reply-failed`。 */
+  failReply(space: MockSpace, subscriptionId: string, eventId: string, error: string): void {
+    this.failedReplies.set(eventId, error);
+    this.pushSpace(space.record.id, { type: "subscription", change: { type: "reply", subscriptionId, eventId, stage: "reply-failed", error } });
   }
   isObserved(spaceId: string): boolean { return this.#watch.spaces.has(spaceId); }
   setWatch(kind: "agents" | "list", on: boolean): void { this.#watch[kind] = on; }

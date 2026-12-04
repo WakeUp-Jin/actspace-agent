@@ -246,6 +246,36 @@ describe("推送合并", () => {
     expect(h.store.getState().detail?.members.map((m) => m.agentId)).toEqual(["be"]);
   });
 
+  it("订阅状态变成已连接时重读列表，拿到来源这时才分配的本机地址；重读失败不弄坏现有列表", async () => {
+    const view = (patch: Partial<SubscriptionView>): SubscriptionView => ({
+      id: "sb1", spaceId: "spc_test", name: "回调", source: "webhook", filter: {}, replyAllowed: false, enabled: true, hasSecret: true,
+      createdAt: "2026-12-01T00:00:00Z", createdBy: "user", status: { state: "connecting" }, ...patch,
+    });
+    const endpoint = `http://127.0.0.1:4318/webhook/${"c".repeat(48)}`;
+    const subscriptions = vi.fn<SpaceStoreApi["subscriptions"]>()
+      .mockResolvedValueOnce([view({})])
+      .mockResolvedValueOnce([view({ status: { state: "connected" }, endpoint })])
+      .mockRejectedValueOnce(new Error("读不出来"));
+    const h = harness({ subscriptions });
+    await ready(h, []);
+    h.change({ type: "subscription", change: { type: "status", subscriptionId: "sb1", status: { state: "connected" } } } as SpaceChange);
+    await flush();
+    const first = h.store.getState().subscriptions;
+    expect(first.status === "ready" && first.value[0]?.endpoint).toBe(endpoint);
+    expect(subscriptions).toHaveBeenCalledTimes(2);
+    // 已经是连上的，再推同样的状态不重读；变成出错再连上才重读一次，这次读失败，列表保持原样。
+    h.change({ type: "subscription", change: { type: "status", subscriptionId: "sb1", status: { state: "connected", lastEventAt: "2026-12-04T00:00:00Z" } } } as SpaceChange);
+    await flush();
+    expect(subscriptions).toHaveBeenCalledTimes(2);
+    h.change({ type: "subscription", change: { type: "status", subscriptionId: "sb1", status: { state: "error", reason: "x" } } } as SpaceChange);
+    h.change({ type: "subscription", change: { type: "status", subscriptionId: "sb1", status: { state: "connected" } } } as SpaceChange);
+    await flush();
+    expect(subscriptions).toHaveBeenCalledTimes(3);
+    const after = h.store.getState().subscriptions;
+    expect(after.status).toBe("ready");
+    expect(after.status === "ready" && after.value[0]?.status.state).toBe("connected");
+  });
+
   it("member-status：按会话改成员状态；pendingInbox 缺省表示清掉旧值；协调 Agent 改 coordinator", async () => {
     const h = harness();
     await ready(h, [makeMember("fe", { status: "stopped", pendingInbox: 3 }), makeMember("be")]);
