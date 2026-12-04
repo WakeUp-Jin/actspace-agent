@@ -30,6 +30,12 @@ authentication; a hand session never shows in `sessions.list`. `sessions.panel` 
 sub-agent, background-task or context panel of a session. `hand-tools-changed` goes out on the host
 topic when the tool list changes.
 
+`sessions.create` takes `workspaceId` and optional `sessionId`, `agentForm` and `agentId`. With `agentId` the new
+session belongs to that Agent: the Host writes the first `session/agent-set` as the session is created (the sixth
+`createMainSession` argument, ownership), so the session runs that Agent's harness. Without it the session is a base
+session and runs the official one. An `agentId` that is not in the roster fails with `NOT_FOUND` and names the id (it
+never falls back to a base session); a Host booted without a roster service (`HostRuntime.agents`) refuses any `agentId`.
+
 Pairing codes are 8 characters from an alphabet without `0 O 1 I L`, valid 10 minutes, one use, and
 void after 5 wrong entries (`auth.ts`). The Host listens on plain `ws://`; TLS stays optional.
 Without a model, `config.ts` accepts `providers: []` and no `defaultModel`; `hostName`,

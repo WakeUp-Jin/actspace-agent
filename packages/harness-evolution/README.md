@@ -12,7 +12,7 @@ Harness 是装配好的一组会话插件，所有会话共用 `main` 这一份�
 | 包 | 角色 | 类别 | 默认 | 职责 |
 | --- | --- | --- | --- | --- |
 | `harness-control` | 库 | 不在默认组合 | — | Host 级 Harness 挂载与替换服务：按启动器的选择挂载 `main`、原地替换（`applyInPlace`）、等空闲后替换（`onIdle`、`users`）、版本日志；Agent 运行时直接调用，提供 `harness.control` |
-| `harness-engineer` | 实现 | 全局 | 开 | Harness 工程师的调度、输入源（会话、统计、改进历史、上下文现状等）、提示词，以及「Harness 自进化」页用的服务；提供 `harness.evolution`（接口在 `shared` 的 `harness-evolution.ts`） |
+| `harness-engineer` | 实现 | 全局+会话 | 开 | Harness 工程师的调度、输入源（会话、统计、改进历史、上下文现状等）、提示词，以及「Harness 自进化」页用的服务；提供 `harness.evolution`（接口在 `shared` 的 `harness-evolution.ts`） |
 | `harness-evaluation` | 实现 | 全局 | 开 | 用 Harbor 在容器里评估候选 Harness：当前版本和候选版本跑同一批题，判定通过、变差、未评估或评估不到；被动修改带 `replay` 时，在评估之后对挑出的历史会话各做一次单独的 Harbor 回放，由模型匿名比较两版轨迹，结果只作参考（`replay*.ts`）；提供 `harness.evaluation`（接口在 `shared` 的 `harness-evaluation.ts`） |
 | `harness-repo` | 库 | 库 | — | 自写插件底座的共享契约（生效时机、失败、插件包、修改记录及其状态和触发、提交结果）、自进化设置文件的读写（`readEvolutionSettings`、`updateEvolutionSettings`）和插件包文件（`package.json`、`patch.yml`、`manifest.json`、`harness.yml`）的校验，错误带文件和行号；用 `yaml` 解析。还有上下文文件的提交检查（`context-review.ts`：路径对得上文本条目、`mode` 和 `base`、变量、覆盖冲突、常驻上限，用登记表的只读预览，不自己合并文本）和审阅内容里的上下文改动与改动种类 |
 | `harness-stats` | 库 | 库 | — | Host 级运行时统计：通过挂载层观察口记录服务调用、监听、依赖与插件加载，按小时写入 `<dataRoot>/harness/stats/YYYY-MM.jsonl`；`core/runtime` 启动时直接创建，`ACTSPACE_HARNESS_STATS=0` 关闭 |

@@ -1,7 +1,7 @@
 import type { STATS_HOST_VIEW, STATS_SESSIONS_VIEW } from "@actspace/stats-read-model";
 import type { ServiceOf } from "@actspace/cordis-adapter";
 import type { LOOP_CHECKPOINT_VIEW } from "@actspace/agent-loop";
-import type { APPLICATION_AGENT_RUNTIME_VIEW, APPLICATION_BROWSER_TOOLS_VIEW, APPLICATION_CONTEXT_ENGINE_VIEW, APPLICATION_SESSIONS_VIEW } from "@actspace/agent-service";
+import type { AGENT_SESSION_ADMISSION_VIEW, APPLICATION_AGENT_RUNTIME_VIEW, APPLICATION_BROWSER_TOOLS_VIEW, APPLICATION_CONTEXT_ENGINE_VIEW, APPLICATION_SESSIONS_VIEW } from "@actspace/agent-service";
 import type { DISCLOSURE_HOST_VIEW } from "@actspace/context-disclosure";
 import type { CONTEXT_ENGINE_SERVICE } from "@actspace/context-engine";
 import type { TITLE_SESSIONS_VIEW } from "@actspace/desktop-app";
@@ -14,8 +14,13 @@ import type { HARNESS_ENGINEER_SESSIONS_VIEW } from "@actspace/harness-engineer/
 import type { PLUGIN_EDITS_HOST_VIEW } from "@actspace/plugin-manager";
 import type { CHECKPOINT_SESSIONS_VIEW, SESSION_CHECKPOINT_SERVICE } from "@actspace/session-checkpoint-policy";
 import type { JSONL_STORAGE_HOST_VIEW } from "@actspace/session-persistence-jsonl";
+import type { ROSTER_AGENT_RUNTIME_VIEW, ROSTER_HOST_VIEW, ROSTER_SERVICE, ROSTER_SESSIONS_VIEW, ROSTER_SPACES_VIEW } from "@actspace/roster";
 import type { SESSION_STORAGE_SERVICE } from "@actspace/session-storage";
-import type { TRANSCRIPT_HOST_VIEW, TRANSCRIPT_SESSIONS_VIEW, TRANSCRIPT_STORAGE_VIEW } from "@actspace/session-transcript";
+import type { SPACE_HOST_VIEW, SPACE_SERVICE, SPACE_SUBSCRIPTION_VIEW } from "@actspace/space";
+import type { SUBSCRIPTION_SERVICE } from "@actspace/subscription";
+import type { SPACE_BOARD_HOST_VIEW, SPACE_BOARD_SERVICE } from "@actspace/space-board";
+import type { TOOL_SPACE_BOARD_VIEW, TOOL_SPACE_ROSTER_VIEW, TOOL_SPACE_SESSIONS_VIEW, TOOL_SPACE_SPACE_VIEW, TOOL_SPACE_SUBSCRIPTION_VIEW, TOOL_SPACE_TRANSCRIPT_VIEW } from "@actspace/tool-space";
+import type { SESSION_TRANSCRIPT_SERVICE, TRANSCRIPT_HOST_VIEW, TRANSCRIPT_ROSTER_VIEW, TRANSCRIPT_SESSIONS_VIEW, TRANSCRIPT_STORAGE_VIEW } from "@actspace/session-transcript";
 import type { SIDE_CHAT_SESSIONS_VIEW } from "@actspace/side-chat";
 import type { BROWSER_TOOLS_SERVICE } from "@actspace/tool-browser";
 import type { SHELL_SESSION_HOST_VIEW, SHELL_TOOLS_SERVICE } from "@actspace/tool-shell";
@@ -52,16 +57,21 @@ export type ServiceViewConformance = {
   readonly titleSessions: Covers<Sessions, ServiceOf<typeof TITLE_SESSIONS_VIEW>>;
   readonly handSessions: Covers<Sessions, ServiceOf<typeof HAND_SESSIONS_VIEW>>;
   readonly harnessEngineerSessions: Covers<Sessions, ServiceOf<typeof HARNESS_ENGINEER_SESSIONS_VIEW>>;
+  readonly toolSpaceSessions: Covers<Sessions, ServiceOf<typeof TOOL_SPACE_SESSIONS_VIEW>>;
+  readonly rosterSessions: Covers<Sessions, ServiceOf<typeof ROSTER_SESSIONS_VIEW>>;
   // agent.runtime
   readonly applicationAgentRuntime: Covers<AgentRuntime, ServiceOf<typeof APPLICATION_AGENT_RUNTIME_VIEW>>;
   readonly headlessAgentRuntime: Covers<AgentRuntime, ServiceOf<typeof HEADLESS_AGENT_RUNTIME_VIEW>>;
   readonly harnessEngineerAgentRuntime: Covers<AgentRuntime, ServiceOf<typeof HARNESS_ENGINEER_AGENT_RUNTIME_VIEW>>;
+  readonly rosterAgentRuntime: Covers<AgentRuntime, ServiceOf<typeof ROSTER_AGENT_RUNTIME_VIEW>>;
   // actspace.host.session
   readonly jsonlStorageHost: Covers<SessionHost, ServiceOf<typeof JSONL_STORAGE_HOST_VIEW>>;
   readonly shellSessionHost: Covers<SessionHost, ServiceOf<typeof SHELL_SESSION_HOST_VIEW>>;
   readonly transcriptHost: Covers<SessionHost, ServiceOf<typeof TRANSCRIPT_HOST_VIEW>>;
   readonly evaluationHost: Covers<SessionHost, ServiceOf<typeof EVALUATION_HOST_VIEW>>;
   readonly harnessEngineerHost: Covers<SessionHost, ServiceOf<typeof HARNESS_ENGINEER_HOST_VIEW>>;
+  readonly rosterHost: Covers<SessionHost, ServiceOf<typeof ROSTER_HOST_VIEW>>;
+  readonly spaceHost: Covers<SessionHost, ServiceOf<typeof SPACE_HOST_VIEW>>;
   // actspace.host.agent
   readonly disclosureHost: Covers<AgentHost, ServiceOf<typeof DISCLOSURE_HOST_VIEW>>;
   readonly pluginEditsHost: Covers<AgentHost, ServiceOf<typeof PLUGIN_EDITS_HOST_VIEW>>;
@@ -72,5 +82,18 @@ export type ServiceViewConformance = {
   readonly loopCheckpoint: Covers<ServiceOf<typeof SESSION_CHECKPOINT_SERVICE>, ServiceOf<typeof LOOP_CHECKPOINT_VIEW>>;
   readonly applicationBrowserTools: Covers<ServiceOf<typeof BROWSER_TOOLS_SERVICE>, ServiceOf<typeof APPLICATION_BROWSER_TOOLS_VIEW>>;
   readonly applicationContextEngine: Covers<ServiceOf<typeof CONTEXT_ENGINE_SERVICE>, ServiceOf<typeof APPLICATION_CONTEXT_ENGINE_VIEW>>;
+  readonly toolSpaceSpace: Covers<ServiceOf<typeof SPACE_SERVICE>, ServiceOf<typeof TOOL_SPACE_SPACE_VIEW>>;
+  readonly toolSpaceBoard: Covers<ServiceOf<typeof SPACE_BOARD_SERVICE>, ServiceOf<typeof TOOL_SPACE_BOARD_VIEW>>;
+  readonly toolSpaceRoster: Covers<ServiceOf<typeof ROSTER_SERVICE>, ServiceOf<typeof TOOL_SPACE_ROSTER_VIEW>>;
+  // The subscription module is an optional Host capability: Space reads it with getService, never injects it.
+  readonly spaceSubscription: Covers<ServiceOf<typeof SUBSCRIPTION_SERVICE>, ServiceOf<typeof SPACE_SUBSCRIPTION_VIEW>>;
+  readonly spaceBoardHost: Covers<SessionHost, ServiceOf<typeof SPACE_BOARD_HOST_VIEW>>;
+  // Optional for tool-space too: reply_external / propose_subscription / session_history read them with getService.
+  readonly toolSpaceSubscription: Covers<ServiceOf<typeof SUBSCRIPTION_SERVICE>, ServiceOf<typeof TOOL_SPACE_SUBSCRIPTION_VIEW>>;
+  readonly toolSpaceTranscript: Covers<ServiceOf<typeof SESSION_TRANSCRIPT_SERVICE>, ServiceOf<typeof TOOL_SPACE_TRANSCRIPT_VIEW>>;
+  // Optional: the Space service decides whether a Space session accepts user writes; agent-service reads it with getService.
+  readonly agentSessionAdmission: Covers<ServiceOf<typeof SPACE_SERVICE>, ServiceOf<typeof AGENT_SESSION_ADMISSION_VIEW>>;
+  readonly rosterSpaces: Covers<ServiceOf<typeof SPACE_SERVICE>, ServiceOf<typeof ROSTER_SPACES_VIEW>>;
+  readonly transcriptRoster: Covers<ServiceOf<typeof ROSTER_SERVICE>, ServiceOf<typeof TRANSCRIPT_ROSTER_VIEW>>;
   readonly factoryShellTools: Covers<ServiceOf<typeof SHELL_TOOLS_SERVICE>, ServiceOf<typeof FACTORY_SHELL_TOOLS_VIEW>>;
 };

@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { approvedStatePath, chooseSelection, clearTrying, markSucceeded, markTrying, nextLevel, prepareLaunch, readApprovedState, recordFallback, writeApprovedState, type ApprovedState, type StartupSelection } from "../src/index.js";
+import { approvedStatePath, chooseSelection, clearTrying, listAgentStateIds, markSucceeded, markTrying, nextLevel, prepareLaunch, readApprovedState, recordFallback, writeApprovedState, type ApprovedState, type StartupSelection } from "../src/index.js";
 
 const roots: string[] = [];
 afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))); });
@@ -117,5 +117,47 @@ describe("state updates", () => {
     await recordFallback(root, { at: "y", scope: "host", commit: "a", failure: { message: "m" } }, { clearTrying: true });
     state = await readApprovedState(root);
     expect(state.trying).toBeUndefined();
+  });
+});
+
+describe("approved state per Agent", () => {
+  const X = "agt_xxxxxxxxxxxx";
+  const Y = "agt_yyyyyyyyyyyy";
+
+  it("keeps one state file per Agent, apart from the base's", async () => {
+    const root = await dataRoot();
+    await writeApprovedState(root, { schemaVersion: 1, approved: sel("base"), fallbacks: [] });
+    await writeApprovedState(root, { schemaVersion: 1, approved: sel("x"), fallbacks: [] }, X);
+    expect(approvedStatePath(root, X)).not.toBe(approvedStatePath(root));
+    expect((await readApprovedState(root)).approved?.commit).toBe("base");
+    expect((await readApprovedState(root, X)).approved?.commit).toBe("x");
+    expect(await readApprovedState(root, Y)).toEqual({ schemaVersion: 1, fallbacks: [] });
+    expect(await listAgentStateIds(root)).toEqual([X]);
+  });
+
+  it("an Agent's launch chooses from its own state: pending, approved, last-good, builtin", async () => {
+    const root = await dataRoot();
+    await writeApprovedState(root, { ...full, pending: undefined }, X);
+    expect(await prepareLaunch(root, { customDisabled: false, harnessId: X })).toMatchObject({ level: "approved", selection: { commit: "a" } });
+    // The base has nothing: it starts builtin whatever the Agents have.
+    expect(await prepareLaunch(root, { customDisabled: false })).toMatchObject({ level: "builtin" });
+    expect(await prepareLaunch(root, { customDisabled: false, harnessId: Y })).toMatchObject({ level: "builtin" });
+  });
+
+  it("a crash mark and a fallback of one Agent do not move another's", async () => {
+    const root = await dataRoot();
+    await writeApprovedState(root, full, X);
+    await writeApprovedState(root, full, Y);
+    await markTrying(root, "p", () => new Date(), X);
+    await recordFallback(root, { at: "t", scope: "harness", commit: "p", failure: { message: "boom" } }, { clearTrying: true, harnessId: X });
+    await markSucceeded(root, "approved", sel("a"), X);
+    const x = await readApprovedState(root, X);
+    expect(x.fallbacks).toHaveLength(1);
+    expect(x.trying).toBeUndefined();
+    const y = await readApprovedState(root, Y);
+    expect(y.fallbacks).toEqual([]);
+    expect(y.trying).toBeUndefined();
+    expect(y.pending?.commit).toBe("p");
+    expect((await readApprovedState(root)).fallbacks).toEqual([]);
   });
 });

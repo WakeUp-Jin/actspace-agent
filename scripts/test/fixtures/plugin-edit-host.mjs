@@ -18,6 +18,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(realpathSync(resolve('packages/host/agent-host/package.json')));
 const { WebSocket } = require('ws');
 const { HostClient } = await import(new URL('../../../packages/client/client/dist/host/client.js', import.meta.url).href);
+const { writeAgentRecord } = await import(new URL('../../../packages/space/roster/dist/index.js', import.meta.url).href);
 const exec = promisify(execFile);
 const cli = resolve('apps/cli/dist/cli.js');
 
@@ -39,6 +40,19 @@ export async function makeFixture(name) {
   const fixture = { name, root, dataRoot, workspace, closers: [], hosts: [], extra: {} };
   fixture.close = async () => { for (const close of fixture.closers.splice(0).reverse()) await close().catch(() => undefined); };
   return fixture;
+}
+
+// ── Agents ──
+
+/** The Agent every fixture session belongs to unless a test says otherwise. A session of an Agent runs that Agent's own harness. */
+export const AGENT_ID = 'agt_fixture_agent';
+/** Where an Agent's list of enabled bundles lives in the Harness repository (and so in an edit's worktree). */
+export const agentProfile = agentId => `agents/${agentId}/harness.yml`;
+
+/** Puts an Agent into the data root's roster (`agents/<id>/agent.json`) before the Host starts; `sessions.create` with `agentId` needs it there. */
+export async function makeAgent(fixture, agentId = AGENT_ID, name = '夹具 Agent') {
+  await writeAgentRecord(fixture.dataRoot, { id: agentId, name, description: '进程级测试用的 Agent', origin: 'user' });
+  return agentId;
 }
 
 // ── Scripted model ──
@@ -177,8 +191,9 @@ export function startApprover(fixture, client, sessionId, decide = () => 'once')
   return approver;
 }
 
-export async function createSession(client, agentForm = 'agent') {
-  return (await client.call('sessions.create', { workspaceId: 'main', agentForm })).sessionId;
+/** `agentId` makes it that Agent's session (written as the first `session/agent-set`); without it the session is a base session. */
+export async function createSession(client, agentForm = 'agent', agentId) {
+  return (await client.call('sessions.create', { workspaceId: 'main', agentForm, ...(agentId ? { agentId } : {}) })).sessionId;
 }
 
 /** Submits `content` and waits until the Session's `index`-th run finishes. Returns that run. */
@@ -206,5 +221,9 @@ export const effectiveOf = text => /effective: (\S+)/.exec(text)?.[1];
 export const commitOf = text => /提交：(\S+)/.exec(text)?.[1];
 
 export async function readJson(path) { return JSON.parse(await readFile(path, 'utf8')); }
-export const approvedState = fixture => readJson(join(fixture.dataRoot, 'harness', 'state', 'approved.json'));
+/** The approved state of the base (no `agentId`) or of one Agent; an Agent or base that never had a selection has an empty state. */
+export const approvedState = async (fixture, agentId) => {
+  const path = agentId ? join(fixture.dataRoot, 'harness', 'state', 'agents', agentId, 'approved.json') : join(fixture.dataRoot, 'harness', 'state', 'approved.json');
+  return readJson(path).catch(error => { if (error.code === 'ENOENT') return { fallbacks: [] }; throw error; });
+};
 export { exec, cli };

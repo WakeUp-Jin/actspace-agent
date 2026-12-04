@@ -8,6 +8,7 @@ export class DesktopApprovalBroker implements ApprovalBroker {
   async requestApproval(request: ApprovalRequest, signal: AbortSignal): Promise<ApprovalDecision> {
     if (signal.aborted) return denied(request.requestId, "aborted");
     const primaryReason = request.reasons[0];
+    const ownerAgentId = request.ownerAgentId;
     const hostRequest = {
       id: request.requestId,
       toolCallId: request.callId,
@@ -24,6 +25,7 @@ export class DesktopApprovalBroker implements ApprovalBroker {
       supportedLifetimes: request.supportedLifetimes,
       ...(request.review ? { review: request.review } : {}),
       ...(request.origin ? { origin: request.origin } : {}),
+      ...(ownerAgentId === undefined ? {} : { ownerAgentId }),
     } as const;
     const decisionPromise = this.approvals.waitForDecision(hostRequest);
     this.approvals.onApprovalRequired(hostRequest);

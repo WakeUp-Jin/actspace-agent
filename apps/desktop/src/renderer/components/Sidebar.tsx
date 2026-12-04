@@ -1,17 +1,17 @@
 import { memo } from "react";
 import { useSessionBrowse } from "../session/SessionBrowseContext";
-import { Blocks, Settings, Sparkles, SquarePen } from "lucide-react";
+import { Blocks, Grid2x2Plus, Settings, Sparkles, SquarePen } from "lucide-react";
 import type { SessionListItem, WorkspaceEntry } from "@actspace/shared";
 import { useSessionActions, type NewSessionInput } from "../session/session-actions-context";
 import { PlainButton } from "./ui/PlainButton";
 import { SidebarSessions } from "./sidebar/SidebarSessions";
-import { ActorRosterAction, NewSpaceAction, SpaceSidebarSection, SpaceSoloChatRows } from "./space/SpaceSidebarSection";
-import { SPACE_DEMO_ENABLED } from "./space/space-demo-enabled";
+import { RosterEntry } from "./sidebar/RosterEntry";
+import { SpaceSidebarSection } from "./space/SpaceSidebarSection";
 import { useEvolutionPendingCount } from "./harness-evolution/use-harness-evolution";
 
 export type SidebarMode = "expanded" | "hidden";
-/** "space"：Space 演示区（协调 Agent、Actor 名册、一对一对话），具体页面由 Space 的 store 决定。 */
-export type SidebarView = "chat" | "settings" | "extensions" | "evolution" | "space";
+/** "space"：某个 Space 的工作台；"roster"：Agent 名册。 */
+export type SidebarView = "chat" | "settings" | "extensions" | "evolution" | "space" | "roster";
 export type { NewSessionInput } from "../session/session-actions-context";
 export type { SessionUiStatusKind } from "./sidebar/session-status";
 
@@ -38,6 +38,8 @@ export const Sidebar = memo(function Sidebar({
   sessionStatuses,
   onSelectView,
   onNewSpace,
+  activeSpaceId = null,
+  onEnterSpace,
 }: {
   sessions: SessionListItem[];
   workspaces?: WorkspaceEntry[];
@@ -49,8 +51,12 @@ export const Sidebar = memo(function Sidebar({
   /** 折叠按钮回调；现由 WorkbenchLayout 通过 WindowChromeBar 调用，Sidebar 内部不直接渲染 chrome row。 */
   onToggleMode?: () => void;
   onSelectView?: (next: SidebarView) => void;
-  /** 打开「新建 Space」弹窗；只在开发构建的 Space 演示里用到。 */
+  /** 打开「新建 Space」弹窗。 */
   onNewSpace?: () => void;
+  /** 正在看的 Space（没在 Space 里时为空），左栏 Space 列表据此高亮。 */
+  activeSpaceId?: string | null;
+  /** 点 Space 列表里的一个 Space。 */
+  onEnterSpace?: (spaceId: string) => void;
 }) {
   // 新建、选择（先切回聊天视图）来自 SessionActionsContext；会话列表自己读其余操作。
   const { onNewSession, onSelectSession } = useSessionActions();
@@ -71,10 +77,8 @@ export const Sidebar = memo(function Sidebar({
     onSelectSession?.(sessionId);
   };
 
-  const newSpace = SPACE_DEMO_ENABLED ? onNewSpace : undefined;
-  const enterSpace = () => onSelectView?.("space");
-  // 在 Space 演示里时，普通会话不显示选中态，免得和一对一对话行同时亮着。
-  const highlightedSessionId = view === "space" ? null : activeSessionId;
+  // 在 Space 或名册里时，普通会话不显示选中态，免得和 Space 行同时亮着。
+  const highlightedSessionId = view === "space" || view === "roster" ? null : activeSessionId;
 
   return (
     <aside className={SIDEBAR_CLASS}>
@@ -90,9 +94,17 @@ export const Sidebar = memo(function Sidebar({
             <span className={SIDEBAR_PRIMARY_ACTION_SHORTCUT_CLASS} aria-hidden="true">⌘N</span>
           </button>
         </div>
-        {newSpace ? (
-          <NewSpaceAction className={SIDEBAR_PRIMARY_ACTION_CLASS} labelClassName={SIDEBAR_PRIMARY_ACTION_LABEL_CLASS} onNewSpace={newSpace} />
-        ) : null}
+        <PlainButton className={SIDEBAR_PRIMARY_ACTION_CLASS} onClick={() => onNewSpace?.()}>
+          <Grid2x2Plus size={14} />
+          <span className={SIDEBAR_PRIMARY_ACTION_LABEL_CLASS}>新建 Space</span>
+        </PlainButton>
+        <RosterEntry
+          className={`${SIDEBAR_PRIMARY_ACTION_CLASS} ${view === "roster" ? SIDEBAR_PRIMARY_ACTION_ACTIVE_CLASS : ""}`}
+          labelClassName={SIDEBAR_PRIMARY_ACTION_LABEL_CLASS}
+          countClassName={SIDEBAR_PRIMARY_ACTION_SHORTCUT_CLASS}
+          active={view === "roster"}
+          onOpen={() => onSelectView?.("roster")}
+        />
         <button
           className={`${SIDEBAR_PRIMARY_ACTION_CLASS} ${view === "extensions" ? SIDEBAR_PRIMARY_ACTION_ACTIVE_CLASS : ""}`}
           type="button"
@@ -113,20 +125,12 @@ export const Sidebar = memo(function Sidebar({
             <span className={SIDEBAR_PRIMARY_ACTION_SHORTCUT_CLASS} aria-label={`${evolutionPending} 个待审核`}>{evolutionPending}</span>
           ) : null}
         </PlainButton>
-        {newSpace ? (
-          <ActorRosterAction
-            className={SIDEBAR_PRIMARY_ACTION_CLASS}
-            labelClassName={SIDEBAR_PRIMARY_ACTION_LABEL_CLASS}
-            inSpace={view === "space"}
-            onEnter={enterSpace}
-          />
-        ) : null}
       </div>
 
       <nav className={SESSION_NAV_CLASS} aria-label="会话">
         {browse?.listLoading && <p role="status" className="px-2 text-act-xs leading-4 text-text-muted">正在加载会话…</p>}
         {browse?.listError && <p role="alert" className="px-2 text-act-xs leading-4 text-text-muted">{browse.listError} <button type="button" onClick={browse.retryList}>重试</button></p>}
-        {newSpace ? <SpaceSidebarSection inSpace={view === "space"} onEnter={enterSpace} onNewSpace={newSpace} /> : null}
+        <SpaceSidebarSection activeSpaceId={view === "space" ? activeSpaceId : null} onEnterSpace={(spaceId) => onEnterSpace?.(spaceId)} onNewSpace={() => onNewSpace?.()} />
         <SidebarSessions
           sessions={sessions}
           workspaces={workspaces}
@@ -135,7 +139,6 @@ export const Sidebar = memo(function Sidebar({
           sessionStatuses={sessionStatuses}
           onSelectSession={handleSelectChatSession}
           onNewSession={handleNewAgent}
-          leading={newSpace ? <SpaceSoloChatRows inSpace={view === "space"} onEnter={enterSpace} /> : undefined}
         />
       </nav>
 

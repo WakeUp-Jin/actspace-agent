@@ -78,7 +78,8 @@ describe("resolveComposition + checkComposition", () => {
     expect(resolved.ok).toBe(true);
     if (!resolved.ok) return;
     expect(resolved.value.harness.operations.map((op) => [op.kind, "target" in op ? op.target : ""])).toEqual([["replace", "filesystem-read"], ["replace-config", "llm-service"]]);
-    expect(resolved.value.host.operations.map((op) => [op.kind, "target" in op ? op.target : ""])).toEqual([["disable", "side-chat"], ["replace-config", "llm-service"]]);
+    expect(resolved.value.host.operations.map((op) => [op.kind, "target" in op ? op.target : ""])).toEqual([["disable", "side-chat"]]);
+    // llm-service is carried by both sides, so its config change goes to the Harness copy only; the Host's stays built-in.
     // llm-service is not in this small base composition, so applying the patch names it.
     expect(checked?.ok === false && checked.failures[0]?.message).toContain("llm-service");
     const harnessOnly = check(new Map([bundle("mine", [{ replace: { target: "filesystem-read", plugin: "./plugins/filesystem-read" } }], [replacement])]), profile(["mine"]));

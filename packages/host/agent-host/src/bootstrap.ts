@@ -102,7 +102,7 @@ export async function bootstrapHost(config: HostConfig, options: {
     hand = runtime.hand;
     // Session lists observe the host topic only; run state is otherwise published per session.
     const running = new Set<string>();
-    rpc = new HostRpc({ application, config, approvals, observations, uploads, output, artifacts: new HostArtifacts(uploads, artifacts), state: () => lifecycle.state(), runningSessions: () => [...running], ...(hand ? { hand } : {}) });
+    rpc = new HostRpc({ application, config, approvals, observations, uploads, output, artifacts: new HostArtifacts(uploads, artifacts), state: () => lifecycle.state(), runningSessions: () => [...running], ...(hand ? { hand } : {}), ...(runtime.agents ? { agents: runtime.agents } : {}) });
     if (hand) own(hand.onToolsChanged(digest => observations.publish("host", { kind: "hand-tools-changed", digest })));
     own(runtime.subscribeTasks(containNotification({ logger: { error: (_message, error) => options.log(`Task notification observer failed: ${String(error)}`) } }, snapshot => {
       for (const run of snapshot.runs) if (run.state !== "running") output.clear(snapshot.sessionId, run.runId);

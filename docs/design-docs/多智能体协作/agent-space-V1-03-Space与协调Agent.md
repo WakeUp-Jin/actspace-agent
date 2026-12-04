@@ -1,0 +1,204 @@
+# Space V1-03：Space 与协调 Agent
+
+规定一个 Space 存成什么、成员怎么进来、协调 Agent 由什么组成、Space 怎么归档和删除。
+
+> 状态：**后端和界面已实现**（2026-12-03 写，12-04 用户确认；2026-12-04 后端做完）。概念来自 [概念决策](agent-space-概念决策.md) 的 A13、A14、A21–A24、B1–B16。用户确认过的事项（Q1–Q10，12-04）汇总在 [总览](agent-space-V1-01-总览.md) 第 8 节。
+
+## 1. 目标
+
+1. 一个 Space 把一个协调 Agent 和几个 Worker Agent 放在一起，每个 Agent 在里面有一条连续的工作记录。
+2. Space 不是新的会话种类：里面每一条都是普通的会话，只是多了「属于哪个 Space、是什么角色」。
+3. 协调 Agent 是官方的，每个 Space 都一样；它什么工具都有，只是更偏向派活。
+
+## 2. 一个 Space 存成什么
+
+每个 Space 一个目录，放在主目录下：
+
+```text
+~/.actspace/spaces/<spaceId>/
+├── space.json          名字、说明、工作目录、成员、状态
+├── board.jsonl         共享看板（V1-05）
+├── messages.jsonl      消息流水（V1-04）
+├── subscriptions.json  订阅（V1-06）
+├── events.jsonl        订阅收到的事件和去重记录（V1-06）
+└── library/            库：artifacts/（Agent 的产出）、added/（用户放进去的）
+```
+
+`space.json` 的内容：
+
+| 字段 | 含义 |
+| --- | --- |
+| `schemaVersion` | 文件版本，从 1 开始 |
+| `id`、`name`、`avatar` | `spc_` 开头的随机 id、名字、头像序号 |
+| `instructions` | 说明：给所有成员看的一段话，写目标和规矩（B4） |
+| `workDir` | 工作目录。选填，不填用默认工作区。第一版只有一个（旧设计里是「相关目录」，可以填多个） |
+| `coordinator` | 协调 Agent 的工作记录（会话 id）和它用的模型 |
+| `members` | 成员列表，每项见下表 |
+| `state` | `active` 或 `archived` |
+| `createdAt`、`archivedAt` | 创建时间、归档时间 |
+
+每个成员：
+
+| 字段 | 含义 |
+| --- | --- |
+| `agentId` | 是哪个 Worker Agent |
+| `sessionId` | 它在这个 Space 里的那条工作记录 |
+| `addedBy` | 用户拉的，还是协调 Agent 拉的 |
+| `location` | 这个成员在哪跑。第一版只有 `local`。留这个字段是为了第二版接服务器时不用改结构（留意事项 L23） |
+| `joinedAt` | 加入时间 |
+
+写文件的方式照现有做法：先写临时文件再改名，同一个 Space 的修改排队进行。
+
+## 3. Space 里的会话
+
+Space 里每个 Agent 的工作记录就是一条会话，创建时在文件头里多写一个可选字段：
+
+```text
+space: { spaceId, role: "coordinator" | "worker" }
+```
+
+- 这个字段创建后不变，所以放在文件头（做法和现有的 Harness 工程师标记一样，旧会话里没有它）。
+- 有这个字段的会话不出现在普通的会话列表里，只在 Space 里显示。
+- 会话的工作目录是 Space 的 `workDir`。
+- 一个 Worker Agent 在一个 Space 里只有一条（A23），太长了走现有的压缩。它进别的 Space，是另一条新的（A21）；可以同时在几个 Space 里干活（A22）。
+- **多个 Agent 改同一个 git 仓库**：沿用旧设计的 D2。一个目录只有一个 Agent 在写时直接改；第二个要写的自动开工作树，在它的工作记录里写一行说明。会话本来就支持在工作树里运行。
+
+## 4. 协调 Agent 由什么组成
+
+协调 Agent = 官方底座 + 一个内置的「Space 插件」。不单独做一套配置。
+
+「Space 插件」是会话侧的内置插件，所有 harness 里都有（Worker Agent 的也有），但只在会话文件头带 `space` 字段时才起作用：
+
+| 角色 | 这个插件做什么 |
+| --- | --- |
+| 协调 Agent（`role: coordinator`） | 加一段系统提示（见下）；提供全部 Space 工具 |
+| Worker Agent（`role: worker`） | 加一小段系统提示（你在一个 Space 里、怎么发消息、怎么更新自己的任务）；只提供成员该有的工具 |
+| 不在 Space 里的会话 | 什么都不做，一个工具都不注册 |
+
+这样每个 Space 的协调 Agent 自然是同一个样子（B2），Worker Agent 进 Space 也不用改自己的配置。
+
+**协调 Agent 的系统提示写什么：**
+
+- 你是这个 Space 的负责人：理解目标，拆成任务，派给合适的成员，盯到做完，向用户汇报（B1）。
+- 优先把活派出去；小事或者没有合适成员时，自己动手也可以（A14）。
+- 每件派出去的活都记在看板上（K6）。
+- 没有合适的成员时，先从名册里找，找不到再新建一个（B5、B6）。
+
+它不限制工具。A14 已经定了：协调 Agent 什么工具都有，偏向派活只靠这段提示。模型不一定照做（留意事项 L24）。
+
+**Space 工具一览**（名字是建议名，实现时可以调整）：
+
+| 工具 | 谁能用 | 做什么 | 详见 |
+| --- | --- | --- | --- |
+| `message_agents` | 所有成员 | 给一个或几个成员发消息 | V1-04 |
+| `board_read` | 所有成员 | 读看板 | V1-05 |
+| `board_update` | 所有成员 | Worker Agent 改自己那条任务的状态，协调 Agent 能改任何一条（含改派和取消）；所有人都能发通知；撤回通知时 Worker Agent 只能撤自己发的，协调 Agent 能撤任何一条 | V1-05 |
+| `assign_task` | 协调 Agent | 派活：在看板上记一条任务，并给对方发消息 | V1-05 |
+| `add_member` | 协调 Agent | 从名册拉一个 Worker Agent，或者新建一个局部的 | 第 5 节 |
+| `suggest_keep` | 协调 Agent | 向用户提议留下某个局部 Worker Agent | 第 6 节 |
+| `reply_external`、`propose_subscription` | 协调 Agent | 回复外部来的事件、提议加一条订阅。也由这个插件注册 | V1-06 |
+
+名字要避开现有的 `send_message`：那是给子智能体用的，只能在父子之间发。Space 里的 Agent 仍然可以开子智能体，两个工具会同时存在。
+
+**每个成员每一轮都能看到的 Space 信息**，由这个插件放进输入里：
+
+- Space 的名字和说明。
+- 成员名单：每个成员的名字、擅长什么、是不是局部的。
+- 自己在这里的角色。
+- 看板上的通知（V1-05）。
+- 只给协调 Agent：名册里的全局 Agent 摘要（id、名字、擅长什么；已是成员的略去，最多 50 个），它找成员时先看这份，再决定 `add_member` 用哪个 agentId 还是新建。
+
+说明、名单或名册变了，才会追加一份新的；没变就不重复放。这是现有的「补充上下文」做法，不破坏提示缓存。
+
+## 5. 成员怎么进来
+
+| 谁 | 怎么做 | 结果 |
+| --- | --- | --- |
+| 用户 | 新建 Space 时选，或者之后在成员面板里加 | 从名册拉一个全局 Worker Agent |
+| 协调 Agent | `add_member`，给一个名册里的 Agent | 同上 |
+| 协调 Agent | `add_member`，名册里没有合适的，给出名字、擅长什么、工作指引 | 新建一个局部 Worker Agent（`scope: space:<id>`），直接加入 |
+
+新成员加入时，系统给它开一条工作记录（一条带 `space` 字段的会话）。
+
+**新建局部 Worker Agent 时它有什么：**
+
+- 配置从空的开始，也就是官方底座的样子（A25 的「复制一份」：之后它的配置就是它自己的）。
+- 协调 Agent 写的工作指引放进它的 `context/system.md`，作为它的第一段自己的提示词。
+- 模型默认和协调 Agent 用同一个，用户可以在成员面板里改。
+
+协调 Agent 新建成员不需要用户批准：新成员只是一份空配置加一段提示词，它之后做任何需要批准的操作，照常要批准。
+
+**移出成员**（用户在成员面板里做）：
+
+- 全局的：从成员列表里去掉。它在这个 Space 的工作记录留着，只读。
+- 局部的：等于删除它，先确认。
+
+## 6. 留下一个局部 Worker Agent
+
+沿用旧设计的 D12，加上 B15：
+
+- 局部的做完第一件事后，协调 Agent 用 `suggest_keep` 问一次用户。同一个 Agent 只问一次，由系统保证。
+- 它的标签页头部一直有「留下」按钮。
+- 用户点了留下，它变成全局的，进名册（[V1-02](agent-space-V1-02-Agent与名册.md) 第 6 节）。它在这个 Space 里的成员位置和工作记录不变。
+
+## 7. 用户对谁说话
+
+用户可以对协调 Agent 说，也可以直接对某个 Worker Agent 说（B9）。两种都是往那条会话里提交一条普通的用户消息，和现在的会话完全一样，「↳ 插入」和排队也一样。
+
+用户直接对 Worker Agent 说话引起的那一轮，要不要通知协调 Agent，见 [V1-04](agent-space-V1-04-消息.md) 第 5 节（Q6：不通知）。
+
+## 8. 归档和删除
+
+| | 归档 | 删除 |
+| --- | --- | --- |
+| 能不能回去 | 能 | 不能 |
+| 正在跑的 Agent | 先确认，然后全部停下 | 同左 |
+| 工作记录 | 留着，只读 | 全部删掉 |
+| 没处理完的来信 | 留着，回来后再叫醒对应的 Agent | 删掉 |
+| 看板、库、消息流水 | 留着 | 删掉。库里的文件一起删，确认框里写明 |
+| 订阅 | 全部停下，不收事件 | 删掉 |
+| 局部 Worker Agent | 跟着停住，不能干活，不能变成全局（B16） | 一起删。确认框里写明有几个、叫什么（B14） |
+| 全局 Worker Agent | 不受影响，在别处照常用 | 不受影响。它在这个 Space 里学到并已批准的进化，留在它自己的配置里 |
+
+平常说的「关闭」指归档（B14）。
+
+## 9. 运行位置
+
+名册、Space、看板这些服务都是运行时里的全局插件，不放在 Electron 的界面层。原因：
+
+- 命令行和服务器上的 Host 用的是同一个运行时，第二版把成员放到服务器上时，这些服务不用搬家（L23）。
+- 桌面端通过新增的一组界面接口访问它们，见 [接口与界面清单](front-space-V1-接口与界面清单.md)。
+
+第一版只有桌面端有 Space 的入口。
+
+## 10. 要改的地方
+
+| 位置 | 改什么 |
+| --- | --- |
+| 新包 `packages/space/space` | Space 服务 `SpaceManager`：记录、成员、归档和删除；消息投递和结果通知（V1-04）；启动由 `core/runtime/src/startup/boot.ts` 在 `agent.runtime` 挂载后调 `start()` 一次 |
+| 新包 `packages/space/tool-space` | 「Space 插件」`tools.space`：按角色加系统提示、注册工具、放入 Space 信息；协调 Agent 另带一份全局名册摘要（`space-roster` 补充，名册变了才更新） |
+| `packages/session/session-journal` | 文件头新增可选字段 `space`；摘要和列表带上它 |
+| 会话列表过滤 | 带 `space` 字段的会话不进普通列表（做法同 Harness 工程师的会话） |
+| 会话创建入口 | 能带上 `space` 和 `ownerAgentId` 创建 |
+| `home-layout.ts`、[目录布局文档](../core-directory-layout.md) | 新增 `spaces/` |
+
+### 10.1 实现时定下的做法
+
+**Space 会话只读（归档、被移除、已删除）。** 准入是 `space.service` 上的一个视图（`agent-service/src/admission.ts` 定义，错误码 `SPACE_ARCHIVED`、`SPACE_GONE`、`SPACE_NOT_MEMBER`），按 Space 当前记录判断，不看会话的归档标志。拦的入口：`submit`、`resume`、`wakeSession`、`submitTask`、`rewindAndSubmit`、`taskCommand`（快照和停止放行）；`wakePendingSessions` 遇到只读会话直接跳过，不报错。准入先于“会话被占住（hold）”的检查，所以用户看到的是写明原因的拒绝文字，而不是 `SESSION_BUSY`。Host 的 `AgentService`（`ManagedRuns`）在调用时才查 `space.service`（不能反向注入，会成环）。没有 Space 服务的 Host 放行。普通会话和没有 `space` 文件头的会话不受影响。
+
+**工作树。** Host 有可选端口 `worktrees`（`RuntimeSessionHostPort`），桌面在 `workspace-git-context-service.ts` 实现。Space 有显式的 git `workDir` 时，第一个 Worker 和协调会话用原目录，之后每个 Worker 开一个工作树（`<dataRoot>/worktrees/<id>/<repo>`）；非 git 目录和没有显式 `workDir` 的 Space 不开。说明写进模型上下文的一行，不走信箱（会多叫醒一次）。删除 Space、移除成员时不删工作树。没有端口的 Host 用原目录并记日志。
+
+**删除 Space。** 删 Space 目录和记录、删局部 Agent；协调、局部、全局成员的会话都归档并停住，会话文件保留，在任何列表里都看不到。真正删除会话文件，等通用的「删除会话」功能一起做。
+
+**Space 补充上下文。** 角色提示和 Space 信息用同一个按 scope 的上下文来源，经 `context.assembly` 输出；Space 工具登记在 harness 注册表，每次请求按 Space 和角色过滤，普通会话看不到。协调 Agent 另带一份全局名册摘要（id、名字、一句说明，每个一行，最多 50 个），名册变了才更新。`AgentModelRef.connectionId` 第一版不接，`ModelKey` 已能定位模型。
+
+## 11. 核实结果
+
+| 事实 | 位置 |
+| --- | --- |
+| 文件头已有「可选字段、旧会话没有」的先例，并且列表按它过滤 | `session-journal/src/header.ts` 的 `harnessEngineer`、`util/shared/src/session-list-page.ts` |
+| 创建会话的入口已经接受工作目录和工作树参数 | `core/runtime/src/session/session-controller.ts` 的 `create` |
+| 全局插件可以自己创建会话、往会话里提交任务 | `harness-engineer/src/plugin.ts`，用的是 `AgentApplication` |
+| 「全局服务 + 会话侧工具插件」是现有的搭配 | 后台任务（`background-tasks`）、统计（`stats`） |
+| 会话侧插件能看到哪些全局服务由一份白名单决定，新服务要加进去 | `core/runtime/src/harness/default-harness.ts` 的 `DEFAULT_HARNESS_SHARED_SERVICES` |
+| 「补充上下文」文字变了才追加新版本，压缩后重新挂最新一版 | [上下文引擎设计](../上下文管理引擎设计/agent-context-engine.md)，先例是 `context-background-tasks` |

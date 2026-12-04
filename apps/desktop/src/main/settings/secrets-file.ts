@@ -57,7 +57,7 @@ export function parseSecretFields(
     }
     if (typeof secret !== "string" || secret.length === 0) return undefined;
     if (isRemovedExtraKeyId(id)) continue;
-    if (!isProviderCredentialSecretId(id)) return undefined;
+    if (!isProviderCredentialSecretId(id) && !(value.version === 2 && isSubscriptionSecretId(id))) return undefined;
     parsed.providerCredentials[id] = secret;
   }
   return { secrets: parsed, legacyProviderRemoved };
@@ -87,4 +87,9 @@ function isRemovedExtraKeyId(value: string): boolean {
   const separator = value.indexOf(":");
   if (separator <= 0 || value.indexOf(":", separator + 1) !== -1) return false;
   return (PROVIDER_IDS as readonly string[]).includes(value.slice(0, separator)) && isValidCredentialId(value.slice(separator + 1));
+}
+
+/** 订阅来源账号和订阅自身的密钥；和连接 Key 共用现有凭据字典，不改变旧键规则。 */
+export function isSubscriptionSecretId(value: string): boolean {
+  return /^subscription:(account|subscription):[A-Za-z0-9_-]{1,100}$/.test(value);
 }

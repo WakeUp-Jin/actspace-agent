@@ -46,7 +46,7 @@ type Message =
   | { id: string; type: "harness-fingerprint" }
   | { id: string; type: "diagnostics" };
 type Source = IndexedUsageSource & { querySource?: UsageJournalSource["querySource"] };
-type CatalogRow = { harnessEngineer?: { runId: string }; sessionId: string; title: string | null; revision: number; createdAt: string; updatedAt: string; workspaceRoot: string | null; worktree?: unknown; pinned: boolean; archived: boolean; accessState: string; isChildSession: boolean; sideChatParentId?: string; agentRunCount: number; agentForm?: string; agentMode?: string; agentModeRevision?: number; querySource?: import("@actspace/session-storage").SessionQuerySource };
+type CatalogRow = { harnessEngineer?: { runId: string }; ownerAgentId?: string; space?: import("@actspace/shared").SessionSpaceRef; sessionId: string; title: string | null; revision: number; createdAt: string; updatedAt: string; workspaceRoot: string | null; worktree?: unknown; pinned: boolean; archived: boolean; accessState: string; isChildSession: boolean; sideChatParentId?: string; agentRunCount: number; agentForm?: string; agentMode?: string; agentModeRevision?: number; querySource?: import("@actspace/session-storage").SessionQuerySource };
 
 const root = String((workerData as { dataRoot: string }).dataRoot);
 const cacheRoot = homePath(root, "cache");
@@ -137,6 +137,7 @@ async function open(): Promise<DatabaseSync> {
   }
   else if (["usage_write_mode", "read_model_builds", "usage_activity_session_idx", "context_state", "context_estimate_state", "context_request_seq", "context_event_seq", "building_context_state"].some(name => !prepare(db!, "SELECT 1 FROM sqlite_master WHERE name=?").get(name))) throw new Error("Usage read model schema incomplete; rebuild required.");
   addSideChatColumn(db);
+  addOwnershipColumns(db);
   ensureContextBashTables(db);
   pruneSyncIndexes(db);
   enableUsageBatchWrites(db);
@@ -186,17 +187,18 @@ async function sync(sources: readonly Source[], catalogRows: readonly CatalogRow
     });
     setTempStorage(database, allowMemoryTemp && !catalogRows.length && activeSessionIds === undefined && !existingReset);
   }
-  const catalog = prepare(database, "INSERT INTO session_catalog(session_id,title,revision,created_at,updated_at,workspace_root,worktree_json,pinned,archived,access_state,is_child_session,agent_run_count,agent_form,agent_mode,agent_mode_revision,side_chat_parent_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(session_id) DO UPDATE SET title=excluded.title,revision=excluded.revision,created_at=excluded.created_at,updated_at=excluded.updated_at,workspace_root=excluded.workspace_root,worktree_json=excluded.worktree_json,pinned=excluded.pinned,archived=excluded.archived,access_state=excluded.access_state,is_child_session=excluded.is_child_session,agent_run_count=excluded.agent_run_count,agent_form=excluded.agent_form,agent_mode=excluded.agent_mode,agent_mode_revision=excluded.agent_mode_revision,side_chat_parent_id=excluded.side_chat_parent_id");
+  const catalog = prepare(database, "INSERT INTO session_catalog(session_id,title,revision,created_at,updated_at,workspace_root,worktree_json,pinned,archived,access_state,is_child_session,agent_run_count,agent_form,agent_mode,agent_mode_revision,side_chat_parent_id,owner_agent_id,space_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(session_id) DO UPDATE SET title=excluded.title,revision=excluded.revision,created_at=excluded.created_at,updated_at=excluded.updated_at,workspace_root=excluded.workspace_root,worktree_json=excluded.worktree_json,pinned=excluded.pinned,archived=excluded.archived,access_state=excluded.access_state,is_child_session=excluded.is_child_session,agent_run_count=excluded.agent_run_count,agent_form=excluded.agent_form,agent_mode=excluded.agent_mode,agent_mode_revision=excluded.agent_mode_revision,side_chat_parent_id=excluded.side_chat_parent_id,owner_agent_id=excluded.owner_agent_id,space_id=excluded.space_id");
   if (!continuation) { database.exec("BEGIN IMMEDIATE"); syncing = true; }
   try {
     for (const row of catalogRows) {
       prepare(database, "INSERT OR REPLACE INTO index_state(key,value) VALUES(?,?)").run(`harness-kind:${row.sessionId}`, row.harnessEngineer ? "harness-engineer" : "");
+      prepare(database, "INSERT OR REPLACE INTO index_state(key,value) VALUES(?,?)").run(`space-role:${row.sessionId}`, (row.space ?? row.querySource?.header.space)?.role ?? "");
       const previous = prepare(database, "SELECT title,workspace_root FROM session_catalog WHERE session_id=?").get(row.sessionId) as { title: string | null; workspace_root: string | null } | undefined;
       if (previous && row.querySource) {
         prepare(database, "UPDATE session_catalog SET revision=? WHERE session_id=?").run(row.revision, row.sessionId);
         continue;
       }
-      catalog.run(row.sessionId, row.title, row.revision, new Date(row.createdAt).toISOString(), new Date(row.updatedAt).toISOString(), row.workspaceRoot, row.worktree === undefined ? null : JSON.stringify(row.worktree), row.pinned ? 1 : 0, row.archived ? 1 : 0, row.accessState, row.isChildSession ? 1 : 0, row.agentRunCount, row.agentForm ?? null, row.agentMode ?? null, row.agentModeRevision ?? null, row.sideChatParentId ?? null);
+      catalog.run(row.sessionId, row.title, row.revision, new Date(row.createdAt).toISOString(), new Date(row.updatedAt).toISOString(), row.workspaceRoot, row.worktree === undefined ? null : JSON.stringify(row.worktree), row.pinned ? 1 : 0, row.archived ? 1 : 0, row.accessState, row.isChildSession ? 1 : 0, row.agentRunCount, row.agentForm ?? null, row.agentMode ?? null, row.agentModeRevision ?? null, row.sideChatParentId ?? null, row.ownerAgentId ?? null, row.space?.spaceId ?? null);
       if (!previous || previous.title !== row.title) {
         prepare(database, "DELETE FROM session_search WHERE rowid IN (SELECT rowid FROM session_catalog WHERE session_id=?)").run(row.sessionId);
         prepare(database, "INSERT INTO session_search(rowid,session_id,content) SELECT rowid,session_id,COALESCE(title,'') FROM session_catalog WHERE session_id=?").run(row.sessionId);
@@ -285,7 +287,7 @@ export function sessionPage(database: DatabaseSync, input: SessionListPageInput)
     if (input.search.length > 300) throw new Error("Usage search exceeds 300 characters.");
     const term = toFtsQuery(input.search);
     const limit = boundedInteger(input.limit, 50, 500);
-    const conditions = ["archived=0", "is_child_session=0", "side_chat_parent_id IS NULL", VISIBLE_SESSION, "(session_id IN (SELECT session_id FROM session_search WHERE session_search MATCH ?) OR session_id IN (SELECT session_id FROM session_excerpt_search WHERE session_excerpt_search MATCH ?))"];
+    const conditions = ["archived=0", "is_child_session=0", "side_chat_parent_id IS NULL", "space_id IS NULL", VISIBLE_SESSION, "(session_id IN (SELECT session_id FROM session_search WHERE session_search MATCH ?) OR session_id IN (SELECT session_id FROM session_excerpt_search WHERE session_excerpt_search MATCH ?))"];
     const args: (string | number)[] = [term, term];
     if (input.workspaceRoot !== undefined) { conditions.push("COALESCE(json_extract(worktree_json,'$.sourceWorkspaceRoot'),workspace_root,'')=?"); args.push(input.workspaceRoot); }
     if (input.pinned !== undefined) { conditions.push("pinned=?"); args.push(Number(input.pinned)); }
@@ -299,7 +301,7 @@ export function sessionPage(database: DatabaseSync, input: SessionListPageInput)
   }
   const groupRoot = "COALESCE(json_extract(worktree_json,'$.sourceWorkspaceRoot'),workspace_root,'')";
   // 子 Agent 的会话只在父会话的「Agent」面板里看，不进侧栏列表；侧边对话只算进父会话的计数。
-  const conditions = ["archived=0", "is_child_session=0", "side_chat_parent_id IS NULL", VISIBLE_SESSION];
+  const conditions = ["archived=0", "is_child_session=0", "side_chat_parent_id IS NULL", "space_id IS NULL", VISIBLE_SESSION];
   const args: (string | number)[] = [];
   if (input.workspaceRoot !== undefined) { conditions.push(`${groupRoot}=?`); args.push(input.workspaceRoot); }
   if (input.pinned !== undefined) { conditions.push("pinned=?"); args.push(input.pinned ? 1 : 0); }
@@ -322,7 +324,7 @@ export function sessionPage(database: DatabaseSync, input: SessionListPageInput)
       pageArgs.push(after.updated_at, after.updated_at, after.session_id);
     }
     // Only this group's visible page crosses from SQLite into JavaScript.
-    const rows = boundedRows(prepare(database, `SELECT *,${SIDE_CHAT_COUNT} FROM session_catalog WHERE archived=0 AND is_child_session=0 AND side_chat_parent_id IS NULL AND ${VISIBLE_SESSION} AND ${groupRoot}=? AND pinned=?${cursorWhere} ORDER BY updated_at DESC,session_id ASC LIMIT ?`).iterate(...pageArgs, limit + 1), pageBudget) as Record<string, string | number | null>[];
+    const rows = boundedRows(prepare(database, `SELECT *,${SIDE_CHAT_COUNT} FROM session_catalog WHERE archived=0 AND is_child_session=0 AND side_chat_parent_id IS NULL AND space_id IS NULL AND ${VISIBLE_SESSION} AND ${groupRoot}=? AND pinned=?${cursorWhere} ORDER BY updated_at DESC,session_id ASC LIMIT ?`).iterate(...pageArgs, limit + 1), pageBudget) as Record<string, string | number | null>[];
     items.push(...rows.slice(0, limit).map(toSessionListItem));
     groups.push({ workspaceRoot: group.group_root, pinned: group.pinned === 1, hasMore: rows.length > limit });
   }
@@ -334,7 +336,7 @@ export function sessionPage(database: DatabaseSync, input: SessionListPageInput)
 const VISIBLE_SESSION = "COALESCE((SELECT value FROM index_state WHERE key='harness-kind:'||session_catalog.session_id),'')<>'harness-engineer'";
 
 // Side chats are listed under their parent, never as sidebar rows of their own.
-const SIDE_CHAT_COUNT = "(SELECT COUNT(*) FROM session_catalog AS side WHERE side.side_chat_parent_id=session_catalog.session_id AND side.archived=0) AS side_chat_count";
+const SIDE_CHAT_COUNT = "(SELECT COUNT(*) FROM session_catalog AS side WHERE side.side_chat_parent_id=session_catalog.session_id AND side.archived=0 AND side.space_id IS NULL) AS side_chat_count";
 
 /** Schema-9 indexes created before side chats get the column in place; no rebuild. */
 function addSideChatColumn(database: DatabaseSync): void {
@@ -345,9 +347,20 @@ function addSideChatColumn(database: DatabaseSync): void {
   database.exec("CREATE INDEX IF NOT EXISTS session_catalog_side_chat_idx ON session_catalog(side_chat_parent_id)");
 }
 
+/** Add nullable ownership fields to published and in-flight catalogs without invalidating schema-18 indexes. */
+export function addOwnershipColumns(database: DatabaseSync): void {
+  for (const table of ["session_catalog", "building_catalog_session_catalog", "building_usage_session_catalog"]) {
+    const columns = prepare(database, `PRAGMA table_info(${table})`).all() as { name: string }[];
+    if (!columns.length) continue;
+    for (const name of ["owner_agent_id", "space_id"]) if (!columns.some(column => column.name === name)) database.exec(`ALTER TABLE ${table} ADD COLUMN ${name} TEXT`);
+  }
+  database.exec("CREATE INDEX IF NOT EXISTS session_catalog_owner_idx ON session_catalog(owner_agent_id)");
+  database.exec("CREATE INDEX IF NOT EXISTS session_catalog_space_idx ON session_catalog(space_id)");
+}
+
 function toSessionListItem(row: Record<string, string | number | null>) {
   const worktree = row.worktree_json ? JSON.parse(String(row.worktree_json)) : undefined;
-  return { ...(row.has_pending_tasks == null ? {} : { hasPendingTasks: Number(row.has_pending_tasks) === 1 }), id: String(row.session_id), title: String(row.title ?? "New chat"), updatedAt: String(row.updated_at ?? ""), workspaceRoot: row.workspace_root ? String(row.workspace_root) : undefined, ...(worktree ? { worktree } : {}), pinned: Number(row.pinned ?? 0) === 1, archived: Number(row.archived ?? 0) === 1, accessState: String(row.access_state ?? "read-write") as "read-write" | "degraded" | "browse-only" | "corrupt", isChildSession: Number(row.is_child_session ?? 0) === 1, agentRunCount: Number(row.agent_run_count ?? 0), ...(row.agent_form ? { agentForm: String(row.agent_form) as "agent" | "chat" } : {}), ...(row.agent_mode ? { agentMode: String(row.agent_mode) as "chat" | "plan" | "agent" } : {}), ...(row.agent_mode_revision == null ? {} : { agentModeRevision: Number(row.agent_mode_revision) }), ...(row.side_chat_parent_id ? { sideChatParentId: String(row.side_chat_parent_id) } : {}), ...(Number(row.side_chat_count ?? 0) > 0 ? { sideChatCount: Number(row.side_chat_count) } : {}) };
+  return { ...(row.owner_agent_id ? { ownerAgentId: String(row.owner_agent_id) } : {}), ...(row.has_pending_tasks == null ? {} : { hasPendingTasks: Number(row.has_pending_tasks) === 1 }), id: String(row.session_id), title: String(row.title ?? "New chat"), updatedAt: String(row.updated_at ?? ""), workspaceRoot: row.workspace_root ? String(row.workspace_root) : undefined, ...(worktree ? { worktree } : {}), pinned: Number(row.pinned ?? 0) === 1, archived: Number(row.archived ?? 0) === 1, accessState: String(row.access_state ?? "read-write") as "read-write" | "degraded" | "browse-only" | "corrupt", isChildSession: Number(row.is_child_session ?? 0) === 1, agentRunCount: Number(row.agent_run_count ?? 0), ...(row.agent_form ? { agentForm: String(row.agent_form) as "agent" | "chat" } : {}), ...(row.agent_mode ? { agentMode: String(row.agent_mode) as "chat" | "plan" | "agent" } : {}), ...(row.agent_mode_revision == null ? {} : { agentModeRevision: Number(row.agent_mode_revision) }), ...(row.side_chat_parent_id ? { sideChatParentId: String(row.side_chat_parent_id) } : {}), ...(Number(row.side_chat_count ?? 0) > 0 ? { sideChatCount: Number(row.side_chat_count) } : {}) };
 }
 
 async function contextFallback(source: import("@actspace/session-storage").SessionQuerySource, events: readonly SessionEventEnvelopeV1[]): Promise<ReturnType<typeof queryContextHistory>> {

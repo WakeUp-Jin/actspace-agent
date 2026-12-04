@@ -49,6 +49,11 @@ export class SessionReadModel {
       key: "updatedAt", stateVersion: 1, init: () => header.createdAt, view: state => state,
       apply: (_, event) => event.time,
     });
+    // Constant work per appended event; ownership never scans Session history.
+    this.projections.register<string | null>({
+      key: "ownerAgentId", stateVersion: 1, init: () => null, view: state => state,
+      apply: (state, event) => event.type === "session/agent-set" && isRecord(event.data) && (event.data.ownerAgentId === null || typeof event.data.ownerAgentId === "string") ? event.data.ownerAgentId : state,
+    });
     // 上下文估算（agent-spec-request-record.md §6.3）：状态只含非对话项与两个对话合计，不随消息数增长；
     // 与估算无关的事件返回同一引用，注册表不重建、不推送。
     this.projections.register<ContextEstimateState>({
@@ -76,6 +81,8 @@ export class SessionReadModel {
       messages: surface.entries.map(entry => ({ kind: entry.node.kind, messageId: entry.node.messageId, content: entry.node.content, ...(entry.node.kind === "tool-result" ? { callId: entry.node.callId } : {}) })),
       tools: values.tools as readonly RuntimeToolView[], lineage: this.header.lineage as RuntimeJsonValue | null,
       ...(this.header.harnessEngineer ? { harnessEngineer: this.header.harnessEngineer } : {}),
+      ...(typeof values.ownerAgentId === "string" ? { ownerAgentId: values.ownerAgentId } : {}),
+      ...(this.header.space ? { space: this.header.space } : {}),
     };
   }
 }

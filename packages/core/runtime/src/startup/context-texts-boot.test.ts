@@ -38,7 +38,12 @@ it("loads the global texts before runtime and desktop and passes that same servi
     const lease = await runtime.harnesses.acquire("main");
     try {
       const tools = lease.getService<import("@actspace/tool-runtime").ToolRuntime>("tools.runtime")!;
-      expect(tools.registry.texts).toBe(texts);
+      // Each Harness owns its table over the Host hub (V1-02 §5): the Harness's tools and engines read its own copy,
+      // and the Host's `context.texts` sees what `main` registered.
+      const harnessTexts = lease.getService<ContextTextsService>("context.texts")!;
+      expect(harnessTexts).toBeDefined();
+      expect(harnessTexts).not.toBe(texts);
+      expect(tools.registry.texts).toBe(harnessTexts);
       const listed = new Set(texts.list().map(entry => entry.id));
       expect(C_TEXT_IDS).toHaveLength(77);
       for (const id of C_TEXT_IDS) expect(texts.list(), id).toContainEqual(expect.objectContaining({ id, owner: expect.objectContaining({ kind: "builtin" }) }));
@@ -62,7 +67,7 @@ it("loads the global texts before runtime and desktop and passes that same servi
       await sessions.create("texts-session", root, "chat");
       expect(await runtime.runs.run("texts-session", { content: "Hello", model: "test" })).toMatchObject({ outcome: "completed" });
       expect(observed.length).toBeGreaterThan(0);
-      expect(observed.every(value => value === texts)).toBe(true);
+      expect(observed.every(value => value === harnessTexts)).toBe(true);
       expect(texts.list()).toContainEqual(expect.objectContaining({
         id: "message/background-task/lost-agent",
         owner: { kind: "builtin", pluginId: "actspace.agent-runtime" },

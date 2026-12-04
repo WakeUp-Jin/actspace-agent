@@ -1,0 +1,71 @@
+import { useEffect, useState } from "react";
+import type { AgentModelRef, SpaceDetail } from "@actspace/shared";
+import { updateSpace } from "../../../api/spaces";
+import { describeFailure } from "../../../hooks/use-async-load";
+import { AgentModelSelect } from "../dialogs/AgentModelSelect";
+import { FieldInput, FieldTextarea, FormError, FormField } from "../roster/FormField";
+import { notifySpace } from "../toast/space-toast";
+import { SectionHead } from "./SectionHead";
+import { useBlurSave } from "./use-blur-save";
+
+/** 设置 › 基本（规范第 11 节）：每一项失焦自动保存，没有「保存」按钮。 */
+export function BasicSection({ detail }: { detail: SpaceDetail }) {
+  const { space, coordinator } = detail;
+  const spaceId = space.id;
+
+  const name = useBlurSave({
+    saved: space.name,
+    save: (next) => updateSpace(spaceId, { name: next }),
+    normalize: (text) => text.trim(),
+    validate: (next) => (next === "" ? "名字不能空" : null),
+  });
+  const workDir = useBlurSave({
+    saved: space.workDir ?? "",
+    save: (next) => updateSpace(spaceId, { workDir: next === "" ? null : next }),
+    normalize: (text) => text.trim(),
+  });
+  const instructions = useBlurSave({
+    saved: space.instructions,
+    save: (next) => updateSpace(spaceId, { instructions: next }),
+  });
+
+  const [model, setModel] = useState<AgentModelRef | null>(coordinator.model);
+  const [modelError, setModelError] = useState<string | null>(null);
+  useEffect(() => { setModel(coordinator.model); }, [coordinator.model]);
+  const changeModel = (next: AgentModelRef | null) => {
+    const previous = model;
+    setModel(next);
+    setModelError(null);
+    updateSpace(spaceId, { coordinatorModel: next }).then(
+      () => notifySpace("已保存"),
+      (failure: unknown) => { setModel(previous); setModelError(describeFailure(failure, "保存失败，请稍后重试。")); },
+    );
+  };
+
+  return (
+    <section aria-label="基本">
+      <SectionHead title="基本" lead="改完自动保存。" />
+      <div className="flex max-w-[560px] flex-col gap-5">
+        <FormField label="名字" htmlFor="space-set-name">
+          <FieldInput id="space-set-name" value={name.value} maxLength={60} onChange={(event) => name.onChange(event.target.value)} onBlur={name.onBlur} />
+          <FormError message={name.error} />
+        </FormField>
+        <FormField
+          label={<>工作目录 <small className="font-normal text-text-faint">一个 Space 一个</small></>}
+          htmlFor="space-set-workdir"
+        >
+          <FieldInput id="space-set-workdir" value={workDir.value} placeholder="不填用默认工作区" className="font-mono text-act-xs" onChange={(event) => workDir.onChange(event.target.value)} onBlur={workDir.onBlur} />
+          <FormError message={workDir.error} />
+        </FormField>
+        <FormField label="协调 Agent 的模型" hint="成员各自用自己的模型。">
+          <AgentModelSelect value={model} onChange={changeModel} ariaLabel="协调 Agent 的模型" />
+          <FormError message={modelError} />
+        </FormField>
+        <FormField label="说明" htmlFor="space-set-instructions" hint="每个成员开工前都会读这一段。">
+          <FieldTextarea id="space-set-instructions" rows={8} value={instructions.value} placeholder="例如：改价格表结构前，先问我。" onChange={(event) => instructions.onChange(event.target.value)} onBlur={instructions.onBlur} />
+          <FormError message={instructions.error} />
+        </FormField>
+      </div>
+    </section>
+  );
+}

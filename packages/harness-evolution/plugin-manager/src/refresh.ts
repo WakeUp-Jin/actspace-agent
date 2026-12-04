@@ -16,6 +16,8 @@ export type RefreshInput = {
   /** `plugin-types/` of the running app. */
   typesRoot: string;
   launch: LaunchChoice;
+  /** `main` (default) or an Agent id: whose approved state the rebuilt ids are written back to. */
+  harnessId?: string;
 };
 
 /** A bundle left out of this startup; passed to `HarnessControl` as `launch.skip`. */
@@ -51,7 +53,7 @@ export async function refreshSelection(input: RefreshInput): Promise<RefreshResu
   const withSkip = (launch: LaunchChoice) => ({ ...launch, ...(skip.length > 0 ? { skip } : {}) });
   if (rebuilt.length === 0) return { launch: withSkip(input.launch), rebuilt };
   const next = { ...remapSelection(selection, ids), ...(skip.length === 0 ? { hostDigest: current } : {}) };
-  const state = await readApprovedState(input.dataRoot);
+  const state = await readApprovedState(input.dataRoot, input.harnessId);
   const updated: ApprovedState = { ...state };
   if (state.pending) updated.pending = { ...remapSelection(state.pending, ids), edit: state.pending.edit };
   if (state.approved) updated.approved = remapSelection(state.approved, ids);
@@ -59,7 +61,7 @@ export async function refreshSelection(input: RefreshInput): Promise<RefreshResu
   if (input.launch.level === "pending" && state.pending?.commit === selection.commit) updated.pending = { ...next, edit: state.pending.edit };
   if (input.launch.level === "approved" && state.approved?.commit === selection.commit) updated.approved = next;
   if (input.launch.level === "last-good" && state.lastGood?.commit === selection.commit) updated.lastGood = next;
-  await writeApprovedState(input.dataRoot, updated);
+  await writeApprovedState(input.dataRoot, updated, input.harnessId);
   return { launch: withSkip({ level: input.launch.level, selection: next }), rebuilt };
 }
 

@@ -8,9 +8,10 @@ import type { SessionEventEnvelopeV1 } from "@actspace/session-journal";
 export function projectQueryCatalog(db: ProjectionDatabase, descriptor: SessionQuerySource, events: readonly SessionEventEnvelopeV1[], reset: boolean) {
   const h = descriptor.header;
   prepare(db, "INSERT OR REPLACE INTO index_state(key,value) VALUES(?,?)").run(`harness-kind:${h.sessionId}`, h.harnessEngineer ? "harness-engineer" : "");
-  const row = prepare(db, "SELECT title,workspace_root,pinned,archived,updated_at,agent_run_count,agent_mode,agent_mode_revision FROM session_catalog WHERE session_id=?").get(h.sessionId) as Record<string, string | number | null>;
+  prepare(db, "INSERT OR REPLACE INTO index_state(key,value) VALUES(?,?)").run(`space-role:${h.sessionId}`, h.space?.role ?? "");
+  const row = prepare(db, "SELECT owner_agent_id,title,workspace_root,pinned,archived,updated_at,agent_run_count,agent_mode,agent_mode_revision FROM session_catalog WHERE session_id=?").get(h.sessionId) as Record<string, string | number | null>;
   const previous = { ...row };
-  if (reset) Object.assign(row, { title: null, workspace_root: h.cwd ?? null, pinned: 0, archived: 0, updated_at: new Date(h.createdAt).toISOString(), agent_run_count: 0, agent_mode: h.createdWith.initialAgentMode ?? (h.createdWith.presetId === "actspace.chat" ? "chat" : "agent"), agent_mode_revision: 0 });
+  if (reset) Object.assign(row, { owner_agent_id: null, title: null, workspace_root: h.cwd ?? null, pinned: 0, archived: 0, updated_at: new Date(h.createdAt).toISOString(), agent_run_count: 0, agent_mode: h.createdWith.initialAgentMode ?? (h.createdWith.presetId === "actspace.chat" ? "chat" : "agent"), agent_mode_revision: 0 });
   if (reset) prepare(db, "DELETE FROM session_excerpt_search WHERE session_id=?").run(h.sessionId);
   if (reset) prepare(db, "DELETE FROM catalog_pending_tasks WHERE session_id=?").run(h.sessionId);
   const excerpt = prepare(db, "INSERT INTO session_excerpt_search(session_id,event_seq,content) VALUES(?,?,?)");
@@ -25,6 +26,7 @@ export function projectQueryCatalog(db: ProjectionDatabase, descriptor: SessionQ
     const data = (event.data && typeof event.data === "object" && !Array.isArray(event.data) ? event.data : {}) as Record<string, unknown>;
     projectPendingTaskHint(db, h.sessionId, event.type, data);
     if (event.type === "session/title-set") row.title = typeof data.title === "string" ? titleText(data.title) : null;
+    if (event.type === "session/agent-set" && (data.ownerAgentId === null || typeof data.ownerAgentId === "string")) row.owner_agent_id = data.ownerAgentId;
     if (event.type === "session/workspace-set" && typeof data.workspaceRoot === "string" && data.workspaceRoot.trim()) row.workspace_root = data.workspaceRoot;
     if (event.type === "session/pinned-set" && typeof data.pinned === "boolean") row.pinned = Number(data.pinned);
     if (event.type === "session/archived-set" && typeof data.archived === "boolean") row.archived = Number(data.archived);
@@ -34,7 +36,7 @@ export function projectQueryCatalog(db: ProjectionDatabase, descriptor: SessionQ
   }
   prepare(db, "UPDATE session_catalog SET title=?,workspace_root=?,pinned=?,archived=?,updated_at=?,agent_run_count=?,agent_mode=?,agent_mode_revision=? WHERE session_id=?").run(row.title, row.workspace_root, row.pinned, row.archived, row.updated_at, row.agent_run_count, row.agent_mode, row.agent_mode_revision, h.sessionId);
   const lineage = h.lineage;
-  prepare(db, "UPDATE session_catalog SET is_child_session=?,side_chat_parent_id=? WHERE session_id=?").run(lineage?.origin === "delegation" ? 1 : 0, lineage?.origin === "side-chat" ? lineage.parentSessionId : null, h.sessionId);
+  prepare(db, "UPDATE session_catalog SET is_child_session=?,side_chat_parent_id=?,owner_agent_id=?,space_id=? WHERE session_id=?").run(lineage?.origin === "delegation" ? 1 : 0, lineage?.origin === "side-chat" ? lineage.parentSessionId : null, row.owner_agent_id, h.space?.spaceId ?? null, h.sessionId);
   prepare(db, "UPDATE session_catalog SET has_pending_tasks=EXISTS(SELECT 1 FROM catalog_pending_tasks WHERE session_id=?) WHERE session_id=?").run(h.sessionId, h.sessionId);
   if (previous.title !== row.title) {
     prepare(db, "DELETE FROM session_search WHERE rowid IN (SELECT rowid FROM session_catalog WHERE session_id=?)").run(h.sessionId);

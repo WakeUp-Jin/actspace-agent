@@ -16,6 +16,8 @@ interface PendingEntry {
   resolve: (decision: DesktopRuntimeApprovalDecision) => void;
   request: DesktopRuntimeApprovalRequest;
   sessionId: string;
+  /** The Agent that owns the Session; absent for a base session. */
+  ownerAgentId?: string;
   agentRunId: string;
   expiresAt: number;
   timer: ReturnType<typeof setTimeout>;
@@ -69,10 +71,12 @@ export class PendingApprovalRegistry implements DesktopRuntimeApprovalPort {
         this.externalOnApprovalResolved?.(request, decision, sessionId, agentRunId);
       }, this.timeoutMs);
 
+      const ownerAgentId = request.ownerAgentId;
       this.pending.set(request.id, {
         resolve,
         request,
         sessionId,
+        ...(ownerAgentId === undefined ? {} : { ownerAgentId }),
         agentRunId,
         expiresAt,
         timer,
@@ -118,10 +122,12 @@ export class PendingApprovalRegistry implements DesktopRuntimeApprovalPort {
     return count;
   }
 
-  listPending(sessionId?: string): Array<DesktopRuntimeApprovalRequest & { readonly expiresAt: number }> {
+  /** Pending requests, optionally of one Session and/or of the Sessions one Agent owns (`ownerAgentId`). */
+  listPending(sessionId?: string, ownerAgentId?: string): Array<DesktopRuntimeApprovalRequest & { readonly expiresAt: number }> {
     const result: Array<DesktopRuntimeApprovalRequest & { readonly expiresAt: number }> = [];
     for (const entry of this.pending.values()) {
       if (sessionId && entry.sessionId !== sessionId) continue;
+      if (ownerAgentId !== undefined && entry.ownerAgentId !== ownerAgentId) continue;
       result.push({
         ...entry.request,
         expiresAt: entry.expiresAt,

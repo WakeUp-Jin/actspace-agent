@@ -26,6 +26,13 @@ export async function validateCandidate(request: HarnessMountRequest, host: Harn
     if (validator) {
       const module = await importArtifactModule(artifact, validator) as { validate?: (value: unknown) => unknown };
       if (typeof module.validate !== "function" || await module.validate(structuredClone(entry.config)) !== true) throw new HarnessControlError("CONTRACT_MISMATCH", `Invalid configuration: ${entry.entryId}`);
-    } else if (canonical(entry.config) !== canonical(behavior.config)) throw new HarnessControlError("CONTRACT_MISMATCH", `Configuration override requires validator: ${entry.entryId}`);
+    } else if (canonical(withoutHarnessId(entry.config)) !== canonical(withoutHarnessId(behavior.config))) throw new HarnessControlError("CONTRACT_MISMATCH", `Configuration override requires validator: ${entry.entryId}`);
   }
+}
+
+/** `harnessId` is set by the Host for the Harness a row is mounted in, not by the plugin author, so it is not a configuration override. */
+function withoutHarnessId(config: unknown): unknown {
+  if (config === null || typeof config !== "object" || Array.isArray(config) || !("harnessId" in config)) return config;
+  const { harnessId: _harnessId, ...rest } = config as Record<string, unknown>;
+  return rest;
 }

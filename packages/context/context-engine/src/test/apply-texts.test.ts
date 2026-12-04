@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { ContextTextRegistry } from "../../../context-texts/src/registry.js";
+import { ContextTextHub } from "../../../context-texts/src/hub.js";
 import { ToolRegistry } from "../../../../core/tool-runtime/src/registry.js";
 import { applyContextTexts } from "../apply-texts.js";
 import { ContextEngine } from "../engine.js";
@@ -27,6 +28,38 @@ it("keeps requests byte-for-byte identical without context files, and repeated i
   const expected = JSON.stringify(await before.toLlmInput(await before.getContext(request)));
   expect(JSON.stringify(await after.toLlmInput(await after.getContext(request)))).toBe(expected);
   expect(JSON.stringify(await after.toLlmInput(await after.getContext(request)))).toBe(expected);
+});
+/** The Host registers the shared defaults once; the Harness registers its own rows (V1-02 §5). */
+function setupHub(harnessIds: readonly string[]) {
+  const hub = new ContextTextHub();
+  const host = hub.host();
+  for (const entry of TEXTS) host.register(entry);
+  const harnesses = new Map(harnessIds.map(id => [id, hub.harness(id)] as const));
+  for (const texts of harnesses.values()) for (const [id, text] of [["system/rule", "Rule"], ["system/wrapped", "Body"]]) texts.register({ id, text, variables: [], resident: true, owner: { kind: "builtin", pluginId: "test" } });
+  return { hub, host, harnesses };
+}
+it("only the base Harness present: the request is byte-for-byte the one a single registry builds", async () => {
+  const raw = fixture();
+  const single = new ContextEngine({ resolve: () => raw, texts: setup() });
+  const { harnesses, host } = setupHub(["main"]);
+  const viaHub = new ContextEngine({ resolve: () => raw, texts: harnesses.get("main")! });
+  const expected = JSON.stringify(await single.toLlmInput(await single.getContext(request)));
+  expect(JSON.stringify(await viaHub.toLlmInput(await viaHub.getContext(request)))).toBe(expected);
+  // The Host reads the base Harness's table.
+  const viaHost = new ContextEngine({ resolve: () => raw, texts: host });
+  expect(JSON.stringify(await viaHost.toLlmInput(await viaHost.getContext(request)))).toBe(expected);
+});
+it("two Harnesses with different context files each send their own text; the Host reads main's", async () => {
+  const raw = fixture();
+  const { harnesses, host } = setupHub(["main", "agt_worker"]);
+  const bundle = (text: string) => [{ name: "bundle", order: 0, files: [{ entryId: "system/rule", path: "context/system/rule.md", mode: "append" as const, text }] }];
+  harnesses.get("main")!.registerBundles(bundle("Main extra"));
+  harnesses.get("agt_worker")!.registerBundles(bundle("Worker extra"));
+  const system = async (texts: Parameters<typeof applyContextTexts>[1]) => JSON.stringify(applyContextTexts(raw, texts).content.system.sections.find(section => section.id === "rule")!.content);
+  expect(await system(harnesses.get("main")!)).toContain("Main extra");
+  expect(await system(harnesses.get("agt_worker")!)).toContain("Worker extra");
+  expect(await system(harnesses.get("agt_worker")!)).not.toContain("Main extra");
+  expect(await system(host)).toContain("Main extra");
 });
 it("replaces only rule bodies, keeps wrappers and unknown sections, removes empty sections and appends bundle system text last", () => {
   const texts = setup();

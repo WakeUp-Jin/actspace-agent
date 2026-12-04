@@ -1,0 +1,180 @@
+import { useEffect, useState } from "react";
+import { ChevronLeft, ChevronRight, LayoutGrid, MessageSquare, Pencil, Sparkles, SquarePen } from "lucide-react";
+import type { AgentDetail, AgentRecord, SpaceSummary, UsableModelView } from "@actspace/shared";
+import { getAgentDetail } from "../../../api/agents";
+import { listSpaces } from "../../../api/spaces";
+import { useAsyncLoad } from "../../../hooks/use-async-load";
+import { Button } from "../../ui/Button";
+import { PlainButton } from "../../ui/PlainButton";
+import { AgentAvatar, SpaceAvatar } from "../avatar/AgentAvatar";
+import { LoadFailure, LoadingNote } from "./LoadNotice";
+import { modelLabelOf } from "./agent-model-options";
+import { agoText } from "./roster-format";
+
+const CHIP_CLASS = "inline-flex h-5 items-center whitespace-nowrap rounded-act-xs bg-surface-subtle px-1.75 text-act-xs text-text-muted";
+const PANEL_CLASS = "divide-y divide-line/60 overflow-hidden rounded-act-group border border-line bg-surface";
+const ROW_CLASS = "flex min-h-[44px] items-center gap-3 px-3.5 py-2";
+
+function Section({ title, aside, children }: { title: string; aside?: string; children: React.ReactNode }) {
+  return (
+    <section className="mt-6 flex min-w-0 flex-col gap-2">
+      <h3 className="m-0 flex items-baseline gap-1.5 text-act-sm font-semibold text-text-main">
+        {title}
+        {aside ? <small className="text-act-xs font-normal text-text-faint">{aside}</small> : null}
+      </h3>
+      {children}
+    </section>
+  );
+}
+
+function KeyValue({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <>
+      <span className="text-act-xs text-text-faint">{label}</span>
+      <span className="min-w-0 text-act-sm text-text-main">{children}</span>
+    </>
+  );
+}
+
+/** 详情页（界面规范第 13 节）。读不到时给「返回名册」。 */
+export function AgentDetailView({ agent, models, reloadKey, onBack, onNewSession, onEdit, onDelete, onOpenSession, onOpenSpace, onOpenEvolution }: {
+  agent: AgentRecord;
+  models: readonly UsableModelView[] | null;
+  /** 改了名字、模型等之后换一个值，详情就重读。 */
+  reloadKey: unknown;
+  onBack: () => void;
+  onNewSession: () => void;
+  onEdit: () => void;
+  onDelete: () => void;
+  onOpenSession: (sessionId: string) => void;
+  /** 进某个 Space；带 agentId 时顺带打开这个成员的标签。 */
+  onOpenSpace: (spaceId: string, agentId?: string) => void;
+  onOpenEvolution: () => void;
+}) {
+  const { state, reload } = useAsyncLoad(() => getAgentDetail(agent.id), [agent.id, reloadKey]);
+  // Space 是否已归档：详情只给 Space 名，归档与否从列表取；取不到不影响页面，只是不写「已归档」。
+  const [spaces, setSpaces] = useState<ReadonlyMap<string, SpaceSummary>>(new Map());
+  useEffect(() => {
+    let alive = true;
+    listSpaces().then(
+      (list) => { if (alive) setSpaces(new Map(list.map((space) => [space.id, space]))); },
+      () => undefined,
+    );
+    return () => { alive = false; };
+  }, [reloadKey]);
+
+  return (
+    <div className="mx-auto w-full max-w-[760px] px-[var(--conversation-inline-padding)] pb-12 pt-6">
+      <Button variant="ghost" size="sm" onClick={onBack} className="-ml-2"><ChevronLeft size={13} aria-hidden="true" />名册</Button>
+      <div className="mt-2 flex flex-wrap items-center gap-x-3.5 gap-y-3">
+        <AgentAvatar id={agent.id} avatar={agent.avatar} size={56} />
+        <div className="min-w-0 flex-1 basis-[200px]">
+          <h1 className="m-0 truncate text-act-xl font-semibold text-text-main">{agent.name}</h1>
+          <p className="mt-0.5 text-act-sm leading-relaxed text-text-muted">{agent.description || "还没写擅长什么。"}</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="primary" size="md" onClick={onNewSession}><SquarePen size={13} aria-hidden="true" />在它下面新建会话</Button>
+          <Button variant="secondary" size="md" onClick={onEdit}><Pencil size={13} aria-hidden="true" />编辑</Button>
+          <Button variant="danger" size="md" onClick={onDelete}>删除</Button>
+        </div>
+      </div>
+
+      {state.status === "loading" ? <LoadingNote className="mt-6" /> : null}
+      {state.status === "error" ? <LoadFailure className="mt-6" message={state.message} onRetry={reload} extra={<Button variant="ghost" size="xs" onClick={onBack}>返回名册</Button>} /> : null}
+      {state.status === "ready" && state.value === null ? (
+        <p className="mt-6 text-act-sm text-text-muted">读不到这个 Agent。 <Button variant="ghost" size="xs" onClick={onBack}>返回名册</Button></p>
+      ) : null}
+      {state.status === "ready" && state.value ? (
+        <DetailBody agent={agent} detail={state.value} models={models} spaces={spaces} onOpenSession={onOpenSession} onOpenSpace={onOpenSpace} onOpenEvolution={onOpenEvolution} />
+      ) : null}
+    </div>
+  );
+}
+
+function DetailBody({ agent, detail, models, spaces, onOpenSession, onOpenSpace, onOpenEvolution }: {
+  agent: AgentRecord;
+  detail: AgentDetail;
+  models: readonly UsableModelView[] | null;
+  spaces: ReadonlyMap<string, SpaceSummary>;
+  onOpenSession: (sessionId: string) => void;
+  /** 进某个 Space；带 agentId 时顺带打开这个成员的标签。 */
+  onOpenSpace: (spaceId: string, agentId?: string) => void;
+  onOpenEvolution: () => void;
+}) {
+  const memberships = new Map(detail.spaces.map((space) => [space.spaceId, space]));
+  const spaceList = [...memberships.values()].filter((space, index, all) => all.findIndex((other) => other.spaceId === space.spaceId) === index);
+  const records = detail.recentSessions;
+  return (
+    <>
+      <Section title="配置摘要">
+        <div className={PANEL_CLASS}>
+          <div className="grid grid-cols-[88px_minmax(0,1fr)] items-baseline gap-x-3 gap-y-2 px-3.5 py-3">
+            <KeyValue label="模型">{modelLabelOf(agent.model, models)}</KeyValue>
+            <KeyValue label="插件包">{detail.config.bundles.length ? detail.config.bundles.join("、") : <span className="text-text-faint">没有</span>}</KeyValue>
+            <KeyValue label="context 文件">{detail.config.contextFiles.length ? detail.config.contextFiles.join("、") : <span className="text-text-faint">没有</span>}</KeyValue>
+          </div>
+        </div>
+      </Section>
+
+      <Section title="配置" aside="只读">
+        <div className={PANEL_CLASS}>
+          <div className="grid grid-cols-[88px_minmax(0,1fr)] items-baseline gap-x-3 gap-y-2 px-3.5 py-3">
+            <KeyValue label="启用的插件包">
+              {detail.config.bundles.length ? <span className="flex flex-wrap gap-1.5">{detail.config.bundles.map((name) => <span key={name} className={CHIP_CLASS}>{name}</span>)}</span> : <span className="text-text-faint">没有</span>}
+            </KeyValue>
+            <KeyValue label="context 文件">
+              {detail.config.contextFiles.length ? <span className="flex flex-wrap gap-1.5">{detail.config.contextFiles.map((name) => <code key={name} className={`${CHIP_CLASS} font-mono`}>{name}</code>)}</span> : <span className="text-text-faint">没有</span>}
+            </KeyValue>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 px-3.5 py-2.5 text-act-xs text-text-muted">
+            <Sparkles size={13} aria-hidden="true" className="shrink-0 text-text-faint" />
+            <span>由 Harness 自进化改，这里只看。</span>
+            <Button variant="ghost" size="xs" onClick={onOpenEvolution}>看它的修改</Button>
+          </div>
+        </div>
+      </Section>
+
+      <Section title="名下的记录" aside={`${records.length} 条`}>
+        <div className={PANEL_CLASS}>
+          {records.length === 0 ? <p className={`${ROW_CLASS} text-act-xs text-text-faint`}>还没有记录。</p> : null}
+          {records.map((record) => {
+            const space = record.spaceId ? memberships.get(record.spaceId) : undefined;
+            const summary = record.spaceId ? spaces.get(record.spaceId) : undefined;
+            const isWork = record.spaceId !== undefined;
+            const title = record.title?.trim() || (isWork ? `${space?.spaceName ?? "Space"} 的工作记录` : "一对一会话");
+            const note = isWork ? `工作记录 · ${summary?.archivedAt ? "已归档" : space?.spaceName ?? "Space"}` : `一对一会话 · ${agoText(record.updatedAt)}`;
+            return (
+              <PlainButton
+                key={record.sessionId}
+                className={`${ROW_CLASS} w-full transition-colors hover:bg-hover-overlay`}
+                onClick={() => (record.spaceId ? onOpenSpace(record.spaceId, agent.id) : onOpenSession(record.sessionId))}
+              >
+                <span className="flex shrink-0 text-text-muted">{isWork ? <LayoutGrid size={14} aria-hidden="true" /> : <MessageSquare size={14} aria-hidden="true" />}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-act-sm font-medium text-text-main">{title}</span>
+                  <span className="block truncate text-act-xs text-text-muted">{note}</span>
+                </span>
+                <ChevronRight size={13} aria-hidden="true" className="shrink-0 text-text-faint" />
+              </PlainButton>
+            );
+          })}
+        </div>
+      </Section>
+
+      <Section title="在哪些 Space 里">
+        {spaceList.length === 0 ? (
+          <p className="text-act-xs text-text-faint">还没拉进任何 Space。</p>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            {spaceList.map((space) => (
+              <Button key={space.spaceId} variant="secondary" size="sm" onClick={() => onOpenSpace(space.spaceId)}>
+                {spaces.get(space.spaceId) ? <SpaceAvatar avatar={spaces.get(space.spaceId)?.avatar ?? 0} size={16} /> : null}
+                {space.spaceName}
+              </Button>
+            ))}
+          </div>
+        )}
+      </Section>
+    </>
+  );
+}

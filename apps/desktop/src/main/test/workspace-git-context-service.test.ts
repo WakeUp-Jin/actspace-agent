@@ -7,6 +7,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { AppDataRoots } from "../app-paths";
 import type { GitRunner } from "../git/run-git";
 import {
+  createHostWorktreePort,
   getWorkspaceGitContext,
   prepareExecutionContext,
   rollbackPreparedExecution,
@@ -230,5 +231,44 @@ describe("workspace Git context service", () => {
     }, roots, { createId: () => "87654321" });
 
     expect(result).toEqual({ ok: false, code: "no_head", message: "Git repository has no commits yet." });
+  });
+});
+
+describe("Host worktree port for Space Workers", () => {
+  it("gives each caller its own worktree of a git repository, then removes one that was never used", async (context) => {
+    if (!gitAvailable) context.skip();
+    const roots = await createRoots();
+    const head = await initRepository(roots);
+    const port = createHostWorktreePort(roots);
+
+    const first = await port.create({ sourceWorkspaceRoot: roots.workspaceRoot });
+    const second = await port.create({ sourceWorkspaceRoot: roots.workspaceRoot });
+    if (first.status !== "created" || second.status !== "created") throw new Error("worktree not created");
+    expect(first.workspaceRoot).not.toBe(second.workspaceRoot);
+    expect(first.workspaceRoot).not.toBe(roots.workspaceRoot);
+    expect(first.worktree).toMatchObject({ kind: "worktree", sourceWorkspaceRoot: roots.workspaceRoot, baseBranch: "main", baseCommit: head });
+    expect(first.worktree.branch).toMatch(/^actspace\//);
+    expect(first.worktree.branch).not.toBe(second.worktree.branch);
+    // Each is a real checkout on its own branch, so one Worker's edit never lands in another's directory.
+    await writeFile(join(first.workspaceRoot, "README.md"), "edited by first\n", "utf8");
+    expect(await readFile(join(second.workspaceRoot, "README.md"), "utf8")).toBe("initial\n");
+    expect(await readFile(join(roots.workspaceRoot, "README.md"), "utf8")).toBe("initial\n");
+
+    await port.remove(second.worktree);
+    await expect(stat(second.workspaceRoot)).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(stat(first.workspaceRoot)).resolves.toBeTruthy();
+  });
+
+  it("reports a non-repository directory as not a repository, without creating anything", async (context) => {
+    if (!gitAvailable) context.skip();
+    const roots = await createRoots();
+    expect(await createHostWorktreePort(roots).create({ sourceWorkspaceRoot: roots.workspaceRoot })).toEqual({ status: "not_repository" });
+  });
+
+  it("reports a repository without commits as a failure the caller can fall back from", async (context) => {
+    if (!gitAvailable) context.skip();
+    const roots = await createRoots();
+    await git(roots.workspaceRoot, ["init", "-b", "main"]);
+    expect(await createHostWorktreePort(roots).create({ sourceWorkspaceRoot: roots.workspaceRoot })).toMatchObject({ status: "failed" });
   });
 });

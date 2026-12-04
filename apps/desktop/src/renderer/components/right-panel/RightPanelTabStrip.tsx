@@ -27,6 +27,10 @@ export type RightPanelTabStripItem = {
   icon?: ReactNode;
   /** 关闭按钮的动词，默认「关闭」（侧边对话是「收起」）。 */
   closeVerb?: string;
+  /** 固定标签（Space 的动态 / 看板 / 成员 / 库）：不能关，没有关闭按钮。 */
+  fixed?: boolean;
+  /** 标签文字右边的小标记（看板的蓝点）。 */
+  badge?: ReactNode;
 };
 
 // 右侧预留两个 chrome 控件（+ 新建对象 / 折叠面板）的宽度，tab 永远不会滑到按钮下方造成重叠。
@@ -148,20 +152,23 @@ export function RightPanelTabStrip({
               >
                 {tabLabel}
               </button>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <button
-                    className={`${RIGHT_TAB_CLOSE_CLASS} ${isClosing ? "opacity-100" : ""}`}
-                    type="button"
-                    aria-label={isClosing ? `正在关闭 ${tab.title}` : `${tab.closeVerb ?? "关闭"} ${tab.title}`}
-                    disabled={isClosing}
-                    onClick={() => onClose(tab.id)}
-                  >
-                    {isClosing ? <LoaderCircle size={12} className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <X size={12} aria-hidden="true" />}
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent>{tab.closeHint ?? (isClosing ? "正在关闭…" : `${tab.closeVerb ?? "关闭"} ${tab.title}`)}</TooltipContent>
-              </Tooltip>
+              {tab.badge ? <span className="-ml-1.5 inline-flex shrink-0 items-center">{tab.badge}</span> : null}
+              {tab.fixed ? <span className="-mr-1" aria-hidden="true" /> : (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button
+                      className={`${RIGHT_TAB_CLOSE_CLASS} ${isClosing ? "opacity-100" : ""}`}
+                      type="button"
+                      aria-label={isClosing ? `正在关闭 ${tab.title}` : `${tab.closeVerb ?? "关闭"} ${tab.title}`}
+                      disabled={isClosing}
+                      onClick={() => onClose(tab.id)}
+                    >
+                      {isClosing ? <LoaderCircle size={12} className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <X size={12} aria-hidden="true" />}
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent>{tab.closeHint ?? (isClosing ? "正在关闭…" : `${tab.closeVerb ?? "关闭"} ${tab.title}`)}</TooltipContent>
+                </Tooltip>
+              )}
             </span>
           );
         })}
@@ -207,18 +214,21 @@ export function RightPanelTabStrip({
                     <span className={RIGHT_TAB_MENU_LABEL_CLASS} title={tabLabel}>
                       {tabLabel}
                     </span>
-                    <button
-                      type="button"
-                      className={RIGHT_TAB_MENU_CLOSE_CLASS}
-                      aria-label={isClosing ? `正在关闭 ${tab.title}` : `${tab.closeVerb ?? "关闭"} ${tab.title}`}
-                      disabled={isClosing}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        onClose(tab.id);
-                      }}
-                    >
-                      {isClosing ? <LoaderCircle size={12} className="animate-spin motion-reduce:animate-none" /> : <X size={12} />}
-                    </button>
+                    {tab.badge ? <span className="inline-flex shrink-0 items-center">{tab.badge}</span> : null}
+                    {tab.fixed ? null : (
+                      <button
+                        type="button"
+                        className={RIGHT_TAB_MENU_CLOSE_CLASS}
+                        aria-label={isClosing ? `正在关闭 ${tab.title}` : `${tab.closeVerb ?? "关闭"} ${tab.title}`}
+                        disabled={isClosing}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          onClose(tab.id);
+                        }}
+                      >
+                        {isClosing ? <LoaderCircle size={12} className="animate-spin motion-reduce:animate-none" /> : <X size={12} />}
+                      </button>
+                    )}
                   </div>
                 );
               })}

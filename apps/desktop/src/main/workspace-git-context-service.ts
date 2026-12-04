@@ -3,6 +3,7 @@ import { mkdir, rm, stat } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { homePath } from "@actspace/shared";
 import type {
+  HostWorktreePort,
   SessionWorktreeContext,
   TurnExecutionContextInput,
   WorkspaceGitContext,
@@ -292,6 +293,28 @@ export async function prepareExecutionContext(
       durationMs,
       environmentSetup: "none",
     },
+  };
+}
+
+/**
+ * The Host worktree capability Space uses for its second and later Workers (V1-03 §4.2). It is the desktop's own
+ * "Worktree" run location, so the directory (`<dataRoot>/worktrees/<id>/<repo>`) and branch (`actspace/<id>`) follow the
+ * same convention and show up in the session like any other worktree session.
+ */
+export function createHostWorktreePort(roots: AppDataRoots, runner: GitRunner = runGitCommand): HostWorktreePort {
+  return {
+    async create({ sourceWorkspaceRoot }) {
+      const prepared = await prepareExecutionContext({ runLocation: "worktree", sourceWorkspaceRoot }, roots, { runner });
+      if (prepared.ok) {
+        return prepared.worktree
+          ? { status: "created", workspaceRoot: prepared.workspaceRoot, worktree: prepared.worktree }
+          : { status: "failed", message: "The Worktree run location returned no worktree." };
+      }
+      return prepared.code === "not_repository"
+        ? { status: "not_repository" }
+        : { status: "failed", message: prepared.message };
+    },
+    remove: (worktree) => rollbackPreparedWorktree(worktree, runner),
   };
 }
 

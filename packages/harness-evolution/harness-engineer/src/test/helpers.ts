@@ -66,7 +66,7 @@ export function fakeEdits(): FakeEdits {
     decide: (async (...args: unknown[]) => { edits.calls.decide.push(args); return { outcome: "rejected" }; }) as never,
     retry: (async (...args: unknown[]) => { edits.calls.retry.push(args); return { outcome: "approved", effective: "idle", applied: false }; }) as never,
     abandon: (async (...args: unknown[]) => { edits.calls.abandon.push(args); }) as never,
-    evolutionEdits: async () => edits.edits,
+    evolutionEdits: async (filter?: { readonly agentId?: string }) => filter?.agentId ? edits.edits.filter((edit) => edit.agentId === filter.agentId) : edits.edits,
     evolutionEdit: async (name: string) => edits.edits.find((edit) => edit.id === name),
     evolutionHistory: async () => edits.history,
     subscribe: ((listener: (change: never) => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; }) as never,

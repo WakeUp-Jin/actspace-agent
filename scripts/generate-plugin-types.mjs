@@ -122,7 +122,9 @@ export function pathsFor(outDir) {
     const add = (subpath, target) => {
       if (!target) return;
       const key = subpath === "." ? name : `${name}/${subpath.slice(2)}`;
-      const file = path.posix.join("node_modules", name, target.replace(/^\.\//, ""));
+      let file = path.posix.join("node_modules", name, target.replace(/^\.\//, ""));
+      // A `types` that names a directory (e.g. "./types") means its index.d.ts; NodeNext does not resolve a directory through `paths`.
+      if (!file.includes("*") && fs.existsSync(path.join(outDir, file)) && fs.statSync(path.join(outDir, file)).isDirectory()) file = path.posix.join(file, "index.d.ts");
       if (!file.includes("*") && !fs.existsSync(path.join(outDir, file))) return;
       paths[key] = [`./${file}`];
     };

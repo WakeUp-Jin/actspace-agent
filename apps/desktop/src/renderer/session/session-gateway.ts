@@ -18,6 +18,8 @@ export type SendTarget = {
   readonly localWorkspaceRoot?: string | null;
   readonly runLocation?: import("@actspace/shared").SessionRunLocation;
   readonly branch?: string;
+  /** 本机：新建页选的全局 Agent；没选就是普通会话。远端会话不带。 */
+  readonly agentId?: string;
 };
 
 export type SessionGatewayDeps = {
@@ -79,7 +81,7 @@ export function createSessionGateway(deps: SessionGatewayDeps): SessionGateway {
       const remote = target.kind === "remote";
       const created = await deps.createSession(remote
         ? { hostId: target.hostId, ...(send.remoteWorkspaceId ? { workspaceId: send.remoteWorkspaceId } : {}), agentForm: agentForm(options) }
-        : { ...(send.localWorkspaceRoot ? { workspaceRoot: send.localWorkspaceRoot } : {}), ...(send.runLocation ? { runLocation: send.runLocation } : {}), ...(send.branch ? { branch: send.branch } : {}), agentForm: agentForm(options) });
+        : { ...(send.localWorkspaceRoot ? { workspaceRoot: send.localWorkspaceRoot } : {}), ...(send.runLocation ? { runLocation: send.runLocation } : {}), ...(send.branch ? { branch: send.branch } : {}), ...(send.agentId ? { agentId: send.agentId } : {}), agentForm: agentForm(options) });
       if (!created) throw new Error(remote ? "Unable to create remote Session" : "Unable to create Session");
       if (remote) {
         deps.recordRemoteSession(created.meta.id, {

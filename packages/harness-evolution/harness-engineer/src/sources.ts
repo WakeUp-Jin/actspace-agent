@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { serviceKey } from "@actspace/cordis-adapter";
-import type { HarnessStatsQueryResult, HarnessRevisionMetrics, HarnessStatsRange } from "@actspace/shared";
+import { HARNESS_STATS_BASE_AGENT, type HarnessStatsQueryResult, type HarnessRevisionMetrics, type HarnessStatsRange } from "@actspace/shared";
 import type { EvolutionHistoryEntry, EvolutionEditDetail } from "@actspace/shared";
 import type { RuntimeSessionListItem } from "@actspace/shared/runtime-v2";
 
@@ -25,7 +25,9 @@ export type InputSourceContext = {
   /** `<dataRoot>/harness/evolution/runs/<运行编号>/`，已经建好。 */
   readonly runDir: string;
   readonly dataRoot: string;
-  /** 上一次运行的开始时间；没有上一次就没有。 */
+  /** 这一次处理的是哪个 Agent；没有就是底座（普通会话）。 */
+  readonly agentId?: string;
+  /** 这个目标上一次处理的开始时间；没有上一次就没有。 */
   readonly previousRunStartedAt?: string;
   readonly signal: AbortSignal;
 };
@@ -47,6 +49,14 @@ export const HARNESS_INPUT_SOURCES_SERVICE = serviceKey<InputSourceRegistry>(HAR
 
 // ── 三个内置输入源 ──
 
+/**
+ * 一个目标（Agent 或底座）名下的会话：按 `ownerAgentId` 筛，只排除工程师自己的会话。底座是没有归属的普通会话；
+ * 协调 Agent 的会话（Space 里 `role` 是 coordinator）第一版不自进化，也不当普通会话用。
+ */
+export function sessionsOfTarget(sessions: readonly RuntimeSessionListItem[], agentId: string | undefined): readonly RuntimeSessionListItem[] {
+  return sessions.filter(session => !session.harnessEngineer && (agentId === undefined ? session.ownerAgentId === undefined && session.space?.role !== "coordinator" : session.ownerAgentId === agentId));
+}
+
 export type TranscriptsPort = {
   backfill(): Promise<readonly string[]>;
   writeInventory(path: string, sessions: readonly RuntimeSessionListItem[], updatedAfter?: string): Promise<void>;
@@ -67,7 +77,7 @@ export function sessionsSource(deps: {
       const listing = deps.listSessions();
       if (!transcripts || !listing) throw new Error("会话 transcript 服务或会话列表没有启动，没法生成会话清单。");
       const generated = await transcripts.backfill();
-      const sessions = (await listing).filter((session) => !session.harnessEngineer);
+      const sessions = sessionsOfTarget(await listing, context.agentId);
       const inventory = join(context.runDir, "sessions-inventory.jsonl");
       await transcripts.writeInventory(inventory, sessions, context.previousRunStartedAt);
       const since = context.previousRunStartedAt;
@@ -77,13 +87,13 @@ export function sessionsSource(deps: {
         `- 上次运行（${since ?? "没有上一次"}）之后有更新的新会话：${fresh}`,
         `- 这次运行前补生成了 ${generated.length} 份 transcript`,
         `- 会话清单：\`${inventory}\`，每行一个 JSON：id、标题、时间、工作区、类型、轮数、model（使用的模型）、transcriptPath、updatedSinceLastRun`,
-        "- Harness 工程师自己的会话不在清单里",
+        context.agentId === undefined ? "- Harness 工程师自己的会话不在清单里" : `- 这是 Agent ${context.agentId} 名下的会话；Harness 工程师自己的会话不在清单里`,
       ].join("\n");
     },
   };
 }
 
-export type StatsPort = { queryHarnessStats(input: { requestId: string; kind: "overview"; filter: { range: HarnessStatsRange; sessionKind: "main" } }): Promise<HarnessStatsQueryResult> };
+export type StatsPort = { queryHarnessStats(input: { requestId: string; kind: "overview"; filter: { range: HarnessStatsRange; sessionKind: "main"; agentId: string } }): Promise<HarnessStatsQueryResult> };
 
 const METRIC_ROWS: readonly [label: string, pick: (m: HarnessRevisionMetrics) => string][] = [
   ["请求数", (m) => String(m.requests)],
@@ -106,7 +116,7 @@ export function metricsSource(deps: { readonly stats: () => StatsPort | undefine
     id: "metrics",
     name: "Harness 指标",
     description: "近 7 天和近 30 天的 Harness 指标（上下文、缓存、工具失败、压缩）和系统给出的提示。",
-    access: "调用 `harness_stats` 工具：kind 可选 overview、usage-vs、context、disclosure、plugins、versions，按时间范围、会话类型、模型和版本筛选；同一份数字统计页也在用。",
+    access: "调用 `harness_stats` 工具：kind 可选 overview、usage-vs、context、disclosure、plugins、versions，按时间范围、会话类型、模型、版本筛选；这一次的概览只算目标 Agent 名下的会话，深入读时在 filter 里带上同一个 agentId（底座填 main）；同一份数字统计页也在用。",
     async overview(context) {
       const stats = deps.stats();
       if (!stats) throw new Error("统计读取服务没有启动，没法生成指标概览。");
@@ -114,8 +124,8 @@ export function metricsSource(deps: { readonly stats: () => StatsPort | undefine
       // 等统计补数据的时间是两段加起来的上限，不是每段各等一次。
       const limit = Date.now() + (deps.syncWaitMs ?? 10_000);
       for (const [range, label] of [["week", "近 7 天"], ["month", "近 30 天"]] as const) {
-        let result = await query(stats, range);
-        while (result.sync.phase === "syncing" && Date.now() < limit && !context.signal.aborted) { await sleep(1000); result = await query(stats, range); }
+        let result = await query(stats, range, context.agentId);
+        while (result.sync.phase === "syncing" && Date.now() < limit && !context.signal.aborted) { await sleep(1000); result = await query(stats, range, context.agentId); }
         parts.push(renderRange(label, result));
       }
       return parts.join("\n\n");
@@ -123,8 +133,9 @@ export function metricsSource(deps: { readonly stats: () => StatsPort | undefine
   };
 }
 
-function query(stats: StatsPort, range: HarnessStatsRange): Promise<HarnessStatsQueryResult> {
-  return stats.queryHarnessStats({ requestId: `engineer-${range}-${Date.now()}`, kind: "overview", filter: { range, sessionKind: "main" } });
+/** 指标按会话当前的归属算：Agent 这一次只看它名下的会话，底座这一次只看没有归属的普通会话。 */
+function query(stats: StatsPort, range: HarnessStatsRange, agentId: string | undefined): Promise<HarnessStatsQueryResult> {
+  return stats.queryHarnessStats({ requestId: `engineer-${range}-${Date.now()}`, kind: "overview", filter: { range, sessionKind: "main", agentId: agentId ?? HARNESS_STATS_BASE_AGENT } });
 }
 
 function renderRange(label: string, result: HarnessStatsQueryResult): string {
@@ -143,8 +154,8 @@ function renderRange(label: string, result: HarnessStatsQueryResult): string {
 }
 
 export type EditsHistoryPort = {
-  evolutionHistory(): Promise<readonly EvolutionHistoryEntry[]>;
-  evolutionEdits(): Promise<readonly EvolutionEditDetail[]>;
+  evolutionHistory(filter?: { readonly agentId?: string }): Promise<readonly EvolutionHistoryEntry[]>;
+  evolutionEdits(filter?: { readonly agentId?: string }): Promise<readonly EvolutionEditDetail[]>;
 };
 
 const HISTORY_SHOWN = 40;
@@ -158,10 +169,12 @@ export function historySource(deps: { readonly edits: () => Promise<EditsHistory
     name: "改进历史",
     description: "以前的修改：已生效的、被拒绝的（带理由）、自己放弃的，以及现在处理中和已过期的。",
     access: "`harness_inspect`，query 填 `history` 返回全部历史（不限条数），填 `edits` 返回进行中的修改。",
-    async overview() {
+    async overview(context) {
       const edits = await deps.edits();
       if (!edits) throw new Error("修改流程没有启动，没法读改进历史。");
-      const [history, open] = await Promise.all([edits.evolutionHistory(), edits.evolutionEdits()]);
+      // Agent 只读自己的历史和进行中的修改；底座（普通会话）读全部：普通会话长出新 Agent 的改进，也要知道，别重复提。
+      const filter = context?.agentId === undefined ? undefined : { agentId: context.agentId };
+      const [history, open] = await Promise.all([edits.evolutionHistory(filter), edits.evolutionEdits(filter)]);
       const lines = [`- 历史共 ${history.length} 条（已生效 ${count(history, "applied")}，已拒绝 ${count(history, "rejected")}，已放弃 ${count(history, "abandoned")}）`];
       if (history.length > 0) {
         lines.push("", `## 最近 ${Math.min(HISTORY_SHOWN, history.length)} 条（全部用 \`harness_inspect\` history 读）`);

@@ -194,7 +194,7 @@ function startedSelection(state: ApprovedState, level: LaunchLevel | null) {
 
 export function editView(record: EditRecord, behindMain: number): InspectEdit {
   return {
-    name: record.name, purpose: record.purpose, worktree: record.worktree, baseCommit: record.baseCommit, branch: record.branch,
+    name: record.displayName ?? record.name, purpose: record.purpose, worktree: record.worktree, baseCommit: record.baseCommit, branch: record.branch,
     status: record.status, statusText: STATUS_TEXT[record.status], behindMain, ...(record.failure ? { failure: record.failure } : {}),
   };
 }

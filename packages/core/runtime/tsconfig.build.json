@@ -106,6 +106,21 @@
       "path": "./../../host/headless/tsconfig.build.json"
     },
     {
+      "path": "./../../im/im-email/tsconfig.build.json"
+    },
+    {
+      "path": "./../../im/im-feishu/tsconfig.build.json"
+    },
+    {
+      "path": "./../../im/im-github/tsconfig.build.json"
+    },
+    {
+      "path": "./../../im/im-schedule/tsconfig.build.json"
+    },
+    {
+      "path": "./../../im/im-webhook/tsconfig.build.json"
+    },
+    {
       "path": "./../../llm/llm-pi-ai/tsconfig.build.json"
     },
     {
@@ -122,6 +137,9 @@
     },
     {
       "path": "./../../context/prompt/tsconfig.build.json"
+    },
+    {
+      "path": "./../../space/roster/tsconfig.build.json"
     },
     {
       "path": "./../../sandbox/sandbox/tsconfig.build.json"
@@ -163,6 +181,12 @@
       "path": "./../../side-chat/side-chat/tsconfig.build.json"
     },
     {
+      "path": "./../../space/space/tsconfig.build.json"
+    },
+    {
+      "path": "./../../space/space-board/tsconfig.build.json"
+    },
+    {
       "path": "./../../stats/stats-read-model/tsconfig.build.json"
     },
     {
@@ -173,6 +197,9 @@
     },
     {
       "path": "./../../subagent/subagent-codex/tsconfig.build.json"
+    },
+    {
+      "path": "./../../im/subscription/tsconfig.build.json"
     },
     {
       "path": "./../../background-tasks/tool-background-tasks/tsconfig.build.json"
@@ -209,6 +236,9 @@
     },
     {
       "path": "./../../shell/tool-shell/tsconfig.build.json"
+    },
+    {
+      "path": "./../../space/tool-space/tsconfig.build.json"
     },
     {
       "path": "./../../subagent/tool-subagent/tsconfig.build.json"

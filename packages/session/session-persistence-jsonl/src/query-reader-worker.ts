@@ -121,7 +121,7 @@ function readSource(path: string, sessionId: string): SessionQuerySource {
       validateEventEnvelopeShape(event);
       throughSeq = event.seq;
     } else if (tail.length > MAX_LINE) throw new Error("Journal incomplete tail exceeds 1 MiB.");
-    const result: SessionQuerySource = { header: { sessionId: header.sessionId, createdAt: header.createdAt, cwd: header.cwd, worktree: header.worktree, lineage: header.lineage, harnessEngineer: header.harnessEngineer, createdWith: { profileId: header.createdWith.profileId, presetId: header.createdWith.presetId, initialAgentMode: header.createdWith.initialAgentMode } }, throughSeq, stamp };
+    const result: SessionQuerySource = { header: { sessionId: header.sessionId, createdAt: header.createdAt, cwd: header.cwd, worktree: header.worktree, lineage: header.lineage, harnessEngineer: header.harnessEngineer, space: header.space, createdWith: { profileId: header.createdWith.profileId, presetId: header.createdWith.presetId, initialAgentMode: header.createdWith.initialAgentMode } }, throughSeq, stamp };
     const bytes = Buffer.byteLength(JSON.stringify(result));
     if (cached) { sourceCacheBytes -= cached.bytes; sourceCache.delete(sessionId); }
     while (sourceCache.size >= 10_000 || sourceCacheBytes + bytes > 16 * 1024 * 1024) {

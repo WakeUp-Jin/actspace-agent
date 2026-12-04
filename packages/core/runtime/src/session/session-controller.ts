@@ -40,6 +40,8 @@ export class RuntimeSessionController {
   #sweepQueued = false;
   #disposed = false;
   readonly #cache: SessionProjectionCache;
+  /** The projection service for registries that only read history: they apply contributors without closing the set of ids. */
+  readonly #readOnlyProjection: SessionProjectionService | undefined;
   readonly #coldModels = new WeakMap<ProjectionCacheRead, { readonly model: SessionReadModel; readonly snapshot: RuntimeSessionSnapshot }>();
   readonly #globalIndex: GlobalSessionIndex;
   #globalIndexBuild: Promise<void> | undefined;
@@ -97,7 +99,7 @@ export class RuntimeSessionController {
     // The cache returns the same read object until the journal grows, so an unchanged Session keeps its restored model.
     const built = this.#coldModels.get(read);
     if (built !== undefined) return { ...built, read };
-    const model = new SessionReadModel(read.header, this.options.registry, this.options.rendererAllowlist, this.options.projectionService);
+    const model = new SessionReadModel(read.header, this.options.registry, this.options.rendererAllowlist, this.#readOnlyProjection);
     model.projections.restore(sessionId, read.checkpoint);
     const snapshot = model.snapshot(read.accessState);
     await this.repairGlobalIndex(snapshot, model.header.createdWith.profileId);
@@ -114,7 +116,7 @@ export class RuntimeSessionController {
   }
 
   private summary(snapshot: RuntimeSessionSnapshot, profileId: string): import("@actspace/shared/runtime-v2").RuntimeGlobalSessionSummary {
-    return { sessionId: snapshot.sessionId, throughJournalSeq: snapshot.throughJournalSeq, summaryVersion: 2, createdAt: snapshot.createdAt, updatedAt: snapshot.updatedAt, workspaceRoot: snapshot.workspaceRoot, ...(snapshot.worktree ? { worktree: snapshot.worktree } : {}), profileId, agentForm: snapshot.agentForm, agentFormId: snapshot.agentFormId, agentMode: snapshot.agentMode, agentModeRevision: snapshot.agentModeRevision, title: snapshot.metadata.title, pinned: snapshot.metadata.pinned, archived: snapshot.metadata.archived, completedTurnCount: snapshot.activity.completedTurnCount, usage: snapshot.usage, accessState: snapshot.accessState, lineage: snapshot.lineage, ...(snapshot.harnessEngineer ? { harnessEngineer: snapshot.harnessEngineer } : {}) };
+    return { sessionId: snapshot.sessionId, throughJournalSeq: snapshot.throughJournalSeq, summaryVersion: 2, createdAt: snapshot.createdAt, updatedAt: snapshot.updatedAt, workspaceRoot: snapshot.workspaceRoot, ...(snapshot.worktree ? { worktree: snapshot.worktree } : {}), profileId, agentForm: snapshot.agentForm, agentFormId: snapshot.agentFormId, agentMode: snapshot.agentMode, agentModeRevision: snapshot.agentModeRevision, title: snapshot.metadata.title, pinned: snapshot.metadata.pinned, archived: snapshot.metadata.archived, completedTurnCount: snapshot.activity.completedTurnCount, usage: snapshot.usage, accessState: snapshot.accessState, lineage: snapshot.lineage, ...(snapshot.harnessEngineer ? { harnessEngineer: snapshot.harnessEngineer } : {}), ...(snapshot.ownerAgentId ? { ownerAgentId: snapshot.ownerAgentId } : {}), ...(snapshot.space ? { space: snapshot.space } : {}) };
   }
 
   private async ensureGlobalIndex(): Promise<void> {
@@ -249,11 +251,27 @@ export class RuntimeSessionController {
         try { await this.readModel(id); } catch { /* Keep unreadable sessions in the failed count; retry on the next browse. */ }
       }
     }
-    const items: RuntimeSessionListItem[] = this.#globalIndex.values().map(summary => ({ sessionId: summary.sessionId, createdAt: summary.createdAt, updatedAt: summary.updatedAt, workspaceRoot: summary.workspaceRoot, ...(summary.worktree ? { worktree: summary.worktree } : {}), profileId: summary.profileId, agentForm: summary.agentForm ?? "agent", agentFormId: summary.agentFormId, agentMode: summary.agentMode, agentModeRevision: summary.agentModeRevision, accessState: summary.accessState, metadata: { title: summary.title, pinned: summary.pinned, archived: summary.archived }, lineage: summary.lineage, ...(summary.harnessEngineer ? { harnessEngineer: summary.harnessEngineer } : {}), completedTurnCount: summary.completedTurnCount }));
+    const items: RuntimeSessionListItem[] = this.#globalIndex.values().map(summary => ({ sessionId: summary.sessionId, createdAt: summary.createdAt, updatedAt: summary.updatedAt, workspaceRoot: summary.workspaceRoot, ...(summary.worktree ? { worktree: summary.worktree } : {}), profileId: summary.profileId, agentForm: summary.agentForm ?? "agent", agentFormId: summary.agentFormId, agentMode: summary.agentMode, agentModeRevision: summary.agentModeRevision, accessState: summary.accessState, metadata: { title: summary.title, pinned: summary.pinned, archived: summary.archived }, lineage: summary.lineage, ...(summary.harnessEngineer ? { harnessEngineer: summary.harnessEngineer } : {}), ...(summary.ownerAgentId ? { ownerAgentId: summary.ownerAgentId } : {}), ...(summary.space ? { space: summary.space } : {}), completedTurnCount: summary.completedTurnCount }));
     const known = new Set(items.map(item => item.sessionId));
     const failed = ids.filter(sessionId => !known.has(sessionId)).length;
     items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.sessionId.localeCompare(b.sessionId));
     return { items, indexing: false, failed };
+  }
+  listByAgent(agentId: string, input?: { readonly after?: string; readonly limit?: number }) {
+    return this.ownershipPage(item => item.ownerAgentId === agentId, input);
+  }
+  listBySpace(spaceId: string, input?: { readonly after?: string; readonly limit?: number }) {
+    return this.ownershipPage(item => item.space?.spaceId === spaceId, input);
+  }
+  /** Explicit inventory queries reuse the disposable summary index; no open/recovery of matched Sessions. */
+  private async ownershipPage(matches: (item: RuntimeSessionListItem) => boolean, input: { readonly after?: string; readonly limit?: number } = {}): Promise<{ items: readonly RuntimeSessionListItem[]; nextCursor?: string }> {
+    const limit = input.limit ?? 50;
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 500) throw new Error("Session page limit must be between 1 and 500.");
+    const all = (await this.browseSessions()).items.filter(matches);
+    const cursor = input.after === undefined ? -1 : all.findIndex(item => item.sessionId === input.after);
+    if (input.after !== undefined && cursor === -1) throw new Error("Session cursor invalid; restart the query.");
+    const items = all.slice(cursor + 1, cursor + 1 + limit);
+    return { items, ...(cursor + 1 + limit < all.length ? { nextCursor: items.at(-1)!.sessionId } : {}) };
   }
   async querySources(): Promise<import("@actspace/session-storage").SessionQueryCatalog | null> {
     const read = this.store.storage.querySource?.bind(this.store.storage);
@@ -291,7 +309,7 @@ export class RuntimeSessionController {
     return { ...source, throughSeq, codecSetDigest: digest, stamp: `${physical}:${throughSeq}:${digest}` };
   }
   async globalSessionSummaries(): Promise<readonly import("@actspace/shared/runtime-v2").RuntimeGlobalSessionSummary[]> { await this.ensureGlobalIndex(); return this.#globalIndex.values(); }
-  constructor(readonly options: { dataRoot: string; runtimeId: string; registry: EventCodecRegistry; profileId: string; manifestDigest: string; plugins: readonly { id: string; version: string }[]; agentForm?: import("@actspace/agent").AgentForm; rendererAllowlist?: RendererAllowlist; projectionService?: SessionProjectionService; beforeRecovery?: (session: SessionHandle, store: SessionStore) => Promise<void>; onEvent?: (sessionId: string, event: SessionEventEnvelopeV1) => void | Promise<void>; onFlush?: (sessionId: string, throughSeq: number) => void | Promise<void>; onCreated?: (sessionId: string) => void | Promise<void>; onDisposed?: (sessionId: string, outcome: { readonly ok: boolean; readonly error?: unknown }) => void | Promise<void>; maxIdleSessions?: number }, store: SessionStore) { this.store = store; this.#cache = new SessionProjectionCache({ storage: store.storage, codecs: options.registry, createRegistry: header => new SessionReadModel(header, options.registry, options.rendererAllowlist, options.projectionService).projections }); this.#globalIndex = new GlobalSessionIndex(); }
+  constructor(readonly options: { dataRoot: string; runtimeId: string; registry: EventCodecRegistry; profileId: string; manifestDigest: string; plugins: readonly { id: string; version: string }[]; agentForm?: import("@actspace/agent").AgentForm; rendererAllowlist?: RendererAllowlist; projectionService?: SessionProjectionService; beforeRecovery?: (session: SessionHandle, store: SessionStore) => Promise<void>; onEvent?: (sessionId: string, event: SessionEventEnvelopeV1) => void | Promise<void>; onFlush?: (sessionId: string, throughSeq: number) => void | Promise<void>; onCreated?: (sessionId: string) => void | Promise<void>; onDisposed?: (sessionId: string, outcome: { readonly ok: boolean; readonly error?: unknown }) => void | Promise<void>; maxIdleSessions?: number }, store: SessionStore) { this.store = store; const projection = options.projectionService; this.#readOnlyProjection = projection === undefined ? undefined : Object.freeze({ ...projection, applyContributors: (registry, redact) => projection.applyContributors(registry, redact, { seal: false }) }); this.#cache = new SessionProjectionCache({ storage: store.storage, codecs: options.registry, createRegistry: header => new SessionReadModel(header, options.registry, options.rendererAllowlist, this.#readOnlyProjection).projections }); this.#globalIndex = new GlobalSessionIndex(); }
   private onEvent(sessionId: string): (event: SessionEventEnvelopeV1) => void | Promise<void> {
     return event => {
       const model = this.#models.get(sessionId);
@@ -338,7 +356,21 @@ export class RuntimeSessionController {
       codecSetDigest: this.options.registry.digest,
     };
   }
-  async create(sessionId: string = randomUUID(), cwd?: string, agentForm: MainAgentForm = "agent", worktree?: import("@actspace/shared").SessionWorktreeContext, harnessEngineer?: import("@actspace/shared").HarnessEngineerSessionMarker): Promise<SessionHandle> { const session = await this.store.create({ sessionId, createdAt: new Date().toISOString(), ...(cwd === undefined ? {} : { cwd }), ...(worktree ? { worktree } : {}), lineage: null, ...(harnessEngineer ? { harnessEngineer } : {}), createdWith: this.creationProvenance(agentForm) }, { onEvent: this.onEvent(sessionId), onFlush: this.onFlush(sessionId) }); this.#open.set(sessionId, session); this.touch(sessionId); const model = this.liveModel(session); if (this.#globalIndexReady) { this.#globalIndex.replace(this.summary(model.snapshot(session.journal.validation.accessState), this.options.profileId)); } await this.options.onCreated?.(sessionId); this.requestSweep(); return session; }
+  async create(sessionId: string = randomUUID(), cwd?: string, agentForm: MainAgentForm = "agent", worktree?: import("@actspace/shared").SessionWorktreeContext, harnessEngineer?: import("@actspace/shared").HarnessEngineerSessionMarker, ownership?: import("@actspace/shared").SessionOwnershipInput): Promise<SessionHandle> {
+    // Validate before allocating storage so a rejected owner cannot leave an empty Session behind.
+    const owner = ownership?.agentId === undefined ? undefined : coreEvent("session/agent-set", { ownerAgentId: ownership.agentId });
+    if (owner) this.options.registry.get("session/agent-set")!.validate(owner.data);
+    const session = await this.store.create({ sessionId, createdAt: new Date().toISOString(), ...(cwd === undefined ? {} : { cwd }), ...(worktree ? { worktree } : {}), lineage: null, ...(harnessEngineer ? { harnessEngineer } : {}), ...(ownership?.space === undefined ? {} : { space: ownership.space }), createdWith: this.creationProvenance(agentForm) }, { onEvent: this.onEvent(sessionId), onFlush: this.onFlush(sessionId) });
+    this.#open.set(sessionId, session);
+    this.touch(sessionId);
+    if (owner) { await session.append(owner); await session.flush(); }
+    const model = this.liveModel(session);
+    if (this.#globalIndexReady) this.#globalIndex.replace(this.summary(model.snapshot(session.journal.validation.accessState), this.options.profileId));
+    await this.options.onCreated?.(sessionId);
+    this.requestSweep();
+    return session;
+  }
+
   async createEphemeral(sessionId: string = randomUUID(), cwd?: string, agentForm: MainAgentForm = "agent"): Promise<SessionHandle> { const header = createSessionHeader({ sessionId, createdAt: new Date().toISOString(), ...(cwd === undefined ? {} : { cwd }), lineage: null, createdWith: this.creationProvenance(agentForm) }); const session = RuntimeSessionHandle.createEphemeral({ header, registry: this.options.registry, onEvent: this.onEvent(sessionId), onFlush: this.onFlush(sessionId) }); this.#open.set(sessionId, session); this.touch(sessionId); this.liveModel(session); this.#ephemeral.add(sessionId); await this.options.onCreated?.(sessionId); return session; }
   async resume(sessionId: string): Promise<SessionHandle> { const existing = this.#open.get(sessionId); if (existing !== undefined) { this.touch(sessionId); return existing; } const closing = this.#closing.get(sessionId); if (closing !== undefined) { await closing; return this.resume(sessionId); } const session = await this.store.open(sessionId, { onEvent: this.onEvent(sessionId), onFlush: this.onFlush(sessionId) }); try { this.liveModel(session); await this.options.beforeRecovery?.(session, this.store); await applySessionRecovery(session); if (this.#open.has(sessionId)) { await session.close().catch(() => undefined); return this.#open.get(sessionId)!; } this.#open.set(sessionId, session); this.touch(sessionId); this.liveModel(session); await this.options.onCreated?.(sessionId); this.requestSweep(); return session; } catch (error) { await session.close().catch(() => undefined); throw error; } }
   /** Provider-owned sessions participate in checkpoints without transferring close ownership. */

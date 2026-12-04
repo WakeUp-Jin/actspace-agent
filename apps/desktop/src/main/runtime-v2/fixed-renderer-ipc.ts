@@ -131,7 +131,7 @@ export function registerFixedRendererIpc(options: FixedRendererIpcOptions): Fixe
   ipc.handle(contract.sessions.getPage, (input) => options.registry.readSessionProjection(input));
   ipc.handle(contract.sessions.list, async (input = {}) => {
     const items = await options.registry.listSessions();
-    const selected = items.filter((item) => item.metadata.archived === (input.archived === true) && !isDelegatedSession(item.lineage) && !item.harnessEngineer);
+    const selected = items.filter((item) => item.metadata.archived === (input.archived === true) && !isDelegatedSession(item.lineage) && !item.harnessEngineer && !item.space);
     return Promise.all(selected.map((item) => toSessionListItem(item, options.registry)));
   });
   ipc.handle(contract.sessions.get, async (input) => {
@@ -164,7 +164,11 @@ export function registerFixedRendererIpc(options: FixedRendererIpcOptions): Fixe
     if (prepared.ok === false) throw new Error(prepared.message);
     let snapshot: RuntimeSessionSnapshot;
     try {
-      snapshot = await options.registry.createSession(undefined, prepared.workspaceRoot, input.agentForm, "worktree" in prepared ? prepared.worktree : undefined);
+      const worktree = "worktree" in prepared ? prepared.worktree : undefined;
+      // `agentId` 由 registry 按名册检查（只收全局 Agent）；没带就和以前一样是底座。
+      snapshot = input.agentId === undefined || input.agentId === null
+        ? await options.registry.createSession(undefined, prepared.workspaceRoot, input.agentForm, worktree)
+        : await options.registry.createSession(undefined, prepared.workspaceRoot, input.agentForm, worktree, input.agentId);
     } catch (error) {
       await rollbackPreparedExecution("rollback" in prepared ? prepared.rollback : undefined);
       throw error;
@@ -753,6 +757,8 @@ function rememberFinished<T>(cache: Map<string, T>, childSessionId: string, valu
 async function toSessionListItem(item: RuntimeSessionListItem, registry: DesktopRuntimeRegistry): Promise<SessionListItem> {
   const agentRunCount = item.completedTurnCount ?? 0;
   return {
+    ...(item.ownerAgentId ? { ownerAgentId: item.ownerAgentId } : {}),
+    ...(item.space ? { space: item.space } : {}),
     id: item.sessionId,
     title: item.metadata.title ?? "New chat",
     updatedAt: item.updatedAt,

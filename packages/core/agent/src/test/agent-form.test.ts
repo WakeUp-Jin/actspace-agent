@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { AgentScope } from "@actspace/scope";
 import { ToolRuntime as RealToolRuntime, type ToolRuntime } from "@actspace/tool-runtime";
-import { activateAgentFormTools, agentFormComposition, defineMainAgentForm, type AgentFormMember } from "../agent-form.js";
+import { activateAgentFormTools, agentFormComposition, agentFormForRegisteredTools, defineMainAgentForm, type AgentFormMember } from "../agent-form.js";
 import { allowedAgentModeTools, type ModeVisibleTool } from "../agent-mode-policy.js";
 
 const MEMBERS: readonly AgentFormMember[] = [
@@ -119,5 +119,21 @@ describe("mode policy", () => {
     const custom = tool("custom_echo", ["chat", "plan", "agent"], "custom.echo");
     for (const mode of ["chat", "plan"] as const) expect([...allowedAgentModeTools(mode, [custom])]).toEqual([]);
     expect([...allowedAgentModeTools("agent", [custom])]).toEqual(["custom_echo"]);
+  });
+});
+
+describe("per-Harness form", () => {
+  it("is the same form when the Harness registered every member", () => {
+    expect(agentFormForRegisteredTools(FORM, runtime())).toBe(FORM);
+  });
+
+  it("drops the requirement of a member whose plugin this Harness left out, and keeps partial members incomplete", async () => {
+    const form = agentFormForRegisteredTools(FORM, runtime(["todo_read", "todo_write"]));
+    expect(form.members.map(member => [member.id, member.required])).toEqual([["test.read", true], ["test.todo", false], ["test.browser", false]]);
+    const scope = new AgentScope("without-todo");
+    expect(activateAgentFormTools(form, scope, runtime(["todo_read", "todo_write"])).members.map(member => member.id)).toEqual(["test.read", "test.browser"]);
+    await scope.dispose();
+    const partial = agentFormForRegisteredTools(FORM, runtime(["todo_write"]));
+    expect(() => activateAgentFormTools(partial, new AgentScope("partial"), runtime(["todo_write"]))).toThrow("incomplete or unavailable");
   });
 });

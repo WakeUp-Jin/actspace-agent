@@ -3,10 +3,15 @@ import type { AgentApplicationContract } from "@actspace/agent-service";
 import type { TaskSnapshot } from "@actspace/shared/runtime-v2";
 
 /** Runtime-owned operations exposed to Host; no dependency on the Runtime package. */
+/** Host 只需要知道「这个 Agent 在名册里吗」；名册本身是 Runtime 里的服务。 */
+/** 能新建会话就返回 null，不能就返回写明原因的一句话（不在名册、已删除、是局部 Agent）。 */
+export interface HostAgentsPort { refuseNewSession(agentId: string): Promise<string | null> }
 export interface HostRuntime {
   readonly application: AgentApplicationContract;
   /** 手服务；种子清单里有 `hand-service` 时才有。 */
   readonly hand?: import("./hand-port.js").HostHandPort;
+  /** 名册；`sessions.create` 带 `agentId` 时用它判断这个 Agent 在不在。没有名册服务就不接受 `agentId`。 */
+  readonly agents?: HostAgentsPort;
   beginDrain(): void;
   waitForOwnedRuns(): Promise<void>;
   backgroundTask(sessionId: string): Promise<boolean>;

@@ -1,6 +1,6 @@
 # 中间消息区规范
 
-只管消息流与工具流：消息语法、排版与间距、各类消息块、运行中态、工具审批和插件修改审批卡。轮尾（操作、用量、改动卡、交付卡）、轮次导航、压缩分隔线、步数上限见 [front-轮尾与导航规范.md](front-轮尾与导航规范.md)；输入区与消息队列见 [front-聊天输入框规范.md](front-聊天输入框规范.md)；Markdown 正文见 [front-聊天区Markdown渲染规范.md](front-聊天区Markdown渲染规范.md)；子 Agent 卡与右侧面板见 [front-子Agent与后台任务规范.md](front-子Agent与后台任务规范.md)。
+只管消息流与工具流：消息语法、排版与间距、各类消息块、运行中态、工具审批和插件修改审批卡。轮尾（操作、用量、改动卡、交付卡）、轮次导航、压缩分隔线、步数上限见 [front-轮尾与导航规范.md](front-轮尾与导航规范.md)；输入区与消息队列见 [front-聊天输入框规范.md](front-聊天输入框规范.md)；Space 里每个 Agent 的对话也用这里的消息组件（`TurnView`），Space 自己的块（信、结果通知、外部事件、留下卡等）和成员头部见[多智能体协作界面规范第 7、8 节](../多智能体协作/front-space-V1-界面规范.md#7-协调-agent-的对话)；Markdown 正文见 [front-聊天区Markdown渲染规范.md](front-聊天区Markdown渲染规范.md)；子 Agent 卡与右侧面板见 [front-子Agent与后台任务规范.md](front-子Agent与后台任务规范.md)。
 
 工具流的数据契约遵循 [工具预览设计规范](../tool-system/agent-tool-preview-design-guidelines.md)：组件消费 `ToolUiPreview` 派生出的 `MessageBlock` 字段，不直接展示工具原始参数。颜色、字号阶梯等全局规则见 [front-视觉token规范.md](front-视觉token规范.md)，文案与状态表达见 [front-文案与状态表达规范.md](front-文案与状态表达规范.md)。
 

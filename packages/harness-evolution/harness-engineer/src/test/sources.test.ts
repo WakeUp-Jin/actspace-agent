@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { ContextTextRegistry } from "@actspace/context-texts";
-import { contextSource, historySource, InputSourceRegistry, metricsSource, sessionsSource } from "../sources.js";
+import { contextSource, historySource, InputSourceRegistry, metricsSource, sessionsOfTarget, sessionsSource } from "../sources.js";
 import { tempRoot } from "./helpers.js";
 
 const signal = new AbortController().signal;
@@ -40,7 +40,7 @@ describe("input sources", () => {
     }));
     const source = metricsSource({ stats: () => ({ queryHarnessStats } as never) });
     const text = await source.overview(await context());
-    expect(queryHarnessStats.mock.calls.map((call) => call[0].filter)).toEqual([{ range: "week", sessionKind: "main" }, { range: "month", sessionKind: "main" }]);
+    expect(queryHarnessStats.mock.calls.map((call) => call[0].filter)).toEqual([{ range: "week", sessionKind: "main", agentId: "main" }, { range: "month", sessionKind: "main", agentId: "main" }]);
     expect(text).toContain("近 7 天");
     expect(text).toContain("近 30 天");
     expect(text).toContain("请求数：120");
@@ -123,4 +123,48 @@ it("context source describes reductions and includes added Skills among modified
   expect(text).toContain("改过的文本条目：2");
   expect(text).toContain("skills/new：新增 checks；常驻长度变化 3 字符");
   expect(text).toContain("常驻文本净减少 16 字符");
+});
+
+describe("input sources per Agent", () => {
+  const owned = (sessionId: string, ownerAgentId?: string, extra: Record<string, unknown> = {}) => ({ sessionId, updatedAt: "2026-12-02T00:00:00Z", ...(ownerAgentId ? { ownerAgentId } : {}), ...extra }) as never;
+  const all = [
+    owned("plain"), owned("x1", "agt_x"), owned("x2", "agt_x"), owned("y1", "agt_y"),
+    owned("coordinator", undefined, { space: { spaceId: "s", role: "coordinator" } }),
+    owned("worker", "agt_x", { space: { spaceId: "s", role: "worker" } }),
+    owned("engineer", undefined, { harnessEngineer: { runId: "r" } }),
+  ];
+  const ids = (list: readonly { sessionId: string }[]) => list.map(item => item.sessionId);
+
+  it("the base group is the ordinary Sessions; an Agent's group is the Sessions it owns; the engineer's own and coordinators are never in either", () => {
+    expect(ids(sessionsOfTarget(all, undefined))).toEqual(["plain"]);
+    expect(ids(sessionsOfTarget(all, "agt_x"))).toEqual(["x1", "x2", "worker"]);
+    expect(ids(sessionsOfTarget(all, "agt_y"))).toEqual(["y1"]);
+    expect(ids(sessionsOfTarget(all, "agt_none"))).toEqual([]);
+  });
+
+  it("sessions: the inventory of one Agent counts its own Sessions and says whose they are", async () => {
+    const written: unknown[][] = [];
+    const source = sessionsSource({ transcripts: () => ({ backfill: async () => [], writeInventory: async (...args) => { written.push(args); } }), listSessions: async () => all });
+    const base = { ...(await context()), agentId: undefined };
+    expect(await source.overview(base)).toContain("会话数：1");
+    const text = await source.overview({ ...(await context()), agentId: "agt_x" });
+    expect(text).toContain("会话数：3");
+    expect(text).toContain("Agent agt_x 名下");
+    expect(ids(written.at(-1)![1] as never)).toEqual(["x1", "x2", "worker"]);
+  });
+
+  it("metrics: an Agent's overview asks for that Agent's numbers only, the base asks for the base's", async () => {
+    const queryHarnessStats = vi.fn(async () => ({ sync: { phase: "idle" as const, completedSessions: 1, totalSessions: 1 }, data: { kind: "overview" as const, value: { current: null, previous: null, previousMetrics: null, metrics: null, flags: [] } } }));
+    const source = metricsSource({ stats: () => ({ queryHarnessStats } as never) });
+    await source.overview({ ...(await context()), agentId: "agt_x" });
+    expect(queryHarnessStats.mock.calls.map((call) => (call[0] as { filter: { agentId: string } }).filter.agentId)).toEqual(["agt_x", "agt_x"]);
+  });
+
+  it("history: an Agent reads its own history and open edits; the base reads everything", async () => {
+    const filters: unknown[] = [];
+    const source = historySource({ edits: async () => ({ evolutionHistory: async (filter?: unknown) => { filters.push(filter); return []; }, evolutionEdits: async (filter?: unknown) => { filters.push(filter); return []; } }) });
+    await source.overview(await context());
+    await source.overview({ ...(await context()), agentId: "agt_x" });
+    expect(filters).toEqual([undefined, undefined, { agentId: "agt_x" }, { agentId: "agt_x" }]);
+  });
 });

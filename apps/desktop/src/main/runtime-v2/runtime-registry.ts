@@ -2,7 +2,8 @@ import { readSessionWorkspaceFacts } from "./session-workspace-facts";
 import { attachmentMediaType } from "./attachment-media-type";
 import type { EnglishLearningService, SpeechHostPort } from "@actspace/english-learning";
 import { profileService } from "./profile-service";
-import { formatChatAttachmentIssue, type ContextTextBundle, type ChatAttachmentIssue, type EnglishLearningTargetInput, type EnglishLearningState, type HarnessEvolutionChange, type HarnessEvolutionListener, type HarnessEvolutionService } from "@actspace/shared";
+import type { SpaceIpcServices } from "../space/space-services";
+import { formatChatAttachmentIssue, refuseNewSessionAgent, type ContextTextBundle, type ChatAttachmentIssue, type EnglishLearningTargetInput, type EnglishLearningState, type HarnessEvolutionChange, type HarnessEvolutionListener, type HarnessEvolutionService } from "@actspace/shared";
 import { readWorkspaceRegistry, resolveWorkspaceSelection } from "../workspace-registry-service";
 import { FixedRendererStreamAdapter } from "./fixed-renderer-stream-adapter";
 import { SubagentActivityBoard } from "./subagent-activity";
@@ -30,7 +31,7 @@ import type { BootedRuntimeProfile } from "@actspace/runtime";
 import type { DesktopAppServiceContract } from "@actspace/desktop-app";
 import { bootDesktopRuntime } from "./desktop-host-adapter";
 import type { DesktopRuntimeModelPort } from "./model-port";
-import type { DesktopRuntimeApprovalPort, DesktopRuntimeBrowserPort, DesktopRuntimeRoots } from "./host-ports";
+import type { DesktopRuntimeApprovalPort, DesktopRuntimeBrowserPort, DesktopRuntimeRoots, DesktopSubscriptionSecrets } from "./host-ports";
 import { loadRuntimeModule, type RuntimeModule } from "./runtime-loader";
 
 /** Window in which consecutive text / thinking deltas share one renderer stream message. */
@@ -41,6 +42,8 @@ export type DesktopRuntimeRegistryOptions = {
   readonly roots: DesktopRuntimeRoots;
   readonly models: DesktopRuntimeModelPort;
   readonly approvals: DesktopRuntimeApprovalPort;
+  /** Source secrets for the subscription plugin: the settings store, never a second reader of secrets.json. */
+  readonly subscriptionSecrets?: DesktopSubscriptionSecrets;
   /** Absent when the 操控浏览器 plugin is switched off: no capability, no Browser Bridge reconfigure. */
   readonly browser?: DesktopRuntimeBrowserPort;
   /** Plugin ids switched off for this process (startup values; see resolvePluginSwitches). */
@@ -229,16 +232,21 @@ export class DesktopRuntimeRegistry {
   completeText(input: Parameters<DesktopAppServiceContract["completeText"]>[0]) { return this.requireApp().completeText(input); }
   async exportSession(sessionId: string) { return Object.freeze({ sessionId, jsonl: await this.requireApp().exportSession(sessionId) }); }
 
-  async createSession(sessionId?: string, workspaceRoot?: string, agentForm?: import("@actspace/shared/runtime-v2").MainAgentForm, worktree?: import("@actspace/shared").SessionWorktreeContext) {
+  /** `agentId`：这条会话属于哪个名册里的全局 Agent；检查和命令行 Host 同一条规则（`refuseNewSessionAgent`），通过了才写进会话。 */
+  async createSession(sessionId?: string, workspaceRoot?: string, agentForm?: import("@actspace/shared/runtime-v2").MainAgentForm, worktree?: import("@actspace/shared").SessionWorktreeContext, agentId?: string) {
     this.assertAdmission();
     this.#admittedWork++;
     try {
+      if (agentId !== undefined) await this.#assertAgentCanOwnSession(agentId);
       const app = this.requireApp();
       const resolved = await resolveWorkspaceSelection(this.workspaceRegistryOptions(), {
         workspaceRoot: worktree?.sourceWorkspaceRoot ?? workspaceRoot ?? this.options.roots.workspaceRoot,
       });
       if (resolved.ok === false) throw new Error(resolved.error);
-      const snapshot = worktree
+      const ownership = agentId === undefined ? undefined : { agentId };
+      const snapshot = ownership
+        ? await app.createMainSession(sessionId, worktree?.workspaceRoot ?? resolved.workspaceRoot, agentForm, worktree, undefined, ownership)
+        : worktree
         ? await app.createMainSession(sessionId, worktree.workspaceRoot, agentForm, worktree)
         : agentForm === undefined
         ? await app.createMainSession(sessionId, resolved.workspaceRoot)
@@ -525,6 +533,34 @@ export class DesktopRuntimeRegistry {
     return service;
   }
 
+  async #assertAgentCanOwnSession(agentId: string): Promise<void> {
+    const roster = this.#profile && profileService(this.#profile, "space.roster");
+    if (!roster) throw new Error("名册还没有启动，现在不能用 Agent 新建会话。");
+    const refusal = await refuseNewSessionAgent(roster, agentId);
+    if (refusal) throw new Error(refusal.message);
+  }
+
+  /** 名册、Space、看板、订阅四个服务（Space V1）；Host 没起来或没加载对应插件时那一项是 `undefined`。每次现取，不缓存：Host 重启后是新实例。 */
+  spaceServices(): SpaceIpcServices {
+    const profile = this.#profile;
+    if (!profile) return {};
+    return { roster: profileService(profile, "space.roster"), space: profileService(profile, "space.service"), board: profileService(profile, "space.board"), subscription: profileService(profile, "im.subscription") };
+  }
+
+  readonly #lifecycleListeners = new Set<(phase: "ready" | "closing") => void>();
+
+  /** Host 启动好（`ready`，含重启后）和即将关闭（`closing`，服务马上失效）时通知；订阅了服务的一方据此重新绑定。返回取消函数。 */
+  subscribeProfileLifecycle(listener: (phase: "ready" | "closing") => void): () => void {
+    this.#lifecycleListeners.add(listener);
+    return () => { this.#lifecycleListeners.delete(listener); };
+  }
+
+  #notifyLifecycle(phase: "ready" | "closing"): void {
+    for (const listener of [...this.#lifecycleListeners]) {
+      try { listener(phase); } catch (error) { this.options.log?.("profile lifecycle listener failed", { phase, error: error instanceof Error ? error.message : String(error) }); }
+    }
+  }
+
   readonly #evolutionListeners = new Set<HarnessEvolutionListener>();
   #stopEvolutionNotifications: (() => void) | undefined;
 
@@ -605,6 +641,7 @@ export class DesktopRuntimeRegistry {
   #stopSessionRevisions: (() => void) | undefined;
 
   async dispose(forRestart = false): Promise<void> {
+    if (this.#profile !== undefined) this.#notifyLifecycle("closing");
     this.#stopTaskRevisions?.(); this.#stopTaskRevisions = undefined;
     this.#stopSessionRevisions?.();
     this.#stopSessionRevisions = undefined;
@@ -722,6 +759,8 @@ export class DesktopRuntimeRegistry {
       this.#bindEvolutionNotifications();
       // 页面在 Host 启动前读到的是「Harness 还没有启动」：启动好以后通知一次，让它重新读。
       this.#notifyEvolution({ kind: "run" });
+      // 名册、Space 列表等推送订阅的是上一个 Host 的服务：换成新的，并让页面重读。
+      this.#notifyLifecycle("ready");
       this.#browserReady = booted.browserReady && browserAvailable;
       this.#browserSocketPath = booted.browserReady ? this.options.browser?.socketPath : undefined;
       this.options.browser?.setRuntimeReady?.(this.#browserReady);
@@ -807,6 +846,7 @@ export class DesktopRuntimeRegistry {
       roots: this.options.roots,
       models: this.options.models,
       approvals: this.options.approvals,
+      ...(this.options.subscriptionSecrets === undefined ? {} : { subscriptionSecrets: this.options.subscriptionSecrets }),
       browser: this.options.browser,
       disabledPlugins: this.options.disabledPlugins,
       pluginConfig: this.options.pluginConfig,

@@ -4,13 +4,13 @@
 
 <!-- 由 scripts/generate-actspace-docs.mjs 生成，勿手改；改源码或清单后运行 `pnpm generate:actspace-docs`。 -->
 
-管理发给模型的文本条目
+管理发给模型的文本条目，每套 harness 一份
 
 | 项 | 值 |
 | --- | --- |
 | 条目 id | `context-texts`（`patch.yml` 里 `target` 写这个） |
-| 分组 | Host |
-| 装载位置 | host |
+| 分组 | 内核 |
+| 装载位置 | host + harness |
 | 插件 id | `actspace.context-texts` |
 | 版本 | 0.1.0 |
 | 源码 | `packages/context/context-texts`（包 `@actspace/context-texts`） |
@@ -24,7 +24,7 @@
 
 ## 依赖的服务
 
-没有。
+- `actspace.host.context-texts`（必需）
 
 ## 注册的工具
 
@@ -32,6 +32,8 @@
 
 ## 谁依赖它
 
+- [`space-board`](space-board.md)：`context.texts`（必需）
+- [`space`](space.md)：`context.texts`（必需）
 - [`agent-runtime`](agent-runtime.md)：`context.texts`（必需）
 - [`desktop-app`](desktop-app.md)：`context.texts`（必需）
 - [`english-learning`](english-learning.md)：`context.texts`（必需）
@@ -40,6 +42,7 @@
 - [`harness-evaluation`](harness-evaluation.md)：`context.texts`（必需）
 - [`harness-engineer`](harness-engineer.md)：`context.texts`（必需）
 - [`harness-engineer-prompt`](harness-engineer-prompt.md)：`context.texts`（必需）
+- [`subscription`](subscription.md)：`context.texts`（必需）
 - [`auto-review`](auto-review.md)：`context.texts`（必需）
 - [`tools-runtime`](tools-runtime.md)：`context.texts`（必需）
 - [`context-files`](context-files.md)：`context.texts`（必需）
@@ -59,8 +62,9 @@
 - [`background-tasks`](background-tasks.md)：`context.texts`（必需）
 - [`subagent-tools`](subagent-tools.md)：`context.texts`（必需）
 - [`plugin-manager`](plugin-manager.md)：`context.texts`（必需）
+- [`space-tools`](space-tools.md)：`context.texts`（必需）
 - [`agent-factory`](agent-factory.md)：`context.texts`（必需）
 
 ## 改动何时生效
 
-替换或停用这个插件：重启应用后生效。原因：Host 插件，重启应用后加载。
+替换或停用这个插件：空闲后生效（没有对话在运行时原地替换）。原因：内核插件。

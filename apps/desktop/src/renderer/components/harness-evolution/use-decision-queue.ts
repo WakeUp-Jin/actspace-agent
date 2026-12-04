@@ -10,6 +10,8 @@ export type DecideInput = {
   readonly reason?: string;
   readonly index: number;
   readonly effective?: EvolutionEffectiveTiming;
+  /** 批准一个会长出新 Agent 的修改时，用户起的名字。 */
+  readonly agentName?: string;
 };
 
 /**
@@ -42,7 +44,8 @@ export function useDecisionQueue(delayMs: number = EVOLUTION_UNDO_MS) {
     table.current.set(id, { ...entry, phase: "sending", error: undefined });
     publish();
     const reason = entry.decision === "reject" ? entry.reason?.trim() || undefined : undefined;
-    void harnessEvolutionApi.decide({ id, decision: entry.decision, ...(reason ? { reason } : {}) }).then(
+    const agentName = entry.decision === "approve" ? entry.agentName?.trim() || undefined : undefined;
+    void harnessEvolutionApi.decide({ id, decision: entry.decision, ...(reason ? { reason } : {}), ...(agentName ? { agentName } : {}) }).then(
       (result) => patch(id, { phase: "sent", result }),
       (error: unknown) => patch(id, { phase: "failed", error: friendlyError(error) }),
     );

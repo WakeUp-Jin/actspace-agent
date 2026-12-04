@@ -82,6 +82,40 @@ describe("host-readable paths", () => {
   });
 });
 
+describe("host-readable paths of an Agent's Session", () => {
+  const session = (sessionId: string, lineage: unknown = null) => ({ header: { sessionId, lineage } }) as never;
+  const owners = new Map([["base1", undefined], ["a1", "agt_a"], ["a2", "agt_a"], ["b1", "agt_b"]]);
+  const roster = { ownerOf: (id: string) => owners.get(id) };
+  const readableFor = (provided: typeof roster | undefined) => composeSessionReadablePath(composeHostReadablePath("/data", new HostReadableFiles()), () => undefined, () => false, () => provided);
+  const transcript = (id: string) => `/data/sessions/${id}/transcript.md`;
+
+  it("lets an Agent's Session read all of its own Agent's transcripts without approval, and no other Agent's", () => {
+    const readable = readableFor(roster)(session("a1"));
+    expect(readable(transcript("a1"))).toBe(true);
+    expect(readable(transcript("a2"))).toBe(true);
+    expect(readable(transcript("b1"))).toBe(false);
+    expect(readable(transcript("base1"))).toBe(false);
+    // Journals stay gated for everyone.
+    expect(readable("/data/sessions/a2/journal.jsonl")).toBe(false);
+  });
+
+  it("keeps the base behavior for a base Session, with or without a roster", () => {
+    for (const provided of [roster, undefined]) {
+      const readable = readableFor(provided)(session("base1"));
+      for (const id of ["a1", "b1", "base1"]) expect(readable(transcript(id))).toBe(true);
+    }
+    // No roster on this Host: an Agent's Session is not narrowed either.
+    expect(readableFor(undefined)(session("a1"))(transcript("b1"))).toBe(true);
+  });
+
+  it("reads a subagent as the Agent of the Session it was delegated from", () => {
+    const child = session("child1", { origin: "delegation", parentSessionId: "a1" });
+    const readable = readableFor(roster)(child);
+    expect(readable(transcript("a2"))).toBe(true);
+    expect(readable(transcript("b1"))).toBe(false);
+  });
+});
+
 describe("main Agent tools from run-time members", () => {
   const form = defineMainAgentForm([
     { id: "test.read", version: 1, required: true, toolNames: ["read_file"] },

@@ -54,7 +54,7 @@ describe("evaluation candidate boots pinned in a fresh data root", () => {
     workspace = join(dataRoot, "workspace");
     await mkdir(workspace, { recursive: true });
     cleanups.push(dataRoot);
-    launched = await launchWithFallback({ dataRoot, customDisabled: false, boot: attempt => boot(dataRoot, workspace, { attempt }) });
+    launched = await launchWithFallback({ migrateLegacy: false, dataRoot, customDisabled: false, boot: attempt => boot(dataRoot, workspace, { attempt }) });
     edits = createPluginEdits(getService(launched.value.context, AGENT_RUNTIME_SERVICE)!, { approve: async () => ({ approved: true }) });
     await edits.open();
   }, 120_000);

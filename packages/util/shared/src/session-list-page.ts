@@ -34,13 +34,13 @@ export function paginateSessionSummaries(result: RuntimeBrowseList, input: Sessi
   const sideChatCounts = new Map<string, number>();
   for (const item of result.items) {
     const parent = sideChatParentId(item.lineage);
-    if (parent !== undefined && !item.metadata.archived && !item.harnessEngineer) sideChatCounts.set(parent, (sideChatCounts.get(parent) ?? 0) + 1);
+    if (parent !== undefined && !item.metadata.archived && !item.harnessEngineer && !item.space) sideChatCounts.set(parent, (sideChatCounts.get(parent) ?? 0) + 1);
   }
-  const sorted = [...result.items].filter(s => !s.metadata.archived && !s.harnessEngineer && !isDelegatedSession(s.lineage) && sideChatParentId(s.lineage) === undefined).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.sessionId.localeCompare(b.sessionId));
+  const sorted = [...result.items].filter(s => !s.metadata.archived && !s.harnessEngineer && !s.space && !isDelegatedSession(s.lineage) && sideChatParentId(s.lineage) === undefined).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.sessionId.localeCompare(b.sessionId));
   for (const item of sorted) {
     const key = JSON.stringify([item.worktree?.sourceWorkspaceRoot ?? item.workspaceRoot ?? '', item.metadata.pinned]);
     const group = grouped.get(key) ?? [];
-    group.push({ id: item.sessionId, title: item.metadata.title ?? 'New chat', updatedAt: item.updatedAt, workspaceRoot: item.workspaceRoot ?? undefined, ...(item.worktree ? { worktree: item.worktree } : {}), pinned: item.metadata.pinned, archived: false, accessState: item.accessState, isChildSession: false, agentRunCount: item.completedTurnCount ?? 0, ...(sideChatCounts.get(item.sessionId) ? { sideChatCount: sideChatCounts.get(item.sessionId) } : {}) });
+    group.push({ ...(item.ownerAgentId ? { ownerAgentId: item.ownerAgentId } : {}), ...(item.space ? { space: item.space } : {}), id: item.sessionId, title: item.metadata.title ?? 'New chat', updatedAt: item.updatedAt, workspaceRoot: item.workspaceRoot ?? undefined, ...(item.worktree ? { worktree: item.worktree } : {}), pinned: item.metadata.pinned, archived: false, accessState: item.accessState, isChildSession: false, agentRunCount: item.completedTurnCount ?? 0, ...(sideChatCounts.get(item.sessionId) ? { sideChatCount: sideChatCounts.get(item.sessionId) } : {}) });
     grouped.set(key, group);
   }
   const groups: SessionListPage['groups'] = [];

@@ -81,6 +81,8 @@ export type SessionCreateInput = {
   workspaceId?: string;
   /** 创建时指定 workspace 根目录；不传由主进程从 BootstrapState 自动注入。 */
   workspaceRoot?: string;
+  /** 这条会话属于哪个 Agent（写成第一条 `session/agent-set`）；不传是底座。主进程按名册检查：只收全局 Agent，局部的要先「留下」。 */
+  agentId?: string;
 };
 
 export type SessionForkInput = {

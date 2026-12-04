@@ -17,13 +17,13 @@ export const manifest = defineBuiltinPluginManifest({
 
 /** Harness 工程师的提示词：只在带标记的会话里注册，和调度插件分开，方便单独改。 */
 export const promptManifest = defineBuiltinPluginManifest({
-  display: { title: "工程师提示词", description: "只给 Harness 工程师的会话加系统提示词", scope: "global", defaultEnabled: true, canDisable: false },
+  display: { title: "工程师提示词", description: "只给 Harness 工程师的会话加系统提示词", scope: "session", defaultEnabled: true, canDisable: false },
   pluginId: PROMPT_PLUGIN_ID,
   version: "0.1.0",
   name: "ActSpace Harness Engineer Prompt",
   entry: { entryId: "harness-engineer-prompt", behavior: "./prompt-plugin.js", required: false },
   host: { required: [], optional: [] },
   frontend: null,
-  injects: ["context.texts", "session.runtime"],
+  injects: ["context.texts", "session.runtime", "actspace.host.prompt"],
   contributions: { services: ["harness-engineer-prompt"], tools: [], prompts: ["harness-engineer/v1"], events: [] },
 });

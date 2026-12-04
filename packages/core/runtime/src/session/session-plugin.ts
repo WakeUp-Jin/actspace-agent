@@ -12,6 +12,10 @@ export const SESSION_RUNTIME_HOST_PORT_ID = "actspace.host.session" as const;
 
 export type RuntimeSessionHostPort = {
   readonly dataRoot: string;
+  /** The Host's default workspace directory (new Sessions without one start here; Space moves a Session back to it). */
+  readonly workspaceRoot: string;
+  /** Optional Host capability: git worktrees for Space Workers. Absent (CLI, no git): they share the original directory. */
+  readonly worktrees?: import("@actspace/shared").HostWorktreePort;
   readonly runtimeId: string;
   readonly profileId: string;
   readonly manifestDigest: string;

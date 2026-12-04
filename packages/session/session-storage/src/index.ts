@@ -25,7 +25,7 @@ export type SessionStorageRefresh =
 
 /** Lightweight physical descriptor; metadata projection remains the consumer's job. */
 export interface SessionQuerySource {
-  readonly header: Pick<SessionHeaderV1, "sessionId" | "createdAt" | "cwd" | "worktree" | "lineage" | "harnessEngineer"> & {
+  readonly header: Pick<SessionHeaderV1, "sessionId" | "createdAt" | "cwd" | "worktree" | "lineage" | "harnessEngineer" | "space"> & {
     readonly createdWith: Pick<SessionHeaderV1["createdWith"], "profileId" | "presetId" | "initialAgentMode">;
   };
   readonly throughSeq: number;

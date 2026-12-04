@@ -72,3 +72,4 @@ export * from "./context-estimate";
 export * from "./token-estimate";
 
 export * from "./resource-monitor";
+export * from "./space";

@@ -60,4 +60,26 @@ describe("DesktopApprovalBroker", () => {
     const decision = await broker.requestApproval({ schemaVersion: 1, requestId: "approval", pluginId: "plugin", toolName: "write", callId: "call", sessionId: "session", agentRunId: "run", agentId: "main:session", definitionDigest: "definition", normalizedArgsDigest: "args", reasons: [{ code: "TEST", message: "write", risk: "medium" }], resources: [], grantSuggestions: [{ suggestionId: "suggestion-1", lifetime: "session", action: "file.write", access: "write", selector: { kind: "exact", canonicalPath: "/tmp/file" }, audience: { pluginId: "plugin", permissionDomain: "core-files", policyVersion: 1 }, label: "This file only" }], supportedLifetimes: ["once", "session"], requestedAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 60_000).toISOString() }, new AbortController().signal);
     expect(decision).toMatchObject({ kind: "session", suggestionId: "suggestion-1" });
   });
+
+  it("forwards the owner Agent of the Session to the approval card; a base Session's request carries no such field (V1-02 §5)", async () => {
+    const onApprovalRequired = vi.fn();
+    const broker = new DesktopApprovalBroker({ waitForDecision: async () => ({ requestId: "approval", decision: "once", decidedAt: Date.now() }), onApprovalRequired });
+    const base = { schemaVersion: 1 as const, requestId: "approval", pluginId: "plugin", toolName: "write", callId: "call", sessionId: "session", agentRunId: "run", agentId: "main:session", definitionDigest: "definition", normalizedArgsDigest: "args", reasons: [{ code: "TEST", message: "write", risk: "medium" as const }], resources: [], grantSuggestions: [], supportedLifetimes: ["once" as const], requestedAt: new Date().toISOString() };
+    await broker.requestApproval({ ...base, ownerAgentId: "agt_worker" } as typeof base, new AbortController().signal);
+    await broker.requestApproval({ ...base, requestId: "base" }, new AbortController().signal);
+    expect(onApprovalRequired.mock.calls[0][0].ownerAgentId).toBe("agt_worker");
+    expect(onApprovalRequired.mock.calls[1][0]).not.toHaveProperty("ownerAgentId");
+  });
+
+  it("lists pending requests by owner Agent without disturbing the session filter", () => {
+    const registry = new PendingApprovalRegistry();
+    const request = { toolName: "bash", args: {}, summary: "test", reason: "test", agentRunId: "r", createdAt: Date.now() };
+    void registry.waitForDecision({ ...request, id: "worker", sessionId: "s1", ownerAgentId: "agt_worker" } as never);
+    void registry.waitForDecision({ ...request, id: "base", sessionId: "s2" });
+    expect(registry.listPending().map(item => item.id).sort()).toEqual(["base", "worker"]);
+    expect(registry.listPending(undefined, "agt_worker").map(item => item.id)).toEqual(["worker"]);
+    expect(registry.listPending("s2", "agt_worker")).toEqual([]);
+    expect(registry.listPending("s2").map(item => item.id)).toEqual(["base"]);
+    registry.decide("worker", "once"); registry.decide("base", "once");
+  });
 });

@@ -17,7 +17,7 @@ kind: "package-group"
 | `session-projection` | 接口 | 全局 | 开 | 把日志事件整理成界面和 Agent 能读的状态（投影注册表）；提供 `session.projection` |
 | `session-projection-cache` | 库 | 库 | — | 可丢弃的派生缓存：单会话日志缓存和跨会话摘要索引，丢了可从日志重建；轮次、请求、工具调用在日志里的位置索引（`history-index.ts`）也在这里，冷会话缓存和 `core/runtime` 里打开中的会话共用 |
 | `session-storage` | 接口 | 库 | — | 中立的物理存储端口（`SessionStorage` 等类型），不含实现 |
-| `session-checkpoint-policy` | 实现 | 全局 | 开 | 决定什么时候给会话存检查点（flush）；提供 `session.checkpoint` |
+| `session-checkpoint-policy` | 实现 | 会话 | 开 | 决定什么时候给会话存检查点（flush）；提供 `session.checkpoint` |
 | `session-transcript` | 实现 | 全局 | 开 | 每轮结束从日志重写 `sessions/<id>/transcript.md`（派生视图，可删除重建），并在主会话提示词里告诉 Agent 怎么读历史会话；提供 `session.transcript` |
 
 ## 包之间怎么连

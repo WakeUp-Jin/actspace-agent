@@ -52,6 +52,7 @@ export type SessionHeaderV1 = {
   readonly lineage: SessionLineageV1 | null;
   /** Present only on a Harness engineer run's own Session (see `HarnessEngineerSessionMarker`); absent on every older log. */
   readonly harnessEngineer?: import("@actspace/shared").HarnessEngineerSessionMarker;
+  readonly space?: import("@actspace/shared").SessionSpaceRef;
   readonly createdWith: SessionCreatedWithV1;
 };
 
@@ -100,6 +101,7 @@ export function validateSessionHeader(value: unknown, expectedSessionId?: string
   }
   if (value.lineage !== null) validateLineage(value.lineage);
   if (value.harnessEngineer !== undefined) validateHarnessEngineerMarker(value.harnessEngineer);
+  if (value.space !== undefined) validateSpace(value.space);
   if (!isRecord(value.createdWith)) throw invalidHeader("createdWith must be an object.");
   requireString(value.createdWith.profileId, "createdWith.profileId");
   if (value.createdWith.presetId !== undefined) requireString(value.createdWith.presetId, "createdWith.presetId");
@@ -151,6 +153,13 @@ function validateLineage(value: unknown): asserts value is SessionLineageV1 {
     if (value.origin !== "delegation") throw invalidHeader("lineage.inheritedThroughSeq is only allowed for delegation.");
     if (!Number.isSafeInteger(value.inheritedThroughSeq) || (value.inheritedThroughSeq as number) < 0) throw invalidHeader("lineage.inheritedThroughSeq must be a non-negative integer.");
   }
+}
+
+function validateSpace(value: unknown): void {
+  if (!isRecord(value)) throw invalidHeader("space must be an object.");
+  requireString(value.spaceId, "space.spaceId");
+  if (value.role !== "coordinator" && value.role !== "worker") throw invalidHeader("space.role must be coordinator or worker.");
+  for (const key of Object.keys(value)) if (key !== "spaceId" && key !== "role") throw invalidHeader(`space.${key} is not allowed.`);
 }
 
 function validateHarnessEngineerMarker(value: unknown): void {

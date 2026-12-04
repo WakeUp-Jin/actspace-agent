@@ -1,11 +1,11 @@
-import type { ReactNode } from "react";
-import { Users, X } from "lucide-react";
+import { memo, useCallback } from "react";
+import type { MemberStatus } from "@actspace/shared";
+import { X } from "lucide-react";
 import { IconButton } from "../../ui/IconButton";
-import { ActorAvatar, SpaceAvatar } from "../avatar/ActorAvatar";
-import { COORD_TAB, currentSpace, currentTab, nameOf } from "../model/selectors";
-import type { SpaceMember } from "../model/types";
-import { useSpaceDemoActions, useSpaceDemoState } from "../model/use-space-demo";
-import { StatusDot } from "../thread/StatusDot";
+import { AgentAvatar, SpaceAvatar } from "../avatar/AgentAvatar";
+import { useSpaceModel } from "../model/space-store-registry";
+import { COORD_TAB, STATUS_LABEL, tabDot, type TabDot, type TabKey } from "../model/space-selectors";
+import { selectSpaceUi, useSpaceView, viewActions } from "../model/view-store";
 import { SpaceTabMenu } from "./SpaceTabMenu";
 import { useTabOverflow } from "./use-tab-overflow";
 
@@ -23,81 +23,89 @@ const FADE_CLASS = {
   both: "[mask-image:linear-gradient(to_right,transparent,var(--act-color-text)_24px,var(--act-color-text)_calc(100%_-_24px),transparent)]",
 } as const;
 
-function SingleTab({ children }: { children: ReactNode }) {
-  return (
-    <div role="tablist" aria-label="标签" className="flex h-full min-w-0 items-center">
-      <div role="tab" aria-selected="true" className={`${TAB_CLASS} ${TAB_ACTIVE_CLASS} gap-[7px] font-semibold`}>{children}</div>
-    </div>
-  );
+/** 标签上的点：只认后端的状态（规范第 6 节）。「有结果」用 info 蓝点，新出现时弹出一下。 */
+export function TabDotMark({ dot, status }: { dot: TabDot; status: MemberStatus }) {
+  const label = STATUS_LABEL[status];
+  switch (dot) {
+    case "awaiting": return <span role="img" aria-label={label} title={label} className="size-1.5 shrink-0 rounded-act-pill bg-warning motion-safe:animate-pulse" />;
+    case "error": return <span role="img" aria-label={label} title={label} className="size-1.5 shrink-0 rounded-act-pill bg-danger" />;
+    case "result": return <span role="img" aria-label={label} title={label} className="space-pop size-1.5 shrink-0 rounded-act-pill bg-info" />;
+  }
 }
 
-function ActorTab({ member, active }: { member: SpaceMember; active: boolean }) {
-  const { selectTab, closeTab } = useSpaceDemoActions();
-  const actor = useSpaceDemoState().actors[member.id];
-  const name = actor?.name ?? member.id;
-  const flagged = member.status === "wait" || member.status === "fail";
+type TabProps = {
+  readonly spaceId: string;
+  readonly tabKey: TabKey;
+  readonly name: string;
+  readonly avatar: number | null;
+  readonly local: boolean;
+  readonly status: MemberStatus;
+  readonly active: boolean;
+};
+
+const MemberTab = memo(function MemberTab({ spaceId, tabKey, name, avatar, local, status, active }: TabProps) {
+  const dot = tabDot(status);
   return (
-    <div data-tab-id={member.id} data-active={active} className={`${TAB_CLASS} ${active ? TAB_ACTIVE_CLASS : TAB_IDLE_CLASS}`}>
-      <button type="button" role="tab" aria-selected={active} className={TAB_BODY_CLASS} onClick={() => selectTab(member.id)}>
-        <ActorAvatar id={member.id} actor={actor} size={18} working={member.status === "run"} />
+    <div data-tab-id={tabKey} data-active={active} className={`${TAB_CLASS} ${active ? TAB_ACTIVE_CLASS : TAB_IDLE_CLASS}`}>
+      <button type="button" role="tab" aria-selected={active} className={TAB_BODY_CLASS} onClick={() => viewActions.activateTab(spaceId, tabKey)}>
+        <AgentAvatar id={tabKey} avatar={avatar} size={18} local={local} working={status === "working"} />
         <span className="min-w-0 truncate">{name}</span>
-        {flagged ? <StatusDot status={member.status} /> : null}
-        {member.unread ? <span role="img" aria-label="有未读" className="size-1.5 shrink-0 rounded-act-pill bg-info" /> : null}
+        {dot ? <TabDotMark dot={dot} status={status} /> : null}
       </button>
       <IconButton
         label={`关闭 ${name}`} tooltip={false} size="xs"
         className="ml-1 size-[18px] opacity-0 group-hover:opacity-100 group-data-[active=true]:opacity-100 focus-visible:opacity-100"
-        onClick={() => closeTab(member.id)}
+        onClick={() => viewActions.closeTab(spaceId, tabKey)}
       >
         <X size={12} aria-hidden="true" />
       </IconButton>
     </div>
   );
-}
+});
 
-/** 窗口顶部 chrome 栏中间的标签栏：协调 Agent 固定最左，Actor 标签横向滚动。 */
-export function SpaceTabBar() {
-  const state = useSpaceDemoState();
-  const { selectTab } = useSpaceDemoActions();
-  const space = currentSpace(state);
-  const active = currentTab(state);
-  const openMembers = space.openTabs.flatMap((id) => space.members.filter((m) => m.id === id));
-  const signature = state.view === "space" ? `${space.id}|${openMembers.map((m) => m.id).join(",")}` : state.view;
+const CoordTab = memo(function CoordTab({ spaceId, spaceAvatar, status, active }: { spaceId: string; spaceAvatar: number; status: MemberStatus; active: boolean }) {
+  const dot = tabDot(status);
+  return (
+    <div data-tab-id={COORD_TAB} data-active={active} className={`${TAB_CLASS} ${active ? TAB_ACTIVE_CLASS : TAB_IDLE_CLASS}`}>
+      <button type="button" role="tab" aria-selected={active} className={TAB_BODY_CLASS} onClick={() => viewActions.activateTab(spaceId, COORD_TAB)}>
+        <SpaceAvatar avatar={spaceAvatar} size={18} />
+        <span className="min-w-0 truncate font-semibold">协调 Agent</span>
+        {dot ? <TabDotMark dot={dot} status={status} /> : null}
+      </button>
+    </div>
+  );
+});
+
+/**
+ * 窗口顶部 chrome 栏中间的 Space 标签栏：协调 Agent 固定最左，成员标签横向滚动。
+ * 点标签只切标签；「有结果」的清除由工作台在当前标签变成它时通知后端（见 SpaceWorkbench）。
+ */
+export function SpaceTabBar({ spaceId }: { spaceId: string }) {
+  const model = useSpaceModel(spaceId);
+  const ui = useSpaceView((state) => selectSpaceUi(state, spaceId));
+  const detail = model.detail;
+  const members = detail ? ui.openTabs.flatMap((key) => detail.members.filter((member) => member.agentId === key)) : [];
+  const active = ui.activeTab === COORD_TAB || members.some((member) => member.agentId === ui.activeTab) ? ui.activeTab : COORD_TAB;
+  const signature = `${spaceId}|${members.map((member) => member.agentId).join(",")}`;
   const { stripRef, over, fadeLeft, fadeRight, visibleIds } = useTabOverflow(active, signature);
+  const closeOthers = useCallback((keep: TabKey) => viewActions.closeOtherTabs(spaceId, keep), [spaceId]);
 
-  if (state.view === "roster") {
-    return (
-      <div className="flex h-full min-w-0 items-center">
-        <SingleTab><Users size={16} aria-hidden="true" /><span className="truncate">Actor 名册</span></SingleTab>
-      </div>
-    );
-  }
-  if (state.view === "chat" && state.chatWith) {
-    return (
-      <div className="flex h-full min-w-0 items-center">
-        <SingleTab>
-          <ActorAvatar id={state.chatWith} actor={state.actors[state.chatWith]} size={18} />
-          <span className="truncate">{nameOf(state.actors, state.chatWith)}</span>
-        </SingleTab>
-      </div>
-    );
-  }
-  if (state.view !== "space") return null;
-
-  const coordActive = active === COORD_TAB;
+  if (!detail) return null;
   const fade = fadeLeft && fadeRight ? "both" : fadeLeft ? "left" : fadeRight ? "right" : "none";
   return (
     <div role="tablist" aria-label="Space 标签" className="flex h-full min-w-0 items-center gap-0.5">
-      <div data-tab-id={COORD_TAB} data-active={coordActive} className={`${TAB_CLASS} ${coordActive ? TAB_ACTIVE_CLASS : TAB_IDLE_CLASS}`}>
-        <button type="button" role="tab" aria-selected={coordActive} className={TAB_BODY_CLASS} onClick={() => selectTab(COORD_TAB)}>
-          <SpaceAvatar space={space} size={18} />
-          <span className="min-w-0 truncate font-semibold">{space.name}</span>
-        </button>
-      </div>
+      <CoordTab spaceId={spaceId} spaceAvatar={detail.space.avatar} status={detail.coordinator.status} active={active === COORD_TAB} />
       <div ref={stripRef} className={`scrollbar-none flex min-w-0 items-center gap-0.5 overflow-x-auto ${FADE_CLASS[fade]}`}>
-        {openMembers.map((m) => <ActorTab key={m.id} member={m} active={active === m.id} />)}
+        {members.map((member) => (
+          <MemberTab key={member.agentId} spaceId={spaceId} tabKey={member.agentId} name={member.name} avatar={member.avatar} local={member.local} status={member.status} active={active === member.agentId} />
+        ))}
       </div>
-      {over ? <SpaceTabMenu space={space} actors={state.actors} activeTab={active} visibleIds={visibleIds} /> : null}
+      {over ? (
+        <SpaceTabMenu
+          spaceId={spaceId} spaceAvatar={detail.space.avatar} coordinatorStatus={detail.coordinator.status}
+          members={members} activeTab={active} visibleIds={visibleIds} onCloseOthers={closeOthers}
+        />
+      ) : null}
     </div>
   );
 }

@@ -147,6 +147,21 @@ export class HarnessGenerations {
     throw new Error("Parent scope has no live Harness lease");
   }
 
+  /**
+   * Takes the current generation of `harnessId` out of service and disposes it, so a later `prepare` +
+   * `restore` can mount it again. Only a generation nobody holds can retire: with a live lease this
+   * returns `false` and changes nothing. `false` also when `harnessId` has no current generation.
+   */
+  async retire(harnessId: string): Promise<boolean> {
+    this.#assertOpen(harnessId);
+    const current = this.#current.get(harnessId);
+    if (!current || current.record.users > 0) return false;
+    this.#current.delete(harnessId);
+    current.record.state = "retired";
+    await this.#collect(current.record);
+    return true;
+  }
+
   discard(candidate: HarnessCandidate): Promise<void> {
     const record = this.#owned(candidate);
     if (record.state === "current") throw new HarnessError("INVALID_CANDIDATE", candidate.harnessId, "Cannot discard a current composition");
@@ -175,7 +190,16 @@ export class HarnessGenerations {
   #observe(harnessId: string, expectedRevision: number): HarnessMountObservation | undefined {
     try { return this.options.observe?.({ harnessId, expectedRevision }); } catch { return undefined; }
   }
-  #observed(record: Generation, revision: number): void { try { record.observation?.activated(revision, record.mount.request.composition.entries.filter(entry => entry.enabled && entry.state !== "skipped").map(entry => {
+  /** `harnessId@revision` pairs already reported as activated: a Harness unloaded when idle and loaded again under the same revision must not write its manifest rows a second time. */
+  readonly #reported = new Set<string>();
+  #observed(record: Generation, revision: number): void {
+    if (record.observation === undefined) return;
+    const key = `${record.candidate.harnessId}@${revision}`;
+    if (this.#reported.has(key)) return;
+    this.#reported.add(key);
+    this.#report(record, revision);
+  }
+  #report(record: Generation, revision: number): void { try { record.observation?.activated(revision, record.mount.request.composition.entries.filter(entry => entry.enabled && entry.state !== "skipped").map(entry => {
     const source = record.mount.request.artifacts.get(entry.pluginId)?.manifest.plugin.source;
     return { id: entry.entryId, provides: entry.provides, origin: source?.reference.startsWith("evolution:") ? "evolved" : source?.kind === "builtin" ? "builtin" : "user" };
   })); } catch { /* statistics never affect selection */ } }

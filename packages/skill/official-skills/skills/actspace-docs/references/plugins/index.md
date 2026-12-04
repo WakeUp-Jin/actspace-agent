@@ -12,7 +12,12 @@
 
 | 条目 id | 名称 | 做什么 | 提供的服务 | 改动生效 |
 | --- | --- | --- | --- | --- |
+| [`session-checkpoint-policy`](session-checkpoint-policy.md) | 检查点 | 决定什么时候给会话存检查点 | `session.checkpoint` | 空闲后生效 |
 | [`llm-service`](llm-service.md) | 模型服务 | 连接模型提供商并转发请求 | `llm.service`、`llm.routes` | 空闲后生效 |
+| [`todo-projection`](todo-projection.md) | 待办视图 | 把 Agent 的待办整理给界面显示 |  | 空闲后生效 |
+| [`context-texts`](context-texts.md) | 文本登记表 | 管理发给模型的文本条目，每套 harness 一份 | `context.texts` | 空闲后生效 |
+| [`side-chat`](side-chat.md) | 侧边对话 | 不打断主对话，在旁边提问 | `side-chat` | 空闲后生效 |
+| [`harness-engineer-prompt`](harness-engineer-prompt.md) | 工程师提示词 | 只给 Harness 工程师的会话加系统提示词 | `harness-engineer-prompt` | 空闲后生效 |
 | [`auto-review`](auto-review.md) | 自动审批 | 用模型判断低风险操作能否直接放行 | `approval.auto-review` | 空闲后生效 |
 | [`tools-approval`](tools-approval.md) | 审批 | 危险操作前先征求你的同意 | `tools.approval` | 空闲后生效 |
 | [`sandbox`](sandbox.md) | 沙箱 | 限制命令能访问的文件和网络 | `sandbox` | 空闲后生效 |
@@ -56,6 +61,7 @@
 | [`subagent-claude-code`](subagent-claude-code.md) | Claude Code | 用本机 Claude Code 跑子任务，用它自己的权限，不经审批和沙箱；工具：`agent_claude_code` | `tools.subagent-claude-code` | 下一步生效 |
 | [`stats-query`](stats-query.md) | Harness 指标查询 | 让 Agent 查询与统计页一致的 Harness 指标；工具：`harness_stats` |  | 下一步生效 |
 | [`plugin-manager`](plugin-manager.md) | 插件编写 | 让 Agent 查看、新增、修改和删除插件；工具：`harness_inspect`、`plugin_edit_start`、`plugin_edit_submit`、`plugin_edit_discard` | `tools.plugin-manager` | 空闲后生效 |
+| [`space-tools`](space-tools.md) | Space 工具 | Space 里 Agent 用的消息、看板和订阅工具；工具：`message_agents`、`add_member`、`suggest_keep`、`board_read`、`board_update`、`assign_task`、`reply_external`、`propose_subscription`、`session_history` | `tools.space`、`context.source.space` | 空闲后生效 |
 
 ## Host
 
@@ -67,19 +73,23 @@
 | [`session-jsonl`](session-jsonl.md) | 会话文件存储 | 把会话保存为本机的 JSONL 文件 | `session.storage` | 重启应用后生效 |
 | [`session-projection`](session-projection.md) | 会话视图 | 把日志整理成界面和 Agent 能读的状态 | `session.projection` | 重启应用后生效 |
 | [`session-runtime`](session-runtime.md) | 会话运行时 | 新建、恢复和归档会话 | `session.runtime`、`llm.auxiliary-requests` | 重启应用后生效 |
-| [`session-checkpoint-policy`](session-checkpoint-policy.md) | 检查点 | 决定什么时候给会话存检查点 | `session.checkpoint` | 重启应用后生效 |
-| [`todo-projection`](todo-projection.md) | 待办视图 | 把 Agent 的待办整理给界面显示 |  | 重启应用后生效 |
 | [`core-agent`](core-agent.md) | Agent 注册表 | 管理 Agent 与子 Agent 的身份 | `core.agent`、`agent.registry` | 重启应用后生效 |
-| [`context-texts`](context-texts.md) | 文本登记表 | 管理发给模型的文本条目 | `context.texts` | 重启应用后生效 |
+| [`roster`](roster.md) | Agent 名册 | 管理 Agent 的名字、头像、模型和归属，所有 Space 共用 | `space.roster` | 重启应用后生效 |
+| [`space-board`](space-board.md) | Space 看板 | 每个 Space 的任务和通知看板 | `space.board` | 重启应用后生效 |
+| [`space`](space.md) | Space | 多个 Agent 协作的空间：成员、消息投递、归档和删除 | `space.service` | 重启应用后生效 |
 | [`agent-runtime`](agent-runtime.md) | Agent 运行时 | 为每个会话挂载 Harness 并运行 | `agent.runtime`、`agent.service`、`harness.control` | 重启应用后生效 |
 | [`hand-service`](hand-service.md) | 手服务 | 把这台服务器的工具交给连上来的桌面端调用，不经过模型 | `hand.service` | 重启应用后生效 |
 | [`headless-runner`](headless-runner.md) | 命令行运行 | 在命令行和脚本里运行 Agent | `headless.runner` | 重启应用后生效 |
 | [`agent-host`](agent-host.md) | 远程连接 | 让手机和网页连接这台电脑上的 Agent | `host.application` | 重启应用后生效 |
 | [`desktop-app`](desktop-app.md) | 桌面接线 | 桌面端的会话与界面接口 | `desktop.app` | 重启应用后生效 |
 | [`english-learning`](english-learning.md) | 英语学习 | 双语回答、生词与朗读 | `english-learning` | 重启应用后生效 |
-| [`side-chat`](side-chat.md) | 侧边对话 | 不打断主对话，在旁边提问 | `side-chat` | 重启应用后生效 |
 | [`session-transcript`](session-transcript.md) | 会话记录 | 每轮结束把对话写成 Markdown，供 Agent 读取历史会话 | `session.transcript` | 重启应用后生效 |
 | [`stats-read-model`](stats-read-model.md) | 统计读取 | 用量、Harness 统计和上下文历史的可丢弃读取模型 | `stats.read-model` | 重启应用后生效 |
 | [`harness-evaluation`](harness-evaluation.md) | Harness 评估 | 用 Harbor 对比当前版本和候选版本 | `harness.evaluation` | 重启应用后生效 |
 | [`harness-engineer`](harness-engineer.md) | Harness 自进化 | 调度 Harness 工程师，提供自进化页用的服务 | `harness.evolution`、`harness.input-sources` | 重启应用后生效 |
-| [`harness-engineer-prompt`](harness-engineer-prompt.md) | 工程师提示词 | 只给 Harness 工程师的会话加系统提示词 | `harness-engineer-prompt` | 重启应用后生效 |
+| [`subscription`](subscription.md) | 外部订阅 | 把飞书、邮件等外部来源的事件按订阅投进 Space，并管理来源账号 | `im.subscription` | 重启应用后生效 |
+| [`im-feishu`](im-feishu.md) | 飞书来源 | 接收飞书群消息和机器人消息，订阅用 | `im.feishu` | 重启应用后生效 |
+| [`im-schedule`](im-schedule.md) | 定时来源 | 按时间点或 cron 表达式产生事件，订阅用 | `im.schedule` | 重启应用后生效 |
+| [`im-github`](im-github.md) | GitHub 来源 | 接收 GitHub 仓库的 issue、PR 等事件，订阅用 | `im.github` | 重启应用后生效 |
+| [`im-email`](im-email.md) | 邮件来源 | 通过 IMAP 收邮件、SMTP 回信，订阅用 | `im.email` | 重启应用后生效 |
+| [`im-webhook`](im-webhook.md) | Webhook 来源 | 接收任意系统发来的 HTTP 回调，订阅用 | `im.webhook` | 重启应用后生效 |

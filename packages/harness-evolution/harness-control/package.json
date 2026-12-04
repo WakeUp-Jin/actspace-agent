@@ -32,6 +32,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@actspace/append-store": "workspace:*",
     "@actspace/boot": "workspace:*",
     "@actspace/composition": "workspace:*",
     "@actspace/bundle": "workspace:*",

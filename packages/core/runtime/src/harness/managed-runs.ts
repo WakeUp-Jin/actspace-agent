@@ -1,6 +1,6 @@
 import { taskOperation } from "@actspace/shared/runtime-v2";
 import { randomUUID } from "node:crypto";
-import { AgentService, type ExecutionConfiguration, type TaskSnapshot } from "@actspace/agent-service";
+import { AgentService, type AgentServicePorts, type ExecutionConfiguration, type TaskSnapshot } from "@actspace/agent-service";
 import type { HarnessLease } from "@actspace/boot";
 import { getLeasedService, type ServiceKey } from "@actspace/cordis-adapter";
 import { CONTEXT_ENGINE_SERVICE } from "@actspace/context-engine";
@@ -9,6 +9,9 @@ import type { SessionHandle } from "@actspace/session-persistence";
 import type { RuntimeRunTurnRequest, RuntimeRunTurnResponse } from "@actspace/shared/runtime-v2";
 import type { RuntimeSessionController } from "../session/session-controller.js";
 
+/** The base Harness: used by Sessions with no owner Agent. */
+const BASE_HARNESS_ID = "main";
+
 /** Binds Host configuration and Harness capabilities to the shared task scheduler. */
 export class ManagedRuns {
   readonly service: AgentService;
@@ -16,8 +19,10 @@ export class ManagedRuns {
   readonly #settings = new Map<string, Omit<ExecutionConfiguration, "mode">>();
   readonly #states = new Map<string, TaskSnapshot>();
   #closed = false;
-  constructor(private readonly sessions: RuntimeSessionController, private readonly harnesses: { acquire(id: string, signal?: AbortSignal): Promise<HarnessLease> | HarnessLease; acquireVersion?(harnessId: string, generationId: string): Promise<HarnessLease> }, onSnapshot?: (snapshot: TaskSnapshot) => void, background?: { reconcile(session: SessionHandle): Promise<void> }) {
+  constructor(private readonly sessions: RuntimeSessionController, private readonly harnesses: { acquire(id: string, signal?: AbortSignal): Promise<HarnessLease> | HarnessLease; acquireVersion?(harnessId: string, generationId: string): Promise<HarnessLease> }, onSnapshot?: (snapshot: TaskSnapshot) => void, background?: { reconcile(session: SessionHandle): Promise<void> }, admission?: AgentServicePorts["admission"]) {
     this.service = new AgentService({
+      // The Session's owner may refuse user writes (a Space's work records once archived); absent admits everything.
+      ...(admission ? { admission } : {}),
       openSession: async id => {
         const session = sessions.getOpen(id) ?? await sessions.resume(id);
         await background?.reconcile(session);
@@ -36,7 +41,7 @@ export class ManagedRuns {
       operationForTask: (session, task) => {
         if (taskOperation(task.content) !== "compact") return undefined;
         return async signal => {
-          const lease = await harnesses.acquire("main", signal);
+          const lease = await harnesses.acquire(this.#harnessIdOf(session), signal);
           try {
             signal.throwIfAborted();
             const compaction = getLeasedService(lease, CONTEXT_ENGINE_SERVICE)?.compaction;
@@ -45,7 +50,8 @@ export class ManagedRuns {
           } finally { await lease.release(); }
         };
       },
-      harnessId: session => session.header.sessionId, acquire: (_id, signal) => harnesses.acquire("main", signal),
+      // The Session's owner Agent decides the Harness (an Agent's harness id is its agentId); no owner means the base. A Harness that cannot load fails the Run with an error naming that Harness.
+      harnessId: session => this.#harnessIdOf(session), acquire: (id, signal) => harnesses.acquire(id, signal),
       readConfiguration: session => ({ ...this.#settings.get(session.header.sessionId), mode: sessions.snapshot(session).agentMode ?? "agent" }),
       onSnapshot: (id, snapshot) => {
         this.#states.set(id, snapshot);
@@ -58,13 +64,22 @@ export class ManagedRuns {
   /** 在一个 Harness 租约内读一个服务；传服务定义，回调拿到的类型取自定义。 */
   async inspectCapability<T, R>(key: ServiceKey<T>, inspect: (service: T | undefined) => R, sessionId?: string): Promise<R> {
     const active = sessionId ? this.#states.get(sessionId)?.runs.find(run => run.state === "running") : undefined;
-    const selected = () => this.harnesses.acquire("main");
+    // No Run to follow: the Harness of the Session's owner (an open Session is read from memory; a closed one from its projection).
+    const selected = async () => this.harnesses.acquire(sessionId ? await this.#harnessIdOfSession(sessionId) : BASE_HARNESS_ID);
     const lease = await (active && this.harnesses.acquireVersion ? this.harnesses.acquireVersion(active.harness.harnessId, active.harness.generationId).catch(error => {
       // A Run may settle while this read waits behind the Control gate.
       if (this.#states.get(sessionId!)?.runs.some(run => run.runId === active.runId && run.state === "running")) throw error;
       return selected();
     }) : selected());
     try { return inspect(getLeasedService(lease, key)); } finally { await lease.release(); }
+  }
+
+  /** The Harness a Session runs on: its owner Agent's, or the base when it has none. Read from the projection, no journal scan. */
+  #harnessIdOf(session: SessionHandle): string { return this.sessions.snapshot(session).ownerAgentId ?? BASE_HARNESS_ID; }
+  async #harnessIdOfSession(sessionId: string): Promise<string> {
+    const open = this.sessions.getOpen(sessionId);
+    if (open) return this.#harnessIdOf(open);
+    try { return (await this.sessions.inspect(sessionId)).ownerAgentId ?? BASE_HARNESS_ID; } catch { return BASE_HARNESS_ID; }
   }
 
   configuration(sessionId: string): Omit<ExecutionConfiguration, "mode"> { return structuredClone(this.#settings.get(sessionId) ?? {}); }

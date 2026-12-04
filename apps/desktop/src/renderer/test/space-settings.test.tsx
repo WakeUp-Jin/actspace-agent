@@ -1,0 +1,511 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { SourceDefinition, SpaceDetail, SubscriptionProposal, SubscriptionView } from "@actspace/shared";
+
+const mocks = vi.hoisted(() => ({
+  updateSpace: vi.fn(),
+  previewDeleteSpace: vi.fn(),
+  createSubscription: vi.fn(),
+  updateSubscription: vi.fn(),
+  decideSubscriptionProposal: vi.fn(),
+  listSourceAccounts: vi.fn(),
+  listSubscriptionSources: vi.fn(),
+  testSubscriptionSource: vi.fn(),
+  getAgentDetail: vi.fn(),
+  updateAgent: vi.fn(),
+  notifySpace: vi.fn(),
+  leaveRemovedSpace: vi.fn(),
+  model: { current: null as unknown },
+  reloadSubscriptions: vi.fn(),
+  reloadProposals: vi.fn(),
+}));
+
+vi.mock("../api/spaces", () => ({ updateSpace: mocks.updateSpace, previewDeleteSpace: mocks.previewDeleteSpace }));
+vi.mock("../api/agents", () => ({ getAgentDetail: mocks.getAgentDetail, updateAgent: mocks.updateAgent }));
+vi.mock("../api/subscriptions", () => ({
+  createSubscription: mocks.createSubscription,
+  updateSubscription: mocks.updateSubscription,
+  decideSubscriptionProposal: mocks.decideSubscriptionProposal,
+  listSourceAccounts: mocks.listSourceAccounts,
+  listSubscriptionSources: mocks.listSubscriptionSources,
+  testSubscriptionSource: mocks.testSubscriptionSource,
+  saveSourceAccount: vi.fn(),
+}));
+vi.mock("../components/space/toast/space-toast", () => ({ notifySpace: mocks.notifySpace }));
+vi.mock("../components/space/model/space-flow", () => ({ leaveRemovedSpace: mocks.leaveRemovedSpace, afterSpaceArchived: vi.fn() }));
+vi.mock("../components/space/model/space-store-registry", () => ({
+  useSpaceModel: () => mocks.model.current,
+  useSpaceStoreActions: () => ({ reloadSubscriptions: mocks.reloadSubscriptions, reloadProposals: mocks.reloadProposals, retry: vi.fn() }),
+}));
+vi.mock("../components/space/dialogs/AgentModelSelect", () => ({
+  AgentModelSelect: ({ ariaLabel }: { ariaLabel: string }) => <div aria-label={ariaLabel} role="combobox" />,
+}));
+vi.mock("../components/space/dialogs/AddMemberDialog", () => ({ AddMemberDialog: () => null }));
+vi.mock("../components/space/dialogs/RemoveMemberDialog", () => ({ RemoveMemberDialog: () => null }));
+vi.mock("../components/space/dialogs/ArchiveSpaceDialog", () => ({ ArchiveSpaceDialog: () => null }));
+vi.mock("../components/space/dialogs/DeleteSpaceDialog", () => ({ DeleteSpaceDialog: () => null }));
+
+import { BasicSection } from "../components/space/settings/BasicSection";
+import { SpaceSettingsPage } from "../components/space/settings/SpaceSettingsPage";
+import { SubscriptionsSection } from "../components/space/settings/SubscriptionsSection";
+import { SubscriptionForm } from "../components/space/settings/SubscriptionForm";
+import { deleteDescription } from "../components/space/settings/DangerSection";
+import { resetSourceDefinitionsCache } from "../components/space/settings/source-meta";
+import { resetAgentDetailCache } from "../components/space/settings/use-agent-detail";
+import { nextRun } from "../components/space/settings/schedule-next";
+import { initialFormState, testPrecheck, validateForm } from "../components/space/settings/subscription-form-model";
+import { viewActions, viewStore } from "../components/space/model/view-store";
+
+// ---------- 夹具 ----------
+
+const SCHEDULE: SourceDefinition = {
+  kind: "schedule",
+  displayName: "定时",
+  supportsReply: false,
+  configSchema: {
+    account: [],
+    filter: [
+      { key: "mode", label: "定时方式", type: "select", required: true, options: [{ value: "interval", label: "每隔多久" }, { value: "daily", label: "每天" }, { value: "weekly", label: "每周" }, { value: "cron", label: "Cron" }] },
+      { key: "minutes", label: "间隔分钟（至少 1）", type: "number" },
+      { key: "time", label: "时间 HH:mm", type: "text" },
+      { key: "weekday", label: "星期（0 为周日）", type: "number" },
+      { key: "cron", label: "五段 cron 表达式", type: "text" },
+      { key: "timezone", label: "时区", type: "text", required: true, default: "Asia/Shanghai" },
+      { key: "text", label: "触发时发的话", type: "multiline", required: true },
+    ],
+  },
+};
+const WEBHOOK: SourceDefinition = {
+  kind: "webhook",
+  displayName: "Webhook",
+  supportsReply: false,
+  configSchema: {
+    account: [],
+    filter: [
+      { key: "secret", label: "签名密钥", type: "secret", required: true, generate: true, description: "保存时自动生成。" },
+      { key: "template", label: "正文模板", type: "multiline" },
+    ],
+  },
+};
+const MAIL: SourceDefinition = {
+  kind: "email",
+  displayName: "邮件",
+  supportsReply: true,
+  configSchema: {
+    account: [{ key: "email", label: "邮箱地址", type: "text", required: true }, { key: "secret", label: "密码", type: "secret", required: true }],
+    filter: [{ key: "senders", label: "发信人白名单", type: "list", required: true }],
+  },
+};
+const SOURCES = [SCHEDULE, WEBHOOK, MAIL];
+
+const space = { schemaVersion: 1, id: "spc_1", name: "发布冲刺", avatar: 0, instructions: "先问我", workDir: "/work/app", coordinator: { sessionId: "s0", model: null }, members: [], state: "active", createdAt: "2026-12-01T00:00:00Z" } as const;
+const detail = { space, coordinator: { sessionId: "s0", model: null, status: "idle" }, members: [] } as unknown as SpaceDetail;
+
+const view = (patch: Partial<SubscriptionView> = {}): SubscriptionView => ({
+  id: "sb1", spaceId: "spc_1", name: "发布回调", source: "webhook", filter: { template: "{event}" }, replyAllowed: false, enabled: true, hasSecret: true,
+  createdAt: "2026-12-01T00:00:00Z", createdBy: "user", status: { state: "connected" }, ...patch,
+});
+const proposal = (patch: Partial<SubscriptionProposal> = {}): SubscriptionProposal => ({
+  id: "p1", spaceId: "spc_1", source: "webhook", name: "部署回调", filter: { template: "{env}" }, replyAllowed: false, reason: "想收部署结果", proposedAt: "2026-12-02T00:00:00Z", status: "pending", ...patch,
+});
+
+function setModel(options: { subs?: SubscriptionView[]; proposals?: SubscriptionProposal[]; phase?: string; detail?: SpaceDetail | null } = {}) {
+  mocks.model.current = {
+    phase: options.phase ?? "ready",
+    detail: options.detail === undefined ? detail : options.detail,
+    subscriptions: { status: "ready", value: options.subs ?? [] },
+    proposals: { status: "ready", value: options.proposals ?? [] },
+  };
+}
+
+beforeEach(() => {
+  viewStore.reset();
+  resetSourceDefinitionsCache();
+  resetAgentDetailCache();
+  for (const fn of Object.values(mocks)) if (typeof fn === "function" && "mockReset" in fn) (fn as ReturnType<typeof vi.fn>).mockReset();
+  mocks.listSubscriptionSources.mockResolvedValue(SOURCES);
+  mocks.listSourceAccounts.mockResolvedValue([]);
+  mocks.previewDeleteSpace.mockResolvedValue({ runningMembers: 0, localAgents: [], libraryFileCount: 3 });
+  mocks.updateSpace.mockResolvedValue(space);
+  setModel();
+});
+afterEach(() => cleanup());
+
+// ---------- 失焦保存 ----------
+
+describe("基本：失焦自动保存", () => {
+  it("值没变不发请求", async () => {
+    const user = userEvent.setup();
+    render(<BasicSection detail={detail} />);
+    const name = screen.getByLabelText("名字");
+    await user.click(name);
+    await user.tab();
+    expect(mocks.updateSpace).not.toHaveBeenCalled();
+    expect(mocks.notifySpace).not.toHaveBeenCalled();
+  });
+
+  it("改了名字，失焦保存并 toast「已保存」", async () => {
+    const user = userEvent.setup();
+    render(<BasicSection detail={detail} />);
+    const name = screen.getByLabelText("名字");
+    await user.clear(name);
+    await user.type(name, "新名字");
+    await user.tab();
+    await waitFor(() => expect(mocks.updateSpace).toHaveBeenCalledWith("spc_1", { name: "新名字" }));
+    expect(mocks.notifySpace).toHaveBeenCalledWith("已保存");
+  });
+
+  it("名字清空：toast「名字不能空」并还原，不请求", async () => {
+    const user = userEvent.setup();
+    render(<BasicSection detail={detail} />);
+    const name = screen.getByLabelText("名字");
+    await user.clear(name);
+    await user.tab();
+    expect(mocks.notifySpace).toHaveBeenCalledWith("名字不能空");
+    expect(mocks.updateSpace).not.toHaveBeenCalled();
+    expect(name).toHaveValue("发布冲刺");
+  });
+
+  it("保存失败：字段下红字写原因，保留输入", async () => {
+    mocks.updateSpace.mockRejectedValueOnce(new Error("目录不存在"));
+    const user = userEvent.setup();
+    render(<BasicSection detail={detail} />);
+    const dir = screen.getByLabelText(/工作目录/);
+    await user.clear(dir);
+    await user.type(dir, "/nope");
+    await user.tab();
+    expect(await screen.findByRole("alert")).toHaveTextContent("目录不存在");
+    expect(dir).toHaveValue("/nope");
+    expect(mocks.notifySpace).not.toHaveBeenCalledWith("已保存");
+  });
+
+  it("工作目录清空等于回到默认工作区（给 null）", async () => {
+    const user = userEvent.setup();
+    render(<BasicSection detail={detail} />);
+    await user.clear(screen.getByLabelText(/工作目录/));
+    await user.tab();
+    await waitFor(() => expect(mocks.updateSpace).toHaveBeenCalledWith("spc_1", { workDir: null }));
+  });
+
+  it("说明按原样保存（不裁空白）", async () => {
+    const user = userEvent.setup();
+    render(<BasicSection detail={detail} />);
+    const box = screen.getByLabelText("说明");
+    await user.clear(box);
+    await user.type(box, "第一行{Enter}第二行");
+    await user.tab();
+    await waitFor(() => expect(mocks.updateSpace).toHaveBeenCalledWith("spc_1", { instructions: "第一行\n第二行" }));
+  });
+});
+
+// ---------- 订阅表单：纯逻辑 ----------
+
+describe("订阅表单的校验和定时的下一次", () => {
+  it("按字段表给出规范里的红字", () => {
+    const empty = initialFormState(MAIL);
+    expect(validateForm(MAIL, empty)).toBe("先给这条订阅起个名字");
+    expect(validateForm(MAIL, { ...empty, name: "来信" })).toBe("先选一个来源账号");
+    expect(validateForm(MAIL, { ...empty, name: "来信", account: "a1" })).toBe("发信人白名单不能空，至少填一个");
+    expect(validateForm(MAIL, { ...empty, name: "来信", account: "a1", values: { senders: "a@b.com" } })).toBeNull();
+    const schedule = initialFormState(SCHEDULE);
+    expect(validateForm(SCHEDULE, { ...schedule, name: "晨报", values: { ...schedule.values, minutes: "30" } })).toBe("填触发时发的那段话");
+  });
+
+  it("检查连接的前置检查", () => {
+    const empty = initialFormState(MAIL);
+    expect(testPrecheck(MAIL, empty)).toBe("还没选来源账号");
+    expect(testPrecheck(MAIL, { ...empty, account: "a1" })).toBe("白名单是空的，收不到任何人的信");
+  });
+
+  it("定时：每天的时间算出今天或明天，格式不对时报错", () => {
+    const now = Date.UTC(2026, 11, 4, 0, 30); // 北京时间 8:30
+    const daily = { mode: "daily", minutes: "", time: "09:00", weekday: "", cron: "", timezone: "Asia/Shanghai" };
+    expect(nextRun(daily, now)).toEqual({ ok: true, text: "下一次：今天 09:00" });
+    expect(nextRun({ ...daily, time: "08:00" }, now)).toEqual({ ok: true, text: "下一次：明天 08:00" });
+    expect(nextRun({ ...daily, time: "9点" }, now)).toEqual({ ok: false });
+    expect(nextRun({ ...daily, mode: "cron", cron: "0 9 * * 1-5" }, now)).toEqual({ ok: true, text: "下一次：今天 09:00" });
+    expect(nextRun({ ...daily, mode: "cron", cron: "61 9 * * *" }, now)).toEqual({ ok: false });
+    expect(nextRun({ ...daily, timezone: "不是时区" }, now)).toEqual({ ok: false });
+  });
+
+  it("删除说明：没有局部 Agent 时只写库文件", () => {
+    expect(deleteDescription(2, 5)).toBe("2 个只在这里的 Agent 和 5 个库文件会一起消失。");
+    expect(deleteDescription(0, 5)).toBe("5 个库文件会一起消失。");
+  });
+});
+
+// ---------- 订阅表单：界面 ----------
+
+describe("订阅表单", () => {
+  const renderForm = (source: SourceDefinition, extra: Partial<React.ComponentProps<typeof SubscriptionForm>> = {}) => {
+    const onSaved = vi.fn();
+    const onCancel = vi.fn();
+    render(<SubscriptionForm spaceId="spc_1" source={source} onCancel={onCancel} onSaved={onSaved} {...extra} />);
+    return { onSaved, onCancel };
+  };
+
+  it("定时来源：按方式显示输入，校验没过时保存置灰", async () => {
+    const user = userEvent.setup();
+    renderForm(SCHEDULE);
+    expect(screen.getByText("订阅")).toBeInTheDocument();
+    expect(screen.getByText(/新建 · 定时/)).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "每隔多久" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByLabelText(/间隔分钟/)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/时间 HH:mm/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "保存" })).toBeDisabled();
+    expect(screen.getByTestId("form-problem")).toHaveTextContent("先给这条订阅起个名字");
+
+    await user.click(screen.getByRole("radio", { name: "每周" }));
+    expect(screen.getByLabelText(/时间 HH:mm/)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/间隔分钟/)).not.toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "星期" })).toBeInTheDocument();
+  });
+
+  it("定时来源：填好后新建，只提交当前方式的字段", async () => {
+    mocks.createSubscription.mockResolvedValue(view({ id: "sb9", source: "schedule" }));
+    const user = userEvent.setup();
+    const { onSaved } = renderForm(SCHEDULE);
+    await user.type(screen.getByPlaceholderText("给它起个好认的名字"), "晨报");
+    await user.type(screen.getByLabelText(/间隔分钟/), "30");
+    await user.type(screen.getByLabelText(/触发时发的话/), "查一下昨晚的构建");
+    expect(screen.getByTestId("schedule-next")).toHaveTextContent("下一次：");
+    await user.click(screen.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(mocks.createSubscription).toHaveBeenCalled());
+    expect(mocks.createSubscription).toHaveBeenCalledWith("spc_1", {
+      name: "晨报", source: "schedule", filter: { mode: "interval", minutes: 30, timezone: "Asia/Shanghai", text: "查一下昨晚的构建" }, replyAllowed: false, enabled: true, createdBy: "user",
+    });
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith({ name: "晨报" }));
+  });
+
+  it("没有账号时直接提示「先添加一个账号」并出「新账号」；允许回复只在支持回复的来源出现", async () => {
+    renderForm(MAIL);
+    expect(await screen.findByText("先添加一个账号")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /新账号/ })).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "允许回复" })).toBeInTheDocument();
+    cleanup();
+    renderForm(SCHEDULE);
+    expect(screen.queryByRole("switch", { name: "允许回复" })).not.toBeInTheDocument();
+  });
+
+  it("检查连接：没选账号直接红字，不请求", async () => {
+    const user = userEvent.setup();
+    renderForm(MAIL);
+    await screen.findByText("先添加一个账号");
+    await user.click(screen.getByRole("button", { name: "检查连接" }));
+    expect(screen.getByTestId("test-result")).toHaveTextContent("还没选来源账号");
+    expect(mocks.testSubscriptionSource).not.toHaveBeenCalled();
+  });
+
+  it("检查连接：后端通过给绿字，失败写「连不上：原因」", async () => {
+    const user = userEvent.setup();
+    renderForm(WEBHOOK);
+    mocks.testSubscriptionSource.mockResolvedValueOnce({ ok: true });
+    await user.click(screen.getByRole("button", { name: "检查连接" }));
+    expect(await screen.findByText("本机地址能收到请求")).toBeInTheDocument();
+    mocks.testSubscriptionSource.mockResolvedValueOnce({ ok: false, message: "端口被占用" });
+    await user.click(screen.getByRole("button", { name: "检查连接" }));
+    expect(await screen.findByText("连不上：端口被占用")).toBeInTheDocument();
+  });
+
+  it("保存失败：红字写在底栏，不关表单", async () => {
+    mocks.createSubscription.mockRejectedValueOnce(new Error("名字重复了"));
+    const user = userEvent.setup();
+    const { onSaved } = renderForm(WEBHOOK);
+    await user.type(screen.getByPlaceholderText("给它起个好认的名字"), "回调");
+    await user.click(screen.getByRole("button", { name: "保存" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("名字重复了");
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "保存" })).toBeEnabled();
+  });
+});
+
+// ---------- webhook 密钥只显示一次 / 提议预填 ----------
+
+describe("订阅分区", () => {
+  it("webhook 新建：生成的密钥只显示一次，关掉就没了；之后只显示「已设置」", async () => {
+    mocks.createSubscription.mockResolvedValue({ ...view({ id: "sb2", name: "新回调" }), generatedSecret: "feedface0123" });
+    const user = userEvent.setup();
+    render(<SubscriptionsSection spaceId="spc_1" />);
+    await user.click(await screen.findByRole("button", { name: "新建订阅" }));
+    await user.click(await screen.findByRole("button", { name: /Webhook/ }));
+    expect(screen.getByText("保存时生成，只显示一次。")).toBeInTheDocument();
+    await user.type(screen.getByPlaceholderText("给它起个好认的名字"), "新回调");
+    await user.click(screen.getByRole("button", { name: "保存" }));
+    expect(await screen.findByTestId("generated-secret")).toHaveTextContent("feedface0123");
+    expect(screen.getByText("只显示这一次，请现在复制。")).toBeInTheDocument();
+    expect(mocks.notifySpace).toHaveBeenCalledWith("已保存订阅「新回调」");
+    expect(mocks.reloadSubscriptions).toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "我已复制" }));
+    await waitFor(() => expect(screen.queryByText("feedface0123")).not.toBeInTheDocument());
+  });
+
+  const ENDPOINT = `http://127.0.0.1:4318/webhook/${"ab".repeat(24)}`;
+
+  it("webhook 新建：还没分配端口，地址写「保存后分配」", async () => {
+    const user = userEvent.setup();
+    render(<SubscriptionsSection spaceId="spc_1" />);
+    await user.click(await screen.findByRole("button", { name: "新建订阅" }));
+    await user.click(await screen.findByRole("button", { name: /Webhook/ }));
+    expect(screen.getByTestId("webhook-address-hint")).toHaveTextContent("保存后分配");
+    expect(screen.queryByTestId("webhook-address")).not.toBeInTheDocument();
+  });
+
+  it("webhook 编辑：地址是后端给的真实 /webhook/<48 位十六进制>，不是占位，也不含密钥", async () => {
+    setModel({ subs: [view({ endpoint: ENDPOINT })] });
+    const user = userEvent.setup();
+    render(<SubscriptionsSection spaceId="spc_1" />);
+    await user.click(await screen.findByRole("button", { name: "编辑「发布回调」" }));
+    const address = screen.getByTestId("webhook-address");
+    expect(address).toHaveTextContent(ENDPOINT);
+    expect(address.textContent).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/webhook\/[a-f0-9]{48}$/);
+    expect(address.textContent).not.toContain("/hooks/");
+  });
+
+  it("webhook 编辑：订阅停用时没有地址，写「启用后分配」；启用但还没拿到地址写「保存后分配」", async () => {
+    setModel({ subs: [view({ enabled: false, status: { state: "disabled" } })] });
+    const user = userEvent.setup();
+    const { unmount } = render(<SubscriptionsSection spaceId="spc_1" />);
+    await user.click(await screen.findByRole("button", { name: "编辑「发布回调」" }));
+    expect(screen.getByTestId("webhook-address-hint")).toHaveTextContent("启用后分配");
+    unmount();
+    setModel({ subs: [view()] });
+    render(<SubscriptionsSection spaceId="spc_1" />);
+    await user.click(await screen.findByRole("button", { name: "编辑「发布回调」" }));
+    expect(screen.getByTestId("webhook-address-hint")).toHaveTextContent("保存后分配");
+  });
+
+  it("webhook 编辑：不显示明文，只有「已设置」和「重新生成」；重新生成保存时给空串并再显示一次新明文", async () => {
+    setModel({ subs: [view({ endpoint: ENDPOINT })] });
+    mocks.updateSubscription.mockResolvedValue({ ...view(), generatedSecret: "newsecret999" });
+    const user = userEvent.setup();
+    render(<SubscriptionsSection spaceId="spc_1" />);
+    await user.click(await screen.findByRole("button", { name: "编辑「发布回调」" }));
+    expect(screen.getByText("已设置")).toBeInTheDocument();
+    expect(screen.queryByTestId("generated-secret")).not.toBeInTheDocument();
+    expect(screen.getByTestId("webhook-address")).toHaveTextContent(ENDPOINT);
+    await user.click(screen.getByRole("button", { name: "重新生成" }));
+    await user.click(screen.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(mocks.updateSubscription).toHaveBeenCalled());
+    expect(mocks.updateSubscription).toHaveBeenCalledWith("spc_1", "sb1", expect.objectContaining({ secret: "" }));
+    expect(await screen.findByTestId("generated-secret")).toHaveTextContent("newsecret999");
+  });
+
+  it("列表：状态标签、第二行、出错原因；开关立即保存，失败 toast 原因并还原", async () => {
+    setModel({ subs: [
+      view({ id: "a", name: "好的", status: { state: "connected", lastEventAt: new Date(Date.now() - 3 * 60_000).toISOString() } }),
+      view({ id: "b", name: "坏的", status: { state: "error", reason: "令牌失效" } }),
+    ] });
+    mocks.updateSubscription.mockRejectedValueOnce(new Error("没改成功"));
+    const user = userEvent.setup();
+    render(<SubscriptionsSection spaceId="spc_1" />);
+    expect(await screen.findByText("已连接")).toBeInTheDocument();
+    expect(screen.getByText("出错")).toBeInTheDocument();
+    expect(screen.getByText("令牌失效")).toBeInTheDocument();
+    expect(screen.getByText(/还没收到过/)).toBeInTheDocument();
+    const toggle = screen.getByRole("switch", { name: "好的 开关" });
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    await user.click(toggle);
+    expect(mocks.updateSubscription).toHaveBeenCalledWith("spc_1", "a", { enabled: false });
+    await waitFor(() => expect(mocks.notifySpace).toHaveBeenCalledWith("没改成功"));
+    await waitFor(() => expect(screen.getByRole("switch", { name: "好的 开关" })).toHaveAttribute("aria-checked", "true"));
+  });
+
+  it("空列表写「还没有订阅。」", async () => {
+    render(<SubscriptionsSection spaceId="spc_1" />);
+    expect(await screen.findByText("还没有订阅。")).toBeInTheDocument();
+  });
+
+  it("订阅提议：预填，保存时一并把提议记为同意（不再另建订阅）", async () => {
+    setModel({ proposals: [proposal()] });
+    mocks.decideSubscriptionProposal.mockResolvedValue(view({ id: "sb3", name: "部署回调" }));
+    act(() => viewActions.openSettings("subscriptions", { kind: "new-subscription", proposalId: "p1" }));
+    const user = userEvent.setup();
+    render(<SubscriptionsSection spaceId="spc_1" />);
+    const name = await screen.findByPlaceholderText("给它起个好认的名字");
+    expect(name).toHaveValue("部署回调");
+    expect(screen.getByLabelText("正文模板")).toHaveValue("{env}");
+    expect(viewStore.getState().settingsTarget).toBeNull();
+    await user.click(screen.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(mocks.decideSubscriptionProposal).toHaveBeenCalled());
+    expect(mocks.decideSubscriptionProposal).toHaveBeenCalledWith("spc_1", "p1", {
+      decision: "approve",
+      subscription: expect.objectContaining({ name: "部署回调", source: "webhook", createdBy: "proposal", filter: { template: "{env}" } }),
+    });
+    expect(mocks.createSubscription).not.toHaveBeenCalled();
+    await waitFor(() => expect(mocks.reloadProposals).toHaveBeenCalled());
+  });
+
+  it("订阅提议：点取消提议保持待处理（不请求）", async () => {
+    setModel({ proposals: [proposal()] });
+    act(() => viewActions.openSettings("subscriptions", { kind: "new-subscription", proposalId: "p1" }));
+    const user = userEvent.setup();
+    render(<SubscriptionsSection spaceId="spc_1" />);
+    await screen.findByPlaceholderText("给它起个好认的名字");
+    await user.click(screen.getByRole("button", { name: "取消" }));
+    expect(mocks.decideSubscriptionProposal).not.toHaveBeenCalled();
+    expect(screen.getByText("还没有订阅。")).toBeInTheDocument();
+  });
+
+  it("目标是某条订阅：进来直接打开它的编辑", async () => {
+    setModel({ subs: [view()] });
+    act(() => viewActions.openSettings("subscriptions", { kind: "subscription", id: "sb1" }));
+    render(<SubscriptionsSection spaceId="spc_1" />);
+    expect(await screen.findByDisplayValue("发布回调")).toBeInTheDocument();
+    expect(screen.getByText(/编辑 · Webhook/)).toBeInTheDocument();
+  });
+});
+
+// ---------- 页面外壳 ----------
+
+describe("设置页外壳", () => {
+  it("四项导航，切换记在 viewStore；归档与删除分区请求一次预览", async () => {
+    const user = userEvent.setup();
+    render(<SpaceSettingsPage spaceId="spc_1" />);
+    const nav = screen.getByRole("navigation", { name: "Space 设置" });
+    expect(within(nav).getAllByRole("button").map((button) => button.textContent)).toEqual(["基本", "订阅", "成员", "归档与删除"]);
+    await user.click(within(nav).getByRole("button", { name: "归档与删除" }));
+    expect(viewStore.getState().settingsSection).toBe("danger");
+    expect(await screen.findByText("3 个库文件会一起消失。")).toBeInTheDocument();
+    expect(mocks.previewDeleteSpace).toHaveBeenCalledTimes(1);
+  });
+
+  it("「返回」关掉设置页", async () => {
+    act(() => viewActions.openSettings("basic"));
+    const user = userEvent.setup();
+    render(<SpaceSettingsPage spaceId="spc_1" />);
+    await user.click(screen.getByRole("button", { name: /返回/ }));
+    expect(viewStore.getState().screen).toBe("chat");
+  });
+
+  it("Space 已被删：toast 并切走", async () => {
+    setModel({ phase: "missing", detail: null });
+    render(<SpaceSettingsPage spaceId="spc_1" />);
+    await waitFor(() => expect(mocks.leaveRemovedSpace).toHaveBeenCalledWith(expect.anything(), "spc_1"));
+    expect(mocks.notifySpace).toHaveBeenCalledWith("这个 Space 已被删除");
+  });
+
+  it("已归档的 Space 进不了设置页", async () => {
+    act(() => viewActions.openSettings("basic"));
+    setModel({ detail: { ...detail, space: { ...space, state: "archived" } } as unknown as SpaceDetail });
+    render(<SpaceSettingsPage spaceId="spc_1" />);
+    await waitFor(() => expect(viewStore.getState().screen).toBe("chat"));
+  });
+
+  it("成员：空列表写规范里的话；有成员时每行懒加载一次详情，显示配置摘要", async () => {
+    mocks.getAgentDetail.mockResolvedValue({
+      agent: { id: "ag1", name: "后端", model: null }, config: { bundles: ["git-tools"], contextFiles: ["system.md"] }, spaces: [], recentSessions: [],
+    });
+    act(() => viewActions.openSettings("members"));
+    setModel({ detail: { ...detail, members: [] } as unknown as SpaceDetail });
+    const { unmount } = render(<SpaceSettingsPage spaceId="spc_1" />);
+    expect(screen.getByText("这个 Space 还没有成员。从名册里加，或者让协调 Agent 去拉。")).toBeInTheDocument();
+    unmount();
+    setModel({ detail: { ...detail, members: [{ agentId: "ag1", sessionId: "s1", name: "后端", avatar: 1, local: true, status: "idle" }] } as unknown as SpaceDetail });
+    render(<SpaceSettingsPage spaceId="spc_1" />);
+    expect(await screen.findByText("git-tools")).toBeInTheDocument();
+    expect(screen.getByText("system.md")).toBeInTheDocument();
+    expect(screen.getByText("只在这个 Space")).toBeInTheDocument();
+    expect(mocks.getAgentDetail).toHaveBeenCalledTimes(1);
+  });
+});

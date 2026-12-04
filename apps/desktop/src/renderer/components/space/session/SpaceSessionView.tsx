@@ -1,0 +1,163 @@
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import { SessionProjectionScope, useOptionalSessionProjection } from "../../../session";
+import { useSessionTranscript } from "../../../session/use-session-transcript";
+import { useSessionLocalState } from "../../../session/session-local-store";
+import { loadEarlier } from "../../../session/session-pages";
+import { useSideChatRuntime, type SideChatRuntimeValue } from "../../right-panel/side-chat/side-chat-runtime";
+import { TurnView } from "../../conversation/TurnView";
+import { groupMessagesIntoTurns } from "../../conversation/turns";
+import { useStickToBottom } from "../../conversation/use-stick-to-bottom";
+import { ScrollToBottomButton } from "../../ScrollToBottomButton";
+import { Button } from "../../ui/Button";
+import { SpaceEventBlock } from "../blocks/SpaceEventBlock";
+import { TimeDivider } from "../blocks/TimeDivider";
+import { COORD_TAB, buildEvents, conversationEvents, tabInfo, type TabKey } from "../model/space-selectors";
+import { useSpaceModel, useSpaceStoreActions } from "../model/space-store-registry";
+import { selectSpaceUi, useSpaceView, viewActions } from "../model/view-store";
+import { SpaceDock } from "./SpaceDock";
+import { MemberHeader, WorktreeLine } from "./MemberHeader";
+import { SpaceBlank } from "./SpaceBlank";
+import { StartDivider } from "./StartDivider";
+import { buildTimeline } from "./space-timeline";
+
+const noop = () => {};
+const SCROLL_CLASS = "h-full min-h-0 overflow-auto [scrollbar-gutter:stable]";
+const STACK_CLASS = "mx-auto flex w-full max-w-(--conversation-content-width) flex-col gap-4 px-[var(--conversation-inline-padding)] pb-6";
+const NOTE_CLASS = "m-0 px-1 text-act-sm leading-5 text-text-muted";
+
+/**
+ * 一个标签的完整对话视图（规范第 6、7、8 节）：同一个 Space 里只给当前标签挂这个组件，
+ * 其他标签只读后端推的状态，不各自拉消息。按 tabKey 换 key，切标签时整条重建。
+ */
+export const SpaceSessionView = memo(function SpaceSessionView({ spaceId, tabKey }: { spaceId: string; tabKey: TabKey }) {
+  const runtime = useSideChatRuntime();
+  const model = useSpaceModel(spaceId);
+  const info = model.detail ? tabInfo(model.detail, tabKey) : null;
+  if (!runtime || !info) return null;
+  return (
+    <SessionProjectionScope sessionId={info.sessionId}>
+      <SpaceSessionBody key={`${spaceId}:${tabKey}`} spaceId={spaceId} tabKey={tabKey} sessionId={info.sessionId} runtime={runtime} />
+    </SessionProjectionScope>
+  );
+});
+
+function SpaceSessionBody({ spaceId, tabKey, sessionId, runtime }: { spaceId: string; tabKey: TabKey; sessionId: string; runtime: SideChatRuntimeValue }) {
+  const { localStore, sessionStore, retain, markRead } = runtime;
+  const model = useSpaceModel(spaceId);
+  const actions = useSpaceStoreActions(spaceId);
+  const detail = model.detail;
+  const info = detail ? tabInfo(detail, tabKey) : null;
+  const projection = useOptionalSessionProjection();
+  const cell = projection?.sessionId === sessionId ? projection.cell : null;
+  const transcript = useSessionTranscript(runtime, sessionId, undefined);
+  const { sessionRecord, live } = transcript;
+  const turns = useMemo(() => groupMessagesIntoTurns(transcript.messages), [transcript.messages]);
+  // buildEvents 只读这几块；detail 里的状态变化不影响事件（成员加入除外，它在 members 里）。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 只依赖 buildEvents 真正读的那几块，model 整个对象每次推送都换
+  const spaceEvents = useMemo(
+    () => buildEvents(model),
+    [model.detail?.members, model.detail?.space.keepSuggested, model.detail?.space.keepDismissed, model.messages, model.board, model.proposals, model.everSuggestedKeep],
+  );
+  const events = useMemo(() => conversationEvents(spaceEvents, tabKey), [spaceEvents, tabKey]);
+  const timeline = useMemo(() => buildTimeline(turns, events), [turns, events]);
+  const lastTurnKey = useMemo(() => {
+    for (let index = timeline.length - 1; index >= 0; index -= 1) {
+      const item = timeline[index];
+      if (item?.kind === "turn") return item.key;
+    }
+    return null;
+  }, [timeline]);
+  const stick = useStickToBottom(timeline);
+  const workspaceRoot = sessionRecord?.meta.workspaceRoot;
+  const archived = detail?.space.state === "archived";
+  const [earlierLoading, setEarlierLoading] = useState(false);
+
+  useEffect(() => retain(sessionId), [retain, sessionId]);
+  const unread = useSessionLocalState(localStore, sessionId, (state) => state.unread);
+  useEffect(() => { if (unread) markRead(sessionId); }, [unread, markRead, sessionId]);
+
+  const highlight = useSpaceView((state) => selectSpaceUi(state, spaceId).highlight);
+  // 只在新的高亮请求（nonce）到来时找一次。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 依赖 nonce 而不是整个 highlight 对象
+  useEffect(() => {
+    if (!highlight || highlight.kind !== "message") return undefined;
+    const handle = window.requestAnimationFrame(() => {
+      const target = stick.scrollRef.current?.querySelector(`[data-event-key="${CSS.escape(highlight.id)}"]`);
+      if (target) target.scrollIntoView({ block: "center", behavior: "smooth" });
+      else viewActions.clearHighlight(spaceId);
+    });
+    return () => window.cancelAnimationFrame(handle);
+  }, [highlight?.nonce, spaceId]);
+
+  const hasEarlierTurns = transcript.historyBefore !== null && transcript.historyBefore > 1;
+  const hasEarlierEvents = model.nextBefore !== undefined;
+  const requestEarlier = useCallback(() => {
+    if (earlierLoading) return;
+    setEarlierLoading(true);
+    const jobs: Promise<unknown>[] = [];
+    if (hasEarlierTurns) jobs.push(loadEarlier(sessionStore, sessionId));
+    if (hasEarlierEvents) jobs.push(actions?.loadEarlier() ?? Promise.resolve());
+    void Promise.allSettled(jobs).finally(() => setEarlierLoading(false));
+  }, [earlierLoading, hasEarlierTurns, hasEarlierEvents, sessionStore, sessionId, actions]);
+  const retry = () => { void projection?.bridge?.refreshRelated(sessionId); };
+
+  const loading = !sessionRecord && cell?.status !== "error";
+  const isCoordinator = tabKey === COORD_TAB;
+  const nothingYet = timeline.length === 0 && !live.isStreaming;
+  const spaceFeedFailed = model.messages.status === "error" ? model.messages.message : null;
+  const member = info?.member ?? null;
+
+  return (
+    <section className="flex h-full min-h-0 flex-col bg-surface" aria-label={`${info?.name ?? "对话"}的对话`}>
+      <div className="relative min-h-0 flex-1">
+        <div ref={stick.scrollRef} className={SCROLL_CLASS} onScroll={stick.onScroll} aria-label="对话消息">
+          <div ref={stick.contentRef} className={nothingYet && isCoordinator && detail ? "h-full" : STACK_CLASS}>
+            {member ? <div className="-mx-[var(--conversation-inline-padding)]"><MemberHeader spaceId={spaceId} member={member} /></div> : null}
+            {member ? <div className="-mx-[var(--conversation-inline-padding)]"><WorktreeLine spaceId={spaceId} member={member} /></div> : null}
+            {hasEarlierTurns || hasEarlierEvents ? (
+              <Button variant="ghost" size="xs" className="self-center" busy={earlierLoading} disabled={earlierLoading} onClick={requestEarlier}>
+                {earlierLoading ? "正在加载…" : "加载更早的"}
+              </Button>
+            ) : null}
+            {spaceFeedFailed ? (
+              <p role="alert" className={NOTE_CLASS}>读取失败：{spaceFeedFailed} <Button variant="ghost" size="xs" onClick={() => actions?.retry()}>重试</Button></p>
+            ) : null}
+            {cell?.status === "error" ? (
+              <p role="alert" className={NOTE_CLASS}>读取失败：{cell.error ?? "未知错误"} <Button variant="ghost" size="xs" onClick={retry}>重试</Button></p>
+            ) : loading ? (
+              <p role="status" className={NOTE_CLASS}>加载中…</p>
+            ) : nothingYet && model.messages.status === "loading" ? (
+              <p role="status" className={NOTE_CLASS}>加载中…</p>
+            ) : nothingYet ? (
+              isCoordinator && detail ? <SpaceBlank spaceId={spaceId} detail={detail} readOnly={archived === true} />
+                : <p className="m-0 px-1 py-6 text-center text-act-sm text-text-faint">在这个 Space 里还没有交给 {info?.name ?? "它"} 的事。</p>
+            ) : timeline.map((item) => {
+              switch (item.kind) {
+                case "divider": return <TimeDivider key={item.key} at={item.at} />;
+                case "event":
+                  return !isCoordinator && item.event.type === "dispatch"
+                    ? <StartDivider key={item.key} event={item.event} />
+                    : <SpaceEventBlock key={item.key} event={item.event} spaceId={spaceId} tabKey={tabKey} />;
+                case "turn":
+                  return (
+                    <TurnView
+                      key={item.key}
+                      turn={item.turn}
+                      isActive={live.isStreaming && item.key === lastTurnKey}
+                      isLatest={item.key === lastTurnKey}
+                      sessionId={sessionId}
+                      workspaceRoot={workspaceRoot}
+                      setTurnElement={noop}
+                    />
+                  );
+                default: return null;
+              }
+            })}
+          </div>
+        </div>
+        {stick.awayFromBottom ? <ScrollToBottomButton onClick={stick.scrollToBottom} /> : null}
+      </div>
+      <SpaceDock spaceId={spaceId} tabKey={tabKey} sessionId={sessionId} runtime={runtime} transcript={transcript} onSent={stick.scrollToBottom} />
+    </section>
+  );
+}

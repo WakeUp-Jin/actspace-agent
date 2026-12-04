@@ -25,7 +25,15 @@ export type HarnessStatsFilter = {
   readonly model?: string;
   readonly sessionKind: HarnessStatsSessionKind;
   readonly revision?: HarnessRevisionKey;
+  /**
+   * 只算某个 Agent 名下的会话（按会话当前的归属，归属可变）。取名册里的 Agent id；
+   * 取 `HARNESS_STATS_BASE_AGENT`（"main"）表示底座：没有归属、也不是 Space 协调会话的会话。缺省不按 Agent 筛。
+   */
+  readonly agentId?: string;
 };
+
+/** `HarnessStatsFilter.agentId` 里表示底座（官方 harness `main`）的取值。 */
+export const HARNESS_STATS_BASE_AGENT = "main";
 
 export type HarnessStatsQueryInput = {
   readonly requestId: string;

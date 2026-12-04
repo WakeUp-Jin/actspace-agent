@@ -16,22 +16,26 @@
 - id: session-runtime
   name: "@actspace/runtime/session"
   inject: [actspace.host.session, session.journal, session.store, session.projection]
-- id: session-checkpoint-policy
-  name: "@actspace/session-checkpoint-policy/plugin"
-  inject: [session.runtime]
 - id: llm-service
   name: "@actspace/llm-service/plugin"
   inject: [actspace.host.llm]
-- id: todo-projection
-  name: "@actspace/tool-todo/projection"
-  inject: [session.projection]
 - id: core-agent
   name: "@actspace/agent/plugin"
 - id: context-texts
   name: "@actspace/context-texts/plugin"
+  inject: [actspace.host.context-texts]
+- id: roster
+  name: "@actspace/roster/plugin"
+  inject: [actspace.host.session, session.runtime]
+- id: space-board
+  name: "@actspace/space-board/plugin"
+  inject: [actspace.host.session, context.texts]
+- id: space
+  name: "@actspace/space/plugin"
+  inject: [space.roster, space.board, actspace.host.session, session.runtime, context.texts]
 - id: agent-runtime
   name: "@actspace/runtime/agent-runtime"
-  inject: [actspace.host.llm, actspace.host.prompt, actspace.host.agent, actspace.host.subagents, actspace.host.background-tasks, actspace.host.sandbox, actspace.host.models, actspace.host.session, agent.registry, context.texts, session.runtime, stats.read-model, llm.auxiliary-requests, session.checkpoint, session.journal, session.projection, actspace.host.tools.web-tools, actspace.host.tools.image-generation, actspace.host.tools.image-inspection]
+  inject: [actspace.host.llm, actspace.host.prompt, actspace.host.agent, actspace.host.subagents, actspace.host.background-tasks, actspace.host.sandbox, actspace.host.models, actspace.host.session, agent.registry, context.texts, actspace.host.context-texts, session.runtime, space.roster, space.service, space.board, stats.read-model, llm.auxiliary-requests, session.journal, session.projection, actspace.host.tools.web-tools, actspace.host.tools.image-generation, actspace.host.tools.image-inspection]
 - id: hand-service
   name: "@actspace/hand-service/plugin"
   inject: [session.runtime, agent.runtime]
@@ -47,9 +51,6 @@
 - id: english-learning
   name: "@actspace/english-learning/plugin"
   inject: [context.texts, session.runtime]
-- id: side-chat
-  name: "@actspace/side-chat/plugin"
-  inject: [context.texts, session.runtime]
 - id: session-transcript
   name: "@actspace/session-transcript/plugin"
   inject: [context.texts, actspace.host.session, session.runtime, session.storage]
@@ -62,6 +63,21 @@
 - id: harness-engineer
   name: "@actspace/harness-engineer/plugin"
   inject: [context.texts, actspace.host.session, session.runtime, agent.runtime]
-- id: harness-engineer-prompt
-  name: "@actspace/harness-engineer/prompt-plugin"
-  inject: [context.texts, session.runtime]
+- id: subscription
+  name: "@actspace/subscription/plugin"
+  inject: [space.service, actspace.host.subscription, context.texts]
+- id: im-feishu
+  name: "@actspace/im-feishu/plugin"
+  inject: [im.subscription]
+- id: im-schedule
+  name: "@actspace/im-schedule/plugin"
+  inject: [im.subscription]
+- id: im-github
+  name: "@actspace/im-github/plugin"
+  inject: [im.subscription]
+- id: im-email
+  name: "@actspace/im-email/plugin"
+  inject: [im.subscription]
+- id: im-webhook
+  name: "@actspace/im-webhook/plugin"
+  inject: [im.subscription]

@@ -42,3 +42,20 @@ describe("plugin page when the runtime did not start", () => {
     } finally { dispose(); }
   });
 });
+
+describe("plugin page scope of rows loaded on both sides", () => {
+  it("lists a per-Harness row as a session plugin and a one-copy row as global (V1-02 §5)", async () => {
+    const display = (title: string, scope: "global" | "session") => ({ display: { title, description: `${title} 说明`, scope, defaultEnabled: true, canDisable: false } });
+    const catalog = [
+      { id: "context-texts", loaders: ["host", "harness"] as const, instances: "per-harness" as const, directory: "packages/context/context-texts", manifest: display("上下文文本", "global") },
+      { id: "llm-service", loaders: ["host", "harness"] as const, directory: "packages/core/llm-service", manifest: display("模型服务", "global") },
+      { id: "todo-projection", loaders: ["harness"] as const, directory: "packages/todo/tool-todo", manifest: display("待办投影", "session") },
+    ];
+    const { window, event } = trustedWindow();
+    const dispose = registerPluginsIpc({ getMainWindow: () => window as never, catalog: catalog as never, startupSwitches: new Map(), settings: { getV4: () => ({ settings: { tools: {} } as never }) }, resolveCommand: async () => undefined, relaunch: vi.fn() });
+    try {
+      const items = await handlers.get(contract.plugins.list.channel)!(event, undefined) as Array<{ id: string; scope: string }>;
+      expect(Object.fromEntries(items.map(item => [item.id, item.scope]))).toEqual({ "context-texts": "session", "llm-service": "global", "todo-projection": "session" });
+    } finally { dispose(); }
+  });
+});

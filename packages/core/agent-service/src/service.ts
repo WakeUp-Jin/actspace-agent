@@ -13,6 +13,7 @@ declare module "@actspace/cordis-adapter" {
 import type { SessionHandle } from "@actspace/session-persistence";
 import { isSessionError, type SessionEventEnvelopeV1 } from "@actspace/session-journal";
 import type { RuntimeJsonValue } from "@actspace/shared/runtime-v2";
+import { SessionAdmissionError, type SessionAdmissionCheck } from "./admission.js";
 import { TaskError, type TaskReceipt, type TaskSnapshot, type RunRecord, type TaskRecord } from "./contracts.js";
 import { SessionRunManager, type ExecutionConfiguration, type RunLease } from "./run-manager.js";
 import { TaskLedger } from "./task-ledger.js";
@@ -34,6 +35,14 @@ export interface AgentServicePorts {
    * the writer lease its provider needs to continue it.
    */
   providerOwnedEvents?(sessionId: string): Promise<readonly SessionEventEnvelopeV1[] | undefined>;
+  /** Owner-side read-only rule for user writes; absent means every Session is writable. */
+  admission?: SessionAdmissionCheck;
+}
+
+export interface WakeSessionOptions {
+  readonly resumePaused?: boolean;
+  /** Configure the owning Agent's model after open/recovery and before scheduling its wake Run. */
+  readonly prepare?: (session: SessionHandle) => void | Promise<void>;
 }
 
 /** Host-scoped application owner. Opening a Session never creates a Loop or lease. */
@@ -44,6 +53,8 @@ export class AgentService {
   readonly #settled = new Map<string, SessionRunManager>();
   /** Sessions a rewind holds: tasks may be accepted or cancelled, but no Run starts. */
   readonly #held = new Set<string>();
+  /** Short-lived wake preparation owns the handle until scheduling finishes; unread Inbox items do not. */
+  readonly #preparingWakes = new Map<string, number>();
   #closed = false;
   #draining = false;
   #closing: Promise<void> | undefined;
@@ -51,6 +62,7 @@ export class AgentService {
 
   async submit(sessionId: string, submissionId: string, content: RuntimeJsonValue, continuationOf: string | null = null): Promise<TaskReceipt> {
     const manager = await this.#manager(sessionId);
+    await this.#admit(manager);
     if (this.#draining) throw new Error("HOST_DRAINING");
     return manager.submit(submissionId, content, continuationOf);
   }
@@ -89,14 +101,53 @@ export class AgentService {
   }
   async resume(sessionId: string, revision: number): Promise<void> {
     const manager = await this.#manager(sessionId);
+    await this.#admit(manager);
     if (this.#draining) throw new Error("HOST_DRAINING");
     await manager.resume(revision);
+  }
+  /** Throw `SessionAdmissionError` when the Session's owner has made it read-only; callers run this before any user write. */
+  async admit(sessionId: string): Promise<void> { await this.#admit(await this.#manager(sessionId)); }
+  async #admit(manager: SessionRunManager): Promise<void> {
+    const header = manager.ledger.session.header;
+    const result = await this.ports.admission?.(header.sessionId, header);
+    if (result && !result.ok) throw new SessionAdmissionError(result.code, result.message);
   }
   /** A background notification arrived; open a wake Run if the Session scheduler is idle. */
   wake(sessionId: string): void {
     const manager = this.#sessions.get(sessionId);
     if (!manager || this.#closed || this.#draining) return;
     void manager.then(value => value.wake(), () => undefined);
+  }
+  /** Open a cold Session through normal recovery, prepare its model, then accept a wake task. */
+  async wakeSession(sessionId: string, options: WakeSessionOptions = {}): Promise<void> {
+    if (this.#closed) throw new Error("Agent service is closed");
+    if (this.#draining) throw new Error("HOST_DRAINING");
+    this.#preparingWakes.set(sessionId, (this.#preparingWakes.get(sessionId) ?? 0) + 1);
+    try {
+      const manager = await this.#manager(sessionId);
+      await this.#admit(manager);
+      await options.prepare?.(manager.ledger.session);
+      if (this.#closed) throw new Error("Agent service is closed");
+      if (this.#draining) throw new Error("HOST_DRAINING");
+      await manager.wake(options);
+    } finally {
+      const remaining = this.#preparingWakes.get(sessionId)! - 1;
+      if (remaining) this.#preparingWakes.set(sessionId, remaining);
+      else this.#preparingWakes.delete(sessionId);
+    }
+  }
+  /** One startup scan over caller-selected Sessions; a failed member does not block the others. */
+  async wakePendingSessions(sessionIds: Iterable<string>, options: WakeSessionOptions = {}): Promise<void> {
+    const failures: unknown[] = [];
+    for (const sessionId of sessionIds) {
+      try {
+        const manager = await this.#manager(sessionId);
+        // A read-only Session is not a failed one: the scan skips it and it wakes after its owner reopens it.
+        try { await this.#admit(manager); } catch (error) { if (error instanceof SessionAdmissionError) continue; throw error; }
+        if (this.ports.hasPendingNotifications?.(manager.ledger.session)) await this.wakeSession(sessionId, { resumePaused: true, ...options });
+      } catch (cause) { failures.push(new Error(`Could not wake Session ${sessionId}`, { cause })); }
+    }
+    if (failures.length) throw new AggregateError(failures, "Session wake scan failed");
   }
   /**
    * Hold a Session while it rewinds (agent-edit-resend-rewind.md §3.2): no Run, operation or wake starts
@@ -112,7 +163,7 @@ export class AgentService {
       released = true;
       this.#held.delete(sessionId);
       const manager = this.#settled.get(sessionId);
-      if (manager && !this.#closed) { manager.wake(); manager.kick(); }
+      if (manager && !this.#closed) { void manager.wake(); manager.kick(); }
     };
   }
   isHeld(sessionId: string): boolean { return this.#held.has(sessionId); }
@@ -155,7 +206,7 @@ export class AgentService {
   async waitForIdle(sessionId: string): Promise<void> { await (await this.#manager(sessionId)).waitForIdle(); }
   /** True when this service holds nothing a release would lose: no manager, or an idle settled one. */
   canRelease(sessionId: string): boolean {
-    if (this.#closed || this.#externalLedgers.has(sessionId)) return false;
+    if (this.#closed || this.#externalLedgers.has(sessionId) || this.#preparingWakes.has(sessionId)) return false;
     if (!this.#sessions.has(sessionId)) return true;
     return this.#settled.get(sessionId)?.releasable === true;
   }

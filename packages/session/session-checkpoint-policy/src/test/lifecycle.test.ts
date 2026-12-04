@@ -36,4 +36,19 @@ describe("session checkpoint policy lifecycle", () => {
     });
     await expect(services.get("session.checkpoint")!.flush({ sessionId: "missing", throughSeq: 0 })).rejects.toThrow("not live");
   });
+
+  it("two copies (one per Harness) do not interfere: each provides and keeps its own service (V1-02 §5)", async () => {
+    type Checkpoint = { flush(payload: unknown): Promise<void> };
+    const mount = (label: string, calls: string[]) => {
+      let service!: Checkpoint;
+      apply({ get: () => ({ getOpen: () => ({ flush: async (seq?: number) => { calls.push(`${label}:${seq}`); } }) }), provide: (_id, value) => { service = value as Checkpoint; } });
+      return service;
+    };
+    const calls: string[] = [];
+    const a = mount("a", calls), b = mount("b", calls);
+    expect(a).not.toBe(b);
+    await a.flush({ sessionId: "s", throughSeq: 1 });
+    await b.flush({ sessionId: "s", throughSeq: 2 });
+    expect(calls).toEqual(["a:1", "b:2"]);
+  });
 });

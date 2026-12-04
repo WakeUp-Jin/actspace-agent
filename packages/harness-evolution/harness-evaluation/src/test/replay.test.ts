@@ -52,6 +52,11 @@ describe("回放准备", () => {
       await expect(readReplaySession({ inspect: async () => ({ header: value as SessionHeaderV1 | null, events: [message("x")] }) }, "s")).rejects.toThrow();
     }
   });
+  it("Space 里的会话第一版不回放", async () => {
+    for (const role of ["coordinator", "worker"] as const) {
+      await expect(readReplaySession({ inspect: async () => ({ header: { ...header, space: { spaceId: "spc_1", role } } as SessionHeaderV1, events: [message("x")] }) }, "s")).rejects.toThrow(/Space/);
+    }
+  });
   it("git 只复制已跟踪的普通文件，忽略外链和未跟踪文件", async () => {
     const path = await root(); const source = join(path, "workspace"); await mkdir(source);
     execFileSync("git", ["init", "-q", source]);

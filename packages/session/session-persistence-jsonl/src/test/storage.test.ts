@@ -183,3 +183,12 @@ it("rewind keeps the whole old Journal in recovery and retired children under th
     const reopened = await storage.open("parent", "write"); await reopened.close();
   } finally { await storage.close(); await rm(dataRoot, { recursive: true, force: true }); }
 });
+
+it("lists no Sessions without creating the sessions directory", async () => {
+  const dataRoot = await mkdtemp(join(tmpdir(), "storage-list-"));
+  const storage = new JsonlSessionStorage({ dataRoot, runtimeId: "test", registry: createCoreCodecRegistry() });
+  try {
+    expect(await storage.listSessionIds()).toEqual([]);
+    await expect(access(join(dataRoot, "sessions"))).rejects.toThrow();
+  } finally { await storage.close(); await rm(dataRoot, { recursive: true, force: true }); }
+});

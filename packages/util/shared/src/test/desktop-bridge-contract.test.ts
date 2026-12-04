@@ -55,7 +55,11 @@ describe("desktop bridge contract", () => {
   it("keeps the argument defaults the preload used to apply", () => {
     const defaults = entries().flatMap(({ path, spec }) => (spec.kind === "invoke" && "defaultInput" in spec ? [[path, spec.defaultInput]] : []));
     expect(Object.fromEntries(defaults)).toEqual({
+      "agents.list": {},
       "approvals.listPending": {},
+      "harnessEvolution.history": {},
+      "harnessEvolution.listEdits": {},
+      "harnessEvolution.overview": {},
       "sessions.listPage": {},
       "sessions.list": {},
       "sessions.create": {},

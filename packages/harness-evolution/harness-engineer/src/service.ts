@@ -5,8 +5,10 @@ import type { AgentApplicationContract } from "@actspace/agent-service";
 import { readEvolutionSettings, updateEvolutionSettings } from "@actspace/harness-repo";
 import type { PluginEdits } from "@actspace/plugin-manager";
 import {
+  engineerRunId,
   homePath,
   type EvaluationEnvironment,
+  type EvolutionAgentFilter,
   type EvolutionDecision,
   type EvolutionEditDetail,
   type EvolutionEditSummary,
@@ -20,7 +22,7 @@ import {
   type HarnessEvolutionSettings,
   type HarnessEvolutionSettingsPatch,
 } from "@actspace/shared";
-import type { InputSource } from "./sources.js";
+import { sessionsOfTarget, type InputSource } from "./sources.js";
 import { resolveText } from "./texts.js";
 import {
   nextOccurrence, readEvolutionState, writeEvolutionState,
@@ -44,6 +46,8 @@ export type HarnessEvolutionDeps = {
   readonly evaluation: () => HarnessEvaluationService | undefined;
   /** 这次运行读的全部输入源，运行开始时取。 */
   readonly sources: () => readonly InputSource[];
+  /** 名册：哪些 Agent 还在、叫什么。不给就把名下有会话的 Agent 都当作还在（测试、没有名册的运行）。 */
+  readonly agents?: { exists(agentId: string): Promise<boolean>; nameOf(agentId: string): Promise<string | undefined> };
   readonly contextSnapshot?: () => import("@actspace/shared").ContextTextsSnapshot;
   readonly now?: () => number;
   /** 检查定时的间隔，默认 30 秒。 */
@@ -187,7 +191,7 @@ export class HarnessEvolution implements HarnessEvolutionService {
   }
 
   async #execute(active: ActiveRun, record: EvolutionRunRecord, signal: AbortSignal): Promise<void> {
-    let outcome: EvolutionRunOutcome = "completed";
+    let outcome: EvolutionRunOutcome;
     let error: string | undefined;
     try {
       ({ outcome, error } = await this.#runEngineer(active, record, signal));
@@ -201,25 +205,83 @@ export class HarnessEvolution implements HarnessEvolutionService {
     this.#emit({ kind: "run" });
   }
 
+  /**
+   * 一次运行按目标一个一个来（V1-02 §8.3）：先是底座（普通会话的历史，每次都跑），再是上次处理之后有新记录的 Agent。
+   * 每个目标一条工程师会话、一个运行子目录、一份各自的会话清单和改进历史；提议只改这个目标，
+   * 工程师会话文件头里的编号接着 `@<agentId>`，`plugin_edit_*` 据此知道改的是谁。
+   */
   async #runEngineer(active: ActiveRun, record: EvolutionRunRecord, signal: AbortSignal): Promise<{ outcome: EvolutionRunOutcome; error?: string }> {
     const app = this.#deps.application();
     if (!app) throw new Error("Agent 应用服务还没有启动。");
+    const targets: { agentId?: string; previous?: string }[] = [{ ...(active.previousStartedAt ? { previous: active.previousStartedAt } : {}), ...(this.#state.agents?.main ? { previous: this.#state.agents.main.lastRunAt } : {}) }];
+    let failure: string | undefined;
+    for (let index = 0; index < targets.length; index++) {
+      if (signal.aborted) return { outcome: "stopped" };
+      const target = targets[index]!;
+      try {
+        const result = await this.#runTarget(app, active, record, target, signal);
+        if (result.outcome === "stopped") return result;
+        if (result.outcome === "failed") failure ??= target.agentId === undefined ? result.error : `Agent ${target.agentId}：${result.error ?? "运行失败。"}`;
+      } catch (cause) {
+        if (signal.aborted) return { outcome: "stopped" };
+        this.#deps.onError?.(cause);
+        failure ??= `${target.agentId === undefined ? "" : `Agent ${target.agentId}：`}${describe(cause)}`;
+      }
+      // 底座处理完才知道哪些 Agent 有新记录（会话清单在这时最新）。
+      if (index === 0) targets.push(...await this.#agentTargets(app));
+    }
+    return failure === undefined ? { outcome: "completed" } : { outcome: "failed", error: failure };
+  }
+
+  /** 名下有会话、且最新一条在上次处理之后的 Agent（名册里已经没有的不处理）。 */
+  async #agentTargets(app: EngineerApplication): Promise<{ agentId: string; previous?: string }[]> {
+    let sessions: Awaited<ReturnType<EngineerApplication["listSessions"]>>;
+    try { sessions = await app.listSessions(); } catch (error) { this.#deps.onError?.(error); return []; }
+    const owners = [...new Set(sessions.flatMap(session => session.ownerAgentId !== undefined && !session.harnessEngineer ? [session.ownerAgentId] : []))].sort();
+    const targets: { agentId: string; previous?: string }[] = [];
+    for (const agentId of owners) {
+      const previous = this.#state.agents?.[agentId]?.lastRunAt;
+      const fresh = sessionsOfTarget(sessions, agentId).some(session => previous === undefined || Date.parse(session.updatedAt) > Date.parse(previous));
+      if (!fresh) continue;
+      try { if (this.#deps.agents && !(await this.#deps.agents.exists(agentId))) continue; } catch (error) { this.#deps.onError?.(error); continue; }
+      targets.push({ agentId, ...(previous ? { previous } : {}) });
+    }
+    return targets;
+  }
+
+  async #runTarget(app: EngineerApplication, active: ActiveRun, record: EvolutionRunRecord, target: { agentId?: string; previous?: string }, signal: AbortSignal): Promise<{ outcome: EvolutionRunOutcome; error?: string }> {
     const { dataRoot } = this.#deps;
-    const runDir = join(homePath(dataRoot, "harnessEvolutionRuns"), record.runId);
+    const { agentId } = target;
+    const startedAt = new Date(this.#now()).toISOString();
+    const runRoot = join(homePath(dataRoot, "harnessEvolutionRuns"), record.runId);
+    const runDir = agentId === undefined ? runRoot : join(runRoot, "agents", agentId);
     await mkdir(runDir, { recursive: true });
-    const index = await this.#writeOverviews({ runId: record.runId, runDir, dataRoot, signal, ...(active.previousStartedAt ? { previousRunStartedAt: active.previousStartedAt } : {}) }, record);
+    const index = await this.#writeOverviews({ runId: record.runId, runDir, dataRoot, signal, ...(agentId === undefined ? {} : { agentId }), ...(target.previous ? { previousRunStartedAt: target.previous } : {}) }, record);
     if (signal.aborted) return { outcome: "stopped" };
 
-    const snapshot = await app.createMainSession(undefined, runDir, "agent", undefined, { runId: record.runId });
+    const snapshot = await app.createMainSession(undefined, runDir, "agent", undefined, { runId: engineerRunId(record.runId, agentId) });
     const sessionId = snapshot.sessionId;
     active.sessionId = sessionId;
     await this.#commit({ ...this.#state, lastRun: { ...(this.#state.lastRun ?? record), sessionId } });
     this.#emit({ kind: "run" });
     await app.updateSessionPermissionMode(sessionId, "full-access");
-    await app.updateSessionMetadata(sessionId, { title: `Harness 工程师 ${formatLocal(this.#now())}` });
+    await app.updateSessionMetadata(sessionId, { title: `Harness 工程师 ${formatLocal(this.#now())}${agentId === undefined ? "" : ` · ${(await this.#agentName(agentId)) ?? agentId}`}` });
     if (signal.aborted) return { outcome: "stopped" };
-    const receipt = await app.submitTask(sessionId, `${record.runId}-task`, firstTask(record, runDir, index, this.#deps.getText));
-    return this.#waitForEnd(app, sessionId, receipt.task.taskId, signal);
+    const receipt = await app.submitTask(sessionId, `${record.runId}${agentId === undefined ? "" : `-${agentId}`}-task`, await this.#firstTask(record, runDir, index, agentId));
+    const result = await this.#waitForEnd(app, sessionId, receipt.task.taskId, signal);
+    // 这个目标处理过了（不论结果）：下次只看这之后的新记录。被中断的不记，下次接着做。
+    if (result.outcome !== "stopped") await this.#commit({ ...this.#state, agents: { ...this.#state.agents, [agentId ?? "main"]: { lastRunAt: startedAt } } });
+    return result;
+  }
+
+  async #agentName(agentId: string): Promise<string | undefined> {
+    try { return await this.#deps.agents?.nameOf(agentId); } catch { return undefined; }
+  }
+
+  async #firstTask(record: EvolutionRunRecord, runDir: string, sources: string, agentId?: string): Promise<string> {
+    const base = firstTask(record, runDir, sources, this.#deps.getText);
+    if (agentId === undefined) return base;
+    return `${base}\n\n${resolveText("message/harness-engineer/agent-task", { agentId, agentName: (await this.#agentName(agentId)) ?? agentId }, this.#deps.getText)}`;
   }
 
   /** 每个输入源写出自己的概览，再写一份 `overview.md` 总览。一个输入源出错不拦住整次运行，错误写进它自己的概览。 */
@@ -276,10 +338,10 @@ export class HarnessEvolution implements HarnessEvolutionService {
     await write;
   }
 
-  async overview(): Promise<EvolutionOverview> {
+  async overview(filter?: EvolutionAgentFilter): Promise<EvolutionOverview> {
     await this.#ready;
     const last = this.#state.lastRun;
-    const edits = await this.#listEdits();
+    const edits = await this.#listEdits(filter);
     const settings = await readEvolutionSettings(this.#deps.dataRoot);
     return {
       state: this.#active ? "running" : !last ? "never-run" : last.outcome === "failed" ? "last-failed" : "idle",
@@ -301,16 +363,16 @@ export class HarnessEvolution implements HarnessEvolutionService {
 
   // ── 修改：转给 P2 的 PluginEdits ──
 
-  async listEdits(): Promise<readonly EvolutionEditSummary[]> { return (await this.#listEdits()).map(summary); }
-  async #listEdits(): Promise<readonly EvolutionEditDetail[]> {
-    try { return await (await this.#editsPort()).evolutionEdits(); } catch (error) { this.#deps.onError?.(error); return []; }
+  async listEdits(filter?: EvolutionAgentFilter): Promise<readonly EvolutionEditSummary[]> { return (await this.#listEdits(filter)).map(summary); }
+  async #listEdits(filter?: EvolutionAgentFilter): Promise<readonly EvolutionEditDetail[]> {
+    try { return await (await this.#editsPort()).evolutionEdits(...(filter ? [filter] : [])); } catch (error) { this.#deps.onError?.(error); return []; }
   }
   async getEdit(id: string): Promise<EvolutionEditDetail | undefined> { return (await this.#editsPort()).evolutionEdit(id); }
-  async decide(id: string, decision: EvolutionDecision, reason?: string) { return (await this.#editsPort()).decide(id, decision, reason); }
+  async decide(id: string, decision: EvolutionDecision, reason?: string, agentName?: string) { return (await this.#editsPort()).decide(id, decision, reason, ...(agentName === undefined ? [] : [agentName])); }
   async retry(id: string) { return (await this.#editsPort()).retry(id); }
   async abandon(id: string): Promise<void> { await (await this.#editsPort()).abandon(id); }
-  async history() {
-    try { return await (await this.#editsPort()).evolutionHistory(); } catch (error) { this.#deps.onError?.(error); return []; }
+  async history(filter?: EvolutionAgentFilter) {
+    try { return await (await this.#editsPort()).evolutionHistory(...(filter ? [filter] : [])); } catch (error) { this.#deps.onError?.(error); return []; }
   }
 
   #editsPort(): Promise<EvolutionEdits> { return this.#edits ??= this.#deps.edits(); }
@@ -358,7 +420,7 @@ function contextUsage(snapshot: import("@actspace/shared").ContextTextsSnapshot 
 }
 
 function summary(edit: EvolutionEditDetail): EvolutionEditSummary {
-  return { id: edit.id, title: edit.title, status: edit.status, ...(edit.kinds ? { kinds: edit.kinds } : {}), ...(edit.reason ? { reason: edit.reason } : {}), ...(edit.statusNote ? { statusNote: edit.statusNote } : {}), ...(edit.effective ? { effective: edit.effective } : {}) };
+  return { id: edit.id, ...(edit.agentId ? { agentId: edit.agentId } : {}), ...(edit.agentName ? { agentName: edit.agentName } : {}), ...(edit.createsAgent ? { createsAgent: true } : {}), title: edit.title, status: edit.status, ...(edit.kinds ? { kinds: edit.kinds } : {}), ...(edit.reason ? { reason: edit.reason } : {}), ...(edit.statusNote ? { statusNote: edit.statusNote } : {}), ...(edit.effective ? { effective: edit.effective } : {}) };
 }
 
 function firstTask(record: EvolutionRunRecord, runDir: string, sources: string, getText?: import("@actspace/shared").ContextTextGetter): string {

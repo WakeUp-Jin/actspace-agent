@@ -66,9 +66,12 @@ export class SessionRunManager {
   #closing: Promise<void> | undefined;
   #failure: unknown;
   #failed = false;
-  #waking = false;
-  /** A wake Run that did not complete must not retry itself; the next user action re-arms it. */
-  #wakeSuspended = false;
+  #waking: Promise<void> | undefined;
+  /** Two consecutive unsuccessful wake Runs require a user message or explicit resume. */
+  #wakeFailures = 0;
+  #stopsPending = 0;
+  /** Only an explicit new delivery may resume after the current Run settles. */
+  #resumeWakePending = false;
   constructor(private readonly options: RunManagerOptions) { this.ledger = options.ledger; }
   get failure(): unknown { return this.#failure; }
   /**
@@ -77,7 +80,7 @@ export class SessionRunManager {
    * they cache recovery and durability failures that protect accepted writes.
    */
   get releasable(): boolean {
-    if (this.#closed || this.#failed || this.#active || this.#maintenance || this.#waking || this.ledger.blocked) return false;
+    if (this.#closed || this.#failed || this.#active || this.#maintenance || this.#waking || this.#stopsPending || this.ledger.blocked) return false;
     const snapshot = this.ledger.snapshot();
     return snapshot.queue.length === 0 && !snapshot.runs.some(run => run.state === "running") && !snapshot.tasks.some(task => task.state === "claimed");
   }
@@ -85,7 +88,7 @@ export class SessionRunManager {
   async submit(submissionId: string, content: RuntimeJsonValue, continuationOf: string | null = null): Promise<TaskReceipt> {
     this.#assertOpen();
     const userMessage = !isBackgroundWake(content);
-    if (userMessage) this.#wakeSuspended = false;
+    if (userMessage) this.#wakeFailures = 0;
     // A new user message after a stop/failure runs at once; stale queued work keeps the pause.
     const receipt = await this.ledger.submit(submissionId, content, continuationOf, { resumeWhenIdle: userMessage && !this.#active && !this.#maintenance });
     this.kick();
@@ -95,21 +98,29 @@ export class SessionRunManager {
     this.#assertOpen();
     if (this.#failed) throw this.#failure;
     await this.ledger.setPaused(false, expectedRevision);
-    this.#wakeSuspended = false;
-    this.wake();
+    this.#wakeFailures = 0;
+    void this.wake();
     this.kick();
   }
   async stop(runId: string): Promise<boolean> {
     const active = this.#active;
     if (!active || active.runId !== runId) return false;
-    // Stop must not let queued work escape even when the current Run is settling.
-    try { await this.ledger.pause(); }
-    catch (error) {
+    // Deliveries already present at the stop do not restart the Run. A later delivery re-arms it.
+    this.#resumeWakePending = false;
+    // Gate scheduling until the pause is durable, even if the Run finishes during its flush.
+    this.#stopsPending++;
+    try {
+      try { await this.ledger.pause(); }
+      catch (error) {
+        active.controller.abort("host-stop");
+        throw error;
+      }
       active.controller.abort("host-stop");
-      throw error;
+      return true;
+    } finally {
+      this.#stopsPending--;
+      void this.wake(); this.kick();
     }
-    active.controller.abort("host-stop");
-    return true;
   }
   async waitForSettlement(runId: string | null): Promise<void> {
     const active = this.#active;
@@ -117,7 +128,7 @@ export class SessionRunManager {
     if (this.#failed) throw this.#failure;
   }
   async waitForIdle(): Promise<void> {
-    while (this.#active || this.#maintenance) await (this.#active?.done ?? this.#maintenance);
+    while (this.#active || this.#maintenance || this.#waking) await (this.#active?.done ?? this.#maintenance ?? this.#waking);
   }
   /** Reserve the same scheduling slot for mode/workspace updates and manual compaction. */
   exclusive<T>(operation: () => Promise<T>): Promise<T> {
@@ -125,7 +136,7 @@ export class SessionRunManager {
     if (this.#active || this.#maintenance) return Promise.reject(new TaskError("SESSION_BUSY", this.ledger.snapshot()));
     const work = Promise.resolve().then(operation);
     this.#maintenance = work;
-    return work.finally(() => { this.#maintenance = undefined; this.wake(); this.kick(); });
+    return work.finally(() => { this.#maintenance = undefined; void this.wake(); this.kick(); });
   }
   dispose(): Promise<void> {
     if (this.#closing) return this.#closing;
@@ -138,22 +149,28 @@ export class SessionRunManager {
   }
 
   /**
-   * Deliver background notifications to an idle Session. User work, a pause
-   * (the user stopped the last Run) or drain all take precedence.
+   * Deliver background notifications to an idle Session. Only an explicit delivery can resume a
+   * paused, empty queue; automatic settlement checks never re-arm a failed or stopped Run.
    */
-  wake(): void {
-    if (this.#waking || this.#wakeSuspended || this.#closed || this.#maintenance || this.#active || this.#failed || this.ledger.blocked || this.options.canStart?.() === false) return;
+  wake(options: { readonly resumePaused?: boolean } = {}): Promise<void> | undefined {
+    if (this.#wakeFailures >= 2 || this.#closed || this.#failed || this.ledger.blocked) return;
+    if (options.resumePaused) this.#resumeWakePending = true;
+    if (this.#waking || this.#maintenance || this.#active || this.#stopsPending || this.options.canStart?.() === false) return this.#waking;
     const snapshot = this.ledger.snapshot();
-    if (snapshot.paused || snapshot.queue.length || snapshot.runs.some(run => run.state === "running") || !this.options.hasPendingNotifications?.()) return;
-    this.#waking = true;
-    void this.submit(`background-wake:${randomUUID()}`, { kind: BACKGROUND_WAKE_KIND })
+    if (snapshot.queue.length || snapshot.runs.some(run => run.state === "running")) return;
+    if (!this.options.hasPendingNotifications?.()) { this.#resumeWakePending = false; return; }
+    if (snapshot.paused && !this.#resumeWakePending) return;
+    const resumeWhenIdle = this.#resumeWakePending;
+    this.#resumeWakePending = false;
+    return this.#waking = this.ledger.submit(`background-wake:${randomUUID()}`, { kind: BACKGROUND_WAKE_KIND }, null, { resumeWhenIdle })
+      .then(() => { this.kick(); })
       .catch(error => { try { this.options.onFailure?.(error); } catch { /* observer */ } })
-      .finally(() => { this.#waking = false; });
+      .finally(() => { this.#waking = undefined; void this.wake(); });
   }
 
   /** Called after queue edits or initial acceptance; never blocks an acceptance receipt. */
   kick(): void {
-    if (this.#closed || this.#maintenance || this.#active || this.#failed || this.ledger.blocked || this.options.canStart?.() === false) return;
+    if (this.#closed || this.#maintenance || this.#active || this.#stopsPending || this.#failed || this.ledger.blocked || this.options.canStart?.() === false) return;
     const snapshot = this.ledger.snapshot();
     if (snapshot.paused || snapshot.runs.some(run => run.state === "running")) return;
     const task = snapshot.queue.map(id => snapshot.tasks.find(item => item.taskId === id)!).find(item => item.targetRunId === null);
@@ -168,8 +185,10 @@ export class SessionRunManager {
       try { this.options.onFailure?.(error); } catch { /* observation cannot restart work */ }
     }).finally(() => {
       this.#active = undefined;
-      if (isBackgroundWake(task.content) && this.ledger.snapshot().runs.find(run => run.runId === runId)?.state !== "completed") this.#wakeSuspended = true;
-      this.wake(); this.kick();
+      const outcome = this.ledger.snapshot().runs.find(run => run.runId === runId)?.state;
+      if (outcome === "completed") this.#wakeFailures = 0;
+      else if (isBackgroundWake(task.content) && controller.signal.reason !== "host-stop" && controller.signal.reason !== "host-shutdown") this.#wakeFailures++;
+      void this.wake(); this.kick();
     });
     this.#active = { runId, taskId: task.taskId, controller, done };
   }

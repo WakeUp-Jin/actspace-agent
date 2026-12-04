@@ -1,5 +1,5 @@
 import { ACTSPACE_SERVICE_DEFINITIONS, ACTSPACE_SERVICE_IDS, bindServiceType, serviceKey, serviceView } from "@actspace/cordis-adapter";
-import { MODELS_HOST_PORT_ID, type ModelsHostPort } from "@actspace/shared";
+import { MODELS_HOST_PORT_ID, ROSTER_SERVICE_ID, type ModelsHostPort, type RosterService } from "@actspace/shared";
 import type { ShellToolsService } from "@actspace/tool-shell";
 import type { AgentFactoryService } from "./harness/agent-factory-plugin.js";
 import type { AgentRuntimeHostPort } from "./harness/agent-host-port.js";
@@ -27,3 +27,6 @@ export const RUNTIME_CORDIS_HOST_PORT = serviceKey<RuntimeCordisHost>(ACTSPACE_S
 
 /** agent-factory 读的 `tools.shell-tools`。写成视图是因为 Harness 内核不能值引用工具插件的包。 */
 export const FACTORY_SHELL_TOOLS_VIEW = serviceView<ShellToolsService>(ACTSPACE_SERVICE_IDS.shellTools);
+
+/** agent-factory 读的名册：只问「这个会话归哪个 Agent」，给 transcript 免审批读取判断用。接口在 shared，不值引用名册包。 */
+export const FACTORY_ROSTER_SERVICE = serviceKey<Pick<RosterService, "ownerOf">>(ROSTER_SERVICE_ID);

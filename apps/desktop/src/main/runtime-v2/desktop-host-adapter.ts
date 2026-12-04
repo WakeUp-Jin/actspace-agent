@@ -10,8 +10,9 @@ import { DEFAULT_CREDENTIAL_REF, DesktopCredentialResolver } from "./credential-
 import { DesktopLlmAdapter } from "./llm-adapter";
 import type { RuntimeModule } from "./runtime-loader";
 import { createDesktopModelConnectionPort, createDesktopModelsHostPort, type DesktopRuntimeModelPort } from "./model-port";
-import { homePath, MODELS_HOST_PORT_ID, MODEL_CONNECTION_HOST_PORT_ID } from "@actspace/shared";
-import type { DesktopRuntimeApprovalPort, DesktopRuntimeBrowserPort, DesktopRuntimeRoots } from "./host-ports";
+import { homePath, MODELS_HOST_PORT_ID, MODEL_CONNECTION_HOST_PORT_ID, WORKTREE_HOST_PORT_ID } from "@actspace/shared";
+import { createHostWorktreePort } from "../workspace-git-context-service";
+import type { DesktopRuntimeApprovalPort, DesktopRuntimeBrowserPort, DesktopRuntimeRoots, DesktopSubscriptionSecrets } from "./host-ports";
 
 export type DesktopRuntimeBootOptions = {
   readonly speech?: SpeechHostPort;
@@ -19,6 +20,8 @@ export type DesktopRuntimeBootOptions = {
   readonly roots: DesktopRuntimeRoots;
   readonly models: DesktopRuntimeModelPort;
   readonly approvals: DesktopRuntimeApprovalPort;
+  /** Source secrets for the subscription plugin (the settings store's serialized secrets); absent: the plugin skips startup. */
+  readonly subscriptionSecrets?: DesktopSubscriptionSecrets;
   /** Absent when the 操控浏览器 plugin is switched off: the Host reports no `browser` capability. */
   readonly browser?: DesktopRuntimeBrowserPort;
   /** Plugin ids switched off for this process; global ones become an invocation `disable` patch, session ones skip the Harness entry. */
@@ -106,6 +109,7 @@ export async function bootDesktopRuntime(options: DesktopRuntimeBootOptions) {
       "actspace.host.desktop": Object.freeze({ workspaceRoot: options.roots.workspaceRoot }),
       "actspace.host.chat-settings": Object.freeze({ compactionTriggerRatio: options.chatCompactionTriggerRatio }),
       "host.approval": approvalBroker,
+      ...(options.subscriptionSecrets ? { "actspace.host.subscription": Object.freeze({ dataRoot: options.roots.dataRoot, secrets: options.subscriptionSecrets }) } : {}),
       ...(browser ? { "host.browser": browser, [BROWSER_TOOLS_HOST_PORT_ID]: browser } : {}),
       "host.artifacts": artifacts,
       [MODELS_HOST_PORT_ID]: createDesktopModelsHostPort(options.models),
@@ -136,6 +140,8 @@ export async function bootDesktopRuntime(options: DesktopRuntimeBootOptions) {
           defaults: {},
         }]),
       }),
+      // Space opens a git worktree per second-and-later Worker through this; the CLI Host simply has none.
+      [WORKTREE_HOST_PORT_ID]: createHostWorktreePort(options.roots),
       ...createDesktopToolHostServices({ workspaceRoot: options.roots.workspaceRoot, ...(options.remoteHand === undefined ? {} : { remoteHand: options.remoteHand }), tmpRoot: options.roots.tmpRoot, modelRuntime: options.models, readArtifact: (sessionId, artifactId) => artifacts.readForSession(sessionId, artifactId), resolveArtifact: (sessionId, artifactId) => artifacts.resolveForSession(sessionId, artifactId), nonoPath: options.nonoPath, dataRoot: options.roots.dataRoot, ...(options.python === undefined ? {} : { python: options.python }) }),
       [options.module.PROMPT_HOST_PORT_ID]: Object.freeze({
         workspaceRoot: options.roots.workspaceRoot,

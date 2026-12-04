@@ -14,6 +14,7 @@ import { pluginEditScenario } from "./plugin-edit";
 import { remoteHostScenario } from "./remote-host";
 import { scriptExecutionScenario } from "./script-execution";
 import { sideChatScenario } from "./side-chat";
+import { spaceScenario } from "./space";
 import { sidebarScenario } from "./sidebar";
 import { streamingScenario } from "./streaming";
 import { subagentTrajectoryScenario } from "./subagent-trajectory";
@@ -43,7 +44,8 @@ export type MockScenario =
   | "script-execution"
   | "thinking"
   | "deepseek-tools"
-  | "hands";
+  | "hands"
+  | "space";
 
 /** 场景只负责写入种子数据，必要时覆盖少量 handler（如流式回放的触发时机）。 */
 export const MOCK_SCENARIOS: Readonly<Record<MockScenario, (clock: MockClock) => MockHandlers | void>> = {
@@ -67,6 +69,8 @@ export const MOCK_SCENARIOS: Readonly<Record<MockScenario, (clock: MockClock) =>
   thinking: thinkingScenario,
   "deepseek-tools": deepseekToolsScenario,
   hands: handsScenario,
+  // Space V1 终版 demo 的数据（名册、三个 Space、订阅、定时推送），见 scenarios/space.ts。
+  space: spaceScenario,
   // 「Harness 统计」页的数据在 harness-stats-fixture.ts，会话侧沿用空场景；起始位置见 components/harness-stats/dev-start.ts。
   "harness-stats": emptyScenario,
   // 「Harness 自进化」页（V3 上下文自进化示例）直接打开，数据在 harness-evolution-fixture.ts。

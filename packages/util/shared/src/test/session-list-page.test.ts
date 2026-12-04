@@ -10,6 +10,7 @@ it("分页之前排除工程师会话，保留普通和分叉会话", () => {
   });
   const result = paginateSessionSummaries({ items: [
     item("main"), item("fork", { lineage: { origin: "fork" } }),
+    ...Array.from({ length: 15 }, (_, index) => item(`space-${index}`, { space: { spaceId: "spc_test", role: index === 0 ? "coordinator" : "worker" } })),
     ...Array.from({ length: 15 }, (_, index) => item(`engineer-${index}`, { harnessEngineer: { runId: "r" } })),
     item("child", { lineage: { origin: "delegation" } }),
     item("side", { lineage: { origin: "side-chat", parentSessionId: "main" } }),

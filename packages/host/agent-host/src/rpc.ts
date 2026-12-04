@@ -66,6 +66,8 @@ export interface HostRpcOptions {
   runningSessions?(): readonly string[];
   /** 手服务；没有就不回应 `hand.*`。 */
   hand?: HostHandPort;
+  /** 名册；没有就不接受 `sessions.create` 的 `agentId`。 */
+  agents?: import("./lifecycle.js").HostAgentsPort;
   /** 服务器的显示名字，默认取主机名。 */
   hostName?: string;
 }
@@ -119,12 +121,21 @@ export class HostRpc {
       }
       case "host.unobserve": case "sessions.unobserve": fields(params, ["subscriptionId"]); observations.unobserve(stringParam(params, "subscriptionId", 128), context.connectionId); return null;
       case "sessions.create": {
-        fields(params, ["sessionId", "workspaceId", "agentForm"]);
+        fields(params, ["sessionId", "workspaceId", "agentForm", "agentId"]);
         if (config.defaultModel === undefined) throw noModel();
         const workspace = config.workspaces.find(item => item.id === stringParam(params, "workspaceId", 128));
         if (!workspace) throw new HostError("NOT_FOUND", "Workspace not published by Host");
         if (params.agentForm !== undefined && params.agentForm !== "agent" && params.agentForm !== "chat") throw new HostRequestError("Invalid agent form");
-        const result = await app.createMainSession(params.sessionId === undefined ? randomUUID() : stringParam(params, "sessionId", 128), workspace.path, params.agentForm ?? "agent");
+        // 不带 agentId 就是底座会话；带了就在名册里查，查不到明确报错，不悄悄建成底座会话。
+        let ownership: { readonly agentId: string } | undefined;
+        if (params.agentId !== undefined) {
+          const agentId = stringParam(params, "agentId", 128);
+          if (!this.options.agents) throw new HostError("NOT_FOUND", `Agent ${agentId} cannot be used: this Host has no Agent roster`);
+          const refused = await this.options.agents.refuseNewSession(agentId);
+          if (refused !== null) throw new HostError("NOT_FOUND", refused);
+          ownership = { agentId };
+        }
+        const result = await app.createMainSession(params.sessionId === undefined ? randomUUID() : stringParam(params, "sessionId", 128), workspace.path, params.agentForm ?? "agent", undefined, undefined, ownership);
         await app.taskCommand({ sessionId: result.sessionId, op: "configure", configuration: { model: config.defaultModel } });
         observations.publish("host", { kind: "sessions-changed" }); return result;
       }
@@ -283,9 +294,9 @@ export class HostRpc {
     return this.options.hand;
   }
   /** 手会话是服务器内部的，不出现在会话列表里。 */
-  #visible<T extends { readonly sessionId: string }>(items: readonly T[]): readonly T[] {
+  #visible<T extends { readonly sessionId: string; readonly space?: unknown }>(items: readonly T[]): readonly T[] {
     const hand = this.options.hand;
-    return hand ? items.filter(item => !hand.isHandSession(item.sessionId)) : items;
+    return items.filter(item => !item.space && !hand?.isHandSession(item.sessionId));
   }
   async #panel(sessionId: string, panel: SessionPanelName): Promise<SessionPanelResult> {
     const app = this.options.application;

@@ -1,0 +1,47 @@
+import { serviceKey, serviceView, ACTSPACE_SERVICE_IDS } from "@actspace/cordis-adapter";
+import {
+  ROSTER_SERVICE_ID,
+  SPACE_BOARD_SERVICE_ID,
+  SPACE_SERVICE_ID,
+  SUBSCRIPTION_SERVICE_ID,
+  TOOL_SPACE_SERVICE_ID,
+  type RosterService,
+  type SessionSpaceRef,
+  type SpaceBoardService,
+  type SpaceService,
+  type SubscriptionService,
+} from "@actspace/shared";
+import type { AgentHistoryPage, AgentHistoryQuery } from "@actspace/session-transcript/query";
+import type { SpaceToolPlan } from "./gate.js";
+
+/**
+ * 这个插件在 Harness 里运行，Space 的三个服务住在 Host。Harness 的产物里不能带它们的实现，所以不依赖
+ * `@actspace/roster` 等包：服务 id 和接口在 `@actspace/shared`，这里只声明用到的那几个成员（`serviceView`），
+ * 真实服务是否满足由 `@actspace/runtime` 的 `service-views.ts` 逐个核对。E、F 用到新成员时在这里加，并同步那个文件。
+ */
+export const TOOL_SPACE_SESSIONS_VIEW = serviceView<{
+  getOpen(sessionId: string): { readonly header: { readonly space?: SessionSpaceRef } } | undefined;
+}>(ACTSPACE_SERVICE_IDS.sessionRuntime);
+export const TOOL_SPACE_SPACE_VIEW =
+  serviceView<Pick<SpaceService, "sessionContext" | "deliver" | "addMember" | "suggestKeep">>(SPACE_SERVICE_ID);
+export const TOOL_SPACE_BOARD_VIEW =
+  serviceView<
+    Pick<SpaceBoardService, "read" | "noticeDigest" | "addTask" | "updateTask" | "postNotice" | "withdrawNotice">
+  >(SPACE_BOARD_SERVICE_ID);
+/**
+ * `ownerOf` 只查内存里的对照表：每次请求前判断要不要给 `session_history` 都会用到。
+ * `list` 和 `observe` 给协调 Agent 的名册摘要用：`observe` 维护一个内存版本号，名册没变就不再 `list`。
+ */
+export const TOOL_SPACE_ROSTER_VIEW =
+  serviceView<Pick<RosterService, "get" | "agentOfSession" | "ownerOf" | "list" | "observe">>(ROSTER_SERVICE_ID);
+/** 订阅模块是 Host 的可选能力：调用时 `getService`，没有就给写明原因的错误，不加进 `injects`。 */
+export const TOOL_SPACE_SUBSCRIPTION_VIEW =
+  serviceView<Pick<SubscriptionService, "replyExternal" | "propose">>(SUBSCRIPTION_SERVICE_ID);
+/** 会话记录服务同样可选；只用 `queryOwnSessions`（按会话归属查，模型指定不了别的 Agent）。 */
+export const TOOL_SPACE_TRANSCRIPT_VIEW = serviceView<{
+  queryOwnSessions(sessionId: string, query?: AgentHistoryQuery): Promise<AgentHistoryPage>;
+}>("session.transcript");
+
+/** 本插件提供的服务：给装配层和测试看一条会话能用什么。 */
+export type ToolSpaceService = { planFor(sessionId: string): SpaceToolPlan };
+export const TOOL_SPACE_SERVICE = serviceKey<ToolSpaceService>(TOOL_SPACE_SERVICE_ID);

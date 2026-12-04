@@ -184,8 +184,10 @@ export class RemoteDesktopAdapter {
       try { await this.#cache.setList(host.hostId, await this.hosts.call(host.hostId, "sessions.list", {}) as RuntimeSessionListItem[]); }
       catch { /* preserve last known list on connection failure */ }
     }));
-    return this.#cache.list(connections).filter(({ session }) => session.metadata.archived === archived && !isDelegatedSession(session.lineage)).map(({ hostId, hostName, connectionState, session }) => ({
+    return this.#cache.list(connections).filter(({ session }) => session.metadata.archived === archived && !isDelegatedSession(session.lineage) && !session.space).map(({ hostId, hostName, connectionState, session }) => ({
       id: remoteSessionKey({ hostId, sessionId: session.sessionId }), hostId, hostName, connectionState,
+      ...(session.ownerAgentId ? { ownerAgentId: session.ownerAgentId } : {}),
+      ...(session.space ? { space: session.space } : {}),
       title: session.metadata.title ?? "New chat", updatedAt: session.updatedAt, agentRunCount: session.completedTurnCount ?? 0, workspaceRoot: session.workspaceRoot ?? undefined,
       ...(session.worktree ? { worktree: session.worktree } : {}),
       pinned: session.metadata.pinned, archived: session.metadata.archived, agentMode: session.agentMode, agentModeRevision: session.agentModeRevision, agentForm: session.agentForm, accessState: session.accessState, isChildSession: false,

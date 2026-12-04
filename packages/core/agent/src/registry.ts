@@ -4,14 +4,27 @@ import { Service } from "@actspace/cordis-adapter";
 import type { CordisServiceContext } from "@actspace/cordis-adapter";
 import { AGENT_REGISTRY_SERVICE } from "./service-keys.js";
 
+export type AgentPublishOptions = {
+  /** The Harness whose copy of the publishing plugin registered this Agent. Instances stay in one table; this only records where each came from. */
+  readonly harnessId?: string;
+};
+
 export class AgentRegistry {
   readonly #agents = new Map<string, AgentHandle>();
-  publish(agent: AgentHandle): () => void {
+  readonly #harnesses = new Map<string, string>();
+  publish(agent: AgentHandle, options: AgentPublishOptions = {}): () => void {
     if (this.#agents.has(agent.agentId)) throw new AgentRuntimeError("AGENT_CONFLICT", `Agent ${agent.agentId} already exists.`);
     this.#agents.set(agent.agentId, agent);
+    if (options.harnessId !== undefined) this.#harnesses.set(agent.agentId, options.harnessId);
     let active = true;
-    return () => { if (!active) return; active = false; if (this.#agents.get(agent.agentId) === agent) this.#agents.delete(agent.agentId); };
+    return () => {
+      if (!active) return;
+      active = false;
+      if (this.#agents.get(agent.agentId) === agent) { this.#agents.delete(agent.agentId); this.#harnesses.delete(agent.agentId); }
+    };
   }
+  /** The Harness that published the Agent, or `undefined` when it was published without one (Host code, older plugins). */
+  harnessOf(agentId: string): string | undefined { return this.#harnesses.get(agentId); }
   get(agentId: string): AgentHandle { const agent = this.#agents.get(agentId); if (agent === undefined) throw new AgentRuntimeError("AGENT_NOT_FOUND", `Agent ${agentId} is not published.`); return agent; }
   list(): readonly AgentHandle[] { return Object.freeze([...this.#agents.values()].sort((a, b) => a.agentId.localeCompare(b.agentId))); }
 }
@@ -40,7 +53,8 @@ export class AgentRegistryService extends Service implements AgentRegistryContra
     this.registry = new AgentRegistry();
   }
 
-  publish(agent: AgentHandle): () => void { return this.registry.publish(agent); }
+  publish(agent: AgentHandle, options?: AgentPublishOptions): () => void { return this.registry.publish(agent, options); }
+  harnessOf(agentId: string): string | undefined { return this.registry.harnessOf(agentId); }
   get(agentId: string): AgentHandle { return this.registry.get(agentId); }
   list(): readonly AgentHandle[] { return this.registry.list(); }
 }

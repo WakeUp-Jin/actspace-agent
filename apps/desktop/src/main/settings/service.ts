@@ -35,6 +35,7 @@ import * as media from "./facades/media";
 import * as modelConnections from "./facades/model-connections";
 import * as providers from "./facades/providers";
 import * as search from "./facades/search";
+import { createSubscriptionSecretStore, type SubscriptionSecretStore } from "./facades/subscription-secrets";
 
 export class SettingsService {
   private readonly store: SettingsStore;
@@ -45,6 +46,11 @@ export class SettingsService {
 
   load(): Promise<void> {
     return this.store.load();
+  }
+
+  /** 订阅模块的来源密钥库：读内存快照，写经同一条串行队列和落盘函数（Host 端口 `actspace.host.subscription` 用）。 */
+  subscriptionSecrets(): SubscriptionSecretStore {
+    return createSubscriptionSecretStore(this.store);
   }
 
   subscribeV4Changes(listener: SettingsV4ChangeListener): () => void {

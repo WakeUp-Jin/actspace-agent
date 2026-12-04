@@ -1,0 +1,119 @@
+import { useState } from "react";
+import type { AgentDetail, AgentModelRef, SpaceMemberView } from "@actspace/shared";
+import { getAgentDetail, updateAgent } from "../../../api/agents";
+import { describeFailure, useAsyncLoad } from "../../../hooks/use-async-load";
+import { Button } from "../../ui/Button";
+import { Dialog, DialogContent, DialogFooter, DialogTitle } from "../../ui/Dialog";
+import { AgentAvatar } from "../avatar/AgentAvatar";
+import { FormError, FormField } from "../roster/FormField";
+import { LoadFailure, LoadingNote } from "../roster/LoadNotice";
+import { notifySpace } from "../toast/space-toast";
+import { AgentModelSelect } from "./AgentModelSelect";
+import { DIALOG_TITLE_CLASS, guardedOpenChange } from "./dialog-parts";
+
+const CHIP_CLASS = "inline-flex h-5 items-center rounded-act-xs bg-surface-subtle px-2 text-act-xs text-text-muted";
+
+function sameModel(a: AgentModelRef | null, b: AgentModelRef | null): boolean {
+  if (a === null || b === null) return a === b;
+  return a.model === b.model && (a.connectionId ?? "") === (b.connectionId ?? "") && a.thinking === b.thinking;
+}
+
+function ConfigSummary({ config }: { config: AgentDetail["config"] }) {
+  return (
+    <div className="flex flex-col gap-2 rounded-act-md border border-line bg-surface-subtle p-2.5 text-act-xs text-text-muted">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="w-16 shrink-0 text-text-faint">插件包</span>
+        {config.bundles.length > 0 ? config.bundles.map((name) => <span key={name} className={CHIP_CLASS}>{name}</span>) : <span className="text-text-faint">没有</span>}
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="w-16 shrink-0 text-text-faint">context 文件</span>
+        {config.contextFiles.length > 0 ? config.contextFiles.map((name) => <code key={name} className="rounded-act-xs bg-surface px-1.5 text-act-xs text-text-main">{name}</code>) : <span className="text-text-faint">没有</span>}
+      </div>
+    </div>
+  );
+}
+
+function SettingsBody({ member, pending, setPending, onOpenChange }: {
+  member: SpaceMemberView;
+  pending: boolean;
+  setPending: (pending: boolean) => void;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const { state, reload } = useAsyncLoad(async () => {
+    const detail = await getAgentDetail(member.agentId);
+    if (!detail) throw new Error("这个 Agent 已被删除。");
+    return detail;
+  }, [member.agentId]);
+  // 用户改过才记下；没改时跟着读回来的当前值走。
+  const [draft, setDraft] = useState<{ readonly model: AgentModelRef | null } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const detail = state.status === "ready" ? state.value : null;
+  const model = draft ? draft.model : (detail?.agent.model ?? null);
+  const changed = detail !== null && !sameModel(model, detail.agent.model);
+
+  const save = async () => {
+    if (!detail || !changed || pending) return;
+    setPending(true);
+    setError(null);
+    try {
+      await updateAgent(member.agentId, { model });
+      notifySpace("模型已改");
+      setPending(false);
+      onOpenChange(false);
+    } catch (failure) {
+      setError(describeFailure(failure, "没能保存，请稍后重试。"));
+      setPending(false);
+    }
+  };
+
+  return (
+    <form className="flex flex-col gap-4" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+      <div className="flex items-start gap-3">
+        <AgentAvatar id={member.agentId} avatar={member.avatar} size={40} local={member.local} />
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="truncate text-act-md font-semibold text-text-main">{member.name}</span>
+            {member.local ? <span className={CHIP_CLASS}>只在这个 Space</span> : null}
+          </div>
+          {member.description ? <p className="mt-0.5 text-act-xs leading-relaxed text-text-muted">{member.description}</p> : null}
+        </div>
+      </div>
+      {state.status === "loading" ? <LoadingNote /> : null}
+      {state.status === "error" ? <LoadFailure message={state.message} onRetry={reload} /> : null}
+      {detail ? (
+        <>
+          <FormField label="模型" hint="改的是这个 Agent 的模型，所有地方都生效。">
+            <AgentModelSelect value={model} onChange={(next) => setDraft({ model: next })} disabled={pending} ariaLabel="模型" />
+          </FormField>
+          <FormField label={<>配置 <span className="font-normal text-text-faint">只读</span></>}>
+            <ConfigSummary config={detail.config} />
+          </FormField>
+        </>
+      ) : null}
+      <FormError message={error} />
+      <DialogFooter className="mt-1">
+        <Button variant="secondary" size="md" onClick={() => onOpenChange(false)} disabled={pending}>取消</Button>
+        <Button type="submit" variant="primary" size="md" busy={pending} disabled={pending || !changed}>保存</Button>
+      </DialogFooter>
+    </form>
+  );
+}
+
+/** 成员设置弹窗（规范第 8 节）：模型下拉改的是这个 Agent 本身；配置只读。 */
+export function MemberSettingsDialog({ open, onOpenChange, member }: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  member: SpaceMemberView;
+}) {
+  const [pending, setPending] = useState(false);
+  const guarded = guardedOpenChange(pending, onOpenChange);
+  return (
+    <Dialog open={open} onOpenChange={guarded}>
+      <DialogContent size="md" closeOnOutsideClick={false} className="flex max-h-[calc(100vh_-_64px)] flex-col gap-4 overflow-y-auto p-5">
+        <DialogTitle className={DIALOG_TITLE_CLASS}>{`${member.name} 的设置`}</DialogTitle>
+        <SettingsBody member={member} pending={pending} setPending={setPending} onOpenChange={guarded} />
+      </DialogContent>
+    </Dialog>
+  );
+}

@@ -64,6 +64,22 @@ describe("harness evolution IPC", () => {
     expect(service.abandon).toHaveBeenCalledWith("old");
   });
 
+  it("forwards the Agent filter to overview, listEdits and history, and keeps the unfiltered call shape without one", async () => {
+    const { window, event } = trustedWindow();
+    const service = fakeService();
+    registerHarnessEvolutionIpc({ getMainWindow: () => window as never, resolveEvolution: async () => service });
+    const call = (spec: { channel: string }, ...args: unknown[]) => handlers.get(spec.channel)!(event, ...args);
+    for (const spec of [contract.harnessEvolution.overview, contract.harnessEvolution.listEdits, contract.harnessEvolution.history]) {
+      await call(spec, { agentId: "agt_fe" });
+      await call(spec, {});
+      await call(spec);
+    }
+    for (const method of [service.overview, service.listEdits, service.history]) {
+      expect(vi.mocked(method).mock.calls).toEqual([[{ agentId: "agt_fe" }], [undefined], [undefined]]);
+    }
+    await expect(call(contract.harnessEvolution.listEdits, { agentId: 5 })).rejects.toThrow();
+  });
+
   it("pushes a change to the main window on the dedicated channel and releases its handlers on dispose", () => {
     const { window } = trustedWindow();
     const send = vi.fn();

@@ -9,12 +9,12 @@
 | 项 | 值 |
 | --- | --- |
 | 条目 id | `side-chat`（`patch.yml` 里 `target` 写这个） |
-| 分组 | Host |
-| 装载位置 | host |
+| 分组 | 内核 |
+| 装载位置 | harness |
 | 插件 id | `actspace.side-chat` |
 | 版本 | 0.1.0 |
 | 源码 | `packages/side-chat/side-chat`（包 `@actspace/side-chat`） |
-| 作用范围 | global |
+| 作用范围 | session |
 | 默认开启 | 是 |
 | 用户可停用 | 否 |
 
@@ -26,6 +26,7 @@
 
 - `context.texts`（必需）
 - `session.runtime`（必需）
+- `actspace.host.prompt`（必需）
 
 ## 注册的工具
 
@@ -37,4 +38,4 @@
 
 ## 改动何时生效
 
-替换或停用这个插件：重启应用后生效。原因：Host 插件，重启应用后加载。
+替换或停用这个插件：空闲后生效（没有对话在运行时原地替换）。原因：内核插件。

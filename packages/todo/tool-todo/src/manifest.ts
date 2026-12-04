@@ -17,9 +17,9 @@ export const manifest = defineBuiltinPluginManifest({
   contributions: { services: ["tools.todo"], tools: ["todo_read", "todo_write"], prompts: [], events: [TODO_EVENT_TYPE] },
 });
 
-/** Todo view: a global plugin that registers the history projection once on the Host. */
+/** Todo view: a Harness copy registers the history projection on the shared `session.projection` (one contributor id, held by every Harness that has a copy). */
 export const projectionManifest = defineBuiltinPluginManifest({
-  display: { title: "待办视图", description: "把 Agent 的待办整理给界面显示", scope: "global", defaultEnabled: true, canDisable: false },
+  display: { title: "待办视图", description: "把 Agent 的待办整理给界面显示", scope: "session", defaultEnabled: true, canDisable: false },
   pluginId: TODO_PROJECTION_PLUGIN_ID,
   version: "0.1.0",
   name: "ActSpace Todo Projection",

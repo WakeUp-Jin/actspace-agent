@@ -7,9 +7,10 @@ import type { RendererAllowlist } from "../projection/tool-dto.js";
 import type { DiagnosticInput } from "../projection/diagnostics.js";
 import { sandboxStatusDiagnostic } from "./sandbox-status.js";
 import { SESSION_CODEC_HOST_PORT_ID } from "@actspace/session-journal";
-import { hostCatalogIds, hostTransportPatches, loadBuiltinToolCodec, toolTransportPatches } from "../profiles/composition.js";
-import { handExcludedToolNames, harnessEntriesMissingHostCapabilities, harnessEntriesOffByDefault } from "../plugin-catalog.js";
+import { customLoaderRowId, hostCatalogIds, hostTransportPatches, loadBuiltinToolCodec, toolTransportPatches } from "../profiles/composition.js";
+import { PLUGIN_CATALOG, handExcludedToolNames, harnessEntriesMissingHostCapabilities, harnessEntriesOffByDefault } from "../plugin-catalog.js";
 import { agentFormFor } from "../main-agent-form.js";
+import { CONTEXT_TEXTS_HOST_PORT_ID, createContextTextsHostPort } from "@actspace/context-texts";
 import { HAND_HOST_PORT_ID, type HandHostPort } from "@actspace/hand-service";
 import type { EventCodec } from "@actspace/session-journal";
 import type { ToolPreparedEnvironment } from "@actspace/tool-runtime";
@@ -19,6 +20,7 @@ import { discoverPluginCodecs, getService, provideService, type CodecModuleLoade
 import { inspectCordisAdmission } from "@actspace/cordis-adapter";
 import type { CordisAdmissionReport, CordisRootHandle } from "@actspace/cordis-adapter";
 import { bootDshCordis, createDshBootCandidate } from "@actspace/boot";
+import type { CordisTransportPatch } from "@actspace/cordis-adapter";
 import { RuntimeProfileConflictError } from "./errors.js";
 import { RuntimeShutdownFailure } from "./errors.js";
 import { createRuntimeHostServices, type RuntimeHostServices } from "./host-services.js";
@@ -27,9 +29,11 @@ import { AGENT_RUNTIME_SERVICE, RUNTIME_CORDIS_HOST_PORT, SESSION_RUNTIME_SERVIC
 import { AGENT_RUNTIME_HOST_PORT_ID, type AgentRuntimeHostPort } from "../harness/agent-host-port.js";
 import type { AgentRuntimeService } from "../harness/agent-runtime-plugin.js";
 import { HEADLESS_HOST_PORT_ID } from "@actspace/headless";
+import { SUBSCRIPTION_HOST_PORT } from "@actspace/subscription";
+import { SPACE_SERVICE } from "@actspace/space";
 import { BACKGROUND_TASK_HOST_SERVICE, createBackgroundTaskHost } from "@actspace/background-tasks";
 import { createNodeSandboxHostPort, SANDBOX_HOST_PORT_ID } from "@actspace/sandbox";
-import { EMPTY_MODELS_HOST_PORT, MODELS_HOST_PORT_ID } from "@actspace/shared";
+import { EMPTY_MODELS_HOST_PORT, MODELS_HOST_PORT_ID, WORKTREE_HOST_PORT_ID, type HostWorktreePort } from "@actspace/shared";
 import { HarnessStats, harnessStatsEnabled } from "@actspace/harness-stats";
 import { RuntimeStateController } from "./runtime-state.js";
 import { settleWithinDeadline } from "./shutdown.js";
@@ -141,7 +145,11 @@ async function bootDshClaimedRuntime(options: BootRuntimeOptions): Promise<Boote
     if (value === undefined) throw new Error(`DSH Cordis config did not publish ${key.id}.`);
     return value;
   };
-  const disabledHostEntries = options.disabledHostEntries ?? [];
+  // External subscriptions keep their credentials in a Host secrets store. A Host without one (no `actspace.host.subscription`
+  // port) does not load the subscription group; the sources inject `im.subscription`, so they stay off with it.
+  const subscriptionsUnavailable = hostServices.services[SUBSCRIPTION_HOST_PORT.id] === undefined;
+  const disabledHostEntries = [...new Set([...(options.disabledHostEntries ?? []), ...(subscriptionsUnavailable ? subscriptionGroupEntries() : [])])];
+  if (subscriptionsUnavailable) diagnostics.record({ severity: "info", source: "boot", code: "SUBSCRIPTION_UNAVAILABLE", message: "External subscriptions are off on this Host: it provides no secrets store (actspace.host.subscription), so the subscription and source plugins were not loaded." });
   const knownHostEntries = hostCatalogIds();
   for (const id of disabledHostEntries) if (!knownHostEntries.includes(id)) throw new Error(`disabledHostEntries names "${id}", which is not a Host entry. Host entries: ${knownHostEntries.join(", ")}.`);
   const disabledHarnessEntries = [...toolTransportPatches(composition).filter(row => row.disabled).map(row => row.id), ...harnessEntriesMissingHostCapabilities(options.host.capabilityCeiling), ...(options.disabledPlugins ?? harnessEntriesOffByDefault())];
@@ -149,6 +157,8 @@ async function bootDshClaimedRuntime(options: BootRuntimeOptions): Promise<Boote
   const agentForm = agentFormFor(disabledHarnessEntries);
   const runtimeHost = Object.freeze({
     dataRoot: options.dataRoot,
+    workspaceRoot: options.toolEnvironment.workspaceRoot,
+    ...(hostServices.services[WORKTREE_HOST_PORT_ID] ? { worktrees: hostServices.services[WORKTREE_HOST_PORT_ID] as HostWorktreePort } : {}),
     runtimeId: state.runtimeInstanceId,
     profileId: composition.profileId,
     manifestDigest: composition.digest,
@@ -179,6 +189,8 @@ async function bootDshClaimedRuntime(options: BootRuntimeOptions): Promise<Boote
       return runtime.backgroundTasks;
     }),
     "actspace.host.prompt": promptPort,
+    // One hub per Host start: the Host row and each Harness copy of `context-texts` take their own table from it.
+    [CONTEXT_TEXTS_HOST_PORT_ID]: createContextTextsHostPort(),
     [SESSION_CODEC_HOST_PORT_ID]: pluginCodecs,
     [SESSION_RUNTIME_HOST_PORT_ID]: runtimeHost,
     [HEADLESS_HOST_PORT_ID]: hostServices.services[HEADLESS_HOST_PORT_ID] ?? Object.freeze({ enabled: false }),
@@ -232,7 +244,15 @@ async function bootDshClaimedRuntime(options: BootRuntimeOptions): Promise<Boote
       configPath: options.cordis!.configPath!,
       composition,
       transportPatches: (() => {
-        const patches = hostTransportPatches(composition, options.hostSelection);
+        const selected = hostTransportPatches(composition, options.hostSelection);
+        // A copy that replaces a Host row this start switches off waits with the selection: it loads on a Host where the row is on.
+        const dropped = new Set(disabledHostEntries.map(customLoaderRowId));
+        const patches = selected.flatMap((patch): CordisTransportPatch[] => {
+          if (!("insert" in patch)) return [patch];
+          const kept = patch.insert.filter(row => !dropped.has(row.id));
+          for (const row of patch.insert) if (dropped.has(row.id)) diagnostics.record({ severity: "warning", source: "boot", code: "HOST_REPLACEMENT_WAITING", message: `The replacement for a Host entry that is off on this Host (${row.id.replace(/^custom-/, "")}) was not loaded; it applies on a Host that turns the entry on.` });
+          return kept.length === 0 ? [] : [{ ...patch, insert: kept }];
+        });
         const off = new Set(patches.flatMap(patch => "id" in patch && patch.disabled === true ? [patch.id] : []));
         return [...patches, ...disabledHostEntries.filter(id => !off.has(id)).map(id => ({ id, disabled: true as const }))];
       })(),
@@ -254,6 +274,9 @@ async function bootDshClaimedRuntime(options: BootRuntimeOptions): Promise<Boote
     published(context, SESSION_RUNTIME_SERVICE);
     published(context, LLM_SERVICE);
     const agentRuntime = published(context, AGENT_RUNTIME_SERVICE);
+    // Space recovery (unread letters, interrupted runs) needs `agent.runtime`, so it starts here after the mount, not inside the plugin.
+    // The service is absent when the Space plugin is off; a failed start only logs and never blocks the Host.
+    startSpaceRecovery(getService(context, SPACE_SERVICE), (error) => diagnostics.record({ severity: "warning", source: "boot", code: "SPACE_START_FAILED", message: `Space recovery failed: ${error instanceof Error ? error.message : String(error)}` }));
     const candidate = await createDshBootCandidate({ host: options.host, composition, cordisAdmission, root, discoveredCodecs: pluginCodecs });
     for (const item of candidate.diagnostics) diagnostics.record({ severity: item.severity, source: "boot", code: item.code, message: item.message, ...(item.provenance.pluginId === undefined ? {} : { pluginId: item.provenance.pluginId }), details: isRecord(item.details) ? item.details : { value: item.details } });
     state.ready();
@@ -266,6 +289,15 @@ async function bootDshClaimedRuntime(options: BootRuntimeOptions): Promise<Boote
     await options.disposePlugins?.().catch(() => undefined);
     runtimeClaimed = false;
     throw error;
+  }
+}
+
+function startSpaceRecovery(space: { start(): Promise<void> } | undefined, onError: (error: unknown) => void): void {
+  if (space === undefined) return;
+  try {
+    void space.start().catch(onError);
+  } catch (error) {
+    onError(error);
   }
 }
 
@@ -377,4 +409,9 @@ function createSubagentHost(manager: () => import("@actspace/subagent").Subagent
     listModels: input => manager().listModels(input),
   };
   return Object.freeze(port);
+}
+
+/** Host rows of the external-subscription group: the module and every source plugin that injects `im.subscription`. */
+function subscriptionGroupEntries(): readonly string[] {
+  return PLUGIN_CATALOG.filter(item => item.directory === "im" && item.loaders.includes("host")).map(item => item.id);
 }

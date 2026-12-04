@@ -92,3 +92,39 @@ it("derives execution identity from actual configuration rather than a caller-su
   expect(first.executionDigest).not.toBe(changed.executionDigest);
   await manager.close();
 });
+
+it("retires an unused current generation so the same id can be mounted again, and refuses while it is held", async () => {
+  const { manager } = await setup(); const value = await fixture("retire");
+  manager.restore(await manager.prepare("a", 0, value.request), 1);
+  manager.restore(await manager.prepare("b", 0, value.request), 1);
+  const held = manager.acquire("a");
+  expect(await manager.retire("a")).toBe(false);
+  expect(manager.running("a")).toBeDefined();
+  expect(await manager.retire("missing")).toBe(false);
+  await held.release();
+  const other = manager.acquire("b");
+  expect(await manager.retire("a")).toBe(true);
+  expect(manager.running("a")).toBeUndefined(); expect(() => manager.acquire("a")).toThrow("No active");
+  // the other id is untouched, and the retired one is disposed (not left in the records)
+  expect(manager.inspect().filter(item => item.harnessId === "a")).toEqual([]);
+  expect(manager.users("b")).toBe(1);
+  manager.restore(await manager.prepare("a", 0, value.request), 1);
+  const again = manager.acquire("a"); expect(again.revision).toBe(1);
+  await again.release(); await other.release(); await manager.close();
+});
+it("reports a Harness to the observer once per harnessId@revision, however often it is mounted again", async () => {
+  const root = await createCordisRoot(); roots.push(root);
+  await root.mount("host", ctx => ctx.provide("host", { disposed: [] }), { provides: ["host"] });
+  const activated: string[] = [];
+  const manager = new HarnessGenerations(root.context, { observe: ({ harnessId }) => ({ observer: { observePlugin: () => undefined }, activated: revision => { activated.push(`${harnessId}@${revision}`); }, failed() {}, discarded() {} }) });
+  const artifact = await fixture("a");
+  // Mount, drop (an idle unload) and mount again: the same revision is reported to the statistics only once.
+  manager.restore(await manager.prepare("agt_a", 0, artifact.request), 1);
+  expect(await manager.retire("agt_a")).toBe(true);
+  manager.restore(await manager.prepare("agt_a", 0, artifact.request), 1);
+  // Another Agent under the same revision, and a real in-place change (a new revision), are still reported.
+  manager.restore(await manager.prepare("agt_b", 0, artifact.request), 1);
+  await manager.replaceInPlace("agt_a", 1, artifact.request);
+  expect(activated).toEqual(["agt_a@1", "agt_b@1", "agt_a@2"]);
+  await manager.close();
+});

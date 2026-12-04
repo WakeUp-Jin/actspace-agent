@@ -59,6 +59,7 @@ export const PERSISTED_EXTENSION_EVENT_TYPES = [
   "session/pinned-set",
   "session/archived-set",
   "session/workspace-set",
+  "session/agent-set",
   "session/title",
   "session/title-llm-request",
   "subagent/descriptor",
@@ -124,6 +125,10 @@ function createExtensionCodec(type: PersistedExtensionEventType): EventCodec {
         const revision = (data as Readonly<Record<string, RuntimeJsonValue>>).revision;
         if (mode !== "chat" && mode !== "plan" && mode !== "agent") throw invalid(type, "mode must be chat, plan or agent");
         if (!Number.isSafeInteger(revision) || (revision as number) < 1) throw invalid(type, "revision must be a positive integer");
+      }
+      if (type === "session/agent-set") {
+        const owner = (data as Readonly<Record<string, RuntimeJsonValue>>).ownerAgentId;
+        if (owner !== null) requireId(owner, type, "ownerAgentId");
       }
       if (type.startsWith("permission/")) validatePermissionData(type, data as Readonly<Record<string, RuntimeJsonValue>>);
       if (type === "background/task") validateBackgroundTaskData(type, data as Readonly<Record<string, RuntimeJsonValue>>);

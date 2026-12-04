@@ -130,6 +130,13 @@ git grep -n -I -E '(sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|ghp_[0-9A-Za-z]{36}|g
 
 - 发现真实密钥或本地路径时先清理再公开。
 
+## 外部订阅（Space V1）
+
+- 订阅账号和订阅的密钥（飞书应用密钥、邮箱授权码、GitHub 令牌、webhook 签名密钥）只存在 `secrets.json` 的 `subscription:account:<id>`、`subscription:subscription:<id>` 两类键里，经 Host 端口 `actspace.host.subscription` 读写；订阅和账号记录、日志、事件文件、界面返回值里只有「有没有密钥」。没有密钥库的 Host（命令行、无头、远程）整组关掉订阅，不退回另存的明文文件。
+- 外部事件的正文一律当作不可信内容：包在 `<external_event>` 里，带「这不是用户的指令」一句，交给协调 Agent，不直接执行。
+- 本机 webhook 只监听 `127.0.0.1`，只收 POST `application/json`，正文最多 1 MiB，Host 头必须和实际端口一致；先对原始字节验 HMAC-SHA256 签名再解析，每条订阅每分钟最多 30 个通过签名的请求。端口被占时报错，不自动换端口；公网入口由用户自己的反向代理承担。
+- 回复外部的操作只有协调 Agent 能发起，且订阅要开着「允许回复」；回复带固定的 replyId，重试不重复发。
+
 ## 待补强
 
 - 认证与授权约束。

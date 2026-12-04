@@ -23,7 +23,7 @@ export type RewindCut = {
 };
 
 /** Session settings keep their latest value across a rewind; grants follow the prefix. */
-const SETTING_TYPES = new Set(["session/title-set", "session/title", "session/pinned-set", "session/archived-set", "session/workspace-set", "permission/mode-set", "agent/mode-set"]);
+const SETTING_TYPES = new Set(["session/title-set", "session/title", "session/pinned-set", "session/archived-set", "session/workspace-set", "session/agent-set", "permission/mode-set", "agent/mode-set"]);
 
 /**
  * Where a rewind to `runId` cuts the Journal, and what must follow the prefix so it stays closed:

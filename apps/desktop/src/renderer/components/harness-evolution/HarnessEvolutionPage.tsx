@@ -6,6 +6,7 @@ import { IconButton } from "../ui/IconButton";
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from "../ui/Menu";
 import { eventsApi } from "../../api/events";
 import { harnessEvolutionApi } from "../../api/harness-evolution";
+import { EvolutionAgentFilter, FILTER_ALL } from "./EvolutionAgentFilter";
 import { EvolutionHistory } from "./EvolutionHistory";
 import { EvolutionPending } from "./EvolutionPending";
 import { EvolutionProcessing } from "./EvolutionProcessing";
@@ -13,7 +14,7 @@ import { EvolutionRunCard } from "./EvolutionRunCard";
 import { EvolutionSettingsDialog } from "./EvolutionSettingsDialog";
 import { friendlyError, nextRunText, pendingRows, splitEdits, trajectoryMenuLabel } from "./evolution-model";
 import { useDecisionQueue } from "./use-decision-queue";
-import { useEvolutionFeed, useEvolutionHistory } from "./use-harness-evolution";
+import { useEvolutionAgentChoices, useEvolutionFeed, useEvolutionHistory } from "./use-harness-evolution";
 
 type PageView = "todo" | "history";
 
@@ -21,13 +22,17 @@ type PageView = "todo" | "history";
  * 左侧「Harness 自进化」页（V2-03 §3）：Harness 工程师的运行卡片、待审核的修改、处理中的修改、历史和运行设置。
  * 所有数据来自 Host 的 `harness.evolution`；Host 没起来时只显示一句话和「重试」。
  */
-export function HarnessEvolutionPage({ onOpenSession, resolveSessionTitle }: { onOpenSession?: (sessionId: string) => void; resolveSessionTitle?: (sessionId: string) => string | undefined }) {
-  const { feed, refresh } = useEvolutionFeed(true);
+export function HarnessEvolutionPage({ onOpenSession, resolveSessionTitle, initialAgentId }: { onOpenSession?: (sessionId: string) => void; resolveSessionTitle?: (sessionId: string) => string | undefined; /** 从名册「看它的修改」进来时，筛选一开始就是这个 Agent。 */ initialAgentId?: string }) {
+  const [agentFilter, setAgentFilter] = useState<string>(initialAgentId ?? FILTER_ALL);
+  useEffect(() => { if (initialAgentId) setAgentFilter(initialAgentId); }, [initialAgentId]);
+  const agentId = agentFilter === FILTER_ALL ? undefined : agentFilter;
+  const { feed, refresh } = useEvolutionFeed(true, agentId);
+  const choices = useEvolutionAgentChoices();
   const queue = useDecisionQueue();
   const [view, setView] = useState<PageView>("todo");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  const { history, reload: reloadHistory } = useEvolutionHistory(view === "history");
+  const { history, reload: reloadHistory } = useEvolutionHistory(view === "history", agentId);
   const now = new Date();
 
   // 展开着的详情在 Host 说「这条变了」时重新取；列表本身由 useEvolutionFeed 刷新。
@@ -96,8 +101,15 @@ export function HarnessEvolutionPage({ onOpenSession, resolveSessionTitle }: { o
               </Menu>
             </div>
           </div>
-          {inHistory ? <p className="mt-1.5 text-act-sm text-text-faint">主动和被动的修改都在这里。</p> : null}
+          <p className="mt-1.5 text-act-sm text-text-faint">
+            {inHistory ? "主动和被动的修改都在这里。" : "从工作记录和会话历史里得出的改进提议，批准了才生效。每条修改只改一个 Agent。"}
+          </p>
+          {!inHistory && feed.phase === "ready" ? (
+            <p className="mt-1 text-act-sm text-text-muted tabular-nums">{feed.overview.pendingReviewCount} 条等你决定</p>
+          ) : null}
         </header>
+
+        <EvolutionAgentFilter state={choices.state} value={agentFilter} onChange={setAgentFilter} onRetry={choices.reload} />
 
         {notice ? <p role="status" className="mt-3 text-act-xs text-text-muted">{notice}</p> : null}
 
@@ -110,7 +122,7 @@ export function HarnessEvolutionPage({ onOpenSession, resolveSessionTitle }: { o
         ) : null}
 
         {feed.phase === "ready" && inHistory ? (
-          <EvolutionHistory state={history} now={now} onReload={reloadHistory} onOpenSession={onOpenSession} resolveSessionTitle={resolveSessionTitle} />
+          <EvolutionHistory state={history} now={now} filtered={agentId !== undefined} onReload={reloadHistory} onOpenSession={onOpenSession} resolveSessionTitle={resolveSessionTitle} />
         ) : null}
 
         {feed.phase === "ready" && !inHistory ? (
@@ -121,7 +133,7 @@ export function HarnessEvolutionPage({ onOpenSession, resolveSessionTitle }: { o
                 rows={rows}
                 resident={feed.overview.resident}
                 detailVersion={detailVersion}
-                onDecide={(edit, index, decision, reason) => queue.decide({ id: edit.id, title: edit.title, decision, reason, index, effective: effectiveById.current.get(edit.id) })}
+                onDecide={(edit, index, decision, reason, agentName) => queue.decide({ id: edit.id, title: edit.title, decision, reason, agentName, index, effective: effectiveById.current.get(edit.id) })}
                 onUndo={queue.undo}
                 onRetry={queue.retry}
                 onOpenSession={onOpenSession}
@@ -129,8 +141,8 @@ export function HarnessEvolutionPage({ onOpenSession, resolveSessionTitle }: { o
               />
             ) : (
               <div className="mt-20 text-center">
-                <div className="text-act-base text-text-main">没有要你决定的修改</div>
-                <div className="mt-1 text-act-sm text-text-faint">Harness 工程师提出修改后，会先评估，再放到这里。</div>
+                <div className="text-act-base text-text-main">{agentId ? "这个 Agent 没有等你决定的修改。" : "没有要你决定的修改"}</div>
+                {agentId ? null : <div className="mt-1 text-act-sm text-text-faint">Harness 工程师提出修改后，会先评估，再放到这里。</div>}
               </div>
             )}
             <EvolutionProcessing edits={processing} onChanged={refresh} />

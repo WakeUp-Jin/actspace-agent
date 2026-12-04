@@ -35,3 +35,25 @@ it("runs todo_write through Journal and projection, reads it back and removes to
   await expect(run("todo_read", {})).rejects.toMatchObject({ failure: { code: "TOOL_NOT_FOUND" } });
   await session.close();
 });
+
+it("two Harness copies of the projection hold one contributor id without colliding (V1-02 §5)", async () => {
+  const { apply: applyProjection } = await import("../projection-plugin.js");
+  const projectionService = createSessionProjectionService();
+  const mount = (harnessId: string) => {
+    const cleanups: Array<() => void> = [];
+    applyProjection({ get: (id: string) => id === "session.projection" ? projectionService : undefined, effect: (factory: () => () => void) => { cleanups.push(factory()); } } as never, { harnessId });
+    return () => { for (const cleanup of cleanups.splice(0)) cleanup(); };
+  };
+  const leaveMain = mount("main"), leaveWorker = mount("agt_worker");
+  expect(projectionService.contributorHolders().get("actspace.todo")).toEqual(["main", "agt_worker"]);
+  leaveWorker();
+  expect(projectionService.contributorHolders().get("actspace.todo")).toEqual(["main"]);
+  const registry = projectionService.createRegistry();
+  projectionService.applyContributors(registry, text => text);
+  // After the first session is restored a copy may still join and leave: the id stays, the projection keeps working.
+  const rejoin = mount("agt_worker");
+  expect(projectionService.contributorHolders().get("actspace.todo")).toEqual(["main", "agt_worker"]);
+  leaveMain(); rejoin();
+  expect(projectionService.contributorHolders().has("actspace.todo")).toBe(true);
+  expect(projectionService.contributorHolders().get("actspace.todo")).toEqual([]);
+});

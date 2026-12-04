@@ -9,9 +9,14 @@ import { assertCopyable, copyBuiltin } from "./copy-builtin.js";
 import { isGitCommandError, runGit } from "./git.js";
 import { ensureRepo, harnessPaths, headOf, MAIN_BRANCH } from "./repo.js";
 import { NAME_PATTERN } from "./validate.js";
+import { agentProfileFile, agentTag, assertAgentId, editKey, isBaseAgent } from "./agent-layout.js";
+import { copyBundlePackage, isBundleCopy, BUNDLE_COPY_PREFIX } from "./copy-bundle.js";
 import { processState } from "./process-state.js";
 
+/** The longest edit name an Agent (or the base) chooses. */
 export const EDIT_NAME_MAX = 48;
+/** The longest repository-wide edit key: an Agent's tag (11), a hyphen and the name it chose. */
+export const EDIT_KEY_MAX = 60;
 
 /** Where built-in sources live; needed only when `copy` is given. */
 export type BuiltinSources = { sourcesRoot: string; builtinManifests: ReadonlyMap<string, PluginManifest> };
@@ -28,6 +33,10 @@ export type StartEditInput = {
   bundle?: string;
   /** 被动修改（Harness 工程师发起）才填；主动修改不填，记录上就没有 `trigger`。 */
   trigger?: EditTrigger;
+  /** The Agent whose harness is changed; absent or `main`: the base. The record, branch and worktree are named by `editKey(agentId, name)`. */
+  agentId?: string;
+  /** `agentId` was reserved for a base Session's edit: the Agent is created when the edit is approved. */
+  growth?: boolean;
 };
 
 export type StartEditResult = {
@@ -58,9 +67,9 @@ export function editsDir(dataRoot: string): string {
   return homePath(dataRoot, "harnessState", "edits");
 }
 
-export function assertEditName(name: string): void {
-  if (name.length > EDIT_NAME_MAX || !NAME_PATTERN.test(name)) {
-    throw new EditInputError(`修改名 "${name}" 不合法：只能用小写字母、数字和连字符，最长 ${EDIT_NAME_MAX} 个字符，例如 weather-tools。`);
+export function assertEditName(name: string, max: number = EDIT_NAME_MAX): void {
+  if (name.length > max || !NAME_PATTERN.test(name)) {
+    throw new EditInputError(`修改名 "${name}" 不合法：只能用小写字母、数字和连字符，最长 ${max} 个字符，例如 weather-tools。`);
   }
 }
 
@@ -71,7 +80,7 @@ export function assertEditName(name: string): void {
  */
 export function startEdit(dataRoot: string, input: StartEditInput, builtin?: BuiltinSources): Promise<StartEditResult> {
   // Calls for the same edit run one after another so a repeated call never races the first.
-  const key = `${dataRoot}\0${input.name}`;
+  const key = `${dataRoot}\0${editKey(input.agentId, input.name)}`;
   const work = (editLocks.get(key) ?? Promise.resolve()).catch(() => {}).then(() => start(dataRoot, input, builtin));
   const tail = work.catch(() => {}).finally(() => { if (editLocks.get(key) === tail) editLocks.delete(key); });
   editLocks.set(key, tail);
@@ -83,18 +92,23 @@ const editLocks = processState("edit-locks", () => new Map<string, Promise<unkno
 
 async function start(dataRoot: string, input: StartEditInput, builtin?: BuiltinSources): Promise<StartEditResult> {
   assertEditName(input.name);
-  const bundle = input.bundle ?? input.name;
-  const copy = input.copy ?? [];
+  if (input.agentId !== undefined) assertAgentId(input.agentId);
+  // The repository-wide name: an Agent's edit carries the Agent's tag, so two Agents may both have an edit called "weather".
+  const key = editKey(input.agentId, input.name);
+  assertEditName(key, EDIT_KEY_MAX);
+  const bundle = input.bundle ?? (isBaseAgent(input.agentId) ? input.name : key);
+  const bundleCopies = (input.copy ?? []).filter(isBundleCopy);
+  const copy = (input.copy ?? []).filter((id) => !isBundleCopy(id));
   if (copy.length > 0) {
     if (!builtin) throw new EditInputError("这次调用带了 copy，但 Host 没有提供内置插件源码的位置。");
     assertCopyable({ sourcesRoot: builtin.sourcesRoot, builtinManifests: builtin.builtinManifests, pluginIds: copy, bundle });
   }
   const { repo } = await ensureRepo(dataRoot);
   const paths = harnessPaths(dataRoot);
-  const worktree = join(paths.worktrees, input.name);
-  const branch = editBranch(input.name);
+  const worktree = join(paths.worktrees, key);
+  const branch = editBranch(key);
 
-  const found = await readEdit(dataRoot, input.name);
+  const found = await readEdit(dataRoot, key);
   let record: EditRecord;
   let failure: EditFailure | undefined;
   if (found) {
@@ -112,12 +126,17 @@ async function start(dataRoot: string, input: StartEditInput, builtin?: BuiltinS
       await runGit(repo, ["worktree", "add", "-b", branch, worktree, MAIN_BRANCH]);
     }
     const baseCommit = branchHead ? (await runGit(repo, ["merge-base", MAIN_BRANCH, branch])).stdout.trim() : main;
-    record = { schemaVersion: 1, name: input.name, purpose: input.purpose, branch, worktree, baseCommit, sessionId: input.sessionId, status: "editing", ...(input.trigger?.kind === "passive" ? { trigger: input.trigger } : {}), ...(input.revert ? { revert: input.revert } : {}) };
+    record = { schemaVersion: 1, name: key, ...(key !== input.name ? { displayName: input.name } : {}), ...(isBaseAgent(input.agentId) ? {} : { agentId: input.agentId }), ...(input.growth ? { growth: true } : {}), purpose: input.purpose, branch, worktree, baseCommit, sessionId: input.sessionId, status: "editing", ...(input.trigger?.kind === "passive" ? { trigger: input.trigger } : {}), ...(input.revert ? { revert: input.revert } : {}) };
     await writeEdit(dataRoot, record);
     if (input.revert) failure = await revertInto(worktree, input.revert);
   }
 
-  const copied = copy.length > 0 && builtin ? (await copyBuiltin({ worktree, sourcesRoot: builtin.sourcesRoot, builtinManifests: builtin.builtinManifests, pluginIds: copy, bundle })).copied : [];
+  const copied = copy.length > 0 && builtin ? (await copyBuiltin({ worktree, sourcesRoot: builtin.sourcesRoot, builtinManifests: builtin.builtinManifests, pluginIds: copy, bundle, ...(record.agentId && !isBaseAgent(record.agentId) ? { profile: agentProfileFile(record.agentId) } : {}) })).copied : [];
+  // `bundle:<name>` copies a whole package of the pool under a new name and switches this Agent to the copy (see `copyBundlePackage`).
+  for (const item of bundleCopies) {
+    if (isBaseAgent(record.agentId)) throw new EditInputError(`${BUNDLE_COPY_PREFIX}<包名> 只用于 Agent 的修改：底座没有按 Agent 分开的启用列表。`);
+    copied.push(...(await copyBundlePackage({ worktree, from: item.slice(BUNDLE_COPY_PREFIX.length), to: input.bundle ?? `${record.agentId ? agentTag(record.agentId) : ""}-${item.slice(BUNDLE_COPY_PREFIX.length)}`.replace(/^-/, ""), agentId: record.agentId!, base: MAIN_BRANCH })).copied);
+  }
   return {
     record,
     existing: found !== undefined,
@@ -125,7 +144,7 @@ async function start(dataRoot: string, input: StartEditInput, builtin?: BuiltinS
     ...(failure ? { failure } : {}),
     nextStep: failure
       ? `撤销 ${input.revert} 时有冲突，冲突标记留在文件里。先在 ${worktree} 里解决冲突，再调用 plugin_edit_submit。`
-      : `先读 actspace-docs 这个 skill，再只在 ${worktree} 里写文件。写完调用 plugin_edit_submit。`,
+      : `先读 actspace-docs 这个 skill，再只在 ${worktree} 里写文件。写完调用 plugin_edit_submit。${record.agentId && !isBaseAgent(record.agentId) ? ` 这是 ${record.agentId} 自己的修改：它的启用列表是 agents/${record.agentId}/harness.yml，它自己的文本放在 agents/${record.agentId}/context/ 下。` : ""}`,
   };
 }
 

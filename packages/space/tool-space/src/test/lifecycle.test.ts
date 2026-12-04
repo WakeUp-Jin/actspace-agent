@@ -1,0 +1,133 @@
+import { describe, expect, it } from "vitest";
+import { type SpaceSessionContext } from "@actspace/shared";
+import { manifest } from "../manifest.js";
+import { HISTORY_TOOL_NAME, NO_SPACE_TOOLS, SPACE_TOOL_NAMES, spaceToolPlan } from "../gate.js";
+import { apply, inject } from "../plugin.js";
+import { TOOL_SPACE_SERVICE } from "../service-keys.js";
+import { renderSpaceContext } from "../texts.js";
+import { headers, setup } from "./helpers.js";
+
+describe("Space tools lifecycle and session boundaries", () => {
+  it("keeps inject and contributions aligned with its manifest", async () => {
+    expect([...inject]).toEqual([...(manifest.behaviors[0]?.injects ?? [])]);
+    expect(manifest.behaviors[0]?.provides).toContain(TOOL_SPACE_SERVICE.id);
+    expect(manifest.contributions.tools).toEqual([...SPACE_TOOL_NAMES.coordinator, HISTORY_TOOL_NAME]);
+    const f = setup(headers);
+    expect(f.assembly.kinds()).toContain("space");
+    await f.dispose();
+  });
+  it("ordinary sessions receive no Space tools, prompt, or supplement in their request", async () => {
+    const f = setup(headers);
+    expect(f.service.planFor("plain")).toBe(NO_SPACE_TOOLS);
+    expect(f.service.planFor("missing")).toBe(NO_SPACE_TOOLS);
+    const writes = await f.render("plain");
+    expect(writes).toEqual([{ tools: [] }]);
+    expect(f.service.planFor("lead").tools).toEqual(SPACE_TOOL_NAMES.coordinator);
+    expect(f.service.planFor("member").tools).toEqual(["message_agents", "board_read", "board_update"]);
+    expect(spaceToolPlan(undefined)).toBe(NO_SPACE_TOOLS);
+    await f.dispose();
+  });
+  it("filters by role, refreshes the supplement on version changes, and hides archived tools", async () => {
+    const f = setup(headers),
+      worker = await f.render("member"),
+      lead = await f.render("lead");
+    expect(worker[0].tools?.map((t) => t.name).sort()).toEqual(["board_read", "board_update", "message_agents"]);
+    expect(lead[0].tools?.map((t) => t.name).sort()).toEqual([...SPACE_TOOL_NAMES.coordinator].sort());
+    expect(JSON.stringify(worker[1].system)).toContain("你是这个 Space 的一名成员");
+    expect(worker[1].supplements?.[0].text).toContain("Be careful");
+    // Nobody has posted a notice yet: no board supplement at all.
+    expect(worker[1].supplements).toHaveLength(1);
+    f.infos.lead = { ...f.infos.lead, version: 2, instructions: "Changed", archived: true };
+    const changed = await f.render("lead");
+    expect(changed[0].tools).toEqual([]);
+    expect(changed[1].supplements?.[0].text).toContain("Changed");
+    await f.dispose();
+  });
+  it("rejects Worker add_member and suggest_keep calls with an explicit reason, even through captured executors", async () => {
+    const f = setup(headers);
+    for (const name of ["add_member", "suggest_keep"]) {
+      const result = await f.tools.registry
+        .capture(name)
+        .executor.execute({ agentId: "agt_worker" }, { sessionId: "member" } as never);
+      expect(result).toMatchObject({
+        status: "failed",
+        failure: { code: "BOARD_PERMISSION_DENIED", message: expect.stringContaining("只有协调 Agent") },
+      });
+    }
+    expect(f.spaces.addMember).not.toHaveBeenCalled();
+    expect(f.spaces.suggestKeep).not.toHaveBeenCalled();
+    await f.dispose();
+  });
+  it("routes messages by id or name and validates ambiguous, missing, and ordinary-session calls", async () => {
+    const f = setup(headers),
+      call = f.tools.registry.capture("message_agents").executor;
+    expect(
+      (await call.execute({ to: ["Coder", "coordinator"], text: "hello" }, { sessionId: "lead" } as never)).status,
+    ).toBe("completed");
+    expect(f.spaces.deliver).toHaveBeenCalledWith(
+      expect.objectContaining({
+        from: { kind: "coordinator" },
+        to: [{ kind: "agent", agentId: "agt_worker", name: "Coder" }, { kind: "coordinator" }],
+      }),
+    );
+    expect((await call.execute({ to: ["unknown"], text: "hello" }, { sessionId: "member" } as never)).status).toBe(
+      "failed",
+    );
+    expect((await call.execute({ to: ["coordinator"], text: "hello" }, { sessionId: "plain" } as never)).status).toBe(
+      "failed",
+    );
+    await f.dispose();
+  });
+  it("lets the coordinator add a local member and suggest keeping it", async () => {
+    const f = setup(headers);
+    expect(
+      (
+        await f.tools.registry
+          .capture("add_member")
+          .executor.execute({ name: "Tester", guidance: "Test carefully" }, { sessionId: "lead" } as never)
+      ).status,
+    ).toBe("completed");
+    expect(f.spaces.addMember).toHaveBeenCalledWith("spc_a", {
+      addedBy: "coordinator",
+      create: { name: "Tester", description: "", guidance: "Test carefully" },
+    });
+    expect(
+      (
+        await f.tools.registry
+          .capture("suggest_keep")
+          .executor.execute({ agentId: "agt_worker" }, { sessionId: "lead" } as never)
+      ).status,
+    ).toBe("completed");
+    await f.dispose();
+  });
+  it("requires dependencies and keeps two installed copies separate", async () => {
+    expect(() => apply({ get: () => undefined } as never)).toThrow("requires session.runtime");
+    const one = setup(headers),
+      two = setup();
+    expect(one.service).not.toBe(two.service);
+    expect(two.service.planFor("lead").active).toBe(false);
+    expect((await two.render("lead"))[0].tools).toEqual([]);
+    await one.dispose();
+    await two.dispose();
+  });
+  it("tells only a Worker in its own git worktree where it works", () => {
+    const base: SpaceSessionContext = {
+      spaceId: "spc_1",
+      spaceName: "Build",
+      instructions: "go",
+      role: "worker",
+      archived: false,
+      self: { agentId: "agt_1", name: "Coder" },
+      members: [],
+      version: 1,
+    };
+    expect(renderSpaceContext(base)).not.toContain("工作树");
+    const text = renderSpaceContext({
+      ...base,
+      worktree: { path: "/wt/1", branch: "actspace/wt-1", baseBranch: "main" },
+    });
+    expect(text).toContain("/wt/1");
+    expect(text).toContain("actspace/wt-1");
+    expect(text).toContain("main");
+  });
+});

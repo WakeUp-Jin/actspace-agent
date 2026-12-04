@@ -27,6 +27,16 @@ function turn(journal: SessionJournal, n: number, options: { between?: SessionEv
 }
 
 describe("resolveRewindCut", () => {
+  it.each(["agt_two", null])("preserves the latest owner %s even when rewinding before the first assignment", ownerAgentId => {
+    const journal = new SessionJournal({ registry: registry() });
+    turn(journal, 1, { inside: [core("session/agent-set", { ownerAgentId: "agt_one" }), core("session/agent-set", { ownerAgentId })] });
+    const cut = resolveRewindCut(SESSION, journal.readEvents(), registry(), "run-1", -1);
+    expect(cut.cutSeq).toBe(0);
+    expect(cut.closing.filter(event => event.type === "session/agent-set").map(event => event.data)).toEqual([{ ownerAgentId }]);
+    const rewritten = new SessionJournal({ registry: registry() });
+    expect(() => rewritten.appendMany(cut.closing)).not.toThrow();
+    expect(rewritten.events.at(-1)?.data).toEqual({ ownerAgentId });
+  });
   it("cuts at the edited prompt's accept and drops every later Turn", () => {
     const journal = new SessionJournal({ registry: registry() });
     for (const n of [1, 2, 3]) turn(journal, n);

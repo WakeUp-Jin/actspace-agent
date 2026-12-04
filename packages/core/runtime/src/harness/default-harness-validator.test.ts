@@ -82,4 +82,5 @@ it("publishes a built-in validator and exposes package Skills across independent
     await root.dispose();
     await rm(dataRoot, { recursive: true, force: true });
   }
-});
+  // 要建插件产物并加载两份模块，CI 机器忙时会超过默认的 5 秒。
+}, 30_000);

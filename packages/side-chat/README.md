@@ -11,7 +11,7 @@ kind: "package-group"
 
 | 包 | 角色 | 类别 | 默认 | 职责 |
 | --- | --- | --- | --- | --- |
-| `side-chat` | 实现 | 全局 | 开 | 监听 `session/created` 和 `session/disposed`；对来源是 `side-chat` 的会话，向 Host 的 Prompt 端口登记一段边界提示（`side-chat/v1`）；提供 `side-chat` 服务 |
+| `side-chat` | 实现 | 会话 | 开 | 监听 `session/created` 和 `session/disposed`；对来源是 `side-chat` 的会话，向 Host 的 Prompt 端口登记一段边界提示（`side-chat/v1`）；提供 `side-chat` 服务 |
 
 ## 包之间怎么连
 

@@ -15,7 +15,7 @@ function fixture(initialTitle: string | null = null) {
   const services = new Map<string, unknown>([
     ["llm.auxiliary-requests", { start: async () => ({ finish: async () => {} }) }],
     ["session.runtime", { resume: async () => session, snapshot }],
-    ["agent.runtime", { runs: { service: { submit: run }, configuration: () => ({ model: "main-model" }) } }], ["compaction.runtime", {}], ["llm.service", {}],
+    ["agent.runtime", { runs: { service: { submit: run, admit: async () => undefined }, configuration: () => ({ model: "main-model" }) } }], ["compaction.runtime", {}], ["llm.service", {}],
   ]);
   const ctx = new CordisContextClass();
     ctx.provide("context.texts", new ContextTextRegistry());

@@ -21,12 +21,20 @@ export function transcriptPath(dataRoot: string, sessionId: string): string {
  * workspace-scope approval. The sessions root is not included: a search there
  * would also reach Journals, so it keeps the normal approval.
  */
-export function isSessionTranscriptReadPath(dataRoot: string, canonicalPath: string): boolean {
+export type TranscriptReadAccess = {
+  readonly sessionId: string;
+  readonly owners: { ownerOf(sessionId: string): string | undefined };
+};
+
+export function isSessionTranscriptReadPath(dataRoot: string, canonicalPath: string, access?: TranscriptReadAccess): boolean {
   const root = canonical(sessionsRoot(dataRoot));
   const candidate = resolve(canonicalPath);
   if (basename(candidate) !== TRANSCRIPT_FILE_NAME) return false;
   const sessionDir = dirname(candidate);
-  return dirname(sessionDir) === root && SESSION_ID.test(basename(sessionDir));
+  if (dirname(sessionDir) !== root || !SESSION_ID.test(basename(sessionDir))) return false;
+  // O(1) owner lookups per read; the current owner is resolved afresh so adoption/reassignment takes effect.
+  const owner = access?.owners.ownerOf(access.sessionId);
+  return owner === undefined || access?.owners.ownerOf(basename(sessionDir)) === owner;
 }
 
 /** Background Bash logs: `sessions/<id>/bash-log/bash_<uuid>.log`, the id `node-ports.ts` assigns. */

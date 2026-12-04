@@ -135,6 +135,24 @@ describe("Harness 统计投影", () => {
     expect(versions.toMetrics!.requests).toBe(3);
   });
 
+  it("按 Agent 筛：按会话当前的归属算，底座是没有归属且不是协调会话的会话，归属改了数字跟着变", () => {
+    const db = database();
+    const request = (session: string, id: string) => db.prepare(
+      "INSERT INTO harness_request(session_id,request_id,hour,revision,mode,model,time,estimated,b_system,b_tools,b_rules,b_skills,has_manifest,harness_changed,input_tokens,cache_read) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    ).run(session, id, "2026-10-30T08", "main@1", "agent", "m1", "2026-10-30T08:00:00.000Z", 1000, 100, 200, 0, 50, 1, null, 100, 0);
+    const catalog = (session: string, owner: string | null, space: string | null) => db.prepare("INSERT INTO session_catalog(session_id,title,revision,owner_agent_id,space_id) VALUES(?,?,?,?,?)").run(session, null, 0, owner, space);
+    catalog("plain", null, null); catalog("mine", "agt_a", null); catalog("worker", "agt_a", "sp1"); catalog("other", "agt_b", null); catalog("coordinator", null, "sp1");
+    request("plain", "q1"); request("mine", "q2"); request("worker", "q3"); request("other", "q4"); request("coordinator", "q5"); request("no-catalog-row", "q6");
+    const requests = (agentId?: string) => query(db, "overview", { filter: { ...filter, ...(agentId === undefined ? {} : { agentId }) } }).metrics?.requests ?? 0;
+    expect(requests()).toBe(6);
+    expect(requests("agt_a")).toBe(2);
+    expect(requests("agt_b")).toBe(1);
+    expect(requests("agt_nobody")).toBe(0);
+    expect(requests("main")).toBe(2);
+    db.prepare("UPDATE session_catalog SET owner_agent_id='agt_b' WHERE session_id='mine'").run();
+    expect([requests("agt_a"), requests("agt_b")]).toEqual([1, 2]);
+  });
+
   it("重放同一批事件不会重复计数，分批写入与一次写入结果一致", () => {
     const events = journal();
     const once = database();

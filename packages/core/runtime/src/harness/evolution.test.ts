@@ -1,8 +1,10 @@
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterAll, expect, it } from "vitest";
-import { getService, inspectCordisAdmission } from "@actspace/cordis-adapter";
+import { getService, inspectCordisAdmission, serviceKey } from "@actspace/cordis-adapter";
+import { readApprovedState } from "@actspace/boot";
+import { ROSTER_SERVICE_ID, type RosterService } from "@actspace/shared";
 import { createNodeToolHostServices } from "@actspace/agent-host/node-ports";
 import { EMPTY_LLM_USAGE, type LlmAdapterDispatchInput } from "@actspace/llm-service";
 import { actspaceDocsRoot } from "@actspace/official-skills";
@@ -18,12 +20,16 @@ import { launchWithFallback, type LaunchAttempt, type LaunchResult } from "../st
  * The model/tool pipeline of a plugin edit, from a scripted model through the real Host: `plugin_edit_start`, write a
  * plugin bundle (the `actspace-docs` template), `plugin_edit_submit`, the user's one approval (denied once, then
  * approved), and a call of the new tool in the same turn. Then a restart: the approved bundle is loaded again.
+ *
+ * The edits are an Agent's own (V1-02 §5): the Session belongs to a roster Agent, so the plugin goes to that Agent's repository
+ * folder and approved state, and the base Harness stays the built-in one. (A base Session's edit grows a new Agent instead: plugin-manager `agents.test.ts`.)
  */
 const host = { hostKind: "cli-run" as const, capabilityCeiling: ["filesystem.read", "filesystem.write", "network", "approval", "credential", "process"] as const, runtimeContract: "actspace.runtime.v2" as const, invocationId: "evolution" };
 const TEMPLATE = join(actspaceDocsRoot, "templates", "tool-bundle");
 const PURPOSE = "新增字数统计工具";
 
-type Script = { phase: "develop" | "idle"; worktree: string };
+/** `enableList`: where the Agent's own list of enabled bundles lives in the worktree (`agents/<id>/harness.yml`). */
+type Script = { phase: "develop" | "idle"; worktree: string; enableList: string };
 
 /** The Agent's request carries the tools; titles and reviews have none and get a short text. */
 function scriptedAdapter(script: Script, seen: string[][], worktreeOf: () => Promise<string>) {
@@ -41,7 +47,8 @@ function scriptedAdapter(script: Script, seen: string[][], worktreeOf: () => Pro
       if (done === 1) {
         script.worktree = await worktreeOf();
         await cp(TEMPLATE, join(script.worktree, "bundles", "tool-bundle"), { recursive: true });
-        await writeFile(join(script.worktree, "harness.yml"), "bundles:\n  - tool-bundle\noverrides: []\n");
+        await mkdir(dirname(join(script.worktree, script.enableList)), { recursive: true });
+        await writeFile(join(script.worktree, script.enableList), "bundles:\n  - tool-bundle\noverrides: []\n");
         yield call("plugin_edit_submit", { name: "word-tool", summary: "新增插件包 tool-bundle" }, "submit-1"); return;
       }
       if (done === 2) {
@@ -97,18 +104,21 @@ it("runs the plugin edit pipeline: start, write a bundle, submit, deny, submit a
   await mkdir(workspace, { recursive: true });
   const approvals: ApprovalRequest[] = [];
   const seen: string[][] = [];
-  const script: Script = { phase: "develop", worktree: "" };
+  const script: Script = { phase: "develop", worktree: "", enableList: "harness.yml" };
   const runtimeOf = () => getService(launched!.value.context, AGENT_RUNTIME_SERVICE)!;
   const adapter = scriptedAdapter(script, seen, async () => {
-    const view = await (await runtimeOf().pluginEdits()).inspect({ query: "edits" });
+    const view = await (await runtimeOf().pluginEdits()).inspect({ query: "edits" }, { sessionId: "local" });
     if (view.query !== "edits") throw new Error("harness_inspect edits returned another view");
     return view.edits.find(edit => edit.name === "word-tool")!.worktree;
   });
-  const launch = async () => { launched = await launchWithFallback({ dataRoot, customDisabled: false, boot: attempt => boot(dataRoot, workspace, attempt, approvals, adapter) }); };
+  const launch = async () => { launched = await launchWithFallback({ migrateLegacy: false, dataRoot, customDisabled: false, boot: attempt => boot(dataRoot, workspace, attempt, approvals, adapter) }); };
 
   await launch();
   const sessions = getService(launched!.value.context, SESSION_RUNTIME_SERVICE)!;
-  await sessions.create("local", workspace, "agent");
+  const roster = getService(launched!.value.context, serviceKey<RosterService>(ROSTER_SERVICE_ID))!;
+  const agent = await roster.create({ name: "字数助手", description: "测试用的 Agent" });
+  script.enableList = join("agents", agent.id, "harness.yml");
+  await sessions.create("local", workspace, "agent", undefined, undefined, { agentId: agent.id });
   expect(await runtimeOf().runs.run("local", { agentRunId: "develop-run", content: "加一个字数统计工具", model: "test" })).toMatchObject({ outcome: "completed" });
 
   // The tool results, in order: start, the denied submit, the approved submit, the new tool.
@@ -124,7 +134,7 @@ it("runs the plugin edit pipeline: start, write a bundle, submit, deny, submit a
 
   // One approval per submit, carrying the review; the tools' other calls asked nothing.
   expect(approvals.map(request => request.toolName)).toEqual(["plugin_edit_submit", "plugin_edit_submit"]);
-  expect(approvals[0]?.review).toMatchObject({ kind: "plugin-edit", edit: "word-tool", purpose: PURPOSE, effective: "next-step" });
+  expect(approvals[0]?.review).toMatchObject({ kind: "plugin-edit", edit: expect.stringMatching(/word-tool$/), purpose: PURPOSE, effective: "next-step" });
 
   // The new tool shows up in the same turn, after the approved submit and not before.
   expect(seen.length).toBeGreaterThanOrEqual(4);
@@ -133,22 +143,27 @@ it("runs the plugin edit pipeline: start, write a bundle, submit, deny, submit a
 
   // `main` has the commit; the bundle is listed.
   const edits = await runtimeOf().pluginEdits();
-  const history = await edits.inspect({ query: "history" });
+  const history = await edits.inspect({ query: "history" }, { sessionId: "local" });
   expect(JSON.stringify(history)).toContain("说明写清楚一点");
 
   // The Host hands `harness_inspect` the `actspace-docs` folder, in the overview and in the runtime view.
   expect(await edits.inspect({})).toMatchObject({ query: "overview", docs: actspaceDocsRoot });
   expect(await edits.inspect({ query: "runtime" })).toMatchObject({ query: "runtime", paths: { docs: actspaceDocsRoot } });
 
-  // After a restart the approved bundle is loaded again, with nothing pending.
+  // The approved selection is the Agent's: the base has none.
+  const approvedFor = await readApprovedState(dataRoot, agent.id);
+  expect(approvedFor.approved?.bundles["tool-bundle"]).toBeTruthy();
+  expect((await readApprovedState(dataRoot)).approved).toBeUndefined();
+
+  // After a restart the approved bundle is loaded again for the Agent, with nothing pending.
   await launched!.value.shutdown();
   resetRuntimeProcessGuardForTest();
   script.phase = "idle";
   seen.length = 0;
   await launch();
-  expect(launched!.level).toBe("approved");
+  expect(launched!.level).toBe("builtin");
   const reopened = getService(launched!.value.context, SESSION_RUNTIME_SERVICE)!;
-  await reopened.create("after-restart", workspace, "agent");
+  await reopened.create("after-restart", workspace, "agent", undefined, undefined, { agentId: agent.id });
   expect(await runtimeOf().runs.run("after-restart", { content: "重启之后", model: "test" })).toMatchObject({ outcome: "completed" });
   expect(seen[0]).toContain("word_count");
 }, 180_000);

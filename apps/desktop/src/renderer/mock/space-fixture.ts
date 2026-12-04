@@ -1,0 +1,327 @@
+import type {
+  AgentRecord,
+  BoardActor,
+  BoardTask,
+  BoardTaskStatus,
+  SpaceMember,
+  SpaceMessageIndexEntry,
+  SpaceParty,
+  SubscriptionView,
+} from "@actspace/shared";
+import type { MockClock } from "./clock";
+import { appendMockMessage } from "./mock-db";
+import { seedSession } from "./scenarios/seed";
+import { mockSpaceStoreOf, type MockSpace, type MockSpaceStore } from "./space-store";
+
+/**
+ * `?mock=space` 的数据：终版 demo（docs/design-docs/多智能体协作/space-v1-demo-final.html）的三个 Space ——
+ * 「结算页改版」（进行中，每一种成员状态、看板、消息流水、外部事件、订阅和三种待你决定的东西都有）、
+ * 「官网活动页」（空）、「旧版结算页」（已归档，成员停住）。
+ * 时间都相对真实的「现在」，所以 `awaitingDecision`、消息时间线看起来是刚发生的。
+ */
+
+const ago = (minutes: number): string => new Date(Date.now() - minutes * 60_000).toISOString();
+
+const COORDINATOR: BoardActor = { kind: "coordinator" };
+const worker = (agentId: string): BoardActor => ({ kind: "worker", agentId });
+
+const coordinator: SpaceParty = { kind: "coordinator" };
+const agent = (agentId: string, name: string): SpaceParty => ({ kind: "agent", agentId, name });
+const external = (source: string, name: string): SpaceParty => ({ kind: "external", source, name });
+
+export const MOCK_SPACE_IDS = { checkout: "spc_checkout", site: "spc_site", legacy: "spc_legacy" } as const;
+
+const GLOBAL_AGENTS: readonly Pick<AgentRecord, "id" | "name" | "description" | "avatar">[] = [
+  { id: "agt_fe", name: "前端 Agent", description: "Web 界面和交互，偏 React。", avatar: 3 },
+  { id: "agt_te", name: "测试 Agent", description: "补测试，修不稳定的测试。", avatar: 4 },
+  { id: "agt_be", name: "后端 Agent", description: "服务端接口、数据访问和迁移。", avatar: 2 },
+  { id: "agt_rv", name: "审查 Agent", description: "读 diff，挑出风险和前后不一致的地方。", avatar: 5 },
+  { id: "agt_db", name: "数据库 Agent", description: "表结构、索引和查询计划。", avatar: 1 },
+  { id: "agt_ui", name: "界面还原", description: "按设计稿还原界面细节。", avatar: 3 },
+];
+
+function seedAgents(store: MockSpaceStore): void {
+  GLOBAL_AGENTS.forEach((item, index) => {
+    store.agents.set(item.id, {
+      schemaVersion: 1, ...item, model: null, scope: "global", origin: "user", createdAt: ago(60 * 24 * (20 - index)),
+    });
+  });
+  const locals: readonly [string, string, string, string][] = [
+    ["agt_doc", "文档整理", "把结论整理成能直接发布的文档。", MOCK_SPACE_IDS.checkout],
+    ["agt_olddoc", "迁移脚本", "把旧结算页的数据迁到新结构。", MOCK_SPACE_IDS.legacy],
+  ];
+  for (const [id, name, description, spaceId] of locals) {
+    store.agents.set(id, {
+      schemaVersion: 1, id, name, description, avatar: 4, model: null, scope: { space: spaceId }, origin: "coordinator", createdAt: ago(60 * 5),
+    });
+  }
+}
+
+type SpaceSeed = {
+  readonly id: string;
+  readonly name: string;
+  readonly avatar: number;
+  readonly instructions: string;
+  readonly workDir: string;
+  readonly createdMinutesAgo: number;
+  readonly members: readonly { readonly agentId: string; readonly joinedMinutesAgo: number; readonly worktree?: SpaceMember["worktree"]; readonly addedBy?: "user" | "coordinator" }[];
+};
+
+/** 建一个 Space 的记录和每个成员的会话（每个 Agent 一条连续的工作记录，带 `space` 和 `ownerAgentId`）。 */
+function createSpace(store: MockSpaceStore, seed: SpaceSeed): MockSpace {
+  const coordinatorSession = store.newSession(seed.id, "coordinator", undefined, `${seed.name} · 协调`);
+  const space = store.emptySpace({
+    schemaVersion: 1, id: seed.id, name: seed.name, avatar: seed.avatar, instructions: seed.instructions, workDir: seed.workDir,
+    coordinator: { sessionId: coordinatorSession.id, model: null }, members: [], state: "active", createdAt: ago(seed.createdMinutesAgo),
+  });
+  space.states.set(coordinatorSession.id, { status: "idle" });
+  const members: SpaceMember[] = seed.members.map((item) => {
+    const agentRecord = store.requireAgent(item.agentId);
+    const session = store.newSession(seed.id, "worker", item.agentId, agentRecord.name);
+    space.states.set(session.id, { status: "idle" });
+    return {
+      agentId: item.agentId, sessionId: session.id, addedBy: item.addedBy ?? "coordinator",
+      location: "local", joinedAt: ago(item.joinedMinutesAgo), ...(item.worktree ? { worktree: item.worktree } : {}),
+    };
+  });
+  space.record = { ...space.record, members };
+  return space;
+}
+
+function sessionOf(space: MockSpace, agentId: string): string {
+  const member = space.record.members.find((item) => item.agentId === agentId);
+  if (!member) throw new Error(`mock Space ${space.record.id} has no member ${agentId}`);
+  return member.sessionId;
+}
+
+function task(id: string, title: string, assignee: string, status: BoardTaskStatus, minutesAgo: number, detail: string, note?: string): BoardTask {
+  return { id, title, detail, assignee, status, ...(note ? { note } : {}), createdAt: ago(minutesAgo + 5), updatedAt: ago(minutesAgo) };
+}
+
+function message(store: MockSpaceStore, space: MockSpace, minutesAgo: number, entry: Omit<SpaceMessageIndexEntry, "seq" | "id" | "at">): void {
+  store.addMessage(space, { ...entry, at: ago(minutesAgo) });
+}
+
+function seedCheckout(clock: MockClock, store: MockSpaceStore): MockSpace {
+  const space = createSpace(store, {
+    id: MOCK_SPACE_IDS.checkout, name: "结算页改版", avatar: 2, workDir: "/Users/mock/code/checkout-web", createdMinutesAgo: 140,
+    instructions: "改价格表结构前，先在协调 Agent 里确认。\n代码改动要带对应的单测。\n对外回复保持简短，不承诺具体日期。",
+    members: [
+      { agentId: "agt_fe", joinedMinutesAgo: 125 },
+      { agentId: "agt_te", joinedMinutesAgo: 125, worktree: { path: "~/.actspace/worktrees/te/checkout-web", branch: "space/te-checkout", baseBranch: "main" } },
+      { agentId: "agt_be", joinedMinutesAgo: 125, worktree: { path: "~/.actspace/worktrees/be/checkout-web", branch: "space/be-checkout", baseBranch: "main" } },
+      { agentId: "agt_doc", joinedMinutesAgo: 125 },
+      { agentId: "agt_rv", joinedMinutesAgo: 40, addedBy: "user" },
+      { agentId: "agt_ui", joinedMinutesAgo: 30, addedBy: "user" },
+    ],
+  });
+  const fe = sessionOf(space, "agt_fe"), te = sessionOf(space, "agt_te"), be = sessionOf(space, "agt_be"), doc = sessionOf(space, "agt_doc");
+  const rv = sessionOf(space, "agt_rv"), ui = sessionOf(space, "agt_ui");
+  const coordinatorSession = space.record.coordinator.sessionId;
+  const { db } = clock;
+
+  // 看板：先派活，再按时间改状态（`boardChange` 带顺序号，和真实服务一样）
+  const tasks: readonly BoardTask[] = [
+    task("T1", "拆出支付方式选择模块", "agt_fe", "in-progress", 120, "把 PaymentPicker 拆成独立模块，对外只暴露 value 和 onChange。", "引用改到一半，正在补类型。"),
+    task("T2", "补支付方式模块的单测", "agt_te", "blocked", 68, "覆盖选择、禁用和切换三种情况。", "测试库连不上。"),
+    task("T3", "写迁移说明", "agt_doc", "done", 52, "给其他团队看的，说明旧接口怎么换。", "迁移说明已写入库。"),
+    task("T4", "订单接口加 payMethod 字段", "agt_be", "in-progress", 100, "字段可空，旧客户端不受影响。", "接口层改好了，等批准迁移命令。"),
+    task("T5", "更新结算页埋点", "agt_fe", "assigned", 119, "模块拆完之后再做。"),
+  ];
+  for (const item of tasks) {
+    store.boardChange(space, { type: "task-added", task: { ...item, status: "assigned", note: undefined, updatedAt: item.createdAt } }, COORDINATOR, item.createdAt);
+    if (item.status !== "assigned") {
+      store.boardChange(space, { type: "task-updated", taskId: item.id, patch: { status: item.status, ...(item.note ? { note: item.note } : {}) }, task: item }, worker(item.assignee), item.updatedAt);
+    }
+  }
+  const notice = (id: string, author: BoardActor, text: string, minutesAgo: number, withdrawn = false) => {
+    const created = { id, text, author, createdAt: ago(minutesAgo) };
+    store.boardChange(space, { type: "notice-added", notice: created }, author, created.createdAt);
+    if (withdrawn) store.boardChange(space, { type: "notice-withdrawn", noticeId: id, notice: { ...created, withdrawnAt: ago(minutesAgo - 3) } }, author, ago(minutesAgo - 3));
+  };
+  notice("N4", worker("agt_fe"), "按钮文案统一叫「选择支付方式」。", 105);
+  notice("N2", worker("agt_be"), "staging-2 上的迁移要先经过批准，别在那边跑测试。", 85);
+  notice("N3", worker("agt_te"), "测试库 10:00 到 10:20 在维护。", 78, true);
+  notice("N1", worker("agt_doc"), "迁移说明放在库里：migration-notes.md。", 52);
+
+  // 消息流水（正文只在收信会话的信箱里，这里是给界面用的索引）
+  message(store, space, 130, { kind: "external", from: external("schedule", "每天晨报"), to: [coordinator], preview: "该写今天的进度了：昨天做了什么、今天要做什么。", eventId: "evt_cron_1" });
+  message(store, space, 119, { kind: "agent", from: coordinator, to: [agent("agt_fe", "前端 Agent")], preview: "T1 · 拆出支付方式选择模块。把 PaymentPicker 拆成独立模块，对外只暴露 value 和 onChange。" });
+  message(store, space, 119, { kind: "agent", from: coordinator, to: [agent("agt_te", "测试 Agent")], preview: "T2 · 补支付方式模块的单测。覆盖选择、禁用和切换三种情况。" });
+  message(store, space, 105, { kind: "agent", from: agent("agt_fe", "前端 Agent"), to: [agent("agt_te", "测试 Agent")], preview: "模块接口定了：只有 value 和 onChange。可以照这个写用例了。" });
+  message(store, space, 103, { kind: "agent", from: agent("agt_fe", "前端 Agent"), to: [agent("agt_te", "测试 Agent"), agent("agt_doc", "文档整理")], preview: "按钮文案统一叫「选择支付方式」，别再用「付款方式」。" });
+  message(store, space, 95, { kind: "result", from: agent("agt_be", "后端 Agent"), to: [coordinator], preview: "读完了订单模块的 6 个文件，还没动手改。", outcome: "step-limit" });
+  message(store, space, 92, { kind: "agent", from: coordinator, to: [agent("agt_be", "后端 Agent")], preview: "从接口层的 payMethod 字段开始改，迁移先放一放。" });
+  message(store, space, 84, { kind: "result", from: agent("agt_te", "测试 Agent"), to: [coordinator], preview: "连接被拒绝（ECONNREFUSED 5432），用例没跑起来。", outcome: "failed" });
+  message(store, space, 78, { kind: "result", from: agent("agt_doc", "文档整理"), to: [coordinator], preview: "迁移说明写了一半。", outcome: "interrupted" });
+  message(store, space, 76, { kind: "agent", from: coordinator, to: [agent("agt_doc", "文档整理")], preview: "接着写迁移说明，从「接口变化」那一节开始。" });
+  message(store, space, 75, { kind: "result", from: agent("agt_fe", "前端 Agent"), to: [coordinator], preview: "改到 Checkout.tsx 的引用。", outcome: "stopped" });
+  message(store, space, 73, { kind: "agent", from: coordinator, to: [agent("agt_fe", "前端 Agent")], preview: "继续拆，先别动样式。" });
+  message(store, space, 68, { kind: "result", from: agent("agt_doc", "文档整理"), to: [coordinator], preview: "迁移说明写好了，放在库里 migration-notes.md。", outcome: "done" });
+  message(store, space, 64, { kind: "external", from: external("feishu", "张三"), to: [coordinator], preview: "结算页什么时候能上线？", eventId: "evt_fs_1" });
+  message(store, space, 63, { kind: "reply", from: coordinator, to: [external("feishu", "张三")], preview: "今天下午能出预览，测试还在补。", eventId: "evt_fs_1" });
+  message(store, space, 62, { kind: "external", from: external("github", "li-wei"), to: [coordinator], preview: "支付方式模块里的 hook 命名，建议都用 use 前缀。", eventId: "evt_gh_1" });
+  message(store, space, 61, { kind: "reply", from: coordinator, to: [external("github", "li-wei")], preview: "收到，已经让前端 Agent 改了。", eventId: "evt_gh_1" });
+  message(store, space, 60, { kind: "external", from: external("mail", "wang@shop.example"), to: [coordinator], preview: "用户反馈：Apple Pay 的按钮在小屏上被遮住了。", eventId: "evt_mail_1" });
+  message(store, space, 59, { kind: "external", from: external("webhook", "发布回调"), to: [coordinator], preview: "deploy.finished · staging-2 · 成功", eventId: "evt_hook_1" });
+  message(store, space, 57, { kind: "agent", from: agent("agt_be", "后端 Agent"), to: [coordinator], preview: "接口层改好了。要在 staging-2 建索引，等你批准迁移命令。" });
+
+  // 成员状态：每一种都有
+  store.setStatus(space, fe, "working");
+  store.setStatus(space, te, "error");
+  store.setStatus(space, doc, "has-result");
+  store.setStatus(space, be, "awaiting-decision");
+  store.setStatus(space, rv, "idle");
+  store.setStatus(space, ui, "stopped", { pendingInbox: 2 });
+
+  // 会话内容：每条一轮对话，后端那条停在一个待批准的命令上
+  const turn = (sessionId: string, title: string, userText: string, reply: string | null) => {
+    const session = db.sessions.get(sessionId);
+    if (!session) return undefined;
+    session.title = title;
+    const runId = db.nextId("space-run");
+    appendMockMessage(db, session, "user", userText, runId);
+    if (reply !== null) appendMockMessage(db, session, "assistant", reply, runId);
+    return { session, runId };
+  };
+  turn(coordinatorSession, "结算页改版 · 协调", "结算页要改版：把支付方式选择拆成独立模块，补上测试，再写一份迁移说明。", "先看一下名册。前端 Agent 做页面拆分，测试 Agent 补测试，后端 Agent 管接口。名册里没有管文档的，我新建一个文档整理，只在这个 Space 里用。");
+  turn(fe, "前端 Agent", "T1 · 拆出支付方式选择模块。", "模块拆出来了，正在改引用。");
+  turn(te, "测试 Agent", "T2 · 补支付方式模块的单测。", "测试库连不上（ECONNREFUSED 5432），用例跑不起来。");
+  turn(doc, "文档整理", "T3 · 写迁移说明。", "迁移说明写好了，放在库里 migration-notes.md。");
+  const pending = turn(be, "后端 Agent", "T4 · 订单接口加 payMethod 字段。", null);
+  if (pending) {
+    const command = "pnpm db:migrate --env staging-2";
+    db.pendingApprovals.set(be, [{
+      requestId: "mock-space-approval-1", toolName: "bash", summary: "给 orders 表加 pay_method 列的索引",
+      reason: "会改 staging-2 的库结构。", riskLevel: "high", command, createdAt: Date.now() - 10 * 60_000, expiresAt: Date.now() + 24 * 60 * 60_000,
+      recovery: {
+        agentRunId: pending.runId, toolCallId: "mock-space-tool-call-1",
+        preview: { kind: "bash", status: "pending", title: "迁移 staging-2", intent: "给 orders 表加索引", command, sandboxed: false },
+      },
+    }]);
+  }
+
+  // 库
+  space.library = [
+    { path: "artifacts/pay-method-api.md", origin: "artifact", size: 3_412, modifiedAt: ago(95) },
+    { path: "artifacts/migration-notes.md", origin: "artifact", size: 6_204, modifiedAt: ago(52) },
+    { path: "added/checkout-spec.md", origin: "added", size: 9_870, modifiedAt: ago(135) },
+    { path: "added/支付渠道清单.xlsx", origin: "added", size: 48_113, modifiedAt: ago(60 * 24 * 3) },
+  ];
+
+  // 订阅和来源账号
+  store.accounts = [
+    { id: "ac1", kind: "feishu", name: "ActSpace 机器人", config: { appId: "cli_a1b2c3d4" }, hasSecret: true, createdAt: ago(60 * 24 * 9), updatedAt: ago(60 * 24 * 9) },
+    { id: "ac2", kind: "github", name: "个人令牌", config: {}, hasSecret: true, createdAt: ago(60 * 24 * 30), updatedAt: ago(60 * 24 * 30) },
+    {
+      id: "ac3", kind: "mail", name: "support@shop.example",
+      config: { addr: "support@shop.example", imap: "imap.shop.example:993", smtp: "smtp.shop.example:465" }, hasSecret: true,
+      createdAt: ago(60 * 24 * 12), updatedAt: ago(60 * 24 * 12),
+    },
+  ];
+  const sub = (view: Omit<SubscriptionView, "spaceId" | "createdBy" | "createdAt">): SubscriptionView => ({ ...view, spaceId: space.record.id, createdBy: "user", createdAt: ago(60 * 24 * 6) });
+  space.subscriptions = [
+    sub({ id: "sb1", name: "产品群", source: "feishu", account: "ac1", filter: { onlyAddressed: true, groups: ["产品群"], people: [] }, replyAllowed: true, enabled: true, hasSecret: false, status: { state: "connected", lastEventAt: ago(64) } }),
+    sub({ id: "sb2", name: "每天晨报", source: "schedule", filter: { mode: "daily", time: "09:00", text: "该写今天的进度了：昨天做了什么、今天要做什么。" }, replyAllowed: false, enabled: true, hasSecret: false, status: { state: "connected", lastEventAt: ago(130) } }),
+    sub({ id: "sb3", name: "支付仓库 PR", source: "github", account: "ac2", filter: { repo: ["shop/payments", "shop/checkout-web"], events: "pr", onlyMe: false }, replyAllowed: true, enabled: true, hasSecret: false, status: { state: "error", reason: "令牌已过期，换一个新的就好", lastEventAt: ago(60 * 20) } }),
+    sub({ id: "sb4", name: "客服邮箱", source: "mail", account: "ac3", filter: { whitelist: ["wang@shop.example"] }, replyAllowed: false, enabled: true, hasSecret: false, status: { state: "connected", lastEventAt: ago(60) } }),
+    sub({ id: "sb5", name: "发布回调", source: "webhook", filter: { template: "{event} · {env} · {status}" }, replyAllowed: false, enabled: false, hasSecret: true, status: { state: "disabled", lastEventAt: ago(59) } }),
+  ];
+  space.proposals = [{
+    id: "prop_gh", spaceId: space.record.id, proposedAt: ago(58), status: "pending", source: "github", name: "支付仓库的新 PR",
+    reason: "PR 上有评论就要有人跟进，不用你来转述。", filter: { repo: ["shop/checkout-web"], events: "pr", onlyMe: false }, replyAllowed: true,
+  }];
+
+  // 「留下」：文档整理做完了，协调 Agent 问你要不要留进名册
+  space.record = { ...space.record, keepSuggested: ["agt_doc"] };
+  return space;
+}
+
+function seedSite(clock: MockClock, store: MockSpaceStore): MockSpace {
+  return createSpace(store, {
+    id: MOCK_SPACE_IDS.site, name: "官网活动页", avatar: 4, workDir: "/Users/mock/code/marketing-site", createdMinutesAgo: 20,
+    instructions: "", members: [],
+  });
+}
+
+function seedLegacy(clock: MockClock, store: MockSpaceStore): MockSpace {
+  const space = createSpace(store, {
+    id: MOCK_SPACE_IDS.legacy, name: "旧版结算页", avatar: 5, workDir: "/Users/mock/code/checkout-legacy", createdMinutesAgo: 60 * 24 * 5,
+    instructions: "只做迁移，不再加新功能。",
+    members: [{ agentId: "agt_fe", joinedMinutesAgo: 60 * 24 * 5 }, { agentId: "agt_olddoc", joinedMinutesAgo: 60 * 24 * 5 }],
+  });
+  const fe = sessionOf(space, "agt_fe"), olddoc = sessionOf(space, "agt_olddoc");
+  store.boardChange(space, { type: "task-added", task: { ...task("T1", "改旧页面的引用", "agt_fe", "assigned", 60 * 24 * 5, "指向新模块。") } }, COORDINATOR, ago(60 * 24 * 5));
+  store.boardChange(space, { type: "task-updated", taskId: "T1", patch: { status: "done", note: "引用已改" }, task: task("T1", "改旧页面的引用", "agt_fe", "done", 60 * 24 * 5 - 70, "指向新模块。", "引用已改") }, worker("agt_fe"), ago(60 * 24 * 5 - 70));
+  store.boardChange(space, { type: "task-added", task: task("T2", "迁移订单历史数据", "agt_olddoc", "in-progress", 60 * 24 * 5 - 90, "先跑 dry-run。", "dry-run 通过，等正式迁移") }, COORDINATOR, ago(60 * 24 * 5 - 90));
+  message(store, space, 60 * 24 * 5 - 70, { kind: "result", from: agent("agt_fe", "前端 Agent"), to: [coordinator], preview: "旧页面的引用都指向新模块了。", outcome: "done" });
+  message(store, space, 60 * 24 * 5 - 90, { kind: "agent", from: agent("agt_olddoc", "迁移脚本"), to: [coordinator], preview: "dry-run 通过，等你说开始正式迁移。" });
+  space.library = [{ path: "artifacts/migration-plan.md", origin: "artifact", size: 2_880, modifiedAt: ago(60 * 24 * 5) }];
+  // 归档：成员停住、等你决定归零
+  store.replaceRecord(space, { state: "archived", archivedAt: ago(60 * 24 * 4) });
+  for (const sessionId of [space.record.coordinator.sessionId, fe, olddoc]) space.states.set(sessionId, { status: "halted" });
+  return space;
+}
+
+/** 名册页的「我的 Agent」之外，再给两条一对一会话（带 `ownerAgentId`），让名册详情的「名下记录」有内容。 */
+function seedOneToOne(clock: MockClock): void {
+  const { db } = clock;
+  const mine = seedSession(db, { title: "周报草稿", minutesAgo: 90, turns: [["按以前的格式出本周周报。", "好，先说结论：本周结算页改版进入联调。"]] });
+  mine.ownerAgentId = "agt_my";
+  const frontend = seedSession(db, { title: "组件拆分讨论", minutesAgo: 240, turns: [["PaymentPicker 要不要拆？", "建议拆，对外只留 value 和 onChange。"]] });
+  frontend.ownerAgentId = "agt_fe";
+}
+
+export type SpaceDemoOptions = {
+  /** 关掉定时推送（截图、测试用）。 */
+  readonly pushes: boolean;
+};
+
+export function seedSpaceDemo(clock: MockClock, options: SpaceDemoOptions): MockSpaceStore {
+  const store = mockSpaceStoreOf(clock);
+  seedAgents(store);
+  const checkout = seedCheckout(clock, store);
+  seedSite(clock, store);
+  seedLegacy(clock, store);
+  seedOneToOne(clock);
+  if (options.pushes) scheduleSpacePushes(clock, store, checkout);
+  return store;
+}
+
+/**
+ * 可演示的实时推送：页面订阅了 Space 列表、这个 Space、名册之后，每隔几秒来一件事。
+ * 没订阅就不发（和主进程一致）；订阅是页面的事，这里只管「后端发生了变化」。
+ */
+export function scheduleSpacePushes(clock: MockClock, store: MockSpaceStore, space: MockSpace): void {
+  const fe = sessionOf(space, "agt_fe"), te = sessionOf(space, "agt_te"), ui = sessionOf(space, "agt_ui"), rv = sessionOf(space, "agt_rv");
+  const steps: readonly (readonly [number, () => void])[] = [
+    [4_000, () => store.addMessage(space, { kind: "agent", from: agent("agt_fe", "前端 Agent"), to: [agent("agt_rv", "审查 Agent")], preview: "模块拆好了，帮我看一眼 diff，重点看 onChange 的类型。" })],
+    [8_000, () => {
+      const t1 = space.board.tasks.find((item) => item.id === "T1");
+      if (!t1) return;
+      const done: BoardTask = { ...t1, status: "done", note: "模块已拆出，引用都改好了。", updatedAt: new Date().toISOString() };
+      store.boardChange(space, { type: "task-updated", taskId: "T1", patch: { status: "done", note: done.note ?? "" }, task: done }, worker("agt_fe"));
+      store.boardChange(space, { type: "notice-added", notice: { id: "N5", text: "支付方式模块的入口是 src/checkout/pay-method/index.tsx。", author: worker("agt_fe"), createdAt: new Date().toISOString() } }, worker("agt_fe"));
+    }],
+    [12_000, () => store.setStatus(space, ui, "working")],
+    [16_000, () => store.addMessage(space, { kind: "external", from: external("feishu", "李四"), to: [coordinator], preview: "预览链接能发我一下吗？", eventId: "evt_fs_2" })],
+    [20_000, () => {
+      store.setStatus(space, fe, "has-result");
+      store.addMessage(space, { kind: "result", from: agent("agt_fe", "前端 Agent"), to: [coordinator], preview: "T1 做完了：支付方式模块已拆出，引用都改好了。", outcome: "done" });
+    }],
+    [24_000, () => store.setStatus(space, rv, "working")],
+    [28_000, () => store.propose(space, {
+      source: "mail", name: "设计评审邮件", reason: "评审意见都发在这个邮箱里，转进来省得你转述。",
+      filter: { whitelist: ["design@shop.example"] }, replyAllowed: false,
+    })],
+    [32_000, () => {
+      const sb3 = space.subscriptions.find((item) => item.id === "sb3");
+      if (!sb3) return;
+      const status = { state: "connected" as const, lastEventAt: new Date().toISOString() };
+      space.subscriptions = space.subscriptions.map((item) => (item.id === "sb3" ? { ...item, status } : item));
+      store.pushSpace(space.record.id, { type: "subscription", change: { type: "status", subscriptionId: "sb3", status } });
+    }],
+    [36_000, () => store.setStatus(space, te, "idle")],
+  ];
+  for (const [delay, run] of steps) clock.schedule(run, delay);
+}

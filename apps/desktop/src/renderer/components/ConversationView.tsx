@@ -34,6 +34,12 @@ import { TurnEditContext } from "./conversation/turn-edit-context";
 import { useTurnEditing } from "./conversation/use-turn-editing";
 import { isQueueEmpty } from "../session/message-queue";
 import { useWorkspaceFileLinks } from "./conversation/use-workspace-file-links";
+import { useDraftAgentId } from "../session/draft-agent-store";
+import { useAgent } from "./space/model/use-roster";
+import { useSpaceNav } from "./space/nav/space-nav-context";
+import { AgentSessionBanner } from "./space/roster/AgentSessionBanner";
+import { GrownAgentCard } from "./space/roster/GrownAgentCard";
+import { NewSessionAgentPicker, newSessionPlaceholder } from "./space/roster/NewSessionAgentPicker";
 
 /** Harness 工程师的运行记录：能看，不能在里面继续对话。 */
 const HARNESS_ENGINEER_READ_ONLY = "这是 Harness 工程师的运行记录";
@@ -59,6 +65,7 @@ const SCROLL_BOTTOM_THRESHOLD_PX = 80;
 // 吸顶提问条点回某一轮时，提问卡片顶部留出的距离。
 const TURN_JUMP_OFFSET_PX = 8;
 const selectLineage = (cell: import("@actspace/client/sessions").ClientSessionCell | null): unknown => cell?.snapshot?.lineage ?? null;
+const selectOwnerAgentId = (cell: import("@actspace/client/sessions").ClientSessionCell | null): string | null => cell?.snapshot?.ownerAgentId ?? null;
 
 export function ConversationView({
   contextSnapshot,
@@ -99,6 +106,11 @@ export function ConversationView({
   const projectionView = useProjectionSelect<SessionProjectionView | null>(selectSessionView, sameSessionView, projectionMatches ? undefined : null);
   const lineage = useProjectionSelect(selectLineage, Object.is, projectionMatches ? undefined : null);
   const browse = useSessionBrowse();
+  const { openRoster } = useSpaceNav();
+  // 会话属于某个 Agent（一对一、自进化长出来的）：头部横幅、输入框占位、末尾的「长成了一个 Agent」卡。
+  const ownerAgentId = useProjectionSelect(selectOwnerAgentId, Object.is, projectionMatches ? undefined : null) ?? null;
+  const draftAgentId = useDraftAgentId();
+  const placeholderAgent = useAgent(sessionId ? ownerAgentId : draftAgentId).agent ?? null;
   const { target, selectedWorkspaceRoot } = useRunTargetContext();
   // 14 S9：App 读页失败用 browse.messageError；投影 cell 的打开 / refresh 失败（bridge 重试用完前也会先显示）用 cell 的 status/error。
   const projectionError = projectionView?.status === "error" ? `会话同步失败：${projectionView.error ?? "未知错误"}` : null;
@@ -373,6 +385,7 @@ export function ConversationView({
     permissionControl,
     onConnectHost,
     readOnlyReason: projectionView?.harnessEngineer ? HARNESS_ENGINEER_READ_ONLY : undefined,
+    placeholder: placeholderAgent ? newSessionPlaceholder(placeholderAgent) : undefined,
   };
 
   if (!messageScrollMounted) {
@@ -413,6 +426,9 @@ export function ConversationView({
               {sessionError && <p role="alert" className="px-5 py-3 text-act-sm leading-5 text-text-muted">{sessionError}{locatorError ? null : <> <button type="button" onClick={retrySession}>重试</button></>}</p>}
               {browse?.earlierLoading && <p role="status" className="flex items-center justify-center gap-1.5 py-2 text-act-xs leading-4 text-text-faint"><LoaderCircle className="animate-spin" size={12} aria-hidden="true" />正在加载更早消息…</p>}
               {browse?.earlierError && <p role="alert" className="px-5 text-act-xs leading-4 text-text-muted">{browse.earlierError} <button type="button" onClick={requestEarlier}>重试</button></p>}
+              {isInitialComposer ? null : sessionId ? (
+                <AgentSessionBanner sessionId={sessionId} agentId={ownerAgentId} onOpenRoster={openRoster} className="mb-4" />
+              ) : null}
               {isInitialComposer ? null : (
                 <TurnEditContext.Provider value={turnEditing.value}>
                 <div ref={messageStackRef} className={MESSAGE_STACK_CLASS}>
@@ -435,6 +451,7 @@ export function ConversationView({
                       leaving={turnEditing.leaving}
                     />
                   ))}
+                  {sessionId ? <GrownAgentCard sessionId={sessionId} onOpenRoster={openRoster} /> : null}
                   <div ref={bottomAnchorRef} aria-hidden="true" />
                 </div>
                 </TurnEditContext.Provider>
@@ -463,6 +480,7 @@ export function ConversationView({
       {resolvedSessionReady ? (
         <div className={isInitialComposer ? INITIAL_COMPOSER_SCROLL_CLASS : COMPOSER_ZONE_CLASS} style={activeView === "trajectory" ? { display: "none" } : undefined} aria-hidden={activeView === "trajectory"}>
           <div className={isInitialComposer ? INITIAL_COMPOSER_STAGE_CLASS : "contents"}>
+            {isInitialComposer && !sessionId ? <NewSessionAgentPicker className="mb-4" /> : null}
             <ConversationComposerSlot
               surface={isInitialComposer ? "initial" : "followup"}
               {...composerSlotProps}

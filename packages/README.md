@@ -32,7 +32,7 @@ kind: "package-map"
 | 目录 | 职责 | 包数 | 类别 |
 | --- | --- | --- | --- |
 | [`core/`](core/README.md) | Agent 身份与注册表、Agent 循环、任务调度、工具运行时，以及总装配 `runtime` | 6 | 全局、会话、库 |
-| [`session/`](session/README.md) | 会话日志、持久化、物理存储、视图、检查点和会话记录 Markdown | 8 | 全局、库 |
+| [`session/`](session/README.md) | 会话日志、持久化、物理存储、视图、检查点和会话记录 Markdown | 8 | 全局、会话、库 |
 | [`llm/`](llm/README.md) | 模型服务契约和提供商适配 | 2 | 全局、库 |
 | [`context/`](context/README.md) | 每一轮发给模型的上下文：引擎、提示词、各个来源、披露与压缩 | 14 | 全局、会话 |
 | [`fs/`](fs/README.md) | 读、搜索、写工作区文件的工具 | 3 | 会话 |
@@ -40,7 +40,7 @@ kind: "package-map"
 | [`web/`](web/README.md) | 网页搜索、读取与深度搜索工具 | 2 | 会话 |
 | [`image/`](image/README.md) | 生成图片、看图片的工具 | 2 | 会话 |
 | [`document/`](document/README.md) | 读 PDF、Word、PPT 文档的工具 | 1 | 会话 |
-| [`todo/`](todo/README.md) | 待办工具与待办视图 | 1 | 全局、会话 |
+| [`todo/`](todo/README.md) | 待办工具与待办视图 | 1 | 会话 |
 | [`background-tasks/`](background-tasks/README.md) | 后台 Bash 任务登记表与任务工具 | 2 | 会话、库 |
 | [`subagent/`](subagent/README.md) | 子智能体管理器、子智能体工具，以及用本机 Codex / Claude Code 跑子任务 | 4 | 会话、库 |
 | [`sandbox/`](sandbox/README.md) | 命令沙箱：策略与后端 | 3 | 会话 |
@@ -49,13 +49,15 @@ kind: "package-map"
 | [`composition/`](composition/README.md) | 插件 ABI、组合描述、解析与启动装配 | 4 | 库 |
 | [`host/`](host/README.md) | 三种宿主形态：桌面、远程、命令行 | 3 | 全局 |
 | [`client/`](client/README.md) | 固定界面用的 IPC 与投影契约 | 1 | 库 |
-| [`side-chat/`](side-chat/README.md) | 侧边对话 | 1 | 全局 |
+| [`side-chat/`](side-chat/README.md) | 侧边对话 | 1 | 会话 |
 | [`hand/`](hand/README.md) | 手：服务器把工具交给连上来的桌面端；桌面端把它们注册成代理工具 | 2 | 全局、会话 |
 | [`stats/`](stats/README.md) | 统计读取：用量、Harness 统计和上下文历史的读取模型，以及 Agent 查询工具 | 1 | 全局、会话 |
 | [`browser/`](browser/README.md) | 操控浏览器的工具（默认关） | 1 | 会话 |
 | [`english-learning/`](english-learning/README.md) | 英语学习（默认关） | 1 | 全局 |
 | [`skill/`](skill/README.md) | Skill 的发现、注册和官方 Skill | 2 | 库 |
-| [`util/`](util/README.md) | 跨包共享的契约和诊断 | 2 | 库 |
+| [`space/`](space/README.md) | 多智能体协作：Agent 名册、Space、共享看板，以及 Space 里用的工具 | 4 | 全局、会话 |
+| [`im/`](im/README.md) | 外部订阅：订阅服务和飞书、定时、GitHub、邮件、Webhook 来源 | 6 | 全局 |
+| [`util/`](util/README.md) | 跨包共享的契约、诊断和通用追加日志 | 3 | 库 |
 
 ## 3. 依赖方向
 

@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import {
-  addHarnessHistograms, emptyHarnessHistogram, HARNESS_DURATION_BASE_MS, HARNESS_FLAG_RULES, HARNESS_UNKNOWN_REVISION, harnessHistogramQuantile,
+  addHarnessHistograms, emptyHarnessHistogram, HARNESS_DURATION_BASE_MS, HARNESS_FLAG_RULES, HARNESS_STATS_BASE_AGENT, HARNESS_UNKNOWN_REVISION, harnessHistogramQuantile,
   type HarnessCompactionRecord, type HarnessFlag, type HarnessListenerRow, type HarnessPluginRow, type HarnessPluginSource, type HarnessRevisionInfo,
   type HarnessRevisionMetrics, type HarnessServiceRow, type HarnessSkillRow, type HarnessSourceRow, type HarnessStatsContext, type HarnessStatsData,
   type HarnessStatsDisclosure, type HarnessStatsFilter, type HarnessStatsOptions, type HarnessStatsOverview, type HarnessStatsPlugins, type HarnessStatsQueryInput,
@@ -43,10 +43,15 @@ class Scope {
     if (this.filter.mode) { conditions.push(`${alias}.mode=?`); args.push(this.filter.mode); }
     if (this.filter.model) { conditions.push(`${alias}.model=?`); args.push(this.filter.model); }
     if (this.filter.sessionKind !== "all") { conditions.push("COALESCE(m.kind,'main')=?"); args.push(this.filter.sessionKind); }
+    if (this.filter.agentId !== undefined) {
+      // 按会话当前归属筛；统计库里还没有目录行的会话按「没有归属」算。
+      if (this.filter.agentId === HARNESS_STATS_BASE_AGENT) conditions.push("c.owner_agent_id IS NULL AND c.space_id IS NULL");
+      else { conditions.push("c.owner_agent_id=?"); args.push(this.filter.agentId); }
+    }
     const revision = options.revision ?? (options.ignoreRevision ? undefined : this.filter.revision);
     if (revision) { conditions.push(`${REV(alias)}=?`); args.push(revision); }
     if (options.extra) conditions.push(options.extra);
-    return { sql: `FROM ${table} ${alias} LEFT JOIN harness_session_meta m ON m.session_id=${alias}.session_id LEFT JOIN child_rev cr ON cr.session_id=${alias}.session_id WHERE ${conditions.join(" AND ")}`, args };
+    return { sql: `FROM ${table} ${alias} LEFT JOIN harness_session_meta m ON m.session_id=${alias}.session_id LEFT JOIN child_rev cr ON cr.session_id=${alias}.session_id LEFT JOIN session_catalog c ON c.session_id=${alias}.session_id WHERE ${conditions.join(" AND ")}`, args };
   }
   all(select: string, table: string, rest = "", options: Options = {}): Row[] {
     const scope = this.from(table, "t", options);

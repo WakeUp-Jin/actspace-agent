@@ -72,6 +72,32 @@ export function toolTransportPatches(composition: ResolvedComposition) {
 /** Loader row id of a Host entry that a selection artifact replaced; the built-in row stays in `cordis.yml`, switched off. */
 export function customLoaderRowId(catalogId: string): string { return `custom-${catalogId}`; }
 
+/** Which bundle and artifact a Host patch operation came from, for an error the launcher can pin on that bundle (`<bundle>#<n>` is the id the repository gives its operations). */
+function operationSource(operation: Patch["operations"][number]): string {
+  const bundle = operation.id.includes("#") && !operation.id.startsWith("profile#") ? ` bundle "${operation.id.slice(0, operation.id.indexOf("#"))}"` : "";
+  const artifact = operation.kind === "replace" ? ` artifact ${operation.artifactId}` : "";
+  return bundle === "" && artifact === "" ? "" : ` (from${bundle}${artifact})`;
+}
+
+/** The fix for a Host patch aimed at a row Harnesses carry: install the change as a copy in the Harness (a Harness patch). */
+function harnessCopyError(operation: Patch["operations"][number], target: string, reason: string): Error {
+  return new Error(`Host patch operation ${operation.id}${operationSource(operation)} targets "${target}", which ${reason}. 改成在 harness 里装副本: change it with a Harness patch (a bundle's Harness side) so every Harness that should differ gets its own copy. A Host patch only applies to Host-only rows.`);
+}
+
+/**
+ * Refuses a Host patch that touches a row Harnesses carry (the catalog says it loads in a `harness`): the Host copy only
+ * serves Host code, so patching it would leave every Harness unchanged while the author thinks it worked. Checked when the
+ * launcher reads the selection (`loadHostSelection`) and again when the Host loader table is made.
+ */
+export function assertHostPatchTargets(patch: Patch): void {
+  for (const operation of patch.operations) {
+    if (operation.kind === "insert") continue;
+    const entry = pluginCatalogEntry(operation.target);
+    if (!entry?.loaders.includes("harness")) continue;
+    throw harnessCopyError(operation, operation.target, entry.loaders.includes("host") ? "has a copy in every Harness besides its Host row" : "loads inside each Harness, not on the Host");
+  }
+}
+
 /** Host entry ids of the plugin catalog (loader `host`): the rows of `cordis.yml`, and the ids a selection's `hostPatch` targets. */
 export function hostCatalogIds(): readonly string[] {
   return PLUGIN_CATALOG.filter(item => item.loaders.includes("host")).map(item => item.id);
@@ -82,6 +108,9 @@ export function hostCatalogIds(): readonly string[] {
  * Most Host rows are not entries of the Profile composition (the Composer only describes the Bundles it admits), so
  * the patch applies here, to the rows the loader actually mounts. Only `replace`, `disable`, `remove` and
  * `replace-config` apply: a new Host plugin is not inserted by a patch.
+ *
+ * A row that also loads inside a Harness (`loaders` has `harness`) is not patched here: the Host copy only serves Host
+ * code, and patching it would leave every Harness with the original. Such a change goes into the Harness as a copy.
  */
 export function hostLoaderTable(selection?: HostSelection): readonly CompositionEntry[] {
   const table: CompositionEntry[] = PLUGIN_CATALOG.filter(item => item.loaders.includes("host")).map(item => {
@@ -96,6 +125,7 @@ export function hostLoaderTable(selection?: HostSelection): readonly Composition
   const ids = hostCatalogIds();
   for (const operation of selection.patch.operations) {
     if (operation.kind === "insert") throw new Error(`Host patch operation ${operation.id} inserts "${operation.entry.entryId}"; Host rows can be replaced, switched off or reconfigured, not inserted. New plugins go into the Harness.`);
+    assertHostPatchTargets({ ...selection.patch, operations: [operation] });
     if (!ids.includes(operation.target)) throw new Error(`Host patch operation ${operation.id} targets "${operation.target}", which is not a Host entry. Host entries: ${ids.join(", ")}.`);
   }
   return applyPatch(table, selection.patch, artifactEntryResolver(selection.artifacts)).entries;

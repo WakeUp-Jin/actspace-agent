@@ -3,7 +3,8 @@ import { readdir, readFile } from "node:fs/promises";
 import { basename, join, posix, relative, sep } from "node:path";
 import type { BundlePackage, BundlePatchOp, CustomPluginManifest, EditFailure, HarnessProfile } from "./contracts.js";
 import { runGit } from "./git.js";
-import { harnessPaths } from "./repo.js";
+import { AGENT_CONTEXT_BUNDLE, agentProfileFile, agentView, isBaseAgent, assertAgentId } from "./agent-layout.js";
+import { harnessPaths, INITIAL_PROFILE } from "./repo.js";
 import { parseBundlePackage, parseManifest, parsePatch, parseProfile } from "./validate.js";
 
 export type PluginContent = {
@@ -42,14 +43,47 @@ export type RepoSource = {
   read(path: string): Promise<string>;
 };
 
-/** Reads `harness.yml` and every enabled bundle at `ref` of the Harness repository. */
-export function readRepoAt(dataRoot: string, ref: string): Promise<ReadRepoResult> {
-  return readRepo(gitSource(harnessPaths(dataRoot).repo, ref));
+/**
+ * Reads `harness.yml` and every enabled bundle at `ref` of the Harness repository. With `agentId` it reads that Agent's
+ * part: `agents/<id>/harness.yml` (an Agent without one starts from the built-in Harness) and its `context/` as the last package.
+ */
+export function readRepoAt(dataRoot: string, ref: string, agentId?: string): Promise<ReadRepoResult> {
+  return readRepo(gitSource(harnessPaths(dataRoot).repo, ref), agentId === undefined ? undefined : { agentId });
 }
 
 /** Same parsing as `readRepoAt`, files from a worktree on disk. */
-export function readWorktree(dir: string): Promise<ReadRepoResult> {
-  return readRepo(diskSource(dir));
+export function readWorktree(dir: string, agentId?: string): Promise<ReadRepoResult> {
+  return readRepo(diskSource(dir), agentId === undefined ? undefined : { agentId });
+}
+
+/** `package.json` and `patch.yml` of the package made from an Agent's `context/` folder. */
+const AGENT_CONTEXT_PACKAGE = `${JSON.stringify({ name: AGENT_CONTEXT_BUNDLE, version: "1.0.0", description: "这个 Agent 自己的上下文文本", type: "module" }, null, 2)}\n`;
+const AGENT_CONTEXT_PATCH = "[]\n";
+export const AGENT_CONTEXT_FILES = { "package.json": AGENT_CONTEXT_PACKAGE, "patch.yml": AGENT_CONTEXT_PATCH } as const;
+
+/**
+ * One Agent's view of a repository source: its `harness.yml` is `harness.yml` (an Agent without one reads as an empty profile),
+ * its `context/` folder is the package `agent-context`, everything else of other Agents is hidden.
+ */
+export function agentSource(source: RepoSource, agentId: string): RepoSource {
+  assertAgentId(agentId);
+  const profile = agentProfileFile(agentId);
+  return {
+    async list() {
+      const all = (await source.list()).filter(path => !path.startsWith(`bundles/${AGENT_CONTEXT_BUNDLE}/`));
+      const mapped = all.flatMap(path => agentView(agentId, path) ?? []);
+      const files = new Set(mapped);
+      files.add("harness.yml");
+      if (mapped.some(path => path.startsWith(`bundles/${AGENT_CONTEXT_BUNDLE}/context/`))) for (const name of Object.keys(AGENT_CONTEXT_FILES)) files.add(`bundles/${AGENT_CONTEXT_BUNDLE}/${name}`);
+      return [...files];
+    },
+    async read(path) {
+      if (path === "harness.yml") return source.read(profile).catch(() => INITIAL_PROFILE);
+      const context = new RegExp(`^bundles/${AGENT_CONTEXT_BUNDLE}/(.+)$`).exec(path)?.[1];
+      if (context !== undefined) return context in AGENT_CONTEXT_FILES ? AGENT_CONTEXT_FILES[context as keyof typeof AGENT_CONTEXT_FILES] : source.read(`agents/${agentId}/${context}`);
+      return source.read(path);
+    },
+  };
 }
 
 export function gitSource(repo: string, ref: string): RepoSource {
@@ -69,7 +103,8 @@ export function diskSource(dir: string): RepoSource {
     async list() {
       const top = (await readdir(dir, { withFileTypes: true })).filter((entry) => entry.isFile()).map((entry) => entry.name);
       const bundles = existsSync(join(dir, "bundles")) ? await walk(dir, join(dir, "bundles")) : [];
-      return [...top, ...bundles];
+      const agents = existsSync(join(dir, "agents")) ? await walk(dir, join(dir, "agents")) : [];
+      return [...top, ...bundles, ...agents];
     },
     read(path) {
       return readFile(join(dir, ...path.split("/")), "utf8");
@@ -100,7 +135,11 @@ export async function walk(root: string, dir: string): Promise<string[]> {
 }
 
 /** Parses a repository from any source and applies the cross-file rules of T2.6. */
-export async function readRepo(source: RepoSource): Promise<ReadRepoResult> {
+export function readRepo(source: RepoSource, options: { agentId?: string } = {}): Promise<ReadRepoResult> {
+  return isBaseAgent(options.agentId) ? readView(source, false) : readView(agentSource(source, options.agentId), true);
+}
+
+async function readView(source: RepoSource, agentMode: boolean): Promise<ReadRepoResult> {
   const all = (await source.list()).sort();
   const failures: EditFailure[] = [];
   if (!all.includes("harness.yml")) {
@@ -111,6 +150,11 @@ export async function readRepo(source: RepoSource): Promise<ReadRepoResult> {
 
   const folders = [...new Set(all.filter((path) => path.startsWith("bundles/")).map((path) => path.split("/")[1]!))].sort();
   const bundles = new Map<string, BundleContent>();
+  // The name belongs to an Agent's own context folder; a real package under it (or enabling it) would be shadowed by that.
+  const agentContext = agentMode && all.some((path) => path.startsWith(`bundles/${AGENT_CONTEXT_BUNDLE}/context/`)) && !profile.value.bundles.includes(AGENT_CONTEXT_BUNDLE);
+  if (profile.value.bundles.includes(AGENT_CONTEXT_BUNDLE) || (!agentMode && folders.includes(AGENT_CONTEXT_BUNDLE))) {
+    failures.push({ stage: "check", file: "harness.yml", message: `插件包名 "${AGENT_CONTEXT_BUNDLE}" 是保留的：它是每个 Agent 自己的 context/ 文件夹的名字。`, nextStep: `把 bundles/${AGENT_CONTEXT_BUNDLE}/ 改个名字，并从 harness.yml 的 bundles 里去掉它；只改文本的话写在 agents/<agentId>/context/ 下。` });
+  }
   for (const name of profile.value.bundles) {
     const root = `bundles/${name}/`;
     const files = all.filter((path) => path.startsWith(root)).map((path) => path.slice(root.length));
@@ -121,8 +165,15 @@ export async function readRepo(source: RepoSource): Promise<ReadRepoResult> {
     const bundle = await readBundle(source, name, files, failures);
     if (bundle) bundles.set(name, bundle);
   }
+  if (agentContext) {
+    const root = `bundles/${AGENT_CONTEXT_BUNDLE}/`;
+    const bundle = await readBundle(source, AGENT_CONTEXT_BUNDLE, all.filter((path) => path.startsWith(root)).map((path) => path.slice(root.length)), failures);
+    if (bundle) bundles.set(AGENT_CONTEXT_BUNDLE, bundle);
+  }
   if (failures.length > 0) return { ok: false, failures };
-  return { ok: true, value: { profile: profile.value, bundles, disabledBundles: folders.filter((name) => !profile.value.bundles.includes(name)) } };
+  // `agent-context` is the Agent's last package: it joins the enabled list here (the profile file is not rewritten).
+  const profileValue = agentContext ? { ...profile.value, bundles: [...profile.value.bundles, AGENT_CONTEXT_BUNDLE] } : profile.value;
+  return { ok: true, value: { profile: profileValue, bundles, disabledBundles: folders.filter((name) => !profileValue.bundles.includes(name)) } };
 }
 
 async function readBundle(source: RepoSource, name: string, files: string[], failures: EditFailure[]): Promise<BundleContent | undefined> {

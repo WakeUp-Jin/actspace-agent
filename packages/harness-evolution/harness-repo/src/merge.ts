@@ -3,12 +3,14 @@ import { editTrigger, type EditFailure, type EditRecord } from "./contracts.js";
 import { changeKinds } from "./context-review.js";
 import { readRepoAt } from "./read.js";
 import { reviewCommitFields } from "./review-fields.js";
-import type { EvolutionChangeKind } from "@actspace/shared";
+import type { ContextTextGetter, EvolutionChangeKind } from "@actspace/shared";
 import { removeEdit, readReview } from "./edits.js";
 import { isGitCommandError, runGit } from "./git.js";
 import { harnessPaths, MAIN_BRANCH } from "./repo.js";
+import { sharedPackageFailures } from "./shared-packages.js";
+import { isBaseAgent } from "./agent-layout.js";
 
-type Edit = Pick<EditRecord, "name" | "purpose" | "branch" | "worktree" | "sessionId" | "trigger">;
+type Edit = Pick<EditRecord, "name" | "purpose" | "branch" | "worktree" | "sessionId" | "trigger"> & Partial<Pick<EditRecord, "agentId" | "displayName">>;
 
 /** First word of the commit title (design V1-02 §2). */
 export type CommitKind = "新增" | "修改" | "删除" | "回滚";
@@ -29,6 +31,8 @@ export type CommitFields = {
   /** e.g. 检查通过；加载成功；下一步生效. */
   verification: readonly string[];
   session: string;
+  /** The Agent whose harness the commit changes; absent for the base. */
+  agent?: string;
   rationale?: string;
   evaluation?: string;
 };
@@ -59,7 +63,7 @@ export function formatCommitMessage(fields: CommitFields): string {
     const raw = fields[key];
     return typeof raw === "string" ? oneLine(raw) : raw.map(oneLine).join("；");
   };
-  const body = FIELD_LABELS.flatMap(([key, label]) => [`${label}: ${value(key)}`, ...(key === "changes" ? [["依据", fields.rationale], ["评估", fields.evaluation]].flatMap(([name, text]) => text ? [`${name}: ${oneLine(text)}`] : []) : [])]).join("\n");
+  const body = FIELD_LABELS.flatMap(([key, label]) => [`${label}: ${value(key)}`, ...(key === "session" && fields.agent ? [`Agent: ${oneLine(fields.agent)}`] : []), ...(key === "changes" ? [["依据", fields.rationale], ["评估", fields.evaluation]].flatMap(([name, text]) => text ? [`${name}: ${oneLine(text)}`] : []) : [])]).join("\n");
   return `${fields.kind}(${oneLine(fields.bundle)}): ${oneLine(fields.summary)}\n\n${body}\n`;
 }
 
@@ -73,7 +77,7 @@ export function parseCommitMessage(message: string): CommitFields | undefined {
   if (end <= start) return undefined;
   const fields = new Map<string, string>();
   for (const line of rest) {
-    const match = /^(目的|触发|变更|依据|评估|验证|会话): ?(.*)$/.exec(line);
+    const match = /^(目的|触发|变更|依据|评估|验证|会话|Agent): ?(.*)$/.exec(line);
     if (match) fields.set(match[1]!, match[2]!);
   }
   if (FIELD_LABELS.some(([, label]) => !fields.has(label))) return undefined;
@@ -87,9 +91,24 @@ export function parseCommitMessage(message: string): CommitFields | undefined {
     changes: list("变更"),
     verification: list("验证"),
     session: fields.get("会话")!,
+    ...(fields.has("Agent") ? { agent: fields.get("Agent")! } : {}),
     ...(fields.has("依据") ? { rationale: fields.get("依据")! } : {}),
     ...(fields.has("评估") ? { evaluation: fields.get("评估")! } : {}),
   };
+}
+
+/**
+ * The roster deletes an Agent by removing `agents/<id>/` from the `main` checkout (it does not go through an edit). Those deletions
+ * are the only uncommitted change the merge may find that did not come from a person: commit them first, so they do not read as
+ * foreign edits. Anything else under `agents/` (or a deletion mixed with other changes) is left for the dirty check.
+ */
+async function commitRemovedAgents(repo: string): Promise<void> {
+  const changes = (await runGit(repo, ["status", "--porcelain", "-z", "--untracked-files=all", "--", "agents"])).stdout.split("\0").filter(Boolean);
+  if (changes.length === 0 || !changes.every(line => line.slice(0, 2).includes("D") && !line.slice(0, 2).includes("?"))) return;
+  const all = (await runGit(repo, ["status", "--porcelain", "-z", "--untracked-files=all"])).stdout.split("\0").filter(Boolean);
+  if (all.length !== changes.length) return;
+  await runGit(repo, ["add", "-A", "--", "agents"]);
+  await runGit(repo, ["commit", "-q", "-m", "整理：已删除的 Agent 不再保留它的配置"]);
 }
 
 export type MergeInput = Pick<CommitFields, "kind" | "bundle" | "summary" | "changes" | "verification" | "rationale" | "evaluation"> & { trigger?: CommitTrigger };
@@ -107,11 +126,17 @@ export type MergeResult =
  * the branch and the record. The branch must already hold the final content (`commitWorktree`)
  * and be synced with `main` (`syncWithMain`); otherwise nothing is changed and `blocked` says why.
  */
-export async function mergeEdit(dataRoot: string, edit: Edit, input: MergeInput): Promise<MergeResult> {
+export async function mergeEdit(dataRoot: string, edit: Edit, input: MergeInput, options: { getText?: ContextTextGetter } = {}): Promise<MergeResult> {
   const { repo } = harnessPaths(dataRoot);
+  await commitRemovedAgents(repo);
   const dirty = (await runGit(repo, ["status", "--porcelain", "-z", "--untracked-files=all"])).stdout.split("\0").filter(Boolean);
   if (dirty.length > 0) {
     return blocked(`仓库的 main 检出目录有没提交的改动：${dirty.map((line) => line.slice(3)).join("、")}`, "这些改动不是经过修改流程写进去的。先看清内容：要保留就放进一次修改里，不要就删掉，再合并。", repo);
+  }
+  // The shared-package rule again, now that the lock is held and `main` cannot move: another Agent may have started using a package since the submit check.
+  if (!isBaseAgent(edit.agentId)) {
+    const shared = await sharedPackageFailures({ dataRoot, branch: edit.branch, agentId: edit.agentId, ...(options.getText ? { getText: options.getText } : {}) });
+    if (shared.length > 0) return { status: "blocked", failures: shared.map((failure) => ({ ...failure, stage: "sync" as const })) };
   }
   try {
     await runGit(repo, ["merge", "--squash", edit.branch]);
@@ -129,7 +154,7 @@ export async function mergeEdit(dataRoot: string, edit: Edit, input: MergeInput)
   const trigger = input.trigger ?? (editTrigger(edit).kind === "passive" ? "Harness 工程师" : "用户要求");
   const saved = await readReview(dataRoot, edit.name);
   const facts = reviewCommitFields(saved?.review, edit.purpose, editTrigger(edit).kind === "passive");
-  const message = formatCommitMessage({ ...input, ...facts, trigger, purpose: edit.purpose, session: edit.sessionId });
+  const message = formatCommitMessage({ ...input, ...facts, trigger, purpose: edit.purpose, session: edit.sessionId, ...(edit.agentId && !isBaseAgent(edit.agentId) ? { agent: edit.agentId } : {}) });
   await runGit(repo, ["commit", "-F", "-"], { input: message });
   const commit = (await runGit(repo, ["rev-parse", "HEAD"])).stdout.trim();
   await removeEditGit(repo, edit);
@@ -165,7 +190,7 @@ export async function discardEdit(dataRoot: string, edit: Edit, reason: string, 
       ...(meta?.userReason ? [`用户理由: ${oneLine(meta.userReason)}`] : []),
       ...(meta?.because ? [`原因类型: ${meta.because}`] : []),
     ];
-    await runGit(edit.worktree, ["commit", "--allow-empty", "--no-verify", "-F", "-"], { input: `放弃 ${edit.name}: ${oneLine(reason)}\n\n目的: ${oneLine(edit.purpose)}\n会话: ${edit.sessionId}\n${extra.map((line) => `${line}\n`).join("")}` });
+    await runGit(edit.worktree, ["commit", "--allow-empty", "--no-verify", "-F", "-"], { input: `放弃 ${edit.name}: ${oneLine(reason)}\n\n目的: ${oneLine(edit.purpose)}\n会话: ${edit.sessionId}\n${edit.agentId && !isBaseAgent(edit.agentId) ? `Agent: ${edit.agentId}\n` : ""}${extra.map((line) => `${line}\n`).join("")}` });
   }
   const commit = (await runGit(repo, ["rev-parse", edit.branch])).stdout.trim();
   const archiveRef = `refs/archive/${edit.name}-${new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z")}`;
@@ -177,7 +202,7 @@ export async function discardEdit(dataRoot: string, edit: Edit, reason: string, 
 
 export type HistoryCommit = { commit: string; date: string; title: string; fields?: CommitFields; kinds?: readonly EvolutionChangeKind[] };
 /** 归档提交的正文里记下的几项（`discardEdit`）；老的归档只有 `purpose` 和 `session`。 */
-export type ArchivedDetail = { purpose?: string; session?: string; rationale?: string; evaluation?: string; trigger?: CommitTrigger; result?: DiscardMeta["result"]; userReason?: string; because?: NonNullable<DiscardMeta["because"]> };
+export type ArchivedDetail = { purpose?: string; session?: string; agent?: string; rationale?: string; evaluation?: string; trigger?: CommitTrigger; result?: DiscardMeta["result"]; userReason?: string; because?: NonNullable<DiscardMeta["because"]> };
 export type ArchivedEdit = { ref: string; name: string; commit: string; date: string; title: string; detail: ArchivedDetail; kinds?: readonly EvolutionChangeKind[] };
 export type HarnessHistory = { commits: HistoryCommit[]; archived: ArchivedEdit[] };
 
@@ -200,10 +225,10 @@ export async function history(dataRoot: string, limit: number | "all" = 20): Pro
   return { commits, archived };
 }
 
-function parseArchiveBody(body: string): ArchivedDetail {
+export function parseArchiveBody(body: string): ArchivedDetail {
   const fields = new Map<string, string>();
   for (const line of body.split("\n")) {
-    const match = /^(目的|会话|依据|评估|触发|结果|用户理由|原因类型): ?(.*)$/.exec(line);
+    const match = /^(目的|会话|Agent|依据|评估|触发|结果|用户理由|原因类型): ?(.*)$/.exec(line);
     if (match) fields.set(match[1]!, match[2]!);
   }
   const trigger = fields.get("触发");
@@ -214,6 +239,7 @@ function parseArchiveBody(body: string): ArchivedDetail {
     ...(fields.has("评估") ? { evaluation: fields.get("评估")! } : {}),
     ...(fields.has("目的") ? { purpose: fields.get("目的")! } : {}),
     ...(fields.has("会话") ? { session: fields.get("会话")! } : {}),
+    ...(fields.has("Agent") ? { agent: fields.get("Agent")! } : {}),
     ...(trigger === "用户要求" || trigger === "Harness 工程师" ? { trigger } : {}),
     ...(result === "已拒绝" || result === "已放弃" ? { result } : {}),
     ...(fields.has("用户理由") ? { userReason: fields.get("用户理由")! } : {}),
@@ -221,7 +247,7 @@ function parseArchiveBody(body: string): ArchivedDetail {
   };
 }
 
-async function removeEditGit(repo: string, edit: Edit): Promise<void> {
+export async function removeEditGit(repo: string, edit: Edit): Promise<void> {
   if (existsSync(edit.worktree)) await runGit(repo, ["worktree", "remove", "--force", "--force", edit.worktree]);
   await runGit(repo, ["worktree", "prune"]);
   await runGit(repo, ["branch", "-D", edit.branch], { okCodes: [1] });

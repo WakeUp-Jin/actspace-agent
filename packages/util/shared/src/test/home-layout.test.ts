@@ -110,6 +110,8 @@ describe("layout tables", () => {
       harnessEvolutionBaselines: "harness/evolution/baselines",
       harnessEvolutionEval: "harness/evolution/eval",
       harnessEvolutionTasks: "harness/evolution/tasks",
+      agents: "agents",
+      spaces: "spaces",
       plugins: "plugins",
       pythonExtensions: "runtime/python-ext",
       cache: "cache",
