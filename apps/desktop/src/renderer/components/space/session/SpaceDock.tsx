@@ -95,7 +95,8 @@ export function SpaceDock({ spaceId, tabKey, sessionId, runtime, transcript, onS
 
   return (
     <div className="shrink-0 pb-3 pt-1">
-      <div className="mx-auto flex w-full max-w-(--conversation-content-width) flex-col gap-2 px-[var(--conversation-inline-padding)]">
+      {/* 和输入框同宽（Composer 的 COMPOSER_WRAP_CLASS），托盘和输入框同边；胶囊行自己缩进 12px，和状态行同一条线；和输入框之间留 10px，没有胶囊时整块不占位。 */}
+      <div className="mx-auto flex w-[min(calc(100%_-_var(--conversation-inline-padding)_*_2),var(--conversation-content-width))] flex-col gap-2 pb-2.5 empty:hidden max-[600px]:w-[calc(100%_-_36px)]">
         {showTray ? (
           <ApprovalTray
             items={elsewhere}

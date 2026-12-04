@@ -7,8 +7,9 @@ import { COORD_TAB } from "../model/space-selectors";
 import type { ApprovalDecision, ApprovalItem } from "./use-approval-queue";
 
 // 审批托盘：输入区上方的一张琥珀色卡片，一次处理一个。正在看的成员的审批已经在眼前，由调用方先去掉，不进托盘。
+// 宽度由外层 SpaceDock 给（和输入框同宽）。
 const TRAY_CLASS =
-  "mx-auto flex w-[min(calc(100%_-_var(--conversation-inline-padding)_*_2),var(--conversation-content-width))] items-center gap-2.5 rounded-act-lg border border-warning/25 bg-warning-soft py-2.5 pr-3 pl-3 max-[600px]:w-[calc(100%_-_36px)]";
+  "flex w-full items-center gap-2.5 rounded-act-lg border border-warning/25 bg-warning-soft py-2.5 pr-3 pl-3";
 const DOT_CLASS = "absolute -right-px -bottom-px size-2 rounded-act-pill border border-surface bg-warning motion-safe:animate-pulse";
 
 export type ApprovalTrayProps = {

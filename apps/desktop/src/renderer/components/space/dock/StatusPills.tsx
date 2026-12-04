@@ -8,8 +8,8 @@ import { PlainButton } from "../../ui/PlainButton";
 
 // 状态胶囊行（界面规范第 9 节）：第一颗「N 等你决定」开关审批托盘，后面是出错、工作中、有结果、空闲，数量 0 的不显示。
 // Space 已归档时整行不显示，由调用方判断。
-const WRAP_CLASS =
-  "mx-auto flex w-[min(calc(100%_-_var(--conversation-inline-padding)_*_2),var(--conversation-content-width))] flex-wrap items-center gap-1.5 max-[600px]:w-[calc(100%_-_36px)]";
+// 宽度由外层（SpaceDock，和输入框同宽）给；左右缩进 12px，和输入框下面状态行的 px-3 对齐。
+const WRAP_CLASS = "flex flex-wrap items-center gap-1.5 px-3";
 const PILL_CLASS =
   "inline-flex h-[26px] items-center gap-1.5 rounded-act-pill px-2.5 text-act-xs transition-[background-color,color] duration-(--motion-fast) focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus-ring";
 const PILL_IDLE_CLASS = "bg-surface-subtle text-text-muted hover:bg-hover-overlay hover:text-text-main";
