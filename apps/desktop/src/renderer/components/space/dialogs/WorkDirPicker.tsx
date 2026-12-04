@@ -71,7 +71,7 @@ export function WorkDirPicker({ value, onChange, disabled = false, id }: {
     onChange(next);
   }
 
-  async function useExisting() {
+  async function selectExistingFolder() {
     try {
       const result = await dialogsApi.selectWorkspaceDirectory({ registerWorkspace: true });
       if (result.canceled || !result.workspaceRoot) return;
@@ -152,7 +152,7 @@ export function WorkDirPicker({ value, onChange, disabled = false, id }: {
             );
           })}
           <MenuSeparator />
-          <MenuItem onSelect={() => void useExisting()}>
+          <MenuItem onSelect={() => void selectExistingFolder()}>
             <FolderOpen className={ITEM_ICON_CLASS} size={14} aria-hidden="true" />
             <span>使用已有文件夹…</span>
           </MenuItem>
