@@ -253,7 +253,7 @@ async function historicalKinds(dataRoot: string, commit: string, archived: boole
   const base = (await runGit(repo, archived ? ["merge-base", MAIN_BRANCH, commit] : ["rev-parse", "--verify", `${commit}^`], { okCodes: [1, 128] })).stdout.trim();
   if (!base) return [];
   const paths = (await runGit(repo, ["diff", "--no-renames", "--name-only", "-z", base, commit])).stdout.split("\0").filter(Boolean);
-  if (!paths.some(path => /^bundles\/[^/]+\/(context|plugins)\//.test(path))) return [];
+  if (!paths.some(path => /^(?:bundles\/[^/]+\/(?:context|plugins)|agents\/[^/]+\/context)\//.test(path))) return [];
   const [before, after] = await Promise.all([readRepoAt(dataRoot, base), readRepoAt(dataRoot, commit)]);
   return before.ok && after.ok ? changeKinds(before.value, after.value, paths) : [];
 }

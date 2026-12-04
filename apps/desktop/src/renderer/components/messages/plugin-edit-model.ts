@@ -8,11 +8,11 @@ import { contextHeadline } from "../context-changes/context-change-model";
 export const PLUGIN_EDIT_FIXED_WARNING = "这些代码会在应用进程里运行，没有隔离。";
 
 /**
- * 这次修改有没有插件代码：`harness.yml`、包里的上下文文件（`bundles/<包>/context/**`）和包的描述文件
+ * 这次修改有没有插件代码：根或 `agents/<id>/` 下的 `harness.yml`、Agent 自己的 `context/**`、包里的上下文文件（`bundles/<包>/context/**`）和包的描述文件
  * （`package.json`、`patch.yml`）都不算，其余的文件才会在应用进程里运行。纯文本包因此没有「没有隔离」那一行。
  */
 export function hasPluginCode(files: readonly Pick<PluginEditReviewFile, "path">[]): boolean {
-  return files.some(({ path }) => path !== "harness.yml" && !/^bundles\/[^/]+\/(?:context\/|package\.json$|patch\.yml$)/.test(path));
+  return files.some(({ path }) => !/^(?:harness\.yml$|agents\/[^/]+\/(?:harness\.yml$|context\/))/.test(path) && !/^bundles\/[^/]+\/(?:context\/|package\.json$|patch\.yml$)/.test(path));
 }
 
 export const FILE_STATUS_TEXT: Record<PluginEditReviewFile["status"], string> = { added: "新增", modified: "修改", deleted: "删除" };

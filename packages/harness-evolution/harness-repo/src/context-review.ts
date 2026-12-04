@@ -13,6 +13,7 @@ export function contextBundleNamesInRepo(repo: RepoContent): Set<string> {
 export function changeKinds(before: RepoContent, after: RepoContent, paths: readonly string[]): EvolutionChangeKind[] {
   const kinds = new Set<EvolutionChangeKind>();
   for (const path of paths) {
+    if (/^agents\/[^/]+\/context\//.test(path)) { kinds.add("context"); continue; }
     const match = /^bundles\/([^/]+)\/(context|plugins)(?:\/([^/]+))?\//.exec(path);
     if (!match) continue;
     if (match[2] === "context") { kinds.add("context"); continue; }
