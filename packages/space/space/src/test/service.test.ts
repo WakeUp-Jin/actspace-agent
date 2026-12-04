@@ -326,6 +326,8 @@ describe("Worker lifecycle", () => {
     const entries = (await f.service.messages(s.id)).entries;
     expect(entries).toHaveLength(1);
     expect(entries[0]).toMatchObject({ kind: "result", outcome: expected });
+    // 动态预览取成员最后的回复，不带「成员 X 做完了一轮」的模板头。
+    expect(entries[0].preview).toMatch(/^x+$/);
     const notice = String(new MainAgentInbox(f.handles.get(s.coordinator.sessionId)!.session).pending()[0].content);
     expect(notice).toContain("回复已截断");
     expect(notice).toContain("/transcripts/");

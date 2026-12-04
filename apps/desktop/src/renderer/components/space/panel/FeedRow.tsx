@@ -1,11 +1,11 @@
 import { memo } from "react";
-import { ArrowRight, Check, Hourglass, LoaderCircle, X } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Check, Hourglass, LoaderCircle, X } from "lucide-react";
 import type { SpaceDetail } from "@actspace/shared";
 import { PlainButton } from "../../ui/PlainButton";
 import { agoText } from "../roster/roster-format";
 import { resolveParty, type ResolvedParty, type SpaceEvent } from "../model/space-selectors";
-import { PartyAvatar } from "./PartyAvatar";
-import { feedLine, REPLY_STATE_LABEL, routeText, type FeedTag, type FeedTone, type ReplyState } from "./feed-model";
+import { AllTile, PartyAvatar } from "./PartyAvatar";
+import { feedClick, feedLine, REPLY_STATE_LABEL, partyName, routeText, shortName, type FeedTag, type FeedTone, type ReplyState } from "./feed-model";
 import type { ReplyStage } from "../model/space-store";
 
 const TAG_CLASS: Record<FeedTone, string> = { ok: "text-operational", warn: "text-warning", danger: "text-danger", muted: "text-text-muted" };
@@ -54,37 +54,61 @@ export const FeedRow = /* @__PURE__ */ memo(function FeedRow({ event, detail, st
   const from = resolveParty(detail, line.from);
   const to = line.to.map((party) => resolveParty(detail, party));
   const shown = to.slice(0, MAX_TO);
+  const full = line.toAll ? `${partyName(from)} → 全部` : routeText(from, to);
+  const goesBoard = feedClick(event, detail).kind === "board";
   return (
     <PlainButton
-      className={`grid w-full grid-cols-[84px_minmax(0,1fr)] items-start gap-2 rounded-act-md px-1.5 py-2 transition-colors duration-(--motion-fast) hover:bg-hover-overlay [cursor:pointer] ${fresh ? "space-row-fresh" : ""}`}
+      className={`group relative grid w-full grid-cols-[96px_minmax(0,1fr)_auto] items-start gap-2.5 rounded-act-md px-1.5 py-2 transition-colors duration-(--motion-fast) hover:bg-hover-overlay [cursor:pointer] ${fresh ? "space-row-fresh" : ""}`}
       data-feed-row={event.key}
-      title="点开看这一条"
+      title={line.solo ? undefined : full}
       onClick={() => onOpen(event)}
     >
-      <span className="flex h-[22px] min-w-0 items-center gap-1">
-        <PartyAvatar party={from} spaceAvatar={detail.space.avatar} size={18} awaiting={awaitingOf(detail, from)} />
-        <ArrowRight size={12} className="shrink-0 text-text-faint" aria-hidden="true" />
-        <span className="inline-flex min-w-0 items-center">
-          {shown.map((party, index) => (
-            <PartyAvatar
-              key={index}
-              party={party} spaceAvatar={detail.space.avatar} size={18} awaiting={awaitingOf(detail, party)}
-              className={index > 0 ? "-ml-1.5 ring-[1.5px] ring-surface" : ""}
-            />
-          ))}
-          {to.length > MAX_TO ? <span className="ml-0.5 text-act-xxs tabular-nums text-text-faint">+{to.length - MAX_TO}</span> : null}
+      {line.solo ? (
+        <span className="flex min-w-0 items-center pt-px">
+          <PartyAvatar party={to[0]!} spaceAvatar={detail.space.avatar} size={18} />
         </span>
+      ) : (
+        <span className="flex min-w-0 flex-col gap-0.5">
+          <span className="min-w-0 truncate text-act-xxs leading-4 text-text-muted">
+            {shortName(from)}
+            <span className="mx-0.5 text-text-faint">→</span>
+            {line.toAll ? "全部" : to.map(shortName).join("、")}
+          </span>
+          <span className="flex h-[18px] min-w-0 items-center gap-1">
+            <PartyAvatar party={from} spaceAvatar={detail.space.avatar} size={18} awaiting={awaitingOf(detail, from)} />
+            <ArrowRight size={12} className="shrink-0 text-text-faint" aria-hidden="true" />
+            {line.toAll ? (
+              <AllTile size={18} />
+            ) : (
+              <span className="inline-flex min-w-0 items-center">
+                {shown.map((party, index) => (
+                  <PartyAvatar
+                    key={index}
+                    party={party} spaceAvatar={detail.space.avatar} size={18} awaiting={awaitingOf(detail, party)}
+                    className={index > 0 ? "-ml-1.5 ring-[1.5px] ring-surface" : ""}
+                  />
+                ))}
+                {to.length > MAX_TO ? <span className="ml-0.5 text-act-xxs tabular-nums text-text-faint">+{to.length - MAX_TO}</span> : null}
+              </span>
+            )}
+          </span>
+        </span>
+      )}
+      <span className={`line-clamp-2 text-act-sm leading-normal [overflow-wrap:anywhere] ${line.solo ? "text-text-faint" : "text-text-main"}`}>
+        {line.tag ? <TagLabel tag={line.tag} /> : null}
+        {line.taskId ? (
+          <span className="mr-1.5 inline-block rounded-act-sm border border-line bg-surface-subtle px-1 align-[1px] font-mono text-act-xxs leading-4 text-text-muted">{line.taskId}</span>
+        ) : null}
+        {line.text}
+        {line.reply ? <ReplyBadge state={line.reply.state} error={line.reply.error} /> : null}
       </span>
-      <span className="flex min-w-0 flex-col gap-px">
-        <span className="flex min-w-0 items-baseline gap-2 text-act-xxs text-text-faint">
-          <span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-text-muted">{routeText(from, to)}</span>
-          <span className="ml-auto shrink-0 tabular-nums">{agoText(event.at)}</span>
-        </span>
-        <span className="line-clamp-2 text-act-sm leading-normal text-text-main [overflow-wrap:anywhere]">
-          {line.tag ? <TagLabel tag={line.tag} /> : null}
-          {line.text}
-          {line.reply ? <ReplyBadge state={line.reply.state} error={line.reply.error} /> : null}
-        </span>
+      <span className="pt-px text-act-xxs leading-4 tabular-nums text-text-faint">{agoText(event.at)}</span>
+      <span
+        className="pointer-events-none absolute right-1 top-1 inline-flex items-center gap-0.5 rounded-act-pill border border-line bg-surface px-1.5 py-px text-act-xxs text-text-muted opacity-0 transition-opacity duration-(--motion-fast) group-hover:opacity-100 group-focus-visible:opacity-100"
+        aria-hidden="true"
+      >
+        <ArrowUpRight size={11} aria-hidden="true" />
+        {goesBoard ? "看板" : "对话"}
       </span>
     </PlainButton>
   );

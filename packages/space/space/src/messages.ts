@@ -206,7 +206,10 @@ export class SpaceMessages {
       kind: request.kind,
       from,
       to: recipients.map((r) => r.party),
-      preview: [...text].slice(0, SPACE_MESSAGE_PREVIEW_CHARS).join(""),
+      // 结果通知的动态预览取成员最后的回复，不是整段「成员 X 做完了一轮……」模板；没有回复时退回整段文字。
+      preview: [...(request.kind === "result" && request.notice.lastReply.trim() ? request.notice.lastReply : text)]
+        .slice(0, SPACE_MESSAGE_PREVIEW_CHARS)
+        .join(""),
       ...(request.kind === "result" ? { outcome: request.notice.outcome } : {}),
       ...(request.kind === "external"
         ? { eventId: request.event.id }

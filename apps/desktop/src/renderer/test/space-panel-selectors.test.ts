@@ -3,7 +3,7 @@ import {
   COORD_TAB, buildEvents, feedEvents, groupMembers, memberLine, resolveParty, type SpaceEvent,
 } from "../components/space/model/space-selectors";
 import {
-  feedClick, feedLine, filterNames, routeText, stabilizeEvents, toggleFilterKey,
+  feedClick, feedLine, filterNames, routeText, shortName, stabilizeEvents, toggleFilterKey,
 } from "../components/space/panel/feed-model";
 import { fileNameOf, groupLibrary, libraryDate, producerOf } from "../components/space/panel/library-model";
 import {
@@ -76,8 +76,10 @@ describe("buildEvents / feedEvents", () => {
     const line = (type: SpaceEvent["type"]) => feedLine(events.find((e) => e.type === type)!, new Map());
     expect(feedLine(events.find((e) => e.type === "result")!, new Map())?.tag).toEqual({ label: "做完一轮", tone: "ok" });
     expect(line("remind")?.tag).toEqual({ label: "等你决定", tone: "warn" });
-    expect(line("external")?.tag).toEqual({ label: "外部", tone: "warn" });
-    expect(line("dispatch")?.text).toBe("T1：任务 T1");
+    expect(line("remind")?.to).toEqual([{ kind: "user" }]);
+    expect(line("external")?.tag).toBeNull();
+    expect(line("dispatch")).toMatchObject({ text: "任务 T1", taskId: "T1" });
+    expect(line("join")?.solo).toBe(true);
     expect(line("join")?.text).toMatch(/^把 .+ 拉进来了$/);
     expect(feedLine({ key: "join:x", at: iso(1), involves: [COORD_TAB, "x"], type: "join", member: makeMember("x", { name: "小局", local: true }) }, new Map())?.text).toBe("新建了 小局，只在这个 Space");
     expect(feedLine(events.find((e) => e.type === "reply")!, new Map())?.reply).toEqual({ state: "sent" });
@@ -86,6 +88,7 @@ describe("buildEvents / feedEvents", () => {
     const notice = feedLine(events.find((e) => e.type === "board" && !e.task)!, new Map())!;
     expect(notice.text).toBe("发了通知：通知 N1");
     expect(notice.to).toHaveLength(3);
+    expect(notice).toMatchObject({ toAll: true, tag: { label: "通知", tone: "muted" } });
   });
 
   it("点一行去哪：看板类去看板，其他去协调 Agent 或第一个还在的成员", () => {
@@ -106,6 +109,8 @@ describe("feed 小函数", () => {
     const names = ["fe", "be", "qa"].map((id) => resolveParty(detail, agent(id)));
     expect(routeText(a, names.slice(0, 1))).toBe("协调 Agent → 前端");
     expect(routeText(a, names)).toBe("协调 Agent → 前端等 3 人");
+    expect(shortName(a)).toBe("协调");
+    expect(shortName(names[0]!)).toBe("前端");
     expect(filterNames([COORD_TAB, "fe", "ghost"], detail)).toBe("协调 Agent、前端、已删除的 Agent");
     expect(toggleFilterKey(["a"], "b")).toEqual(["a", "b"]);
     expect(toggleFilterKey(["a", "b"], "a")).toEqual(["b"]);
