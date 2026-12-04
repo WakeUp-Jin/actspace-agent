@@ -4,6 +4,8 @@
 
 代码：`apps/desktop/src/renderer/components/right-panel/{SubagentsPanel,BackgroundTasksPanel}.tsx`、`right-panel/side-chat/`；状态文字与头像在 `components/messages/AgentIdentity.tsx`。
 
+Space 里的成员对话和协调 Agent 对话复用侧边对话的运行时（`useSideChatRuntime()`），子 Agent 面板作为 Space 右栏的会话面板之一，跟着当前标签的会话走；Space 的成员不是子 Agent，两者不混。
+
 ## 1. 入口与 Tab
 
 | 面板 | Tab | 入口 |

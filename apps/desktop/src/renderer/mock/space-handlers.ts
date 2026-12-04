@@ -330,7 +330,8 @@ export function createSpaceMock(clock: MockClock): Pick<MockHandlers, "agents" |
         if (users.length > 0) throw new SpaceServiceError("CONFLICT", `还有 ${users.length} 条订阅在用这个账号，先删掉它们。`);
         store.accounts = store.accounts.filter((account) => account.id !== accountId);
       }),
-      listProposals: async (spaceId) => mockCall(() => store.require(spaceId).proposals.filter((proposal) => proposal.status === "pending")),
+      // 和真实服务一致：返回全部提议（含已同意、已拒绝的），界面用 status 决定卡片是待处理还是变灰。
+      listProposals: async (spaceId) => mockCall(() => [...store.require(spaceId).proposals]),
       decideProposal: async ({ spaceId, proposalId, decision }) => mockCall(() => {
         const space = store.activeSpace(spaceId);
         const proposal = space.proposals.find((item) => item.id === proposalId && item.status === "pending");

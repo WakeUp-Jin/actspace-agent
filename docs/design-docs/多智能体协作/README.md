@@ -1,6 +1,6 @@
 # 多智能体协作
 
-这个专题收拢 ActSpace「多个 Agent 一起解决一个问题」的设计：Space、Agent 名册、消息、共享看板、订阅，以及早先的 Space 工作台前端演示。概念层的来源是根层的 [ActSpace 产品概念思路（初稿）](../ActSpace产品概念思路初稿.md)。
+这个专题收拢 ActSpace「多个 Agent 一起解决一个问题」的设计：Space、Agent 名册、消息、共享看板、订阅，以及 Space 工作台的前端设计。概念层的来源是根层的 [ActSpace 产品概念思路（初稿）](../ActSpace产品概念思路初稿.md)。
 
 ## 文档
 
@@ -8,17 +8,17 @@
 | --- | --- | --- |
 | [Space 概念决策](agent-space-概念决策.md) | 概念层已定和未定的事：两种形态（Session、Space）、术语（底座、Agent、协调 Agent、Worker Agent、工作记录）、六层逐条决策（Agent、Space、消息、共享看板、订阅、跨机器）和未定项 | 六层都聊过一遍。用词和下面几份不一致时以它为准 |
 | [Space V1-01 总览](agent-space-V1-01-总览.md) | 第一版设计规范的入口：做和不做、整体结构、新增的包和存储、先后依赖、要用户确认的事（Q1–Q10） | 后端已实现（[后端执行计划](../../exec-plans/active/20261204-space-v1-backend/README.md)），界面未做；Q1–Q10 已定（12-04） |
-| [Space V1-02 Agent 与名册](agent-space-V1-02-Agent与名册.md) | Agent 存成什么、每个 Agent 自己的配置放哪、会话怎么归到 Agent 名下、自进化只改自己、局部和全局、Harness 工程师按 Agent | 后端已实现，界面未做 |
-| [Space V1-03 Space 与协调 Agent](agent-space-V1-03-Space与协调Agent.md) | Space 的记录、Space 里的会话、协调 Agent 的组成、成员怎么进来、「留下」、归档和删除 | 后端已实现，界面未做 |
-| [Space V1-04 消息](agent-space-V1-04-消息.md) | 用现有信箱送消息、保证每条都叫醒、做完一轮的自动通知、消息流水 | 后端已实现，界面未做 |
-| [Space V1-05 共享看板](agent-space-V1-05-共享看板.md) | 任务和通知、谁能写、派活、通知怎么带给干活的 Agent、怎么存 | 后端已实现，界面未做 |
-| [Space V1-06 订阅](agent-space-V1-06-订阅.md) | 订阅模块、来源接口、五种来源的接法（飞书、定时、GitHub 的 PR、邮件、通用 webhook）、回复、密钥 | 后端已实现，界面未做 |
-| [Space V1 接口与界面清单](front-space-V1-接口与界面清单.md) | 给界面的接口和实时事件、成员状态、界面清单、旧设计 D1–D31 哪些还成立、要出 demo 才能定的事。不含视觉 | 服务方法已按它备好；界面规则见界面规范，界面接口和界面实现中 |
-| [Space V1 界面规范](front-space-V1-界面规范.md) | 每个界面在哪、显示什么、能做什么、各种状态、文案、动画；成员状态；对 demo 的纠正；后端给界面的字段。视觉细节以终版 demo 为准 | 设计已确认（2026-12-04），实现见执行计划 |
+| [Space V1-02 Agent 与名册](agent-space-V1-02-Agent与名册.md) | Agent 存成什么、每个 Agent 自己的配置放哪、会话怎么归到 Agent 名下、自进化只改自己、局部和全局、Harness 工程师按 Agent | 后端和界面已实现 |
+| [Space V1-03 Space 与协调 Agent](agent-space-V1-03-Space与协调Agent.md) | Space 的记录、Space 里的会话、协调 Agent 的组成、成员怎么进来、「留下」、归档和删除 | 后端和界面已实现 |
+| [Space V1-04 消息](agent-space-V1-04-消息.md) | 用现有信箱送消息、保证每条都叫醒、做完一轮的自动通知、消息流水 | 后端和界面已实现 |
+| [Space V1-05 共享看板](agent-space-V1-05-共享看板.md) | 任务和通知、谁能写、派活、通知怎么带给干活的 Agent、怎么存 | 后端和界面已实现 |
+| [Space V1-06 订阅](agent-space-V1-06-订阅.md) | 订阅模块、来源接口、五种来源的接法（飞书、定时、GitHub 的 PR、邮件、通用 webhook）、回复、密钥 | 后端和界面已实现 |
+| [Space V1 接口与界面清单](front-space-V1-接口与界面清单.md) | 给界面的接口和实时事件、成员状态、界面清单、旧设计 D1–D31 哪些还成立、要出 demo 才能定的事。不含视觉 | 已实现（Electron 实机验收见 history）；界面规则见界面规范 |
+| [Space V1 界面规范](front-space-V1-界面规范.md) | 每个界面在哪、显示什么、能做什么、各种状态、文案、动画；成员状态；对 demo 的纠正；后端给界面的字段。视觉细节以终版 demo 为准 | 设计已确认（2026-12-04），已实现 |
 | [space-v1-demo-final.html](space-v1-demo-final.html) | Space V1 终版可交互 demo，数据全部 mock；直接用浏览器打开 | 视觉以它为准，规则以界面规范为准 |
 | [后续需要留意的事情](agent-space-后续需要留意的事情.md) | 第一版为了先跑起来而接受的后果，和讨论时发现、现在不处理但要盯着的问题（L1–L24） | 随概念讨论一起记 |
-| [Space 工作台设计](front-space-工作台设计.md) | 术语、决策（D1–D31）、布局、交互、状态与动效 | 前端演示已实现，数据全部 mock，后端未接 |
-| [space-demo.html](space-demo.html) | 可交互 demo，数据全部 mock；直接用浏览器打开 | 设计以它为准 |
+| [Space 工作台设计](front-space-工作台设计.md) | 术语、决策（D1–D31）、布局、交互、状态与动效 | 术语、早期决策（D1–D31）的去留和布局骨架；已按 V1 更新，规则以界面规范为准 |
+| [space-demo.html](space-demo.html) | 早期的可交互 demo（Actor 模型），数据全部 mock；直接用浏览器打开 | 已被终版 demo 取代，只作历史参考 |
 | [assets/demo/](assets/demo/) | 头像素材：6 色 Space 头像、5 色小球，256px；桌面端 `apps/desktop/src/renderer/assets/space/` 由它缩放而来 | — |
 
 ## 和其他专题的关系

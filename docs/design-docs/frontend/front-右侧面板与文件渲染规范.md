@@ -9,7 +9,7 @@
 | 文档（工作区 Markdown 的树、预览、编辑、新鲜度） | [文档面板规范](front-文档面板规范.md)、[Markdown 编辑与渲染规范](front-Markdown编辑与渲染规范.md) |
 | 改动（Review） | `docs/design-docs/core-review-change-sources.md` |
 
-右侧开关、宽度边界和中间聊天区保护规则见[工作台布局与面板交互规范](front-工作台布局与面板交互规范.md)。全局的文案、状态表达、token 与组件规则见前端必读规范，这里不重复。
+右侧开关、宽度边界和中间聊天区保护规则见[工作台布局与面板交互规范](front-工作台布局与面板交互规范.md)。Space 标签里右栏是另一套外壳：「动态」「看板」「成员」「库」四个固定标签（不能关）加这里的会话面板（Review、上下文、子 Agent、文件，没有终端），会话面板跟着当前标签的会话走，规则见[多智能体协作界面规范第 10 节](../多智能体协作/front-space-V1-界面规范.md#10-右栏)。全局的文案、状态表达、token 与组件规则见前端必读规范，这里不重复。
 
 代码：`apps/desktop/src/renderer/components/RightPanel.tsx` 与 `components/right-panel/`。
 
