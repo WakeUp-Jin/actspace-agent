@@ -1,6 +1,6 @@
 # E 服务器种子 Agent（EV2）
 
-调查：[r5](../../../../tmp/acceptance/research/r5-seed-servers.md)（下称 r5；命令、行号、预期细节在里面）。服务器道，标「桌面道」的步骤要等桌面道空闲时在开发版里做。
+调查：`tmp/acceptance/research/r5-seed-servers.md`（r5）（下称 r5；命令、行号、预期细节在里面）。服务器道，标「桌面道」的步骤要等桌面道空闲时在开发版里做。
 
 ## 前提
 

@@ -1,6 +1,6 @@
 # D 自进化 V2/V3 + 自写插件（桌面道）
 
-调查：[r4](../../../../tmp/acceptance/research/r4-self-evolution.md)（下称 r4，各项细节、磁盘路径、行号都在里面，这里不复述）。
+调查：`tmp/acceptance/research/r4-self-evolution.md`（r4）（下称 r4，各项细节、磁盘路径、行号都在里面，这里不复述）。
 
 ## 前提
 

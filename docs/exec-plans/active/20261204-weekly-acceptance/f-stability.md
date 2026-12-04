@@ -1,6 +1,6 @@
 # F 持久化稳定性
 
-调查：[r5](../../../../tmp/acceptance/research/r5-seed-servers.md)「稳定性 F1–F6」与「可采样的指标」两节（下称 r5）；F7 参考 [r7](../../../../tmp/acceptance/research/r7-dev-harness.md) 第 4 节。服务器道做 F1–F4，桌面道做 F4–F7 里要桌面端的部分。
+调查：`tmp/acceptance/research/r5-seed-servers.md`（r5）「稳定性 F1–F6」与「可采样的指标」两节（下称 r5）；F7 参考 `tmp/acceptance/research/r7-dev-harness.md`（r7） 第 4 节。服务器道做 F1–F4，桌面道做 F4–F7 里要桌面端的部分。
 
 ## 前提
 

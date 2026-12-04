@@ -1,6 +1,6 @@
 # G 手机网页（Chromium 手机视口）
 
-调查：[r6](../../../../tmp/acceptance/research/r6-mobile.md)（下称 r6；第 7 节是完整清单 A–K，下表只列要做的和怎么证明）。
+调查：`tmp/acceptance/research/r6-mobile.md`（r6）（下称 r6；第 7 节是完整清单 A–K，下表只列要做的和怎么证明）。
 
 ## 前提
 
