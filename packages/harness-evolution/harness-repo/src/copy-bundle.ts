@@ -50,7 +50,7 @@ export async function copyBundlePackage(input: CopyBundleInput): Promise<{ copie
   await rm(source, { recursive: true, force: true });
   await runGit(worktree, ["checkout", base, "--", `bundles/${from}`], { okCodes: [1] });
   const profile = join(worktree, ...agentProfileFile(agentId).split("/"));
-  const text = existsSync(profile) ? await readFile(profile, "utf8") : INITIAL_PROFILE;
+  const text = (await readTextIfExists(profile)) ?? INITIAL_PROFILE;
   const switched = setProfileBundle(setProfileBundle(text, from, false), to, true);
   await mkdir(dirname(profile), { recursive: true });
   await writeFile(profile, switched);
@@ -60,20 +60,32 @@ export async function copyBundlePackage(input: CopyBundleInput): Promise<{ copie
 /** Rewrites what carries the package's name: `package.json` `name` and every plugin manifest's `id` prefix. */
 async function renamePackage(root: string, from: string, to: string): Promise<void> {
   const pkgFile = join(root, "package.json");
-  if (existsSync(pkgFile)) {
-    const pkg = JSON.parse(await readFile(pkgFile, "utf8")) as Record<string, unknown>;
+  const pkgText = await readTextIfExists(pkgFile);
+  if (pkgText !== undefined) {
+    const pkg = JSON.parse(pkgText) as Record<string, unknown>;
     await writeFile(pkgFile, `${JSON.stringify({ ...pkg, name: to }, null, 2)}\n`);
   }
   const plugins = join(root, "plugins");
   if (!existsSync(plugins)) return;
   for (const dir of await readdir(plugins, { withFileTypes: true })) {
     const manifestFile = join(plugins, dir.name, "manifest.json");
-    if (!dir.isDirectory() || !existsSync(manifestFile)) continue;
-    const manifest = JSON.parse(await readFile(manifestFile, "utf8")) as { id?: string };
+    const manifestText = dir.isDirectory() ? await readTextIfExists(manifestFile) : undefined;
+    if (manifestText === undefined) continue;
+    const manifest = JSON.parse(manifestText) as { id?: string };
     if (typeof manifest.id === "string" && manifest.id.startsWith(`custom.${from}.`)) manifest.id = `custom.${to}.${manifest.id.slice(`custom.${from}.`.length)}`;
     await writeFile(manifestFile, `${JSON.stringify(manifest, null, 2)}\n`);
   }
   // patch.yml names the plugins by folder, which did not change; parse it so a broken file fails here, not at submit.
-  const patch = join(root, "patch.yml");
-  if (existsSync(patch)) parseDocument(await readFile(patch, "utf8"));
+  const patch = await readTextIfExists(join(root, "patch.yml"));
+  if (patch !== undefined) parseDocument(patch);
+}
+
+/** Reads a text file, or `undefined` when it is not there (one call, so nothing changes between a check and the read). */
+async function readTextIfExists(file: string): Promise<string | undefined> {
+  try {
+    return await readFile(file, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
 }

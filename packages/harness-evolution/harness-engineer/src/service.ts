@@ -191,7 +191,7 @@ export class HarnessEvolution implements HarnessEvolutionService {
   }
 
   async #execute(active: ActiveRun, record: EvolutionRunRecord, signal: AbortSignal): Promise<void> {
-    let outcome: EvolutionRunOutcome = "completed";
+    let outcome: EvolutionRunOutcome;
     let error: string | undefined;
     try {
       ({ outcome, error } = await this.#runEngineer(active, record, signal));

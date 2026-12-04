@@ -18,9 +18,8 @@ const iso = (): string => new Date().toISOString();
 const DEFAULT_PAGE = 50;
 
 function randomHex(bytes: number): string {
-  let out = "";
-  for (let i = 0; i < bytes; i += 1) out += Math.floor(Math.random() * 256).toString(16).padStart(2, "0");
-  return out;
+  const values = crypto.getRandomValues(new Uint8Array(bytes));
+  return Array.from(values, (value) => value.toString(16).padStart(2, "0")).join("");
 }
 
 function sourceOf(kind: string): SourceDefinition {

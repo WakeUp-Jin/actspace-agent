@@ -114,7 +114,7 @@ export class EmailSource implements SourcePlugin {
             const chunks: Buffer[] = [];
             for await (const chunk of download.content) chunks.push(Buffer.from(chunk));
             const body = new TextDecoder(download.meta.charset ?? "utf-8").decode(Buffer.concat(chunks));
-            return part.type.toLowerCase() === "text/html" ? body.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, "").replace(/<br\s*\/?\s*>|<\/(p|div|li)>/gi, "\n").replace(/<[^>]*>/g, "").replace(/&(amp|lt|gt|quot|apos|nbsp);/g, (_, key: string) => ({ amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " })[key] ?? "") : body;
+            return part.type.toLowerCase() === "text/html" ? htmlToText(body) : body;
           });
           // filtered 和 duplicate 也可推进；receive 抛错则不推进。
           await host.state.set(key, uid);
@@ -179,3 +179,18 @@ export class EmailSource implements SourcePlugin {
 }
 export type EmailSourceService = EmailSource;
 export function createEmailSource(): EmailSource { return new EmailSource(); }
+
+/** Plain text of an HTML mail body for the Agent. Strips until nothing changes, so nested pieces like `<scr<script>ipt>` cannot leave a tag behind. */
+export function htmlToText(html: string): string {
+  const stripAll = (text: string, pattern: RegExp, replacement: string): string => {
+    let previous: string;
+    do { previous = text; text = text.replace(pattern, replacement); } while (text !== previous);
+    return text;
+  };
+  let text = stripAll(html, /<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, "");
+  text = text.replace(/<br\s*\/?\s*>|<\/(p|div|li)>/gi, "\n");
+  text = stripAll(text, /<[^>]*>/g, "");
+  // Any `<` left is a lone bracket from the text, never a tag; decode entities last so `&lt;` stays text.
+  text = text.replace(/</g, "");
+  return text.replace(/&(amp|lt|gt|quot|apos|nbsp);/g, (_, key: string) => ({ amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " })[key] ?? "");
+}

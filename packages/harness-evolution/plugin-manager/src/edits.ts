@@ -505,7 +505,7 @@ export class PluginEdits {
       try {
         // An Agent's list of packages is its own `harness.yml` (not yet there for an Agent that never evolved).
         const file = join(record.worktree, ...(agent ? agentProfileFile(agent).split("/") : ["harness.yml"]));
-        const text = existsSync(file) ? await readFile(file, "utf8") : INITIAL_PROFILE;
+        const text = await readFile(file, "utf8").catch((error: NodeJS.ErrnoException) => { if (error.code === "ENOENT") return INITIAL_PROFILE; throw error; });
         const next = setProfileBundle(text, bundle, enabled);
         if (next === text) {
           await discardEdit(this.options.dataRoot, record, "没有改动");

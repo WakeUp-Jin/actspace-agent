@@ -25,11 +25,11 @@
 
 例如，在我们内部基于 DeepSeek Harness 运行的 Super-agent 实例中，同一个开发任务可以在 IM 和 GitHub 之间连续推进；这个实例还会持续观察公共群聊中的反馈，在无人 @ 的情况下主动定位根因并提交修复 Pull Request：
 
-![](https://pic1.zhimg.com/v2-9c5921f6d2fba861cb1e6d99c845aa8c_r.jpg)
+![同一个任务在 IM 群聊与 GitHub Pull Request 评审之间连续推进](https://pic1.zhimg.com/v2-9c5921f6d2fba861cb1e6d99c845aa8c_r.jpg)
 
 同一个任务在 IM 群聊与 GitHub Pull Request 评审之间连续推进
 
-![](https://pic3.zhimg.com/v2-95640284968f1b47239284764cdcf554_r.jpg)
+![持续关注公共群聊，在无人 @ 的情况下主动识别缺陷并提交修复 Pull Request](https://pic3.zhimg.com/v2-95640284968f1b47239284764cdcf554_r.jpg)
 
 持续关注公共群聊，在无人 @ 的情况下主动识别缺陷并提交修复 Pull Request
 
@@ -46,7 +46,7 @@
 
 下图展示了 Super-agent 的整体系统架构，图中各模块的标号 [2] 至 [6] 分别对应下文第 2 至第 6 节：
 
-![](https://pic3.zhimg.com/v2-75c183c029fb5c5539465118efb49b62_r.jpg)
+![Super-agent 整体系统架构，标号 [2] 至 [6] 对应下文第 2 至第 6 节](https://pic3.zhimg.com/v2-75c183c029fb5c5539465118efb49b62_r.jpg)
 
 Super-agent 整体系统架构，标号 [2] 至 [6] 对应下文第 2 至第 6 节
 
@@ -60,7 +60,7 @@ Super-agent 整体系统架构，标号 [2] 至 [6] 对应下文第 2 至第 6 �
 
 为了兼顾连续性与吞吐量，我们可以将“维护全局连续性”与“高并发执行”拆分到两个不同的层级中：由常驻的 **Router 层** （2.1 节）统一承接人类交互与全局协调，由上下文隔离的 **Worker 层** （2.2 节）并发执行具体任务，如下图所示：
 
-![](https://pic1.zhimg.com/v2-66eb34819cff3b48bd47199d8c00a45e_r.jpg)
+![双层架构：Router 层统一负责路由与对外交互，多个 Worker Session 隔离并发执行任务](https://pic1.zhimg.com/v2-66eb34819cff3b48bd47199d8c00a45e_r.jpg)
 
 双层架构：Router 层统一负责路由与对外交互，多个 Worker Session 隔离并发执行任务
 
@@ -109,7 +109,7 @@ Worker 不会直接与人类交互，其推理过程和工具调用不会直接�
 
 - **程序层策略（作为 Fast Path）：** 针对事件来源、群组范围、用户或机器人白名单等确定性条件，直接通过代码进行快速准入检查，例如对不同来源分别设置“仅响应明确请求”“作为候选事件”或“直接忽略”，在调用模型前滤除大部分无关消息。
 - **语义层策略（作为 Slow Path）：** 通过程序层准入的候选事件交给 LLM，由它根据用提示词编写的策略和上下文判断是否需要行动。语义层同时作为面向人类的自然语言扩展点，方便随时通过提示词开关或新增策略，如下图所示：
-![](https://pic3.zhimg.com/v2-fafbe3be369f618f4fb951b5fcebfb3a_r.jpg)
+![两级过滤：先由程序层策略筛除大部分无关消息，再交由语义层策略判断](https://pic3.zhimg.com/v2-fafbe3be369f618f4fb951b5fcebfb3a_r.jpg)
 
 两级过滤：先由程序层策略筛除大部分无关消息，再交由语义层策略判断
 
@@ -119,7 +119,7 @@ Worker 不会直接与人类交互，其推理过程和工具调用不会直接�
 
 在实际工作流中，同一个 GitHub Pull Request、同一个 IM 话题或同一封往来邮件串下的连续事件构成一条事件流，即 **Thread** ：
 
-![](https://pic1.zhimg.com/v2-23ba24a683dec46352d663b05cc56e92_r.jpg)
+![Thread 示例：同一个 IM 话题或同一个 GitHub Pull Request 下的连续 Trigger 构成一条 Thread](https://pic1.zhimg.com/v2-23ba24a683dec46352d663b05cc56e92_r.jpg)
 
 Thread 示例：同一个 IM 话题或同一个 GitHub Pull Request 下的连续 Trigger 构成一条 Thread
 
@@ -127,7 +127,7 @@ Thread 示例：同一个 IM 话题或同一个 GitHub Pull Request 下的连续
 
 - **已订阅（Fast Path）：** 同一 Thread 下的后续事件由程序直通已订阅的 Worker，无需 Router 层再次调用工具转发。若新事件超出了当前任务的范围，Worker 也可取消订阅或交回 Router 层重新分派。
 - **未订阅（Slow Path）：** Router 层仍可观测所有事件以掌握全局状态，但仅负责判断和分派尚未被订阅的新事件。
-![](https://pica.zhimg.com/v2-f8e47c1d97381618d6040f90356efb96_r.jpg)
+![订阅与直通：初始事件经由 Router 层创建 Worker 并建立订阅，同一 Thread 的后续事件直接发往该 Worker](https://pica.zhimg.com/v2-f8e47c1d97381618d6040f90356efb96_r.jpg)
 
 订阅与直通：初始事件经由 Router 层创建 Worker 并建立订阅，同一 Thread 的后续事件直接发往该 Worker
 
@@ -147,7 +147,7 @@ Thread 示例：同一个 IM 话题或同一个 GitHub Pull Request 下的连续
 
 此外，在大量后续事件直通 Worker、且系统在长期运行中累积了许多历史任务后，Router 层既不能把所有任务的全量历史都放入自己的上下文窗口，又需要在用户跨信道提起某个旧任务时找回上下文。将 Inline & Spill 一致地应用到系统中的各类对象后，就得到了一种按需展开的多跳检索机制，即 **链式召回（Chain of Recall）** 。这种链式召回过程缓解了 Router 层在长程中丢失先前信息的问题，如下图所示：
 
-![](https://pic3.zhimg.com/v2-0fe1a90832be1e2c561f4a0bbb3c74f0_r.jpg)
+![链式召回：每次召回的对象均内联下一跳关联对象的 ID，支持沿引用关系逐跳展开上下文](https://pic3.zhimg.com/v2-0fe1a90832be1e2c561f4a0bbb3c74f0_r.jpg)
 
 链式召回：每次召回的对象均内联下一跳关联对象的 ID，支持沿引用关系逐跳展开上下文
 
@@ -161,7 +161,7 @@ Thread 示例：同一个 IM 话题或同一个 GitHub Pull Request 下的连续
 
 在个人助手场景下，当收到一封会议邀约邮件或待办消息时，Agent 可以先在后台核对日程冲突、搜集相关背景资料并备好回复草稿，待用户过目后即可直接确认发出。在研发协作场景下同样如此，例如我们在公司的 DeepSeek Harness 内部用户群中配置了一条“静默复现并修复”策略：当群里有人反馈问题或讨论改动方案时，Agent 先在后台尝试复现并寻找修复方案，只有在确认问题并找到简单的修复方案后，才会把结果交付给用户，否则全程保持安静。
 
-![](https://pica.zhimg.com/v2-4a824139ac1363036e948b23f8c8a60a_r.jpg)
+![投机执行示例：群内还在讨论解决方案时，Super-agent 已在后台提交了修复 Pull Request](https://pica.zhimg.com/v2-4a824139ac1363036e948b23f8c8a60a_r.jpg)
 
 投机执行示例：群内还在讨论解决方案时，Super-agent 已在后台提交了修复 Pull Request
 
@@ -173,7 +173,7 @@ Thread 示例：同一个 IM 话题或同一个 GitHub Pull Request 下的连续
 
 在经典的 ReAct Loop 中，模型发起一次同步的 `run()` 工具调用后，循环会阻塞，直到工具执行完毕并返回最终结果，在此期间会话无法响应任何新的用户输入。要消除这一阻塞，需要将对话从一问一答的 半双工模式转变为 全双工模式，如下图所示：
 
-![](https://pica.zhimg.com/v2-251608af97c411bfdc9c4340904343fc_r.jpg)
+![经典 ReAct Loop 与异步 ReAct Loop 对比：异步调用立即返回 Started 通知，后台工具运行期间仍可响应新消息](https://pica.zhimg.com/v2-251608af97c411bfdc9c4340904343fc_r.jpg)
 
 经典 ReAct Loop 与异步 ReAct Loop 对比：异步调用立即返回 Started 通知，后台工具运行期间仍可响应新消息
 
@@ -212,7 +212,7 @@ Thread 示例：同一个 IM 话题或同一个 GitHub Pull Request 下的连续
 
 由此，一个 Agent 不再受限于单台机器，而是可以在不同的执行设备之间切换，根据任务需要选择环境来执行命令并获取环境中的上下文。它甚至能够支持间歇在线的设备，例如在用户的某台个人设备重新上线后，再由云端 Agent 自动触发并完成需要在该设备上执行的任务。下图展示了计算、持久化状态与各类执行环境分两层解耦后的结构：
 
-![](https://pic4.zhimg.com/v2-c0c38021646c234f75743c530ea1f40d_r.jpg)
+![存算分离与执行环境解耦：Agent Loop 与持久化状态在云端分离，并通过端侧 daemon 按需接入各类执行环境](https://pic4.zhimg.com/v2-c0c38021646c234f75743c530ea1f40d_r.jpg)
 
 存算分离与执行环境解耦：Agent Loop 与持久化状态在云端分离，并通过端侧 daemon 按需接入各类执行环境
 
@@ -240,11 +240,11 @@ Thread 示例：同一个 IM 话题或同一个 GitHub Pull Request 下的连续
 
 **提示优先委派** 则写为 *"Every message of the chat reaches you, so work you run yourself keeps stopping for new messages. Prefer handing each piece of work to a subagent of its own, and do only small things yourself..."* 。
 
-![](https://pic3.zhimg.com/v2-aa3a63c3498b4d68a2d2a1701fb99a34_r.jpg)
+![工作请求的累计到达曲线与四种方案的累计完成曲线（5 次实验运行均值；消息间隔与工作时长按 1/4 缩放，模型调用耗时为真实值）](https://pic3.zhimg.com/v2-aa3a63c3498b4d68a2d2a1701fb99a34_r.jpg)
 
 工作请求的累计到达曲线与四种方案的累计完成曲线（5 次实验运行均值；消息间隔与工作时长按 1/4 缩放，模型调用耗时为真实值）
 
-![](https://picx.zhimg.com/v2-24b19109cabe2a54705e7ca7901c8489_r.jpg)
+![注：每种方案重复运行 5 次；任务完成时间指从工作请求到结果消息的耗时。](https://picx.zhimg.com/v2-24b19109cabe2a54705e7ca7901c8489_r.jpg)
 
 注：每种方案重复运行 5 次；任务完成时间指从工作请求到结果消息的耗时。
 
@@ -256,7 +256,7 @@ Thread 示例：同一个 IM 话题或同一个 GitHub Pull Request 下的连续
 
 为了验证 2.1 节中单个常驻 Router Session 的吞吐上限与批处理机制，我们单独对 Router 层进行了压力测试：让 Router 调用真实模型、Worker 使用 Mock 模型，并将需要决定的 Trigger 到达速率从每分钟约 1 条逐步提升至约 40 条，观察平均 batch 大小、单次请求耗时与单个决定分摊的推理时间。
 
-![](https://picx.zhimg.com/v2-c902c9a5fd3fb82162bb186a0bf24611_r.jpg)
+![不同 Trigger 到达速率下 Router Session 的 batch 大小、单次请求耗时与单个决定的分摊推理时间](https://picx.zhimg.com/v2-c902c9a5fd3fb82162bb186a0bf24611_r.jpg)
 
 不同 Trigger 到达速率下 Router Session 的 batch 大小、单次请求耗时与单个决定的分摊推理时间
 
@@ -303,8 +303,8 @@ Thread 示例：同一个 IM 话题或同一个 GitHub Pull Request 下的连续
 在这种形态下，Agent 不再只是一个被动等待指令的对话窗口，而是演进为数字环境中持续在线的自主协作者：面向个人，它可以是跨设备协助处理日常事务的个人助手；面向团队，它融入研发工作流，承接并推进具体任务。我们相信，随着模型能力与底层系统架构的共同演进，这种更自主的工作方式有望成为人机协作的常态。
 
 > 本文的部分设计已在 [dsh-superagent-prototype](https://github.com/deepseek-ai/dsh-superagent-prototype) 中实现。该插件只是一种为了验证技术路线而提供的原型，并非 DeepSeek 的正式产品。  
->   
+>
 > Author & Acknowledgements  
 > 本文源于 DeepSeek Harness 团队的共同实践。Yujia Qiao 完成了系统实现和本文写作，Huanqi Cao, Zui Chen, Xieting Chu, Tianyi Cui, Shiyuan Feng, Yudong Han, Kexin Liu, Shichun Liu, Gesi Luo, YifanShi, Tongrui Xiong, Hanxiang Xu, C.C. Yu, Ziya Zhang, F. Zhou 等参与审阅讨论并提供反馈。系统的实现与文章的形成，离不开团队日常的交流与积累。
 
-![](https://pic2.zhimg.com/v2-a2be32c6a7cb8759cb59064ea082034d_r.jpg)
+![配图](https://pic2.zhimg.com/v2-a2be32c6a7cb8759cb59064ea082034d_r.jpg)
