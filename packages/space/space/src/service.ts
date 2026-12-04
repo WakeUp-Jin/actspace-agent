@@ -36,6 +36,7 @@ import { SpaceMessages } from "./messages.js";
 import { sessionFacts, type FinishedRun } from "./session-state.js";
 import {
   assertSpaceId,
+  assertWorkDirInput,
   freezeSpace,
   libraryEntries,
   loadSpaces,
@@ -173,6 +174,7 @@ export class SpaceManager implements SpaceService {
     const agents: AgentRecord[] = [];
     for (const agentId of new Set(input.memberAgentIds ?? [])) agents.push(await this.#globalAgent(agentId));
     if (!input.name?.trim()) throw new SpaceServiceError("INVALID_ARGUMENT", "Space name is required.");
+    assertWorkDirInput(input.workDir);
     // Validate before creating any sessions. A failed operation retires the sessions it already made.
     const draft = freezeSpace({
       schemaVersion: 1,
@@ -234,6 +236,7 @@ export class SpaceManager implements SpaceService {
     return this.#mutate(id, async (state) => {
       this.#active(state);
       const { coordinatorModel, workDir, ...fields } = patch;
+      assertWorkDirInput(workDir);
       const record = freezeSpace({
         ...state.record,
         ...fields,

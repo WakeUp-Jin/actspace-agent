@@ -179,6 +179,15 @@ describe("Space membership and durable messages", () => {
     expect((await f.service.get(id))?.space.instructions).toBe("tool shutdown completed");
     expect(f.holds.has(f.detail.space.members[0].sessionId)).toBe(true);
   });
+  it("rejects a relative workDir on create and update, but accepts absolute paths and null", async () => {
+    const f = await fixture(),
+      previous = f.handles.size;
+    await expect(f.service.create({ name: "Rel", workDir: "jink-test" })).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+    expect(f.handles.size).toBe(previous);
+    await expect(f.service.update(f.detail.space.id, { workDir: "new-project" })).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+    await expect(f.service.update(f.detail.space.id, { workDir: "/abs/dir" })).resolves.toMatchObject({ workDir: "/abs/dir" });
+    await expect(f.service.update(f.detail.space.id, { workDir: null })).resolves.not.toHaveProperty("workDir", "/abs/dir");
+  });
   it("validates before session creation and retires partially created sessions and local Agents", async () => {
     const f = await fixture(),
       previous = f.handles.size;

@@ -10,9 +10,8 @@ import { FieldInput, FieldTextarea, FormError, FormField } from "../roster/FormF
 import { LoadFailure, LoadingNote } from "../roster/LoadNotice";
 import { notifySpace } from "../toast/space-toast";
 import { DIALOG_TITLE_CLASS, guardedOpenChange } from "./dialog-parts";
+import { WorkDirPicker } from "./WorkDirPicker";
 
-/** 工作目录留空时回落的值（规范第 4 节）。 */
-export const DEFAULT_WORK_DIR = "new-project";
 const AVATAR_COUNT = 6;
 
 /** 头像序号按已有 Space 数在 1..6 里循环。 */
@@ -53,7 +52,7 @@ function NewSpaceForm({ pending, setPending, onOpenChange, onCreated }: {
   const spaces = useSpaceList();
   const [name, setName] = useState("");
   const [instructions, setInstructions] = useState("");
-  const [workDir, setWorkDir] = useState(DEFAULT_WORK_DIR);
+  const [workDir, setWorkDir] = useState<string | null>(null);
   const [crew, setCrew] = useState<readonly string[]>([]);
   const [error, setError] = useState<string | null>(null);
 
@@ -69,7 +68,7 @@ function NewSpaceForm({ pending, setPending, onOpenChange, onCreated }: {
       const detail = await createSpace({
         name: trimmedName,
         instructions: instructions.trim(),
-        workDir: workDir.trim() || DEFAULT_WORK_DIR,
+        ...(workDir !== null ? { workDir } : {}),
         avatar: nextSpaceAvatar(spaces.spaces.length),
         memberAgentIds: crew,
       });
@@ -91,8 +90,8 @@ function NewSpaceForm({ pending, setPending, onOpenChange, onCreated }: {
       <FormField label={<>说明 <span className={HINT_CLASS}>可以空着</span></>} htmlFor="new-space-instructions">
         <FieldTextarea id="new-space-instructions" rows={2} value={instructions} placeholder="给所有成员看的一段话" disabled={pending} onChange={(event) => setInstructions(event.target.value)} />
       </FormField>
-      <FormField label={<>工作目录 <span className={HINT_CLASS}>一个</span></>} htmlFor="new-space-workdir">
-        <FieldInput id="new-space-workdir" value={workDir} placeholder={DEFAULT_WORK_DIR} disabled={pending} onChange={(event) => setWorkDir(event.target.value)} />
+      <FormField label={<>工作目录 <span className={HINT_CLASS}>协调 Agent 和成员都在这里干活</span></>} htmlFor="new-space-workdir">
+        <WorkDirPicker id="new-space-workdir" value={workDir} onChange={setWorkDir} disabled={pending} />
       </FormField>
       <FormField label={<>成员 <span className={HINT_CLASS}>从名册选，可以不选</span></>}>
         <MembersPicker selected={crew} onToggle={toggle} disabled={pending} />

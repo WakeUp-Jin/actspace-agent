@@ -168,16 +168,14 @@ describe("基本：失焦自动保存", () => {
     expect(name).toHaveValue("发布冲刺");
   });
 
-  it("保存失败：字段下红字写原因，保留输入", async () => {
+  it("工作目录选了文件夹就立即保存；失败时字段下红字写原因", async () => {
     mocks.updateSpace.mockRejectedValueOnce(new Error("目录不存在"));
     const user = userEvent.setup();
     render(<BasicSection detail={detail} />);
-    const dir = screen.getByLabelText(/工作目录/);
-    await user.clear(dir);
-    await user.type(dir, "/nope");
-    await user.tab();
+    await user.click(screen.getByRole("button", { name: "工作目录" }));
+    await user.click(await screen.findByRole("menuitem", { name: "使用已有文件夹…" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("目录不存在");
-    expect(dir).toHaveValue("/nope");
+    expect(mocks.updateSpace).toHaveBeenCalledWith("spc_1", { workDir: "/Users/mock/code/picked-folder" });
     expect(mocks.notifySpace).not.toHaveBeenCalledWith("已保存");
   });
 
@@ -471,12 +469,15 @@ describe("设置页外壳", () => {
     expect(mocks.previewDeleteSpace).toHaveBeenCalledTimes(1);
   });
 
-  it("「返回」关掉设置页", async () => {
-    act(() => viewActions.openSettings("basic"));
+  it("标题栏面包屑的「返回 Space」和 Space 名都关掉设置页", async () => {
     const user = userEvent.setup();
-    render(<SpaceSettingsPage spaceId="spc_1" />);
-    await user.click(screen.getByRole("button", { name: /返回/ }));
-    expect(viewStore.getState().screen).toBe("chat");
+    for (const name of [/返回 Space/, new RegExp(space.name)]) {
+      act(() => viewActions.openSettings("basic"));
+      render(<SpaceSettingsCrumb spaceId="spc_1" />);
+      await user.click(screen.getByRole("button", { name }));
+      expect(viewStore.getState().screen).toBe("chat");
+      cleanup();
+    }
   });
 
   it("Space 已被删：toast 并切走", async () => {

@@ -1,12 +1,21 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { homePath, SpaceServiceError, type SpaceLibraryEntry, type SpaceRecord } from "@actspace/shared";
 
 export type StoredSpace = SpaceRecord;
 export function assertSpaceId(id: string): void {
   if (!/^spc_[A-Za-z0-9_-]{1,120}$/.test(id))
     throw new SpaceServiceError("INVALID_ARGUMENT", `Invalid Space id: ${id}`);
+}
+/**
+ * Validates a workDir that arrives as input (create / update). Stored records are not checked here, so a legacy relative
+ * workDir still loads; the UI shows a warning for it and the user re-picks a folder.
+ */
+export function assertWorkDirInput(workDir: string | null | undefined): void {
+  if (workDir === undefined || workDir === null) return;
+  if (!workDir.trim() || !(isAbsolute(workDir) || /^[A-Za-z]:[\\/]/.test(workDir)))
+    throw new SpaceServiceError("INVALID_ARGUMENT", `Space workDir must be an absolute path: ${workDir}`);
 }
 export function freezeSpace(input: StoredSpace): StoredSpace {
   assertSpaceId(input.id);
