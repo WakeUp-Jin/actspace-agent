@@ -43,6 +43,8 @@ Task 保存内容、稳定 taskId/submissionId、顺序和消费目标，不保�
 
 默认 Loop 在取消的终态与 checkpoint 成功后返回 `reason: aborted`，由 RunFactory 映射为 `cancelled` 并保留结构化结果；正常停止不发执行错误通知。落盘阻断或收尾 checkpoint 失败仍抛出异常，不能以取消成功掩盖。
 
+RunManager 持久化终态时区分取消原因：Host 正常退出的 `host-shutdown` 记为 `interrupted`，用户停止的 `host-stop` 保持 `cancelled`；在 Run 工厂创建期间退出也遵守同一规则。二者都会暂停队列，重启不重跑已领取任务或工具；Space 将前者通知为「被打断」，将后者通知为「被用户停下」。
+
 ## 恢复与预算
 
 Host 重启不恢复旧 Loop 内存，也不自动重放工具。已领取记录中断、未领取记录暂停；没有新任务事件的旧 Session 可继续读取。旧二进制缺少 required codec 时不能继续写入新 Journal，代码回退不等于数据可读性回退。
