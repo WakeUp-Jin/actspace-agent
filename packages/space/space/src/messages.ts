@@ -212,9 +212,9 @@ export class SpaceMessages {
         .join(""),
       ...(request.kind === "result" ? { outcome: request.notice.outcome } : {}),
       ...(request.kind === "external"
-        ? { eventId: request.event.id }
+        ? { eventId: request.event.id, subscriptionId: request.subscriptionId }
         : request.kind === "reply"
-          ? { eventId: request.eventId }
+          ? { eventId: request.eventId, subscriptionId: request.subscriptionId }
           : {}),
     };
     await this.#log.append(row, (record, seq) => this.#fold(record, seq));

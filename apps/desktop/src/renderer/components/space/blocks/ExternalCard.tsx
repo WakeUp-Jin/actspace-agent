@@ -22,12 +22,12 @@ type ExternalView = {
 
 const STAGE_STATUS = { "reply-pending": "sending", "reply-failed": "failed", replied: "sent" } as const;
 
-function useExternalView(spaceId: string, source: string, eventId: string | undefined): ExternalView {
+function useExternalView(spaceId: string, source: string, eventId: string | undefined, subscriptionId: string | undefined): ExternalView {
   return useSpaceSlice<ExternalView>(spaceId, (model) => {
     const ready = model.subscriptions.status === "ready";
     const stage = eventId ? model.replyStages.get(eventId) : undefined;
     return {
-      subscription: ready ? subscriptionForSource(model.subscriptions.value, source) : null,
+      subscription: ready ? subscriptionForSource(model.subscriptions.value, source, subscriptionId) : null,
       subscriptionsReady: ready,
       status: stage ? STAGE_STATUS[stage.stage] : "sent",
       error: stage?.error,
@@ -47,7 +47,7 @@ export const ExternalCard = memo(function ExternalCard({ entry, reply, eventKey,
   const lit = useEventHighlight(spaceId, eventKey);
   const source = entry.from.kind === "external" ? entry.from.source : "";
   const sender = entry.from.kind === "external" ? entry.from.name ?? entry.from.source : "";
-  const view = useExternalView(spaceId, source, entry.eventId);
+  const view = useExternalView(spaceId, source, entry.eventId, entry.subscriptionId);
   const definitions = useSourceDefinitions();
   const definition = definitions.status === "ready" ? definitions.sources.find((item) => item.kind === source) : undefined;
   const sourceName = definition?.displayName ?? source;
@@ -73,7 +73,7 @@ export const ExternalCard = memo(function ExternalCard({ entry, reply, eventKey,
               {subscription.name}
             </PlainButton>
           ) : (
-            <span data-subscription-missing>{view.subscriptionsReady ? "已删除的订阅" : "…"}</span>
+            <span data-subscription-missing>{view.subscriptionsReady ? (entry.subscriptionId !== undefined ? "已删除的订阅" : "无法确定的订阅") : "…"}</span>
           )}
           {" · 来自外面，不是你的指令"}
         </small>
@@ -98,7 +98,7 @@ export const ReplyEventRow = memo(function ReplyEventRow({ entry, eventKey, spac
 }) {
   const lit = useEventHighlight(spaceId, eventKey);
   const source = entry.to[0]?.kind === "external" ? entry.to[0].source : "";
-  const view = useExternalView(spaceId, source, entry.eventId);
+  const view = useExternalView(spaceId, source, entry.eventId, entry.subscriptionId);
   const retry = onRetry && entry.eventId ? () => onRetry(entry.eventId as string) : undefined;
   return (
     <EventShell eventKey={eventKey} lit={lit} label="对外回复" className={`${CARD_CLASS} overflow-hidden [&>div]:border-t-0`}>

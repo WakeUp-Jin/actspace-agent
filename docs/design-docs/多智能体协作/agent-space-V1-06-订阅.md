@@ -230,6 +230,7 @@ interface SourceEvent {
 
 - 来源按种类各起一个运行实例，快照里带全部活动订阅，所以同一个飞书应用只开一个连接。事件由来源按每条订阅过滤后填上 `subscriptionIds`。
 - 去重按 `(spaceId, event.id)`：同一事件命中同一 Space 的几条订阅时只投一次，按创建顺序取第一条为主订阅，回复也用它。
+- 消息流水的外部事件和回复保存主订阅 `subscriptionId`，卡片按这个 id 显示并打开订阅；只有该 id 不存在时显示「已删除的订阅」，不会因订阅关闭或同来源多条而误报。旧流水没有 id 时一律显示「无法确定的订阅」，无链接；即使当前只剩一条同来源订阅，也不能证明历史归属，不按来源猜选。
 - 先存后确认：事件落进 `events.jsonl` 后才返回；Space 不可用时留在日志里，后台补投，重启后恢复。飞书的处理函数最多等落盘 2 秒。
 - 回复先记「发送中」，失败后 5 秒、5 分钟各重试一次，`replyId` 不变；状态写进日志并发 `reply` 变化；最终失败通知协调 Agent。邮件用持久化的 replyId 加固定 Message-ID，GitHub 用 replyId 的隐藏标记查重。
 - 密钥经 Host 端口 `actspace.host.subscription` 读写，桌面由 SettingsStore 提供，存在 `secrets.json` 的 `subscription:account:<id>`、`subscription:subscription:<id>` 两类键；订阅和账号记录只存「有没有密钥」。CLI、无头、远程 Host 没有密钥库，整组订阅插件关掉并记一条 `SUBSCRIPTION_UNAVAILABLE`。

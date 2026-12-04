@@ -226,10 +226,9 @@ export function feedEvents(events: readonly SpaceEvent[], filter: ReadonlySet<Ta
 
 // ---------- 提议摘要、订阅查找 ----------
 
-/** 外部事件对应的订阅：流水里只有来源，来源下只有一条订阅时才能确定是哪一条。 */
-export function subscriptionForSource(subscriptions: readonly SubscriptionView[], source: string): SubscriptionView | null {
-  const matches = subscriptions.filter((subscription) => subscription.source === source);
-  return matches.length === 1 ? matches[0] ?? null : null;
+/** 只认投递时选定的主订阅 id；当前来源唯一也不能证明旧流水的历史归属。 */
+export function subscriptionForSource(subscriptions: readonly SubscriptionView[], _source: string, subscriptionId?: string): SubscriptionView | null {
+  return subscriptionId === undefined ? null : subscriptions.find((subscription) => subscription.id === subscriptionId) ?? null;
 }
 
 export function describeNoReply(subscription: SubscriptionView | null, supportsReply: boolean | undefined, sourceName: string): string {

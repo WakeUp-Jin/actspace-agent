@@ -47,6 +47,8 @@ export type SpaceMessageIndexEntry = {
   readonly outcome?: SpaceResultOutcome;
   /** 外部事件或回复对应的事件 id。 */
   readonly eventId?: string;
+  /** 外部事件或回复的主订阅 id（按创建顺序选定）；旧索引可能没有。 */
+  readonly subscriptionId?: string;
 };
 export const SPACE_MESSAGE_PREVIEW_CHARS = 80;
 
