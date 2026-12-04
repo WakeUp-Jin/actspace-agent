@@ -20,6 +20,16 @@ async function setup(options: Partial<ConstructorParameters<typeof AgentRoster>[
 }
 
 describe("AgentRoster", () => {
+  it("reports missing Agents in Chinese without exposing their internal id", async () => {
+    const { roster } = await setup();
+    const missing = "agt_missing_after_failed_growth";
+    const message = "这个 Agent 不存在或已被删除，请刷新后重试。";
+    await expect(roster.promote(missing)).rejects.toMatchObject({ code: "NOT_FOUND", message });
+    await expect(roster.update(missing, { name: "留下" })).rejects.toMatchObject({ code: "NOT_FOUND", message });
+    await expect(roster.previewDelete(missing)).rejects.toMatchObject({ code: "NOT_FOUND", message });
+    await expect(roster.assertCanOwnSession(missing)).rejects.toMatchObject({ code: "NOT_FOUND", message });
+  });
+
   it("creates, updates and deletes atomically, reads memory, and reloads durable state", async () => {
     const { dataRoot, roster } = await setup();
     const changes: RosterChange[] = [];
@@ -100,7 +110,7 @@ describe("AgentRoster", () => {
     await expect(roster.assertCanOwnSession(local.id)).rejects.toMatchObject({ code: "NOT_GLOBAL", message: expect.stringContaining("Promote") });
     await expect(roster.assertCanOwnSession("agt_missing")).rejects.toMatchObject({ code: "NOT_FOUND" });
     await roster.delete(global.id);
-    await expect(roster.assertCanOwnSession(global.id)).rejects.toMatchObject({ code: "NOT_FOUND", message: expect.stringContaining("deleted") });
+    await expect(roster.assertCanOwnSession(global.id)).rejects.toMatchObject({ code: "NOT_FOUND", message: expect.stringContaining("已被删除") });
   });
 
   it("deletes local Agents and their configurations, preserving globals, bundles and session ownership", async () => {

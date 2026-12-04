@@ -54,8 +54,8 @@ export type PluginEditsAgents = {
   /** The Agent's name for the approval card; `undefined` when it has none (an Agent that does not exist yet). */
   nameOf?(agentId: string): Promise<string | undefined>;
   /**
-   * Approval of a growth edit: creates the Agent with the reserved id (`scope: "session"`: a local one that belongs to `sessionId`; `"global"`: it
-   * goes to the roster) and, for a local one, hands the Session to it (`session/agent-set`). `remove` undoes the creation when the merge fails.
+   * After merging and persisting the approved selection, creates the Agent with the reserved id (`scope: "session"`: a local one that belongs to
+   * `sessionId`; `"global"`: it goes to the roster). Publishing the roster's `added` event announces successful growth to the UI.
    */
   create(input: { agentId: string; name: string; description: string; sessionId: string; scope: "session" | "global" }): Promise<void>;
   /** Hands the Session to the Agent (after the merge). */
@@ -783,7 +783,7 @@ export class PluginEdits {
   /**
    * An approved edit of an Agent whose Harness is not loaded. Nothing runs that could fail to switch: the merge and the approved state are
    * written now, and the Agent's next turn loads the approved version (and falls back to its last good one if it does not load). A growth edit first
-   * creates the Agent (roster, with the reserved id) and, after the merge, hands the Session to it; a failed merge takes the new Agent back.
+   * merges and saves the selection before creating the Agent (roster, with the reserved id) and handing the Session to it. A failed merge publishes no growth.
    */
   async #tailUnloaded(record: EditRecord, prepared: Prepared, selection: StartupSelection, tail: Tail, verification: string[]): Promise<SubmitResult> {
     const { dataRoot } = this.options;
@@ -792,20 +792,19 @@ export class PluginEdits {
     const agents = this.options.agents;
     const creates = record.growth === true && !(await agents?.exists(agent));
     const passive = editTrigger(record).kind === "passive";
-    if (creates) {
-      if (!agents) return tail.fail("load-failed", [{ stage: "apply", message: this.#t("agent-roster-missing"), nextStep: this.#t("agent-roster-missing-next-step") }]);
-      try { await agents.create({ agentId: agent, name: record.agentName ?? agentNameFor(record), description: record.purpose, sessionId: record.sessionId, scope: passive ? "global" : "session" }); }
-      catch (error) { return tail.fail("load-failed", [{ stage: "apply", message: this.#t("agent-create-failed", { error: error instanceof Error ? error.message : String(error) }), nextStep: this.#t("agent-create-failed-next-step") }]); }
-    }
+    if (creates && !agents) return tail.fail("load-failed", [{ stage: "apply", message: this.#t("agent-roster-missing"), nextStep: this.#t("agent-roster-missing-next-step") }]);
     const merge = tail.merge ?? (await this.#mergeLabel(record, approvedCommit, review));
     const merged = await mergeEdit(dataRoot, record, { ...merge, summary: tail.summary, changes: review.summary, verification: [...verification.slice(0, 2), "下一轮生效", ...tail.verification] }, this.#getTextOption());
     if (merged.status !== "merged") {
-      if (creates) await agents?.remove?.(agent).catch(error => this.options.onError?.(error));
       const failures = merged.status === "blocked" ? merged.failures : [{ stage: "sync" as const, message: "这次修改和 main 一样，没有可合并的内容。", nextStep: merged.nextStep }];
       return tail.fail("conflict", failures);
     }
     publishHarnessCommit(dataRoot, merged.commit, agent);
     await writeApprovedState(dataRoot, { ...(await readApprovedState(dataRoot, agent)), approved: { ...selection, commit: merged.commit } }, agent);
+    if (creates) {
+      try { await agents!.create({ agentId: agent, name: record.agentName ?? agentNameFor(record), description: record.purpose, sessionId: record.sessionId, scope: passive ? "global" : "session" }); }
+      catch (error) { return tail.fail("load-failed", [{ stage: "apply", message: this.#t("agent-create-failed", { error: error instanceof Error ? error.message : String(error) }), nextStep: this.#t("agent-create-failed-next-step") }]); }
+    }
     this.#revoke(record.name);
     this.#changed(record, "removed");
     // The Session belongs to the new Agent from here on; a Session that is gone does not undo the approval.

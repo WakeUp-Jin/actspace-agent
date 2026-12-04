@@ -103,4 +103,20 @@ describe("普通会话长出 Agent", () => {
     await act(async () => { await Promise.resolve(); });
     expect(container).toBeEmptyDOMElement();
   });
+
+  it("长成的 Agent 被撤回或删除后，卡片和「留下」横幅一起消失", async () => {
+    const local = localEvolved("agt_rolled_back", "s1");
+    const bridge = setupBridge({ "agents.get": async () => ({ ok: true, value: null }) }, "space");
+    render(<><AgentSessionBanner sessionId="s1" onOpenRoster={() => undefined} /><GrownAgentCard sessionId="s1" onOpenRoster={() => undefined} /></>);
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.queryByText("这条会话长成了一个 Agent")).toBeNull();
+    expect(screen.queryByRole("region", { name: "这条会话的 Agent" })).toBeNull();
+    act(() => bridge.emit("agentsChanged", { type: "change", change: { type: "added", agent: local } }));
+    expect(await screen.findByText("这条会话长成了一个 Agent")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "这条会话的 Agent" })).toHaveTextContent("只属于这条会话");
+    act(() => bridge.emit("agentsChanged", { type: "change", change: { type: "removed", agentId: local.id } }));
+    await waitFor(() => expect(screen.queryByText("这条会话长成了一个 Agent")).toBeNull());
+    expect(screen.queryByRole("region", { name: "这条会话的 Agent" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /留下/ })).toBeNull();
+  });
 });
