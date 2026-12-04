@@ -6,6 +6,7 @@ import { readApprovedState, writeApprovedState, publishHarnessCommit, type Appro
 import type { Patch } from "@actspace/bundle";
 import type { PluginArtifact, SharedArtifactModule } from "@actspace/cordis-adapter";
 import type { ApplyResult, SelectionRecord, StartupReport } from "@actspace/harness-control";
+import { repairLegacyAgentGuidance, withMainRepoWrite } from "@actspace/harness-repo";
 import {
   agentProfileFile, agentSource, AGENT_CONTEXT_BUNDLE, AGENT_CONTEXT_FILES, BASE_AGENT_ID, editBelongsTo, editKey, INITIAL_PROFILE, isBaseAgent, reserveAgentId, sharedPackageFailures,
   buildReview, checkContextFiles, contextReviewChanges, contextBundleNamesInRepo, gitSource, changedEntries, changedHostEntries, changedPathsBetween, checkComposition, classifyEffective, commitWorktree, discardEdit, EditInputError, editTrigger, ensureRepo, evolutionHistory, harnessPaths,
@@ -178,6 +179,8 @@ export class PluginEdits {
     return this.#exclusive(async () => {
       const { repo } = harnessPaths(this.options.dataRoot);
       await ensureRepo(this.options.dataRoot);
+      // Repair before edits sync/check/build, so approved artifacts include the legacy guidance too.
+      await withMainRepoWrite(this.options.dataRoot, () => repairLegacyAgentGuidance(this.options.dataRoot));
       for (const root of [repo, this.options.builtin.sourcesRoot, this.options.typesRoot]) {
         this.options.readableFiles?.addDirectory(root);
         this.#readable.push(root);

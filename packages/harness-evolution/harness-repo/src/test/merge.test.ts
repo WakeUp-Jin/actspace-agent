@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { readEdit, startEdit } from "../edits.js";
@@ -8,6 +8,7 @@ import { discardEdit, formatCommitMessage, history, mergeEdit, parseCommitMessag
 import { harnessPaths, headOf } from "../repo.js";
 import { commitWorktree } from "../submit.js";
 import { cleanTempDirs, tempDir } from "./fixtures.js";
+import { homePath } from "@actspace/shared";
 
 afterEach(cleanTempDirs);
 
@@ -48,6 +49,110 @@ describe("commit message", () => {
 });
 
 describe("mergeEdit", () => {
+  async function legacyGuidance(dataRoot: string, repo: string, promoted = false) {
+    const agentId = "agt_legacy";
+    const path = `agents/${agentId}/context/system.md`;
+    await write(repo, path, "old application guidance");
+    await write(homePath(dataRoot, "agents"), `${agentId}/agent.json`, JSON.stringify({ schemaVersion: 1, id: agentId, origin: "coordinator", scope: promoted ? "global" : { space: "spc_old" }, ...(promoted ? { promotedAt: "2026-12-01T00:00:00Z" } : {}) }));
+    await write(homePath(dataRoot, "spaces"), "spc_old/space.json", JSON.stringify({ schemaVersion: 1, id: "spc_old", members: [{ agentId, addedBy: "coordinator" }] }));
+    return path;
+  }
+
+  async function legacyDeletion(repo: string) {
+    const dir = "agents/agt_removed";
+    const paths = [`${dir}/harness.yml`, `${dir}/context/system.md`];
+    await write(repo, paths[0]!, "bundles: []\noverrides: []\n");
+    await write(repo, paths[1]!, "---\nmode: append\n---\nremoved guidance");
+    await runGit(repo, ["add", "--", ...paths]);
+    await runGit(repo, ["commit", "--only", "-m", "old Agent configuration", "--", ...paths]);
+    await rm(join(repo, dir), { recursive: true });
+    return { dir, paths };
+  }
+
+  it.each([false, true])("repairs an identity-deleted Agent's complete unstaged deletion before merging (mixed guidance=%s)", async (mixed) => {
+    const { dataRoot, record, repo } = await setup();
+    const guidance = mixed ? await legacyGuidance(dataRoot, repo) : undefined;
+    const { dir, paths } = await legacyDeletion(repo);
+    await write(record.worktree, "bundles/weather/a.txt", "private improvement");
+    await commitWorktree(record, "private improvement");
+    expect(await mergeEdit(dataRoot, record, INPUT)).toMatchObject({ status: "merged" });
+    expect((await runGit(repo, ["ls-tree", "-r", "--name-only", "main", "--", dir])).stdout).toBe("");
+    const deleted = (await runGit(repo, ["log", "--format=%s", "-1", "--", ...paths])).stdout;
+    expect(deleted).toContain("删除 Agent 配置：agt_removed");
+    if (guidance) expect((await runGit(repo, ["show", `main:${guidance}`])).stdout).toContain("old application guidance");
+    expect((await runGit(repo, ["status", "--porcelain"])).stdout).toBe("");
+  });
+
+  it("repairs only a deleted identity's exact configuration paths while keeping unrelated index and worktree changes", async () => {
+    const { dataRoot, record, repo } = await setup();
+    const { paths } = await legacyDeletion(repo);
+    await write(repo, "user.txt", "staged");
+    await runGit(repo, ["add", "--", "user.txt"]);
+    await write(repo, "user.txt", "unstaged");
+    await write(repo, "untracked.txt", "untracked");
+    const before = (await runGit(repo, ["status", "--porcelain", "--", "user.txt", "untracked.txt"])).stdout;
+    expect(await mergeEdit(dataRoot, record, INPUT)).toMatchObject({ status: "blocked" });
+    expect((await runGit(repo, ["log", "-1", "--format=%s"])).stdout).toContain("删除 Agent 配置：agt_removed");
+    expect((await runGit(repo, ["show", "--format=", "--name-only", "HEAD"])).stdout.trim().split("\n").sort()).toEqual([...paths].sort());
+    expect((await runGit(repo, ["show", ":user.txt"])).stdout).toBe("staged");
+    expect((await runGit(repo, ["status", "--porcelain", "--", "user.txt", "untracked.txt"])).stdout).toBe(before);
+  });
+
+  it.each(["identity-exists", "directory-exists", "partial-deletion", "staged-deletion", "mixed-index", "staged-modification"])("does not adopt an ambiguous legacy deletion (%s)", async (condition) => {
+    const { dataRoot, record, repo } = await setup();
+    const { dir, paths } = await legacyDeletion(repo);
+    if (condition === "identity-exists") await write(homePath(dataRoot, "agents"), "agt_removed/agent.json", "{}");
+    if (condition === "directory-exists") await mkdir(join(repo, dir));
+    if (condition === "partial-deletion") await write(repo, paths[0]!, "bundles: []\noverrides: []\n");
+    if (condition === "staged-deletion") await runGit(repo, ["add", "-A", "--", dir]);
+    if (condition === "mixed-index") await runGit(repo, ["add", "-A", "--", paths[0]!]);
+    if (condition === "staged-modification") {
+      await write(repo, paths[0]!, "bundles: [user-edit]\noverrides: []\n");
+      await runGit(repo, ["add", "--", paths[0]!]);
+      await rm(join(repo, dir), { recursive: true });
+    }
+    const before = await headOf(repo);
+    const status = (await runGit(repo, ["status", "--porcelain", "-z"])).stdout;
+    const index = (await runGit(repo, ["diff", "--cached", "--binary"])).stdout;
+    expect(await mergeEdit(dataRoot, record, INPUT)).toMatchObject({ status: "blocked" });
+    expect(await headOf(repo)).toBe(before);
+    expect((await runGit(repo, ["status", "--porcelain", "-z"])).stdout).toBe(status);
+    expect((await runGit(repo, ["diff", "--cached", "--binary"])).stdout).toBe(index);
+  });
+
+  it.each([false, true])("repairs only legacy application guidance before merging (promoted=%s)", async (promoted) => {
+    const { dataRoot, record, repo } = await setup();
+    const path = await legacyGuidance(dataRoot, repo, promoted);
+    await write(record.worktree, "agents/agt_target/context/tool/read_file/description.md", "---\nmode: append\n---\nprivate improvement");
+    await commitWorktree(record, "private improvement");
+    expect(await mergeEdit(dataRoot, record, INPUT)).toMatchObject({ status: "merged" });
+    expect((await runGit(repo, ["show", `main:${path}`])).stdout).toBe("---\nmode: append\n---\nold application guidance");
+    expect((await runGit(repo, ["status", "--porcelain"])).stdout).toBe("");
+  });
+
+  it("leaves unrelated staged, unstaged and untracked files intact while repairing legacy guidance", async () => {
+    const { dataRoot, record, repo } = await setup();
+    const path = await legacyGuidance(dataRoot, repo);
+    await write(repo, "staged.txt", "staged version");
+    await runGit(repo, ["add", "--", "staged.txt"]);
+    await write(repo, "staged.txt", "unstaged version");
+    await write(repo, "user.txt", "untracked");
+    const before = (await runGit(repo, ["status", "--porcelain", "--", "staged.txt", "user.txt"])).stdout;
+    expect(await mergeEdit(dataRoot, record, INPUT)).toMatchObject({ status: "blocked", failures: [expect.objectContaining({ stage: "sync" })] });
+    expect((await runGit(repo, ["show", `main:${path}`])).stdout).toBe("---\nmode: append\n---\nold application guidance");
+    expect((await runGit(repo, ["show", ":staged.txt"])).stdout).toBe("staged version");
+    expect((await runGit(repo, ["status", "--porcelain", "--", "staged.txt", "user.txt"])).stdout).toBe(before);
+    expect((await runGit(repo, ["show", "--format=", "--name-only", "HEAD"])).stdout.trim()).toBe(path);
+  });
+
+  it("does not adopt arbitrary Agent files or guidance without application provenance", async () => {
+    const { dataRoot, record, repo } = await setup();
+    await write(repo, "agents/agt_unknown/context/system.md", "user guidance");
+    await write(repo, "agents/agt_unknown/harness.yml", "bundles: []");
+    const before = await headOf(repo);
+    expect(await mergeEdit(dataRoot, record, INPUT)).toMatchObject({ status: "blocked" });
+    expect(await headOf(repo)).toBe(before);
+  });
   it("adds exactly one commit to main with all five fields and removes the edit", async () => {
     const { dataRoot, record, repo } = await setup();
     const before = await headOf(repo);

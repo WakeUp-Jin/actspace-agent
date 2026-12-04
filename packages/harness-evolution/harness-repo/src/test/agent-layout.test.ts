@@ -1,6 +1,7 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { homePath } from "@actspace/shared";
 import { agentProfileFile, agentTag, editBelongsTo, editKey, reserveAgentId } from "../agent-layout.js";
 import { copyBundlePackage } from "../copy-bundle.js";
 import { readEdit, startEdit } from "../edits.js";
@@ -12,6 +13,7 @@ import { ensureRepo, harnessPaths, headOf, INITIAL_PROFILE } from "../repo.js";
 import { sharedPackageFailures } from "../shared-packages.js";
 import { commitWorktree } from "../submit.js";
 import { cleanTempDirs, tempDir } from "./fixtures.js";
+import { removeAgentConfig } from "../agent-config.js";
 
 afterEach(cleanTempDirs);
 
@@ -180,16 +182,28 @@ describe("what main records about the Agent", () => {
     expect(await evolutionHistory(dataRoot, { agentId: Y })).toHaveLength(1);
   });
 
-  it("a deleted Agent's folder is committed by the next merge instead of blocking it", async () => {
+  it("an Agent lifecycle deletion is committed before the next merge", async () => {
     const { dataRoot, repo } = await pool();
-    // The roster deletes an Agent by removing its folder from the checkout.
-    await rm(join(repo, "agents", Y), { recursive: true, force: true });
-    expect((await runGit(repo, ["status", "--porcelain"])).stdout).toContain(`agents/${Y}`);
+    await removeAgentConfig(dataRoot, Y);
+    expect((await runGit(repo, ["status", "--porcelain"])).stdout).toBe("");
     await approve(dataRoot, X, "bundles/mine/patch.yml", "# 改过\n[]\n");
     expect((await runGit(repo, ["status", "--porcelain"])).stdout.trim()).toBe("");
     const tracked = (await runGit(repo, ["ls-files", "agents"])).stdout;
     expect(tracked).toContain(X);
     expect(tracked).not.toContain(Y);
+  });
+
+  it("does not adopt a user's uncommitted configuration deletion while the Agent identity still exists", async () => {
+    const { dataRoot, repo } = await pool();
+    await write(homePath(dataRoot, "agents"), `${Y}/agent.json`, "{}");
+    await rm(join(repo, "agents", Y), { recursive: true, force: true });
+    const before = await headOf(repo);
+    const record = (await startEdit(dataRoot, { name: "tune", purpose: "改", sessionId: "s", agentId: X })).record;
+    await write(record.worktree, "bundles/mine/patch.yml", "# 改过\n[]\n");
+    await commitWorktree(record, "改");
+    expect(await mergeEdit(dataRoot, record, MERGE)).toMatchObject({ status: "blocked" });
+    expect(await headOf(repo)).toBe(before);
+    expect((await runGit(repo, ["status", "--porcelain"])).stdout).toContain(`agents/${Y}`);
   });
 
   it("anything else that is not committed still blocks the merge", async () => {

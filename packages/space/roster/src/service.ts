@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
+import { removeAgentConfig } from "@actspace/harness-repo";
 import { homePath, SpaceServiceError, type AgentConfigSummary, type AgentCreateInput, type AgentDeletePreview, type AgentDetail, type AgentPatch, type AgentRecord,
   type AgentScope, type AgentSessionSummary, type AgentSpaceMembership, type RosterChange, type RosterListOptions, type RosterService, type SpaceRecord } from "@actspace/shared";
 import type { RuntimeSessionListItem } from "@actspace/shared/runtime-v2";
@@ -134,7 +135,7 @@ export class AgentRoster implements RosterService {
     assertAgentId(agentId);
     if (!this.#agents.has(agentId)) return;
     // Remove only this Agent's configuration; the shared bundle pool and all session ownership remain intact.
-    await rm(homePath(this.options.dataRoot, "harnessRepo", "agents", agentId), { recursive: true, force: true });
+    await removeAgentConfig(this.options.dataRoot, agentId);
     await rm(homePath(this.options.dataRoot, "agents", agentId), { recursive: true, force: true });
     this.#agents.delete(agentId);
     this.#emit({ type: "removed", agentId });

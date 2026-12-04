@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, rm } from "node:fs/promises";
+import { createAgentConfig } from "@actspace/harness-repo";
 import { MainAgentInbox } from "@actspace/agent";
 import {
   homePath,
@@ -279,10 +279,7 @@ export class SpaceManager implements SpaceService {
       let undoWorktree: (() => Promise<void>) | undefined;
       try {
         if ("create" in input) {
-          // D2 owns the Agent repository; this first context file is the Space creation boundary.
-          const root = homePath(this.options.dataRoot, "harnessRepo", "agents", agent.id, "context");
-          await mkdir(root, { recursive: true });
-          await writeFile(join(root, "system.md"), input.create.guidance, { mode: 0o600 });
+          await createAgentConfig(this.options.dataRoot, agent.id, input.create.guidance);
         }
         const worker = await this.#createWorker(id, state.record.workDir, agent.id, state.record.members.length === 0);
         sessionId = worker.sessionId;
@@ -304,10 +301,6 @@ export class SpaceManager implements SpaceService {
         if ("create" in input) {
           await this.options.roster.delete(agent.id);
           this.#agents.delete(agent.id);
-          await rm(homePath(this.options.dataRoot, "harnessRepo", "agents", agent.id), {
-            recursive: true,
-            force: true,
-          });
         }
         throw error;
       }

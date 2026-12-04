@@ -2776,6 +2776,9 @@ importers:
       '@actspace/cordis-adapter':
         specifier: workspace:*
         version: link:../../composition/cordis-adapter
+      '@actspace/harness-repo':
+        specifier: workspace:*
+        version: link:../../harness-evolution/harness-repo
       '@actspace/shared':
         specifier: workspace:*
         version: link:../../util/shared
@@ -2804,6 +2807,9 @@ importers:
       '@actspace/cordis-adapter':
         specifier: workspace:*
         version: link:../../composition/cordis-adapter
+      '@actspace/harness-repo':
+        specifier: workspace:*
+        version: link:../../harness-evolution/harness-repo
       '@actspace/roster':
         specifier: workspace:*
         version: link:../roster

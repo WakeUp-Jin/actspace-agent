@@ -53,6 +53,12 @@ harness/repo/
 - `agents/<agentId>/context/` 用上下文自进化 V3 的格式（每个文件开头写 `mode: append` 或 `replace`）。它相当于「只属于这个 Agent 的最后一个包」，排在它启用的其他包之后。
 - 一个 Agent 的 harness = 应用自带的内置插件 + 它的 `harness.yml` + 它的 `context/`。和别的 Agent、和底座之间互不影响；应用升级时内置插件一起升级（概念决策第 8 节）。
 
+Space 新建局部 Worker 时，初始 `harness.yml` 和 guidance（带 `mode: append` 头的 `context/system.md`）由 `harness-repo` 在创建工作记录前一起提交到 `main`；删除 Agent 时也由它提交配置删除。初始化、删除和自进化合并共用一把 main 写锁，提交只包含本次操作的路径，保留其他暂存和未暂存改动。身份编辑和局部转全局只改 `agent.json`，不搬动或重写仓库配置。
+
+旧版本遗留的未跟踪 guidance 在自进化服务打开仓库时受限修复，使后续同步、检查和构建也包含它，合并前再补查一次：只接纳有持久名册记录、`origin: coordinator` 且仍有 Space 协调者添加成员记录的 Agent 的 `agents/<id>/context/system.md`，包括已经提升为全局的成员；原始正文保留并补 append 头，已有合法 append 头原样保留。符号链接、已跟踪文件、其他配置和无来源记录的文件均不自动接纳；疑似已有但无效的头部也留给人工处理。不能识别的文件应先核对内容，再通过该 Agent 的正常修改流程保存所需内容，由用户处理 main 中的原始未提交文件后重试。修复后仍完整执行 main 脏树检查；其他文件或删除不会被猜测为应用写入，也不会自动提交或丢弃。
+
+旧版删除遗留另有一个受限例外：同一 main 写锁内，只有 `agents/<id>/` 配置目录和独立身份 `agents/<id>/agent.json` 都已不存在，并且 main 中该 Agent 的每一个已跟踪文件都恰好是工作区未暂存删除（porcelain 状态精确为 ` D`），才按完整的精确文件集合提交「删除 Agent 配置」。可与上述未跟踪 guidance 同时修复；身份仍在、目录仍在、部分删除、已暂存删除或修改一律保留，继续由脏树检查拒绝合并。其他路径的暂存及未暂存内容不变。
+
 **依赖：上下文自进化 V3。** `context/` 这套做法在本地分支 `actspace-agent-harness-self-improve-v3` 上，还没合进 main。它要先合进 main，本功能才能动手（见总览第 7 节，Q10）。
 
 ## 4. 会话怎么归到一个 Agent 名下
