@@ -6,7 +6,7 @@
 
 | 文件 | 内容 |
 | --- | --- |
-| `plugin.ts` | `prompt.runtime`（`SystemPromptService`）：按 Turn 缓存规则与 Skill 的加载结果，转交 Host 的 `selectSystem`；Host 端口 `actspace.host.prompt` 的类型 |
+| `plugin.ts` | `prompt.runtime`（`SystemPromptService`）：按 Session/Turn 缓存规则与 Skill 的加载结果，同轮多请求复用；收到该 Session 的 `turn/end` 后释放，缺失结束通知时以 256 项先进先出兜底；转交 Host 的 `selectSystem`；Host 端口 `actspace.host.prompt` 的类型 |
 | `host-context.ts` | 读规则文件的两条链（全局：`<dataRoot>/AGENTS.md`、`~/.agents/AGENTS.md`；项目：从 git 根到工作区，每层 `AGENTS.md`、`CLAUDE.md`、`AGENTS.local.md`、`CLAUDE.local.md`，内容相同只留一份，每条链 64 KB）、发现 Skill（`prepareRuntimePromptSource`、`prepareUserPromptSource`）；每个规则文件的来源标识 |
 | `core-contributors.ts` | 内置提示段和模型事实的正文与取舍（Agent / Chat、是否带脚本说明）。改措辞只改这里 |
 | `skills/contributor.ts` | Skill 目录和选中的 Skill 正文 |
@@ -17,3 +17,5 @@
 | `assembler.ts`、`registry.ts`、`context-bridge.ts` | 旧的 `RequestAssembler` 路径：Loop 没配 Context 来源时的回退，只有测试在用；退役见[技术债表](../../../docs/exec-plans/tech-debt-tracker.md)「上下文引擎遗留」 |
 
 测试：`pnpm --filter @actspace/prompt test`。
+
+来源调用传入 `sessionId`，避免 fork 复制的父轮次结束事件清掉仍活跃的父轮来源。未关联 Session 的离线调用只受 256 项上限约束。`UserContextTexts` 只缓存最新一份来源与派生结果，不保留历轮列表。结束后不再读取该轮来源；子 Agent、fork、侧边对话实际运行各有新 Turn，压缩等辅助请求直接构造输入，不复用已结束轮次的来源加载器。
