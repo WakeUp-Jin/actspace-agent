@@ -47,6 +47,7 @@ vi.mock("../components/space/dialogs/ArchiveSpaceDialog", () => ({ ArchiveSpaceD
 vi.mock("../components/space/dialogs/DeleteSpaceDialog", () => ({ DeleteSpaceDialog: () => null }));
 
 import { BasicSection } from "../components/space/settings/BasicSection";
+import { SpaceSettingsCrumb } from "../components/space/settings/SpaceSettingsCrumb";
 import { SpaceSettingsPage } from "../components/space/settings/SpaceSettingsPage";
 import { SubscriptionsSection } from "../components/space/settings/SubscriptionsSection";
 import { SubscriptionForm } from "../components/space/settings/SubscriptionForm";
@@ -180,12 +181,12 @@ describe("基本：失焦自动保存", () => {
     expect(mocks.notifySpace).not.toHaveBeenCalledWith("已保存");
   });
 
-  it("工作目录清空等于回到默认工作区（给 null）", async () => {
+  it("工作目录选最近使用的项：给它的绝对路径", async () => {
     const user = userEvent.setup();
     render(<BasicSection detail={detail} />);
-    await user.clear(screen.getByLabelText(/工作目录/));
-    await user.tab();
-    await waitFor(() => expect(mocks.updateSpace).toHaveBeenCalledWith("spc_1", { workDir: null }));
+    await user.click(screen.getByRole("button", { name: "工作目录" }));
+    await user.click(await screen.findByRole("menuitemradio", { name: /site/ }));
+    await waitFor(() => expect(mocks.updateSpace).toHaveBeenCalledWith("spc_1", { workDir: "/Users/mock/code/site" }));
   });
 
   it("说明按原样保存（不裁空白）", async () => {

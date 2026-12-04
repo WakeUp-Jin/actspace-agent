@@ -1,7 +1,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { useSessionActions } from "../../session/session-actions-context";
 import type { SidebarView } from "../Sidebar";
-import { NewSpaceDialog, RosterPage, SpaceNameMenu, SpaceObjectMenu, SpaceRightPanel, SpaceTabBar, SpaceWorkbench } from "../lazy-pages";
+import { NewSpaceDialog, RosterPage, SpaceNameMenu, SpaceObjectMenu, SpaceRightPanel, SpaceSettingsCrumb, SpaceTabBar, SpaceWorkbench } from "../lazy-pages";
 import { firstActiveSpace } from "./model/space-list-store";
 import { useSpaceList } from "./model/use-space-list";
 import { useSpaceView, viewActions } from "./model/view-store";
@@ -124,6 +124,7 @@ export function useSpaceShell({ view, setView, isCompactLayout, onNavigated, set
   }
 
   const inChat = isSpace && spaceId !== null && screen === "chat";
+  const inSettings = isSpace && spaceId !== null && screen === "settings";
   const hasRightPanel = inChat;
   const rightPanel = spaceId ? <Suspense fallback={null}><SpaceRightPanel spaceId={spaceId} /></Suspense> : null;
   const chromeTitle = view === "roster" ? "Agent 名册" : isSpace ? (screen === "settings" ? "Space 设置" : "Space") : null;
@@ -147,7 +148,9 @@ export function useSpaceShell({ view, setView, isCompactLayout, onNavigated, set
     chromeTitle,
     hasRightPanel,
     rightPanel,
-    chromeCenter: inChat && spaceId ? <Suspense fallback={null}><SpaceTabBar spaceId={spaceId} /></Suspense> : undefined,
+    chromeCenter: inChat && spaceId
+      ? <Suspense fallback={null}><SpaceTabBar spaceId={spaceId} /></Suspense>
+      : inSettings && spaceId ? <Suspense fallback={null}><SpaceSettingsCrumb spaceId={spaceId} /></Suspense> : undefined,
     chromeCenterTrailing: inChat && spaceId ? <Suspense fallback={null}><SpaceNameMenu spaceId={spaceId} /></Suspense> : undefined,
     chromeRightLeading: inChat && spaceId && panelOpen ? <Suspense fallback={null}><SpaceObjectMenu spaceId={spaceId} /></Suspense> : undefined,
     evolutionAgentId,
