@@ -7,6 +7,9 @@ import { HARNESS_CONTROL_SERVICE } from "@actspace/harness-control";
 import { HAND_SERVICE } from "@actspace/hand-service";
 import { CONTEXT_TEXTS_SERVICE } from "@actspace/context-texts";
 import { ROSTER_SERVICE } from "@actspace/roster";
+import { SPACE_SERVICE } from "@actspace/space";
+import { SPACE_BOARD_SERVICE } from "@actspace/space-board";
+import { SUBSCRIPTION_SERVICE } from "@actspace/subscription";
 import { HARNESS_EVOLUTION_SERVICE } from "@actspace/harness-engineer";
 import { HEADLESS_RUNNER_SERVICE } from "@actspace/headless";
 import { AGENT_RUNTIME_SERVICE, SESSION_RUNTIME_SERVICE } from "../service-keys.js";
@@ -34,6 +37,9 @@ export type ProfileServices = {
   readonly "hand.service": ServiceOf<typeof HAND_SERVICE>;
   readonly "context.texts": ServiceOf<typeof CONTEXT_TEXTS_SERVICE>;
   readonly "space.roster": ServiceOf<typeof ROSTER_SERVICE>;
+  readonly "space.service": ServiceOf<typeof SPACE_SERVICE>;
+  readonly "space.board": ServiceOf<typeof SPACE_BOARD_SERVICE>;
+  readonly "im.subscription": ServiceOf<typeof SUBSCRIPTION_SERVICE>;
 };
 
 /**
@@ -53,4 +59,7 @@ export const PROFILE_SERVICE_KEYS: { readonly [K in keyof ProfileServices]: Serv
   "hand.service": HAND_SERVICE,
   "context.texts": CONTEXT_TEXTS_SERVICE,
   "space.roster": ROSTER_SERVICE,
+  "space.service": SPACE_SERVICE,
+  "space.board": SPACE_BOARD_SERVICE,
+  "im.subscription": SUBSCRIPTION_SERVICE,
 });

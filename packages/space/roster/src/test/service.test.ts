@@ -163,4 +163,22 @@ describe("AgentRoster", () => {
     await expect(roster.sessionsOf(agent.id, { limit: 0 })).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
     expect(await roster.detail(agent.id)).toMatchObject({ agent, config: { bundles: [], contextFiles: [] }, spaces: [] });
   });
+
+  it("previews a delete: which Spaces it is in and how many sessions it owns, across pages, without touching anything", async () => {
+    const memberships = [{ spaceId: "spc_one", spaceName: "Build", sessionId: "s-in-space", role: "worker" as const }];
+    const mine = (id: string) => ({ sessionId: id, ownerAgentId: "agt_one", metadata: {}, updatedAt: "2026-12-04T00:00:00Z" });
+    const listSessionsByAgent = vi.fn(async (_id: string, input: { after?: string; limit: number }) => input.after === undefined
+      ? { items: [mine("a"), mine("b")] as never, nextCursor: "page-2" }
+      : { items: [mine("c"), { ...mine("other"), ownerAgentId: "agt_two" }] as never });
+    const { roster } = await setup({ listSessionsByAgent, spacesOf: async id => id === "agt_one" ? memberships : [] });
+    const one = await roster.create({ id: "agt_one", name: "One" });
+    const two = await roster.create({ id: "agt_two", name: "Two" });
+    expect(await roster.previewDelete(one.id)).toEqual({ spaces: memberships, sessionCount: 3 });
+    expect(listSessionsByAgent).toHaveBeenNthCalledWith(1, "agt_one", { limit: 500 });
+    expect(listSessionsByAgent).toHaveBeenNthCalledWith(2, "agt_one", { limit: 500, after: "page-2" });
+    expect((await roster.previewDelete(two.id)).spaces).toEqual([]);
+    expect(await roster.get(one.id)).toEqual(one);
+    await expect(roster.previewDelete("agt_missing")).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(roster.previewDelete("agt_../x")).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+  });
 });

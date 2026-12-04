@@ -338,10 +338,10 @@ export class HarnessEvolution implements HarnessEvolutionService {
     await write;
   }
 
-  async overview(): Promise<EvolutionOverview> {
+  async overview(filter?: EvolutionAgentFilter): Promise<EvolutionOverview> {
     await this.#ready;
     const last = this.#state.lastRun;
-    const edits = await this.#listEdits();
+    const edits = await this.#listEdits(filter);
     const settings = await readEvolutionSettings(this.#deps.dataRoot);
     return {
       state: this.#active ? "running" : !last ? "never-run" : last.outcome === "failed" ? "last-failed" : "idle",

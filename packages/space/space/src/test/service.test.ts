@@ -213,6 +213,7 @@ describe("Space membership and durable messages", () => {
       setSpaceArchived: vi.fn(async () => {}),
       forgetSpace: vi.fn(async () => {}),
       observe: vi.fn(() => () => {}),
+      listProposals: vi.fn(async () => []),
     };
     const f = await fixture({ subscriptions: () => subscriptions }),
       id = f.detail.space.id;

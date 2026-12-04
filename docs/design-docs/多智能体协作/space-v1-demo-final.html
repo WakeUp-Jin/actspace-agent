@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- 文档状态：Space V1 前端演示，终版（以 C 为底：信在对话里 + 右栏动态 + 右栏看板/订阅）；数据为 mock，不作为 Runtime 事实或接口契约。 -->
+<!-- 文档状态：Space V1 前端演示，终版（以 C 为底：信在对话里 + 右栏动态 + 右栏看板）；数据为 mock，不作为 Runtime 事实或接口契约。第二版补了：去掉右栏订阅标签（订阅只在 Space 设置里）、普通会话长出新 Agent 的审批与「留下」、Harness 自进化页按 Agent 区分并带历史和两个开关、Worker 等审批的状态和提醒信、工作树说明、输入框默认用这个 Agent 的模型、名册详情的「配置」小节。 -->
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
@@ -498,7 +498,7 @@ button.pct:hover { background: var(--hover); color: var(--text); }
 .group-head .n { color: var(--faint); font-weight: 400; font-variant-numeric: tabular-nums; }
 .group-head .chev { color: var(--faint); display: flex; transition: transform .2s var(--ease); }
 .group-head[aria-expanded="false"] .chev { transform: rotate(-90deg); }
-/* 等你决定：折叠后也要一眼看到 */
+/* 等审批：折叠后也要一眼看到 */
 .group[data-group="wait"] .group-head { background: var(--warn-soft); color: var(--warn); font-weight: 600; }
 .group[data-group="wait"] .group-head .n, .group[data-group="wait"] .group-head .chev { color: var(--warn); }
 .group[data-group="wait"] .group-head:hover { background: color-mix(in srgb, var(--warn) 18%, var(--warn-soft)); }
@@ -729,19 +729,6 @@ button.bnote:hover { background: var(--hover); }
 .board-guide { margin: 14px 4px 0; padding: 9px 12px; border: 1px dashed var(--line); border-radius: 8px; font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 10px; }
 .board-guide .grow { flex: 1; }
 .rtab.bump { animation: bump .6s var(--ease); }
-/* ---------- 右栏：订阅 ---------- */
-.sbbar { display: flex; align-items: center; gap: 8px; padding: 0 4px 10px; font-size: 12px; color: var(--faint); }
-.sbbar .grow { flex: 1; }
-.sbrow { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; gap: 10px; align-items: center; width: 100%; padding: 9px 8px; border-radius: 8px; cursor: pointer; text-align: left; }
-.sbrow:hover { background: var(--hover); }
-.sbrow + .sbrow { margin-top: 1px; }
-.sbrow .t1 { font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sbrow .t2 { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 6px; margin-top: 2px; font-size: 12px; line-height: 1.5; color: var(--muted); }
-.sbrow .stt { display: inline-flex; align-items: center; gap: 4px; font-weight: 500; }
-.sbrow .stt.ok { color: var(--op); } .sbrow .stt.bad { color: var(--danger); } .sbrow .stt.off { color: var(--faint); }
-.sbrow.off .t1 { color: var(--muted); }
-.sbrow .switch:disabled { opacity: .5; }
-
 /* ---------- 动态 ---------- */
 .feed-top { display: flex; align-items: center; gap: 4px; padding: 0 2px 8px; flex-wrap: wrap; }
 .feed-top .lbl { font-size: 11px; color: var(--faint); margin-right: 4px; }
@@ -772,10 +759,6 @@ button.bnote:hover { background: var(--hover); }
 .arrow { position: relative; flex: none; display: inline-block; width: 14px; height: 12px; color: var(--faint); }
 .arrow .ln { position: absolute; left: 0; right: 2px; top: 50%; height: 1.5px; margin-top: -.75px; background: currentColor; border-radius: 2px; transform-origin: left center; }
 .arrow .hd { position: absolute; right: 1px; top: 50%; width: 6px; height: 6px; margin-top: -3px; border-top: 1.5px solid currentColor; border-right: 1.5px solid currentColor; transform: rotate(45deg); }
-.frow.fresh .arrow { animation: arrow-hot 1.6s var(--ease) both; animation-delay: var(--d, 0ms); }
-.frow.fresh .arrow .ln { animation: arrow-draw .42s var(--ease) both; animation-delay: var(--d, 0ms); }
-.frow.fresh .arrow .hd { animation: arrow-head .42s step-end both; animation-delay: var(--d, 0ms); }
-.frow.fresh .to .av { animation: land .46s cubic-bezier(.3, 1.6, .4, 1) both; animation-delay: calc(var(--d, 0ms) + 330ms); }
 .frow.fresh { animation: rise .26s var(--ease) both; animation-delay: var(--d, 0ms); }
 @keyframes arrow-hot { 0%, 55% { color: var(--op); } 100% { color: var(--faint); } }
 @keyframes arrow-draw { from { transform: scaleX(0); } to { transform: scaleX(1); } }
@@ -871,6 +854,7 @@ button.bnote:hover { background: var(--hover); }
 .xhead .sep { opacity: .5; }
 .xbody { padding: 10px 12px; font-size: 14px; line-height: 1.62; overflow-wrap: anywhere; }
 .xbody small { display: block; margin-top: 4px; font-size: 11px; color: var(--faint); }
+.xbody small .link-btn { font-size: 11px; padding: 0 3px; margin: 0 -1px; text-decoration: underline dotted; text-underline-offset: 2px; }
 .xreply { margin: 0 12px 10px; padding: 8px 10px; border-radius: 8px; background: var(--subtle); display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 8px; align-items: start; font-size: 13px; line-height: 1.55; }
 .xreply .ico { color: var(--muted); margin-top: 2px; display: flex; }
 .xreply .rt { overflow-wrap: anywhere; }
@@ -1052,6 +1036,42 @@ select.input { appearance: none; -webkit-appearance: none; background-image: lin
 .evo.done { opacity: .75; }
 .sess-evo { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); padding: 11px 12px; display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 10px; box-shadow: var(--shadow-card); }
 
+/* ---------- 第二版新增 ---------- */
+.avs { position: absolute; right: -3px; bottom: -3px; width: 8px; height: 8px; border-radius: 99px; background: var(--warn); box-shadow: 0 0 0 1.5px var(--surface); animation: pulse 1.4s ease-in-out infinite; pointer-events: none; }
+.sb .avs, .tabbar .avs { box-shadow: 0 0 0 1.5px var(--sidebar); }
+.wt-note { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--faint); line-height: 1.55; padding: 0 2px; }
+.wt-note svg.i { flex: none; }
+.wt-note code { font-family: var(--mono); font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+.pe-kv { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 8px; margin: 0 13px 6px; font-size: 13px; align-items: center; }
+.pe-kv .k { color: var(--faint); font-size: 12px; }
+.pe-kv .v { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; overflow-wrap: anywhere; }
+.pe-kv .v b { font-weight: 500; }
+.pe-name { max-width: 240px; }
+.own-note { position: sticky; top: 0; z-index: 3; border-bottom: 1px solid var(--line); }
+.own-note .t { flex: 1; min-width: 0; line-height: 1.55; }
+.own-note .t b { color: var(--text); font-weight: 600; }
+.rcard.remind { --rc: var(--warn); }
+.rcard.remind.done { --rc: var(--line-strong); }
+.mchip { height: 28px; padding: 0 6px; border-radius: 6px; display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--muted); flex: none; }
+.mchip:hover { background: var(--hover); color: var(--text); }
+.mchip svg.i { width: 14px; height: 14px; }
+.mchip.changed { color: var(--text); }
+.mhint { font-size: 12px; color: var(--subtle-text); white-space: nowrap; }
+.model-pop { position: fixed; z-index: 55; min-width: 230px; }
+.model-pop .mp-head { padding: 6px 10px 4px; font-size: 11px; color: var(--faint); line-height: 1.5; }
+.model-pop button .ck { width: 14px; display: inline-flex; justify-content: center; }
+.model-pop button .dflt { margin-left: auto; font-size: 11px; color: var(--faint); }
+.user-via { align-self: flex-end; margin-top: -8px; font-size: 11px; color: var(--faint); }
+.evo .ew .who { display: inline-flex; align-items: center; gap: 5px; }
+.evo .ew .who b { font-weight: 500; color: var(--muted); }
+.evo .ea .at { font-size: 11px; color: var(--faint); }
+.checks button .cnt { font-size: 11px; color: var(--warn); font-weight: 600; }
+.cfg-files { display: flex; flex-direction: column; gap: 2px; }
+.cfg-files code { font-family: var(--mono); font-size: 12px; color: var(--text); }
+.cfg-note { margin: 8px 2px 0; font-size: 12px; color: var(--faint); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.panel .prow .t2.wrap { white-space: normal; overflow: visible; line-height: 1.55; }
+@media (max-width: 900px) { .mhint { display: none; } }
+
 /* 占位面板 */
 .ph-panel { display: flex; flex-direction: column; gap: 6px; padding: 4px 2px; }
 .ph-line { height: 9px; border-radius: 5px; background: var(--subtle); }
@@ -1218,7 +1238,7 @@ select.input { appearance: none; -webkit-appearance: none; background-image: lin
     half: '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/>'
   };
   const ic = (n, cls = 'sm') => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${I[n] || ''}</svg>`;
-  const STATUS = { wait: '等你决定', fail: '出错', run: '工作中', result: '有结果', idle: '空闲', paused: '已停下', halt: '停住', gone: '已移出 · 只读' };
+  const STATUS = { wait: '等审批', fail: '出错', run: '工作中', result: '有结果', idle: '空闲', paused: '已停下', halt: '停住', gone: '已移出 · 只读' };
   const ORDER = ['wait', 'fail', 'run', 'result', 'paused', 'idle', 'halt', 'gone'];
   const rnd = n => Math.random().toString(36).slice(2, 2 + n);
   const SRC = {
@@ -1253,7 +1273,7 @@ select.input { appearance: none; -webkit-appearance: none; background-image: lin
   const isViewing = (c, tab) => S.view === 'space' && S.page == null && S.spaceId === c.id && S.tab === tab;
 
   function mkAgent(name, ball, scene, o = {}) {
-    return Object.assign({ name, ball, scene, scope: 'global', chips: [], model: 'Sonnet 5', plugins: ['文件读写', '终端'], prompts: 2 }, o);
+    return Object.assign({ name, ball, scene, scope: 'global', chips: [], model: 'Sonnet 5', plugins: ['文件读写', '终端'], ctxFiles: ['AGENTS.md'], prompts: 2 }, o);
   }
   function mkSpace(id, name, img, workDir, model, instructions) {
     return { id, name, img, workDir, model, instructions: instructions || '', archived: false, members: [], msgs: [], feed: [], ledger: [], board: { tasks: [], notes: [] }, boardDot: false, notesMore: false, library: [], subs: [], openTabs: [], unreadCoord: false };
@@ -1333,6 +1353,14 @@ select.input { appearance: none; -webkit-appearance: none; background-image: lin
     touch(c, 'coord', !!o.live);
     return mid;
   }
+  // 系统提醒信：Worker 等批准等了 10 分钟，协调 Agent 收到
+  function addRemind(c, id, o = {}) {
+    const mid = newMid(), at = o.at || clock(), mins = o.mins || 10;
+    c.msgs.push({ k: 'remind', mid, id, mins, at, state: 'ask' });
+    feedPush(c, { kind: 'remind', from: id, to: ['coord'], text: `在等你批准一个操作，已经等了 ${mins} 分钟`, at, open: { tab: 'coord', mid } }, !!o.live);
+    touch(c, 'coord', !!o.live);
+    return mid;
+  }
   function addExt(c, src, sender, text, o = {}) {
     const mid = newMid(), at = o.at || clock();
     const m = { k: 'ext', mid, src, sender, sub: o.sub || '', text, at, canReply: o.canReply !== false && SRC[src].reply, noReplyWhy: o.noReplyWhy || '', reply: null, extra: o.extra || '' };
@@ -1350,12 +1378,13 @@ select.input { appearance: none; -webkit-appearance: none; background-image: lin
   /* ---------- 初始数据 ---------- */
   function baseState() {
     const agents = {
-      fe: mkAgent('前端 Agent', 'lilac', 'Web 界面和交互，偏 React。', { chips: ['React', '状态管理', '浏览器'], plugins: ['文件读写', '终端', '浏览器', '测试运行'], prompts: 4 }),
-      te: mkAgent('测试 Agent', 'forest', '补测试，修不稳定的测试。', { chips: ['Vitest', '覆盖率', '快照'], plugins: ['文件读写', '终端', '测试运行'], prompts: 3 }),
-      be: mkAgent('后端 Agent', 'peach', '服务端接口、数据访问和迁移。', { chips: ['TypeScript', 'SQL 迁移', '接口'], plugins: ['文件读写', '终端', '数据库'], prompts: 5, model: 'Opus 5' }),
-      rv: mkAgent('审查 Agent', 'ink', '读 diff，挑出风险和前后不一致的地方。', { chips: ['Diff', '安全', '风格'], plugins: ['文件读写'], prompts: 2 }),
-      db: mkAgent('数据库 Agent', 'cream', '表结构、索引和查询计划。', { chips: ['PostgreSQL', '索引', '迁移审查'], plugins: ['文件读写', '数据库'], prompts: 3 }),
-      ui: mkAgent('界面还原', 'lilac', '按设计稿还原界面细节。', { chips: ['CSS', '设计 token', '截图对比'], plugins: ['文件读写', '浏览器'], prompts: 2 }),
+      fe: mkAgent('前端 Agent', 'lilac', 'Web 界面和交互，偏 React。', { chips: ['React', '状态管理', '浏览器'], plugins: ['文件读写', '终端', '浏览器', '测试运行'], ctxFiles: ['AGENTS.md', '前端约定.md', '组件拆分.md'], prompts: 4 }),
+      te: mkAgent('测试 Agent', 'forest', '补测试，修不稳定的测试。', { chips: ['Vitest', '覆盖率', '快照'], plugins: ['文件读写', '终端', '测试运行'], ctxFiles: ['AGENTS.md', '测试写法.md'], prompts: 3 }),
+      be: mkAgent('后端 Agent', 'peach', '服务端接口、数据访问和迁移。', { chips: ['TypeScript', 'SQL 迁移', '接口'], plugins: ['文件读写', '终端', '数据库'], ctxFiles: ['AGENTS.md', '接口约定.md', '迁移须知.md'], prompts: 5, model: 'Opus 5' }),
+      rv: mkAgent('审查 Agent', 'ink', '读 diff，挑出风险和前后不一致的地方。', { chips: ['Diff', '安全', '风格'], plugins: ['文件读写'], ctxFiles: ['AGENTS.md', '审查清单.md'], prompts: 2 }),
+      db: mkAgent('数据库 Agent', 'cream', '表结构、索引和查询计划。', { chips: ['PostgreSQL', '索引', '迁移审查'], plugins: ['文件读写', '数据库'], ctxFiles: ['AGENTS.md', '索引规范.md'], prompts: 3 }),
+      ui: mkAgent('界面还原', 'lilac', '按设计稿还原界面细节。', { chips: ['CSS', '设计 token', '截图对比'], plugins: ['文件读写', '浏览器'], ctxFiles: ['AGENTS.md', '设计 token 对照.md'], prompts: 2 }),
+      my: mkAgent('我的 Agent', 'ink', '以前攒下来的做法都在这里。想要它们，就在它下面开会话。', { chips: ['周报', '先说结论'], plugins: ['文件读写', '终端', '出周报'], ctxFiles: ['AGENTS.md', '先说结论.md', '周报格式.md'], prompts: 3 }),
       doc: mkAgent('文档整理', 'cream', '把结论整理成能直接发布的文档。', { scope: 'local', space: 'sp1', plugins: ['文件读写'], prompts: 1 }),
       olddoc: mkAgent('迁移脚本', 'ink', '把旧结算页的数据迁到新结构。', { scope: 'local', space: 'sp3', plugins: ['文件读写', '终端'], prompts: 1 })
     };
@@ -1364,7 +1393,7 @@ select.input { appearance: none; -webkit-appearance: none; background-image: lin
       agents, spaces: [], accounts: [], chats: {}, chatOrder: [], chatId: null, newPick: 'base', agentId: null,
       rpOpen: true, rpCtx: {}, objMenu: false, spaceMenu: false, tabMenu: false,
       open: new Set(), openTasks: new Set(), pop: null, hlBoard: null, collapsed: {}, archivedOpen: false,
-      trayOpen: false, trayIdx: 0, q: '', evoFilter: 'all', evo: [], freshFeed: null, freshCard: null,
+      trayOpen: false, trayIdx: 0, q: '', evoFilter: 'all', evo: [], ownPkg: true, disableCustom: false, sendModel: null, freshFeed: null, freshCard: null,
       playing: false, playTok: 0, grow: null, confirmAction: null
     };
   }
@@ -1419,6 +1448,9 @@ select.input { appearance: none; -webkit-appearance: none; background-image: lin
     te.transcript.push({ k: 'line', k1: '读取', t: 'src/checkout/PaymentPicker.test.tsx' });
     doc.transcript.push({ k: 'line', k1: '读取', t: 'library/added/checkout-spec.md' }, { k: 'line', k1: '新建', t: 'library/artifacts/migration-notes.md', diff: [38, 0] });
     be.transcript.push({ k: 'line', k1: '读取', t: 'src/orders/schema.ts' }, { k: 'line', k1: '读取', t: 'src/orders/service.ts' });
+    // 前端先到，用原目录；之后改同一个仓库的 Worker 各开一个工作树，记录开头写一行说明
+    te.transcript.unshift({ k: 'wtnote', first: 'fe', path: '~/.actspace/worktrees/te/checkout-web' });
+    be.transcript.unshift({ k: 'wtnote', first: 'fe', path: '~/.actspace/worktrees/be/checkout-web' });
     // 09:30 前端给测试发消息，再同时发给测试和文档整理
     c.msgs.push({ k: 'div', t: '09:30' });
     addMsg(c, 'fe', ['te'], '模块接口定了：只有 value 和 onChange。可以照这个写用例了。', { at: '09:30' });
@@ -1466,7 +1498,7 @@ select.input { appearance: none; -webkit-appearance: none; background-image: lin
     addExt(c, 'hook', '发布回调', 'deploy.finished · staging-2 · 成功', { at: '10:17', sub: '发布回调', canReply: false, noReplyWhy: 'webhook 没有回复' });
     // 10:19 后端卡住：等批准
     c.msgs.push({ k: 'div', t: '10:19' });
-    addResult(c, 'be', 'stuck', { at: '10:19', reason: '在等你批准，超过 10 分钟', text: '迁移命令还没批准，接口层已改完。', left: ['T4'] });
+    addRemind(c, 'be', { at: '10:19', mins: 10 });
     c.msgs.push({ k: 'coord', t: '[[be]] 在等你批准迁移命令，批准后它会继续。其他几件在往下走。' });
     fe.transcript.push({ k: 'board-in', author: 'doc', text: '迁移说明放在库里：migration-notes.md。', at: '10:08', nid: 'N1' });
     // 成员状态
@@ -1501,10 +1533,10 @@ select.input { appearance: none; -webkit-appearance: none; background-image: lin
   }
   function seedChats() {
     S.chats = {
-      c1: { id: 'c1', agent: 'te', title: '', time: '1h', msgs: [{ k: 'user', t: '帮我看看 orders 模块的覆盖率' }, { k: 'actor', t: '看过了：整体 82%，paymentRetry 只有 31%。要不要我先补这一块？' }] },
+      c1: { id: 'c1', agent: 'te', title: '', time: '1h', msgs: [{ k: 'user', t: '帮我看看 orders 模块的覆盖率' }, { k: 'actor', t: '看过了：整体 82%，paymentRetry 只有 31%。要不要我先补这一块？' }, { k: 'actor', t: '另外，这类事我想改一下自己的做法：' }, { k: 'pedit', id: 'pe1', agent: 'te', kind: '提示词', t: '覆盖率低于 60% 的模块，先补用例再汇报', state: 'ask' }] },
       c2: { id: 'c2', agent: 'te', title: '补 paymentRetry 的用例', time: '昨天', msgs: [{ k: 'user', t: 'paymentRetry 的重试上限没人测，帮我补一组用例。' }, { k: 'actor', t: '补了 4 条：重试到上限、中途成功、间隔退避、取消。都在 paymentRetry.test.ts 里。' }] },
       p1: { id: 'p1', agent: null, title: '修复登录页的样式抖动', running: true, msgs: [] },
-      p2: { id: 'p2', agent: null, title: '排查 CI 偶发失败', msgs: [] },
+      p2: { id: 'p2', agent: null, title: '排查 CI 偶发失败', msgs: [{ k: 'user', t: '这周 checkout-web 的流水线有 4 次莫名其妙变红，帮我排查一下。' }, { k: 'actor', t: '看过了：4 次都是同一条用例不稳定，重跑就过。以后碰到这种情况，我想先把用例隔离，再去找原因。这是对我自己做法的一个修改：' }, { k: 'pedit', id: 'pe2', agent: null, newAgent: true, name: '稳定性排查', scene: '排查不稳定的用例和偶发失败。', kind: '提示词', t: '遇到不稳定的用例，先隔离，再找原因', state: 'ask' }] },
       p3: { id: 'p3', agent: null, title: '整理周报', msgs: [{ k: 'user', t: '把这周的进展整理成周报：标题、本周完成、下周计划。' }, { k: 'actor', t: '整理好了。以后你可以直接说「出周报」，我按这个格式来。' }, { k: 'evo', state: 'ask' }] },
       p4: { id: 'p4', agent: null, title: '给设置页加搜索', msgs: [] }
     };
@@ -1514,9 +1546,12 @@ select.input { appearance: none; -webkit-appearance: none; background-image: lin
     S.evo = [
       { id: 'e1', agent: 'fe', type: '提示词', t: '写组件前先查已有的设计 token', b: '最近 3 次拆组件，都是写完才发现 token 已经有现成的。', src: '来自 结算页改版 的工作记录', state: 'ask' },
       { id: 'e2', agent: 'te', type: '规则', t: '不稳定的用例先隔离，再找原因', b: '同一条用例这周失败了 4 次，每次都是重跑才过。', src: '来自 一对一对话', state: 'ask' },
-      { id: 'e3', agent: 'base', type: '新建 Agent', t: '新建一个「周报整理」Agent', b: '最近 5 次普通会话，都在按同一个格式整理周报。', src: '来自 普通会话的历史', state: 'ask', newAgent: { name: '周报整理', ball: 'ink', scene: '按固定格式整理周报。' } },
-      { id: 'e4', agent: 'be', type: 'Skill', t: '迁移前先写回滚语句', b: '', src: '来自 结算页改版 的工作记录', state: 'ok' },
-      { id: 'e5', agent: 'te', type: '工具说明', t: '跑测试前先确认数据库在线', b: '', src: '来自 结算页改版 的工作记录', state: 'no' }
+      { id: 'e6', agent: 'my', type: 'context 文件', t: '回答先给结论，再给理由', b: '最近 4 次你都让它「先说结论」。', src: '来自 一对一对话', state: 'ask' },
+      { id: 'e3', agent: 'base', type: '新建 Agent', t: '新建一个「周报整理」Agent', b: '最近 5 次普通会话，都在按同一个格式整理周报。底座不改，批准后长出一个新的 Agent。', src: '来自 普通会话的历史', state: 'ask', newAgent: { name: '周报整理', ball: 'ink', scene: '按固定格式整理周报。' } },
+      { id: 'e4', agent: 'be', type: 'Skill', t: '迁移前先写回滚语句', b: '', src: '来自 结算页改版 的工作记录', state: 'ok', at: '昨天 18:20' },
+      { id: 'e5', agent: 'te', type: '工具说明', t: '跑测试前先确认数据库在线', b: '', src: '来自 结算页改版 的工作记录', state: 'no', at: '昨天 14:05' },
+      { id: 'e7', agent: 'my', type: '插件包', t: '出周报的小插件', b: '', src: '来自 一对一对话', state: 'ok', at: '11-30' },
+      { id: 'e8', agent: 'doc', type: '提示词', t: '写完先对一遍按钮文案', b: '', src: '来自 结算页改版 的工作记录', state: 'ok', at: '昨天 10:20' }
     ];
   }
 
@@ -1529,8 +1564,10 @@ select.input { appearance: none; -webkit-appearance: none; background-image: lin
     if (String(id).startsWith('ext:')) return `<span class="av ext av${size}" title="外部 · ${esc(nameOf(id))}">${ic((SRC[id.slice(4)] || {}).icon || 'ext', '')}</span>`;
     const a = A(id);
     if (!a) return `<span class="av av${size}"></span>`;
-    return `<span class="av av${size}${a.scope === 'local' ? ' local' : ''}${o.working ? ' working' : ''}" data-av="${id}"><img src="${ballImg(a.ball)}" alt=""></span>`;
+    return `<span class="av av${size}${a.scope === 'local' ? ' local' : ''}${o.working ? ' working' : ''}" data-av="${id}"><img src="${ballImg(a.ball)}" alt="">${o.st === 'wait' ? '<i class="avs" title="等审批"></i>' : ''}</span>`;
   }
+  // 成员在等审批时，头像右下角多一个和状态点同色的小点
+  const wst = id => { const c = cur(), m = id === 'coord' ? null : member(id, c); return m && m.status === 'wait' && !c.archived ? 'wait' : ''; };
   const spaceAv = (c, size) => `<span class="av av${size}"><img src="${SPACE_IMG(c.img)}" alt=""></span>`;
   let toastTimer = null;
   function toast(msg) {
@@ -1556,7 +1593,7 @@ select.input { appearance: none; -webkit-appearance: none; background-image: lin
       const w = s.archived ? 0 : waitN(s);
       return `<button type="button" class="row${s.archived ? ' arch' : ''}" data-act="pick-space" data-id="${s.id}" aria-current="${S.view === 'space' && S.spaceId === s.id}">
         <span class="ico">${spaceAv(s, 18)}</span><span class="name">${esc(s.name)}</span>
-        <span class="right">${w > 0 ? `<span class="badge-warn" title="${w} 个等你决定">${w}</span>` : s.archived ? '<span class="st">只读</span>' : (s.members.length === 0 ? '<span class="st">空</span>' : '')}</span></button>`;
+        <span class="right">${w > 0 ? `<span class="badge-warn" title="${w} 个在等审批">${w}</span>` : s.archived ? '<span class="st">只读</span>' : (s.members.length === 0 ? '<span class="st">空</span>' : '')}</span></button>`;
     };
     const active = S.spaces.filter(s => !s.archived), arch = S.spaces.filter(s => s.archived);
     const chatRow = id => {
@@ -1597,7 +1634,7 @@ select.input { appearance: none; -webkit-appearance: none; background-image: lin
     if (S.tab === 'coord') c.unreadCoord = false;
   }
   let shownTab = null;
-  const tabDot = m => m.status === 'wait' ? '<span class="dot wait" title="等你决定"></span>' : m.status === 'fail' ? '<span class="dot fail" title="出错"></span>' : '';
+  const tabDot = m => m.status === 'wait' ? '<span class="dot wait" title="等审批"></span>' : m.status === 'fail' ? '<span class="dot fail" title="出错"></span>' : '';
   function renderTabs() {
     const strip = $('tabs');
     const wrap = $('spaceMenuWrap');
@@ -1715,7 +1752,8 @@ select.input { appearance: none; -webkit-appearance: none; background-image: lin
   function renderMsg(m, c) {
     const d = m.mid ? ` data-mid="${m.mid}"` : '';
     if (m.k === 'div') return `<div class="divider">${esc(m.t)}</div>`;
-    if (m.k === 'user') return `<div class="user-msg">${esc(m.t)}</div>`;
+    if (m.k === 'user') return `<div class="user-msg">${esc(m.t)}</div>${m.via ? `<div class="user-via">这一次用 ${esc(m.via)}</div>` : ''}`;
+    if (m.k === 'remind') return renderRemind(m, d);
     if (m.k === 'coord') return `<div class="coord-msg"><p>${renderInline(m.t)}</p></div>`;
     if (m.k === 'think') return `<div class="think"><span class="shimmer">${esc(m.t)}</span></div>`;
     if (m.k === 'tool') return `<div class="tline"><span class="k">${esc(m.verb)}</span><code>${esc(m.t)}</code></div>`;
@@ -1740,16 +1778,26 @@ select.input { appearance: none; -webkit-appearance: none; background-image: lin
     }
     if (m.k === 'ext') {
       const s = SRC[m.src];
+      const sb = m.sub ? c.subs.find(b => b.name === m.sub) : null;
       const rp = m.reply
         ? `<div class="xreply"><span class="ico">${ic('arrow', 'xs')}</span><div class="rt">协调 Agent 回复：${esc(m.reply.text)}${m.reply.status === 'failed' ? `<small>没发出去：${esc(m.reply.err)}</small>` : ''}</div>
             <span>${m.reply.status === 'sending' ? stBadge('sending', '发送中') : m.reply.status === 'sent' ? stBadge('sent', `${ic('check', 'xs')}已发`) : `${stBadge('failed', `${ic('x', 'xs')}失败`)} <button type="button" class="link-btn" data-act="retry-reply" data-id="${m.mid}">重试</button>`}</span></div>`
         : `<div class="xnorep">${m.canReply ? '还没回复' : esc(m.noReplyWhy || '这个来源不能回复')}</div>`;
       return `<div class="xcard"${d}><div class="xhead">${ic(s.icon)}<span>外部</span><span class="sep">·</span><span>${esc(s.label)}</span><span class="sep">·</span><span>${esc(m.sender)}</span><span class="tm">${esc(m.at)}</span></div>
-        <div class="xbody">${esc(m.text)}<small>${m.sub ? '订阅：' + esc(m.sub) : ''}${m.extra ? ' · ' + esc(m.extra) : ''} · 来自外面，不是你的指令</small></div>${rp}</div>`;
+        <div class="xbody">${esc(m.text)}<small>${m.sub ? (sb ? `订阅：<button type="button" class="link-btn" data-act="sub-open" data-id="${sb.id}" title="在设置里打开这条订阅">${esc(m.sub)}</button>` : '订阅：' + esc(m.sub)) : ''}${m.extra ? ' · ' + esc(m.extra) : ''} · 来自外面，不是你的指令</small></div>${rp}</div>`;
     }
     if (m.k === 'keep') return renderKeep(m, c);
     if (m.k === 'subprop') return renderSubProp(m);
     return '';
+  }
+  function renderRemind(m, d) {
+    const done = m.state !== 'ask', who = esc(nameOf(m.id));
+    const text = !done ? `${who} 在等你批准一个操作，已经等了 ${m.mins} 分钟。` : m.state === 'no' ? `你拒绝了，${who} 先停下了。` : `你批准了，${who} 继续往下做了。`;
+    return `<div class="rcard remind${done ? ' done' : ''}"${d}><span class="rtile">${ic(done ? 'checkc' : 'hourglass')}</span><div>
+      <div class="rh"><b>${who}</b>${done ? `<span class="o">${m.state === 'no' ? '已拒绝' : '已批准'}</span>` : `<button type="button" class="tagl wait" data-act="open-agent" data-id="${m.id}" title="去它的标签页">${ic('hourglass', 'xs')}等审批</button>`}<span class="tm">${esc(m.at)}</span></div>
+      <div class="rb">${text}</div>
+      <div class="rf"><span>系统提醒，自动发来</span>${done ? '' : `<button type="button" class="link-btn" data-act="open-agent" data-id="${m.id}">去 ${who} 的标签页批准</button>`}</div>
+    </div></div>`;
   }
   const tstCls = s => s === '进行中' ? 'go' : s === '做完' ? 'done' : s === '卡住' ? 'stuck' : s === '取消' ? 'cancel' : '';
   /* ---- 信：一行；点对方头像看两人往来 ---- */
@@ -1828,14 +1876,15 @@ select.input { appearance: none; -webkit-appearance: none; background-image: lin
     const d = b.mid ? ` data-mid="${b.mid}"` : '';
     if (b.k === 'task') return `<div class="divider task">开始 · ${esc(b.t)} · ${esc(b.at)}</div>`;
     if (b.k === 'stopped') return `<div class="divider task">${ic('stop', 'xs')}你停下了这一轮 · ${esc(b.at)}</div>`;
-    if (b.k === 'user') return `<div class="user-msg">${esc(b.t)}</div>`;
+    if (b.k === 'wtnote') return `<div class="wt-note">${ic('branch', 'xs')}<span>和 ${esc(nameOf(b.first))} 改同一个仓库，我在工作树 <code>${esc(b.path)}</code> 里工作</span></div>`;
+    if (b.k === 'user') return `<div class="user-msg">${esc(b.t)}</div>${b.via ? `<div class="user-via">这一次用 ${esc(b.via)}</div>` : ''}`;
     if (b.k === 'msg-in' || b.k === 'msg-out') return renderMail(b, m.id, c);
     if (b.k === 'board-in') return `<button type="button" class="bnote" data-act="open-board" data-id="${b.nid || ''}" title="在右栏看板里看这条通知">${ic('bell', 'xs')}<span><b>看板通知</b> · ${esc(nameOf(b.author))}：${esc(b.text)}</span></button>`;
     if (b.k === 'line') return `<div class="aline"><span class="k">${esc(b.k1)}</span><code>${esc(b.t)}</code>${b.diff ? `<span class="diff"><span class="a">+${b.diff[0]}</span> <span class="d">−${b.diff[1]}</span></span>` : ''}</div>`;
     if (b.k === 'text') return `<div class="atext">${renderInline(b.t)}</div>`;
     if (b.k === 'typing') return `<div class="typing"><i></i><i></i><i></i></div>`;
     if (b.k === 'approval') {
-      if (m.status === 'wait' && m.approval && !c.archived) return `<div class="approval-card"><div class="ac-head">${ic('shield')} 想运行一条命令</div><pre>${esc(m.approval.cmd)}</pre><p class="ac-why">${esc(m.approval.why)}</p>
+      if (m.status === 'wait' && m.approval && !c.archived) return `<div class="approval-card"><div class="ac-head">${ic('shield')} 想运行一条命令${m.time ? `<span class="tagl wait" style="margin-left:auto">已等了 ${esc(m.time)}</span>` : ''}</div><pre>${esc(m.approval.cmd)}</pre><p class="ac-why">${esc(m.approval.why)}</p>
         <div class="ac-acts"><button type="button" class="btn" data-act="deny-agent" data-id="${m.id}">拒绝</button><button type="button" class="btn primary" data-act="run-agent" data-id="${m.id}">运行</button></div></div>`;
       return `<div class="approval-card"><div class="ac-done">${ic(m.denied ? 'x' : 'check', 'xs')}${m.denied ? '已拒绝这条命令，等你给别的方向。' : '已批准，继续往下做。'}</div></div>`;
     }
@@ -1852,7 +1901,7 @@ select.input { appearance: none; -webkit-appearance: none; background-image: lin
     const n = st => c.members.filter(m => m.status === st).length;
     const waitOthers = trayList().length;
     const parts = [];
-    if (waitOthers) parts.push(`<button type="button" class="pill warn" data-act="pill-wait" aria-pressed="${S.trayOpen}"><span class="dot wait"></span>${waitOthers} 等你决定</button>`);
+    if (waitOthers) parts.push(`<button type="button" class="pill warn" data-act="pill-wait" aria-pressed="${S.trayOpen}"><span class="dot wait"></span>${waitOthers} 等审批</button>`);
     ['fail', 'run', 'result', 'idle'].forEach(st => { if (n(st)) parts.push(`<button type="button" class="pill" data-act="pill-other"><span class="dot ${st}"></span>${n(st)} ${STATUS[st]}</button>`); });
     $('pills').innerHTML = parts.join('');
   }
@@ -1863,16 +1912,36 @@ select.input { appearance: none; -webkit-appearance: none; background-image: lin
     if (!open) { $('trayBody').innerHTML = ''; $('trayActs').innerHTML = ''; $('trayAv').innerHTML = ''; return; }
     S.trayIdx = Math.min(S.trayIdx, list.length - 1);
     const m = list[S.trayIdx];
-    $('trayAv').innerHTML = av(m.id, 22);
+    $('trayAv').innerHTML = av(m.id, 22, { st: 'wait' });
     $('trayBody').innerHTML = `<div class="t1">${esc(nameOf(m.id))} 想运行一条命令</div><div class="t2">${esc(m.approval.cmd)}</div>`;
     $('trayActs').innerHTML = `${list.length > 1 ? `<button type="button" class="btn nav" data-act="tray-prev" aria-label="上一个">${ic('left', 'xs')}</button><span class="pager">${S.trayIdx + 1}/${list.length}</span><button type="button" class="btn nav" data-act="tray-next" aria-label="下一个">${ic('right', 'xs')}</button>` : ''}
       <button type="button" class="btn ghost" data-act="tray-view" data-id="${m.id}">查看</button><button type="button" class="btn" data-act="deny-agent" data-id="${m.id}">拒绝</button><button type="button" class="btn primary" data-act="run-agent" data-id="${m.id}">运行</button>`;
+  }
+  // 输入框的模型：默认是这个 Agent 配好的（协调 Agent 取 Space 设置，Worker 取名册）；改了只管这一次发送
+  function modelCtx() {
+    if (S.view !== 'space' || S.page != null) return null;
+    const c = cur(); if (c.archived) return null;
+    const def = S.tab === 'coord' ? c.model : (A(S.tab) || {}).model;
+    if (!def) return null;
+    const key = c.id + ':' + S.tab, o = S.sendModel && S.sendModel.key === key ? S.sendModel.m : null;
+    return { key, def, eff: o || def, changed: !!o && o !== def };
+  }
+  function openModelPop(anchor) {
+    const mc = modelCtx(); if (!mc) return;
+    const r = anchor.getBoundingClientRect(), left = Math.max(8, Math.min(innerWidth - 246, r.left));
+    S.pop = { kind: 'model' };
+    $('popRoot').innerHTML = `<div class="pop-menu model-pop" role="menu" aria-label="选模型" style="left:${left}px;bottom:${innerHeight - r.top + 6}px">
+      <div class="mp-head">${S.tab === 'coord' ? '协调 Agent 的模型，来自 Space 设置' : esc(nameOf(S.tab)) + ' 的模型，来自名册'}。选别的，只影响这一次发送。</div>
+      ${MODELS.map(x => `<button type="button" role="menuitemradio" aria-checked="${x === mc.eff}" data-act="model-pick" data-v="${x}"><span class="ck">${x === mc.eff ? ic('check', 'xs') : ''}</span>${x}${x === mc.def ? '<span class="dflt">这个 Agent 的模型</span>' : ''}</button>`).join('')}
+      <div class="sep"></div><button type="button" data-act="model-cfg">${ic('gear')}<span>改它的默认模型</span></button></div>`;
   }
   function renderStatus() {
     const f = (icon, t) => `<span class="f">${ic(icon)}<span>${esc(t)}</span></span>`;
     let facts = [], pct = 0;
     if (S.view === 'space') { const c = cur(); facts = [f('folder', c.workDir || '默认工作区')]; if (S.tab !== 'coord') facts.push(f('laptop', '本机')); pct = S.tab === 'coord' ? 34 : 21; }
     else if (S.view === 'chat' || S.view === 'newchat') { facts = [f('folder', 'checkout-web'), f('laptop', '本机')]; pct = 12; }
+    const mc = modelCtx();
+    if (mc) facts.push(`<span class="f"><button type="button" class="mchip${mc.changed ? ' changed' : ''}" data-act="model" aria-haspopup="menu" title="${mc.changed ? '只这一次用 ' + esc(mc.eff) + '，平时用 ' + esc(mc.def) : '这个 Agent 的模型，点开可以只换这一次'}">${ic('cpu')}<span>${esc(mc.eff)}</span>${ic('chev', 'xs')}</button><span class="mhint">${mc.changed ? '只这一次 · 平时用 ' + esc(mc.def) : '这个 Agent 的模型'}</span></span>`);
     facts.push(`<button type="button" class="perm" data-act="perm">${ic('shieldCheck')}<span>自动</span>${ic('chev', 'xs')}</button>`);
     $('statusRow').innerHTML = `<div class="facts">${facts.join('<span class="sep">·</span>')}</div><span class="pct" title="上下文已用 ${pct}%"><span class="ctx-ring" style="--p:${pct}"></span>${pct}%</span>`;
   }
@@ -1881,7 +1950,6 @@ select.input { appearance: none; -webkit-appearance: none; background-image: lin
   const KIND = {
     feed: { label: '动态', icon: 'activity', desc: 'Space 里发生的事，一条时间线' },
     board: { label: '看板', icon: 'board', desc: '任务和通知' },
-    subs: { label: '订阅', icon: 'rss', desc: '外面来的消息从哪来' },
     members: { label: '成员', icon: 'users', desc: '谁在做什么' },
     lib: { label: '库', icon: 'lib', desc: 'Agent 的产出和你放进去的文件' },
     files: { label: '文件', icon: 'folderTree', desc: '浏览工作目录' },
@@ -1889,7 +1957,7 @@ select.input { appearance: none; -webkit-appearance: none; background-image: lin
     review: { label: 'Review', icon: 'branch', desc: '这次的改动' },
     ctx: { label: '上下文', icon: 'eye', desc: '上下文用了多少' }
   };
-  const FIXED_KINDS = ['feed', 'board', 'subs', 'members', 'lib'];
+  const FIXED_KINDS = ['feed', 'board', 'members', 'lib'];
   const SPACE_KINDS = ['files', 'term', 'review', 'ctx'];
   const CHAT_KINDS = ['files', 'review', 'term', 'ctx'];
   const ctxKey = () => S.view === 'chat' ? 'chat:' + S.chatId : S.view === 'space' && S.page == null ? S.spaceId + ':' + S.tab : null;
@@ -1901,7 +1969,7 @@ select.input { appearance: none; -webkit-appearance: none; background-image: lin
     return S.rpCtx[k];
   }
   function openKind(kind) {
-    const x = rpCtx(); if (!x) return;
+    const x = rpCtx(); if (!x || !KIND[kind]) return;
     if (!x.tabs.some(t => t.id === kind)) x.tabs.push({ id: kind, kind });
     x.active = kind; S.rpOpen = true;
   }
@@ -1932,7 +2000,6 @@ select.input { appearance: none; -webkit-appearance: none; background-image: lin
     body.innerHTML = kind === 'launcher' ? renderLauncher()
       : kind === 'feed' ? renderFeed(c, x)
       : kind === 'board' ? renderBoard(c)
-      : kind === 'subs' ? renderSubsPanel(c)
       : kind === 'members' ? renderMembers(c)
       : kind === 'lib' ? renderLib(c)
       : renderPlaceholder(kind);
@@ -1995,40 +2062,26 @@ select.input { appearance: none; -webkit-appearance: none; background-image: lin
       <div class="board-guide">${ic('msg', 'xs')}<span class="grow">想加活，对协调 Agent 说</span><button type="button" class="btn" data-act="say-coord">去说</button></div>`;
   }
 
-  /* ---------- 订阅 ---------- */
-  function renderSubsPanel(c) {
-    const rows = c.subs.map(sb => {
-      const st = subState(sb);
-      const stt = st.cls === 'ok' ? `<span class="stt ok">${ic('checkc', 'xs')}已连接</span>` : st.cls === 'bad' ? `<span class="stt bad">${ic('alert', 'xs')}出错</span>` : `<span class="stt off">${ic('pause', 'xs')}已关</span>`;
-      const tail = st.why ? `<span style="color:var(--danger)">${esc(st.why)}</span>` : sb.last ? `上次收到 ${esc(sb.last)}` : '还没收到过';
-      return `<div class="sbrow${st.cls === '' ? ' off' : ''}" role="button" tabindex="0" data-act="sub-edit-rp" data-id="${sb.id}" title="打开它的编辑">
-        ${srcTile(sb.source)}<div style="min-width:0"><div class="t1">${esc(sb.name)}</div><div class="t2">${stt}<span>${tail}</span></div></div>
-        <button type="button" class="switch" role="switch" aria-checked="${sb.on}" aria-label="开关 ${esc(sb.name)}" data-act="sub-toggle" data-id="${sb.id}"${c.archived ? ' disabled' : ''}></button></div>`;
-    }).join('');
-    return `<div class="sbbar"><span class="grow">${c.subs.length} 条订阅</span>${c.archived ? '' : `<button type="button" class="btn" data-act="sub-new-rp">${ic('plus', 'xs')}新建订阅</button>`}</div>
-      ${rows || `<div class="empty">${ic('rss')}<div>还没有订阅。<br>外面来的消息，会从这里进协调 Agent。</div></div>`}`;
-  }
-
   /* ---------- 动态 ---------- */
   const feedHas = (e, id) => e.from === id || e.to.includes(id);
   function frowHtml(e) {
     const elapsed = e.born ? Date.now() - e.born : 99999;
     const fresh = e.born && elapsed < 1500;
     const tos = e.to;
-    const toHtml = tos.slice(0, 3).map(t => av(t, 20)).join('') + (tos.length > 3 ? `<span class="more">+${tos.length - 3}</span>` : '');
+    const toHtml = tos.slice(0, 3).map(t => av(t, 20, { st: wst(t) })).join('') + (tos.length > 3 ? `<span class="more">+${tos.length - 3}</span>` : '');
     let metaTo = joinNames(tos);
     if (e.kind === 'reply') metaTo = `${nameOf(e.to[0])} · ${e.who}`;
-    const kk = { result: OUT[e.outcome] ? `<span class="k ${OUT[e.outcome].cls || 'ok'}">${ic(OUT[e.outcome].icon, 'xs')}${OUT[e.outcome].label}</span>` : '', ext: `<span class="k ext">外部</span>`, board: '', join: '', reply: '', assign: '', msg: '' }[e.kind] || '';
+    const kk = { remind: `<span class="k stuck">${ic('hourglass', 'xs')}等审批</span>`, result: OUT[e.outcome] ? `<span class="k ${OUT[e.outcome].cls || 'ok'}">${ic(OUT[e.outcome].icon, 'xs')}${OUT[e.outcome].label}</span>` : '', ext: `<span class="k ext">外部</span>`, board: '', join: '', reply: '', assign: '', msg: '' }[e.kind] || '';
     const st = e.kind === 'reply' && e.reply ? ` ${e.reply.status === 'sending' ? stBadge('sending', '发送中') : e.reply.status === 'sent' ? stBadge('sent', '已发') : stBadge('failed', '失败')}` : '';
     return `<button type="button" class="frow${fresh ? ' fresh' : ''}" data-act="feed-open" data-id="${e.id}" style="--d:${fresh ? -elapsed : 0}ms" title="点开看这一条">
-      <span class="fwho">${av(e.from, 20)}<span class="arrow"><i class="ln"></i><i class="hd"></i></span><span class="to">${toHtml}</span></span>
+      <span class="fwho">${av(e.from, 20, { st: wst(e.from) })}<span class="arrow"><i class="ln"></i><i class="hd"></i></span><span class="to">${toHtml}</span></span>
       <span class="fb"><span class="fm"><span class="nm">${esc(nameOf(e.from))} → ${esc(metaTo)}</span><span class="tm">${esc(e.at)}</span></span><span class="ft">${kk}${esc(e.text)}${st}</span></span></button>`;
   }
   function renderFeed(c, x) {
     const f = x.filter || null;
     const chips = ['coord', ...c.members.map(m => m.id)];
     const rows = c.feed.filter(e => !f || feedHas(e, f));
-    return `<div class="feed-top${f ? ' has' : ''}"><span class="lbl">只看</span>${chips.map(id => `<button type="button" class="fchip" data-act="feed-filter" data-id="${id}" aria-pressed="${f === id}" title="${esc(nameOf(id))}">${av(id, 22)}</button>`).join('')}</div>
+    return `<div class="feed-top${f ? ' has' : ''}"><span class="lbl">只看</span>${chips.map(id => `<button type="button" class="fchip" data-act="feed-filter" data-id="${id}" aria-pressed="${f === id}" title="${esc(nameOf(id))}${wst(id) ? ' · 等审批' : ''}">${av(id, 22, { st: wst(id) })}</button>`).join('')}</div>
       ${f ? `<div class="feed-hint">${av(f, 18)}<span>只看和 ${esc(nameOf(f))} 有关的 · ${rows.length} 条</span><button type="button" data-act="feed-clear">看全部</button></div>` : ''}
       <div class="feed">${rows.length ? rows.map(frowHtml).join('') : `<div class="feed-empty">${c.feed.length ? '没有和它有关的。' : '这里会按时间排下 Space 里发生的事：<br>消息、结果、看板、外面来的话、新成员。'}</div>`}</div>`;
   }
@@ -2053,7 +2106,7 @@ select.input { appearance: none; -webkit-appearance: none; background-image: lin
     const st = c.archived ? 'halt' : m.status;
     const showTodo = m.todo && ['run', 'wait', 'result', 'fail'].includes(m.status) && !c.archived;
     return `<div class="arow${m.unread ? ' unread' : ''}" role="button" tabindex="0" data-act="open-agent" data-id="${m.id}" data-row="${m.id}" aria-current="${S.page == null && S.tab === m.id}" title="${esc(nameOf(m.id))}">
-      ${av(m.id, 22, { working: st === 'run' })}
+      ${av(m.id, 22, { working: st === 'run', st: wst(m.id) })}
       <span class="title">${esc(nameOf(m.id))}</span>${isLocal(m.id) ? '<span class="tagl local" title="局部：只在这个 Space">只在这个 Space</span>' : ''}
       <span class="sub${d.faint ? ' faint' : ''}">${d.html}</span>
       ${m.unread ? '<span class="unread-dot" aria-label="有新消息"></span>' : ''}
@@ -2232,7 +2285,9 @@ select.input { appearance: none; -webkit-appearance: none; background-image: lin
     return `<div class="page"><button type="button" class="back" data-act="go-roster">${ic('left', 'xs')}名册</button>
       <div class="page-head" style="margin-top:8px;gap:14px">${av(id, 56)}<div style="min-width:0"><h1>${esc(a.name)}</h1><div class="lead" style="margin:2px 0 0">${esc(a.scene)}</div></div><span class="grow"></span>
         <button type="button" class="btn primary" data-act="chat-with" data-id="${id}">${ic('squarePen', 'xs')}在它下面新建会话</button><button type="button" class="btn" data-act="agent-edit" data-id="${id}">${ic('pencil', 'xs')}编辑</button><button type="button" class="btn danger" data-act="agent-del" data-id="${id}">删除</button></div>
-      <div class="sect" style="margin-top:20px"><h3>配置摘要</h3><div class="panel"><div class="prow col"><div class="kv"><span class="k">模型</span><span class="v">${esc(a.model)}</span><span class="k">插件包</span><span class="v"><span class="ro-chips">${a.plugins.map(p => `<span class="tagl">${esc(p)}</span>`).join('')}</span></span><span class="k">提示词</span><span class="v">自己的提示词 ${a.prompts} 段</span><span class="k">擅长</span><span class="v"><span class="ro-chips">${a.chips.map(p => `<span class="tagl">${esc(p)}</span>`).join('')}</span></span></div></div></div></div>
+      <div class="sect" style="margin-top:20px"><h3>配置摘要</h3><div class="panel"><div class="prow col"><div class="kv"><span class="k">模型</span><span class="v">${esc(a.model)}</span><span class="k">提示词</span><span class="v">自己的提示词 ${a.prompts} 段</span><span class="k">擅长</span><span class="v"><span class="ro-chips">${a.chips.map(p => `<span class="tagl">${esc(p)}</span>`).join('')}</span></span></div></div></div></div>
+      <div class="sect"><h3>配置 <small>只读</small></h3><div class="panel"><div class="prow col"><div class="kv"><span class="k">启用的插件包</span><span class="v"><span class="ro-chips">${a.plugins.map(p => `<span class="tagl">${esc(p)}</span>`).join('')}</span></span><span class="k">context 文件</span><span class="v"><span class="cfg-files">${(a.ctxFiles || []).map(f => `<code>${esc(f)}</code>`).join('')}</span></span></div></div></div>
+        <div class="cfg-note">${ic('spark', 'xs')}<span>由 Harness 自进化改，这里只看。</span><button type="button" class="link-btn" data-act="evolve-agent" data-id="${id}">看它的修改</button></div></div>
       <div class="sect"><h3>名下的记录 <small>${chats.length + sps.length} 条</small></h3><div class="panel">
         ${chats.map(cid => `<div class="prow click" data-act="open-chat" data-id="${cid}"><span class="srcico">${ic('chat', '')}</span><div class="grow"><div class="t1">${esc(chatTitle(S.chats[cid]))}</div><div class="t2">一对一会话 · 1 小时前</div></div>${ic('right', 'xs')}</div>`).join('')}
         ${sps.map(s => `<div class="prow click" data-act="goto-member" data-id="${id}" data-v="${s.id}"><span class="srcico">${ic('board', '')}</span><div class="grow"><div class="t1">${esc(s.name)}</div><div class="t2">工作记录 · ${s.archived ? '已归档' : STATUS[member(id, s).status]}</div></div>${ic('right', 'xs')}</div>`).join('')}
@@ -2254,6 +2309,7 @@ select.input { appearance: none; -webkit-appearance: none; background-image: lin
     const body = ch.msgs.map(m => {
       if (m.k === 'user') return `<div class="user-msg">${esc(m.t)}</div>`;
       if (m.k === 'actor') return `<div class="atext">${esc(m.t)}</div>`;
+      if (m.k === 'pedit') return renderPedit(m, ch);
       if (m.k === 'evo') {
         if (m.state === 'kept') return `<div class="sess-evo"><span class="ptile" style="width:28px;height:28px;border-radius:8px;background:var(--op-soft);color:var(--op);display:flex;align-items:center;justify-content:center">${ic('check')}</span><div><div class="ph" style="font-size:13px;font-weight:600">「周报整理」留下了</div><div class="pb" style="font-size:13px;color:var(--muted)">它在名册里了，以后可以直接找它。</div><div class="pa2" style="margin-top:8px"><button type="button" class="btn" data-act="go-roster">去名册</button></div></div></div>`;
         if (m.state === 'declined') return `<div class="pcard quiet">没有留下，这条会话保持原样。</div>`;
@@ -2264,24 +2320,55 @@ select.input { appearance: none; -webkit-appearance: none; background-image: lin
       return '';
     }).join('');
     const run = ch.running ? '<div class="think"><span class="shimmer">正在修改样式文件…</span></div>' : '';
-    return `<div class="column">${intro}${body}${run}</div>`;
+    return `${ch.grown && a ? renderOwnNote(ch) : ''}<div class="column">${intro}${body}${run}</div>`;
+  }
+  // 普通会话长出新 Agent 之后，会话顶部的一行
+  function renderOwnNote(ch) {
+    const a = A(ch.agent), loc = a.scope === 'local';
+    return `<div class="banner own-note">${av(ch.agent, 20)}<span class="t">${loc
+      ? `这条会话现在属于『<b>${esc(a.name)}</b>』，下一轮开始用它自己的 harness。<span class="tagl local" style="margin-left:6px">只属于这条会话</span>`
+      : `这条会话属于『<b>${esc(a.name)}</b>』，它已经在名册里了。`}</span>${loc
+      ? `<button type="button" class="btn keepbtn" data-act="ask-keep" data-id="${ch.agent}" data-v="grown" title="留下后进名册，别的会话和 Space 里都能找它">${ic('plus', 'xs')}留下</button>`
+      : `<button type="button" class="btn ghost" data-act="go-roster">去名册</button>`}</div>`;
+  }
+  // 插件修改的审批卡：写明改的是哪个 Agent；普通会话里的修改会长出新 Agent
+  function renderPedit(m, ch) {
+    if (m.state === 'no') return `<div class="pcard quiet">没有批准，什么都没改。</div>`;
+    if (m.state === 'ok') return `<div class="pcard quiet">${m.newAgent ? `已批准。长出了「${esc(m.finalName)}」，这条会话归它，底座不变。` : `已批准，${esc(nameOf(m.agent))} 下一轮起生效。`}</div>`;
+    const target = m.newAgent
+      ? `<span class="tagl local">新的 Agent</span><span style="color:var(--faint);font-size:12px">还没有名字，底座不变</span>`
+      : `${av(m.agent, 16)}<b>${esc(nameOf(m.agent))}</b>`;
+    return `<div class="approval-card" data-pe="${m.id}"><div class="ac-head">${ic('shield')} 想改自己的做法</div>
+      <div class="pe-kv"><span class="k">改什么</span><span class="v"><span class="tagl">${esc(m.kind)}</span>${esc(m.t)}</span></div>
+      <div class="pe-kv"><span class="k">改的是</span><span class="v">${target}</span></div>
+      ${m.newAgent ? `<p class="ac-why" style="margin:2px 13px 8px;color:var(--text)">批准后会长出一个新的 Agent，这条会话归它，底座不变。</p>
+      <div class="pe-kv"><span class="k">起个名字</span><span class="v"><input class="input pe-name" data-id="${m.id}" value="${esc(m.name)}" placeholder="给新 Agent 起个名字" aria-label="新 Agent 的名字" maxlength="20"></span></div>`
+        : `<p class="ac-why" style="margin:2px 13px 0">只改这个 Agent，别的 Agent 和底座不变。批准后，下一轮开始生效。</p>`}
+      <div class="ac-acts"><button type="button" class="btn" data-act="pe-no" data-id="${m.id}">拒绝</button><button type="button" class="btn primary" data-act="pe-ok" data-id="${m.id}">${m.newAgent ? '批准，长出新 Agent' : '批准'}</button></div></div>`;
   }
 
   /* ============ Harness 自进化 ============ */
   function renderEvolve() {
-    const ids = [...new Set(S.evo.map(e => e.agent))];
     const f = S.evoFilter;
+    const askN = id => S.evo.filter(e => e.agent === id && e.state === 'ask').length;
+    const withItems = [...new Set(S.evo.map(e => e.agent))].filter(i => i !== 'base' && A(i) && A(i).scope !== 'gone');
+    const workers = [...new Set([...globals(), ...withItems])].filter(i => i !== 'my');
     const list = S.evo.filter(e => f === 'all' || e.agent === f);
     const ask = list.filter(e => e.state === 'ask'), done = list.filter(e => e.state !== 'ask');
     const who = id => id === 'base' ? '底座（普通会话）' : nameOf(id);
-    const chip = (v, label, icon) => `<button type="button" aria-pressed="${f === v}" data-act="evo-filter" data-v="${v}">${icon || ''}${label}</button>`;
+    const whoAv = id => id === 'base' ? `<span class="av tile av14">${ic('base', '')}</span>` : av(id, 14);
+    const chip = (v, label, icon) => { const n = v === 'all' ? S.evo.filter(e => e.state === 'ask').length : askN(v); return `<button type="button" aria-pressed="${f === v}" data-act="evo-filter" data-v="${v}">${icon || ''}${label}${n ? `<span class="cnt">${n}</span>` : ''}</button>`; };
     const row = e => `<div class="evo${e.state !== 'ask' ? ' done' : ''}">${e.agent === 'base' ? `<span class="srcico" style="width:36px;height:36px;border-radius:10px">${ic('base', '')}</span>` : av(e.agent, 36)}
-      <div><div class="et">${esc(e.t)}<span class="tagl">${e.type}</span></div>${e.b ? `<div class="eb">${esc(e.b)}</div>` : ''}<div class="ew"><span>哪个 Agent：<b style="font-weight:500;color:var(--muted)">${esc(who(e.agent))}</b></span><span>·</span><span>${esc(e.src)}</span></div></div>
-      <div class="ea">${e.state === 'ask' ? `<button type="button" class="btn ghost" data-act="evo-no" data-id="${e.id}">不用</button><button type="button" class="btn primary" data-act="evo-ok" data-id="${e.id}">${e.newAgent ? '批准并起名' : '批准'}</button>` : `<span class="tagl ${e.state === 'ok' ? 'ok' : ''}">${e.state === 'ok' ? '已批准' : '没采用'}</span>`}</div></div>`;
-    return `<div class="page"><div class="page-head"><h1>Harness 自进化</h1><span class="n">${ask.length} 条等你决定</span></div><p class="lead">从工作记录和会话历史里得出的改进提议，批准了才生效。</p>
-      <div class="sect"><h3>哪个 Agent</h3><div class="checks">${chip('all', '全部')}${chip('base', '底座', ic('base', 'xs'))}${ids.filter(i => i !== 'base').map(i => chip(i, esc(nameOf(i)), av(i, 14))).join('')}</div></div>
-      <div class="sect"><h3>等你决定 <small>${ask.length}</small></h3>${ask.length ? `<div class="panel">${ask.map(row).join('')}</div>` : '<div class="panel"><div class="prow"><div class="grow t2">没有等你决定的。</div></div></div>'}</div>
-      ${done.length ? `<div class="sect"><h3>已处理 <small>${done.length}</small></h3><div class="panel">${done.map(row).join('')}</div></div>` : ''}</div>`;
+      <div><div class="et">${esc(e.t)}<span class="tagl">${esc(e.type)}</span></div>${e.b ? `<div class="eb">${esc(e.b)}</div>` : ''}<div class="ew"><span class="who">改的是 ${whoAv(e.agent)}<b>${esc(who(e.agent))}</b></span><span>·</span><span>${esc(e.src)}</span></div></div>
+      <div class="ea">${e.state === 'ask' ? `<button type="button" class="btn ghost" data-act="evo-no" data-id="${e.id}">不用</button><button type="button" class="btn primary" data-act="evo-ok" data-id="${e.id}">${e.newAgent ? '批准并起名' : '批准'}</button>` : `<span class="tagl ${e.state === 'ok' ? 'ok' : ''}">${e.state === 'ok' ? '已批准' : '没采用'}</span>${e.at ? `<span class="at">${esc(e.at)}</span>` : ''}`}</div></div>`;
+    const sw = (v, on, dim) => `<button type="button" class="switch" role="switch" aria-checked="${on}" aria-label="${v === 'own' ? '自写插件包' : '停用所有自定义插件'}" data-act="evo-switch" data-v="${v}"${dim ? ' style="opacity:.5"' : ''}></button>`;
+    return `<div class="page"><div class="page-head"><h1>Harness 自进化</h1><span class="n">${S.evo.filter(e => e.state === 'ask').length} 条等你决定</span></div><p class="lead">从工作记录和会话历史里得出的改进提议，批准了才生效。每条修改只改一个 Agent。</p>
+      <div class="sect"><h3>哪个 Agent</h3><div class="checks">${chip('all', '全部')}${chip('base', '底座', ic('base', 'xs'))}${chip('my', '我的 Agent', av('my', 14))}${workers.map(i => chip(i, esc(nameOf(i)), av(i, 14))).join('')}</div></div>
+      <div class="sect"><h3>等你决定 <small>${ask.length}</small></h3>${ask.length ? `<div class="panel">${ask.map(row).join('')}</div>` : `<div class="panel"><div class="prow"><div class="grow t2">${f === 'all' ? '没有等你决定的。' : '这个 Agent 没有等你决定的修改。'}</div></div></div>`}</div>
+      <div class="sect"><h3>历史 <small>${done.length}</small></h3>${done.length ? `<div class="panel">${done.map(row).join('')}</div>` : `<div class="panel"><div class="prow"><div class="grow t2">${f === 'all' ? '还没有处理过的修改。' : '这个 Agent 还没有历史修改。'}</div></div></div>`}</div>
+      <div class="sect"><h3>开关</h3><div class="panel">
+        <div class="prow"><div class="grow"><div class="t1">自写插件包</div><div class="t2 wrap">只作用于「我的 Agent」：打开后，它可以自己写插件包。其他 Agent 不受这个开关管，底座也不变。${S.disableCustom ? '现在被下面的「停用所有自定义插件」盖住了。' : ''}</div></div>${sw('own', S.ownPkg, S.disableCustom)}</div>
+        <div class="prow"><div class="grow"><div class="t1">停用所有自定义插件</div><div class="t2 wrap">全局生效：所有 Agent 和普通会话都只用官方内置的插件，自己写的、改过的先停用，包括「我的 Agent」。关掉后恢复。</div></div>${sw('all', S.disableCustom, false)}</div></div></div></div>`;
   }
 
   /* ============ 弹窗 ============ */
@@ -2299,7 +2386,7 @@ select.input { appearance: none; -webkit-appearance: none; background-image: lin
       ${fld('说明 <small>可以空着</small>', `<textarea class="input" id="mNote" rows="2" placeholder="给所有成员看的一段话">${esc(m.note)}</textarea>`)}
       ${fld('工作目录 <small>一个</small>', `<input class="input" id="mDir" value="${esc(m.dir)}">`)}
       ${fld('成员 <small>从名册选，可以不选</small>', `<div class="pick-crew">${globals().map(id => `<button type="button" data-act="m-crew" data-id="${id}" aria-pressed="${m.crew.includes(id)}">${av(id, 22)}${esc(nameOf(id))}</button>`).join('')}</div>`)}`, mBtns('建好并进入', 'primary', '取消', 'id="mOk"' + (m.name.trim() ? '' : ' disabled')), 'wide');
-    else if (m.type === 'keep') html = modalShell('留下它', `<p class="desc">${m.from === 'chat' ? '这条会话长成了一个 Worker Agent。给它起个名字，留在名册里。' : '留下后进名册，别的 Space 和一对一对话里都能找它。'}</p>
+    else if (m.type === 'keep') html = modalShell('留下它', `<p class="desc">${m.from === 'chat' ? '这条会话长成了一个 Worker Agent。给它起个名字，留在名册里。' : m.from === 'grown' ? '它现在只属于这条会话。留下后进名册，变成全局的，别的会话和 Space 里都能找它。' : '留下后进名册，别的 Space 和一对一对话里都能找它。'}</p>
       <div style="display:flex;align-items:center;gap:12px">${m.aid === 'chat-evo' ? `<span class="av av40"><img src="${ballImg('ink')}" alt=""></span>` : av(m.aid, 40)}<div class="field" style="flex:1"><span class="lbl">名字</span><input class="input" id="mName" value="${esc(m.name)}"></div></div>`, mBtns('留下', 'primary', '再想想', 'id="mOk"'));
     else if (m.type === 'confirm') html = modalShell(m.title, `<p class="desc">${m.desc}</p>${m.list ? `<div class="list-mini">${m.list}</div>` : ''}`, mBtns(m.ok, m.danger ? 'danger solid' : 'primary', '取消'));
     else if (m.type === 'addmember') {
@@ -2350,13 +2437,15 @@ select.input { appearance: none; -webkit-appearance: none; background-image: lin
     $('dock').style.display = comp && !ro ? '' : 'none';
     $('roDock').style.display = ro ? '' : 'none';
     if (ro) $('roDock').innerHTML = c.archived
-      ? `<div class="banner">${ic('archive')}<span class="grow"><b>已归档</b> · 只读。局部成员停住了，取回后恢复。</span><button type="button" class="btn" data-act="restore-space">${ic('rotate', 'xs')}取回</button></div>`
+      ? `<div class="banner">${ic('archive')}<span class="grow">这个 Space 已归档，工作记录只读。局部的 Agent 停住了，取回后恢复。</span><button type="button" class="btn" data-act="restore-space">${ic('rotate', 'xs')}取回</button></div>`
       : `<div class="banner">${ic('users')}<span class="grow"><b>${esc(nameOf(S.tab))}</b> 已移出这个 Space，工作记录留着，只读。</span><button type="button" class="btn" data-act="readd" data-id="${S.tab}">${ic('plus', 'xs')}重新拉进来</button></div>`;
     let ph = '接下来做什么？';
     if (sp && S.page == null) ph = S.tab === 'coord' ? (c.members.length ? '对协调 Agent 说，它会派给合适的人…' : '说一件事，协调 Agent 会从名册里拉人…') : `直接对${nameOf(S.tab)}说…`;
     else if (S.view === 'chat') ph = S.chats[S.chatId].agent ? `对${nameOf(S.chats[S.chatId].agent)}说…` : '接下来做什么？';
     else if (S.view === 'newchat') ph = S.newPick === 'base' ? '说点什么，开始一个普通会话…' : `对${nameOf(S.newPick)}说…`;
     $('input').placeholder = ph;
+    const mc = modelCtx(), mb = document.querySelector('#composer .model');
+    if (mb) mb.innerHTML = (mc ? esc(mc.eff) : '模型') + '<svg class="i xs" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>';
     renderPills(); renderTray(); renderStatus();
   }
   function updatePlayBtn() {
@@ -2377,10 +2466,8 @@ select.input { appearance: none; -webkit-appearance: none; background-image: lin
     if (!e) return;
     const t = e.to[0];
     const tabOf = who => who === 'coord' ? document.querySelector('.lead-tab') : document.querySelector(`[data-tab="${who}"]`);
-    const rtab = k => document.querySelector(`.rtab[data-id="${k}"]`);
-    // 起点：动态里这一行的发信人头像；这一行被筛掉了，就从发信人的标签出发
-    const src = document.querySelector('#rpBody .frow.fresh .fwho .av') || (String(e.from).startsWith('ext:') ? rtab('feed') : tabOf(e.from));
-    const dst = t === 'board' ? rtab('board') : String(t).startsWith('ext:') ? null : tabOf(t);
+    // 星点只在顶部 Agent 标签之间飞：协调派活给 Worker、Worker 之间互发；右栏、看板、外部来源都不飞
+    const src = tabOf(e.from), dst = t === 'board' || String(t).startsWith('ext:') ? null : tabOf(t);
     if (!src || !dst || src === dst) return;
     const a = src.getBoundingClientRect(), b = dst.getBoundingClientRect();
     if (!a.width || !b.width) return;
@@ -2432,6 +2519,7 @@ select.input { appearance: none; -webkit-appearance: none; background-image: lin
     const c = cur(), m = member(id, c); if (!m || m.status !== 'wait') return;
     const cmd = m.approval.cmd;
     m.status = 'run'; m.ask = ''; m.task = '继续：' + cmd.slice(0, 22);
+    c.msgs.forEach(x => { if (x.k === 'remind' && x.id === id && x.state === 'ask') x.state = 'ok'; });
     m.transcript.push({ k: 'line', k1: '运行', t: cmd });
     const t = c.board.tasks.find(x => x.assignee === id && x.status !== '做完');
     if (t) setTask(c, t.id, '进行中', '命令已批准', id, { live: true });
@@ -2449,6 +2537,7 @@ select.input { appearance: none; -webkit-appearance: none; background-image: lin
   function deny(id) {
     const c = cur(), m = member(id, c); if (!m || m.status !== 'wait') return;
     m.status = 'idle'; m.denied = true; m.note = '命令被你拒绝了'; m.approval = null;
+    c.msgs.forEach(x => { if (x.k === 'remind' && x.id === id && x.state === 'ask') x.state = 'no'; });
     m.transcript.push({ k: 'text', t: '收到，命令没有运行。等你给别的方向。' });
     const t = c.board.tasks.find(x => x.assignee === id && x.status !== '做完');
     if (t) setTask(c, t.id, '卡住', '命令被拒绝', id, { live: true });
@@ -2457,8 +2546,8 @@ select.input { appearance: none; -webkit-appearance: none; background-image: lin
   }
 
   /* 你说话 */
-  function coordSay(c, text) {
-    c.msgs.push({ k: 'user', t: text });
+  function coordSay(c, text, via) {
+    c.msgs.push({ k: 'user', t: text, via });
     c.msgs.push({ k: 'think', t: '协调 Agent 正在看名册和看板…' });
     S.stickBottom = true; render();
     later(1100, () => {
@@ -2478,9 +2567,9 @@ select.input { appearance: none; -webkit-appearance: none; background-image: lin
       S.stickBottom = true; render();
     });
   }
-  function memberSay(c, id, text) {
+  function memberSay(c, id, text, via) {
     const m = member(id, c);
-    m.transcript.push({ k: 'user', t: text }, { k: 'typing' });
+    m.transcript.push({ k: 'user', t: text, via }, { k: 'typing' });
     if (m.status === 'idle' || m.status === 'result' || m.status === 'paused') { m.status = 'run'; m.task = '处理你的话'; }
     m.unread = false;
     S.stickBottom = true; render();
@@ -2495,6 +2584,8 @@ select.input { appearance: none; -webkit-appearance: none; background-image: lin
     const el = $('input'), text = el.value.trim();
     if (!text) return;
     el.value = ''; el.style.height = 'auto'; $('composer').classList.remove('stacked'); $('send').disabled = true;
+    const mc = modelCtx(), via = mc && mc.changed ? mc.eff : '';
+    if (mc) S.sendModel = null;
     if (S.view === 'newchat') {
       const id = 'n' + rnd(4), ag = S.newPick === 'base' ? null : S.newPick;
       S.chats[id] = { id, agent: ag, title: text.slice(0, 18), msgs: [{ k: 'user', t: text }], running: true, fresh: true };
@@ -2505,8 +2596,8 @@ select.input { appearance: none; -webkit-appearance: none; background-image: lin
       const ch = S.chats[S.chatId]; ch.msgs.push({ k: 'user', t: text }); ch.running = true; S.stickBottom = true; render();
       const id = S.chatId;
       later(1100, () => { const x = S.chats[id]; x.running = false; x.msgs.push({ k: 'actor', t: '好的，已经记下，接着往下做。' }); S.stickBottom = true; render(); });
-    } else if (S.tab === 'coord') coordSay(cur(), text);
-    else memberSay(cur(), S.tab, text);
+    } else if (S.tab === 'coord') coordSay(cur(), text, via);
+    else memberSay(cur(), S.tab, text, via);
   }
 
   /* ============ 播放一段 ============ */
@@ -2644,7 +2735,7 @@ select.input { appearance: none; -webkit-appearance: none; background-image: lin
       case 'ask-archive': {
         S.spaceMenu = false;
         const cc = cur(), run = cc.members.filter(m => m.status === 'run' || m.status === 'wait');
-        confirmModal({ title: `归档「${cc.name}」`, desc: run.length ? `现在有 ${run.length} 个 Agent 正在工作或等你决定，归档会让它们停下。归档后变成只读，之后能取回。` : '归档后变成只读，放进左栏「已归档」，之后能取回。', list: run.map(m => `<div class="li">${av(m.id, 18)}${esc(nameOf(m.id))}<span class="r">${STATUS[m.status]}</span></div>`).join(''), ok: '归档', run: () => {
+        confirmModal({ title: `归档「${cc.name}」`, desc: run.length ? `现在有 ${run.length} 个 Agent 正在工作或等审批，归档会让它们停下。归档后变成只读，之后能取回。` : '归档后变成只读，放进左栏「已归档」，之后能取回。', list: run.map(m => `<div class="li">${av(m.id, 18)}${esc(nameOf(m.id))}<span class="r">${STATUS[m.status]}</span></div>`).join(''), ok: '归档', run: () => {
           cc.members.forEach(m => { if (m.status === 'run' || m.status === 'wait') { m.status = 'idle'; m.note = '归档时停下了'; m.approval = null; } });
           cc.archived = true; S.page = null; S.tab = 'coord'; S.archivedOpen = true;
           toast(`已归档「${cc.name}」，在左栏「已归档」里`);
@@ -2666,8 +2757,7 @@ select.input { appearance: none; -webkit-appearance: none; background-image: lin
       case 'restore-space': { const cc = cur(); cc.archived = false; cc.members.forEach(m => { if (isLocal(m.id)) m.status = 'idle'; }); S.spaceMenu = false; toast(`已取回「${cc.name}」`); break; }
       /* 订阅 */
       case 'sub-new': S.subPick = true; break;
-      case 'sub-new-rp': S.page = 'settings'; S.setSec = 'subs'; S.sd = null; S.subPick = true; S.sdTest = null; break;
-      case 'sub-edit-rp': S.page = 'settings'; S.setSec = 'subs'; S.subPick = false; S.sd = JSON.parse(JSON.stringify(cur().subs.find(b => b.id === id))); S.sdTest = null; break;
+      case 'sub-open': { const sb = cur().subs.find(b => b.id === id); if (!sb) return; S.page = 'settings'; S.setSec = 'subs'; S.subPick = false; S.sd = JSON.parse(JSON.stringify(sb)); S.sdTest = null; break; }
       case 'sub-pick': S.sd = blankSub(v); S.subPick = false; S.sdTest = null; break;
       case 'sub-back': S.sd = null; S.subPick = false; S.sdTest = null; break;
       case 'sub-edit': S.sd = JSON.parse(JSON.stringify(cur().subs.find(b => b.id === id))); S.sdTest = null; break;
@@ -2730,6 +2820,23 @@ select.input { appearance: none; -webkit-appearance: none; background-image: lin
         S.sd = blankSub(p.source); S.sd.name = p.name; S.sd.f = JSON.parse(JSON.stringify(p.f));
         break;
       }
+      case 'pe-no': { const ch = S.chats[S.chatId], m = ch && ch.msgs.find(x => x.id === id); if (!m || m.state !== 'ask') return; m.state = 'no'; toast('没有批准，什么都没改'); break; }
+      case 'pe-ok': {
+        const ch = S.chats[S.chatId], m = ch && ch.msgs.find(x => x.id === id); if (!m || m.state !== 'ask') return;
+        if (m.newAgent) {
+          const inp = document.querySelector(`.pe-name[data-id="${id}"]`), nm = ((inp && inp.value) || '').trim() || m.name, nid = 'lg' + rnd(3);
+          S.agents[nid] = mkAgent(nm, BALLS[Object.keys(S.agents).length % BALLS.length], m.scene, { scope: 'local', chat: S.chatId, chips: [], plugins: ['文件读写', '终端'], ctxFiles: ['AGENTS.md', nm + '.md'], prompts: 1 });
+          ch.agent = nid; ch.grown = true; ch.time = '刚刚'; m.state = 'ok'; m.finalName = nm;
+          S.evo.unshift({ id: 'e' + rnd(4), agent: nid, type: '新建 Agent', t: `新建了「${nm}」`, b: '', src: `来自 普通会话「${chatTitle(ch)}」`, state: 'ok', at: '刚刚' });
+          ch.msgs.push({ k: 'actor', t: '好，从下一轮开始，我用新的做法。' });
+          toast(`这条会话现在属于「${nm}」`);
+        } else {
+          m.state = 'ok';
+          S.evo.unshift({ id: 'e' + rnd(4), agent: m.agent, type: m.kind, t: m.t, b: '', src: '来自 一对一对话', state: 'ok', at: '刚刚' });
+          toast(`已批准，${nameOf(m.agent)} 下一轮起生效`);
+        }
+        S.stickBottom = true; break;
+      }
       case 'decline-evo-chat': S.chats.p3.msgs.forEach(m => { if (m.k === 'evo') m.state = 'declined'; }); break;
       /* 成员 */
       case 'add-member': openModal({ type: 'addmember', crew: [] }); return;
@@ -2778,7 +2885,9 @@ select.input { appearance: none; -webkit-appearance: none; background-image: lin
       case 'composer-plus':
         if (S.view === 'space' && S.page == null && !cur().archived) openModal({ type: 'libadd', name: '' }); else { openKind('files'); S.rpOpen = true; break; }
         return;
-      case 'model': if (S.view === 'space' && S.tab !== 'coord') openModal({ type: 'msettings', id: S.tab }); else if (S.view === 'space') { S.page = 'settings'; S.setSec = 'basic'; break; } else toast('模型：Sonnet 5'); return;
+      case 'model': if (modelCtx()) { if (lastPop && lastPop.kind === 'model') return; openModelPop(el); } else toast('模型：Sonnet 5'); return;
+      case 'model-pick': { const mc = modelCtx(); closePop(); if (mc) S.sendModel = v === mc.def ? null : { key: mc.key, m: v }; break; }
+      case 'model-cfg': closePop(); if (S.tab === 'coord') { S.page = 'settings'; S.setSec = 'basic'; break; } openModal({ type: 'msettings', id: S.tab }); return;
       case 'perm': S.perm = S.perm === 'ask' ? 'auto' : 'ask'; toast(S.perm === 'ask' ? '每次都问你' : '自动：低风险的直接做'); break;
       /* 名册、Agent */
       case 'agent-new': openModal({ type: 'agentform', id: null, name: '', scene: '', ball: BALLS[globals().length % 5], model: 'Sonnet 5' }); return;
@@ -2793,11 +2902,17 @@ select.input { appearance: none; -webkit-appearance: none; background-image: lin
       }
       /* 自进化 */
       case 'evo-filter': S.evoFilter = v; break;
-      case 'evo-no': S.evo.find(x => x.id === id).state = 'no'; toast('这条没有采用'); break;
+      case 'evolve-agent': S.view = 'evolve'; S.evoFilter = id; break;
+      case 'evo-switch': {
+        if (v === 'own') S.ownPkg = !S.ownPkg; else S.disableCustom = !S.disableCustom;
+        toast(v === 'own' ? (S.ownPkg ? '「我的 Agent」可以自己写插件包了' : '「我的 Agent」不再自己写插件包') : (S.disableCustom ? '已停用所有自定义插件，全局生效' : '自定义插件恢复了'));
+        break;
+      }
+      case 'evo-no': { const ev = S.evo.find(x => x.id === id); ev.state = 'no'; ev.at = '刚刚'; toast('这条没有采用'); break; }
       case 'evo-ok': {
         const ev = S.evo.find(x => x.id === id);
         if (ev.newAgent) { openModal({ type: 'name-evo', e: ev, name: ev.newAgent.name }); return; }
-        ev.state = 'ok'; toast(`已批准，${ev.agent === 'base' ? '底座' : nameOf(ev.agent)} 下一次起生效`); break;
+        ev.state = 'ok'; ev.at = '刚刚'; toast(`已批准，${ev.agent === 'base' ? '底座' : nameOf(ev.agent)} 下一次起生效`); break;
       }
       case 'm-crew': { syncModal(); toggleIn(S.modal.crew, id); renderModal(); return; }
       case 'm-ball': syncModal(); S.modal.ball = v; renderModal(); return;
@@ -2829,7 +2944,7 @@ select.input { appearance: none; -webkit-appearance: none; background-image: lin
         S.chats.p3.msgs.forEach(x => { if (x.k === 'evo') x.state = 'kept'; });
         S.freshCard = id;
       } else {
-        agent = A(m.aid); agent.name = nm; agent.scope = 'global'; delete agent.space;
+        agent = A(m.aid); agent.name = nm; agent.scope = 'global'; delete agent.space; delete agent.chat;
         S.spaces.forEach(s => s.msgs.forEach(x => { if (x.k === 'keep' && x.aid === m.aid) x.state = 'kept'; }));
         S.freshCard = m.aid;
       }
@@ -2859,7 +2974,7 @@ select.input { appearance: none; -webkit-appearance: none; background-image: lin
     } else if (m.type === 'name-evo') {
       const nm = m.name.trim() || m.e.newAgent.name, id = 'ev' + rnd(3);
       S.agents[id] = mkAgent(nm, m.e.newAgent.ball, m.e.newAgent.scene, { chips: ['周报'], plugins: ['文件读写'], prompts: 2 });
-      m.e.state = 'ok'; m.e.t = `新建了「${nm}」`; S.freshCard = id;
+      m.e.state = 'ok'; m.e.at = '刚刚'; m.e.agent = id; m.e.t = `新建了「${nm}」`; S.freshCard = id;
       S.modal = null; renderModal(); startGrow(S.agents[id]);
       toast(`「${nm}」直接进名册了`);
     }
@@ -2870,7 +2985,7 @@ select.input { appearance: none; -webkit-appearance: none; background-image: lin
   let lastPop = null;
   document.addEventListener('click', e => {
     lastPop = S.pop;
-    if (S.pop && !e.target.closest('.thread')) closePop();
+    if (S.pop && !e.target.closest('.thread, .model-pop')) closePop();
     if (S.spaceMenu && !e.target.closest('#spaceMenuWrap')) { S.spaceMenu = false; renderSpaceMenu(); }
     if (S.tabMenu && !e.target.closest('#tabMore, #tabMenu')) { S.tabMenu = false; renderTabMenu(); }
     if (S.objMenu && !e.target.closest('#objBtn, #objMenu')) { S.objMenu = false; renderObjMenu(); }
@@ -2881,7 +2996,7 @@ select.input { appearance: none; -webkit-appearance: none; background-image: lin
   });
   document.addEventListener('keydown', e => {
     if (e.key === 'Enter' && e.target.id === 'input' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); return; }
-    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('.arow[role="button"], .mail-head[role="button"], .avbtn[role="button"], .sbrow[role="button"]')) { e.preventDefault(); e.target.click(); return; }
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('.arow[role="button"], .mail-head[role="button"], .avbtn[role="button"]')) { e.preventDefault(); e.target.click(); return; }
     if (e.key === 'Escape') {
       if (S.pop) { closePop(); return; }
       if (S.modal) { closeModal(); return; }
@@ -2889,7 +3004,8 @@ select.input { appearance: none; -webkit-appearance: none; background-image: lin
       if (S.spaceMenu || S.tabMenu || S.objMenu) { closeAll(); render(); return; }
       if ($('app').classList.contains('sb-open')) { $('app').classList.remove('sb-open'); return; }
     }
-    if (e.key === 'Enter' && S.modal && e.target.tagName === 'INPUT') { e.preventDefault(); modalOk(); }
+    if (e.key === 'Enter' && S.modal && e.target.tagName === 'INPUT') { e.preventDefault(); modalOk(); return; }
+    if (e.key === 'Enter' && !e.isComposing && e.target.classList && e.target.classList.contains('pe-name')) { e.preventDefault(); const ok = e.target.closest('.approval-card').querySelector('[data-act="pe-ok"]'); if (ok) ok.click(); }
   });
   document.addEventListener('input', e => {
     const t = e.target;

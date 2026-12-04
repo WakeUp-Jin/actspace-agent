@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import {
   homePath, isSpaceId, SpaceServiceError,
-  type ContextTextGetter, type ExternalEvent, type SourceAccount, type SourceAccountInput, type SourceConfiguration, type SourceDefinition,
+  type ContextTextGetter, type ExternalEvent, type SourceAccount, type SourceAccountInput, type SourceAccountSaved, type SubscriptionSaved, type SourceConfiguration, type SourceDefinition,
   type SourceField, type SourceHealth, type SourceReceiveResult, type SourceRegistration, type SourceRuntimeAccount,
   type SourceTestInput, type SourceTestResult, type SpaceDeliverPort, type SpaceJsonValue, type SubscriptionChange,
   type SubscriptionInput, type SubscriptionPatch, type SubscriptionProposal, type SubscriptionProposalInput,
@@ -96,16 +96,16 @@ export class Subscriptions implements SubscriptionService {
       return state.data.subscriptions.map(subscription => this.#view(subscription));
     });
   }
-  create(spaceId: string, input: SubscriptionInput): Promise<SubscriptionView> {
+  create(spaceId: string, input: SubscriptionInput): Promise<SubscriptionSaved> {
     return this.#mutate(() => this.#create(spaceId, input));
   }
-  async #create(spaceId: string, input: SubscriptionInput, proposalId?: string): Promise<SubscriptionView> {
+  async #create(spaceId: string, input: SubscriptionInput, proposalId?: string): Promise<SubscriptionSaved> {
     const state = await this.#loadSpace(spaceId);
     this.#active(state);
     const registration = this.#source(input.source);
     this.#account(input.account, input.source);
     const id = `sub_${randomUUID()}`;
-    const secret = await this.#prepareSecret("subscription", id, input.secret, registration.definition.configSchema.filter);
+    const { value: secret, generated } = await this.#prepareSecret("subscription", id, input.secret, registration.definition.configSchema.filter);
     const filter = this.#fields(input.filter ?? {}, registration.definition.configSchema.filter, secret);
     const record = {
       id, spaceId, name: this.#name(input.name), source: input.source,
@@ -120,16 +120,16 @@ export class Subscriptions implements SubscriptionService {
     state.data = data;
     this.#subscriptionSpace.set(id, spaceId);
     await this.#refresh();
-    return this.#view(record);
+    return this.#saved(this.#view(record), generated ? secret : undefined);
   }
-  update(spaceId: string, subscriptionId: string, patch: SubscriptionPatch): Promise<SubscriptionView> {
+  update(spaceId: string, subscriptionId: string, patch: SubscriptionPatch): Promise<SubscriptionSaved> {
     return this.#mutate(async () => {
       const state = await this.#loadSpace(spaceId);
       const old = this.#subscription(state, subscriptionId);
       const fields = this.#source(old.source).definition.configSchema.filter;
       const account = patch.account ?? old.account;
       this.#account(account, old.source);
-      const secret = await this.#prepareSecret("subscription", old.id, patch.secret, fields);
+      const { value: secret, generated } = await this.#prepareSecret("subscription", old.id, patch.secret, fields);
       const record = {
         ...old, name: patch.name === undefined ? old.name : this.#name(patch.name),
         ...(account ? { account } : {}), filter: this.#fields(patch.filter ?? old.filter, fields, secret),
@@ -139,7 +139,7 @@ export class Subscriptions implements SubscriptionService {
       await this.#persistSecret("subscription", old.id, secret, () => this.#storage.writeSpace(spaceId, data));
       state.data = data;
       await this.#refresh();
-      return this.#view(record);
+      return this.#saved(this.#view(record), generated ? secret : undefined);
     });
   }
   delete(spaceId: string, subscriptionId: string): Promise<void> {
@@ -195,14 +195,14 @@ export class Subscriptions implements SubscriptionService {
   listAccounts(): Promise<readonly SourceAccount[]> {
     return this.#mutate(async () => structuredClone(this.#global.accounts)); // perf-allow: configuration CRUD or public snapshot; not a per-request journal clone
   }
-  saveAccount(input: SourceAccountInput): Promise<SourceAccount> {
+  saveAccount(input: SourceAccountInput): Promise<SourceAccountSaved> {
     return this.#mutate(async () => {
       const fields = this.#source(input.kind).definition.configSchema.account;
       const old = input.id ? this.#global.accounts.find(account => account.id === input.id) : undefined;
       if (input.id && !old) throw new SpaceServiceError("NOT_FOUND", "Source account does not exist");
       if (old && old.kind !== input.kind) throw new SpaceServiceError("INVALID_ARGUMENT", "Source account kind cannot change");
       const id = old?.id ?? `acc_${randomUUID()}`;
-      const secret = await this.#prepareSecret("account", id, input.secret, fields);
+      const { value: secret, generated } = await this.#prepareSecret("account", id, input.secret, fields);
       const now = new Date().toISOString();
       const account: SourceAccount = {
         id, kind: input.kind, name: this.#name(input.name), config: this.#fields(input.config, fields, secret),
@@ -211,7 +211,7 @@ export class Subscriptions implements SubscriptionService {
       const data = { ...this.#global, accounts: [...this.#global.accounts.filter(item => item.id !== id), account] };
       await this.#persistSecret("account", id, secret, () => this.#storage.writeGlobal(data)); this.#global = data;
       await this.#refresh();
-      return structuredClone(account); // perf-allow: configuration CRUD or public snapshot; not a per-request journal clone
+      return this.#saved(structuredClone(account), generated ? secret : undefined); // perf-allow: configuration CRUD or public snapshot; not a per-request journal clone
     });
   }
   deleteAccount(accountId: string): Promise<void> {
@@ -267,13 +267,13 @@ export class Subscriptions implements SubscriptionService {
       return structuredClone(proposal); // perf-allow: configuration CRUD or public snapshot; not a per-request journal clone
     });
   }
-  decideProposal(spaceId: string, proposalId: string, decision: { decision: "reject" } | { decision: "approve"; subscription: SubscriptionInput }): Promise<SubscriptionView | null> {
+  decideProposal(spaceId: string, proposalId: string, decision: { decision: "reject" } | { decision: "approve"; subscription: SubscriptionInput }): Promise<SubscriptionSaved | null> {
     return this.#mutate(async () => {
       const state = await this.#loadSpace(spaceId);
       const proposal = state.data.proposals.find(item => item.id === proposalId);
       if (!proposal) throw new SpaceServiceError("NOT_FOUND", "Subscription proposal does not exist");
       if (proposal.status !== "pending") throw new SpaceServiceError("CONFLICT", "Subscription proposal was already decided");
-      let result: SubscriptionView | null = null;
+      let result: SubscriptionSaved | null = null;
       if (decision.decision === "approve") {
         if (decision.subscription.source !== proposal.source) throw new SpaceServiceError("INVALID_ARGUMENT", "Approved source must match the proposal");
         result = await this.#create(spaceId, { ...decision.subscription, createdBy: "proposal" }, proposalId);
@@ -560,10 +560,16 @@ export class Subscriptions implements SubscriptionService {
     if (value) this.#knownSecrets.set(key, value); else this.#knownSecrets.delete(key);
     return value;
   }
-  async #prepareSecret(scope: "account" | "subscription", id: string, input: string | undefined, fields: readonly SourceField[]): Promise<string | undefined> {
+  /** `generated`: this call made the secret up (the only time its plaintext may leave this service, in the result of the same call). */
+  async #prepareSecret(scope: "account" | "subscription", id: string, input: string | undefined, fields: readonly SourceField[]): Promise<{ readonly value: string | undefined; readonly generated: boolean }> {
     let value = input === undefined ? await this.#getSecret(scope, id) : input || undefined;
-    if (!value && fields.some(field => field.type === "secret" && field.generate)) value = randomBytes(32).toString("hex");
-    return value;
+    let generated = false;
+    if (!value && fields.some(field => field.type === "secret" && field.generate)) { value = randomBytes(32).toString("hex"); generated = true; }
+    return { value, generated };
+  }
+  /** One-time plaintext for the caller of this single operation; never stored on the record, never emitted as an event. */
+  #saved<T extends object>(value: T, generated: string | undefined): T & { readonly generatedSecret?: string } {
+    return generated ? { ...value, generatedSecret: generated } : value;
   }
   async #persistSecret(scope: "account" | "subscription", id: string, value: string | undefined, write: () => Promise<void>): Promise<void> {
     const key = subscriptionSecretId(scope, id);

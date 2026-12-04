@@ -16,7 +16,7 @@ export type SourceField = {
   readonly placeholder?: string;
   readonly options?: readonly { readonly value: string; readonly label: string }[];
   readonly default?: SpaceJsonValue;
-  /** 只用于 `secret` 字段：空着保存时由订阅模块生成随机密钥（32 字节十六进制），界面可以「重新生成」。来源不自己生成、不反写。 */
+  /** 只用于 `secret` 字段：空着保存时由订阅模块生成随机密钥（32 字节十六进制），界面可以「重新生成」（保存时给空串）。生成的明文只在那次保存的返回里带一次（`generatedSecret`）。来源不自己生成、不反写。 */
   readonly generate?: boolean;
 };
 
@@ -95,6 +95,14 @@ export type SourceAccountInput = {
   readonly secret?: string;
 };
 
+/**
+ * 系统生成的密钥（`SourceField.generate`）只在生成它的那次返回里带一次明文，让界面给用户看一次、带复制；
+ * 之后读回（`list`、`listAccounts`）只有 `hasSecret`。明文不进日志、事件和任何落盘记录。
+ */
+export type GeneratedSecretOnce = { readonly generatedSecret?: string };
+/** `saveAccount` 的返回：账号加这次生成的密钥（如果这次生成了）。 */
+export type SourceAccountSaved = SourceAccount & GeneratedSecretOnce;
+
 export type SubscriptionCreatedBy = "user" | "proposal";
 
 /** 订阅，挂在 Space 上（`spaces/<id>/subscriptions.json`）。 */
@@ -128,6 +136,9 @@ export type SubscriptionInput = {
   readonly createdBy?: SubscriptionCreatedBy;
 };
 export type SubscriptionPatch = Partial<Omit<SubscriptionInput, "source" | "createdBy">>;
+
+/** `create`、`update`、同意提议时的返回：订阅视图加这次生成的密钥（如果这次生成了）。 */
+export type SubscriptionSaved = SubscriptionView & GeneratedSecretOnce;
 
 export type SubscriptionHealthState = "connecting" | "connected" | "error" | "disabled" | "stopped";
 
@@ -272,8 +283,8 @@ export type ReplyExternalResult = {
 export interface SubscriptionService {
   // 订阅
   list(spaceId: string): Promise<readonly SubscriptionView[]>;
-  create(spaceId: string, input: SubscriptionInput): Promise<SubscriptionView>;
-  update(spaceId: string, subscriptionId: string, patch: SubscriptionPatch): Promise<SubscriptionView>;
+  create(spaceId: string, input: SubscriptionInput): Promise<SubscriptionSaved>;
+  update(spaceId: string, subscriptionId: string, patch: SubscriptionPatch): Promise<SubscriptionSaved>;
   delete(spaceId: string, subscriptionId: string): Promise<void>;
   /** 保存前检查凭据和连通性。 */
   test(source: string, input: SourceTestInput): Promise<SourceTestResult>;
@@ -282,13 +293,13 @@ export interface SubscriptionService {
   registerSource(registration: SourceRegistration): Unsubscribe;
   // 来源账号
   listAccounts(): Promise<readonly SourceAccount[]>;
-  saveAccount(input: SourceAccountInput): Promise<SourceAccount>;
+  saveAccount(input: SourceAccountInput): Promise<SourceAccountSaved>;
   deleteAccount(accountId: string): Promise<void>;
   // 提议
   listProposals(spaceId: string): Promise<readonly SubscriptionProposal[]>;
   propose(spaceId: string, input: SubscriptionProposalInput): Promise<SubscriptionProposal>;
   /** 同意或拒绝提议。同意时带上用户补全后的订阅内容。 */
-  decideProposal(spaceId: string, proposalId: string, decision: { readonly decision: "reject" } | { readonly decision: "approve"; readonly subscription: SubscriptionInput }): Promise<SubscriptionView | null>;
+  decideProposal(spaceId: string, proposalId: string, decision: { readonly decision: "reject" } | { readonly decision: "approve"; readonly subscription: SubscriptionInput }): Promise<SubscriptionSaved | null>;
   // 回复
   replyExternal(request: ReplyExternalRequest): Promise<ReplyExternalResult>;
   // Space 生命周期

@@ -7,6 +7,7 @@
 - `promote` 保留 id 和配置位置，改为全局并记 `promotedAt`；Space 已归档、已删除或状态不可查询时拒绝提升。
 - `delete` / `deleteLocal` 删除身份目录和该 Agent 的仓库配置目录，保留共享包池、会话文件和既有会话归属。`ownerOf` 仍能返回已删除的 Agent id，`agentOfSession` 则返回 null。
 - `assertCanOwnSession(roster, agentId)` 供普通会话创建入口调用，只接受存在的全局 Agent。Space 创建 Worker 会话使用自己的成员规则，不调用这个普通会话 guard。
+- `previewDelete(agentId)` 给删除确认用：该 Agent 所在的 Space（`spacesOf`）和名下会话数（按 Agent 的会话索引分页数，不读会话正文）；Agent 不存在抛 NOT_FOUND，不改任何东西。
 - `sessionsOf(agentId, {limit?, before?})` 经 S 的按 Agent 会话查询读取摘要。`before` 是最后一个会话 id，适配为 S 的 `after` 游标；默认最近 20 条，不读会话正文。`detail` 聚合身份、配置摘要、Space 成员关系和最近 20 条记录。
 - `observe` 订阅名册变化，Host 插件同时发布 `space/roster-changed`；这是内部通知，前端 IPC 转发另行接线。监听者抛错不会撤销已提交的写入。
 

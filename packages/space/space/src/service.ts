@@ -12,6 +12,9 @@ import {
   type SpaceBoardService,
   type SpaceChange,
   type SpaceCreateInput,
+  type SpaceListChange,
+  type SpaceSummary,
+  type SubscriptionProposal,
   type SpaceDeliverRequest,
   type SpaceDetail,
   type SpaceMemberState,
@@ -31,14 +34,25 @@ import { admissionText, spaceText, type SpaceTextName } from "./texts.js";
 import type { SpaceRuntimePort } from "./ports.js";
 import { SpaceMessages } from "./messages.js";
 import { sessionFacts, type FinishedRun } from "./session-state.js";
-import { assertSpaceId, freezeSpace, libraryEntries, loadSpaces, writeSpace, type StoredSpace } from "./storage.js";
+import {
+  assertSpaceId,
+  freezeSpace,
+  libraryEntries,
+  loadSpaces,
+  loadViewed,
+  writeSpace,
+  writeViewed,
+  type StoredSpace,
+} from "./storage.js";
 
 export interface SpaceOptions {
   readonly dataRoot: string;
   readonly roster: RosterService;
   readonly board: SpaceBoardService;
   readonly runtime: () => SpaceRuntimePort;
-  readonly subscriptions?: () => Pick<SubscriptionService, "setSpaceArchived" | "forgetSpace" | "observe"> | undefined;
+  readonly subscriptions?: () =>
+    | Pick<SubscriptionService, "setSpaceArchived" | "forgetSpace" | "observe" | "listProposals">
+    | undefined;
   readonly getText?: ContextTextGetter;
   readonly onError?: (error: unknown) => void;
   /** Optional Host capability (desktop): a git worktree per second-and-later Worker. Absent: Workers share the Space directory. */
@@ -46,7 +60,8 @@ export interface SpaceOptions {
   /** One-line log for a normal fallback (no Host worktree capability, or git refused); never an error. */
   readonly onNote?: (message: string) => void;
 }
-type State = { record: StoredSpace; readonly log: SpaceMessages; version: number };
+/** `viewed`: sessionId -> the last finished Run the user has looked at (persisted in `viewed.json`). */
+type State = { record: StoredSpace; readonly log: SpaceMessages; version: number; readonly viewed: Map<string, string> };
 export class SpaceManager implements SpaceService {
   readonly #states = new Map<string, State>();
   readonly #bySession = new Map<string, { spaceId: string; agentId?: string }>();
@@ -59,7 +74,15 @@ export class SpaceManager implements SpaceService {
   readonly #archiving = new Map<string, Promise<SpaceRecord>>();
   readonly #holds = new Map<string, () => void>();
   readonly #memberStates = new Map<string, SpaceMemberState>();
-  readonly #unread = new Set<string>();
+  /** Pending approval requests per session, from the session facts; summed into `awaitingDecision`. */
+  readonly #approvalCounts = new Map<string, number>();
+  /** Pending subscription proposal ids per Space, kept current by a relay from the subscription service. */
+  readonly #proposals = new Map<string, Set<string>>();
+  readonly #proposalRelays = new Map<string, () => void>();
+  readonly #proposalLoads = new Map<string, Promise<void>>();
+  readonly #viewedWrites = new Map<string, Promise<void>>();
+  readonly #allListeners = new Set<(change: SpaceListChange) => void>();
+  readonly #lastSummary = new Map<string, string>();
   readonly #timers = new Map<string, ReturnType<typeof setTimeout>>();
   readonly #waitingKey = new Map<string, string>();
   readonly #approvalNotified = new Map<string, string>();
@@ -75,7 +98,10 @@ export class SpaceManager implements SpaceService {
         for (const state of this.#states.values())
           if (state.record.members.some((m) => m.agentId === change.agentId))
             void this.removeMember(state.record.id, change.agentId).catch((error) => this.options.onError?.(error));
-      } else this.#agents.set(change.agent.id, change.agent);
+      } else {
+        this.#agents.set(change.agent.id, change.agent);
+        if (change.type === "promoted") this.#clearKeep(change.agent.id);
+      }
       for (const state of this.#states.values()) {
         this.#refresh(state);
         this.#emit(state.record.id, { type: "members-changed", members: this.#detail(state).members });
@@ -90,7 +116,7 @@ export class SpaceManager implements SpaceService {
     for (const record of await loadSpaces(this.options.dataRoot)) {
       const log = new SpaceMessages(this.options.dataRoot, record.id, this.options.getText);
       await log.open();
-      const state = { record, log, version: 0 };
+      const state = { record, log, version: 0, viewed: await loadViewed(this.options.dataRoot, record.id) };
       this.#states.set(record.id, state);
       this.#refresh(state);
     }
@@ -128,21 +154,11 @@ export class SpaceManager implements SpaceService {
       }
     }
   }
-  async list() {
+  async list(): Promise<SpaceSummary[]> {
     await this.ready();
-    return [...this.#states.values()].map((s) => {
-      const d = this.#detail(s);
-      return {
-        id: s.record.id,
-        name: s.record.name,
-        avatar: s.record.avatar,
-        state: s.record.state,
-        memberCount: s.record.members.length,
-        awaitingDecision: [d.coordinator, ...d.members].filter((m) => m.status === "awaiting-decision").length,
-        createdAt: s.record.createdAt,
-        ...(s.record.archivedAt ? { archivedAt: s.record.archivedAt } : {}),
-      };
-    });
+    const states = [...this.#states.values()];
+    await Promise.all(states.map((s) => this.#trackProposals(s)));
+    return states.map((s) => this.#summary(s));
   }
   async get(id: string): Promise<SpaceDetail | null> {
     await this.ready();
@@ -196,10 +212,12 @@ export class SpaceManager implements SpaceService {
       await writeSpace(this.options.dataRoot, record);
       log = new SpaceMessages(this.options.dataRoot, id, this.options.getText);
       await log.open();
-      const state = { record, log, version: 0 };
+      const state: State = { record, log, version: 0, viewed: new Map() };
       this.#states.set(id, state);
       this.#refresh(state);
       this.#emit(id, { type: "space-changed", space: record });
+      this.#emitSummary(state, "added");
+      void this.#trackProposals(state);
       return this.#detail(state);
     } catch (error) {
       const cleanup = await Promise.allSettled([
@@ -298,10 +316,17 @@ export class SpaceManager implements SpaceService {
       if (!member) return undefined;
       await this.#save(
         state,
-        freezeSpace({ ...state.record, members: state.record.members.filter((m) => m.agentId !== agentId) }),
+        freezeSpace({
+          ...state.record,
+          members: state.record.members.filter((m) => m.agentId !== agentId),
+          keepSuggested: (state.record.keepSuggested ?? []).filter((id) => id !== agentId),
+          keepDismissed: (state.record.keepDismissed ?? []).filter((id) => id !== agentId),
+        }),
       );
       this.#hold(member.sessionId);
       this.#bySession.delete(member.sessionId);
+      this.#approvalCounts.delete(member.sessionId);
+      state.viewed.delete(member.sessionId);
       this.#contexts.delete(member.sessionId);
       this.#clearTimer(member.sessionId);
       this.#emit(id, { type: "members-changed", members: this.#detail(state).members });
@@ -416,10 +441,17 @@ export class SpaceManager implements SpaceService {
       for (const sessionId of this.#sessionIds(state.record)) {
         this.#bySession.delete(sessionId);
         this.#contexts.delete(sessionId);
+        this.#approvalCounts.delete(sessionId);
         this.#clearTimer(sessionId);
       }
       this.#disconnect(id);
       this.#listeners.delete(id);
+      this.#proposalRelays.get(id)?.();
+      this.#proposalRelays.delete(id);
+      this.#proposalLoads.delete(id);
+      this.#proposals.delete(id);
+      this.#lastSummary.delete(id);
+      for (const listener of this.#allListeners) this.#callAll(listener, { type: "removed", id });
     });
   }
   async messages(id: string, query?: Parameters<SpaceService["messages"]>[1]) {
@@ -455,7 +487,7 @@ export class SpaceManager implements SpaceService {
         throw new SpaceServiceError("NOT_MEMBER", this.#t("keepNotMember"));
       if (this.#agents.get(agentId)?.scope === "global")
         throw new SpaceServiceError("INVALID_ARGUMENT", this.#t("keepAlreadyGlobal"));
-      if (state.record.keepSuggested?.includes(agentId)) return false;
+      if (state.record.keepSuggested?.includes(agentId) || state.record.keepDismissed?.includes(agentId)) return false;
       await this.#save(
         state,
         freezeSpace({ ...state.record, keepSuggested: [...(state.record.keepSuggested ?? []), agentId] }),
@@ -463,6 +495,35 @@ export class SpaceManager implements SpaceService {
       this.#emit(id, { type: "keep-suggested", agentId });
       return true;
     });
+  }
+  dismissKeep(id: string, agentId: string): Promise<void> {
+    return this.#mutate(id, async (state) => {
+      this.#active(state);
+      if (!state.record.keepSuggested?.includes(agentId)) return;
+      await this.#save(
+        state,
+        freezeSpace({
+          ...state.record,
+          keepSuggested: state.record.keepSuggested.filter((x) => x !== agentId),
+          keepDismissed: [...(state.record.keepDismissed ?? []), agentId],
+        }),
+      );
+    });
+  }
+  /** An Agent was kept (promoted): its "keep" cards in every Space are done. Fire and forget; the roster listener cannot wait. */
+  #clearKeep(agentId: string): void {
+    for (const state of this.#states.values()) {
+      if (!state.record.keepSuggested?.includes(agentId)) continue;
+      void this.#mutate(state.record.id, (current) =>
+        this.#save(
+          current,
+          freezeSpace({
+            ...current.record,
+            keepSuggested: (current.record.keepSuggested ?? []).filter((x) => x !== agentId),
+          }),
+        ),
+      ).catch((error) => this.options.onError?.(error));
+    }
   }
   /**
    * Read-only rule for a Space session's user writes, judged by the Space's current record, never by the immutable header
@@ -519,9 +580,41 @@ export class SpaceManager implements SpaceService {
     for (const remove of this.#relays.get(id) ?? []) remove();
     this.#relays.delete(id);
   }
+  observeAll(listener: (change: SpaceListChange) => void): () => void {
+    // A new first listener gets whatever changes next; the de-duplication baseline of an earlier listener must not hide it.
+    if (!this.#allListeners.size) this.#lastSummary.clear();
+    this.#allListeners.add(listener);
+    void this.ready()
+      .then(() => Promise.all([...this.#states.values()].map((s) => this.#trackProposals(s))))
+      .catch((e) => this.options.onError?.(e));
+    return () => {
+      this.#allListeners.delete(listener);
+    };
+  }
+  /** The user opened this session's tab: its latest finished Run counts as seen, so "has result" goes back to idle. */
   markViewed(id: string): void {
-    this.#unread.delete(id);
-    void this.sessionChanged(id).catch((e) => this.options.onError?.(e));
+    void this.#markViewed(id).catch((e) => this.options.onError?.(e));
+  }
+  async #markViewed(id: string): Promise<void> {
+    const ref = this.#bySession.get(id),
+      state = ref && this.#states.get(ref.spaceId);
+    if (!state) return;
+    const finished = sessionFacts(await this.options.runtime().open(id)).finished;
+    if (finished && state.viewed.get(id) !== finished.id) {
+      state.viewed.set(id, finished.id);
+      this.#persistViewed(state);
+    }
+    await this.sessionChanged(id);
+  }
+  #persistViewed(state: State): void {
+    const id = state.record.id;
+    const write = (this.#viewedWrites.get(id) ?? Promise.resolve()).then(async () => {
+      // A deleted Space must not get its directory back from a queued write.
+      if (this.#states.get(id) !== state) return;
+      await writeViewed(this.options.dataRoot, id, state.viewed);
+    });
+    const settled = write.catch((error) => this.options.onError?.(error));
+    this.#viewedWrites.set(id, settled);
   }
   async sessionChanged(id: string): Promise<void> {
     if (this.#closed) return;
@@ -535,7 +628,6 @@ export class SpaceManager implements SpaceService {
       // Keep all completions until acknowledged: two quick Runs may finish before an async observer opens the Session.
       const finished = facts.notifications[0];
       if (ref.agentId) await this.#notify(id, finished);
-      if (finished.outcome === "done") this.#unread.add(id);
       if (facts.notifications[0]?.id === finished.id) facts.notifications.shift();
     }
     const status: SpaceMemberState =
@@ -549,11 +641,13 @@ export class SpaceManager implements SpaceService {
               ? { status: "error" }
               : facts.paused
                 ? { status: "stopped", pendingInbox: new MainAgentInbox(session).pending().length }
-                : this.#unread.has(id)
+                : facts.finished?.outcome === "done" && state.viewed.get(id) !== facts.finished.id
                   ? { status: "has-result" }
                   : { status: "idle" };
     const old = this.#memberStates.get(id);
     this.#memberStates.set(id, status);
+    this.#approvalCounts.set(id, status.status === "halted" ? 0 : facts.approvals.size);
+    this.#emitSummary(state, "updated", false);
     if (old?.status !== status.status || old?.pendingInbox !== status.pendingInbox)
       this.#emit(ref.spaceId, {
         type: "member-status",
@@ -756,6 +850,105 @@ export class SpaceManager implements SpaceService {
     state.record = record;
     this.#refresh(state);
     this.#emit(record.id, { type: "space-changed", space: record });
+    this.#emitSummary(state, "updated");
+  }
+  /** What the left rail shows for one Space. `awaitingDecision` only counts things the user can still act on, so an archived Space is 0. */
+  #summary(state: State): SpaceSummary {
+    const record = state.record;
+    let awaitingDecision = 0;
+    if (record.state === "active") {
+      for (const sessionId of this.#sessionIds(record)) awaitingDecision += this.#approvalCounts.get(sessionId) ?? 0;
+      awaitingDecision += this.#pendingKeep(record).length + (this.#proposals.get(record.id)?.size ?? 0);
+    }
+    return {
+      id: record.id,
+      name: record.name,
+      avatar: record.avatar,
+      state: record.state,
+      memberCount: record.members.length,
+      awaitingDecision,
+      createdAt: record.createdAt,
+      ...(record.archivedAt ? { archivedAt: record.archivedAt } : {}),
+    };
+  }
+  /** Keep suggestions the user can still answer: the Agent is still a member and still local (a promoted one is already kept). */
+  #pendingKeep(record: SpaceRecord): string[] {
+    return (record.keepSuggested ?? []).filter(
+      (agentId) => record.members.some((m) => m.agentId === agentId) && this.#agents.get(agentId)?.scope !== "global",
+    );
+  }
+  /** `always`: send even if the summary looks the same (the record itself changed). Otherwise only when it differs from the last one sent. */
+  #emitSummary(state: State, type: "added" | "updated", always = true): void {
+    if (!this.#allListeners.size) return;
+    const summary = this.#summary(state);
+    const key = JSON.stringify(summary);
+    if (!always && this.#lastSummary.get(summary.id) === key) return;
+    this.#lastSummary.set(summary.id, key);
+    for (const listener of this.#allListeners) this.#callAll(listener, { type, summary });
+  }
+  #callAll(listener: (change: SpaceListChange) => void, change: SpaceListChange): void {
+    try {
+      listener(change);
+    } catch (e) {
+      this.options.onError?.(e);
+    }
+  }
+  /**
+   * Keep the pending subscription proposal ids of one Space current: one relay per Space from the subscription service (which is
+   * resolved at call time and may not exist yet, then the next call tries again) plus one initial read of the existing proposals.
+   */
+  #trackProposals(state: State): Promise<void> {
+    try {
+      return this.#startTracking(state);
+    } catch (error) {
+      // The subscription side is optional extra information for the count; it must never break list() or create().
+      this.options.onError?.(error);
+      return Promise.resolve();
+    }
+  }
+  #startTracking(state: State): Promise<void> {
+    const id = state.record.id;
+    const existing = this.#proposalRelays.has(id) ? this.#proposalLoads.get(id) : undefined;
+    if (existing) return existing;
+    const subscription = this.options.subscriptions?.();
+    if (!subscription) return Promise.resolve();
+    // Proposal events that arrive while the first read is in flight win over the older snapshot.
+    const seen = new Map<string, boolean>();
+    let loaded = false;
+    const set = (proposalId: string, pending: boolean) => {
+      const ids = this.#proposals.get(id) ?? new Set<string>();
+      if (pending) ids.add(proposalId);
+      else ids.delete(proposalId);
+      this.#proposals.set(id, ids);
+    };
+    this.#proposalRelays.set(
+      id,
+      subscription.observe(id, (change) => {
+        if (change.type !== "proposed") return;
+        const pending = change.proposal.status === "pending";
+        if (!loaded) seen.set(change.proposal.id, pending);
+        set(change.proposal.id, pending);
+        this.#emitSummary(state, "updated", false);
+      }),
+    );
+    const load = subscription
+      .listProposals(id)
+      .then((proposals: readonly SubscriptionProposal[]) => {
+        const ids = new Set(proposals.filter((p) => p.status === "pending").map((p) => p.id));
+        for (const [proposalId, pending] of seen) pending ? ids.add(proposalId) : ids.delete(proposalId);
+        loaded = true;
+        this.#proposals.set(id, ids);
+        this.#emitSummary(state, "updated", false);
+      })
+      .catch((error) => {
+        // Give up on this relay so the next call starts over; a failed read must not leave a half-tracked Space behind.
+        this.#proposalRelays.get(id)?.();
+        this.#proposalRelays.delete(id);
+        this.#proposalLoads.delete(id);
+        this.options.onError?.(error);
+      });
+    this.#proposalLoads.set(id, load);
+    return load;
   }
   #t(name: SpaceTextName, variables?: Record<string, string>): string {
     return spaceText(name, variables, this.options.getText);
@@ -824,8 +1017,11 @@ export class SpaceManager implements SpaceService {
     await this.ready();
     for (const id of this.#timers.keys()) this.#clearTimer(id);
     await Promise.allSettled(this.#queues.values());
-    await Promise.allSettled([...this.#archiving.values(), ...this.#deleting.values()]);
+    await Promise.allSettled([...this.#archiving.values(), ...this.#deleting.values(), ...this.#viewedWrites.values()]);
     for (const state of this.#states.values()) await state.log.close();
+    for (const remove of this.#proposalRelays.values()) remove();
+    this.#proposalRelays.clear();
+    this.#allListeners.clear();
     for (const id of this.#relays.keys()) this.#disconnect(id);
     for (const release of this.#holds.values()) release();
     this.#holds.clear();

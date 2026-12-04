@@ -87,6 +87,12 @@ export type AgentDetail = {
   readonly recentSessions: readonly AgentSessionSummary[];
 };
 
+/** 删除一个 Agent 之前要给用户看的影响：它在哪些 Space 里（会被移出）、名下有几条会话（保留，变成只读）。 */
+export type AgentDeletePreview = {
+  readonly spaces: readonly AgentSpaceMembership[];
+  readonly sessionCount: number;
+};
+
 export type RosterChange =
   | { readonly type: "added"; readonly agent: AgentRecord }
   | { readonly type: "updated"; readonly agent: AgentRecord }
@@ -111,6 +117,8 @@ export interface RosterService {
   update(agentId: string, patch: AgentPatch): Promise<AgentRecord>;
   /** 「留下」：scope 改成 global，记 `promotedAt`；`name` 给用户确认名字时改。 */
   promote(agentId: string, options?: { readonly name?: string }): Promise<AgentRecord>;
+  /** 删除前的影响预览：在哪些 Space、名下几条会话。不存在抛 NOT_FOUND。 */
+  previewDelete(agentId: string): Promise<AgentDeletePreview>;
   /** 删除；它名下的会话变回只读，在各个 Space 里的成员位置由 Space 服务移除。 */
   delete(agentId: string): Promise<void>;
   /** 局部 Agent 随它所属的 Space 或会话一起删（`agent.json` 和仓库里的 `agents/<agentId>/`）。返回删掉的 id。 */

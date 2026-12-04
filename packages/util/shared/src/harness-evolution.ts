@@ -160,7 +160,8 @@ export type HarnessEvolutionChange = {
 export type HarnessEvolutionListener = (change: HarnessEvolutionChange) => void;
 
 export interface HarnessEvolutionService {
-  overview(): Promise<EvolutionOverview>;
+  /** 概览。带 `filter` 时，待审核数和处理中数只数这个 Agent 的修改；其余字段（运行状态、下次运行时间）不受影响。 */
+  overview(filter?: EvolutionAgentFilter): Promise<EvolutionOverview>;
   /** 所有被动修改，不含已生效和已归档的，也不含编辑中的。待审核在前，处理中在后。 */
   listEdits(filter?: EvolutionAgentFilter): Promise<readonly EvolutionEditSummary[]>;
   /** 没有这个修改（已处理、已归档）时返回 `undefined`。 */

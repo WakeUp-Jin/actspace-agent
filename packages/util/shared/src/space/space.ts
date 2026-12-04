@@ -50,6 +50,10 @@ export type SpaceRecord = {
   readonly state: SpaceStatus;
   readonly createdAt: string;
   readonly archivedAt?: string;
+  /** 协调 Agent 提议留下、用户还没处理的局部 Agent id（界面的「留下」卡片）。留下（promote）、不用（`dismissKeep`）、移出 Space 后清掉。 */
+  readonly keepSuggested?: readonly string[];
+  /** 用户点过「不用」的局部 Agent id，只用来保证不再提议；界面不用读。 */
+  readonly keepDismissed?: readonly string[];
 };
 
 /**
@@ -91,11 +95,20 @@ export type SpaceSummary = {
   readonly avatar: number;
   readonly state: SpaceStatus;
   readonly memberCount: number;
-  /** 状态是 awaiting-decision 的成员（含协调 Agent）数量。 */
+  /**
+   * 等你决定的数量（左栏 Space 后面的数字）= 协调 Agent 和成员会话里没处理的审批数 + 没处理的「留下」提议数 + 没处理的订阅提议数。
+   * 已归档的 Space 是 0。变化时经 `observeAll` 推出来。
+   */
   readonly awaitingDecision: number;
   readonly createdAt: string;
   readonly archivedAt?: string;
 };
+
+/** Space 列表的变化（左栏分区用）：新增、更新（改名、说明、归档、取回、等你决定数变化等）、删除。先用 `list()` 取现状，再收变化。 */
+export type SpaceListChange =
+  | { readonly type: "added"; readonly summary: SpaceSummary }
+  | { readonly type: "updated"; readonly summary: SpaceSummary }
+  | { readonly type: "removed"; readonly id: string };
 
 export type SpaceCreateInput = {
   readonly name: string;
@@ -193,12 +206,18 @@ export interface SpaceService {
   library(spaceId: string): Promise<readonly SpaceLibraryEntry[]>;
   /** 投递：Agent 之间的消息、结果通知、外部事件、回复流水。订阅模块只经它投递外部事件。 */
   deliver(request: SpaceDeliverRequest): Promise<SpaceDeliverReceipt>;
-  /** 向用户提议留下某个局部 Worker Agent。同一个 Agent 只问一次，由系统保证；已经问过返回 false。 */
+  /** 向用户提议留下某个局部 Worker Agent。同一个 Agent 只问一次，由系统保证；已经问过（含用户点过「不用」）返回 false。 */
   suggestKeep(spaceId: string, agentId: string): Promise<boolean>;
+  /** 用户对「留下」卡片点「不用」：从 `keepSuggested` 去掉，以后不再提议这个 Agent。已经处理过的不报错。 */
+  dismissKeep(spaceId: string, agentId: string): Promise<void>;
+  /** 用户打开了某条成员（或协调 Agent）的会话标签：「有结果」回到空闲。记在 Space 自己的存储里，重启后保留。 */
+  markViewed(sessionId: string): void;
   /** 一条会话每次请求前要看的 Space 信息。只读内存，不读文件；不在任何 Space 里返回 undefined。 */
   sessionContext(sessionId: string): SpaceSessionContext | undefined;
   /** 开始接收一个 Space 的实时事件（界面的 `spaces.observe`）；返回取消函数（`spaces.unobserve`）。 */
   observe(spaceId: string, listener: (change: SpaceChange) => void): Unsubscribe;
+  /** 接收所有 Space 的列表变化（界面的左栏分区）；返回取消函数。 */
+  observeAll(listener: (change: SpaceListChange) => void): Unsubscribe;
 }
 
 /** 订阅模块只需要 Space 服务的一个方法：只经它投递外部事件。订阅模块的测试用假实现。 */

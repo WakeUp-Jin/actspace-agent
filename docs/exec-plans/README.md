@@ -15,6 +15,7 @@
 
 | 计划 | 当前状态与下一步 |
 |---|---|
+| [Space V1 前端](active/20261204-space-v1-frontend/README.md) | 2026-12-04 立项，编排模式（Opus、Sonnet；代理不通，Codex 不用）。界面规范 → A 后端补口 → B 桌面接口层 → C1 Space 工作台、C2 Space 外的界面 → D 文档和验收。 |
 | [Space V1 后端](active/20261204-space-v1-backend/README.md) | 2026-12-04 立项，编排模式（Opus、Codex GPT-6.1 sol、Sonnet 按合适程度分）。6 批：契约和多套 harness、Host 解耦和名册和订阅、按 Agent 自进化和 Space、看板、文字、验收。界面接口在前端计划里。 |
 | [Harness 自我改进第三版：上下文自进化](active/20261202-harness-self-improve-v3/README.md) | 2026-12-02 立项，编排模式（Opus、Codex GPT-6.1 sol、Sonnet 混用）。4 批全部做完，命令行、Docker 回放和开发版 Electron 验收通过（只差真实回放的桌面端复看）。下一步：用户周六按 `docs/todo.md` 亲手验收，之后写 history、删本计划。 |
 | [手机端（V2）](active/20261202-mobile-web-client/README.md) | 2026-12-02 立项，编排模式：A 服务器端和部署脚本（Codex high）、B 网页连接与数据层（Codex xhigh）并行，C 网页界面（Opus）在后，D 验收（Sonnet，EV2 真机）。下一步：用户确认计划后派第一批 A、B。 |

@@ -307,6 +307,24 @@ describe("service methods", () => {
     await service.dispose();
   });
 
+  it("counts pending and processing edits for one Agent when the overview is filtered, and for everyone otherwise", async () => {
+    const { edits, service } = await setup();
+    edits.edits = [
+      { id: "a", title: "A", status: "pending-review", agentId: "agt_one" },
+      { id: "b", title: "B", status: "pending-review", agentId: "agt_two" },
+      { id: "c", title: "C", status: "evaluating", agentId: "agt_one" },
+      { id: "d", title: "D", status: "failed", agentId: "agt_two" },
+      { id: "e", title: "E", status: "expired" },
+    ];
+    await service.open();
+    expect(await service.overview()).toMatchObject({ pendingReviewCount: 2, processingCount: 3 });
+    expect(await service.overview({})).toMatchObject({ pendingReviewCount: 2, processingCount: 3 });
+    expect(await service.overview({ agentId: "agt_one" })).toMatchObject({ pendingReviewCount: 1, processingCount: 1, state: "never-run" });
+    expect(await service.overview({ agentId: "agt_two" })).toMatchObject({ pendingReviewCount: 1, processingCount: 1 });
+    expect(await service.overview({ agentId: "agt_none" })).toMatchObject({ pendingReviewCount: 0, processingCount: 0 });
+    await service.dispose();
+  });
+
   it("returns empty lists and refuses decisions when the edit flow is not available", async () => {
     const { errors, service } = await setup({ edits: async () => { throw new Error("固定 Harness"); } });
     await service.open();

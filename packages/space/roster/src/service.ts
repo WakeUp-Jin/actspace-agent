@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
-import { homePath, SpaceServiceError, type AgentConfigSummary, type AgentCreateInput, type AgentDetail, type AgentPatch, type AgentRecord,
+import { homePath, SpaceServiceError, type AgentConfigSummary, type AgentCreateInput, type AgentDeletePreview, type AgentDetail, type AgentPatch, type AgentRecord,
   type AgentScope, type AgentSessionSummary, type AgentSpaceMembership, type RosterChange, type RosterListOptions, type RosterService, type SpaceRecord } from "@actspace/shared";
 import type { RuntimeSessionListItem } from "@actspace/shared/runtime-v2";
 import { assertAgentId, immutableRecord, loadAgents, validScope, writeAgent } from "./storage.js";
@@ -97,6 +97,24 @@ export class AgentRoster implements RosterService {
       this.#emit({ type: "promoted", agent: next });
       return next;
     });
+  }
+
+  /** Cold, user-triggered path (a delete confirmation): counts the Agent's sessions page by page from the index, never from journals. */
+  async previewDelete(agentId: string): Promise<AgentDeletePreview> {
+    assertAgentId(agentId);
+    if (!(await this.get(agentId))) throw new SpaceServiceError("NOT_FOUND", `Agent ${agentId} does not exist or was deleted.`);
+    const spaces = (await this.options.spacesOf?.(agentId)) ?? [];
+    let sessionCount = 0;
+    if (this.options.listSessionsByAgent) {
+      let after: string | undefined;
+      for (;;) {
+        const page = await this.options.listSessionsByAgent(agentId, { limit: 500, ...(after ? { after } : {}) });
+        sessionCount += page.items.filter(item => item.ownerAgentId === agentId).length;
+        if (!page.nextCursor || page.nextCursor === after) break;
+        after = page.nextCursor;
+      }
+    }
+    return { spaces, sessionCount };
   }
 
   delete(agentId: string): Promise<void> { return this.#mutate(() => this.#remove(agentId)); }

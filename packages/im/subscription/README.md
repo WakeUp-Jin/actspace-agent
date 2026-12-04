@@ -17,7 +17,7 @@ interface SubscriptionHostPort {
 }
 ```
 
-Host 必须通过已有设置存储串行读写 secrets.json，不能在另一份文件快照里单独改凭据。键用 `subscription:account:<id>` 和 `subscription:subscription:<id>`，存放于现有 `providerCredentials` 字典。桌面端白名单只对 v2 接受新键，不改变旧版迁移和连接 Key 行为。读回账号和订阅只有 `hasSecret`；来源的运行配置可以读取实际凭据。生成型 secret 字段在保存空值时生成 32 字节十六进制值，省略时保留已有值。
+Host 必须通过已有设置存储串行读写 secrets.json，不能在另一份文件快照里单独改凭据。键用 `subscription:account:<id>` 和 `subscription:subscription:<id>`，存放于现有 `providerCredentials` 字典。桌面端白名单只对 v2 接受新键，不改变旧版迁移和连接 Key 行为。读回账号和订阅只有 `hasSecret`；来源的运行配置可以读取实际凭据。生成型 secret 字段在保存空值时生成 32 字节十六进制值，省略时保留已有值。生成的明文只在生成它的那一次 `create` / `update` / `saveAccount` / `decideProposal(approve)` 的返回里带一次（`generatedSecret`），不进记录、事件和日志，之后读回仍只有 `hasSecret`。
 
 独立构造用 `createSubscriptionService({ dataRoot, secrets, space })`，启动时 `await service.open()`，停止时 `await service.dispose()`。单个 dataRoot 只能有一个写实例；`AppendOnlyJsonl` 的租约由全局 Host 的单实例所有权保证。插件的 effect 负责释放连接、定时器和日志。
 

@@ -68,7 +68,9 @@ export function fakeSession(id: string, ownership: SessionOwnershipInput = {}) {
 export async function fixture(options: Pick<SpaceOptions, "subscriptions" | "worktrees" | "onNote" | "board"> = {}) {
   const root = await mkdtemp(join(tmpdir(), "space-e-"));
   cleanup.push(() => rm(root, { force: true, recursive: true }));
-  const roster = new AgentRoster({ dataRoot: root });
+  // Like the roster plugin: promote asks the live Space service about the Agent's Space.
+  let live: SpaceManager | undefined;
+  const roster = new AgentRoster({ dataRoot: root, getSpace: async (id) => (await live?.get(id))?.space ?? null });
   cleanup.push(() => roster.dispose());
   const handles = new Map<string, ReturnType<typeof fakeSession>>(),
     cold = new Set<string>(),
@@ -126,6 +128,7 @@ export async function fixture(options: Pick<SpaceOptions, "subscriptions" | "wor
     ...options,
     onError: (e) => errors.push(e),
   });
+  live = service;
   cleanup.push(() => service.dispose());
   await service.ready();
   const agent = await roster.create({ name: "Coder", model: { model: "openai:gpt-test" as never, thinking: "high" } });
@@ -163,6 +166,7 @@ export async function fixture(options: Pick<SpaceOptions, "subscriptions" | "wor
       });
       cleanup.push(() => next.dispose());
       await next.ready();
+      live = next;
       return next;
     },
   };

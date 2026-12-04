@@ -33,7 +33,7 @@ export const SPACE_HOST_VIEW = serviceView<{
   ACTSPACE_SERVICE_IDS.hostSession,
 );
 export const SPACE_SUBSCRIPTION_VIEW =
-  serviceView<Pick<SubscriptionService, "setSpaceArchived" | "forgetSpace" | "observe">>(SUBSCRIPTION_SERVICE_ID);
+  serviceView<Pick<SubscriptionService, "setSpaceArchived" | "forgetSpace" | "observe" | "listProposals">>(SUBSCRIPTION_SERVICE_ID);
 export const inject = Object.freeze([
   "space.roster",
   "space.board",

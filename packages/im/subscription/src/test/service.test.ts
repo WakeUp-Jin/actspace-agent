@@ -1,4 +1,4 @@
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SubscriptionChange } from "@actspace/shared";
@@ -192,6 +192,53 @@ describe("accounts, schemas and source state", () => {
       expect(publicData).not.toContain(first);
       expect(source.host.configuration().subscriptions[0]!.secret).toBe(f.secretValues.get(id));
       await expect(f.service.update("spc_one", sub.id, { filter: { signature: "must-not-be-config" } })).rejects.toThrow("单独填");
+    } finally { await f.cleanup(); }
+  });
+
+  it("returns a generated secret in plaintext once, in the result of the call that generated it, and nowhere else", async () => {
+    const f = await fixture();
+    try {
+      const field = { key: "signature", label: "Signature", type: "secret" as const, required: true, generate: true };
+      const source = fakeSource("fake", { account: [{ ...field, required: false }], filter: [field] });
+      f.service.registerSource(source.registration);
+      const changes: SubscriptionChange[] = [];
+      f.service.observe("spc_one", change => changes.push(change));
+      const account = await f.service.saveAccount({ kind: "fake", name: "Hook", config: {} });
+      expect(account.generatedSecret).toBe(f.secretValues.get(subscriptionSecretId("account", account.id)));
+      expect(account.generatedSecret).toMatch(/^[0-9a-f]{64}$/);
+      expect(account.hasSecret).toBe(true);
+      const sub = await f.service.create("spc_one", { source: "fake", name: "Webhook" });
+      const secret = sub.generatedSecret!;
+      expect(secret).toBe(f.secretValues.get(subscriptionSecretId("subscription", sub.id)));
+      // Reads give only hasSecret, never the plaintext.
+      for (const read of [JSON.stringify(await f.service.list("spc_one")), JSON.stringify(await f.service.listAccounts())]) {
+        expect(read).not.toContain(secret);
+        expect(read).not.toContain(account.generatedSecret!);
+        expect(read).not.toContain("generatedSecret");
+      }
+      const { generatedSecret: _once, ...stored } = account;
+      expect(await f.service.listAccounts()).toEqual([stored]);
+      // Saving again without a new secret, or with one the user typed, returns no plaintext.
+      expect((await f.service.update("spc_one", sub.id, { name: "Renamed" })).generatedSecret).toBeUndefined();
+      expect((await f.service.update("spc_one", sub.id, { secret: "typed-by-user" })).generatedSecret).toBeUndefined();
+      expect((await f.service.saveAccount({ id: account.id, kind: "fake", name: "Hook", config: {} })).generatedSecret).toBeUndefined();
+      // Regenerating (empty string) is the only other way to see a new plaintext, again once.
+      const again = await f.service.update("spc_one", sub.id, { secret: "" });
+      expect(again.generatedSecret).toBe(f.secretValues.get(subscriptionSecretId("subscription", sub.id)));
+      expect(again.generatedSecret).not.toBe(secret);
+      // Approving a proposal creates the subscription, so it hands over the plaintext once too.
+      const proposal = await f.service.propose("spc_one", { source: "fake", reason: "need a hook" });
+      const approved = await f.service.decideProposal("spc_one", proposal.id, { decision: "approve", subscription: { source: "fake", name: "From proposal" } });
+      expect(approved?.generatedSecret).toMatch(/^[0-9a-f]{64}$/);
+      // Not in events, logs of the service, or any file it wrote.
+      const plaintexts = [secret, again.generatedSecret!, account.generatedSecret!, approved!.generatedSecret!];
+      const events = JSON.stringify(changes);
+      for (const plain of plaintexts) expect(events).not.toContain(plain);
+      const files: string[] = [];
+      const walk = async (dir: string): Promise<void> => { for (const entry of await readdir(dir, { withFileTypes: true })) entry.isDirectory() ? await walk(join(dir, entry.name)) : files.push(await readFile(join(dir, entry.name), "utf8")); };
+      await walk(f.dataRoot);
+      expect(files.length).toBeGreaterThan(0);
+      for (const plain of plaintexts) expect(files.join("\n")).not.toContain(plain);
     } finally { await f.cleanup(); }
   });
 
