@@ -67,3 +67,56 @@ it.each(["agent", "growth", "base", "delete"] as const)("reviews only this %s pr
     expect(review.summary.join("\n")).not.toContain("foreign");
   }
 }, 60_000);
+
+it.each(["base", "agent"] as const)("reviews a profile-only text bundle disable for %s", async kind => {
+  const t = await setup({ approve: async () => ({ approved: false }) });
+  const texts = new ContextTextRegistry();
+  registerPluginEditNoticeTexts(texts);
+  texts.register({ id: tool, owner: { kind: "builtin", pluginId: "fixture" }, text: "Default text", resident: true, variables: [] });
+  const profile = kind === "base" ? "harness.yml" : `agents/${agent}/harness.yml`;
+  const sharedText = "Shared guidance";
+  await write(t.repo, profile, "bundles: [shared]\noverrides: []\n");
+  await write(t.repo, "bundles/shared/package.json", JSON.stringify({ name: "shared", version: "1", type: "module", description: "Shared texts" }));
+  await write(t.repo, "bundles/shared/patch.yml", "[]\n");
+  await write(t.repo, `bundles/shared/context/${tool}.md`, append(sharedText));
+  if (kind === "agent") await write(t.repo, `agents/${agent}/context/${tool}.md`, append("Private guidance"));
+  await runGit(t.repo, ["add", "."]);
+  await runGit(t.repo, ["commit", "-m", "Approved shared text bundle"]);
+  await writeApprovedState(t.dataRoot, { schemaVersion: 1, fallbacks: [], approved: { commit: (await headOf(t.repo))!, bundles: {}, hostEntries: [], hostDigest: "fixture" } }, kind === "agent" ? agent : undefined);
+  if (kind === "base") texts.registerBundles([{ name: "shared", order: 0, files: [{ entryId: tool, path: `context/${tool}.md`, mode: "append", text: sharedText }] }]);
+  const edits = t.another({ contextTexts: () => texts });
+  await edits.open();
+  const scope = { agentId: kind === "base" ? "main" : agent };
+  const { record } = await edits.start({ name: "disable-text", purpose: "Disable an existing text bundle", sessionId: "ordinary", ...scope });
+  await write(record.worktree, profile, "bundles: []\noverrides: []\n");
+  expect(await edits.submit("disable-text", "Only change the enabled list", {}, {}, scope)).toMatchObject({ application: "rejected" });
+  const review = t.approvals.at(-1)!;
+  expect(review.files).toMatchObject([{ path: profile, status: "modified" }]);
+  expect(review.changes.context).toMatchObject([{ entryId: tool, mode: "delete", residentDelta: -sharedText.length,
+    finalText: kind === "base" ? "Default text" : "Default text\n\nPrivate guidance" }]);
+}, 60_000);
+
+it.each(["growth", "base", "agent"] as const)("keeps the unused bundle warning without inventing a text deletion for %s", async kind => {
+  const t = await setup({ approve: async () => ({ approved: false }) });
+  const texts = new ContextTextRegistry();
+  registerPluginEditNoticeTexts(texts);
+  texts.register({ id: tool, owner: { kind: "builtin", pluginId: "fixture" }, text: "Default text", resident: true, variables: [] });
+  if (kind === "agent") {
+    await write(t.repo, `agents/${agent}/context/${tool}.md`, append("Unchanged private guidance"));
+    await runGit(t.repo, ["add", "."]);
+    await runGit(t.repo, ["commit", "-m", "Agent private text"]);
+    await writeApprovedState(t.dataRoot, { schemaVersion: 1, fallbacks: [], approved: { commit: (await headOf(t.repo))!, bundles: {}, hostEntries: [], hostDigest: "fixture" } }, agent);
+  }
+  const edits = t.another({ contextTexts: () => texts, ...(kind === "growth" ? { agents: { targetOf: () => ({ kind: "base" as const }), exists: async () => false, create: async () => { throw new Error("Rejected edits must not create an Agent"); } } } : {}) });
+  await edits.open();
+  const scope = kind === "base" ? { agentId: "main" } : kind === "growth" ? { sessionId: "ordinary" } : { agentId: agent };
+  const { record } = await edits.start({ name: "unused-text", purpose: "Write a text bundle without enabling it", sessionId: "ordinary", ...scope });
+  const file = `bundles/unused/context/${tool}.md`;
+  await write(record.worktree, file, append("Not enabled"));
+  expect(await edits.submit("unused-text", "Only a new unused file", {}, {}, scope)).toMatchObject({ application: "rejected" });
+  const review = t.approvals.at(-1)!;
+  expect(review.files).toMatchObject([{ path: file, status: "added" }]);
+  expect(review.changes.context).toEqual([]);
+  expect(review.summary).toEqual(["插件包 unused 已写好但没有启用：它不在 harness.yml 的 bundles 里，不会加载"]);
+  if (kind === "growth") expect(review.agent).toMatchObject({ isNew: true });
+}, 60_000);

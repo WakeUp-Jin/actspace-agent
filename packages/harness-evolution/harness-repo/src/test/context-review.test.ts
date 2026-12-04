@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { ContextTextRegistry } from "@actspace/context-texts";
-import type { ContextTextEntryDetail, ContextTextsService, ContextTextsView, ContextTextWarning } from "@actspace/shared";
+import type { ContextTextBundle, ContextTextEntryDetail, ContextTextsService, ContextTextsView, ContextTextWarning } from "@actspace/shared";
 import { checkContextFiles, contextReviewChanges } from "../context-review.js";
 import type { RepoContent } from "../read.js";
 
@@ -123,5 +123,74 @@ describe("context submit validation", () => {
     const before = fakeTexts();
     const after = fakeTexts({ entries: [{ ...detail, finalText: "final supplied by registry", residentDelta: -12, contributions: [{ mode: "replace", bundle: "test", path: "context/tool/read_file/description.md", text: "x", active: true }] }] });
     expect(contextReviewChanges(before, after, ["bundles/test/context/tool/read_file/description.md"])[0]).toMatchObject({ mode: "replace", finalText: "final supplied by registry", residentDelta: -12, diff: expect.stringContaining("+final supplied by registry") });
+  });
+});
+
+describe("context review contribution ownership", () => {
+  const path = "context/tool/read_file/description.md";
+  const bundle = (name: string, text: string, order = 0): ContextTextBundle => ({ name, order, files: [{ entryId: detail.id, path, mode: "append", text }] });
+  function views(before: ContextTextBundle[], after: ContextTextBundle[]) {
+    const texts = new ContextTextRegistry();
+    texts.register({ id: detail.id, owner: detail.owner, resident: true, variables: detail.variables, text: defaultText });
+    return [texts.preview(before), texts.preview(after)] as const;
+  }
+
+  it.each([false, true])("omits unused text files even with another private contribution: %s", privateText => {
+    const enabled = privateText ? [bundle("agent-context", "Private guidance")] : [];
+    const [before, after] = views(enabled, enabled);
+    expect(contextReviewChanges(before, after, [`bundles/unused/${path}`])).toEqual([]);
+  });
+
+  it("omits unused Skill files and assets with no registered contribution", () => {
+    const [before, after] = views([], []);
+    expect(contextReviewChanges(before, after, ["bundles/unused/context/skills/review/SKILL.md", "bundles/unused/context/skills/review/reference.md"])).toEqual([]);
+  });
+
+  it("retains a real contribution whose final text and resident delta are unchanged", () => {
+    const unchanged: ContextTextBundle = { name: "test", order: 0, files: [{ entryId: detail.id, path, mode: "replace", base: detail.defaultDigest, text: defaultText }] };
+    const [before, after] = views([], [unchanged]);
+    expect(contextReviewChanges(before, after, [`bundles/test/${path}`])).toMatchObject([
+      { entryId: detail.id, mode: "replace", diff: "", residentDelta: 0 },
+    ]);
+  });
+
+  it("keeps a real private deletion when a shared contribution remains", () => {
+    const shared = bundle("shared", "Shared guidance");
+    const own = bundle("agent-context", "Private guidance", 1);
+    const [before, after] = views([shared, own], [shared]);
+    expect(contextReviewChanges(before, after, [`bundles/agent-context/${path}`])).toMatchObject([
+      { entryId: detail.id, mode: "delete", residentDelta: -own.files[0]!.text.length, finalText: `${defaultText}\n\nShared guidance` },
+    ]);
+  });
+
+  it("does not borrow a mode from a different file of a touched bundle", () => {
+    const shared = bundle("shared", "Shared guidance");
+    const own = bundle("agent-context", "Private guidance", 1);
+    const [before, after] = views([shared, own], [shared]);
+    expect(contextReviewChanges(before, after, [`bundles/agent-context/${path}`, "bundles/shared/context/prompt/session-title.md"])).toMatchObject([
+      { entryId: detail.id, mode: "delete" },
+    ]);
+  });
+
+  it.each(["enable", "disable"] as const)("reviews texts when the profile alone changes to %s a bundle", action => {
+    const shared = bundle("shared", "Shared guidance");
+    const own = bundle("agent-context", "Private guidance", 1);
+    const [before, after] = views(action === "enable" ? [own] : [shared, own], action === "enable" ? [shared, own] : [own]);
+    expect(contextReviewChanges(before, after, ["harness.yml"])).toMatchObject([
+      { entryId: detail.id, mode: action === "enable" ? "append" : "delete", residentDelta: (action === "enable" ? 1 : -1) * shared.files[0]!.text.length },
+    ]);
+  });
+
+  it("reviews a profile reorder that changes the final text", () => {
+    const [before, after] = views([bundle("a", "A"), bundle("b", "B", 1)], [bundle("b", "B"), bundle("a", "A", 1)]);
+    expect(contextReviewChanges(before, after, ["harness.yml"])).toMatchObject([
+      { entryId: detail.id, mode: "append", residentDelta: 0, finalText: `${defaultText}\n\nB\n\nA` },
+    ]);
+  });
+
+  it("does not report unchanged contributions for unrelated profile settings", () => {
+    const enabled = [bundle("shared", "Shared guidance"), bundle("agent-context", "Private guidance", 1)];
+    const [before, after] = views(enabled, enabled);
+    expect(contextReviewChanges(before, after, ["harness.yml"])).toEqual([]);
   });
 });

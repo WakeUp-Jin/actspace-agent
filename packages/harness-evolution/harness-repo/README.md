@@ -13,7 +13,7 @@
 - `src/read.ts`：`readRepoAt(dataRoot, ref)` 和 `readWorktree(dir)` 读出 `harness.yml`、启用的插件包和其中被 `patch.yml` 引用的插件，缺文件、格式错都变成 `EditFailure`。
 - `src/composition.ts`：`resolveComposition` 按"内置 → 各插件包 `patch.yml` → `overrides`"的顺序生成 Harness 和 Host 两份 Patch；`checkComposition` 应用 Patch 并检查服务提供方、工具重名、契约和能力；`changedEntries`、`classifyEffective` 算出改了哪些条目、什么时候生效。`bundleManifest` 和 `previewArtifact` 给构建和构建前的检查用。
 - `src/review.ts`：`buildReview` 生成审批内容：一行一件事的归纳、以已批准的提交为基准的文件 diff（复制来的内置插件和内置源码比）、生效时机、涉及的 Host 能力。
-- `src/context-review.ts`：`checkContextFiles` 用登记表的默认文本预览候选文件，可单独传目标 Agent 已批准的 `current` 视图作为检查基线；Agent 的当前条目、用量和默认上限不继承 Host/main 的文件批次。审批文本路径与文件清单一致，未启用包提醒只列本次改动涉及的包。
+- `src/context-review.ts`：`checkContextFiles` 用登记表的默认文本预览候选文件，可单独传目标 Agent 已批准的 `current` 视图作为检查基线；Agent 的当前条目、用量和默认上限不继承 Host/main 的文件批次。审批文本路径与文件清单一致，未启用包提醒只列本次改动涉及的包。文本摘要按条目及其所属包的前后登记贡献判断，不把未启用文件算作删除；仅调整启用列表或追加顺序造成的文本变化也会列入。
 - `src/merge.ts`：`mergeEdit` 把修改压成 `main` 上的一条提交（提交信息五个字段：目的、触发、变更、验证、会话），再删 worktree、分支和记录；`discardEdit` 把 worktree 内容存成 `refs/archive/<名字>-<时间>` 后删除；`history` 列出 `main` 的提交（解析出字段）和归档；种类按实际改动路径判断，`agents/<id>/context/**` 和包的 `context/**` 一样计为上下文，Agent 的 `harness.yml` 配置本身不计种类。
 
 测试：`pnpm --filter @actspace/harness-repo test`。复制相关的测试读运行时包的 `dist/plugin-sources/`，要先构建 `@actspace/runtime`。从开始修改到合并的贯穿测试在 `plugin-manager/src/test/pipeline.test.ts`（构建在那个包里）。

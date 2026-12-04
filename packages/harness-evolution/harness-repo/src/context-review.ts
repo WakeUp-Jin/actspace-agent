@@ -135,24 +135,44 @@ class Explained extends Error { constructor(message: string, readonly nextStep: 
 function nearbyIds(ids: string[], id: string): string[] { return ids.sort((a, b) => similarity(b, id) - similarity(a, id)).slice(0, 5); }
 function similarity(a: string, b: string): number { let n = 0; while (n < a.length && a[n] === b[n]) n++; return n; }
 
+/** Work follows changed paths, plus registered contributions when the enabled profile changes; no Session history reads. */
 export function contextReviewChanges(before: ContextTextsView, after: ContextTextsView, paths: readonly string[]): PluginEditReviewContextChange[] {
-  const ids = new Set(paths.flatMap(path => {
+  const owners = new Map<string, Set<string>>();
+  const touch = (id: string, bundle: string) => {
+    if (!owners.has(id)) owners.set(id, new Set());
+    owners.get(id)!.add(bundle);
+  };
+  for (const path of paths) {
     const match = /^bundles\/([^/]+)\/(context\/.*)$/.exec(path);
-    if (!match) return [];
+    if (!match) continue;
     try {
       const asset = /^context\/skills\/([^/]+)\//.exec(match[2]!);
-      return [asset ? `skills/${asset[1]}` : contextFilePathToEntryId(match[2]!, match[1])];
-    } catch { return []; }
-  }));
-  return [...ids].sort().map(entryId => {
+      touch(asset ? `skills/${asset[1]}` : contextFilePathToEntryId(match[2]!, match[1]), match[1]!);
+    } catch { /* Invalid paths are handled by the file check. */ }
+  }
+  if (paths.includes("harness.yml")) {
+    for (const id of new Set([...before.list(), ...after.list()].map(entry => entry.id))) {
+      const old = before.entry(id), next = after.entry(id);
+      const oldBundles = new Set(old?.contributions.map(item => item.bundle));
+      const nextBundles = new Set(next?.contributions.map(item => item.bundle));
+      const toggled = [...new Set([...oldBundles, ...nextBundles])].filter(name => oldBundles.has(name) !== nextBundles.has(name));
+      for (const name of toggled) touch(id, name);
+      // Reordering appends can change the final text without adding or removing a contribution.
+      if (!toggled.length && old?.finalText !== next?.finalText && old?.contributions.some((item, index) => item.bundle !== next?.contributions[index]?.bundle)) {
+        for (const name of nextBundles) touch(id, name);
+      }
+    }
+  }
+  return [...owners.keys()].sort().flatMap(entryId => {
     const old = before.entry(entryId);
     const next = after.entry(entryId);
+    const involved = (item: { bundle: string }) => owners.get(entryId)!.has(item.bundle);
+    const contribution = next?.contributions.find(involved);
+    if (!contribution && !old?.contributions.some(involved)) return [];
     const defaultText = next?.defaultText ?? old?.defaultText ?? "";
     const finalText = next?.finalText ?? defaultText;
-    const changedBundleNames = new Set(paths.flatMap(path => /^bundles\/([^/]+)\/context\//.exec(path)?.[1] ?? []));
-    const contribution = next?.contributions.find(item => changedBundleNames.has(item.bundle));
     const mode = contribution?.mode ?? "delete";
-    return { entryId, mode, defaultText, finalText, diff: textDiff(entryId, defaultText, finalText), residentDelta: (next?.residentDelta ?? 0) - (old?.residentDelta ?? 0) };
+    return [{ entryId, mode, defaultText, finalText, diff: textDiff(entryId, defaultText, finalText), residentDelta: (next?.residentDelta ?? 0) - (old?.residentDelta ?? 0) }];
   });
 }
 
