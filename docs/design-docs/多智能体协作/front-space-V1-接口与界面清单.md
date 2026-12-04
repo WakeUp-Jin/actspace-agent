@@ -2,7 +2,7 @@
 
 规定后端给界面哪些数据和接口、第一版有哪些界面、旧的工作台设计里哪些还成立。不含视觉。
 
-> 状态：已实现（[前端执行计划](../../exec-plans/active/20261204-space-v1-frontend/README.md)），Electron 实机验收见 history。界面规则见 [front-space-V1-界面规范.md](front-space-V1-界面规范.md)。后端部分见 [总览](agent-space-V1-01-总览.md)。
+> 状态：已实现（[前端 history](../../histories/2026-12/20261204-2000-space-v1-frontend.md)），Electron 实机验收见 history。界面规则见 [front-space-V1-界面规范.md](front-space-V1-界面规范.md)。后端部分见 [总览](agent-space-V1-01-总览.md)。
 
 ## 1. 数据走哪条路
 

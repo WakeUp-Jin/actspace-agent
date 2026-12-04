@@ -5,7 +5,7 @@ kind: "package-group"
 
 # space
 
-多智能体协作 V1 的后端：名册管 Agent 本身，Space 管一群 Agent 怎么一起干活，看板记任务和通知，`tool-space` 把这些交给模型用。设计在[多智能体协作](../../docs/design-docs/多智能体协作/README.md)；后端已实现（[后端执行计划](../../docs/exec-plans/active/20261204-space-v1-backend/README.md)），界面和界面接口（IPC）还没做。
+多智能体协作 V1 的后端：名册管 Agent 本身，Space 管一群 Agent 怎么一起干活，看板记任务和通知，`tool-space` 把这些交给模型用。设计在[多智能体协作](../../docs/design-docs/多智能体协作/README.md)；已实现（见[后端 history](../../docs/histories/2026-12/20261205-0600-space-v1-backend.md)），界面和 IPC 在桌面端（[前端 history](../../docs/histories/2026-12/20261204-2000-space-v1-frontend.md)）。
 
 ## 包
 

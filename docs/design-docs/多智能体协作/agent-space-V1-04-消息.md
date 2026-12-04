@@ -138,6 +138,7 @@ Worker Agent 的工作记录里，每一轮结束时，系统往协调 Agent 的
 ### 9.1 实现时定下的做法
 
 - 叫醒：`wakeSession(id, { resumePaused, prepare })`，冷会话先打开，`prepare` 由调用方每次传入（Space 用名册设模型和思考设置）；启动时 `wakePendingSessions(ids)` 只扫调用方给出的会话。用户按停止那一刻信箱里还有没读的信，不马上重跑，下一封新信来时一起处理。
+- 信箱里有没读的来信时，会话不保持打开，叫醒时再打开。
 - 「连续两次没跑完才不再叫醒」对所有会话生效，不只 Space；用户停止和关机不计数，正常结束、用户发消息、解除暂停都清零。
 - 消息正文只存在收信会话的信箱日志里，`messages.jsonl` 只存 80 字预览和索引。外部事件按 `(spaceId, event.id)` 幂等；结果通知有稳定 id，用户直接给 Worker 发消息引起的那一轮不通知。审批等待超过 10 分钟通知一次。
 - 外部事件的正文由订阅模块的 `formatExternalEvent` 排好后放进 `text`，Space 原样入箱，避免订阅和 Space 互相依赖。

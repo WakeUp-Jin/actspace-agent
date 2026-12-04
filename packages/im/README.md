@@ -5,7 +5,7 @@ kind: "package-group"
 
 # im
 
-外部世界的消息进入 Space 的入口。`subscription` 管订阅、来源账号、提议和回复，来源包各自实现一种来源并向它登记；订阅不依赖任何来源的实现包。后端已实现（[后端执行计划](../../docs/exec-plans/active/20261204-space-v1-backend/README.md)的 G、H 批），界面还没做。
+外部世界的消息进入 Space 的入口。`subscription` 管订阅、来源账号、提议和回复，来源包各自实现一种来源并向它登记；订阅不依赖任何来源的实现包。已实现（见[后端 history](../../docs/histories/2026-12/20261205-0600-space-v1-backend.md)的 G、H 批），界面在桌面端。
 
 ## 包
 

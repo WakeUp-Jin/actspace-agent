@@ -233,7 +233,7 @@ test('5. a copy of a kernel plugin: pending until idle; this turn keeps the old 
 // loaded by the next Host start. Since self-evolution became per Agent, a Host-side entry is one copy for the whole app
 // and an Agent's edit may not change it, so the check refuses the edit and says why. Whether and how a Host-side entry can
 // be edited at all is still open: 等用户定 Host 侧条目怎么改，见计划 README 决策记录
-// (docs/exec-plans/active/20261204-space-v1-backend/README.md). Until then these cases pin the refusal and its wording.
+// (docs/histories/2026-12/20261205-0600-space-v1-backend.md). Until then these cases pin the refusal and its wording.
 const HOST_SIDE_REFUSAL = {
   message: /这次修改动了 Host 一侧的条目（stats-read-model）。/,
   judgement: /Host 的判断：Host 一侧的条目整个应用只有一份，每个 Agent 的自进化只能改它自己的 harness。/,

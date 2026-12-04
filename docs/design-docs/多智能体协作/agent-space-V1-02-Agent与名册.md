@@ -65,7 +65,7 @@ harness/repo/
 | --- | --- |
 | 归属存在哪 | 会话日志里的一条可变记录 `session/agent-set`，内容是 `ownerAgentId`。不放进不可变的文件头，因为普通会话可能中途长成一个 Agent（第 6 节） |
 | 每一轮用哪套 harness | 有 `ownerAgentId` 就用这个 Agent 的那一套；没有就用 `main`（底座） |
-| 一套 harness 什么时候装起来 | 这个 Agent 第一次有会话要跑时装；没有任何会话在用、空闲一段时间后卸掉 |
+| 一套 harness 什么时候装起来 | 这个 Agent 第一次有会话要跑时装；没有任何会话在用、空闲 10 分钟后卸掉；不限制同时装几套（V1 已定） |
 | 用哪个模型 | 有 `ownerAgentId` 就默认用 `agent.json` 里的模型。用户在输入框里临时换模型，只影响这条会话当前这次打开，和现在一样 |
 | 子智能体、手动压缩 | 跟所在会话用同一套（子智能体现在已经继承父会话的，压缩要改） |
 | 会话列表 | 会话摘要里带上 `ownerAgentId`，界面据此显示头像 |
@@ -238,6 +238,8 @@ A20 留了一个问题：靠记忆，还是靠查历史。**建议靠查历史�
 | 升级迁移 | 第 8.1 节的搬迁，只跑一次，搬之前备份 |
 
 ### 9.1 自进化按 Agent：实现时定下的做法（批 3）
+
+**装载失败。** 一个 Agent 的 harness 起不来，只挡住这个 Agent 的会话，错误写清是哪个 Agent、为什么；底座和别的 Agent 照常。
 
 **仓库与目录。** 一个 git 仓库、一条 `main`。每个 Agent 在 `agents/<agentId>/` 下有自己的 `harness.yml` 和 `context/`；`bundles/` 是共用的池子。读这个 Agent 的视图时，`agents/<id>/harness.yml` 当作 `harness.yml`，`agents/<id>/context/**` 当作最后一个虚拟包 `agent-context`，别的 Agent 的内容看不到。底座和协调 Agent 用 `main`，沿用根目录的 `harness.yml`。
 
