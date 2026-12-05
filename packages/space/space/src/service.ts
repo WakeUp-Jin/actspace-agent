@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, rm } from "node:fs/promises";
 import { createAgentConfig } from "@actspace/harness-repo";
 import { MainAgentInbox } from "@actspace/agent";
+import type { PermissionMode } from "@actspace/shared/runtime-v2";
 import {
   homePath,
   SpaceServiceError,
@@ -24,6 +25,7 @@ import {
   type HostWorktreeCreateResult,
   type HostWorktreePort,
   type SessionSpaceRef,
+  type SessionWorktreeContext,
   type SpaceMember,
   type SpaceMemberWorktree,
   type SpaceSessionContext,
@@ -64,6 +66,9 @@ export interface SpaceOptions {
   /** One-line log for a normal fallback (no Host worktree capability, or git refused); never an error. */
   readonly onNote?: (message: string) => void;
 }
+/** Permission a Space starts with, and the one an un-upgraded Space is upgraded to (design spec 3.1 / 3.4). */
+const DEFAULT_MEMBER_PERMISSION: PermissionMode = "auto-review";
+const PERMISSION_MODES: readonly PermissionMode[] = ["default", "auto-review", "full-access"];
 /** `viewed`: sessionId -> the last finished Run the user has looked at (persisted in `viewed.json`). */
 type State = { record: StoredSpace; readonly log: SpaceMessages; version: number; readonly viewed: Map<string, string> };
 export class SpaceManager implements SpaceService {
@@ -134,9 +139,14 @@ export class SpaceManager implements SpaceService {
     const runtime = this.options.runtime();
     for (const state of this.#states.values()) {
       if (state.record.state === "archived") {
+        // Held sessions refuse a mode switch; an archived Space is upgraded when it is restored.
         for (const id of this.#sessionIds(state.record)) this.#hold(id);
         continue;
       }
+      // Missing `memberPermission` marks a Space that was never upgraded. A failed upgrade only costs a retry on the next start.
+      await this.#mutate(state.record.id, (current) => this.#upgradePermission(current)).catch((error) =>
+        this.options.onError?.(error),
+      );
       for (const id of this.#sessionIds(state.record)) {
         try {
           // Recovery is a cold path; prepare each ledger once without replaying the interrupted task.
@@ -190,6 +200,7 @@ export class SpaceManager implements SpaceService {
       members: [],
       state: "active",
       createdAt: new Date().toISOString(),
+      memberPermission: DEFAULT_MEMBER_PERMISSION,
     });
     const created: string[] = [];
     const undo: Array<() => Promise<void>> = [];
@@ -197,9 +208,17 @@ export class SpaceManager implements SpaceService {
     try {
       const coordinator = await runtime.create(draft.workDir, { space: { spaceId: id, role: "coordinator" } });
       created.push(coordinator);
+      // A failed switch fails the whole create: the catch below retires every session made so far.
+      await runtime.setPermissionMode(coordinator, DEFAULT_MEMBER_PERMISSION);
       const members = [];
       for (const agent of agents) {
-        const worker = await this.#createWorker(id, draft.workDir, agent.id, members.length === 0);
+        const worker = await this.#createWorker(
+          id,
+          draft.workDir,
+          agent.id,
+          members.length === 0,
+          DEFAULT_MEMBER_PERMISSION,
+        );
         undo.push(worker.undo);
         created.push(worker.sessionId);
         members.push({
@@ -238,12 +257,16 @@ export class SpaceManager implements SpaceService {
   update(id: string, patch: SpacePatch): Promise<SpaceRecord> {
     return this.#mutate(id, async (state) => {
       this.#active(state);
-      const { coordinatorModel, workDir, ...fields } = patch;
+      // memberPermission is not a plain field: it also switches every session, so it never falls into `...fields`.
+      const { coordinatorModel, workDir, memberPermission, ...fields } = patch;
       assertWorkDirInput(workDir);
+      if (memberPermission !== undefined && !PERMISSION_MODES.includes(memberPermission))
+        throw new SpaceServiceError("INVALID_ARGUMENT", `Invalid member permission: ${String(memberPermission)}`);
       const record = freezeSpace({
         ...state.record,
         ...fields,
         ...(workDir !== undefined ? { workDir: workDir ?? undefined } : {}),
+        ...(memberPermission !== undefined ? { memberPermission } : {}),
         coordinator: {
           ...state.record.coordinator,
           ...(coordinatorModel !== undefined ? { model: coordinatorModel } : {}),
@@ -256,6 +279,8 @@ export class SpaceManager implements SpaceService {
         ))
           await this.options.runtime().workspace(sessionId, record.workDir);
       await this.#save(state, record);
+      // The record is already saved; a session that cannot switch is logged and skipped, never fails the update.
+      if (memberPermission !== undefined) await this.#applyPermission(this.#sessionIds(record), memberPermission);
       return record;
     });
   }
@@ -284,7 +309,13 @@ export class SpaceManager implements SpaceService {
         if ("create" in input) {
           await createAgentConfig(this.options.dataRoot, agent.id, input.create.guidance);
         }
-        const worker = await this.#createWorker(id, state.record.workDir, agent.id, state.record.members.length === 0);
+        const worker = await this.#createWorker(
+          id,
+          state.record.workDir,
+          agent.id,
+          state.record.members.length === 0,
+          state.record.memberPermission ?? DEFAULT_MEMBER_PERMISSION,
+        );
         sessionId = worker.sessionId;
         undoWorktree = worker.undo;
         const member: SpaceMember = {
@@ -396,6 +427,8 @@ export class SpaceManager implements SpaceService {
           .runtime()
           .wakePendingSessions([sessionId], { resumePaused: true, prepare: (s) => this.#prepare(state, sessionId, s) });
       }
+      // Sessions are released now, so an old Space that was archived before the upgrade gets it here.
+      await this.#upgradePermission(state).catch((error) => this.options.onError?.(error));
       return state.record;
     });
   }
@@ -739,17 +772,30 @@ export class SpaceManager implements SpaceService {
     workDir: string | undefined,
     agentId: string,
     first: boolean,
+    permission: PermissionMode,
   ): Promise<{ sessionId: string; worktree?: SpaceMemberWorktree; undo: () => Promise<void> }> {
     const ownership = { agentId, space: { spaceId, role: "worker" as const } };
     const runtime = this.options.runtime();
     const nothing = async () => {};
-    if (first || !workDir) return { sessionId: await runtime.create(workDir, ownership), undo: nothing };
+    // Every Worker session gets the Space permission right after it exists. A failed switch retires that session and rethrows,
+    // so the caller treats it like a failed create (the worktree branch below also removes its worktree).
+    const create = async (cwd: string | undefined, worktree?: SessionWorktreeContext): Promise<string> => {
+      const sessionId = worktree ? await runtime.create(cwd, ownership, worktree) : await runtime.create(cwd, ownership);
+      try {
+        await runtime.setPermissionMode(sessionId, permission);
+      } catch (error) {
+        await this.#retire(sessionId).catch((e) => this.options.onError?.(e));
+        throw error;
+      }
+      return sessionId;
+    };
+    if (first || !workDir) return { sessionId: await create(workDir), undo: nothing };
     const port = this.options.worktrees?.();
     if (!port) {
       this.options.onNote?.(
         `Space ${spaceId}: this Host has no worktree capability; Worker ${agentId} shares ${workDir}.`,
       );
-      return { sessionId: await runtime.create(workDir, ownership), undo: nothing };
+      return { sessionId: await create(workDir), undo: nothing };
     }
     let result: HostWorktreeCreateResult;
     try {
@@ -762,11 +808,11 @@ export class SpaceManager implements SpaceService {
         this.options.onNote?.(
           `Space ${spaceId}: could not open a worktree for Worker ${agentId} (${result.message}); it shares ${workDir}.`,
         );
-      return { sessionId: await runtime.create(workDir, ownership), undo: nothing };
+      return { sessionId: await create(workDir), undo: nothing };
     }
     const undo = () => port.remove(result.worktree);
     try {
-      const sessionId = await runtime.create(result.workspaceRoot, ownership, result.worktree);
+      const sessionId = await create(result.workspaceRoot, result.worktree);
       return {
         sessionId,
         worktree: {
@@ -780,6 +826,29 @@ export class SpaceManager implements SpaceService {
       await undo().catch((e) => this.options.onError?.(e));
       throw error;
     }
+  }
+  /** Switch each session; returns the ids that failed (logged, never thrown). Same mode is a no-op in the application. */
+  async #applyPermission(sessionIds: readonly string[], mode: PermissionMode): Promise<string[]> {
+    const failed: string[] = [];
+    for (const sessionId of sessionIds) {
+      try {
+        await this.options.runtime().setPermissionMode(sessionId, mode);
+      } catch (error) {
+        failed.push(sessionId);
+        this.options.onError?.(error);
+      }
+    }
+    return failed;
+  }
+  /**
+   * One-time upgrade of an active Space that has no `memberPermission`: every session goes to the default and only then is the
+   * field written, so a partial failure leaves the marker missing and the next start tries again. Run inside the Space queue.
+   */
+  async #upgradePermission(state: State): Promise<void> {
+    if (state.record.state !== "active" || state.record.memberPermission !== undefined) return;
+    const failed = await this.#applyPermission(this.#sessionIds(state.record), DEFAULT_MEMBER_PERMISSION);
+    if (failed.length) return;
+    await this.#save(state, freezeSpace({ ...state.record, memberPermission: DEFAULT_MEMBER_PERMISSION }));
   }
   async #prepare(state: State, id: string, session: Parameters<SpaceRuntimePort["prepare"]>[0]): Promise<void> {
     const owner = state.record.members.find((m) => m.sessionId === id)?.agentId;

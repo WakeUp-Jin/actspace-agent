@@ -366,7 +366,7 @@ const GUARDS: ReadonlyArray<readonly [InvokeSpec<unknown, unknown>, IpcGuard]> =
   [contract.spaces.list, NO_INPUT],
   [contract.spaces.get, idInput("Space id")],
   [contract.spaces.create, shape({ name: "string", instructions: "string?", workDir: "string?", avatar: avatarField, memberAgentIds: "string[]?", coordinatorModel: optional(agentModelRef) }, "Invalid Space")],
-  [contract.spaces.update, shape({ spaceId: idField, patch: nested({ name: "string?", instructions: "string?", workDir: "string?", avatar: avatarField, coordinatorModel: optional(agentModelRef) }) }, "Invalid Space update")],
+  [contract.spaces.update, shape({ spaceId: idField, patch: nested({ name: "string?", instructions: "string?", workDir: "string?", avatar: avatarField, coordinatorModel: optional(agentModelRef), memberPermission: value => value === undefined || oneOf(["default", "auto-review", "full-access"])(value) }) }, "Invalid Space update")],
   [contract.spaces.addMember, shape({ spaceId: idField, agentId: idField }, "Invalid Space member")],
   [contract.spaces.removeMember, shape({ spaceId: idField, agentId: idField }, "Invalid Space member")],
   [contract.spaces.previewArchive, idInput("Space id")],

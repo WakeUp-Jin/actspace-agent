@@ -41,6 +41,13 @@ describe("space IPC results", () => {
     await expect(call(contract.spaces.update, { spaceId: "spc_a", patch: { name: "x" } })).resolves.toEqual({ ok: false, code: "ARCHIVED", message: "这个 Space 已归档。" });
   });
 
+  it("passes memberPermission through the update whitelist and still drops unknown fields", async () => {
+    const update = vi.fn(async () => ({}));
+    const { call } = setup({ space: { update } as never });
+    await call(contract.spaces.update, { spaceId: "spc_a", patch: { memberPermission: "full-access", bogus: 1 } });
+    expect(update).toHaveBeenCalledWith("spc_a", { memberPermission: "full-access" });
+  });
+
   it.each([
     ["NOT_FOUND"], ["INVALID_ARGUMENT"], ["CONFLICT"], ["NOT_MEMBER"], ["NOT_GLOBAL"], ["DELIVERY_FAILED"], ["SOURCE_UNKNOWN"], ["REPLY_NOT_ALLOWED"], ["BOARD_PERMISSION_DENIED"],
   ] as const)("keeps the %s code", async (code) => {

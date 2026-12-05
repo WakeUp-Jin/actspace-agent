@@ -96,6 +96,9 @@ export async function apply(ctx: CordisContext): Promise<void> {
       workspace: async (id, workDir) => {
         await application.updateSessionWorkspace(id, workDir ?? host.workspaceRoot);
       },
+      setPermissionMode: async (id, mode) => {
+        await application.updateSessionPermissionMode(id, mode);
+      },
     };
   };
   const service = new SpaceManager({

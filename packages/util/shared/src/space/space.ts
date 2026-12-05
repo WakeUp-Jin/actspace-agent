@@ -3,6 +3,7 @@ import type { BoardChange } from "./board";
 import type { SpaceDeliverReceipt, SpaceDeliverRequest, SpaceMessageIndexEntry, SpaceMessagePage, SpaceMessagePageQuery } from "./message";
 import type { SpaceRole, Unsubscribe } from "./common";
 import type { SubscriptionChange } from "./subscription";
+import type { PermissionMode } from "../runtime-v2/permission";
 
 /** Space（V1-03）：一个协调 Agent 带几个 Worker Agent 一起解决一件事。每个 Agent 在里面有一条连续的工作记录（一条带 `space` 文件头字段的会话）。 */
 
@@ -50,6 +51,11 @@ export type SpaceRecord = {
   readonly state: SpaceStatus;
   readonly createdAt: string;
   readonly archivedAt?: string;
+  /**
+   * 成员权限：协调 Agent 和所有成员会话共用的权限模式。建会话后套用，改它时所有会话一起切换。
+   * 缺字段表示这个 Space 还没升级过（Host 启动恢复或取消归档时升级一次），见设计规范 3.4。界面显示时按「替我审批」处理。
+   */
+  readonly memberPermission?: PermissionMode;
   /** 协调 Agent 提议留下、用户还没处理的局部 Agent id（界面的「留下」卡片）。留下（promote）、不用（`dismissKeep`）、移出 Space 后清掉。 */
   readonly keepSuggested?: readonly string[];
   /** 用户点过「不用」的局部 Agent id，只用来保证不再提议；界面不用读。 */
@@ -129,6 +135,8 @@ export type SpacePatch = {
   readonly workDir?: string | null;
   readonly avatar?: number;
   readonly coordinatorModel?: AgentModelRef | null;
+  /** 改了以后，协调 Agent 和所有成员会话一起切到这个模式（包括单独改过的）。 */
+  readonly memberPermission?: PermissionMode;
 };
 
 /** 协调 Agent 新建局部 Worker Agent 时给的东西；工作指引写进它的 `context/system.md`。 */
