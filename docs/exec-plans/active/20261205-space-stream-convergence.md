@@ -22,7 +22,7 @@
 
 | 包 | 内容 | 能改的范围 | 依赖 | 执行者 | 理由 |
 | --- | --- | --- | --- | --- | --- |
-| P1 | 后端和客户端：流水带 `taskId`、客户端认识通知种类 `space` | `packages/util/shared/src/space/message.ts`、`packages/util/shared/src/session/events.ts`、`packages/space/space/`、`packages/space/tool-space/`、`packages/client/client/src/`（含各自测试和 README） | — | Codex（GPT-6.1 sol，xhigh） | 契约写得清、文件窄、测试能判对错 |
+| P1 | 后端和客户端：流水带 `taskId`、客户端认识通知种类 `space` | `packages/util/shared/src/space/message.ts`、`packages/util/shared/src/session/events.ts`、`packages/space/space/`、`packages/space/tool-space/`、`packages/client/client/src/`（含各自测试和 README） | — | Sonnet（原定 Codex） | 契约写得清、文件窄、测试能判对错；Codex 后台启动命令被权限拦下，改派 Sonnet |
 | P3 | 看板任务展开去灰底 | `apps/desktop/src/renderer/components/space/panel/BoardPanel.tsx` 及其测试 | — | Sonnet | 一处样式，照着改 |
 | P2 | 桌面端消息流：派活行、发出的信行、输入行、外部回复行、「任务」卡、过滤规则、Space 通知在 TurnView 里的画法、mock | `apps/desktop/src/renderer/`（除 `BoardPanel.tsx`） | P1 | Opus | 界面、跨组件判断、要读现有组件找复用点 |
 | P4 | 实机验收 | 不改源码；报告写 `tmp/acceptance/space-stream/` | P1–P3 | Codex（GPT-6.1 sol，high） | 用户要求 GPT 参与验收 |
@@ -80,7 +80,7 @@
 
 ## 进度记录
 
-- 2026-12-05：设计规范、本计划写完；派 P1（Codex）、P3（Sonnet）。
+- 2026-12-05：设计规范、本计划写完（c3f9db68）；派 P1、P3（都是 Sonnet，P1 原定 Codex，启动被权限拦下）。
 
 ## 决策记录
 

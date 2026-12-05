@@ -260,6 +260,7 @@ export function registerSpaceTools(
             from: { kind: "coordinator" },
             to: [{ kind: "agent", agentId: member.agentId, name: member.name }],
             text: t("taskAssigned", { id: task.id, title: task.title, detail: task.detail }),
+            taskId: task.id,
           });
           return { task: taskView(task, info), messageId: receipt.messageId };
         } catch (error) {

@@ -226,7 +226,9 @@ export class SpaceMessages {
         ? { eventId: request.event.id, subscriptionId: request.subscriptionId, previewSource: "event" as const }
         : request.kind === "reply"
           ? { eventId: request.eventId, subscriptionId: request.subscriptionId }
-          : {}),
+          : request.kind === "agent" && request.taskId
+            ? { taskId: request.taskId }
+            : {}),
     };
     await this.#log.append(row, (record, seq) => this.#fold(record, seq));
     onEntry(this.#entries.at(-1)!);

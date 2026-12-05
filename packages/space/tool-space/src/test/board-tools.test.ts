@@ -34,6 +34,7 @@ describe("assign_task", () => {
     expect(request.text).toContain("T1");
     expect(request.text).toContain("Build it");
     expect(request.text).toContain("Make the thing work");
+    expect(f.spaces.deliver.mock.calls[0]![0]).toMatchObject({ taskId: "T1" });
     await f.dispose();
   });
 
