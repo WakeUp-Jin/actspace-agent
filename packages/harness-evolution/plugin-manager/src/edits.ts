@@ -20,6 +20,7 @@ import {
 } from "@actspace/shared";
 import { type HostReadableFiles, type HostWritableRoots } from "@actspace/tool-runtime";
 import { truncatePluginEditReview, type PluginEditEvidence, type PluginEditReview } from "@actspace/shared/runtime-v2";
+import { reviewContextWarnings } from "./context-warnings.js";
 import { buildBundle, checkImports, checkTypes, hostDigest, readBundleSources } from "./build.js";
 import { editStatusText, editView, pluginsView, type InspectInput, type InspectResult, type InspectRuntimeView, type PluginEditsInspection } from "./inspect.js";
 import { environmentProblem, EVALUATION_WORSE_NOTE, evaluationVerification, notEvaluated, renderWorseNotice, toEvolutionDetail, UNSUPPORTED_MESSAGE, worseNote } from "./passive.js";
@@ -671,14 +672,18 @@ export class PluginEdits {
     const hostPlugins = changes.filter((change) => change.side === "host").map((change) => change.entryId);
 
     // 4 the review the user is shown
-    const review = await buildReview({ dataRoot, edit: record, approvedCommit, sourcesRoot: this.options.builtin.sourcesRoot, timing: { effective: decided, kernelPlugins, hostPlugins }, ...(agent ? { agentId: agent, diffBase: MAIN_BRANCH } : {}), ...(checked.value.context && this.options.contextTexts ? { context: contextReviewChanges(checked.value.context.before ?? this.options.contextTexts(), checked.value.context.view, await changedPathsBetween(dataRoot, agent ? MAIN_BRANCH : approvedCommit, record.branch, agent)) } : {}) });
+    const contextBefore = checked.value.context?.before ?? this.options.contextTexts?.();
+    const contextPaths = checked.value.context ? await changedPathsBetween(dataRoot, agent ? MAIN_BRANCH : approvedCommit, record.branch, agent) : [];
+    const context = checked.value.context && contextBefore ? contextReviewChanges(contextBefore, checked.value.context.view, contextPaths) : undefined;
+    const warnings = checked.value.context && contextBefore ? reviewContextWarnings(checked.value.context.warnings, contextPaths, context ?? [], contextBefore, checked.value.context.view) : [];
+    const review = await buildReview({ dataRoot, edit: record, approvedCommit, sourcesRoot: this.options.builtin.sourcesRoot, timing: { effective: decided, kernelPlugins, hostPlugins }, ...(agent ? { agentId: agent, diffBase: MAIN_BRANCH } : {}), ...(context ? { context } : {}) });
     if (!review.ok) return fail("check-failed", [{ stage: "check", message: review.message, nextStep: "按消息改正后再提交。" }]);
     if (agent) {
       const creates = record.growth === true && !(await this.options.agents?.exists(agent));
       const name = creates ? record.agentName ?? agentNameFor(record) : await this.options.agents?.nameOf?.(agent);
       review.review = { ...review.review, agent: { id: agent, ...(name ? { name } : {}), ...(creates ? { isNew: true } : {}) } };
     }
-    if (checked.value.context?.warnings.length) review.review = { ...review.review, summary: [...review.review.summary, ...checked.value.context.warnings.map(warning => `上下文提醒：${warning.bundle ?? ""}/${warning.path ?? warning.entryId ?? ""}：${warning.message}`)] };
+    if (warnings.length) review.review = { ...review.review, summary: [...review.review.summary, ...warnings.map(warning => `上下文提醒：${warning.bundle ?? ""}/${warning.path ?? warning.entryId ?? ""}：${warning.message}`)] };
     return { ok: true, value: { checked: checked.value, base, state, approvedCommit, decided, kernelPlugins, hostPlugins, review: review.review } };
   }
 

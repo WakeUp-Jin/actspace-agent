@@ -120,3 +120,42 @@ it.each(["growth", "base", "agent"] as const)("keeps the unused bundle warning w
   expect(review.summary).toEqual(["插件包 unused 已写好但没有启用：它不在 harness.yml 的 bundles 里，不会加载"]);
   if (kind === "growth") expect(review.agent).toMatchObject({ isNew: true });
 }, 60_000);
+
+it.each(["base", "agent"] as const)("filters unrelated warnings but preserves a touched warning for %s", async kind => {
+  const t = await setup({ approve: async () => ({ approved: false }) });
+  const texts = new ContextTextRegistry();
+  registerPluginEditNoticeTexts(texts);
+  const warnedId = "system/core/warned";
+  texts.register({ id: warnedId, owner: { kind: "builtin", pluginId: "fixture" }, text: "Default {{name}}", variables: ["name"], resident: true });
+  texts.register({ id: tool, owner: { kind: "builtin", pluginId: "fixture" }, text: "Default tool", variables: [], resident: true });
+  const bundle = kind === "base" ? "shared" : "agent-context";
+  const prefix = kind === "base" ? "bundles/shared" : `agents/${agent}`;
+  const warningPath = `context/${warnedId}.md`;
+  const replacement = (body: string) => `---\nmode: replace\nbase: ${texts.entry(warnedId)!.defaultDigest}\n---\n${body}`;
+  if (kind === "base") {
+    await write(t.repo, "harness.yml", "bundles: [shared]\noverrides: []\n");
+    await write(t.repo, "bundles/shared/package.json", JSON.stringify({ name: "shared", version: "1", type: "module", description: "Shared texts" }));
+    await write(t.repo, "bundles/shared/patch.yml", "[]\n");
+    texts.registerBundles([{ name: bundle, order: 0, files: [{ entryId: warnedId, path: warningPath, mode: "replace", base: texts.entry(warnedId)!.defaultDigest, text: "Missing variable" }] }]);
+  }
+  await write(t.repo, `${prefix}/${warningPath}`, replacement("Missing variable"));
+  await runGit(t.repo, ["add", "."]);
+  await runGit(t.repo, ["commit", "-m", "Approved text with a missing-variable warning"]);
+  await writeApprovedState(t.dataRoot, { schemaVersion: 1, fallbacks: [], approved: { commit: (await headOf(t.repo))!, bundles: {}, hostEntries: [], hostDigest: "fixture" } }, kind === "agent" ? agent : undefined);
+  const edits = t.another({ contextTexts: () => texts });
+  await edits.open();
+  const scope = { agentId: kind === "base" ? "main" : agent };
+  // Same bundle, different entry must not inherit the warning.
+  const unrelated = await edits.start({ name: "unrelated-warning", purpose: "Change a different entry", sessionId: "ordinary", ...scope });
+  await write(unrelated.record.worktree, `${prefix}/context/${tool}.md`, append("New guidance"));
+  expect(await edits.submit("unrelated-warning", "Unrelated edit", {}, {}, scope)).toMatchObject({ application: "rejected" });
+  expect(t.approvals.at(-1)!.summary.filter(line => line.startsWith("上下文提醒："))).toEqual([]);
+  const related = await edits.start({ name: "related-warning", purpose: "Change the warned entry", sessionId: "ordinary", ...scope });
+  await write(related.record.worktree, `${prefix}/${warningPath}`, replacement("Still missing the variable"));
+  expect(await edits.submit("related-warning", "Related edit", {}, {}, scope)).toMatchObject({ application: "rejected" });
+  expect(t.approvals.at(-1)!.summary.filter(line => line.startsWith("上下文提醒："))).toEqual([expect.stringContaining(`上下文提醒：${bundle}/${warningPath}：`)]);
+  const clean = await edits.start({ name: "no-warning", purpose: "Restore the variable", sessionId: "ordinary", ...scope });
+  await write(clean.record.worktree, `${prefix}/${warningPath}`, replacement("Hello {{name}}"));
+  expect(await edits.submit("no-warning", "No warnings", {}, {}, scope)).toMatchObject({ application: "rejected" });
+  expect(t.approvals.at(-1)!.summary).toEqual([`修改插件包 ${bundle}`, `覆盖文本 ${warnedId}`]);
+}, 60_000);
