@@ -59,15 +59,18 @@ function DiffLines({ message }: { message: FileDiffMessage }) {
   );
 }
 
-/** 一段 unified diff 文本（插件修改审批卡的文件改动）：`+`/`-` 行着色，`+++`/`---` 文件头和 `@@` 行不着色。 */
+/** 文件 diff 的首对文件头不着色；hunk 内的 `+`/`-` 数据行全部着色。也接受没有文件头的上下文文本差异。 */
 export function UnifiedDiffLines({ diff, keyPrefix }: { diff: string; keyPrefix: string }) {
+  const lines = diff.split("\n");
+  const hasFileHeaders = lines[0].startsWith("--- ") && lines[1]?.startsWith("+++ ");
   return (
     <pre className="file-diff-content">
-      {diff.split("\n").map((line, index) => (
+      {lines.map((line, index) => (
         <span
           className={
-            line.startsWith("+") && !line.startsWith("+++") ? "diff-line is-add"
-            : line.startsWith("-") && !line.startsWith("---") ? "diff-line is-remove"
+            hasFileHeaders && index < 2 ? "diff-line"
+            : line.startsWith("+") ? "diff-line is-add"
+            : line.startsWith("-") ? "diff-line is-remove"
             : "diff-line"
           }
           key={`${keyPrefix}-${index}`}

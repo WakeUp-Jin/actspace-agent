@@ -3,6 +3,7 @@ import type { MessageBlock } from "@actspace/shared";
 import type { PluginEditReview, PluginEditReviewFile } from "@actspace/shared/runtime-v2";
 import { TIMING_TEXT } from "../extensions/plugin-bundles-model";
 import { contextHeadline } from "../context-changes/context-change-model";
+import { parseUnifiedDiff } from "../turn-tail/turn-tail-data";
 
 /** 固定的提示：这些代码没有隔离，只在这次修改带了插件代码时显示（见 `hasPluginCode`）。 */
 export const PLUGIN_EDIT_FIXED_WARNING = "这些代码会在应用进程里运行，没有隔离。";
@@ -20,9 +21,11 @@ export const FILE_STATUS_TEXT: Record<PluginEditReviewFile["status"], string> = 
 export function countDiff(diff: string): { added: number; removed: number } {
   let added = 0;
   let removed = 0;
-  for (const line of diff.split("\n")) {
-    if (line.startsWith("+") && !line.startsWith("+++")) added++;
-    else if (line.startsWith("-") && !line.startsWith("---")) removed++;
+  // review.ts normalizes Git output to file headers + hunks. Only hunk data
+  // contributes; a data line can itself start with --- or +++.
+  for (const hunk of parseUnifiedDiff(diff)) for (const line of hunk.lines) {
+    if (line.startsWith("+")) added++;
+    else if (line.startsWith("-")) removed++;
   }
   return { added, removed };
 }

@@ -4,6 +4,7 @@ import type { PluginEditReview } from "@actspace/shared/runtime-v2";
 import { Button } from "../ui/Button";
 import { SegmentedControl } from "../settings/SettingsPrimitives";
 import { UnifiedDiffLines } from "../messages/FileDiffBlock";
+import { countDiff } from "../messages/plugin-edit-model";
 import { harnessEvolutionApi } from "../../api/harness-evolution";
 import { ContextChangeEntries } from "../context-changes/ContextChangeEntries";
 import { filesBesidesContext, residentAfterText, residentDeltaText } from "../context-changes/context-change-model";
@@ -180,16 +181,6 @@ function TaskRow({ name, current, candidate, tone }: { name: string; current: st
   );
 }
 
-function diffCounts(diff: string): { added: number; removed: number } {
-  let added = 0;
-  let removed = 0;
-  for (const line of diff.split("\n")) {
-    if (line.startsWith("+") && !line.startsWith("+++")) added += 1;
-    else if (line.startsWith("-") && !line.startsWith("---")) removed += 1;
-  }
-  return { added, removed };
-}
-
 const VERDICT_CLASS: Record<ReplayVerdictTone, string> = { ok: "text-success", plain: "text-text-muted", danger: "text-danger" };
 
 /** 「回放」标签：用候选版本重放几个旧会话的第一条消息，匿名对比后的结论（V3-03）。只作参考，不影响批准。 */
@@ -272,7 +263,7 @@ function ChangesPane({ review, resident, editId }: { review: PluginEditReview; r
       <div className="mt-2.5 flex flex-col">
         {files.map((file) => {
           const open = openFiles.has(file.path);
-          const { added, removed } = diffCounts(file.diff);
+          const { added, removed } = countDiff(file.diff);
           return (
             <div key={file.path}>
               <DisclosureButton variant="file" expanded={open} onClick={() => toggle(file.path)}>
