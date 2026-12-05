@@ -5,7 +5,7 @@ export const SUBSCRIPTION_PLUGIN_ID = "actspace.subscription" as const;
 export const manifest = defineBuiltinPluginManifest({
   display: {
     title: "外部订阅",
-    description: "把飞书、邮件等外部来源的事件按订阅投进 Space，并管理来源账号",
+    description: "把飞书、邮件等外部来源的事件按订阅投进 Space，并管理渠道",
     scope: "global",
     defaultEnabled: true,
     canDisable: false,

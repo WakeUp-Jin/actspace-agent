@@ -3,7 +3,7 @@ import { SpaceCallError, isSpaceCallError, type SpaceCallResult } from "@actspac
 import { startSpaceWatch, unwrapSpaceCall } from "../api/space-call";
 import { listAgents, createAgent, promoteAgent, watchAgents, deleteAgent, getAgentDetail } from "../api/agents";
 import { addSpaceMember, archiveSpace, getSpace, createSpace, dismissSpaceKeep, getSpaceBoard, listSpaceMessages, listSpaces, markSpaceSessionViewed, observeSpace, removeSpaceMember, updateSpace, watchSpaceList, previewDeleteSpace, deleteSpace, restoreSpace } from "../api/spaces";
-import { createSubscription, decideSubscriptionProposal, deleteSourceAccount, listSourceAccounts, listSubscriptionSources, listSubscriptions, retrySubscriptionReply, saveSourceAccount, testSubscriptionSource, updateSubscription } from "../api/subscriptions";
+import { createSubscription, decideSubscriptionProposal, deleteChannel, deleteSubscription, listChannelRouteTargets, listChannels, listSubscriptionSources, listSubscriptions, retrySubscriptionReply, saveChannel, testSubscriptionSource, updateSubscription } from "../api/subscriptions";
 import { approvalsApi } from "../api/approvals";
 import { createSession, sessionsApi } from "../api/sessions";
 import { mockSpaceStoreOf } from "../mock/space-store";
@@ -108,7 +108,7 @@ describe("space mock: default (no scenario)", () => {
     const agents = await listAgents();
     expect(agents).toMatchObject([{ id: "agt_my", name: "我的 Agent", origin: "migrated", scope: "global" }]);
     await expect(listSpaces()).resolves.toEqual([]);
-    await expect(listSubscriptionSources().then((sources) => sources.map((s) => s.kind))).resolves.toEqual(["feishu", "schedule", "github", "mail", "webhook"]);
+    await expect(listSubscriptionSources().then((sources) => sources.map((s) => s.kind))).resolves.toEqual(["feishu", "schedule", "github", "email", "webhook"]);
   });
 
   it("creates an Agent and a Space with a member, and lists them", async () => {
@@ -219,7 +219,7 @@ describe("space mock: ?mock=space data", () => {
     expect(legacy.ok && legacy.value?.members.every((m) => m.status === "halted")).toBe(true);
   });
 
-  it("has the board, message flow of every kind, library, subscriptions, accounts and a proposal", async () => {
+  it("has the board, message flow of every kind, library, subscriptions, channels and a proposal", async () => {
     setupBridge({}, "space");
     const board = await getSpaceBoard(ids.checkout);
     expect(board.tasks.map((t) => [t.id, t.status])).toEqual([["T1", "in-progress"], ["T2", "blocked"], ["T3", "done"], ["T4", "in-progress"], ["T5", "assigned"]]);
@@ -230,7 +230,7 @@ describe("space mock: ?mock=space data", () => {
     expect(page.entries.map((e) => e.seq)).toEqual([...page.entries.map((e) => e.seq)].sort((a, b) => a - b));
     const subs = await listSubscriptions(ids.checkout);
     expect(subs.map((s) => [s.id, s.status.state])).toEqual([["sb1", "connected"], ["sb2", "connected"], ["sb3", "error"], ["sb4", "connected"], ["sb5", "disabled"]]);
-    await expect(listSourceAccounts()).resolves.toHaveLength(3);
+    await expect(listChannels()).resolves.toHaveLength(3);
   });
 
   it("pages the message flow newest-first", async () => {
@@ -321,7 +321,7 @@ describe("space mock: ?mock=space data", () => {
   });
 });
 
-describe("space mock: subscriptions, accounts and secrets", () => {
+describe("space mock: subscriptions, channels and secrets", () => {
   it("generates a webhook secret once, on that call only, and reads it back as 'has secret'", async () => {
     setupBridge({}, "space");
     const saved = await createSubscription(ids.site, { name: "回调", source: "webhook", filter: { template: "{event}" } });
@@ -337,27 +337,48 @@ describe("space mock: subscriptions, accounts and secrets", () => {
     expect(regenerated.generatedSecret).not.toBe(saved.generatedSecret);
   });
 
-  it("validates sources and accounts", async () => {
+  it("only lets Spaces create schedule and webhook subscriptions, and keeps managed ones read-only", async () => {
     setupBridge({}, "space");
     await expect(createSubscription(ids.site, { name: "x", source: "carrier-pigeon" })).rejects.toMatchObject({ code: "SOURCE_UNKNOWN" });
-    await expect(createSubscription(ids.site, { name: "x", source: "feishu" })).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
-    await expect(createSubscription(ids.site, { name: "x", source: "feishu", account: "ac_nope" })).rejects.toMatchObject({ code: "NOT_FOUND" });
-    await expect(deleteSourceAccount("ac1")).rejects.toMatchObject({ code: "CONFLICT", message: expect.stringContaining("1 条订阅") });
-    const account = await saveSourceAccount({ kind: "github", name: "新令牌", config: {}, secret: "ghp_x" });
-    expect(account).toMatchObject({ hasSecret: true });
-    expect(account).not.toHaveProperty("secret");
-    await deleteSourceAccount(account.id);
+    await expect(createSubscription(ids.site, { name: "x", source: "feishu" })).rejects.toMatchObject({ code: "INVALID_ARGUMENT", message: expect.stringContaining("设置 › 渠道") });
+    const managed = (await listSubscriptions(ids.checkout)).find((item) => item.managedBy);
+    expect(managed).toBeTruthy();
+    await expect(updateSubscription(ids.checkout, managed!.id, { name: "改名" })).rejects.toMatchObject({ message: expect.stringContaining("由渠道") });
+    await expect(deleteSubscription(ids.checkout, managed!.id)).rejects.toMatchObject({ message: expect.stringContaining("由渠道") });
+  });
+
+  it("saves, lists and disconnects channels, and never gives the secret back", async () => {
+    setupBridge({}, "space");
+    const channel = await saveChannel({ kind: "github", config: { login: "octo" }, secret: "ghp_x", spaceId: ids.checkout, filter: { repositories: ["shop/a", "shop/b"] }, routes: { "shop/b": ids.site } });
+    expect(channel).toMatchObject({ hasSecret: true, name: "GitHub · octo", spaceId: ids.checkout, routes: { "shop/b": ids.site }, replyAllowed: true });
+    expect(channel).not.toHaveProperty("secret");
+    expect((await listChannels()).some((item) => item.id === channel.id)).toBe(true);
+    // 指定的仓库在 site 里有一条托管订阅。
+    expect((await listSubscriptions(ids.site)).some((item) => item.managedBy === channel.id)).toBe(true);
+    await expect(saveChannel({ kind: "schedule", config: {}, spaceId: ids.checkout })).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+    await deleteChannel(channel.id);
+    expect((await listChannels()).some((item) => item.id === channel.id)).toBe(false);
+    expect((await listSubscriptions(ids.site)).some((item) => item.managedBy === channel.id)).toBe(false);
     await expect(testSubscriptionSource("github", { filter: {}, account: { id: "ac2", name: "t", config: {}, secret: "bad" } })).resolves.toMatchObject({ ok: false });
     await expect(testSubscriptionSource("github", { filter: {}, account: { id: "ac2", name: "t", config: {}, secret: "good" } })).resolves.toMatchObject({ ok: true });
   });
 
+  it("lists the bot's groups for a feishu channel, or says why it cannot", async () => {
+    setupBridge({}, "space");
+    const account = { id: "", name: "飞书", config: { appId: "cli_a5f2" }, secret: "good" };
+    await expect(listChannelRouteTargets({ kind: "feishu", account })).resolves.toEqual(expect.arrayContaining([expect.objectContaining({ key: "oc_93c2", label: "客服值班" })]));
+    await expect(listChannelRouteTargets({ kind: "feishu", account: { ...account, secret: "bad" } })).rejects.toMatchObject({ message: expect.stringContaining("获取群组信息") });
+    await expect(listChannelRouteTargets({ kind: "feishu", account: { ...account, secret: "" } })).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+    await expect(listChannelRouteTargets({ kind: "github", account })).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+  });
+
   it("approving a proposal creates the subscription (createdBy proposal) and rejecting just closes it", async () => {
     setupBridge({}, "space");
-    const saved = await decideSubscriptionProposal(ids.checkout, "prop_gh", { decision: "approve", subscription: { name: "支付仓库的新 PR", source: "github", account: "ac2", filter: { repo: ["shop/checkout-web"] } } });
-    expect(saved).toMatchObject({ createdBy: "proposal", source: "github" });
+    const saved = await decideSubscriptionProposal(ids.checkout, "prop_hook", { decision: "approve", subscription: { name: "部署结果回调", source: "webhook", filter: { template: "{event}" } } });
+    expect(saved).toMatchObject({ createdBy: "proposal", source: "webhook" });
     expect((await listSubscriptions(ids.checkout)).some((s) => s.id === saved!.id)).toBe(true);
     expect((await listSpaces())[0]!.awaitingDecision).toBe(4);
-    await expect(decideSubscriptionProposal(ids.checkout, "prop_gh", { decision: "reject" })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(decideSubscriptionProposal(ids.checkout, "prop_hook", { decision: "reject" })).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 });
 

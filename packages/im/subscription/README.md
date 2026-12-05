@@ -17,7 +17,7 @@ interface SubscriptionHostPort {
 }
 ```
 
-Host 必须通过已有设置存储串行读写 secrets.json，不能在另一份文件快照里单独改凭据。键用 `subscription:account:<id>` 和 `subscription:subscription:<id>`，存放于现有 `providerCredentials` 字典。桌面端白名单只对 v2 接受新键，不改变旧版迁移和连接 Key 行为。读回账号和订阅只有 `hasSecret`；来源的运行配置可以读取实际凭据。生成型 secret 字段在保存空值时生成 32 字节十六进制值，省略时保留已有值。生成的明文只在生成它的那一次 `create` / `update` / `saveAccount` / `decideProposal(approve)` 的返回里带一次（`generatedSecret`），不进记录、事件和日志，之后读回仍只有 `hasSecret`。
+Host 必须通过已有设置存储串行读写 secrets.json，不能在另一份文件快照里单独改凭据。键用 `subscription:account:<id>` 和 `subscription:subscription:<id>`，存放于现有 `providerCredentials` 字典。桌面端白名单只对 v2 接受新键，不改变旧版迁移和连接 Key 行为。读回账号和订阅只有 `hasSecret`；来源的运行配置可以读取实际凭据。生成型 secret 字段在保存空值时生成 32 字节十六进制值，省略时保留已有值。生成的明文只在生成它的那一次 `create` / `update` / `saveChannel` / `decideProposal(approve)` 的返回里带一次（`generatedSecret`），不进记录、事件和日志，之后读回仍只有 `hasSecret`。
 
 独立构造用 `createSubscriptionService({ dataRoot, secrets, space })`，启动时 `await service.open()`，停止时 `await service.dispose()`。单个 dataRoot 只能有一个写实例；`AppendOnlyJsonl` 的租约由全局 Host 的单实例所有权保证。插件的 effect 负责释放连接、定时器和日志。
 
@@ -25,7 +25,7 @@ Host 必须通过已有设置存储串行读写 secrets.json，不能在另一�
 
 - `spaces/<id>/subscriptions.json`：schemaVersion 1，订阅、提议和归档状态，临时文件、fsync、rename 原子写。
 - `spaces/<id>/events.jsonl`：通用追加存储，顺序号、校验和、fsync 和尾行恢复。首条 stored 保留事件正文供失败/重启补投；后续状态只追加元数据。按 Space + 事件 id 索引，热路径不重读历史。
-- `plugins/subscription/state.json`：全局来源账号（无密钥）及按来源 kind 隔离的游标。
+- `plugins/subscription/state.json`：全局渠道（来源账号加默认 Space、`routes`、`filter`、`replyAllowed`，无密钥）、按来源 kind 隔离的游标，以及一次性迁移标记 `channelsMigrated`。新字段都是可选的，读取时补默认值，所以 `schemaVersion` 仍是 1。
 
 每个 kind 一个来源运行实例。配置快照包含该来源所有活动订阅及去重的账号，配置变化通知来源；没有活动订阅时取消 signal。替换运行实例先等旧实例清理。账号或订阅级 error 只更新对应状态，具体来源处理局部重连；整个 start 失败或来源整体 error 则按 5 秒、之后每 5 分钟重试。
 
@@ -36,6 +36,18 @@ receive 在 durable stored 后确认，不等待协调 Agent；投递失败后�
 回复按主订阅的权限和来源发送，先记 pending，再发送；失败在 5 秒、5 分钟后重试，使用相同 replyId。结果追加到日志，并发 `SubscriptionChange.type = "reply"`；最终失败给协调 Agent 一条通知。等待中的回复和重试时间可在重启后恢复。没有来源插件或 Space 已归档时等待，不消耗发送次数。归档不会撤回已经在网络上的发送。
 
 界面的「重试」走 `retryReply({ spaceId, eventId })`：只有最后一条回复是最终失败状态才重发，沿用原来的 replyId（来源按它去重）并重新开始一轮 5 秒、5 分钟的重试；已经发出（`sent`）、还在发送（`pending`）、从没回复过的拒绝，错误码 `CONFLICT`，原因写在 `message` 里。订阅读回（`list`、`create`、`update`）的视图带只读的 `endpoint`：来源插件（webhook）实现可选的 `endpoint(subscriptionId)` 时，给出这条订阅现在的本机地址 `http://127.0.0.1:<端口>/webhook/<48 位十六进制>`；还没分配端口、订阅停用或来源不监听时没有这个字段。地址里没有签名密钥。
+
+## 渠道与托管订阅（V1-07）
+
+来源账号就是渠道，`configSchema.account` 不空的来源是渠道类，其余（定时、Webhook）是触发器。`listChannels`、`saveChannel`、`deleteChannel`、`routeTargets` 取代了原来的账号三件套：
+
+- `saveChannel` 的输入是整张表单：`spaceId` 必填，没给的 `routes`、`filter` 按空算，`replyAllowed` 默认打开；只有密钥「不给 = 保持原样」，带 `id` 且没给密钥时 `routeTargets` 和检查连接也用存着的密钥。`name` 空着就按来源声明的 `channel.nameFrom` 自动取「{来源名} · {标识}」并存下来（字段名以 `id` 结尾的取前 8 位，如飞书 App ID）。指定的 Space 等于默认 Space 的 `routes` 项保存时去掉。
+- 渠道在每个目标 Space（默认 Space 加 `routes` 里的 Space）里最多有一条托管订阅（`managedBy` = 渠道 id），`enabled` 恒为真，`name`、`replyAllowed` 跟渠道一致，过滤条件是渠道的 `filter` 加分流条件：`targets: "source"`（飞书）指定的 Space 得 `chats`、默认 Space 得 `excludeChats`（通用键名 `"exclude" + 首字母大写的字段名`）；`targets: "field"`（GitHub）指定的 Space 得 `repositories`，默认 Space 得没被指走的仓库，指光了就不建默认那条。没有默认 Space（`idle`）时一条托管订阅都没有。
+- 同步只在保存、删除、`forgetSpace`、启动和来源登记时做，先写全局渠道记录再写各 Space 的 `subscriptions.json`，中途失败下次对齐；事件进来的路径（`receive`）不读这些文件。来源插件在服务打开之后才登记，所以对齐在 `open` 时对已登记的来源做一遍，`registerSource` 时再对该来源做一遍。
+- `forgetSpace`：先从所有渠道里去掉这个 Space（默认 Space 清空 `spaceId`，`routes` 里的项删掉），再重算。归档 Space 不动渠道，托管订阅按原有规则停掉。
+- 状态汇总 `ChannelView.status`：没有 `spaceId` 或那个 Space 不存在是 `idle`；默认 Space 已归档是 `space-archived`；来源插件没装载是 `error`；其余取该账号上报的健康状态（没有就取来源整体的），`connecting` 和 `stopped` 归为 `connecting`，`error` 带去掉凭据的原因。
+- Space 的 `create` / `update` / `delete` 拒绝渠道类来源和托管订阅，`propose` 拒绝渠道类来源，原因都是中文，文字在 `texts.ts`。
+- 旧数据迁移：第一次启动时，没有 `managedBy`、带账号的订阅和渠道类待处理提议被删掉，账号保留成没选 Space 的渠道，完成后在全局状态里写 `channelsMigrated: true`，只做一次。打开时还不知道哪些来源是渠道类，所以按「有 `account` 且没有 `managedBy`」判断订阅，渠道类的待处理提议在来源登记时再清。
 
 提议只存待定；`decideProposal(approve)` 要求用户已补全的 SubscriptionInput，在一次原子写中创建订阅并批准提议，拒绝不创建订阅。界面打开预填表单不应提前调用 approve。
 

@@ -15,7 +15,7 @@ export const SUBSCRIPTION_TEXTS = {
     "你对外部事件 {{eventId}} 的回复没有发出去，自动重试也都失败了，对方没有收到。请告诉用户去检查这个来源的连接；需要的话，改一改内容再用 reply_external 回复一次。",
   replyEventNotFound: "这个 Space 里没有这个外部事件。eventId 要填对话里 <external_event> 的 event 属性。",
   replyNotAllowed:
-    "这条订阅没有打开「允许回复」，或者这种来源不支持回复，所以不能回复这个事件。需要回复的话，请用户去订阅设置里打开。",
+    "这个事件所在的渠道（或订阅）没有打开「允许回复」，或者这种来源不支持回复，所以不能回复这个事件。需要回复的话，请用户去 设置 › 渠道 里打开「允许回复」。",
   replyEmpty: "回复内容不能是空的。",
   replyPending: "这个事件上一条回复还在发送中。等它发完（或者失败）再回复。",
   replyRetryNone: "这个事件还没有回复过，没有可以重试的回复。",
@@ -26,6 +26,20 @@ export const SUBSCRIPTION_TEXTS = {
   spaceArchived: "这个 Space 已归档，不能改订阅，也不能回复外部事件。先恢复它。",
   filterSecret: "字段里不能直接放密钥或凭据；账号和密钥由用户在界面上单独填。",
   filterInvalid: "字段 {{key}} 的值不合法。",
+  /** 渠道（V1-07）：下面这些是用户和协调 Agent 会看到的错误和状态原因。 */
+  proposeChannel:
+    "飞书、邮件、GitHub 由用户在 设置 › 渠道 里接入，不能提议。请直接告诉用户去那里接入，并选好送到这个 Space。",
+  createChannel: "「{{source}}」是渠道，要在 设置 › 渠道 里接入，不能在 Space 里新建订阅。",
+  subscriptionManaged: "这条订阅由渠道「{{name}}」管理，去 设置 › 渠道 里改",
+  channelNotFound: "这个渠道不存在，可能已经断开。",
+  channelNotSource: "「{{source}}」不是渠道类来源，不能在 设置 › 渠道 里接入。",
+  channelKindFixed: "渠道的来源种类不能改。要换来源，请断开后重新接入。",
+  channelSpaceRequired: "先选消息送到哪个 Space。",
+  channelSpaceArchived: "选的 Space 已归档，不能把消息送到那里。先取回它，或者改选别的 Space。",
+  channelNoRoute: "「{{source}}」渠道不能单独指定，消息只送到默认 Space。",
+  channelSourceMissing: "这个渠道的来源插件没有装载，现在收不到消息。",
+  routeTargetsUnsupported: "「{{source}}」不能列出可单独指定的目标。",
+  routeTargetsFailed: "读取列表失败，请检查凭据和网络后再试。",
 } as const;
 export type SubscriptionTextName = keyof typeof SUBSCRIPTION_TEXTS;
 
@@ -45,12 +59,29 @@ const IDS: Readonly<Record<SubscriptionTextName, string>> = Object.freeze({
   spaceArchived: "message/subscription/error/space-archived",
   filterSecret: "message/subscription/error/filter-secret",
   filterInvalid: "message/subscription/error/filter-invalid",
+  proposeChannel: "message/subscription/error/propose-channel",
+  createChannel: "message/subscription/error/create-channel",
+  subscriptionManaged: "message/subscription/error/subscription-managed",
+  channelNotFound: "message/subscription/error/channel-not-found",
+  channelNotSource: "message/subscription/error/channel-not-source",
+  channelKindFixed: "message/subscription/error/channel-kind-fixed",
+  channelSpaceRequired: "message/subscription/error/channel-space-required",
+  channelSpaceArchived: "message/subscription/error/channel-space-archived",
+  channelNoRoute: "message/subscription/error/channel-no-route",
+  channelSourceMissing: "message/subscription/status/channel-source-missing",
+  routeTargetsUnsupported: "message/subscription/error/route-targets-unsupported",
+  routeTargetsFailed: "message/subscription/error/route-targets-failed",
 });
 const VARIABLES: Readonly<Partial<Record<SubscriptionTextName, readonly string[]>>> = Object.freeze({
   externalEvent: ["source", "subscription", "from", "event", "at", "warning", "text"],
   replyFailed: ["eventId"],
   sourceUnknown: ["source"],
   filterInvalid: ["key"],
+  createChannel: ["source"],
+  subscriptionManaged: ["name"],
+  channelNotSource: ["source"],
+  channelNoRoute: ["source"],
+  routeTargetsUnsupported: ["source"],
 });
 
 export const TEXTS = (Object.keys(SUBSCRIPTION_TEXTS) as SubscriptionTextName[]).map((name) => ({

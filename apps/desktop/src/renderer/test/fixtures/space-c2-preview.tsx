@@ -5,7 +5,7 @@ import type { AgentRecord } from "@actspace/shared";
 import { AgentRowMarker, AgentRowName } from "../../components/sidebar/AgentRowMarker";
 import { RosterEntry } from "../../components/sidebar/RosterEntry";
 import { HarnessEvolutionPage } from "../../components/harness-evolution/HarnessEvolutionPage";
-import { SourceAccountsPage } from "../../components/settings/source-accounts/SourceAccountsPage";
+import { ChannelsPage } from "../../components/settings/channels/ChannelsPage";
 import { AgentSessionBanner } from "../../components/space/roster/AgentSessionBanner";
 import { GrownAgentCard } from "../../components/space/roster/GrownAgentCard";
 import { NewSessionHero } from "../../components/space/roster/NewSessionAgentPicker";
@@ -99,7 +99,7 @@ function Preview() {
     case "picker": return <Frame><div className="mx-auto max-w-[760px] px-6 pt-16"><NewSessionHero /></div></Frame>;
     case "banner": return <Frame><AgentSessionBanner sessionId="sess-grow" agentId="agt_grown" onOpenRoster={() => undefined} /><div className="mx-auto max-w-[720px] px-6 pt-6"><GrownAgentCard sessionId="sess-grow" onOpenRoster={() => undefined} /></div></Frame>;
     case "evolution": return <Frame><HarnessEvolutionPage initialAgentId={query.get("agent") ?? undefined} /></Frame>;
-    case "source": return <Frame><div className="h-full overflow-y-auto"><div className="mx-auto max-w-[720px] px-8 pt-10"><SourceAccountsPage /></div></div></Frame>;
+    case "source": return <Frame><div className="h-full overflow-y-auto"><div className="mx-auto max-w-[720px] px-8 pt-10"><ChannelsPage /></div></div></Frame>;
     case "sidebar": return <SidebarView />;
     case "sidebar-real": return <RealSidebar />;
     default: return <p>unknown view</p>;

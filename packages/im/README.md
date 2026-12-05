@@ -1,17 +1,17 @@
 ---
-description: "外部订阅：把飞书、定时、GitHub、邮件、Webhook 的事件按订阅投进 Space，并管理来源账号。"
+description: "外部订阅：把飞书、定时、GitHub、邮件、Webhook 的事件按订阅投进 Space，并管理渠道（飞书、邮件、GitHub 接入一次，选默认 Space，可按群、按仓库指定到别的 Space）。"
 kind: "package-group"
 ---
 
 # im
 
-外部世界的消息进入 Space 的入口。`subscription` 管订阅、来源账号、提议和回复，来源包各自实现一种来源并向它登记；订阅不依赖任何来源的实现包。已实现（见[后端 history](../../docs/histories/2026-12/20261205-0600-space-v1-backend.md)的 G、H 批），界面在桌面端。
+外部世界的消息进入 Space 的入口。`subscription` 管订阅、渠道、提议和回复，来源包各自实现一种来源并向它登记；订阅不依赖任何来源的实现包。已实现（见[后端 history](../../docs/histories/2026-12/20261205-0600-space-v1-backend.md)的 G、H 批），界面在桌面端。
 
 ## 包
 
 | 包 | 角色 | 类别 | 默认 | 职责 |
 | --- | --- | --- | --- | --- |
-| `subscription` | 服务 | 全局 | 开 | 订阅服务：订阅与来源账号存取（密钥只进不出）、来源登记、提议、事件落盘与投递、回复外部；提供 `im.subscription`，inject `space.service` |
+| `subscription` | 服务 | 全局 | 开 | 订阅服务：订阅与渠道（来源账号加默认 Space 和按群、按仓库指定）存取（密钥只进不出），渠道背后用托管订阅分流、来源登记、提议、事件落盘与投递、回复外部；提供 `im.subscription`，inject `space.service` |
 | `im-feishu` | 来源 | 全局 | 开 | 飞书来源（`@larksuiteoapi/node-sdk`） |
 | `im-schedule` | 来源 | 全局 | 开 | 定时来源（`croner` 算五段 cron 的下一次时间） |
 | `im-github` | 来源 | 全局 | 开 | GitHub 来源 |
@@ -22,7 +22,7 @@ kind: "package-group"
 
 | 包 | 数据存在哪 | 谁调用 |
 | --- | --- | --- |
-| `subscription` | 订阅在 `<主目录>/spaces/<spaceId>/subscriptions.json`；来源账号（无密钥）和各来源的游标在 `<主目录>/plugins/subscription/state.json`；收到的事件、投递和回复状态在 `events.jsonl`（只追加）；密钥不落在这些文件里，经 Host 端口 `actspace.host.subscription` 存进 `secrets.json` | 来源包（`registerSource`、`receive`）、`tool-space` 的 `reply_external`、`propose_subscription`、`space`（归档、恢复、删除时通知订阅）、桌面的订阅密钥适配（`settings/facades/subscription-secrets.ts`） |
+| `subscription` | 订阅在 `<主目录>/spaces/<spaceId>/subscriptions.json`；渠道（无密钥）、各来源的游标和迁移标记在 `<主目录>/plugins/subscription/state.json`；收到的事件、投递和回复状态在 `events.jsonl`（只追加）；密钥不落在这些文件里，经 Host 端口 `actspace.host.subscription` 存进 `secrets.json` | 来源包（`registerSource`、`receive`）、`tool-space` 的 `reply_external`、`propose_subscription`、`space`（归档、恢复、删除时通知订阅）、桌面的订阅密钥适配（`settings/facades/subscription-secrets.ts`） |
 | `im-feishu`、`im-email`、`im-github`、`im-schedule`、`im-webhook` | 来源自己的游标、端口等状态经 `SourceHost.state` 存，由订阅模块落盘 | 只有 `subscription`，按来源种类启动，每种一个运行实例 |
 
 ## 包之间怎么连

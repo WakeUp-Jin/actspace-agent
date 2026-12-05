@@ -13,6 +13,7 @@ Harness 插件 `tools.space` 提供 Space 内的工具，按会话的 Space 角�
 - `board_update` 的 `op` 为 `update_task` / `post_notice` / `withdraw_notice`；操作者由会话推出，权限表在 `@actspace/space-board`，工具只把拒绝原因原样转给模型。
 - `assign_task` 先在看板建任务，再投递一封带任务编号的消息；投递失败就把任务置为 `cancelled` 并让工具报错，取消也失败时报错里写明任务编号。
 - `reply_external`、`propose_subscription` 经订阅模块；该服务在调用处按需获取，Host 没有时返回明确错误，不影响装载。
+- `propose_subscription` 只能提议定时和 Webhook；飞书、邮件、GitHub 是用户在「设置 › 渠道」里接入的，订阅模块拒绝这类提议，说明和系统提示都写明让用户去那里接入并选好送到这个 Space。
 - `session_history` 经 `session.transcript`，同样在调用处获取。
 
 ## 上下文

@@ -4,7 +4,7 @@
 
 <!-- 由 scripts/generate-actspace-docs.mjs 生成，勿手改；改源码或清单后运行 `pnpm generate:actspace-docs`。 -->
 
-把飞书、邮件等外部来源的事件按订阅投进 Space，并管理来源账号
+把飞书、邮件等外部来源的事件按订阅投进 Space，并管理渠道
 
 | 项 | 值 |
 | --- | --- |

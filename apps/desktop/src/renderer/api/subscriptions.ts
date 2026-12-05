@@ -1,7 +1,8 @@
 import type {
-  SourceAccount,
-  SourceAccountInput,
-  SourceAccountSaved,
+  ChannelInput,
+  ChannelView,
+  RouteTarget,
+  RouteTargetsInput,
   SourceDefinition,
   ReplyExternalResult,
   SourceTestInput,
@@ -17,10 +18,10 @@ import { getBridge } from "./bridge";
 import { unwrapSpaceCall } from "./space-call";
 
 /**
- * 订阅和来源账号。每个函数失败时抛 `SpaceCallError`。
+ * 订阅和渠道（V1-07）。每个函数失败时抛 `SpaceCallError`。
  *
  * 密钥只进不出：提交时 `secret` 是明文（空串 = 清除，不给 = 保持）；读回只有 `hasSecret`。
- * 系统生成的密钥（webhook 签名密钥）只在 `createSubscription` / `updateSubscription` / `saveSourceAccount` / `decideProposal` 同意那次返回的
+ * 系统生成的密钥（webhook 签名密钥）只在 `createSubscription` / `updateSubscription` / `decideProposal` 同意那次返回的
  * `generatedSecret` 里带一次，界面显示一次（带复制）就丢，不要放进状态库、本地存储、日志。
  */
 
@@ -50,16 +51,24 @@ export async function listSubscriptionSources(): Promise<SourceDefinition[]> {
   return unwrapSpaceCall(getBridge().subscriptions.sources());
 }
 
-export async function listSourceAccounts(): Promise<SourceAccount[]> {
-  return unwrapSpaceCall(getBridge().subscriptions.listAccounts());
+/** 渠道（飞书、邮件、GitHub）：全局的，读回带状态。 */
+export async function listChannels(): Promise<ChannelView[]> {
+  return unwrapSpaceCall(getBridge().subscriptions.listChannels());
 }
 
-export async function saveSourceAccount(input: SourceAccountInput): Promise<SourceAccountSaved> {
-  return unwrapSpaceCall(getBridge().subscriptions.saveAccount(input));
+/** 保存渠道；保存后订阅模块同步各个 Space 里的托管订阅。 */
+export async function saveChannel(input: ChannelInput): Promise<ChannelView> {
+  return unwrapSpaceCall(getBridge().subscriptions.saveChannel(input));
 }
 
-export async function deleteSourceAccount(accountId: string): Promise<void> {
-  return unwrapSpaceCall(getBridge().subscriptions.deleteAccount(accountId));
+/** 断开渠道：删掉渠道、密钥和它的全部托管订阅。 */
+export async function deleteChannel(channelId: string): Promise<void> {
+  return unwrapSpaceCall(getBridge().subscriptions.deleteChannel(channelId));
+}
+
+/** 「按群指定」的可选项（飞书：机器人所在的群）。没权限等失败抛 `SpaceCallError`，`message` 是原因。 */
+export async function listChannelRouteTargets(input: RouteTargetsInput): Promise<RouteTarget[]> {
+  return unwrapSpaceCall(getBridge().subscriptions.routeTargets(input));
 }
 
 export async function listSubscriptionProposals(spaceId: string): Promise<SubscriptionProposal[]> {

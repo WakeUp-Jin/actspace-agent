@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { manifest } from "../manifest.js";
 import { apply, inject } from "../plugin.js";
 import { IM_GITHUB_SERVICE, IM_GITHUB_SERVICE_ID } from "../service-keys.js";
+import { configSchema } from "../service.js";
 
 function fakeContext(services: Record<string, unknown>) {
   const provided = new Map<string, unknown>();
@@ -65,5 +66,19 @@ describe("im-github", () => {
     expect(one).toMatchObject({ kind: "github", registered: true });
     expect(one).not.toBe(two);
     expect(registrations).toHaveLength(2);
+  });
+
+  it("registers as a channel named after the login and routed by repository", () => {
+    const registrations: { definition: Record<string, unknown> }[] = [];
+    const fake = fakeContext({ [SUBSCRIPTION_SERVICE_ID]: { registerSource: (value: { definition: Record<string, unknown> }) => { registrations.push(value); return () => {}; } } });
+    Object.assign(fake.ctx as object, { effect: (setup: () => () => void) => { setup(); } });
+    apply(fake.ctx);
+    expect(registrations[0]!.definition.channel).toEqual({ nameFrom: "login", route: { label: "仓库", field: "repositories", targets: "field" } });
+  });
+
+  it("keeps the repositories outside and moves the other filter fields into advanced settings", () => {
+    expect(configSchema.filter.filter(field => !field.advanced).map(field => field.key)).toEqual(["repositories"]);
+    expect(configSchema.filter.filter(field => field.advanced).map(field => field.key)).toEqual(["events", "mentionsOnly", "senders", "pollSeconds"]);
+    expect(configSchema.account.every(field => !field.advanced)).toBe(true);
   });
 });

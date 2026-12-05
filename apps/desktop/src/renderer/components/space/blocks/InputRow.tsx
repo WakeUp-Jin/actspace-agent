@@ -4,6 +4,7 @@ import { PlainButton } from "../../ui/PlainButton";
 import { SourceIcon } from "../panel/SourceIcon";
 import { useSourceDefinitions } from "../settings/source-meta";
 import { COORD_TAB, OUTCOME_LABEL, OUTCOME_REASON, bubblePair, describeNoReply, externalSenderName, partyKey, type ResolvedParty, type TabKey } from "../model/space-selectors";
+import { useSpaceNav } from "../nav/space-nav-context";
 import { viewActions } from "../model/view-store";
 import { ConversationBubble } from "./ConversationBubble";
 import { clockText } from "./clock-text";
@@ -183,6 +184,11 @@ export const ExternalInputRow = memo(function ExternalInputRow({ entry, reply, e
   const sourceName = definition?.displayName ?? source;
   const sender = entry.from.kind === "external" ? externalSenderName(entry.from, () => sourceName) : "";
   const { subscription } = view;
+  const { openChannelSettings } = useSpaceNav();
+  // 渠道的托管订阅在 Space 里改不了：点名字去全局设置里那个渠道的编辑页（V1-07 第 7.4 节）。
+  const openSubscription = subscription?.managedBy
+    ? () => openChannelSettings({ channelId: subscription.managedBy as string, spaceId })
+    : subscription ? () => viewActions.openSettings("subscriptions", { kind: "subscription", id: subscription.id }) : undefined;
   const retry = onRetry && entry.eventId ? () => onRetry(entry.eventId as string) : undefined;
   const empty = !entry.preview.trim();
   const earlyRecord = entry.preview === "（早期记录，没有保存内容预览）";
@@ -218,8 +224,8 @@ export const ExternalInputRow = memo(function ExternalInputRow({ entry, reply, e
           {subscription ? (
             <PlainButton
               className={ROW_LINK_CLASS}
-              title="在设置里打开这条订阅"
-              onClick={() => viewActions.openSettings("subscriptions", { kind: "subscription", id: subscription.id })}
+              title={subscription.managedBy ? "在设置里打开这个渠道" : "在设置里打开这条订阅"}
+              onClick={openSubscription}
             >
               {subscription.name}
             </PlainButton>

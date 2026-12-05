@@ -4,7 +4,8 @@
 
 ## 配置
 
-- 账号：`email`、`imapHost`、`imapPort`（默认 993）、`imapSecure`（默认 true）、`smtpHost`、`smtpPort`（默认 465）、`smtpSecure`（默认 true）。关闭直接 TLS 时强制 STARTTLS，不降级成明文登录。
+- 账号：`email`，以及标为高级设置（`advanced`）的 `imapHost`、`imapPort`（默认 993）、`imapSecure`（默认 true）、`smtpHost`、`smtpPort`（默认 465）、`smtpSecure`（默认 true）。
+- 渠道：登记时带 `channel: { nameFrom: "email" }`（没有分流，只送默认 Space）和 `accountPresets`，按邮箱后缀预填服务器：qq.com 和 foxmail.com、163.com、126.com、yeah.net、gmail.com、icloud.com 和 me.com（iCloud 发信是 587 加 STARTTLS）。Outlook 只支持 OAuth，不在表里。关闭直接 TLS 时强制 STARTTLS，不降级成明文登录。
 - 密码/授权码仅经 `SourceRuntimeAccount.secret` 提供。仅支持密码或授权码，不支持 OAuth。
 - 每条订阅的 `senders` 发信人白名单必填（完整邮箱地址列表，至少一个）。schema 标 required，`test` 和运行时再次验证，空白名单不接收事件。保存校验由订阅服务消费 schema 完成。
 - 固定设置 `clientInfo: { name: "ActSpace", version: "1.0.0", vendor: "ActSpace" }`，由 ImapFlow 在支持 ID 的服务器登录后发送 IMAP ID，兼容 163/126 的要求。
@@ -19,4 +20,4 @@ ImapFlow 自动使用 IDLE，不支持时以 NOOP 替代；每分钟再做一次
 
 ## 验证
 
-`pnpm --filter @actspace/im-email test` 使用 IMAP/SMTP 桩，覆盖白名单校验、IMAP ID 配置、过滤、多 Space 路由、先存后推进 UID、失败重读、取消、线程回复和重启去重。尚未使用真实邮箱验证 IMAP ID、服务器 IDLE/NOOP 与 SMTP 行为。
+`pnpm --filter @actspace/im-email test` 使用 IMAP/SMTP 桩，覆盖白名单校验、渠道声明和后缀预填、IMAP ID 配置、过滤、多 Space 路由、先存后推进 UID、失败重读、取消、线程回复和重启去重。尚未使用真实邮箱验证 IMAP ID、服务器 IDLE/NOOP 与 SMTP 行为。

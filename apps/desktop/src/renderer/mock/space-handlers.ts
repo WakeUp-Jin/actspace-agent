@@ -1,10 +1,12 @@
 import {
   SpaceServiceError,
   type AgentRecord,
-  type SourceAccount,
+  type ChannelInput,
+  type ChannelView,
   type SourceDefinition,
   type SourceField,
   type SpaceDetail,
+  type SpaceJsonValue,
   type SpaceMessagePage,
   type SubscriptionInput,
   type SubscriptionPatch,
@@ -39,6 +41,26 @@ function requireName(name: string | undefined, what: string): string {
   return trimmed;
 }
 
+/** 渠道类来源 = 账号字段表不空（V1-07 第 2 节）。 */
+const isChannelSource = (source: SourceDefinition): boolean => source.configSchema.account.length > 0;
+const CHANNEL_ONLY = "飞书、邮件、GitHub 由用户在 设置 › 渠道 里接入，Space 里只能建定时和 Webhook。";
+
+const FAKE_GROUPS: readonly { readonly key: string; readonly label: string }[] = [
+  { key: "oc_7a1f", label: "产品讨论群" },
+  { key: "oc_93c2", label: "客服值班" },
+  { key: "oc_b510", label: "前端小分队" },
+];
+
+/** 自动名字（C6）：「{来源名} · {标识}」；`nameFrom` 字段名以 id 结尾的（飞书的 appId）取前 8 位，其余取全值。 */
+function autoChannelName(source: SourceDefinition, config: Readonly<Record<string, SpaceJsonValue>>): string {
+  const raw = source.channel ? config[source.channel.nameFrom] : undefined;
+  const value = typeof raw === "string" ? raw.trim() : "";
+  if (!value) return source.displayName;
+  return `${source.displayName} · ${source.channel && /id$/i.test(source.channel.nameFrom) ? value.slice(0, 8) : value}`;
+}
+
+const listOfStrings = (value: SpaceJsonValue | undefined): string[] => (Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : []);
+
 /** 名册、Space、订阅三个域的 mock：数据在 `MockSpaceStore`，行为和后端一致（错误码、归档只读、推送只发给订阅方）。 */
 export function createSpaceMock(clock: MockClock): Pick<MockHandlers, "agents" | "spaces" | "subscriptions"> {
   const store = mockSpaceStoreOf(clock);
@@ -62,18 +84,19 @@ export function createSpaceMock(clock: MockClock): Pick<MockHandlers, "agents" |
   const replaceSubscription = (space: MockSpace, next: SubscriptionView): void => {
     space.subscriptions = space.subscriptions.map((item) => (item.id === next.id ? next : item));
   };
+  const rejectManaged = (view: SubscriptionView): void => {
+    if (!view.managedBy) return;
+    const channel = store.channels.find((item) => item.id === view.managedBy);
+    throw new SpaceServiceError("CONFLICT", `这条订阅由渠道「${channel?.name ?? view.name}」管理，去 设置 › 渠道 里改。`);
+  };
   const createSubscription = (space: MockSpace, input: SubscriptionInput) => {
     const source = sourceOf(input.source);
     const name = requireName(input.name, "订阅");
-    if (source.configSchema.account.length > 0) {
-      if (!input.account) throw new SpaceServiceError("INVALID_ARGUMENT", `${source.displayName} 需要选一个账号。`);
-      if (!store.accounts.some((account) => account.id === input.account)) throw new SpaceServiceError("NOT_FOUND", `没有这个账号：${input.account}。`);
-    }
+    if (isChannelSource(source)) throw new SpaceServiceError("INVALID_ARGUMENT", CHANNEL_ONLY);
     const generated = generatesSecret(source) && !input.secret ? randomHex(32) : undefined;
     const enabled = input.enabled ?? true;
     const view: SubscriptionView = {
       id: store.nextId("sub"), spaceId: space.record.id, name, source: input.source,
-      ...(input.account ? { account: input.account } : {}),
       filter: input.filter ?? {}, replyAllowed: input.replyAllowed ?? false, enabled,
       hasSecret: Boolean(input.secret) || generated !== undefined, createdAt: iso(), createdBy: input.createdBy ?? "user",
       status: enabled ? { state: "connected" } : { state: "disabled" },
@@ -85,9 +108,7 @@ export function createSpaceMock(clock: MockClock): Pick<MockHandlers, "agents" |
   const updateSubscription = (space: MockSpace, id: string, patch: SubscriptionPatch) => {
     const view = viewOf(space, id);
     const source = sourceOf(view.source);
-    if (patch.account !== undefined && !store.accounts.some((account) => account.id === patch.account)) {
-      throw new SpaceServiceError("NOT_FOUND", `没有这个账号：${patch.account}。`);
-    }
+    rejectManaged(view);
     // 密钥：不给 = 保持；给空串 = 重新生成（有 generate 的来源）或清掉。
     let generated: string | undefined;
     let hasSecret = view.hasSecret;
@@ -102,7 +123,6 @@ export function createSpaceMock(clock: MockClock): Pick<MockHandlers, "agents" |
     const next: SubscriptionView = withEndpoint({
       ...view,
       ...(patch.name !== undefined ? { name: requireName(patch.name, "订阅") } : {}),
-      ...(patch.account !== undefined ? { account: patch.account } : {}),
       ...(patch.filter !== undefined ? { filter: patch.filter } : {}),
       ...(patch.replyAllowed !== undefined ? { replyAllowed: patch.replyAllowed } : {}),
       enabled, hasSecret, status,
@@ -110,6 +130,46 @@ export function createSpaceMock(clock: MockClock): Pick<MockHandlers, "agents" |
     replaceSubscription(space, next);
     if (status !== view.status) store.pushSpace(space.record.id, { type: "subscription", change: { type: "status", subscriptionId: id, status } });
     return store.savedSubscription(next, generated);
+  };
+
+  // ---------- 渠道（V1-07）：保存后为每个目标 Space 维护一条托管订阅 ----------
+  const managedFilter = (channel: Omit<ChannelView, "status">, source: SourceDefinition, targetSpaceId: string): Record<string, SpaceJsonValue> | null => {
+    const route = source.channel?.route;
+    const base: Record<string, SpaceJsonValue> = { ...channel.filter };
+    if (!route) return targetSpaceId === channel.spaceId ? base : null;
+    const routed = Object.entries(channel.routes).filter(([, spaceId]) => spaceId === targetSpaceId).map(([key]) => key);
+    if (targetSpaceId !== channel.spaceId) return routed.length > 0 ? { ...base, [route.field]: routed } : null;
+    const routedAway = Object.keys(channel.routes);
+    if (route.targets === "source") return routedAway.length > 0 ? { ...base, excludeChats: routedAway } : base;
+    // 按仓库：默认 Space 收没被指定走的仓库；都走了就不建。
+    const rest = listOfStrings(base[route.field]).filter((repo) => !routedAway.includes(repo));
+    return rest.length > 0 ? { ...base, [route.field]: rest } : null;
+  };
+  const syncManaged = (channel: Omit<ChannelView, "status">): void => {
+    const source = sourceOf(channel.kind);
+    for (const space of store.spaces.values()) {
+      const wanted = space.record.state === "active" ? managedFilter(channel, source, space.record.id) : null;
+      const prior = space.subscriptions.find((item) => item.managedBy === channel.id);
+      if (!wanted) {
+        if (prior) space.subscriptions = space.subscriptions.filter((item) => item.id !== prior.id);
+        continue;
+      }
+      const next: SubscriptionView = {
+        id: prior?.id ?? store.nextId("sub"), spaceId: space.record.id, name: channel.name, source: channel.kind, account: channel.id,
+        filter: wanted, replyAllowed: channel.replyAllowed, enabled: true, hasSecret: false,
+        createdAt: prior?.createdAt ?? iso(), createdBy: "user", managedBy: channel.id,
+        status: prior?.status ?? { state: "connected" },
+      };
+      space.subscriptions = prior ? space.subscriptions.map((item) => (item.id === prior.id ? next : item)) : [...space.subscriptions, next];
+    }
+  };
+  const forgetSpaceInChannels = (spaceId: string): void => {
+    store.channels = store.channels.map((channel) => {
+      const routes = Object.fromEntries(Object.entries(channel.routes).filter(([, target]) => target !== spaceId));
+      const { spaceId: current, ...rest } = channel;
+      return current === spaceId ? { ...rest, routes } : { ...channel, routes };
+    });
+    for (const channel of store.channels) syncManaged(channel);
   };
 
   return {
@@ -260,6 +320,7 @@ export function createSpaceMock(clock: MockClock): Pick<MockHandlers, "agents" |
           }
         }
         store.spaces.delete(spaceId);
+        forgetSpaceInChannels(spaceId);
         store.pushList({ type: "removed", id: spaceId });
         // 被观察的页面重读会拿到 null。
         if (store.isObserved(spaceId)) clock.emit("spaceChanged", { spaceId, type: "resync" });
@@ -314,35 +375,50 @@ export function createSpaceMock(clock: MockClock): Pick<MockHandlers, "agents" |
       update: async ({ spaceId, subscriptionId, patch }) => mockCall(() => updateSubscription(store.activeSpace(spaceId), subscriptionId, patch)),
       delete: async ({ spaceId, subscriptionId }) => mockCall(() => {
         const space = store.activeSpace(spaceId);
-        viewOf(space, subscriptionId);
+        rejectManaged(viewOf(space, subscriptionId));
         space.subscriptions = space.subscriptions.filter((item) => item.id !== subscriptionId);
       }),
       test: async ({ source, input }) => mockCall(() => {
-        sourceOf(source);
-        if (input.account && !input.account.secret) return { ok: false, message: "这个账号没有填凭据。" };
+        const definition = sourceOf(source);
+        const saved = input.account ? store.channels.some((channel) => channel.id === input.account?.id) : false;
+        if (input.account && !input.account.secret && !saved) return { ok: false, message: "这个账号没有填凭据。" };
         if (input.account?.secret === "bad") return { ok: false, message: "凭据被对方拒绝（401）。" };
+        if (definition.kind === "feishu") return { ok: true, message: `连接正常，机器人「ActSpace 助手」在 ${FAKE_GROUPS.length} 个群里` };
         return { ok: true, message: "连接正常。" };
       }),
       sources: async () => mockCall(() => [...MOCK_SOURCE_DEFINITIONS]),
-      listAccounts: async () => mockCall(() => [...store.accounts]),
-      saveAccount: async (input) => mockCall(() => {
+      listChannels: async () => mockCall(() => store.channels.map((channel) => store.channelView(channel))),
+      saveChannel: async (input: ChannelInput) => mockCall(() => {
         const source = sourceOf(input.kind);
-        const name = requireName(input.name, "账号");
-        const prior = input.id ? store.accounts.find((account) => account.id === input.id) : undefined;
-        if (input.id && !prior) throw new SpaceServiceError("NOT_FOUND", `没有这个账号：${input.id}。`);
+        if (!isChannelSource(source)) throw new SpaceServiceError("INVALID_ARGUMENT", `${source.displayName} 不是渠道，定时和 Webhook 在 Space 的订阅页里建。`);
+        const prior = input.id ? store.channels.find((channel) => channel.id === input.id) : undefined;
+        if (input.id && !prior) throw new SpaceServiceError("NOT_FOUND", `没有这个渠道：${input.id}。`);
+        store.activeSpace(input.spaceId);
+        const routes = Object.fromEntries(Object.entries(input.routes ?? {}).filter(([, target]) => target !== input.spaceId));
+        for (const target of Object.values(routes)) store.activeSpace(target);
         const hasSecret = input.secret === undefined ? prior?.hasSecret ?? false : input.secret !== "";
-        const account: SourceAccount = {
-          id: prior?.id ?? store.nextId("ac"), kind: source.kind, name, config: input.config, hasSecret,
+        const channel: Omit<ChannelView, "status"> = {
+          id: prior?.id ?? store.nextId("ac"), kind: source.kind, name: input.name?.trim() || autoChannelName(source, input.config),
+          config: input.config, hasSecret, spaceId: input.spaceId, routes, filter: input.filter ?? {}, replyAllowed: input.replyAllowed ?? true,
           createdAt: prior?.createdAt ?? iso(), updatedAt: iso(),
         };
-        store.accounts = prior ? store.accounts.map((item) => (item.id === account.id ? account : item)) : [...store.accounts, account];
-        return store.sourceAccountSaved(account);
+        store.channels = prior ? store.channels.map((item) => (item.id === channel.id ? channel : item)) : [...store.channels, channel];
+        store.channelHealth.delete(channel.id);
+        syncManaged(channel);
+        return store.channelView(channel);
       }),
-      deleteAccount: async (accountId) => mockCall(() => {
-        if (!store.accounts.some((account) => account.id === accountId)) throw new SpaceServiceError("NOT_FOUND", `没有这个账号：${accountId}。`);
-        const users = [...store.spaces.values()].flatMap((space) => space.subscriptions.filter((item) => item.account === accountId));
-        if (users.length > 0) throw new SpaceServiceError("CONFLICT", `还有 ${users.length} 条订阅在用这个账号，先删掉它们。`);
-        store.accounts = store.accounts.filter((account) => account.id !== accountId);
+      deleteChannel: async (channelId) => mockCall(() => {
+        if (!store.channels.some((channel) => channel.id === channelId)) throw new SpaceServiceError("NOT_FOUND", `没有这个渠道：${channelId}。`);
+        store.channels = store.channels.filter((channel) => channel.id !== channelId);
+        store.channelHealth.delete(channelId);
+        for (const space of store.spaces.values()) space.subscriptions = space.subscriptions.filter((item) => item.managedBy !== channelId);
+      }),
+      routeTargets: async ({ kind, account }) => mockCall(() => {
+        const source = sourceOf(kind);
+        if (source.channel?.route?.targets !== "source") throw new SpaceServiceError("INVALID_ARGUMENT", `${source.displayName} 不需要列出可选项。`);
+        if (account.secret === "bad") throw new SpaceServiceError("INVALID_ARGUMENT", "没有读取群列表的权限。到飞书开放平台给应用加上「获取群组信息」权限，再点刷新。");
+        if (!account.secret && !store.channels.some((channel) => channel.id === account.id)) throw new SpaceServiceError("INVALID_ARGUMENT", "还没填 App ID 和 App Secret，没法读取群列表。");
+        return FAKE_GROUPS.map((group) => ({ ...group }));
       }),
       // 和真实服务一致：返回全部提议（含已同意、已拒绝的），界面用 status 决定卡片是待处理还是变灰。
       listProposals: async (spaceId) => mockCall(() => [...store.require(spaceId).proposals]),

@@ -28,7 +28,8 @@ import { SessionDefaultsSection } from "./sections/SessionDefaultsSection";
 import { SubagentSection } from "./sections/SubagentSection";
 import { TaskModelDefaultsSection } from "./sections/TaskModelDefaultsSection";
 import { ToolsSection } from "./sections/ToolsSection";
-import { SourceAccountsPage } from "./source-accounts/SourceAccountsPage";
+import { ChannelsPage } from "./channels/ChannelsPage";
+import type { ChannelEntry } from "../space/nav/space-nav-context";
 import { UsageStatisticsPage } from "../UsageStatisticsPage";
 import type { UsageQuery } from "../usage/usage-query";
 import { HarnessStatsPage } from "../harness-stats/HarnessStatsPage";
@@ -43,6 +44,8 @@ export function SettingsPage({
   focusSpeech = false,
   onSpeechFocused,
   onSectionChange,
+  channelEntry,
+  onChannelEntryHandled,
   onSettingsChange,
   onArchivedSessionsChange,
   usageActivitySnapshot,
@@ -58,6 +61,9 @@ export function SettingsPage({
   focusSpeech?: boolean;
   onSpeechFocused?: () => void;
   onSectionChange?: (section: SettingsSectionId) => void;
+  /** 从别处（Space 的订阅页、外部事件卡片）直接进「渠道」：打开某个渠道的编辑页，或带一个默认 Space。 */
+  channelEntry?: ChannelEntry | null;
+  onChannelEntryHandled?: () => void;
   /** 设置变更后回传最新快照，供上层（如 Composer 默认模型）联动。 */
   onSettingsChange?: (settings: AppSettings) => void;
   /** 归档会话恢复后通知上层刷新普通会话列表。 */
@@ -145,6 +151,8 @@ export function SettingsPage({
               usageError={usageError}
               onUsageQuery={onUsageQuery}
               workspaces={workspaces}
+              channelEntry={channelEntry}
+              onChannelEntryHandled={onChannelEntryHandled}
             />
           ) : settingsError ? (
             <div className="flex h-full items-center justify-center px-6 text-center text-act-sm text-text-faint">
@@ -168,7 +176,11 @@ export function SettingsPage({
   );
 }
 
-function SettingsContent({ section, ...rest }: SectionProps & { section: SettingsSectionId }) {
+function SettingsContent({ section, channelEntry, onChannelEntryHandled, ...rest }: SectionProps & {
+  section: SettingsSectionId;
+  channelEntry?: ChannelEntry | null | undefined;
+  onChannelEntryHandled?: (() => void) | undefined;
+}) {
   // 英语学习插件本次启动没加载时，不挂载语音设置。
   const englishLearningLoaded = usePluginLoaded("english-learning") === true;
   switch (section) {
@@ -214,8 +226,8 @@ function SettingsContent({ section, ...rest }: SectionProps & { section: Setting
       return <PageShell title="外观"><AppearanceSection /></PageShell>;
     case "archivedChats":
       return <PageShell title="归档会话"><ArchivedChatsSection onArchivedSessionsChange={rest.onArchivedSessionsChange} /></PageShell>;
-    case "sourceAccounts":
-      return <SourceAccountsPage />;
+    case "channels":
+      return <ChannelsPage entry={channelEntry ?? null} {...(onChannelEntryHandled ? { onEntryHandled: onChannelEntryHandled } : {})} />;
     case "subagents":
       return <PageShell title="子 Agent"><SubagentSection onNavigate={rest.onNavigate} /></PageShell>;
     case "usage":

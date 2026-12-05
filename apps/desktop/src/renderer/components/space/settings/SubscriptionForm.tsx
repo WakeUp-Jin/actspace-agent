@@ -1,17 +1,16 @@
 import { useMemo, useState } from "react";
 import { ChevronRight } from "lucide-react";
-import type { SourceAccount, SourceDefinition, SpaceJsonValue, SubscriptionProposal, SubscriptionSaved, SubscriptionView } from "@actspace/shared";
-import { createSubscription, decideSubscriptionProposal, listSourceAccounts, testSubscriptionSource, updateSubscription } from "../../../api/subscriptions";
-import { describeFailure, useAsyncLoad } from "../../../hooks/use-async-load";
+import type { SourceDefinition, SpaceJsonValue, SubscriptionProposal, SubscriptionSaved, SubscriptionView } from "@actspace/shared";
+import { createSubscription, decideSubscriptionProposal, testSubscriptionSource, updateSubscription } from "../../../api/subscriptions";
+import { describeFailure } from "../../../hooks/use-async-load";
 import { Button } from "../../ui/Button";
 import { Toggle } from "../../settings/SettingsPrimitives";
 import { FieldInput, FormError, FormField } from "../roster/FormField";
-import { AccountField } from "./AccountField";
 import { FilterFields } from "./FilterFields";
 import { TestResultLine, type TestResult } from "./form-parts";
-import { SourceFieldInput } from "../../settings/source-accounts/SourceFieldInput";
+import { SourceFieldInput } from "../../settings/channels/SourceFieldInput";
 import {
-  buildCreateInput, buildTestInput, buildUpdatePatch, initialFormState, needsAccount, secretFieldOf, testFailText, testOkText, testPrecheck, validateForm, type FormState,
+  buildCreateInput, buildTestInput, buildUpdatePatch, initialFormState, secretFieldOf, testFailText, testOkText, testPrecheck, validateForm, type FormState,
 } from "./subscription-form-model";
 import { WebhookSecret } from "./WebhookSecret";
 import { PlainButton } from "../../ui/PlainButton";
@@ -35,7 +34,6 @@ export type SubscriptionFormProps = {
  */
 export function SubscriptionForm({ spaceId, source, record, proposal, onCancel, onSaved }: SubscriptionFormProps) {
   const [state, setState] = useState<FormState>(() => initialFormState(source, { ...(record ? { record } : {}), ...(proposal ? { proposal } : {}) }));
-  const accountLoad = useAsyncLoad<readonly SourceAccount[]>(() => (needsAccount(source) ? listSourceAccounts() : Promise.resolve([])), [source.kind]);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
@@ -45,7 +43,6 @@ export function SubscriptionForm({ spaceId, source, record, proposal, onCancel, 
   const setValue = (key: string, value: SpaceJsonValue) => patch({ values: { ...state.values, [key]: value } });
   const problem = useMemo(() => validateForm(source, state, record ? { record } : {}), [source, state, record]);
   const secretField = secretFieldOf(source);
-  const accounts = accountLoad.state.status === "ready" ? accountLoad.state.value : [];
   const idPrefix = `sub-${source.kind}`;
 
   const runTest = async () => {
@@ -54,7 +51,7 @@ export function SubscriptionForm({ spaceId, source, record, proposal, onCancel, 
     setTesting(true);
     setTestResult(null);
     try {
-      const result = await testSubscriptionSource(source.kind, buildTestInput(source, state, accounts));
+      const result = await testSubscriptionSource(source.kind, buildTestInput(source, state));
       setTestResult(result.ok ? { ok: true, text: testOkText(source, result.message) } : { ok: false, text: testFailText(result.message) });
     } catch (failure) {
       setTestResult({ ok: false, text: testFailText(describeFailure(failure, "")) });
@@ -95,17 +92,6 @@ export function SubscriptionForm({ spaceId, source, record, proposal, onCancel, 
       <FormField label="名字" required htmlFor={`${idPrefix}-name`}>
         <FieldInput id={`${idPrefix}-name`} value={state.name} placeholder="给它起个好认的名字" maxLength={60} onChange={(event) => patch({ name: event.target.value })} />
       </FormField>
-
-      {needsAccount(source) ? (
-        <AccountField
-          source={source}
-          accounts={accountLoad.state}
-          value={state.account}
-          onChange={(account) => patch({ account })}
-          onCreated={(account) => { accountLoad.replace((list) => [...list, account]); patch({ account: account.id }); }}
-          onRetry={accountLoad.reload}
-        />
-      ) : null}
 
       <FilterFields source={source} values={state.values} onChange={setValue} idPrefix={idPrefix} />
 

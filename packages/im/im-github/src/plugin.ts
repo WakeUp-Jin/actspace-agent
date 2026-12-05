@@ -9,7 +9,13 @@ export function apply(ctx: CordisContext): void {
   const subscriptions = requireService(ctx, SUBSCRIPTION_SERVICE, "im-github");
   const source = createGitHubSource();
   const unregister = subscriptions.registerSource({
-    definition: { kind: source.kind, displayName: "GitHub", configSchema: source.configSchema, supportsReply: true },
+    definition: {
+      kind: source.kind,
+      displayName: "GitHub",
+      configSchema: source.configSchema,
+      supportsReply: true,
+      channel: { nameFrom: "login", route: { label: "仓库", field: "repositories", targets: "field" } },
+    },
     plugin: source,
   });
   provideService(ctx, IM_GITHUB_SERVICE, source);

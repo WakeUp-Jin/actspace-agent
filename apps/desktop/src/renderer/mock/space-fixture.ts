@@ -4,6 +4,7 @@ import type {
   PendingApprovalInfo,
   BoardTask,
   BoardTaskStatus,
+  ChannelView,
   SpaceMember,
   SpaceMessageIndexEntry,
   SpaceParty,
@@ -188,7 +189,7 @@ const feToTe = message(store, space, 105, { kind: "agent", from: agent("agt_fe",
   message(store, space, 63, { kind: "reply", from: coordinator, to: [external("feishu", "张三")], preview: "今天下午能出预览，测试还在补。", eventId: "evt_fs_1" });
   message(store, space, 62, { kind: "external", from: external("github", "li-wei"), to: [coordinator], preview: "支付方式模块里的 hook 命名，建议都用 use 前缀。", eventId: "evt_gh_1", subscriptionId: "sb3" });
   message(store, space, 61, { kind: "reply", from: coordinator, to: [external("github", "li-wei")], preview: "收到，已经让前端 Agent 改了。", eventId: "evt_gh_1" });
-  message(store, space, 60, { kind: "external", from: external("mail", "wang@shop.example"), to: [coordinator], preview: "用户反馈：Apple Pay 的按钮在小屏上被遮住了。", eventId: "evt_mail_1", subscriptionId: "sb4" });
+  message(store, space, 60, { kind: "external", from: external("email", "wang@shop.example"), to: [coordinator], preview: "用户反馈：Apple Pay 的按钮在小屏上被遮住了。", eventId: "evt_mail_1", subscriptionId: "sb4" });
   message(store, space, 59, { kind: "external", from: external("webhook", "发布回调"), to: [coordinator], preview: "deploy.finished · staging-2 · 成功", eventId: "evt_hook_1", subscriptionId: "sb5" });
   const beMail = message(store, space, 57, { kind: "agent", from: agent("agt_be", "后端 Agent"), to: [coordinator], preview: "接口层改好了。要在 staging-2 建索引，等你批准迁移命令。" });
 
@@ -265,27 +266,31 @@ const feToTe = message(store, space, 105, { kind: "agent", from: agent("agt_fe",
     { path: "added/支付渠道清单.xlsx", origin: "added", size: 48_113, modifiedAt: ago(60 * 24 * 3) },
   ];
 
-  // 订阅和来源账号
-  store.accounts = [
-    { id: "ac1", kind: "feishu", name: "ActSpace 机器人", config: { appId: "cli_a1b2c3d4" }, hasSecret: true, createdAt: ago(60 * 24 * 9), updatedAt: ago(60 * 24 * 9) },
-    { id: "ac2", kind: "github", name: "个人令牌", config: {}, hasSecret: true, createdAt: ago(60 * 24 * 30), updatedAt: ago(60 * 24 * 30) },
-    {
-      id: "ac3", kind: "mail", name: "support@shop.example",
-      config: { addr: "support@shop.example", imap: "imap.shop.example:993", smtp: "smtp.shop.example:465" }, hasSecret: true,
-      createdAt: ago(60 * 24 * 12), updatedAt: ago(60 * 24 * 12),
-    },
+  // 渠道（全局）和订阅：飞书默认送到这个 Space、「客服值班」群单独送到「官网活动页」；GitHub 令牌过期；邮件正常。
+  // 各个目标 Space 里各有一条托管订阅（带 managedBy），定时和 Webhook 是这个 Space 自己的。
+  const channel = (view: Omit<ChannelView, "createdAt" | "updatedAt" | "status" | "replyAllowed"> & { replyAllowed?: boolean }): Omit<ChannelView, "status"> => ({
+    replyAllowed: true, ...view, createdAt: ago(60 * 24 * 9), updatedAt: ago(60 * 24 * 9),
+  });
+  store.channels = [
+    channel({ id: "ac1", kind: "feishu", name: "ActSpace 机器人", config: { appId: "cli_a1b2c3d4" }, hasSecret: true, spaceId: space.record.id, routes: { oc_93c2: MOCK_SPACE_IDS.site }, filter: {} }),
+    channel({ id: "ac2", kind: "github", name: "GitHub · wakeup", config: { login: "wakeup" }, hasSecret: true, spaceId: space.record.id, routes: {}, filter: { repositories: ["shop/payments", "shop/checkout-web"], events: ["pulls", "comments", "reviews"], mentionsOnly: false } }),
+    channel({
+      id: "ac3", kind: "email", name: "邮件 · support@shop.example", config: { email: "support@shop.example", imapHost: "imap.shop.example", imapPort: 993, imapSecure: true, smtpHost: "smtp.shop.example", smtpPort: 465, smtpSecure: true },
+      hasSecret: true, spaceId: space.record.id, routes: {}, filter: { senders: ["wang@shop.example"] }, replyAllowed: false,
+    }),
   ];
+  store.channelHealth.set("ac2", { state: "error", reason: "令牌已过期，换一个新的就好" });
   const sub = (view: Omit<SubscriptionView, "spaceId" | "createdBy" | "createdAt">): SubscriptionView => ({ ...view, spaceId: space.record.id, createdBy: "user", createdAt: ago(60 * 24 * 6) });
   space.subscriptions = [
-    sub({ id: "sb1", name: "产品群", source: "feishu", account: "ac1", filter: { onlyAddressed: true, groups: ["产品群"], people: [] }, replyAllowed: true, enabled: true, hasSecret: false, status: { state: "connected", lastEventAt: ago(64) } }),
+    sub({ id: "sb1", name: "ActSpace 机器人", source: "feishu", account: "ac1", managedBy: "ac1", filter: { excludeChats: ["oc_93c2"] }, replyAllowed: true, enabled: true, hasSecret: false, status: { state: "connected", lastEventAt: ago(64) } }),
     sub({ id: "sb2", name: "每天晨报", source: "schedule", filter: { mode: "daily", time: "09:00", text: "该写今天的进度了：昨天做了什么、今天要做什么。" }, replyAllowed: false, enabled: true, hasSecret: false, status: { state: "connected", lastEventAt: ago(130) } }),
-    sub({ id: "sb3", name: "支付仓库 PR", source: "github", account: "ac2", filter: { repo: ["shop/payments", "shop/checkout-web"], events: "pr", onlyMe: false }, replyAllowed: true, enabled: true, hasSecret: false, status: { state: "error", reason: "令牌已过期，换一个新的就好", lastEventAt: ago(60 * 20) } }),
-    sub({ id: "sb4", name: "客服邮箱", source: "mail", account: "ac3", filter: { whitelist: ["wang@shop.example"] }, replyAllowed: false, enabled: true, hasSecret: false, status: { state: "connected", lastEventAt: ago(60) } }),
+    sub({ id: "sb3", name: "GitHub · wakeup", source: "github", account: "ac2", managedBy: "ac2", filter: { repositories: ["shop/payments", "shop/checkout-web"], events: ["pulls", "comments", "reviews"], mentionsOnly: false }, replyAllowed: true, enabled: true, hasSecret: false, status: { state: "error", reason: "令牌已过期，换一个新的就好", lastEventAt: ago(60 * 20) } }),
+    sub({ id: "sb4", name: "邮件 · support@shop.example", source: "email", account: "ac3", managedBy: "ac3", filter: { senders: ["wang@shop.example"] }, replyAllowed: false, enabled: true, hasSecret: false, status: { state: "connected", lastEventAt: ago(60) } }),
     sub({ id: "sb5", name: "发布回调", source: "webhook", filter: { template: "{event} · {env} · {status}" }, replyAllowed: false, enabled: false, hasSecret: true, status: { state: "disabled", lastEventAt: ago(59) } }),
   ];
   space.proposals = [{
-    id: "prop_gh", spaceId: space.record.id, proposedAt: ago(58), status: "pending", source: "github", name: "支付仓库的新 PR",
-    reason: "PR 上有评论就要有人跟进，不用你来转述。", filter: { repo: ["shop/checkout-web"], events: "pr", onlyMe: false }, replyAllowed: true,
+    id: "prop_hook", spaceId: space.record.id, proposedAt: ago(58), status: "pending", source: "webhook", name: "部署结果回调",
+    reason: "部署结果要有人跟进，不用你来转述。", filter: { template: "{event} · {env} · {status}" }, replyAllowed: false,
   }];
 
   // 「留下」：文档整理做完了，协调 Agent 问你要不要留进名册
@@ -294,10 +299,16 @@ const feToTe = message(store, space, 105, { kind: "agent", from: agent("agt_fe",
 }
 
 function seedSite(clock: MockClock, store: MockSpaceStore): MockSpace {
-  return createSpace(store, {
+  const space = createSpace(store, {
     id: MOCK_SPACE_IDS.site, name: "官网活动页", avatar: 4, workDir: "/Users/mock/code/marketing-site", createdMinutesAgo: 20,
     instructions: "", members: [],
   });
+  // 飞书渠道把「客服值班」群单独送到这里：这个 Space 里有一条托管订阅，只收那个群。
+  space.subscriptions = [{
+    id: "sb6", spaceId: space.record.id, name: "ActSpace 机器人", source: "feishu", account: "ac1", managedBy: "ac1", filter: { chats: ["oc_93c2"] },
+    replyAllowed: true, enabled: true, hasSecret: false, createdAt: ago(60 * 24 * 2), createdBy: "user", status: { state: "connected" },
+  }];
+  return space;
 }
 
 function seedLegacy(clock: MockClock, store: MockSpaceStore): MockSpace {
@@ -367,14 +378,15 @@ export function scheduleSpacePushes(clock: MockClock, store: MockSpaceStore, spa
     }],
     [24_000, () => store.setStatus(space, rv, "working")],
     [28_000, () => store.propose(space, {
-      source: "mail", name: "设计评审邮件", reason: "评审意见都发在这个邮箱里，转进来省得你转述。",
-      filter: { whitelist: ["design@shop.example"] }, replyAllowed: false,
+      source: "schedule", name: "周五评审提醒", reason: "每周五下午提醒大家交评审意见，省得你来催。",
+      filter: { mode: "weekly", time: "15:00", text: "评审意见今天交一下。" }, replyAllowed: false,
     })],
     [32_000, () => {
       const sb3 = space.subscriptions.find((item) => item.id === "sb3");
       if (!sb3) return;
       const status = { state: "connected" as const, lastEventAt: new Date().toISOString() };
       space.subscriptions = space.subscriptions.map((item) => (item.id === "sb3" ? { ...item, status } : item));
+      store.channelHealth.delete("ac2");
       store.pushSpace(space.record.id, { type: "subscription", change: { type: "status", subscriptionId: "sb3", status } });
     }],
     [36_000, () => store.setStatus(space, te, "idle")],
