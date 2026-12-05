@@ -5,7 +5,7 @@ import type { SubscriptionChange } from "@actspace/shared";
 import { formatExternalEvent } from "../texts.js";
 import { createSubscriptionService } from "../service.js";
 import { subscriptionSecretId } from "../service-keys.js";
-import { event, fakeSource, fixture } from "./helpers.js";
+import { event, fakeSource, FEISHU_LIKE, fixture } from "./helpers.js";
 
 afterEach(() => vi.useRealTimers());
 
@@ -110,18 +110,18 @@ describe("durable external events", () => {
     } finally { await f.cleanup(); }
   });
 
-  it("uses only explicit targets and fans out across Spaces sharing one source account", async () => {
+  it("uses only explicit targets and fans out across Spaces sharing one channel", async () => {
     const f = await fixture();
     try {
-      const source = fakeSource(); f.service.registerSource(source.registration);
-      const account = await f.service.saveAccount({ kind: "fake", name: "Shared", config: {}, secret: "not-public" });
-      const one = await f.service.create("spc_one", { source: "fake", name: "One", account: account.id });
-      const two = await f.service.create("spc_two", { source: "fake", name: "Two", account: account.id });
-      const ignored = await f.service.create("spc_three", { source: "fake", name: "Other", account: account.id });
+      const source = fakeSource("chan", FEISHU_LIKE.schema, FEISHU_LIKE.extras); f.service.registerSource(source.registration);
+      const channel = await f.service.saveChannel({ kind: "chan", config: { appId: "cli_shared" }, secret: "not-public", spaceId: "spc_one", routes: { roomTwo: "spc_two" } });
+      const other = await f.service.saveChannel({ kind: "chan", config: { appId: "cli_other" }, secret: "not-public", spaceId: "spc_three" });
+      const one = (await f.service.list("spc_one"))[0]!; const two = (await f.service.list("spc_two"))[0]!; const ignored = (await f.service.list("spc_three"))[0]!;
+      expect(one.account).toBe(channel.id); expect(ignored.account).toBe(other.id);
       expect(source.start).toHaveBeenCalledTimes(1);
-      expect(source.host.configuration().accounts).toHaveLength(1);
-      expect(await source.host.receive(event([], { account: account.id }))).toBe("filtered");
-      expect(await source.host.receive(event([one.id, two.id, one.id], { account: account.id }))).toBe("stored");
+      expect(source.host.configuration().accounts).toHaveLength(2);
+      expect(await source.host.receive(event([], { account: channel.id }))).toBe("filtered");
+      expect(await source.host.receive(event([one.id, two.id, one.id], { account: channel.id }))).toBe("stored");
       await f.service.flushPending();
       expect(f.deliver).toHaveBeenCalledTimes(2);
       expect(f.deliver.mock.calls.map(([request]) => request.spaceId).sort()).toEqual(["spc_one", "spc_two"]);
@@ -176,18 +176,18 @@ describe("accounts, schemas and source state", () => {
       const changes: SubscriptionChange[] = []; f.service.observe("spc_one", change => changes.push(change));
       const logs = vi.spyOn(console, "error").mockImplementation(() => {});
       const secret = "sensitive-never-return";
-      const account = await f.service.saveAccount({ kind: "fake", name: "Shared", config: {}, secret });
-      const sub = await f.service.create("spc_one", { source: "fake", name: "Inbox", account: account.id });
+      const channel = await f.service.saveChannel({ kind: "fake", config: {}, secret, spaceId: "spc_one" });
+      const sub = (await f.service.list("spc_one"))[0]!;
       source.host.report({ state: "error", reason: `Authentication rejected ${secret}` });
       source.test.mockResolvedValue({ ok: false, message: secret } as never);
-      const testResult = await f.service.test("fake", { account: { id: account.id, name: "Shared", config: {}, secret }, filter: {} });
-      await f.service.test("fake", { account: { id: account.id, name: "Shared", config: {} }, filter: {} });
+      const testResult = await f.service.test("fake", { account: { id: channel.id, name: "Shared", config: {}, secret }, filter: {} });
+      await f.service.test("fake", { account: { id: channel.id, name: "Shared", config: {} }, filter: {} });
       expect(source.test.mock.calls.at(-1)?.[0].account?.secret).toBe(secret);
-      const publicData = JSON.stringify([account, await f.service.listAccounts(), await f.service.list("spc_one"), changes, testResult, logs.mock.calls]);
+      const publicData = JSON.stringify([channel, await f.service.listChannels(), await f.service.list("spc_one"), changes, testResult, logs.mock.calls]);
       expect(publicData).not.toContain(secret);
       expect(publicData).toContain("[redacted]");
-      expect(account.hasSecret).toBe(true);
-      expect(sub.account).toBe(account.id);
+      expect(channel.hasSecret).toBe(true);
+      expect(sub.account).toBe(channel.id);
       expect(await readFile(join(f.dataRoot, "plugins/subscription/state.json"), "utf8")).not.toContain(secret);
       logs.mockRestore();
     } finally { await f.cleanup(); }
@@ -230,29 +230,32 @@ describe("accounts, schemas and source state", () => {
     const f = await fixture();
     try {
       const field = { key: "signature", label: "Signature", type: "secret" as const, required: true, generate: true };
-      const source = fakeSource("fake", { account: [{ ...field, required: false }], filter: [field] });
-      f.service.registerSource(source.registration);
+      const hook = fakeSource("fake", { account: [], filter: [field] });
+      f.service.registerSource(hook.registration);
+      // A channel whose credential is generated: it is stored but never read back or written to a file in plaintext.
+      const chan = fakeSource("chan", { account: [{ ...field, key: "secret", required: false }], filter: [] }, { channel: { nameFrom: "none" } });
+      f.service.registerSource(chan.registration);
       const changes: SubscriptionChange[] = [];
       f.service.observe("spc_one", change => changes.push(change));
-      const account = await f.service.saveAccount({ kind: "fake", name: "Hook", config: {} });
-      expect(account.generatedSecret).toBe(f.secretValues.get(subscriptionSecretId("account", account.id)));
-      expect(account.generatedSecret).toMatch(/^[0-9a-f]{64}$/);
-      expect(account.hasSecret).toBe(true);
+      const channel = await f.service.saveChannel({ kind: "chan", config: {}, spaceId: "spc_one" });
+      const channelSecret = f.secretValues.get(subscriptionSecretId("account", channel.id))!;
+      expect(channelSecret).toMatch(/^[0-9a-f]{64}$/);
+      expect(channel.hasSecret).toBe(true);
+      expect(channel).not.toHaveProperty("generatedSecret");
       const sub = await f.service.create("spc_one", { source: "fake", name: "Webhook" });
       const secret = sub.generatedSecret!;
       expect(secret).toBe(f.secretValues.get(subscriptionSecretId("subscription", sub.id)));
       // Reads give only hasSecret, never the plaintext.
-      for (const read of [JSON.stringify(await f.service.list("spc_one")), JSON.stringify(await f.service.listAccounts())]) {
+      for (const read of [JSON.stringify(await f.service.list("spc_one")), JSON.stringify(await f.service.listChannels())]) {
         expect(read).not.toContain(secret);
-        expect(read).not.toContain(account.generatedSecret!);
+        expect(read).not.toContain(channelSecret);
         expect(read).not.toContain("generatedSecret");
       }
-      const { generatedSecret: _once, ...stored } = account;
-      expect(await f.service.listAccounts()).toEqual([stored]);
       // Saving again without a new secret, or with one the user typed, returns no plaintext.
       expect((await f.service.update("spc_one", sub.id, { name: "Renamed" })).generatedSecret).toBeUndefined();
       expect((await f.service.update("spc_one", sub.id, { secret: "typed-by-user" })).generatedSecret).toBeUndefined();
-      expect((await f.service.saveAccount({ id: account.id, kind: "fake", name: "Hook", config: {} })).generatedSecret).toBeUndefined();
+      expect(await f.service.saveChannel({ id: channel.id, kind: "chan", config: {}, spaceId: "spc_one" })).not.toHaveProperty("generatedSecret");
+      expect(f.secretValues.get(subscriptionSecretId("account", channel.id))).toBe(channelSecret);
       // Regenerating (empty string) is the only other way to see a new plaintext, again once.
       const again = await f.service.update("spc_one", sub.id, { secret: "" });
       expect(again.generatedSecret).toBe(f.secretValues.get(subscriptionSecretId("subscription", sub.id)));
@@ -262,7 +265,7 @@ describe("accounts, schemas and source state", () => {
       const approved = await f.service.decideProposal("spc_one", proposal.id, { decision: "approve", subscription: { source: "fake", name: "From proposal" } });
       expect(approved?.generatedSecret).toMatch(/^[0-9a-f]{64}$/);
       // Not in events, logs of the service, or any file it wrote.
-      const plaintexts = [secret, again.generatedSecret!, account.generatedSecret!, approved!.generatedSecret!];
+      const plaintexts = [secret, again.generatedSecret!, channelSecret, approved!.generatedSecret!];
       const events = JSON.stringify(changes);
       for (const plain of plaintexts) expect(events).not.toContain(plain);
       const files: string[] = [];
@@ -273,21 +276,18 @@ describe("accounts, schemas and source state", () => {
     } finally { await f.cleanup(); }
   });
 
-  it("keeps shared accounts when a subscription is deleted and refuses deleting an in-use account", async () => {
+  it("deletes a channel with its secret and managed subscriptions even while a Space still uses it", async () => {
     const f = await fixture();
     try {
-      const source = fakeSource(); f.service.registerSource(source.registration);
-      const account = await f.service.saveAccount({ kind: "fake", name: "Shared", config: {}, secret: "secret" });
-      const one = await f.service.create("spc_one", { source: "fake", name: "One", account: account.id });
-      const two = await f.service.create("spc_one", { source: "fake", name: "Two", account: account.id });
-      await f.service.delete("spc_one", one.id);
-      expect(await f.service.listAccounts()).toEqual([account]);
-      expect(f.secretValues.get(subscriptionSecretId("account", account.id))).toBe("secret");
-      await expect(f.service.deleteAccount(account.id)).rejects.toMatchObject({ code: "CONFLICT" });
-      await f.service.delete("spc_one", two.id);
-      await f.service.deleteAccount(account.id);
-      expect(await f.service.listAccounts()).toEqual([]);
+      const source = fakeSource("chan", FEISHU_LIKE.schema, FEISHU_LIKE.extras); f.service.registerSource(source.registration);
+      const channel = await f.service.saveChannel({ kind: "chan", config: { appId: "cli_a" }, secret: "secret", spaceId: "spc_one", routes: { room: "spc_two" } });
+      expect(f.secretValues.get(subscriptionSecretId("account", channel.id))).toBe("secret");
+      expect(await f.service.list("spc_one")).toHaveLength(1); expect(await f.service.list("spc_two")).toHaveLength(1);
+      await f.service.deleteChannel(channel.id);
+      expect(await f.service.listChannels()).toEqual([]);
+      expect(await f.service.list("spc_one")).toEqual([]); expect(await f.service.list("spc_two")).toEqual([]);
       expect(f.secretValues.size).toBe(0);
+      await expect(f.service.deleteChannel(channel.id)).rejects.toMatchObject({ code: "NOT_FOUND" });
     } finally { await f.cleanup(); }
   });
 
@@ -316,7 +316,7 @@ describe("accounts, schemas and source state", () => {
     const f = await fixture();
     try {
       const source = fakeSource(); f.service.registerSource(source.registration);
-      await f.service.listAccounts();
+      await f.service.listChannels();
       source.test.mockImplementation(() => new Promise(() => {}));
       vi.useFakeTimers();
       const pending = f.service.test("fake", { filter: {} });
@@ -368,7 +368,7 @@ describe("proposals and recovery", () => {
       await source.host.receive(event([sub.id])); await f.service.flushPending();
       await f.service.dispose(); f.deliver.mockClear();
       next = createSubscriptionService(f.options); const restoredSource = fakeSource(); next.registerSource(restoredSource.registration);
-      await next.open(); await next.listAccounts();
+      await next.open(); await next.listChannels();
       expect(await restoredSource.host.receive(event([sub.id]))).toBe("duplicate");
       await next.flushPending(); expect(f.deliver).not.toHaveBeenCalled();
     } finally { await next?.dispose(); await f.cleanup(); }

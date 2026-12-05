@@ -30,7 +30,7 @@ import { LEFT_MAX_WIDTH, LEFT_MIN_WIDTH, MAIN_MIN_WIDTH, RIGHT_MIN_WIDTH, usePan
 import { useSessionHistory } from "./workbench/use-session-history";
 import { useSpacePanel } from "./space/use-space-panel";
 import { useSpaceShell } from "./space/use-space-shell";
-import { SpaceNavContext } from "./space/nav/space-nav-context";
+import { SpaceNavContext, type ChannelEntry } from "./space/nav/space-nav-context";
 import { PluginFallbackToast } from "./PluginFallbackToast";
 import { ExtensionsPage, HarnessEvolutionPage, SettingsPage } from "./lazy-pages";
 import { TrajectoryNavigationProvider } from "./trajectory/TrajectoryNavigation";
@@ -111,6 +111,8 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
   const [sessionMainView, setSessionMainView] = useState<SessionMainView>("chat");
   const [settingsSection, setSettingsSection] = useState<SettingsSectionId>(() => devStartSettingsSection() ?? "general");
   const [focusSpeech, setFocusSpeech] = useState(false);
+  // 从 Space 里「去设置」进全局设置的渠道页时带的目标（打开哪个渠道、默认选哪个 Space）；渠道页读到就清掉。
+  const [channelEntry, setChannelEntry] = useState<ChannelEntry | null>(null);
   const [usageActivitySnapshot, setUsageActivitySnapshot] = useState<UsageActivitySnapshot | null>(null);
   const [usageLoading, setUsageLoading] = useState(false);
   const [usageError, setUsageError] = useState<string | null>(null);
@@ -168,8 +170,14 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
     setView("settings");
   }, []);
 
+  const openChannelSettings = useCallback((entry?: ChannelEntry) => {
+    setChannelEntry(entry ?? null);
+    setSettingsSection("channels");
+    setView("settings");
+  }, []);
+
   const closeCompactSidebar = useCallback(() => setCompactSidebarOpen(false), [setCompactSidebarOpen]);
-  const space = useSpaceShell({ view, setView, isCompactLayout, onNavigated: closeCompactSidebar, setPanelOpen: (open) => (open ? openSpacePanel() : closeSpacePanel()) });
+  const space = useSpaceShell({ view, setView, isCompactLayout, onNavigated: closeCompactSidebar, setPanelOpen: (open) => (open ? openSpacePanel() : closeSpacePanel()), openChannelSettings });
   const handleSelectView = space.selectView;
 
   /** 依据、历史和运行轨迹里的会话链接：回到对话视图并打开那个会话。 */
@@ -334,6 +342,8 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
         focusSpeech={focusSpeech}
         onSpeechFocused={() => setFocusSpeech(false)}
         onSectionChange={setSettingsSection}
+        channelEntry={channelEntry}
+        onChannelEntryHandled={() => setChannelEntry(null)}
         onSettingsChange={onSettingsChange}
         onArchivedSessionsChange={onArchivedSessionsChange}
         usageActivitySnapshot={usageActivitySnapshot}

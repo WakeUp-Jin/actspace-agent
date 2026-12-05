@@ -31,7 +31,7 @@ async function measure(historySize: number) {
     await writeFile(join(f.dataRoot, "spaces/spc_one/events.jsonl"), lines.join("\n") + "\n");
     service = createSubscriptionService(f.options);
     const live = fakeSource(); service.registerSource(live.registration);
-    await service.open(); await service.listAccounts(); await service.flushPending();
+    await service.open(); await service.listChannels(); await service.flushPending();
     vi.mocked(readFile).mockClear();
     expect(await live.host.receive(event([subscription.id]))).toBe("stored");
     await service.flushPending();

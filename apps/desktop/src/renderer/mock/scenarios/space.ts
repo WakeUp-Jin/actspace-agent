@@ -5,7 +5,7 @@ import { spaceEvolutionHandlers } from "../space-evolution-fixture";
 
 /**
  * Space V1 终版 demo 的数据（`?mock=space`）：三个 Space、名册（含「我的 Agent」、局部 Agent）、每种成员状态、看板、
- * 消息流水、外部事件、订阅和来源账号、「留下」提议、订阅提议，以及几件定时推送。
+ * 消息流水、外部事件、订阅和渠道（飞书、邮件、GitHub）、「留下」提议、订阅提议，以及几件定时推送。
  *
  * - 定时推送：页面订阅（`watchAgents` / `watchSpaceList` / `observeSpace`）之后，每隔几秒来一件事（消息、看板、状态、外部事件、
  *   新的订阅提议）；`&pushes=off` 关掉，截图用。

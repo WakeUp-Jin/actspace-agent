@@ -25,10 +25,11 @@ export const configSchema: SourceConfigSchema = {
       type: "list",
       required: true,
       default: ["pulls", "comments", "reviews"],
+      advanced: true,
     },
-    { key: "mentionsOnly", label: "只收 @ 我的", type: "boolean", default: false },
-    { key: "senders", label: "限定发送人", type: "list" },
-    { key: "pollSeconds", label: "轮询秒数（至少 60）", type: "number", default: 60 },
+    { key: "mentionsOnly", label: "只收 @ 我的", type: "boolean", default: false, advanced: true },
+    { key: "senders", label: "限定发送人", type: "list", advanced: true },
+    { key: "pollSeconds", label: "轮询秒数（至少 60）", type: "number", default: 60, advanced: true },
   ],
 };
 

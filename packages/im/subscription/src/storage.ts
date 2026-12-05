@@ -13,6 +13,11 @@ export type GlobalSubscriptions = {
   schemaVersion: 1;
   accounts: SourceAccount[];
   sourceState: Record<string, Record<string, SpaceJsonValue>>;
+  /**
+   * V1-07 旧数据迁移做过了就记 `true`，只做一次。没有升 `schemaVersion`：新字段都是可选的（账号的 `routes`、`filter`、
+   * `replyAllowed` 读出来时补默认值），旧文件原样可读，`readJson` 对版本号的严格检查不用动。
+   */
+  channelsMigrated?: true;
 };
 
 /** Small configuration files, read once at startup; event ingestion never rereads them. */

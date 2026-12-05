@@ -1,5 +1,5 @@
 import type { ComponentType } from "react";
-import { Server, Activity, Archive, KeyRound, ArrowLeft, ChartColumn, Cpu, Gauge, RefreshCw, Search, SlidersHorizontal, Sun, Users, Wrench } from "lucide-react";
+import { Server, Activity, Archive, ArrowLeft, ChartColumn, Cpu, Gauge, RefreshCw, Rss, Search, SlidersHorizontal, Sun, Users, Wrench } from "lucide-react";
 
 export type SettingsSectionId =
   | "hosts"
@@ -8,7 +8,7 @@ export type SettingsSectionId =
   | "search"
   | "tools"
   | "subagents"
-  | "sourceAccounts"
+  | "channels"
   | "appearance"
   | "archivedChats"
   | "usage"
@@ -34,7 +34,7 @@ export const SETTINGS_GROUPS: { label: string; sections: { id: SettingsSectionId
       { id: "search", label: "搜索与网页读取", icon: Search },
       { id: "tools", label: "工具", icon: Wrench },
       { id: "subagents", label: "子 Agent", icon: Users },
-      { id: "sourceAccounts", label: "来源账号", icon: KeyRound },
+      { id: "channels", label: "渠道", icon: Rss },
     ],
   },
   {

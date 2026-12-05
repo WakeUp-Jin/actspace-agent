@@ -4,6 +4,7 @@ import { SUBSCRIPTION_SERVICE } from "@actspace/subscription";
 import { apply, inject } from "../plugin.js";
 import { manifest } from "../manifest.js";
 import { IM_EMAIL_SERVICE, IM_EMAIL_SERVICE_ID } from "../service-keys.js";
+import { accountPresets, configSchema } from "../service.js";
 
 function fakeContext(services: Record<string, unknown>) {
   const provided = new Map<string, unknown>();
@@ -45,5 +46,33 @@ describe("im-email", () => {
     expect(one).toMatchObject({ kind: "email", registered: true });
     expect(one).not.toBe(two);
     expect(registrations).toHaveLength(2);
+  });
+
+  it("registers as a channel named after the mailbox, with no routing", () => {
+    const registrations: { definition: Record<string, unknown> }[] = [];
+    const subscription = { registerSource: (value: { definition: Record<string, unknown> }) => { registrations.push(value); return () => {}; } };
+    apply(fakeContext({ [SUBSCRIPTION_SERVICE_ID]: subscription }).ctx);
+    expect(registrations[0]!.definition.channel).toEqual({ nameFrom: "email" });
+    expect(registrations[0]!.definition.accountPresets).toBe(accountPresets);
+  });
+
+  it("keeps the mailbox and password outside, the server fields in advanced settings", () => {
+    const advanced = configSchema.account.filter(field => field.advanced).map(field => field.key);
+    expect(advanced).toEqual(["imapHost", "imapPort", "imapSecure", "smtpHost", "smtpPort", "smtpSecure"]);
+    expect(configSchema.account.filter(field => !field.advanced).map(field => field.key)).toEqual(expect.arrayContaining(["email"]));
+    expect(configSchema.filter.every(field => !field.advanced)).toBe(true);
+  });
+
+  it("presets cover the V1-07 suffixes and fill every server field", () => {
+    const forSuffix = (suffix: string) => accountPresets.find(preset => preset.suffixes.includes(suffix));
+    for (const suffix of ["qq.com", "foxmail.com"]) expect(forSuffix(suffix)?.values).toMatchObject({ imapHost: "imap.qq.com", smtpHost: "smtp.qq.com", imapPort: 993, smtpPort: 465, imapSecure: true, smtpSecure: true });
+    expect(forSuffix("163.com")?.values).toMatchObject({ imapHost: "imap.163.com", smtpHost: "smtp.163.com" });
+    expect(forSuffix("126.com")?.values).toMatchObject({ imapHost: "imap.126.com", smtpHost: "smtp.126.com" });
+    expect(forSuffix("yeah.net")?.values).toMatchObject({ imapHost: "imap.yeah.net", smtpHost: "smtp.yeah.net" });
+    expect(forSuffix("gmail.com")?.values).toMatchObject({ imapHost: "imap.gmail.com", smtpHost: "smtp.gmail.com" });
+    for (const suffix of ["icloud.com", "me.com"]) expect(forSuffix(suffix)?.values).toMatchObject({ imapHost: "imap.mail.me.com", smtpHost: "smtp.mail.me.com", smtpPort: 587, smtpSecure: false });
+    expect(forSuffix("outlook.com")).toBeUndefined();
+    const keys = ["imapHost", "imapPort", "imapSecure", "smtpHost", "smtpPort", "smtpSecure"];
+    for (const preset of accountPresets) expect(Object.keys(preset.values).sort()).toEqual([...keys].sort());
   });
 });

@@ -18,10 +18,32 @@ export type SourceField = {
   readonly default?: SpaceJsonValue;
   /** 只用于 `secret` 字段：空着保存时由订阅模块生成随机密钥（32 字节十六进制），界面可以「重新生成」（保存时给空串）。生成的明文只在那次保存的返回里带一次（`generatedSecret`）。来源不自己生成、不反写。 */
   readonly generate?: boolean;
+  /** 为真时画在渠道接入页的「高级设置」里（V1-07 第 6.1 节）。 */
+  readonly advanced?: boolean;
 };
 
-/** 账号和过滤条件各有哪些字段，用来校验和生成表单。没有账号的来源（定时、webhook）`account` 是空的。 */
+/**
+ * 账号和过滤条件各有哪些字段，用来校验和生成表单。没有账号的来源（定时、webhook）`account` 是空的。
+ * 有账号的来源就是「渠道」（V1-07）：`filter` 是渠道自己的过滤条件，不含分流用的字段（见 `SourceChannelRoute.field`）。
+ */
 export type SourceConfigSchema = { readonly account: readonly SourceField[]; readonly filter: readonly SourceField[] };
+
+/**
+ * 渠道按什么分流（V1-07 第 5 节）：`label` 是界面上的「群」「仓库」；`field` 是托管订阅里放分流条件的过滤字段
+ * （`chats`、`repositories`）；`targets` 说可选项从哪来：`source` 问来源要（`SourcePlugin.routeTargets`，飞书），
+ * `field` 取渠道过滤条件里同名列表字段的值（GitHub）。
+ */
+export type SourceChannelRoute = { readonly label: string; readonly field: string; readonly targets: "source" | "field" };
+
+/** 渠道类来源的额外描述。`nameFrom`：自动名字「{displayName} · {值}」取哪个账号字段。 */
+export type SourceChannelSpec = { readonly nameFrom: string; readonly route?: SourceChannelRoute };
+
+/** 按某个账号字段的后缀预填其余账号字段（邮件按邮箱后缀填服务器，V1-07 C9）。`suffixes` 不带 `@`，小写。 */
+export type SourceAccountPreset = {
+  readonly field: string;
+  readonly suffixes: readonly string[];
+  readonly values: Readonly<Record<string, SpaceJsonValue>>;
+};
 
 export type SourceDefinition = {
   /** 稳定的名字，例如 "feishu"。 */
@@ -30,6 +52,9 @@ export type SourceDefinition = {
   readonly configSchema: SourceConfigSchema;
   /** 有没有回复能力（实现了 `SourcePlugin.send`）。 */
   readonly supportsReply: boolean;
+  /** 只有渠道类来源（账号字段表不空）有。 */
+  readonly channel?: SourceChannelSpec;
+  readonly accountPresets?: readonly SourceAccountPreset[];
 };
 
 // ---------- 事件 ----------
@@ -73,7 +98,10 @@ export type ExternalEventRecord = {
 
 // ---------- 账号和订阅 ----------
 
-/** 来源账号，全局的，不属于某个 Space：一份凭据，可以被几条订阅共用。密钥只进不出：读回来只有 `hasSecret`。 */
+/**
+ * 来源账号 = 渠道（V1-07），全局的，不属于某个 Space。密钥只进不出：读回来只有 `hasSecret`。
+ * 订阅模块按 `spaceId` 和 `routes` 为每个目标 Space 维护一条托管订阅（`SubscriptionRecord.managedBy`）。
+ */
 export type SourceAccount = {
   readonly id: string;
   readonly kind: string;
@@ -81,9 +109,45 @@ export type SourceAccount = {
   /** 非密钥的字段（服务器地址、App ID 之类）。 */
   readonly config: Readonly<Record<string, SpaceJsonValue>>;
   readonly hasSecret: boolean;
+  /** 默认 Space。没有 = 还没选，渠道不收消息。 */
+  readonly spaceId?: string;
+  /** 按群 / 按仓库指定：`{ 群 ID 或 owner/repo: spaceId }`。 */
+  readonly routes: Readonly<Record<string, string>>;
+  /** 渠道自己的过滤条件（字段见 `configSchema.filter`），不含分流字段。 */
+  readonly filter: Readonly<Record<string, SpaceJsonValue>>;
+  /** 允不允许协调 Agent 回复这个渠道来的事件，默认 `true`。 */
+  readonly replyAllowed: boolean;
   readonly createdAt: string;
   readonly updatedAt: string;
 };
+
+export type ChannelState = "connected" | "connecting" | "error" | "idle" | "space-archived";
+/** `idle`：还没选默认 Space；`space-archived`：默认 Space 已归档。`reason` 只在 `error` 时有。 */
+export type ChannelStatus = { readonly state: ChannelState; readonly reason?: string };
+export type ChannelView = SourceAccount & { readonly status: ChannelStatus };
+
+export type ChannelInput = {
+  /** 改已有渠道时给；不给就新建。 */
+  readonly id?: string;
+  readonly kind: string;
+  /** 不给或空白：按 `SourceChannelSpec.nameFrom` 自动生成并存下来。 */
+  readonly name?: string;
+  readonly config: Readonly<Record<string, SpaceJsonValue>>;
+  /** 密钥：不给 = 保持原样；给空串 = 清除。密钥经 Host 端口存进 `secrets.json`，不进这条记录。 */
+  readonly secret?: string;
+  readonly spaceId: string;
+  readonly routes?: Readonly<Record<string, string>>;
+  readonly filter?: Readonly<Record<string, SpaceJsonValue>>;
+  readonly replyAllowed?: boolean;
+};
+
+/** 「按群指定」的一个可选项。 */
+export type RouteTarget = { readonly key: string; readonly label: string };
+/**
+ * 问来源要分流可选项（飞书：机器人所在的群）。`account.id` 是已保存渠道的 id 且没带 `secret` 时，用存着的密钥；
+ * 还没保存的渠道 `id` 给空串。`test` 的 `account` 同样按这条规则补密钥。
+ */
+export type RouteTargetsInput = { readonly kind: string; readonly account: SourceRuntimeAccount };
 
 export type SourceAccountInput = {
   /** 改已有账号时给；不给就新建。 */
@@ -97,11 +161,9 @@ export type SourceAccountInput = {
 
 /**
  * 系统生成的密钥（`SourceField.generate`）只在生成它的那次返回里带一次明文，让界面给用户看一次、带复制；
- * 之后读回（`list`、`listAccounts`）只有 `hasSecret`。明文不进日志、事件和任何落盘记录。
+ * 之后读回（`list`）只有 `hasSecret`。明文不进日志、事件和任何落盘记录。
  */
 export type GeneratedSecretOnce = { readonly generatedSecret?: string };
-/** `saveAccount` 的返回：账号加这次生成的密钥（如果这次生成了）。 */
-export type SourceAccountSaved = SourceAccount & GeneratedSecretOnce;
 
 export type SubscriptionCreatedBy = "user" | "proposal";
 
@@ -122,6 +184,8 @@ export type SubscriptionRecord = {
   readonly hasSecret: boolean;
   readonly createdAt: string;
   readonly createdBy: SubscriptionCreatedBy;
+  /** 托管订阅：由这个渠道（账号 id）维护，Space 的 `create`、`update`、`delete` 一律拒绝（V1-07 第 4.2 节）。 */
+  readonly managedBy?: string;
 };
 
 export type SubscriptionInput = {
@@ -131,7 +195,7 @@ export type SubscriptionInput = {
   readonly filter?: Readonly<Record<string, SpaceJsonValue>>;
   readonly replyAllowed?: boolean;
   readonly enabled?: boolean;
-  /** 订阅自己的密钥（webhook）；规则同 `SourceAccountInput.secret`。 */
+  /** 订阅自己的密钥（webhook）；规则同 `ChannelInput.secret`。 */
   readonly secret?: string;
   readonly createdBy?: SubscriptionCreatedBy;
 };
@@ -268,6 +332,8 @@ export interface SourcePlugin {
   test?(input: SourceTestInput): Promise<SourceTestResult>;
   /** 自己监听端口的来源（webhook）给出某条订阅现在的本机地址；还没分配就返回 `undefined`。地址里不能带密钥。 */
   endpoint?(subscriptionId: string): string | undefined;
+  /** `SourceChannelRoute.targets` 为 `source` 的来源实现：列出分流可选项（飞书：机器人所在的群）。失败抛带中文原因的错误。 */
+  routeTargets?(account: SourceRuntimeAccount): Promise<readonly RouteTarget[]>;
 }
 
 export type SourceRegistration = { readonly definition: SourceDefinition; readonly plugin: SourcePlugin };
@@ -288,7 +354,7 @@ export type ReplyExternalResult = {
  * 来源插件靠 `registerSource` 登记自己，装上就有，卸掉就停；订阅模块不依赖任何来源的实现包。
  */
 export interface SubscriptionService {
-  // 订阅
+  // 订阅（托管订阅也在里面，带 `managedBy`；`create`、`update`、`delete` 拒绝渠道类来源和托管订阅）
   list(spaceId: string): Promise<readonly SubscriptionView[]>;
   create(spaceId: string, input: SubscriptionInput): Promise<SubscriptionSaved>;
   update(spaceId: string, subscriptionId: string, patch: SubscriptionPatch): Promise<SubscriptionSaved>;
@@ -298,11 +364,14 @@ export interface SubscriptionService {
   // 来源
   sources(): readonly SourceDefinition[];
   registerSource(registration: SourceRegistration): Unsubscribe;
-  // 来源账号
-  listAccounts(): Promise<readonly SourceAccount[]>;
-  saveAccount(input: SourceAccountInput): Promise<SourceAccountSaved>;
-  deleteAccount(accountId: string): Promise<void>;
-  // 提议
+  // 渠道（V1-07）
+  listChannels(): Promise<readonly ChannelView[]>;
+  /** 保存后同步这个渠道的托管订阅。 */
+  saveChannel(input: ChannelInput): Promise<ChannelView>;
+  /** 删掉渠道、密钥和它的全部托管订阅。 */
+  deleteChannel(channelId: string): Promise<void>;
+  routeTargets(input: RouteTargetsInput): Promise<readonly RouteTarget[]>;
+  // 提议（渠道类来源直接拒绝）
   listProposals(spaceId: string): Promise<readonly SubscriptionProposal[]>;
   propose(spaceId: string, input: SubscriptionProposalInput): Promise<SubscriptionProposal>;
   /** 同意或拒绝提议。同意时带上用户补全后的订阅内容。 */

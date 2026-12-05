@@ -41,13 +41,15 @@ export function fieldSubmitValue(field: SourceField, value: SpaceJsonValue | und
 }
 
 /**
- * 按字段表生成的一个输入（来源账号弹窗用，订阅表单也能用）。密钥字段是密码框：只进不出，
+ * 按字段表生成的一个输入（渠道接入页和订阅表单共用）。密钥字段是密码框：只进不出，
  * 已经设过时占位写「已设置，留空不改」。
  */
-export function SourceFieldInput({ field, value, onChange, secretSet = false, idPrefix }: {
+export function SourceFieldInput({ field, value, onChange, onBlur, secretSet = false, idPrefix }: {
   field: SourceField;
   value: SpaceJsonValue | undefined;
   onChange: (next: SpaceJsonValue) => void;
+  /** 单行文字输入失去焦点（邮箱地址改完后判断认不认得后缀）。 */
+  onBlur?: () => void;
   /** 密钥字段：已经设过。 */
   secretSet?: boolean;
   idPrefix: string;
@@ -82,7 +84,7 @@ export function SourceFieldInput({ field, value, onChange, secretSet = false, id
     );
   }
   if (field.type === "secret") {
-    const placeholder = secretSet ? "已设置，留空不改" : field.generate ? "留空由系统生成，只显示一次" : "填进去，之后只能覆盖，不能看";
+    const placeholder = secretSet ? "已设置，留空不改" : field.generate ? "留空由系统生成，只显示一次" : "填进去之后只能覆盖，不能看";
     return (
       <FormField label={field.label} required={(field.required ?? false) && !secretSet} htmlFor={id} hint={field.description}>
         <FieldInput id={id} type="password" autoComplete="off" value={text} placeholder={placeholder} onChange={(event) => onChange(event.target.value)} />
@@ -91,7 +93,7 @@ export function SourceFieldInput({ field, value, onChange, secretSet = false, id
   }
   return (
     <FormField label={field.label} required={field.required ?? false} htmlFor={id} hint={field.description}>
-      <FieldInput id={id} type="text" inputMode={field.type === "number" ? "decimal" : undefined} value={text} placeholder={field.placeholder} onChange={(event) => onChange(event.target.value)} />
+      <FieldInput id={id} type="text" inputMode={field.type === "number" ? "decimal" : undefined} value={text} placeholder={field.placeholder} onChange={(event) => onChange(event.target.value)} onBlur={onBlur} />
     </FormField>
   );
 }

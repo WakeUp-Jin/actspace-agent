@@ -11,7 +11,7 @@ function setup() {
   let change = () => {};
   const host: SourceHost = { receive: vi.fn(async () => "stored"), report: vi.fn(), state: { get: vi.fn(), set: vi.fn(), delete: vi.fn() }, configuration: () => config, onConfigurationChange: fn => { change = fn; return vi.fn(); } };
   let handler!: (event: FeishuMessage) => Promise<void>;
-  const connection: FeishuConnection = { botId: vi.fn(async () => "bot"), start: vi.fn(async (h, report) => { handler = h; report(true); }), close: vi.fn(), reply: vi.fn(async () => "sent") };
+  const connection: FeishuConnection = { botId: vi.fn(async () => "bot"), botName: vi.fn(async () => "客服助手"), chats: vi.fn(async () => [{ key: "chat", label: "产品群" }, { key: "other", label: "测试群" }]), start: vi.fn(async (h, report) => { handler = h; report(true); }), close: vi.fn(), reply: vi.fn(async () => "sent") };
   return { host, connection, handler: () => handler, change: (next: SourceConfiguration) => { config = next; change(); } };
 }
 function message(type = "p2p", mentions?: FeishuMessage["message"]["mentions"]): FeishuMessage {
@@ -79,5 +79,45 @@ describe("Feishu source", () => {
     const calls = vi.mocked(s.connection.reply).mock.calls;
     expect(calls[0]).toEqual(calls[1]); expect(calls[0][2]).toHaveLength(32);
     expect(await source.test({ filter: {} })).toMatchObject({ ok: false });
+  });
+  it("skips groups listed in excludeChats (the default Space's managed subscription) and keeps private chats", async () => {
+    const { host, connection } = setup();
+    const source = new FeishuSource(() => connection);
+    const excluded = (chats: string[]): SourceConfiguration => ({ accounts: [account], subscriptions: [
+      { id: "default", spaceId: "s", name: "d", account: "a", filter: { excludeChats: chats }, replyAllowed: true },
+    ] });
+    const hostWith = (config: SourceConfiguration): SourceHost => ({ ...host, configuration: () => config });
+    const group = message("group", [{ id: { open_id: "bot" } }]);
+    expect(await source.receive(hostWith(excluded(["chat"])), account, "bot", group)).toBe("filtered");
+    expect(await source.receive(hostWith(excluded(["somewhere-else"])), account, "bot", group)).toBe("stored");
+    // A private chat has its own chat_id, which is never in the excluded list, so it always reaches the default Space.
+    expect(await source.receive(hostWith(excluded(["chat"])), account, "bot", { ...message(), message: { ...message().message, chat_id: "p2p-chat" } })).toBe("stored");
+    expect(await source.receive(hostWith(excluded([])), account, "bot", group)).toBe("stored");
+  });
+
+  it("declares what the channel page needs: no chats field, senders advanced, App ID and secret outside", () => {
+    const source = new FeishuSource(() => setup().connection);
+    expect(source.configSchema.filter.map(field => field.key)).toEqual(["senders"]);
+    expect(source.configSchema.filter[0]).toMatchObject({ advanced: true });
+    expect(source.configSchema.account.every(field => !field.advanced)).toBe(true);
+  });
+
+  it("test names the bot and the number of groups, and drops the group count when it cannot be read", async () => {
+    const { connection } = setup();
+    const source = new FeishuSource(() => connection);
+    expect(await source.test({ filter: {}, account })).toEqual({ ok: true, message: "连接正常，机器人「客服助手」在 2 个群里" });
+    vi.mocked(connection.chats).mockRejectedValueOnce(new Error("no permission"));
+    expect(await source.test({ filter: {}, account })).toEqual({ ok: true, message: "连接正常，机器人「客服助手」" });
+    vi.mocked(connection.botId).mockRejectedValueOnce(new Error("bad secret"));
+    expect(await source.test({ filter: {}, account })).toMatchObject({ ok: false });
+    expect(connection.close).toHaveBeenCalledTimes(3);
+  });
+
+  it("routeTargets lists the groups the bot is in and closes the connection, and says what is missing", async () => {
+    const { connection } = setup();
+    const source = new FeishuSource(() => connection);
+    expect(await source.routeTargets(account)).toEqual([{ key: "chat", label: "产品群" }, { key: "other", label: "测试群" }]);
+    expect(connection.close).toHaveBeenCalledTimes(1);
+    await expect(source.routeTargets({ id: "", name: "x", config: {} })).rejects.toThrow("App ID");
   });
 });

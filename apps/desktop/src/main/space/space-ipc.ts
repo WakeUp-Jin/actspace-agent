@@ -127,9 +127,10 @@ export function registerSpaceIpc(options: SpaceIpcOptions): { readonly dispose: 
   ipc.handle(contract.subscriptions.delete, (input) => call(() => subscription().delete(input.spaceId, input.subscriptionId)));
   ipc.handle(contract.subscriptions.test, (input) => call(() => subscription().test(input.source, input.input)));
   ipc.handle(contract.subscriptions.sources, () => call(() => [...subscription().sources()]));
-  ipc.handle(contract.subscriptions.listAccounts, () => call(async () => [...(await subscription().listAccounts())]));
-  ipc.handle(contract.subscriptions.saveAccount, (input) => call(() => subscription().saveAccount(input)));
-  ipc.handle(contract.subscriptions.deleteAccount, (accountId) => call(() => subscription().deleteAccount(accountId)));
+  ipc.handle(contract.subscriptions.listChannels, () => call(async () => [...(await subscription().listChannels())]));
+  ipc.handle(contract.subscriptions.saveChannel, (input) => call(() => subscription().saveChannel(input)));
+  ipc.handle(contract.subscriptions.deleteChannel, (channelId) => call(() => subscription().deleteChannel(channelId)));
+  ipc.handle(contract.subscriptions.routeTargets, (input) => call(async () => [...(await subscription().routeTargets(input))]));
   ipc.handle(contract.subscriptions.listProposals, (spaceId) => call(async () => [...(await subscription().listProposals(spaceId))]));
   ipc.handle(contract.subscriptions.decideProposal, (input) => call(() => subscription().decideProposal(input.spaceId, input.proposalId, input.decision)));
   ipc.handle(contract.subscriptions.retryReply, (input) => call(() => subscription().retryReply(input)));

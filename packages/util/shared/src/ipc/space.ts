@@ -2,7 +2,8 @@ import type {
   AgentModelRef,
   AgentPatch,
   AgentScope,
-  SourceAccountInput,
+  ChannelInput,
+  RouteTargetsInput,
   SourceTestInput,
   SpaceChange,
   SpaceListChange,
@@ -119,7 +120,8 @@ export type SubscriptionCreateRequest = { readonly spaceId: string; readonly inp
 export type SubscriptionUpdateRequest = { readonly spaceId: string; readonly subscriptionId: string; readonly patch: SubscriptionPatch };
 export type SubscriptionDeleteRequest = { readonly spaceId: string; readonly subscriptionId: string };
 export type SubscriptionTestRequest = { readonly source: string; readonly input: SourceTestInput };
-export type SourceAccountSaveRequest = SourceAccountInput;
+export type ChannelSaveRequest = ChannelInput;
+export type ChannelRouteTargetsRequest = RouteTargetsInput;
 export type SubscriptionProposalDecision =
   | { readonly decision: "reject" }
   | { readonly decision: "approve"; readonly subscription: SubscriptionInput };
