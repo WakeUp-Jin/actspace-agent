@@ -38,11 +38,21 @@
 
 ### CI 与实机验收
 
-（主会话补）
+- 本地跑了和 GitHub CI 一样的几步：`check:desktop-build-graph`、`gen:contract-matrix --check`、`typecheck`、`test:scripts` 一次通过。`lint` 报了 4 处错，修在 99e2cb94：biome-ignore 的位置不对、`valueOf` 和内置名重名、测试里用 `forEach` 却返回了值。
+- 包测试满负荷并行跑时，`harness-repo`、`plugin-manager`、`runtime` 有一批用例超时，是老毛病。它们单独跑都能过，和这次改动无关。`runtime` 的 `subscription-boot` 也通过。
+- 实机验收：开发版 Electron 用隔离数据 `tmp/acceptance-channels/` 启动，启动前按旧格式放了一个飞书账号、一条飞书订阅和一条待处理提议。启动后迁移的结果符合 V1-07 第 9 节：订阅和提议删掉，账号保留，`channelsMigrated` 写上。清单 P1–P18 由 Codex（GPT-6.1 high）通过 CDP 在真实 Electron 里验收：17 项通过、0 项不通过、1 项没覆盖。
+  - 通过的内容：导航改名；迁移后的旧账号显示「还没选 Space」；接入页默认只露必填项；假凭据检查给红字；高级设置的内容和自动名字；保存后托管订阅带 `managedBy` 落盘；Space 订阅页分两组，「去设置」能直达编辑页；新建时只有定时和 Webhook；邮件按后缀预填，手改过的字段不被覆盖；GitHub 按仓库分到两个 Space，两条托管订阅的仓库互不重叠；断开；删除默认 Space 后渠道回到「还没选 Space」；协调 Agent 不提议飞书，而是请用户去设置接入（真实 DeepSeek）；深色主题。
+  - P17（旧渠道订阅的外部事件卡片显示「已删除的订阅」）没覆盖：隔离数据里没有旧渠道事件。这一支走的是外部事件卡片已有的分支，12-04 的周验收 C2 验过，这次没改。
+  - 交给用户审的界面细节：飞书高级设置的「限定发送人 open_id」偏技术化；GitHub 假凭据的报错带「Error: GitHub HTTP 401」和英文权限名，偏长。
 
 ### Unverified & Leftovers（未验证与遗留）
 
-- **未验证**：真飞书收发、群列表、权限报错、回复，要用户手动测。
+- **未验证**：真凭据的部分要用户手动测：
+  - U1 用真飞书应用接入并点「检查连接」：绿字「连接正常，机器人「{应用名}」在 N 个群里」，高级设置自动展开并列出群名。
+  - U2 应用没开「获取群组信息」权限时刷新群列表：红字说明去开放平台加权限。
+  - U3 送到 S1，把某个群指定给 S2，再分别在这个群、另一个群、私聊里 @ 机器人：指定的群只进 S2，另一个群和私聊只进 S1，不会两边都收到。
+  - U4 让协调 Agent 回复：回到原消息下面，只发一条。
+  - 邮件、GitHub 的真实收发同理没测。
 - **遗留**：邮件和 GitHub 接入页的说明文字是实现时照飞书的句式写的，待用户过目（文件 `apps/desktop/src/renderer/components/settings/channels/channel-copy.ts`）。
 
 ### 📁 Files Modified
