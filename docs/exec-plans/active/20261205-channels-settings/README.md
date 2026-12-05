@@ -1,6 +1,6 @@
 # 渠道挪到全局设置
 
-> 状态：2026-12-05 立项，编排模式，分支 `feat/channels-settings`（原地，不开 worktree）。下一步：主会话写第 0 步共享约定，然后同时派 A、B。
+> 状态：2026-12-05 立项，编排模式，分支 `feat/channels-settings`（原地）。第 0 步（53e065b3）、A（aae262a1）、B（04e9d470）已完成并提交。下一步：C 文档进行中，同时跑 CI；之后 Codex 实机验收。
 
 ## 目标
 
@@ -93,7 +93,10 @@ A、B、C 都做完后，主会话跑 `./scripts/ci.sh`，必须全绿；再按 
 ## 进度记录
 
 - 2026-12-05：设计已确认，计划已写，分支已建。
+- 2026-12-05：第 0 步共享约定完成并提交 53e065b3（shared build 通过；`check:ipc-channels` 报 4 个渠道频道未注册，留给 B）。A、B 已派出。
+- 2026-12-05：A 完成（5 个包测试和 typecheck、check:packages/hot-path-reads/scale-tests 全过），提交 aae262a1；B 完成（desktop typecheck、3756 个用例、前端和 IPC 检查全过，mock 截图在 tmp/channels-settings/），提交 04e9d470；manifest 描述改为「管理渠道」并重新生成文档，提交 0a6f9c57。
 
 ## 决策记录
 
 - 2026-12-05：A、B 并行，靠第 0 步类型衔接；B 先用 mock 开发，A、B 都做完后由主会话在 Electron 里接上真后端。
+- 2026-12-05（A 实现时定）：`saveChannel` 按整张表单处理，`routes`、`filter` 不传就是清空，只有密钥不传表示保持原样；自动名字的 `nameFrom` 字段名匹配 `/id$/i` 时取前 8 位；默认 Space 的排除键是 `exclude` + 首字母大写的分流字段；迁移标记 `channelsMigrated: true` 写在全局 state.json，`schemaVersion` 不变。
