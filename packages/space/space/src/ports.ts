@@ -1,4 +1,5 @@
 import type { SessionHandle } from "@actspace/session-persistence";
+import type { PermissionMode } from "@actspace/shared/runtime-v2";
 import type { AgentModelRef, SessionOwnershipInput, SessionWorktreeContext } from "@actspace/shared";
 import type { WakeSessionOptions } from "@actspace/agent-service";
 
@@ -13,5 +14,7 @@ export interface SpaceRuntimePort {
   stop(sessionId: string): Promise<void>;
   archive(sessionId: string): Promise<void>;
   workspace(sessionId: string, workDir: string | undefined): Promise<void>;
+  /** Switch one session's permission mode. Same mode returns at once; a held session (archived Space) rejects with SESSION_BUSY. */
+  setPermissionMode(sessionId: string, mode: PermissionMode): Promise<void>;
   transcriptPath?(sessionId: string): string | undefined;
 }

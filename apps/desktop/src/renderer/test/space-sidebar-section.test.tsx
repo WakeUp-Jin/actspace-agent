@@ -3,6 +3,7 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { SpaceSummary } from "@actspace/shared";
 import type { SpaceListState } from "../components/space/model/space-list-store";
+import { TooltipProvider } from "../components/ui/Tooltip";
 import { SpaceSidebarSection } from "../components/space/SpaceSidebarSection";
 import { viewActions, viewStore } from "../components/space/model/view-store";
 
@@ -18,12 +19,40 @@ const ready = (spaces: SpaceSummary[]) => { listState = { status: "ready", space
 function renderSection(activeSpaceId: string | null = null) {
   const onEnterSpace = vi.fn();
   const onNewSpace = vi.fn();
-  const view = render(<SpaceSidebarSection activeSpaceId={activeSpaceId} onEnterSpace={onEnterSpace} onNewSpace={onNewSpace} />);
+  const view = render(
+    <TooltipProvider delayDuration={0}>
+      <SpaceSidebarSection activeSpaceId={activeSpaceId} onEnterSpace={onEnterSpace} onNewSpace={onNewSpace} />
+    </TooltipProvider>,
+  );
   return { onEnterSpace, onNewSpace, ...view };
 }
 
 beforeEach(() => { act(() => viewStore.reset()); retry.mockClear(); });
 afterEach(() => cleanup());
+
+describe("SpaceSidebarSection 悬停提示", () => {
+  it("悬停显示 Space 名和完整工作目录，Esc 关闭", async () => {
+    ready([space("a", { workDir: "/Users/me/code/some/very/long/path/checkout-web" })]);
+    const user = userEvent.setup();
+    renderSection();
+    await user.hover(screen.getByRole("button", { name: /名字-a/ }));
+    const tip = await screen.findByRole("tooltip");
+    expect(tip).toHaveTextContent("名字-a");
+    expect(tip).toHaveTextContent("/Users/me/code/some/very/long/path/checkout-web");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+  });
+
+  it("键盘聚焦也显示；没有路径时写「默认工作区」", async () => {
+    ready([space("a")]);
+    const user = userEvent.setup();
+    renderSection();
+    await user.tab();
+    await user.tab();
+    expect(screen.getByRole("button", { name: /名字-a/ })).toHaveFocus();
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("默认工作区");
+  });
+});
 
 describe("SpaceSidebarSection 徽标", () => {
   it("等你决定的数字优先于只读和空，title 写件数", () => {

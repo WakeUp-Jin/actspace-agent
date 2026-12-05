@@ -49,6 +49,8 @@ export type SpaceMessageIndexEntry = {
   readonly eventId?: string;
   /** 外部事件或回复的主订阅 id（按创建顺序选定）；旧索引可能没有。 */
   readonly subscriptionId?: string;
+  /** 派活时自动发的信才有，值是任务号；界面靠它把这封信合进派活行，不靠匹配正文。旧流水没有。 */
+  readonly taskId?: string;
 };
 export const SPACE_MESSAGE_PREVIEW_CHARS = 80;
 
@@ -73,6 +75,8 @@ export type SpaceDeliverRequest =
       readonly from: SpaceParty;
       readonly to: readonly SpaceParty[];
       readonly text: string;
+      /** 派活时自动发的信才带，值是任务号；写进流水索引，不进正文。 */
+      readonly taskId?: string;
     }
   | { readonly kind: "result"; readonly spaceId: string; readonly notice: SpaceResultNotice }
   | {

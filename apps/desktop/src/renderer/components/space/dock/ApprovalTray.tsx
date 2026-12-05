@@ -3,9 +3,10 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { getApprovalReasonNotes } from "../../messages/ApprovalParts";
 import { Button } from "../../ui/Button";
 import { IconButton } from "../../ui/IconButton";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../../ui/Tooltip";
 import { AgentAvatar, SpaceAvatar } from "../avatar/AgentAvatar";
 import { COORD_TAB } from "../model/space-selectors";
-import type { ApprovalDecision, ApprovalItem } from "./use-approval-queue";
+import { ApprovalPartialError, DECIDE_FAILED_MESSAGE, type ApprovalDecision, type ApprovalItem } from "./use-approval-queue";
 
 // 审批托盘：输入区上方的一张琥珀色卡片，一次处理一个。正在看的成员的审批已经在眼前，由调用方先去掉，不进托盘。
 // 宽度由外层 SpaceDock 给（和输入框同宽）。
@@ -51,18 +52,25 @@ const TrayCard = memo(function TrayCard({ item, index, total, busy, error, onPre
   // 工作量只与这一条审批的说明长度成正比，不扫描会话历史。通用确认句沿用聊天审批卡的过滤规则。
   const notes = getApprovalReasonNotes(item.approval.reason);
   const fallback = action ? [] : getApprovalReasonNotes(item.approval.summary);
-  const notesText = [...new Set([...fallback, ...notes])].join("\n");
-  // 标题占一行（太长才截断）；动作、对象和自定义原因完整显示，窄屏自动换行，太长时在框里上下滚动，不用截成一小段。
-  // 文字列有最小宽度：放不下「头像 + 文字 + 按钮」时按钮整排掉到下一行靠右，文字不被挤成三行。
+  const notesText = [...new Set([...fallback, ...notes])].join(" ");
+  // 甲：一条审批一行（头像、成员名、动作、对象），有原因时多一行；对象和原因都只截断不滚动，全文放 title，要看全文点「查看」。
+  // 文字列有最小宽度：放不下「头像 + 文字 + 按钮」时按钮整排掉到下一行靠右，文字不被挤成几行。
   return (
     <div className={`${TRAY_CLASS} flex-wrap`} role="group" aria-label="待你决定的操作">
       <TrayAvatar item={item} />
       <div className="min-w-56 flex-1">
-        <div className="truncate text-act-sm font-medium text-text-main" data-tray-title>{item.agentName} 有一个操作等你决定</div>
-        <div className="max-h-20 overflow-y-auto text-act-xs break-all whitespace-pre-wrap text-text-muted" data-tray-detail>
-          {action ? <><span>{action}</span>{target ? <> <code className="font-mono">{target}</code></> : null}</> : null}
-          {notesText ? <div>{notesText}</div> : null}
+        <div className="flex min-w-0 items-baseline gap-1.5 text-act-sm" data-tray-title>
+          {action ? (
+            <>
+              <span className="shrink-0 font-medium text-text-main">{item.agentName}</span>
+              <span className="shrink-0 text-text-muted">{action}</span>
+              {target ? <code className="min-w-0 truncate font-mono text-act-xs text-text-main" title={target} data-tray-target>{target}</code> : null}
+            </>
+          ) : (
+            <span className="min-w-0 truncate text-text-muted"><span className="font-medium text-text-main">{item.agentName}</span> 有一个操作等你决定</span>
+          )}
         </div>
+        {notesText ? <div className="truncate text-act-xs text-text-muted" title={notesText} data-tray-reason>{notesText}</div> : null}
         {error ? <div className="text-act-xs text-danger" role="alert">{error}</div> : null}
       </div>
       <div className="ml-auto flex shrink-0 items-center gap-1.5">
@@ -74,6 +82,12 @@ const TrayCard = memo(function TrayCard({ item, index, total, busy, error, onPre
           </>
         ) : null}
         <Button variant="ghost" size="xs" onClick={() => onView(item)}>查看</Button>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button variant="danger" size="xs" disabled={busy} onClick={() => onDecide(item, "approve-full-access")}>完全权限</Button>
+          </TooltipTrigger>
+          <TooltipContent side="top" align="end">允许这一次，并把 {item.agentName} 切换为完全权限，它以后不再问。只改 {item.agentName}。</TooltipContent>
+        </Tooltip>
         <Button variant="secondary" size="xs" disabled={busy} onClick={() => onDecide(item, "reject")}>拒绝</Button>
         <Button variant="primary" size="xs" disabled={busy} onClick={() => onDecide(item, "approve")}>允许</Button>
       </div>
@@ -84,10 +98,12 @@ const TrayCard = memo(function TrayCard({ item, index, total, busy, error, onPre
 export function ApprovalTray({ items, onView, onDecide }: ApprovalTrayProps): JSX.Element | null {
   const [index, setIndex] = useState(0);
   const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [failure, setFailure] = useState<{ key: string; message: string } | null>(null);
+  // carry：这一条已经允许、已从队列移走（只是后面切换权限没成功），红字留在现在显示的这一条上，直到下一次操作。
+  const [failure, setFailure] = useState<{ key: string; message: string; carry: boolean } | null>(null);
   const total = items.length;
   const at = Math.min(index, Math.max(total - 1, 0));
   useEffect(() => { if (index !== at) setIndex(at); }, [index, at]);
+  useEffect(() => { if (total === 0) setFailure(null); }, [total]);
 
   const prev = useCallback(() => setIndex((value) => (total === 0 ? 0 : (value - 1 + total) % total)), [total]);
   const next = useCallback(() => setIndex((value) => (total === 0 ? 0 : (value + 1) % total)), [total]);
@@ -97,7 +113,11 @@ export function ApprovalTray({ items, onView, onDecide }: ApprovalTrayProps): JS
     try {
       await onDecide(item, decision);
     } catch (error) {
-      setFailure({ key: item.key, message: error instanceof Error && error.message ? error.message : "没有处理成功，请稍后再试。" });
+      setFailure({
+        key: item.key,
+        message: error instanceof Error && error.message ? error.message : DECIDE_FAILED_MESSAGE,
+        carry: error instanceof ApprovalPartialError,
+      });
     } finally {
       setBusyKey((current) => (current === item.key ? null : current));
     }
@@ -112,7 +132,7 @@ export function ApprovalTray({ items, onView, onDecide }: ApprovalTrayProps): JS
         index={at}
         total={total}
         busy={busyKey === item.key}
-        error={failure?.key === item.key ? failure.message : null}
+        error={failure && (failure.carry || failure.key === item.key) ? failure.message : null}
         onPrev={prev}
         onNext={next}
         onView={onView}

@@ -1,0 +1,342 @@
+<!doctype html>
+<!-- 文档状态：Space 审批托盘改版 demo（2026-12-05），用户选定甲（乙留作对照，地址栏 #b）。点「完全权限」后不出确认行。已定：Space 统一权限，新成员默认「替我审批」；托盘每条审批多一个红色「完全权限」，只改发来审批的那一个成员。数据为 mock。 -->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>审批托盘方案</title>
+<style>
+:root {
+  --bg: #f1f1ef; --surface: #ffffff; --subtle: #f1f1ef; --hover: #f4f4f2; --sel: #e9e9e6;
+  --line: #e6e6e1; --line-strong: #c9c9c2; --text: #20201e; --muted: #676762; --faint: #8a8a83;
+  --op: #087a4b; --op-soft: #e5f2ea; --warn: #91600e; --warn-soft: #f7eedb; --warn-line: rgba(145,96,14,.25);
+  --info: #3978b8; --info-soft: #e8f1f9; --danger: #c74747; --danger-soft: #fbeaea; --danger-line: rgba(199,71,71,.35);
+  --primary: #20201e; --on-primary: #ffffff; --hl-line: #3978b8;
+  --win-shadow: 0 10px 30px rgba(0,0,0,.08), 0 1px 3px rgba(0,0,0,.05);
+  --font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Segoe UI", sans-serif;
+  --mono: "SFMono-Regular", ui-monospace, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #141512; --surface: #242522; --subtle: #2a2b27; --hover: #2b2c28; --sel: #30312d;
+    --line: #353630; --line-strong: #4a4b45; --text: #f1f1ed; --muted: #b5b5ae; --faint: #8a8a83;
+    --op: #36c783; --op-soft: #193a2b; --warn: #d2a14d; --warn-soft: #3e321c; --warn-line: rgba(210,161,77,.3);
+    --info: #6ca6da; --info-soft: #1e3345; --danger: #e06b6b; --danger-soft: #3d2222; --danger-line: rgba(224,107,107,.4);
+    --primary: #f1f1ed; --on-primary: #1b1c19; --hl-line: #6ca6da; --win-shadow: 0 10px 30px rgba(0,0,0,.45);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #141512; --surface: #242522; --subtle: #2a2b27; --hover: #2b2c28; --sel: #30312d;
+  --line: #353630; --line-strong: #4a4b45; --text: #f1f1ed; --muted: #b5b5ae; --faint: #8a8a83;
+  --op: #36c783; --op-soft: #193a2b; --warn: #d2a14d; --warn-soft: #3e321c; --warn-line: rgba(210,161,77,.3);
+  --info: #6ca6da; --info-soft: #1e3345; --danger: #e06b6b; --danger-soft: #3d2222; --danger-line: rgba(224,107,107,.4);
+  --primary: #f1f1ed; --on-primary: #1b1c19; --hl-line: #6ca6da; --win-shadow: 0 10px 30px rgba(0,0,0,.45);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.5 var(--font); -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+code { font-family: var(--mono); font-size: 11.5px; }
+svg.i { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; display: block; }
+
+.bar { position: sticky; top: 0; z-index: 20; background: color-mix(in srgb, var(--bg) 90%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); padding: 10px 20px; display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; }
+.bar h1 { margin: 0; font-size: 15px; font-weight: 650; }
+.views { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+.views button { display: flex; flex-direction: column; text-align: left; padding: 5px 12px; border-radius: 9px; border: 1px solid var(--line); background: var(--surface); min-width: 120px; }
+.views button b { font-size: 12.5px; font-weight: 600; }
+.views button span { font-size: 11px; color: var(--faint); }
+.views button.on { border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); }
+.seg { display: inline-flex; background: var(--surface); border-radius: 8px; padding: 2px; gap: 2px; border: 1px solid var(--line); }
+.seg button { padding: 3px 10px; border-radius: 6px; color: var(--muted); font-size: 12px; }
+.seg button.on { background: var(--subtle); color: var(--text); }
+.bar .right { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
+
+main { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 20px; padding: 18px 20px 60px; max-width: 1320px; margin: 0 auto; align-items: start; }
+@media (max-width: 1060px) { main { grid-template-columns: 1fr; } }
+@media (max-width: 520px) { main, .bar { padding-left: 16px; padding-right: 16px; } .views button { min-width: 0; } }
+
+.win { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--win-shadow); overflow: hidden; min-width: 0; }
+.win-top { display: flex; align-items: center; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.tab { display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 8px; font-size: 12.5px; color: var(--muted); }
+.tab.on { background: var(--sel); color: var(--text); font-weight: 600; }
+.stream { padding: 20px 0 8px; }
+.col { max-width: 720px; margin: 0 auto; padding: 0 28px; display: flex; flex-direction: column; gap: 12px; }
+@media (max-width: 520px) { .col { padding: 0 14px; } }
+.txt { color: var(--text); font-size: 13.5px; line-height: 1.65; }
+.row { display: flex; align-items: center; gap: 8px; padding: 5px 8px; margin: 0 -8px; border-radius: 8px; font-size: 13px; }
+.row .nm { font-weight: 600; }
+.row .fnt { color: var(--faint); font-size: 12px; }
+.row .pv { color: var(--muted); flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .t { color: var(--faint); font-size: 11px; }
+
+.av { width: 22px; height: 22px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; color: #fff; flex: none; position: relative; }
+.av.s18 { width: 18px; height: 18px; font-size: 10px; border-radius: 5px; }
+.av .dot { position: absolute; right: -1px; bottom: -1px; width: 8px; height: 8px; border-radius: 99px; background: var(--warn); border: 1.5px solid var(--warn-soft); }
+.c-wen { background: #4f8a6b; } .c-shu { background: #5b6fa8; } .c-coord { background: #3d6b4f; } .c-ui { background: #9a6a3c; }
+
+/* dock */
+.dock { padding: 8px 28px 14px; }
+@media (max-width: 520px) { .dock { padding: 8px 14px 12px; } }
+.dock-in { max-width: 664px; margin: 0 auto; display: flex; flex-direction: column; gap: 8px; }
+.pills { display: flex; gap: 6px; flex-wrap: wrap; }
+.pill { font-size: 11.5px; padding: 2px 9px; border-radius: 99px; background: var(--subtle); color: var(--muted); display: inline-flex; align-items: center; gap: 5px; }
+.pill.w { background: var(--warn-soft); color: var(--warn); }
+.pill i { width: 6px; height: 6px; border-radius: 99px; display: inline-block; background: currentColor; }
+.box { border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; color: var(--faint); font-size: 13px; display: flex; align-items: center; gap: 8px; }
+.box .send { margin-left: auto; width: 26px; height: 26px; border-radius: 50%; background: var(--line-strong); }
+.under { display: flex; gap: 10px; align-items: center; color: var(--faint); font-size: 12px; padding: 0 4px; }
+
+/* tray */
+.tray { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; border: 1px solid var(--warn-line); background: var(--warn-soft); border-radius: 12px; padding: 9px 12px; transition: outline-color .15s; outline: 2px solid transparent; outline-offset: 2px; }
+.tray.hl { outline-color: var(--hl-line); }
+.tray .body { flex: 1; min-width: 220px; }
+.tray .ti { font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tray .de { font-size: 12px; color: var(--muted); word-break: break-all; }
+.tray .de code { color: var(--text); }
+.tray .one { display: flex; align-items: baseline; gap: 6px; min-width: 0; font-size: 13px; }
+.tray .one .who { font-weight: 600; flex: none; }
+.tray .one .act { color: var(--muted); flex: none; }
+.tray .one .tg { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
+.clamp2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.scroll { max-height: 54px; overflow-y: auto; white-space: pre-wrap; }
+.tray .acts { margin-left: auto; display: flex; align-items: center; gap: 6px; flex: none; }
+.nav { display: inline-flex; align-items: center; gap: 2px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; margin-right: 2px; }
+.nav button { width: 22px; height: 22px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; }
+.nav button:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
+.btn { height: 26px; padding: 0 10px; border-radius: 7px; font-size: 12px; font-weight: 500; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.btn.ghost { color: var(--muted); }
+.btn.ghost:hover { background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text); }
+.btn.sec { border: 1px solid var(--line-strong); background: var(--surface); }
+.btn.pri { background: var(--primary); color: var(--on-primary); }
+.btn.red { color: var(--danger); border: 1px solid var(--danger-line); background: var(--surface); }
+.btn.red:hover { background: var(--danger-soft); }
+.link { color: var(--info); font-size: 12px; }
+.err { color: var(--danger); font-size: 12px; }
+.tip { position: relative; }
+.tip:hover::after { content: attr(data-tip); position: absolute; bottom: calc(100% + 6px); right: 0; width: 230px; white-space: normal; background: var(--text); color: var(--surface); font-size: 11.5px; font-weight: 400; line-height: 1.45; padding: 6px 8px; border-radius: 7px; z-index: 5; }
+
+/* toast-like confirmation */
+.done { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); background: var(--surface); border-radius: 12px; padding: 8px 12px; font-size: 12.5px; color: var(--muted); }
+.done b { color: var(--text); font-weight: 600; }
+.done .red { color: var(--danger); font-weight: 600; }
+
+/* settings mini */
+.mini { margin: 14px 28px 20px; border: 1px dashed var(--line-strong); border-radius: 12px; padding: 12px 14px; }
+@media (max-width: 520px) { .mini { margin: 14px; } }
+.mini h3 { margin: 0 0 8px; font-size: 12px; color: var(--faint); font-weight: 500; }
+.set { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.set .lb { font-weight: 500; }
+.set .ds { color: var(--faint); font-size: 12px; flex-basis: 100%; }
+.set .seg { margin-left: auto; }
+.mem { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 12.5px; flex-wrap: wrap; }
+.mem .p { margin-left: auto; font-size: 12px; padding: 1px 8px; border-radius: 99px; background: var(--subtle); color: var(--muted); }
+.mem .p.full { background: var(--danger-soft); color: var(--danger); }
+.mem .p.def { background: var(--warn-soft); color: var(--warn); }
+
+/* side */
+.side { position: sticky; top: 76px; display: flex; flex-direction: column; gap: 10px; max-height: calc(100vh - 96px); overflow: auto; padding-bottom: 8px; }
+@media (max-width: 1060px) { .side { position: static; max-height: none; } }
+.head { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+.head h2 { margin: 0 0 4px; font-size: 14px; font-weight: 650; }
+.head p { margin: 0; font-size: 12px; color: var(--muted); }
+.grp { font-size: 11.5px; color: var(--faint); margin: 4px 2px -2px; font-weight: 500; }
+.pt { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; }
+.pt.on { border-color: var(--hl-line); }
+.pt b { font-size: 12.5px; font-weight: 600; display: block; margin-bottom: 2px; }
+.pt span { font-size: 12px; color: var(--muted); }
+.scen { display: flex; flex-wrap: wrap; gap: 6px; }
+.scen button { font-size: 12px; padding: 4px 10px; border-radius: 99px; border: 1px solid var(--line); background: var(--surface); color: var(--muted); }
+.scen button.on { border-color: var(--text); color: var(--text); }
+</style>
+</head>
+<body>
+<div class="bar">
+  <h1>审批托盘</h1>
+  <div class="views" id="views"></div>
+  <div class="right">
+    <div class="seg" id="width"><button data-w="full" class="on">宽</button><button data-w="narrow">窄</button></div>
+    <div class="seg" id="theme"><button data-t="auto" class="on">跟随</button><button data-t="light">浅</button><button data-t="dark">深</button></div>
+  </div>
+</div>
+<main>
+  <div class="win" id="win">
+    <div class="win-top">
+      <span class="tab on"><span class="av s18 c-coord">协</span>协调 Agent</span>
+      <span class="tab"><span class="av s18 c-wen">文</span>小文</span>
+      <span class="tab"><span class="av s18 c-shu">数</span>小数</span>
+    </div>
+    <div class="stream"><div class="col">
+      <div class="row"><span class="av s18 c-shu">数</span><span class="nm">小数</span><span class="fnt">来信</span><span class="pv">接口字段核对完了，测试库的迁移脚本要先跑一下。</span><span class="t">16:02</span></div>
+      <div class="txt">好，我让小文先在 staging-2 上把迁移跑起来，跑完小数再接着补用例。</div>
+    </div></div>
+    <div class="dock"><div class="dock-in" id="dock"></div></div>
+    <div class="mini">
+      <h3>相关位置（示意，不在托盘里）</h3>
+      <div class="set">
+        <span class="lb">成员权限</span>
+        <div class="seg" id="spacePerm"><button data-p="auto" class="on">替我审批</button><button data-p="full">完全权限</button><button data-p="def">自动</button></div>
+        <span class="ds">Space 设置 › 成员。新加的成员照这里来；改了它，所有成员（含协调 Agent）一起改。</span>
+      </div>
+      <div class="mem" id="members"></div>
+    </div>
+  </div>
+
+  <div class="side">
+    <div class="head"><h2 id="vt"></h2><p id="vd"></p></div>
+    <div class="grp">看不同情况</div>
+    <div class="scen" id="scen"></div>
+    <div class="grp">要点</div>
+    <div id="pts"></div>
+  </div>
+</main>
+
+<script>
+const I = {
+  l: '<svg class="i" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>',
+  r: '<svg class="i" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>',
+  dn: '<svg class="i" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>',
+  up: '<svg class="i" viewBox="0 0 24 24"><path d="m18 15-6-6-6 6"/></svg>',
+  ok: '<svg class="i" viewBox="0 0 24 24" style="color:var(--op)"><path d="M20 6 9 17l-5-5"/></svg>',
+};
+const QUEUE = [
+  { who: "小文", av: "文", c: "c-wen", act: "想运行命令", target: "pnpm prisma migrate deploy --schema packages/db/prisma/schema.prisma", note: "替我审批未允许：会改动共享的 staging-2 数据库，需要你确认。" },
+  { who: "小数", av: "数", c: "c-shu", act: "想写文件", target: "/Users/mock/code/checkout-web/packages/db/test/fixtures/payment-methods.seed.ts", note: "" },
+  { who: "小文", av: "文", c: "c-wen", act: "想运行命令", target: "rm -rf node_modules/.cache && pnpm --filter @checkout/web build --mode staging && pnpm --filter @checkout/web exec playwright test --project=chromium --grep \"支付方式\"", note: "替我审批未允许：删除目录并访问网络。" },
+];
+const SCEN = {
+  one: { name: "一条，命令短", q: [{ ...QUEUE[0], target: "pnpm prisma migrate deploy", note: "" }] },
+  long: { name: "一条，命令长 + 原因", q: [QUEUE[2]] },
+  queue: { name: "三条排队", q: QUEUE },
+  after: { name: "点了「完全权限」之后", q: QUEUE, after: true },
+};
+const VIEWS = {
+  now: { name: "现在", sub: "改之前", title: "现在", desc: "标题一行，下面动作和原因完整显示，超过约 4 行在框里上下滚动；按钮：查看、拒绝、允许。" },
+  a: { name: "甲", sub: "一行截断 + 查看（选定）", title: "甲 · 一行", desc: "整条审批压成一行：谁 · 想做什么 · 对象（截断）。原因不在托盘里显示，要看全文点「查看」进成员标签里的审批卡。最省高度。" },
+  b: { name: "乙", sub: "两行 + 展开（未选）", title: "乙 · 两行", desc: "第一行谁想做什么，第二行对象和原因，最多两行；超过两行出「展开」，在托盘里展开全文（不滚动）。不用离开当前标签就能看清。" },
+};
+let view = (location.hash.slice(1) in VIEWS) ? location.hash.slice(1) : "a";
+let scen = "queue";
+let idx = 0;
+let expanded = false;
+let perms = { 协调Agent: "auto", 小文: "auto", 小数: "auto", 界面还原: "auto" };
+let freedFlash = null;
+
+function permLabel(p) { return p === "full" ? "完全权限" : p === "def" ? "自动" : "替我审批"; }
+
+function redBtn(item) {
+  return `<button class="btn red tip" data-act="free" data-tip="允许这一次，并把 ${item.who} 切换为「完全权限」，它以后不再问。只改 ${item.who}，不影响别的成员。">完全权限</button>`;
+}
+function navHtml(total) {
+  if (total < 2) return "";
+  return `<span class="nav"><button data-act="prev" aria-label="上一个">${I.l}</button>${idx + 1}/${total}<button data-act="next" aria-label="下一个">${I.r}</button></span>`;
+}
+function avatar(item) { return `<span class="av ${item.c}">${item.av}<span class="dot"></span></span>`; }
+
+function trayNow(item, total) {
+  return `<div class="tray" id="tray">${avatar(item)}
+    <div class="body"><div class="ti">${item.who} 有一个操作等你决定</div>
+      <div class="de scroll">${item.act} <code>${item.target}</code>${item.note ? `\n${item.note}` : ""}</div></div>
+    <div class="acts">${navHtml(total)}<button class="btn ghost">查看</button><button class="btn sec" data-act="no">拒绝</button><button class="btn pri" data-act="yes">允许</button></div></div>`;
+}
+function trayA(item, total) {
+  return `<div class="tray" id="tray">${avatar(item)}
+    <div class="body"><div class="one"><span class="who">${item.who}</span><span class="act">${item.act}</span><code class="tg" title="${item.target}">${item.target}</code></div>
+      ${item.note ? `<div class="de" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${item.note}</div>` : ""}</div>
+    <div class="acts">${navHtml(total)}<button class="btn ghost">查看</button>${redBtn(item)}<button class="btn sec" data-act="no">拒绝</button><button class="btn pri" data-act="yes">允许</button></div></div>`;
+}
+function trayB(item, total) {
+  const long = (item.target.length + item.note.length) > 70;
+  return `<div class="tray" id="tray">${avatar(item)}
+    <div class="body"><div class="ti">${item.who} ${item.act}</div>
+      <div class="de ${expanded ? "" : "clamp2"}"><code>${item.target}</code>${item.note ? ` <span>${item.note}</span>` : ""}</div>
+      ${long ? `<button class="link" data-act="exp" style="display:inline-flex;align-items:center;gap:2px">${expanded ? "收起" : "展开"}${expanded ? I.up : I.dn}</button>` : ""}</div>
+    <div class="acts">${navHtml(total)}<button class="btn ghost">查看</button>${redBtn(item)}<button class="btn sec" data-act="no">拒绝</button><button class="btn pri" data-act="yes">允许</button></div></div>`;
+}
+
+function queueFor() {
+  const s = SCEN[scen];
+  // 「之后」：小文已被放开，它的两条都不在托盘里了，只剩小数那条
+  if (s.after) return s.q.filter((item) => perms[item.who] !== "full");
+  return s.q.filter((item) => perms[item.who] !== "full");
+}
+
+function renderDock() {
+  const q = queueFor();
+  if (idx >= q.length) idx = Math.max(0, q.length - 1);
+  const parts = [];
+  if (q.length) {
+    const item = q[idx];
+    parts.push(view === "now" ? trayNow(item, q.length) : view === "a" ? trayA(item, q.length) : trayB(item, q.length));
+  }
+  const waiting = q.length;
+  parts.push(`<div class="pills">${waiting ? `<span class="pill w"><i></i>${waiting} 等你决定</span>` : ""}<span class="pill"><i style="color:var(--op)"></i>2 工作中</span><span class="pill"><i></i>1 空闲</span></div>`);
+  parts.push(`<div class="box">对协调 Agent 说，它会派给合适的人…<span style="margin-left:auto;font-size:12px">deepseek-flash</span><span class="send" style="margin-left:6px"></span></div>`);
+  document.getElementById("dock").innerHTML = parts.join("");
+  renderMembers();
+}
+function renderMembers() {
+  const names = { 协调Agent: ["协", "c-coord", "协调 Agent"], 小文: ["文", "c-wen", "小文"], 小数: ["数", "c-shu", "小数"], 界面还原: ["界", "c-ui", "界面还原"] };
+  document.getElementById("members").innerHTML = `<span style="color:var(--faint);font-size:12px;flex-basis:100%">成员面板里每个人的权限（单独改过的会和上面不同）：</span>` +
+    Object.entries(perms).map(([k, p]) => `<span style="display:inline-flex;align-items:center;gap:6px;margin-right:12px"><span class="av s18 ${names[k][1]}">${names[k][0]}</span>${names[k][2]}<span class="p ${p === "full" ? "full" : p === "def" ? "def" : ""}">${permLabel(p)}</span></span>`).join("");
+}
+
+function renderSide() {
+  const v = VIEWS[view];
+  document.getElementById("vt").textContent = v.title;
+  document.getElementById("vd").textContent = v.desc;
+  const common = [
+    ["红色「完全权限」", "甲、乙都有。点了＝允许这一次 + 把发来审批的这个成员切成完全权限；只改这一个人。悬停看说明。"],
+    ["点完之后", "托盘里这个成员的其余审批一起消失（它已经不用问了），直接换下一位，不出确认行；成员面板里它的权限变成「完全权限」。试「三条排队」点小文那条的红按钮。"],
+    ["为什么还会弹", "成员默认是替我审批：模型先审，大多数操作直接过；模型不放行的（删目录、动共享数据库）才转给你，所以弹出来的都是值得看一眼的。"],
+    ["Space 统一权限", "Space 设置里一项「成员权限」，默认替我审批，新成员和协调 Agent 都照它；进成员会话可以单独调回「自动」。"],
+  ];
+  const own = view === "now" ? [["现在的问题", "长命令、长原因在框里滚动，看不全也不好滚；没有提权的出口，只能一条条批，或者进每个成员里改权限。"]]
+    : view === "a" ? [["高度", "固定一行（有原因时两行），托盘不会把输入区顶高。"], ["看全文", "点「查看」跳到成员标签，那里的审批卡有完整命令和原因。"]]
+    : [["高度", "最多两行；长的点「展开」在原地看全文，不滚动、不跳走。"], ["看全文", "「展开」看命令全文；「查看」仍可跳到成员标签。"]];
+  document.getElementById("pts").innerHTML = [...own, ...common].map(([b, s]) => `<div class="pt"><b>${b}</b><span>${s}</span></div>`).join("");
+  document.getElementById("views").innerHTML = Object.entries(VIEWS).map(([k, x]) => `<button data-v="${k}" class="${k === view ? "on" : ""}"><b>${x.name}</b><span>${x.sub}</span></button>`).join("");
+  document.getElementById("scen").innerHTML = Object.entries(SCEN).map(([k, x]) => `<button data-s="${k}" class="${k === scen ? "on" : ""}">${x.name}</button>`).join("");
+}
+
+function reset() {
+  idx = 0; expanded = false; freedFlash = null;
+  perms = { 协调Agent: "auto", 小文: "auto", 小数: "auto", 界面还原: "auto" };
+  if (SCEN[scen].after && view !== "now") { perms.小文 = "full"; freedFlash = "小文"; }
+}
+function render() { renderSide(); renderDock(); }
+
+document.addEventListener("click", (e) => {
+  const v = e.target.closest("[data-v]"); if (v) { view = v.dataset.v; location.hash = view; reset(); render(); return; }
+  const s = e.target.closest("[data-s]"); if (s) { scen = s.dataset.s; reset(); render(); return; }
+  const a = e.target.closest("[data-act]"); if (!a) return;
+  const q = queueFor();
+  const act = a.dataset.act;
+  if (act === "prev") idx = (idx - 1 + q.length) % q.length;
+  else if (act === "next") idx = (idx + 1) % q.length;
+  else if (act === "exp") expanded = !expanded;
+  else if (act === "free") { const who = q[idx].who; perms[who] = "full"; freedFlash = who; idx = 0; expanded = false; clearTimeout(window.__t); window.__t = setTimeout(() => { freedFlash = null; renderDock(); }, 6000); }
+  else if (act === "undo") { if (freedFlash) perms[freedFlash] = "auto"; freedFlash = null; }
+  else if (act === "yes" || act === "no") { SCEN[scen].q = SCEN[scen].q.filter((item) => item !== q[idx]); expanded = false; if (!SCEN[scen].q.length) setTimeout(() => { SCEN.one.q = [{ ...QUEUE[0], target: "pnpm prisma migrate deploy", note: "" }]; SCEN.long.q = [QUEUE[2]]; SCEN.queue.q = QUEUE; SCEN.after.q = QUEUE; render(); }, 1500); }
+  renderDock();
+});
+document.getElementById("theme").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-t]"); if (!b) return;
+  document.querySelectorAll("#theme button").forEach((x) => x.classList.toggle("on", x === b));
+  if (b.dataset.t === "auto") document.documentElement.removeAttribute("data-theme"); else document.documentElement.setAttribute("data-theme", b.dataset.t);
+});
+document.getElementById("width").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-w]"); if (!b) return;
+  document.querySelectorAll("#width button").forEach((x) => x.classList.toggle("on", x === b));
+  document.getElementById("win").style.maxWidth = b.dataset.w === "narrow" ? "560px" : "";
+});
+document.getElementById("spacePerm").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-p]"); if (!b) return;
+  document.querySelectorAll("#spacePerm button").forEach((x) => x.classList.toggle("on", x === b));
+  for (const k of Object.keys(perms)) perms[k] = b.dataset.p;
+  freedFlash = null; renderDock();
+});
+reset(); render();
+</script>
+</body>
+</html>

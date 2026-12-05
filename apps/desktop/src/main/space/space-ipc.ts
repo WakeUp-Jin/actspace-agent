@@ -164,6 +164,7 @@ function spacePatch(patch: SpacePatch): SpacePatch {
     ...(patch.workDir !== undefined ? { workDir: patch.workDir } : {}),
     ...(patch.avatar != null ? { avatar: patch.avatar } : {}),
     ...(patch.coordinatorModel !== undefined ? { coordinatorModel: patch.coordinatorModel } : {}),
+    ...(patch.memberPermission !== undefined ? { memberPermission: patch.memberPermission } : {}),
   };
 }
 

@@ -1,0 +1,653 @@
+<!doctype html>
+<!-- 文档状态：Space 消息流收敛的定稿 demo（2026-12-05），规则见 front-space-消息流收敛.md。顶栏「现在」是改之前、「最终版」是要做成的样子；地址栏加 #a #b #c #d #d1…#d4 可看讨论时被排除的方案。左边整体效果，右边分点，悬停分点高亮左边对应的块。数据为 mock。 -->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Space 消息流方案</title>
+<style>
+:root {
+  --bg: #f1f1ef; --surface: #ffffff; --subtle: #f1f1ef; --hover: #f4f4f2; --sel: #e9e9e6;
+  --line: #e6e6e1; --line-strong: #c9c9c2; --text: #20201e; --muted: #676762; --faint: #8a8a83;
+  --op: #087a4b; --op-soft: #e5f2ea; --warn: #91600e; --warn-soft: #f7eedb; --info: #3978b8; --info-soft: #e8f1f9; --danger: #c74747; --danger-soft: #fbeaea;
+  --dup: #b4472f; --dup-soft: #fbe9e3; --hl: rgba(57,120,184,.14); --hl-line: #3978b8;
+  --shadow: 0 1px 2px rgba(0,0,0,.04); --win-shadow: 0 10px 30px rgba(0,0,0,.08), 0 1px 3px rgba(0,0,0,.05);
+  --font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Segoe UI", sans-serif;
+  --mono: "SFMono-Regular", ui-monospace, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #141512; --surface: #242522; --subtle: #2a2b27; --hover: #2b2c28; --sel: #30312d;
+    --line: #353630; --line-strong: #4a4b45; --text: #f1f1ed; --muted: #b5b5ae; --faint: #8a8a83;
+    --op: #36c783; --op-soft: #193a2b; --warn: #d2a14d; --warn-soft: #3e321c; --info: #6ca6da; --info-soft: #1e3345; --danger: #e06b6b; --danger-soft: #3d2222;
+    --dup: #e98a72; --dup-soft: #3e2620; --hl: rgba(108,166,218,.16); --hl-line: #6ca6da; --shadow: none; --win-shadow: 0 10px 30px rgba(0,0,0,.45);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #141512; --surface: #242522; --subtle: #2a2b27; --hover: #2b2c28; --sel: #30312d;
+  --line: #353630; --line-strong: #4a4b45; --text: #f1f1ed; --muted: #b5b5ae; --faint: #8a8a83;
+  --op: #36c783; --op-soft: #193a2b; --warn: #d2a14d; --warn-soft: #3e321c; --info: #6ca6da; --info-soft: #1e3345; --danger: #e06b6b; --danger-soft: #3d2222;
+  --dup: #e98a72; --dup-soft: #3e2620; --hl: rgba(108,166,218,.16); --hl-line: #6ca6da; --shadow: none; --win-shadow: 0 10px 30px rgba(0,0,0,.45);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.5 var(--font); -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
+svg.i { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; display: block; }
+code { font-family: var(--mono); font-size: 11.5px; }
+
+/* 顶栏 */
+.bar { position: sticky; top: 0; z-index: 20; background: color-mix(in srgb, var(--bg) 90%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); padding: 10px 20px; display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; }
+.bar h1 { margin: 0; font-size: 15px; font-weight: 650; }
+.views { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+.views button { display: flex; flex-direction: column; padding: 5px 12px; border-radius: 9px; border: 1px solid var(--line); background: var(--surface); min-width: 112px; }
+.views button b { font-size: 12.5px; font-weight: 600; }
+.views button span { font-size: 11px; color: var(--faint); }
+.views button.on { border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); }
+.seg { display: inline-flex; background: var(--surface); border-radius: 8px; padding: 2px; gap: 2px; border: 1px solid var(--line); margin-left: auto; }
+.seg button { padding: 3px 10px; border-radius: 6px; color: var(--muted); font-size: 12px; }
+.seg button.on { background: var(--subtle); color: var(--text); }
+
+main { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 20px; padding: 18px 20px 60px; max-width: 1360px; margin: 0 auto; align-items: start; }
+@media (max-width: 1080px) { main { grid-template-columns: 1fr; } }
+@media (max-width: 520px) { main, .bar { padding-left: 16px; padding-right: 16px; } .views button { min-width: 0; } }
+
+/* 窗口 */
+.win { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--win-shadow); overflow: hidden; min-width: 0; }
+.win-top { display: flex; align-items: center; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.tab { display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 8px; font-size: 12.5px; color: var(--muted); }
+.tab.on { background: var(--sel); color: var(--text); font-weight: 600; }
+.tab:hover { color: var(--text); }
+.win-top .sp { margin-left: auto; font-size: 12px; color: var(--faint); }
+.stream { height: min(1100px, calc(100vh - 210px)); min-height: 560px; overflow: auto; padding: 18px 0 24px; }
+.col { max-width: 720px; margin: 0 auto; padding: 0 28px; display: flex; flex-direction: column; gap: 14px; }
+@media (max-width: 520px) { .col { padding: 0 14px; } }
+.dock { border-top: 1px solid var(--line); padding: 10px 28px 12px; }
+.dock .box { max-width: 664px; margin: 0 auto; border: 1px solid var(--line); border-radius: 14px; padding: 9px 12px; color: var(--faint); font-size: 13px; display: flex; align-items: center; gap: 8px; }
+.dock .box .send { margin-left: auto; width: 26px; height: 26px; border-radius: 50%; background: var(--line-strong); }
+
+/* 分点 */
+.side { position: sticky; top: 76px; display: flex; flex-direction: column; gap: 12px; max-height: calc(100vh - 96px); overflow: auto; padding-bottom: 8px; }
+@media (max-width: 1080px) { .side { position: static; max-height: none; } }
+.side .head { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+.side .head h2 { margin: 0 0 4px; font-size: 14px; font-weight: 650; }
+.side .head p { margin: 0; font-size: 12px; color: var(--muted); }
+.side .head .stat { display: flex; gap: 14px; margin-top: 8px; font-size: 12px; color: var(--muted); }
+.side .head .stat b { color: var(--text); font-size: 15px; font-weight: 650; margin-right: 2px; }
+.grp { font-size: 11.5px; color: var(--faint); margin: 4px 2px -4px; font-weight: 500; }
+.pt { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; cursor: default; transition: border-color .12s, background .12s; }
+.pt:hover, .pt.on { border-color: var(--hl-line); background: color-mix(in srgb, var(--hl) 60%, var(--surface)); }
+.pt .t { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; }
+.pt .t .n { width: 18px; height: 18px; border-radius: 50%; background: var(--subtle); color: var(--muted); font-size: 11px; display: grid; place-items: center; font-weight: 600; flex: none; }
+.pt p { margin: 3px 0 0 24px; font-size: 12px; color: var(--muted); }
+.pt p .from { color: var(--faint); text-decoration: line-through; text-decoration-color: var(--line-strong); }
+.flag { font-size: 10.5px; font-weight: 500; border-radius: 999px; padding: 0 6px; line-height: 17px; margin-left: auto; white-space: nowrap; }
+.flag.dup { background: var(--dup-soft); color: var(--dup); }
+.flag.guess { background: var(--info-soft); color: var(--info); }
+.flag.chg { background: var(--info-soft); color: var(--info); }
+.flag.cut { background: var(--dup-soft); color: var(--dup); }
+.flag.keep { background: var(--subtle); color: var(--muted); }
+.flag.ok { background: var(--op-soft); color: var(--op); }
+
+/* 高亮与标号 */
+.blk { position: relative; border-radius: 10px; transition: box-shadow .12s, background .12s; }
+.blk.hl { box-shadow: 0 0 0 3px var(--hl), 0 0 0 4px var(--hl-line); background: var(--hl); }
+.badge { position: absolute; left: -24px; top: 4px; width: 17px; height: 17px; border-radius: 50%; background: var(--dup); color: #fff; font-size: 10.5px; font-weight: 600; display: grid; place-items: center; }
+.badge.g { background: var(--info); }
+@media (max-width: 520px) { .badge { left: auto; right: -4px; top: -8px; } }
+
+/* ===== 通用块 ===== */
+.av { --s: 22px; width: var(--s); height: var(--s); border-radius: calc(var(--s) * .28); flex: none; position: relative; overflow: hidden; background: #1f3a4d; display: inline-block; vertical-align: middle; }
+.av::after { content: ""; position: absolute; left: 14%; right: 14%; bottom: -6%; height: 72%; border-radius: 50% 50% 22% 22%; background: #ee9a78; }
+.av.w { background: #7d9fd8; } .av.w::after { background: #f5f3ee; border-radius: 55% 45% 20% 30%; }
+.av.z { background: #f3e7ee; } .av.z::after { background: #c9a6d8; border-radius: 45% 55% 30% 20%; }
+.av.x { background: #e8e3f3; } .av.x::after { background: #b99ad0; border-radius: 40% 60% 25% 25%; }
+.av.sm { --s: 18px; } .av.xs { --s: 16px; } .av.lg { --s: 40px; }
+.avs { display: inline-flex; align-items: center; flex: none; }
+.avs > .av + .av { margin-left: -6px; box-shadow: 0 0 0 1.5px var(--surface); }
+.card { border: 1px solid var(--line); border-radius: 10px; background: var(--surface); box-shadow: var(--shadow); }
+.r1 { display: flex; align-items: center; gap: 8px; padding: 8px 12px; min-width: 0; }
+.trunc { min-width: 0; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nos { flex: none; }
+.xs { font-size: 12px; } .xxs { font-size: 11px; } .sm { font-size: 13px; }
+.mut { color: var(--muted); } .fnt { color: var(--faint); } .okc { color: var(--op); } .infc { color: var(--info); }
+.b6 { font-weight: 600; }
+.tid { font-size: 12px; font-weight: 650; color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
+.pill { font-size: 11px; border-radius: 999px; padding: 0 6px; background: var(--subtle); color: var(--muted); flex: none; }
+.pill.warn { background: var(--warn-soft); color: var(--warn); }
+.tile { width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; flex: none; }
+.tile svg.i { width: 13px; height: 13px; }
+.tile.ok { background: var(--op-soft); color: var(--op); } .tile.warn { background: var(--warn-soft); color: var(--warn); }
+.stk { padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+.stk p { margin: 0; font-size: 13px; line-height: 1.65; overflow-wrap: anywhere; }
+.foot { font-size: 11px; color: var(--faint); }
+.link { color: var(--info); cursor: pointer; }
+.btn { font-size: 12px; padding: 3px 10px; border-radius: 7px; border: 1px solid var(--line); background: var(--surface); flex: none; }
+.btn.pri { background: var(--text); color: var(--surface); border-color: var(--text); }
+.btn.gh { border-color: transparent; }
+.user { width: fit-content; margin-left: auto; max-width: 80%; background: var(--subtle); border-radius: 12px; padding: 7px 12px; font-size: 13.5px; }
+.prompt { border: 1px solid var(--line); border-radius: 10px; background: var(--surface); padding: 9px 12px; font-size: 12.5px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.prompt code { color: var(--muted); }
+.reply p { margin: 0 0 4px; font-size: 13.5px; line-height: 1.75; }
+.proc { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--faint); margin-bottom: 4px; }
+.meta { display: flex; align-items: center; gap: 10px; color: var(--faint); font-size: 11.5px; margin-top: 2px; }
+.divider { display: flex; align-items: center; gap: 10px; font-size: 11px; color: var(--faint); }
+.divider::before, .divider::after { content: ""; height: 1px; flex: 1; background: var(--line); }
+.bline { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 8px; font-size: 12px; color: var(--muted); }
+.rrow { border-top: 1px solid var(--line); padding: 6px 12px; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.ext-ic { width: 20px; height: 20px; border-radius: 5px; background: #3370ff; color: #fff; font-size: 10.5px; font-weight: 700; display: grid; place-items: center; flex: none; }
+.gh-ic { width: 22px; height: 22px; border-radius: 6px; background: #24292f; color: #fff; font-size: 11px; font-weight: 700; display: grid; place-items: center; flex: none; }
+.letter { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--surface); }
+.letter .hd { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px 0 7px; background: var(--subtle); }
+.letter .hd .nm { flex: 1; min-width: 0; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.letter .hd .nm b { color: var(--text); font-weight: 600; }
+.letter .hd .tg { font-size: 12px; color: var(--info); flex: none; }
+.letter .bd { border-top: 1px solid var(--line); padding: 7px 12px 8px 35px; font-size: 13px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+.letter .bd .lk { display: block; font-size: 11px; margin-top: 4px; }
+.unfold { padding: 0 12px 10px 34px; font-size: 12.5px; line-height: 1.7; }
+.unfold .lb { color: var(--faint); font-size: 11px; display: flex; gap: 6px; align-items: center; }
+.unfold .body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.unfold .ft { margin-top: 4px; font-size: 11px; display: flex; gap: 12px; }
+[data-tog] { cursor: pointer; }
+[data-tog]:hover { background: var(--hover); }
+.fold > .unfold, .fold > .lbody, .fold > .tbody { display: none; }
+
+/* ===== 方案 B：轻量行 ===== */
+.lrow { display: flex; align-items: center; gap: 8px; padding: 5px 8px; margin: 0 -8px; border-radius: 8px; font-size: 13px; min-width: 0; }
+.lrow .who { font-weight: 600; flex: none; }
+.lrow .time { font-size: 11px; color: var(--faint); flex: none; font-variant-numeric: tabular-nums; }
+.lbody { margin: 0 0 2px 26px; font-size: 12.5px; line-height: 1.7; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.lbody .lb { display: block; color: var(--faint); font-size: 11px; }
+.lbody .ft { display: flex; gap: 12px; font-size: 11px; margin-top: 2px; }
+.lblock { border-left: 2px solid var(--line-strong); padding: 2px 0 2px 12px; display: flex; flex-direction: column; gap: 4px; }
+.lblock.ok { border-left-color: var(--op); } .lblock.inf { border-left-color: var(--info); } .lblock.mut { border-left-color: var(--line-strong); }
+.lblock .h { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.lblock p { margin: 0; font-size: 13px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.lblock .ft { font-size: 11px; color: var(--faint); display: flex; gap: 10px; flex-wrap: wrap; }
+
+/* ===== 方案 C：时间轴 ===== */
+.rail { position: relative; padding-left: 30px; display: flex; flex-direction: column; gap: 10px; }
+.rail::before { content: ""; position: absolute; left: 10px; top: 10px; bottom: 10px; width: 1.5px; background: var(--line); border-radius: 1px; }
+.node { position: relative; min-width: 0; }
+.node > .dot { position: absolute; left: -30px; top: 1px; width: 21px; height: 21px; border-radius: 50%; background: var(--surface); border: 1.5px solid var(--line); display: grid; place-items: center; color: var(--muted); }
+.node > .dot svg.i { width: 11px; height: 11px; }
+.node > .dot.ok { border-color: var(--op); color: var(--op); background: var(--op-soft); }
+.node > .dot.inf { border-color: var(--info); color: var(--info); background: var(--info-soft); }
+.node > .dot .av { --s: 17px; border-radius: 50%; }
+.node .nl { display: flex; align-items: center; gap: 8px; font-size: 13px; min-height: 22px; min-width: 0; }
+.node .nl .time { font-size: 11px; color: var(--faint); margin-left: auto; flex: none; font-variant-numeric: tabular-nums; }
+.node .tbody { margin-top: 4px; font-size: 12.5px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
+.node .tbody .lb { display: block; color: var(--faint); font-size: 11px; }
+.node .tbody .ft { display: flex; gap: 12px; font-size: 11px; margin-top: 2px; }
+.node .nbox { margin-top: 4px; border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; background: var(--surface); }
+.node .nbox p { margin: 0; font-size: 13px; line-height: 1.65; white-space: pre-wrap; }
+.node .nbox .ft { font-size: 11px; color: var(--faint); margin-top: 4px; display: flex; gap: 10px; flex-wrap: wrap; }
+
+/* ===== 别人发来的输入：D1–D4 ===== */
+.rto { display: flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--muted); min-width: 0; }
+.rto .okc { display: inline-flex; gap: 2px; align-items: center; flex: none; }
+.in1 { display: flex; gap: 8px; align-items: flex-start; max-width: 86%; }
+.in1 > .av, .in1 > .ext-ic { margin-top: 1px; }
+.in1 .hd, .in3 .hd, .in2 .hd { font-size: 11.5px; color: var(--faint); display: flex; gap: 6px; align-items: center; margin-bottom: 3px; min-width: 0; }
+.in1 .hd b, .in3 .hd b, .in2 .hd b { color: var(--text); font-weight: 600; }
+.in1 .bub { background: var(--subtle); border-radius: 4px 12px 12px 12px; padding: 7px 12px; font-size: 13.5px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+.in1 .ft, .in3 .ft, .in2 .ft { font-size: 11px; color: var(--faint); margin-top: 4px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.in3 { margin-left: auto; max-width: 80%; display: flex; flex-direction: column; align-items: flex-end; }
+.in3 .bub { border: 1px solid var(--line); background: var(--surface); border-radius: 12px; padding: 7px 12px; font-size: 13.5px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+.in3 .ft { justify-content: flex-end; }
+.in2 .q { border-left: 2px solid var(--line-strong); padding: 1px 0 1px 11px; color: var(--muted); font-size: 13px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.in2 .ft { padding-left: 13px; }
+.in2.ok .q { border-left-color: var(--op); } .in2.ext .q { border-left-color: var(--info); }
+div:not(.fold) > .lrow > .trunc.mut { visibility: hidden; }
+.verb-ok { color: var(--op); } .verb-ext { color: var(--info); }
+</style>
+</head>
+<body>
+<div class="bar">
+  <h1>Space 消息流</h1>
+  <div class="views" id="views"></div>
+  <div class="seg" id="theme"><button data-t="" class="on">跟随系统</button><button data-t="light">浅色</button><button data-t="dark">深色</button></div>
+</div>
+<main>
+  <div class="win">
+    <div class="win-top" id="tabs"></div>
+    <div class="stream" id="stream"><div class="col" id="col"></div></div>
+    <div class="dock"><div class="box"><span>＋</span><span id="ph">对协调 Agent 说，它会派给合适的人…</span><span class="send"></span></div></div>
+  </div>
+  <aside class="side" id="side"></aside>
+</main>
+
+<script>
+const I = {
+  list: '<svg class="i" viewBox="0 0 24 24"><path d="m3 17 2 2 4-4M3 7l2 2 4-4M13 6h8M13 12h8M13 18h8"/></svg>',
+  right: '<svg class="i" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>',
+  down: '<svg class="i" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>',
+  arrow: '<svg class="i" viewBox="0 0 24 24" style="width:12px;height:12px"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
+  check: '<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg>',
+  hour: '<svg class="i" viewBox="0 0 24 24"><path d="M6 2h12M6 22h12M7 2v4l5 6-5 6v4M17 2v4l-5 6 5 6v4"/></svg>',
+  bell: '<svg class="i" viewBox="0 0 24 24" style="width:12px;height:12px"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>',
+  corner: '<svg class="i" viewBox="0 0 24 24" style="width:12px;height:12px"><path d="m15 10 5 5-5 5"/><path d="M4 4v7a4 4 0 0 0 4 4h12"/></svg>',
+  ok: '<svg class="i" viewBox="0 0 24 24" style="width:11px;height:11px"><path d="M20 6 9 17l-5-5"/></svg>',
+  send: '<svg class="i" viewBox="0 0 24 24" style="width:12px;height:12px"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></svg>',
+  mail: '<svg class="i" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>',
+  plus: '<svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
+  tool: '<svg class="i" viewBox="0 0 24 24" style="width:12px;height:12px"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/></svg>',
+};
+
+// ---------- 剧情数据 ----------
+const M = { w: ["w", "验收助手"], z: ["z", "知识库整理员"], x: ["x", "知识库巡检员"] };
+const T = {
+  T1: { title: "Inbox 清零：5 个文件分类归档并同步 README", who: "z", body: "仓库：/Users/me/Desktop/my-wiki\n先读 README.md、AGENTS.md。把 Inbox/ 下 5 个文件按现有目录归档，同步更新 README 的目录索引；拿不准的放 Inbox/待定，不要删除。" },
+  T2: { title: "知识库只读巡检并输出诊断报告", who: "x", body: "仓库：/Users/me/Desktop/my-wiki\n只读，不改任何已有文件。巡检重复、断链、README 脱节、体积异常、Inbox 积压五项，报告写到 Notes/AI-知识库巡检报告.md。" },
+};
+const mailOf = (id) => `任务 ${id}：${T[id].title}\n${T[id].body}`;
+const NUDGE = "T2 进度怎么样了？先把已经确认的问题列出来，没确认的标「待核实」。";
+const RESULT = "5 个文件已归档：3 个进 Notes/、2 个进 Clippings/；README 目录索引同步更新。没有删除任何文件。";
+const RESULT_RAW = `成员 知识库整理员 做完了一轮。\n它这一轮最后的回复：\n${RESULT}\n它名下还没做完的任务：无\n先看结果合不合要求；任务状态和实际对不上，就用 board_update 改正。`;
+const PEER = "T2 先报 3 个已确认的问题：Notes/ 里 2 组重复笔记；README 有 4 处断链；Inbox 积压 5 个文件。体积异常还在核实。";
+const PEER_REPLY = "巡检员先确认了 3 个问题，体积那项还在核实。等报告出来我一起跟你说。";
+const EXT = "知识库那个巡检报告什么时候能出？";
+const EXT_REPLY = "巡检在跑，预计半小时内出报告。";
+
+// ---------- 共用块 ----------
+const C = {
+  time: (t) => `<div class="divider"><span>${t}</span></div>`,
+  user: (t) => `<div class="user">${t}</div>`,
+  reply: (t, proc, tok = "12K") => `<div class="reply">${proc ? `<div class="proc">${I.tool}${proc}${I.right}</div>` : ""}<p>${t}</p><div class="meta"><span>⧉</span><span>···</span><span>用量 ${tok} tok</span></div></div>`,
+  raw: (from, role, body) => `<div class="prompt"><code>&lt;agent_message from="${from}" role="${role}"&gt;</code>\n${body}\n<code>&lt;/agent_message&gt;</code></div>`,
+  keepCard: () => `<div class="card r1" style="padding:12px;gap:12px"><span class="av lg z"></span><div style="flex:1;min-width:0" class="sm"><b class="b6">知识库整理员</b> 这一件做完了，要不要留下它？<div class="xs fnt">留下后进名册，别的 Space 和一对一对话里都能找它。</div></div><span class="btn gh">不用</span><span class="btn pri">留下</span></div>`,
+  proposalCard: () => `<div class="card r1" style="padding:12px;gap:12px;align-items:flex-start"><span class="gh-ic">G</span><div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:3px"><div class="sm b6">想加一条订阅：GitHub · wiki 仓库 PR</div><div class="xs mut">有人给知识库仓库提 PR 时，让巡检员先看一遍。</div><div style="display:flex;justify-content:flex-end;gap:6px;margin-top:4px"><span class="btn gh">不用</span><span class="btn pri">同意并填写</span></div></div></div>`,
+  notice: () => `<div class="bline">${I.bell}<span class="trunc">看板通知 · 协调 Agent：今天先只做只读巡检，别改文件</span><span class="fnt">${I.right}</span></div>`,
+};
+
+// 现在 / 方案 A 的卡片
+const K = {
+  join: (m, local) => `<div class="card r1"><span class="av ${M[m][0]}"></span><div style="min-width:0"><div class="sm"><b class="b6">${M[m][1]}</b> 加入了 ${local ? '<span class="pill">只在这个 Space</span>' : ""}</div><div class="xxs fnt">${local ? "新建的" : "从名册拉的"}</div></div></div>`,
+  dispatch: (id) => `<div class="card r1">${I.list}<span class="tid">${id}</span><span class="trunc sm">${T[id].title}</span><span class="xxs fnt nos">派给 ${M[T[id].who][1]}</span><span class="xxs mut nos">进行中</span><span class="fnt">${I.right}</span></div>`,
+  mail: (dir, to, text, time) => `<div class="card r1"><span class="avs nos" style="gap:3px"><span class="av sm"></span><span class="fnt" style="margin:0 2px">${I.arrow}</span><span class="av sm ${M[to][0]}" style="margin-left:0;box-shadow:none"></span></span><span class="xxs mut nos" style="font-weight:500">${dir}</span><span class="trunc sm">${text.replace(/\n/g, " ")}</span><span class="xxs fnt nos">${time}</span><span class="fnt">${I.down}</span></div>`,
+  start: (id) => `<div class="divider"><span style="max-width:70%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">开始 · ${id}：${T[id].title} · 今天 14:31</span></div>`,
+  result: () => `<div class="card stk"><div style="display:flex;align-items:center;gap:8px"><span class="tile ok">${I.check}</span><span class="sm b6">知识库整理员 做完一轮</span><span class="xxs fnt" style="margin-left:auto">14:52</span></div><p>${RESULT}</p><div class="foot">结果通知，系统自动发来</div></div>`,
+  remind: () => `<div class="card stk" style="opacity:.6"><div style="display:flex;align-items:center;gap:8px"><span class="tile warn">${I.hour}</span><span class="sm b6">知识库整理员</span><span class="xxs fnt">已处理</span><span class="xxs fnt" style="margin-left:auto">14:46</span></div><p>知识库整理员 在等你批准一个操作，已经等了 10 分钟。</p><div class="foot">系统提醒，自动发来</div></div>`,
+  external: () => `<div class="card" style="overflow:hidden"><div class="stk" style="gap:4px"><div style="display:flex;align-items:center;gap:6px" class="xs mut"><span class="ext-ic">飞</span><span class="trunc" style="font-weight:500">外部 · 飞书 · 张三</span><span class="xxs fnt">15:20</span></div><p>${EXT}</p><div class="xxs fnt">订阅：<span class="link">产品群</span> · 来自外面，不是你的指令</div></div><div class="rrow">${I.corner}<span class="trunc">协调 Agent 回复：${EXT_REPLY}</span><span class="okc xxs nos" style="display:inline-flex;gap:2px;align-items:center">${I.ok}已发</span></div></div>`,
+  mailIn: () => `<div class="card r1"><span class="avs nos" style="gap:3px"><span class="av sm x"></span><span class="fnt" style="margin:0 2px">${I.arrow}</span><span class="av sm" style="margin-left:0;box-shadow:none"></span></span><span class="xxs mut nos" style="font-weight:500">来自 知识库巡检员</span><span class="trunc sm">${PEER}</span><span class="xxs fnt nos">14:55</span><span class="fnt">${I.down}</span></div>`,
+  board: () => `<div class="bline">${I.list}<span class="trunc">T1 做完：5 个文件已归档，README 已同步</span><span class="fnt">${I.right}</span></div>`,
+  // A：合成派活卡（甲）
+  dispatchA: (id, open) => `<div class="card ${open ? "" : "fold"}"><div class="r1" data-tog style="border-radius:10px">${I.list}<span class="tid">${id}</span><span class="trunc sm">${T[id].title}</span><span class="xxs fnt nos" style="display:inline-flex;align-items:center;gap:4px">派给 <span class="av xs ${M[T[id].who][0]}"></span>${M[T[id].who][1]}</span><span class="xxs mut nos">进行中</span><span class="fnt">${I.down}</span></div><div class="unfold"><div class="lb">${I.send}发给 ${M[T[id].who][1]} 的话 · 14:31</div><div class="body">${mailOf(id)}</div><div class="ft"><span class="link">去看板</span><span class="link">看和 ${M[T[id].who][1]} 的往来</span></div></div></div>`,
+  letter: (name, tag, body, link) => `<div class="letter"><div class="hd"><span class="av sm"></span><span class="nm">${name}</span><span class="tg">${tag}</span></div><div class="bd">${body}${link ? `<span class="lk link">${link}</span>` : ""}</div></div>`,
+};
+
+// 方案 B 的轻量行
+const L = {
+  joins: () => `<div class="lrow"><span class="avs"><span class="av sm w"></span><span class="av sm z"></span><span class="av sm x"></span></span><span class="trunc"><b class="b6">验收助手</b>、<b class="b6">知识库整理员</b>、<b class="b6">知识库巡检员</b> 加入了 <span class="fnt xs">· 1 个从名册拉，2 个新建（只在这个 Space）</span></span><span class="time">14:31</span></div>`,
+  dispatch: (id, open) => `<div class="${open ? "" : "fold"}"><div class="lrow" data-tog><span class="fnt" style="width:18px;display:grid;place-items:center">${I.list}</span><span class="tid">${id}</span><span class="trunc">${T[id].title}</span><span class="xxs fnt nos" style="display:inline-flex;align-items:center;gap:4px">→ <span class="av xs ${M[T[id].who][0]}"></span>${M[T[id].who][1]} · 进行中</span><span class="fnt">${I.down}</span></div><div class="lbody"><span class="lb">具体要求</span>${T[id].body}<div class="ft"><span class="link">去看板</span><span class="link">看往来</span></div></div></div>`,
+  mail: (to, text, time) => `<div class="fold"><div class="lrow" data-tog><span class="avs"><span class="av sm"></span><span class="av sm ${M[to][0]}"></span></span><span class="xs fnt nos">发给 ${M[to][1]}</span><span class="trunc">${text}</span><span class="time">${time}</span></div><div class="lbody">${text}</div></div>`,
+  mailIn: () => `<div class="fold"><div class="lrow" data-tog><span class="avs"><span class="av sm x"></span><span class="av sm"></span></span><span class="xs fnt nos">知识库巡检员 发来</span><span class="trunc">${PEER}</span><span class="time">14:55</span></div><div class="lbody">${PEER}</div></div>`,
+  result: () => `<div class="lblock ok"><div class="h"><span class="av sm z"></span><b class="b6">知识库整理员</b><span class="okc xs">做完一轮</span><span class="xxs fnt" style="margin-left:auto">14:52</span></div><p>${RESULT}</p><div class="ft"><span>结果通知</span><span class="link">去它的标签</span></div></div>`,
+  external: () => `<div class="lblock inf"><div class="h"><span class="ext-ic">飞</span><b class="b6">张三</b><span class="xs fnt">飞书 · 产品群 · 外面来的</span><span class="xxs fnt" style="margin-left:auto">15:20</span></div><p>${EXT}</p><div class="ft" style="color:var(--muted)">${I.corner}<span>协调 Agent 回复：${EXT_REPLY}</span><span class="okc" style="display:inline-flex;gap:2px;align-items:center">${I.ok}已发</span></div></div>`,
+  opener: (head, body, link) => `<div class="lblock mut"><div class="h"><span class="av sm"></span>${head}<span class="xxs fnt" style="margin-left:auto">14:31</span></div><p>${body}</p>${link ? `<div class="ft"><span class="link">${link}</span></div>` : ""}</div>`,
+};
+
+// 方案 C 的时间轴
+const N = {
+  rail: (nodes) => `<div class="rail">${nodes.join("")}</div>`,
+  join: (m, local) => `<div class="node"><span class="dot"><span class="av ${M[m][0]}"></span></span><div class="nl"><span><b class="b6">${M[m][1]}</b> 加入了</span>${local ? '<span class="pill">只在这个 Space</span>' : '<span class="xs fnt">从名册拉的</span>'}<span class="time">14:31</span></div></div>`,
+  dispatch: (id, open) => `<div class="node ${open ? "" : "fold"}"><span class="dot">${I.list}</span><div class="nl" data-tog style="border-radius:6px;margin:-2px -6px;padding:2px 6px"><span class="tid">${id}</span><span class="trunc">${T[id].title}</span><span class="xxs fnt nos" style="display:inline-flex;align-items:center;gap:4px">→ <span class="av xs ${M[T[id].who][0]}"></span>${M[T[id].who][1]}</span><span class="fnt">${I.down}</span></div><div class="tbody"><span class="lb">发给 ${M[T[id].who][1]} 的话 · 进行中</span>${mailOf(id)}<div class="ft"><span class="link">去看板</span><span class="link">看往来</span></div></div></div>`,
+  mail: (to, text, time) => `<div class="node fold"><span class="dot">${I.send}</span><div class="nl" data-tog style="border-radius:6px;margin:-2px -6px;padding:2px 6px"><span class="xs fnt nos">发给 ${M[to][1]}</span><span class="trunc">${text}</span><span class="time">${time}</span></div><div class="tbody">${text}</div></div>`,
+  result: () => `<div class="node"><span class="dot ok">${I.check}</span><div class="nl"><span><b class="b6">知识库整理员</b> <span class="okc">做完一轮</span></span><span class="time">14:52</span></div><div class="nbox"><p>${RESULT}</p><div class="ft"><span>结果通知</span><span class="link">去它的标签</span></div></div></div>`,
+  external: () => `<div class="node"><span class="dot inf">${I.mail}</span><div class="nl"><span class="ext-ic" style="width:16px;height:16px;font-size:9px">飞</span><span><b class="b6">张三</b> <span class="fnt xs">飞书 · 产品群 · 外面来的</span></span><span class="time">15:20</span></div><div class="nbox"><p>${EXT}</p><div class="ft" style="color:var(--muted)"><span style="display:inline-flex;gap:4px;align-items:center">${I.corner}协调 Agent 回复：${EXT_REPLY}</span><span class="okc">已发</span></div></div></div>`,
+  opener: (head, body, link, icon = "") => `<div class="node"><span class="dot">${icon || '<span class="av"></span>'}</span><div class="nl">${head}<span class="time">14:31</span></div><div class="nbox"><p>${body}</p>${link ? `<div class="ft"><span class="link">${link}</span></div>` : ""}</div></div>`,
+};
+
+// ---------- 各视图 ----------
+// 块：[key, html, badge?]；badge = 编号（红=重复，蓝=推断）
+const blk = (k, html, badge) => ({ k, html, badge });
+
+const VIEWS = {
+  now: {
+    label: "现在", sub: "代码里现在的样子",
+    title: "现在", desc: "按代码画的现状。左侧红色编号是重复的地方，蓝色是按代码推断、还没在真机上看过的。",
+    coord: [
+      blk("time", C.time("今天 14:30")),
+      blk("turn", C.user("把知识库整理一下，顺便做个巡检。")),
+      blk("turn", C.reply("好，拆成三件：整理员做 T1 归档，巡检员做 T2 只读巡检，验收助手最后交叉复核。拿不准的地方我会停下来问你。", "已处理 18s · 6 个工具", "103K")),
+      blk("join", K.join("w")), blk("join", K.join("z", 1)), blk("join", K.join("x", 1)),
+      blk("dispatch", K.dispatch("T1"), 1), blk("dispatch", K.mail("发给 知识库整理员", "z", mailOf("T1"), "14:31"), 1),
+      blk("dispatch", K.dispatch("T2"), 1), blk("dispatch", K.mail("发给 知识库巡检员", "x", mailOf("T2"), "14:31"), 1),
+      blk("remind", K.remind(), 4),
+      blk("turn", C.user("巡检员那边怎么样了？")),
+      blk("turn", C.reply("我催一下它，让它先把已确认的问题列出来。", "已处理 3s · 1 个工具", "8K")),
+      blk("mail", K.mail("发给 知识库巡检员", "x", NUDGE, "14:48")),
+      blk("result", K.result(), 3),
+      blk("result", C.raw("知识库整理员", "member", RESULT_RAW), 3),
+      blk("turn", C.reply("整理员这边做完了，我抽查了 README，目录索引是对的。T1 可以关了。", "已处理 12s · 2 个工具")),
+      blk("result", K.mailIn(), 3),
+      blk("result", C.raw("知识库巡检员", "member", PEER), 3),
+      blk("turn", C.reply(PEER_REPLY, "已处理 5s · 1 个工具")),
+      blk("time", C.time("今天 15:20")),
+      blk("external", K.external()),
+      blk("turn", C.reply("回了张三：巡检预计半小时内出报告。", "已处理 4s · 1 个工具")),
+      blk("pending", C.keepCard()), blk("pending", C.proposalCard()),
+    ],
+    member: [
+      blk("opener", K.start("T1"), 2), blk("opener", K.mail("来自 协调 Agent", "z", mailOf("T1"), "14:31"), 2), blk("opener", C.raw("协调 Agent", "coordinator", mailOf("T1")), 2),
+      blk("turn", C.reply("开始归档：先看 Inbox 里的 5 个文件，再对照现有目录……", "已处理 41s · 9 个工具")),
+      blk("notice", C.notice()),
+      blk("turn", C.reply(RESULT, "已处理 1m 12s · 14 个工具")),
+      blk("board", K.board(), 5),
+    ],
+    points: [
+      ["派活卡 + 信，同一件事两行", "dispatch", "dup", "assign_task 一次调用：建任务，再自动发一封信。协调标签画出派活卡和信卡两行，内容几乎一样。"],
+      ["成员标签开头三处重复", "opener", "dup", "「开始 · T1」分隔行、「来自 协调 Agent」信卡，再加上被这封信叫醒那一轮的开头（<code>&lt;agent_message&gt;</code> 原文，推断），三处说的都是同一件事。"],
+      ["结果通知、成员回信各两处", "result", "dup", "结果卡、「来自 知识库巡检员」信卡下面，协调 Agent 被叫醒的那一轮又以原文开头（推断）。"],
+      ["提醒卡和审批托盘重复", "remind", "dup", "等批准超过 10 分钟的提醒卡，和输入框上面的托盘、成员面板是同一件事；处理过后还留一张灰卡。"],
+      ["任务进展和回复重复", "board", "dup", "成员回复里已经说了做完，后面又插一行「T1 做完：…」。"],
+      ["这些没有问题", "join", "keep", "成员加入、和任务无关的信（催进度）、外部消息、看板通知、时间分隔、待处理的留下和订阅提议。"],
+    ],
+  },
+  a: {
+    label: "方案 A", sub: "卡片收敛",
+    title: "方案 A · 卡片收敛", desc: "外观基本不变，还是现在这些卡片；只做减法：一件事在一个标签里只出现一次。改动最小。",
+    coord: [
+      blk("time", C.time("今天 14:30")),
+      blk("turn", C.user("把知识库整理一下，顺便做个巡检。")),
+      blk("turn", C.reply("好，拆成三件：整理员做 T1 归档，巡检员做 T2 只读巡检，验收助手最后交叉复核。拿不准的地方我会停下来问你。", "已处理 18s · 6 个工具", "103K")),
+      blk("join", K.join("w")), blk("join", K.join("z", 1)), blk("join", K.join("x", 1)),
+      blk("dispatch", K.dispatchA("T1", true)), blk("dispatch", K.dispatchA("T2", false)),
+      blk("turn", C.user("巡检员那边怎么样了？")),
+      blk("turn", C.reply("我催一下它，让它先把已确认的问题列出来。", "已处理 3s · 1 个工具", "8K")),
+      blk("mail", K.mail("发给 知识库巡检员", "x", NUDGE, "14:48")),
+      blk("result", K.result()),
+      blk("turn", C.reply("整理员这边做完了，我抽查了 README，目录索引是对的。T1 可以关了。", "已处理 12s · 2 个工具")),
+      blk("time", C.time("今天 15:20")),
+      blk("external", K.external()),
+      blk("turn", C.reply("回了张三：巡检预计半小时内出报告。", "已处理 4s · 1 个工具")),
+      blk("pending", C.keepCard()), blk("pending", C.proposalCard()),
+    ],
+    member: [
+      blk("opener", K.letter('协调 Agent 派来 <b>T1</b> · ' + T.T1.title, "任务", T.T1.body, "去看板看 T1 ›")),
+      blk("turn", C.reply("开始归档：先看 Inbox 里的 5 个文件，再对照现有目录……", "已处理 41s · 9 个工具")),
+      blk("notice", C.notice()),
+      blk("turn", C.reply(RESULT, "已处理 1m 12s · 14 个工具")),
+    ],
+  },
+  b: {
+    label: "方案 B", sub: "轻量行",
+    title: "方案 B · 轻量行", desc: "在 A 的减法上再减外观：Space 的动作不再用带边框的卡片，改成没有边框的一行字；结果和外部消息用左边一条色线标出来；只有要你点的（留下、订阅提议）还是卡片。",
+    coord: [
+      blk("time", C.time("今天 14:30")),
+      blk("turn", C.user("把知识库整理一下，顺便做个巡检。")),
+      blk("turn", C.reply("好，拆成三件：整理员做 T1 归档，巡检员做 T2 只读巡检，验收助手最后交叉复核。拿不准的地方我会停下来问你。", "已处理 18s · 6 个工具", "103K")),
+      blk("join", L.joins()),
+      blk("dispatch", L.dispatch("T1", true) + L.dispatch("T2", false)),
+      blk("turn", C.user("巡检员那边怎么样了？")),
+      blk("turn", C.reply("我催一下它，让它先把已确认的问题列出来。", "已处理 3s · 1 个工具", "8K")),
+      blk("mail", L.mail("x", NUDGE, "14:48")),
+      blk("result", L.result()),
+      blk("turn", C.reply("整理员这边做完了，我抽查了 README，目录索引是对的。T1 可以关了。", "已处理 12s · 2 个工具")),
+      blk("time", C.time("今天 15:20")),
+      blk("external", L.external()),
+      blk("turn", C.reply("回了张三：巡检预计半小时内出报告。", "已处理 4s · 1 个工具")),
+      blk("pending", C.keepCard()), blk("pending", C.proposalCard()),
+    ],
+    member: [
+      blk("opener", L.opener('<span><b class="b6">协调 Agent</b> 派来 <b class="b6">T1</b> · ' + T.T1.title + "</span>", T.T1.body, "去看板看 T1 ›")),
+      blk("turn", C.reply("开始归档：先看 Inbox 里的 5 个文件，再对照现有目录……", "已处理 41s · 9 个工具")),
+      blk("notice", C.notice()),
+      blk("turn", C.reply(RESULT, "已处理 1m 12s · 14 个工具")),
+    ],
+  },
+  c: {
+    label: "方案 C", sub: "时间轴",
+    title: "方案 C · 时间轴", desc: "在 A 的减法上，Space 的动作挂在左边一条竖线上，每件事一个小圆点；连续发生的几件事连成一段，一眼看出「这一轮协调 Agent 做了哪些事」。对话本身不上轴。",
+    coord: [
+      blk("time", C.time("今天 14:30")),
+      blk("turn", C.user("把知识库整理一下，顺便做个巡检。")),
+      blk("turn", C.reply("好，拆成三件：整理员做 T1 归档，巡检员做 T2 只读巡检，验收助手最后交叉复核。拿不准的地方我会停下来问你。", "已处理 18s · 6 个工具", "103K")),
+      blk("join", N.rail([N.join("w"), N.join("z", 1), N.join("x", 1), N.dispatch("T1", true), N.dispatch("T2", false)])),
+      blk("turn", C.user("巡检员那边怎么样了？")),
+      blk("turn", C.reply("我催一下它，让它先把已确认的问题列出来。", "已处理 3s · 1 个工具", "8K")),
+      blk("mail", N.rail([N.mail("x", NUDGE, "14:48"), N.result()])),
+      blk("turn", C.reply("整理员这边做完了，我抽查了 README，目录索引是对的。T1 可以关了。", "已处理 12s · 2 个工具")),
+      blk("time", C.time("今天 15:20")),
+      blk("external", N.rail([N.external()])),
+      blk("turn", C.reply("回了张三：巡检预计半小时内出报告。", "已处理 4s · 1 个工具")),
+      blk("pending", C.keepCard()), blk("pending", C.proposalCard()),
+    ],
+    member: [
+      blk("opener", N.rail([N.opener('<span><b class="b6">协调 Agent</b> 派来 <b class="b6">T1</b> · <span class="trunc" style="display:inline">' + T.T1.title + "</span></span>", T.T1.body, "去看板看 T1 ›")])),
+      blk("turn", C.reply("开始归档：先看 Inbox 里的 5 个文件，再对照现有目录……", "已处理 41s · 9 个工具")),
+      blk("notice", C.notice()),
+      blk("turn", C.reply(RESULT, "已处理 1m 12s · 14 个工具")),
+    ],
+  },
+  d: {
+    label: "方案 D", sub: "A 为底 + B 的两行",
+    title: "方案 D · A 为底，派活和信用 B 的轻量行", desc: "外观以 A 为底：加入、结果、外部消息、成员标签开头都还是卡片。只把协调 Agent 的两个动作换成 B 的无边框一行：派活（点开平铺发过去的话）和发出去的信。",
+    coord: [
+      blk("time", C.time("今天 14:30")),
+      blk("turn", C.user("把知识库整理一下，顺便做个巡检。")),
+      blk("turn", C.reply("好，拆成三件：整理员做 T1 归档，巡检员做 T2 只读巡检，验收助手最后交叉复核。拿不准的地方我会停下来问你。", "已处理 18s · 6 个工具", "103K")),
+      blk("join", K.join("w")), blk("join", K.join("z", 1)), blk("join", K.join("x", 1)),
+      blk("dispatch", L.dispatch("T1", true) + L.dispatch("T2", false)),
+      blk("turn", C.user("巡检员那边怎么样了？")),
+      blk("turn", C.reply("我催一下它，让它先把已确认的问题列出来。", "已处理 3s · 1 个工具", "8K")),
+      blk("mail", L.mail("x", NUDGE, "14:48")),
+      blk("result", K.result()),
+      blk("turn", C.reply("整理员这边做完了，我抽查了 README，目录索引是对的。T1 可以关了。", "已处理 12s · 2 个工具")),
+      blk("result", L.mailIn()),
+      blk("turn", C.reply(PEER_REPLY, "已处理 5s · 1 个工具")),
+      blk("time", C.time("今天 15:20")),
+      blk("external", K.external()),
+      blk("turn", C.reply("回了张三：巡检预计半小时内出报告。", "已处理 4s · 1 个工具")),
+      blk("pending", C.keepCard()), blk("pending", C.proposalCard()),
+    ],
+    member: [
+      blk("opener", K.letter('协调 Agent 派来 <b>T1</b> · ' + T.T1.title, "任务", T.T1.body, "去看板看 T1 ›")),
+      blk("turn", C.reply("开始归档：先看 Inbox 里的 5 个文件，再对照现有目录……", "已处理 41s · 9 个工具")),
+      blk("notice", C.notice()),
+      blk("turn", C.reply(RESULT, "已处理 1m 12s · 14 个工具")),
+    ],
+  },
+};
+for (const k of ["a", "b", "c"]) VIEWS[k].hidden = true;
+
+// 三个方案共同的减法（分点用）
+const COMMON = [
+  ["派活卡 + 信 → 合成一条", "dispatch", "chg", "按甲：一条派活，点开平铺发过去的话，带「去看板」「看往来」。", "两行"],
+  ["成员标签开头 → 一张「任务」开头", "opener", "chg", "被派活叫醒的那一轮，开头就是「协调 Agent 派来 T1」：正文是具体要求，链到看板。普通的信也一样，开头是「来信」。", "开始分隔行 + 信卡 + 原文"],
+  ["结果通知 → 当协调 Agent 那一轮的开头", "result", "chg", "结果卡后面直接接协调 Agent 的处理，原文不再显示。", "结果卡 + 原文"],
+  ["提醒卡 → 去掉", "remind", "cut", "审批托盘还在就不画；处理过的也不留灰卡。右栏动态里有记录。", "提醒卡"],
+  ["任务进展（成员标签） → 去掉", "board", "cut", "回复已经说了；看板和动态里有。", "「T1 做完：…」"],
+  ["留下 / 订阅提议处理过 → 去掉", "pending", "cut", "只留待处理的；处理过的虚线小字不再显示。", "虚线小字"],
+];
+const OWN = {
+  a: [
+    ["外观", "join", "keep", "加入、信、结果、外部都还是现在的卡片，只是少了重复的。"],
+    ["成员开头用「来信卡片」的外壳", "opener", "chg", "和普通会话里子智能体的来信一个样子，标签写「任务」或「来信」。"],
+  ],
+  b: [
+    ["连续加入合成一行", "join", "chg", "三个头像叠在一起：「验收助手、知识库整理员、知识库巡检员 加入了 · 1 个从名册拉，2 个新建」。"],
+    ["派活和信变成无边框的一行", "dispatch", "chg", "悬停有底色，点开在下面平铺；行和行之间不再有卡片边框。"],
+    ["结果、外部消息用左边色线", "result", "chg", "绿色线是结果，蓝色线是外面来的；没有卡片框，读起来像正文的一部分。"],
+    ["要你点的还是卡片", "pending", "keep", "留下、订阅提议需要你决定，保留卡片和按钮。"],
+  ],
+  c: [
+    ["Space 动作挂在竖线上", "join", "chg", "加入、派活、信、结果、外部各有一个小圆点图标；连续的几件事连成一段。"],
+    ["结果和外部消息带内容框", "result", "chg", "圆点后面是一行标题，下面一个浅框放正文。"],
+    ["对话不上轴", "turn", "keep", "你说的话和 Agent 的回复还是原样，竖线只出现在 Space 动作那里。"],
+    ["要你点的还是卡片", "pending", "keep", "留下、订阅提议保留卡片和按钮，不挂在轴上。"],
+  ],
+  d: [
+    ["派活用 B 的轻量行", "dispatch", "chg", "「T1 标题 → 头像 成员 · 进行中」一行，没有卡片框；点开在下面平铺发过去的话，带「去看板」「看往来」。"],
+    ["发出去的信用 B 的轻量行", "mail", "chg", "两个叠在一起的头像 +「发给 知识库巡检员」+ 正文一行 + 时间；点开看全文。"],
+    ["其余用 A 的卡片", "join", "keep", "加入、结果、外部消息还是现在的卡片，只是少了重复的。"],
+    ["成员开头用「来信卡片」的外壳", "opener", "chg", "和 A 一样：标签写「任务」或「来信」，链到看板。"],
+    ["要你点的还是卡片", "pending", "keep", "留下、订阅提议保留卡片和按钮。"],
+  ],
+};
+
+// ---------- D1–D4：别人发给协调 Agent 的输入 ----------
+// 三类输入：成员回信、做完一轮（结果通知）、外部消息。成员标签开头（协调 Agent 派来的任务）也是同一类。
+const FEISHU = '<span class="ext-ic">飞</span>';
+const RT = `<span class="rto">${I.corner}<span class="trunc">协调 Agent 回复：${EXT_REPLY}</span><span class="okc">${I.ok}已发</span></span>`;
+const INPUTS = {
+  // 每条：{ av, name, verb, tone, time, body, foot }
+  result: { av: '<span class="av z"></span>', name: "知识库整理员", verb: "做完一轮", tone: "ok", time: "14:52", body: RESULT, foot: '<span>结果通知</span><span class="link">去它的标签</span>' },
+  peer: { av: '<span class="av x"></span>', name: "知识库巡检员", verb: "回信", tone: "", time: "14:55", body: PEER, foot: "" },
+  ext: { av: FEISHU, name: "张三", verb: "飞书 · 产品群 · 外面来的", tone: "ext", time: "15:20", body: EXT, foot: RT },
+  task: { av: '<span class="av"></span>', name: "协调 Agent", verb: "派来 T1 · " + T.T1.title, tone: "", time: "14:31", body: T.T1.body, foot: '<span class="link">去看板看 T1 ›</span>' },
+};
+const verb = (x) => `<span class="${x.tone === "ok" ? "verb-ok" : x.tone === "ext" ? "" : ""} trunc" style="flex:0 1 auto">${x.verb}</span>`;
+const S = {
+  d1: (x) => `<div class="in1">${x.av}<div style="min-width:0"><div class="hd"><b>${x.name}</b>${verb(x)}<span class="nos">${x.time}</span></div><div class="bub">${x.body}</div>${x.foot ? `<div class="ft">${x.foot}</div>` : ""}</div></div>`,
+  d2: (x) => `<div class="in2 ${x.tone}"><div class="hd">${x.av.replace('class="av', 'class="av xs').replace('class="ext-ic"', 'class="ext-ic" style="width:16px;height:16px;font-size:9px"')}<b>${x.name}</b>${verb(x)}<span class="nos" style="margin-left:auto">${x.time}</span></div><div class="q">${x.body}</div>${x.foot ? `<div class="ft">${x.foot}</div>` : ""}</div>`,
+  d3: (x) => `<div class="in3"><div class="hd"><span class="nos">${x.time}</span>${verb(x)}<b>${x.name}</b>${x.av.replace('class="av', 'class="av xs').replace('class="ext-ic"', 'class="ext-ic" style="width:16px;height:16px;font-size:9px"')}</div><div class="bub">${x.body}</div>${x.foot ? `<div class="ft">${x.foot}</div>` : ""}</div>`,
+  d4: (x, open) => `<div class="${open ? "" : "fold"}"><div class="lrow" data-tog>${x.av.replace('class="av', 'class="av sm').replace('class="ext-ic"', 'class="ext-ic" style="width:18px;height:18px;font-size:9.5px"')}<b class="who">${x.name}</b><span class="xs nos ${x.tone === "ok" ? "okc" : "fnt"}" style="max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${x.verb}</span><span class="trunc mut">${x.body.replace(/\n/g, " ")}</span><span class="time">${x.time}</span><span class="fnt">${I.down}</span></div><div class="lbody">${x.body}${x.foot ? `<div class="ft">${x.foot}</div>` : ""}</div>${x === INPUTS.ext && !open ? `<div style="margin-left:26px">${RT}</div>` : ""}</div>`,
+};
+const INPUT_VIEWS = {
+  d1: ["D1", "左边气泡", "D1 · 别人说的话放左边气泡", "像群聊：你说的话在右边，成员、外部来的在左边，带头像和名字。一眼分出「我说的 / 别人说的 / 协调 Agent 的回复（不带框的正文）」。"],
+  d2: ["D2", "引语", "D2 · 别人说的话用引语", "没有气泡也没有框：一行「谁 · 做了什么」，下面是左边一条竖线的引文（做完一轮是绿线，外面来的是蓝线），紧接着就是协调 Agent 的回复，读起来像「收到 → 回复」。"],
+  d3: ["D3", "右边描边气泡", "D3 · 输入都在右边", "所有「给协调 Agent 的输入」都放右边：你说的是实心气泡，别人说的是描边气泡，上面写着是谁。右边 = 输入，左边 = 输出。"],
+  d4: ["D4", "一行收起", "D4 · 别人说的话收成一行", "最省地方：和派活、发出去的信同一种无边框的一行，正文截一行，点开平铺全文。协调 Agent 的回复本来就会转述要点。成员标签开头的任务默认展开。"],
+};
+for (const [key, [label, sub, title, desc]] of Object.entries(INPUT_VIEWS)) {
+  const st = (x, open) => (key === "d4" ? S.d4(x, open) : S[key](x));
+  VIEWS[key] = {
+    label, sub, title, desc, family: "input",
+    coord: [
+      blk("time", C.time("今天 14:30")),
+      blk("turn", C.user("把知识库整理一下，顺便做个巡检。")),
+      blk("turn", C.reply("好，拆成三件：整理员做 T1 归档，巡检员做 T2 只读巡检，验收助手最后交叉复核。拿不准的地方我会停下来问你。", "已处理 18s · 6 个工具", "103K")),
+      blk("join", L.joins()),
+      blk("dispatch", L.dispatch("T1", true) + L.dispatch("T2", false)),
+      blk("turn", C.user("巡检员那边怎么样了？")),
+      blk("turn", C.reply("我催一下它，让它先把已确认的问题列出来。", "已处理 3s · 1 个工具", "8K")),
+      blk("mail", L.mail("x", NUDGE, "14:48")),
+      blk("input", st(INPUTS.result)),
+      blk("turn", C.reply("整理员这边做完了，我抽查了 README，目录索引是对的。T1 可以关了。", "已处理 12s · 2 个工具")),
+      blk("input", st(INPUTS.peer)),
+      blk("turn", C.reply(PEER_REPLY, "已处理 5s · 1 个工具")),
+      blk("time", C.time("今天 15:20")),
+      blk("input", st(INPUTS.ext)),
+      blk("turn", C.reply("回了张三：巡检预计半小时内出报告。", "已处理 4s · 1 个工具")),
+      blk("pending", C.keepCard()), blk("pending", C.proposalCard()),
+    ],
+    member: [
+      blk("opener", st(INPUTS.task, true)),
+      blk("turn", C.reply("开始归档：先看 Inbox 里的 5 个文件，再对照现有目录……", "已处理 41s · 9 个工具")),
+      blk("notice", C.notice()),
+      blk("turn", C.reply(RESULT, "已处理 1m 12s · 14 个工具")),
+    ],
+  };
+}
+// ---------- 最终版：D 为底，只把「成员回过来的」和「外部发来的」换成 D4 的一行 ----------
+VIEWS.final = {
+  label: "最终版", sub: "D + D4 的输入行",
+  title: "最终版", desc: "以方案 D 为底：加入还是卡片，派活和发出去的信是一行，成员标签开头是「任务」卡。只从 D4 拿两样：成员回过来的（做完一轮、回信）和外部发来的（飞书），都改成一行，点开平铺全文。",
+  coord: [
+    blk("time", C.time("今天 14:30")),
+    blk("turn", C.user("把知识库整理一下，顺便做个巡检。")),
+    blk("turn", C.reply("好，拆成三件：整理员做 T1 归档，巡检员做 T2 只读巡检，验收助手最后交叉复核。拿不准的地方我会停下来问你。", "已处理 18s · 6 个工具", "103K")),
+    blk("join", K.join("w")), blk("join", K.join("z", 1)), blk("join", K.join("x", 1)),
+    blk("dispatch", L.dispatch("T1", true) + L.dispatch("T2", false)),
+    blk("turn", C.user("巡检员那边怎么样了？")),
+    blk("turn", C.reply("我催一下它，让它先把已确认的问题列出来。", "已处理 3s · 1 个工具", "8K")),
+    blk("mail", L.mail("x", NUDGE, "14:48")),
+    blk("input", S.d4(INPUTS.result)),
+    blk("turn", C.reply("整理员这边做完了，我抽查了 README，目录索引是对的。T1 可以关了。", "已处理 12s · 2 个工具")),
+    blk("input", S.d4(INPUTS.peer)),
+    blk("turn", C.reply(PEER_REPLY, "已处理 5s · 1 个工具")),
+    blk("time", C.time("今天 15:20")),
+    blk("external", S.d4(INPUTS.ext)),
+    blk("turn", C.reply("回了张三：巡检预计半小时内出报告。", "已处理 4s · 1 个工具")),
+    blk("pending", C.keepCard()), blk("pending", C.proposalCard()),
+  ],
+  member: VIEWS.d.member,
+};
+for (const k of ["d", "d1", "d2", "d3", "d4"]) VIEWS[k].hidden = true;
+OWN.final = [
+  ["加入还是卡片", "join", "keep", "和现在一样，一人一张。"],
+  ["派活、发出去的信：一行", "dispatch", "chg", "派活一行，点开平铺这条任务的具体要求，带「去看板」「看往来」；催进度这类发出去的信也是一行。"],
+  ["成员回过来的：一行", "input", "chg", "「知识库整理员 做完一轮 …」「知识库巡检员 回信 …」：头像 + 名字 + 一个词 + 正文截一行 + 时间，点开平铺全文和「去它的标签」。"],
+  ["外部发来的：一行", "external", "chg", "「飞 张三 飞书 · 产品群 · 外面来的 …」一行；协调 Agent 的回复在下面单独一行，带「已发」，不点开也看得到。"],
+  ["成员标签开头：「任务」卡", "opener", "keep", "同方案 D：协调 Agent 派来 T1，标签写「任务」，链到看板。"],
+  ["要你点的还是卡片", "pending", "keep", "留下、订阅提议。"],
+];
+
+const INPUT_COMMON = [
+  ["卡片只剩两种", "pending", "chg", "你说的话（右边实心气泡），和要你决定的事（留下、订阅提议）。其他都不用卡片。"],
+  ["别人发来的，统一一种样子", "input", "chg", "成员回信、做完一轮、飞书这类外部消息，都是「给协调 Agent 的输入」，用同一种样子，只靠头像、名字和一个词区分。"],
+  ["成员标签开头也是这一种", "opener", "chg", "协调 Agent 派来的任务，对成员来说也是别人给它的输入，和上面同一个样子。"],
+  ["加入合成一行", "join", "chg", "按「卡片只剩两种」，加入也不用卡片了，用 B 的那一行。你之前说加入没问题，不想改就保留卡片。"],
+  ["派活、发出去的信", "dispatch", "keep", "和 D 一样，B 的无边框一行。"],
+];
+const OWN_INPUT = {
+  d1: [["左气泡", "input", "chg", "头像在气泡外面，名字和「做完一轮」写在气泡上方；外部消息的回复写在气泡下面一行。"]],
+  d2: [["引语", "input", "chg", "没有底色，只有左边竖线；正文用浅一点的字色，和协调 Agent 的回复（深色正文）分开。"]],
+  d3: [["右边描边气泡", "input", "chg", "和你的实心气泡同一边，靠描边和头像区分。缺点：一眼看去右边全是气泡，不容易分出哪句是你说的。"]],
+  d4: [["一行收起", "input", "chg", "截一行，点开平铺。外部消息的回复在下面单独一行，不点开也看得到。"]],
+};
+
+// ---------- 渲染 ----------
+let view = "final", tab = "coord";
+{ const [hv, ht] = location.hash.slice(1).split(","); if (VIEWS[hv]) view = hv; if (ht === "member") tab = "member"; }
+const viewsEl = document.getElementById("views"), colEl = document.getElementById("col"), sideEl = document.getElementById("side"), tabsEl = document.getElementById("tabs");
+viewsEl.innerHTML = Object.entries(VIEWS).filter(([, v]) => !v.hidden).map(([k, v]) => `<button data-v="${k}"><b>${v.label}</b><span>${v.sub}</span></button>`).join("");
+
+function countBlocks(list) {
+  // 消息流里「Space 块」的数量（不含对话和时间分隔），按视觉上的独立块数。
+  const html = list.filter((b) => b.k !== "turn" && b.k !== "time").map((b) => b.html).join("");
+  const tmp = document.createElement("div"); tmp.innerHTML = html;
+  return tmp.querySelectorAll(".card, .letter, .prompt, .lrow, .lblock, .node, .divider, .bline, .in1, .in2, .in3").length;
+}
+
+function render() {
+  const v = VIEWS[view];
+  viewsEl.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.v === view));
+  tabsEl.innerHTML = `<button class="tab ${tab === "coord" ? "on" : ""}" data-tab="coord"><span class="av sm"></span>协调 Agent</button><button class="tab ${tab === "member" ? "on" : ""}" data-tab="member"><span class="av sm z"></span>知识库整理员</button><button class="tab"><span class="av sm x"></span>知识库巡检员</button><span class="sp">验收多智能体协作</span>`;
+  document.getElementById("ph").textContent = tab === "coord" ? "对协调 Agent 说，它会派给合适的人…" : "直接对知识库整理员说…";
+  const list = v[tab];
+  colEl.innerHTML = list.map((b) => `<div class="blk" data-k="${b.k}">${b.badge ? `<span class="badge ${b.badge >= 2 && b.badge <= 3 && b.html.includes("agent_message") ? "g" : ""}">${b.badge}</span>` : ""}${b.html}</div>`).join("");
+
+  const nowCount = countBlocks(VIEWS.now.coord) + countBlocks(VIEWS.now.member);
+  const thisCount = countBlocks(v.coord) + countBlocks(v.member);
+  let html = `<div class="head"><h2>${v.title}</h2><p>${v.desc}</p>${view === "now" ? "" : `<div class="stat"><span><b>${thisCount}</b>个 Space 块</span><span class="fnt">现在是 ${nowCount} 个</span></div>`}</div>`;
+  if (view === "now") {
+    html += v.points.map(([t, k, f, d], i) => `<div class="pt" data-k="${k}"><div class="t"><span class="n">${f === "keep" ? "✓" : i + 1}</span>${t}<span class="flag ${f}">${f === "dup" ? "重复" : "不变"}</span></div><p>${d}</p></div>`).join("");
+  } else {
+    html += `<div class="grp">去掉重复</div>` + COMMON.map(([t, k, f, d, from], i) => `<div class="pt" data-k="${k}"><div class="t"><span class="n">${i + 1}</span>${t}<span class="flag ${f}">${f === "cut" ? "去掉" : "合并"}</span></div><p><span class="from">${from}</span> → ${d}</p></div>`).join("");
+    if (v.family === "input") html += `<div class="grp">D1–D4 都一样的</div>` + INPUT_COMMON.map(([t, k, f, d]) => `<div class="pt" data-k="${k}"><div class="t"><span class="n">·</span>${t}<span class="flag ${f}">${f === "keep" ? "同 D" : "改"}</span></div><p>${d}</p></div>`).join("");
+    html += `<div class="grp">这个方案自己的样子</div>` + (OWN[view] || OWN_INPUT[view]).map(([t, k, f, d]) => `<div class="pt" data-k="${k}"><div class="t"><span class="n">·</span>${t}<span class="flag ${f}">${f === "keep" ? "不变" : "改"}</span></div><p>${d}</p></div>`).join("");
+    html += `<div class="grp">不变</div><div class="pt" data-k="turn"><div class="t"><span class="n">✓</span>对话、看板通知、时间分隔、待处理的留下和提议<span class="flag keep">不变</span></div><p>和现在一样。</p></div>`;
+  }
+  sideEl.innerHTML = html;
+}
+render();
+
+viewsEl.addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; view = b.dataset.v; render(); });
+tabsEl.addEventListener("click", (e) => { const b = e.target.closest("[data-tab]"); if (!b) return; tab = b.dataset.tab; render(); document.getElementById("stream").scrollTop = 0; });
+colEl.addEventListener("click", (e) => { const t = e.target.closest("[data-tog]"); if (t) t.parentElement.classList.toggle("fold"); });
+// 悬停分点 → 高亮左边的块；左边没有就切到另一个标签找
+sideEl.addEventListener("mouseover", (e) => {
+  const p = e.target.closest(".pt"); if (!p) return;
+  const k = p.dataset.k;
+  let hits = colEl.querySelectorAll(`.blk[data-k="${k}"]`);
+  if (!hits.length) {
+    const other = tab === "coord" ? "member" : "coord";
+    if (VIEWS[view][other].some((b) => b.k === k)) { tab = other; const keep = sideEl.scrollTop; render(); sideEl.scrollTop = keep; hits = colEl.querySelectorAll(`.blk[data-k="${k}"]`); }
+  }
+  sideEl.querySelectorAll(".pt").forEach((x) => x.classList.toggle("on", x.dataset.k === k));
+  colEl.querySelectorAll(".blk").forEach((b) => b.classList.toggle("hl", b.dataset.k === k));
+  if (hits[0]) hits[0].scrollIntoView({ block: "nearest", behavior: "smooth" });
+});
+sideEl.addEventListener("mouseleave", () => { colEl.querySelectorAll(".blk.hl").forEach((b) => b.classList.remove("hl")); sideEl.querySelectorAll(".pt.on").forEach((x) => x.classList.remove("on")); });
+
+document.getElementById("theme").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  document.querySelectorAll("#theme button").forEach((x) => x.classList.toggle("on", x === b));
+  if (b.dataset.t) document.documentElement.dataset.theme = b.dataset.t; else delete document.documentElement.dataset.theme;
+});
+</script>
+</body>
+</html>

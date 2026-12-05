@@ -20,6 +20,9 @@ const BODY_CLASS = "border-t border-line pt-[7px] pr-3 pb-2 pl-[35px] text-act-m
 // 6 行（行高 1.65）。
 const COLLAPSED_CLASS = "max-h-[9.9em] overflow-hidden";
 
+/** 来信卡片的外壳，给别处沿用同一个样子（Space 成员标签里的「任务」卡）。 */
+export const SUBAGENT_CARD_SHELL = { card: CARD_CLASS, header: HEADER_CLASS, name: NAME_CLASS, tag: TAG_CLASS, body: BODY_CLASS } as const;
+
 /** 子智能体发来的消息；`taskId` 是发送方的子智能体 id。 */
 export const SubagentMessageCard = memo(function SubagentMessageCard({ message, onOpenSubagent }: { message: BackgroundNoticeMessage; onOpenSubagent?: (agentId: string) => void }) {
   const status = useSubagentStatus(message.taskId);

@@ -65,7 +65,7 @@ export function fakeSession(id: string, ownership: SessionOwnershipInput = {}) {
   };
   return { session: session as unknown as SessionHandle, events, reads, raw: session };
 }
-export async function fixture(options: Pick<SpaceOptions, "subscriptions" | "worktrees" | "onNote" | "board"> = {}) {
+export async function fixture(options: Pick<SpaceOptions, "subscriptions" | "worktrees" | "onNote" | "board" | "defaultWorkDir"> = {}) {
   const root = await mkdtemp(join(tmpdir(), "space-e-"));
   cleanup.push(() => rm(root, { force: true, recursive: true }));
   // Like the roster plugin: promote asks the live Space service about the Agent's Space.
@@ -79,7 +79,10 @@ export async function fixture(options: Pick<SpaceOptions, "subscriptions" | "wor
     holds = new Set<string>(),
     archived = new Set<string>(),
     runs = new Map<string, number>(),
-    running = new Set<string>();
+    running = new Set<string>(),
+    // Permission mode per session as the fake runtime last switched it; `failPermission` makes the switch throw.
+    modes = new Map<string, string>(),
+    failPermission = new Set<string>();
   const runtime: SpaceRuntimePort = {
     create: vi.fn(async (_cwd, ownership, _worktree) => {
       const id = randomUUID();
@@ -116,6 +119,12 @@ export async function fixture(options: Pick<SpaceOptions, "subscriptions" | "wor
       archived.add(id);
     }),
     workspace: vi.fn(async () => {}),
+    setPermissionMode: vi.fn(async (id, mode) => {
+      if (failPermission.has(id)) throw new Error(`permission switch failed: ${id}`);
+      // Like the real application: a held session (archived Space) is busy; the same mode is a no-op.
+      if (holds.has(id)) throw new Error(`SESSION_BUSY: ${id}`);
+      modes.set(id, mode);
+    }),
     transcriptPath: (id) => `/transcripts/${id}.md`,
   };
   const board = createBoardSkeleton();
@@ -150,6 +159,8 @@ export async function fixture(options: Pick<SpaceOptions, "subscriptions" | "wor
     archived,
     runs,
     running,
+    modes,
+    failPermission,
     service,
     agent,
     detail,

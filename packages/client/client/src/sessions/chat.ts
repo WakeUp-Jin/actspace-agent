@@ -427,7 +427,7 @@ function identityFor(event: SessionEventEnvelopeV1, data: EventRecord, index: Ev
 
 function backgroundNotice(value: RuntimeJsonValue | undefined, opensTurn: boolean): BackgroundNotice | undefined {
   const notice = record(value); const taskId = string(notice.taskId); const kind = notice.kind;
-  return taskId && (kind === "bash" || kind === "agent" || kind === "subagent" || kind === "agent_message" || kind === "plugin-edit" || kind === "evaluation") ? { taskId, taskKind: kind, title: string(notice.title) ?? taskId, status: string(notice.status) ?? "completed", opensTurn } : undefined;
+  return taskId && (kind === "bash" || kind === "agent" || kind === "subagent" || kind === "agent_message" || kind === "plugin-edit" || kind === "evaluation" || kind === "space") ? { taskId, taskKind: kind, title: string(notice.title) ?? taskId, status: string(notice.status) ?? "completed", opensTurn } : undefined;
 }
 /** 入队事件里的插件修改通知；别的通知（bash、子智能体、来信）仍然等 Agent 读到时才显示。 */
 function pluginEditNotice(data: EventRecord): BackgroundNotice | undefined {

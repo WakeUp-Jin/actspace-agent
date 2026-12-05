@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { PendingApprovalInfo } from "@actspace/shared";
 import { approvalsApi } from "../../../api/approvals";
+import { sessionsApi } from "../../../api/sessions";
+import { useOptionalSessionProjection } from "../../../session";
 import { submitApprovalDecision } from "../../messages/ApprovalParts";
 import { COORD_TAB, type TabKey } from "../model/space-selectors";
 import { useSpaceModel } from "../model/space-store-registry";
@@ -22,7 +24,19 @@ export type ApprovalItem = {
   readonly approval: PendingApprovalInfo;
 };
 
-export type ApprovalDecision = "reject" | "approve";
+/** `approve-full-access`：先允许这一条，成功后只把这条审批所属的会话切到「完全权限」。 */
+export type ApprovalDecision = "reject" | "approve" | "approve-full-access";
+
+export const DECIDE_FAILED_MESSAGE = "没有处理成功，请稍后再试。";
+export const FULL_ACCESS_FAILED_MESSAGE = "已允许这一次，切换完全权限没有成功";
+
+/** 这一条已经被允许（并已从队列移走），只是后面切换权限没成功；托盘把它写成红字，不再对原条目重试。 */
+export class ApprovalPartialError extends Error {
+  constructor() {
+    super(FULL_ACCESS_FAILED_MESSAGE);
+    this.name = "ApprovalPartialError";
+  }
+}
 
 type Waiting = { tabKey: TabKey; agentName: string; avatar: number; local: boolean; sessionId: string };
 
@@ -37,6 +51,7 @@ export function useApprovalQueue(spaceId: string, _currentTab: TabKey): {
   loading: boolean;
 } {
   const detail = useSpaceModel(spaceId).detail;
+  const bridge = useOptionalSessionProjection()?.bridge;
   const waiting = useMemo<Waiting[]>(() => {
     if (!detail) return [];
     const list: Waiting[] = [];
@@ -82,11 +97,17 @@ export function useApprovalQueue(spaceId: string, _currentTab: TabKey): {
     const accepted = await submitApprovalDecision({
       requestId: item.approval.requestId,
       ...(item.approval.hostId ? { hostId: item.approval.hostId } : {}),
-      decision: decision === "approve" ? "once" : "deny",
+      decision: decision === "reject" ? "deny" : "once",
     });
-    if (!accepted) throw new Error("没有处理成功，请稍后再试。");
+    if (!accepted) throw new Error(DECIDE_FAILED_MESSAGE);
     setState((prev) => ({ ...prev, items: prev.items.filter((entry) => entry.key !== item.key) }));
-  }, []);
+    if (decision !== "approve-full-access") return;
+    // 只改这条审批所属的会话，不改 Space 的统一权限，也不动别的成员。
+    const switched = await sessionsApi.setPermissionMode({ sessionId: item.sessionId, mode: "full-access" }).then((result) => result.ok, () => false);
+    if (!switched) throw new ApprovalPartialError();
+    // 让该会话的权限投影马上更新（没在观察的会话是空操作，打开它的标签时会重读）。
+    await bridge?.refreshRelated(item.sessionId).catch(() => undefined);
+  }, [bridge]);
 
   return { items: state.items, decide, loading: state.loading };
 }

@@ -4,6 +4,7 @@ import { agentMessageBody, subagentActivationStatusLabel, type MessageBlock } fr
 import { Button } from "../ui/Button";
 import { useRunTargetContext } from "../../target/run-target-context";
 import { BackgroundTaskLinkContext } from "./BashRunBlock";
+import { spaceNoticeBody, spaceNoticeLabel } from "../space/model/space-notices";
 import { pluginEditNoticeLabel } from "./plugin-edit-model";
 
 type BackgroundNoticeMessage = Extract<MessageBlock, { kind: "background_notice" }>;
@@ -22,8 +23,9 @@ const BODY_CLASS =
 
 const STATUS_LABELS: Record<string, string> = { completed: "已完成", failed: "失败", stopped: "已停止", lost: "已失联", output_match: "输出匹配", subscription_stopped: "输出订阅已停止" };
 
-/** 插件修改的结果：「插件修改 ‹修改名› 已生效」「… 未生效 · 加载失败」。子智能体一次激活结束：「子智能体 ‹描述› 已完成」；子智能体发来消息：「‹描述› 发来消息」；Bash 照旧（front-子Agent与后台任务规范.md §2.1）。 */
-export function backgroundNoticeLabel(message: Pick<BackgroundNoticeMessage, "taskKind" | "title" | "status">): string {
+/** 插件修改的结果：「插件修改 ‹修改名› 已生效」「… 未生效 · 加载失败」。子智能体一次激活结束：「子智能体 ‹描述› 已完成」；子智能体发来消息：「‹描述› 发来消息」；Space 里读到的消息：「‹发信人› 发来消息」「外面来的消息」；Bash 照旧（front-子Agent与后台任务规范.md §2.1）。 */
+export function backgroundNoticeLabel(message: Pick<BackgroundNoticeMessage, "taskKind" | "title" | "status" | "content">): string {
+  if (message.taskKind === "space") return spaceNoticeLabel(message);
   if (message.taskKind === "subagent") return `子智能体 ${message.title} ${subagentActivationStatusLabel(message.status)}`;
   if (message.taskKind === "agent_message") return `${message.title} 发来消息`;
   if (message.taskKind === "plugin-edit") return pluginEditNoticeLabel(message);
@@ -32,7 +34,7 @@ export function backgroundNoticeLabel(message: Pick<BackgroundNoticeMessage, "ta
 }
 
 /** 展开后显示的内容：子智能体完成看结论（没有就看 summary），来信看正文，Bash 看通知原文。 */
-export function backgroundNoticeBody(message: Pick<BackgroundNoticeMessage, "taskKind" | "content">): string {
+export function backgroundNoticeBody(message: Pick<BackgroundNoticeMessage, "taskKind" | "content" | "status">): string {
   if (message.taskKind === "subagent") {
     // 新通知（登记表的 `<task_notification>`）里结论保持原文；老会话的 `<subagent_notification>` 里结论是转义过的。
     const closing = xmlText(message.content, "closing_message", !message.content.startsWith("<task_notification>"));
@@ -41,6 +43,7 @@ export function backgroundNoticeBody(message: Pick<BackgroundNoticeMessage, "tas
     return [closing && closing !== "(no closing message)" ? closing : summary, note].filter(Boolean).join("\n\n") || message.content;
   }
   if (message.taskKind === "agent_message") return agentMessageBody(message.content);
+  if (message.taskKind === "space") return spaceNoticeBody(message);
   return message.content;
 }
 

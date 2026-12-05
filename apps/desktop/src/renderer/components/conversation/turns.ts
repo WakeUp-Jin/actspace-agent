@@ -38,7 +38,17 @@ const TOOL_LOG_MESSAGE_KINDS = new Set<MessageBlock["kind"]>([
 ]);
 const DIFF_MESSAGE_KINDS = new Set<MessageBlock["kind"]>(["edit_diff", "write_diff"]);
 
-export function groupMessagesIntoTurns(messages: MessageBlock[]): ConversationTurn[] {
+/** Space 通知（信、结果通知、外部消息被收信会话读到）：Space 的标签里由消息流里的行代替，不再画成这一轮的开头。 */
+export function isSpaceNotice(message: MessageBlock): message is BackgroundNoticeBlock {
+  return message.kind === "background_notice" && message.taskKind === "space";
+}
+
+export type GroupTurnsOptions = {
+  /** 不画 Space 通知（Space 标签用）：处理方式和子智能体完成通知一样，唤醒空闲会话的只断开上一轮。 */
+  readonly hideSpaceNotices?: boolean;
+};
+
+export function groupMessagesIntoTurns(messages: MessageBlock[], options: GroupTurnsOptions = {}): ConversationTurn[] {
   const turns: ConversationTurn[] = [];
   let currentTurn: ConversationTurn | null = null;
 
@@ -56,7 +66,7 @@ export function groupMessagesIntoTurns(messages: MessageBlock[]): ConversationTu
     const opensTurn = message.kind === "background_notice" && (message.opensTurn !== false || !currentTurn);
 
     // 子智能体完成通知不显示（派发卡片已经变成完成）：轮内读到的直接跳过；唤醒空闲会话的只断开上一轮，后面的回复自成一轮。
-    if (message.kind === "background_notice" && isSubagentCompletionNotice(message)) {
+    if (message.kind === "background_notice" && (isSubagentCompletionNotice(message) || (options.hideSpaceNotices && isSpaceNotice(message)))) {
       if (opensTurn) currentTurn = null;
       continue;
     }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ConversationTurn } from "../components/conversation/turns";
 import type { SpaceEvent } from "../components/space/model/space-selectors";
-import { DIVIDER_GAP_MS, buildTimeline, dividerText, mergeTimeline, turnTime, withDividers, type TimelineItem } from "../components/space/session/space-timeline";
+import { DIVIDER_GAP_MS, buildTimeline, dividerText, joinsPreviousRow, mergeTimeline, turnTime, withDividers, type TimelineItem } from "../components/space/session/space-timeline";
 
 const T0 = Date.parse("2026-12-04T10:00:00.000Z");
 const at = (minutes: number) => new Date(T0 + minutes * 60_000).toISOString();
@@ -101,5 +101,21 @@ describe("dividerText", () => {
 
   it("无法解析的时间给空串", () => {
     expect(dividerText("oops", now)).toBe("");
+  });
+});
+
+describe("joinsPreviousRow（连续派活行挨在一起）", () => {
+  const dispatch = (key: string, minutes: number): SpaceEvent => ({ key, at: at(minutes), involves: [], type: "dispatch", task: {} }) as unknown as SpaceEvent;
+  const [d1, d2, j, t] = [
+    ...mergeTimeline([], [dispatch("task:T1", 0), dispatch("task:T2", 1), event("join:a", 2)]),
+    ...mergeTimeline([turn("t1", 5)], []),
+  ] as [TimelineItem, TimelineItem, TimelineItem, TimelineItem];
+
+  it("前一项和这一项都是派活才挨在一起", () => {
+    expect(joinsPreviousRow(d1, d2)).toBe(true);
+    expect(joinsPreviousRow(undefined, d1)).toBe(false);
+    expect(joinsPreviousRow(d2, j)).toBe(false);
+    expect(joinsPreviousRow(j, d1)).toBe(false);
+    expect(joinsPreviousRow(d1, t)).toBe(false);
   });
 });

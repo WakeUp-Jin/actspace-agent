@@ -28,6 +28,7 @@ import {
   type SubscriptionSaved,
   type SubscriptionView,
 } from "@actspace/shared";
+import type { PermissionMode } from "@actspace/shared/runtime-v2";
 import type { MockClock } from "./clock";
 import { createMockSession, type MockSession } from "./mock-db";
 import { MOCK_SOURCES } from "./space-sources-fixture";
@@ -122,7 +123,7 @@ export class MockSpaceStore {
     const { record } = space;
     return {
       id: record.id, name: record.name, avatar: record.avatar, state: record.state, memberCount: record.members.length,
-      awaitingDecision: this.awaitingDecision(space), createdAt: record.createdAt, ...(record.archivedAt ? { archivedAt: record.archivedAt } : {}),
+      awaitingDecision: this.awaitingDecision(space), ...(record.workDir ? { workDir: record.workDir } : {}), createdAt: record.createdAt, ...(record.archivedAt ? { archivedAt: record.archivedAt } : {}),
     };
   }
 
@@ -168,11 +169,31 @@ export class MockSpaceStore {
     const session = createMockSession(this.clock.db, { id: this.nextId(`ses_${spaceId}`), title });
     session.space = { spaceId, role };
     if (agentId) session.ownerAgentId = agentId;
+    // Space 里的会话照 Space 的统一权限建（缺字段按「替我审批」），和真实服务一致。
+    session.permissionMode = this.spaces.get(spaceId)?.record.memberPermission ?? "auto-review";
     return session;
   }
 
+  /**
+   * 一条会话的权限变了：记下；切到「完全权限」时，它排着的审批作废（和真实 Host 一样重新判断，mock 里当作都通过），
+   * 「等你决定」随之清掉，托盘里它的审批就消失了。
+   */
+  applySessionPermission(sessionId: string, mode: PermissionMode): void {
+    const db = this.clock.db;
+    const session = db.sessions.get(sessionId);
+    if (session) session.permissionMode = mode;
+    const spaceId = session?.space?.spaceId;
+    const space = spaceId ? this.spaces.get(spaceId) : undefined;
+    if (!space || mode !== "full-access") return;
+    db.pendingApprovals.delete(sessionId);
+    if (space.states.get(sessionId)?.status === "awaiting-decision") {
+      this.setStatus(space, sessionId, "working");
+      this.refreshAwaiting(space);
+    }
+  }
+
   emptySpace(record: SpaceRecord): MockSpace {
-    const space: MockSpace = { record, states: new Map(), board: { version: 0, tasks: [], notices: [] }, messages: [], library: [], subscriptions: [], proposals: [] };
+    const space: MockSpace = { record: { memberPermission: "auto-review", ...record }, states: new Map(), board: { version: 0, tasks: [], notices: [] }, messages: [], library: [], subscriptions: [], proposals: [] };
     this.spaces.set(record.id, space);
     return space;
   }

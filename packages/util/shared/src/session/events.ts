@@ -59,10 +59,11 @@ export type UserMessagePayload = {
  * `agent_message` 来自另一个智能体的 `send_message`（`taskId` 为发送方 agent id）；`agent` 只出现在老会话；
  * `plugin-edit` 是插件修改的结果通知（`taskId` 为修改名，`status` 取 `applied | apply-failed | restart-failed | merge-failed`）；
  * `evaluation` 是被动修改的评估结果通知，写进 Harness 工程师的会话（`taskId` 为修改名，`status` 取 `evaluation-worse` 等），按通用后台通知显示。
+ * `space` 是 Space 里的消息被收信会话读到（`taskId` 为 `space:<流水 id>`，`status` 是投递种类 `agent | result | external`），正文是带发信人的包装文字；Space 标签里不画，在 Space 以外画成一行。
  */
 export type BackgroundNotice = {
   taskId: string;
-  taskKind: "bash" | "agent" | "subagent" | "agent_message" | "plugin-edit" | "evaluation";
+  taskKind: "bash" | "agent" | "subagent" | "agent_message" | "plugin-edit" | "evaluation" | "space";
   title: string;
   status: string;
   /**

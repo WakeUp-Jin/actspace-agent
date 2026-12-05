@@ -266,7 +266,12 @@ export function createSpaceMock(clock: MockClock): Pick<MockHandlers, "agents" |
       }),
       update: async ({ spaceId, patch }) => mockCall(() => {
         const space = store.activeSpace(spaceId);
+        // 统一权限：改所有成员和协调 Agent 的会话（包括单独改过的）。
+        if (patch.memberPermission !== undefined) {
+          for (const sessionId of store.sessionIdsOf(space)) store.applySessionPermission(sessionId, patch.memberPermission);
+        }
         return store.replaceRecord(space, {
+          ...(patch.memberPermission !== undefined ? { memberPermission: patch.memberPermission } : {}),
           ...(patch.name !== undefined ? { name: requireName(patch.name, "Space") } : {}),
           ...(patch.instructions !== undefined ? { instructions: patch.instructions.trim() } : {}),
           ...(patch.workDir !== undefined ? { workDir: patch.workDir ?? undefined } : {}),

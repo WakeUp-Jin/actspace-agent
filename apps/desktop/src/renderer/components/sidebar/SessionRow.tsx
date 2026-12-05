@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
 import { Archive, ArchiveArrowUp, GitFork, Ellipsis, Pin, PinOff } from "lucide-react";
 import type { SessionListItem } from "@actspace/shared";
-import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/Tooltip";
+import { Tooltip, TooltipTrigger } from "../ui/Tooltip";
+import { RowTooltipContent } from "./RowTooltipContent";
 import { IconButton } from "../ui/IconButton";
 import { Popover, PopoverAnchor, PopoverContent } from "../ui/Popover";
 import { ContextMenu, ContextMenuTrigger } from "../ui/ContextMenu";
@@ -361,17 +362,7 @@ export function SessionRow({
             </div>
           </ContextMenuTrigger>
         </TooltipTrigger>
-        <TooltipContent
-          side="right"
-          align="start"
-          sideOffset={8}
-          className="max-w-[360px] select-none px-2.5 py-2 font-normal"
-        >
-          <span className="block text-act-xs font-medium text-text-main">{displayTitle}</span>
-          <span className="mt-0.5 block text-act-xxs font-normal text-text-muted [overflow-wrap:anywhere]">
-            {workspaceRoot ?? "工作区路径不可用"}
-          </span>
-        </TooltipContent>
+        <RowTooltipContent title={displayTitle} detail={workspaceRoot ?? "工作区路径不可用"} />
       </Tooltip>
       <SessionContextMenuContent
         title={displayTitle}

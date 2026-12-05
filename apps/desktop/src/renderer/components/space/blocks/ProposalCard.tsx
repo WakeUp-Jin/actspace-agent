@@ -40,7 +40,7 @@ export function summarizeProposal(proposal: SubscriptionProposal, definition: So
   return parts.join(" · ");
 }
 
-/** 订阅提议卡：协调 Agent 想加一条订阅。同意并填写 = 打开设置页订阅表单，保存成功后卡片才变灰；不用 = 直接结束。 */
+/** 订阅提议卡（只画待处理的）：协调 Agent 想加一条订阅。同意并填写 = 打开设置页订阅表单，保存成功后卡片消失；不用 = 直接结束。 */
 export const ProposalCard = memo(function ProposalCard({ proposal: initial, eventKey, spaceId }: { proposal: SubscriptionProposal; eventKey: string; spaceId: string }) {
   const lit = useEventHighlight(spaceId, eventKey);
   const archived = useArchived(spaceId);
@@ -64,15 +64,6 @@ export const ProposalCard = memo(function ProposalCard({ proposal: initial, even
     }
   };
 
-  if (proposal.status !== "pending") {
-    return (
-      <EventShell eventKey={eventKey} lit={lit} label="订阅提议" className="rounded-act-lg border border-dashed border-line px-3 py-2.5">
-        <p className="text-act-sm leading-relaxed text-text-faint">
-          {proposal.status === "approved" ? `订阅「${name}」已加上。` : `没有加「${name}」这条订阅。`}
-        </p>
-      </EventShell>
-    );
-  }
   const summary = summarizeProposal(proposal, definition);
   return (
     <EventShell eventKey={eventKey} lit={lit} label="订阅提议" className={`${CARD_CLASS} flex items-start gap-3 p-3`}>
