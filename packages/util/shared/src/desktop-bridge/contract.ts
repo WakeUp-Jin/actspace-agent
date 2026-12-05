@@ -220,8 +220,8 @@ export const desktopBridgeContract = {
     unobserve: invoke<string, S.SpaceCallResult<void>>(CH.unobserveSpace),
   },
   /**
-   * 订阅和来源账号（Space V1）。密钥只进不出：界面提交的明文进来，读回只有「已设置」；
-   * 系统生成的密钥只在 create / update / saveAccount / decideProposal(approve) 那次返回的 `generatedSecret` 里带一次。
+   * 订阅和渠道（Space V1、V1-07）。密钥只进不出：界面提交的明文进来，读回只有「已设置」；
+   * 系统生成的密钥只在 create / update / decideProposal(approve) 那次返回的 `generatedSecret` 里带一次。
    */
   subscriptions: {
     list: invoke<string, S.SpaceCallResult<S.SubscriptionView[]>>(CH.listSubscriptions),
@@ -230,9 +230,11 @@ export const desktopBridgeContract = {
     delete: invoke<S.SubscriptionDeleteRequest, S.SpaceCallResult<void>>(CH.deleteSubscription),
     test: invoke<S.SubscriptionTestRequest, S.SpaceCallResult<S.SourceTestResult>>(CH.testSubscriptionSource),
     sources: invoke<void, S.SpaceCallResult<S.SourceDefinition[]>>(CH.listSubscriptionSources),
-    listAccounts: invoke<void, S.SpaceCallResult<S.SourceAccount[]>>(CH.listSourceAccounts),
-    saveAccount: invoke<S.SourceAccountSaveRequest, S.SpaceCallResult<S.SourceAccountSaved>>(CH.saveSourceAccount),
-    deleteAccount: invoke<string, S.SpaceCallResult<void>>(CH.deleteSourceAccount),
+    listChannels: invoke<void, S.SpaceCallResult<S.ChannelView[]>>(CH.listChannels),
+    saveChannel: invoke<S.ChannelSaveRequest, S.SpaceCallResult<S.ChannelView>>(CH.saveChannel),
+    deleteChannel: invoke<string, S.SpaceCallResult<void>>(CH.deleteChannel),
+    /** 「按群指定」的可选项（飞书：机器人所在的群）。 */
+    routeTargets: invoke<S.ChannelRouteTargetsRequest, S.SpaceCallResult<S.RouteTarget[]>>(CH.listChannelRouteTargets),
     listProposals: invoke<string, S.SpaceCallResult<S.SubscriptionProposal[]>>(CH.listSubscriptionProposals),
     decideProposal: invoke<S.SubscriptionProposalDecideRequest, S.SpaceCallResult<S.SubscriptionSaved | null>>(CH.decideSubscriptionProposal),
     /** 重发失败的对外回复（只有失败的才行，已发出的拒绝并写明原因）。 */
