@@ -100,7 +100,19 @@ export function createLiveRunStore(terminalLimit = TERMINAL_RUN_LIMIT, options: 
     if (cached) return cached;
     const run = runs.get(sessionId);
     if (!run) return IDLE_VIEW;
-    const blocks = streamingStateToBlocks(run.state, run.agentRunId);
+    let blocks = streamingStateToBlocks(run.state, run.agentRunId);
+    if (run.completedThinking?.length) {
+      // 只处理当前 run 的已观察段与底稿块，沿用视图缓存；不读取会话历史。
+      const completed = new Set(run.completedThinking.map(block => block.content.trim()));
+      blocks = blocks.filter(block => block.kind !== "thinking" || !completed.has(block.content.trim()));
+      // 底稿里的思考重新从 0 编号；接在已观察的段之后，避免 durable 尚未到达时 live 自己撞 key。
+      let thinkingIndex = run.completedThinking.length;
+      for (let index = 0; index < blocks.length; index += 1) {
+        const block = blocks[index]!;
+        if (block.kind === "thinking") blocks[index] = { ...block, id: `turn:${run.agentRunId}:thinking:${thinkingIndex++}` };
+      }
+      blocks = [...run.completedThinking, ...blocks];
+    }
     const next: LiveRunView = { blocks: run.userBlock ? [run.userBlock, ...blocks] : blocks, isStreaming: true, isAborting: run.aborting, runId: run.agentRunId, recovered: run.recovered === true };
     views.set(sessionId, next);
     return next;

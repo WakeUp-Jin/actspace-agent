@@ -75,6 +75,7 @@ App 只负责把这些 store 装配起来、把事件接到对应的 store，以
   - 底稿的 `runId` 与这个运行不同（读取时运行已换）时只用 revision 截断，不灌文字。
   - 压缩操作恢复的 run 没有底稿，直接丢弃它的正文增量。
   - 远程会话（Web 端、远程 Host）的适配器按 `afterRevision` 分页回放底稿，跳过投影里已经定稿的消息，再推 `live_output_baseline`，界面侧逻辑相同。
+  - 桌面远端同一 run 的 `recoveredReset` 保留本机已经观察到的已完成思考及计时（`SessionRunState.completedThinking`），未定稿段仍从底稿重建。计时只随当前 run 保留，换 run / 运行结束即释放；冷启动不补算历史用时。
   - 待审批工具从 accepted `tool/call.args` 恢复 preview，本机用 `browseToolDetail`，远端用 `sessions.tool` 的单调用索引读取。`approvals.listPending` 的 recovery 不能用空 args 替代真实输入；仅当某条详情读取失败或缺少 accepted call 时，该条按资源摘要恢复，其余审批照常返回，不让单条失败中断整张列表。远端重连和桌面关闭重开共用这条路径。结构化审批理由取 `reasons[].message`。
 - **订阅隔离**：每帧变的数据不进 App 状态和粗粒度 context。消息序列在 `R/session/transcript-context.tsx` 的 transcript store 里，消息区用 `useTranscriptMessages()`，外壳只用 `useTranscriptSelect(selector, isEqual)` 取派生小值；投影派生值用 `SessionProjectionContext.tsx` 的 `useProjectionSelect(selector, isEqual)`，只认当前会话自己的 cell / overlay，后台会话的事件不触发重渲染。App 只从 live run 取 `useLiveRunSelect` 给的小状态。侧栏、右栏外壳、输入框外壳、`WorkbenchLayout` 用 `memo`，流式时不随帧渲染；selector 和 isEqual 用模块级函数。`render-isolation.test.tsx` 守住这条：100 帧流式下侧栏、右栏、输入框外壳渲染 0 次。
 - **按引用跳过**：`TurnView` 逐条比较消息块引用，`AssistantReply`、`MarkdownProse` 用 `memo`。新增给这些组件的 props 必须是稳定引用（`useCallback` / 常量），否则整页历史每帧都会重渲染。
@@ -115,6 +116,7 @@ mergeTranscript(
    - record 没有块时，退回用 events 现算，同样过滤正在流式的 run。
 2. **user 去重**：durable 已有相同 renderKey 的 user 块时，丢掉 live 的占位 user 块，保留 durable 的。
 3. **追加 live 块**。没有 durable 对应物的块（steer 插入的 user、workspace-preparation）保持原样显示，不套用「run 完成后整组让位」。恢复的 run 里 live 的正文 / 思考从实时底稿开始：消息定稿后 durable 里出现同一 run、同样内容的块，live 的这一块不再显示；live 块的序号从底稿重新数，与 durable 同一 run 的 renderKey 撞上时加 `:live` 后缀。规则与 Web 端（`apps/web` 的 transcript-model）一致。
+   - 桌面同 run 重连携带的已完成思考与 durable 匹配时，只把本机已测得的完成态 / 计时装饰到返回块，不修改持久事实、不重复显示；底稿仍含同一已完成思考时也只显示一次。
 4. **本地装饰**：不在流式时追加压缩失败块；后台 bash 状态（`bashUpdates`）覆写 durable bash 块的 `backgroundStatus` / `exitCode`。
 5. **回退进行中**（`local.rewindFromSeq`，来自 `SessionLocalState.rewinding`）：durable 部分截到 `sourceSeq >= fromSeq` 的第一块之前，被编辑轮及之后不再显示，新提问由乐观 run 显示。会话重载完清掉。
 

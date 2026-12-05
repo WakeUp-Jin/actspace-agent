@@ -780,7 +780,10 @@ export function App() {
       }
       let run = liveRuns.get(event.sessionId);
       if (event.type === "agent_run_started" && (event.recoveredReset || !run || run.agentRunId !== event.agentRunId)) {
-        run = { sessionId: event.sessionId, agentRunId: event.agentRunId, recovered: event.recoveredReset === true, state: createEmptyStreamingState(), userBlock: null, aborting: false };
+        const completedThinking = event.recoveredReset && run?.agentRunId === event.agentRunId
+          ? liveRuns.view(event.sessionId).blocks.filter((block): block is Extract<MessageBlock, { kind: "thinking" }> => block.kind === "thinking" && block.status === "completed")
+          : [];
+        run = { sessionId: event.sessionId, agentRunId: event.agentRunId, recovered: event.recoveredReset === true, ...(completedThinking.length ? { completedThinking } : {}), state: createEmptyStreamingState(), userBlock: null, aborting: false };
         liveRuns.start(run);
         void readSessionPage(event.sessionId);
       }
