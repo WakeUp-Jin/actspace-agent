@@ -39,8 +39,9 @@ const TaskRow = /* @__PURE__ */ memo(function TaskRow({ task, detail, lit, open,
         <span title={`派给 ${name}`}><PartyAvatar party={assignee} spaceAvatar={detail.space.avatar} size={18} /></span>
         <ChevronDown size={12} aria-hidden="true" className={`text-text-faint transition-transform duration-(--motion-base) ${open ? "rotate-180" : ""}`} />
       </PlainButton>
+      {/* 展开内容平铺在标题下，左缘对齐标题文字：px-2(8) + 状态图标 18 + gap 8 + 编号 26 + gap 8 = 68px = ml-17 */}
       {open ? (
-        <div className="space-row-fresh mb-2 ml-8 mr-2 flex flex-col gap-1 rounded-act-md bg-surface-subtle px-2.5 py-2 text-act-xs leading-relaxed text-text-main">
+        <div className="space-row-fresh mb-2 ml-17 mr-2 mt-0.5 flex flex-col gap-1 text-act-xs leading-relaxed text-text-main">
           <div><span className="mr-1.5 text-text-faint">具体要求</span>{task.detail || "没有写具体要求"}</div>
           <div><span className="mr-1.5 text-text-faint">最近进展</span>{task.note ? task.note : "还没有进展"}</div>
           <div className="text-text-muted">派给 {name} · {TASK_STATUS_LABEL[task.status]} · {agoText(task.updatedAt)}</div>
