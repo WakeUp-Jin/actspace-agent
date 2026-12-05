@@ -87,7 +87,7 @@
 | [`stats-read-model`](stats-read-model.md) | 统计读取 | 用量、Harness 统计和上下文历史的可丢弃读取模型 | `stats.read-model` | 重启应用后生效 |
 | [`harness-evaluation`](harness-evaluation.md) | Harness 评估 | 用 Harbor 对比当前版本和候选版本 | `harness.evaluation` | 重启应用后生效 |
 | [`harness-engineer`](harness-engineer.md) | Harness 自进化 | 调度 Harness 工程师，提供自进化页用的服务 | `harness.evolution`、`harness.input-sources` | 重启应用后生效 |
-| [`subscription`](subscription.md) | 外部订阅 | 把飞书、邮件等外部来源的事件按订阅投进 Space，并管理来源账号 | `im.subscription` | 重启应用后生效 |
+| [`subscription`](subscription.md) | 外部订阅 | 把飞书、邮件等外部来源的事件按订阅投进 Space，并管理渠道 | `im.subscription` | 重启应用后生效 |
 | [`im-feishu`](im-feishu.md) | 飞书来源 | 接收飞书群消息和机器人消息，订阅用 | `im.feishu` | 重启应用后生效 |
 | [`im-schedule`](im-schedule.md) | 定时来源 | 按时间点或 cron 表达式产生事件，订阅用 | `im.schedule` | 重启应用后生效 |
 | [`im-github`](im-github.md) | GitHub 来源 | 接收 GitHub 仓库的 issue、PR 等事件，订阅用 | `im.github` | 重启应用后生效 |
