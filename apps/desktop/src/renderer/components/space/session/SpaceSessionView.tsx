@@ -96,9 +96,12 @@ function SpaceSessionBody({ spaceId, tabKey, sessionId, runtime }: { spaceId: st
     if (!highlight || highlight.kind !== "message") return;
     const merged = mailLinks.get(highlight.id);
     const key = merged === undefined ? highlight.id : `task:${merged}`;
+    const selector = `[data-event-key="${CSS.escape(key)}"]`;
+    // 目标块已经在 DOM 里（只是收着），找到才停掉贴底：它命中时会展开，内容变高触发贴底跟随，会把下面的平滑滚动顶回底部。
+    if (stick.scrollRef.current?.querySelector(selector)) stick.release();
     window.cancelAnimationFrame(scrollFrame.current);
     scrollFrame.current = window.requestAnimationFrame(() => {
-      const target = stick.scrollRef.current?.querySelector(`[data-event-key="${CSS.escape(key)}"]`);
+      const target = stick.scrollRef.current?.querySelector(selector);
       if (target) target.scrollIntoView({ block: "center", behavior: "smooth" });
       else viewActions.clearHighlight(spaceId);
     });
