@@ -89,7 +89,7 @@ describe("durable reply lifecycle", () => {
       await f.service.flushPending(); await f.service.dispose();
       await vi.advanceTimersByTimeAsync(5_000);
       next = createSubscriptionService(f.options); const restored = fakeSource(); next.registerSource(restored.registration);
-      await next.open(); await next.listAccounts(); await next.flushPending();
+      await next.open(); await next.listChannels(); await next.flushPending();
       expect(restored.send).toHaveBeenCalledTimes(1);
       expect(restored.send.mock.calls[0]![0].replyId).toBe(first.replyId);
       expect(await next.replyExternal({ spaceId: "spc_one", eventId: "evt-1", text: "answer" })).toMatchObject({ state: "sent", replyId: first.replyId });

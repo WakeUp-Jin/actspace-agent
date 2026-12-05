@@ -2,23 +2,39 @@ import { createHash } from "node:crypto";
 import { TextDecoder } from "node:util";
 import { ImapFlow, type FetchMessageObject, type MessageStructureObject } from "imapflow";
 import nodemailer from "nodemailer";
-import type { OutboundReply, SourceAbortSignal, SourceConfigSchema, SourceHost, SourcePlugin, SourceReceiveResult, SourceRuntimeAccount, SourceTestInput, SourceTestResult } from "@actspace/shared";
+import type { OutboundReply, SourceAbortSignal, SourceAccountPreset, SourceConfigSchema, SourceHost, SourcePlugin, SourceReceiveResult, SourceRuntimeAccount, SourceTestInput, SourceTestResult } from "@actspace/shared";
 import { runAccounts, waitForAbort } from "./accounts.js";
 import { SOURCE_TEXTS } from "./texts.js";
 
 export const configSchema: SourceConfigSchema = {
   account: [
     { key: "email", label: "邮箱地址", type: "text", required: true },
-    { key: "imapHost", label: "IMAP 服务器", type: "text", required: true },
-    { key: "imapPort", label: "IMAP 端口", type: "number", required: true, default: 993 },
-    { key: "imapSecure", label: "IMAP 直接使用 TLS", type: "boolean", default: true },
-    { key: "smtpHost", label: "SMTP 服务器", type: "text", required: true },
-    { key: "smtpPort", label: "SMTP 端口", type: "number", required: true, default: 465 },
-    { key: "smtpSecure", label: "SMTP 直接使用 TLS", type: "boolean", default: true },
+    { key: "imapHost", label: "IMAP 服务器", type: "text", required: true, advanced: true },
+    { key: "imapPort", label: "IMAP 端口", type: "number", required: true, default: 993, advanced: true },
+    { key: "imapSecure", label: "IMAP 直接使用 TLS", type: "boolean", default: true, advanced: true },
+    { key: "smtpHost", label: "SMTP 服务器", type: "text", required: true, advanced: true },
+    { key: "smtpPort", label: "SMTP 端口", type: "number", required: true, default: 465, advanced: true },
+    { key: "smtpSecure", label: "SMTP 直接使用 TLS", type: "boolean", default: true, advanced: true },
     { key: "secret", label: "密码或授权码", type: "secret", required: true, description: "仅支持密码或授权码，不支持 OAuth 登录。" },
   ],
   filter: [{ key: "senders", label: "发信人白名单", type: "list", required: true, description: "至少填写一个完整邮箱地址；不接收白名单以外的邮件。" }],
 };
+/**
+ * 按邮箱后缀预填服务器（V1-07 C9），界面自己不写死任何邮箱服务器。Outlook 只支持 OAuth，第一版用不了，不放进来。
+ * 多数是 IMAP 993 + TLS、SMTP 465 + TLS；iCloud 发信走 587 + STARTTLS，所以每一项都把端口和 TLS 写全。
+ */
+const preset = (suffixes: string[], imapHost: string, smtpHost: string, smtp: { port: number; secure: boolean } = { port: 465, secure: true }): SourceAccountPreset => ({
+  field: "email", suffixes,
+  values: { imapHost, imapPort: 993, imapSecure: true, smtpHost, smtpPort: smtp.port, smtpSecure: smtp.secure },
+});
+export const accountPresets: readonly SourceAccountPreset[] = [
+  preset(["qq.com", "foxmail.com"], "imap.qq.com", "smtp.qq.com"),
+  preset(["163.com"], "imap.163.com", "smtp.163.com"),
+  preset(["126.com"], "imap.126.com", "smtp.126.com"),
+  preset(["yeah.net"], "imap.yeah.net", "smtp.yeah.net"),
+  preset(["gmail.com"], "imap.gmail.com", "smtp.gmail.com"),
+  preset(["icloud.com", "me.com"], "imap.mail.me.com", "smtp.mail.me.com", { port: 587, secure: false }),
+];
 const CLIENT_INFO = Object.freeze({ name: "ActSpace", version: "1.0.0", vendor: "ActSpace" });
 
 function settings(account: SourceRuntimeAccount) {

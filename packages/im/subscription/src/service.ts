@@ -2,10 +2,11 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import {
   homePath, isSpaceId, SpaceServiceError,
-  type ContextTextGetter, type ExternalEvent, type SourceAccount, type SourceAccountInput, type SourceAccountSaved, type SubscriptionSaved, type SourceConfiguration, type SourceDefinition,
+  type ChannelInput, type ChannelStatus, type ChannelView, type ContextTextGetter, type ExternalEvent, type RouteTarget, type RouteTargetsInput,
+  type SourceAccount, type SubscriptionSaved, type SourceConfiguration, type SourceDefinition,
   type SourceField, type SourceHealth, type SourceReceiveResult, type SourceRegistration, type SourceRuntimeAccount,
   type SourceTestInput, type SourceTestResult, type SpaceDeliverPort, type SpaceJsonValue, type SubscriptionChange,
-  type SubscriptionInput, type SubscriptionPatch, type SubscriptionProposal, type SubscriptionProposalInput,
+  type SubscriptionInput, type SubscriptionPatch, type SubscriptionProposal, type SubscriptionProposalInput, type SubscriptionRecord,
   type SubscriptionService, type SubscriptionStatus, type SubscriptionView, type Unsubscribe,
   type ReplyExternalRequest, type ReplyExternalResult, type ReplyRetryRequest,
 } from "@actspace/shared";
@@ -30,6 +31,9 @@ export class Subscriptions implements SubscriptionService {
   #spaces = new Map<string, SpaceState>();
   #runtimes = new Map<string, SourceRuntime>();
   #statuses = new Map<string, SubscriptionStatus>();
+  /** 来源上报的账号健康（V1-07 渠道状态汇总用）；`#kindHealth` 是来源整体的上报，账号没单独上报过时兜底。 */
+  #accountHealth = new Map<string, SourceHealth>();
+  #kindHealth = new Map<string, SourceHealth>();
   #observers = new Map<string, Set<(change: SubscriptionChange) => void>>();
   #knownSecrets = new Map<string, string>();
   #subscriptionSpace = new Map<string, string>();
@@ -47,13 +51,17 @@ export class Subscriptions implements SubscriptionService {
     return this.#open;
   }
   async #initialize(): Promise<void> {
-    this.#global = await this.#storage.readGlobal();
+    const stored = await this.#storage.readGlobal();
+    this.#global = { ...stored, accounts: stored.accounts.map(normalizeAccount) };
     let directories: import("node:fs").Dirent[];
     try { directories = await readdir(homePath(this.options.dataRoot, "spaces"), { withFileTypes: true }); }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; directories = []; }
     for (const directory of directories) {
       if (directory.isDirectory() && isSpaceId(directory.name)) await this.#loadSpace(directory.name);
     }
+    await this.#migrateChannels();
+    // 启动对齐：来源已经登记的渠道，托管订阅按渠道记录重算一遍（没登记的等它登记时再对）。
+    for (const kind of this.#runtimes.keys()) await this.#alignKind(kind);
     await this.#refresh();
     this.#kick();
   }
@@ -103,6 +111,7 @@ export class Subscriptions implements SubscriptionService {
     const state = await this.#loadSpace(spaceId);
     this.#active(state);
     const registration = this.#source(input.source);
+    if (isChannelSource(registration.definition)) throw new SpaceServiceError("INVALID_ARGUMENT", this.#t("createChannel", { source: registration.definition.displayName }));
     this.#account(input.account, input.source);
     const id = `sub_${randomUUID()}`;
     const { value: secret, generated } = await this.#prepareSecret("subscription", id, input.secret, registration.definition.configSchema.filter);
@@ -126,6 +135,7 @@ export class Subscriptions implements SubscriptionService {
     return this.#mutate(async () => {
       const state = await this.#loadSpace(spaceId);
       const old = this.#subscription(state, subscriptionId);
+      this.#assertNotManaged(old);
       const fields = this.#source(old.source).definition.configSchema.filter;
       const account = patch.account ?? old.account;
       this.#account(account, old.source);
@@ -145,7 +155,7 @@ export class Subscriptions implements SubscriptionService {
   delete(spaceId: string, subscriptionId: string): Promise<void> {
     return this.#mutate(async () => {
       const state = await this.#loadSpace(spaceId);
-      this.#subscription(state, subscriptionId);
+      this.#assertNotManaged(this.#subscription(state, subscriptionId));
       const data = { ...state.data, subscriptions: state.data.subscriptions.filter(item => item.id !== subscriptionId) };
       await this.#persistSecret("subscription", subscriptionId, undefined, () => this.#storage.writeSpace(spaceId, data));
       state.data = data;
@@ -182,7 +192,7 @@ export class Subscriptions implements SubscriptionService {
       () => "Source connection failed; check the source configuration",
     );
     this.#runtimes.set(kind, runtime);
-    this.#run(this.#mutate(async () => { await this.#refresh(); this.#kick(); }));
+    this.#run(this.#mutate(async () => { await this.#alignKind(kind); await this.#dropChannelProposals(kind); await this.#refresh(); this.#kick(); }));
     return () => {
       if (this.#runtimes.get(kind) !== runtime) return;
       this.#runtimes.delete(kind);
@@ -192,38 +202,226 @@ export class Subscriptions implements SubscriptionService {
     };
   }
 
-  listAccounts(): Promise<readonly SourceAccount[]> {
-    return this.#mutate(async () => structuredClone(this.#global.accounts)); // perf-allow: configuration CRUD or public snapshot; not a per-request journal clone
+  // ---------- 渠道（V1-07）：全局的来源账号 + 默认 Space + 按群 / 仓库指定，背后用托管订阅分流 ----------
+
+  listChannels(): Promise<readonly ChannelView[]> {
+    return this.#mutate(async () => this.#global.accounts.map(account => this.#channelView(account)));
   }
-  saveAccount(input: SourceAccountInput): Promise<SourceAccountSaved> {
+  /** 一次保存就是整张表单：没给的 `routes`、`filter` 按默认（空）算，`replyAllowed` 默认打开；只有密钥「不给 = 保持原样」。 */
+  saveChannel(input: ChannelInput): Promise<ChannelView> {
     return this.#mutate(async () => {
-      const fields = this.#source(input.kind).definition.configSchema.account;
+      const registration = this.#source(input.kind);
+      const { definition } = registration;
+      if (!isChannelSource(definition)) throw new SpaceServiceError("INVALID_ARGUMENT", this.#t("channelNotSource", { source: definition.displayName }));
       const old = input.id ? this.#global.accounts.find(account => account.id === input.id) : undefined;
-      if (input.id && !old) throw new SpaceServiceError("NOT_FOUND", "Source account does not exist");
-      if (old && old.kind !== input.kind) throw new SpaceServiceError("INVALID_ARGUMENT", "Source account kind cannot change");
+      if (input.id && !old) throw new SpaceServiceError("NOT_FOUND", this.#t("channelNotFound"));
+      if (old && old.kind !== input.kind) throw new SpaceServiceError("INVALID_ARGUMENT", this.#t("channelKindFixed"));
+      if (typeof input.spaceId !== "string" || !input.spaceId) throw new SpaceServiceError("INVALID_ARGUMENT", this.#t("channelSpaceRequired"));
+      this.#assertSpaceId(input.spaceId);
       const id = old?.id ?? `acc_${randomUUID()}`;
-      const { value: secret, generated } = await this.#prepareSecret("account", id, input.secret, fields);
+      const accountFields = definition.configSchema.account;
+      const filterFields = definition.configSchema.filter;
+      const { value: secret } = await this.#prepareSecret("account", id, input.secret, accountFields);
+      const config = this.#fields(input.config, accountFields, secret);
+      const filter = this.#fields(input.filter ?? {}, filterFields, undefined);
+      const route = definition.channel?.route;
+      if (route?.targets === "source") delete filter[route.field];
+      const routes = this.#channelRoutes(definition, input.spaceId, input.routes ?? {}, filter);
+      // 新选的目标 Space 不能是归档的；原来就在用、后来才归档的不拦（归档状态在渠道行上显示）。
+      const before = new Set(old ? [old.spaceId, ...Object.values(old.routes)] : []);
+      for (const target of new Set([input.spaceId, ...Object.values(routes)])) {
+        const state = await this.#loadSpace(target);
+        if (state.data.archived && !before.has(target)) throw new SpaceServiceError("ARCHIVED", this.#t("channelSpaceArchived"));
+      }
       const now = new Date().toISOString();
       const account: SourceAccount = {
-        id, kind: input.kind, name: this.#name(input.name), config: this.#fields(input.config, fields, secret),
-        hasSecret: Boolean(secret), createdAt: old?.createdAt ?? now, updatedAt: now,
+        id, kind: input.kind, name: input.name?.trim() || channelAutoName(definition, config), config, hasSecret: Boolean(secret),
+        spaceId: input.spaceId, routes, filter, replyAllowed: input.replyAllowed ?? true,
+        createdAt: old?.createdAt ?? now, updatedAt: now,
       };
       const data = { ...this.#global, accounts: [...this.#global.accounts.filter(item => item.id !== id), account] };
+      // 先写全局的渠道记录，再写各 Space 的订阅文件；中途失败，下次启动时对齐。
       await this.#persistSecret("account", id, secret, () => this.#storage.writeGlobal(data)); this.#global = data;
+      await this.#syncChannel(id);
       await this.#refresh();
-      return this.#saved(structuredClone(account), generated ? secret : undefined); // perf-allow: configuration CRUD or public snapshot; not a per-request journal clone
+      return this.#channelView(account);
     });
   }
-  deleteAccount(accountId: string): Promise<void> {
+  deleteChannel(channelId: string): Promise<void> {
     return this.#mutate(async () => {
-      if (!this.#global.accounts.some(account => account.id === accountId)) throw new SpaceServiceError("NOT_FOUND", "Source account does not exist");
-      for (const state of this.#spaces.values()) {
-        if (state.data.subscriptions.some(subscription => subscription.account === accountId)) throw new SpaceServiceError("CONFLICT", "Source account is still used by a subscription");
-      }
-      const data = { ...this.#global, accounts: this.#global.accounts.filter(account => account.id !== accountId) };
-      await this.#persistSecret("account", accountId, undefined, () => this.#storage.writeGlobal(data)); this.#global = data;
+      if (!this.#global.accounts.some(account => account.id === channelId)) throw new SpaceServiceError("NOT_FOUND", this.#t("channelNotFound"));
+      const data = { ...this.#global, accounts: this.#global.accounts.filter(account => account.id !== channelId) };
+      await this.#persistSecret("account", channelId, undefined, () => this.#storage.writeGlobal(data)); this.#global = data;
+      await this.#syncChannel(channelId);
+      this.#accountHealth.delete(channelId);
       await this.#refresh();
     });
+  }
+  async routeTargets(input: RouteTargetsInput): Promise<readonly RouteTarget[]> {
+    await this.open();
+    const registration = this.#source(input.kind);
+    const plugin = registration.plugin;
+    if (!plugin.routeTargets) throw new SpaceServiceError("INVALID_ARGUMENT", this.#t("routeTargetsUnsupported", { source: registration.definition.displayName }));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const account = await this.#withSavedSecret(input.kind, input.account);
+      const targets = await Promise.race([
+        plugin.routeTargets(account),
+        new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("读取超时（15 秒），请检查网络后再试。")), 15_000); }),
+      ]);
+      return targets.map(target => ({ key: target.key, label: target.label }));
+    } catch (error) {
+      // 来源给的中文原因照样给用户看（比如没有权限该怎么开），但先把凭据抹掉。
+      const message = error instanceof Error && error.message ? this.#redact(error.message, [input.account.secret]) : this.#t("routeTargetsFailed");
+      throw new SpaceServiceError("INVALID_ARGUMENT", message);
+    } finally { if (timer) clearTimeout(timer); }
+  }
+
+  /** 旧数据没有这三项；读出来时补上默认值。 */
+  #channelView(account: SourceAccount): ChannelView {
+    return { ...structuredClone(account), status: this.#channelStatus(account) }; // perf-allow: configuration CRUD or public snapshot; not a per-request journal clone
+  }
+  /** 汇总：没选 Space → idle；默认 Space 已归档 → space-archived；其余取这个账号上报的健康（还没上报就是 connecting）。 */
+  #channelStatus(account: SourceAccount): ChannelStatus {
+    if (!account.spaceId) return { state: "idle" };
+    const space = this.#spaces.get(account.spaceId);
+    if (!space) return { state: "idle" };
+    if (space.data.archived) return { state: "space-archived" };
+    if (!this.#runtimes.has(account.kind)) return { state: "error", reason: this.#t("channelSourceMissing") };
+    const health = this.#accountHealth.get(account.id) ?? this.#kindHealth.get(account.kind);
+    if (!health || health.state === "connecting" || health.state === "stopped") return { state: "connecting" };
+    if (health.state === "connected") return { state: "connected" };
+    return { state: "error", ...(health.reason ? { reason: this.#redact(health.reason) } : {}) };
+  }
+  /** 目标 Space 的合法性、去掉和默认 Space 相同的项、没有 `route` 的来源不许带、按字段分流的只留表单里还在的仓库。 */
+  #channelRoutes(definition: SourceDefinition, defaultSpace: string, input: Readonly<Record<string, string>>, filter: Readonly<Record<string, SpaceJsonValue>>): Record<string, string> {
+    const route = definition.channel?.route;
+    const entries = Object.entries(input ?? {});
+    if (!entries.length) return {};
+    if (!route) throw new SpaceServiceError("INVALID_ARGUMENT", this.#t("channelNoRoute", { source: definition.displayName }));
+    const listed = route.targets === "field" && Array.isArray(filter[route.field]) ? new Set(filter[route.field] as SpaceJsonValue[]) : undefined;
+    const routes: Record<string, string> = {};
+    for (const [key, target] of entries) {
+      if (!key || typeof target !== "string") throw new SpaceServiceError("INVALID_ARGUMENT", this.#t("filterInvalid", { key: "routes" }));
+      this.#assertSpaceId(target);
+      if (target === defaultSpace || (listed && !listed.has(key))) continue;
+      routes[key] = target;
+    }
+    return routes;
+  }
+
+  /** 这个渠道在每个目标 Space 里该有的那一条托管订阅的过滤条件（V1-07 第 5 节）。没选默认 Space 就一条也没有。 */
+  #managedPlan(account: SourceAccount, definition: SourceDefinition): Map<string, Record<string, SpaceJsonValue>> {
+    const plan = new Map<string, Record<string, SpaceJsonValue>>();
+    if (!account.spaceId) return plan;
+    const base = { ...account.filter };
+    const route = definition.channel?.route;
+    const routed = Object.entries(account.routes).filter(([, target]) => target !== account.spaceId);
+    if (!route || !routed.length) { plan.set(account.spaceId, base); return plan; }
+    if (route.targets === "source") delete base[route.field];
+    const bySpace = new Map<string, string[]>();
+    for (const [key, target] of routed) bySpace.set(target, [...(bySpace.get(target) ?? []), key]);
+    for (const [target, keys] of bySpace) plan.set(target, { ...base, [route.field]: keys });
+    const taken = new Set(routed.map(([key]) => key));
+    if (route.targets === "source") {
+      // 飞书：默认 Space 收「没被指定的群 + 私聊」，所以排除被指定的群。
+      plan.set(account.spaceId, { ...base, [`exclude${route.field.charAt(0).toUpperCase()}${route.field.slice(1)}`]: [...taken] });
+    } else {
+      // GitHub：默认 Space 收仓库列表里没被指定的；都被指定走了就不建这条。
+      const rest = (Array.isArray(base[route.field]) ? base[route.field] as SpaceJsonValue[] : []).filter(key => typeof key !== "string" || !taken.has(key));
+      if (rest.length) plan.set(account.spaceId, { ...base, [route.field]: rest });
+    }
+    return plan;
+  }
+  /** 按渠道记录重算它的全部托管订阅：该建的建，该改的改，多出来的删。只在保存、删除、`forgetSpace`、启动和来源登记时做，事件进来的路径上不碰。 */
+  async #syncChannel(accountId: string): Promise<void> {
+    const account = this.#global.accounts.find(item => item.id === accountId);
+    let plan = new Map<string, Record<string, SpaceJsonValue>>();
+    if (account) {
+      const definition = this.#runtimes.get(account.kind)?.registration.definition;
+      if (!definition) return; // 来源没装载，算不出分流；它登记时会再对一遍。
+      plan = this.#managedPlan(account, definition);
+    }
+    if (!plan.size) this.#accountHealth.delete(accountId);
+    for (const spaceId of plan.keys()) await this.#loadSpace(spaceId);
+    for (const [spaceId, state] of this.#spaces) {
+      const current = state.data.subscriptions.filter(subscription => subscription.managedBy === accountId);
+      const filter = plan.get(spaceId);
+      let subscriptions: SubscriptionRecord[];
+      if (!account || !filter) {
+        if (!current.length) continue;
+        subscriptions = state.data.subscriptions.filter(subscription => subscription.managedBy !== accountId);
+      } else {
+        const kept = current[0];
+        const record: SubscriptionRecord = {
+          id: kept?.id ?? `sub_${randomUUID()}`, spaceId, name: account.name, source: account.kind, account: account.id, filter,
+          replyAllowed: account.replyAllowed, enabled: true, hasSecret: false, createdAt: kept?.createdAt ?? new Date().toISOString(),
+          createdBy: kept?.createdBy ?? "user", managedBy: account.id,
+        };
+        if (kept && current.length === 1 && JSON.stringify(kept) === JSON.stringify(record)) continue;
+        subscriptions = state.data.subscriptions.flatMap(subscription => subscription.managedBy !== accountId ? [subscription] : subscription === kept ? [record] : []);
+        if (!kept) subscriptions.push(record);
+      }
+      const keep = new Set(subscriptions.map(subscription => subscription.id));
+      const data: SpaceSubscriptions = { ...state.data, subscriptions };
+      await this.#storage.writeSpace(spaceId, data);
+      state.data = data;
+      for (const subscription of current) if (!keep.has(subscription.id)) { this.#subscriptionSpace.delete(subscription.id); this.#statuses.delete(subscription.id); }
+      for (const subscription of subscriptions) if (subscription.managedBy === accountId) this.#subscriptionSpace.set(subscription.id, spaceId);
+    }
+  }
+  async #alignKind(kind: string): Promise<void> {
+    for (const account of this.#global.accounts) if (account.kind === kind) await this.#syncChannel(account.id);
+  }
+  /** 渠道类来源不再接受提议；这类待处理的提议（旧数据里留下的）在这个来源登记时清掉。 */
+  async #dropChannelProposals(kind: string): Promise<void> {
+    const definition = this.#runtimes.get(kind)?.registration.definition;
+    if (!definition || !isChannelSource(definition)) return;
+    for (const [spaceId, state] of this.#spaces) {
+      if (!state.data.proposals.some(proposal => proposal.source === kind && proposal.status === "pending")) continue;
+      const data = { ...state.data, proposals: state.data.proposals.filter(proposal => proposal.source !== kind || proposal.status !== "pending") };
+      await this.#storage.writeSpace(spaceId, data); state.data = data;
+    }
+  }
+  /**
+   * V1-07 第 9 节的旧数据迁移，一次：各 Space 里没有 `managedBy`、带账号的订阅（= 旧的飞书、邮件、GitHub 订阅）全部删掉，
+   * 它们的待处理提议也删掉；账号原样保留（读出来时补了默认值，没选 Space = idle）。做完在全局状态里记 `channelsMigrated`，
+   * 下次启动不再做。先写各 Space 文件、最后写全局标记：中途失败只会重做一遍，重做是空操作。
+   * 启动时来源还没登记，分不出哪些来源是渠道，所以按「带账号」判断订阅；没有旧订阅可对的提议，等来源登记时清（`#dropChannelProposals`）。
+   */
+  async #migrateChannels(): Promise<void> {
+    if (this.#global.channelsMigrated) return;
+    const kinds = new Set<string>();
+    for (const [spaceId, state] of this.#spaces) {
+      const legacy = state.data.subscriptions.filter(subscription => subscription.account !== undefined && !subscription.managedBy);
+      if (!legacy.length) continue;
+      for (const subscription of legacy) {
+        kinds.add(subscription.source);
+        await this.#deleteSecret("subscription", subscription.id);
+        this.#subscriptionSpace.delete(subscription.id); this.#statuses.delete(subscription.id);
+      }
+      const gone = new Set(legacy.map(subscription => subscription.id));
+      const data = { ...state.data, subscriptions: state.data.subscriptions.filter(subscription => !gone.has(subscription.id)) };
+      await this.#storage.writeSpace(spaceId, data); state.data = data;
+    }
+    for (const [spaceId, state] of this.#spaces) {
+      if (!state.data.proposals.some(proposal => kinds.has(proposal.source) && proposal.status === "pending")) continue;
+      const data = { ...state.data, proposals: state.data.proposals.filter(proposal => !kinds.has(proposal.source) || proposal.status !== "pending") };
+      await this.#storage.writeSpace(spaceId, data); state.data = data;
+    }
+    const data: GlobalSubscriptions = { ...this.#global, channelsMigrated: true };
+    await this.#storage.writeGlobal(data); this.#global = data;
+  }
+  #assertNotManaged(record: SubscriptionRecord): void {
+    if (!record.managedBy) return;
+    const channel = this.#global.accounts.find(account => account.id === record.managedBy);
+    throw new SpaceServiceError("INVALID_ARGUMENT", this.#t("subscriptionManaged", { name: channel?.name ?? record.name }));
+  }
+  /** 保存过的渠道没带密钥时用存着的密钥（检查连接、列群都一样）。 */
+  async #withSavedSecret(kind: string, account: SourceRuntimeAccount): Promise<SourceRuntimeAccount> {
+    if (account.secret || !this.#global.accounts.some(item => item.id === account.id && item.kind === kind)) return account;
+    const secret = await this.#getSecret("account", account.id);
+    return secret ? { ...account, secret } : account;
   }
 
   async test(source: string, input: SourceTestInput): Promise<SourceTestResult> {
@@ -234,10 +432,7 @@ export class Subscriptions implements SubscriptionService {
     try {
       // perf-allow: one connection-test form, not a journal or history
       const testInput = structuredClone(input);
-      if (testInput.account && !testInput.account.secret && this.#global.accounts.some(account => account.id === testInput.account?.id && account.kind === source)) {
-        const secret = await this.#getSecret("account", testInput.account.id);
-        Object.assign(testInput, { account: { ...testInput.account, ...(secret ? { secret } : {}) } });
-      }
+      if (testInput.account) Object.assign(testInput, { account: await this.#withSavedSecret(source, testInput.account) });
       const result = await Promise.race([
         plugin.test(testInput),
         new Promise<SourceTestResult>(resolve => { timer = setTimeout(() => resolve({ ok: false, message: "Connection test timed out after 15 seconds" }), 15_000); }),
@@ -253,7 +448,9 @@ export class Subscriptions implements SubscriptionService {
   propose(spaceId: string, input: SubscriptionProposalInput): Promise<SubscriptionProposal> {
     return this.#mutate(async () => {
       const state = await this.#loadSpace(spaceId); this.#active(state);
-      const fields = this.#source(input.source).definition.configSchema.filter;
+      const definition = this.#source(input.source).definition;
+      if (isChannelSource(definition)) throw new SpaceServiceError("INVALID_ARGUMENT", this.#t("proposeChannel"));
+      const fields = definition.configSchema.filter;
       // Proposals are deliberately partial; no credential or required-field checks until the user completes the form.
       const proposal: SubscriptionProposal = {
         source: input.source, reason: this.#name(input.reason), ...(input.name ? { name: this.#name(input.name) } : {}),
@@ -298,6 +495,17 @@ export class Subscriptions implements SubscriptionService {
   forgetSpace(spaceId: string): Promise<void> {
     return this.#mutate(async () => {
       const state = await this.#loadSpace(spaceId);
+      // 渠道先去掉这个 Space：是默认 Space 就清空 `spaceId`，在 `routes` 里的几项删掉；再按渠道记录重算托管订阅。
+      const touched = this.#global.accounts.filter(account => account.spaceId === spaceId || Object.values(account.routes).includes(spaceId));
+      if (touched.length) {
+        const ids = new Set(touched.map(account => account.id));
+        const data: GlobalSubscriptions = {
+          ...this.#global,
+          accounts: this.#global.accounts.map(account => ids.has(account.id) ? withoutSpace(account, spaceId) : account),
+        };
+        await this.#storage.writeGlobal(data); this.#global = data;
+        for (const account of touched) await this.#syncChannel(account.id);
+      }
       state.data.archived = true;
       await this.#refresh();
       for (const subscription of state.data.subscriptions) {
@@ -524,6 +732,7 @@ export class Subscriptions implements SubscriptionService {
           if (!subscription.enabled || state.data.archived) {
             this.#status(spaceId, subscription.id, { state: subscription.enabled ? "stopped" : "disabled" }); continue;
           }
+          if (subscription.account && !this.#global.accounts.some(item => item.id === subscription.account)) { this.#status(spaceId, subscription.id, { state: "stopped", reason: this.#t("channelNotFound") }); continue; }
           const account = subscription.account ? await this.#runtimeAccount(subscription.account) : undefined;
           if (account) accounts.set(account.id, account);
           const secret = await this.#getSecret("subscription", subscription.id);
@@ -542,6 +751,8 @@ export class Subscriptions implements SubscriptionService {
     }
   }
   #report(kind: string, health: SourceHealth): void {
+    if (health.accountId) this.#accountHealth.set(health.accountId, health);
+    else if (!health.subscriptionId) this.#kindHealth.set(kind, health);
     for (const [spaceId, state] of this.#spaces) for (const subscription of state.data.subscriptions) {
       if (subscription.source !== kind || !subscription.enabled || state.data.archived || (health.subscriptionId && subscription.id !== health.subscriptionId) || (health.accountId && subscription.account !== health.accountId)) continue;
       this.#status(spaceId, subscription.id, { state: health.state, ...(health.reason ? { reason: this.#redact(health.reason) } : {}) });
@@ -656,10 +867,36 @@ export class Subscriptions implements SubscriptionService {
     await this.#tail;
     await Promise.allSettled([...this.#background]);
     await Promise.all([...this.#spaces.values()].map(state => state.events.close()));
-    this.#runtimes.clear(); this.#spaces.clear(); this.#knownSecrets.clear(); this.#observers.clear(); this.#statuses.clear(); this.#subscriptionSpace.clear();
+    this.#runtimes.clear(); this.#spaces.clear(); this.#knownSecrets.clear(); this.#observers.clear(); this.#statuses.clear(); this.#subscriptionSpace.clear(); this.#accountHealth.clear(); this.#kindHealth.clear();
   }
 }
 
+/** 有账号字段的来源就是渠道（V1-07 第 2 节），不另设标记。 */
+function isChannelSource(definition: SourceDefinition): boolean { return definition.configSchema.account.length > 0; }
+/** 旧账号记录没有 `routes`、`filter`、`replyAllowed`：读出来补默认值（没选 Space、不分流、允许回复）。 */
+function normalizeAccount(account: SourceAccount): SourceAccount {
+  return { ...account, routes: account.routes ?? {}, filter: account.filter ?? {}, replyAllowed: account.replyAllowed ?? true };
+}
+/** Space 被删：是默认 Space 就清空 `spaceId`，在 `routes` 里的项删掉。 */
+function withoutSpace(account: SourceAccount, spaceId: string): SourceAccount {
+  const { spaceId: current, ...rest } = account;
+  return {
+    ...rest, ...(current && current !== spaceId ? { spaceId: current } : {}),
+    routes: Object.fromEntries(Object.entries(account.routes).filter(([, target]) => target !== spaceId)),
+    updatedAt: new Date().toISOString(),
+  };
+}
+/**
+ * 自动名字「{来源名} · {标识}」（C6）。标识取 `channel.nameFrom` 指的账号字段；字段名以 Id 结尾的（飞书的 appId）是一长串
+ * 不透明编号，只取前 8 位，邮箱、用户名这类照原样放。取不到标识就只用来源名。
+ */
+export function channelAutoName(definition: SourceDefinition, config: Readonly<Record<string, SpaceJsonValue>>): string {
+  const key = definition.channel?.nameFrom;
+  const raw = key ? config[key] : undefined;
+  let value = typeof raw === "string" ? raw.trim() : "";
+  if (key && /id$/i.test(key) && value.length > 8) value = value.slice(0, 8);
+  return value ? `${definition.displayName} · ${value}` : definition.displayName;
+}
 function deepFreeze<T>(value: T): T {
   if (value && typeof value === "object") { for (const child of Object.values(value)) deepFreeze(child); Object.freeze(value); }
   return value;
