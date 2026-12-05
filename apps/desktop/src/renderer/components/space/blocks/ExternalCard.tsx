@@ -53,6 +53,7 @@ export const ExternalCard = memo(function ExternalCard({ entry, reply, eventKey,
   const sourceName = definition?.displayName ?? source;
   const { subscription } = view;
   const retry = onRetry && entry.eventId ? () => onRetry(entry.eventId as string) : undefined;
+  const previewMuted = !entry.preview.trim() || entry.preview === "（早期记录，没有保存内容预览）";
   return (
     <EventShell eventKey={eventKey} lit={lit} label="外部事件" className={`${CARD_CLASS} overflow-hidden`}>
       <div className="flex flex-col gap-1 px-3 pb-2 pt-2.5">
@@ -61,7 +62,9 @@ export const ExternalCard = memo(function ExternalCard({ entry, reply, eventKey,
           <span className="min-w-0 truncate font-medium">外部 · {sourceName} · {sender}</span>
           <span className="ml-auto shrink-0 text-act-xxs tabular-nums text-text-faint">{clockText(entry.at)}</span>
         </header>
-        <p className="text-act-sm leading-relaxed text-text-main [overflow-wrap:anywhere]">{entry.preview}</p>
+        <p className={`line-clamp-2 text-act-sm leading-relaxed [overflow-wrap:anywhere] ${previewMuted ? "text-text-faint" : "text-text-main"}`}>
+          {entry.preview.trim() ? entry.preview : "（空内容）"}
+        </p>
         <small className="text-act-xxs text-text-faint">
           订阅：
           {subscription ? (

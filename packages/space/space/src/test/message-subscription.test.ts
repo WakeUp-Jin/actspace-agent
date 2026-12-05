@@ -11,7 +11,7 @@ describe("message subscription identity", () => {
     for (const subscriptionId of ["sub-a", "sub-b"]) {
       await f.service.deliver({
         kind: "external", spaceId, source: "schedule", subscriptionId, subscriptionName: subscriptionId, text: "tick",
-        event: { id: `evt-${subscriptionId}`, at: new Date().toISOString(), sender: { id: "timer" }, subscriptionIds: ["sub-b", "sub-a"], replyTarget: null },
+        event: { id: `evt-${subscriptionId}`, at: new Date().toISOString(), text: "tick", conversation: "timer", addressed: false, sender: { id: "timer", human: false }, subscriptionIds: ["sub-b", "sub-a"] },
       });
     }
     await f.service.deliver({ kind: "reply", spaceId, source: "schedule", subscriptionId: "sub-a", eventId: "evt-sub-a", text: "reply" });

@@ -16,8 +16,14 @@ import type { SessionHandle } from "@actspace/session-persistence";
 import type { SpaceRuntimePort } from "./ports.js";
 import { agentMessage, resultText, spaceText, type SpaceTextName } from "./texts.js";
 
-type IndexRow = Omit<SpaceMessageIndexEntry, "seq">;
+type IndexRow = Omit<SpaceMessageIndexEntry, "seq"> & { readonly previewSource?: "event" };
 const DELIVERED = Symbol.for("actspace.space.delivered");
+/** Old previews contain only the envelope header. Normalize once per loaded row; never read history. */
+function readLegacyPreview(row: IndexRow): string {
+  return row.kind === "external" && row.previewSource === undefined && row.preview.startsWith('<external_event source="')
+    ? "（早期记录，没有保存内容预览）"
+    : row.preview;
+}
 /** Incremental journal projection also survives a crash between inbox commit and index append. */
 function receiptInSession(session: SessionHandle, id: string): string | undefined {
   return session.journal
@@ -64,13 +70,15 @@ export class SpaceMessages {
     });
   }
   async open(): Promise<void> {
-    await this.#log.open((row, seq) => this.#fold(row, seq));
+    await this.#log.open((row, seq) => this.#fold({ ...row, preview: readLegacyPreview(row) }, seq));
   }
   close(): Promise<void> {
     return this.#log.close();
   }
   #fold(row: IndexRow, seq: number): void {
-    const entry = Object.freeze({ ...row, seq });
+    const entryRow = { ...row };
+    delete entryRow.previewSource;
+    const entry = Object.freeze({ ...entryRow, seq });
     this.#entries.push(entry);
     this.#byId.set(entry.id, entry);
     if (entry.kind === "external" && entry.eventId) this.#external.set(entry.eventId, entry);
@@ -210,12 +218,12 @@ export class SpaceMessages {
       from,
       to: recipients.map((r) => r.party),
       // 结果通知的动态预览取成员最后的回复，不是整段「成员 X 做完了一轮……」模板；没有回复时退回整段文字。
-      preview: [...(request.kind === "result" && request.notice.lastReply.trim() ? request.notice.lastReply : text)]
+      preview: [...(request.kind === "external" ? request.event.text : request.kind === "result" && request.notice.lastReply.trim() ? request.notice.lastReply : text)]
         .slice(0, SPACE_MESSAGE_PREVIEW_CHARS)
         .join(""),
       ...(request.kind === "result" ? { outcome: request.notice.outcome } : {}),
       ...(request.kind === "external"
-        ? { eventId: request.event.id, subscriptionId: request.subscriptionId }
+        ? { eventId: request.event.id, subscriptionId: request.subscriptionId, previewSource: "event" as const }
         : request.kind === "reply"
           ? { eventId: request.eventId, subscriptionId: request.subscriptionId }
           : {}),

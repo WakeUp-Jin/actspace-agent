@@ -47,6 +47,18 @@ afterEach(() => {
 });
 
 describe("ActivityPanel", () => {
+  it("外部事件显示原文预览，空事件显示（空内容）", () => {
+    h.model = withData({ messages: ready([
+      makeEntry({ kind: "external", from: { kind: "external", source: "webhook" }, to: [COORD], preview: "部署 <main> 已完成" }),
+      makeEntry({ kind: "external", from: { kind: "external", source: "webhook" }, to: [COORD], preview: " \n" }),
+      makeEntry({ kind: "external", from: { kind: "external", source: "webhook" }, to: [COORD], preview: "（早期记录，没有保存内容预览）" }),
+    ]) });
+    render(<ActivityPanel spaceId={SPACE_ID} tabKey={COORD_TAB} />);
+    expect(screen.getByText("部署 <main> 已完成")).toBeInTheDocument();
+    expect(screen.getByText("（空内容）")).toHaveClass("text-text-faint");
+    expect(screen.getByText("（早期记录，没有保存内容预览）")).toHaveClass("text-text-faint");
+  });
+
   it("消息或看板在加载中：一行灰字，不显示空状态", () => {
     h.model = withData({ messages: { status: "loading" } });
     render(<ActivityPanel spaceId={SPACE_ID} tabKey={COORD_TAB} />);

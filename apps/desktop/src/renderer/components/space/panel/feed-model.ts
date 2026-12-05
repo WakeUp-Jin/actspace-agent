@@ -56,7 +56,7 @@ export function feedLine(event: SpaceEvent, stages: ReadonlyMap<string, ReplySta
     case "remind":
       return { from: event.entry.from, to: [USER], text: event.entry.preview, tag: { label: "等你决定", tone: "warn" } };
     case "external":
-      return { from: event.entry.from, to: event.entry.to, text: event.entry.preview, tag: null };
+      return { from: event.entry.from, to: event.entry.to, text: event.entry.preview.trim() ? event.entry.preview : "（空内容）", tag: null };
     case "reply":
       return { from: event.entry.from, to: event.entry.to, text: event.entry.preview, tag: null, reply: replyOf(event.entry.eventId, stages) };
     case "dispatch":

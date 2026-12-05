@@ -56,6 +56,7 @@ export const FeedRow = /* @__PURE__ */ memo(function FeedRow({ event, detail, st
   const shown = to.slice(0, MAX_TO);
   const full = line.toAll ? `${partyName(from)} → 全部` : routeText(from, to);
   const goesBoard = feedClick(event, detail).kind === "board";
+  const previewMuted = line.solo || (event.type === "external" && (!event.entry.preview.trim() || event.entry.preview === "（早期记录，没有保存内容预览）"));
   return (
     <PlainButton
       className={`group relative grid w-full grid-cols-[96px_minmax(0,1fr)_auto] items-start gap-2.5 rounded-act-md px-1.5 py-2 transition-colors duration-(--motion-fast) hover:bg-hover-overlay [cursor:pointer] ${fresh ? "space-row-fresh" : ""}`}
@@ -94,7 +95,7 @@ export const FeedRow = /* @__PURE__ */ memo(function FeedRow({ event, detail, st
           </span>
         </span>
       )}
-      <span className={`line-clamp-2 text-act-sm leading-normal [overflow-wrap:anywhere] ${line.solo ? "text-text-faint" : "text-text-main"}`}>
+      <span className={`line-clamp-2 text-act-sm leading-normal [overflow-wrap:anywhere] ${previewMuted ? "text-text-faint" : "text-text-main"}`}>
         {line.tag ? <TagLabel tag={line.tag} /> : null}
         {line.taskId ? (
           <span className="mr-1.5 inline-block rounded-act-sm border border-line bg-surface-subtle px-1 align-[1px] font-mono text-act-xxs leading-4 text-text-muted">{line.taskId}</span>

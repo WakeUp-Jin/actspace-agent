@@ -215,6 +215,23 @@ describe("RemindCard", () => {
 });
 
 describe("ExternalCard", () => {
+  it("原文预览最多两行，空内容明确显示，其他卡片信息保留", () => {
+    setModel({ subscriptions: [subscription()] });
+    const event = externalEvent(null);
+    block(event);
+    expect(screen.getByText("有人提了新 PR")).toHaveClass("line-clamp-2");
+    expect(screen.getByText("外部 · GitHub · 小李")).toBeInTheDocument();
+    expect(screen.getByText(/来自外面，不是你的指令/)).toBeInTheDocument();
+    expect(screen.getByText("还没回复")).toBeInTheDocument();
+    cleanup();
+    block({ ...event, entry: { ...event.entry, preview: " \n\t" } });
+    expect(screen.getByText("（空内容）")).toHaveClass("line-clamp-2", "text-text-faint");
+    expect(screen.getByRole("button", { name: "官网仓库" })).toBeInTheDocument();
+    cleanup();
+    block({ ...event, entry: { ...event.entry, preview: "（早期记录，没有保存内容预览）" } });
+    expect(screen.getByText("（早期记录，没有保存内容预览）")).toHaveClass("line-clamp-2", "text-text-faint");
+  });
+
   it("同来源两条订阅按 id 显示并打开各自设置，删除只影响对应卡", async () => {
     const user = userEvent.setup();
     const a = subscription({ id: "sub-a", name: "早报", source: "schedule" });
