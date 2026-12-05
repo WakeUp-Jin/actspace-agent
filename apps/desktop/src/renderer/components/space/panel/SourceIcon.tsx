@@ -1,9 +1,14 @@
-import { Bell, Clock, GitBranch, Mail, MessageSquare, Webhook, type LucideIcon } from "lucide-react";
+import type { ComponentType } from "react";
+import { Bell, Clock, GitBranch, Mail, MessageSquare, Webhook } from "lucide-react";
+import { FeishuMark } from "../avatar/FeishuMark";
 
-/** 外部来源的图标块（规范 10.1：外部来源用来源图标块，不用 Agent 头像）。来源 id 由订阅模块定，这里按名字里的关键字挑图标。 */
-export function sourceIconOf(source: string): LucideIcon {
+type SourceGlyph = ComponentType<{ size?: number | string; className?: string }>;
+
+/** 外部来源的图标块（规范 10.1：外部来源用来源图标块，不用 Agent 头像）。来源 id 由订阅模块定，这里按名字里的关键字挑图标；飞书用飞书的标志。 */
+export function sourceIconOf(source: string): SourceGlyph {
   const key = source.toLowerCase();
-  if (/feishu|lark|飞书|slack|chat|im\b/.test(key)) return MessageSquare;
+  if (/feishu|lark|飞书/.test(key)) return FeishuMark;
+  if (/slack|chat|im\b/.test(key)) return MessageSquare;
   if (/github|git|gitlab/.test(key)) return GitBranch;
   if (/mail|imap|smtp|邮/.test(key)) return Mail;
   if (/cron|schedule|timer|clock|定时/.test(key)) return Clock;

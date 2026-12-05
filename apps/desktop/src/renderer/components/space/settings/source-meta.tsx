@@ -1,19 +1,23 @@
 import { useCallback, useEffect, useState } from "react";
-import { Clock, GitPullRequest, Mail, MessageSquare, Plug, Webhook, type LucideIcon } from "lucide-react";
+import type { ComponentType } from "react";
+import { Clock, GitPullRequest, Mail, Plug, Webhook } from "lucide-react";
 import type { SourceDefinition, SubscriptionHealthState } from "@actspace/shared";
 import { listSubscriptionSources } from "../../../api/subscriptions";
 import { describeFailure } from "../../../hooks/use-async-load";
+import { FeishuMark } from "../avatar/FeishuMark";
 
-/** 来源图标块用的 lucide 图标；没见过的来源用通用图标。 */
-const SOURCE_ICON: Readonly<Record<string, LucideIcon>> = {
-  feishu: MessageSquare,
+type SourceGlyph = ComponentType<{ size?: number | string; className?: string }>;
+
+/** 来源图标块用的图标（飞书用飞书的标志，其余 lucide）；没见过的来源用通用图标。 */
+const SOURCE_ICON: Readonly<Record<string, SourceGlyph>> = {
+  feishu: FeishuMark,
   schedule: Clock,
   github: GitPullRequest,
   mail: Mail,
   email: Mail,
   webhook: Webhook,
 };
-export const sourceIconOf = (kind: string): LucideIcon => SOURCE_ICON[kind] ?? Plug;
+export const sourceIconOf = (kind: string): SourceGlyph => SOURCE_ICON[kind] ?? Plug;
 
 /** 选来源那一步每张卡的一句话（规范 11.1）；没有映射的用来源名。 */
 const SOURCE_BLURB: Readonly<Record<string, string>> = {

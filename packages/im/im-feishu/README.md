@@ -8,6 +8,7 @@
 - 渠道：登记时带 `channel: { nameFrom: "appId", route: { label: "群", field: "chats", targets: "source" } }`，自动名字取 App ID 前 8 位。字段表里只有 `senders`（发送人 open_id 列表，高级设置，空列表表示不额外限制）；`chats` 不在字段表里，由渠道的「按群指定」生成到托管订阅里。托管订阅的过滤还可能带 `chats`（只收这些群）和 `excludeChats`（命中这些群就不收，默认 Space 那条用它避开被指走的群）。
 - `routeTargets`：分页调 `GET /open-apis/im/v1/chats`，返回机器人所在的群（群 ID 和群名）；没开「获取群组信息」权限（`im:chat:readonly`）时返回带中文操作提示的错误。`test` 通过时返回「连接正常，机器人「{应用名}」在 {N} 个群里」，取不到群数量就省掉后半句。
 - 只接收人的私聊及明确 @ 当前机器人的群消息；@ 其他人、普通群消息和机器人自己的消息不进入订阅。按每条订阅分别计算 `subscriptionIds`。
+- 发送者：`sender.id` 是 open_id（过滤 `senders` 和去重用）；`sender.name` 直接写渠道名（账号名），不调通讯录接口查真名（要额外权限，私聊为主时也用不上）。界面和给协调 Agent 的消息都只显示这个名字。
 - 消息 ID 直接作为确定性事件 ID。图片正文为 `[图片，第一版不接收]`，文件和其他消息也只发送占位文字，不下载。
 
 ## 确认与回复

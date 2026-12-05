@@ -97,12 +97,16 @@ export type ResolvedParty =
   | { readonly kind: "agent"; readonly key: TabKey; readonly name: string; readonly avatar: number | null; readonly local: boolean; readonly deleted: boolean }
   | { readonly kind: "external"; readonly source: string; readonly name: string };
 
+/** 平台给用户的内部 id（飞书 open_id `ou_…` 等）。早期飞书消息把它存成了名字，又长又认不出人，不给人看。 */
+const OPAQUE_USER_ID = /^o[unc]_[0-9a-z]{16,}$/i;
+export const isOpaqueUserId = (name: string | undefined): boolean => !!name && OPAQUE_USER_ID.test(name);
+
 /**
- * 外部发送人的名字。没有名字、或名字就是来源 id（如定时写进来的 `schedule`）时，用来源的显示名，
- * 不把内部 id 露给用户（规范消息流收敛 4.3）。
+ * 外部发送人的名字。没有名字、名字就是来源 id（如定时写进来的 `schedule`），或是平台内部的用户 id 时，
+ * 用兜底的名字（渠道名或来源的显示名），不把内部 id 露给用户（规范消息流收敛 4.3）。
  */
 export function externalSenderName(party: { readonly source: string; readonly name?: string }, sourceLabel?: (source: string) => string | undefined): string {
-  if (party.name && party.name !== party.source) return party.name;
+  if (party.name && party.name !== party.source && !isOpaqueUserId(party.name)) return party.name;
   return sourceLabel?.(party.source) ?? party.source;
 }
 
