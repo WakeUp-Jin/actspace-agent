@@ -5,7 +5,7 @@ import type { SpaceModel } from "../components/space/model/space-store";
 import { COORD_TAB } from "../components/space/model/space-selectors";
 import { clearSpaceToast } from "../components/space/toast/space-toast";
 import { LibraryPanel } from "../components/space/panel/LibraryPanel";
-import { SPACE_ID, iso, makeDetail, makeMember, makeModel, ready } from "./space-panel-fixtures";
+import { NOW, SPACE_ID, iso, makeDetail, makeMember, makeModel, ready } from "./space-panel-fixtures";
 
 const h = vi.hoisted(() => ({
   model: null as unknown as SpaceModel,
@@ -27,6 +27,9 @@ const library = [
 ];
 
 beforeEach(() => {
+  // 「今天 / 昨天」按当前日期算，固定到夹具的 NOW，测试不随跑的日子变。只假 Date，userEvent 的计时照常。
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(NOW);
   h.model = makeModel({ detail: makeDetail([makeMember("fe", { name: "前端" })]), library: ready(library) });
   h.actions.reloadLibrary.mockClear();
   h.actions.retry.mockClear();
@@ -34,6 +37,7 @@ beforeEach(() => {
   h.toasts.length = 0;
 });
 afterEach(() => {
+  vi.useRealTimers();
   cleanup();
   clearSpaceToast();
 });
