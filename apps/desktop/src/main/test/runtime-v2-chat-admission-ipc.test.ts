@@ -99,18 +99,19 @@ it("recovers the accepted call preview and excludes approvals resolved while rea
 it("lists a pending remote tool approval under the server's original tool name with its origin", async () => {
   const approvals = new PendingApprovalRegistry();
   const origin = { serverId: "host-1", serverName: "ubuntu-dev", tool: "bash" };
-  const base = { sessionId: "s", agentRunId: "r", args: { command: "ls" }, summary: "ls", reason: "ask", createdAt: Date.now() };
+  const base = { sessionId: "s", agentRunId: "r", args: { resources: [] }, summary: "ls", reason: "ask", createdAt: Date.now() };
   const remote = approvals.waitForDecision({ ...base, id: "remote", toolCallId: "c1", toolName: "ubuntu-dev__bash", origin });
   const local = approvals.waitForDecision({ ...base, id: "local", toolCallId: "c2", toolName: "bash" });
   const registration = registerFixedRendererIpc({
     roots: { dataRoot: "/tmp/approval-origin", workspaceRoot: "/work" }, approvals,
-    registry: { taskCommand: async () => ({ snapshot: { tasks: [] } }), subscribe: () => () => {}, subscribeRendererStream: () => () => {}, browseToolDetail: async () => undefined },
+    registry: { taskCommand: async () => ({ snapshot: { tasks: [] } }), subscribe: () => () => {}, subscribeRendererStream: () => () => {}, browseToolDetail: async (_sessionId: string, callId: string) => ({ snapshot: {}, journal: [{ type: "tool/call", data: { callId, args: { command: "ls" } } }] }) },
     settings: { subscribeV4Changes: () => () => {} },
     getMainWindow: () => trusted.window,
   } as unknown as FixedRendererIpcOptions);
   try {
     const handler = handlers.get(RUNTIME_FIXED_RENDERER_CHANNELS.listPendingApprovals)!;
     const pending = await handler(trusted.event, { sessionId: "s" }) as { id?: string; requestId?: string; toolName: string; origin?: unknown }[];
+    expect(pending).toEqual([expect.objectContaining({ command: "ls" }), expect.objectContaining({ command: "ls" })]);
     expect(pending.map(item => item.toolName)).toEqual(["bash", "bash"]);
     expect(pending.filter(item => item.origin !== undefined)).toEqual([expect.objectContaining({ toolName: "bash", origin })]);
   } finally { approvals.expireAll(); registration.dispose(); await Promise.allSettled([remote, local]); }

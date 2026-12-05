@@ -8,6 +8,7 @@ import {
   ApprovalActions,
   ApprovalCard,
   getCommandPrefixGrant,
+  getApprovalReasonNotes,
   useApprovalDecision,
   useCommandPrefixGrantSuggestion,
 } from "./ApprovalParts";
@@ -187,7 +188,7 @@ function BashExecutionBlock({
   const output = [
     !message.notExecuted && message.stdout ? message.stdout.trimEnd() : "",
     !message.notExecuted && message.stderr ? message.stderr.trimEnd() : "",
-    message.reason ?? "",
+    getApprovalReasonNotes(message.reason).join("\n"),
   ]
     .filter(Boolean)
     .join("\n\n");

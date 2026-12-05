@@ -98,6 +98,34 @@ const item = (key: string, name: string, command?: string): ApprovalItem => ({
 });
 
 describe("ApprovalTray", () => {
+  it("reads the accepted call preview when command is absent, hides boilerplate and keeps custom notes", () => {
+    const entry = item("a", "甲");
+    entry.approval.summary = "Allow Bash to run this command once?";
+    entry.approval.reason = entry.approval.summary + "\n自定义规则需要确认";
+    entry.approval.recovery = { agentRunId: "r", toolCallId: "c", preview: { kind: "bash", command: "touch /tmp/a7", title: "Bash", status: "running" } };
+    render(<ApprovalTray items={[entry]} onView={vi.fn()} onDecide={vi.fn()} />);
+    expect(screen.getByText("想运行命令")).toBeInTheDocument();
+    expect(screen.getByText("touch /tmp/a7")).toBeInTheDocument();
+    expect(screen.getByText("自定义规则需要确认")).toBeInTheDocument();
+    expect(screen.queryByText(/Allow Bash/)).not.toBeInTheDocument();
+  });
+  it.each(["Allow Bash to run this command once?", "Allow this file to be deleted once?", "The requested file is outside the workspace."])("hides generic summary without a preview: %s", summary => {
+    const entry = item("a", "甲");
+    entry.approval.summary = summary;
+    entry.approval.reason = summary;
+    render(<ApprovalTray items={[entry]} onView={vi.fn()} onDecide={vi.fn()} />);
+    expect(screen.queryByText(summary)).not.toBeInTheDocument();
+  });
+  it.each(["delete", "write", "edit_diff", "read"] as const)("shows the Chinese file action and path for %s", kind => {
+    const entry = item("a", "甲");
+    entry.approval.summary = "Allow this file to be deleted once?";
+    entry.approval.reason = entry.approval.summary;
+    entry.approval.recovery = { agentRunId: "r", toolCallId: "c", preview: { kind, filePath: "workspace/notes/old.md", displayText: "", additions: 0, deletions: 0, diff: "", collapsedLines: 0 } };
+    render(<ApprovalTray items={[entry]} onView={vi.fn()} onDecide={vi.fn()} />);
+    expect(screen.getByText(kind === "delete" ? "想删除文件" : kind === "read" ? "想读取文件" : "想写文件")).toBeInTheDocument();
+    expect(screen.getByText("workspace/notes/old.md")).toBeInTheDocument();
+    expect(screen.queryByText(/Allow this/)).not.toBeInTheDocument();
+  });
   it("没有待处理时不渲染", () => {
     const { container } = render(<ApprovalTray items={[]} onView={vi.fn()} onDecide={vi.fn()} />);
     expect(container).toBeEmptyDOMElement();
@@ -105,9 +133,9 @@ describe("ApprovalTray", () => {
 
   it("显示名字、命令和三个按钮；单个时没有翻页", () => {
     render(<ApprovalTray items={[item("a", "后端", "pnpm test")]} onView={vi.fn()} onDecide={vi.fn()} />);
-    expect(screen.getByText(/后端 想运行一条命令/)).toBeInTheDocument();
+    expect(screen.getByText(/后端 有一个操作等你决定/)).toBeInTheDocument();
     expect(screen.getByText("pnpm test")).toBeInTheDocument();
-    for (const name of ["查看", "拒绝", "运行"]) expect(screen.getByRole("button", { name })).toBeInTheDocument();
+    for (const name of ["查看", "拒绝", "允许"]) expect(screen.getByRole("button", { name })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "下一个" })).not.toBeInTheDocument();
   });
 
@@ -115,14 +143,14 @@ describe("ApprovalTray", () => {
     const long = "pnpm --filter @actspace/desktop exec vitest run src/renderer/test/space-dock-parts.test.tsx --reporter=verbose && git status";
     render(<ApprovalTray items={[item("a", "后端 Agent", long)]} onView={vi.fn()} onDecide={vi.fn()} />);
     const title = document.querySelector("[data-tray-title]") as HTMLElement;
-    expect(title).toHaveTextContent("后端 Agent 想运行一条命令");
+    expect(title).toHaveTextContent("后端 Agent 有一个操作等你决定");
     expect(title.className).toContain("truncate");
     const detail = document.querySelector("[data-tray-detail]") as HTMLElement;
     expect(detail).toHaveTextContent(long);
     expect(detail.className).not.toContain("truncate");
-    for (const name of ["break-all", "whitespace-pre-wrap", "overflow-y-auto", "max-h-20", "font-mono"]) expect(detail.className).toContain(name);
+    for (const name of ["break-all", "whitespace-pre-wrap", "overflow-y-auto", "max-h-20"]) expect(detail.className).toContain(name);
     expect(title.parentElement?.className).toContain("min-w-56");
-    expect(screen.getByRole("button", { name: "运行" }).parentElement?.className).toContain("ml-auto");
+    expect(screen.getByRole("button", { name: "允许" }).parentElement?.className).toContain("ml-auto");
   });
 
   it("不是命令的审批用 summary 写", () => {
@@ -154,12 +182,12 @@ describe("ApprovalTray", () => {
     let fail!: (error: Error) => void;
     const onDecide = vi.fn(() => new Promise<void>((_, reject) => { fail = reject; }));
     render(<ApprovalTray items={[item("a", "甲", "ls")]} onView={vi.fn()} onDecide={onDecide} />);
-    await user.click(screen.getByRole("button", { name: "运行" }));
-    expect(screen.getByRole("button", { name: "运行" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "允许" }));
+    expect(screen.getByRole("button", { name: "允许" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "拒绝" })).toBeDisabled();
     await act(async () => { fail(new Error("这条审批已经过期。")); });
     expect(await screen.findByRole("alert")).toHaveTextContent("这条审批已经过期。");
-    expect(screen.getByRole("button", { name: "运行" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "允许" })).toBeEnabled();
   });
 
   it("列表缩短后页码不越界", async () => {
@@ -168,7 +196,7 @@ describe("ApprovalTray", () => {
     const { rerender } = render(<ApprovalTray items={[item("a", "甲", "ls"), item("b", "乙", "pwd")]} {...props} />);
     await user.click(screen.getByRole("button", { name: "下一个" }));
     rerender(<ApprovalTray items={[item("a", "甲", "ls")]} {...props} />);
-    expect(screen.getByText(/甲 想运行一条命令/)).toBeInTheDocument();
+    expect(screen.getByText(/甲 有一个操作等你决定/)).toBeInTheDocument();
     expect(screen.queryByText(/\d\/\d/)).not.toBeInTheDocument();
   });
 });
