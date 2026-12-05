@@ -85,6 +85,7 @@
 - 2026-12-05：P2 完成（桌面端测试 3745 过、typecheck / token / 高频路径检查过，浏览器 mock 浅深色截图在 `tmp/space-stream/`）；复核时把外部消息的回复行挪到展开原文之后。
 - 2026-12-05：P4 第一轮（Sonnet，开发版 Electron 隔离环境）：A1–A8、A10、A12 通过；A9 目标在视口外时不滚动 → 修（7ce8d139）；A11 界面无入口（名册记录进的是 Space 成员标签），改规范第 6 节措辞；顺带修定时消息粗体露 `schedule`。Codex 一轮因启动命令被权限拦下，等用户放行。报告 `tmp/acceptance/space-stream/report.md`。
 - 2026-12-05：A9 复验发现贴底时仍不滚，再修 2c806c60（贴底钩子加 release），浏览器 mock 复验全过；桌面端 3751 测试、token / 高频路径 / 文档检查通过。
+- 2026-12-05：Codex 实机验收（A + 成员权限 B 组一起，报告 `tmp/acceptance/codex/report.md`）：A9 贴底和中间两种都过；A8 失败——实机定时消息记录里 `name` 就是 `schedule`（后端没名字时记 `sender.id`），上一轮只处理了缺名字 → 修（7d24bb38：名字等于来源 id 也用来源显示名，动态的「A → B」一起改）。
 
 ## 决策记录
 
