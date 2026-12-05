@@ -2,9 +2,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { SpaceCallError, isSpaceCallError, type SpaceCallResult } from "@actspace/shared";
 import { startSpaceWatch, unwrapSpaceCall } from "../api/space-call";
 import { listAgents, createAgent, promoteAgent, watchAgents, deleteAgent, getAgentDetail } from "../api/agents";
-import { addSpaceMember, archiveSpace, createSpace, dismissSpaceKeep, getSpaceBoard, listSpaceMessages, listSpaces, markSpaceSessionViewed, observeSpace, removeSpaceMember, updateSpace, watchSpaceList, previewDeleteSpace, deleteSpace, restoreSpace } from "../api/spaces";
+import { addSpaceMember, archiveSpace, getSpace, createSpace, dismissSpaceKeep, getSpaceBoard, listSpaceMessages, listSpaces, markSpaceSessionViewed, observeSpace, removeSpaceMember, updateSpace, watchSpaceList, previewDeleteSpace, deleteSpace, restoreSpace } from "../api/spaces";
 import { createSubscription, decideSubscriptionProposal, deleteSourceAccount, listSourceAccounts, listSubscriptionSources, listSubscriptions, retrySubscriptionReply, saveSourceAccount, testSubscriptionSource, updateSubscription } from "../api/subscriptions";
-import { createSession } from "../api/sessions";
+import { approvalsApi } from "../api/approvals";
+import { createSession, sessionsApi } from "../api/sessions";
 import { mockSpaceStoreOf } from "../mock/space-store";
 import type { MockClock } from "../mock/clock";
 import { setupBridge } from "./helpers/bridge";
@@ -161,11 +162,48 @@ describe("new sessions with an Agent", () => {
   });
 });
 
+describe("space mock: 成员权限", () => {
+  type Handle = ReturnType<typeof setupBridge>;
+  const modeOf = async (handle: Handle, sessionId: string) => (await handle.bridge.sessions.getPage({ sessionId })).snapshot.permissionMode;
+
+  it("?mock=space：成员和协调 Agent 都是「替我审批」，三条审批排队（后端两条、协调一条）", async () => {
+    const handle = setupBridge({}, "space");
+    const detail = await getSpace(ids.checkout);
+    expect(detail?.space.memberPermission).toBe("auto-review");
+    expect(await modeOf(handle, detail!.space.coordinator.sessionId)).toBe("auto-review");
+    expect(await modeOf(handle, detail!.members[0]!.sessionId)).toBe("auto-review");
+    const pending = await approvalsApi.listPending({});
+    expect(pending.map((item) => item.requestId).sort()).toEqual(["mock-space-approval-1", "mock-space-approval-2", "mock-space-approval-3"]);
+  });
+
+  it("单个会话切到「完全权限」：它排着的审批消失、状态不再「等你决定」，别的成员不变", async () => {
+    const handle = setupBridge({}, "space");
+    const detail = (await getSpace(ids.checkout))!;
+    const be = detail.members.find((member) => member.agentId === "agt_be")!;
+    await sessionsApi.setPermissionMode({ sessionId: be.sessionId, mode: "full-access" });
+    expect(await modeOf(handle, be.sessionId)).toBe("full-access");
+    expect(await approvalsApi.listPending({ sessionId: be.sessionId })).toEqual([]);
+    expect((await approvalsApi.listPending({ sessionId: detail.space.coordinator.sessionId })).length).toBe(1);
+    const after = (await getSpace(ids.checkout))!;
+    expect(after.members.find((member) => member.agentId === "agt_be")?.status).not.toBe("awaiting-decision");
+    expect(await modeOf(handle, after.members[0]!.sessionId)).toBe("auto-review");
+  });
+
+  it("updateSpace({ memberPermission }) 改所有会话（包括单独改过的），并写进记录", async () => {
+    const handle = setupBridge({}, "space");
+    const detail = (await getSpace(ids.checkout))!;
+    await sessionsApi.setPermissionMode({ sessionId: detail.members[0]!.sessionId, mode: "full-access" });
+    const record = await updateSpace(ids.checkout, { memberPermission: "default" });
+    expect(record.memberPermission).toBe("default");
+    for (const sessionId of [detail.space.coordinator.sessionId, ...detail.members.map((member) => member.sessionId)]) expect(await modeOf(handle, sessionId)).toBe("default");
+  });
+});
+
 describe("space mock: ?mock=space data", () => {
   it("has two active Spaces and one archived, with the count of things waiting for the user", async () => {
     setupBridge({}, "space");
     const spaces = await listSpaces();
-    expect(spaces.map((s) => [s.id, s.state, s.awaitingDecision])).toEqual([[ids.checkout, "active", 3], [ids.site, "active", 0], [ids.legacy, "archived", 0]]);
+    expect(spaces.map((s) => [s.id, s.state, s.awaitingDecision])).toEqual([[ids.checkout, "active", 5], [ids.site, "active", 0], [ids.legacy, "archived", 0]]);
     expect(spaces.find((s) => s.id === ids.legacy)?.archivedAt).toBeTruthy();
   });
 
@@ -242,7 +280,7 @@ describe("space mock: ?mock=space data", () => {
     expect(agent).toMatchObject({ scope: "global", promotedAt: expect.any(String) });
     expect((await listAgents()).map((a) => a.id)).toContain("agt_doc");
     const waiting = (await listSpaces()).find((s) => s.id === ids.checkout)!.awaitingDecision;
-    expect(waiting).toBe(2);
+    expect(waiting).toBe(4);
     await expect(addSpaceMember(ids.site, "agt_olddoc")).rejects.toMatchObject({ code: "NOT_GLOBAL" });
     await expect(addSpaceMember(ids.checkout, "agt_fe")).rejects.toMatchObject({ code: "CONFLICT" });
     await addSpaceMember(ids.site, "agt_db");
@@ -255,7 +293,7 @@ describe("space mock: ?mock=space data", () => {
     const detail = await handle.bridge.spaces.get(ids.checkout);
     expect(detail.ok && detail.value?.space.keepSuggested).toEqual([]);
     expect(detail.ok && detail.value?.space.keepDismissed).toEqual(["agt_doc"]);
-    expect((await listSpaces())[0]!.awaitingDecision).toBe(2);
+    expect((await listSpaces())[0]!.awaitingDecision).toBe(4);
   });
 
   it("opening a tab turns 'has-result' back into idle", async () => {
@@ -318,7 +356,7 @@ describe("space mock: subscriptions, accounts and secrets", () => {
     const saved = await decideSubscriptionProposal(ids.checkout, "prop_gh", { decision: "approve", subscription: { name: "支付仓库的新 PR", source: "github", account: "ac2", filter: { repo: ["shop/checkout-web"] } } });
     expect(saved).toMatchObject({ createdBy: "proposal", source: "github" });
     expect((await listSubscriptions(ids.checkout)).some((s) => s.id === saved!.id)).toBe(true);
-    expect((await listSpaces())[0]!.awaitingDecision).toBe(2);
+    expect((await listSpaces())[0]!.awaitingDecision).toBe(4);
     await expect(decideSubscriptionProposal(ids.checkout, "prop_gh", { decision: "reject" })).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 });
@@ -391,7 +429,7 @@ describe("space mock: pushes", () => {
     const counts: number[] = [];
     const stop = watchSpaceList({ onSnapshot: () => undefined, onChange: (c) => { if (c.type === "updated" && c.summary.id === ids.checkout) counts.push(c.summary.awaitingDecision); } });
     await vi.advanceTimersByTimeAsync(40_000);
-    expect(counts).toEqual([4]);
+    expect(counts).toEqual([6]);
     stop();
   });
 

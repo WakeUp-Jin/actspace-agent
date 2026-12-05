@@ -4,9 +4,10 @@ import userEvent from "@testing-library/user-event";
 import type { PendingApprovalInfo, SpaceDetail } from "@actspace/shared";
 import { ApprovalTray } from "../components/space/dock/ApprovalTray";
 import { StatusPills } from "../components/space/dock/StatusPills";
-import { awaitingElsewhere, useApprovalQueue, type ApprovalItem } from "../components/space/dock/use-approval-queue";
+import { ApprovalPartialError, awaitingElsewhere, FULL_ACCESS_FAILED_MESSAGE, useApprovalQueue, type ApprovalItem } from "../components/space/dock/use-approval-queue";
 import { COORD_TAB } from "../components/space/model/space-selectors";
 import { panelOf, selectSpaceUi, viewStore } from "../components/space/model/view-store";
+import { TooltipProvider } from "../components/ui/Tooltip";
 import { setupBridge } from "./helpers/bridge";
 
 let detail: SpaceDetail | null = null;
@@ -107,6 +108,7 @@ describe("ApprovalTray", () => {
     expect(screen.getByText("想运行命令")).toBeInTheDocument();
     expect(screen.getByText("touch /tmp/a7")).toBeInTheDocument();
     expect(screen.getByText("自定义规则需要确认")).toBeInTheDocument();
+    expect(document.querySelector("[data-tray-reason]")).toHaveTextContent("自定义规则需要确认");
     expect(screen.queryByText(/Allow Bash/)).not.toBeInTheDocument();
   });
   it.each(["Allow Bash to run this command once?", "Allow this file to be deleted once?", "The requested file is outside the workspace."])("hides generic summary without a preview: %s", summary => {
@@ -131,32 +133,64 @@ describe("ApprovalTray", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("显示名字、命令和三个按钮；单个时没有翻页", () => {
+  it("一条审批一行：成员名、动作、对象（mono）；没有原因就没有第二行；单个时没有翻页", () => {
     render(<ApprovalTray items={[item("a", "后端", "pnpm test")]} onView={vi.fn()} onDecide={vi.fn()} />);
-    expect(screen.getByText(/后端 有一个操作等你决定/)).toBeInTheDocument();
-    expect(screen.getByText("pnpm test")).toBeInTheDocument();
-    for (const name of ["查看", "拒绝", "允许"]) expect(screen.getByRole("button", { name })).toBeInTheDocument();
+    const line = document.querySelector("[data-tray-title]") as HTMLElement;
+    expect(line).toHaveTextContent("后端想运行命令pnpm test");
+    expect(screen.getByText("pnpm test").tagName).toBe("CODE");
+    expect(screen.getByText("pnpm test").className).toContain("font-mono");
+    expect(document.querySelector("[data-tray-reason]")).toBeNull();
     expect(screen.queryByRole("button", { name: "下一个" })).not.toBeInTheDocument();
   });
 
-  it("窄屏布局：说明一行不折行，命令完整显示（换行、太长可滚动），文字列有最小宽度让按钮整排换行而不是把文字挤成几行", () => {
+  it("按钮从左到右：查看、完全权限、拒绝、允许；多条时前面有 ‹1/3›", () => {
+    render(<ApprovalTray items={[item("a", "甲", "ls"), item("b", "乙", "pwd")]} onView={vi.fn()} onDecide={vi.fn()} />);
+    const names = screen.getAllByRole("button").map((button) => button.getAttribute("aria-label") ?? button.textContent);
+    expect(names).toEqual(["上一个", "下一个", "查看", "完全权限", "拒绝", "允许"]);
+    const bar = screen.getByRole("button", { name: "允许" }).parentElement as HTMLElement;
+    expect(bar.firstElementChild?.getAttribute("aria-label")).toBe("上一个");
+    expect(bar.textContent).toContain("1/2");
+  });
+
+  it("有原因时多一行，一行截断，全文在 title；去掉了框内滚动", () => {
+    const entry = item("a", "后端", "pnpm db:migrate --env staging-2");
+    entry.approval.reason = "会改 staging-2 的库结构，这条命令不可撤销，请确认迁移脚本已经评审过。";
+    render(<ApprovalTray items={[entry]} onView={vi.fn()} onDecide={vi.fn()} />);
+    const reason = document.querySelector("[data-tray-reason]") as HTMLElement;
+    expect(reason).toHaveTextContent("会改 staging-2 的库结构");
+    expect(reason.className).toContain("truncate");
+    expect(reason).toHaveAttribute("title", entry.approval.reason);
+    const group = screen.getByRole("group", { name: "待你决定的操作" });
+    expect(group.innerHTML).not.toContain("overflow-y-auto");
+    expect(group.innerHTML).not.toContain("max-h-20");
+  });
+
+  it("对象一行截断，title 放全文；动作和成员名不被挤掉", () => {
     const long = "pnpm --filter @actspace/desktop exec vitest run src/renderer/test/space-dock-parts.test.tsx --reporter=verbose && git status";
     render(<ApprovalTray items={[item("a", "后端 Agent", long)]} onView={vi.fn()} onDecide={vi.fn()} />);
-    const title = document.querySelector("[data-tray-title]") as HTMLElement;
-    expect(title).toHaveTextContent("后端 Agent 有一个操作等你决定");
-    expect(title.className).toContain("truncate");
-    const detail = document.querySelector("[data-tray-detail]") as HTMLElement;
-    expect(detail).toHaveTextContent(long);
-    expect(detail.className).not.toContain("truncate");
-    for (const name of ["break-all", "whitespace-pre-wrap", "overflow-y-auto", "max-h-20"]) expect(detail.className).toContain(name);
-    expect(title.parentElement?.className).toContain("min-w-56");
+    const target = screen.getByText(long);
+    expect(target.className).toContain("truncate");
+    expect(target).toHaveAttribute("title", long);
+    expect(screen.getByText("后端 Agent").className).toContain("shrink-0");
+    expect(screen.getByText("想运行命令").className).toContain("shrink-0");
+  });
+
+  it("窄屏布局：文字列有最小宽度、按钮整排靠右，放不下时整排换行", () => {
+    render(<ApprovalTray items={[item("a", "后端 Agent", "ls")]} onView={vi.fn()} onDecide={vi.fn()} />);
+    const group = screen.getByRole("group", { name: "待你决定的操作" });
+    expect(group.className).toContain("flex-wrap");
+    expect((document.querySelector("[data-tray-title]") as HTMLElement).parentElement?.className).toContain("min-w-56");
     expect(screen.getByRole("button", { name: "允许" }).parentElement?.className).toContain("ml-auto");
   });
 
-  it("不是命令的审批用 summary 写", () => {
-    render(<ApprovalTray items={[item("a", "后端")]} onView={vi.fn()} onDecide={vi.fn()} />);
-    expect(screen.getByText("摘要-a")).toBeInTheDocument();
-    expect(screen.queryByText(/想运行一条命令/)).not.toBeInTheDocument();
+  it("认不出动作时写「{名} 有一个操作等你决定」，原因行照旧", () => {
+    const entry = item("a", "后端");
+    entry.approval.summary = "写一份迁移记录";
+    entry.approval.reason = "";
+    render(<ApprovalTray items={[entry]} onView={vi.fn()} onDecide={vi.fn()} />);
+    expect(document.querySelector("[data-tray-title]")).toHaveTextContent("后端 有一个操作等你决定");
+    expect(document.querySelector("[data-tray-reason]")).toHaveTextContent("写一份迁移记录");
+    expect(screen.queryByText(/想运行命令/)).not.toBeInTheDocument();
   });
 
   it("多个时翻页并显示 1/3，查看和处理作用在当前这个", async () => {
@@ -190,13 +224,46 @@ describe("ApprovalTray", () => {
     expect(screen.getByRole("button", { name: "允许" })).toBeEnabled();
   });
 
+  it("红按钮：对当前这一条发 approve-full-access；悬停提示写明只改这个成员", async () => {
+    const user = userEvent.setup();
+    const onDecide = vi.fn();
+    render(<ApprovalTray items={[item("a", "甲", "ls"), item("b", "乙", "pwd")]} onView={vi.fn()} onDecide={onDecide} />);
+    await user.click(screen.getByRole("button", { name: "下一个" }));
+    const red = screen.getByRole("button", { name: "完全权限" });
+    expect(red.className).toContain("text-on-danger");
+    expect(red.className).toContain("enabled:hover:bg-danger-soft");
+    await user.click(red);
+    expect(onDecide).toHaveBeenCalledWith(expect.objectContaining({ key: "b" }), "approve-full-access");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("红按钮悬停提示：允许这一次、切换为完全权限、只改这个成员", async () => {
+    const user = userEvent.setup();
+    render(<TooltipProvider delayDuration={0}><ApprovalTray items={[item("a", "小文", "ls")]} onView={vi.fn()} onDecide={vi.fn()} /></TooltipProvider>);
+    await user.hover(screen.getByRole("button", { name: "完全权限" }));
+    expect((await screen.findAllByText("允许这一次，并把 小文 切换为完全权限，它以后不再问。只改 小文。")).length).toBeGreaterThan(0);
+  });
+
+  it("允许成功但切换失败：红字写「已允许这一次，切换完全权限没有成功」，按钮恢复，这一条已不在队列时红字也不丢", async () => {
+    const user = userEvent.setup();
+    const partial = Object.assign(new Error(FULL_ACCESS_FAILED_MESSAGE), {});
+    const onDecide = vi.fn(async () => { throw new ApprovalPartialError(); });
+    const { rerender } = render(<ApprovalTray items={[item("a", "甲", "ls"), item("b", "乙", "pwd")]} onView={vi.fn()} onDecide={onDecide} />);
+    await user.click(screen.getByRole("button", { name: "完全权限" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(partial.message);
+    // 队列已把允许过的那条移走：红字跟着留在现在显示的这一条上。
+    rerender(<ApprovalTray items={[item("b", "乙", "pwd")]} onView={vi.fn()} onDecide={onDecide} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("已允许这一次，切换完全权限没有成功");
+    expect(screen.getByRole("button", { name: "允许" })).toBeEnabled();
+  });
+
   it("列表缩短后页码不越界", async () => {
     const user = userEvent.setup();
     const props = { onView: vi.fn(), onDecide: vi.fn() };
     const { rerender } = render(<ApprovalTray items={[item("a", "甲", "ls"), item("b", "乙", "pwd")]} {...props} />);
     await user.click(screen.getByRole("button", { name: "下一个" }));
     rerender(<ApprovalTray items={[item("a", "甲", "ls")]} {...props} />);
-    expect(screen.getByText(/甲 有一个操作等你决定/)).toBeInTheDocument();
+    expect(document.querySelector("[data-tray-title]")).toHaveTextContent("甲想运行命令ls");
     expect(screen.queryByText(/\d\/\d/)).not.toBeInTheDocument();
   });
 });

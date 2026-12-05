@@ -1,6 +1,7 @@
 import type {
   AgentRecord,
   BoardActor,
+  PendingApprovalInfo,
   BoardTask,
   BoardTaskStatus,
   SpaceMember,
@@ -8,6 +9,7 @@ import type {
   SpaceParty,
   SubscriptionView,
 } from "@actspace/shared";
+import type { ToolUiPreview } from "@actspace/shared";
 import type { MockClock } from "./clock";
 import { appendMockMessage, type MockRawEvent, type MockSession } from "./mock-db";
 import { seedSession } from "./scenarios/seed";
@@ -196,6 +198,7 @@ const feToTe = message(store, space, 105, { kind: "agent", from: agent("agt_fe",
   store.setStatus(space, doc, "has-result");
   store.setStatus(space, be, "awaiting-decision");
   store.setStatus(space, rv, "idle");
+  store.setStatus(space, coordinatorSession, "awaiting-decision");
   store.setStatus(space, ui, "stopped", { pendingInbox: 2 });
 
   // 会话内容：每条一轮对话，后端那条停在一个待批准的命令上
@@ -212,17 +215,28 @@ const feToTe = message(store, space, 105, { kind: "agent", from: agent("agt_fe",
   turn(fe, "前端 Agent", "T1 · 拆出支付方式选择模块。", "模块拆出来了，正在改引用。");
   turn(te, "测试 Agent", "T2 · 补支付方式模块的单测。", "测试库连不上（ECONNREFUSED 5432），用例跑不起来。");
   turn(doc, "文档整理", "T3 · 写迁移说明。", "迁移说明写好了，放在库里 migration-notes.md。");
+  // 三条排队，覆盖托盘的几种样子：后端 Agent 两条（命令带原因 = 两行；写文件没有原因 = 一行，点红按钮后一起消失），
+  // 协调 Agent 一条（写工作区外的文件，一行）。
   const pending = turn(be, "后端 Agent", "T4 · 订单接口加 payMethod 字段。", null);
+  const pendingCoordinator = turn(coordinatorSession, "结算页改版 · 协调", "把发布说明放到共享目录。", null);
+  const request = (sessionId: string, runId: string, id: string, minutesAgo: number, fields: Partial<PendingApprovalInfo> & Pick<PendingApprovalInfo, "summary" | "reason">, preview: ToolUiPreview): PendingApprovalInfo => ({
+    requestId: id, toolName: preview.kind === "bash" ? "bash" : "write", riskLevel: "high", createdAt: Date.now() - minutesAgo * 60_000, expiresAt: Date.now() + 24 * 60 * 60_000,
+    recovery: { agentRunId: runId, toolCallId: `${id}-call`, preview }, ...fields,
+  });
   if (pending) {
     const command = "pnpm db:migrate --env staging-2";
-    db.pendingApprovals.set(be, [{
-      requestId: "mock-space-approval-1", toolName: "bash", summary: "给 orders 表加 pay_method 列的索引",
-      reason: "会改 staging-2 的库结构。", riskLevel: "high", command, createdAt: Date.now() - 10 * 60_000, expiresAt: Date.now() + 24 * 60 * 60_000,
-      recovery: {
-        agentRunId: pending.runId, toolCallId: "mock-space-tool-call-1",
-        preview: { kind: "bash", status: "pending", title: "迁移 staging-2", intent: "给 orders 表加索引", command, sandboxed: false },
-      },
-    }]);
+    db.pendingApprovals.set(be, [
+      request(be, pending.runId, "mock-space-approval-1", 10, { summary: "给 orders 表加 pay_method 列的索引", reason: "会改 staging-2 的库结构。", command },
+        { kind: "bash", status: "pending", title: "迁移 staging-2", intent: "给 orders 表加索引", command, sandboxed: false }),
+      request(be, pending.runId, "mock-space-approval-2", 8, { summary: "写迁移记录", reason: "" },
+        { kind: "write", status: "pending", filePath: "docs/migrations/2026-12-05-pay-method.md", additions: 12, deletions: 0, diff: "", collapsedLines: 0 }),
+    ]);
+  }
+  if (pendingCoordinator) {
+    db.pendingApprovals.set(coordinatorSession, [
+      request(coordinatorSession, pendingCoordinator.runId, "mock-space-approval-3", 6, { summary: "写发布说明", reason: "" },
+        { kind: "write", status: "pending", filePath: "/Users/mock/shared/release-notes/checkout-2026-12.md", additions: 40, deletions: 0, diff: "", collapsedLines: 0 }),
+    ]);
   }
 
   // 各会话读到的 Space 消息（`taskKind: "space"` 通知）：Space 标签里不画，名册详情里的「名下的记录」里画成一行

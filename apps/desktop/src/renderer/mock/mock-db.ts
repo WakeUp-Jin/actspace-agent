@@ -9,7 +9,7 @@ import type {
 } from "@actspace/shared";
 import type { HostConnection } from "@actspace/shared/host-protocol";
 import { encodeSessionLocator } from "@actspace/shared/session-locator";
-import { surfaceNode } from "@actspace/shared/runtime-v2";
+import { surfaceNode, type PermissionMode } from "@actspace/shared/runtime-v2";
 import { foldContextEstimate, viewContextEstimate } from "@actspace/shared";
 import type {
   RuntimeDesktopSessionProjection,
@@ -63,6 +63,8 @@ export type MockSession = {
   agentForm: "agent" | "chat";
   agentMode: "agent" | "plan" | "chat";
   agentModeRevision: number;
+  /** 会话权限模式；没记就是「自动」（default）。Space 里的会话建出来是「替我审批」。 */
+  permissionMode?: PermissionMode;
   pinned: boolean;
   archived: boolean;
   hostId?: string;
@@ -317,7 +319,7 @@ export function snapshot(session: MockSession, throughJournalSeq: number): Runti
     agentForm: session.agentForm,
     agentMode: session.agentMode,
     agentModeRevision: session.agentModeRevision,
-    permissionMode: "default",
+    permissionMode: session.permissionMode ?? "default",
     sessionGrants: [],
     accessState: "read-write",
     metadata: { title: session.title, pinned: session.pinned, archived: session.archived },

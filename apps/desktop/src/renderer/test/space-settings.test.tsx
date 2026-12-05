@@ -187,6 +187,40 @@ describe("基本：失焦自动保存", () => {
     await waitFor(() => expect(mocks.updateSpace).toHaveBeenCalledWith("spc_1", { workDir: "/Users/mock/code/site" }));
   });
 
+  it("成员权限：缺字段按「替我审批」显示，选项顺序是替我审批、完全权限、自动，没有确认框", () => {
+    render(<BasicSection detail={detail} />);
+    const group = screen.getByRole("radiogroup", { name: "成员权限" });
+    expect(within(group).getAllByRole("radio").map((radio) => radio.textContent)).toEqual(["替我审批", "完全权限", "自动"]);
+    expect(within(group).getByRole("radio", { name: "替我审批" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByText("新加的成员照这里来；改了它，所有成员和协调 Agent 一起改。")).toBeInTheDocument();
+  });
+
+  it("成员权限：有字段就显示它；选中即保存，不弹确认框", async () => {
+    const user = userEvent.setup();
+    render(<BasicSection detail={{ ...detail, space: { ...detail.space, memberPermission: "default" } }} />);
+    const group = screen.getByRole("radiogroup", { name: "成员权限" });
+    expect(within(group).getByRole("radio", { name: "自动" })).toHaveAttribute("aria-checked", "true");
+    await user.click(within(group).getByRole("radio", { name: "完全权限" }));
+    expect(within(group).getByRole("radio", { name: "完全权限" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await waitFor(() => expect(mocks.updateSpace).toHaveBeenCalledWith("spc_1", { memberPermission: "full-access" }));
+    expect(mocks.notifySpace).toHaveBeenCalledWith("已保存");
+  });
+
+  it("成员权限：点已选的不请求；保存失败回滚并在行下写红字", async () => {
+    mocks.updateSpace.mockRejectedValueOnce(new Error("这个 Space 已归档"));
+    const user = userEvent.setup();
+    render(<BasicSection detail={detail} />);
+    const group = screen.getByRole("radiogroup", { name: "成员权限" });
+    await user.click(within(group).getByRole("radio", { name: "替我审批" }));
+    expect(mocks.updateSpace).not.toHaveBeenCalled();
+    await user.click(within(group).getByRole("radio", { name: "自动" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("这个 Space 已归档");
+    expect(within(group).getByRole("radio", { name: "替我审批" })).toHaveAttribute("aria-checked", "true");
+    expect(within(group).getByRole("radio", { name: "自动" })).toHaveAttribute("aria-checked", "false");
+    expect(mocks.notifySpace).not.toHaveBeenCalledWith("已保存");
+  });
+
   it("说明按原样保存（不裁空白）", async () => {
     const user = userEvent.setup();
     render(<BasicSection detail={detail} />);

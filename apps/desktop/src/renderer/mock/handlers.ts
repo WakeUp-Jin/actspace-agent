@@ -30,6 +30,7 @@ import { MOCK_HARNESS_STATS_SYNC, mockHarnessStats } from "./harness-stats-fixtu
 import { createMockBundles, mockPluginList, mockPythonRuntimeStatus } from "./plugins-fixture";
 import { mockUsageActivity } from "./usage-stats-fixture";
 import { createSpaceMock } from "./space-handlers";
+import { mockSpaceStoreOf } from "./space-store";
 import { mockListMarkdownFiles, mockReadMarkdown, mockStatMarkdown, mockWriteMarkdown } from "./docs-fixture";
 
 /** 按域覆盖 mock 实现；未覆盖的成员用默认实现，默认也没有的成员调用时 reject。 */
@@ -198,7 +199,12 @@ export function defaultHandlers(clock: MockClock): MockHandlers {
       pin: async ({ sessionId, pinned }) => { touchSession(sessionId, (session) => { session.pinned = pinned; }); return { ok: true }; },
       rename: async ({ sessionId, title }) => { touchSession(sessionId, (session) => { session.title = title; }); return { ok: true }; },
       setWorkspace: async ({ sessionId, workspaceRoot }) => { requireSession(db, sessionId).workspaceRoot = workspaceRoot; return { ok: true }; },
-      setPermissionMode: async ({ mode }) => ({ ok: true, mode }),
+      setPermissionMode: async ({ sessionId, mode }) => {
+        const session = db.sessions.get(sessionId);
+        // 没有这条会话（比如旧测试里随手传的 id）和以前一样直接成功。
+        if (session) mockSpaceStoreOf(clock).applySessionPermission(sessionId, mode);
+        return { ok: true, mode };
+      },
       setAgentMode: async ({ sessionId, mode }) => {
         const session = requireSession(db, sessionId);
         session.agentMode = mode;

@@ -1,13 +1,20 @@
 import { useEffect, useState } from "react";
 import type { AgentModelRef, SpaceDetail } from "@actspace/shared";
+import type { PermissionMode } from "@actspace/shared/runtime-v2";
 import { updateSpace } from "../../../api/spaces";
 import { describeFailure } from "../../../hooks/use-async-load";
+import { SegmentedControl } from "../../settings/SettingsPrimitives";
+import { permissionModeLabel } from "../../workbench/PermissionModeControl";
 import { AgentModelSelect } from "../dialogs/AgentModelSelect";
 import { WorkDirPicker } from "../dialogs/WorkDirPicker";
 import { FieldInput, FieldTextarea, FormError, FormField } from "../roster/FormField";
 import { notifySpace } from "../toast/space-toast";
 import { SectionHead } from "./SectionHead";
 import { useBlurSave } from "./use-blur-save";
+
+// 选项顺序按「尽量放开」排：替我审批是默认，完全权限次之，自动（每步都问）放最后。名字和输入区权限菜单一致。
+const MEMBER_PERMISSION_OPTIONS = (["auto-review", "full-access", "default"] as const satisfies readonly PermissionMode[])
+  .map((value) => ({ value, label: permissionModeLabel(value) }));
 
 /** 设置 › 基本（规范第 11 节）：每一项失焦自动保存，没有「保存」按钮。 */
 export function BasicSection({ detail }: { detail: SpaceDetail }) {
@@ -47,6 +54,22 @@ export function BasicSection({ detail }: { detail: SpaceDetail }) {
     );
   };
 
+  // 缺字段表示还没升级过，按「替我审批」显示。选中即保存，乐观更新，失败回滚。
+  const savedPermission: PermissionMode = space.memberPermission ?? "auto-review";
+  const [permission, setPermission] = useState<PermissionMode>(savedPermission);
+  const [permissionError, setPermissionError] = useState<string | null>(null);
+  useEffect(() => { setPermission(savedPermission); }, [savedPermission]);
+  const changePermission = (next: PermissionMode) => {
+    if (next === permission) return;
+    const previous = permission;
+    setPermission(next);
+    setPermissionError(null);
+    updateSpace(spaceId, { memberPermission: next }).then(
+      () => notifySpace("已保存"),
+      (failure: unknown) => { setPermission(previous); setPermissionError(describeFailure(failure, "保存失败，请稍后重试。")); },
+    );
+  };
+
   return (
     <section aria-label="基本">
       <SectionHead title="基本" lead="改完自动保存。" />
@@ -62,6 +85,10 @@ export function BasicSection({ detail }: { detail: SpaceDetail }) {
         <FormField label="协调 Agent 的模型" hint="成员各自用自己的模型。">
           <AgentModelSelect value={model} onChange={changeModel} ariaLabel="协调 Agent 的模型" />
           <FormError message={modelError} />
+        </FormField>
+        <FormField label="成员权限" hint="新加的成员照这里来；改了它，所有成员和协调 Agent 一起改。">
+          <div><SegmentedControl value={permission} options={MEMBER_PERMISSION_OPTIONS} onChange={changePermission} ariaLabel="成员权限" /></div>
+          <FormError message={permissionError} />
         </FormField>
         <FormField label="说明" htmlFor="space-set-instructions" hint="每个成员开工前都会读这一段。">
           <FieldTextarea id="space-set-instructions" rows={8} value={instructions.value} placeholder="例如：改价格表结构前，先问我。" onChange={(event) => instructions.onChange(event.target.value)} onBlur={instructions.onBlur} />

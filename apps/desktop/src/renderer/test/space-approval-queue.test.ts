@@ -43,6 +43,58 @@ describe("awaitingElsewhere", () => {
   });
 });
 
+describe("完全权限：先允许这一条，成功后只切这条的会话", () => {
+  const setup = async (handlers: { submit?: (input: unknown) => Promise<unknown>; setMode?: (input: { sessionId: string; mode: string }) => Promise<unknown> }, count = 2) => {
+    detail = waitingDetail();
+    const calls: string[] = [];
+    setupBridge({
+      "approvals.listPending": async () => [approval("r1", 1), ...(count > 1 ? [approval("r2", 2)] : [])],
+      "approvals.submit": async (input: unknown) => { calls.push("submit"); return handlers.submit ? handlers.submit(input) : { ok: true }; },
+      "sessions.setPermissionMode": async (input: { sessionId: string; mode: string }) => { calls.push(`mode:${input.sessionId}:${input.mode}`); return handlers.setMode ? handlers.setMode(input) : { ok: true, mode: input.mode }; },
+    });
+    const hook = renderHook(() => useApprovalQueue("spc_1", COORD_TAB));
+    await waitFor(() => expect(hook.result.current.items).toHaveLength(count));
+    return { ...hook, calls };
+  };
+
+  it("先批后切：先 submit(once)，成功后 setPermissionMode(full-access)，用的是这条的 sessionId", async () => {
+    const submit = vi.fn(async () => ({ ok: true }));
+    const { result, calls } = await setup({ submit });
+    await act(async () => { await result.current.decide(result.current.items[0]!, "approve-full-access"); });
+    expect(submit).toHaveBeenCalledWith({ requestId: "r1", decision: "once" });
+    expect(calls).toEqual(["submit", "mode:ses_a:full-access"]);
+    expect(result.current.items.map((entry) => entry.key)).toEqual(["r2"]);
+  });
+
+  it("允许没成功：不切权限，文案和普通失败一样，这一条保留", async () => {
+    const { result, calls } = await setup({ submit: async () => ({ ok: false, reason: "expired" }) });
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    await act(async () => {
+      await expect(result.current.decide(result.current.items[0]!, "approve-full-access")).rejects.toThrow("没有处理成功，请稍后再试。");
+    });
+    expect(calls).toEqual(["submit"]);
+    expect(result.current.items).toHaveLength(2);
+  });
+
+  it.each([
+    ["返回 ok:false", async () => ({ ok: false, error: "会话被占用" })],
+    ["抛错", async () => { throw new Error("socket hang up"); }],
+  ])("允许成功但切换%s：抛「已允许这一次，切换完全权限没有成功」，这一条已移出队列", async (_name, setMode) => {
+    const { result } = await setup({ setMode });
+    await act(async () => {
+      await expect(result.current.decide(result.current.items[0]!, "approve-full-access")).rejects.toThrow("已允许这一次，切换完全权限没有成功");
+    });
+    expect(result.current.items.map((entry) => entry.key)).toEqual(["r2"]);
+  });
+
+  it("approve 和 reject 不碰权限", async () => {
+    const { result, calls } = await setup({});
+    await act(async () => { await result.current.decide(result.current.items[0]!, "approve"); });
+    await act(async () => { await result.current.decide(result.current.items[0]!, "reject"); });
+    expect(calls).toEqual(["submit", "submit"]);
+  });
+});
+
 describe("decide 失败的提示文案", () => {
   const setup = async (submit: () => Promise<unknown>) => {
     detail = waitingDetail();
