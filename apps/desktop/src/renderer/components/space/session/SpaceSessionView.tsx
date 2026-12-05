@@ -88,18 +88,22 @@ function SpaceSessionBody({ spaceId, tabKey, sessionId, runtime }: { spaceId: st
 
   const highlight = useSpaceView((state) => selectSpaceUi(state, spaceId).highlight);
   // 只在新的高亮请求（nonce）到来时找一次。
+  // 滚动帧不随 highlight 变化取消：会展开的行（派活行、输入行、发出的信行）命中时会立刻清掉高亮，
+  // 那次清除早于这一帧，如果在 effect 清理里取消，目标在视口外时就滚不过去。只在换了新请求或卸载时取消。
+  const scrollFrame = useRef(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: 依赖 nonce 而不是整个 highlight 对象
   useEffect(() => {
-    if (!highlight || highlight.kind !== "message") return undefined;
+    if (!highlight || highlight.kind !== "message") return;
     const merged = mailLinks.get(highlight.id);
     const key = merged === undefined ? highlight.id : `task:${merged}`;
-    const handle = window.requestAnimationFrame(() => {
+    window.cancelAnimationFrame(scrollFrame.current);
+    scrollFrame.current = window.requestAnimationFrame(() => {
       const target = stick.scrollRef.current?.querySelector(`[data-event-key="${CSS.escape(key)}"]`);
       if (target) target.scrollIntoView({ block: "center", behavior: "smooth" });
       else viewActions.clearHighlight(spaceId);
     });
-    return () => window.cancelAnimationFrame(handle);
   }, [highlight?.nonce, spaceId]);
+  useEffect(() => () => window.cancelAnimationFrame(scrollFrame.current), []);
 
   const hasEarlierTurns = transcript.historyBefore !== null && transcript.historyBefore > 1;
   const hasEarlierEvents = model.nextBefore !== undefined;
