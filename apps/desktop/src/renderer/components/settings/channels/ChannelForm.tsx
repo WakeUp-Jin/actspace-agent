@@ -73,10 +73,10 @@ export function ChannelForm({ source, channel, defaultSpaceId, spaces, onBack, o
     );
   };
   // 编辑已有渠道时直接取；卸载后到达的结果丢弃。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 只在进入编辑页时取一次
   useEffect(() => {
     if (editing) loadTargets();
     return () => { targetsSeq.current += 1; };
-    // biome-ignore lint/correctness/useExhaustiveDependencies: 只在进入编辑页时取一次
   }, []);
 
   const runTest = async () => {

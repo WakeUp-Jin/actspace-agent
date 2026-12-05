@@ -31,7 +31,7 @@ async function setup() {
     dataRoot, service, deliver, registered,
     handler: () => handler,
     journal: (spaceId: string) => readFile(join(dataRoot, `spaces/${spaceId}/events.jsonl`), "utf8").catch(() => ""),
-    cleanup: async () => { effects.forEach(cleanup => cleanup()); await service.dispose(); await rm(dataRoot, { recursive: true, force: true }); },
+    cleanup: async () => { for (const off of effects) off(); await service.dispose(); await rm(dataRoot, { recursive: true, force: true }); },
   };
 }
 const message = (id: string, chat: string, type: "group" | "p2p"): FeishuMessage => ({

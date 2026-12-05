@@ -176,7 +176,7 @@ export function routeItems(source: SourceDefinition, state: ChannelFormState, fe
 const WHITELIST_KEYS = new Set(["senders", "whitelist"]);
 const REPO_KEYS = new Set(["repositories", "repo"]);
 
-const valueOf = (state: ChannelFormState, item: ChannelField): SpaceJsonValue | undefined => (item.scope === "account" ? state.config[item.field.key] : state.filter[item.field.key]);
+const itemValue = (state: ChannelFormState, item: ChannelField): SpaceJsonValue | undefined => (item.scope === "account" ? state.config[item.field.key] : state.filter[item.field.key]);
 
 const isEmptyValue = (field: SourceField, value: SpaceJsonValue | undefined): boolean => {
   if (field.type === "boolean") return false;
@@ -194,13 +194,13 @@ function requiredMessage(field: SourceField): string {
 function missing(item: ChannelField, state: ChannelFormState, channel: ChannelView | undefined): boolean {
   if (!item.field.required) return false;
   if (item.field.type === "secret") return !(channel?.hasSecret ?? false) && state.secret.trim() === "";
-  return isEmptyValue(item.field, valueOf(state, item));
+  return isEmptyValue(item.field, itemValue(state, item));
 }
 
 function fieldProblem(items: readonly ChannelField[], state: ChannelFormState, channel: ChannelView | undefined): string | null {
   for (const item of items) {
     if (missing(item, state, channel)) return requiredMessage(item.field);
-    const value = valueOf(state, item);
+    const value = itemValue(state, item);
     if (item.field.type === "number" && typeof value === "string" && value.trim() !== "" && fieldSubmitValue(item.field, value) === undefined) return `「${item.field.label}」要填数字`;
   }
   return null;
