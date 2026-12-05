@@ -34,7 +34,7 @@ export const SPACE_HOST_VIEW = serviceView<{
 );
 export const SPACE_SUBSCRIPTION_VIEW =
   serviceView<Pick<SubscriptionService, "setSpaceArchived" | "forgetSpace" | "observe" | "listProposals">>(SUBSCRIPTION_SERVICE_ID);
-const SPACE_TEXTS_RUNTIME_VIEW = serviceView<{ contextTextsForSession(sessionId: string): Promise<import("@actspace/shared").ContextTextGetter> }>(ACTSPACE_SERVICE_IDS.agentRuntime);
+export const SPACE_TEXTS_RUNTIME_VIEW = serviceView<{ contextTextsForSession(sessionId: string): Promise<import("@actspace/shared").ContextTextGetter> }>(ACTSPACE_SERVICE_IDS.agentRuntime);
 export const inject = Object.freeze([
   "space.roster",
   "space.board",

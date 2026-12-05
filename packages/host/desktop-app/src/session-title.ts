@@ -68,7 +68,7 @@ export class SessionTitleBehavior {
 export const DESKTOP_TITLES_SERVICE = serviceKey<SessionTitleBehavior>("desktop.titles");
 /** 标题生成用到的 `session.runtime`：只要快照。 */
 export const TITLE_SESSIONS_VIEW = serviceView<{ snapshot(session: SessionHandle): RuntimeSessionSnapshot }>(ACTSPACE_SERVICE_IDS.sessionRuntime);
-const TITLE_RUNTIME_VIEW = serviceView<{ runs: { inspectCapability<T, R>(key: import("@actspace/cordis-adapter").ServiceKey<T>, inspect: (service: T | undefined) => R, sessionId?: string, options?: { readonly requireSession?: boolean }): Promise<R> } }>(ACTSPACE_SERVICE_IDS.agentRuntime);
+export const TITLE_RUNTIME_VIEW = serviceView<{ runs: { inspectCapability<T, R>(key: import("@actspace/cordis-adapter").ServiceKey<T>, inspect: (service: T | undefined) => R, sessionId?: string, options?: { readonly requireSession?: boolean }): Promise<R> } }>(ACTSPACE_SERVICE_IDS.agentRuntime);
 
 export const inject = ["context.texts", "session.runtime", "agent.runtime", "llm.service", "llm.auxiliary-requests"];
 export function apply(ctx: CordisContext): void {
