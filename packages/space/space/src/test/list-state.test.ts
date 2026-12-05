@@ -45,6 +45,26 @@ describe("observeAll: the Space list", () => {
     expect(seen.changes).toHaveLength(count);
   });
 
+  it("carries workDir: the Space's own, else the Host default; a settings change pushes an updated summary", async () => {
+    const f = await fixture({ defaultWorkDir: "/host/default" });
+    const seen = collect(f.service);
+    const own = (await f.service.list()).find((x) => x.id === f.detail.space.id);
+    expect(own?.workDir).toBe("/work");
+    const created = await f.service.create({ name: "Plain" });
+    const id = created.space.id;
+    expect(seen.summaries(id).at(-1)?.workDir).toBe("/host/default");
+    await f.service.update(id, { workDir: "/elsewhere" });
+    expect(seen.changes.at(-1)).toMatchObject({ type: "updated", summary: { id, workDir: "/elsewhere" } });
+    await f.service.update(id, { workDir: null });
+    expect(seen.changes.at(-1)).toMatchObject({ type: "updated", summary: { id, workDir: "/host/default" } });
+  });
+
+  it("omits workDir when the Space has none and the Host gave no default", async () => {
+    const f = await fixture();
+    const created = await f.service.create({ name: "Plain" });
+    expect((await f.service.list()).find((x) => x.id === created.space.id)).not.toHaveProperty("workDir");
+  });
+
   it("keeps serving the other listeners when one throws", async () => {
     const f = await fixture();
     f.service.observeAll(() => {

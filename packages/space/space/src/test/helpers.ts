@@ -65,7 +65,7 @@ export function fakeSession(id: string, ownership: SessionOwnershipInput = {}) {
   };
   return { session: session as unknown as SessionHandle, events, reads, raw: session };
 }
-export async function fixture(options: Pick<SpaceOptions, "subscriptions" | "worktrees" | "onNote" | "board"> = {}) {
+export async function fixture(options: Pick<SpaceOptions, "subscriptions" | "worktrees" | "onNote" | "board" | "defaultWorkDir"> = {}) {
   const root = await mkdtemp(join(tmpdir(), "space-e-"));
   cleanup.push(() => rm(root, { force: true, recursive: true }));
   // Like the roster plugin: promote asks the live Space service about the Agent's Space.

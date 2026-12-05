@@ -119,7 +119,7 @@ export class MockSpaceStore {
     const { record } = space;
     return {
       id: record.id, name: record.name, avatar: record.avatar, state: record.state, memberCount: record.members.length,
-      awaitingDecision: this.awaitingDecision(space), createdAt: record.createdAt, ...(record.archivedAt ? { archivedAt: record.archivedAt } : {}),
+      awaitingDecision: this.awaitingDecision(space), ...(record.workDir ? { workDir: record.workDir } : {}), createdAt: record.createdAt, ...(record.archivedAt ? { archivedAt: record.archivedAt } : {}),
     };
   }
 

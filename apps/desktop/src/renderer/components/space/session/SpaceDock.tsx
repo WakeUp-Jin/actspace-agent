@@ -122,7 +122,6 @@ export function SpaceDock({ spaceId, tabKey, sessionId, runtime, transcript, onS
         statusNotice={notice}
         statusRow={
           <SpaceStatusRow
-            workDir={detail.space.workDir ?? workspaceRoot}
             local={!isCoordinator}
             permissionControl={permissionControl}
             snapshot={sessionRecord?.contextSnapshot ?? null}

@@ -2,6 +2,8 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SpaceSummary } from "@actspace/shared";
 import { ChevronDown, ChevronRight, Plus } from "lucide-react";
 import { IconButton } from "../ui/IconButton";
+import { Tooltip, TooltipTrigger } from "../ui/Tooltip";
+import { RowTooltipContent } from "../sidebar/RowTooltipContent";
 import { NAV_SECTION_ACTIONS_CLASS, NAV_SECTION_CLASS, NAV_SECTION_TITLE_CLASS, SIDEBAR_BUTTON_RESET_CLASS } from "../sidebar/styles";
 import { SpaceAvatar } from "./avatar/AgentAvatar";
 import { sortSpaces } from "./model/space-list-store";
@@ -26,17 +28,22 @@ const NOTE_CLASS = "px-2 py-1.5 text-act-xs leading-4 text-text-faint";
 const SpaceRow = memo(function SpaceRow({ space, active, onEnter }: { space: SpaceSummary; active: boolean; onEnter: (spaceId: string) => void }) {
   const archived = space.state === "archived";
   return (
-    <button
-      type="button"
-      className={`${ROW_CLASS} ${archived ? "text-text-faint" : "text-text-muted"}`}
-      aria-current={active ? "page" : undefined}
-      data-space-id={space.id}
-      onClick={() => onEnter(space.id)}
-    >
-      <SpaceAvatar avatar={space.avatar} size={18} className={archived ? "grayscale opacity-60" : ""} />
-      <span className={NAME_CLASS}>{space.name}</span>
-      <SpaceBadge space={space} />
-    </button>
+    <Tooltip delayDuration={350}>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          className={`${ROW_CLASS} ${archived ? "text-text-faint" : "text-text-muted"}`}
+          aria-current={active ? "page" : undefined}
+          data-space-id={space.id}
+          onClick={() => onEnter(space.id)}
+        >
+          <SpaceAvatar avatar={space.avatar} size={18} className={archived ? "grayscale opacity-60" : ""} />
+          <span className={NAME_CLASS}>{space.name}</span>
+          <SpaceBadge space={space} />
+        </button>
+      </TooltipTrigger>
+      <RowTooltipContent title={space.name} detail={space.workDir ?? "默认工作区"} />
+    </Tooltip>
   );
 });
 

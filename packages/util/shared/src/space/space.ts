@@ -100,6 +100,8 @@ export type SpaceSummary = {
    * 已归档的 Space 是 0。变化时经 `observeAll` 推出来。
    */
   readonly awaitingDecision: number;
+  /** 这个 Space 实际使用的工作目录（左栏悬停提示用）：设置过就是它，没设置就是 Host 的默认工作区；Host 拿不到默认路径时缺省。 */
+  readonly workDir?: string;
   readonly createdAt: string;
   readonly archivedAt?: string;
 };

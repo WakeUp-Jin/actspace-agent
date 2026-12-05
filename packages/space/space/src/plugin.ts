@@ -103,6 +103,7 @@ export async function apply(ctx: CordisContext): Promise<void> {
     roster,
     board,
     runtime,
+    defaultWorkDir: host.workspaceRoot,
     getText: (id, variables) => texts.get(id, variables),
     textsForSession: sessionId => requireService(ctx, SPACE_TEXTS_RUNTIME_VIEW, "Space delivery").contextTextsForSession(sessionId),
     subscriptions: () => getService(ctx, SPACE_SUBSCRIPTION_VIEW),

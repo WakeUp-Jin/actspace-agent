@@ -51,6 +51,8 @@ export interface SpaceOptions {
   readonly roster: RosterService;
   readonly board: SpaceBoardService;
   readonly runtime: () => SpaceRuntimePort;
+  /** Host 的默认工作区：Space 没设置 `workDir` 时左栏摘要用它。 */
+  readonly defaultWorkDir?: string;
   readonly subscriptions?: () =>
     | Pick<SubscriptionService, "setSpaceArchived" | "forgetSpace" | "observe" | "listProposals">
     | undefined;
@@ -857,6 +859,7 @@ export class SpaceManager implements SpaceService {
       for (const sessionId of this.#sessionIds(record)) awaitingDecision += this.#approvalCounts.get(sessionId) ?? 0;
       awaitingDecision += this.#pendingKeep(record).length + (this.#proposals.get(record.id)?.size ?? 0);
     }
+    const workDir = record.workDir ?? this.options.defaultWorkDir;
     return {
       id: record.id,
       name: record.name,
@@ -864,6 +867,7 @@ export class SpaceManager implements SpaceService {
       state: record.state,
       memberCount: record.members.length,
       awaitingDecision,
+      ...(workDir ? { workDir } : {}),
       createdAt: record.createdAt,
       ...(record.archivedAt ? { archivedAt: record.archivedAt } : {}),
     };
