@@ -44,4 +44,4 @@ export type RemoteHandView = {
 
 export type RemoteHandSetEnabledInput = { connectionId: string; enabled: boolean };
 /** 连接码 `actspace://主机:端口/配对码`；名称取服务器的主机名。 */
-export type AddHostByCodeInput = { code: string };
+export type AddHostByCodeInput = { code: string; requestId?: string };

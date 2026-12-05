@@ -131,7 +131,7 @@ export function summarize(before: RepoContent, after: RepoContent, changedPaths:
   if (tools.added.length > 0) lines.push(`新增工具 ${tools.added.join("、")}`);
   if (tools.changed.length > 0) lines.push(`修改工具 ${tools.changed.join("、")}`);
   if (tools.removed.length > 0) lines.push(`去掉工具 ${tools.removed.join("、")}`);
-  for (const name of after.disabledBundles) if (!before.disabledBundles.includes(name) && !before.bundles.has(name)) lines.push(`插件包 ${name} 已写好但没有启用：它不在 harness.yml 的 bundles 里，不会加载`);
+  for (const name of after.disabledBundles) if (touched(`bundles/${name}/`) && !before.disabledBundles.includes(name) && !before.bundles.has(name)) lines.push(`插件包 ${name} 已写好但没有启用：它不在 harness.yml 的 bundles 里，不会加载`);
   return lines;
 }
 

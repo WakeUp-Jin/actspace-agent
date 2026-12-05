@@ -114,6 +114,25 @@ describe("mergeTranscript", () => {
     expect(new Set(keys(merged)).size).toBe(merged.length);
   });
 
+  it("reattaches observed thinking timing to its settled block without mutating durable facts or timing other runs", () => {
+    const thought = (runId: string): Extract<MessageBlock, { kind: "thinking" }> => ({ kind: "thinking", id: `turn:${runId}:thinking:0`, runId, title: "Thinking", content: "same thought", createdAt: TIME, collapsedByDefault: false, status: "completed" });
+    const settled = Object.freeze(thought("run")), old = Object.freeze(thought("old"));
+    const observed = { ...settled, startedAtMs: 1000, durationMs: 3000 };
+    const durable = { blocks: Object.freeze([old, settled]), events: [] };
+    const live = { blocks: [observed], runId: "run", recovered: true };
+    const merged = mergeTranscript(durable, live, NO_LOCAL);
+    expect(merged).toEqual([old, observed]);
+    expect(merged).not.toBe(durable.blocks);
+    expect(merged[0]).toBe(old);
+    expect(merged[1]).not.toBe(settled);
+    expect(merged[1]).not.toBe(observed);
+    expect(mergeTranscript(durable, live, NO_LOCAL)).toEqual(merged);
+    expect(settled.durationMs).toBeUndefined();
+    expect(old.durationMs).toBeUndefined();
+    expect(mergeTranscript(durable, { ...live, blocks: [settled] }, NO_LOCAL)).toEqual([old, settled]);
+    expect(mergeTranscript(durable, { ...live, blocks: [], runId: null }, NO_LOCAL)).toEqual([old, settled]);
+  });
+
   it("does not hide a durable todo for a recovered run (only `:tool:` ids are matched against live)", () => {
     const runId = "run-todo";
     // 测试用 projection fixture 按工具名投影，todo 会变成 read；这里直接用 createMessageBlocks 产出 durable todo。

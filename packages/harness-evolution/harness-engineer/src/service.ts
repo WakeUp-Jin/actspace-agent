@@ -48,7 +48,7 @@ export type HarnessEvolutionDeps = {
   readonly sources: () => readonly InputSource[];
   /** 名册：哪些 Agent 还在、叫什么。不给就把名下有会话的 Agent 都当作还在（测试、没有名册的运行）。 */
   readonly agents?: { exists(agentId: string): Promise<boolean>; nameOf(agentId: string): Promise<string | undefined> };
-  readonly contextSnapshot?: () => import("@actspace/shared").ContextTextsSnapshot;
+  readonly contextSnapshot?: (agentId?: string) => import("@actspace/shared").ContextTextsSnapshot | undefined;
   readonly now?: () => number;
   /** 检查定时的间隔，默认 30 秒。 */
   readonly tickMs?: number;
@@ -348,7 +348,7 @@ export class HarnessEvolution implements HarnessEvolutionService {
       ...(last ? { lastRunAt: last.startedAt } : {}),
       ...(!this.#active && last?.outcome === "failed" && last.error ? { lastRunError: last.error } : {}),
       ...(settings.schedule.enabled && this.#state.nextRunAt ? { nextRunAt: this.#state.nextRunAt } : {}),
-      ...contextUsage(this.#deps.contextSnapshot?.()),
+      ...contextUsage(this.#deps.contextSnapshot?.(filter?.agentId)),
       pendingReviewCount: edits.filter((edit) => edit.status === "pending-review").length,
       processingCount: edits.filter((edit) => edit.status !== "pending-review").length,
     };

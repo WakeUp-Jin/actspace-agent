@@ -258,11 +258,12 @@ export class SessionRunManager {
       signal.throwIfAborted();
       executing = true;
       result = await instance.execute();
-      if (signal.aborted) result = { ...result, outcome: "cancelled" };
+      // Preserve Host exit as an interruption in the durable Run outcome.
+      if (signal.aborted) result = { ...result, outcome: signal.reason === "host-shutdown" ? "interrupted" : "cancelled" };
     } catch (error) {
       // Once execution begins, normal cancellation is a returned outcome.
       // An exception still signals failure, even if cancellation happened concurrently.
-      if (signal.aborted && !executing) result = { outcome: "cancelled", value: null };
+      if (signal.aborted && !executing) result = { outcome: signal.reason === "host-shutdown" ? "interrupted" : "cancelled", value: null };
       else if (acquiring && ["RECOVERY_BLOCKED", "DURABILITY_BLOCKED", "STORE_LOCKED"].includes((error as { code?: string })?.code ?? "")) {
         // No task was claimed: retain content and permit explicit resume after Host repair.
         await this.ledger.pause(); lostClaim = true;

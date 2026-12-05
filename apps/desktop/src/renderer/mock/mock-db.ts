@@ -107,7 +107,11 @@ export function createMockDb(): MockDb {
     bootstrap: mockBootstrapState,
     workspaces: {
       version: 1,
-      items: [{ id: "ws_actspace_demo", kind: "folder", label: "actspace-demo", path: MOCK_WORKSPACE_ROOT, order: 0, createdAt: now, updatedAt: now }],
+      items: [
+        { id: "ws_actspace_demo", kind: "folder", label: "actspace-demo", path: MOCK_WORKSPACE_ROOT, order: 0, createdAt: now, updatedAt: now },
+        { id: "ws_default", kind: "folder", label: "默认工作区", path: "/Users/mock/Documents/ActSpace/default-workspace", order: 1, createdAt: now, updatedAt: now },
+        { id: "ws_site", kind: "folder", label: "site", path: "/Users/mock/code/site", order: 2, createdAt: now, updatedAt: now },
+      ],
     },
     sessions: new Map(),
     hosts: [],

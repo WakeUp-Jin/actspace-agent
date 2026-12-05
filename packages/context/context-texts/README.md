@@ -13,6 +13,8 @@ Host 的全局插件，提供文本登记表 `context.texts`。每一段发给�
 - `snapshot()`：常驻用量（已用、上限）、全部条目、各包的原始输入、提醒；快照版本单调递增。`subscribe` 在可见内容变化后通知。
 - `preview(bundles, options?)`：用同一套合并逻辑得到只读视图，不改线上登记、版本，不发通知。提交检查用它预览一次修改的结果。
 
+Host 的表中心端口 `ContextTextsHostPort.view(harnessId)` 提供指定 Harness 的一次性只读快照，按与其线上表相同的归属合并默认文本和上下文文件，不持有登记或订阅。`harness_inspect` 先检查目标 Harness 是否加载，再按会话的 Agent 归属读取该视图；未加载时明确说明原因，不用 Host 的 `main` 视图代替。
+
 ## 合并规则
 
 默认文本 → 一个覆盖（没有就用默认）→ 各包的追加按顺序接在后面，每条之间空一行。同一条目被两个包覆盖，后到的无效并给 `replace-conflict` 提醒；覆盖的 `base` 和默认文本摘要对不上给 `stale-base`；用户文件（全局规则、全局 Skill）变了，基于旧内容的覆盖停用并给 `user-content-changed`；用了没声明的变量，这个文件无效；目标条目不存在，跳过这个文件。常驻文本（追加的长度、覆盖的长度差、包的 `context/system.md`、包带 Skill 的描述）合计超过上限给 `resident-limit` 提醒，默认上限 `DEFAULT_CONTEXT_RESIDENT_LIMIT`（8,000 字符）。包带的 Skill 是整个目录的替换或新增，没有追加。

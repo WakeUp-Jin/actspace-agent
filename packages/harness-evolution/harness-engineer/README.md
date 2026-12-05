@@ -4,7 +4,7 @@ Harness 工程师和「Harness 自进化」页背后的 Host 服务：按设置�
 
 ## 做什么
 
-- 提供全局服务 `harness.evolution`：`overview(filter?)`（带 `{agentId}` 时待审核数和处理中数只数这个 Agent）、`listEdits`、`getEdit`、`decide`、`retry`、`abandon`、`history`、`runNow`、`stop`、`lastRunSession`、`getSettings`、`setSettings`、`checkEnvironment`、`subscribe`。接口和全部入参、返回类型在 `@actspace/shared` 的 `harness-evolution.ts`；本包的 `./types` 只建服务键。
+- 提供全局服务 `harness.evolution`：`overview(filter?)`（带 `{agentId}` 时待审核数、处理中数、常驻用量和覆盖提醒都取这个 Agent；未加载的 Harness 省略用量和提醒）、`listEdits`、`getEdit`、`decide`、`retry`、`abandon`、`history`、`runNow`、`stop`、`lastRunSession`、`getSettings`、`setSettings`、`checkEnvironment`、`subscribe`。接口和全部入参、返回类型在 `@actspace/shared` 的 `harness-evolution.ts`；本包的 `./types` 只建服务键。
   - 修改的列表、详情、决定、重试、放弃、历史，转给 `agent.runtime` 的 `pluginEdits()`（`plugin-manager` 的 `PluginEdits`）。服务启动时调用它一次，这样重启前处于「评估中」的修改会重新拉起评估。
   - `checkEnvironment` 转给 `harness.evaluation`；没有这个服务时返回 `available: false`。
   - 设置读写用 `@actspace/harness-repo` 的 `readEvolutionSettings`、`updateEvolutionSettings`。

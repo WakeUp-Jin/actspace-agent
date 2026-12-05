@@ -24,6 +24,16 @@ async function setup(overrides: Partial<HarnessEvolutionDeps> & { now?: () => nu
   return { dataRoot, app, edits, errors, clock, service };
 }
 
+it("filters the context usage and override warnings by the selected Agent (D2)", async () => {
+  const contextSnapshot = vi.fn((agentId?: string) => agentId === "agt_y" ? { version: 1, entries: [], bundles: [], resident: { used: 31, limit: 8000 }, warnings: [{ code: "user-content-changed" as const, message: "Y 覆盖停用" }] } : undefined);
+  const { service } = await setup({ contextSnapshot });
+  try {
+    expect(await service.overview({ agentId: "agt_y" })).toMatchObject({ resident: { used: 31, limit: 8000 }, contextWarnings: [{ message: "Y 覆盖停用" }] });
+    expect(contextSnapshot).toHaveBeenLastCalledWith("agt_y");
+    expect(await service.overview({ agentId: "unloaded" })).not.toHaveProperty("resident");
+  } finally { await service.dispose(); }
+});
+
 describe("schedule", () => {
   it("starts a run when the daily time comes, only when the Harness is idle", async () => {
     const { dataRoot, app, clock, service } = await setup();

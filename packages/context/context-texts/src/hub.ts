@@ -18,6 +18,11 @@ export type ContextTextViewer = {
   readonly batchOwner: string;
 };
 
+function harnessViewer(harnessId: string): ContextTextViewer {
+  if (typeof harnessId !== "string" || harnessId.length === 0 || harnessId === HOST_OWNER) throw new Error(`Invalid Harness id for context texts: ${String(harnessId)}`);
+  return { defaultOwners: [HOST_OWNER, harnessId], defaultOwner: harnessId, batchOwner: harnessId };
+}
+
 type DefaultRecord = { readonly seq: number; readonly owner: string; readonly entry: ContextTextRegistration };
 type BatchRecord = { readonly seq: number; readonly owner: string; readonly bundles: readonly ContextTextBundle[]; readonly options: ContextTextsOptions };
 
@@ -41,8 +46,14 @@ export class ContextTextHub {
 
   /** A handle for one Harness: its own defaults and batches on top of the Host's defaults. */
   harness(harnessId: string): ContextTextsHandle {
-    if (typeof harnessId !== "string" || harnessId.length === 0 || harnessId === HOST_OWNER) throw new Error(`Invalid Harness id for context texts: ${String(harnessId)}`);
-    return new ContextTextsHandle(this, { defaultOwners: [HOST_OWNER, harnessId], defaultOwner: harnessId, batchOwner: harnessId });
+    return new ContextTextsHandle(this, harnessViewer(harnessId));
+  }
+
+  /** A point-in-time read-only view, with no handle, registrations or subscriptions to dispose. */
+  view(harnessId: string): ContextTextsView {
+    const viewer = harnessViewer(harnessId);
+    const batch = this.batchFor(viewer);
+    return defaultView(this.defaultsFor(viewer), batch?.bundles ?? [], batch?.options ?? {}, 0);
   }
 
   /** The Host's view: its own defaults plus the base Harness's (Host code has no session, so it reads the `main` Harness). */
@@ -208,8 +219,10 @@ export interface ContextTextsHostPort {
   readonly harness: (harnessId: string) => ContextTextsHandle;
   /** The handle the Host row provides as `context.texts` to Host code. */
   readonly host: () => ContextTextsHandle;
+  /** Read the same defaults and batch as this Harness, without acquiring a live handle. The caller checks that the Harness is loaded. */
+  readonly view: (harnessId: string) => ContextTextsView;
 }
 
 export function createContextTextsHostPort(hub: ContextTextHub = new ContextTextHub()): ContextTextsHostPort {
-  return Object.freeze({ harness: (harnessId: string) => hub.harness(harnessId), host: () => hub.host() });
+  return Object.freeze({ harness: (harnessId: string) => hub.harness(harnessId), host: () => hub.host(), view: (harnessId: string) => hub.view(harnessId) });
 }

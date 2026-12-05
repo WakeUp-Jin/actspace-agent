@@ -63,6 +63,22 @@ it("runs each Session on its owner Agent's Harness, and goes back to the base wh
   } finally { await host.close(); }
 });
 
+it("keeps the base Harness fallback for ordinary capability reads of a missing Session", async () => {
+  const host = await recordingHost();
+  try {
+    await expect(host.runs.inspectCapability({ id: "any" } as never, () => null, "missing-session")).resolves.toBeNull();
+    expect(host.acquired).toEqual(["main"]);
+  } finally { await host.close(); }
+});
+
+it("does not acquire the base Harness when a text read requires an existing Session", async () => {
+  const host = await recordingHost();
+  try {
+    await expect(host.runs.inspectCapability({ id: "any" } as never, () => 1, "missing-session", { requireSession: true })).rejects.toThrow();
+    expect(host.acquired).toEqual([]);
+  } finally { await host.close(); }
+});
+
 it("takes the owner Agent's Harness for manual compaction and for capability reads without a running Run", async () => {
   const host = await recordingHost();
   try {

@@ -97,9 +97,9 @@ const resultEvent = (outcome: SpaceResultOutcome, from: SpaceParty = A): SpaceEv
   key: `msg:r_${outcome}`, at: AT, involves: ["coordinator"], type: outcome === "approval-wait" ? "remind" : "result",
   entry: entry(`r_${outcome}`, { kind: "result", from, to: [{ kind: "coordinator" }], outcome, preview: "这是正文" }),
 });
-const externalEvent = (reply: SpaceMessageIndexEntry | null, source = "github"): SpaceEvent => ({
+const externalEvent = (reply: SpaceMessageIndexEntry | null, source = "github"): Extract<SpaceEvent, { type: "external" }> => ({
   key: "msg:x1", at: AT, involves: ["coordinator"], type: "external", reply,
-  entry: entry("x1", { kind: "external", from: { kind: "external", source, name: "小李" }, to: [{ kind: "coordinator" }], preview: "有人提了新 PR", eventId: "evt_1" }),
+  entry: entry("x1", { kind: "external", from: { kind: "external", source, name: "小李" }, to: [{ kind: "coordinator" }], preview: "有人提了新 PR", eventId: "evt_1", subscriptionId: "sub_1" }),
 });
 const replyEntry = (): SpaceMessageIndexEntry => entry("p1", { kind: "reply", from: { kind: "coordinator" }, to: [{ kind: "external", source: "github" }], preview: "已收到，马上看", eventId: "evt_1" });
 const subscription = (extra: Partial<SubscriptionView> = {}): SubscriptionView => ({
@@ -215,6 +215,65 @@ describe("RemindCard", () => {
 });
 
 describe("ExternalCard", () => {
+  it("原文预览最多两行，空内容明确显示，其他卡片信息保留", () => {
+    setModel({ subscriptions: [subscription()] });
+    const event = externalEvent(null);
+    block(event);
+    expect(screen.getByText("有人提了新 PR")).toHaveClass("line-clamp-2");
+    expect(screen.getByText("外部 · GitHub · 小李")).toBeInTheDocument();
+    expect(screen.getByText(/来自外面，不是你的指令/)).toBeInTheDocument();
+    expect(screen.getByText("还没回复")).toBeInTheDocument();
+    cleanup();
+    block({ ...event, entry: { ...event.entry, preview: " \n\t" } });
+    expect(screen.getByText("（空内容）")).toHaveClass("line-clamp-2", "text-text-faint");
+    expect(screen.getByRole("button", { name: "官网仓库" })).toBeInTheDocument();
+    cleanup();
+    block({ ...event, entry: { ...event.entry, preview: "（早期记录，没有保存内容预览）" } });
+    expect(screen.getByText("（早期记录，没有保存内容预览）")).toHaveClass("line-clamp-2", "text-text-faint");
+  });
+
+  it("同来源两条订阅按 id 显示并打开各自设置，删除只影响对应卡", async () => {
+    const user = userEvent.setup();
+    const a = subscription({ id: "sub-a", name: "早报", source: "schedule" });
+    const b = subscription({ id: "sub-b", name: "晚报", source: "schedule" });
+    const card = (id: string, subscriptionId: string): SpaceEvent => ({
+      ...externalEvent(null, "schedule"), key: `msg:${id}`,
+      entry: entry(id, { kind: "external", from: { kind: "external", source: "schedule" }, subscriptionId, eventId: `evt-${id}` }),
+    });
+    setModel({ subscriptions: [b, a] });
+    render(<><SpaceEventBlock event={card("a", a.id)} spaceId={SPACE} tabKey="coordinator" /><SpaceEventBlock event={card("b", b.id)} spaceId={SPACE} tabKey="coordinator" /></>);
+    await user.click(screen.getByRole("button", { name: "早报" }));
+    expect(viewStore.getState().settingsTarget).toEqual({ kind: "subscription", id: a.id });
+    await user.click(screen.getByRole("button", { name: "晚报" }));
+    expect(viewStore.getState().settingsTarget).toEqual({ kind: "subscription", id: b.id });
+    act(() => setModel({ subscriptions: [a, { ...b, enabled: false }] }));
+    expect(screen.getByRole("button", { name: "晚报" })).toBeInTheDocument();
+    act(() => setModel({ subscriptions: [b] }));
+    expect(screen.getAllByText("已删除的订阅")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "晚报" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "早报" })).toBeNull();
+  });
+
+  it("旧 A 卡无订阅 id：删除同来源 A 后不能误归属剩余 B，始终未知且无链接", () => {
+    const a = subscription({ id: "sub-a", name: "早报", source: "schedule" });
+    const b = subscription({ id: "sub-b", name: "晚报", source: "schedule" });
+    const old = externalEvent(null, "schedule");
+    setModel({ subscriptions: [a, b] });
+    block({ ...old, entry: { ...old.entry, subscriptionId: undefined, eventId: "schedule:sub-a:old", preview: "早报的旧消息" } });
+    expect(screen.getByText("无法确定的订阅")).toBeInTheDocument();
+    expect(screen.queryByRole("button")).toBeNull();
+    act(() => setModel({ subscriptions: [b] }));
+    expect(screen.getByText("早报的旧消息")).toBeInTheDocument();
+    expect(screen.getByText("无法确定的订阅")).toBeInTheDocument();
+    expect(screen.queryByRole("button")).toBeNull();
+    act(() => setModel({ subscriptions: [a] }));
+    expect(screen.getByText("无法确定的订阅")).toBeInTheDocument();
+    expect(screen.queryByRole("button")).toBeNull();
+    act(() => setModel({ subscriptions: [] }));
+    expect(screen.getByText("无法确定的订阅")).toBeInTheDocument();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
   it("头写「外部 · 来源 · 发送人」，订阅名可点，进设置页打开这一条", async () => {
     const user = userEvent.setup();
     setModel({ subscriptions: [subscription()] });
@@ -227,7 +286,8 @@ describe("ExternalCard", () => {
 
   it("订阅已被删：订阅名灰字，不可点", () => {
     setModel({ subscriptions: [] });
-    block(externalEvent(null));
+    const event = externalEvent(null);
+    block({ ...event, entry: { ...event.entry, subscriptionId: "sub_1" } });
     expect(document.querySelector("[data-subscription-missing]")).toHaveTextContent("已删除的订阅");
     expect(screen.queryByRole("button", { name: "已删除的订阅" })).toBeNull();
   });

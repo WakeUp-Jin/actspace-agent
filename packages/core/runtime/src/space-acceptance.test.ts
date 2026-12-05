@@ -13,6 +13,7 @@ import {
   type SessionAdmissionProvider,
 } from "@actspace/agent-service";
 import { EMPTY_LLM_USAGE, type LlmAdapterDispatchInput } from "@actspace/llm-service";
+import type { ToolPreparedEnvironment } from "@actspace/tool-runtime";
 import { IM_WEBHOOK_SERVICE } from "@actspace/im-webhook";
 import { SUBSCRIPTION_SERVICE, subscriptionSecretId } from "@actspace/subscription";
 import { SPACE_SERVICE } from "@actspace/space";
@@ -94,7 +95,7 @@ function adapterOf(script: Script, seen: Seen[]) {
   };
 }
 
-type BootExtras = { services?: Record<string, unknown>; disabledPlugins?: readonly string[] };
+type BootExtras = { services?: Record<string, unknown>; disabledPlugins?: readonly string[]; approvalBroker?: ToolPreparedEnvironment["approvalBroker"] };
 
 async function boot(
   dataRoot: string,
@@ -106,6 +107,7 @@ async function boot(
   const env = {
     workspaceRoot: workspace,
     permissionMode: "default" as const,
+    approvalBroker: extras.approvalBroker,
     hostCapabilities: new Set<string>(host.capabilityCeiling),
     capabilitySet,
     createArtifact: async () => {
@@ -185,6 +187,66 @@ function handles(context: BootedRuntimeProfile["context"]) {
 }
 
 const quiet: Script = (_request, { text }) => text("ok");
+
+it.each(["shutdown", "stop"] as const)("A11: %s while Bash awaits approval preserves the cause across restart without replaying Bash", async action => {
+  const { dataRoot, workspace } = await fixtureRoot("actspace-space-a11-");
+  const seen: Seen[] = [];
+  const approvals: string[] = [];
+  const marker = join(workspace, "old-bash-ran");
+  let worker = "", reply = false;
+  const adapter = adapterOf((request, { text, call }) => request.sessionId === worker && !reply
+    ? call("bash", { command: "echo old-bash-ran > old-bash-ran", intent: "A11 restart regression" }, "a11-bash")
+    : text("收到新信"), seen);
+  const extras: BootExtras = { approvalBroker: { requestApproval: async (request, signal) => {
+    approvals.push(request.toolName);
+    return new Promise<never>((_resolve, reject) => {
+      signal.addEventListener("abort", () => reject(new Error("Approval interrupted")), { once: true });
+      if (signal.aborted) reject(new Error("Approval interrupted"));
+    });
+  } } };
+  booted = await boot(dataRoot, workspace, adapter, extras);
+  const first = handles(booted.context);
+  const agent = await first.roster.create({ name: "A11 Worker", model: { model: WORKER_MODEL, thinking: null } });
+  const detail = await first.spaces.create({ name: "A11", workDir: workspace, memberAgentIds: [agent.id], coordinatorModel: { model: COORDINATOR_MODEL, thinking: null } });
+  const spaceId = detail.space.id;
+  worker = detail.space.members[0]!.sessionId;
+  const send = (spaces: typeof first.spaces, text: string) => spaces.deliver({ kind: "agent", spaceId, from: { kind: "coordinator" }, to: [{ kind: "agent", agentId: agent.id }], text });
+  await send(first.spaces, "运行旧轮次，等待 Bash 审批");
+  await until(() => approvals.length === 1, "Bash approval");
+  const runId = (await first.view.runs.service.snapshot(worker)).runs.find(run => run.state === "running")!.runId;
+  if (action === "stop") {
+    expect(await first.view.runs.service.stop(worker, runId)).toBe(true);
+    await first.view.runs.service.waitForIdle(worker);
+  }
+  await booted.shutdown();
+  booted = undefined;
+  booted = await boot(dataRoot, workspace, adapter, extras);
+  const next = handles(booted.context);
+  await next.view.runs.service.waitForIdle(worker);
+  const expectedOutcome = action === "shutdown" ? "interrupted" : "stopped";
+  expect((await next.view.runs.service.snapshot(worker)).runs).toMatchObject([{ runId, state: action === "shutdown" ? "interrupted" : "cancelled" }]);
+  await until(async () => (await next.spaces.messages(spaceId)).entries.some(entry => entry.kind === "result"), "the result notice");
+  const results = (await next.spaces.messages(spaceId)).entries.filter(entry => entry.kind === "result");
+  expect(results).toHaveLength(1);
+  expect(results[0]!.outcome).toBe(expectedOutcome);
+  await next.view.runs.service.waitForIdle(detail.space.coordinator.sessionId);
+  const coordinatorText = seen.filter(item => item.sessionId === detail.space.coordinator.sessionId).map(item => item.text).join("\n");
+  expect(coordinatorText).toContain(action === "shutdown" ? "被打断" : "被用户停下");
+  if (action === "shutdown") expect(coordinatorText).not.toContain("被用户停下");
+  expect(seen.filter(item => item.sessionId === worker)).toHaveLength(1);
+  expect(approvals).toEqual(["bash"]);
+  await expect(readFile(marker, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+
+  reply = true;
+  await send(next.spaces, "这是重启后的新信");
+  await next.view.runs.service.waitForIdle(worker);
+  const runs = (await next.view.runs.service.snapshot(worker)).runs;
+  expect(runs).toHaveLength(2);
+  expect(runs[1]!.state).toBe("completed");
+  expect(seen.filter(item => item.sessionId === worker)).toHaveLength(2);
+  expect(approvals).toEqual(["bash"]);
+  await expect(readFile(marker, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+}, 120_000);
 
 it("items 6, 14, 17: a Space of two global members and a local one stays out of the plain list; archive/restore/remove/delete make its sessions read-only and gone", async () => {
   const { dataRoot, workspace } = await fixtureRoot("actspace-space-acc-life-");

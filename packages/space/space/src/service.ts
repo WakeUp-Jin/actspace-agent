@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, rm } from "node:fs/promises";
+import { createAgentConfig } from "@actspace/harness-repo";
 import { MainAgentInbox } from "@actspace/agent";
 import {
   homePath,
@@ -36,6 +36,7 @@ import { SpaceMessages } from "./messages.js";
 import { sessionFacts, type FinishedRun } from "./session-state.js";
 import {
   assertSpaceId,
+  assertWorkDirInput,
   freezeSpace,
   libraryEntries,
   loadSpaces,
@@ -54,6 +55,7 @@ export interface SpaceOptions {
     | Pick<SubscriptionService, "setSpaceArchived" | "forgetSpace" | "observe" | "listProposals">
     | undefined;
   readonly getText?: ContextTextGetter;
+  readonly textsForSession?: (sessionId: string) => Promise<ContextTextGetter>;
   readonly onError?: (error: unknown) => void;
   /** Optional Host capability (desktop): a git worktree per second-and-later Worker. Absent: Workers share the Space directory. */
   readonly worktrees?: () => HostWorktreePort | undefined;
@@ -114,7 +116,7 @@ export class SpaceManager implements SpaceService {
   async #load(): Promise<void> {
     for (const a of await this.options.roster.list({ scope: "all" })) this.#agents.set(a.id, a);
     for (const record of await loadSpaces(this.options.dataRoot)) {
-      const log = new SpaceMessages(this.options.dataRoot, record.id, this.options.getText);
+      const log = new SpaceMessages(this.options.dataRoot, record.id, this.options.getText, this.options.textsForSession);
       await log.open();
       const state = { record, log, version: 0, viewed: await loadViewed(this.options.dataRoot, record.id) };
       this.#states.set(record.id, state);
@@ -173,6 +175,7 @@ export class SpaceManager implements SpaceService {
     const agents: AgentRecord[] = [];
     for (const agentId of new Set(input.memberAgentIds ?? [])) agents.push(await this.#globalAgent(agentId));
     if (!input.name?.trim()) throw new SpaceServiceError("INVALID_ARGUMENT", "Space name is required.");
+    assertWorkDirInput(input.workDir);
     // Validate before creating any sessions. A failed operation retires the sessions it already made.
     const draft = freezeSpace({
       schemaVersion: 1,
@@ -210,7 +213,7 @@ export class SpaceManager implements SpaceService {
       await mkdir(homePath(this.options.dataRoot, "spaces", id, "library", "artifacts"), { recursive: true });
       await mkdir(homePath(this.options.dataRoot, "spaces", id, "library", "added"), { recursive: true });
       await writeSpace(this.options.dataRoot, record);
-      log = new SpaceMessages(this.options.dataRoot, id, this.options.getText);
+      log = new SpaceMessages(this.options.dataRoot, id, this.options.getText, this.options.textsForSession);
       await log.open();
       const state: State = { record, log, version: 0, viewed: new Map() };
       this.#states.set(id, state);
@@ -234,6 +237,7 @@ export class SpaceManager implements SpaceService {
     return this.#mutate(id, async (state) => {
       this.#active(state);
       const { coordinatorModel, workDir, ...fields } = patch;
+      assertWorkDirInput(workDir);
       const record = freezeSpace({
         ...state.record,
         ...fields,
@@ -276,10 +280,7 @@ export class SpaceManager implements SpaceService {
       let undoWorktree: (() => Promise<void>) | undefined;
       try {
         if ("create" in input) {
-          // D2 owns the Agent repository; this first context file is the Space creation boundary.
-          const root = homePath(this.options.dataRoot, "harnessRepo", "agents", agent.id, "context");
-          await mkdir(root, { recursive: true });
-          await writeFile(join(root, "system.md"), input.create.guidance, { mode: 0o600 });
+          await createAgentConfig(this.options.dataRoot, agent.id, input.create.guidance);
         }
         const worker = await this.#createWorker(id, state.record.workDir, agent.id, state.record.members.length === 0);
         sessionId = worker.sessionId;
@@ -301,10 +302,6 @@ export class SpaceManager implements SpaceService {
         if ("create" in input) {
           await this.options.roster.delete(agent.id);
           this.#agents.delete(agent.id);
-          await rm(homePath(this.options.dataRoot, "harnessRepo", "agents", agent.id), {
-            recursive: true,
-            force: true,
-          });
         }
         throw error;
       }

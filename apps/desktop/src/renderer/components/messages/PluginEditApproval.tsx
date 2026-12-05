@@ -16,7 +16,7 @@ import { Button } from "../ui/Button";
 import { PlainButton } from "../ui/PlainButton";
 import { RestartAppButton } from "../extensions/RestartAppButton";
 import { usePluginEditOutcome } from "./plugin-edit-outcome-context";
-import { ApprovalCard, useApprovalDecision, type ApprovalDecisionState } from "./ApprovalParts";
+import { ApprovalCard, getApprovalReasonNotes, useApprovalDecision, type ApprovalDecisionState } from "./ApprovalParts";
 import { UnifiedDiffLines } from "./FileDiffBlock";
 import { ContextChangeEntries } from "../context-changes/ContextChangeEntries";
 import { filesBesidesContext, signedChars, totalResidentDelta } from "../context-changes/context-change-model";
@@ -178,7 +178,7 @@ export function PluginEditApprovalCard({ message, className }: { message: ToolBl
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState("");
   const [open, setOpen] = useState(false);
-  const purpose = review?.purpose ?? message.approvalReason ?? message.title;
+  const purpose = review?.purpose ?? (getApprovalReasonNotes(message.approvalReason).join("\n") || message.title);
   const fact = review ? keyFactText(review) : null;
 
   if (decision.resolved === "deny") {

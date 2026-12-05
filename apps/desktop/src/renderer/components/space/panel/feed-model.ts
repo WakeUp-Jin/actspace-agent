@@ -14,11 +14,18 @@ export type FeedLine = {
   readonly to: readonly SpaceParty[];
   readonly text: string;
   readonly tag: FeedTag | null;
+  /** 通知给全体：接收者画成一个「全部」图块，不逐个画头像。 */
+  readonly toAll?: boolean;
+  /** 加入：只画新成员头像，没有箭头和名字行。 */
+  readonly solo?: boolean;
+  /** 派活和任务更新：任务号单独画成小块，正文不再带「T1：」。 */
+  readonly taskId?: string;
   /** 对外回复的发送状态（只有对外回复有）。 */
   readonly reply?: { readonly state: ReplyState; readonly error?: string };
 };
 
 const COORDINATOR: SpaceParty = { kind: "coordinator" };
+const USER: SpaceParty = { kind: "user" };
 const keyParty = (key: TabKey): SpaceParty => (key === COORD_TAB ? COORDINATOR : { kind: "agent", agentId: key });
 
 const OUTCOME_TONE: Record<string, FeedTone> = {
@@ -47,22 +54,25 @@ export function feedLine(event: SpaceEvent, stages: ReadonlyMap<string, ReplySta
       };
     }
     case "remind":
-      return { from: event.entry.from, to: event.entry.to, text: event.entry.preview, tag: { label: "等你决定", tone: "warn" } };
+      return { from: event.entry.from, to: [USER], text: event.entry.preview, tag: { label: "等你决定", tone: "warn" } };
     case "external":
-      return { from: event.entry.from, to: event.entry.to, text: event.entry.preview, tag: { label: "外部", tone: "warn" } };
+      return { from: event.entry.from, to: event.entry.to, text: event.entry.preview.trim() ? event.entry.preview : "（空内容）", tag: null };
     case "reply":
       return { from: event.entry.from, to: event.entry.to, text: event.entry.preview, tag: null, reply: replyOf(event.entry.eventId, stages) };
     case "dispatch":
-      return { from: COORDINATOR, to: [keyParty(event.task.assignee)], text: `${event.task.id}：${event.task.title}`, tag: null };
+      return { from: COORDINATOR, to: [keyParty(event.task.assignee)], text: event.task.title, tag: null, taskId: event.task.id };
     case "board": {
-      if (event.task) return { from: keyParty(event.task.assignee), to: [COORDINATOR], text: event.text, tag: null };
+      if (event.task) {
+        const id = event.task.id;
+        return { from: keyParty(event.task.assignee), to: [COORDINATOR], text: event.text.startsWith(`${id} `) ? event.text.slice(id.length + 1) : event.text, tag: null, taskId: id };
+      }
       // 通知：involves 第一个是作者，其余是全体成员。
       const [author = COORD_TAB, ...rest] = event.involves;
-      return { from: keyParty(author), to: rest.filter((key) => key !== author).map(keyParty), text: event.text, tag: null };
+      return { from: keyParty(author), to: rest.filter((key) => key !== author).map(keyParty), text: event.text, tag: { label: "通知", tone: "muted" }, toAll: true };
     }
     case "join":
       return {
-        from: COORDINATOR, to: [keyParty(event.member.agentId)], tag: null,
+        from: COORDINATOR, to: [keyParty(event.member.agentId)], tag: null, solo: true,
         text: event.member.local ? `新建了 ${event.member.name}，只在这个 Space` : `把 ${event.member.name} 拉进来了`,
       };
     case "keep":
@@ -85,6 +95,11 @@ export function routeText(from: ResolvedParty, to: readonly ResolvedParty[]): st
   const names = to.map(partyName);
   const target = names.length === 0 ? "" : names.length <= 2 ? names.join("、") : `${names[0]}等 ${names.length} 人`;
   return target ? `${partyName(from)} → ${target}` : partyName(from);
+}
+
+/** 左栏名字行用的短名：协调 Agent 写「协调」。 */
+export function shortName(party: ResolvedParty): string {
+  return party.kind === "coordinator" ? "协调" : partyName(party);
 }
 
 export type FeedClick =

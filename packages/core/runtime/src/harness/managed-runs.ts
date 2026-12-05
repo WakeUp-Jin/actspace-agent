@@ -62,24 +62,26 @@ export class ManagedRuns {
     });
   }
   /** 在一个 Harness 租约内读一个服务；传服务定义，回调拿到的类型取自定义。 */
-  async inspectCapability<T, R>(key: ServiceKey<T>, inspect: (service: T | undefined) => R, sessionId?: string): Promise<R> {
+  async inspectCapability<T, R>(key: ServiceKey<T>, inspect: (service: T | undefined, harness: { readonly harnessId: string; readonly generationId: string }) => R, sessionId?: string, options: { readonly requireSession?: boolean } = {}): Promise<R> {
+    // Text work must not impersonate a missing Session with base policy; ordinary capability reads keep their fallback.
+    const requiredHarnessId = options.requireSession && sessionId !== undefined ? await this.#harnessIdOfSession(sessionId, true) : undefined;
     const active = sessionId ? this.#states.get(sessionId)?.runs.find(run => run.state === "running") : undefined;
     // No Run to follow: the Harness of the Session's owner (an open Session is read from memory; a closed one from its projection).
-    const selected = async () => this.harnesses.acquire(sessionId ? await this.#harnessIdOfSession(sessionId) : BASE_HARNESS_ID);
+    const selected = async () => this.harnesses.acquire(requiredHarnessId ?? (sessionId ? await this.#harnessIdOfSession(sessionId) : BASE_HARNESS_ID));
     const lease = await (active && this.harnesses.acquireVersion ? this.harnesses.acquireVersion(active.harness.harnessId, active.harness.generationId).catch(error => {
       // A Run may settle while this read waits behind the Control gate.
       if (this.#states.get(sessionId!)?.runs.some(run => run.runId === active.runId && run.state === "running")) throw error;
       return selected();
     }) : selected());
-    try { return inspect(getLeasedService(lease, key)); } finally { await lease.release(); }
+    try { return inspect(getLeasedService(lease, key), lease); } finally { await lease.release(); }
   }
 
   /** The Harness a Session runs on: its owner Agent's, or the base when it has none. Read from the projection, no journal scan. */
   #harnessIdOf(session: SessionHandle): string { return this.sessions.snapshot(session).ownerAgentId ?? BASE_HARNESS_ID; }
-  async #harnessIdOfSession(sessionId: string): Promise<string> {
+  async #harnessIdOfSession(sessionId: string, requireSession = false): Promise<string> {
     const open = this.sessions.getOpen(sessionId);
     if (open) return this.#harnessIdOf(open);
-    try { return (await this.sessions.inspect(sessionId)).ownerAgentId ?? BASE_HARNESS_ID; } catch { return BASE_HARNESS_ID; }
+    try { return (await this.sessions.inspect(sessionId)).ownerAgentId ?? BASE_HARNESS_ID; } catch (error) { if (requireSession) throw error; return BASE_HARNESS_ID; }
   }
 
   configuration(sessionId: string): Omit<ExecutionConfiguration, "mode"> { return structuredClone(this.#settings.get(sessionId) ?? {}); }

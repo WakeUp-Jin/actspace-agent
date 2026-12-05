@@ -421,7 +421,7 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
               {isRightPanelOpen ? (
                 <RightPanelObjectMenu
                   developmentEnabled={composerMode !== "chat" && workspacePanelsEnabled}
-                  agentPanelsEnabled={composerMode !== "chat" && agentPanelsEnabled && target.kind === "remote"}
+                  agentPanelsEnabled={composerMode !== "chat" && agentPanelsEnabled}
                   sessionId={activeSessionId}
                   onOpenReview={openReviewTab}
                 />

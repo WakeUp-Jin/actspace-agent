@@ -68,6 +68,7 @@
   "components/sidebar/SessionRow.tsx": 1,
   "components/sidebar/SidebarSectionHeader.tsx": 1,
   "components/sidebar/WorkspaceSection.tsx": 2,
+  "components/space/dialogs/WorkDirPicker.tsx": 1,
   "components/space/panel/SpaceObjectMenu.tsx": 1,
   "components/space/SpaceSidebarSection.tsx": 3,
   "components/space/tabs/SpaceTabBar.tsx": 2,

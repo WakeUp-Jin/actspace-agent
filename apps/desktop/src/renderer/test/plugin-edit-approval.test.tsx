@@ -451,16 +451,31 @@ describe("plugin edit model", () => {
       expect(screen.getByRole("button", { name: /index\.ts/ })).toBeVisible();
     });
 
-    it("leaves out the no-isolation line for a text-only package, and keeps it once there is plugin code", async () => {
+    it.each(["harness.yml", "agents/agt-test/harness.yml"])("leaves out the no-isolation line for a text-only package enabled by %s, and keeps it once there is plugin code", async (profile) => {
       const user = userEvent.setup();
       const file = (path: string) => ({ path, status: "added" as const, baseline: "approved" as const, diff: "+x", truncated: false });
-      const textOnly = [file("harness.yml"), file("bundles/kit/package.json"), file("bundles/kit/patch.yml"), file("bundles/kit/context/system.md")];
+      const textOnly = [file(profile), file("bundles/kit/package.json"), file("bundles/kit/patch.yml"), file("bundles/kit/context/system.md")];
       expect(hasPluginCode(textOnly)).toBe(false);
       expect(hasPluginCode([...textOnly, file("bundles/kit/plugins/kit/index.ts")])).toBe(true);
       expect(hasPluginCode([file("bundles/kit/context/skills/check/check.js")])).toBe(false);
       expect(hasPluginCode([])).toBe(false);
 
       setupBridge({ "approvals.listPending": vi.fn(async () => [pendingInfo(contextReview([entry()], textOnly))]) });
+      render(<ToolLogLine message={pending()} />);
+      await user.click(await screen.findByRole("button", { name: "查看改动" }));
+      expect(await screen.findByTestId("context-changes")).toBeVisible();
+      expect(screen.queryByText("这些代码会在应用进程里运行，没有隔离。")).toBeNull();
+    });
+
+    it("classifies Agent context files as texts without exempting neighboring code paths", async () => {
+      const user = userEvent.setup();
+      const file = (path: string) => ({ path, status: "modified" as const, baseline: "approved" as const, diff: "+x", truncated: false });
+      const texts = [file("agents/agt-test/harness.yml"), file("agents/agt-test/context/system.md"), file("agents/agt-test/context/skills/check/check.js")];
+      expect(hasPluginCode(texts)).toBe(false);
+      for (const path of ["agents/agt-test/plugins/kit/index.ts", "agents/agt-test/harness.yml.ts", "agents/agt-test/context-loader.ts", "agents/agt-test/other/harness.yml", "bundles/kit/index.ts"]) {
+        expect(hasPluginCode([...texts, file(path)])).toBe(true);
+      }
+      setupBridge({ "approvals.listPending": vi.fn(async () => [pendingInfo(contextReview([entry()], texts))]) });
       render(<ToolLogLine message={pending()} />);
       await user.click(await screen.findByRole("button", { name: "查看改动" }));
       expect(await screen.findByTestId("context-changes")).toBeVisible();

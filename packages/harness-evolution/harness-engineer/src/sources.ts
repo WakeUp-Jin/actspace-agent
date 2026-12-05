@@ -209,14 +209,16 @@ function historyFacts(entry: EvolutionHistoryEntry): string {
   return [entry.kinds?.length ? `种类：${entry.kinds.map(kind => KIND_NAMES[kind]).join("、")}` : "", entry.rationale ? `依据：${cut(entry.rationale)}` : "", entry.evaluation ? `评估：${cut(entry.evaluation)}` : ""].filter(Boolean).map(text => `；${text}`).join("");
 }
 
-/** All data comes from the same global registry the running Harness reads. */
-export function contextSource(deps: { readonly texts: () => import("@actspace/shared").ContextTextsService }): InputSource {
+/** Read the target Harness's view; an unloaded target has no live context to report. */
+export function contextSource(deps: { readonly texts: (agentId?: string) => import("@actspace/shared").ContextTextsView | undefined }): InputSource {
   return {
     id: "context", name: "上下文现状",
     description: "常驻文本用量、已被包改过的文本条目，以及需要处理的覆盖提醒。",
     access: "`harness_inspect`，query 填 `context`；entry 填前缀（例如 `tool/`）列出这一类条目，填完整的 id 读默认文本、摘要和最终文本。",
-    async overview() {
-      const snapshot = deps.texts().snapshot();
+    async overview(context) {
+      const texts = deps.texts(context.agentId);
+      if (!texts) return "这个 Agent 的 Harness 尚未加载，暂时无法读取它的上下文现状；运行该 Agent 的会话后再查看。";
+      const snapshot = texts.snapshot();
       const lines = [snapshot.resident.used < 0 ? `- 包让常驻文本净减少 ${-snapshot.resident.used} 字符；上限 ${snapshot.resident.limit} 字符` : `- 常驻用量：${snapshot.resident.used} / ${snapshot.resident.limit} 字符`];
       const modified = snapshot.entries.filter(entry => entry.owner.kind === "bundle" || entry.appendedBy.length || entry.replacedBy);
       lines.push(`- 改过的文本条目：${modified.length}`);

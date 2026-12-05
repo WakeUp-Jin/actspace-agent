@@ -14,7 +14,7 @@ const setup = (handler: (method: string) => unknown = () => ({})) => {
 
 it("describes a command approval with the environment line and folds long commands", () => {
   const view = describeApproval(commandApproval(), "systemctl restart nginx");
-  expect(view).toEqual({ kind: "command", what: "重启 nginx", detail: "systemctl restart nginx", env: "出沙箱执行" });
+  expect(view).toEqual({ kind: "command", what: "运行命令", notes: ["重启 nginx"], detail: "systemctl restart nginx", env: "出沙箱执行" });
   expect(foldCommand("a\nb")).toBeNull();
   const folded = foldCommand(Array.from({ length: 12 }, (_, index) => `l${index}`).join("\n"));
   expect(folded).toEqual({ head: "l0\nl1\nl2\nl3", omitted: 6, tail: "l10\nl11" });
@@ -95,4 +95,35 @@ it("folds a long command behind 查看完整命令", async () => {
   await userEvent.click(screen.getByRole("button", { name: "查看完整命令" }));
   expect(screen.queryByText(/省略/)).toBeNull();
   expect(screen.getByRole("button", { name: "收起命令" })).toBeVisible();
+});
+
+it.each(["inline", "sheet"] as const)("uses a Chinese action in the %s card and keeps only custom reason notes", variant => {
+  const { wrapper } = setup();
+  const request = commandApproval({ reasons: [
+    { code: "x", message: "Allow Bash to run this command once?\nBash command requires approval" },
+    { code: "x", message: "Custom policy: ask before deployment\n需要值班人员确认" },
+  ] as never });
+  render(<ApprovalCard hostId="h1" hostName="办公室" variant={variant} request={request} command="touch /tmp/test" />, { wrapper });
+  expect(screen.getByText("运行命令")).toHaveClass("approval-what");
+  expect(screen.queryByText(/Allow Bash|Bash command requires approval/)).toBeNull();
+  expect(screen.getByText("Custom policy: ask before deployment")).toBeVisible();
+  expect(screen.getByText("需要值班人员确认")).toBeVisible();
+  expect(screen.getByText("出沙箱执行")).toBeVisible();
+});
+
+it.each([
+  ["delete", "删除文件", "会删除文件"],
+  ["write", "修改文件", ""],
+  ["read", "读取文件", ""],
+])("describes %s with a Chinese action and a separate path", (access, what, env) => {
+  const request = commandApproval({ resources: [{ kind: "file", path: "/w/test.txt", access }] as never, reasons: [
+    { code: "x", message: "Allow this file to be deleted once?\ndelete_file is a destructive file operation and requires approval." },
+  ] as never });
+  expect(describeApproval(request)).toEqual({ kind: access, what, detail: "/w/test.txt", notes: [], env });
+});
+
+it("keeps the tool fallback, later custom reasons, and sandbox override", () => {
+  const reasons = [{ code: "x", message: "Allow Bash to run this command once?" }, { code: "x", message: "Custom rule" }] as never;
+  expect(describeApproval(commandApproval({ resources: [], reasons }))).toMatchObject({ what: "bash", notes: ["Custom rule"] });
+  expect(describeApproval(commandApproval({ resources: [{ kind: "process", noSandbox: false }] as never, reasons: [] }), "ls", false)).toMatchObject({ what: "运行命令", notes: [], env: "出沙箱执行" });
 });

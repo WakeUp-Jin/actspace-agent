@@ -22,6 +22,10 @@ export type RunTargetRowProps = {
   notReady: ReadinessCopy | null;
   /** Chat 不用工作区和分支：只留运行位置，而且只在远端时显示（本机 Chat 整行不显示，见调用方）。 */
   locationOnly?: boolean;
+  /** 放在最前面的内容（新建页的 Agent 选择器）；有它时后面接一条竖线分隔。 */
+  leading?: ReactNode;
+  /** 本机 Chat 没有可选的目标：只显示 leading，其余隐藏。 */
+  hideTarget?: boolean;
   hosts: readonly HostConnection[];
   /** 当前远端 Host 的描述；还没读到时为 undefined。 */
   remoteDescription?: HostDescription;
@@ -48,7 +52,7 @@ export type RunTargetRowProps = {
 
 const RECENT_WORKSPACE_LIMIT = 5;
 const ROW_CLASS = "initial-context-row relative z-20 flex min-h-7 flex-wrap items-center gap-x-2 gap-y-1 px-1 text-act-sm text-text-muted";
-const TEXT_BUTTON_CLASS =
+export const TEXT_BUTTON_CLASS =
   "inline-flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-act-sm px-1.5 text-act-sm text-text-muted outline-none transition-colors duration-(--motion-fast) hover:bg-hover-overlay hover:text-text-main focus-visible:bg-hover-overlay focus-visible:text-text-main data-[state=open]:bg-hover-overlay data-[state=open]:text-text-main";
 const ICON_CLASS = "shrink-0";
 const CHEVRON_CLASS = "shrink-0 opacity-70";
@@ -77,12 +81,19 @@ TextButton.displayName = "TextButton";
  * 远端时不显示分支，工作区列 Host 上的工作区（名称 + 第二行路径）；运行位置按钮写 Host 名，没就绪时带状态点和短文案。
  */
 export function RunTargetRow({
-  openField, onOpenChange, target, notReady, locationOnly = false, hosts, remoteDescription, onSelectHost, onSelectRemoteWorkspace, onConnectHost, local,
+  openField, onOpenChange, target, notReady, locationOnly = false, leading, hideTarget = false, hosts, remoteDescription, onSelectHost, onSelectRemoteWorkspace, onConnectHost, local,
 }: RunTargetRowProps) {
   const remote = target.kind === "remote" ? target : null;
   const openProps = (field: RunTargetField) => ({ open: openField === field, onOpenChange: (open: boolean) => onOpenChange(field, open) });
   return (
     <div className={ROW_CLASS} aria-label="初始工作区与运行位置选择">
+      {leading ? (
+        <>
+          {leading}
+          {hideTarget ? null : <span aria-hidden="true" className="h-3.5 w-px shrink-0 bg-line" />}
+        </>
+      ) : null}
+      {hideTarget ? null : <>
       {locationOnly ? null : remote ? (
         <RemoteWorkspaceMenu {...openProps("workspace")} target={remote} description={remoteDescription} onSelect={onSelectRemoteWorkspace} />
       ) : (
@@ -136,6 +147,7 @@ export function RunTargetRow({
           ) : null}
         />
       </RunLocationMenu>
+      </>}
     </div>
   );
 }

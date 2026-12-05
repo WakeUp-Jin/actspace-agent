@@ -5,14 +5,14 @@ import { RightPanelProvider } from "../components/right-panel/RightPanelContext"
 import type { RunTarget } from "../target/run-target";
 import { TestWorkbenchLayout } from "./helpers/workbench";
 
-// 右侧「+」菜单的「子 Agent」「后台任务」只给运行在 Agent 服务器上的会话；本机会话的界面不加这两项。
+// 本机和远端均可打开会话派生面板；聊天模式隐藏。
 const sessions = [{ id: "s1", title: "会话", updatedAt: new Date().toISOString(), agentRunCount: 0, workspaceRoot: "/tmp/workspace" }];
 
-async function openObjectMenu(runTarget: RunTarget | undefined) {
+async function openObjectMenu(runTarget: RunTarget | undefined, composerMode: "agent" | "chat" = "agent") {
   const user = userEvent.setup();
   render(
     <RightPanelProvider>
-      <TestWorkbenchLayout sessions={sessions} activeSessionId="s1" title="会话" messages={[]} contextSnapshot={null} selectedWorkspaceRoot="/tmp/workspace" {...(runTarget ? { runTarget, targetLocked: true } : {})} />
+      <TestWorkbenchLayout composerMode={composerMode} sessions={sessions} activeSessionId="s1" title="会话" messages={[]} contextSnapshot={null} selectedWorkspaceRoot="/tmp/workspace" {...(runTarget ? { runTarget, targetLocked: true } : {})} />
     </RightPanelProvider>,
   );
   await user.click(screen.getAllByRole("button", { name: /右侧|面板/ }).at(-1)!);
@@ -29,9 +29,14 @@ describe("right panel + menu entries by run target", () => {
     expect(screen.getByRole("menuitem", { name: "后台任务" })).toBeInTheDocument();
   });
 
-  it("keeps the local session's menu as it was", async () => {
+  it("offers both panels for a local session", async () => {
     await openObjectMenu(undefined);
     await screen.findByRole("menu");
+    expect(screen.getByRole("menuitem", { name: "子 Agent" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "后台任务" })).toBeInTheDocument();
+  });
+  it("hides both panels in chat mode", async () => {
+    await openObjectMenu(undefined, "chat");
     expect(screen.queryByRole("menuitem", { name: "子 Agent" })).not.toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: "后台任务" })).not.toBeInTheDocument();
   });

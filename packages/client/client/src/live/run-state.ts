@@ -57,6 +57,8 @@ export type SessionRunState = {
   operationTaskId?: string;
   /** Reattached after renderer reload; completion comes from the host stream. */
   recovered?: boolean;
+  /** 同一 run 重连前已经完成的思考；只保留本机观察到的计时，随 run 释放，不写入会话。 */
+  completedThinking?: readonly Extract<MessageBlock, { kind: "thinking" }>[];
   /**
    * Recovered runs only: the live baseline's revision once applied. Until then text/thinking deltas wait in
    * `liveBuffer`; afterwards frames whose `liveRevision` is not greater are already in the baseline and dropped.

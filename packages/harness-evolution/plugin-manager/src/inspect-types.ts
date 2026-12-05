@@ -107,6 +107,8 @@ export type InspectOverview = {
   docs: string | null;
   next: string;
   context?: { modified: number; resident: import("@actspace/shared").ContextResidentUsage };
+  /** Why the current Harness's context could not be inspected; no context counts are fabricated. */
+  contextUnavailable?: string;
 };
 export type InspectContextView = { query: "context"; resident: import("@actspace/shared").ContextResidentUsage; warnings: readonly import("@actspace/shared").ContextTextWarning[]; groups: Readonly<Record<string, readonly import("@actspace/shared").ContextTextEntrySummary[]>>; entry?: import("@actspace/shared").ContextTextEntryDetail };
 export type InspectResult = InspectContextView | { query: "entries"; entries: readonly import("@actspace/bundle").CompositionEntry[] } | InspectOverview | InspectPluginsView | InspectRuntimeView | InspectEditsView | InspectHistoryView;

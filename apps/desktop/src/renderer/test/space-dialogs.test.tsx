@@ -46,7 +46,7 @@ describe("nextSpaceAvatar", () => {
 });
 
 describe("NewSpaceDialog", () => {
-  it("名字为空时「建好并进入」置灰；填了名字、选了成员后提交，带默认工作目录，toast 并通知 onCreated", async () => {
+  it("名字为空时「建好并进入」置灰；填了名字、选了成员后提交，不选工作目录就不带 workDir，toast 并通知 onCreated", async () => {
     const create = vi.fn(() => ok(detail([])));
     setupBridge({ ...rosterStubs(), "spaces.create": create });
     const onCreated = vi.fn();
@@ -58,17 +58,17 @@ describe("NewSpaceDialog", () => {
     expect(submit).toBeDisabled();
     await user.type(screen.getByRole("textbox", { name: /名字/ }), "  官网改版 ");
     expect(submit).toBeEnabled();
-    expect(screen.getByRole("textbox", { name: /工作目录/ })).toHaveValue("new-project");
+    expect(screen.getByRole("button", { name: "工作目录" })).toHaveTextContent("默认工作区");
     await user.click(await screen.findByRole("button", { name: "前端" }));
     await user.click(submit);
 
     await waitFor(() => expect(onCreated).toHaveBeenCalledWith("spc_1"));
-    expect(create).toHaveBeenCalledWith({ name: "官网改版", instructions: "", workDir: "new-project", avatar: 1, memberAgentIds: ["agt_b"] });
+    expect(create).toHaveBeenCalledWith({ name: "官网改版", instructions: "", avatar: 1, memberAgentIds: ["agt_b"] });
     expect(onOpenChange).toHaveBeenCalledWith(false);
     expect(toastBox()).toHaveTextContent("建好了「官网改版」");
   });
 
-  it("工作目录清空时回落到 new-project；失败时红字写原因，弹窗不关", async () => {
+  it("选了文件夹就带上它的绝对路径；失败时红字写原因，弹窗不关", async () => {
     const create = vi.fn(() => fail("CONFLICT", "已经有一个同名的 Space。"));
     setupBridge({ ...rosterStubs([]), "spaces.create": create });
     const onOpenChange = vi.fn();
@@ -77,11 +77,12 @@ describe("NewSpaceDialog", () => {
 
     expect(await screen.findByText("名册里还没有 Agent，可以先不选。")).toBeInTheDocument();
     await user.type(screen.getByRole("textbox", { name: /名字/ }), "A");
-    await user.clear(screen.getByRole("textbox", { name: /工作目录/ }));
+    await user.click(screen.getByRole("button", { name: "工作目录" }));
+    await user.click(await screen.findByRole("menuitemradio", { name: /site/ }));
     await user.click(screen.getByRole("button", { name: "建好并进入" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("已经有一个同名的 Space。");
-    expect(create).toHaveBeenCalledWith(expect.objectContaining({ workDir: "new-project" }));
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ workDir: "/Users/mock/code/site" }));
     expect(onOpenChange).not.toHaveBeenCalledWith(false);
   });
 

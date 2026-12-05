@@ -47,6 +47,18 @@ afterEach(() => {
 });
 
 describe("ActivityPanel", () => {
+  it("外部事件显示原文预览，空事件显示（空内容）", () => {
+    h.model = withData({ messages: ready([
+      makeEntry({ kind: "external", from: { kind: "external", source: "webhook" }, to: [COORD], preview: "部署 <main> 已完成" }),
+      makeEntry({ kind: "external", from: { kind: "external", source: "webhook" }, to: [COORD], preview: " \n" }),
+      makeEntry({ kind: "external", from: { kind: "external", source: "webhook" }, to: [COORD], preview: "（早期记录，没有保存内容预览）" }),
+    ]) });
+    render(<ActivityPanel spaceId={SPACE_ID} tabKey={COORD_TAB} />);
+    expect(screen.getByText("部署 <main> 已完成")).toBeInTheDocument();
+    expect(screen.getByText("（空内容）")).toHaveClass("text-text-faint");
+    expect(screen.getByText("（早期记录，没有保存内容预览）")).toHaveClass("text-text-faint");
+  });
+
   it("消息或看板在加载中：一行灰字，不显示空状态", () => {
     h.model = withData({ messages: { status: "loading" } });
     render(<ActivityPanel spaceId={SPACE_ID} tabKey={COORD_TAB} />);
@@ -72,11 +84,12 @@ describe("ActivityPanel", () => {
     render(<ActivityPanel spaceId={SPACE_ID} tabKey={COORD_TAB} />);
     expect(screen.getByText("去做登录页")).toBeInTheDocument();
     expect(screen.getByText("做完一轮")).toBeInTheDocument();
-    expect(screen.getByText("外部")).toBeInTheDocument();
-    expect(screen.getByText("T1：登录页")).toBeInTheDocument();
+    expect(screen.queryByText("外部")).not.toBeInTheDocument();
+    expect(screen.getByText("登录页")).toBeInTheDocument();
+    expect(screen.getAllByText("T1").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("发了通知：通知 N1")).toBeInTheDocument();
-    expect(screen.getAllByText("协调 Agent → 前端").length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText("小王 → 协调 Agent")).toBeInTheDocument();
+    expect(document.querySelector('[data-feed-row][title="协调 Agent → 前端"]')).not.toBeNull();
+    expect(document.querySelector('[data-feed-row][title="小王 → 协调 Agent"]')).not.toBeNull();
     expect(rows().length).toBeGreaterThanOrEqual(7);
     expect(document.querySelector("[data-source-icon='feishu']")).not.toBeNull();
   });
@@ -118,7 +131,7 @@ describe("ActivityPanel", () => {
   it("点看板类的行：切到看板并高亮任务和通知", async () => {
     const user = userEvent.setup();
     render(<ActivityPanel spaceId={SPACE_ID} tabKey={COORD_TAB} />);
-    await user.click(screen.getByText("T1：登录页"));
+    await user.click(screen.getByText("登录页"));
     let ui = selectSpaceUi(viewStore.getState(), SPACE_ID);
     expect(panelOf(ui, COORD_TAB).active).toBe("board");
     expect(ui.highlight).toMatchObject({ kind: "task", id: "T1" });

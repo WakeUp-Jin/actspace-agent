@@ -111,6 +111,8 @@ export type ComposerProps = {
   writeAttachmentDraft?: ComposerAttachmentDraftWriter;
   inputHistory?: string[];
   focusRequestId?: number;
+  /** 新建页运行目标行最前面的内容（Agent 选择器）；只在 surface 为 initial 时显示。 */
+  initialLeading?: ReactNode;
   reviewSummary?: ComposerReviewSummary | null;
   onOpenReview?: () => void;
   models?: UsableModelView[];

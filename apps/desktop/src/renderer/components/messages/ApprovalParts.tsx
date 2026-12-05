@@ -1,3 +1,4 @@
+import { getApprovalReasonNotes } from "@actspace/shared";
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { Info } from "lucide-react";
@@ -35,22 +36,8 @@ const APPROVAL_VERB_CLASS = "flex-none text-text-muted";
 const APPROVAL_TARGET_CLASS = "approval-target flex min-w-0 items-center gap-1.5 text-text-faint";
 const APPROVAL_ACTIONS_CLASS = "approval-actions ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5 pl-2";
 
-const OUTSIDE_WORKSPACE_REASON = "The requested file is outside the workspace.";
-const SENSITIVE_FILE_REASON = "This file may contain credentials and requires one-time approval.";
-// 不需要单独展示的审批提示：通用确认句由按钮表达；工作区外、敏感文件从路径和「没有本会话允许」就能看出来（D 方向不再做标签）。
-const SILENT_APPROVAL_REASONS = new Set([
-  OUTSIDE_WORKSPACE_REASON,
-  SENSITIVE_FILE_REASON,
-  "Allow Bash to run this command once?",
-  "Allow this file to be deleted once?",
-  "Bash command requires approval",
-  "delete_file is a destructive file operation and requires approval.",
-]);
-
-/** 把 Runtime 以换行拼接的 reason 文本过滤成需要展示的说明；已知原因和通用确认句都不展示，未知原因原样保留。 */
-export function getApprovalReasonNotes(reason?: string): string[] {
-  return (reason ?? "").split("\n").map((item) => item.trim()).filter((line) => line && !SILENT_APPROVAL_REASONS.has(line));
-}
+// 与 Web 和 Space 托盘共用同一份通用审批原因过滤规则。
+export { getApprovalReasonNotes } from "@actspace/shared";
 
 export function splitApprovalPath(path: string): { dir: string; base: string } {
   const trimmed = path.length > 1 ? path.replace(/[\\/]+$/, "") : path;

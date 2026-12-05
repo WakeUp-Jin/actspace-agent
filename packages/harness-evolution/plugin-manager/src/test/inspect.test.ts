@@ -166,3 +166,41 @@ it("context inspection preserves bundle-add provenance and counts it without a r
   expect(exact.entry).not.toHaveProperty("replacedBy");
   expect(as(await edits.inspect(), "overview").context).toEqual({ modified: 1, resident: { used: 3, limit: 8000 } });
 });
+
+it("context detail, prefixes and overview read the Session Agent's table without leaking another Agent or the base", async () => {
+  const t = await setup();
+  const id = "tool/read_file/description";
+  t.texts.register({ id, text: "base description", variables: [], resident: true, owner: { kind: "builtin", pluginId: "read" } });
+  const base = t.texts.entry(id)!;
+  const views = new Map(["agt_y", "agt_local"].map(agentId => {
+    const entry: ContextTextEntryDetail = { ...base, finalText: `${base.finalText}\n\n${agentId} private text`, appendedBy: [agentId], residentDelta: 12,
+      contributions: [{ bundle: agentId, mode: "append", path: "context/tool/read_file/description.md", text: `${agentId} private text`, active: true }] };
+    return [agentId, { ...t.texts, list: () => [entry], entry: () => entry, snapshot: () => ({ ...t.texts.snapshot(), entries: [entry], resident: { used: 12, limit: 8000 } }) }] as const;
+  }));
+  const edits = t.another({
+    agents: { targetOf: sessionId => ({ kind: "agent", agentId: sessionId }), exists: async () => true, create: async () => {} },
+    inspectContextTexts: agentId => agentId === undefined ? t.texts : views.get(agentId),
+  });
+  for (const agentId of views.keys()) {
+    const scope = { sessionId: agentId };
+    const exact = as(await edits.inspect({ query: "context", entry: id }, scope), "context");
+    expect(exact.entry).toMatchObject({ finalText: expect.stringContaining(`${agentId} private text`), contributions: [{ bundle: agentId, active: true }] });
+    expect(as(await edits.inspect({ query: "context", entry: "tool/" }, scope), "context").groups.tool).toEqual([views.get(agentId)!.entry(id)]);
+    expect(as(await edits.inspect({}, scope), "overview").context).toEqual({ modified: 1, resident: { used: 12, limit: 8000 } });
+  }
+  expect(as(await edits.inspect({ query: "context", entry: id }), "context").entry).toEqual(base);
+  expect(as(await edits.inspect(), "overview").context?.modified).toBe(0);
+});
+
+it("an unloaded Agent reports context unavailable instead of showing the Host's base table", async () => {
+  const t = await setup();
+  t.texts.register({ id: "tool/read_file/description", text: "base only", variables: [], resident: true, owner: { kind: "builtin", pluginId: "read" } });
+  // Also cover callers that have only the legacy Host registry and no Agent view resolver.
+  for (const inspectContextTexts of [undefined, () => undefined]) {
+    const edits = t.another({ inspectContextTexts });
+    await expect(edits.inspect({ query: "context" }, { agentId: "agt_unloaded" })).rejects.toThrow(/这个 Agent 的 Harness 尚未加载.*运行一轮/);
+    const overview = as(await edits.inspect({}, { agentId: "agt_unloaded" }), "overview");
+    expect(overview.context).toBeUndefined();
+    expect(overview.contextUnavailable).toMatch(/这个 Agent 的 Harness 尚未加载/);
+  }
+});

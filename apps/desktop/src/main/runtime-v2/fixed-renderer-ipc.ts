@@ -614,12 +614,13 @@ function registerFixedRendererHostCapabilities(options: FixedRendererIpcOptions,
         : undefined;
       const call = detail?.journal.find(event => event.type === "tool/call" && (event.data as Record<string, unknown>).callId === request.toolCallId);
       const callData = call?.data as Record<string, RuntimeJsonValue> | undefined;
+      const preview = toolPreview(request.origin?.tool ?? request.toolName, undefined, { summary: request.summary }, callData ?? { args: request.args as Record<string, RuntimeJsonValue> }, undefined, request.sessionId, request.agentRunId, "running", detail?.snapshot.workspaceRoot ?? undefined);
       return {
         requestId: request.id,
         ...(request.sessionId && request.agentRunId && request.toolCallId ? { recovery: {
           agentRunId: request.agentRunId,
           toolCallId: request.toolCallId,
-          preview: toolPreview(request.origin?.tool ?? request.toolName, undefined, { summary: request.summary }, callData ?? { args: request.args as Record<string, RuntimeJsonValue> }, undefined, request.sessionId, request.agentRunId, "running", detail?.snapshot.workspaceRoot ?? undefined),
+          preview,
           approvalScope: request.approvalScope,
         } } : {}),
         toolName: request.origin?.tool ?? request.toolName,
@@ -627,7 +628,7 @@ function registerFixedRendererHostCapabilities(options: FixedRendererIpcOptions,
         summary: request.summary,
         reason: request.reason,
         riskLevel: request.riskLevel,
-        command: typeof request.args.command === "string" ? request.args.command : undefined,
+        command: preview.kind === "bash" ? preview.command : undefined,
         createdAt: request.createdAt,
         expiresAt: request.expiresAt,
         grantSuggestions: request.grantSuggestions,

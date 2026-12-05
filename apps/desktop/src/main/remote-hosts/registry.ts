@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile, rm } from "node:fs/promises";
 import { desktopPath } from "@actspace/shared";
 import { WebSocket } from "ws";
 import { HostClient, type HostSocket } from "@actspace/client/host";
 import { HOST_PROTOCOL, connectionCodeEndpoint, parseConnectionCode } from "@actspace/shared/host-protocol";
 import { makeServerPrefix } from "@actspace/tool-remote-hand";
-import type { AddHostInput, HostConnection, HostEndpoint, HostEvent, HostMethod } from "@actspace/shared/host-protocol";
+import type { AddHostInput, HostConnection, HostEndpoint, HostEvent, HostMethod, HostPairingProgress } from "@actspace/shared/host-protocol";
+import { HostPairing } from "./pairing";
 import { HostCredentials } from "./credentials";
 import { openSshTunnel, type SshTunnel } from "./ssh";
 /** `prefix` is the proxy tool name prefix, fixed at pairing; `handEnabled` is the user's switch (absent: the server role decides). */
@@ -15,6 +16,15 @@ export class RemoteHostRegistry {
   readonly #credentials: HostCredentials;
   readonly #listeners = new Set<() => void>();
   readonly #events = new Set<(hostId: string, event: HostEvent) => void>();
+  readonly #pairings = new Map<string, { task: HostPairing; done: Promise<HostConnection> }>();
+  readonly #pairingListeners = new Set<(progress: HostPairingProgress) => void>();
+  subscribePairing(listener: (progress: HostPairingProgress) => void) { this.#pairingListeners.add(listener); return () => { this.#pairingListeners.delete(listener); }; }
+  async cancelPairing(requestId: string): Promise<void> {
+    const pairing = this.#pairings.get(requestId);
+    if (!pairing) return;
+    pairing.task.cancel();
+    await pairing.done.catch(() => undefined);
+  }
   #closed = false;
   #writes: Promise<unknown> = Promise.resolve();
   #adds: Promise<unknown> = Promise.resolve();
@@ -37,36 +47,63 @@ export class RemoteHostRegistry {
     for (const id of this.#entries.keys()) void this.reconnect(id).catch(() => undefined);
   }
   add(input: AddHostInput): Promise<HostConnection> {
-    const copied = structuredClone(input);
-    const next = this.#adds.then(() => this.#add(copied, false));
-    this.#adds = next.catch(() => undefined);
-    return next;
+    return this.#queueAdd(structuredClone(input), false);
   }
-  /** Adds a server from a pasted connection code (`actspace://host:port/CODE`); the name is the server's own host name. */
-  addByCode(text: string): Promise<HostConnection> {
+  /** Adds a server from a pasted connection code; the name is the server's own host name. */
+  addByCode(text: string, requestId?: string): Promise<HostConnection> {
     const parsed = typeof text === "string" ? parseConnectionCode(text) : null;
     if (parsed === null) return Promise.reject(new Error("Invalid connection code"));
-    const input: AddHostInput = { name: parsed.host, endpoint: { kind: "wss", url: connectionCodeEndpoint(parsed) }, code: parsed.code };
-    const next = this.#adds.then(() => this.#add(input, true));
-    this.#adds = next.catch(() => undefined);
-    return next;
+    return this.#queueAdd({ requestId, name: parsed.host, endpoint: { kind: "wss", url: connectionCodeEndpoint(parsed) }, code: parsed.code }, true);
   }
-  async #add(input: AddHostInput, nameFromHost: boolean): Promise<HostConnection> {
+  #queueAdd(input: AddHostInput, nameFromHost: boolean): Promise<HostConnection> {
+    const requestId = input.requestId ?? randomUUID();
+    if (this.#closed || this.#pairings.has(requestId)) return Promise.reject(new Error("Pairing unavailable"));
+    const task = new HostPairing(requestId, progress => {
+      for (const listener of this.#pairingListeners) { try { listener(progress); } catch { /* observer */ } }
+    });
+    const previous = this.#adds;
+    const next = task.wait(previous).then(() => { task.check(); return this.#add(input, nameFromHost, task); });
+    // A cancelled queued request must finish without waiting for another user's authorization.
+    const done = next.then(result => { task.finish(); return result; }, error => { throw task.finish(error); })
+      .finally(() => this.#pairings.delete(requestId));
+    // Running #add owns cleanup. Do not release the serialized add queue until it has unwound.
+    this.#adds = Promise.all([previous.catch(() => undefined), next.catch(() => undefined)]).then(() => undefined);
+    this.#pairings.set(requestId, { task, done });
+    return done;
+  }
+  async #add(input: AddHostInput, nameFromHost: boolean, task: HostPairing): Promise<HostConnection> {
     if (!input.name?.trim() || input.name.length > 128 || !input.code || input.code.length > 128) throw new Error("Invalid Host name or pairing code");
     validateEndpoint(input.endpoint);
     const entry: Entry = { info: { id: randomUUID(), hostId: "", name: input.name.trim(), endpoint: structuredClone(input.endpoint), state: "connecting" }, prefix: "", attempt: 0, generation: 0 };
-    await this.#connect(entry, input.code);
-    if (nameFromHost) {
-      try {
-        const described = await entry.client!.call("host.describe", {}) as { hostName?: unknown };
-        if (typeof described?.hostName === "string" && described.hostName.trim()) entry.info.name = described.hostName.trim().slice(0, 128);
-      } catch { /* the address stays as the name */ }
-    }
-    entry.prefix = makeServerPrefix(entry.info.name, [...this.#entries.values()].map(value => value.prefix));
-    if ([...this.#entries.values()].some(value => value.info.hostId === entry.info.hostId)) { entry.client?.close(); await entry.tunnel?.close(); throw new Error("Host is already connected"); }
-    this.#entries.set(entry.info.id, entry);
-    try { await this.#save(); } catch (error) { this.#entries.delete(entry.info.id); entry.client?.close(); await entry.tunnel?.close(); await this.#credentials.set(entry.info.hostId, undefined).catch(() => undefined); throw error; }
-    this.#emit(); return structuredClone(entry.info);
+    let credentialsWritten = false, savingConnection = false;
+    const cancel = () => { entry.generation++; entry.client?.close(); };
+    task.signal.addEventListener("abort", cancel, { once: true });
+    try {
+      const encrypted = await this.#connect(entry, input.code, task);
+      task.check();
+      if (nameFromHost) {
+        try {
+          const described = await task.wait(entry.client!.call("host.describe", {})) as { hostName?: unknown };
+          if (typeof described?.hostName === "string" && described.hostName.trim()) entry.info.name = described.hostName.trim().slice(0, 128);
+        } catch { task.check(); /* the address stays as the name */ }
+      }
+      task.check();
+      entry.prefix = makeServerPrefix(entry.info.name, [...this.#entries.values()].map(value => value.prefix));
+      if ([...this.#entries.values()].some(value => value.info.hostId === entry.info.hostId)) throw new Error("Host is already connected");
+      await this.#credentials.commit(entry.info.hostId, encrypted, task.signal, () => { credentialsWritten = true; });
+      task.check();
+      savingConnection = true;
+      await this.#save(entry, task.signal);
+      task.check();
+      this.#entries.set(entry.info.id, entry);
+      this.#emit(); return structuredClone(entry.info);
+    } catch (error) {
+      entry.generation++; entry.client?.close(); await entry.tunnel?.close();
+      // Roll back committed bytes before acknowledging cancellation; queued writers have nothing to undo.
+      if (credentialsWritten) await this.#credentials.commit(entry.info.hostId, undefined);
+      if (savingConnection) await this.#save();
+      throw task.signal.aborted ? task.signal.reason : error;
+    } finally { task.signal.removeEventListener("abort", cancel); }
   }
   async remove(id: string): Promise<void> {
     const entry = this.#entry(id); clearTimeout(entry.retry); entry.generation++;
@@ -75,7 +112,7 @@ export class RemoteHostRegistry {
   }
   reconnect(id: string): Promise<void> {
     const entry = this.#entry(id);
-    return entry.connecting ??= this.#connect(entry).finally(() => { entry.connecting = undefined; });
+    return entry.connecting ??= this.#connect(entry).then(() => undefined).finally(() => { entry.connecting = undefined; });
   }
   /** What the 「手」 directory needs besides the connection itself. */
   handPrefs(): readonly { readonly id: string; readonly hostId: string; readonly prefix: string; readonly handEnabled: boolean | undefined }[] {
@@ -91,30 +128,40 @@ export class RemoteHostRegistry {
     if (!entry?.client || entry.info.state !== "connected") return Promise.reject(new Error("Host is offline"));
     return entry.client.call(method, params);
   }
-  async #connect(entry: Entry, code?: string): Promise<void> {
+  async #connect(entry: Entry, code?: string, pairing?: HostPairing): Promise<string | undefined> {
     const generation = ++entry.generation; clearTimeout(entry.retry); entry.client?.close(); await entry.tunnel?.close();
     entry.info.state = "connecting"; delete entry.info.error; this.#emit();
+    const wait = <T>(work: Promise<T>): Promise<T> => pairing ? pairing.wait(work) : work;
+    let encrypted: string | undefined;
     let socket: WebSocket | undefined, ownedClient: HostClient | undefined, ownedTunnel: SshTunnel | undefined;
     try {
       const endpoint = entry.info.endpoint;
-      ownedTunnel = endpoint.kind === "ssh" ? await openSshTunnel(endpoint.alias, endpoint.port) : undefined;
+      ownedTunnel = endpoint.kind === "ssh" ? await openSshTunnel(endpoint.alias, endpoint.port, undefined, pairing?.signal) : undefined;
       if (this.#closed || generation !== entry.generation) throw new Error("Connection superseded");
       entry.tunnel = ownedTunnel;
       const url = endpoint.kind === "wss" ? endpoint.url : `ws://127.0.0.1:${entry.tunnel!.port}/rpc`;
       socket = new WebSocket(url, { handshakeTimeout: 10000, maxPayload: 1024 * 1024 });
-      await new Promise<void>((resolve, reject) => { socket!.once("open", resolve); socket!.once("error", reject); });
+      await wait(new Promise<void>((resolve, reject) => { socket!.once("open", resolve); socket!.once("error", reject); }));
       const client = new HostClient(socket as unknown as HostSocket); ownedClient = client; entry.client = client;
       if (code) {
         // Hello is read-only. Reject known identity before auth.pair consumes a code.
-        const hello = await client.call("host.hello", { protocol: HOST_PROTOCOL }) as { hostId?: string };
+        const hello = await wait(client.call("host.hello", { protocol: HOST_PROTOCOL })) as { hostId?: string };
         if ([...this.#entries.values()].some(value => value !== entry && value.info.hostId === hello?.hostId)) throw new Error("Host is already connected");
       }
       const token = code ? undefined : await this.#credentials.get(entry.info.hostId);
       if (!code && !token) throw new Error("Device credential unavailable; pair again");
-      const result = await client.authenticate(code ? { code, name: "ActSpace Desktop", ...(entry.info.hostId ? { expectedHostId: entry.info.hostId } : {}) } : { token: token!, expectedHostId: entry.info.hostId });
+      pairing?.advance("authenticate");
+      const result = await wait(client.authenticate(code ? { code, name: "ActSpace Desktop", ...(entry.info.hostId ? { expectedHostId: entry.info.hostId } : {}) } : { token: token!, expectedHostId: entry.info.hostId }));
+      if (pairing) pairing.codeUsed = true;
       if (this.#closed || generation !== entry.generation) throw new Error("Connection superseded");
       if (code && [...this.#entries.values()].some(value => value !== entry && value.info.hostId === result.hostId)) throw new Error("Host is already connected");
-      if (result.token) await this.#credentials.set(result.hostId, result.token);
+      if (result.token) {
+        pairing?.advance("credentials");
+        if (pairing) encrypted = await this.#credentials.prepare(result.token, pairing.signal);
+        else await this.#credentials.set(result.hostId, result.token);
+      }
+      pairing?.check();
+      pairing?.advance("verify");
       entry.info.hostId = result.hostId; entry.info.state = "connected"; entry.attempt = 0;
       client.subscribe(event => { for (const listener of this.#events) { try { listener(entry.info.hostId, event); } catch { /* observer */ } } });
       socket.once("close", code => {
@@ -122,10 +169,13 @@ export class RemoteHostRegistry {
         entry.info.state = code === 4003 ? "revoked" : "offline"; this.#emit();
         if (code !== 4003) this.#retry(entry);
       });
-      await client.call("host.observe", {});
-      this.#emit();
+      await wait(client.call("host.observe", {}));
+      pairing?.check();
+      if (!pairing) this.#emit();
+      return encrypted;
     } catch (error) {
       socket?.terminate(); ownedClient?.close(); await ownedTunnel?.close();
+      if (pairing?.signal.aborted) throw pairing.signal.reason;
       if (generation !== entry.generation) return;
       entry.client = undefined; entry.tunnel = undefined;
       const kind = error && typeof error === "object" && "kind" in error ? error.kind : undefined;
@@ -142,13 +192,25 @@ export class RemoteHostRegistry {
     entry.retry.unref();
   }
   #entry(id: string) { const entry = this.#entries.get(id); if (!entry) throw new Error("Host connection not found"); return entry; }
-  #save(): Promise<void> {
-    const snapshot = [...this.#entries.values()].map(({ info, prefix, handEnabled }) => ({ id: info.id, hostId: info.hostId, name: info.name, endpoint: info.endpoint, prefix, ...(handEnabled === undefined ? {} : { handEnabled }) }));
-    const next = this.#writes.then(async () => { await mkdir(this.root, { recursive: true, mode: 0o700 }); const target = desktopPath(this.root, "remoteHosts"); const temporary = `${target}.${randomUUID()}.tmp`; await writeFile(temporary, JSON.stringify(snapshot), { mode: 0o600, flag: "wx" }); await rename(temporary, target); });
+  #save(extra?: Entry, signal?: AbortSignal): Promise<void> {
+    const next = this.#writes.then(async () => {
+      // Read the current entries when this writer runs, including adds committed by earlier writers.
+      const snapshot = [...this.#entries.values(), ...(extra ? [extra] : [])].map(({ info, prefix, handEnabled }) => ({ id: info.id, hostId: info.hostId, name: info.name, endpoint: info.endpoint, prefix, ...(handEnabled === undefined ? {} : { handEnabled }) }));
+      await mkdir(this.root, { recursive: true, mode: 0o700 });
+      const target = desktopPath(this.root, "remoteHosts");
+      const temporary = `${target}.${randomUUID()}.tmp`;
+      try {
+        signal?.throwIfAborted();
+        await writeFile(temporary, JSON.stringify(snapshot), { mode: 0o600, flag: "wx" });
+        signal?.throwIfAborted();
+        await rename(temporary, target);
+      } finally { await rm(temporary, { force: true }); }
+    });
     this.#writes = next.catch(() => undefined); return next;
   }
   async dispose(): Promise<void> {
     this.#closed = true;
+    await Promise.all([...this.#pairings.keys()].map(id => this.cancelPairing(id)));
     await Promise.all([...this.#entries.values()].map(async entry => { clearTimeout(entry.retry); entry.generation++; entry.client?.close(); await entry.tunnel?.close(); }));
     await this.#writes;
   }

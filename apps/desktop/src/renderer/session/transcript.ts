@@ -62,9 +62,10 @@ export function mergeTranscript(durable: DurableTranscript, live: LiveTranscript
   const persisted = beforeRewind(durableTranscript(durable, live), local.rewindFromSeq);
   // 恢复时 durable 的 user 消息和任务快照生成的占位 user 块可能同时存在：按身份去重，保留 durable 的（带元数据）。
   const durableUserKeys = new Set(persisted.filter((block) => block.kind === "user").map((block) => block.renderKey ?? block.id));
-  let visibleLive = live.blocks.filter((block) => block.kind !== "user" || !durableUserKeys.has(block.renderKey ?? block.id));
-  if (live.recovered && visibleLive.length > 0) visibleLive = recoveredLiveBlocks(persisted, visibleLive, live.runId);
-  const withLive = visibleLive.length === 0 ? persisted : [...persisted, ...visibleLive];
+  const visibleLive = live.blocks.filter((block) => block.kind !== "user" || !durableUserKeys.has(block.renderKey ?? block.id));
+  const withLive = live.recovered && visibleLive.length > 0
+    ? recoveredLiveBlocks(persisted, visibleLive, live.runId)
+    : visibleLive.length === 0 ? persisted : [...persisted, ...visibleLive];
   return local.compactionFailure && !local.isStreaming ? [...withLive, local.compactionFailure] : withLive;
 }
 
@@ -74,15 +75,29 @@ const isText = (block: MessageBlock): block is Extract<MessageBlock, { kind: "as
  * 恢复的 run 里 durable 显示全部已定稿内容，live 的正文从实时底稿开始。规则与 Web 端一致（apps/web 的 transcript-model）：
  * - 正文 / 思考：消息定稿后 durable 里出现同一 run、同样内容的块，live 的这一块不再显示；
  * - live 块的序号从底稿重新数，会与 durable 同一 run 的 renderKey 撞上，撞上的换一个 key。
+ * 返回完整合并序列；两个入参均只读，思考计时只装饰函数内的副本。
  */
 function recoveredLiveBlocks(persisted: readonly MessageBlock[], live: readonly MessageBlock[], runId: string | null): MessageBlock[] {
-  const settled = new Set(persisted.filter((block) => isText(block) && (!runId || block.runId === runId)).map((block) => `${block.kind}:${(block as { content: string }).content.trim()}`));
-  const keys = new Set(persisted.map((block) => block.renderKey ?? block.id));
-  const visible: MessageBlock[] = [];
-  for (const block of live) {
-    if (isText(block) && settled.has(`${block.kind}:${block.content.trim()}`)) continue;
-    const key = block.renderKey ?? block.id;
-    visible.push(isText(block) && keys.has(key) ? { ...block, id: `${block.id}:live`, ...(block.renderKey ? { renderKey: `${block.renderKey}:live` } : {}) } : block);
+  const settled = new Map<string, number>();
+  for (const [index, block] of persisted.entries()) {
+    if (isText(block) && (!runId || block.runId === runId)) settled.set(`${block.kind}:${block.content.trim()}`, index);
   }
-  return visible;
+  const keys = new Set(persisted.map((block) => block.renderKey ?? block.id));
+  const merged: MessageBlock[] = [...persisted];
+  for (const block of live) {
+    if (isText(block)) {
+      const settledIndex = settled.get(`${block.kind}:${block.content.trim()}`);
+      if (settledIndex !== undefined) {
+        const durable = persisted[settledIndex]!;
+        if (durable.kind === "thinking" && block.kind === "thinking" && block.status === "completed" && block.durationMs !== undefined) {
+          // 只装饰本轮内已经测到的计时；不改 durable 事实，也不为冷启动 / 历史思考补算耗时。
+          merged[settledIndex] = { ...durable, status: "completed", startedAtMs: block.startedAtMs, durationMs: block.durationMs };
+        }
+        continue;
+      }
+    }
+    const key = block.renderKey ?? block.id;
+    merged.push(isText(block) && keys.has(key) ? { ...block, id: `${block.id}:live`, ...(block.renderKey ? { renderKey: `${block.renderKey}:live` } : {}) } : block);
+  }
+  return merged;
 }

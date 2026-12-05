@@ -77,6 +77,7 @@
 - 桌面 IPC：`sessions.liveOutput({ sessionId })` 返回 `{ runId, revision, segments }`；远程会话返回 `null`。界面侧把底稿包装成 `live_output_baseline` 事件（`packages/util/shared/src/session/stream-events.ts`）交给 `LiveRunStore`，只认恢复运行的第一份。
 - 远程协议：`sessions.output` 的参数从 `offset` 改成 `afterRevision`，返回 revision 大于它的片段（每页最多四片）和 `next`。页按 revision 定位，两页之间有消息定稿也不会错位。这是不兼容改动，桌面端、Web 端与远程 Host 要同版本。
 - 恢复运行的界面合并：消息定稿后，日志里出现同一运行、同样内容的块，实时块就不再显示（`transcript.ts` 的 `recoveredLiveBlocks`，与 Web 端一致）。
+- 桌面同 run 远端重连 reset 时，`LiveRunStore` 另保留本机已经完成的思考及计时；与 durable / 底稿匹配时去重。仅装饰当前 run，不写 Journal、不跨 run、不根据消息完成时间推算历史用时。待审批工具的真实输入来自 indexed `sessions.tool` / `tool/call.args`，不在未定稿文本底稿里恢复。
 - 合并间隔常量 `RENDERER_STREAM_INTERVAL_MS`（33ms）移到 `runtime-registry.ts`，随 `live-envelope-batcher.ts` 一起删掉的只是 chunk 批处理。
 
 ## 6. 子 Agent 面板与轨迹

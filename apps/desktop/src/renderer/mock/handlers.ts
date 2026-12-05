@@ -124,7 +124,7 @@ export function defaultHandlers(clock: MockClock): MockHandlers {
     dialogs: {
       selectFiles: async () => ({ canceled: true, attachments: [] }),
       selectImages: async () => ({ canceled: true, attachments: [] }),
-      selectWorkspaceDirectory: async () => ({ canceled: true }),
+      selectWorkspaceDirectory: async () => ({ canceled: false, workspaceRoot: "/Users/mock/code/picked-folder" }),
       importComposerImage: async () => ({ ok: false, error: { code: "write_failed", message: "浏览器 mock 模式不保存图片。" } }),
       getPathForFile: (file) => file.name,
     },
@@ -288,6 +288,7 @@ export function defaultHandlers(clock: MockClock): MockHandlers {
     },
     hosts: {
       ...createHandsMock(clock),
+      cancelPairing: async () => undefined,
       // 只回应 host.describe（运行位置菜单、设置页读角色和模型）；别的 Host 方法 mock 里没有数据。
       call: async ({ hostId, method }) => {
         if (method === "host.describe") return mockHostDescription(db, hostId);

@@ -16,15 +16,17 @@ export function registerRemoteHostIpc(registry: RemoteHostRegistry, hands: Remot
   ipc.handle(contract.hosts.download, ({ hostId, sessionId, artifactId }) => artifacts().save({ hostId, sessionId }, artifactId));
   ipc.handle(contract.hosts.list, () => registry.list());
   ipc.handle(contract.hosts.add, input => registry.add(input));
-  ipc.handle(contract.hosts.addByCode, ({ code }) => registry.addByCode(code));
+  ipc.handle(contract.hosts.addByCode, ({ code, requestId }) => requestId ? registry.addByCode(code, requestId) : registry.addByCode(code));
   ipc.handle(contract.hosts.handList, () => hands.views());
   ipc.handle(contract.hosts.setHandEnabled, ({ connectionId, enabled }) => registry.setHandEnabled(connectionId, enabled));
+  ipc.handle(contract.hosts.cancelPairing, ({ requestId }) => registry.cancelPairing(requestId));
   ipc.handle(contract.hosts.remove, id => registry.remove(id));
   ipc.handle(contract.hosts.reconnect, id => registry.reconnect(id));
   ipc.handle(contract.hosts.call, ({ hostId, method, params }) => registry.call(hostId, method, params));
   const send = (channel: string, payload: unknown) => { const window = getWindow(); if (window && !window.isDestroyed()) window.webContents.send(channel, payload); };
+  const pairing = registry.subscribePairing(progress => send(HOST_IPC.pairingProgress, progress));
   const unsubscribe = registry.subscribe(() => send(HOST_IPC.changed, registry.list()));
   const handsChanged = hands.subscribe(() => send(RUNTIME_FIXED_RENDERER_CHANNELS.hostHandsChanged, hands.views()));
   const events = registry.subscribeEvents((hostId, event) => send(HOST_IPC.event, { hostId, event }));
-  return () => { unsubscribe(); handsChanged(); events(); ipc.dispose(); };
+  return () => { pairing(); unsubscribe(); handsChanged(); events(); ipc.dispose(); };
 }

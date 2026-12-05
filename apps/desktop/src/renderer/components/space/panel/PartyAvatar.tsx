@@ -1,5 +1,5 @@
 import { memo } from "react";
-import { User } from "lucide-react";
+import { User, Users } from "lucide-react";
 import { AgentAvatar, SpaceAvatar } from "../avatar/AgentAvatar";
 import type { ResolvedParty } from "../model/space-selectors";
 import { SourceIcon, type SourceIconSize } from "./SourceIcon";
@@ -43,3 +43,12 @@ export const PartyAvatar = memo(function PartyAvatar({ party, spaceAvatar, size,
       return <AgentAvatar id={party.key} avatar={party.avatar} size={size} local={party.local} deleted={party.deleted} awaiting={awaiting} className={className} />;
   }
 });
+
+/** 「全部」图块：通知给全体时代替逐个成员头像，样式同用户图块。 */
+export function AllTile({ size, className = "" }: { size: SourceIconSize; className?: string }) {
+  return (
+    <span className={`inline-grid shrink-0 place-items-center bg-surface-subtle text-text-muted ${TILE_CLASS[size]} ${className}`} aria-hidden="true">
+      <Users size={ICON_PX[size]} />
+    </span>
+  );
+}

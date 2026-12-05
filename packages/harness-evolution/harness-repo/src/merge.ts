@@ -9,6 +9,7 @@ import { isGitCommandError, runGit } from "./git.js";
 import { harnessPaths, MAIN_BRANCH } from "./repo.js";
 import { sharedPackageFailures } from "./shared-packages.js";
 import { isBaseAgent } from "./agent-layout.js";
+import { repairLegacyAgentGuidance, withMainRepoWrite } from "./agent-config.js";
 
 type Edit = Pick<EditRecord, "name" | "purpose" | "branch" | "worktree" | "sessionId" | "trigger"> & Partial<Pick<EditRecord, "agentId" | "displayName">>;
 
@@ -97,20 +98,6 @@ export function parseCommitMessage(message: string): CommitFields | undefined {
   };
 }
 
-/**
- * The roster deletes an Agent by removing `agents/<id>/` from the `main` checkout (it does not go through an edit). Those deletions
- * are the only uncommitted change the merge may find that did not come from a person: commit them first, so they do not read as
- * foreign edits. Anything else under `agents/` (or a deletion mixed with other changes) is left for the dirty check.
- */
-async function commitRemovedAgents(repo: string): Promise<void> {
-  const changes = (await runGit(repo, ["status", "--porcelain", "-z", "--untracked-files=all", "--", "agents"])).stdout.split("\0").filter(Boolean);
-  if (changes.length === 0 || !changes.every(line => line.slice(0, 2).includes("D") && !line.slice(0, 2).includes("?"))) return;
-  const all = (await runGit(repo, ["status", "--porcelain", "-z", "--untracked-files=all"])).stdout.split("\0").filter(Boolean);
-  if (all.length !== changes.length) return;
-  await runGit(repo, ["add", "-A", "--", "agents"]);
-  await runGit(repo, ["commit", "-q", "-m", "整理：已删除的 Agent 不再保留它的配置"]);
-}
-
 export type MergeInput = Pick<CommitFields, "kind" | "bundle" | "summary" | "changes" | "verification" | "rationale" | "evaluation"> & { trigger?: CommitTrigger };
 
 export type MergeResult =
@@ -126,9 +113,13 @@ export type MergeResult =
  * the branch and the record. The branch must already hold the final content (`commitWorktree`)
  * and be synced with `main` (`syncWithMain`); otherwise nothing is changed and `blocked` says why.
  */
-export async function mergeEdit(dataRoot: string, edit: Edit, input: MergeInput, options: { getText?: ContextTextGetter } = {}): Promise<MergeResult> {
+export function mergeEdit(dataRoot: string, edit: Edit, input: MergeInput, options: { getText?: ContextTextGetter } = {}): Promise<MergeResult> {
+  return withMainRepoWrite(dataRoot, () => mergeOnMain(dataRoot, edit, input, options));
+}
+
+async function mergeOnMain(dataRoot: string, edit: Edit, input: MergeInput, options: { getText?: ContextTextGetter }): Promise<MergeResult> {
   const { repo } = harnessPaths(dataRoot);
-  await commitRemovedAgents(repo);
+  await repairLegacyAgentGuidance(dataRoot);
   const dirty = (await runGit(repo, ["status", "--porcelain", "-z", "--untracked-files=all"])).stdout.split("\0").filter(Boolean);
   if (dirty.length > 0) {
     return blocked(`仓库的 main 检出目录有没提交的改动：${dirty.map((line) => line.slice(3)).join("、")}`, "这些改动不是经过修改流程写进去的。先看清内容：要保留就放进一次修改里，不要就删掉，再合并。", repo);
@@ -262,7 +253,7 @@ async function historicalKinds(dataRoot: string, commit: string, archived: boole
   const base = (await runGit(repo, archived ? ["merge-base", MAIN_BRANCH, commit] : ["rev-parse", "--verify", `${commit}^`], { okCodes: [1, 128] })).stdout.trim();
   if (!base) return [];
   const paths = (await runGit(repo, ["diff", "--no-renames", "--name-only", "-z", base, commit])).stdout.split("\0").filter(Boolean);
-  if (!paths.some(path => /^bundles\/[^/]+\/(context|plugins)\//.test(path))) return [];
+  if (!paths.some(path => /^(?:bundles\/[^/]+\/(?:context|plugins)|agents\/[^/]+\/context)\//.test(path))) return [];
   const [before, after] = await Promise.all([readRepoAt(dataRoot, base), readRepoAt(dataRoot, commit)]);
   return before.ok && after.ok ? changeKinds(before.value, after.value, paths) : [];
 }

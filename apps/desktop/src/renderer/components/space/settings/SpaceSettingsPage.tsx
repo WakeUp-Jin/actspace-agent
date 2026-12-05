@@ -1,7 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import { Archive, ArrowLeft, Rss, Settings2, Users, type LucideIcon } from "lucide-react";
-import { Button } from "../../ui/Button";
-import { SpaceAvatar } from "../avatar/AgentAvatar";
+import { Archive, Rss, Settings2, Users, type LucideIcon } from "lucide-react";
 import { leaveRemovedSpace } from "../model/space-flow";
 import { useSpaceModel, useSpaceStoreActions } from "../model/space-store-registry";
 import { useSpaceView, viewActions, type SettingsSection } from "../model/view-store";
@@ -22,8 +20,9 @@ const SECTIONS: readonly { readonly key: SettingsSection; readonly label: string
 ];
 
 /**
- * Space 设置页（规范第 11 节）：整页替换中栏。顶部「返回」加 Space 头像加名字；左边 168px 竖导航，窄的时候（按容器宽度，
- * 不看窗口）变横排；右边是当前分区。这里只管外壳和导航，每个分区一个文件。
+ * Space 设置页（规范第 11 节）：整页替换中栏。没有自己的标题行，返回和 Space 名在标题栏面包屑里（SpaceSettingsCrumb）；
+ * 左边 160px 竖导航、右边最宽 640px 的当前分区，都和面包屑左对齐；窄的时候（按容器宽度，不看窗口）导航变横排。
+ * 这里只管外壳和导航，每个分区一个文件。
  */
 export function SpaceSettingsPage({ spaceId }: { spaceId: string }) {
   const model = useSpaceModel(spaceId);
@@ -61,17 +60,9 @@ export function SpaceSettingsPage({ spaceId }: { spaceId: string }) {
 
   return (
     <div className="@container h-full min-h-0 overflow-y-auto" data-testid="space-settings">
-      <div className="mx-auto w-full max-w-[980px] px-6 pb-14 pt-4 @max-[640px]:px-4">
-        <header className="flex min-w-0 items-center gap-2.5">
-          <Button variant="ghost" size="sm" onClick={() => viewActions.closeSettings()}>
-            <ArrowLeft size={14} aria-hidden="true" />返回
-          </Button>
-          {detail ? <SpaceAvatar avatar={detail.space.avatar} size={18} /> : null}
-          {detail ? <b className="min-w-0 truncate text-act-sm font-semibold text-text-main">{detail.space.name}</b> : null}
-        </header>
-        <div className="mt-5 grid grid-cols-[168px_minmax(0,1fr)] items-start gap-7 @max-[640px]:grid-cols-1 @max-[640px]:gap-4">
-          <nav aria-label="Space 设置" className="flex flex-col gap-0.5 @max-[640px]:flex-row @max-[640px]:overflow-x-auto @max-[640px]:pb-1">
-            <div className="px-2 pb-1.5 text-act-xs font-medium text-text-faint @max-[640px]:hidden">Space 设置</div>
+      <div className="w-full px-4 pb-14 pt-2">
+        <div className="grid grid-cols-[160px_minmax(0,640px)] items-start gap-10 @max-[640px]:grid-cols-1 @max-[640px]:gap-4">
+          <nav aria-label="Space 设置" className="-ml-2 flex flex-col gap-0.5 @max-[640px]:flex-row @max-[640px]:overflow-x-auto @max-[640px]:pb-1">
             {SECTIONS.map(({ key, label, Icon }) => (
               <PlainButton
                 key={key}

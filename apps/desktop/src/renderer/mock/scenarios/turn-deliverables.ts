@@ -4,6 +4,7 @@ import type { MockHandlers } from "../handlers";
 import { appendMockMessage, type MockDb, type MockSession } from "../mock-db";
 import { mockReadMarkdown } from "../docs-fixture";
 import { seedSession } from "./seed";
+import { countDiff } from "../../components/messages/plugin-edit-model";
 
 /**
  * 轮尾卡片：第 1 轮改 2 个文件、交付 1 个；第 2 轮最终改 6 个文件（另有新建后删除的临时脚本）、交付 5 个；第 3 轮只改报告 1 个文件。
@@ -33,8 +34,9 @@ function appendTool(db: MockDb, session: MockSession, runId: string, name: strin
 }
 
 function appendEdit(db: MockDb, session: MockSession, runId: string, edit: FileEdit): void {
-  const additions = edit.diff.split("\n").filter((line) => line.startsWith("+") && !line.startsWith("+++")).length;
-  const deletions = edit.tool === "write_file" ? 0 : edit.diff.split("\n").filter((line) => line.startsWith("-") && !line.startsWith("---")).length;
+  const counts = countDiff(edit.diff);
+  const additions = counts.added;
+  const deletions = edit.tool === "write_file" ? 0 : counts.removed;
   appendTool(db, session, runId, edit.tool, { path: edit.path }, {
     status: "completed",
     summary: `${edit.tool === "write_file" ? "Wrote" : "Edited"} ${edit.path}`,

@@ -1,4 +1,5 @@
 import { CONTEXT_TEXTS_SERVICE_ID, type ContextTextsService } from "@actspace/shared";
+import { CONTEXT_TEXTS_HOST_PORT } from "@actspace/context-texts";
 import { clearRestartNotices, finishPendingEdit, refreshSelection, registerPluginEditNoticeTexts, restartNoticeText, type PluginEditsAgents } from "@actspace/plugin-manager";
 import { listAgentStateIds, markSucceeded, markTrying, prepareLaunch, readApprovedState, recordFallback, type LaunchChoice, type RestartNotice } from "@actspace/boot";
 import { coreEvent } from "@actspace/shared/runtime-v2";
@@ -65,18 +66,26 @@ export class AgentRuntimeService {
     if (open === undefined) return Promise.reject(new Error("这次运行没有插件编写：Harness 固定在一个选择上，或者还没有初始化。"));
     return this.#pluginEdits ??= open().catch(error => { this.#pluginEdits = undefined; throw error; });
   }
-  #noticeText!: import("@actspace/shared").ContextTextGetter;
+  /** Resolve Session-owned Host work under the active Run or owner Harness; returned text is detached from the lease. */
+  readonly contextTextsForSession: (sessionId: string) => Promise<import("@actspace/shared").ContextTextGetter>;
+  #contextTextsView: (harnessId: string) => import("@actspace/shared").ContextTextsView;
   readonly registry: AgentRegistryContract;
   constructor(ctx: CordisContext) {
     const host = requireService(ctx, AGENT_RUNTIME_HOST_PORT, CONSUMER);
     const sessions = requireService(ctx, SESSION_RUNTIME_SERVICE, CONSUMER);
     this.registry = requireService(ctx, AGENT_REGISTRY_SERVICE, CONSUMER);
     const texts = requireService(ctx, serviceKey<ContextTextsService>(CONTEXT_TEXTS_SERVICE_ID), CONSUMER);
-    this.#noticeText = (id, variables) => texts.get(id, variables);
+    this.#contextTextsView = harnessId => requireService(ctx, CONTEXT_TEXTS_HOST_PORT, CONSUMER).view(harnessId);
+    this.contextTextsForSession = sessionId => this.runs.inspectCapability(serviceKey<ContextTextsService>(CONTEXT_TEXTS_SERVICE_ID), (scoped, harness) => {
+      if (!scoped) throw new Error("这条会话的 Agent 尚未提供上下文文本。");
+      // Detach the view while leased: asynchronous notices and child settlement retain no live Harness handle.
+      const view = this.#contextTextsView(harness.harnessId);
+      return (id, variables) => view.get(id, variables);
+    }, sessionId, { requireSession: true });
     if (!ctx.effect) throw new Error("Agent runtime requires effect.");
     ctx.effect(() => registerPluginEditNoticeTexts(texts));
     for (const entry of [...BACKGROUND_TASK_TEXTS, ...SUBAGENT_TEXTS, ...LOOP_TEXTS]) ctx.effect(() => texts.register(entry));
-    this.backgroundTasks = new BackgroundTaskRegistry({ getText: (id, variables) => texts.get(id, variables), openSession: async id => sessions.getOpen(id) ?? await sessions.resume(id), wake: id => this.runs.service.wake(id), onError: error => host.onHarnessDiagnostic?.(error) });
+    this.backgroundTasks = new BackgroundTaskRegistry({ textsForSession: this.contextTextsForSession, openSession: async id => sessions.getOpen(id) ?? await sessions.resume(id), wake: id => this.runs.service.wake(id), onError: error => host.onHarnessDiagnostic?.(error) });
     // Opening a main Session settles what an exit cut off: background Bash first, then subagent activations.
     const recover = { reconcile: async (session: import("@actspace/session-persistence").SessionHandle) => { await this.backgroundTasks.reconcile(session); await this.subagents.recoverLost(session); } };
     this.runs = new ManagedRuns(sessions, { acquire: (id, signal) => this.harnesses.acquire(id, signal), acquireVersion: (id, generationId) => this.harnesses.acquire(id, undefined, generationId) }, snapshot => { emitNotification(ctx, "agent/tasks-updated", snapshot); if (!snapshot.runs.some(run => run.state === "running")) sessions.requestSweep(); }, recover,
@@ -94,7 +103,7 @@ export class AgentRuntimeService {
       sessions.addReleaseGate({ canRelease: id => this.runs.canRelease(id), release: id => this.runs.release(id) }),
     ];
     this.subagents = new SubagentManager({
-      getText: (id, variables) => texts.get(id, variables),
+      textsForSession: this.contextTextsForSession,
       store: sessions.store, manifestDigest: host.compositionDigest, plugins: host.plugins,
       openSession: async id => sessions.getOpen(id) ?? await sessions.resume(id),
       getOpenSession: id => sessions.getOpen(id),
@@ -176,6 +185,8 @@ export class AgentRuntimeService {
           },
           agents: agentsPort(ctx, sessions),
           contextTexts: () => requireService(ctx, serviceKey<ContextTextsService>(CONTEXT_TEXTS_SERVICE_ID), CONSUMER),
+          inspectContextTexts: agentId => this.harnesses.running(agentId) === undefined ? undefined
+            : requireService(ctx, CONTEXT_TEXTS_HOST_PORT, CONSUMER).view(agentId ?? "main"),
           // An edit resumed after a restart can reach its evaluation before the evaluation plugin is mounted: wait for it during startup.
           evaluationService: async () => {
             for (;;) {
@@ -232,7 +243,12 @@ export class AgentRuntimeService {
           const session = target.sessions.getOpen(notice.sessionId) ?? await target.sessions.resume(notice.sessionId);
           // An evaluation that came out worse goes back to the Harness engineer's Session, and wakes it: the engineer reads the report and goes on.
           const evaluation = notice.status === "evaluation-worse";
-          await new MainAgentInbox(session).enqueue(restartNoticeText(notice, this.#noticeText), { taskId: notice.edit, kind: evaluation ? "evaluation" : "plugin-edit", title: `${evaluation ? "评估" : "插件修改"} ${notice.edit}`, status: notice.status });
+          const harnessId = target.sessions.snapshot(session).ownerAgentId ?? "main";
+          // Applying an edit delivers notices inside the Control idle gate. Snapshot the loaded recipient
+          // synchronously: acquiring another lease here would wait for the gate that is waiting for us.
+          const view = this.harnesses.running(harnessId) === undefined ? undefined : this.#contextTextsView(harnessId);
+          const getText = view ? (id: string, variables?: import("@actspace/shared").ContextTextVariables) => view.get(id, variables) : await this.contextTextsForSession(notice.sessionId);
+          await new MainAgentInbox(session).enqueue(restartNoticeText(notice, getText), { taskId: notice.edit, kind: evaluation ? "evaluation" : "plugin-edit", title: `${evaluation ? "评估" : "插件修改"} ${notice.edit}`, status: notice.status });
           if (evaluation) evaluations.push(notice.sessionId);
         } catch (error) {
           target.report(new Error(`Restart result of plugin edit ${notice.edit} could not be written into Session ${notice.sessionId}: ${error instanceof Error ? error.message : String(error)}`, { cause: error }));

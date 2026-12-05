@@ -23,6 +23,34 @@ async function fixture(factory: RunFactory, release: () => Promise<void> = async
 }
 
 describe("SessionRunManager", () => {
+  it.each(["execute", "create"] as const)("persists shutdown during %s as interrupted and never replays the claimed task", async phase => {
+    const entered = gate();
+    let reason: unknown;
+    const execute = vi.fn(async () => ({ outcome: "cancelled" as const, value: { reason: "aborted" } }));
+    const { manager, ledger, session } = await fixture({ create: async input => {
+      const waitForShutdown = async () => {
+        entered.resolve();
+        await new Promise<void>(resolve => input.signal.addEventListener("abort", () => { reason = input.signal.reason; resolve(); }, { once: true }));
+      };
+      if (phase === "create") await waitForShutdown();
+      return { execute: async () => { await waitForShutdown(); return execute(); }, dispose: async () => {} };
+    } });
+    try {
+      await manager.submit("one", "one"); await entered.promise;
+      await manager.submit("queued", "queued");
+      await manager.dispose();
+      expect(reason).toBe("host-shutdown");
+      expect(execute).toHaveBeenCalledTimes(phase === "execute" ? 1 : 0);
+      expect(ledger.snapshot()).toMatchObject({ paused: true, runs: [{ state: "interrupted" }], tasks: [{ state: "interrupted" }, { state: "pending" }] });
+      const recovered = new SessionRunManager({ ledger: await TaskLedger.open(session), harnessId: "main", readConfiguration: () => ({ mode: "agent" }), acquire: () => { throw new Error("Interrupted work must not restart"); } });
+      try {
+        recovered.kick(); await recovered.waitForIdle();
+        expect(recovered.failure).toBeUndefined();
+        expect(recovered.ledger.snapshot()).toMatchObject({ paused: true, runs: [{ state: "interrupted" }], tasks: [{ state: "interrupted" }, { state: "pending" }] });
+      } finally { await recovered.dispose(); }
+    } finally { await manager.dispose(); await session.close(); }
+  });
+
   it("executes a withdrawn SECOND before FIRST and THIRD exactly once", async () => {
     const entered = gate(); const proceed = gate(); const seen: unknown[] = [];
     const { manager, ledger, session } = await fixture({ create: async input => ({
@@ -182,7 +210,7 @@ it("does not acquire a Harness for input whose absolute deadline has already exp
   await manager.dispose(); await session.close();
 });
 
-it("does not turn an execution settlement error into a successful cancellation", async () => {
+it.each(["stop", "shutdown"] as const)("does not turn an execution settlement error into a successful %s", async action => {
   const entered = gate();
   const { manager, ledger, session } = await fixture({ create: async input => ({
     execute: async () => {
@@ -193,7 +221,9 @@ it("does not turn an execution settlement error into a successful cancellation",
     dispose: async () => {},
   }) });
   await manager.submit("one", "one"); await entered.promise;
-  await manager.stop(ledger.snapshot().runs.find(run => run.state === "running")!.runId); await manager.waitForIdle();
+  if (action === "shutdown") await manager.dispose();
+  else await manager.stop(ledger.snapshot().runs.find(run => run.state === "running")!.runId);
+  await manager.waitForIdle();
   expect(ledger.snapshot().runs[0]?.state).toBe("failed");
   expect(manager.failure).toBeInstanceOf(AggregateError);
   await manager.dispose(); await session.close();

@@ -6,7 +6,8 @@ import type { PromptExtensionRegistry } from "./extensions.js";
 import type { CordisContext } from "@actspace/cordis-adapter";
 import { createCoreContributors } from "./core-contributors.js";
 import { emptyRuntimePromptSource, type RuntimePromptSource } from "./host-context.js";
-import { ACTSPACE_SERVICE_DEFINITIONS, bindServiceType, requireService, Service, serviceKey } from "@actspace/cordis-adapter";
+import { ACTSPACE_SERVICE_DEFINITIONS, bindServiceType, containNotification, requireService, Service, serviceKey } from "@actspace/cordis-adapter";
+import type { SessionEventEnvelopeV1 } from "@actspace/session-journal";
 import type { CordisServiceContext } from "@actspace/cordis-adapter";
 
 export const PROMPT_HOST_PORT_ID = "actspace.host.prompt" as const;
@@ -22,7 +23,8 @@ export const PROMPT_HOST_PORT = serviceKey<PromptHostPort>(PROMPT_HOST_PORT_ID);
 
 export type PromptRuntimeService = {
   readonly selectSystem?: (request: ContextRequest) => string | undefined;
-  readonly resolveForTurn: (workspaceRoot: string, turnId: string, chat: boolean) => Promise<RuntimePromptSource>;
+  /** Session-owned turns release on turn/end; callers without a Session use the 256-entry fallback. */
+  readonly resolveForTurn: (workspaceRoot: string, turnId: string, chat: boolean, sessionId?: string) => Promise<RuntimePromptSource>;
   readonly source: RuntimePromptSource;
   readonly resolveSource: (workspaceRoot: string) => Promise<RuntimePromptSource>;
   readonly createCoreContributors: typeof createCoreContributors;
@@ -33,13 +35,13 @@ export const PROMPT_RUNTIME_SERVICE = bindServiceType<PromptRuntimeService>(ACTS
 export class SystemPromptService extends Service implements PromptRuntimeService {
   static inject = Object.freeze([PROMPT_HOST_PORT_ID]);
   readonly selectSystem?: (request: ContextRequest) => string | undefined;
-  readonly resolveForTurn: (workspaceRoot: string, turnId: string, chat: boolean) => Promise<RuntimePromptSource>;
+  readonly resolveForTurn: (workspaceRoot: string, turnId: string, chat: boolean, sessionId?: string) => Promise<RuntimePromptSource>;
   readonly source: RuntimePromptSource;
   readonly resolveSource: (workspaceRoot: string) => Promise<RuntimePromptSource>;
   readonly createCoreContributors = createCoreContributors;
   private userTexts?: UserContextTexts;
   private disposed = false;
-  private readonly cache = new Map<string, Promise<RuntimePromptSource>>();
+  private readonly cache = new Map<string, { sessionId?: string; turnId: string; pending: Promise<RuntimePromptSource> }>();
 
   constructor(ctx: CordisServiceContext, source: RuntimePromptSource, host: PromptHostPort, texts?: ContextTextsService) {
     super(ctx, PROMPT_RUNTIME_SERVICE.id);
@@ -48,19 +50,32 @@ export class SystemPromptService extends Service implements PromptRuntimeService
     this.source = source;
     this.selectSystem = host.selectSystem;
     this.resolveSource = async workspaceRoot => await host.resolveSource?.(workspaceRoot) ?? emptyRuntimePromptSource();
-    this.resolveForTurn = (workspaceRoot, turnId, chat) => {
-      const key = `${workspaceRoot}\0${turnId}\0${chat}`;
-      let pending = this.cache.get(key);
+    this.resolveForTurn = (workspaceRoot, turnId, chat, sessionId) => {
+      const key = `${sessionId ?? ""}\0${workspaceRoot}\0${turnId}\0${chat}`;
+      let pending = this.cache.get(key)?.pending;
       if (!pending) {
         pending = Promise.resolve(chat ? host.resolveUserSource?.() ?? emptyRuntimePromptSource() : this.resolveSource(workspaceRoot)).then(source => {
           if (source.warnings.length) throw new Error(`Context rules source failed: ${source.warnings.join("; ")}`);
           return source;
         });
-        this.cache.set(key, pending);
+        this.cache.set(key, { sessionId, turnId, pending });
         if (this.cache.size > 256) this.cache.delete(this.cache.keys().next().value!);
       }
       return pending.then(source => userTexts ? userTexts.resolve(source) : source);
     };
+    // Terminal journal facts also cover cancellation/recovery, unlike agent/turn-stopping.
+    // Scan at most 256 entries, independent of journal length. Session ownership keeps
+    // a fork's copied turn/end from evicting its still-running parent's source.
+    const service = this;
+    const removeEvents = ctx.on?.("session/event", containNotification({ logger: ctx.logger }, function (this: { sessionId?: string } | undefined, payload: unknown) {
+      const event = payload as SessionEventEnvelopeV1;
+      if (event.type !== "turn/end" || !this?.sessionId) return;
+      const turnId = (event.data as { turnId?: string }).turnId;
+      for (const [key, entry] of service.cache) {
+        if (entry.sessionId === this.sessionId && entry.turnId === turnId) service.cache.delete(key);
+      }
+    }));
+    ctx.effect?.(() => () => { if (typeof removeEvents === "function") removeEvents(); }, "prompt.runtime.events");
     ctx.effect?.(() => () => { this.disposed = true; this.cache.clear(); userTexts?.dispose(); }, "prompt.runtime.cache");
   }
   async initializeGlobals(source: RuntimePromptSource): Promise<void> {

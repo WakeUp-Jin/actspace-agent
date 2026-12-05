@@ -73,7 +73,7 @@ export const Composer = memo(function Composer({
   models, defaultModelId, selectedModelId: controlledSelectedModelId, onSelectedModelChange,
   mode = "agent", onModeChange, selectedSkills = [], onSelectedSkillsChange,
   workspaceOptions = [], selectedWorkspaceRoot, onSelectWorkspace, executionContext, onConnectHost,
-  draftKey, readDraft, writeDraft, readAttachmentDraft, writeAttachmentDraft, draftRestore, inputHistory = [], focusRequestId = 0,
+  draftKey, readDraft, writeDraft, readAttachmentDraft, writeAttachmentDraft, draftRestore, inputHistory = [], focusRequestId = 0, initialLeading,
   onOpenAttachmentPreview, onExpandContext, reviewSummary, onOpenReview,
   responseAnnotations = EMPTY_RESPONSE_ANNOTATIONS, onResponseAnnotationsChange, responseAnnotationNotice,
 }: ComposerProps) {
@@ -457,7 +457,8 @@ export const Composer = memo(function Composer({
     // 只在新建页；对话中运行目标已锁定，由状态行只读显示。
     if (surface !== "initial") return null;
     // Chat 不用工作区和分支：本机 Chat 整行不显示，远端 Chat 只留运行位置。
-    if (isChatForm && !isRemoteTarget) return null;
+    if (isChatForm && !isRemoteTarget && !initialLeading) return null;
+    const hideTarget = isChatForm && !isRemoteTarget;
     return (
       <RunTargetRow
         openField={overlays.runTargetField}
@@ -465,6 +466,8 @@ export const Composer = memo(function Composer({
         target={target}
         notReady={targetNotReady}
         locationOnly={isChatForm}
+        leading={initialLeading}
+        hideTarget={hideTarget}
         hosts={choices?.hosts ?? []}
         remoteDescription={choices?.description}
         onSelectHost={(hostId) => choices?.selectHost(hostId)}

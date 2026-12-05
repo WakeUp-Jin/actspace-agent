@@ -111,7 +111,7 @@ describe("添加服务器", () => {
     await user.click(screen.getByLabelText("连接码"));
     await user.paste(`$ actspace-host pair\n${CODE}\n`);
     await user.click(screen.getByRole("button", { name: "连接" }));
-    await waitFor(() => expect(addByCode).toHaveBeenCalledWith({ code: CODE }));
+    await waitFor(() => expect(addByCode).toHaveBeenCalledWith({ code: CODE, requestId: expect.any(String) }));
   });
 
   it("格式不对的连接码不能点连接，也不显示地址", async () => {
@@ -143,7 +143,7 @@ describe("添加服务器", () => {
     await user.type(screen.getByLabelText("SSH 配置别名"), "my-server");
     await user.type(screen.getByLabelText("一次性配对码"), "123456");
     await user.click(screen.getByRole("button", { name: "配对并连接" }));
-    await waitFor(() => expect(add).toHaveBeenCalledWith({ name: "云端", endpoint: { kind: "ssh", alias: "my-server", port: 4317 }, code: "123456" }));
+    await waitFor(() => expect(add).toHaveBeenCalledWith({ name: "云端", endpoint: { kind: "ssh", alias: "my-server", port: 4317 }, code: "123456", requestId: expect.any(String) }));
     await user.click(screen.getByRole("button", { name: "使用连接码" }));
     expect(screen.getByLabelText("连接码")).toBeInTheDocument();
   });

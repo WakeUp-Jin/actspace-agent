@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
+import { removeAgentConfig } from "@actspace/harness-repo";
 import { homePath, SpaceServiceError, type AgentConfigSummary, type AgentCreateInput, type AgentDeletePreview, type AgentDetail, type AgentPatch, type AgentRecord,
   type AgentScope, type AgentSessionSummary, type AgentSpaceMembership, type RosterChange, type RosterListOptions, type RosterService, type SpaceRecord } from "@actspace/shared";
 import type { RuntimeSessionListItem } from "@actspace/shared/runtime-v2";
@@ -102,7 +103,7 @@ export class AgentRoster implements RosterService {
   /** Cold, user-triggered path (a delete confirmation): counts the Agent's sessions page by page from the index, never from journals. */
   async previewDelete(agentId: string): Promise<AgentDeletePreview> {
     assertAgentId(agentId);
-    if (!(await this.get(agentId))) throw new SpaceServiceError("NOT_FOUND", `Agent ${agentId} does not exist or was deleted.`);
+    if (!(await this.get(agentId))) throw new SpaceServiceError("NOT_FOUND", "这个 Agent 不存在或已被删除，请刷新后重试。");
     const spaces = (await this.options.spacesOf?.(agentId)) ?? [];
     let sessionCount = 0;
     if (this.options.listSessionsByAgent) {
@@ -134,7 +135,7 @@ export class AgentRoster implements RosterService {
     assertAgentId(agentId);
     if (!this.#agents.has(agentId)) return;
     // Remove only this Agent's configuration; the shared bundle pool and all session ownership remain intact.
-    await rm(homePath(this.options.dataRoot, "harnessRepo", "agents", agentId), { recursive: true, force: true });
+    await removeAgentConfig(this.options.dataRoot, agentId);
     await rm(homePath(this.options.dataRoot, "agents", agentId), { recursive: true, force: true });
     this.#agents.delete(agentId);
     this.#emit({ type: "removed", agentId });
@@ -169,7 +170,7 @@ export class AgentRoster implements RosterService {
 
   #require(agentId: string): AgentRecord {
     const agent = this.#agents.get(agentId);
-    if (!agent) throw new SpaceServiceError("NOT_FOUND", `Agent ${agentId} does not exist or was deleted.`);
+    if (!agent) throw new SpaceServiceError("NOT_FOUND", "这个 Agent 不存在或已被删除，请刷新后重试。");
     return agent;
   }
 
@@ -197,7 +198,7 @@ function sameScope(left: AgentScope, right: Exclude<AgentScope, "global">): bool
 /** Shared contract stays unchanged; session-creation callers can use this guard with any RosterService. */
 export async function assertCanOwnSession(roster: Pick<RosterService, "get">, agentId: string): Promise<AgentRecord> {
   const agent = await roster.get(agentId);
-  if (!agent) throw new SpaceServiceError("NOT_FOUND", `Cannot create session: Agent ${agentId} does not exist or was deleted.`);
+  if (!agent) throw new SpaceServiceError("NOT_FOUND", "这个 Agent 不存在或已被删除，请刷新后重试。");
   if (agent.scope !== "global") throw new SpaceServiceError("NOT_GLOBAL", `Cannot create session under local Agent ${agentId}. Promote it to the global roster first.`);
   return agent;
 }

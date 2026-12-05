@@ -10,6 +10,9 @@
       "path": "./../../composition/cordis-adapter/tsconfig.build.json"
     },
     {
+      "path": "./../../harness-evolution/harness-repo/tsconfig.build.json"
+    },
+    {
       "path": "./../../util/shared/tsconfig.build.json"
     }
   ]

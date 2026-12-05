@@ -2,7 +2,7 @@ import type * as S from "../index";
 import type * as RV2 from "../runtime-v2/index";
 import type { RuntimeSessionSnapshot } from "../runtime-v2/projection";
 import type { SessionEventEnvelopeV1 } from "../runtime-v2/session-events";
-import type { AddHostInput, HostArtifactPreview, HostConnection, HostEvent, HostMethod, HostUploadProgress } from "../host-protocol/index";
+import type { AddHostInput, HostArtifactPreview, HostConnection, HostEvent, HostMethod, HostUploadProgress, HostPairingProgress } from "../host-protocol/index";
 import { ENGLISH_LEARNING_CHANNELS } from "../english-learning";
 import { HOST_IPC } from "../host-protocol/connections";
 import { RESOURCE_MONITOR_CHANNELS } from "../resource-monitor";
@@ -326,6 +326,7 @@ export const desktopBridgeContract = {
   hosts: {
     list: invoke<void, HostConnection[]>(HOST_IPC.list),
     add: invoke<AddHostInput, HostConnection>(HOST_IPC.add),
+    cancelPairing: invoke<{ requestId: string }, void>(HOST_IPC.cancelPairing),
     remove: invoke<string, void>(HOST_IPC.remove),
     reconnect: invoke<string, void>(HOST_IPC.reconnect),
     activate: invoke<string | null, void>(HOST_IPC.activate),
@@ -356,6 +357,7 @@ export const desktopBridgeContract = {
     /** 主进程开始优雅退出；main 不带 payload 时按正常退出处理。 */
     shuttingDown: event<S.AppShutdownNotice>(CH.appShuttingDown, { reason: "normal" }),
     hostsChanged: event<HostConnection[]>(HOST_IPC.changed),
+    hostPairingProgress: event<HostPairingProgress>(HOST_IPC.pairingProgress),
     hostHandsChanged: event<S.RemoteHandView[]>(CH.hostHandsChanged),
     hostEvent: event<HostEventEnvelope>(HOST_IPC.event),
     hostUploadProgress: event<HostUploadProgress>(HOST_IPC.uploadProgress),

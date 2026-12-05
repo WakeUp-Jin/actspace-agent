@@ -1,12 +1,15 @@
 import { useState } from "react";
 import { Check } from "lucide-react";
-import type { HostEndpoint } from "@actspace/shared/host-protocol";
+import type { HostEndpoint, HostConnection } from "@actspace/shared/host-protocol";
 import type { RemoteHandView } from "@actspace/shared";
 import { hostsApi } from "../../../api/hosts";
 import { Button } from "../../ui/Button";
 import { Select } from "../../ui/Select";
 import { SettingsInput } from "../SettingsPrimitives";
 import { connectedSummary, connectionCodeAddress, connectionError, extractConnectionCode } from "./host-copy";
+
+import { useHostPairing } from "./use-host-pairing";
+import { HostPairingProgress } from "./HostPairingProgress";
 
 type Mode = "code" | "manual";
 export type AddedServer = { readonly connectionId: string; readonly name: string };
@@ -32,20 +35,24 @@ export function AddServerPanel({ onAdded, viewOf, listError }: AddServerPanelPro
   const [address, setAddress] = useState("");
   const [port, setPort] = useState("4317");
   const [code, setCode] = useState("");
-  const [busy, setBusy] = useState(false);
+  const pairing = useHostPairing();
+  const { busy } = pairing;
   const [error, setError] = useState<string | null>(null);
   const parsedAddress = connectionCodeAddress(text);
 
-  const perform = async (operation: () => Promise<AddedServer | null>) => {
-    setBusy(true); setError(null);
-    try {
-      const result = await operation();
-      await onAdded();
-      setAdded(result);
-    } catch (failure) { setError(connectionError(failure)); }
-    finally { setBusy(false); }
+  const perform = (operation: (requestId: string) => Promise<HostConnection>) => {
+    setError(null); setAdded(null);
+    return pairing.start(operation, async connection => {
+      setText(""); setCode(""); setName(""); setAddress("");
+      setAdded({ connectionId: connection.id, name: connection.name });
+      try { await onAdded(); } catch (failure) { setError(connectionError(failure)); }
+    });
   };
-  const openManual = (nextKind: "wss" | "ssh") => { setMode("manual"); setKind(nextKind); setAddress(""); setError(null); setAdded(null); };
+  const progress = pairing.progress ? <HostPairingProgress progress={pairing.progress} tickMs={pairing.tickMs} /> : null;
+  const waitingLabel = pairing.progress?.stage === "credentials" && (pairing.progress.elapsedMs[2] ?? 0) + pairing.tickMs >= 8000 ? "等系统授权…" : "正在连接…";
+  const retry = pairing.progress?.state === "failed" || pairing.progress?.state === "cancelled";
+  const cancel = busy ? <Button variant="secondary" disabled={pairing.cancelling} onClick={() => { void pairing.cancel(); }}>{pairing.cancelling ? "正在取消…" : "取消"}</Button> : null;
+  const openManual = (nextKind: "wss" | "ssh") => { pairing.clear(); setMode("manual"); setKind(nextKind); setAddress(""); setError(null); setAdded(null); };
   const shownError = error ?? (listError ? connectionError(listError) : null);
   const addedView = added ? viewOf(added.connectionId) : undefined;
 
@@ -53,35 +60,34 @@ export function AddServerPanel({ onAdded, viewOf, listError }: AddServerPanelPro
     return (
       <form
         className="space-y-4 px-4 py-4"
+        onChange={() => pairing.clear()}
         onSubmit={(event) => {
           event.preventDefault();
           const endpoint: HostEndpoint = kind === "wss" ? { kind, url: address.trim() } : { kind, alias: address.trim(), port: Number(port) };
-          void perform(async () => {
-            const connection = await hostsApi.add({ name, endpoint, code });
-            setCode(""); setName(""); setAddress("");
-            return connection ? { connectionId: connection.id, name: connection.name } : null;
-          });
+          void perform(requestId => hostsApi.add({ name, endpoint, code, requestId }));
         }}
       >
         <h4 className="text-act-sm font-semibold text-text-main">添加服务器</h4>
-        <label className={LABEL_CLASS}><span>名称</span><SettingsInput width="full" value={name} onChange={(event) => setName(event.target.value)} required maxLength={128} placeholder="我的云端 Agent" /></label>
+        <label className={LABEL_CLASS}><span>名称</span><SettingsInput disabled={busy} width="full" value={name} onChange={(event) => setName(event.target.value)} required maxLength={128} placeholder="我的云端 Agent" /></label>
         <div className={LABEL_CLASS}>
           <span>连接方式</span>
-          <Select ariaLabel="连接方式" className="w-full" value={kind} onValueChange={(next) => { setKind(next as "wss" | "ssh"); setAddress(""); }} options={[{ value: "wss", label: "WSS" }, { value: "ssh", label: "SSH 隧道" }]} />
+          <Select ariaLabel="连接方式" disabled={busy} className="w-full" value={kind} onValueChange={(next) => { setKind(next as "wss" | "ssh"); setAddress(""); }} options={[{ value: "wss", label: "WSS" }, { value: "ssh", label: "SSH 隧道" }]} />
         </div>
-        <label className={LABEL_CLASS}><span>{kind === "wss" ? "服务器地址" : "SSH 配置别名"}</span><SettingsInput width="full" value={address} onChange={(event) => setAddress(event.target.value)} required placeholder={kind === "wss" ? "wss://agent.example.com/rpc" : "my-server"} /></label>
+        <label className={LABEL_CLASS}><span>{kind === "wss" ? "服务器地址" : "SSH 配置别名"}</span><SettingsInput disabled={busy} width="full" value={address} onChange={(event) => setAddress(event.target.value)} required placeholder={kind === "wss" ? "wss://agent.example.com/rpc" : "my-server"} /></label>
         {kind === "ssh" ? (
           <>
-            <label className={LABEL_CLASS}><span>服务器上的 Host 端口</span><SettingsInput width="full" type="number" min={1} max={65535} value={port} onChange={(event) => setPort(event.target.value)} required /></label>
+            <label className={LABEL_CLASS}><span>服务器上的 Host 端口</span><SettingsInput disabled={busy} width="full" type="number" min={1} max={65535} value={port} onChange={(event) => setPort(event.target.value)} required /></label>
             <p className="text-act-xs text-text-muted">首次连接前需先在终端完成 SSH 验证</p>
           </>
         ) : null}
-        <label className={LABEL_CLASS}><span>一次性配对码</span><SettingsInput width="full" type="password" autoComplete="off" value={code} onChange={(event) => setCode(event.target.value)} required maxLength={128} /></label>
+        <label className={LABEL_CLASS}><span>一次性配对码</span><SettingsInput disabled={busy} width="full" type="password" autoComplete="off" value={code} onChange={(event) => setCode(event.target.value)} required maxLength={128} /></label>
+        {progress}
         {shownError ? <p role="alert" className="text-act-sm text-on-danger">{shownError}</p> : null}
         {added ? <ConnectedResult text={connectedSummary(added.name, addedView)} /> : null}
         <div className="flex flex-wrap items-center gap-3">
-          <Button type="submit" variant="primary" busy={busy} disabled={busy}>{busy ? "正在连接…" : "配对并连接"}</Button>
-          <Button variant="ghost" onClick={() => { setMode("code"); setError(null); }}>使用连接码</Button>
+          <Button type="submit" variant="primary" busy={busy} disabled={busy}>{busy ? waitingLabel : retry ? "重试" : "配对并连接"}</Button>
+          {cancel}
+          <Button variant="ghost" disabled={busy} onClick={() => { pairing.clear(); setMode("code"); setError(null); }}>使用连接码</Button>
         </div>
       </form>
     );
@@ -90,21 +96,18 @@ export function AddServerPanel({ onAdded, viewOf, listError }: AddServerPanelPro
   return (
     <form
       className="space-y-3 px-4 py-4"
+      onChange={() => pairing.clear()}
       onSubmit={(event) => {
         event.preventDefault();
         if (!parsedAddress) return;
-        void perform(async () => {
-          const connection = await hostsApi.addByCode({ code: extractConnectionCode(text) });
-          setText("");
-          return { connectionId: connection.id, name: connection.name };
-        });
+        void perform(requestId => hostsApi.addByCode({ code: extractConnectionCode(text), requestId }));
       }}
     >
       <h4 className="text-act-sm font-semibold text-text-main">添加服务器</h4>
       <label className={LABEL_CLASS}>
         <span>连接码</span>
         <SettingsInput
-          width="full" mono value={text} autoComplete="off" autoCapitalize="off"
+          disabled={busy} width="full" mono value={text} autoComplete="off" autoCapitalize="off"
           placeholder="actspace://192.168.1.20:4317/K7QD-M2XP"
           onChange={(event) => { setText(event.target.value); setAdded(null); setError(null); }}
         />
@@ -114,14 +117,16 @@ export function AddServerPanel({ onAdded, viewOf, listError }: AddServerPanelPro
           <span className="inline-flex items-center gap-1 rounded-act-xs bg-surface-subtle px-2 py-0.5 text-act-xs text-text-muted">地址 <b className="font-mono font-medium text-text-main">{parsedAddress}</b></span>
         </div>
       ) : null}
+      {progress}
       {shownError ? <p role="alert" className="text-act-sm text-on-danger">{shownError}</p> : null}
       {added ? <ConnectedResult text={connectedSummary(added.name, addedView)} /> : null}
       <div className="flex flex-wrap items-center gap-3">
-        <Button type="submit" variant="primary" busy={busy} disabled={busy || !parsedAddress}>{busy ? "正在连接…" : "连接"}</Button>
+        <Button type="submit" variant="primary" busy={busy} disabled={busy || !parsedAddress}>{busy ? waitingLabel : retry ? "重试" : "连接"}</Button>
+        {cancel}
         <span className="flex items-center gap-1 text-act-xs text-text-faint">
-          <Button variant="ghost" size="xs" onClick={() => openManual("wss")}>手动填写地址</Button>
+          <Button variant="ghost" size="xs" disabled={busy} onClick={() => openManual("wss")}>手动填写地址</Button>
           <span aria-hidden="true">·</span>
-          <Button variant="ghost" size="xs" onClick={() => openManual("ssh")}>通过 SSH 隧道</Button>
+          <Button variant="ghost" size="xs" disabled={busy} onClick={() => openManual("ssh")}>通过 SSH 隧道</Button>
         </span>
       </div>
     </form>
