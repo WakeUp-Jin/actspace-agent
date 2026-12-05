@@ -31,7 +31,7 @@ export function DangerSection({ detail }: { detail: SpaceDetail }) {
       <SettingGroup>
         <SettingRow
           title="归档这个 Space"
-          description="变成只读，放进「已归档」，之后能取回。"
+          description="变成只读，放进「设置 › 归档」，之后能取回。"
           control={<Button variant="secondary" size="sm" onClick={() => setArchiving(true)}>归档…</Button>}
         />
         <SettingRow

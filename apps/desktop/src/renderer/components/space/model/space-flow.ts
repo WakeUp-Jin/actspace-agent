@@ -15,9 +15,14 @@ export function leaveRemovedSpace(nav: SpaceNav, removedId: string): void {
   else nav.openRoster();
 }
 
-/** 归档完成：回到协调 Agent 的标签，左栏「已归档」展开（规范第 12 节）。 */
-export function afterSpaceArchived(spaceId: string): void {
+/**
+ * 归档完成：已归档的 Space 不在左栏，所以离开它，切到第一个没归档的 Space，没有就去名册。
+ * 界面状态留着，并把它停在协调 Agent 的标签上：之后从「设置 › 归档」打开时从这里看起。
+ */
+export function afterSpaceArchived(nav: SpaceNav, spaceId: string): void {
   viewActions.closeSettings();
   viewActions.activateTab(spaceId, "coordinator");
-  viewActions.expandArchived();
+  const next = firstActiveSpace(spaceListStore.getState().spaces, spaceId);
+  if (next) nav.openSpace(next.id);
+  else nav.openRoster();
 }

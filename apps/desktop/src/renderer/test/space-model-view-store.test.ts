@@ -167,7 +167,7 @@ describe("看板：showOnBoard / markBoardChanged / selectPanelTab", () => {
   });
 });
 
-describe("forgetSpace / focusCoordinator / expandArchived / 设置页", () => {
+describe("forgetSpace / focusCoordinator / 设置页", () => {
   it("forgetSpace 删掉那个 Space 的界面状态；正在看它就退出；没有的不动", () => {
     viewActions.openSpace(S, "fe");
     viewActions.openTab("spc_b", "be");
@@ -196,12 +196,6 @@ describe("forgetSpace / focusCoordinator / expandArchived / 设置页", () => {
     expect(viewStore.getState()).toMatchObject({ screen: "chat", composerFocus: n + 1 });
     viewActions.focusCoordinator(S);
     expect(viewStore.getState().composerFocus).toBe(n + 2);
-  });
-
-  it("expandArchived 计数 +1", () => {
-    viewActions.expandArchived();
-    viewActions.expandArchived();
-    expect(viewStore.getState().archivedExpand).toBe(2);
   });
 
   it("设置页：打开、切分区清目标、关闭", () => {

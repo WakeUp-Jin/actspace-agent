@@ -45,12 +45,10 @@ export type SpaceViewState = {
   readonly panelOpen: boolean;
   /** 「去说」：+1 让当前输入框聚焦。 */
   readonly composerFocus: number;
-  /** 归档一个 Space 后 +1：左栏「已归档」据此自动展开。 */
-  readonly archivedExpand: number;
   readonly spaces: Readonly<Record<string, SpaceUi>>;
 };
 
-const initial: SpaceViewState = { spaceId: null, screen: "chat", settingsSection: "basic", settingsTarget: null, panelOpen: true, composerFocus: 0, archivedExpand: 0, spaces: {} };
+const initial: SpaceViewState = { spaceId: null, screen: "chat", settingsSection: "basic", settingsTarget: null, panelOpen: true, composerFocus: 0, spaces: {} };
 let state = initial;
 const listeners = new Set<() => void>();
 let nonce = 0;
@@ -195,9 +193,6 @@ export const viewActions = {
   /** 「去说」：切到协调 Agent 标签并聚焦输入框。 */
   focusCoordinator(spaceId: string): void {
     set(withSpace({ ...state, screen: "chat", composerFocus: state.composerFocus + 1 }, spaceId, (ui) => ({ ...ui, activeTab: COORD_TAB })));
-  },
-  expandArchived(): void {
-    set({ ...state, archivedExpand: state.archivedExpand + 1 });
   },
   forgetSpace(spaceId: string): void {
     if (!state.spaces[spaceId] && state.spaceId !== spaceId) return;

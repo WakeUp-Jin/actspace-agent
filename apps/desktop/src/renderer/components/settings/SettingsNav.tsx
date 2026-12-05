@@ -42,7 +42,7 @@ export const SETTINGS_GROUPS: { label: string; sections: { id: SettingsSectionId
     sections: [
       { id: "usage", label: "使用统计", icon: ChartColumn },
       { id: "harnessStats", label: "Harness 统计", icon: Activity },
-      { id: "archivedChats", label: "归档会话", icon: Archive },
+      { id: "archivedChats", label: "归档", icon: Archive },
     ],
   },
   {

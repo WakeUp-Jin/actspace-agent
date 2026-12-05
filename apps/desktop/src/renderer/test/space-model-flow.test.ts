@@ -94,12 +94,24 @@ describe("leaveRemovedSpace / afterSpaceArchived", () => {
     spy.mockRestore();
   });
 
-  it("afterSpaceArchived：关设置页、回协调 Agent 标签、已归档分区展开", () => {
+  it("afterSpaceArchived：关设置页、界面状态停在协调 Agent 标签、切到第一个没归档的 Space", () => {
+    const spy = vi.spyOn(spaceListStore, "getState").mockReturnValue({ status: "ready", spaces: [space("s1", "1"), space("b", "2")] });
     viewActions.openTab("s1", "fe");
     viewActions.openSettings("danger");
-    afterSpaceArchived("s1");
+    const n = nav();
+    afterSpaceArchived(n, "s1");
     expect(viewStore.getState().screen).toBe("chat");
     expect(selectSpaceUi(viewStore.getState(), "s1").activeTab).toBe(COORD_TAB);
-    expect(viewStore.getState().archivedExpand).toBe(1);
+    expect(n.openSpace).toHaveBeenCalledWith("b");
+    spy.mockRestore();
+  });
+
+  it("afterSpaceArchived：没有别的没归档的 Space 就去名册", () => {
+    const spy = vi.spyOn(spaceListStore, "getState").mockReturnValue({ status: "ready", spaces: [space("s1", "1"), space("old", "0", "archived")] });
+    const n = nav();
+    afterSpaceArchived(n, "s1");
+    expect(n.openRoster).toHaveBeenCalledTimes(1);
+    expect(n.openSpace).not.toHaveBeenCalled();
+    spy.mockRestore();
   });
 });
