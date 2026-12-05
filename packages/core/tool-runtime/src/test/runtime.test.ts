@@ -153,6 +153,35 @@ describe("Tool Runtime execution contract", () => {
     expect(execute).not.toHaveBeenCalled(); expect(listener).toBeUndefined();
   });
 
+  it("still executes a once-approved call when the mode is loosened right after the decision", async () => {
+    let mode: "default" | "full-access" = "default";
+    let listener: (() => void) | undefined;
+    let decide!: () => void; let ready!: () => void;
+    const requested = new Promise<void>(resolve => { ready = resolve; });
+    const execute = vi.fn(async () => success()); const runtime = new ToolRuntime();
+    runtime.register({ definition: definition(), executor: { execute }, permission: {
+      extractResources: () => [], evaluate: (_a, _r, c) => c.mode === "full-access" ? { kind: "allow" } : { kind: "ask", reason: "risk", risk: "high" },
+    } });
+    const pending = runtime.executeBatch([call("approve-then-loosen")], {
+      ...environment([], { approvalBroker: { requestApproval: request => new Promise(resolve => {
+        decide = () => resolve({ requestId: request.requestId, kind: "once", decidedAt: new Date().toISOString() }); ready();
+      }) } }), permissionMode: () => mode,
+      subscribePermissionMode: callback => { listener = callback; return () => { listener = undefined; }; },
+    });
+    await requested; decide(); mode = "full-access"; listener?.();
+    expect((await pending)[0]?.status).toBe("completed");
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
+  it("still executes when the mode is loosened during the durability checkpoint", async () => {
+    let mode: "default" | "auto-review" | "full-access" = "auto-review";
+    const execute = vi.fn(async () => success()); const runtime = new ToolRuntime();
+    runtime.register({ definition: definition(), executor: { execute }, permission: { extractResources: () => [], evaluate: () => ({ kind: "allow" }) } });
+    const result = await runtime.executeBatch([call("loosen")], { ...environment([], { checkpoint: async () => { mode = "full-access"; } }), permissionMode: () => mode });
+    expect(result[0]?.status).toBe("completed");
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
   it("does not execute when full-access is downgraded during the durability checkpoint", async () => {
     let mode: "default" | "full-access" = "full-access";
     const execute = vi.fn(async () => success()); const runtime = new ToolRuntime();

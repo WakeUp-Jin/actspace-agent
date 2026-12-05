@@ -546,13 +546,13 @@ export class PreparedToolExecution {
   }
 
   #checkAdmittedMode(): void {
-    if (this.#admittedMode !== this.#permissionMode()) throw new ToolRuntimeError({ code: "PERMISSION_STATE_CHANGED", message: "Permission mode changed before execution.", retryable: true, phase: "guard" });
+    if (this.#admittedMode === undefined || isStricterMode(this.#permissionMode(), this.#admittedMode)) throw new ToolRuntimeError({ code: "PERMISSION_STATE_CHANGED", message: "Permission mode changed before execution.", retryable: true, phase: "guard" });
   }
 
   async #recheck(expectedMode: PermissionMode): Promise<void> {
     this.#checkToolScope();
     enforceCoreToolGuards({ definition: this.registration.definition, args: this.#args ?? {}, hostCapabilities: this.environment.hostCapabilities, lease: this.#lease, signal: this.#controller.signal, executorConcurrencySafe: this.registration.executor.concurrencySafe === true });
-    if (this.#permissionMode() !== expectedMode) throw new ToolRuntimeError({ code: "PERMISSION_STATE_CHANGED", message: "Permission mode changed while approval was pending.", retryable: true, phase: "guard" });
+    if (isStricterMode(this.#permissionMode(), expectedMode)) throw new ToolRuntimeError({ code: "PERMISSION_STATE_CHANGED", message: "Permission mode changed while approval was pending.", retryable: true, phase: "guard" });
     const resources = Object.freeze(await this.registration.permission.extractResources(this.#args ?? {}, { mode: expectedMode, workspaceRoot: this.environment.workspaceRoot, canonicalizeFile: (path, access) => canonicalizeFileResource(path, access, this.environment.workspaceRoot) }));
     if (canonicalJson(resources) !== canonicalJson(this.#resources)) throw new ToolRuntimeError({ code: "RESOURCE_SCOPE_CHANGED", message: "Tool resources changed while approval was pending.", retryable: true, phase: "guard" });
     if (this.#admittedBySessionGrant) {
@@ -774,4 +774,14 @@ type RuntimeApprovalReason = ApprovalReason & { readonly reusable: boolean };
 
 function grantAudienceKey(audience: GrantAudience): string {
   return `${audience.pluginId}\u0000${audience.permissionDomain}\u0000${audience.policyVersion}`;
+}
+
+const MODE_LOOSENESS: Record<PermissionMode, number> = { default: 0, "auto-review": 1, "full-access": 2 };
+
+/**
+ * A call admitted under one mode stays admitted if the mode only got looser afterwards
+ * (e.g. "allow once, then switch this member to full access"); only a tighter mode invalidates it.
+ */
+function isStricterMode(current: PermissionMode, admitted: PermissionMode): boolean {
+  return (MODE_LOOSENESS[current] ?? 0) < (MODE_LOOSENESS[admitted] ?? 0);
 }

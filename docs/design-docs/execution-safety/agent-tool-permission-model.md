@@ -332,7 +332,7 @@ Desktop 会签发、恢复、展示、匹配和撤销 Session Grant；CLI Host c
 - Session 恢复时重建最后一个有效 mode；
 - `default -> full-access` 使通过 hard guard 的 Bash 自动执行；等待中的请求撤销后由 Runtime 重新评估，不伪造用户 once 批准；
 - `full-access -> default` 使待审批请求重新评估、未消费 OnceApproval 失效，并撤销 workspace 外文件 Session Grant；
-- checkpoint 后及执行体调用前再次检查模式；已开始执行的命令不因模式切换被追溯取消；
+- checkpoint 后及执行体调用前再次检查模式：只有模式变严（`full-access > auto-review > default`）才让已放行的调用失效（`PERMISSION_STATE_CHANGED`）；变宽时照常执行，比如审批托盘「完全权限」先 once 允许、再把会话切到完全权限。已开始执行的命令不因模式切换被追溯取消；
 - 模式通知由 Session projection 接入 Tool Runtime，订阅仅存活于审批等待；旧请求按 requestId 取消并记录 `deny/aborted`（reason 为 `permission-mode-changed`）。已返回的拒绝/过期优先，不得因切换放行；
 - CLI resume 只有在用户显式传入 `--permission-mode` 时才覆盖已恢复模式。
 
