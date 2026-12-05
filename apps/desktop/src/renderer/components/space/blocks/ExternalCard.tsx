@@ -2,6 +2,7 @@ import { memo } from "react";
 import type { SpaceMessageIndexEntry, SubscriptionView } from "@actspace/shared";
 import { PlainButton } from "../../ui/PlainButton";
 import { describeNoReply, subscriptionForSource } from "../model/space-selectors";
+import { useSpaceNav } from "../nav/space-nav-context";
 import { viewActions } from "../model/view-store";
 import { useSourceDefinitions } from "../settings/source-meta";
 import { SourceIcon } from "../panel/SourceIcon";
@@ -49,9 +50,14 @@ export const ExternalCard = memo(function ExternalCard({ entry, reply, eventKey,
   const sender = entry.from.kind === "external" ? entry.from.name ?? entry.from.source : "";
   const view = useExternalView(spaceId, source, entry.eventId, entry.subscriptionId);
   const definitions = useSourceDefinitions();
+  const { openChannelSettings } = useSpaceNav();
   const definition = definitions.status === "ready" ? definitions.sources.find((item) => item.kind === source) : undefined;
   const sourceName = definition?.displayName ?? source;
   const { subscription } = view;
+  // 渠道的托管订阅在 Space 里改不了：点名字去全局设置里那个渠道的编辑页（V1-07 第 7.4 节）。
+  const openSubscription = subscription?.managedBy
+    ? () => openChannelSettings({ channelId: subscription.managedBy as string, spaceId })
+    : subscription ? () => viewActions.openSettings("subscriptions", { kind: "subscription", id: subscription.id }) : undefined;
   const retry = onRetry && entry.eventId ? () => onRetry(entry.eventId as string) : undefined;
   const previewMuted = !entry.preview.trim() || entry.preview === "（早期记录，没有保存内容预览）";
   return (
@@ -70,8 +76,8 @@ export const ExternalCard = memo(function ExternalCard({ entry, reply, eventKey,
           {subscription ? (
             <PlainButton
               className={`${LINK_CLASS} text-act-xxs`}
-              title="在设置里打开这条订阅"
-              onClick={() => viewActions.openSettings("subscriptions", { kind: "subscription", id: subscription.id })}
+              title={subscription.managedBy ? "在设置里打开这个渠道" : "在设置里打开这条订阅"}
+              onClick={openSubscription}
             >
               {subscription.name}
             </PlainButton>

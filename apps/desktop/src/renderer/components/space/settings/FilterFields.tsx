@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { SourceDefinition, SourceField, SpaceJsonValue } from "@actspace/shared";
 import { SegmentedControl, SettingsSelect } from "../../settings/SettingsPrimitives";
-import { SourceFieldInput } from "../../settings/source-accounts/SourceFieldInput";
+import { SourceFieldInput } from "../../settings/channels/SourceFieldInput";
 import { FormField } from "../roster/FormField";
 import { isScheduleSource, scheduleNext, visibleFilterFields, type FormState } from "./subscription-form-model";
 

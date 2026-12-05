@@ -33,7 +33,8 @@ export function SourcePicker({ definitions, onPick, onBack }: {
       {definitions.status === "error" ? <LoadFailure message={definitions.message} onRetry={definitions.retry} /> : null}
       {definitions.status === "ready" ? (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(168px,1fr))] gap-2.5">
-          {definitions.sources.map((source) => (
+          {/* 飞书、邮件、GitHub 是渠道，在全局设置里接入（V1-07）；这里只建没有账号的定时和 Webhook。 */}
+          {definitions.sources.filter((source) => source.configSchema.account.length === 0).map((source) => (
             <PlainButton
               key={source.kind}
               type="button"

@@ -1,12 +1,11 @@
-import type { SourceAccount, SourceDefinition, SourceField, SourceTestInput, SpaceJsonValue, SubscriptionInput, SubscriptionPatch, SubscriptionProposal, SubscriptionView } from "@actspace/shared";
-import { fieldInitialValue, fieldSubmitValue } from "../../settings/source-accounts/SourceFieldInput";
+import type { SourceDefinition, SourceField, SourceTestInput, SpaceJsonValue, SubscriptionInput, SubscriptionPatch, SubscriptionProposal, SubscriptionView } from "@actspace/shared";
+import { fieldInitialValue, fieldSubmitValue } from "../../settings/channels/SourceFieldInput";
 import { nextRun, type ScheduleDraft } from "./schedule-next";
 
 /** 订阅表单的纯逻辑：初始值、哪些字段现在要显示、校验、拼成提交的内容、「检查连接」的前置检查。 */
 
 export type FormState = {
   readonly name: string;
-  readonly account: string;
   readonly replyAllowed: boolean;
   /** 过滤条件字段的当前值（表单里的样子：文字或开关；密钥字段不在里面）。 */
   readonly values: Readonly<Record<string, SpaceJsonValue>>;
@@ -17,7 +16,6 @@ export type FormState = {
 };
 
 export const secretFieldOf = (source: SourceDefinition): SourceField | undefined => source.configSchema.filter.find((field) => field.type === "secret");
-export const needsAccount = (source: SourceDefinition): boolean => source.configSchema.account.length > 0;
 
 export function initialFormState(source: SourceDefinition, from?: { readonly record?: SubscriptionView; readonly proposal?: SubscriptionProposal }): FormState {
   const stored = from?.record?.filter ?? from?.proposal?.filter ?? {};
@@ -33,7 +31,6 @@ export function initialFormState(source: SourceDefinition, from?: { readonly rec
   }
   return {
     name: from?.record?.name ?? from?.proposal?.name ?? "",
-    account: from?.record?.account ?? "",
     replyAllowed: from?.record?.replyAllowed ?? from?.proposal?.replyAllowed ?? false,
     values,
     secret: "",
@@ -104,7 +101,6 @@ function requiredMessage(field: SourceField): string {
 /** 第一条红字校验；没有错误返回 null。 */
 export function validateForm(source: SourceDefinition, state: FormState, options: { readonly record?: SubscriptionView; readonly now?: number } = {}): string | null {
   if (!state.name.trim()) return "先给这条订阅起个名字";
-  if (needsAccount(source) && !state.account) return "先选一个来源账号";
   for (const field of visibleFilterFields(source, state.values)) {
     const value = state.values[field.key];
     if (field.required && isEmpty(field, value)) return requiredMessage(field);
@@ -140,7 +136,6 @@ export function buildCreateInput(source: SourceDefinition, state: FormState, cre
   return {
     name: state.name.trim(),
     source: source.kind,
-    ...(needsAccount(source) && state.account ? { account: state.account } : {}),
     filter: buildFilter(source, state),
     replyAllowed: source.supportsReply && state.replyAllowed,
     enabled: true,
@@ -152,7 +147,6 @@ export function buildCreateInput(source: SourceDefinition, state: FormState, cre
 export function buildUpdatePatch(source: SourceDefinition, state: FormState): SubscriptionPatch {
   return {
     name: state.name.trim(),
-    ...(needsAccount(source) && state.account ? { account: state.account } : {}),
     filter: buildFilter(source, state),
     replyAllowed: source.supportsReply && state.replyAllowed,
     ...secretFor(source, state, true),
@@ -163,7 +157,6 @@ export function buildUpdatePatch(source: SourceDefinition, state: FormState): Su
 
 /** 不用请求就知道的问题（红字）；没有返回 null。 */
 export function testPrecheck(source: SourceDefinition, state: FormState): string | null {
-  if (needsAccount(source) && !state.account) return "还没选来源账号";
   for (const field of visibleFilterFields(source, state.values)) {
     if (REPO_KEYS.has(field.key) && field.required && isEmpty(field, state.values[field.key])) return "没填仓库，没法检查";
     if (WHITELIST_KEYS.has(field.key) && field.required && isEmpty(field, state.values[field.key])) return "白名单是空的，收不到任何人的信";
@@ -171,10 +164,8 @@ export function testPrecheck(source: SourceDefinition, state: FormState): string
   return null;
 }
 
-export function buildTestInput(source: SourceDefinition, state: FormState, accounts: readonly SourceAccount[]): SourceTestInput {
-  const account = accounts.find((item) => item.id === state.account);
+export function buildTestInput(source: SourceDefinition, state: FormState): SourceTestInput {
   return {
-    ...(account ? { account: { id: account.id, name: account.name, config: account.config } } : {}),
     filter: buildFilter(source, state),
     ...(state.secret !== "" ? { secret: state.secret } : {}),
   };

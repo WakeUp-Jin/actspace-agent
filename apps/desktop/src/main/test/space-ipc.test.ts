@@ -54,7 +54,7 @@ describe("space IPC results", () => {
     handlers.clear();
     const down = setup({});
     for (const [spec, args] of [
-      [contract.agents.list, []], [contract.spaces.list, []], [contract.spaces.board, ["spc_a"]], [contract.subscriptions.listAccounts, []],
+      [contract.agents.list, []], [contract.spaces.list, []], [contract.spaces.board, ["spc_a"]], [contract.subscriptions.listChannels, []],
     ] as const) {
       await expect(down.call(spec, ...args)).resolves.toMatchObject({ ok: false, code: "UNAVAILABLE", message: expect.stringContaining("Harness 还没有启动") });
     }
@@ -117,8 +117,8 @@ describe("space IPC results", () => {
   });
 
   it("does not put submitted secrets into an error message", async () => {
-    const { call } = setup({ subscription: { saveAccount: async () => { throw new SpaceServiceError("INVALID_ARGUMENT", "账号信息不完整。"); } } as never });
-    const result = await call(contract.subscriptions.saveAccount, { kind: "github", name: "t", config: {}, secret: "ghp_topsecret" });
+    const { call } = setup({ subscription: { saveChannel: async () => { throw new SpaceServiceError("INVALID_ARGUMENT", "账号信息不完整。"); } } as never });
+    const result = await call(contract.subscriptions.saveChannel, { kind: "github", config: {}, secret: "ghp_topsecret", spaceId: "spc_a" });
     expect(JSON.stringify(result)).not.toContain("ghp_topsecret");
   });
 });

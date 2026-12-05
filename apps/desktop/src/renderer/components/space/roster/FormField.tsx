@@ -1,7 +1,7 @@
 import { forwardRef, type ReactNode, type TextareaHTMLAttributes } from "react";
 import { cn } from "../../ui/cn";
 
-/** 表单里的一行：标签（必填带红点）、控件、说明。名册表单、来源账号弹窗共用。 */
+/** 表单里的一行：标签（必填带红点）、控件、说明。名册表单、渠道接入页和订阅表单共用。 */
 export function FormField({ label, required = false, hint, htmlFor, children }: {
   label: ReactNode;
   required?: boolean;

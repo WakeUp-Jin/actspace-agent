@@ -11,8 +11,8 @@ import {
   type BoardTask,
   type MemberStatus,
   type RosterChange,
-  type SourceAccount,
-  type SourceAccountSaved,
+  type ChannelStatus,
+  type ChannelView,
   type SpaceCallResult,
   type SpaceChange,
   type SpaceDetail,
@@ -51,7 +51,10 @@ const ok = <T>(value: T): SpaceCallResult<T> => ({ ok: true, value });
 export class MockSpaceStore {
   readonly agents = new Map<string, AgentRecord>();
   readonly spaces = new Map<string, MockSpace>();
-  accounts: SourceAccount[] = [];
+  /** 渠道（V1-07）：全局的，不属于某个 Space。状态不存，按默认 Space 和 `channelHealth` 现算。 */
+  channels: Omit<ChannelView, "status">[] = [];
+  /** 渠道上报的健康状况；没记的当作已连接。 */
+  readonly channelHealth = new Map<string, ChannelStatus>();
   /** 对外回复的结局（事件 id → 失败原因）；只有失败过的才记，没记的当作已发出。 */
   readonly failedReplies = new Map<string, string>();
   readonly #watch = { agents: false, list: false, spaces: new Set<string>() };
@@ -264,8 +267,14 @@ export class MockSpaceStore {
       .sort((a, b) => Number(b.origin === "migrated") - Number(a.origin === "migrated") || a.createdAt.localeCompare(b.createdAt));
   }
 
-  sourceAccountSaved(account: SourceAccount, generatedSecret?: string): SourceAccountSaved {
-    return generatedSecret ? { ...account, generatedSecret } : account;
+  channelStatus(channel: Pick<ChannelView, "id" | "spaceId">): ChannelStatus {
+    if (!channel.spaceId) return { state: "idle" };
+    if (this.spaces.get(channel.spaceId)?.record.state === "archived") return { state: "space-archived" };
+    return this.channelHealth.get(channel.id) ?? { state: "connected" };
+  }
+
+  channelView(channel: Omit<ChannelView, "status">): ChannelView {
+    return { ...channel, status: this.channelStatus(channel) };
   }
 
   savedSubscription(view: SubscriptionView, generatedSecret?: string): SubscriptionSaved {

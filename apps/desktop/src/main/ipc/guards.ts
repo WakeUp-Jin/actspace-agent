@@ -147,6 +147,8 @@ const libraryPath = (value: unknown): boolean => typeof value === "string" && va
 const subscriptionInput: Fields = { name: "string", source: "string", account: "string?", filter: "record?", replyAllowed: "boolean?", enabled: "boolean?", secret: "string?", createdBy: optional(oneOf(["user", "proposal"])) };
 const subscriptionPatch: Fields = { name: "string?", account: "string?", filter: "record?", replyAllowed: "boolean?", enabled: "boolean?", secret: "string?" };
 const sourceRuntimeAccount = nested({ id: "string", name: "string", config: "record", secret: "string?" });
+/** 按群 / 按仓库指定：`{ 群 ID 或 owner/repo: spaceId }`，值必须都是字符串。 */
+const routesRecord = (value: unknown): boolean => isRecord(value) && Object.values(value).every(spaceId => typeof spaceId === "string");
 
 const GUARDS: ReadonlyArray<readonly [InvokeSpec<unknown, unknown>, IpcGuard]> = [
   // 无入参
@@ -390,9 +392,10 @@ const GUARDS: ReadonlyArray<readonly [InvokeSpec<unknown, unknown>, IpcGuard]> =
   [contract.subscriptions.delete, shape({ spaceId: idField, subscriptionId: idField }, "Invalid subscription")],
   [contract.subscriptions.test, shape({ source: idField, input: nested({ account: optional(sourceRuntimeAccount), filter: "record", secret: "string?" }) }, "Invalid subscription test")],
   [contract.subscriptions.sources, NO_INPUT],
-  [contract.subscriptions.listAccounts, NO_INPUT],
-  [contract.subscriptions.saveAccount, shape({ id: "string?", kind: "string", name: "string", config: "record", secret: "string?" }, "Invalid source account")],
-  [contract.subscriptions.deleteAccount, idInput("account id")],
+  [contract.subscriptions.listChannels, NO_INPUT],
+  [contract.subscriptions.saveChannel, shape({ id: "string?", kind: "string", name: "string?", config: "record", secret: "string?", spaceId: idField, routes: optional(routesRecord), filter: "record?", replyAllowed: "boolean?" }, "Invalid channel")],
+  [contract.subscriptions.deleteChannel, idInput("channel id")],
+  [contract.subscriptions.routeTargets, shape({ kind: idField, account: sourceRuntimeAccount }, "Invalid channel route targets request")],
   [contract.subscriptions.listProposals, idInput("Space id")],
   [contract.subscriptions.decideProposal, input => {
     if (check(input, { spaceId: idField, proposalId: idField, decision: "record" }, "Invalid proposal decision")) return "Invalid proposal decision";

@@ -1,18 +1,21 @@
 import { useCallback, useEffect, useState } from "react";
+import { Plus } from "lucide-react";
 import type { SourceDefinition, SubscriptionProposal, SubscriptionView } from "@actspace/shared";
 import { updateSubscription } from "../../../api/subscriptions";
 import { describeFailure } from "../../../hooks/use-async-load";
 import { Button } from "../../ui/Button";
-import { SettingGroup } from "../../settings/SettingsPrimitives";
-import { GeneratedSecretDialog } from "../../settings/source-accounts/GeneratedSecretDialog";
+import { SettingGroup, SettingRow } from "../../settings/SettingsPrimitives";
+import { GeneratedSecretDialog } from "../../settings/channels/GeneratedSecretDialog";
 import { LoadFailure, LoadingNote } from "../roster/LoadNotice";
 import { useSpaceModel, useSpaceStoreActions } from "../model/space-store-registry";
+import { useSpaceNav } from "../nav/space-nav-context";
 import { useSpaceView, viewActions } from "../model/view-store";
 import { notifySpace } from "../toast/space-toast";
 import { SectionHead } from "./SectionHead";
 import { SourcePicker } from "./SourcePicker";
 import { SubscriptionForm } from "./SubscriptionForm";
-import { SubscriptionRow } from "./SubscriptionRow";
+import { ManagedSubscriptionRow, SubscriptionRow } from "./SubscriptionRow";
+import { managedDetail, useManagedChannels } from "./managed-detail";
 import { useSourceDefinitions } from "./source-meta";
 
 type View =
@@ -20,19 +23,23 @@ type View =
   | { readonly kind: "pick" }
   | { readonly kind: "form"; readonly source: SourceDefinition; readonly record?: SubscriptionView; readonly proposal?: SubscriptionProposal };
 
-/** 设置 › 订阅（规范 11、11.1）：列表、选来源、表单三步都在这一页里换。 */
+/** 设置 › 订阅（规范 11、11.1，V1-07 第 7.3 节）：列表分「定时与 Webhook」和「接到这里的渠道」两组；列表、选来源、表单三步都在这一页里换。 */
 export function SubscriptionsSection({ spaceId }: { spaceId: string }) {
   const model = useSpaceModel(spaceId);
   const actions = useSpaceStoreActions(spaceId);
   const definitions = useSourceDefinitions();
+  const { openChannelSettings } = useSpaceNav();
   const target = useSpaceView((state) => state.settingsTarget);
   const [view, setView] = useState<View>({ kind: "list" });
   const [secret, setSecret] = useState<string | null>(null);
   const [pending, setPending] = useState<Readonly<Record<string, boolean>>>({});
 
   const subscriptions = model.subscriptions;
+  const own = subscriptions.status === "ready" ? subscriptions.value.filter((item) => !item.managedBy) : [];
+  const managed = subscriptions.status === "ready" ? subscriptions.value.filter((item) => item.managedBy) : [];
   const proposals = model.proposals;
   const sources = definitions.status === "ready" ? definitions.sources : null;
+  const { channels, groupNames } = useManagedChannels(spaceId, sources, subscriptions);
 
   // 从别处直接带着目标进来：编辑某一条，或新建（可能带着订阅提议）。
   useEffect(() => {
@@ -45,7 +52,8 @@ export function SubscriptionsSection({ spaceId }: { spaceId: string }) {
       const record = subscriptions.status === "ready" ? subscriptions.value.find((item) => item.id === target.id) : undefined;
       const source = record ? definitions.sources.find((item) => item.kind === record.source) : undefined;
       consume();
-      if (record && source) setView({ kind: "form", source, record });
+      // 渠道的托管订阅在 Space 里改不了，停在列表。
+      if (record && source && !record.managedBy) setView({ kind: "form", source, record });
       return;
     }
     if (target.proposalId) {
@@ -64,7 +72,7 @@ export function SubscriptionsSection({ spaceId }: { spaceId: string }) {
     if (subscriptions.status !== "ready" || !sources) return;
     const record = subscriptions.value.find((item) => item.id === id);
     const source = record ? sources.find((item) => item.kind === record.source) : undefined;
-    if (record && source) setView({ kind: "form", source, record });
+    if (record && source && !record.managedBy) setView({ kind: "form", source, record });
     else notifySpace("找不到这个来源，可能已经被卸载");
   }, [subscriptions, sources]);
 
@@ -103,28 +111,51 @@ export function SubscriptionsSection({ spaceId }: { spaceId: string }) {
   } else {
     body = (
       <>
-        <SectionHead title="订阅" lead="外面来的消息会进到这个 Space 的协调 Agent。" />
+        <SectionHead title="订阅" lead="外面的事件变成一条消息，交给这个 Space 的协调 Agent。" />
         {subscriptions.status === "loading" ? <LoadingNote /> : null}
         {subscriptions.status === "error" ? <LoadFailure message={subscriptions.message} onRetry={() => actions?.reloadSubscriptions()} /> : null}
         {subscriptions.status === "ready" ? (
-          <div className="flex flex-col gap-4">
-            {subscriptions.value.length === 0 ? (
-              <p className="rounded-act-group border border-line bg-surface px-4 py-3.5 text-act-sm text-text-muted">还没有订阅。</p>
-            ) : (
-              <SettingGroup>
-                {subscriptions.value.map((item) => (
-                  <SubscriptionRow
+          <div className="flex flex-col gap-7">
+            <SettingGroup
+              title="定时与 Webhook"
+              action={(
+                <>
+                  <span className="whitespace-nowrap text-act-xs text-text-faint">{own.length} 个</span>
+                  <Button variant="secondary" size="sm" onClick={() => setView({ kind: "pick" })}><Plus size={13} aria-hidden="true" />新建</Button>
+                </>
+              )}
+            >
+              {own.length === 0 ? (
+                <SettingRow title={<span className="font-normal text-text-muted">还没有定时或 Webhook。</span>} />
+              ) : own.map((item) => (
+                <SubscriptionRow
+                  key={item.id}
+                  view={item}
+                  sourceName={sources?.find((source) => source.kind === item.source)?.displayName ?? item.source}
+                  enabled={pending[item.id] ?? item.enabled}
+                  onEdit={edit}
+                  onToggle={toggle}
+                />
+              ))}
+            </SettingGroup>
+            <SettingGroup title="接到这里的渠道" description="在 设置 › 渠道 里管理">
+              {managed.length === 0 ? (
+                <SettingRow
+                  title={<span className="font-normal text-text-muted">还没有渠道送到这里。</span>}
+                  control={<Button variant="secondary" size="sm" onClick={() => openChannelSettings({ spaceId })}>去设置接入</Button>}
+                />
+              ) : managed.map((item) => {
+                const channel = channels.find((candidate) => candidate.id === item.managedBy);
+                return (
+                  <ManagedSubscriptionRow
                     key={item.id}
                     view={item}
-                    sourceName={sources?.find((source) => source.kind === item.source)?.displayName ?? item.source}
-                    enabled={pending[item.id] ?? item.enabled}
-                    onEdit={edit}
-                    onToggle={toggle}
+                    detail={channel ? managedDetail(channel, sources?.find((source) => source.kind === channel.kind), spaceId, groupNames.get(channel.id)) : "送到这里"}
+                    onOpen={(channelId) => openChannelSettings({ channelId, spaceId })}
                   />
-                ))}
-              </SettingGroup>
-            )}
-            <div><Button variant="primary" size="md" onClick={() => setView({ kind: "pick" })}>新建订阅</Button></div>
+                );
+              })}
+            </SettingGroup>
           </div>
         ) : null}
       </>
