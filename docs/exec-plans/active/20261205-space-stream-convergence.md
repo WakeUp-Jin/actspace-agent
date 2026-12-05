@@ -81,6 +81,8 @@
 ## 进度记录
 
 - 2026-12-05：设计规范、本计划写完（c3f9db68）；派 P1、P3（都是 Sonnet，P1 原定 Codex，启动被权限拦下）。
+- 2026-12-05：P3 完成（99a49ce1），P1 完成（cae2dbdd，桌面端无类型错误；`BackgroundNoticeRow` 三处要补 space 分支，交 P2）。派 P2（Opus）。
+- 2026-12-05：P2 完成（桌面端测试 3745 过、typecheck / token / 高频路径检查过，浏览器 mock 浅深色截图在 `tmp/space-stream/`）；复核时把外部消息的回复行挪到展开原文之后。
 
 ## 决策记录
 

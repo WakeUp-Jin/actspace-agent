@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { SubscriptionProposal } from "@actspace/shared";
+import type { BoardTask, SpaceMessageIndexEntry, SubscriptionProposal } from "@actspace/shared";
 import {
   COORD_TAB, GROUP_ORDER, buildEvents, conversationEvents, feedEvents, groupMembers, partyKey, pillCounts, resolveParty,
-  tabDot, tabInfo, tabKeyOfSession, waitedText, type SpaceEvent,
+  tabDot, tabInfo, tabKeyOfSession, bubblePair, dispatchMailLinks, type SpaceEvent,
 } from "../components/space/model/space-selectors";
-import { COORD, NOW, USER, agent, iso, makeDetail, makeEntry, makeMember, makeModel, makeNotice, makeTask, ready } from "./space-panel-fixtures";
+import { COORD, USER, agent, iso, makeDetail, makeEntry, makeMember, makeModel, makeNotice, makeTask, ready } from "./space-panel-fixtures";
 
 describe("groupMembers 状态分组顺序", () => {
   const all = [
@@ -267,18 +267,106 @@ describe("conversationEvents / feedEvents", () => {
   });
 });
 
-describe("waitedText", () => {
-  const ago = (minutes: number) => NOW - minutes * 60_000;
-  it("不到 1 分钟 / N 分钟 / N 小时 / N 小时 M 分钟", () => {
-    expect(waitedText(NOW - 30_000, NOW)).toBe("不到 1 分钟");
-    expect(waitedText(ago(3), NOW)).toBe("3 分钟");
-    expect(waitedText(ago(59), NOW)).toBe("59 分钟");
-    expect(waitedText(ago(60), NOW)).toBe("1 小时");
-    expect(waitedText(ago(65), NOW)).toBe("1 小时 5 分钟");
-    expect(waitedText(ago(180), NOW)).toBe("3 小时");
+describe("dispatchMailLinks / 派活自动发的信", () => {
+  const detail = makeDetail([makeMember("fe"), makeMember("be")]);
+  const eventsOf = (messages: SpaceMessageIndexEntry[], tasks: BoardTask[]) =>
+    buildEvents(makeModel({ detail, messages: ready(messages), board: { spaceId: "s", version: 1, notices: [], tasks } }));
+  const mailKey = (entry: SpaceMessageIndexEntry) => `msg:${entry.id}`;
+
+  it("新流水：信带 taskId，对上看板里的任务就是派活的信", () => {
+    const mail = makeEntry({ kind: "agent", from: COORD, to: [agent("fe")], taskId: "T1" });
+    const events = eventsOf([mail], [makeTask("T1", "fe")]);
+    expect(dispatchMailLinks(events).get(mailKey(mail))).toBe("T1");
   });
 
-  it("时钟偏差（起点在未来）不出负数", () => {
-    expect(waitedText(NOW + 5 * 60_000, NOW)).toBe("不到 1 分钟");
+  it("taskId 对不上看板里的任务时，这封信照常当一封信", () => {
+    const mail = makeEntry({ kind: "agent", from: COORD, to: [agent("fe")], taskId: "T9" });
+    expect(dispatchMailLinks(eventsOf([mail], [makeTask("T1", "fe")])).size).toBe(0);
+  });
+
+  it("旧流水：协调 Agent 发给负责人、任务创建后 5 秒内的那一封", () => {
+    const created = Date.parse(iso(120));
+    const at = (ms: number) => new Date(created + ms).toISOString();
+    const inside = makeEntry({ kind: "agent", from: COORD, to: [agent("fe")], at: at(3_000) });
+    const late = makeEntry({ kind: "agent", from: COORD, to: [agent("fe")], at: at(6_000) });
+    const early = makeEntry({ kind: "agent", from: COORD, to: [agent("fe")], at: at(-1_000) });
+    const wrongOwner = makeEntry({ kind: "agent", from: COORD, to: [agent("be")], at: at(2_000) });
+    const fromMember = makeEntry({ kind: "agent", from: agent("fe"), to: [agent("fe")], at: at(2_000) });
+    const links = dispatchMailLinks(eventsOf([early, inside, wrongOwner, fromMember, late], [makeTask("T1", "fe")]));
+    expect([...links.entries()]).toEqual([[mailKey(inside), "T1"]]);
+  });
+
+  it("旧流水：窗口内有几封也只认最早的一封；带 taskId 的信不再被旧规则重复认领", () => {
+    const created = Date.parse(iso(120));
+    const at = (ms: number) => new Date(created + ms).toISOString();
+    const first = makeEntry({ kind: "agent", from: COORD, to: [agent("fe")], at: at(1_000) });
+    const second = makeEntry({ kind: "agent", from: COORD, to: [agent("fe")], at: at(2_000) });
+    expect([...dispatchMailLinks(eventsOf([first, second], [makeTask("T1", "fe")])).keys()]).toEqual([mailKey(first)]);
+    const tagged = makeEntry({ kind: "agent", from: COORD, to: [agent("fe")], at: at(3_000), taskId: "T1" });
+    const links = dispatchMailLinks(eventsOf([first, tagged], [makeTask("T1", "fe")]));
+    expect([...links.keys()]).toEqual([mailKey(tagged)]);
+  });
+
+  it("没有任务或没有信时是空", () => {
+    expect(dispatchMailLinks(eventsOf([], [makeTask("T1", "fe")])).size).toBe(0);
+    expect(dispatchMailLinks(eventsOf([makeEntry({ kind: "agent", from: COORD, to: [agent("fe")] })], [])).size).toBe(0);
+  });
+});
+
+describe("conversationEvents 过滤规则（消息流收敛）", () => {
+  const detail = makeDetail([makeMember("fe"), makeMember("be")]);
+  const created = Date.parse(iso(120));
+  const dispatchMail = makeEntry({ kind: "agent", from: COORD, to: [agent("fe")], taskId: "T1", at: new Date(created + 1_000).toISOString() });
+  const plainMail = makeEntry({ kind: "agent", from: agent("fe"), to: [COORD] });
+  const remind = makeEntry({ kind: "result", from: agent("fe"), to: [COORD], outcome: "approval-wait" });
+  const board = { spaceId: "s", version: 1, notices: [makeNotice("N1")], tasks: [makeTask("T1", "fe", { status: "done", updatedAt: iso(30) })] };
+  const events = buildEvents(makeModel({
+    detail,
+    messages: ready([dispatchMail, plainMail, remind]),
+    board,
+    everSuggestedKeep: ["fe"],
+    proposals: ready([
+      { id: "p1", source: "feishu", reason: "r", status: "pending", proposedAt: iso(10) },
+      { id: "p2", source: "feishu", reason: "r", status: "approved", proposedAt: iso(20) },
+    ] as unknown as SubscriptionProposal[]),
+  }));
+  const keys = (tab: string) => conversationEvents(events, tab).map((event) => event.key);
+
+  it("协调 Agent 标签：派活的信合进派活行；提醒不画（remind 仍在动态里）；只画待处理的提议", () => {
+    const coord = conversationEvents(events, COORD_TAB);
+    expect(coord.some((event) => event.key === `msg:${dispatchMail.id}`)).toBe(false);
+    expect(coord.some((event) => event.type === "dispatch" && event.task.id === "T1")).toBe(true);
+    expect(coord.some((event) => event.key === `msg:${plainMail.id}`)).toBe(true);
+    expect(coord.filter((event) => event.type === "proposal").map((event) => (event.type === "proposal" ? event.proposal.id : ""))).toEqual(["p1"]);
+    expect(coord.some((event) => event.type === "remind")).toBe(false);
+    expect(events.some((event) => event.type === "remind")).toBe(true);
+  });
+
+  it("协调 Agent 标签：「留下」只画待处理的", () => {
+    const withKept = buildEvents(makeModel({ detail, messages: ready([]), everSuggestedKeep: ["fe", "be"], board }));
+    const states = (tab: string) => conversationEvents(withKept, tab).filter((event) => event.type === "keep").map((event) => (event.type === "keep" ? event.state : ""));
+    expect(states(COORD_TAB).every((state) => state === "pending")).toBe(true);
+  });
+
+  it("成员标签：不画派活的信、看板任务更新；留看板通知、派活和别的信", () => {
+    const fe = conversationEvents(events, "fe");
+    expect(fe.some((event) => event.key === `msg:${dispatchMail.id}`)).toBe(false);
+    expect(fe.some((event) => event.type === "board" && event.task !== null)).toBe(false);
+    expect(fe.some((event) => event.type === "dispatch")).toBe(true);
+    expect(keys("fe")).toContain(`msg:${plainMail.id}`);
+  });
+
+  it("成员标签：看板通知（没有任务的 board 事件）照旧画", () => {
+    const board2 = buildEvents(makeModel({ detail, messages: ready([]), board }));
+    expect(conversationEvents(board2, "fe").some((event) => event.type === "board" && event.task === null)).toBe(true);
+  });
+});
+
+describe("bubblePair", () => {
+  it("当前标签在收信人里就是（发信人，标签）；否则（发信人，第一个收信人）；外部发信没有", () => {
+    const mail = makeEntry({ kind: "agent", from: COORD, to: [agent("fe"), agent("be")] });
+    expect(bubblePair(mail, "be")).toEqual([COORD_TAB, "be"]);
+    expect(bubblePair(mail, COORD_TAB)).toEqual([COORD_TAB, "fe"]);
+    expect(bubblePair(makeEntry({ kind: "external", from: { kind: "external", source: "feishu" }, to: [COORD] }), COORD_TAB)).toBeNull();
   });
 });

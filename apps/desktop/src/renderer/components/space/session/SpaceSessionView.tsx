@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SessionProjectionScope, useOptionalSessionProjection } from "../../../session";
 import { useSessionTranscript } from "../../../session/use-session-transcript";
 import { useSessionLocalState } from "../../../session/session-local-store";
@@ -11,14 +11,14 @@ import { ScrollToBottomButton } from "../../ScrollToBottomButton";
 import { Button } from "../../ui/Button";
 import { SpaceEventBlock } from "../blocks/SpaceEventBlock";
 import { TimeDivider } from "../blocks/TimeDivider";
-import { COORD_TAB, buildEvents, conversationEvents, tabInfo, type TabKey } from "../model/space-selectors";
+import { COORD_TAB, buildEvents, conversationEvents, dispatchMailLinks, tabInfo, type TabKey } from "../model/space-selectors";
+import { EMPTY_NOTICE_INDEX, indexSpaceNotices } from "../model/space-notices";
 import { useSpaceModel, useSpaceStoreActions } from "../model/space-store-registry";
 import { selectSpaceUi, useSpaceView, viewActions } from "../model/view-store";
 import { SpaceDock } from "./SpaceDock";
 import { MemberHeader, WorktreeLine } from "./MemberHeader";
 import { SpaceBlank } from "./SpaceBlank";
-import { StartDivider } from "./StartDivider";
-import { buildTimeline } from "./space-timeline";
+import { buildTimeline, joinsPreviousRow } from "./space-timeline";
 
 const noop = () => {};
 const SCROLL_CLASS = "h-full min-h-0 overflow-auto [scrollbar-gutter:stable]";
@@ -51,14 +51,24 @@ function SpaceSessionBody({ spaceId, tabKey, sessionId, runtime }: { spaceId: st
   const cell = projection?.sessionId === sessionId ? projection.cell : null;
   const transcript = useSessionTranscript(runtime, sessionId, undefined);
   const { sessionRecord, live } = transcript;
-  const turns = useMemo(() => groupMessagesIntoTurns(transcript.messages), [transcript.messages]);
+  // Space 里读到的信、结果通知、外部消息（`taskKind: "space"` 通知）由输入行和「任务」卡代替，不在这里再画一遍。
+  const turns = useMemo(() => groupMessagesIntoTurns(transcript.messages, { hideSpaceNotices: true }), [transcript.messages]);
+  // 「信的原文」索引：每次流式片段都换 messages，但只需要扫新增的那几条。
+  const noticeIndexRef = useRef(EMPTY_NOTICE_INDEX);
+  const noticeIndex = useMemo(() => {
+    noticeIndexRef.current = indexSpaceNotices(noticeIndexRef.current, transcript.messages);
+    return noticeIndexRef.current;
+  }, [transcript.messages]);
   // buildEvents 只读这几块；detail 里的状态变化不影响事件（成员加入除外，它在 members 里）。
   // biome-ignore lint/correctness/useExhaustiveDependencies: 只依赖 buildEvents 真正读的那几块，model 整个对象每次推送都换
   const spaceEvents = useMemo(
     () => buildEvents(model),
     [model.detail?.members, model.detail?.space.keepSuggested, model.detail?.space.keepDismissed, model.messages, model.board, model.proposals, model.everSuggestedKeep],
   );
-  const events = useMemo(() => conversationEvents(spaceEvents, tabKey), [spaceEvents, tabKey]);
+  // 派活时自动发的信：不单独画，合进派活行 / 「任务」卡；点那封信（动态面板）落到派活那一行。
+  const mailLinks = useMemo(() => dispatchMailLinks(spaceEvents), [spaceEvents]);
+  const mailOfTask = useMemo(() => new Map([...mailLinks].map(([mailKey, taskId]) => [taskId, mailKey])), [mailLinks]);
+  const events = useMemo(() => conversationEvents(spaceEvents, tabKey, mailLinks), [spaceEvents, tabKey, mailLinks]);
   const timeline = useMemo(() => buildTimeline(turns, events), [turns, events]);
   const lastTurnKey = useMemo(() => {
     for (let index = timeline.length - 1; index >= 0; index -= 1) {
@@ -81,8 +91,10 @@ function SpaceSessionBody({ spaceId, tabKey, sessionId, runtime }: { spaceId: st
   // biome-ignore lint/correctness/useExhaustiveDependencies: 依赖 nonce 而不是整个 highlight 对象
   useEffect(() => {
     if (!highlight || highlight.kind !== "message") return undefined;
+    const merged = mailLinks.get(highlight.id);
+    const key = merged === undefined ? highlight.id : `task:${merged}`;
     const handle = window.requestAnimationFrame(() => {
-      const target = stick.scrollRef.current?.querySelector(`[data-event-key="${CSS.escape(highlight.id)}"]`);
+      const target = stick.scrollRef.current?.querySelector(`[data-event-key="${CSS.escape(key)}"]`);
       if (target) target.scrollIntoView({ block: "center", behavior: "smooth" });
       else viewActions.clearHighlight(spaceId);
     });
@@ -131,13 +143,23 @@ function SpaceSessionBody({ spaceId, tabKey, sessionId, runtime }: { spaceId: st
             ) : nothingYet ? (
               isCoordinator && detail ? <SpaceBlank spaceId={spaceId} detail={detail} readOnly={archived === true} />
                 : <p className="m-0 px-1 py-6 text-center text-act-sm text-text-faint">在这个 Space 里还没有交给 {info?.name ?? "它"} 的事。</p>
-            ) : timeline.map((item) => {
+            ) : timeline.map((item, index) => {
               switch (item.kind) {
                 case "divider": return <TimeDivider key={item.key} at={item.at} />;
-                case "event":
-                  return !isCoordinator && item.event.type === "dispatch"
-                    ? <StartDivider key={item.key} event={item.event} />
-                    : <SpaceEventBlock key={item.key} event={item.event} spaceId={spaceId} tabKey={tabKey} />;
+                case "event": {
+                  const { event } = item;
+                  const block = (
+                    <SpaceEventBlock
+                      event={event}
+                      spaceId={spaceId}
+                      tabKey={tabKey}
+                      fullText={event.type === "mail" ? noticeIndex.bodies.get(event.entry.id) : undefined}
+                      mailKey={event.type === "dispatch" ? mailOfTask.get(event.task.id) : undefined}
+                    />
+                  );
+                  // 连续派的几条挨在一起：抵掉块之间的间距。
+                  return joinsPreviousRow(timeline[index - 1], item) && isCoordinator ? <div key={item.key} className="-mt-3">{block}</div> : <div key={item.key} className="contents">{block}</div>;
+                }
                 case "turn":
                   return (
                     <TurnView

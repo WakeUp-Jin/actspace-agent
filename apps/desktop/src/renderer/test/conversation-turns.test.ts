@@ -90,6 +90,26 @@ describe("groupMessagesIntoTurns", () => {
   });
 });
 
+describe("groupMessagesIntoTurns hideSpaceNotices", () => {
+  const spaceNotice = (id: string, opensTurn: boolean) => msg("background_notice", id, { taskId: `space:${id}`, taskKind: "space", title: "09:12", status: "agent", content: "<agent_message from=\"后端\" role=\"member\">\n好\n</agent_message>", opensTurn });
+  const shape = (turns: ReturnType<typeof groupMessagesIntoTurns>) => turns.map((turn) => [turn.user?.id ?? null, turn.notice?.id ?? null, ids(turn.messages)]);
+
+  it("by default a Space notice is a normal notice (opens a turn, shown elsewhere)", () => {
+    const turns = groupMessagesIntoTurns([spaceNotice("n1", true), msg("assistant", "a1")]);
+    expect(shape(turns)).toEqual([[null, "n1", ["a1"]]]);
+  });
+
+  it("with the option the notice is dropped; the reply it woke still forms its own turn", () => {
+    const turns = groupMessagesIntoTurns([msg("user", "u1"), msg("assistant", "a0"), spaceNotice("n1", true), msg("assistant", "a1"), spaceNotice("n2", false), msg("assistant", "a2")], { hideSpaceNotices: true });
+    expect(shape(turns)).toEqual([["u1", null, ["a0"]], [null, null, ["a1", "a2"]]]);
+  });
+
+  it("other notices are untouched by the option", () => {
+    const bash = msg("background_notice", "b1", { taskId: "bash_1", taskKind: "bash", title: "pnpm test", status: "completed", opensTurn: true });
+    expect(shape(groupMessagesIntoTurns([bash, msg("assistant", "a1")], { hideSpaceNotices: true }))).toEqual([[null, "b1", ["a1"]]]);
+  });
+});
+
 describe("splitTurnMessages", () => {
   it("treats only the trailing run of assistant messages as the final reply", () => {
     const messages = [msg("assistant", "narration"), msg("tool", "t"), msg("assistant", "r1"), msg("assistant", "r2")];

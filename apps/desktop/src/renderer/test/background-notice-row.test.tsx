@@ -86,3 +86,17 @@ it("expands a remote session's Bash notice and opens that command in 后台任�
   fireEvent.click(screen.getByRole("button", { name: /后台任务 · Bash/ }));
   expect(screen.queryByRole("button", { name: "打开后台任务" })).not.toBeInTheDocument();
 });
+
+const agentMail = `<agent_message from="后端" role="member">\n接口 &lt;定好了&gt;\n</agent_message>`;
+
+it("shows a Space notice outside Space as one row: 「{发信人} 发来消息」, expanded to the unwrapped text", () => {
+  const space = notice({ taskKind: "space", taskId: "space:m1", title: "09:12", status: "agent", content: agentMail });
+  expect(backgroundNoticeLabel(space)).toBe("后端 发来消息");
+  expect(backgroundNoticeBody(space)).toBe("接口 <定好了>");
+  expect(backgroundNoticeLabel({ ...space, status: "external", content: "<external_event source=\"s\">\n你好\n</external_event>" })).toBe("外面来的消息");
+  const onOpenSubagent = vi.fn();
+  render(<BackgroundNoticeRow message={space} onOpenSubagent={onOpenSubagent} />);
+  fireEvent.click(screen.getByRole("button", { name: /后端 发来消息/ }));
+  expect(screen.getByText("接口 <定好了>")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "打开子智能体" })).toBeNull();
+});

@@ -208,13 +208,73 @@ export function buildEvents(model: SpaceModel): SpaceEvent[] {
   return events.sort((a, b) => a.at.localeCompare(b.at) || a.key.localeCompare(b.key));
 }
 
-const COORD_TYPES: ReadonlySet<SpaceEvent["type"]> = new Set(["mail", "result", "remind", "external", "reply", "dispatch", "join", "keep", "proposal"]);
+/** 旧流水（没有 `taskId`）认派活自动发的信：任务创建之后这么久之内发出的那一封。 */
+export const LEGACY_DISPATCH_MAIL_WINDOW_MS = 5_000;
+
+/**
+ * 哪些信是派活时自动发的（设计规范 4.5）：信的事件 key → 任务号。
+ * 新流水看 `entry.taskId`（任务要在看板里才算，否则这封信没有可合并的派活行，照常当一封信）；
+ * 旧流水没有这个字段：协调 Agent 发的、收信人只有这条任务的负责人、时间在任务创建之后 5 秒内的最早一封没被认领的信。
+ * 每条任务最多认领一封。工作量和事件数成正比，只在事件列表变化时算一次。
+ */
+export function dispatchMailLinks(events: readonly SpaceEvent[]): ReadonlyMap<string, string> {
+  const tasks = new Map<string, BoardTask>();
+  const mails: Extract<SpaceEvent, { type: "mail" }>[] = [];
+  for (const event of events) {
+    if (event.type === "dispatch") tasks.set(event.task.id, event.task);
+    else if (event.type === "mail") mails.push(event);
+  }
+  const links = new Map<string, string>();
+  if (tasks.size === 0 || mails.length === 0) return links;
+  const claimed = new Set<string>();
+  const legacy: Extract<SpaceEvent, { type: "mail" }>[] = [];
+  for (const mail of mails) {
+    const taskId = mail.entry.taskId;
+    if (taskId !== undefined) {
+      if (tasks.has(taskId)) { links.set(mail.key, taskId); claimed.add(taskId); }
+    } else if (mail.entry.from.kind === "coordinator" && mail.entry.to.length === 1 && mail.entry.to[0]?.kind === "agent") {
+      legacy.push(mail);
+    }
+  }
+  if (legacy.length === 0) return links;
+  const byCreated = [...tasks.values()].filter((task) => !claimed.has(task.id)).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  for (const task of byCreated) {
+    const created = Date.parse(task.createdAt);
+    if (!Number.isFinite(created)) continue;
+    const match = legacy.find((mail) => {
+      if (links.has(mail.key)) return false;
+      const to = mail.entry.to[0];
+      const delay = Date.parse(mail.entry.at) - created;
+      return to?.kind === "agent" && to.agentId === task.assignee && delay >= 0 && delay <= LEGACY_DISPATCH_MAIL_WINDOW_MS;
+    });
+    if (match) links.set(match.key, task.id);
+  }
+  return links;
+}
+
+const COORD_TYPES: ReadonlySet<SpaceEvent["type"]> = new Set(["mail", "result", "external", "reply", "dispatch", "join", "keep", "proposal"]);
 const MEMBER_TYPES: ReadonlySet<SpaceEvent["type"]> = new Set(["mail", "dispatch", "board"]);
 
-/** 某个标签的对话里要插进去的 Space 块（规范第 7、8 节）。 */
-export function conversationEvents(events: readonly SpaceEvent[], tab: TabKey): SpaceEvent[] {
-  if (tab === COORD_TAB) return events.filter((event) => COORD_TYPES.has(event.type) && event.involves.includes(COORD_TAB));
-  return events.filter((event) => MEMBER_TYPES.has(event.type) && event.involves.includes(tab));
+/**
+ * 某个标签的消息流里要插进去的 Space 块（设计规范第 3、5 节）。
+ * 协调 Agent：不画提醒、处理过的「留下」和订阅提议、派活自动发的信；成员：不画看板任务更新、派活自动发的信。
+ * `links` 是 `dispatchMailLinks` 的结果；不给就现算。
+ */
+export function conversationEvents(events: readonly SpaceEvent[], tab: TabKey, links: ReadonlyMap<string, string> = dispatchMailLinks(events)): SpaceEvent[] {
+  if (tab === COORD_TAB) {
+    return events.filter((event) => COORD_TYPES.has(event.type) && event.involves.includes(COORD_TAB) && !links.has(event.key)
+      && (event.type !== "keep" || event.state === "pending") && (event.type !== "proposal" || event.proposal.status === "pending"));
+  }
+  return events.filter((event) => MEMBER_TYPES.has(event.type) && event.involves.includes(tab) && !links.has(event.key) && (event.type !== "board" || event.task === null));
+}
+
+/** 往来气泡里的两个人：当前标签在收信人里就是（发信人，标签），否则（发信人，第一个收信人）。 */
+export function bubblePair(entry: SpaceMessageIndexEntry, tabKey: TabKey): readonly [TabKey, TabKey] | null {
+  const from = partyKey(entry.from);
+  if (!from) return null;
+  const to = entry.to.map(partyKey).filter((key): key is TabKey => key !== null && key !== from);
+  const other = to.includes(tabKey) ? tabKey : to[0];
+  return other ? [from, other] : null;
 }
 
 /** 动态面板的行：不含提议和留下卡（它们是对话里的待办，不是「发生的事」）。 */
@@ -235,13 +295,4 @@ export function describeNoReply(subscription: SubscriptionView | null, supportsR
   if (supportsReply === false) return sourceName === "定时" ? "定时发来的话没有回复" : `${sourceName}没有回复`;
   if (subscription && !subscription.replyAllowed) return "这条订阅没开「允许回复」";
   return "还没回复";
-}
-
-/** 已等了多久：「3 分钟」「1 小时 5 分钟」。 */
-export function waitedText(from: number, now: number = Date.now()): string {
-  const minutes = Math.max(0, Math.floor((now - from) / 60_000));
-  if (minutes < 1) return "不到 1 分钟";
-  if (minutes < 60) return `${minutes} 分钟`;
-  const hours = Math.floor(minutes / 60);
-  return minutes % 60 === 0 ? `${hours} 小时` : `${hours} 小时 ${minutes % 60} 分钟`;
 }

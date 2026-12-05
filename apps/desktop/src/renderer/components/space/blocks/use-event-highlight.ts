@@ -5,12 +5,14 @@ const LIT_MS = 1600;
 
 /**
  * 被「点开看这一条」定位到时：这张卡亮 1.6 秒（`space-lit`）。
- * `onHit` 给了（信）就在命中时调用，并立刻清掉高亮；没给就等亮完再清。返回当前是否在亮。
+ * `eventKey` 可以给多个：派活行同时认自己和合进它的那封信（动态面板点那封信，落到派活行）。
+ * `onHit` 给了（要展开的行）就在命中时调用，并立刻清掉高亮；没给就等亮完再清。返回当前是否在亮。
  */
-export function useEventHighlight(spaceId: string, eventKey: string, onHit?: () => void): boolean {
+export function useEventHighlight(spaceId: string, eventKey: string | readonly string[], onHit?: () => void): boolean {
   const nonce = useSpaceView((state) => {
     const highlight = selectSpaceUi(state, spaceId).highlight;
-    return highlight && highlight.kind === "message" && highlight.id === eventKey ? highlight.nonce : 0;
+    if (!highlight || highlight.kind !== "message") return 0;
+    return (typeof eventKey === "string" ? highlight.id === eventKey : eventKey.includes(highlight.id)) ? highlight.nonce : 0;
   });
   const [lit, setLit] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);

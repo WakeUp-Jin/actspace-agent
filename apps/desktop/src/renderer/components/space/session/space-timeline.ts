@@ -78,3 +78,8 @@ export function dividerText(at: string, now: number = Date.now()): string {
   if (sameDay(time, now - 86_400_000)) return `昨天 ${clock}`;
   return `${date.getMonth() + 1}月${date.getDate()}日 ${clock}`;
 }
+
+/** 连续的派活行挨在一起（设计规范 4.1）：这一项是派活，前一项也是派活。 */
+export function joinsPreviousRow(previous: TimelineItem | undefined, item: TimelineItem): boolean {
+  return previous?.kind === "event" && previous.event.type === "dispatch" && item.kind === "event" && item.event.type === "dispatch";
+}

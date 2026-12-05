@@ -41,7 +41,6 @@ import { SpaceEventBlock } from "../components/space/blocks/SpaceEventBlock";
 import { ReplyRow } from "../components/space/blocks/ReplyRow";
 import { TimeDivider } from "../components/space/blocks/TimeDivider";
 import { clockText } from "../components/space/blocks/clock-text";
-import { minuteListenerCount } from "../components/space/blocks/use-minute";
 import { viewActions, viewStore } from "../components/space/model/view-store";
 import type { SpaceEvent } from "../components/space/model/space-selectors";
 import { clearSpaceToast, SpaceToastHost } from "../components/space/toast/space-toast";
@@ -112,127 +111,149 @@ const block = (event: SpaceEvent, tabKey = "coordinator") => render(<SpaceEventB
 beforeEach(() => { viewStore.reset(); setModel(); });
 afterEach(() => { cleanup(); clearSpaceToast(); vi.clearAllMocks(); });
 
-describe("MailCard", () => {
-  it("一行显示标签和预览，点行展开正文和「看和 X 的往来」，再点收起", async () => {
+describe("SentMailRow（发出的信）", () => {
+  it("一行写「发给 X」和预览，点行展开正文和「看和 X 的往来」，再点收起", async () => {
     const user = userEvent.setup();
-    block(mailEvent(), "agt_b");
-    expect(screen.getByText("来自 后端")).toBeInTheDocument();
-    expect(document.querySelector("[data-mail-body]")).toBeNull();
-    const row = screen.getByRole("button", { expanded: false });
-    await user.click(row);
-    expect(document.querySelector("[data-mail-body]")).toHaveTextContent("接口定好了");
-    expect(screen.getByRole("button", { name: "看和后端的往来" })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { expanded: true }));
-    expect(document.querySelector("[data-mail-body]")).toBeNull();
-  });
-
-  it("我发的信写「发给 X」，发给多人写「发给 N 人」", () => {
-    block(mailEvent(entry("m2", { to: [B, { kind: "coordinator" }] })), "agt_a");
-    expect(screen.getByText("发给 2 人")).toBeInTheDocument();
-    cleanup();
     block(mailEvent(), "agt_a");
     expect(screen.getByText("发给 前端")).toBeInTheDocument();
+    expect(screen.getByText("接口定好了，你可以接了。")).toBeInTheDocument();
+    expect(document.querySelector("[data-row-text]")).toBeNull();
+    await user.click(screen.getByRole("button", { expanded: false }));
+    expect(document.querySelector("[data-row-text]")).toHaveTextContent("接口定好了");
+    // 展开后一行里不再重复正文。
+    expect(screen.getAllByText("接口定好了，你可以接了。")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "看和 前端 的往来" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { expanded: true }));
+    expect(document.querySelector("[data-row-text]")).toBeNull();
+  });
+
+  it("发给多人写「发给 N 人」；预览满 80 字展开时末尾补「…」", async () => {
+    const user = userEvent.setup();
+    const long = "长".repeat(80);
+    block(mailEvent(entry("m2", { to: [B, { kind: "coordinator" }], preview: long })), "agt_a");
+    expect(screen.getByText("发给 2 人")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { expanded: false }));
+    expect(document.querySelector("[data-row-text]")).toHaveTextContent(`${long}…`);
   });
 
   it("被定位到时自动展开并清掉高亮", () => {
-    block(mailEvent());
+    block(mailEvent(), "agt_a");
     act(() => viewActions.highlightMessage(SPACE, "msg:m1"));
-    expect(document.querySelector("[data-mail-body]")).not.toBeNull();
+    expect(document.querySelector("[data-row-text]")).not.toBeNull();
     expect(viewStore.getState().spaces[SPACE]?.highlight).toBeNull();
   });
 
-  it("点头像开往来气泡：列出两人之间的信，没有时写「还没有往来。」", async () => {
+  it("点「看和 X 的往来」开气泡：列出两人之间的信，没有时写「还没有往来。」", async () => {
     const user = userEvent.setup();
     setModel({ messages: [entry("m1"), entry("m3", { from: B, to: [A], preview: "收到" })] });
-    block(mailEvent(), "agt_b");
-    await user.click(screen.getByRole("button", { name: "看往来" }));
+    block(mailEvent(), "agt_a");
+    await user.click(screen.getByRole("button", { expanded: false }));
+    await user.click(screen.getByRole("button", { name: "看和 前端 的往来" }));
     const bubble = await screen.findByRole("dialog");
     expect(within(bubble).getByText("后端 和 前端")).toBeInTheDocument();
     expect(within(bubble).getByText("2 条")).toBeInTheDocument();
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).toBeNull();
     setModel({ messages: [] });
-    await user.click(screen.getByRole("button", { name: "看往来" }));
+    await user.click(screen.getByRole("button", { name: "看和 前端 的往来" }));
     expect(await screen.findByText("还没有往来。")).toBeInTheDocument();
   });
 });
 
-describe("ResultCard", () => {
-  const cases: [SpaceResultOutcome, string, string | null][] = [
-    ["done", "做完一轮", null],
-    ["failed", "失败", "失败"],
-    ["step-limit", "卡住", "到步数上限了"],
-    ["stopped", "被你停下", null],
-    ["interrupted", "被打断", null],
+describe("MailInputRow（来信输入行）", () => {
+  it("一行：对方名字、「来信」、预览；点开平铺全文和「看和 X 的往来」", async () => {
+    const user = userEvent.setup();
+    block(mailEvent(), "agt_b");
+    expect(screen.getByText("后端")).toBeInTheDocument();
+    expect(document.querySelector("[data-input-verb]")).toHaveTextContent("来信");
+    await user.click(screen.getByRole("button", { expanded: false }));
+    expect(document.querySelector("[data-row-text]")).toHaveTextContent("接口定好了");
+    expect(screen.getByRole("button", { name: "看和 后端 的往来" })).toBeInTheDocument();
+  });
+
+  it("展开用会话里读到的原文（fullText），没有就用流水预览", async () => {
+    const user = userEvent.setup();
+    render(<SpaceEventBlock event={mailEvent()} spaceId={SPACE} tabKey="agt_b" fullText="这是被读到时的完整原文，比预览长得多。" />);
+    await user.click(screen.getByRole("button", { expanded: false }));
+    expect(document.querySelector("[data-row-text]")).toHaveTextContent("这是被读到时的完整原文，比预览长得多。");
+  });
+
+  it("被定位到时自动展开并清掉高亮", () => {
+    block(mailEvent(), "agt_b");
+    act(() => viewActions.highlightMessage(SPACE, "msg:m1"));
+    expect(document.querySelector("[data-row-text]")).not.toBeNull();
+    expect(viewStore.getState().spaces[SPACE]?.highlight).toBeNull();
+  });
+});
+
+describe("ResultInputRow（结果通知输入行）", () => {
+  const cases: [SpaceResultOutcome, string, string | null, string][] = [
+    ["done", "做完一轮", null, "text-operational"],
+    ["failed", "失败", "失败", "text-danger"],
+    ["step-limit", "卡住", "到步数上限了", "text-warning"],
+    ["stopped", "被你停下", null, "text-text-faint"],
+    ["interrupted", "被打断", null, "text-text-faint"],
   ];
-  it.each(cases)("%s 写「后端 %s」", (outcome, label, reason) => {
+  it.each(cases)("%s 写「后端 %s」，展开后看原因", async (outcome, label, reason, tone) => {
+    const user = userEvent.setup();
     block(resultEvent(outcome));
-    expect(screen.getByText(`后端 ${label}`)).toBeInTheDocument();
+    expect(screen.getByText("后端")).toBeInTheDocument();
+    const verb = document.querySelector("[data-input-verb]");
+    expect(verb).toHaveTextContent(label);
+    expect(verb).toHaveClass(tone);
+    await user.click(screen.getByRole("button", { expanded: false }));
+    expect(document.querySelector("[data-row-text]")).toHaveTextContent("这是正文");
     const tag = document.querySelector("[data-outcome-reason]");
     if (reason) expect(tag).toHaveTextContent(reason); else expect(tag).toBeNull();
-    expect(screen.getByText("结果通知，系统自动发来")).toBeInTheDocument();
   });
 
-  it("approval-wait 画成提醒卡，原因标签「等你决定」", () => {
-    setModel({ members: [member("agt_a", "后端", "awaiting-decision"), member("agt_b", "前端")] });
-    block(resultEvent("approval-wait"));
-    expect(screen.getByText(/后端 在等你批准一个操作，已经等了/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "等你决定" })).toBeInTheDocument();
-    expect(screen.getByText("系统提醒，自动发来")).toBeInTheDocument();
+  it("等你决定（remind）不画", () => {
+    const { container } = block(resultEvent("approval-wait"));
+    expect(container).toBeEmptyDOMElement();
   });
 
-  it("名下还有没做完的活时，脚注列出任务号，点任务号去看板", async () => {
+  it("名下还有没做完的活时，脚注列出任务号，点任务号去看板；「去它的标签」开它的标签", async () => {
     const user = userEvent.setup();
     setModel({ tasks: [task("T1", "agt_a", "in-progress"), task("T2", "agt_a", "done"), task("T5", "agt_a", "blocked")] });
     block(resultEvent("done"));
-    expect(screen.getByText("名下还有没做完的：")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { expanded: false }));
+    expect(screen.getByText(/名下还没做完的：/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "T2" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "T5" }));
     expect(viewStore.getState().spaces[SPACE]?.highlight).toMatchObject({ kind: "task", id: "T5" });
-  });
-});
-
-describe("RemindCard", () => {
-  it("成员不再等你决定后变灰，写「已处理」，没有去批准的链接", () => {
-    setModel({ members: [member("agt_a", "后端", "awaiting-decision"), member("agt_b", "前端")] });
-    block(resultEvent("approval-wait"));
-    expect(screen.getByRole("button", { name: "去后端的标签页批准" })).toBeInTheDocument();
-    act(() => setModel({ members: [member("agt_a", "后端", "working"), member("agt_b", "前端")] }));
-    expect(document.querySelector("[data-remind-handled]")).toHaveTextContent("已处理");
-    expect(screen.queryByRole("button", { name: "去后端的标签页批准" })).toBeNull();
-  });
-
-  it("点链接开它的标签；卸载后共享的每分钟定时器退订", async () => {
-    const user = userEvent.setup();
-    setModel({ members: [member("agt_a", "后端", "awaiting-decision"), member("agt_b", "前端")] });
-    const { unmount } = block(resultEvent("approval-wait"));
-    expect(minuteListenerCount()).toBe(1);
-    await user.click(screen.getByRole("button", { name: "去后端的标签页批准" }));
+    await user.click(screen.getByRole("button", { name: "去它的标签" }));
     expect(viewStore.getState().spaces[SPACE]?.activeTab).toBe("agt_a");
-    unmount();
-    expect(minuteListenerCount()).toBe(0);
   });
 });
 
-describe("ExternalCard", () => {
-  it("原文预览最多两行，空内容明确显示，其他卡片信息保留", () => {
+describe("ExternalInputRow（外部消息输入行）", () => {
+  it("一行：发送人、「来源 · 订阅 · 外面来的」、预览；展开后全文和脚注", async () => {
+    const user = userEvent.setup();
+    setModel({ subscriptions: [subscription()] });
+    block(externalEvent(null));
+    expect(screen.getByText("小李")).toBeInTheDocument();
+    expect(document.querySelector("[data-input-verb]")).toHaveTextContent("GitHub · 官网仓库 · 外面来的");
+    expect(document.querySelector("[data-source-icon='github']")).not.toBeNull();
+    await user.click(screen.getByRole("button", { expanded: false }));
+    expect(document.querySelector("[data-row-text]")).toHaveTextContent("有人提了新 PR");
+    expect(screen.getByText("来自外面，不是你的指令")).toBeInTheDocument();
+  });
+
+  it("空内容、早期记录明确显示成淡色", async () => {
+    const user = userEvent.setup();
     setModel({ subscriptions: [subscription()] });
     const event = externalEvent(null);
-    block(event);
-    expect(screen.getByText("有人提了新 PR")).toHaveClass("line-clamp-2");
-    expect(screen.getByText("外部 · GitHub · 小李")).toBeInTheDocument();
-    expect(screen.getByText(/来自外面，不是你的指令/)).toBeInTheDocument();
-    expect(screen.getByText("还没回复")).toBeInTheDocument();
-    cleanup();
     block({ ...event, entry: { ...event.entry, preview: " \n\t" } });
-    expect(screen.getByText("（空内容）")).toHaveClass("line-clamp-2", "text-text-faint");
-    expect(screen.getByRole("button", { name: "官网仓库" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { expanded: false }));
+    expect(document.querySelector("[data-row-text]")).toHaveTextContent("（空内容）");
+    expect(document.querySelector("[data-row-text]")).toHaveClass("text-text-faint");
     cleanup();
     block({ ...event, entry: { ...event.entry, preview: "（早期记录，没有保存内容预览）" } });
-    expect(screen.getByText("（早期记录，没有保存内容预览）")).toHaveClass("line-clamp-2", "text-text-faint");
+    await user.click(screen.getByRole("button", { expanded: false }));
+    expect(document.querySelector("[data-row-text]")).toHaveClass("text-text-faint");
   });
 
-  it("同来源两条订阅按 id 显示并打开各自设置，删除只影响对应卡", async () => {
+  it("同来源两条订阅按 id 显示并打开各自设置，删除只影响对应行", async () => {
     const user = userEvent.setup();
     const a = subscription({ id: "sub-a", name: "早报", source: "schedule" });
     const b = subscription({ id: "sub-b", name: "晚报", source: "schedule" });
@@ -242,57 +263,52 @@ describe("ExternalCard", () => {
     });
     setModel({ subscriptions: [b, a] });
     render(<><SpaceEventBlock event={card("a", a.id)} spaceId={SPACE} tabKey="coordinator" /><SpaceEventBlock event={card("b", b.id)} spaceId={SPACE} tabKey="coordinator" /></>);
+    for (const head of screen.getAllByRole("button", { expanded: false })) await user.click(head);
     await user.click(screen.getByRole("button", { name: "早报" }));
     expect(viewStore.getState().settingsTarget).toEqual({ kind: "subscription", id: a.id });
     await user.click(screen.getByRole("button", { name: "晚报" }));
     expect(viewStore.getState().settingsTarget).toEqual({ kind: "subscription", id: b.id });
-    act(() => setModel({ subscriptions: [a, { ...b, enabled: false }] }));
-    expect(screen.getByRole("button", { name: "晚报" })).toBeInTheDocument();
     act(() => setModel({ subscriptions: [b] }));
-    expect(screen.getAllByText("已删除的订阅")).toHaveLength(1);
+    expect(document.querySelectorAll("[data-subscription-missing]")).toHaveLength(1);
     expect(screen.getByRole("button", { name: "晚报" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "早报" })).toBeNull();
   });
 
-  it("旧 A 卡无订阅 id：删除同来源 A 后不能误归属剩余 B，始终未知且无链接", () => {
+  it("旧记录没有订阅 id：始终写「无法确定的订阅」，不误归属同来源的别条", async () => {
+    const user = userEvent.setup();
     const a = subscription({ id: "sub-a", name: "早报", source: "schedule" });
     const b = subscription({ id: "sub-b", name: "晚报", source: "schedule" });
     const old = externalEvent(null, "schedule");
     setModel({ subscriptions: [a, b] });
     block({ ...old, entry: { ...old.entry, subscriptionId: undefined, eventId: "schedule:sub-a:old", preview: "早报的旧消息" } });
-    expect(screen.getByText("无法确定的订阅")).toBeInTheDocument();
-    expect(screen.queryByRole("button")).toBeNull();
-    act(() => setModel({ subscriptions: [b] }));
-    expect(screen.getByText("早报的旧消息")).toBeInTheDocument();
-    expect(screen.getByText("无法确定的订阅")).toBeInTheDocument();
-    expect(screen.queryByRole("button")).toBeNull();
-    act(() => setModel({ subscriptions: [a] }));
-    expect(screen.getByText("无法确定的订阅")).toBeInTheDocument();
-    expect(screen.queryByRole("button")).toBeNull();
-    act(() => setModel({ subscriptions: [] }));
-    expect(screen.getByText("无法确定的订阅")).toBeInTheDocument();
-    expect(screen.queryByRole("button")).toBeNull();
+    await user.click(screen.getByRole("button", { expanded: false }));
+    for (const subs of [[a, b], [b], [a], []]) {
+      act(() => setModel({ subscriptions: subs }));
+      expect(document.querySelector("[data-subscription-missing]")).toHaveTextContent("无法确定的订阅");
+      expect(screen.queryByRole("button", { name: /早报|晚报/ })).toBeNull();
+    }
   });
 
-  it("头写「外部 · 来源 · 发送人」，订阅名可点，进设置页打开这一条", async () => {
+  it("订阅名可点，进设置页打开这一条", async () => {
     const user = userEvent.setup();
     setModel({ subscriptions: [subscription()] });
     block(externalEvent(null));
-    expect(screen.getByText("外部 · GitHub · 小李")).toBeInTheDocument();
-    expect(screen.getByText(/来自外面，不是你的指令/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { expanded: false }));
     await user.click(screen.getByRole("button", { name: "官网仓库" }));
     expect(viewStore.getState()).toMatchObject({ screen: "settings", settingsSection: "subscriptions", settingsTarget: { kind: "subscription", id: "sub_1" } });
   });
 
-  it("订阅已被删：订阅名灰字，不可点", () => {
+  it("订阅已被删：写「已删除的订阅」，不可点", async () => {
+    const user = userEvent.setup();
     setModel({ subscriptions: [] });
     const event = externalEvent(null);
     block({ ...event, entry: { ...event.entry, subscriptionId: "sub_1" } });
+    await user.click(screen.getByRole("button", { expanded: false }));
     expect(document.querySelector("[data-subscription-missing]")).toHaveTextContent("已删除的订阅");
     expect(screen.queryByRole("button", { name: "已删除的订阅" })).toBeNull();
   });
 
-  it("没回复三种原因：还没回复、没开允许回复、来源不能回复", () => {
+  it("回复行不用展开就看得到：没回复三种原因", () => {
     setModel({ subscriptions: [subscription()] });
     block(externalEvent(null));
     expect(screen.getByText("还没回复")).toBeInTheDocument();
@@ -306,7 +322,7 @@ describe("ExternalCard", () => {
     expect(screen.getByText("定时发来的话没有回复")).toBeInTheDocument();
   });
 
-  it("有回复时按阶段显示：发送中、已发、失败", () => {
+  it("有回复时按阶段显示：发送中、已发、失败（不展开）", () => {
     setModel({ subscriptions: [subscription()], replyStages: new Map([["evt_1", { stage: "reply-pending" }]]) });
     block(externalEvent(replyEntry()));
     expect(screen.getByText("协调 Agent 回复：已收到，马上看")).toBeInTheDocument();
@@ -349,7 +365,7 @@ describe("ExternalCard", () => {
   it("独立的对外回复事件只画一行回复", () => {
     block({ key: "msg:p1", at: AT, involves: ["coordinator"], type: "reply", entry: replyEntry() });
     expect(screen.getByText("协调 Agent 回复：已收到，马上看")).toBeInTheDocument();
-    expect(screen.queryByText(/外部 ·/)).toBeNull();
+    expect(screen.queryByText(/外面来的/)).toBeNull();
   });
 });
 
@@ -395,17 +411,6 @@ describe("KeepCard", () => {
     expect(screen.queryByRole("button", { name: "不用" })).toBeNull();
     expect(screen.queryByRole("button", { name: "留下" })).toBeNull();
   });
-
-  it("已留下：写现在在名册里，加「去名册」；已不用：灰一行", () => {
-    setModel({ members: [member("agt_a", "后端")] });
-    block(keep("kept"));
-    expect(screen.getByText(/留下了，现在在名册里，以后可以直接找它。/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "去名册" })).toBeInTheDocument();
-    cleanup();
-    block(keep("dismissed"));
-    expect(screen.getByText("这次没有留下 后端，它还在这个 Space 里，需要时从它头部的「留下」再来。")).toBeInTheDocument();
-    expect(screen.queryByRole("button")).toBeNull();
-  });
 });
 
 describe("ProposalCard", () => {
@@ -437,15 +442,7 @@ describe("ProposalCard", () => {
     expect(await screen.findByText("提议已处理")).toBeInTheDocument();
   });
 
-  it("已加上 / 已拒绝变灰，归档时待处理不出按钮", () => {
-    setModel({ proposals: [proposal("approved")] });
-    block(event(proposal("approved")));
-    expect(screen.getByText("订阅「官网 PR」已加上。")).toBeInTheDocument();
-    cleanup();
-    setModel({ proposals: [proposal("rejected")] });
-    block(event(proposal("rejected")));
-    expect(screen.getByText("没有加「官网 PR」这条订阅。")).toBeInTheDocument();
-    cleanup();
+  it("归档时待处理不出按钮", () => {
     setModel({ proposals: [proposal()], state: "archived" });
     block(event(proposal()));
     expect(screen.queryByRole("button", { name: "同意并填写" })).toBeNull();
@@ -453,14 +450,86 @@ describe("ProposalCard", () => {
 });
 
 describe("其他块", () => {
-  it("派活卡显示任务现在的状态，点它去看板", async () => {
+  const dispatch = (id = "T1", assignee = "agt_b", at = "assigned" as BoardTask["status"]): SpaceEvent => ({ key: `task:${id}`, at: AT, involves: ["coordinator", assignee], type: "dispatch", task: task(id, assignee, at) });
+
+  it("提醒（remind）事件不画", () => {
+    const { container } = block(resultEvent("approval-wait"));
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("成员标签里的 mail 但发信人是别人 -> 输入行，发信人是自己 -> 发出的信行", () => {
+    block(mailEvent(), "agt_b");
+    expect(document.querySelector("[data-input-verb]")).not.toBeNull();
+    cleanup();
+    block(mailEvent(), "agt_a");
+    expect(document.querySelector("[data-input-verb]")).toBeNull();
+    expect(screen.getByText("发给 前端")).toBeInTheDocument();
+  });
+
+  it("每块最外层带 data-event-key 的行没有边框和底色（悬停才有底）", () => {
+    block(mailEvent(), "agt_a");
+    const section = document.querySelector("[data-event-key='msg:m1']") as HTMLElement;
+    expect(section.className).not.toMatch(/\bborder\b|bg-surface/);
+    expect(screen.getByRole("button", { expanded: false })).toHaveClass("hover:bg-hover-overlay");
+  });
+
+  it("派活行（协调 Agent 标签）显示任务现在的状态；点行展开具体要求，没写时淡色「没有写具体要求」", async () => {
     const user = userEvent.setup();
     setModel({ tasks: [task("T1", "agt_b", "done")] });
-    block({ key: "task:T1", at: AT, involves: ["coordinator", "agt_b"], type: "dispatch", task: task("T1", "agt_b", "assigned") });
-    expect(screen.getByText("派给 前端")).toBeInTheDocument();
-    expect(screen.getByText("做完")).toBeInTheDocument();
-    await user.click(screen.getByRole("button"));
+    block(dispatch());
+    expect(screen.getByText("T1")).toBeInTheDocument();
+    expect(screen.getByText("任务T1")).toBeInTheDocument();
+    expect(screen.getByText("前端")).toBeInTheDocument();
+    expect(document.querySelector("[data-task-status]")).toHaveTextContent("做完");
+    await user.click(screen.getByRole("button", { expanded: false }));
+    expect(screen.getByText("具体要求")).toBeInTheDocument();
+    expect(screen.getByText("没有写具体要求")).toHaveClass("text-text-faint");
+    cleanup();
+    setModel({ tasks: [{ ...task("T1", "agt_b", "in-progress"), detail: "先看接口再动手" }] });
+    block(dispatch());
+    await user.click(screen.getByRole("button", { expanded: false }));
+    expect(document.querySelector("[data-row-text]")).toHaveTextContent("先看接口再动手");
+  });
+
+  it("派活行：「去看板」去看板高亮这条任务，「看往来」开和这个成员的往来气泡", async () => {
+    const user = userEvent.setup();
+    setModel({ tasks: [task("T1", "agt_b", "assigned")], messages: [entry("m5", { from: { kind: "coordinator" }, to: [B] })] });
+    block(dispatch());
+    await user.click(screen.getByRole("button", { expanded: false }));
+    await user.click(screen.getByRole("button", { name: "去看板" }));
     expect(viewStore.getState().spaces[SPACE]?.highlight).toMatchObject({ kind: "task", id: "T1" });
+    await user.click(screen.getByRole("button", { name: "看往来" }));
+    const bubble = await screen.findByRole("dialog");
+    expect(within(bubble).getByText("协调 Agent 和 前端")).toBeInTheDocument();
+  });
+
+  it("派活行认合进来的那封信：动态面板点那封信（msg key）也落到这一行并展开", () => {
+    render(<SpaceEventBlock event={dispatch()} spaceId={SPACE} tabKey="coordinator" mailKey="msg:m9" />);
+    expect(document.querySelector("[data-row-text]")).toBeNull();
+    act(() => viewActions.highlightMessage(SPACE, "msg:m9"));
+    expect(document.querySelector("[data-row-text]")).not.toBeNull();
+    expect(viewStore.getState().spaces[SPACE]?.highlight).toBeNull();
+  });
+
+  it("「任务」卡（成员标签）：头部「协调 Agent 派来 T1 · 标题」+「任务」标签，正文是具体要求，底下「去看板看 T1 ›」", async () => {
+    const user = userEvent.setup();
+    setModel({ tasks: [{ ...task("T1", "agt_b", "assigned"), detail: "整理 Inbox 里的 5 个文件" }] });
+    block(dispatch(), "agt_b");
+    const card = document.querySelector("[data-event-key='task:T1']") as HTMLElement;
+    expect(within(card).getByText(/协调 Agent 派来/)).toBeInTheDocument();
+    expect(within(card).getByText("T1")).toBeInTheDocument();
+    expect(within(card).getByText("任务")).toBeInTheDocument();
+    expect(card.querySelector("[data-task-detail]")).toHaveTextContent("整理 Inbox 里的 5 个文件");
+    await user.click(within(card).getByRole("button", { name: "去看板看 T1 ›" }));
+    expect(viewStore.getState().spaces[SPACE]?.highlight).toMatchObject({ kind: "task", id: "T1" });
+  });
+
+  it("「任务」卡没写具体要求时写淡色「没有写具体要求」；动态面板点合进来的信时这张卡亮起", () => {
+    render(<SpaceEventBlock event={dispatch()} spaceId={SPACE} tabKey="agt_b" mailKey="msg:m9" />);
+    expect(document.querySelector("[data-task-detail]")).toHaveTextContent("没有写具体要求");
+    expect(document.querySelector("[data-task-detail]")).toHaveClass("text-text-faint");
+    act(() => viewActions.highlightMessage(SPACE, "msg:m9"));
+    expect(document.querySelector("[data-event-key='task:T1']")).toHaveClass("space-lit");
   });
 
   it("看板通知条：铃铛、「看板通知 · 作者：文字」，点它定位这条通知", async () => {
