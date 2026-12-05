@@ -1,7 +1,7 @@
 import { ballFor, companionFor, spaceColorAt, spaceImageFor } from "./avatar-assets";
 
 /** 设计文档 §6 的头像尺寸档位。 */
-export type SpaceAvatarSize = 16 | 18 | 22 | 40 | 56;
+export type SpaceAvatarSize = 16 | 18 | 22 | 40 | 48 | 56;
 
 // 圆角取最接近边长 28% 的圆角 token；尺寸只有这几档，写成固定类免得拼动态类名。
 const SQUARE_CLASS: Record<SpaceAvatarSize, string> = {
@@ -9,6 +9,7 @@ const SQUARE_CLASS: Record<SpaceAvatarSize, string> = {
   18: "h-[18px] w-[18px] rounded-act-xs",
   22: "h-[22px] w-[22px] rounded-act-sm",
   40: "h-10 w-10 rounded-act-lg",
+  48: "h-12 w-12 rounded-act-xl",
   56: "h-14 w-14 rounded-act-xl",
 };
 const ROUND_CLASS: Record<SpaceAvatarSize, string> = {
@@ -16,6 +17,7 @@ const ROUND_CLASS: Record<SpaceAvatarSize, string> = {
   18: "h-[18px] w-[18px] rounded-act-pill",
   22: "h-[22px] w-[22px] rounded-act-pill",
   40: "h-10 w-10 rounded-act-pill",
+  48: "h-12 w-12 rounded-act-pill",
   56: "h-14 w-14 rounded-act-pill",
 };
 

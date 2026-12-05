@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { AgentRowMarker, AgentRowName, DELETED_AGENT_NAME } from "../components/sidebar/AgentRowMarker";
 import { AgentSessionBanner, showsGrownBanner } from "../components/space/roster/AgentSessionBanner";
 import { GrownAgentCard } from "../components/space/roster/GrownAgentCard";
-import { NewSessionAgentPicker, newSessionPlaceholder } from "../components/space/roster/NewSessionAgentPicker";
+import { NewSessionAgentChip, NewSessionHero, newSessionPlaceholder } from "../components/space/roster/NewSessionAgentPicker";
 import { draftAgentStore } from "../session/draft-agent-store";
 import { setupBridge } from "./helpers/bridge";
 
@@ -20,28 +20,32 @@ const localEvolved = (id: string, session: string): AgentRecord => ({
 });
 
 describe("新建会话选 Agent", () => {
-  it("默认是普通会话；点一个 Agent 记进草稿，介绍块跟着换", async () => {
+  it("默认是普通会话；通过菜单选 Agent 记进草稿，标题和说明跟着换，选普通会话写 null", async () => {
     setupBridge({}, "space");
     const user = userEvent.setup();
-    render(<NewSessionAgentPicker />);
-    const group = await screen.findByRole("radiogroup", { name: "和谁开始" });
-    expect(within(group).getByRole("radio", { name: /普通会话/ })).toHaveAttribute("aria-checked", "true");
-    await user.click(await within(group).findByRole("radio", { name: /前端 Agent/ }));
+    render(<><NewSessionHero /><NewSessionAgentChip /></>);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("和普通会话开始");
+    expect(screen.getByText("没有专门的角色，什么都能聊。")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /选择和谁开始，当前是普通会话/ }));
+    expect(await screen.findByRole("menuitemradio", { name: /普通会话/ })).toHaveAttribute("aria-checked", "true");
+    await user.click(await screen.findByRole("menuitemradio", { name: /前端 Agent/ }));
     expect(draftAgentStore.get()).toBe("agt_fe");
-    expect(screen.getByRole("heading", { name: "前端 Agent" })).toBeInTheDocument();
-    await user.click(within(group).getByRole("radio", { name: /普通会话/ }));
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("和前端 Agent开始");
+    // 运行目标行的选择器打开的是同一个菜单。
+    await user.click(screen.getByRole("button", { name: "选择和谁开始" }));
+    expect(await screen.findByRole("menuitemradio", { name: /前端 Agent/ })).toHaveAttribute("aria-checked", "true");
+    await user.click(screen.getByRole("menuitemradio", { name: /普通会话/ }));
     expect(draftAgentStore.get()).toBeNull();
   });
 
   it("选中的 Agent 在这页开着时被删了，回到普通会话", async () => {
-    const handle = setupBridge({}, "space");
-    render(<NewSessionAgentPicker />);
-    await screen.findByRole("radio", { name: /测试 Agent/ });
+    setupBridge({}, "space");
+    render(<NewSessionHero />);
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toBeInTheDocument());
     act(() => draftAgentStore.set("agt_te"));
-    expect(draftAgentStore.get()).toBe("agt_te");
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("测试 Agent"));
     await act(async () => { await window.actspace.agents.delete("agt_te"); });
     await waitFor(() => expect(draftAgentStore.get()).toBeNull());
-    void handle;
   });
 
   it("输入框占位：选了 Agent 写它的名字", () => {

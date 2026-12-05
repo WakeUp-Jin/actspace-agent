@@ -8,7 +8,7 @@ import { HarnessEvolutionPage } from "../../components/harness-evolution/Harness
 import { SourceAccountsPage } from "../../components/settings/source-accounts/SourceAccountsPage";
 import { AgentSessionBanner } from "../../components/space/roster/AgentSessionBanner";
 import { GrownAgentCard } from "../../components/space/roster/GrownAgentCard";
-import { NewSessionAgentPicker } from "../../components/space/roster/NewSessionAgentPicker";
+import { NewSessionHero } from "../../components/space/roster/NewSessionAgentPicker";
 import { RosterPage } from "../../components/space/roster/RosterPage";
 import { TooltipProvider } from "../../components/ui/Tooltip";
 import { mockHarnessEvolution } from "../../mock/harness-evolution-fixture";
@@ -96,7 +96,7 @@ function RealSidebar() {
 function Preview() {
   switch (view) {
     case "roster": return <RosterView />;
-    case "picker": return <Frame><div className="mx-auto max-w-[760px] px-6 pt-16"><NewSessionAgentPicker /></div></Frame>;
+    case "picker": return <Frame><div className="mx-auto max-w-[760px] px-6 pt-16"><NewSessionHero /></div></Frame>;
     case "banner": return <Frame><AgentSessionBanner sessionId="sess-grow" agentId="agt_grown" onOpenRoster={() => undefined} /><div className="mx-auto max-w-[720px] px-6 pt-6"><GrownAgentCard sessionId="sess-grow" onOpenRoster={() => undefined} /></div></Frame>;
     case "evolution": return <Frame><HarnessEvolutionPage initialAgentId={query.get("agent") ?? undefined} /></Frame>;
     case "source": return <Frame><div className="h-full overflow-y-auto"><div className="mx-auto max-w-[720px] px-8 pt-10"><SourceAccountsPage /></div></div></Frame>;

@@ -1,21 +1,23 @@
-import { useEffect, useState } from "react";
-import { Box } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { Box, Check, ChevronDown, Users } from "lucide-react";
 import type { AgentRecord } from "@actspace/shared";
 import { listAgents } from "../../../api/agents";
 import { listSpaces } from "../../../api/spaces";
 import { draftAgentStore, useDraftAgentId } from "../../../session/draft-agent-store";
+import { TEXT_BUTTON_CLASS } from "../../composer/RunTargetRow";
 import { cn } from "../../ui/cn";
+import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from "../../ui/Menu";
 import { PlainButton } from "../../ui/PlainButton";
 import { AgentAvatar } from "../avatar/AgentAvatar";
 import { useRoster } from "../model/use-roster";
-import { LoadFailure, LoadingNote } from "./LoadNotice";
+import { useSpaceNav } from "../nav/space-nav-context";
 
 /** 输入框占位（界面规范第 3 节）：普通会话、Agent 各一句。 */
 export function newSessionPlaceholder(agent: Pick<AgentRecord, "name"> | null): string {
   return agent ? `对${agent.name}说…` : "说点什么，开始一个普通会话…";
 }
 
-/** 存在局部 Agent 且所在 Space 没归档：列表下加一句提示。任何一步读不到都当没有，不打扰。 */
+/** 存在局部 Agent 且所在 Space 没归档：菜单底部加一句提示。任何一步读不到都当没有，不打扰。 */
 function useHasLocalAgentInLiveSpace(): boolean {
   const [has, setHas] = useState(false);
   useEffect(() => {
@@ -33,9 +35,6 @@ function useHasLocalAgentInLiveSpace(): boolean {
   return has;
 }
 
-const OPTION_CLASS =
-  "flex w-full min-w-0 items-center gap-2.5 rounded-act-md border px-2.5 py-2 text-left transition-colors";
-
 function BaseTile({ size }: { size: number }) {
   return (
     <span aria-hidden="true" className="flex shrink-0 items-center justify-center rounded-act-md bg-surface-subtle text-text-muted" style={{ width: size, height: size }}>
@@ -44,66 +43,103 @@ function BaseTile({ size }: { size: number }) {
   );
 }
 
-/**
- * 新建会话选 Agent（界面规范第 3 节）。选择记在 `draftAgentStore`，发送第一条消息时带 `agentId` 创建会话。
- * 只在还没有真会话的新建页里显示；输入框占位用 `newSessionPlaceholder`。
- */
-export function NewSessionAgentPicker({ className }: { className?: string }) {
+const BASE_DESCRIPTION = "没有专门的角色，什么都能聊。";
+
+/** 当前草稿选中的 Agent（null 是普通会话）。选中的在这页开着时被删了：回到普通会话。 */
+function useSelectedAgent(): { selected: AgentRecord | null } {
   const roster = useRoster();
   const selectedId = useDraftAgentId();
-  const hasLocal = useHasLocalAgentInLiveSpace();
   const selected = selectedId ? roster.agents.find((agent) => agent.id === selectedId) ?? null : null;
-
-  // 选中的 Agent 在这页开着的时候被删了：回到普通会话。
   useEffect(() => {
     if (selectedId && roster.status === "ready" && !selected) draftAgentStore.set(null);
   }, [selectedId, roster.status, selected]);
+  return { selected };
+}
 
+/**
+ * 标题名字按钮和运行目标行的选择器共用的菜单（界面规范第 3 节）：普通会话、名册里的全局 Agent、去名册。
+ * 选择记在 `draftAgentStore`，发送第一条消息时带 `agentId` 创建会话。`children` 是触发器（asChild）。
+ */
+function AgentMenu({ children }: { children: ReactNode }) {
+  const roster = useRoster();
+  const selectedId = useDraftAgentId();
+  const hasLocal = useHasLocalAgentInLiveSpace();
+  const { openRoster } = useSpaceNav();
   return (
-    <div className={cn("mx-auto flex w-full max-w-[560px] flex-col gap-4", className)} data-new-session-picker>
-      <div>
-        <h1 className="m-0 text-act-xl font-semibold text-text-main">新建会话</h1>
-        <p className="mt-0.5 text-act-sm text-text-muted">选和谁开始。</p>
-      </div>
-
-      <div role="radiogroup" aria-label="和谁开始" className="flex max-h-[232px] flex-col gap-1.5 overflow-y-auto pr-0.5">
-        <PlainButton
-          role="radio"
-          aria-checked={selectedId === null}
-          className={cn(OPTION_CLASS, selectedId === null ? "border-text-main bg-surface" : "border-line bg-surface hover:border-line-strong")}
-          onClick={() => draftAgentStore.set(null)}
-        >
-          <BaseTile size={28} />
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-act-sm font-medium text-text-main">普通会话</span>
-            <span className="block truncate text-act-xs text-text-muted">底座</span>
+    <Menu>
+      <MenuTrigger asChild>{children}</MenuTrigger>
+      <MenuContent className="max-h-[360px] w-[300px] overflow-y-auto">
+        <MenuLabel>和谁开始</MenuLabel>
+        <MenuItem role="menuitemradio" aria-checked={selectedId === null} textValue="普通会话" className="py-1" onSelect={() => draftAgentStore.set(null)}>
+          <BaseTile size={22} />
+          <span className="flex min-w-0 flex-1 flex-col leading-tight">
+            <span className="truncate">普通会话</span>
+            <span className="truncate text-act-xxs text-text-faint">底座，什么都能聊</span>
           </span>
-        </PlainButton>
+          {selectedId === null ? <Check className="shrink-0" size={14} aria-hidden="true" /> : null}
+        </MenuItem>
         {roster.agents.map((agent) => (
-          <PlainButton
-            key={agent.id}
-            role="radio"
-            aria-checked={selectedId === agent.id}
-            className={cn(OPTION_CLASS, selectedId === agent.id ? "border-text-main bg-surface" : "border-line bg-surface hover:border-line-strong")}
-            onClick={() => draftAgentStore.set(agent.id)}
-          >
+          <MenuItem key={agent.id} role="menuitemradio" aria-checked={selectedId === agent.id} textValue={agent.name} className="py-1" onSelect={() => draftAgentStore.set(agent.id)}>
             <AgentAvatar id={agent.id} avatar={agent.avatar} size={22} />
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-act-sm font-medium text-text-main">{agent.name}</span>
-              <span className="block truncate text-act-xs text-text-muted">{agent.description}</span>
+            <span className="flex min-w-0 flex-1 flex-col leading-tight">
+              <span className="truncate">{agent.name}</span>
+              <span className="truncate text-act-xxs text-text-faint">{agent.description}</span>
             </span>
-          </PlainButton>
+            {selectedId === agent.id ? <Check className="shrink-0" size={14} aria-hidden="true" /> : null}
+          </MenuItem>
         ))}
-      </div>
-      {roster.status === "loading" ? <LoadingNote /> : null}
-      {roster.status === "error" ? <LoadFailure message={roster.message ?? ""} onRetry={roster.retry} /> : null}
-      {hasLocal ? <p className="text-act-xs text-text-faint">只在某个 Space 里的 Agent 不在这里，要用它，去那个 Space。</p> : null}
+        {roster.status === "loading" ? <MenuItem disabled className="text-text-faint">正在读取名册…</MenuItem> : null}
+        {roster.status === "error" ? <MenuItem onSelect={() => roster.retry()}>名册没读到，重试</MenuItem> : null}
+        <MenuSeparator />
+        <MenuItem onSelect={() => openRoster()}>
+          <Users className="shrink-0 text-text-muted" size={14} aria-hidden="true" />
+          <span>去名册管理 Agent</span>
+        </MenuItem>
+        {hasLocal ? <p className="m-0 px-2 pb-1 pt-1.5 text-act-xs text-text-faint">只在某个 Space 里的 Agent 不在这里，要用它，去那个 Space。</p> : null}
+      </MenuContent>
+    </Menu>
+  );
+}
 
-      <div className="flex flex-col items-center gap-1.5 pt-2 text-center">
-        {selected ? <AgentAvatar id={selected.id} avatar={selected.avatar} size={56} /> : <BaseTile size={44} />}
-        <h2 className="m-0 text-act-lg font-semibold text-text-main">{selected ? selected.name : "普通会话"}</h2>
-        <p className="m-0 text-act-sm text-text-muted">{selected ? selected.description : "没有专门的角色，什么都能聊。"}</p>
-      </div>
+/**
+ * 新建页的标题块（界面规范第 3 节）：头像、「和 {名字} 开始」（名字可点开菜单）、一句说明。
+ * 只在还没有真会话的新建页里显示；输入框占位用 `newSessionPlaceholder`。
+ */
+export function NewSessionHero({ className }: { className?: string }) {
+  const { selected } = useSelectedAgent();
+  const name = selected ? selected.name : "普通会话";
+  return (
+    <div className={cn("mx-auto flex w-full max-w-[560px] flex-col items-center gap-2 text-center", className)} data-new-session-hero>
+      {selected ? <AgentAvatar id={selected.id} avatar={selected.avatar} size={48} /> : <BaseTile size={48} />}
+      <h1 className="m-0 flex flex-wrap items-center justify-center gap-1 text-act-xl font-semibold text-text-main">
+        <span>和</span>
+        <AgentMenu>
+          <PlainButton
+            aria-label={`选择和谁开始，当前是${name}`}
+            className="inline-flex max-w-[320px] items-center gap-1 rounded-act-sm px-1.5 font-semibold text-text-main outline-none transition-colors duration-(--motion-fast) hover:bg-hover-overlay data-[state=open]:bg-hover-overlay"
+          >
+            <span className="min-w-0 truncate">{name}</span>
+            <ChevronDown className="shrink-0 opacity-70" size={16} aria-hidden="true" />
+          </PlainButton>
+        </AgentMenu>
+        <span>开始</span>
+      </h1>
+      <p className="m-0 text-act-sm text-text-muted">{selected ? selected.description : BASE_DESCRIPTION}</p>
     </div>
+  );
+}
+
+/** 运行目标行最前面的 Agent 选择器：16px 头像（普通会话用小底座图标）加名字，样式和行里的文字按钮一致。 */
+export function NewSessionAgentChip() {
+  const { selected } = useSelectedAgent();
+  const name = selected ? selected.name : "普通会话";
+  return (
+    <AgentMenu>
+      <PlainButton aria-label="选择和谁开始" className={cn(TEXT_BUTTON_CLASS, "text-text-main")}>
+        {selected ? <AgentAvatar id={selected.id} avatar={selected.avatar} size={16} /> : <BaseTile size={16} />}
+        <span className="min-w-0 truncate">{name}</span>
+        <ChevronDown className="shrink-0 opacity-70" size={12} aria-hidden="true" />
+      </PlainButton>
+    </AgentMenu>
   );
 }

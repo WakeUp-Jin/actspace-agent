@@ -39,7 +39,7 @@ import { useAgent } from "./space/model/use-roster";
 import { useSpaceNav } from "./space/nav/space-nav-context";
 import { AgentSessionBanner } from "./space/roster/AgentSessionBanner";
 import { GrownAgentCard } from "./space/roster/GrownAgentCard";
-import { NewSessionAgentPicker, newSessionPlaceholder } from "./space/roster/NewSessionAgentPicker";
+import { NewSessionAgentChip, NewSessionHero, newSessionPlaceholder } from "./space/roster/NewSessionAgentPicker";
 
 /** Harness 工程师的运行记录：能看，不能在里面继续对话。 */
 const HARNESS_ENGINEER_READ_ONLY = "这是 Harness 工程师的运行记录";
@@ -57,7 +57,7 @@ const MESSAGE_STACK_CLASS =
 const INITIAL_COMPOSER_SCROLL_CLASS =
   "initial-composer-scroll relative col-start-1 row-start-1 h-full min-h-0 min-w-0 overflow-auto bg-surface pb-6 [scrollbar-gutter:stable_both-edges]";
 const INITIAL_COMPOSER_STAGE_CLASS =
-  "initial-composer-stage flex h-full min-h-[420px] items-center justify-center px-[var(--conversation-inline-padding)]";
+  "initial-composer-stage flex h-full min-h-[420px] flex-col items-center justify-center px-[var(--conversation-inline-padding)]";
 const COMPOSER_ZONE_CLASS = "composer-zone col-start-1 row-start-2 grid min-w-0 w-full gap-3 overflow-visible pb-5";
 // 距顶部小于该距离时预取更早消息，让用户上滑时历史已经接上，而不是撞到顶部再等。
 const EARLIER_PRELOAD_THRESHOLD_PX = 240;
@@ -480,9 +480,10 @@ export function ConversationView({
       {resolvedSessionReady ? (
         <div className={isInitialComposer ? INITIAL_COMPOSER_SCROLL_CLASS : COMPOSER_ZONE_CLASS} style={activeView === "trajectory" ? { display: "none" } : undefined} aria-hidden={activeView === "trajectory"}>
           <div className={isInitialComposer ? INITIAL_COMPOSER_STAGE_CLASS : "contents"}>
-            {isInitialComposer && !sessionId ? <NewSessionAgentPicker className="mb-4" /> : null}
+            {isInitialComposer && !sessionId ? <NewSessionHero className="mb-6" /> : null}
             <ConversationComposerSlot
               surface={isInitialComposer ? "initial" : "followup"}
+              initialLeading={isInitialComposer && !sessionId ? <NewSessionAgentChip /> : undefined}
               {...composerSlotProps}
               reviewSummary={isInitialComposer ? undefined : reviewSummary}
               onOpenReview={isInitialComposer ? undefined : onOpenReview}

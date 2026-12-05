@@ -25,6 +25,7 @@ type ConversationComposerSlotProps = Pick<
   | "onConnectHost"
   | "readOnlyReason"
   | "placeholder"
+  | "initialLeading"
 >;
 
 /**
