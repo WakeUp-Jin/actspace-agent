@@ -38,7 +38,7 @@ export function AgentRunBlock({
         title={title}
         onClick={() => onOpen?.(message.transcriptRef?.runId)}
       >
-        <AgentAvatar identity={agentIdentity(message)} size={20} />
+        <AgentAvatar identity={agentIdentity(message)} ordinal={message.ordinal} size={20} />
         <span className={NAME_CLASS}>{name}</span>
         <span className={TYPE_CLASS}>{kind}</span>
         {message.background ? <BackgroundTag /> : null}

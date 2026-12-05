@@ -1,30 +1,26 @@
 import { useState } from "react";
 import { Check, CircleExclamationPoint, LoaderCircle, Square } from "lucide-react";
-import { resolveModelSpecByApiModel, subagentListStatusLabel, type MessageBlock, type SubagentListStatus } from "@actspace/shared";
-import companion1 from "../../assets/subagents/companion-1.webp";
-import companion2 from "../../assets/subagents/companion-2.webp";
-import companion3 from "../../assets/subagents/companion-3.webp";
-import companion4 from "../../assets/subagents/companion-4.webp";
-import companion5 from "../../assets/subagents/companion-5.webp";
-import companion6 from "../../assets/subagents/companion-6.webp";
-import companion7 from "../../assets/subagents/companion-7.webp";
-import companion8 from "../../assets/subagents/companion-8.webp";
-import companion9 from "../../assets/subagents/companion-9.webp";
+import { AGENT_AVATAR_COUNT, resolveModelSpecByApiModel, subagentAvatarNumber, subagentListStatusLabel, type MessageBlock, type SubagentListStatus } from "@actspace/shared";
+import { companionFor } from "../space/avatar/avatar-assets";
 import "./agent-activity.css";
 
 type AgentMessage = Extract<MessageBlock, { kind: "agent" }>;
-const companions = [companion1, companion2, companion3, companion4, companion5, companion6, companion7, companion8, companion9];
 
 /** 对话卡片和右侧面板用同一个身份：子智能体 id（老会话是子会话 id），分页、刷新都不变。 */
 export function agentIdentity(message: AgentMessage): string { return message.transcriptRef?.runId ?? message.id; }
 
-export function agentAvatarSource(identity: string): string {
+/**
+ * 头像按派出顺序取号（有 `ordinal` 就用它，同一个会话里不会撞）；
+ * 没有序号的老数据才退回 id 哈希，哈希同样对张数取余。
+ */
+export function agentAvatarSource(identity: string, ordinal?: number): string {
+  if (ordinal !== undefined && ordinal >= 1) return companionFor(subagentAvatarNumber(ordinal));
   // Avoid render-order allocation: paginated history must not change identities.
   let hash = 2166136261;
   for (let index = 0; index < identity.length; index += 1) {
     hash = Math.imul(hash ^ identity.charCodeAt(index), 16777619);
   }
-  return companions[(hash >>> 0) % companions.length];
+  return companionFor(((hash >>> 0) % AGENT_AVATAR_COUNT) + 1);
 }
 
 /** 子 Agent 用的模型：模型表里能找到就用显示名，否则原样显示请求里的模型 id。 */
@@ -35,8 +31,8 @@ export function agentModelLabel(model: string | undefined): string | undefined {
 
 const avatarSizeClass = { 18: "h-[18px] w-[18px] rounded-act-xs", 20: "h-5 w-5 rounded-act-xs", 28: "h-7 w-7 rounded-act-md", 32: "h-8 w-8 rounded-act-md" } as const;
 
-export function AgentAvatar({ identity, size = 32 }: { identity: string; size?: 18 | 20 | 28 | 32 }) {
-  return <img src={agentAvatarSource(identity)} alt="" aria-hidden="true" draggable={false} width={size} height={size}
+export function AgentAvatar({ identity, ordinal, size = 32 }: { identity: string; ordinal?: number; size?: 18 | 20 | 28 | 32 }) {
+  return <img src={agentAvatarSource(identity, ordinal)} alt="" aria-hidden="true" draggable={false} width={size} height={size}
     className={`shrink-0 bg-surface-subtle object-cover ${avatarSizeClass[size]}`} />;
 }
 

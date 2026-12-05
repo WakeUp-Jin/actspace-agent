@@ -296,7 +296,7 @@ export class SubagentManager implements SubagentHostPort {
       if (target !== rootId) return tree.agents[target] ? fail("INVALID_TARGET", messages.SIBLING_MESSAGE_BLOCKED) : fail("UNKNOWN_AGENT", messages.unknownAgent(target));
       const sender = tree.agents[input.sessionId];
       const running = this.options.isSessionRunning(rootId);
-      await new MainAgentInbox(root).enqueue(messages.agentMessage(input.sessionId, "child", input.message), { taskId: input.sessionId, kind: "agent_message", title: sender?.description ?? input.sessionId, status: "message" }, { source: "agent_message", senderId: input.sessionId });
+      await new MainAgentInbox(root).enqueue(messages.agentMessage(input.sessionId, "child", input.message), { taskId: input.sessionId, kind: "agent_message", title: sender?.description ?? input.sessionId, status: "message", ...(sender ? { ordinal: sender.ordinal } : {}) }, { source: "agent_message", senderId: input.sessionId });
       await root.flush();
       this.options.wake(rootId);
       return ok(messages.messageDelivered(rootId, running));

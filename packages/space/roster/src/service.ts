@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
 import { removeAgentConfig } from "@actspace/harness-repo";
-import { homePath, SpaceServiceError, type AgentConfigSummary, type AgentCreateInput, type AgentDeletePreview, type AgentDetail, type AgentPatch, type AgentRecord,
+import { homePath, nextAgentAvatar, SpaceServiceError, type AgentConfigSummary, type AgentCreateInput, type AgentDeletePreview, type AgentDetail, type AgentPatch, type AgentRecord,
   type AgentScope, type AgentSessionSummary, type AgentSpaceMembership, type RosterChange, type RosterListOptions, type RosterService, type SpaceRecord } from "@actspace/shared";
 import type { RuntimeSessionListItem } from "@actspace/shared/runtime-v2";
 import { assertAgentId, immutableRecord, loadAgents, validScope, writeAgent } from "./storage.js";
@@ -26,7 +26,23 @@ export class AgentRoster implements RosterService {
   readonly #ready: Promise<void>;
 
   constructor(private readonly options: RosterOptions) {
-    this.#ready = loadAgents(options.dataRoot).then(records => { for (const record of records) this.#agents.set(record.id, record); });
+    this.#ready = loadAgents(options.dataRoot).then(async records => {
+      for (const record of records) this.#agents.set(record.id, record);
+      await this.#assignMissingAvatars();
+    });
+  }
+
+  /**
+   * 头像是 0（升级迁移写的，或老版本建的）的记录，按创建时间从早到晚补号：每补一个都计入已用，写回文件。
+   * 写失败不挡启动，这一条下次启动再补。
+   */
+  async #assignMissingAvatars(): Promise<void> {
+    const missing = [...this.#agents.values()].filter(agent => agent.avatar === 0).sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+    for (const agent of missing) {
+      const next = immutableRecord({ ...agent, avatar: nextAgentAvatar([...this.#agents.values()].map(item => item.avatar)) });
+      try { await writeAgent(this.options.dataRoot, next); } catch (error) { this.options.onObserverError?.(error); continue; }
+      this.#agents.set(next.id, next);
+    }
   }
 
   async ready(): Promise<void> { await this.#ready; }
@@ -55,11 +71,13 @@ export class AgentRoster implements RosterService {
     // Snapshot input before queuing; later caller mutation cannot change the pending write.
     const scope = input.scope ?? "global";
     if (!validScope(scope)) throw new SpaceServiceError("INVALID_ARGUMENT", "Agent scope must be global, a Space or a session.");
-    const next = immutableRecord({ schemaVersion: 1, id: input.id ?? `agt_${randomUUID()}`, name: typeof input.name === "string" ? input.name.trim() : input.name, description: input.description ?? "",
+    const draft = immutableRecord({ schemaVersion: 1, id: input.id ?? `agt_${randomUUID()}`, name: typeof input.name === "string" ? input.name.trim() : input.name, description: input.description ?? "",
       avatar: input.avatar ?? 0, model: input.model ?? null, scope,
       origin: input.origin ?? (scope === "global" ? "user" : "space" in scope ? "coordinator" : "evolved"), createdAt: new Date().toISOString() });
     return this.#mutate(async () => {
-      if (this.#agents.has(next.id)) throw new SpaceServiceError("CONFLICT", `Agent ${next.id} already exists.`);
+      if (this.#agents.has(draft.id)) throw new SpaceServiceError("CONFLICT", `Agent ${draft.id} already exists.`);
+      // 没指定头像（或给 0）：在现有全部 Agent 里取用得最少的号，排在队列里取，连着建几个也不会撞。
+      const next = draft.avatar === 0 ? immutableRecord({ ...draft, avatar: nextAgentAvatar([...this.#agents.values()].map(agent => agent.avatar)) }) : draft;
       await writeAgent(this.options.dataRoot, next);
       this.#agents.set(next.id, next);
       this.#emit({ type: "added", agent: next });

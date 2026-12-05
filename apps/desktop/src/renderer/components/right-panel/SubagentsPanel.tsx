@@ -143,7 +143,7 @@ function SubagentRow({ agent, stopping, stoppable, onOpen, onStop }: { agent: Su
   const idleClass = stopping || !stoppable ? "" : " group-hover/row:opacity-0 group-focus-within/row:opacity-0";
   return <div className="group/row flex items-center rounded-act-md transition-colors duration-(--motion-fast) hover:bg-hover-overlay">
     <button type="button" className={rowClass} onClick={onOpen}>
-      <AgentAvatar identity={agent.agentId} size={28} />
+      <AgentAvatar identity={agent.agentId} ordinal={agent.ordinal} size={28} />
       <span className="flex min-w-0 flex-1 flex-col gap-px">
         <span className="truncate text-act-sm text-text-main" title={agent.description}>{agent.description}</span>
         {line ? <span className={`flex min-w-0 text-act-xs ${agent.status === "failed" ? "text-on-danger" : "text-text-faint"}`}>
@@ -188,7 +188,7 @@ function SubagentDetail({ sessionId, item, view, controls, onToggleView, onBack,
     <header className="flex h-11 shrink-0 items-center gap-1.5 border-b border-line pl-1.5 pr-2">
       <IconButton label="返回子 Agent 列表" tooltip="返回" onClick={onBack}><ChevronLeft size={16} /></IconButton>
       <div className="flex min-w-28 flex-1 items-center gap-2" title={[item.description, kindLabel(item), item.background ? "后台" : undefined].filter(Boolean).join(" · ")}>
-        <AgentAvatar identity={item.agentId} size={18} />
+        <AgentAvatar identity={item.agentId} ordinal={item.ordinal} size={18} />
         <h2 className="m-0 min-w-0 truncate text-act-sm font-medium">{item.description}</h2>
       </div>
       <span className="flex min-w-0 shrink items-center gap-2 px-1 text-act-xs text-text-faint">

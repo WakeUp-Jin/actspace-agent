@@ -13,7 +13,7 @@ afterEach(() => { vi.useRealTimers(); });
 
 const event = (id: string, type: SessionEvent["type"], payload: unknown = {}): SessionEvent => ({ id, sessionId: "child", agentRunId: "run", type, timestamp: "2026-11-04T09:05:00.000Z", schemaVersion: 2, payload } as SessionEvent);
 const agent = (agentId: string, status: SubagentListItem["status"], extra: Partial<SubagentListItem> = {}): SubagentListItem => ({
-  agentId, kind: "local", preset: "general", description: agentId, status, activationCount: 1, background: false,
+  agentId, ordinal: 1, kind: "local", preset: "general", description: agentId, status, activationCount: 1, background: false,
   createdAt: "2026-11-04T09:05:00.000Z", activeSince: "2026-11-04T09:05:00.000Z", transcriptPath: `/data/${agentId}.jsonl`, ...extra,
 });
 

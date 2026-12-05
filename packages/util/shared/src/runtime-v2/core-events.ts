@@ -106,7 +106,11 @@ export type CoreRequestIds = { readonly requestId: string; readonly turnId: stri
 
 export type CoreInboxTarget = "next-step" | "next-turn";
 /** 后台任务通知的展示信息；模型只读 `content`。 */
-export type CoreInboxNotice = { readonly taskId: string; readonly kind: string; readonly title: string; readonly status: string };
+export type CoreInboxNotice = {
+  readonly taskId: string; readonly kind: string; readonly title: string; readonly status: string;
+  /** 子智能体来信：发信人在这条会话里第几个派出（从 1 数），来信卡片的头像按它取号。 */
+  readonly ordinal?: number;
+};
 
 /**
  * 辅助请求（会话标题、压缩、图片识别、自动审批）的身份。会话标题和压缩不属于某一次工具调用，不带那四个 id，

@@ -3,7 +3,7 @@ import { agentMessageBody, type MessageBlock } from "@actspace/shared";
 import { AgentAvatar, AgentStatus } from "./AgentIdentity";
 import { MarkdownProse } from "./MarkdownProse";
 import { observeOverflow } from "./overflow-observer";
-import { useSubagentStatus } from "./subagent-status-context";
+import { useSubagentOrdinal, useSubagentStatus } from "./subagent-status-context";
 import { Button } from "../ui/Button";
 
 type BackgroundNoticeMessage = Extract<MessageBlock, { kind: "background_notice" }>;
@@ -26,6 +26,8 @@ export const SUBAGENT_CARD_SHELL = { card: CARD_CLASS, header: HEADER_CLASS, nam
 /** 子智能体发来的消息；`taskId` 是发送方的子智能体 id。 */
 export const SubagentMessageCard = memo(function SubagentMessageCard({ message, onOpenSubagent }: { message: BackgroundNoticeMessage; onOpenSubagent?: (agentId: string) => void }) {
   const status = useSubagentStatus(message.taskId);
+  // 来信自带发信人序号；老来信没有，就用同一会话里它的派发卡片的序号。
+  const ordinal = useSubagentOrdinal(message.taskId);
   const body = agentMessageBody(message.content);
   const [expanded, setExpanded] = useState(false);
   const [overflowing, setOverflowing] = useState(false);
@@ -51,7 +53,7 @@ export const SubagentMessageCard = memo(function SubagentMessageCard({ message, 
           title={message.title}
           onClick={() => onOpenSubagent?.(message.taskId)}
         >
-          <AgentAvatar identity={message.taskId} size={20} />
+          <AgentAvatar identity={message.taskId} ordinal={message.ordinal ?? ordinal} size={20} />
           <span className={NAME_CLASS}>{message.title}</span>
           <span className={TAG_CLASS}>来信</span>
           {status ? <AgentStatus status={status} /> : null}

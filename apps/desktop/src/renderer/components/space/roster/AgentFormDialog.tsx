@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { AgentRecord, UsableModelView } from "@actspace/shared";
+import { AGENT_AVATAR_COUNT, type AgentRecord, type UsableModelView } from "@actspace/shared";
 import { createAgent, updateAgent } from "../../../api/agents";
 import { modelsApi } from "../../../api/models";
 import { describeFailure } from "../../../hooks/use-async-load";
@@ -13,13 +13,13 @@ import { modelSelectOptions, refToValue, valueToRef } from "./agent-model-option
 import { FieldInput, FieldTextarea, FormError, FormField } from "./FormField";
 
 /** 新建 / 编辑 Agent（界面规范第 13 节）。字段只有四个：名字、说明、头像、模型；新建的用底座配置起步。 */
-/** 表单里能选的头像序号（界面规范：5 选 1）。 */
-export const AVATAR_CHOICES: readonly number[] = [1, 2, 3, 4, 5];
+/** 表单里能选的头像序号（界面规范：21 选 1，7 列 3 行）。 */
+export const AVATAR_CHOICES: readonly number[] = Array.from({ length: AGENT_AVATAR_COUNT }, (_, index) => index + 1);
 
 export function AgentFormDialog({ agent, nextAvatar, onClose, onSaved, notify }: {
   /** 有就是编辑，没有就是新建。 */
   agent?: AgentRecord;
-  /** 新建时默认选哪个头像（按名册数量轮着取）。 */
+  /** 新建时默认选哪个头像（名册里用得最少的号，一样少取小号）。 */
   nextAvatar?: number;
   onClose: () => void;
   onSaved: (agent: AgentRecord, created: boolean) => void;
@@ -76,7 +76,7 @@ export function AgentFormDialog({ agent, nextAvatar, onClose, onSaved, notify }:
             <FieldTextarea id="agent-form-description" rows={2} value={description} placeholder="例如：写发布公告" onChange={(event) => setDescription(event.target.value)} />
           </FormField>
           <FormField label="头像">
-            <div role="radiogroup" aria-label="头像" className="flex gap-2">
+            <div role="radiogroup" aria-label="头像" className="grid grid-cols-7 gap-2">
               {AVATAR_CHOICES.map((choice) => (
                 <PlainButton
                   key={choice}

@@ -361,6 +361,7 @@ function buildToolBlock(toolCallId: string, tool: ToolEntry, now: string, agentR
       subagentKind: tool.preview.subagentKind,
       preset: tool.preview.preset,
       activationCount: tool.preview.activationCount,
+      ordinal: tool.preview.ordinal,
       transcriptPath: tool.preview.transcriptPath,
       model: tool.preview.model,
       background: tool.preview.background,

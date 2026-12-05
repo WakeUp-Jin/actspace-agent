@@ -127,7 +127,7 @@ function item(view: SubagentView, requestModel: string | undefined, callArgs: Re
   const args = view.legacy ? callArgs.get(view.callId) : undefined;
   const legacyDescription = typeof args?.description === "string" && args.description ? args.description : typeof args?.task === "string" ? firstLine(args.task) : undefined;
   return {
-    agentId: view.agentId, kind: view.kind, ...(view.preset ? { preset: view.preset } : {}), ...(view.legacy ? { legacy: true } : {}),
+    agentId: view.agentId, ordinal: view.ordinal, kind: view.kind, ...(view.preset ? { preset: view.preset } : {}), ...(view.legacy ? { legacy: true } : {}),
     description: view.description || legacyDescription || (view.preset === "explore" ? "Explore" : "Agent"),
     status: listStatus(view), activationCount: view.activations.length,
     ...(model ? { model } : {}), background: first?.background === true,
@@ -158,6 +158,13 @@ export function subagentStatusByAgent(blocks: readonly MessageBlock[]): Readonly
   const statuses = new Map<string, SubagentCardStatus>();
   for (const block of blocks) if (block.kind === "agent" && block.transcriptRef?.runId) statuses.set(block.transcriptRef.runId, block.status);
   return statuses;
+}
+
+/** 消息列表里每个子智能体的派出序号（子智能体 id → ordinal），取自派发卡片；老来信没带序号时用它查发信人的头像号。 */
+export function subagentOrdinalByAgent(blocks: readonly MessageBlock[]): ReadonlyMap<string, number> {
+  const ordinals = new Map<string, number>();
+  for (const block of blocks) if (block.kind === "agent" && block.transcriptRef?.runId && block.ordinal !== undefined) ordinals.set(block.transcriptRef.runId, block.ordinal);
+  return ordinals;
 }
 
 function firstLine(value: string): string | undefined { return value.split(/\r?\n/).find((line) => line.trim())?.trim(); }

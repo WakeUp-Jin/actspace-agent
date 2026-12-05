@@ -320,7 +320,7 @@ describe("SubagentManager", () => {
     expect(await f.manager.sendMessage({ sessionId: a, callId: "s1", agentId: b, message: "I own auth.ts." })).toEqual({ ok: false, code: "INVALID_TARGET", text: "A subagent can only send messages to its parent." });
     expect(pendingTexts(f.live.get(b)!)).toEqual([]);
     expect(await f.manager.sendMessage({ sessionId: a, callId: "s2", agentId: "root", message: "Halfway done." })).toEqual({ ok: true, text: "Message delivered to root (it was idle and will read it now)." });
-    expect(new MainAgentInbox(f.root).pending()[0]).toMatchObject({ source: "agent_message", senderId: a, content: `<agent_message from="${a}" relation="child">\nHalfway done.\n</agent_message>`, notice: { taskId: a, kind: "agent_message", title: "a", status: "message" } });
+    expect(new MainAgentInbox(f.root).pending()[0]).toMatchObject({ source: "agent_message", senderId: a, content: `<agent_message from="${a}" relation="child">\nHalfway done.\n</agent_message>`, notice: { taskId: a, kind: "agent_message", title: "a", status: "message", ordinal: 1 } });
     expect(f.woken).toEqual(["root"]);
     f.setRootRunning(true);
     expect(await f.manager.sendMessage({ sessionId: a, callId: "s2b", agentId: "root", message: "Almost." })).toEqual({ ok: true, text: "Message delivered to root (running; it will see it at its next step)." });

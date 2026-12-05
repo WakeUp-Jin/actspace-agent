@@ -33,6 +33,8 @@ export type SubagentActivationView = {
 
 export type SubagentView = {
   readonly agentId: string;
+  /** 这条会话里第几个派出的子智能体（从 1 数）；头像按它取号。 */
+  readonly ordinal: number;
   readonly kind: SubagentKind;
   readonly preset?: SubagentPreset;
   readonly description: string;
@@ -102,7 +104,7 @@ function spawned(state: SubagentTree, data: Readonly<Record<string, RuntimeJsonV
   if (state.agents[agentId]) return state;
   const toolNames = Array.isArray(data.toolNames) ? data.toolNames.filter((name): name is string => typeof name === "string") : undefined;
   const view: SubagentView = {
-    agentId, kind: data.kind, description, transcriptPath, callId, createdAt, legacy: false, status: "closed", activations: [],
+    agentId, ordinal: state.order.length + 1, kind: data.kind, description, transcriptPath, callId, createdAt, legacy: false, status: "closed", activations: [],
     ...(oneOf(data.preset, SUBAGENT_PRESETS) ? { preset: data.preset } : {}),
     ...(typeof data.inheritedThroughSeq === "number" ? { inheritedThroughSeq: data.inheritedThroughSeq } : {}),
     ...(toolNames ? { toolNames } : {}),
@@ -143,7 +145,7 @@ function legacyRequested(state: SubagentTree, data: Readonly<Record<string, Runt
   const agentId = text(data.childSessionId), activationId = text(data.invocationId), callId = text(data.parentCallId);
   if (!agentId || !activationId || !callId || state.agents[agentId]) return state;
   const view: SubagentView = {
-    agentId, kind: "local", preset: data.presetId === "actspace.explore" ? "explore" : "general", description: "", transcriptPath: "", callId, createdAt: time,
+    agentId, ordinal: state.order.length + 1, kind: "local", preset: data.presetId === "actspace.explore" ? "explore" : "general", description: "", transcriptPath: "", callId, createdAt: time,
     legacy: true, status: "running", activations: [{ activationId, trigger: "spawn", callId, background: false, startedAt: time }],
   };
   return { order: [...state.order, agentId], agents: { ...state.agents, [agentId]: view } };

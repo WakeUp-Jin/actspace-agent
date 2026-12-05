@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { SPACE_COLORS, BALL_COLORS, ballColorFor, ballFor, companionFor, hashId, spaceColorAt, spaceImageFor } from "../components/space/avatar/avatar-assets";
+import { AGENT_AVATAR_COUNT } from "@actspace/shared";
+import { SPACE_COLORS, BALL_COLORS, COMPANION_COUNT, ballColorFor, ballFor, companionFor, hashId, spaceColorAt, spaceImageFor } from "../components/space/avatar/avatar-assets";
 
 describe("space avatar assets", () => {
   it("hashId 和 demo 一致", () => {
@@ -29,11 +30,13 @@ describe("space avatar assets", () => {
     expect(spaceImageFor("unknown")).toContain("space-peach");
   });
 
-  it("companionFor 取 1..9 的角色图", () => {
-    const all = Array.from({ length: 9 }, (_, i) => companionFor(i + 1));
-    expect(new Set(all).size).toBe(9);
+  it("companionFor 取 1..21 的角色图，张数和 shared 的 AGENT_AVATAR_COUNT 一致", () => {
+    expect(COMPANION_COUNT).toBe(AGENT_AVATAR_COUNT);
+    const all = Array.from({ length: AGENT_AVATAR_COUNT }, (_, i) => companionFor(i + 1));
+    expect(new Set(all).size).toBe(AGENT_AVATAR_COUNT);
     expect(companionFor(2)).toContain("companion-2");
+    expect(companionFor(21)).toContain("companion-21");
     expect(companionFor(0)).toBe(all[0]);
-    expect(companionFor(99)).toBe(all[8]);
+    expect(companionFor(99)).toBe(all[AGENT_AVATAR_COUNT - 1]);
   });
 });

@@ -21,7 +21,7 @@ vi.mock("@actspace/shared", async (importOriginal) => ({
 }));
 
 const item = (agentId: string, status: SubagentListItem["status"], extra: Partial<SubagentListItem> = {}): SubagentListItem => ({
-  agentId, kind: "local", preset: "general", description: agentId, status, activationCount: 1, background: false,
+  agentId, ordinal: 1, kind: "local", preset: "general", description: agentId, status, activationCount: 1, background: false,
   createdAt: "2026-11-04T09:05:00.000Z", activeSince: "2026-11-04T09:05:00.000Z", transcriptPath: `/data/sessions/${agentId}.jsonl`, ...extra,
 });
 const panel = (focus?: Parameters<typeof SubagentsPanel>[0]["focus"]) => render(<TooltipProvider><RightPanelProvider initialOpen><SubagentsPanel sessionId="parent" focus={focus} /></RightPanelProvider></TooltipProvider>);

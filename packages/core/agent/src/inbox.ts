@@ -65,6 +65,7 @@ function record(value: RuntimeJsonValue): Readonly<Record<string, RuntimeJsonVal
 function text(value: RuntimeJsonValue | undefined): string | null { return typeof value === "string" ? value : null; }
 function inboxNotice(value: RuntimeJsonValue | undefined): InboxNotice | undefined {
   const data = record(value ?? null), taskId = text(data.taskId), kind = text(data.kind), title = text(data.title), status = text(data.status);
-  return taskId === null || kind === null || title === null || status === null ? undefined : { taskId, kind, title, status };
+  const ordinal = typeof data.ordinal === "number" && Number.isFinite(data.ordinal) ? data.ordinal : undefined;
+  return taskId === null || kind === null || title === null || status === null ? undefined : { taskId, kind, title, status, ...(ordinal === undefined ? {} : { ordinal }) };
 }
 function isWakeSource(source: InboxSource | undefined): boolean { return source !== undefined && INBOX_WAKE_SOURCES.includes(source); }

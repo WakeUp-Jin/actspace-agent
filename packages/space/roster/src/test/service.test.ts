@@ -20,6 +20,33 @@ async function setup(options: Partial<ConstructorParameters<typeof AgentRoster>[
 }
 
 describe("AgentRoster", () => {
+  it("assigns avatars in order when none is given, and reuses a freed number", async () => {
+    const { roster } = await setup();
+    const [a, b, c] = [await roster.create({ name: "A" }), await roster.create({ name: "B" }), await roster.create({ name: "C" })];
+    expect([a.avatar, b.avatar, c.avatar]).toEqual([1, 2, 3]);
+    await roster.delete(b.id);
+    expect((await roster.create({ name: "D" })).avatar).toBe(2);
+    expect((await roster.create({ name: "E", avatar: 9 })).avatar).toBe(9);
+  });
+
+  it("fills avatar 0 records on load by creation time and rewrites the files", async () => {
+    const { dataRoot } = await setup();
+    const write = async (id: string, createdAt: string) => {
+      const path = homePath(dataRoot, "agents", id, "agent.json");
+      await mkdir(join(path, ".."), { recursive: true });
+      await writeFile(path, JSON.stringify({ schemaVersion: 1, id, name: id, description: "", avatar: 0, model: null, scope: "global", origin: "migrated", createdAt }));
+      return path;
+    };
+    const late = await write("agt_late", "2026-02-01T00:00:00.000Z");
+    const early = await write("agt_early", "2026-01-01T00:00:00.000Z");
+    const roster = new AgentRoster({ dataRoot });
+    await roster.ready();
+    expect((await roster.get("agt_early"))?.avatar).toBe(1);
+    expect((await roster.get("agt_late"))?.avatar).toBe(2);
+    expect(JSON.parse(await readFile(early, "utf8")).avatar).toBe(1);
+    expect(JSON.parse(await readFile(late, "utf8")).avatar).toBe(2);
+  });
+
   it("reports missing Agents in Chinese without exposing their internal id", async () => {
     const { roster } = await setup();
     const missing = "agt_missing_after_failed_growth";
@@ -35,7 +62,7 @@ describe("AgentRoster", () => {
     const changes: RosterChange[] = [];
     const remove = roster.observe(change => changes.push(change));
     const agent = await roster.create({ name: "  Reviewer  " });
-    expect(agent).toMatchObject({ schemaVersion: 1, name: "Reviewer", scope: "global", origin: "user", model: null, avatar: 0 });
+    expect(agent).toMatchObject({ schemaVersion: 1, name: "Reviewer", scope: "global", origin: "user", model: null, avatar: 1 });
     expect(agent.id).toMatch(/^agt_/);
     const path = homePath(dataRoot, "agents", agent.id, "agent.json");
     expect((await stat(path)).mode & 0o777).toBe(0o600);

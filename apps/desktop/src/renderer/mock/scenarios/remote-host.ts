@@ -19,8 +19,8 @@ export function remoteHostScenario({ db }: MockClock): MockHandlers | void {
   seedSession(db, { title: "GPU：训练日志", minutesAgo: 120, hostId: "gpu-server", turns: [["看一下昨晚的训练日志。", "第 12 个 epoch 后 loss 稳定在 0.31。"]] });
   const now = Date.now();
   const agents: SubagentListItem[] = [
-    { agentId: "devbox-explore", kind: "local", preset: "explore", description: "查找集成测试的入口", status: "running", activationCount: 1, background: false, createdAt: new Date(now - 40_000).toISOString(), activeSince: new Date(now - 40_000).toISOString(), transcriptPath: "/home/dev/.actspace/sessions/devbox-explore/transcript.md" },
-    { agentId: "devbox-agent", kind: "local", preset: "general", description: "整理失败用例的原因", status: "ended", activationCount: 1, background: false, createdAt: new Date(now - 300_000).toISOString(), activeSince: new Date(now - 300_000).toISOString(), endedAt: new Date(now - 240_000).toISOString(), transcriptPath: "/home/dev/.actspace/sessions/devbox-agent/transcript.md", result: "没有失败用例，42 个全部通过。" },
+    { agentId: "devbox-explore", ordinal: 1, kind: "local", preset: "explore", description: "查找集成测试的入口", status: "running", activationCount: 1, background: false, createdAt: new Date(now - 40_000).toISOString(), activeSince: new Date(now - 40_000).toISOString(), transcriptPath: "/home/dev/.actspace/sessions/devbox-explore/transcript.md" },
+    { agentId: "devbox-agent", ordinal: 2, kind: "local", preset: "general", description: "整理失败用例的原因", status: "ended", activationCount: 1, background: false, createdAt: new Date(now - 300_000).toISOString(), activeSince: new Date(now - 300_000).toISOString(), endedAt: new Date(now - 240_000).toISOString(), transcriptPath: "/home/dev/.actspace/sessions/devbox-agent/transcript.md", result: "没有失败用例，42 个全部通过。" },
   ];
   const tasks: BackgroundBashTaskView[] = [
     { taskId: "devbox-watch", callId: "devbox-call-watch", description: "监听构建", command: "pnpm build --watch", cwd: "/home/dev/api", sandboxed: true, status: "running", startedAt: now - 75_000 },

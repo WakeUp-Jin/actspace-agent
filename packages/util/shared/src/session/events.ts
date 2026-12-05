@@ -66,6 +66,8 @@ export type BackgroundNotice = {
   taskKind: "bash" | "agent" | "subagent" | "agent_message" | "plugin-edit" | "evaluation" | "space";
   title: string;
   status: string;
+  /** 子智能体来信（`agent_message`）：发信人第几个派出（从 1 数），头像按它取号；老数据没有。 */
+  ordinal?: number;
   /**
    * true：这条通知唤醒了空闲会话、开启了这一轮，作为这一轮开头的分隔行；
    * false：在进行中的一轮里被读到（运行中完成的任务、重启后补报的通知），分隔行留在这一轮里它被读到的位置。
