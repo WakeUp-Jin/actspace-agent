@@ -288,6 +288,7 @@ export function defaultHandlers(clock: MockClock): MockHandlers {
     },
     hosts: {
       ...createHandsMock(clock),
+      cancelPairing: async () => undefined,
       // 只回应 host.describe（运行位置菜单、设置页读角色和模型）；别的 Host 方法 mock 里没有数据。
       call: async ({ hostId, method }) => {
         if (method === "host.describe") return mockHostDescription(db, hostId);

@@ -2,6 +2,7 @@ import { safeStorage } from "electron";
 import { mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import { dirname } from "node:path";
 import { randomUUID } from "node:crypto";
+import { abortable } from "./pairing";
 /** Main process only. A missing platform keyring never falls back to plaintext. */
 export class HostCredentials {
   #tail: Promise<unknown> = Promise.resolve();
@@ -24,21 +25,38 @@ export class HostCredentials {
     if (decrypted.shouldReEncrypt) await this.set(hostId, decrypted.result).catch(() => undefined);
     return decrypted.result;
   }
+  async prepare(token: string, signal?: AbortSignal): Promise<string> {
+    signal?.throwIfAborted();
+    await abortable(this.#available(), signal);
+    signal?.throwIfAborted();
+    return (await abortable(safeStorage.encryptStringAsync(token), signal)).toString("base64");
+  }
   set(hostId: string, token: string | undefined): Promise<void> {
-    const next = this.#tail.then(async () => {
-      await this.#available();
+    return this.#write(hostId, async () => token === undefined ? undefined : await this.prepare(token));
+  }
+  /** Only encrypted bytes reach the serialized file writer; deletion needs no OS authorization. */
+  commit(hostId: string, encrypted: string | undefined, signal?: AbortSignal, committed?: () => void): Promise<void> {
+    return this.#write(hostId, async () => encrypted, signal, committed);
+  }
+  #write(hostId: string, prepare: () => Promise<string | undefined>, signal?: AbortSignal, committed?: () => void): Promise<void> {
+    const previous = this.#tail;
+    const next = abortable(previous, signal).then(async () => {
+      signal?.throwIfAborted();
+      const encrypted = await prepare();
       const values = await this.#read();
-      if (token === undefined) delete values[hostId]; else Object.defineProperty(values, hostId, { value: (await safeStorage.encryptStringAsync(token)).toString("base64"), enumerable: true, configurable: true });
+      if (encrypted === undefined) delete values[hostId]; else Object.defineProperty(values, hostId, { value: encrypted, enumerable: true, configurable: true });
       await mkdir(dirname(this.path), { recursive: true, mode: 0o700 });
       const temporary = `${this.path}.${randomUUID()}.tmp`;
       try {
         const file = await open(temporary, "wx", 0o600);
         try { await file.writeFile(JSON.stringify(values)); await file.sync(); } finally { await file.close(); }
+        signal?.throwIfAborted();
         await rename(temporary, this.path);
+        committed?.();
         const directory = await open(dirname(this.path), "r");
         try { await directory.sync(); } finally { await directory.close(); }
       } finally { await rm(temporary, { force: true }); }
     });
-    this.#tail = next.catch(() => undefined); return next;
+    this.#tail = Promise.all([previous.catch(() => undefined), next.catch(() => undefined)]).then(() => undefined); return next;
   }
 }

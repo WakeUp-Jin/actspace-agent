@@ -402,9 +402,10 @@ const GUARDS: ReadonlyArray<readonly [InvokeSpec<unknown, unknown>, IpcGuard]> =
   }],
   [contract.subscriptions.retryReply, shape({ spaceId: idField, eventId: idField }, "Invalid reply retry")],
   // Host 配对与调用
-  [contract.hosts.add, shape({ name: "string", code: "string", endpoint: "record" }, "Invalid Host connection")],
+  [contract.hosts.add, shape({ name: "string", code: "string", endpoint: "record", requestId: "string?" }, "Invalid Host connection")],
+  [contract.hosts.cancelPairing, shape({ requestId: "string" }, "Invalid pairing request")],
   [contract.hosts.remove, connectionId],
-  [contract.hosts.addByCode, shape({ code: "string" }, "Invalid connection code")],
+  [contract.hosts.addByCode, shape({ code: "string", requestId: "string?" }, "Invalid connection code")],
   [contract.hosts.handList, NO_INPUT],
   [contract.hosts.setHandEnabled, shape({ connectionId: "string", enabled: "boolean" }, "Invalid Host hand setting")],
   [contract.hosts.reconnect, connectionId],

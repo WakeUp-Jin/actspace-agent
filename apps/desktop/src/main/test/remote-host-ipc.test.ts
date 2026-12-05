@@ -10,7 +10,7 @@ afterEach(() => handlers.clear());
 
 it("applies the shared Host guards before forwarding to the registry", async () => {
   const { window, event } = trustedWindow();
-  const registry = { list: vi.fn(() => []), add: vi.fn(), remove: vi.fn(), reconnect: vi.fn(), call: vi.fn(async () => ({ ok: true })), subscribe: vi.fn(() => () => undefined), subscribeEvents: vi.fn(() => () => undefined), addByCode: vi.fn(async () => ({ id: "c1" })), setHandEnabled: vi.fn(async () => undefined) };
+  const registry = { subscribePairing: vi.fn(() => () => undefined), cancelPairing: vi.fn(async () => undefined), list: vi.fn(() => []), add: vi.fn(), remove: vi.fn(), reconnect: vi.fn(), call: vi.fn(async () => ({ ok: true })), subscribe: vi.fn(() => () => undefined), subscribeEvents: vi.fn(() => () => undefined), addByCode: vi.fn(async () => ({ id: "c1" })), setHandEnabled: vi.fn(async () => undefined) };
   const hands = { views: vi.fn(() => [{ connectionId: "c1" }]), subscribe: vi.fn(() => () => undefined) };
   const activate = vi.fn(async () => undefined);
   const dispose = registerRemoteHostIpc(registry as never, hands as never, () => window as never, activate);
@@ -35,6 +35,9 @@ it("applies the shared Host guards before forwarding to the registry", async () 
   expect(registry.setHandEnabled).toHaveBeenCalledWith("c1", false);
   await expect(handlers.get(RUNTIME_FIXED_RENDERER_CHANNELS.listHostHands)!(event, undefined)).resolves.toEqual([{ connectionId: "c1" }]);
 
+  await expect(handlers.get(HOST_IPC.cancelPairing)!(event, { requestId: 1 })).rejects.toThrow();
+  await handlers.get(HOST_IPC.cancelPairing)!(event, { requestId: "pair-1" });
+  expect(registry.cancelPairing).toHaveBeenCalledWith("pair-1");
   dispose();
   expect(handlers.size).toBe(0);
 });

@@ -58,7 +58,7 @@ it("switches the new server form to an SSH tunnel and pairs with the alias and p
   fireEvent.change(screen.getByLabelText("服务器上的 Host 端口"), { target: { value: "7000" } });
   fireEvent.change(screen.getByLabelText("一次性配对码"), { target: { value: "123456" } });
   await userEvent.click(screen.getByRole("button", { name: "配对并连接" }));
-  await waitFor(() => expect(add).toHaveBeenCalledWith({ name: "云端", endpoint: { kind: "ssh", alias: "my-server", port: 7000 }, code: "123456" }));
+  await waitFor(() => expect(add).toHaveBeenCalledWith({ name: "云端", endpoint: { kind: "ssh", alias: "my-server", port: 7000 }, code: "123456", requestId: expect.any(String) }));
 });
 
 it.each([
