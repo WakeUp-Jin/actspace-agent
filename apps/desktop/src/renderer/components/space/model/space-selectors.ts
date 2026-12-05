@@ -97,11 +97,20 @@ export type ResolvedParty =
   | { readonly kind: "agent"; readonly key: TabKey; readonly name: string; readonly avatar: number | null; readonly local: boolean; readonly deleted: boolean }
   | { readonly kind: "external"; readonly source: string; readonly name: string };
 
-export function resolveParty(detail: SpaceDetail, party: SpaceParty): ResolvedParty {
+/**
+ * 外部发送人的名字。没有名字、或名字就是来源 id（如定时写进来的 `schedule`）时，用来源的显示名，
+ * 不把内部 id 露给用户（规范消息流收敛 4.3）。
+ */
+export function externalSenderName(party: { readonly source: string; readonly name?: string }, sourceLabel?: (source: string) => string | undefined): string {
+  if (party.name && party.name !== party.source) return party.name;
+  return sourceLabel?.(party.source) ?? party.source;
+}
+
+export function resolveParty(detail: SpaceDetail, party: SpaceParty, sourceLabel?: (source: string) => string | undefined): ResolvedParty {
   switch (party.kind) {
     case "user": return { kind: "user" };
     case "coordinator": return { kind: "coordinator", key: COORD_TAB, name: "协调 Agent" };
-    case "external": return { kind: "external", source: party.source, name: party.name ?? party.source };
+    case "external": return { kind: "external", source: party.source, name: externalSenderName(party, sourceLabel) };
     case "agent": {
       const member = detail.members.find((item) => item.agentId === party.agentId);
       return member

@@ -289,11 +289,12 @@ describe("ExternalInputRow（外部消息输入行）", () => {
     }
   });
 
-  it("没有发送人名字的来源（定时）：粗体写来源显示名，不露内部 id，也不在后面再写一遍", () => {
+  it.each([undefined, "schedule"])("没有发送人名字的来源（定时，name=%s）：粗体写来源显示名，不露内部 id，也不在后面再写一遍", (name) => {
     const a = subscription({ id: "sub-a", name: "早报", source: "schedule" });
     setModel({ subscriptions: [a] });
     const base = externalEvent(null, "schedule");
-    block({ ...base, entry: entry("s1", { kind: "external", from: { kind: "external", source: "schedule" }, subscriptionId: a.id, eventId: "evt-s1" }) });
+    const from = name === undefined ? { kind: "external" as const, source: "schedule" } : { kind: "external" as const, source: "schedule", name };
+    block({ ...base, entry: entry("s1", { kind: "external", from, subscriptionId: a.id, eventId: "evt-s1" }) });
     const head = screen.getByRole("button", { expanded: false });
     expect(head).toHaveTextContent("定时");
     expect(head).not.toHaveTextContent("schedule");

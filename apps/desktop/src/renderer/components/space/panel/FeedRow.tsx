@@ -4,6 +4,7 @@ import type { SpaceDetail } from "@actspace/shared";
 import { PlainButton } from "../../ui/PlainButton";
 import { agoText } from "../roster/roster-format";
 import { resolveParty, type ResolvedParty, type SpaceEvent } from "../model/space-selectors";
+import { useSourceDefinitions } from "../settings/source-meta";
 import { AllTile, PartyAvatar } from "./PartyAvatar";
 import { feedClick, feedLine, REPLY_STATE_LABEL, partyName, routeText, shortName, type FeedTag, type FeedTone, type ReplyState } from "./feed-model";
 import type { ReplyStage } from "../model/space-store";
@@ -49,10 +50,12 @@ export type FeedRowProps = {
 
 /** 动态的一行（规范 10.1）。memo：只有这一行的事件、成员头像相关字段变了才重画。 */
 export const FeedRow = /* @__PURE__ */ memo(function FeedRow({ event, detail, stages, fresh, onOpen }: FeedRowProps) {
+  const definitions = useSourceDefinitions();
   const line = feedLine(event, stages);
   if (!line) return null;
-  const from = resolveParty(detail, line.from);
-  const to = line.to.map((party) => resolveParty(detail, party));
+  const sourceLabel = (source: string) => definitions.status === "ready" ? definitions.sources.find((item) => item.kind === source)?.displayName : undefined;
+  const from = resolveParty(detail, line.from, sourceLabel);
+  const to = line.to.map((party) => resolveParty(detail, party, sourceLabel));
   const shown = to.slice(0, MAX_TO);
   const full = line.toAll ? `${partyName(from)} → 全部` : routeText(from, to);
   const goesBoard = feedClick(event, detail).kind === "board";

@@ -3,7 +3,7 @@ import { BOARD_OPEN_TASK_STATUSES, type MemberStatus, type SpaceMessageIndexEntr
 import { PlainButton } from "../../ui/PlainButton";
 import { SourceIcon } from "../panel/SourceIcon";
 import { useSourceDefinitions } from "../settings/source-meta";
-import { COORD_TAB, OUTCOME_LABEL, OUTCOME_REASON, bubblePair, describeNoReply, partyKey, type ResolvedParty, type TabKey } from "../model/space-selectors";
+import { COORD_TAB, OUTCOME_LABEL, OUTCOME_REASON, bubblePair, describeNoReply, externalSenderName, partyKey, type ResolvedParty, type TabKey } from "../model/space-selectors";
 import { viewActions } from "../model/view-store";
 import { ConversationBubble } from "./ConversationBubble";
 import { clockText } from "./clock-text";
@@ -181,8 +181,7 @@ export const ExternalInputRow = memo(function ExternalInputRow({ entry, reply, e
   const definitions = useSourceDefinitions();
   const definition = definitions.status === "ready" ? definitions.sources.find((item) => item.kind === source) : undefined;
   const sourceName = definition?.displayName ?? source;
-  // 没有发送人名字（定时等）时用来源的显示名，不露出 `schedule` 这类内部 id。
-  const sender = entry.from.kind === "external" ? entry.from.name ?? sourceName : "";
+  const sender = entry.from.kind === "external" ? externalSenderName(entry.from, () => sourceName) : "";
   const { subscription } = view;
   const retry = onRetry && entry.eventId ? () => onRetry(entry.eventId as string) : undefined;
   const empty = !entry.preview.trim();

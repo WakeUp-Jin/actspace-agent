@@ -93,6 +93,13 @@ describe("resolveParty / partyKey", () => {
     expect(resolveParty(detail, { kind: "external", source: "feishu", name: "小王" })).toMatchObject({ name: "小王" });
   });
 
+  it("外部来源的名字就是来源 id（定时写进来的 schedule）：用来源显示名", () => {
+    const label = (source: string) => (source === "schedule" ? "定时" : undefined);
+    expect(resolveParty(detail, { kind: "external", source: "schedule", name: "schedule" }, label)).toMatchObject({ name: "定时" });
+    expect(resolveParty(detail, { kind: "external", source: "schedule" }, label)).toMatchObject({ name: "定时" });
+    expect(resolveParty(detail, { kind: "external", source: "feishu", name: "小王" }, label)).toMatchObject({ name: "小王" });
+  });
+
   it("成员 Agent 取成员视图；已移出的（对象被删）用记下的名字或「已删除的 Agent」", () => {
     expect(resolveParty(detail, agent("fe"))).toEqual({ kind: "agent", key: "fe", name: "前端", avatar: 4, local: true, deleted: false });
     expect(resolveParty(detail, { kind: "agent", agentId: "gone", name: "旧同事" })).toMatchObject({ name: "旧同事", deleted: true, avatar: null });
