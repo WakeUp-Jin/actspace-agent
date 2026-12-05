@@ -1,9 +1,12 @@
+import { getApprovalReasonNotes } from "@actspace/shared";
 import type { ApprovalRequest } from "@actspace/shared/runtime-v2";
 
 export type ApprovalView = {
   readonly kind: "command" | "write" | "delete" | "read" | "tool";
-  /** 一句话说明要做什么：请求自带的说明，没有时按工具生成。 */
+  /** 中文动作标题，不使用 Host 的确认问句。 */
   readonly what: string;
+  /** 自定义规则理由，过滤通用提示后按原顺序显示。 */
+  readonly notes: readonly string[];
   /** 命令文本（命令类）或路径（文件类）。 */
   readonly detail: string;
   /** 灰色小字：执行环境和影响，知道时才有。 */
@@ -17,14 +20,14 @@ const TAIL = 2;
 export function describeApproval(request: ApprovalRequest, command?: string, sandboxed?: boolean): ApprovalView {
   const file = request.resources.find(resource => resource.kind === "file");
   const proc = request.resources.find(resource => resource.kind === "process");
-  const reason = request.reasons.find(item => item.message?.trim())?.message.trim() ?? "";
-  if (proc) return { kind: "command", what: reason || "运行命令", detail: command ?? "", env: (proc.noSandbox === true || sandboxed === false) ? "出沙箱执行" : "" };
+  const notes = request.reasons.flatMap(item => getApprovalReasonNotes(item.message));
+  if (proc) return { kind: "command", what: "运行命令", notes, detail: command ?? "", env: (proc.noSandbox === true || sandboxed === false) ? "出沙箱执行" : "" };
   if (file) {
     const kind = file.access === "delete" ? "delete" : file.access === "write" ? "write" : "read";
     const verb = kind === "delete" ? "删除" : kind === "write" ? "修改" : "读取";
-    return { kind, what: reason || `${verb} ${file.path}`, detail: file.path, env: kind === "delete" ? "会删除文件" : "" };
+    return { kind, what: `${verb}文件`, notes, detail: file.path, env: kind === "delete" ? "会删除文件" : "" };
   }
-  return { kind: "tool", what: reason || request.toolName, detail: "", env: "" };
+  return { kind: "tool", what: request.toolName, notes, detail: "", env: "" };
 }
 
 /** 超过 8 行的命令只显示前 4 行和后 2 行，中间一行「… 省略 N 行」；没超过时原样返回。 */
