@@ -90,6 +90,7 @@
 - 2026-12-05：设计规范、demo（甲）、本计划写完（9adfee7d）。
 - 2026-12-05：Q1 完成（7ce042c0，space 包 74 测试、主进程白名单测试过）。Q2 完成（桌面端 3769 测试、typecheck / token / 高频路径 / lint 过，mock 截图在 `tmp/space-permission/`）；红按钮沿用现有 danger 变体，设计规范措辞同步。下一步：Codex 验收 A + B 两组。
 - 2026-12-05：Codex 实机验收（报告 `tmp/acceptance/codex/report.md`）：16 过、2 失败、A11 未覆盖。B3 失败：托盘「完全权限」先允许再切权限，刚允许的调用在执行前查模式时报 `PERMISSION_STATE_CHANGED`，已修（1a6df773：只有模式变严才作废已放行的调用）。A8 失败见消息流收敛计划（7d24bb38）。B3「同成员两条同时挂着」子条件实机没造出来：Runtime 对同一成员的审批是串行的，第二条要等第一条决定后才问。
+- 2026-12-05：Codex 原生 Computer Use 定向复验 A8、B3 均通过（`tmp/acceptance/codex/recheck-report.md`）；合入 origin/main（渠道 PR #139，旧 ExternalCard 的渠道跳转搬进 ExternalInputRow），本地 `scripts/ci.sh` 与桌面端 3814 测试通过。
 
 ## 决策记录
 
