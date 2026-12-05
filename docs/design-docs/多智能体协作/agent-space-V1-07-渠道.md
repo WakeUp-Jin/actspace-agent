@@ -2,7 +2,7 @@
 
 规定飞书、邮件、GitHub 这类有账号的来源怎么从 Space 里挪到全局设置，成为「渠道」：接入一次，再选消息送到哪个 Space。
 
-> 状态：**设计已确认，待实现**（2026-12-05 写）。起因是手动验收时添加飞书要起两次名字（订阅一个、账号一个），表单也太长。讨论结论和细节都已由用户确认，视觉以 [channels-settings-demo.html](channels-settings-demo.html) 为准。本文改写了 [V1-06 订阅](agent-space-V1-06-订阅.md) 第 4、9 节的部分做法，以及 [界面规范](front-space-V1-界面规范.md) 第 11、11.1、16 节。实现后这三处要同步改。
+> 状态：**设计已确认，已实现**（2026-12-05 写，实现记录见 [history](../../histories/2026-12/20261205-1508-channels-settings.md)）。起因是手动验收时添加飞书要起两次名字（订阅一个、账号一个），表单也太长。讨论结论和细节都已由用户确认，视觉以 [channels-settings-demo.html](channels-settings-demo.html) 为准。本文改写了 [V1-06 订阅](agent-space-V1-06-订阅.md) 第 4、9 节的部分做法，以及 [界面规范](front-space-V1-界面规范.md) 第 11、11.1、16 节。实现后这三处要同步改。
 
 ## 1. 目标
 
@@ -50,6 +50,14 @@
 | `replyAllowed` | 允不允许协调 Agent 回复，默认 `true` |
 
 `name` 在保存时可以不给，不给就按 C6 自动生成并存下来。之后 App ID、邮箱这些标识再改，名字不跟着变。
+
+**实现时定下的做法**（2026-12-05）：
+
+- `saveChannel` 按整张表单处理：`routes`、`filter` 不传就是清空，`replyAllowed` 不传按开，只有密钥不传表示保持原样。
+- 自动名字的 `nameFrom` 字段名以 id 结尾（不分大小写）时取前 8 位，否则取全值。
+- 默认 Space 那条托管订阅的排除字段名是 `exclude` 加首字母大写的分流字段，飞书得到 `excludeChats`。
+- 迁移标记 `channelsMigrated: true` 写在全局 `plugins/subscription/state.json`，`schemaVersion` 不变。
+- `listChannels` 读取时现算状态，顺序是：没有 `spaceId` 或那个 Space 不存在 → `idle`；默认 Space 已归档 → `space-archived`；来源插件没装载 → `error`；其余用账号上报的健康状况。
 
 ### 4.2 托管订阅
 
