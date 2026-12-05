@@ -29,7 +29,6 @@ export const LITERAL_ALLOWLIST = new Map([
   ["components/trajectory/kind-icons.tsx", ["strokeWidth={strokeWidth}", "strokeWidth={1}", "strokeWidth={1.4}", 'strokeWidth="1.8"', "strokeWidth={2}"]],
   ["components/files/FileTypeIcon.tsx", ['strokeWidth="2.38"', 'strokeWidth="1.2"', 'strokeWidth="1.35"']],
   ["components/settings/ProviderLogo.tsx", ['strokeWidth="1.8"']],
-  ["components/space/avatar/FeishuMark.tsx", ['strokeWidth="4"']],
   ["components/stats/stats-ui.tsx", ['strokeWidth="15"', "strokeWidth={highlighted === index ? 18 : 15}"]],
   // 资源占用迷你折线：基线 1px、曲线 1.5px，与悬浮窗 public/monitor/monitor.css 一致。
   ["components/settings/resources/ResourceUsageSection.tsx", ['strokeWidth="1"', 'strokeWidth="1.5"']],

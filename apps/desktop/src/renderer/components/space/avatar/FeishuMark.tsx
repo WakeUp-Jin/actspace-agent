@@ -1,31 +1,9 @@
+import feishuLogo from "../../../assets/source-marks/feishu.svg";
+
 /**
- * 飞书（Lark）的标志，单色线条，颜色跟 `currentColor` 走，用法和 lucide 图标一样（`size`、`className`）。
- *
- * 图形原样取自字节跳动开源图标库 IconPark 的 `new-lark`（https://github.com/bytedance/IconPark，
- * 经 Iconify `icon-park:new-lark`，v1.4.2，2026-12-05 取得），只把黑色换成 currentColor。
- * IconPark 以 Apache License 2.0 发布；商标归各自所有者。
+ * 飞书的官方彩色标志（出处见 `assets/source-marks/README.md`）。用法和 lucide 图标一样传 `size`；
+ * 原图 20×16，按宽度缩放、居中。彩色标志不跟主题换色，所以放它的图标块用中性底（见 `SourceIcon`）。
  */
 export function FeishuMark({ size = 16, className }: { size?: number | string; className?: string }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 48 48" fill="none" className={className} aria-hidden="true" data-mark="feishu">
-      <path
-        stroke="currentColor"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth="4"
-        d="M17 29C21 29 25 26.9339 28 23.4065C36 14 41.4242 16.8166 44 17.9998C38.5 20.9998 40.5 29.6233 33 35.9998C28.382 39.9259 23.4945 41.014 19 41C12.5231 40.9799 6.86226 37.7637 4 35.4063V16.9998"
-      />
-      <path
-        fill="currentColor"
-        d="M5.64808 15.8669C5.02231 14.9567 3.77715 14.7261 2.86694 15.3519C1.95673 15.9777 1.72615 17.2228 2.35192 18.1331L5.64808 15.8669ZM36.0021 35.7309C36.958 35.1774 37.2843 33.9539 36.7309 32.9979C36.1774 32.042 34.9539 31.7157 33.9979 32.2691L36.0021 35.7309ZM2.35192 18.1331C5.2435 22.339 10.7992 28.144 16.8865 32.2239C19.9345 34.2667 23.217 35.946 26.449 36.7324C29.6946 37.522 33.0451 37.4428 36.0021 35.7309L33.9979 32.2691C32.2049 33.3072 29.9929 33.478 27.3947 32.8458C24.783 32.2103 21.9405 30.7958 19.1135 28.9011C13.4508 25.106 8.2565 19.661 5.64808 15.8669L2.35192 18.1331Z"
-      />
-      <path
-        stroke="currentColor"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth="4"
-        d="M33.5947 17C32.84 14.7027 30.8551 9.94054 27.5947 7H11.5947C15.2174 10.6757 23.0002 16 27.0002 24"
-      />
-    </svg>
-  );
+  return <img src={feishuLogo} alt="" width={size} height={size} className={`object-contain ${className ?? ""}`} draggable={false} data-mark="feishu" />;
 }

@@ -4,13 +4,15 @@ import { LoadFailure, LoadingNote } from "../roster/LoadNotice";
 import { SectionHead } from "./SectionHead";
 import { sourceBlurbOf, sourceIconOf, type SourceDefinitions } from "./source-meta";
 import { PlainButton } from "../../ui/PlainButton";
+import { FeishuMark } from "../avatar/FeishuMark";
 
 /** 来源图标块（订阅列表和选来源共用）。 */
 export function SourceIconTile({ kind, size = "md" }: { kind: string; size?: "sm" | "md" }) {
   const Icon = sourceIconOf(kind);
   return (
     <span aria-hidden="true" className={`grid shrink-0 place-items-center rounded-act-md bg-surface-subtle text-text-main ${size === "md" ? "size-[30px]" : "size-7"}`}>
-      <Icon size={16} />
+      {/* 彩色品牌标志（飞书）比线条图标略大，看着才一样重。 */}
+      <Icon size={Icon === FeishuMark ? 18 : 16} />
     </span>
   );
 }

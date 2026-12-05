@@ -23,12 +23,15 @@ const BOX_CLASS: Record<SourceIconSize, string> = {
   22: "size-[22px] rounded-act-sm",
 };
 const ICON_PX: Record<SourceIconSize, number> = { 16: 10, 18: 11, 22: 13 };
+/** 彩色品牌标志（飞书）在块里放大一点，块用中性底，不套警告色。 */
+const MARK_PX: Record<SourceIconSize, number> = { 16: 12, 18: 14, 22: 16 };
 
 export function SourceIcon({ source, size, className = "" }: { source: string; size: SourceIconSize; className?: string }) {
   const Icon = sourceIconOf(source);
+  const brand = Icon === FeishuMark;
   return (
-    <span className={`inline-grid shrink-0 place-items-center bg-warning-soft text-warning ${BOX_CLASS[size]} ${className}`} data-source-icon={source} aria-hidden="true">
-      <Icon size={ICON_PX[size]} />
+    <span className={`inline-grid shrink-0 place-items-center ${brand ? "border border-line bg-surface" : "bg-warning-soft text-warning"} ${BOX_CLASS[size]} ${className}`} data-source-icon={source} aria-hidden="true">
+      <Icon size={brand ? MARK_PX[size] : ICON_PX[size]} />
     </span>
   );
 }
