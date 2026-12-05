@@ -177,17 +177,18 @@ export const ExternalInputRow = memo(function ExternalInputRow({ entry, reply, e
   onRetry?: (eventId: string) => void;
 }) {
   const source = entry.from.kind === "external" ? entry.from.source : "";
-  const sender = entry.from.kind === "external" ? entry.from.name ?? entry.from.source : "";
   const view = useExternalView(spaceId, source, entry.eventId, entry.subscriptionId);
   const definitions = useSourceDefinitions();
   const definition = definitions.status === "ready" ? definitions.sources.find((item) => item.kind === source) : undefined;
   const sourceName = definition?.displayName ?? source;
+  // 没有发送人名字（定时等）时用来源的显示名，不露出 `schedule` 这类内部 id。
+  const sender = entry.from.kind === "external" ? entry.from.name ?? sourceName : "";
   const { subscription } = view;
   const retry = onRetry && entry.eventId ? () => onRetry(entry.eventId as string) : undefined;
   const empty = !entry.preview.trim();
   const earlyRecord = entry.preview === "（早期记录，没有保存内容预览）";
   const subscriptionName = subscription?.name ?? (view.subscriptionsReady ? (entry.subscriptionId !== undefined ? "已删除的订阅" : "无法确定的订阅") : "");
-  const verb = [sourceName, subscriptionName, "外面来的"].filter(Boolean).join(" · ");
+  const verb = [sender === sourceName ? "" : sourceName, subscriptionName, "外面来的"].filter(Boolean).join(" · ");
   return (
     <InputShell
       eventKey={eventKey}

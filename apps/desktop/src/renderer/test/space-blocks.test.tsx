@@ -289,6 +289,17 @@ describe("ExternalInputRow（外部消息输入行）", () => {
     }
   });
 
+  it("没有发送人名字的来源（定时）：粗体写来源显示名，不露内部 id，也不在后面再写一遍", () => {
+    const a = subscription({ id: "sub-a", name: "早报", source: "schedule" });
+    setModel({ subscriptions: [a] });
+    const base = externalEvent(null, "schedule");
+    block({ ...base, entry: entry("s1", { kind: "external", from: { kind: "external", source: "schedule" }, subscriptionId: a.id, eventId: "evt-s1" }) });
+    const head = screen.getByRole("button", { expanded: false });
+    expect(head).toHaveTextContent("定时");
+    expect(head).not.toHaveTextContent("schedule");
+    expect(head.querySelector("[data-input-verb]")).toHaveTextContent(/^早报 · 外面来的$/);
+  });
+
   it("订阅名可点，进设置页打开这一条", async () => {
     const user = userEvent.setup();
     setModel({ subscriptions: [subscription()] });
