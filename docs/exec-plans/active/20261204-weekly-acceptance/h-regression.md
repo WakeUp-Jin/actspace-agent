@@ -24,7 +24,7 @@
 
 | 编号 | 操作 | 预期 | 证据（截图/磁盘文件/日志） | 已知遗留 |
 |---|---|---|---|---|
-| H2.1 | 确认无应用在写 `~/.actspace`。`cp -cR ~/.actspace $ACC/realcopy-home`（只读源）；`mkdir $ACC/realcopy-desktop`（空）。**启动前**把副本 `workspaces.json` 里每个 `items[].path` 改成 `$ACC/workspace` 下的新建子目录（改副本，不是原件）；把副本 `secrets.json` 换成只有 `deepseek` 的版本（用包 0 脚本的做法，不打印）；记录会话数、`harness/repo` 的 `git log --oneline | head -3` | 副本里没有任何指向真实项目的路径；secrets 只剩 deepseek | `jq '.items[].path'` 输出（路径可打印）、会话数 | 副本含全部密钥，H2 全部做完立刻删 |
+| H2.1 | 确认无应用在写 `~/.actspace`。`cp -cR ~/.actspace $ACC/realcopy-home`（只读源）；`mkdir $ACC/realcopy-desktop`（空）。**启动前**把副本 `workspaces.json` 里每个 `items[].path` 改成 `$ACC/workspace` 下的新建子目录（改副本，不是原件）；把副本 `secrets.json` 换成只有 `deepseek` 的版本（用包 0 脚本的做法，不打印）；记录会话数、`harness/repo` 的 `git log --oneline \| head -3` | 副本里没有任何指向真实项目的路径；secrets 只剩 deepseek | `jq '.items[].path'` 输出（路径可打印）、会话数 | 副本含全部密钥，H2 全部做完立刻删 |
 | H2.2 | 用 `ACTSPACE_HOME=$ACC/realcopy-home`、`ACTSPACE_DESKTOP_DATA_DIR=$ACC/realcopy-desktop`，`ACTSPACE_WORKSPACE_ROOT` 指向新建临时目录，按 `00-setup.md` S5 的方式只重启 Electron（去掉代理变量），日志里确认是副本目录 | 启动无错误对话框；日志无 migration 失败 | `$ACC/electron.log` 片段 | 旧附件路径指向旧桌面端目录（已知） |
 | H2.3 | 左栏会话数对比 H2.1 记录；打开最旧一条和最大一条老会话；只发只读提示词，如「列出你看到的工作目录名字」 | 数量一致；老轨迹正常显示；能回复 | 截图 | |
 | H2.4 | 看 Agent 名册里是否迁移出「我的 Agent」，查 `harness/agent-migration.json`；打开「Harness 自进化」页看历史；用「看它的修改」跳转 | 迁移 status 为 done 或 none 且与副本里旧 harness 是否非空一致；自进化历史可读，无空白或报错 | 截图、marker | 旧评估结果原因是原始 JSON（已知） |
