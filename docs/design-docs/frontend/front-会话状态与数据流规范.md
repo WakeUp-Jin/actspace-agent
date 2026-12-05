@@ -75,6 +75,7 @@ App 只负责把这些 store 装配起来、把事件接到对应的 store，以
   - 底稿的 `runId` 与这个运行不同（读取时运行已换）时只用 revision 截断，不灌文字。
   - 压缩操作恢复的 run 没有底稿，直接丢弃它的正文增量。
   - 远程会话（Web 端、远程 Host）的适配器按 `afterRevision` 分页回放底稿，跳过投影里已经定稿的消息，再推 `live_output_baseline`，界面侧逻辑相同。
+  - 待审批工具从 accepted `tool/call.args` 恢复 preview，本机用 `browseToolDetail`，远端用 `sessions.tool` 的单调用索引读取。`approvals.listPending` 的 recovery 不能用空 args 替代真实输入；仅当某条详情读取失败或缺少 accepted call 时，该条按资源摘要恢复，其余审批照常返回，不让单条失败中断整张列表。远端重连和桌面关闭重开共用这条路径。结构化审批理由取 `reasons[].message`。
 - **订阅隔离**：每帧变的数据不进 App 状态和粗粒度 context。消息序列在 `R/session/transcript-context.tsx` 的 transcript store 里，消息区用 `useTranscriptMessages()`，外壳只用 `useTranscriptSelect(selector, isEqual)` 取派生小值；投影派生值用 `SessionProjectionContext.tsx` 的 `useProjectionSelect(selector, isEqual)`，只认当前会话自己的 cell / overlay，后台会话的事件不触发重渲染。App 只从 live run 取 `useLiveRunSelect` 给的小状态。侧栏、右栏外壳、输入框外壳、`WorkbenchLayout` 用 `memo`，流式时不随帧渲染；selector 和 isEqual 用模块级函数。`render-isolation.test.tsx` 守住这条：100 帧流式下侧栏、右栏、输入框外壳渲染 0 次。
 - **按引用跳过**：`TurnView` 逐条比较消息块引用，`AssistantReply`、`MarkdownProse` 用 `memo`。新增给这些组件的 props 必须是稳定引用（`useCallback` / 常量），否则整页历史每帧都会重渲染。
 - **Markdown 分块**：`MarkdownProse` 用 `components/messages/markdown-blocks.ts` 按顶层块切分，除最后两块外冻结复用，只重新解析尾部；每块单独交给 react-markdown，`MarkdownSourceContext` 给的是本块源码。引用式链接定义、脚注会跨块生效：全文收集后，追加到引用它们的块，脚注区整条回复只渲染一次，不再退回一块。代码块不做语言自动识别，没标语言的按纯文本显示。流式时 `MarkdownProse` 按帧平滑放出积压的文字，每帧只重渲染最后一块；`ReplyStreamingContext` 结束后，要等积压放完才退出流式显示。详见[聊天区 Markdown 渲染规范](front-聊天区Markdown渲染规范.md)的「流式输出」「分块与性能」。

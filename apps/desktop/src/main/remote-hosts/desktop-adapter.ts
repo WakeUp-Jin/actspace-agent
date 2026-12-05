@@ -7,7 +7,7 @@ import { FixedRendererStreamAdapter } from "../runtime-v2/fixed-renderer-stream-
 import { executionEnvironment } from "../runtime-v2/approval-broker";
 import { randomUUID } from "node:crypto";
 import type { BrowserWindow } from "electron";
-import { RUNTIME_FIXED_RENDERER_CHANNELS as C, mergePieces, rewindErrorMessage, type LiveOutputPage, type LiveOutputPiece, type RuntimeSessionListItem, type RuntimeSessionObservation, type TaskSnapshot } from "@actspace/shared/runtime-v2";
+import { RUNTIME_FIXED_RENDERER_CHANNELS as C, mergePieces, rewindErrorMessage, type LiveOutputPage, type LiveOutputPiece, type RuntimeJsonValue, type RuntimeSessionSnapshot, type SessionEventEnvelopeV1, type RuntimeSessionListItem, type RuntimeSessionObservation, type TaskSnapshot } from "@actspace/shared/runtime-v2";
 import type { ContextEntriesInput, ContextEntryInput, ContextPathsInput, DescribeContextPanelInput, SessionListItem, SessionListPage, SessionListPageInput } from "@actspace/shared";
 import { HOST_IPC, isRecord, type SessionRef } from "@actspace/shared/host-protocol";
 import { RemoteSessionRouter, attachmentUploadSources, parseRemoteSessionKey, remoteSessionKey } from "./session-router";
@@ -107,7 +107,7 @@ export class RemoteDesktopAdapter {
     for (const request of requests) {
       const ref = { hostId, sessionId: request.sessionId }, requestId = remoteApprovalId(hostId, request.requestId);
       this.#approvalRefs.set(requestId, { ref, requestId: request.requestId });
-      this.#send(C.agentStream, { type: "tool_approval_required", sessionId: remoteSessionKey(ref), agentRunId: request.agentRunId, toolCallId: request.callId, toolName: request.toolName, requestId, hostId, summary: JSON.stringify(request.resources), reason: request.reasons.join(", "), executionEnvironment: executionEnvironment(request.resources) });
+      this.#send(C.agentStream, { type: "tool_approval_required", sessionId: remoteSessionKey(ref), agentRunId: request.agentRunId, toolCallId: request.callId, toolName: request.toolName, requestId, hostId, summary: JSON.stringify(request.resources), reason: request.reasons.map(reason => reason.message).join("\n"), executionEnvironment: executionEnvironment(request.resources) });
     }
   }
   #send(channel: string, value: unknown) { const window = this.getWindow(); if (window && !window.isDestroyed()) window.webContents.send(channel, value); }
@@ -198,7 +198,7 @@ export class RemoteDesktopAdapter {
       const results = await Promise.all(this.hosts.list().filter(host => host.state === "connected").map(async host => {
         try {
           const requests = await this.hosts.call(host.hostId, "approvals.list", {}) as import("@actspace/shared/runtime-v2").ApprovalRequest[];
-          return requests.map(request => ({ requestId: remoteApprovalId(host.hostId, request.requestId), hostId: host.hostId, toolName: request.toolName, summary: JSON.stringify(request.resources), reason: request.reasons.join(", "), createdAt: Date.parse(request.requestedAt), expiresAt: Date.parse(request.expiresAt), grantSuggestions: request.grantSuggestions, supportedLifetimes: request.supportedLifetimes }));
+          return requests.map(request => ({ requestId: remoteApprovalId(host.hostId, request.requestId), hostId: host.hostId, toolName: request.toolName, summary: JSON.stringify(request.resources), reason: request.reasons.map(reason => reason.message).join("\n"), createdAt: Date.parse(request.requestedAt), expiresAt: Date.parse(request.expiresAt), grantSuggestions: request.grantSuggestions, supportedLifetimes: request.supportedLifetimes }));
         } catch { return []; }
       }));
       return [...local as unknown[], ...results.flat()];
@@ -279,11 +279,20 @@ export class RemoteDesktopAdapter {
       }
       case C.listPendingApprovals: {
         const requests = await call("approvals.list") as import("@actspace/shared/runtime-v2").ApprovalRequest[];
-        return requests.map(request => {
+        // Recovery reads only each pending call's indexed facts, independent of Session history length.
+        return Promise.all(requests.map(async request => {
+          const detail = await call("sessions.tool", { callId: request.callId }).catch(() => undefined) as { snapshot: RuntimeSessionSnapshot; journal: SessionEventEnvelopeV1[] } | undefined;
+          const accepted = detail?.journal.find(event => event.type === "tool/call" && isRecord(event.data) && event.data.callId === request.callId);
+          const callData = accepted?.data as Record<string, RuntimeJsonValue> | undefined;
+          const summary = JSON.stringify(request.resources);
+          // Match local recovery: one unavailable call falls back to its resource summary, not a failed list.
+          const preview = toolPreview(request.toolName, callData ? detail?.snapshot.tools.find(tool => tool.callId === request.callId) : undefined, { summary }, callData ?? { args: { resources: request.resources } }, undefined, sessionId, request.agentRunId, "running", detail?.snapshot.workspaceRoot ?? undefined);
+          const environment = executionEnvironment(request.resources);
+          if (preview.kind === "bash" && environment !== undefined) preview.sandboxed = environment === "sandbox";
           const requestId = remoteApprovalId(ref.hostId, request.requestId);
           this.#approvalRefs.set(requestId, { ref, requestId: request.requestId });
-          return { requestId, hostId: ref.hostId, recovery: { agentRunId: request.agentRunId, toolCallId: request.callId, preview: toolPreview(request.toolName, undefined, { summary: JSON.stringify(request.resources) }, { args: {} }, undefined, sessionId, request.agentRunId, "running") }, toolName: request.toolName, summary: JSON.stringify(request.resources), reason: request.reasons.join(", "), createdAt: Date.parse(request.requestedAt), expiresAt: Date.parse(request.expiresAt), grantSuggestions: request.grantSuggestions, supportedLifetimes: request.supportedLifetimes };
-        });
+          return { requestId, hostId: ref.hostId, recovery: { agentRunId: request.agentRunId, toolCallId: request.callId, preview }, toolName: request.toolName, command: preview.kind === "bash" ? preview.command : undefined, summary, reason: request.reasons.map(reason => reason.message).join("\n"), createdAt: Date.parse(request.requestedAt), expiresAt: Date.parse(request.expiresAt), grantSuggestions: request.grantSuggestions, supportedLifetimes: request.supportedLifetimes };
+        }));
       }
       case C.abortAgentRun: await call("tasks.command", { op: "stop", runId: input.agentRunId }); return true;
       // 右侧三个面板（子 Agent、后台任务、上下文）；停止、后台输出、轨迹、全文 Host 没有对应方法，面板按运行目标的能力表不显示这些入口。
