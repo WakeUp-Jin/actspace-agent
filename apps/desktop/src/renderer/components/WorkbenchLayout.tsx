@@ -334,7 +334,9 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
   // 设置走「整页接管」：不渲染聊天侧栏与右栏，由 SettingsPage 自带导航 + 内容两栏。
   // 该返回必须位于本组件的 Hooks 之后，确保切换页面时 Hook 调用顺序稳定。
   if (view === "settings") {
+    // 设置里的「设置 › 归档」要能打开 / 取回 Space：同样放进 SpaceNavContext，toast 也要有宿主。
     return (
+      <SpaceNavContext.Provider value={space.nav}>
       <Suspense fallback={<div className="h-full bg-surface" aria-busy="true" />}>
       <SettingsPage
         onBack={() => { setView(viewBeforeSettingsRef.current); setReturnFocusRequest((value) => value + 1); }}
@@ -355,6 +357,8 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
         workspaces={workspaces}
       />
       </Suspense>
+      {space.overlays}
+      </SpaceNavContext.Provider>
     );
   }
 
