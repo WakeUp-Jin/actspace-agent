@@ -28,10 +28,10 @@ const MARK_PX: Record<SourceIconSize, number> = { 16: 12, 18: 14, 22: 16 };
 
 export function SourceIcon({ source, size, className = "" }: { source: string; size: SourceIconSize; className?: string }) {
   const Icon = sourceIconOf(source);
-  const brand = Icon === FeishuMark;
+  const officialMark = Icon === FeishuMark;
   return (
-    <span className={`inline-grid shrink-0 place-items-center ${brand ? "border border-line bg-surface" : "bg-warning-soft text-warning"} ${BOX_CLASS[size]} ${className}`} data-source-icon={source} aria-hidden="true">
-      <Icon size={brand ? MARK_PX[size] : ICON_PX[size]} />
+    <span className={`inline-grid shrink-0 place-items-center ${officialMark ? "border border-line bg-surface" : "bg-warning-soft text-warning"} ${BOX_CLASS[size]} ${className}`} data-source-icon={source} aria-hidden="true">
+      <Icon size={officialMark ? MARK_PX[size] : ICON_PX[size]} />
     </span>
   );
 }
