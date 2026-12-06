@@ -14,11 +14,12 @@ import type { DatabaseSync } from "node:sqlite";
  * v16 stops counting the parent prefix a fork / side chat copied (rebuild drops the old double counts);
  * v17 adds context-history Bash tables;
  * v18 statistics redesign: request TTFT / decode time, auxiliary purpose dimension, retries,
- *     no tool rows in usage_activity, slimmed Harness tables (see front-统计页规范.md §5). */
+ *     no tool rows in usage_activity, slimmed Harness tables (see front-统计页规范.md §5);
+ * v19 adds harness_run (one row per agent-service run: duration and outcome) for the Space statistics tab. */
 export function createReadModelSchema(db: DatabaseSync): void {
   db.exec(`
     PRAGMA application_id = 0x41555332;
-    PRAGMA user_version = 18;
+    PRAGMA user_version = 19;
     CREATE TABLE IF NOT EXISTS usage_write_mode(batching INTEGER NOT NULL) STRICT;
     INSERT INTO usage_write_mode SELECT 0 WHERE NOT EXISTS(SELECT 1 FROM usage_write_mode);
     CREATE TABLE IF NOT EXISTS session_catalog (

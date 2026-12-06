@@ -76,6 +76,14 @@ export const HARNESS_TABLES = {
     name: "harness_delegation", keys: ["invocation_id"], archive: true,
     columns: { hour: "last", revision: "last", mode: "last", model: "last", time: "last", preset_id: "last", status: "last", child_session_id: "last", duration_ms: "last" },
   },
+  /**
+   * 一轮（agent-service 的 run）：开始时写一行，结束时补时长和结局；没结束的 outcome 为空。
+   * Space 统计靠它累加每个会话的轮数、失败轮数、干活时长，所以已移出成员和已归档 Space 的会话也算得到。
+   */
+  run: {
+    name: "harness_run", keys: ["run_id"], archive: true,
+    columns: { hour: "last", revision: "last", mode: "last", model: "last", time: "last", duration_ms: "last", outcome: "last" },
+  },
   /** 工具输出的 token 数，等压缩折叠时算「拿掉的工具输出」；不归档。 */
   output: {
     name: "harness_tool_output", keys: ["seq"], integerKeys: ["seq"], archive: false,

@@ -214,6 +214,10 @@
 - Bash：`tool/call` 的 `bash` 调用用 `parseBashPrograms(args.command)` 解析，存进待结束调用；`tool/result`（`denied` 不计）时每个程序记 1 次调用，失败的调用每个程序记 1 次失败，耗时用同一个执行耗时（管道命令的每个程序都记整条命令的耗时，详情卡平均耗时按此口径）。`subcommand` 只对 `BASH_SUBCOMMAND_PROGRAMS` 记，其他为空串。
 - Skill 文件：`file` = 相对 Skill 目录的路径（SKILL.md 本身记 `SKILL.md`）。
 
+### 5.2.1 Schema v19：每一轮的时长（Space 统计用）
+
+新表 `harness_run`（主键 session × `run_id`，列 hour / revision / mode / model / time / `duration_ms` / `outcome`，随会话归档）：`run` 事件的 `start` 写一行（`outcome` 为空），`finish` 补时长和结局，`queue` 的 `recover`（重启后把没结束的轮标成中断）按重启前最后一条事件的时间结算为 `interrupted`。继承前缀（分叉 / 侧边对话）里的轮不记。口径和用法见 [Space 统计](../多智能体协作/front-space-统计.md) §3、§6；版本升到 19，整库重建一次（旧会话重放时补出这张表）。
+
 整表删除：`harness_turn`、`harness_session_rollup`、`harness_aux_rollup`、`harness_owner_rollup`、`harness_background_task`、`harness_evolution_op`、`harness_stats_health`。
 
 投影随之删除的处理：事件来源计数（每个事件一次）、`task` / `queue-return` / `agent/inbox/spliced` / `llm/retry` / `background/task` 处理、模式切换计数、turn 行、辅助调用计数（保留「压缩失败」分支）、审批除等待时长外的计数、沙盒与出沙箱、自进化操作、失败后重试；重放状态去掉 `turns / turns_ / turnOfRun / activeRuns / turnFailed / recentCalls / recentOrder / tasks` 中不再使用的字段（子 Agent 激活仍需 `subagents / tasks`）。`turn/end` 仍清理 `turnDigests`。

@@ -5,7 +5,7 @@ import type { ContextHistoryState } from "./context-history-projection.js";
 import { CONTEXT_PROJECTOR_VERSION } from "./context-history-version.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { ReadModelScheduler } from "./read-model-scheduler.js";
-import type { HarnessStatsData, HarnessStatsQueryInput, HarnessStatsQueryResult, HarnessStatsSyncStatus, UsageQueryProgress, SessionListPage, SessionListPageInput, UsageActivitySnapshot, UsageStatisticsGetInput } from "@actspace/shared";
+import type { HarnessStatsData, HarnessStatsQueryInput, HarnessStatsQueryResult, HarnessStatsSyncStatus, UsageQueryProgress, SessionListPage, SessionListPageInput, SpaceUsageStats, UsageActivitySnapshot, UsageStatisticsGetInput } from "@actspace/shared";
 import { Worker } from "node:worker_threads";
 import { randomUUID } from "node:crypto";
 
@@ -37,7 +37,7 @@ type CatalogRow = {
 };
 type QueryScope = { requestId?: string; foreground: boolean; summaries?: readonly Summary[]; syncTotal?: number; lightweightSources: boolean; partialInventory: boolean; failedSessionIds: Set<string>; cancelled?: boolean };
 type SourceState = { building?: boolean; revision: number | null; cursor?: string; stamp?: string; codecSetDigest?: string };
-type WorkerResult = ContextHistoryResult | ContextHistoryState | UsageActivitySnapshot | SessionListPage | SourceState | null;
+type WorkerResult = ContextHistoryResult | ContextHistoryState | UsageActivitySnapshot | SessionListPage | SpaceUsageStats | SourceState | null;
 type WorkerReply = { id: string; heartbeat: true } | { id: string; ok: true; result?: WorkerResult } | { id: string; ok: false; error: string };
 type Pending = { timer: ReturnType<typeof setTimeout>; resolve: (result: WorkerResult) => void; reject: (error: Error) => void };
 
@@ -168,6 +168,30 @@ export class UsageReadModelService implements StatsReadModelService {
 
   getActivity(input: UsageStatisticsGetInput): Promise<UsageActivitySnapshot | null> {
     return this.#runQuery("activity", input) as Promise<UsageActivitySnapshot | null>;
+  }
+
+  /**
+   * 一个 Space 的用量、轮次、工具（Space 统计标签）。先把有变化的会话同步进统计库（和使用统计同一条增量路径，
+   * 没变的会话只比对内存里的版本），再查 SQL；不读会话日志全文。没有回退：统计库不可用时直接报错，界面显示「没读到统计」。
+   */
+  getSpaceUsage(spaceId: string): Promise<SpaceUsageStats> {
+    return this.#serialize(async () => {
+      this.#summaries = await this.#readSummaries();
+      const run = async (): Promise<SpaceUsageStats> => {
+        await this.#syncChanged(false);
+        return await this.#send({ type: "space-query", spaceId }) as SpaceUsageStats;
+      };
+      try { return await run(); }
+      catch (error) {
+        if (this.#disposed || error instanceof SessionSourceReadError || error instanceof WorkerTimeoutError) throw error;
+        if (error instanceof Error && /schema|malformed|not a database/i.test(error.message)) {
+          await this.#resetDerivedDatabase();
+          return await run();
+        }
+        await this.#send({ type: "abort-sync" }).catch(() => undefined);
+        throw error;
+      }
+    }, true);
   }
 
   getStatus(requestId: string): UsageQueryProgress | null { return this.#requests.get(requestId) ?? null; }
