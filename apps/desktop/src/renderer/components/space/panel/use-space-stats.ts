@@ -30,6 +30,8 @@ export function useSpaceStats(spaceId: string, changeKey: string, load: (spaceId
   });
   const keyRef = useRef(changeKey);
   keyRef.current = changeKey;
+  // fetchNow 读完要按节流再排一次，而 schedule 又要调 fetchNow：经 ref 调，免得两者互相依赖。
+  const scheduleRef = useRef<(id: string) => void>(() => {});
 
   const fetchNow = useCallback((id: string) => {
     const current = run.current;
@@ -52,7 +54,7 @@ export function useSpaceStats(spaceId: string, changeKey: string, load: (spaceId
     ).finally(() => {
       if (epoch !== run.current.epoch) return;
       run.current.inFlight = false;
-      if (run.current.dirty) schedule(id);
+      if (run.current.dirty) scheduleRef.current(id);
     });
   }, []);
 
@@ -64,6 +66,7 @@ export function useSpaceStats(spaceId: string, changeKey: string, load: (spaceId
     if (wait === 0) { fetchNow(id); return; }
     current.timer = setTimeout(() => { current.timer = null; fetchNow(id); }, wait);
   }, [fetchNow]);
+  scheduleRef.current = schedule;
 
   // 换了 Space：丢掉旧结果，重新读一次。
   useEffect(() => {

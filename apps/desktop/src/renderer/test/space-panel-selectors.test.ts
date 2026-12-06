@@ -6,7 +6,7 @@ import {
   feedClick, feedLine, filterNames, routeText, shortName, stabilizeEvents, toggleFilterKey,
 } from "../components/space/panel/feed-model";
 import {
-  COORD, NOW, USER, agent, iso, makeDetail, makeEntry, makeMember, makeModel, makeNotice, makeTask, ready,
+  COORD, USER, agent, iso, makeDetail, makeEntry, makeMember, makeModel, makeNotice, makeTask, ready,
 } from "./space-panel-fixtures";
 
 const fe = makeMember("fe", { name: "前端", status: "working" });
