@@ -44,6 +44,7 @@ export function ChannelForm({ source, channel, defaultSpaceId, spaces, onBack, o
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<TestResult | null>(null);
   const [saving, setSaving] = useState(false);
+  const [attempted, setAttempted] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [targets, setTargets] = useState<TargetsLoad>({ status: "idle" });
   const [disconnecting, setDisconnecting] = useState(false);
@@ -101,7 +102,8 @@ export function ChannelForm({ source, channel, defaultSpaceId, spaces, onBack, o
   };
 
   const save = async () => {
-    if (problem || saving) return;
+    if (saving) return;
+    if (problem) { setAttempted(true); return; }
     setSaving(true);
     setSaveError(null);
     try {
@@ -236,14 +238,14 @@ export function ChannelForm({ source, channel, defaultSpaceId, spaces, onBack, o
 
         <footer className="flex flex-col gap-2.5 border-t border-line/60 pt-4">
           <TestResultLine testing={testing} result={testResult} />
-          {problem ? <p role="alert" data-testid="form-problem" className="text-act-xs text-on-danger">{problem}</p> : null}
+          {attempted && problem ? <p role="alert" data-testid="form-problem" className="text-act-xs text-on-danger">{problem}</p> : null}
           <FormError message={saveError} />
           <div className="flex flex-wrap items-center gap-2">
             <Button type="button" variant="secondary" size="md" busy={testing} disabled={testing || saving} onClick={() => void runTest()}>检查连接</Button>
             {editing ? <Button type="button" variant="danger" size="md" disabled={saving} onClick={() => setDisconnecting(true)}>断开</Button> : null}
             <span className="grow" />
             <Button type="button" variant="secondary" size="md" disabled={saving} onClick={onBack}>取消</Button>
-            <Button type="submit" variant="primary" size="md" busy={saving} disabled={saving || problem !== null}>保存</Button>
+            <Button type="submit" variant="primary" size="md" busy={saving} disabled={saving}>保存</Button>
           </div>
         </footer>
       </form>

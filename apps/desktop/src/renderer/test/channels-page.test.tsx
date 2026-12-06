@@ -106,11 +106,13 @@ describe("设置 › 渠道：接入页", () => {
     expect(screen.queryByLabelText("名字")).toBeNull();
   });
 
-  it("没填凭据时「保存」置灰并有红字；填好后可以保存", async () => {
+  it("打开时不报红；没填凭据点「保存」才出红字，之后跟着输入变；填好后可以保存", async () => {
     const user = userEvent.setup();
     setupBridge(NONE, "space");
     const form = await openConnect(user, "飞书");
-    expect(within(form).getByRole("button", { name: "保存" })).toBeDisabled();
+    expect(screen.queryByTestId("form-problem")).toBeNull();
+    expect(within(form).getByRole("button", { name: "保存" })).toBeEnabled();
+    await user.click(within(form).getByRole("button", { name: "保存" }));
     expect(screen.getByTestId("form-problem")).toHaveTextContent("先填 App ID");
     await user.type(within(form).getByLabelText(/App ID/), "cli_a5f2b6c7");
     expect(screen.getByTestId("form-problem")).toHaveTextContent("先填 App Secret");
