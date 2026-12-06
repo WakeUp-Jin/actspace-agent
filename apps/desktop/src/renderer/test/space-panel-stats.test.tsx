@@ -113,6 +113,13 @@ describe("StatsPanel", () => {
     expect(within(board).queryByText(/件/)).toBeNull();
   });
 
+  it("没有模型数据：「模型」整块不显示", async () => {
+    h.stats.mockResolvedValue(makeEmptyStats());
+    renderPanel();
+    await screen.findByText("按 Agent");
+    expect(screen.queryByRole("heading", { name: "模型" })).toBeNull();
+  });
+
   it("新建的 Space：真实的零写 0，没有副行", async () => {
     h.stats.mockResolvedValue(makeEmptyStats());
     renderPanel();

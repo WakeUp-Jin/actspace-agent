@@ -158,7 +158,7 @@ const StatsBody = /* @__PURE__ */ memo(function StatsBody({ stats, spaceAvatar, 
       <Section title="消息往来"><MessageList messages={stats.messages} sourceLabel={sourceLabel} /></Section>
       <BoardBlock board={stats.board} spaceAvatar={spaceAvatar} />
       <Section title="工具" right={toolsHeadRight(stats.tools)}>{tools.length > 0 ? <BarList rows={tools} name="tool" /> : null}</Section>
-      <Section title="模型">{models.length > 0 ? <BarList rows={models} name="model" /> : null}</Section>
+      {models.length > 0 ? <Section title="模型"><BarList rows={models} name="model" /></Section> : null}
     </div>
   );
 });
