@@ -74,7 +74,7 @@ describe("Space 入口", () => {
     expect((within(dialog).getByRole("button", { name: "建好并进入" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it("窄窗口（≤900）：从抽屉进 Space，右栏打开后是 Space 的四个固定标签，不是普通会话的对象菜单", async () => {
+  it("窄窗口（≤900）：从抽屉进 Space，右栏打开后是 Space 的固定标签，不是普通会话的对象菜单", async () => {
     setViewportWidth(800);
     const user = userEvent.setup();
     renderWorkbench();

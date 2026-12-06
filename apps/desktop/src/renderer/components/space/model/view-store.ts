@@ -6,14 +6,14 @@ import { COORD_TAB, type TabKey } from "./space-selectors";
  * 每个标签各自的右栏状态、跳转后的高亮、看板蓝点。后端的数据在 space-store 里，这里不放。
  */
 
-export const FIXED_PANEL_TABS = ["members", "board", "library", "activity"] as const;
+export const FIXED_PANEL_TABS = ["members", "board", "library", "activity", "stats"] as const;
 export type FixedPanelTab = (typeof FIXED_PANEL_TABS)[number];
 export const SESSION_PANEL_KINDS = ["review", "context", "subagents", "files"] as const;
 export type SessionPanelKind = (typeof SESSION_PANEL_KINDS)[number];
 export type PanelTabId = FixedPanelTab | SessionPanelKind;
 
 export type TabPanelState = {
-  /** 打开着的会话面板（成员、看板、库、动态四个固定标签不在里面）。 */
+  /** 打开着的会话面板（成员、看板、库、动态、统计五个固定标签不在里面）。 */
   readonly sessionTabs: readonly SessionPanelKind[];
   readonly active: PanelTabId;
   /** 动态的「只看」：tab key 列表，空 = 不过滤。 */

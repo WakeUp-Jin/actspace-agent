@@ -8,6 +8,7 @@ import { ActivityPanel } from "./panel/ActivityPanel";
 import { BoardPanel } from "./panel/BoardPanel";
 import { LibraryPanel } from "./panel/LibraryPanel";
 import { MembersPanel } from "./panel/MembersPanel";
+import { StatsPanel } from "./panel/StatsPanel";
 import { PanelKindIcon } from "./panel/panel-kind-icons";
 import { PANEL_LABEL } from "./panel/panel-meta";
 import { SessionPanelBody } from "./panel/SessionPanelBody";
@@ -18,7 +19,7 @@ const SCROLL_CLASS = "min-h-0 flex-1 overflow-y-auto px-2.5 pb-[18px] pt-2.5";
 const isSessionKind = (id: PanelTabId): id is SessionPanelKind => (SESSION_PANEL_KINDS as readonly string[]).includes(id);
 
 /**
- * Space 的右栏（规范第 10 节）：外壳复用现有右栏的标签栏和启动页。四个固定标签（成员、看板、库、动态）不能关；
+ * Space 的右栏（规范第 10 节）：外壳复用现有右栏的标签栏和启动页。五个固定标签（成员、看板、库、动态、统计）不能关；
  * 会话面板（Review、上下文、子 Agent、文件）可关闭、跟着当前标签的会话走；全部关光时显示四宫格启动页。
  * 每个 Space 的每个标签各记一套（view-store 里按 Space 加标签存）。
  */
@@ -51,6 +52,7 @@ export function SpaceRightPanel({ spaceId }: { spaceId: string }) {
   else if (active === "board") body = <div className={SCROLL_CLASS}><BoardPanel spaceId={spaceId} tabKey={tabKey} /></div>;
   else if (active === "members") body = <div className={SCROLL_CLASS}><MembersPanel spaceId={spaceId} tabKey={tabKey} /></div>;
   else if (active === "library") body = <div className={SCROLL_CLASS}><LibraryPanel spaceId={spaceId} tabKey={tabKey} /></div>;
+  else if (active === "stats") body = <div className={SCROLL_CLASS}><StatsPanel spaceId={spaceId} tabKey={tabKey} /></div>;
   else if (isSessionKind(active) && sessionId) body = <SessionPanelBody kind={active} sessionId={sessionId} />;
   else body = <RightPanelLauncherList label="右侧面板对象" items={launcher} />;
 
