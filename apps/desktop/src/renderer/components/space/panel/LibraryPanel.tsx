@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect } from "react";
-import { File } from "lucide-react";
+import { File, FileCode, FileImage, FileText } from "lucide-react";
 import type { SpaceLibraryEntry } from "@actspace/shared";
 import { PlainButton } from "../../ui/PlainButton";
 import { revealSpaceLibraryFile } from "../../../api/spaces";
@@ -8,26 +8,38 @@ import { notifySpace } from "../toast/space-toast";
 import { useSpaceModel, useSpaceStoreActions } from "../model/space-store-registry";
 import type { TabKey } from "../model/space-selectors";
 import { PanelEmptyText, gatePanel } from "./panel-gate";
-import { libraryDate } from "./library-model";
+import { libraryFileKind, libraryTail } from "./library-model";
+
+const ROW_CLASS = "flex h-8 w-full items-center gap-2 rounded-act-md px-2 text-act-sm";
+const ICONS = { text: FileText, image: FileImage, code: FileCode, file: File } as const;
 
 const LibraryRow = /* @__PURE__ */ memo(function LibraryRow({ entry, onOpen }: { entry: SpaceLibraryEntry; onOpen: (path: string) => void }) {
+  const Icon = ICONS[libraryFileKind(entry.name)];
+  const tail = libraryTail(entry);
+  const content = (
+    <>
+      <Icon size={14} aria-hidden="true" className="shrink-0 text-text-faint" />
+      <span className={`min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap ${entry.exists ? "text-text-main" : "text-text-faint line-through"}`}>{entry.name}</span>
+      <span className="shrink-0 whitespace-nowrap text-act-xs tabular-nums text-text-faint">{tail}</span>
+    </>
+  );
+  // 文件已经被删或挪走：整行不能点（不是置灰的按钮），悬停仍能看到完整路径。
+  if (!entry.exists) return <div title={entry.path} data-library-path={entry.path} data-gone="true" className={ROW_CLASS}>{content}</div>;
   return (
     <PlainButton
       title={entry.path}
       data-library-path={entry.path}
-      className="grid w-full grid-cols-[16px_minmax(0,1fr)_auto] items-center gap-2.5 rounded-act-md px-2 py-2 transition-colors duration-(--motion-fast) hover:bg-hover-overlay [cursor:pointer]"
+      className={`${ROW_CLASS} transition-colors duration-(--motion-fast) hover:bg-hover-overlay [cursor:pointer]`}
       onClick={() => onOpen(entry.path)}
     >
-      <File size={14} aria-hidden="true" className="text-text-faint" />
-      <span className={`min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-act-sm ${entry.exists ? "text-text-main" : "text-text-faint line-through"}`}>{entry.name}</span>
-      <span className="whitespace-nowrap text-act-xxs tabular-nums text-text-faint">{entry.deliveredBy.name} · {libraryDate(entry.deliveredAt)}</span>
+      {content}
     </PlainButton>
   );
 });
 
 export type LibraryPanelProps = { spaceId: string; tabKey: TabKey };
 
-/** 右栏「库」：Space 交付过的文件（`present` 的记录）；点文件在 Finder 里显示。库没有推送，进入这个标签时重读一次。 */
+/** 右栏「库」：Space 交付过的文件，一行一个（库设计文档 §2）；点文件在 Finder 里显示。库没有推送，进入这个标签时重读一次。 */
 export function LibraryPanel({ spaceId }: LibraryPanelProps) {
   const model = useSpaceModel(spaceId);
   const actions = useSpaceStoreActions(spaceId);
@@ -47,7 +59,7 @@ export function LibraryPanel({ spaceId }: LibraryPanelProps) {
 
   return (
     <div data-panel="library">
-      <div className="px-1 pb-2.5 pt-0.5 text-act-xs text-text-faint">{library.value.length} 个文件</div>
+      <div className="px-2 pb-1.5 pt-0.5 text-act-xs text-text-faint">{library.value.length} 个文件</div>
       {library.value.length === 0 ? <PanelEmptyText>库还是空的。</PanelEmptyText> : null}
       {library.value.map((entry) => <LibraryRow key={entry.path} entry={entry} onOpen={reveal} />)}
     </div>

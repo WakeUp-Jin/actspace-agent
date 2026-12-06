@@ -166,6 +166,20 @@ describe("DeleteSpaceDialog", () => {
   });
 });
 
+describe("DeleteSpaceDialog 没有局部 Agent", () => {
+  it("只写「删除后找不回来。」，不留空列表", async () => {
+    setupBridge({
+      "spaces.previewDelete": () => ok({ runningMembers: 0, localAgents: [] }),
+      "spaces.observe": () => ok(detail([])),
+    });
+    render(<DeleteSpaceDialog open onOpenChange={vi.fn()} spaceId="spc_1" spaceName="官网改版" />);
+    expect(await screen.findByText("删除后找不回来。")).toBeInTheDocument();
+    expect(screen.queryByText(/下面这些会一起消失/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "会一起消失的东西" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "删除" })).toBeEnabled();
+  });
+});
+
 describe("AddMemberDialog", () => {
   it("只列名册里还不在 Space 的人；没选时「加进来」置灰；全部在里面时写空状态", async () => {
     setupBridge(rosterStubs());

@@ -50,25 +50,49 @@ afterEach(() => {
   clearSpaceToast();
 });
 
+const hhmm = (minutesAgo: number): string => {
+  const date = new Date(NOW - minutesAgo * 60_000);
+  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+};
+
 describe("LibraryPanel", () => {
-  it("进入时重读一次；顶部文件数，一行一个文件，行尾写谁交的和日期，已删的文件划线", () => {
+  it("进入时重读一次；顶部文件数，一行一个文件，行尾写谁交的和时间，已删的文件划线", () => {
     render(<LibraryPanel spaceId={SPACE_ID} tabKey={COORD_TAB} />);
     expect(h.actions.reloadLibrary).toHaveBeenCalledTimes(1);
     expect(screen.getByText("3 个文件")).toBeInTheDocument();
-    expect(screen.getAllByText("前端 · 今天")).toHaveLength(2);
-    expect(screen.getByText("后端 · 今天")).toBeInTheDocument();
+    expect(screen.getByText(`前端 · ${hhmm(30)}`)).toBeInTheDocument();
+    expect(screen.getByText(`后端 · ${hhmm(20)}`)).toBeInTheDocument();
+    expect(screen.getByText(`前端 · ${hhmm(10)}`)).toBeInTheDocument();
     expect(screen.getByText("report.md").className).toContain("line-through");
     expect(screen.getByText("需求.md").className).not.toContain("line-through");
   });
 
-  it("点文件在 Finder 中显示（传绝对路径）；失败 toast 原因", async () => {
+  it("一行一个文件：行高 32px，悬停给完整路径，文件名截断", () => {
+    render(<LibraryPanel spaceId={SPACE_ID} tabKey={COORD_TAB} />);
+    const row = screen.getByTitle("/work/需求.md");
+    expect(row.className).toContain("h-8");
+    expect(screen.getByText("需求.md").className).toContain("text-ellipsis");
+  });
+
+  it("点文件在 Finder 中显示（传 entry.path）；失败 toast 原因", async () => {
     const user = userEvent.setup();
     render(<LibraryPanel spaceId={SPACE_ID} tabKey={COORD_TAB} />);
     await user.click(screen.getByText("需求.md"));
+    expect(h.reveal).toHaveBeenCalledTimes(1);
     expect(h.reveal).toHaveBeenCalledWith(SPACE_ID, "/work/需求.md");
     h.reveal.mockRejectedValueOnce(new Error("文件不存在了"));
-    await user.click(screen.getByText("report.md"));
+    await user.click(screen.getByText("登录页.md"));
     await vi.waitFor(() => expect(h.toasts).toEqual(["文件不存在了"]));
+  });
+
+  it("文件已经被删：整行不是按钮，点了没反应", async () => {
+    const user = userEvent.setup();
+    render(<LibraryPanel spaceId={SPACE_ID} tabKey={COORD_TAB} />);
+    const row = screen.getByTitle("/work/report.md");
+    expect(row.tagName).not.toBe("BUTTON");
+    expect(screen.queryByRole("button", { name: /report\.md/ })).toBeNull();
+    await user.click(screen.getByText("report.md"));
+    expect(h.reveal).not.toHaveBeenCalled();
   });
 
   it("空、加载中、读取失败", async () => {
