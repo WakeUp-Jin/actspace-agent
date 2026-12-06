@@ -43,8 +43,6 @@ function BaseTile({ size }: { size: number }) {
   );
 }
 
-const BASE_DESCRIPTION = "没有专门的角色，什么都能聊。";
-
 /** 当前草稿选中的 Agent（null 是普通会话）。选中的在这页开着时被删了：回到普通会话。 */
 function useSelectedAgent(): { selected: AgentRecord | null } {
   const roster = useRoster();
@@ -72,10 +70,7 @@ function AgentMenu({ children }: { children: ReactNode }) {
         <MenuLabel>和谁开始</MenuLabel>
         <MenuItem role="menuitemradio" aria-checked={selectedId === null} textValue="普通会话" className="py-1" onSelect={() => draftAgentStore.set(null)}>
           <BaseTile size={22} />
-          <span className="flex min-w-0 flex-1 flex-col leading-tight">
-            <span className="truncate">普通会话</span>
-            <span className="truncate text-act-xxs text-text-faint">底座，什么都能聊</span>
-          </span>
+          <span className="min-w-0 flex-1 truncate">普通会话</span>
           {selectedId === null ? <Check className="shrink-0" size={14} aria-hidden="true" /> : null}
         </MenuItem>
         {roster.agents.map((agent) => (
@@ -124,7 +119,7 @@ export function NewSessionHero({ className }: { className?: string }) {
         </AgentMenu>
         <span>开始</span>
       </h1>
-      <p className="m-0 text-act-sm text-text-muted">{selected ? selected.description : BASE_DESCRIPTION}</p>
+      {selected ? <p className="m-0 text-act-sm text-text-muted">{selected.description}</p> : null}
     </div>
   );
 }

@@ -9,7 +9,7 @@ import { BoardPanel } from "./panel/BoardPanel";
 import { LibraryPanel } from "./panel/LibraryPanel";
 import { MembersPanel } from "./panel/MembersPanel";
 import { PanelKindIcon } from "./panel/panel-kind-icons";
-import { PANEL_LABEL, SESSION_PANEL_DESCRIPTION } from "./panel/panel-meta";
+import { PANEL_LABEL } from "./panel/panel-meta";
 import { SessionPanelBody } from "./panel/SessionPanelBody";
 
 const RIGHT_PANEL_CLASS = "flex h-full min-h-0 min-w-0 flex-col overflow-hidden border-l border-line bg-surface";
@@ -41,7 +41,6 @@ export function SpaceRightPanel({ spaceId }: { spaceId: string }) {
   const launcher: RightPanelLauncherItem[] = SESSION_PANEL_KINDS.map((kind) => ({
     id: kind,
     label: PANEL_LABEL[kind],
-    description: SESSION_PANEL_DESCRIPTION[kind],
     icon: <PanelKindIcon kind={kind} />,
     onClick: () => viewActions.openSessionPanel(spaceId, tabKey, kind),
   }));
@@ -53,7 +52,7 @@ export function SpaceRightPanel({ spaceId }: { spaceId: string }) {
   else if (active === "members") body = <div className={SCROLL_CLASS}><MembersPanel spaceId={spaceId} tabKey={tabKey} /></div>;
   else if (active === "library") body = <div className={SCROLL_CLASS}><LibraryPanel spaceId={spaceId} tabKey={tabKey} /></div>;
   else if (isSessionKind(active) && sessionId) body = <SessionPanelBody kind={active} sessionId={sessionId} />;
-  else body = <RightPanelLauncherList label="右侧面板对象" caption={<>和打开一个普通会话时的右栏一样的几个对象，跟着当前标签的会话走。</>} items={launcher} />;
+  else body = <RightPanelLauncherList label="右侧面板对象" items={launcher} />;
 
   return (
     <aside className={RIGHT_PANEL_CLASS} aria-label="Space 右栏">

@@ -2,24 +2,14 @@ import type { ChannelState } from "@actspace/shared";
 
 /**
  * 渠道页的文字（V1-07 第 7.1、7.2 节）。来源名、分流的「群」「仓库」来自来源的字段表；
- * 这里只放字段表里没有的、按来源写的话。没有映射的来源用通用的话。
+ * 这里只放字段表里没有的、按来源写的话。
  */
 
-/** 没接入时第二行的一句话（第 7.1 节）。 */
-const BLURB: Readonly<Record<string, string>> = {
-  feishu: "机器人收到的私聊和群里 @ 它的消息",
-  email: "白名单里的人发来的邮件",
-  github: "仓库里的 PR、评论和审阅",
-};
-export const channelBlurb = (kind: string, displayName: string): string => BLURB[kind] ?? `${displayName}来的消息`;
-
-/** 接入页标题下的一句说明（第 7.2 节只写了飞书，邮件和 GitHub 照同一个句式）。 */
+/** 接入页标题下的一句说明：只有飞书有（建应用的步骤）；邮件和 GitHub 的表单自己说得清，不写。 */
 const INTRO: Readonly<Record<string, string>> = {
   feishu: "在飞书开放平台建一个应用、打开机器人能力，把凭据填到这里。",
-  email: "填邮箱地址和授权码，收白名单里的人发来的邮件。",
-  github: "填用户名和访问令牌，收仓库里的 PR、评论和审阅。",
 };
-export const channelIntro = (kind: string, displayName: string): string => INTRO[kind] ?? `把${displayName}的凭据填到这里。`;
+export const channelIntro = (kind: string): string | undefined => INTRO[kind];
 
 /** 帮助链接；只有飞书有。 */
 export const CHANNEL_HELP: Readonly<Record<string, { readonly label: string; readonly href: string }>> = {
@@ -35,14 +25,6 @@ const SPACE_HINT: Readonly<Record<string, string>> = {
   github: "没单独指定的仓库，都进这个 Space。",
 };
 export const channelSpaceHint = (kind: string): string | undefined => SPACE_HINT[kind];
-
-/** 「允许回复」的提示。 */
-const REPLY_HINT: Readonly<Record<string, string>> = {
-  feishu: "协调 Agent 可以在私聊和群里回复收到的消息。",
-  email: "协调 Agent 可以回复邮件。",
-  github: "协调 Agent 可以在 PR 下回复。",
-};
-export const channelReplyHint = (kind: string): string => REPLY_HINT[kind] ?? "协调 Agent 可以回复收到的消息。";
 
 /** 分流列表在拿到可选项之前的说明（飞书）。 */
 export const ROUTE_WAITING = "填好 App ID 和 App Secret、点「检查连接」后，这里列出机器人所在的群。";

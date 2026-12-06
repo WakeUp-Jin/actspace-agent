@@ -85,12 +85,13 @@ describe("Space 入口", () => {
     await screen.findByRole("tablist", { name: "Space 标签" });
     await user.click(screen.getByTitle("打开右侧面板"));
     const panel = await screen.findByTestId("compact-right-panel-overlay");
-    expect(await within(panel).findByRole("tab", { name: /动态/ })).toBeTruthy();
+    expect(await within(panel).findByRole("tab", { name: /成员/ })).toBeTruthy();
     expect(within(panel).queryByText("侧边对话")).toBeNull();
   });
   describe("从设置返回应用", () => {
     const openSettingsAndBack = async (user: ReturnType<typeof userEvent.setup>) => {
-      await user.click(screen.getByRole("button", { name: "设置" }));
+      // 右栏默认停在成员，成员行的齿轮也叫「设置」；左栏底部那个带文字。
+      await user.click(screen.getAllByRole("button", { name: "设置" }).find((button) => button.textContent === "设置")!);
       await user.click(await screen.findByRole("button", { name: "返回应用" }, { timeout: 10_000 }));
     };
 

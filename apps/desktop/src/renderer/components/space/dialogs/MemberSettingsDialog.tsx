@@ -86,7 +86,7 @@ function SettingsBody({ member, pending, setPending, onOpenChange }: {
           <FormField label="模型" hint="改的是这个 Agent 的模型，所有地方都生效。">
             <AgentModelSelect value={model} onChange={(next) => setDraft({ model: next })} disabled={pending} ariaLabel="模型" />
           </FormField>
-          <FormField label={<>配置 <span className="font-normal text-text-faint">只读</span></>}>
+          <FormField label="配置">
             <ConfigSummary config={detail.config} />
           </FormField>
         </>

@@ -61,7 +61,6 @@ export const KeepCard = memo(function KeepCard({ agentId, eventKey, spaceId }: {
       <AgentAvatar id={agentId} avatar={subject.avatar} size={40} />
       <div className="min-w-0 flex-1 text-act-sm leading-relaxed text-text-main">
         <b className="font-semibold">{subject.name}</b> 这一件做完了，要不要留下它？
-        <small className="block text-act-xs text-text-faint">留下后进名册，别的 Space 和一对一对话里都能找它。</small>
       </div>
       {archived ? null : (
         <div className="flex shrink-0 gap-1.5">
@@ -72,7 +71,6 @@ export const KeepCard = memo(function KeepCard({ agentId, eventKey, spaceId }: {
       {dialog ? (
         <KeepAgentDialog
           agent={{ id: agentId, name: subject.name, avatar: subject.avatar ?? 1 }}
-          source="space"
           onClose={() => setDialog(false)}
           onKept={kept}
         />

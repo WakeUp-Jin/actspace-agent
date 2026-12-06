@@ -12,7 +12,7 @@ import { PageHeader, SettingsSelect, Toggle } from "../SettingsPrimitives";
 import { ChannelRoutes, type RouteListState } from "./ChannelRoutes";
 import { DisconnectChannelDialog } from "./DisconnectChannelDialog";
 import { SourceFieldInput } from "./SourceFieldInput";
-import { CHANNEL_HELP, channelIntro, channelReplyHint, channelSpaceHint, ROUTE_WAITING } from "./channel-copy";
+import { CHANNEL_HELP, channelIntro, channelSpaceHint, ROUTE_WAITING } from "./channel-copy";
 import {
   advancedFields, autoChannelName, buildChannelInput, buildRouteTargetsInput, buildTestInput, initialChannelState, outsideFields, presetMatch, routeItems,
   setConfigValue, setFilterValue, setRoute, testFailText, testOkText, testPrecheck, validateChannel, type ChannelField, type ChannelFormState,
@@ -150,6 +150,7 @@ export function ChannelForm({ source, channel, defaultSpaceId, spaces, onBack, o
         : targets;
   const items = routeItems(source, state, targets.status === "ready" ? targets.targets : null);
   const help = CHANNEL_HELP[source.kind];
+  const intro = channelIntro(source.kind);
   const spaceHint = channelSpaceHint(source.kind);
   const advancedAccount = advancedFields(source);
 
@@ -159,16 +160,16 @@ export function ChannelForm({ source, channel, defaultSpaceId, spaces, onBack, o
         title={`${editing ? "编辑" : "接入"}${source.displayName}`}
         onBack={onBack}
         backLabel="渠道"
-        description={(
+        {...(intro || help ? { description: (
           <>
-            <span>{channelIntro(source.kind, source.displayName)}</span>
+            {intro ? <span>{intro}</span> : null}
             {help ? (
               <a href={help.href} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 text-text-main underline underline-offset-2 hover:text-text-muted">
                 {help.label}<ExternalLink size={12} aria-hidden="true" />
               </a>
             ) : null}
           </>
-        )}
+        ) } : {})}
       />
       <form
         aria-label={`${editing ? "编辑" : "接入"}${source.displayName}`}
@@ -215,11 +216,8 @@ export function ChannelForm({ source, channel, defaultSpaceId, spaces, onBack, o
                 />
               ) : null}
               {source.supportsReply ? (
-                <div className="flex items-start justify-between gap-6">
-                  <div className="flex min-w-0 flex-col gap-1">
-                    <p className="text-act-xs font-medium text-text-main">允许回复</p>
-                    <p className="text-act-xs leading-relaxed text-text-muted">{channelReplyHint(source.kind)}</p>
-                  </div>
+                <div className="flex items-center justify-between gap-6">
+                  <p className="text-act-xs font-medium text-text-main">允许回复</p>
                   <Toggle checked={state.replyAllowed} onChange={(replyAllowed) => update({ ...state, replyAllowed })} ariaLabel="允许回复" />
                 </div>
               ) : null}
@@ -229,7 +227,7 @@ export function ChannelForm({ source, channel, defaultSpaceId, spaces, onBack, o
                 </p>
               ) : null}
               {advancedAccount.map(renderField)}
-              <FormField label="名字" htmlFor={`${idPrefix}-name`} hint={`在渠道列表和 Space 里显示。空着就用「${autoName}」。`}>
+              <FormField label="名字" htmlFor={`${idPrefix}-name`}>
                 <FieldInput id={`${idPrefix}-name`} value={state.name} placeholder={autoName} maxLength={60} onChange={(event) => update({ ...state, name: event.target.value })} />
               </FormField>
             </div>

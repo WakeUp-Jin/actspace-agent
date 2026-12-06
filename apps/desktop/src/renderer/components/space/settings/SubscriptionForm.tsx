@@ -96,7 +96,7 @@ export function SubscriptionForm({ spaceId, source, record, proposal, onCancel, 
       <FilterFields source={source} values={state.values} onChange={setValue} idPrefix={idPrefix} />
 
       {source.supportsReply ? (
-        <FormField label="允许回复" hint="打开后，协调 Agent 可以回复这条订阅收到的消息。">
+        <FormField label="允许回复">
           <div><Toggle checked={state.replyAllowed} onChange={(replyAllowed) => patch({ replyAllowed })} ariaLabel="允许回复" /></div>
         </FormField>
       ) : null}

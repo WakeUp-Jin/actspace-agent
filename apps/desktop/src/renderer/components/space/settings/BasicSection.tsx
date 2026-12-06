@@ -72,17 +72,17 @@ export function BasicSection({ detail }: { detail: SpaceDetail }) {
 
   return (
     <section aria-label="基本">
-      <SectionHead title="基本" lead="改完自动保存。" />
+      <SectionHead title="基本" />
       <div className="flex max-w-[560px] flex-col gap-5">
         <FormField label="名字" htmlFor="space-set-name">
           <FieldInput id="space-set-name" value={name.value} maxLength={60} onChange={(event) => name.onChange(event.target.value)} onBlur={name.onBlur} />
           <FormError message={name.error} />
         </FormField>
-        <FormField label={<>工作目录 <small className="font-normal text-text-faint">协调 Agent 和成员都在这里干活</small></>} htmlFor="space-set-workdir">
+        <FormField label="工作目录" htmlFor="space-set-workdir">
           <WorkDirPicker id="space-set-workdir" value={space.workDir ?? null} onChange={changeWorkDir} />
           <FormError message={workDirError} />
         </FormField>
-        <FormField label="协调 Agent 的模型" hint="成员各自用自己的模型。">
+        <FormField label="协调 Agent 的模型">
           <AgentModelSelect value={model} onChange={changeModel} ariaLabel="协调 Agent 的模型" />
           <FormError message={modelError} />
         </FormField>
@@ -90,7 +90,7 @@ export function BasicSection({ detail }: { detail: SpaceDetail }) {
           <div><SegmentedControl value={permission} options={MEMBER_PERMISSION_OPTIONS} onChange={changePermission} ariaLabel="成员权限" /></div>
           <FormError message={permissionError} />
         </FormField>
-        <FormField label="说明" htmlFor="space-set-instructions" hint="每个成员开工前都会读这一段。">
+        <FormField label="说明" htmlFor="space-set-instructions">
           <FieldTextarea id="space-set-instructions" rows={8} value={instructions.value} placeholder="例如：改价格表结构前，先问我。" onChange={(event) => instructions.onChange(event.target.value)} onBlur={instructions.onBlur} />
           <FormError message={instructions.error} />
         </FormField>

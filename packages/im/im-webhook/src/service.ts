@@ -19,7 +19,6 @@ export const configSchema: SourceConfigSchema = {
       type: "secret",
       required: true,
       generate: true,
-      description: "保存时自动生成；发送方用它计算 X-Hub-Signature-256。",
     },
     {
       key: "template",

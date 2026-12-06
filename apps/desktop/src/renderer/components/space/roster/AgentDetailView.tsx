@@ -116,7 +116,7 @@ function DetailBody({ agent, detail, models, spaces, onOpenSession, onOpenSpace,
         </div>
       </Section>
 
-      <Section title="配置" aside="只读">
+      <Section title="配置">
         <div className={PANEL_CLASS}>
           <div className="grid grid-cols-[88px_minmax(0,1fr)] items-baseline gap-x-3 gap-y-2 px-3.5 py-3">
             <KeyValue label="启用的插件包">

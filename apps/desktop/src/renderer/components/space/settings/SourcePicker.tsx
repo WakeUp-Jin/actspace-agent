@@ -30,7 +30,7 @@ export function SourcePicker({ definitions, onPick, onBack }: {
         <ChevronRight size={12} aria-hidden="true" />
         <span className="text-text-main">选来源</span>
       </nav>
-      <SectionHead title="新建订阅" lead="先选消息从哪里来。" />
+      <SectionHead title="新建订阅" />
       {definitions.status === "loading" ? <LoadingNote /> : null}
       {definitions.status === "error" ? <LoadFailure message={definitions.message} onRetry={definitions.retry} /> : null}
       {definitions.status === "ready" ? (

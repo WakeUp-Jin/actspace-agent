@@ -22,16 +22,16 @@ async function openConnect(user: ReturnType<typeof userEvent.setup>, label: stri
 const advancedToggle = () => screen.getByRole("button", { name: "高级设置" });
 
 describe("设置 › 渠道：列表", () => {
-  it("一个都没接入时，飞书、邮件、GitHub 各一行「接入」，各带一句话；定时和 Webhook 不在这里", async () => {
+  it("一个都没接入时，飞书、邮件、GitHub 各一行「接入」，只有名字和「接入」；定时和 Webhook 不在这里", async () => {
     setupBridge(NONE, "space");
     renderPage();
-    expect(await screen.findByText("机器人收到的私聊和群里 @ 它的消息")).toBeInTheDocument();
-    expect(screen.getByText("白名单里的人发来的邮件")).toBeInTheDocument();
-    expect(screen.getByText("仓库里的 PR、评论和审阅")).toBeInTheDocument();
-    expect(screen.getAllByText("接入")).toHaveLength(3);
+    expect(await screen.findAllByText("接入")).toHaveLength(3);
+    expect(screen.queryByText("机器人收到的私聊和群里 @ 它的消息")).toBeNull();
+    expect(screen.queryByText("白名单里的人发来的邮件")).toBeNull();
+    expect(screen.queryByText("仓库里的 PR、评论和审阅")).toBeNull();
     expect(screen.queryByText("通用 webhook")).toBeNull();
     expect(screen.queryByText("定时")).toBeNull();
-    expect(screen.getByText("外面的人通过这些渠道找你。接入一次，再选消息送到哪个 Space。")).toBeInTheDocument();
+    expect(screen.queryByText(/外面的人通过这些渠道找你/)).toBeNull();
     expect(screen.getByText("定时和 Webhook 是某个 Space 自己的事，在那个 Space 的「设置 › 订阅」里建。")).toBeInTheDocument();
   });
 
@@ -145,7 +145,7 @@ describe("设置 › 渠道：接入页", () => {
     expect(screen.getByRole("button", { name: "刷新" })).toBeInTheDocument();
     expect(screen.getByText("某个群的消息送到别的 Space。一条消息只进一个 Space，不会两边都回。")).toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "允许回复" })).toHaveAttribute("aria-checked", "true");
-    expect(screen.getByText("协调 Agent 可以在私聊和群里回复收到的消息。")).toBeInTheDocument();
+    expect(screen.queryByText("协调 Agent 可以在私聊和群里回复收到的消息。")).toBeNull();
   });
 
   it("检查前手动展开高级设置：群列表还没取，写提示；名字的占位是自动名字", async () => {
@@ -158,7 +158,7 @@ describe("设置 › 渠道：接入页", () => {
     expect(name).toHaveAttribute("placeholder", "飞书");
     await user.type(within(form).getByLabelText(/App ID/), "cli_a5f2b6c7d8");
     expect(name).toHaveAttribute("placeholder", "飞书 · cli_a5f2");
-    expect(screen.getByText("在渠道列表和 Space 里显示。空着就用「飞书 · cli_a5f2」。")).toBeInTheDocument();
+    expect(screen.queryByText(/在渠道列表和 Space 里显示/)).toBeNull();
   });
 
   it("检查失败：红字写「连不上：原因」；没权限列群时写飞书开放平台怎么开", async () => {
@@ -241,7 +241,7 @@ describe("设置 › 渠道：接入页", () => {
     await user.type(address, "me@163.com");
     expect(within(form).getByLabelText(/IMAP 服务器/)).toHaveValue("mail.mine.com");
     expect(within(form).getByLabelText(/SMTP 服务器/)).toHaveValue("smtp.163.com");
-    expect(screen.getByText("协调 Agent 可以回复邮件。")).toBeInTheDocument();
+    expect(screen.queryByText("协调 Agent 可以回复邮件。")).toBeNull();
   });
 
   it("邮件没认出后缀：地址填完离开输入框时高级设置自动展开，并写「没认出这个邮箱，填一下服务器。」", async () => {

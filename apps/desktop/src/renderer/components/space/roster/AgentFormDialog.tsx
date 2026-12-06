@@ -72,7 +72,7 @@ export function AgentFormDialog({ agent, nextAvatar, onClose, onSaved, notify }:
           <FormField label="名字" required htmlFor="agent-form-name">
             <FieldInput id="agent-form-name" value={name} maxLength={40} autoFocus placeholder="例如：发布助手" onChange={(event) => setName(event.target.value)} />
           </FormField>
-          <FormField label={<>说明 <span className="font-normal text-text-faint">一句话</span></>} htmlFor="agent-form-description">
+          <FormField label="说明" htmlFor="agent-form-description">
             <FieldTextarea id="agent-form-description" rows={2} value={description} placeholder="例如：写发布公告" onChange={(event) => setDescription(event.target.value)} />
           </FormField>
           <FormField label="头像">
@@ -91,7 +91,7 @@ export function AgentFormDialog({ agent, nextAvatar, onClose, onSaved, notify }:
               ))}
             </div>
           </FormField>
-          <FormField label="模型" hint={modelsFailure ? `模型列表读取失败：${modelsFailure}。先保持现在的选择，之后再改。` : agent ? undefined : "新建的 Agent 用底座的配置起步，之后由 Harness 自进化来改。"}>
+          <FormField label="模型" hint={modelsFailure ? `模型列表读取失败：${modelsFailure}。先保持现在的选择，之后再改。` : undefined}>
             <Select
               value={modelValue}
               onValueChange={setModelValue}

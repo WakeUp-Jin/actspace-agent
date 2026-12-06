@@ -414,7 +414,7 @@ describe("KeepCard", () => {
     setModel({ members: [member("agt_a", "后端", "idle", true)] });
     render(<><SpaceEventBlock event={keep("pending")} spaceId={SPACE} tabKey="coordinator" /><SpaceToastHost /></>);
     expect(screen.getByText(/这一件做完了，要不要留下它？/)).toBeInTheDocument();
-    expect(screen.getByText("留下后进名册，别的 Space 和一对一对话里都能找它。")).toBeInTheDocument();
+    expect(screen.queryByText("留下后进名册，别的 Space 和一对一对话里都能找它。")).toBeNull();
     vi.mocked(dismissSpaceKeep).mockRejectedValueOnce(new Error("这个 Space 已归档"));
     await user.click(screen.getByRole("button", { name: "不用" }));
     expect(dismissSpaceKeep).toHaveBeenCalledWith(SPACE, "agt_a");

@@ -3,10 +3,10 @@ import type { SpaceRecord } from "@actspace/shared";
 import { updateSpace } from "../../../api/spaces";
 import { describeFailure } from "../../../hooks/use-async-load";
 import { Button } from "../../ui/Button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "../../ui/Dialog";
+import { Dialog, DialogContent, DialogFooter, DialogTitle } from "../../ui/Dialog";
 import { FieldTextarea, FormError } from "../roster/FormField";
 import { notifySpace } from "../toast/space-toast";
-import { DIALOG_TEXT_CLASS, DIALOG_TITLE_CLASS, guardedOpenChange } from "./dialog-parts";
+import { DIALOG_TITLE_CLASS, guardedOpenChange } from "./dialog-parts";
 
 function InstructionsBody({ space, readOnly, pending, setPending, onOpenChange }: {
   space: SpaceRecord;
@@ -85,9 +85,8 @@ export function SpaceInstructionsDialog({ open, onOpenChange, space, readOnly }:
   const guarded = guardedOpenChange(pending, onOpenChange);
   return (
     <Dialog open={open} onOpenChange={guarded}>
-      <DialogContent size="md" withDescription closeOnOutsideClick={false} className="p-5">
+      <DialogContent size="md" closeOnOutsideClick={false} className="p-5">
         <DialogTitle className={DIALOG_TITLE_CLASS}>说明</DialogTitle>
-        <DialogDescription className={`mt-1 ${DIALOG_TEXT_CLASS}`}>每个成员开工前都会读这一段。</DialogDescription>
         <InstructionsBody space={space} readOnly={readOnly} pending={pending} setPending={setPending} onOpenChange={guarded} />
       </DialogContent>
     </Dialog>

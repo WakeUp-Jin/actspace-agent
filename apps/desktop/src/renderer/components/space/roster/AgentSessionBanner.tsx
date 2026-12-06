@@ -49,7 +49,7 @@ export function AgentSessionBanner({ sessionId, agentId, onOpenRoster, className
       ) : (
         <Button variant="ghost" size="sm" onClick={() => onOpenRoster(agent.id)}>去名册</Button>
       )}
-      {keeping ? <KeepAgentDialog agent={agent} source="session" onClose={() => setKeeping(false)} /> : null}
+      {keeping ? <KeepAgentDialog agent={agent} onClose={() => setKeeping(false)} /> : null}
     </div>
   );
 }

@@ -11,7 +11,7 @@ import { useSpaceView } from "../../space/model/view-store";
 import { SourceIconTile } from "../../space/settings/SourcePicker";
 import { PageHeader, PageShell, SettingGroup, SettingRow, useSettingsSaveNotice } from "../SettingsPrimitives";
 import { ChannelForm } from "./ChannelForm";
-import { CHANNEL_STATE_CLASS, CHANNEL_STATE_LABEL, channelBlurb } from "./channel-copy";
+import { CHANNEL_STATE_CLASS, CHANNEL_STATE_LABEL } from "./channel-copy";
 
 type Loaded = { readonly sources: readonly SourceDefinition[]; readonly channels: readonly ChannelView[] };
 
@@ -85,7 +85,7 @@ export function ChannelsPage({ entry, onEntryHandled }: { entry?: ChannelEntry |
 
   return (
     <PageShell>
-      <PageHeader title="渠道" description="外面的人通过这些渠道找你。接入一次，再选消息送到哪个 Space。" />
+      <PageHeader title="渠道" />
       {state.status === "loading" ? <LoadingNote /> : null}
       {state.status === "error" ? <LoadFailure message={state.message} onRetry={reload} /> : null}
       {state.status === "ready" ? (
@@ -99,7 +99,6 @@ export function ChannelsPage({ entry, onEntryHandled }: { entry?: ChannelEntry |
                     key={source.kind}
                     leading={<SourceIconTile kind={source.kind} />}
                     title={source.displayName}
-                    description={channelBlurb(source.kind, source.displayName)}
                     control={<Button variant="secondary" size="sm" aria-label={`接入${source.displayName}`} onClick={() => setEditing({ source })}>接入</Button>}
                   />
                 )];

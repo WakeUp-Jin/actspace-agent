@@ -87,7 +87,7 @@ const WEBHOOK: SourceDefinition = {
   configSchema: {
     account: [],
     filter: [
-      { key: "secret", label: "签名密钥", type: "secret", required: true, generate: true, description: "保存时自动生成。" },
+      { key: "secret", label: "签名密钥", type: "secret", required: true, generate: true },
       { key: "template", label: "正文模板", type: "multiline" },
     ],
   },

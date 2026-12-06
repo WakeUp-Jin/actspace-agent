@@ -3,15 +3,16 @@ import { useId, type ReactNode } from "react";
 /**
  * 右侧面板启动页：没有打开任何 Tab 时显示的对象列表。
  *
- * 白底列表，每行「图标 + 名字 + 一句说明」，和右栏其他列表同一套行样式，
+ * 白底列表，每行「图标 + 名字 + 可选的一句说明」，和右栏其他列表同一套行样式，
  * 切换 Tab 时不再整块换底色。普通会话和 Space 共用（多智能体协作设计 D29）。
- * 按钮的可读名称只是名字（`aria-label`），说明文字挂在 `aria-describedby` 上。
+ * 按钮的可读名称只是名字（`aria-label`），有说明时挂在 `aria-describedby` 上。
  */
 
 export type RightPanelLauncherItem = {
   id: string;
   label: string;
-  description: string;
+  /** 一句说明；没有就只显示名字（Space 的启动页不带说明）。 */
+  description?: string;
   icon: ReactNode;
   onClick?: () => void;
   onPointerEnter?: () => void;
@@ -70,7 +71,7 @@ function LauncherItem({ item }: { item: RightPanelLauncherItem }) {
       className={LAUNCHER_ITEM_CLASS}
       disabled={item.disabled}
       aria-label={item.label}
-      aria-describedby={descriptionId}
+      aria-describedby={item.description ? descriptionId : undefined}
       onClick={item.onClick}
       onPointerEnter={item.onPointerEnter}
       onFocus={item.onFocus}
@@ -79,7 +80,7 @@ function LauncherItem({ item }: { item: RightPanelLauncherItem }) {
         {item.icon}
       </span>
       <span>{item.label}</span>
-      <span id={descriptionId} className={LAUNCHER_DESCRIPTION_CLASS}>{item.description}</span>
+      {item.description ? <span id={descriptionId} className={LAUNCHER_DESCRIPTION_CLASS}>{item.description}</span> : null}
     </button>
   );
 }

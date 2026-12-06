@@ -63,7 +63,7 @@ export const MemberHeader = memo(function MemberHeader({ spaceId, member }: { sp
       )}
       {settingsOpen ? <MemberSettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} member={member} /> : null}
       {keepOpen ? (
-        <KeepAgentDialog agent={{ id: member.agentId, name: member.name, avatar: member.avatar }} source="space" onClose={() => setKeepOpen(false)} />
+        <KeepAgentDialog agent={{ id: member.agentId, name: member.name, avatar: member.avatar }} onClose={() => setKeepOpen(false)} />
       ) : null}
     </header>
   );
