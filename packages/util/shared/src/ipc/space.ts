@@ -103,7 +103,7 @@ export type SpaceUpdateRequest = { readonly spaceId: string; readonly patch: Spa
 export type SpaceMemberAddRequest = { readonly spaceId: string; readonly agentId: string };
 export type SpaceMemberRemoveRequest = { readonly spaceId: string; readonly agentId: string };
 export type SpaceMessagesRequest = { readonly spaceId: string; readonly before?: number; readonly limit?: number };
-/** 库里一个文件：`path` 是 `SpaceLibraryEntry.path`（相对库目录、用 `/` 分段）；主进程校验不能跳出库目录。 */
+/** 库里一个文件：`path` 是 `SpaceLibraryEntry.path`（绝对路径）；主进程只接受这个 Space 交付记录里有的路径，界面传来的其他路径一律拒绝。 */
 export type SpaceLibraryFileRequest = { readonly spaceId: string; readonly path: string };
 export type SpaceKeepDismissRequest = { readonly spaceId: string; readonly agentId: string };
 

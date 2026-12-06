@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { AgentRecord, UsableModelView } from "@actspace/shared";
+import { nextAgentAvatar, type AgentRecord, type UsableModelView } from "@actspace/shared";
 import { modelsApi } from "../../../api/models";
 import { useAgent, useRoster } from "../model/use-roster";
 import { AgentDetailView } from "./AgentDetailView";
@@ -102,7 +102,7 @@ export function RosterPage({ agentId, onSelectAgent, onNewSession, onOpenSession
 
       {form ? (
         <AgentFormDialog
-          {...(form.agent ? { agent: form.agent } : { nextAvatar: (roster.agents.length % 5) + 1 })}
+          {...(form.agent ? { agent: form.agent } : { nextAvatar: nextAgentAvatar(roster.agents.map((agent) => agent.avatar)) })}
           notify={notify}
           onClose={() => setForm(null)}
           onSaved={() => { setForm(null); setReloadKey((value) => value + 1); }}

@@ -154,6 +154,7 @@ export const RUNTIME_FIXED_RENDERER_CHANNELS = Object.freeze({
   deleteSpace: "runtime-v2:fixed-renderer:delete-space",
   listSpaceMessages: "runtime-v2:fixed-renderer:list-space-messages",
   listSpaceLibrary: "runtime-v2:fixed-renderer:list-space-library",
+  getSpaceStats: "runtime-v2:fixed-renderer:get-space-stats",
   revealSpaceLibraryFile: "runtime-v2:fixed-renderer:reveal-space-library-file",
   markSpaceSessionViewed: "runtime-v2:fixed-renderer:mark-space-session-viewed",
   dismissSpaceKeep: "runtime-v2:fixed-renderer:dismiss-space-keep",

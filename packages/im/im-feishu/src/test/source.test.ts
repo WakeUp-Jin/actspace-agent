@@ -28,7 +28,7 @@ describe("Feishu source", () => {
     expect(await source.receive(host, account, "bot", message("group"))).toBe("filtered");
     expect(await source.receive(host, account, "bot", message("group", [{ id: { open_id: "other" } }]))).toBe("filtered");
     expect(host.receive).toHaveBeenCalledTimes(2);
-    expect(host.receive).toHaveBeenLastCalledWith(expect.objectContaining({ id: "m", subscriptionIds: ["one"], sender: { id: "human", human: true } }));
+    expect(host.receive).toHaveBeenLastCalledWith(expect.objectContaining({ id: "m", subscriptionIds: ["one"], sender: { id: "human", name: "Bot", human: true } }));
     const own = message(); own.sender.sender_id = { open_id: "bot" };
     expect(await source.receive(host, account, "bot", own)).toBe("filtered");
     const image = message(); image.message.message_type = "image";

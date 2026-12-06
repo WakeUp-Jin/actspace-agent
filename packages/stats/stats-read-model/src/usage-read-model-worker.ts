@@ -12,6 +12,7 @@ import type { UsageJournalSource } from "./usage-journal-projection.js";
 import { commitJournalBatch, resumableState, discardSessionBuilds, pruneSyncIndexes } from "./read-model-sync.js";
 import { archiveHarnessSession, ingestHarnessArchive, refreshHarnessSessionMeta } from "./harness-stats-archive.js";
 import { harnessFingerprint, queryHarnessStats } from "./harness-stats-query.js";
+import { querySpaceUsage } from "./space-stats-query.js";
 import { ingestHarnessRuntimeFiles } from "./harness-stats-runtime-ingest.js";
 import type { SessionEventEnvelopeV1 } from "@actspace/session-journal";
 import { DatabaseSync } from "node:sqlite";
@@ -21,7 +22,7 @@ import { join } from "node:path";
 import { homePath } from "@actspace/shared";
 import { parentPort, workerData } from "node:worker_threads";
 import { setImmediate as yieldWorker } from "node:timers/promises";
-import type { HarnessStatsData, HarnessStatsQueryInput, SessionListPage, SessionListPageInput, UsageActivitySnapshot, UsageStatisticsGetInput } from "@actspace/shared";
+import type { HarnessStatsData, HarnessStatsQueryInput, SessionListPage, SessionListPageInput, SpaceUsageStats, UsageActivitySnapshot, UsageStatisticsGetInput } from "@actspace/shared";
 import type { IndexedUsageSource } from "./indexed-usage.js";
 
 type Message =
@@ -41,6 +42,7 @@ type Message =
   | { id: string; type: "source-state"; sessionId: string; catalogOnly?: boolean; target?: { throughSeq: number; stamp?: string; codecSetDigest?: string } }
   | { id: string; type: "abort-sync" }
   | { id: string; type: "journal"; catalogOnly?: boolean; source: UsageJournalSource; events: readonly SessionEventEnvelopeV1[]; cursor: string; first: boolean; final: boolean; reset: boolean }
+  | { id: string; type: "space-query"; spaceId: string }
   | { id: string; type: "harness-query"; input: HarnessStatsQueryInput }
   | { id: string; type: "harness-ingest" }
   | { id: string; type: "harness-fingerprint" }
@@ -65,7 +67,7 @@ parentPort?.on("message", (message: Message) => {
   chain = chain.then(async () => {
     activeMessageId = message.id;
     try {
-      const result = message.type === "context-fallback" ? await contextFallback(message.source, message.events) : message.type === "context-query" ? queryContextHistory(await open(), message.sessionId) : message.type === "context-source-state" ? contextSourceState(await open(), message.source) : message.type === "context-journal" ? await commitContextBatch(await open(), message.source, message.events, message.cursor, message.first, message.final, message.reset, async () => { parentPort?.postMessage({ id: message.id, heartbeat: true }); await yieldWorker(); }) : message.type.startsWith("catalog-fallback-") ? catalogFallbackMessage(message) : message.type === "reset-database" ? await resetDatabase() : message.type.startsWith("fallback-") ? await fallbackMessage(message) : message.type === "source-state" ? await sourceState(message.sessionId, message.catalogOnly, message.target) : message.type === "journal" ? await syncJournal(message) : message.type === "abort-sync" ? abortSync() : message.type === "sync" ? await sync(message.sources, message.catalog, message.replaceSessionIds, message.activeSessionIds, message.final, message.continuation) : message.type === "query" ? await query(message.request, message.input) : message.type === "harness-query" ? await harnessQuery(message.input) : message.type === "harness-ingest" ? { ...ingestHarnessRuntimeFiles(await open(), root), fingerprint: harnessFingerprint(await open()) } : message.type === "harness-fingerprint" ? { fingerprint: harnessFingerprint(await open()) } : { memory: { ...process.memoryUsage(), heapSizeLimit: getHeapStatistics().heap_size_limit }, sqlite: db ? prepare(db, "PRAGMA temp_store").get() : null };
+      const result = message.type === "context-fallback" ? await contextFallback(message.source, message.events) : message.type === "context-query" ? queryContextHistory(await open(), message.sessionId) : message.type === "context-source-state" ? contextSourceState(await open(), message.source) : message.type === "context-journal" ? await commitContextBatch(await open(), message.source, message.events, message.cursor, message.first, message.final, message.reset, async () => { parentPort?.postMessage({ id: message.id, heartbeat: true }); await yieldWorker(); }) : message.type.startsWith("catalog-fallback-") ? catalogFallbackMessage(message) : message.type === "reset-database" ? await resetDatabase() : message.type.startsWith("fallback-") ? await fallbackMessage(message) : message.type === "source-state" ? await sourceState(message.sessionId, message.catalogOnly, message.target) : message.type === "journal" ? await syncJournal(message) : message.type === "abort-sync" ? abortSync() : message.type === "sync" ? await sync(message.sources, message.catalog, message.replaceSessionIds, message.activeSessionIds, message.final, message.continuation) : message.type === "query" ? await query(message.request, message.input) : message.type === "space-query" ? await spaceQuery(message.spaceId) : message.type === "harness-query" ? await harnessQuery(message.input) : message.type === "harness-ingest" ? { ...ingestHarnessRuntimeFiles(await open(), root), fingerprint: harnessFingerprint(await open()) } : message.type === "harness-fingerprint" ? { fingerprint: harnessFingerprint(await open()) } : { memory: { ...process.memoryUsage(), heapSizeLimit: getHeapStatistics().heap_size_limit }, sqlite: db ? prepare(db, "PRAGMA temp_store").get() : null };
       if (result && Buffer.byteLength(JSON.stringify(result)) > 1024 * 1024) throw new Error("Usage result exceeds 1 MiB; narrow the query.");
       parentPort?.postMessage({ id: message.id, ok: true, result });
     } catch (error) {
@@ -126,7 +128,7 @@ async function open(): Promise<DatabaseSync> {
   try {
   const appId = Number((prepare(db, "PRAGMA application_id").get() as { application_id: number }).application_id);
   const version = Number((prepare(db, "PRAGMA user_version").get() as { user_version: number }).user_version);
-  if ((appId !== 0 && appId !== 0x41555332) || (version !== 0 && version !== 18)) throw new Error("Usage read model schema mismatch; rebuild required.");
+  if ((appId !== 0 && appId !== 0x41555332) || (version !== 0 && version !== 19)) throw new Error("Usage read model schema mismatch; rebuild required.");
   await chmod(databasePath, 0o600).catch(() => undefined);
   db.exec("PRAGMA temp_store = FILE; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON; PRAGMA cache_size = -32768; PRAGMA wal_autocheckpoint = 4096;");
   memoryTemp = false;
@@ -263,6 +265,14 @@ async function harnessQuery(input: HarnessStatsQueryInput): Promise<{ data: Harn
   return { data: queryHarnessStats(database, input), fingerprint: harnessFingerprint(database) };
 }
 
+/** Space 统计的统计库部分：只读已发布的表（同步在查询前已完成），不读会话日志。 */
+async function spaceQuery(spaceId: string): Promise<SpaceUsageStats> {
+  const database = await open();
+  if (syncing) throw new Error("Usage synchronization is not committed.");
+  setTempStorage(database, false);
+  return querySpaceUsage(database, spaceId);
+}
+
 async function query(kind: "activity" | "sessions", input: UsageStatisticsGetInput | SessionListPageInput, scratch?: DatabaseSync): Promise<UsageActivitySnapshot | SessionListPage | null> {
   const database = scratch ?? await open();
   if (syncing && !scratch) throw new Error("Usage synchronization is not committed.");
@@ -347,7 +357,7 @@ function addSideChatColumn(database: DatabaseSync): void {
   database.exec("CREATE INDEX IF NOT EXISTS session_catalog_side_chat_idx ON session_catalog(side_chat_parent_id)");
 }
 
-/** Add nullable ownership fields to published and in-flight catalogs without invalidating schema-18 indexes. */
+/** Add nullable ownership fields to published and in-flight catalogs without invalidating schema-19 indexes. */
 export function addOwnershipColumns(database: DatabaseSync): void {
   for (const table of ["session_catalog", "building_catalog_session_catalog", "building_usage_session_catalog"]) {
     const columns = prepare(database, `PRAGMA table_info(${table})`).all() as { name: string }[];

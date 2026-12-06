@@ -289,6 +289,7 @@ function messageBlockFromToolPreview(
         subagentKind: preview.subagentKind,
         preset: preview.preset,
         activationCount: preview.activationCount,
+        ordinal: preview.ordinal,
         transcriptPath: preview.transcriptPath,
         model: preview.model,
         background: preview.background,

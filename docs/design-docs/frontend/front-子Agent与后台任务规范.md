@@ -4,6 +4,8 @@
 
 代码：`apps/desktop/src/renderer/components/right-panel/{SubagentsPanel,BackgroundTasksPanel}.tsx`、`right-panel/side-chat/`；状态文字与头像在 `components/messages/AgentIdentity.tsx`。
 
+**头像按派出顺序取**（2026-12-05）：子智能体在主会话里第几个派出，就用第几号角色图。第 1 个用 1 号，第 2 个用 2 号……一共 21 张（`AGENT_AVATAR_COUNT`），第 22 个回到 1 号。序号是主会话 journal 里 `subagent/spawned` 的先后（`SubagentView.ordinal`，从 1 起），不另存，老会话也能算出来。派发卡片、来信卡片、子 Agent 面板都读这个序号，同一个子智能体三处是同一张图。来信通知自己带序号；老通知没带的，用同一会话里同 `agentId` 的派发卡片的序号；都取不到时才按 id 哈希。名册 Agent 的头像另算，见 [Agent 与名册](../多智能体协作/agent-space-V1-02-Agent与名册.md)。
+
 Space 里的成员对话和协调 Agent 对话复用侧边对话的运行时（`useSideChatRuntime()`），子 Agent 面板作为 Space 右栏的会话面板之一，跟着当前标签的会话走；Space 的成员不是子 Agent，两者不混。
 
 ## 1. 入口与 Tab
@@ -25,7 +27,7 @@ Space 里的成员对话和协调 Agent 对话复用侧边对话的运行时（`
 
 每个子 Agent 一行，三列：
 
-- 左：28px 头像（`AgentAvatar`，按 `agentId` 固定）。
+- 左：28px 头像（`AgentAvatar`，按派出顺序取号，见开头）。
 - 中：两行。上面是任务标题（`description`，单行截断，悬停看全文）；下面一句话（见 §2.2）：
   - 运行中：此刻在做什么（`activity`，如「正在读取 · transaction.ts」），没有时写「正在思考」。刚来信时先显示来信摘要，见 §2.2。
   - 结束后：最终回复第一行（去掉 `**`、反引号和标题 / 列表标记，原样显示，不补文案），失败时用 `text-on-danger`；没有回复时不写这一行。

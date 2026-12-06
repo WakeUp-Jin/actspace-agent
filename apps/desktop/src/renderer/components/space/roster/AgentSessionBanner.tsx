@@ -45,11 +45,11 @@ export function AgentSessionBanner({ sessionId, agentId, onOpenRoster, className
         )}
       </span>
       {local ? (
-        <Button variant="secondary" size="sm" title="留下后进名册，别的会话和 Space 里都能找它" onClick={() => setKeeping(true)}><Plus size={13} aria-hidden="true" />留下</Button>
+        <Button variant="secondary" size="sm" onClick={() => setKeeping(true)}><Plus size={13} aria-hidden="true" />留下</Button>
       ) : (
         <Button variant="ghost" size="sm" onClick={() => onOpenRoster(agent.id)}>去名册</Button>
       )}
-      {keeping ? <KeepAgentDialog agent={agent} source="session" onClose={() => setKeeping(false)} /> : null}
+      {keeping ? <KeepAgentDialog agent={agent} onClose={() => setKeeping(false)} /> : null}
     </div>
   );
 }

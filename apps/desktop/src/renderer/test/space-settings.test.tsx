@@ -87,7 +87,7 @@ const WEBHOOK: SourceDefinition = {
   configSchema: {
     account: [],
     filter: [
-      { key: "secret", label: "签名密钥", type: "secret", required: true, generate: true, description: "保存时自动生成。" },
+      { key: "secret", label: "签名密钥", type: "secret", required: true, generate: true },
       { key: "template", label: "正文模板", type: "multiline" },
     ],
   },
@@ -154,7 +154,7 @@ beforeEach(() => {
   for (const fn of Object.values(mocks)) if (typeof fn === "function" && "mockReset" in fn) (fn as ReturnType<typeof vi.fn>).mockReset();
   mocks.listSubscriptionSources.mockResolvedValue(SOURCES);
   mocks.listChannels.mockResolvedValue([]);
-  mocks.previewDeleteSpace.mockResolvedValue({ runningMembers: 0, localAgents: [], libraryFileCount: 3 });
+  mocks.previewDeleteSpace.mockResolvedValue({ runningMembers: 0, localAgents: [] });
   mocks.updateSpace.mockResolvedValue(space);
   setModel();
 });
@@ -289,9 +289,9 @@ describe("订阅表单的校验和定时的下一次", () => {
     expect(nextRun({ ...daily, timezone: "不是时区" }, now)).toEqual({ ok: false });
   });
 
-  it("删除说明：没有局部 Agent 时只写库文件", () => {
-    expect(deleteDescription(2, 5)).toBe("2 个只在这里的 Agent 和 5 个库文件会一起消失。");
-    expect(deleteDescription(0, 5)).toBe("5 个库文件会一起消失。");
+  it("删除说明：只写局部 Agent，交付的文件在工作目录里不会被删", () => {
+    expect(deleteDescription(2)).toBe("2 个只在这里的 Agent 会一起消失。");
+    expect(deleteDescription(0)).toBe("删除后找不回来。");
   });
 });
 
@@ -305,7 +305,7 @@ describe("订阅表单", () => {
     return { onSaved, onCancel };
   };
 
-  it("定时来源：按方式显示输入，校验没过时保存置灰", async () => {
+  it("定时来源：按方式显示输入，校验红字点保存之后才出现", async () => {
     const user = userEvent.setup();
     renderForm(SCHEDULE);
     expect(screen.getByText("订阅")).toBeInTheDocument();
@@ -313,7 +313,8 @@ describe("订阅表单", () => {
     expect(screen.getByRole("radio", { name: "每隔多久" })).toHaveAttribute("aria-checked", "true");
     expect(screen.getByLabelText(/间隔分钟/)).toBeInTheDocument();
     expect(screen.queryByLabelText(/时间 HH:mm/)).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "保存" })).toBeDisabled();
+    expect(screen.queryByTestId("form-problem")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "保存" }));
     expect(screen.getByTestId("form-problem")).toHaveTextContent("先给这条订阅起个名字");
 
     await user.click(screen.getByRole("radio", { name: "每周" }));
@@ -575,15 +576,15 @@ describe("订阅分区", () => {
 // ---------- 页面外壳 ----------
 
 describe("设置页外壳", () => {
-  it("四项导航，切换记在 viewStore；归档与删除分区请求一次预览", async () => {
+  it("四项导航，切换记在 viewStore；归档与删除分区不再请求预览", async () => {
     const user = userEvent.setup();
     render(<SpaceSettingsPage spaceId="spc_1" />);
     const nav = screen.getByRole("navigation", { name: "Space 设置" });
     expect(within(nav).getAllByRole("button").map((button) => button.textContent)).toEqual(["基本", "订阅", "成员", "归档与删除"]);
     await user.click(within(nav).getByRole("button", { name: "归档与删除" }));
     expect(viewStore.getState().settingsSection).toBe("danger");
-    expect(await screen.findByText("3 个库文件会一起消失。")).toBeInTheDocument();
-    expect(mocks.previewDeleteSpace).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText("删除后找不回来。")).toBeInTheDocument();
+    expect(mocks.previewDeleteSpace).not.toHaveBeenCalled();
   });
 
   it("标题栏面包屑的「返回 Space」和 Space 名都关掉设置页", async () => {

@@ -14,6 +14,7 @@ import type {
   HarnessStatsSyncStatus,
   SessionListPage,
   SessionListPageInput,
+  SpaceUsageStats,
   UsageActivitySnapshot,
   UsageQueryProgress,
   UsageStatisticsGetInput,
@@ -69,6 +70,8 @@ export interface StatsReadModelService {
   /** 实时事件和日志更新时调用；读取模型在查询时才比对版本，这里不触发索引。 */
   invalidate(): void;
   getActivity(input: UsageStatisticsGetInput): Promise<UsageActivitySnapshot | null>;
+  /** 一个 Space 的用量、轮次、工具；含这个 Space 的会话派出的子智能体会话。 */
+  getSpaceUsage(spaceId: string): Promise<SpaceUsageStats>;
   getStatus(requestId: string): UsageQueryProgress | null;
   cancel(requestId: string): void;
   queryHarnessStats(input: HarnessStatsQueryInput): Promise<HarnessStatsQueryResult>;

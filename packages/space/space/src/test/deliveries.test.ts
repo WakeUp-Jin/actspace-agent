@@ -1,0 +1,115 @@
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { homePath } from "@actspace/shared";
+import { describe, expect, it } from "vitest";
+import { event, fixture } from "./helpers.js";
+
+/** A successful `present` result as the tool journals it: relative paths are relative to the session workspace root. */
+const present = (callId: string, ...paths: string[]) => ({
+  name: "present",
+  status: "completed",
+  callId,
+  detail: [{ label: "present", value: { files: paths.map((path) => ({ path, description: "ignored" })) } }],
+});
+
+describe("Space library = delivery record", () => {
+  it("lists files handed over with present, merged by absolute path, newest first, with exists", async () => {
+    const f = await fixture();
+    const space = f.detail.space;
+    const coordinator = f.handles.get(space.coordinator.sessionId)!.session;
+    const member = f.handles.get(space.members[0].sessionId)!.session;
+    const dir = join(f.root, "files");
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, "report.md"), "x");
+    await event(coordinator, "session/workspace-set", { workspaceRoot: dir });
+    await event(member, "tool/result", present("c1", join(dir, "report.md")));
+    await new Promise((r) => setTimeout(r, 5));
+    await event(coordinator, "tool/result", present("c2", "report.md", "gone.md"));
+    // Coordinator does not own a tool result for a failed call, and other tools never count.
+    await event(coordinator, "tool/result", { ...present("c3", "failed.md"), status: "failed" });
+    await event(coordinator, "tool/result", { ...present("c4", "other.md"), name: "write" });
+    await f.service.sessionChanged(space.members[0].sessionId);
+    await f.service.sessionChanged(space.coordinator.sessionId);
+    // Seeing the same session again records nothing new.
+    await f.service.sessionChanged(space.coordinator.sessionId);
+    const library = await f.service.library(space.id);
+    expect(library.map((e) => [e.name, e.exists, e.deliveredBy.role, e.deliveredBy.name])).toEqual([
+      ["gone.md", false, "coordinator", "协调 Agent"],
+      ["report.md", true, "coordinator", "协调 Agent"],
+    ]);
+    expect(library.find((e) => e.name === "report.md")).toMatchObject({ path: join(dir, "report.md"), sessionId: space.coordinator.sessionId });
+    expect(f.errors).toEqual([]);
+  });
+
+  it("resolves a member's relative path against its own workspace root and names the member", async () => {
+    const f = await fixture();
+    const space = f.detail.space;
+    const member = f.handles.get(space.members[0].sessionId)!.session;
+    await event(member, "session/workspace-set", { workspaceRoot: "/work/tree-a" });
+    await event(member, "tool/result", present("m1", "out/a.txt"));
+    await f.service.sessionChanged(space.members[0].sessionId);
+    const [entry] = await f.service.library(space.id);
+    expect(entry).toMatchObject({
+      path: "/work/tree-a/out/a.txt",
+      name: "a.txt",
+      exists: false,
+      deliveredBy: { role: "member", agentId: f.agent.id, name: "Coder", removed: false },
+    });
+  });
+
+  it("keeps a removed member's deliveries and its name", async () => {
+    const f = await fixture();
+    const space = f.detail.space;
+    const added = await f.service.addMember(space.id, { create: { name: "Temp", description: "d", guidance: "g" }, addedBy: "coordinator" });
+    const other = added.agent;
+    const session = f.handles.get(added.member.sessionId)!.session;
+    await event(session, "tool/result", present("t1", "/abs/temp.md"));
+    // Removed before the Space ever looked at the session: removeMember reads it one last time.
+    await f.service.removeMember(space.id, other.id);
+    const [entry] = await f.service.library(space.id);
+    expect(entry.deliveredBy).toEqual({ role: "member", agentId: other.id, name: "Temp", removed: true });
+    const record = (await f.service.get(space.id))!.space;
+    expect(record.removedMembers).toEqual([
+      expect.objectContaining({ agentId: other.id, sessionId: added.member.sessionId, name: "Temp" }),
+    ]);
+    // Survives a restart.
+    const next = await f.reopen();
+    expect((await next.library(space.id))[0].deliveredBy.name).toBe("Temp");
+  });
+
+  it("backfills an old Space once from its sessions, then not again", async () => {
+    const f = await fixture();
+    const space = f.detail.space;
+    const member = f.handles.get(space.members[0].sessionId)!.session;
+    await event(member, "tool/result", present("old-1", "/abs/old.md"));
+    await f.service.dispose();
+    // An old Space has no delivery record at all.
+    await rm(homePath(f.root, "spaces", space.id, "deliveries.jsonl"));
+    const next = await f.reopen();
+    expect(await next.library(space.id)).toEqual([]);
+    await next.start();
+    expect((await next.library(space.id)).map((e) => e.path)).toEqual(["/abs/old.md"]);
+    // A restart adds nothing: the marker is there and the row is not duplicated.
+    const lines = async () => (await readFile(homePath(f.root, "spaces", space.id, "deliveries.jsonl"), "utf8")).trim().split("\n").length;
+    const before = await lines();
+    await next.dispose();
+    const again = await f.reopen();
+    await again.start();
+    expect((await again.library(space.id)).map((e) => e.path)).toEqual(["/abs/old.md"]);
+    expect(await lines()).toBe(before);
+    expect(f.errors).toEqual([]);
+  });
+
+  it("does not create library/ for a new Space, and counts message directions", async () => {
+    const f = await fixture();
+    const space = f.detail.space;
+    await expect(rm(homePath(f.root, "spaces", space.id, "library"))).rejects.toMatchObject({ code: "ENOENT" });
+    const to = [{ kind: "agent" as const, agentId: f.agent.id }];
+    await f.service.deliver({ kind: "agent", spaceId: space.id, from: { kind: "coordinator" }, to, text: "go" });
+    await f.service.deliver({ kind: "agent", spaceId: space.id, from: { kind: "agent", agentId: f.agent.id }, to: [{ kind: "coordinator" }], text: "hi" });
+    await f.service.deliver({ kind: "reply", spaceId: space.id, source: "mail", subscriptionId: "s", eventId: "e", text: "r" });
+    const counts = await f.service.messageStats(space.id);
+    expect(counts).toMatchObject({ coordinatorToMembers: 1, membersToCoordinator: 1, membersResults: 0, coordinatorToExternal: 1, externalToCoordinator: 0 });
+    expect((await f.service.previewDelete(space.id))).not.toHaveProperty("libraryFileCount");
+  });
+});

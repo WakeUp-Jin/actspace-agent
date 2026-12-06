@@ -68,7 +68,7 @@ export function GrownAgentCard({ sessionId, onOpenRoster, className }: {
           </>
         )}
       </div>
-      {keeping ? <KeepAgentDialog agent={keeping} source="evolved" onClose={() => setKeeping(null)} /> : null}
+      {keeping ? <KeepAgentDialog agent={keeping} onClose={() => setKeeping(null)} /> : null}
     </div>
   );
 }

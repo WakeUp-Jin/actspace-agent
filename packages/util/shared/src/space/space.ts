@@ -2,6 +2,7 @@ import type { AgentCreateInput, AgentModelRef, AgentRecord } from "./agent";
 import type { BoardChange } from "./board";
 import type { SpaceDeliverReceipt, SpaceDeliverRequest, SpaceMessageIndexEntry, SpaceMessagePage, SpaceMessagePageQuery } from "./message";
 import type { SpaceRole, Unsubscribe } from "./common";
+import type { SpaceStatsMessages } from "./stats";
 import type { SubscriptionChange } from "./subscription";
 import type { PermissionMode } from "../runtime-v2/permission";
 
@@ -26,6 +27,19 @@ export type SpaceMember = {
   readonly worktree?: SpaceMemberWorktree;
 };
 
+/**
+ * 已移出的成员留下的名字和头像快照。名册里删掉局部 Agent 后就查不到它了，
+ * 但统计的「按 Agent」、库的交付者、看板的完成数都要继续写它的名字。移出时写入，之后不改。
+ */
+export type SpaceRemovedMember = {
+  readonly agentId: string;
+  /** 它在这个 Space 里的那条工作记录；统计和库靠它找回它的数。 */
+  readonly sessionId: string;
+  readonly name: string;
+  readonly avatar: number;
+  readonly removedAt: string;
+};
+
 export type SpaceMemberWorktree = { readonly path: string; readonly branch: string; readonly baseBranch: string };
 
 export type SpaceCoordinator = {
@@ -48,6 +62,8 @@ export type SpaceRecord = {
   readonly workDir?: string;
   readonly coordinator: SpaceCoordinator;
   readonly members: readonly SpaceMember[];
+  /** 移出过的成员，按移出先后；旧 Space 没有这个字段（它们移出的成员查不到名字）。 */
+  readonly removedMembers?: readonly SpaceRemovedMember[];
   readonly state: SpaceStatus;
   readonly createdAt: string;
   readonly archivedAt?: string;
@@ -154,19 +170,35 @@ export type AddMemberResult = { readonly member: SpaceMember; readonly agent: Ag
 
 /** 归档前提示有几个 Agent 正在跑。 */
 export type SpaceArchivePreview = { readonly runningMembers: number };
-/** 删除前列出会一起消失的局部 Worker Agent 和库里的文件。 */
+/** 删除前列出会一起消失的局部 Worker Agent。交付的文件在工作目录里，删 Space 不会删它们，所以不列。 */
 export type SpaceDeletePreview = {
   readonly runningMembers: number;
   readonly localAgents: readonly { readonly id: string; readonly name: string }[];
-  readonly libraryFileCount: number;
 };
 
+/**
+ * 库里的一项：Space 里某个文件最近一次被交付（`present`）的记录。
+ * 同一个绝对路径只出一项，交付者和时间取最近那次；`SpaceService.library` 按 `deliveredAt` 从新到旧给。
+ */
 export type SpaceLibraryEntry = {
-  /** 相对库目录的路径，用 `/` 分段。 */
+  /** 文件的绝对路径。 */
   readonly path: string;
-  readonly origin: "artifact" | "added";
-  readonly size: number;
-  readonly modifiedAt: string;
+  /** 文件名（路径最后一段）。 */
+  readonly name: string;
+  /** 最近一次交付的时间。 */
+  readonly deliveredAt: string;
+  /** 最近一次是谁交的；已移出的成员照样有名字。 */
+  readonly deliveredBy: {
+    readonly role: "coordinator" | "member";
+    /** 成员才有。 */
+    readonly agentId?: string;
+    readonly name: string;
+    readonly removed: boolean;
+  };
+  /** 交付时的会话。 */
+  readonly sessionId: string;
+  /** 文件现在还在不在；被删或挪走了界面把这行划线。 */
+  readonly exists: boolean;
 };
 
 /** 一个 Space 被观察时推给界面的事件（接口与界面清单第 3 节）。先给完整现状（`get`），之后只推变化。 */
@@ -214,6 +246,8 @@ export interface SpaceService {
   /** 消息流水，分页，最新的在前翻。 */
   messages(spaceId: string, query?: SpaceMessagePageQuery): Promise<SpaceMessagePage>;
   library(spaceId: string): Promise<readonly SpaceLibraryEntry[]>;
+  /** 消息记录按方向的条数（统计标签用）。 */
+  messageStats(spaceId: string): Promise<SpaceStatsMessages>;
   /** 投递：Agent 之间的消息、结果通知、外部事件、回复流水。订阅模块只经它投递外部事件。 */
   deliver(request: SpaceDeliverRequest): Promise<SpaceDeliverReceipt>;
   /** 向用户提议留下某个局部 Worker Agent。同一个 Agent 只问一次，由系统保证；已经问过（含用户点过「不用」）返回 false。 */

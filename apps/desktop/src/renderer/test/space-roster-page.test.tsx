@@ -67,6 +67,18 @@ describe("新建和编辑", () => {
     expect(await screen.findByText("运维 Agent")).toBeInTheDocument();
   });
 
+  it("新建表单的头像是 21 选 1，默认选名册里用得最少的号", async () => {
+    setupBridge({}, "space");
+    const user = userEvent.setup();
+    render(<Harness />);
+    await screen.findByText("前端 Agent");
+    await user.click(screen.getByRole("button", { name: /^新建$/ }));
+    const dialog = await screen.findByRole("dialog");
+    const choices = within(within(dialog).getByRole("radiogroup", { name: "头像" })).getAllByRole("radio");
+    expect(choices).toHaveLength(21);
+    expect(choices.filter((choice) => choice.getAttribute("aria-checked") === "true")).toHaveLength(1);
+  });
+
   it("后端拒绝写入时，原因以红字写在表单里，表单不关", async () => {
     setupBridge({
       "agents.create": () => Promise.resolve({ ok: false, code: "CONFLICT", message: "已经有一个叫这个名字的 Agent。" }),

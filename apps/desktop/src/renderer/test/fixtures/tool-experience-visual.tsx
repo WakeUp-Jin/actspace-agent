@@ -9,7 +9,7 @@ import "../../styles/index.css";
 import { setupBridge } from "../helpers/bridge";
 
 const now = "2026-09-06T12:00:00Z";
-const subagent = (agentId: string, description: string, status: SubagentListItem["status"], extra: Partial<SubagentListItem> = {}): SubagentListItem => ({ agentId, kind: "local", preset: "explore", description, status, activationCount: 1, background: true, createdAt: now, activeSince: now, transcriptPath: `/data/${agentId}.md`, ...extra });
+const subagent = (agentId: string, description: string, status: SubagentListItem["status"], extra: Partial<SubagentListItem> = {}): SubagentListItem => ({ agentId, ordinal: 1, kind: "local", preset: "explore", description, status, activationCount: 1, background: true, createdAt: now, activeSince: now, transcriptPath: `/data/${agentId}.md`, ...extra });
 const subagents: SubagentListItem[] = [
   subagent("a", "Inspect renderer and streaming events", "running"),
   subagent("b", "Check tool parameter contracts", "ended", { summary: "已核对工具参数契约" }),

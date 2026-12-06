@@ -81,6 +81,8 @@ export type AgentToolPreview = {
   preset?: SubagentPreset;
   /** 这个子智能体已开始的激活次数（首次创建算 1，每次续派加 1）。 */
   activationCount?: number;
+  /** 这条会话里第几个派出的子智能体（从 1 数）；头像按它取号。旧数据没有。 */
+  ordinal?: number;
   /** 子智能体 transcript 的绝对路径（父会话 `subagent/spawned.transcriptPath`）。 */
   transcriptPath?: string;
   /** 子 Agent 实际请求的模型（request/header 的 model）；旧事件没有记录时缺省。 */
@@ -111,6 +113,8 @@ export type AgentToolPreview = {
 export type SubagentListItem = {
   /** The child Session id for `local` / `fork` / old subagents; an opaque id for external ones. */
   agentId: string;
+  /** 这条会话里第几个派出的子智能体（从 1 数）；头像按它取号。 */
+  ordinal: number;
   kind: SubagentKind;
   preset?: SubagentPreset;
   /** Old `delegation/*` record: shown, never continued; its kind label stays Agent / Explore. */

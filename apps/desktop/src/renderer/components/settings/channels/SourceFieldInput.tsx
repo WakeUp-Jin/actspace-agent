@@ -78,7 +78,7 @@ export function SourceFieldInput({ field, value, onChange, onBlur, secretSet = f
   }
   if (field.type === "multiline" || field.type === "list") {
     return (
-      <FormField label={field.label} required={field.required ?? false} htmlFor={id} hint={field.description ?? (field.type === "list" ? "每行一个。" : undefined)}>
+      <FormField label={field.label} required={field.required ?? false} htmlFor={id} hint={field.description}>
         <FieldTextarea id={id} rows={field.type === "list" ? 3 : 4} value={text} placeholder={field.placeholder} onChange={(event) => onChange(event.target.value)} />
       </FormField>
     );

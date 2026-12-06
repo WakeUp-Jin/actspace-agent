@@ -5,7 +5,7 @@ import type { SpaceSummary } from "@actspace/shared";
 import type { SpaceListState } from "../components/space/model/space-list-store";
 import { TooltipProvider } from "../components/ui/Tooltip";
 import { SpaceSidebarSection } from "../components/space/SpaceSidebarSection";
-import { viewActions, viewStore } from "../components/space/model/view-store";
+import { viewStore } from "../components/space/model/view-store";
 
 let listState: SpaceListState & { retry: () => void };
 vi.mock("../components/space/model/use-space-list", () => ({ useSpaceList: () => listState }));
@@ -55,21 +55,10 @@ describe("SpaceSidebarSection 悬停提示", () => {
 });
 
 describe("SpaceSidebarSection 徽标", () => {
-  it("等你决定的数字优先于只读和空，title 写件数", () => {
-    ready([space("a", { awaitingDecision: 3, memberCount: 0 }), space("bb", { memberCount: 0 }), space("ccc", { state: "archived" })]);
+  it("等你决定的数字优先于空，title 写件数", () => {
+    ready([space("a", { awaitingDecision: 3, memberCount: 0 }), space("bb", { memberCount: 0 })]);
     renderSection();
     expect(screen.getByTitle("3 件等你决定")).toHaveTextContent("3");
-    expect(screen.getByText("空")).toBeInTheDocument();
-    expect(screen.queryByText("只读")).not.toBeInTheDocument();
-  });
-
-  it("没有等你决定时：已归档显示只读，没有成员显示空，其余不显示徽标", async () => {
-    ready([space("a"), space("bb", { memberCount: 0 }), space("ccc", { state: "archived", memberCount: 0 })]);
-    const user = userEvent.setup();
-    renderSection();
-    expect(screen.getAllByText("空")).toHaveLength(1);
-    await user.click(screen.getByRole("button", { name: /已归档/ }));
-    expect(screen.getByText("只读")).toBeInTheDocument();
     expect(screen.getAllByText("空")).toHaveLength(1);
   });
 
@@ -96,42 +85,14 @@ describe("SpaceSidebarSection 徽标", () => {
 });
 
 describe("SpaceSidebarSection 已归档", () => {
-  it("没有归档就没有折叠行；有归档默认收起并显示数量", async () => {
-    ready([space("a")]);
-    const first = renderSection();
+  it("已归档的 Space 不在左栏，也没有「已归档」折叠行（去设置 › 归档里找）", () => {
+    ready([space("a"), space("bb", { state: "archived" }), space("ccc", { state: "archived", awaitingDecision: 2 })]);
+    renderSection("bb");
+    expect(screen.getByRole("button", { name: /名字-a/ })).toBeInTheDocument();
+    expect(screen.queryByText("名字-bb")).not.toBeInTheDocument();
+    expect(screen.queryByText("名字-ccc")).not.toBeInTheDocument();
     expect(screen.queryByText("已归档")).not.toBeInTheDocument();
-    first.unmount();
-    ready([space("a"), space("bb", { state: "archived" }), space("ccc", { state: "archived" })]);
-    const user = userEvent.setup();
-    renderSection();
-    const fold = screen.getByRole("button", { name: /已归档/ });
-    expect(fold).toHaveAttribute("aria-expanded", "false");
-    expect(fold).toHaveTextContent("2");
-    expect(screen.queryByText("名字-bb")).not.toBeInTheDocument();
-    await user.click(fold);
-    expect(screen.getByText("名字-bb")).toBeInTheDocument();
-    await user.click(fold);
-    expect(screen.queryByText("名字-bb")).not.toBeInTheDocument();
-  });
-
-  it("expandArchived 每调用一次就自动展开；用户收起后没有新信号就保持收起", async () => {
-    ready([space("a"), space("bb", { state: "archived" })]);
-    const user = userEvent.setup();
-    renderSection();
-    const fold = screen.getByRole("button", { name: /已归档/ });
-    act(() => viewActions.expandArchived());
-    expect(fold).toHaveAttribute("aria-expanded", "true");
-    await user.click(fold);
-    expect(fold).toHaveAttribute("aria-expanded", "false");
-    act(() => viewActions.expandArchived());
-    expect(fold).toHaveAttribute("aria-expanded", "true");
-  });
-
-  it("挂载时已有的旧信号不会让它一开始就展开", () => {
-    act(() => viewActions.expandArchived());
-    ready([space("a"), space("bb", { state: "archived" })]);
-    renderSection();
-    expect(screen.getByRole("button", { name: /已归档/ })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("只读")).not.toBeInTheDocument();
   });
 });
 

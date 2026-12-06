@@ -174,6 +174,45 @@ describe("board storage and state", () => {
     expect(await second.postNotice(SPACE, lead, "n3")).toMatchObject({ id: "N3" });
   });
 
+  it("records doneAt the first time a task is done, keeps it through reopen and re-done, and replays it", async () => {
+    const dataRoot = await root();
+    let clock = Date.parse("2026-12-06T08:00:00.000Z");
+    const service = createBoardService({ dataRoot, now: () => new Date(clock) });
+    services.push(service);
+    const added = await service.addTask(SPACE, lead, { title: "A", detail: "", assignee: alice.agentId });
+    expect(added.doneAt).toBeUndefined();
+    clock += 60_000;
+    await service.updateTask(SPACE, alice, "T1", { status: "in-progress" });
+    expect((await service.read(SPACE)).tasks[0]!.doneAt).toBeUndefined();
+    clock += 60_000;
+    const done = await service.updateTask(SPACE, alice, "T1", { status: "done" });
+    const firstDoneAt = "2026-12-06T08:02:00.000Z";
+    expect((await service.read(SPACE)).tasks[0]!.doneAt).toBe(firstDoneAt);
+    expect(done.status).toBe("done");
+    clock += 60_000;
+    await service.updateTask(SPACE, lead, "T1", { status: "in-progress" });
+    clock += 60_000;
+    await service.updateTask(SPACE, alice, "T1", { status: "done" });
+    expect((await service.read(SPACE)).tasks[0]!.doneAt).toBe(firstDoneAt);
+    const before = await service.read(SPACE);
+    await service.dispose();
+    const replayed = open(dataRoot);
+    expect(await replayed.read(SPACE)).toEqual(before);
+    expect((await replayed.read(SPACE)).tasks[0]!.doneAt).toBe(firstDoneAt);
+  });
+
+  it("pushes doneAt in the board-changed event of the update that completes the task", async () => {
+    const dataRoot = await root();
+    const service = open(dataRoot);
+    const changes: BoardChange[] = [];
+    service.observe(SPACE, (change) => changes.push(change));
+    await service.addTask(SPACE, lead, { title: "A", detail: "", assignee: alice.agentId });
+    await service.updateTask(SPACE, alice, "T1", { status: "done" });
+    const last = changes.at(-1)!;
+    expect(last.type).toBe("task-updated");
+    expect(last.type === "task-updated" && last.task.doneAt).toEqual(expect.any(String));
+  });
+
   it("cuts a half-written tail on restart, keeps every earlier row and saves the evidence", async () => {
     const dataRoot = await root();
     const first = open(dataRoot);

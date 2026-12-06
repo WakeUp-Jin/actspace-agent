@@ -100,6 +100,13 @@ describe("resolveParty / partyKey", () => {
     expect(resolveParty(detail, { kind: "external", source: "feishu", name: "小王" }, label)).toMatchObject({ name: "小王" });
   });
 
+  it("名字是平台内部的用户 id（早期飞书记录存的 open_id）：不露出来，用兜底名", () => {
+    const label = (source: string) => (source === "feishu" ? "飞书" : undefined);
+    expect(resolveParty(detail, { kind: "external", source: "feishu", name: "ou_78ac4b9e15c6f03ec924a4d6b6febc" }, label)).toMatchObject({ name: "飞书" });
+    expect(resolveParty(detail, { kind: "external", source: "feishu", name: "飞书 Agent" }, label)).toMatchObject({ name: "飞书 Agent" });
+    expect(resolveParty(detail, { kind: "external", source: "feishu", name: "ou_" }, label)).toMatchObject({ name: "ou_" });
+  });
+
   it("成员 Agent 取成员视图；已移出的（对象被删）用记下的名字或「已删除的 Agent」", () => {
     expect(resolveParty(detail, agent("fe"))).toEqual({ kind: "agent", key: "fe", name: "前端", avatar: 4, local: true, deleted: false });
     expect(resolveParty(detail, { kind: "agent", agentId: "gone", name: "旧同事" })).toMatchObject({ name: "旧同事", deleted: true, avatar: null });

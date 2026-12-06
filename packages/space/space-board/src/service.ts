@@ -120,8 +120,13 @@ class SpaceBoard {
     this.version = seq;
     this.snapshot = undefined;
     if (record.type === "task-added" || record.type === "task-updated") {
-      this.tasks.set(record.task.id, record.task);
+      // doneAt 不写进 board.jsonl：回放时用「第一次看到状态是 done 的那条记录的时间」算出，所以老任务也有；
+      // 之前已经有就不动（做完又改回去、再做完，不更新）。
+      const doneAt = this.tasks.get(record.task.id)?.doneAt ?? (record.task.status === "done" ? record.at : undefined);
+      const task: BoardTask = doneAt ? { ...record.task, doneAt } : record.task;
+      this.tasks.set(task.id, task);
       if (record.type === "task-added") this.nextTask += 1;
+      return Object.freeze({ ...record, task, seq });
     } else {
       const notice = record.notice;
       if (record.type === "notice-added") {

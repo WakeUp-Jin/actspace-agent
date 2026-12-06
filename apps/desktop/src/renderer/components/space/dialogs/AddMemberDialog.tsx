@@ -3,12 +3,12 @@ import type { AgentRecord } from "@actspace/shared";
 import { addSpaceMember } from "../../../api/spaces";
 import { describeFailure } from "../../../hooks/use-async-load";
 import { Button } from "../../ui/Button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "../../ui/Dialog";
+import { Dialog, DialogContent, DialogFooter, DialogTitle } from "../../ui/Dialog";
 import { AgentAvatar } from "../avatar/AgentAvatar";
 import { useRoster } from "../model/use-roster";
 import { LoadFailure, LoadingNote } from "../roster/LoadNotice";
 import { notifySpace } from "../toast/space-toast";
-import { DIALOG_TEXT_CLASS, DIALOG_TITLE_CLASS, guardedOpenChange } from "./dialog-parts";
+import { DIALOG_TITLE_CLASS, guardedOpenChange } from "./dialog-parts";
 
 const ROW_CLASS = "h-auto w-full min-w-0 justify-start gap-2.5 px-2.5 py-2 text-left font-normal";
 const ROW_ON_CLASS = "border-text-main bg-selected enabled:hover:bg-selected";
@@ -115,9 +115,8 @@ export function AddMemberDialog({ open, onOpenChange, spaceId, memberAgentIds }:
   const guarded = guardedOpenChange(pending, onOpenChange);
   return (
     <Dialog open={open} onOpenChange={guarded}>
-      <DialogContent size="md" withDescription closeOnOutsideClick={false} className="p-5">
+      <DialogContent size="md" closeOnOutsideClick={false} className="p-5">
         <DialogTitle className={DIALOG_TITLE_CLASS}>加成员</DialogTitle>
-        <DialogDescription className={`mt-1 ${DIALOG_TEXT_CLASS}`}>从名册里选，可以多选。</DialogDescription>
         <AddMemberBody spaceId={spaceId} memberAgentIds={memberAgentIds} pending={pending} setPending={setPending} onOpenChange={guarded} />
       </DialogContent>
     </Dialog>

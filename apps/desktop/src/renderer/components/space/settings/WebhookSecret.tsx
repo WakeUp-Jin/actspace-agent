@@ -47,7 +47,7 @@ export function WebhookSecret({ field, record, regenerate, onRegenerate }: {
   const address = webhookAddress(record);
   return (
     <>
-      <FormField label="地址" hint="只监听本机。外面要调用，需要自己配隧道。">
+      <FormField label="地址">
         {address ? (
           <div className="flex items-center gap-2">
             <code className="min-w-0 flex-1 truncate rounded-act-sm border border-line bg-surface-subtle px-2.5 py-1.5 font-mono text-act-xs text-text-main select-all" data-testid="webhook-address">{address}</code>
@@ -57,7 +57,7 @@ export function WebhookSecret({ field, record, regenerate, onRegenerate }: {
           <p className="text-act-sm text-text-muted" data-testid="webhook-address-hint">{webhookAddressHint(record)}</p>
         )}
       </FormField>
-      <FormField label={field.label} hint={field.description}>
+      <FormField label={field.label}>
         {!record?.hasSecret ? (
           <p className="text-act-sm text-text-muted">保存时生成，只显示一次。</p>
         ) : regenerate ? (

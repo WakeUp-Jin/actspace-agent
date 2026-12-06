@@ -105,7 +105,9 @@ export class FeishuSource implements SourcePlugin {
       const content = JSON.parse(message.content) as { text?: string };
       text = content.text ?? "";
     }
-    const event: ExternalEvent = { id: message.message_id, subscriptionIds: matches.map(s => s.id), account: account.id, conversation: message.chat_id, sender: { id: senderId, human: true }, addressed, at: new Date(Number(message.create_time)).toISOString(), text, replyAddress: { messageId: message.message_id } };
+    // 飞书推来的消息只带 open_id，不带名字；不去查通讯录（要额外权限），发送者名字直接用这个渠道的名字。
+    // open_id 只留在 `sender.id` 里给过滤和去重用，界面和给协调 Agent 的消息都写渠道名。
+    const event: ExternalEvent = { id: message.message_id, subscriptionIds: matches.map(s => s.id), account: account.id, conversation: message.chat_id, sender: { id: senderId, name: account.name, human: true }, addressed, at: new Date(Number(message.create_time)).toISOString(), text, replyAddress: { messageId: message.message_id } };
     return host.receive(event);
   }
 

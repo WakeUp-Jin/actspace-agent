@@ -19,6 +19,7 @@ import type { SectionProps } from "./sections/shared";
 import { AgentInstructionsSection } from "./sections/AgentInstructionsSection";
 import { AppearanceSection } from "./sections/AppearanceSection";
 import { ArchivedChatsSection } from "./sections/ArchivedChatsSection";
+import { ArchivedSpacesSection } from "./sections/ArchivedSpacesSection";
 import { GeneralSection } from "./sections/GeneralSection";
 import { LocalUpdateSection } from "./sections/LocalUpdateSection";
 import { MediaDefaultsSection } from "./sections/MediaDefaultsSection";
@@ -225,7 +226,12 @@ function SettingsContent({ section, channelEntry, onChannelEntryHandled, ...rest
     case "appearance":
       return <PageShell title="外观"><AppearanceSection /></PageShell>;
     case "archivedChats":
-      return <PageShell title="归档会话"><ArchivedChatsSection onArchivedSessionsChange={rest.onArchivedSessionsChange} /></PageShell>;
+      return (
+        <PageShell title="归档">
+          <ArchivedSpacesSection />
+          <ArchivedChatsSection onArchivedSessionsChange={rest.onArchivedSessionsChange} />
+        </PageShell>
+      );
     case "channels":
       return <ChannelsPage entry={channelEntry ?? null} {...(onChannelEntryHandled ? { onEntryHandled: onChannelEntryHandled } : {})} />;
     case "subagents":

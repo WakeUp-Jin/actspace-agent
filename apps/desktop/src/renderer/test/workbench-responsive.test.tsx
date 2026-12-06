@@ -479,7 +479,7 @@ describe("WorkbenchLayout narrow window behavior", () => {
     expect(screen.getByRole("navigation", { name: "设置导航" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "分析观测" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "使用统计" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "归档会话" })).toBeInTheDocument();
+    expect(within(screen.getByRole("navigation", { name: "设置导航" })).getByRole("button", { name: "归档" })).toBeInTheDocument();
     await user.click(await findSettingsBackButton());
     expect(screen.getByLabelText("消息输入框")).toBeInTheDocument();
   });

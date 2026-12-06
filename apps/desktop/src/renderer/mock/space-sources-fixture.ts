@@ -93,7 +93,7 @@ export const MOCK_SOURCES: readonly SourceDefinition[] = Object.freeze([
       account: [],
       filter: [
         { key: "template", label: "事件文字模板", type: "text", default: "{event} · {env} · {status}" },
-        { key: "secret", label: "签名密钥", type: "secret", generate: true, description: "留空保存时由系统生成，只显示一次。" },
+        { key: "secret", label: "签名密钥", type: "secret", generate: true },
       ],
     },
   },

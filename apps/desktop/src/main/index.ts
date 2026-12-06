@@ -301,7 +301,7 @@ async function bootRuntime(roots: AppDataRoots): Promise<void> {
     log: (message, details) => void logMain(message, details),
   });
   spaceWatchHub = spaceHub;
-  const spaceIpc = registerSpaceIpc({ getMainWindow, services: () => runtimeRegistry?.spaceServices() ?? {}, hub: spaceHub, dataRoot: roots.dataRoot, showItemInFolder: (path) => shell.showItemInFolder(path) });
+  const spaceIpc = registerSpaceIpc({ getMainWindow, services: () => runtimeRegistry?.spaceServices() ?? {}, hub: spaceHub, usage: () => { try { return runtimeRegistry?.statsReadModel(); } catch { return undefined; } }, showItemInFolder: (path) => shell.showItemInFolder(path) });
   const stopSpaceLifecycle = runtimeRegistry.subscribeProfileLifecycle((phase) => { if (phase === "ready") spaceHub.handleProfileReady(); else spaceHub.handleProfileClosing(); });
   disposeSpaceIpc = () => { stopSpaceLifecycle(); spaceHub.dispose(); spaceIpc.dispose(); };
   // A failed start (every level, down to builtin) is rethrown at the end, after the remaining IPC is registered.

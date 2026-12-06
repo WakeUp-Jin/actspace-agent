@@ -13,7 +13,7 @@ import { StatusPills } from "../dock/StatusPills";
 import { awaitingElsewhere, useApprovalQueue } from "../dock/use-approval-queue";
 import { COORD_TAB, tabInfo, type TabKey } from "../model/space-selectors";
 import { useSpaceModel } from "../model/space-store-registry";
-import { useSpaceView, viewActions } from "../model/view-store";
+import { viewActions } from "../model/view-store";
 import { ArchivedBanner } from "./ArchivedBanner";
 import { SpaceStatusRow } from "./SpaceStatusRow";
 import { useSpaceAgentModel } from "./use-space-agent-model";
@@ -66,7 +66,6 @@ export function SpaceDock({ spaceId, tabKey, sessionId, runtime, transcript, onS
     viewActions.openSessionPanel(spaceId, tabKey, "context");
   }, [spaceId, tabKey]);
   const agentModel = useSpaceAgentModel(spaceId, tabKey);
-  const composerFocus = useSpaceView((state) => state.composerFocus);
 
   const queue = useApprovalQueue(spaceId, tabKey);
   const elsewhere = awaitingElsewhere(queue.items, tabKey);
@@ -145,7 +144,6 @@ export function SpaceDock({ spaceId, tabKey, sessionId, runtime, transcript, onS
         draftRestore={draftRestore}
         {...drafts}
         inputHistory={inputHistory}
-        focusRequestId={composerFocus}
         onExpandContext={openContext}
       />
     </div>

@@ -6,6 +6,7 @@ import { Button } from "../../ui/Button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "../../ui/Dialog";
 import { useSpaceModel } from "../model/space-store-registry";
 import { afterSpaceArchived } from "../model/space-flow";
+import { useSpaceNav } from "../nav/space-nav-context";
 import { STATUS_LABEL } from "../model/space-selectors";
 import { FormError } from "../roster/FormField";
 import { LoadFailure, LoadingNote } from "../roster/LoadNotice";
@@ -14,7 +15,7 @@ import { AgentLine, DIALOG_TEXT_CLASS, DIALOG_TITLE_CLASS, guardedOpenChange } f
 
 const RUNNING: readonly MemberStatus[] = ["working", "awaiting-decision"];
 
-export const ARCHIVE_IDLE_TEXT = "归档后变成只读，放进左栏「已归档」，之后能取回。";
+export const ARCHIVE_IDLE_TEXT = "归档后变成只读，放进「设置 › 归档」，之后能在那里取回。";
 export const archiveRunningText = (count: number): string =>
   `现在有 ${count} 个 Agent 正在工作或等你决定，归档会让它们停下。归档后变成只读，之后能取回。`;
 
@@ -43,6 +44,7 @@ export function ArchiveSpaceDialog({ open, onOpenChange, spaceId, spaceName }: {
   spaceId: string;
   spaceName: string;
 }) {
+  const nav = useSpaceNav();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const guarded = guardedOpenChange(pending, onOpenChange);
@@ -53,8 +55,8 @@ export function ArchiveSpaceDialog({ open, onOpenChange, spaceId, spaceName }: {
     setError(null);
     try {
       await archiveSpace(spaceId);
-      afterSpaceArchived(spaceId);
-      notifySpace(`已归档「${spaceName}」，在左栏「已归档」里`);
+      afterSpaceArchived(nav, spaceId);
+      notifySpace(`已归档「${spaceName}」，在「设置 › 归档」里`);
       setPending(false);
       onOpenChange(false);
     } catch (failure) {

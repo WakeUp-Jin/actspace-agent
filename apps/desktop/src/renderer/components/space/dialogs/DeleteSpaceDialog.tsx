@@ -11,7 +11,7 @@ import { LoadFailure, LoadingNote } from "../roster/LoadNotice";
 import { notifySpace } from "../toast/space-toast";
 import { AgentLine, DIALOG_TEXT_CLASS, DIALOG_TITLE_CLASS, guardedOpenChange } from "./dialog-parts";
 
-/** 删除确认（规范第 12 节）：列出会一起消失的局部 Agent 和库里的文件数。 */
+/** 删除确认（规范第 12 节）：列出会一起消失的局部 Agent。交付的文件在工作目录里，删 Space 不会删它们，所以不写文件数；没有局部 Agent 时只写一句。 */
 export function DeleteSpaceDialog({ open, onOpenChange, spaceId, spaceName }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -50,15 +50,16 @@ export function DeleteSpaceDialog({ open, onOpenChange, spaceId, spaceName }: {
             {state.status === "loading" ? <LoadingNote /> : null}
             {state.status === "error" ? <LoadFailure message={state.message} onRetry={reload} /> : null}
             {preview ? (
-              <>
-                <p>删除后找不回来。下面这些会一起消失：</p>
-                <ul className="mt-2" aria-label="会一起消失的东西">
-                  {preview.localAgents.map((agent) => (
-                    <AgentLine key={agent.id} id={agent.id} avatar={model.detail?.members.find((member) => member.agentId === agent.id)?.avatar} name={agent.name} local trailing="只在这个 Space" />
-                  ))}
-                  <li className="py-1 text-act-sm text-text-main">{`库里的文件 ${preview.libraryFileCount} 个`}</li>
-                </ul>
-              </>
+              preview.localAgents.length === 0 ? <p>删除后找不回来。</p> : (
+                <>
+                  <p>删除后找不回来。下面这些会一起消失：</p>
+                  <ul className="mt-2" aria-label="会一起消失的东西">
+                    {preview.localAgents.map((agent) => (
+                      <AgentLine key={agent.id} id={agent.id} avatar={model.detail?.members.find((member) => member.agentId === agent.id)?.avatar} name={agent.name} local trailing="只在这个 Space" />
+                    ))}
+                  </ul>
+                </>
+              )
             ) : null}
           </div>
         </DialogDescription>

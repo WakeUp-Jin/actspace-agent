@@ -11,6 +11,7 @@ import { restoreSpaceWithToast } from "../components/space/dialogs/restore-space
 import { resetSpaceStores } from "../components/space/model/space-store-registry";
 import { viewActions, viewStore } from "../components/space/model/view-store";
 import { clearSpaceToast, SpaceToastHost } from "../components/space/toast/space-toast";
+import { SpaceNavContext, type SpaceNav } from "../components/space/nav/space-nav-context";
 import { setupBridge } from "./helpers/bridge";
 
 /** Radix 打开弹窗时把弹窗外的内容标成 aria-hidden，toast 只能按 aria-live 找。 */
@@ -94,7 +95,7 @@ describe("NewSpaceDialog", () => {
 });
 
 describe("ArchiveSpaceDialog", () => {
-  it("没有人在跑：写「放进左栏『已归档』」那句，没有 Agent 列表", async () => {
+  it("没有人在跑：写「放进『设置 › 归档』」那句，没有 Agent 列表", async () => {
     setupBridge({ "spaces.previewArchive": () => ok({ runningMembers: 0 }), "spaces.observe": () => ok(detail([])) });
     render(<ArchiveSpaceDialog open onOpenChange={vi.fn()} spaceId="spc_1" spaceName="官网改版" />);
     expect(screen.getByRole("button", { name: "归档" })).toBeDisabled();
@@ -111,8 +112,14 @@ describe("ArchiveSpaceDialog", () => {
       "spaces.archive": archive,
     });
     const onOpenChange = vi.fn();
+    const nav: SpaceNav = { openSpace: vi.fn(), openRoster: vi.fn(), openNewSpace: vi.fn(), openChannelSettings: vi.fn() };
     const user = userEvent.setup();
-    render(<><ArchiveSpaceDialog open onOpenChange={onOpenChange} spaceId="spc_1" spaceName="官网改版" /><SpaceToastHost /></>);
+    render(
+      <SpaceNavContext.Provider value={nav}>
+        <ArchiveSpaceDialog open onOpenChange={onOpenChange} spaceId="spc_1" spaceName="官网改版" />
+        <SpaceToastHost />
+      </SpaceNavContext.Provider>,
+    );
     expect(await screen.findByText(archiveRunningText(2))).toBeInTheDocument();
     const list = await screen.findByRole("list", { name: "会停下的 Agent" });
     expect(list).toHaveTextContent("后端");
@@ -124,8 +131,9 @@ describe("ArchiveSpaceDialog", () => {
     await user.click(screen.getByRole("button", { name: "归档" }));
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
     expect(archive).toHaveBeenCalledWith("spc_1");
-    expect(toastBox()).toHaveTextContent("已归档「官网改版」，在左栏「已归档」里");
-    expect(viewStore.getState().archivedExpand).toBeGreaterThan(0);
+    expect(toastBox()).toHaveTextContent("已归档「官网改版」，在「设置 › 归档」里");
+    // 已归档的 Space 不在左栏：离开它，没有别的没归档的 Space 就去名册。
+    expect(nav.openRoster).toHaveBeenCalledTimes(1);
   });
 
   it("预览读取失败：写原因，仍可取消，不能归档", async () => {
@@ -138,10 +146,10 @@ describe("ArchiveSpaceDialog", () => {
 });
 
 describe("DeleteSpaceDialog", () => {
-  it("列出局部 Agent 和库文件数，红底「删除」", async () => {
+  it("列出局部 Agent（不再写库文件数），红底「删除」", async () => {
     const del = vi.fn(() => ok(undefined));
     setupBridge({
-      "spaces.previewDelete": () => ok({ runningMembers: 0, localAgents: [{ id: "agt_l", name: "环境巡检" }], libraryFileCount: 3 }),
+      "spaces.previewDelete": () => ok({ runningMembers: 0, localAgents: [{ id: "agt_l", name: "环境巡检" }] }),
       "spaces.observe": () => ok(detail([member("agt_l", "环境巡检", "idle", true)])),
       "spaces.delete": del,
     });
@@ -151,10 +159,24 @@ describe("DeleteSpaceDialog", () => {
     expect(await screen.findByText("删除后找不回来。下面这些会一起消失：")).toBeInTheDocument();
     expect(screen.getByText("环境巡检")).toBeInTheDocument();
     expect(screen.getByText("只在这个 Space")).toBeInTheDocument();
-    expect(screen.getByText("库里的文件 3 个")).toBeInTheDocument();
+    expect(screen.queryByText(/库里的文件/)).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "删除" }));
     await waitFor(() => expect(del).toHaveBeenCalledWith("spc_1"));
     await waitFor(() => expect(toastBox()).toHaveTextContent("已删除「官网改版」"));
+  });
+});
+
+describe("DeleteSpaceDialog 没有局部 Agent", () => {
+  it("只写「删除后找不回来。」，不留空列表", async () => {
+    setupBridge({
+      "spaces.previewDelete": () => ok({ runningMembers: 0, localAgents: [] }),
+      "spaces.observe": () => ok(detail([])),
+    });
+    render(<DeleteSpaceDialog open onOpenChange={vi.fn()} spaceId="spc_1" spaceName="官网改版" />);
+    expect(await screen.findByText("删除后找不回来。")).toBeInTheDocument();
+    expect(screen.queryByText(/下面这些会一起消失/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "会一起消失的东西" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "删除" })).toBeEnabled();
   });
 });
 

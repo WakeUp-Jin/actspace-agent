@@ -40,6 +40,10 @@ type State = {
   skills: Record<string, { location: string; source: string | null }>;
   disclosure: { cycle: number; paths: Record<string, DisclosurePath>; indexPaths: string[]; conversionSteps: number; converted: boolean };
   compaction: { lastStep: number; windowRatio: number | null; readSince: string[]; pending: { id: string; before: string[]; found: string[]; steps: number } | null; open: Record<string, Dims & { time: string }> };
+  /** 还没结束的轮（run id → 开始时间）；`finish` 或 `queue recover` 时结算。只记自己的轮，继承前缀里的不记。 */
+  openRuns?: Record<string, string>;
+  /** 上一条事件的时间；`queue recover`（重启后把没结束的轮标成中断）用它当那些轮的结束时间。 */
+  lastAt?: string;
   /** 子 Agent 激活的开始时间（`activation:<id>`）。 */
   tasks: Record<string, string>;
   /** Preset of each subagent (`subagent/spawned`), for its activations' rows. */
@@ -109,8 +113,10 @@ class HarnessReplay {
   apply(event: SessionEventEnvelopeV1): void {
     const data = record(event.data);
     this.s.estimate = applyContextEstimate(this.s.estimate, event);
+    const previousAt = this.s.lastAt; this.s.lastAt = event.time;
     switch (event.type) {
-      case "plugin/actspace.agent-service/run": return this.run(data);
+      case "plugin/actspace.agent-service/run": return this.run(event, data);
+      case "plugin/actspace.agent-service/queue": return data.op === "recover" ? this.recoverRuns(previousAt ?? event.time) : undefined;
       case "agent/mode-set": { const mode = text(data.mode); if (mode) this.s.mode = mode; return; }
       case "turn/start": return this.turnStart(data);
       case "turn/end": { const turnId = text(data.turnId); if (turnId) { delete this.s.turns_[turnId]; delete this.s.turnDigests[turnId]; } return; }
@@ -149,13 +155,33 @@ class HarnessReplay {
 
   /* ----------------------------- Agent 循环 ----------------------------- */
 
-  private run(data: Json): void {
-    const runId = text(data.runId); if (!runId || data.op !== "start") return;
+  private run(event: SessionEventEnvelopeV1, data: Json): void {
+    const runId = text(data.runId); if (!runId) return;
+    if (data.op === "finish") {
+      const outcome = text(data.outcome);
+      const startedAt = this.s.openRuns?.[runId];
+      if (startedAt && outcome) this.closeRun(runId, startedAt, event.time, outcome);
+      return;
+    }
+    if (data.op !== "start") return;
     const harness = record(data.harness);
     const revision = harnessRevisionKey(text(harness.harnessId), num(harness.revision));
     this.s.runs[runId] = revision; this.s.revision = revision;
     const model = text(record(data.configuration).model); if (model && !this.s.model) this.s.model = model;
     trim(this.s.runs, 200);
+    if (!this.counting) return;
+    (this.s.openRuns ??= {})[runId] = event.time; trim(this.s.openRuns, 50);
+    this.add("run", this.dims(event), { run_id: runId }, { time: event.time });
+  }
+  /** 一轮结束：补时长和结局。结束事件没带时间差（时钟回拨）时时长记 0。 */
+  private closeRun(runId: string, startedAt: string, endedAt: string, outcome: string): void {
+    delete this.s.openRuns?.[runId];
+    const duration = Date.parse(endedAt) - Date.parse(startedAt);
+    this.acc.add("run", this.sessionId, { run_id: runId }, { duration_ms: Number.isFinite(duration) ? Math.max(0, duration) : 0, outcome });
+  }
+  /** 重启后 agent-service 把没结束的轮标成中断：结束时间取重启前最后一条事件的时间，不把停机的时间算成干活。 */
+  private recoverRuns(endedAt: string): void {
+    for (const [runId, startedAt] of Object.entries(this.s.openRuns ?? {})) this.closeRun(runId, startedAt, endedAt, "interrupted");
   }
   private turnStart(data: Json): void {
     const turnId = text(data.turnId); if (!turnId) return;

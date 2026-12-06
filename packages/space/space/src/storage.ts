@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
-import { dirname, isAbsolute, join } from "node:path";
-import { homePath, SpaceServiceError, type SpaceLibraryEntry, type SpaceRecord } from "@actspace/shared";
+import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { dirname, isAbsolute } from "node:path";
+import { homePath, SpaceServiceError, type SpaceRecord } from "@actspace/shared";
 
 export type StoredSpace = SpaceRecord;
 export function assertSpaceId(id: string): void {
@@ -43,6 +43,7 @@ export function freezeSpace(input: StoredSpace): StoredSpace {
     members: Object.freeze(input.members.map((m) => Object.freeze({ ...m }))),
     keepSuggested: Object.freeze([...(input.keepSuggested ?? [])]),
     keepDismissed: Object.freeze([...(input.keepDismissed ?? [])]),
+    ...(input.removedMembers ? { removedMembers: Object.freeze(input.removedMembers.map((r) => Object.freeze({ ...r }))) } : {}),
   });
 }
 export async function writeSpace(dataRoot: string, record: StoredSpace): Promise<void> {
@@ -116,25 +117,4 @@ export async function loadSpaces(dataRoot: string): Promise<readonly StoredSpace
     records.push(freezeSpace(record));
   }
   return records;
-}
-export async function libraryEntries(root: string, prefix = ""): Promise<SpaceLibraryEntry[]> {
-  const entries = await readdir(join(root, prefix), { withFileTypes: true }).catch((e: NodeJS.ErrnoException) => {
-    if (e.code === "ENOENT") return [];
-    throw e;
-  });
-  const result: SpaceLibraryEntry[] = [];
-  for (const entry of entries) {
-    const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
-    if (entry.isDirectory()) result.push(...(await libraryEntries(root, relative)));
-    else if (entry.isFile()) {
-      const info = await stat(join(root, relative));
-      result.push({
-        path: relative,
-        origin: relative.startsWith("added/") ? "added" : "artifact",
-        size: info.size,
-        modifiedAt: info.mtime.toISOString(),
-      });
-    }
-  }
-  return result;
 }

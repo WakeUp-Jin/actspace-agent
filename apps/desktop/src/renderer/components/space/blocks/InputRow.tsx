@@ -3,7 +3,7 @@ import { BOARD_OPEN_TASK_STATUSES, type MemberStatus, type SpaceMessageIndexEntr
 import { PlainButton } from "../../ui/PlainButton";
 import { SourceIcon } from "../panel/SourceIcon";
 import { useSourceDefinitions } from "../settings/source-meta";
-import { COORD_TAB, OUTCOME_LABEL, OUTCOME_REASON, bubblePair, describeNoReply, externalSenderName, partyKey, type ResolvedParty, type TabKey } from "../model/space-selectors";
+import { COORD_TAB, OUTCOME_LABEL, OUTCOME_REASON, bubblePair, describeNoReply, externalSenderName, isOpaqueUserId, partyKey, type ResolvedParty, type TabKey } from "../model/space-selectors";
 import { useSpaceNav } from "../nav/space-nav-context";
 import { viewActions } from "../model/view-store";
 import { ConversationBubble } from "./ConversationBubble";
@@ -182,8 +182,10 @@ export const ExternalInputRow = memo(function ExternalInputRow({ entry, reply, e
   const definitions = useSourceDefinitions();
   const definition = definitions.status === "ready" ? definitions.sources.find((item) => item.kind === source) : undefined;
   const sourceName = definition?.displayName ?? source;
-  const sender = entry.from.kind === "external" ? externalSenderName(entry.from, () => sourceName) : "";
   const { subscription } = view;
+  // 飞书的发送者名字就是渠道名；早期记录里存的是 open_id，换成渠道名（订阅名），拿不到再用来源名。
+  const idAsName = entry.from.kind === "external" && isOpaqueUserId(entry.from.name);
+  const sender = entry.from.kind === "external" ? externalSenderName(entry.from, () => (idAsName ? subscription?.name : undefined) ?? sourceName) : "";
   const { openChannelSettings } = useSpaceNav();
   // 渠道的托管订阅在 Space 里改不了：点名字去全局设置里那个渠道的编辑页（V1-07 第 7.4 节）。
   const openSubscription = subscription?.managedBy
@@ -193,7 +195,7 @@ export const ExternalInputRow = memo(function ExternalInputRow({ entry, reply, e
   const empty = !entry.preview.trim();
   const earlyRecord = entry.preview === "（早期记录，没有保存内容预览）";
   const subscriptionName = subscription?.name ?? (view.subscriptionsReady ? (entry.subscriptionId !== undefined ? "已删除的订阅" : "无法确定的订阅") : "");
-  const verb = [sender === sourceName ? "" : sourceName, subscriptionName, "外面来的"].filter(Boolean).join(" · ");
+  const verb = [sender === sourceName ? "" : sourceName, subscriptionName === sender ? "" : subscriptionName, "外面来的"].filter(Boolean).join(" · ");
   return (
     <InputShell
       eventKey={eventKey}

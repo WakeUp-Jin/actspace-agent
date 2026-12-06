@@ -77,7 +77,7 @@ export function RosterList({ roster, freshId, models, query, onQueryChange, onOp
 
   return (
     <div className="mx-auto w-full max-w-[1040px] px-[var(--conversation-inline-padding)] pb-10 pt-8">
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="mb-5 flex flex-wrap items-center gap-3">
         <h1 className="m-0 text-act-xl font-semibold text-text-main">Agent 名册</h1>
         {roster.status === "ready" ? <span className="rounded-act-pill bg-surface-subtle px-2 text-act-xs leading-5 text-text-muted tabular-nums">{roster.agents.length}</span> : null}
         <label className="ml-auto flex h-8 w-60 max-w-full items-center gap-2 rounded-act-sm border border-line bg-surface px-2.5 text-text-faint focus-within:border-line-strong">
@@ -92,7 +92,6 @@ export function RosterList({ roster, freshId, models, query, onQueryChange, onOp
         </label>
         <Button variant="primary" size="md" onClick={onCreate}><Plus size={13} aria-hidden="true" />新建</Button>
       </div>
-      <p className="mb-5 mt-1 text-act-xs text-text-faint">全局的 Agent。哪个 Space 都能拉，也能直接在它下面开会话。</p>
 
       {roster.status === "loading" ? <LoadingNote /> : null}
       {roster.status === "error" ? <LoadFailure message={roster.message} onRetry={onRetry} /> : null}

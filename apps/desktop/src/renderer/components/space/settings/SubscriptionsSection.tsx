@@ -111,7 +111,7 @@ export function SubscriptionsSection({ spaceId }: { spaceId: string }) {
   } else {
     body = (
       <>
-        <SectionHead title="订阅" lead="外面的事件变成一条消息，交给这个 Space 的协调 Agent。" />
+        <SectionHead title="订阅" />
         {subscriptions.status === "loading" ? <LoadingNote /> : null}
         {subscriptions.status === "error" ? <LoadFailure message={subscriptions.message} onRetry={() => actions?.reloadSubscriptions()} /> : null}
         {subscriptions.status === "ready" ? (

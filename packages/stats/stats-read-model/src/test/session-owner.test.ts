@@ -56,7 +56,7 @@ it("adds nullable columns to old published and in-flight tables without a schema
     }
     addOwnershipColumns(db);
     addOwnershipColumns(db); // Restarting again is harmless.
-    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 18 });
+    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 19 });
     expect(db.prepare("SELECT title,owner_agent_id,space_id FROM session_catalog WHERE session_id='legacy'").get()).toEqual({ title: "kept", owner_agent_id: null, space_id: null });
     expect(sessionPage(db, {}).items[0]).toMatchObject({ id: "legacy", title: "kept" });
     expect(sessionPage(db, {}).items[0]).not.toHaveProperty("ownerAgentId");

@@ -12,7 +12,7 @@ import { PageHeader, SettingsSelect, Toggle } from "../SettingsPrimitives";
 import { ChannelRoutes, type RouteListState } from "./ChannelRoutes";
 import { DisconnectChannelDialog } from "./DisconnectChannelDialog";
 import { SourceFieldInput } from "./SourceFieldInput";
-import { CHANNEL_HELP, channelIntro, channelReplyHint, channelSpaceHint, ROUTE_WAITING } from "./channel-copy";
+import { CHANNEL_HELP, channelIntro, channelSpaceHint, ROUTE_WAITING } from "./channel-copy";
 import {
   advancedFields, autoChannelName, buildChannelInput, buildRouteTargetsInput, buildTestInput, initialChannelState, outsideFields, presetMatch, routeItems,
   setConfigValue, setFilterValue, setRoute, testFailText, testOkText, testPrecheck, validateChannel, type ChannelField, type ChannelFormState,
@@ -44,6 +44,7 @@ export function ChannelForm({ source, channel, defaultSpaceId, spaces, onBack, o
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<TestResult | null>(null);
   const [saving, setSaving] = useState(false);
+  const [attempted, setAttempted] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [targets, setTargets] = useState<TargetsLoad>({ status: "idle" });
   const [disconnecting, setDisconnecting] = useState(false);
@@ -101,7 +102,8 @@ export function ChannelForm({ source, channel, defaultSpaceId, spaces, onBack, o
   };
 
   const save = async () => {
-    if (problem || saving) return;
+    if (saving) return;
+    if (problem) { setAttempted(true); return; }
     setSaving(true);
     setSaveError(null);
     try {
@@ -150,6 +152,7 @@ export function ChannelForm({ source, channel, defaultSpaceId, spaces, onBack, o
         : targets;
   const items = routeItems(source, state, targets.status === "ready" ? targets.targets : null);
   const help = CHANNEL_HELP[source.kind];
+  const intro = channelIntro(source.kind);
   const spaceHint = channelSpaceHint(source.kind);
   const advancedAccount = advancedFields(source);
 
@@ -159,16 +162,16 @@ export function ChannelForm({ source, channel, defaultSpaceId, spaces, onBack, o
         title={`${editing ? "编辑" : "接入"}${source.displayName}`}
         onBack={onBack}
         backLabel="渠道"
-        description={(
+        {...(intro || help ? { description: (
           <>
-            <span>{channelIntro(source.kind, source.displayName)}</span>
+            {intro ? <span>{intro}</span> : null}
             {help ? (
               <a href={help.href} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 text-text-main underline underline-offset-2 hover:text-text-muted">
                 {help.label}<ExternalLink size={12} aria-hidden="true" />
               </a>
             ) : null}
           </>
-        )}
+        ) } : {})}
       />
       <form
         aria-label={`${editing ? "编辑" : "接入"}${source.displayName}`}
@@ -215,11 +218,8 @@ export function ChannelForm({ source, channel, defaultSpaceId, spaces, onBack, o
                 />
               ) : null}
               {source.supportsReply ? (
-                <div className="flex items-start justify-between gap-6">
-                  <div className="flex min-w-0 flex-col gap-1">
-                    <p className="text-act-xs font-medium text-text-main">允许回复</p>
-                    <p className="text-act-xs leading-relaxed text-text-muted">{channelReplyHint(source.kind)}</p>
-                  </div>
+                <div className="flex items-center justify-between gap-6">
+                  <p className="text-act-xs font-medium text-text-main">允许回复</p>
                   <Toggle checked={state.replyAllowed} onChange={(replyAllowed) => update({ ...state, replyAllowed })} ariaLabel="允许回复" />
                 </div>
               ) : null}
@@ -229,7 +229,7 @@ export function ChannelForm({ source, channel, defaultSpaceId, spaces, onBack, o
                 </p>
               ) : null}
               {advancedAccount.map(renderField)}
-              <FormField label="名字" htmlFor={`${idPrefix}-name`} hint={`在渠道列表和 Space 里显示。空着就用「${autoName}」。`}>
+              <FormField label="名字" htmlFor={`${idPrefix}-name`}>
                 <FieldInput id={`${idPrefix}-name`} value={state.name} placeholder={autoName} maxLength={60} onChange={(event) => update({ ...state, name: event.target.value })} />
               </FormField>
             </div>
@@ -238,14 +238,14 @@ export function ChannelForm({ source, channel, defaultSpaceId, spaces, onBack, o
 
         <footer className="flex flex-col gap-2.5 border-t border-line/60 pt-4">
           <TestResultLine testing={testing} result={testResult} />
-          {problem ? <p role="alert" data-testid="form-problem" className="text-act-xs text-on-danger">{problem}</p> : null}
+          {attempted && problem ? <p role="alert" data-testid="form-problem" className="text-act-xs text-on-danger">{problem}</p> : null}
           <FormError message={saveError} />
           <div className="flex flex-wrap items-center gap-2">
             <Button type="button" variant="secondary" size="md" busy={testing} disabled={testing || saving} onClick={() => void runTest()}>检查连接</Button>
             {editing ? <Button type="button" variant="danger" size="md" disabled={saving} onClick={() => setDisconnecting(true)}>断开</Button> : null}
             <span className="grow" />
             <Button type="button" variant="secondary" size="md" disabled={saving} onClick={onBack}>取消</Button>
-            <Button type="submit" variant="primary" size="md" busy={saving} disabled={saving || problem !== null}>保存</Button>
+            <Button type="submit" variant="primary" size="md" busy={saving} disabled={saving}>保存</Button>
           </div>
         </footer>
       </form>

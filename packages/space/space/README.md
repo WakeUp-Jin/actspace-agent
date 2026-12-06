@@ -11,6 +11,9 @@ Host 全局的 `space.service`。`SpaceManager` 实现共享包的 SpaceService�
 - `observeAll(listener)` 推 Space 列表的变化（added / updated / removed，带 `SpaceSummary`）。`SpaceSummary.awaitingDecision` = 协调 Agent 和成员会话里没处理的审批数 + 没处理的「留下」提议数（`keepSuggested`，`dismissKeep` 或留下后清掉；点过「不用」的记进 `keepDismissed`，不再提议）+ 没处理的订阅提议数（经订阅服务的 `listProposals` 和 `observe` 保持最新；订阅服务取不到时按 0）；已归档的 Space 是 0。`SpaceSummary.workDir` = Space 设置过的目录，没设置就是 Host 的默认工作区（`defaultWorkDir`，左栏悬停提示用；改目录经 `#save` 推一条 updated）。
 - 成员权限：`SpaceRecord.memberPermission`（`default | auto-review | full-access`）是协调 Agent 和所有成员会话共用的权限模式。新建 Space 写 `auto-review`；协调 Agent、每个初始成员、`addMember`（含协调 Agent 用工具建的局部成员）建完会话立刻经 `SpaceRuntimePort.setPermissionMode` 套用，失败按建会话失败回滚。`update({ memberPermission })` 先存记录，再逐个切换协调 Agent 和成员会话（包括单独改过的）；单个会话失败只记 `onError` 并跳过，不让保存失败。缺字段就是「还没升级」的标记：`start()` 恢复时对活跃 Space 把所有会话切到 `auto-review`，全部成功才写字段，有失败这次不写、下次启动重试；已归档的 Space 会话被 hold（切换会 `SESSION_BUSY`），不在恢复时处理，`restore` 释放 hold 后补做。加载和 `freezeSpace` 不补默认值。
 - 归档/恢复时暂停/重连订阅，删除先清理订阅与密钥，再移除 Space 目录；Space.observe 转发看板和订阅变化。订阅服务在调用处延迟获取，避免依赖环。
+- 库 = 交付记录：`deliveries.jsonl`（`SpaceDeliveries`，追加存储，callId + 绝对路径去重）。`sessionFacts` 投影在回放会话日志时顺带收集成功的 `present` 结果（相对路径按当时的工作区根——`session/workspace-set`，成员有工作树就是它的工作树——换成绝对路径），`sessionChanged` 每次把新看到的写进去；插件只在 `tool/result` 是 `present` 时才通知。`library(id)` 读内存里按路径合并的结果（最近一次交付的在前）再逐个 `stat` 填 `exists`，名字取名册，已移出成员取 `removedMembers` 里移出时留下的快照。`start()` 对没有「补过」标记的 Space（包括已归档的）把每个会话读一遍补记，做完写标记，这是整份读会话日志的低频一次性路径（调用处有 `perf-allow`）；新建的 Space 创建时就写标记。移出成员更早（没有 `removedMembers`）的会话号查不到，补不回。
+- `removeMember` 在移出时记 `SpaceRecord.removedMembers`（名字、头像、会话号、时间）：名册删掉局部 Agent 后统计的「按 Agent」和库的交付者还要写它；移出前再读一次它的会话，把还没记的交付补进去。
+- `messageStats(id)` 返回消息记录按方向的条数（`SpaceMessageCounter` 随索引逐条累加，不遍历），统计标签用。
 - 移出成员或删除 Space 时将相关会话归档并 hold，保留文件。真正删除会话文件等通用删除会话功能一起做。
 
 `pnpm --filter @actspace/space test` 包含真实追加存储、模拟会话、真实 AgentService 调度集成、审批假时钟和 1k/10k 增量读取测试。真实 Host 的端到端验收由批次验证执行；Host 的只读拒绝、共享仓库工作树接线在装配层完成。

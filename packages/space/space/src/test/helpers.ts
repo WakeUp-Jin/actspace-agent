@@ -19,7 +19,7 @@ afterEach(async () => {
 });
 export function fakeSession(id: string, ownership: SessionOwnershipInput = {}) {
   const reads = { events: 0, full: 0 };
-  const events: Array<{ type: string; data: unknown; seq: number; at: string }> = [];
+  const events: Array<{ type: string; data: unknown; seq: number; at: string; time: string }> = [];
   const projections = new Map<symbol, { through: number; value: unknown }>();
   const session = {
     header: { sessionId: id, space: ownership.space },
@@ -52,7 +52,8 @@ export function fakeSession(id: string, ownership: SessionOwnershipInput = {}) {
       },
     },
     append: vi.fn(async (candidate: { type: string; data: unknown }) => {
-      const event = { ...candidate, seq: events.length + 1, at: new Date().toISOString() };
+      const now = new Date().toISOString();
+      const event = { ...candidate, seq: events.length + 1, at: now, time: now };
       events.push(event);
       return event;
     }),

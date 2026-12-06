@@ -25,7 +25,7 @@ describe("新建会话选 Agent", () => {
     const user = userEvent.setup();
     render(<><NewSessionHero /><NewSessionAgentChip /></>);
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("和普通会话开始");
-    expect(screen.getByText("没有专门的角色，什么都能聊。")).toBeInTheDocument();
+    expect(screen.queryByText("没有专门的角色，什么都能聊。")).toBeNull();
     await user.click(screen.getByRole("button", { name: /选择和谁开始，当前是普通会话/ }));
     expect(await screen.findByRole("menuitemradio", { name: /普通会话/ })).toHaveAttribute("aria-checked", "true");
     await user.click(await screen.findByRole("menuitemradio", { name: /前端 Agent/ }));

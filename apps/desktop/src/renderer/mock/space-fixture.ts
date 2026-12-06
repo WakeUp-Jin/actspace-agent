@@ -5,9 +5,12 @@ import type {
   BoardTask,
   BoardTaskStatus,
   ChannelView,
+  SpaceLibraryEntry,
   SpaceMember,
   SpaceMessageIndexEntry,
   SpaceParty,
+  SpaceSessionStats,
+  SpaceStatsUsage,
   SubscriptionView,
 } from "@actspace/shared";
 import type { ToolUiPreview } from "@actspace/shared";
@@ -104,6 +107,26 @@ function task(id: string, title: string, assignee: string, status: BoardTaskStat
 function message(store: MockSpaceStore, space: MockSpace, minutesAgo: number, entry: Omit<SpaceMessageIndexEntry, "seq" | "id" | "at">): SpaceMessageIndexEntry {
   return store.addMessage(space, { ...entry, at: ago(minutesAgo) });
 }
+
+/** 统计库里一个会话的用量行（造数据用）：请求数、花费（美元）、输入 / 输出 / 缓存读 / 缓存写 token。 */
+function usageRow(requests: number, costUsd: number, input: number, output: number, cacheRead: number, cacheWrite: number): SpaceStatsUsage {
+  return { requestCount: requests, costUsd, unknownCostRequestCount: 0, inputTokens: input, outputTokens: output, cacheReadTokens: cacheRead, cacheWriteTokens: cacheWrite, totalTokens: input + output + cacheRead + cacheWrite };
+}
+function sessionStats(sessionId: string, ownerAgentId: string | undefined, usage: SpaceStatsUsage, runs: number, failedRuns: number, busyMinutes: number, subagents = 0): SpaceSessionStats {
+  return { sessionId, ...(ownerAgentId ? { ownerAgentId } : {}), usage, runs, failedRuns, busyMs: Math.round(busyMinutes * 60_000), subagents };
+}
+/** 一次交付：同一个路径只留最近一次，所以这里每条是合并后的结果。 */
+function delivered(workDir: string, relative: string, minutesAgo: number, by: { agentId?: string; name: string; removed?: boolean }, sessionId: string, exists = true): SpaceLibraryEntry {
+  return {
+    path: `${workDir}/${relative}`,
+    name: relative.split("/").pop() ?? relative,
+    deliveredAt: ago(minutesAgo),
+    deliveredBy: by.agentId ? { role: "member", agentId: by.agentId, name: by.name, removed: by.removed === true } : { role: "coordinator", name: "协调 Agent", removed: false },
+    sessionId,
+    exists,
+  };
+}
+const newestFirst = (list: SpaceLibraryEntry[]): SpaceLibraryEntry[] => [...list].sort((a, b) => b.deliveredAt.localeCompare(a.deliveredAt));
 
 const xml = (text: string): string => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
 
@@ -258,13 +281,46 @@ const feToTe = message(store, space, 105, { kind: "agent", from: agent("agt_fe",
   toMember(be, dispatchBe, "协调 Agent", "coordinator", "T4 · 订单接口加 payMethod 字段。字段可空，旧客户端不受影响。");
   toMember(be, nudgeBe, "协调 Agent", "coordinator", "从接口层的 payMethod 字段开始改，迁移先放一放。");
 
-  // 库
-  space.library = [
-    { path: "artifacts/pay-method-api.md", origin: "artifact", size: 3_412, modifiedAt: ago(95) },
-    { path: "artifacts/migration-notes.md", origin: "artifact", size: 6_204, modifiedAt: ago(52) },
-    { path: "added/checkout-spec.md", origin: "added", size: 9_870, modifiedAt: ago(135) },
-    { path: "added/支付渠道清单.xlsx", origin: "added", size: 48_113, modifiedAt: ago(60 * 24 * 3) },
-  ];
+  // 已移出的成员：名字和头像留在记录里（统计的「按 Agent」、库的交付者都要写它）；它的会话和交过的文件还在。
+  const oldTe = { agentId: "agt_oldte", sessionId: "ses_checkout_oldte", name: "旧测试 Agent", avatar: 4, removedAt: ago(60 * 3) };
+  space.record = { ...space.record, removedMembers: [oldTe] };
+
+  // 库 = 交付记录合并后的结果：一个文件一行，最近一次交付的人和时间；有一个文件已经被删。
+  const workDir = space.record.workDir ?? "/Users/mock/code/checkout-web";
+  space.library = newestFirst([
+    delivered(workDir, "docs/migration-notes.md", 52, { agentId: "agt_doc", name: "文档整理" }, doc),
+    delivered(workDir, "src/checkout/pay-method/index.tsx", 41, { agentId: "agt_fe", name: "前端 Agent" }, fe),
+    delivered(workDir, "docs/pay-method-api.md", 95, { agentId: "agt_be", name: "后端 Agent" }, be),
+    delivered(workDir, "design/pay-method-spec.pdf", 135, {} as { name: string }, coordinatorSession, false),
+    delivered(workDir, "docs/支付渠道清单.xlsx", 60 * 26, {} as { name: string }, coordinatorSession),
+    delivered(workDir, "reports/old-test-plan.md", 60 * 24 * 2 + 30, { agentId: oldTe.agentId, name: oldTe.name, removed: true }, oldTe.sessionId),
+  ]);
+
+  // 统计库里这个 Space 的用量：每个会话（含它派出的子智能体）、每个模型、工具。
+  space.usage = {
+    spaceId: space.record.id,
+    sessions: [
+      sessionStats(coordinatorSession, undefined, usageRow(24, 1.84, 412_000, 38_200, 1_840_000, 96_000), 9, 0, 38, 3),
+      sessionStats(fe, "agt_fe", usageRow(31, 2.31, 538_000, 52_400, 2_610_000, 120_000), 7, 1, 52, 2),
+      sessionStats(te, "agt_te", usageRow(12, 0.62, 188_000, 14_100, 730_000, 41_000), 4, 2, 11),
+      sessionStats(be, "agt_be", usageRow(18, 1.27, 296_000, 27_800, 1_320_000, 70_000), 5, 0, 27, 1),
+      sessionStats(doc, "agt_doc", usageRow(9, 0.41, 121_000, 16_500, 410_000, 33_000), 3, 0, 14),
+      sessionStats(rv, "agt_rv", usageRow(4, 0.22, 66_000, 5_300, 140_000, 12_000), 1, 0, 3),
+      sessionStats(ui, "agt_ui", usageRow(3, 0.15, 41_000, 3_900, 82_000, 8_000), 1, 0, 2),
+      sessionStats(oldTe.sessionId, oldTe.agentId, usageRow(6, 0.31, 92_000, 7_600, 280_000, 19_000), 2, 1, 6),
+    ],
+    models: [
+      { model: "claude-sonnet-4-5", requestCount: 71, costUsd: 5.74, unknownCostRequestCount: 0 },
+      { model: "gpt-5", requestCount: 27, costUsd: 1.02, unknownCostRequestCount: 0 },
+      { model: "deepseek-chat", requestCount: 9, costUsd: 0.37, unknownCostRequestCount: 0 },
+    ],
+    tools: {
+      calls: 213,
+      failed: 9,
+      approvalWaitMs: 14 * 60_000 + 20_000,
+      top: [{ name: "bash", calls: 74 }, { name: "read_file", calls: 61 }, { name: "edit_file_diff", calls: 38 }, { name: "grep", calls: 22 }, { name: "present", calls: 6 }],
+    },
+  };
 
   // 渠道（全局）和订阅：飞书默认送到这个 Space、「客服值班」群单独送到「官网活动页」；GitHub 令牌过期；邮件正常。
   // 各个目标 Space 里各有一条托管订阅（带 managedBy），定时和 Webhook 是这个 Space 自己的。
@@ -323,7 +379,18 @@ function seedLegacy(clock: MockClock, store: MockSpaceStore): MockSpace {
   store.boardChange(space, { type: "task-added", task: task("T2", "迁移订单历史数据", "agt_olddoc", "in-progress", 60 * 24 * 5 - 90, "先跑 dry-run。", "dry-run 通过，等正式迁移") }, COORDINATOR, ago(60 * 24 * 5 - 90));
   message(store, space, 60 * 24 * 5 - 70, { kind: "result", from: agent("agt_fe", "前端 Agent"), to: [coordinator], preview: "旧页面的引用都指向新模块了。", outcome: "done" });
   message(store, space, 60 * 24 * 5 - 90, { kind: "agent", from: agent("agt_olddoc", "迁移脚本"), to: [coordinator], preview: "dry-run 通过，等你说开始正式迁移。" });
-  space.library = [{ path: "artifacts/migration-plan.md", origin: "artifact", size: 2_880, modifiedAt: ago(60 * 24 * 5) }];
+  const legacyDir = space.record.workDir ?? "/Users/mock/code/checkout-legacy";
+  space.library = [delivered(legacyDir, "MIGRATION.md", 60 * 24 * 5, { agentId: "agt_olddoc", name: "迁移脚本" }, olddoc)];
+  space.usage = {
+    spaceId: space.record.id,
+    sessions: [
+      sessionStats(space.record.coordinator.sessionId, undefined, usageRow(8, 0.52, 120_000, 9_800, 410_000, 30_000), 4, 0, 14, 1),
+      sessionStats(fe, "agt_fe", usageRow(11, 0.83, 190_000, 17_100, 760_000, 44_000), 3, 0, 21),
+      sessionStats(olddoc, "agt_olddoc", usageRow(5, 0.2, 61_000, 6_000, 150_000, 11_000), 2, 0, 8),
+    ],
+    models: [{ model: "claude-sonnet-4-5", requestCount: 24, costUsd: 1.55, unknownCostRequestCount: 0 }],
+    tools: { calls: 58, failed: 1, approvalWaitMs: 0, top: [{ name: "read_file", calls: 24 }, { name: "bash", calls: 18 }, { name: "edit_file_diff", calls: 12 }] },
+  };
   // 归档：成员停住、等你决定归零
   store.replaceRecord(space, { state: "archived", archivedAt: ago(60 * 24 * 4) });
   for (const sessionId of [space.record.coordinator.sessionId, fe, olddoc]) space.states.set(sessionId, { status: "halted" });
@@ -342,10 +409,13 @@ function seedOneToOne(clock: MockClock): void {
 export type SpaceDemoOptions = {
   /** 关掉定时推送（截图、测试用）。 */
   readonly pushes: boolean;
+  /** 统计里一部分请求缺定价（「部分未知」）；默认关。 */
+  readonly unknownCost?: boolean;
 };
 
 export function seedSpaceDemo(clock: MockClock, options: SpaceDemoOptions): MockSpaceStore {
   const store = mockSpaceStoreOf(clock);
+  store.unknownCost = options.unknownCost === true;
   seedAgents(store);
   const checkout = seedCheckout(clock, store);
   seedSite(clock, store);

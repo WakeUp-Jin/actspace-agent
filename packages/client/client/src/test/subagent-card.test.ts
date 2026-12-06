@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { RuntimeSessionSnapshot, SessionEventEnvelopeV1 } from "@actspace/shared/runtime-v2";
 import { projectChatSession, projectSubagentTranscript, subagentChildrenWithoutModel } from "../sessions/chat.js";
-import { projectSubagentItems, subagentStatusByAgent } from "../sessions/subagent-list.js";
+import { projectSubagentItems, subagentOrdinalByAgent, subagentStatusByAgent } from "../sessions/subagent-list.js";
 import { FixedRendererStreamAdapter } from "../live/stream-adapter.js";
 
 // S3 第 7 步：agent 卡片读 subagent/* 新事件；五个管理工具的行名；收件箱两种新来源转成 BackgroundNotice。
@@ -35,7 +35,7 @@ describe("subagent cards from subagent/* events", () => {
   it("lists one row per subagent with kind, preset, description, activation count and transcript path", () => {
     const [item] = projectSubagentItems(journal());
     expect(item).toEqual({
-      agentId: "sa-1", kind: "local", preset: "explore", description: "Map the repo", status: "running", activationCount: 1,
+      agentId: "sa-1", ordinal: 1, kind: "local", preset: "explore", description: "Map the repo", status: "running", activationCount: 1,
       model: "deepseek:deepseek-flash", background: true, createdAt: "2026-11-04T00:00:01.000Z", activeSince: "2026-11-04T00:00:01.000Z",
       transcriptPath: TRANSCRIPT,
     });
@@ -101,6 +101,14 @@ describe("subagent cards from subagent/* events", () => {
     const card = (id: string, runId: string | undefined, status: "running" | "completed") => ({ kind: "agent", id, description: id, status, displayText: id, createdAt: "now", ...(runId ? { transcriptRef: { kind: "subagent_transcript", sessionId: "s", agentRunId: "r", runId } } : {}) }) as Parameters<typeof subagentStatusByAgent>[0][number];
     const statuses = subagentStatusByAgent([card("a", "sa-1", "running"), card("b", undefined, "running"), card("c", "sa-1", "completed"), card("d", "sa-2", "running")]);
     expect([...statuses]).toEqual([["sa-1", "completed"], ["sa-2", "running"]]);
+  });
+
+  it("numbers subagents by spawn order and maps ordinals from the dispatch cards", () => {
+    const spawn = (seq: number, agentId: string) => envelope(seq, "subagent/spawned", { agentId, kind: "fork", description: agentId, transcriptPath: `/t/${agentId}.md`, callId: `call-${agentId}`, createdAt: "2026-11-04T00:00:01.000Z" });
+    const items = projectSubagentItems([spawn(1, "sa-a"), spawn(2, "sa-b"), spawn(3, "sa-c")]);
+    expect(items.map(item => [item.agentId, item.ordinal])).toEqual([["sa-a", 1], ["sa-b", 2], ["sa-c", 3]]);
+    const card = (runId: string, ordinal?: number) => ({ kind: "agent", id: runId, description: runId, status: "running", displayText: runId, createdAt: "now", ...(ordinal ? { ordinal } : {}), transcriptRef: { kind: "subagent_transcript", sessionId: "s", agentRunId: "r", runId } }) as Parameters<typeof subagentOrdinalByAgent>[0][number];
+    expect([...subagentOrdinalByAgent([card("sa-a", 1), card("sa-b"), card("sa-c", 3)])]).toEqual([["sa-a", 1], ["sa-c", 3]]);
   });
 
   it("shows a forked subagent only what it did after the fork", () => {
@@ -170,7 +178,7 @@ describe("inbox notices from subagents", () => {
     adapter.subscribe(event => { if (event.type === "background_notice_claimed") seen.push(event.notice); });
     const base = { kind: "inbox-claimed", sessionId: "s", agentRunId: "run-2", turnId: "turn-2", content: "<subagent_notification />" } as const;
     adapter.accept({ ...base, messageId: "m1", source: "subagent_notification", notice: { taskId: "sa-1", kind: "subagent", title: "Map the repo", status: "completed" } });
-    adapter.accept({ ...base, messageId: "m2", source: "agent_message", notice: { taskId: "sa-1", kind: "agent_message", title: "Map the repo", status: "message" } });
+    adapter.accept({ ...base, messageId: "m2", source: "agent_message", notice: { taskId: "sa-1", kind: "agent_message", title: "Map the repo", status: "message", ordinal: 2 } });
     adapter.accept({ ...base, messageId: "m3", source: "steer", notice: { taskId: "x", kind: "subagent", title: "x", status: "completed" } });
     adapter.accept({ ...base, messageId: "m4", source: "subagent_notification", opensTurn: true, notice: { taskId: "sa-2", kind: "subagent", title: "Fork", status: "failed" } });
     // 新会话：后台子智能体的结束通知走后台任务登记表的 task_notification。
@@ -179,7 +187,7 @@ describe("inbox notices from subagents", () => {
     adapter.accept({ ...base, messageId: "m6", source: "task_notification", opensTurn: true, notice: { taskId: "quiet-bash", kind: "evaluation", title: "评估 quiet-bash", status: "evaluation-worse" } });
     expect(seen).toEqual([
       { taskId: "sa-1", taskKind: "subagent", title: "Map the repo", status: "completed", opensTurn: false },
-      { taskId: "sa-1", taskKind: "agent_message", title: "Map the repo", status: "message", opensTurn: false },
+      { taskId: "sa-1", taskKind: "agent_message", title: "Map the repo", status: "message", ordinal: 2, opensTurn: false },
       { taskId: "sa-2", taskKind: "subagent", title: "Fork", status: "failed", opensTurn: true },
       { taskId: "sa-3", taskKind: "subagent", title: "Scan", status: "stopped", opensTurn: false },
       { taskId: "quiet-bash", taskKind: "evaluation", title: "评估 quiet-bash", status: "evaluation-worse", opensTurn: true },
@@ -198,6 +206,13 @@ describe("inbox notices from subagents", () => {
       { taskId: "m1", taskKind: "subagent", title: "Map the repo", status: "completed", opensTurn: true },
       { taskId: "m2", taskKind: "subagent", title: "Map the repo", status: "completed", opensTurn: false },
     ]);
+  });
+
+  it("keeps the sender's ordinal on a claimed agent message so the card picks the same avatar", () => {
+    const claim = { ...envelope(1, "agent/inbox/spliced", { operation: "claim", agentRunId: "run-1", messageId: "m1", source: "agent_message", senderId: "sa-1", notice: { taskId: "sa-1", kind: "agent_message", title: "Map the repo", status: "message", ordinal: 3 }, content: "<agent_message />" }), surface: { kind: "append" } } as SessionEventEnvelopeV1;
+    const saved = { ...snapshot(), messages: [{ kind: "user", messageId: "m1", content: "" }] as RuntimeSessionSnapshot["messages"] };
+    const notices = projectChatSession(saved, [claim], "/w").events.flatMap(event => event.type === "user_message" ? [event.payload.backgroundNotice] : []);
+    expect(notices).toEqual([{ taskId: "sa-1", taskKind: "agent_message", title: "Map the repo", status: "message", ordinal: 3, opensTurn: false }]);
   });
 
   it("marks a subagent's Run with its main Session, so the client leaves the child's task queue alone", () => {

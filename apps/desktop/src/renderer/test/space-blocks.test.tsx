@@ -24,6 +24,7 @@ vi.mock("../components/space/settings/source-meta", () => ({
     sources: [
       { kind: "github", displayName: "GitHub", supportsReply: true, configSchema: { account: [], filter: [{ key: "repo", label: "仓库", type: "text" }, { key: "events", label: "事件", type: "list" }] } },
       { kind: "schedule", displayName: "定时", supportsReply: false, configSchema: { account: [], filter: [] } },
+      { kind: "feishu", displayName: "飞书", supportsReply: true, configSchema: { account: [], filter: [] } },
     ],
   }),
 }));
@@ -301,6 +302,18 @@ describe("ExternalInputRow（外部消息输入行）", () => {
     expect(head.querySelector("[data-input-verb]")).toHaveTextContent(/^早报 · 外面来的$/);
   });
 
+  it.each(["飞书 Agent", "ou_78ac4b9e15c6f03ec924a4d6b6febc"])("飞书（name=%s）：粗体写渠道名，不露 open_id，后面不再写一遍渠道名，图标是飞书标志", (name) => {
+    const channel = subscription({ id: "sub-fs", name: "飞书 Agent", source: "feishu" });
+    setModel({ subscriptions: [channel] });
+    const base = externalEvent(null, "feishu");
+    block({ ...base, entry: entry("f1", { kind: "external", from: { kind: "external", source: "feishu", name }, subscriptionId: channel.id, eventId: "evt-f1" }) });
+    const head = screen.getByRole("button", { expanded: false });
+    expect(head).toHaveTextContent("飞书 Agent");
+    expect(head).not.toHaveTextContent("ou_");
+    expect(head.querySelector("[data-input-verb]")).toHaveTextContent(/^飞书 · 外面来的$/);
+    expect(document.querySelector("[data-source-icon='feishu'] [data-mark='feishu']")).not.toBeNull();
+  });
+
   it("订阅名可点，进设置页打开这一条", async () => {
     const user = userEvent.setup();
     setModel({ subscriptions: [subscription()] });
@@ -401,7 +414,7 @@ describe("KeepCard", () => {
     setModel({ members: [member("agt_a", "后端", "idle", true)] });
     render(<><SpaceEventBlock event={keep("pending")} spaceId={SPACE} tabKey="coordinator" /><SpaceToastHost /></>);
     expect(screen.getByText(/这一件做完了，要不要留下它？/)).toBeInTheDocument();
-    expect(screen.getByText("留下后进名册，别的 Space 和一对一对话里都能找它。")).toBeInTheDocument();
+    expect(screen.queryByText("留下后进名册，别的 Space 和一对一对话里都能找它。")).toBeNull();
     vi.mocked(dismissSpaceKeep).mockRejectedValueOnce(new Error("这个 Space 已归档"));
     await user.click(screen.getByRole("button", { name: "不用" }));
     expect(dismissSpaceKeep).toHaveBeenCalledWith(SPACE, "agt_a");

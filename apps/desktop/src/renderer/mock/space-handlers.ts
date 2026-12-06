@@ -1,5 +1,8 @@
 import {
+  SpaceMessageCounter,
   SpaceServiceError,
+  assembleSpaceStats,
+  type SpaceUsageStats,
   type AgentRecord,
   type ChannelInput,
   type ChannelView,
@@ -33,6 +36,19 @@ function sourceOf(kind: string): SourceDefinition {
 /** 来源里有「留空时系统生成」的密钥字段（只看过滤条件那一侧，订阅自己的密钥）。 */
 function generatesSecret(source: SourceDefinition): boolean {
   return source.configSchema.filter.some((field: SourceField) => field.type === "secret" && field.generate === true);
+}
+
+const emptyUsage = (spaceId: string): SpaceUsageStats => ({ spaceId, sessions: [], models: [], tools: { calls: 0, failed: 0, approvalWaitMs: 0, top: [] } });
+
+/** 打开「部分未知」：第一条有请求的会话和第一个模型里各有几次请求缺定价（花费不含它们）。 */
+function withUnknownCost(usage: SpaceUsageStats, on: boolean): SpaceUsageStats {
+  if (!on) return usage;
+  const index = usage.sessions.findIndex((item) => item.usage.requestCount > 2);
+  return {
+    ...usage,
+    sessions: usage.sessions.map((item, at) => (at === index ? { ...item, usage: { ...item.usage, unknownCostRequestCount: 2 } } : item)),
+    models: usage.models.map((item, at) => (at === 0 ? { ...item, unknownCostRequestCount: 2 } : item)),
+  };
 }
 
 function requireName(name: string | undefined, what: string): string {
@@ -308,7 +324,7 @@ export function createSpaceMock(clock: MockClock): Pick<MockHandlers, "agents" |
         const localAgents = [...store.agents.values()]
           .filter((agent) => typeof agent.scope === "object" && "space" in agent.scope && agent.scope.space === spaceId)
           .map((agent) => ({ id: agent.id, name: agent.name }));
-        return { runningMembers: runningCount(store, space), localAgents, libraryFileCount: space.library.length };
+        return { runningMembers: runningCount(store, space), localAgents };
       }),
       delete: async (spaceId) => mockCall(() => {
         const space = store.require(spaceId);
@@ -335,8 +351,22 @@ export function createSpaceMock(clock: MockClock): Pick<MockHandlers, "agents" |
         return { entries, ...(first && older.length > entries.length ? { nextBefore: first.seq } : {}) };
       }),
       library: async (spaceId) => mockCall(() => [...store.require(spaceId).library]),
+      // 和主进程一致：只认交付记录里有的路径；文件已经不在了是 NOT_FOUND。
       revealLibraryFile: async ({ spaceId, path }) => mockCall(() => {
-        if (!store.require(spaceId).library.some((entry) => entry.path === path)) throw new SpaceServiceError("NOT_FOUND", `库里没有这个文件：${path}。`);
+        const entry = store.require(spaceId).library.find((item) => item.path === path);
+        if (!entry) throw new SpaceServiceError("NOT_FOUND", `库里没有这个文件：${path}。`);
+        if (!entry.exists) throw new SpaceServiceError("NOT_FOUND", `这个文件已经不在了：${path}。`);
+      }),
+      stats: async (spaceId) => mockCall(() => {
+        const space = store.require(spaceId);
+        const counter = new SpaceMessageCounter();
+        for (const entry of space.messages) counter.add(entry);
+        return assembleSpaceStats({
+          detail: store.detail(space),
+          usage: withUnknownCost(space.usage ?? emptyUsage(spaceId), store.unknownCost),
+          messages: counter.counts(),
+          tasks: space.board.tasks,
+        });
       }),
       markViewed: async (sessionId) => mockCall(() => {
         for (const space of store.spaces.values()) {

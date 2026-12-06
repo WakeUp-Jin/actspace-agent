@@ -4,6 +4,30 @@ import type { SpaceRole, Unsubscribe } from "./common";
 
 /** 名册里的 Agent（V1-02）。一个 Agent = 模型 + 它自己的一份配置；配置放在自写插件仓库的 `agents/<agentId>/`，这里只存身份和模型。 */
 
+/** 头像一共多少张（桌面端 `companions` 图表的张数，只追加不重排）。 */
+export const AGENT_AVATAR_COUNT = 21;
+
+/**
+ * 给新 Agent 取头像号：在 1..AGENT_AVATAR_COUNT 里取已用次数最少的，一样少取小号。
+ * `used` 里的 0（没分配）和越界值不计。
+ */
+export function nextAgentAvatar(used: readonly number[]): number {
+  const counts = new Array<number>(AGENT_AVATAR_COUNT + 1).fill(0);
+  for (const value of used) {
+    if (Number.isInteger(value) && value >= 1 && value <= AGENT_AVATAR_COUNT) counts[value] += 1;
+  }
+  let best = 1;
+  for (let avatar = 2; avatar <= AGENT_AVATAR_COUNT; avatar += 1) {
+    if (counts[avatar] < counts[best]) best = avatar;
+  }
+  return best;
+}
+
+/** 对话里第 `ordinal` 个派出的子智能体（从 1 数）用几号头像；超过张数后从头再来。 */
+export function subagentAvatarNumber(ordinal: number): number {
+  return ((Math.max(1, Math.floor(ordinal)) - 1) % AGENT_AVATAR_COUNT) + 1;
+}
+
 /** `global`：在名册里；`{ space }`：只属于一个 Space；`{ session }`：只属于一条会话（普通会话进化长出来的）。 */
 export type AgentScope = "global" | { readonly space: string } | { readonly session: string };
 

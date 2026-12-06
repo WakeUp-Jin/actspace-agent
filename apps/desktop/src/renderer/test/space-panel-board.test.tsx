@@ -85,17 +85,8 @@ describe("BoardPanel", () => {
     expect(screen.queryByText("通知 N1")).not.toBeInTheDocument();
   });
 
-  it("底部「去说」切协调 Agent 并聚焦输入框；已归档不显示", async () => {
-    const user = userEvent.setup();
-    const view = render(<BoardPanel spaceId={SPACE_ID} tabKey="fe" />);
-    expect(screen.getByText("想加活，对协调 Agent 说")).toBeInTheDocument();
-    viewActions.openTab(SPACE_ID, "fe");
-    const before = viewStore.getState().composerFocus;
-    await user.click(screen.getByRole("button", { name: "去说" }));
-    expect(viewStore.getState().composerFocus).toBe(before + 1);
-    expect(selectSpaceUi(viewStore.getState(), SPACE_ID).activeTab).toBe(COORD_TAB);
-    h.model = makeModel({ detail: makeDetail([fe], "archived"), board: { spaceId: SPACE_ID, version: 9, tasks, notices } });
-    view.rerender(<BoardPanel spaceId={SPACE_ID} tabKey="fe" />);
+  it("看板底部没有「去说」入口", () => {
+    render(<BoardPanel spaceId={SPACE_ID} tabKey="fe" />);
     expect(screen.queryByText("想加活，对协调 Agent 说")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "去说" })).not.toBeInTheDocument();
   });

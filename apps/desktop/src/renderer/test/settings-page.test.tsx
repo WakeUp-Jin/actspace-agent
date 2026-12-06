@@ -704,7 +704,7 @@ describe("SettingsPage", () => {
     const main = screen.getByRole("main", { name: "设置内容" });
     for (const [section, title] of [
       ["子 Agent", "子 Agent"],
-      ["归档会话", "归档会话"],
+      ["归档", "归档"],
       ["更新", "更新"],
     ] as const) {
       await userEvent.click(screen.getByRole("button", { name: section }));
@@ -725,15 +725,15 @@ describe("SettingsPage", () => {
     expect(await screen.findByRole("heading", { name: "模型", level: 2 })).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "看图模型" })).toBeInTheDocument();
   });
-  it("归档会话分区加载归档列表并支持恢复", async () => {
+  it("归档分区的「会话」组加载归档列表并支持恢复", async () => {
     const onArchivedSessionsChange = vi.fn();
     renderSettingsPage({ onBack: () => {}, onArchivedSessionsChange });
     await screen.findByRole("heading", { name: "通用", level: 2 });
 
-    await userEvent.click(screen.getByRole("button", { name: "归档会话" }));
+    await userEvent.click(screen.getByRole("button", { name: "归档" }));
 
     expect(await screen.findByText("Archived planning session")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "已归档", level: 3 })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "会话", level: 3 })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "会话列表" })).not.toBeInTheDocument();
     expect(screen.getByText("4 次运行")).toBeInTheDocument();
     expect(listSessions).toHaveBeenCalledWith({ archived: true });
@@ -746,12 +746,12 @@ describe("SettingsPage", () => {
     });
   });
 
-  it("归档会话分区显示空状态", async () => {
+  it("归档分区显示空状态", async () => {
     listSessions.mockImplementation(async () => []);
     renderSettingsPage();
     await screen.findByRole("heading", { name: "通用", level: 2 });
 
-    await userEvent.click(screen.getByRole("button", { name: "归档会话" }));
+    await userEvent.click(screen.getByRole("button", { name: "归档" }));
 
     expect(await screen.findByText("暂无归档会话")).toBeInTheDocument();
   });

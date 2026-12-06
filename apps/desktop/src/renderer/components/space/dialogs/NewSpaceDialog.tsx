@@ -19,7 +19,6 @@ export function nextSpaceAvatar(existingCount: number): number {
   return (Math.max(0, existingCount) % AVATAR_COUNT) + 1;
 }
 
-const HINT_CLASS = "font-normal text-text-faint";
 const PICK_CLASS = "h-[30px] gap-1.5 pl-1 pr-2.5 text-act-xs font-normal";
 const PICK_ON_CLASS = "border-text-main bg-selected enabled:hover:bg-selected";
 
@@ -87,13 +86,13 @@ function NewSpaceForm({ pending, setPending, onOpenChange, onCreated }: {
       <FormField label="名字" required htmlFor="new-space-name">
         <FieldInput id="new-space-name" autoFocus value={name} placeholder="例如：官网改版" disabled={pending} onChange={(event) => setName(event.target.value)} />
       </FormField>
-      <FormField label={<>说明 <span className={HINT_CLASS}>可以空着</span></>} htmlFor="new-space-instructions">
+      <FormField label="说明" htmlFor="new-space-instructions">
         <FieldTextarea id="new-space-instructions" rows={2} value={instructions} placeholder="给所有成员看的一段话" disabled={pending} onChange={(event) => setInstructions(event.target.value)} />
       </FormField>
-      <FormField label={<>工作目录 <span className={HINT_CLASS}>协调 Agent 和成员都在这里干活</span></>} htmlFor="new-space-workdir">
+      <FormField label="工作目录" htmlFor="new-space-workdir">
         <WorkDirPicker id="new-space-workdir" value={workDir} onChange={setWorkDir} disabled={pending} />
       </FormField>
-      <FormField label={<>成员 <span className={HINT_CLASS}>从名册选，可以不选</span></>}>
+      <FormField label="成员">
         <MembersPicker selected={crew} onToggle={toggle} disabled={pending} />
       </FormField>
       <FormError message={error} />

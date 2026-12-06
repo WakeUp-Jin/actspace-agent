@@ -1,6 +1,6 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useMemo, useRef } from "react";
 import type { SpaceSummary } from "@actspace/shared";
-import { ChevronDown, ChevronRight, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import { IconButton } from "../ui/IconButton";
 import { Tooltip, TooltipTrigger } from "../ui/Tooltip";
 import { RowTooltipContent } from "../sidebar/RowTooltipContent";
@@ -8,11 +8,11 @@ import { NAV_SECTION_ACTIONS_CLASS, NAV_SECTION_CLASS, NAV_SECTION_TITLE_CLASS, 
 import { SpaceAvatar } from "./avatar/AgentAvatar";
 import { sortSpaces } from "./model/space-list-store";
 import { useSpaceList } from "./model/use-space-list";
-import { useSpaceView } from "./model/view-store";
 
 /**
- * 左栏的 Space 分区（界面规范第 2 节）：小标题「Space」加「+」，下面每个 Space 一行，没归档的在前，归档的收进「已归档」。
- * 行右侧的徽标三选一，按顺序取：等你决定的数量、「只读」（已归档）、「空」（没有成员）。
+ * 左栏的 Space 分区（界面规范第 2 节）：小标题「Space」加「+」，下面每个没归档的 Space 一行。
+ * 已归档的 Space 不在左栏，去「设置 › 归档」里看和取回（和归档会话一样）。
+ * 行右侧的徽标二选一，按顺序取：等你决定的数量、「空」（没有成员）。
  */
 
 const TITLE_CLASS = "inline-flex min-w-0 flex-1 items-center text-act-xs leading-4 font-medium text-text-faint";
@@ -21,23 +21,20 @@ const ROW_CLASS =
 const NAME_CLASS = "min-w-0 overflow-hidden text-ellipsis whitespace-nowrap";
 const WAIT_BADGE_CLASS = "min-w-4 rounded-act-pill bg-warning-soft px-1 text-center text-act-xxs leading-4 font-semibold text-on-warning";
 const TAG_CLASS = "text-act-xxs leading-4 font-medium text-text-faint";
-const FOLD_ROW_CLASS =
-  `${SIDEBAR_BUTTON_RESET_CLASS} flex min-h-7 w-full min-w-0 items-center gap-1.5 rounded-act-md px-2 text-left text-act-xs font-medium text-text-faint transition-colors duration-(--motion-fast) ease-in-out hover:text-text-main focus-visible:outline-2 focus-visible:outline-focus-ring`;
 const NOTE_CLASS = "px-2 py-1.5 text-act-xs leading-4 text-text-faint";
 
 const SpaceRow = memo(function SpaceRow({ space, active, onEnter }: { space: SpaceSummary; active: boolean; onEnter: (spaceId: string) => void }) {
-  const archived = space.state === "archived";
   return (
     <Tooltip delayDuration={350}>
       <TooltipTrigger asChild>
         <button
           type="button"
-          className={`${ROW_CLASS} ${archived ? "text-text-faint" : "text-text-muted"}`}
+          className={`${ROW_CLASS} text-text-muted`}
           aria-current={active ? "page" : undefined}
           data-space-id={space.id}
           onClick={() => onEnter(space.id)}
         >
-          <SpaceAvatar avatar={space.avatar} size={18} className={archived ? "grayscale opacity-60" : ""} />
+          <SpaceAvatar avatar={space.avatar} size={18} />
           <span className={NAME_CLASS}>{space.name}</span>
           <SpaceBadge space={space} />
         </button>
@@ -51,7 +48,6 @@ function SpaceBadge({ space }: { space: SpaceSummary }) {
   if (space.awaitingDecision > 0) {
     return <span className={WAIT_BADGE_CLASS} title={`${space.awaitingDecision} 件等你决定`}>{space.awaitingDecision}</span>;
   }
-  if (space.state === "archived") return <span className={TAG_CLASS}>只读</span>;
   if (space.memberCount === 0) return <span className={TAG_CLASS}>空</span>;
   return <span />;
 }
@@ -69,17 +65,6 @@ export const SpaceSidebarSection = memo(function SpaceSidebarSection({
   const { spaces: all } = list;
   const sorted = useMemo(() => sortSpaces(all), [all]);
   const live = useMemo(() => sorted.filter((space) => space.state !== "archived"), [sorted]);
-  const archived = useMemo(() => sorted.filter((space) => space.state === "archived"), [sorted]);
-  const [foldOpen, setFoldOpen] = useState(false);
-  const expandSignal = useSpaceView((state) => state.archivedExpand);
-  // 归档一个 Space 后 `archivedExpand` 加 1：和上一次的值比，变了才展开；折叠状态本身归这里管。
-  const seenSignal = useRef(expandSignal);
-  useEffect(() => {
-    if (seenSignal.current === expandSignal) return;
-    seenSignal.current = expandSignal;
-    setFoldOpen(true);
-  }, [expandSignal]);
-  // 初次挂载时 viewStore 里可能已有旧信号，不当成新信号（ref 用挂载时的值起步）。
   const enterRef = useRef(onEnterSpace);
   enterRef.current = onEnterSpace;
   const enter = useCallback((spaceId: string) => enterRef.current(spaceId), []);
@@ -105,20 +90,6 @@ export const SpaceSidebarSection = memo(function SpaceSidebarSection({
         <div className="flex min-w-0 flex-col gap-px">
           {live.map((space) => <SpaceRow key={space.id} space={space} active={space.id === activeSpaceId} onEnter={enter} />)}
         </div>
-      ) : null}
-      {archived.length > 0 ? (
-        <>
-          <button type="button" className={FOLD_ROW_CLASS} aria-expanded={foldOpen} onClick={() => setFoldOpen((open) => !open)}>
-            {foldOpen ? <ChevronDown size={12} aria-hidden="true" /> : <ChevronRight size={12} aria-hidden="true" />}
-            <span>已归档</span>
-            <span className="tabular-nums">{archived.length}</span>
-          </button>
-          {foldOpen ? (
-            <div className="flex min-w-0 flex-col gap-px">
-              {archived.map((space) => <SpaceRow key={space.id} space={space} active={space.id === activeSpaceId} onEnter={enter} />)}
-            </div>
-          ) : null}
-        </>
       ) : null}
     </section>
   );

@@ -12,3 +12,12 @@ export const SubagentStatusContext = createContext<ReadonlyMap<string, SubagentC
 export function useSubagentStatus(agentId: string): SubagentCardStatus | undefined {
   return useContext(SubagentStatusContext).get(agentId);
 }
+
+const NO_ORDINALS: ReadonlyMap<string, number> = new Map();
+
+/** 会话里每个子智能体的派出序号（子智能体 id → ordinal）。没带序号的老来信用它找发信人的头像号。 */
+export const SubagentOrdinalContext = createContext<ReadonlyMap<string, number>>(NO_ORDINALS);
+
+export function useSubagentOrdinal(agentId: string): number | undefined {
+  return useContext(SubagentOrdinalContext).get(agentId);
+}

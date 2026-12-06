@@ -156,7 +156,7 @@ export class FixedRendererStreamAdapter {
       // Background tasks, subagent completion notices and agent messages, whether they open a Turn or arrive inside one.
       const taskKind = notice && (event.source === "task_notification" || event.source === "subagent_notification" || event.source === "agent_message") && isNoticeKind(notice.kind) ? notice.kind : undefined;
       if (notice && taskKind) {
-        this.#emit({ type: "background_notice_claimed", ...ids, messageId: event.messageId, content: event.content ?? "", notice: { taskId: notice.taskId, taskKind, title: notice.title, status: notice.status, opensTurn: event.opensTurn === true } });
+        this.#emit({ type: "background_notice_claimed", ...ids, messageId: event.messageId, content: event.content ?? "", notice: { taskId: notice.taskId, taskKind, title: notice.title, status: notice.status, ...(typeof notice.ordinal === "number" ? { ordinal: notice.ordinal } : {}), opensTurn: event.opensTurn === true } });
       }
       return;
     }
