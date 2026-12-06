@@ -5,7 +5,6 @@ import { fmtDuration, fmtInt, fmtTokens, fmtUsd } from "../../stats/stats-format
 import { billedInputTokens, formatCacheHitPercent } from "../../composer/composer-stats";
 import type { UsableModelView } from "@actspace/shared";
 import type { SpaceModel } from "../model/space-store";
-import { toolLabelOf } from "../../settings/tool-catalog";
 import { modelLabelOf } from "../roster/agent-model-options";
 
 const DAY_MS = 86_400_000;
@@ -171,7 +170,7 @@ export type BarRow = { readonly key: string; readonly name: string; readonly val
 export function toolRows(tools: Pick<SpaceStatsTools, "top">): readonly BarRow[] {
   const top = tools.top.slice(0, 4);
   const percents = barPercents(top.map((tool) => tool.calls));
-  return top.map((tool, index) => ({ key: tool.name, name: toolLabelOf(tool.name), value: fmtInt(tool.calls), percent: percents[index] ?? 0 }));
+  return top.map((tool, index) => ({ key: tool.name, name: tool.name, value: fmtInt(tool.calls), percent: percents[index] ?? 0 }));
 }
 
 /** 模型名和 Agent 卡片上的写法一样（`modelLabelOf`）；可用列表里没有的去掉前缀原样写。 */

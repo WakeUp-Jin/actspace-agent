@@ -113,7 +113,7 @@ describe("工具、模型", () => {
     expect(barPercents([0, 0])).toEqual([0, 0]);
     expect(barPercents([1000, 1])).toEqual([100, 2]);
     const rows = toolRows({ top: [...makeStats().tools.top, { name: "第五个", calls: 1 }] });
-    expect(rows.map((row) => row.name)).toEqual(["Bash 终端", "读取文件", "编辑文件", "task_list"]);
+    expect(rows.map((row) => row.name)).toEqual(["bash", "read_file", "edit_file_diff", "task_list"]);
     expect(rows[0]).toMatchObject({ value: "240", percent: 100 });
   });
 
