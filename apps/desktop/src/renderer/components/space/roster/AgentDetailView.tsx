@@ -106,20 +106,11 @@ function DetailBody({ agent, detail, models, spaces, onOpenSession, onOpenSpace,
   const records = detail.recentSessions;
   return (
     <>
-      <Section title="配置摘要">
-        <div className={PANEL_CLASS}>
-          <div className="grid grid-cols-[88px_minmax(0,1fr)] items-baseline gap-x-3 gap-y-2 px-3.5 py-3">
-            <KeyValue label="模型">{modelLabelOf(agent.model, models)}</KeyValue>
-            <KeyValue label="插件包">{detail.config.bundles.length ? detail.config.bundles.join("、") : <span className="text-text-faint">没有</span>}</KeyValue>
-            <KeyValue label="context 文件">{detail.config.contextFiles.length ? detail.config.contextFiles.join("、") : <span className="text-text-faint">没有</span>}</KeyValue>
-          </div>
-        </div>
-      </Section>
-
       <Section title="配置">
         <div className={PANEL_CLASS}>
           <div className="grid grid-cols-[88px_minmax(0,1fr)] items-baseline gap-x-3 gap-y-2 px-3.5 py-3">
-            <KeyValue label="启用的插件包">
+            <KeyValue label="模型">{modelLabelOf(agent.model, models)}</KeyValue>
+            <KeyValue label="插件包">
               {detail.config.bundles.length ? <span className="flex flex-wrap gap-1.5">{detail.config.bundles.map((name) => <span key={name} className={CHIP_CLASS}>{name}</span>)}</span> : <span className="text-text-faint">没有</span>}
             </KeyValue>
             <KeyValue label="context 文件">
