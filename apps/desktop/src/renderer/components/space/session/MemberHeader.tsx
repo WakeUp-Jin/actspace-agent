@@ -51,7 +51,7 @@ export const MemberHeader = memo(function MemberHeader({ spaceId, member }: { sp
       {archived ? null : (
         <div className="flex shrink-0 items-center gap-1.5">
           {member.local ? (
-            <Button variant="secondary" size="sm" title="留下后进名册" onClick={() => setKeepOpen(true)}>
+            <Button variant="secondary" size="sm" onClick={() => setKeepOpen(true)}>
               <Plus size={14} aria-hidden="true" />
               留下
             </Button>
