@@ -30,11 +30,12 @@ export type SubscriptionFormProps = {
 
 /**
  * 订阅表单（规范 11.1）：按来源字段表生成，加新来源不用改界面代码。
- * 底栏：「检查连接」、红字校验、「取消」「保存」（有错置灰）；保存失败红字写在底栏，不关表单。
+ * 底栏：「检查连接」、红字校验（点过一次「保存」之后才显示）、「取消」「保存」；保存失败红字写在底栏，不关表单。
  */
 export function SubscriptionForm({ spaceId, source, record, proposal, onCancel, onSaved }: SubscriptionFormProps) {
   const [state, setState] = useState<FormState>(() => initialFormState(source, { ...(record ? { record } : {}), ...(proposal ? { proposal } : {}) }));
   const [saving, setSaving] = useState(false);
+  const [attempted, setAttempted] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<TestResult | null>(null);
@@ -61,7 +62,8 @@ export function SubscriptionForm({ spaceId, source, record, proposal, onCancel, 
   };
 
   const save = async () => {
-    if (problem || saving) return;
+    if (saving) return;
+    if (problem) { setAttempted(true); return; }
     setSaving(true);
     setSaveError(null);
     try {
@@ -109,13 +111,13 @@ export function SubscriptionForm({ spaceId, source, record, proposal, onCancel, 
 
       <footer className="flex flex-col gap-2.5 border-t border-line/60 pt-4">
         <TestResultLine testing={testing} result={testResult} />
-        {problem ? <p role="alert" data-testid="form-problem" className="text-act-xs text-on-danger">{problem}</p> : null}
+        {attempted && problem ? <p role="alert" data-testid="form-problem" className="text-act-xs text-on-danger">{problem}</p> : null}
         <FormError message={saveError} />
         <div className="flex flex-wrap items-center gap-2">
           <Button type="button" variant="secondary" size="md" busy={testing} disabled={testing || saving} onClick={() => void runTest()}>检查连接</Button>
           <span className="grow" />
           <Button type="button" variant="secondary" size="md" disabled={saving} onClick={onCancel}>取消</Button>
-          <Button type="submit" variant="primary" size="md" busy={saving} disabled={saving || problem !== null}>保存</Button>
+          <Button type="submit" variant="primary" size="md" busy={saving} disabled={saving}>保存</Button>
         </div>
       </footer>
     </form>

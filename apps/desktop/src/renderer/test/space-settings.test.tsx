@@ -305,7 +305,7 @@ describe("订阅表单", () => {
     return { onSaved, onCancel };
   };
 
-  it("定时来源：按方式显示输入，校验没过时保存置灰", async () => {
+  it("定时来源：按方式显示输入，校验红字点保存之后才出现", async () => {
     const user = userEvent.setup();
     renderForm(SCHEDULE);
     expect(screen.getByText("订阅")).toBeInTheDocument();
@@ -313,7 +313,8 @@ describe("订阅表单", () => {
     expect(screen.getByRole("radio", { name: "每隔多久" })).toHaveAttribute("aria-checked", "true");
     expect(screen.getByLabelText(/间隔分钟/)).toBeInTheDocument();
     expect(screen.queryByLabelText(/时间 HH:mm/)).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "保存" })).toBeDisabled();
+    expect(screen.queryByTestId("form-problem")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "保存" }));
     expect(screen.getByTestId("form-problem")).toHaveTextContent("先给这条订阅起个名字");
 
     await user.click(screen.getByRole("radio", { name: "每周" }));
