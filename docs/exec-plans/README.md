@@ -15,7 +15,6 @@
 
 | 计划 | 当前状态与下一步 |
 |---|---|
-| [Space 统计标签与库改成交付清单](active/20261206-space-stats-library.md) | 2026-12-06 立项，编排模式：A 后端与契约（Opus）→ B 界面（Opus）。下一步：派 A。 |
 | [本周功能整体验收](active/20261204-weekly-acceptance/README.md) | 2026-12-04 夜立项：以 Space V1 为主线，Codex 分包验收本周合入的功能（Space、自进化 V2/V3、自写插件、种子 Agent、手机端、稳定性），发现问题就修，一个 bug 一个 commit。下一步：跑包 0 基线，桌面道、服务器道并行。 |
 | [Harness 自我改进第三版：上下文自进化](active/20261202-harness-self-improve-v3/README.md) | 2026-12-02 立项，编排模式（Opus、Codex GPT-6.1 sol、Sonnet 混用）。4 批全部做完，命令行、Docker 回放和开发版 Electron 验收通过（只差真实回放的桌面端复看）。下一步：用户周六按 `docs/todo.md` 亲手验收，之后写 history、删本计划。 |
 | [手机端（V2）](active/20261202-mobile-web-client/README.md) | 2026-12-02 立项，编排模式：A 服务器端和部署脚本（Codex high）、B 网页连接与数据层（Codex xhigh）并行，C 网页界面（Opus）在后，D 验收（Sonnet，EV2 真机）。下一步：用户确认计划后派第一批 A、B。 |

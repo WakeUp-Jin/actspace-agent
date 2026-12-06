@@ -1,6 +1,6 @@
 # Space 库
 
-管 Space 右栏的「库」标签：库是整个 Space 交付过的文件清单。视觉以 [space-library-row-demo.html](space-library-row-demo.html)「乙」为准（2026-12-06 确认）；本文和 demo 不一致时听本文。
+管 Space 右栏的「库」标签：库是整个 Space 交付过的文件清单。2026-12-06 确认并实现。
 
 取代原来的做法：库是 `spaces/<id>/library/{artifacts,added}` 两个目录。从来没有东西往里写，所以库一直是空的；Space 已经有工作目录，也不该要求 Agent 另存一份。
 

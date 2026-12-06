@@ -19,8 +19,8 @@
 | [Space 消息流收敛](front-space-消息流收敛.md) | 中栏消息流去重：派活和信合成一行、别人发来的话用输入行、成员标签开头一张「任务」卡、提醒和处理过的卡不画、看板任务展开去灰底；不用气泡 | 已实现（2026-12-05） |
 | [space-stream-demo.html](space-stream-demo.html) | 消息流收敛的 demo：「现在」和「最终版」对比，左边整体、右边分点 | 视觉以「最终版」为准 |
 | [Space 成员权限与审批托盘](front-space-成员权限与审批托盘.md) | 一个 Space 一个成员权限（默认「替我审批」，改了所有成员一起改，已有 Space 升级）；审批托盘一行截断，加红色「完全权限」只放开发来审批的成员 | 已实现（2026-12-05） |
-| [Space 统计](front-space-统计.md) | 右栏「统计」标签：放什么、每个数的口径、后端要补的四处 | 已确认（2026-12-06），实现中；视觉见 [space-stats-library-demo.html](space-stats-library-demo.html) 甲 |
-| [Space 库](front-space-库.md) | 库 = 整个 Space 交付过的文件清单：只收 `present`，一行一个文件，交付记录文件 | 已确认（2026-12-06），实现中；视觉见 [space-library-row-demo.html](space-library-row-demo.html) 乙 |
+| [Space 统计](front-space-统计.md) | 右栏「统计」标签：放什么、每个数的口径、后端要补的四处 | 已实现（2026-12-06） |
+| [Space 库](front-space-库.md) | 库 = 整个 Space 交付过的文件清单：只收 `present`，一行一个文件，交付记录文件 | 已实现（2026-12-06） |
 | [space-approval-tray-demo.html](space-approval-tray-demo.html) | 审批托盘 demo：「现在」、甲（选定）、乙（对照） | 视觉以「甲」为准 |
 | [space-v1-demo-final.html](space-v1-demo-final.html) | Space V1 终版可交互 demo，数据全部 mock；直接用浏览器打开 | 视觉以它为准，规则以界面规范为准 |
 | [后续需要留意的事情](agent-space-后续需要留意的事情.md) | 第一版为了先跑起来而接受的后果，和讨论时发现、现在不处理但要盯着的问题（L1–L24） | 随概念讨论一起记 |
