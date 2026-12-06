@@ -46,6 +46,7 @@ function Who({ agent, spaceAvatar }: { agent: Pick<SpaceStatsAgent | SpaceStatsB
 }
 
 const CELL = "whitespace-nowrap py-1.5 pl-3 text-right";
+const HEAD_CELL = "whitespace-nowrap pb-1 pl-3 text-right font-normal";
 
 function AgentTable({ agents, spaceAvatar }: { agents: SpaceStats["agents"]; spaceAvatar: number }) {
   const rows = useMemo(() => agentRows(agents), [agents]);
@@ -53,11 +54,11 @@ function AgentTable({ agents, spaceAvatar }: { agents: SpaceStats["agents"]; spa
     <table className="w-full border-collapse text-act-xs tabular-nums text-text-main">
       <thead>
         <tr className="text-act-xxs text-text-faint">
-          <th scope="col" className="pb-1 text-left font-normal"><span className="sr-only">Agent</span></th>
-          <th scope="col" className="pb-1 pl-3 text-right font-normal">花费</th>
-          <th scope="col" className="pb-1 pl-3 text-right font-normal">干活</th>
-          <th scope="col" className="pb-1 pl-3 text-right font-normal">轮</th>
-          <th scope="col" className="pb-1 pl-3 text-right font-normal">子智能体</th>
+          <th scope="col" className="w-full pb-1 text-left font-normal"><span className="sr-only">Agent</span></th>
+          <th scope="col" className={HEAD_CELL}>花费</th>
+          <th scope="col" className={HEAD_CELL}>干活</th>
+          <th scope="col" className={HEAD_CELL}>轮</th>
+          <th scope="col" className={HEAD_CELL}>子智能体</th>
         </tr>
       </thead>
       <tbody>
