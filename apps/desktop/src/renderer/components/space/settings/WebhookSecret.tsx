@@ -57,7 +57,7 @@ export function WebhookSecret({ field, record, regenerate, onRegenerate }: {
           <p className="text-act-sm text-text-muted" data-testid="webhook-address-hint">{webhookAddressHint(record)}</p>
         )}
       </FormField>
-      <FormField label={field.label} hint={field.description}>
+      <FormField label={field.label}>
         {!record?.hasSecret ? (
           <p className="text-act-sm text-text-muted">保存时生成，只显示一次。</p>
         ) : regenerate ? (
