@@ -99,6 +99,7 @@ describe("LibraryPanel", () => {
     h.model = makeModel({ detail: makeDetail([]), library: ready([]) });
     const view = render(<LibraryPanel spaceId={SPACE_ID} tabKey={COORD_TAB} />);
     expect(screen.getByText("库还是空的。")).toBeInTheDocument();
+    expect(screen.queryByText(/个文件/)).toBeNull();
     h.model = makeModel({ detail: makeDetail([]), library: { status: "loading" } });
     view.rerender(<LibraryPanel spaceId={SPACE_ID} tabKey={COORD_TAB} />);
     expect(screen.getByText("加载中…")).toBeInTheDocument();

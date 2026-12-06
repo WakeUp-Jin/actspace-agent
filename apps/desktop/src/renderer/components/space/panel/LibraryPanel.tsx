@@ -59,8 +59,7 @@ export function LibraryPanel({ spaceId }: LibraryPanelProps) {
 
   return (
     <div data-panel="library">
-      <div className="px-2 pb-1.5 pt-0.5 text-act-xs text-text-faint">{library.value.length} 个文件</div>
-      {library.value.length === 0 ? <PanelEmptyText>库还是空的。</PanelEmptyText> : null}
+      {library.value.length === 0 ? <PanelEmptyText>库还是空的。</PanelEmptyText> : <div className="px-2 pb-1.5 pt-0.5 text-act-xs text-text-faint">{library.value.length} 个文件</div>}
       {library.value.map((entry) => <LibraryRow key={entry.path} entry={entry} onOpen={reveal} />)}
     </div>
   );
