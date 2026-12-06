@@ -6,6 +6,7 @@ import { AgentAvatar, SpaceAvatar } from "../avatar/AgentAvatar";
 import { useSpaceModel, useSpaceStoreActions } from "../model/space-store-registry";
 import type { TabKey } from "../model/space-selectors";
 import { useSourceDefinitions } from "../settings/source-meta";
+import { useSessionModels } from "../session/use-session-models";
 import { LoadingNote } from "../roster/LoadNotice";
 import { gatePanel } from "./panel-gate";
 import {
@@ -141,7 +142,8 @@ function BarList({ rows, name }: { rows: readonly BarRow[]; name: string }) {
 const StatsBody = /* @__PURE__ */ memo(function StatsBody({ stats, spaceAvatar, sourceLabel }: { stats: SpaceStats; spaceAvatar: number; sourceLabel: SourceLabel }) {
   const tiles = totalTiles(stats.totals);
   const tools = toolRows(stats.tools);
-  const models = modelRows(stats.models);
+  const usableModels = useSessionModels();
+  const models = modelRows(stats.models, usableModels);
   return (
     <div data-panel="stats">
       <div className="mb-2 text-act-xs text-text-faint">{sinceLine(stats.createdAt, stats.archivedAt)}</div>

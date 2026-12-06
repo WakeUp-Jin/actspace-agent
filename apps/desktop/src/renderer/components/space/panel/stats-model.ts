@@ -1,9 +1,12 @@
 // 「统计」标签的纯函数：数字写法、时间行、各块要显示的行。口径和写法见 docs/design-docs/多智能体协作/front-space-统计.md §2–§3。
 // 金额、Token、时长的格式化复用「设置 › 使用统计」的一套（stats-format），这里只管 Space 统计自己的组合。
-import type { BoardTaskStatus, SpaceStats, SpaceStatsAgent, SpaceStatsBoard, SpaceStatsBoardMember, SpaceStatsMessages, SpaceStatsModel, SpaceStatsTools, SpaceStatsUsage } from "@actspace/shared";
+import type { AgentModelRef, BoardTaskStatus, SpaceStats, SpaceStatsAgent, SpaceStatsBoard, SpaceStatsBoardMember, SpaceStatsMessages, SpaceStatsModel, SpaceStatsTools, SpaceStatsUsage } from "@actspace/shared";
 import { fmtDuration, fmtInt, fmtTokens, fmtUsd } from "../../stats/stats-format";
 import { billedInputTokens, formatCacheHitPercent } from "../../composer/composer-stats";
+import type { UsableModelView } from "@actspace/shared";
 import type { SpaceModel } from "../model/space-store";
+import { toolLabelOf } from "../../settings/tool-catalog";
+import { modelLabelOf } from "../roster/agent-model-options";
 
 const DAY_MS = 86_400_000;
 const REMOVED_FALLBACK_NAME = "已移出的成员";
@@ -168,12 +171,13 @@ export type BarRow = { readonly key: string; readonly name: string; readonly val
 export function toolRows(tools: Pick<SpaceStatsTools, "top">): readonly BarRow[] {
   const top = tools.top.slice(0, 4);
   const percents = barPercents(top.map((tool) => tool.calls));
-  return top.map((tool, index) => ({ key: tool.name, name: tool.name, value: fmtInt(tool.calls), percent: percents[index] ?? 0 }));
+  return top.map((tool, index) => ({ key: tool.name, name: toolLabelOf(tool.name), value: fmtInt(tool.calls), percent: percents[index] ?? 0 }));
 }
 
-export function modelRows(models: readonly SpaceStatsModel[]): readonly BarRow[] {
+/** 模型名和 Agent 卡片上的写法一样（`modelLabelOf`）；可用列表里没有的去掉前缀原样写。 */
+export function modelRows(models: readonly SpaceStatsModel[], usable: readonly UsableModelView[] | null = null): readonly BarRow[] {
   const percents = barPercents(models.map((model) => model.costUsd));
-  return models.map((model, index) => ({ key: `${model.model}:${index}`, name: model.model, value: costText(model), percent: percents[index] ?? 0 }));
+  return models.map((model, index) => ({ key: `${model.model}:${index}`, name: modelLabelOf({ model: model.model as AgentModelRef["model"], thinking: null }, usable), value: costText(model), percent: percents[index] ?? 0 }));
 }
 
 // ---------- 什么时候重读 ----------

@@ -113,8 +113,17 @@ describe("工具、模型", () => {
     expect(barPercents([0, 0])).toEqual([0, 0]);
     expect(barPercents([1000, 1])).toEqual([100, 2]);
     const rows = toolRows({ top: [...makeStats().tools.top, { name: "第五个", calls: 1 }] });
-    expect(rows.map((row) => row.name)).toEqual(["Bash", "Read", "Edit", "Grep"]);
+    expect(rows.map((row) => row.name)).toEqual(["Bash 终端", "读取文件", "编辑文件", "task_list"]);
     expect(rows[0]).toMatchObject({ value: "240", percent: 100 });
+  });
+
+  it("模型行：名字用 modelLabelOf 的写法，可用列表里没有的去掉前缀原样写", () => {
+    const usable = [{ key: "anthropic:claude-opus-5-5", label: "Claude Opus 5.5" }] as unknown as Parameters<typeof modelRows>[1];
+    const rows = modelRows([
+      { model: "anthropic:claude-opus-5-5", requestCount: 3, costUsd: 10, unknownCostRequestCount: 0 },
+      { model: "openai:gpt-9", requestCount: 1, costUsd: 1, unknownCostRequestCount: 0 },
+    ], usable);
+    expect(rows.map((row) => row.name)).toEqual(["Claude Opus 5.5", "gpt-9"]);
   });
 
   it("模型行：花费按美元写；有请求缺定价写「部分未知」", () => {

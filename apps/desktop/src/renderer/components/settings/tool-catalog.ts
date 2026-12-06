@@ -49,3 +49,6 @@ export const PRIMARY_TOOL_ITEMS = TOOL_ITEMS.filter((tool) => tool.group !== "br
 export const BROWSER_TOOL_ITEMS = TOOL_ITEMS.filter(
   (tool) => tool.group === "browser" && tool.name !== "browser_help",
 );
+
+/** 工具的显示名（设置 › 工具那一页的名字）；不在清单里的原样写。 */
+export const toolLabelOf = (name: string): string => TOOL_ITEMS.find((item) => item.name === name)?.label ?? name;

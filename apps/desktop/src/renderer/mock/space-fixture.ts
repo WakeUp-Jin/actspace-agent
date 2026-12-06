@@ -318,7 +318,7 @@ const feToTe = message(store, space, 105, { kind: "agent", from: agent("agt_fe",
       calls: 213,
       failed: 9,
       approvalWaitMs: 14 * 60_000 + 20_000,
-      top: [{ name: "bash", calls: 74 }, { name: "read", calls: 61 }, { name: "edit", calls: 38 }, { name: "grep", calls: 22 }, { name: "present", calls: 6 }],
+      top: [{ name: "bash", calls: 74 }, { name: "read_file", calls: 61 }, { name: "edit_file_diff", calls: 38 }, { name: "grep", calls: 22 }, { name: "present", calls: 6 }],
     },
   };
 
@@ -389,7 +389,7 @@ function seedLegacy(clock: MockClock, store: MockSpaceStore): MockSpace {
       sessionStats(olddoc, "agt_olddoc", usageRow(5, 0.2, 61_000, 6_000, 150_000, 11_000), 2, 0, 8),
     ],
     models: [{ model: "claude-sonnet-4-5", requestCount: 24, costUsd: 1.55, unknownCostRequestCount: 0 }],
-    tools: { calls: 58, failed: 1, approvalWaitMs: 0, top: [{ name: "read", calls: 24 }, { name: "bash", calls: 18 }, { name: "edit", calls: 12 }] },
+    tools: { calls: 58, failed: 1, approvalWaitMs: 0, top: [{ name: "read_file", calls: 24 }, { name: "bash", calls: 18 }, { name: "edit_file_diff", calls: 12 }] },
   };
   // 归档：成员停住、等你决定归零
   store.replaceRecord(space, { state: "archived", archivedAt: ago(60 * 24 * 4) });

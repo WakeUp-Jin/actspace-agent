@@ -32,7 +32,7 @@ export function makeStats(over: Partial<SpaceStats> = {}): SpaceStats {
         { agentId: "old2", name: "已移出的成员", removed: true, done: 1, inProgress: 1 },
       ],
     },
-    tools: { calls: 612, failed: 9, approvalWaitMs: 14 * 60_000, top: [{ name: "Bash", calls: 240 }, { name: "Read", calls: 180 }, { name: "Edit", calls: 96 }, { name: "Grep", calls: 54 }] },
+    tools: { calls: 612, failed: 9, approvalWaitMs: 14 * 60_000, top: [{ name: "bash", calls: 240 }, { name: "read_file", calls: 180 }, { name: "edit_file_diff", calls: 96 }, { name: "task_list", calls: 54 }] },
     models: [
       { model: "Claude Opus 5.5", requestCount: 30, costUsd: 15.1, unknownCostRequestCount: 0 },
       { model: "Claude Sonnet 5.5", requestCount: 12, costUsd: 3.32, unknownCostRequestCount: 0 },
