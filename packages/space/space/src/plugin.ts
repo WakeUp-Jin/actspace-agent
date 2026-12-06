@@ -118,14 +118,16 @@ export async function apply(ctx: CordisContext): Promise<void> {
   const removes: Array<() => void> = [];
   const remove = ctx.on?.(
     "session/event",
-    containNotification(ctx, function (this: { sessionId?: string } | undefined, event: { type: string }) {
+    containNotification(ctx, function (this: { sessionId?: string } | undefined, event: { type: string; data?: unknown }) {
       // Body streaming never enters the Space event channel.
       if (
         this?.sessionId &&
         (event.type.startsWith("plugin/actspace.agent-service/") ||
           event.type === "permission/asked" ||
           event.type === "permission/decided" ||
-          event.type === "agent/inbox/spliced")
+          event.type === "agent/inbox/spliced" ||
+          // Only a finished `present` call matters (delivery record); every other tool result stays out of the Space channel.
+          (event.type === "tool/result" && (event.data as { name?: unknown } | null)?.name === "present"))
       ) {
         void service
           .sessionChanged(this.sessionId)

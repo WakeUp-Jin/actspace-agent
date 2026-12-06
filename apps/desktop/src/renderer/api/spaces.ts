@@ -12,6 +12,7 @@ import type {
   SpaceMessagePageQuery,
   SpacePatch,
   SpaceRecord,
+  SpaceStats,
   SpaceSummary,
   Unsubscribe,
 } from "@actspace/shared";
@@ -61,7 +62,7 @@ export async function restoreSpace(spaceId: string): Promise<SpaceRecord> {
   return unwrapSpaceCall(getBridge().spaces.restore(spaceId));
 }
 
-/** 删除前列出会一起消失的局部 Agent 和库里的文件数。 */
+/** 删除前列出会一起消失的局部 Agent（交付的文件在工作目录里，不会被删，不列）。 */
 export async function previewDeleteSpace(spaceId: string): Promise<SpaceDeletePreview> {
   return unwrapSpaceCall(getBridge().spaces.previewDelete(spaceId));
 }
@@ -75,11 +76,20 @@ export async function listSpaceMessages(spaceId: string, query: SpaceMessagePage
   return unwrapSpaceCall(getBridge().spaces.messages({ spaceId, ...query }));
 }
 
+/**
+ * 整个 Space 的统计（右栏「统计」标签）：花费、干活时长、消息往来、看板、工具、模型。
+ * 主进程读统计库的索引、消息记录的计数和看板，不读会话日志；没有推送，打开时读一次，有变化时界面自己重读（最多 5 秒一次）。
+ */
+export async function getSpaceStats(spaceId: string): Promise<SpaceStats> {
+  return unwrapSpaceCall(getBridge().spaces.stats(spaceId));
+}
+
+/** 库 = 这个 Space 交付过（`present`）的文件，同一个绝对路径一项，最近交付的在前；`exists` 为 false 表示文件已被删或挪走。 */
 export async function listSpaceLibrary(spaceId: string): Promise<SpaceLibraryEntry[]> {
   return unwrapSpaceCall(getBridge().spaces.library(spaceId));
 }
 
-/** 在 Finder 里显示库里的一个文件；`path` 是 `SpaceLibraryEntry.path`。 */
+/** 在 Finder 里显示库里的一个文件；`path` 是 `SpaceLibraryEntry.path`（绝对路径，主进程只认交付记录里有的）。 */
 export async function revealSpaceLibraryFile(spaceId: string, path: string): Promise<void> {
   return unwrapSpaceCall(getBridge().spaces.revealLibraryFile({ spaceId, path }));
 }

@@ -267,7 +267,7 @@ describe("space mock: ?mock=space data", () => {
 
   it("explains what deleting a Space removes, and removes its local Agents, sessions and the list row", async () => {
     const handle = setupBridge({}, "space");
-    await expect(previewDeleteSpace(ids.checkout)).resolves.toEqual({ runningMembers: 1, localAgents: [{ id: "agt_doc", name: "文档整理" }], libraryFileCount: 4 });
+    await expect(previewDeleteSpace(ids.checkout)).resolves.toEqual({ runningMembers: 1, localAgents: [{ id: "agt_doc", name: "文档整理" }] });
     await deleteSpace(ids.checkout);
     expect((await listSpaces()).map((s) => s.id)).toEqual([ids.site, ids.legacy]);
     await expect(listAgents("all").then((agents) => agents.some((a) => a.id === "agt_doc"))).resolves.toBe(false);

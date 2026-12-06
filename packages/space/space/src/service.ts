@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, rm } from "node:fs/promises";
+import { rm, stat } from "node:fs/promises";
+import { basename } from "node:path";
 import { createAgentConfig } from "@actspace/harness-repo";
 import { MainAgentInbox } from "@actspace/agent";
 import type { PermissionMode } from "@actspace/shared/runtime-v2";
@@ -26,8 +27,11 @@ import {
   type HostWorktreePort,
   type SessionSpaceRef,
   type SessionWorktreeContext,
+  type SpaceLibraryEntry,
   type SpaceMember,
   type SpaceMemberWorktree,
+  type SpaceRemovedMember,
+  type SpaceStatsMessages,
   type SpaceSessionContext,
   type SubscriptionService,
 } from "@actspace/shared";
@@ -35,12 +39,12 @@ import type { SessionAdmission } from "@actspace/agent-service";
 import { admissionText, spaceText, type SpaceTextName } from "./texts.js";
 import type { SpaceRuntimePort } from "./ports.js";
 import { SpaceMessages } from "./messages.js";
-import { sessionFacts, type FinishedRun } from "./session-state.js";
+import { SpaceDeliveries } from "./deliveries.js";
+import { sessionFacts, type FinishedRun, type SessionFacts } from "./session-state.js";
 import {
   assertSpaceId,
   assertWorkDirInput,
   freezeSpace,
-  libraryEntries,
   loadSpaces,
   loadViewed,
   writeSpace,
@@ -70,12 +74,21 @@ export interface SpaceOptions {
 const DEFAULT_MEMBER_PERMISSION: PermissionMode = "auto-review";
 const PERMISSION_MODES: readonly PermissionMode[] = ["default", "auto-review", "full-access"];
 /** `viewed`: sessionId -> the last finished Run the user has looked at (persisted in `viewed.json`). */
-type State = { record: StoredSpace; readonly log: SpaceMessages; version: number; readonly viewed: Map<string, string> };
+type State = {
+  record: StoredSpace;
+  readonly log: SpaceMessages;
+  /** 交付记录（`deliveries.jsonl`）：库的数据来源。 */
+  readonly deliveries: SpaceDeliveries;
+  version: number;
+  readonly viewed: Map<string, string>;
+};
 export class SpaceManager implements SpaceService {
   readonly #states = new Map<string, State>();
   readonly #bySession = new Map<string, { spaceId: string; agentId?: string }>();
   readonly #contexts = new Map<string, SpaceSessionContext>();
   readonly #agents = new Map<string, AgentRecord>();
+  /** 刚被名册删掉、还没写进 `removedMembers` 的局部 Agent：名册监听先删 `#agents` 再调 `removeMember`，名字要在这之前留下。 */
+  readonly #departed = new Map<string, AgentRecord>();
   readonly #listeners = new Map<string, Set<(change: SpaceChange) => void>>();
   readonly #queues = new Map<string, Promise<unknown>>();
   readonly #relays = new Map<string, Array<() => void>>();
@@ -103,6 +116,8 @@ export class SpaceManager implements SpaceService {
     this.#ready = this.#load();
     this.#removeRoster = options.roster.observe((change) => {
       if (change.type === "removed") {
+        const gone = this.#agents.get(change.agentId);
+        if (gone) this.#departed.set(change.agentId, gone);
         this.#agents.delete(change.agentId);
         for (const state of this.#states.values())
           if (state.record.members.some((m) => m.agentId === change.agentId))
@@ -125,7 +140,9 @@ export class SpaceManager implements SpaceService {
     for (const record of await loadSpaces(this.options.dataRoot)) {
       const log = new SpaceMessages(this.options.dataRoot, record.id, this.options.getText, this.options.textsForSession);
       await log.open();
-      const state = { record, log, version: 0, viewed: await loadViewed(this.options.dataRoot, record.id) };
+      const deliveries = new SpaceDeliveries(this.options.dataRoot, record.id);
+      await deliveries.open();
+      const state: State = { record, log, deliveries, version: 0, viewed: await loadViewed(this.options.dataRoot, record.id) };
       this.#states.set(record.id, state);
       this.#refresh(state);
     }
@@ -138,6 +155,8 @@ export class SpaceManager implements SpaceService {
     await this.ready();
     const runtime = this.options.runtime();
     for (const state of this.#states.values()) {
+      // Before the archived skip: an archived Space gets its one-time pass too (the marker makes it a no-op afterwards).
+      await this.#backfill(state).catch((error) => this.options.onError?.(error));
       if (state.record.state === "archived") {
         // Held sessions refuse a mode switch; an archived Space is upgraded when it is restored.
         for (const id of this.#sessionIds(state.record)) this.#hold(id);
@@ -205,6 +224,7 @@ export class SpaceManager implements SpaceService {
     const created: string[] = [];
     const undo: Array<() => Promise<void>> = [];
     let log: SpaceMessages | undefined;
+    let deliveries: SpaceDeliveries | undefined;
     try {
       const coordinator = await runtime.create(draft.workDir, { space: { spaceId: id, role: "coordinator" } });
       created.push(coordinator);
@@ -231,12 +251,14 @@ export class SpaceManager implements SpaceService {
         });
       }
       const record = freezeSpace({ ...draft, coordinator: { ...draft.coordinator, sessionId: coordinator }, members });
-      await mkdir(homePath(this.options.dataRoot, "spaces", id, "library", "artifacts"), { recursive: true });
-      await mkdir(homePath(this.options.dataRoot, "spaces", id, "library", "added"), { recursive: true });
       await writeSpace(this.options.dataRoot, record);
       log = new SpaceMessages(this.options.dataRoot, id, this.options.getText, this.options.textsForSession);
       await log.open();
-      const state: State = { record, log, version: 0, viewed: new Map() };
+      deliveries = new SpaceDeliveries(this.options.dataRoot, id);
+      await deliveries.open();
+      // A new Space has no history to read back: mark it done so the next start does not replay its sessions.
+      await deliveries.markBackfilled();
+      const state: State = { record, log, deliveries, version: 0, viewed: new Map() };
       this.#states.set(id, state);
       this.#refresh(state);
       this.#emit(id, { type: "space-changed", space: record });
@@ -246,6 +268,7 @@ export class SpaceManager implements SpaceService {
     } catch (error) {
       const cleanup = await Promise.allSettled([
         ...(log ? [log.close()] : []),
+        ...(deliveries ? [deliveries.close()] : []),
         ...created.map((sessionId) => this.#retire(sessionId)),
       ]);
       for (const remove of undo) await remove().catch((e) => this.options.onError?.(e));
@@ -344,10 +367,26 @@ export class SpaceManager implements SpaceService {
     const member = await this.#mutate(id, async (state) => {
       const member = state.record.members.find((m) => m.agentId === agentId);
       if (!member) return undefined;
+      // Last look at the session before it is retired: files it handed over but the Space has not recorded yet.
+      await this.options
+        .runtime()
+        .open(member.sessionId)
+        .then((session) => this.#drainDeliveries(state, member.sessionId, agentId, sessionFacts(session)))
+        .catch((error) => this.options.onError?.(error));
+      // Keep a name and avatar: a removed local Agent disappears from the roster, but stats and the library still name it.
+      const who = this.#agents.get(agentId) ?? this.#departed.get(agentId);
+      const removed: SpaceRemovedMember = {
+        agentId,
+        sessionId: member.sessionId,
+        name: who?.name ?? agentId,
+        avatar: who?.avatar ?? 0,
+        removedAt: new Date().toISOString(),
+      };
       await this.#save(
         state,
         freezeSpace({
           ...state.record,
+          removedMembers: [...(state.record.removedMembers ?? []).filter((r) => r.agentId !== agentId), removed],
           members: state.record.members.filter((m) => m.agentId !== agentId),
           keepSuggested: (state.record.keepSuggested ?? []).filter((id) => id !== agentId),
           keepDismissed: (state.record.keepDismissed ?? []).filter((id) => id !== agentId),
@@ -367,6 +406,7 @@ export class SpaceManager implements SpaceService {
     await this.#retire(member.sessionId);
     const agent = this.#agents.get(agentId);
     if (agent && agent.scope !== "global") await this.options.roster.delete(agentId);
+    this.#departed.delete(agentId);
   }
   async previewArchive(id: string) {
     const state = await this.#state(id);
@@ -440,7 +480,6 @@ export class SpaceManager implements SpaceService {
         const a = this.#agents.get(m.agentId);
         return a && a.scope !== "global" ? [{ id: a.id, name: a.name }] : [];
       }),
-      libraryFileCount: (await this.library(id)).length,
     };
   }
   delete(id: string): Promise<void> {
@@ -468,6 +507,7 @@ export class SpaceManager implements SpaceService {
         if (!(e instanceof SpaceServiceError) || e.code !== "NOT_IMPLEMENTED") throw e;
       }
       await state.log.close();
+      await state.deliveries.close();
       await rm(homePath(this.options.dataRoot, "spaces", id), { recursive: true, force: true });
       this.#states.delete(id);
       for (const sessionId of this.#sessionIds(state.record)) {
@@ -489,9 +529,83 @@ export class SpaceManager implements SpaceService {
   async messages(id: string, query?: Parameters<SpaceService["messages"]>[1]) {
     return (await this.#state(id)).log.page(query);
   }
-  async library(id: string) {
-    await this.#state(id);
-    return libraryEntries(homePath(this.options.dataRoot, "spaces", id, "library"));
+  /**
+   * 库：交付记录按绝对路径合并（最近一次交付的人和时间），再逐个看文件还在不在。
+   * 读的是内存里的合并结果加 N 次 `stat`（N = 交付过的不同文件数，分批 32 个并发），不读会话日志。
+   */
+  async library(id: string): Promise<SpaceLibraryEntry[]> {
+    const state = await this.#state(id);
+    const entries = state.deliveries.entries();
+    const result: SpaceLibraryEntry[] = [];
+    for (let from = 0; from < entries.length; from += 32)
+      result.push(
+        ...(await Promise.all(
+          entries.slice(from, from + 32).map(async (entry): Promise<SpaceLibraryEntry> => {
+            const exists = await stat(entry.path).then(
+              (info) => info.isFile(),
+              () => false,
+            );
+            return {
+              path: entry.path,
+              name: basename(entry.path),
+              deliveredAt: entry.at,
+              deliveredBy: this.#deliverer(state, entry.agentId),
+              sessionId: entry.sessionId,
+              exists,
+            };
+          }),
+        )),
+      );
+    return result;
+  }
+  /** 某个 Agent 现在叫什么、还在不在 Space 里；没有 agentId 的是协调 Agent。已移出的用移出时留下的快照。 */
+  #deliverer(state: State, agentId: string | undefined): SpaceLibraryEntry["deliveredBy"] {
+    if (!agentId) return { role: "coordinator", name: "协调 Agent", removed: false };
+    const member = state.record.members.some((m) => m.agentId === agentId);
+    const name =
+      this.#agents.get(agentId)?.name ??
+      state.record.removedMembers?.find((r) => r.agentId === agentId)?.name ??
+      this.#departed.get(agentId)?.name ??
+      agentId;
+    return { role: "member", agentId, name, removed: !member };
+  }
+  /** 消息往来的方向计数（统计标签用）；读内存里的累加值。 */
+  async messageStats(id: string): Promise<SpaceStatsMessages> {
+    return (await this.#state(id)).log.counts();
+  }
+  /** 把会话新看到的 `present` 交付写进这个 Space 的交付记录；写失败放回去，下次再试。 */
+  async #drainDeliveries(state: State, sessionId: string, agentId: string | undefined, facts: SessionFacts): Promise<void> {
+    if (!facts.deliveries.length) return;
+    const batch = facts.deliveries.splice(0);
+    try {
+      await state.deliveries.record(sessionId, agentId, batch);
+    } catch (error) {
+      facts.deliveries.unshift(...batch);
+      throw error;
+    }
+  }
+  /**
+   * 老 Space 的交付记录补一次：把每个会话以前的 `present` 结果读出来写进去。
+   * 只在记录里没有「补过」标记时做；做完写标记，之后每次启动都是空操作。新建的 Space 创建时就写了标记。
+   * 已移出成员的会话（记录里只有 `removedMembers`）也读；更早移出的没留下会话号，补不回。
+   */
+  async #backfill(state: State): Promise<void> {
+    if (state.deliveries.backfilled) return;
+    const runtime = this.options.runtime();
+    const sessions: Array<{ sessionId: string; agentId?: string }> = [
+      { sessionId: state.record.coordinator.sessionId },
+      ...state.record.members.map((m) => ({ sessionId: m.sessionId, agentId: m.agentId })),
+      ...(state.record.removedMembers ?? []).map((r) => ({ sessionId: r.sessionId, agentId: r.agentId })),
+    ];
+    for (const { sessionId, agentId } of sessions) {
+      // perf-allow: one-time per Space (guarded by the `backfilled` marker), cold path at start: `open` + `sessionFacts` replay the whole journal once to collect old `present` results.
+      const session = await runtime.open(sessionId).catch((error) => {
+        this.options.onError?.(error);
+        return undefined;
+      });
+      if (session) await this.#drainDeliveries(state, sessionId, agentId, sessionFacts(session));
+    }
+    await state.deliveries.markBackfilled();
   }
   deliver(request: SpaceDeliverRequest) {
     return this.#deliver(request);
@@ -656,6 +770,10 @@ export class SpaceManager implements SpaceService {
     if (!state) return;
     const session = await this.options.runtime().open(id),
       facts = sessionFacts(session);
+    // Proportional to the `present` results seen since the last call; a Space deleted meanwhile has nothing to write to.
+    await this.#drainDeliveries(state, id, ref.agentId, facts).catch((error) => {
+      if (this.#states.get(ref.spaceId) === state) this.options.onError?.(error);
+    });
     while (state.record.state === "active" && facts.notifications.length) {
       // Keep all completions until acknowledged: two quick Runs may finish before an async observer opens the Session.
       const finished = facts.notifications[0];
@@ -1088,7 +1206,10 @@ export class SpaceManager implements SpaceService {
     for (const id of this.#timers.keys()) this.#clearTimer(id);
     await Promise.allSettled(this.#queues.values());
     await Promise.allSettled([...this.#archiving.values(), ...this.#deleting.values(), ...this.#viewedWrites.values()]);
-    for (const state of this.#states.values()) await state.log.close();
+    for (const state of this.#states.values()) {
+      await state.log.close();
+      await state.deliveries.close();
+    }
     for (const remove of this.#proposalRelays.values()) remove();
     this.#proposalRelays.clear();
     this.#allListeners.clear();

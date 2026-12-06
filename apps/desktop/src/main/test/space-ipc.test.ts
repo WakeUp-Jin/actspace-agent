@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { desktopBridgeContract as contract } from "@actspace/shared/desktop-bridge";
@@ -17,20 +17,21 @@ const { handlers, ipcMain } = vi.hoisted(() => {
 });
 vi.mock("electron", () => ({ ipcMain }));
 import { RUNTIME_FIXED_RENDERER_CHANNELS as CHANNELS } from "@actspace/shared/runtime-v2";
-import { createSpaceSender, librarySegments, registerSpaceIpc } from "../space/space-ipc";
+import { createSpaceSender, registerSpaceIpc } from "../space/space-ipc";
 import { SpaceWatchHub } from "../space/watch-hub";
 import type { SpaceIpcServices } from "../space/space-services";
+import type { SpaceUsageSource } from "../space/space-stats";
 
 afterEach(() => { handlers.clear(); vi.clearAllMocks(); vi.restoreAllMocks(); });
 
 const ROOTS: string[] = [];
 afterEach(async () => { await Promise.all(ROOTS.splice(0).map((root) => rm(root, { recursive: true, force: true }))); });
 
-function setup(services: SpaceIpcServices, options: { dataRoot?: string; showItemInFolder?: (path: string) => void } = {}) {
+function setup(services: SpaceIpcServices, options: { usage?: SpaceUsageSource; showItemInFolder?: (path: string) => void } = {}) {
   const { window, event } = trustedWindow();
   const hub = new SpaceWatchHub({ services: () => services, send: { agents: () => undefined, spaces: () => undefined, space: () => undefined } });
   const showItemInFolder = options.showItemInFolder ?? vi.fn();
-  registerSpaceIpc({ getMainWindow: () => window as never, services: () => services, hub, dataRoot: options.dataRoot ?? "/nonexistent", showItemInFolder });
+  registerSpaceIpc({ getMainWindow: () => window as never, services: () => services, hub, usage: () => options.usage, showItemInFolder });
   const call = (spec: { channel: string }, ...args: unknown[]) => handlers.get(spec.channel)!(event, ...args);
   return { call, showItemInFolder };
 }
@@ -155,42 +156,60 @@ describe("space push sender", () => {
 });
 
 describe("space library files", () => {
-  it("accepts clean relative paths and rejects anything that can leave the library", () => {
-    expect(librarySegments("artifacts/a.md")).toEqual(["artifacts", "a.md"]);
-    expect(librarySegments("a.md")).toEqual(["a.md"]);
-    for (const bad of ["", "/etc/passwd", "../x", "a/../../x", "a//b", "./a", "a/.", "a\\b", "a\0b", "a/"]) expect(librarySegments(bad), bad).toBeUndefined();
-  });
-
   async function library() {
-    const dataRoot = await mkdtemp("/tmp/actspace-space-ipc-");
-    ROOTS.push(dataRoot);
-    const libraryDir = join(dataRoot, "spaces", "spc_abc", "library");
-    await mkdir(join(libraryDir, "artifacts"), { recursive: true });
-    await writeFile(join(libraryDir, "artifacts", "a.md"), "a");
-    await writeFile(join(dataRoot, "outside.txt"), "secret");
-    await symlink(join(dataRoot, "outside.txt"), join(libraryDir, "artifacts", "link.md"));
-    const entries: SpaceLibraryEntry[] = ["artifacts/a.md", "artifacts/link.md", "artifacts/missing.md", "../outside.txt"].map((path) => ({ path, origin: "artifact", size: 1, modifiedAt: "t" }));
-    return { dataRoot, libraryDir, entries };
+    const dir = await mkdtemp("/tmp/actspace-space-ipc-");
+    ROOTS.push(dir);
+    await writeFile(join(dir, "a.md"), "a");
+    await writeFile(join(dir, "outside.txt"), "secret");
+    await symlink(join(dir, "outside.txt"), join(dir, "link.md"));
+    const entry = (path: string, exists = true): SpaceLibraryEntry => ({
+      path, name: path.split("/").pop()!, deliveredAt: "2026-12-06T08:00:00.000Z", deliveredBy: { role: "coordinator", name: "协调 Agent", removed: false }, sessionId: "ses_c", exists,
+    });
+    const entries = [entry(join(dir, "a.md")), entry(join(dir, "link.md")), entry(join(dir, "missing.md"), false)];
+    return { dir, entries };
   }
 
-  it("shows a listed file in Finder", async () => {
-    const { dataRoot, libraryDir, entries } = await library();
-    const { call, showItemInFolder } = setup({ space: { library: async () => entries } as never }, { dataRoot });
-    await expect(call(contract.spaces.revealLibraryFile, { spaceId: "spc_abc", path: "artifacts/a.md" })).resolves.toEqual({ ok: true, value: undefined });
+  it("shows a recorded file in Finder, by its absolute path", async () => {
+    const { dir, entries } = await library();
+    const { call, showItemInFolder } = setup({ space: { library: async () => entries } as never });
+    await expect(call(contract.spaces.revealLibraryFile, { spaceId: "spc_abc", path: join(dir, "a.md") })).resolves.toEqual({ ok: true, value: undefined });
     expect(showItemInFolder).toHaveBeenCalledTimes(1);
-    expect(String((showItemInFolder as ReturnType<typeof vi.fn>).mock.calls[0]![0])).toMatch(/spaces\/spc_abc\/library\/artifacts\/a\.md$/);
-    expect(libraryDir).toBeTruthy();
+    expect(showItemInFolder).toHaveBeenCalledWith(join(dir, "a.md"));
   });
 
-  it("refuses traversal, unlisted files, missing files and a symlink that points outside the library", async () => {
-    const { dataRoot, entries } = await library();
-    const { call, showItemInFolder } = setup({ space: { library: async () => entries } as never }, { dataRoot });
+  it("accepts only paths that are in the Space's delivery record: relative, unrecorded, deleted and bad ids are refused", async () => {
+    const { dir, entries } = await library();
+    const { call, showItemInFolder } = setup({ space: { library: async () => entries } as never });
     const reveal = (path: string, spaceId = "spc_abc") => call(contract.spaces.revealLibraryFile, { spaceId, path });
-    await expect(reveal("../outside.txt")).resolves.toMatchObject({ ok: false, code: "INVALID_ARGUMENT" });
-    await expect(reveal("artifacts/other.md")).resolves.toMatchObject({ ok: false, code: "NOT_FOUND" });
-    await expect(reveal("artifacts/missing.md")).resolves.toMatchObject({ ok: false, code: "NOT_FOUND" });
-    await expect(reveal("artifacts/link.md")).resolves.toMatchObject({ ok: false, code: "INVALID_ARGUMENT" });
-    await expect(reveal("artifacts/a.md", "not-a-space")).resolves.toMatchObject({ ok: false });
+    await expect(reveal("a.md")).resolves.toMatchObject({ ok: false, code: "INVALID_ARGUMENT" });
+    await expect(reveal(join(dir, "outside.txt"))).resolves.toMatchObject({ ok: false, code: "NOT_FOUND" });
+    await expect(reveal("/etc/passwd")).resolves.toMatchObject({ ok: false, code: "NOT_FOUND" });
+    await expect(reveal(join(dir, "missing.md"))).resolves.toMatchObject({ ok: false, code: "NOT_FOUND" });
+    await expect(reveal(join(dir, "a.md"), "not-a-space")).resolves.toMatchObject({ ok: false });
     expect(showItemInFolder).not.toHaveBeenCalled();
+  });
+});
+
+describe("spaces.stats", () => {
+  const usage = { spaceId: "spc_a", sessions: [{ sessionId: "s_c", usage: { requestCount: 2, costUsd: 0.5, unknownCostRequestCount: 0, inputTokens: 10, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 11 }, runs: 2, failedRuns: 0, busyMs: 3000, subagents: 0 }], models: [], tools: { calls: 0, failed: 0, approvalWaitMs: 0, top: [] } };
+  const detail = { space: { schemaVersion: 1, id: "spc_a", name: "S", instructions: "", avatar: 0, coordinator: { sessionId: "s_c", model: null }, members: [], state: "active", createdAt: "2026-12-01T00:00:00.000Z" }, coordinator: {}, members: [] };
+  const counts = { coordinatorToMembers: 0, membersToCoordinator: 0, membersResults: 0, externalToCoordinator: 0, externalBySource: [], coordinatorToExternal: 0 };
+
+  it("puts the read-model usage, the message counts and the board together", async () => {
+    const getSpaceUsage = vi.fn(async () => usage);
+    const { call } = setup(
+      { space: { get: async () => detail, messageStats: async () => counts } as never, board: { read: async () => ({ spaceId: "spc_a", version: 0, tasks: [], notices: [] }) } as never },
+      { usage: { getSpaceUsage } },
+    );
+    const result = await call(contract.spaces.stats, "spc_a");
+    expect(getSpaceUsage).toHaveBeenCalledWith("spc_a");
+    expect(result).toMatchObject({ ok: true, value: { spaceId: "spc_a", totals: { busyMs: 3000, runs: 2, usage: { requestCount: 2 } }, agents: [{ role: "coordinator", name: "协调 Agent" }] } });
+  });
+
+  it("is NOT_FOUND for an unknown Space and UNAVAILABLE while the stats service is not up", async () => {
+    const services = { space: { get: async () => null } as never };
+    await expect(setup(services, { usage: { getSpaceUsage: async () => usage } }).call(contract.spaces.stats, "spc_a")).resolves.toMatchObject({ ok: false, code: "NOT_FOUND" });
+    const down = setup({ space: { get: async () => detail } as never });
+    await expect(down.call(contract.spaces.stats, "spc_a")).resolves.toMatchObject({ ok: false, code: "UNAVAILABLE" });
   });
 });

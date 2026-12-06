@@ -377,6 +377,7 @@ const GUARDS: ReadonlyArray<readonly [InvokeSpec<unknown, unknown>, IpcGuard]> =
   [contract.spaces.previewDelete, idInput("Space id")],
   [contract.spaces.delete, idInput("Space id")],
   [contract.spaces.messages, shape({ spaceId: idField, before: optional(integer(0)), limit: pageLimit }, "Invalid Space message query")],
+  [contract.spaces.stats, idInput("Space id")],
   [contract.spaces.library, idInput("Space id")],
   [contract.spaces.revealLibraryFile, shape({ spaceId: idField, path: libraryPath }, "Invalid Space library file")],
   [contract.spaces.markViewed, idInput("Session id")],

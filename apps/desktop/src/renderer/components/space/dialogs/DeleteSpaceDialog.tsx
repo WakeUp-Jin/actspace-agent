@@ -56,7 +56,6 @@ export function DeleteSpaceDialog({ open, onOpenChange, spaceId, spaceName }: {
                   {preview.localAgents.map((agent) => (
                     <AgentLine key={agent.id} id={agent.id} avatar={model.detail?.members.find((member) => member.agentId === agent.id)?.avatar} name={agent.name} local trailing="只在这个 Space" />
                   ))}
-                  <li className="py-1 text-act-sm text-text-main">{`库里的文件 ${preview.libraryFileCount} 个`}</li>
                 </ul>
               </>
             ) : null}

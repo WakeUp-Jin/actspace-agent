@@ -146,10 +146,10 @@ describe("ArchiveSpaceDialog", () => {
 });
 
 describe("DeleteSpaceDialog", () => {
-  it("列出局部 Agent 和库文件数，红底「删除」", async () => {
+  it("列出局部 Agent（不再写库文件数），红底「删除」", async () => {
     const del = vi.fn(() => ok(undefined));
     setupBridge({
-      "spaces.previewDelete": () => ok({ runningMembers: 0, localAgents: [{ id: "agt_l", name: "环境巡检" }], libraryFileCount: 3 }),
+      "spaces.previewDelete": () => ok({ runningMembers: 0, localAgents: [{ id: "agt_l", name: "环境巡检" }] }),
       "spaces.observe": () => ok(detail([member("agt_l", "环境巡检", "idle", true)])),
       "spaces.delete": del,
     });
@@ -159,7 +159,7 @@ describe("DeleteSpaceDialog", () => {
     expect(await screen.findByText("删除后找不回来。下面这些会一起消失：")).toBeInTheDocument();
     expect(screen.getByText("环境巡检")).toBeInTheDocument();
     expect(screen.getByText("只在这个 Space")).toBeInTheDocument();
-    expect(screen.getByText("库里的文件 3 个")).toBeInTheDocument();
+    expect(screen.queryByText(/库里的文件/)).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "删除" }));
     await waitFor(() => expect(del).toHaveBeenCalledWith("spc_1"));
     await waitFor(() => expect(toastBox()).toHaveTextContent("已删除「官网改版」"));

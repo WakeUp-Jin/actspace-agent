@@ -1,14 +1,12 @@
-import { lstat, realpath } from "node:fs/promises";
-import * as nodePath from "node:path";
-import { isAbsolute, join } from "node:path";
+import { lstat } from "node:fs/promises";
+import { isAbsolute } from "node:path";
 import type { BrowserWindow } from "electron";
 import { desktopBridgeContract as contract } from "@actspace/shared/desktop-bridge";
 import { RUNTIME_FIXED_RENDERER_CHANNELS } from "@actspace/shared/runtime-v2";
 import {
   SpaceCallError,
+  assembleSpaceStats,
   SpaceServiceError,
-  homePath,
-  isLexicallyInside,
   isSpaceId,
   toSpaceCallFailure,
   type AgentCreateRequest,
@@ -18,6 +16,7 @@ import {
 } from "@actspace/shared";
 import { createIpcRegistrar } from "../ipc/registry";
 import type { SpaceIpcServices } from "./space-services";
+import type { SpaceUsageSource } from "./space-stats";
 import type { SpaceSender, SpaceWatchHub } from "./watch-hub";
 
 export type SpaceIpcOptions = {
@@ -25,8 +24,8 @@ export type SpaceIpcOptions = {
   /** 当前运行中 Host 的服务（`DesktopRuntimeRegistry.spaceServices`）。 */
   readonly services: () => SpaceIpcServices;
   readonly hub: SpaceWatchHub;
-  /** 主目录；库文件在 `<dataRoot>/spaces/<spaceId>/library/` 下。 */
-  readonly dataRoot: string;
+  /** 统计库的 Space 用量查询（`spaces.stats` 用）；Host 没起来时返回 `undefined`。 */
+  readonly usage: () => SpaceUsageSource | undefined;
   /** 在 Finder 里显示一个文件（Electron `shell.showItemInFolder`）。 */
   readonly showItemInFolder: (path: string) => void;
 };
@@ -42,13 +41,6 @@ export function createSpaceSender(getMainWindow: () => BrowserWindow | undefined
 }
 
 const NOT_STARTED = (what: string) => new SpaceCallError("UNAVAILABLE", `Harness 还没有启动，现在不能使用${what}。`);
-
-/** 库文件的路径：`SpaceLibraryEntry.path`（相对库目录、`/` 分段）。拒绝绝对路径、`..`、空段、反斜杠。 */
-export function librarySegments(path: string): string[] | undefined {
-  if (path.includes("\\") || path.includes("\0") || isAbsolute(path)) return undefined;
-  const segments = path.split("/");
-  return segments.every((segment) => segment !== "" && segment !== "." && segment !== "..") ? segments : undefined;
-}
 
 /**
  * 名册、Space、订阅三个域的 IPC。每个 invoke 把服务的错误转成 `{ ok: false, code, message }`（`SpaceServiceError` 按 `code` 字段识别，
@@ -111,6 +103,15 @@ export function registerSpaceIpc(options: SpaceIpcOptions): { readonly dispose: 
     ...(input.before != null ? { before: input.before } : {}),
     ...(input.limit != null ? { limit: input.limit } : {}),
   })));
+  ipc.handle(contract.spaces.stats, (spaceId) => call(async () => {
+    const service = space();
+    const detail = await service.get(spaceId);
+    if (!detail) throw new SpaceServiceError("NOT_FOUND", `没有这个 Space：${spaceId}。`);
+    const source = options.usage() ?? (() => { throw NOT_STARTED("统计"); })();
+    // 统计库的索引查询 + 内存里的消息计数 + 看板快照；都不读会话日志。
+    const [usage, messages, snapshot] = await Promise.all([source.getSpaceUsage(spaceId), service.messageStats(spaceId), board().read(spaceId)]);
+    return assembleSpaceStats({ detail, usage, messages, tasks: snapshot.tasks });
+  }));
   ipc.handle(contract.spaces.library, (spaceId) => call(async () => [...(await space().library(spaceId))]));
   ipc.handle(contract.spaces.revealLibraryFile, (input) => call(() => revealLibraryFile(options, space(), input.spaceId, input.path)));
   ipc.handle(contract.spaces.markViewed, (sessionId) => call(() => { space().markViewed(sessionId); }));
@@ -169,26 +170,16 @@ function spacePatch(patch: SpacePatch): SpacePatch {
 }
 
 /**
- * 在 Finder 里显示库里的一个文件。路径要同时满足：在服务列出的库文件里、分段干净、解析后（含符号链接）仍在库目录内。
- * 通过 `showItemInFolder` 只是「显示」，不打开、不执行。
+ * 在 Finder 里显示库里的一个文件。路径必须是这个 Space 交付记录里有的绝对路径（`service.library` 列出的），
+ * 界面传来的任意路径一律不接受；文件已经被删或挪走是 `NOT_FOUND`。`showItemInFolder` 只是「显示」，不打开、不执行。
  */
 async function revealLibraryFile(options: SpaceIpcOptions, service: NonNullable<SpaceIpcServices["space"]>, spaceId: string, path: string): Promise<void> {
   if (!isSpaceId(spaceId)) throw new SpaceServiceError("INVALID_ARGUMENT", "Space id 不合法。");
-  const segments = librarySegments(path);
-  if (!segments) throw new SpaceServiceError("INVALID_ARGUMENT", "库文件路径不合法：要相对库目录，不能含 .. 或空段。");
+  if (!isAbsolute(path)) throw new SpaceServiceError("INVALID_ARGUMENT", "库文件路径不合法：要用交付记录里的绝对路径。");
   const listed = await service.library(spaceId);
-  if (!listed.some((entry) => entry.path === path)) throw new SpaceServiceError("NOT_FOUND", `库里没有这个文件：${path}。`);
-  const root = homePath(options.dataRoot, "spaces", spaceId, "library");
-  const target = join(root, ...segments);
-  try {
-    const [realRoot, realTarget, stat] = await Promise.all([realpath(root), realpath(target), lstat(target)]);
-    if (!isLexicallyInside(nodePath, realRoot, realTarget, { includeRoot: false })) {
-      throw new SpaceServiceError("INVALID_ARGUMENT", "库文件路径不合法：指向库目录之外。");
-    }
-    if (!stat.isFile() && !stat.isSymbolicLink()) throw new SpaceServiceError("NOT_FOUND", `库里没有这个文件：${path}。`);
-    options.showItemInFolder(realTarget);
-  } catch (error) {
-    if (error instanceof SpaceServiceError) throw error;
-    throw new SpaceServiceError("NOT_FOUND", `库里没有这个文件：${path}。`);
-  }
+  const entry = listed.find((item) => item.path === path);
+  if (!entry) throw new SpaceServiceError("NOT_FOUND", `库里没有这个文件：${path}。`);
+  const info = await lstat(path).catch(() => undefined);
+  if (!info || !(info.isFile() || info.isSymbolicLink())) throw new SpaceServiceError("NOT_FOUND", `这个文件已经不在了：${path}。`);
+  options.showItemInFolder(path);
 }

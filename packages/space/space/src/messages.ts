@@ -11,6 +11,8 @@ import {
   type SpaceMessagePageQuery,
   type SpaceParty,
   type SpaceRecord,
+  SpaceMessageCounter,
+  type SpaceStatsMessages,
 } from "@actspace/shared";
 import type { SessionHandle } from "@actspace/session-persistence";
 import type { SpaceRuntimePort } from "./ports.js";
@@ -47,6 +49,8 @@ export class SpaceMessages {
   readonly #entries: SpaceMessageIndexEntry[] = [];
   readonly #byId = new Map<string, SpaceMessageIndexEntry>();
   readonly #external = new Map<string, SpaceMessageIndexEntry>();
+  /** 按方向的条数，随 `#fold` 逐条累加（打开时回放一遍，之后每条新消息 +1）。 */
+  readonly #counter = new SpaceMessageCounter();
   readonly #log: AppendOnlyJsonl<IndexRow>;
   constructor(
     dataRoot: string,
@@ -82,6 +86,11 @@ export class SpaceMessages {
     this.#entries.push(entry);
     this.#byId.set(entry.id, entry);
     if (entry.kind === "external" && entry.eventId) this.#external.set(entry.eventId, entry);
+    this.#counter.add(entry);
+  }
+  /** 消息往来的方向计数（统计标签用），读累加值，不遍历 `#entries`。 */
+  counts(): SpaceStatsMessages {
+    return this.#counter.counts();
   }
   page(query: SpaceMessagePageQuery = {}) {
     const before = query.before ?? this.#entries.length + 1;

@@ -22,7 +22,33 @@ export type BoardTask = {
   readonly note?: string;
   readonly createdAt: string;
   readonly updatedAt: string;
+  /** 第一次标成完成的时间；回放看板记录时算出，老任务也有，从没完成过的没有。改回别的状态再做完不更新它。 */
+  readonly doneAt?: string;
 };
+
+/** 看板任务的汇总：按状态数，加「平均做完」用的时长。统计标签和测试共用。 */
+export type BoardTaskSummary = {
+  readonly total: number;
+  readonly byStatus: Readonly<Record<BoardTaskStatus, number>>;
+  /** 已完成且有 `doneAt` 的任务，从派出（`createdAt`）到第一次完成的平均毫秒；没有就缺省。 */
+  readonly averageDoneMs?: number;
+};
+
+/** 汇总当前看板上的任务。只做一次遍历，和任务数成正比。 */
+export function summarizeBoardTasks(tasks: readonly BoardTask[]): BoardTaskSummary {
+  const byStatus: Record<BoardTaskStatus, number> = { assigned: 0, "in-progress": 0, done: 0, blocked: 0, cancelled: 0 };
+  let doneMs = 0;
+  let doneCount = 0;
+  for (const task of tasks) {
+    byStatus[task.status] += 1;
+    if (task.status !== "done" || !task.doneAt) continue;
+    const span = Date.parse(task.doneAt) - Date.parse(task.createdAt);
+    if (!Number.isFinite(span)) continue;
+    doneMs += Math.max(0, span);
+    doneCount += 1;
+  }
+  return { total: tasks.length, byStatus, ...(doneCount ? { averageDoneMs: Math.round(doneMs / doneCount) } : {}) };
+}
 
 export type BoardNotice = {
   /** N1、N2…… */

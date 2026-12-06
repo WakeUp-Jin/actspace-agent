@@ -1,3 +1,4 @@
+import { isAbsolute, resolve } from "node:path";
 import { isBackgroundWake, type RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import type { SessionHandle } from "@actspace/session-persistence";
 import { RUN_EVENT, TASK_EVENT, QUEUE_EVENT, type RunEvent, type TaskEvent } from "@actspace/agent-service";
@@ -11,6 +12,8 @@ export type FinishedRun = {
   readonly reply: string;
   readonly failure?: string;
 };
+/** A file a session handed over with a successful `present` call, path already made absolute. */
+export type PresentedFile = { readonly callId: string; readonly path: string; readonly at: string };
 export type SessionFacts = {
   readonly pendingTasks: Map<string, boolean>;
   running?: { id: string; wake: boolean };
@@ -21,6 +24,10 @@ export type SessionFacts = {
   reason?: string;
   failure?: string;
   readonly approvals: Map<string, { readonly at: number; readonly runId: string }>;
+  /** The workspace root in force right now (header cwd, then `session/workspace-set`); relative `present` paths resolve against it. */
+  workspaceRoot: string;
+  /** `present` results not yet written to the Space's delivery record. The Space service drains it (splice) after each change. */
+  readonly deliveries: PresentedFile[];
 };
 const FACTS = Symbol.for("actspace.space.session-facts");
 export function sessionFacts(session: SessionHandle): SessionFacts {
@@ -32,6 +39,8 @@ export function sessionFacts(session: SessionHandle): SessionFacts {
       reply: "",
       notifications: [],
       approvals: new Map(),
+      workspaceRoot: session.header.cwd ?? "",
+      deliveries: [],
     }),
     (state, event) => {
       if (event.type === TASK_EVENT) {
@@ -110,6 +119,11 @@ export function sessionFacts(session: SessionHandle): SessionFacts {
           state.approvals.set(d.requestId, { at: Date.parse(String(d.requestedAt)), runId: String(d.agentRunId) });
       } else if (event.type === "permission/decided") {
         state.approvals.delete(String(record(event.data).requestId));
+      } else if (event.type === "session/workspace-set") {
+        const root = record(event.data).workspaceRoot;
+        if (typeof root === "string" && root.trim()) state.workspaceRoot = root;
+      } else if (event.type === "tool/result") {
+        collectPresented(state, event.time, record(event.data));
       }
       return state;
     },
@@ -119,4 +133,24 @@ function record(value: RuntimeJsonValue): Readonly<Record<string, RuntimeJsonVal
   return value && typeof value === "object" && !Array.isArray(value)
     ? (value as Readonly<Record<string, RuntimeJsonValue>>)
     : {};
+}
+/**
+ * A successful `present` result lists the files in `detail` (label `present`): paths relative to the session's real workspace
+ * root, or absolute when outside it. Turned into absolute paths here with the root in force when the call happened, so a
+ * member in its own worktree (whose root is the worktree) and a later workspace change both resolve correctly.
+ */
+function collectPresented(state: SessionFacts, at: string, data: Readonly<Record<string, RuntimeJsonValue>>): void {
+  if (data.name !== "present" || data.status !== "completed" || typeof data.callId !== "string" || !Array.isArray(data.detail)) return;
+  for (const entry of data.detail) {
+    const detail = record(entry);
+    if (detail.label !== "present") continue;
+    const files = record(detail.value).files;
+    if (!Array.isArray(files)) continue;
+    for (const file of files) {
+      const path = record(file).path;
+      if (typeof path !== "string" || !path.trim()) continue;
+      if (!isAbsolute(path) && !state.workspaceRoot) continue;
+      state.deliveries.push({ callId: data.callId, path: isAbsolute(path) ? path : resolve(state.workspaceRoot, path), at });
+    }
+  }
 }

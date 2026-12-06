@@ -7,3 +7,4 @@ export * from "./board";
 export * from "./subscription";
 export * from "./worktree";
 export * from "./stats";
+export * from "./stats-fold";

@@ -9,11 +9,12 @@ import { spaceEvolutionHandlers } from "../space-evolution-fixture";
  *
  * - 定时推送：页面订阅（`watchAgents` / `watchSpaceList` / `observeSpace`）之后，每隔几秒来一件事（消息、看板、状态、外部事件、
  *   新的订阅提议）；`&pushes=off` 关掉，截图用。
+ * - 统计里「部分未知」（有请求缺定价）默认关；`&unknownCost=on` 打开。
  * - 数据时间相对打开页面的「现在」。
  * - 「Harness 自进化」页有数据（`space-evolution-fixture.ts`）：待审核、处理中、历史，并按名册里的 Agent 记好，能用顶部的 Agent 筛选。
  */
 export function spaceScenario(clock: MockClock): MockHandlers {
   const search = typeof window === "undefined" ? new URLSearchParams() : new URLSearchParams(window.location.search);
-  seedSpaceDemo(clock, { pushes: search.get("pushes") !== "off" });
+  seedSpaceDemo(clock, { pushes: search.get("pushes") !== "off", unknownCost: search.get("unknownCost") === "on" });
   return { harnessEvolution: spaceEvolutionHandlers() as MockHandlers["harnessEvolution"] };
 }

@@ -205,8 +205,11 @@ export const desktopBridgeContract = {
     delete: invoke<string, S.SpaceCallResult<void>>(CH.deleteSpace),
     /** 消息流水，最新的在前翻；`before` 是上一页的 `nextBefore`。 */
     messages: invoke<S.SpaceMessagesRequest, S.SpaceCallResult<S.SpaceMessagePage>>(CH.listSpaceMessages),
+    /** 库 = 交付过的文件清单（`present`），按绝对路径合并，最近的在前，带「文件还在不在」。 */
     library: invoke<string, S.SpaceCallResult<S.SpaceLibraryEntry[]>>(CH.listSpaceLibrary),
-    /** 在 Finder 里显示库里的一个文件；主进程校验路径在库目录内。 */
+    /** 整个 Space 的统计（右栏「统计」标签）：统计库的用量、轮次、时长，加消息记录条数和看板的数。只读索引和内存，不读会话日志。 */
+    stats: invoke<string, S.SpaceCallResult<S.SpaceStats>>(CH.getSpaceStats),
+    /** 在 Finder 里显示库里的一个文件；主进程只接受这个 Space 交付记录里有的路径。 */
     revealLibraryFile: invoke<S.SpaceLibraryFileRequest, S.SpaceCallResult<void>>(CH.revealSpaceLibraryFile),
     /** 打开了某条会话标签：「有结果」回到空闲。参数是会话 id。 */
     markViewed: invoke<string, S.SpaceCallResult<void>>(CH.markSpaceSessionViewed),

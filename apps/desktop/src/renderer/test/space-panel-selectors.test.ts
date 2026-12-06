@@ -5,7 +5,7 @@ import {
 import {
   feedClick, feedLine, filterNames, routeText, shortName, stabilizeEvents, toggleFilterKey,
 } from "../components/space/panel/feed-model";
-import { fileNameOf, groupLibrary, libraryDate, producerOf } from "../components/space/panel/library-model";
+import { libraryDate } from "../components/space/panel/library-model";
 import {
   COORD, NOW, USER, agent, iso, makeDetail, makeEntry, makeMember, makeModel, makeNotice, makeTask, ready,
 } from "./space-panel-fixtures";
@@ -126,23 +126,6 @@ describe("feed 小函数", () => {
 });
 
 describe("库的纯函数", () => {
-  const entries = [
-    { path: "fe/a.md", origin: "artifact" as const, size: 1, modifiedAt: iso(30) },
-    { path: "fe/b.md", origin: "artifact" as const, size: 1, modifiedAt: iso(10) },
-    { path: "notes.md", origin: "added" as const, size: 1, modifiedAt: iso(5) },
-    { path: "report.md", origin: "artifact" as const, size: 1, modifiedAt: iso(1) },
-  ];
-  it("分组、新的在前", () => {
-    const groups = groupLibrary(entries);
-    expect(groups.artifacts.map((e) => e.path)).toEqual(["report.md", "fe/b.md", "fe/a.md"]);
-    expect(groups.added.map((e) => e.path)).toEqual(["notes.md"]);
-  });
-  it("产出者只在路径第一段是成员时才知道", () => {
-    expect(producerOf(entries[0]!, [fe])).toBe("前端");
-    expect(producerOf(entries[3]!, [fe])).toBeNull();
-    expect(producerOf(entries[2]!, [fe])).toBeNull();
-    expect(fileNameOf("fe/deep/a.md")).toBe("a.md");
-  });
   it("日期", () => {
     expect(libraryDate(iso(5), NOW)).toBe("今天");
     expect(libraryDate(iso(60 * 24), NOW)).toBe("昨天");

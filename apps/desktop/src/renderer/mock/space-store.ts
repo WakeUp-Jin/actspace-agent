@@ -17,6 +17,7 @@ import {
   type SpaceChange,
   type SpaceDetail,
   type SpaceLibraryEntry,
+  type SpaceUsageStats,
   type SpaceListChange,
   type SpaceMember,
   type SpaceMemberState,
@@ -40,7 +41,10 @@ export type MockSpace = {
   readonly states: Map<string, SpaceMemberState>;
   board: { version: number; tasks: BoardTask[]; notices: BoardNotice[] };
   messages: SpaceMessageIndexEntry[];
+  /** 交付记录合并后的库（最近一次交付的在前）；`exists` 是造数据时定的。 */
   library: SpaceLibraryEntry[];
+  /** 统计库里这个 Space 的用量（按会话、模型、工具）；没有种数据的 Space 当作全 0。 */
+  usage?: SpaceUsageStats;
   subscriptions: SubscriptionView[];
   proposals: SubscriptionProposal[];
 };
@@ -56,6 +60,8 @@ export class MockSpaceStore {
   channels: Omit<ChannelView, "status">[] = [];
   /** 渠道上报的健康状况；没记的当作已连接。 */
   readonly channelHealth = new Map<string, ChannelStatus>();
+  /** 统计里有一部分请求缺定价（界面写「部分未知」）；默认关，`?mock=space&unknownCost=on` 打开。 */
+  unknownCost = false;
   /** 对外回复的结局（事件 id → 失败原因）；只有失败过的才记，没记的当作已发出。 */
   readonly failedReplies = new Map<string, string>();
   readonly #watch = { agents: false, list: false, spaces: new Set<string>() };
@@ -233,8 +239,15 @@ export class MockSpaceStore {
   boardChange(space: MockSpace, body: BoardChangeBody, by: BoardChange["by"], at = iso()): void {
     const seq = ++space.board.version;
     const change = { ...body, seq, at, by } as BoardChange;
-    if (change.type === "task-added") space.board.tasks.push(change.task);
-    else if (change.type === "task-updated") space.board.tasks = space.board.tasks.map((task) => (task.id === change.taskId ? change.task : task));
+    // 和真实看板一样：第一次标成完成时记 `doneAt`，之后改回别的状态再做完也不更新。
+    if (change.type === "task-added") space.board.tasks.push(change.task.status === "done" && !change.task.doneAt ? { ...change.task, doneAt: at } : change.task);
+    else if (change.type === "task-updated") {
+      space.board.tasks = space.board.tasks.map((task) => {
+        if (task.id !== change.taskId) return task;
+        const doneAt = task.doneAt ?? change.task.doneAt ?? (change.task.status === "done" ? at : undefined);
+        return doneAt ? { ...change.task, doneAt } : change.task;
+      });
+    }
     else if (change.type === "notice-added") space.board.notices.push(change.notice);
     else space.board.notices = space.board.notices.map((notice) => (notice.id === change.noticeId ? change.notice : notice));
     this.pushSpace(space.record.id, { type: "board-changed", change });
@@ -269,7 +282,16 @@ export class MockSpaceStore {
   removeMember(space: MockSpace, agentId: string): void {
     const member = space.record.members.find((item) => item.agentId === agentId);
     if (!member) throw new SpaceServiceError("NOT_MEMBER", `这个 Agent 不在这个 Space 里：${agentId}。`);
-    space.record = { ...space.record, members: space.record.members.filter((item) => item !== member), keepSuggested: space.record.keepSuggested?.filter((id) => id !== agentId) };
+    // 移出时留下名字和头像，统计和库还要写它；它交付过的文件照样留在库里，只是标成已移出。
+    const who = this.agents.get(agentId);
+    const removed = { agentId, sessionId: member.sessionId, name: who?.name ?? agentId, avatar: who?.avatar ?? 0, removedAt: iso() };
+    space.record = {
+      ...space.record,
+      members: space.record.members.filter((item) => item !== member),
+      removedMembers: [...(space.record.removedMembers ?? []), removed],
+      keepSuggested: space.record.keepSuggested?.filter((id) => id !== agentId),
+    };
+    space.library = space.library.map((entry) => (entry.deliveredBy.agentId === agentId ? { ...entry, deliveredBy: { ...entry.deliveredBy, removed: true } } : entry));
     space.states.delete(member.sessionId);
     this.pushSpace(space.record.id, { type: "members-changed", members: space.record.members.map((item) => this.memberView(space, item)) });
     this.pushSpace(space.record.id, { type: "space-changed", space: space.record });
