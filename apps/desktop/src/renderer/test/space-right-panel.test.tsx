@@ -26,7 +26,8 @@ describe("SpaceRightPanel", () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
     render(<SpaceRightPanel spaceId={SPACE_ID} />);
     const tabs = screen.getAllByRole("tab").map((tab) => tab.textContent);
-    expect(tabs).toEqual(expect.arrayContaining(["动态", "看板", "成员", "库"]));
+    expect(tabs.slice(0, 4)).toEqual(["成员", "看板", "库", "动态"]);
+    expect(screen.getByRole("tab", { name: /成员/ }).getAttribute("aria-selected")).toBe("true");
     expect(errors).not.toHaveBeenCalled();
     errors.mockRestore();
   });
@@ -41,11 +42,11 @@ describe("SpaceRightPanel", () => {
 
   it("每个标签各记一套右栏状态：成员标签默认只看自己，切回协调 Agent 不受影响", () => {
     render(<SpaceRightPanel spaceId={SPACE_ID} />);
-    act(() => { viewActions.openTab(SPACE_ID, "fe"); viewActions.selectPanelTab(SPACE_ID, "fe", "members"); });
+    act(() => { viewActions.openTab(SPACE_ID, "fe"); viewActions.selectPanelTab(SPACE_ID, "fe", "activity"); });
     const ui = selectSpaceUi(viewStore.getState(), SPACE_ID);
-    expect(ui.panels.fe?.active).toBe("members");
+    expect(ui.panels.fe?.active).toBe("activity");
     act(() => viewActions.activateTab(SPACE_ID, COORD_TAB));
-    expect(within(screen.getByRole("tablist")).getByRole("tab", { name: /动态/ }).getAttribute("aria-selected")).toBe("true");
+    expect(within(screen.getByRole("tablist")).getByRole("tab", { name: /成员/ }).getAttribute("aria-selected")).toBe("true");
   });
 
   it("看板有新变化且不在看板上：「看板」标签带蓝点；点开清掉", async () => {

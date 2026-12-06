@@ -85,9 +85,9 @@ describe("openSpace / openTab / ensureTabOpen / closeTab", () => {
 });
 
 describe("每个 (space, tab) 一套右栏状态", () => {
-  it("协调 Agent 默认不过滤；成员标签默认只看自己；默认打开「动态」", () => {
-    expect(panelOf(ui(), COORD_TAB)).toEqual({ sessionTabs: [], active: "activity", feedFilter: [] });
-    expect(panelOf(ui(), "fe")).toEqual({ sessionTabs: [], active: "activity", feedFilter: ["fe"] });
+  it("协调 Agent 默认不过滤；成员标签默认只看自己；默认打开「成员」", () => {
+    expect(panelOf(ui(), COORD_TAB)).toEqual({ sessionTabs: [], active: "members", feedFilter: [] });
+    expect(panelOf(ui(), "fe")).toEqual({ sessionTabs: [], active: "members", feedFilter: ["fe"] });
   });
 
   it("各标签的右栏互不影响", () => {
@@ -96,11 +96,11 @@ describe("每个 (space, tab) 一套右栏状态", () => {
     viewActions.setFeedFilter(S, COORD_TAB, ["fe", "be"]);
     expect(panelOf(ui(), "fe")).toMatchObject({ active: "members", sessionTabs: [], feedFilter: ["fe"] });
     expect(panelOf(ui(), "be")).toMatchObject({ active: "files", sessionTabs: ["files"] });
-    expect(panelOf(ui(), COORD_TAB)).toMatchObject({ active: "activity", feedFilter: ["fe", "be"] });
-    expect(panelOf(ui("spc_other"), "fe").active).toBe("activity");
+    expect(panelOf(ui(), COORD_TAB)).toMatchObject({ active: "members", feedFilter: ["fe", "be"] });
+    expect(panelOf(ui("spc_other"), "fe").active).toBe("members");
   });
 
-  it("openSessionPanel 重复不加；closeSessionPanel 关掉当前的回到最后一个，没有了回「动态」", () => {
+  it("openSessionPanel 重复不加；closeSessionPanel 关掉当前的回到最后一个，没有了回「成员」", () => {
     viewActions.openSessionPanel(S, "fe", "review");
     viewActions.openSessionPanel(S, "fe", "context");
     viewActions.openSessionPanel(S, "fe", "review");
@@ -108,7 +108,7 @@ describe("每个 (space, tab) 一套右栏状态", () => {
     viewActions.closeSessionPanel(S, "fe", "review");
     expect(panelOf(ui(), "fe")).toMatchObject({ sessionTabs: ["context"], active: "context" });
     viewActions.closeSessionPanel(S, "fe", "context");
-    expect(panelOf(ui(), "fe")).toMatchObject({ sessionTabs: [], active: "activity" });
+    expect(panelOf(ui(), "fe")).toMatchObject({ sessionTabs: [], active: "members" });
   });
 });
 
@@ -122,7 +122,7 @@ describe("看板：showOnBoard / markBoardChanged / selectPanelTab", () => {
     const first = ui().highlight;
     expect(viewStore.getState().panelOpen).toBe(true);
     expect(panelOf(ui(), "fe").active).toBe("board");
-    expect(panelOf(ui(), COORD_TAB).active).toBe("activity");
+    expect(panelOf(ui(), COORD_TAB).active).toBe("members");
     expect(ui().boardDot).toBe(false);
     expect(first).toMatchObject({ kind: "task", id: "T1" });
     viewActions.showOnBoard(S, { kind: "task", id: "T1" });
@@ -167,7 +167,7 @@ describe("看板：showOnBoard / markBoardChanged / selectPanelTab", () => {
   });
 });
 
-describe("forgetSpace / focusCoordinator / 设置页", () => {
+describe("forgetSpace / 设置页", () => {
   it("forgetSpace 删掉那个 Space 的界面状态；正在看它就退出；没有的不动", () => {
     viewActions.openSpace(S, "fe");
     viewActions.openTab("spc_b", "be");
@@ -185,17 +185,6 @@ describe("forgetSpace / focusCoordinator / 设置页", () => {
     viewActions.openTab(S, "fe");
     viewActions.forgetSpace(S);
     expect(viewStore.getState().spaceId).toBe("spc_b");
-  });
-
-  it("focusCoordinator 切到协调 Agent 标签、回聊天页、composerFocus +1", () => {
-    viewActions.openTab(S, "fe");
-    viewActions.openSettings();
-    const n = viewStore.getState().composerFocus;
-    viewActions.focusCoordinator(S);
-    expect(ui().activeTab).toBe(COORD_TAB);
-    expect(viewStore.getState()).toMatchObject({ screen: "chat", composerFocus: n + 1 });
-    viewActions.focusCoordinator(S);
-    expect(viewStore.getState().composerFocus).toBe(n + 2);
   });
 
   it("设置页：打开、切分区清目标、关闭", () => {

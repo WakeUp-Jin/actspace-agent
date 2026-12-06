@@ -1,7 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, MessageSquare } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import type { BoardActor, BoardNotice, BoardTask, SpaceDetail } from "@actspace/shared";
-import { Button } from "../../ui/Button";
 import { PlainButton } from "../../ui/PlainButton";
 import { agoText } from "../roster/roster-format";
 import { TASK_STATUS_LABEL, resolveParty } from "../model/space-selectors";
@@ -142,7 +141,6 @@ export function BoardPanel({ spaceId }: BoardPanelProps) {
   const { tasks } = board.value;
   const stuck = tasks.filter((task) => task.status === "blocked").length;
   const shownNotices = allNotices ? notices : notices.slice(0, NOTICES_COLLAPSED);
-  const archived = detail.space.state === "archived";
 
   return (
     <div ref={rootRef} data-panel="board">
@@ -165,13 +163,6 @@ export function BoardPanel({ spaceId }: BoardPanelProps) {
           {allNotices ? "收起" : `更多 ${notices.length - NOTICES_COLLAPSED} 条`}
         </PlainButton>
       ) : null}
-      {archived ? null : (
-        <div className="mx-1 mt-3.5 flex items-center gap-2.5 rounded-act-md border border-dashed border-line px-3 py-2 text-act-xs text-text-muted">
-          <MessageSquare size={12} aria-hidden="true" className="shrink-0" />
-          <span className="min-w-0 flex-1">想加活，对协调 Agent 说</span>
-          <Button variant="secondary" size="xs" onClick={() => viewActions.focusCoordinator(spaceId)}>去说</Button>
-        </div>
-      )}
     </div>
   );
 }

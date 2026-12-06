@@ -18,7 +18,7 @@ const SCROLL_CLASS = "min-h-0 flex-1 overflow-y-auto px-2.5 pb-[18px] pt-2.5";
 const isSessionKind = (id: PanelTabId): id is SessionPanelKind => (SESSION_PANEL_KINDS as readonly string[]).includes(id);
 
 /**
- * Space 的右栏（规范第 10 节）：外壳复用现有右栏的标签栏和启动页。四个固定标签（动态、看板、成员、库）不能关；
+ * Space 的右栏（规范第 10 节）：外壳复用现有右栏的标签栏和启动页。四个固定标签（成员、看板、库、动态）不能关；
  * 会话面板（Review、上下文、子 Agent、文件）可关闭、跟着当前标签的会话走；全部关光时显示四宫格启动页。
  * 每个 Space 的每个标签各记一套（view-store 里按 Space 加标签存）。
  */

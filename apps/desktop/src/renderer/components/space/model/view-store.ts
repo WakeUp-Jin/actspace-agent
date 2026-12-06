@@ -6,14 +6,14 @@ import { COORD_TAB, type TabKey } from "./space-selectors";
  * 每个标签各自的右栏状态、跳转后的高亮、看板蓝点。后端的数据在 space-store 里，这里不放。
  */
 
-export const FIXED_PANEL_TABS = ["activity", "board", "members", "library"] as const;
+export const FIXED_PANEL_TABS = ["members", "board", "library", "activity"] as const;
 export type FixedPanelTab = (typeof FIXED_PANEL_TABS)[number];
 export const SESSION_PANEL_KINDS = ["review", "context", "subagents", "files"] as const;
 export type SessionPanelKind = (typeof SESSION_PANEL_KINDS)[number];
 export type PanelTabId = FixedPanelTab | SessionPanelKind;
 
 export type TabPanelState = {
-  /** 打开着的会话面板（动态、看板、成员、库四个固定标签不在里面）。 */
+  /** 打开着的会话面板（成员、看板、库、动态四个固定标签不在里面）。 */
   readonly sessionTabs: readonly SessionPanelKind[];
   readonly active: PanelTabId;
   /** 动态的「只看」：tab key 列表，空 = 不过滤。 */
@@ -43,12 +43,10 @@ export type SpaceViewState = {
   readonly settingsSection: SettingsSection;
   readonly settingsTarget: SettingsTarget;
   readonly panelOpen: boolean;
-  /** 「去说」：+1 让当前输入框聚焦。 */
-  readonly composerFocus: number;
   readonly spaces: Readonly<Record<string, SpaceUi>>;
 };
 
-const initial: SpaceViewState = { spaceId: null, screen: "chat", settingsSection: "basic", settingsTarget: null, panelOpen: true, composerFocus: 0, spaces: {} };
+const initial: SpaceViewState = { spaceId: null, screen: "chat", settingsSection: "basic", settingsTarget: null, panelOpen: true, spaces: {} };
 let state = initial;
 const listeners = new Set<() => void>();
 let nonce = 0;
@@ -73,7 +71,7 @@ export function useSpaceView<T>(select: (state: SpaceViewState) => T): T {
   return useSyncExternalStore(viewStore.subscribe, () => select(state), () => select(initial));
 }
 
-const freshPanel = (filter: readonly TabKey[]): TabPanelState => ({ sessionTabs: [], active: "activity", feedFilter: filter });
+const freshPanel = (filter: readonly TabKey[]): TabPanelState => ({ sessionTabs: [], active: "members", feedFilter: filter });
 const freshSpace = (): SpaceUi => ({ openTabs: [], activeTab: COORD_TAB, panels: {}, highlight: null, boardDot: false });
 const EMPTY_UI: SpaceUi = freshSpace();
 const spaceOf = (s: SpaceViewState, spaceId: string): SpaceUi => s.spaces[spaceId] ?? EMPTY_UI;
@@ -155,7 +153,7 @@ export const viewActions = {
     set(withSpace(state, spaceId, (ui) => withPanel(ui, tab, (panel) => {
       if (!panel.sessionTabs.includes(kind)) return panel;
       const sessionTabs = panel.sessionTabs.filter((item) => item !== kind);
-      return { ...panel, sessionTabs, active: panel.active === kind ? (sessionTabs[sessionTabs.length - 1] ?? "activity") : panel.active };
+      return { ...panel, sessionTabs, active: panel.active === kind ? (sessionTabs[sessionTabs.length - 1] ?? "members") : panel.active };
     })));
   },
   setFeedFilter(spaceId: string, tab: TabKey, feedFilter: readonly TabKey[]): void {
@@ -189,10 +187,6 @@ export const viewActions = {
   },
   closeSettings(): void {
     set(state.screen === "chat" ? state : { ...state, screen: "chat", settingsTarget: null });
-  },
-  /** 「去说」：切到协调 Agent 标签并聚焦输入框。 */
-  focusCoordinator(spaceId: string): void {
-    set(withSpace({ ...state, screen: "chat", composerFocus: state.composerFocus + 1 }, spaceId, (ui) => ({ ...ui, activeTab: COORD_TAB })));
   },
   forgetSpace(spaceId: string): void {
     if (!state.spaces[spaceId] && state.spaceId !== spaceId) return;
