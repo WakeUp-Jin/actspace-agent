@@ -84,6 +84,7 @@ hc run --bg --name ee-<包> --cwd <仓库根> codex --dangerously-bypass-approva
    | `engine-runner` | `@actspace/engine-driver`、`@actspace/local-entrance`、`@actspace/tool-space`、`@actspace/cordis-adapter`、`@actspace/agent`、`@actspace/shared` |
    | 现有 `tool-space` | 加 `@actspace/local-entrance` |
    | 现有 `desktop` | 加 `@actspace/engine-driver` |
+
 2. `pnpm install`（带代理），`node scripts/generate-desktop-build-graph.mjs`、`node scripts/generate-plugin-loader.mjs`、`node scripts/generate-shared-modules.mjs` 有变化就重新生成。
 3. 验证：`pnpm check:packages`、`pnpm check:desktop-build-graph`、`pnpm test:package-readmes`、`pnpm test:package-boundaries` 全过；四个包 `pnpm --filter <包> typecheck` 通过。
 4. 建 `tmp/build-lock.sh`：用 `mkdir tmp/.build-lock` 抢锁、拿不到每秒重试、退出时删掉，再执行传入的命令。
