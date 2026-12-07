@@ -14,8 +14,8 @@
 | [Space V1-05 共享看板](agent-space-V1-05-共享看板.md) | 任务和通知、谁能写、派活、通知怎么带给干活的 Agent、怎么存 | 后端和界面已实现 |
 | [Space V1-06 订阅](agent-space-V1-06-订阅.md) | 订阅模块、来源接口、五种来源的接法（飞书、定时、GitHub 的 PR、邮件、通用 webhook）、回复、密钥 | 后端和界面已实现 |
 | [Space V1-07 渠道](agent-space-V1-07-渠道.md) | 飞书、邮件、GitHub 挪到全局设置「渠道」：接入一次，选默认 Space，按群 / 按仓库指定；托管订阅、分流、接入页、迁移旧数据。改写 V1-06 第 4、9 节和界面规范第 11、16 节的部分做法 | 已实现（12-05）；视觉见 [channels-settings-demo.html](channels-settings-demo.html) |
-| [外部引擎 Agent：Claude Code 与 Codex](agent-space-外部引擎Agent.md) | 把本机的 Claude Code、Codex 做成名册里两个固定的 Agent：接在「跑一轮」上、驱动怎么和两个 CLI 说话、过程怎么精简地写进工作记录、`actspace` 命令和本机入口、权限和审批、普通会话里的两个插件工具怎么换到同一套驱动 | 设计规范已确认（2026-12-06），写计划前要核实的十件事已核实；没有计划和代码；界面等用户挑 demo |
-| [external-engine-agent-demo.html](external-engine-agent-demo.html) | 外部引擎 Agent 界面的 demo：名册、不可用与设置、Space 里、单独聊、工作记录、插件页，每项甲、乙两种 | 等用户挑选 |
+| [外部引擎 Agent：Claude Code 与 Codex](agent-space-外部引擎Agent.md) | 把本机的 Claude Code、Codex 做成名册里两个固定的 Agent：接在「跑一轮」上、驱动怎么和两个 CLI 说话、过程怎么精简地写进工作记录、`actspace` 命令和本机入口、权限和审批、普通会话里的两个插件工具怎么换到同一套驱动 | 设计规范已确认（2026-12-06），写计划前要核实的十件事已核实；界面六项选定「甲」（12-07）；没有代码 |
+| [external-engine-agent-demo.html](external-engine-agent-demo.html) | 外部引擎 Agent 界面的 demo：名册、不可用与设置、Space 里、单独聊、工作记录、插件页，每项甲、乙两种 | 六项都选「甲」，视觉以「甲」为准 |
 | [Space V1 接口与界面清单](front-space-V1-接口与界面清单.md) | 给界面的接口和实时事件、成员状态、界面清单、旧设计 D1–D31 哪些还成立、要出 demo 才能定的事。不含视觉 | 已实现（Electron 实机验收见 history）；界面规则见界面规范 |
 | [Space V1 界面规范](front-space-V1-界面规范.md) | 每个界面在哪、显示什么、能做什么、各种状态、文案、动画；成员状态；对 demo 的纠正；后端给界面的字段。视觉细节以终版 demo 为准 | 设计已确认（2026-12-04），已实现 |
 | [Space 消息流收敛](front-space-消息流收敛.md) | 中栏消息流去重：派活和信合成一行、别人发来的话用输入行、成员标签开头一张「任务」卡、提醒和处理过的卡不画、看板任务展开去灰底；不用气泡 | 已实现（2026-12-05） |
