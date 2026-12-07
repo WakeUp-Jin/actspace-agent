@@ -201,25 +201,57 @@ it("shows where a fork split off and hands the boundary to its trajectory", asyn
   expect(screen.getByTestId("child-trajectory")).toHaveAttribute("data-after", "42");
 });
 
-it("shows an external agent's result and native record file without a trajectory toggle", async () => {
+it("opens a Codex / Claude Code agent like a local one: child session transcript, trajectory toggle, and a one-line engine record entry", async () => {
   const reveal = vi.fn().mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce({ ok: false });
-  const transcript = vi.fn();
+  const transcript = vi.fn().mockResolvedValue([
+    { kind: "user", id: "u1", content: "Port the parser.", createdAt: "2026-11-08T00:00:00.000Z" },
+    { kind: "tool", id: "tool-1", toolCallId: "c1", toolName: "Bash", title: "pnpm test", status: "completed", createdAt: "2026-11-08T00:00:01.000Z" },
+    { kind: "assistant", id: "a1", content: "Ported the **parser**.", createdAt: "2026-11-08T00:00:05.000Z" },
+  ] as MessageBlock[]);
   overrideBridge({
-    "sessions.getSubagents": vi.fn().mockResolvedValue([item("codex-1", "ended", { kind: "codex", preset: undefined, result: "Ported the **parser**.", transcriptPath: "/home/.codex/sessions/rollout-1.jsonl" })]),
+    "sessions.getSubagents": vi.fn().mockResolvedValue([item("codex-1", "ended", { kind: "codex", preset: undefined, model: "gpt-5.5", result: "Ported the **parser**.", transcriptPath: "/data/sessions/codex-1/transcript.md", endedAt: "2026-11-04T09:05:09.000Z" })]),
     "sessions.getSubAgentTranscript": transcript,
     "sessions.revealSubagentRecord": reveal,
   });
   panel({ agentId: "codex-1", view: "chat", revision: 1 });
+  // 过程来自子会话：和本地子 Agent 同一条读取链路，传的是子会话编号。
   expect(await screen.findByText("parser")).toBeInTheDocument();
+  expect(transcript.mock.calls[0][0]).toEqual({ transcriptRef: { kind: "subagent_transcript", sessionId: "parent", agentRunId: "", runId: "codex-1", path: "/data/sessions/codex-1/transcript.md" } });
+  expect(screen.getByText("gpt-5.5")).toBeInTheDocument();
+  // 记录文件只是一行入口。
   expect(screen.getByText("Codex 记录文件")).toBeInTheDocument();
-  expect(screen.getByText("/home/.codex/sessions/rollout-1.jsonl")).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "查看执行轨迹" })).toBeNull();
-  expect(transcript).not.toHaveBeenCalled();
+  expect(screen.getByTitle("/data/sessions/codex-1/transcript.md")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "在 Finder 中显示" }));
   await waitFor(() => expect(reveal).toHaveBeenCalledWith({ sessionId: "parent", agentId: "codex-1" }));
   expect(screen.queryByRole("alert")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "在 Finder 中显示" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("找不到这个记录文件");
+  // 轨迹：切过去读同一个子会话。
+  fireEvent.click(screen.getByRole("button", { name: "查看执行轨迹" }));
+  expect(screen.getByTestId("child-trajectory")).toHaveAttribute("data-session", "codex-1");
+  expect(screen.getByText("Codex 记录文件")).toBeInTheDocument();
+});
+
+it("shows an ended engine agent without child session records as its final reply plus the record entry, with no retry wait", async () => {
+  // 老的 Codex / Claude Code 子智能体（后端改装前派出）没有子会话日志：读不到或读到空都直接退回结论。
+  const transcript = vi.fn().mockRejectedValueOnce(new Error("Session not found")).mockResolvedValue([]);
+  overrideBridge({
+    "sessions.getSubagents": vi.fn().mockResolvedValue([
+      item("claude-1", "ended", { kind: "claude-code", preset: undefined, result: "Looks **fine**.", transcriptPath: "/home/.claude/projects/p/s.jsonl" }),
+      item("codex-1", "ended", { kind: "codex", preset: undefined, result: "Ported **it**.", transcriptPath: "/home/.codex/sessions/r.jsonl" }),
+    ]),
+    "sessions.getSubAgentTranscript": transcript,
+  });
+  const view = panel({ agentId: "claude-1", view: "chat", revision: 1 });
+  expect(await screen.findByText("fine")).toBeInTheDocument();
+  expect(screen.getByText("Claude Code 记录文件")).toBeInTheDocument();
+  expect(screen.queryByText(/正在重试|正在加载执行记录/)).toBeNull();
+  expect(transcript).toHaveBeenCalledTimes(1);
+  view.unmount();
+  panel({ agentId: "codex-1", view: "chat", revision: 2 });
+  expect(await screen.findByText("it")).toBeInTheDocument();
+  expect(screen.getByText("Codex 记录文件")).toBeInTheDocument();
+  expect(transcript).toHaveBeenCalledTimes(2);
 });
 
 it("stops a running agent from its detail footer", async () => {

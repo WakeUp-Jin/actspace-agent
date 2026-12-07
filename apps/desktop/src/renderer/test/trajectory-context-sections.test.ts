@@ -64,7 +64,7 @@ it('maps spawn, send_message and external subagent calls to delegation rows', ()
   expect(trajectoryDelegations(parent)).toEqual([
     { parentCallId: 'c1', agentId: 'sa-1', kindLabel: '探索', description: 'Map', continuation: false },
     { parentCallId: 'c2', agentId: 'sa-1', kindLabel: '探索', description: 'Map', continuation: true },
-    { parentCallId: 'c3', agentId: null, kindLabel: 'Codex', description: 'Review', continuation: false },
+    { parentCallId: 'c3', agentId: 'cx-1', kindLabel: 'Codex', description: 'Review', continuation: false },
   ]);
 });
 

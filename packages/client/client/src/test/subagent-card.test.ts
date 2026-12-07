@@ -69,7 +69,7 @@ describe("subagent cards from subagent/* events", () => {
     expect(projectSubagentItems(external, new Map([["sa-2", "gpt-5"]]))[0]).toMatchObject({ kind: "codex", status: "running", model: "gpt-5" });
     const done = [...external, envelope(4, "subagent/activation", { op: "settle", agentId: "sa-2", activationId: "act-1", status: "completed", summary: "ok", result: "Looks fine", delivery: "notified", endedAt: "2026-11-04T00:01:00.000Z" })];
     expect(projectSubagentItems(done)[0]).toMatchObject({ kind: "codex", status: "ended", result: "Looks fine" });
-    expect(subagentChildrenWithoutModel(external)).toEqual([]);
+    expect(subagentChildrenWithoutModel(external)).toEqual([{ childSessionId: "sa-2", finished: false }]);
   });
 
   it("keeps the fork's inherited sequence", () => {
