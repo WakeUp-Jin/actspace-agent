@@ -7,10 +7,11 @@ import { CLI_REPO_ROOT } from "./host-adapter";
 import { currentModelHostPort, homePath, MODELS_HOST_PORT_ID, MODEL_CONNECTION_HOST_PORT_ID } from "@actspace/shared";
 const dynamicImport = new Function("specifier", "return import(specifier)") as (specifier: string) => Promise<typeof import("@actspace/agent-host")>;
 
-export async function startRemoteHost(config: HostConfig, options: { mock?: boolean; forceExit?: () => void } = {}) {
+export async function startRemoteHost(config: HostConfig, options: { mock?: boolean; forceExit?: () => void; modelWriter?: import("@actspace/agent-host").HostModelWriter } = {}) {
   const [runtime, hostModule] = await Promise.all([loadRuntimeModule(), dynamicImport("@actspace/agent-host")]);
   return hostModule.bootstrapHost(config, {
     forceExit: options.forceExit,
+    ...(options.modelWriter ? { modelWriter: options.modelWriter } : {}),
     log: message => { process.stderr.write(`${message}\n`); },
     bootRuntime: async ({ artifacts, approvals, readArtifact, resolveArtifact, onLiveEvent }) => {
       const capabilities = ["filesystem.read", "filesystem.write", "network", "approval", "credential", "process"] as const;

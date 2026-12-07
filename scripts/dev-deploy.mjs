@@ -23,6 +23,12 @@ function run(step, command, args, capture = false) {
   if (result.error || result.status !== 0) throw new Error(`${step} failed${result.error ? `: ${result.error.message}` : ` (exit ${result.status})`}`);
   return result.stdout ?? "";
 }
+function sshHostName(step, alias) {
+  const config = run(step, "ssh", ["-G", alias], true);
+  const host = /^hostname\s+(\S+)$/mi.exec(config)?.[1];
+  if (!host) throw new Error(`${step}: ssh -G returned no HostName`);
+  return host;
+}
 let options;
 try { options = parse(process.argv.slice(2)); }
 catch (error) { console.error(error.message); process.exit(2); }
@@ -33,9 +39,11 @@ try {
     const archives = readdirSync(resolve(root, "dist/agent-cli-release")).filter(name => /^agent-cli-(?:linux-(?:x64|arm64)-)?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?\.tgz$/.test(name)).sort();
     const main = archives.filter(name => /^agent-cli-\d/.test(name));
     if (main.length !== 1 || archives.length !== 3 || !["x64", "arm64"].every(arch => archives.includes(main[0].replace("agent-cli-", `agent-cli-linux-${arch}-`)))) throw new Error("agent archives: expected one main archive and its two matching platform archives");
+    const host = sshHostName("agent address", alias);
+    if (!/^[0-9A-Za-z.:_-]+$/.test(host)) throw new Error("agent address: unsupported HostName");
     run("agent prepare", "ssh", [alias, "rm -rf ~/actspace-dev && mkdir -p ~/actspace-dev"]);
     run("agent upload", "scp", [...archives.map(name => `dist/agent-cli-release/${name}`), "scripts/agent-cli/install.sh", `${alias}:actspace-dev/`]);
-    run("agent install", "ssh", [alias, "ACTSPACE_PACKAGE_DIR=~/actspace-dev sh ~/actspace-dev/install.sh"]);
+    run("agent install", "ssh", [alias, `ACTSPACE_PACKAGE_DIR=~/actspace-dev ACTSPACE_PAIR_ADDRESS=${host} ACTSPACE_SSH_ALIAS=${alias} sh ~/actspace-dev/install.sh`]);
   } else {
     run("web linger check", "ssh", [alias, 'if [ "$(loginctl show-user "$(id -un)" -p Linger)" != Linger=yes ]; then echo "Run: sudo loginctl enable-linger $(id -un)" >&2; exit 1; fi']);
     run("web prepare", "ssh", [alias, "rm -rf ~/actspace-web && mkdir -p ~/actspace-web"]);
@@ -44,9 +52,7 @@ try {
     run("web server upload", "scp", ["scripts/web-static-server.py", `${alias}:actspace-web-server.py`]);
     const unit = `[Unit]\nDescription=ActSpace Web development server\nAfter=network-online.target\n\n[Service]\nExecStart=/usr/bin/python3 %h/actspace-web-server.py %h/actspace-web ${port}\nRestart=on-failure\n\n[Install]\nWantedBy=default.target\n`;
     run("web service", "ssh", [alias, `mkdir -p ~/.config/systemd/user && cat > ~/.config/systemd/user/actspace-web-dev.service <<'UNIT'\n${unit}UNIT\nsystemctl --user daemon-reload && systemctl --user enable --now actspace-web-dev && systemctl --user restart actspace-web-dev`]);
-    const config = run("web address", "ssh", ["-G", alias], true);
-    const host = /^hostname\s+(\S+)$/mi.exec(config)?.[1];
-    if (!host) throw new Error("web address: ssh -G returned no HostName");
+    const host = sshHostName("web address", alias);
     console.log(`http://${host.includes(":") ? `[${host}]` : host}:${port}/`);
   }
 } catch (error) { console.error(error.message); process.exitCode = 1; }

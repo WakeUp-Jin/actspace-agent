@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { HostRequestError, SESSION_PANELS } from "@actspace/shared/host-protocol";
+import { HostRequestError, SESSION_PANELS, parseHostBusyMessage } from "@actspace/shared/host-protocol";
 import { HostRpc } from "../rpc.js";
 import type { HostRpcOptions } from "../rpc.js";
 import type { HostRequestContext } from "../server.js";
@@ -185,4 +185,69 @@ it("reads the sub-agent panel incrementally and starts over after a rewind", asy
   lastSeq = 3;
   await read();
   expect(inspectSessionEventsAfter.mock.calls.map(call => call[1])).toEqual([0, 5, 5, 0]);
+});
+
+const NEW_MODEL = { providerId: "deepseek", type: "openai-completions", baseUrl: "https://api.deepseek.com", model: "deepseek-chat", key: "sk-secret" };
+function setModelRpc(overrides: Partial<HostRpcOptions> & { write?: ReturnType<typeof vi.fn> } = {}) {
+  const write = overrides.write ?? vi.fn(async () => ({ ok: true as const })), scheduleStop = vi.fn(), afterReply = vi.fn();
+  const rpc = new HostRpc({ state: () => "ready", config: NO_MODEL, application: {}, modelWriter: { write }, scheduleStop, busy: async () => ({ runs: 0, subagents: 0, background: 0 }), env: { INVOCATION_ID: "unit" }, ...overrides } as unknown as HostRpcOptions);
+  return { rpc, write, scheduleStop, afterReply, ctx: { ...context, afterReply } };
+}
+it("sets, replaces and removes the model through the writer and stops the Host after the reply under systemd", async () => {
+  const { rpc, write, scheduleStop, afterReply, ctx } = setModelRpc();
+  await expect(rpc.dispatch("host.setModel", { model: NEW_MODEL }, ctx)).resolves.toEqual({ restart: "scheduled" });
+  expect(write).toHaveBeenLastCalledWith(NEW_MODEL);
+  expect(scheduleStop).not.toHaveBeenCalled();           // only after the reply went out
+  afterReply.mock.calls[0]![0](); expect(scheduleStop).toHaveBeenCalledOnce();
+  const replacement = { ...NEW_MODEL, providerId: "relay", type: "anthropic-messages", authScheme: "bearer" };
+  await rpc.dispatch("host.setModel", { model: replacement }, ctx);
+  expect(write).toHaveBeenLastCalledWith(replacement);
+  await rpc.dispatch("host.setModel", { model: null }, ctx);
+  expect(write).toHaveBeenLastCalledWith(null);
+});
+it("only writes the configuration and answers manual when the Host is not under systemd", async () => {
+  const { rpc, write, afterReply, ctx } = setModelRpc({ env: {} });
+  await expect(rpc.dispatch("host.setModel", { model: NEW_MODEL }, ctx)).resolves.toEqual({ restart: "manual" });
+  expect(write).toHaveBeenCalledOnce(); expect(afterReply).not.toHaveBeenCalled();
+});
+it("refuses host.setModel with the counts when anything is running, and changes nothing", async () => {
+  const handCalls: (() => void)[] = [];
+  const h = hand({ call: vi.fn(() => new Promise<unknown>(resolve => { handCalls.push(() => resolve({ outcome: "ok" })); })) });
+  for (const [busy, text] of [[{ runs: 2, subagents: 0, background: 0 }, "runs=2 subagents=0 background=0 tools=0"], [{ runs: 0, subagents: 1, background: 0 }, "runs=0 subagents=1 background=0 tools=0"], [{ runs: 0, subagents: 0, background: 3 }, "runs=0 subagents=0 background=3 tools=0"]] as const) {
+    const { rpc, write, ctx } = setModelRpc({ busy: async () => busy });
+    const failure = await rpc.dispatch("host.setModel", { model: NEW_MODEL }, ctx).catch(error => error);
+    expect(failure).toMatchObject({ kind: "CONFLICT", retryable: true });
+    expect(failure.message).toBe(`HOST_BUSY: ${text}`);
+    expect(parseHostBusyMessage(failure.message)).toEqual(busy && { ...busy, tools: 0 });
+    expect(write).not.toHaveBeenCalled();
+  }
+  // A hand tool call in flight counts too, and stops counting once it finishes.
+  const { rpc, write, ctx } = setModelRpc({ hand: h as never });
+  const call = rpc.dispatch("hand.call", { sessionId: "s", callId: "c1", turnId: "t", stepId: "p", toolName: "bash", arguments: {}, permissionMode: "default", approved: true }, ctx);
+  await expect(rpc.dispatch("host.setModel", { model: null }, ctx)).rejects.toThrow("HOST_BUSY: runs=0 subagents=0 background=0 tools=1");
+  expect(write).not.toHaveBeenCalled();
+  handCalls[0]!(); await call;
+  await expect(rpc.dispatch("host.setModel", { model: null }, ctx)).resolves.toEqual({ restart: "scheduled" });
+});
+it("passes the writer's validation failure back as the reason, and neither retries nor restarts", async () => {
+  const write = vi.fn(async () => ({ ok: false as const, reason: "Provider requires HTTPS or loopback" }));
+  const { rpc, afterReply, ctx } = setModelRpc({ write });
+  const failure = await rpc.dispatch("host.setModel", { model: { ...NEW_MODEL, baseUrl: "http://example.com" } }, ctx).catch(error => error);
+  expect(failure).toBeInstanceOf(HostRequestError);
+  expect(failure.message).toBe("Invalid model configuration: Provider requires HTTPS or loopback");
+  expect(failure.message).not.toContain("sk-secret"); expect(afterReply).not.toHaveBeenCalled();
+});
+it("validates the host.setModel parameters on the wire, refuses while draining, and is absent without a writer", async () => {
+  const { rpc, write, ctx } = setModelRpc();
+  for (const model of [undefined, "x", { ...NEW_MODEL, extra: 1 }, { ...NEW_MODEL, type: "other" }, { ...NEW_MODEL, key: "" }, { ...NEW_MODEL, key: "a\nb" }, { ...NEW_MODEL, authScheme: "basic" }, { ...NEW_MODEL, model: undefined }]) {
+    await expect(rpc.dispatch("host.setModel", { model }, ctx), JSON.stringify(model)).rejects.toBeInstanceOf(HostRequestError);
+  }
+  await expect(rpc.dispatch("host.setModel", { model: null, other: 1 }, ctx)).rejects.toBeInstanceOf(HostRequestError);
+  expect(write).not.toHaveBeenCalled();
+  const draining = setModelRpc({ state: () => "draining" });
+  await expect(draining.rpc.dispatch("host.setModel", { model: null }, draining.ctx)).rejects.toMatchObject({ kind: "MAINTENANCE" });
+  const bare = new HostRpc({ state: () => "ready", config: NO_MODEL, application: {} } as unknown as HostRpcOptions);
+  await expect(bare.dispatch("host.setModel", { model: null }, context)).rejects.toMatchObject({ kind: "FORBIDDEN" });
+  expect((await bare.dispatch("host.describe", {}, context) as { capabilities: Record<string, unknown> }).capabilities.setModel).toBeUndefined();
+  expect((await rpc.dispatch("host.describe", {}, ctx) as { capabilities: Record<string, unknown> }).capabilities.setModel).toBe(true);
 });

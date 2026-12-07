@@ -88,6 +88,12 @@ it("parses connection codes and rejects bad connection codes and manual pair cod
   await expect(store.pair({ address: "b:4317", code: "bad" }, "browser")).rejects.toThrow("配对码无效");
   expect(factory.sockets).toHaveLength(1);
 });
+it("rejects an SSH tunnel connection code without dialing", async () => {
+  const { store, factory } = setup();
+  await expect(store.pair({ connectionCode: "actspace+ssh://EV:4317/K7QD-M2XP" }, "browser")).rejects.toThrow("手机端不能用 SSH 隧道连接码");
+  expect(factory.sockets).toHaveLength(0);
+  expect(store.getState().hosts).toHaveLength(0);
+});
 it("reports invalid pairing without saving or retrying", async () => {
   const { store, factory } = setup({ pairCode: "ABCDEFGH" });
   await expect(pair(store)).rejects.toThrow("配对码无效或已过期");

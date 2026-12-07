@@ -114,13 +114,17 @@ describe("添加服务器", () => {
     await waitFor(() => expect(addByCode).toHaveBeenCalledWith({ code: CODE, requestId: expect.any(String) }));
   });
 
-  it("格式不对的连接码不能点连接，也不显示地址", async () => {
+  it("格式不对的连接码不显示地址，点连接提示「连接码无效」，空着不能点", async () => {
     const user = userEvent.setup();
-    await renderPage();
+    const addByCode = vi.fn();
+    await renderPage({ "hosts.addByCode": addByCode } as never);
     await user.click(screen.getByRole("button", { name: "添加服务器" }));
+    expect(screen.getByRole("button", { name: "连接" })).toBeDisabled();
     await user.type(screen.getByLabelText("连接码"), "actspace://nope");
     expect(screen.queryByLabelText("解析结果")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "连接" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "连接" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("连接码无效");
+    expect(addByCode).not.toHaveBeenCalled();
   });
 
   it("连接失败显示可读原因", async () => {

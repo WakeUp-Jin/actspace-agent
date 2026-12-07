@@ -1,6 +1,8 @@
 import { RemoteDesktopAdapter } from "./remote-hosts/desktop-adapter";
 import { RemoteHostRegistry } from "./remote-hosts/registry";
 import { registerRemoteHostIpc } from "./remote-hosts/ipc";
+import { HostModelSources } from "./remote-hosts/model-sources";
+import { ModelConnectionsService } from "./model-connections-service";
 import { RemoteHandDirectory } from "./remote-hosts/hand-directory";
 import { ResourceMonitorController } from "./resource-monitor/monitor-controller";
 import { DesktopSpeechPlayback } from "./speech-playback";
@@ -349,7 +351,7 @@ async function bootRuntime(roots: AppDataRoots): Promise<void> {
   remoteHosts = new RemoteHostRegistry(roots.desktopRoot);
   await remoteHosts.open();
   remoteHandDirectory.attach(remoteHosts);
-  disposeRemoteHostIpc = registerRemoteHostIpc(remoteHosts, remoteHandDirectory, getMainWindowOrNull, async sessionId => { await remoteDesktop?.activate(sessionId); });
+  disposeRemoteHostIpc = registerRemoteHostIpc(remoteHosts, remoteHandDirectory, new HostModelSources({ settings: settingsService, connections: new ModelConnectionsService(settingsService, modelStore, providerNetworkService) }), getMainWindowOrNull, async sessionId => { await remoteDesktop?.activate(sessionId); });
   remoteDesktop = new RemoteDesktopAdapter(remoteHosts, getMainWindow, roots.desktopRoot);
   fixedRendererIpc = registerFixedRendererIpc({
     remote: remoteDesktop,

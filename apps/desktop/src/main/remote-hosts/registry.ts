@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile, rm } from "node:fs/promises";
-import { desktopPath } from "@actspace/shared";
+import { desktopPath, isReplacementHostText } from "@actspace/shared";
 import { WebSocket } from "ws";
 import { HostClient, type HostSocket } from "@actspace/client/host";
-import { HOST_PROTOCOL, connectionCodeEndpoint, parseConnectionCode } from "@actspace/shared/host-protocol";
+import { HOST_PROTOCOL, connectionCodeEndpoint, formatConnectionCode, parseConnectionCode } from "@actspace/shared/host-protocol";
 import { makeServerPrefix } from "@actspace/tool-remote-hand";
 import type { AddHostInput, HostConnection, HostEndpoint, HostEvent, HostMethod, HostPairingProgress } from "@actspace/shared/host-protocol";
 import { HostPairing } from "./pairing";
@@ -49,11 +49,20 @@ export class RemoteHostRegistry {
   add(input: AddHostInput): Promise<HostConnection> {
     return this.#queueAdd(structuredClone(input), false);
   }
-  /** Adds a server from a pasted connection code; the name is the server's own host name. */
-  addByCode(text: string, requestId?: string): Promise<HostConnection> {
+  /**
+   * Adds a server from a pasted connection code. A direct code names the server by its own host name and can use `address`
+   * in place of the code's host (a private address replaced by the public one); an SSH code opens a tunnel to its alias,
+   * which is also the name, and ignores `address`.
+   */
+  addByCode(text: string, requestId?: string, address?: string): Promise<HostConnection> {
     const parsed = typeof text === "string" ? parseConnectionCode(text) : null;
     if (parsed === null) return Promise.reject(new Error("Invalid connection code"));
-    return this.#queueAdd({ requestId, name: parsed.host, endpoint: { kind: "wss", url: connectionCodeEndpoint(parsed) }, code: parsed.code }, true);
+    if (parsed.kind === "ssh") return this.#queueAdd({ requestId, name: parsed.alias, endpoint: { kind: "ssh", alias: parsed.alias, port: parsed.port }, code: parsed.code }, false);
+    const host = address === undefined || address.trim() === "" ? parsed.host : address.trim();
+    if (host !== parsed.host && !isReplacementHostText(host)) return Promise.reject(new Error("Invalid connection code"));
+    const replaced = host === parsed.host ? parsed : parseConnectionCode(formatConnectionCode({ ...parsed, host }));
+    if (replaced === null || replaced.kind !== "direct") return Promise.reject(new Error("Invalid connection code"));
+    return this.#queueAdd({ requestId, name: replaced.host, endpoint: { kind: "wss", url: connectionCodeEndpoint(replaced) }, code: replaced.code }, true);
   }
   #queueAdd(input: AddHostInput, nameFromHost: boolean): Promise<HostConnection> {
     const requestId = input.requestId ?? randomUUID();

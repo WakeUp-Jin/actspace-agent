@@ -5,8 +5,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import { parseCliArgs, SEED_COMMANDS, usage } from "../args";
 import { restartCommand, runSeedCommand, type SeedCommandIo } from "../runtime-v2/seed-command";
 import {
-  connectionAddress, defaultHostConfigPath, defaultWorkspacePath, isPrivateAddress, parseEnvFile, publicAddressWarning, readEnvFile, seedHostConfig, setEnvFileValue,
+  connectionAddress, defaultHostConfigPath, defaultWorkspacePath, isPrivateAddress, parseEnvFile, publicAddressWarning, readEnvFile, removeEnvFileValue, seedHostConfig, setEnvFileValue,
 } from "../runtime-v2/seed-home";
+import { createHostModelWriter } from "../runtime-v2/seed-model";
 
 const roots: string[] = [];
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))); });
@@ -161,4 +162,108 @@ describe("server commands", () => {
     await runSeedCommand(args, asUser.target);
     expect(asUser.text()).toContain("`systemctl --user restart actspace-agent`");
   }, 30_000);
+});
+
+describe("pair --ssh-alias", () => {
+  it("prints the direct code and the SSH tunnel code on two lines that share one pairing code", async () => {
+    const root = await home();
+    await writeFile(join(root, "host.json"), JSON.stringify(seedHostConfig({ workspace: root })));
+    const { HostAdmin } = await import("@actspace/agent-host");
+    let pairs = 0;
+    const admin = new HostAdmin(root, async request => { if (request.command === "pair") pairs++; return { code: "K7QDM2XP", expiresAt: Date.now() + 600_000 }; });
+    await admin.open(); admin.start();
+    try {
+      const shown = io(root);
+      expect(await runSeedCommand(["pair", "--address", "115.159.41.52", "--ssh-alias", "EV"], shown.target)).toBe(0);
+      expect(shown.text()).toContain("Direct (TCP 4317 must be open):\n  actspace://115.159.41.52:4317/K7QD-M2XP\nSSH tunnel:\n  actspace+ssh://EV:4317/K7QD-M2XP\n");
+      expect(shown.text()).toContain("Warning: 115.159.41.52 looks like a public address");
+      expect(pairs).toBe(1);
+      // Without the option the output is the one code it always was.
+      const plain = io(root);
+      await runSeedCommand(["pair", "--address", "115.159.41.52"], plain.target);
+      expect(plain.text()).not.toContain("actspace+ssh");
+      for (const alias of ["-bad", "a b", "user@host", ""]) await expect(runSeedCommand(["pair", "--address", "1.2.3.4", "--ssh-alias", alias], io(root).target), alias).rejects.toThrow();
+      expect(pairs).toBe(2);
+    } finally { await admin.close(); }
+  }, 30_000);
+});
+
+describe("model auth scheme and the shared model writer", () => {
+  const anthropic = ["model", "add", "--provider", "relay", "--type", "anthropic-messages", "--base-url", "https://relay.example", "--model", "claude-sonnet-5", "--key", "sk-relay"];
+  it("model add --auth-scheme writes it for anthropic-messages, keeps it on a merge, and refuses other types and values", async () => {
+    const root = await home();
+    await writeFile(join(root, "host.json"), JSON.stringify(seedHostConfig({ workspace: root })));
+    await runSeedCommand([...anthropic, "--auth-scheme", "bearer"], io(root).target);
+    expect(JSON.parse(await readFile(join(root, "host.json"), "utf8")).providers[0]).toMatchObject({ id: "relay", authScheme: "bearer", models: ["claude-sonnet-5"] });
+    await runSeedCommand(["model", "add", "--provider", "relay", "--type", "anthropic-messages", "--base-url", "https://relay.example", "--model", "claude-haiku-5"], io(root).target);
+    expect(JSON.parse(await readFile(join(root, "host.json"), "utf8")).providers[0]).toMatchObject({ authScheme: "bearer", models: ["claude-sonnet-5", "claude-haiku-5"] });
+    await expect(runSeedCommand([...anthropic, "--auth-scheme", "basic"], io(root).target)).rejects.toThrow("--auth-scheme must be");
+    await expect(runSeedCommand(["model", "add", "--provider", "p", "--type", "openai-completions", "--base-url", "https://x.test", "--model", "m", "--key", "k", "--auth-scheme", "bearer"], io(root).target)).rejects.toThrow("only applies to");
+    const shown = io(root); await runSeedCommand(["model", "add", "--help"], shown.target);
+    expect(shown.text()).toContain("--auth-scheme");
+  }, 30_000);
+
+  async function writerFixture() {
+    const root = await home(), host = join(root, "host.json"), env = join(root, "env");
+    await writeFile(host, JSON.stringify({ ...seedHostConfig({ workspace: root }), hostName: "box" }));
+    const reader = await import("@actspace/agent-host");
+    return { root, host, env, writer: createHostModelWriter({ configPath: host, envPath: env, reader, env: {} }), read: async () => JSON.parse(await readFile(host, "utf8")) };
+  }
+  const deepseek = { providerId: "deepseek", type: "openai-completions", baseUrl: "https://api.deepseek.com", model: "deepseek-chat", key: "sk-test-deepseek" } as const;
+  it("sets the model on a hand, replaces it (the old provider and its key are gone), and removes it again", async () => {
+    const { writer, host, env, read } = await writerFixture();
+    expect(await writer.write(deepseek)).toEqual({ ok: true });
+    expect(await read()).toMatchObject({ hostName: "box", defaultModel: "deepseek/deepseek-chat", providers: [{ id: "deepseek", type: "openai-completions", keyEnv: "DEEPSEEK_API_KEY", models: ["deepseek-chat"] }] });
+    expect(await readFile(env, "utf8")).toBe("DEEPSEEK_API_KEY=sk-test-deepseek\n");
+    expect(await readFile(host, "utf8")).not.toContain("sk-test-deepseek");
+    await setEnvFileValue(env, "OTHER_SETTING", "kept");
+    expect(await writer.write({ providerId: "relay", type: "anthropic-messages", baseUrl: "https://relay.example", authScheme: "bearer", model: "claude-sonnet-5", key: "sk-relay" })).toEqual({ ok: true });
+    const replaced = await read();
+    expect(replaced.providers).toEqual([{ id: "relay", type: "anthropic-messages", baseUrl: "https://relay.example", keyEnv: "RELAY_API_KEY", models: ["claude-sonnet-5"], authScheme: "bearer" }]);
+    expect(replaced.defaultModel).toBe("relay/claude-sonnet-5");
+    expect(await readEnvFile(env)).toEqual({ OTHER_SETTING: "kept", RELAY_API_KEY: "sk-relay" });   // the old key was removed, other entries stay
+    expect(await writer.write({ ...deepseek, key: "sk-new" })).toEqual({ ok: true });
+    expect(await readEnvFile(env)).toEqual({ OTHER_SETTING: "kept", DEEPSEEK_API_KEY: "sk-new" });
+    // Same provider again: the key is overwritten, not duplicated or deleted.
+    expect(await writer.write({ ...deepseek, model: "deepseek-reasoner", key: "sk-newer" })).toEqual({ ok: true });
+    expect((await read()).providers[0].models).toEqual(["deepseek-reasoner"]);
+    expect(await readEnvFile(env)).toEqual({ OTHER_SETTING: "kept", DEEPSEEK_API_KEY: "sk-newer" });
+    expect(await writer.write(null)).toEqual({ ok: true });
+    const removed = await read();
+    expect(removed.providers).toEqual([]); expect(removed).not.toHaveProperty("defaultModel"); expect(removed.hostName).toBe("box");
+    expect(await readEnvFile(env)).toEqual({ OTHER_SETTING: "kept" });
+    expect((await stat(env)).mode & 0o777).toBe(0o600);
+  }, 30_000);
+  it("rejects a configuration the Host would not start with, with the reason, and changes neither file", async () => {
+    const { writer, host, env, read } = await writerFixture();
+    await writer.write(deepseek);
+    const [hostBefore, envBefore] = [await readFile(host, "utf8"), await readFile(env, "utf8")];
+    for (const [change, reason] of [
+      [{ baseUrl: "http://example.com" }, "HTTPS or loopback"], [{ providerId: "a/b" }, "identifier"], [{ authScheme: "bearer" }, "only applies to anthropic-messages"],
+      [{ model: " " }, "string"], [{ key: "a\nb" }, "single non-empty line"],
+    ] as const) {
+      const result = await writer.write({ ...deepseek, key: "sk-other", ...change });
+      expect(result, JSON.stringify(change)).toMatchObject({ ok: false });
+      expect((result as { reason: string }).reason).toContain(reason);
+      expect((result as { reason: string }).reason).not.toContain("sk-other");
+      expect(await readFile(host, "utf8")).toBe(hostBefore); expect(await readFile(env, "utf8")).toBe(envBefore);
+    }
+    expect((await read()).providers[0].id).toBe("deepseek");
+  }, 30_000);
+  it("throws, rather than blaming the caller, when the configuration file cannot be read", async () => {
+    const { writer, host } = await writerFixture();
+    await rm(host);
+    await expect(writer.write(deepseek)).rejects.toThrow("ENOENT");
+  });
+  it("removes a variable from the secrets file only when it is there", async () => {
+    const root = await home(), path = join(root, "env");
+    await removeEnvFileValue(path, "A_KEY");                  // no file: nothing happens
+    await setEnvFileValue(path, "A_KEY", "1"); await setEnvFileValue(path, "B_KEY", "2");
+    await removeEnvFileValue(path, "C_KEY");
+    expect(await readFile(path, "utf8")).toBe("A_KEY=1\nB_KEY=2\n");
+    await removeEnvFileValue(path, "A_KEY");
+    expect(await readFile(path, "utf8")).toBe("B_KEY=2\n");
+    expect((await stat(path)).mode & 0o777).toBe(0o600);
+    await expect(removeEnvFileValue(path, "lower")).rejects.toThrow("Invalid environment variable name");
+  });
 });

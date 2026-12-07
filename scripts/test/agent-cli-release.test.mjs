@@ -82,6 +82,7 @@ for (const mode of ["registry", "local", "missing", "duplicate", "missing-platfo
     executable(join(mocks, "id"), '#!/bin/sh\ncase "$1" in -u) echo 1000;; -un) echo alice;; esac\n');
     for (const tool of ["systemctl"]) executable(join(mocks, tool), `#!/bin/sh\necho '${tool}' "$@" XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" >> "$TRACE"\n`);
     executable(join(mocks, "loginctl"), '#!/bin/sh\necho loginctl "$@" >> "$TRACE"\ncase "$1" in show-user) echo "Linger=${TEST_LINGER:-no}";; enable-linger) exit "${TEST_LINGER_EXIT:-0}";; esac\n');
+    executable(join(mocks, "sudo"), '#!/bin/sh\necho sudo "$@" >> "$TRACE"\nexit "${TEST_SUDO_EXIT:-1}"\n');
     executable(join(mocks, "curl"), `#!/bin/sh\nfor arg do case "$arg" in http*) url=$arg;; esac; done\nwhile [ "$1" != -o ]; do shift; done\ncp "$FIXTURES/\${url##*/}" "$2"\n`);
     const trace = join(root, "trace");
     const env = { ...process.env, HOME: home, PATH: `${mocks}:${process.env.PATH}`, FIXTURES: fixtures, TRACE: trace, ACTSPACE_REGISTRY: "http://local.registry", ACTSPACE_INSTALL_LIBRARY: "0" };
@@ -89,10 +90,24 @@ for (const mode of ["registry", "local", "missing", "duplicate", "missing-platfo
     env.XDG_RUNTIME_DIR = "";
     const denied = spawnSync("sh", [installer], { env: { ...env, TEST_LINGER_EXIT: "1" }, encoding: "utf8" });
     assert.notEqual(denied.status, 0);
-    assert.match(denied.stderr, /run as root: loginctl enable-linger alice/);
+    assert.match(denied.stderr, /^Cannot enable linger for alice\.\nRun on the server:  sudo loginctl enable-linger alice\nThen rerun the installer\.\n$/);
     assert.equal(existsSync(join(home, ".actspace")), false);
     assert.doesNotMatch(execFileSync("cat", [trace], { encoding: "utf8" }), /install|curl|systemctl/);
+    assert.match(execFileSync("cat", [trace], { encoding: "utf8" }), /sudo -n loginctl enable-linger alice/);
     rmSync(trace);
+    const deniedAlias = spawnSync("sh", [installer], { env: { ...env, TEST_LINGER_EXIT: "1", ACTSPACE_SSH_ALIAS: "EV2" }, encoding: "utf8" });
+    assert.notEqual(deniedAlias.status, 0);
+    assert.equal(deniedAlias.stderr.trimEnd().split("\n").at(-1), "Then run again:     pnpm deploy:dev:agent EV2 --skip-build");
+    assert.equal(existsSync(join(home, ".actspace")), false);
+    rmSync(trace);
+    if (mode === "registry") {
+      const sudoHome = join(root, "home-sudo");
+      execFileSync("mkdir", ["-p", sudoHome]);
+      const viaSudo = spawnSync("sh", [installer], { env: { ...env, HOME: sudoHome, TEST_LINGER_EXIT: "1", TEST_SUDO_EXIT: "0" }, encoding: "utf8" });
+      assert.equal(viaSudo.status, 0, viaSudo.stderr);
+      assert.match(execFileSync("cat", [trace], { encoding: "utf8" }), /sudo -n loginctl enable-linger alice/);
+      rmSync(trace);
+    }
     if (mode !== "registry") {
       env.ACTSPACE_PACKAGE_DIR = fixtures;
       if (mode !== "missing") writeFileSync(join(fixtures, "agent-cli-2.3.4.tgz"), "fixture");
@@ -113,8 +128,12 @@ for (const mode of ["registry", "local", "missing", "duplicate", "missing-platfo
     const firstTrace = execFileSync("cat", [trace], { encoding: "utf8" });
     env.TEST_LINGER = "yes";
     env.TEST_LINGER_EXIT = "1"; // Already enabled: must never attempt the denied enable operation.
-    assert.match(install(), /actspace:\/\/192\.168\.1\.2:4317/);
+    const plain = install();
+    assert.match(plain, /actspace:\/\/192\.168\.1\.2:4317/);
+    assert.match(plain, /Cloud public IP differs/);
     const output = execFileSync("cat", [trace], { encoding: "utf8" });
+    assert.match(output, /^\["pair"\]$/m);
+    assert.doesNotMatch(output, /sudo/);
     if (mode === "registry") assert.match(output, /@actspace\/agent-cli@2\.3\.4/);
     else {
       const invocation = output.split("\n").filter(line => line.startsWith('["install"')).map(line => JSON.parse(line))[0];
@@ -130,5 +149,16 @@ for (const mode of ["registry", "local", "missing", "duplicate", "missing-platfo
     assert.equal(execFileSync("cat", [envFile], { encoding: "utf8" }), "SECRET=preserved\n");
     assert.equal(execFileSync("cat", [data], { encoding: "utf8" }), "saved");
     assert.equal(execFileSync(process.execPath, ["-e", "process.stdout.write(String(require('fs').statSync(process.argv[1]).mode&511))", envFile], { encoding: "utf8" }), "384");
+    env.ACTSPACE_PAIR_ADDRESS = "192.0.2.10"; env.ACTSPACE_SSH_ALIAS = "EV2";
+    const paired = install();
+    assert.doesNotMatch(paired, /Cloud public IP differs/);
+    assert.match(execFileSync("cat", [trace], { encoding: "utf8" }), /^\["pair","--address","192\.0\.2\.10","--ssh-alias","EV2"\]$/m);
+    assert.match(paired, /^Mode: hand$/m);
+    // A provider left in host.json without its key in env counts as a hand (the Host skips it at start).
+    const hostJson = join(home, ".actspace/host.json");
+    writeFileSync(hostJson, JSON.stringify({ providers: [{ id: "deepseek", keyEnv: "DEEPSEEK_API_KEY" }], workspaces: [{ path: home }] }));
+    assert.match(install(), /^Mode: hand$/m);
+    writeFileSync(envFile, "SECRET=preserved\nDEEPSEEK_API_KEY=sk-test\n");
+    assert.match(install(), /^Mode: agent$/m);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

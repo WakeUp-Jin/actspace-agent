@@ -273,7 +273,8 @@
 | `hand.cancel` | 按 `callId` 取消 |
 | `hand.result` | 按 `callId` 取已经记下来的结果，或者接上还在执行的那一次 |
 | 事件 `hand-tools-changed` | 走已有的 `host.observe` 通道 |
-| `host.describe` 新增字段 | `role: "hand" \| "agent"`、`hostName`、`platform: { os, arch }`、`capabilities.hand` |
+| `host.setModel` | 已配对设备给服务器配置、更换或移除唯一的模型，空闲时才接受，写入后正常停机由 systemd 拉起，见[设计 5.1](agent-seed-deploy-and-remote-model.md#51-协议) |
+| `host.describe` 新增字段 | `role: "hand" \| "agent"`、`hostName`、`platform: { os, arch }`、`capabilities.hand`、`capabilities.setModel` |
 
 兼容规则（现在代码里是协议号全等，没有成文规则，这里定下来）：**加方法、加字段不升协议号，客户端按 `host.describe` 的 `capabilities` 判断对面会不会。** 旧桌面端连新服务器：看不到手，其余照常。新桌面端连旧服务器：`capabilities.hand` 不存在，不当它是手。
 
@@ -281,7 +282,8 @@
 
 - **IP + 端口直连，明文 `ws://`。** 去掉「非回环地址必须配 TLS」的限制（`agent-host` 的 `config.ts`、`server.ts` 各一处），TLS 变成可选。桌面端的地址校验（`remote-hosts/registry.ts` 的 `validateEndpoint`）接受 `ws://`。已有的 SSH 隧道方式保留。
 - 安装后默认监听 `0.0.0.0:4317`。
-- **连接码**：`actspace://192.168.1.20:4317/K7QD-M2XP`。安装脚本和 `actspace-agent pair` 都打印它。地址取默认路由所在网卡的 IP；云服务器的公网 IP 不在网卡上，用 `actspace-agent pair --address 公网IP` 指定，或者在桌面端手动改地址。
+- **连接码**：`actspace://192.168.1.20:4317/K7QD-M2XP`。安装脚本和 `actspace-agent pair` 都打印它。地址取默认路由所在网卡的 IP；云服务器的公网 IP 不在网卡上，用 `actspace-agent pair --address 公网IP` 指定，或者粘贴时在桌面端填公网地址（[设计第 4 节](agent-seed-deploy-and-remote-model.md#4-粘贴连接码内网地址)）。
+- **SSH 隧道码**：`actspace+ssh://别名:4317/K7QD-M2XP`，`pair --ssh-alias 别名` 在直连码之后多打印一行，两行共用一个配对码；手机端不能用。形式和别名规则见[设计第 3 节](agent-seed-deploy-and-remote-model.md#3-部署命令打印的内容)。
 - **配对码缩短**到 8 位（去掉容易看错的 `0 O 1 I L`），10 分钟有效，只能用一次。因为变短了，加一条：同一个配对码输错 5 次作废。按来源限速已经有了。
 - 服务器的显示名字默认取主机名，不用填。
 - 配对成功后和现在一样：桌面端拿到设备凭据，加密存在本机；服务器只存凭据的哈希。
@@ -321,9 +323,9 @@ curl -fsSL <安装脚本地址> | sh
 | Python | 不带。工具里需要时用服务器自己的 `python3` |
 | 位置 | 程序和数据都在 `~/.actspace/` 下，命令 `actspace-agent` 链接到 `~/.local/bin/` |
 | 默认配置 | 不配模型（手），工作区 `~/workspace`（安装时创建），监听 `0.0.0.0:4317` |
-| 开机自启 | 写 systemd 服务并启动。普通用户用用户级服务并开启 linger，root 用系统级服务 |
+| 开机自启 | 写 systemd 服务并启动。普通用户用用户级服务；linger 没开时先自动开，开不了就打印那一条命令后退出，不半途写服务；root 用系统级服务 |
 | 装完打印 | 版本、模式、工作区、连接码（demo 一的终端输出） |
-| 之后的命令 | `actspace-agent pair`、`model add`、`status`、`devices`、`revoke`、`upgrade`、`uninstall` |
+| 之后的命令 | `actspace-agent pair`（可加 `--address`、`--ssh-alias`）、`model add`（Anthropic 可加 `--auth-scheme`）、`status`、`devices`、`revoke`、`upgrade`、`uninstall` |
 | 搜索 key 等密钥 | 只能走环境变量，配置文件里没有字段。安装脚本建 `~/.actspace/env`，systemd 服务用 `EnvironmentFile` 读它；`model add` 写的模型 key 也放这里 |
 | 换下载源 | 环境变量 `ACTSPACE_REGISTRY`，默认 npmmirror，海外服务器可以改成 npm 官方 |
 

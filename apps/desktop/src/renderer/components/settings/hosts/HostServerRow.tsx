@@ -7,6 +7,8 @@ import { PlainButton } from "../../ui/PlainButton";
 import { cn } from "../../ui/cn";
 import { RunTargetDot, hostStateTone } from "../../composer/RunLocationMenu";
 import { Toggle } from "../SettingsPrimitives";
+import { HostModelEditor } from "./HostModelEditor";
+import { useHostModelChange } from "./use-host-model-change";
 import { HOST_STATE_NAMES, TOOLS_FOOTNOTE, TOOL_STATUS_MARKER, connectionError, hostAddress, modelSummary, roleLabel, toolCountLabel } from "./host-copy";
 
 export type HostServerRowProps = {
@@ -17,6 +19,8 @@ export type HostServerRowProps = {
   onToggleEnabled: (connectionId: string, enabled: boolean) => void;
   onReconnect: (hostId: string) => void;
   onRemove: (hostId: string) => void;
+  /** 改完服务器的模型之后：刷新服务器和手 / Agent 列表。 */
+  onModelChanged: () => Promise<unknown> | void;
 };
 
 const TAG_BASE = "inline-flex h-[18px] shrink-0 items-center gap-1 rounded-act-pill px-2 text-act-xxs font-medium leading-none whitespace-nowrap";
@@ -71,10 +75,13 @@ function HandToolsLink({ view, open, controls, onToggle }: { view: RemoteHandVie
 }
 
 /** 设置页「Agent 服务器」列表里的一行：状态点、名字 + 手 / Agent 标签、副行、开关、移除 / 重新连接。 */
-export function HostServerRow({ host, view, busy, onToggleEnabled, onReconnect, onRemove }: HostServerRowProps) {
+export function HostServerRow({ host, view, busy, onToggleEnabled, onReconnect, onRemove, onModelChanged }: HostServerRowProps) {
   const [open, setOpen] = useState(false);
   const toolsId = useId();
   const connected = host.state === "connected";
+  const change = useHostModelChange({ hostId: host.hostId, connectionId: host.id, connected, onCompleted: onModelChanged });
+  const restarting = change.restarting;
+  const modelButton = view?.canSetModel === true && (connected || change.open) ? (view.role === "agent" ? "更换模型" : "配置模型") : null;
   const role = view?.role ?? null;
   const models = role === "agent" && view ? modelSummary(view) : null;
   const switchLabel = role === "hand" ? "给本机会话使用" : role === "agent" ? "同时当作手" : null;
@@ -82,7 +89,7 @@ export function HostServerRow({ host, view, busy, onToggleEnabled, onReconnect, 
   return (
     <div role="listitem" aria-label={host.name}>
       <div className={cn("flex min-h-[52px] flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5", !connected && "[&_[data-dim]]:opacity-60")}>
-        <RunTargetDot tone={hostStateTone(host.state)} />
+        <RunTargetDot tone={restarting ? "pending" : hostStateTone(host.state)} />
         <div className="min-w-0 flex-1 basis-48">
           <div data-dim className="flex min-w-0 items-center gap-2 text-act-sm font-medium leading-snug text-text-main">
             <span className="min-w-0 truncate" title={host.name}>{host.name}</span>
@@ -90,7 +97,7 @@ export function HostServerRow({ host, view, busy, onToggleEnabled, onReconnect, 
           </div>
           <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-1 text-act-xs leading-relaxed text-text-faint">
             <span data-dim className="min-w-0 truncate font-mono" title={hostAddress(host)}>{hostAddress(host)}</span>
-            <span data-dim className="whitespace-nowrap">· {HOST_STATE_NAMES[host.state]}</span>
+            <span data-dim className="whitespace-nowrap">· {restarting ? "重启中" : HOST_STATE_NAMES[host.state]}</span>
             {connected && role === "hand" && view ? <><span aria-hidden="true">·</span><HandToolsLink view={view} open={open} controls={toolsId} onToggle={() => setOpen((value) => !value)} /></> : null}
             {connected && models ? <span className="whitespace-nowrap">· {models}</span> : null}
           </div>
@@ -102,11 +109,13 @@ export function HostServerRow({ host, view, busy, onToggleEnabled, onReconnect, 
           </div>
         ) : null}
         <div className="flex shrink-0 items-center gap-1.5">
-          {!connected ? <Button disabled={busy || host.state === "connecting"} onClick={() => onReconnect(host.id)}>重新连接</Button> : null}
+          {modelButton ? <Button variant="secondary" aria-expanded={change.open} disabled={busy || change.phase === "applying"} onClick={change.toggle}>{modelButton}</Button> : null}
+          {!connected && !restarting && change.failure?.code !== "not-reconnected" ? <Button disabled={busy || host.state === "connecting"} onClick={() => onReconnect(host.id)}>重新连接</Button> : null}
           <Button variant="ghost" disabled={busy} onClick={() => onRemove(host.id)}>移除</Button>
         </div>
       </div>
-      {host.error ? <p className="px-4 pb-2.5 text-act-xs text-on-danger" role="status">{connectionError(host.error)}</p> : null}
+      {change.open && view ? <HostModelEditor host={host} view={view} change={change} /> : null}
+      {host.error && !restarting ? <p className="px-4 pb-2.5 text-act-xs text-on-danger" role="status">{connectionError(host.error)}</p> : null}
       <div id={toolsId} role="region" aria-label={`${host.name} 的工具清单`} hidden={!showTools}>
         {showTools && view ? <ToolList view={view} /> : null}
       </div>

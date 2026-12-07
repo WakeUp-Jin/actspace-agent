@@ -1,5 +1,6 @@
 import type { ModelConnectionPort, ResolvedModelConnection } from "@actspace/shared";
 import { resolveEnvModelProvider } from "./env-model-provider.js";
+import { resolveAuthScheme } from "./llm-adapter.js";
 import type { HostConfig } from "../config.js";
 
 /** 独立 Host 的默认连接；每次评估时读取环境，不保存凭据。 */
@@ -20,9 +21,9 @@ export function createHostModelConnectionPort(config: Pick<HostConfig, "provider
     const providers = [...config.providers].sort((a, b) => Number(config.defaultModel?.startsWith(`${b.id}/`) ?? false) - Number(config.defaultModel?.startsWith(`${a.id}/`) ?? false));
     for (const provider of providers) {
       const model = requested.startsWith(`${provider.id}/`) ? requested.slice(provider.id.length + 1) : requested;
-      const apiKey = env[provider.keyEnv];
+      const apiKey = env[provider.keyEnv], authScheme = resolveAuthScheme(provider, env);
       if (!provider.models.includes(model) || !apiKey?.trim()) continue;
-      return { model, provider: provider.id, api: provider.type, baseUrl: provider.baseUrl, apiKey, ...(env.LLM_AUTH_SCHEME === "bearer" || env.LLM_AUTH_SCHEME === "x-api-key" ? { authScheme: env.LLM_AUTH_SCHEME } : {}), ...(env.LLM_PROXY_URL ? { proxyUrl: env.LLM_PROXY_URL } : {}) };
+      return { model, provider: provider.id, api: provider.type, baseUrl: provider.baseUrl, apiKey, ...(authScheme === undefined ? {} : { authScheme }), ...(env.LLM_PROXY_URL ? { proxyUrl: env.LLM_PROXY_URL } : {}) };
     }
     return undefined;
   };

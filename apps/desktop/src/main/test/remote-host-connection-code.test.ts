@@ -50,6 +50,20 @@ it("falls back to the address as the name when the server does not answer host.d
   expect(connection.name).toBe("127.0.0.1");
 });
 
+it("uses 改用的地址 in place of the host in the code and keeps the port and the pairing code", async () => {
+  const f = await fixture();
+  const connection = await f.registry.addByCode(`actspace://10.0.0.5:${f.port}/K7QD-M2XP`, undefined, "127.0.0.1");
+  expect(connection).toMatchObject({ state: "connected", endpoint: { kind: "wss", url: `ws://127.0.0.1:${f.port}/rpc` } });
+  expect(f.paired).toEqual(["K7QDM2XP"]);
+});
+
+it("treats an empty 改用的地址 as the address in the code and rejects an address that is not a host", async () => {
+  const f = await fixture();
+  const connection = await f.registry.addByCode(`actspace://127.0.0.1:${f.port}/K7QD-M2XP`, undefined, "  ");
+  expect(connection.endpoint).toEqual({ kind: "wss", url: `ws://127.0.0.1:${f.port}/rpc` });
+  for (const bad of ["bad host/x", "127.0.0.1:4317"]) await expect(f.registry.addByCode(`actspace://127.0.0.1:${f.port}/K7QD-M2XP`, undefined, bad)).rejects.toThrow("Invalid connection code");
+});
+
 it("rejects text that is not a connection code without touching the network", async () => {
   const f = await fixture();
   for (const text of ["", "K7QD-M2XP", "https://h:1/K7QD-M2XP", `actspace://127.0.0.1:${f.port}/short`, "actspace://h:99999/K7QD-M2XP"]) await expect(f.registry.addByCode(text)).rejects.toThrow("Invalid connection code");

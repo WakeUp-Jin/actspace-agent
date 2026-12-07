@@ -14,6 +14,12 @@ export type NodePiAiProvider = {
   readonly authScheme?: "x-api-key" | "bearer";
 };
 
+/** Anthropic 的认证方式：provider 自己的 `authScheme`，没有就沿用进程级 `LLM_AUTH_SCHEME`，再没有就是默认的 `x-api-key`（返回 undefined）。 */
+export function resolveAuthScheme(provider: { readonly authScheme?: "x-api-key" | "bearer" }, env: NodeJS.ProcessEnv): "x-api-key" | "bearer" | undefined {
+  if (provider.authScheme !== undefined) return provider.authScheme;
+  return env.LLM_AUTH_SCHEME === "bearer" || env.LLM_AUTH_SCHEME === "x-api-key" ? env.LLM_AUTH_SCHEME : undefined;
+}
+
 export class NodeLlmAdapter implements LlmAdapter {
   readonly adapterVersion = "actspace.cli-pi-ai.v3";
   readonly #proxies = new ProviderProxyPool();

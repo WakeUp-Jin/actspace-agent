@@ -560,7 +560,7 @@ export const SettingsInput = forwardRef<
         "h-[30px] min-w-0 rounded-act-sm border bg-surface px-2.5 text-act-sm text-text-main outline-none transition-colors placeholder:text-text-subtle",
         "hover:border-line-strong focus-visible:border-focus-ring focus-visible:ring-[3px] focus-visible:ring-focus-ring/15",
         "disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:border-line max-[600px]:w-full",
-        invalid ? "border-danger" : "border-line",
+        invalid ? "border-danger aria-invalid:focus-visible:border-danger aria-invalid:focus-visible:ring-danger/15" : "border-line",
         numeric && "text-right tabular-nums",
         mono && "font-mono text-act-xs",
         INPUT_WIDTH[width],

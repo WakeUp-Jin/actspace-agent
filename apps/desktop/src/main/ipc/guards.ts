@@ -83,8 +83,17 @@ const connectionDraft: Fields = { templateId: "string", apiKey: "string", label:
 const connectionModels = listOf(nested({ apiModel: "string", providerFacts: "record?", overrides: "record?" }));
 const SECRET_PROVIDER_IDS: readonly string[] = [...PROVIDER_IDS, ...SEARCH_PROVIDER_IDS, "image-generation", "speech-minimax"];
 const providerInput = shape({ provider: oneOf(SECRET_PROVIDER_IDS) }, "Invalid provider");
-/** 握手和配对只能由 main 自己发起，renderer 不能通过 `hosts.call` 调用。 */
-const MAIN_ONLY_HOST_METHODS: readonly string[] = ["host.hello", "auth.pair", "auth.resume"];
+/** 握手和配对只能由 main 自己发起；`host.setModel` 要带 Key 并等服务器重启，只能经 `hosts.setModel`。renderer 不能通过 `hosts.call` 调用它们。 */
+const MAIN_ONLY_HOST_METHODS: readonly string[] = ["host.hello", "auth.pair", "auth.resume", "host.setModel"];
+const boundedString = (max: number) => (value: unknown): boolean => typeof value === "string" && value.length > 0 && value.length <= max;
+const hostModelSource = (value: unknown): boolean => {
+  if (!isRecord(value)) return false;
+  if (value.kind === "local") return matches(value, { providerId: oneOf(PROVIDER_IDS), connectionId: boundedString(256), model: boundedString(512) });
+  return value.kind === "manual" && matches(value, {
+    type: oneOf(["openai-completions", "openai-responses", "anthropic-messages"]), baseUrl: boundedString(2048),
+    authScheme: optional(oneOf(["bearer", "x-api-key"])), model: boundedString(512), key: boundedString(4096),
+  });
+};
 
 const usageRequestId: IpcGuard = input => !isRecord(input) || typeof input.requestId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(input.requestId) ? "Invalid Usage request id" : null;
 const usageInput: IpcGuard = input => {
@@ -412,7 +421,9 @@ const GUARDS: ReadonlyArray<readonly [InvokeSpec<unknown, unknown>, IpcGuard]> =
   [contract.hosts.add, shape({ name: "string", code: "string", endpoint: "record", requestId: "string?" }, "Invalid Host connection")],
   [contract.hosts.cancelPairing, shape({ requestId: "string" }, "Invalid pairing request")],
   [contract.hosts.remove, connectionId],
-  [contract.hosts.addByCode, shape({ code: "string", requestId: "string?" }, "Invalid connection code")],
+  [contract.hosts.addByCode, shape({ code: "string", requestId: "string?", address: "string?" }, "Invalid connection code")],
+  [contract.hosts.modelSources, NO_INPUT],
+  [contract.hosts.setModel, shape({ hostId: boundedString(128), requestId: boundedString(128), source: nullable(hostModelSource) }, "Invalid Host model change")],
   [contract.hosts.handList, NO_INPUT],
   [contract.hosts.setHandEnabled, shape({ connectionId: "string", enabled: "boolean" }, "Invalid Host hand setting")],
   [contract.hosts.reconnect, connectionId],

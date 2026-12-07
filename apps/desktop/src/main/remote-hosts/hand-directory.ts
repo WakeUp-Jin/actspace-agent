@@ -9,6 +9,8 @@ type HostState = {
   toolsState: RemoteHandView["toolsState"];
   /** Bumped on every load and on every reconnect; a result for an older load is dropped. */
   load: number;
+  /** How many `host.describe` results have been stored; a model change waits for it to grow after the restart. */
+  described: number;
   wasConnected: boolean;
 };
 
@@ -36,13 +38,16 @@ export class RemoteHandDirectory {
 
   dispose(): void { this.#detach?.(); this.#detach = undefined; this.#registry = undefined; this.#listeners.clear(); }
 
+  /** How many times `host.describe` has been (re)read for this server; 0 when unknown. */
+  describedCount(hostId: string): number { return this.#hosts.get(hostId)?.described ?? 0; }
+
   subscribe(listener: () => void): () => void { this.#listeners.add(listener); return () => { this.#listeners.delete(listener); }; }
 
   #notify(): void { for (const listener of [...this.#listeners]) { try { listener(); } catch { /* observer */ } } }
 
   #state(hostId: string): HostState {
     let state = this.#hosts.get(hostId);
-    if (state === undefined) { state = { toolsState: "none", load: 0, wasConnected: false }; this.#hosts.set(hostId, state); }
+    if (state === undefined) { state = { toolsState: "none", load: 0, described: 0, wasConnected: false }; this.#hosts.set(hostId, state); }
     return state;
   }
 
@@ -82,7 +87,7 @@ export class RemoteHandDirectory {
     try {
       const describe = await registry.call(hostId, "host.describe", {}) as HostDescribeResult;
       if (state.load !== load || this.#hosts.get(hostId) !== state) return;
-      state.describe = describe;
+      state.describe = describe; state.described++;
     } catch {
       if (state.load !== load) return;
       state.toolsState = "error"; this.#notify(); return;
@@ -129,6 +134,7 @@ export class RemoteHandDirectory {
         toolsState: state?.toolsState ?? "none",
         tools: (state?.tools?.tools ?? []).map(tool => { const checked = checkProxyToolName(prefix, tool.name); return { name: tool.name, proxyName: checked.name, status: checked.ok ? "ok" : checked.reason }; }),
         sandbox: state?.tools?.sandbox ?? null,
+        canSetModel: describe?.capabilities.setModel === true,
         modelCount: describe?.models.length ?? 0,
         firstModel: describe?.models[0]?.name ?? null,
       };

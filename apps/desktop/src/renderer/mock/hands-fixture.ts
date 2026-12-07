@@ -20,6 +20,8 @@ export type MockHandSeed = {
   sandbox?: boolean;
   modelCount?: number;
   firstModel?: string;
+  /** 服务器支持从桌面端配模型（`capabilities.setModel`）；默认支持，旧服务器写 false。 */
+  canSetModel?: boolean;
 };
 
 const states = new WeakMap<MockDb, Map<string, MockHandSeed>>();
@@ -66,7 +68,16 @@ function viewOf(db: MockDb, host: HostConnection): RemoteHandView {
     sandbox: connected && seed ? seed.sandbox ?? true : null,
     modelCount: role === "agent" ? seed?.modelCount ?? 1 : 0,
     firstModel: role === "agent" ? seed?.firstModel ?? "deepseek-chat" : null,
+    canSetModel: seed?.canSetModel ?? true,
   };
+}
+
+/** 改完服务器的模型：`model` 为 null 回到「手」，否则变成配了这个模型的 Agent。 */
+export function setHandModel(db: MockDb, connectionId: string, model: string | null): void {
+  const seed = stateOf(db).get(connectionId);
+  stateOf(db).set(connectionId, model === null
+    ? { ...seed, role: "hand", enabled: true, tools: seed?.tools ?? MOCK_HAND_TOOLS.slice(0, 9), modelCount: 0, firstModel: undefined }
+    : { ...seed, role: "agent", modelCount: 1, firstModel: model });
 }
 
 export function mockHandViews(db: MockDb): RemoteHandView[] {
@@ -88,6 +99,10 @@ export function mockHostDescription(db: MockDb, hostId: string) {
   };
 }
 
+export function emitMockHands(clock: MockClock): void {
+  clock.emit("hostHandsChanged", mockHandViews(clock.db));
+}
+
 export function createHandsMock(clock: MockClock): Pick<DesktopBridge["hosts"], "handList" | "setHandEnabled" | "addByCode"> {
   const { db } = clock;
   const emit = () => clock.emit("hostHandsChanged", mockHandViews(db));
@@ -100,15 +115,22 @@ export function createHandsMock(clock: MockClock): Pick<DesktopBridge["hosts"], 
       stateOf(db).set(connectionId, { role: "agent", ...seed, enabled });
       emit();
     },
-    addByCode: async ({ code }) => {
+    addByCode: async ({ code, address }) => {
       const parsed = parseConnectionCode(code);
-      if (!parsed) throw new Error("Invalid connection code");
+      if (parsed === null) throw new Error("Invalid connection code");
       const id = db.nextId("conn");
-      const host: HostConnection = {
+      // 直连码用「改用的地址」换掉主机；SSH 码开隧道到别名，名字就是别名。
+      const host: HostConnection = parsed.kind === "ssh" ? {
         id,
-        hostId: `${slug(parsed.host)}-${id}`,
-        name: parsed.host,
-        endpoint: { kind: "wss", url: `ws://${parsed.host}:${parsed.port}/host` },
+        hostId: `${slug(parsed.alias)}-${id}`,
+        name: parsed.alias,
+        endpoint: { kind: "ssh", alias: parsed.alias, port: parsed.port },
+        state: "connected",
+      } : {
+        id,
+        hostId: `${slug(address || parsed.host)}-${id}`,
+        name: address || parsed.host,
+        endpoint: { kind: "wss", url: `ws://${address || parsed.host}:${parsed.port}/host` },
         state: "connected",
       };
       db.hosts = [...db.hosts, host];

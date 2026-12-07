@@ -70,6 +70,21 @@ export async function setEnvFileValue(path: string, name: string, value: string)
   await rename(temp, path);
 }
 
+/** Removes `name` from the env file (nothing happens when it, or the file, is not there). */
+export async function removeEnvFileValue(path: string, name: string): Promise<void> {
+  if (!/^[A-Z_][A-Z0-9_]*$/.test(name)) throw new Error(`Invalid environment variable name: ${name}`);
+  let text: string;
+  try { text = await readFile(path, "utf8"); } catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return; throw error; }
+  const pattern = new RegExp(`^\\s*${name}\\s*=`);
+  const lines = text.split(/\r?\n/);
+  const kept = lines.filter(line => !pattern.test(line));
+  if (kept.length === lines.length) return;
+  const temp = `${path}.tmp-${process.pid}`;
+  await writeFile(temp, kept.join("\n"), { mode: 0o600 });
+  await chmod(temp, 0o600);
+  await rename(temp, path);
+}
+
 /** Puts the secrets file's values into `env` where the process has none; the environment the server was started with wins. */
 export async function loadEnvFileInto(path: string, env: NodeJS.ProcessEnv = process.env): Promise<void> {
   for (const [name, value] of Object.entries(await readEnvFile(path))) if (env[name] === undefined) env[name] = value;

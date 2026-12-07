@@ -44,6 +44,7 @@ export function HostConnectionsSettings() {
               onToggleEnabled={(connectionId, enabled) => void perform(() => hostsApi.setHandEnabled({ connectionId, enabled }))}
               onReconnect={(id) => void perform(() => hostsApi.reconnect(id))}
               onRemove={(id) => void perform(() => hostsApi.remove(id))}
+              onModelChanged={() => Promise.all([hostDirectory.refresh(), handDirectory.refresh()])}
             />
           ))}
         </div>
