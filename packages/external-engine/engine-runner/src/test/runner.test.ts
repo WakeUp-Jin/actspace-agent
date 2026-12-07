@@ -51,7 +51,7 @@ type Setup = {
   scenario?: string;
   permission?: EnginePermissionMode;
   signal?: AbortSignal;
-  broker?: (request: ApprovalRequest) => ApprovalDecision | Promise<ApprovalDecision>;
+  broker?: (request: ApprovalRequest, signal: AbortSignal) => ApprovalDecision | Promise<ApprovalDecision>;
   autoReview?: (callId: string) => { approved: boolean; reason?: string };
   supplements?: EngineTurnInput["supplements"];
   entrance?: EngineTurnInput["entrance"];
@@ -78,10 +78,10 @@ async function run(setup: Setup = {}) {
     ...(setup.entrance ? { entrance: setup.entrance } : {}),
     ...(setup.commands ? { prompt: async () => ({ commands: true, system: "SYS" }) } : {}),
     approval: {
-      broker: async (request) => {
+      broker: async (request, signal) => {
         brokered.push(request);
         if (!setup.broker) throw new Error("no broker");
-        return setup.broker(request);
+        return setup.broker(request, signal);
       },
       ...(setup.autoReview ? { autoReview: async (input) => setup.autoReview!(input.callId) } : {}),
     },
@@ -163,6 +163,66 @@ describe("engine runner", () => {
     expect(result.reason).toBe("failed");
     expect(result.error).toContain("fixture startup failed");
     expect(types(events)).toEqual(["turn/start", "user/message", "turn/end"]);
+  });
+
+  it("keeps an insert made while a tool runs inside the same turn and steers it after that tool finished", async () => {
+    // 验收 E6：运行中被「引导」的消息要在这一轮两步之间消费，不能变成下一轮（只有一个 turn/start）。
+    let ready = false, claimed = false;
+    const { result, trace, live, events } = await run({
+      onLive: (event) => { if (event.kind === "tool-started") ready = true; },
+      supplements: { has: () => ready && !claimed, claim: async () => { claimed = true; return [{ id: "ins-3", content: "DATE TOO" }]; } },
+    });
+    expect(result.reason).toBe("completed");
+    expect(types(events).filter((type) => type === "turn/start")).toHaveLength(1);
+    expect(await readFile(trace, "utf8")).toContain("DATE TOO");
+    const kinds = live.map((event) => event.kind === "inbox-claimed" ? `inbox:${event.messageId}:${event.source}` : event.kind);
+    expect(kinds.indexOf("tool-finished")).toBeGreaterThan(-1);
+    expect(kinds.indexOf("inbox:ins-3:steer")).toBeGreaterThan(kinds.indexOf("tool-finished"));
+  });
+
+  it("tells the live channel every tool ended and the run finished, like AgentLoop (acceptance BUG-2)", async () => {
+    const { result, events, live } = await run();
+    expect(result.reason).toBe("completed");
+    const finished = live.filter((event) => event.kind === "tool-finished");
+    expect(finished).toHaveLength(1);
+    const call = data<{ callId: string }>(events, "tool/call")[0]!;
+    expect(finished[0]).toMatchObject({ callId: call.callId, name: "Bash", result: { status: "completed", summary: expect.stringContaining("echo OK") } });
+    const resultSeq = events.find((event) => event.type === "tool/result")!.seq;
+    expect(finished[0]!.resultEventId).toBe(`v2-${resultSeq}`);
+    const last = live.at(-1)!;
+    expect(last).toMatchObject({ kind: "run-state", message: "completed", agentRunId: "run-1" });
+    expect(live.filter((event) => event.kind === "run-state" && ["completed", "aborted", "failed"].includes(event.message ?? ""))).toHaveLength(1);
+  });
+
+  it("ends a stopped run with an aborted run-state and an aborted tool-finished for the running tool", async () => {
+    const controller = new AbortController();
+    const { result, live } = await run({
+      scenario: "approval", signal: controller.signal,
+      broker: (_request, signal) => new Promise<ApprovalDecision>((_resolve, reject) => {
+        signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+        controller.abort("user-stop");
+      }),
+    });
+    expect(result.reason).toBe("aborted");
+    const finished = live.filter((event) => event.kind === "tool-finished");
+    expect(finished).toHaveLength(1);
+    expect(finished[0]!.result?.status).toBe("aborted");
+    expect(live.at(-1)).toMatchObject({ kind: "run-state", message: "aborted" });
+  });
+
+  it("ends a stop during streaming text with an aborted run-state", async () => {
+    const controller = new AbortController();
+    const { live } = await run({
+      scenario: "hold", signal: controller.signal,
+      onLive: (event) => { if (event.kind === "assistant-delta") controller.abort("user-stop"); },
+    });
+    expect(live.at(-1)).toMatchObject({ kind: "run-state", message: "aborted" });
+  });
+
+  it("ends a failed run with a failed run-state carrying the CLI error", async () => {
+    const { result, live } = await run({ scenario: "api-error" });
+    expect(result.reason).toBe("failed");
+    expect(live.at(-1)).toMatchObject({ kind: "run-state", message: "failed", failure: { message: "fixture API failure", retryable: false } });
   });
 
   it("sends a mid-run insert with steer after the step that was running", async () => {

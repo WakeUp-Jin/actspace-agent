@@ -144,14 +144,22 @@ export async function runEngineTurn(input: EngineTurnInput): Promise<EngineTurnR
     const current = step;
     if (current === undefined) return;
     const events = [];
+    const calls: Call[] = [];
     while (current.committed < current.calls.length) {
       const call = current.calls[current.committed]!;
       const outcome = current.results.get(call.callId);
       if (outcome === undefined) break;
       events.push(resultEvent(current, call, outcome));
+      calls.push(call);
       current.committed += 1;
     }
-    if (events.length > 0) await session.appendMany(events);
+    if (events.length === 0) return;
+    const written = await session.appendMany(events);
+    // 和 AgentLoop 一样：结果写进日志后发 tool-finished，界面的工具行靠它从 Running 收尾（停止时的 aborted 也走这里）。
+    written.forEach((event, index) => {
+      const call = calls[index]!;
+      live({ kind: "tool-finished", stepId: current.stepId, requestId: current.requestId, callId: call.callId, name: call.toolName, result: event.data as unknown as NonNullable<EngineLiveEvent["result"]>, resultEventId: `v2-${event.seq}` });
+    });
   };
 
   const closeStep = async (reason: StepEnd, force?: "aborted" | "outcome-unknown"): Promise<void> => {
@@ -191,12 +199,20 @@ export async function runEngineTurn(input: EngineTurnInput): Promise<EngineTurnR
   };
 
   const finish = async (settled: Settled): Promise<EngineTurnResult> => {
-    if (turnOpen) {
-      await write("turn/end", {
-        turnId, reason: settled.outcome,
-        ...(settled.outcome === "failed" ? { failure: { code: FAILURE_CODES.failed, message: settled.error ?? "外部引擎失败" } } : {}),
+    try {
+      if (turnOpen) {
+        await write("turn/end", {
+          turnId, reason: settled.outcome,
+          ...(settled.outcome === "failed" ? { failure: { code: FAILURE_CODES.failed, message: settled.error ?? "外部引擎失败" } } : {}),
+        });
+        turnOpen = false;
+      }
+    } finally {
+      // 和 AgentLoop 一样给界面一个这一轮结束的信号：agent_run_finished / aborted / failed 都由它转出，缺了就会一直停在运行中。
+      live({
+        kind: "run-state", message: settled.outcome,
+        ...(settled.outcome === "failed" ? { failure: { kind: FAILURE_CODES.failed, message: settled.error ?? "外部引擎失败", retryable: false } } : {}),
       });
-      turnOpen = false;
     }
     return Object.freeze({ agentRunId, turnId, reason: settled.outcome, steps, finalText, ...(settled.error === undefined ? {} : { error: settled.error }) });
   };

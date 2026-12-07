@@ -20,7 +20,7 @@ export type EngineTurnResult = {
 
 /** 实时通道的事件：形状同 `AgentLoopLiveEvent` 里运行器用到的那几种。 */
 export type EngineLiveEvent = {
-  readonly kind: "assistant-delta" | "run-state" | "tool-prepared" | "tool-started" | "inbox-claimed";
+  readonly kind: "assistant-delta" | "run-state" | "tool-prepared" | "tool-started" | "tool-finished" | "inbox-claimed";
   readonly sessionId: string;
   readonly agentRunId: string;
   readonly turnId: string;
@@ -32,6 +32,11 @@ export type EngineLiveEvent = {
   readonly callId?: string;
   readonly name?: string;
   readonly arguments?: RuntimeJsonValue;
+  /** `tool-finished`：和 `tool/result` 日志同一份内容，界面据此收尾工具行（形状同 `AgentLoopLiveEvent`）。 */
+  readonly result?: { readonly status: "completed" | "failed" | "denied" | "aborted" | "outcome-unknown"; readonly [field: string]: unknown };
+  readonly resultEventId?: string;
+  /** `run-state` 的 `failed`：失败原因（同 `AgentLoopLiveEvent`）。 */
+  readonly failure?: { readonly kind: string; readonly message: string; readonly retryable: boolean };
   readonly source?: string;
   readonly parentSessionId?: string;
   readonly parentCallId?: string;
