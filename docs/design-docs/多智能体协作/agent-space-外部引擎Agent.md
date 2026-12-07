@@ -162,7 +162,7 @@
 | --- | --- | --- |
 | 启动 | `claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages` | `codex app-server`，标准输入输出上逐行 JSON |
 | 开始一轮 | 往标准输入写一行 `user` 消息 | `thread/start` 或 `thread/resume`，再 `turn/start` |
-| 中途插入 | 再写一行 `user` 消息，并进当前这一轮 | `turn/steer`，并进当前这一轮 |
+| 中途插入 | 再写一行 `user` 消息。工具结果之后才到的插入，CLI 会在当前 `result` 之后另起一段处理，所以有未确认的插入时，收到 `result` 先等最多 400 ms 的 `system init`，等到就把后半段并进这一轮 | `turn/steer`，并进当前这一轮 |
 | 中断 | 写一行 `control_request`（`interrupt`），进程还活着 | `turn/interrupt`，会话还能用 |
 | 接上旧会话 | `--resume <会话编号>` | `thread/resume` |
 | 提示 | `--append-system-prompt` | `thread/start` 的 `developerInstructions` |
@@ -287,7 +287,8 @@
 
 | 事项 | 做法 |
 | --- | --- |
-| 形式 | 主目录 `run/` 下的套接字文件 `entrance.sock`（目录 0700、文件 0600），只有当前用户能读写；Windows 用按数据目录区分的命名管道，没有实机验过。启动时替换同名残留，退出时删掉 |
+| 形式 | 主目录 `run/` 下的套接字文件 `entrance.sock`（目录 0700、文件 0600），只有当前用户能读写；路径超过 100 字节（macOS 上限 104）时改用 `/tmp/actspace-<uid>-<数据目录哈希>/entrance.sock`。Windows 用按数据目录区分的命名管道，没有实机验过。启动时替换同名残留，退出时删掉 |
+| 起不来时 | 只记日志，服务照常存在但不可用，命令返回退出码 3；不拖垮 Host。不持久化的运行（CLI 默认）里入口不开、不建 `run/`，名册的两个固定 Agent 也只放内存 |
 | 谁开 | 桌面应用启动时开，退出时关 |
 | 协议 | 一行一个 JSON 请求，一行一个 JSON 回应。单行超过 1 MB 返回 `REQUEST_TOO_LARGE` 并断开 |
 | 方法怎么登记 | 一张表，按「对象.动作」命名，比如 `space.message` |
