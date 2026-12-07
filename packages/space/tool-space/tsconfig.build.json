@@ -16,6 +16,9 @@
       "path": "./../../composition/cordis-adapter/tsconfig.build.json"
     },
     {
+      "path": "./../../local-entrance/local-entrance/tsconfig.build.json"
+    },
+    {
       "path": "./../../session/session-transcript/tsconfig.build.json"
     },
     {

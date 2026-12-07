@@ -37,6 +37,7 @@
     "@actspace/tool-runtime": "workspace:*",
     "@actspace/context-engine": "workspace:*",
     "@actspace/context-assembly": "workspace:*",
+    "@actspace/local-entrance": "workspace:*",
     "@actspace/session-transcript": "workspace:*"
   },
   "devDependencies": {
