@@ -180,6 +180,20 @@ describe("engine runner", () => {
     expect(kinds.indexOf("inbox:ins-3:steer")).toBeGreaterThan(kinds.indexOf("tool-finished"));
   });
 
+  it("keeps the turn open for a Claude steer the CLI answers after its first result and records that answer (E6 recheck)", async () => {
+    let ready = false, claimed = false;
+    const { result, events } = await run({
+      scenario: "late-steer",
+      onLive: (event) => { if (event.kind === "tool-started") ready = true; },
+      supplements: { has: () => ready && !claimed, claim: async () => { claimed = true; return [{ id: "ins-4", content: "DATE TOO" }]; } },
+    });
+    expect(result.reason).toBe("completed");
+    expect(result.finalText).toContain("QUEUED DATE TOO");
+    expect(types(events).filter((type) => type === "turn/start")).toHaveLength(1);
+    const texts = data<{ content: { type: string; text?: string }[] }>(events, "assistant/message").flatMap((message) => message.content).filter((block) => block.type === "text").map((block) => block.text);
+    expect(texts.join("\n")).toContain("QUEUED DATE TOO");
+  });
+
   it("tells the live channel every tool ended and the run finished, like AgentLoop (acceptance BUG-2)", async () => {
     const { result, events, live } = await run();
     expect(result.reason).toBe("completed");

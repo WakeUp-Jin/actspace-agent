@@ -17,6 +17,7 @@ if (scenario === "startup-error") {
 const send = (value) => process.stdout.write(JSON.stringify(value) + "\n");
 let turn = 0,
   active = false;
+const queued = [];
 function text(value, suffix) {
   const id = `claude-${turn}-${suffix}`;
   send({ type: "stream_event", event: { type: "message_start", message: { id } } });
@@ -89,6 +90,8 @@ input.on("line", (line) => {
   } else if (m.type === "user") {
     if (active) {
       if (scenario === "hold") finish("STEER " + m.message.content);
+      // 像真 CLI：工具边界之后到的输入排队，当前回复结束（result）后另起一段（先发 system init）。
+      if (scenario === "late-steer") queued.push(m.message.content);
       return;
     }
     turn++;
@@ -129,7 +132,22 @@ input.on("line", (line) => {
           ],
         },
       });
-      finish();
+      if (scenario === "late-steer") {
+        // 工具结果之后、result 之前留一小段时间，让运行器在这段时间里 steer。
+        setTimeout(() => {
+          finish();
+          if (queued.length === 0) return;
+          const content = queued.splice(0).join("\n");
+          turn++;
+          active = true;
+          send({ type: "system", subtype: "init" });
+          setTimeout(() => {
+            text("QUEUED " + content, "queued");
+            send({ type: "result", subtype: "success", is_error: false });
+            active = false;
+          }, 50);
+        }, 150);
+      } else finish();
     }
   } else if (m.type === "control_response") {
     send({

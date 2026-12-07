@@ -246,6 +246,30 @@ for (const engine of ["claude-code", "codex"] as const)
       expect((await turn(p)).at(-1)).toMatchObject({ outcome: "failed", error: "fixture API failure" });
     });
   });
+it("keeps a Claude turn open for a steer the CLI queued past the tool boundary (acceptance E6)", async () => {
+  // 真 CLI：工具边界之后到的 steer 排队，result 之后才另起一段（先发 system init）；之前这里就发 turn-end，插入的回答被丢。
+  const { p } = await start("claude-code", "late-steer");
+  await p.send("hello");
+  const events: EngineEvent[] = [];
+  for await (const event of p.events) {
+    events.push(event);
+    if (event.type === "tool-result") await p.steer("DATE TOO");
+    if (event.type === "turn-end") break;
+  }
+  const texts = events.filter((e) => e.type === "assistant-text").map((e) => (e.type === "assistant-text" ? e.text : ""));
+  expect(texts).toContain("QUEUED DATE TOO");
+  expect(events.filter((e) => e.type === "turn-end")).toHaveLength(1);
+  expect(events.at(-1)).toEqual({ type: "turn-end", outcome: "completed" });
+  expect(events.findIndex((e) => e.type === "assistant-text" && e.text === "QUEUED DATE TOO")).toBeLessThan(events.findIndex((e) => e.type === "turn-end"));
+});
+it("ends the turn shortly after a steer the CLI absorbed into the same reply", async () => {
+  const { p } = await start("claude-code", "hold");
+  await p.send("hello");
+  await p.steer("inserted");
+  const started = Date.now();
+  expect((await turn(p)).at(-1)).toEqual({ type: "turn-end", outcome: "completed" });
+  expect(Date.now() - started).toBeLessThan(1500);
+});
 it("attaches thinking only to text and matches split Claude block indexes", async () => {
   const { p } = await start("claude-code", "thinking");
   await p.send("hello");

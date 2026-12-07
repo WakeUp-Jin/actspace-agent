@@ -14,6 +14,9 @@ import type {
 } from "./protocol.js";
 import type { EngineEvent, EngineStartOptions } from "./types.js";
 
+/** 有没确认的 steer 时，`result` 之后等 CLI 的 `system init`（实测 15 ms 内到）的时间。 */
+const STEER_SETTLE_MS = 400;
+
 export function claudeRecordPath(cwd: string, sessionId: string, home = homedir()): string {
   let path = resolve(cwd);
   try {
@@ -31,6 +34,10 @@ export class ClaudeProcess extends DriverProcess {
   #usage: Extract<EngineEvent, { type: "usage" }> | undefined;
   #approvals = new Map<string, unknown>();
   #texts = new Set<string>();
+  /** 这一轮里发给 CLI 的 steer 还没有确认被当成输入的条数。 */
+  #steers = 0;
+  /** `result` 已到、因还有没确认的 steer 而暂缓结束这一轮时的等待。 */
+  #held: { readonly timer: NodeJS.Timeout; readonly outcome: "completed" | "failed"; readonly error: string | undefined } | undefined;
   constructor(command: string, opts: EngineStartOptions) {
     super(opts);
     this.externalId = opts.resumeId ?? randomUUID();
@@ -75,6 +82,7 @@ export class ClaudeProcess extends DriverProcess {
   }
   async send(text: string): Promise<void> {
     this.begin();
+    this.#steers = 0;
     try {
       this.#user(text);
     } catch (error) {
@@ -85,10 +93,12 @@ export class ClaudeProcess extends DriverProcess {
   async steer(text: string): Promise<void> {
     this.requireActive();
     this.#user(text);
+    this.#steers += 1;
   }
   async interrupt(): Promise<void> {
     if (!this.active || this.wire.dead) return;
     this.interrupted = true;
+    this.#endHeld();
     await this.#control({ subtype: "interrupt" });
   }
   async respond(requestId: string, decision: "allow" | "deny"): Promise<void> {
@@ -165,6 +175,15 @@ export class ClaudeProcess extends DriverProcess {
     }
     // Subagent messages have their own result frames and cannot end the parent's turn.
     if (!this.active || message.parent_tool_use_id) return;
+    if (message.type === "system") {
+      // 暂缓结束时收到 init：CLI 开始处理排在后面的 steer，这一轮还没完。
+      if (message.subtype === "init" && this.#held) {
+        clearTimeout(this.#held.timer);
+        this.#held = undefined;
+        this.#steers = Math.max(0, this.#steers - 1);
+      }
+      return;
+    }
     if (message.type === "stream_event") {
       const event = record<ClaudeEvent>(message.event);
       if (event.type === "message_start") {
@@ -244,15 +263,36 @@ export class ClaudeProcess extends DriverProcess {
         Array.isArray(message.errors) && message.errors.length
           ? message.errors.join("\n")
           : message.result || message.subtype;
-      this.finish(
-        this.interrupted ? "interrupted" : message.is_error ? "failed" : "completed",
-        message.is_error && !this.interrupted ? firstLine(error) : undefined,
-      );
       this.#approvals.clear();
       this.#texts.clear();
       this.#streamTextIndexes.clear();
       this.#thinking = "";
+      const outcome = message.is_error ? "failed" : "completed";
+      const failure = message.is_error ? firstLine(error) : undefined;
+      // Claude Code 把运行中收到的 steer 排队：只有在工具边界之前到的才并进当前回复，之后到的会在 `result` 之后当成
+      // 下一次输入另起一段（先发 `system init`）。有没确认的 steer 时先等 init，等到了就是同一轮的后半段，没等到才结束。
+      if (this.#steers > 0 && !this.interrupted && !this.closing) {
+        this.#held = {
+          outcome, error: failure,
+          timer: setTimeout(() => {
+            this.#held = undefined;
+            this.#steers = 0;
+            this.finish(outcome, failure);
+          }, STEER_SETTLE_MS),
+        };
+        return;
+      }
+      this.#steers = 0;
+      this.finish(this.interrupted ? "interrupted" : outcome, outcome === "failed" && !this.interrupted ? failure : undefined);
     }
+  }
+  #endHeld(): void {
+    const held = this.#held;
+    if (!held) return;
+    clearTimeout(held.timer);
+    this.#held = undefined;
+    this.#steers = 0;
+    this.finish(this.interrupted ? "interrupted" : held.outcome, held.outcome === "failed" && !this.interrupted ? held.error : undefined);
   }
   #streamTextIndexes = new Map<string, number[]>();
   #textIndex(id: string, fallback: number): number {

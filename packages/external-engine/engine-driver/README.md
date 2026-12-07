@@ -9,7 +9,7 @@
 - `detectEngine` 默认读取登录 shell 的 PATH，并补上当前进程的 PATH；注入 `env` 时直接按所给 PATH 查找。候选依次执行 `--version`，每个最多 5 秒，跳过坏安装。结果缓存 60 秒，最多 32 个环境；全部候选失败时返回第一个错误的第一行。
 - `listModels` 对 Claude 返回固定别名，对 Codex 临时启动 app-server 读取模型和强度，10 秒内失败返回空列表。
 - `startEngine` 在 15 秒内完成初始化；`command` 可指定假 CLI，`env` 合并在进程环境上。启动参数始终关闭用户钩子，不修改用户设置文件。
-- `send` 开始一轮，消费 `events` 到 `turn-end` 后可以再次调用。`steer` 要求有进行中的对话；`interrupt` 保留进程。`close` 先中断并关闭标准输入，2 秒未退出即强制结束，可重复调用。
+- `send` 开始一轮，消费 `events` 到 `turn-end` 后可以再次调用。`steer` 要求有进行中的对话；`interrupt` 保留进程。`close` 先中断并关闭标准输入，2 秒未退出即强制结束，可重复调用。Claude Code 把运行中收到的 `steer` 排队：工具边界之后才到的，会在 `result` 之后另起一段（先发 `system init`）才回答；所以发过 `steer` 后收到 `result` 要再等 400 ms 看有没有 `init`，有就接着这一轮，没有才发 `turn-end`。
 - 审批事件交给调用方；`respond` 仅同意一次或拒绝。Codex 自动放行前缀只匹配完整命令词，拆开 shell 包装后检查；复合命令、换行命令和命令替换继续交给审批。
 - 驱动保留完整工具输出；截断由运行器负责。流式增量和完整文字使用同一个 `messageKey`。事件队列只保留未消费事件，处理量与新到达的帧/块成正比，不扫描历史会话。
 
@@ -27,6 +27,7 @@
 | 剧本 | 行为 |
 | --- | --- |
 | `basic` | 文字 Before → 工具调用/结果 → 文字 OK → completed；同进程支持多轮，带真实形状的用量 |
+| `late-steer` | Claude 专用：工具结果之后留 150 ms 再发 result；这段时间收到的输入排队，result 后发 `system init` 再回 QUEUED 加插入文字、再发一次 result |
 | `hold` | 发 Before 后等待；`steer` 回 STEER 加插入文字并结束；`interrupt` 返回 interrupted，仍能开始下一轮 |
 | `stubborn` | 发 Before 后忽略 interrupt 和 stdin EOF，验证 2 秒强制关闭 |
 | `approval` | 发一个命令审批，等 allow/deny 后写结果并结束 |
