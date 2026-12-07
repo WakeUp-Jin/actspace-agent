@@ -23,6 +23,8 @@ export type RuntimeSessionHostPort = {
   /** The main Agent form this start runs (trimmed by the entries the Host switched off); absent: the full catalog form. */
   readonly agentForm?: import("@actspace/agent").AgentForm;
   readonly rendererAllowlist?: RendererAllowlist;
+  /** An ephemeral run (CLI without `--persist`): identities and the local entrance stay in memory, so the data directory keeps only the Harness. */
+  readonly ephemeral?: boolean;
 };
 
 /**

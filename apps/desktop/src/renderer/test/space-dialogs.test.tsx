@@ -181,15 +181,19 @@ describe("DeleteSpaceDialog 没有局部 Agent", () => {
 });
 
 describe("AddMemberDialog", () => {
-  it("只列名册里还不在 Space 的人；没选时「加进来」置灰；全部在里面时写空状态", async () => {
+  it("名册里的人都列出来，已经在 Space 的灰着并标「已在这个 Space」；没选时「加进来」置灰", async () => {
     setupBridge(rosterStubs());
     const { unmount } = render(<AddMemberDialog open onOpenChange={vi.fn()} spaceId="spc_1" memberAgentIds={["agt_a"]} />);
     expect(await screen.findByRole("button", { name: /前端/ })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /后端/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /前端/ })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /后端/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /后端/ })).toHaveTextContent("已在这个 Space");
+    expect(screen.getByRole("button", { name: /前端/ })).not.toHaveTextContent("已在这个 Space");
     expect(screen.getByRole("button", { name: "加进来" })).toBeDisabled();
     unmount();
     render(<AddMemberDialog open onOpenChange={vi.fn()} spaceId="spc_1" memberAgentIds={["agt_a", "agt_b"]} />);
-    expect(await screen.findByText("名册里的人都在这个 Space 里了。")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /前端/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "加进来" })).toBeDisabled();
   });
 
   it("部分失败：成功的 toast 数量，失败的红字写原因，弹窗不关，重试时不重复加成功的", async () => {
@@ -204,7 +208,7 @@ describe("AddMemberDialog", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("「前端」没加进来：它已经在别的 Space 工作了。");
     expect(toastBox()).toHaveTextContent("加了 1 个成员");
     expect(onOpenChange).not.toHaveBeenCalledWith(false);
-    expect(screen.queryByRole("button", { name: /后端/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /后端/ })).toBeDisabled();
     await user.click(screen.getByRole("button", { name: "加进来" }));
     await waitFor(() => expect(addMember).toHaveBeenCalledTimes(3));
     expect(addMember.mock.calls.filter(([input]) => input.agentId === "agt_a")).toHaveLength(1);

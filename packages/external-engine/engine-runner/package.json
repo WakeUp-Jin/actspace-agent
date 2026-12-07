@@ -1,0 +1,40 @@
+{
+  "name": "@actspace/engine-runner",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run --globals --passWithNoTests"
+  },
+  "dependencies": {
+    "@actspace/agent": "workspace:*",
+    "@actspace/cordis-adapter": "workspace:*",
+    "@actspace/engine-driver": "workspace:*",
+    "@actspace/local-entrance": "workspace:*",
+    "@actspace/shared": "workspace:*",
+    "@actspace/tool-space": "workspace:*"
+  },
+  "devDependencies": {
+    "@actspace/session-journal": "workspace:*",
+    "@actspace/session-persistence": "workspace:*",
+    "@actspace/session-persistence-jsonl": "workspace:*",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

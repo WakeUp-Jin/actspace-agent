@@ -31,6 +31,7 @@ import {
   useRightPanel,
   type RightPanelTab,
 } from "./right-panel/RightPanelContext";
+import { useSessionEngine } from "./space/model/use-session-engine";
 import { useFileFreshness } from "./right-panel/useFileFreshness";
 import { WorkspaceOperationBar } from "./right-panel/WorkspaceOperationBar";
 
@@ -227,9 +228,10 @@ function RightPanelLauncher({
 }) {
   const { openTab, tabs } = useRightPanel();
   const sideChat = useOpenSideChat(sessionId);
+  const engine = useSessionEngine(sessionId);
   const collapsedSideChats = useCollapsedSideChats(sessionId, tabs);
   const items: RightPanelLauncherItem[] = [];
-  if (sideChat.available || sideChat.error) {
+  if (!engine && (sideChat.available || sideChat.error)) {
     items.push({
       id: "side-chat",
       label: sideChat.opening ? "正在打开…" : "侧边对话",
@@ -278,13 +280,15 @@ function RightPanelLauncher({
       },
     );
   }
-  items.push({
-    id: "context",
-    label: "上下文",
-    description: "上下文用了多少",
-    icon: <Eye size={15} />,
-    onClick: () => openTab({ id: "context", kind: "context", title: "上下文" }),
-  });
+  if (!engine) {
+    items.push({
+      id: "context",
+      label: "上下文",
+      description: "上下文用了多少",
+      icon: <Eye size={15} />,
+      onClick: () => openTab({ id: "context", kind: "context", title: "上下文" }),
+    });
+  }
   return (
     <RightPanelLauncherList
       label="右侧面板对象"

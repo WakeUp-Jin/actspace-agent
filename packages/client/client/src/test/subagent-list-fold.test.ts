@@ -84,6 +84,15 @@ describe("incremental subagent list fold", () => {
     }
   });
 
+  it("asks for the model of Codex / Claude Code children like local ones: their child Session has a request header", () => {
+    let state = createSubagentListState();
+    for (const kind of ["local", "codex", "claude-code"] as const) {
+      state = reduceSubagentList(state, { type: "subagent/spawned", time: "t", data: { agentId: `a-${kind}`, kind, description: kind, transcriptPath: `/t/${kind}.md`, callId: `c-${kind}`, createdAt: "2026-11-07T00:00:00.000Z" } });
+      state = reduceSubagentList(state, { type: "subagent/activation", time: "t", data: { op: "start", agentId: `a-${kind}`, activationId: "act-1", trigger: "spawn", callId: `c-${kind}`, background: true, startedAt: "2026-11-07T00:00:00.000Z" } });
+    }
+    expect(subagentListChildrenWithoutModel(state).map((child) => child.childSessionId)).toEqual(["a-local", "a-codex", "a-claude-code"]);
+  });
+
   it("does not grow with ordinary tool calls", () => {
     let state = createSubagentListState();
     for (let index = 0; index < 1_000; index++) state = reduceSubagentList(state, { type: "tool/call", time: "t", data: { callId: `c${index}`, name: "read_file", args: { path: "a" } } });

@@ -5,6 +5,8 @@ import { describeFailure } from "../../../hooks/use-async-load";
 import { Button } from "../../ui/Button";
 import { SettingTag } from "../../settings/SettingsPrimitives";
 import { AgentAvatar } from "../avatar/AgentAvatar";
+import { TemporaryTag } from "../roster/TemporaryTag";
+import { engineModelText, engineOfAgentId } from "../roster/engine-agent";
 import { AgentModelSelect } from "../dialogs/AgentModelSelect";
 import { notifySpace } from "../toast/space-toast";
 import { forgetAgentDetail, useAgentDetail } from "./use-agent-detail";
@@ -24,6 +26,7 @@ export const MemberRow = memo(function MemberRow({ member, onRemove }: { member:
     );
   };
 
+  const engine = engineOfAgentId(member.agentId);
   const config = state.status === "ready" ? state.detail?.config : undefined;
   const hasConfig = config && (config.bundles.length > 0 || config.contextFiles.length > 0);
   return (
@@ -33,6 +36,7 @@ export const MemberRow = memo(function MemberRow({ member, onRemove }: { member:
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 flex-wrap items-center gap-2 text-act-sm font-medium text-text-main">
             <span className="min-w-0 truncate">{member.name}</span>
+            {engine ? <TemporaryTag /> : null}
             {member.local ? <SettingTag>只在这个 Space</SettingTag> : null}
           </div>
           {hasConfig ? (
@@ -45,7 +49,9 @@ export const MemberRow = memo(function MemberRow({ member, onRemove }: { member:
       </div>
       <div className="flex shrink-0 items-center gap-2 max-[600px]:w-full">
         <div className="w-[216px] max-[600px]:flex-1">
-          {state.status === "ready" && state.detail ? (
+          {engine ? (
+            <span className="text-act-xs text-text-muted">{engineModelText(state.status === "ready" ? state.detail?.agent.engineModel : undefined)}</span>
+          ) : state.status === "ready" && state.detail ? (
             <AgentModelSelect value={state.detail.agent.model} onChange={changeModel} ariaLabel={`${member.name} 的模型`} />
           ) : state.status === "error" ? (
             <span className="flex items-center gap-2 text-act-xs text-text-muted">

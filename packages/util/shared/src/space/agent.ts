@@ -2,7 +2,7 @@ import type { ModelKey } from "../model-config";
 import type { ThinkingLevel } from "../model-thinking-profiles";
 import type { SpaceRole, Unsubscribe } from "./common";
 
-/** 名册里的 Agent（V1-02）。一个 Agent = 模型 + 它自己的一份配置；配置放在自写插件仓库的 `agents/<agentId>/`，这里只存身份和模型。 */
+/** 名册里的 Agent（V1-02）。普通 Agent 的配置放在自写插件仓库的 `agents/<agentId>/`；内置引擎 Agent 没有该配置目录，这里存身份和模型选择。 */
 
 /** 头像一共多少张（桌面端 `companions` 图表的张数，只追加不重排）。 */
 export const AGENT_AVATAR_COUNT = 21;
@@ -31,8 +31,23 @@ export function subagentAvatarNumber(ordinal: number): number {
 /** `global`：在名册里；`{ space }`：只属于一个 Space；`{ session }`：只属于一条会话（普通会话进化长出来的）。 */
 export type AgentScope = "global" | { readonly space: string } | { readonly session: string };
 
-/** 怎么来的：用户新建、协调 Agent 新建、会话里进化长出来、从旧的全局配置搬来。 */
-export type AgentOrigin = "user" | "coordinator" | "evolved" | "migrated";
+/** 怎么来的：用户新建、协调 Agent 新建、会话里进化长出来、从旧的全局配置搬来、应用内置。 */
+export type AgentOrigin = "user" | "coordinator" | "evolved" | "migrated" | "builtin";
+
+export type AgentEngine = "claude-code" | "codex";
+export interface AgentEngineModel {
+  readonly model?: string;
+  readonly effort?: string;
+}
+
+export const BUILTIN_ENGINE_AGENT_IDS = {
+  "claude-code": "agt_claude-code",
+  codex: "agt_codex",
+} as const;
+
+export function isEngineAgent(record: Pick<AgentRecord, "engine">): boolean {
+  return record.engine !== undefined;
+}
 
 /** 模型存在 `agent.json`，不放进配置文件（V1-02 第 2 节）。`thinking` 为 null 表示用模型的默认档位。 */
 export type AgentModelRef = {
@@ -45,7 +60,7 @@ export type AgentModelRef = {
 /** `agent.json` 的内容，也是名册服务对外的记录。 */
 export type AgentRecord = {
   readonly schemaVersion: 1;
-  /** `agt_` 开头的随机 id，创建后不变；同时是它的 harness id。 */
+  /** `agt_` 开头的 id（内置引擎固定，其余默认随机），创建后不变；同时是它的 harness id。 */
   readonly id: string;
   readonly name: string;
   /** 一句话写它擅长什么。 */
@@ -56,6 +71,8 @@ export type AgentRecord = {
   readonly model: AgentModelRef | null;
   readonly scope: AgentScope;
   readonly origin: AgentOrigin;
+  readonly engine?: AgentEngine;
+  readonly engineModel?: AgentEngineModel;
   readonly createdAt: string;
   /** 变成全局的时间；从来是全局的（用户新建、迁移来的）没有。 */
   readonly promotedAt?: string;
@@ -75,6 +92,7 @@ export type AgentCreateInput = {
 };
 
 export type AgentPatch = {
+  readonly engineModel?: AgentEngineModel;
   readonly name?: string;
   readonly description?: string;
   readonly avatar?: number;

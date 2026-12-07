@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { rm, stat } from "node:fs/promises";
-import { basename } from "node:path";
+import { basename, resolve } from "node:path";
 import { createAgentConfig } from "@actspace/harness-repo";
 import { MainAgentInbox } from "@actspace/agent";
 import type { PermissionMode } from "@actspace/shared/runtime-v2";
@@ -557,6 +557,25 @@ export class SpaceManager implements SpaceService {
         )),
       );
     return result;
+  }
+  /** Record a command delivery through the same append-only library as the present tool. */
+  async recordDelivery(input: { sessionId: string; path: string; description?: string }): Promise<{ deliveryId: string; path: string }> {
+    await this.ready();
+    const context = this.sessionContext(input.sessionId);
+    if (!context) throw new SpaceServiceError("NOT_MEMBER", "这条会话不是 Space 成员。");
+    return this.#mutate(context.spaceId, async state => {
+      this.#active(state);
+      if (!this.#sessionIds(state.record).includes(input.sessionId)) throw new SpaceServiceError("NOT_MEMBER", "这条会话不是 Space 成员。");
+      if (typeof input.path !== "string" || !input.path.trim()) throw new SpaceServiceError("INVALID_ARGUMENT", "请指定交付文件。");
+      const session = await this.options.runtime().open(input.sessionId);
+      const facts = sessionFacts(session);
+      const path = resolve(facts.workspaceRoot || state.record.workDir || this.options.defaultWorkDir || process.cwd(), input.path);
+      try { if (!(await stat(path)).isFile()) throw new Error("Not a file"); }
+      catch { throw new SpaceServiceError("NOT_FOUND", `文件不存在：${path}`); }
+      const deliveryId = randomUUID();
+      await state.deliveries.record(input.sessionId, context.self.agentId, [{ path, callId: deliveryId, at: new Date().toISOString() }]);
+      return { deliveryId, path };
+    });
   }
   /** 某个 Agent 现在叫什么、还在不在 Space 里；没有 agentId 的是协调 Agent。已移出的用移出时留下的快照。 */
   #deliverer(state: State, agentId: string | undefined): SpaceLibraryEntry["deliveredBy"] {

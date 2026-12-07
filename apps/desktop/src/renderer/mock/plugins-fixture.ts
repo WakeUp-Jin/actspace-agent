@@ -70,17 +70,9 @@ export function mockPluginList(settings: SettingsV4Snapshot["settings"]): Plugin
       loaded: canDisable ? MOCK_LOADED[id] : true,
       enabled: canDisable ? settings.tools.plugins?.[id] ?? MOCK_LOADED[id] : true,
       ...(MOCK_UNAVAILABLE[id] ? { unavailableReason: MOCK_UNAVAILABLE[id] } : {}),
-      ...mockPluginSettings(id, settings),
     };
   });
   return [...build(GLOBAL, "global"), ...build(SESSION, "session")];
-}
-
-function mockPluginSettings(id: string, settings: SettingsV4Snapshot["settings"]): Pick<PluginListItem, "settings" | "settingsPendingRestart"> {
-  const stored = settings.tools.externalSubagents;
-  if (id === "subagent-codex") return { settings: { approvalPolicy: stored?.codex?.approvalPolicy ?? "never", sandbox: stored?.codex?.sandbox ?? "workspace-write" }, settingsPendingRestart: stored?.codex !== undefined };
-  if (id === "subagent-claude-code") return { settings: { permissionMode: stored?.claudeCode?.permissionMode ?? "dontAsk" }, settingsPendingRestart: stored?.claudeCode !== undefined };
-  return {};
 }
 
 /** 浏览器开发模式下的脚本运行时：核心层随包就绪，数据扩展未下载。 */

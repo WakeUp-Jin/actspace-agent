@@ -1,21 +1,19 @@
 import { subagentKindLabel } from '@actspace/shared';
-import { foldSubagentTree, type RuntimeTrajectorySnapshot, type SubagentKind } from '@actspace/shared/runtime-v2';
+import { foldSubagentTree, type RuntimeTrajectorySnapshot } from '@actspace/shared/runtime-v2';
 
 /**
  * 父调用到子智能体的关联。新会话来自 `subagent/spawned` + `subagent/activation`（含 `send_message` 续发的那次激活），
- * 老会话来自 `delegation/requested`。外部子智能体（codex / claude-code）没有 ActSpace 子会话，`agentId` 为 null，只显示种类和描述。
+ * 老会话来自 `delegation/requested`。外部子智能体（codex / claude-code）也有子会话，和本地的一样能打开轨迹。
  */
 export type TrajectoryDelegation = {
   parentCallId: string;
-  /** 子会话 id（local / fork，老会话的 childSessionId）；外部子智能体为 null，不能打开轨迹。 */
+  /** 子会话 id（老会话是 childSessionId）；没有子会话可开时为 null。 */
   agentId: string | null;
   kindLabel: string;
   description: string;
   /** 这一行是 `send_message` 续发而不是创建。 */
   continuation: boolean;
 };
-
-const EXTERNAL_KINDS: readonly SubagentKind[] = ['codex', 'claude-code'];
 
 export function trajectoryDelegations(snapshot: RuntimeTrajectorySnapshot | null): TrajectoryDelegation[] {
   const sessionId = snapshot?.sessionId;
@@ -27,12 +25,11 @@ export function trajectoryDelegations(snapshot: RuntimeTrajectorySnapshot | null
     const kindLabel = agent.legacy
       ? subagentKindLabel({ agentKind: agent.preset === 'explore' ? 'explore' : 'agent' })
       : subagentKindLabel({ subagentKind: agent.kind, ...(agent.preset ? { preset: agent.preset } : {}) });
-    const linked = EXTERNAL_KINDS.includes(agent.kind) ? null : agent.agentId;
     // 创建那次调用 + 每次 send_message 续发的调用，都指向同一个子智能体。
     const callIds = new Set<string>([agent.callId, ...agent.activations.map(item => item.callId)]);
     for (const callId of callIds) {
       const continuation = callId !== agent.callId && agent.activations.some(item => item.callId === callId && item.trigger === 'message');
-      if (!result.has(callId) || !continuation) result.set(callId, { parentCallId: callId, agentId: linked, kindLabel, description: agent.description, continuation });
+      if (!result.has(callId) || !continuation) result.set(callId, { parentCallId: callId, agentId: agent.agentId, kindLabel, description: agent.description, continuation });
     }
   }
   return [...result.values()];

@@ -13,8 +13,6 @@ import { SUBAGENT_RESULT_LIMIT_BYTES, type SubagentActivationStatus } from "@act
 export const SUBAGENT_CONCURRENCY_LIMIT = 10;
 /** A synchronous `agent` call returns after this long and the subagent moves to the background. */
 export const SUBAGENT_SYNC_WAIT_MS = 30 * 60 * 1000;
-/** An external subagent's call waits this long for the CLI to write its session log (agent-subagent-runtime.md「外部子智能体」). */
-export const EXTERNAL_LOG_WAIT_MS = 10_000;
 /** One activation runs at most this many steps. */
 export const SUBAGENT_MAX_STEPS = 1000;
 
@@ -46,7 +44,7 @@ export const AGENT_FORK_PARAMETERS = Object.freeze({
 
 /** `agent_codex` / `agent_claude_code` (agent-subagent-runtime.md「外部子智能体」): the same text with the CLI's name. */
 export function externalAgentDescription(label: string): string {
-  return `Run a task with the local ${label} CLI as a subagent, in this workspace. It runs once and cannot receive messages. It uses ${label}'s own permissions (no approval prompts) and its own model settings. You get its final message and the path of its native session log (JSONL; long lines). By default the call waits for the result; with background: true it returns at once, you are notified when it finishes, and task_stop stops it.`;
+  return `Run a task with the local ${label} CLI as a subagent, in this workspace. It runs once and cannot receive messages. It follows this conversation's permission mode (an action that needs approval asks the user) and uses the model set for ${label} in the roster. You get its final message and the path of its transcript. By default the call waits for the result; with background: true it returns at once, you are notified when it finishes, and task_stop stops it.`;
 }
 
 export function externalAgentParameters(label: string) {
@@ -54,7 +52,6 @@ export function externalAgentParameters(label: string) {
     description: AGENT_PARAMETERS.description,
     prompt: "The complete, self-contained task. It does not see this conversation.",
     background: AGENT_PARAMETERS.background,
-    model: `Model name passed to the ${label} CLI as is. Omit to use the CLI's own default.`,
   });
 }
 

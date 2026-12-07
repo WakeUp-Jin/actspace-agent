@@ -57,6 +57,8 @@ import { manifest as contextFilesManifest } from "@actspace/context-files/manife
 import { manifest as rosterManifest } from "@actspace/roster/manifest";
 import { manifest as spaceBoardManifest } from "@actspace/space-board/manifest";
 import { manifest as spaceManifest } from "@actspace/space/manifest";
+import { manifest as localEntranceManifest } from "@actspace/local-entrance/manifest";
+import { entranceManifest as spaceEntranceManifest } from "@actspace/tool-space/manifest";
 import { manifest as spaceToolsManifest } from "@actspace/tool-space/manifest";
 import { manifest as subscriptionManifest } from "@actspace/subscription/manifest";
 import { manifest as imFeishuManifest } from "@actspace/im-feishu/manifest";
@@ -123,9 +125,11 @@ export const PLUGIN_CATALOG: readonly PluginCatalogEntry[] = Object.freeze([
   { id: "todo-projection", manifest: todoProjectionManifest, module: "@actspace/tool-todo/projection", loaders: harness, directory: "todo" },
   { id: "core-agent", manifest: coreAgentManifest, module: "@actspace/agent/plugin", loaders: host, directory: "core" },
   { id: "context-texts", manifest: contextTextsManifest, module: "@actspace/context-texts/plugin", loaders: ["host", "harness"], instances: "per-harness", directory: "context" },
+  { id: "local-entrance", manifest: localEntranceManifest, module: "@actspace/local-entrance/plugin", loaders: host, directory: "local-entrance" },
   { id: "roster", manifest: rosterManifest, module: "@actspace/roster/plugin", loaders: host, directory: "space" },
   { id: "space-board", manifest: spaceBoardManifest, module: "@actspace/space-board/plugin", loaders: host, directory: "space" },
   { id: "space", manifest: spaceManifest, module: "@actspace/space/plugin", loaders: host, directory: "space" },
+  { id: "space-entrance", manifest: spaceEntranceManifest, module: "@actspace/tool-space/entrance-plugin", loaders: host, directory: "space" },
   { id: "agent-runtime", manifest: agentRuntimeManifest, module: "@actspace/runtime/agent-runtime", loaders: host, directory: "core" },
   { id: "hand-service", manifest: handServiceManifest, module: "@actspace/hand-service/plugin", loaders: host, directory: "hand" },
   { id: "headless-runner", manifest: headlessManifest, module: "@actspace/headless/plugin", loaders: host, directory: "host" },

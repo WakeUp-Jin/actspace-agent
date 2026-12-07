@@ -1,3 +1,4 @@
+import { COMMAND_MANUAL } from "./command-manual.js";
 import type {
   AgentRecord,
   BoardNoticeDigest,
@@ -14,6 +15,7 @@ import { TOOL_SPACE_PLUGIN_ID } from "./manifest.js";
  * 看板任务状态的取值是英文枚举（assigned、in-progress、done、blocked、cancelled），文字里写明对应的中文说法，模型填参数时才不会猜。
  */
 export const DRAFTS = {
+  commandManual: COMMAND_MANUAL,
   coordinator: [
     "你是这个 Space 的协调 Agent，也就是负责人。用户给的目标由你理解、拆成任务、交给合适的成员做，盯到做完，再向用户汇报。",
     "",
@@ -75,6 +77,8 @@ export const DRAFTS = {
   coordinatorLabel: "协调 Agent",
   workerLabel: "成员 {{name}}（{{id}}）",
   localMark: " · 局部",
+  /** 名册摘要里外部引擎 Agent 的标记（Claude Code、Codex 只能作为成员加入）。 */
+  engineMark: " · 外部引擎：{{engine}}",
   // Errors the tools hand back to the model. Each says what is wrong and what to do about it.
   notMemberSession: "这条会话现在不是任何 Space 的成员，不能用 Space 的工具。",
   spaceArchived: "这个 Space 已归档。先恢复它，才能用 Space 的工具。",
@@ -98,10 +102,12 @@ export const DRAFTS = {
   proposeUnavailable: "这个应用里没有订阅模块，不能提议订阅。",
   historyNotOwned: "session_history 只给属于某个 Agent 的会话用，这条会话不属于任何 Agent。",
   historyUnavailable: "会话记录服务不可用，暂时读不了历史记录。",
+  engineUnavailable: "{{name}} 现在用不了：{{reason}}。换一个成员，或者让用户先在这台电脑上装好并登录它。",
 } as const;
 export type DraftName = keyof typeof DRAFTS;
 
 const IDS: Readonly<Record<DraftName, string>> = Object.freeze({
+  commandManual: "system/space/actspace-command-manual",
   coordinator: "system/space/coordinator",
   worker: "system/space/worker",
   message_agents: "tool/message_agents/description",
@@ -124,6 +130,7 @@ const IDS: Readonly<Record<DraftName, string>> = Object.freeze({
   coordinatorLabel: "message/space/label/coordinator",
   workerLabel: "message/space/label/worker",
   localMark: "message/space/label/local",
+  engineMark: "message/space/label/engine",
   notMemberSession: "message/space/error/not-member-session",
   spaceArchived: "message/space/error/space-archived",
   coordinatorOnly: "message/space/error/coordinator-only",
@@ -144,6 +151,7 @@ const IDS: Readonly<Record<DraftName, string>> = Object.freeze({
   proposeUnavailable: "message/space/error/propose-unavailable",
   historyNotOwned: "message/space/error/history-not-owned",
   historyUnavailable: "message/space/error/history-unavailable",
+  engineUnavailable: "message/space/error/engine-unavailable",
 });
 const VARIABLES: Readonly<Partial<Record<DraftName, readonly string[]>>> = Object.freeze({
   context: ["name", "instructions", "self", "members", "workspace"],
@@ -153,6 +161,8 @@ const VARIABLES: Readonly<Partial<Record<DraftName, readonly string[]>>> = Objec
   rosterSummary: ["lines", "more"],
   rosterMore: ["count"],
   workerLabel: ["name", "id"],
+  engineMark: ["engine"],
+  engineUnavailable: ["name", "reason"],
   coordinatorOnly: ["tool"],
   statusInvalid: ["statuses"],
   recipientUnknown: ["name"],
@@ -187,6 +197,7 @@ export const TEXTS = (Object.keys(DRAFTS) as DraftName[]).map((name) => ({
   resident: RESIDENT.has(name),
   owner: { kind: "builtin" as const, pluginId: TOOL_SPACE_PLUGIN_ID },
 })) satisfies readonly ContextTextRegistration[];
+TEXTS.push({ id: "system/space/worker-commands", text: workerRoleTextForCommands(), variables: [], resident: true, owner: { kind: "builtin", pluginId: TOOL_SPACE_PLUGIN_ID } });
 export function resolveText(
   name: DraftName,
   variables: ContextTextVariables = {},
@@ -258,7 +269,10 @@ export function renderRosterSummary(
   if (candidates.length === 0) return resolveText("rosterEmpty", {}, getText);
   const lines = candidates
     .slice(0, ROSTER_SUMMARY_LIMIT)
-    .map((agent) => `- ${agent.id}: ${agent.name}${agent.description ? ` · ${agent.description}` : ""}`)
+    .map(
+      (agent) =>
+        `- ${agent.id}: ${agent.name}${agent.description ? ` · ${agent.description}` : ""}${agent.engine ? resolveText("engineMark", { engine: agent.engine }, getText) : ""}`,
+    )
     .join("\n");
   const rest = candidates.length - ROSTER_SUMMARY_LIMIT;
   return resolveText(
@@ -267,3 +281,13 @@ export function renderRosterSummary(
     getText,
   );
 }
+
+/** The Worker role uses the same source as native Space sessions. */
+export function workerRoleTextForCommands(): string {
+  return DRAFTS.worker
+    .replaceAll("board_update", "actspace space board update-task")
+    .replace("actspace space board update-task 发通知", "actspace space board post-notice 发通知")
+    .replaceAll("message_agents", "actspace space message")
+    .replace("to 填成员", "--to 填成员");
+}
+export function actspaceCommandManual(): string { return DRAFTS.commandManual; }

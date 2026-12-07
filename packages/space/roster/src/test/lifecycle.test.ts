@@ -83,7 +83,8 @@ describe("roster plugin", () => {
     try {
       const agent = await one.service.create({ name: "Only one" });
       one.service.trackSession("s-new", agent.id);
-      expect(await two.service.list()).toEqual([]);
+      expect((await two.service.list()).map(agent => agent.id).sort()).toEqual(["agt_claude-code", "agt_codex"]);
+      expect(await two.service.get(agent.id)).toBeNull();
       expect(two.service.ownerOf("s-new")).toBeUndefined();
       expect(one.service).not.toBe(two.service);
     } finally { await one.root.dispose(); await two.root.dispose(); }

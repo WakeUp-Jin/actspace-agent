@@ -29,13 +29,15 @@
 | `name`、`description`、`avatar` | 名字、一句话写它擅长什么、头像 |
 | `model` | 用哪个模型连接、哪个模型、推理强度 |
 | `scope` | `global`（在名册里）、`space:<spaceId>`（只属于一个 Space）、`session:<sessionId>`（只属于一条会话） |
-| `origin` | 怎么来的：用户新建、协调 Agent 新建、会话里进化长出来、从旧的全局配置搬来 |
+| `origin` | 怎么来的：用户新建、协调 Agent 新建、会话里进化长出来、从旧的全局配置搬来、应用自带（`builtin`） |
+| `engine`、`engineModel` | 可选，只有内置的 Claude Code、Codex 有：`engine` 是 `claude-code` 或 `codex`，`engineModel` 是引擎用的模型和推理强度。有 `engine` 的 Agent 每一轮由外部引擎运行器跑，不走 ActSpace 的循环 |
 | `createdAt`、`promotedAt` | 创建时间、变成全局的时间 |
 
 三点说明：
 
 - **头像是 1–21 的序号**（`AGENT_AVATAR_COUNT`，对应桌面端 21 张角色图）。新建时没给头像，名册服务取「现有 Agent（全局和局部都算）里用得最少的号，一样少取小号」（`nextAgentAvatar`）：21 个以内不重复，删掉 Agent 空出的号先被补上。用户新建表单默认选中同一个号，可以改成任意一张。`avatar` 为 0 的老记录（升级迁移出来的「我的 Agent」、协调 Agent 建的局部 Agent）在名册启动时按创建时间一次性补号，写回 `agent.json`。（2026-12-05）
 
+- **内置 Agent（2026-12-07）。** 名册启动时补两个固定的全局 Agent：`agt_claude-code`「Claude Code」、`agt_codex`「Codex」，`origin: "builtin"`，分别带 `engine`。已有记录不动；只写 `agent.json`，不建 `agents/<agentId>/` 配置目录，所以自进化碰不到它们。只能改 `engineModel`，其余补丁和删除、提升为全局都返回 `BUILTIN_READONLY`；`engine` 字段不合法的记录跳过并记日志。头像序号 0，界面按固定 id 画官方标志，名字旁一直有「临时」。它们怎么跑、怎么进 Space、怎么单独聊见 [外部引擎 Agent](agent-space-外部引擎Agent.md)。
 - **模型放在 `agent.json`，不放进配置文件。** 概念上「一个 Agent = 模型 + 配置」（A5）。落到文件时分开，是因为换模型是用户点一下的事，不需要走修改流程；模型连接的 id 也只在这台电脑上有意义。
 - **代码里有两个容易混的 id。** 运行时已有的 `agentId`（`main:<sessionId>`）指「这条会话里正在跑的那个实例」，已有的 `agent.registry` 登记的也是它。名册里的 Agent 是另一回事。新字段统一叫 `ownerAgentId`（这条会话属于哪个 Agent），不复用旧名字。
 

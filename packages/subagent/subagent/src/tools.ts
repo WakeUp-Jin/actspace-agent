@@ -44,7 +44,6 @@ export function registerSubagentTools(runtime: ToolRuntimeContract, port: Subage
         prompt: text(args.prompt),
         preset: args.agent_preset === "explore" ? "explore" : "general",
         background: args.background === true,
-        ...(typeof args.model === "string" ? { model: args.model } : {}),
         ...(typeof args.reasoning_effort === "string" ? { reasoningEffort: args.reasoning_effort } : {}),
         parentToolNames: parent ? [...parent] : registered,
         registeredToolNames: registered,
@@ -65,7 +64,6 @@ export function registerSubagentTools(runtime: ToolRuntimeContract, port: Subage
         description: text(args.description),
         prompt: text(args.prompt),
         background: args.background === true,
-        ...(typeof args.model === "string" ? { model: args.model } : {}),
         ...(typeof args.reasoning_effort === "string" ? { reasoningEffort: args.reasoning_effort } : {}),
         parentToolNames: parent ? [...parent] : runtime.registry.listDefinitions().map(definition => definition.name),
         signal: context.signal,
@@ -103,7 +101,6 @@ export function registerExternalSubagentTool(runtime: ToolRuntimeContract, port:
         description: { type: "string", minLength: 1, maxLength: 60, description: parameters.description },
         prompt: { type: "string", minLength: 1, description: parameters.prompt },
         background: { type: "boolean", default: false, description: parameters.background },
-        model: { type: "string", minLength: 1, description: parameters.model },
       },
       required: ["description", "prompt"], additionalProperties: false,
     },
@@ -114,7 +111,6 @@ export function registerExternalSubagentTool(runtime: ToolRuntimeContract, port:
     const outcome = await port.spawnExternal(backend, {
       sessionId: context.sessionId, callId: context.callId, ...(scope ? { scope } : {}),
       description: text(args.description), prompt: text(args.prompt), background: args.background === true,
-      ...(typeof args.model === "string" && args.model.trim() ? { model: args.model.trim() } : {}),
       signal: context.signal,
     });
     return toResult(backend.toolName, outcome);

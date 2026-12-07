@@ -24,6 +24,11 @@
       "types": "./dist/plugin.d.ts",
       "import": "./dist/plugin.js",
       "default": "./dist/plugin.js"
+    },
+    "./entrance-plugin": {
+      "types": "./dist/entrance-plugin.d.ts",
+      "import": "./dist/entrance-plugin.js",
+      "default": "./dist/entrance-plugin.js"
     }
   },
   "scripts": {
@@ -37,6 +42,7 @@
     "@actspace/tool-runtime": "workspace:*",
     "@actspace/context-engine": "workspace:*",
     "@actspace/context-assembly": "workspace:*",
+    "@actspace/local-entrance": "workspace:*",
     "@actspace/session-transcript": "workspace:*"
   },
   "devDependencies": {

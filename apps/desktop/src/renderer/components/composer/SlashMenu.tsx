@@ -31,6 +31,9 @@ const SLASH_SKILL_DESCRIPTION_CLASS = SLASH_FUNCTION_DESCRIPTION_CLASS;
 const SLASH_STATUS_CLASS = "px-2 py-4 text-act-sm text-text-faint";
 const SLASH_EMPTY_CLASS = "px-3 py-7 text-center text-act-sm text-text-faint";
 
+/** 外部引擎会话里还有用的斜杠功能：/review 打开改动；其余在引擎那边没有对应物。 */
+const ENGINE_SLASH_FUNCTIONS: ReadonlySet<ComposerSlashFunctionId> = new Set(["review"]);
+
 const SLASH_FUNCTION_ICONS: Record<ComposerSlashFunctionId, LucideIcon> = {
   plan: ListTodo,
   agent: Bot,
@@ -93,6 +96,8 @@ export type SlashMenuOptions = {
   readonly isStreaming: boolean;
   /** 能开侧边对话时才列出 /side（主会话、本机、非 Chat）。 */
   readonly allowSideChat: boolean;
+  /** 外部引擎会话（设计规范第 14 节）：压缩、上下文、换模式、侧边对话都不作用，只留 /review 和 Skills。 */
+  readonly engine?: boolean;
   readonly skills: readonly SkillCatalogItem[];
   /** 点在 Composer 外面（浮层除外）关菜单。 */
   readonly composerRef: RefObject<HTMLElement | null>;
@@ -107,7 +112,7 @@ export type SlashMenuOptions = {
  * 09 T28：斜杠菜单的状态。输入框内容是 `/xxx` 就打开，Esc、点外面、打开别的浮层时收起（`dismiss`），
  * 内容一改又允许打开（`reset`）。高亮项随结果变化回到第一项，并滚进可见区。
  */
-export function useSlashMenu({ message, inputLocked, isChatForm, isStreaming, allowSideChat, skills, composerRef, inputRef, setDraftText, onDraftReplaced }: SlashMenuOptions) {
+export function useSlashMenu({ message, inputLocked, isChatForm, isStreaming, allowSideChat, engine = false, skills, composerRef, inputRef, setDraftText, onDraftReplaced }: SlashMenuOptions) {
   // 主会话和侧边对话各有一个 Composer，菜单 id 按实例生成。
   const menuId = `composer-slash-menu-${useId().replace(/:/g, "")}`;
   const [dismissed, setDismissed] = useState(false);
@@ -119,7 +124,8 @@ export function useSlashMenu({ message, inputLocked, isChatForm, isStreaming, al
   const functions = query === null ? [] : filterComposerSlashFunctions(query)
     .filter((item) => !isChatForm || ["compact", "status"].includes(item.id))
     .filter((item) => !isStreaming || (item.id !== "plan" && item.id !== "agent"))
-    .filter((item) => allowSideChat || item.id !== "side");
+    .filter((item) => allowSideChat || item.id !== "side")
+    .filter((item) => !engine || ENGINE_SLASH_FUNCTIONS.has(item.id));
   const matchedSkills = query === null || isChatForm ? [] : filterComposerSlashSkills([...skills], query);
   const results: ComposerSlashResult[] = [
     ...functions.map((item): ComposerSlashResult => ({ kind: "function", item })),

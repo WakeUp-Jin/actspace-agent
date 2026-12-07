@@ -15,11 +15,12 @@ import type { PLUGIN_EDITS_HOST_VIEW } from "@actspace/plugin-manager";
 import type { CHECKPOINT_SESSIONS_VIEW, SESSION_CHECKPOINT_SERVICE } from "@actspace/session-checkpoint-policy";
 import type { JSONL_STORAGE_HOST_VIEW } from "@actspace/session-persistence-jsonl";
 import type { ROSTER_AGENT_RUNTIME_VIEW, ROSTER_HOST_VIEW, ROSTER_SERVICE, ROSTER_SESSIONS_VIEW, ROSTER_SPACES_VIEW } from "@actspace/roster";
+import type { LOCAL_ENTRANCE_HOST_VIEW } from "@actspace/local-entrance";
 import type { SESSION_STORAGE_SERVICE } from "@actspace/session-storage";
 import type { SPACE_HOST_VIEW, SPACE_SERVICE, SPACE_SUBSCRIPTION_VIEW, SPACE_TEXTS_RUNTIME_VIEW } from "@actspace/space";
 import type { SUBSCRIPTION_SERVICE } from "@actspace/subscription";
 import type { SPACE_BOARD_HOST_VIEW, SPACE_BOARD_SERVICE } from "@actspace/space-board";
-import type { TOOL_SPACE_BOARD_VIEW, TOOL_SPACE_ROSTER_VIEW, TOOL_SPACE_SESSIONS_VIEW, TOOL_SPACE_SPACE_VIEW, TOOL_SPACE_SUBSCRIPTION_VIEW, TOOL_SPACE_TRANSCRIPT_VIEW } from "@actspace/tool-space";
+import type { TOOL_SPACE_BOARD_VIEW, TOOL_SPACE_DELIVERY_VIEW, TOOL_SPACE_ROSTER_VIEW, TOOL_SPACE_SESSIONS_VIEW, TOOL_SPACE_SPACE_VIEW, TOOL_SPACE_SUBSCRIPTION_VIEW, TOOL_SPACE_TRANSCRIPT_VIEW } from "@actspace/tool-space";
 import type { SESSION_TRANSCRIPT_SERVICE, TRANSCRIPT_HOST_VIEW, TRANSCRIPT_ROSTER_VIEW, TRANSCRIPT_SESSIONS_VIEW, TRANSCRIPT_STORAGE_VIEW } from "@actspace/session-transcript";
 import type { SIDE_CHAT_SESSIONS_VIEW } from "@actspace/side-chat";
 import type { BROWSER_TOOLS_SERVICE } from "@actspace/tool-browser";
@@ -74,6 +75,7 @@ export type ServiceViewConformance = {
   readonly harnessEngineerHost: Covers<SessionHost, ServiceOf<typeof HARNESS_ENGINEER_HOST_VIEW>>;
   readonly rosterHost: Covers<SessionHost, ServiceOf<typeof ROSTER_HOST_VIEW>>;
   readonly spaceHost: Covers<SessionHost, ServiceOf<typeof SPACE_HOST_VIEW>>;
+  readonly localEntranceHost: Covers<SessionHost, ServiceOf<typeof LOCAL_ENTRANCE_HOST_VIEW>>;
   // actspace.host.agent
   readonly disclosureHost: Covers<AgentHost, ServiceOf<typeof DISCLOSURE_HOST_VIEW>>;
   readonly pluginEditsHost: Covers<AgentHost, ServiceOf<typeof PLUGIN_EDITS_HOST_VIEW>>;
@@ -85,6 +87,7 @@ export type ServiceViewConformance = {
   readonly applicationBrowserTools: Covers<ServiceOf<typeof BROWSER_TOOLS_SERVICE>, ServiceOf<typeof APPLICATION_BROWSER_TOOLS_VIEW>>;
   readonly applicationContextEngine: Covers<ServiceOf<typeof CONTEXT_ENGINE_SERVICE>, ServiceOf<typeof APPLICATION_CONTEXT_ENGINE_VIEW>>;
   readonly toolSpaceSpace: Covers<ServiceOf<typeof SPACE_SERVICE>, ServiceOf<typeof TOOL_SPACE_SPACE_VIEW>>;
+  readonly toolSpaceDelivery: Covers<ServiceOf<typeof SPACE_SERVICE>, ServiceOf<typeof TOOL_SPACE_DELIVERY_VIEW>>;
   readonly toolSpaceBoard: Covers<ServiceOf<typeof SPACE_BOARD_SERVICE>, ServiceOf<typeof TOOL_SPACE_BOARD_VIEW>>;
   readonly toolSpaceRoster: Covers<ServiceOf<typeof ROSTER_SERVICE>, ServiceOf<typeof TOOL_SPACE_ROSTER_VIEW>>;
   // The subscription module is an optional Host capability: Space reads it with getService, never injects it.

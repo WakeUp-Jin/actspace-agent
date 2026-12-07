@@ -1,5 +1,5 @@
 import { serviceKey } from "@actspace/cordis-adapter";
-import { CONTEXT_TEXTS_SERVICE_ID, type ContextTextsService } from "@actspace/shared";
+import { BUILTIN_ENGINE_AGENT_IDS, CONTEXT_TEXTS_SERVICE_ID, type ContextTextsService } from "@actspace/shared";
 import { AUTO_REVIEW_SERVICE } from "@actspace/auto-review";
 import { reviewSessionAction } from "./review-session-action.js";
 import { CONTEXT_ENGINE_SERVICE } from "@actspace/context-engine";
@@ -9,6 +9,10 @@ import { PROMPT_HOST_PORT, PROMPT_RUNTIME_SERVICE, type ScriptingFacts } from "@
 import type { ShellToolsService } from "@actspace/tool-shell";
 import type { RUN_FACTORY, RunFactory } from "@actspace/agent-service";
 import { AgentLoop } from "@actspace/agent-loop";
+import { buildEnginePrompt, canReadEngineRecord, createEnginePromptState, createEngineChildLoop, runEngineTurn, type EngineApprovalPort, type EnginePermissionMode, type EngineEntrance, type EngineLiveEvent, type EngineSupplementPort } from "@actspace/engine-runner";
+import { createEngineDetector, startEngine, type EngineId } from "@actspace/engine-driver";
+import { LOCAL_ENTRANCE_SERVICE } from "@actspace/local-entrance";
+import { TOOL_SPACE_BOARD_VIEW, TOOL_SPACE_ENGINE_AVAILABILITY, TOOL_SPACE_SPACE_VIEW } from "@actspace/tool-space";
 import type { AgentLoopAssembly } from "@actspace/agent-loop";
 import { AGENT_REGISTRY_SERVICE, MAIN_AGENT_DESCRIPTOR, MainAgentInbox, resolveMainAgentPreset, activateAgentFormTools, agentFormForRegisteredTools, allowedAgentModeTools, isCustomPluginId } from "@actspace/agent";
 import type { AgentForm, AgentSubject } from "@actspace/agent";
@@ -24,7 +28,7 @@ import { HOST_READABLE_FILES_SERVICE, HOST_WRITABLE_ROOTS_SERVICE, HostReadableF
 import { projectPermissionMode, applySessionGrantEvent } from "@actspace/session-projection";
 import { isBackgroundWake } from "@actspace/shared/runtime-v2";
 import { AGENT_FACTORY_SERVICE, AGENT_RUNTIME_HOST_PORT, FACTORY_ROSTER_SERVICE, FACTORY_SHELL_TOOLS_VIEW, SESSION_RUNTIME_HOST_PORT, SESSION_RUNTIME_SERVICE } from "../service-keys.js";
-import { createSubagentMessages, isExternalRecordPath, isSubagentBlockedTool, type ChildLoopInput } from "@actspace/subagent";
+import { createSubagentMessages, isExternalRecordPath, isSubagentBlockedTool, type ChildLoop, type ChildLoopInput } from "@actspace/subagent";
 
 const PURPOSE_ROUTE_IDS = new Set(["utility", "auto-review"]);
 const CONSUMER = "Agent factory plugin";
@@ -33,7 +37,7 @@ type AgentRole = ContextAgentRole;
 export type AgentFactoryService = {
   readonly runFactory: RunFactory;
   readonly activeSessions: ReadonlyMap<string, import("@actspace/session-persistence").SessionHandle>;
-  readonly createSubagentLoop: (input: ChildLoopInput) => AgentLoop | Promise<AgentLoop>;
+  readonly createSubagentLoop: (input: ChildLoopInput) => ChildLoop | Promise<ChildLoop>;
 };
 
 export const inject = Object.freeze([
@@ -81,7 +85,9 @@ export function composeSessionReadablePath(
     const rootId = lineage?.origin === "delegation" ? lineage.parentSessionId : session.header.sessionId;
     if (isHostReadablePath(canonicalPath, roster === undefined ? undefined : { sessionId: rootId, owners: roster })) return true;
     const root = lineage?.origin === "delegation" ? getOpen(lineage.parentSessionId) : session;
-    return root !== undefined && isRecordPath(root, canonicalPath);
+    if (root !== undefined && isRecordPath(root, canonicalPath)) return true;
+    // 外部引擎的记录文件：只放运行器登记过的精确路径，读的会话是它自己、同一个 Space 的成员，或派出插件任务的主会话（规范第 8 节）。
+    return canReadEngineRecord(canonicalPath, { sessionId: session.header.sessionId, ...(session.header.space ? { spaceId: session.header.space.spaceId } : {}) });
   };
 }
 
@@ -286,8 +292,83 @@ function createAgentFactory(ctx: CordisContext, hostReadableFiles: HostReadableF
     }
   };
 
+  const ownerOfSession = (session: SessionHandle): string | undefined => { try { return sessions.snapshot(session).ownerAgentId; } catch { return undefined; } };
+
+  /** 引擎一轮用到的权限和审批：按会话的权限模式，审批走现有的审批通道，「替我审批」先交自动审批（规范第 11 节）。 */
+  const enginePorts = (session: SessionHandle, budget: Parameters<RunFactory["create"]>[0]["budget"] | undefined, approvalSessionId?: string): { readonly permissionMode: () => EnginePermissionMode; readonly approval: EngineApprovalPort } => {
+    const environment = toolEnvironmentFor(session);
+    const broker = environment.approvalBroker;
+    return {
+      permissionMode: () => { const mode = typeof environment.permissionMode === "function" ? environment.permissionMode() : environment.permissionMode; return mode === "auto-review" || mode === "full-access" ? mode : "default"; },
+      approval: {
+        ...(broker === undefined ? {} : { broker: async (request, signal) => {
+          budget?.waitForApproval(request.requestId);
+          try { return await broker.requestApproval(approvalSessionId === undefined ? request : { ...request, sessionId: approvalSessionId }, signal); } finally { budget?.settleApproval(request.requestId); }
+        } }),
+        autoReview: async review => { const outcome = await environment.autoReview!({ callId: review.callId, ...(review.model === undefined ? {} : { model: review.model }), workspaceRoot: review.workspaceRoot, action: review.action, signal: review.signal }); return { approved: outcome.approved, ...(outcome.reason ? { reason: outcome.reason } : {}) }; },
+      },
+    };
+  };
+
+  /**
+   * 外部引擎 Agent 的一轮（规范第 5 节）：不开 ActSpace 的循环，交给运行器；引擎不可用时这一轮失败并写明原因，不退回 ActSpace 的循环。
+   */
+  // 引擎检测缓存和「给过什么提示」的记录由这个插件持有，不放在包的模块里（插件副本里模块是另一份）。
+  const engineDetector = createEngineDetector();
+  const enginePromptState = createEnginePromptState();
+  const createEngineRun = (input: Parameters<RunFactory["create"]>[0], agentId: string, engineId: EngineId, engineModel: { readonly model?: string; readonly effort?: string } | undefined): ReturnType<RunFactory["create"]> => {
+    const session = input.session;
+    const workspaceRoot = resolveSessionWorkspaceRoot(session.header, session.journal, host.workspaceRoot);
+    const ports = enginePorts(session, input.budget);
+    const supplements: EngineSupplementPort = {
+      has: () => input.hasPendingSupplements(),
+      claim: async () => (await input.claimSupplements()).tasks.map(task => ({ id: task.taskId, content: taskContent(task.content) })),
+    };
+    const entranceService = getService(ctx, LOCAL_ENTRANCE_SERVICE);
+    const entrance: EngineEntrance | undefined = entranceService === undefined ? undefined : { address: entranceService.address, cliBinDir: entranceService.cliBinDir, issueToken: sessionId => entranceService.issueToken(sessionId) };
+    const spaces = getService(ctx, TOOL_SPACE_SPACE_VIEW), board = getService(ctx, TOOL_SPACE_BOARD_VIEW);
+    return Promise.resolve({
+      execute: async () => {
+        input.signal.throwIfAborted();
+        const result = await runEngineTurn({
+          session, engine: engineId, ...(engineModel === undefined ? {} : { engineModel }), agentId, mode: input.configuration.mode,
+          agentRunId: input.runId, messageId: input.initial.taskId, content: taskContent(input.initial.content), wake: isBackgroundWake(input.initial.content),
+          signal: input.signal, cwd: workspaceRoot, supplements, ...ports,
+          driver: { detect: engine => engineDetector.detect(engine), start: startEngine },
+          prompt: async () => spaces === undefined || board === undefined ? undefined : buildEnginePrompt(session.header.sessionId, { spaces, board, state: enginePromptState, getText: (id, variables) => texts.get(id, variables) }),
+          ...(entrance === undefined ? {} : { entrance }),
+          live: (event: EngineLiveEvent) => { host.onLiveEvent?.({ ...event, workspaceRoot } as never); },
+        });
+        return { outcome: result.reason === "aborted" ? "cancelled" : result.reason === "completed" ? "completed" : "failed", value: result };
+      },
+      dispose: async () => { activeSessions.delete(session.header.sessionId); },
+    });
+  };
+
+  /**
+   * 插件形式（`agent_claude_code`、`agent_codex`）的子会话：包成子智能体管理器要的四个方法。
+   * 模型用名册里同一个 Agent 的 `engineModel`；权限跟会话，审批请求挂在派出它的主会话上，用户在主会话里看到。
+   */
+  const createEngineChild = async (input: Extract<ChildLoopInput, { readonly role: "engine" }>): Promise<ChildLoop> => {
+    const { session, scope, signal } = input;
+    scope.disposer.add(sessions.registerExternal(session));
+    scope.disposer.add(() => { activeSessions.delete(session.header.sessionId); });
+    const agentId = BUILTIN_ENGINE_AGENT_IDS[input.engine];
+    const record = await getService(ctx, FACTORY_ROSTER_SERVICE)?.get(agentId).catch(() => null);
+    const ports = enginePorts(session, undefined, session.header.lineage?.parentSessionId);
+    const loop = createEngineChildLoop({
+      session, engine: input.engine, agentId, cwd: input.cwd, mode: "agent", signal, ...ports,
+      ...(record?.engineModel === undefined ? {} : { engineModel: record.engineModel }),
+      live: (event: EngineLiveEvent) => { host.onLiveEvent?.({ ...event, workspaceRoot: input.cwd } as never); },
+    });
+    return loop;
+  };
+
   const runFactory: RunFactory = {
     create: async input => {
+      const owner = ownerOfSession(input.session);
+      const record = owner === undefined ? undefined : await getService(ctx, FACTORY_ROSTER_SERVICE)?.get(owner).catch(() => null);
+      if (owner !== undefined && record?.engine !== undefined) return createEngineRun(input, owner, record.engine, record.engineModel);
       const assembly = await createMainAgent(input.session, { scope: input.scope, mode: input.configuration.mode, budget: input.budget, inputSource: {
         hasPending: () => input.hasPendingSupplements(),
         claim: async () => {
@@ -319,6 +400,7 @@ function createAgentFactory(ctx: CordisContext, hostReadableFiles: HostReadableF
     // Subagents run on the main route; the model of each activation comes from runTurn.
     // A fork keeps the main descriptor: it is part of the system prompt (the `core/agent-descriptor` model fact).
     createSubagentLoop: input => {
+      if (input.role === "engine") return createEngineChild(input);
       const { session, scope, description, allowedToolNames, maxSteps, signal, agentId } = input;
       if (input.role === "fork") return createLoop({ session, scope, signal, agentId, allowedToolNames, role: "fork", descriptor: Object.freeze({ ...MAIN_AGENT_DESCRIPTOR, routeId: mainRouteId() }) });
       const { preset } = input;
@@ -326,6 +408,14 @@ function createAgentFactory(ctx: CordisContext, hostReadableFiles: HostReadableF
     },
   });
   provideService(ctx, AGENT_FACTORY_SERVICE, service);
+  // 「拉外部引擎 Agent 进 Space」前问它在这台电脑上能不能用（tool-space 的 `add_member` 读）。
+  provideService(ctx, TOOL_SPACE_ENGINE_AVAILABILITY, {
+    availability: async engine => {
+      if (engine !== "claude-code" && engine !== "codex") return { available: false, reason: `不认识的引擎 ${engine}` };
+      const status = await engineDetector.detect(engine);
+      return { available: status.available, ...(status.reason === undefined ? {} : { reason: status.reason }) };
+    },
+  });
   return service;
 }
 

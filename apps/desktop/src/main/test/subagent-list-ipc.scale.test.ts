@@ -48,3 +48,23 @@ it("reads no archived events on repeated polls, for 1k and 10k event sessions al
   expect(large.afterFirst).toBe(small.afterFirst);
   expect(small.afterFirst).toBe(0);
 }, 60_000);
+
+it("gives Codex / Claude Code children their own model, token usage and live activity like local children", async () => {
+  const { journal } = syntheticJournal(10);
+  journal.append({ type: "subagent/spawned", eventVersion: 1, source: SOURCE, surface: null, data: { agentId: "cx-1", kind: "codex", description: "Port parser", transcriptPath: "/t/cx-1.md", callId: "call-cx", createdAt: "2026-11-07T00:00:01.000Z" } });
+  journal.append({ type: "subagent/activation", eventVersion: 1, source: SOURCE, surface: null, data: { op: "start", agentId: "cx-1", activationId: "act-1", trigger: "spawn", callId: "call-cx", background: true, startedAt: "2026-11-07T00:00:01.000Z" } });
+  const registry = {
+    subscribe: () => () => undefined, subscribeRendererStream: () => () => undefined, flushRendererStream: () => undefined, setObservedSessions: () => undefined,
+    inspectSessionEvents: async () => journal.readEvents(),
+    inspectSessionEventsAfter: async (_id: string, afterSeq: number) => ({ lastSeq: journal.lastSeq, events: afterSeq >= journal.lastSeq ? [] : journal.eventsAfter(afterSeq) }),
+    latestSessionEvent: async (id: string, type: string) => id === "cx-1" && type === "request/header" ? { type, data: { model: "gpt-5.5" } } : undefined,
+    inspectSession: async (id: string) => id === "cx-1" ? { usage: { totalTokens: 64_900 } } : (() => { throw new Error("no child session"); })(),
+    subagentActivity: (id: string) => id === "cx-1" ? "正在执行 · pnpm test" : undefined,
+  };
+  const trusted = trustedWindow();
+  const registration = registerFixedRendererIpc({ roots: { dataRoot: "/tmp/scale", workspaceRoot: "/tmp" }, registry, settings: { subscribeV4Changes: () => () => {} }, getMainWindow: () => trusted.window } as unknown as FixedRendererIpcOptions);
+  try {
+    const items = await handlers.get(CH.getSubagents)!(trusted.event, { sessionId: "engine-children" }) as unknown[];
+    expect(items).toEqual([expect.objectContaining({ agentId: "cx-1", kind: "codex", status: "running", model: "gpt-5.5", totalTokens: 64_900, activity: "正在执行 · pnpm test" })]);
+  } finally { registration.dispose(); }
+});

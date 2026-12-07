@@ -142,3 +142,24 @@ it("rewinds a five-Turn Session to its second prompt: the Journal, Context cache
     await rm(root, { recursive: true, force: true });
   }
 });
+
+it("refuses to edit and resend in a Session owned by an external engine Agent, and leaves its Journal alone", async () => {
+  const root = await mkdtemp(join(tmpdir(), "edit-resend-engine-"));
+  const registry = createCoreCodecRegistry(); taskCodecs.forEach(codec => { registry.register(codec); });
+  const storage = new JsonlSessionStorage({ dataRoot: root, runtimeId: "rewind-engine", registry });
+  const sessions = new RuntimeSessionController({ dataRoot: root, runtimeId: "rewind-engine", registry, profileId: "test", manifestDigest: "test", plugins: [] }, new SessionStore({ registry }, storage));
+  const factory: RunFactory = { create: async () => ({ execute: async () => ({ outcome: "completed", value: null }), dispose: async () => {} }) };
+  const runs = new ManagedRuns(sessions, { acquire: async () => ({ harnessId: "agt_codex", generationId: "g1", revision: 1, scope: new AgentScope("run"), context: {}, getService: () => factory, release: async () => {} }) as unknown as HarnessLease });
+  const services = new Map<string, unknown>([["session.runtime", sessions], ["session.journal", { registry }], ["agent.runtime", { runs }]]);
+  const app = new AgentApplication({ get: (id: string) => services.get(id), emit: () => {} } as unknown as CordisContext);
+  try {
+    await sessions.create("engine", root, "agent");
+    await app.updateSessionOwner("engine", "agt_codex");
+    await runs.initialize("engine");
+    const before = sessions.getOpen("engine")!;
+    await before.flush();
+    const seq = before.journal.lastSeq;
+    await expect(app.rewindAndSubmit("engine", { runId: "any", expectedThroughSeq: seq }, "edit-1", "edited")).rejects.toMatchObject({ code: "REWIND_UNAVAILABLE", message: expect.stringContaining("不能编辑重发") });
+    expect(sessions.getOpen("engine")!.journal.lastSeq).toBe(seq);
+  } finally { await runs.dispose(); await sessions.closeAll(); await storage.close(); await rm(root, { recursive: true, force: true }); }
+});

@@ -42,3 +42,12 @@ export const manifest = defineBuiltinPluginManifest({
     events: [],
   },
 });
+
+export const entranceManifest = defineBuiltinPluginManifest({
+  pluginId: "actspace.space-entrance", version: "0.1.0", name: "ActSpace Space Entrance",
+  display: { title: "Space 命令", description: "通过本机入口操作 Space", scope: "global", defaultEnabled: true, canDisable: false },
+  entry: { entryId: "space-entrance", behavior: "./entrance-plugin.js" },
+  host: { required: [], optional: [] }, frontend: null,
+  injects: ["local.entrance", "space.service", "space.board", "context.texts"],
+  contributions: { services: [], tools: [], prompts: [], events: [] },
+});

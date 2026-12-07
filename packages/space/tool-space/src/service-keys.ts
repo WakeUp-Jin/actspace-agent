@@ -24,6 +24,10 @@ export const TOOL_SPACE_SESSIONS_VIEW = serviceView<{
 }>(ACTSPACE_SERVICE_IDS.sessionRuntime);
 export const TOOL_SPACE_SPACE_VIEW =
   serviceView<Pick<SpaceService, "sessionContext" | "deliver" | "addMember" | "suggestKeep">>(SPACE_SERVICE_ID);
+/** 命令入口（`actspace space present`）登记交付：和 `present` 工具走同一份交付清单。 */
+export const TOOL_SPACE_DELIVERY_VIEW = serviceView<{
+  recordDelivery(input: { sessionId: string; path: string; description?: string }): Promise<{ deliveryId: string; path: string }>;
+}>(SPACE_SERVICE_ID);
 export const TOOL_SPACE_BOARD_VIEW =
   serviceView<
     Pick<SpaceBoardService, "read" | "noticeDigest" | "addTask" | "updateTask" | "postNotice" | "withdrawNotice">
@@ -45,3 +49,12 @@ export const TOOL_SPACE_TRANSCRIPT_VIEW = serviceView<{
 /** 本插件提供的服务：给装配层和测试看一条会话能用什么。 */
 export type ToolSpaceService = { planFor(sessionId: string): SpaceToolPlan };
 export const TOOL_SPACE_SERVICE = serviceKey<ToolSpaceService>(TOOL_SPACE_SERVICE_ID);
+
+/**
+ * 外部引擎能不能用：可选的 Host 能力，调用时才读，没有就不检查。
+ * 提供方是 agent-factory 插件（它能用驱动的 `detectEngine`）；这里只写 id 和成员，不依赖驱动包。
+ */
+export type EngineAvailabilityService = {
+  availability(engine: string): Promise<{ readonly available: boolean; readonly reason?: string }>;
+};
+export const TOOL_SPACE_ENGINE_AVAILABILITY = serviceKey<EngineAvailabilityService>("external-engine.availability");

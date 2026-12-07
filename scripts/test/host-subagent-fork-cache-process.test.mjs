@@ -36,7 +36,8 @@ test('a forked subagent sends its first request with the parent\'s prompt, tools
   await writeFile(join(workspace, 'a.txt'), 'alpha'); await writeFile(join(workspace, 'b.txt'), 'beta');
   const bodies = [];
   const provider = createServer(async (request, response) => {
-    let text = ''; for await (const chunk of request) text += chunk;
+    const chunks = []; for await (const chunk of request) chunks.push(chunk);
+    const text = Buffer.concat(chunks).toString('utf8');
     const body = JSON.parse(text); bodies.push(body);
     response.writeHead(200, { 'content-type': 'text/event-stream' });
     const tools = toolMessages(body);

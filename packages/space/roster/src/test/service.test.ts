@@ -90,7 +90,7 @@ describe("AgentRoster", () => {
     const incomplete = homePath(dataRoot, "agents", "agt_incomplete");
     await mkdir(incomplete);
     await writeFile(join(incomplete, "agent.json.crashed.tmp"), "partial");
-    expect(await new AgentRoster({ dataRoot }).list()).toEqual([agent]);
+    expect((await new AgentRoster({ dataRoot }).list()).filter(item => item.origin !== "builtin")).toEqual([agent]);
     faults.rename = true;
     await expect(roster.update(agent.id, { name: "Lost" })).rejects.toThrow("Injected rename failure");
     faults.rename = false;
@@ -106,14 +106,14 @@ describe("AgentRoster", () => {
     const evolved = await roster.create({ name: "Evolved", scope: { session: "session-one" } });
     expect(local.origin).toBe("coordinator");
     expect(evolved.origin).toBe("evolved");
-    expect(await roster.list()).toEqual([global]);
+    expect((await roster.list()).filter(item => item.origin !== "builtin")).toEqual([global]);
     expect(await listLocalAgents(roster, { space: "spc_one" })).toEqual([local]);
     expect(await roster.listLocal({ session: "session-one" })).toEqual([evolved]);
-    expect(await roster.list({ scope: "all" })).toHaveLength(3);
+    expect(await roster.list({ scope: "all" })).toHaveLength(5);
     const promoted = await roster.promote(local.id, { name: "Kept" });
     expect(promoted).toMatchObject({ id: local.id, name: "Kept", scope: "global", origin: "coordinator", createdAt: local.createdAt });
     expect(promoted.promotedAt).toBeDefined();
-    expect(await roster.list()).toEqual([global, promoted]);
+    expect((await roster.list()).filter(item => item.origin !== "builtin")).toEqual([global, promoted]);
     expect((await roster.promote(local.id)).promotedAt).toBe(promoted.promotedAt);
   });
 
@@ -157,7 +157,7 @@ describe("AgentRoster", () => {
     expect(await roster.deleteLocal({ space: "spc_one" })).toEqual([local.id]);
     expect(await stat(homePath(dataRoot, "harnessRepo", "agents", local.id)).catch(() => null)).toBeNull();
     expect(await stat(homePath(dataRoot, "agents", local.id)).catch(() => null)).toBeNull();
-    expect(await roster.list({ scope: "all" })).toEqual([global, session, other]);
+    expect((await roster.list({ scope: "all" })).filter(item => item.origin !== "builtin")).toEqual([global, session, other]);
     expect(roster.ownerOf("old-work")).toBe(local.id);
     expect(await roster.agentOfSession("old-work")).toBeNull();
     expect(await readFile(join(pool, "package.json"), "utf8")).toBe("{}");

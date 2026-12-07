@@ -30,7 +30,7 @@ const ROW_LETTER_DOT_CLASS = "absolute size-[7px] rounded-full bg-info transitio
 /** 来信摘要在列表第二行停留多久（规范 §2.2）。 */
 export const RECENT_MESSAGE_MS = 6000;
 
-/** 右侧「子 Agent」面板（front-子Agent与后台任务规范.md §2、§3）：一个子智能体一行；详情按种类分支，本地 / Fork 看对话与轨迹，Codex / Claude Code 看结果与原生记录。 */
+/** 右侧「子 Agent」面板（front-子Agent与后台任务规范.md §2、§3）：一个子智能体一行；详情都看子会话的对话与轨迹，Codex / Claude Code 另有一行引擎记录文件入口。 */
 export function SubagentsPanel({ sessionId, focus }: { sessionId: string | null; focus?: SubagentFocus }) {
   // 停止、轨迹、在 Finder 中显示要本机运行时；远端会话的面板只读，不显示这些入口。
   const controls = useRunTargetContext().capabilities.agentPanelControls.enabled;
@@ -195,16 +195,15 @@ function SubagentDetail({ sessionId, item, view, controls, onToggleView, onBack,
         {model ? <><span className="min-w-8 max-w-24 truncate text-text-muted" title={item.model}>{model}</span><Dot /></> : null}
         <SubagentStatus status={item.status} duration={formatAgentDuration(durationMs(item))} />
       </span>
-      {external || !controls ? null : <SessionViewToggle view={view} onToggle={onToggleView} />}
+      {controls ? <SessionViewToggle view={view} onToggle={onToggleView} /> : null}
     </header>
     {item.kind === "fork" && item.inheritedThroughSeq !== undefined
       ? <p className="m-0 shrink-0 border-b border-line px-5 py-2 text-act-xs text-text-faint">从主会话 #{item.inheritedThroughSeq} 分出</p>
       : null}
-    {external
-      ? <ExternalDetail sessionId={sessionId} item={item} revealable={controls} />
-      : view === "trajectory"
-        ? <div className="flex min-h-0 flex-1 flex-col" aria-label="子 Agent 执行轨迹"><TrajectoryView sessionId={item.agentId} variant="panel" afterSeq={item.inheritedThroughSeq} /></div>
-        : <TranscriptDetail sessionId={sessionId} item={item} />}
+    {external ? <EngineRecordEntry sessionId={sessionId} item={item} revealable={controls} /> : null}
+    {view === "trajectory"
+      ? <div className="flex min-h-0 flex-1 flex-col" aria-label="子 Agent 执行轨迹"><TrajectoryView sessionId={item.agentId} variant="panel" afterSeq={item.inheritedThroughSeq} /></div>
+      : <TranscriptDetail sessionId={sessionId} item={item} />}
     {running && controls ? <footer className="flex shrink-0 items-center gap-3 border-t border-line px-4 py-3 text-act-xs text-text-muted">
       <span className="flex-1">{stopError ? <span role="alert" className="text-on-danger">停止失败：{stopError}</span> : null}</span>
       <Button variant="danger" busy={stopping} disabled={stopping} onClick={onStop}>
@@ -216,7 +215,7 @@ function SubagentDetail({ sessionId, item, view, controls, onToggleView, onBack,
 
 const noop = () => undefined;
 
-/** 本地 / Fork：子会话的对话记录（Fork 去掉了复制来的前缀，见 `projectSubagentTranscript`）。 */
+/** 子会话的对话记录：本地 / Fork / Codex / Claude Code 同一条读取链路（Fork 去掉了复制来的前缀，见 `projectSubagentTranscript`）。 */
 const TranscriptDetail = memo(function TranscriptDetail({ sessionId, item }: { sessionId: string; item: SubagentListItem }) {
   const [messages, setMessages] = useState<MessageBlock[]>([]);
   // 上一次拉到的事件与块：轮询拿到相同内容时不换引用，变化时已有的块复用，只更新变化的尾部。
@@ -225,6 +224,7 @@ const TranscriptDetail = memo(function TranscriptDetail({ sessionId, item }: { s
   const [transcriptError, setTranscriptError] = useState<string>();
   const [settled, setSettled] = useState(false);
   const running = item.status === "running";
+  const external = isExternal(item);
   // 只在换了子智能体时清空；从运行中变为结束时保留已显示的记录，不闪回结论。
   useEffect(() => { transcript.current = null; setMessages([]); setTranscriptError(undefined); setSettled(false); }, [item.agentId]);
   useEffect(() => {
@@ -242,16 +242,17 @@ const TranscriptDetail = memo(function TranscriptDetail({ sessionId, item }: { s
         loaded = next.blocks.length > 0;
         if (loaded || running) setMessages(next.blocks);
         setTranscriptError(undefined);
-      } catch { if (!disposed) setTranscriptError("执行记录暂不可用，正在重试。"); }
+      } catch { if (!disposed && running) setTranscriptError("执行记录暂不可用，正在重试。"); }
       if (disposed) return;
       if (running) { timer = setTimeout(refresh, 750); return; }
-      if (!loaded && retries++ < COMPLETED_TRANSCRIPT_RETRIES) { timer = setTimeout(refresh, POLL_MS); return; }
+      // 结束的 Codex / Claude Code：它的步骤在运行中就写完了，没读到就是没有子会话记录（后端改装前派出的老子智能体），不重试，直接退回结论。
+      if (!loaded && !external && retries++ < COMPLETED_TRANSCRIPT_RETRIES) { setTranscriptError("执行记录暂不可用，正在重试。"); timer = setTimeout(refresh, POLL_MS); return; }
       setSettled(true);
       setTranscriptError(undefined);
     }
     void refresh();
     return () => { disposed = true; clearTimeout(timer); };
-  }, [sessionId, item.agentId, item.transcriptPath, running]);
+  }, [sessionId, item.agentId, item.transcriptPath, external, running]);
   const conclusion = item.result ?? item.summary;
   const turns = useMemo(() => groupMessagesIntoTurns(messages), [messages]);
   // 子会话不能从这里分叉：沿用主会话的其他操作，只去掉分叉。
@@ -276,8 +277,8 @@ const TranscriptDetail = memo(function TranscriptDetail({ sessionId, item }: { s
   </div>;
 });
 
-/** Codex / Claude Code：只有最终回复和 CLI 自己的记录文件，没有 ActSpace 子会话，也就没有轨迹。 */
-function ExternalDetail({ sessionId, item, revealable }: { sessionId: string; item: SubagentListItem; revealable: boolean }) {
+/** Codex / Claude Code：过程和本地子 Agent 一样读子会话；引擎自己的记录文件留一行入口（复制路径、在 Finder 中显示）。 */
+function EngineRecordEntry({ sessionId, item, revealable }: { sessionId: string; item: SubagentListItem; revealable: boolean }) {
   const [copied, setCopied] = useState(false);
   const [revealError, setRevealError] = useState(false);
   useEffect(() => {
@@ -294,18 +295,14 @@ function ExternalDetail({ sessionId, item, revealable }: { sessionId: string; it
     try { setRevealError(!(await sessionsApi.revealSubagentRecord({ sessionId, agentId: item.agentId })).ok); }
     catch { setRevealError(true); }
   }
-  const conclusion = item.result ?? item.summary;
-  return <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4" aria-label="子 Agent 结果">
-    {conclusion ? <MarkdownProse content={conclusion} /> : <p className="text-act-sm text-text-muted">{item.status === "running" ? "运行中，结束后在这里显示结果。" : "没有结果。"}</p>}
-    <div className="rounded-act-md border border-line bg-surface-subtle">
-      <div className="flex items-center gap-2 border-b border-line py-1 pr-1 pl-3 text-act-xs text-text-faint">
-        <span className="flex-1">{kindLabel(item)} 记录文件</span>
-        <IconButton label={copied ? "已复制" : "复制路径"} size="sm" onClick={() => void copy()}>{copied ? <Check size={14} /> : <Copy size={14} />}</IconButton>
-        {revealable ? <IconButton label="在 Finder 中显示" size="sm" onClick={() => void reveal()}><FolderOpen size={14} /></IconButton> : null}
-      </div>
-      <p className="m-0 px-3 py-2.5 font-mono text-act-xs text-text-muted [overflow-wrap:anywhere]">{item.transcriptPath}</p>
+  return <div className="shrink-0 border-b border-line">
+    <div className="flex min-w-0 items-center gap-2 py-1 pr-1.5 pl-5 text-act-xs text-text-faint">
+      <span className="shrink-0">{kindLabel(item)} 记录文件</span>
+      <span className="min-w-0 flex-1 truncate font-mono text-text-muted" dir="rtl" title={item.transcriptPath}><bdi>{item.transcriptPath}</bdi></span>
+      <IconButton label={copied ? "已复制" : "复制路径"} size="sm" onClick={() => void copy()}>{copied ? <Check size={14} /> : <Copy size={14} />}</IconButton>
+      {revealable ? <IconButton label="在 Finder 中显示" size="sm" onClick={() => void reveal()}><FolderOpen size={14} /></IconButton> : null}
     </div>
-    {revealError ? <p role="alert" className="text-act-xs text-on-danger">找不到这个记录文件，可能已被 {kindLabel(item)} 清理或移动。</p> : null}
+    {revealError ? <p role="alert" className="m-0 px-5 pb-1.5 text-act-xs text-on-danger">找不到这个记录文件，可能已被 {kindLabel(item)} 清理或移动。</p> : null}
   </div>;
 }
 
@@ -329,7 +326,7 @@ function durationMs(item: SubagentListItem): number {
 
 /**
  * 列表第二行（规范 §2、§2.2）：
- * - 运行中：最近 6 秒内来信时是来信摘要（`letter`），否则是此刻在做什么；本地 / Fork 没有动态时写「正在思考」，Codex / Claude Code 不写。
+ * - 运行中：最近 6 秒内来信时是来信摘要（`letter`），否则是此刻在做什么；本地 / Fork 没有动态时写「正在思考」，Codex / Claude Code 没有动态时不写。
  * - 结束后：最终回复的第一行（去掉加粗、行内代码、标题、列表的 Markdown 标记）；没有回复时不写，状态已在右侧。
  */
 export function secondLine(item: SubagentListItem, now: number): { text: string; letter?: true } | undefined {

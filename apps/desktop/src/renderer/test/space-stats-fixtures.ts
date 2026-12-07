@@ -45,7 +45,7 @@ export function makeStats(over: Partial<SpaceStats> = {}): SpaceStats {
 export function makeEmptyStats(): SpaceStats {
   const zero = usage({ requestCount: 0, costUsd: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 });
   return makeStats({
-    createdAt: "2026-12-06T09:00:00.000Z",
+    createdAt: new Date().toISOString(),
     totals: { usage: zero, busyMs: 0, runs: 0, failedRuns: 0 },
     agents: [{ role: "coordinator", name: "协调 Agent", removed: false, usage: zero, busyMs: 0, runs: 0, failedRuns: 0, subagents: 0 }],
     messages: { coordinatorToMembers: 0, membersToCoordinator: 0, membersResults: 0, externalToCoordinator: 0, externalBySource: [], coordinatorToExternal: 0 },

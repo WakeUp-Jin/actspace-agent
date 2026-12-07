@@ -688,12 +688,11 @@ function registerFixedRendererHostCapabilities(options: FixedRendererIpcOptions,
       if (finished) rememberFinished(finishedChildModels, childSessionId, model);
       if (model) childModels.set(childSessionId, model);
     }));
-    // List rows show each child's cumulative token usage, read from its own Session snapshot. External
-    // subagents have no child Session and show none. A settled activation's count is remembered; a
-    // continuation starts a new activation, so the cache key carries the activation count.
+    // List rows show each child's cumulative token usage, read from its own Session snapshot (engine children included).
+    // A settled activation's count is remembered; a continuation starts a new activation, so the cache key carries the activation count.
     const items = subagentListItems(list, childModels);
     const childTokens = new Map<string, number>();
-    await Promise.all(items.filter(item => item.kind === "local" || item.kind === "fork").map(async ({ agentId, status, activationCount }) => {
+    await Promise.all(items.map(async ({ agentId, status, activationCount }) => {
       const key = `${agentId}#${activationCount}`;
       const cached = settledChildTokens.get(key);
       const tokens = cached !== undefined ? cached : await options.registry.inspectSession(agentId).then((child) => child.usage.totalTokens, () => undefined);
@@ -701,9 +700,9 @@ function registerFixedRendererHostCapabilities(options: FixedRendererIpcOptions,
       if (status !== "running") rememberFinished(settledChildTokens, key, tokens);
       childTokens.set(agentId, tokens);
     }));
-    // 运行中的通用 / 探索 / Fork 带上此刻在做什么（列表第二行）；外部子智能体没有实时事件。
+    // 运行中的子智能体带上此刻在做什么（列表第二行）；没有实时事件的拿不到动态。
     return items.map(item => {
-      const activity = item.status === "running" && (item.kind === "local" || item.kind === "fork") ? options.registry.subagentActivity(item.agentId) : undefined;
+      const activity = item.status === "running" ? options.registry.subagentActivity(item.agentId) : undefined;
       const tokens = childTokens.get(item.agentId);
       return tokens === undefined && !activity ? item : { ...item, ...(tokens === undefined ? {} : { totalTokens: tokens }), ...(activity ? { activity } : {}) };
     });

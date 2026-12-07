@@ -7,8 +7,12 @@ import { useAsyncLoad } from "../../../hooks/use-async-load";
 import { Button } from "../../ui/Button";
 import { PlainButton } from "../../ui/PlainButton";
 import { AgentAvatar, SpaceAvatar } from "../avatar/AgentAvatar";
+import { useEngineStatus } from "../model/use-engine";
+import { EngineConfig } from "./EngineConfig";
 import { LoadFailure, LoadingNote } from "./LoadNotice";
+import { TemporaryTag } from "./TemporaryTag";
 import { modelLabelOf } from "./agent-model-options";
+import { engineOfAgent, unavailableText } from "./engine-agent";
 import { agoText } from "./roster-format";
 
 const CHIP_CLASS = "inline-flex h-5 items-center whitespace-nowrap rounded-act-xs bg-surface-subtle px-1.75 text-act-xs text-text-muted";
@@ -37,11 +41,12 @@ function KeyValue({ label, children }: { label: string; children: React.ReactNod
 }
 
 /** 详情页（界面规范第 13 节）。读不到时给「返回名册」。 */
-export function AgentDetailView({ agent, models, reloadKey, onBack, onNewSession, onEdit, onDelete, onOpenSession, onOpenSpace, onOpenEvolution }: {
+export function AgentDetailView({ agent, models, reloadKey, notify, onBack, onNewSession, onEdit, onDelete, onOpenSession, onOpenSpace, onOpenEvolution }: {
   agent: AgentRecord;
   models: readonly UsableModelView[] | null;
   /** 改了名字、模型等之后换一个值，详情就重读。 */
   reloadKey: unknown;
+  notify: (text: string) => void;
   onBack: () => void;
   onNewSession: () => void;
   onEdit: () => void;
@@ -52,6 +57,10 @@ export function AgentDetailView({ agent, models, reloadKey, onBack, onNewSession
   onOpenEvolution: () => void;
 }) {
   const { state, reload } = useAsyncLoad(() => getAgentDetail(agent.id), [agent.id, reloadKey]);
+  // 外部引擎 Agent：本机没装时标「不可用」；它不能改名、改说明、删除，所以没有「编辑」「删除」。
+  const engine = engineOfAgent(agent);
+  const engineStatus = useEngineStatus(engine);
+  const unavailable = engine !== undefined && engineStatus.status === "ready" && !engineStatus.available;
   // Space 是否已归档：详情只给 Space 名，归档与否从列表取；取不到不影响页面，只是不写「已归档」。
   const [spaces, setSpaces] = useState<ReadonlyMap<string, SpaceSummary>>(new Map());
   useEffect(() => {
@@ -67,15 +76,26 @@ export function AgentDetailView({ agent, models, reloadKey, onBack, onNewSession
     <div className="mx-auto w-full max-w-[760px] px-[var(--conversation-inline-padding)] pb-12 pt-6">
       <Button variant="ghost" size="sm" onClick={onBack} className="-ml-2"><ChevronLeft size={13} aria-hidden="true" />名册</Button>
       <div className="mt-2 flex flex-wrap items-center gap-x-3.5 gap-y-3">
-        <AgentAvatar id={agent.id} avatar={agent.avatar} size={56} />
+        <AgentAvatar id={agent.id} avatar={agent.avatar} size={56} off={unavailable} />
         <div className="min-w-0 flex-1 basis-[200px]">
-          <h1 className="m-0 truncate text-act-xl font-semibold text-text-main">{agent.name}</h1>
-          <p className="mt-0.5 text-act-sm leading-relaxed text-text-muted">{agent.description || "还没写擅长什么。"}</p>
+          <h1 className="m-0 flex min-w-0 items-center gap-2 text-act-xl font-semibold text-text-main">
+            <span className="min-w-0 truncate">{agent.name}</span>
+            {engine ? <TemporaryTag /> : null}
+          </h1>
+          {engine ? (
+            unavailable ? <p className="mt-0.5 text-act-sm leading-relaxed text-warning"><span title={unavailableText(engine, engineStatus.status === "ready" ? engineStatus.reason : undefined)}>不可用</span></p> : null
+          ) : (
+            <p className="mt-0.5 text-act-sm leading-relaxed text-text-muted">{agent.description || "还没写擅长什么。"}</p>
+          )}
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button variant="primary" size="md" onClick={onNewSession}><SquarePen size={13} aria-hidden="true" />在它下面新建会话</Button>
-          <Button variant="secondary" size="md" onClick={onEdit}><Pencil size={13} aria-hidden="true" />编辑</Button>
-          <Button variant="danger" size="md" onClick={onDelete}>删除</Button>
+          <Button variant="primary" size="md" disabled={unavailable} title={unavailable && engine ? unavailableText(engine, engineStatus.status === "ready" ? engineStatus.reason : undefined) : undefined} onClick={onNewSession}><SquarePen size={13} aria-hidden="true" />在它下面新建会话</Button>
+          {engine ? null : (
+            <>
+              <Button variant="secondary" size="md" onClick={onEdit}><Pencil size={13} aria-hidden="true" />编辑</Button>
+              <Button variant="danger" size="md" onClick={onDelete}>删除</Button>
+            </>
+          )}
         </div>
       </div>
 
@@ -85,17 +105,19 @@ export function AgentDetailView({ agent, models, reloadKey, onBack, onNewSession
         <p className="mt-6 text-act-sm text-text-muted">读不到这个 Agent。 <Button variant="ghost" size="xs" onClick={onBack}>返回名册</Button></p>
       ) : null}
       {state.status === "ready" && state.value ? (
-        <DetailBody agent={agent} detail={state.value} models={models} spaces={spaces} onOpenSession={onOpenSession} onOpenSpace={onOpenSpace} onOpenEvolution={onOpenEvolution} />
+        <DetailBody agent={agent} detail={state.value} models={models} spaces={spaces} engineAvailable={!unavailable} notify={notify} onOpenSession={onOpenSession} onOpenSpace={onOpenSpace} onOpenEvolution={onOpenEvolution} />
       ) : null}
     </div>
   );
 }
 
-function DetailBody({ agent, detail, models, spaces, onOpenSession, onOpenSpace, onOpenEvolution }: {
+function DetailBody({ agent, detail, models, spaces, engineAvailable, notify, onOpenSession, onOpenSpace, onOpenEvolution }: {
   agent: AgentRecord;
   detail: AgentDetail;
   models: readonly UsableModelView[] | null;
   spaces: ReadonlyMap<string, SpaceSummary>;
+  engineAvailable: boolean;
+  notify: (text: string) => void;
   onOpenSession: (sessionId: string) => void;
   /** 进某个 Space；带 agentId 时顺带打开这个成员的标签。 */
   onOpenSpace: (spaceId: string, agentId?: string) => void;
@@ -104,9 +126,15 @@ function DetailBody({ agent, detail, models, spaces, onOpenSession, onOpenSpace,
   const memberships = new Map(detail.spaces.map((space) => [space.spaceId, space]));
   const spaceList = [...memberships.values()].filter((space, index, all) => all.findIndex((other) => other.spaceId === space.spaceId) === index);
   const records = detail.recentSessions;
+  const engine = engineOfAgent(agent);
   return (
     <>
       <Section title="配置">
+        {engine ? (
+          <div className={PANEL_CLASS}>
+            <EngineConfig agent={agent} engine={engine} available={engineAvailable} notify={notify} />
+          </div>
+        ) : (
         <div className={PANEL_CLASS}>
           <div className="grid grid-cols-[88px_minmax(0,1fr)] items-baseline gap-x-3 gap-y-2 px-3.5 py-3">
             <KeyValue label="模型">{modelLabelOf(agent.model, models)}</KeyValue>
@@ -123,6 +151,7 @@ function DetailBody({ agent, detail, models, spaces, onOpenSession, onOpenSpace,
             <Button variant="ghost" size="xs" onClick={onOpenEvolution}>看它的修改</Button>
           </div>
         </div>
+        )}
       </Section>
 
       <Section title="名下的记录" aside={`${records.length} 条`}>

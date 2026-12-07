@@ -10,7 +10,7 @@ type RosterSessions = {
   listByAgent(agentId: string, input?: { readonly after?: string; readonly limit?: number }): Promise<{ readonly items: readonly RuntimeSessionListItem[]; readonly nextCursor?: string }>;
   getOpen(id: string): { readonly journal: { project<T>(key: symbol, initial: () => T, reduce: (state: T, event: OwnerEvent) => T): T } } | undefined;
 };
-export const ROSTER_HOST_VIEW = serviceView<{ readonly dataRoot: string }>(ACTSPACE_SERVICE_IDS.hostSession);
+export const ROSTER_HOST_VIEW = serviceView<{ readonly dataRoot: string; readonly ephemeral?: boolean }>(ACTSPACE_SERVICE_IDS.hostSession);
 export const ROSTER_SESSIONS_VIEW = serviceView<RosterSessions>(ACTSPACE_SERVICE_IDS.sessionRuntime);
 export const ROSTER_SPACES_VIEW = serviceView<Pick<SpaceService, "get" | "list">>(SPACE_SERVICE_ID);
 /** The plugin edit flow of `agent.runtime`: its approved repository is where an Agent's enabled packages and own texts are. */
@@ -22,7 +22,7 @@ const OWNER_PROJECTION = Symbol.for("actspace.roster.session-owner");
 export async function apply(ctx: CordisContext): Promise<void> {
   const host = requireService(ctx, ROSTER_HOST_VIEW, "Roster plugin");
   const sessions = requireService(ctx, ROSTER_SESSIONS_VIEW, "Roster plugin");
-  const service = new AgentRoster({ dataRoot: host.dataRoot,
+  const service = new AgentRoster({ dataRoot: host.dataRoot, ephemeral: host.ephemeral === true,
     listSessionsByAgent: (id, input) => sessions.listByAgent(id, input),
     getSpace: async id => {
       const spaces = getService(ctx, ROSTER_SPACES_VIEW);
@@ -48,7 +48,7 @@ export async function apply(ctx: CordisContext): Promise<void> {
       catch (error) { ctx.logger?.error("Roster could not read an Agent's configuration", error); return { bundles: [], contextFiles: [] }; }
     },
     onChange: change => emitNotification(ctx, ROSTER_CHANGED_EVENT, change),
-    onObserverError: error => { ctx.logger?.error("Roster observer failed", error); },
+    onObserverError: error => { ctx.logger?.error("Roster record or observer failed", error); },
   });
   const removes: Array<() => void> = [];
   // Listen before loading the startup index, so a concurrent owner change wins over the older snapshot.

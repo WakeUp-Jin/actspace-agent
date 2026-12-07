@@ -233,6 +233,7 @@ it("executes the default Loop from its fixed closure with Harness-owned policies
         runTurn: async () => ({ reason: 'completed', finalText: 'alternative child' }), abort() {}, quiesce() {}, waitForIdle: async () => {}
       }) });
       ctx.provide('actspace.host-readable-files', { add() {}, has: () => false, remove() {} });
+      ctx.provide('external-engine.availability', { availability: async () => ({ available: false }) });
     }`);
     const alternative = await publishPluginArtifact({ sourceRoot, artifactRoot: join(directory, "harness", "artifacts"), files: ["loop.js"], plugin: { ...manifest, pluginId: pluginId("alternative-loop"), behaviors: [{ ...behavior, module: "./loop.js" }], contributions: { services: [...behavior.provides ?? []], events: [], contributions: [] }, codecs: [] } });
     const oldParent = await harnesses.acquire("main");
@@ -380,10 +381,11 @@ it("puts the Host's plugin settings over each manifest's config defaults", async
   const { prepareDefaultHarnessArtifact } = await import("./default-harness.js");
   const artifactRoot = await mkdtemp(join(tmpdir(), "actspace-entry-config-"));
   try {
-    const request = await prepareDefaultHarnessArtifact({ artifactRoot, sourceRoot: runtimeInstallation().defaultHarnessRoot, resolveModule: runtimeInstallation().resolveModule, hostCapabilities: ["process"], entryConfig: { "subagent-codex": { sandbox: "read-only" } } });
+    const request = await prepareDefaultHarnessArtifact({ artifactRoot, sourceRoot: runtimeInstallation().defaultHarnessRoot, resolveModule: runtimeInstallation().resolveModule, hostCapabilities: ["process"], entryConfig: { "browser-tools": { disposeHost: true } } });
     const config = (id: string) => request.composition.entries.find(entry => entry.entryId === id)?.config;
-    expect(config("subagent-codex")).toEqual({ approvalPolicy: "never", sandbox: "read-only" });
-    expect(config("subagent-claude-code")).toEqual({ permissionMode: "dontAsk" });
+    expect(config("browser-tools")).toEqual({ disposeHost: true });
+    expect(config("subagent-codex")).toEqual({});
+    expect(config("subagent-claude-code")).toEqual({});
     expect(config("shell-tools")).toEqual({});
   } finally { await rm(artifactRoot, { recursive: true, force: true }); }
 });

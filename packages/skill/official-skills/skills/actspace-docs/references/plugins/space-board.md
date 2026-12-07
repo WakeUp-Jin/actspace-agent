@@ -34,6 +34,7 @@
 ## 谁依赖它
 
 - [`space`](space.md)：`space.board`（必需）
+- [`space-entrance`](space-entrance.md)：`space.board`（必需）
 - [`agent-runtime`](agent-runtime.md)：`space.board`（必需）
 - [`space-tools`](space-tools.md)：`space.board`（必需）
 

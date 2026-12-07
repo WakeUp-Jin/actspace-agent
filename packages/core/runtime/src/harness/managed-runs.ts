@@ -1,3 +1,4 @@
+import { BUILTIN_ENGINE_AGENT_IDS } from "@actspace/shared";
 import { taskOperation } from "@actspace/shared/runtime-v2";
 import { randomUUID } from "node:crypto";
 import { AgentService, type AgentServicePorts, type ExecutionConfiguration, type TaskSnapshot } from "@actspace/agent-service";
@@ -40,6 +41,8 @@ export class ManagedRuns {
       runIdForTask: (sessionId, task) => { const key = `${sessionId}/${task.submissionId}`; const id = this.#requestedRunIds.get(key); this.#requestedRunIds.delete(key); return id; },
       operationForTask: (session, task) => {
         if (taskOperation(task.content) !== "compact") return undefined;
+        // 外部引擎的上下文由引擎自己管，ActSpace 的压缩动不了它（规范第 14 节）。
+        if ((Object.values(BUILTIN_ENGINE_AGENT_IDS) as string[]).includes(this.#harnessIdOf(session))) return async () => { throw new Error("Claude Code 和 Codex 的会话不能手动压缩：它们的上下文由引擎自己管。"); };
         return async signal => {
           const lease = await harnesses.acquire(this.#harnessIdOf(session), signal);
           try {

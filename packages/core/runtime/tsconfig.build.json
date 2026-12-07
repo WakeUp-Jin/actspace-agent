@@ -85,6 +85,12 @@
       "path": "./../../util/diagnostics/tsconfig.build.json"
     },
     {
+      "path": "./../../external-engine/engine-driver/tsconfig.build.json"
+    },
+    {
+      "path": "./../../external-engine/engine-runner/tsconfig.build.json"
+    },
+    {
       "path": "./../../english-learning/english-learning/tsconfig.build.json"
     },
     {
@@ -125,6 +131,9 @@
     },
     {
       "path": "./../../llm/llm-service/tsconfig.build.json"
+    },
+    {
+      "path": "./../../local-entrance/local-entrance/tsconfig.build.json"
     },
     {
       "path": "./../../skill/official-skills/tsconfig.build.json"

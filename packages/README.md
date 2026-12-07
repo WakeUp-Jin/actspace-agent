@@ -57,6 +57,8 @@ kind: "package-map"
 | [`skill/`](skill/README.md) | Skill 的发现、注册和官方 Skill | 2 | 库 |
 | [`space/`](space/README.md) | 多智能体协作：Agent 名册、Space、共享看板，以及 Space 里用的工具 | 4 | 全局、会话 |
 | [`im/`](im/README.md) | 外部订阅：订阅服务和飞书、定时、GitHub、邮件、Webhook 来源 | 6 | 全局 |
+| [`external-engine/`](external-engine/README.md) | 外部引擎：把本机的 Claude Code、Codex 做成名册里的 Agent（驱动与运行器），也供子智能体的两个外部插件使用 | 2 | 库 |
+| [`local-entrance/`](local-entrance/README.md) | 本机入口：外部引擎里的命令行回调 ActSpace 用的服务（`run/entrance.sock`）、口令和 `actspace` 命令行 | 2 | 全局、库 |
 | [`util/`](util/README.md) | 跨包共享的契约、诊断和通用追加日志 | 3 | 库 |
 
 ## 3. 依赖方向

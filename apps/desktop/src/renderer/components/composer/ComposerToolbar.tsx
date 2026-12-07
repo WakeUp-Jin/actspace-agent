@@ -92,6 +92,8 @@ export type ComposerToolbarProps = {
   onTogglePalette: () => void;
   onExitMode: () => void;
   model: ModelPickerProps;
+  /** 外部引擎会话：不放模型切换。 */
+  hideModel?: boolean;
   send: ComposerSendState;
   onSend: () => void;
   onAbort?: () => void;
@@ -101,7 +103,7 @@ export type ComposerToolbarProps = {
  * 09 T29：输入框工具栏。display:contents 让 toolbar 保留分组语义（aria / 测试定位），
  * 同时让 + / 模式 / 模型 / 发送直接参与外层 grid 的 grid-template-areas 排布。
  */
-export function ComposerToolbar({ mode, isStreaming, paletteOpen, onTogglePalette, onExitMode, model, send, onSend, onAbort }: ComposerToolbarProps) {
+export function ComposerToolbar({ mode, isStreaming, paletteOpen, onTogglePalette, onExitMode, model, hideModel = false, send, onSend, onAbort }: ComposerToolbarProps) {
   const sendButton = composerSendButtonState({ ...send, canAbort: Boolean(onAbort) });
   const modeMeta = mode === "agent" ? null : MODE_META[mode];
   const ModeIcon = modeMeta?.icon;
@@ -148,9 +150,11 @@ export function ComposerToolbar({ mode, isStreaming, paletteOpen, onTogglePalett
           </IconButton>
         </span>
       ) : null}
-      <div className={`${CONTROL_GROUP_CLASS} [grid-area:model]`}>
-        <ModelPicker {...model} />
-      </div>
+      {hideModel ? null : (
+        <div className={`${CONTROL_GROUP_CLASS} [grid-area:model]`}>
+          <ModelPicker {...model} />
+        </div>
+      )}
       <div className="[grid-area:send] grid">
         <IconButton
           className={`send-button${sendButton.showStop ? " is-stop" : ""}${sendButton.showStop && send.isAborting ? " is-aborting" : ""}`}

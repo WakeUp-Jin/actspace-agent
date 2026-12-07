@@ -21,7 +21,7 @@ import type { ServiceOf } from "@actspace/cordis-adapter";
 import { AGENT_HISTORY_TOOL, createAgentHistoryExecutor } from "@actspace/session-transcript/query";
 import type { ToolBodyResult, ToolRuntimeContract } from "@actspace/tool-runtime";
 import { COORDINATOR_ONLY_TOOLS, HISTORY_TOOL_NAME } from "./gate.js";
-import type { TOOL_SPACE_TRANSCRIPT_VIEW, ToolSpaceService } from "./service-keys.js";
+import type { EngineAvailabilityService, TOOL_SPACE_TRANSCRIPT_VIEW, ToolSpaceService } from "./service-keys.js";
 import { TOOL_SPACE_PLUGIN_ID } from "./manifest.js";
 import { resolveText, type DraftName } from "./texts.js";
 
@@ -48,6 +48,10 @@ export type SpaceToolPorts = {
   readonly transcript: () => ServiceOf<typeof TOOL_SPACE_TRANSCRIPT_VIEW> | undefined;
   /** In-memory lookup from the roster; the history tool exists only for sessions that belong to an Agent. */
   readonly ownerOf: (sessionId: string) => string | undefined;
+  /** 名册里查一个 Agent（拉全局 Agent 进来前看它是不是外部引擎）；没有就不检查。 */
+  readonly agentOf?: (agentId: string) => Promise<{ readonly name: string; readonly engine?: string } | null>;
+  /** 外部引擎能不能用：可选的 Host 能力，调用时才读。 */
+  readonly engineAvailability?: () => EngineAvailabilityService | undefined;
 };
 
 export function registerSpaceTools(
@@ -57,6 +61,7 @@ export function registerSpaceTools(
   getText?: ContextTextGetter,
 ) {
   const { spaces, board } = ports;
+  const operations = createSpaceOperations(ports, getText);
   const t: T = (name, variables) => resolveText(name, variables, getText);
   const register = (
     name: SpaceToolName,
@@ -102,30 +107,12 @@ export function registerSpaceTools(
       },
     });
 
-  /** The authenticated author of a board write: taken from the session, never from the arguments. */
-  const actorOf = ({ info }: ToolContext): BoardActor =>
-    info.role === "coordinator" ? { kind: "coordinator" } : { kind: "worker", agentId: info.self.agentId! };
-
   return [
     register(
       "message_agents",
       { to: { type: "array", minItems: 1, items: { type: "string" } }, text: { type: "string", minLength: 1 } },
       ["to", "text"],
-      async (args, { info, spaceId }) => {
-        if (!Array.isArray(args.to) || !args.to.length)
-          throw new SpaceServiceError("INVALID_ARGUMENT", t("recipientsEmpty"));
-        const to: SpaceParty[] = args.to.map((value) => party(info, string(value, "to", t), t));
-        return spaces.deliver({
-          kind: "agent",
-          spaceId,
-          from:
-            info.role === "coordinator"
-              ? { kind: "coordinator" }
-              : { kind: "agent", agentId: info.self.agentId!, name: info.self.name },
-          to,
-          text: string(args.text, "text", t),
-        });
-      },
+      (args, context) => operations.run("message_agents", args, context.sessionId),
     ),
     register(
       "add_member",
@@ -150,6 +137,19 @@ export function registerSpaceTools(
                   guidance: string(args.guidance, "guidance", t),
                 },
               };
+        if ("agentId" in input) {
+          // 外部引擎 Agent 在这台电脑上没装或没登录时，拉进来的成员一跑就失败：先拦住，说清楚原因。
+          const agent = await ports.agentOf?.(input.agentId);
+          const engines = agent?.engine === undefined ? undefined : ports.engineAvailability?.();
+          if (agent?.engine !== undefined && engines !== undefined) {
+            const status = await engines.availability(agent.engine);
+            if (!status.available)
+              throw new SpaceServiceError(
+                "INVALID_ARGUMENT",
+                t("engineUnavailable", { name: agent.name, reason: status.reason ?? "找不到它的命令行工具" }),
+              );
+          }
+        }
         return spaces.addMember(spaceId, input);
       },
     ),
@@ -165,36 +165,7 @@ export function registerSpaceTools(
         includeWithdrawn: { type: "boolean" },
       },
       [],
-      async (args, { info, spaceId }) => {
-        const section = args.section === undefined ? "all" : string(args.section, "section", t);
-        if (!["tasks", "notices", "all"].includes(section))
-          throw new SpaceServiceError("INVALID_ARGUMENT", t("sectionInvalid"));
-        const status = args.status === undefined ? undefined : taskStatus(args.status, t);
-        const assignee =
-          args.assignee === undefined ? undefined : memberOf(info, string(args.assignee, "assignee", t), t).agentId;
-        const snapshot = await board.read(spaceId);
-        return {
-          version: snapshot.version,
-          ...(section !== "notices"
-            ? {
-                tasks: snapshot.tasks
-                  .filter(
-                    (task) =>
-                      (assignee === undefined || task.assignee === assignee) &&
-                      (status === undefined || task.status === status),
-                  )
-                  .map((task) => taskView(task, info)),
-              }
-            : {}),
-          ...(section !== "tasks"
-            ? {
-                notices: snapshot.notices
-                  .filter((notice) => args.includeWithdrawn === true || !notice.withdrawnAt)
-                  .map((notice) => noticeView(notice, info)),
-              }
-            : {}),
-        };
-      },
+      (args, context) => operations.run("board_read", args, context.sessionId),
       { readOnly: true },
     ),
     register(
@@ -211,32 +182,7 @@ export function registerSpaceTools(
         noticeId: { type: "string" },
       },
       ["op"],
-      async (args, context) => {
-        const actor = actorOf(context),
-          { info, spaceId } = context;
-        switch (args.op) {
-          case "update_task": {
-            const patch: { -readonly [K in keyof BoardTaskPatch]: BoardTaskPatch[K] } = {};
-            if (args.status !== undefined) patch.status = taskStatus(args.status, t);
-            if (args.note !== undefined) patch.note = rawString(args.note, "note", t);
-            if (args.title !== undefined) patch.title = rawString(args.title, "title", t);
-            if (args.detail !== undefined) patch.detail = rawString(args.detail, "detail", t);
-            // Only the coordinator's reassignment is resolved to a member; a Worker's is passed on so the board explains the refusal.
-            if (args.assignee !== undefined)
-              patch.assignee =
-                actor.kind === "coordinator"
-                  ? memberOf(info, string(args.assignee, "assignee", t), t).agentId
-                  : rawString(args.assignee, "assignee", t);
-            return taskView(await board.updateTask(spaceId, actor, string(args.taskId, "taskId", t), patch), info);
-          }
-          case "post_notice":
-            return noticeView(await board.postNotice(spaceId, actor, string(args.text, "text", t)), info);
-          case "withdraw_notice":
-            return noticeView(await board.withdrawNotice(spaceId, actor, string(args.noticeId, "noticeId", t)), info);
-          default:
-            throw new SpaceServiceError("INVALID_ARGUMENT", t("opInvalid"));
-        }
-      },
+      (args, context) => operations.run("board_update", args, context.sessionId),
     ),
     register(
       "assign_task",
@@ -331,6 +277,97 @@ export function registerSpaceTools(
     ),
     registerHistoryTool(tools, service, ports, t),
   ];
+}
+
+/** Shared by tools and the entrance. Work scales with recipients / current board entries, never session history. */
+export function createSpaceOperations(ports: Pick<SpaceToolPorts, "spaces" | "board">, getText?: ContextTextGetter) {
+  const { spaces, board } = ports;
+  const t: T = (name, variables) => resolveText(name, variables, getText);
+  /** The authenticated author of a board write: taken from the session, never from the arguments. */
+  const actorOf = ({ info }: ToolContext): BoardActor =>
+    info.role === "coordinator" ? { kind: "coordinator" } : { kind: "worker", agentId: info.self.agentId! };
+
+  const handlers: Record<"message_agents" | "board_read" | "board_update", (args: Args, context: ToolContext) => Promise<unknown>> = {
+    message_agents: async (args, { info, spaceId }) => {
+        if (!Array.isArray(args.to) || !args.to.length)
+          throw new SpaceServiceError("INVALID_ARGUMENT", t("recipientsEmpty"));
+        const to: SpaceParty[] = args.to.map((value) => party(info, string(value, "to", t), t));
+        return spaces.deliver({
+          kind: "agent",
+          spaceId,
+          from:
+            info.role === "coordinator"
+              ? { kind: "coordinator" }
+              : { kind: "agent", agentId: info.self.agentId!, name: info.self.name },
+          to,
+          text: string(args.text, "text", t),
+        });
+      },
+    board_read: async (args, { info, spaceId }) => {
+        const section = args.section === undefined ? "all" : string(args.section, "section", t);
+        if (!["tasks", "notices", "all"].includes(section))
+          throw new SpaceServiceError("INVALID_ARGUMENT", t("sectionInvalid"));
+        const status = args.status === undefined ? undefined : taskStatus(args.status, t);
+        const assignee =
+          args.assignee === undefined ? undefined : memberOf(info, string(args.assignee, "assignee", t), t).agentId;
+        const snapshot = await board.read(spaceId);
+        return {
+          version: snapshot.version,
+          ...(section !== "notices"
+            ? {
+                tasks: snapshot.tasks
+                  .filter(
+                    (task) =>
+                      (assignee === undefined || task.assignee === assignee) &&
+                      (status === undefined || task.status === status),
+                  )
+                  .map((task) => taskView(task, info)),
+              }
+            : {}),
+          ...(section !== "tasks"
+            ? {
+                notices: snapshot.notices
+                  .filter((notice) => args.includeWithdrawn === true || !notice.withdrawnAt)
+                  .map((notice) => noticeView(notice, info)),
+              }
+            : {}),
+        };
+      },
+    board_update: async (args, context) => {
+        const actor = actorOf(context),
+          { info, spaceId } = context;
+        switch (args.op) {
+          case "update_task": {
+            const patch: { -readonly [K in keyof BoardTaskPatch]: BoardTaskPatch[K] } = {};
+            if (args.status !== undefined) patch.status = taskStatus(args.status, t);
+            if (args.note !== undefined) patch.note = rawString(args.note, "note", t);
+            if (args.title !== undefined) patch.title = rawString(args.title, "title", t);
+            if (args.detail !== undefined) patch.detail = rawString(args.detail, "detail", t);
+            // Only the coordinator's reassignment is resolved to a member; a Worker's is passed on so the board explains the refusal.
+            if (args.assignee !== undefined)
+              patch.assignee =
+                actor.kind === "coordinator"
+                  ? memberOf(info, string(args.assignee, "assignee", t), t).agentId
+                  : rawString(args.assignee, "assignee", t);
+            return taskView(await board.updateTask(spaceId, actor, string(args.taskId, "taskId", t), patch), info);
+          }
+          case "post_notice":
+            return noticeView(await board.postNotice(spaceId, actor, string(args.text, "text", t)), info);
+          case "withdraw_notice":
+            return noticeView(await board.withdrawNotice(spaceId, actor, string(args.noticeId, "noticeId", t)), info);
+          default:
+            throw new SpaceServiceError("INVALID_ARGUMENT", t("opInvalid"));
+        }
+      }
+  };
+  return {
+    async run(name: keyof typeof handlers, args: Args, sessionId: string): Promise<unknown> {
+      const info = spaces.sessionContext(sessionId);
+      if (!info) throw new SpaceServiceError("NOT_MEMBER", t("notMemberSession"));
+      if (info.archived) throw new SpaceServiceError("ARCHIVED", t("spaceArchived"));
+      return handlers[name](args, { sessionId, spaceId: info.spaceId, info });
+    },
+  };
 }
 
 /**

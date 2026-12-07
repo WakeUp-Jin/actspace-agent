@@ -93,3 +93,15 @@ it("takes the owner Agent's Harness for manual compaction and for capability rea
     expect(host.acquired).toEqual(["main"]);
   } finally { await host.close(); }
 });
+
+it("refuses manual compaction of an external engine Agent's Session with a clear sentence and never touches its Harness", async () => {
+  const host = await recordingHost();
+  try {
+    await host.sessions.createEphemeral("e"); await host.own("e", "agt_codex");
+    const result = await host.runs.run("e", { content: "/compact" });
+    expect(result.outcome).toBe("failed");
+    const task = (await host.runs.service.snapshot("e")).tasks.find(item => item.taskId === result.taskId);
+    expect(JSON.stringify(task)).toContain("不能手动压缩");
+    expect(host.acquired).toEqual([]);
+  } finally { await host.close(); }
+});

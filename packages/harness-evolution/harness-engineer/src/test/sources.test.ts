@@ -163,6 +163,13 @@ describe("input sources per Agent", () => {
     expect(ids(sessionsOfTarget(all, "agt_none"))).toEqual([]);
   });
 
+  it("never looks at the Sessions of the external engine Agents", () => {
+    const withEngines = [...all, owned("cc", "agt_claude-code"), owned("cx", "agt_codex")];
+    expect(ids(sessionsOfTarget(withEngines, "agt_claude-code"))).toEqual([]);
+    expect(ids(sessionsOfTarget(withEngines, "agt_codex"))).toEqual([]);
+    expect(ids(sessionsOfTarget(withEngines, undefined))).toEqual(["plain"]);
+  });
+
   it("sessions: the inventory of one Agent counts its own Sessions and says whose they are", async () => {
     const written: unknown[][] = [];
     const source = sessionsSource({ transcripts: () => ({ backfill: async () => [], writeInventory: async (...args) => { written.push(args); } }), listSessions: async () => all });

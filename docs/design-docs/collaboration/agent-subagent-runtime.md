@@ -112,24 +112,25 @@
 
 ## 外部子智能体
 
-`@actspace/subagent-codex`（`agent_codex`）、`@actspace/subagent-claude-code`（`agent_claude_code`）是两个**默认关闭**的会话插件，在 扩展 › 插件 里开启（标题分别是「Codex 子智能体」「Claude Code」）。工具只在 `agent` 模式出现，参数 `description`、`prompt`、`background`、`model`（原样传给 CLI，不给就用 CLI 自己的默认）。
+`@actspace/subagent-codex`（`agent_codex`）、`@actspace/subagent-claude-code`（`agent_claude_code`）是两个**默认关闭**的会话插件，在 扩展 › 插件 里开启（标题分别是「Codex 子智能体」「Claude Code」），页面上只有开关。工具只在 `agent` 模式出现，参数 `description`、`prompt`、`background`。设计见[外部引擎 Agent](../多智能体协作/agent-space-外部引擎Agent.md)，它是和名册里「Claude Code」「Codex」两个固定 Agent 共用的同一套驱动（`@actspace/engine-driver`）和运行器（`@actspace/engine-runner`）。
 
-- **用本机的 CLI**，不打包可执行文件，不加 npm 依赖。在登录 shell 里 `command -v` 查找（从 Dock 启动的 Electron 拿不到终端的 `PATH`），结果缓存到插件重载；找不到就不注册工具，插件页显示原因。
-- **一次调用就是一个进程、一轮**，不续聊，结束后状态 `closed`；`send_message` 给它返回错误。
-- **用 CLI 自己的权限与模型设置**，不走 ActSpace 的审批和沙箱，子进程继承用户环境（需要 CLI 自己的登录信息）：开启插件就是授权。Codex 默认 `approvalPolicy: never`、`sandbox: workspace-write`，Claude Code 默认 `permissionMode: dontAsk`（没授权的操作直接拒绝，不弹），只在插件设置里改，不跟随 ActSpace 的权限模式。
-- **不另存留痕**，返回 CLI 原生的会话 JSONL 路径。只有这一个文件按精确路径免审批读取（不是整个目录），每次从主会话的子智能体投影判断，重启后无需恢复。JSONL 单行可能很长，读文件工具按行截断，读起来不如 `transcript.md` 顺；面板里也只显示结果，不显示轨迹。
-- 与本地子智能体共用并发上限、事件、后台登记、通知和 `task_*`；应用退出时杀进程，重开后补 `lost`。
+- **用本机的 CLI**，不打包可执行文件，不加 npm 依赖。命令查找、逐个试 `--version`、缓存都在驱动里（`detectEngine`）；找不到就不注册工具，插件页显示原因。
+- **一次调用就是一轮**，不续聊，结束后状态 `closed`；`send_message` 给它返回错误。
+- **开子会话。** 管理器的 `role: "engine"` 开一条子会话，运行器按同一份记录写法写进去（一步写一步，工具显示成一行，输出截断到 2000 字并带记录文件路径和调用编号），再按 ChildLoop 的四个方法（跑一轮、中止、等空闲、停下）包给管理器；外部会话编号和记录路径写在子会话 `request/header` 的 `engine` 字段里。「子 Agent」面板像本地子智能体一样读这条子会话（消息、工具行、用量、轨迹切换），子智能体列表也读它的模型、token 和动态；改造前派出的旧外部子智能体没有子会话记录，结束后直接显示最终回复。
+- **权限跟所在会话**，审批走 ActSpace：每一轮按会话当前的权限模式翻译成引擎自己的档，审批卡出现在派任务的**主会话**里（子会话没有审批界面），「替我审批」先交自动审批；只给同意一次和拒绝。旧的单独设置（Codex 的 `sandbox`、`approvalPolicy`，Claude Code 的 `permissionMode`）和 `settings.tools.externalSubagents` 已删除，settings.json 里残留的旧字段落盘时被丢掉。
+- **模型**用名册里同一个 Agent（`agt_claude-code`、`agt_codex`）的 `engineModel`，工具没有 `model` 参数。
+- **不跑用户的钩子**：启动参数里关掉，不改用户的钩子文件；用户自己的 `CLAUDE.md`、`AGENTS.md`、全局设置照常加载。
+- **记录文件**：返回引擎自己的会话 JSONL 路径。只有这一个文件按精确路径免审批读取（不是整个目录），登记表在内存里，应用重启后要等这条会话再跑一轮才重新登记；读文件工具按行截断，单行很长的 JSONL 读起来不如 `transcript.md` 顺。
+- 与本地子智能体共用并发上限、事件、后台登记、通知和 `task_*`；应用退出时先 `interrupt`，2 秒后 `close`，重开后补 `lost`。
 
 | | Codex | Claude Code |
 |---|---|---|
-| 启动 | `codex app-server`，stdio 上的 JSON-RPC：`initialize` → `thread/start` → `turn/start` | `claude -p --output-format stream-json --verbose --session-id <uuid> --permission-mode <模式>`，`prompt` 走 stdin |
-| 记录路径 | `thread/start` 返回的 `thread.path`。开**非临时**线程（`ephemeral: false`），临时线程不留记录 | ActSpace 先生成 `session_id`，启动前就知道路径：`~/.claude/projects/<编码后的 cwd>/<session_id>.jsonl`，编码是把真实路径里非字母数字的字符换成 `-` |
-| 最终回复 | 最后一条 `agentMessage` | `type: "result"` 的 `result`，`is_error` 决定成败 |
-| 停止 | `turn/interrupt`，2 秒没结束就杀进程 | `SIGTERM`，2 秒后 `SIGKILL` |
+| 启动 | `codex app-server -c features.hooks=false`，stdio 上的 JSON-RPC：`thread/start` 或 `thread/resume` → `turn/start` | `claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --settings '{"disableAllHooks":true}'`，输入走 stdin 的 `user` 消息 |
+| 记录路径 | `thread/start` 返回的 `thread.path` | `~/.claude/projects/<编码后的 cwd>/<会话编号>.jsonl` |
+| 审批 | 服务端发来的审批请求交运行器；`actspace` 单独一条命令自动同意，其他请求（向用户提问等）一律拒绝 | `--permission-prompt-tool stdio`，`can_use_tool` 交运行器；完全权限用 `--dangerously-skip-permissions` |
+| 停止 | `turn/interrupt`，2 秒没结束就关进程 | `control_request` 的 `interrupt`，2 秒没结束就关进程 |
 
-Codex 服务端发来的请求（审批、向用户提问等）一律拒绝；默认的 `approvalPolicy: never` 下不会有审批请求，这是防用户改了设置。
-
-工具返回前最多等 10 秒让记录文件出现，这样路径能登记进活跃路径；超时仍返回路径并注明文件还不存在，这次不登记。CLI 启动失败（没装、没登录、进程退出、启动超时）直接返回工具错误，不登记子智能体；运行中失败（退出码非 0、流里报错）是 `failed`，summary 带 CLI 的错误首行。
+CLI 启动失败（没装、没登录、进程退出、启动超时）直接返回工具错误，不登记子智能体；运行中失败（进程退出、流里报错）是 `failed`，summary 带 CLI 的错误首行。
 
 ## 生命周期
 
@@ -144,7 +145,7 @@ Codex 服务端发来的请求（审批、向用户提问等）一律拒绝；�
 
 ## 界面
 
-对话卡片、右侧「子 Agent」面板和「后台任务」面板见 [front-子Agent与后台任务规范](../frontend/front-子Agent与后台任务规范.md)；「子智能体默认模型」见 [front-设置页规范](../frontend/front-设置页规范.md)的「模型 › 用途」与「子 Agent」。两个外部插件的设置项定义在 `apps/desktop/src/renderer/components/extensions/plugin-settings.ts`，存在 `settings.tools.externalSubagents`。
+对话卡片、右侧「子 Agent」面板和「后台任务」面板见 [front-子Agent与后台任务规范](../frontend/front-子Agent与后台任务规范.md)；「子智能体默认模型」见 [front-设置页规范](../frontend/front-设置页规范.md)的「模型 › 用途」与「子 Agent」。两个外部插件在插件页只有开关。
 
 ## 排除的方案
 
@@ -159,7 +160,7 @@ Codex 服务端发来的请求（审批、向用户提问等）一律拒绝；�
 
 ## 已知边界
 
-- 真实模型下 fork 的缓存命中、Electron 里的完整流程（含外部子智能体免审批读取）尚未实机验收。
+- 真实模型下 fork 的缓存命中、Electron 里的完整流程（含外部子智能体免审批读取、插件形式的审批卡出现在主会话）尚未实机验收。
 - Claude Code 对很长的目录名会截断加哈希，路径编码没有照做，路径可能对不上。
 - Host 被强杀时外部 CLI 子进程可能残留，下次启动只补 `lost`，不清理进程。
-- 本机 `codex` 命令若是损坏的安装，登录 shell 会先找到它，导致启动失败，需用户自行修复。
+- 本机先被找到的 `codex` 若是损坏的安装，驱动会按 PATH 顺序逐个试 `--version`，改用第一个能跑的。

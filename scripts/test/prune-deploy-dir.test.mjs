@@ -48,3 +48,18 @@ test("prune-deploy-dir removes declarations, maps and test dirs but keeps the th
 test("prune-deploy-dir requires a directory argument", () => {
   assert.throws(() => execFileSync("bash", [script], { stdio: "pipe" }));
 });
+
+test("release package ships the standalone actspace command at the entrance's resources path", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "actspace-command-release-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const repo = dirname(dirname(script));
+  const cli = join(repo, "packages/local-entrance/actspace-cli");
+  execFileSync(process.execPath, ["build.mjs"], { cwd: cli });
+  const release = readFileSync(join(repo, "scripts/release-package.sh"), "utf8");
+  const fragment = release.slice(release.indexOf('phase "bundle actspace command"'), release.indexOf('phase "prepare evaluation resources"'));
+  assert.ok(fragment.includes('pnpm --filter @actspace/actspace-cli build'));
+  execFileSync("bash", ["-c", `phase() { :; }; pnpm() { :; }; repo_root="$1"; deploy_dir="$2"; ${fragment}`, "test", repo, root]);
+  const bin = join(root, "actspace-cli/bin");
+  for (const name of ["actspace", "actspace.cmd", "actspace.mjs"]) assert.ok(existsSync(join(bin, name)), name);
+  assert.equal(execFileSync(process.execPath, [join(bin, "actspace.mjs"), "--version"], { encoding: "utf8" }), "0.1.0\n");
+});

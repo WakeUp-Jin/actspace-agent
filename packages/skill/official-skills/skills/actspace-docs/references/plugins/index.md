@@ -37,7 +37,7 @@
 | [`context-background-tasks`](context-background-tasks.md) | 后台任务状态 | 把正在运行的后台命令和子智能体告诉 Agent | `context.source.background-tasks` | 空闲后生效 |
 | [`context-disclosure`](context-disclosure.md) | 上下文披露 | 按需把工作区路径和文件摘要告诉 Agent | `context.disclosure` | 空闲后生效 |
 | [`compaction-runtime`](compaction-runtime.md) | 上下文压缩 | 上下文快满时压缩较早的历史 | `compaction.runtime`、`compaction.surface` | 空闲后生效 |
-| [`agent-factory`](agent-factory.md) | Agent 循环 | 每一轮调用模型和工具的主循环 | `actspace.agent.factory`、`agent.run-factory`、`actspace.host-readable-files` | 空闲后生效 |
+| [`agent-factory`](agent-factory.md) | Agent 循环 | 每一轮调用模型和工具的主循环 | `actspace.agent.factory`、`agent.run-factory`、`actspace.host-readable-files`、`external-engine.availability` | 空闲后生效 |
 
 ## 工具
 
@@ -57,8 +57,8 @@
 | [`browser-tools`](browser-tools.md) | 操控浏览器 | 通过 Chrome 扩展操作网页；工具：`browser_cua`、`browser_dom`、`browser_locator`、`browser_navigation`、`browser_tabs`、`browser_user`、`browser_wait`、`browser_io`、`browser_debug`、`browser_help`、`browser_run` | `tools.browser` | 下一步生效 |
 | [`background-tasks`](background-tasks.md) | 后台任务 | 查看和停止后台运行的命令与子智能体；工具：`task_list`、`task_output`、`task_stop` | `tools.background-tasks` | 下一步生效 |
 | [`subagent-tools`](subagent-tools.md) | 子智能体 | 把任务交给子智能体，用一个临时的上下文窗口完成；工具：`agent`、`agent_fork`、`send_message`、`list_subagent_models` | `tools.subagents` | 下一步生效 |
-| [`subagent-codex`](subagent-codex.md) | Codex 子智能体 | 用本机 Codex 跑子任务，用它自己的权限，不经审批和沙箱；工具：`agent_codex` | `tools.subagent-codex` | 下一步生效 |
-| [`subagent-claude-code`](subagent-claude-code.md) | Claude Code | 用本机 Claude Code 跑子任务，用它自己的权限，不经审批和沙箱；工具：`agent_claude_code` | `tools.subagent-claude-code` | 下一步生效 |
+| [`subagent-codex`](subagent-codex.md) | Codex 子智能体 | 用本机 Codex 跑子任务，权限和审批跟随当前会话；工具：`agent_codex` | `tools.subagent-codex` | 下一步生效 |
+| [`subagent-claude-code`](subagent-claude-code.md) | Claude Code | 用本机 Claude Code 跑子任务，权限和审批跟随当前会话；工具：`agent_claude_code` | `tools.subagent-claude-code` | 下一步生效 |
 | [`stats-query`](stats-query.md) | Harness 指标查询 | 让 Agent 查询与统计页一致的 Harness 指标；工具：`harness_stats` |  | 下一步生效 |
 | [`plugin-manager`](plugin-manager.md) | 插件编写 | 让 Agent 查看、新增、修改和删除插件；工具：`harness_inspect`、`plugin_edit_start`、`plugin_edit_submit`、`plugin_edit_discard` | `tools.plugin-manager` | 空闲后生效 |
 | [`space-tools`](space-tools.md) | Space 工具 | Space 里 Agent 用的消息、看板和订阅工具；工具：`message_agents`、`add_member`、`suggest_keep`、`board_read`、`board_update`、`assign_task`、`reply_external`、`propose_subscription`、`session_history` | `tools.space`、`context.source.space` | 空闲后生效 |
@@ -74,9 +74,11 @@
 | [`session-projection`](session-projection.md) | 会话视图 | 把日志整理成界面和 Agent 能读的状态 | `session.projection` | 重启应用后生效 |
 | [`session-runtime`](session-runtime.md) | 会话运行时 | 新建、恢复和归档会话 | `session.runtime`、`llm.auxiliary-requests` | 重启应用后生效 |
 | [`core-agent`](core-agent.md) | Agent 注册表 | 管理 Agent 与子 Agent 的身份 | `core.agent`、`agent.registry` | 重启应用后生效 |
+| [`local-entrance`](local-entrance.md) | 本机入口 | 本机命令连接 ActSpace 的入口 | `local.entrance` | 重启应用后生效 |
 | [`roster`](roster.md) | Agent 名册 | 管理 Agent 的名字、头像、模型和归属，所有 Space 共用 | `space.roster` | 重启应用后生效 |
 | [`space-board`](space-board.md) | Space 看板 | 每个 Space 的任务和通知看板 | `space.board` | 重启应用后生效 |
 | [`space`](space.md) | Space | 多个 Agent 协作的空间：成员、消息投递、归档和删除 | `space.service` | 重启应用后生效 |
+| [`space-entrance`](space-entrance.md) | Space 命令 | 通过本机入口操作 Space |  | 重启应用后生效 |
 | [`agent-runtime`](agent-runtime.md) | Agent 运行时 | 为每个会话挂载 Harness 并运行 | `agent.runtime`、`agent.service`、`harness.control` | 重启应用后生效 |
 | [`hand-service`](hand-service.md) | 手服务 | 把这台服务器的工具交给连上来的桌面端调用，不经过模型 | `hand.service` | 重启应用后生效 |
 | [`headless-runner`](headless-runner.md) | 命令行运行 | 在命令行和脚本里运行 Agent | `headless.runner` | 重启应用后生效 |

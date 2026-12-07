@@ -10,6 +10,9 @@ export {
 } from "./gate.js";
 export {
   TOOL_SPACE_BOARD_VIEW,
+  TOOL_SPACE_DELIVERY_VIEW,
+  TOOL_SPACE_ENGINE_AVAILABILITY,
+  type EngineAvailabilityService,
   TOOL_SPACE_ROSTER_VIEW,
   TOOL_SPACE_SERVICE,
   TOOL_SPACE_SESSIONS_VIEW,
@@ -18,4 +21,11 @@ export {
   TOOL_SPACE_TRANSCRIPT_VIEW,
   type ToolSpaceService,
 } from "./service-keys.js";
-export { TEXTS } from "./texts.js";
+export {
+  TEXTS,
+  actspaceCommandManual,
+  renderBoardNotices,
+  renderRosterSummary,
+  renderSpaceContext,
+  workerRoleTextForCommands,
+} from "./texts.js";

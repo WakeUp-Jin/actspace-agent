@@ -36,6 +36,7 @@
 
 ## 谁依赖它
 
+- [`space-entrance`](space-entrance.md)：`space.service`（必需）
 - [`agent-runtime`](agent-runtime.md)：`space.service`（必需）
 - [`subscription`](subscription.md)：`space.service`（必需）
 - [`space-tools`](space-tools.md)：`space.service`（必需）

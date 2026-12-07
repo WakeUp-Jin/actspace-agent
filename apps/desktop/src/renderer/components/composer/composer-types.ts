@@ -116,6 +116,8 @@ export type ComposerProps = {
   reviewSummary?: ComposerReviewSummary | null;
   onOpenReview?: () => void;
   models?: UsableModelView[];
+  /** 外部引擎会话（Claude Code、Codex）：模型和思考由 CLI 自己管，输入框不显示模型切换，状态行只留工作目录和权限。 */
+  engine?: boolean;
   /** 模型浮层顶部的一行说明（Space 里写「改的是这个 Agent 的模型…」）。 */
   modelHint?: string;
   permissionControl?: ReactNode;

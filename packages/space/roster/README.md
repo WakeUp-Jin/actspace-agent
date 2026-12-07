@@ -4,6 +4,7 @@
 
 - 每个身份保存在 `homePath(dataRoot, "agents", agentId, "agent.json")`，包含 `schemaVersion: 1`。启动只读取完整的 `agent.json`；临时文件不参与恢复。写入串行执行，临时文件写完再 rename；成功落盘后更新内存并发布变化。
 - `list()` 默认只列全局 Agent；`list({scope: "all"})` 也列局部的。`listLocalAgents(roster, {space}|{session})` 查询某个来源的局部 Agent。
+- 启动读取已有记录后，补齐两个固定的全局内置 Agent：`agt_claude-code`（Claude Code）和 `agt_codex`（Codex），`origin: "builtin"`，分别带 `engine: "claude-code"` / `"codex"`。已有记录保持不变；只写身份目录的 `agent.json`，不创建 Harness 配置目录。内置 Agent 的 `update` 只接受 `engineModel`（可选的 `model`、`effort` 字符串，空串按省略保存）；其他补丁及删除、提升返回 `BUILTIN_READONLY`。`list` / `detail.agent` 保留引擎字段，不在名册计算 CLI 是否可用。新引擎字段无效的磁盘记录跳过并报告错误，其他坏记录沿用启动失败行为。
 - `promote` 保留 id 和配置位置，改为全局并记 `promotedAt`；Space 已归档、已删除或状态不可查询时拒绝提升。
 - `delete` / `deleteLocal` 经 `harness-repo.removeAgentConfig` 删除并提交该 Agent 的仓库配置，再删除身份目录，保留共享包池、会话文件和既有会话归属；其他仓库改动保持原样。`ownerOf` 仍能返回已删除的 Agent id，`agentOfSession` 则返回 null。
 - `assertCanOwnSession(roster, agentId)` 供普通会话创建入口调用，只接受存在的全局 Agent。Space 创建 Worker 会话使用自己的成员规则，不调用这个普通会话 guard。

@@ -23,8 +23,10 @@ const WAL = "mock-subagent-wal";
 const BENCH = "mock-subagent-bench";
 const SCRIPT = "mock-subagent-script";
 const CODEX = "codex-019a4f2e";
+const CLAUDE = "claude-code-7c21";
 const transcript = (agentId: string) => `/Users/demo/.actspace/sessions/${agentId}/transcript.md`;
 const CODEX_LOG = "/Users/demo/.codex/sessions/2026/10/06/rollout-2026-10-06T08-59-00-019a4f2e.jsonl";
+const CLAUDE_LOG = "/Users/demo/.claude/projects/-Users-demo-pi/7c21e0aa.jsonl";
 
 function appendTool(db: MockDb, session: MockSession, runId: string, name: string, args: Record<string, RuntimeJsonValue>, text: string, during?: (callId: string) => MockRawEvent[]): string {
   const message = appendMockMessage(db, session, "tool", "", runId);
@@ -41,7 +43,7 @@ function appendEvents(db: MockDb, session: MockSession, runId: string, events: M
 const read = (db: MockDb, session: MockSession, runId: string, path: string) =>
   appendTool(db, session, runId, "read_file", { path: `${SRC}/${path}` }, `Read ${SRC}/${path}`);
 
-type Spawn = { agentId: string; kind: "local" | "fork" | "codex"; preset?: "general" | "explore"; description: string; transcriptPath: string; inheritedThroughSeq?: number };
+type Spawn = { agentId: string; kind: "local" | "fork" | "codex" | "claude-code"; preset?: "general" | "explore"; description: string; transcriptPath: string; inheritedThroughSeq?: number };
 function spawned(callId: string, spawn: Spawn): MockRawEvent {
   return { type: "subagent/spawned", data: { ...spawn, callId, createdAt: AT } };
 }
@@ -101,6 +103,7 @@ const FORK_NOTE = "prepare 只读，commit 在一个 SQLite 事务里写 entries
 const FORK_RESULT = "提交顺序没问题，唯一的风险是 `observation.ts` 在 commit 之前就通知订阅者。`notifyObservers` 改到 commit 之后即可，改动只涉及 `session/transaction.ts` 一处。";
 // mock 里父会话的 agent id（子智能体来信与收信的对象）。
 const PARENT_ID = "mock-parent";
+const CLAUDE_RESULT = "复核了 `observation.ts` 的订阅顺序：通知发生在 commit 之前，会让订阅者读到未提交的 entry，建议挪到 `commit` 之后。没有改文件。";
 const CODEX_RESULT = "已把 `storage/sqlite` 迁到新的 `StorageAdapter` 接口：\n\n- `SqliteStore` 实现 `read` / `append` / `fork`\n- 旧的 `openDatabase` 保留为薄包装\n- `pnpm test` 通过（42 个用例）";
 
 /** Fork 子会话：开头是复制来的父会话消息，之后是它自己的一次运行；运行中读到主会话补充的问题。 */
@@ -136,6 +139,26 @@ function seedScript(db: MockDb, parent: MockSession): void {
   read(db, session, run, "storage/sqlite/migrations.ts");
 }
 
+/** Codex / Claude Code 子会话：引擎驱动按一步一步写进子会话，工具显示成「工具名 + 摘要」一行。 */
+function seedEngines(db: MockDb, parent: MockSession): void {
+  const codex = child(db, parent, CODEX, "迁移 storage 到新接口");
+  const first = db.nextId("seed-run");
+  appendMockMessage(db, codex, "user", "把 storage/sqlite 迁到 StorageAdapter 接口并跑测试。", first);
+  appendMockMessage(db, codex, "assistant", "先看现有的 SQLite 存储怎么暴露接口。", first);
+  appendTool(db, codex, first, "commandExecution", { command: `rg -n "openDatabase" ${SRC}/storage` }, `rg -n "openDatabase" ${SRC}/storage`);
+  appendTool(db, codex, first, "fileChange", { path: `${SRC}/storage/sqlite/store.ts` }, `${SRC}/storage/sqlite/store.ts`);
+  appendMockMessage(db, codex, "assistant", "新增 `SqliteStore` 实现 read / append / fork，`openDatabase` 保留为薄包装，接着跑测试。", first);
+  appendTool(db, codex, first, "commandExecution", { command: "pnpm test" }, "pnpm test");
+  appendMockMessage(db, codex, "assistant", CODEX_RESULT, first);
+  const claude = child(db, parent, CLAUDE, "复核订阅通知顺序");
+  const run = db.nextId("seed-run");
+  appendMockMessage(db, claude, "user", "看 observation.ts 通知订阅者的时机，是否早于 commit。", run);
+  appendMockMessage(db, claude, "assistant", "先读 observation.ts 和 transaction.ts。", run);
+  appendTool(db, claude, run, "Read", { file_path: `${SRC}/session/observation.ts` }, `${SRC}/session/observation.ts`);
+  appendTool(db, claude, run, "Read", { file_path: `${SRC}/session/transaction.ts` }, `${SRC}/session/transaction.ts`);
+  appendMockMessage(db, claude, "assistant", CLAUDE_RESULT, run);
+}
+
 function seedBench(db: MockDb, parent: MockSession): void {
   const session = child(db, parent, BENCH, "压测 SQLite 写入");
   const run = db.nextId("seed-run");
@@ -144,7 +167,7 @@ function seedBench(db: MockDb, parent: MockSession): void {
   appendTool(db, session, run, "write_file", { path: "bench/append.ts" }, "Wrote bench/append.ts");
 }
 
-const MOCK_TOKENS: Record<string, number> = { [EXPLORE]: 18_420, [FORK]: 41_300, [WAL]: 6_820, [SCRIPT]: 12_630, [BENCH]: 3_410 };
+const MOCK_TOKENS: Record<string, number> = { [CODEX]: 64_900, [CLAUDE]: 22_150, [EXPLORE]: 18_420, [FORK]: 41_300, [WAL]: 6_820, [SCRIPT]: 12_630, [BENCH]: 3_410 };
 // 真实 Host 的动态来自子智能体的实时事件（主进程内存）；mock 按打开页面后的秒数轮换几句。
 const MOCK_ACTIVITY = ["正在读取 · bench/append.ts", "正在执行 · node bench/append.ts --writers 4", "正在分析 · 刚执行 node bench/append.ts", "正在整理回复"];
 const MOCK_OPENED = Date.now();
@@ -171,6 +194,10 @@ export function subagentTrajectoryScenario({ db }: MockClock): MockHandlers {
   appendTool(db, parent, first, "agent_codex", { description: "迁移 storage 到新接口", prompt: "把 storage/sqlite 迁到 StorageAdapter 接口并跑测试。", background: true },
     `Started Codex subagent ${CODEX} (迁移 storage 到新接口) in the background.\ntranscript: ${CODEX_LOG}\n${EXTERNAL_TAIL}`,
     (callId) => [spawned(callId, { agentId: CODEX, kind: "codex", description: "迁移 storage 到新接口", transcriptPath: CODEX_LOG }), start(callId, CODEX, "act-1", at(62), { background: true, model: "gpt-5.5-codex" }), taskStart(callId, CODEX, "迁移 storage 到新接口", at(62), CODEX_LOG)]);
+  seedEngines(db, parent);
+  appendTool(db, parent, first, "agent_claude_code", { description: "复核订阅通知顺序", prompt: "看 observation.ts 通知订阅者的时机，是否早于 commit。" },
+    `Claude Code subagent ${CLAUDE} (复核订阅通知顺序) finished.\ntranscript: ${CLAUDE_LOG}\n\n${CLAUDE_RESULT}`,
+    (callId) => [spawned(callId, { agentId: CLAUDE, kind: "claude-code", description: "复核订阅通知顺序", transcriptPath: CLAUDE_LOG }), start(callId, CLAUDE, "act-1", at(61), { model: "claude-opus-5" }), settle(CLAUDE, "act-1", at(95), "completed", "returned", finished(CLAUDE), CLAUDE_RESULT)]);
   seedWal(db, parent);
   appendTool(db, parent, first, "agent", { description: "调研 WAL 模式", prompt: "调研 SQLite WAL 模式……", agent_preset: "general", background: true },
     `Started subagent ${WAL} (调研 WAL 模式) in the background.\ntranscript: ${transcript(WAL)}\n${STARTED_TAIL}`,
@@ -221,7 +248,7 @@ export function subagentTrajectoryScenario({ db }: MockClock): MockHandlers {
 
   return {
     sessions: {
-      // 真实 Host 从子会话快照读 token；mock 子会话没有用量，按 id 给固定值（外部子智能体没有）。
+      // 真实 Host 从子会话快照读 token；mock 子会话没有用量，按 id 给固定值（含 Codex / Claude Code 子会话）。
       getSubagents: async ({ sessionId }) => {
         if (sessionId !== parent.id) return [];
         const now = Date.now();

@@ -109,6 +109,11 @@ if ! pnpm "${deploy_args[@]}" --offline "${deploy_dir}"; then
   pnpm "${deploy_args[@]}" "${deploy_dir}"
 fi
 
+phase "bundle actspace command"
+pnpm --filter @actspace/actspace-cli build
+mkdir -p "${deploy_dir}/actspace-cli"
+cp -R "${repo_root}/packages/local-entrance/actspace-cli/bin" "${deploy_dir}/actspace-cli/bin"
+
 phase "prepare evaluation resources"
 node "${repo_root}/scripts/package-evaluation-resources.mjs" "${deploy_dir}" "${evaluation_cli_root}"
 

@@ -456,6 +456,17 @@ describe("per Agent", () => {
     await service.dispose();
   });
 
+  it("never lists the external engine Agents as targets, even with new Sessions and a roster that knows them", async () => {
+    const { dataRoot, app, service } = await agentSetup([X, "agt_claude-code", "agt_codex"]);
+    app.listSessions = async () => [listed("x1", "2026-12-02T02:00:00Z", X), listed("cc", "2026-12-02T03:00:00Z", "agt_claude-code"), listed("cx", "2026-12-02T04:00:00Z", "agt_codex")];
+    await service.open();
+    await service.runNow();
+    await until(async () => (await readEvolutionState(dataRoot)).lastRun?.endedAt !== undefined, "run");
+    expect(app.calls.created.map(call => (call[4] as { runId: string }).runId)).toEqual(["run-1", `run-1@${X}`]);
+    expect(Object.keys((await readEvolutionState(dataRoot)).agents ?? {}).sort()).toEqual(["main", X].sort());
+    await service.dispose();
+  });
+
   it("an Agent with no Session newer than its last run is left alone, and one that is gone from the roster is skipped", async () => {
     const { dataRoot, app, service, clock } = await agentSetup([X]);
     await service.open();

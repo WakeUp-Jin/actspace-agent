@@ -77,8 +77,7 @@ export function subagentListChildrenWithoutModel(state: SubagentListState): { re
   // New Sessions: the model is on each activation's start; one without a model follows the parent's request facts.
   for (const agentId of state.tree.order) {
     const view = state.tree.agents[agentId];
-    // External subagents have no ActSpace Session to read a request from.
-    if (view.legacy || view.kind === "codex" || view.kind === "claude-code") continue;
+    if (view.legacy) continue;
     requested.add(view.agentId);
     if (lastActivationModel(view)) known.add(view.agentId);
     // A settled subagent is closed and sends no more requests.
