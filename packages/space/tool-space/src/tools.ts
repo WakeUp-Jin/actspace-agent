@@ -21,7 +21,7 @@ import type { ServiceOf } from "@actspace/cordis-adapter";
 import { AGENT_HISTORY_TOOL, createAgentHistoryExecutor } from "@actspace/session-transcript/query";
 import type { ToolBodyResult, ToolRuntimeContract } from "@actspace/tool-runtime";
 import { COORDINATOR_ONLY_TOOLS, HISTORY_TOOL_NAME } from "./gate.js";
-import type { TOOL_SPACE_TRANSCRIPT_VIEW, ToolSpaceService } from "./service-keys.js";
+import type { EngineAvailabilityService, TOOL_SPACE_TRANSCRIPT_VIEW, ToolSpaceService } from "./service-keys.js";
 import { TOOL_SPACE_PLUGIN_ID } from "./manifest.js";
 import { resolveText, type DraftName } from "./texts.js";
 
@@ -48,6 +48,10 @@ export type SpaceToolPorts = {
   readonly transcript: () => ServiceOf<typeof TOOL_SPACE_TRANSCRIPT_VIEW> | undefined;
   /** In-memory lookup from the roster; the history tool exists only for sessions that belong to an Agent. */
   readonly ownerOf: (sessionId: string) => string | undefined;
+  /** 名册里查一个 Agent（拉全局 Agent 进来前看它是不是外部引擎）；没有就不检查。 */
+  readonly agentOf?: (agentId: string) => Promise<{ readonly name: string; readonly engine?: string } | null>;
+  /** 外部引擎能不能用：可选的 Host 能力，调用时才读。 */
+  readonly engineAvailability?: () => EngineAvailabilityService | undefined;
 };
 
 export function registerSpaceTools(
@@ -133,6 +137,19 @@ export function registerSpaceTools(
                   guidance: string(args.guidance, "guidance", t),
                 },
               };
+        if ("agentId" in input) {
+          // 外部引擎 Agent 在这台电脑上没装或没登录时，拉进来的成员一跑就失败：先拦住，说清楚原因。
+          const agent = await ports.agentOf?.(input.agentId);
+          const engines = agent?.engine === undefined ? undefined : ports.engineAvailability?.();
+          if (agent?.engine !== undefined && engines !== undefined) {
+            const status = await engines.availability(agent.engine);
+            if (!status.available)
+              throw new SpaceServiceError(
+                "INVALID_ARGUMENT",
+                t("engineUnavailable", { name: agent.name, reason: status.reason ?? "找不到它的命令行工具" }),
+              );
+          }
+        }
         return spaces.addMember(spaceId, input);
       },
     ),

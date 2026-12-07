@@ -60,6 +60,8 @@ export type ComposerPaletteProps = {
   /** 运行中不能切换模式：模式行显示但不可选。 */
   modeDisabled: boolean;
   onSelectMode: (mode: ComposerMode) => void;
+  /** 外部引擎会话：没有 Plan、Chat 模式，不列模式行。 */
+  engine?: boolean;
   /** 能力决定是「图片与文件」还是「图片」。 */
   attachment: { label: string; description?: string; icon: "files" | "images"; onSelect: () => void };
   /** Chat 不加载 Skills，不显示入口。 */
@@ -113,6 +115,7 @@ function ComposerPaletteContent({
   sessionStarted,
   modeDisabled,
   onSelectMode,
+  engine = false,
   attachment,
   skills,
   close,
@@ -182,7 +185,7 @@ function ComposerPaletteContent({
   const sections: PaletteSection[] = [];
   let emptyState: ReactNode = null;
   if (page === "main") {
-    const modeRows = paletteModes(mode, sessionStarted)
+    const modeRows = (engine ? [] : paletteModes(mode, sessionStarted))
       .filter((candidate) => !normalizedQuery || matches(normalizedQuery, MODE_ROWS[candidate].label, MODE_ROWS[candidate].description))
       .map((candidate): PaletteRow => {
         const meta = MODE_ROWS[candidate];

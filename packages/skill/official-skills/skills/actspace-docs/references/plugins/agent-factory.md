@@ -23,6 +23,7 @@
 - `actspace.agent.factory`
 - `agent.run-factory`
 - `actspace.host-readable-files`
+- `external-engine.availability`
 
 ## 依赖的服务
 

@@ -22,7 +22,7 @@ import {
   type HarnessEvolutionSettings,
   type HarnessEvolutionSettingsPatch,
 } from "@actspace/shared";
-import { sessionsOfTarget, type InputSource } from "./sources.js";
+import { isEngineAgentId, sessionsOfTarget, type InputSource } from "./sources.js";
 import { resolveText } from "./texts.js";
 import {
   nextOccurrence, readEvolutionState, writeEvolutionState,
@@ -237,7 +237,7 @@ export class HarnessEvolution implements HarnessEvolutionService {
   async #agentTargets(app: EngineerApplication): Promise<{ agentId: string; previous?: string }[]> {
     let sessions: Awaited<ReturnType<EngineerApplication["listSessions"]>>;
     try { sessions = await app.listSessions(); } catch (error) { this.#deps.onError?.(error); return []; }
-    const owners = [...new Set(sessions.flatMap(session => session.ownerAgentId !== undefined && !session.harnessEngineer ? [session.ownerAgentId] : []))].sort();
+    const owners = [...new Set(sessions.flatMap(session => session.ownerAgentId !== undefined && !session.harnessEngineer && !isEngineAgentId(session.ownerAgentId) ? [session.ownerAgentId] : []))].sort();
     const targets: { agentId: string; previous?: string }[] = [];
     for (const agentId of owners) {
       const previous = this.#state.agents?.[agentId]?.lastRunAt;

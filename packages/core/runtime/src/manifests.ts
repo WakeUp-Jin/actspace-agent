@@ -51,5 +51,5 @@ export const agentFactoryManifest = defineBuiltinPluginManifest({
   host: { required: [], optional: [] },
   frontend: null,
   injects: ["actspace.host.agent", "agent.registry", "session.runtime", "llm.service", "tools.runtime", "prompt.runtime", "context.texts", "context.engine", "context.assembly"],
-  contributions: { services: ["actspace.agent.factory", "agent.run-factory", "actspace.host-readable-files"], tools: [], prompts: [], events: [] },
+  contributions: { services: ["actspace.agent.factory", "agent.run-factory", "actspace.host-readable-files", "external-engine.availability"], tools: [], prompts: [], events: [] },
 });

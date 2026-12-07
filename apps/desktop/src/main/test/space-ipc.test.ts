@@ -100,6 +100,13 @@ describe("space IPC results", () => {
     expect(update).toHaveBeenCalledWith("agt_a", { name: "M" });
   });
 
+  it("forwards only engineModel when the page changes an engine Agent's model and effort", async () => {
+    const update = vi.fn(async () => ({}));
+    const { call } = setup({ roster: { update } as never });
+    await call(contract.agents.update, { agentId: "agt_codex", patch: { engineModel: { model: "gpt-6.1-sol", effort: "high" } } });
+    expect(update).toHaveBeenCalledWith("agt_codex", { engineModel: { model: "gpt-6.1-sol", effort: "high" } });
+  });
+
   it("returns a generated secret in that one result and never logs it", async () => {
     const spies = (["log", "info", "warn", "error", "debug"] as const).map((name) => vi.spyOn(console, name).mockImplementation(() => undefined));
     const secret = "f".repeat(64);

@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { serviceKey } from "@actspace/cordis-adapter";
-import { HARNESS_STATS_BASE_AGENT, type HarnessStatsQueryResult, type HarnessRevisionMetrics, type HarnessStatsRange } from "@actspace/shared";
+import { BUILTIN_ENGINE_AGENT_IDS, HARNESS_STATS_BASE_AGENT, type HarnessStatsQueryResult, type HarnessRevisionMetrics, type HarnessStatsRange } from "@actspace/shared";
 import type { EvolutionHistoryEntry, EvolutionEditDetail } from "@actspace/shared";
 import type { RuntimeSessionListItem } from "@actspace/shared/runtime-v2";
 
@@ -51,9 +51,14 @@ export const HARNESS_INPUT_SOURCES_SERVICE = serviceKey<InputSourceRegistry>(HAR
 
 /**
  * 一个目标（Agent 或底座）名下的会话：按 `ownerAgentId` 筛，只排除工程师自己的会话。底座是没有归属的普通会话；
- * 协调 Agent 的会话（Space 里 `role` 是 coordinator）第一版不自进化，也不当普通会话用。
+ * 协调 Agent 的会话（Space 里 `role` 是 coordinator）第一版不自进化，也不当普通会话用；外部引擎 Agent（Claude Code、Codex）名下的会话同样不看。
  */
+const ENGINE_AGENT_IDS: ReadonlySet<string> = new Set(Object.values(BUILTIN_ENGINE_AGENT_IDS));
+/** Claude Code 和 Codex 的名册 Agent：它们的提示词和上下文是引擎自己的，ActSpace 的自进化不适用（规范第 14 节）。 */
+export const isEngineAgentId = (agentId: string): boolean => ENGINE_AGENT_IDS.has(agentId);
+
 export function sessionsOfTarget(sessions: readonly RuntimeSessionListItem[], agentId: string | undefined): readonly RuntimeSessionListItem[] {
+  if (agentId !== undefined && isEngineAgentId(agentId)) return [];
   return sessions.filter(session => !session.harnessEngineer && (agentId === undefined ? session.ownerAgentId === undefined && session.space?.role !== "coordinator" : session.ownerAgentId === agentId));
 }
 

@@ -109,6 +109,8 @@
     "@actspace/tool-document": "workspace:*",
     "@actspace/agent-service": "workspace:*",
     "@actspace/background-tasks": "workspace:*",
+    "@actspace/engine-driver": "workspace:*",
+    "@actspace/engine-runner": "workspace:*",
     "@actspace/harness-control": "workspace:*",
     "@actspace/local-entrance": "workspace:*",
     "@actspace/official-skills": "workspace:*",

@@ -70,7 +70,7 @@ function getComposerPanelClass(surface: ComposerSurface, layout: ComposerLayout,
 export const Composer = memo(function Composer({
   surface = "followup", sessionId, modelHint, contextSnapshot, contextState, statusNotice = null, permissionControl, placeholder, readOnlyReason, statusRow,
   isStreaming = false, isAborting = false, isCompacting = false, messageQueue, onSend, onAbort, onOpenSideChat,
-  models, defaultModelId, selectedModelId: controlledSelectedModelId, onSelectedModelChange,
+  models, engine = false, defaultModelId, selectedModelId: controlledSelectedModelId, onSelectedModelChange,
   mode = "agent", onModeChange, selectedSkills = [], onSelectedSkillsChange,
   workspaceOptions = [], selectedWorkspaceRoot, onSelectWorkspace, executionContext, onConnectHost,
   draftKey, readDraft, writeDraft, readAttachmentDraft, writeAttachmentDraft, draftRestore, inputHistory = [], focusRequestId = 0, initialLeading,
@@ -139,6 +139,7 @@ export const Composer = memo(function Composer({
     onSelectedModelChange,
     remoteReady,
     selectedSkills,
+    engine,
   });
   const sender = useComposerSend({
     sessionId,
@@ -172,7 +173,8 @@ export const Composer = memo(function Composer({
     inputLocked,
     isChatForm,
     isStreaming,
-    allowSideChat: Boolean(openSideChat),
+    allowSideChat: Boolean(openSideChat) && !engine,
+    engine,
     skills: skills.items,
     composerRef,
     inputRef,
@@ -265,7 +267,7 @@ export const Composer = memo(function Composer({
     else if (!runSlashFunction(result.item.id, {
       selectMode,
       compact: onSend && !inputLocked && model.available ? () => onSend("/compact", createSendOptions(false)) : undefined,
-      openContext: onExpandContext,
+      openContext: engine ? undefined : onExpandContext,
       openReview: onOpenReview,
     })) return;
     slash.finish();
@@ -327,6 +329,7 @@ export const Composer = memo(function Composer({
         paletteOpen={overlays.paletteOpen}
         onTogglePalette={() => overlays.toggle({ kind: "palette" })}
         onExitMode={exitMode}
+        hideModel={engine}
         model={{
           catalog: model.catalog,
           selectedModelId: model.catalogSelectedModelId,
@@ -369,6 +372,7 @@ export const Composer = memo(function Composer({
         sessionStarted={surface !== "initial"}
         modeDisabled={isStreaming}
         onSelectMode={selectMode}
+        engine={engine}
         attachment={{
           label: entry.label,
           description: entry.description,
@@ -440,6 +444,7 @@ export const Composer = memo(function Composer({
         branchLabel={branchLabel}
         runLocation={runLocation}
         permissionControl={permissionControl}
+        engine={engine}
         context={{
           snapshot: effectiveContextSnapshot,
           open: overlays.contextOpen,

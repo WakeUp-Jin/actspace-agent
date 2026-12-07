@@ -45,3 +45,12 @@ export const TOOL_SPACE_TRANSCRIPT_VIEW = serviceView<{
 /** 本插件提供的服务：给装配层和测试看一条会话能用什么。 */
 export type ToolSpaceService = { planFor(sessionId: string): SpaceToolPlan };
 export const TOOL_SPACE_SERVICE = serviceKey<ToolSpaceService>(TOOL_SPACE_SERVICE_ID);
+
+/**
+ * 外部引擎能不能用：可选的 Host 能力，调用时才读，没有就不检查。
+ * 提供方是 agent-factory 插件（它能用驱动的 `detectEngine`）；这里只写 id 和成员，不依赖驱动包。
+ */
+export type EngineAvailabilityService = {
+  availability(engine: string): Promise<{ readonly available: boolean; readonly reason?: string }>;
+};
+export const TOOL_SPACE_ENGINE_AVAILABILITY = serviceKey<EngineAvailabilityService>("external-engine.availability");

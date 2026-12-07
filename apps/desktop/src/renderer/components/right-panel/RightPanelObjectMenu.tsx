@@ -1,5 +1,6 @@
 import { BookOpen, Eye, GitBranch, GitFork, Layers, MessageSquare, Plus } from "lucide-react";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "../ui/Menu";
+import { useSessionEngine } from "../space/model/use-session-engine";
 import { useRightPanel } from "./RightPanelContext";
 import { useOpenSideChat } from "./side-chat/use-open-side-chat";
 
@@ -28,6 +29,8 @@ export function RightPanelObjectMenu({
 }) {
   const { openTab } = useRightPanel();
   const sideChat = useOpenSideChat(sessionId);
+  // 外部引擎会话没有我们这边的上下文窗口，不给「上下文」。
+  const engine = useSessionEngine(sessionId);
 
   return (
     <div className="flex items-center [-webkit-app-region:no-drag]">
@@ -38,7 +41,7 @@ export function RightPanelObjectMenu({
           </button>
         </MenuTrigger>
         <MenuContent align="end" className="w-[188px]">
-          {sideChat.available ? (
+          {sideChat.available && !engine ? (
             // 打开失败时 App 在主会话输入框上方提示原因。
             <MenuItem disabled={sideChat.opening} onSelect={() => void sideChat.open().catch(() => undefined)}>
               <GitFork size={15} />
@@ -71,10 +74,12 @@ export function RightPanelObjectMenu({
               ) : null}
             </>
           ) : null}
-          <MenuItem onSelect={() => openTab({ id: "context", kind: "context", title: "上下文" })}>
-            <Eye size={15} />
-            上下文
-          </MenuItem>
+          {engine ? null : (
+            <MenuItem onSelect={() => openTab({ id: "context", kind: "context", title: "上下文" })}>
+              <Eye size={15} />
+              上下文
+            </MenuItem>
+          )}
         </MenuContent>
       </Menu>
     </div>

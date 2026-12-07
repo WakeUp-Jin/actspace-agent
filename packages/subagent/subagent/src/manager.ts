@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, realpathSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { resolve as resolvePath } from "node:path";
 import { MainAgentInbox } from "@actspace/agent";
@@ -14,10 +14,10 @@ import {
 import { FORKED_SUBAGENT_PRESET_ID, resolveSessionWorkspaceRoot, type SessionEventEnvelopeV1 } from "@actspace/session-journal";
 import type { SessionHandle, SessionStore } from "@actspace/session-persistence";
 import { createChildSession } from "./child-session.js";
-import { firstErrorLine, type ExternalRun, type ExternalRunResult, type ExternalSubagentBackend, type SpawnExternalInput } from "./external.js";
+import type { ExternalSubagentBackend, SpawnExternalInput } from "./external.js";
 import { resolveForkBoundary } from "./fork-boundary.js";
 import {
-  createSubagentMessages, EXTERNAL_LOG_WAIT_MS, externalStartFailed,
+  createSubagentMessages, externalStartFailed,
   SUBAGENT_CONCURRENCY_LIMIT, SUBAGENT_MAX_STEPS, SUBAGENT_SYNC_WAIT_MS,
 } from "./messages.js";
 import { subagentToolNames } from "./preset.js";
@@ -36,7 +36,12 @@ export type ChildLoopInput = {
   readonly allowedToolNames: readonly string[];
   readonly maxSteps: number;
   readonly signal: AbortSignal;
-} & ({ readonly role: "subagent"; readonly preset: SubagentPreset } | { readonly role: "fork" });
+} & (
+  | { readonly role: "subagent"; readonly preset: SubagentPreset }
+  | { readonly role: "fork" }
+  /** Codex / Claude Code through the engine runner: the Loop is the runner, not an ActSpace Loop; the model is the roster Agent's `engineModel`. */
+  | { readonly role: "engine"; readonly engine: "codex" | "claude-code"; readonly cwd: string }
+);
 
 /** One Harness lease holding a child Run: the TaskLedger entry and the Loop factory of the caller's generation. */
 export type ChildRunLease = {
@@ -82,7 +87,6 @@ export type SubagentManagerOptions = {
   readonly syncWaitMs?: number;
   readonly limit?: number;
   readonly maxSteps?: number;
-  readonly externalLogWaitMs?: number;
 };
 
 type Settled = { readonly status: SubagentActivationStatus; readonly error?: string; readonly text: string; readonly truncated: boolean; readonly byUser: boolean };
@@ -238,44 +242,42 @@ export class SubagentManager implements SubagentHostPort {
   }
 
   /**
-   * `agent_codex` / `agent_claude_code` (agent-subagent-runtime.md「外部子智能体」): run the CLI once in the workspace. It shares the limit,
-   * events and background handling with local subagents; its record is the CLI's own session log.
+   * `agent_codex` / `agent_claude_code` (agent-subagent-runtime.md「外部子智能体」): run the engine once in the workspace, as a child Session
+   * like any subagent: its steps are written to the child's Journal by the engine runner, and the child shows in the 子 Agent panel.
+   * It shares the limit, events and background handling with local subagents.
    */
   async spawnExternal(backend: ExternalSubagentBackend, input: SpawnExternalInput): Promise<SubagentToolOutcome> {
     const caller = await this.#caller(input);
     if (!caller.ok) return caller.outcome;
     const messages = await this.#messages(caller.rootId);
     if (!caller.isRoot) return fail("SUBAGENT_BLOCKED", messages.blockedTool(backend.toolName));
+    if (!caller.scope) return fail("PARENT_AGENT_UNAVAILABLE", `Parent Agent for Session ${input.sessionId} is unavailable.`);
     if (this.#running(caller.rootId) >= this.#limit) return fail("SUBAGENT_LIMIT", messages.SUBAGENT_LIMIT_REACHED);
     const root = caller.root;
     const cwd = resolveSessionWorkspaceRoot(root.header, root.journal);
     if (!cwd) return fail("WORKSPACE_UNAVAILABLE", `Session ${caller.rootId} has no workspace.`);
-    const agentId = randomUUID();
     const { kind, label } = backend;
-    const activation = this.#reserve({ messages, rootId: caller.rootId, agentId, description: input.description, kind, transcriptPath: "", toolNames: [], model: input.model ? { model: input.model } : {}, callId: input.callId });
-    let run: ExternalRun;
+    const availability = await backend.available();
+    if (!availability.ok) return fail("SUBAGENT_FAILED", externalStartFailed(label, availability.reason));
+    const agentId = randomUUID();
+    const transcriptPath = this.options.transcriptPath(agentId);
+    const activation = this.#reserve({ messages, rootId: caller.rootId, agentId, description: input.description, kind, transcriptPath, toolNames: [], model: {}, callId: input.callId });
     try {
-      run = await backend.start({ prompt: input.prompt, cwd, ...(input.model ? { model: input.model } : {}), signal: activation.controller.signal });
-    } catch (error) {
-      this.#active.delete(agentId);
-      return fail("SUBAGENT_FAILED", externalStartFailed(label, firstErrorLine(error)));
-    }
-    const transcriptPath = activation.transcriptPath = run.transcriptPath;
-    try {
+      activation.child = await createChildSession({ store: this.options.store, parent: root, parentCallId: input.callId, childSessionId: agentId, createdAt: this.#now(), cwd, prompt: input.prompt, presetId: `actspace.subagent.${kind}`, manifestDigest: this.options.manifestDigest, plugins: this.options.plugins, onEvent: event => this.#observe(activation, event) });
       await root.append(coreEvent("subagent/spawned", { agentId, callId: input.callId, kind, description: input.description, transcriptPath, createdAt: this.#now() }));
       await root.append(coreEvent("subagent/activation", startData(activation, { trigger: "spawn", callId: input.callId, background: input.background, startedAt: this.#now() })));
       await root.flush();
       if (input.background) await this.#register(activation);
     } catch (error) {
       this.#active.delete(agentId);
-      await run.interrupt().catch(report(this.options.onError));
+      await activation.child?.close().catch(report(this.options.onError));
       return fail("SUBAGENT_FAILED", errorText(error));
     }
-    this.#track(this.#runExternal(activation, run));
-    // The path joins the active paths only once the CLI has written the file (agent-subagent-runtime.md「外部子智能体」).
-    const logReady = await waitForFile(transcriptPath, activation.result.promise, this.options.externalLogWaitMs ?? EXTERNAL_LOG_WAIT_MS);
-    const detail = details({ agentId, description: input.description, kind, transcriptPath, background: input.background, trace: logReady });
-    const text = { external: label, logMissing: !logReady };
+    this.#begin(activation, caller.scope, input.prompt);
+    await Promise.race([activation.ready.promise, activation.result.promise]);
+    await this.#refresh(agentId);
+    const detail = details({ agentId, description: input.description, kind, transcriptPath, background: input.background });
+    const text = { external: label };
     if (input.background) return ok(messages.backgroundStarted({ agentId, description: input.description, transcriptPath, ...text }), detail);
     return this.#awaitSync(activation, input.signal, detail, text);
   }
@@ -434,7 +436,7 @@ export class SubagentManager implements SubagentHostPort {
   }
 
   async #transcriptTail(activation: Activation): Promise<BackgroundTaskOutput> {
-    if (!isExternal(activation.kind)) await this.#refresh(activation.agentId);
+    await this.#refresh(activation.agentId);
     return { text: await readTail(activation.transcriptPath, OUTPUT_TAIL_BYTES) };
   }
 
@@ -443,21 +445,6 @@ export class SubagentManager implements SubagentHostPort {
     const run = work.catch(report(this.options.onError));
     this.#runs.add(run);
     void run.finally(() => this.#runs.delete(run));
-  }
-
-  /** Wait for the CLI to exit; stopping the activation stops the process. Settles under the child lock. */
-  async #runExternal(activation: Activation, run: ExternalRun): Promise<void> {
-    const { controller } = activation;
-    const stop = () => { void run.interrupt().catch(report(this.options.onError)); };
-    controller.signal.addEventListener("abort", stop, { once: true });
-    if (controller.signal.aborted) stop();
-    let result: ExternalRunResult;
-    try { result = await run.result; }
-    catch (error) { result = { status: "failed", text: "", error: firstErrorLine(error) }; }
-    finally { controller.signal.removeEventListener("abort", stop); }
-    const status = controller.signal.aborted && result.status !== "completed" ? "interrupted" : result.status;
-    const outcome = status === "failed" ? { status, error: result.error ?? "unknown error" } : { status };
-    await this.#lock.run(activation.agentId, () => this.#settle(activation, undefined, outcome, result.text));
   }
 
   /**
@@ -480,7 +467,9 @@ export class SubagentManager implements SubagentHostPort {
       activation.admitted = true;
       activation.scope = lease.scope.child(agentId);
       const common = { session: child, scope: activation.scope, agentId, description: activation.description, allowedToolNames: activation.toolNames, maxSteps: this.options.maxSteps ?? SUBAGENT_MAX_STEPS, signal: controller.signal };
-      loop = await lease.createLoop(activation.kind === "fork" ? { ...common, role: "fork" } : { ...common, role: "subagent", preset: activation.preset ?? "general" });
+      loop = await lease.createLoop(activation.kind === "fork" ? { ...common, role: "fork" }
+        : activation.kind === "local" ? { ...common, role: "subagent", preset: activation.preset ?? "general" }
+        : { ...common, role: "engine", engine: activation.kind, cwd: resolveSessionWorkspaceRoot(child.header, child.journal) ?? "" });
       // A fork stays in the Agent mode of the Turn it was cut from: the copied `turn/start` is its latest until it runs its own.
       const mode = activation.kind === "fork" ? latestTurnMode(child) : undefined;
       const configuration = { agentRunId: activation.activationId, ...modelInput(activation.model), ...(mode ? { mode } : {}) };
@@ -531,7 +520,7 @@ export class SubagentManager implements SubagentHostPort {
       } catch (error) { onError(error); }
     }
     // The transcript header shows the settled status before the parent reads the notice or the result.
-    if (!isExternal(activation.kind)) await this.#refresh(agentId);
+    await this.#refresh(agentId);
     activation.terminal.resolve({
       status: TERMINAL_STATUS[outcome.status], summary,
       ...(omitted ? { body: "", note: messages.CLOSING_OMITTED_NOTE } : { body: messages.closingBody(bounded.text, bounded.truncated) }),
@@ -702,19 +691,6 @@ function details(input: { readonly agentId: string; readonly description: string
 }
 
 function isExternal(kind: SubagentKind): boolean { return kind === "codex" || kind === "claude-code"; }
-
-/** True once the file exists; gives up at the deadline or once the run has settled (checking one last time). */
-async function waitForFile(path: string, settled: Promise<unknown>, timeoutMs: number, pollMs = 100): Promise<boolean> {
-  const deadline = Date.now() + timeoutMs;
-  let done = false;
-  void settled.then(() => { done = true; });
-  for (;;) {
-    if (existsSync(path)) return true;
-    const left = deadline - Date.now();
-    if (done || left <= 0) return existsSync(path);
-    await new Promise(resolve => setTimeout(resolve, Math.min(pollMs, left)));
-  }
-}
 
 /** The Agent mode of the Session's latest `turn/start`. */
 function latestTurnMode(session: SessionHandle): RuntimeAgentMode | undefined {

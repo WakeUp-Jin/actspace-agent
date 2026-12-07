@@ -4,7 +4,22 @@ import { ContributorRegistry, type PromptContributor } from "@actspace/prompt";
 import { HostReadableFiles } from "@actspace/tool-runtime";
 import { defineMainAgentForm } from "@actspace/agent";
 import type { ToolRuntimeContract } from "@actspace/tool-runtime";
-import { composeHostReadablePath, composeSessionReadablePath, createModeContributorActivation, registerMainAgentTools } from "./agent-factory-plugin.js";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { AGENT_REGISTRY_SERVICE } from "@actspace/agent";
+import { clearEngineRecords, registerEngineRecord } from "@actspace/engine-runner";
+import { CONTEXT_ASSEMBLY_SERVICE } from "@actspace/context-assembly";
+import { CONTEXT_ENGINE_SERVICE } from "@actspace/context-engine";
+import { LLM_SERVICE } from "@actspace/llm-service";
+import { PROMPT_RUNTIME_SERVICE } from "@actspace/prompt";
+import { createCoreCodecRegistry } from "@actspace/session-journal";
+import { SessionStore } from "@actspace/session-persistence";
+import { JsonlSessionStorage } from "@actspace/session-persistence-jsonl";
+import { TOOL_RUNTIME_SERVICE } from "@actspace/tool-runtime";
+import { CONTEXT_TEXTS_SERVICE_ID } from "@actspace/shared";
+import { AGENT_RUNTIME_HOST_PORT, FACTORY_ROSTER_SERVICE, SESSION_RUNTIME_SERVICE } from "../service-keys.js";
+import { apply, composeHostReadablePath, composeSessionReadablePath, createModeContributorActivation, registerMainAgentTools } from "./agent-factory-plugin.js";
 
 function contributor(scope: AgentScope, id: string): PromptContributor {
   return { id, ownerPluginId: "test", scopeId: scope.identity.scopeId, kind: "prompt-section", layer: "core", order: 0, criticality: "required", resolve: () => ({ value: id }) };
@@ -148,5 +163,71 @@ describe("main Agent tools from run-time members", () => {
     registerMainAgentTools(defineMainAgentForm([{ id: "test.read", version: 1, required: true, toolNames: ["read_file"] }]), scope, fake.runtime);
     expect(names(scope)).toEqual(["read_file"]);
     await scope.dispose();
+  });
+});
+
+describe("engine record paths", () => {
+  const session = (sessionId: string, extra: Record<string, unknown> = {}) => ({ header: { sessionId, lineage: null, ...extra } }) as never;
+  const readableFor = (id: string, extra: Record<string, unknown> = {}) => composeSessionReadablePath(composeHostReadablePath("/data", new HostReadableFiles()), () => undefined, () => false)(session(id, extra));
+
+  it("lets the Session itself, its Space and the main Session that dispatched it read the exact record file, and no one else", () => {
+    clearEngineRecords();
+    const unregister = registerEngineRecord("/home/me/.codex/sessions/rollout-9.jsonl", { sessionId: "eng", spaceId: "spc_1", parentSessionId: "main1" });
+    expect(readableFor("eng")("/home/me/.codex/sessions/rollout-9.jsonl")).toBe(true);
+    expect(readableFor("coord", { space: { spaceId: "spc_1" } })("/home/me/.codex/sessions/rollout-9.jsonl")).toBe(true);
+    expect(readableFor("main1")("/home/me/.codex/sessions/rollout-9.jsonl")).toBe(true);
+    expect(readableFor("other", { space: { spaceId: "spc_2" } })("/home/me/.codex/sessions/rollout-9.jsonl")).toBe(false);
+    // Only the exact file, not its directory or a sibling.
+    expect(readableFor("eng")("/home/me/.codex/sessions")).toBe(false);
+    expect(readableFor("eng")("/home/me/.codex/sessions/rollout-10.jsonl")).toBe(false);
+    unregister();
+    expect(readableFor("eng")("/home/me/.codex/sessions/rollout-9.jsonl")).toBe(false);
+  });
+});
+
+describe("engine Agent dispatch", () => {
+  it("hands the turn of an engine Agent's Session to the runner; a missing CLI fails the turn with the reason and never falls back to the ActSpace loop", async () => {
+    const root = await mkdtemp(join(tmpdir(), "factory-engine-"));
+    const registry = createCoreCodecRegistry();
+    const storage = new JsonlSessionStorage({ dataRoot: root, runtimeId: "factory-engine", registry });
+    const store = new SessionStore({ registry }, storage);
+    const previousPath = process.env.PATH;
+    try {
+      const session = await store.create({
+        sessionId: "eng-1", createdAt: new Date().toISOString(), cwd: root, lineage: null,
+        createdWith: { profileId: "t", presetId: "actspace.main", agentFormId: "actspace.main", agentFormVersion: 1, agentCompositionDigest: "x", agentMembers: [], initialAgentMode: "agent", runtimeContractVersion: "actspace.runtime.v2", manifestDigest: "x", plugins: [], codecSetDigest: registry.digest },
+      } as never);
+      const published = vi.fn();
+      const unusable = new Proxy({}, { get: () => { throw new Error("the ActSpace loop must not be touched"); } });
+      const services = new Map<string, unknown>([
+        [AGENT_RUNTIME_HOST_PORT.id, { agentForm: {}, workspaceRoot: root, toolEnvironment: { permissionMode: "default" }, onLiveEvent: () => undefined }],
+        [AGENT_REGISTRY_SERVICE.id, { publish: published }],
+        [SESSION_RUNTIME_SERVICE.id, { snapshot: () => ({ ownerAgentId: "agt_codex" }), getOpen: () => undefined }],
+        [LLM_SERVICE.id, unusable], [TOOL_RUNTIME_SERVICE.id, unusable], [PROMPT_RUNTIME_SERVICE.id, unusable],
+        [CONTEXT_ENGINE_SERVICE.id, unusable], [CONTEXT_ASSEMBLY_SERVICE.id, unusable], [CONTEXT_TEXTS_SERVICE_ID, { get: () => "" }],
+        [FACTORY_ROSTER_SERVICE.id, { ownerOf: () => "agt_codex", get: async (id: string) => ({ id, name: "Codex", engine: "codex" }) }],
+      ]);
+      const ctx = { get: (id: string) => services.get(id), provide: (id: string, value: unknown) => { services.set(id, value); } } as never;
+      apply(ctx);
+      const factory = services.get("agent.run-factory") as { create(input: unknown): Promise<{ execute(): Promise<{ outcome: string; value: { reason: string; error?: string } }>; dispose(): Promise<void> }> };
+      process.env.PATH = "";
+      const run = await factory.create({
+        session, runId: "run-1", scope: new AgentScope("run"), configuration: { mode: "agent" }, signal: new AbortController().signal,
+        initial: { taskId: "msg-1", content: "hello" }, hasPendingSupplements: () => false, claimSupplements: async () => ({ tasks: [] }),
+      });
+      const result = await run.execute();
+      await run.dispose();
+      expect(result.outcome).toBe("failed");
+      expect(result.value.reason).toBe("failed");
+      expect(result.value.error).toBeTruthy();
+      expect(published).not.toHaveBeenCalled();
+      await session.flush();
+      const events = (await store.inspect("eng-1")).events.map(event => event.type);
+      expect(events).toEqual(["turn/start", "user/message", "turn/end"]);
+    } finally {
+      process.env.PATH = previousPath;
+      await storage.close();
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });

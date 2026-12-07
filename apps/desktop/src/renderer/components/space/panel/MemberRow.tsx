@@ -3,6 +3,8 @@ import { Settings, X } from "lucide-react";
 import type { SpaceMemberView } from "@actspace/shared";
 import { IconButton } from "../../ui/IconButton";
 import { AgentAvatar } from "../avatar/AgentAvatar";
+import { TemporaryTag } from "../roster/TemporaryTag";
+import { engineOfAgentId } from "../roster/engine-agent";
 
 export type MemberRowProps = {
   /** 成员对象的引用只在它自己变化时才变（applyMemberStatus 保证），memo 才有用。 */
@@ -49,6 +51,7 @@ export const MemberRow = /* @__PURE__ */ memo(function MemberRow({ member, line,
       <span className={`max-w-[46%] shrink overflow-hidden text-ellipsis whitespace-nowrap text-act-sm text-text-main ${member.status === "has-result" ? "font-semibold" : "font-medium"}`}>
         {member.name}
       </span>
+      {engineOfAgentId(member.agentId) ? <TemporaryTag /> : null}
       {member.local ? (
         <span className="shrink-0 rounded-act-xs bg-surface-subtle px-1.5 text-act-xxs text-text-muted" title="局部：只在这个 Space">只在这个 Space</span>
       ) : null}

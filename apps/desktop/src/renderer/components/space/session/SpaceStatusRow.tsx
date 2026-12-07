@@ -16,7 +16,8 @@ export const SpaceStatusRow = memo(function SpaceStatusRow({ local, permissionCo
   local: boolean;
   permissionControl: ReactNode;
   snapshot: ContextUsageSnapshot | null;
-  onOpenContext: () => void;
+  /** 外部引擎成员没有上下文窗口，不传就不放圆环。 */
+  onOpenContext?: () => void;
 }) {
   const display = contextUsageDisplay(snapshot);
   return (
@@ -30,7 +31,7 @@ export const SpaceStatusRow = memo(function SpaceStatusRow({ local, permissionCo
         ) : null}
         {permissionControl}
       </div>
-      <PlainButton
+      {onOpenContext ? <PlainButton
         type="button"
         className="inline-flex shrink-0 items-center gap-1.5 rounded-act-sm text-text-muted hover:text-text-main focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus-ring"
         title={contextUsageTooltip(snapshot)}
@@ -47,7 +48,7 @@ export const SpaceStatusRow = memo(function SpaceStatusRow({ local, permissionCo
           }}
         />
         <span>{display.percentLabel}</span>
-      </PlainButton>
+      </PlainButton> : null}
     </div>
   );
 });

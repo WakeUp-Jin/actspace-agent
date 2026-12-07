@@ -9,6 +9,8 @@ import { STATUS_LABEL } from "../model/space-selectors";
 import { useAgent } from "../model/use-roster";
 import { useSpaceModel } from "../model/space-store-registry";
 import { KeepAgentDialog } from "../roster/KeepAgentDialog";
+import { TemporaryTag } from "../roster/TemporaryTag";
+import { engineModelText, engineOfAgent, engineOfAgentId } from "../roster/engine-agent";
 import { modelLabelOf } from "../roster/agent-model-options";
 import { STATUS_TEXT_CLASS, StatusMark } from "../status/StatusMark";
 import { useSessionModels } from "./use-session-models";
@@ -25,6 +27,7 @@ export const MemberHeader = memo(function MemberHeader({ spaceId, member }: { sp
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [keepOpen, setKeepOpen] = useState(false);
   const workDir = model.detail?.space.workDir || "默认工作区";
+  const engine = engineOfAgent(agent) ?? engineOfAgentId(member.agentId);
   return (
     <header className="flex items-start gap-3 px-[var(--conversation-inline-padding)] pt-4 pb-3" aria-label={`${member.name} 的信息`}>
       <AgentAvatar id={member.agentId} avatar={member.avatar} size={40} local={member.local} working={member.status === "working" && !archived} />
@@ -35,6 +38,7 @@ export const MemberHeader = memo(function MemberHeader({ spaceId, member }: { sp
             <StatusMark status={member.status} />
             {STATUS_LABEL[member.status]}
           </span>
+          {engine ? <TemporaryTag /> : null}
           {member.local ? <span className={TAG_CLASS}>只在这个 Space</span> : null}
         </div>
         {member.description ? <p className="m-0 text-act-sm leading-5 text-text-muted">{member.description}</p> : null}
@@ -44,7 +48,7 @@ export const MemberHeader = memo(function MemberHeader({ spaceId, member }: { sp
             <span className="truncate">工作目录 · <b className="font-medium text-text-muted">{workDir}</b></span>
           </span>
           <span className={META_CLASS}>
-            模型 · <b className="font-medium text-text-muted">{agent ? modelLabelOf(agent.model, models) : "…"}</b>
+            模型 · <b className="font-medium text-text-muted">{engine ? engineModelText(agent?.engineModel) : agent ? modelLabelOf(agent.model, models) : "…"}</b>
           </span>
         </p>
       </div>

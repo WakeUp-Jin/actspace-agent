@@ -5,6 +5,7 @@ import { publish } from "@actspace/context-assembly";
 import { NO_SPACE_TOOLS, spaceToolPlan } from "./gate.js";
 import {
   TOOL_SPACE_BOARD_VIEW,
+  TOOL_SPACE_ENGINE_AVAILABILITY,
   TOOL_SPACE_ROSTER_VIEW,
   TOOL_SPACE_SERVICE,
   TOOL_SPACE_SESSIONS_VIEW,
@@ -54,6 +55,8 @@ export function apply(ctx: CordisContext): void {
       subscription: () => getService(ctx, TOOL_SPACE_SUBSCRIPTION_VIEW),
       transcript: () => getService(ctx, TOOL_SPACE_TRANSCRIPT_VIEW),
       ownerOf: (sessionId) => roster.ownerOf(sessionId),
+      agentOf: (agentId) => roster.get(agentId),
+      engineAvailability: () => getService(ctx, TOOL_SPACE_ENGINE_AVAILABILITY),
     },
     (id, variables) => texts.get(id, variables),
   );

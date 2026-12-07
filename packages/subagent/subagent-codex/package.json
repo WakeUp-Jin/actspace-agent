@@ -34,6 +34,7 @@
   "dependencies": {
     "@actspace/agent": "workspace:*",
     "@actspace/cordis-adapter": "workspace:*",
+    "@actspace/engine-driver": "workspace:*",
     "@actspace/subagent": "workspace:*",
     "@actspace/tool-runtime": "workspace:*"
   },

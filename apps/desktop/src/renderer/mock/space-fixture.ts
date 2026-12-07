@@ -52,6 +52,15 @@ function seedAgents(store: MockSpaceStore): void {
       schemaVersion: 1, ...item, model: null, scope: "global", origin: "user", createdAt: ago(60 * 24 * (20 - index)),
     });
   });
+  // 名册里固定的两个外部引擎 Agent（临时）：只有模型和推理强度能改。
+  store.agents.set("agt_claude-code", {
+    schemaVersion: 1, id: "agt_claude-code", name: "Claude Code", description: "", avatar: 1, model: null, scope: "global", origin: "builtin",
+    engine: "claude-code", engineModel: { model: "opus", effort: "high" }, createdAt: ago(60 * 24 * 30),
+  });
+  store.agents.set("agt_codex", {
+    schemaVersion: 1, id: "agt_codex", name: "Codex", description: "", avatar: 2, model: null, scope: "global", origin: "builtin",
+    engine: "codex", createdAt: ago(60 * 24 * 30),
+  });
   const locals: readonly [string, string, string, string][] = [
     ["agt_doc", "文档整理", "把结论整理成能直接发布的文档。", MOCK_SPACE_IDS.checkout],
     ["agt_olddoc", "迁移脚本", "把旧结算页的数据迁到新结构。", MOCK_SPACE_IDS.legacy],
@@ -150,6 +159,8 @@ function readNotice(db: MockClock["db"], session: MockSession | undefined, entry
   session.messages[session.messages.length - 1] = { ...placeholder, events };
 }
 
+const engineMember = (): boolean => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("engineMember") === "on";
+
 function seedCheckout(clock: MockClock, store: MockSpaceStore): MockSpace {
   const space = createSpace(store, {
     id: MOCK_SPACE_IDS.checkout, name: "结算页改版", avatar: 2, workDir: "/Users/mock/code/checkout-web", createdMinutesAgo: 140,
@@ -161,6 +172,8 @@ function seedCheckout(clock: MockClock, store: MockSpaceStore): MockSpace {
       { agentId: "agt_doc", joinedMinutesAgo: 125 },
       { agentId: "agt_rv", joinedMinutesAgo: 40, addedBy: "user" },
       { agentId: "agt_ui", joinedMinutesAgo: 30, addedBy: "user" },
+      // 外部引擎成员（临时）：`&engineMember=on` 才放进来，免得改变其他演示和测试里的成员数。
+      ...(engineMember() ? [{ agentId: "agt_claude-code", joinedMinutesAgo: 20, addedBy: "user" as const }] : []),
     ],
   });
   const fe = sessionOf(space, "agt_fe"), te = sessionOf(space, "agt_te"), be = sessionOf(space, "agt_be"), doc = sessionOf(space, "agt_doc");
@@ -404,6 +417,8 @@ function seedOneToOne(clock: MockClock): void {
   mine.ownerAgentId = "agt_my";
   const frontend = seedSession(db, { title: "组件拆分讨论", minutesAgo: 240, turns: [["PaymentPicker 要不要拆？", "建议拆，对外只留 value 和 onChange。"]] });
   frontend.ownerAgentId = "agt_fe";
+  const claude = seedSession(db, { title: "把登录页的校验改成统一规则", minutesAgo: 30, turns: [["把登录页的表单校验改成和注册页一样的规则。", "已经把两处校验合到 validators.ts，登录页和注册页现在共用同一份规则。"]] });
+  claude.ownerAgentId = "agt_claude-code";
 }
 
 export type SpaceDemoOptions = {

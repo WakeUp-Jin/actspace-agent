@@ -30,6 +30,9 @@
     "@actspace/tool-space": "workspace:*"
   },
   "devDependencies": {
+    "@actspace/session-journal": "workspace:*",
+    "@actspace/session-persistence": "workspace:*",
+    "@actspace/session-persistence-jsonl": "workspace:*",
     "@types/node": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

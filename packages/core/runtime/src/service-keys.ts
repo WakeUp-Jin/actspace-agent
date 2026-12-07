@@ -28,5 +28,5 @@ export const RUNTIME_CORDIS_HOST_PORT = serviceKey<RuntimeCordisHost>(ACTSPACE_S
 /** agent-factory 读的 `tools.shell-tools`。写成视图是因为 Harness 内核不能值引用工具插件的包。 */
 export const FACTORY_SHELL_TOOLS_VIEW = serviceView<ShellToolsService>(ACTSPACE_SERVICE_IDS.shellTools);
 
-/** agent-factory 读的名册：只问「这个会话归哪个 Agent」，给 transcript 免审批读取判断用。接口在 shared，不值引用名册包。 */
-export const FACTORY_ROSTER_SERVICE = serviceKey<Pick<RosterService, "ownerOf">>(ROSTER_SERVICE_ID);
+/** agent-factory 读的名册：问「这个会话归哪个 Agent」（transcript 免审批读取），和「这个 Agent 是不是外部引擎」（`get`，分流用）。接口在 shared，不值引用名册包。 */
+export const FACTORY_ROSTER_SERVICE = serviceKey<Pick<RosterService, "ownerOf" | "get">>(ROSTER_SERVICE_ID);

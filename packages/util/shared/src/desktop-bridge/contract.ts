@@ -191,6 +191,10 @@ export const desktopBridgeContract = {
     watch: invoke<boolean, S.SpaceCallResult<S.AgentRecord[]>>(CH.watchAgents),
   },
   /** Space（Space V1）：列表、详情、成员、归档删除、消息流水、库、看板、实时推送。返回 `SpaceCallResult`，见 `agents`。 */
+  engines: {
+    detect: invoke<{ engine: S.AgentEngine }, { available: boolean; reason?: string }>(CH.detectEngine),
+    models: invoke<{ engine: S.AgentEngine }, { id: string; label: string; efforts: readonly string[]; defaultEffort?: string }[]>(CH.listEngineModels),
+  },
   spaces: {
     list: invoke<void, S.SpaceCallResult<S.SpaceSummary[]>>(CH.listSpaces),
     get: invoke<string, S.SpaceCallResult<S.SpaceDetail | null>>(CH.getSpace),

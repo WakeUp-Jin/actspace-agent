@@ -85,6 +85,12 @@
       "path": "./../../util/diagnostics/tsconfig.build.json"
     },
     {
+      "path": "./../../external-engine/engine-driver/tsconfig.build.json"
+    },
+    {
+      "path": "./../../external-engine/engine-runner/tsconfig.build.json"
+    },
+    {
       "path": "./../../english-learning/english-learning/tsconfig.build.json"
     },
     {

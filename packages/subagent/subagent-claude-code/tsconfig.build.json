@@ -13,6 +13,9 @@
       "path": "./../../composition/cordis-adapter/tsconfig.build.json"
     },
     {
+      "path": "./../../external-engine/engine-driver/tsconfig.build.json"
+    },
+    {
       "path": "./../subagent/tsconfig.build.json"
     },
     {

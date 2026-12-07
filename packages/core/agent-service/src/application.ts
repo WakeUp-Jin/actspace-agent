@@ -18,7 +18,7 @@ import type {
   RuntimeSessionListItem,
   RuntimeSessionSnapshot,
 } from "@actspace/shared/runtime-v2";
-import { isLexicallyInside, type ManagedContextProjection } from "@actspace/shared";
+import { BUILTIN_ENGINE_AGENT_IDS, isLexicallyInside, type ManagedContextProjection } from "@actspace/shared";
 
 /** `afterSeq` 之后的事件和读取时的 lastSeq；lastSeq 小于调用方记住的序号说明日志被换掉了，要从头折叠。 */
 export type SessionEventsAfter = { readonly lastSeq: number; readonly events: readonly SessionEventEnvelopeV1[] };
@@ -217,6 +217,9 @@ export class AgentApplication implements AgentApplicationContract {
     // A retry whose first attempt rewound but lost its receipt must not rewind again.
     if ((await service.snapshot(sessionId)).tasks.some(task => task.submissionId === submissionId)) return service.submit(sessionId, submissionId, content);
     if (session.header.lineage?.origin === "delegation" || !this.#sessions.rewrite) throw new RewindError("REWIND_UNAVAILABLE", "这个会话不能编辑提问。");
+    // 外部引擎自己保存上下文，ActSpace 这边回退日志改不动它（规范第 14 节）。
+    const owner = this.#sessions.snapshot(session).ownerAgentId;
+    if (owner !== undefined && (Object.values(BUILTIN_ENGINE_AGENT_IDS) as string[]).includes(owner)) throw new RewindError("REWIND_UNAVAILABLE", "Claude Code 和 Codex 的会话不能编辑重发：它们的上下文由引擎自己保存。");
     const release = service.hold(sessionId);
     let rewound: { readonly cutSeq: number; readonly retireFailures: readonly string[] } | undefined;
     let receipt: import("@actspace/shared/runtime-v2").TaskReceipt;

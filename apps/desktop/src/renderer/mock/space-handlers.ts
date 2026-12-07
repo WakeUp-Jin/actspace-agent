@@ -78,7 +78,7 @@ function autoChannelName(source: SourceDefinition, config: Readonly<Record<strin
 const listOfStrings = (value: SpaceJsonValue | undefined): string[] => (Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : []);
 
 /** 名册、Space、订阅三个域的 mock：数据在 `MockSpaceStore`，行为和后端一致（错误码、归档只读、推送只发给订阅方）。 */
-export function createSpaceMock(clock: MockClock): Pick<MockHandlers, "agents" | "spaces" | "subscriptions"> {
+export function createSpaceMock(clock: MockClock): Pick<MockHandlers, "agents" | "engines" | "spaces" | "subscriptions"> {
   const store = mockSpaceStoreOf(clock);
   const { db } = clock;
 
@@ -188,7 +188,27 @@ export function createSpaceMock(clock: MockClock): Pick<MockHandlers, "agents" |
     for (const channel of store.channels) syncManaged(channel);
   };
 
+  // 外部引擎的本机状态：`&codex=missing`、`&claude=missing` 模拟没装；`&codexModels=fail` 模拟读不到模型列表。
+  const query = () => (typeof window === "undefined" ? new URLSearchParams() : new URLSearchParams(window.location.search));
+  const CLAUDE_MODELS = ["fable", "opus", "sonnet"].map((id) => ({ id, label: id, efforts: ["low", "medium", "high", "xhigh", "max"] }));
+  const CODEX_MODELS = [
+    { id: "gpt-6.1-sol", label: "gpt-6.1-sol", efforts: ["low", "medium", "high", "xhigh"], defaultEffort: "medium" },
+    { id: "gpt-6.1-mini", label: "gpt-6.1-mini", efforts: ["low", "medium", "high"], defaultEffort: "medium" },
+  ];
+
   return {
+    engines: {
+      detect: async ({ engine }) => {
+        const missing = query().get(engine === "codex" ? "codex" : "claude") === "missing";
+        return missing ? { available: false } : { available: true };
+      },
+      models: async ({ engine }) => {
+        const params = query();
+        if (params.get(engine === "codex" ? "codex" : "claude") === "missing") return [];
+        if (engine === "codex") return params.get("codexModels") === "fail" ? [] : CODEX_MODELS;
+        return CLAUDE_MODELS;
+      },
+    },
     agents: {
       list: async (input = {}) => mockCall(() => (input.scope === "all" ? [...store.agents.values()] : store.globalAgents())),
       get: async (agentId) => mockCall(() => store.agents.get(agentId) ?? null),
@@ -213,6 +233,7 @@ export function createSpaceMock(clock: MockClock): Pick<MockHandlers, "agents" |
           ...(patch.description !== undefined ? { description: patch.description.trim() } : {}),
           ...(patch.avatar !== undefined ? { avatar: patch.avatar } : {}),
           ...(patch.model !== undefined ? { model: patch.model } : {}),
+          ...(patch.engineModel !== undefined ? { engineModel: patch.engineModel } : {}),
         };
         store.agents.set(agentId, next);
         store.pushAgents({ type: "updated", agent: next });

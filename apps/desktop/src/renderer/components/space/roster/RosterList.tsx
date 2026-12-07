@@ -5,9 +5,12 @@ import { getAgentDetail } from "../../../api/agents";
 import { Button } from "../../ui/Button";
 import { PlainButton } from "../../ui/PlainButton";
 import { AgentAvatar } from "../avatar/AgentAvatar";
+import { useEngineStatus } from "../model/use-engine";
 import type { RosterState } from "../model/roster-store";
 import { LoadFailure, LoadingNote } from "./LoadNotice";
+import { TemporaryTag } from "./TemporaryTag";
 import { modelLabelOf } from "./agent-model-options";
+import { engineModelText, engineOfAgent, unavailableText } from "./engine-agent";
 import { matchesRosterQuery } from "./roster-format";
 
 const CARD_CLASS =
@@ -43,16 +46,28 @@ function AgentCard({ agent, fresh, modelLabel, spaceCount, onOpen }: {
   spaceCount: number | undefined;
   onOpen: () => void;
 }) {
+  const engine = engineOfAgent(agent);
+  const status = useEngineStatus(engine);
+  const off = engine !== undefined && status.status === "ready" && !status.available;
   return (
-    <PlainButton className={`${CARD_CLASS} ${fresh ? "space-card-fresh" : ""}`} onClick={onOpen} data-agent-card={agent.id}>
+    <PlainButton className={`${CARD_CLASS} ${fresh ? "space-card-fresh" : ""}`} onClick={onOpen} data-agent-card={agent.id} data-engine-unavailable={off ? "" : undefined}>
       <span className="flex min-w-0 items-center gap-3">
-        <AgentAvatar id={agent.id} avatar={agent.avatar} size={40} />
+        <AgentAvatar id={agent.id} avatar={agent.avatar} size={40} off={off} />
         <span className="min-w-0">
-          <span className="block truncate text-act-md font-semibold text-text-main">{agent.name}</span>
-          <span className={`mt-0.5 ${TAG_CLASS}`}>{modelLabel}</span>
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span className={`min-w-0 truncate text-act-md font-semibold ${off ? "text-text-muted" : "text-text-main"}`}>{agent.name}</span>
+            {engine ? <TemporaryTag /> : null}
+          </span>
+          <span className={`mt-0.5 ${TAG_CLASS}`}>{engine ? engineModelText(agent.engineModel) : modelLabel}</span>
         </span>
       </span>
-      <span className="line-clamp-2 min-h-[2.6em] text-act-xs leading-normal text-text-muted">{agent.description || "还没写擅长什么。"}</span>
+      {engine ? (
+        <span className="min-h-[2.6em] text-act-xs leading-normal text-warning">
+          {off ? <span title={unavailableText(engine, status.status === "ready" ? status.reason : undefined)}>不可用</span> : null}
+        </span>
+      ) : (
+        <span className="line-clamp-2 min-h-[2.6em] text-act-xs leading-normal text-text-muted">{agent.description || "还没写擅长什么。"}</span>
+      )}
       <span className="mt-auto text-act-xs text-text-faint">
         {spaceCount === undefined ? " " : spaceCount > 0 ? `用在 ${spaceCount} 个 Space` : "还没用在任何 Space"}
       </span>

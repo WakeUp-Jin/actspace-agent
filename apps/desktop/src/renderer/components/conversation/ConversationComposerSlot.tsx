@@ -26,6 +26,7 @@ type ConversationComposerSlotProps = Pick<
   | "readOnlyReason"
   | "placeholder"
   | "initialLeading"
+  | "engine"
 >;
 
 /**
@@ -50,7 +51,7 @@ export const ConversationComposerSlot = memo(function ConversationComposerSlot(p
       statusNotice={composerNotice}
       onSend={onSend}
       onAbort={onAbort}
-      onOpenSideChat={sideChat.available ? sideChat.open : undefined}
+      onOpenSideChat={sideChat.available && !props.engine ? sideChat.open : undefined}
       defaultModelId={defaultModelId}
       selectedModelId={selectedModelId}
       onSelectedModelChange={onSelectedModelChange}

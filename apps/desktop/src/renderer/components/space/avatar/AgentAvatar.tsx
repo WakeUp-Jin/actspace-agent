@@ -1,3 +1,6 @@
+import claudeCodeLogo from "../../../assets/source-marks/claudecode.svg";
+import codexLogo from "../../../assets/source-marks/codex.svg";
+import { engineOfAgentId } from "../roster/engine-agent";
 import { ballFor, companionFor, spaceColorAt, spaceImageFor } from "./avatar-assets";
 
 /** 设计文档 §6 的头像尺寸档位。 */
@@ -21,7 +24,8 @@ const ROUND_CLASS: Record<SpaceAvatarSize, string> = {
   56: "h-14 w-14 rounded-act-pill",
 };
 
-const AVATAR_CLASS = "relative inline-flex shrink-0 bg-surface-subtle";
+const AVATAR_CLASS = "relative inline-flex shrink-0";
+const PLAIN_FILL_CLASS = "bg-surface-subtle";
 const IMAGE_CLASS = "h-full w-full object-cover [border-radius:inherit]";
 
 /** 头像只回答「是谁」，不随状态换色：`avatar` 是 `AgentRecord.avatar` 序号；没有序号或已删除时用 id 取一个小球。 */
@@ -44,18 +48,29 @@ export type AgentAvatarProps = {
   working?: boolean;
   /** 等你决定：右下角黄色脉动小点。 */
   awaiting?: boolean;
+  /** 不可用（本机没装这个引擎）：灰掉。 */
+  off?: boolean;
   className?: string;
 };
 
-export function AgentAvatar({ id, avatar, size, local = false, deleted = false, working = false, awaiting = false, className = "" }: AgentAvatarProps) {
+// 两个固定的外部引擎 Agent 用官方标志当头像（id 固定，按 id 认）。Claude Code 的图形没有底：白底加描边；Codex 自带圆角底。
+const ENGINE_LOGO = { "claude-code": claudeCodeLogo, codex: codexLogo } as const;
+const ENGINE_FRAME_CLASS = { "claude-code": "items-center justify-center border border-line bg-surface", codex: "border border-line" } as const;
+
+export function AgentAvatar({ id, avatar, size, local = false, deleted = false, working = false, awaiting = false, off = false, className = "" }: AgentAvatarProps) {
+  const engine = deleted ? undefined : engineOfAgentId(id);
   const ring = working ? `space-avatar-working ${size <= 18 ? "space-avatar-working-sm" : size >= 40 ? "space-avatar-working-lg" : ""}` : "";
   const shape = local ? ROUND_CLASS[size] : SQUARE_CLASS[size];
   const dashed = local ? "outline outline-1 outline-offset-1 outline-dashed outline-line-strong" : "";
-  const gray = deleted ? "grayscale opacity-60" : "";
+  const gray = deleted || off ? "grayscale opacity-60" : "";
   const dot = size >= 22 ? "size-2" : "size-1.5";
   return (
-    <span className={`${AVATAR_CLASS} ${shape} ${ring} ${dashed} ${className}`} data-agent-avatar={id} aria-hidden="true">
-      <img className={`${IMAGE_CLASS} ${gray}`} src={deleted ? ballFor(id) : agentImage(id, avatar)} alt="" draggable={false} />
+    <span className={`${AVATAR_CLASS} ${shape} ${ring} ${dashed} ${engine ? ENGINE_FRAME_CLASS[engine] : PLAIN_FILL_CLASS} ${className}`} data-agent-avatar={id} {...(engine ? { "data-engine-logo": engine } : {})} aria-hidden="true">
+      {engine ? (
+        <img className={`${engine === "claude-code" ? "h-[66%] w-[66%]" : "h-full w-full [border-radius:inherit]"} ${gray}`} src={ENGINE_LOGO[engine]} alt="" draggable={false} />
+      ) : (
+        <img className={`${IMAGE_CLASS} ${gray}`} src={deleted ? ballFor(id) : agentImage(id, avatar)} alt="" draggable={false} />
+      )}
       {awaiting ? <span className={`absolute -bottom-px -right-px ${dot} rounded-act-pill border border-surface bg-warning motion-safe:animate-pulse`} /> : null}
     </span>
   );
@@ -64,7 +79,7 @@ export function AgentAvatar({ id, avatar, size, local = false, deleted = false, 
 /** Space 的头像：`SpaceRecord.avatar` / `SpaceSummary.avatar` 是序号，按序从 6 个底色里取。 */
 export function SpaceAvatar({ avatar, size, className = "" }: { avatar: number; size: SpaceAvatarSize; className?: string }) {
   return (
-    <span className={`${AVATAR_CLASS} ${SQUARE_CLASS[size]} ${className}`} aria-hidden="true">
+    <span className={`${AVATAR_CLASS} ${PLAIN_FILL_CLASS} ${SQUARE_CLASS[size]} ${className}`} aria-hidden="true">
       <img className={IMAGE_CLASS} src={spaceImageFor(spaceColorAt(avatar))} alt="" draggable={false} />
     </span>
   );

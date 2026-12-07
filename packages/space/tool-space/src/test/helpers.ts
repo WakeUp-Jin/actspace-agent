@@ -65,6 +65,7 @@ export function fakeRoster(initial: AgentRecord[] = []) {
       );
       for (const listener of listeners) listener({ type: "removed", agentId });
     },
+    get: async (agentId: string) => agents.find((agent) => agent.id === agentId) ?? null,
     list: async (options?: { scope?: "global" | "all" }) => {
       calls.list += 1;
       return agents.filter((agent) => options?.scope === "all" || agent.scope === "global");
@@ -171,6 +172,8 @@ export function setup(
     readonly withTranscript?: boolean;
     readonly members?: SpaceSessionContext["members"];
     readonly roster?: AgentRecord[];
+    /** 提供「外部引擎能不能用」这项可选能力；不给就和没有这项能力的 Host 一样。 */
+    readonly engineAvailability?: (engine: string) => { available: boolean; reason?: string };
   } = {},
 ) {
   const provided = new Map<string, unknown>(),
@@ -232,7 +235,10 @@ export function setup(
     },
     [SPACE_SERVICE_ID]: spaces,
     [SPACE_BOARD_SERVICE_ID]: board.service,
-    [ROSTER_SERVICE_ID]: { ownerOf: (id: string) => owners[id], list: roster.list, observe: roster.observe },
+    [ROSTER_SERVICE_ID]: { ownerOf: (id: string) => owners[id], get: roster.get, list: roster.list, observe: roster.observe },
+    ...(options.engineAvailability
+      ? { "external-engine.availability": { availability: async (engine: string) => options.engineAvailability!(engine) } }
+      : {}),
     ...(options.withSubscription ? { [SUBSCRIPTION_SERVICE_ID]: subscription } : {}),
     ...(options.withTranscript ? { "session.transcript": transcript } : {}),
   };

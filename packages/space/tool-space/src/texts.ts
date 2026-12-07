@@ -77,6 +77,8 @@ export const DRAFTS = {
   coordinatorLabel: "协调 Agent",
   workerLabel: "成员 {{name}}（{{id}}）",
   localMark: " · 局部",
+  /** 名册摘要里外部引擎 Agent 的标记（Claude Code、Codex 只能作为成员加入）。 */
+  engineMark: " · 外部引擎：{{engine}}",
   // Errors the tools hand back to the model. Each says what is wrong and what to do about it.
   notMemberSession: "这条会话现在不是任何 Space 的成员，不能用 Space 的工具。",
   spaceArchived: "这个 Space 已归档。先恢复它，才能用 Space 的工具。",
@@ -100,6 +102,7 @@ export const DRAFTS = {
   proposeUnavailable: "这个应用里没有订阅模块，不能提议订阅。",
   historyNotOwned: "session_history 只给属于某个 Agent 的会话用，这条会话不属于任何 Agent。",
   historyUnavailable: "会话记录服务不可用，暂时读不了历史记录。",
+  engineUnavailable: "{{name}} 现在用不了：{{reason}}。换一个成员，或者让用户先在这台电脑上装好并登录它。",
 } as const;
 export type DraftName = keyof typeof DRAFTS;
 
@@ -127,6 +130,7 @@ const IDS: Readonly<Record<DraftName, string>> = Object.freeze({
   coordinatorLabel: "message/space/label/coordinator",
   workerLabel: "message/space/label/worker",
   localMark: "message/space/label/local",
+  engineMark: "message/space/label/engine",
   notMemberSession: "message/space/error/not-member-session",
   spaceArchived: "message/space/error/space-archived",
   coordinatorOnly: "message/space/error/coordinator-only",
@@ -147,6 +151,7 @@ const IDS: Readonly<Record<DraftName, string>> = Object.freeze({
   proposeUnavailable: "message/space/error/propose-unavailable",
   historyNotOwned: "message/space/error/history-not-owned",
   historyUnavailable: "message/space/error/history-unavailable",
+  engineUnavailable: "message/space/error/engine-unavailable",
 });
 const VARIABLES: Readonly<Partial<Record<DraftName, readonly string[]>>> = Object.freeze({
   context: ["name", "instructions", "self", "members", "workspace"],
@@ -156,6 +161,8 @@ const VARIABLES: Readonly<Partial<Record<DraftName, readonly string[]>>> = Objec
   rosterSummary: ["lines", "more"],
   rosterMore: ["count"],
   workerLabel: ["name", "id"],
+  engineMark: ["engine"],
+  engineUnavailable: ["name", "reason"],
   coordinatorOnly: ["tool"],
   statusInvalid: ["statuses"],
   recipientUnknown: ["name"],
@@ -262,7 +269,10 @@ export function renderRosterSummary(
   if (candidates.length === 0) return resolveText("rosterEmpty", {}, getText);
   const lines = candidates
     .slice(0, ROSTER_SUMMARY_LIMIT)
-    .map((agent) => `- ${agent.id}: ${agent.name}${agent.description ? ` · ${agent.description}` : ""}`)
+    .map(
+      (agent) =>
+        `- ${agent.id}: ${agent.name}${agent.description ? ` · ${agent.description}` : ""}${agent.engine ? resolveText("engineMark", { engine: agent.engine }, getText) : ""}`,
+    )
     .join("\n");
   const rest = candidates.length - ROSTER_SUMMARY_LIMIT;
   return resolveText(

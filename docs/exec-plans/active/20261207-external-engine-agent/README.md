@@ -136,6 +136,7 @@ hc run --bg --name ee-<包> --cwd <仓库根> codex --dangerously-bypass-approva
 ## 进度记录
 
 - 2026-12-07：设计规范第 17 节定稿（六项选「甲」），计划写成，用户确认按建议执行。
+- 2026-12-07：批 0 骨架提交 772cccc9。批 1 A、B、C（Codex）做完，批间重建并重新生成 plugin-loader、shared-modules、actspace-docs，提交 94ca5e28；B 真机 Claude、Codex 各两条通过，`actspace --version` 用 Electron 跑中位数 45 ms。批 2 D、F 已派出（Opus）。
 
 ## 决策记录
 
@@ -145,3 +146,15 @@ hc run --bg --name ee-<包> --cwd <仓库根> codex --dangerously-bypass-approva
 - 2026-12-07：A 可改 `packages/util/shared/src/space/common.ts`，只加错误码 `BUILTIN_READONLY`。协调 Agent 看到的名册摘要由 `packages/space/tool-space/src/texts.ts` 的 `renderRosterSummary` 生成，显示 `engine` 改由 D 做。`agent.json` 里新字段不合法时跳过这条并记日志，旧的坏记录仍按现有做法拒绝启动。
 - 2026-12-07：主目录布局加 `run/`（本机入口的套接字），主会话改 `home-layout.ts`、测试和目录布局文档。`runtime` 加依赖 `@actspace/local-entrance`。
 - 2026-12-07：B 真机发现用户 PATH 里先找到的是坏掉的 Homebrew `codex`。`detectEngine` 改成按 PATH 顺序逐个试 `--version`，取第一个能跑的。
+- 2026-12-07：D 的偏差都接受：
+  - 外部会话编号和记录路径写在 `request/header` 的 `engine` 字段，不另加插件事件，因为日志校验器对事件种类有固定清单。
+  - 同一会话第二轮，调用编号撞了就加这一轮编号的前缀。
+  - 插件形式的审批出现在派任务的主会话。
+  - `agent-factory` 提供 `external-engine.availability` 服务给 `add_member`，`manifests.ts` 跟着声明。
+  - 免审批读的登记表只在内存里，应用重启后要再跑一轮才重新登记。
+- 2026-12-07：F 的偏差都接受：
+  - 引擎会话的状态行去掉统计胶囊和上下文圆环。
+  - 加成员弹窗列出名册里全部 Agent，已在 Space 里的置灰。
+  - Space 设置里，引擎成员的模型显示成只读文字。
+  - 斜杠菜单只留 /review 和 Skills；侧边对话入口对引擎会话隐藏。
+- 2026-12-07：插件旧单独设置在 shared `settings.ts` 和桌面端的残留交给 F 清掉。

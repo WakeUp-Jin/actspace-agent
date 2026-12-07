@@ -9,8 +9,11 @@ import { cn } from "../../ui/cn";
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from "../../ui/Menu";
 import { PlainButton } from "../../ui/PlainButton";
 import { AgentAvatar } from "../avatar/AgentAvatar";
+import { useEngineStatus } from "../model/use-engine";
 import { useRoster } from "../model/use-roster";
 import { useSpaceNav } from "../nav/space-nav-context";
+import { TemporaryTag } from "./TemporaryTag";
+import { engineOfAgent, unavailableText } from "./engine-agent";
 
 /** 输入框占位（界面规范第 3 节）：普通会话、Agent 各一句。 */
 export function newSessionPlaceholder(agent: Pick<AgentRecord, "name"> | null): string {
@@ -54,6 +57,27 @@ function useSelectedAgent(): { selected: AgentRecord | null } {
   return { selected };
 }
 
+/** 菜单里的一个 Agent。外部引擎 Agent 带「临时」；本机没装它的命令时标「不可用」、不能选，悬停写原因。 */
+function AgentMenuRow({ agent, selected }: { agent: AgentRecord; selected: boolean }) {
+  const engine = engineOfAgent(agent);
+  const status = useEngineStatus(engine);
+  const unavailable = engine !== undefined && status.status === "ready" && !status.available;
+  const reason = engine && unavailable ? unavailableText(engine, status.status === "ready" ? status.reason : undefined) : undefined;
+  return (
+    <MenuItem role="menuitemradio" aria-checked={selected} textValue={agent.name} disabled={unavailable} className="py-1" onSelect={() => draftAgentStore.set(agent.id)}>
+      <AgentAvatar id={agent.id} avatar={agent.avatar} size={22} off={unavailable} />
+      <span className="flex min-w-0 flex-1 flex-col leading-tight" title={reason}>
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span className="truncate">{agent.name}</span>
+          {engine ? <TemporaryTag /> : null}
+        </span>
+        {unavailable ? <span className="truncate text-act-xxs text-warning">不可用</span> : engine ? null : <span className="truncate text-act-xxs text-text-faint">{agent.description}</span>}
+      </span>
+      {selected ? <Check className="shrink-0" size={14} aria-hidden="true" /> : null}
+    </MenuItem>
+  );
+}
+
 /**
  * 标题名字按钮和运行目标行的选择器共用的菜单（界面规范第 3 节）：普通会话、名册里的全局 Agent、去名册。
  * 选择记在 `draftAgentStore`，发送第一条消息时带 `agentId` 创建会话。`children` 是触发器（asChild）。
@@ -73,16 +97,7 @@ function AgentMenu({ children }: { children: ReactNode }) {
           <span className="min-w-0 flex-1 truncate">普通会话</span>
           {selectedId === null ? <Check className="shrink-0" size={14} aria-hidden="true" /> : null}
         </MenuItem>
-        {roster.agents.map((agent) => (
-          <MenuItem key={agent.id} role="menuitemradio" aria-checked={selectedId === agent.id} textValue={agent.name} className="py-1" onSelect={() => draftAgentStore.set(agent.id)}>
-            <AgentAvatar id={agent.id} avatar={agent.avatar} size={22} />
-            <span className="flex min-w-0 flex-1 flex-col leading-tight">
-              <span className="truncate">{agent.name}</span>
-              <span className="truncate text-act-xxs text-text-faint">{agent.description}</span>
-            </span>
-            {selectedId === agent.id ? <Check className="shrink-0" size={14} aria-hidden="true" /> : null}
-          </MenuItem>
-        ))}
+        {roster.agents.map((agent) => <AgentMenuRow key={agent.id} agent={agent} selected={selectedId === agent.id} />)}
         {roster.status === "loading" ? <MenuItem disabled className="text-text-faint">正在读取名册…</MenuItem> : null}
         {roster.status === "error" ? <MenuItem onSelect={() => roster.retry()}>名册没读到，重试</MenuItem> : null}
         <MenuSeparator />
@@ -119,7 +134,7 @@ export function NewSessionHero({ className }: { className?: string }) {
         </AgentMenu>
         <span>开始</span>
       </h1>
-      {selected ? <p className="m-0 text-act-sm text-text-muted">{selected.description}</p> : null}
+      {selected?.description ? <p className="m-0 text-act-sm text-text-muted">{selected.description}</p> : null}
     </div>
   );
 }

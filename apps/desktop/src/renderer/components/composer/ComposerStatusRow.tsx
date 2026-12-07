@@ -53,6 +53,8 @@ export type ComposerStatusRowProps = {
   context: ComposerStatusContextUsage;
   /** 统计胶囊面板的开关，交给 ComposerOverlay 和其他浮层互斥；不传时胶囊自己管。 */
   stats?: ComposerStatsOverlay;
+  /** 外部引擎会话：没有我们这边的统计和上下文窗口，右侧不放胶囊和圆环。 */
+  engine?: boolean;
 };
 
 // 外层是容器查询的容器：统计胶囊按状态行宽度切换合并形态（ComposerStatsPills）。
@@ -72,7 +74,7 @@ const USAGE_DOT_MASK = "radial-gradient(farthest-side, transparent calc(100% - 3
  * 09 T19：对话中的只读状态行。运行目标已锁定，这里只陈述「在哪儿跑」，没有下拉。
  * 本机：⑂ 分支 · 💻 本机；工作树：⑂ 分支 · ⑂ 工作树；远端：🖥 Host · 📁 工作区（没就绪时第二段换成状态，context 用量写「—」）。
  */
-export function ComposerStatusRow({ form, target, notReady, host, remoteDescription, branchLabel, runLocation, permissionControl, context, stats }: ComposerStatusRowProps) {
+export function ComposerStatusRow({ form, target, notReady, host, remoteDescription, branchLabel, runLocation, permissionControl, context, stats, engine = false }: ComposerStatusRowProps) {
   // 第二段被 readiness 文案替换时，context 用量也不可信（Host 连不上或还没读到）。
   const usageUnavailable = target.kind === "remote" && notReady?.label != null;
   const display = contextUsageDisplay(context.snapshot);
@@ -100,7 +102,7 @@ export function ComposerStatusRow({ form, target, notReady, host, remoteDescript
   );
 
   // 右侧：会话累计胶囊（轮次/速度、Token 用量）+ context 圆环。
-  const trailing = (
+  const trailing = engine ? null : (
     <div className={TRAILING_CLASS}>
       <ComposerStatsPills overlay={stats} />
       {usage}

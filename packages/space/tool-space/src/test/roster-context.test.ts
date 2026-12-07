@@ -22,6 +22,19 @@ describe("coordinator roster summary", () => {
     await f.dispose();
   });
 
+  it("marks an external engine Agent with its engine", async () => {
+    const f = setup(headers, {
+      roster: [
+        globalAgent("agt_writer", "写手", "写文档"),
+        { ...globalAgent("agt_codex", "Codex", "写代码"), engine: "codex" },
+      ],
+    });
+    const [lead] = await rosterOf(f, "lead");
+    expect(lead!.text).toContain("- agt_codex: Codex · 写代码 · 外部引擎：codex");
+    expect(lead!.text).toContain("- agt_writer: 写手 · 写文档\n");
+    await f.dispose();
+  });
+
   it("appends a new text when the roster changes, and the same text when nothing changed", async () => {
     const f = setup(headers, { roster: [globalAgent("agt_writer", "写手", "写文档")] });
     const first = (await rosterOf(f, "lead"))[0]!.text;

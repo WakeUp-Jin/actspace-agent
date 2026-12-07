@@ -4,7 +4,7 @@
 
 <!-- 由 scripts/generate-actspace-docs.mjs 生成，勿手改；改源码或清单后运行 `pnpm generate:actspace-docs`。 -->
 
-用本机 Codex 跑子任务，用它自己的权限，不经审批和沙箱
+用本机 Codex 跑子任务，权限和审批跟随当前会话
 
 | 项 | 值 |
 | --- | --- |

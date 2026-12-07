@@ -76,6 +76,7 @@ export function RosterPage({ agentId, onSelectAgent, onNewSession, onOpenSession
         <AgentDetailView
           agent={detailAgent}
           models={models}
+          notify={notify}
           reloadKey={`${reloadKey}:${detailAgent.name}:${detailAgent.description}:${detailAgent.avatar}`}
           onBack={() => onSelectAgent(null)}
           onNewSession={() => onNewSession(detailAgent.id)}

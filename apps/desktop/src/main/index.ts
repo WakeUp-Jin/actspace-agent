@@ -5,8 +5,9 @@ import { RemoteHandDirectory } from "./remote-hosts/hand-directory";
 import { ResourceMonitorController } from "./resource-monitor/monitor-controller";
 import { DesktopSpeechPlayback } from "./speech-playback";
 import { registerEnglishLearningIpc } from "./runtime-v2/english-learning-ipc";
-import { BROWSER_PLUGIN_ID, disabledPluginIds, ENGLISH_LEARNING_PLUGIN_ID, resolvePluginSettings, resolvePluginSwitches } from "./plugins/plugin-switches";
+import { BROWSER_PLUGIN_ID, disabledPluginIds, ENGLISH_LEARNING_PLUGIN_ID, resolvePluginSwitches } from "./plugins/plugin-switches";
 import { registerHarnessEvolutionIpc } from "./harness-evolution/harness-evolution-ipc";
+import { registerEngineIpc } from "./space/engine-ipc";
 import { createSpaceSender, registerSpaceIpc } from "./space/space-ipc";
 import { SpaceWatchHub } from "./space/watch-hub";
 import { registerPluginsIpc } from "./plugins/plugins-ipc";
@@ -235,7 +236,6 @@ async function bootRuntime(roots: AppDataRoots): Promise<void> {
   // changing the setting only takes effect after a restart (see plugin-switches.ts).
   const runtimeModule = await loadRuntimeModule();
   const startupSwitches = resolvePluginSwitches(settingsService.getV4().settings, runtimeModule.PLUGIN_CATALOG);
-  const startupPluginSettings = resolvePluginSettings(settingsService.getV4().settings);
   const browserEnabled = startupSwitches.get(BROWSER_PLUGIN_ID) === true;
   const englishLearningEnabled = startupSwitches.get(ENGLISH_LEARNING_PLUGIN_ID) === true;
   browserBridgeService = browserEnabled ? new BrowserBridgeService({
@@ -265,7 +265,6 @@ async function bootRuntime(roots: AppDataRoots): Promise<void> {
     // 「停用所有自定义插件」: read once here, like the plugin switches; a change takes effect on the next start.
     customPluginsDisabled: settingsService.getV4().settings.tools.customPluginsDisabled === true,
     disabledPlugins: disabledPluginIds(startupSwitches),
-    pluginConfig: startupPluginSettings,
     roots,
     models: modelRuntimeService,
     approvals: approvalRegistry,
@@ -285,7 +284,7 @@ async function bootRuntime(roots: AppDataRoots): Promise<void> {
   }).dispose;
   // The plugin list and the restart channel work without a runtime: a start that failed can still be inspected and retried.
   disposePluginsIpc = registerPluginsIpc({
-    getMainWindow, catalog: runtimeModule.PLUGIN_CATALOG, startupSwitches, startupPluginSettings, settings: settingsService,
+    getMainWindow, catalog: runtimeModule.PLUGIN_CATALOG, startupSwitches, settings: settingsService,
     getPluginEdits: async () => await runtimeRegistry?.pluginEdits(),
     offlineInspector: ({ customDisabled }) => runtimeModule.createOfflinePluginInspector({ dataRoot: roots.dataRoot, customDisabled, appVersion: app.getVersion() }),
     startupCustomDisabled: settingsService.getV4().settings.tools.customPluginsDisabled === true,
@@ -303,7 +302,8 @@ async function bootRuntime(roots: AppDataRoots): Promise<void> {
   spaceWatchHub = spaceHub;
   const spaceIpc = registerSpaceIpc({ getMainWindow, services: () => runtimeRegistry?.spaceServices() ?? {}, hub: spaceHub, usage: () => { try { return runtimeRegistry?.statsReadModel(); } catch { return undefined; } }, showItemInFolder: (path) => shell.showItemInFolder(path) });
   const stopSpaceLifecycle = runtimeRegistry.subscribeProfileLifecycle((phase) => { if (phase === "ready") spaceHub.handleProfileReady(); else spaceHub.handleProfileClosing(); });
-  disposeSpaceIpc = () => { stopSpaceLifecycle(); spaceHub.dispose(); spaceIpc.dispose(); };
+  const engineIpc = registerEngineIpc({ getMainWindow });
+  disposeSpaceIpc = () => { stopSpaceLifecycle(); spaceHub.dispose(); spaceIpc.dispose(); engineIpc.dispose(); };
   // A failed start (every level, down to builtin) is rethrown at the end, after the remaining IPC is registered.
   let bootFailure: { error: unknown } | undefined;
   try { await runtimeRegistry.boot(); } catch (error) { bootFailure = { error }; }

@@ -1,29 +1,28 @@
 // @vitest-environment node
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, expect, it } from "vitest";
 import { SettingsService } from "../settings-service";
-import { resolvePluginSettings } from "../plugins/plugin-switches";
+import { homePath } from "@actspace/shared";
 
 const roots: string[] = [];
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))); });
 const crypto = { isAvailable: async () => true, encrypt: async (plain: string) => Buffer.from(plain), decrypt: async (cipher: Buffer) => cipher.toString() };
 
-it("persists external subagent plugin settings through tools updates, merging per plugin", async () => {
+it("ignores the old per-plugin settings of the external subagent plugins left in an existing settings.json", async () => {
   const root = await mkdtemp(join(tmpdir(), "actspace-ext-subagent-")); roots.push(root);
   const settings = new SettingsService({ dataRoot: root, crypto }); await settings.load();
-  expect(settings.getV4().settings.tools.externalSubagents).toBeUndefined();
-  const update = (patch: Partial<import("@actspace/shared").SettingsV4Tools>) => settings.updateNamespaceV4({ namespace: "tools", expectedRevision: settings.getV4().revision, patch });
-  await update({ externalSubagents: { codex: { sandbox: "read-only" } } });
-  await update({ externalSubagents: { codex: { approvalPolicy: "untrusted" }, claudeCode: { permissionMode: "plan" } } });
+  await settings.updateNamespaceV4({ namespace: "tools", expectedRevision: settings.getV4().revision, patch: { plugins: { "subagent-codex": false } } });
+  const file = homePath(root, "settings");
+  const stored = JSON.parse(await readFile(file, "utf8"));
+  stored.tools.externalSubagents = { codex: { approvalPolicy: "untrusted", sandbox: "read-only" }, claudeCode: { permissionMode: "plan" } };
+  await writeFile(file, JSON.stringify(stored));
   const reloaded = new SettingsService({ dataRoot: root, crypto }); await reloaded.load();
-  expect(reloaded.getV4().settings.tools.externalSubagents).toEqual({ codex: { sandbox: "read-only", approvalPolicy: "untrusted" }, claudeCode: { permissionMode: "plan" } });
-  expect(resolvePluginSettings(reloaded.getV4().settings)).toEqual({
-    "subagent-codex": { approvalPolicy: "untrusted", sandbox: "read-only" },
-    "subagent-claude-code": { permissionMode: "plan" },
-  });
-  // An unknown stored value falls back to the default on the next update's sanitize.
-  await update({ externalSubagents: { codex: { sandbox: "bogus" as never } } });
-  expect(resolvePluginSettings(settings.getV4().settings)["subagent-codex"]).toEqual({ approvalPolicy: "untrusted", sandbox: "workspace-write" });
+  const tools = reloaded.getV4().settings.tools as unknown as Record<string, unknown>;
+  expect(tools.externalSubagents).toBeUndefined();
+  expect(tools.plugins).toEqual({ "subagent-codex": false });
+  // 之后再改别的设置，旧字段也不会被写回去。
+  await reloaded.updateNamespaceV4({ namespace: "tools", expectedRevision: reloaded.getV4().revision, patch: { showFileChangeStats: false } });
+  expect(JSON.stringify(JSON.parse(await readFile(file, "utf8")))).not.toContain("externalSubagents");
 });

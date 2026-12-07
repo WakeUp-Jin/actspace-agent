@@ -38,6 +38,7 @@ import { useDraftAgentId } from "../session/draft-agent-store";
 import { useAgent } from "./space/model/use-roster";
 import { useSpaceNav } from "./space/nav/space-nav-context";
 import { AgentSessionBanner } from "./space/roster/AgentSessionBanner";
+import { engineOfAgent, engineOfAgentId } from "./space/roster/engine-agent";
 import { GrownAgentCard } from "./space/roster/GrownAgentCard";
 import { NewSessionAgentChip, NewSessionHero, newSessionPlaceholder } from "./space/roster/NewSessionAgentPicker";
 
@@ -111,6 +112,8 @@ export function ConversationView({
   const ownerAgentId = useProjectionSelect(selectOwnerAgentId, Object.is, projectionMatches ? undefined : null) ?? null;
   const draftAgentId = useDraftAgentId();
   const placeholderAgent = useAgent(sessionId ? ownerAgentId : draftAgentId).agent ?? null;
+  // 外部引擎会话（Claude Code、Codex）：输入框不放模型切换，没有编辑重发。
+  const isEngineSession = (engineOfAgent(placeholderAgent) ?? engineOfAgentId(sessionId ? ownerAgentId : draftAgentId)) !== undefined;
   const { target, selectedWorkspaceRoot } = useRunTargetContext();
   // 14 S9：App 读页失败用 browse.messageError；投影 cell 的打开 / refresh 失败（bridge 重试用完前也会先显示）用 cell 的 status/error。
   const projectionError = projectionView?.status === "error" ? `会话同步失败：${projectionView.error ?? "未知错误"}` : null;
@@ -166,7 +169,7 @@ export function ConversationView({
     return numbers;
   }, [browse?.hasEarlier, turns]);
   const turnEditing = useTurnEditing({
-    sessionId: sessionId ?? null, turns, lineage, onResendTurn, readTaskSnapshot,
+    sessionId: sessionId ?? null, turns, lineage, onResendTurn: isEngineSession ? undefined : onResendTurn, readTaskSnapshot,
     busy: isStreaming || Boolean(messageQueue && (!isQueueEmpty(messageQueue.queue) || messageQueue.queue.paused)),
   });
   const turnNavigationItems = useMemo(
@@ -395,6 +398,7 @@ export function ConversationView({
     onConnectHost,
     readOnlyReason: projectionView?.harnessEngineer ? HARNESS_ENGINEER_READ_ONLY : undefined,
     placeholder: placeholderAgent ? newSessionPlaceholder(placeholderAgent) : undefined,
+    engine: isEngineSession,
   };
 
   if (!messageScrollMounted) {

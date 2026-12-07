@@ -1,0 +1,93 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { mockContextSnapshot } from "./fixtures/workbenchFixture";
+import { Composer } from "../components/Composer";
+import { TooltipProvider } from "../components/ui/Tooltip";
+import { RunTargetContext } from "../target/run-target-context";
+import { legacyRunTarget } from "./helpers/workbench";
+
+afterEach(() => cleanup());
+
+function renderComposer(engine: boolean) {
+  const runTarget = legacyRunTarget({ executionContext: { runLocation: "this_mac", gitContext: null } });
+  render(
+    <RunTargetContext.Provider value={runTarget}>
+      <TooltipProvider delayDuration={0}>
+        <Composer
+          surface="followup"
+          sessionId="ses_1"
+          engine={engine}
+          models={[]}
+          contextSnapshot={mockContextSnapshot}
+          onSend={vi.fn()}
+          permissionControl={<span>权限</span>}
+        />
+      </TooltipProvider>
+    </RunTargetContext.Provider>,
+  );
+}
+
+describe("外部引擎会话的输入框", () => {
+  it("没有可用模型时也能发；不显示模型切换，状态行没有统计和上下文圆环，只剩位置和权限", async () => {
+    renderComposer(true);
+    expect(screen.queryByRole("button", { name: /未连接模型|模型/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /上下文用量/ })).toBeNull();
+    expect(screen.getByText("权限")).toBeInTheDocument();
+    expect(screen.getByText("本机")).toBeInTheDocument();
+  });
+
+  it("普通会话照旧：有模型入口和上下文圆环", () => {
+    renderComposer(false);
+    expect(screen.getByRole("button", { name: /未连接模型/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /上下文用量/ })).toBeInTheDocument();
+  });
+});
+
+describe("外部引擎成员的右栏「+」菜单", () => {
+  it("没有「上下文」；普通成员和协调 Agent 还有", async () => {
+    const { default: userEvent } = await import("@testing-library/user-event");
+    const { SpaceObjectMenu } = await import("../components/space/panel/SpaceObjectMenu");
+    const { viewActions } = await import("../components/space/model/view-store");
+    const user = userEvent.setup();
+    viewActions.openTab("spc_x", "agt_codex");
+    const { unmount } = render(<SpaceObjectMenu spaceId="spc_x" />);
+    await user.click(screen.getByRole("button", { name: "新建右侧面板对象" }));
+    expect(await screen.findByRole("menuitem", { name: "Review" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "上下文" })).toBeNull();
+    unmount();
+    viewActions.openTab("spc_x", "agt_fe");
+    render(<SpaceObjectMenu spaceId="spc_x" />);
+    await user.click(screen.getByRole("button", { name: "新建右侧面板对象" }));
+    expect(await screen.findByRole("menuitem", { name: "上下文" })).toBeInTheDocument();
+    viewActions.forgetSpace("spc_x");
+  });
+});
+
+describe("外部引擎会话的斜杠菜单和「+」面板", () => {
+  async function slashOptions(engine: boolean) {
+    renderComposer(engine);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("textbox"));
+    await user.keyboard("/");
+    return screen.findAllByRole("option");
+  }
+
+  it("引擎会话只剩 /review；普通会话还有压缩、状态、换模式", async () => {
+    const engineOptions = (await slashOptions(true)).map((option) => option.textContent ?? "");
+    expect(engineOptions.some((text) => text.startsWith("review"))).toBe(true);
+    for (const gone of ["compact", "status", "plan", "agent", "side"]) expect(engineOptions.some((text) => text.includes(gone))).toBe(false);
+    cleanup();
+    const normalOptions = (await slashOptions(false)).map((option) => option.textContent ?? "");
+    for (const kept of ["compact", "status"]) expect(normalOptions.some((text) => text.startsWith(kept))).toBe(true);
+  });
+
+  it("「+」面板不列 Plan、Chat 模式", async () => {
+    renderComposer(true);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "添加 Agent、上下文或工具" }));
+    await screen.findByRole("dialog");
+    expect(screen.queryByText("Plan")).toBeNull();
+    expect(screen.queryByText("Chat")).toBeNull();
+  });
+});

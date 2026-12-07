@@ -5,7 +5,7 @@ import { HISTORY_TOOL_NAME, NO_SPACE_TOOLS, SPACE_TOOL_NAMES, spaceToolPlan } fr
 import { apply, inject } from "../plugin.js";
 import { TOOL_SPACE_SERVICE } from "../service-keys.js";
 import { renderSpaceContext } from "../texts.js";
-import { headers, setup } from "./helpers.js";
+import { globalAgent, headers, setup } from "./helpers.js";
 
 describe("Space tools lifecycle and session boundaries", () => {
   it("keeps inject and contributions aligned with its manifest", async () => {
@@ -99,6 +99,23 @@ describe("Space tools lifecycle and session boundaries", () => {
       ).status,
     ).toBe("completed");
     await f.dispose();
+  });
+  it("refuses to add an unavailable external engine Agent with the reason, and adds an available one", async () => {
+    const engine = { ...globalAgent("agt_codex", "Codex", "写代码"), engine: "codex" } as ReturnType<typeof globalAgent>;
+    const down = setup(headers, { roster: [engine], engineAvailability: () => ({ available: false, reason: "没找到 codex 命令" }) });
+    const refused = await down.call("add_member", { agentId: "agt_codex" }, "lead");
+    expect(refused.status).toBe("failed");
+    expect(refused.failure?.message).toContain("Codex 现在用不了：没找到 codex 命令");
+    expect(down.spaces.addMember).not.toHaveBeenCalled();
+    await down.dispose();
+    const up = setup(headers, { roster: [engine], engineAvailability: () => ({ available: true }) });
+    expect((await up.call("add_member", { agentId: "agt_codex" }, "lead")).status).toBe("completed");
+    expect(up.spaces.addMember).toHaveBeenCalledWith("spc_a", { addedBy: "coordinator", agentId: "agt_codex" });
+    await up.dispose();
+    // A Host without the capability does not check.
+    const none = setup(headers, { roster: [engine] });
+    expect((await none.call("add_member", { agentId: "agt_codex" }, "lead")).status).toBe("completed");
+    await none.dispose();
   });
   it("requires dependencies and keeps two installed copies separate", async () => {
     expect(() => apply({ get: () => undefined } as never)).toThrow("requires session.runtime");

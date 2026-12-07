@@ -155,6 +155,7 @@ function agentPatch(patch: AgentPatch): AgentPatch {
     ...(patch.description != null ? { description: patch.description } : {}),
     ...(patch.avatar != null ? { avatar: patch.avatar } : {}),
     ...(patch.model !== undefined ? { model: patch.model } : {}),
+    ...(patch.engineModel !== undefined ? { engineModel: patch.engineModel } : {}),
   };
 }
 

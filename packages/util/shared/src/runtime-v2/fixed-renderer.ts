@@ -141,6 +141,8 @@ export const RUNTIME_FIXED_RENDERER_CHANNELS = Object.freeze({
   previewDeleteAgent: "runtime-v2:fixed-renderer:preview-delete-agent",
   watchAgents: "runtime-v2:fixed-renderer:watch-agents",
   agentsChanged: "runtime-v2:fixed-renderer:agents-changed",
+  detectEngine: "runtime-v2:fixed-renderer:detect-engine",
+  listEngineModels: "runtime-v2:fixed-renderer:list-engine-models",
   listSpaces: "runtime-v2:fixed-renderer:list-spaces",
   getSpace: "runtime-v2:fixed-renderer:get-space",
   createSpace: "runtime-v2:fixed-renderer:create-space",

@@ -48,7 +48,7 @@ describe("plugin catalog", () => {
     expect(rows.get("agent-factory")![2]).not.toContain("context.source.system");
     expect(rows.get("agent-factory")![2]).toContain("context.assembly");
     expect(rows.get("subagent-codex")).toEqual(["subagent-codex", ["tools.subagent-codex"], ["tools.runtime", "agent.registry", "actspace.host.subagents"]]);
-    expect(rows.get("agent-factory")![1]).toEqual(["actspace.agent.factory", "agent.run-factory", "actspace.host-readable-files"]);
+    expect(rows.get("agent-factory")![1]).toEqual(["actspace.agent.factory", "agent.run-factory", "actspace.host-readable-files", "external-engine.availability"]);
   });
 
   it("uses package subpaths as load entries, with no build aliases", () => {
@@ -58,8 +58,8 @@ describe("plugin catalog", () => {
     for (const entry of PLUGIN_CATALOG) expect(entry.module, entry.id).toMatch(/^@actspace\/[a-z-]+\/[a-z-]+$/);
   });
 
-  it("carries Harness behavior config in the manifest (context-assembly, browser-tools and the external subagents have one)", () => {
-    const configs: Record<string, unknown> = { "context-files": { bundles: [] }, "context-assembly": { required: ["system", "conversation"] }, "browser-tools": { disposeHost: false }, "subagent-codex": { approvalPolicy: "never", sandbox: "workspace-write" }, "subagent-claude-code": { permissionMode: "dontAsk" } };
+  it("carries Harness behavior config in the manifest (context-files, context-assembly and browser-tools have one; the external subagents follow the session and have none)", () => {
+    const configs: Record<string, unknown> = { "context-files": { bundles: [] }, "context-assembly": { required: ["system", "conversation"] }, "browser-tools": { disposeHost: false } };
     for (const entry of PLUGIN_CATALOG.filter(item => item.loaders.includes("harness"))) {
       expect(behavior(entry.id).config, entry.id).toEqual(configs[entry.id] ?? {});
     }
