@@ -52,7 +52,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
@@ -127,13 +127,13 @@ jobs:
       #   tag 作用域里，两样都不开。PR 上同一个 PR 的后续推送读得到：Go 编译缓存每个平台 14 MB，命中后少编
       #   7–18 秒，开；pnpm store 每个平台近 200 MB，恢复后再安装和直接下载安装用时相当（在同一台 runner 上
       #   交替测过），第一次还要花 10–50 秒压缩上传，不开。
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: ${{ matrix.platform == 'linux' && 'pnpm' || '' }}
 
       # release-package.sh 会 go build 浏览器桥 CLI；runner 预装的 Go 可能低于 go.mod 要求。
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: browser-bridge/apps/cli/go.mod
           cache: ${{ matrix.platform == 'linux' || github.event_name == 'pull_request' }}
@@ -217,7 +217,7 @@ jobs:
           merge-multiple: true
 
       - name: 生成 SBOM
-        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           path: .
           format: spdx-json
@@ -236,7 +236,7 @@ jobs:
           '
 
       - name: 创建或更新草稿 Release
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           name: ${{ inputs.title || env.RELEASE_TAG }}
