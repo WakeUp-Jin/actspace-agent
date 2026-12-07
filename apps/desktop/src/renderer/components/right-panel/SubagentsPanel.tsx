@@ -224,6 +224,7 @@ const TranscriptDetail = memo(function TranscriptDetail({ sessionId, item }: { s
   const [transcriptError, setTranscriptError] = useState<string>();
   const [settled, setSettled] = useState(false);
   const running = item.status === "running";
+  const external = isExternal(item);
   // 只在换了子智能体时清空；从运行中变为结束时保留已显示的记录，不闪回结论。
   useEffect(() => { transcript.current = null; setMessages([]); setTranscriptError(undefined); setSettled(false); }, [item.agentId]);
   useEffect(() => {
@@ -245,13 +246,13 @@ const TranscriptDetail = memo(function TranscriptDetail({ sessionId, item }: { s
       if (disposed) return;
       if (running) { timer = setTimeout(refresh, 750); return; }
       // 结束的 Codex / Claude Code：它的步骤在运行中就写完了，没读到就是没有子会话记录（后端改装前派出的老子智能体），不重试，直接退回结论。
-      if (!loaded && !isExternal(item) && retries++ < COMPLETED_TRANSCRIPT_RETRIES) { setTranscriptError("执行记录暂不可用，正在重试。"); timer = setTimeout(refresh, POLL_MS); return; }
+      if (!loaded && !external && retries++ < COMPLETED_TRANSCRIPT_RETRIES) { setTranscriptError("执行记录暂不可用，正在重试。"); timer = setTimeout(refresh, POLL_MS); return; }
       setSettled(true);
       setTranscriptError(undefined);
     }
     void refresh();
     return () => { disposed = true; clearTimeout(timer); };
-  }, [sessionId, item.agentId, item.transcriptPath, item.kind, running]);
+  }, [sessionId, item.agentId, item.transcriptPath, external, running]);
   const conclusion = item.result ?? item.summary;
   const turns = useMemo(() => groupMessagesIntoTurns(messages), [messages]);
   // 子会话不能从这里分叉：沿用主会话的其他操作，只去掉分叉。
