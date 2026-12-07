@@ -12,6 +12,6 @@
 | `fork-boundary.ts` | `agent_fork` 复制到哪里为止 |
 | `messages.ts` | 模型可见的全部英文：工具描述、参数说明、返回与错误文字、追加在任务后的说明。改措辞只改这里 |
 | `tools.ts` | 四个工具和外部工具的注册函数（`registerSubagentTools`、`registerExternalSubagentTool`） |
-| `external.ts`、`external-cli.ts` | 外部子智能体的后端接口（`ExternalSubagentBackend`）、找命令与结束进程（`resolveCommand`、`terminate`） |
+| `external.ts` | 外部子智能体的后端接口（`ExternalSubagentBackend`）和失败首行；进程和协议在 `@actspace/engine-driver`，一轮的流程在 `@actspace/engine-runner`，管理器用 `role: "engine"` 的子会话接上 |
 
 测试：`pnpm --filter @actspace/subagent test`。

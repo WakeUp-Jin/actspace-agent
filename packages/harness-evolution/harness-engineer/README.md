@@ -13,6 +13,7 @@ Harness 工程师和「Harness 自进化」页背后的 Host 服务：按设置�
   - `metrics`：近 7 天、近 30 天的 Harness 指标和提示（读统计读取服务，统计还在补数据时等一会儿）；
   - `history`：改进历史（含用户的拒绝理由、放弃原因）和仍在处理的修改（含已过期的）。
   - 以后新增输入源就是注册一项，不改调度和提示词。
+  - 名册里的两个外部引擎 Agent（`agt_claude-code`、`agt_codex`）不是 ActSpace 的循环在跑，被动自进化跳过它们的会话，Harness 工程师的目标列表里也不列它们。
 - 提示词在独立的插件 `actspace.harness-engineer-prompt`（`./prompt-plugin`），只给带 `harnessEngineer` 标记的会话加系统提示词（`harness-engineer/v1`），可以单独修改。正文在 `src/engineer-prompt.ts`。
 
 ## 一次运行

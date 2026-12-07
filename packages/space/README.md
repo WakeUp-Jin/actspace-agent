@@ -14,7 +14,7 @@ kind: "package-group"
 | `roster` | 服务 | 全局 | 开 | Agent 名册：`agent.json` 存取、局部 Agent 随 Space 或会话删除、会话到 Agent 的对照表；提供 `space.roster` |
 | `space-board` | 服务 | 全局 | 开 | 每个 Space 的看板：任务、通知、权限检查、通知摘要；提供 `space.board` |
 | `space` | 服务 | 全局 | 开 | Space 和成员、消息流水与投递、结果通知、归档删除、库文件列表；提供 `space.service`，inject 名册和看板 |
-| `tool-space` | 工具 | 会话 | 开 | 给 Space 里的 Agent 用的消息、看板和订阅工具与系统提示段；只在带 `space` 文件头的会话里起作用；提供 `tools.space` |
+| `tool-space` | 工具 | 全局+会话 | 开 | 给 Space 里的 Agent 用的消息、看板和订阅工具与系统提示段；只在带 `space` 文件头的会话里起作用；提供 `tools.space`。另有全局插件 `space-entrance`，把消息、看板、交付登记成本机入口的方法 |
 
 ## 存在哪、谁调用
 

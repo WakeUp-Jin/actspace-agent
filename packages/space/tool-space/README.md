@@ -24,6 +24,8 @@ Harness 插件 `tools.space` 提供 Space 内的工具，按会话的 Space 角�
 
 协调 Agent 另有一份名册摘要补充（id `space-roster`，Worker 没有）：全局 Agent 每个一行（id、名字、擅长什么），已是本 Space 成员的略去、局部 Agent 不出现，最多 50 个，超出写一句「还有 N 个」。来源用名册的 `observe` 维护内存版本号，名册或成员列表没变就复用上次的文字，不重新 `list`；变了才追加新版本。
 
+协调 Agent 的名册摘要里，引擎 Agent 末尾带「 · 外部引擎：{engine}」。`add_member` 拉引擎 Agent 前读服务 `external-engine.availability`（由 `agent-factory` 提供，不存在视为可用），本机没装对应命令时返回清楚的错误，不换别的 Agent。
+
 `texts.ts` 是交给批 I 统一编辑的文字草稿（工具描述、角色提示、派活消息、看板通知）。
 
 ## 本机命令入口
