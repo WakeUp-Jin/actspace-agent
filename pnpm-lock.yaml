@@ -1408,6 +1408,9 @@ importers:
       '@actspace/llm-service':
         specifier: workspace:*
         version: link:../../llm/llm-service
+      '@actspace/local-entrance':
+        specifier: workspace:*
+        version: link:../../local-entrance/local-entrance
       '@actspace/official-skills':
         specifier: workspace:*
         version: link:../../skill/official-skills

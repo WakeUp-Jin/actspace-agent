@@ -51,6 +51,8 @@ export const SHARED_MODULES = [
   { specifier: "@actspace/im-webhook/manifest", from: "@actspace/runtime" },
   { specifier: "@actspace/llm-service", from: "@actspace/auto-review" },
   { specifier: "@actspace/llm-service/manifest", from: "@actspace/runtime" },
+  { specifier: "@actspace/local-entrance", from: "@actspace/tool-space" },
+  { specifier: "@actspace/local-entrance/manifest", from: "@actspace/runtime" },
   { specifier: "@actspace/official-skills", from: "@actspace/runtime" },
   { specifier: "@actspace/plugin-manager", from: "@actspace/runtime" },
   { specifier: "@actspace/plugin-manager/manifest", from: "@actspace/runtime" },

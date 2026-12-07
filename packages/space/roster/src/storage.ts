@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import { homePath, isThinkingLevel, SpaceServiceError, type AgentRecord, type AgentScope } from "@actspace/shared";
+import { homePath, isThinkingLevel, SpaceServiceError, type AgentEngineModel, type AgentRecord, type AgentScope } from "@actspace/shared";
 
 export function assertAgentId(id: string): void {
   if (!/^agt_[A-Za-z0-9_-]{1,120}$/.test(id)) throw new SpaceServiceError("INVALID_ARGUMENT", `Agent id is not path-safe: ${id}`);
@@ -18,7 +18,7 @@ export function validateRecord(value: AgentRecord): void {
   assertAgentId(value.id);
   if (value.schemaVersion !== 1 || typeof value.name !== "string" || !value.name.trim()
     || typeof value.description !== "string" || !Number.isSafeInteger(value.avatar) || value.avatar < 0
-    || !validScope(value.scope) || !["user", "coordinator", "evolved", "migrated"].includes(value.origin)
+    || !validScope(value.scope) || !["user", "coordinator", "evolved", "migrated", "builtin"].includes(value.origin)
     || !validDate(value.createdAt) || (value.promotedAt !== undefined && !validDate(value.promotedAt))) {
     throw new SpaceServiceError("INVALID_ARGUMENT", `Invalid Agent record: ${value.id}`);
   }
@@ -28,6 +28,23 @@ export function validateRecord(value: AgentRecord): void {
     || (model.connectionId !== undefined && (typeof model.connectionId !== "string" || !model.connectionId.trim())))) {
     throw new SpaceServiceError("INVALID_ARGUMENT", `Invalid model for Agent ${value.id}`);
   }
+  validateEngineFields(value);
+}
+
+function validateEngineFields(value: AgentRecord): void {
+  if (value.engine !== undefined && value.engine !== "claude-code" && value.engine !== "codex") {
+    throw new SpaceServiceError("INVALID_ARGUMENT", `Invalid engine for Agent ${value.id}`);
+  }
+  if (value.engineModel !== undefined) normalizeEngineModel(value.engineModel);
+}
+
+export function normalizeEngineModel(value: AgentEngineModel): AgentEngineModel {
+  if (!value || typeof value !== "object" || Array.isArray(value)
+    || (value.model !== undefined && typeof value.model !== "string")
+    || (value.effort !== undefined && typeof value.effort !== "string")) {
+    throw new SpaceServiceError("INVALID_ARGUMENT", "Engine model and effort must be strings or omitted.");
+  }
+  return Object.freeze({ ...(value.model ? { model: value.model } : {}), ...(value.effort ? { effort: value.effort } : {}) });
 }
 
 function validDate(value: unknown): value is string { return typeof value === "string" && Number.isFinite(Date.parse(value)); }
@@ -36,10 +53,11 @@ function validDate(value: unknown): value is string { return typeof value === "s
 export function immutableRecord(record: AgentRecord): AgentRecord {
   validateRecord(record);
   return Object.freeze({ ...record, scope: typeof record.scope === "object" ? Object.freeze({ ...record.scope }) : record.scope,
-    model: record.model === null ? null : Object.freeze({ ...record.model }) });
+    model: record.model === null ? null : Object.freeze({ ...record.model }),
+    ...(record.engineModel !== undefined ? { engineModel: normalizeEngineModel(record.engineModel) } : {}) });
 }
 
-export async function loadAgents(dataRoot: string): Promise<readonly AgentRecord[]> {
+export async function loadAgents(dataRoot: string, onInvalidEngine?: (error: unknown) => void): Promise<readonly AgentRecord[]> {
   const entries = await readdir(homePath(dataRoot, "agents"), { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT") return [];
     throw error;
@@ -54,6 +72,10 @@ export async function loadAgents(dataRoot: string): Promise<readonly AgentRecord
     try {
       const record = JSON.parse(text) as AgentRecord;
       if (!record || record.id !== entry.name) throw new Error("Directory and record id differ.");
+      // New engine fields are recoverable; retain the existing startup failure for other corrupt records.
+      validateRecord({ ...record, engine: undefined, engineModel: undefined });
+      try { validateEngineFields(record); }
+      catch (error) { onInvalidEngine?.(new SpaceServiceError("INVALID_ARGUMENT", `Skipping Agent record ${path}`, { cause: error })); continue; }
       records.push(immutableRecord(record));
     } catch (cause) { throw new SpaceServiceError("INVALID_ARGUMENT", `Cannot load Agent record ${path}`, { cause }); }
   }

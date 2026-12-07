@@ -127,6 +127,9 @@
       "path": "./../../llm/llm-service/tsconfig.build.json"
     },
     {
+      "path": "./../../local-entrance/local-entrance/tsconfig.build.json"
+    },
+    {
       "path": "./../../skill/official-skills/tsconfig.build.json"
     },
     {

@@ -1,0 +1,6 @@
+#!/bin/sh
+actspace_bin_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+if [ -n "$ACTSPACE_NODE" ]; then
+  ELECTRON_RUN_AS_NODE=1 exec "$ACTSPACE_NODE" "$actspace_bin_dir/actspace.mjs" "$@"
+fi
+exec node "$actspace_bin_dir/actspace.mjs" "$@"

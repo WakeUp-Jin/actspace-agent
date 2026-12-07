@@ -25,3 +25,13 @@ Harness 插件 `tools.space` 提供 Space 内的工具，按会话的 Space 角�
 协调 Agent 另有一份名册摘要补充（id `space-roster`，Worker 没有）：全局 Agent 每个一行（id、名字、擅长什么），已是本 Space 成员的略去、局部 Agent 不出现，最多 50 个，超出写一句「还有 N 个」。来源用名册的 `observe` 维护内存版本号，名册或成员列表没变就复用上次的文字，不重新 `list`；变了才追加新版本。
 
 `texts.ts` 是交给批 I 统一编辑的文字草稿（工具描述、角色提示、派活消息、看板通知）。
+
+## 本机命令入口
+
+同包的全局插件 `space-entrance` 在 `local.entrance` 存在时注册 `space.message`、`space.board.read`、`space.board.update-task`、`space.board.post-notice`、`space.board.withdraw-notice`、`space.present`，卸载时注销。会话插件仍只登记模型工具；入口方法不会随 Harness 实例重复注册。
+
+消息和看板通过 `createSpaceOperations` 与原工具共用实现：收信人、看板操作者都从调用者会话的 Space 成员关系获取，成员只能改自己任务的状态和进展，归档 Space 拒绝操作。无成员口令返回 `MEMBER_ONLY`。`space.present` 委托 Space 的 `recordDelivery`，相对路径从调用者工作目录解析，现有库读取相同的交付记录。
+
+`workerRoleTextForCommands()` 从原 Worker 文字替换工具名，`actspaceCommandManual()` 返回每条命令的用法、参数、输出与例子。两段都沿用 `TEXTS` 登记，入口 `meta.skill` 与运行器共用手册。
+
+验证：`pnpm --filter @actspace/tool-space test`、`pnpm --filter @actspace/tool-space typecheck`。

@@ -51,6 +51,7 @@ export type SpaceServiceErrorCode =
   | "ARCHIVED"
   | "NOT_MEMBER"
   | "NOT_GLOBAL"
+  | "BUILTIN_READONLY"
   | "DELIVERY_FAILED"
   | "SOURCE_UNKNOWN"
   | "REPLY_NOT_ALLOWED"

@@ -24,6 +24,11 @@
       "types": "./dist/plugin.d.ts",
       "import": "./dist/plugin.js",
       "default": "./dist/plugin.js"
+    },
+    "./entrance-plugin": {
+      "types": "./dist/entrance-plugin.d.ts",
+      "import": "./dist/entrance-plugin.js",
+      "default": "./dist/entrance-plugin.js"
     }
   },
   "scripts": {

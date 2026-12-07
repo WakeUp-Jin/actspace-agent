@@ -24,6 +24,9 @@
 - id: context-texts
   name: "@actspace/context-texts/plugin"
   inject: [actspace.host.context-texts]
+- id: local-entrance
+  name: "@actspace/local-entrance/plugin"
+  inject: [actspace.host.session, context.texts]
 - id: roster
   name: "@actspace/roster/plugin"
   inject: [actspace.host.session, session.runtime]
@@ -33,6 +36,9 @@
 - id: space
   name: "@actspace/space/plugin"
   inject: [space.roster, space.board, actspace.host.session, session.runtime, context.texts]
+- id: space-entrance
+  name: "@actspace/tool-space/entrance-plugin"
+  inject: [local.entrance, space.service, space.board, context.texts]
 - id: agent-runtime
   name: "@actspace/runtime/agent-runtime"
   inject: [actspace.host.llm, actspace.host.prompt, actspace.host.agent, actspace.host.subagents, actspace.host.background-tasks, actspace.host.sandbox, actspace.host.models, actspace.host.session, agent.registry, context.texts, actspace.host.context-texts, session.runtime, space.roster, space.service, space.board, stats.read-model, llm.auxiliary-requests, session.journal, session.projection, actspace.host.tools.web-tools, actspace.host.tools.image-generation, actspace.host.tools.image-inspection]

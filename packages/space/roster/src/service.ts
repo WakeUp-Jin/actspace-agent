@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { rm } from "node:fs/promises";
+import { rm, stat } from "node:fs/promises";
 import { removeAgentConfig } from "@actspace/harness-repo";
-import { homePath, nextAgentAvatar, SpaceServiceError, type AgentConfigSummary, type AgentCreateInput, type AgentDeletePreview, type AgentDetail, type AgentPatch, type AgentRecord,
+import { BUILTIN_ENGINE_AGENT_IDS, homePath, nextAgentAvatar, SpaceServiceError, type AgentConfigSummary, type AgentCreateInput, type AgentDeletePreview, type AgentDetail, type AgentPatch, type AgentRecord,
   type AgentScope, type AgentSessionSummary, type AgentSpaceMembership, type RosterChange, type RosterListOptions, type RosterService, type SpaceRecord } from "@actspace/shared";
 import type { RuntimeSessionListItem } from "@actspace/shared/runtime-v2";
-import { assertAgentId, immutableRecord, loadAgents, validScope, writeAgent } from "./storage.js";
+import { assertAgentId, immutableRecord, loadAgents, normalizeEngineModel, validScope, writeAgent } from "./storage.js";
 
 export type RosterOptions = {
   readonly dataRoot: string;
@@ -26,9 +26,21 @@ export class AgentRoster implements RosterService {
   readonly #ready: Promise<void>;
 
   constructor(private readonly options: RosterOptions) {
-    this.#ready = loadAgents(options.dataRoot).then(async records => {
+    this.#ready = loadAgents(options.dataRoot, options.onObserverError).then(async records => {
       for (const record of records) this.#agents.set(record.id, record);
       await this.#assignMissingAvatars();
+      for (const engine of ["claude-code", "codex"] as const) {
+        const id = BUILTIN_ENGINE_AGENT_IDS[engine];
+        if (this.#agents.has(id)) continue;
+        // An invalid engine record was skipped while loading; leave its file for the user to repair.
+        const exists = await stat(homePath(options.dataRoot, "agents", id, "agent.json")).then(() => true,
+          (error: NodeJS.ErrnoException) => { if (error.code === "ENOENT") return false; throw error; });
+        if (exists) continue;
+        const record = immutableRecord({ schemaVersion: 1, id, name: engine === "claude-code" ? "Claude Code" : "Codex",
+          description: "", avatar: 0, model: null, scope: "global", origin: "builtin", engine, createdAt: new Date().toISOString() });
+        await writeAgent(options.dataRoot, record);
+        this.#agents.set(id, record);
+      }
     });
   }
 
@@ -37,7 +49,7 @@ export class AgentRoster implements RosterService {
    * 写失败不挡启动，这一条下次启动再补。
    */
   async #assignMissingAvatars(): Promise<void> {
-    const missing = [...this.#agents.values()].filter(agent => agent.avatar === 0).sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+    const missing = [...this.#agents.values()].filter(agent => agent.avatar === 0 && agent.origin !== "builtin").sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
     for (const agent of missing) {
       const next = immutableRecord({ ...agent, avatar: nextAgentAvatar([...this.#agents.values()].map(item => item.avatar)) });
       try { await writeAgent(this.options.dataRoot, next); } catch (error) { this.options.onObserverError?.(error); continue; }
@@ -86,12 +98,18 @@ export class AgentRoster implements RosterService {
   }
 
   update(agentId: string, patch: AgentPatch): Promise<AgentRecord> {
-    // Whitelist mutable fields: never allow a runtime caller to patch identity or scope.
-    const fields: AgentPatch = { ...(patch.name !== undefined ? { name: patch.name.trim() } : {}),
-      ...(patch.description !== undefined ? { description: patch.description } : {}), ...(patch.avatar !== undefined ? { avatar: patch.avatar } : {}),
-      ...(patch.model !== undefined ? { model: patch.model === null ? null : { ...patch.model } } : {}) };
+    const snapshot = { ...patch,
+      ...(patch.model ? { model: { ...patch.model } } : {}),
+      ...(patch.engineModel && typeof patch.engineModel === "object" && !Array.isArray(patch.engineModel) ? { engineModel: { ...patch.engineModel } } : {}) };
     return this.#mutate(async () => {
-      const next = immutableRecord({ ...this.#require(agentId), ...fields });
+      const prior = this.#require(agentId);
+      if (prior.origin === "builtin" && Object.keys(snapshot).some(key => key !== "engineModel")) assertMutable(prior);
+      // Whitelist mutable fields: never allow a runtime caller to patch identity or scope.
+      const fields: AgentPatch = { ...(snapshot.name !== undefined ? { name: snapshot.name.trim() } : {}),
+        ...(snapshot.description !== undefined ? { description: snapshot.description } : {}), ...(snapshot.avatar !== undefined ? { avatar: snapshot.avatar } : {}),
+        ...(snapshot.model !== undefined ? { model: snapshot.model } : {}),
+        ...(snapshot.engineModel !== undefined ? { engineModel: normalizeEngineModel(snapshot.engineModel) } : {}) };
+      const next = immutableRecord({ ...prior, ...fields });
       await writeAgent(this.options.dataRoot, next);
       this.#agents.set(agentId, next);
       this.#emit({ type: "updated", agent: next });
@@ -103,6 +121,7 @@ export class AgentRoster implements RosterService {
     const name = options.name?.trim();
     return this.#mutate(async () => {
       const prior = this.#require(agentId);
+      assertMutable(prior);
       if (typeof prior.scope === "object" && "space" in prior.scope) {
         if (!this.options.getSpace) throw new SpaceServiceError("CONFLICT", `Cannot promote Agent ${agentId}: Space status is unavailable.`);
         const space = await this.options.getSpace(prior.scope.space);
@@ -143,6 +162,7 @@ export class AgentRoster implements RosterService {
     const target = { ...scope };
     return this.#mutate(async () => {
       const agents = [...this.#agents.values()].filter(agent => sameScope(agent.scope, target));
+      for (const agent of agents) assertMutable(agent);
       const removed: string[] = [];
       for (const agent of agents) { await this.#remove(agent.id); removed.push(agent.id); }
       return removed;
@@ -152,6 +172,7 @@ export class AgentRoster implements RosterService {
   async #remove(agentId: string): Promise<void> {
     assertAgentId(agentId);
     if (!this.#agents.has(agentId)) return;
+    assertMutable(this.#require(agentId));
     // Remove only this Agent's configuration; the shared bundle pool and all session ownership remain intact.
     await removeAgentConfig(this.options.dataRoot, agentId);
     await rm(homePath(this.options.dataRoot, "agents", agentId), { recursive: true, force: true });
@@ -206,6 +227,10 @@ export class AgentRoster implements RosterService {
   }
 
   async dispose(): Promise<void> { await this.#tail; this.#listeners.clear(); }
+}
+
+function assertMutable(agent: AgentRecord): void {
+  if (agent.origin === "builtin") throw new SpaceServiceError("BUILTIN_READONLY", "内置 Agent 只能修改模型和推理强度，不能修改身份或删除。");
 }
 
 function sameScope(left: AgentScope, right: Exclude<AgentScope, "global">): boolean {

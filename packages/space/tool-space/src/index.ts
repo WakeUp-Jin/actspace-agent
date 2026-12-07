@@ -18,4 +18,4 @@ export {
   TOOL_SPACE_TRANSCRIPT_VIEW,
   type ToolSpaceService,
 } from "./service-keys.js";
-export { TEXTS } from "./texts.js";
+export { TEXTS, workerRoleTextForCommands, actspaceCommandManual } from "./texts.js";

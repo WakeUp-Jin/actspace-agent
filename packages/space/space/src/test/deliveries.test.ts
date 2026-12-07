@@ -2,6 +2,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { homePath } from "@actspace/shared";
 import { describe, expect, it } from "vitest";
+import { SpaceManager } from "../service.js";
 import { event, fixture } from "./helpers.js";
 
 /** A successful `present` result as the tool journals it: relative paths are relative to the session workspace root. */
@@ -112,4 +113,27 @@ describe("Space library = delivery record", () => {
     expect(counts).toMatchObject({ coordinatorToMembers: 1, membersToCoordinator: 1, membersResults: 0, coordinatorToExternal: 1, externalToCoordinator: 0 });
     expect((await f.service.previewDelete(space.id))).not.toHaveProperty("libraryFileCount");
   });
+});
+
+it("records direct command deliveries relative to the caller workspace, persisting in the library", async () => {
+  const f = await fixture();
+  const space = f.detail.space;
+  const memberId = space.members[0].sessionId;
+  const dir = join(f.root, "command-files");
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, "report.md"), "report");
+  await event(f.handles.get(memberId)!.session, "session/workspace-set", { workspaceRoot: dir });
+  await expect(f.service.recordDelivery({ sessionId: memberId, path: "missing.md" })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(f.service.recordDelivery({ sessionId: "outsider", path: "report.md" })).rejects.toMatchObject({ code: "NOT_MEMBER" });
+  const result = await f.service.recordDelivery({ sessionId: memberId, path: "report.md", description: "report" });
+  expect(result.path).toBe(join(dir, "report.md"));
+  expect(result.deliveryId).toBeTruthy();
+  expect(await f.service.library(space.id)).toMatchObject([{ path: result.path, exists: true, deliveredBy: { agentId: f.agent.id } }]);
+  await f.service.archive(space.id);
+  await expect(f.service.recordDelivery({ sessionId: memberId, path: "report.md" })).rejects.toMatchObject({ code: "ARCHIVED" });
+  await f.service.dispose();
+  const next = new SpaceManager({ dataRoot: f.root, roster: f.roster, board: f.board, runtime: () => f.runtime });
+  await next.ready();
+  try { expect(await next.library(space.id)).toMatchObject([{ path: result.path }]); }
+  finally { await next.dispose(); }
 });

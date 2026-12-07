@@ -16,7 +16,7 @@ describe("plugin catalog", () => {
     const hostRows = PLUGIN_CATALOG.filter(entry => entry.loaders.includes("host"));
     expect(TRUSTED_LOADER_ENTRIES.map(entry => entry.id)).toEqual([
       "actspace-runtime", "session-journal", "session-persistence", "session-jsonl", "session-projection", "session-runtime",
-      "llm-service", "core-agent", "context-texts", "roster", "space-board", "space", "agent-runtime", "hand-service", "headless-runner", "agent-host", "desktop-app", "english-learning", "session-transcript",
+      "llm-service", "core-agent", "context-texts", "local-entrance", "roster", "space-board", "space", "space-entrance", "agent-runtime", "hand-service", "headless-runner", "agent-host", "desktop-app", "english-learning", "session-transcript",
       "stats-read-model", "harness-evaluation", "harness-engineer",
       "subscription", "im-feishu", "im-schedule", "im-github", "im-email", "im-webhook",
     ]);

@@ -115,6 +115,7 @@ describe("layout tables", () => {
       plugins: "plugins",
       pythonExtensions: "runtime/python-ext",
       cache: "cache",
+      run: "run",
       tmp: "tmp",
     });
     expect(Object.isFrozen(HOME_LAYOUT)).toBe(true);

@@ -48,7 +48,7 @@ export async function apply(ctx: CordisContext): Promise<void> {
       catch (error) { ctx.logger?.error("Roster could not read an Agent's configuration", error); return { bundles: [], contextFiles: [] }; }
     },
     onChange: change => emitNotification(ctx, ROSTER_CHANGED_EVENT, change),
-    onObserverError: error => { ctx.logger?.error("Roster observer failed", error); },
+    onObserverError: error => { ctx.logger?.error("Roster record or observer failed", error); },
   });
   const removes: Array<() => void> = [];
   // Listen before loading the startup index, so a concurrent owner change wins over the older snapshot.

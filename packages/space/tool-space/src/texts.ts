@@ -1,3 +1,4 @@
+import { COMMAND_MANUAL } from "./command-manual.js";
 import type {
   AgentRecord,
   BoardNoticeDigest,
@@ -14,6 +15,7 @@ import { TOOL_SPACE_PLUGIN_ID } from "./manifest.js";
  * 看板任务状态的取值是英文枚举（assigned、in-progress、done、blocked、cancelled），文字里写明对应的中文说法，模型填参数时才不会猜。
  */
 export const DRAFTS = {
+  commandManual: COMMAND_MANUAL,
   coordinator: [
     "你是这个 Space 的协调 Agent，也就是负责人。用户给的目标由你理解、拆成任务、交给合适的成员做，盯到做完，再向用户汇报。",
     "",
@@ -102,6 +104,7 @@ export const DRAFTS = {
 export type DraftName = keyof typeof DRAFTS;
 
 const IDS: Readonly<Record<DraftName, string>> = Object.freeze({
+  commandManual: "system/space/actspace-command-manual",
   coordinator: "system/space/coordinator",
   worker: "system/space/worker",
   message_agents: "tool/message_agents/description",
@@ -187,6 +190,7 @@ export const TEXTS = (Object.keys(DRAFTS) as DraftName[]).map((name) => ({
   resident: RESIDENT.has(name),
   owner: { kind: "builtin" as const, pluginId: TOOL_SPACE_PLUGIN_ID },
 })) satisfies readonly ContextTextRegistration[];
+TEXTS.push({ id: "system/space/worker-commands", text: workerRoleTextForCommands(), variables: [], resident: true, owner: { kind: "builtin", pluginId: TOOL_SPACE_PLUGIN_ID } });
 export function resolveText(
   name: DraftName,
   variables: ContextTextVariables = {},
@@ -267,3 +271,13 @@ export function renderRosterSummary(
     getText,
   );
 }
+
+/** The Worker role uses the same source as native Space sessions. */
+export function workerRoleTextForCommands(): string {
+  return DRAFTS.worker
+    .replaceAll("board_update", "actspace space board update-task")
+    .replace("actspace space board update-task 发通知", "actspace space board post-notice 发通知")
+    .replaceAll("message_agents", "actspace space message")
+    .replace("to 填成员", "--to 填成员");
+}
+export function actspaceCommandManual(): string { return DRAFTS.commandManual; }

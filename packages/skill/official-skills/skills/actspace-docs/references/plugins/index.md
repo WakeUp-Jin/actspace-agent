@@ -74,9 +74,11 @@
 | [`session-projection`](session-projection.md) | 会话视图 | 把日志整理成界面和 Agent 能读的状态 | `session.projection` | 重启应用后生效 |
 | [`session-runtime`](session-runtime.md) | 会话运行时 | 新建、恢复和归档会话 | `session.runtime`、`llm.auxiliary-requests` | 重启应用后生效 |
 | [`core-agent`](core-agent.md) | Agent 注册表 | 管理 Agent 与子 Agent 的身份 | `core.agent`、`agent.registry` | 重启应用后生效 |
+| [`local-entrance`](local-entrance.md) | 本机入口 | 本机命令连接 ActSpace 的入口 | `local.entrance` | 重启应用后生效 |
 | [`roster`](roster.md) | Agent 名册 | 管理 Agent 的名字、头像、模型和归属，所有 Space 共用 | `space.roster` | 重启应用后生效 |
 | [`space-board`](space-board.md) | Space 看板 | 每个 Space 的任务和通知看板 | `space.board` | 重启应用后生效 |
 | [`space`](space.md) | Space | 多个 Agent 协作的空间：成员、消息投递、归档和删除 | `space.service` | 重启应用后生效 |
+| [`space-entrance`](space-entrance.md) | Space 命令 | 通过本机入口操作 Space |  | 重启应用后生效 |
 | [`agent-runtime`](agent-runtime.md) | Agent 运行时 | 为每个会话挂载 Harness 并运行 | `agent.runtime`、`agent.service`、`harness.control` | 重启应用后生效 |
 | [`hand-service`](hand-service.md) | 手服务 | 把这台服务器的工具交给连上来的桌面端调用，不经过模型 | `hand.service` | 重启应用后生效 |
 | [`headless-runner`](headless-runner.md) | 命令行运行 | 在命令行和脚本里运行 Agent | `headless.runner` | 重启应用后生效 |

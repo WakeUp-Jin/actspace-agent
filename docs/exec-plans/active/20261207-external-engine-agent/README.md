@@ -90,7 +90,7 @@ hc run --bg --name ee-<包> --cwd <仓库根> codex --dangerously-bypass-approva
 
 ## D：运行器和接线（Opus，分工）
 
-能改：`packages/external-engine/engine-runner/**`、`packages/core/runtime/src/harness/agent-factory-plugin.ts` 及其测试、`packages/subagent/{subagent,subagent-codex,subagent-claude-code}/**`、`packages/space/tool-space/src/`（只加 `add_member` 的可用性检查）、手动压缩、编辑重发、被动自进化、Harness 工程师列表各自所在的文件（找到后在报告里列出）。
+能改：`packages/external-engine/engine-runner/**`、`packages/core/runtime/src/harness/agent-factory-plugin.ts` 及其测试、`packages/subagent/{subagent,subagent-codex,subagent-claude-code}/**`、`packages/space/tool-space/src/`（只加 `add_member` 的可用性检查，和 `renderRosterSummary` 里显示 `engine`）、手动压缩、编辑重发、被动自进化、Harness 工程师列表各自所在的文件（找到后在报告里列出）。
 
 做什么：
 1. **分流。** `agent-factory` 的名册视图加 `get`；`runFactory.create` 看会话所属 Agent 的 `engine`，有就交给运行器，驱动不可用时这一轮失败并写明原因（规范第 5 节）。
@@ -142,3 +142,6 @@ hc run --bg --name ee-<包> --cwd <仓库根> codex --dangerously-bypass-approva
 - 2026-12-07：A、B、C 用契约写法交给 Codex，只写接口、能改的目录和测试，不写逐步说明（用户同意，为省 token）。
 - 2026-12-07：轨迹页对引擎没给的请求详情沿用现有空状态，不按 demo「甲」改成「—」。
 - 2026-12-07：插件形式用名册里同一个 Agent 的 `engineModel`。
+- 2026-12-07：A 可改 `packages/util/shared/src/space/common.ts`，只加错误码 `BUILTIN_READONLY`。协调 Agent 看到的名册摘要由 `packages/space/tool-space/src/texts.ts` 的 `renderRosterSummary` 生成，显示 `engine` 改由 D 做。`agent.json` 里新字段不合法时跳过这条并记日志，旧的坏记录仍按现有做法拒绝启动。
+- 2026-12-07：主目录布局加 `run/`（本机入口的套接字），主会话改 `home-layout.ts`、测试和目录布局文档。`runtime` 加依赖 `@actspace/local-entrance`。
+- 2026-12-07：B 真机发现用户 PATH 里先找到的是坏掉的 Homebrew `codex`。`detectEngine` 改成按 PATH 顺序逐个试 `--version`，取第一个能跑的。

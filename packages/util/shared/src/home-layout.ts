@@ -49,6 +49,8 @@ export const HOME_LAYOUT = Object.freeze({
   plugins: "plugins",
   pythonExtensions: "runtime/python-ext",
   cache: "cache",
+  /** 运行中的应用才有的文件：本机入口的套接字 `run/entrance.sock`（外部引擎 Agent）。应用退出时删掉。 */
+  run: "run",
   tmp: "tmp",
 });
 

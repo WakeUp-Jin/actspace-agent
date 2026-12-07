@@ -7,7 +7,8 @@
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "files": [
-    "dist"
+    "dist",
+    "bin"
   ],
   "exports": {
     ".": {
@@ -17,14 +18,17 @@
     }
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node build.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "vitest run --globals --passWithNoTests"
+    "test": "node build.mjs && vitest run --globals"
   },
   "devDependencies": {
     "@types/node": "catalog:",
     "esbuild": "0.28.2",
     "typescript": "catalog:",
     "vitest": "catalog:"
+  },
+  "bin": {
+    "actspace": "bin/actspace"
   }
 }

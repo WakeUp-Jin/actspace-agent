@@ -32,8 +32,10 @@
 
 ## 谁依赖它
 
+- [`local-entrance`](local-entrance.md)：`context.texts`（必需）
 - [`space-board`](space-board.md)：`context.texts`（必需）
 - [`space`](space.md)：`context.texts`（必需）
+- [`space-entrance`](space-entrance.md)：`context.texts`（必需）
 - [`agent-runtime`](agent-runtime.md)：`context.texts`（必需）
 - [`desktop-app`](desktop-app.md)：`context.texts`（必需）
 - [`english-learning`](english-learning.md)：`context.texts`（必需）
