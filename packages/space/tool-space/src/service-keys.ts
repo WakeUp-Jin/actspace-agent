@@ -24,6 +24,10 @@ export const TOOL_SPACE_SESSIONS_VIEW = serviceView<{
 }>(ACTSPACE_SERVICE_IDS.sessionRuntime);
 export const TOOL_SPACE_SPACE_VIEW =
   serviceView<Pick<SpaceService, "sessionContext" | "deliver" | "addMember" | "suggestKeep">>(SPACE_SERVICE_ID);
+/** 命令入口（`actspace space present`）登记交付：和 `present` 工具走同一份交付清单。 */
+export const TOOL_SPACE_DELIVERY_VIEW = serviceView<{
+  recordDelivery(input: { sessionId: string; path: string; description?: string }): Promise<{ deliveryId: string; path: string }>;
+}>(SPACE_SERVICE_ID);
 export const TOOL_SPACE_BOARD_VIEW =
   serviceView<
     Pick<SpaceBoardService, "read" | "noticeDigest" | "addTask" | "updateTask" | "postNotice" | "withdrawNotice">

@@ -1,8 +1,8 @@
 import { EntranceError, LOCAL_ENTRANCE_SERVICE, type LocalEntranceService } from "@actspace/local-entrance";
-import { getService, requireService, serviceKey, serviceView, type CordisContext } from "@actspace/cordis-adapter";
+import { getService, requireService, serviceKey, type CordisContext } from "@actspace/cordis-adapter";
 import { type ContextTextsService } from "@actspace/shared";
 import type { RuntimeJsonValue } from "@actspace/shared/runtime-v2";
-import { TOOL_SPACE_BOARD_VIEW, TOOL_SPACE_SPACE_VIEW } from "./service-keys.js";
+import { TOOL_SPACE_BOARD_VIEW, TOOL_SPACE_DELIVERY_VIEW, TOOL_SPACE_SPACE_VIEW } from "./service-keys.js";
 import { createSpaceOperations } from "./tools.js";
 import { TEXTS } from "./texts.js";
 
@@ -44,7 +44,7 @@ export function apply(ctx: CordisContext): void {
   const entrance = getService(ctx, LOCAL_ENTRANCE_SERVICE);
   if (!entrance) return;
   const spaces = requireService(ctx, TOOL_SPACE_SPACE_VIEW, "Space entrance");
-  const deliveries = requireService(ctx, serviceView<DeliveryService>("space.service"), "Space entrance");
+  const deliveries = requireService(ctx, TOOL_SPACE_DELIVERY_VIEW, "Space entrance");
   const board = requireService(ctx, TOOL_SPACE_BOARD_VIEW, "Space entrance");
   const texts = requireService(ctx, serviceKey<ContextTextsService>("context.texts"), "Space entrance");
   if (!ctx.effect) throw new Error("Space entrance requires effect.");

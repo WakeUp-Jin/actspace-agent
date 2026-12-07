@@ -10,6 +10,7 @@ export {
 } from "./gate.js";
 export {
   TOOL_SPACE_BOARD_VIEW,
+  TOOL_SPACE_DELIVERY_VIEW,
   TOOL_SPACE_ENGINE_AVAILABILITY,
   type EngineAvailabilityService,
   TOOL_SPACE_ROSTER_VIEW,

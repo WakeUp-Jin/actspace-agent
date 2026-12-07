@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createConnection } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { EntranceError, findCliBinDir, startLocalEntrance } from "../service.js";
+import { EntranceError, entranceAddress, findCliBinDir, startLocalEntrance } from "../service.js";
 import { apply, LOCAL_ENTRANCE_SERVICE } from "../plugin.js";
 const cleanups: Array<() => Promise<unknown>> = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); });
@@ -89,5 +89,51 @@ describe("local entrance", () => {
     expect((await call(provided.address, "meta.skill")).result).toBe("registered manual");
     for (const close of disposers) await close();
     await expect(readFile(provided.address)).rejects.toThrow();
+  });
+  it.skipIf(process.platform === "win32")("uses a short path under /tmp when the data root makes the socket path too long", async () => {
+    const base = await mkdtemp(join(tmpdir(), "ee-long-"));
+    const dataRoot = join(base, "x".repeat(120), "data");
+    cleanups.push(() => rm(base, { recursive: true, force: true }));
+    await mkdir(dataRoot, { recursive: true });
+    const address = entranceAddress(dataRoot);
+    expect(Buffer.byteLength(address)).toBeLessThan(100);
+    expect(address.startsWith("/tmp/actspace-")).toBe(true);
+    expect(entranceAddress(dataRoot)).toBe(address);
+    expect(entranceAddress(join(base, "x".repeat(120), "other"))).not.toBe(address);
+    const service = await startLocalEntrance({ dataRoot, skill: () => "manual" });
+    expect(service.address).toBe(address);
+    expect((await stat(dirname(address))).mode & 0o777).toBe(0o700);
+    expect((await call(address, "meta.skill")).result).toBe("manual");
+    await service.close();
+    await expect(stat(dirname(address))).rejects.toThrow();
+  });
+  it.skipIf(process.platform === "win32")("keeps the Host loading when the entrance cannot start: the service exists, commands cannot connect", async () => {
+    const root = await mkdtemp(join(tmpdir(), "ee-down-"));
+    cleanups.push(() => rm(root, { recursive: true, force: true }));
+    // 数据目录的 run 是一个文件：建不出套接字目录。
+    await writeFile(join(root, "run"), "not a directory");
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    let provided: any;
+    const disposers: Array<() => Promise<void>> = [];
+    try {
+      await apply({ get: (id: string) => id === "context.texts" ? { get: () => "manual" } : { dataRoot: root }, provide: (_id: string, value: unknown) => { provided = value; }, effect: (f: () => any) => disposers.push(f()) } as never);
+      expect(logged.mock.calls.some(([, error]) => String(error?.message ?? error).includes("没能启动"))).toBe(true);
+    } finally { logged.mockRestore(); }
+    expect(provided.address).toBe(join(root, "run", "entrance.sock"));
+    const remove = provided.register("test.method", async () => 1);
+    expect(provided.issueToken("session-a").token).toBeTypeOf("string");
+    await expect(call(provided.address, "meta.skill")).rejects.toMatchObject({ code: expect.stringMatching(/ENOENT|ENOTDIR/) });
+    remove();
+    for (const close of disposers) await close();
+  });
+  it.skipIf(process.platform === "win32")("does not listen or create run/ in an ephemeral run: the service exists, commands cannot connect", async () => {
+    const root = await mkdtemp(join(tmpdir(), "ee-ephemeral-"));
+    cleanups.push(() => rm(root, { recursive: true, force: true }));
+    let provided: any;
+    await apply({ get: (id: string) => id === "context.texts" ? { get: () => "manual" } : { dataRoot: root, ephemeral: true }, provide: (_id: string, value: unknown) => { provided = value; }, effect: (f: () => any) => f() } as never);
+    expect(provided.address).toBe(join(root, "run", "entrance.sock"));
+    expect(provided.issueToken("session-a").token).toBeTypeOf("string");
+    await expect(call(provided.address, "meta.skill")).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(stat(join(root, "run"))).rejects.toThrow();
   });
 });

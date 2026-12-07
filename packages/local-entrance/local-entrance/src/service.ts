@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
-import { chmod, mkdir, rm } from "node:fs/promises";
+import { chmod, lstat, mkdir, rm } from "node:fs/promises";
 import { createServer, type Socket } from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -22,18 +22,64 @@ export function findCliBinDir(resourcesPath = (process as NodeJS.Process & { res
   const candidates = [resourcesPath && join(resourcesPath, "app", "actspace-cli", "bin"), fileURLToPath(new URL("../../actspace-cli/bin", import.meta.url))];
   return candidates.find((path): path is string => !!path && existsSync(join(path, "actspace.mjs")) && existsSync(join(path, process.platform === "win32" ? "actspace.cmd" : "actspace")));
 }
+/** Unix 套接字路径的字节数上限：macOS 104、Linux 108（含结尾的 NUL）；留一点余量。 */
+const SOCKET_PATH_LIMIT = 100;
+/**
+ * 入口的地址。默认放在数据目录的 `run/` 下；路径太长（数据目录在很深的位置，或 macOS 的临时目录很长）时，
+ * 套接字建不出来，改用 `/tmp` 下按数据目录哈希命名的短路径，同一个数据目录总是得到同一个地址。
+ */
+export function entranceAddress(dataRoot: string, platform: NodeJS.Platform = process.platform): string {
+  const socketPath = homePath(dataRoot, "run", "entrance.sock");
+  if (platform === "win32") return `\\\\.\\pipe\\actspace-${createHash("sha256").update(socketPath).digest("hex").slice(0, 24)}`;
+  if (Buffer.byteLength(socketPath) < SOCKET_PATH_LIMIT) return socketPath;
+  const owner = typeof process.getuid === "function" ? String(process.getuid()) : "user";
+  return join("/tmp", `actspace-${owner}-${createHash("sha256").update(dataRoot).digest("hex").slice(0, 12)}`, "entrance.sock");
+}
+/** 短路径目录已经存在时，必须是自己的、不是链接的目录，别人预先建好的不能用。 */
+async function prepareSocketDir(dir: string): Promise<void> {
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  const info = await lstat(dir);
+  if (!info.isDirectory() || info.isSymbolicLink() || (typeof process.getuid === "function" && info.uid !== process.getuid())) {
+    throw new Error(`入口目录 ${dir} 不是当前用户自己的目录。`);
+  }
+  await chmod(dir, 0o700);
+}
+/**
+ * 入口没起来时的替身：服务照常存在，命令注册和令牌签发照常，只是没有人在听——`actspace` 命令连不上，退出码 3。
+ * 入口只是附加能力，起不来不能拖垮整个 Host。
+ */
+export function unavailableLocalEntrance(options: { address: string; cliBinDir?: string }): LocalEntranceService & { close(): Promise<void> } {
+  const handlers = new Set<string>();
+  return {
+    address: options.address,
+    cliBinDir: options.cliBinDir ?? findCliBinDir(),
+    register(method) {
+      if (handlers.has(method)) throw new Error(`Entrance method already registered: ${method}`);
+      handlers.add(method);
+      return () => { handlers.delete(method); };
+    },
+    issueToken(sessionId) {
+      if (!sessionId) throw new Error("Cannot issue entrance token.");
+      return { token: randomBytes(32).toString("base64url"), revoke: () => {} };
+    },
+    async close() {},
+  };
+}
 export async function startLocalEntrance(options: {
   dataRoot: string;
   skill: () => string;
   cliBinDir?: string;
   onError?: (error: unknown) => void;
 }): Promise<LocalEntranceService & { close(): Promise<void> }> {
-  const socketPath = homePath(options.dataRoot, "run", "entrance.sock");
   const windows = process.platform === "win32";
-  const address = windows ? `\\\\.\\pipe\\actspace-${createHash("sha256").update(socketPath).digest("hex").slice(0, 24)}` : socketPath;
+  const address = entranceAddress(options.dataRoot);
+  const shortDir = !windows && address !== homePath(options.dataRoot, "run", "entrance.sock");
   if (!windows) {
-    await mkdir(dirname(address), { recursive: true, mode: 0o700 });
-    await chmod(dirname(address), 0o700);
+    if (shortDir) await prepareSocketDir(dirname(address));
+    else {
+      await mkdir(dirname(address), { recursive: true, mode: 0o700 });
+      await chmod(dirname(address), 0o700);
+    }
     await rm(address, { force: true });
   }
   const handlers = new Map<string, EntranceHandler>();
@@ -114,6 +160,7 @@ export async function startLocalEntrance(options: {
       for (const socket of clients) socket.destroy();
       await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
       if (!windows) await rm(address, { force: true });
+      if (shortDir) await rm(dirname(address), { recursive: true, force: true });
     },
   };
 }

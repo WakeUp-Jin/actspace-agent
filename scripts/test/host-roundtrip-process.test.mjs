@@ -101,10 +101,10 @@ async function fixture(name) {
 const approvedState = async (dataRoot, agentId) => JSON.parse(await readFile(agentId ? join(dataRoot, 'harness', 'state', 'agents', agentId, 'approved.json') : join(dataRoot, 'harness', 'state', 'approved.json'), 'utf8').catch(error => { if (error.code === 'ENOENT') return '{"fallbacks":[]}'; throw error; }));
 
 // Four rows moved into the Harness (one copy per Harness, V1-02 §5) and no longer have a Host row; the rest, including
-// the subscription group (which this Host leaves off for lack of a secrets store, see below), stay catalog Host entries.
+// the subscription group (which this Host leaves off for lack of a secrets store, see below), stay catalog Host entries. The local entrance and the Space entrance commands (external engine Agents) are two more Host entries.
 const MOVED_TO_HARNESS = ['session-checkpoint-policy', 'todo-projection', 'side-chat', 'harness-engineer-prompt'];
-test('the catalog lists 28 Host entries, none of the rows that moved into the Harness', () => {
-  assert.equal(HOST_ENTRIES.length, 28, HOST_ENTRIES.join(', '));
+test('the catalog lists 30 Host entries, none of the rows that moved into the Harness', () => {
+  assert.equal(HOST_ENTRIES.length, 30, HOST_ENTRIES.join(', '));
   for (const id of MOVED_TO_HARNESS) assert.equal(HOST_ENTRIES.includes(id), false, id);
 });
 // This Host has no secrets store (no `actspace.host.subscription`), so the subscription group is off here. A copy of one of
