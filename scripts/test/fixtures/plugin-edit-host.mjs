@@ -76,7 +76,9 @@ export async function startProvider(fixture) {
   provider.turn = steps => { const id = `t${++turnCounter}`; active = { id, steps }; provider.turns.set(id, { results: [] }); return id; };
   provider.requestsOf = turn => provider.requests.filter(request => request.turn === turn);
   const server = createServer(async (request, response) => {
-    let text = ''; for await (const chunk of request) text += chunk;
+    // 按字节收齐再解码：逐块拼字符串会把落在块边界上的多字节字符截成乱码，请求体大小一变就会出现。
+    const chunks = []; for await (const chunk of request) chunks.push(chunk);
+    const text = Buffer.concat(chunks).toString('utf8');
     const body = JSON.parse(text);
     const action = await decide(body).catch(error => { provider.errors.push(error instanceof Error ? error.stack : String(error)); return say('script error'); });
     response.writeHead(200, { 'content-type': 'text/event-stream' });
