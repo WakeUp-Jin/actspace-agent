@@ -9,7 +9,7 @@
 | `turn.ts` | 一轮的主流程：取输入、启动驱动、按步写日志、截断、两步之间取信箱和插入、停止（`interrupt`，2 秒后 `close`）、作废口令 |
 | `child-loop.ts` | 插件形式的子会话适配 |
 | `approval.ts` | 审批：先写 `tool/call` 再走审批通道；插件形式的审批卡挂在派任务的主会话上 |
-| `prompt.ts` | 取 `tool-space` 导出的角色文字和命令手册；看板通知内容变了才给 |
+| `prompt.ts` | 取 `tool-space` 导出的角色文字和命令手册；看板通知内容变了才给；「给过什么」的记录（`createEnginePromptState`）由调用方的插件持有，不放在模块里 |
 | `record-paths.ts` | 引擎记录文件按精确路径免审批读的登记表，只在内存里 |
 | `state.ts` | 外部会话编号和记录路径：写在 `request/header` 的 `engine` 字段里，续接时读回 |
 | `format.ts` | 工具名清洗、摘要、输出截断到 2000 字并写「（输出已截断，只留前 2000 字）」 |

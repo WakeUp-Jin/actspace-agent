@@ -11,7 +11,7 @@ import {
   type EngineStartOptions,
 } from "./types.js";
 export * from "./types.js";
-export { detectEngine } from "./detect.js";
+export { createEngineDetector, detectEngine, type EngineDetector } from "./detect.js";
 export { claudeRecordPath } from "./claude.js";
 
 export async function startEngine(engine: EngineId, opts: EngineStartOptions): Promise<EngineProcess> {

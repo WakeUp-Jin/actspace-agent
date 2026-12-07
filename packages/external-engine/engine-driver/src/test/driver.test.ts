@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   claudeRecordPath,
+  createEngineDetector,
   detectEngine,
   EngineStartError,
   listModels,
@@ -317,22 +318,36 @@ it("detects missing commands and throws EngineStartError", async () => {
     );
   }
 });
-it("finds executable paths, isolates environments and caches detection for 60s", async () => {
+it("finds executable paths, isolates environments and caches detection for 60s per detector", async () => {
   const dir = await temp(),
     command = join(dir, "claude");
   await writeFile(command, "#!/bin/sh\nexit 0\n");
   await chmod(command, 0o755);
   const env = { ...process.env, PATH: dir };
-  expect(await detectEngine("claude-code", { env })).toEqual({ available: true, command: await realpath(command) });
+  const detector = createEngineDetector();
+  expect(await detector.detect("claude-code", { env })).toEqual({ available: true, command: await realpath(command) });
   await rm(command);
-  expect(await detectEngine("claude-code", { env })).toMatchObject({ available: true });
+  expect(await detector.detect("claude-code", { env })).toMatchObject({ available: true });
   const now = Date.now();
   const spy = vi.spyOn(Date, "now").mockReturnValue(now + 60_001);
   try {
-    expect(await detectEngine("claude-code", { env })).toMatchObject({ available: false });
+    expect(await detector.detect("claude-code", { env })).toMatchObject({ available: false });
   } finally {
     spy.mockRestore();
   }
+});
+it("does not share detection results between detectors or with the plain lookup", async () => {
+  const dir = await temp(),
+    command = join(dir, "claude");
+  await writeFile(command, "#!/bin/sh\nexit 0\n");
+  await chmod(command, 0o755);
+  const env = { ...process.env, PATH: dir };
+  const first = createEngineDetector();
+  expect(await first.detect("claude-code", { env })).toMatchObject({ available: true });
+  await rm(command);
+  expect(await first.detect("claude-code", { env })).toMatchObject({ available: true });
+  expect(await createEngineDetector().detect("claude-code", { env })).toMatchObject({ available: false });
+  expect(await detectEngine("claude-code", { env })).toMatchObject({ available: false });
 });
 it("returns the fixed Claude models and project record path", async () => {
   expect((await listModels("claude-code")).map((m) => m.id)).toEqual(["fable", "opus", "sonnet"]);

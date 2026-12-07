@@ -264,7 +264,7 @@ export async function runEngineTurn(input: EngineTurnInput): Promise<EngineTurnR
         permission: permission === "full-access" ? "full-access" : "ask",
         ...(Object.keys(env).length > 0 ? { env } : {}),
         ...(prompt?.commands ? { autoAllowCommandPrefixes: ["actspace"] } : {}),
-        ...(driver.command ? { command: driver.command } : {}),
+        ...(availability.command ? { command: availability.command } : {}),
       });
     } catch (error) {
       return await finish({ outcome: "failed", error: firstLine(error instanceof Error ? error.message : String(error)) });

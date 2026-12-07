@@ -5,18 +5,35 @@ import { delimiter, resolve } from "node:path";
 import { firstLine } from "./process.js";
 import type { EngineAvailability, EngineId } from "./types.js";
 
-// At most 32 shell/PATH environments, expiring after 60s; failed lookups expire too.
-const cache = new Map<string, { expires: number; result: Promise<EngineAvailability> }>();
+export type EngineDetector = {
+  detect(engine: EngineId, opts?: { env?: NodeJS.ProcessEnv }): Promise<EngineAvailability>;
+};
+/**
+ * 查引擎命令行工具在哪。每个检测器自己持有一份缓存：最多 32 个 shell/PATH 环境，60 秒过期，失败的查找也过期。
+ * 缓存不放在模块里：Harness 里的插件副本会得到另一份模块，由插件持有检测器，副本和原件才不会各查各的。
+ */
+export function createEngineDetector(): EngineDetector {
+  const cache = new Map<string, { expires: number; result: Promise<EngineAvailability> }>();
+  return {
+    detect(engine, opts = {}) {
+      const { name, key } = detectionKey(engine, opts);
+      const cached = cache.get(key);
+      if (cached && cached.expires > Date.now()) return cached.result;
+      const result = lookup(name, opts.env ?? process.env, opts.env !== undefined);
+      if (cache.size >= 32) cache.delete(cache.keys().next().value!);
+      cache.set(key, { expires: Date.now() + 60_000, result });
+      return result;
+    },
+  };
+}
+/** 不缓存的一次查找。需要缓存时用 `createEngineDetector()`。 */
 export function detectEngine(engine: EngineId, opts: { env?: NodeJS.ProcessEnv } = {}): Promise<EngineAvailability> {
+  return lookup(detectionKey(engine, opts).name, opts.env ?? process.env, opts.env !== undefined);
+}
+function detectionKey(engine: EngineId, opts: { env?: NodeJS.ProcessEnv }): { name: string; key: string } {
   const env = opts.env ?? process.env;
   const name = engine === "claude-code" ? "claude" : "codex";
-  const key = [name, env.SHELL, env.PATH, env.PATHEXT, env.HOME, opts.env ? "injected" : "login"].join("\0");
-  const cached = cache.get(key);
-  if (cached && cached.expires > Date.now()) return cached.result;
-  const result = lookup(name, env, opts.env !== undefined);
-  if (cache.size >= 32) cache.delete(cache.keys().next().value!);
-  cache.set(key, { expires: Date.now() + 60_000, result });
-  return result;
+  return { name, key: [name, env.SHELL, env.PATH, env.PATHEXT, env.HOME, opts.env ? "injected" : "login"].join("\0") };
 }
 async function executable(path: string): Promise<string | undefined> {
   try {

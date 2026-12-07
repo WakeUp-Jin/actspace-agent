@@ -4,11 +4,5 @@
     "file": "packages/context/context-engine/src/supplements.ts",
     "name": "projections",
     "reason": "上下文引擎的模块级缓存（会话 → 补充内容的投影）。出现两份时各自从日志重建，结果相同，只影响速度。"
-  },
-  {
-    "rule": "module-state",
-    "file": "packages/subagent/subagent/src/external-cli.ts",
-    "name": "cache",
-    "reason": "外部命令行路径的查找缓存。两份各自查一次登录 shell，结果相同，只影响速度；清缓存只清自己那份，插件卸载时各自清。"
   }
 ]

@@ -9,8 +9,8 @@ import { PROMPT_HOST_PORT, PROMPT_RUNTIME_SERVICE, type ScriptingFacts } from "@
 import type { ShellToolsService } from "@actspace/tool-shell";
 import type { RUN_FACTORY, RunFactory } from "@actspace/agent-service";
 import { AgentLoop } from "@actspace/agent-loop";
-import { buildEnginePrompt, canReadEngineRecord, createEngineChildLoop, runEngineTurn, type EngineApprovalPort, type EnginePermissionMode, type EngineEntrance, type EngineLiveEvent, type EngineSupplementPort } from "@actspace/engine-runner";
-import { detectEngine, type EngineId } from "@actspace/engine-driver";
+import { buildEnginePrompt, canReadEngineRecord, createEnginePromptState, createEngineChildLoop, runEngineTurn, type EngineApprovalPort, type EnginePermissionMode, type EngineEntrance, type EngineLiveEvent, type EngineSupplementPort } from "@actspace/engine-runner";
+import { createEngineDetector, startEngine, type EngineId } from "@actspace/engine-driver";
 import { LOCAL_ENTRANCE_SERVICE } from "@actspace/local-entrance";
 import { TOOL_SPACE_BOARD_VIEW, TOOL_SPACE_ENGINE_AVAILABILITY, TOOL_SPACE_SPACE_VIEW } from "@actspace/tool-space";
 import type { AgentLoopAssembly } from "@actspace/agent-loop";
@@ -313,6 +313,9 @@ function createAgentFactory(ctx: CordisContext, hostReadableFiles: HostReadableF
   /**
    * 外部引擎 Agent 的一轮（规范第 5 节）：不开 ActSpace 的循环，交给运行器；引擎不可用时这一轮失败并写明原因，不退回 ActSpace 的循环。
    */
+  // 引擎检测缓存和「给过什么提示」的记录由这个插件持有，不放在包的模块里（插件副本里模块是另一份）。
+  const engineDetector = createEngineDetector();
+  const enginePromptState = createEnginePromptState();
   const createEngineRun = (input: Parameters<RunFactory["create"]>[0], agentId: string, engineId: EngineId, engineModel: { readonly model?: string; readonly effort?: string } | undefined): ReturnType<RunFactory["create"]> => {
     const session = input.session;
     const workspaceRoot = resolveSessionWorkspaceRoot(session.header, session.journal, host.workspaceRoot);
@@ -331,7 +334,8 @@ function createAgentFactory(ctx: CordisContext, hostReadableFiles: HostReadableF
           session, engine: engineId, ...(engineModel === undefined ? {} : { engineModel }), agentId, mode: input.configuration.mode,
           agentRunId: input.runId, messageId: input.initial.taskId, content: taskContent(input.initial.content), wake: isBackgroundWake(input.initial.content),
           signal: input.signal, cwd: workspaceRoot, supplements, ...ports,
-          prompt: async () => spaces === undefined || board === undefined ? undefined : buildEnginePrompt(session.header.sessionId, { spaces, board, getText: (id, variables) => texts.get(id, variables) }),
+          driver: { detect: engine => engineDetector.detect(engine), start: startEngine },
+          prompt: async () => spaces === undefined || board === undefined ? undefined : buildEnginePrompt(session.header.sessionId, { spaces, board, state: enginePromptState, getText: (id, variables) => texts.get(id, variables) }),
           ...(entrance === undefined ? {} : { entrance }),
           live: (event: EngineLiveEvent) => { host.onLiveEvent?.({ ...event, workspaceRoot } as never); },
         });
@@ -408,7 +412,7 @@ function createAgentFactory(ctx: CordisContext, hostReadableFiles: HostReadableF
   provideService(ctx, TOOL_SPACE_ENGINE_AVAILABILITY, {
     availability: async engine => {
       if (engine !== "claude-code" && engine !== "codex") return { available: false, reason: `不认识的引擎 ${engine}` };
-      const status = await detectEngine(engine);
+      const status = await engineDetector.detect(engine);
       return { available: status.available, ...(status.reason === undefined ? {} : { reason: status.reason }) };
     },
   });

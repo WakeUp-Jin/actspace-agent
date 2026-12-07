@@ -1,6 +1,6 @@
 export { runEngineTurn } from "./turn.js";
 export { createEngineChildLoop, type EngineChildLoop, type EngineChildLoopOptions } from "./child-loop.js";
-export { buildEnginePrompt, forgetGivenNotices, type EnginePromptPorts } from "./prompt.js";
+export { buildEnginePrompt, createEnginePromptState, type EnginePromptPorts, type EnginePromptState } from "./prompt.js";
 export { canReadEngineRecord, clearEngineRecords, registerEngineRecord } from "./record-paths.js";
 export { engineSessionOf, type EngineSessionRef } from "./state.js";
 export { ENGINE_PLUGIN_ID } from "./approval.js";

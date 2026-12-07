@@ -6,13 +6,24 @@ export type EnginePromptPorts = {
   readonly spaces: Pick<SpaceService, "sessionContext">;
   readonly board: Pick<SpaceBoardService, "read" | "noticeDigest">;
   readonly getText?: ContextTextGetter;
+  /** 由调用方（插件）持有，见 `createEnginePromptState`。 */
+  readonly state: EnginePromptState;
 };
+
+/**
+ * 「给过什么」的记录：每个 Space 会话上次给过的看板通知文字（内容没变就不再给）、读过看板的 Space。
+ * 不放在模块里：Harness 里的插件副本会得到另一份模块，由插件持有这份状态，副本和原件才不会各记各的。重启后多给一次。
+ */
+export type EnginePromptState = {
+  readonly givenNotices: Map<string, string>;
+  readonly boardRead: Set<string>;
+};
+export function createEnginePromptState(): EnginePromptState {
+  return { givenNotices: new Map(), boardRead: new Set() };
+}
 
 const ROLE_TEXT_ID = "system/space/worker-commands";
 const MANUAL_TEXT_ID = "system/space/actspace-command-manual";
-/** 每个 Space 会话上次给过的看板通知文字：内容没变就不再给。重启后多给一次。 */
-const givenNotices = new Map<string, string>();
-const BOARD_READ = new Set<string>();
 
 function text(getText: ContextTextGetter | undefined, id: string, fallback: () => string): string {
   if (getText) {
@@ -36,14 +47,13 @@ export async function buildEnginePrompt(sessionId: string, ports: EnginePromptPo
     text(ports.getText, MANUAL_TEXT_ID, actspaceCommandManual),
     renderSpaceContext(info, ports.getText),
   ].join("\n\n");
-  if (!BOARD_READ.has(info.spaceId)) {
+  if (!ports.state.boardRead.has(info.spaceId)) {
     await ports.board.read(info.spaceId);
-    BOARD_READ.add(info.spaceId);
+    ports.state.boardRead.add(info.spaceId);
   }
   const notices = renderBoardNotices(ports.board.noticeDigest(info.spaceId), info, ports.getText);
-  const changed = notices !== undefined && givenNotices.get(sessionId) !== notices;
-  if (changed) givenNotices.set(sessionId, notices);
+  const changed = notices !== undefined && ports.state.givenNotices.get(sessionId) !== notices;
+  if (changed) ports.state.givenNotices.set(sessionId, notices);
   return { commands: true, system, ...(changed ? { notices } : {}) };
 }
 
-export function forgetGivenNotices(): void { givenNotices.clear(); BOARD_READ.clear(); }
