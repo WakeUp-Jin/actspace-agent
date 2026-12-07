@@ -65,6 +65,7 @@ async function bootCliAttempt(options: BootCliOptions, runtime: Awaited<ReturnTy
       host, dataRoot: options.dataRoot,
       hostServices,
       harnessStats: options.persistentArtifacts !== false,
+      ephemeral: options.persistentArtifacts === false,
       toolEnvironment: { workspaceRoot: options.workspace, permissionMode: options.permissionMode, permissionModeExplicit: options.permissionModeExplicit, hostCapabilities: new Set(capabilities), capabilitySet, approvalBroker: approval, createArtifact: (input) => artifacts.create(input), resolveArtifact: (sessionId, artifactId) => artifacts.resolveForSession(sessionId, artifactId) },
       composition,
       ...(options.pinnedHarness ? { pinnedHarness: options.pinnedHarness } : attempt),

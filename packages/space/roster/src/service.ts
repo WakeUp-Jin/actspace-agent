@@ -8,6 +8,8 @@ import { assertAgentId, immutableRecord, loadAgents, normalizeEngineModel, valid
 
 export type RosterOptions = {
   readonly dataRoot: string;
+  /** An ephemeral run (CLI without `--persist`): the two built-in engine Agents live in memory and are written only when one is changed. */
+  readonly ephemeral?: boolean;
   /** S's paged Agent query, adapted from AgentApplication.listSessionsByAgent / session.runtime.listByAgent. */
   readonly listSessionsByAgent?: (agentId: string, input: { readonly after?: string; readonly limit: number }) => Promise<{ readonly items: readonly RuntimeSessionListItem[]; readonly nextCursor?: string }>;
   readonly getSpace?: (spaceId: string) => Promise<SpaceRecord | null>;
@@ -38,7 +40,7 @@ export class AgentRoster implements RosterService {
         if (exists) continue;
         const record = immutableRecord({ schemaVersion: 1, id, name: engine === "claude-code" ? "Claude Code" : "Codex",
           description: "", avatar: 0, model: null, scope: "global", origin: "builtin", engine, createdAt: new Date().toISOString() });
-        await writeAgent(options.dataRoot, record);
+        if (options.ephemeral !== true) await writeAgent(options.dataRoot, record);
         this.#agents.set(id, record);
       }
     });

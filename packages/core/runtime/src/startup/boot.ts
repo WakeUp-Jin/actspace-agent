@@ -87,6 +87,8 @@ export type BootRuntimeOptions = {
   readonly pluginConfig?: Readonly<Record<string, Readonly<Record<string, import("@actspace/shared/runtime-v2").RuntimeJsonValue>>>>;
   /** Record Harness runtime stats under `<dataRoot>/harness/stats` (default true). Ephemeral runs pass false so they leave no stats behind. */
   readonly harnessStats?: boolean;
+  /** An ephemeral run: built-in Agents are not written to `agents/` and the local entrance does not listen (no `run/` directory). Default false. */
+  readonly ephemeral?: boolean;
 };
 
 export type BootedRuntimeProfile = {
@@ -165,6 +167,7 @@ async function bootDshClaimedRuntime(options: BootRuntimeOptions): Promise<Boote
     plugins: [...pluginVersions].map(([id, version]) => ({ id, version })),
     agentForm,
     rendererAllowlist: options.rendererAllowlist,
+    ...(options.ephemeral === true ? { ephemeral: true } : {}),
   } satisfies RuntimeSessionHostPort);
   const originalPromptPort = hostServices.services["actspace.host.prompt"] ?? Object.freeze({
     workspaceRoot: options.toolEnvironment.workspaceRoot,
