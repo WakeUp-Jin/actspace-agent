@@ -129,3 +129,57 @@ it("runs a Host with no model as a hand: describes itself so, tells the device w
   await vi.waitFor(() => expect(hand.deviceDisconnected).toHaveBeenCalledTimes(1));
   await host.stop();
 });
+it("host.setModel: refuses while a sub-agent or background command runs, then writes, replies and stops the Host once the reply is out", async () => {
+  vi.stubEnv("INVOCATION_ID", "unit-systemd");
+  const cfg = await config(), { r } = runtime();
+  let sessions: { sessionId: string }[] = [], subagents = 0, background = false;
+  (r.application as unknown as { listSessions: () => Promise<unknown[]> }).listSessions = async () => sessions;
+  (r as { activeSubagents: () => number }).activeSubagents = () => subagents;
+  (r as { backgroundTask: () => Promise<boolean> }).backgroundTask = async () => background;
+  const write = vi.fn(async () => ({ ok: true as const }));
+  const host = await bootstrapHost(cfg, { log: () => {}, bootRuntime: async () => r, modelWriter: { write } });
+  const { default: WebSocket } = await import("ws");
+  const ws = new WebSocket(`ws://127.0.0.1:${host.port}/rpc`);
+  try {
+    await new Promise<void>((resolve, reject) => { ws.once("open", resolve); ws.once("error", reject); });
+    let id = 0;
+    const call = (method: string, params: unknown = {}) => new Promise<any>((resolve, reject) => {
+      const current = ++id;
+      const listener = (data: Buffer) => { const reply = JSON.parse(data.toString()); if (reply.id === current) { ws.off("message", listener); reply.error ? reject(new Error(reply.error.message)) : resolve(reply.result); } };
+      ws.on("message", listener); ws.send(JSON.stringify({ jsonrpc: "2.0", id: current, method, params }));
+    });
+    await call("host.hello", { protocol: "actspace-host/1" });
+    await call("auth.pair", { code: (await host.auth.createPairCode()).code, name: "desktop" });
+    expect(await call("host.describe")).toMatchObject({ capabilities: { setModel: true } });
+    const model = { providerId: "deepseek", type: "openai-completions", baseUrl: "https://api.deepseek.com", model: "deepseek-chat", key: "sk-secret" };
+    subagents = 1;
+    await expect(call("host.setModel", { model })).rejects.toThrow("HOST_BUSY: runs=0 subagents=1 background=0 tools=0");
+    subagents = 0; sessions = [{ sessionId: "a" }, { sessionId: "b" }]; background = true;
+    await expect(call("host.setModel", { model })).rejects.toThrow("HOST_BUSY: runs=0 subagents=0 background=2 tools=0");
+    expect(write).not.toHaveBeenCalled();
+    background = false;
+    // The reply arrives (it is sent before the Host starts to stop), and the Host then drains and shuts down by itself.
+    expect(await call("host.setModel", { model })).toEqual({ restart: "scheduled" });
+    expect(write).toHaveBeenCalledWith(model);
+    await vi.waitFor(() => expect(r.shutdown).toHaveBeenCalledTimes(1), { timeout: 3000 });
+  } finally { ws.close(); await host.stop(); vi.unstubAllEnvs(); }
+});
+it("host.setModel is not offered without a model writer", async () => {
+  const cfg = await config(), { r } = runtime();
+  const host = await bootstrapHost(cfg, { log: () => {}, bootRuntime: async () => r });
+  const { default: WebSocket } = await import("ws");
+  const ws = new WebSocket(`ws://127.0.0.1:${host.port}/rpc`);
+  try {
+    await new Promise<void>((resolve, reject) => { ws.once("open", resolve); ws.once("error", reject); });
+    let id = 0;
+    const call = (method: string, params: unknown = {}) => new Promise<any>((resolve, reject) => {
+      const current = ++id;
+      const listener = (data: Buffer) => { const reply = JSON.parse(data.toString()); if (reply.id === current) { ws.off("message", listener); reply.error ? reject(new Error(reply.error.message)) : resolve(reply.result); } };
+      ws.on("message", listener); ws.send(JSON.stringify({ jsonrpc: "2.0", id: current, method, params }));
+    });
+    await call("host.hello", { protocol: "actspace-host/1" });
+    await call("auth.pair", { code: (await host.auth.createPairCode()).code, name: "desktop" });
+    expect((await call("host.describe")).capabilities.setModel).toBeUndefined();
+    await expect(call("host.setModel", { model: null })).rejects.toThrow("cannot change its model");
+  } finally { ws.close(); await host.stop(); }
+});

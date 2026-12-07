@@ -12,7 +12,7 @@ import { HostLifecycle, startUploadMaintenance, type HostRuntime } from "./lifec
 import { HostLiveOutput } from "./live-output.js";
 import { NodeArtifactStore } from "./node-ports/artifact-store.js";
 import { HostObservations } from "./observation.js";
-import { HostRpc } from "./rpc.js";
+import { HostRpc, type HostModelWriter } from "./rpc.js";
 import { HostGateway } from "./server.js";
 import { HostUploads } from "./uploads.js";
 
@@ -29,6 +29,8 @@ export async function bootstrapHost(config: HostConfig, options: {
   bootRuntime(input: HostRuntimeInput): Promise<HostRuntime>;
   forceExit?: () => void;
   log(message: string): void;
+  /** `host.setModel` 写配置的实现；不给就不提供这个方法（见 `HostModelWriter`）。 */
+  modelWriter?: HostModelWriter;
 }) {
   const releases: (() => unknown | Promise<unknown>)[] = [];
   const own = (release: () => unknown | Promise<unknown>) => {
@@ -102,7 +104,22 @@ export async function bootstrapHost(config: HostConfig, options: {
     hand = runtime.hand;
     // Session lists observe the host topic only; run state is otherwise published per session.
     const running = new Set<string>();
-    rpc = new HostRpc({ application, config, approvals, observations, uploads, output, artifacts: new HostArtifacts(uploads, artifacts), state: () => lifecycle.state(), runningSessions: () => [...running], ...(hand ? { hand } : {}), ...(runtime.agents ? { agents: runtime.agents } : {}) });
+    const stopTimers = new Set<ReturnType<typeof setTimeout>>();
+    // 管理命令和 `host.setModel` 都在回复发出 200ms 后才开始停机，不然关闭连接会把还没发出的回复一起丢掉。
+    const scheduleStop = (force?: boolean) => {
+      const timer = setTimeout(() => {
+        stopTimers.delete(timer);
+        void lifecycle.stop(force).catch(error => options.log(`Host shutdown failed: ${String(error)}`));
+      }, 200);
+      stopTimers.add(timer);
+    };
+    // 「空闲」的三个来源；手的工具调用由 rpc 自己数。
+    const busy = async () => {
+      let background = 0;
+      for (const session of await application.listSessions()) if (await runtime.backgroundTask(session.sessionId)) background++;
+      return { runs: running.size, subagents: runtime.activeSubagents(), background };
+    };
+    rpc = new HostRpc({ application, config, approvals, observations, uploads, output, ...(options.modelWriter ? { modelWriter: options.modelWriter, busy, scheduleStop: () => scheduleStop() } : {}), artifacts: new HostArtifacts(uploads, artifacts), state: () => lifecycle.state(), runningSessions: () => [...running], ...(hand ? { hand } : {}), ...(runtime.agents ? { agents: runtime.agents } : {}) });
     if (hand) own(hand.onToolsChanged(digest => observations.publish("host", { kind: "hand-tools-changed", digest })));
     own(runtime.subscribeTasks(containNotification({ logger: { error: (_message, error) => options.log(`Task notification observer failed: ${String(error)}`) } }, snapshot => {
       for (const run of snapshot.runs) if (run.state !== "running") output.clear(snapshot.sessionId, run.runId);
@@ -136,7 +153,6 @@ export async function bootstrapHost(config: HostConfig, options: {
       options.log("Host upload maintenance failed; inspect storage and restart.");
     });
     own(stopMaintenance);
-    const stopTimers = new Set<ReturnType<typeof setTimeout>>();
     own(() => { for (const timer of stopTimers) clearTimeout(timer); });
     const handle = { auth, port, hostId: auth.hostId, application, state: () => lifecycle.state(), stop: (force = false) => lifecycle.stop(force) };
     adminDispatch = async request => {
@@ -145,14 +161,7 @@ export async function bootstrapHost(config: HostConfig, options: {
         case "pair": return auth.createPairCode();
         case "devices": return auth.list();
         case "revoke": if (!request.deviceId) throw new Error("deviceId required"); await auth.revoke(request.deviceId); return { revoked: true };
-        case "stop": {
-          const timer = setTimeout(() => {
-            stopTimers.delete(timer);
-            void handle.stop(request.force).catch(error => options.log(`Host shutdown failed: ${String(error)}`));
-          }, 200);
-          stopTimers.add(timer);
-          return { state: "draining", force: request.force === true };
-        }
+        case "stop": scheduleStop(request.force); return { state: "draining", force: request.force === true };
       }
     };
     admin.start();

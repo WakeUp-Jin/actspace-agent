@@ -14,7 +14,7 @@ curl -fsSL https://registry.npmmirror.com/@actspace/agent-cli/latest/files/scrip
 
 程序、配置和数据在 `~/.actspace/`，命令链接在 `~/.local/bin/actspace-agent`，需要将 `~/.local/bin` 加入 PATH。首次安装默认无模型，作为「手」提供工具；工作区是 `~/workspace`（安装时创建；不用家目录，因为 Linux 沙箱做不到在可写目录里再禁读 `~/.ssh` 等，工作区和禁读路径重叠时 Host 启动就报错），监听 `0.0.0.0:4317`。重复运行安装脚本会升级并重启服务，保留现有配置、env 和数据。root 安装系统级 systemd 服务；普通用户安装用户级服务，并检查 linger：已开启则跳过，否则用 `loginctl enable-linger` 开启离线运行；无权限时在安装前退出，提示 root 执行命令后重试。没有 `XDG_RUNTIME_DIR` 的登录会话使用 `/run/user/<uid>` 连接用户总线。
 
-密钥存于 `~/.actspace/env`（0600），systemd 用 `EnvironmentFile` 读取；配置文件不写 key，也不自动读取仓库 `.env`。`model add` 配置模型后，服务转为完整 Agent。
+密钥存于 `~/.actspace/env`（0600），systemd 用 `EnvironmentFile` 读取；配置文件不写 key，也不自动读取仓库 `.env`。`model add` 配置模型后，服务转为完整 Agent。`host serve` 启动时，`host.json` 里 key 不在的 provider 会被跳过并在 stderr 警告，一个不剩就以「手」启动（[设计 5.4](agent-seed-deploy-and-remote-model.md#54-缺-key-时当手起来)）；`host check` 仍按缺 key 报错。
 
 从仓库开发启动：
 
@@ -42,6 +42,8 @@ node apps/cli/dist/cli.js host serve --config /absolute/path/host.json
 actspace-agent status
 actspace-agent pair
 actspace-agent pair --address YOUR_PUBLIC_IP
+actspace-agent pair --ssh-alias SSH_ALIAS
+actspace-agent model add --provider NAME --type anthropic-messages --base-url URL --model MODEL --auth-scheme bearer
 actspace-agent devices
 actspace-agent revoke DEVICE_ID
 actspace-agent upgrade
@@ -51,11 +53,15 @@ actspace-agent uninstall --purge  # 同时删除 ~/.actspace
 
 `upgrade` 重跑随包安装脚本，从 `ACTSPACE_REGISTRY` 取最新版本并重启服务。开发启动时将上述命令前缀换成 `node apps/cli/dist/cli.js`；可用 `--config` 指定配对等管理命令的配置。
 
-连接码形如 `actspace://192.168.1.20:4317/K7QD-M2XP`，地址取默认路由网卡；云公网 IP 不在网卡上时，用 `pair --address` 指定。Desktop 添加服务器时粘贴连接码，或填写地址和配对码。8 位配对码十分钟有效且只用一次，输错五次作废。token 在 Main 使用 safeStorage 加密保存，不交给 renderer；Host 仅持久保存 hash。移除 Desktop 连接不会停止 Host；要吊销设备权限需执行服务器 revoke。
+连接码形如 `actspace://192.168.1.20:4317/K7QD-M2XP`，地址取默认路由网卡；云公网 IP 不在网卡上时，用 `pair --address` 指定。`pair --ssh-alias` 在直连码后多打印一行 `actspace+ssh://别名:端口/码`，两行共用一个配对码，先用掉的那个让另一个失效，别名须是 Desktop 上的 SSH 配置别名。`model add --auth-scheme x-api-key|bearer` 只对 `anthropic-messages` 有效，写进该 provider 的 `authScheme`。两种连接码的形式和部署命令的打印内容见[设计](agent-seed-deploy-and-remote-model.md#3-部署命令打印的内容)。Desktop 添加服务器时粘贴连接码，或填写地址和配对码。8 位配对码十分钟有效且只用一次，输错五次作废。token 在 Main 使用 safeStorage 加密保存，不交给 renderer；Host 仅持久保存 hash。移除 Desktop 连接不会停止 Host；要吊销设备权限需执行服务器 revoke。
 
 重复添加已连接的 Host 会在消费配对码前按 HostId 拒绝。连接变化会刷新会话列表与标签；移除后当前已显示会话仍绑定原远端，位置显示“远端 · 未连接”。
 
 新会话选择运行位置与 Host 发布的工作区、模型；会话创建后归属固定。统一列表显示本地及远端会话，服务器标签用于区分。远端不提供本机 Terminal、Git Review 或本机浏览器转发。Desktop 侧的运行目标、能力表、未就绪原因和远端会话的本地记录见[执行上下文规范](../frontend/front-workspace-git-worktree-context.md)「运行目标（本机与远端）」一节。
+
+### 桌面端改模型
+
+Desktop 经 `host.setModel` 给服务器配置、更换或移除唯一的模型（[设计 5.1](agent-seed-deploy-and-remote-model.md#51-协议)），服务器的 `host.describe` 带 `capabilities.setModel` 时才可用。该方法只在服务器空闲时接受：有进行中的 run、子 Agent、后台命令或手的工具调用时返回 `HOST_BUSY` 并带各自个数，配置不变。新配置先按启动时同一套校验整体通过再写入，key 只写进 `~/.actspace/env`，参数不进 RPC 日志。写入后在 systemd 下（有 `INVOCATION_ID`）回复发出后自动重启，否则只写配置，返回 `restart: "manual"`，需手动重启。
 
 ## 文件与断线
 
@@ -74,7 +80,7 @@ node apps/cli/dist/cli.js host stop --config /absolute/path/host.json
 node apps/cli/dist/cli.js host stop --config /absolute/path/host.json --force
 ```
 
-普通停机停止接纳和领取新任务，等待现有 Run、子任务、审批和后台 shell 收尾。显式 force 请求取消并设置十五秒进程退出上限。下次启动不恢复 Loop 内存，已有队列保持暂停。不要删除 dataRoot 中的会话、Harness、设备及 artifact 数据来代替停机。
+普通停机停止接纳和领取新任务，等待现有 Run、子任务、审批和后台 shell 收尾。`host.setModel` 在回复发出后触发的也是这种普通停机。显式 force 请求取消并设置十五秒进程退出上限。下次启动不恢复 Loop 内存，已有队列保持暂停。不要删除 dataRoot 中的会话、Harness、设备及 artifact 数据来代替停机。
 
 部署可参考 [systemd 示例](actspace-host.service.example)。示例不自动安装；路径、用户、环境文件均需按服务器调整。已在 Linux ARM64 容器内解压的 CLI 产物上验证独立 Host、审批、Shell、文件结果和维护重启；systemd 安装及真实云端部署尚未验证。
 

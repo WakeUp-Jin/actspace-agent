@@ -8,7 +8,7 @@ import { blockOrigin, proxyToolOrigin, tagToolOrigins, toolCallIdOf } from "../s
 import { serverTagMode, toolPhaseOf } from "../components/messages/ServerTag";
 
 function view(overrides: Partial<RemoteHandView> = {}): RemoteHandView {
-  return { connectionId: "conn-1", hostId: "ubuntu-dev", name: "ubuntu-dev", role: "hand", hand: true, enabled: true, prefix: "ubuntu_dev", toolsState: "ready", tools: [{ name: "bash", proxyName: "ubuntu_dev__bash", status: "ok" }], sandbox: true, modelCount: 0, firstModel: null, ...overrides };
+  return { connectionId: "conn-1", hostId: "ubuntu-dev", name: "ubuntu-dev", role: "hand", hand: true, enabled: true, prefix: "ubuntu_dev", toolsState: "ready", tools: [{ name: "bash", proxyName: "ubuntu_dev__bash", status: "ok" }], sandbox: true, modelCount: 0, firstModel: null, canSetModel: false, ...overrides };
 }
 function host(id: string, state: HostConnection["state"] = "connected"): HostConnection {
   return { id, hostId: id, name: id, state, endpoint: { kind: "wss", url: `wss://${id}.example/host` } };

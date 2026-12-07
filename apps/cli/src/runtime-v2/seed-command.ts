@@ -1,10 +1,11 @@
-import { readFile, rename, rm, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { assertNoLegacyPathEnv } from "@actspace/shared";
-import { formatConnectionCode, formatPairCode } from "@actspace/shared/host-protocol";
+import { SSH_ALIAS_PATTERN, formatConnectionCode, formatPairCode } from "@actspace/shared/host-protocol";
 import {
-  connectionAddress, defaultHostConfigPath, defaultHostEnvPath, publicAddressWarning, readEnvFile, setEnvFileValue,
+  connectionAddress, defaultHostConfigPath, defaultHostEnvPath, publicAddressWarning, readEnvFile,
 } from "./seed-home";
+import { commitModelConfig, defaultKeyEnv, readRawHostConfig } from "./seed-model";
 const dynamicImport = new Function("specifier", "return import(specifier)") as (specifier: string) => Promise<typeof import("@actspace/agent-host")>;
 
 type Management = { configPath: string; dataRoot: string; listen: { address: string; port: number } };
@@ -75,13 +76,14 @@ Options:
   --key <value>        API key (visible in the process list; prefer --key-stdin)
   --key-stdin          Read the API key from standard input
   --key-env <NAME>     Environment variable that holds the key (default: <PROVIDER>_API_KEY)
+  --auth-scheme <s>    Anthropic only: x-api-key (default) or bearer (Authorization: Bearer)
   --default            Make the first --model the default model
   --restart            Stop the server so the service manager starts it again with the new configuration
   --config <path>      Server configuration (default: ~/.actspace/host.json)
   -h, --help           Show this help
 `;
 const COMMAND_HELP: Readonly<Record<string, string>> = {
-  pair: "Usage: actspace-agent pair [--address <IP>] [--config <path>]\n\nPrints a connection code (valid 10 minutes, one use) for the desktop app. --address names the address to put in the code when it cannot be guessed.\n",
+  pair: "Usage: actspace-agent pair [--address <IP>] [--ssh-alias <name>] [--config <path>]\n\nPrints a connection code (valid 10 minutes, one use) for the desktop app. --address names the address to put in the code when it cannot be guessed. --ssh-alias also prints an SSH tunnel code (actspace+ssh://<name>:<port>/...) that shares the same pairing code; <name> is the SSH config alias the desktop app connects through.\n",
   status: "Usage: actspace-agent status [--config <path>]\n\nPrints the running server's state, role (hand or agent), listen address and counts.\n",
   devices: "Usage: actspace-agent devices [--config <path>]\n\nLists the devices paired with this server.\n",
   revoke: "Usage: actspace-agent revoke <device-id> [--config <path>]\n\nRevokes a paired device; it has to pair again.\n",
@@ -135,12 +137,19 @@ function expectNoArgs(args: readonly string[], command: string): void {
 }
 
 async function pair(args: string[], configPath: string, io: SeedCommandIo): Promise<number> {
-  const explicit = takeOption(args, "--address");
+  const explicit = takeOption(args, "--address"), sshAlias = takeOption(args, "--ssh-alias");
   expectNoArgs(args, "pair");
+  if (sshAlias !== undefined && !SSH_ALIAS_PATTERN.test(sshAlias)) throw new Error("--ssh-alias must be an SSH config alias: letters, digits, dots, underscores and hyphens, starting with a letter or digit");
   const management = await readManagement(configPath);
   const target = await connectionAddress({ ...(explicit === undefined ? {} : { explicit }), listen: management.listen.address, ...(io.route ? { route: io.route } : {}) });
   const issued = await admin(io, management, "pair") as { code: string; expiresAt: number };
-  io.stdout(`Connection code (valid 10 minutes, one use):\n\n  ${formatConnectionCode({ host: target.address, port: management.listen.port, code: issued.code })}\n\n`);
+  const direct = formatConnectionCode({ kind: "direct", host: target.address, port: management.listen.port, code: issued.code });
+  if (sshAlias === undefined) io.stdout(`Connection code (valid 10 minutes, one use):\n\n  ${direct}\n\n`);
+  else {
+    // One pairing code behind both lines: whichever is used first spends it.
+    const tunnel = formatConnectionCode({ kind: "ssh", alias: sshAlias, port: management.listen.port, code: issued.code });
+    io.stdout(`Direct (TCP ${management.listen.port} must be open):\n  ${direct}\nSSH tunnel:\n  ${tunnel}\nPairing code expires in 10 minutes and works once.\n\n`);
+  }
   io.stdout(`In the ActSpace desktop app add a server and paste it, or type the address ${target.address}:${management.listen.port} and the pairing code ${formatPairCode(issued.code)}.\n`);
   if (!target.reachable) io.stdout(`Note: this server listens on ${management.listen.address} only, so other machines cannot reach it directly; use an SSH tunnel or set listen.address to 0.0.0.0.\n`);
   const warning = publicAddressWarning(target.address);
@@ -156,36 +165,33 @@ async function model(args: string[], configPath: string, io: SeedCommandIo): Pro
   if (action !== "add") throw new Error("Usage: actspace-agent model add --provider <id> --type <type> --base-url <url> --model <name> [options]");
   const id = takeOption(rest, "--provider"), type = takeOption(rest, "--type"), baseUrl = takeOption(rest, "--base-url");
   const models = takeOptions(rest, "--model");
-  const keyEnvOption = takeOption(rest, "--key-env"), keyValue = takeOption(rest, "--key");
+  const keyEnvOption = takeOption(rest, "--key-env"), keyValue = takeOption(rest, "--key"), authScheme = takeOption(rest, "--auth-scheme");
   const keyStdin = takeFlag(rest, "--key-stdin"), makeDefault = takeFlag(rest, "--default"), restart = takeFlag(rest, "--restart");
   expectNoArgs(rest, "model add");
   if (!id || !type || !baseUrl || models.length === 0) throw new Error("model add needs --provider, --type, --base-url and at least one --model");
   if (!PROVIDER_TYPES.includes(type)) throw new Error(`--type must be one of ${PROVIDER_TYPES.join(", ")}`);
   if (keyValue !== undefined && keyStdin) throw new Error("Use only one of --key and --key-stdin");
-  const keyEnv = keyEnvOption ?? `${id.toUpperCase().replace(/[^A-Z0-9]/g, "_")}_API_KEY`;
+  if (authScheme !== undefined && authScheme !== "x-api-key" && authScheme !== "bearer") throw new Error("--auth-scheme must be x-api-key or bearer");
+  if (authScheme !== undefined && type !== "anthropic-messages") throw new Error("--auth-scheme only applies to --type anthropic-messages");
+  const keyEnv = keyEnvOption ?? defaultKeyEnv(id);
   const envPath = defaultHostEnvPath(io.env);
   const key = keyValue ?? (keyStdin ? (await io.readStdin()).trim() : undefined);
   const known = { ...await readEnvFile(envPath), ...io.env };
   if (key === undefined && !known[keyEnv]) throw new Error(`No key for ${keyEnv}: pass --key <value> or --key-stdin, or set ${keyEnv} in ${envPath}.`);
 
   const management = await readManagement(configPath);
-  const raw = JSON.parse(await readFile(configPath, "utf8")) as { providers?: { id: string; type: string; baseUrl: string; keyEnv: string; models: string[] }[]; defaultModel?: string } & Record<string, unknown>;
+  const raw = await readRawHostConfig(configPath);
   const providers = [...(raw.providers ?? [])];
   const existing = providers.findIndex(provider => provider.id === id);
-  const merged = { id, type, baseUrl, keyEnv, models: [...new Set([...(existing >= 0 ? providers[existing]!.models : []), ...models])] };
+  const scheme = authScheme ?? (type === "anthropic-messages" && existing >= 0 ? providers[existing]!.authScheme : undefined);
+  const merged = { id, type, baseUrl, keyEnv, models: [...new Set([...(existing >= 0 ? providers[existing]!.models : []), ...models])], ...(scheme === undefined ? {} : { authScheme: scheme }) };
   if (existing >= 0) providers[existing] = merged; else providers.push(merged);
   const wasHand = (raw.providers ?? []).length === 0;
   const next = { ...raw, providers, defaultModel: wasHand || makeDefault ? `${id}/${models[0]}` : raw.defaultModel };
 
   // Check the whole new configuration, key included, before touching the real file.
   const module = await (io.loadHost ?? (() => dynamicImport("@actspace/agent-host")))();
-  const temp = `${configPath}.new-${process.pid}`;
-  await writeFile(temp, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
-  try {
-    await module.readHostConfig(temp, { ...known, ...(key === undefined ? {} : { [keyEnv]: key }) });
-    if (key !== undefined) await setEnvFileValue(envPath, keyEnv, key);
-    await rename(temp, configPath);
-  } catch (error) { await rm(temp, { force: true }); throw error; }
+  await commitModelConfig({ configPath, envPath, reader: module, known, next, ...(key === undefined ? {} : { key: { name: keyEnv, value: key } }) });
 
   io.stdout(`Added ${models.map(name => `${id}/${name}`).join(", ")} to ${configPath}${key === undefined ? "" : `; the key is in ${envPath} (${keyEnv})`}.\n`);
   io.stdout(wasHand ? "This server becomes a full Agent after it restarts.\n" : "The new model is available after the server restarts.\n");

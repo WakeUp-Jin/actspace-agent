@@ -347,6 +347,10 @@ export const desktopBridgeContract = {
     setHandEnabled: invoke<S.RemoteHandSetEnabledInput, void>(CH.setHostHandEnabled),
     /** 粘贴连接码添加服务器；名称取服务器的主机名。 */
     addByCode: invoke<S.AddHostByCodeInput, HostConnection>(CH.addHostByCode),
+    /** 「用本机的」列表：本机各连接能不能复制到服务器、不能的原因；不带 Key。 */
+    modelSources: invoke<void, S.HostModelSourceView[]>(HOST_IPC.modelSources),
+    /** 给服务器配置、更换或移除模型（`source: null`）；进度走 `events.hostModelProgress`，返回最后一次进度。 */
+    setModel: invoke<S.HostSetModelRequest, S.HostModelProgress>(HOST_IPC.setModel),
   },
   events: {
     agentStream: event<S.RuntimeStreamEvent>(CH.agentStream),
@@ -367,6 +371,7 @@ export const desktopBridgeContract = {
     shuttingDown: event<S.AppShutdownNotice>(CH.appShuttingDown, { reason: "normal" }),
     hostsChanged: event<HostConnection[]>(HOST_IPC.changed),
     hostPairingProgress: event<HostPairingProgress>(HOST_IPC.pairingProgress),
+    hostModelProgress: event<S.HostModelProgress>(HOST_IPC.modelProgress),
     hostHandsChanged: event<S.RemoteHandView[]>(CH.hostHandsChanged),
     hostEvent: event<HostEventEnvelope>(HOST_IPC.event),
     hostUploadProgress: event<HostUploadProgress>(HOST_IPC.uploadProgress),

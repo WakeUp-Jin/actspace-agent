@@ -121,7 +121,7 @@ function setOutputFormat(options: RunCommandOptions, format: "json" | "jsonl"): 
 export const SEED_COMMANDS = ["pair", "status", "devices", "revoke", "model"] as const;
 export const SEED_USAGE = [
   "Server commands (the config is ~/.actspace/host.json unless --config is given):",
-  "  actspace-agent pair [--address <IP>]       print a connection code (valid 10 minutes, one use)",
+  "  actspace-agent pair [--address <IP>] [--ssh-alias <name>]  print a connection code (valid 10 minutes, one use); --ssh-alias adds an SSH tunnel code",
   "  actspace-agent upgrade                     install the latest version and restart the service",
   "  actspace-agent uninstall [--purge]         remove service and command; --purge also deletes data",
   "  actspace-agent status                      show the running server",

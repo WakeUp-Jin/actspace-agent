@@ -51,7 +51,20 @@ prepare_user_service() {
   [ "$(id -u)" != 0 ] || return 0
   service_user=$(id -un)
   if [ "$(loginctl show-user "$service_user" -p Linger)" != Linger=yes ]; then
-    loginctl enable-linger "$service_user" || fail "Cannot enable linger. Please run as root: loginctl enable-linger $service_user ; then rerun the installer."
+    if ! loginctl enable-linger "$service_user" 2>/dev/null; then
+      if ! command -v sudo >/dev/null 2>&1 || ! sudo -n loginctl enable-linger "$service_user" 2>/dev/null; then
+        {
+          echo "Cannot enable linger for $service_user."
+          echo "Run on the server:  sudo loginctl enable-linger $service_user"
+          if [ -n "${ACTSPACE_SSH_ALIAS:-}" ]; then
+            echo "Then run again:     pnpm deploy:dev:agent $ACTSPACE_SSH_ALIAS --skip-build"
+          else
+            echo 'Then rerun the installer.'
+          fi
+        } >&2
+        exit 1
+      fi
+    fi
   fi
   if [ -z "${XDG_RUNTIME_DIR:-}" ]; then
     XDG_RUNTIME_DIR="/run/user/$(id -u)"
@@ -139,8 +152,13 @@ LAUNCHER
     sleep 1
   done
   echo "ActSpace Agent $version installed. Command: $HOME/.local/bin/actspace-agent"
-  "$node" -e 'const c=require(process.argv[1]); console.log("Mode: "+(c.providers?.length ? "agent" : "hand")); console.log("Workspace: "+c.workspaces.map(w=>w.path).join(", "))' "$root/host.json"
-  "$node" "$cli" pair
-  echo 'Cloud public IP differs from the network interface? Run actspace-agent pair --address YOUR_PUBLIC_IP.'
+  "$node" -e 'const fs=require("fs"); const c=require(process.argv[1]); let e=""; try { e=fs.readFileSync(process.argv[2], "utf8"); } catch {} const keyed=(c.providers||[]).filter(p=>new RegExp("^"+p.keyEnv+"=\\S", "m").test(e)); console.log("Mode: "+(keyed.length ? "agent" : "hand")); console.log("Workspace: "+c.workspaces.map(w=>w.path).join(", "))' "$root/host.json" "$root/env"
+  set --
+  [ -z "${ACTSPACE_PAIR_ADDRESS:-}" ] || set -- "$@" --address "$ACTSPACE_PAIR_ADDRESS"
+  [ -z "${ACTSPACE_SSH_ALIAS:-}" ] || set -- "$@" --ssh-alias "$ACTSPACE_SSH_ALIAS"
+  "$node" "$cli" pair "$@"
+  if [ -z "${ACTSPACE_PAIR_ADDRESS:-}" ]; then
+    echo 'Cloud public IP differs from the network interface? Run actspace-agent pair --address YOUR_PUBLIC_IP.'
+  fi
 }
 if [ "${ACTSPACE_INSTALL_LIBRARY:-0}" != 1 ]; then install_agent "$@"; fi

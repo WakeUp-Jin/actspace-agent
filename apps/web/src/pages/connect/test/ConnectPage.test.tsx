@@ -64,6 +64,15 @@ it("tells a malformed connection code from a wrong pair code", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent("这不是连接码，应该像 actspace://1.2.3.4:4317/K7QD-M2XP");
 });
 
+it("shows the SSH tunnel code rejection under the connection code field", async () => {
+  const { store } = await realHosts({ pair: [] });
+  renderWithStore(store, <ConnectPage />);
+  await userEvent.type(screen.getByLabelText("连接码"), "actspace+ssh://EV:4317/K7QD-M2XP");
+  await userEvent.click(screen.getByRole("button", { name: "连接" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("手机端不能用 SSH 隧道连接码");
+  expect(store.getState().hosts).toHaveLength(0);
+});
+
 it("shows a wrong pair code under the pair code field", async () => {
   const { store } = await realHosts({ pair: [] });
   renderWithStore(store, <ConnectPage />);

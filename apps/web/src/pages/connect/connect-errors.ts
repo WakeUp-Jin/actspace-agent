@@ -11,7 +11,7 @@ export function revokedMessage(status: "revoked" | "unauthenticated" | string | 
 
 export function describeConnectError(error: unknown, mode: "code" | "manual"): ConnectMessage {
   const message = error instanceof Error && error.message ? error.message : "连接失败，请稍后再试";
-  if (message.startsWith("这不是连接码")) return { field: "connection-code", message };
+  if (message.startsWith("这不是连接码") || message.startsWith("手机端不能用 SSH")) return { field: "connection-code", message };
   if (message.startsWith("配对码无效")) return { field: mode === "manual" ? "code" : "connection-code", message };
   if (message.startsWith("连不上")) return { field: mode === "manual" ? "address" : "connection-code", message };
   if (message.startsWith("地址")) return { field: "address", message };

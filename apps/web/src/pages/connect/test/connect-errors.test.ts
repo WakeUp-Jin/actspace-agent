@@ -3,6 +3,9 @@ import { describeConnectError, revokedMessage } from "../connect-errors";
 it("puts a malformed connection code under the code field", () => {
   expect(describeConnectError(new Error("这不是连接码，应该像 actspace://1.2.3.4:4317/K7QD-M2XP"), "code")).toEqual({ field: "connection-code", message: "这不是连接码，应该像 actspace://1.2.3.4:4317/K7QD-M2XP" });
 });
+it("puts the SSH tunnel code rejection under the code field", () => {
+  expect(describeConnectError(new Error("手机端不能用 SSH 隧道连接码"), "code")).toEqual({ field: "connection-code", message: "手机端不能用 SSH 隧道连接码" });
+});
 it("puts a wrong pair code under the pair code field in manual mode", () => {
   const message = "配对码无效或已过期，请在服务器上运行 actspace-agent pair 重新生成";
   expect(describeConnectError(new Error(message), "manual")).toEqual({ field: "code", message });

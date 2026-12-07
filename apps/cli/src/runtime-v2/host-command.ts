@@ -4,6 +4,7 @@ import { assertNoLegacyPathEnv } from "@actspace/shared";
 import { startRemoteHost } from "./host";
 import { assertWorkspacesUsableInSandbox } from "@actspace/agent-host/node-ports";
 import { defaultHostConfigPath, defaultHostEnvPath, initSeedHome, loadEnvFileInto } from "./seed-home";
+import { createHostModelWriter } from "./seed-model";
 const dynamicImport = new Function("specifier", "return import(specifier)") as (specifier: string) => Promise<typeof import("@actspace/agent-host")>;
 export async function runHostCommand(argv: readonly string[]): Promise<number> {
   assertNoLegacyPathEnv(process.env);
@@ -32,7 +33,11 @@ export async function runHostCommand(argv: readonly string[]): Promise<number> {
   }
   // Keys the install and `model add` store in the home directory's secrets file; the process environment wins.
   await loadEnvFileInto(defaultHostEnvPath());
-  const config = await module.readHostConfig(configPath);
+  // `host serve` starts even when a configured provider has no key (an old host.json next to an emptied env file): it skips that provider and runs as a hand if none is left, so the desktop can set a model. `host check` stays strict.
+  const config = await module.readHostConfig(configPath, process.env, command === "check" ? {} : {
+    skipMissingCredentials: true,
+    onSkippedProvider: (id, keyEnv) => { process.stderr.write(`Warning: provider ${id} skipped: ${keyEnv} is not set; add it with "actspace-agent model add" or from the desktop.\n`); },
+  });
   // A workspace the sandbox cannot make writable would fail every command; say so now rather than at the first one.
   await assertWorkspacesUsableInSandbox(config, { configPath });
   if (command === "check") {
@@ -40,7 +45,9 @@ export async function runHostCommand(argv: readonly string[]): Promise<number> {
     if (config.webRoot && config.allowedOrigins.length === 0) process.stdout.write("Warning: webRoot is set but allowedOrigins is empty; only http://127.0.0.1 / localhost pages can connect to /rpc. Add the page origin (or \"*\") to allowedOrigins.\n");
     return 0;
   }
-  const host = await startRemoteHost(config, { mock, forceExit: () => process.exit(1) });
+  // `host.setModel` writes this process's own configuration and secrets file, which only this command knows the paths of.
+  const modelWriter = createHostModelWriter({ configPath, envPath: defaultHostEnvPath(), reader: module });
+  const host = await startRemoteHost(config, { mock, forceExit: () => process.exit(1), modelWriter });
   process.stdout.write(`${JSON.stringify({ hostId: host.hostId, address: config.listen.address, port: host.port, state: host.state() })}\n`);
   const stop = () => { void host.stop().catch(error => { process.stderr.write(`Host shutdown failed: ${String(error)}\n`); process.exitCode = 1; }); };
   process.once("SIGTERM", stop); process.once("SIGINT", stop);

@@ -49,7 +49,7 @@ const CASES: Record<string, Case> = {
   "settings.updateV4": { spec: contract.settings.updateV4, valid: [{ expectedRevision: "r1", namespace: "general", patch: {} }], invalid: [{ expectedRevision: "r1", namespace: "general" }, { expectedRevision: 1, namespace: "general", patch: {} }] },
   "settings.writeSystemPrompt": { spec: contract.settings.writeSystemPrompt, valid: [{ content: "" }], invalid: [{ content: null }] },
   "hosts.add": { spec: contract.hosts.add, valid: [{ name: "box", code: "123456", endpoint: { kind: "wss", url: "wss://h" } }], invalid: [{ name: "box", code: "123456" }, { name: "box", code: 123456, endpoint: {} }] },
-  "hosts.addByCode": { spec: contract.hosts.addByCode, valid: [{ code: "actspace://10.0.0.5:4317/K7QD-M2XP" }, { code: "x", requestId: "p1" }], invalid: [undefined, { code: 1 }, { code: "x", requestId: 1 }, "actspace://x"] },
+  "hosts.addByCode": { spec: contract.hosts.addByCode, valid: [{ code: "actspace://10.0.0.5:4317/K7QD-M2XP" }, { code: "x", requestId: "p1" }, { code: "x", address: "203.0.113.9" }], invalid: [undefined, { code: 1 }, { code: "x", requestId: 1 }, { code: "x", address: 1 }, "actspace://x"] },
   "hosts.setHandEnabled": { spec: contract.hosts.setHandEnabled, valid: [{ connectionId: "c1", enabled: false }], invalid: [undefined, { connectionId: "c1" }, { connectionId: "c1", enabled: "yes" }] },
   "hosts.cancelPairing": { spec: contract.hosts.cancelPairing, valid: [{ requestId: "p1" }], invalid: [undefined, { requestId: 1 }] },
   "hosts.remove": { spec: contract.hosts.remove, valid: ["c1"], invalid: [{ id: "c1" }] },
@@ -57,7 +57,24 @@ const CASES: Record<string, Case> = {
   "hosts.activate": { spec: contract.hosts.activate, valid: [null, "host:s1"], invalid: [undefined, 1] },
   "hosts.preview": { spec: contract.hosts.preview, valid: [{ hostId: "h", sessionId: "s", artifactId: "a" }], invalid: [{ hostId: "h", sessionId: "s" }] },
   "hosts.download": { spec: contract.hosts.download, valid: [{ hostId: "h", sessionId: "s", artifactId: "a" }], invalid: [{ hostId: "h", sessionId: 1, artifactId: "a" }] },
-  "hosts.call": { spec: contract.hosts.call, valid: [{ hostId: "h", method: "host.describe", params: {} }], invalid: [{ hostId: "h", method: "auth.pair", params: {} }, { hostId: "h", method: "nope", params: {} }, { hostId: "h", method: "host.describe", params: null }] },
+  "hosts.modelSources": { spec: contract.hosts.modelSources, valid: [undefined], invalid: [{}, "x"] },
+  "hosts.setModel": {
+    spec: contract.hosts.setModel,
+    valid: [
+      { hostId: "h", requestId: "r1", source: null },
+      { hostId: "h", requestId: "r1", source: { kind: "local", providerId: "openrouter", connectionId: "c1", model: "deepseek-chat" } },
+      { hostId: "h", requestId: "r1", source: { kind: "manual", type: "anthropic-messages", baseUrl: "https://relay.example", authScheme: "bearer", model: "m", key: "sk-x" } },
+    ],
+    invalid: [
+      undefined, { hostId: "h", requestId: "r1" }, { hostId: "h", source: null }, { hostId: 1, requestId: "r1", source: null },
+      { hostId: "h", requestId: "r1", source: { kind: "local", providerId: "nope", connectionId: "c1", model: "m" } },
+      { hostId: "h", requestId: "r1", source: { kind: "manual", type: "other", baseUrl: "https://x", model: "m", key: "k" } },
+      { hostId: "h", requestId: "r1", source: { kind: "manual", type: "openai-completions", baseUrl: "https://x", authScheme: "basic", model: "m", key: "k" } },
+      { hostId: "h", requestId: "r1", source: { kind: "manual", type: "openai-completions", baseUrl: "https://x", model: "m", key: "k".repeat(5000) } },
+      { hostId: "h", requestId: "r1", source: { kind: "other" } },
+    ],
+  },
+  "hosts.call": { spec: contract.hosts.call, valid: [{ hostId: "h", method: "host.describe", params: {} }], invalid: [{ hostId: "h", method: "auth.pair", params: {} }, { hostId: "h", method: "host.setModel", params: { model: null } }, { hostId: "h", method: "nope", params: {} }, { hostId: "h", method: "host.describe", params: null }] },
   // 资源监控、任务与审批
   "resourceMonitor.watch": { spec: contract.resourceMonitor.watch, valid: [true, false], invalid: [undefined, "true", 1] },
   "tasks.command": {

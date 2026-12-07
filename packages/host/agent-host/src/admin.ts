@@ -7,7 +7,7 @@ import { isRecord } from "@actspace/shared/host-protocol";
 import { writeDurableJson } from "./storage.js";
 export type AdminCommand = "status" | "pair" | "devices" | "revoke" | "stop";
 export interface AdminRequest { nonce: string; command: AdminCommand; deviceId?: string; force?: boolean; createdAt: number }
-/** Private local filesystem transport. No management method is exposed over the network. */
+/** Private local filesystem transport. The one exception to "no management method over the network" is `host.setModel` (rpc.ts): any paired device may change the Host's model. */
 export class HostAdmin {
   #lease: SessionWriterLease | undefined;
   #timer: ReturnType<typeof setInterval> | undefined;

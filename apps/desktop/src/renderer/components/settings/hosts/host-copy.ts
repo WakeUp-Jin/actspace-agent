@@ -1,6 +1,6 @@
 import type { HostConnection, HostConnectionState } from "@actspace/shared/host-protocol";
-import { connectionCodeEndpoint, parseConnectionCode } from "@actspace/shared/host-protocol";
-import type { RemoteHandToolStatus, RemoteHandView } from "@actspace/shared";
+import { connectionCodeEndpoint, formatConnectionCode, parseConnectionCode } from "@actspace/shared/host-protocol";
+import { isPrivateHostAddress, isReplacementHostText, type RemoteHandToolStatus, type RemoteHandView } from "@actspace/shared";
 
 // 「Agent 服务器」页的文案与纯函数：连接码解析、地址、状态、工具数、模型概述。
 
@@ -15,7 +15,7 @@ export const HOST_STATE_NAMES: Record<HostConnectionState, string> = {
 export function connectionError(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error);
   if (/System credential encryption|safeStorage\.(?:encryptString|decryptString)|errKCAuthFailed/i.test(text)) return "本机凭据存储不可用，无法安全保存或读取服务器授权。请检查系统钥匙串或密钥环的解锁状态与访问权限后重试；若配对码已被使用，请重新生成。";
-  if (/Invalid connection code/i.test(text)) return "连接码无效，请粘贴服务器上打印的以 actspace:// 开头的整行。";
+  if (/Invalid connection code/i.test(text)) return "连接码无效，请粘贴服务器上打印的以 actspace:// 或 actspace+ssh:// 开头的整行。";
   if (/Invalid URL|WSS URL|Invalid Host endpoint/.test(text)) return "请输入有效的服务器地址，例如 wss://agent.example.com/rpc。";
   if (/Pairing code.*invalid|expired/i.test(text)) return "配对码无效或已过期，请在服务器生成新的配对码后重试。";
   if (/already connected/.test(text)) return "这台服务器已经添加，请使用已有连接。";
@@ -30,21 +30,44 @@ export function connectionError(error: unknown): string {
 
 /** 从粘贴的文本里取出连接码：整行、前后带空白，或夹在终端输出里都行。 */
 export function extractConnectionCode(text: string): string {
-  const match = /actspace:\/\/\S+/.exec(text);
+  const match = /actspace(?:\+ssh)?:\/\/\S+/.exec(text);
   return (match ? match[0] : text).trim();
 }
 
-/** 连接码里的地址（`主机:端口`，IPv6 带方括号）；格式不对返回 null。 */
-export function connectionCodeAddress(text: string): string | null {
+const hostPort = (host: string, port: number) => `${host.includes(":") ? `[${host}]` : host}:${port}`;
+
+/** 粘贴的连接码解析结果：直连码带地址（和是不是内网地址），SSH 码带别名和端口；格式不对返回 null。 */
+export type ConnectionCodeInfo =
+  | { readonly kind: "direct"; readonly address: string; readonly host: string; readonly port: number; readonly privateAddress: boolean }
+  | { readonly kind: "ssh"; readonly alias: string; readonly port: number };
+
+export function describeConnectionCode(text: string): ConnectionCodeInfo | null {
   const parsed = parseConnectionCode(extractConnectionCode(text));
   if (!parsed) return null;
-  return `${parsed.host.includes(":") ? `[${parsed.host}]` : parsed.host}:${parsed.port}`;
+  if (parsed.kind === "ssh") return { kind: "ssh", alias: parsed.alias, port: parsed.port };
+  return { kind: "direct", address: hostPort(parsed.host, parsed.port), host: parsed.host, port: parsed.port, privateAddress: isPrivateHostAddress(parsed.host) };
+}
+
+/** 连接码里的地址（`主机:端口`，IPv6 带方括号）；SSH 码和格式不对的返回 null。 */
+export function connectionCodeAddress(text: string): string | null {
+  const info = describeConnectionCode(text);
+  return info?.kind === "direct" ? info.address : null;
+}
+
+/** 「公网地址」填的内容能不能替换码里的主机：空表示不改；其余必须换进去后仍是合法的连接码。 */
+export function addressOverrideValid(text: string, override: string): boolean {
+  const value = override.trim();
+  if (value === "") return true;
+  const parsed = parseConnectionCode(extractConnectionCode(text));
+  if (parsed?.kind !== "direct" || !isReplacementHostText(value)) return false;
+  const replaced = parseConnectionCode(formatConnectionCode({ ...parsed, host: value }));
+  return replaced?.kind === "direct" && replaced.host.toLowerCase() === value.replace(/^\[|\]$/g, "").toLowerCase();
 }
 
 /** 连接码对应的 WebSocket 地址；格式不对返回 null。 */
 export function connectionCodeUrl(text: string): string | null {
   const parsed = parseConnectionCode(extractConnectionCode(text));
-  return parsed ? connectionCodeEndpoint(parsed) : null;
+  return parsed?.kind === "direct" ? connectionCodeEndpoint(parsed) : null;
 }
 
 /** 列表行的地址：WebSocket 只显示 `主机:端口`，SSH 隧道显示 `SSH · 别名:端口`。 */

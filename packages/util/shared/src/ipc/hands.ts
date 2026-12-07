@@ -37,11 +37,16 @@ export type RemoteHandView = {
   tools: RemoteHandToolView[];
   /** 服务器命令沙箱可用与否；没取到清单时是 null。 */
   sandbox: boolean | null;
+  /** 服务器会回应 `host.setModel`（`capabilities.setModel`）；没有的旧服务器不显示「配置模型」。 */
+  canSetModel: boolean;
   /** 完整 Agent 配好的模型：数量和第一个的名字。 */
   modelCount: number;
   firstModel: string | null;
 };
 
 export type RemoteHandSetEnabledInput = { connectionId: string; enabled: boolean };
-/** 连接码 `actspace://主机:端口/配对码`；名称取服务器的主机名。 */
-export type AddHostByCodeInput = { code: string; requestId?: string };
+/**
+ * 连接码 `actspace://主机:端口/配对码` 或 `actspace+ssh://别名:端口/配对码`；名称取服务器的主机名（SSH 码取别名）。
+ * `address` 是「改用的地址」，只替换直连码的主机部分，端口和配对码不变；SSH 码不用它。
+ */
+export type AddHostByCodeInput = { code: string; requestId?: string; address?: string };

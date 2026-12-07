@@ -51,6 +51,7 @@
 - [Task / Run 生命周期](agent-plugin-runtime/agent-task-run-lifecycle.md)、[LLM Core Pi 收敛](agent-plugin-runtime/agent-llm-core-pi.md)、[契约矩阵生成](agent-plugin-runtime/agent-spec-contract-matrix-generation.md)、[测试分层](agent-plugin-runtime/agent-testing.md)。
 - 其余契约：[Agent scope 模型](agent-plugin-runtime/agent-spec-agent-scope-model.md)、[DSH 事件模型](agent-plugin-runtime/agent-spec-dsh-event-model.md)、[工具名契约](agent-plugin-runtime/agent-spec-tool-name-contract.md)、[Tool Runtime 边界](agent-plugin-runtime/agent-spec-tool-runtime-boundary.md)、[LLM Adapter](agent-plugin-runtime/agent-target-llm-adapter.md)；[契约矩阵](agent-plugin-runtime/agent-contract-matrix.generated.md)由脚本生成，不手改。
 - [种子 Agent 与「手」](agent-plugin-runtime/agent-core-seed-and-hand.md)（草稿）：装到服务器的小 Agent、不配模型时把工具交给桌面 Agent、连接码；界面方向已选，见 [demo](frontend/core-agent-connect-demo.html)。
+- [部署后直接可连、在桌面端配服务器的模型](agent-plugin-runtime/agent-seed-deploy-and-remote-model.md)（已实现）：部署命令打印公网直连码和 SSH 隧道码、粘贴时改内网地址、`host.setModel` 从桌面端配 / 换 / 移除服务器的模型、缺 key 时当「手」起来。
 - [Host 部署指南](agent-plugin-runtime/agent-host-guide.md)（含 `apps/web` 所连接的 Host）、[英语辅助学习插件](agent-plugin-runtime/agent-english-learning.md)（默认不加载）。
 
 ## 模型、上下文与工具

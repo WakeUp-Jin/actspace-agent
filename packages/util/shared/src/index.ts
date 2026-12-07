@@ -64,6 +64,7 @@ export * from "./deepseek-model-facts";
 
 export * from "./custom-model-reasoning";
 export * from "./custom-connection-address";
+export * from "./host-address";
 
 export * from "./context-projection";
 export * from "./context-entries";

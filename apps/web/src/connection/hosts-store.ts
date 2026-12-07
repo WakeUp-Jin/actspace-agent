@@ -80,6 +80,7 @@ export class HostsStore {
     if ("connectionCode" in input) {
       const parsed = parseConnectionCode(input.connectionCode);
       if (!parsed) throw new Error("这不是连接码，应该像 actspace://1.2.3.4:4317/K7QD-M2XP");
+      if (parsed.kind !== "direct") throw new Error("手机端不能用 SSH 隧道连接码");
       url = connectionCodeEndpoint(parsed); code = parsed.code;
     } else {
       url = normalizeHostUrl(input.address);

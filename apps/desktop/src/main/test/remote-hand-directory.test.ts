@@ -7,7 +7,7 @@ import type { RemoteHostRegistry } from "../remote-hosts/registry";
 const tool = (name: string) => ({ name, description: name, inputSchema: { type: "object" }, effects: [], concurrency: "read-only", modes: ["default"] });
 
 /** A registry stand-in with just the surface the directory reads. */
-function fixture(options: { role?: "hand" | "agent"; hand?: boolean; handEnabled?: boolean } = {}) {
+function fixture(options: { role?: "hand" | "agent"; hand?: boolean; handEnabled?: boolean; setModel?: boolean } = {}) {
   const role = options.role ?? "hand";
   let connections: HostConnection[] = [{ id: "c1", hostId: "h1", name: "Ubuntu Dev", endpoint: { kind: "wss", url: "ws://10.0.0.5:4317/rpc" }, state: "connected" }];
   let tools = [tool("read_file"), tool("bash"), tool("x".repeat(70))];
@@ -15,7 +15,7 @@ function fixture(options: { role?: "hand" | "agent"; hand?: boolean; handEnabled
   const listeners = new Set<() => void>();
   const eventListeners = new Set<(hostId: string, event: HostEvent) => void>();
   const call = vi.fn(async (_hostId: string, method: string) => {
-    if (method === "host.describe") return { hostName: "Ubuntu Dev", role, platform: { os: "linux", arch: "x64" }, capabilities: { hand: options.hand ?? role === "hand" }, models: role === "agent" ? [{ name: "claude" }] : [] };
+    if (method === "host.describe") return { hostName: "Ubuntu Dev", role, platform: { os: "linux", arch: "x64" }, capabilities: { hand: options.hand ?? role === "hand", ...(options.setModel ? { setModel: true } : {}) }, models: role === "agent" ? [{ name: "claude" }] : [] };
     if (method === "hand.tools") return { digest, workspaceRoot: "/srv/work", sandbox: "enforced", tools };
     throw new Error(`unexpected ${method}`);
   });
@@ -128,4 +128,24 @@ it("drops a removed connection and stops notifying after dispose", async () => {
   expect(notified).not.toHaveBeenCalled();
   expect(directory.servers()).toEqual([]);
   expect(directory.views()).toEqual([]);
+});
+
+it("shows whether the server can take a model from the desktop (capabilities.setModel) and counts each describe re-read", async () => {
+  const old = new RemoteHandDirectory();
+  const oldFixture = fixture();
+  old.attach(oldFixture.registry);
+  await settle();
+  expect(old.views()[0]).toMatchObject({ canSetModel: false });
+  expect(old.describedCount("h1")).toBe(1);
+
+  const directory = new RemoteHandDirectory();
+  const f = fixture({ setModel: true });
+  directory.attach(f.registry);
+  await settle();
+  expect(directory.views()[0]).toMatchObject({ canSetModel: true });
+  f.change({ state: "disconnected" });
+  f.change({ state: "connected" });
+  await settle();
+  expect(directory.describedCount("h1")).toBe(2);
+  expect(directory.describedCount("nope")).toBe(0);
 });

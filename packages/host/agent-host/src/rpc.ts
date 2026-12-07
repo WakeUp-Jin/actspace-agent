@@ -8,7 +8,7 @@ import type { AgentApplicationContract } from "@actspace/agent-service";
 import type { RuntimeJsonValue, TaskCommand, TaskConfiguration } from "@actspace/shared/runtime-v2";
 import { hostname } from "node:os";
 import { EMPTY_SUBAGENT_TREE, reduceSubagentTree, type SubagentTree } from "@actspace/shared/runtime-v2";
-import { HostError, HostRequestError, SESSION_PANELS, integerParam, isRecord, stringParam, type HandCallParams, type HandEvaluateParams, type HostDescribeResult, type HostMethod, type SessionPanelName, type SessionPanelResult } from "@actspace/shared/host-protocol";
+import { HostError, HostRequestError, SESSION_PANELS, formatHostBusyMessage, integerParam, isRecord, stringParam, type HandCallParams, type HandEvaluateParams, type HostBusyCounts, type HostDescribeResult, type HostMethod, type HostSetModelInput, type HostSetModelResult, type SessionPanelName, type SessionPanelResult } from "@actspace/shared/host-protocol";
 import type { HostHandPort } from "./hand-port.js";
 import type { HostConfig } from "./config.js";
 import type { HostRequestContext } from "./server.js";
@@ -53,6 +53,29 @@ function taskCommand(params: Params, config: HostConfig): TaskCommand {
     default: throw new HostRequestError("Invalid task command");
   }
 }
+/**
+ * `host.setModel` 写配置的实现。Host 核心拿不到配置文件路径，由启动它的一方（`host-command.ts`）提供。
+ * 它整体校验新配置并写入配置文件和 env 文件（key 只进 env 文件）：校验不过返回 `ok: false` 和原因，什么都没改；写入失败直接抛出。
+ */
+export interface HostModelWriter {
+  write(model: HostSetModelInput | null): Promise<{ readonly ok: true } | { readonly ok: false; readonly reason: string }>;
+}
+const PROVIDER_TYPES = ["openai-completions", "openai-responses", "anthropic-messages"] as const;
+function setModelInput(params: Params): HostSetModelInput | null {
+  fields(params, ["model"]);
+  if (params.model === null) return null;
+  const input = params.model;
+  if (!isRecord(input)) throw new HostRequestError("Invalid model");
+  fields(input, ["providerId", "type", "baseUrl", "authScheme", "model", "key"]);
+  if (!(PROVIDER_TYPES as readonly unknown[]).includes(input.type)) throw new HostRequestError("Invalid type");
+  if (input.authScheme !== undefined && input.authScheme !== "bearer" && input.authScheme !== "x-api-key") throw new HostRequestError("Invalid authScheme");
+  const key = stringParam(input, "key", 4096);
+  if (/[\r\n]/.test(key)) throw new HostRequestError("Invalid key");
+  return {
+    providerId: stringParam(input, "providerId", 128), type: input.type as HostSetModelInput["type"], baseUrl: stringParam(input, "baseUrl", 2048),
+    ...(input.authScheme === undefined ? {} : { authScheme: input.authScheme }), model: stringParam(input, "model", 512), key,
+  };
+}
 export interface HostRpcOptions {
   application: AgentApplicationContract;
   config: HostConfig;
@@ -70,6 +93,14 @@ export interface HostRpcOptions {
   agents?: import("./lifecycle.js").HostAgentsPort;
   /** 服务器的显示名字，默认取主机名。 */
   hostName?: string;
+  /** `host.setModel` 的实现；没有就不回应它，`host.describe` 也不声明 `capabilities.setModel`。 */
+  modelWriter?: HostModelWriter;
+  /** 进行中的 run、子 Agent、有后台命令的会话个数（手的工具调用由这里自己数）。 */
+  busy?(): Promise<Omit<HostBusyCounts, "tools">>;
+  /** 回复发出后让服务器正常停机（由服务管理器拉起）。 */
+  scheduleStop?(): void;
+  /** 读 `INVOCATION_ID` 用，测试可替换。 */
+  env?: NodeJS.ProcessEnv;
 }
 const PERMISSION_MODES = ["default", "full-access", "auto-review"] as const;
 function permissionMode(params: Params): HandEvaluateParams["permissionMode"] {
@@ -87,11 +118,13 @@ function noModel(): HostError {
 export class HostRpc {
   /** 子 Agent 面板的折叠结果，按会话缓存，只往后追加。 */
   readonly #subagentTrees = new Map<string, { lastSeq: number; tree: SubagentTree }>();
+  #handCalls = 0;
+  #changingModel = false;
   constructor(private readonly options: HostRpcOptions) {}
   async dispatch(method: HostMethod, params: Params, context: HostRequestContext): Promise<unknown> {
     const { application: app, config, approvals, observations, uploads } = this.options;
     const state = this.options.state();
-    const mutating = ["sessions.create", "sessions.fork", "sessions.update", "tasks.submit", "uploads.begin", "uploads.write", "uploads.finish", "files.reference", "hand.call"].includes(method)
+    const mutating = ["sessions.create", "sessions.fork", "sessions.update", "tasks.submit", "uploads.begin", "uploads.write", "uploads.finish", "files.reference", "hand.call", "host.setModel"].includes(method)
       || (method === "tasks.command" && !["snapshot", "stop", "cancel"].includes(String(params.op)));
     if (state !== "ready" && mutating) throw new HostError(state === "blocked" ? "RECOVERY_BLOCKED" : "MAINTENANCE", "Host is not accepting new work");
     switch (method) {
@@ -104,10 +137,11 @@ export class HostRpc {
           role: config.providers.length ? "agent" : "hand",
           hostName: this.options.hostName ?? config.hostName ?? hostname(),
           platform: { os: process.platform, arch: process.arch },
-          capabilities: { terminal: false, gitReview: false, browser: false, ...(this.options.hand ? { hand: true } : {}), panels: true },
+          capabilities: { terminal: false, gitReview: false, browser: false, ...(this.options.hand ? { hand: true } : {}), panels: true, ...(this.options.modelWriter ? { setModel: true } : {}) },
         };
         return described;
       }
+      case "host.setModel": return this.#setModel(setModelInput(params), context);
       case "sessions.list": fields(params, []); return this.#visible(await app.listSessions());
       case "sessions.browse": {
         fields(params, ["workspaceRoot", "pinned", "after"]);
@@ -277,7 +311,8 @@ export class HostRpc {
           toolName: stringParam(params, "toolName", 128), arguments: handArguments(params), permissionMode: permissionMode(params), approved: params.approved,
           ...(sessionGrant ? { sessionGrant } : {}),
         };
-        return this.#hand().call(context.deviceId, input);
+        this.#handCalls++;
+        try { return await this.#hand().call(context.deviceId, input); } finally { this.#handCalls--; }
       }
       case "hand.cancel": fields(params, ["sessionId", "callId"]); return this.#hand().cancel(context.deviceId, { sessionId: stringParam(params, "sessionId", 128), callId: stringParam(params, "callId", 128) });
       case "hand.result": {
@@ -288,6 +323,25 @@ export class HostRpc {
       }
       default: throw new HostRequestError("Host method is not implemented");
     }
+  }
+  /**
+   * 只在空闲时接受；先整体校验再写（`modelWriter` 负责）；回复发出后正常停机，不在 systemd 下（没有 `INVOCATION_ID`）就只写配置。
+   * 参数里有 key：这个方法的参数不写进任何日志，错误消息也不含 key。
+   */
+  async #setModel(model: HostSetModelInput | null, context: HostRequestContext): Promise<HostSetModelResult> {
+    const { modelWriter, busy } = this.options;
+    if (!modelWriter) throw new HostError("FORBIDDEN", "This Host cannot change its model");
+    if (this.#changingModel) throw new HostError("CONFLICT", "Another model change is in progress", true);
+    this.#changingModel = true;
+    try {
+      const counts = { ...(await busy?.() ?? { runs: 0, subagents: 0, background: 0 }), tools: this.#handCalls };
+      if (counts.runs + counts.subagents + counts.background + counts.tools > 0) throw new HostError("CONFLICT", formatHostBusyMessage(counts), true);
+      const written = await modelWriter.write(model);
+      if (!written.ok) throw new HostRequestError(`Invalid model configuration: ${written.reason}`);
+    } finally { this.#changingModel = false; }
+    if ((this.options.env ?? process.env).INVOCATION_ID === undefined || !this.options.scheduleStop) return { restart: "manual" };
+    context.afterReply(() => this.options.scheduleStop!());
+    return { restart: "scheduled" };
   }
   #hand(): HostHandPort {
     if (!this.options.hand) throw new HostError("FORBIDDEN", "This Host does not provide hand tools");

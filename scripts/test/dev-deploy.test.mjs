@@ -18,7 +18,7 @@ const fs = require('node:fs');
 const name = require('node:path').basename(process.argv[1]), args = process.argv.slice(2);
 fs.appendFileSync(process.env.TRACE, JSON.stringify({name,args})+'\\n');
 if (process.env.FAIL_STEP && args.join(' ').includes(process.env.FAIL_STEP)) process.exit(9);
-if (args[0] === '-G') console.log('hostname 192.0.2.10');
+if (args[0] === '-G' && !process.env.NO_HOSTNAME) console.log('hostname ' + (process.env.HOSTNAME_VALUE ?? '192.0.2.10'));
 `;
     for (const name of ["ssh", "scp", "pnpm"]) writeFileSync(join(root, "mocks", name), mock, { mode: 0o755 });
     const run = (args, extra = {}) => spawnSync(process.execPath, [join(root, "scripts/dev-deploy.mjs"), ...args], { encoding: "utf8", env: { ...process.env, PATH: `${join(root, "mocks")}:${process.env.PATH}`, TRACE: trace, ...extra } });
@@ -29,11 +29,22 @@ if (args[0] === '-G') console.log('hostname 192.0.2.10');
 test("agent builds, uploads matching archives and installs locally in order", () => fixture(({ run, calls }) => {
   assert.equal(run(["agent", "EV2"]).status, 0);
   const rows = calls();
-  assert.deepEqual(rows.map(row => row.name), ["pnpm", "ssh", "scp", "ssh"]);
+  assert.deepEqual(rows.map(row => row.name), ["pnpm", "ssh", "ssh", "scp", "ssh"]);
   assert.deepEqual(rows[0].args, ["release:agent-cli"]);
-  assert.deepEqual(rows[1].args, ["EV2", "rm -rf ~/actspace-dev && mkdir -p ~/actspace-dev"]);
-  assert.deepEqual(rows[2].args, ["dist/agent-cli-release/agent-cli-1.2.3.tgz", "dist/agent-cli-release/agent-cli-linux-arm64-1.2.3.tgz", "dist/agent-cli-release/agent-cli-linux-x64-1.2.3.tgz", "scripts/agent-cli/install.sh", "EV2:actspace-dev/"]);
-  assert.deepEqual(rows[3].args, ["EV2", "ACTSPACE_PACKAGE_DIR=~/actspace-dev sh ~/actspace-dev/install.sh"]);
+  assert.deepEqual(rows[1].args, ["-G", "EV2"]);
+  assert.deepEqual(rows[2].args, ["EV2", "rm -rf ~/actspace-dev && mkdir -p ~/actspace-dev"]);
+  assert.deepEqual(rows[3].args, ["dist/agent-cli-release/agent-cli-1.2.3.tgz", "dist/agent-cli-release/agent-cli-linux-arm64-1.2.3.tgz", "dist/agent-cli-release/agent-cli-linux-x64-1.2.3.tgz", "scripts/agent-cli/install.sh", "EV2:actspace-dev/"]);
+  assert.deepEqual(rows[4].args, ["EV2", "ACTSPACE_PACKAGE_DIR=~/actspace-dev ACTSPACE_PAIR_ADDRESS=192.0.2.10 ACTSPACE_SSH_ALIAS=EV2 sh ~/actspace-dev/install.sh"]);
+}));
+test("agent without a HostName fails before uploading", () => fixture(({ run, calls }) => {
+  const result = run(["agent", "EV2", "--skip-build"], { NO_HOSTNAME: "1" });
+  assert.equal(result.status, 1); assert.match(result.stderr, /returned no HostName/);
+  assert.ok(calls().every(row => row.name !== "scp"));
+}));
+test("agent rejects a HostName with unsupported characters", () => fixture(({ run, calls }) => {
+  const result = run(["agent", "EV2", "--skip-build"], { HOSTNAME_VALUE: "1.2.3.4;rm" });
+  assert.equal(result.status, 1); assert.match(result.stderr, /unsupported HostName/);
+  assert.ok(calls().every(row => row.name !== "scp"));
 }));
 test("web uses requested port in user service and resolves HostName for http address", () => fixture(({ run, calls }) => {
   const result = run(["web", "EV2", "--port", "4400"]);
@@ -62,7 +73,7 @@ test("invalid arguments exit 2", () => fixture(({ run }) => {
 test("remote failure identifies the step and stops further commands", () => fixture(({ run, calls }) => {
   const result = run(["agent", "EV2", "--skip-build"], { FAIL_STEP: "rm -rf" });
   assert.equal(result.status, 1); assert.match(result.stderr, /agent prepare failed/);
-  assert.equal(calls().length, 1);
+  assert.equal(calls().length, 2);
 }));
 test("disabled linger fails before uploading web files", () => fixture(({ run, calls }) => {
   const result = run(["web", "EV2", "--skip-build"], { FAIL_STEP: "loginctl show-user" });
