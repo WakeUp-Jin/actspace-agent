@@ -76,6 +76,13 @@ export function request(address: string, command: Command, token?: string): Prom
     socket.on("close", () => { if (!settled) fail(new Error("Entrance closed")); });
   });
 }
+/** 沙箱挡套接字时（Codex 的 workspace-write 会，EPERM）明说原因和办法，让引擎第一次重试就知道要放开权限。 */
+export function connectFailureMessage(error: unknown): string {
+  const code = (error as { code?: unknown } | null)?.code;
+  return code === "EPERM" || code === "EACCES"
+    ? "连不上 ActSpace：本机套接字被沙箱拦住了（" + code + "）。请在沙箱外重试同一条命令（申请放开沙箱权限，不要改命令）"
+    : "连不上 ActSpace，它可能没在运行";
+}
 export async function main(argv = process.argv.slice(2)): Promise<number> {
   if (argv[0] === "--version" && argv.length === 1) { console.log("0.1.0"); return 0; }
   let command: Command;
@@ -89,5 +96,5 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
     if (!response.ok) { console.error(`${response.error?.code}: ${response.error?.message}`); return 1; }
     console.log(JSON.stringify(response.result));
     return 0;
-  } catch { console.error("连不上 ActSpace，它可能没在运行"); return 3; }
+  } catch (error) { console.error(connectFailureMessage(error)); return 3; }
 }

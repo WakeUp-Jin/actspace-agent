@@ -75,3 +75,9 @@ it.skipIf(process.platform === "win32")("uses ACTSPACE_NODE for the launcher and
   const { readFile } = await import("node:fs/promises");
   expect(await readFile(trace, "utf8")).toBe("1");
 });
+
+it("tells the engine a sandbox-blocked socket (EPERM) from a missing entrance (Codex workspace-write, acceptance E10)", async () => {
+  const { connectFailureMessage } = await import("../index.js");
+  expect(connectFailureMessage(Object.assign(new Error("connect EPERM"), { code: "EPERM" }))).toContain("沙箱");
+  expect(connectFailureMessage(Object.assign(new Error("connect ENOENT"), { code: "ENOENT" }))).toBe("连不上 ActSpace，它可能没在运行");
+});
