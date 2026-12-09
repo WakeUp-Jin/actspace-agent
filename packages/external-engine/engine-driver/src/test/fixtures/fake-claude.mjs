@@ -14,6 +14,13 @@ if (scenario === "startup-error") {
   console.error("fixture startup failed\nsecond error line");
   process.exit(1);
 }
+// 真 CLI 握手回包里 `models` 的形状：CLI 自己的 default、带说明的、只有显示名的、不支持强度的。
+const INIT_MODELS = [
+  { value: "default", displayName: "Default (recommended)", description: "Use the default model (currently Fake Opus 9)", supportsEffort: true, supportedEffortLevels: ["low", "high"] },
+  { value: "opus", displayName: "Opus", description: "Fake Opus 9 · Best for everyday tasks", supportsEffort: true, supportedEffortLevels: ["low", "high", "max"] },
+  { value: "sonnet", displayName: "Sonnet", supportsEffort: true, supportedEffortLevels: ["low"] },
+  { value: "haiku", description: "Fake Haiku 9 · Fastest", supportsEffort: false },
+];
 const send = (value) => process.stdout.write(JSON.stringify(value) + "\n");
 let turn = 0,
   active = false;
@@ -82,6 +89,15 @@ input.on("line", (line) => {
   trace(m);
   if (m.type === "control_request") {
     if (scenario === "silent" || (scenario === "stubborn" && m.request.subtype === "interrupt")) return;
+    if (m.request.subtype === "initialize") {
+      if (scenario === "model-timeout") return;
+      if (scenario === "model-error") {
+        send({ type: "control_response", response: { subtype: "error", request_id: m.request_id, error: "init failed" } });
+        return;
+      }
+      send({ type: "control_response", response: { subtype: "success", request_id: m.request_id, response: { models: INIT_MODELS } } });
+      return;
+    }
     send({ type: "control_response", response: { subtype: "success", request_id: m.request_id, response: {} } });
     if (m.request.subtype === "interrupt" && active) {
       send({ type: "result", subtype: "success", is_error: false });

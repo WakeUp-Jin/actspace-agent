@@ -42,6 +42,14 @@ export interface ClaudeResponse {
   response: unknown;
   error?: unknown;
 }
+/** `initialize` 回包 `models` 里的一项。 */
+export interface ClaudeModelInfo {
+  value?: unknown;
+  displayName?: unknown;
+  description?: unknown;
+  supportsEffort?: unknown;
+  supportedEffortLevels?: unknown;
+}
 export interface ClaudeMessage {
   type: string;
   response?: ClaudeResponse;

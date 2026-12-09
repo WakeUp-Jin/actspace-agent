@@ -1,12 +1,17 @@
 import { useState } from "react";
-import type { AgentDetail, AgentModelRef, SpaceMemberView } from "@actspace/shared";
+import type { AgentDetail, AgentEngine, AgentEngineModel, AgentModelRef, SpaceMemberView } from "@actspace/shared";
 import { getAgentDetail, updateAgent } from "../../../api/agents";
 import { describeFailure, useAsyncLoad } from "../../../hooks/use-async-load";
 import { Button } from "../../ui/Button";
+import { Select } from "../../ui/Select";
 import { Dialog, DialogContent, DialogFooter, DialogTitle } from "../../ui/Dialog";
 import { AgentAvatar } from "../avatar/AgentAvatar";
 import { FormError, FormField } from "../roster/FormField";
 import { LoadFailure, LoadingNote } from "../roster/LoadNotice";
+import { EngineListFailure, useEngineModelPicker } from "../roster/EngineConfig";
+import { ENGINE_META, engineOfAgentId } from "../roster/engine-agent";
+import { TemporaryTag } from "../roster/TemporaryTag";
+import { useEngineStatus } from "../model/use-engine";
 import { notifySpace } from "../toast/space-toast";
 import { AgentModelSelect } from "./AgentModelSelect";
 import { DIALOG_TITLE_CLASS, guardedOpenChange } from "./dialog-parts";
@@ -16,6 +21,36 @@ const CHIP_CLASS = "inline-flex h-5 items-center rounded-act-xs bg-surface-subtl
 function sameModel(a: AgentModelRef | null, b: AgentModelRef | null): boolean {
   if (a === null || b === null) return a === b;
   return a.model === b.model && (a.connectionId ?? "") === (b.connectionId ?? "") && a.thinking === b.thinking;
+}
+
+function sameEngineModel(a: AgentEngineModel | undefined, b: AgentEngineModel | undefined): boolean {
+  return (a?.model ?? "") === (b?.model ?? "") && (a?.effort ?? "") === (b?.effort ?? "");
+}
+
+/** 外部引擎 Agent 的模型和推理强度：列表来自引擎自己（`claude` / `codex`），不是 ActSpace 的模型连接。 */
+function EngineModelFields({ engine, value, onChange, disabled }: {
+  engine: AgentEngine;
+  value: AgentEngineModel | undefined;
+  onChange: (next: AgentEngineModel) => void;
+  disabled: boolean;
+}) {
+  const status = useEngineStatus(engine);
+  const available = status.status === "ready" && status.available;
+  const picker = useEngineModelPicker(engine, available, value);
+  const locked = disabled || status.status === "loading" || picker.waiting;
+  const placeholder = status.status === "loading" || picker.waiting ? "读取中…" : undefined;
+  const name = ENGINE_META[engine].name;
+  return (
+    <>
+      <FormField label="模型">
+        <Select ariaLabel={`${name} 的模型`} value={value?.model ?? ""} options={picker.modelOptions} disabled={locked} placeholder={placeholder} className="w-full" onValueChange={(model) => onChange(picker.next({ model }))} />
+      </FormField>
+      <FormField label="推理强度">
+        <Select ariaLabel={`${name} 的推理强度`} value={value?.effort ?? ""} options={picker.effortOptions} disabled={locked} placeholder={placeholder} className="w-full" onValueChange={(effort) => onChange(picker.next({ effort }))} />
+      </FormField>
+      {picker.listFailed ? <EngineListFailure engine={engine} onRetry={picker.reload} /> : null}
+    </>
+  );
 }
 
 function ConfigSummary({ config }: { config: AgentDetail["config"] }) {
@@ -44,20 +79,23 @@ function SettingsBody({ member, pending, setPending, onOpenChange }: {
     if (!detail) throw new Error("这个 Agent 已被删除。");
     return detail;
   }, [member.agentId]);
-  // 用户改过才记下；没改时跟着读回来的当前值走。
+  // 用户改过才记下；没改时跟着读回来的当前值走。外部引擎 Agent 改的是 `engineModel`，普通 Agent 改的是 `model`。
   const [draft, setDraft] = useState<{ readonly model: AgentModelRef | null } | null>(null);
+  const [engineDraft, setEngineDraft] = useState<AgentEngineModel | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const engine = engineOfAgentId(member.agentId);
   const detail = state.status === "ready" ? state.value : null;
   const model = draft ? draft.model : (detail?.agent.model ?? null);
-  const changed = detail !== null && !sameModel(model, detail.agent.model);
+  const engineModel = engineDraft ?? detail?.agent.engineModel;
+  const changed = detail !== null && (engine ? !sameEngineModel(engineModel, detail.agent.engineModel) : !sameModel(model, detail.agent.model));
 
   const save = async () => {
     if (!detail || !changed || pending) return;
     setPending(true);
     setError(null);
     try {
-      await updateAgent(member.agentId, { model });
+      await updateAgent(member.agentId, engine ? { engineModel: engineModel ?? {} } : { model });
       notifySpace("模型已改");
       setPending(false);
       onOpenChange(false);
@@ -74,6 +112,7 @@ function SettingsBody({ member, pending, setPending, onOpenChange }: {
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="truncate text-act-md font-semibold text-text-main">{member.name}</span>
+            {engine ? <TemporaryTag /> : null}
             {member.local ? <span className={CHIP_CLASS}>只在这个 Space</span> : null}
           </div>
           {member.description ? <p className="mt-0.5 text-act-xs leading-relaxed text-text-muted">{member.description}</p> : null}
@@ -81,7 +120,9 @@ function SettingsBody({ member, pending, setPending, onOpenChange }: {
       </div>
       {state.status === "loading" ? <LoadingNote /> : null}
       {state.status === "error" ? <LoadFailure message={state.message} onRetry={reload} /> : null}
-      {detail ? (
+      {detail && engine ? (
+        <EngineModelFields engine={engine} value={engineModel} onChange={setEngineDraft} disabled={pending} />
+      ) : detail ? (
         <>
           <FormField label="模型" hint="改的是这个 Agent 的模型，所有地方都生效。">
             <AgentModelSelect value={model} onChange={(next) => setDraft({ model: next })} disabled={pending} ariaLabel="模型" />
@@ -100,7 +141,7 @@ function SettingsBody({ member, pending, setPending, onOpenChange }: {
   );
 }
 
-/** 成员设置弹窗（规范第 8 节）：模型下拉改的是这个 Agent 本身；配置只读。 */
+/** 成员设置弹窗（规范第 8 节）：模型下拉改的是这个 Agent 本身；配置只读。外部引擎 Agent 只有引擎自己的模型和推理强度，没有配置。 */
 export function MemberSettingsDialog({ open, onOpenChange, member }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;

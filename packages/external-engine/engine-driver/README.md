@@ -7,7 +7,7 @@
 公开入口导出 `createEngineDetector`、`detectEngine`、`listModels`、`startEngine`、`claudeRecordPath`、`EngineStartError` 及相应类型。
 
 - `detectEngine` 默认读取登录 shell 的 PATH，并补上当前进程的 PATH；注入 `env` 时直接按所给 PATH 查找。候选依次执行 `--version`，每个最多 5 秒，跳过坏安装。`detectEngine` 每次都重新查；要缓存用 `createEngineDetector()`，每个检测器自己持有缓存（60 秒，最多 32 个环境，缓存不放在模块里，插件副本才不会各查各的）；全部候选失败时返回第一个错误的第一行。
-- `listModels` 对 Claude 返回固定别名，对 Codex 临时启动 app-server 读取模型和强度，10 秒内失败返回空列表。
+- `listModels` 临时启动 CLI 问一次就关：Claude 读 stream-json `initialize` 回包里的 `models`（跳过 `default`，名字取说明里「·」前那段），Codex 读 app-server 的 `model/list`；10 秒内失败返回空列表。
 - `startEngine` 在 15 秒内完成初始化；`command` 可指定假 CLI，`env` 合并在进程环境上。启动参数始终关闭用户钩子，不修改用户设置文件。
 - `send` 开始一轮，消费 `events` 到 `turn-end` 后可以再次调用。`steer` 要求有进行中的对话；`interrupt` 保留进程。`close` 先中断并关闭标准输入，2 秒未退出即强制结束，可重复调用。Claude Code 把运行中收到的 `steer` 排队：工具边界之后才到的，会在 `result` 之后另起一段（先发 `system init`）才回答；所以发过 `steer` 后收到 `result` 要再等 400 ms 看有没有 `init`，有就接着这一轮，没有才发 `turn-end`。
 - 审批事件交给调用方；`respond` 仅同意一次或拒绝。Codex 自动放行前缀只匹配完整命令词，拆开 shell 包装后检查；复合命令、换行命令和命令替换继续交给审批。
@@ -40,7 +40,7 @@
 | `thinking` | Claude 独有：独立的 thinking 块后发文字，检查块编号和 thinking 的归属 |
 | `auto-prefix` | Codex 独有：请求批准 `/bin/zsh -lc 'actspace space board'`，供前缀放行测试 |
 | `question` | Codex 独有：发提问请求，等自动拒绝后结束 |
-| `model-error` / `model-timeout` | Codex 独有：模型请求报错 / 不答复；默认其他剧本返回一个带 low/high 强度的模型 |
+| `model-error` / `model-timeout` | 模型请求报错 / 不答复（Claude 是 `initialize`，Codex 是 `model/list`）；其他剧本 Codex 返回一个带 low/high 强度的模型，Claude 的 `initialize` 回包带 `default`、带说明的、只有显示名的、不支持强度的四种模型 |
 
 `fake-thread` / `/fake/rollout.jsonl` 是 Codex 的会话编号和记录路径。Claude 用启动时传入的 session id 和工作目录计算路径。假 CLI 不创建引擎自己的记录文件，运行器的日志由调用方创建。
 

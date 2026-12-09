@@ -1,4 +1,4 @@
-import { ClaudeProcess } from "./claude.js";
+import { ClaudeProcess, claudeModels } from "./claude.js";
 import { CodexProcess } from "./codex.js";
 import { detectEngine } from "./detect.js";
 import { firstLine, record, withTimeout } from "./process.js";
@@ -31,17 +31,38 @@ export async function startEngine(engine: EngineId, opts: EngineStartOptions): P
     throw new EngineStartError(firstLine(error));
   }
 }
-const CLAUDE_MODELS: readonly EngineModelOption[] = Object.freeze(
-  ["fable", "opus", "sonnet"].map((id) =>
-    Object.freeze({ id, label: id, efforts: Object.freeze(["low", "medium", "high", "xhigh", "max"]) }),
-  ),
-);
+/** 引擎账号能用的模型：临时起一个 CLI 进程问一次就关掉，10 秒内拿不到返回空列表。 */
 export function listModels(
   engine: EngineId,
   opts: { env?: NodeJS.ProcessEnv } = {},
 ): Promise<readonly EngineModelOption[]> {
-  if (engine === "claude-code") return Promise.resolve(CLAUDE_MODELS);
-  return codexModels(opts);
+  return engine === "claude-code" ? claudeListModels(opts) : codexModels(opts);
+}
+/** Claude Code 没有列模型的命令；stream-json 握手（`initialize`）的回包里带着，握手不调模型、不留会话记录。 */
+async function claudeListModels(opts: { env?: NodeJS.ProcessEnv }): Promise<readonly EngineModelOption[]> {
+  let driver: ClaudeProcess | undefined;
+  let cancelled = false;
+  try {
+    return await withTimeout(
+      (async () => {
+        const availability = await detectEngine("claude-code", opts);
+        if (!availability.command || cancelled) return [];
+        driver = new ClaudeProcess(availability.command, { cwd: process.cwd(), permission: "ask", env: definedEnv(opts.env) });
+        await driver.initialize();
+        return claudeModels(driver.initInfo);
+      })(),
+      10_000,
+      "Claude Code 模型列表请求超时",
+    );
+  } catch {
+    return [];
+  } finally {
+    cancelled = true;
+    if (driver) await driver.abortStart();
+  }
+}
+function definedEnv(env: NodeJS.ProcessEnv | undefined): Record<string, string> {
+  return Object.fromEntries(Object.entries(env ?? {}).filter((pair): pair is [string, string] => pair[1] !== undefined));
 }
 async function codexModels(opts: { env?: NodeJS.ProcessEnv }): Promise<readonly EngineModelOption[]> {
   let driver: CodexProcess | undefined;
@@ -51,10 +72,7 @@ async function codexModels(opts: { env?: NodeJS.ProcessEnv }): Promise<readonly 
       (async () => {
         const availability = await detectEngine("codex", opts);
         if (!availability.command || cancelled) return [];
-        const env = Object.fromEntries(
-          Object.entries(opts.env ?? {}).filter((pair): pair is [string, string] => pair[1] !== undefined),
-        );
-        driver = new CodexProcess(availability.command, { cwd: process.cwd(), permission: "ask", env });
+        driver = new CodexProcess(availability.command, { cwd: process.cwd(), permission: "ask", env: definedEnv(opts.env) });
         await driver.initialize(false);
         const models: EngineModelOption[] = [];
         let cursor: string | undefined;

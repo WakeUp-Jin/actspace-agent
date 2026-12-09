@@ -8,11 +8,12 @@ import type {
   ClaudeBlock,
   ClaudeEvent,
   ClaudeMessage,
+  ClaudeModelInfo,
   ClaudeRequest,
   ClaudeResponse,
   ClaudeUsage,
 } from "./protocol.js";
-import type { EngineEvent, EngineStartOptions } from "./types.js";
+import type { EngineEvent, EngineModelOption, EngineStartOptions } from "./types.js";
 
 /** 有没确认的 steer 时，`result` 之后等 CLI 的 `system init`（实测 15 ms 内到）的时间。 */
 const STEER_SETTLE_MS = 400;
@@ -25,6 +26,30 @@ export function claudeRecordPath(cwd: string, sessionId: string, home = homedir(
     /* Same encoding for directories not created yet. */
   }
   return join(home, ".claude", "projects", path.replace(/[^a-zA-Z0-9]/g, "-"), `${sessionId}.jsonl`);
+}
+/**
+ * 从握手回包的 `models` 取可选模型。跳过 CLI 自己的 `default`（界面有「默认」）；
+ * 名字取说明里「·」前那段（如「Opus 5.5」），没有就用显示名。
+ */
+export function claudeModels(initInfo: unknown): EngineModelOption[] {
+  const listed = record<{ models?: unknown }>(initInfo).models;
+  const models: EngineModelOption[] = [];
+  for (const raw of Array.isArray(listed) ? listed : []) {
+    const model = record<ClaudeModelInfo>(raw);
+    if (typeof model.value !== "string" || !model.value || model.value === "default") continue;
+    const named = typeof model.description === "string" ? model.description.split(" · ")[0]?.trim() : "";
+    models.push({
+      id: model.value,
+      label: named || (typeof model.displayName === "string" && model.displayName) || model.value,
+      efforts:
+        model.supportsEffort === false
+          ? []
+          : (Array.isArray(model.supportedEffortLevels) ? model.supportedEffortLevels : []).filter(
+              (effort): effort is string => typeof effort === "string",
+            ),
+    });
+  }
+  return models;
 }
 export class ClaudeProcess extends DriverProcess {
   readonly engine = "claude-code";
@@ -77,8 +102,10 @@ export class ClaudeProcess extends DriverProcess {
       (error) => this.exit(error),
     );
   }
+  /** 握手回包；里面的 `models` 是这个账号能用的模型。 */
+  initInfo: unknown;
   async initialize(): Promise<void> {
-    await this.#control({ subtype: "initialize" });
+    this.initInfo = await this.#control({ subtype: "initialize" });
   }
   async send(text: string): Promise<void> {
     this.begin();
