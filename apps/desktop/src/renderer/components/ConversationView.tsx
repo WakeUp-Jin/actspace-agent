@@ -38,7 +38,7 @@ import { useDraftAgentId } from "../session/draft-agent-store";
 import { useAgent } from "./space/model/use-roster";
 import { useSpaceNav } from "./space/nav/space-nav-context";
 import { AgentSessionBanner } from "./space/roster/AgentSessionBanner";
-import { engineOfAgent, engineOfAgentId } from "./space/roster/engine-agent";
+import { engineOfAgent, engineOfAgentId, hasNarrowInput } from "./space/roster/engine-agent";
 import { GrownAgentCard } from "./space/roster/GrownAgentCard";
 import { NewSessionAgentChip, NewSessionHero, newSessionPlaceholder } from "./space/roster/NewSessionAgentPicker";
 
@@ -76,7 +76,6 @@ export function ConversationView({
   isSessionReady = true,
   reviewSummary,
   onOpenReview,
-  onConnectHost,
   activeView = "chat",
   permissionControl,
   focusRequest = 0,
@@ -91,8 +90,6 @@ export function ConversationView({
   isSessionReady?: boolean;
   reviewSummary?: ComposerReviewSummary | null;
   onOpenReview?: () => void;
-  /** 运行位置菜单的「连接远端机器…」：打开 设置 › Agent 服务器。 */
-  onConnectHost?: () => void;
   activeView?: SessionMainView;
   permissionControl?: ReactNode;
   /** 返回整页设置后，通过已有 Composer 聚焦通道恢复键盘入口。 */
@@ -113,7 +110,8 @@ export function ConversationView({
   const draftAgentId = useDraftAgentId();
   const placeholderAgent = useAgent(sessionId ? ownerAgentId : draftAgentId).agent ?? null;
   // 外部引擎会话（Claude Code、Codex）：输入框不放模型切换，没有编辑重发。
-  const isEngineSession = (engineOfAgent(placeholderAgent) ?? engineOfAgentId(sessionId ? ownerAgentId : draftAgentId)) !== undefined;
+  // 服务器成员会话（本机上的那份副本）同样收窄；新建页上选了服务器 Agent 是一条远程会话，输入框照常。
+  const isEngineSession = engineOfAgent(placeholderAgent) !== undefined || (sessionId ? hasNarrowInput(ownerAgentId) : engineOfAgentId(draftAgentId) !== undefined);
   const { target, selectedWorkspaceRoot } = useRunTargetContext();
   // 14 S9：App 读页失败用 browse.messageError；投影 cell 的打开 / refresh 失败（bridge 重试用完前也会先显示）用 cell 的 status/error。
   const projectionError = projectionView?.status === "error" ? `会话同步失败：${projectionView.error ?? "未知错误"}` : null;
@@ -395,7 +393,6 @@ export function ConversationView({
     inputHistory,
     focusRequestId,
     permissionControl,
-    onConnectHost,
     readOnlyReason: projectionView?.harnessEngineer ? HARNESS_ENGINEER_READ_ONLY : undefined,
     placeholder: placeholderAgent ? newSessionPlaceholder(placeholderAgent) : undefined,
     engine: isEngineSession,

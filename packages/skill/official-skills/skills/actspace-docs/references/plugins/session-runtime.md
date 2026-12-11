@@ -55,6 +55,7 @@
 - [`image-inspection`](image-inspection.md)：`llm.auxiliary-requests`（必需）
 - [`todo-tools`](todo-tools.md)：`session.runtime`（必需）
 - [`space-tools`](space-tools.md)：`session.runtime`（必需）
+- [`space-remote`](space-remote.md)：`session.runtime`（必需）
 - [`agent-factory`](agent-factory.md)：`session.runtime`（必需）
 
 ## 改动何时生效

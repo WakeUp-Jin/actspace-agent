@@ -1,9 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { MessageBlock, RemoteHandView, SessionEvent } from "@actspace/shared";
 import type { HostConnection } from "@actspace/shared/host-protocol";
-import { connectedSummary, connectionCodeAddress, connectionCodeUrl, extractConnectionCode, hostAddress, modelSummary } from "../components/settings/hosts/host-copy";
+import { connectionCodeAddress, connectionCodeUrl, extractConnectionCode, hostAddress, modelSummary } from "../components/settings/hosts/host-copy";
 import { createHandDirectory, isHandView, resolveServerName } from "../target/hand-directory";
-import { runLocationHosts } from "../target/run-location-hosts";
 import { blockOrigin, proxyToolOrigin, tagToolOrigins, toolCallIdOf } from "../session/tool-origin";
 import { serverTagMode, toolPhaseOf } from "../components/messages/ServerTag";
 
@@ -26,13 +25,10 @@ describe("host-copy", () => {
   });
   it("地址、模型概述和结果行", () => {
     expect(hostAddress(host("a"))).toBe("a.example");
-    expect(hostAddress({ ...host("a"), endpoint: { kind: "ssh", alias: "box", port: 22 } })).toBe("SSH · box:22");
+    expect(hostAddress({ ...host("a"), endpoint: { kind: "ssh", alias: "box", port: 22 } })).toBe("box:22");
     expect(modelSummary({ modelCount: 1, firstModel: "deepseek-chat" })).toBe("deepseek-chat");
     expect(modelSummary({ modelCount: 2, firstModel: "deepseek-chat" })).toBe("deepseek-chat 等 2 个模型");
     expect(modelSummary({ modelCount: 0, firstModel: null })).toBeNull();
-    expect(connectedSummary("ubuntu-dev", view())).toBe("已连接 ubuntu-dev · 手 · 1 个工具");
-    expect(connectedSummary("devbox", view({ role: "agent", modelCount: 2, firstModel: "deepseek-chat" }))).toBe("已连接 devbox · Agent · deepseek-chat 等 2 个模型");
-    expect(connectedSummary("x", undefined)).toBe("已连接 x");
   });
 });
 
@@ -61,23 +57,6 @@ describe("hand directory 与服务器名", () => {
     expect(isHandView(views[0])).toBe(true);
     expect(isHandView(views[1])).toBe(false);
     expect(isHandView(undefined)).toBe(false);
-  });
-});
-
-describe("runLocationHosts", () => {
-  const hosts = [host("hand"), host("agent"), host("fresh"), host("old")];
-  it("过滤掉 describe 或手视图里是手的服务器，没有角色信息的按完整 Agent 处理", () => {
-    const result = runLocationHosts(
-      hosts,
-      { hand: { state: "connected", workspaces: [], models: [], defaultModel: "", role: "hand" }, agent: { state: "connected", workspaces: [], models: [], defaultModel: "m", role: "agent" } },
-      [view({ connectionId: "fresh", hostId: "fresh" })],
-    );
-    expect(result.map((item) => item.id)).toEqual(["agent", "old"]);
-  });
-  it("describe 的角色优先于手视图；没有手时返回原数组", () => {
-    const described = { agent: { state: "connected", workspaces: [], models: [], defaultModel: "m", role: "agent" as const } };
-    expect(runLocationHosts([host("agent")], described, [view({ connectionId: "agent", role: "hand" })])).toHaveLength(1);
-    expect(runLocationHosts(hosts, {}, [])).toBe(hosts);
   });
 });
 

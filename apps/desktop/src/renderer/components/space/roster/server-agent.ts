@@ -1,0 +1,73 @@
+import { useMemo } from "react";
+import { hostIdOfServerAgent, type AgentRecord } from "@actspace/shared";
+import { useHandViews } from "../../../target/hand-directory";
+import { useHostDirectory, type HostDirectorySnapshot } from "../../../target/host-directory";
+
+// 连上的服务器在名册里的 Agent（`origin: "server"`，id `agt_srv_<hostId>`）：id 固定，界面按 id 就能认出。
+// 角色、模型、连接状态来自设置里的服务器（`host-directory`、`hand-directory`），名册记录本身只有名字和 `server.hostId`。
+
+export function isServerAgent(record: Pick<AgentRecord, "id"> & { readonly origin?: AgentRecord["origin"] } | null | undefined): boolean {
+  return record != null && (record.origin === "server" || hostIdOfServerAgent(record.id) !== null);
+}
+
+export const serverHostIdOf = (agentId: string | null | undefined): string | null => (agentId ? hostIdOfServerAgent(agentId) : null);
+
+export type ServerAgentState = "connected" | "offline" | "removed";
+export type ServerAgentRole = "agent" | "hand";
+
+export type ServerAgentView = {
+  readonly hostId: string;
+  /** 配了模型是 Agent，没配是手；还没读到时是 null。 */
+  readonly role: ServerAgentRole | null;
+  /** 服务器上配的模型名；手和还没读到时是 null。 */
+  readonly model: string | null;
+  /** 手的工具数；还没读到清单时是 null。 */
+  readonly toolCount: number | null;
+  /** 设置里没有这台服务器是 `removed`，没连上是 `offline`。服务器列表还没读回来时按 `connected`，不闪一下「已移除」。 */
+  readonly state: ServerAgentState;
+};
+
+const selectHosts = (snapshot: HostDirectorySnapshot) => snapshot.hosts;
+const selectDescriptions = (snapshot: HostDirectorySnapshot) => snapshot.descriptions;
+const selectLoaded = (snapshot: HostDirectorySnapshot) => snapshot.loaded;
+
+/** 只在服务器 Agent 的组件里调用：它会订阅服务器列表和手视图。 */
+export function useServerAgentView(record: { readonly id: string } | null | undefined): ServerAgentView {
+  const hostId = serverHostIdOf(record?.id) ?? "";
+  const hosts = useHostDirectory(selectHosts);
+  const descriptions = useHostDirectory(selectDescriptions);
+  const loaded = useHostDirectory(selectLoaded);
+  const views = useHandViews();
+  return useMemo(() => {
+    const host = hosts.find((item) => item.hostId === hostId);
+    const description = descriptions[hostId];
+    const view = views.find((item) => item.hostId === hostId);
+    const role: ServerAgentRole | null = description?.role ?? view?.role ?? null;
+    const described = description?.models.find((model) => model.id === description.defaultModel)?.name ?? (description?.defaultModel || null);
+    const model = role === "hand" ? null : described ?? view?.firstModel ?? null;
+    const state: ServerAgentState = !host ? (loaded ? "removed" : "connected") : host.state === "connected" ? "connected" : "offline";
+    return { hostId, role, model, toolCount: view ? view.tools.length : null, state };
+  }, [hosts, descriptions, loaded, views, hostId]);
+}
+
+/** 卡片、选择器里服务器 Agent 的模型标签：Agent 写服务器上的模型名，手写「手」。 */
+export function serverModelText(view: Pick<ServerAgentView, "role" | "model">): string {
+  return view.role === "hand" ? "手" : view.model ?? "…";
+}
+
+export function toolCountText(count: number | null): string {
+  return count === null ? "手" : `${count} 个工具`;
+}
+
+/** 成员面板里服务器成员的说明那句：开着「在服务器上」，关成手「手 · N 个工具」；连不上、服务器已移除换成警告。 */
+export function serverMemberLine(view: ServerAgentView, mode: "agent" | "hand"): { readonly text: string; readonly warn: boolean } {
+  if (view.state === "removed") return { text: "服务器已移除", warn: true };
+  if (view.state === "offline") return { text: "连不上", warn: true };
+  if (mode === "hand") return { text: view.toolCount === null ? "手" : `手 · ${view.toolCount} 个工具`, warn: false };
+  return { text: "在服务器上", warn: false };
+}
+
+/** 成员现在是 Agent 还是手：成员自己的开关为准，没有时按服务器的角色。 */
+export function serverModeOf(member: { readonly serverMode?: "agent" | "hand" }, view: Pick<ServerAgentView, "role">): "agent" | "hand" {
+  return member.serverMode ?? (view.role === "hand" ? "hand" : "agent");
+}

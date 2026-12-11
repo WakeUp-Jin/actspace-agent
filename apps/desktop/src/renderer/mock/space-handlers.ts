@@ -324,6 +324,7 @@ export function createSpaceMock(clock: MockClock): Pick<MockHandlers, "agents" |
         if (space.record.members.some((member) => member.agentId === agentId)) throw new SpaceServiceError("CONFLICT", `${agent.name} 已经在这个 Space 里了。`);
         return store.addMember(space, agentId, "user");
       }),
+      setServerMode: async ({ spaceId, agentId, mode }) => mockCall(() => { store.setServerMode(store.activeSpace(spaceId), agentId, mode); }),
       removeMember: async ({ spaceId, agentId }) => mockCall(() => { store.removeMember(store.activeSpace(spaceId), agentId); }),
       previewArchive: async (spaceId) => mockCall(() => ({ runningMembers: runningCount(store, store.require(spaceId)) })),
       archive: async (spaceId) => mockCall(() => {

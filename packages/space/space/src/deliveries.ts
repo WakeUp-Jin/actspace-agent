@@ -17,6 +17,8 @@ export type DeliveryRow =
       readonly path: string;
       readonly at: string;
       readonly callId: string;
+      /** 服务器发来的文件才有：哪台服务器。 */
+      readonly from?: { readonly hostId: string };
     }
   /** 老 Space 的一次性补记已经做完（见 `SpaceManager.#backfill`）。 */
   | { readonly kind: "backfilled"; readonly at: string };
@@ -71,7 +73,12 @@ export class SpaceDeliveries {
     if (!current || Date.parse(row.at) >= Date.parse(current.at)) this.#latest.set(row.path, row);
   }
   /** 记下一个会话新看到的交付；已经记过的（同一次调用的同一个文件）跳过。返回新写了几行。 */
-  async record(sessionId: string, agentId: string | undefined, files: readonly PresentedFile[]): Promise<number> {
+  async record(
+    sessionId: string,
+    agentId: string | undefined,
+    files: readonly PresentedFile[],
+    from?: { readonly hostId: string },
+  ): Promise<number> {
     let written = 0;
     for (const file of files) {
       const key = keyOf(file.callId, file.path);
@@ -80,7 +87,15 @@ export class SpaceDeliveries {
       this.#seen.add(key);
       try {
         await this.#log.append(
-          { kind: "delivery", sessionId, ...(agentId ? { agentId } : {}), path: file.path, at: file.at, callId: file.callId },
+          {
+            kind: "delivery",
+            sessionId,
+            ...(agentId ? { agentId } : {}),
+            path: file.path,
+            at: file.at,
+            callId: file.callId,
+            ...(from ? { from: { hostId: from.hostId } } : {}),
+          },
           (row) => this.#fold(row),
         );
         written += 1;

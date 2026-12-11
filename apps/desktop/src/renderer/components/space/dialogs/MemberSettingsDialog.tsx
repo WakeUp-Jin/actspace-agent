@@ -10,7 +10,10 @@ import { FormError, FormField } from "../roster/FormField";
 import { LoadFailure, LoadingNote } from "../roster/LoadNotice";
 import { EngineListFailure, useEngineModelPicker } from "../roster/EngineConfig";
 import { ENGINE_META, engineOfAgentId } from "../roster/engine-agent";
+import { ServerTag } from "../roster/ServerTag";
 import { TemporaryTag } from "../roster/TemporaryTag";
+import { serverModeOf, serverModelText, useServerAgentView } from "../roster/server-agent";
+import { useSpaceNav } from "../nav/space-nav-context";
 import { useEngineStatus } from "../model/use-engine";
 import { notifySpace } from "../toast/space-toast";
 import { AgentModelSelect } from "./AgentModelSelect";
@@ -141,6 +144,40 @@ function SettingsBody({ member, pending, setPending, onOpenChange }: {
   );
 }
 
+/** 服务器成员的设置：没有模型选择（模型在服务器上，改它去 设置 › Agent 服务器），这里只读地列出角色和模型。 */
+function ServerSettingsBody({ member, onOpenChange }: { member: SpaceMemberView; onOpenChange: (open: boolean) => void }) {
+  const view = useServerAgentView({ id: member.agentId });
+  const { openHostSettings } = useSpaceNav();
+  const hand = serverModeOf(member, view) === "hand";
+  return (
+    <div className="flex flex-col gap-4" data-server-settings>
+      <div className="flex items-start gap-3">
+        <AgentAvatar id={member.agentId} avatar={member.avatar} size={40} off={view.state !== "connected"} />
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="truncate text-act-md font-semibold text-text-main">{member.name}</span>
+            <ServerTag />
+          </div>
+        </div>
+      </div>
+      <FormField label="角色">
+        <span className="text-act-sm text-text-main">{hand ? "手" : "Agent"}</span>
+      </FormField>
+      {hand ? null : (
+        <FormField label="模型">
+          <span className="flex items-center gap-2">
+            <span className="min-w-0 flex-1 truncate text-act-sm text-text-main">{serverModelText(view)}</span>
+            <Button variant="ghost" size="xs" onClick={() => { onOpenChange(false); openHostSettings(view.hostId); }}>去设置</Button>
+          </span>
+        </FormField>
+      )}
+      <DialogFooter className="mt-1">
+        <Button variant="secondary" size="md" onClick={() => onOpenChange(false)}>关闭</Button>
+      </DialogFooter>
+    </div>
+  );
+}
+
 /** 成员设置弹窗（规范第 8 节）：模型下拉改的是这个 Agent 本身；配置只读。外部引擎 Agent 只有引擎自己的模型和推理强度，没有配置。 */
 export function MemberSettingsDialog({ open, onOpenChange, member }: {
   open: boolean;
@@ -153,7 +190,9 @@ export function MemberSettingsDialog({ open, onOpenChange, member }: {
     <Dialog open={open} onOpenChange={guarded}>
       <DialogContent size="md" closeOnOutsideClick={false} className="flex max-h-[calc(100vh_-_64px)] flex-col gap-4 overflow-y-auto p-5">
         <DialogTitle className={DIALOG_TITLE_CLASS}>{`${member.name} 的设置`}</DialogTitle>
-        <SettingsBody member={member} pending={pending} setPending={setPending} onOpenChange={guarded} />
+        {member.location === "server"
+          ? <ServerSettingsBody member={member} onOpenChange={guarded} />
+          : <SettingsBody member={member} pending={pending} setPending={setPending} onOpenChange={guarded} />}
       </DialogContent>
     </Dialog>
   );

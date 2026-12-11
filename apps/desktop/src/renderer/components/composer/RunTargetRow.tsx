@@ -1,7 +1,6 @@
 import { Check, ChevronDown, Folder, FolderOpen, FolderPlus, GitBranch, GitFork, Laptop, Server } from "lucide-react";
 import { forwardRef, useState, type ComponentPropsWithoutRef, type KeyboardEvent, type ReactNode } from "react";
 import type { SessionRunLocation } from "@actspace/shared";
-import type { HostConnection } from "@actspace/shared/host-protocol";
 import type { HostDescription } from "../../target/host-directory";
 import type { ReadinessCopy } from "../../target/readiness";
 import type { Capability, RunTarget } from "../../target/run-target";
@@ -26,12 +25,9 @@ export type RunTargetRowProps = {
   leading?: ReactNode;
   /** 本机 Chat 没有可选的目标：只显示 leading，其余隐藏。 */
   hideTarget?: boolean;
-  hosts: readonly HostConnection[];
   /** 当前远端 Host 的描述；还没读到时为 undefined。 */
   remoteDescription?: HostDescription;
-  onSelectHost: (hostId: string | null) => void;
   onSelectRemoteWorkspace: (workspaceId: string) => void;
-  onConnectHost: () => void;
   local: {
     workspaces: readonly RunTargetWorkspaceOption[];
     selectedWorkspaceRoot?: string | null;
@@ -78,10 +74,11 @@ TextButton.displayName = "TextButton";
 
 /**
  * 09 T18：新建页的运行目标行（工作区 ⌄ ／ 分支 ⌄ ／ 运行位置 ⌄）。三个都是文字按钮，菜单用 `ui/Menu`。
- * 远端时不显示分支，工作区列 Host 上的工作区（名称 + 第二行路径）；运行位置按钮写 Host 名，没就绪时带状态点和短文案。
+ * 远端时不显示分支，工作区列 Host 上的工作区（名称 + 第二行路径）；运行位置写 Host 名，没就绪时带状态点和短文案。
+ * 运行位置菜单只有「本机」「新建工作树」；远程会话由 Agent 选择器选服务器 Agent 建出来，所以远端时这里只是一段文字，不能换。
  */
 export function RunTargetRow({
-  openField, onOpenChange, target, notReady, locationOnly = false, leading, hideTarget = false, hosts, remoteDescription, onSelectHost, onSelectRemoteWorkspace, onConnectHost, local,
+  openField, onOpenChange, target, notReady, locationOnly = false, leading, hideTarget = false, remoteDescription, onSelectRemoteWorkspace, local,
 }: RunTargetRowProps) {
   const remote = target.kind === "remote" ? target : null;
   const openProps = (field: RunTargetField) => ({ open: openField === field, onOpenChange: (open: boolean) => onOpenChange(field, open) });
@@ -116,37 +113,37 @@ export function RunTargetRow({
           </MenuContent>
         </Menu>
       ) : null}
-      <RunLocationMenu
-        {...openProps("runtime")}
-        target={target}
-        runLocation={local.runLocation}
-        hosts={hosts}
-        newWorktree={local.newWorktree}
-        branch={local.selectedBranch}
-        onSelectLocal={() => {
-          onSelectHost(null);
-          local.onSelectRunLocation?.("this_mac");
-        }}
-        onSelectWorktree={() => local.onSelectRunLocation?.("worktree")}
-        onSelectHost={onSelectHost}
-        onConnectHost={onConnectHost}
-      >
-        <TextButton
-          aria-label="选择运行位置"
-          icon={remote
-            ? <Server className={ICON_CLASS} size={14} aria-hidden="true" />
-            : local.runLocation === "worktree"
-              ? <GitFork className={ICON_CLASS} size={14} aria-hidden="true" />
-              : <Laptop className={ICON_CLASS} size={14} aria-hidden="true" />}
-          label={remote ? remote.hostName || "远端机器" : local.runLocation === "worktree" ? "新建工作树" : "本机"}
-          trailing={notReady?.tone && notReady.label ? (
+      {remote ? (
+        <span className={cn(TEXT_BUTTON_CLASS, "cursor-default hover:bg-transparent hover:text-text-muted")} aria-label="运行位置" data-run-location="remote">
+          <Server className={ICON_CLASS} size={14} aria-hidden="true" />
+          <span className="min-w-0 truncate">{remote.hostName || "远端机器"}</span>
+          {notReady?.tone && notReady.label ? (
             <span className="inline-flex shrink-0 items-center gap-1 text-act-xs text-text-faint">
               <RunTargetDot tone={notReady.tone} />
               {notReady.label}
             </span>
           ) : null}
+        </span>
+      ) : (
+      <RunLocationMenu
+        {...openProps("runtime")}
+        target={target}
+        runLocation={local.runLocation}
+        newWorktree={local.newWorktree}
+        branch={local.selectedBranch}
+        onSelectLocal={() => local.onSelectRunLocation?.("this_mac")}
+        onSelectWorktree={() => local.onSelectRunLocation?.("worktree")}
+      >
+        <TextButton
+          aria-label="选择运行位置"
+          icon={local.runLocation === "worktree"
+            ? <GitFork className={ICON_CLASS} size={14} aria-hidden="true" />
+            : <Laptop className={ICON_CLASS} size={14} aria-hidden="true" />}
+          label={local.runLocation === "worktree" ? "新建工作树" : "本机"}
+          trailing={null}
         />
       </RunLocationMenu>
+      )}
       </>}
     </div>
   );

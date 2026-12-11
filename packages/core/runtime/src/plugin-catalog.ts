@@ -60,6 +60,7 @@ import { manifest as spaceManifest } from "@actspace/space/manifest";
 import { manifest as localEntranceManifest } from "@actspace/local-entrance/manifest";
 import { entranceManifest as spaceEntranceManifest } from "@actspace/tool-space/manifest";
 import { manifest as spaceToolsManifest } from "@actspace/tool-space/manifest";
+import { manifest as spaceRemoteManifest } from "@actspace/tool-space-remote/manifest";
 import { manifest as subscriptionManifest } from "@actspace/subscription/manifest";
 import { manifest as imFeishuManifest } from "@actspace/im-feishu/manifest";
 import { manifest as imScheduleManifest } from "@actspace/im-schedule/manifest";
@@ -187,6 +188,8 @@ export const PLUGIN_CATALOG: readonly PluginCatalogEntry[] = Object.freeze([
   { id: "stats-query", manifest: statsQueryManifest, module: "@actspace/stats-read-model/tools", loaders: harness, directory: "stats", handExcluded: true },
   { id: "plugin-manager", manifest: pluginManagerManifest, module: "@actspace/plugin-manager/plugin", loaders: harness, directory: "harness-evolution", handExcluded: true },
   { id: "space-tools", manifest: spaceToolsManifest, module: "@actspace/tool-space/plugin", loaders: harness, directory: "space", handExcluded: true },
+  // 服务器上的 Space 成员工具：只在服务器的 Host 给了 `actspace.host.space-remote` 端口时登记，桌面端什么也不做。
+  { id: "space-remote", manifest: spaceRemoteManifest, module: "@actspace/tool-space-remote/plugin", loaders: harness, directory: "server-agent", handExcluded: true, dynamicTools: true },
   { id: "agent-factory", manifest: agentFactoryManifest, module: "@actspace/runtime/agent-factory", loaders: harness, directory: "core" },
 ]);
 

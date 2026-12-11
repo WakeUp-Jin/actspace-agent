@@ -2,25 +2,37 @@ import { memo, useCallback, useEffect } from "react";
 import { File, FileCode, FileImage, FileText } from "lucide-react";
 import type { SpaceLibraryEntry } from "@actspace/shared";
 import { PlainButton } from "../../ui/PlainButton";
+import { AgentAvatar } from "../avatar/AgentAvatar";
+import { ServerTag } from "../roster/ServerTag";
 import { revealSpaceLibraryFile } from "../../../api/spaces";
 import { describeFailure } from "../../../hooks/use-async-load";
 import { notifySpace } from "../toast/space-toast";
 import { useSpaceModel, useSpaceStoreActions } from "../model/space-store-registry";
 import type { TabKey } from "../model/space-selectors";
 import { PanelEmptyText, gatePanel } from "./panel-gate";
-import { libraryFileKind, libraryTail } from "./library-model";
+import { libraryFileKind, libraryServerSender, libraryTail } from "./library-model";
 
 const ROW_CLASS = "flex h-8 w-full items-center gap-2 rounded-act-md px-2 text-act-sm";
 const ICONS = { text: FileText, image: FileImage, code: FileCode, file: File } as const;
 
 const LibraryRow = /* @__PURE__ */ memo(function LibraryRow({ entry, onOpen }: { entry: SpaceLibraryEntry; onOpen: (path: string) => void }) {
   const Icon = ICONS[libraryFileKind(entry.name)];
+  const server = libraryServerSender(entry);
   const tail = libraryTail(entry);
   const content = (
     <>
       <Icon size={14} aria-hidden="true" className="shrink-0 text-text-faint" />
       <span className={`min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap ${entry.exists ? "text-text-main" : "text-text-faint line-through"}`}>{entry.name}</span>
-      <span className="shrink-0 whitespace-nowrap text-act-xs tabular-nums text-text-faint">{tail}</span>
+      {server ? (
+        <span data-library-sender="server" className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-act-xs text-text-faint">
+          <AgentAvatar id={server.agentId} size={18} />
+          <span className="max-w-[96px] truncate text-text-muted">{server.name}</span>
+          <ServerTag />
+          {server.time ? <span className="tabular-nums">{server.time}</span> : null}
+        </span>
+      ) : (
+        <span className="shrink-0 whitespace-nowrap text-act-xs tabular-nums text-text-faint">{tail}</span>
+      )}
     </>
   );
   // 文件已经被删或挪走：整行不能点（不是置灰的按钮），悬停仍能看到完整路径。

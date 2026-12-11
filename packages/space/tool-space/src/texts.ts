@@ -8,6 +8,12 @@ import type {
   SpaceSessionContext,
 } from "@actspace/shared";
 import { HISTORY_TOOL_DESCRIPTION } from "@actspace/session-transcript/query";
+import {
+  BOARD_READ_DESCRIPTION,
+  BOARD_UPDATE_DESCRIPTION,
+  MESSAGE_AGENTS_DESCRIPTION,
+  SEND_FILE_TO_SERVER_DESCRIPTION,
+} from "./definitions.js";
 import { TOOL_SPACE_PLUGIN_ID } from "./manifest.js";
 
 /**
@@ -31,6 +37,8 @@ export const DRAFTS = {
     "只有你能回复外部：用 reply_external，成员没有这个工具，需要回复时让他们把意思告诉你。想让定时或 Webhook 的事件送进来时，用 propose_subscription 向用户提议，用户同意并补全后才生效；飞书、邮件、GitHub 是用户在「设置 › 渠道」里接入的，要用就请用户去那里接入，并选好送到这个 Space，不要提议。",
     "成员发来的消息放在 <agent_message> 里，role 标明是谁发的。",
   ].join("\n"),
+  serverMember:
+    "你运行在服务器上，看不到电脑上的文件。要把服务器上的文件交给电脑，用 send_file；协调 Agent 会把电脑上的文件发到你的工作区里。",
   worker: [
     "你是这个 Space 的一名成员，不是负责人。Space 的名字、说明和成员名单在对话里。",
     "",
@@ -41,22 +49,20 @@ export const DRAFTS = {
     "- 想让所有人都知道一件事，用 board_update 发通知；通知不会叫醒任何人，要人动手得发消息。",
     "- 别人发给你的消息放在 <agent_message> 里，role 标明是协调 Agent、用户还是别的成员。",
   ].join("\n"),
-  message_agents:
-    "给当前 Space 的一个或几个成员发消息，发完就继续做自己的事，不等回复；对方的回复会作为新消息到你这里。to 是数组，每项填成员 id、名字（名字唯一时），或者 coordinator（协调 Agent）。text 写要说的话：对方看不到你的对话，背景和希望对方做什么都要写清楚。对方正在做事时，消息插在它两步之间；对方空闲时会被叫醒。Space 已归档、收信人不在这个 Space 里或者消息没送到时返回错误。协调 Agent 要派任务请用 assign_task，它会同时在看板上记一条。",
+  message_agents: MESSAGE_AGENTS_DESCRIPTION,
   add_member:
     "仅协调 Agent 可用。给 Space 加一个成员，两种方式选一种。一，agentId：加名册里已有的全局 Agent。二，name 和 guidance：新建一个只属于这个 Space 的局部 Agent，guidance 写它的工作指引（做什么、怎么做、要注意什么），description 用一句话写它擅长什么。加好后返回新成员的信息，可以马上用 assign_task 给它派活。已经在这个 Space 里的 Agent 会原样返回；Space 已归档或 agentId 不是全局 Agent 时返回错误。",
   suggest_keep:
     "仅协调 Agent 可用。向用户提议把一个局部 Agent 留下，让它以后所有 Space 都能用。agentId 填它的成员 id。适合它干得好、以后还会用到的情况。同一个 Agent 只会向用户提议一次，再提议返回 suggested 为 false；留不留由用户决定，这里只提交提议。",
-  board_read:
-    "读当前 Space 的共享看板：任务（编号、标题、详情、负责人、状态、最近进展）和通知。想知道谁在做什么、做到哪了、有哪些通知时用，只读，不会叫醒任何人。section 填 tasks、notices 或 all（默认 all）；assignee（成员 id 或名字）和 status 用来过滤任务，status 取 assigned（已派）、in-progress（进行中）、done（做完）、blocked（卡住）、cancelled（已取消）；includeWithdrawn 填 true 时通知里也包含已撤回的。对话里只带最新 20 条有效通知，更早的用它读。",
-  board_update:
-    "改看板，op 选一种。update_task：改任务，taskId 必填，再填 status 和/或 note；status 取 assigned（已派）、in-progress（进行中）、done（做完）、blocked（卡住）、cancelled（已取消），note 写一句进展或结果，卡住时写原因；协调 Agent 还可以改 title、detail、assignee（改派）。成员只能改派给自己的任务的 status 和 note。post_notice：发一条通知，text 写要大家知道的事，它会出现在每个成员的对话里。withdraw_notice：撤回通知，noticeId 必填；成员只能撤回自己发的。看板的变化不会叫醒任何人；要人去做事，用 message_agents 发消息。",
+  board_read: BOARD_READ_DESCRIPTION,
+  board_update: BOARD_UPDATE_DESCRIPTION,
   assign_task:
     "仅协调 Agent 可用。给成员派活：to 填成员 id 或名字，title 是一句话标题，detail 写具体要求（做什么、做到什么程度、在哪里做）；对方看不到你的对话，detail 要写得单独能看懂。一次调用会在看板上记一条任务（状态 assigned），并给对方发一条带任务编号的消息：对方正忙就插在它两步之间，空闲就被叫醒。返回这条任务和消息编号。消息没送到时任务会被取消并返回错误。对方每做完一轮，结果会自动通知你。只想说话、不需要记任务时用 message_agents。",
   reply_external:
     "仅协调 Agent 可用。回复订阅进来的外部事件，也就是对话里 <external_event> 的那一条：eventId 填它的 event 属性，text 是要回给对方的话，会原样发到外部，所以要写给外部的人看，不是给用户的汇报。只有订阅里打开了「允许回复」、这种来源又支持回复时才行，否则返回错误。返回发送状态：sent 已发出，pending 正在发（失败会自动重试），failed 重试后仍没发出去，这时你会收到一条通知。同一个事件重复回复同样的话不会重发。",
   propose_subscription:
     "仅协调 Agent 可用。向用户提议给这个 Space 加一条订阅。source 只能填 schedule（定时）或 webhook。飞书、邮件、GitHub 是用户在「设置 › 渠道」里接入的，不能提议；要用它们，请直接告诉用户去那里接入，并选好送到这个 Space。reason 写为什么需要，用户会读它；filter 是过滤条件对象，具体字段由来源决定，不确定就不填，由用户在界面里补；name 给订阅起个名字；replyAllowed 填 true 表示希望能回复外部。密钥你不用填：用户在界面上同意并补全后才会生效，这里只提交提议，返回提议编号和状态。",
+  send_file: SEND_FILE_TO_SERVER_DESCRIPTION,
   session_history: HISTORY_TOOL_DESCRIPTION,
   context:
     "当前 Space：{{name}}\n说明：{{instructions}}\n你在这里是：{{self}}\n成员（id: 名字 · 擅长什么）：\n{{members}}{{workspace}}",
@@ -79,6 +85,9 @@ export const DRAFTS = {
   localMark: " · 局部",
   /** 名册摘要里外部引擎 Agent 的标记（Claude Code、Codex 只能作为成员加入）。 */
   engineMark: " · 外部引擎：{{engine}}",
+  /** 名册摘要里服务器 Agent 的两种标记：配了模型的，和没配模型只能当手的。 */
+  serverMark: " · 在服务器上，看不到本机文件",
+  serverHandMark: " · 在服务器上，没配模型，只能当手",
   // Errors the tools hand back to the model. Each says what is wrong and what to do about it.
   notMemberSession: "这条会话现在不是任何 Space 的成员，不能用 Space 的工具。",
   spaceArchived: "这个 Space 已归档。先恢复它，才能用 Space 的工具。",
@@ -102,6 +111,7 @@ export const DRAFTS = {
   proposeUnavailable: "这个应用里没有订阅模块，不能提议订阅。",
   historyNotOwned: "session_history 只给属于某个 Agent 的会话用，这条会话不属于任何 Agent。",
   historyUnavailable: "会话记录服务不可用，暂时读不了历史记录。",
+  sendFileNoServer: "这个 Space 里没有开着的服务器成员，不能发文件。",
   engineUnavailable: "{{name}} 现在用不了：{{reason}}。换一个成员，或者让用户先在这台电脑上装好并登录它。",
 } as const;
 export type DraftName = keyof typeof DRAFTS;
@@ -110,6 +120,7 @@ const IDS: Readonly<Record<DraftName, string>> = Object.freeze({
   commandManual: "system/space/actspace-command-manual",
   coordinator: "system/space/coordinator",
   worker: "system/space/worker",
+  serverMember: "system/space/server-member",
   message_agents: "tool/message_agents/description",
   add_member: "tool/add_member/description",
   suggest_keep: "tool/suggest_keep/description",
@@ -118,6 +129,7 @@ const IDS: Readonly<Record<DraftName, string>> = Object.freeze({
   assign_task: "tool/assign_task/description",
   reply_external: "tool/reply_external/description",
   propose_subscription: "tool/propose_subscription/description",
+  send_file: "tool/send_file/description",
   session_history: "tool/session_history/description",
   context: "message/space/context",
   worktree: "message/space/worktree",
@@ -131,6 +143,8 @@ const IDS: Readonly<Record<DraftName, string>> = Object.freeze({
   workerLabel: "message/space/label/worker",
   localMark: "message/space/label/local",
   engineMark: "message/space/label/engine",
+  serverMark: "message/space/label/server",
+  serverHandMark: "message/space/label/server-hand",
   notMemberSession: "message/space/error/not-member-session",
   spaceArchived: "message/space/error/space-archived",
   coordinatorOnly: "message/space/error/coordinator-only",
@@ -151,6 +165,7 @@ const IDS: Readonly<Record<DraftName, string>> = Object.freeze({
   proposeUnavailable: "message/space/error/propose-unavailable",
   historyNotOwned: "message/space/error/history-not-owned",
   historyUnavailable: "message/space/error/history-unavailable",
+  sendFileNoServer: "message/space/error/send-file-no-server",
   engineUnavailable: "message/space/error/engine-unavailable",
 });
 const VARIABLES: Readonly<Partial<Record<DraftName, readonly string[]>>> = Object.freeze({
@@ -176,6 +191,7 @@ const VARIABLES: Readonly<Partial<Record<DraftName, readonly string[]>>> = Objec
 const RESIDENT: ReadonlySet<DraftName> = new Set([
   "coordinator",
   "worker",
+  "serverMember",
   "message_agents",
   "add_member",
   "suggest_keep",
@@ -184,6 +200,7 @@ const RESIDENT: ReadonlySet<DraftName> = new Set([
   "assign_task",
   "reply_external",
   "propose_subscription",
+  "send_file",
   "session_history",
 ]);
 
@@ -271,7 +288,7 @@ export function renderRosterSummary(
     .slice(0, ROSTER_SUMMARY_LIMIT)
     .map(
       (agent) =>
-        `- ${agent.id}: ${agent.name}${agent.description ? ` · ${agent.description}` : ""}${agent.engine ? resolveText("engineMark", { engine: agent.engine }, getText) : ""}`,
+        `- ${agent.id}: ${agent.name}${agent.description ? ` · ${agent.description}` : ""}${agent.engine ? resolveText("engineMark", { engine: agent.engine }, getText) : ""}${agent.server ? resolveText(agent.model ? "serverMark" : "serverHandMark", {}, getText) : ""}`,
     )
     .join("\n");
   const rest = candidates.length - ROSTER_SUMMARY_LIMIT;

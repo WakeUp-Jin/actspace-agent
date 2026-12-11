@@ -15,6 +15,7 @@ import type {
 } from "@actspace/shared";
 import type { ToolUiPreview } from "@actspace/shared";
 import type { MockClock } from "./clock";
+import { seedHand, MOCK_HAND_TOOLS } from "./hands-fixture";
 import { appendMockMessage, type MockRawEvent, type MockSession } from "./mock-db";
 import { seedSession } from "./scenarios/seed";
 import { mockSpaceStoreOf, type MockSpace, type MockSpaceStore } from "./space-store";
@@ -35,7 +36,11 @@ const coordinator: SpaceParty = { kind: "coordinator" };
 const agent = (agentId: string, name: string): SpaceParty => ({ kind: "agent", agentId, name });
 const external = (source: string, name: string): SpaceParty => ({ kind: "external", source, name });
 
-export const MOCK_SPACE_IDS = { checkout: "spc_checkout", site: "spc_site", legacy: "spc_legacy" } as const;
+export const MOCK_SPACE_IDS = { checkout: "spc_checkout", site: "spc_site", legacy: "spc_legacy", release: "spc_release" } as const;
+
+/** 名册里的两条服务器 Agent：EV2 配了模型（Agent），EV 没配（手，12 个工具）。hostId 和 `seedServerHosts` 写进主机列表的对上。 */
+export const MOCK_SERVER_HOSTS = { ev2: "ev2", ev: "ev" } as const;
+export const MOCK_SERVER_TOOL_COUNT = 12;
 
 const GLOBAL_AGENTS: readonly Pick<AgentRecord, "id" | "name" | "description" | "avatar">[] = [
   { id: "agt_fe", name: "前端 Agent", description: "Web 界面和交互，偏 React。", avatar: 3 },
@@ -61,6 +66,15 @@ function seedAgents(store: MockSpaceStore): void {
     schemaVersion: 1, id: "agt_codex", name: "Codex", description: "", avatar: 2, model: null, scope: "global", origin: "builtin",
     engine: "codex", createdAt: ago(60 * 24 * 30),
   });
+  const servers: readonly [string, string, string][] = [
+    ["EV2", MOCK_SERVER_HOSTS.ev2, "agt_srv_ev2"],
+    ["EV", MOCK_SERVER_HOSTS.ev, "agt_srv_ev"],
+  ];
+  for (const [name, hostId, id] of servers) {
+    store.agents.set(id, {
+      schemaVersion: 1, id, name, description: "", avatar: 0, model: null, scope: "global", origin: "server", server: { hostId }, createdAt: ago(60 * 24 * 3),
+    });
+  }
   const locals: readonly [string, string, string, string][] = [
     ["agt_doc", "文档整理", "把结论整理成能直接发布的文档。", MOCK_SPACE_IDS.checkout],
     ["agt_olddoc", "迁移脚本", "把旧结算页的数据迁到新结构。", MOCK_SPACE_IDS.legacy],
@@ -79,7 +93,7 @@ type SpaceSeed = {
   readonly instructions: string;
   readonly workDir: string;
   readonly createdMinutesAgo: number;
-  readonly members: readonly { readonly agentId: string; readonly joinedMinutesAgo: number; readonly worktree?: SpaceMember["worktree"]; readonly addedBy?: "user" | "coordinator" }[];
+  readonly members: readonly { readonly agentId: string; readonly joinedMinutesAgo: number; readonly worktree?: SpaceMember["worktree"]; readonly addedBy?: "user" | "coordinator"; readonly server?: "agent" | "hand" }[];
 };
 
 /** 建一个 Space 的记录和每个成员的会话（每个 Agent 一条连续的工作记录，带 `space` 和 `ownerAgentId`）。 */
@@ -96,7 +110,7 @@ function createSpace(store: MockSpaceStore, seed: SpaceSeed): MockSpace {
     space.states.set(session.id, { status: "idle" });
     return {
       agentId: item.agentId, sessionId: session.id, addedBy: item.addedBy ?? "coordinator",
-      location: "local", joinedAt: ago(item.joinedMinutesAgo), ...(item.worktree ? { worktree: item.worktree } : {}),
+      location: item.server ? "server" : "local", ...(item.server ? { serverMode: item.server } : {}), joinedAt: ago(item.joinedMinutesAgo), ...(item.worktree ? { worktree: item.worktree } : {}),
     };
   });
   space.record = { ...space.record, members };
@@ -428,13 +442,43 @@ export type SpaceDemoOptions = {
   readonly unknownCost?: boolean;
 };
 
+/** 主机列表里的两台服务器：EV2 完整 Agent（配了模型，也有 12 个工具，成员切成手时用），EV 手（12 个工具）。已有主机（别的场景写的）不动。 */
+function seedServerHosts(clock: MockClock): void {
+  const { db } = clock;
+  if (db.hosts.some((host) => host.hostId === MOCK_SERVER_HOSTS.ev2 || host.hostId === MOCK_SERVER_HOSTS.ev)) return;
+  db.hosts = [
+    ...db.hosts,
+    { id: "conn-ev2", hostId: MOCK_SERVER_HOSTS.ev2, name: "EV2", endpoint: { kind: "ssh", alias: "ev2", port: 4317 }, state: "connected" },
+    { id: "conn-ev", hostId: MOCK_SERVER_HOSTS.ev, name: "EV", endpoint: { kind: "ssh", alias: "ev", port: 4317 }, state: "connected" },
+  ];
+  seedHand(db, "conn-ev2", { role: "agent", enabled: false, prefix: "ev2", tools: MOCK_HAND_TOOLS.slice(0, MOCK_SERVER_TOOL_COUNT), modelCount: 1, firstModel: "deepseek-chat" });
+  seedHand(db, "conn-ev", { role: "hand", enabled: true, prefix: "ev", tools: MOCK_HAND_TOOLS.slice(0, MOCK_SERVER_TOOL_COUNT), sandbox: true });
+}
+
+/** 「发布验收」：两个服务器成员，EV2 当 Agent，EV 当手；库里有一个服务器交付的文件（`from.hostId`）。 */
+function seedRelease(store: MockSpaceStore): MockSpace {
+  const space = createSpace(store, {
+    id: MOCK_SPACE_IDS.release, name: "发布验收", avatar: 1, workDir: "/Users/mock/code/release-check", createdMinutesAgo: 90,
+    instructions: "发布前在服务器上跑一遍验收，结果写进库里。",
+    members: [
+      { agentId: "agt_srv_ev2", joinedMinutesAgo: 80, addedBy: "user", server: "agent" },
+      { agentId: "agt_srv_ev", joinedMinutesAgo: 80, addedBy: "user", server: "hand" },
+    ],
+  });
+  const ev2 = sessionOf(space, "agt_srv_ev2");
+  space.library = [{ ...delivered(space.record.workDir ?? "/Users/mock/code/release-check", "reports/acceptance-1210.md", 25, { agentId: "agt_srv_ev2", name: "EV2" }, ev2), from: { hostId: MOCK_SERVER_HOSTS.ev2 } }];
+  return space;
+}
+
 export function seedSpaceDemo(clock: MockClock, options: SpaceDemoOptions): MockSpaceStore {
   const store = mockSpaceStoreOf(clock);
   store.unknownCost = options.unknownCost === true;
   seedAgents(store);
+  seedServerHosts(clock);
   const checkout = seedCheckout(clock, store);
   seedSite(clock, store);
   seedLegacy(clock, store);
+  seedRelease(store);
   seedOneToOne(clock);
   if (options.pushes) scheduleSpacePushes(clock, store, checkout);
   return store;

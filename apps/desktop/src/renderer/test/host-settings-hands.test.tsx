@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HostConnectionsSettings } from "../components/settings/HostConnectionsSettings";
 import { setupBridge } from "./helpers/bridge";
@@ -23,6 +23,7 @@ describe("Agent 服务器列表", () => {
     const hand = within(row("ubuntu-dev"));
     expect(hand.getByText("手")).toBeInTheDocument();
     expect(hand.getByText("192.168.1.20:7788")).toBeInTheDocument();
+    expect(hand.getByText("直连")).toBeInTheDocument();
     expect(hand.getByText(/已连接/)).toBeInTheDocument();
     expect(hand.getByRole("button", { name: /14 个工具/ })).toBeInTheDocument();
     const agent = within(row("开发机 devbox"));
@@ -45,7 +46,9 @@ describe("Agent 服务器列表", () => {
     expect(within(list).getAllByRole("listitem")).toHaveLength(14);
     expect(within(list).getByText("read_file")).toBeInTheDocument();
     expect(within(list).getByText("不可用")).toBeInTheDocument();
-    expect(screen.getByText("工具清单由服务器决定。命令在服务器的沙箱里执行，是否允许在这台电脑上审批。")).toBeInTheDocument();
+    // 清单下面不写脚注：展开区里只有工具清单。
+    expect(region.children).toHaveLength(1);
+    expect(region).not.toHaveTextContent("工具清单由服务器决定");
     await user.click(toggle);
     expect(region).toHaveAttribute("hidden");
   });
@@ -76,16 +79,49 @@ describe("Agent 服务器列表", () => {
     expect(within(row("ubuntu-dev")).queryByRole("button", { name: "重新连接" })).not.toBeInTheDocument();
   });
 
-  it("移除走 hosts.remove", async () => {
+  it("移除先弹一条红色确认条（取消 / 移除），确认后才走 hosts.remove", async () => {
     const user = userEvent.setup();
     const remove = vi.fn(async () => undefined);
     await renderPage({ "hosts.remove": remove });
-    await user.click(within(row("开发机 devbox")).getByRole("button", { name: "移除" }));
+    const target = within(row("开发机 devbox"));
+    await user.click(target.getByRole("button", { name: "移除" }));
+    const confirm = screen.getByRole("alert");
+    expect(confirm).toHaveTextContent("移除 开发机 devbox");
+    expect(remove).not.toHaveBeenCalled();
+    await user.click(within(confirm).getByRole("button", { name: "取消" }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await user.click(target.getByRole("button", { name: "移除" }));
+    await user.click(within(screen.getByRole("alert")).getByRole("button", { name: "移除" }));
     expect(remove).toHaveBeenCalledWith("conn-devbox");
   });
 });
 
 describe("添加服务器", () => {
+  it("有服务器时有「服务器」组标题；没有服务器时页面直接是「添加服务器」，没有空的「服务器」组", async () => {
+    await renderPage();
+    expect(screen.getByRole("heading", { name: "服务器" })).toBeInTheDocument();
+    cleanup();
+    setupBridge({ "hosts.list": async () => [], "events.hostsChanged": () => () => {} } as never);
+    render(<HostConnectionsSettings />);
+    expect(await screen.findByLabelText("连接码")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "添加服务器" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "服务器" })).not.toBeInTheDocument();
+  });
+
+  it("本机 SSH 主机晚于面板挂载才读到：下拉选中第一台，部署命令带上它的别名", async () => {
+    let resolve: (value: { alias: string; hostName: string | null }[]) => void = () => {};
+    setupBridge({
+      "hosts.list": async () => [], "events.hostsChanged": () => () => {},
+      "hosts.sshHosts": () => new Promise((done) => { resolve = done; }),
+    } as never);
+    render(<HostConnectionsSettings />);
+    await screen.findByLabelText("连接码");
+    expect(screen.getByRole("textbox", { name: "SSH 主机" })).toHaveValue("");
+    await act(async () => { resolve([{ alias: "EV", hostName: "115.159.41.52" }, { alias: "EV2", hostName: "43.142.183.224" }]); });
+    expect(await screen.findByRole("combobox", { name: "服务器" })).toHaveTextContent("EV — 115.159.41.52");
+    expect(screen.getByText("pnpm deploy:dev:agent EV")).toBeInTheDocument();
+  });
+
   it("粘贴连接码，实时显示解析出的地址，点连接后出结果行", async () => {
     const user = userEvent.setup();
     await renderPage();
@@ -99,7 +135,11 @@ describe("添加服务器", () => {
     expect(connect).toBeEnabled();
     await user.click(connect);
     // mock 的 addByCode 把它当手加进来：结果行写主机名、角色和工具数，列表里也多一行。
-    expect(await screen.findByText("已连接 192.168.1.20 · 手 · 9 个工具")).toBeInTheDocument();
+    const resultHeading = await screen.findByText("已连接");
+    const result = within(resultHeading.closest("div")!.parentElement!);
+    expect(result.getByText("192.168.1.20")).toBeInTheDocument();
+    expect(result.getByText("手")).toBeInTheDocument();
+    expect(result.getByText("9 个工具")).toBeInTheDocument();
     expect(screen.getByRole("listitem", { name: "192.168.1.20" })).toBeInTheDocument();
   });
 
@@ -127,28 +167,70 @@ describe("添加服务器", () => {
     expect(addByCode).not.toHaveBeenCalled();
   });
 
-  it("连接失败显示可读原因", async () => {
+  it("直连停在第一步失败：提示端口可能没放行，连接方式自动切到「走 SSH」并预选同地址主机，带取消 / 重试，重试用同一个码带 sshAlias", async () => {
     const user = userEvent.setup();
-    await renderPage({ "hosts.addByCode": async () => { throw new Error("Pairing code expired"); } });
+    const PORT_FAIL_CODE = "actspace://115.159.41.52:7788/K7QD-M2XP";
+    let attempts = 0;
+    const addByCode = vi.fn(async ({ requestId }: { requestId?: string }) => {
+      attempts += 1;
+      if (attempts === 1) {
+        handle.emit("hostPairingProgress", { requestId: requestId!, stage: "connect", state: "failed", elapsedMs: [0, 0, 0, 0] });
+        throw new Error("connect ECONNREFUSED");
+      }
+      return { id: "c9", hostId: "h9", name: "EV", endpoint: { kind: "ssh", alias: "EV", port: 7788 }, state: "connected" };
+    });
+    const handle = await renderPage({ "hosts.addByCode": addByCode });
+    await user.click(screen.getByRole("button", { name: "添加服务器" }));
+    await user.type(screen.getByLabelText("连接码"), PORT_FAIL_CODE);
+    await user.click(screen.getByRole("button", { name: "连接" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("连不上 115.159.41.52:7788，端口可能没放行");
+    expect(screen.getByRole("radio", { name: /走 SSH/ })).toBeChecked();
+    expect(screen.getByRole("combobox", { name: "SSH 主机" })).toHaveTextContent("EV — 115.159.41.52");
+    expect(screen.getByRole("button", { name: "取消" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "重试" }));
+    await waitFor(() => expect(addByCode).toHaveBeenLastCalledWith({ code: PORT_FAIL_CODE, requestId: expect.any(String), sshAlias: "EV" }));
+  });
+
+  it("本机没有 SSH 主机时，直连失败不切换连接方式，只留重试", async () => {
+    const user = userEvent.setup();
+    const handle = await renderPage({
+      "hosts.sshHosts": async () => [],
+      "hosts.addByCode": async ({ requestId }: { requestId?: string }) => {
+        handle.emit("hostPairingProgress", { requestId: requestId!, stage: "connect", state: "failed", elapsedMs: [0, 0, 0, 0] });
+        throw new Error("connect ECONNREFUSED");
+      },
+    });
     await user.click(screen.getByRole("button", { name: "添加服务器" }));
     await user.type(screen.getByLabelText("连接码"), CODE);
     await user.click(screen.getByRole("button", { name: "连接" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("配对码无效或已过期");
+    expect(await screen.findByRole("alert")).toHaveTextContent("连不上 192.168.1.20:7788，端口可能没放行");
+    expect(screen.getByRole("radio", { name: /^直连/ })).toBeChecked();
+    expect(screen.getByRole("button", { name: "重试" })).toBeInTheDocument();
   });
 
-  it("手动填写地址和 SSH 隧道仍走 hosts.add，并能回到连接码", async () => {
+  it("连接码在配对认证阶段失败：提示码已经用掉，带「在服务器上运行」命令和「重新粘贴」", async () => {
     const user = userEvent.setup();
-    const add = vi.fn(async () => ({}));
-    await renderPage({ "hosts.add": add } as never);
+    const handle = await renderPage({ "hosts.addByCode": async ({ requestId }: { requestId?: string }) => {
+      handle.emit("hostPairingProgress", { requestId: requestId!, stage: "authenticate", state: "failed", elapsedMs: [10, 0, 0, 0] });
+      throw new Error("Pairing code expired");
+    } });
     await user.click(screen.getByRole("button", { name: "添加服务器" }));
-    await user.click(screen.getByRole("button", { name: "通过 SSH 隧道" }));
-    expect(screen.getByRole("combobox", { name: "连接方式" })).toHaveTextContent("SSH 隧道");
-    await user.type(screen.getByLabelText("名称"), "云端");
-    await user.type(screen.getByLabelText("SSH 配置别名"), "my-server");
-    await user.type(screen.getByLabelText("一次性配对码"), "123456");
-    await user.click(screen.getByRole("button", { name: "配对并连接" }));
-    await waitFor(() => expect(add).toHaveBeenCalledWith({ name: "云端", endpoint: { kind: "ssh", alias: "my-server", port: 4317 }, code: "123456", requestId: expect.any(String) }));
-    await user.click(screen.getByRole("button", { name: "使用连接码" }));
-    expect(screen.getByLabelText("连接码")).toBeInTheDocument();
+    await user.type(screen.getByLabelText("连接码"), CODE);
+    await user.click(screen.getByRole("button", { name: "连接" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("这个连接码已经用掉了，请在服务器上重新生成。");
+    expect(screen.getByText("actspace-agent pair")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "重新粘贴" }));
+    expect(screen.getByLabelText("连接码")).toHaveValue("");
+  });
+
+  it("连接失败（非 connect / authenticate 阶段）显示可读原因", async () => {
+    const user = userEvent.setup();
+    let requestId = "";
+    const handle = await renderPage({ "hosts.addByCode": (input: { requestId?: string }) => { requestId = input.requestId!; return new Promise(() => {}); } });
+    await user.click(screen.getByRole("button", { name: "添加服务器" }));
+    await user.type(screen.getByLabelText("连接码"), CODE);
+    await user.click(screen.getByRole("button", { name: "连接" }));
+    act(() => handle.emit("hostPairingProgress", { requestId, stage: "verify", state: "failed", error: "Pairing code expired", elapsedMs: [1, 1, 1, 1] }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("配对码无效或已过期");
   });
 });

@@ -24,7 +24,7 @@ import {
 import { ToolRuntime } from "@actspace/tool-runtime";
 import { ContextAssembly } from "@actspace/context-assembly";
 import { apply } from "../plugin.js";
-import { TOOL_SPACE_SERVICE, type ToolSpaceService } from "../service-keys.js";
+import { TOOL_SPACE_REMOTE_PORT_ID, TOOL_SPACE_SERVICE, type ToolSpaceService } from "../service-keys.js";
 import { TEXTS } from "../texts.js";
 import { createSpaceSource, watchRoster } from "../context.js";
 
@@ -174,6 +174,10 @@ export function setup(
     readonly roster?: AgentRecord[];
     /** 提供「外部引擎能不能用」这项可选能力；不给就和没有这项能力的 Host 一样。 */
     readonly engineAvailability?: (engine: string) => { available: boolean; reason?: string };
+    /** Space 里开着的服务器成员；不给就是没有（协调 Agent 看不到 send_file）。 */
+    readonly serverMembers?: Array<{ agentId: string; name: string }>;
+    /** 服务器的 Host：给了 `tool-space-remote` 的端口，本插件只留 session_history。 */
+    readonly serverHost?: boolean;
   } = {},
 ) {
   const provided = new Map<string, unknown>(),
@@ -199,6 +203,11 @@ export function setup(
     deliver: vi.fn(async (): Promise<{ messageId: string }> => ({ messageId: "sent" })) as ReturnType<typeof vi.fn>,
     addMember: vi.fn(async () => ({ added: true })),
     suggestKeep: vi.fn(async () => true),
+    openServerMembers: vi.fn(() => options.serverMembers ?? []),
+    assertCanReceive: vi.fn((_spaceId: string, agentId: string) => {
+      if (agentId === "agt_hand") throw new SpaceServiceError("SERVER_IS_HAND", "Hand 现在是手，不收信。要用它的工具，直接调用。");
+    }),
+    sendFileToServer: vi.fn(async (_input: unknown) => ({ path: "/srv/work/actspace-received/Build/a.md", size: 2048 })),
   };
   const board = fakeBoard();
   const subscription = {
@@ -239,6 +248,7 @@ export function setup(
     ...(options.engineAvailability
       ? { "external-engine.availability": { availability: async (engine: string) => options.engineAvailability!(engine) } }
       : {}),
+    ...(options.serverHost ? { [TOOL_SPACE_REMOTE_PORT_ID]: {} } : {}),
     ...(options.withSubscription ? { [SUBSCRIPTION_SERVICE_ID]: subscription } : {}),
     ...(options.withTranscript ? { "session.transcript": transcript } : {}),
   };
@@ -254,9 +264,10 @@ export function setup(
   };
   apply(ctx as never);
   const service = provided.get(TOOL_SPACE_SERVICE.id) as ToolSpaceService;
-  const source = createSpaceSource(service, spaces, board.service, watchRoster(roster));
+  const source = createSpaceSource(service, spaces, board.service, watchRoster(roster), undefined, { historyOnly: options.serverHost === true });
   return {
     service,
+    source,
     tools,
     registered,
     infos,

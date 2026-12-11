@@ -101,6 +101,7 @@ export type AgentsPush = { readonly type: "change"; readonly change: RosterChang
 export type SpaceUpdateRequest = { readonly spaceId: string; readonly patch: SpacePatch };
 /** 用户把一个全局 Agent 拉进 Space（`addedBy` 固定是 `user`，界面不传）。 */
 export type SpaceMemberAddRequest = { readonly spaceId: string; readonly agentId: string };
+export type SpaceServerModeRequest = { readonly spaceId: string; readonly agentId: string; readonly mode: "agent" | "hand" };
 export type SpaceMemberRemoveRequest = { readonly spaceId: string; readonly agentId: string };
 export type SpaceMessagesRequest = { readonly spaceId: string; readonly before?: number; readonly limit?: number };
 /** 库里一个文件：`path` 是 `SpaceLibraryEntry.path`（绝对路径）；主进程只接受这个 Space 交付记录里有的路径，界面传来的其他路径一律拒绝。 */

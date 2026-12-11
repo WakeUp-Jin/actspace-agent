@@ -9,10 +9,18 @@ import { TemporaryTag } from "../roster/TemporaryTag";
 import { engineModelText, engineOfAgentId } from "../roster/engine-agent";
 import { AgentModelSelect } from "../dialogs/AgentModelSelect";
 import { notifySpace } from "../toast/space-toast";
+import { ServerMemberRow } from "./ServerMemberRow";
 import { forgetAgentDetail, useAgentDetail } from "./use-agent-detail";
 
 /** 设置 › 成员 的一行（规范 11）：头像、名字、局部标签、模型下拉、配置摘要（只读）、「移出」。 */
-export const MemberRow = memo(function MemberRow({ member, onRemove }: { member: SpaceMemberView; onRemove: (member: SpaceMemberView) => void }) {
+export type MemberRowProps = { member: SpaceMemberView; spaceId: string; onRemove: (member: SpaceMemberView) => void };
+
+/** 服务器成员的行单独成一个组件：它不读名册详情，也没有模型下拉。 */
+export const MemberRow = memo(function MemberRow(props: MemberRowProps) {
+  return props.member.location === "server" ? <ServerMemberRow {...props} /> : <LocalMemberRow member={props.member} onRemove={props.onRemove} />;
+});
+
+const LocalMemberRow = memo(function LocalMemberRow({ member, onRemove }: { member: SpaceMemberView; onRemove: (member: SpaceMemberView) => void }) {
   const anchor = useRef<HTMLLIElement>(null);
   const { state, retry, replace } = useAgentDetail(member.agentId, anchor);
 

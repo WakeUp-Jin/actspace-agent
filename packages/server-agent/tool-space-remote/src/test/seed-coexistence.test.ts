@@ -1,0 +1,78 @@
+import { describe, expect, it, vi } from "vitest";
+import { ACTSPACE_SERVICE_IDS } from "@actspace/cordis-adapter";
+import { CONTEXT_ASSEMBLY_SERVICE_ID } from "@actspace/context-assembly/manifest";
+import { CONTEXT_TEXTS_SERVICE_ID, ROSTER_SERVICE_ID, SPACE_BOARD_SERVICE_ID, SPACE_SERVICE_ID } from "@actspace/shared";
+import { ToolRuntime } from "@actspace/tool-runtime";
+import { TOOL_SPACE_REMOTE_PORT_ID } from "@actspace/tool-space";
+import { apply as applySpaceTools } from "@actspace/tool-space/plugin";
+import { apply as applySpaceRemote } from "../plugin.js";
+import { SPACE_REMOTE_HOST_PORT_ID } from "../manifest.js";
+
+type Header = { readonly space?: { readonly spaceId: string; readonly role: "coordinator" | "worker" } };
+const FOUR = ["message_agents", "board_read", "board_update", "send_file"];
+const headers: Record<string, Header> = {
+  plain: {},
+  member: { space: { spaceId: "spc_a", role: "worker" } },
+  chat: {},
+};
+const owners: Record<string, string> = { member: "agt_srv", chat: "agt_chat" };
+
+/** A server Host the way the seed starts it: `space-tools` and `space-remote` both loaded into one tool runtime. */
+function seedHarness(options: { port: boolean }) {
+  const tools = new ToolRuntime();
+  const sources: { kind: string; create: (options: never) => { get: (context: unknown, write: (content: unknown) => void) => unknown } }[] = [];
+  const cleanups: (() => unknown)[] = [];
+  const services: Record<string, unknown> = {
+    "tools.runtime": tools,
+    [CONTEXT_ASSEMBLY_SERVICE_ID]: { register: (source: (typeof sources)[number]) => { sources.push(source); return () => undefined; } },
+    [CONTEXT_TEXTS_SERVICE_ID]: { get: (id: string) => id, register: () => () => undefined },
+    [ACTSPACE_SERVICE_IDS.sessionRuntime]: { getOpen: (id: string) => (headers[id] === undefined ? undefined : { header: headers[id] }) },
+    [SPACE_SERVICE_ID]: { sessionContext: () => undefined },
+    [SPACE_BOARD_SERVICE_ID]: {},
+    [ROSTER_SERVICE_ID]: { ownerOf: (id: string) => owners[id], get: async () => null, list: async () => [], observe: () => () => undefined },
+    ...(options.port ? { [SPACE_REMOTE_HOST_PORT_ID]: { online: () => true, call: async () => null, snapshot: async () => ({}), turnContext: () => undefined } } : {}),
+  };
+  const ctx = { get: (id: string) => services[id], provide: vi.fn(), effect: (factory: () => unknown) => { const cleanup = factory(); if (typeof cleanup === "function") cleanups.push(cleanup as () => unknown); } };
+  applySpaceTools(ctx as never);
+  applySpaceRemote(ctx as never);
+  const toolNames = () => tools.registry.listDefinitions().map(definition => definition.name);
+  /** The tool names a request for this session ends up with, after every registered context source has filtered the list. */
+  const requestTools = async (sessionId: string) => {
+    let current = tools.registry.listDefinitions().map(definition => ({ name: definition.name }));
+    for (const registration of sources) {
+      await registration.create({} as never).get({ request: { sessionId }, content: { tools: current } }, (content: unknown) => { const next = (content as { tools?: { name: string }[] }).tools; if (next) current = next; });
+    }
+    return current.map(tool => tool.name).sort();
+  };
+  return { toolNames, requestTools, dispose: async () => { for (const cleanup of cleanups.reverse()) await cleanup(); } };
+}
+
+describe("space-tools and space-remote loaded together on a server Host", () => {
+  it("uses the same port id on both sides", () => {
+    expect(TOOL_SPACE_REMOTE_PORT_ID).toBe(SPACE_REMOTE_HOST_PORT_ID);
+  });
+
+  it("registers session_history once and each of the four Space tools once", async () => {
+    const harness = seedHarness({ port: true });
+    const names = harness.toolNames();
+    expect(names).toContain("session_history");
+    for (const name of FOUR) expect(names.filter(item => item === name), name).toHaveLength(1);
+    expect(names.sort()).toEqual([...FOUR, "session_history"].sort());
+    await harness.dispose();
+  });
+
+  it("gives a Space member session its four tools and session_history, an Agent chat only session_history, and a base session nothing", async () => {
+    const harness = seedHarness({ port: true });
+    expect(await harness.requestTools("member")).toEqual([...FOUR, "session_history"].sort());
+    expect(await harness.requestTools("chat")).toEqual(["session_history"]);
+    expect(await harness.requestTools("plain")).toEqual([]);
+    await harness.dispose();
+  });
+
+  it("keeps the desktop shape unchanged without the port: tool-space owns the Space tools, space-remote adds none", async () => {
+    const harness = seedHarness({ port: false });
+    expect(harness.toolNames()).toContain("session_history");
+    for (const name of FOUR) expect(harness.toolNames().filter(item => item === name), name).toHaveLength(1);
+    await harness.dispose();
+  });
+});

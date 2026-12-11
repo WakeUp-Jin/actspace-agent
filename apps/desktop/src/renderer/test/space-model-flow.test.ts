@@ -9,7 +9,7 @@ import { selectSpaceUi, viewActions, viewStore } from "../components/space/model
 const space = (id: string, createdAt: string, state: SpaceSummary["state"] = "active"): SpaceSummary =>
   ({ id, name: id, avatar: 0, state, memberCount: 0, awaitingDecision: 0, createdAt }) as SpaceSummary;
 
-const nav = (): SpaceNav => ({ openSpace: vi.fn(), openRoster: vi.fn(), openNewSpace: vi.fn(), openChannelSettings: vi.fn() });
+const nav = (): SpaceNav => ({ openSpace: vi.fn(), openRoster: vi.fn(), openNewSpace: vi.fn(), openChannelSettings: vi.fn(), openHostSettings: vi.fn() });
 
 describe("sortSpaces / firstActiveSpace", () => {
   const list = [space("c", "2026-03-01"), space("a", "2026-01-01", "archived"), space("b", "2026-02-01")];

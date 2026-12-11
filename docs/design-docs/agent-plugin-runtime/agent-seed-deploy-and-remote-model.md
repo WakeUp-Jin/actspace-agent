@@ -75,6 +75,20 @@ Then run again:     pnpm deploy:dev:agent EV2 --skip-build
 - `addByCode` 加可选参数「改用的地址」，只替换主机部分，端口和配对码不变。
 - SSH 码和公网地址的直连码不显示这一项。「公网地址」不能带端口、路径、空格。
 
+## 4a. 在桌面端选连接方式
+
+连接方式是桌面端这边的选择，不只由码决定（2026-12-09）。界面见[设置页规范 §9](../frontend/front-设置页规范.md#9-agent-服务器)。
+
+| 连接方式 | 服务器要做什么 | 这台电脑要有什么 |
+|---|---|---|
+| 直连 | 放行 TCP 端口（默认 4317） | 不需要别的 |
+| 走 SSH | 不用开端口 | 能用 SSH 配置里的别名登录这台服务器 |
+
+- 直连码也能走 SSH：`addByCode` 加可选参数 `sshAlias`。带了它就生成 `{ kind: "ssh", alias: sshAlias, port: 码里的端口 }` 端点，配对码用码里的，名称取别名，`address` 不看。SSH 码带了 `sshAlias` 时用它代替码里的别名。别名规则和 SSH 码一样，不合规就按连接码无效拒绝。
+- 新 IPC `hosts.sshHosts()`，返回 `{ alias, hostName }[]`：读 `~/.ssh/config`（含它 `Include` 的文件，相对路径按 `~/.ssh/` 算，支持通配），取每个 `Host` 行里不带 `*`、`?`、`!` 且符合别名规则的名字，`hostName` 是这一段里的 `HostName`，没写就是 `null`；同名只留第一个；文件不存在或读不了返回空列表。只读文件，不执行 `ssh`，不把别的配置项交给 renderer。
+- 直连停在「连上服务器」这一步失败时，界面自动把连接方式切到「走 SSH」，用同一个连接码重试：没连上的配对码没有被用掉。
+- 桌面端不再提供手填地址和手填 SSH 隧道的表单，IPC `hosts.add` 去掉；`wss://` 域名的服务器暂时没有添加入口，等有人要用再加回连接码形式。主进程里按端点配对的内部入口保留。
+
 ## 5. 服务器的模型
 
 ### 5.1 协议
@@ -175,8 +189,8 @@ Then run again:     pnpm deploy:dev:agent EV2 --skip-build
 | `packages/util/shared` host-protocol | 连接码两种形式、`host.setModel`、`capabilities.setModel` |
 | `packages/host/agent-host` | `host.setModel`（空闲判断、校验、写入、重启）、provider 的 `authScheme`、参数不进日志 |
 | 模型层（`llm-adapter.ts`） | 按 provider 取 `authScheme` |
-| `apps/desktop` main | `addByCode` 的 SSH 码和改用地址；`hosts.setModel` IPC、可复制判断 |
-| `apps/desktop` renderer | 粘贴连接码的「公网地址」；服务器行的「配置模型 / 更换模型」编辑区 |
+| `apps/desktop` main | `addByCode` 的 SSH 码、改用地址和 `sshAlias`；`hosts.sshHosts`；`hosts.setModel` IPC、可复制判断 |
+| `apps/desktop` renderer | 添加服务器的两步（命令、连接码、连接方式、「公网地址」）；服务器行的「配置模型 / 更换模型」编辑区 |
 | `apps/web` | SSH 码的报错 |
 | 文档 | [种子 Agent](agent-core-seed-and-hand.md) §8、§9、§11；[Host 指南](agent-host-guide.md)「配对与管理」「停机」；[设置页规范](../frontend/front-设置页规范.md) §9 |
 
@@ -194,3 +208,6 @@ Then run again:     pnpm deploy:dev:agent EV2 --skip-build
 10. 不在 systemd 下运行时只写配置、提示手动重启。
 11. linger 先自动开，开不了打印命令后退出。
 12. 配了 provider 却缺 key 时，服务器跳过它照常启动（没剩模型就是「手」），不再反复崩溃（EV2 实机验收发现，用户选甲）。
+13. 添加服务器的界面重新设计成两步：先给出要运行的命令，再粘贴连接码（用户 2026-12-09 选 demo 甲）。开发阶段命令是本机的 `pnpm deploy:dev:agent <别名>`；发布后换成服务器上的一行安装命令。
+14. 连接方式在桌面端选：直连（要开端口）或走 SSH（不用开端口），粘完码就能选，直连连不上时自动切到走 SSH。两种码都保留（用户：「SSH 也可以有，比如人家并不想开那个端口」）。
+15. 去掉「手动填写地址」「通过 SSH 隧道」两张手填表单和工具清单下面的脚注。

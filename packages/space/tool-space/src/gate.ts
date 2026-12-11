@@ -22,6 +22,8 @@ export const SPACE_TOOL_NAMES: Readonly<Record<SpaceRole, readonly string[]>> = 
     "assign_task",
     "reply_external",
     "propose_subscription",
+    // 只在 Space 里有开着的服务器成员时才给（context.ts 按请求筛）。
+    "send_file",
   ]),
   worker: Object.freeze(["message_agents", "board_read", "board_update"]),
 });
@@ -33,6 +35,7 @@ export const COORDINATOR_ONLY_TOOLS: ReadonlySet<string> = new Set([
   "assign_task",
   "reply_external",
   "propose_subscription",
+  "send_file",
 ]);
 
 /**

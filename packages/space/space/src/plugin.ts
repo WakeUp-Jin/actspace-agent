@@ -20,7 +20,7 @@ import {
   type SubscriptionService,
 } from "@actspace/shared";
 import { coreEvent } from "@actspace/shared/runtime-v2";
-import { SPACE_SERVICE } from "./service-keys.js";
+import { SPACE_SERVER_PORT, SPACE_SERVICE } from "./service-keys.js";
 import { TEXTS } from "./texts.js";
 import { SpaceManager } from "./service.js";
 import type { SpaceRuntimePort } from "./ports.js";
@@ -111,6 +111,7 @@ export async function apply(ctx: CordisContext): Promise<void> {
     textsForSession: sessionId => requireService(ctx, SPACE_TEXTS_RUNTIME_VIEW, "Space delivery").contextTextsForSession(sessionId),
     subscriptions: () => getService(ctx, SPACE_SUBSCRIPTION_VIEW),
     worktrees: () => host.worktrees,
+    servers: () => getService(ctx, SPACE_SERVER_PORT),
     // The cordis logger only has `error`; a fallback is not a failure, so the line says so.
     onNote: (message) => ctx.logger?.error(`Space note (not an error): ${message}`),
     onError: (error) => ctx.logger?.error("Space operation failed", error),

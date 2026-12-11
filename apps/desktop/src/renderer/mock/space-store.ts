@@ -271,12 +271,21 @@ export class MockSpaceStore {
   addMember(space: MockSpace, agentId: string, addedBy: "user" | "coordinator"): AddMemberResult {
     const agent = this.requireAgent(agentId);
     const session = this.newSession(space.record.id, "worker", agentId, agent.name);
-    const member: SpaceMember = { agentId, sessionId: session.id, addedBy, location: "local", joinedAt: iso() };
+    const server = agent.origin === "server";
+    const member: SpaceMember = { agentId, sessionId: session.id, addedBy, location: server ? "server" : "local", ...(server ? { serverMode: "agent" as const } : {}), joinedAt: iso() };
     space.record = { ...space.record, members: [...space.record.members, member] };
     space.states.set(session.id, { status: "idle" });
     this.pushSpace(space.record.id, { type: "members-changed", members: space.record.members.map((item) => this.memberView(space, item)) });
     this.pushList({ type: "updated", summary: this.summary(space) });
     return { member, agent, created: false };
+  }
+
+  setServerMode(space: MockSpace, agentId: string, mode: "agent" | "hand"): void {
+    const member = space.record.members.find((item) => item.agentId === agentId);
+    if (!member) throw new SpaceServiceError("NOT_MEMBER", `这个 Agent 不在这个 Space 里：${agentId}。`);
+    if (member.location !== "server") throw new SpaceServiceError("CONFLICT", "只有服务器成员能在 Agent 和手之间切换。");
+    space.record = { ...space.record, members: space.record.members.map((item) => (item === member ? { ...item, serverMode: mode } : item)) };
+    this.pushSpace(space.record.id, { type: "members-changed", members: space.record.members.map((item) => this.memberView(space, item)) });
   }
 
   removeMember(space: MockSpace, agentId: string): void {

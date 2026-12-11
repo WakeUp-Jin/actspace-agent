@@ -22,7 +22,6 @@ type ConversationComposerSlotProps = Pick<
   | "responseAnnotations"
   | "onResponseAnnotationsChange"
   | "responseAnnotationNotice"
-  | "onConnectHost"
   | "readOnlyReason"
   | "placeholder"
   | "initialLeading"

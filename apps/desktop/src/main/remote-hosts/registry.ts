@@ -3,7 +3,7 @@ import { mkdir, readFile, rename, writeFile, rm } from "node:fs/promises";
 import { desktopPath, isReplacementHostText } from "@actspace/shared";
 import { WebSocket } from "ws";
 import { HostClient, type HostSocket } from "@actspace/client/host";
-import { HOST_PROTOCOL, connectionCodeEndpoint, formatConnectionCode, parseConnectionCode } from "@actspace/shared/host-protocol";
+import { HOST_PROTOCOL, SSH_ALIAS_PATTERN, connectionCodeEndpoint, formatConnectionCode, parseConnectionCode } from "@actspace/shared/host-protocol";
 import { makeServerPrefix } from "@actspace/tool-remote-hand";
 import type { AddHostInput, HostConnection, HostEndpoint, HostEvent, HostMethod, HostPairingProgress } from "@actspace/shared/host-protocol";
 import { HostPairing } from "./pairing";
@@ -52,12 +52,15 @@ export class RemoteHostRegistry {
   /**
    * Adds a server from a pasted connection code. A direct code names the server by its own host name and can use `address`
    * in place of the code's host (a private address replaced by the public one); an SSH code opens a tunnel to its alias,
-   * which is also the name, and ignores `address`.
+   * which is also the name, and ignores `address`. `sshAlias` overrides either code with that SSH alias and name.
    */
-  addByCode(text: string, requestId?: string, address?: string): Promise<HostConnection> {
+  addByCode(text: string, requestId?: string, address?: string, sshAlias?: string): Promise<HostConnection> {
     const parsed = typeof text === "string" ? parseConnectionCode(text) : null;
-    if (parsed === null) return Promise.reject(new Error("Invalid connection code"));
-    if (parsed.kind === "ssh") return this.#queueAdd({ requestId, name: parsed.alias, endpoint: { kind: "ssh", alias: parsed.alias, port: parsed.port }, code: parsed.code }, false);
+    if (parsed === null || (sshAlias && !SSH_ALIAS_PATTERN.test(sshAlias))) return Promise.reject(new Error("Invalid connection code"));
+    if (sshAlias || parsed.kind === "ssh") {
+      const alias = sshAlias || (parsed.kind === "ssh" ? parsed.alias : "");
+      return this.#queueAdd({ requestId, name: alias, endpoint: { kind: "ssh", alias, port: parsed.port }, code: parsed.code }, false);
+    }
     const host = address === undefined || address.trim() === "" ? parsed.host : address.trim();
     if (host !== parsed.host && !isReplacementHostText(host)) return Promise.reject(new Error("Invalid connection code"));
     const replaced = host === parsed.host ? parsed : parseConnectionCode(formatConnectionCode({ ...parsed, host }));

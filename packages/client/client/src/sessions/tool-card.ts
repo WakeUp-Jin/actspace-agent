@@ -88,7 +88,7 @@ export function toolPreview(toolName: string, tool: RuntimeToolView | undefined,
   // 查看类子智能体工具只显示标题：工具结果（模型清单原文；老会话的「wait_agent completed」「Input arrived.」）是给模型看的，失败时才带错误。
   const titleOnly = SUBAGENT_TITLE_ONLY_TOOLS.has(toolName);
   const content = titleOnly ? errorMessage ?? "" : [toolName === "send_message" ? string(args.message) : undefined, summary, output, errorMessage].filter(Boolean).join("\n\n");
-  return { kind: "generic", title: subagentTitle ?? localName, content, ...(artifacts.length ? { artifacts } : {}), ...(subagentLink ? { subagentLink } : {}) };
+  return { kind: "generic", title: subagentTitle ?? (localName === "send_file" ? sendFileTitle(args, terminal && !failed ? record(detailValue(data, "result")).size : undefined, describeAgent) : undefined) ?? localName, content, ...(artifacts.length ? { artifacts } : {}), ...(subagentLink ? { subagentLink } : {}) };
 }
 
 /** Subagent tools whose result is only for the model: the row shows just the title. `wait_agent` / `list_agents` appear only in old Sessions. */
@@ -121,6 +121,25 @@ export function subagentToolTitle(toolName: string, args: EventRecord, describe:
     case "list_subagent_models": return "查看可选模型";
     default: return undefined;
   }
+}
+
+/**
+ * `send_file` 的一行：「发文件 〈文件名〉 → 电脑 · 〈大小〉」（服务器成员发回电脑，没有 `to`）或「→ 〈服务器名〉」（协调 Agent 发给服务器成员，`to` 是名字或 id）。
+ * 大小只在结果详情的 `result.size`（字节）里有，没有或还在执行就省掉。
+ */
+function sendFileTitle(args: EventRecord, size: RuntimeJsonValue | undefined, describe: ((agentId: string) => string | undefined) | undefined): string | undefined {
+  const path = string(args.path);
+  if (!path) return undefined;
+  const to = string(args.to);
+  const target = to === null ? "电脑" : describe?.(to) ?? to;
+  const bytes = typeof size === "number" && Number.isFinite(size) && size >= 0 ? ` · ${formatFileSize(size)}` : "";
+  return `发文件 ${path.split(/[\\/]/).filter(Boolean).pop() ?? path} → ${target}${bytes}`;
+}
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
 /** A subagent started by the new `agent` tool: one card for the subagent across all its activations. */

@@ -20,6 +20,12 @@ export type RemoteHandSyncOptions = {
   readonly disconnectGraceMs?: number;
 };
 
+/** Who is asking for the proxy tools: see `RemoteHandSync.visibleTo`. */
+export type RemoteHandViewer =
+  | { readonly kind: "ordinary" }
+  | { readonly kind: "coordinator"; readonly spaceId: string }
+  | { readonly kind: "none" };
+
 /** What the sync holds per server, for the service view and tests. */
 export type ProxyToolView = { readonly serverId: string; readonly name: string; readonly tool: string };
 
@@ -55,6 +61,22 @@ export class RemoteHandSync {
     return [...this.#servers.entries()].flatMap(([serverId, state]) => [...state.registered.keys()].map(name => ({ serverId, name, tool: splitProxyToolName(name)?.tool ?? name })));
   }
 
+  /**
+   * Whether a proxy tool is offered to a session (server Agent design 12). An ordinary session sees the servers whose
+   * switch is on; a Space coordinator sees the servers that are hand-mode members of its Space, switch or not; Space
+   * Workers and server-member copies see none.
+   */
+  visibleTo(viewer: RemoteHandViewer, toolName: string): boolean {
+    if (viewer.kind === "none") return false;
+    const prefix = splitProxyToolName(toolName)?.prefix;
+    const server = prefix === undefined ? undefined : this.#options.ports.list().find(item => item.prefix === prefix);
+    if (server === undefined) return false;
+    return viewer.kind === "ordinary" ? server.enabled : server.handSpaces?.includes(viewer.spaceId) === true;
+  }
+
+  /** Fires when the server list, a switch or a Space membership changed: visibility may have changed too. */
+  subscribe(listener: () => void): () => void { return this.#options.ports.subscribe(listener); }
+
   async dispose(): Promise<void> {
     if (this.#disposed) return;
     this.#disposed = true;
@@ -72,7 +94,7 @@ export class RemoteHandSync {
 
   #reconcileServer(server: RemoteHandServer): void {
     const state = this.#state(server.serverId);
-    if (!server.enabled) { this.#clearTools(state); return; }
+    if (!server.enabled && (server.handSpaces?.length ?? 0) === 0) { this.#clearTools(state); return; }
     if (!server.online) {
       // Keep the tools for the grace period: a call made meanwhile fails at once ("server offline") and the tools are back with the connection.
       if (state.registered.size > 0 && state.offlineTimer === undefined) {

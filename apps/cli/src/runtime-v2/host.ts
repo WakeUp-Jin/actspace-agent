@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { loadRuntimeModule } from "./loader";
 import { profileService } from "./profile-service";
 import type { HostConfig } from "@actspace/agent-host";
+import { SPACE_REMOTE_HOST_PORT_ID } from "@actspace/tool-space-remote";
 import { HostModelRouter, createNodeToolHostServices, resolveNodeHostNonoPath, resolveNodeHostPython, createHostModelConnectionPort } from "@actspace/agent-host/node-ports";
 import { CLI_REPO_ROOT } from "./host-adapter";
 import { currentModelHostPort, homePath, MODELS_HOST_PORT_ID, MODEL_CONNECTION_HOST_PORT_ID } from "@actspace/shared";
@@ -13,7 +14,7 @@ export async function startRemoteHost(config: HostConfig, options: { mock?: bool
     forceExit: options.forceExit,
     ...(options.modelWriter ? { modelWriter: options.modelWriter } : {}),
     log: message => { process.stderr.write(`${message}\n`); },
-    bootRuntime: async ({ artifacts, approvals, readArtifact, resolveArtifact, onLiveEvent }) => {
+    bootRuntime: async ({ artifacts, approvals, readArtifact, resolveArtifact, onLiveEvent, desk, hostArtifacts }) => {
       const capabilities = ["filesystem.read", "filesystem.write", "network", "approval", "credential", "process"] as const;
       const workspaceRoot = config.workspaces[0].path;
       const host = { hostKind: "host" as const, runtimeContract: "actspace.runtime.v2" as const, invocationId: randomUUID(), workspaceRef: workspaceRoot, capabilityCeiling: capabilities };
@@ -25,6 +26,8 @@ export async function startRemoteHost(config: HostConfig, options: { mock?: bool
       const bootLevel = async (attempt: import("@actspace/runtime").LaunchAttempt) => {
         const hostServices = runtime.createRuntimeHostServices({ descriptor: host, dataRoot: config.dataRoot, workspaceRoot, toolEnvironment: { hostCapabilities: new Set(capabilities), capabilitySet }, services: {
           "actspace.host.remote": {}, "host.approval": approvals, "host.artifacts": artifacts,
+          // 服务器上的 Space 成员工具（`space-remote`）经它向电脑要结果、给工作区文件做快照、取每轮的 Space 上下文。
+          [SPACE_REMOTE_HOST_PORT_ID]: hostModule.createSpaceRemoteHostPort({ desk, artifacts: hostArtifacts }),
           [MODELS_HOST_PORT_ID]: currentModelHostPort(config.defaultModel),
           [MODEL_CONNECTION_HOST_PORT_ID]: createHostModelConnectionPort(config),
           [runtime.LLM_HOST_PORT_ID]: { credentials, routes },

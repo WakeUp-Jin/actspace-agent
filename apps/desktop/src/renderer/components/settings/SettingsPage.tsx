@@ -47,6 +47,8 @@ export function SettingsPage({
   onSectionChange,
   channelEntry,
   onChannelEntryHandled,
+  hostEntry,
+  onHostEntryHandled,
   onSettingsChange,
   onArchivedSessionsChange,
   usageActivitySnapshot,
@@ -56,6 +58,7 @@ export function SettingsPage({
   usageError,
   onUsageQuery,
   workspaces,
+  onCreateHostSession,
 }: {
   onBack: () => void;
   initialSection?: SettingsSectionId;
@@ -65,6 +68,9 @@ export function SettingsPage({
   /** 从别处（Space 的订阅页、外部事件卡片）直接进「渠道」：打开某个渠道的编辑页，或带一个默认 Space。 */
   channelEntry?: ChannelEntry | null;
   onChannelEntryHandled?: () => void;
+  /** 从名册详情的「去设置」进「Agent 服务器」：展开这台服务器。 */
+  hostEntry?: string | null;
+  onHostEntryHandled?: () => void;
   /** 设置变更后回传最新快照，供上层（如 Composer 默认模型）联动。 */
   onSettingsChange?: (settings: AppSettings) => void;
   /** 归档会话恢复后通知上层刷新普通会话列表。 */
@@ -76,6 +82,8 @@ export function SettingsPage({
   usageError?: string | null;
   onUsageQuery?: (query: UsageQuery) => void;
   workspaces?: WorkspaceEntry[];
+  /** 「Agent 服务器」添加流程里「新建会话」：关闭设置、新建一个运行位置是这台服务器的会话。 */
+  onCreateHostSession?: (hostId: string) => void;
 }) {
   const [section, setSection] = useState<SettingsSectionId>(initialSection);
   const { settings, settingsV4, settingsError, refresh, update, updateNamespace, replaceSettings, saveProviderKey, clearProviderKey } =
@@ -154,6 +162,9 @@ export function SettingsPage({
               workspaces={workspaces}
               channelEntry={channelEntry}
               onChannelEntryHandled={onChannelEntryHandled}
+              hostEntry={hostEntry}
+              onHostEntryHandled={onHostEntryHandled}
+              onCreateHostSession={onCreateHostSession}
             />
           ) : settingsError ? (
             <div className="flex h-full items-center justify-center px-6 text-center text-act-sm text-text-faint">
@@ -177,15 +188,18 @@ export function SettingsPage({
   );
 }
 
-function SettingsContent({ section, channelEntry, onChannelEntryHandled, ...rest }: SectionProps & {
+function SettingsContent({ section, channelEntry, onChannelEntryHandled, hostEntry, onHostEntryHandled, onCreateHostSession, ...rest }: SectionProps & {
   section: SettingsSectionId;
   channelEntry?: ChannelEntry | null | undefined;
   onChannelEntryHandled?: (() => void) | undefined;
+  hostEntry?: string | null | undefined;
+  onHostEntryHandled?: (() => void) | undefined;
+  onCreateHostSession?: ((hostId: string) => void) | undefined;
 }) {
   // 英语学习插件本次启动没加载时，不挂载语音设置。
   const englishLearningLoaded = usePluginLoaded("english-learning") === true;
   switch (section) {
-    case "hosts": return <HostConnectionsSettings />;
+    case "hosts": return <HostConnectionsSettings onCreateHostSession={onCreateHostSession} expandHostId={hostEntry ?? null} onExpanded={onHostEntryHandled} />;
     case "general":
       return (
         <PageShell title="通用">

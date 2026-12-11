@@ -19,6 +19,8 @@ import { JsonlSessionStorage } from "@actspace/session-persistence-jsonl";
 import { TOOL_RUNTIME_SERVICE } from "@actspace/tool-runtime";
 import { CONTEXT_TEXTS_SERVICE_ID } from "@actspace/shared";
 import { AGENT_RUNTIME_HOST_PORT, FACTORY_ROSTER_SERVICE, SESSION_RUNTIME_SERVICE } from "../service-keys.js";
+import { REMOTE_SERVER_PORT } from "@actspace/remote-runner";
+import { TOOL_SPACE_SPACE_VIEW } from "@actspace/tool-space";
 import { apply, composeHostReadablePath, composeSessionReadablePath, createModeContributorActivation, registerMainAgentTools } from "./agent-factory-plugin.js";
 
 function contributor(scope: AgentScope, id: string): PromptContributor {
@@ -157,6 +159,31 @@ describe("main Agent tools from run-time members", () => {
     expect(scope.tools.entries()).toEqual([]);
   });
 
+  it("narrows the dynamic tools per session and follows a change in what the filter reads", async () => {
+    const fake = fakeRuntime([{ name: "read_file", pluginId: "test.read" }, { name: "remote_a", pluginId: "test.remote" }, { name: "remote_b", pluginId: "test.remote" }]);
+    let allowed = new Set(["remote_a"]);
+    const listeners = new Set<() => void>();
+    const scope = new AgentScope("main:narrowed");
+    registerMainAgentTools(form, scope, fake.runtime, { visible: definition => allowed.has(definition.name), onChange: listener => { listeners.add(listener); return () => { listeners.delete(listener); }; } });
+    expect(names(scope)).toEqual(["read_file", "remote_a"]);
+    allowed = new Set(["remote_b"]);
+    for (const listener of [...listeners]) listener();
+    expect(names(scope)).toEqual(["read_file", "remote_b"]);
+    allowed = new Set();
+    for (const listener of [...listeners]) listener();
+    expect(names(scope)).toEqual(["read_file"]);
+    await scope.dispose();
+    expect(listeners.size).toBe(0);
+  });
+
+  it("gives every dynamic tool to a session when no filter is given (ordinary sessions are unchanged)", async () => {
+    const fake = fakeRuntime([{ name: "remote_a", pluginId: "test.remote" }, { name: "remote_b", pluginId: "test.remote" }]);
+    const scope = new AgentScope("main:ordinary");
+    registerMainAgentTools(form, scope, fake.runtime);
+    expect(names(scope)).toEqual(["remote_a", "remote_b"]);
+    await scope.dispose();
+  });
+
   it("does not expose tools of a plugin that is not a dynamic member (a Host without the hand)", async () => {
     const fake = fakeRuntime([{ name: "read_file", pluginId: "test.read" }, { name: "remote_a", pluginId: "test.remote" }]);
     const scope = new AgentScope("main:static");
@@ -229,5 +256,61 @@ describe("engine Agent dispatch", () => {
       await storage.close();
       await rm(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe("server Agent dispatch", () => {
+  async function setup(members: readonly { agentId: string; name: string }[], withPort: boolean) {
+    const root = await mkdtemp(join(tmpdir(), "factory-server-"));
+    const registry = createCoreCodecRegistry();
+    const storage = new JsonlSessionStorage({ dataRoot: root, runtimeId: "factory-server", registry });
+    const store = new SessionStore({ registry }, storage);
+    const session = await store.create({
+      sessionId: "srv-1", createdAt: new Date().toISOString(), cwd: root, lineage: null,
+      createdWith: { profileId: "t", presetId: "actspace.main", agentFormId: "actspace.main", agentFormVersion: 1, agentCompositionDigest: "x", agentMembers: [], initialAgentMode: "agent", runtimeContractVersion: "actspace.runtime.v2", manifestDigest: "x", plugins: [], codecSetDigest: registry.digest },
+    } as never);
+    const unusable = new Proxy({}, { get: () => { throw new Error("the ActSpace loop must not be touched"); } });
+    const services = new Map<string, unknown>([
+      [AGENT_RUNTIME_HOST_PORT.id, { agentForm: {}, workspaceRoot: root, toolEnvironment: { permissionMode: "default" }, onLiveEvent: () => undefined }],
+      [AGENT_REGISTRY_SERVICE.id, { publish: vi.fn() }],
+      [SESSION_RUNTIME_SERVICE.id, { snapshot: () => ({ ownerAgentId: "agt_srv_h1" }), getOpen: () => undefined }],
+      [LLM_SERVICE.id, unusable], [TOOL_RUNTIME_SERVICE.id, unusable], [PROMPT_RUNTIME_SERVICE.id, unusable],
+      [CONTEXT_ENGINE_SERVICE.id, unusable], [CONTEXT_ASSEMBLY_SERVICE.id, unusable], [CONTEXT_TEXTS_SERVICE_ID, { get: () => "" }],
+      [FACTORY_ROSTER_SERVICE.id, { ownerOf: () => "agt_srv_h1", get: async (id: string) => ({ id, name: "Ubuntu", server: { hostId: "h1" } }) }],
+      [TOOL_SPACE_SPACE_VIEW.id, { sessionContext: () => ({ spaceId: "spc_1", spaceName: "S", role: "worker", members: [] }), openServerMembers: () => members }],
+    ]);
+    if (withPort) services.set(REMOTE_SERVER_PORT.id, { status: () => undefined, call: async () => undefined, subscribe: () => () => undefined, onStatusChange: () => () => undefined });
+    const ctx = { get: (id: string) => services.get(id), provide: (id: string, value: unknown) => { services.set(id, value); } } as never;
+    apply(ctx);
+    const factory = services.get("agent.run-factory") as { create(input: unknown): Promise<{ execute(): Promise<{ outcome: string; value: { reason: string; steps: number; error?: string } }>; dispose(): Promise<void> }> };
+    const claimed = vi.fn(async () => ({ tasks: [] }));
+    const run = await factory.create({ session, runId: "run-1", scope: new AgentScope("run"), configuration: { mode: "agent" }, signal: new AbortController().signal,
+      initial: { taskId: "msg-1", content: "hello" }, hasPendingSupplements: () => false, claimSupplements: claimed });
+    const finish = async () => { await storage.close(); await rm(root, { recursive: true, force: true }); };
+    return { run, claimed, session, store, finish };
+  }
+
+  it("ends the turn at once, writing nothing, when the member is a hand", async () => {
+    const { run, claimed, session, store, finish } = await setup([], true);
+    try {
+      const result = await run.execute();
+      await run.dispose();
+      expect(result.outcome).toBe("completed");
+      expect(result.value.steps).toBe(0);
+      expect(claimed).not.toHaveBeenCalled();
+      await session.flush();
+      expect((await store.inspect("srv-1")).events.map(event => event.type)).toEqual([]);
+    } finally { await finish(); }
+  });
+
+  it("hands an agent member's turn to the remote runner, and an offline server fails the turn with the reason", async () => {
+    const { run, session, store, finish } = await setup([{ agentId: "agt_srv_h1", name: "Ubuntu" }], true);
+    try {
+      const result = await run.execute();
+      await run.dispose();
+      expect(result.outcome).toBe("failed");
+      await session.flush();
+      expect((await store.inspect("srv-1")).events.map(event => event.type)).toEqual(["turn/start", "user/message", "turn/end"]);
+    } finally { await finish(); }
   });
 });

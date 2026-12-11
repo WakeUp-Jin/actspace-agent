@@ -1,0 +1,142 @@
+<!doctype html>
+<!-- 文档状态：临时演示（2026-12-09）。新建会话页标题块去掉图标块和标题下拉的几种做法；数据为 mock，定稿后删除。 -->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>新建会话标题块</title>
+<style>
+:root {
+  --bg: #f7f7f5; --surface: #ffffff; --subtle: #f1f1ef; --hover: #eaeae7; --line: #deded9;
+  --text: #20201e; --muted: #676762; --faint: #85857e; --action: #20201e; --on-action: #ffffff;
+  --font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Segoe UI", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #181916; --surface: #242522; --subtle: #292a26; --hover: #2a2b27; --line: #353630;
+    --text: #f1f1ed; --muted: #b5b5ae; --faint: #8a8a83; --action: #f1f1ed; --on-action: #181916; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #181916; --surface: #242522; --subtle: #292a26; --hover: #2a2b27; --line: #353630;
+  --text: #f1f1ed; --muted: #b5b5ae; --faint: #8a8a83; --action: #f1f1ed; --on-action: #181916; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.5 var(--font); -webkit-font-smoothing: antialiased; display: flex; flex-direction: column; }
+button { font: inherit; color: inherit; cursor: pointer; background: none; border: 0; padding: 0; }
+svg.i { width: 14px; height: 14px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+.demo-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 16px; border-bottom: 1px dashed var(--line); }
+.seg { display: inline-flex; background: var(--subtle); border-radius: 8px; padding: 2px; gap: 2px; flex-wrap: wrap; }
+.seg button { padding: 4px 12px; border-radius: 6px; color: var(--muted); font-weight: 500; }
+.seg button[aria-pressed="true"] { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+.demo-note { color: var(--muted); font-size: 12px; flex: 1; min-width: 260px; }
+
+.main { flex: 1; min-height: 520px; margin: 14px 16px 16px; background: var(--surface); border-radius: 10px; box-shadow: 0 0 0 1px var(--line); display: flex; flex-direction: column; }
+.stage { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px 16px 72px; }
+.col { width: min(100%, 680px); display: flex; flex-direction: column; }
+
+.hero { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; margin-bottom: 24px; }
+.hero h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: .01em; }
+.hero p { margin: 0; color: var(--muted); font-size: 13px; }
+
+.av { border-radius: 30%; display: grid; place-items: center; flex: none; overflow: hidden; background: var(--bg-av); }
+.av::after { content: ""; width: 62%; height: 40%; border-radius: 50% 50% 14% 14%; margin-top: 18%; background: var(--fg-av); }
+.logo { flex: none; border-radius: 26%; display: grid; place-items: center; background: #f6ece6; }
+.logo svg { width: 64%; height: 64%; }
+
+.target { display: flex; align-items: center; gap: 4px; padding: 0 8px 8px; color: var(--muted); }
+.tbtn { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; border-radius: 6px; color: var(--muted); font-weight: 500; }
+.tbtn:hover { background: var(--hover); color: var(--text); }
+.tbtn.main-t { color: var(--text); }
+.vr { width: 1px; height: 14px; background: var(--line); margin: 0 4px; }
+
+.box { border-radius: 18px; background: var(--surface); box-shadow: 0 1px 2px rgba(20,21,18,.04), 0 0 0 1px var(--line); padding: 14px 16px 10px; }
+.box .ph { color: var(--faint); min-height: 44px; }
+.box .bar { display: flex; align-items: center; gap: 10px; color: var(--muted); }
+.send { margin-left: auto; width: 28px; height: 28px; border-radius: 50%; background: var(--action); color: var(--on-action); display: grid; place-items: center; opacity: .55; }
+</style>
+</head>
+<body>
+<div class="demo-bar">
+  <div class="seg" id="variants">
+    <button data-v="a" aria-pressed="true">甲</button>
+    <button data-v="b" aria-pressed="false">乙</button>
+    <button data-v="c" aria-pressed="false">丙</button>
+  </div>
+  <div class="seg" id="who">
+    <button data-w="plain" aria-pressed="true">普通会话</button>
+    <button data-w="claude" aria-pressed="false">Claude Code</button>
+    <button data-w="fe" aria-pressed="false">前端 Agent</button>
+  </div>
+  <span class="demo-note" id="note"></span>
+</div>
+
+<div class="main">
+  <div class="stage">
+    <div class="col">
+      <div class="hero" id="hero"></div>
+      <div class="target" id="target"></div>
+      <div class="box">
+        <div class="ph" id="ph"></div>
+        <div class="bar">
+          <svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+          <span style="color:var(--text);font-weight:500">Claude Opus 5.5</span>
+          <svg class="i" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+          <span class="send"><svg class="i" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const NOTES = {
+  a: "甲：任何时候都不放图标；标题是纯文字「和 X 开始」，不带下拉（换人只用下面那一行）。",
+  b: "乙：普通会话什么标题都不放，只留输入框；选了 Agent 才出头像、「和 X 开始」、说明。",
+  c: "丙：都不放图标；普通会话换成一句「想做点什么？」，选了 Agent 是「和 X 开始」加说明。",
+};
+const WHO = {
+  plain: null,
+  claude: { name: "Claude Code", desc: "", logo: true },
+  fe: { name: "前端 Agent", desc: "做桌面端和网页端的界面", bg: "#dcefe5", fg: "#2e7d5b" },
+};
+let v = "a", w = "plain";
+const chevron = '<svg class="i" viewBox="0 0 24 24" style="width:12px;height:12px;opacity:.7"><path d="m6 9 6 6 6-6"/></svg>';
+const CLAUDE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path clip-rule="evenodd" d="M20.998 10.949H24v3.102h-3v3.028h-1.487V20H18v-2.921h-1.487V20H15v-2.921H9V20H7.488v-2.921H6V20H4.487v-2.921H3V14.05H0V10.95h3V5h17.998v5.949zM6 10.949h1.488V8.102H6v2.847zm10.51 0H18V8.102h-1.49v2.847z" fill="#D97757" fill-rule="evenodd"></path></svg>`;
+const claudeLogo = (s) => `<span class="logo" style="width:${s}px;height:${s}px">${CLAUDE_SVG}</span>`;
+function avatar(a, s) {
+  if (a.logo) return claudeLogo(s);
+  return `<span class="av" style="width:${s}px;height:${s}px;--bg-av:${a.bg};--fg-av:${a.fg}"></span>`;
+}
+function render() {
+  const a = WHO[w];
+  let hero = "";
+  if (v === "a") hero = `${a ? avatar(a, 48) : ""}<h1>和 ${a ? a.name : "普通会话"} 开始</h1>${a && a.desc ? `<p>${a.desc}</p>` : ""}`;
+  if (v === "b") hero = a ? `${avatar(a, 48)}<h1>和 ${a.name} 开始</h1>${a.desc ? `<p>${a.desc}</p>` : ""}` : "";
+  if (v === "c") hero = a ? `${avatar(a, 48)}<h1>和 ${a.name} 开始</h1>${a.desc ? `<p>${a.desc}</p>` : ""}` : `<h1>想做点什么？</h1>`;
+  const heroEl = document.getElementById("hero");
+  heroEl.innerHTML = hero;
+  heroEl.style.display = hero ? "" : "none";
+  document.getElementById("target").innerHTML =
+    `<button class="tbtn main-t">${a ? avatar(a, 16) : ""}<span>${a ? a.name : "普通会话"}</span>${chevron}</button>
+     <span class="vr"></span>
+     <button class="tbtn"><svg class="i" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>wakeup-Jin-wiki</span>${chevron}</button>
+     <button class="tbtn"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M2 20h20"/></svg><span>本机</span>${chevron}</button>`;
+  document.getElementById("ph").textContent = a ? `对${a.name}说…` : "描述你要做的事，/ 调用命令";
+  document.getElementById("note").textContent = NOTES[v];
+}
+function bind(id, attr, set) {
+  document.getElementById(id).addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    for (const x of document.querySelectorAll(`#${id} button`)) x.setAttribute("aria-pressed", String(x === b));
+    set(b.dataset[attr]); render();
+  });
+}
+bind("variants", "v", (x) => { v = x; });
+bind("who", "w", (x) => { w = x; });
+render();
+</script>
+</body>
+</html>

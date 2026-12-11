@@ -14,6 +14,12 @@
 
 `AgentRoster` 接受 `RosterOptions` 端口：按 Agent 列会话、读 Space 状态、列成员关系和 D2 的配置摘要。Host 插件使用 `session.runtime` 的现有查询，并在调用时查找 Space 服务。配置摘要在调用时从 `agent.runtime` 取 `pluginEdits().agentConfig(agentId)`（读该 Agent 在 harness 仓库里已批准的状态：启用的包 + 自己的上下文文件）；没有 `agent.runtime` 或读取失败时，`detail.config` 返回两个空清单（读取失败记一条错误日志）。
 
+## 服务器 Agent
+
+连接的服务器在名册里有一条记录：`id = agt_srv_<hostId>`、`origin: "server"`、`server: { hostId }`、`scope: "global"`、`avatar: 0`（固定的服务器图形，不参加头像补号）。`model` 为 null 是「手」，非 null 是「Agent」（只用来显示，真正的模型在服务器上）。没有配置目录。
+
+`AgentRoster` 另实现 `ServerAgentRoster`，给桌面主进程调（服务实例就是 `AgentRoster`，要转成这个接口）：`upsertServerAgent({hostId, name, model})`（没有就写，有就只改名字和模型，没变不写不推）、`renameServerAgent`、`setServerAgentModel`（角色变化）、`removeServerAgent`、`syncServerAgents(servers)`（启动补齐缺的；名册里有、列表里已没有的记录删掉并记日志，已有的不动）。普通的 `update` / `promote` / `delete` 对服务器 Agent 一律返回 `SERVER_READONLY`。磁盘上 `server` 字段不合法（和 id 对不上、origin 与 server 不同时存在）的记录跳过并记日志，不让名册起不来。
+
 插件启动时从会话摘要建立归属索引，之后监听 `session/created` 和 `session/agent-set` 增量维护。`ownerOf` 是 O(1) 的内存查询，不随会话日志长度增长。删除身份不清空这份索引。
 
 ```sh

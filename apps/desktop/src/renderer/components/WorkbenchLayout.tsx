@@ -64,7 +64,7 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
 }) {
   const { sessionId: activeSessionId, title, contextSnapshot, contextState, isStreaming, isSessionReady, composerFocusRequestId, onSend } = useActiveSession();
   const { composerMode, selectedModelId, defaultModelId, selectedSkills } = useComposerContext();
-  const { onSelectSession } = useSessionActions();
+  const { onSelectSession, onNewSession } = useSessionActions();
   const { target, capabilities, selectedWorkspaceRoot } = useRunTargetContext();
   const executionRoot = localExecutionRoot(target, selectedWorkspaceRoot);
   const reviewEnabled = capabilities.review.enabled;
@@ -113,6 +113,8 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
   const [focusSpeech, setFocusSpeech] = useState(false);
   // 从 Space 里「去设置」进全局设置的渠道页时带的目标（打开哪个渠道、默认选哪个 Space）；渠道页读到就清掉。
   const [channelEntry, setChannelEntry] = useState<ChannelEntry | null>(null);
+  /** 名册详情的「去设置」：进「Agent 服务器」页后展开的那台服务器。 */
+  const [hostEntry, setHostEntry] = useState<string | null>(null);
   const [usageActivitySnapshot, setUsageActivitySnapshot] = useState<UsageActivitySnapshot | null>(null);
   const [usageLoading, setUsageLoading] = useState(false);
   const [usageError, setUsageError] = useState<string | null>(null);
@@ -165,10 +167,17 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
     onReviewChanged?.();
   }, [reviewEnabled, onReviewChanged, openTab, executionRoot]);
 
-  const openHostSettings = useCallback(() => {
+  const openHostSettings = useCallback((hostId?: string) => {
+    setHostEntry(hostId ?? null);
     setSettingsSection("hosts");
     setView("settings");
   }, []);
+
+  /** 「Agent 服务器」添加流程里的「新建会话」：关闭设置，新建一个运行位置是这台服务器的会话。 */
+  const createHostSession = useCallback((hostId: string) => {
+    setView("chat");
+    onNewSession?.({ hostId });
+  }, [onNewSession]);
 
   const openChannelSettings = useCallback((entry?: ChannelEntry) => {
     setChannelEntry(entry ?? null);
@@ -177,7 +186,7 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
   }, []);
 
   const closeCompactSidebar = useCallback(() => setCompactSidebarOpen(false), [setCompactSidebarOpen]);
-  const space = useSpaceShell({ view, setView, isCompactLayout, onNavigated: closeCompactSidebar, setPanelOpen: (open) => (open ? openSpacePanel() : closeSpacePanel()), openChannelSettings });
+  const space = useSpaceShell({ view, setView, isCompactLayout, onNavigated: closeCompactSidebar, setPanelOpen: (open) => (open ? openSpacePanel() : closeSpacePanel()), openChannelSettings, openHostSettings });
   const handleSelectView = space.selectView;
 
   /** 依据、历史和运行轨迹里的会话链接：回到对话视图并打开那个会话。 */
@@ -295,7 +304,6 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
         onOpenReview={composerMode === "chat" || !reviewEnabled ? undefined : openReviewTab}
         activeView={sessionMainView}
         permissionControl={permissionControl}
-        onConnectHost={openHostSettings}
         focusRequest={returnFocusRequest}
       />
     );
@@ -346,6 +354,8 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
         onSectionChange={setSettingsSection}
         channelEntry={channelEntry}
         onChannelEntryHandled={() => setChannelEntry(null)}
+        hostEntry={hostEntry}
+        onHostEntryHandled={() => setHostEntry(null)}
         onSettingsChange={onSettingsChange}
         onArchivedSessionsChange={onArchivedSessionsChange}
         usageActivitySnapshot={usageActivitySnapshot}
@@ -355,6 +365,7 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
         usageError={usageError}
         onUsageQuery={(query) => { void loadUsageStatistics(query); }}
         workspaces={workspaces}
+        onCreateHostSession={createHostSession}
       />
       </Suspense>
       {space.overlays}

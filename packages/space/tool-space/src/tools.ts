@@ -20,6 +20,12 @@ import type { RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import type { ServiceOf } from "@actspace/cordis-adapter";
 import { AGENT_HISTORY_TOOL, createAgentHistoryExecutor } from "@actspace/session-transcript/query";
 import type { ToolBodyResult, ToolRuntimeContract } from "@actspace/tool-runtime";
+import {
+  BOARD_READ_DEFINITION,
+  BOARD_UPDATE_DEFINITION,
+  MESSAGE_AGENTS_DEFINITION,
+  SEND_FILE_TO_SERVER_DEFINITION,
+} from "./definitions.js";
 import { COORDINATOR_ONLY_TOOLS, HISTORY_TOOL_NAME } from "./gate.js";
 import type { EngineAvailabilityService, TOOL_SPACE_TRANSCRIPT_VIEW, ToolSpaceService } from "./service-keys.js";
 import { TOOL_SPACE_PLUGIN_ID } from "./manifest.js";
@@ -36,13 +42,23 @@ type SpaceToolName =
   | "board_update"
   | "assign_task"
   | "reply_external"
-  | "propose_subscription";
+  | "propose_subscription"
+  | "send_file";
 type Member = SpaceSessionContext["members"][number];
 type ToolContext = { readonly sessionId: string; readonly spaceId: string; readonly info: SpaceSessionContext };
 
 /** What the tools reach. Optional capabilities are read when called, so a Host without them still loads the plugin. */
 export type SpaceToolPorts = {
-  readonly spaces: Pick<SpaceService, "deliver" | "sessionContext" | "addMember" | "suggestKeep">;
+  readonly spaces: Pick<SpaceService, "deliver" | "sessionContext" | "addMember" | "suggestKeep"> & {
+    readonly openServerMembers?: (spaceId: string) => ReadonlyArray<unknown>;
+    readonly assertCanReceive?: (spaceId: string, agentId: string) => void;
+    readonly sendFileToServer?: (input: {
+      readonly sessionId: string;
+      readonly path: string;
+      readonly to: string;
+      readonly description?: string;
+    }) => Promise<{ readonly path: string; readonly size?: number }>;
+  };
   readonly board: Pick<SpaceBoardService, "read" | "addTask" | "updateTask" | "postNotice" | "withdrawNotice">;
   readonly subscription: () => Pick<SubscriptionService, "replyExternal" | "propose"> | undefined;
   readonly transcript: () => ServiceOf<typeof TOOL_SPACE_TRANSCRIPT_VIEW> | undefined;
@@ -59,16 +75,23 @@ export function registerSpaceTools(
   service: ToolSpaceService,
   ports: SpaceToolPorts,
   getText?: ContextTextGetter,
+  options: { readonly historyOnly?: boolean } = {},
 ) {
   const { spaces, board } = ports;
   const operations = createSpaceOperations(ports, getText);
   const t: T = (name, variables) => resolveText(name, variables, getText);
+  // 服务器上 Space 成员的工具由 `tool-space-remote` 提供，同名工具不能登记两次：这里只登记 `session_history`。
+  if (options.historyOnly) return [registerHistoryTool(tools, service, ports, t)];
   const register = (
     name: SpaceToolName,
     properties: Record<string, unknown>,
     required: string[],
     run: (args: Args, context: ToolContext) => Promise<unknown>,
-    options: { readonly readOnly?: boolean } = {},
+    options: {
+      readonly readOnly?: boolean;
+      /** 给模型看的和只给界面看的分开：`model` 是模型读到的结果，`detail` 进工具结果详情（卡片从里面读）。 */
+      readonly present?: (result: never) => { readonly model: unknown; readonly detail?: ToolBodyResult["detail"] };
+    } = {},
   ) =>
     tools.register({
       definition: {
@@ -95,10 +118,12 @@ export function registerSpaceTools(
             if (COORDINATOR_ONLY_TOOLS.has(name) && plan.role !== "coordinator")
               throw new SpaceServiceError("BOARD_PERMISSION_DENIED", t("coordinatorOnly", { tool: name }));
             const result = await run(args, { sessionId: context.sessionId, spaceId: info.spaceId, info });
+            const shown = options.present?.(result as never);
             return {
               status: "completed",
               summary: name,
-              modelOutput: [{ type: "text", text: JSON.stringify(result) }],
+              modelOutput: [{ type: "text", text: JSON.stringify(shown ? shown.model : result) }],
+              ...(shown?.detail ? { detail: shown.detail } : {}),
             };
           } catch (error) {
             return failure(error);
@@ -110,8 +135,8 @@ export function registerSpaceTools(
   return [
     register(
       "message_agents",
-      { to: { type: "array", minItems: 1, items: { type: "string" } }, text: { type: "string", minLength: 1 } },
-      ["to", "text"],
+      MESSAGE_AGENTS_DEFINITION.inputSchema.properties,
+      [...MESSAGE_AGENTS_DEFINITION.inputSchema.required],
       (args, context) => operations.run("message_agents", args, context.sessionId),
     ),
     register(
@@ -158,30 +183,15 @@ export function registerSpaceTools(
     })),
     register(
       "board_read",
-      {
-        section: { type: "string", enum: ["tasks", "notices", "all"] },
-        assignee: { type: "string" },
-        status: { type: "string", enum: [...BOARD_TASK_STATUSES] },
-        includeWithdrawn: { type: "boolean" },
-      },
-      [],
+      BOARD_READ_DEFINITION.inputSchema.properties,
+      [...BOARD_READ_DEFINITION.inputSchema.required],
       (args, context) => operations.run("board_read", args, context.sessionId),
       { readOnly: true },
     ),
     register(
       "board_update",
-      {
-        op: { type: "string", enum: ["update_task", "post_notice", "withdraw_notice"] },
-        taskId: { type: "string" },
-        status: { type: "string", enum: [...BOARD_TASK_STATUSES] },
-        note: { type: "string" },
-        title: { type: "string" },
-        detail: { type: "string" },
-        assignee: { type: "string" },
-        text: { type: "string" },
-        noticeId: { type: "string" },
-      },
-      ["op"],
+      BOARD_UPDATE_DEFINITION.inputSchema.properties,
+      [...BOARD_UPDATE_DEFINITION.inputSchema.required],
       (args, context) => operations.run("board_update", args, context.sessionId),
     ),
     register(
@@ -190,6 +200,7 @@ export function registerSpaceTools(
       ["to", "title", "detail"],
       async (args, { info, spaceId }) => {
         const member = memberOf(info, string(args.to, "to", t), t);
+        spaces.assertCanReceive?.(spaceId, member.agentId);
         const task = await board.addTask(
           spaceId,
           { kind: "coordinator" },
@@ -273,6 +284,28 @@ export function registerSpaceTools(
           ...(args.replyAllowed === undefined ? {} : { replyAllowed: args.replyAllowed }),
         });
         return { proposalId: proposal.id, status: proposal.status, source: proposal.source };
+      },
+    ),
+    register(
+      "send_file",
+      SEND_FILE_TO_SERVER_DEFINITION.inputSchema.properties,
+      [...SEND_FILE_TO_SERVER_DEFINITION.inputSchema.required],
+      async (args, { sessionId, spaceId }) => {
+        if (!spaces.sendFileToServer || !spaces.openServerMembers?.(spaceId)?.length)
+          throw new SpaceServiceError("NOT_FOUND", t("sendFileNoServer"));
+        return spaces.sendFileToServer({
+          sessionId,
+          path: string(args.path, "path", t),
+          to: string(args.to, "to", t),
+          ...(args.description === undefined ? {} : { description: rawString(args.description, "description", t) }),
+        });
+      },
+      {
+        // 模型只读到服务器上的路径；字节数放进结果详情，卡片标题「· 2 KB」从 `result.size` 读。
+        present: (result: { readonly path: string; readonly size?: number }) => ({
+          model: { path: result.path },
+          ...(result.size === undefined ? {} : { detail: [{ label: "result", value: { path: result.path, size: result.size } }] }),
+        }),
       },
     ),
     registerHistoryTool(tools, service, ports, t),

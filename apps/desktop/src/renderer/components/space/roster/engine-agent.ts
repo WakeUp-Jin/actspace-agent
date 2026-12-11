@@ -1,4 +1,4 @@
-import { BUILTIN_ENGINE_AGENT_IDS, type AgentEngine, type AgentEngineModel, type AgentRecord } from "@actspace/shared";
+import { BUILTIN_ENGINE_AGENT_IDS, hostIdOfServerAgent, type AgentEngine, type AgentEngineModel, type AgentRecord } from "@actspace/shared";
 import type { EngineModelOption as EngineModelOptionView } from "../../../api/engines";
 import type { SelectOption } from "../../ui/Select";
 
@@ -20,6 +20,11 @@ const ENGINE_BY_ID: ReadonlyMap<string, AgentEngine> = new Map(
 
 export function engineOfAgentId(agentId: string | null | undefined): AgentEngine | undefined {
   return agentId ? ENGINE_BY_ID.get(agentId) : undefined;
+}
+
+/** 外部引擎 Agent 和服务器 Agent 的会话输入区一样收窄：没有模型入口、思考开关、上下文、侧边对话、统计胶囊和编辑重发（界面规范第 22、23 节）。 */
+export function hasNarrowInput(agentId: string | null | undefined): boolean {
+  return agentId ? ENGINE_BY_ID.has(agentId) || hostIdOfServerAgent(agentId) !== null : false;
 }
 
 export function engineOfAgent(agent: Pick<AgentRecord, "id" | "engine"> | null | undefined): AgentEngine | undefined {

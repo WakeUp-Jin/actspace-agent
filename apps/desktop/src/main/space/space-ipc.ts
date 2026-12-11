@@ -90,6 +90,7 @@ export function registerSpaceIpc(options: SpaceIpcOptions): { readonly dispose: 
   // 界面只有「用户把全局 Agent 拉进来」这一种加成员：`addedBy` 固定 user，不收 `create`。
   ipc.handle(contract.spaces.addMember, (input) => call(() => space().addMember(input.spaceId, { addedBy: "user", agentId: input.agentId })));
   ipc.handle(contract.spaces.removeMember, (input) => call(() => space().removeMember(input.spaceId, input.agentId)));
+  ipc.handle(contract.spaces.setServerMode, (input) => call(() => space().setServerMode(input.spaceId, input.agentId, input.mode)));
   ipc.handle(contract.spaces.previewArchive, (spaceId) => call(() => space().previewArchive(spaceId)));
   ipc.handle(contract.spaces.archive, (spaceId) => call(() => space().archive(spaceId)));
   ipc.handle(contract.spaces.restore, (spaceId) => call(() => space().restore(spaceId)));

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { AgentRecord } from "@actspace/shared";
 import { addSpaceMember } from "../../../api/spaces";
 import { describeFailure } from "../../../hooks/use-async-load";
@@ -7,13 +7,54 @@ import { Dialog, DialogContent, DialogFooter, DialogTitle } from "../../ui/Dialo
 import { AgentAvatar } from "../avatar/AgentAvatar";
 import { useRoster } from "../model/use-roster";
 import { LoadFailure, LoadingNote } from "../roster/LoadNotice";
+import { ServerTag } from "../roster/ServerTag";
 import { TemporaryTag } from "../roster/TemporaryTag";
 import { engineOfAgent } from "../roster/engine-agent";
+import { isServerAgent, toolCountText, useServerAgentView } from "../roster/server-agent";
 import { notifySpace } from "../toast/space-toast";
 import { DIALOG_TITLE_CLASS, guardedOpenChange } from "./dialog-parts";
 
 const ROW_CLASS = "h-auto w-full min-w-0 justify-start gap-2.5 px-2.5 py-2 text-left font-normal";
 const ROW_ON_CLASS = "border-text-main bg-selected enabled:hover:bg-selected";
+
+type RowProps = { agent: AgentRecord; on: boolean; already: boolean; disabled: boolean; onToggle: (id: string) => void };
+
+/** 加成员弹窗里的一行：头像、名字（带「临时」「服务器」标记）、一行说明、行尾标记；已经在 Space 里的灰着不能选。 */
+function CandidateRow({ agent, on, already, disabled, onToggle, tag, description, tail }: RowProps & {
+  tag: ReactNode;
+  description: string | null;
+  tail?: ReactNode;
+}) {
+  return (
+    <li>
+      <Button variant="secondary" size="sm" aria-pressed={on} disabled={disabled || already} onClick={() => onToggle(agent.id)}
+        className={`${ROW_CLASS} ${on ? ROW_ON_CLASS : ""}`}>
+        <AgentAvatar id={agent.id} avatar={agent.avatar} size={22} />
+        <span className="min-w-0 flex-1">
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate text-act-sm font-medium text-text-main">{agent.name}</span>
+            {tag}
+          </span>
+          {description ? <span className="block truncate text-act-xs text-text-faint">{description}</span> : null}
+        </span>
+        {tail}
+        {already ? <span className="shrink-0 text-act-xs text-text-faint">已在这个 Space</span> : null}
+      </Button>
+    </li>
+  );
+}
+
+/** 服务器的行：说明写「在服务器上」（手写工具数）；手的行尾在「服务器」之外再加一个「手」。 */
+function ServerCandidateRow(props: RowProps) {
+  const view = useServerAgentView(props.agent);
+  const hand = view.role === "hand";
+  return (
+    <CandidateRow
+      {...props} tag={<ServerTag />} description={hand ? toolCountText(view.toolCount) : "在服务器上"}
+      tail={hand ? <span data-server-hand className="inline-flex h-5 shrink-0 items-center rounded-act-xs bg-surface-subtle px-1.75 text-act-xs text-text-muted">手</span> : null}
+    />
+  );
+}
 
 function CandidateList({ candidates, inSpace, selected, onToggle, disabled }: {
   candidates: readonly AgentRecord[];
@@ -26,25 +67,10 @@ function CandidateList({ candidates, inSpace, selected, onToggle, disabled }: {
   return (
     <ul className="flex flex-col gap-1.5" aria-label="名册里的 Agent">
       {candidates.map((agent) => {
-        const on = selected.includes(agent.id);
-        const already = inSpace.has(agent.id);
+        const row = { agent, on: selected.includes(agent.id), already: inSpace.has(agent.id), disabled, onToggle };
+        if (isServerAgent(agent)) return <ServerCandidateRow key={agent.id} {...row} />;
         const engine = engineOfAgent(agent);
-        return (
-          <li key={agent.id}>
-            <Button variant="secondary" size="sm" aria-pressed={on} disabled={disabled || already} onClick={() => onToggle(agent.id)}
-              className={`${ROW_CLASS} ${on ? ROW_ON_CLASS : ""}`}>
-              <AgentAvatar id={agent.id} avatar={agent.avatar} size={22} />
-              <span className="min-w-0 flex-1">
-                <span className="flex min-w-0 items-center gap-1.5">
-                  <span className="truncate text-act-sm font-medium text-text-main">{agent.name}</span>
-                  {engine ? <TemporaryTag /> : null}
-                </span>
-                {!engine && agent.description ? <span className="block truncate text-act-xs text-text-faint">{agent.description}</span> : null}
-              </span>
-              {already ? <span className="shrink-0 text-act-xs text-text-faint">已在这个 Space</span> : null}
-            </Button>
-          </li>
-        );
+        return <CandidateRow key={agent.id} {...row} tag={engine ? <TemporaryTag /> : null} description={!engine && agent.description ? agent.description : null} />;
       })}
     </ul>
   );

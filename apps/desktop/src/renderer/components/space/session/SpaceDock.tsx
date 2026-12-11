@@ -14,7 +14,7 @@ import { awaitingElsewhere, useApprovalQueue } from "../dock/use-approval-queue"
 import { COORD_TAB, tabInfo, type TabKey } from "../model/space-selectors";
 import { useSpaceModel } from "../model/space-store-registry";
 import { viewActions } from "../model/view-store";
-import { engineOfAgentId } from "../roster/engine-agent";
+import { hasNarrowInput } from "../roster/engine-agent";
 import { ArchivedBanner } from "./ArchivedBanner";
 import { SpaceStatusRow } from "./SpaceStatusRow";
 import { useSpaceAgentModel } from "./use-space-agent-model";
@@ -67,8 +67,8 @@ export function SpaceDock({ spaceId, tabKey, sessionId, runtime, transcript, onS
     viewActions.openSessionPanel(spaceId, tabKey, "context");
   }, [spaceId, tabKey]);
   const agentModel = useSpaceAgentModel(spaceId, tabKey);
-  // 外部引擎成员：没有模型切换，状态行只留本机和权限。
-  const isEngine = engineOfAgentId(info?.agentId) !== undefined;
+  // 外部引擎成员和服务器成员：没有模型切换，状态行只留本机和权限。
+  const isEngine = hasNarrowInput(info?.agentId);
 
   const queue = useApprovalQueue(spaceId, tabKey);
   const elsewhere = awaitingElsewhere(queue.items, tabKey);

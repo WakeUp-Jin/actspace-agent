@@ -20,6 +20,8 @@ export type HostDescribeCapabilities = {
   readonly panels?: boolean;
   /** 这台服务器会回应 `host.setModel`。没有这个字段的旧服务器，客户端不显示「配置模型」。 */
   readonly setModel?: boolean;
+  /** 这台服务器能当 Space 成员：`spaceMember` 会话、`spaceContext`、`desk.*`、`files.place`。 */
+  readonly spaceMember?: boolean;
 };
 
 export type HostDescribeResult = {

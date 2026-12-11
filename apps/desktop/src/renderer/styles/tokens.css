@@ -153,6 +153,12 @@
   --act-file-type-fold-muted: #a2a4a6;
   --act-file-type-mark: #ffffff;
 
+  /* 「Agent 服务器」添加服务器的深色命令块：展示要运行的命令，亮色主题下也是深色，固定色、不随主题翻转，只在这里定义一次。 */
+  --act-color-terminal-bg: #1c1d1a;
+  --act-color-terminal-text: #d9d9d2;
+  --act-color-terminal-dim: #8b8b83;
+  --act-color-terminal-border: #34352f;
+
   /* 数据可视化色板（图表 / heatmap / 标签）；浅深各一组 */
   --act-chart-series-1: #3978b8;
   --act-chart-series-2: #4b919d;

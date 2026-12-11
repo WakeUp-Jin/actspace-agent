@@ -86,4 +86,39 @@ describe("RemoteHandSync", () => {
     expect(runtime.names).toEqual([]);
     expect(ports.listeners.size).toBe(0);
   });
+  describe("per-session visibility (server Agent design 12)", () => {
+    const name = "ubuntu-dev__read";
+
+    it("an ordinary session sees the servers whose switch is on, as before", () => {
+      const { sync, ports } = start();
+      expect(sync.visibleTo({ kind: "ordinary" }, name)).toBe(true);
+      ports.patch("host-1", { enabled: false });
+      expect(sync.visibleTo({ kind: "ordinary" }, name)).toBe(false);
+    });
+
+    it("a Space coordinator sees the hand-mode members of its Space, with the switch off, and ordinary sessions still do not", () => {
+      const { runtime, sync, ports } = start(new FakePorts([server({ enabled: false, handSpaces: ["spc_a"] })]));
+      expect(runtime.names).toEqual(["ubuntu-dev__bash", "ubuntu-dev__read"]);
+      expect(sync.visibleTo({ kind: "coordinator", spaceId: "spc_a" }, name)).toBe(true);
+      expect(sync.visibleTo({ kind: "coordinator", spaceId: "spc_b" }, name)).toBe(false);
+      expect(sync.visibleTo({ kind: "ordinary" }, name)).toBe(false);
+      ports.patch("host-1", { handSpaces: [] });
+      expect(runtime.names).toEqual([]);
+    });
+
+    it("a coordinator does not get a server whose switch is on but which is not a hand member of its Space", () => {
+      const { sync } = start();
+      expect(sync.visibleTo({ kind: "coordinator", spaceId: "spc_a" }, name)).toBe(false);
+    });
+
+    it("Workers and server-member copies see none, and a change in membership is announced", () => {
+      const { sync, ports } = start(new FakePorts([server({ handSpaces: ["spc_a"] })]));
+      expect(sync.visibleTo({ kind: "none" }, name)).toBe(false);
+      let announced = 0;
+      const stop = sync.subscribe(() => { announced += 1; });
+      ports.patch("host-1", { handSpaces: [] });
+      expect(announced).toBe(1);
+      stop();
+    });
+  });
 });

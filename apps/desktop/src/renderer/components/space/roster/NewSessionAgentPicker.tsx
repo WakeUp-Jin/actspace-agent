@@ -1,8 +1,9 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Box, Check, ChevronDown, Users } from "lucide-react";
-import type { AgentRecord } from "@actspace/shared";
+import { Check, ChevronDown, Users } from "lucide-react";
+import { serverAgentId, type AgentRecord } from "@actspace/shared";
 import { listAgents } from "../../../api/agents";
 import { listSpaces } from "../../../api/spaces";
+import { useRunTargetContext } from "../../../target/run-target-context";
 import { draftAgentStore, useDraftAgentId } from "../../../session/draft-agent-store";
 import { TEXT_BUTTON_CLASS } from "../../composer/RunTargetRow";
 import { cn } from "../../ui/cn";
@@ -14,6 +15,8 @@ import { useRoster } from "../model/use-roster";
 import { useSpaceNav } from "../nav/space-nav-context";
 import { TemporaryTag } from "./TemporaryTag";
 import { engineOfAgent, unavailableText } from "./engine-agent";
+import { isServerAgent, serverHostIdOf, useServerAgentView } from "./server-agent";
+import { ServerTag } from "./ServerTag";
 
 /** 输入框占位（界面规范第 3 节）：普通会话、Agent 各一句。 */
 export function newSessionPlaceholder(agent: Pick<AgentRecord, "name"> | null): string {
@@ -38,33 +41,40 @@ function useHasLocalAgentInLiveSpace(): boolean {
   return has;
 }
 
-function BaseTile({ size }: { size: number }) {
-  return (
-    <span aria-hidden="true" className="flex shrink-0 items-center justify-center rounded-act-md bg-surface-subtle text-text-muted" style={{ width: size, height: size }}>
-      <Box size={Math.round(size * 0.5)} />
-    </span>
-  );
-}
-
-/** 当前草稿选中的 Agent（null 是普通会话）。选中的在这页开着时被删了：回到普通会话。 */
+/**
+ * 当前草稿选中的 Agent（null 是普通会话）。选中的在这页开着时被删了：回到普通会话。
+ * 运行目标已经是某台服务器时（选了服务器 Agent，或从设置里新建的远程会话）选中的就是这台服务器的 Agent。
+ */
 function useSelectedAgent(): { selected: AgentRecord | null } {
   const roster = useRoster();
-  const selectedId = useDraftAgentId();
-  const selected = selectedId ? roster.agents.find((agent) => agent.id === selectedId) ?? null : null;
+  const draftId = useDraftAgentId();
+  const { target } = useRunTargetContext();
+  const draft = draftId ? roster.agents.find((agent) => agent.id === draftId) ?? null : null;
+  const hosted = target.kind === "remote" ? roster.agents.find((agent) => agent.id === serverAgentId(target.hostId)) ?? null : null;
   useEffect(() => {
-    if (selectedId && roster.status === "ready" && !selected) draftAgentStore.set(null);
-  }, [selectedId, roster.status, selected]);
-  return { selected };
+    if (draftId && roster.status === "ready" && !draft) draftAgentStore.set(null);
+  }, [draftId, roster.status, draft]);
+  return { selected: hosted ?? draft };
+}
+
+/** 选一个 Agent：服务器 Agent 把运行目标设成这台服务器，别的 Agent 和普通会话回到本机。 */
+function useChooseAgent(): (agent: AgentRecord | null) => void {
+  const { choices } = useRunTargetContext();
+  const selectHost = choices?.selectHost;
+  return (agent) => {
+    draftAgentStore.set(agent?.id ?? null);
+    selectHost?.(agent && isServerAgent(agent) ? serverHostIdOf(agent.id) : null);
+  };
 }
 
 /** 菜单里的一个 Agent。外部引擎 Agent 带「临时」；本机没装它的命令时标「不可用」、不能选，悬停写原因。 */
-function AgentMenuRow({ agent, selected }: { agent: AgentRecord; selected: boolean }) {
+function AgentMenuRow({ agent, selected, onChoose }: { agent: AgentRecord; selected: boolean; onChoose: (agent: AgentRecord) => void }) {
   const engine = engineOfAgent(agent);
   const status = useEngineStatus(engine);
   const unavailable = engine !== undefined && status.status === "ready" && !status.available;
   const reason = engine && unavailable ? unavailableText(engine, status.status === "ready" ? status.reason : undefined) : undefined;
   return (
-    <MenuItem role="menuitemradio" aria-checked={selected} textValue={agent.name} disabled={unavailable} className="py-1" onSelect={() => draftAgentStore.set(agent.id)}>
+    <MenuItem role="menuitemradio" aria-checked={selected} textValue={agent.name} disabled={unavailable} className="py-1" onSelect={() => onChoose(agent)}>
       <AgentAvatar id={agent.id} avatar={agent.avatar} size={22} off={unavailable} />
       <span className="flex min-w-0 flex-1 flex-col leading-tight" title={reason}>
         <span className="flex min-w-0 items-center gap-1.5">
@@ -78,13 +88,34 @@ function AgentMenuRow({ agent, selected }: { agent: AgentRecord; selected: boole
   );
 }
 
+/** 菜单里的服务器 Agent：只列配了模型的（手不能单独聊），带「服务器」；说明写模型名。 */
+function ServerAgentMenuRow({ agent, selected, onChoose }: { agent: AgentRecord; selected: boolean; onChoose: (agent: AgentRecord) => void }) {
+  const view = useServerAgentView(agent);
+  if (view.role !== "agent") return null;
+  return (
+    <MenuItem role="menuitemradio" aria-checked={selected} textValue={agent.name} className="py-1" onSelect={() => onChoose(agent)}>
+      <AgentAvatar id={agent.id} avatar={agent.avatar} size={22} off={view.state !== "connected"} />
+      <span className="flex min-w-0 flex-1 flex-col leading-tight">
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span className="truncate">{agent.name}</span>
+          <ServerTag />
+        </span>
+        <span className="truncate text-act-xxs text-text-faint">在服务器上</span>
+      </span>
+      {selected ? <Check className="shrink-0" size={14} aria-hidden="true" /> : null}
+    </MenuItem>
+  );
+}
+
 /**
- * 标题名字按钮和运行目标行的选择器共用的菜单（界面规范第 3 节）：普通会话、名册里的全局 Agent、去名册。
+ * 运行目标行选择器的菜单（界面规范第 3 节）：普通会话、名册里的全局 Agent、去名册。
  * 选择记在 `draftAgentStore`，发送第一条消息时带 `agentId` 创建会话。`children` 是触发器（asChild）。
  */
 function AgentMenu({ children }: { children: ReactNode }) {
   const roster = useRoster();
-  const selectedId = useDraftAgentId();
+  const { selected } = useSelectedAgent();
+  const selectedId = selected?.id ?? null;
+  const choose = useChooseAgent();
   const hasLocal = useHasLocalAgentInLiveSpace();
   const { openRoster } = useSpaceNav();
   return (
@@ -92,12 +123,15 @@ function AgentMenu({ children }: { children: ReactNode }) {
       <MenuTrigger asChild>{children}</MenuTrigger>
       <MenuContent className="max-h-[360px] w-[300px] overflow-y-auto">
         <MenuLabel>和谁开始</MenuLabel>
-        <MenuItem role="menuitemradio" aria-checked={selectedId === null} textValue="普通会话" className="py-1" onSelect={() => draftAgentStore.set(null)}>
-          <BaseTile size={22} />
+        <MenuItem role="menuitemradio" aria-checked={selectedId === null} textValue="普通会话" className="py-1" onSelect={() => choose(null)}>
+          {/* 普通会话没有自己的标志：不放图标，留出头像那一列的宽度，名字和下面的 Agent 对齐。 */}
+          <span aria-hidden="true" className="w-[22px] shrink-0" />
           <span className="min-w-0 flex-1 truncate">普通会话</span>
           {selectedId === null ? <Check className="shrink-0" size={14} aria-hidden="true" /> : null}
         </MenuItem>
-        {roster.agents.map((agent) => <AgentMenuRow key={agent.id} agent={agent} selected={selectedId === agent.id} />)}
+        {roster.agents.map((agent) => isServerAgent(agent)
+          ? <ServerAgentMenuRow key={agent.id} agent={agent} selected={selectedId === agent.id} onChoose={choose} />
+          : <AgentMenuRow key={agent.id} agent={agent} selected={selectedId === agent.id} onChoose={choose} />)}
         {roster.status === "loading" ? <MenuItem disabled className="text-text-faint">正在读取名册…</MenuItem> : null}
         {roster.status === "error" ? <MenuItem onSelect={() => roster.retry()}>名册没读到，重试</MenuItem> : null}
         <MenuSeparator />
@@ -112,41 +146,30 @@ function AgentMenu({ children }: { children: ReactNode }) {
 }
 
 /**
- * 新建页的标题块（界面规范第 3 节）：头像、「和 {名字} 开始」（名字可点开菜单）、一句说明。
- * 只在还没有真会话的新建页里显示；输入框占位用 `newSessionPlaceholder`。
+ * 新建页的标题块（界面规范第 3 节）：普通会话只有一句「想做点什么？」；选了 Agent 是头像、「和 {名字} 开始」、一句说明。
+ * 标题是纯文字，换人用运行目标行的选择器。只在还没有真会话的新建页里显示；输入框占位用 `newSessionPlaceholder`。
  */
 export function NewSessionHero({ className }: { className?: string }) {
   const { selected } = useSelectedAgent();
-  const name = selected ? selected.name : "普通会话";
   return (
     <div className={cn("mx-auto flex w-full max-w-[560px] flex-col items-center gap-2 text-center", className)} data-new-session-hero>
-      {selected ? <AgentAvatar id={selected.id} avatar={selected.avatar} size={48} /> : <BaseTile size={48} />}
-      <h1 className="m-0 flex flex-wrap items-center justify-center gap-1 text-act-xl font-semibold text-text-main">
-        <span>和</span>
-        <AgentMenu>
-          <PlainButton
-            aria-label={`选择和谁开始，当前是${name}`}
-            className="inline-flex max-w-[320px] items-center gap-1 rounded-act-sm px-1.5 font-semibold text-text-main outline-none transition-colors duration-(--motion-fast) hover:bg-hover-overlay data-[state=open]:bg-hover-overlay"
-          >
-            <span className="min-w-0 truncate">{name}</span>
-            <ChevronDown className="shrink-0 opacity-70" size={16} aria-hidden="true" />
-          </PlainButton>
-        </AgentMenu>
-        <span>开始</span>
+      {selected ? <AgentAvatar id={selected.id} avatar={selected.avatar} size={48} /> : null}
+      <h1 className="m-0 max-w-full truncate text-act-xl font-semibold text-text-main">
+        {selected ? `和 ${selected.name} 开始` : "想做点什么？"}
       </h1>
       {selected?.description ? <p className="m-0 text-act-sm text-text-muted">{selected.description}</p> : null}
     </div>
   );
 }
 
-/** 运行目标行最前面的 Agent 选择器：16px 头像（普通会话用小底座图标）加名字，样式和行里的文字按钮一致。 */
+/** 运行目标行最前面的 Agent 选择器：16px 头像（普通会话不放图标）加名字，样式和行里的文字按钮一致。 */
 export function NewSessionAgentChip() {
   const { selected } = useSelectedAgent();
   const name = selected ? selected.name : "普通会话";
   return (
     <AgentMenu>
       <PlainButton aria-label="选择和谁开始" className={cn(TEXT_BUTTON_CLASS, "text-text-main")}>
-        {selected ? <AgentAvatar id={selected.id} avatar={selected.avatar} size={16} /> : <BaseTile size={16} />}
+        {selected ? <AgentAvatar id={selected.id} avatar={selected.avatar} size={16} /> : null}
         <span className="min-w-0 truncate">{name}</span>
         <ChevronDown className="shrink-0 opacity-70" size={12} aria-hidden="true" />
       </PlainButton>

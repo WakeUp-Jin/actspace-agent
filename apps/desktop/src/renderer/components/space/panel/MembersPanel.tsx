@@ -11,6 +11,7 @@ import { useSpaceModel, useSpaceStoreActions } from "../model/space-store-regist
 import { viewActions } from "../model/view-store";
 import { STATUS_TEXT_CLASS } from "../status/StatusMark";
 import { MemberRow } from "./MemberRow";
+import { ServerMemberRow } from "./ServerMemberRow";
 import { PanelEmptyText, gatePanel } from "./panel-gate";
 import { useFlipRows } from "./use-flip-rows";
 
@@ -94,7 +95,13 @@ export function MembersPanel({ spaceId, tabKey }: MembersPanelProps) {
                   className={`grid transition-[grid-template-rows,opacity] duration-(--motion-slow) ease-(--ease-standard) ${closed ? "grid-rows-[0fr] opacity-0" : "grid-rows-[1fr]"}`}
                 >
                   <div className="flex min-h-0 flex-col gap-px overflow-hidden pt-0.5">
-                    {group.members.map((member) => (
+                    {group.members.map((member) => member.location === "server" ? (
+                      <ServerMemberRow
+                        key={member.agentId} member={member} current={tabKey === member.agentId}
+                        readOnly={archived} fresh={fresh.has(member.agentId)}
+                        onOpen={onOpen} onSettings={onSettings} onRemove={onRemove}
+                      />
+                    ) : (
                       <MemberRow
                         key={member.agentId} member={member} line={memberLine(member, board)} current={tabKey === member.agentId}
                         readOnly={archived} fresh={fresh.has(member.agentId)}

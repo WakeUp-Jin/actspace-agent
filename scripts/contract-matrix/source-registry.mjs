@@ -127,6 +127,7 @@ export const PACKAGE_PATHS = Object.freeze([
   "packages/space/tool-space/package.json",
   "packages/external-engine/engine-driver/package.json",
   "packages/external-engine/engine-runner/package.json",
+  "packages/server-agent/remote-runner/package.json",
   "packages/local-entrance/actspace-cli/package.json",
   "packages/local-entrance/local-entrance/package.json",
   "packages/im/subscription/package.json",

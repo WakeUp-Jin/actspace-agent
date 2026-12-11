@@ -1,4 +1,4 @@
-import { desktopPath } from "@actspace/shared";
+import { desktopPath, serverAgentId } from "@actspace/shared";
 import { isDelegatedSession } from "@actspace/shared/session-list-page";
 import { toolPreview } from "@actspace/client/sessions";
 import { RemoteArtifacts } from "./artifacts";
@@ -167,6 +167,8 @@ export class RemoteDesktopAdapter {
   dispose(): void { this.#cleanup.forEach(cleanup => { cleanup(); }); this.#stream.dispose(); }
   async create(input: Record<string, unknown>): Promise<unknown> {
     if (typeof input.hostId !== "string" || typeof input.workspaceId !== "string") throw new Error("Choose a Host workspace");
+    // 服务器上的会话归这台服务器的 Agent：运行位置就是它的服务器，建会话时不把 `agentId` 传过去（归属在 `list()` 里按服务器认）。
+    if (input.agentId !== undefined && input.agentId !== null && input.agentId !== serverAgentId(input.hostId)) throw new Error("This Agent does not run on that server");
     const created = await this.hosts.call(input.hostId, "sessions.create", { workspaceId: input.workspaceId, agentForm: input.agentForm ?? "agent" }) as { sessionId: string };
     return this.handle(C.getSessionPage, {}, { hostId: input.hostId, sessionId: created.sessionId });
   }
@@ -186,7 +188,7 @@ export class RemoteDesktopAdapter {
     }));
     return this.#cache.list(connections).filter(({ session }) => session.metadata.archived === archived && !isDelegatedSession(session.lineage) && !session.space).map(({ hostId, hostName, connectionState, session }) => ({
       id: remoteSessionKey({ hostId, sessionId: session.sessionId }), hostId, hostName, connectionState,
-      ...(session.ownerAgentId ? { ownerAgentId: session.ownerAgentId } : {}),
+      ownerAgentId: session.ownerAgentId ?? serverAgentId(hostId),
       ...(session.space ? { space: session.space } : {}),
       title: session.metadata.title ?? "New chat", updatedAt: session.updatedAt, agentRunCount: session.completedTurnCount ?? 0, workspaceRoot: session.workspaceRoot ?? undefined,
       ...(session.worktree ? { worktree: session.worktree } : {}),
@@ -198,7 +200,8 @@ export class RemoteDesktopAdapter {
       const results = await Promise.all(this.hosts.list().filter(host => host.state === "connected").map(async host => {
         try {
           const requests = await this.hosts.call(host.hostId, "approvals.list", {}) as import("@actspace/shared/runtime-v2").ApprovalRequest[];
-          return requests.map(request => ({ requestId: remoteApprovalId(host.hostId, request.requestId), hostId: host.hostId, toolName: request.toolName, summary: JSON.stringify(request.resources), reason: request.reasons.map(reason => reason.message).join("\n"), createdAt: Date.parse(request.requestedAt), expiresAt: Date.parse(request.expiresAt), grantSuggestions: request.grantSuggestions, supportedLifetimes: request.supportedLifetimes }));
+          // 服务器成员会话（`spm-` 编号）的审批已经由远程运行器写成本机成员会话里的审批，托盘从本机列；这里再列一遍会重复。
+          return requests.filter(request => !request.sessionId.startsWith("spm-")).map(request => ({ requestId: remoteApprovalId(host.hostId, request.requestId), hostId: host.hostId, toolName: request.toolName, summary: JSON.stringify(request.resources), reason: request.reasons.map(reason => reason.message).join("\n"), createdAt: Date.parse(request.requestedAt), expiresAt: Date.parse(request.expiresAt), grantSuggestions: request.grantSuggestions, supportedLifetimes: request.supportedLifetimes }));
         } catch { return []; }
       }));
       return [...local as unknown[], ...results.flat()];

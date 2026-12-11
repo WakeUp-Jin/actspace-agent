@@ -31,8 +31,18 @@ export function subagentAvatarNumber(ordinal: number): number {
 /** `global`：在名册里；`{ space }`：只属于一个 Space；`{ session }`：只属于一条会话（普通会话进化长出来的）。 */
 export type AgentScope = "global" | { readonly space: string } | { readonly session: string };
 
-/** 怎么来的：用户新建、协调 Agent 新建、会话里进化长出来、从旧的全局配置搬来、应用内置。 */
-export type AgentOrigin = "user" | "coordinator" | "evolved" | "migrated" | "builtin";
+/** 怎么来的：用户新建、协调 Agent 新建、会话里进化长出来、从旧的全局配置搬来、应用内置、连接的服务器。 */
+export type AgentOrigin = "user" | "coordinator" | "evolved" | "migrated" | "builtin" | "server";
+
+export const SERVER_AGENT_ID_PREFIX = "agt_srv_";
+
+export function serverAgentId(hostId: string): string {
+  return `${SERVER_AGENT_ID_PREFIX}${hostId}`;
+}
+
+export function hostIdOfServerAgent(agentId: string): string | null {
+  return agentId.startsWith(SERVER_AGENT_ID_PREFIX) ? agentId.slice(SERVER_AGENT_ID_PREFIX.length) : null;
+}
 
 export type AgentEngine = "claude-code" | "codex";
 export interface AgentEngineModel {
@@ -71,6 +81,7 @@ export type AgentRecord = {
   readonly model: AgentModelRef | null;
   readonly scope: AgentScope;
   readonly origin: AgentOrigin;
+  readonly server?: { readonly hostId: string };
   readonly engine?: AgentEngine;
   readonly engineModel?: AgentEngineModel;
   readonly createdAt: string;

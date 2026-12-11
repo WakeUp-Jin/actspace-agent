@@ -148,6 +148,9 @@
       "path": "./../../context/prompt/tsconfig.build.json"
     },
     {
+      "path": "./../../server-agent/remote-runner/tsconfig.build.json"
+    },
+    {
       "path": "./../../space/roster/tsconfig.build.json"
     },
     {
@@ -248,6 +251,9 @@
     },
     {
       "path": "./../../space/tool-space/tsconfig.build.json"
+    },
+    {
+      "path": "./../../server-agent/tool-space-remote/tsconfig.build.json"
     },
     {
       "path": "./../../subagent/tool-subagent/tsconfig.build.json"

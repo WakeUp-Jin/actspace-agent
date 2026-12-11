@@ -15,6 +15,7 @@
 
 | 计划 | 当前状态与下一步 |
 |---|---|
+| [服务器上的 Agent 进 Space](active/20261210-server-agent-space/README.md) | 2026-12-10 立项，编排模式：批 1 A 契约（Codex）→ 批 2 B 服务器侧、C 电脑侧 Space、D 远程运行器和接线（Opus）、E 界面（Sonnet）并行 → 批 3 F 验收和收尾（Sonnet，EV2 真机）。批 1 A 已完成，批 2 进行中。下一步：C 完成后核对 C、D 的接口。 |
 | [外部引擎 Agent：Claude Code 与 Codex](active/20261207-external-engine-agent/README.md) | 2026-12-07 立项，编排模式：批 0 骨架（Sonnet）→ 批 1 A 名册、B 驱动、C 本机入口和命令（三个 Codex）→ 批 2 D 运行器、F 界面（Opus）→ 批 3 文档和 Electron 实机验收。下一步：批 0。 |
 | [本周功能整体验收](active/20261204-weekly-acceptance/README.md) | 2026-12-04 夜立项：以 Space V1 为主线，Codex 分包验收本周合入的功能（Space、自进化 V2/V3、自写插件、种子 Agent、手机端、稳定性），发现问题就修，一个 bug 一个 commit。下一步：跑包 0 基线，桌面道、服务器道并行。 |
 | [Harness 自我改进第三版：上下文自进化](active/20261202-harness-self-improve-v3/README.md) | 2026-12-02 立项，编排模式（Opus、Codex GPT-6.1 sol、Sonnet 混用）。4 批全部做完，命令行、Docker 回放和开发版 Electron 验收通过（只差真实回放的桌面端复看）。下一步：用户周六按 `docs/todo.md` 亲手验收，之后写 history、删本计划。 |

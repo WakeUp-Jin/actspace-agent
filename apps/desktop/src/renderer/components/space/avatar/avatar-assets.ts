@@ -24,6 +24,7 @@ import ballInk from "../../../assets/space/ball-ink.png";
 import ballForest from "../../../assets/space/ball-forest.png";
 import ballPeach from "../../../assets/space/ball-peach.png";
 import ballCream from "../../../assets/space/ball-cream.png";
+import serverAgent from "../../../assets/space/server-agent.png";
 import spacePeach from "../../../assets/space/space-peach.png";
 import spaceForest from "../../../assets/space/space-forest.png";
 import spaceCream from "../../../assets/space/space-cream.png";
@@ -42,6 +43,8 @@ const companions = [
   companion1, companion2, companion3, companion4, companion5, companion6, companion7, companion8, companion9, companion10, companion11,
   companion12, companion13, companion14, companion15, companion16, companion17, companion18, companion19, companion20, companion21,
 ];
+/** 所有服务器 Agent 共用的头像（`origin: "server"`）。 */
+export const SERVER_AGENT_IMAGE = serverAgent;
 export const COMPANION_COUNT = companions.length;
 const balls: Record<BallColor, string> = { lilac: ballLilac, ink: ballInk, forest: ballForest, peach: ballPeach, cream: ballCream };
 const spaces: Record<SpaceColor, string> = {

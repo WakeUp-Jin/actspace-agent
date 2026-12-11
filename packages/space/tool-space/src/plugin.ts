@@ -6,6 +6,7 @@ import { NO_SPACE_TOOLS, spaceToolPlan } from "./gate.js";
 import {
   TOOL_SPACE_BOARD_VIEW,
   TOOL_SPACE_ENGINE_AVAILABILITY,
+  TOOL_SPACE_REMOTE_PORT,
   TOOL_SPACE_ROSTER_VIEW,
   TOOL_SPACE_SERVICE,
   TOOL_SPACE_SESSIONS_VIEW,
@@ -37,8 +38,11 @@ export function apply(ctx: CordisContext): void {
   const texts = requireService(ctx, serviceKey<ContextTextsService>(CONTEXT_TEXTS_SERVICE_ID), CONSUMER);
   if (!ctx.effect) throw new Error("Space tools plugin requires effect.");
   for (const entry of TEXTS) ctx.effect(() => texts.register(entry), "space-tools.text");
+  // 服务器的 Host 给了 `tool-space-remote` 的端口：Space 成员的工具归它，这里只留 `session_history`（不然同名工具装不上）。
+  const historyOnly = getService(ctx, TOOL_SPACE_REMOTE_PORT) !== undefined;
   const service: ToolSpaceService = Object.freeze({
     planFor: (sessionId: string) => {
+      if (historyOnly) return spaceToolPlan(undefined, roster.ownerOf(sessionId) !== undefined);
       const header = sessions.getOpen(sessionId)?.header;
       return header === undefined
         ? NO_SPACE_TOOLS
@@ -59,6 +63,7 @@ export function apply(ctx: CordisContext): void {
       engineAvailability: () => getService(ctx, TOOL_SPACE_ENGINE_AVAILABILITY),
     },
     (id, variables) => texts.get(id, variables),
+    { historyOnly },
   );
   ctx.effect(
     () => async () => {
@@ -71,7 +76,7 @@ export function apply(ctx: CordisContext): void {
   publish(
     ctx,
     "space",
-    () => createSpaceSource(service, spaces, board, rosterWatch, (id, variables) => texts.get(id, variables)),
+    () => createSpaceSource(service, spaces, board, rosterWatch, (id, variables) => texts.get(id, variables), { historyOnly }),
     ["main", "subagent", "fork"],
   );
   provideService(ctx, TOOL_SPACE_SERVICE, service);

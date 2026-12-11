@@ -1,7 +1,8 @@
+import { hostIdOfServerAgent } from "@actspace/shared";
 import claudeCodeLogo from "../../../assets/source-marks/claudecode.svg";
 import codexLogo from "../../../assets/source-marks/codex.svg";
 import { engineOfAgentId } from "../roster/engine-agent";
-import { ballFor, companionFor, spaceColorAt, spaceImageFor } from "./avatar-assets";
+import { SERVER_AGENT_IMAGE, ballFor, companionFor, spaceColorAt, spaceImageFor } from "./avatar-assets";
 
 /** 设计文档 §6 的头像尺寸档位。 */
 export type SpaceAvatarSize = 16 | 18 | 22 | 40 | 48 | 56;
@@ -30,6 +31,7 @@ const IMAGE_CLASS = "h-full w-full object-cover [border-radius:inherit]";
 
 /** 头像只回答「是谁」，不随状态换色：`avatar` 是 `AgentRecord.avatar` 序号；没有序号或已删除时用 id 取一个小球。 */
 export function agentImage(id: string, avatar?: number | null): string {
+  if (hostIdOfServerAgent(id) !== null) return SERVER_AGENT_IMAGE;
   if (avatar === undefined || avatar === null) return ballFor(id);
   return companionFor(avatar);
 }
@@ -59,13 +61,14 @@ const ENGINE_FRAME_CLASS = { "claude-code": "items-center justify-center border 
 
 export function AgentAvatar({ id, avatar, size, local = false, deleted = false, working = false, awaiting = false, off = false, className = "" }: AgentAvatarProps) {
   const engine = deleted ? undefined : engineOfAgentId(id);
+  const server = !deleted && hostIdOfServerAgent(id) !== null;
   const ring = working ? `space-avatar-working ${size <= 18 ? "space-avatar-working-sm" : size >= 40 ? "space-avatar-working-lg" : ""}` : "";
   const shape = local ? ROUND_CLASS[size] : SQUARE_CLASS[size];
   const dashed = local ? "outline outline-1 outline-offset-1 outline-dashed outline-line-strong" : "";
   const gray = deleted || off ? "grayscale opacity-60" : "";
   const dot = size >= 22 ? "size-2" : "size-1.5";
   return (
-    <span className={`${AVATAR_CLASS} ${shape} ${ring} ${dashed} ${engine ? ENGINE_FRAME_CLASS[engine] : PLAIN_FILL_CLASS} ${className}`} data-agent-avatar={id} {...(engine ? { "data-engine-logo": engine } : {})} aria-hidden="true">
+    <span className={`${AVATAR_CLASS} ${shape} ${ring} ${dashed} ${engine ? ENGINE_FRAME_CLASS[engine] : PLAIN_FILL_CLASS} ${className}`} data-agent-avatar={id} {...(engine ? { "data-engine-logo": engine } : {})} {...(server ? { "data-server-avatar": "" } : {})} aria-hidden="true">
       {engine ? (
         <img className={`${engine === "claude-code" ? "h-[66%] w-[66%]" : "h-full w-full [border-radius:inherit]"} ${gray}`} src={ENGINE_LOGO[engine]} alt="" draggable={false} />
       ) : (

@@ -23,7 +23,8 @@
     "@actspace/agent-host": "workspace:*",
     "@actspace/runtime": "workspace:*",
     "@actspace/shared": "workspace:*",
-    "@actspace/approval": "workspace:*"
+    "@actspace/approval": "workspace:*",
+    "@actspace/tool-space-remote": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "catalog:",
