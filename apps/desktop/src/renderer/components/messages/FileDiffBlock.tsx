@@ -112,7 +112,7 @@ function FileDiffApprovalCard({
 
   return (
     <ApprovalCard
-      serverName={decision.serverName}
+      serverName={decision.serverName} serverTool={decision.serverTool}
       className={className}
       verb={isWrite ? "写入" : "编辑"}
       target={<ApprovalPath path={message.filePath} />}

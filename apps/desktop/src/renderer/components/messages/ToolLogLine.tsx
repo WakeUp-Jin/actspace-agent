@@ -36,7 +36,7 @@ function FileReadApprovalLine({ message, className }: { message: FileReadApprova
   const isRead = message.kind === "read";
   return (
     <ApprovalCard
-      serverName={decision.serverName}
+      serverName={decision.serverName} serverTool={decision.serverTool}
       className={className}
       verb={isRead ? "读取" : message.kind === "grep" ? "搜索" : "匹配"}
       target={isRead ? <ApprovalPath path={message.filePath} /> : <ApprovalPattern pattern={message.pattern} scope={message.scope} />}
@@ -48,7 +48,7 @@ function FileReadApprovalLine({ message, className }: { message: FileReadApprova
 
 function GenericToolApprovalLine({ message, className }: { message: Extract<MessageBlock, { kind: "tool" }>; className?: string }) {
   const decision = useApprovalDecision(message.approvalRequestId);
-  return <ApprovalCard className={className} serverName={decision.serverName}
+  return <ApprovalCard className={className} serverName={decision.serverName} serverTool={decision.serverTool}
     verb="允许执行" target={<span className="min-w-0 truncate text-text-muted">{message.title}</span>}
     meta={<><span className="min-w-0 truncate">{message.content}</span><ApprovalReason reason={message.approvalReason} /></>}
     actions={<ApprovalActions state={decision} primaryLabel="允许" />} />;

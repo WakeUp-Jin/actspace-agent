@@ -75,12 +75,14 @@ export type ApprovalDecisionState = {
   readonly disabled: boolean;
   /** 这个审批是哪台服务器上的调用（远端工具）；本机审批和还没读到时为 null。显示在审批卡标题行（front-中间消息区规范「远端工具的服务器标签」）。 */
   readonly serverName: string | null;
+  /** 远端调用在服务器上实际执行的工具名（bash、read_file…）；和 `serverName` 同时读到，没有为 null。 */
+  readonly serverTool: string | null;
   /** `reason`：拒绝时用户写的原因（插件修改审批卡），会回给 Agent。 */
   readonly decide: (choice: ApprovalChoice, suggestionId?: string, reason?: string) => Promise<void>;
 };
 
-/** 审批请求的 `origin`（来自 `approvals.listPending`）换成服务器显示名。 */
-export function useApprovalServerName(requestId: string | undefined): string | null {
+/** 审批请求的 `origin`（来自 `approvals.listPending`）换成服务器显示名和实际工具名。 */
+export function useApprovalServer(requestId: string | undefined): { name: string | null; tool: string | null } {
   const views = useHandViews();
   const [result, setResult] = useState<{ requestId: string; origin: HandOrigin }>();
   useEffect(() => {
@@ -91,7 +93,13 @@ export function useApprovalServerName(requestId: string | undefined): string | n
     }).catch(() => undefined);
     return () => { active = false; };
   }, [requestId]);
-  return result && result.requestId === requestId ? resolveServerName(result.origin, views) : null;
+  if (!result || result.requestId !== requestId) return { name: null, tool: null };
+  const name = resolveServerName(result.origin, views);
+  return { name, tool: name ? result.origin.tool || null : null };
+}
+
+export function useApprovalServerName(requestId: string | undefined): string | null {
+  return useApprovalServer(requestId).name;
 }
 
 export function useApprovalDecision(requestId: string | undefined): ApprovalDecisionState {
@@ -102,7 +110,7 @@ export function useApprovalDecision(requestId: string | undefined): ApprovalDeci
   const unavailable = Boolean(remoteHost && !remoteConnected);
   const [submitting, setSubmitting] = useState<ApprovalChoice | null>(null);
   const [resolved, setResolved] = useState<ApprovalChoice | null>(null);
-  const serverName = useApprovalServerName(requestId);
+  const { name: serverName, tool: serverTool } = useApprovalServer(requestId);
   const busy = useRef(false);
   const current = useRef(requestId);
   current.current = requestId;
@@ -123,7 +131,7 @@ export function useApprovalDecision(requestId: string | undefined): ApprovalDeci
     if (accepted) setResolved(choice);
     else { busy.current = false; setSubmitting(null); }
   };
-  return { submitting, resolved, disabled: !requestId || submitting !== null || unavailable, serverName, decide };
+  return { submitting, resolved, disabled: !requestId || submitting !== null || unavailable, serverName, serverTool, decide };
 }
 
 // pick 必须是模块级常量，否则每次渲染都会重新取。
@@ -246,6 +254,7 @@ export function ApprovalCard({
   note,
   inline = false,
   serverName,
+  serverTool,
   className,
   children,
 }: {
@@ -261,6 +270,8 @@ export function ApprovalCard({
   inline?: boolean;
   /** 远端工具的服务器名：显示在标题行末尾的小标签；本机审批不传。 */
   serverName?: string | null;
+  /** 远端工具在服务器上实际执行的工具名：写在服务器标签里（「服务名 · 工具」）。 */
+  serverTool?: string | null;
   className?: string;
   children?: ReactNode;
 }) {
@@ -271,7 +282,7 @@ export function ApprovalCard({
         {verb ? <span className={APPROVAL_VERB_CLASS}>{verb}</span> : null}
         {inline
           ? <><span className={APPROVAL_INLINE_TARGET_CLASS}>{target}</span>{meta ? <span className={APPROVAL_INLINE_META_CLASS}>{meta}</span> : null}<span className={APPROVAL_ACTIONS_CLASS}>{actions}</span></>
-          : <><span className={APPROVAL_TARGET_CLASS}>{target}{meta}</span>{serverName ? <span className="ml-auto flex-none"><ServerTagPill name={serverName} /></span> : null}</>}
+          : <><span className={APPROVAL_TARGET_CLASS}>{target}{meta}</span>{serverName ? <span className="ml-auto flex-none"><ServerTagPill name={serverName} tool={serverTool || undefined} /></span> : null}</>}
       </header>
       {children}
       {inline ? null : (

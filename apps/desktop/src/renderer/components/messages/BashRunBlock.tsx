@@ -184,7 +184,7 @@ function BashExecutionBlock({
   const script = useScriptCommand(message.command);
   // 内联脚本的命令文本就是整段代码，主行改写成「Python 脚本（N 行）」；脚本文件的命令本身很短，照常显示。
   const target =
-    script?.source !== undefined ? scriptSummary(script) : message.commandPreview || message.command || "Bash command";
+    script?.source !== undefined ? scriptSummary(script) : remoteBashTarget(message) ?? (message.commandPreview || message.command || "Bash command");
   const output = [
     !message.notExecuted && message.stdout ? message.stdout.trimEnd() : "",
     !message.notExecuted && message.stderr ? message.stderr.trimEnd() : "",
@@ -340,7 +340,7 @@ function BashApprovalBlock({
   const heads = script ? scriptSummary(script, "运行 ") : getShellCommandHeads(message.command).join(", ");
   return (
     <ApprovalCard
-      serverName={decision.serverName}
+      serverName={decision.serverName} serverTool={decision.serverTool}
       icon={<SquareTerminal size={14} />}
       target={
         <>
@@ -408,6 +408,21 @@ function BashApprovalEnvironment({ sandboxed, cwd }: Pick<BashMessage, "sandboxe
       ) : null}
     </>
   );
+}
+
+/**
+ * 借手（别的服务上执行）的 Bash 行：主进程把标题写成「服务名 · 实际工具」，预览写成「服务名 · 命令」。
+ * 折叠行和悬浮文字合起来写「服务名 · 实际工具 · 命令」，认得出执行的是哪个工具；完成后预览本身就是标题，原样返回。
+ * 只消费 title / commandPreview 两个展示字段，不从调用参数拼。
+ */
+export function remoteBashTarget(message: Pick<BashMessage, "title" | "commandPreview">): string | undefined {
+  const { title, commandPreview } = message;
+  if (!title || !commandPreview || title === commandPreview) return undefined;
+  const split = title.lastIndexOf(" · ");
+  if (split <= 0) return undefined;
+  const prefix = `${title.slice(0, split)} · `;
+  if (!commandPreview.startsWith(prefix) || commandPreview.length === prefix.length) return undefined;
+  return `${title} · ${commandPreview.slice(prefix.length)}`;
 }
 
 function getExecutionSummary(message: BashMessage): string {

@@ -89,15 +89,17 @@ describe("远端工具行的服务器标签", () => {
 describe("审批卡的服务器标签", () => {
   function Card({ requestId }: { requestId: string }) {
     const decision = useApprovalDecision(requestId);
-    return <ApprovalCard verb="允许执行" target="tail nginx log" serverName={decision.serverName} actions={<ApprovalActions state={decision} primaryLabel="允许" />} />;
+    return <ApprovalCard verb="允许执行" target="tail nginx log" serverName={decision.serverName} serverTool={decision.serverTool} actions={<ApprovalActions state={decision} primaryLabel="允许" />} />;
   }
   const renderCard = (requestId: string) => render(<RunTargetContext.Provider value={legacyRunTarget({ kind: "local" } as never)}><Card requestId={requestId} /></RunTargetContext.Provider>);
 
   it("远端调用的审批卡在标题行显示服务器名", async () => {
     setupBridge({}, "hands");
     renderCard("mock-hand-approval-1");
-    expect(await screen.findByText("ubuntu-dev")).toBeInTheDocument();
-    expect(document.querySelector("[data-server-tag]")).not.toBeNull();
+    // 服务名和实际工具一起写在标签里，标签自己的 title 也一样。
+    const pill = await screen.findByText("ubuntu-dev · bash");
+    expect(pill).toBeInTheDocument();
+    expect(document.querySelector("[data-server-tag]")).toHaveAttribute("title", "ubuntu-dev · bash");
   });
 
   it("本机审批没有标签", async () => {
@@ -106,5 +108,23 @@ describe("审批卡的服务器标签", () => {
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
     expect(document.querySelector("[data-server-tag]")).toBeNull();
     expect(within(screen.getByLabelText("等待确认")).getByText("tail nginx log")).toBeInTheDocument();
+  });
+});
+
+describe("借手 Bash 实时行", () => {
+  const live = (title: string, commandPreview: string) => ({ kind: "bash", id: "turn:run:tool:call-9", renderKey: "turn:run:tool:call-9", createdAt: "t", command: "sleep 9", title, commandPreview, status: "running" }) as unknown as MessageBlock;
+
+  it("折叠行和悬浮文字写「服务名 · 实际工具 · 命令」", () => {
+    render(<>{renderMessage(live("RiverLab · bash", "RiverLab · sleep 9; printf x"))}</>);
+    const preview = screen.getByText("RiverLab · bash · sleep 9; printf x");
+    expect(preview).toHaveAttribute("title", "RiverLab · bash · sleep 9; printf x");
+  });
+
+  it("完成后预览本身就是标题，原样显示；本机 Bash 不受影响", () => {
+    const { unmount } = render(<>{renderMessage(live("RiverLab · bash", "RiverLab · bash"))}</>);
+    expect(screen.getByText("RiverLab · bash")).toBeInTheDocument();
+    unmount();
+    render(<>{renderMessage(live("Bash command", "ls -la"))}</>);
+    expect(screen.getByText("ls -la")).toHaveAttribute("title", "ls -la");
   });
 });

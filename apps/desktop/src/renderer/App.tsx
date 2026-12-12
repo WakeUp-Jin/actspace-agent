@@ -786,8 +786,21 @@ export function App() {
         const completedThinking = event.recoveredReset && run?.agentRunId === event.agentRunId
           ? liveRuns.view(event.sessionId).blocks.filter((block): block is Extract<MessageBlock, { kind: "thinking" }> => block.kind === "thinking" && block.status === "completed")
           : [];
+        // 同一轮的重订阅重置：刚挂回的待答审批卡不在重置后的底稿里，主进程也不会为已知请求再推一次，先带过去。
+        const carriedApprovals = event.recoveredReset && run?.agentRunId === event.agentRunId
+          ? [...run.state.activeTools.entries()].filter(([, tool]) => tool.approvalPending && !tool.terminalStatus && !(tool.approvalRequestId && settledApprovalsRef.current.has(tool.approvalRequestId)))
+          : [];
         run = { sessionId: event.sessionId, agentRunId: event.agentRunId, recovered: event.recoveredReset === true, ...(completedThinking.length ? { completedThinking } : {}), state: createEmptyStreamingState(), userBlock: null, aborting: false };
+        for (const [toolCallId, tool] of carriedApprovals) {
+          upsertStreamingTool(run.state, toolCallId, tool.toolName, tool.preview);
+          Object.assign(run.state.activeTools.get(toolCallId)!, {
+            approvalPending: true, approvalRequestId: tool.approvalRequestId, approvalReason: tool.approvalReason,
+            approvalSummary: tool.approvalSummary, approvalScope: tool.approvalScope,
+          });
+        }
         liveRuns.start(run);
+        // 重置期间别的请求可能已经变化：按会话再读一次待答列表，两种到达顺序都以 Host 当前事实为准。
+        if (event.recoveredReset) void refreshPendingApprovalStatuses([event.sessionId]);
         void readSessionPage(event.sessionId);
       }
       if (event.type === "agent_run_started" && run && !event.recoveredReset) {

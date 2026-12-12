@@ -109,6 +109,7 @@ export function SpaceDock({ spaceId, tabKey, sessionId, runtime, transcript, onS
       mode={effective?.mode ?? snapshot.permissionMode ?? "default"}
       disabled={false}
       {...(savePermission ? { save: savePermission } : {})}
+      settledKey={`${remoteMember?.remote?.connection ?? ""}:${remoteMember?.remote?.version ?? ""}`}
       onChanged={async () => { await projection?.bridge?.refreshRelated(sessionId); }}
     />
   ) : null;

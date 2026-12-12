@@ -29,7 +29,11 @@ function permissionModeIcon(mode: PermissionMode): LucideIcon {
 export type PermissionSave = (mode: PermissionMode) => Promise<{ readonly ok: true } | { readonly ok: false; readonly error: string }>;
 
 /** `save` 不传就改这条会话本身；Space 里的远程成员传它，改成走所属 Space 的「设置成员权限」。 */
-export function PermissionModeControl({ sessionId, mode, disabled, onChanged, save }: { sessionId: string; mode: PermissionMode; disabled: boolean; onChanged: () => void | Promise<void>; save?: PermissionSave }) {
+export function PermissionModeControl({ sessionId, mode, disabled, onChanged, save, settledKey }: {
+  sessionId: string; mode: PermissionMode; disabled: boolean; onChanged: () => void | Promise<void>; save?: PermissionSave;
+  /** 这个值变了，说明连接或调用状态往前走了（重连、又收发成功）：上一次没保存成功的红字已经过时，清掉。 */
+  settledKey?: string | number;
+}) {
   const [submitting, setSubmitting] = useState(false);
   const [open, setOpen] = useState(false);
   const [confirmFull, setConfirmFull] = useState(false);
@@ -38,6 +42,8 @@ export function PermissionModeControl({ sessionId, mode, disabled, onChanged, sa
   const trigger = useRef<HTMLButtonElement>(null);
   const refocusTrigger = useRef(false);
   useEffect(() => { setOpen(false); setConfirmFull(false); setFailure(null); }, [sessionId]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: settledKey 只作触发条件
+  useEffect(() => { setFailure(null); }, [settledKey]);
   // 保存期间按钮是禁用的，菜单关闭时 Radix 还焦点会落空；等按钮恢复可用后再还。
   useEffect(() => {
     if (submitting || !refocusTrigger.current) return;

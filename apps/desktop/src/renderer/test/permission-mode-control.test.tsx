@@ -44,6 +44,21 @@ describe("PermissionModeControl", () => {
     expect(screen.getByRole("menu")).toBeInTheDocument();
   });
 
+  it("the failure goes away once the connection or call state moves on (settledKey), and stays while it does not", async () => {
+    const user = userEvent.setup();
+    const save = vi.fn(async () => ({ ok: false as const, error: "Peer disconnected" }));
+    const view = render(<PermissionModeControl sessionId="session-1" mode="auto-review" disabled={false} onChanged={() => undefined} save={save} settledKey="offline:1" />);
+    await user.click(screen.getByRole("button", { name: "会话权限模式" }));
+    await user.click(screen.getByRole("menuitemradio", { name: "自动" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Peer disconnected");
+    await user.keyboard("{Escape}");
+    view.rerender(<PermissionModeControl sessionId="session-1" mode="auto-review" disabled={false} onChanged={() => undefined} save={save} settledKey="offline:1" />);
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    // 重连、又收发成功：连接状态和调用版本都变了。
+    view.rerender(<PermissionModeControl sessionId="session-1" mode="auto-review" disabled={false} onChanged={() => undefined} save={save} settledKey="online:2" />);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("a save that throws is shown too, instead of being lost", async () => {
     const user = userEvent.setup();
     const save = vi.fn(async () => { throw new Error("UNAVAILABLE"); });
