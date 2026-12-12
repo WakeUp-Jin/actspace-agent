@@ -8,7 +8,7 @@ const credentials: Credentials = {
   get: async () => undefined, set: async () => {}, delete: async () => {},
 };
 
-it("subscribes before the first reverse response so a late snapshot cannot restore a removed tool", async () => {
+it.each(["success", "failure"])("coalesces notifications during the first reverse read (%s)", async outcome => {
   const methods = { hostId: "a", add: () => () => {}, publish() {} };
   const original = { hostName: "b", platform: { os: "darwin", arch: "arm64" }, digest: "A", tools: [{ name: "base" }] };
   const stale = Promise.withResolvers<unknown>();
@@ -19,6 +19,10 @@ it("subscribes before the first reverse response so a late snapshot cannot resto
   const borrower = new PeerLinks(methods, credentials);
   const registry = new RemoteHostRegistry(credentials, "test", borrower);
   const directory = new RemoteHandDirectory(borrower);
+  const observed: string[] = [];
+  directory.subscribe(() => {
+    for (const server of directory.servers()) observed.push(server.digest);
+  });
   const notify = vi.fn(request => borrower.receive("p", "wire", request));
   try {
     await lender.open();
@@ -26,12 +30,15 @@ it("subscribes before the first reverse response so a late snapshot cannot resto
     lender.connect({ hostId: "a", pairingId: "p", direction: "acceptor" }, "wire", notify);
     borrower.connect({ hostId: "b", pairingId: "p", direction: "initiator" }, "wire", request => lender.receive("p", "wire", request));
     expect(dispatch).toHaveBeenCalledOnce();
-    lender.toolsChanged();
+    for (let i = 0; i < 17; i++) lender.toolsChanged();
+    expect(notify).toHaveBeenCalledTimes(17);
     expect(notify).toHaveBeenCalledWith({ method: "hand.changed", params: {} });
+    expect(dispatch).toHaveBeenCalledOnce();
     const expected = { serverName: "b", digest: "A", tools: original.tools };
+    if (outcome === "success") stale.resolve({ ...original, digest: "B", tools: [{ name: "removed" }] });
+    else stale.reject(new Error("first response lost"));
     await vi.waitFor(() => expect(directory.ports().list()[0]).toMatchObject(expected));
-    stale.resolve({ ...original, digest: "B", tools: [{ name: "removed" }] });
-    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(observed).not.toContain("B");
     expect(directory.servers()[0]).toMatchObject(expected);
     expect(dispatch).toHaveBeenCalledTimes(2);
   } finally {

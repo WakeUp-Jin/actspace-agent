@@ -3,7 +3,7 @@ import {
   HAND_EVALUATION_TTL_MS, type HandCallParams, type HandEvaluateParams, type HandEvaluateResult,
 } from "@actspace/shared/host-protocol";
 import { canonicalJson, handCommandPreview, redactToolText, redactToolValue, type NormalizedToolDefinition, type ToolAdmission } from "@actspace/tool-runtime";
-import type { ApprovalResourceSummary, GrantSelector, PermissionMode } from "@actspace/shared/runtime-v2";
+import type { ApprovalRequest, ApprovalResourceSummary, GrantSelector, PermissionMode } from "@actspace/shared/runtime-v2";
 
 export type Ceiling = (() => PermissionMode) & { readonly localHostId?: string; readonly remoteHostId?: string };
 type Issued = Exclude<HandEvaluateResult, { decision: "deny" }>;
@@ -59,6 +59,20 @@ function visibleScope(selector: GrantSelector): boolean {
   }
 }
 
+type ApprovalFields = Pick<ApprovalRequest, "reasons" | "resources" | "grantSuggestions">;
+
+/** Use the same display fields on the wire and in the lender's journal, without changing execution input. */
+export function handApprovalFields({ reasons, resources, grantSuggestions }: ApprovalFields): ApprovalFields & Pick<ApprovalRequest, "supportedLifetimes"> {
+  // The broker resolves grants by position. Never rewrite a scope or shift a grant to another index.
+  const grants = grantSuggestions.every(grant => visibleScope(grant.selector)) ? grantSuggestions : [];
+  return {
+    reasons: reasons.map(({ code, message, risk }) => ({ code: redactToolText(code), message: redactToolText(message), risk })),
+    resources: resources.map(displayResource),
+    supportedLifetimes: grants.length ? ["once", "session"] : ["once"],
+    grantSuggestions: grants.map(grant => ({ ...grant, label: redactToolText(grant.label) })),
+  };
+}
+
 /** Hash only this admission. Registration identity covers in-place replacement even with an unchanged schema. */
 export function evaluateAction(
   params: HandEvaluateParams, action: ToolAdmission, definition: NormalizedToolDefinition,
@@ -83,17 +97,15 @@ export function evaluateAction(
     arguments: args, expiresAt: Date.now() + HAND_EVALUATION_TTL_MS,
   };
   if (action.decision === "allow") return { ...evaluation, decision: "allow" };
-  // The broker resolves grants by position. Never rewrite a scope or shift a grant to another index.
-  const grants = suggestions.every(grant => visibleScope(grant.selector)) ? suggestions : [];
+  const fields = handApprovalFields({ reasons: action.reasons, resources: summaries, grantSuggestions: suggestions });
   return {
     ...evaluation, decision: "ask", noSandbox: !context.sandbox,
     // Only an ask exposes a bounded preview to the caller's human or model reviewer.
     ...(toolName === "bash" && typeof action.args.command === "string"
       ? { arguments: { ...args, command: handCommandPreview(action.args.command) } } : {}),
-    reasons: action.reasons.map(({ code, message, risk }) => ({ code: redactToolText(code), message: redactToolText(message), risk })),
-    resources: summaries.map(displayResource), supportedLifetimes: grants.length ? ["once", "session"] : ["once"],
+    ...fields,
     // Runtime IDs are per request. Wire IDs survive a renewal only for the same ordered set and digest.
-    grantSuggestions: grants.map((grant, index) => ({ ...grant, label: redactToolText(grant.label), suggestionId: `${digest}-${index}` })),
+    grantSuggestions: fields.grantSuggestions.map((grant, index) => ({ ...grant, suggestionId: `${digest}-${index}` })),
   };
 }
 

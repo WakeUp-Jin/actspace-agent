@@ -8,6 +8,8 @@ import type { HandToolsResult, HostDescribeResult, HostEvent } from "@actspace/s
 import type { RemoteHandPorts, RemoteHandServer } from "@actspace/tool-remote-hand";
 import type { RemoteHostRegistry } from "./registry.js";
 
+type ReverseState = { server?: RemoteHandServer; online: boolean; reading?: { changed: boolean } };
+
 type HostState = {
   describe?: HostDescribeResult;
   tools?: HandToolsResult;
@@ -22,7 +24,7 @@ type HostState = {
 
 /** One catalog per pairing, shared across all instances. No schema or registry changes on reconnect. */
 export class RemoteHandDirectory {
-  readonly #reverse = new Map<string, { server?: RemoteHandServer; online: boolean; load: number }>();
+  readonly #reverse = new Map<string, ReverseState>();
   constructor(private readonly peers: PeerLinks) {}
   readonly #hosts = new Map<string, HostState>();
   readonly #listeners = new Set<() => void>();
@@ -43,12 +45,14 @@ export class RemoteHandDirectory {
       else if (state === "online") void this.#loadReverse(peer);
       else {
         const row = this.#reverse.get(id);
-        if (row) { row.online = false; row.load++; }
+        if (row) { row.online = false; delete row.reading; }
       }
       this.#notify();
     });
     this.peers.onToolsChanged = peer => {
-      if (peer.direction === "acceptor") this.refresh(peer.hostId);
+      if (peer.direction === "acceptor") return this.refresh(peer.hostId);
+      const row = this.#reverse.get(peer.pairingId);
+      if (row?.reading) row.reading.changed = true;
       else void this.#loadReverse(peer);
     };
     this.#detach = () => {
@@ -62,19 +66,28 @@ export class RemoteHandDirectory {
 
   async #loadReverse(peer: PeerIdentity) {
     const { pairingId, hostId } = peer;
-    const row = this.#reverse.get(pairingId) ?? { online: true, load: 0, server: undefined };
+    const row: ReverseState = this.#reverse.get(pairingId) ?? { online: true };
     this.#reverse.set(pairingId, row);
     row.online = true;
-    const load = ++row.load;
+    // A reconnect replaces the read token. Notifications on the same link only request a recheck.
+    const read = { changed: false };
+    row.reading = read;
     if (row.server) row.server = { ...row.server, sharing: false, tools: [] };
     this.#notify();
-    try {
-      const tools = await this.peers.request(pairingId, { method: "hand.tools", params: {} }) as HandToolsResult;
-      if (load !== row.load || this.#reverse.get(pairingId) !== row || !tools.hostName || !tools.platform) return;
+    let tools: HandToolsResult | undefined;
+    do {
+      read.changed = false;
+      try {
+        tools = await this.peers.request(pairingId, { method: "hand.tools", params: {} }) as HandToolsResult;
+      } catch {
+        // Reverse sharing is opt-in. Keep only the route needed for outstanding calls.
+        tools = undefined;
+      }
+      if (row.reading !== read || this.#reverse.get(pairingId) !== row) return;
+    } while (read.changed);
+    delete row.reading;
+    if (tools?.hostName && tools.platform) {
       row.server = serverOf(hostId, pairingId, tools.hostName, true, true, tools.platform, tools, []);
-    } catch {
-      // Reverse sharing is opt-in. Keep only the route needed for outstanding calls.
-      if (load !== row.load) return;
     }
     this.#notify();
   }

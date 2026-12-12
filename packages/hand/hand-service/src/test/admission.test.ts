@@ -27,10 +27,10 @@ function fixture() {
   const port = portOf({ excludedTools: ["remote_hand"] });
   const rule = {
     decision: { kind: "ask", reason: "inspect", risk: "medium" } as ToolPermissionDecision,
-    path: "/srv/work/example", policyVersion: 1, output: "small", storageAvailable: true,
+    path: "/srv/work/example", label: "demo", policyVersion: 1, output: "small", storageAvailable: true,
   };
   const execute = vi.fn(async () => ({ status: "completed" as const, summary: "done", modelOutput: [{ type: "text" as const, text: rule.output }] }));
-  function register(name = "demo") {
+  function register(name = "demo", script?: { language: "python"; source?: string; path?: string }) {
     return tools.register({
       definition: {
         abiVersion: 2, pluginId: "test.demo", definitionVersion: 1, name, description: "test", modes: ["agent"],
@@ -39,9 +39,11 @@ function fixture() {
       },
       permission: {
         get grantAudience() { return { pluginId: "test.demo", permissionDomain: "demo", policyVersion: rule.policyVersion }; },
-        extractResources: () => [{ kind: "file", canonicalPath: rule.path, access: "read", targetKind: "file" }],
+        extractResources: () => script ? [{
+          kind: "process", access: "execute", commandDigest: "digest", cwd: "/srv/work", dynamic: false, script,
+        }] : [{ kind: "file", canonicalPath: rule.path, access: "read", targetKind: "file" }],
         evaluate: () => rule.decision,
-        suggestGrants: () => [{ action: "file.read", access: "read", label: "demo", selector: { kind: "exact", canonicalPath: rule.path } }],
+        suggestGrants: () => [{ action: "file.read", access: "read", label: rule.label, selector: { kind: "exact", canonicalPath: rule.path } }],
       },
       executor: { execute },
     });
@@ -303,6 +305,65 @@ it("masks scripts, file paths and grant labels and withholds grants with a hidde
   const hidden = evaluate("/" + secret);
   expect(JSON.stringify(hidden)).not.toContain(secret);
   expect(hidden).toMatchObject({ grantSuggestions: [], supportedLifetimes: ["once"] });
+});
+
+it.each(["source", "path"] as const)("masks the lender's reason and script %s without changing local approvals", async field => {
+  const { service, tools, rule, register, port, execute, events } = fixture();
+  const marker = "token-abcdefgh";
+  const script = { language: "python" as const, [field]: marker };
+  register("bash", script);
+  rule.decision = { kind: "ask", reason: "check " + marker, risk: "medium" };
+  const request = { ...input, toolName: "bash", arguments: { command: "python " + marker } };
+  const preview = await service.evaluate("pair", request);
+  if (preview.decision !== "ask") throw new Error("Expected approval");
+  expect(await service.call("pair", submit(preview, request))).toMatchObject({ status: "completed" });
+  const asked = events().find(event => event.type === "permission/asked")?.data;
+  expect(asked).toMatchObject({ reasons: preview.reasons, resources: preview.resources });
+  expect(JSON.stringify(asked)).not.toContain(marker);
+  expect(execute).toHaveBeenCalledWith({ ...request.arguments, n: 3 }, expect.anything());
+
+  const scope = tools.bindAgentScope("local", "main", () => new Set(["bash"]));
+  const local: unknown[] = [];
+  try {
+    await tools.executeBatch([{ ...request, sessionId: "local", name: "bash", agentId: "main",
+      turnId: "turn", stepId: "step", agentRunId: "run" }], {
+      ...port.toolEnvironment, agentScopeToken: scope.token, permissionMode: () => "default",
+      approvalBroker: { requestApproval: async q => ({ kind: "once", requestId: q.requestId, decidedAt: new Date().toISOString() }) },
+      journal: {
+        recordDispatch: async () => {}, checkpointBeforeBody: async () => {}, commitResult: async () => {},
+        recordPermission: async (type, data) => { if (type === "permission/asked") local.push(data); },
+      },
+    });
+    expect(local).toMatchObject([{ reasons: [{ message: "check " + marker }], resources: [{ script }] }]);
+  } finally { scope.dispose(); }
+});
+
+it.each([true, false])("records only visible lender grants and retains local suggestion IDs (hidden=%s)", async hidden => {
+  const { service, rule, events } = fixture();
+  rule.decision = { kind: "allow" };
+  rule.path = hidden ? "/outside/token-abcdefgh" : "/outside/ordinary";
+  rule.label = "read token-abcdefgh";
+  const preview = await service.evaluate("pair", input);
+  if (preview.decision !== "ask") throw new Error("Expected approval");
+  const suggestion = preview.grantSuggestions[0];
+  const result = await service.call("pair", {
+    ...submit(preview), ...(suggestion ? { sessionGrant: { suggestionId: suggestion.suggestionId } } : {}),
+  });
+  expect(result).toMatchObject({ status: "completed" });
+  const asked = events().find(event => event.type === "permission/asked")?.data;
+  expect(asked).toMatchObject({
+    supportedLifetimes: hidden ? ["once"] : ["once", "session"],
+    grantSuggestions: hidden ? [] : [{ label: "read [REDACTED]", selector: { canonicalPath: rule.path } }],
+  });
+  expect(JSON.stringify(asked)).not.toContain("token-abcdefgh");
+  if (suggestion) {
+    const decision = events().find(event => event.type === "permission/decided")?.data;
+    if (!decision || typeof decision !== "object" || !("suggestionId" in decision)) throw new Error("Missing grant decision");
+    expect(decision).toMatchObject({ kind: "session", suggestionId: expect.any(String) });
+    expect(asked).toMatchObject({ grantSuggestions: [{ suggestionId: decision.suggestionId }] });
+    expect(decision.suggestionId).not.toBe(suggestion.suggestionId);
+  }
+  expect((await service.evaluate("pair", { ...input, callId: "next" })).decision).toBe(hidden ? "ask" : "allow");
 });
 
 it("returns a redacted, bounded Bash command only for review and keeps it out of the hand journal", async () => {
