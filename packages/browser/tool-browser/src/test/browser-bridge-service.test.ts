@@ -34,10 +34,15 @@ describe("BrowserBridgeService", () => {
       hostVersion: "0.1.0-dev", extensionVersion: "0.2.2", protocolVersion: "0.2.0",
     }), { mode: 0o600 });
     const source = join(root, "source-abb");
+    const otherId = "00000000-0000-4000-8000-000000000002";
+    const otherHost = "s-0000000000000002.sock";
+    const otherSocket = join(support, otherHost);
     await writeFile(source, ["#!/bin/sh", "case \"$1\" in",
       "help) echo 'Agent Browser Bridge fixture' ;;",
       "doctor) echo '{\"checks\":[{\"name\":\"local_rpc_socket\",\"status\":\"offline\",\"detail\":\"ambiguous default socket\"}]}' ;;",
-      `info) echo '{"ok":true,"result":{"instanceId":"${instanceId}","version":"0.2.2","protocolVersion":"0.2.0","hostId":"s-0000000000000001.sock","hostVersion":"0.1.0-dev"}}' ;;`,
+      `info) if [ "$4" = "${otherSocket}" ]; then`,
+      `echo '{"ok":true,"result":{"instanceId":"${otherId}","version":"0.2.2","protocolVersion":"0.2.0","hostId":"${otherHost}","hostVersion":"0.1.0-dev"}}'`,
+      `else echo '{"ok":true,"result":{"instanceId":"${instanceId}","version":"0.2.2","protocolVersion":"0.2.0","hostId":"s-0000000000000001.sock","hostVersion":"0.1.0-dev"}}'; fi ;;`,
       "tabs) echo '[]' ;;", "capabilities) echo '{}' ;;", "esac", ""].join("\n"));
     await chmod(source, 0o755);
     const service = new BrowserBridgeService({ dataRoot: join(root, "data") });
@@ -55,6 +60,32 @@ describe("BrowserBridgeService", () => {
     expect(service.isBrowserAllowed()).toBe(true);
     service.setRuntimeReady(true);
     expect((await service.getStatus()).runState).toBe("ready");
+    // A Chrome click after clearing the previous choice must survive a socket restart.
+    const instances = join(support, "instances");
+    const other = createServer(socket => socket.end());
+    await new Promise<void>(resolve => other.listen(otherSocket, resolve));
+    servers.push(other);
+    await chmod(otherSocket, 0o600);
+    await writeFile(join(instances, otherHost + ".json"), JSON.stringify({
+      hostId:otherHost, extensionInstanceId:otherId, socketPath:otherSocket,
+      hostVersion:"0.1.0-dev", extensionVersion:"0.2.2", protocolVersion:"0.2.0",
+    }), {mode:0o600});
+    const choose = async (hostId:string, instanceId:string) => {
+      expect(await service.selectInstance("")).toMatchObject({ok:true});
+      expect(await service.getStatus()).toMatchObject({runtimeReady:true,bridgeReady:false});
+      const { nonce } = JSON.parse(await readFile(join(instances, "selection-challenge.json"), "utf8"));
+      await writeFile(join(instances, `selection-${hostId}.json`), JSON.stringify({nonce,hostId,instanceId}), {mode:0o600});
+      expect(await service.selectInstance(instanceId)).toMatchObject({ok:true});
+      expect(await service.getStatus()).toMatchObject({runState:"ready",runtimeReady:true,selectedInstanceId:instanceId});
+      expect(service.socketPath).toBe(join(support,hostId));
+    };
+    await choose(otherHost,otherId);
+    await choose("s-0000000000000001.sock",instanceId);
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    expect(await service.getStatus()).toMatchObject({runtimeReady:true,bridgeReady:false});
+    await new Promise<void>(resolve => server.listen(socketPath, resolve));
+    await chmod(socketPath, 0o600);
+    expect(await service.getStatus()).toMatchObject({runState:"ready",runtimeReady:true,selectedInstanceId:instanceId});
     const dispose = vi.fn(async () => {});
     service.setBrowserDisposer(dispose);
     await writeFile(join(support, "instances", "s-0000000000000001.sock.json"), JSON.stringify({

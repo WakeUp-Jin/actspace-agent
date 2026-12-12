@@ -7,7 +7,7 @@ import { expect, it } from "vitest";
 import type { CordisContext } from "@actspace/cordis-adapter";
 import { createCoreCodecRegistry } from "@actspace/session-journal";
 import type { SessionHandle } from "@actspace/session-persistence";
-import { DesktopAppService } from "@actspace/desktop-app";
+import { AgentApplication } from "@actspace/agent-service";
 import { RuntimeSessionController } from "../session/session-controller.js";
 
 it("owns a Chat fork before first send, publishes changes and releases its writer on shutdown", async () => {
@@ -30,7 +30,7 @@ it("owns a Chat fork before first send, publishes changes and releases its write
   };
   let backgroundRunning = false;
   const services = new Map<string, unknown>([["session.runtime", sessions], ["agent.runtime", { runs, backgroundTasks: { hasRunning: (sessionId?: string) => sessionId === "parent" && backgroundRunning } }], ["compaction.runtime", {}], ["llm.service", {}], ["tools.shell-tools", { hasRunningBackgroundTask: (sessionId: string) => sessionId === "parent" && backgroundRunning }]]);
-  const app = new DesktopAppService({ get: (id: string) => services.get(id) } as CordisContext);
+  const app = new AgentApplication({ get: (id: string) => services.get(id) } as CordisContext, "host");
   try {
     const parent = await sessions.create("parent", "/workspace", "chat");
     const unboundChat = await sessions.create("unbound-chat", undefined, "chat");
@@ -60,7 +60,6 @@ it("owns a Chat fork before first send, publishes changes and releases its write
     const reopened = await sessions.store.open("child");
     await reopened.close();
   } finally {
-    await app.dispose();
     await sessions.closeAll();
     for (const session of attached.values()) await session.close().catch(() => undefined);
     await rm(root, { recursive: true, force: true });

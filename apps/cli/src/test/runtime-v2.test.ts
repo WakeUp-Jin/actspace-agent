@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, readFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -28,6 +28,33 @@ describe("Runtime v2 CLI candidate", () => {
       expect(JSON.stringify(output.mock.calls)).not.toContain("synthetic-private-marker");
     } finally { output.mockRestore(); }
   });
+
+  it.each(["startup", "shutdown"])("keeps persistent ownership after incomplete %s cleanup", async stage => {
+    const root = await mkdtemp(join(tmpdir(), "actspace-cli-cleanup-"));
+    const runtime = await import("@actspace/runtime");
+    const { HostAdmin } = await import("@actspace/agent-host");
+    const cleanup = new Error("fixture cleanup failed");
+    const invalid = Object.assign(new Error("fixture invalid"), { code: "HARNESS_SELECTION_INVALID" });
+    setRuntimeLoaderForTest(async () => ({
+      ...runtime,
+      async bootProfileRuntime(options) {
+        if (stage === "startup") throw new runtime.StartupCleanupError(invalid, [cleanup]);
+        const profile = await runtime.bootProfileRuntime(options);
+        return { ...profile, async shutdown() { await profile.shutdown(); throw cleanup; } };
+      },
+    }));
+    try {
+      const onDiagnostic = vi.fn();
+      const run = runCommand({ input: "hello", workspace: root, dataDir: root, persist: true,
+        permissionMode: "default", outputFormat: "json", mock: true }, { onDiagnostic });
+      if (stage === "startup") await expect(run).rejects.toMatchObject({ name: "StartupCleanupError", cause: invalid });
+      else {
+        expect((await run).ok).toBe(true);
+        expect(onDiagnostic).toHaveBeenCalledWith("SHUTDOWN_INCOMPLETE", cleanup.message);
+      }
+      await expect(new HostAdmin(root, async () => null).open()).rejects.toMatchObject({ code: "SESSION_WRITER_LOCKED" });
+    } finally { await rm(root, { recursive: true, force: true }); }
+  }, 60_000);
 
   it("keeps default run ephemeral and persists only when requested", async () => {
     const workspace = await mkdtemp(join(tmpdir(), "actspace-v2-cli-work-")); const dataDir = await mkdtemp(join(tmpdir(), "actspace-v2-cli-data-"));

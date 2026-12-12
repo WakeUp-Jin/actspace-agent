@@ -76,7 +76,7 @@ CLI 保留 `help`、`doctor`、`capabilities` 和人工命令入口，供安装�
 
 状态探测应复用进行中的请求，避免重叠子进程；失败保留可诊断错误并退避，安装成功后使旧错误状态失效。绑定目标失效时不能静默切换到另一个 Chrome 实例。
 
-Desktop 绑定与 Runtime adapter：`apps/desktop/src/main/runtime-v2/browser-capability.ts`。
+服务端浏览器工具由 `packages/browser/tool-browser/` 提供。
 
 ## 阅读与维护
 

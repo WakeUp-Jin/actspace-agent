@@ -22,7 +22,7 @@ kind: "package-group"
 
 | 包 | 数据存在哪 | 谁调用 |
 | --- | --- | --- |
-| `subscription` | 订阅在 `<主目录>/spaces/<spaceId>/subscriptions.json`；渠道（无密钥）、各来源的游标和迁移标记在 `<主目录>/plugins/subscription/state.json`；收到的事件、投递和回复状态在 `events.jsonl`（只追加）；密钥不落在这些文件里，经 Host 端口 `actspace.host.subscription` 存进 `secrets.json` | 来源包（`registerSource`、`receive`）、`tool-space` 的 `reply_external`、`propose_subscription`、`space`（归档、恢复、删除时通知订阅）、桌面的订阅密钥适配（`settings/facades/subscription-secrets.ts`） |
+| `subscription` | `service-settings.json` 同步发布渠道、订阅、提议和密钥引用，值由设置插件写入 `secrets.json`。来源游标单独存 `plugins/subscription/cursors.json`，投递和回复追加到 `spaces/<spaceId>/events.jsonl` | 来源包、`tool-space`、`space` 及服务的 `actspace.host.subscription` 端口 |
 | `im-feishu`、`im-email`、`im-github`、`im-schedule`、`im-webhook` | 来源自己的游标、端口等状态经 `SourceHost.state` 存，由订阅模块落盘 | 只有 `subscription`，按来源种类启动，每种一个运行实例 |
 
 ## 包之间怎么连

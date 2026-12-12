@@ -23,6 +23,8 @@
 
 ### 插件登记和控制
 
+`sessions.getSubagents` 只调用一次 `sessions.panel`。子 Agent 面板的 `childFacts` 可选，按子会话 ID 索引，含可用的 `model`、累计 `totalTokens` 和运行时的 `activity`。缺少用量与用量为零含义不同。字段存在时可用 `isSessionChildFacts` 校验。Codex、Claude Code、普通及分叉会话共用此结构，无须逐个读取会话页。
+
 `HOST_METHODS` 从方法定义推导。`isHostMethod` 和 `parseHostRequest` 只校验词表和 JSON-RPC 外壳。全局插件按方法名唯一登记，提供参数校验、接口版本、调用方、能力、策略和处理函数。只公布已装好的能力。能力名等于方法名。没有处理器或缺少所需会话插件时返回 `MISSING_CAPABILITY`。会话作用域默认取 `sessionId`，侧边对话按 `sessionField` 取 `parentSessionId`。持有相应组合到调用结束。`command` 按操作判断读写，`forward` 还要检查目标方法。
 
 握手双方报 `actspace-host/2`、程序版本和实际能力版本表。服务还报身份、启动代次、状态和限制。桌面子进程只经 Node IPC 收启动令牌，监听成功报告回环地址、端口、锁身份和状态。桌面握手后走 `auth.local`。配对和续连仍用 `auth.pair` 和 `auth.resume`。设备和外部监听用 `devices.*` 及 `settings.getListener/updateListener`。

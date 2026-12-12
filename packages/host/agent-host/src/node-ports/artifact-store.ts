@@ -33,7 +33,21 @@ export class NodeArtifactStore {
     }
   }
   async read(artifactId: string): Promise<Buffer> { return (await this.#readVerified(artifactId)).bytes; }
-  async readForSession(sessionId: string, artifactId: string): Promise<{ readonly bytes: Uint8Array; readonly mediaType: string }> { const verified = await this.#readVerified(artifactId); if (verified.metadata.owner.sessionId !== sessionId) throw new Error("Artifact does not belong to this Session."); return Object.freeze({ bytes: verified.bytes, mediaType: verified.metadata.mediaType }); }
+  async readForSession(sessionId: string, artifactId: string) {
+    const { bytes, metadata } = await this.#readVerified(artifactId, sessionId);
+    return Object.freeze({ bytes, mediaType: metadata.mediaType, fileName: metadata.owner.name });
+  }
+  async copyForSession(parentSessionId: string, childSessionId: string, artifactId: string) {
+    const { bytes, metadata } = await this.#readVerified(artifactId, parentSessionId);
+    return this.create({ bytes, mediaType: metadata.mediaType, owner: { ...metadata.owner, sessionId: childSessionId } });
+  }
+  /** Roll back a failed fork by removing only the named child's entry, never a resolved link target. */
+  async deleteForSession(sessionId: string, artifactId: string): Promise<void> {
+    await this.#entry(artifactId, sessionId);
+    const path = join(this.root, artifactId);
+    await rm(path);
+    await rm(path + ".json");
+  }
   async describeForSession(sessionId: string, artifactId: string) {
     const { mediaType, size, sha256, owner } = (await this.#readRange(sessionId, artifactId, 0, 0)).metadata;
     return { id: artifactId, mediaType, size, sha256, name: owner.name };
@@ -45,9 +59,7 @@ export class NodeArtifactStore {
   }
   async #readRange(sessionId: string, artifactId: string, offset: number, length: number): Promise<{ readonly bytes: Buffer; readonly metadata: ArtifactMetadata }> {
     if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(length) || length < 0) throw new RangeError("Invalid artifact range.");
-    const { file: path, metadataFile } = await this.#locate(artifactId);
-    const metadata = parseMetadata(await readFile(metadataFile, "utf8"), artifactId);
-    if (metadata.owner.sessionId !== sessionId) throw new Error("Artifact does not belong to this Session.");
+    const { file: path, metadata } = await this.#entry(artifactId, sessionId);
     const file = await open(path, "r");
     try {
       // The whole file is hashed only for a version of it that has not been checked before.
@@ -79,9 +91,16 @@ export class NodeArtifactStore {
     await writeFile(join(target, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`, { encoding: "utf8", flag: "wx" });
   }
   async dispose(): Promise<void> { if (this.#ephemeral) await rm(this.root, { recursive: true, force: true }); }
-  async #readVerified(artifactId: string): Promise<{ readonly bytes: Buffer; readonly metadata: ArtifactMetadata }> {
+  async #entry(artifactId: string, sessionId?: string) {
     const { file, metadataFile } = await this.#locate(artifactId);
-    const [rawMetadata, bytes] = await Promise.all([readFile(metadataFile, "utf8"), readFile(file)]); const metadata = parseMetadata(rawMetadata, artifactId); const digest = createHash("sha256").update(bytes).digest("hex");
+    const metadata = parseMetadata(await readFile(metadataFile, "utf8"), artifactId);
+    if (sessionId !== undefined && metadata.owner.sessionId !== sessionId) throw new Error("Artifact does not belong to this Session.");
+    return { file, metadata };
+  }
+  async #readVerified(artifactId: string, sessionId?: string) {
+    const { file, metadata } = await this.#entry(artifactId, sessionId);
+    const bytes = await readFile(file);
+    const digest = createHash("sha256").update(bytes).digest("hex");
     if (bytes.byteLength !== metadata.size || digest !== metadata.sha256) throw new Error("Artifact integrity check failed.");
     return { bytes, metadata };
   }

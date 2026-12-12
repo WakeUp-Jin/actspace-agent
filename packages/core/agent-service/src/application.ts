@@ -45,7 +45,7 @@ export type ApplicationSessionService = {
   inspect(sessionId: string): Promise<RuntimeSessionSnapshot>;
   projectionValue(sessionId: string, key: string): Promise<RuntimeJsonValue | undefined>;
   inspectEvents(sessionId: string): Promise<readonly SessionEventEnvelopeV1[]>;
-  inspectEventsAfter(sessionId: string, afterSeq: number): Promise<SessionEventsAfter>;
+  inspectEventsAfter(sessionId: string, afterSeq: number, scope?: "subagents"): Promise<SessionEventsAfter>;
   latestEvent(sessionId: string, type: string): Promise<SessionEventEnvelopeV1 | undefined>;
   list(): Promise<readonly RuntimeSessionListItem[]>;
   browseSessions(): Promise<import("@actspace/shared/runtime-v2").RuntimeBrowseList>;
@@ -130,7 +130,7 @@ export type AgentApplicationContract = {
   readonly inspectSession: (sessionId: string) => Promise<RuntimeSessionSnapshot>;
   readonly readSessionEventBatch: (sessionId: string, input: import("@actspace/session-storage").SessionEventBatchInput) => Promise<import("@actspace/session-storage").SessionEventBatch>;
   readonly inspectSessionEvents: (sessionId: string) => Promise<readonly SessionEventEnvelopeV1[]>;
-  readonly inspectSessionEventsAfter: (sessionId: string, afterSeq: number) => Promise<SessionEventsAfter>;
+  readonly inspectSessionEventsAfter: (sessionId: string, afterSeq: number, scope?: "subagents") => Promise<SessionEventsAfter>;
   readonly latestSessionEvent: (sessionId: string, type: string) => Promise<SessionEventEnvelopeV1 | undefined>;
   readonly readSessionProjectionValue: (sessionId: string, key: string) => Promise<RuntimeJsonValue | undefined>;
   readonly readContextEntryText: (sessionId: string, scope: string, key: string, revision: number, generation: string) => Promise<string | null>;
@@ -336,7 +336,7 @@ export class AgentApplication implements AgentApplicationContract {
     return this.#sessions.readEventBatch(sessionId, input);
   }
   inspectSessionEvents(sessionId: string) { return this.#sessions.inspectEvents(sessionId); }
-  inspectSessionEventsAfter(sessionId: string, afterSeq: number) { return this.#sessions.inspectEventsAfter(sessionId, afterSeq); }
+  inspectSessionEventsAfter(sessionId: string, afterSeq: number, scope?: "subagents") { return this.#sessions.inspectEventsAfter(sessionId, afterSeq, scope); }
   latestSessionEvent(sessionId: string, type: string) { return this.#sessions.latestEvent(sessionId, type); }
   readSessionProjectionValue(sessionId: string, key: string) { return this.#sessions.projectionValue(sessionId, key); }
   async readContextProjection(sessionId: string, logicalAgentScopeId = `main:${sessionId}`): Promise<ManagedContextProjection | null> {

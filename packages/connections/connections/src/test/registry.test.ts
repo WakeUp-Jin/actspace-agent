@@ -4,6 +4,7 @@ import type { Registry } from "@actspace/host-methods";
 import { createConnections } from "../plugin.js";
 
 const versions: string[] = [];
+let releasable = true, observations = 0, pairs = 0;
 vi.mock("ws", async () => {
   const { EventEmitter } = await import("node:events");
   return {
@@ -18,10 +19,13 @@ vi.mock("ws", async () => {
       send(raw: string) {
         const { id, method, params } = JSON.parse(raw);
         if (method === "host.hello") versions.push(params.programVersion);
+        if (method === "host.observe") observations++;
+        if (method === "auth.pair") pairs++;
         const replies: Record<string, unknown> = {
           "host.hello": {
             protocol: HOST_PROTOCOL, hostId: "server", epoch: "e", programVersion: "9.1",
-            capabilities: { "auth.pair": 1, "auth.resume": 1, "host.observe": 1, "host.describe": 1 },
+            capabilities: { "auth.pair": 1, "auth.resume": 1, "host.observe": 1,
+              ...(releasable ? {"host.unobserve":1} : {}), "host.describe": 1 },
             state: "ready", limits: HOST_LIMITS,
           },
           "auth.pair": { hostId: "server", deviceId: "device", token: "fixture" },
@@ -96,8 +100,21 @@ it("uses the injected program version for both hellos and resume, and publishes 
     fail = false;
     await add();
     const connectionId = service.remote.list()[0]!.id;
+    const initialLink = service.remote.generation("server");
     await service.remote.reconnect(connectionId);
     expect(versions).toEqual(Array(5).fill("5.7.3"));
+    vi.useFakeTimers();
+    const runner = service.agents.remoteServerPort();
+    const send = vi.spyOn(service.remote, "call");
+    try {
+      for (const method of ["host.unobserve","sessions.unobserve"] as const) {
+        send.mockClear().mockImplementationOnce(()=>{throw Error("sync");}).mockResolvedValueOnce(null);
+        const params = {subscriptionId:"owned"};
+        await expect(runner.call("server",method,params)).rejects.toThrow("sync");
+        await vi.advanceTimersByTimeAsync(650);
+        expect(send.mock.calls).toEqual([["server",method,params],["server",method,params]]);
+      }
+    } finally { send.mockRestore(); vi.useRealTimers(); }
     fail = true;
     const hand = () => call("hosts.setHandEnabled", { connectionId, enabled: true });
     await expect(hand()).rejects.toThrow("disk");
@@ -114,7 +131,17 @@ it("uses the injected program version for both hellos and resume, and publishes 
     expect(writes.slice(-2)).toEqual(["delete", "connections"]);
     expect(service.remote.list()).toEqual([]);
     expect(revision).toBe(3);
+    const before=observations, used=pairs;
+    releasable=false;
+    await expect(add()).rejects.toMatchObject({kind:"MISSING_CAPABILITY"});
+    expect(observations).toBe(before);
+    expect(pairs).toBe(used);
+    expect(service.remote.list()).toEqual([]);
+    releasable=true;
+    await add();
+    expect(service.remote.generation("server")).not.toBe(initialLink);
   } finally {
+    releasable=true;
     await service.dispose();
   }
 });

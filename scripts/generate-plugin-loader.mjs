@@ -30,7 +30,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   // Startup recovery must work even if importing a business module fails.
   const fallback = join(root, "apps/cli/src/runtime-v2/recovery-catalog.ts");
   const rows = catalog.flatMap(({ id, manifest, directory, loaders }) => {
-    if (!manifest.display || ["desktop-app", "headless-runner"].includes(id)) return [];
+    if (!manifest.display || id === "headless-runner") return [];
     const { title, description, scope, canDisable, defaultEnabled } = manifest.display;
     const seedEnabled = loaders.some(loader => loader === "host" ? !SEED_DISABLED_HOST_ENTRIES.includes(id) : !disabled.has(id));
     return [{ id, directory, title, description, scope, canDisable, defaultEnabled, loaders, seedEnabled }];

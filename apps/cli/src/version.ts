@@ -4,7 +4,7 @@ declare const __ACTSPACE_CLI_TARGET__: string;
 
 export const CLI_VERSION = typeof __ACTSPACE_CLI_VERSION__ === "string"
   ? __ACTSPACE_CLI_VERSION__
-  : "0.1.0";
+  : (require("../package.json") as { version: string }).version;
 export const CLI_BUILD_ID = typeof __ACTSPACE_CLI_BUILD_ID__ === "string"
   ? __ACTSPACE_CLI_BUILD_ID__
   : "dev";

@@ -145,11 +145,11 @@ export class AgentRoster implements RosterService, ServerAgentRoster {
     });
   }
 
-  update(agentId: string, patch: AgentPatch, revision?: string): Promise<AgentRecord> {
+  async update(agentId: string, patch: AgentPatch, revision?: string): Promise<AgentRecord> {
     const snapshot = { ...patch,
       ...(patch.model ? { model: { ...patch.model } } : {}),
       ...(patch.engineModel && typeof patch.engineModel === "object" && !Array.isArray(patch.engineModel) ? { engineModel: { ...patch.engineModel } } : {}) };
-    return this.#mutate(async () => {
+    const prepare = () => {
       const prior = this.#require(agentId);
       if (prior.origin === "server") assertMutable(prior);
       this.#check(snapshot.model);
@@ -160,11 +160,17 @@ export class AgentRoster implements RosterService, ServerAgentRoster {
         ...(snapshot.description !== undefined ? { description: snapshot.description } : {}), ...(snapshot.avatar !== undefined ? { avatar: snapshot.avatar } : {}),
         ...(snapshot.model !== undefined ? { model: snapshot.model } : {}),
         ...(snapshot.engineModel !== undefined ? { engineModel: normalizeEngineModel(snapshot.engineModel) } : {}) };
-      const next = immutableRecord({ ...prior, ...fields, ...(agentId === DEFAULT_AGENT_ID ? { model: null } : {}) });
-      if (agentId === DEFAULT_AGENT_ID && snapshot.model !== undefined) {
-        if (!this.options.models) throw new SpaceServiceError("CONFLICT", "模型设置不可用。");
-        await this.options.models.setDefault(snapshot.model, revision);
-      }
+      return immutableRecord({ ...prior, ...fields, ...(agentId === DEFAULT_AGENT_ID ? { model: null } : {}) });
+    };
+    // Domain writes take settings before the roster. Never await settings while holding the roster.
+    if (agentId === DEFAULT_AGENT_ID && snapshot.model !== undefined) {
+      await this.#ready;
+      prepare(); // Reject invalid mixed patches before consuming a settings revision.
+      if (!this.options.models) throw new SpaceServiceError("CONFLICT", "模型设置不可用。");
+      await this.options.models.setDefault(snapshot.model, revision);
+    }
+    return this.#mutate(async () => {
+      const next = prepare(); // Merge with the latest record after waiting.
       await writeAgent(this.options.dataRoot, next);
       this.#agents.set(agentId, next);
       const result = this.#view(next);

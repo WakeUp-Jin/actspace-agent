@@ -11,7 +11,7 @@ export const hostPlugin = defineHostPlugin("host", ({ add, options, registry }) 
       state: options.state(), workspaces: config.workspaces,
       models: config.providers.flatMap(provider => provider.models.map(model => ({ id: `${provider.id}/${model}`, provider: provider.id, name: model }))),
       ...(config.defaultModel === undefined ? {} : { defaultModel: config.defaultModel }),
-      role: config.providers.length ? "agent" : "hand",
+      role: config.defaultModel === undefined ? "hand" : "agent",
       hostName: options.hostName ?? config.hostName ?? hostname(),
       platform: { os: process.platform, arch: process.arch },
       capabilities: { terminal: false, gitReview: !!registry.capabilities()["review.getSnapshot"], browser: !!registry.capabilities()["browserBridge.getStatus"], ...(options.hand ? { hand: true } : {}), panels: true, ...(options.desk ? { spaceMember: true } : {}) },

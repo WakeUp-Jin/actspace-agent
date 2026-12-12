@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile, rm, symlink, lstat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -43,6 +43,30 @@ test("prune-deploy-dir removes declarations, maps and test dirs but keeps the th
   }
   for (const file of removed) assert.ok(!existsSync(join(root, file)), `${file} should be removed`);
   assert.ok(!existsSync(join(root, "node_modules/other/test")), "test directory should be removed");
+});
+
+test("prune-deploy-dir removes broken and source-only self-links before signing", { skip: process.platform === "win32" }, async t => {
+  const root = await mkdtemp(join(tmpdir(), "actspace-link-prune-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const links = ["node_modules/.pnpm/node_modules/@actspace/desktop", "service/node_modules/.pnpm/node_modules/@actspace/agent-cli"];
+  for (const link of links) {
+    await mkdir(dirname(join(root, link)), { recursive: true });
+    await symlink("missing-workspace", join(root, link));
+  }
+  const other = join(root, "unrelated");
+  await symlink("missing", other);
+  execFileSync("bash", [script, root]);
+  for (const link of links) await assert.rejects(lstat(join(root, link)), { code: "ENOENT" });
+  assert.ok((await lstat(other)).isSymbolicLink());
+  await symlink(".", join(root, links[0]));
+  const cli = join(root, "apps/cli");
+  await mkdir(cli, { recursive: true });
+  await symlink(cli, join(root, links[1]));
+  assert.ok(existsSync(join(root, links[1])));
+  execFileSync("bash", [script, root]);
+  assert.ok((await lstat(join(root, links[0]))).isSymbolicLink());
+  await assert.rejects(lstat(join(root, links[1])), { code: "ENOENT" });
+  assert.ok(existsSync(cli));
 });
 
 test("prune-deploy-dir requires a directory argument", () => {

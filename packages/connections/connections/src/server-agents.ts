@@ -7,6 +7,7 @@ import { HOST_LIMITS } from "@actspace/shared/host-protocol";
 import type { DeskCall, DeskPendingResult, HostConnection, HostConnectionState, HostDescribeResult, HostEvent, HostMethod } from "@actspace/shared/host-protocol";
 import type { RemoteHandDirectory } from "./hand-directory.js";
 import type { RemoteHostRegistry } from "./registry.js";
+import { releaseWatch } from "./forward-ownership.js";
 
 /**
  * 服务器 Agent 在入口服务的接线（服务器 Agent 设计第 4、6、7、9、10、11、12 节）：
@@ -86,7 +87,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 /** 服务器模型转成名册里显示用的引用；没配模型（手）是 null。 */
 export function serverModelRef(describe: HostDescribeResult): AgentModelRef | null {
   if (describe.role === "hand") return null;
-  const model = describe.models.find(item => item.id === describe.defaultModel) ?? describe.models[0];
+  const model = describe.models.find(item => item.id === describe.defaultModel);
   if (model === undefined) return null;
   return { model: `${model.provider.replace(/:/g, "-")}:${model.id}` as AgentModelRef["model"], thinking: null };
 }
@@ -111,7 +112,15 @@ export class ServerAgents {
   remoteServerPort(): RemoteServerPortShape {
     return {
       status: hostId => this.#connection(hostId)?.state,
-      call: (hostId, method, params) => this.#registry === undefined ? Promise.reject(new Error("Host is offline")) : this.#registry.call(hostId, method, params),
+      call: async (hostId, method, params) => {
+        const registry = this.#registry;
+        if (!registry) throw new Error("Host is offline");
+        const send = () => registry.call(hostId, method, params);
+        if (method !== "sessions.unobserve" && method !== "host.unobserve") return send();
+        const link = registry.generation(hostId);
+        return releaseWatch(() => !this.#disposed && link !== undefined && registry === this.#registry &&
+          registry.generation(hostId) === link, send);
+      },
       subscribe: listener => this.#registry?.subscribeEvents(listener) ?? (() => undefined),
       onStatusChange: listener => { this.#statusListeners.add(listener); return () => { this.#statusListeners.delete(listener); }; },
     };

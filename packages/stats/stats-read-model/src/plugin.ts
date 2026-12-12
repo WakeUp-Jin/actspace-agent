@@ -3,6 +3,7 @@ import { ACTSPACE_SERVICE_IDS, getService, provideService, serviceView, type Cor
 import { STATS_READ_MODEL_SERVICE, type StatsSessionReader } from "./types.js";
 import { UsageReadModelService } from "./usage-read-model.js";
 
+export const STATS_METHODS_VIEW = serviceView<Registry>(METHODS);
 export const STATS_HOST_VIEW = serviceView<{ readonly dataRoot: string }>(ACTSPACE_SERVICE_IDS.hostSession);
 export const STATS_SESSIONS_VIEW = serviceView<{
   querySource: NonNullable<StatsSessionReader["sessionQuerySource"]>;
@@ -31,7 +32,7 @@ export function apply(ctx: CordisContext): void {
   };
   const service = new UsageReadModelService(reader, host.dataRoot);
   provideService(ctx, STATS_READ_MODEL_SERVICE, service);
-  const methods = getService(ctx, serviceView<Registry>(METHODS));
+  const methods = getService(ctx, STATS_METHODS_VIEW);
   if (methods) ctx.effect?.(() => install(methods, on => {
     on("usage.getStatus", { requestId: "s" }, p => service.getStatus(p.requestId));
     on("usage.cancel", { requestId: "s" }, p => { service.cancel(p.requestId); return null; });

@@ -265,7 +265,7 @@ export class BrowserBridgeService {
     if (clicked?.instanceId !== instanceId) return { ok: false, error: "请在目标 Chrome 用户资料中点击扩展图标确认连接。" };
     this.verifiedBridgeReady = false;
     await this.browserDisposer?.();
-    await this.saveConfig({ ...config, enabled: true, selectedInstanceId: instanceId });
+    await this.saveConfig({ ...config, enabled: true, selectedInstanceId: instanceId, selectionRequested: false });
     this.selectedSocketPath = undefined;
     return { ok: true };
   }

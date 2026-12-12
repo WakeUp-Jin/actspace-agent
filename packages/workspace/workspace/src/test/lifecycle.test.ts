@@ -88,11 +88,15 @@ it("mounts each local domain once, checks paths before registering and unloads e
   const { BrowserBridgeService } = await import("@actspace/tool-browser");
   const browser = new BrowserBridgeService({dataRoot});
   const readiness = vi.spyOn(browser,"setRuntimeReady");
-  let markReady!: () => void;
+  const ready = new Set<() => void>();
   const methods = new Map<string, Parameters<import("@actspace/host-methods").Registry["add"]>[2]>();
   const registry: import("@actspace/host-methods").Registry = {
     publish: vi.fn(),
-    onProfileReady: listener => { markReady = () => listener([]); return () => {}; },
+    onProfileReady: listener => {
+      const run = () => listener([]);
+      ready.add(run);
+      return () => ready.delete(run);
+    },
     add: (name, _, run) => {
       if (methods.has(name)) throw new Error(name);
       methods.set(name, run);
@@ -122,7 +126,7 @@ it("mounts each local domain once, checks paths before registering and unloads e
     expect([...methods.keys()].sort()).toEqual([...names].sort());
     const run = (name: string, params = {}) => methods.get(name)!(params, owner("a"));
     expect(readiness).not.toHaveBeenCalled();
-    markReady();
+    for (const notify of ready) notify();
     expect(readiness).toHaveBeenLastCalledWith(true);
     expect(await run("pythonRuntime.getStatus")).toBeDefined();
     await expect(run("workspaces.register", { workspaceRoot: join(folder, "alias") })).rejects.toMatchObject({
@@ -142,6 +146,7 @@ it("mounts each local domain once, checks paths before registering and unloads e
     await rm(folder, { recursive: true, force: true });
   }
   expect(readiness).toHaveBeenLastCalledWith(false);
+  expect(ready.size).toBe(0);
   expect(methods.size).toBe(0);
 });
 

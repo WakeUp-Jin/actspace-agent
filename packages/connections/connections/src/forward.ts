@@ -13,13 +13,21 @@ import {
 } from "@actspace/shared/host-protocol";
 
 type Raw = Readonly<Record<string, unknown>>;
+export function pairedRelease(method: HostMethod) {
+  if (method === "sessions.observe") return "sessions.unobserve";
+  if (method === "host.observe") return "host.unobserve";
+  if (method === "spaces.observe") return "spaces.unobserve";
+}
 export interface Upstream {
+  supports(host: string, method: HostMethod): boolean;
   call(host: string, method: HostMethod, params: Raw): Promise<unknown>;
   generation(host: string): number | undefined;
   subscribeEvents(f: (host: string, event: HostEvent) => void): () => void;
   subscribe(f: () => void): () => void;
 }
-type Opening = { host: string; link: number; events: HostEvent[]; bytes: number; overflow: boolean };
+type Early = { events: HostEvent[]; bytes: number; overflow?: number };
+type Opening = { count: number; bytes: number; buckets: Map<string, Early>; saturated: boolean };
+const earlyKey = (p: HostObservationPosition) => JSON.stringify([p.subscriptionId,p.generation,p.sourceEpoch]);
 type Route = {
   release?: Promise<void>;
   delay?: number;
@@ -55,7 +63,7 @@ const key = (host: string, id: string, generation: number) => JSON.stringify([ho
 export class Forwarding {
   readonly #ownership: ForwardOwnership;
   readonly #routes = new Map<string, Route>();
-  readonly #opening = new Set<Opening>();
+  readonly #opening = new Map<string, Opening>();
   readonly #releasing = new Map<string, Route>();
   readonly #upstream = new Map<string, Route>();
   readonly #owners = new Map<string, Set<string>>();
@@ -82,12 +90,27 @@ export class Forwarding {
   #event(host: string, e: HostEvent) {
     const r = this.#upstream.get(key(host, e.subscriptionId, e.generation));
     if (!r) {
-      // The upstream transport can deliver a delta before the observe continuation runs.
-      for (const pending of this.#opening) {
-        if (pending.host !== host || pending.link !== this.remote.generation(host) || pending.overflow) continue;
-        pending.bytes += Buffer.byteLength(JSON.stringify(e));
-        if (pending.bytes > 8 * 1024 * 1024 || pending.events.length >= 4096) pending.overflow = true;
-        else pending.events.push(e);
+      // One lookup and at most one copy per delta, independent of the number of pending replies.
+      const opening = this.#opening.get(JSON.stringify([host, this.remote.generation(host)]));
+      if (!opening || e.sourceHostId !== host || e.sourceEpoch !== e.epoch || e.value.kind === "hostEvent") return;
+      const id = earlyKey(e);
+      let bucket = opening.buckets.get(id);
+      if (!bucket) {
+        if (opening.buckets.size >= 256 || opening.saturated) { opening.saturated = true; return; }
+        bucket = { events: [], bytes: 0 };
+        opening.buckets.set(id, bucket);
+      }
+      if (bucket.overflow !== undefined) return;
+      const bytes = Buffer.byteLength(JSON.stringify(e));
+      if (bucket.bytes + bytes > 8 * 1024 * 1024 || bucket.events.length >= 4096 || opening.bytes + bytes > 32 * 1024 * 1024) {
+        opening.bytes -= bucket.bytes;
+        bucket.bytes = 0;
+        bucket.events = [];
+        bucket.overflow = e.cursor;
+      } else {
+        opening.bytes += bytes;
+        bucket.bytes += bytes;
+        bucket.events.push(e);
       }
       return;
     }
@@ -158,9 +181,10 @@ export class Forwarding {
     clearTimeout(r.timer);
     if (this.remote.generation(r.host) !== r.link) return this.#released(r);
     this.#releasing.set(r.id, r);
-    r.release = this.remote.call(r.host, r.sessionId ? "sessions.unobserve" : "host.unobserve", {
+    const release = async () => this.remote.call(r.host, r.sessionId ? "sessions.unobserve" : "host.unobserve", {
       subscriptionId: r.source.subscriptionId,
-    }).then(() => this.#released(r), error => {
+    });
+    r.release = release().then(() => this.#released(r), error => {
       r.release = undefined;
       if (this.remote.generation(r.host) !== r.link) return this.#released(r);
       r.delay = Math.min(30000, (r.delay ?? 125) * 2);
@@ -181,6 +205,8 @@ export class Forwarding {
     const owner = c.connectionId,
       link = this.remote.generation(hostId);
     if (this.#closed || link === undefined) throw new HostError("NOT_FOUND", "Host is offline");
+    const stop = pairedRelease(method);
+    if (stop && !this.remote.supports(hostId, stop)) throw new HostError("MISSING_CAPABILITY", "缺少撤订能力 " + stop);
     if (method === "host.unobserve" || method === "sessions.unobserve") {
       if (!check(params, { subscriptionId: "s", generation: "n" })) throw new HostRequestError("Invalid subscription");
       const r = this.#routes.get(String(params.subscriptionId)) ?? this.#releasing.get(String(params.subscriptionId));
@@ -237,12 +263,17 @@ export class Forwarding {
     }
     if (!check(params, method === "host.observe" ? {} : { sessionId: "s" }))
       throw new HostRequestError("Invalid observation");
-    const pending: Opening = { host: hostId, link, events: [], bytes: 0, overflow: false };
-    this.#opening.add(pending);
+    const linkKey = JSON.stringify([hostId, link]);
+    const opening: Opening = this.#opening.get(linkKey) ?? { count: 0, bytes: 0, buckets: new Map(), saturated: false };
+    opening.count++;
+    this.#opening.set(linkKey, opening);
     let source: unknown;
     try { source = await this.remote.call(hostId, method, params); }
-    finally { this.#opening.delete(pending); }
+    finally { if (!--opening.count) this.#opening.delete(linkKey); }
     if (!position(source, hostId)) throw new HostError("INCOMPATIBLE_PROTOCOL", "Invalid upstream observation");
+    const pending = opening.buckets.get(earlyKey(source));
+    opening.buckets.delete(earlyKey(source));
+    opening.bytes -= pending?.bytes ?? 0;
     const { snapshot, ...start } = source;
     const id = randomUUID(),
       generation = ++this.#next;
@@ -277,10 +308,11 @@ export class Forwarding {
     owned.add(id);
     this.#routes.set(id, r);
     this.#upstream.set(key(hostId, start.subscriptionId, start.generation), r);
-    if (pending.overflow) this.#resync(r, "overflow");
-    else for (const event of pending.events) {
+    if (pending?.overflow !== undefined || (!pending && opening.saturated))
+      this.#resync(r, "overflow", Math.max(start.cursor, pending?.overflow ?? start.cursor));
+    else for (const event of pending?.events ?? []) {
       if (!this.#routes.has(id)) break;
-      if (event.subscriptionId === start.subscriptionId && event.generation === start.generation) this.#event(hostId, event);
+      this.#event(hostId, event);
     }
     c.afterReply(() => {
       r.replied = true;
@@ -292,6 +324,7 @@ export class Forwarding {
   }
   async dispose() {
     this.#closed = true;
+    this.#opening.clear();
     for (const off of this.#off) off();
     this.#ownership.cleanup(() => true);
     this.#owners.clear();

@@ -27,6 +27,14 @@ export type ForwardedResult = Expect<Equal<
   HostResult<"hosts.call", HostForwardParams<"settings.getV4">>, ServiceSettingsSnapshot
 >>;
 export type HelloResult = Expect<Equal<HostResult<"host.hello">, HostHello>>;
+type Children = Extract<HostResult<"sessions.panel">, { panel: "subagents" }>;
+export type PanelFacts = Expect<Equal<Pick<Children, "childFacts">, {
+  readonly childFacts?: Readonly<Record<string, { readonly model?: string; readonly totalTokens?: number; readonly activity?: string }>>;
+}>>;
+export type ForwardedChildren = Expect<Equal<Extract<HostResult<"hosts.call", HostForwardParams<"sessions.panel">>, { panel: "subagents" }>, Children>>;
+declare function acceptChildFacts(facts: Children["childFacts"]): void;
+// @ts-expect-error Token counts must be numbers on the wire.
+acceptChildFacts({ child: { totalTokens: "10" } });
 
 declare function call(value: HostCall): void;
 declare function forward(value: HostParams<"hosts.call">): void;

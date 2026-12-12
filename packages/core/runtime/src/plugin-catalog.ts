@@ -31,7 +31,6 @@ import { manifest as workspaceManifest } from "@actspace/workspace/manifest";
 import { manifest as connectionsManifest } from "@actspace/connections/manifest";
 import { manifest as settingsManifest } from "@actspace/settings/manifest";
 import { manifest as agentHostManifest } from "@actspace/agent-host/manifest";
-import { manifest as desktopAppManifest } from "@actspace/desktop-app/manifest";
 import { manifest as headlessManifest } from "@actspace/headless/manifest";
 import { manifest as imageGenerationManifest } from "@actspace/tool-image-generation/manifest";
 import { manifest as imageInspectionManifest } from "@actspace/tool-image-inspection/manifest";
@@ -141,7 +140,6 @@ export const PLUGIN_CATALOG: readonly PluginCatalogEntry[] = Object.freeze([
   { id: "hand-service", manifest: handServiceManifest, module: "@actspace/hand-service/plugin", loaders: host, directory: "hand" },
   { id: "headless-runner", manifest: headlessManifest, module: "@actspace/headless/plugin", loaders: host, directory: "host" },
   { id: "agent-host", manifest: agentHostManifest, module: "@actspace/agent-host/plugin", loaders: host, directory: "host" },
-  { id: "desktop-app", manifest: desktopAppManifest, module: "@actspace/desktop-app/plugin", loaders: host, directory: "host" },
   { id: "english-learning", manifest: englishLearningManifest, module: "@actspace/english-learning/plugin", loaders: host, directory: "english-learning" },
   { id: "side-chat", manifest: sideChatManifest, module: "@actspace/side-chat/plugin", loaders: harness, directory: "side-chat" },
   { id: "session-transcript", manifest: sessionTranscriptManifest, module: "@actspace/session-transcript/plugin", loaders: host, directory: "session" },
@@ -261,7 +259,7 @@ export const SEED_DISABLED_HARNESS_ENTRIES: readonly string[] = Object.freeze([
   "todo-projection", "side-chat", "harness-engineer-prompt",
 ]);
 /** Host rows the seed leaves out (`disabledHostEntries`): on a CLI Host they sleep or have no effect, so switching them off only loads less. */
-export const SEED_DISABLED_HOST_ENTRIES: readonly string[] = Object.freeze(["english-learning", "desktop-app", "headless-runner", "harness-evaluation", "harness-engineer"]);
+export const SEED_DISABLED_HOST_ENTRIES: readonly string[] = Object.freeze(["english-learning", "headless-runner", "harness-evaluation", "harness-engineer"]);
 
 /** `disabledPlugins` for the seed, with the entries the server's `plugins.enable` / `plugins.disable` add or remove. */
 export function seedDisabledPlugins(overrides: { readonly enable?: readonly string[]; readonly disable?: readonly string[] } = {}): readonly string[] {

@@ -1,4 +1,4 @@
-import type { HostPairingProgress, HostPairingStage } from "@actspace/shared/host-protocol";
+import { HostError, type HostPairingProgress, type HostPairingStage } from "@actspace/shared/host-protocol";
 
 /** OS encryption cannot be cancelled; stop waiting and never commit its late result. */
 export function abortable<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {
@@ -46,7 +46,7 @@ export class HostPairing {
     const message = failure instanceof Error ? failure.message : String(failure);
     const detail = this.codeUsed ? `${message}这个连接码已经用掉了，请在服务器上重新生成。` : this.stage === "authenticate" ? `${message}这个连接码可能已经用掉了，请在服务器上重新生成。` : message;
     this.publish(this.signal.aborted && !/60 秒/.test(message) ? "cancelled" : "failed", detail);
-    return new Error(detail);
+    return failure instanceof HostError ? new HostError(failure.kind, detail, failure.retryable) : new Error(detail);
   }
   #committing = false;
   commit() { this.check(); this.#committing = true; clearTimeout(this.#timer); }

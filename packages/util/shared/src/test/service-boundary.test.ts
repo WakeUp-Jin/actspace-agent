@@ -4,8 +4,16 @@ import { coreEvent } from "../runtime-v2/core-events";
 import { type BridgeSpec, desktopBridgeContract, desktopBridgeRoutes as routes } from "../desktop-bridge";
 import {
   HOST_BRIDGE_EVENTS, HOST_LIMITS, HOST_METHODS, HOST_METHOD_SPECS as specs, HOST_PROTOCOL,
-  isHostForwardMethod, isHostMethod, isInvitableAgent, parseHostRequest, SETTINGS_OWNERS,
+  isHostForwardMethod, isHostMethod, isInvitableAgent, isSessionChildFacts, parseHostRequest, SETTINGS_OWNERS,
 } from "../host-protocol";
+
+it("accepts sparse child facts and rejects malformed or unrelated panel data", () => {
+  expect(isSessionChildFacts({ cx: { model: "gpt", totalTokens: 0, activity: "正在分析" }, local: { totalTokens: 4 } })).toBe(true);
+  for (const bad of [null, [], { "": {} }, { cx: null }, { cx: [] }, { cx: { activity: 1 } }, { cx: { model: false } },
+    { cx: { totalTokens: -1 } }, { cx: { totalTokens: 0.2 } }, { cx: { totalTokens: "1" } }, { cx: { transcript: "raw" } }]) {
+    expect(isSessionChildFacts(bad)).toBe(false);
+  }
+});
 
 describe("V1 desktop bridge coverage", () => {
   it("routes exactly 201 invokes, 19 events, 4 sends and 2 preload members without channel aliases", () => {

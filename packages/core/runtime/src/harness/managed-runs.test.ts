@@ -46,7 +46,7 @@ async function recordingHost(policy?: import("./model-selection.js").ModelPolicy
   const factory: RunFactory = { create: async input => ({ execute: async () => {
     parentConfigs.push(runs.configuration(input.session.header.sessionId));
     await new MainAgentInbox(input.session).claim({opensTurn:true});
-    return { outcome:"completed" as const };
+    return { outcome:"completed" as const, value: null };
   }, dispose: async () => undefined }) };
   const compaction = { compaction: { compact: async () => ({ compacted: true }) } };
   const harnesses = { acquire: async (id: string) => { acquired.push(id); await gate; return { harnessId: id, generationId: `g-${id}`, revision: 1, scope: new AgentScope("run"), context: {}, getService: (key: unknown) => (key === CONTEXT_ENGINE_SERVICE || (key as { id?: string })?.id === (CONTEXT_ENGINE_SERVICE as { id?: string }).id ? compaction : factory), release: async () => undefined } as unknown as HarnessLease; } };
@@ -101,6 +101,28 @@ it.each([true, false])("stops after a pending receipt and before acquire complet
     release();
     await host.runs.service.waitForIdle(id);
     expect(await host.runs.service.snapshot(id)).toMatchObject({ paused: true, queue: [], runs: [], tasks: [{ state: "cancelled" }] });
+    expect(host.parentConfigs).toEqual([]);
+  } finally { release(); await host.close(); }
+});
+
+it("waits for remote confirmation even if local cancellation settles first", async () => {
+  let release!: () => void;
+  const host = await recordingHost(undefined, new Promise<void>(done => { release = done; }));
+  try {
+    await host.sessions.createEphemeral("late-stop");
+    const abort = host.runs.abort.bind(host.runs);
+    host.runs.abort = async (...args) => {
+      await abort(...args);
+      release();
+      await host.runs.service.waitForIdle("late-stop");
+      await new Promise(resolve => setTimeout(resolve, 10));
+      throw new Error("服务器尚未确认停止");
+    };
+    const controller = new AbortController();
+    const run = host.runs.run("late-stop", { content: "ORIGINAL" }, controller.signal);
+    while (!host.acquired.length) await new Promise(resolve => setTimeout(resolve, 1));
+    controller.abort();
+    await expect(run).rejects.toThrow("服务器尚未确认停止");
     expect(host.parentConfigs).toEqual([]);
   } finally { release(); await host.close(); }
 });

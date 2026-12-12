@@ -77,7 +77,16 @@ describe("server commands", () => {
     await writeFile(join(root, "host.json"), JSON.stringify({ ...seedHostConfig({ workspace: root, server: true }) }));
     const { HostAdmin } = await import("@actspace/agent-host");
     const requests: string[] = [];
-    const admin = new HostAdmin(root, async request => { requests.push(request.command); return request.command === "pair" ? { code: "K7QDM2XP", endpoint: { address: "0.0.0.0", port: 4317 }, expiresAt: Date.now() + 600_000 } : { revoked: true }; });
+    const endpoint = { address: "0.0.0.0", port: 4317 };
+    const admin = new HostAdmin(root, async request => {
+      requests.push(request.command);
+      if (request.command === "pair-endpoint") return { endpoint };
+      if (request.command === "pair") {
+        expect(request.endpoint).toEqual(endpoint);
+        return { code: "K7QDM2XP", endpoint, expiresAt: Date.now() + 600_000 };
+      }
+      return { revoked: true };
+    });
     await admin.open(); admin.start();
     try {
       const lan = io(root, { route: async () => "192.168.1.20" });
@@ -91,7 +100,7 @@ describe("server commands", () => {
       const revoke = io(root);
       expect(await runSeedCommand(["revoke", "device-1"], revoke.target)).toBe(0);
       expect(revoke.text()).toContain("Revoked device-1");
-      expect(requests).toEqual(["pair", "pair", "revoke"]);
+      expect(requests).toEqual(["pair-endpoint", "pair", "pair-endpoint", "pair", "revoke"]);
     } finally { await admin.close(); }
   }, 30_000);
 
@@ -187,6 +196,26 @@ describe("server commands", () => {
 });
 
 describe("pair --ssh-alias", () => {
+  it.each([
+    [undefined, [], "Enable"],
+    [{ address: "127.0.0.1", port: 4317 }, ["--address", "192.0.2.1"], "local"],
+    [{ address: "0.0.0.0", port: 4317 }, [], "Cannot tell"],
+    [{ address: "0.0.0.0", port: 4317 }, ["--address", "bad/path"], "Invalid"],
+    [{ address: "0.0.0.0", port: 4317 }, ["--address", "0.0.0.0"], "Invalid"],
+    [{ address: "::", port: 4317 }, ["--address", "::"], "Invalid"],
+  ] as const)("never issues a code for an unusable endpoint %j %j", async (endpoint, args, message) => {
+    const root = await home();
+    await writeFile(join(root, "host.json"), JSON.stringify(seedHostConfig({workspace:root})));
+    const shown = io(root, {route:async () => undefined});
+    const calls: string[] = [];
+    shown.target.loadHost = async () => ({
+      ...await import("@actspace/agent-host"),
+      requestHostAdmin: async (_root, command) => { calls.push(command); return {endpoint, code:"K7QDM2XP"}; },
+    });
+    await expect(runSeedCommand(["pair", ...args], shown.target)).rejects.toThrow(message);
+    expect(calls).toEqual(["pair-endpoint"]);
+    expect(shown.text()).toBe("");
+  });
   it("uses the active manual listener even when the file requests all interfaces and port zero", async () => {
     const root = await home();
     const config = { ...seedHostConfig({ workspace: root }), dataRoot: root, listen: { address: "0.0.0.0", port: 0 } };
@@ -227,6 +256,10 @@ describe("pair --ssh-alias", () => {
       expect(plain.text()).not.toContain("actspace+ssh");
       for (const alias of ["-bad", "a b", "user@host", ""]) await expect(runSeedCommand(["pair", "--address", "1.2.3.4", "--ssh-alias", alias], io(root).target), alias).rejects.toThrow();
       expect(pairs).toBe(2);
+      const named = io(root);
+      await runSeedCommand(["pair", "--address", "machine.lan"], named.target);
+      expect(named.text()).toContain("actspace://machine.lan:4317/K7QD-M2XP");
+      expect(pairs).toBe(3);
     } finally { await admin.close(); }
   }, 30_000);
 });

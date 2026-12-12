@@ -89,6 +89,7 @@ it("blocks a pinned upload whose content was altered after it was verified", asy
   await expect(store.readForSession("s", item.id)).rejects.toMatchObject({ kind: "RECOVERY_BLOCKED" });
   await writeFile(join(root, item.id, "content"), "abcdef");
   expect(Buffer.from((await store.readForSession("s", item.id)).bytes).toString()).toBe("abcdef");
+  expect(await store.readForSession("s", item.id)).toMatchObject({ fileName: "note.txt" });
 });
 it("reconciles orphan pins against durable tasks before staging cleanup", async () => {
   const { root } = await fixture(); let now = 0;

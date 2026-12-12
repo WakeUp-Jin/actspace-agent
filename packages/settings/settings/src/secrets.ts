@@ -10,11 +10,12 @@ export async function replaceJson(path: string, data: unknown) {
     const file = await open(temp, "wx", 0o600);
     try { await file.writeFile(JSON.stringify(data)); await file.sync(); }
     finally { await file.close(); }
-    await rename(temp, path);
-    if (process.platform !== "win32") {
-      const dir = await open(dirname(path), "r");
-      try { await dir.sync(); } finally { await dir.close(); }
-    }
+    const dir = process.platform === "win32" ? undefined : await open(dirname(path), "r");
+    try {
+      await rename(temp, path);
+      // After publication a sync failure cannot unpublish the new references.
+      return dir ? await dir.sync().then(() => true, () => false) : true;
+    } finally { await dir?.close().catch(() => undefined); }
   } finally { await unlink(temp).catch(() => undefined); }
 }
 export type SecretPurpose = "connection" | "subscription" | "speech" | "image" | "search" | "remote" | "management";
@@ -76,7 +77,8 @@ export class Secrets {
   }
   async #save(values: Record<string, string>) {
     await checkSecrets(this.root);
-    await replaceJson(this.path, { version: 2, providerCredentials: values });
+    if (!await replaceJson(this.path, { version: 2, providerCredentials: values }))
+      throw new Error("Credential directory sync failed");
     this.#values = values;
   }
   clear() { this.#values = {}; }

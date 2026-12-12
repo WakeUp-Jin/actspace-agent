@@ -21,7 +21,7 @@ V1 做完以后，服务器成员的做法没变，只是代码从 Electron 主�
 | 服务器上的 Space 工具 | 服务器经 `desk` 通道问电脑，一般 60 秒超时，`send_file` 最长 10 分钟；没有设备订阅着就报不在线 | `packages/host/agent-host/src/desk.ts` |
 | 审批 | 服务器的「等审批」抄一份到本机，托盘读本机这份，只能选「允许一次」或「拒绝」。服务器本身支持「本会话都允许」，前提是请求带着可以复用的建议，抄的时候把建议清掉了 | `packages/server-agent/remote-runner/src/approval.ts` |
 | 发信的顺序 | 先送进各个收件人的本机信箱，再记消息预览，最后叫醒。消息记录里只有预览，补不出原信 | `packages/space/space/src/messages.ts` |
-| 发文件 | 服务器的 `files.place` 要求有 `desk`，还要按会话查得到 Space 的登记；上传要先有会话。反过来服务器成员的工具借本机那条成员会话拿入口令牌 | `packages/host/agent-host/src/rpc.ts`、`apps/desktop/src/main/remote-hosts/server-agents.ts` |
+| 发文件 | 服务器的 `files.place` 要求有 `desk`，还要按会话查得到 Space 的登记；上传要先有会话。反过来服务器成员的工具借本机那条成员会话拿入口令牌 | `packages/host/agent-host/src/rpc.ts`、`packages/connections/connections/src/server-agents.ts` |
 | 界面 | 成员面板按 `member.sessionId` 打开。托盘按会话查等着的审批，只能提交「允许一次」或「拒绝」，「完全权限」是另外改权限模式 | `apps/desktop/src/renderer/components/space/` |
 
 ## 2. 成员是一个地址

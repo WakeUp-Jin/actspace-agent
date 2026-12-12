@@ -34,8 +34,27 @@ it("publishes only explicitly mounted global plugins and validates both registra
   expect(dispatcher.capabilities()).toEqual({});
   const rpc = createHostRpc(options({}, { registry, desk:{}, artifacts:{}, hand:{}, resolveArtifact:vi.fn() }));
   expect(Object.keys(rpc.capabilities())).toHaveLength(50);
+  const core = [
+    "host.describe", "host.observe", "host.unobserve", "approvals.list", "approvals.decide",
+    ...["archiveMany","browse","create","describeContextPanel","fork","getPreview","interruptSubagent",
+      "list","listContextEntries","listContextPaths","listSideChats","observe","openSideChat","output",
+      "page","panel","readContextEntry","revokeGrant","setWorkspace","subagentRecordPath","tool","unobserve","update"].map(x => "sessions."+x),
+    ...["command","lookup","readBackgroundOutput","stopBackground","submit"].map(x => "tasks."+x),
+    ...["abort","begin","finish","status","write"].map(x => "uploads."+x),
+  ];
+  const extras = {
+    hand:["hand.call","hand.cancel","hand.evaluate","hand.result","hand.tools"],
+    artifacts:["artifacts.describe","artifacts.read","files.reference"],
+    resolveArtifact:["artifacts.resolvePath"], desk:["desk.pending","desk.reply","files.place"],
+  };
+  expect(Object.keys(rpc.capabilities()).sort()).toEqual([...core,...Object.values(extras).flat()].sort());
   rpc.dispose();
   expect(dispatcher.capabilities()).toEqual({});
+  for (const [key, names] of Object.entries(extras)) {
+    const partial = createHostRpc(options({}, { [key]: vi.fn() }));
+    expect(Object.keys(partial.capabilities()).sort()).toEqual([...core,...names].sort());
+    partial.dispose();
+  }
 });
 
 it("withdraws domain registrations when the Cordis profile goes away before the dispatcher", async () => {
@@ -80,6 +99,18 @@ it("requires workspace authority even for an exact configured path", async () =>
   await expect(rpc.dispatch("files.reference",{sessionId:"s",path:"doc"},caller)).rejects.toMatchObject({kind:"MISSING_CAPABILITY"});
   await expect(rpc.dispatch("files.place",{sessionId:"s",uploadId:"u",name:"doc"},caller)).rejects.toMatchObject({kind:"MISSING_CAPABILITY"});
   for (const action of [createMainSession, reference, take]) expect(action).not.toHaveBeenCalled();
+});
+
+it("never substitutes grouped title matches for unavailable full-text search", async () => {
+  const rows = Array.from({length:12}, (_,i) => ({sessionId:"s"+i, workspaceRoot:"w",
+    updatedAt:new Date(2026000000000-i).toISOString(),metadata:{title:"hello"}}));
+  const rpc = createHostRpc(options({listSessions:async()=>rows}));
+  const search = (limit:number) => rpc.dispatch("sessions.browse",{search:"hello",limit},caller);
+  await expect(search(10)).rejects.toMatchObject({kind:"MISSING_CAPABILITY"});
+  rows.splice(3);
+  rows[1]!.workspaceRoot = "v";
+  await expect(search(1)).rejects.toMatchObject({kind:"MISSING_CAPABILITY"});
+  rpc.dispose();
 });
 
 it("applies each named session and decision union, and bounds requested windows", async () => {
@@ -172,11 +203,14 @@ it("binds all four context reads to versioned entries and checks UTF-8 byte offs
 
 it("does not scan old tasks on lookup, resubmission and continuation routing", async () => {
   let reads = 0;
-  const tasks = new Proxy(Array.from({length:20000},(_,i)=>({taskId:String(i),submissionId:String(i),content:"hello"})),{
+  const rows: { taskId:string; submissionId:string; content:unknown; continuationOf?:string }[] =
+    Array.from({length:20000},(_,i)=>({taskId:String(i),submissionId:String(i),content:"hello"}));
+  const tasks = new Proxy(rows,{
     get(target,key) { if (/^\d+$/.test(String(key))) reads++; return Reflect.get(target,key); },
   });
   const snapshot = {sessionId:"s",revision:1,tasks,runs:[{state:"running",taskId:"19999"}]};
-  const desk = new HostDesk({online:()=>true,publish(){}});
+  const online = vi.fn(() => true);
+  const desk = new HostDesk({online,publish(){}});
   const track = () => desk.track(snapshot as unknown as import("@actspace/shared/runtime-v2").TaskSnapshot);
   const rpc = fixtureRpc(options({taskCommand:async()=>({snapshot}),submitTask:async()=>({accepted:true})}));
   const lookup = {sessionId:"s",submissionId:"19999"};
@@ -188,6 +222,23 @@ it("does not scan old tasks on lookup, resubmission and continuation routing", a
     track();
   }
   expect(reads).toBeLessThan(100);
+  reads = 0;
+  for (const id of ["a","b"]) {
+    tasks.push({taskId:id,submissionId:id,content:{spaceReturn:{spaceId:"sp",deviceId:"device-"+id,context:{system:id}}}});
+    if (id==="a") snapshot.runs.push({state:"running",taskId:id});
+    snapshot.revision++; track();
+    expect(desk.route("s")?.taskId).toBe("a");
+  }
+  tasks.push({taskId:"continue",submissionId:"wake",continuationOf:"a",content:"wake"});
+  for (const taskId of ["continue","b"]) {
+    snapshot.runs.push({state:"running",taskId});
+    snapshot.revision++; track();
+    const id = taskId==="continue" ? "a" : "b";
+    expect(desk.turnContext("s")).toEqual({system:id});
+    expect(desk.online("s")).toBe(true);
+    expect(online).toHaveBeenLastCalledWith("device-"+id);
+  }
+  expect(reads).toBeLessThan(30);
   tasks.length = 0; snapshot.revision++;
   expect(await rpc.dispatch("tasks.lookup",lookup,caller)).toMatchObject({task:null});
 });

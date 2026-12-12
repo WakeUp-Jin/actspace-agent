@@ -28,7 +28,7 @@ export const SPACE_TEXTS = {
   resultStopped:
     "成员 {{name}} 被用户停下了。\n它最后的回复：\n{{reply}}\n它名下还没做完的任务：{{tasks}}{{details}}\n用户停下它，多半有原因；要不要让它继续，由你判断。",
   resultInterrupted:
-    "成员 {{name}} 的这一轮被打断了：应用退出时它正在做这一轮，这一轮不会自动重跑。\n它最后的回复：\n{{reply}}\n它名下还没做完的任务：{{tasks}}{{details}}\n要它接着做，用 message_agents 发消息。",
+    "成员 {{name}} 的这一轮因应用退出或服务重启被打断了。符合条件时服务会自动续跑，请等待后续结果，避免重复派工。\n它最后的回复：\n{{reply}}\n它名下还没做完的任务：{{tasks}}{{details}}",
   resultFailure: "\n失败原因：{{failure}}",
   resultTruncated: "\n回复已截断，完整记录在：{{path}}",
   resultNoTasks: "无",

@@ -7,7 +7,7 @@ Harness 工程师和「Harness 自进化」页背后的 Host 服务：按设置�
 - 提供全局服务 `harness.evolution`：`overview(filter?)`（带 `{agentId}` 时待审核数、处理中数、常驻用量和覆盖提醒都取这个 Agent；未加载的 Harness 省略用量和提醒）、`listEdits`、`getEdit`、`decide`、`retry`、`abandon`、`history`、`runNow`、`stop`、`lastRunSession`、`getSettings`、`setSettings`、`checkEnvironment`、`subscribe`。接口和全部入参、返回类型在 `@actspace/shared` 的 `harness-evolution.ts`；本包的 `./types` 只建服务键。
   - 修改的列表、详情、决定、重试、放弃、历史，转给 `agent.runtime` 的 `pluginEdits()`（`plugin-manager` 的 `PluginEdits`）。服务启动时调用它一次，这样重启前处于「评估中」的修改会重新拉起评估。
   - `checkEnvironment` 转给 `harness.evaluation`；没有这个服务时返回 `available: false`。
-  - 设置读写用 `@actspace/harness-repo` 的 `readEvolutionSettings`、`updateEvolutionSettings`。
+  - Host 从设置服务读取自进化设置，调度与评估共用同一份。配置与版本一起提交后才重排时间并发通知。重启时用已发布的时间核对调度文件。独立运行且未接入 Host 的组合使用 `@actspace/harness-repo`。
 - 提供 `harness.input-sources`：输入源的登记表。每个输入源有 id、名称、说明、读法（`access`）和 `overview(ctx)`，一次运行开始时每个源写一份概览。内置三个：
   - `sessions`：补生成会话的 transcript，写 `sessions-inventory.jsonl`，概览里有会话数和上次运行以来的新会话数；
   - `metrics`：近 7 天、近 30 天的 Harness 指标和提示（读统计读取服务，统计还在补数据时等一会儿）；

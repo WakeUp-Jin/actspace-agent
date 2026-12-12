@@ -184,9 +184,11 @@ export class HostUploads {
       } finally { await file.close(); }
     });
   }
-  async readForSession(sessionId: string, id: string): Promise<{ bytes: Uint8Array; mediaType: string }> {
-    const value = await this.resolve(sessionId, id);
-    return { bytes: await readFile(value.path), mediaType: value.mediaType };
+  async readForSession(sessionId: string, id: string) {
+    const value = await this.describe(sessionId, id);
+    const bytes = await readFile(join(this.#directory(id), "content"));
+    if (bytes.length !== value.size || digest(bytes) !== value.sha256) throw new HostError("RECOVERY_BLOCKED", "Artifact integrity check failed");
+    return { bytes, mediaType: detectMediaType(bytes.subarray(0, 12)), fileName: value.name };
   }
   /** All authenticated owner devices may read committed session attachments. */
   read(sessionId: string, id: string, offset: number, length: number): Promise<{ data: string; sha256: string; size: number }> {

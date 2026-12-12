@@ -2,7 +2,7 @@
 
 右侧面板的 Context Tab：回答「现在占了多少、由哪些条目组成、是怎么变成这样的」，只读、只看占用，不读原文；会话原文在轨迹视图里读，面板只给跳转。面板外壳、Tab 与对象启动页见[右侧面板与文件渲染规范](front-右侧面板与文件渲染规范.md)。全局的文案、状态表达、token 与组件规则见前端必读规范，这里只写 Context 面板自己的规则。
 
-代码：`apps/desktop/src/renderer/components/right-panel/context/`；类型真源 `packages/util/shared/src/context-panel.ts`；Main 门面 `apps/desktop/src/main/runtime-v2/context-panel-service.ts`。
+代码：`apps/desktop/src/renderer/components/right-panel/context/`；类型真源 `packages/util/shared/src/context-panel.ts`；服务端实现 `packages/host/agent-host/src/plugins/context-panel-service.ts`。
 
 ## 1. 入口
 
@@ -173,7 +173,7 @@ Composer 上下文弹层的「查看完整上下文」、对象启动页的「�
 
 ### 6.3 Main 侧的边界
 
-实现在 `apps/desktop/src/main/runtime-v2/context-panel-service.ts`。
+实现在 `packages/host/agent-host/src/plugins/context-panel-service.ts`。
 
 - **只读。** 面板的所有接口都不写 Journal、不组装上下文、不触发压缩、不启动 Run；打开面板不产生模型请求。
 - **「当前」不等历史。** 「当前」的总数、分类和非对话明细读会话投影 `contextEstimate`；预览、全文、路径和对话明细读引擎的只读投影（见[上下文引擎规范](../上下文管理引擎设计/agent-context-engine.md)「给界面的投影」），引擎里没有实例时对话明细用日志折叠出的当前对话现算。两者都没有才退到最近一次请求。趋势和事件来自 SQLite 里的上下文历史，统计和 Bash 要等历史追平日志才给；历史没好不影响「当前」。

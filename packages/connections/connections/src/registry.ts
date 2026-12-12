@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { pairedRelease } from "./forward.js";
 import { isReplacementHostText } from "@actspace/shared";
 import { WebSocket } from "ws";
 import { HostClient, type HostSocket } from "@actspace/client/host";
@@ -45,6 +46,8 @@ type SaveConnection = (write: () => Promise<void>) => Promise<void>;
 type Entry = { info: HostConnection; prefix: string; handEnabled?: boolean; client?: HostClient; tunnel?: SshTunnel; retry?: ReturnType<typeof setTimeout>; attempt: number; generation: number; connecting?: Promise<void> };
 export class RemoteHostRegistry {
   readonly #entries = new Map<string, Entry>();
+  // Removing and pairing the same host again must also invalidate deferred releases.
+  #nextLink = 0;
 
   readonly #listeners = new Set<() => void>();
   readonly #events = new Set<(hostId: string, event: HostEvent) => void>();
@@ -182,14 +185,18 @@ export class RemoteHostRegistry {
       this.#emit();
     });
   }
-  call(hostId: string, method: HostMethod, params: Readonly<Record<string, unknown>>): Promise<unknown> {
+  async call(hostId: string, method: HostMethod, params: Readonly<Record<string, unknown>>): Promise<unknown> {
     const entry = [...this.#entries.values()].find(entry => entry.info.hostId === hostId);
     if (!entry?.client || entry.info.state !== "connected") return Promise.reject(new Error("Host is offline"));
     if (entry.client.hello?.capabilities[method]!==1) throw new HostError("MISSING_CAPABILITY",`没有这个能力: ${method}`);
+    const stop = pairedRelease(method);
+    if (stop && !this.supports(hostId, stop)) throw new HostError("MISSING_CAPABILITY", "缺少撤订能力 " + stop);
     return entry.client.call(method, params);
   }
   async #connect(entry: Entry, code?: string, pairing?: HostPairing): Promise<string | undefined> {
-    const generation = ++entry.generation; clearTimeout(entry.retry); entry.client?.close(); await entry.tunnel?.close();
+    const generation = ++this.#nextLink;
+    entry.generation = generation;
+    clearTimeout(entry.retry); entry.client?.close(); await entry.tunnel?.close();
     entry.info.state = "connecting"; delete entry.info.error; this.#emit();
     const wait = <T>(work: Promise<T>): Promise<T> => pairing ? pairing.wait(work) : work;
     let pairToken: string | undefined;
@@ -207,6 +214,8 @@ export class RemoteHostRegistry {
         // Hello is read-only. Reject known identity before auth.pair consumes a code.
         const hello = await wait(client.call("host.hello", { protocol: HOST_PROTOCOL, programVersion: this.appVersion, capabilities:{} }));
         if (!isRecord(hello) || typeof hello.hostId !== "string") throw new HostError("INCOMPATIBLE_PROTOCOL", "Invalid Host identity");
+        if (!isRecord(hello.capabilities) || hello.capabilities["host.observe"] !== 1 || hello.capabilities["host.unobserve"] !== 1)
+          throw new HostError("MISSING_CAPABILITY", "缺少配对的 host.observe 和 host.unobserve 能力");
         if ([...this.#entries.values()].some(value => value !== entry && value.info.hostId === hello?.hostId)) throw new Error("Host is already connected");
       }
       const token = code ? undefined : await this.credentials.get(entry.info.hostId);
@@ -230,6 +239,7 @@ export class RemoteHostRegistry {
         entry.info.state = code === 4003 ? "revoked" : "offline"; this.#emit();
         if (code !== 4003) this.#retry(entry);
       });
+      if (!client.supports("host.unobserve")) throw new HostError("MISSING_CAPABILITY", "缺少撤订能力 host.unobserve");
       await wait(client.call("host.observe", {}));
       pairing?.check();
       if (!pairing) this.#emit();

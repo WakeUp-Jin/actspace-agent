@@ -2,18 +2,24 @@ import { randomUUID } from "node:crypto";
 import { createServer, request } from "node:http";
 import { once } from "node:events";
 import { addModels, validateModels, ServiceSettings, type AddModels, checkSecrets } from "@actspace/settings";
+import { StartupCleanupError } from "@actspace/cordis-adapter";
 import { HostError } from "@actspace/shared/host-protocol";
 import { setTimeout as delay } from "node:timers/promises";
 import { HostAdmin, readHostOwner, requestHostAdmin, type AdminRequest } from "./admin.js";
 
-export async function withOfflineSettings<T>(dataRoot: string, run: (store: ServiceSettings) => Promise<T>) {
+export async function withOfflineSettings<T>(dataRoot: string, run: (store: ServiceSettings, retainLease: () => void) => Promise<T>) {
   await checkSecrets(dataRoot);
   const lock = new HostAdmin(dataRoot, async () => null, { launch: "command" });
   await lock.open();
+  let releaseLease = true;
   try {
     const store = await ServiceSettings.open(lock.owner.dataRoot, () => lock.assertOwned());
-    try { return await run(store); } finally { await store.dispose(); }
-  } finally { await lock.close(); }
+    try { return await run(store, () => { releaseLease = false; }); }
+    catch (error) {
+      if (error instanceof StartupCleanupError) releaseLease = false;
+      throw error;
+    } finally { await store.dispose(); }
+  } finally { if (releaseLease) await lock.close(); }
 }
 async function merge(store: ServiceSettings, input: AddModels) {
   for (;;) {

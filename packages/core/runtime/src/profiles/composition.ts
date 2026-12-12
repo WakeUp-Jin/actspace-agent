@@ -17,7 +17,6 @@ export type HostSelection = { readonly patch: Patch; readonly artifacts: readonl
 
 export const RUNTIME_PROFILE_IDS = Object.freeze({
   headless: "actspace.headless",
-  desktop: "actspace.desktop",
   host: "actspace.host",
 } as const);
 
@@ -168,15 +167,11 @@ const baseBundle: Bundle = Object.freeze({ id: BASE_BUNDLE.id, version: BASE_BUN
 const browserBundle: Bundle = Object.freeze({ id: "actspace.host.browser", version: "2.0.0", manifests: Object.freeze([pluginCatalogEntry("browser-tools")!.manifest]), provenance: "builtin:actspace.host.browser" });
 const headlessBundle: Bundle = Object.freeze({ id: "actspace.headless", version: headlessManifest.version, manifests: Object.freeze([headlessManifest]), provenance: "@actspace/headless" });
 
-const hostBundle: Bundle = Object.freeze({ id: "actspace.host", version: hostManifest.version, manifests: Object.freeze([hostManifest]), provenance: "@actspace/agent-host" });
+const hostBundle: Bundle = Object.freeze({ id: "actspace.host", version: hostManifest.version, manifests: Object.freeze([hostManifest, pluginCatalogEntry("english-learning")!.manifest]), provenance: "@actspace/agent-host" });
 
 const profileDefinitions: Readonly<Record<RuntimeProfileId, Profile>> = Object.freeze({
   [RUNTIME_PROFILE_IDS.host]: Object.freeze({ id: RUNTIME_PROFILE_IDS.host, runtimeContract: "actspace.runtime.v2", orderedBundleIds: Object.freeze([kernelBundle.id, baseBundle.id, hostBundle.id]) }),
   [RUNTIME_PROFILE_IDS.headless]: Object.freeze({ id: RUNTIME_PROFILE_IDS.headless, runtimeContract: "actspace.runtime.v2", orderedBundleIds: Object.freeze([kernelBundle.id, baseBundle.id, headlessBundle.id]) }),
-  // Desktop's application Bundle is supplied by @actspace/desktop-app in the
-  // Desktop migration phase. Keeping the Profile identity here prevents the
-  // Host from falling back to the old `actspace.default` composition.
-  [RUNTIME_PROFILE_IDS.desktop]: Object.freeze({ id: RUNTIME_PROFILE_IDS.desktop, runtimeContract: "actspace.runtime.v2", orderedBundleIds: Object.freeze([kernelBundle.id, baseBundle.id]) }),
 });
 
 /**
@@ -198,8 +193,6 @@ export function createProfileComposition(profileId: RuntimeProfileId, host: Runt
   readonly plugins?: readonly PluginManifest[];
   readonly homePatch?: Patch;
   readonly invocationPatch?: Patch;
-  /** Application Bundle supplied by a concrete frontend package. */
-  readonly appBundle?: Bundle;
 } = {}): ResolvedComposition {
   const profile = resolveRuntimeProfile(profileId);
   const pluginBundles = (options.plugins ?? []).map((manifest): Bundle => Object.freeze({
@@ -208,13 +201,11 @@ export function createProfileComposition(profileId: RuntimeProfileId, host: Runt
     manifests: Object.freeze([manifest]),
     provenance: manifest.source.reference,
   }));
-  const appBundle = options.appBundle;
   const orderedBundleIds = [
     ...profile.orderedBundleIds,
-    ...(appBundle === undefined ? [] : [appBundle.id]),
     ...pluginBundles.map((bundle) => bundle.id),
   ];
   const runtimeProfile: Profile = Object.freeze({ ...profile, orderedBundleIds: Object.freeze(orderedBundleIds) });
-  const bundles = [kernelBundle, baseBundle, ...(profileId === RUNTIME_PROFILE_IDS.headless ? [headlessBundle] : []), ...(profileId === RUNTIME_PROFILE_IDS.host ? [hostBundle] : []), ...(appBundle === undefined ? [] : [appBundle]), ...pluginBundles];
+  const bundles = [kernelBundle, baseBundle, ...(profileId === RUNTIME_PROFILE_IDS.headless ? [headlessBundle] : []), ...(profileId === RUNTIME_PROFILE_IDS.host ? [hostBundle] : []), ...pluginBundles];
   return composeRuntime({ profile: runtimeProfile, bundles, hostBundle: browserBundle, homePatch: options.homePatch, invocationPatch: options.invocationPatch, hostCapabilities: host.capabilityCeiling, loaderConfig: { profileId: runtimeProfile.id, entries: TRUSTED_LOADER_ENTRIES } });
 }

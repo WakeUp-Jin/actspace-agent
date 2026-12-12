@@ -515,7 +515,7 @@ settings.json
 └── activity.usage
 ```
 
-其中 `models.connections`、`models.definitions` 和 `models.installed` 使用稳定 ID，`taskBindings` 只保存稳定的 `modelKey` 引用。完整结构见 `packages/util/shared/src/settings.ts` 的 `SettingsV4`，v3 → v4 迁移在 `apps/desktop/src/main/settings/migrations.ts`。
+其中 `models.connections`、`models.definitions` 和 `models.installed` 使用稳定 ID，`taskBindings` 只保存稳定的 `modelKey` 引用。完整结构见 `packages/util/shared/src/settings.ts` 的 `SettingsV4`。服务设置由 `packages/settings/settings/src/store.ts` 管理，桌面不迁移旧设置。
 
 敏感值：
 

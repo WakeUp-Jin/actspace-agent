@@ -91,7 +91,12 @@ type LastTurn = {
   interrupted: boolean; stopped: boolean; remote: boolean; lastStepSeq?: number;
   inputs: Map<string, RuntimeJsonValue>; inserts: Map<string, RemoteSubmission>;
 };
-export type StopTarget = { primary: RemoteSubmission; inserts: readonly RemoteSubmission[] };
+export type StopTarget = {
+  primary: RemoteSubmission;
+  inserts: readonly RemoteSubmission[];
+  taskId?: string;
+  confirming?: Promise<boolean>;
+};
 type History = { last?: LastTurn; active?: string; observing?: string; stops: Map<string, StopTarget> };
 const LAST_TURN = Symbol.for("actspace.remote-last-turn");
 
@@ -129,7 +134,7 @@ function history(session: RemoteSession): History {
     if (task && ((d.op === "stop" && (d.runId === t.runId || observing)) || (d.op === "cancel" && observing))) {
       state.observing = undefined;
       t.stopped = true;
-      if (t.submission) state.stops.set(t.agentRunId, { primary: t.submission, inserts: [...t.inserts.values()] });
+      if (t.submission) state.stops.set(t.agentRunId, { primary: t.submission, inserts: [...t.inserts.values()], taskId: String(d.taskId) });
     }
     if (state.active === t.runId && ((queue && d.op === "recover") || (run && d.op === "finish" && d.runId === t.runId))) {
       t.interrupted = queue || d.outcome === "interrupted";

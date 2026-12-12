@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFile, fork } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdir, mkdtemp, realpath, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -164,6 +164,50 @@ test("disable a broken plugin over the recovery gateway and restart with the sam
   await next.exited;
 });
 
+test("desktop service forks a submitted upload into a separately owned downloadable artifact", { timeout: 30000 }, async t => {
+  const service = await start(t, { prepare: async (home, env) => {
+    const config = join(home, "host.json"), workspace = join(dirname(home), "workspace");
+    await mkdir(workspace);
+    await writeFile(config, JSON.stringify({ schemaVersion: 1, dataRoot: home, listen: { address: "127.0.0.1", port: 0 },
+      allowedOrigins: [], workspaces: [{ id: "main", name: "Main", path: workspace }] }));
+    await exec(process.execPath, [cli, "model", "add", "--config", config, "--provider", "fixture", "--type", "openai-completions",
+      "--base-url", "http://127.0.0.1:1", "--model", "fixture", "--key", "fixture-only"], { env });
+  } });
+  const client = await authenticated(t, service, "ready");
+  const { sessionId } = await client.call("sessions.create", { workspaceId: "main" });
+  const bytes = Buffer.from("fork fixture"), name = "附件.txt";
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  const { id: uploadId } = await client.call("uploads.begin", { sessionId, name, size: bytes.length, sha256 });
+  await client.call("uploads.write", { sessionId, uploadId, offset: 0, data: bytes.toString("base64"), sha256 });
+  await client.call("uploads.finish", { sessionId, uploadId });
+  await client.call("tasks.submit", { sessionId, submissionId: "with-file", content: "hello", uploadIds: [uploadId] });
+  let state;
+  for (let i = 0; i < 100; i++) {
+    state = (await client.call("tasks.command", { sessionId, op: "snapshot" })).snapshot.runs[0]?.state;
+    if (state === "completed" || state === "failed") break;
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  assert.equal(state, "completed", service.logs());
+  const page = async id => (await client.call("sessions.page", { sessionId: id })).window.events;
+  const parent = await page(sessionId);
+  const newSessionId = randomUUID();
+  await client.call("sessions.fork", { sessionId, newSessionId, boundarySeq: parent.at(-1).seq });
+  const attachment = events => events.find(event => event.type === "user/message").data.content.find(block => block.type === "artifact").artifact.artifactId;
+  assert.equal(attachment(parent), uploadId);
+  const artifactId = attachment(await page(newSessionId));
+  assert.notEqual(artifactId, uploadId);
+  const child = { sessionId: newSessionId, artifactId };
+  const info = await client.call("artifacts.describe", child);
+  assert.equal(info.name, name);
+  assert.equal(info.sha256, sha256);
+  const chunk = await client.call("artifacts.read", { ...child, offset: 0, length: 100 });
+  assert.deepEqual(Buffer.from(chunk.data, "base64"), bytes);
+  await assert.rejects(client.call("artifacts.describe", { sessionId, artifactId }));
+  assert.equal((await client.call("artifacts.describe", { sessionId, artifactId: uploadId })).name, name);
+  service.child.disconnect();
+  assert.equal((await service.exited)[0], 0, service.logs());
+});
+
 test("parent disconnect during an active turn cancels the request before a new owner starts", { timeout: 45000 }, async t => {
   const provider = createServer();
   provider.listen(0, "127.0.0.1");
@@ -241,6 +285,8 @@ test("desktop owns the directory until its parent disconnects", { timeout: 30000
   const recovery = await client.call("recovery.status");
   assert.equal(recovery.state, "ready");
   assert.ok(recovery.plugins.some(row => row.loaded));
+  assert.equal(recovery.plugins.find(row => row.id === "agent-host")?.loaded, true);
+  assert.equal(recovery.plugins.some(row => row.id === "desktop-app"), false);
   assert.equal(recovery.lastGoodRevision, recovery.revision);
   child.disconnect();
   const [code] = await exited;

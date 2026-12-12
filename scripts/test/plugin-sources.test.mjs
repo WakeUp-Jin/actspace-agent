@@ -101,6 +101,7 @@ test("the filesystem-read copy type-checks with plugin-types alone, from outside
 });
 
 test("every shared module resolves through plugin-types", (t) => {
+  assert.ok(collectSharedModules(repoRoot).some(({ specifier }) => specifier === "@actspace/shared/composer-reference-validation"));
   const dir = fs.mkdtempSync(path.join(tmpdir(), "actspace-shared-imports-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   fs.writeFileSync(path.join(dir, "package.json"), '{ "type": "module" }\n');
@@ -115,5 +116,6 @@ test("typesTarget maps JS export targets to their declarations", () => {
   assert.equal(typesTarget("./dist/index.mjs"), "./dist/index.d.mts");
   assert.equal(typesTarget({ types: "./a.d.ts", import: "./a.js" }), "./a.d.ts");
   assert.equal(typesTarget({ import: { types: "./b.d.ts" } }), "./b.d.ts");
+  assert.equal(typesTarget({ types: { import: "./index.d.mts", default: "./index.d.ts" } }), "./index.d.mts");
   assert.equal(typesTarget("./style.css"), undefined);
 });

@@ -40,7 +40,14 @@ export class ProcessJournal {
       const path = join(this.#dir, name);
       const { pid, group, startedAt } = JSON.parse(await readFile(path, "utf8"));
       if (Number.isSafeInteger(pid) && pid > 1 && pid !== process.pid && pid === group
-        && Number.isSafeInteger(startedAt) && startedAt > 0 && this.started(pid) === startedAt) {
+        && Number.isSafeInteger(startedAt) && startedAt > 0) {
+        const current = this.started(pid);
+        if (!Number.isSafeInteger(current) || !current || current < 1) {
+          // Preserve the evidence without authorizing any future signal on this PID.
+          await rename(path, `${path}.unverified`);
+          continue;
+        }
+        if (current !== startedAt) { await rm(path, { force: true }); continue; }
         try { this.stop(group); } catch (error) {
           if (!(error instanceof Error && "code" in error && error.code === "ESRCH")) throw error;
         }

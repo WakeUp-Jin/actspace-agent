@@ -25,6 +25,7 @@ import { type Baseline, baselineFile, editDirectory, readBaseline, writeJson } f
 import { runReplay, skippedReplay, type ReplayOptions, type ReplayRuntime } from "./replay.js";
 
 export type EvaluationOptions = ReplayOptions & {
+  getSettings?: () => Promise<import("@actspace/shared").HarnessEvolutionSettings> | undefined;
   dataRoot: string;
   modelConnection?: ModelConnectionPort;
   env?: NodeJS.ProcessEnv;
@@ -36,11 +37,12 @@ const TWO_HOURS = 2 * 60 * 60 * 1000;
 
 export function createHarnessEvaluation(options: EvaluationOptions): HarnessEvaluationService {
   const env = options.env ?? process.env;
+  const settingsForEvaluation = () => options.getSettings?.() ?? readEvolutionSettings(options.dataRoot);
   const active = new Set<string>();
   return {
     checkEnvironment: async () =>
       checkEnvironment(
-        (await readEvolutionSettings(options.dataRoot)).evaluation.place,
+        (await settingsForEvaluation()).evaluation.place,
         evaluationEnvironment(env).env,
       ),
     adoptBaseline: async ({ editName, version }) => {
@@ -106,7 +108,7 @@ export function createHarnessEvaluation(options: EvaluationOptions): HarnessEval
         await rm(join(root, "candidate.json"), { force: true });
         if (request.hostPlugins.length)
           return await finish({ status: "unsupported", message: `命令行容器评估不到 Host 插件：${request.hostPlugins.join("、")}` });
-        const settings = (await readEvolutionSettings(options.dataRoot)).evaluation;
+        const settings = (await settingsForEvaluation()).evaluation;
         if (settings.place === "cloud") replaySkipReason = "未回放：评估设在云端，工作区只允许在本机 Docker 回放";
         const environment = await checkEnvironment(settings.place, evaluationEnvironment(env).env, controller.signal);
         if (!environment.checks.find(check => check.id === "docker")?.ok && settings.place === "local") replaySkipReason = "未回放：没有可用的 Docker";

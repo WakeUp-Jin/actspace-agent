@@ -1,6 +1,8 @@
 # @actspace/agent-host
 
-`actspace-host/2` 服务由桌面子进程、手动命令或 systemd 启动。HostAdmin 用规范化目录、启动方式、PID、启动时间和随机持有号核对所有权。认证和恢复先于业务树装配，业务启动失败时只保留最小组合。桌面 IPC 断开时中止启动或关闭服务，逆序清理。独立服务器停止时等待活跃轮次排空。只有所有清理成功才主动交还目录锁。清理超时或失败时保留锁，下一位写者须确认原进程已经退出。
+`actspace-host/2` 服务由桌面子进程、手动命令或 systemd 启动。HostAdmin 用规范化目录、启动方式、PID、启动时间和随机持有号核对所有权。认证和恢复先于业务树装配，业务启动失败且清理完成时只保留最小组合。若启动和清理都失败，服务保留目录锁并终止启动，不尝试下一个组合。桌面 IPC 断开时中止启动或关闭服务，逆序清理。独立服务器停止时等待活跃轮次排空。只有所有清理成功才主动交还目录锁。清理超时或失败时保留锁，下一位写者须确认原进程已经退出。
+
+桌面父进程从 `@actspace/agent-host/admin` 导入 `acquireDesktopLauncher`、`readHostOwner` 和 `verifyHostOwner`，核对目录和进程时无需加载业务服务。
 
 启动检查通过后，服务在受保护的装配阶段加载业务端口。业务启动失败时，恢复组合通过离线检查器提供只读的 `plugins.getBundles`。正常启用插件包会清除对应的恢复停用记录。
 
@@ -11,7 +13,11 @@ Deployment and operation are described in the
 
 服务从设置插件取得 `default`、`utility`、`auto-review` 三条路由。图像检查通过默认路由取当前模型。切换配置后，新请求用新绑定，已准备的请求保留原选择。启动时先等 Space 就绪，再由 `agentRuntime.recoverSessions()` 恢复会话。
 
+服务描述与管理状态按可用的默认聊天模型报告角色。创建会话和提交任务共用 `agent-admission.ts`。指定实例可以使用独立绑定，外部引擎始终检查可用性。
+
 ## 协议登记和会话组合
+
+`sessions.browse` 的非空搜索交给会话索引处理，缺少查询端口时返回 `MISSING_CAPABILITY`。普通浏览可从会话摘要分组。列表、普通浏览和全文搜索都隐藏内部手会话。
 
 Host 在最小组合中登记认证、控制和恢复方法。业务树启动成功后，`createHostRpc` 装配全局协议插件。`HostRpc` 负责分发。业务插件通过 `actspace.host.methods` 向当前服务的 `HostMethodRegistry` 登记方法和版本，卸载时撤销。握手只发布已登记的能力。分发前按共享方法表检查参数、写入状态和转发目标。调度统一交给 `@actspace/agent-service`。
 
@@ -25,6 +31,8 @@ wrong (malformed request -32600, unknown method -32601, invalid parameters
 -32602) and its message goes back as written, so throw it for every parameter
 check. Anything else, including a plain `TypeError`, is a Host fault: the device
 gets -32603 `Host operation failed` and the detail goes to the Host log only.
+
+会话分叉时，`host.artifacts` 校验父会话归属和文件摘要，把已绑定任务的上传附件、工作区快照和工具产物复制为子会话独有的文件。副本保留原名，用新 ID 读取。分叉失败时只清理当次副本和元数据，父会话的上传绑定不变。
 
 `artifacts.read` reads only the requested range. The whole-file digest check is
 remembered per file version (`verified-content.ts`), so a chunked download hashes
@@ -40,6 +48,10 @@ as `HostHandPort`, so this package does not depend on it. The device id comes fr
 authentication; a hand session never shows in `sessions.list`. `sessions.panel` returns the
 sub-agent, background-task or context panel of a session. `hand-tools-changed` goes out on the host
 topic when the tool list changes.
+
+The sub-agent panel includes optional `childFacts` keyed by child session ID. Local, fork, Codex and
+Claude Code rows use the active model, cumulative snapshot token count and a transient activity label.
+Panel reads use indexed events and cache settled rows until the activation changes. No child pages are requested.
 
 `sessions.create` takes `workspaceId` and optional `sessionId`, `agentForm` and `agentId`. With `agentId` the new
 session belongs to that Agent: the Host writes the first `session/agent-set` as the session is created (the sixth

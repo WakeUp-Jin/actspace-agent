@@ -342,11 +342,14 @@ export function sessionPage(database: DatabaseSync, input: SessionListPageInput)
   return { items, groups, indexing: false, failed: 0 };
 }
 
-// 在 SQL 分页前排除工程师会话，避免它占据 LIMIT 或产生空分组。
-const VISIBLE_SESSION = "COALESCE((SELECT value FROM index_state WHERE key='harness-kind:'||session_catalog.session_id),'')<>'harness-engineer'";
+// Match HandService.isHandSession exactly, including for the temporary fallback catalog.
+const handPattern = "hand_" + "[0-9a-f]".repeat(32);
+const visibleSession = (alias: "session_catalog" | "side") =>
+  `${alias}.session_id NOT GLOB '${handPattern}' AND COALESCE((SELECT value FROM index_state WHERE key='harness-kind:'||${alias}.session_id),'')<>'harness-engineer'`;
+const VISIBLE_SESSION = visibleSession("session_catalog");
 
 // Side chats are listed under their parent, never as sidebar rows of their own.
-const SIDE_CHAT_COUNT = "(SELECT COUNT(*) FROM session_catalog AS side WHERE side.side_chat_parent_id=session_catalog.session_id AND side.archived=0 AND side.space_id IS NULL) AS side_chat_count";
+const SIDE_CHAT_COUNT = `(SELECT COUNT(*) FROM session_catalog AS side WHERE side.side_chat_parent_id=session_catalog.session_id AND side.archived=0 AND side.space_id IS NULL AND ${visibleSession("side")}) AS side_chat_count`;
 
 /** Schema-9 indexes created before side chats get the column in place; no rebuild. */
 function addSideChatColumn(database: DatabaseSync): void {

@@ -179,7 +179,7 @@ Main 侧实现位于 `apps/desktop/src/main/settings/`。`settings-service.ts` �
 - `packages/core/runtime/src/projection/durable-session.ts`：durable snapshot；
 - `apps/desktop/src/main/app-paths.ts`：Desktop 主目录 / 桌面端目录 / 日志 / tmp 根；
 - `packages/core/runtime/src/projection/durable-session.ts`：Host durable facts、Surface、工具和 request context 派生；`packages/client/client/src/sessions/`：Client Chat、Trajectory、Tool Card 与 usage selectors；
-- `apps/desktop/src/main/runtime-v2/artifact-store.ts`：Desktop artifact integrity 与 owner 校验。
+- `packages/host/agent-host/src/node-ports/artifact-store.ts` 校验会话归属和内容完整性，保存文件名和媒体类型。
 
 ## 可重建的会话浏览缓存
 

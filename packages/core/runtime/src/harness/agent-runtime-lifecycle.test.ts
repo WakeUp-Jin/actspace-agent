@@ -92,11 +92,13 @@ it("does not let a delayed caller cancellation stop the next Run", async () => {
   const entered = new Promise<void>(resolve => { waiting = resolve; });
   vi.spyOn(runs.service, "waitForTask").mockImplementation(async () => { waiting(); return new Promise(resolve => { finish = resolve; }); });
   const stop = vi.spyOn(runs.service, "stop").mockResolvedValue(true);
+  const stopCurrent = vi.spyOn(runs.service, "stopCurrent");
   const signal = new AbortController();
   const pending = runs.run("session", { content: "first", agentRunId: "first-run" }, signal.signal);
   await entered; signal.abort();
   await Promise.resolve(); await Promise.resolve();
   expect(stop).not.toHaveBeenCalled();
+  expect(stopCurrent).not.toHaveBeenCalled();
   finish({ result: { reason: "completed", agentRunId: "first-run", turnId: "turn", steps: 1, finalText: "done" } } as never);
   expect(await pending).toMatchObject({ outcome: "completed" });
   await runs.dispose();

@@ -158,7 +158,7 @@ OCR：
 
 ## 7. `deep_search` 契约
 
-实现在 `packages/web/tool-deep-search/src/`：`plugin.ts` 是工具定义，`node-ports.ts` 发请求和处理超时，`sse.ts` 读事件流，`stream-state.ts` 累积进度和结果，`assemble.ts` 拼交给主模型的文本，`failure.ts` 生成失败结果。桌面端在 `apps/desktop/src/main/runtime-v2/tool-host-services.ts` 构造端口，CLI 和远程 Host 在 `packages/host/agent-host/src/node-ports/tool-host-services.ts`（要 `ACTSPACE_DEEPSEEK_DEEP_SEARCH=1` 和 `DEEPSEEK_API_KEY`）。
+实现在 `packages/web/tool-deep-search/src/`：`plugin.ts` 是工具定义，`node-ports.ts` 发请求和处理超时，`sse.ts` 读事件流，`stream-state.ts` 累积进度和结果，`assemble.ts` 拼交给主模型的文本，`failure.ts` 生成失败结果。各入口共用 `packages/host/agent-host/src/node-ports/tool-host-services.ts`，由服务提供端口和凭据。
 
 ### 7.1 参数与说明
 
@@ -271,7 +271,7 @@ Pages that could not be opened:
 
 ## 8. `read_document` 契约
 
-插件在 `packages/document/tool-document/`：`plugin.ts`（工具定义、参数检查、权限契约）、`sniff.ts`（本机类型判断）、`ocr-response.ts`（响应解析和失败码）、`assemble.ts`（分页、摘要、明细）、`cache.ts`（缓存与并发）、`node-ports.ts`（Host 端口实现 `createNodeDocumentPorts`）。桌面端在 `apps/desktop/src/main/runtime-v2/tool-host-services.ts` 构造端口（开关和 Key 每次调用时从 `ModelRuntimeService` 读），CLI / 远程 Host 在 `packages/host/agent-host/src/node-ports/tool-host-services.ts`（`ACTSPACE_DEEPSEEK_DOCUMENT=1` 加 `DEEPSEEK_API_KEY`）。
+插件在 `packages/document/tool-document/`：`plugin.ts`（工具定义、参数检查、权限契约）、`sniff.ts`（本机类型判断）、`ocr-response.ts`（响应解析和失败码）、`assemble.ts`（分页、摘要、明细）、`cache.ts`（缓存与并发）、`node-ports.ts`（Host 端口实现 `createNodeDocumentPorts`）。各入口共用 `packages/host/agent-host/src/node-ports/tool-host-services.ts`，由服务提供端口和凭据。
 
 ### 8.1 参数与说明
 
@@ -514,9 +514,9 @@ Long pages were split; page numbers here are positions in this output, not the d
 - `packages/fs/tool-fs-read/src/plugin.ts`：`read_document` 的权限契约照 `read_file`。
 - `packages/llm/llm-pi-ai/src/deepseek-files.ts`：`multipart/form-data` 上传的现成写法。
 - `packages/host/agent-host/src/node-ports/tool-host-services.ts`：CLI 和远程 Host 的端口。
-- `apps/desktop/src/main/runtime-v2/tool-host-services.ts`、`apps/desktop/src/main/model-runtime-service.ts`：桌面端的端口、开关和 Key。
-- `apps/desktop/src/main/runtime-v2/artifact-store.ts`、`apps/desktop/src/main/runtime-v2/runtime-registry.ts`：附件文件名和媒体类型。
-- `apps/desktop/src/main/runtime-v2/desktop-host-adapter.ts`：桌面端受信任的授权范围，加 `read_document` 的那一项。
+- `packages/host/agent-host/src/node-ports/tool-host-services.ts` 装配工具端口，凭据由服务按用途提供。
+- `packages/host/agent-host/src/node-ports/artifact-store.ts` 校验会话归属和内容完整性，保存文件名和媒体类型。
+- `apps/cli/src/runtime-v2/host.ts` 为服务装配工具环境和授权范围。
 - `packages/util/shared/src/settings.ts`：两个设置字段。
 - `packages/client/client/src/sessions/tool-card.ts`：工具行投影。
 - `apps/desktop/src/renderer/components/messages/ToolLogLine.tsx`、`apps/desktop/src/renderer/components/settings/SearchSettings.tsx`、`apps/desktop/src/renderer/components/settings/sections/ToolsSection.tsx`、`apps/desktop/src/renderer/components/Composer.tsx`：行、设置、输入框。

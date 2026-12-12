@@ -208,7 +208,7 @@
 | `packages/im/im-email` | 字段表标 `advanced`；`channel`；`accountPresets` |
 | `packages/im/im-github` | 字段表标 `advanced`；`channel`（按仓库） |
 | `packages/space/tool-space` | `propose_subscription` 说明、协调 Agent 提示里那句 |
-| `apps/desktop/src/main/space/space-ipc.ts`、`ipc/guards.ts`、`packages/util/shared/src/desktop-bridge/contract.ts` | 渠道接口 |
+| `apps/desktop/src/main/ipc/direct.ts`、`ipc/guards.ts`、`packages/util/shared/src/desktop-bridge/contract.ts` | 渠道接口 |
 | `apps/desktop/src/renderer` | `settings/source-accounts/` 改成渠道页和接入页；设置导航；Space 订阅页分两组、选来源只剩两种、表单去掉账号字段；外部事件卡片的跳转；mock 和测试 |
 | 文档 | V1-06 第 4、9、11.1 节；界面规范第 11、11.1、16 节；接口与界面清单；本专题 README；发布记录 |
 

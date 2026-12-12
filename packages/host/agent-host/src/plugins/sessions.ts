@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { HostError, HostRequestError, parseSessionSpaceMember, integerParam, isRecord, stringParam } from "@actspace/shared/host-protocol";
 
 import { defineHostPlugin, fields, workspace } from "./plugin.js";
+import { admitAgent } from "../agent-admission.js";
 import { contextEstimateUsage, type ContextEstimateView } from "@actspace/shared";
 
 export const sessionsPlugin = defineHostPlugin("sessions", ({ add, options, registry }) => {
@@ -12,13 +13,10 @@ function parseSpaceMember(value: unknown) {
   fields(value, ["spaceId", "spaceName"]);
   return parseSessionSpaceMember(value);
 }
-function noModel(): HostError {
-  return new HostError("FORBIDDEN", "NO_MODEL_CONFIGURED: this server has no model configured, so it only offers its tools. Run `actspace-agent model add` on the server to make it a full Agent.");
-}
   /** 手会话是服务器内部的，不出现在会话列表里。 */
   function visible<T extends { readonly sessionId: string; readonly space?: unknown }>(items: readonly T[]): readonly T[] {
     const hand = options.hand;
-    return items.filter(item => !item.space && !hand?.isHandSession(item.sessionId));
+    return items.filter(item => !item.space && !(hand?.isHandSession(item.sessionId) ?? /^hand_[0-9a-f]{32}$/u.test(item.sessionId)));
   }
   add("sessions.list", async (params) => {
     fields(params, []); return visible(await app.listSessions());
@@ -29,14 +27,9 @@ function noModel(): HostError {
         params.limit !== undefined && integerParam(params, "limit", Number.MAX_SAFE_INTEGER) < 1) throw new HostRequestError("Invalid list filter");
     if (params.workspaceRoot !== undefined && typeof params.workspaceRoot !== "string" || params.pinned !== undefined && typeof params.pinned !== "boolean" || params.after !== undefined && typeof params.after !== "string") throw new HostRequestError("Invalid list cursor");
     if (options.contextHistory?.getSessionPage) return options.contextHistory.getSessionPage(params);
-    const query = typeof params.search === "string" ? params.search.trim().toLowerCase() : "";
-    const items = visible(await app.listSessions()).filter(item => !query || item.metadata.title?.toLowerCase().includes(query));
-    const page = paginateSessionSummaries({ items, indexing: false, failed: 0 }, params);
-    if (typeof params.limit === "number" && page.items.length > params.limit) {
-      page.items.length = params.limit;
-      page.nextCursor = page.items.at(-1)?.id;
-    }
-    return page;
+    // Summaries lack excerpts and a global search cursor. Only the catalog can serve search.
+    if (params.search?.trim()) throw new HostError("MISSING_CAPABILITY", "会话搜索需要全文索引");
+    return paginateSessionSummaries({ items: visible(await app.listSessions()), indexing: false, failed: 0 }, params);
   });
   add("sessions.observe", async (params, context) => {
     fields(params, ["sessionId"]); const sessionId = stringParam(params, "sessionId", 128);
@@ -51,7 +44,7 @@ function noModel(): HostError {
     if (params.title !== undefined && (typeof params.title !== "string" || params.title.length > 160)) throw new HostRequestError("Invalid title");
     if (params.runLocation !== undefined && params.runLocation !== "this_mac" && params.runLocation !== "worktree") throw new HostRequestError("Invalid execution location");
     if (params.agentMode !== undefined && params.agentMode !== "chat" && params.agentMode !== "plan" && params.agentMode !== "agent") throw new HostRequestError("Invalid agentMode");
-    if (config.defaultModel === undefined && params.agentId === undefined) throw noModel();
+    if (params.agentId === undefined) await admitAgent(registry, context, undefined, config.defaultModel !== undefined);
     if (params.agentForm !== undefined && params.agentForm !== "agent" && params.agentForm !== "chat") throw new HostRequestError("Invalid agent form");
     // 未指定实例时交给应用选择默认归属。显式指定的实例必须通过名册检查。
     let ownership: { readonly agentId?: string; readonly space?: { readonly spaceId: string; readonly role: "worker" } } | undefined;
@@ -62,14 +55,12 @@ function noModel(): HostError {
       if (!options.agents) throw new HostError("NOT_FOUND", member ? "A Space member cannot also name an Agent when this Host has no Agent roster" : `Agent ${agentId} cannot be used: this Host has no Agent roster`);
       const refused = await options.agents.refuseNewSession(agentId);
       if (refused !== null) throw new HostError("NOT_FOUND", refused);
-      if (member || config.defaultModel === undefined) {
+      if (member) {
         const result=await registry.resolve("agents.get")({agentId},context);
         const record=isRecord(result) && result.ok===true ? result.value : null;
-        if (!member) {
-          if (!isRecord(record) || record.id !== agentId || record.runnable !== true || record.server || record.origin === "server") throw noModel();
-        } else if(!isRecord(record) || record.id!==agentId || record.scope!=="global" || record.runnable!==true || record.engine || record.server || record.origin==="server")
+        if(!isRecord(record) || record.id!==agentId || record.scope!=="global" || record.runnable!==true || record.engine || record.server || record.origin==="server")
           throw new HostError("FORBIDDEN","This Agent cannot be invited to a Space");
-      }
+      } else await admitAgent(registry, context, agentId, config.defaultModel !== undefined);
       ownership = { agentId };
     }
     if (member) ownership = { ...ownership, space: { spaceId: member.spaceId, role: "worker" } };

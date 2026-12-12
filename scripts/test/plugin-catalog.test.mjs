@@ -76,17 +76,15 @@ test("an entry's exported inject must match the manifest injects", async () => {
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test("desktop bundle manifests and CLI loader entries must be catalogued", async () => {
+test("Service CLI loader entries must be catalogued", async () => {
   const root = await repoWithPlugins([]);
   try {
     const failures = await checkPluginCatalog({
       repoRoot: root, catalog: [row("alpha")], outsideDefault: [{ package: "@actspace/loop", reason: "CLI only" }], resolveSpecifier: resolveAll,
-      desktopBundleManifests: [{ pluginId: "actspace.alpha" }, { pluginId: "actspace.stray" }],
       cliEntries: [{ id: "alpha", name: "@actspace/alpha/plugin" }, { id: "loop", name: "@actspace/loop/plugin" }, { id: "stray", name: "@actspace/stray/plugin" }],
     });
-    assert.equal(failures.length, 2, failures.join("\n"));
-    assert.match(failures[0], /DESKTOP_APP_BUNDLE: manifest actspace\.stray/);
-    assert.match(failures[1], /apps\/cli\/cordis\.yml: stray/);
+    assert.equal(failures.length, 1, failures.join("\n"));
+    assert.match(failures[0], /apps\/cli\/cordis\.yml: stray/);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 

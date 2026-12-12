@@ -19,11 +19,14 @@ type Registration<M extends HostMethod> = HostMethodRegistration<M, HostRequestC
 /** A global plugin gets a registrar, never the resolver or the administration surface. */
 export class HostMethodRegistry {
   #hub?: HostObservations;
-  constructor(hub?: HostObservations, private readonly settings?: {readonly revision:string; commitDomain?<T>(expected:string, write:()=>Promise<T>):Promise<T>}) { this.#hub = hub; }
+  constructor(hub?: HostObservations, private readonly settings?: {readonly revision:string} &
+    Partial<Pick<import("@actspace/settings").ServiceSettings, "commitDomain" | "pendingBundle" | "evolution">>) { this.#hub = hub; }
+  get pendingBundle() { return this.settings?.pendingBundle; }
+  get evolution() { return this.settings?.evolution; }
   get hostId() { return this.#hub?.hostId; }
-  commitDomain<T>(expected: string, write: () => Promise<T>) {
+  commitDomain<T>(expected: string, write: () => Promise<T>, bundle?: {bundle:string; enabled:boolean}) {
     if (!this.settings?.commitDomain) throw new HostError("MISSING_CAPABILITY", "配置写入服务不可用");
-    return this.settings.commitDomain(expected, write);
+    return this.settings.commitDomain(expected, write, bundle);
   }
   #profile?: import("@actspace/cordis-adapter").CordisContext;
   /** The global application mounts before the Host has its full set of ports. */

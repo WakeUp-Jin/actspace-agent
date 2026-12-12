@@ -93,7 +93,7 @@ export function sessionFacts(session: SessionHandle): SessionFacts {
             ...(state.failure
               ? { failure: state.failure }
               : d.outcome === "failed"
-                ? { failure: "Run failed; see session transcript." }
+                ? { failure: typeof value.error === "string" ? value.error : "Run failed; see session transcript." }
                 : {}),
           };
           state.notifications.push(state.finished);

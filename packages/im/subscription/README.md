@@ -10,6 +10,7 @@ Host 全局服务 `im.subscription`。公共方法使用 `@actspace/shared` 的 
 interface SubscriptionHostPort {
   readonly dataRoot: string;
   readonly secrets: {
+    transact<T>(write: () => Promise<T>): Promise<T>;
     readConfig(key: string): Promise<unknown>;
     writeConfig(key: string, value: unknown): Promise<void>;
     afterCommit(fn: () => void): void;
@@ -29,7 +30,7 @@ interface SubscriptionHostPort {
 
 - 设置端口按 Space 编号保存订阅、提议和归档状态。
 - `spaces/<id>/events.jsonl`：通用追加存储，顺序号、校验和、fsync 和尾行恢复。首条 stored 保留事件正文供失败/重启补投；后续状态只追加元数据。按 Space + 事件 id 索引，热路径不重读历史。
-- 设置端口的 `global` 保存全局渠道、路由、过滤、回复权限和按来源隔离的游标。
+- 设置端口的 `global` 保存全局渠道、路由、过滤、回复权限。来源游标按种类隔离，写入 `plugins/subscription/cursors.json`，不改变配置版本。删除 Space 时一次提交渠道、订阅和密钥引用，再排空投递并关闭事件文件。
 
 每个 kind 一个来源运行实例。配置快照包含该来源所有活动订阅及去重的账号，配置变化通知来源；没有活动订阅时取消 signal。替换运行实例先等旧实例清理。账号或订阅级 error 只更新对应状态，具体来源处理局部重连；整个 start 失败或来源整体 error 则按 5 秒、之后每 5 分钟重试。
 

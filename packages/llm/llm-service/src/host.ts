@@ -46,6 +46,8 @@ async function applyRemote(store: ServiceSettings, input: HostParams<"modelConne
   return result;
 }
 
+export const LLM_METHODS_VIEW = serviceView<Registry>(METHODS);
+
 export function modelMethods(registry: Registry, store: ServiceSettings, network: ProviderNetworkService) {
   const service = (revision?: string) => new ModelConnectionsService(store, network, revision);
   return install(registry, on => {
@@ -71,7 +73,7 @@ export function modelMethods(registry: Registry, store: ServiceSettings, network
   });
 }
 export function registerModelMethods(ctx: CordisContext, store: ServiceSettings) {
-  const registry = getService(ctx, serviceView<Registry>(METHODS));
+  const registry = getService(ctx, LLM_METHODS_VIEW);
   if (!registry) return;
   ctx.effect?.(() => {
     const network = new ProviderNetworkService();

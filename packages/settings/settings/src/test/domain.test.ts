@@ -1,9 +1,36 @@
 import { readFileSync } from "node:fs";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, open, rm, type FileHandle } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { expect, it, vi } from "vitest";
 import { ServiceSettings } from "../index.js";
+
+it.skipIf(process.platform === "win32")("keeps both key generations if syncing the published settings directory fails", async () => {
+  const root = await mkdtemp(join(tmpdir(), "settings-sync-"));
+  const store = await ServiceSettings.open(root, async () => {});
+  const port = store.port("subscription");
+  const dir = await open(root, "r");
+  const prototype: FileHandle = Object.getPrototypeOf(dir);
+  await dir.close();
+  const sync = prototype.sync;
+  await port.set("first", "old");
+  const before = store.revision;
+  let directories = 0;
+  const mock = vi.spyOn(prototype, "sync").mockImplementation(async function (this: FileHandle) {
+    if ((await this.stat()).isDirectory() && ++directories === 2) throw new Error("directory sync failed");
+    return sync.call(this);
+  });
+  try {
+    await port.set("first", "new");
+    expect(store.revision).not.toBe(before);
+    expect(await port.get("first")).toBe("new");
+    const values = JSON.parse(readFileSync(join(root, "secrets.json"), "utf8")).providerCredentials;
+    expect(Object.values(values).sort()).toEqual(["new", "old"]);
+    const reopened = await ServiceSettings.readOnly(root);
+    try { expect(await reopened.port("subscription").get("first")).toBe("new"); }
+    finally { await reopened.dispose(); }
+  } finally { mock.mockRestore(); await store.dispose(); await rm(root, { recursive: true, force: true }); }
+});
 
 it.each(["subscription", "remote"] as const)("publishes %s configuration and credential references once, even through interrupted writes", async purpose => {
   const root = await mkdtemp(join(tmpdir(), "settings-domain-"));

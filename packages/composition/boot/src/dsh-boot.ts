@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import type { JsonValue } from "@actspace/cordis-adapter";
 import type { ResolvedComposition } from "@actspace/composition";
-import { createCordisRoot, mountCordisConfig, verifyPluginArtifact, type CordisContext, type CordisTransportPatch, type CordisLifecycleProbe, type CordisRootHandle, type PluginArtifact } from "@actspace/cordis-adapter";
+import { cleanupFailedStartup, createCordisRoot, mountCordisConfig, verifyPluginArtifact, type CordisContext, type CordisTransportPatch, type CordisLifecycleProbe, type CordisRootHandle, type PluginArtifact } from "@actspace/cordis-adapter";
 
 export type DshCordisBootOptions = {
   readonly configPath: string;
@@ -52,7 +52,7 @@ export async function bootDshCordis(options: DshCordisBootOptions): Promise<DshC
       dispose: () => root.dispose(),
     });
   } catch (cause) {
-    await root.dispose();
+    await cleanupFailedStartup(cause, [() => root.dispose()]);
     const detail = cause instanceof Error ? cause.message : String(cause);
     throw new Error(`${binName}: Cordis startup failed: ${detail}`, { cause });
   }

@@ -96,7 +96,7 @@ test("item 19: Host RPC sessions.create with a global Agent id creates a session
       workspaces: [{ id: "main", name: "Fixture", path: workspace }],
     }),
   );
-  await exec(process.execPath, [join(repo, "apps/cli/dist/cli.js"), "model", "add", "--config", hostConfig, "--provider", "fixture", "--type", "openai-completions", "--base-url", "http://127.0.0.1:1", "--model", "test", "--key", "fixture-only"]);
+  await exec(process.execPath, [cli, "model", "add", "--config", config, "--provider", "fixture", "--type", "openai-completions", "--base-url", "http://127.0.0.1:1", "--model", "test", "--key", "fixture-only"]);
   const host = spawn(process.execPath, [cli, "host", "serve", "--config", config, "--mock"], {
     env,
     stdio: ["ignore", "pipe", "pipe"],
@@ -139,8 +139,8 @@ test("item 19: Host RPC sessions.create with a global Agent id creates a session
     );
     assert.equal(
       items.find((item) => item.sessionId === plain.sessionId)?.ownerAgentId,
-      undefined,
-      "a session made without agentId stays a base session",
+      "agt_main",
+      "a session made without agentId belongs to the default agent",
     );
 
     await assert.rejects(

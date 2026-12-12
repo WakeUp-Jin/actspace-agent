@@ -163,15 +163,23 @@ export class ManagedRuns {
     // Abort may land before acquire or while another submission owns the slot.
     // Wait for this receipt only, and surface a failed stop even if settlement cannot progress.
     let cancel: (() => void) | undefined;
+    let confirmation: Promise<boolean> | undefined;
     const settlement = this.service.waitForTask(sessionId, receipt.task.taskId);
-    const stopped = signal && new Promise<never>((_, reject) => {
-      cancel = () => { void this.abort(sessionId, receipt.task.taskId).catch(reject); };
+    // An idempotent submission may already be terminal when its receipt arrives.
+    const cancellable = receipt.task.state === "pending" || receipt.task.state === "claimed";
+    const stopped = signal && cancellable && new Promise<never>((_, reject) => {
+      cancel = () => {
+        confirmation = this.abort(sessionId, receipt.task.taskId);
+        void confirmation.catch(reject);
+      };
       signal.addEventListener("abort", cancel, { once: true });
       if (signal.aborted) cancel();
     });
     const run = await (stopped ? Promise.race([settlement, stopped]) : settlement).finally(() => {
       if (cancel) signal?.removeEventListener("abort", cancel);
     });
+    // The local receipt can settle before the remote stop has been acknowledged.
+    await confirmation;
     if (run?.state === "running") throw new Error("Task settlement returned an active Run.");
     const task = (await this.service.snapshot(sessionId)).tasks.find(item => item.taskId === receipt.task.taskId);
     if (!task || task.state === "pending" || task.state === "claimed") throw new Error("Task did not reach a terminal state.");

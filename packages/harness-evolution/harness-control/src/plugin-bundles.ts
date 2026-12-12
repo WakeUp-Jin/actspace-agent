@@ -3,7 +3,7 @@
  * `harness_inspect` (`plugins` and `runtime` queries). The same mapping serves a running Host (live `PluginEdits`) and a
  * Host that never started (the runtime's offline inspector reads the repository and `approved.json` from disk).
  */
-import type {HostResult} from "@actspace/shared/host-protocol";
+import {HostError, type HostResult} from "@actspace/shared/host-protocol";
 import {install,type Registry} from "@actspace/host-methods";
 type PluginBundlesState=HostResult<"plugins.getBundles">;
 type PluginSetBundleEnabledResult=HostResult<"plugins.setBundleEnabled">;
@@ -236,25 +236,41 @@ export function registerRecoveryBundleMethod(registry: Registry, options: Reader
   return mountBundles(registry, options);
 }
 export function registerBundleMethods(registry: Registry, options: BundleOptions) {
-  return mountBundles(registry, options, options);
+  const remove = mountBundles(registry, options, options);
+  const off = registry.onProfileReady?.(() => {
+    const pending = registry.pendingBundle;
+    if (!pending || !options.setBundleEnabled) return;
+    // Replay only the recorded target, never toggle relative to the current value.
+    void registry.commitDomain?.(pending.expectedRevision, async () => {
+      const result = await applyBundle(options, pending);
+      if (!["applied","restart-required","pending-idle"].includes(result.application))
+        throw new Error(result.nextStep);
+    }, {bundle:pending.bundle, enabled:pending.enabled}).catch(error => console.error("插件开关恢复失败", error));
+  });
+  return () => { off?.(); remove(); };
+}
+async function applyBundle(options: BundleOptions, p: {bundle:string; enabled:boolean}) {
+  if (!options.setBundleEnabled) return unavailableSetBundleResult("服务尚未启动。");
+  const recovering = p.enabled && options.disabledBundles?.().includes(p.bundle);
+  if (recovering) {
+    if (!options.setBundleDisabled) throw new Error("恢复设置不可用");
+    await options.setBundleDisabled(p.bundle, false);
+  }
+  let result: PluginSetBundleEnabledResult;
+  try {
+    result = mapSetBundleResult(await options.setBundleEnabled(p.bundle, p.enabled));
+  } catch {
+    // An exception can follow a successful merge. Only an explicit refusal is safe to roll back.
+    throw new HostError("RECOVERY_BLOCKED", "插件开关结果未确认，请重启服务以恢复。", true);
+  }
+  if (recovering && ["applied", "restart-required", "pending-idle"].includes(result.application))
+    return { ...result, application: "restart-required" as const, nextStep: "重启后生效。" };
+  return result;
 }
 function mountBundles(registry: Registry, reader: Reader, options?: BundleOptions) {
   return install(registry, on => {
     on("plugins.getBundles", {}, () => inspectBundles(reader, !!options?.setBundleEnabled));
     if (!options) return;
-    on("plugins.setBundleEnabled",{bundle:"s",enabled:"b"},async p=>{
-      if(!options.setBundleEnabled)return unavailableSetBundleResult("服务尚未启动。");
-      try {
-        const recovering = p.enabled && options.disabledBundles?.().includes(p.bundle);
-        const result = mapSetBundleResult(await options.setBundleEnabled(p.bundle,p.enabled));
-        if (recovering && ["applied", "restart-required", "pending-idle"].includes(result.application)) {
-          if (!options.setBundleDisabled) throw new Error("恢复设置不可用");
-          await options.setBundleDisabled(p.bundle, false);
-          return { ...result, application: "restart-required" as const, nextStep: "重启后生效。" };
-        }
-        return result;
-      }
-      catch(error){return unavailableSetBundleResult(error instanceof Error?error.message:String(error));}
-    });
+    on("plugins.setBundleEnabled",{bundle:"s",enabled:"b"},p=>applyBundle(options,p));
   });
 }

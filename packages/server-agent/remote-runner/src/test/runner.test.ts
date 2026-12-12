@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { remoteSubmissionCodec, createCoreCodecRegistry } from "@actspace/session-journal";
 import { SessionStore } from "@actspace/session-persistence";
 import { JsonlSessionStorage } from "@actspace/session-persistence-jsonl";
@@ -286,6 +286,48 @@ describe("remote runner", () => {
     expect(accepted).toBe(true);
     expect(checks).toBe(3);
     expect(ids).toEqual([["b", 2]]);
+  });
+
+  it("shares an in-flight stop across plugin copies and releases it for retry", async () => {
+    vi.resetModules();
+    const copy = await import("../stop.js");
+    expect(copy.confirmStop).not.toBe(confirmStop);
+    const primary = { hostId: "server", sessionId: "session", submissionId: "run1", content: "ORIGINAL", cursor: 0, turnId: "t" };
+    const target = { primary, inserts: [] };
+    let queries = 0;
+    const port: Parameters<typeof confirmStop>[0] = {
+      status: () => "connected", subscribe: () => () => {}, onStatusChange: () => () => {},
+      async call() {
+        if (++queries === 1) throw Object.assign(new Error("rejected"), { kind: "FORBIDDEN" });
+        return { snapshot: { tasks: [{ taskId: "a", submissionId: "run1", state: "cancelled" }], runs: [] } };
+      },
+    };
+    const results = await Promise.allSettled([confirmStop(port, target, 200, 1), copy.confirmStop(port, target, 200, 1)]);
+    expect(queries).toBe(1);
+    expect(results.map(item => item.status)).toEqual(["rejected", "rejected"]);
+    expect(await copy.confirmStop(port, target, 200, 1)).toBe(true);
+    expect(queries).toBe(2);
+  });
+
+  it("bounds a stalled snapshot and never sends a delayed stop after expiry", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const calls: unknown[] = [];
+    const primary = { hostId: "server", sessionId: "session", submissionId: "run1", content: "ORIGINAL", cursor: 0, turnId: "t" };
+    const check = confirmStop({ status: () => "connected", subscribe: () => () => {}, onStatusChange: () => () => {},
+      async call(_, __, params) {
+        calls.push(params.op);
+        await gate;
+        return { snapshot: { tasks: [{ taskId: "a", submissionId: "run1", state: "pending" }], runs: [] } };
+      },
+    }, { primary, inserts: [] }, 10, 1);
+    const timer = setTimeout(release, 100);
+    try {
+      expect(await check).toBe(false);
+      release();
+      await tick();
+      expect(calls).toEqual(["snapshot"]);
+    } finally { clearTimeout(timer); release(); }
   });
 
   it("retries a lost stop until the target is confirmed cancelled", async () => {

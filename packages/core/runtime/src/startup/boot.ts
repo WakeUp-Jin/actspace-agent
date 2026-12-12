@@ -17,7 +17,7 @@ import type { ToolPreparedEnvironment } from "@actspace/tool-runtime";
 import { LLM_SERVICE } from "@actspace/llm-service";
 import type { ResolvedComposition } from "@actspace/composition";
 import { discoverPluginCodecs, getService, provideService, type CodecModuleLoader, type CordisContext, type ServiceKey } from "@actspace/cordis-adapter";
-import { inspectCordisAdmission } from "@actspace/cordis-adapter";
+import { cleanupFailedStartup, inspectCordisAdmission, StartupCleanupError } from "@actspace/cordis-adapter";
 import type { CordisAdmissionReport, CordisRootHandle } from "@actspace/cordis-adapter";
 import { bootDshCordis, createDshBootCandidate } from "@actspace/boot";
 import type { CordisTransportPatch } from "@actspace/cordis-adapter";
@@ -108,7 +108,7 @@ export async function bootProfileRuntime(options: BootRuntimeOptions): Promise<B
   try {
     return await bootClaimedRuntime(options);
   } catch (error) {
-    runtimeClaimed = false;
+    if (!(error instanceof StartupCleanupError)) runtimeClaimed = false;
     throw error;
   }
 }
@@ -288,12 +288,15 @@ async function bootDshClaimedRuntime(options: BootRuntimeOptions): Promise<Boote
     state.ready();
     return createBootedProfile({ state, manifest: candidate.manifest, diagnostics, context, root, agentRuntime, candidate, options: { ...options, hostServices }, harnessStats });
   } catch (error) {
-    await harnessStats?.dispose().catch(() => undefined);
-    await root?.dispose().catch(() => undefined);
-    await hostServices.dispose().catch(() => undefined);
-    await options.disposeCordis?.().catch(() => undefined);
-    await options.disposePlugins?.().catch(() => undefined);
-    runtimeClaimed = false;
+    await cleanupFailedStartup(error, [
+      () => context && getService(context, AGENT_RUNTIME_SERVICE)?.dispose(),
+      () => context && getService(context, SESSION_RUNTIME_SERVICE)?.closeAll(),
+      () => root?.dispose(),
+      () => hostServices.dispose(),
+      () => options.disposeCordis?.(),
+      () => options.disposePlugins?.(),
+      () => harnessStats?.dispose(),
+    ]);
     throw error;
   }
 }

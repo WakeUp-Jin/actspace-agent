@@ -1,14 +1,19 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { copyFile, lstat, mkdir, readFile, rename, unlink } from "node:fs/promises";
 import { join } from "node:path";
+import { applyEvolutionSettingsPatch, normalizeEvolutionSettings, type HarnessEvolutionSettings, type HarnessEvolutionSettingsPatch } from "@actspace/shared";
 import { DEFAULT_SPEECH_SETTINGS, DEFAULT_IMAGE_GENERATION_BASE_URL, DEFAULT_IMAGE_GENERATION_MODEL, type SettingsV4ModelsPatch } from "@actspace/shared";
 import { HostError, HostRequestError, isRecord, SETTINGS_OWNERS, type HostExternalListener, type ServiceSettingsChanged,
   type ServiceSettingsSnapshot, type ServiceSettingsUpdate, type ServiceSettingsUpdateResult, type ServiceSettingsV4 } from "@actspace/shared/host-protocol";
 import { Secrets, replaceJson, type SecretPurpose } from "./secrets.js";
 
 type Selection = { plugins: Record<string, boolean>; customPluginsDisabled: boolean; disabledBundles: string[] };
+type BundleChange = { bundle: string; enabled: boolean };
 type State = {
+  pendingBundle?: BundleChange;
+  evolution?: HarnessEvolutionSettings;
   revision: string; settings: ServiceSettingsV4; refs: Record<string, string>; listener: HostExternalListener;
   domains?: Record<string, unknown>;
   disabledBundles: string[]; lastGood?: Selection & { revision: string };
@@ -102,11 +107,13 @@ export function validateEndpoint(value: string) {
 type Prepare = (settings: ServiceSettingsV4, read: (id: string) => string | undefined) => () => void;
 
 type DomainWrite = {
+  onEvolution?: () => Promise<void>;
   draft: State;
   secrets: Record<string, string | null>;
   committed: Array<() => void>;
   aborted: Array<() => void>;
   active: boolean;
+  wroteConfig?: boolean;
 };
 function notifyAll(callbacks: Array<() => void>) {
   for (const callback of callbacks) {
@@ -152,6 +159,8 @@ export class ServiceSettings {
       for (const [name, ref] of Object.entries(state.refs)) {
         if (typeof ref !== "string" || (ref !== "" && !ref.startsWith(name + ":"))) invalid();
       }
+      if (state.pendingBundle !== undefined && (!isRecord(state.pendingBundle) ||
+          typeof state.pendingBundle.bundle !== "string" || typeof state.pendingBundle.enabled !== "boolean")) invalid();
       store.#state = state;
     } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
     // Read the references first. A key rotation stages its new name before publishing those references.
@@ -194,6 +203,7 @@ export class ServiceSettings {
       else await this.commit(undefined, [], () => {}, { [key]: value });
     };
     return {
+      transact: <T>(write: () => Promise<T>) => this.#commitDomain(undefined, write),
       get: async (id: string) => this.read(purpose, name(id)),
       set: (id: string, value: string) => write(id, value),
       delete: (id: string) => write(id, null),
@@ -212,7 +222,7 @@ export class ServiceSettings {
           else domains[prefix + key] = structuredClone(value);
         };
         const tx = this.#active();
-        if (tx) apply(tx.draft);
+        if (tx) { apply(tx.draft); tx.wroteConfig = true; }
         else await this.commit(undefined, [], apply);
       },
       afterCommit: (fn: () => void) => {
@@ -223,24 +233,103 @@ export class ServiceSettings {
       onAbort: (fn: () => void) => { this.#active()?.aborted.push(fn); },
     };
   }
+  readonly evolution = {
+    read: () => normalizeEvolutionSettings(this.#state.evolution),
+    update: async (patch: HarnessEvolutionSettingsPatch, published: (value: HarnessEvolutionSettings) => Promise<void>) => {
+      const stage = async () => {
+        const tx = this.#active();
+        if (!tx) throw new Error("Evolution settings require an active writer");
+        const next = applyEvolutionSettingsPatch(this.evolution.read(), patch);
+        tx.draft.evolution = next;
+        tx.onEvolution = () => published(next);
+        return next;
+      };
+      return this.#active() ? stage() : this.commitDomain(this.revision, stage);
+    },
+  };
+  get pendingBundle() {
+    const change = this.#state.pendingBundle;
+    return change && { ...change, expectedRevision: this.revision };
+  }
   /** A domain may use its existing async ports, but only this writer can see its staged values. */
-  commitDomain<T>(expected: string, write: () => Promise<T>): Promise<T> {
+  commitDomain<T>(expected: string, write: () => Promise<T>, bundle?: BundleChange): Promise<T> {
+    return this.#commitDomain(expected, write, bundle);
+  }
+  #commitDomain<T>(expected: string | undefined, write: () => Promise<T>, bundle?: BundleChange): Promise<T> {
     return this.#serialize(async () => {
       this.#checkRevision(expected);
       // perf-allow: 领域写入与设置写入共享发布点，失败时丢弃本次草稿。
       const tx: DomainWrite = { draft: structuredClone(this.#state), secrets: {}, committed: [], aborted: [], active: true };
+      if (bundle) return this.#applyBundle(tx, bundle, write);
       let result: T;
       try {
         try { result = await this.#domain.run(tx, write); }
         finally { tx.active = false; }
+        // Internal source alignment often has nothing to persist.
+        if (expected === undefined && !tx.wroteConfig && !Object.keys(tx.secrets).length) {
+          notifyAll(tx.committed);
+          return result;
+        }
         const bundlesChanged = tx.draft.disabledBundles.join("/") !== this.#state.disabledBundles.join("/");
-        await this.#publish(tx.draft, bundlesChanged ? ["tools"] : [], tx.secrets, () => notifyAll(tx.committed));
+        await this.#publish(tx.draft, bundlesChanged ? ["tools"] : [], tx.secrets, async () => {
+          notifyAll(tx.committed);
+          await tx.onEvolution?.();
+        });
       } catch (error) {
         if (this.#state !== tx.draft) notifyAll(tx.aborted.reverse());
         throw error;
       }
       return result;
     });
+  }
+  // PluginEdits can merge or activate a Harness. Make its idempotent target durable
+  // before calling it. A crash leaves the target and revision together for replay.
+  async #applyBundle<T>(tx: DomainWrite, change: BundleChange, write: () => Promise<T>) {
+    if (!/^[A-Za-z0-9._-]{1,256}$/.test(change.bundle)) invalid();
+    const previous = this.#state;
+    const pending = previous.pendingBundle;
+    if (pending && (pending.bundle !== change.bundle || pending.enabled !== change.enabled))
+      throw new HostError("CONFLICT", "插件开关仍在恢复中", true);
+    const intent = {
+      ...previous, revision: pending ? previous.revision : randomUUID(), pendingBundle: change,
+      disabledBundles: change.enabled ? previous.disabledBundles.filter(name => name !== change.bundle) : previous.disabledBundles,
+    };
+    await this.assertOwned();
+    const durable = await replaceJson(this.path, intent);
+    let result: T;
+    try {
+      if (!durable) throw new Error("未能确认插件开关已写入磁盘");
+      result = await this.#domain.run(tx, write);
+    } catch (error) {
+      // A failed replay cannot undo a previous, possibly already applied edit.
+      if (isRecord(error) && error.kind === "RECOVERY_BLOCKED") {
+        this.#state = intent;
+        if (!pending) this.#notify(["tools"]);
+        throw error;
+      }
+      if (!pending) {
+        try {
+          await this.assertOwned();
+          await replaceJson(this.path, previous);
+        }
+        catch (rollbackError) {
+          this.#state = intent;
+          throw new AggregateError([error, rollbackError], "插件开关仍需恢复");
+        }
+      }
+      throw error;
+    } finally { tx.active = false; }
+    tx.draft.revision = intent.revision;
+    delete tx.draft.pendingBundle;
+    // The decision is already durable. A failed acknowledgement leaves a replayable intent.
+    try {
+      await this.assertOwned();
+      await replaceJson(this.path, tx.draft);
+    }
+    catch { tx.draft.pendingBundle = change; }
+    this.#state = tx.draft;
+    this.#notify(["tools"]);
+    return result;
   }
   async update(input: ServiceSettingsUpdate): Promise<ServiceSettingsUpdateResult> {
     if (!isServiceUpdate(input)) invalid();
@@ -255,14 +344,46 @@ export class ServiceSettings {
       return { ok: false, code: "revision_conflict", message: error.message, latest: this.snapshot() };
     }
   }
+  readPrompt<T>(read: () => Promise<T>) {
+    return this.#enqueue(read);
+  }
+  commitPrompt(expected: string, staged: string) {
+    return this.#serialize(async () => {
+      this.#checkRevision(expected);
+      const path = join(this.root, "AGENTS.md");
+      const backup = path + "." + randomUUID();
+      const old = await lstat(path).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== "ENOENT") throw error;
+      });
+      if (old && !old.isDirectory() && (!old.isFile() || old.nlink !== 1)) invalid();
+      const saved = old?.isFile();
+      if (saved) await copyFile(path, backup, constants.COPYFILE_EXCL);
+      let keepBackup = false;
+      const draft = { ...this.#state };
+      try {
+        await rename(staged, path);
+        try { return await this.#publish(draft, ["general"], {}); }
+        catch (error) {
+          if (this.#state !== draft) {
+            keepBackup = true;
+            if (saved) await rename(backup, path);
+            else await unlink(path);
+          }
+          throw error;
+        }
+      } finally {
+        if (saved && !keepBackup) await unlink(backup).catch(() => undefined);
+      }
+    });
+  }
   commit(expected: string | undefined, changedNamespaces: ServiceSettingsChanged["changedNamespaces"],
-    change: (state: State) => void, secrets: Record<string, string | null> = {}, publish?: () => Promise<void>) {
+    change: (state: State) => void, secrets: Record<string, string | null> = {}) {
     return this.#serialize(async () => {
       this.#checkRevision(expected);
       // perf-allow: 低频设置写入需要独立草稿，校验或落盘失败时保留正在用的配置。
       const draft = structuredClone(this.#state);
       change(draft);
-      return this.#publish(draft, changedNamespaces, secrets, publish);
+      return this.#publish(draft, changedNamespaces, secrets);
     });
   }
   #checkRevision(expected?: string) {
@@ -271,22 +392,28 @@ export class ServiceSettings {
   async #publish(draft: State, changedNamespaces: ServiceSettingsChanged["changedNamespaces"],
     secrets: Record<string, string | null>, publish?: () => void | Promise<void>) {
     draft.revision = randomUUID();
+    // A newer recovery override takes precedence over a previously interrupted enable.
+    if (draft.pendingBundle?.enabled && draft.disabledBundles.includes(draft.pendingBundle.bundle))
+      delete draft.pendingBundle;
     validate(draft.settings);
     if (draft.settings.general.agentInstructions.systemPromptPath !== join(this.root, "AGENTS.md")) invalid();
     const switches = changedNamespaces.includes("models") ? [...this.#prepare].map(prepare =>
       prepare(draft.settings, id => Object.hasOwn(secrets, "connection:" + id) ? secrets["connection:" + id] ?? undefined : this.read("connection", id))) : [];
     const retire = await this.#secrets.stage(secrets, draft.refs);
     await this.assertOwned();
-    await replaceJson(this.path, draft);
+    const durable = await replaceJson(this.path, draft);
     this.#state = draft;
     await publish?.();
     for (const activate of switches) activate();
-    for (const listener of this.#listeners) {
-      try { listener({ revision: draft.revision, changedNamespaces }); } catch { /* Observers cannot undo a durable commit. */ }
-    }
-    // The durable publication is final. A failed cleanup cannot turn it into a rejected write.
-    await retire().catch(() => undefined);
+    this.#notify(changedNamespaces);
+    // Keep both generations if the directory sync could not confirm durability.
+    if (durable) await retire().catch(() => undefined);
     return this.snapshot();
+  }
+  #notify(changedNamespaces: ServiceSettingsChanged["changedNamespaces"]) {
+    for (const listener of this.#listeners) {
+      try { listener({ revision: this.revision, changedNamespaces }); } catch { /* Already committed. */ }
+    }
   }
   markGood() {
     return this.#serialize(async () => {
@@ -304,15 +431,19 @@ export class ServiceSettings {
       draft.settings.tools.plugins = { ...good.plugins };
       draft.settings.tools.customPluginsDisabled = good.customPluginsDisabled;
       draft.disabledBundles = [...good.disabledBundles];
+      delete draft.pendingBundle;
     });
   }
   #serialize<T>(operation: () => Promise<T>) {
-    if (this.#closed) return Promise.reject(new Error("Settings store closed"));
-    const next = this.#tail.then(async () => {
+    return this.#enqueue(async () => {
       await this.assertOwned();
       await mkdir(this.root, { recursive: true, mode: 0o700 });
       return operation();
     });
+  }
+  #enqueue<T>(operation: () => Promise<T>) {
+    if (this.#closed) return Promise.reject(new Error("Settings store closed"));
+    const next = this.#tail.then(operation);
     this.#tail = next.then(() => {}, () => {});
     return next;
   }

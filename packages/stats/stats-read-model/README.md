@@ -1,5 +1,7 @@
 # 统计读取
 
+会话目录与临时回退表共用同一个分页查询。分组、搜索、取行和侧边对话计数先排除内部手会话和工程师会话。全文搜索在全部命中项中按更新时间降序、会话编号升序翻页，多读一行判断是否有下一页。
+
 Host 级插件 `stats-read-model` 提供 `stats.read-model`。会话 Runtime 经所选存储后端提供有界批次；Worker 在包内通过 `import.meta.url` 定位，开发和发布均消费同目录编译产物。SQLite 缓存、投影和查询来自原桌面主进程，统计口径不变。
 
 Harness 级入口 `stats-query` 注册只读工具 `harness_stats`，参数与统计页 Harness 查询一致，省略内部 requestId，由工具生成。Host 必须将 `stats.read-model` 加入 Harness 共享服务列表。工具返回当前缓存和同步状态，首次查询可能尚在补齐。

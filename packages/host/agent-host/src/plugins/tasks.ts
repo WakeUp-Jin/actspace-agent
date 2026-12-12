@@ -9,6 +9,7 @@ import type { HostConfig } from "../config.js";
 
 import { defineHostPlugin, fields, workspace, type Params } from "./plugin.js";
 import { TaskPositions } from "../task-positions.js";
+import { admitAgent } from "../agent-admission.js";
 
 export const tasksPlugin = defineHostPlugin("tasks", ({ add, options, registry }) => {
   const { application: app, uploads, config } = options;
@@ -49,30 +50,20 @@ function taskCommand(params: Params, config: HostConfig): TaskCommand {
     default: throw new HostRequestError("Invalid task command");
   }
 }
-function noModel(): HostError {
-  return new HostError("FORBIDDEN", "NO_MODEL_CONFIGURED: this server has no model configured, so it only offers its tools. Run `actspace-agent model add` on the server to make it a full Agent.");
-}
   add("tasks.submit", async (params, context) => {
     fields(params, ["sessionId", "submissionId", "content", "uploadIds", "fileReferences", "responseAnnotations", "rewind", "agentRunId", "spaceContext"]);
     if (typeof params.content !== "string") throw new HostRequestError("Task content must be text");
     const sessionId = stringParam(params, "sessionId", 128), submissionId = stringParam(params, "submissionId", 128);
-    if (config.defaultModel === undefined) {
-      const session = await app.inspectSession?.(sessionId);
-      const selection = session?.modelSelection;
-      if (!selection || !resolvePublishedModel(config.providers, selection.model, selection.connectionId)) {
-        const agentId = session?.ownerAgentId;
-        if (!agentId) throw noModel();
-        const result = await registry.resolve("agents.get")({ agentId }, context);
-        const record = isRecord(result) && result.ok === true ? result.value : null;
-        if (!isRecord(record) || record.id !== agentId || record.runnable !== true || record.server || record.origin === "server") throw noModel();
-      }
-    }
+    const session = await app.inspectSession?.(sessionId);
+    const selection = session?.modelSelection;
+    await admitAgent(registry, context, session?.ownerAgentId, config.defaultModel !== undefined ||
+      !!(selection && resolvePublishedModel(config.providers, selection.model, selection.connectionId)));
     const agentRunId = params.agentRunId === undefined ? undefined : stringParam(params, "agentRunId", 128);
     let spaceReturn;
     if (params.spaceContext !== undefined) {
       if (!options.desk) throw new HostRequestError("This Host cannot serve Space members");
       const turn = parseSpaceTurnContext(params.spaceContext);
-      const space = (await app.inspectSession(sessionId)).space;
+      const space = session?.space;
       const member = await options.spaceMembers?.get(sessionId);
       if (space?.role !== "worker" || !member || member.spaceId !== space.spaceId) throw new HostError("FORBIDDEN", "Not a visiting Space member");
       spaceReturn = { deviceId: context.deviceId, spaceId: space.spaceId, context: turn };

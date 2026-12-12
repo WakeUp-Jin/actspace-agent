@@ -30,7 +30,13 @@ export interface Registry {
   readonly hostId?: string;
   /** Owned by this Host even if two plugins use independently bundled copies of this library. */
   modelRoute?: ModelRoute;
-  commitDomain?<T>(expected: string, write: () => Promise<T>): Promise<T>;
+  readonly evolution?: {
+    read(): import("@actspace/shared").HarnessEvolutionSettings;
+    update(patch: import("@actspace/shared").HarnessEvolutionSettingsPatch,
+      published: (value: import("@actspace/shared").HarnessEvolutionSettings) => Promise<void>): Promise<import("@actspace/shared").HarnessEvolutionSettings>;
+  };
+  readonly pendingBundle?: { bundle: string; enabled: boolean; expectedRevision: string };
+  commitDomain?<T>(expected: string, write: () => Promise<T>, bundle?: {bundle:string; enabled:boolean}): Promise<T>;
   onProfileReady?(listener: (published: readonly { id: string; path: string }[]) => void): () => void;
   add(
     method: HostMethod,
@@ -120,13 +126,15 @@ export function install(registry: Registry, setup: (on: On) => void,
           if (!registry.commitDomain) throw new HostError("MISSING_CAPABILITY", "配置写入服务不可用");
           try {
             const expected = input.expectedRevision, commit = registry.commitDomain.bind(registry);
+            const change = method === "plugins.setBundleEnabled" && typeof input.bundle === "string" && typeof input.enabled === "boolean"
+              ? { bundle: input.bundle, enabled: input.enabled } : undefined;
             return await serialize(() => commit(expected, async () => {
               const result: unknown = await handler(input, caller);
               if (isRecord(result) && (result.ok === false ||
                 (method === "plugins.setBundleEnabled" && !["applied", "pending-idle", "restart-required"].includes(String(result.application)))))
                 throw new Declined(result);
               return result;
-            }));
+            }, change));
           } catch (error) {
             if (error instanceof Declined) return error.result;
             throw error;

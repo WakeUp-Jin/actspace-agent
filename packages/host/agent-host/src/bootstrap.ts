@@ -5,7 +5,7 @@ import { acceptModelChange } from "./model-command.js";
 import { createControl, ExternalListener } from "./control.js";
 import { hostname } from "node:os";
 import { join } from "node:path";
-import { containNotification } from "@actspace/cordis-adapter";
+import { containNotification, StartupCleanupError } from "@actspace/cordis-adapter";
 import { HostError, type HostRecoveryStatus, type HostRecoveryFailure } from "@actspace/shared/host-protocol";
 import { HostAdmin, type AdminRequest } from "./admin.js";
 import { HostAuth } from "./auth.js";
@@ -86,7 +86,8 @@ export async function bootstrapHost(config: HostConfig, options: LaunchOptions &
   await admin.open();
   // A timeout stops waiting, not the writer. Leave an incomplete cleanup's
   // lease for the next process to reclaim only after verifying our exit.
-  const primary = scope(() => admin.close()), business = scope();
+  let releaseLease = true;
+  const primary = scope(async () => { if (releaseLease) await admin.close(); }), business = scope();
   primary.own(() => admin.stopPolling());
   try {
     signal?.throwIfAborted();
@@ -229,6 +230,12 @@ export async function bootstrapHost(config: HostConfig, options: LaunchOptions &
         options.log("Host upload maintenance failed");
       }));
     } catch (error) {
+      // Boot can fail before ownRuntime registers a disposer. In that case
+      // closing the outer scope alone cannot establish a clean shutdown.
+      if (error instanceof StartupCleanupError) {
+        releaseLease = false;
+        throw error;
+      }
       await business.close();
       signal?.throwIfAborted();
       hand = undefined; rpc = undefined; lifecycle = undefined;
@@ -260,10 +267,18 @@ export async function bootstrapHost(config: HostConfig, options: LaunchOptions &
     primary.own(() => { for (const timer of timers) clearTimeout(timer); });
     adminDispatch = async request => {
       switch (request.command) {
-        case "status": return { hostId: auth.hostId, state: state(), port, role: config.providers.length ? "agent" : "hand",
+        case "status": return { hostId: auth.hostId, state: state(), port, role: config.defaultModel === undefined ? "hand" : "agent",
           hostName: config.hostName ?? hostname(), listen: address, models: config.providers.reduce((n, p) => n + p.models.length, 0),
           approvals: approvals.list().length, ...((await lifecycle?.diagnostics()) ?? blockedDiagnostics ?? { diagnostics: [{ component: "startup" }] }) };
-        case "pair": return { ...await auth.createPairCode(), launch, endpoint: desktop ? external.endpoint() : { address, port } };
+        case "pair-endpoint":
+        case "pair": return external.withEndpoint(async externalAddress => {
+          const endpoint = desktop ? externalAddress : { address, port };
+          if (request.command === "pair-endpoint") return { endpoint };
+          const expected = request.endpoint;
+          if (expected && (expected.address !== endpoint?.address || expected.port !== endpoint.port))
+            throw new Error("Pairing listener changed. Run pair again.");
+          return { ...await auth.createPairCode(), launch, endpoint };
+        });
         case "devices": return auth.list();
         case "revoke": if (!request.deviceId) throw new Error("deviceId required"); await auth.revoke(request.deviceId); return { revoked: true };
         case "replace": afterAdminReply(true); return { accepted: true };

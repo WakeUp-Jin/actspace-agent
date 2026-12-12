@@ -126,7 +126,7 @@ phase "prepare evaluation resources"
 node "${repo_root}/scripts/package-evaluation-resources.mjs" "${deploy_dir}" "${evaluation_cli_root}"
 
 phase "check provider proxy package"
-node "${repo_root}/scripts/check-provider-proxy-package.mjs" "${deploy_dir}"
+node "${repo_root}/scripts/check-provider-proxy-package.mjs" "${deploy_dir}/service"
 phase "build browser components"
 node "${repo_root}/scripts/package-browser-components.mjs" "${deploy_dir}/browser-components"
 # The tool sandbox only uses this bundled nono (never one on PATH); without it macOS falls back to Seatbelt and
@@ -223,6 +223,10 @@ case "${platform}" in
     elif is_truthy "${mac_ad_hoc_sign}"; then
       codesign --force --sign - --timestamp=none "${service_binary}"
       codesign --verify --no-strict --verbose=2 "${service_binary}"
+      # Re-seal Electron's nested bundles. Keep the original nono signature in Resources.
+      for component in "${packaged_app}"/Contents/Frameworks/*.framework "${packaged_app}"/Contents/Frameworks/*.app; do
+        codesign --force --deep --sign - --timestamp=none "${component}"
+      done
       codesign --force --sign - --timestamp=none "${app_executable}"
       codesign --force --sign - --timestamp=none "${packaged_app}"
       codesign --verify --no-strict --verbose=2 "${packaged_app}"
@@ -238,10 +242,8 @@ case "${platform}" in
       || { echo "Packaged nono does not report the pinned version." >&2; exit 1; }
     node "${repo_root}/scripts/verify-python-runtime.mjs" "${packaged_python}"
     # The checks above run code inside the signed bundle; anything they wrote (a stray .pyc) breaks the seal.
-    if [[ -n "${mac_codesign_identity}" ]]; then
+    if [[ -n "${mac_codesign_identity}" ]] || is_truthy "${mac_ad_hoc_sign}"; then
       codesign --verify --deep --strict --verbose=2 "${packaged_app}"
-    elif is_truthy "${mac_ad_hoc_sign}"; then
-      codesign --verify --no-strict --verbose=2 "${packaged_app}"
     fi
     if is_truthy "${mac_notarize}"; then
       if [[ "${signed}" != "true" ]]; then

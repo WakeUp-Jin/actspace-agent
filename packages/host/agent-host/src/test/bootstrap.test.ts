@@ -2,6 +2,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, expect, it, vi } from "vitest";
+import { StartupCleanupError } from "@actspace/cordis-adapter";
+import { withOfflineSettings } from "../model-command.js";
 import { bootstrapHost } from "../bootstrap.js";
 import { HostAdmin, requestHostAdmin } from "../admin.js";
 import { HostAuth } from "../auth.js";
@@ -46,6 +48,17 @@ it.each(["auth", "uploads", "runtime", "subscription", "pins", "listen"])("clean
   const next = new HostAdmin(cfg.dataRoot, async () => ({}));
   await next.open(); await next.close();
 });
+it.each(["host", "command"])("keeps the writer lease after failed startup cleanup before %s owns a runtime", async launch => {
+  const cfg = await config();
+  const failure = new StartupCleanupError(new Error("recover"), [new Error("dispose")]);
+  const fail = async () => { throw failure; };
+  const start = launch === "command" ? withOfflineSettings(cfg.dataRoot, fail)
+    : bootstrapHost(cfg, { log() {}, bootRuntime: fail });
+  await expect(start).rejects.toBe(failure);
+  const next = new HostAdmin(cfg.dataRoot, async () => ({}));
+  await expect(next.open()).rejects.toMatchObject({ code: "SESSION_WRITER_LOCKED" });
+});
+
 it("keeps the original startup error when Runtime cleanup also fails", async () => {
   const cfg = await config(), { r } = runtime();
   const failure = new Error("listen"), cleanup = new Error("cleanup");
@@ -221,6 +234,10 @@ it("updates live models through the admin channel and preserves simultaneous set
     const latest = await call("settings.getV4");
     expect(latest.settings.tools.bash.alwaysAsk).toBe(true);
     expect(JSON.stringify(latest)).not.toContain("dummy-key");
+    expect(await call("settings.updateV4", { expectedRevision: latest.revision, namespace: "models",
+      patch: { taskBindings: { ...latest.settings.models.taskBindings, defaultChat: null } } })).toMatchObject({ ok: true });
+    expect(await requestHostAdmin(cfg.dataRoot, "status")).toMatchObject({ role: "hand", models: 1 });
+    expect(await call("host.describe")).toMatchObject({ role: "hand", models: [{ id: "fixture/m" }] });
     expect(await call("settings.updateV4", { expectedRevision: snapshot.revision, namespace: "skills", patch: { disabled: [] } })).toMatchObject({ ok: false, code: "revision_conflict" });
     expect(r.shutdown).not.toHaveBeenCalled();
   } finally { ws.close(); await host.stop(); }
@@ -266,6 +283,13 @@ it("shares one identity across listeners and keeps the startup credential out of
     expect(await requestHostAdmin(cfg.dataRoot, "pair")).not.toHaveProperty("endpoint");
     const enabled = await call("settings.updateListener", { expectedRevision: before.revision, address: "127.0.0.1", enabled: true, port });
     expect(await requestHostAdmin(cfg.dataRoot, "pair")).toMatchObject({ launch: "desktop", endpoint: { address: "127.0.0.1", port } });
+    const issue = vi.spyOn(host.auth, "createPairCode");
+    const endpoint = {address: "127.0.0.1", port};
+    expect(await requestHostAdmin(cfg.dataRoot, "pair-endpoint")).toEqual({endpoint});
+    await expect(requestHostAdmin(cfg.dataRoot, "pair", {endpoint: {...endpoint, port: port + 1}})).rejects.toThrow();
+    expect(issue).not.toHaveBeenCalled();
+    await requestHostAdmin(cfg.dataRoot, "pair", {endpoint});
+    expect(issue).toHaveBeenCalledTimes(1);
     const other = await connect(port);
     expect(other.hello).toMatchObject({ hostId: host.hostId, epoch: host.epoch });
     expect(other.hello.capabilities).not.toHaveProperty("auth.local");
@@ -276,6 +300,9 @@ it("shares one identity across listeners and keeps the startup credential out of
     await call("devices.revoke", { deviceId: device.deviceId });
     expect((await call("devices.list"))[0].revoked).toBe(true);
     expect(await call("settings.updateListener", { expectedRevision: enabled.revision, enabled: false })).toMatchObject({ enabled: false });
+    const count = issue.mock.calls.length;
+    await expect(requestHostAdmin(cfg.dataRoot, "pair", {endpoint})).rejects.toThrow();
+    expect(issue).toHaveBeenCalledTimes(count);
     const { readFile } = await import("node:fs/promises");
     expect(await readFile(join(cfg.dataRoot, "host-auth/devices.json"), "utf8")).not.toContain(localToken);
     expect(await call("host.shutdown", { epoch: host.epoch, reason: "quit" })).toEqual({ accepted: true });

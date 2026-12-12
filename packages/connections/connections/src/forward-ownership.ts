@@ -19,13 +19,29 @@ type Watch = {
 };
 const watchKey = (host: string, method: string, spaceId?: string) => JSON.stringify([host, method, spaceId]);
 
+/** Keep retrying an idempotent unsubscribe only while its original wire still owns it. */
+export async function releaseWatch(current: () => boolean, send: () => Promise<unknown>, delay = 250): Promise<unknown> {
+  if (!current()) return;
+  const retry = () => setTimeout(() => {
+    void releaseWatch(current, send, Math.min(delay * 2, 30000)).catch(() => {});
+  }, delay).unref();
+  try {
+    const result = await send();
+    if (isRecord(result) && result.ok === false) retry();
+    return result;
+  } catch (error) {
+    retry();
+    throw error;
+  }
+}
+
 /** Upstream sees one device and one wire. Retain the actual connection owner at the entry. */
 export class ForwardOwnership {
   readonly #writes = new Map<string, Write>();
   readonly #speech = new Map<string, Lease>();
   readonly #uploads = new Map<string, Lease>();
   readonly #watches = new Map<string, Watch>();
-  constructor(private readonly remote: Upstream) {}
+  constructor(private readonly remote: Pick<Upstream, "generation" | "call" | "subscribe" | "subscribeEvents">) {}
 
   accepts(host: string, owner: string, event: HostEvent["value"]) {
     switch (event.kind) {
@@ -67,9 +83,11 @@ export class ForwardOwnership {
     clearTimeout(this.#writes.get(id)?.timer);
     this.#writes.delete(id);
   }
-  #release(lease: Lease, method: HostForwardMethod, params: Raw) {
-    if (this.remote.generation(lease.host) === lease.link)
-      void this.remote.call(lease.host, method, params).catch(() => {});
+  async #release(lease: Lease, method: HostForwardMethod, params: Raw, watch?: string): Promise<unknown> {
+    const current = () => this.remote.generation(lease.host) === lease.link;
+    const send = () => this.remote.call(lease.host, method, params);
+    if (watch) return releaseWatch(() => current() && !this.#watches.has(watch), send);
+    if (current()) return send();
   }
   cleanup(matches: (lease: Lease) => boolean) {
     for (const [key, watch] of this.#watches) {
@@ -78,19 +96,19 @@ export class ForwardOwnership {
         watch.members.delete(owner);
         if (!watch.members.size) {
           this.#watches.delete(key);
-          this.#release(lease, watch.stop, watch.params);
+          void this.#release(lease, watch.stop, watch.params, key).catch(() => {});
         }
       }
     }
     for (const [key, item] of this.#writes)
       if (matches(item)) {
         this.#remove(key);
-        this.#release(item, "workspaces.abortMarkdownWrite", { writeId: item.writeId });
+        void this.#release(item, "workspaces.abortMarkdownWrite", { writeId: item.writeId }).catch(() => {});
       }
     for (const [host, item] of this.#speech)
       if (matches(item)) {
         this.#speech.delete(host);
-        this.#release(item, "englishLearning.setTarget", { enabled: false, sessionId: null });
+        void this.#release(item, "englishLearning.setTarget", { enabled: false, sessionId: null }).catch(() => {});
       }
     for (const [id, item] of this.#uploads) if (matches(item)) this.#uploads.delete(id);
   }
@@ -116,7 +134,7 @@ export class ForwardOwnership {
       if (method === "spaces.unobserve" || p.enabled === false) {
         if (!watch.members.delete(owner) || watch.members.size) return { ok: true, value: list ? [] : undefined };
         this.#watches.delete(key);
-        return run();
+        return this.#release(lease, watch.stop, watch.params, key);
       }
       const previous = watch.members.get(owner);
       this.#watches.set(key, watch);
@@ -133,12 +151,12 @@ export class ForwardOwnership {
             watch.members.delete(owner);
             if (!watch.members.size) {
               this.#watches.delete(key);
-              this.#release(lease, watch.stop, watch.params);
+              void this.#release(lease, watch.stop, watch.params, key).catch(() => {});
             }
           }
         } else if (subscribed && !this.#watches.has(key)) {
           // The connection closed while the destination was still taking its snapshot.
-          this.#release(lease, watch.stop, watch.params);
+          void this.#release(lease, watch.stop, watch.params, key).catch(() => {});
         }
       }
     }
@@ -148,7 +166,7 @@ export class ForwardOwnership {
         throw new HostError("INCOMPATIBLE_PROTOCOL", "Missing write ID");
       const writeId = result.writeId;
       if (!active()) {
-        this.#release(lease, "workspaces.abortMarkdownWrite", { writeId });
+        void this.#release(lease, "workspaces.abortMarkdownWrite", { writeId }).catch(() => {});
         throw new HostError("REVOKED", "Connection closed");
       }
       const id = JSON.stringify([host, writeId]);

@@ -108,7 +108,7 @@ export class SpaceMessages {
     onEntry: (entry: SpaceMessageIndexEntry) => void,
     stableId?: string,
   ) {
-    const resumePaused = !(request.kind === "result" && request.notice.outcome === "interrupted");
+    const resumePaused = request.kind !== "result";
     if (stableId && this.#byId.has(stableId)) {
       const old = this.#byId.get(stableId)!;
       await runtime.wakeSession(space.coordinator.sessionId, { resumePaused: false });

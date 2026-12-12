@@ -1,6 +1,6 @@
 # 凭据的作用域与路由：秘密、引用、计费与用途分离
 
-合并自两篇：多凭据模型路由要拆开秘密/引用/计费、供应商账户状态需要按用途分离凭据。实现入口：`apps/desktop/src/main/settings/secrets-file.ts`、`packages/llm/llm-service/src/credential-port.ts`。
+合并自两篇：多凭据模型路由要拆开秘密/引用/计费、供应商账户状态需要按用途分离凭据。实现入口见 `packages/settings/settings/src/secrets.ts`、`packages/llm/llm-service/src/credential-port.ts`。
 
 ## 1. 同一供应商多把 Key：三层结构
 

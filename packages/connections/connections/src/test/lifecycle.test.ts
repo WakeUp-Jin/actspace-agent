@@ -50,9 +50,10 @@ function setup() {
         ? { next: 2 }
         : null,
   );
+  const supports = vi.fn((_host:string, _method:string) => true);
   const forwarding = new Forwarding(
     {
-      call,
+      call, supports,
       generation: () => generation,
       subscribeEvents: (f) => {
         event = f;
@@ -68,7 +69,7 @@ function setup() {
   );
   return {
     forwarding,
-    event, start,
+    event, start, supports,
     call,
     publish,
     off,
@@ -338,6 +339,53 @@ it("releases a shared roster, Space list or detail listener only when its last o
     "Invalid watch",
   );
 });
+
+it.each([false,true])("isolates 4097 adjacent deltas while two snapshots open (ID reused: %s)", async reused => {
+  const f = setup(), a = caller("a"), b = caller("b");
+  const other = reused ? {...f.start(1),generation:2} : f.start(2);
+  f.call.mockResolvedValueOnce({...f.start(1),snapshot:{output:null}})
+    .mockResolvedValueOnce({...other,snapshot:{output:null}});
+  const first = f.forwarding.call(observe,a.context);
+  const second = f.forwarding.call(observe,b.context);
+  for (let i=0;i<4097;i++) f.emit(1,4+i);
+  const next = (cursor:number) => f.event("server",{...other,cursor,value:{kind:"session-changed"}});
+  if (reused) next(4);
+  const [,view] = await Promise.all([first,second]);
+  expect(view).toMatchObject({snapshot:{output:null}});
+  expect(f.publish).not.toHaveBeenCalled();
+  a.reply(); b.reply(); next(5);
+  expect(f.publish.mock.calls.map(([e,owner])=>[owner,e.payload.event.value.kind,e.payload.event.cursor]))
+    .toEqual([["a","resync-required",4100],...(reused?[["b","session-changed",4]]:[]),["b","session-changed",5]]);
+  expect(f.call).toHaveBeenLastCalledWith("server","sessions.unobserve",{subscriptionId:"1"});
+  expect(f.call.mock.calls.filter(([,method])=>method==="sessions.unobserve")).toHaveLength(1);
+  await f.forwarding.dispose();
+});
+
+for (const topic of ["host","sessions","spaces"] as const) {
+  const open = {hostId:"server",method:topic+".observe",params:topic==="sessions"?{sessionId:"s"}:topic==="spaces"?{spaceId:"s"}:{}};
+  const stop = topic+".unobserve";
+  it("refuses "+topic+" before opening when the paired release is unavailable", async () => {
+    const f=setup();
+    f.supports.mockImplementation((_host,m)=>m!==stop);
+    await expect(f.forwarding.call(open,caller("a").context)).rejects.toMatchObject({kind:"MISSING_CAPABILITY"});
+    expect(f.call).not.toHaveBeenCalled();
+    await f.forwarding.dispose();
+  });
+  it("retries synchronous "+stop+" failure after disconnect", async () => {
+    vi.useFakeTimers();
+    const f=setup(), a=caller("a");
+    try {
+      f.call.mockResolvedValueOnce(topic==="spaces"?{ok:true,value:{}}:{...f.start(1),snapshot:{output:null}});
+      await f.forwarding.call(open,a.context); a.reply();
+      f.call.mockImplementationOnce(()=>{throw Error("sync");});
+      a.close();
+      await vi.advanceTimersByTimeAsync(650);
+      expect(f.call.mock.calls.filter(([,m])=>m===stop)).toHaveLength(2);
+      f.emit(1);
+      expect(f.publish).not.toHaveBeenCalled();
+    } finally { await f.forwarding.dispose(); vi.useRealTimers(); }
+  });
+}
 
 it("retries release without accepting further events for that route or losing the other view", async () => {
   const f = setup(), a = caller("a"), b = caller("b");

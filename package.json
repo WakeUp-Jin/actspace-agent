@@ -19,7 +19,7 @@
     }
   },
   "scripts": {
-    "test:agent-host:process": "node --test --test-concurrency=2 scripts/test/desktop-service.test.mjs scripts/test/host-process.test.mjs scripts/test/host-lifecycle-process.test.mjs scripts/test/host-tools-process.test.mjs scripts/test/host-receipt-process.test.mjs scripts/test/host-blocked-process.test.mjs scripts/test/host-subagent-drain-process.test.mjs scripts/test/host-subagent-fork-cache-process.test.mjs scripts/test/host-upload-disk-full.test.mjs scripts/test/agent-provider-compaction.test.mjs",
+    "test:agent-host:process": "node --test --test-concurrency=2 scripts/test/service-domains.test.mjs scripts/test/desktop-service.test.mjs scripts/test/host-process.test.mjs scripts/test/host-lifecycle-process.test.mjs scripts/test/host-tools-process.test.mjs scripts/test/host-receipt-process.test.mjs scripts/test/host-blocked-process.test.mjs scripts/test/host-subagent-drain-process.test.mjs scripts/test/host-subagent-fork-cache-process.test.mjs scripts/test/host-upload-disk-full.test.mjs scripts/test/agent-provider-compaction.test.mjs",
     "models:generate": "node scripts/generate-model-catalog.mjs",
     "clean": "pnpm --filter @actspace/shared clean && pnpm --filter @actspace/runtime clean && pnpm --filter @actspace/agent-cli clean && pnpm --filter @actspace/desktop clean",
     "dev": "node scripts/desktop-dev.mjs",
@@ -54,7 +54,7 @@
     "test:service-access": "node --test scripts/test/service-access-check.test.mjs",
     "test:core-events": "node --test scripts/test/core-event-writes-check.test.mjs",
     "test:transitional-names": "node --test scripts/test/transitional-names-check.test.mjs",
-    "test:release-scripts": "node --test scripts/test/browser-components.test.mjs scripts/test/electron-runtime-integrity.test.mjs scripts/test/prune-deploy-dir.test.mjs",
+    "test:release-scripts": "node --test scripts/test/cli-release-version.test.mjs scripts/test/browser-components.test.mjs scripts/test/electron-runtime-integrity.test.mjs scripts/test/prune-deploy-dir.test.mjs",
     "test:ipc-channels": "node --test scripts/test/ipc-channels.test.mjs",
     "test:renderer-bridge": "node --test scripts/test/renderer-bridge-access.test.mjs",
     "test:site": "pnpm --filter @actspace/site test",
@@ -110,11 +110,10 @@
     "check:harness-events": "node scripts/check-harness-event-contracts.mjs",
     "test:harness-events": "node --test scripts/test/harness-event-contracts.test.mjs",
     "test:harness-recovery": "node --test scripts/test/harness-recovery-process.test.mjs",
-    "test:agent-host:protocol": "pnpm --filter @actspace/agent-host test && ACTSPACE_TEST_SSH=1 pnpm --filter @actspace/desktop exec vitest run src/main/test/remote-host-ssh.test.ts",
+    "test:agent-host:protocol": "pnpm --filter @actspace/agent-host test && ACTSPACE_TEST_SSH=1 pnpm --filter @actspace/desktop exec vitest run ../../scripts/test/desktop-service/remote-host-ssh.test.ts",
     "test:package-cutover": "node --test scripts/test/package-cutover.test.mjs"
   },
   "dependencies": {
-    "@actspace/desktop-app": "workspace:*",
     "@actspace/context-texts": "workspace:*"
   },
   "devDependencies": {

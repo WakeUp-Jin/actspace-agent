@@ -2,10 +2,10 @@ import type { RemoteSubmission } from "@actspace/session-journal";
 import { randomUUID } from "node:crypto";
 import { MainAgentInbox } from "@actspace/agent";
 import { coreEvent, type ApprovalDecision, type ApprovalRequest, type CoreEventDataMap, type RuntimeAgentMode, type RuntimeJsonValue, type SessionEventEnvelopeV1, type TaskSnapshot } from "@actspace/shared/runtime-v2";
-import { confirmStop } from "./stop.js";
+import { confirmStop, restartTail } from "./stop.js";
 import { ApprovalMirror } from "./approval.js";
 import { contentText, firstLine, isRecord, isTransient, messageText } from "./format.js";
-import { hasRecordedInput, interruptedRemoteTurnOf, mirroredIdsOf, remoteSessionIdFor, remoteSessionOf, stoppedRemoteTurn, submissionEvent, submissionOwner } from "./state.js";
+import { hasRecordedInput, interruptedRemoteTurnOf, mirroredIdsOf, remoteSessionIdFor, remoteSessionOf, stoppedRemoteTurn, stoppedSubmissions, submissionEvent, submissionOwner } from "./state.js";
 import type { RemoteLiveEvent, RemoteSession, RemoteTurnInput, RemoteTurnResult } from "./types.js";
 
 const DEFAULT_CANCEL_WAIT_MS = 10_000;
@@ -247,17 +247,19 @@ export async function runRemoteTurn(input: RemoteTurnInput): Promise<RemoteTurnR
     return primary.taskId;
   };
 
-  const reattach = async (previous: NonNullable<typeof resume>): Promise<string> => {
+  const connected = async <T>(operation: () => Promise<T>): Promise<T> => {
     for (;;) {
       signal.throwIfAborted();
       if (stoppedRemoteTurn(session)) throw new Error("这轮任务已经停止。");
       if (port.status(hostId) === "connected") {
-        try { return await resumeObserve(previous); }
+        unsubscribe ??= subscribe();
+        try { return await operation(); }
         catch (error) { if (!isTransient(error)) throw error; }
       }
       await idle(pollMs);
     }
   };
+  const reattach = (previous: NonNullable<typeof resume>) => connected(() => resumeObserve(previous));
 
   const ensureRemote = async (): Promise<string> => {
     const known = remoteSessionOf(session);
@@ -265,15 +267,17 @@ export async function runRemoteTurn(input: RemoteTurnInput): Promise<RemoteTurnR
     const id = remoteSessionIdFor(sessionId);
     const space = input.space;
     if (space === undefined) throw new Error("这条会话不属于任何 Space");
-    const describe = await port.call(hostId, "host.describe", {}) as { workspaces?: readonly { id: string }[] };
+    const describe = await connected(() => port.call(hostId, "host.describe", {})) as { workspaces?: readonly { id: string }[] };
     const workspaceId = describe.workspaces?.[0]?.id;
     if (workspaceId === undefined) throw new Error("服务器没有发布工作区");
-    try {
-      await port.call(hostId, "sessions.create", { sessionId: id, workspaceId, agentForm: "agent", spaceMember: { spaceId: space.spaceId, spaceName: space.spaceName } });
-    } catch (error) {
-      // 编号固定：已经建过（上一次发出后没收到回复）就接着用，其他错误照报。
-      try { await port.call(hostId, "sessions.page", { sessionId: id }); } catch { throw error; }
-    }
+    await connected(async () => {
+      try {
+        await port.call(hostId, "sessions.create", { sessionId: id, workspaceId, agentForm: "agent", spaceMember: { spaceId: space.spaceId, spaceName: space.spaceName } });
+      } catch (error) {
+        // 编号固定：已经建过（上一次发出后没收到回复）就接着用，其他错误照报。
+        try { await port.call(hostId, "sessions.page", { sessionId: id }); } catch { throw error; }
+      }
+    });
     return id;
   };
 
@@ -349,19 +353,16 @@ export async function runRemoteTurn(input: RemoteTurnInput): Promise<RemoteTurnR
 
   const finished = (): { readonly outcome: Settled["outcome"]; readonly error?: string; readonly text?: string } | undefined => {
     if (tasks === undefined || primaryTaskId === undefined) return undefined;
-    const states = [...ours].map((id) => tasks!.tasks.find((task) => task.taskId === id));
-    if (states.some((task) => task === undefined || !TERMINAL.has(task.state))) return undefined;
-    let primary = tasks.tasks.find((task) => task.taskId === primaryTaskId);
-    const seen = new Set<string>();
-    while (primary?.state === "interrupted") {
-      const id = primary.taskId;
-      if (seen.has(id)) throw new Error("服务器续跑记录有误");
-      seen.add(id);
-      primary = tasks.tasks.find(item => item.continuationOf === id && item.submissionId.startsWith("restart:"));
-      if (!primary) return;
-      ours.add(primary.taskId);
+    let primary;
+    let waiting = false;
+    for (const id of ours) {
+      const task = tasks.tasks.find(item => item.taskId === id);
+      const tail = task && restartTail(tasks, task);
+      if (tail === "exhausted") return { outcome: "failed", error: "服务器连续三次续跑未完成，已暂停，等待人工处理。" };
+      if (!tail || !TERMINAL.has(tail.state)) waiting = true;
+      if (id === primaryTaskId) primary = tail;
     }
-    if (!primary || !TERMINAL.has(primary.state)) return;
+    if (waiting || !primary) return;
     const run = tasks.runs.find((item) => item.taskId === primary?.taskId);
     const result = isRecord(run?.result) ? run.result : undefined;
     const text = typeof result?.finalText === "string" ? result.finalText : undefined;
@@ -407,11 +408,15 @@ export async function runRemoteTurn(input: RemoteTurnInput): Promise<RemoteTurnR
 
   const cancellation = async (): Promise<Settled> => {
     if (signal.reason === "host-shutdown") return { outcome: "aborted", interrupted: true };
-    if (!durableIntent || await confirmStop(port, { primary: durableIntent, inserts }, cancelWaitMs, pollMs).catch(() => false)) return { outcome: "aborted" };
+    if (!durableIntent) return { outcome: "aborted" };
+    const target = stoppedSubmissions(session).get(durableIntent.submissionId) ?? { primary: durableIntent, inserts };
+    if (await confirmStop(port, target, cancelWaitMs, pollMs).catch(() => false)) return { outcome: "aborted" };
     return { outcome: "failed", error: "服务器尚未确认停止，重连后将继续核对。" };
   };
 
-  const unsubscribe = port.subscribe((id, event) => {
+  // A port can exist before its connection registry mounts. Subscribe only once connected.
+  let unsubscribe: (() => void) | undefined;
+  const subscribe = () => port.subscribe((id, event) => {
     if (id !== hostId) return;
     incoming.push({ subscriptionId: event.subscriptionId, value: event.value });
     wakeUp();
@@ -444,8 +449,8 @@ export async function runRemoteTurn(input: RemoteTurnInput): Promise<RemoteTurnR
         stepBoundary = true;
       } else {
         remoteId = await ensureRemote();
-        await remote("sessions.update", { patch: { permissionMode: input.permissionMode() } });
-        await observe(true);
+        await connected(() => remote("sessions.update", { patch: { permissionMode: input.permissionMode() } }));
+        await connected(() => observe(true));
         const primaryId = resume?.agentRunId ?? agentRunId;
         const intent = await prepare(firstInput, primaryId);
         try { primaryTaskId = await sendOriginal(intent); }
@@ -495,7 +500,7 @@ export async function runRemoteTurn(input: RemoteTurnInput): Promise<RemoteTurnR
     return await finish(aborted ? await cancellation() : { outcome: "failed", error: message }).catch(() => Object.freeze({ agentRunId, turnId, reason: aborted ? "aborted" as const : "failed" as const, steps, finalText, ...(aborted ? {} : { error: message }) }));
   } finally {
     signal.removeEventListener("abort", onAbort);
-    unsubscribe();
+    unsubscribe?.();
     unsubscribeStatus();
     if (subscriptionId !== undefined && remoteId !== "") void port.call(hostId, "sessions.unobserve", { subscriptionId }).catch(noop);
   }

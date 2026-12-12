@@ -44,7 +44,7 @@ export async function fixture() {
   const secretValues = new Map<string, string>();
   const configs = new Map<string, unknown>();
   const secrets: SubscriptionSecrets = {
-    afterCommit: fn => fn(), onAbort: () => {},
+    transact: write => write(), afterCommit: fn => fn(), onAbort: () => {},
     readConfig: async key => structuredClone(configs.get(key)),
     writeConfig: async (key, value) => { configs.set(key, structuredClone(value)); },
     get: async id => secretValues.get(id),

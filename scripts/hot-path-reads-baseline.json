@@ -1,23 +1,4 @@
 {
-  "apps/desktop/src/main/model-store-service.ts": {
-    "json-roundtrip": 1
-  },
-  "apps/desktop/src/main/remote-hosts/registry.ts": {
-    "structured-clone": 4
-  },
-  "apps/desktop/src/main/remote-hosts/session-cache.ts": {
-    "structured-clone": 7
-  },
-  "apps/desktop/src/main/runtime-v2/fixed-renderer-ipc.ts": {
-    "inspect-events": 1,
-    "json-roundtrip": 2
-  },
-  "apps/desktop/src/main/runtime-v2/runtime-registry.ts": {
-    "inspect-events": 3
-  },
-  "apps/desktop/src/main/settings/utils.ts": {
-    "json-roundtrip": 1
-  },
   "packages/client/client/src/sessions/trajectory.ts": {
     "json-roundtrip": 1
   },

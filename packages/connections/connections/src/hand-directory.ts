@@ -80,14 +80,18 @@ export class RemoteHandDirectory {
   }
 
   #onEvent(hostId: string, event: HostEvent): void {
-    const value = event.value as { kind?: unknown; digest?: unknown } | null;
-    if (value?.kind !== "hand-tools-changed") return;
+    const { value } = event;
+    if (value.kind === "settingsChanged" && value.payload.changedNamespaces.includes("models")) {
+      void this.#loadHost(hostId);
+      return;
+    }
+    if (value.kind !== "hand-tools-changed") return;
     const state = this.#hosts.get(hostId);
     if (state === undefined || state.tools?.digest === value.digest) return;
     void this.#loadTools(hostId, state);
   }
 
-  /** `host.describe`, then `hand.tools` when the server answers `hand.*`. Runs on every (re)connect. */
+  /** Refresh the description on connect, reconnect and live model changes. */
   async #loadHost(hostId: string): Promise<void> {
     const registry = this.#registry;
     const state = this.#hosts.get(hostId);

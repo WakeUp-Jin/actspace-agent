@@ -45,6 +45,27 @@ describe("NodeArtifactStore", () => {
     await expect(store.readRangeForSession("session-a", ref.artifactId, 0, 4)).rejects.toThrow("integrity check failed");
   });
 
+  it("forks independent owned files, preserves names and checks ownership before copy or cleanup", async () => {
+    const root = await mkdtemp(join(tmpdir(), "artifact-fork-")); roots.push(root);
+    const store = new NodeArtifactStore(root);
+    const owner = { sessionId: "parent", callId: "call", pluginId: "source", name: "报告.txt" };
+    const ref = await store.create({ bytes: Buffer.from("text"), mediaType: "text/plain", owner });
+    await expect(store.copyForSession("other", "child", ref.artifactId)).rejects.toThrow("does not belong");
+    const copy = await store.copyForSession("parent", "child", ref.artifactId);
+    expect(copy.artifactId).not.toBe(ref.artifactId);
+    const path = join(store.root, copy.artifactId);
+    expect(JSON.parse(await readFile(path + ".json", "utf8"))).toMatchObject({ owner: { ...owner, sessionId: "child" }, sha256: ref.sha256 });
+    await expect(store.deleteForSession("parent", copy.artifactId)).rejects.toThrow("does not belong");
+    expect(await store.readForSession("child", copy.artifactId)).toMatchObject({ fileName: owner.name, bytes: Buffer.from("text") });
+    await writeFile(join(store.root, ref.artifactId), "oops");
+    await expect(store.copyForSession("parent", "child", ref.artifactId)).rejects.toThrow("integrity");
+    const next = await store.copyForSession("child", "grandchild", copy.artifactId);
+    await store.deleteForSession("child", copy.artifactId);
+    for (const file of [path, path + ".json"]) await expect(access(file)).rejects.toMatchObject({ code: "ENOENT" });
+    expect(await store.describeForSession("grandchild", next.artifactId)).toMatchObject({ name: owner.name, sha256: ref.sha256 });
+    expect(await readFile(join(store.root, ref.artifactId), "utf8")).toBe("oops");
+  });
+
   it("exports referenced ephemeral artifacts and removes the temporary store", async () => {
     const out = await mkdtemp(join(tmpdir(), "actspace-cli-artifact-out-")); roots.push(out);
     const store = await NodeArtifactStore.ephemeral(); const storeRoot = store.root;

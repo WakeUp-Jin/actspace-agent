@@ -81,6 +81,8 @@ async function hostTurn({ dataRoot, workspace, agentId }) {
     await new Promise((resolve, reject) => { const timer = setTimeout(() => reject(new Error(`Host start timed out ${error}`)), 60_000); host.stdout.on('data', bytes => { output += bytes; if (output.includes('hostId')) { clearTimeout(timer); resolve(); } }); host.once('exit', code => { clearTimeout(timer); reject(new Error(`Host exited ${code}: ${error}`)); }); });
     const management = async command => JSON.parse((await exec(process.execPath, [cli, 'host', command, '--config', config], { env })).stdout);
     const rpc = client(port); const code = await management('pair'); await rpc.call('host.hello', { protocol: "actspace-host/2", programVersion: "test", capabilities: {} }); await rpc.call('auth.pair', { code: code.code, name: 'Roundtrip' });
+    const status = await rpc.call('recovery.status');
+    assert.equal(status.state, 'ready', JSON.stringify({ diagnostics: status.diagnostics, error, fallbacks: (await approvedState(dataRoot)).fallbacks }));
     const session = await rpc.call('sessions.create', { workspaceId: 'main', ...(agentId ? { agentId } : {}) });
     await rpc.call('tasks.submit', { sessionId: session.sessionId, submissionId: 'one', content: 'hello' });
     let snapshot;
@@ -102,8 +104,9 @@ async function fixture(name) {
 const approvedState = async (dataRoot, agentId) => JSON.parse(await readFile(agentId ? join(dataRoot, 'harness', 'state', 'agents', agentId, 'approved.json') : join(dataRoot, 'harness', 'state', 'approved.json'), 'utf8').catch(error => { if (error.code === 'ENOENT') return '{"fallbacks":[]}'; throw error; }));
 
 const MOVED_TO_HARNESS = ['session-checkpoint-policy', 'todo-projection', 'side-chat', 'harness-engineer-prompt'];
-test('the catalog lists 33 Host entries, none of the rows that moved into the Harness', () => {
-  assert.equal(HOST_ENTRIES.length, 33, HOST_ENTRIES.join(', '));
+test('the catalog lists 32 Host entries without desktop-app or the rows moved into the Harness', () => {
+  assert.equal(HOST_ENTRIES.length, 32, HOST_ENTRIES.join(', '));
+  assert.equal(HOST_ENTRIES.includes('desktop-app'), false);
   for (const id of ['settings', 'connections', 'workspace']) assert.equal(HOST_ENTRIES.includes(id), true, id);
   for (const id of MOVED_TO_HARNESS) assert.equal(HOST_ENTRIES.includes(id), false, id);
 });
@@ -166,10 +169,13 @@ test('a copy whose apply throws: the Host falls back a level, stays usable, and 
     await writeFile(file, source.replace(head, `${head}\n  if (Date.now() > 0) throw new Error("roundtrip: broken copy of stats-read-model");`));
   } });
   const stderr = await hostTurn(t);
-  assert.match(stderr, /did not start \(custom\.rt-broken-stats-read-model\): .*roundtrip: broken copy of stats-read-model/, stderr);
+  assert.match(stderr, /Harness startup fell back to an earlier selection/, stderr);
+  assert.doesNotMatch(stderr, /roundtrip: broken copy of stats-read-model/);
   const state = await approvedState(t.dataRoot);
   assert.equal(state.pending, undefined);
   const edit = JSON.parse(await readFile(join(t.dataRoot, 'harness', 'state', 'edits', `${bundle}.json`), 'utf8'));
   assert.equal(edit.status, 'restart-failed');
-  assert.match(edit.failure.message, /roundtrip: broken copy of stats-read-model/);
+  assert.equal(edit.failure.stage, 'restart-load');
+  assert.match(edit.failure.message, /插件组合启动失败/);
+  assert.doesNotMatch(JSON.stringify([edit, state]), /roundtrip: broken copy of stats-read-model/);
 });

@@ -74,6 +74,7 @@ export class SessionRunManager {
   /** Only an explicit new delivery may resume after the current Run settles. */
   #resumeWakePending = false;
   constructor(private readonly options: RunManagerOptions) { this.ledger = options.ledger; }
+  get activeTaskId(): string | undefined { return this.#active?.taskId; }
   get failure(): unknown { return this.#failure; }
   /**
    * Nothing runs, nothing is queued and no failure is cached, so the owner may drop this manager and

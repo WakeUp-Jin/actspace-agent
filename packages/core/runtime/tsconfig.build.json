@@ -82,9 +82,6 @@
       "path": "./../../composition/cordis-adapter/tsconfig.build.json"
     },
     {
-      "path": "./../../host/desktop-app/tsconfig.build.json"
-    },
-    {
       "path": "./../../util/diagnostics/tsconfig.build.json"
     },
     {

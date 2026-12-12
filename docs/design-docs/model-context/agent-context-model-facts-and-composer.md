@@ -101,8 +101,8 @@ ActSpace 的非敏感模型配置继续写入 `<主目录>/settings.json`：
 
 - `packages/util/shared/src/model-config.ts`
 - `packages/util/shared/src/settings.ts`
-- `apps/desktop/src/main/settings-service.ts`
-- `apps/desktop/src/main/model-store-service.ts`
+- `packages/settings/settings/src/store.ts`
+- `packages/settings/settings/src/models.ts`
 - `packages/core/agent-loop/src/loop.ts`
 - `packages/context/prompt/src/request-snapshot.ts`
 - `packages/core/runtime/src/projection/durable-session.ts` 与 `packages/client/client/src/sessions/selectors.ts`

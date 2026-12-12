@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { open, rename, unlink, writeFile } from "node:fs/promises";
+import { open, unlink, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { legacyModelIdFromKey, normalizeModelKey, type SearchUsageResult } from "@actspace/shared";
@@ -81,7 +81,7 @@ export function registerSettings(registry: HostMethodRegistry, store: ServiceSet
     return { ok: true, settings: view(store).imageGeneration };
   });
   const path = join(store.root, "AGENTS.md");
-  add("settings.readSystemPrompt", async () => {
+  add("settings.readSystemPrompt", () => store.readPrompt(async () => {
     const file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0)).catch((e: NodeJS.ErrnoException) => { if (e.code !== "ENOENT") throw e; });
     if (!file) return { path, content: "" };
     try {
@@ -89,14 +89,14 @@ export function registerSettings(registry: HostMethodRegistry, store: ServiceSet
       if (!info.isFile() || info.nlink !== 1 || info.size > 1024 * 1024) invalid();
       return { path, content: await file.readFile("utf8") };
     } finally { await file.close(); }
-  });
+  }));
   add("settings.writeSystemPrompt", async p => {
     const content = p.content;
     if (typeof content !== "string" || Buffer.byteLength(content) > 1024 * 1024) invalid();
     const tmp = path + "." + randomUUID();
     try {
-      await writeFile(tmp, content, { flag: "wx", mode: 0o600 });
-      await store.commit(revision(p), ["general"], () => {}, {}, () => rename(tmp, path));
+      await writeFile(tmp, content, { flag: "wx", mode: 0o600, flush: true });
+      await store.commitPrompt(revision(p), tmp);
       return { path, content };
     } finally { await unlink(tmp).catch(() => {}); }
   });

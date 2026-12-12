@@ -94,7 +94,6 @@
     "@actspace/subagent": "workspace:*",
     "@actspace/tool-subagent": "workspace:*",
     "@actspace/headless": "workspace:*",
-    "@actspace/desktop-app": "workspace:*",
     "@actspace/workspace": "workspace:*",
     "@actspace/connections": "workspace:*",
     "@actspace/settings": "workspace:*",

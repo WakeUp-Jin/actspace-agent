@@ -27,6 +27,8 @@ describe("Space texts the model sees", () => {
     expect(texts[2]).toContain("步数上限");
     expect(texts[3]).toContain("等用户批准");
     expect(texts[5]).toContain("应用退出");
+    expect(texts[5]).toContain("自动续跑");
+    expect(texts[5]).not.toMatch(/message_agents|不会自动重跑/);
   });
 
   it("失败原因、截断路径和没有任务都写进去", () => {

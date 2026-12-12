@@ -12,7 +12,7 @@ async function setup() {
   const dataRoot = await mkdtemp(join(tmpdir(), "feishu-channel-"));
   const secrets = new Map<string, string>();
   const deliver = vi.fn(async () => ({ messageId: "m", delivered: [{ kind: "coordinator" as const }], at: "2026-12-05T00:00:00Z" }));
-  const service = createSubscriptionService({ dataRoot, secrets: { readConfig: async () => undefined, writeConfig: async () => {}, afterCommit: (fn: () => void) => fn(), onAbort: () => {}, get: async id => secrets.get(id), set: async (id, value) => { secrets.set(id, value); }, delete: async id => { secrets.delete(id); } }, space: { deliver } });
+  const service = createSubscriptionService({ dataRoot, secrets: { transact: <T>(write: () => Promise<T>) => write(), readConfig: async () => undefined, writeConfig: async () => {}, afterCommit: (fn: () => void) => fn(), onAbort: () => {}, get: async id => secrets.get(id), set: async (id, value) => { secrets.set(id, value); }, delete: async id => { secrets.delete(id); } }, space: { deliver } });
   let handler!: (event: FeishuMessage) => Promise<void>;
   const connection: FeishuConnection = {
     botId: async () => "bot", botName: async () => "助手", chats: async () => [],

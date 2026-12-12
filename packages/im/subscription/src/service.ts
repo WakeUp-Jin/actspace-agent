@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomBytes, randomUUID } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
@@ -13,7 +14,7 @@ import {
 } from "@actspace/shared";
 import { SpaceEvents, type EventEntry, type EventRow, type StoredReply } from "./events.js";
 import { SourceRuntime } from "./runtime.js";
-import { SubscriptionStorage, type GlobalSubscriptions, type SpaceSubscriptions } from "./storage.js";
+import { SubscriptionStorage, type GlobalSubscriptions, type SourceCursors, type SpaceSubscriptions } from "./storage.js";
 import { subscriptionSecretId, type SubscriptionSecrets } from "./service-keys.js";
 import { formatExternalEvent, replyFailureText, subscriptionText, type SubscriptionTextName } from "./texts.js";
 
@@ -28,7 +29,8 @@ export interface SubscriptionServiceOptions {
 
 export class Subscriptions implements SubscriptionService {
   readonly #storage: SubscriptionStorage;
-  #global: GlobalSubscriptions = { schemaVersion: 1, accounts: [], sourceState: {} };
+  #global: GlobalSubscriptions = { schemaVersion: 1, accounts: [] };
+  #cursors: SourceCursors = {};
   #spaces = new Map<string, SpaceState>();
   #runtimes = new Map<string, SourceRuntime>();
   #statuses = new Map<string, SubscriptionStatus>();
@@ -54,6 +56,7 @@ export class Subscriptions implements SubscriptionService {
   async #initialize(): Promise<void> {
     const stored = await this.#storage.readGlobal();
     this.#global = stored;
+    this.#cursors = await this.#storage.readCursors();
     let directories: import("node:fs").Dirent[];
     try { directories = await readdir(homePath(this.options.dataRoot, "spaces"), { withFileTypes: true }); }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; directories = []; }
@@ -61,7 +64,9 @@ export class Subscriptions implements SubscriptionService {
       if (directory.isDirectory() && isSpaceId(directory.name)) await this.#loadSpace(directory.name);
     }
     // 启动对齐：来源已经登记的渠道，托管订阅按渠道记录重算一遍（没登记的等它登记时再对）。
-    for (const kind of this.#runtimes.keys()) await this.#alignKind(kind);
+    if (this.#runtimes.size) await this.options.secrets.transact(async () => {
+      for (const kind of this.#runtimes.keys()) await this.#alignKind(kind);
+    });
     await this.#refresh();
     this.#kick();
   }
@@ -102,6 +107,13 @@ export class Subscriptions implements SubscriptionService {
     });
     this.#tail = next.catch(() => undefined);
     return next;
+  }
+
+  // RPC writes already own both queues. Internal calls (including Space lifecycle)
+  // take the same queues in the same order, without a client revision.
+  #configure<T>(action: () => Promise<T>): Promise<T> {
+    if (this.#writing.getStore()?.active) return this.#mutate(action);
+    return this.serializeWrite(() => this.options.secrets.transact(() => this.#mutate(action)));
   }
 
   #mutate<T>(action: () => Promise<T>): Promise<T> {
@@ -150,7 +162,7 @@ export class Subscriptions implements SubscriptionService {
     });
   }
   create(spaceId: string, input: SubscriptionInput): Promise<SubscriptionSaved> {
-    return this.#mutate(() => this.#create(spaceId, input));
+    return this.#configure(() => this.#create(spaceId, input));
   }
   async #create(spaceId: string, input: SubscriptionInput, proposalId?: string): Promise<SubscriptionSaved> {
     const state = await this.#loadSpace(spaceId);
@@ -177,7 +189,7 @@ export class Subscriptions implements SubscriptionService {
     return this.#saved(this.#view(record), generated ? secret : undefined);
   }
   update(spaceId: string, subscriptionId: string, patch: SubscriptionPatch): Promise<SubscriptionSaved> {
-    return this.#mutate(async () => {
+    return this.#configure(async () => {
       const state = await this.#loadSpace(spaceId);
       const old = this.#subscription(state, subscriptionId);
       this.#assertNotManaged(old);
@@ -198,7 +210,7 @@ export class Subscriptions implements SubscriptionService {
     });
   }
   delete(spaceId: string, subscriptionId: string): Promise<void> {
-    return this.#mutate(async () => {
+    return this.#configure(async () => {
       const state = await this.#loadSpace(spaceId);
       this.#assertNotManaged(this.#subscription(state, subscriptionId));
       const data = { ...state.data, subscriptions: state.data.subscriptions.filter(item => item.id !== subscriptionId) };
@@ -221,15 +233,19 @@ export class Subscriptions implements SubscriptionService {
     const runtime = new SourceRuntime(
       { definition: structuredClone(registration.definition), plugin: registration.plugin }, // perf-allow: configuration CRUD or public snapshot; not a per-request journal clone
       {
-        get: async key => { await this.open(); return structuredClone(this.#global.sourceState[kind]?.[key]); }, // perf-allow: source cursor/configuration API; no session or event history
+        get: async key => { await this.open(); return structuredClone(this.#cursors[kind]?.[key]); }, // perf-allow: one source cursor
         set: (key, value) => this.#mutate(async () => {
-          const data = { ...this.#global, sourceState: { ...this.#global.sourceState, [kind]: { ...this.#global.sourceState[kind], [key]: structuredClone(value) } } }; // perf-allow: source cursor/configuration API; no session or event history
-          await this.#storage.writeGlobal(data); this.#global = data;
+          if (isDeepStrictEqual(this.#cursors[kind]?.[key], value)) return;
+          const next = { ...this.#cursors, [kind]: { ...this.#cursors[kind], [key]: structuredClone(value) } }; // perf-allow: one source cursor
+          await this.#storage.writeCursors(next);
+          this.#cursors = next;
         }),
         delete: key => this.#mutate(async () => {
-          const sourceState = { ...this.#global.sourceState[kind] }; delete sourceState[key];
-          const data = { ...this.#global, sourceState: { ...this.#global.sourceState, [kind]: sourceState } };
-          await this.#storage.writeGlobal(data); this.#global = data;
+          if (!Object.hasOwn(this.#cursors[kind] ?? {}, key)) return;
+          const next = { ...this.#cursors, [kind]: { ...this.#cursors[kind] } };
+          delete next[kind]![key];
+          await this.#storage.writeCursors(next);
+          this.#cursors = next;
         }),
       },
       event => this.#receive(kind, event),
@@ -237,7 +253,7 @@ export class Subscriptions implements SubscriptionService {
       () => "Source connection failed; check the source configuration",
     );
     this.#runtimes.set(kind, runtime);
-    this.#run(this.#mutate(async () => { await this.#alignKind(kind); await this.#refresh(); this.#kick(); }));
+    this.#run(this.#configure(async () => { await this.#alignKind(kind); await this.#refresh(); this.#kick(); }));
     return () => {
       if (this.#runtimes.get(kind) !== runtime) return;
       this.#runtimes.delete(kind);
@@ -254,7 +270,7 @@ export class Subscriptions implements SubscriptionService {
   }
   /** 一次保存就是整张表单：没给的 `routes`、`filter` 按默认（空）算，`replyAllowed` 默认打开；只有密钥「不给 = 保持原样」。 */
   saveChannel(input: ChannelInput): Promise<ChannelView> {
-    return this.#mutate(async () => {
+    return this.#configure(async () => {
       const registration = this.#source(input.kind);
       const { definition } = registration;
       if (!isChannelSource(definition)) throw new SpaceServiceError("INVALID_ARGUMENT", this.#t("channelNotSource", { source: definition.displayName }));
@@ -293,7 +309,7 @@ export class Subscriptions implements SubscriptionService {
     });
   }
   deleteChannel(channelId: string): Promise<void> {
-    return this.#mutate(async () => {
+    return this.#configure(async () => {
       if (!this.#global.accounts.some(account => account.id === channelId)) throw new SpaceServiceError("NOT_FOUND", this.#t("channelNotFound"));
       const data = { ...this.#global, accounts: this.#global.accounts.filter(account => account.id !== channelId) };
       await this.#persistSecret("account", channelId, undefined, () => this.#storage.writeGlobal(data)); this.#global = data;
@@ -471,7 +487,7 @@ export class Subscriptions implements SubscriptionService {
     });
   }
   decideProposal(spaceId: string, proposalId: string, decision: { decision: "reject" } | { decision: "approve"; subscription: SubscriptionInput }): Promise<SubscriptionSaved | null> {
-    return this.#mutate(async () => {
+    return this.#configure(async () => {
       const state = await this.#loadSpace(spaceId);
       const proposal = state.data.proposals.find(item => item.id === proposalId);
       if (!proposal) throw new SpaceServiceError("NOT_FOUND", "Subscription proposal does not exist");
@@ -499,30 +515,33 @@ export class Subscriptions implements SubscriptionService {
     });
   }
   forgetSpace(spaceId: string): Promise<void> {
-    return this.#mutate(async () => {
+    return this.serializeWrite(async () => {
       const state = await this.#loadSpace(spaceId);
-      // 渠道先去掉这个 Space：是默认 Space 就清空 `spaceId`，在 `routes` 里的几项删掉；再按渠道记录重算托管订阅。
-      const touched = this.#global.accounts.filter(account => account.spaceId === spaceId || Object.values(account.routes).includes(spaceId));
-      if (touched.length) {
-        const ids = new Set(touched.map(account => account.id));
-        const data: GlobalSubscriptions = {
-          ...this.#global,
-          accounts: this.#global.accounts.map(account => ids.has(account.id) ? withoutSpace(account, spaceId) : account),
-        };
-        await this.#storage.writeGlobal(data); this.#global = data;
-        for (const account of touched) await this.#syncChannel(account.id);
-      }
-      state.data.archived = true;
-      await this.#refresh();
-      for (const subscription of state.data.subscriptions) {
-        await this.#deleteSecret("subscription", subscription.id);
-        this.#subscriptionSpace.delete(subscription.id);
-        this.#statuses.delete(subscription.id);
-      }
-      // Drain deliveries that started before archive before closing/removing their log.
+      await this.options.secrets.transact(() => this.#mutate(async () => {
+        // 渠道先去掉这个 Space：是默认 Space 就清空 `spaceId`，在 `routes` 里的几项删掉；再按渠道记录重算托管订阅。
+        const touched = this.#global.accounts.filter(account => account.spaceId === spaceId || Object.values(account.routes).includes(spaceId));
+        if (touched.length) {
+          const ids = new Set(touched.map(account => account.id));
+          const data: GlobalSubscriptions = {
+            ...this.#global,
+            accounts: this.#global.accounts.map(account => ids.has(account.id) ? withoutSpace(account, spaceId) : account),
+          };
+          await this.#storage.writeGlobal(data); this.#global = data;
+          for (const account of touched) await this.#syncChannel(account.id);
+        }
+        state.data = { ...state.data, archived: true };
+        await this.#refresh();
+        for (const subscription of state.data.subscriptions) {
+          await this.#deleteSecret("subscription", subscription.id);
+          this.#subscriptionSpace.delete(subscription.id);
+          this.#statuses.delete(subscription.id);
+        }
+        await this.#storage.forgetSpace(spaceId);
+      }));
+      // Leave the settings queue before draining. A failed commit keeps the log open.
       await Promise.allSettled([...this.#inFlight].filter(([key]) => (JSON.parse(key) as string[])[0] === spaceId).map(([, task]) => task));
       await state.events.close();
-      await this.#storage.forgetSpace(spaceId);
+      await this.#storage.removeEvents(spaceId);
       this.#spaces.delete(spaceId);
       this.#observers.delete(spaceId);
     });

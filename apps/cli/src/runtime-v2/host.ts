@@ -43,7 +43,7 @@ export async function startRemoteHost(config: HostConfig, options: import("@acts
       const { createHostModelRoutes, createHostModelsPort, createNodeToolHostServices, resolveNodeHostNonoPath,
         resolveNodeHostPython, createHostModelConnectionPort } = await import("@actspace/agent-host/node-ports");
       const disabled = new Set(desktop ? [] : runtime.seedDisabledPlugins(config.plugins));
-      const disabledHost = new Set(desktop ? ["desktop-app", "headless-runner"] : runtime.SEED_DISABLED_HOST_ENTRIES);
+      const disabledHost = new Set(desktop ? ["headless-runner"] : runtime.SEED_DISABLED_HOST_ENTRIES);
       for (const row of recoveryCatalog) {
         if (!row.canDisable) continue;
         if (!desktop && settings.current.tools.plugins?.[row.id] === undefined && !config.plugins?.enable?.includes(row.id) && !config.plugins?.disable?.includes(row.id)) continue;
@@ -82,7 +82,7 @@ export async function startRemoteHost(config: HostConfig, options: import("@acts
             resolveCredential: () => settings.read("speech", "minimax"),
             subscribeSettings: (notify: () => void) => settings.subscribe(event => { if (event.changedNamespaces.includes("media")) notify(); }),
           },
-          "actspace.host.remote": {}, "host.approval": approvals, "host.artifacts": artifacts,
+          "actspace.host.remote": {}, "host.approval": approvals, "host.artifacts": hostArtifacts,
           // 服务器上的 Space 成员工具（`space-remote`）经它向电脑要结果、给工作区文件做快照、取每轮的 Space 上下文。
           [SPACE_REMOTE_HOST_PORT_ID]: hostModule.createSpaceRemoteHostPort({ desk, artifacts: hostArtifacts }),
           [MODELS_HOST_PORT_ID]: createHostModelsPort(settings),

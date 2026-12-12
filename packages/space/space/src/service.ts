@@ -909,7 +909,7 @@ export class SpaceManager implements SpaceService {
           JSON.stringify([
             id,
             run.noticeRunId ?? run.id,
-            run.outcome === "approval-wait" ? `approval-wait:${run.notificationKey}` : "finished",
+            run.outcome === "approval-wait" ? `approval-wait:${run.notificationKey}` : run.outcome,
           ]),
         )
         .digest("hex")}`,

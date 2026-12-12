@@ -27,6 +27,8 @@ import { TEXTS } from "./texts.js";
 import { SpaceManager } from "./service.js";
 import type { SpaceRuntimePort } from "./ports.js";
 
+export const SPACE_METHODS_VIEW = serviceView<Registry>(METHODS);
+export const SPACE_USAGE_VIEW = serviceView<{ getSpaceUsage(id: string): Promise<import("@actspace/shared").SpaceUsageStats> }>("stats.read-model");
 export const SPACE_HOST_VIEW = serviceView<{
   readonly dataRoot: string;
   readonly workspaceRoot: string;
@@ -145,9 +147,9 @@ export async function apply(ctx: CordisContext): Promise<void> {
     "space",
   );
   await service.ready();
-  const registry = getService(ctx, serviceView<Registry>(METHODS));
+  const registry = getService(ctx, SPACE_METHODS_VIEW);
   if (registry) removes.push(registerSpace(registry, service, board, id =>
-    requireService(ctx, serviceView<{ getSpaceUsage(id: string): Promise<import("@actspace/shared").SpaceUsageStats> }>("stats.read-model"), "Space usage").getSpaceUsage(id)));
+    requireService(ctx, SPACE_USAGE_VIEW, "Space usage").getSpaceUsage(id)));
   provideService(ctx, SPACE_SERVICE, service);
   // A caller can explicitly start recovery after Host mount. Calls during mount never inject agent.runtime.
   if (getService(ctx, APPLICATION_AGENT_RUNTIME_VIEW)) await service.start();

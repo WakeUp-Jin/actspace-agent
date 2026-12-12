@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { applySessionGrantEvent } from "@actspace/session-projection";
 import type { SessionHandle } from "@actspace/session-persistence";
-import type { ApprovalDecision, ApprovalRequest } from "@actspace/shared/runtime-v2";
+import { isRuntimeJsonValue, type ApprovalDecision, type ApprovalRequest } from "@actspace/shared/runtime-v2";
 import {
   HAND_DISCONNECT_GRACE_MS,
   type HandCallParams, type HandCallResult, type HandCancelParams, type HandCancelResult, type HandEvaluateParams, type HandEvaluateResult,
@@ -359,6 +359,7 @@ export class HandService {
 function recordKey(deviceId: string, sessionId: string, callId: string): string { return `${deviceId}\0${sessionId}\0${callId}`; }
 
 function descriptor(definition: NormalizedToolDefinition): HandToolDescriptor {
+  if (!isRuntimeJsonValue(definition.inputSchema)) throw new Error("Invalid hand tool input schema");
   return {
     name: definition.name, pluginId: definition.pluginId, description: definition.description, inputSchema: definition.inputSchema,
     effects: definition.effects, modes: definition.modes, concurrency: definition.concurrency, sensitiveArgumentPaths: definition.sensitiveArgumentPaths,

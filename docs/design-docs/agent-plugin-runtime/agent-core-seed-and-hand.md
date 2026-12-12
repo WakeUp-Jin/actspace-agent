@@ -182,7 +182,7 @@
 桌面端的落点：
 
 - 新插件 `tool-remote-hand`（新包，放在 packages/hand 下），在桌面端的 Harness 里加载。它通过一个新的 Host 端口拿数据，写法照 `deep-search` 的端口（`available()` + `createPorts()`）。
-- 端口由 `apps/desktop/src/main/runtime-v2/desktop-host-adapter.ts` 提供，背后是已有的 `remoteHosts`（`apps/desktop/src/main/remote-hosts/`）。Runtime 和 `remoteHosts` 在同一个主进程里，只是现在没有接上。
+- 远端连接由服务插件 `packages/connections/connections/src/` 管理，桌面通过 `apps/desktop/src/main/remote-hosts/desktop-adapter.ts` 转发。
 - 端口给出三样东西：当前有哪些手和它们的工具清单、清单变化的通知、对某台手调用一个方法（内部走已有的 `HostClient.call`）。
 
 ### 7.3 一次调用的全过程
@@ -363,7 +363,7 @@ curl -fsSL <安装脚本地址> | sh
 | `packages/subagent/subagent` | `explore` 预设加远端只读工具 |
 | `packages/web/tool-web`、`agent-host` 的工具端口 | 没有搜索 key 时不注册 `web_search` |
 | `packages/util/shared/src/host-protocol` | 新方法、新事件、`host.describe` 的共享类型 |
-| `apps/desktop/src/main/remote-hosts`、`runtime-v2/desktop-host-adapter.ts` | 接受 `ws://`；解析连接码；手的 Host 端口；审批和投影里的 `origin` |
+- `apps/cli/src/runtime-v2/host.ts` 为服务装配工具环境和授权范围。
 | `apps/desktop/src/renderer` | 设置页、添加流程、工具行和审批卡的服务器标签、远程会话三个面板 |
 | `scripts/` | npm 发布、平台子包、安装脚本 |
 | `docs/design-docs/agent-plugin-runtime/agent-host-guide.md` | 实现后按新行为重写启动和配对部分 |

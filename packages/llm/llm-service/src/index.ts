@@ -1,6 +1,7 @@
 export { ModelSettingsView } from "./model-settings.js";
 export { manifest } from "./manifest.js";
 export { apply } from "./plugin.js";
+export { LLM_METHODS_VIEW } from "./host.js";
 export * from "./activation-lease.js";
 export * from "./adapter.js";
 export * from "./auxiliary-request.js";

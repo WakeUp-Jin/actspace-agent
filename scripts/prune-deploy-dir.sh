@@ -8,5 +8,17 @@ set -euo pipefail
 dir="${1:?usage: prune-deploy-dir.sh <deploy dir>}"
 keep=( -type d \( -path "*/dist/plugin-sources" -o -path "*/dist/package-sources" -o -path "*/dist/plugin-types" \) -prune )
 
+# pnpm deploy leaves self-links pointing back to the workspace. They break strict bundle verification.
+for link in "${dir}/node_modules/.pnpm/node_modules/@actspace/desktop" \
+            "${dir}/service/node_modules/.pnpm/node_modules/@actspace/agent-cli"; do
+  if [[ -L "${link}" ]]; then
+    # The workspace still exists in staging. The same link dangles after copying into Resources.
+    case "$(readlink "${link}")" in
+      */apps/desktop|*/apps/cli) unlink "${link}" ;;
+      *) if [[ ! -e "${link}" ]]; then unlink "${link}"; fi ;;
+    esac
+  fi
+done
+
 find "${dir}" \( "${keep[@]}" \) -o -type d -name test -prune -exec rm -rf {} +
 find "${dir}" \( "${keep[@]}" \) -o -type f \( -name "*.map" -o -name "*.d.ts" -o -name "*.d.mts" \) -exec rm -f {} +

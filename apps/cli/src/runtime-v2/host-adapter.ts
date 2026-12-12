@@ -40,14 +40,15 @@ async function bootCliAttempt(options: BootCliOptions, runtime: Awaited<ReturnTy
   const composition = runtime.createProfileComposition(runtime.RUNTIME_PROFILE_IDS.headless, host);
   const toolModule = await import("@actspace/agent-host/node-ports");
   const artifacts = options.persistentArtifacts === false ? await NodeArtifactStore.ephemeral() : new NodeArtifactStore(options.dataRoot);
-  const readArtifact = artifacts.readForSession.bind(artifacts);
-  const routes = options.mock
-    ? [{ routeId: "default", providerId: "mock", credentialRef: "mock", defaults: {}, modelPattern: "*", adapter: new NodeLlmAdapter({ mock: true, model, provider: { providerId: "mock", route: "openai-completions", baseUrl: "http://127.0.0.1" }, readArtifact }) }]
-    : createHostModelRoutes(settings, { readArtifact });
-  const credentials = { resolve: async () => ({}) };
   const disposeResources = onceAsync(async () => { await artifacts.dispose(); });
-  const sandbox = { nonoPath: toolModule.resolveNodeHostNonoPath(process.env, CLI_REPO_ROOT), sandboxInherited: options.sandboxInherited === true, dataRoot: options.dataRoot };
+  let shutdown: (() => Promise<unknown>) | undefined;
   try {
+    const readArtifact = artifacts.readForSession.bind(artifacts);
+    const routes = options.mock
+      ? [{ routeId: "default", providerId: "mock", credentialRef: "mock", defaults: {}, modelPattern: "*", adapter: new NodeLlmAdapter({ mock: true, model, provider: { providerId: "mock", route: "openai-completions", baseUrl: "http://127.0.0.1" }, readArtifact }) }]
+      : createHostModelRoutes(settings, { readArtifact });
+    const credentials = { resolve: async () => ({}) };
+    const sandbox = { nonoPath: toolModule.resolveNodeHostNonoPath(process.env, CLI_REPO_ROOT), sandboxInherited: options.sandboxInherited === true, dataRoot: options.dataRoot };
     const approval = new CliApprovalBroker(options.approveAll === true);
     const capabilities = host.capabilityCeiling;
     const capabilitySet = Object.freeze({
@@ -89,12 +90,13 @@ async function bootCliAttempt(options: BootCliOptions, runtime: Awaited<ReturnTy
       cordis: { configPath: runtime.runtimeCordisConfigPath(), admission: await runtime.inspectCordisAdmission() },
       disposePlugins: disposeResources,
     });
+    shutdown = () => profile.shutdown();
     const { getService, HARNESS_CONTROL_SERVICE } = runtime;
     const control = getService(profile.context, HARNESS_CONTROL_SERVICE);
     for (const skipped of control?.startupReport()?.skipped ?? []) reportSkippedBundle(skipped.bundle);
     return Object.freeze({ profile, approval, artifacts });
   } catch (error) {
-    await disposeResources().catch(() => undefined);
+    await runtime.cleanupFailedStartup(error, [shutdown ?? disposeResources]);
     throw error;
   }
 }

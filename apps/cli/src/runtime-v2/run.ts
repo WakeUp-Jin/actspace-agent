@@ -24,7 +24,7 @@ export async function runCommand(options: RuntimeRunCommandOptions, io: RunIo = 
   const source = resolveRuntimeDataRoot(options.dataDir, io.env);
   const module = await import("@actspace/agent-host");
   if (options.persist || options.resume !== undefined)
-    return module.withOfflineSettings(source, settings => runInRoot(options, io, source, settings));
+    return module.withOfflineSettings(source, (settings, retainLease) => runInRoot(options, io, source, settings, retainLease));
   const root = await mkdtemp(resolve(tmpdir(), "actspace-run-"));
   try {
     if (options.harness && !options.foreignArtifacts) {
@@ -38,7 +38,7 @@ export async function runCommand(options: RuntimeRunCommandOptions, io: RunIo = 
   } finally { await rm(root, { recursive: true, force: true }); }
 }
 
-async function runInRoot(options: RuntimeRunCommandOptions, io: RunIo, dataRoot: string, settings: import("@actspace/agent-host").ServiceSettings): Promise<RuntimeCliArtifactResult> {
+async function runInRoot(options: RuntimeRunCommandOptions, io: RunIo, dataRoot: string, settings: import("@actspace/agent-host").ServiceSettings, retainLease?: () => void): Promise<RuntimeCliArtifactResult> {
   const workspace = await resolveWorkspace(options.workspace, io.cwd?.() ?? process.cwd()); const input = await resolveInput(options, io); const persistent = options.persist === true || options.resume !== undefined;
   const startedAt = (io.now?.() ?? new Date()).toISOString();
   let pinnedHarness = options.harness === undefined ? undefined : await readPinnedHarness(options.harness, options.dataDir ? resolve(options.dataDir) : dataRoot);
@@ -53,13 +53,14 @@ async function runInRoot(options: RuntimeRunCommandOptions, io: RunIo, dataRoot:
   let activeSessionId: string | undefined;
   let activeAbort: (() => boolean) | undefined;
   const booted = await bootCli({ settings, onForceCleanup: io.onForceCleanup, kind: "cli-run", workspace, dataRoot, persistentArtifacts: persistent, permissionMode: options.permissionMode, permissionModeExplicit: options.permissionModeExplicit, sandboxInherited: options.sandboxInherited, approveAll: options.approveAll, pinnedHarness, mock: options.mock, model: options.model, headlessInput: input, headlessSessionId: options.resume, env: io.env, onHeadlessSession: (sessionId, abort) => { activeSessionId = sessionId; activeAbort = abort; io.onControl?.({ sessionId, agentRunId: sessionId, abort }); }, onLiveEvent: (event) => io.onLiveEvent?.({ ...event, schemaVersion: 1, runtimeInstanceId, liveSeq: liveSeq++, throughJournalSeq }) }).catch((error: unknown) => {
+    if (error instanceof Error && error.name === "StartupCleanupError") throw error;
     // Cordis startup wraps plugin failures; a pinned selection that cannot run keeps its own code.
     for (let cause = error; cause instanceof Error; cause = cause.cause)
       if ((cause as { code?: unknown }).code === "HARNESS_SELECTION_INVALID") throw new CliError(cause.message, "HARNESS_SELECTION_INVALID", 3);
     throw error;
   });
-  runtimeInstanceId = booted.profile.getState().runtimeInstanceId;
   try {
+    runtimeInstanceId = booted.profile.getState().runtimeInstanceId;
     if (io.isInterrupted?.()) activeAbort?.();
     try {
       const runner = profileService(booted.profile, "headless.runner");
@@ -84,7 +85,10 @@ async function runInRoot(options: RuntimeRunCommandOptions, io: RunIo, dataRoot:
       return { schemaVersion: 1, ok: false, status: "aborted", exitCode: io.interruptionExitCode?.() ?? 130, sessionId: activeSessionId ?? options.resume ?? "unknown", agentRunId: activeSessionId ?? options.resume ?? "unknown", finalText: "", messageCount: 0, eventCount: 0, permissionMode: options.permissionMode, workspace, startedAt, endedAt: (io.now?.() ?? new Date()).toISOString(), persistent, error: { code: "ABORTED", message: error instanceof Error ? error.message : String(error) } };
     }
   } finally {
-    await booted.profile.shutdown().catch((error) => io.onDiagnostic?.("SHUTDOWN_INCOMPLETE", error instanceof Error ? error.message : String(error)));
+    await booted.profile.shutdown().catch(error => {
+      retainLease?.();
+      io.onDiagnostic?.("SHUTDOWN_INCOMPLETE", error instanceof Error ? error.message : String(error));
+    });
   }
 }
 

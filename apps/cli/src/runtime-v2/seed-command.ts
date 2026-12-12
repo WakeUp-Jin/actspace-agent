@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { assertNoLegacyPathEnv } from "@actspace/shared";
@@ -27,7 +28,7 @@ async function readManagement(configPath: string): Promise<Management> {
   return { dataRoot: resolve(dirname(configPath), raw.dataRoot) };
 }
 
-async function admin(io: SeedCommandIo, management: Management, command: "status" | "pair" | "devices" | "revoke" | "stop", options: { deviceId?: string; force?: boolean } = {}): Promise<unknown> {
+async function admin(io: SeedCommandIo, management: Management, command: "status" | "pair-endpoint" | "pair" | "devices" | "revoke" | "stop", options: { deviceId?: string; force?: boolean; endpoint?: {address:string; port:number} } = {}): Promise<unknown> {
   const module = await (io.loadHost ?? (() => dynamicImport("@actspace/agent-host")))();
   try { return await module.requestHostAdmin(management.dataRoot, command, options); }
   catch (error) {
@@ -128,16 +129,24 @@ async function pair(args: string[], configPath: string, io: SeedCommandIo): Prom
   expectNoArgs(args, "pair");
   if (sshAlias !== undefined && !SSH_ALIAS_PATTERN.test(sshAlias)) throw new Error("--ssh-alias must be an SSH config alias: letters, digits, dots, underscores and hyphens, starting with a letter or digit");
   const management = await readManagement(configPath);
-  const issued = await admin(io, management, "pair");
-  if (!isRecord(issued) || typeof issued.code !== "string") throw new Error("Invalid pairing response");
-  if (!isRecord(issued.endpoint)) throw new Error("Enable the desktop external listener before pairing.");
-  const { address, port } = issued.endpoint;
+  const current = await admin(io, management, "pair-endpoint");
+  if (!isRecord(current) || !isRecord(current.endpoint)) throw new Error("Enable the desktop external listener before pairing.");
+  const { address, port } = current.endpoint;
   if (typeof address !== "string" || typeof port !== "number" || !Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error("Invalid pairing endpoint");
   }
   const local = ["127.0.0.1", "::1", "localhost"].includes(address);
   if (local && explicit !== undefined && explicit !== address) throw new Error("The running listener is local. Use --ssh-alias without --address.");
   const target = await connectionAddress({ ...(explicit === undefined ? {} : { explicit }), listen: address, ...(io.route ? { route: io.route } : {}) });
+  const ip = isIP(target.address);
+  const domain = target.address.length <= 253 && /[a-z]/i.test(target.address) &&
+    target.address.split(".").every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label));
+  if ((!ip && !domain) || target.address === "0.0.0.0" ||
+      (ip === 6 && (target.address.includes("%") || new URL(`http://[${target.address}]`).hostname === "[::]"))) {
+    throw new Error("Invalid pairing address");
+  }
+  const issued = await admin(io, management, "pair", { endpoint: { address, port } });
+  if (!isRecord(issued) || typeof issued.code !== "string") throw new Error("Invalid pairing response");
   const direct = formatConnectionCode({ kind: "direct", host: target.address, port, code: issued.code });
   if (sshAlias === undefined) io.stdout(`Connection code (valid 10 minutes, one use):\n\n  ${direct}\n\n`);
   else {

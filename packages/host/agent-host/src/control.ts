@@ -20,7 +20,10 @@ export class ExternalListener {
     try { await server.listen(); return server; }
     catch (error) { await server.close(); throw error; }
   }
-  endpoint() {
+  withEndpoint<T>(action: (endpoint: {address:string; port:number} | undefined) => Promise<T>) {
+    return this.#gate.run(() => action(this.endpoint()));
+  }
+  private endpoint() {
     if (!this.#gateway) return undefined;
     const { address, port } = this.settings.listener;
     return { address, port };

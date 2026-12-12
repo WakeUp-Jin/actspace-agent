@@ -1,5 +1,8 @@
 import { expect, it } from "vitest";
-import { TaskLedger, taskCodecs } from "@actspace/agent-service";
+import { AgentApplication, AgentService, TaskLedger, taskCodecs, type RunFactory } from "@actspace/agent-service";
+import { createCordisRoot } from "@actspace/cordis-adapter";
+import { AgentScope } from "@actspace/scope";
+import { MainAgentInbox } from "@actspace/agent";
 import { createCoreCodecRegistry, createSessionHeader, remoteSubmissionCodec } from "@actspace/session-journal";
 import { applySessionRecovery, SessionHandle } from "@actspace/session-persistence";
 import { coreEvent, type TaskRecord } from "@actspace/shared/runtime-v2";
@@ -71,7 +74,7 @@ function server(accepted: string[] = [], running = false) {
       if (params.op === "stop") {
         if (!lost) { lost = true; throw new Error("lost stop"); }
         running = false;
-        for (const task of tasks) task.state = "cancelled";
+        for (const [index, task] of tasks.entries()) tasks[index] = { ...task, state: "cancelled" };
       }
       return { snapshot: snapshot() };
     },
@@ -166,4 +169,201 @@ it("never resubmits after durable stop at any cut, and retries cancellation only
     expect(live.calls.filter(c => c.params.op === "stop").map(c => c.params.runId)).toEqual(["target", "target"]);
     expect(live.calls.some(c => c.method === "tasks.submit")).toBe(false);
   }
+});
+
+function gatedService(session: SessionHandle, port?: RemoteServerPort) {
+  let release!: () => void, entered!: () => void;
+  const acquiring = new Promise<void>(resolve => { entered = resolve; });
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const inbox = new MainAgentInbox(session);
+  const received: string[][] = [];
+  const factory: RunFactory = { create: async () => ({
+    execute: async () => {
+      received.push((await inbox.claim()).map(item => item.messageId));
+      return { outcome: "completed", value: null };
+    }, dispose: async () => {},
+  }) };
+  const service = new AgentService({
+    openSession: async () => session, harnessId: () => "main", readConfiguration: () => ({ mode: "agent" }),
+    hasPendingNotifications: () => inbox.hasPendingNotifications(),
+    reconcileStops: port ? (s, taskId) => reconcileRemoteStops(s, port, 80, 1, taskId) : undefined,
+    acquire: async () => {
+      entered(); await gate;
+      return { ...harness, scope: new AgentScope("test"), context: {}, getService: <T>() => factory as T, release: async () => {} };
+    },
+  });
+  return { service, release, acquiring, inbox, received };
+}
+
+async function application(service: AgentService) {
+  const root = await createCordisRoot();
+  root.context.provide?.("session.runtime", {});
+  root.context.provide?.("agent.runtime", { runs: { service } });
+  return { root, app: new AgentApplication(root.context) };
+}
+
+it.each(["stop", "cancel", "offline", "offline-command"] as const)("checks the remote before returning from a reserved observation %s", async op => {
+  const ledger = await reopen((await sequence()).slice(0, 6));
+  const mock = server(["run1"], true);
+  const f = gatedService(ledger.session, mock.port);
+  try {
+    await f.service.recoverSession(sessionId, () => true);
+    await f.acquiring;
+    const { queue, revision } = await f.service.snapshot(sessionId);
+    if (op === "offline" || op === "offline-command") {
+      mock.port.status = () => "offline";
+      if (op === "offline-command") {
+        const { root, app } = await application(f.service);
+        try {
+          const result = await app.taskCommand({ op: "cancel", sessionId, taskId: queue[0], revision });
+          expect(result.error).toContain("尚未确认");
+          expect(result.snapshot.tasks.at(-1)?.state).toBe("cancelled");
+        } finally { await root.dispose(); }
+      } else await expect(f.service.stopCurrent(sessionId, queue[0])).rejects.toThrow(/尚未确认/);
+      mock.port.status = () => "connected";
+      await f.service.wakePendingSessions([sessionId], { resumePaused: false });
+    } else if (op === "cancel") {
+      await f.service.cancel(sessionId, queue[0], revision);
+    } else expect(await f.service.stopCurrent(sessionId, queue[0])).toBe(true);
+    expect(mock.calls.filter(c => c.params.op === "stop").map(c => c.params.runId)).toEqual(["target", "target"]);
+    f.release();
+    await f.service.waitForIdle(sessionId);
+    expect(f.received).toEqual([]);
+    expect((await f.service.snapshot(sessionId)).tasks.at(-1)?.state).toBe("cancelled");
+  } finally { f.release(); await f.service.dispose(); }
+});
+
+async function execution(attempts = 0, insert = false) {
+  const session = fresh();
+  const ledger = await TaskLedger.open(session);
+  await ledger.submit("run1", "ORIGINAL");
+  for (let n = 0; n <= attempts; n++) {
+    const id = `first${n}`;
+    await ledger.start(ledger.snapshot().queue[0], id, harness, {});
+    if (insert && n === 0) {
+      const extra = (await ledger.submit("run1:in:2", "EXTRA")).task;
+      await ledger.designate(extra.taskId, id, ledger.snapshot().revision);
+      await ledger.claimSupplement(id);
+    }
+    await ledger.finish(id, "interrupted");
+    await ledger.restart();
+  }
+  return ledger;
+}
+
+it.each(["finish", "operation-finish"] as const)("withdraws unclaimed restart mail when %s records cancellation", async op => {
+  const ledger = await execution();
+  const taskId = ledger.snapshot().queue[0];
+  const inbox = new MainAgentInbox(ledger.session);
+  expect(inbox.pending().map(item => item.messageId)).toEqual(["notice:first0"]);
+  if (op === "finish") {
+    await ledger.start(taskId, "cancelled-before-claim", harness, {});
+    await ledger.finish("cancelled-before-claim", "cancelled");
+  } else {
+    await ledger.startOperation(taskId);
+    await ledger.finishOperation(taskId, "cancelled");
+  }
+  expect(inbox.pending()).toEqual([]);
+  const events = ledger.session.journal.events;
+  const cut = events.findIndex(event => Reflect.get(Object(event.data), "op") === op && Reflect.get(Object(event.data), "outcome") === "cancelled");
+  expect(cut).toBeGreaterThan(0);
+  const reopened = await reopen(events.slice(0, cut + 1));
+  expect(new MainAgentInbox(reopened.session).pending()).toEqual([]);
+  expect(reopened.snapshot().queue).toEqual([]);
+});
+
+it.each(["stop", "cancel"] as const)("withdraws only restart mail after %s including a torn discard", async op => {
+  const ledger = await execution();
+  const f = gatedService(ledger.session);
+  try {
+    await f.service.recoverSession(sessionId);
+    await f.acquiring;
+    const { queue, revision } = await f.service.snapshot(sessionId);
+    const letter = await f.inbox.enqueue("unrelated");
+    if (op === "stop") await f.service.stopCurrent(sessionId, queue[0]);
+    else await f.service.cancel(sessionId, queue[0], revision);
+    expect(f.inbox.pending().map(item => item.messageId)).toEqual([letter.messageId]);
+    const events = ledger.session.journal.events;
+    const cut = events.findIndex(event => Reflect.get(Object(event.data), "op") === op);
+    const again = await reopen(events.slice(0, cut + 1));
+    expect(new MainAgentInbox(again.session).pending().map(item => item.messageId)).toEqual([letter.messageId]);
+    await f.inbox.discard(letter.messageId);
+    f.release();
+    await f.service.waitForIdle(sessionId);
+    expect((await f.service.snapshot(sessionId)).tasks).toHaveLength(2);
+    await f.service.submit(sessionId, "new", "NEW");
+    await f.service.waitForIdle(sessionId);
+    expect(f.received).toEqual([[]]);
+  } finally { f.release(); await f.service.dispose(); }
+});
+
+it("confirms cancellation against a live execution queue without waking from the cancelled notice", async () => {
+  const ledger = await execution();
+  const f = gatedService(ledger.session);
+  const proxy = await reopen((await sequence()).slice(0, 6));
+  await proxy.cancel(proxy.snapshot().queue[0], proxy.snapshot().revision);
+  const { root, app } = await application(f.service);
+  try {
+    await f.service.recoverSession(sessionId);
+    await f.acquiring;
+    const mock = server();
+    mock.port.call = async (_, method, params) => {
+      expect(method).toBe("tasks.command");
+      if (params.op === "cancel") return app.taskCommand({ sessionId, op: "cancel", taskId: String(params.taskId), revision: Number(params.revision) });
+      return app.taskCommand({ sessionId, op: "snapshot" });
+    };
+    expect(await reconcileRemoteStops(proxy.session, mock.port, 100, 1)).toBe(true);
+    expect((await f.service.snapshot(sessionId)).tasks.at(-1)?.state).toBe("cancelled");
+    f.release();
+    await f.service.waitForIdle(sessionId);
+    expect(f.received).toEqual([]);
+    expect(f.inbox.pending()).toEqual([]);
+    expect((await f.service.snapshot(sessionId)).tasks).toHaveLength(2);
+  } finally { f.release(); await f.service.dispose(); await root.dispose(); }
+});
+
+it.each(["offline", "host.describe", "sessions.create", "sessions.update", "sessions.observe"])("resumes the original pre-intent input after %s disconnect", async stage => {
+  const source = await sequence();
+  const ledger = await reopen(source.slice(0, source.findIndex(e => e.type === remoteSubmissionCodec.type)));
+  const mock = server();
+  let online = stage !== "offline", dropped = false, subscribed = false;
+  const port: RemoteServerPort = { ...mock.port, status: () => online ? "connected" : "offline",
+    subscribe: listener => { subscribed = online; return mock.port.subscribe(listener); },
+    call: async (id, method, params) => {
+      if (!online || (!dropped && method === stage)) { dropped = true; throw new Error("disconnected"); }
+      return mock.port.call(id, method, params);
+    } };
+  const result = wake(ledger, port);
+  await new Promise(resolve => setTimeout(resolve, 10));
+  online = true;
+  expect((await result).reason).toBe("completed");
+  expect(subscribed).toBe(true);
+  expect(mock.calls.filter(c => c.method === "tasks.submit").map(c => [c.params.submissionId, c.params.content])).toEqual([["run1", "ORIGINAL"]]);
+});
+
+it.each([false, true])("settles observation and stop after three restarts (claimed insert %s)", async insert => {
+  const snapshot = (await execution(3, insert)).snapshot();
+  expect(snapshot).toMatchObject({ paused: true, queue: [] });
+  const mock = server();
+  const port: RemoteServerPort = { ...mock.port, call: async (id, method, params) => {
+    if (method === "sessions.observe") return { subscriptionId: "s", snapshot: { tasks: snapshot, observation: { snapshot: { throughJournalSeq: 0 } } } };
+    if (method === "tasks.command") return { snapshot };
+    return mock.port.call(id, method, params);
+  } };
+  const source = await sequence();
+  const prefix = source.slice(0, insert ? source.findIndex(e => Reflect.get(Object(e.data), "op") === "stop") : 6);
+  const ledger = await reopen(prefix);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort("host-shutdown"), 200);
+  try {
+    const result = await runRemoteTurn({ session: ledger.session, port, hostId: "server", agentRunId: "run2", messageId: "msg",
+      content: "", wake: true, signal: controller.signal, cwd: "/unused", permissionMode: () => "default", pollMs: 1 });
+    expect(result).toMatchObject({ reason: "failed", error: expect.stringContaining("暂停") });
+    expect(mock.calls.some(c => c.method === "tasks.submit")).toBe(false);
+    const stopped = await reopen(prefix);
+    await stopped.cancel(stopped.snapshot().queue[0], stopped.snapshot().revision);
+    const incomplete = { ...snapshot, tasks: snapshot.tasks.slice(0, -1) };
+    expect(await reconcileRemoteStops(stopped.session, { ...port, call: async () => ({ snapshot: incomplete }) }, 5, 1)).toBe(false);
+    expect(await reconcileRemoteStops(stopped.session, port, 50, 1)).toBe(true);
+  } finally { clearTimeout(timer); }
 });

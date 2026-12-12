@@ -57,9 +57,6 @@
 - id: agent-host
   name: "@actspace/agent-host/plugin"
   inject: [session.runtime, agent.runtime]
-- id: desktop-app
-  name: "@actspace/desktop-app/plugin"
-  inject: [context.texts, session.runtime, agent.runtime, llm.service, llm.auxiliary-requests]
 - id: english-learning
   name: "@actspace/english-learning/plugin"
   inject: [context.texts, session.runtime]

@@ -10,7 +10,7 @@ import { customLoaderRowId } from "../profiles/composition.js";
 import { lowerChoice } from "../harness/launch-choice.js";
 import { harnessArtifactRoot, loadHostSelection } from "../profiles/host-selection.js";
 import { RuntimeProfileConflictError } from "./errors.js";
-import { getService } from "@actspace/cordis-adapter";
+import { getService, StartupCleanupError } from "@actspace/cordis-adapter";
 import { AGENT_RUNTIME_SERVICE } from "../service-keys.js";
 import type { BootedRuntimeProfile } from "./boot.js";
 
@@ -53,7 +53,7 @@ export async function launchApprovedReadOnly<T>(options: { dataRoot: string; boo
       hostSelection = await loadHostSelection(options.dataRoot, selection);
       return await options.boot({ launch: { level: selection ? "approved" : "builtin", ...(selection ? { selection } : {}), refreshed: true, readOnly: true }, ...(hostSelection ? { hostSelection } : {}) });
     } catch (error) {
-      if (!selection) throw error;
+      if (!selection || error instanceof StartupCleanupError) throw error;
       const text = errorText(error);
       const plugin = culprit(error, hostSelection);
       const bundle = Object.keys(selection.bundles).find(name => plugin === `custom.${name}` || text.includes(selection!.bundles[name]!) || text.includes(`bundle "${name}"`));
@@ -149,8 +149,8 @@ export async function launchWithFallback<T>(options: LaunchOptions<T>): Promise<
       attempt = { launch: { ...refreshed, refreshed: true, sharedModules: modules, customDisabled: options.customDisabled }, ...(hostSelection ? { hostSelection } : {}) };
       value = await options.boot(attempt);
     } catch (error) {
-      if (error instanceof RuntimeProfileConflictError) {
-        // Another process holds the profile: not this selection's failure.
+      if (error instanceof RuntimeProfileConflictError || error instanceof StartupCleanupError) {
+        // A retry would run while an earlier profile may still own resources.
         try { await clearTrying(dataRoot); } catch (cause) { options.onError?.(cause); }
         throw error;
       }

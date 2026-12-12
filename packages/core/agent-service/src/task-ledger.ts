@@ -41,6 +41,8 @@ export class TaskLedger {
     // Finish prior acceptance before acknowledging even a duplicate request.
     await session.flush();
     const prior = restartState(session);
+    // A crash can leave just the stop/cancel prefix. Repair before any wake or claim.
+    if (prior.withdraw && prior.notices.size) await ledger.#commit(ledger.#withdraw());
     const run = ledger.#snapshot.runs.find(item => item.state === "running");
     if (run) {
       const initial = ledger.#task(run.taskId);
@@ -77,7 +79,15 @@ export class TaskLedger {
     return ledger;
   }
   stop(taskId: string, runId: string): Promise<void> {
-    return this.#serialize(() => this.#commit([eventCandidate(TASK_EVENT, { op: "stop", sessionId: this.session.header.sessionId, taskId, runId })]));
+    return this.#serialize(() => this.#commit([eventCandidate(TASK_EVENT, { op: "stop", sessionId: this.session.header.sessionId, taskId, runId }),
+      ...this.#withdraw(taskId)]));
+  }
+
+  #withdraw(taskId?: string): SessionEventCandidateV1[] {
+    const state = restartState(this.session);
+    if (taskId && state.pending?.taskId !== taskId && state.activeTask !== taskId) return [];
+    return [...state.notices].map(messageId => coreEvent("agent/inbox/spliced",
+      { operation: "discard", messageId, target: "next-step", reason: "restart-cancelled" }));
   }
 
   /** Startup only. A crash after either flush re-enters here with the same durable identity. */
@@ -155,7 +165,8 @@ export class TaskLedger {
   cancel(taskId: string, expectedRevision: number): Promise<TaskSnapshot> {
     return this.#serialize(async () => {
       this.#revision(expectedRevision); this.#pending(taskId);
-      await this.#commit([eventCandidate(TASK_EVENT, { op: "cancel", sessionId: this.session.header.sessionId, taskId })]);
+      await this.#commit([eventCandidate(TASK_EVENT, { op: "cancel", sessionId: this.session.header.sessionId, taskId }),
+        ...this.#withdraw(taskId)]);
       return this.#snapshot;
     });
   }
@@ -213,7 +224,10 @@ export class TaskLedger {
     });
   }
   finishOperation(taskId: string, outcome: RunOutcome, result: RuntimeJsonValue = null): Promise<void> {
-    return this.#serialize(() => this.#commit([eventCandidate(TASK_EVENT, { op: "operation-finish", sessionId: this.session.header.sessionId, taskId, outcome, result })]));
+    return this.#serialize(() => this.#commit([
+      eventCandidate(TASK_EVENT, { op: "operation-finish", sessionId: this.session.header.sessionId, taskId, outcome, result }),
+      ...(outcome === "cancelled" ? this.#withdraw(taskId) : []),
+    ]));
   }
   finish(runId: string, outcome: RunOutcome, result: RuntimeJsonValue = null): Promise<TaskSnapshot> {
     return this.#serialize(async () => {
@@ -221,6 +235,7 @@ export class TaskLedger {
       await this.#commit([
         ...this.#returnEvents(runId),
         eventCandidate(RUN_EVENT, { op: "finish", sessionId: this.session.header.sessionId, runId, outcome, result }),
+        ...(outcome === "cancelled" && restartState(this.session).attempt > 0 ? this.#withdraw() : []),
       ]);
       return this.#snapshot;
     });

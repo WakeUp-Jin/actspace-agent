@@ -111,6 +111,9 @@ it("describes a server without a model as a hand, and one with a model as an age
   const described = await full.dispatch("host.describe", {}, context) as { role: string; defaultModel?: string; capabilities: Record<string, unknown> };
   expect(described).toMatchObject({ role: "agent", defaultModel: "p/m" });
   expect(described.capabilities.hand).toBeUndefined();
+  const cleared = fixtureRpc({ state: () => "ready", config: { ...WITH_MODEL, defaultModel: undefined }, application: {} } as unknown as HostRpcOptions);
+  expect(await cleared.dispatch("host.describe", {}, context)).toMatchObject({ role: "hand", models: [{ id: "p/m" }] });
+  await expect(cleared.dispatch("sessions.create", { workspaceId: "main" }, context)).rejects.toThrow(/NO_MODEL_CONFIGURED/);
 });
 
 it("creates a session under an Agent from the roster (ownership goes to createMainSession), and refuses an unknown Agent or a Host without a roster", async () => {
@@ -247,13 +250,14 @@ it("accepts the installed key, API name and connection route through configure",
   await expect(rpc.dispatch("tasks.command", { sessionId: "s", op: "configure", configuration: { model: key, connectionId: "two" } }, context)).rejects.toThrow(/published/);
 });
 
-it("admits runnable engines without a default model for both creation and submission", async () => {
+it.each([NO_MODEL, WITH_MODEL, { ...WITH_MODEL, defaultModel: undefined }])("checks engine readiness for creation and submission with %j", async config => {
   const registry = new HostMethodRegistry();
   let runnable = true;
   registry.add("agents.get", 1, async () => ({ ok: true, value: { id: "agt_codex", scope: "global", engine: "codex", runnable } }));
   const submitTask = vi.fn();
-  const rpc = fixtureRpc({ registry, config: NO_MODEL, state: () => "ready", agents: { refuseNewSession: async () => null },
-    application: { createMainSession: async () => ({ sessionId: "s" }), inspectSession: async () => ({ ownerAgentId: "agt_codex" }),
+  const rpc = fixtureRpc({ registry, config, state: () => "ready", agents: { refuseNewSession: async () => null },
+    application: { createMainSession: async () => ({ sessionId: "s" }), inspectSession: async () => ({ ownerAgentId: "agt_codex",
+      ...(config.providers.length ? { modelSelection: { model: "p/m" } } : {}) }),
       submitTask, taskCommand: async () => ({ snapshot: { tasks: [] } }) }, observations: { publish() {} } } as unknown as HostRpcOptions);
   const create = () => rpc.dispatch("sessions.create", { workspaceId: "main", agentId: "agt_codex" }, context);
   const submit = () => rpc.dispatch("tasks.submit", { sessionId: "s", submissionId: "id", content: "work" }, context);
@@ -263,4 +267,30 @@ it("admits runnable engines without a default model for both creation and submis
   runnable = false;
   await expect(create()).rejects.toThrow(/NO_MODEL_CONFIGURED/);
   await expect(submit()).rejects.toThrow(/NO_MODEL_CONFIGURED/);
+  await expect(create()).rejects.toThrow(/外部引擎不可用/);
+  await expect(submit()).rejects.toThrow(/外部引擎不可用/);
+  expect(submitTask).toHaveBeenCalledOnce();
+});
+
+it("keeps an independently bound instance usable after clearing the default", async () => {
+  const registry = new HostMethodRegistry();
+  const config = { ...WITH_MODEL, defaultModel: undefined };
+  registry.add("agents.get", 1, async () => ({ ok: true, value: { id: "agt_bound", scope: "global", runnable: true } }));
+  const createMainSession = vi.fn(async () => ({ sessionId: "s" })), submitTask = vi.fn();
+  const rpc = fixtureRpc({ registry, config, state: () => "ready", agents: { refuseNewSession: async () => null },
+    application: { createMainSession, inspectSession: async () => ({ ownerAgentId: "agt_bound" }),
+      submitTask, taskCommand: async () => ({ snapshot: { tasks: [] } }) }, observations: { publish() {} } } as unknown as HostRpcOptions);
+  expect(await rpc.dispatch("host.describe", {}, context)).toMatchObject({ role: "hand", models: [{ id: "p/m" }] });
+  await expect(rpc.dispatch("sessions.create", { workspaceId: "main" }, context)).rejects.toThrow(/NO_MODEL_CONFIGURED/);
+  await rpc.dispatch("sessions.create", { workspaceId: "main", agentId: "agt_bound" }, context);
+  await rpc.dispatch("tasks.submit", { sessionId: "s", submissionId: "id", content: "work" }, context);
+  expect(createMainSession).toHaveBeenCalledOnce();
+  expect(submitTask).toHaveBeenCalledOnce();
+});
+
+it("refuses an unverified built-in engine even with a default", async () => {
+  const rpc = fixtureRpc({ config: WITH_MODEL, state: () => "ready", agents: { refuseNewSession: async () => null },
+    application: { inspectSession: async () => ({ ownerAgentId: "agt_codex" }) } } as unknown as HostRpcOptions);
+  await expect(rpc.dispatch("sessions.create", { workspaceId: "main", agentId: "agt_codex" }, context)).rejects.toThrow(/外部引擎不可用/);
+  await expect(rpc.dispatch("tasks.submit", { sessionId: "s", submissionId: "id", content: "work" }, context)).rejects.toThrow(/外部引擎不可用/);
 });

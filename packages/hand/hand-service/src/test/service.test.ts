@@ -19,6 +19,11 @@ function setup(options: { port?: Parameters<typeof portOf>[0]; sandbox?: boolean
 }
 
 describe("hand tool list", () => {
+  it("rejects nested non-JSON schemas before advertising hand tools", async () => {
+    const { service, fake } = setup();
+    Object.assign(fake.definitions[0]!.inputSchema, { properties: { nested: () => null } });
+    await expect(service.tools()).rejects.toThrow(/schema/i);
+  });
   it("hands out what the Harness registers minus the excluded tools, with a digest that follows the list", async () => {
     const { service, fake } = setup();
     const first = await service.tools();

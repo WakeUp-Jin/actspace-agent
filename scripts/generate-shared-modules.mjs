@@ -19,8 +19,12 @@ const TEST_FILE = /\.(test|spec)\.tsx?$|(^|\/)(test|tests|__tests__|fixtures|tes
 /**
  * 不从插件入口出发也要放进名单的包，每条写明原因。
  * `@actspace/plugin-sdk`：自写插件只通过它取用 Host 的能力，没有内置插件引它，所以单独列出。
+ * agent-host 的 tasks 方法由独立的协议装配入口加载，检查完整插件副本时也需要它的引用校验。
  */
-export const EXTRA_SPECIFIERS = [{ specifier: "@actspace/plugin-sdk", from: "@actspace/runtime" }];
+export const EXTRA_SPECIFIERS = [
+  { specifier: "@actspace/plugin-sdk", from: "@actspace/runtime" },
+  { specifier: "@actspace/shared/composer-reference-validation", from: "@actspace/agent-host" },
+];
 
 /** 一个裸说明符的包名：`@scope/name/sub` → `@scope/name`，`name/sub` → `name`。 */
 function bareName(specifier) {

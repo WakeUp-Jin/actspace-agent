@@ -50,7 +50,7 @@ kind: "package-map"
 | [`approval/`](approval/README.md) | 危险操作的人工审批与模型自动审批 | 2 | 会话 |
 | [`harness-evolution/`](harness-evolution/README.md) | Harness 的选择、评估、运行时统计、自进化调度与插件编写 | 7 | 全局、会话、库 |
 | [`composition/`](composition/README.md) | 插件 ABI、组合描述、解析与启动装配 | 4 | 库 |
-| [`host/`](host/README.md) | 三种宿主形态：桌面、远程、命令行 | 3 | 全局 |
+| [`host/`](host/README.md) | 独立服务和一次性命令行运行 | 2 | 全局 |
 | [`client/`](client/README.md) | 固定界面用的 IPC 与投影契约 | 1 | 库 |
 | [`side-chat/`](side-chat/README.md) | 侧边对话 | 1 | 会话 |
 | [`hand/`](hand/README.md) | 手：服务器把工具交给连上来的桌面端；桌面端把它们注册成代理工具 | 2 | 全局、会话 |
@@ -86,7 +86,7 @@ util/shared  composition/cordis-adapter        最底层：不依赖其他 @acts
 - **目录层面不是严格分层。** 例如 `composition/boot` 依赖 `core/scope`，`core/agent` 依赖 `core/tool-runtime` 和 `session/session-persistence`。能保证的是包之间没有环，以及上面几条规则。
 - **能力之间只依赖接口包。** 例如 `tool-shell` 生产依赖 `sandbox`，不依赖 `sandbox-nono` 或 `sandbox-seatbelt`；它们只在测试里（`devDependencies`）出现。实现包（`sandbox-nono`、`sandbox-seatbelt`、`llm-pi-ai`、`session-persistence-jsonl`）的生产依赖只出现在装配层：`core/runtime`、`host/agent-host`、`harness-evolution/harness-control`，另有 `subagent` 用 JSONL 创建子会话。
 - **`core/runtime` 是总装配点。** 它在 `package.json` 里依赖几乎所有插件包（打包默认 Harness 要解析它们），但“加载哪些插件”只在 `plugin-catalog.ts` 里定义。
-- **`host/*` 在能力之上。** 没有能力包依赖 `host/*`；只有 `core/runtime` 依赖三个宿主包。
+- **`host/*` 在能力之上。** 没有能力包依赖 `host/*`；只有 `core/runtime` 依赖两个宿主包。
 - **`apps/*` 不被包依赖。** 可复用包依赖应用会被 `check:packages` 拒绝，应用之间也不能互相依赖。
 - **测试辅助不单独成包。** 测试共用的夹具放在用到它的包的测试目录里（例如 `composition/cordis-adapter/tests/fixtures/`），不再设 `test-support` 这类没有消费者的库包。
 - 包之间不能成环，`check:packages` 会检查，包括 `dependencies`、`devDependencies`、可选依赖和 peer 依赖；开发依赖也影响 pnpm 递归构建顺序。依赖只走公开 exports，不能深导入别的包的 `src`。

@@ -10,10 +10,13 @@ type Settings = {
   subscribe(listener: (event: ServiceSettingsChanged) => void): () => void;
   update(value: ServiceSettingsUpdate): Promise<ServiceSettingsUpdateResult>;
 };
+export const ROSTER_SETTINGS_VIEW = serviceView<Settings>("actspace.host.settings");
+export const ROSTER_MODELS_VIEW = serviceView<ModelsHostPort>(MODELS_HOST_PORT_ID);
+
 export function rosterModels(ctx: CordisContext): (RosterModels & { subscribe(onModels: () => void): () => void }) | undefined {
-  const settings = getService(ctx, serviceView<Settings>("actspace.host.settings"));
+  const settings = getService(ctx, ROSTER_SETTINGS_VIEW);
   if (!settings) return;
-  const port = getService(ctx, serviceView<ModelsHostPort>(MODELS_HOST_PORT_ID));
+  const port = getService(ctx, ROSTER_MODELS_VIEW);
   const read = () => ({ models: settings.snapshot().settings.models, usable: new Set(port?.listUsableModels().map(item => item.key)) });
   let { models, usable } = read();
   return {
@@ -68,7 +71,11 @@ export function registerRoster(registry: Registry, roster: AgentRoster, engine: 
         const write = async () => expose(await roster.update(p.agentId, p.patch, p.expectedRevision));
         if (p.agentId === DEFAULT_AGENT_ID && p.patch.model !== undefined) return write();
         if (!registry.commitDomain) throw new HostError("MISSING_CAPABILITY", "配置写入服务不可用");
-        return registry.commitDomain(p.expectedRevision, write);
+        try { return await registry.commitDomain(p.expectedRevision, write); }
+        catch (error) {
+          if (error instanceof HostError && error.kind === "CONFLICT") throw new SpaceServiceError("CONFLICT", error.message);
+          throw error;
+        }
       }));
     on("agents.promote", { agentId: "s", "name?": "s" }, p => call(async () => expose(await roster.promote(p.agentId, { name: p.name }))));
     on("agents.previewDelete", { agentId: "s" }, p => call(() => roster.previewDelete(p.agentId)));

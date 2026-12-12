@@ -16,8 +16,8 @@ kind: "package-group"
 ## 包之间怎么连
 
 - manifest inject `agent.registry`、`session.runtime`；Host 能力要求 `renderer`、`network`、`credential`、`process`。
-- 朗读通过 Host 端口 `SPEECH_HOST_PORT_ID`（定义在 `host-port.ts`）完成，实现在 `apps/desktop` 的 Host 适配器里；Host 没有提供这个端口时插件不创建服务。
-- `desktop-app`（在 [`host/`](../host/README.md)）的 `DESKTOP_APP_BUNDLE` 把它的 manifest 放进桌面形态的基础组合，供“插件”页显示开关。
+- 独立服务通过 `actspace.host.speechSettings` 提供设置和凭据。插件负责排队和合成，客户端播放。
+- `core/runtime` 中的 `hostBundle` 包含它的 manifest，供插件页显示开关。
 - 依赖 `shared` 里的英语学习协议（`english-learning`）。
 
 ## 入口与测试

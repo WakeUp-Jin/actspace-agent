@@ -153,7 +153,7 @@ Worker Agent 的工作记录里，每一轮结束时，系统往协调 Agent 的
 | 叫醒只对已经建好运行状态的会话生效 | `packages/core/agent-service/src/service.ts` 的 `wake` |
 | 重启后运行中的轮次标为被打断，队列标为暂停；任何不是正常结束的轮次（失败、步数上限、被停、被打断）都会让队列暂停，暂停时叫醒直接返回 | `agent-service/src/task-ledger.ts`、`task-projection.ts`、`run-manager.ts` 的 `wake` |
 | 被叫醒的那一轮没跑完，之后不再自动叫醒，要等用户操作 | `agent-service/src/run-manager.ts` |
-| 一轮结束能从任务快照的变化里得知，带结局和最终回复 | 事件 `agent/tasks-updated`，桌面端 `apps/desktop/src/main/runtime-v2/runtime-registry.ts` 已经在听 |
+| 一轮结束能从任务快照的变化里得知，带结局和最终回复 | 事件 `agent/tasks-updated`，服务端装配见 `apps/cli/src/runtime-v2/host.ts` |
 | 等批准时那一轮仍算运行中，不算结束。待批准的操作能从现有的审批登记里查到并收到变化；「等了多久」要自己算 | `packages/host/agent-host/src/approval.ts`、桌面端 `runtime-v2/approval-broker.ts`、日志里的 `permission/asked` |
 | 子智能体的 `send_message` 只允许父子之间发，绑在子智能体的树上，不能直接拿来用 | `packages/subagent/subagent/src/manager.ts`、`tools.ts` |
 | 输入框的「↳ 插入」走的是任务账本，只接受用户消息；程序发的消息不走它 | `agent-service/src/task-ledger.ts` 的 `designate` |

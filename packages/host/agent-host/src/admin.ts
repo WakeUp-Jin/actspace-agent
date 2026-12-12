@@ -5,9 +5,10 @@ import { join } from "node:path";
 import { processStartedAt, SessionWriterLease } from "@actspace/session-persistence-jsonl";
 import { isRecord, type HostLockOwner, type HostReplacementRequest } from "@actspace/shared/host-protocol";
 import { writeDurableJson } from "./storage.js";
-export type AdminCommand = "status" | "pair" | "devices" | "revoke" | "stop" | "replace" | "model";
+export type AdminCommand = "status" | "pair-endpoint" | "pair" | "devices" | "revoke" | "stop" | "replace" | "model";
 export interface AdminRequest {
   nonce: string; command: AdminCommand; deviceId?: string; force?: boolean; createdAt: number;
+  endpoint?: { address: string; port: number };
   owner?: HostLockOwner; port?: number; challenge?: string;
 }
 const conflict = () => Object.assign(new Error("数据目录锁冲突，无法确认或替换持有者。"), { code: "SESSION_WRITER_LOCKED" });
@@ -117,7 +118,7 @@ export class HostAdmin {
         let response: unknown;
         try {
           const request: unknown = JSON.parse(text);
-          if (!isRecord(request) || request.nonce !== nonce || !["status", "pair", "devices", "revoke", "stop", "replace", "model"].includes(String(request.command)) || typeof request.createdAt !== "number" || Math.abs(Date.now() - request.createdAt) > 30_000 || (request.force !== undefined && typeof request.force !== "boolean") || (request.deviceId !== undefined && typeof request.deviceId !== "string")) throw new Error("Invalid admin request");
+          if (!isRecord(request) || request.nonce !== nonce || !["status", "pair-endpoint", "pair", "devices", "revoke", "stop", "replace", "model"].includes(String(request.command)) || typeof request.createdAt !== "number" || Math.abs(Date.now() - request.createdAt) > 30_000 || (request.force !== undefined && typeof request.force !== "boolean") || (request.deviceId !== undefined && typeof request.deviceId !== "string")) throw new Error("Invalid admin request");
           if (!isAdminRequest(request)) throw new Error("Invalid admin request");
           if (request.command === "replace") {
             const owner = this.owner;
@@ -135,11 +136,13 @@ export class HostAdmin {
   async close(): Promise<void> { await this.stopPolling(); await this.#lease?.dispose(); this.#lease = undefined; }
 }
 function isAdminRequest(request: Record<string, unknown>): request is AdminRequest & Record<string, unknown> {
+  if (request.endpoint !== undefined && (!isRecord(request.endpoint) || typeof request.endpoint.address !== "string" ||
+    typeof request.endpoint.port !== "number" || !Number.isInteger(request.endpoint.port))) return false;
   return typeof request.command === "string" && (request.command !== "model" ||
     (typeof request.port === "number" && Number.isInteger(request.port) && request.port > 0 && request.port <= 65535 &&
       typeof request.challenge === "string" && /^[a-f0-9-]{36}$/.test(request.challenge)));
 }
-export async function requestHostAdmin(dataRoot: string, command: AdminCommand, options: Pick<AdminRequest, "deviceId" | "force" | "owner" | "port" | "challenge"> = {}): Promise<unknown> {
+export async function requestHostAdmin(dataRoot: string, command: AdminCommand, options: Pick<AdminRequest, "deviceId" | "force" | "owner" | "port" | "challenge" | "endpoint"> = {}): Promise<unknown> {
   const root = join(dataRoot, "host-admin"), info = await lstat(root);
   if (info.isSymbolicLink() || !info.isDirectory() || (info.mode & 0o077) !== 0 || (process.getuid && info.uid !== process.getuid())) throw new Error("Unsafe Host admin directory");
   const nonce = randomUUID(), requestPath = join(root, `${nonce}.request.json`), responsePath = join(root, `${nonce}.response.json`);

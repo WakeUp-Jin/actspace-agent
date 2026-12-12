@@ -27,7 +27,7 @@ export interface AgentServicePorts {
   acquire(harnessId: string, signal?: AbortSignal): RunLease | Promise<RunLease>;
   captureConfiguration?(session: SessionHandle): Promise<ExecutionConfiguration>;
   readConfiguration(session: SessionHandle, task?: TaskRecord): ExecutionConfiguration | Promise<ExecutionConfiguration>;
-  reconcileStops?(session: SessionHandle): Promise<void>;
+  reconcileStops?(session: SessionHandle, taskId?: string): Promise<boolean | void>;
   hasPendingNotifications?(session: SessionHandle): boolean;
   onSnapshot?(sessionId: string, snapshot: TaskSnapshot): void;
   onFailure?(sessionId: string, error: unknown): void;
@@ -94,6 +94,7 @@ export class AgentService {
   async cancel(sessionId: string, taskId: string, revision: number): Promise<TaskSnapshot> {
     const manager = await this.#manager(sessionId);
     const snapshot = await manager.ledger.cancel(taskId, revision);
+    await this.#confirmStop(manager, taskId);
     manager.kick(); return snapshot;
   }
   async move(sessionId: string, taskId: string, beforeTaskId: string, revision: number): Promise<TaskSnapshot> {
@@ -143,6 +144,7 @@ export class AgentService {
     const manager = await this.#manager(sessionId);
     const session = manager.ledger.session;
     await manager.ledger.restart(observe(session));
+    await this.ports.reconcileStops?.(session);
     try { await this.#admit(manager); } catch (error) { if (error instanceof SessionAdmissionError) return; throw error; }
     manager.kick();
     await manager.wake();
@@ -190,9 +192,25 @@ export class AgentService {
     await Promise.all(managers.flatMap(result => result.status === "fulfilled" ? [result.value.waitForIdle()] : []));
   }
   async stopCurrent(sessionId: string, taskId?: string): Promise<boolean> {
-    return (await this.#manager(sessionId)).stopCurrent(taskId);
+    const manager = await this.#manager(sessionId);
+    const target = taskId ?? manager.activeTaskId;
+    if (!await manager.stopCurrent(taskId)) return false;
+    await this.#confirmStop(manager, target);
+    return true;
   }
-  async stop(sessionId: string, runId: string): Promise<boolean> { return (await this.#manager(sessionId)).stop(runId); }
+  async stop(sessionId: string, runId: string): Promise<boolean> {
+    const manager = await this.#manager(sessionId);
+    const target = manager.activeTaskId;
+    if (!await manager.stop(runId)) return false;
+    await this.#confirmStop(manager, target);
+    return true;
+  }
+  async #confirmStop(manager: SessionRunManager, taskId?: string): Promise<void> {
+    if (await this.ports.reconcileStops?.(manager.ledger.session, taskId) === false) {
+      // AgentApplication returns command failures with a snapshot. Other exceptions are redacted by the Host.
+      throw Object.assign(new Error("服务器尚未确认停止，重连后将继续核对。"), { snapshot: manager.ledger.snapshot() });
+    }
+  }
   async exclusive<T>(sessionId: string, operation: () => Promise<T>): Promise<T> {
     // Mode, workspace and compaction writes wait out a rewind instead of landing in a Journal about to be replaced.
     if (this.#held.has(sessionId)) throw new TaskError("SESSION_BUSY");

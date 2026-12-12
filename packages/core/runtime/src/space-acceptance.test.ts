@@ -236,9 +236,10 @@ it.each(["shutdown", "stop"] as const)("A11: %s while Bash awaits approval prese
   expect(recovered).toMatchObject(action === "shutdown"
     ? [{ runId, state: "interrupted" }, { state: "completed" }]
     : [{ runId, state: "cancelled" }]);
-  await until(async () => (await next.spaces.messages(spaceId)).entries.some(entry => entry.kind === "result"), "the result notice");
+  await until(async () => (await next.spaces.messages(spaceId)).entries.some(entry =>
+    entry.kind === "result" && entry.outcome === (action === "shutdown" ? "done" : "stopped")), "the final result notice");
   const results = (await next.spaces.messages(spaceId)).entries.filter(entry => entry.kind === "result");
-  expect(results).toHaveLength(1);
+  expect(results.map(entry => entry.outcome)).toEqual(action === "shutdown" ? ["interrupted", "done"] : ["stopped"]);
   expect(results[0]!.outcome).toBe(expectedOutcome);
   await next.view.runs.service.waitForIdle(detail.space.coordinator.sessionId);
   const coordinatorText = seen.filter(item => item.sessionId === detail.space.coordinator.sessionId).map(item => item.text).join("\n");

@@ -11,6 +11,9 @@ export type HistoryIndex = {
   readonly starts: number[];
   /** Seqs of `request/header` and `llm/auxiliary-start`. */
   readonly requests: number[];
+  /** Panel positions only. Auxiliary requests must never replace the child's actual model. */
+  lastHeader?: number;
+  readonly subagents: number[];
   readonly prompts: number[];
   readonly toolSets: number[];
   /** callId → seqs of the events that carry it. No prototype: a call id is model output and may be any string. */
@@ -20,12 +23,14 @@ export type HistoryIndex = {
 /** What a window reader needs from an index; a cached read satisfies it as is. */
 export type HistoryIndexView = {
   readonly starts: readonly number[]; readonly requests: readonly number[];
+  readonly lastHeader?: number;
+  readonly subagents: readonly number[];
   readonly prompts: readonly number[]; readonly toolSets: readonly number[];
   readonly calls: Readonly<Record<string, readonly number[]>>;
 };
 
 export function createHistoryIndex(): HistoryIndex {
-  return { floor: 0, starts: [], requests: [], prompts: [], toolSets: [], calls: Object.create(null) as Record<string, number[]> };
+  return { floor: 0, subagents: [], starts: [], requests: [], prompts: [], toolSets: [], calls: Object.create(null) as Record<string, number[]> };
 }
 
 /**
@@ -34,7 +39,7 @@ export function createHistoryIndex(): HistoryIndex {
  */
 export function forkHistoryIndex(base: HistoryIndexView, floor: number): { readonly index: HistoryIndex; readonly touched: Set<string> } {
   const calls = Object.assign(Object.create(null) as Record<string, number[]>, base.calls);
-  return { index: { floor, starts: [...base.starts], requests: [...base.requests], prompts: [...base.prompts], toolSets: [...base.toolSets], calls }, touched: new Set() };
+  return { index: { floor, lastHeader: base.lastHeader, subagents: [...base.subagents], starts: [...base.starts], requests: [...base.requests], prompts: [...base.prompts], toolSets: [...base.toolSets], calls }, touched: new Set() };
 }
 
 /** Fold one event into the index, in place. Pass the `touched` of a fork when the index came from `forkHistoryIndex`. */
@@ -42,6 +47,8 @@ export function indexHistoryEvent(index: HistoryIndex, event: SessionEventEnvelo
   if (event.type === "turn/start") index.starts.push(index.floor);
   if (event.type === "turn/end") index.floor = event.seq + 1;
   if (event.type === "request/header" || event.type === "llm/auxiliary-start") index.requests.push(event.seq);
+  if (event.type === "request/header") index.lastHeader = event.seq;
+  if (event.type.startsWith("subagent/") || event.type.startsWith("delegation/")) index.subagents.push(event.seq);
   if (event.type === "request/system-prompt") index.prompts.push(event.seq);
   if (event.type === "request/tools") index.toolSets.push(event.seq);
   const data = event.data;

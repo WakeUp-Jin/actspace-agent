@@ -556,8 +556,18 @@ export class RuntimeSessionController {
   }
   async inspectEvents(sessionId: string): Promise<readonly SessionEventEnvelopeV1[]> { const open = this.liveSession(sessionId); if (open !== undefined) return open.journal.readEvents(); const inspection = await this.store.inspect(sessionId); if (inspection.header === null || inspection.validation === null) throw new Error(`Session ${sessionId} is corrupt.`); return inspection.events; }
   /** `afterSeq` 之后的事件和当前 lastSeq，给按会话常驻的增量折叠用。内存里的会话只碰尾部窗口；冷会话才整份读取。 */
-  async inspectEventsAfter(sessionId: string, afterSeq: number): Promise<{ readonly lastSeq: number; readonly events: readonly SessionEventEnvelopeV1[] }> {
+  async inspectEventsAfter(sessionId: string, afterSeq: number, scope?: "subagents"): Promise<{ readonly lastSeq: number; readonly events: readonly SessionEventEnvelopeV1[] }> {
     const live = this.liveSession(sessionId);
+    if (scope === "subagents") {
+      // Reuse positions built with the snapshot. Only fetch new tree events, even on the first poll.
+      const read = live ? undefined : await this.#cache.read(sessionId);
+      const positions = live ? this.liveIndex(live).subagents : read!.subagents;
+      const lastSeq = live ? live.journal.lastSeq : read!.checkpoint.throughJournalSeq;
+      let start = positions.length;
+      while (start > 0 && positions[start - 1] > afterSeq) start--;
+      const added = positions.slice(start);
+      return { lastSeq, events: live ? eventsAt(live.journal, added) : added.map(seq => read!.events[seq]) };
+    }
     if (live !== undefined) { const lastSeq = live.journal.lastSeq; return { lastSeq, events: afterSeq >= lastSeq ? [] : live.journal.eventsAfter(afterSeq) }; }
     const events = await this.inspectEvents(sessionId);
     const lastSeq = events.at(-1)?.seq ?? -1;
@@ -567,6 +577,10 @@ export class RuntimeSessionController {
   async latestEvent(sessionId: string, type: string): Promise<SessionEventEnvelopeV1 | undefined> {
     const live = this.liveSession(sessionId);
     if (live !== undefined) return live.journal.latestEvent(type);
+    if (type === "request/header") {
+      const read = await this.#cache.read(sessionId);
+      return read.lastHeader === undefined ? undefined : read.events[read.lastHeader];
+    }
     const events = await this.inspectEvents(sessionId);
     for (let index = events.length - 1; index >= 0; index -= 1) if (events[index].type === type) return events[index];
     return undefined;

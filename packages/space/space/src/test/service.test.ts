@@ -1,6 +1,7 @@
 import { readFile, stat, writeFile } from "node:fs/promises";
 import { homePath } from "@actspace/shared";
 import { MainAgentInbox } from "@actspace/agent";
+import { TaskLedger } from "@actspace/agent-service";
 import { commitWorktree, ensureRepo, harnessPaths, mergeEdit, runGit, startEdit, syncWithMain } from "@actspace/harness-repo";
 import { describe, expect, it, vi } from "vitest";
 import { begin, coreEvent, finish, fixture, fakeSession, event } from "./helpers.js";
@@ -438,8 +439,36 @@ describe("Worker lifecycle", () => {
       await finish(session, runId, attempt === 1 ? "interrupted" : "completed");
       await f.service.sessionChanged(sessionId);
     }
-    expect((await f.service.messages(space.id)).entries.filter(e => e.kind === "result").map(e => e.outcome)).toEqual(["interrupted"]);
+    expect((await f.service.messages(space.id)).entries.filter(e => e.kind === "result").map(e => e.outcome)).toEqual(["interrupted", "done"]);
     expect(vi.mocked(f.runtime.wakeSession).mock.calls.every(([, options]) => !options?.resumePaused)).toBe(true);
+  });
+
+  it.each(["completed", "failed", "cancelled"] as const)("delivers %s exactly once after the coordinator read the interruption", async outcome => {
+    const f = await fixture();
+    const space = f.detail.space, id = space.members[0].sessionId;
+    const session = f.handles.get(id)!.session;
+    const inbox = new MainAgentInbox(f.handles.get(space.coordinator.sessionId)!.session);
+    const ledger = await TaskLedger.open(session);
+    const harness = { harnessId: "main", generationId: "g", revision: 1 };
+    const task = await ledger.submit("first", { kind: "background-wake" });
+    await ledger.start(task.task.taskId, "first-run", harness, {});
+    await ledger.finish("first-run", "interrupted");
+    await f.service.recoverMember(session);
+    const [notice] = await inbox.claim();
+    expect(String(notice.content)).toContain("被打断");
+    await f.service.recoverMember(session);
+    expect(inbox.pending()).toEqual([]);
+    await ledger.restart();
+    await ledger.start(ledger.snapshot().queue[0], "second-run", harness, {});
+    await ledger.finish("second-run", outcome, { finalText: "final-reply", error: "worker-error" });
+    await Promise.all([f.service.sessionChanged(id), f.service.sessionChanged(id)]);
+    const expected = outcome === "completed" ? "done" : outcome === "cancelled" ? "stopped" : "failed";
+    expect((await f.service.messages(space.id)).entries.map(entry => entry.outcome)).toEqual(["interrupted", expected]);
+    const result = await inbox.claim();
+    expect(result).toHaveLength(1);
+    expect(String(result[0].content)).toContain("final-reply");
+    if (outcome === "failed") expect(String(result[0].content)).toContain("worker-error");
+    expect(vi.mocked(f.runtime.wakeSession).mock.calls.every(([, options]) => options?.resumePaused === false)).toBe(true);
   });
 
   it("lets the scheduler find unread mail and reports interrupted members exactly once", async () => {

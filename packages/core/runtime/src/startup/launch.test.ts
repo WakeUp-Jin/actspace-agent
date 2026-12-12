@@ -25,11 +25,11 @@ async function temp(prefix: string): Promise<string> { const dir = await mkdtemp
 
 const host = { hostKind: "cli-run" as const, capabilityCeiling: ["filesystem.read", "filesystem.write", "network", "approval", "credential", "process"] as const, runtimeContract: "actspace.runtime.v2" as const, invocationId: "test" };
 
-async function boot(dataRoot: string, attempt: LaunchAttempt) {
+async function boot(dataRoot: string, attempt: LaunchAttempt, cleanup?: () => Promise<void>) {
   const composition = createProfileComposition(RUNTIME_PROFILE_IDS.headless, host);
   const env = { workspaceRoot: dataRoot, hostCapabilities: new Set<string>(host.capabilityCeiling), capabilitySet: { ids: host.capabilityCeiling, has: () => true, get: <T>() => ({}) as T }, createArtifact: async () => { throw new Error("unused"); } };
   const ports = Object.fromEntries(["web-tools", "image-generation", "image-inspection"].map(id => [`actspace.host.tools.${id}`, { createPorts: () => ({}) }]));
-  return bootProfileRuntime({ host, dataRoot, toolEnvironment: env, composition, harnessStats: false,
+  return bootProfileRuntime({ host, dataRoot, toolEnvironment: env, composition, harnessStats: false, disposePlugins: cleanup,
     hostServices: createRuntimeHostServices({ descriptor: host, dataRoot, workspaceRoot: dataRoot, toolEnvironment: env, services: {
       ...ports, "actspace.host.llm": { credentials: { resolve: async () => ({}) }, routes: [{ routeId: "test", providerId: "test", modelPattern: "*", credentialRef: "test", defaults: {}, adapter: { adapterVersion: "test", dispatch: async () => { throw new Error("No model calls in this test."); } } }] },
     } }),
@@ -176,6 +176,25 @@ describe("launchWithFallback", () => {
     expect(state.pending).toBeUndefined();
     expect(state.trying).toBeUndefined();
     expect(await readEdit(t.dataRoot, "my-chat")).toMatchObject({ status: "restart-failed", failure: { stage: "restart-load", message: expect.stringContaining("中途退出") } });
+  }, 60_000);
+
+  it.each([false, true])("does not retry when startup and cleanup both fail (readOnly=%s)", async readOnly => {
+    const t = await pendingEdit('throw new Error("custom failure");');
+    const state = await readApprovedState(t.dataRoot);
+    if (readOnly) await writeApprovedState(t.dataRoot, { ...state, approved: state.pending! });
+    const levels: string[] = [];
+    const cleanup = new Error("dispose failed");
+    const attempt = async (choice: LaunchAttempt) => {
+      levels.push(choice.launch.level);
+      if (levels.length > 1) throw Error("unsafe retry");
+      return boot(t.dataRoot, choice, async () => { throw cleanup; });
+    };
+    const run = readOnly
+      ? launchApprovedReadOnly({dataRoot:t.dataRoot, boot:attempt, onSkip() {}})
+      : launchWithFallback({dataRoot:t.dataRoot, customDisabled:false, sharedModules:async () => [], boot:attempt});
+    await expect(run).rejects.toMatchObject({name:"StartupCleanupError", errors:expect.arrayContaining([cleanup])});
+    expect(levels).toEqual([readOnly ? "approved" : "pending"]);
+    await expect(boot(t.dataRoot, {launch:{level:"builtin", refreshed:true}})).rejects.toBeInstanceOf(RuntimeProfileConflictError);
   }, 60_000);
 
   it("another runtime in the process is not the selection's failure: the trying mark is cleared and the error thrown", async () => {

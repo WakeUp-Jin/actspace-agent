@@ -70,6 +70,10 @@ type ActiveRun = { stopError?: StopError; readonly runId: string; readonly contr
 /** `harness.evolution`：调度（定时、补跑、手动、停止）、一次运行、和自进化页要的全部方法。 */
 export class HarnessEvolution implements HarnessEvolutionService {
   readonly #deps: HarnessEvolutionDeps;
+  #settings?: import("@actspace/host-methods").Registry["evolution"];
+  bindSettings(port: NonNullable<import("@actspace/host-methods").Registry["evolution"]>) {
+    this.#settings = port;
+  }
   readonly #now: () => number;
   readonly #listeners = new Set<HarnessEvolutionListener>();
   #state: EvolutionState = { schemaVersion: 1 };
@@ -100,7 +104,7 @@ export class HarnessEvolution implements HarnessEvolutionService {
 
   async #recover(): Promise<void> {
     this.#state = await readEvolutionState(this.#deps.dataRoot);
-    const settings = await readEvolutionSettings(this.#deps.dataRoot);
+    const settings = await this.getSettings();
     let state = this.#state;
     const interrupted = state.lastRun && state.lastRun.endedAt === undefined ? state.lastRun : undefined;
     if (interrupted) state = { ...state, lastRun: { ...interrupted, endedAt: new Date(this.#now()).toISOString(), outcome: "failed", error: APP_EXIT } };
@@ -133,7 +137,7 @@ export class HarnessEvolution implements HarnessEvolutionService {
     if (this.#disposed || this.#ticking || this.#active) return;
     this.#ticking = true;
     try {
-      const settings = await readEvolutionSettings(this.#deps.dataRoot);
+      const settings = await this.getSettings();
       if (!settings.schedule.enabled) return;
       const state = this.#state;
       if (!state.nextRunAt) { await this.#commit(this.#reschedule(state, settings, "settings")); return; }
@@ -150,7 +154,8 @@ export class HarnessEvolution implements HarnessEvolutionService {
     const { nextRunAt: _next, missedSchedule: _missed, ...rest } = state;
     if (!settings.schedule.enabled) return rest;
     const now = this.#now();
-    if (reason === "open" && state.nextRunAt) {
+    // A crash can leave the timer file one publication behind the service settings.
+    if (reason === "open" && state.nextRunAt && new Date(state.nextRunAt).toTimeString().slice(0, 5) === settings.schedule.time) {
       const missed = state.missedSchedule === true || Date.parse(state.nextRunAt) <= now;
       return { ...rest, nextRunAt: state.nextRunAt, ...(missed ? { missedSchedule: true } : {}) };
     }
@@ -185,7 +190,7 @@ export class HarnessEvolution implements HarnessEvolutionService {
     const record: EvolutionRunRecord = { runId, trigger, startedAt: new Date(this.#now()).toISOString() };
     try {
       let state: EvolutionState = { ...this.#state, lastRun: record };
-      if (trigger !== "manual") state = this.#reschedule({ ...state, missedSchedule: false }, settings ?? await readEvolutionSettings(this.#deps.dataRoot), "settings");
+      if (trigger !== "manual") state = this.#reschedule({ ...state, missedSchedule: false }, settings ?? await this.getSettings(), "settings");
       await this.#commit(state);
     } catch (error) { this.#active = undefined; throw error; }
     this.#emit({ kind: "run" });
@@ -358,7 +363,7 @@ export class HarnessEvolution implements HarnessEvolutionService {
     await this.#ready;
     const last = this.#state.lastRun;
     const edits = await this.#listEdits(filter);
-    const settings = await readEvolutionSettings(this.#deps.dataRoot);
+    const settings = await this.getSettings();
     return {
       state: this.#active ? "running" : !last ? "never-run" : last.outcome === "failed" ? "last-failed" : "idle",
       ...(last ? { lastRunAt: last.startedAt } : {}),
@@ -404,12 +409,19 @@ export class HarnessEvolution implements HarnessEvolutionService {
 
   // ── 设置、环境 ──
 
-  getSettings(): Promise<HarnessEvolutionSettings> { return readEvolutionSettings(this.#deps.dataRoot); }
+  async getSettings(): Promise<HarnessEvolutionSettings> {
+    return this.#settings ? this.#settings.read() : readEvolutionSettings(this.#deps.dataRoot);
+  }
   async setSettings(patch: HarnessEvolutionSettingsPatch): Promise<HarnessEvolutionSettings> {
     await this.#ready;
+    const published = async (settings: HarnessEvolutionSettings) => {
+      if (patch.schedule) await this.#commit(this.#reschedule(this.#state, settings, "settings"))
+        .catch(error => this.#deps.onError?.(error));
+      this.#emit({ kind: "settings" });
+    };
+    if (this.#settings) return this.#settings.update(patch, published);
     const settings = await updateEvolutionSettings(this.#deps.dataRoot, patch);
-    if (patch.schedule) await this.#commit(this.#reschedule(this.#state, settings, "settings"));
-    this.#emit({ kind: "settings" });
+    await published(settings);
     return settings;
   }
   async checkEnvironment(): Promise<EvaluationEnvironment> {

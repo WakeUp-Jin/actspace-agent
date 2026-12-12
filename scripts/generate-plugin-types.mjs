@@ -97,8 +97,7 @@ export function typesTarget(target) {
     return undefined;
   }
   if (!target || typeof target !== "object" || Array.isArray(target)) return undefined;
-  if (typeof target.types === "string") return target.types;
-  for (const key of ["import", "node", "default", "require"]) {
+  for (const key of ["types", "import", "node", "default", "require"]) {
     const nested = typesTarget(target[key]);
     if (nested) return nested;
   }
@@ -115,13 +114,15 @@ export function pathsFor(outDir) {
     else names.push(scopeOrName);
   }
   for (const name of names.sort()) {
-    if (name.startsWith("@types/")) continue;
+    if (name === "@types/node") continue;
+    // 副本位于独立工作树，不能靠向上查找 node_modules/@types 解析 ws 等裸导入。
+    const moduleName = name.startsWith("@types/") ? name.slice(7).replace(/^(.+)__/, "@$1/") : name;
     const manifestFile = path.join(modules, name, "package.json");
     if (!fs.existsSync(manifestFile)) continue;
     const manifest = JSON.parse(fs.readFileSync(manifestFile, "utf8"));
     const add = (subpath, target) => {
       if (!target) return;
-      const key = subpath === "." ? name : `${name}/${subpath.slice(2)}`;
+      const key = subpath === "." ? moduleName : `${moduleName}/${subpath.slice(2)}`;
       let file = path.posix.join("node_modules", name, target.replace(/^\.\//, ""));
       // A `types` that names a directory (e.g. "./types") means its index.d.ts; NodeNext does not resolve a directory through `paths`.
       if (!file.includes("*") && fs.existsSync(path.join(outDir, file)) && fs.statSync(path.join(outDir, file)).isDirectory()) file = path.posix.join(file, "index.d.ts");
