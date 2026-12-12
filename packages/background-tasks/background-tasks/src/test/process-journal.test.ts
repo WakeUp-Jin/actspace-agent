@@ -9,6 +9,7 @@ it("only signals the still-owned detached group and forgets completed and unprov
   const killed: number[] = [];
   try {
     const first = new ProcessJournal(root, () => 200);
+    await expect(new ProcessJournal(root, () => undefined).record("a", "no-birth", 105)).rejects.toThrow("命令未执行");
     await first.record("a","background",101);
     await first.record("a","reused",102);
     await first.record("b","unknown",103);

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 import type { Registry } from "@actspace/host-methods";
-import { ServiceSettings } from "@actspace/settings";
+import { ServiceSettings, addModels, modelConfig, resolvePublishedModel } from "@actspace/settings";
 import { modelMethods } from "../host.js";
 import { ProviderNetworkService } from "../provider-network.js";
 
@@ -39,6 +39,16 @@ it("registers model operations, rejects stale writes, and reports only the write
     expect(await call("remove",{connectionId:id,expectedRevision:store.revision})).toMatchObject({ok:true});
     expect(store.read("connection",id)).toBeUndefined();
     expect(Object.keys(store.current.models.connections)).toHaveLength(1);
+    await addModels(store, { id: "one", models: ["a"], type: "openai-completions", baseUrl: "https://fixture.invalid", key: "fixture", makeDefault: true }, store.revision);
+    const key = store.current.models.taskBindings.defaultChat!;
+    expect(await call("addModels", { connectionId: "one", models: [{ apiModel: "a" }], expectedRevision: store.revision })).toMatchObject({ ok: true });
+    expect(Object.values(store.current.models.installed).filter(item => item?.connectionId === "one")).toHaveLength(1);
+    const { providers } = modelConfig(store.current);
+    expect(providers.find(p => p.id === "one")?.models).toEqual(["a"]);
+    for (const model of ["a", "one/a", key]) expect(resolvePublishedModel(providers, model, "one")).toBe(key);
+    expect(resolvePublishedModel(providers, key, "other")).toBeUndefined();
+    await store.commit(store.revision, ["models"], ({settings}) => { settings.models.taskBindings.defaultChat = null; });
+    expect(modelConfig(store.current).defaultModel).toBeUndefined();
   } finally {
     remove(); await network.dispose(); await store.dispose(); await rm(root,{recursive:true,force:true});
   }

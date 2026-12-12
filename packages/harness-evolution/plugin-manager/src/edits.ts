@@ -24,7 +24,6 @@ import { reviewContextWarnings } from "./context-warnings.js";
 import { buildBundle, checkImports, checkTypes, hostDigest, readBundleSources } from "./build.js";
 import { editStatusText, editView, pluginsView, type InspectInput, type InspectResult, type InspectRuntimeView, type PluginEditsInspection } from "./inspect.js";
 import { environmentProblem, EVALUATION_WORSE_NOTE, evaluationVerification, notEvaluated, renderWorseNotice, toEvolutionDetail, UNSUPPORTED_MESSAGE, worseNote } from "./passive.js";
-import { readAgentMigrationMarker } from "./migrate.js";
 import { COORDINATOR_NO_EVOLUTION, pluginEditText, type PluginEditTextName } from "./texts.js";
 import { finishPendingEdit, HOST_EDIT_SESSION, queueRestartNotice, type FinishPendingResult, type PendingOutcome } from "./restart.js";
 
@@ -483,11 +482,6 @@ export class PluginEdits {
     return evolutionHistory(this.options.dataRoot, filter);
   }
 
-  /** The id of the global Agent 「我的 Agent」 the upgrade migration made (the settings page's package switch acts on it); `undefined` when there is none. */
-  async myAgentId(): Promise<string | undefined> {
-    const marker = await readAgentMigrationMarker(this.options.dataRoot);
-    return marker?.status === "done" ? marker.agentId : undefined;
-  }
 
   /**
    * What the roster shows for an Agent: the packages its approved `harness.yml` enables, and the files of its own `context/`

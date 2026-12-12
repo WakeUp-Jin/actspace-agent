@@ -53,6 +53,16 @@ it("keeps the original startup error when Runtime cleanup also fails", async () 
   r.shutdown = vi.fn(async () => { throw cleanup; });
   await expect(bootstrapHost(cfg, { log: () => {}, bootRuntime: async () => r })).rejects.toMatchObject({ cause: failure, errors: [failure, { errors: [{ errors: [cleanup] }] }] });
 });
+it("does not return internal recovery errors through the admin status or logs", async () => {
+  const cfg = await config(), { r } = runtime(), log = vi.fn();
+  r.recovery = () => ({ blocked: "synthetic-private-marker", instances: [] });
+  const host = await bootstrapHost(cfg, { log, bootRuntime: async () => r });
+  try {
+    const status = await requestHostAdmin(cfg.dataRoot, "status");
+    expect(status).toMatchObject({ state: "blocked", diagnostics: [{ component: "harness-recovery" }] });
+    expect(JSON.stringify([status, log.mock.calls])).not.toContain("synthetic-private-marker");
+  } finally { await host.stop(); }
+});
 it("serves maintenance diagnostics and releases subscriptions and locks on stop", async () => {
   const cfg = await config(), { r, stopTasks, stopProjection } = runtime();
   const host = await bootstrapHost(cfg, { log: () => {}, bootRuntime: async () => r });
@@ -160,23 +170,34 @@ it("keeps a recovery-only gateway after unloading business resources, supports d
   const good = await bootstrapHost(cfg, { log() {}, bootRuntime: async () => r });
   await good.stop();
   const stopped = vi.fn();
-  const host = await bootstrapHost(cfg, { launch: "desktop", localToken, log() {}, onStopped: stopped,
+  const log = vi.fn();
+  const host = await bootstrapHost(cfg, { launch: "desktop", localToken, log, onStopped: stopped, programVersion: "fixture-server-73",
     plugins: store => [{ id: "fixture", scope: "global", directory: "test", loaded: false, enabled: store.current.tools.plugins?.fixture !== false,
       title: "fixture", description: "test", canDisable: true }],
     bootRuntime: async () => { throw Object.assign(new Error("sensitive"), { pluginId: "fixture" }); } });
   const { call, hello, ws } = await connect(host.port);
   try {
-    expect(hello).toMatchObject({ state: "blocked", capabilities: { "recovery.status": 1, "auth.local": 1 } });
+    expect(hello).toMatchObject({ programVersion: "fixture-server-73", state: "blocked", capabilities: { "recovery.status": 1, "auth.local": 1 } });
     expect(hello.capabilities).not.toHaveProperty("tasks.submit");
     await expect(call("auth.local", { token: "wrong" })).rejects.toMatchObject({ kind: "UNAUTHENTICATED" });
     await call("auth.local", { token: localToken });
     expect(await call("devices.list")).toEqual([]);
     const status = await call("recovery.status");
     expect(status.failure.pluginId).toBe("fixture");
-    expect(JSON.stringify(status)).not.toContain("sensitive");
+    expect(JSON.stringify([status, log.mock.calls])).not.toContain("sensitive");
     const off = await call("recovery.disable", { expectedRevision: status.revision, pluginId: "fixture" });
     expect(off.plugins[0].enabled).toBe(false);
-    expect((await call("recovery.rollback", { expectedRevision: off.revision })).plugins[0].enabled).toBe(true);
+    let restored = await call("recovery.rollback", { expectedRevision: off.revision });
+    expect(restored.plugins[0].enabled).toBe(true);
+    for (let i = 0; i < 2; i++) {
+      const disabled = await call("recovery.disable", { expectedRevision: restored.revision, pluginId: "fixture" });
+      const bundle = await call("recovery.disable", { expectedRevision: disabled.revision, bundle: "texts" });
+      restored = await call("recovery.rollback", { expectedRevision: bundle.revision });
+      expect(restored.plugins[0].enabled).toBe(true);
+      const { ServiceSettings } = await import("@actspace/settings");
+      const disk = await ServiceSettings.readOnly(host.owner.dataRoot);
+      try { expect(disk.disabledBundles).toEqual([]); } finally { await disk.dispose(); }
+    }
     await expect(call("host.restart", { epoch: good.epoch })).rejects.toMatchObject({ kind: "CONFLICT" });
     expect(await call("host.restart", { epoch: host.epoch })).toEqual({ accepted: true, restart: "desktop" });
     await vi.waitFor(() => expect(stopped).toHaveBeenCalledWith(true));
@@ -204,6 +225,30 @@ it("updates live models through the admin channel and preserves simultaneous set
     expect(r.shutdown).not.toHaveBeenCalled();
   } finally { ws.close(); await host.stop(); }
 });
+it("allows authenticated direct control but rejects forwarding that same authority before the remote handler runs", async () => {
+  const cfg = await config(), { r } = runtime();
+  const forwarded = vi.fn(async () => ({ forwarded: true }));
+  const host = await bootstrapHost(cfg, { log() {}, bootRuntime: async ({ registry }) => {
+    registry.add("hosts.call", 1, forwarded);
+    return r;
+  } });
+  const { call, ws } = await connect(host.port);
+  try {
+    const { code } = await host.auth.createPairCode();
+    const device = await call("auth.pair", { code, name: "authorized" });
+    expect((await call("devices.list"))[0].id).toBe(device.deviceId);
+    const status = await call("recovery.status");
+    expect(status.state).toBe("ready");
+    const send = (method: string) => call("hosts.call", { method, hostId: "remote", params: {} });
+    for (const method of ["devices.list", "recovery.status", "recovery.disable", "host.restart", "host.shutdown"]) {
+      await expect(send(method)).rejects.toThrow("Invalid forwarding target");
+    }
+    expect(forwarded).not.toHaveBeenCalled();
+    expect(await send("sessions.list")).toEqual({ forwarded: true });
+    expect(forwarded).toHaveBeenCalledTimes(1);
+    expect(await call("host.shutdown", { epoch: host.epoch, reason: "quit" })).toEqual({ accepted: true });
+  } finally { ws.close(); await host.stop(); }
+});
 it("shares one identity across listeners and keeps the startup credential out of devices", async () => {
   const cfg = await config(), { r } = runtime();
   const host = await bootstrapHost(cfg, { launch: "desktop", localToken, log() {}, bootRuntime: async () => r });
@@ -218,7 +263,9 @@ it("shares one identity across listeners and keeps the startup credential out of
     }));
     const before = await call("settings.getListener");
     expect(before.enabled).toBe(false);
+    expect(await requestHostAdmin(cfg.dataRoot, "pair")).not.toHaveProperty("endpoint");
     const enabled = await call("settings.updateListener", { expectedRevision: before.revision, address: "127.0.0.1", enabled: true, port });
+    expect(await requestHostAdmin(cfg.dataRoot, "pair")).toMatchObject({ launch: "desktop", endpoint: { address: "127.0.0.1", port } });
     const other = await connect(port);
     expect(other.hello).toMatchObject({ hostId: host.hostId, epoch: host.epoch });
     expect(other.hello.capabilities).not.toHaveProperty("auth.local");

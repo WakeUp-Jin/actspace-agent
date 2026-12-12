@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -9,6 +10,7 @@ import { Secrets, replaceJson, type SecretPurpose } from "./secrets.js";
 type Selection = { plugins: Record<string, boolean>; customPluginsDisabled: boolean; disabledBundles: string[] };
 type State = {
   revision: string; settings: ServiceSettingsV4; refs: Record<string, string>; listener: HostExternalListener;
+  domains?: Record<string, unknown>;
   disabledBundles: string[]; lastGood?: Selection & { revision: string };
 };
 function initial(root: string): State {
@@ -99,10 +101,28 @@ export function validateEndpoint(value: string) {
 }
 type Prepare = (settings: ServiceSettingsV4, read: (id: string) => string | undefined) => () => void;
 
+type DomainWrite = {
+  draft: State;
+  secrets: Record<string, string | null>;
+  committed: Array<() => void>;
+  aborted: Array<() => void>;
+  active: boolean;
+};
+function notifyAll(callbacks: Array<() => void>) {
+  for (const callback of callbacks) {
+    try { callback(); } catch { /* A callback cannot change the outcome of a committed or aborted write. */ }
+  }
+}
+
 /** One per directory lease. All changes, including CLI operations, enter this queue. */
 export class ServiceSettings {
   readonly #secrets: Secrets;
   #state: State;
+  readonly #domain = new AsyncLocalStorage<DomainWrite>();
+  #active() {
+    const transaction = this.#domain.getStore();
+    return transaction?.active ? transaction : undefined;
+  }
   #tail = Promise.resolve();
   #closed = false;
   readonly #listeners = new Set<(event: ServiceSettingsChanged) => void>();
@@ -142,7 +162,17 @@ export class ServiceSettings {
   get revision() { return this.#state.revision; }
   get lastGoodRevision() { return this.#state.lastGood?.revision ?? null; }
   get listener() { return { ...this.#state.listener, revision: this.revision }; }
-  get disabledBundles() { return [...this.#state.disabledBundles]; }
+  get disabledBundles() { return [...(this.#active()?.draft ?? this.#state).disabledBundles]; }
+  async setBundleDisabled(bundle: string, disabled: boolean) {
+    if (!/^[A-Za-z0-9._-]{1,256}$/.test(bundle)) invalid();
+    const apply = (draft: State) => {
+      draft.disabledBundles = draft.disabledBundles.filter(name => name !== bundle);
+      if (disabled) draft.disabledBundles.push(bundle);
+    };
+    const tx = this.#active();
+    if (tx) apply(tx.draft);
+    else await this.commit(undefined, ["tools"], apply);
+  }
   get current(): Readonly<ServiceSettingsV4> { return this.#state.settings; }
   // perf-allow: 主动读取或保存设置时复制公开字段，隔离调用方的修改，不含会话数据。
   snapshot(): ServiceSettingsSnapshot { return { version: 4, revision: this.revision, settings: structuredClone(this.#state.settings) }; }
@@ -150,15 +180,67 @@ export class ServiceSettings {
   prepareModels(prepare: Prepare) { this.#prepare.add(prepare); return () => this.#prepare.delete(prepare); }
   read(purpose: SecretPurpose, name: string) {
     const id = purpose + ":" + name;
+    const tx = this.#active();
+    if (tx && Object.hasOwn(tx.secrets, id)) return tx.secrets[id] ?? undefined;
     return this.#secrets.read(this.#state.refs[id] ?? id);
   }
   port(purpose: SecretPurpose) {
     const prefix = purpose + ":";
     const name = (id: string) => id.startsWith(prefix) ? id.slice(prefix.length) : id;
     const write = async (id: string, value: string | null) => {
-      await this.commit(undefined, [], () => {}, { [prefix + name(id)]: value });
+      const tx = this.#active();
+      const key = prefix + name(id);
+      if (tx) tx.secrets[key] = value;
+      else await this.commit(undefined, [], () => {}, { [key]: value });
     };
-    return { get: async (id: string) => this.read(purpose, name(id)), set: (id: string, value: string) => write(id, value), delete: (id: string) => write(id, null) };
+    return {
+      get: async (id: string) => this.read(purpose, name(id)),
+      set: (id: string, value: string) => write(id, value),
+      delete: (id: string) => write(id, null),
+      readConfig: async (key: string): Promise<unknown> => {
+        if (!/^[a-zA-Z0-9_.:-]{1,320}$/.test(key)) invalid();
+        const source = this.#active()?.draft ?? this.#state;
+        // perf-allow: 隔离低频配置读取，调用方不能就地修改已发布的领域配置。
+        return structuredClone(source.domains?.[prefix + key]);
+      },
+      writeConfig: async (key: string, value: unknown): Promise<void> => {
+        if (!/^[a-zA-Z0-9_.:-]{1,320}$/.test(key)) invalid();
+        const apply = (draft: State) => {
+          const domains = draft.domains ??= {};
+          if (value === undefined) delete domains[prefix + key];
+          // perf-allow: 提交小型配置快照，事件日志不进入设置。
+          else domains[prefix + key] = structuredClone(value);
+        };
+        const tx = this.#active();
+        if (tx) apply(tx.draft);
+        else await this.commit(undefined, [], apply);
+      },
+      afterCommit: (fn: () => void) => {
+        const tx = this.#active();
+        if (tx) tx.committed.push(fn);
+        else fn();
+      },
+      onAbort: (fn: () => void) => { this.#active()?.aborted.push(fn); },
+    };
+  }
+  /** A domain may use its existing async ports, but only this writer can see its staged values. */
+  commitDomain<T>(expected: string, write: () => Promise<T>): Promise<T> {
+    return this.#serialize(async () => {
+      this.#checkRevision(expected);
+      // perf-allow: 领域写入与设置写入共享发布点，失败时丢弃本次草稿。
+      const tx: DomainWrite = { draft: structuredClone(this.#state), secrets: {}, committed: [], aborted: [], active: true };
+      let result: T;
+      try {
+        try { result = await this.#domain.run(tx, write); }
+        finally { tx.active = false; }
+        const bundlesChanged = tx.draft.disabledBundles.join("/") !== this.#state.disabledBundles.join("/");
+        await this.#publish(tx.draft, bundlesChanged ? ["tools"] : [], tx.secrets, () => notifyAll(tx.committed));
+      } catch (error) {
+        if (this.#state !== tx.draft) notifyAll(tx.aborted.reverse());
+        throw error;
+      }
+      return result;
+    });
   }
   async update(input: ServiceSettingsUpdate): Promise<ServiceSettingsUpdateResult> {
     if (!isServiceUpdate(input)) invalid();
@@ -176,32 +258,40 @@ export class ServiceSettings {
   commit(expected: string | undefined, changedNamespaces: ServiceSettingsChanged["changedNamespaces"],
     change: (state: State) => void, secrets: Record<string, string | null> = {}, publish?: () => Promise<void>) {
     return this.#serialize(async () => {
-      if (expected !== undefined && expected !== this.revision) throw new HostError("CONFLICT", "配置已更新，请重新读取后再试", true);
+      this.#checkRevision(expected);
       // perf-allow: 低频设置写入需要独立草稿，校验或落盘失败时保留正在用的配置。
       const draft = structuredClone(this.#state);
       change(draft);
-      draft.revision = randomUUID();
-      validate(draft.settings);
-      if (draft.settings.general.agentInstructions.systemPromptPath !== join(this.root, "AGENTS.md")) invalid();
-      const switches = changedNamespaces.includes("models") ? [...this.#prepare].map(prepare =>
-        prepare(draft.settings, id => Object.hasOwn(secrets, "connection:" + id) ? secrets["connection:" + id] ?? undefined : this.read("connection", id))) : [];
-      const retire = await this.#secrets.stage(secrets, draft.refs);
-      await this.assertOwned();
-      await replaceJson(this.path, draft);
-      this.#state = draft;
-      await publish?.();
-      for (const activate of switches) activate();
-      for (const listener of this.#listeners) {
-        try { listener({ revision: draft.revision, changedNamespaces }); } catch { /* Observers cannot undo a durable commit. */ }
-      }
-      await retire();
-      return this.snapshot();
+      return this.#publish(draft, changedNamespaces, secrets, publish);
     });
+  }
+  #checkRevision(expected?: string) {
+    if (expected !== undefined && expected !== this.revision) throw new HostError("CONFLICT", "配置已更新，请重新读取后再试", true);
+  }
+  async #publish(draft: State, changedNamespaces: ServiceSettingsChanged["changedNamespaces"],
+    secrets: Record<string, string | null>, publish?: () => void | Promise<void>) {
+    draft.revision = randomUUID();
+    validate(draft.settings);
+    if (draft.settings.general.agentInstructions.systemPromptPath !== join(this.root, "AGENTS.md")) invalid();
+    const switches = changedNamespaces.includes("models") ? [...this.#prepare].map(prepare =>
+      prepare(draft.settings, id => Object.hasOwn(secrets, "connection:" + id) ? secrets["connection:" + id] ?? undefined : this.read("connection", id))) : [];
+    const retire = await this.#secrets.stage(secrets, draft.refs);
+    await this.assertOwned();
+    await replaceJson(this.path, draft);
+    this.#state = draft;
+    await publish?.();
+    for (const activate of switches) activate();
+    for (const listener of this.#listeners) {
+      try { listener({ revision: draft.revision, changedNamespaces }); } catch { /* Observers cannot undo a durable commit. */ }
+    }
+    // The durable publication is final. A failed cleanup cannot turn it into a rejected write.
+    await retire().catch(() => undefined);
+    return this.snapshot();
   }
   markGood() {
     return this.#serialize(async () => {
       const { tools } = this.current;
-      const lastGood = { revision: this.revision, plugins: tools.plugins ?? {}, customPluginsDisabled: !!tools.customPluginsDisabled, disabledBundles: this.disabledBundles };
+      const lastGood = { revision: this.revision, plugins: { ...tools.plugins }, customPluginsDisabled: !!tools.customPluginsDisabled, disabledBundles: this.disabledBundles };
       const next = { ...this.#state, lastGood };
       await replaceJson(this.path, next);
       this.#state = next;
@@ -211,9 +301,9 @@ export class ServiceSettings {
     return this.commit(expected, ["tools"], draft => {
       const good = draft.lastGood;
       if (!good) throw new HostError("NOT_FOUND", "没有可回退的插件组合");
-      draft.settings.tools.plugins = good.plugins;
+      draft.settings.tools.plugins = { ...good.plugins };
       draft.settings.tools.customPluginsDisabled = good.customPluginsDisabled;
-      draft.disabledBundles = good.disabledBundles;
+      draft.disabledBundles = [...good.disabledBundles];
     });
   }
   #serialize<T>(operation: () => Promise<T>) {

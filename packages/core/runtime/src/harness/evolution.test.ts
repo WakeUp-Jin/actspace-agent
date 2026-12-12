@@ -111,7 +111,7 @@ it("runs the plugin edit pipeline: start, write a bundle, submit, deny, submit a
     if (view.query !== "edits") throw new Error("harness_inspect edits returned another view");
     return view.edits.find(edit => edit.name === "word-tool")!.worktree;
   });
-  const launch = async () => { launched = await launchWithFallback({ migrateLegacy: false, dataRoot, customDisabled: false, boot: attempt => boot(dataRoot, workspace, attempt, approvals, adapter) }); };
+  const launch = async () => { launched = await launchWithFallback({ dataRoot, customDisabled: false, boot: attempt => boot(dataRoot, workspace, attempt, approvals, adapter) }); };
 
   await launch();
   const sessions = getService(launched!.value.context, SESSION_RUNTIME_SERVICE)!;

@@ -39,5 +39,5 @@ export function registerSubscriptionMethods(registry: Registry, service: ReturnT
       call(() => service.decideProposal(p.spaceId, p.proposalId, p.decision)),
     );
     on("subscriptions.retryReply", { ...space, eventId: "s" }, (p) => call(() => service.retryReply(p)));
-  });
+  }, operation => service.serializeWrite(operation));
 }

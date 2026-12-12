@@ -19,7 +19,10 @@ export interface Upstream {
   subscribeEvents(f: (host: string, event: HostEvent) => void): () => void;
   subscribe(f: () => void): () => void;
 }
+type Opening = { host: string; link: number; events: HostEvent[]; bytes: number; overflow: boolean };
 type Route = {
+  release?: Promise<void>;
+  delay?: number;
   owner: string;
   id: string;
   generation: number;
@@ -52,6 +55,8 @@ const key = (host: string, id: string, generation: number) => JSON.stringify([ho
 export class Forwarding {
   readonly #ownership: ForwardOwnership;
   readonly #routes = new Map<string, Route>();
+  readonly #opening = new Set<Opening>();
+  readonly #releasing = new Map<string, Route>();
   readonly #upstream = new Map<string, Route>();
   readonly #owners = new Map<string, Set<string>>();
   readonly #off: (() => void)[];
@@ -67,14 +72,26 @@ export class Forwarding {
       remote.subscribeEvents((host, e) => this.#event(host, e)),
       remote.subscribe(() => {
         this.#ownership.cleanup((item) => remote.generation(item.host) !== item.link);
+        for (const r of this.#releasing.values()) {
+          if (remote.generation(r.host) !== r.link) this.#released(r);
+        }
         for (const r of this.#routes.values()) if (remote.generation(r.host) !== r.link) this.#resync(r, "reconnected");
       }),
     ];
   }
   #event(host: string, e: HostEvent) {
     const r = this.#upstream.get(key(host, e.subscriptionId, e.generation));
+    if (!r) {
+      // The upstream transport can deliver a delta before the observe continuation runs.
+      for (const pending of this.#opening) {
+        if (pending.host !== host || pending.link !== this.remote.generation(host) || pending.overflow) continue;
+        pending.bytes += Buffer.byteLength(JSON.stringify(e));
+        if (pending.bytes > 8 * 1024 * 1024 || pending.events.length >= 4096) pending.overflow = true;
+        else pending.events.push(e);
+      }
+      return;
+    }
     if (
-      !r ||
       e.sourceHostId !== host ||
       this.remote.generation(host) !== r.link ||
       e.sourceEpoch !== r.source.sourceEpoch ||
@@ -114,7 +131,7 @@ export class Forwarding {
     r.queue = [];
   }
   // Reuse the exact upstream cursor. Only a locally generated disconnect has no upstream event.
-  #resync(r: Route, reason: "overflow" | "reconnected", cursor = r.cursor + 1) {
+  #resync(r: Route, reason: "overflow" | "reconnected", cursor = r.cursor) {
     const event: ForwardedHostEvent = {
       subscriptionId: r.id,
       generation: r.generation,
@@ -128,15 +145,29 @@ export class Forwarding {
     else r.queue = [event];
     void this.#drop(r).catch(() => {});
   }
-  async #drop(r: Route) {
-    if (!this.#routes.delete(r.id)) return;
-    this.#upstream.delete(key(r.host, r.source.subscriptionId, r.source.generation));
-    this.#owners.get(r.owner)?.delete(r.id);
+  #released(r: Route) {
     clearTimeout(r.timer);
-    if (this.remote.generation(r.host) === r.link)
-      await this.remote.call(r.host, r.sessionId ? "sessions.unobserve" : "host.unobserve", {
-        subscriptionId: r.source.subscriptionId,
-      });
+    this.#releasing.delete(r.id);
+  }
+  async #drop(r: Route) {
+    if (this.#routes.delete(r.id)) {
+      this.#upstream.delete(key(r.host, r.source.subscriptionId, r.source.generation));
+      this.#owners.get(r.owner)?.delete(r.id);
+    }
+    if (r.release) return r.release;
+    clearTimeout(r.timer);
+    if (this.remote.generation(r.host) !== r.link) return this.#released(r);
+    this.#releasing.set(r.id, r);
+    r.release = this.remote.call(r.host, r.sessionId ? "sessions.unobserve" : "host.unobserve", {
+      subscriptionId: r.source.subscriptionId,
+    }).then(() => this.#released(r), error => {
+      r.release = undefined;
+      if (this.remote.generation(r.host) !== r.link) return this.#released(r);
+      r.delay = Math.min(30000, (r.delay ?? 125) * 2);
+      r.timer = setTimeout(() => { void this.#drop(r).catch(() => {}); }, r.delay).unref();
+      throw error;
+    });
+    return r.release;
   }
   async call(input: Raw, c: Caller) {
     const { hostId, method, params } = input;
@@ -152,7 +183,7 @@ export class Forwarding {
     if (this.#closed || link === undefined) throw new HostError("NOT_FOUND", "Host is offline");
     if (method === "host.unobserve" || method === "sessions.unobserve") {
       if (!check(params, { subscriptionId: "s", generation: "n" })) throw new HostRequestError("Invalid subscription");
-      const r = this.#routes.get(String(params.subscriptionId));
+      const r = this.#routes.get(String(params.subscriptionId)) ?? this.#releasing.get(String(params.subscriptionId));
       if (
         !r ||
         r.owner !== owner ||
@@ -206,7 +237,11 @@ export class Forwarding {
     }
     if (!check(params, method === "host.observe" ? {} : { sessionId: "s" }))
       throw new HostRequestError("Invalid observation");
-    const source = await this.remote.call(hostId, method, params);
+    const pending: Opening = { host: hostId, link, events: [], bytes: 0, overflow: false };
+    this.#opening.add(pending);
+    let source: unknown;
+    try { source = await this.remote.call(hostId, method, params); }
+    finally { this.#opening.delete(pending); }
     if (!position(source, hostId)) throw new HostError("INCOMPATIBLE_PROTOCOL", "Invalid upstream observation");
     const { snapshot, ...start } = source;
     const id = randomUUID(),
@@ -226,9 +261,7 @@ export class Forwarding {
     };
     if (this.remote.generation(hostId) !== link) throw new HostError("CONFLICT", "Upstream reconnected", true);
     if (this.#closed || this.#owners.get(owner) !== owned) {
-      await this.remote.call(hostId, r.sessionId ? "sessions.unobserve" : "host.unobserve", {
-        subscriptionId: start.subscriptionId,
-      });
+      await this.#drop(r);
       throw new HostError("REVOKED", "Subscription closed");
     }
     const output = snapshot.output;
@@ -244,6 +277,11 @@ export class Forwarding {
     owned.add(id);
     this.#routes.set(id, r);
     this.#upstream.set(key(hostId, start.subscriptionId, start.generation), r);
+    if (pending.overflow) this.#resync(r, "overflow");
+    else for (const event of pending.events) {
+      if (!this.#routes.has(id)) break;
+      if (event.subscriptionId === start.subscriptionId && event.generation === start.generation) this.#event(hostId, event);
+    }
     c.afterReply(() => {
       r.replied = true;
       if (!this.#routes.has(id) && r.queue[0]?.value.kind === "resync-required" && this.#owners.has(owner))
@@ -257,6 +295,6 @@ export class Forwarding {
     for (const off of this.#off) off();
     this.#ownership.cleanup(() => true);
     this.#owners.clear();
-    await Promise.allSettled([...this.#routes.values()].map((r) => this.#drop(r)));
+    await Promise.allSettled([...this.#routes.values(), ...this.#releasing.values()].map((r) => this.#drop(r)));
   }
 }

@@ -108,9 +108,10 @@ export class SpaceMessages {
     onEntry: (entry: SpaceMessageIndexEntry) => void,
     stableId?: string,
   ) {
+    const resumePaused = !(request.kind === "result" && request.notice.outcome === "interrupted");
     if (stableId && this.#byId.has(stableId)) {
       const old = this.#byId.get(stableId)!;
-      await runtime.wakeSession(space.coordinator.sessionId, { resumePaused: true });
+      await runtime.wakeSession(space.coordinator.sessionId, { resumePaused: false });
       return { messageId: old.id, delivered: old.to, at: old.at };
     }
     let from: SpaceParty, to: readonly SpaceParty[], text: string, senderId: string, name: string, role: string;
@@ -241,7 +242,7 @@ export class SpaceMessages {
     };
     await this.#log.append(row, (record, seq) => this.#fold(record, seq));
     onEntry(this.#entries.at(-1)!);
-    for (const { session } of opened) await runtime.wakeSession(session.header.sessionId, { resumePaused: true });
+    for (const { session } of opened) await runtime.wakeSession(session.header.sessionId, { resumePaused });
     return { messageId: id, delivered: row.to, at };
   }
 }

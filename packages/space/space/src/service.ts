@@ -60,6 +60,7 @@ import {
 } from "./storage.js";
 
 export interface SpaceOptions {
+  readonly visitor?: (sessionId: string) => Promise<{ spaceId: string } | undefined>;
   readonly dataRoot: string;
   readonly roster: RosterService;
   readonly board: SpaceBoardService;
@@ -79,7 +80,7 @@ export interface SpaceOptions {
   /** 桌面主进程给的服务器端口（查连接状态和能力、把文件发到服务器）；每次用的时候才取。没有时服务器 Agent 加不进 Space。 */
   readonly servers?: () => SpaceServerPort | undefined;
 }
-/** Permission a Space starts with, and the one an un-upgraded Space is upgraded to (design spec 3.1 / 3.4). */
+/** Initial permission for newly created Spaces. */
 const DEFAULT_MEMBER_PERMISSION: PermissionMode = "auto-review";
 const PERMISSION_MODES: readonly PermissionMode[] = ["default", "auto-review", "full-access"];
 /** `viewed`: sessionId -> the last finished Run the user has looked at (persisted in `viewed.json`). */
@@ -175,17 +176,8 @@ export class SpaceManager implements SpaceService {
   async #recover(): Promise<void> {
     await this.ready();
     for (const state of this.#states.values()) {
-      // Before the archived skip: an archived Space gets its one-time pass too (the marker makes it a no-op afterwards).
-      await this.#backfill(state).catch((error) => this.options.onError?.(error));
-      if (state.record.state === "archived") {
-        // Held sessions refuse a mode switch; an archived Space is upgraded when it is restored.
+      if (state.record.state === "archived")
         for (const id of this.#sessionIds(state.record)) this.#hold(id);
-        continue;
-      }
-      // Missing `memberPermission` marks a Space that was never upgraded. A failed upgrade only costs a retry on the next start.
-      await this.#mutate(state.record.id, (current) => this.#upgradePermission(current)).catch((error) =>
-        this.options.onError?.(error),
-      );
     }
   }
   /** Runtime finds candidates. Only Space knows how to notify the coordinator. */
@@ -273,8 +265,6 @@ export class SpaceManager implements SpaceService {
       await log.open();
       deliveries = new SpaceDeliveries(this.options.dataRoot, id);
       await deliveries.open();
-      // A new Space has no history to read back: mark it done so the next start does not replay its sessions.
-      await deliveries.markBackfilled();
       const state: State = { record, log, deliveries, version: 0, viewed: new Map(), results: new Map() };
       this.#states.set(id, state);
       this.#refresh(state);
@@ -494,8 +484,6 @@ export class SpaceManager implements SpaceService {
             .runtime()
             .wakePendingSessions([sessionId], { resumePaused: true, prepare: (s) => this.#prepare(state, sessionId, s) });
       }
-      // Sessions are released now, so an old Space that was archived before the upgrade gets it here.
-      await this.#upgradePermission(state).catch((error) => this.options.onError?.(error));
       return state.record;
     });
   }
@@ -631,29 +619,6 @@ export class SpaceManager implements SpaceService {
       throw error;
     }
   }
-  /**
-   * 老 Space 的交付记录补一次：把每个会话以前的 `present` 结果读出来写进去。
-   * 只在记录里没有「补过」标记时做；做完写标记，之后每次启动都是空操作。新建的 Space 创建时就写了标记。
-   * 已移出成员的会话（记录里只有 `removedMembers`）也读；更早移出的没留下会话号，补不回。
-   */
-  async #backfill(state: State): Promise<void> {
-    if (state.deliveries.backfilled) return;
-    const runtime = this.options.runtime();
-    const sessions: Array<{ sessionId: string; agentId?: string }> = [
-      { sessionId: state.record.coordinator.sessionId },
-      ...state.record.members.map((m) => ({ sessionId: m.sessionId, agentId: m.agentId })),
-      ...(state.record.removedMembers ?? []).map((r) => ({ sessionId: r.sessionId, agentId: r.agentId })),
-    ];
-    for (const { sessionId, agentId } of sessions) {
-      // perf-allow: one-time per Space (guarded by the `backfilled` marker), cold path at start: `open` + `sessionFacts` replay the whole journal once to collect old `present` results.
-      const session = await runtime.open(sessionId).catch((error) => {
-        this.options.onError?.(error);
-        return undefined;
-      });
-      if (session) await this.#drainDeliveries(state, sessionId, agentId, sessionFacts(session));
-    }
-    await state.deliveries.markBackfilled();
-  }
   deliver(request: SpaceDeliverRequest) {
     return this.#deliver(request);
   }
@@ -739,6 +704,7 @@ export class SpaceManager implements SpaceService {
    */
   async admission(sessionId: string, ref: SessionSpaceRef): Promise<SessionAdmission> {
     await this.ready();
+    if (ref.role === "worker" && (await this.options.visitor?.(sessionId))?.spaceId === ref.spaceId) return { ok: true };
     const state = this.#states.get(ref.spaceId);
     if (!state) return { ok: false, code: "SPACE_GONE", message: admissionText("gone", {}, this.options.getText) };
     const record = state.record;
@@ -942,7 +908,7 @@ export class SpaceManager implements SpaceService {
         .update(
           JSON.stringify([
             id,
-            run.id,
+            run.noticeRunId ?? run.id,
             run.outcome === "approval-wait" ? `approval-wait:${run.notificationKey}` : "finished",
           ]),
         )
@@ -1028,16 +994,6 @@ export class SpaceManager implements SpaceService {
       }
     }
     return failed;
-  }
-  /**
-   * One-time upgrade of an active Space that has no `memberPermission`: every session goes to the default and only then is the
-   * field written, so a partial failure leaves the marker missing and the next start tries again. Run inside the Space queue.
-   */
-  async #upgradePermission(state: State): Promise<void> {
-    if (state.record.state !== "active" || state.record.memberPermission !== undefined) return;
-    const failed = await this.#applyPermission(this.#sessionIds(state.record), DEFAULT_MEMBER_PERMISSION);
-    if (failed.length) return;
-    await this.#save(state, freezeSpace({ ...state.record, memberPermission: DEFAULT_MEMBER_PERMISSION }));
   }
   async #prepare(state: State, id: string, session: Parameters<SpaceRuntimePort["prepare"]>[0]): Promise<void> {
     const member = state.record.members.find((m) => m.sessionId === id);
@@ -1214,7 +1170,7 @@ export class SpaceManager implements SpaceService {
         checked += 1;
         try {
           await this.options.runtime().wakePendingSessions([member.sessionId], {
-            resumePaused: true,
+            resumePaused: false,
             prepare: (s) => this.#prepare(state, member.sessionId, s),
           });
         } catch (error) {

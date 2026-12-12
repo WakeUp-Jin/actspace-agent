@@ -6,9 +6,9 @@ export function positioned(value: unknown, epoch: string): value is HostObservat
     typeof value.sourceHostId === "string" && !!value.sourceHostId && typeof value.sourceEpoch === "string" && !!value.sourceEpoch;
 }
 
-export function matches(previous: HostObservationPosition | undefined, next: HostObservationPosition): boolean {
+export function matches(previous: HostObservationPosition | undefined, next: HostObservationPosition, reconnect = false): boolean {
   return !!previous && previous.sourceHostId === next.sourceHostId && previous.sourceEpoch === next.sourceEpoch &&
-    previous.generation === next.generation && next.cursor > previous.cursor;
+    previous.generation === next.generation && (next.cursor > previous.cursor || (reconnect && next.cursor === previous.cursor));
 }
 
 function strings(record: Record<string, unknown>, ...keys: string[]) {

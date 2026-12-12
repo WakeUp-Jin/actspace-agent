@@ -1,5 +1,6 @@
 import type { REMOTE_SUBMISSION_EVENT, REMOTE_SUBMISSION_OWNER, RemoteSubmission } from "@actspace/session-journal";
-import type { SessionEventEnvelopeV1 } from "@actspace/shared/runtime-v2";
+import type { RuntimeJsonValue, SessionEventEnvelopeV1 } from "@actspace/shared/runtime-v2";
+import { contentText } from "./format.js";
 import type { RemoteSession } from "./types.js";
 
 /** 本机成员会话对应的服务器会话：每一步的 `request/header` 带一份，续接时取最新的一条。 */
@@ -77,35 +78,99 @@ export function mirroredIdsOf(session: RemoteSession): MirroredIds {
 /** 上一轮是被重启（或退出）打断的远程轮：下次叫醒时接着观察它（设计第 11 节「电脑关了再开」）。 */
 export type InterruptedRemoteTurn = {
   readonly submission?: RemoteSubmission;
+  readonly inserts?: readonly RemoteSubmission[];
+  readonly unsent?: string;
   /** 那一轮的编号：服务器上对应任务的 `submissionId` 就是它（插入的任务是 `<编号>:in:<n>`）。 */
   readonly agentRunId: string;
   /** 本机已经抄过的最后一步在服务器日志里的序号；还没抄过任何一步是 undefined。 */
   readonly lastStepSeq: number | undefined;
 };
 
-type LastTurn = { submission?: RemoteSubmission; turnId: string; agentRunId: string; reason: string | undefined; remote: boolean; lastStepSeq: number | undefined };
+type LastTurn = {
+  submission?: RemoteSubmission; turnId?: string; agentRunId: string; runId: string;
+  interrupted: boolean; stopped: boolean; remote: boolean; lastStepSeq?: number;
+  inputs: Map<string, RuntimeJsonValue>; inserts: Map<string, RemoteSubmission>;
+};
+export type StopTarget = { primary: RemoteSubmission; inserts: readonly RemoteSubmission[] };
+type History = { last?: LastTurn; active?: string; observing?: string; stops: Map<string, StopTarget> };
 const LAST_TURN = Symbol.for("actspace.remote-last-turn");
 
-export function interruptedRemoteTurnOf(session: RemoteSession): InterruptedRemoteTurn | undefined {
-  const last = session.journal.project<LastTurn | undefined>(LAST_TURN, () => undefined, (turn, event) => {
-    const data = isRecord(event.data) ? event.data : undefined;
-    if (data === undefined) return turn;
-    if (event.type === "turn/start" && typeof data.turnId === "string" && typeof data.agentRunId === "string") {
-      // Another crash can split the new turn header and the repeated intent.
-      if (turn?.reason === "interrupted" && turn.submission) return { ...turn, turnId: data.turnId, reason: undefined };
-      return { turnId: data.turnId, agentRunId: data.agentRunId, reason: undefined, remote: false, lastStepSeq: undefined };
+function fresh(id: string): LastTurn {
+  return { runId: id, agentRunId: id, interrupted: false, stopped: false, remote: false, inputs: new Map(), inserts: new Map() };
+}
+
+// Follow the scheduler as well as the mirror. A crash can precede even turn/start.
+// Each durable intent consumes just the user/inbox inputs since the previous intent.
+function history(session: RemoteSession): History {
+  return session.journal.project<History>(LAST_TURN, () => ({ stops: new Map() }), (state, event) => {
+    const d = event.data;
+    if (!isRecord(d)) return state;
+    const task = event.type === `plugin/${submissionOwner}/task`;
+    const run = event.type === `plugin/${submissionOwner}/run`;
+    const queue = event.type === `plugin/${submissionOwner}/queue`;
+    if ((task || run || queue) && d.sessionId !== session.header.sessionId) return state;
+    if (task && d.op === "restart" && d.observe && typeof d.taskId === "string") state.observing = d.taskId;
+    if (run && d.op === "start" && typeof d.runId === "string") {
+      if (state.last && state.observing === d.taskId) state.last.runId = d.runId;
+      else state.last = fresh(d.runId);
+      state.active = d.runId;
+      state.observing = undefined;
     }
-    if (turn === undefined || data.turnId !== turn.turnId) return turn;
+    if (event.type === "turn/start" && typeof d.turnId === "string" && typeof d.agentRunId === "string") {
+      if (!state.last || (state.last.runId !== d.agentRunId && !(state.last.interrupted && state.last.remote && !state.last.stopped)))
+        state.last = fresh(d.agentRunId);
+      state.last.runId = d.agentRunId;
+      state.last.turnId = d.turnId;
+      state.last.interrupted = false;
+    }
+    const t = state.last;
+    if (!t) return state;
+    const observing = state.observing !== undefined && d.taskId === state.observing;
+    if (task && ((d.op === "stop" && (d.runId === t.runId || observing)) || (d.op === "cancel" && observing))) {
+      state.observing = undefined;
+      t.stopped = true;
+      if (t.submission) state.stops.set(t.agentRunId, { primary: t.submission, inserts: [...t.inserts.values()] });
+    }
+    if (state.active === t.runId && ((queue && d.op === "recover") || (run && d.op === "finish" && d.runId === t.runId))) {
+      t.interrupted = queue || d.outcome === "interrupted";
+      state.active = undefined;
+    }
+    if (((event.type === "user/message" && d.agentRunId === t.runId) ||
+      (event.type === "agent/inbox/spliced" && d.operation === "claim")) && typeof d.messageId === "string" && d.content !== undefined)
+      t.inputs.set(d.messageId, d.content);
+    if (d.turnId !== t.turnId) return state;
     if (isSubmission(event)) {
-      turn.submission = event.data;
-      turn.agentRunId = event.data.submissionId;
-      turn.remote = true;
-      return turn;
+      if (t.submission && event.data.submissionId !== t.agentRunId) t.inserts.set(event.data.submissionId, event.data);
+      else {
+        t.submission = event.data;
+        t.agentRunId = event.data.submissionId;
+      }
+      t.remote = true;
+      t.inputs.clear();
     }
-    if (event.type === "request/header" && isRecord(data.remote)) turn.remote = true;
-    else if (event.type === "step/start" && isRecord(data.metadata) && typeof data.metadata.remoteSeq === "number") turn.lastStepSeq = data.metadata.remoteSeq;
-    else if (event.type === "turn/end" && typeof data.reason === "string") turn.reason = data.reason;
-    return turn;
+    if (event.type === "request/header" && isRecord(d.remote)) t.remote = true;
+    if (event.type === "step/start" && isRecord(d.metadata) && typeof d.metadata.remoteSeq === "number") t.lastStepSeq = d.metadata.remoteSeq;
+    if (event.type === "turn/end") {
+      t.interrupted = d.reason === "interrupted";
+      if (d.reason === "aborted") state.stops.delete(t.agentRunId);
+    }
+    return state;
   });
-  return last?.reason === "interrupted" && last.remote ? { submission: last.submission, agentRunId: last.agentRunId, lastStepSeq: last.lastStepSeq } : undefined;
+}
+
+export function stoppedSubmissions(session: RemoteSession): Map<string, StopTarget> {
+  return history(session).stops;
+}
+export function hasRecordedInput(session: RemoteSession, runId: string, messageId: string): boolean {
+  const t = history(session).last;
+  return t?.runId === runId && t.inputs.has(messageId);
+}
+export function stoppedRemoteTurn(session: RemoteSession): boolean {
+  return history(session).last?.stopped === true;
+}
+export function interruptedRemoteTurnOf(session: RemoteSession, serverMember = false): InterruptedRemoteTurn | undefined {
+  const t = history(session).last;
+  if (!t?.interrupted || t.stopped || !(t.remote || serverMember)) return;
+  return { submission: t.submission, agentRunId: t.agentRunId, lastStepSeq: t.lastStepSeq,
+    inserts: [...t.inserts.values()], unsent: [...t.inputs.values()].map(contentText).join("\n\n") };
 }

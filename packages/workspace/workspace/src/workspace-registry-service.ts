@@ -1,3 +1,4 @@
+import { publicWorkspace } from "./workspace-policy.js";
 import type { HostResult } from "@actspace/shared/host-protocol";
 type WorkspaceEntry = HostResult<"workspaces.list">["items"][number];
 type WorkspaceRegistry = HostResult<"workspaces.list">;
@@ -16,6 +17,7 @@ export type WorkspaceRegistryOptions = {
   defaultWorkspaceRoot: string;
   fallbackWorkspaceRoot: string;
   sessions?: SessionListItem[];
+  published?: readonly { id: string; path: string }[];
 };
 
 export type WorkspaceSelectionInput = {
@@ -168,12 +170,20 @@ export async function resolveRegisteredWorkspaceSelection(
   options: WorkspaceRegistryOptions,
   input: WorkspaceSelectionInput = {},
 ): Promise<WorkspaceSelectionResult> {
+  const selected = await selectRoot(options, input);
+  if (!selected.ok) return selected;
+  try { return { ...selected, workspaceRoot: await publicWorkspace(options.dataRoot, selected.workspaceRoot) }; }
+  catch { return { ok: false, error: "Workspace is not available" }; }
+}
+
+async function selectRoot(options: WorkspaceRegistryOptions, input: WorkspaceSelectionInput): Promise<WorkspaceSelectionResult> {
   const registry = await readWorkspaceRegistry(options);
+  const items = [...(options.published ?? []), ...registry.items];
   const workspaceId = input.workspaceId?.trim();
   const requestedRoot = input.workspaceRoot?.trim();
   if (!workspaceId && !requestedRoot) return { ok: false, error: "workspace is required" };
   if (workspaceId) {
-    const entry = registry.items.find((item) => item.id === workspaceId);
+    const entry = items.find((item) => item.id === workspaceId);
     if (entry && input.workspaceRoot !== undefined && normalizeWorkspacePath(input.workspaceRoot) !== entry.path) {
       return { ok: false, error: "workspaceId and workspaceRoot refer to different workspaces" };
     }
@@ -183,7 +193,7 @@ export async function resolveRegisteredWorkspaceSelection(
   }
 
   const workspaceRoot = normalizeWorkspacePath(requestedRoot!);
-  const entry = registry.items.find((item) => item.path === workspaceRoot);
+  const entry = items.find((item) => item.path === workspaceRoot);
   return entry
     ? { ok: true, workspaceId: entry.id, workspaceRoot: entry.path }
     : { ok: false, error: "workspaceRoot is not registered" };

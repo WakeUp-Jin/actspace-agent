@@ -85,9 +85,14 @@ it("mounts each local domain once, checks paths before registering and unloads e
   const dataRoot = join(folder, "data"),
     workspaceRoot = join(dataRoot, "workspace"),
     project = join(folder, "project");
+  const { BrowserBridgeService } = await import("@actspace/tool-browser");
+  const browser = new BrowserBridgeService({dataRoot});
+  const readiness = vi.spyOn(browser,"setRuntimeReady");
+  let markReady!: () => void;
   const methods = new Map<string, Parameters<import("@actspace/host-methods").Registry["add"]>[2]>();
   const registry: import("@actspace/host-methods").Registry = {
     publish: vi.fn(),
+    onProfileReady: listener => { markReady = () => listener([]); return () => {}; },
     add: (name, _, run) => {
       if (methods.has(name)) throw new Error(name);
       methods.set(name, run);
@@ -104,7 +109,7 @@ it("mounts each local domain once, checks paths before registering and unloads e
     root.context.provide?.("actspace.host.workspace", {
       roots: { dataRoot, workspaceRoot, defaultWorkspaceRoot: workspaceRoot },
       listSessions: async () => [],
-      local: { homeDir: folder },
+      local: { homeDir: folder, browser },
     });
     await root.mount("workspace-test", ({ context }) => {
       apply(context!);
@@ -116,6 +121,9 @@ it("mounts each local domain once, checks paths before registering and unloads e
     );
     expect([...methods.keys()].sort()).toEqual([...names].sort());
     const run = (name: string, params = {}) => methods.get(name)!(params, owner("a"));
+    expect(readiness).not.toHaveBeenCalled();
+    markReady();
+    expect(readiness).toHaveBeenLastCalledWith(true);
     expect(await run("pythonRuntime.getStatus")).toBeDefined();
     await expect(run("workspaces.register", { workspaceRoot: join(folder, "alias") })).rejects.toMatchObject({
       kind: "FORBIDDEN",
@@ -133,5 +141,44 @@ it("mounts each local domain once, checks paths before registering and unloads e
     await root.dispose();
     await rm(folder, { recursive: true, force: true });
   }
+  expect(readiness).toHaveBeenLastCalledWith(false);
   expect(methods.size).toBe(0);
+});
+
+it("authorizes all published roots and rechecks historical, default and registered roots before each operation", async () => {
+  const { mkdir, realpath, rename } = await import("node:fs/promises");
+  const base = await realpath(await mkdtemp(join(tmpdir(), "workspace-policy-")));
+  const dataRoot = join(base, "data"), workspaceRoot = join(dataRoot, "workspace"), second = join(base, "second");
+  const privateDir = join(dataRoot, "private"), worktree = join(dataRoot,"worktrees","12345678","repo");
+  for (const directory of [workspaceRoot, second, privateDir, worktree]) await mkdir(directory, { recursive: true });
+  const methods = new Map();
+  const service = createWorkspaceService({
+    add(name, _version, run) { methods.set(name,run); return () => methods.delete(name); }, publish() {},
+  }, { roots: {dataRoot, workspaceRoot, defaultWorkspaceRoot: workspaceRoot},
+    listSessions: async () => [{workspaceRoot:privateDir},{workspaceRoot:worktree},{workspaceRoot:base}] });
+  try {
+    service.profileReady([{id:"main",path:workspaceRoot},{id:"other",path:second}]);
+    expect((await service.prepare({workspaceId:"other"})).workspaceRoot).toBe(second);
+    expect((await service.prepare({workspaceId:"main"})).workspaceRoot).toBe(workspaceRoot);
+    expect(await service.registered(second)).toBe(true);
+    await expect(service.prepare({workspaceId:"other",workspaceRoot})).rejects.toMatchObject({kind:"FORBIDDEN"});
+    await methods.get("workspaces.register")({workspaceRoot:second});
+    expect(await service.registered(worktree)).toBe(true);
+    for (const dir of [workspaceRoot,second]) {
+      await rename(dir, dir+"-old");
+      await symlink(privateDir, dir);
+    }
+    for (const path of [base,privateDir,workspaceRoot,second]) {
+      expect(await service.registered(path)).toBe(false);
+      const root = {workspaceRoot:path}, file = {...root,relativePath:"a.md"};
+      for (const [name,input] of [
+        ["readFile",file],["readTextChunk",{...file,offset:0,length:1}],["writeMarkdownFile",{...file,content:"new"}],
+        ["getGitContext",root],["createBranch",{...root,branchName:"temp"}],["resolvePath",file],
+      ]) await expect(methods.get("workspaces."+name)(input,owner("a"))).rejects.toMatchObject({kind:"FORBIDDEN"});
+      expect(await methods.get("review.listBranches")(root)).toMatchObject({ok:false,code:"invalid_workspace"});
+      expect(await methods.get("review.getFileContents")({...root,snapshotId:"s",expectedGeneration:0,fileIds:[]})).toMatchObject({ok:false,code:"invalid_workspace"});
+      await expect(service.prepare(root)).rejects.toMatchObject({kind:"FORBIDDEN"});
+    }
+    await expect(readFile(join(privateDir,"a.md"))).rejects.toMatchObject({code:"ENOENT"});
+  } finally { service.dispose(); await rm(base,{recursive:true,force:true}); }
 });

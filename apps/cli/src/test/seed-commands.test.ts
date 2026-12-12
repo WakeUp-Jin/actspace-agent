@@ -2,6 +2,7 @@ import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { parseConnectionCode } from "@actspace/shared/host-protocol";
 import { parseCliArgs, SEED_COMMANDS, usage } from "../args";
 import { runSeedCommand, type SeedCommandIo } from "../runtime-v2/seed-command";
 import {
@@ -65,6 +66,9 @@ describe("server commands", () => {
   it("is announced in the usage and dispatched before the run command parses", () => {
     expect([...SEED_COMMANDS]).toEqual(["pair", "status", "devices", "revoke", "model"]);
     expect(usage()).toContain("actspace-agent pair [--address <IP>]");
+    expect(usage()).toContain("--key-stdin | --key <value>");
+    expect(usage()).toContain("effective on the next run");
+    expect(usage()).not.toContain("after it restarts");
     expect(() => parseCliArgs(["pair"])).toThrow("Unknown command");
   });
 
@@ -73,7 +77,7 @@ describe("server commands", () => {
     await writeFile(join(root, "host.json"), JSON.stringify({ ...seedHostConfig({ workspace: root, server: true }) }));
     const { HostAdmin } = await import("@actspace/agent-host");
     const requests: string[] = [];
-    const admin = new HostAdmin(root, async request => { requests.push(request.command); return request.command === "pair" ? { code: "K7QDM2XP", expiresAt: Date.now() + 600_000 } : { revoked: true }; });
+    const admin = new HostAdmin(root, async request => { requests.push(request.command); return request.command === "pair" ? { code: "K7QDM2XP", endpoint: { address: "0.0.0.0", port: 4317 }, expiresAt: Date.now() + 600_000 } : { revoked: true }; });
     await admin.open(); admin.start();
     try {
       const lan = io(root, { route: async () => "192.168.1.20" });
@@ -104,7 +108,7 @@ describe("server commands", () => {
     const added = io(root, { stdin: "sk-test\n" });
     expect(await runSeedCommand(["model", "add", "--provider", "deepseek", "--type", "openai-completions", "--base-url", "https://api.deepseek.com", "--model", "deepseek-chat", "--key-stdin"], added.target)).toBe(0);
     const config = await projection(root);
-    expect(config.providers).toEqual([{ id: "deepseek", type: "openai-completions", baseUrl: "https://api.deepseek.com", models: ["deepseek-chat"] }]);
+    expect(config.providers).toEqual([{ id: "deepseek", type: "openai-completions", baseUrl: "https://api.deepseek.com", models: ["deepseek-chat"], modelKeys: ["deepseek:connection/deepseek/deepseek-chat"] }]);
     expect(config.defaultModel).toBe("deepseek/deepseek-chat");
     expect(added.text()).not.toContain("sk-test");
     expect((await stat(join(root, "secrets.json"))).mode & 0o777).toBe(0o600);
@@ -114,18 +118,40 @@ describe("server commands", () => {
     await runSeedCommand(["model", "add", "--provider", "deepseek", "--type", "openai-completions", "--base-url", "https://api.deepseek.com", "--model", "deepseek-reasoner"], more.target);
     const again = await projection(root);
     expect(again.providers[0]!.models).toEqual(["deepseek-chat", "deepseek-reasoner"]);
+    expect(again.providers[0]!.modelKeys).toEqual(["deepseek:connection/deepseek/deepseek-chat", "deepseek:connection/deepseek/deepseek-reasoner"]);
     expect(again.defaultModel).toBe(config.defaultModel);
   });
 
-  it("leaves the configuration and the key file alone when the new model does not validate or has no key", async () => {
+  it.each([false, true])("leaves settings, revision and keys alone on validation errors (existing=%s)", async existing => {
     const root = await home();
     const original = JSON.stringify(seedHostConfig({ workspace: root }));
     await writeFile(join(root, "host.json"), original);
     const base = ["model", "add", "--provider", "p", "--type", "openai-completions", "--model", "m"];
-    await expect(runSeedCommand([...base, "--base-url", "https://example.com"], io(root).target)).rejects.toThrow("No key for p");
-    await expect(runSeedCommand([...base, "--base-url", "http://example.com", "--key", "k"], io(root).target)).rejects.toThrow("HTTPS or loopback");
-    await expect(runSeedCommand(["model", "add", "--provider", "p"], io(root).target)).rejects.toThrow("needs --provider");
-    await expect(runSeedCommand(["model", "add", "--provider", "p", "--type", "nope", "--model", "m", "--base-url", "https://x.test", "--key", "k"], io(root).target)).rejects.toThrow("--type must be");
+    if (existing) await runSeedCommand(["model", "add",
+      "--provider", "other", "--type", "openai-completions", "--model", "fixture", "--base-url", "https://example.com", "--key", "old-marker"], io(root).target);
+    const snapshot = async () => {
+      const bytes = (name: string) => readFile(join(root, name), "utf8").catch(error => {
+        if (error.code !== "ENOENT") throw error;
+        return undefined;
+      });
+      const settings = await bytes("service-settings.json");
+      return { settings, secrets: await bytes("secrets.json"), revision: settings && JSON.parse(settings).revision };
+    };
+    const before = await snapshot();
+    expect(!!before.revision && !!before.secrets).toBe(existing);
+    for (const [args, message] of [
+      [[...base, "--base-url", "https://example.com"], "No key for p"],
+      [[...base, "--base-url", "http://example.com", "--key", "new-marker"], "HTTPS or loopback"],
+      [["model", "add", "--provider", "p"], "needs --provider"],
+      [["model", "add", "--provider", "p", "--type", "nope", "--model", "m", "--base-url", "https://x.test", "--key", "new-marker"], "--type must be"],
+    ] as const) {
+      const output = io(root);
+      const result = runSeedCommand([...args], output.target);
+      await expect(result).rejects.toThrow(message);
+      await expect(result).rejects.not.toThrow(/old-marker|new-marker/);
+      expect(output.text()).not.toMatch(/old-marker|new-marker/);
+      expect(await snapshot()).toEqual(before);
+    }
     expect(await readFile(join(root, "host.json"), "utf8")).toBe(original);
     await expect(stat(join(root, "env"))).rejects.toThrow();
   });
@@ -137,6 +163,8 @@ describe("server commands", () => {
       expect(await runSeedCommand(argv, shown.target)).toBe(0);
       expect(shown.text()).toContain("Usage: actspace-agent model add --provider <id> --type <type> --base-url <url> --model <name>");
       expect(shown.text()).toContain("--key-stdin");
+      expect(shown.text().indexOf("--key-stdin")).toBeLessThan(shown.text().indexOf("--key <value>"));
+      expect(shown.text()).toContain("next run");
     }
     for (const command of ["pair", "status", "devices", "revoke"]) {
       const shown = io(root);
@@ -159,12 +187,33 @@ describe("server commands", () => {
 });
 
 describe("pair --ssh-alias", () => {
+  it("uses the active manual listener even when the file requests all interfaces and port zero", async () => {
+    const root = await home();
+    const config = { ...seedHostConfig({ workspace: root }), dataRoot: root, listen: { address: "0.0.0.0", port: 0 } };
+    await writeFile(join(root, "host.json"), JSON.stringify(config));
+    const { bootstrapHost, readHostConfig } = await import("@actspace/agent-host");
+    const host = await bootstrapHost(await readHostConfig(join(root, "host.json"), "manual"), {
+      log() {}, bootRuntime: async () => { throw new Error("offline"); },
+    });
+    try {
+      const shown = io(root);
+      await runSeedCommand(["pair", "--ssh-alias", "fixture"], shown.target);
+      const codes = shown.text().trim().split(/\s+/).filter(item => item.startsWith("actspace")).map(parseConnectionCode);
+      expect(host.port).toBeGreaterThan(0);
+      expect(codes).toEqual([
+        { kind: "direct", host: "127.0.0.1", port: host.port, code: expect.any(String) },
+        { kind: "ssh", alias: "fixture", port: host.port, code: codes[0]?.code },
+      ]);
+      expect(shown.text()).not.toContain("0.0.0.0");
+      await expect(runSeedCommand(["pair", "--address", "192.0.2.1"], io(root).target)).rejects.toThrow("local");
+    } finally { await host.stop(); }
+  });
   it("prints the direct code and the SSH tunnel code on two lines that share one pairing code", async () => {
     const root = await home();
     await writeFile(join(root, "host.json"), JSON.stringify(seedHostConfig({ workspace: root })));
     const { HostAdmin } = await import("@actspace/agent-host");
     let pairs = 0;
-    const admin = new HostAdmin(root, async request => { if (request.command === "pair") pairs++; return { code: "K7QDM2XP", expiresAt: Date.now() + 600_000 }; });
+    const admin = new HostAdmin(root, async request => { if (request.command === "pair") pairs++; return { code: "K7QDM2XP", endpoint: { address: "0.0.0.0", port: 4317 }, expiresAt: Date.now() + 600_000 }; });
     await admin.open(); admin.start();
     try {
       const shown = io(root);

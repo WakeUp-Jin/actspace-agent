@@ -46,7 +46,7 @@ import {
 import { ModelSettingsView } from "./model-settings.js";
 import type { ProviderNetworkService } from "./provider-network.js";
 import { normalizeProviderProxyUrl as normalizeProxyUrl } from "./provider-proxy.js";
-import { validateEndpoint, type ServiceSettings } from "@actspace/settings";
+import { installationKey, validateEndpoint, type ServiceSettings } from "@actspace/settings";
 import { HostError } from "@actspace/shared/host-protocol";
 
 function normalizePricingMultiplier(value: number) {
@@ -417,7 +417,7 @@ export class ModelConnectionsService {
     for (const input of inputs) {
       const apiModel = typeof input?.apiModel === "string" ? input.apiModel.trim() : "";
       if (!apiModel || apiModel.length > 200) throw new ModelConnectionsError("invalid_input", "模型 ID 无效。");
-      const key = normalizeModelKey(`${connection.providerId}:connection/${encodeURIComponent(connectionId)}/${encodeURIComponent(apiModel)}`);
+      const key = installationKey(models, connectionId, apiModel);
       if (!key) throw new ModelConnectionsError("invalid_input", "模型 ID 无效。");
       if (installed[key]) continue;
       if (models.installed[key]) {
@@ -439,7 +439,7 @@ export class ModelConnectionsService {
           contextWindow: null,
           maxTokens: null,
           thinkingDefault: false,
-          capabilities: { input: ["text"], toolUse: "declared", reasoning: false, thinkingToggle: false },
+          capabilities: { input: ["text"], toolUse: "unknown", reasoning: false, thinkingToggle: false },
           ...(Object.keys(facts).length > 0 ? { providerFacts: facts } : {}),
         };
       }

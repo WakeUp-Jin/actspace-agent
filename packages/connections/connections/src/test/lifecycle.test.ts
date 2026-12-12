@@ -68,6 +68,7 @@ function setup() {
   );
   return {
     forwarding,
+    event, start,
     call,
     publish,
     off,
@@ -137,6 +138,7 @@ it("keeps two views separate through baseline, stale events, cancellation and re
   f.reconnect();
   f.emit(2, 8);
   expect(f.publish).toHaveBeenCalledTimes(3);
+  expect(f.publish.mock.lastCall?.[0].payload.event.cursor).toBe(5);
   expect(f.publish.mock.lastCall?.[0].payload.event.value).toEqual({ kind: "resync-required", reason: "reconnected" });
   await f.forwarding.dispose();
   expect(f.off).toHaveBeenCalledTimes(2);
@@ -161,8 +163,9 @@ it("registers ten connection methods and withdraws all on disposal without conta
     {
       root,
       epoch: "entry",
+      appVersion: "5.2.1",
       settings: {
-        port: () => ({ get: vi.fn(), set: vi.fn(), delete: vi.fn() }),
+        port: () => ({ readConfig: vi.fn(), writeConfig: vi.fn(), afterCommit: fn => fn(), get: vi.fn(), set: vi.fn(), delete: vi.fn() }),
         read: vi.fn(),
         revision: "0",
         commit: vi.fn(),
@@ -200,8 +203,9 @@ it("sends a model change with the target revision and reports only to its local 
   const service = createConnections(registry, {
     root,
     epoch: "entry",
+    appVersion: "5.2.1",
     settings: {
-      port: () => ({ get: vi.fn(), set: vi.fn(), delete: vi.fn() }),
+      port: () => ({ readConfig: vi.fn(), writeConfig: vi.fn(), afterCommit: fn => fn(), get: vi.fn(), set: vi.fn(), delete: vi.fn() }),
       read: vi.fn(),
       revision: "local",
       commit: vi.fn(),
@@ -333,4 +337,93 @@ it("releases a shared roster, Space list or detail listener only when its last o
   await expect(watches.call(a, "agents.watch", { enabled: false, extra: true }, active)).rejects.toThrow(
     "Invalid watch",
   );
+});
+
+it("retries release without accepting further events for that route or losing the other view", async () => {
+  const f = setup(), a = caller("a"), b = caller("b");
+  const view = await f.forwarding.call(observe, a.context);
+  await f.forwarding.call(observe, b.context);
+  a.reply(); b.reply();
+  const cancel = {hostId:"server",method:"sessions.unobserve",params:{subscriptionId:view.subscriptionId,generation:view.generation}};
+  f.call.mockRejectedValueOnce(new Error("busy"));
+  await expect(f.forwarding.call(cancel,a.context)).rejects.toThrow("busy");
+  f.emit(1); f.emit(2);
+  await f.forwarding.call(cancel,a.context);
+  expect(f.call.mock.calls.filter(call => call[1] === "sessions.unobserve")).toHaveLength(2);
+  await f.forwarding.call(output,b.context); b.reply();
+  expect(f.publish.mock.calls.map(call => call[1])).toEqual(["b"]);
+  await f.forwarding.dispose();
+});
+
+it("buffers the first adjacent delta, ignores a late reused ID and preserves the last source cursor", async () => {
+  const f = setup(), a = caller("a");
+  const early = f.forwarding.call(observe, a.context);
+  f.emit(1,4);
+  await early;
+  await f.forwarding.call(output,a.context);
+  expect(f.publish).not.toHaveBeenCalled();
+  a.reply();
+  f.reconnect();
+  expect(f.publish.mock.calls.map(call => call[0].payload.event.cursor)).toEqual([4,4]);
+  f.call.mockResolvedValueOnce({...f.start(1),generation:2,snapshot:{output:{runId:"r",revision:0}}});
+  const next = f.forwarding.call(observe,a.context);
+  f.emit(1,10);
+  f.event("server",{...f.start(1),generation:2,cursor:5,value:{kind:"session-changed"}});
+  await next; a.reply();
+  f.emit(1,11);
+  expect(f.publish.mock.calls.map(call => call[0].payload.event.cursor)).toEqual([4,4,5]);
+  await f.forwarding.dispose();
+});
+
+it("waits for the actual profile before rebuilding hand membership and watching subsequent changes", async () => {
+  const { serverAgentId } = await import("@actspace/shared");
+  let active = false, member = true;
+  let ready!: () => void, change!: (event:{ type:string }) => void;
+  const unwatch = vi.fn(), syncServerAgents = vi.fn();
+  const space = {
+    list: vi.fn(async () => [{id:"sp",state:"active"}]),
+    get: async () => ({members:member ? [{location:"server",serverMode:"hand",agentId:serverAgentId("remote")}] : []}),
+    observeAll: () => unwatch,
+    observe: (_id:string,listener:typeof change) => { change = listener; return unwatch; },
+  };
+  const service = createConnections({
+    add: () => () => {}, publish(){},
+    onProfileReady: fn => { ready = () => fn([]); return () => {}; },
+  },{
+    root:tmpdir(),epoch:"e",appVersion:"2.7",
+    services: () => active ? {space,roster:{syncServerAgents}} : {},
+    settings:{port:()=>({readConfig: vi.fn(),writeConfig: vi.fn(),afterCommit: vi.fn(),get:vi.fn(),set:vi.fn(),delete:vi.fn()})},
+  } as unknown as import("../plugin.js").ConnectionOptions);
+  try {
+    await service.open();
+    expect(space.list).not.toHaveBeenCalled();
+    active = true;
+    ready(); ready();
+    await vi.waitFor(() => expect(service.agents.handSpacesOf("remote")).toEqual(["sp"]));
+    expect(space.list).toHaveBeenCalledOnce();
+    expect(syncServerAgents).toHaveBeenCalledWith([]);
+    member = false;
+    change({type:"members-changed"});
+    await vi.waitFor(() => expect(service.agents.handSpacesOf("remote")).toEqual([]));
+  } finally { await service.dispose(); }
+  expect(unwatch).toHaveBeenCalledTimes(4);
+});
+
+it("retries a failed release even after downstream disconnect and leaves another client attached", async () => {
+  vi.useFakeTimers();
+  const f=setup(), a=caller("a"), b=caller("b");
+  try {
+    await f.forwarding.call(observe,a.context);
+    await f.forwarding.call(observe,b.context);
+    a.reply(); b.reply();
+    f.call.mockRejectedValueOnce(Error("transient")); a.close();
+    await vi.advanceTimersByTimeAsync(300);
+    const cancelled = f.call.mock.calls.filter(call=>call[1]==="sessions.unobserve");
+    expect(cancelled).toEqual(Array.from({length:2},()=>["server","sessions.unobserve",{subscriptionId:"1"}]));
+    f.emit(2);
+    await f.forwarding.call(output,b.context); b.reply();
+    expect(f.publish.mock.calls.map(call=>call[1])).toEqual(["b"]);
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(f.publish).toHaveBeenCalledOnce();
+  } finally { await f.forwarding.dispose(); vi.useRealTimers(); }
 });

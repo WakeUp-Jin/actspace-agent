@@ -20,6 +20,7 @@ export function selection(models: ReturnType<ModelPolicy["models"]>, requested: 
   }
   const find = (key?: string | null, connection?: string) => {
     const definition = Object.values(models.definitions).find(d => d && (d.key === key ||
+      (connection !== undefined && models.installed[d.key]?.connectionId === connection && d.apiModel === key) ||
       (models.installed[d.key]?.connectionId + "/" + d.apiModel === key)));
     if (!definition || (usable && !usable(definition.key))) return;
     const installed = models.installed[definition.key];

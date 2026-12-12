@@ -113,7 +113,7 @@ function activity(id: string, seed: readonly SessionEventEnvelopeV1[]) {
           pending.add(key); return true;
         }
         if (d.op === "claim" || d.op === "cancel" || d.op === "operation-finish") pending.delete(key);
-        if (d.op === "stop") stopped = String(d.runId);
+        if (d.op === "stop") { stopped = String(d.runId); pending.delete(key); }
       }
       if (event.type === RUN_EVENT) {
         if (d.op === "start") { running = String(d.runId); return true; }

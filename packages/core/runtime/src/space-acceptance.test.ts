@@ -15,6 +15,7 @@ import {
 import { EMPTY_LLM_USAGE, type LlmAdapterDispatchInput } from "@actspace/llm-service";
 import type { ToolPreparedEnvironment } from "@actspace/tool-runtime";
 import { IM_WEBHOOK_SERVICE } from "@actspace/im-webhook";
+import { ServiceSettings } from "@actspace/settings";
 import { SUBSCRIPTION_SERVICE, subscriptionSecretId } from "@actspace/subscription";
 import { SPACE_SERVICE } from "@actspace/space";
 import { SPACE_BOARD_SERVICE } from "@actspace/space-board";
@@ -152,8 +153,11 @@ async function boot(
 
 const cleanup: string[] = [];
 let booted: BootedRuntimeProfile | undefined;
+let subscriptionSettings: ServiceSettings | undefined;
 afterEach(async () => {
   await booted?.shutdown();
+  await subscriptionSettings?.dispose();
+  subscriptionSettings = undefined;
   booted = undefined;
   resetRuntimeProcessGuardForTest();
   await Promise.all(cleanup.splice(0).map((path) => rm(path, { recursive: true, force: true })));
@@ -556,23 +560,10 @@ it("items 9, 10: a stopped Worker is woken by the next letter and reads both; af
   await view.runs.service.waitForIdle(worker);
 }, 120_000);
 
-function subscriptionPort(dataRoot: string) {
-  const secrets = new Map<string, string>();
-  return {
-    secrets,
-    port: {
-      dataRoot,
-      secrets: {
-        get: async (id: string) => secrets.get(id),
-        set: async (id: string, value: string) => {
-          secrets.set(id, value);
-        },
-        delete: async (id: string) => {
-          secrets.delete(id);
-        },
-      },
-    },
-  };
+async function subscriptionPort(dataRoot: string) {
+  subscriptionSettings = await ServiceSettings.open(dataRoot, async () => {});
+  const secrets = subscriptionSettings.port("subscription");
+  return { secrets, port: { dataRoot, secrets } };
 }
 
 async function eventLines(file: string): Promise<{ record: { stage?: string; eventId?: string } }[]> {
@@ -584,7 +575,7 @@ async function eventLines(file: string): Promise<{ record: { stage?: string; eve
 
 it("item 12: a webhook with a correct signature is stored in events.jsonl, wakes the coordinator with the untrusted wrapper, and the same event is delivered once", async () => {
   const { dataRoot, workspace } = await fixtureRoot("actspace-space-acc-webhook-");
-  const { secrets, port } = subscriptionPort(dataRoot);
+  const { secrets, port } = await subscriptionPort(dataRoot);
   const seen: Seen[] = [];
   const script: Script = (_request, { text }) => text("收到外部事件");
   booted = await boot(dataRoot, workspace, adapterOf(script, seen), {
@@ -614,7 +605,7 @@ it("item 12: a webhook with a correct signature is stored in events.jsonl, wakes
     replyAllowed: false,
   });
   expect(sub.hasSecret).toBe(true);
-  const secret = secrets.get(subscriptionSecretId("subscription", sub.id))!;
+  const secret = (await secrets.get(subscriptionSecretId("subscription", sub.id)))!;
   expect(secret).toMatch(/^[0-9a-f]{64}$/);
   await until(() => webhook.endpoint(sub.id) !== undefined, "the webhook address");
   const url = webhook.endpoint(sub.id)!;
@@ -661,7 +652,7 @@ it("item 12: a webhook with a correct signature is stored in events.jsonl, wakes
 
 it("item 13: reply_external answers a chat event: pending then sent, and a subscription that does not allow replies refuses", async () => {
   const { dataRoot, workspace } = await fixtureRoot("actspace-space-acc-reply-");
-  const { port } = subscriptionPort(dataRoot);
+  const { port } = await subscriptionPort(dataRoot);
   const seen: Seen[] = [];
   const sent: OutboundReply[] = [];
   const letSend = gate();

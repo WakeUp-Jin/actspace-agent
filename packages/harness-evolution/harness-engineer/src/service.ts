@@ -64,7 +64,8 @@ const DEFAULT_POLL_MS = 1000;
 const QUIET_POLLS = 2;
 const APP_EXIT = "应用退出";
 
-type ActiveRun = { readonly runId: string; readonly controller: AbortController; done: Promise<void>; /** 上一次运行的开始时间，给会话清单标「新会话」。 */ readonly previousStartedAt?: string; sessionId?: string };
+class StopError extends Error {}
+type ActiveRun = { stopError?: StopError; readonly runId: string; readonly controller: AbortController; done: Promise<void>; /** 上一次运行的开始时间，给会话清单标「新会话」。 */ readonly previousStartedAt?: string; sessionId?: string };
 
 /** `harness.evolution`：调度（定时、补跑、手动、停止）、一次运行、和自进化页要的全部方法。 */
 export class HarnessEvolution implements HarnessEvolutionService {
@@ -119,7 +120,7 @@ export class HarnessEvolution implements HarnessEvolutionService {
     const active = this.#active;
     // 应用退出不写结束状态：下次启动读到没有结束的记录，记为失败，原因是「应用退出」。
     active?.controller.abort();
-    if (active) { const app = this.#deps.application(); try { if (active.sessionId) app?.abortRun(active.sessionId, "dispose"); } catch { /* Host 正在关 */ } await active.done.catch(() => undefined); }
+    if (active) { const app = this.#deps.application(); try { if (active.sessionId) await app?.abortRun(active.sessionId, "dispose"); } catch { /* Host 正在关 */ } await active.done.catch(() => undefined); }
     await this.#write.catch(() => undefined);
     this.#listeners.clear();
   }
@@ -171,6 +172,7 @@ export class HarnessEvolution implements HarnessEvolutionService {
     if (!active) return;
     active.controller.abort();
     await active.done;
+    if (active.stopError) throw active.stopError;
   }
 
   /** 同步占住「同一时间只有一次运行」，再写状态、启动。返回运行编号。 */
@@ -197,7 +199,8 @@ export class HarnessEvolution implements HarnessEvolutionService {
     try {
       ({ outcome, error } = await this.#runEngineer(active, record, signal));
     } catch (cause) {
-      outcome = signal.aborted ? "stopped" : "failed";
+      if (cause instanceof StopError) active.stopError = cause;
+      outcome = signal.aborted && !active.stopError ? "stopped" : "failed";
       if (outcome === "failed") { error = describe(cause); this.#deps.onError?.(cause); }
     }
     if (this.#disposed) return;
@@ -224,6 +227,7 @@ export class HarnessEvolution implements HarnessEvolutionService {
         if (result.outcome === "stopped") return result;
         if (result.outcome === "failed") failure ??= target.agentId === undefined ? result.error : `Agent ${target.agentId}：${result.error ?? "运行失败。"}`;
       } catch (cause) {
+        if (cause instanceof StopError) throw cause;
         if (signal.aborted) return { outcome: "stopped" };
         this.#deps.onError?.(cause);
         failure ??= `${target.agentId === undefined ? "" : `Agent ${target.agentId}：`}${describe(cause)}`;
@@ -306,7 +310,7 @@ export class HarnessEvolution implements HarnessEvolutionService {
     const poll = this.#deps.pollMs ?? DEFAULT_POLL_MS;
     let quiet = 0;
     for (;;) {
-      if (signal.aborted) { await this.#abortSession(app, sessionId, poll); return { outcome: "stopped" }; }
+      if (signal.aborted) { await this.#abortSession(app, sessionId, taskId, poll); return { outcome: "stopped" }; }
       const { snapshot } = await app.taskCommand({ op: "snapshot", sessionId });
       const busy = app.isRunActive(sessionId)
         || snapshot.runs.some((run) => run.state === "running")
@@ -325,9 +329,20 @@ export class HarnessEvolution implements HarnessEvolutionService {
     }
   }
 
-  async #abortSession(app: EngineerApplication, sessionId: string, poll: number): Promise<void> {
-    app.abortRun(sessionId, "harness-evolution-stop");
-    for (let waited = 0; waited < 10_000 && app.isRunActive(sessionId); waited += poll) await sleep(poll);
+  async #abortSession(app: EngineerApplication, sessionId: string, taskId: string, poll: number): Promise<void> {
+    try {
+      const accepted = await app.abortRun(sessionId, "harness-evolution-stop", taskId);
+      for (let waited = 0; waited < 10_000; waited += Math.max(poll, 1)) {
+        const { snapshot } = await app.taskCommand({ op: "snapshot", sessionId });
+        const task = snapshot.tasks.find(candidate => candidate.taskId === taskId);
+        if (task && task.state !== "pending" && task.state !== "claimed") return;
+        if (!accepted || !task) throw new Error("没有找到可停止的任务。");
+        await sleep(poll);
+      }
+      throw new Error("任务停止超时。");
+    } catch (cause) {
+      throw new StopError("未能确认停止任务。" + describe(cause), { cause });
+    }
   }
 
   // ── 状态 ──

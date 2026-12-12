@@ -5,7 +5,7 @@ import type { SessionHandle } from "@actspace/session-persistence";
 import type { RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import { TaskError, type TaskSnapshot, type TaskRecord, type TaskReceipt, type HarnessIdentity, type RunOutcome } from "./contracts.js";
 import { TASK_EVENT, RUN_EVENT, QUEUE_EVENT, QUEUE_RETURN_EVENT, eventCandidate } from "./task-events.js";
-import { restartNotice, restartState } from "./restart.js";
+import { fields, restartNotice, restartState } from "./restart.js";
 import { projectTasks } from "./task-projection.js";
 
 /** One ledger per owned Session writer. All scheduling mutations share its serial lane. */
@@ -16,7 +16,24 @@ export class TaskLedger {
   #failure: unknown;
   #blocked = false;
   #snapshot: TaskSnapshot;
-  private constructor(readonly session: SessionHandle) { this.#snapshot = projectTasks(session.header.sessionId, session.journal.readEvents()); }
+  readonly #bySubmission = new Map<string, number>();
+  readonly #byTask = new Map<string, number>();
+  private constructor(readonly session: SessionHandle) {
+    this.#snapshot = projectTasks(session.header.sessionId, session.journal.readEvents());
+    this.#index();
+  }
+  #index() {
+    // Task order is acceptance order, independent of queue moves.
+    for (let i = this.#byTask.size; i < this.#snapshot.tasks.length; i++) {
+      const task = this.#snapshot.tasks[i];
+      this.#byTask.set(task.taskId, i);
+      this.#bySubmission.set(task.submissionId, i);
+    }
+  }
+  submission(id: string): TaskRecord | undefined {
+    const index = this.#bySubmission.get(id);
+    return index === undefined ? undefined : this.#snapshot.tasks[index];
+  }
 
   /** Only call once when taking ownership, never when refreshing a client view. */
   static async open(session: SessionHandle): Promise<TaskLedger> {
@@ -25,6 +42,27 @@ export class TaskLedger {
     await session.flush();
     const prior = restartState(session);
     const run = ledger.#snapshot.runs.find(item => item.state === "running");
+    if (run) {
+      const initial = ledger.#task(run.taskId);
+      // A restart start already consumes one attempt even if its claim was torn.
+      if (initial.state === "pending" && initial.submissionId.startsWith("restart:")) {
+        await ledger.#commit(ledger.#claimEvents(initial, run.runId));
+      }
+      const missing = new Map(ledger.#snapshot.tasks.filter(task =>
+        task.runId === run.runId && task.state === "claimed" && !isBackgroundWake(task.content)
+      ).map(task => [task.taskId, task]));
+      if (missing.size) {
+        // Tasks retain acceptance order. Only this Run's input range can satisfy a claim.
+        const first = missing.values().next().value!;
+        for (const event of session.journal.iterateEvents(first.acceptedSeq + 1)) {
+          if (event.type === "user/message" && fields(event.data).agentRunId === run.runId)
+            missing.delete(String(fields(event.data).messageId));
+          if (!missing.size) break;
+        }
+        // Complete only a missing second half. Never append a second claim.
+        if (missing.size) await ledger.#commit([...missing.values()].flatMap(task => ledger.#claimEvents(task, run.runId).slice(1)));
+      }
+    }
     // The Loop can durably finish immediately before the scheduler records finish.
     if (run && prior.ended && !["aborted", "interrupted"].includes(prior.ended)) {
       await ledger.finish(run.runId, prior.ended === "completed" ? "completed" : "failed", { reason: prior.ended });
@@ -83,7 +121,7 @@ export class TaskLedger {
     const captured = snapshotSessionJson(content);
     return this.#serialize(async () => {
       if (submissionId.startsWith("restart:")) this.#error("SUBMISSION_CONFLICT");
-      const previous = this.#snapshot.tasks.find(task => task.submissionId === submissionId);
+      const previous = this.submission(submissionId);
       if (previous) {
         if (canonical(previous.content) !== canonical(captured) || previous.continuationOf !== continuationOf) this.#error("SUBMISSION_CONFLICT");
         return this.#receipt(previous.taskId);
@@ -142,7 +180,7 @@ export class TaskLedger {
     return this.#serialize(() => this.#commit([eventCandidate(QUEUE_EVENT, { op: "pause", sessionId: this.session.header.sessionId })]));
   }
 
-  /** Persist run identity and its initial input atomically before calling the factory. */
+  /** Flush the entire start batch before calling the factory. Open repairs torn prefixes. */
   start(taskId: string, runId: string, harness: HarnessIdentity, configuration: RuntimeJsonValue): Promise<TaskRecord> {
     const captured = snapshotSessionJson({ harness, configuration });
     return this.#serialize(async () => {
@@ -213,6 +251,7 @@ export class TaskLedger {
       const next = projectTasks(this.session.header.sessionId, this.session.journal.eventsAfter(this.#snapshot.revision), this.#snapshot);
       await this.session.flush(accepted.at(-1)!.seq);
       this.#snapshot = next;
+      this.#index();
       for (const listener of this.#listeners) { try { listener(next); } catch { /* observation cannot invalidate a durable commit */ } }
     } catch (cause) {
       // Journal validation rolls the whole batch back. Rejected input is not a
@@ -234,7 +273,7 @@ export class TaskLedger {
   }
   #receipt(taskId: string): TaskReceipt { return Object.freeze({ task: this.#task(taskId), revision: this.#snapshot.revision, durableSeq: this.session.durableSeq }); }
   #revision(expected: number): void { if (expected !== this.#snapshot.revision) this.#error("REVISION_CONFLICT"); }
-  #task(id: string): TaskRecord { const task = this.#snapshot.tasks.find(item => item.taskId === id); if (!task) this.#error("TASK_NOT_FOUND"); return task; }
+  #task(id: string): TaskRecord { const index = this.#byTask.get(id); if (index === undefined) this.#error("TASK_NOT_FOUND"); return this.#snapshot.tasks[index]; }
   #pending(id: string): TaskRecord { const task = this.#task(id); if (task.state !== "pending") this.#error("TASK_NOT_PENDING"); return task; }
   #active(id: string): void { if (!this.#snapshot.runs.some(run => run.runId === id && run.state === "running")) this.#error("RUN_NOT_ACTIVE"); }
   #error(code: ConstructorParameters<typeof TaskError>[0]): never { throw new TaskError(code, this.#snapshot); }

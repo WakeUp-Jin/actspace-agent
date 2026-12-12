@@ -94,6 +94,23 @@ describe("AgentService wakeSession", () => {
     expect((await f.service.snapshot("cold")).runs.map(run => run.state)).toEqual(["completed"]);
   });
 
+  it("does not resume a paused empty coordinator after interrupted-member mail or its retry", async () => {
+    const f = await fixture(), id = "coordinator";
+    const session = await f.create(id);
+    await (await TaskLedger.open(session)).pause();
+    await f.cold(session);
+    await f.service.recoverSession(id);
+    const reopened = await f.opened(id);
+    await enqueue(reopened, "interrupted");
+    for (let i = 0; i < 2; i++) {
+      await f.service.wakeSession(id, { resumePaused: false });
+      await f.service.waitForIdle(id);
+      expect(await f.service.snapshot(id)).toMatchObject({ paused: true, queue: [], runs: [] });
+      expect(pending(reopened)).toHaveLength(1);
+    }
+    expect(f.received).toEqual([]);
+  });
+
   it("respects a pause unless explicitly asked to resume it", async () => {
     const f = await fixture(); const session = await f.create("paused");
     await (await TaskLedger.open(session)).pause(); await enqueue(session, "mail"); await f.cold(session);

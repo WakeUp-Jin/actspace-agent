@@ -115,10 +115,12 @@ export class HostClient {
       // Validate both before committing either cursor.
       if (event.value.kind === "hostEvent") {
         const inner = event.value.payload.event;
-        if (inner.subscriptionId === event.subscriptionId || !matches(this.#positions.get(inner.subscriptionId), inner)) return;
-        this.#advance(inner);
+        if (inner.subscriptionId === event.subscriptionId || !matches(this.#positions.get(inner.subscriptionId), inner, inner.value.kind === "resync-required")) return;
+        if (inner.value.kind === "resync-required") this.#positions.delete(inner.subscriptionId);
+        else this.#advance(inner);
       }
-      this.#advance(event);
+      if (event.value.kind === "resync-required") this.#positions.delete(event.subscriptionId);
+      else this.#advance(event);
       for (const listener of this.#listeners) { try { listener(event); } catch { /* observer */ } }
       return;
     }

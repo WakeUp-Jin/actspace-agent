@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import { HostDesk } from "../desk.js";
-import { HostRpc, type HostRpcOptions } from "../rpc.js";
+import { fixtureRpc } from "./rpc-fixture.js";
+import type { HostRpcOptions } from "../rpc.js";
 import type { HostRequestContext } from "../server.js";
 import { HostSpaceMembers, placeReceivedFile, safePathSegment } from "../received.js";
 import { HostUploads } from "../uploads.js";
@@ -27,7 +28,7 @@ async function fixture(options: { space?: boolean; spaceName?: string } = {}) {
   await spaceMembers.record("s", { spaceId: "sp1", spaceName: options.spaceName ?? "我的 Space" });
   const real = await realpath(workspace);
   const application = { inspectSession: async () => ({ workspaceRoot: real, ...(options.space === false ? {} : { space: { spaceId: "sp1", role: "worker" } }) }) };
-  const rpc = new HostRpc({ state: () => "ready", config: { workspaces: [{ id: "main", path: real }], providers: [{ id: "p", models: ["m"] }], defaultModel: "p/m" }, application, uploads, desk: desk(), spaceMembers } as unknown as HostRpcOptions);
+  const rpc = fixtureRpc({ state: () => "ready", config: { workspaces: [{ id: "main", path: real }], providers: [{ id: "p", models: ["m"] }], defaultModel: "p/m" }, application, uploads, desk: desk(), spaceMembers } as unknown as HostRpcOptions);
   return { root, workspace: real, uploads, rpc, spaceMembers };
 }
 
@@ -91,7 +92,7 @@ it("sessions.create with spaceMember writes the worker space ref and remembers t
   const createMainSession = vi.fn(async (sessionId: string) => ({ sessionId }));
   const root = await mkdtemp(join(tmpdir(), "member-"));
   const spaceMembers = new HostSpaceMembers(join(root, "members"));
-  const rpc = new HostRpc({ state: () => "ready", config: { workspaces: [{ id: "main", path: "/ws" }], providers: [{ id: "p", models: ["m"] }], defaultModel: "p/m" },
+  const rpc = fixtureRpc({ state: () => "ready", config: { workspaces: [{ id: "main", path: "/ws" }], providers: [{ id: "p", models: ["m"] }], defaultModel: "p/m" },
     application: { createMainSession, taskCommand: async () => ({}), listSessions: async () => [{ sessionId: "a" }, { sessionId: "b", space: { spaceId: "sp", role: "worker" } }] },
     observations: { publish() {} }, desk: desk(), spaceMembers } as unknown as HostRpcOptions);
   await rpc.dispatch("sessions.create", { sessionId: "m1", workspaceId: "main", spaceMember: { spaceId: "sp", spaceName: "报告" } }, context);
@@ -102,7 +103,7 @@ it("sessions.create with spaceMember writes the worker space ref and remembers t
   await expect(rpc.dispatch("sessions.create", { workspaceId: "main", spaceMember: { spaceId: "sp" } }, context)).rejects.toThrow();
 });
 it("a Host without the desk refuses spaceMember and spaceContext and does not advertise spaceMember", async () => {
-  const rpc = new HostRpc({ state: () => "ready", config: { workspaces: [{ id: "main", path: "/ws" }], providers: [{ id: "p", models: ["m"] }], defaultModel: "p/m" }, application: {}, observations: { publish() {} } } as unknown as HostRpcOptions);
+  const rpc = fixtureRpc({ state: () => "ready", config: { workspaces: [{ id: "main", path: "/ws" }], providers: [{ id: "p", models: ["m"] }], defaultModel: "p/m" }, application: {}, observations: { publish() {} } } as unknown as HostRpcOptions);
   await expect(rpc.dispatch("sessions.create", { workspaceId: "main", spaceMember: { spaceId: "s", spaceName: "n" } }, context)).rejects.toThrow("cannot serve");
   await expect(rpc.dispatch("tasks.submit", { sessionId: "s", submissionId: "i", content: "x", spaceContext: { system: "y" } }, context)).rejects.toThrow("cannot serve");
   expect(((await rpc.dispatch("host.describe", {}, context)) as { capabilities: Record<string, unknown> }).capabilities).not.toHaveProperty("spaceMember");
@@ -111,7 +112,7 @@ it("tasks.submit binds the return route to the original task and refuses conflic
   let tasks: { submissionId: string; content: unknown }[] = [];
   const submitTask = vi.fn(async (_s: string, submissionId: string, content: unknown) => { tasks = [{ submissionId, content }]; return { accepted: true }; });
   const d = desk();
-  const rpc = new HostRpc({ state: () => "ready", config: { workspaces: [{ id: "main", path: "/ws" }], providers: [{ id: "p", models: ["m"] }], defaultModel: "p/m" },
+  const rpc = fixtureRpc({ state: () => "ready", config: { workspaces: [{ id: "main", path: "/ws" }], providers: [{ id: "p", models: ["m"] }], defaultModel: "p/m" },
     application: { submitTask, taskCommand: async () => ({ snapshot: { tasks } }), inspectSession: async () => ({ space: { spaceId: "sp", role: "worker" } }) }, spaceMembers: { get: async () => ({ spaceId: "sp" }) }, desk: d } as unknown as HostRpcOptions);
   await rpc.dispatch("tasks.submit", { sessionId: "s", submissionId: "t1", content: "go", spaceContext: { system: "成员：甲、乙" } }, context);
   expect(submitTask.mock.calls[0]![2]).toMatchObject({ original: { userInput: "go" }, spaceReturn: { deviceId: "d", spaceId: "sp", context: { system: "成员：甲、乙" } } });
@@ -122,14 +123,14 @@ it("tasks.submit binds the return route to the original task and refuses conflic
   expect(tasks[0]?.content).toMatchObject({ spaceReturn: { context: { system: "新一轮" } } });
 });
 it("tasks.submit refuses a spaceContext on a session without a space header", async () => {
-  const rpc = new HostRpc({ state: () => "ready", config: { workspaces: [{ id: "main", path: "/ws" }], providers: [{ id: "p", models: ["m"] }], defaultModel: "p/m" }, application: { inspectSession: async () => ({}) }, desk: desk() } as unknown as HostRpcOptions);
+  const rpc = fixtureRpc({ state: () => "ready", config: { workspaces: [{ id: "main", path: "/ws" }], providers: [{ id: "p", models: ["m"] }], defaultModel: "p/m" }, application: { inspectSession: async () => ({}) }, desk: desk() } as unknown as HostRpcOptions);
   await expect(rpc.dispatch("tasks.submit", { sessionId: "s", submissionId: "i", content: "x", spaceContext: { system: "y" } }, context)).rejects.toMatchObject({ kind: "FORBIDDEN" });
 });
 it("desk.reply answers a pending call, an unknown callId is CONFLICT, desk.pending lists what is open, and files.place waits behind maintenance", async () => {
   const published: { callId: string }[][] = [];
   const d = new HostDesk({ online: () => true, publish: calls => { published.push([...calls]); } });
   let state: "ready" | "draining" = "ready";
-  const rpc = new HostRpc({ state: () => state, config: { workspaces: [], providers: [] }, application: {}, desk: d } as unknown as HostRpcOptions);
+  const rpc = fixtureRpc({ state: () => state, config: { workspaces: [], providers: [] }, application: {}, desk: d } as unknown as HostRpcOptions);
   d.track({ sessionId: "s", tasks: [{ taskId: "t", content: { spaceReturn: { deviceId: "d", spaceId: "sp", context: { system: "成员" } } } }],
     runs: [{ taskId: "t", state: "running" }] } as unknown as Parameters<HostDesk["track"]>[0]);
   const result = d.call({ sessionId: "s", taskId: "t", method: "space.board", params: { section: "tasks" } });

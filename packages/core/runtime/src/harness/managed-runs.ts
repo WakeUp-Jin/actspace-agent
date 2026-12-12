@@ -23,7 +23,7 @@ export class ManagedRuns {
   readonly #settings = new Map<string, Omit<ExecutionConfiguration, "mode">>();
   readonly #states = new Map<string, TaskSnapshot>();
   #closed = false;
-  constructor(private readonly sessions: RuntimeSessionController, private readonly harnesses: { acquire(id: string, signal?: AbortSignal): Promise<HarnessLease> | HarnessLease; acquireVersion?(harnessId: string, generationId: string): Promise<HarnessLease> }, onSnapshot?: (snapshot: TaskSnapshot) => void, background?: { reconcile(session: SessionHandle): Promise<void> }, admission?: AgentServicePorts["admission"], private readonly policy?: ModelPolicy) {
+  constructor(private readonly sessions: RuntimeSessionController, private readonly harnesses: { acquire(id: string, signal?: AbortSignal): Promise<HarnessLease> | HarnessLease; acquireVersion?(harnessId: string, generationId: string): Promise<HarnessLease> }, onSnapshot?: (snapshot: TaskSnapshot) => void, background?: { reconcile(session: SessionHandle): Promise<void>; reconcileStops?: AgentServicePorts["reconcileStops"] }, admission?: AgentServicePorts["admission"], private readonly policy?: ModelPolicy) {
     this.service = new AgentService({
       // The Session's owner may refuse user writes (a Space's work records once archived); absent admits everything.
       ...(admission ? { admission } : {}),
@@ -41,6 +41,7 @@ export class ManagedRuns {
         return isRecord(lineage) && lineage.origin === "delegation" ? await sessions.inspectEvents(id) : undefined;
       },
       // 服务器 Agent 上一轮被重启打断：叫醒它，远程运行器接着观察服务器上那一轮。
+      reconcileStops: background?.reconcileStops,
       hasPendingNotifications: session => new MainAgentInbox(session).hasPendingNotifications() || interruptedRemoteTurnOf(session) !== undefined,
       runIdForTask: (sessionId, task) => { const key = `${sessionId}/${task.submissionId}`; const id = this.#requestedRunIds.get(key); this.#requestedRunIds.delete(key); return id; },
       operationForTask: (session, task) => {
@@ -159,16 +160,18 @@ export class ManagedRuns {
     const submissionId = input.messageId ?? randomUUID();
     if (input.agentRunId) this.#requestedRunIds.set(`${sessionId}/${submissionId}`, input.agentRunId);
     const receipt = await this.service.submit(sessionId, submissionId, input.content).finally(() => this.#requestedRunIds.delete(`${sessionId}/${submissionId}`));
-    const cancel = () => { void this.service.snapshot(sessionId).then(async state => {
-      const task = state.tasks.find(item => item.taskId === receipt.task.taskId);
-      if (task?.state === "claimed" && task.runId) { await this.service.stop(sessionId, task.runId); return; }
-      // A delayed signal belongs to this submission, never the next active Run.
-      if (task?.state === "pending") { await this.service.cancel(sessionId, task.taskId, state.revision); }
-      return undefined;
-    }).catch(() => undefined); };
-    signal?.addEventListener("abort", cancel, { once: true });
-    if (signal?.aborted) cancel();
-    const run = await this.service.waitForTask(sessionId, receipt.task.taskId).finally(() => signal?.removeEventListener("abort", cancel));
+    // Abort may land before acquire or while another submission owns the slot.
+    // Wait for this receipt only, and surface a failed stop even if settlement cannot progress.
+    let cancel: (() => void) | undefined;
+    const settlement = this.service.waitForTask(sessionId, receipt.task.taskId);
+    const stopped = signal && new Promise<never>((_, reject) => {
+      cancel = () => { void this.abort(sessionId, receipt.task.taskId).catch(reject); };
+      signal.addEventListener("abort", cancel, { once: true });
+      if (signal.aborted) cancel();
+    });
+    const run = await (stopped ? Promise.race([settlement, stopped]) : settlement).finally(() => {
+      if (cancel) signal?.removeEventListener("abort", cancel);
+    });
     if (run?.state === "running") throw new Error("Task settlement returned an active Run.");
     const task = (await this.service.snapshot(sessionId)).tasks.find(item => item.taskId === receipt.task.taskId);
     if (!task || task.state === "pending" || task.state === "claimed") throw new Error("Task did not reach a terminal state.");
@@ -186,11 +189,8 @@ export class ManagedRuns {
   /** A message the user queued is waiting for this Session. */
   hasQueuedTask(sessionId: string): boolean { return (this.#states.get(sessionId)?.queue.length ?? 0) > 0; }
   isActive(sessionId: string): boolean { return this.#states.get(sessionId)?.runs.some(run => run.state === "running") ?? false; }
-  abort(sessionId: string): boolean {
-    const runId = this.#states.get(sessionId)?.runs.find(run => run.state === "running")?.runId;
-    if (!runId) return false;
-    // Legacy synchronous callers receive admission; new transport uses await service.stop(runId).
-    void this.service.stop(sessionId, runId).catch(() => undefined); return true;
+  abort(sessionId: string, taskId?: string): Promise<boolean> {
+    return this.service.stopCurrent(sessionId, taskId);
   }
   isIdle(): boolean { return [...this.#states.values()].every(state => !state.queue.length && state.runs.every(run => run.state !== "running")); }
   quiesce(): void { this.#closed = true; void this.service.dispose().catch(() => undefined); }

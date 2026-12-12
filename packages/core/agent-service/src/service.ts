@@ -27,6 +27,7 @@ export interface AgentServicePorts {
   acquire(harnessId: string, signal?: AbortSignal): RunLease | Promise<RunLease>;
   captureConfiguration?(session: SessionHandle): Promise<ExecutionConfiguration>;
   readConfiguration(session: SessionHandle, task?: TaskRecord): ExecutionConfiguration | Promise<ExecutionConfiguration>;
+  reconcileStops?(session: SessionHandle): Promise<void>;
   hasPendingNotifications?(session: SessionHandle): boolean;
   onSnapshot?(sessionId: string, snapshot: TaskSnapshot): void;
   onFailure?(sessionId: string, error: unknown): void;
@@ -154,6 +155,7 @@ export class AgentService {
         const manager = await this.#manager(sessionId);
         // A read-only Session is not a failed one: the scan skips it and it wakes after its owner reopens it.
         try { await this.#admit(manager); } catch (error) { if (error instanceof SessionAdmissionError) continue; throw error; }
+        await this.ports.reconcileStops?.(manager.ledger.session);
         if (this.ports.hasPendingNotifications?.(manager.ledger.session)) await this.wakeSession(sessionId, { resumePaused: true, ...options });
       } catch (cause) { failures.push(new Error(`Could not wake Session ${sessionId}`, { cause })); }
     }
@@ -186,6 +188,9 @@ export class AgentService {
     // Failed opens own no Run. Keep their recovery failure cached, but drain every
     // successfully opened manager and propagate failures from its running work.
     await Promise.all(managers.flatMap(result => result.status === "fulfilled" ? [result.value.waitForIdle()] : []));
+  }
+  async stopCurrent(sessionId: string, taskId?: string): Promise<boolean> {
+    return (await this.#manager(sessionId)).stopCurrent(taskId);
   }
   async stop(sessionId: string, runId: string): Promise<boolean> { return (await this.#manager(sessionId)).stop(runId); }
   async exclusive<T>(sessionId: string, operation: () => Promise<T>): Promise<T> {

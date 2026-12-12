@@ -60,12 +60,14 @@ export class AgentRoster implements RosterService, ServerAgentRoster {
     this.#ready = loadAgents(options.dataRoot, options.onObserverError).then(async records => {
       for (const record of records) this.#agents.set(record.id, record);
       if (!this.#agents.has(DEFAULT_AGENT_ID)) {
+        const exists = await stat(homePath(options.dataRoot, "agents", DEFAULT_AGENT_ID, "agent.json")).then(() => true,
+          (error: NodeJS.ErrnoException) => { if (error.code === "ENOENT") return false; throw error; });
+        if (exists) throw new Error("默认 Agent 记录无效，请修复 agt_main/agent.json。");
         const record = immutableRecord({ schemaVersion: 1, id: DEFAULT_AGENT_ID, name: "ActSpace",
           description: "", avatar: 0, model: null, scope: "global", origin: "builtin", createdAt: new Date().toISOString() });
         if (!options.ephemeral) await writeAgent(options.dataRoot, record);
         this.#agents.set(record.id, record);
       }
-      await this.#assignMissingAvatars();
       for (const engine of ["claude-code", "codex"] as const) {
         const id = BUILTIN_ENGINE_AGENT_IDS[engine];
         if (this.#agents.has(id)) continue;
@@ -81,18 +83,6 @@ export class AgentRoster implements RosterService, ServerAgentRoster {
     });
   }
 
-  /**
-   * 头像是 0（升级迁移写的，或老版本建的）的记录，按创建时间从早到晚补号：每补一个都计入已用，写回文件。
-   * 写失败不挡启动，这一条下次启动再补。
-   */
-  async #assignMissingAvatars(): Promise<void> {
-    const missing = [...this.#agents.values()].filter(agent => agent.avatar === 0 && agent.origin !== "builtin" && agent.origin !== "server").sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
-    for (const agent of missing) {
-      const next = immutableRecord({ ...agent, avatar: nextAgentAvatar([...this.#agents.values()].map(item => item.avatar)) });
-      try { await writeAgent(this.options.dataRoot, next); } catch (error) { this.options.onObserverError?.(error); continue; }
-      this.#agents.set(next.id, next);
-    }
-  }
 
   async ready(): Promise<void> { await this.#ready; }
 

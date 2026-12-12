@@ -13,10 +13,10 @@ it("projects live readiness, checks revisions and stops publishing after the cal
   } });
   const operations = new Map<string, Parameters<Registry["add"]>[2]>();
   const publish = vi.fn();
-  const reserveRevision = vi.fn();
+  const revisions: string[] = [];
   const remove = registerRoster({
     add(method, _, run) { operations.set(method, run); return () => { operations.delete(method); }; },
-    publish, reserveRevision,
+    publish, async commitDomain(expected, write) { const result = await write(); revisions.push(expected); return result; },
   }, roster, async engine => engine === "codex");
   let close = () => {};
   const call = (name: string, input: Record<string, unknown>) => operations.get("agents." + name)!(input, {
@@ -36,7 +36,9 @@ it("projects live readiness, checks revisions and stops publishing after the cal
     const update = { agentId: "agt_codex", patch: { engineModel: { model: "fixture" } } };
     await expect(call("update", update)).rejects.toThrow();
     expect(await call("update", { ...update, expectedRevision: "r1" })).toMatchObject({ ok: true, value: { runnable: true } });
-    expect(reserveRevision).toHaveBeenCalledWith("r1");
+    expect(revisions).toEqual(["r1"]);
+    expect(await call("update", { ...update, agentId: "missing", expectedRevision: "r2" })).toMatchObject({ ok: false });
+    expect(revisions).toEqual(["r1"]);
     expect(publish).toHaveBeenCalledTimes(1);
   } finally {
     remove();

@@ -1,6 +1,10 @@
 import { expect, it } from "vitest";
 import { coreEvent } from "@actspace/shared/runtime-v2";
 import { CONTEXT_ENGINE_SERVICE } from "@actspace/context-engine";
+import { HostSpaceMembers } from "@actspace/agent-host";
+import { SpaceManager } from "@actspace/space";
+import { createBoardSkeleton } from "@actspace/space-board";
+import { AgentRoster } from "@actspace/roster";
 import { AgentScope } from "@actspace/scope";
 import { MainAgentInbox } from "@actspace/agent";
 import { addModels, ServiceSettings } from "@actspace/settings";
@@ -11,6 +15,7 @@ import { taskCodecs, TaskLedger, type RunFactory } from "@actspace/agent-service
 import { createCoreCodecRegistry } from "@actspace/session-journal";
 import { SessionStore } from "@actspace/session-persistence";
 import { MemorySessionStorage } from "@actspace/session-storage/testing";
+import { JsonlSessionStorage } from "@actspace/session-persistence-jsonl";
 import type { HarnessLease } from "@actspace/boot";
 import { RuntimeSessionController } from "../session/session-controller.js";
 import { ManagedRuns } from "./managed-runs.js";
@@ -31,9 +36,10 @@ it.each(["completed", "cancelled", "failed"] as const)("returns arbitrary %s Run
 });
 
 /** A Host with a recording Harness port: every acquire is logged with the id it asked for and returns a lease of that id. */
-async function recordingHost(policy?: import("./model-selection.js").ModelPolicy) {
+async function recordingHost(policy?: import("./model-selection.js").ModelPolicy, gate?: Promise<void>,
+  admission?: import("@actspace/agent-service").AgentServicePorts["admission"], dataRoot?: string) {
   const registry = createCoreCodecRegistry(); taskCodecs.forEach(codec => { registry.register(codec); });
-  const storage = new MemorySessionStorage(registry);
+  const storage = dataRoot ? new JsonlSessionStorage({ dataRoot, registry, runtimeId: "test" }) : new MemorySessionStorage(registry);
   const sessions = new RuntimeSessionController({ dataRoot: "/unused", runtimeId: "test", registry, profileId: "test", manifestDigest: "test", plugins: [] }, new SessionStore({ registry }, storage));
   const acquired: string[] = [];
   const parentConfigs: ReturnType<ManagedRuns["configuration"]>[] = [];
@@ -43,12 +49,97 @@ async function recordingHost(policy?: import("./model-selection.js").ModelPolicy
     return { outcome:"completed" as const };
   }, dispose: async () => undefined }) };
   const compaction = { compaction: { compact: async () => ({ compacted: true }) } };
-  const harnesses = { acquire: async (id: string) => { acquired.push(id); return { harnessId: id, generationId: `g-${id}`, revision: 1, scope: new AgentScope("run"), context: {}, getService: (key: unknown) => (key === CONTEXT_ENGINE_SERVICE || (key as { id?: string })?.id === (CONTEXT_ENGINE_SERVICE as { id?: string }).id ? compaction : factory), release: async () => undefined } as unknown as HarnessLease; } };
-  const runs = new ManagedRuns(sessions, harnesses, undefined, undefined, undefined, policy);
+  const harnesses = { acquire: async (id: string) => { acquired.push(id); await gate; return { harnessId: id, generationId: `g-${id}`, revision: 1, scope: new AgentScope("run"), context: {}, getService: (key: unknown) => (key === CONTEXT_ENGINE_SERVICE || (key as { id?: string })?.id === (CONTEXT_ENGINE_SERVICE as { id?: string }).id ? compaction : factory), release: async () => undefined } as unknown as HarnessLease; } };
+  const runs = new ManagedRuns(sessions, harnesses, undefined, undefined, admission, policy);
   const own = async (sessionId: string, ownerAgentId: string | null) => { const session = sessions.getOpen(sessionId)!; await session.append(coreEvent("session/agent-set", { ownerAgentId })); };
   const close = async () => { await runs.dispose(); await sessions.closeAll(); await storage.close(); };
   return { sessions, runs, acquired, parentConfigs, own, close };
 }
+
+it("uses the receiving Host binding to admit and recover a worker without a local Space", async () => {
+  const root = await mkdtemp(join(tmpdir(), "visitor-"));
+  const roster = new AgentRoster({ dataRoot: root });
+  const dir = join(root, "host-space-members");
+  const space = { spaceId: "foreign", role: "worker" } as const;
+  const members = new HostSpaceMembers(dir);
+  const manager = new SpaceManager({ dataRoot: root, roster, board: createBoardSkeleton(),
+    runtime: () => { throw new Error("no local Space"); }, visitor: id => members.get(id) });
+  const host = await recordingHost(undefined, undefined, (id, header) => header.space ? manager.admission(id, header.space) : { ok: true });
+  try {
+    for (const id of ["spm-a", "spm-b", "spm-fake"]) {
+      const session = await host.sessions.create(id, root, "agent", undefined, undefined, { space });
+      if (id !== "spm-fake") await new HostSpaceMembers(dir).record(id, { spaceId: space.spaceId, spaceName: "Team" });
+      if (id === "spm-b") {
+        const ledger = await TaskLedger.open(session);
+        await ledger.start((await ledger.submit("old", "ORIGINAL")).task.taskId, "old-run", { harnessId: "main", generationId: "g", revision: 1 }, {});
+      }
+    }
+    await host.runs.service.submit("spm-a", "first", "hello");
+    await host.runs.service.recoverSession("spm-b");
+    for (const id of ["spm-a", "spm-b"]) {
+      await host.runs.service.waitForIdle(id);
+      expect((await host.runs.service.snapshot(id)).runs.at(-1)?.state).toBe("completed");
+    }
+    await expect(host.runs.service.submit("spm-fake", "fake", "no")).rejects.toMatchObject({ code: "SPACE_GONE" });
+  } finally {
+    await host.close(); await manager.dispose(); await roster.dispose(); await rm(root, { recursive: true, force: true });
+  }
+});
+
+it.each([true, false])("stops after a pending receipt and before acquire completes (targeted %s)", async targeted => {
+  let release!: () => void;
+  const host = await recordingHost(undefined, new Promise<void>(done => { release = done; }));
+  const id = "stop-before-start";
+  try {
+    const session = await host.sessions.createEphemeral(id);
+    const receipt = await host.runs.service.submit(id, "a", "ORIGINAL");
+    while (!host.acquired.length) await new Promise(resolve => setTimeout(resolve, 1));
+    expect(receipt.task.state).toBe("pending");
+    expect(host.runs.isActive(id)).toBe(false);
+    expect(await host.runs.abort(id, targeted ? receipt.task.taskId : undefined)).toBe(true);
+    expect(session.journal.events.at(-1)?.data).toMatchObject({ op: "stop", taskId: receipt.task.taskId });
+    release();
+    await host.runs.service.waitForIdle(id);
+    expect(await host.runs.service.snapshot(id)).toMatchObject({ paused: true, queue: [], runs: [], tasks: [{ state: "cancelled" }] });
+    expect(host.parentConfigs).toEqual([]);
+  } finally { release(); await host.close(); }
+});
+
+it("propagates a rejected stop while a signal-based Run is still acquiring", async () => {
+  let release!: () => void;
+  const host = await recordingHost(undefined, new Promise<void>(done => { release = done; }));
+  try {
+    const session = await host.sessions.createEphemeral("failed-stop");
+    const controller = new AbortController();
+    const run = host.runs.run("failed-stop", { content: "ORIGINAL" }, controller.signal);
+    while (!host.acquired.length) await new Promise(resolve => setTimeout(resolve, 1));
+    const flush = session.flush.bind(session);
+    session.flush = async () => { throw new Error("lost lease"); };
+    controller.abort();
+    await expect(run).rejects.toMatchObject({ code: "DURABILITY_BLOCKED" });
+    session.flush = flush;
+    expect(host.parentConfigs).toEqual([]);
+  } finally { release(); await host.close(); }
+});
+
+it("round trips API name, route and installed key and respects a cleared default", async () => {
+  const root = await mkdtemp(join(tmpdir(), "selection-"));
+  const store = await ServiceSettings.open(root, async () => {});
+  const host = await recordingHost({ owner: async () => undefined, models: () => store.current.models });
+  try {
+    await addModels(store, { id: "one", type: "openai-completions", baseUrl: "https://fixture.invalid", models: ["a"], key: "fixture" }, store.revision);
+    const key = store.current.models.taskBindings.defaultChat!;
+    const session = await host.sessions.createEphemeral("choice");
+    for (const model of ["a", "one/a", key]) {
+      await host.runs.configure("choice", { model, connectionId: "one" });
+      expect(host.sessions.snapshot(session).modelSelection).toMatchObject({ model: key, connectionId: "one" });
+    }
+    await expect(host.runs.configure("choice", { model: key, connectionId: "two" })).rejects.toThrow();
+    await store.commit(store.revision, ["models"], ({settings}) => { settings.models.taskBindings.defaultChat = null; });
+    await host.runs.configure("choice", { model: null });
+    await expect(host.runs.service.submit("choice", "a", "hi")).rejects.toThrow(/默认模型/);
+  } finally { await host.close(); await store.dispose(); await rm(root, { recursive: true, force: true }); }
+});
 
 it("runs a Session without an owner Agent on the base Harness, as before", async () => {
   const host = await recordingHost();
@@ -114,6 +205,41 @@ it("refuses manual compaction of an external engine Agent's Session with a clear
     expect(JSON.stringify(task)).toContain("不能手动压缩");
     expect(host.acquired).toEqual([]);
   } finally { await host.close(); }
+});
+
+it("reopens the selected model without a request, then reopens a cleared choice on the owner's other connection", async () => {
+  const dataRoot = await mkdtemp(join(tmpdir(), "model-reopen-"));
+  const store = await ServiceSettings.open(dataRoot, async () => {});
+  const roster = new AgentRoster({ dataRoot });
+  try {
+    for (const [id, model] of [["one", "a"], ["two", "b"]] as const) {
+      await addModels(store, { id, type: "openai-completions", baseUrl: "https://fixture.invalid", models: [model], key: "fixture" }, store.revision);
+    }
+    const [a, b] = Object.values(store.current.models.definitions).map(definition => definition!.key);
+    expect(store.current.models.taskBindings.defaultChat).toBe(a);
+    const owner = await roster.create({ name: "Owner", model: { model: b, connectionId: "two", thinking: null } });
+    for (const step of ["select", "clear", "follow"]) {
+      const host = await recordingHost({ owner: id => roster.get(id), models: () => store.current.models }, undefined, undefined, dataRoot);
+      try {
+        const id = "reopen";
+        if (step === "select") {
+          await host.sessions.create(id, undefined, "agent", undefined, undefined, { agentId: owner.id });
+          await host.runs.configure(id, { connectionId: "one", model: "a", thinkingEnabled: true, reasoningEffort: "high" });
+        } else {
+          const session = await host.sessions.resume(id);
+          const selection = host.sessions.snapshot(session).modelSelection;
+          if (step === "clear") {
+            expect(selection).toMatchObject({ model: a, connectionId: "one", thinkingEnabled: true, reasoningEffort: "high" });
+            await host.runs.configure(id, { model: null });
+          } else {
+            expect(selection).toBeNull();
+            await host.runs.run(id, { content: "first request" });
+            expect(host.parentConfigs.at(-1)).toMatchObject({ model: b, connectionId: "two" });
+          }
+        }
+      } finally { await host.close(); }
+    }
+  } finally { await roster.dispose(); await store.dispose(); await rm(dataRoot, { recursive: true, force: true }); }
 });
 
 it("saves an explicit session model before a request, retains omissions and clears to the owner", async () => {

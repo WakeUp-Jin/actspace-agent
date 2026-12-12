@@ -30,7 +30,8 @@ export interface Registry {
   readonly hostId?: string;
   /** Owned by this Host even if two plugins use independently bundled copies of this library. */
   modelRoute?: ModelRoute;
-  reserveRevision?(expected: string): Promise<void>;
+  commitDomain?<T>(expected: string, write: () => Promise<T>): Promise<T>;
+  onProfileReady?(listener: (published: readonly { id: string; path: string }[]) => void): () => void;
   add(
     method: HostMethod,
     version: number,
@@ -79,7 +80,11 @@ type On = <M extends HostMethod>(
   fields: Schema,
   handler: (input: HostParams<M>, caller: Caller) => HostResult<M> | Promise<HostResult<M>>,
 ) => void;
-export function install(registry: Registry, setup: (on: On) => void) {
+class Declined extends Error {
+  constructor(readonly result: unknown) { super("Domain change was declined"); }
+}
+export function install(registry: Registry, setup: (on: On) => void,
+  serialize: <T>(operation: () => Promise<T>) => Promise<T> = operation => operation()) {
   const cleanup: (() => void)[] = [];
   const dispose = () => {
     for (const remove of cleanup.splice(0).reverse()) remove();
@@ -109,9 +114,24 @@ export function install(registry: Registry, setup: (on: On) => void) {
           typeof input.expectedRevision === "string" &&
           (method.startsWith("subscriptions.") ||
             method === "harnessEvolution.setSettings" ||
+            method === "hosts.setHandEnabled" || method === "hosts.remove" ||
             method === "plugins.setBundleEnabled")
-        )
-          await registry.reserveRevision?.(input.expectedRevision);
+        ) {
+          if (!registry.commitDomain) throw new HostError("MISSING_CAPABILITY", "配置写入服务不可用");
+          try {
+            const expected = input.expectedRevision, commit = registry.commitDomain.bind(registry);
+            return await serialize(() => commit(expected, async () => {
+              const result: unknown = await handler(input, caller);
+              if (isRecord(result) && (result.ok === false ||
+                (method === "plugins.setBundleEnabled" && !["applied", "pending-idle", "restart-required"].includes(String(result.application)))))
+                throw new Declined(result);
+              return result;
+            }));
+          } catch (error) {
+            if (error instanceof Declined) return error.result;
+            throw error;
+          }
+        }
         return handler(input, caller);
       }),
     );

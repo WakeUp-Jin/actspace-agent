@@ -24,3 +24,5 @@ Host 内唯一的 Session 任务调度所有者。依赖结构化 `RunFactory` �
 `RestartCandidates` 在接纳前更新主目录下的 `run/restart-candidates.json`，写入完成后才移除空闲会话。清单只用于定位，损坏或缺失时从会话日志重建。启动由 Runtime 调用 `recoverSession`，每条会话仍只有一个运行槽。
 
 `TaskLedger.restart` 根据原轮次编号去重，写入队首任务、原任务引用、通知编号和尝试次数。通知已入箱时不重复投递。普通续跑按实际开跑计数，连续三次中断后等待用户操作。用户停止、原先暂停、Space 挂起分别处理。远端代理只恢复观察。见 `src/test/task-ledger.test.ts` 和 `src/test/wake-session.test.ts`。
+
+`TaskLedger.open` 按任务编号补齐已领取但尚未写入的用户消息。续跑的开始记录一旦落盘即计一次尝试。`submission(id)` 从当前投影按提交编号查询任务。取得运行资源前收到停止时，调度器先把取消和暂停写入同一条停止记录，写入失败会向调用者报错。

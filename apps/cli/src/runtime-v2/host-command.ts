@@ -2,7 +2,6 @@ import { readFile } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 import { assertNoLegacyPathEnv } from "@actspace/shared";
 import { startRemoteHost } from "./host";
-import { assertWorkspacesUsableInSandbox } from "@actspace/agent-host/node-ports";
 import { defaultHostConfigPath, initSeedHome } from "./seed-home";
 import { desktopStart } from "./desktop-start";
 import { spawn } from "node:child_process";
@@ -12,8 +11,11 @@ export async function runHostCommand(argv: readonly string[]): Promise<number> {
   catch (error) {
     if (!desktopStart) throw error;
     if (process.connected) {
-      const message = error instanceof Error && /chmod 600|数据目录锁冲突|服务正在运行|Invalid Host|listen EADDRINUSE/.test(error.message)
-        ? error.message : "无法启动本机服务，请检查配置和数据目录。";
+      const detail = error instanceof Error ? error.message : "";
+      const message = detail.includes("chmod 600") ? "请使用 chmod 600 限制 secrets.json 的访问权限。"
+        : /数据目录锁冲突|服务正在运行/.test(detail) ? "数据目录锁冲突，服务正在运行。"
+        : detail.includes("listen EADDRINUSE") ? "监听端口已被占用。"
+        : "无法启动本机服务，请检查配置和数据目录。";
       await desktopStart.report({ kind: "failed", failure: { message } }).catch(() => {});
       if (process.connected) process.disconnect();
     }
@@ -63,7 +65,7 @@ async function execute(argv: readonly string[]) {
     return { schemaVersion: 1 as const, listen: { address: "127.0.0.1", port: 0 }, dataRoot: dirname(path),
       workspaces: [{ id: "main", name: "Workspace", path: workspace }], providers: [], allowedOrigins: [] };
   });
-  if (!initialize) await assertWorkspacesUsableInSandbox(config, { configPath });
+  if (!initialize) await module.assertWorkspacesUsableInSandbox(config, { configPath });
   if (command === "check") {
     const store = await module.ServiceSettings.readOnly(config.dataRoot);
     try {
@@ -87,7 +89,7 @@ async function execute(argv: readonly string[]) {
       await desktopStart.report({ kind: "listening", address: "127.0.0.1", port: host.port,
         state: host.state() === "ready" ? "ready" : "blocked", epoch: host.epoch, owner: { ...host.owner, launch: "desktop" } });
     } catch (error) { await host.stop(true); throw error; }
-  } else process.stdout.write(`${JSON.stringify({ hostId: host.hostId, address: config.listen.address, port: host.port, state: host.state() })}\n`);
+  } else process.stdout.write(`${JSON.stringify({ hostId: host.hostId, address: host.address, port: host.port, state: host.state() })}\n`);
   const stop = () => { void host.stop(desktop).catch(() => { process.stderr.write("Host shutdown failed\n"); process.exitCode = 1; }); };
   process.once("SIGTERM", stop); process.once("SIGINT", stop);
   return 0;

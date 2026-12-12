@@ -20,6 +20,11 @@ export class ExternalListener {
     try { await server.listen(); return server; }
     catch (error) { await server.close(); throw error; }
   }
+  endpoint() {
+    if (!this.#gateway) return undefined;
+    const { address, port } = this.settings.listener;
+    return { address, port };
+  }
   async start() {
     if (this.desktop && this.settings.listener.enabled) this.#gateway = await this.#listen(this.settings.listener);
   }

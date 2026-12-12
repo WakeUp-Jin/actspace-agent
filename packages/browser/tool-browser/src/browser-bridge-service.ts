@@ -239,9 +239,9 @@ export class BrowserBridgeService {
     const config = await this.connectionConfig();
     await this.saveConfig({ ...config, enabled: false });
     this.selectedSocketPath = undefined;
+    this.verifiedBridgeReady = false;
     this.selectionNonce = undefined;
     await rm(join(this.supportDir(), "instances", "selection-challenge.json"), { force: true }).catch(() => {});
-    this.setRuntimeReady(false);
     await this.browserDisposer?.();
     return { ok: true };
   }
@@ -253,7 +253,6 @@ export class BrowserBridgeService {
       this.selectedSocketPath = undefined;
       await this.browserDisposer?.();
       await this.saveConfig({ ...(await this.connectionConfig()), selectedInstanceId: undefined, selectionRequested: true });
-      this.setRuntimeReady(false);
       return { ok: true, operationId: randomUUID() };
     }
     if (!INSTANCE_ID.test(instanceId)) return { ok: false, error: "扩展实例标识无效。" };
@@ -268,7 +267,6 @@ export class BrowserBridgeService {
     await this.browserDisposer?.();
     await this.saveConfig({ ...config, enabled: true, selectedInstanceId: instanceId });
     this.selectedSocketPath = undefined;
-    this.setRuntimeReady(false);
     return { ok: true };
   }
 
@@ -435,7 +433,6 @@ export class BrowserBridgeService {
     const ambiguous = !selected && (config.selectionRequested || candidates.length > 1 && !config.selectedInstanceId || matching.length > 1);
     if (this.config !== config) return this.loadStatus(repoRoot);
     if (selected && !config.selectedInstanceId) await this.saveConfig({ ...config, selectedInstanceId: selected.instanceId, selectionRequested: false });
-    if (this.selectedSocketPath !== selected?.socketPath) this.runtimeReady = false;
     this.selectedSocketPath = selected?.socketPath;
     let probeReady = false;
     if (selected) {

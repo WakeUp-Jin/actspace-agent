@@ -1,0 +1,120 @@
+import { expect, it, vi } from "vitest";
+import { HOST_LIMITS, HOST_PROTOCOL } from "@actspace/shared/host-protocol";
+import type { Registry } from "@actspace/host-methods";
+import { createConnections } from "../plugin.js";
+
+const versions: string[] = [];
+vi.mock("ws", async () => {
+  const { EventEmitter } = await import("node:events");
+  return {
+    WebSocket: class extends EventEmitter {
+      readyState = 1;
+      constructor() {
+        super();
+        queueMicrotask(() => this.emit("open"));
+      }
+      addEventListener = this.on;
+      removeEventListener = this.off;
+      send(raw: string) {
+        const { id, method, params } = JSON.parse(raw);
+        if (method === "host.hello") versions.push(params.programVersion);
+        const replies: Record<string, unknown> = {
+          "host.hello": {
+            protocol: HOST_PROTOCOL, hostId: "server", epoch: "e", programVersion: "9.1",
+            capabilities: { "auth.pair": 1, "auth.resume": 1, "host.observe": 1, "host.describe": 1 },
+            state: "ready", limits: HOST_LIMITS,
+          },
+          "auth.pair": { hostId: "server", deviceId: "device", token: "fixture" },
+          "auth.resume": { hostId: "server", deviceId: "device" },
+          "host.observe": {
+            sourceHostId: "server", sourceEpoch: "e", epoch: "e", subscriptionId: "s", generation: 1, cursor: 0,
+          },
+          "host.describe": { hostName: "example", capabilities: { hand: false } },
+        };
+        const data = JSON.stringify({ jsonrpc: "2.0", id, result: replies[method] });
+        queueMicrotask(() => this.emit("message", { data }));
+      }
+      close() { this.readyState = 3; }
+      terminate() { this.close(); }
+    },
+  };
+});
+
+it("uses the injected program version for both hellos and resume, and publishes remote state only after commit", async () => {
+  const handlers = new Map<string, Parameters<Registry["add"]>[2]>();
+  const committed: (() => void)[] = [];
+  let revision = 0, active = false, fail = true;
+  const writes: string[] = [];
+  function record(action: string) {
+    expect(active).toBe(true);
+    writes.push(action);
+  }
+  const registry: Registry = {
+    add(method, _version, handler) {
+      handlers.set(method, handler);
+      return () => handlers.delete(method);
+    },
+    publish: vi.fn(),
+    async commitDomain(expected, write) {
+      if (expected !== String(revision)) throw Error("conflict");
+      active = true;
+      try {
+        const value = await write();
+        if (fail) throw Error("disk");
+        revision++;
+        for (const publish of committed) publish();
+        return value;
+      } finally {
+        active = false;
+        committed.length = 0;
+      }
+    },
+  };
+  const service = createConnections(registry, {
+    root: process.env.ACTSPACE_HOME!, epoch: "entry", appVersion: "5.7.3",
+    settings: {
+      port: () => ({
+        readConfig: vi.fn(), get: async () => "fixture",
+        writeConfig: async key => record(key),
+        afterCommit: fn => committed.push(fn),
+        set: async () => record("add"), delete: async () => record("delete"),
+      }),
+      read: vi.fn(), commit: vi.fn(), revision: "0", current: { models: { connections: {} } },
+    },
+  });
+  const call = (method: string, params: Record<string, unknown>) => handlers.get(method)!({
+    ...params, expectedRevision: String(revision),
+  }, { connectionId: "c", deviceId: "d", afterReply: vi.fn(), onClose: vi.fn() });
+  const add = () => call("hosts.addByCode", { code: "actspace://127.0.0.1:4317/K7QD-M2XP", requestId: "p" });
+  try {
+    await service.open();
+    await expect(add()).rejects.toThrow("disk");
+    expect(versions).toEqual(["5.7.3", "5.7.3"]);
+    expect(writes).toEqual(["add", "connections"]);
+    expect(service.remote.list()).toEqual([]);
+    expect(revision).toBe(0);
+    fail = false;
+    await add();
+    const connectionId = service.remote.list()[0]!.id;
+    await service.remote.reconnect(connectionId);
+    expect(versions).toEqual(Array(5).fill("5.7.3"));
+    fail = true;
+    const hand = () => call("hosts.setHandEnabled", { connectionId, enabled: true });
+    await expect(hand()).rejects.toThrow("disk");
+    expect(service.remote.handPrefs()[0]!.handEnabled).toBeUndefined();
+    expect(revision).toBe(1);
+    fail = false;
+    await hand();
+    expect(service.remote.handPrefs()[0]!.handEnabled).toBe(true);
+    fail = true;
+    await expect(call("hosts.remove", { connectionId })).rejects.toThrow("disk");
+    expect(service.remote.list()).toHaveLength(1);
+    fail = false;
+    await call("hosts.remove", { connectionId });
+    expect(writes.slice(-2)).toEqual(["delete", "connections"]);
+    expect(service.remote.list()).toEqual([]);
+    expect(revision).toBe(3);
+  } finally {
+    await service.dispose();
+  }
+});

@@ -228,9 +228,9 @@ describe("has-result survives a restart", () => {
     });
     expect(sessionFacts(session).notifications.filter(n => n.wake)).toHaveLength(0);
     await event(session, "plugin/actspace.agent-service/run", { sessionId, op: "start", runId: "second", taskId });
-    expect(sessionFacts(session).running).toEqual({ id: "second", wake: true });
+    expect(sessionFacts(session).running).toEqual({ id: "second", wake: true, noticeRunId: prior });
     await finish(session, "second", "completed");
-    expect(sessionFacts(session).notifications.filter(n => n.wake)).toMatchObject([{ id: "second", outcome: "done" }]);
+    expect(sessionFacts(session).notifications.filter(n => n.wake)).toMatchObject([{ id: "second", noticeRunId: prior, outcome: "done" }]);
     expect(sessionFacts(session).notifications.filter(n => n.wake)).toHaveLength(1);
   });
 

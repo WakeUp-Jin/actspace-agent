@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { beforeEach, afterEach, describe, expect, it } from "vitest";
 import { mkdir, mkdtemp, realpath, rm, symlink } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,6 +7,8 @@ type WorkspaceRegistry = HostResult<"workspaces.list">;
 import { isPathInside, resolveWorkspaceAccess, WorkspaceAccessError, type WorkspaceAccessDeps } from "../workspace-access.js";
 
 const created: string[] = [];
+let dataRoot: string;
+beforeEach(async () => { dataRoot = await tempDir("actspace-access-service-"); });
 
 afterEach(async () => {
   await Promise.all(created.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
@@ -35,6 +37,7 @@ function registryOf(...paths: string[]): WorkspaceRegistry {
 
 function deps(registry: WorkspaceRegistry, sessionRoots: (string | null)[] = []): WorkspaceAccessDeps {
   return {
+    options: { dataRoot, defaultWorkspaceRoot: "", fallbackWorkspaceRoot: "" },
     readRegistry: async () => registry,
     listSessionWorkspaceRoots: async () => sessionRoots,
   };
@@ -103,6 +106,7 @@ describe("resolveWorkspaceAccess", () => {
     const root = await tempDir("actspace-access-root-");
     let sessionReads = 0;
     const access: WorkspaceAccessDeps = {
+      ...deps(registryOf(root)),
       readRegistry: async () => registryOf(root),
       listSessionWorkspaceRoots: async () => {
         sessionReads += 1;

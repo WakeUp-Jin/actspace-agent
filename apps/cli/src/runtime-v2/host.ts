@@ -1,11 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { loadRuntimeModule } from "./loader";
+import { loadRuntimeModule, loadRecoveryModule } from "./loader";
 import { profileService } from "./profile-service";
 import type { HostConfig } from "@actspace/agent-host";
-import { SPACE_REMOTE_HOST_PORT_ID } from "@actspace/tool-space-remote";
+import { CLI_VERSION } from "../version";
 import { recoveryCatalog } from "./recovery-catalog";
-import { createHostModelRoutes, createHostModelsPort, createNodeToolHostServices, resolveNodeHostNonoPath, resolveNodeHostPython, createHostModelConnectionPort } from "@actspace/agent-host/node-ports";
-import { CLI_REPO_ROOT } from "./host-adapter";
 import { DEFAULT_SPEECH_SETTINGS, DEFAULT_AGENT_ID, homePath, MODELS_HOST_PORT_ID, MODEL_CONNECTION_HOST_PORT_ID } from "@actspace/shared";
 const dynamicImport = new Function("specifier", "return import(specifier)") as (specifier: string) => Promise<typeof import("@actspace/agent-host")>;
 
@@ -23,14 +21,27 @@ export async function startRemoteHost(config: HostConfig, options: import("@acts
   };
   return hostModule.bootstrapHost(config, {
     ...options,
+    programVersion: CLI_VERSION,
+    registerRecovery: async (registry, settings) => {
+      const recovery = await loadRecoveryModule();
+      const customDisabled = () => config.customPluginsDisabled === true || settings.current.tools.customPluginsDisabled === true;
+      return recovery.registerRecoveryBundleMethod(registry, {
+        inspector: async () => recovery.createOfflinePluginInspector({ dataRoot: config.dataRoot, customDisabled: customDisabled(), appVersion: CLI_VERSION }),
+        customDisabled, customDisabledAtStart: customDisabled(), disabledBundles: () => settings.disabledBundles,
+      });
+    },
     plugins: settings => recoveryCatalog.map(row => ({
       id: row.id, title: row.title, description: row.description, directory: row.directory, scope: row.scope,
       canDisable: row.canDisable, enabled: enabled(row, settings), loaded: loaded.has(row.id),
     })),
     log: message => { process.stderr.write(`${message}\n`); },
-    bootRuntime: async ({ settings, registry, observations, signal, reportProgress, artifacts, approvals, readArtifact, resolveArtifact, onLiveEvent, desk, hostArtifacts }) => {
+    bootRuntime: async ({ settings, ownRuntime, registry, observations, signal, reportProgress, artifacts, approvals, readArtifact, resolveArtifact, onLiveEvent, desk, hostArtifacts }) => {
       const runtime = await loadRuntimeModule();
       signal?.throwIfAborted();
+      const { SPACE_REMOTE_HOST_PORT_ID } = await import("@actspace/tool-space-remote");
+      const { CLI_REPO_ROOT } = await import("./host-adapter");
+      const { createHostModelRoutes, createHostModelsPort, createNodeToolHostServices, resolveNodeHostNonoPath,
+        resolveNodeHostPython, createHostModelConnectionPort } = await import("@actspace/agent-host/node-ports");
       const disabled = new Set(desktop ? [] : runtime.seedDisabledPlugins(config.plugins));
       const disabledHost = new Set(desktop ? ["desktop-app", "headless-runner"] : runtime.SEED_DISABLED_HOST_ENTRIES);
       for (const row of recoveryCatalog) {
@@ -52,15 +63,18 @@ export async function startRemoteHost(config: HostConfig, options: import("@acts
         signal?.throwIfAborted();
         const routes = createHostModelRoutes(settings, { mock: options.mock, readArtifact });
         const hostServices = runtime.createRuntimeHostServices({ descriptor: host, dataRoot: config.dataRoot, workspaceRoot, toolEnvironment: { hostCapabilities: new Set(capabilities), capabilitySet }, services: {
-          "actspace.host.settings": { snapshot: () => settings.snapshot(), update: settings.update.bind(settings), subscribe: settings.subscribe.bind(settings) },
+          "actspace.host.settings": {
+            disabledBundles: () => settings.disabledBundles, setBundleDisabled: settings.setBundleDisabled.bind(settings),
+            snapshot: () => settings.snapshot(), update: settings.update.bind(settings), subscribe: settings.subscribe.bind(settings) },
           "actspace.host.methods": registry,
           "actspace.host.subscription": { dataRoot: config.dataRoot, secrets: settings.port("subscription") },
           "actspace.host.workspace": {
+            published: config.workspaces,
             roots: { dataRoot: config.dataRoot, workspaceRoot, defaultWorkspaceRoot: workspaceRoot },
             listSessions: () => active ? profileService(active, "host.application")!.listSessions() : Promise.resolve([]),
           },
           "actspace.host.connections": {
-            root: config.dataRoot, epoch: observations.epoch, settings,
+            root: config.dataRoot, epoch: observations.epoch, appVersion: CLI_VERSION, settings,
             services: () => active ? { roster: profileService(active, "space.roster"), space: profileService(active, "space.service"), entrance: profileService(active, "local.entrance") } : {},
           },
           "actspace.host.speechSettings": {
@@ -93,12 +107,16 @@ export async function startRemoteHost(config: HostConfig, options: import("@acts
       const launched = await runtime.launchWithFallback({
         dataRoot: config.dataRoot, customDisabled: config.customPluginsDisabled === true || settings.current.tools.customPluginsDisabled === true, disabledBundles: settings.disabledBundles, boot: bootLevel,
         started: booted => runtime.deliverRestartNotices(booted),
-        onError: error => log(`Harness startup bookkeeping failed: ${error instanceof Error ? error.message : String(error)}`),
+        onError: () => log("Harness startup bookkeeping failed"),
       });
-      for (const fallback of launched.fallbacks) log(`Harness commit ${fallback.commit} did not start${fallback.failure.pluginId ? ` (${fallback.failure.pluginId})` : ""}: ${fallback.failure.message}`);
-      if (launched.level !== "builtin") log(`Harness started at level ${launched.level}${launched.commit ? ` (${launched.commit.slice(0, 12)})` : ""}.`);
+      if (launched.fallbacks.length) log("Harness startup fell back to an earlier selection.");
+      if (launched.level !== "builtin") log("Harness started at level " + launched.level);
       const profile = active = launched.value;
-      try {
+      const shutdown = () => { loaded.clear(); return profile.shutdown(); };
+      ownRuntime(shutdown);
+      return assemble(profile);
+
+      function assemble(profile: import("@actspace/runtime").BootedRuntimeProfile): import("@actspace/agent-host").HostRuntime {
         const application = profileService(profile, "host.application");
         if (!application) throw new Error("Host application plugin unavailable");
         const agentRuntime = profileService(profile, "agent.runtime");
@@ -114,6 +132,7 @@ export async function startRemoteHost(config: HostConfig, options: import("@acts
           application,
           methods: {
             workspace: profileService(profile, "workspace.service"),
+            contextHistory: profileService(profile, "stats.read-model"),
             retainSession: id => sessions.addPin(candidate => candidate === id),
             acquireSession: async id => {
               const open = sessions.getOpen(id);
@@ -142,12 +161,8 @@ export async function startRemoteHost(config: HostConfig, options: import("@acts
             const remove = profile.context.on?.("agent/tasks-updated", listener);
             return typeof remove === "function" ? remove as () => void : () => {};
           },
-          shutdown: () => { loaded.clear(); return profile.shutdown(); },
+          shutdown,
         };
-      } catch (error) {
-        try { await profile.shutdown(); }
-        catch (cleanupError) { throw new AggregateError([error, cleanupError], "Host Runtime assembly failed"); }
-        throw error;
       }
     },
   });

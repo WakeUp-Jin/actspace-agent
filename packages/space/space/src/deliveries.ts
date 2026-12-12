@@ -19,9 +19,7 @@ export type DeliveryRow =
       readonly callId: string;
       /** 服务器发来的文件才有：哪台服务器。 */
       readonly from?: { readonly hostId: string };
-    }
-  /** 老 Space 的一次性补记已经做完（见 `SpaceManager.#backfill`）。 */
-  | { readonly kind: "backfilled"; readonly at: string };
+    };
 export type DeliveryEntry = Extract<DeliveryRow, { kind: "delivery" }>;
 
 const FILE_NAME = "deliveries.jsonl";
@@ -33,16 +31,11 @@ export class SpaceDeliveries {
   readonly #seen = new Set<string>();
   /** 按绝对路径合并：每个路径只留最近一次交付。大小 = 交付过的不同文件数。 */
   readonly #latest = new Map<string, DeliveryEntry>();
-  #backfilled = false;
   constructor(dataRoot: string, spaceId: string) {
     this.#log = new AppendOnlyJsonl<DeliveryRow>({
       root: homePath(dataRoot, "spaces", spaceId),
       fileName: FILE_NAME,
       validate: (row) => {
-        if (row.kind === "backfilled") {
-          if (!Number.isFinite(Date.parse(row.at))) throw new Error("Invalid delivery marker.");
-          return;
-        }
         if (row.kind !== "delivery" || !row.sessionId || !row.path || !row.callId || !Number.isFinite(Date.parse(row.at)))
           throw new Error("Invalid delivery record.");
       },
@@ -54,19 +47,7 @@ export class SpaceDeliveries {
   close(): Promise<void> {
     return this.#log.close();
   }
-  /** 老 Space 的补记是否已经做过；新建的 Space 创建时就标记。 */
-  get backfilled(): boolean {
-    return this.#backfilled;
-  }
-  async markBackfilled(now: Date = new Date()): Promise<void> {
-    if (this.#backfilled) return;
-    await this.#log.append({ kind: "backfilled", at: now.toISOString() }, (row) => this.#fold(row));
-  }
   #fold(row: DeliveryRow): void {
-    if (row.kind === "backfilled") {
-      this.#backfilled = true;
-      return;
-    }
     this.#seen.add(keyOf(row.callId, row.path));
     const current = this.#latest.get(row.path);
     // 同一时刻（毫秒）的两次交付取后写的。

@@ -58,7 +58,7 @@ export class SessionWriterLease {
     const sessionDir = await realpath(options.sessionDir);
     const started = options.processStartedAt ?? processStartedAt;
     const startedAt = started(pid);
-    if (!startedAt) throw new SessionError("SESSION_WRITER_LOCKED", "Cannot identify writer.");
+    if (!startedAt || !Number.isSafeInteger(startedAt) || startedAt < 1) throw new SessionError("SESSION_WRITER_LOCKED", "Cannot identify writer.");
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const stamp = now().toISOString();
       const owner: SessionWriterLeaseOwner = Object.freeze({ sessionId: options.sessionId, runtimeId: options.runtimeId, sessionDir, pid, startedAt, nonce: randomUUID(), acquiredAt: stamp, heartbeatAt: stamp });
@@ -76,7 +76,9 @@ export class SessionWriterLease {
             existing.startedAt < 1 || existing.pid <= 0) throw conflict();
         if ((options.isProcessAlive ?? defaultProcessAlive)(existing.pid)) {
           const actual = started(existing.pid);
-          if (!actual || actual === existing.startedAt) throw new SessionError("SESSION_WRITER_LOCKED", `Session ${options.sessionId} owned by runtime ${existing.runtimeId}.`);
+          // A live process which started earlier than the alleged holder cannot be a
+          // replacement. In particular a local JS clock can be later than OS start.
+          if (!actual || !Number.isSafeInteger(actual) || actual <= existing.startedAt) throw new SessionError("SESSION_WRITER_LOCKED", `Session ${options.sessionId} owned by runtime ${existing.runtimeId}.`);
         }
         // Every contender moves the same nonce to the same nonempty destination. Even a
         // rename racing the recheck cannot displace the next writer after the first move.

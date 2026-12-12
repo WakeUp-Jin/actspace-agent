@@ -10,7 +10,7 @@ export function registerBrowserMethods(registry: Registry, browser: BrowserBridg
     on("browserBridge.switchToBundledExtension", {}, () => browser.setSourceExtension(null));
     on("browserBridge.prepareUpdate", {}, () => browser.prepareUpdate());
     on("browserBridge.disconnect", {}, () => browser.disconnect());
-    on("browserBridge.selectInstance", { instanceId: "s" }, (p) => browser.selectInstance(p.instanceId));
+    on("browserBridge.selectInstance", { instanceId: v => typeof v === "string" && v.length <= 4096 && !v.includes("\0") }, (p) => browser.selectInstance(p.instanceId));
     on("browserBridge.extensionDirectory", {}, async () => ({
       path: (await browser.getStatus()).extensionDir ?? browser.extensionDir,
     }));

@@ -15,7 +15,8 @@ export { HostSpaceMembers, RECEIVED_DIRECTORY, placeReceivedFile, safePathSegmen
 
 export * from "./bootstrap.js";
 export * from "./lifecycle.js";
-export { HOST_APPLICATION_SERVICE } from "./plugin.js";
+export { HOST_APPLICATION_SERVICE } from "./application-key.js";
+export { assertWorkspacesUsableInSandbox } from "./node-ports/workspace-sandbox.js";
 export type { HostHandPort } from "./hand-port.js";
 export { configureModels, withOfflineSettings } from "./model-command.js";
 export { ServiceSettings, modelConfig, type AddModels } from "@actspace/settings";

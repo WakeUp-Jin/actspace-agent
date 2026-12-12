@@ -184,13 +184,9 @@ A20 留了一个问题：靠记忆，还是靠查历史。**建议靠查历史�
 
 ## 8. 留到设计时定的事（12-04 已定）
 
-### 8.1 现有的全局自进化成果怎么搬（U2，已定 Q1：按建议）
+### 8.1 根目录的自进化配置
 
-现在根目录的 `harness.yml` 对所有会话生效（这台电脑上目前启用了一个包）。A26 之后底座不再带任何自进化内容。
-
-**建议：** 升级后第一次启动时，如果根目录的 `harness.yml` 里有内容，就把它变成一个全局 Worker Agent，默认名「我的 Agent」，放进名册，用户可以改名。底座回到官方的样子。已有的会话不动，仍然是普通会话；想要以前攒下来的能力，就在「我的 Agent」下面新建会话。
-
-后果：升级后，普通会话不再带以前进化出来的东西。升级说明里要写清楚。
+按[服务边界 V1-03](../架构优化/服务边界-V1-03-启动退出和密钥.md)，服务启动时直接读取已经批准的插件组合。根目录的 `harness.yml` 和批准记录留在原处。服务不会据此创建「我的 Agent」、搬动会话或写迁移标记。
 
 ### 8.2 整个应用共用的插件怎么改（已定 Q2）
 
@@ -247,7 +243,7 @@ A20 留了一个问题：靠记忆，还是靠查历史。**建议靠查历史�
 | `packages/core/runtime` 的 `session/session-controller.ts`、`packages/host/agent-host/src/rpc.ts` | `createMainSession` 第六个可选参数 `ownership: { agentId?, space? }`；Host RPC `sessions.create` 加可选 `agentId`，只接受名册里的全局 Agent，局部 Agent 和不存在的 Agent 被拒并写明原因 |
 | `packages/stats/stats-read-model`、`apps/desktop/src/main/runtime-v2/fixed-renderer-ipc.ts` | 统计库 `session_catalog` 补 `owner_agent_id`、`space_id` 两列（不升库版本）；普通列表在分页和分组前排除 Space 会话 |
 | `packages/util/shared/src/home-layout.ts`、[目录布局文档](../core-directory-layout.md) | 新增 `agents/` |
-| 升级迁移 | 第 8.1 节的搬迁，只跑一次，搬之前备份 |
+| 服务启动 | 第 8.1 节的根配置保留在原处 |
 
 ### 9.1 自进化按 Agent：实现时定下的做法（批 3）
 
@@ -267,9 +263,7 @@ A20 留了一个问题：靠记忆，还是靠查历史。**建议靠查历史�
 
 **Harness 工程师。** 状态按 Agent 存；输入来源按 `ownerAgentId` 过滤；定时运行时没有新记录的 Agent 跳过，底座这一组始终运行，协调 Agent 的会话不进底座这一组。第一版回放不含 Space 里的会话。会话文件头只认 `runId`，所以把目标 Agent 编进去：`<runId>@<agentId>`，由共享包的 `engineerRunId` / `parseEngineerRunId` 读写。指标概览按 Agent 筛（见下面「按 Agent 的统计」）。
 
-**升级迁移（8.1）。** `harness/agent-migration.json` 记状态（开始、完成、没有可搬的）。每一步可以重跑；Agent id 在动手前先写进标记。失败的下次启动重试，不留半截状态。底座的选择记录和 `hostPatch` 一起带进「我的 Agent」（`hostPatch` 在 Agent 那里不起作用）；底座回到官方。底座上待审的修改按失败结束；还在做的修改分支不动。
-
-**设置页。** 「自写插件包」开关作用于「我的 Agent」；「停用所有自定义插件」仍然全局。
+**设置页。** 服务从根配置读取自写插件包。恢复时停用的包可在正常启动后重新启用。「停用所有自定义插件」仍然全局。
 
 **投影贡献者（第 9 节批 2 那一行的取舍）。** 会话投影按 id 登记。第一个活会话打开时，当时已有的 id 集合封住：已有的 id 不能换实现，也不能删。封住之后，Agent 的 harness 可以：
 
@@ -286,7 +280,6 @@ A20 留了一个问题：靠记忆，还是靠查历史。**建议靠查历史�
 
 **新建会话带 Agent（RPC）。** Host RPC `sessions.create` 有可选 `agentId`，只接受名册里的全局 Agent；局部 Agent 和不存在的 Agent 被拒，错误写明原因；`agentId` 写成会话的第一条 `session/agent-set`。桌面主进程不经 `HostRpc`，新建会话时直接传 `agentId`（`fixed-renderer-ipc.ts`），由 registry 按名册检查。
 
-**没做到的。** CLI 和桌面入口单独接迁移（现在由 `launchWithFallback` 默认触发）。
 
 ## 10. 核实结果
 

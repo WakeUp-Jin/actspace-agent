@@ -11,7 +11,10 @@ it("resolves only the selected connection and ignores environment credentials", 
     await expect(addModels(settings, input, "0")).rejects.toThrow("No key");
     expect(settings.read("connection", input.id)).toBeUndefined();
     await addModels(settings, { ...input, authScheme: "bearer", key: "fixture" }, "0");
-    expect(modelConfig(settings.current).providers).toEqual([{ ...input, authScheme: "bearer" }]);
+    expect(modelConfig(settings.current).providers).toEqual([{
+      ...input, authScheme: "bearer",
+      modelKeys: ["openrouter:connection/openrouter/a", "openrouter:connection/openrouter/b"],
+    }]);
     expect(settings.read("connection", input.id)).toBe("fixture");
   } finally { vi.unstubAllEnvs(); await settings.dispose(); await rm(root, { recursive: true }); }
 });

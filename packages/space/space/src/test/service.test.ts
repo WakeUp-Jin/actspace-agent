@@ -411,6 +411,37 @@ describe("Worker lifecycle", () => {
     await f.service.sessionChanged(session.header.sessionId);
     expect((await f.service.messages(s.id)).entries).toHaveLength(1);
   });
+  it("admits only durably bound visiting workers on submit and reopen", async () => {
+    const f = await fixture({ visitor: async id => id === "spm-bound" ? { spaceId: "remote" } : undefined });
+    for (const service of [f.service, await f.reopen()]) {
+      const ref = { spaceId: "remote", role: "worker" } as const;
+      expect(await service.admission("spm-bound", ref)).toEqual({ ok: true });
+      expect(await service.admission("spm-forged", ref)).toMatchObject({ ok: false });
+      expect(await service.admission("spm-bound", { ...ref, role: "coordinator" })).toMatchObject({ ok: false });
+      expect(await service.admission("spm-bound", { ...ref, spaceId: "different" })).toMatchObject({ ok: false });
+    }
+  });
+
+  it("keeps one interruption result when the continuation finishes before the coordinator reads it", async () => {
+    const f = await fixture();
+    const space = f.detail.space, sessionId = space.members[0].sessionId;
+    const session = f.handles.get(sessionId)!.session;
+    let runId = await begin(session);
+    await finish(session, runId, "interrupted", { reason: "interrupted" });
+    await f.service.recoverMember(session);
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      const taskId = "resume-" + attempt;
+      await event(session, "plugin/actspace.agent-service/task", { sessionId, taskId, runId, op: "restart",
+        continuationOf: "previous", submissionId: "restart:" + runId, messageId: "notice:" + runId, attempt, observe: false });
+      runId = crypto.randomUUID();
+      await event(session, "plugin/actspace.agent-service/run", { sessionId, runId, taskId, op: "start" });
+      await finish(session, runId, attempt === 1 ? "interrupted" : "completed");
+      await f.service.sessionChanged(sessionId);
+    }
+    expect((await f.service.messages(space.id)).entries.filter(e => e.kind === "result").map(e => e.outcome)).toEqual(["interrupted"]);
+    expect(vi.mocked(f.runtime.wakeSession).mock.calls.every(([, options]) => !options?.resumePaused)).toBe(true);
+  });
+
   it("lets the scheduler find unread mail and reports interrupted members exactly once", async () => {
     const f = await fixture(),
       s = f.detail.space,
@@ -420,8 +451,11 @@ describe("Worker lifecycle", () => {
     const next = await f.reopen();
     await next.start();
     expect(f.runtime.wakePendingSessions).not.toHaveBeenCalled();
+    vi.mocked(f.runtime.wakeSession).mockClear();
     await next.recoverMember(session);
     await next.recoverMember(session);
+    expect(vi.mocked(f.runtime.wakeSession).mock.calls.map(([id, options]) => [id, options?.resumePaused]))
+      .toEqual([[s.coordinator.sessionId, false], [s.coordinator.sessionId, false]]);
     expect((await next.messages(s.id)).entries.filter((e) => e.outcome === "interrupted")).toHaveLength(1);
     expect(vi.mocked(f.runtime.wakeSession).mock.calls.map(([id]) => id)).not.toContain(session.header.sessionId);
     expect(new MainAgentInbox(session).pending()).toHaveLength(1);

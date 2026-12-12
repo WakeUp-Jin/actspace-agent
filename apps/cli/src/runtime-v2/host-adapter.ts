@@ -13,10 +13,15 @@ export const CLI_REPO_ROOT = join(__dirname, "../../../..");
 
 type BootCliOptions = { readonly settings: import("@actspace/agent-host").ServiceSettings; readonly onForceCleanup?: (cleanup: () => void) => void; readonly kind: "cli-run"; readonly workspace: string; readonly dataRoot: string; readonly persistentArtifacts?: boolean; readonly permissionMode: RuntimePermissionMode; readonly permissionModeExplicit?: boolean; readonly sandboxInherited?: boolean; readonly approveAll?: boolean; readonly pinnedHarness?: import("@actspace/runtime").PinnedHarness; readonly mock: boolean; readonly model?: string; readonly headlessInput?: string; readonly headlessSessionId?: string; readonly env?: NodeJS.ProcessEnv; readonly onLiveEvent?: (event: Omit<RuntimeLiveEvent, "schemaVersion" | "runtimeInstanceId" | "liveSeq" | "throughJournalSeq">) => void; readonly onHeadlessSession?: (sessionId: string, abort: () => boolean) => void };
 
+function reportSkippedBundle(name: string) {
+  const label = /^[A-Za-z0-9._-]{1,256}$/.test(name) ? " " + name : "";
+  process.stderr.write("Skipped plugin bundle" + label + " during startup.\n");
+}
+
 export async function bootCli(options: BootCliOptions) {
   const runtime = await loadRuntimeModule();
   if (options.pinnedHarness) return bootCliAttempt(options, runtime);
-  return runtime.launchApprovedReadOnly({ dataRoot: options.dataRoot, boot: attempt => bootCliAttempt(options, runtime, attempt), onSkip: (bundle, error) => process.stderr.write(`Skipped plugin bundle ${bundle}: ${error instanceof Error ? error.message : String(error)}\n`) });
+  return runtime.launchApprovedReadOnly({ dataRoot: options.dataRoot, boot: attempt => bootCliAttempt(options, runtime, attempt), onSkip: reportSkippedBundle });
 }
 
 async function bootCliAttempt(options: BootCliOptions, runtime: Awaited<ReturnType<typeof loadRuntimeModule>>, attempt?: import("@actspace/runtime").LaunchAttempt) {
@@ -86,7 +91,7 @@ async function bootCliAttempt(options: BootCliOptions, runtime: Awaited<ReturnTy
     });
     const { getService, HARNESS_CONTROL_SERVICE } = runtime;
     const control = getService(profile.context, HARNESS_CONTROL_SERVICE);
-    for (const skipped of control?.startupReport()?.skipped ?? []) process.stderr.write(`Skipped plugin bundle ${skipped.bundle}: ${skipped.message}\n`);
+    for (const skipped of control?.startupReport()?.skipped ?? []) reportSkippedBundle(skipped.bundle);
     return Object.freeze({ profile, approval, artifacts });
   } catch (error) {
     await disposeResources().catch(() => undefined);

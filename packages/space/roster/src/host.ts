@@ -1,6 +1,7 @@
 import { getService, serviceView, type CordisContext } from "@actspace/cordis-adapter";
 import { install, spaceCall as call, METHODS, choice, check, type Registry } from "@actspace/host-methods";
 import { DEFAULT_AGENT_ID, MODELS_HOST_PORT_ID, type ModelsHostPort, SpaceServiceError, type AgentRecord } from "@actspace/shared";
+import { HostError } from "@actspace/shared/host-protocol";
 import type { ServiceSettingsChanged, ServiceSettingsSnapshot, ServiceSettingsUpdate, ServiceSettingsUpdateResult } from "@actspace/shared/host-protocol";
 import type { AgentRoster, RosterModels } from "./service.js";
 
@@ -64,8 +65,10 @@ export function registerRoster(registry: Registry, roster: AgentRoster, engine: 
     on("agents.update", { agentId: "s", patch: value => check(value, { ...fields, "name?": "s", "engineModel?": "o" }) },
       p => call(async () => {
         // The default binding itself is a settings write and consumes the revision there.
-        if (p.agentId !== DEFAULT_AGENT_ID || p.patch.model === undefined) await registry.reserveRevision?.(p.expectedRevision);
-        return expose(await roster.update(p.agentId, p.patch, p.expectedRevision));
+        const write = async () => expose(await roster.update(p.agentId, p.patch, p.expectedRevision));
+        if (p.agentId === DEFAULT_AGENT_ID && p.patch.model !== undefined) return write();
+        if (!registry.commitDomain) throw new HostError("MISSING_CAPABILITY", "配置写入服务不可用");
+        return registry.commitDomain(p.expectedRevision, write);
       }));
     on("agents.promote", { agentId: "s", "name?": "s" }, p => call(async () => expose(await roster.promote(p.agentId, { name: p.name }))));
     on("agents.previewDelete", { agentId: "s" }, p => call(() => roster.previewDelete(p.agentId)));

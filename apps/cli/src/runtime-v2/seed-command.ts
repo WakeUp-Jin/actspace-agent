@@ -1,13 +1,13 @@
 import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { assertNoLegacyPathEnv } from "@actspace/shared";
-import { SSH_ALIAS_PATTERN, formatConnectionCode, formatPairCode } from "@actspace/shared/host-protocol";
+import { SSH_ALIAS_PATTERN, formatConnectionCode, formatPairCode, isRecord } from "@actspace/shared/host-protocol";
 import {
   connectionAddress, defaultHostConfigPath, publicAddressWarning,
 } from "./seed-home";
 const dynamicImport = new Function("specifier", "return import(specifier)") as (specifier: string) => Promise<typeof import("@actspace/agent-host")>;
 
-type Management = { configPath: string; dataRoot: string; listen: { address: string; port: number } };
+type Management = { dataRoot: string };
 type Write = (text: string) => void;
 export type SeedCommandIo = {
   stdout: Write; stderr: Write; readStdin: () => Promise<string>; env: NodeJS.ProcessEnv; route?: () => Promise<string | undefined>;
@@ -23,11 +23,8 @@ async function readManagement(configPath: string): Promise<Management> {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") throw new Error(`No server configuration at ${configPath}. Run the install script, or create one with \`actspace-agent host init --config ${configPath}\`.`);
     throw error;
   }
-  const record = raw as { dataRoot?: unknown; listen?: { address?: unknown; port?: unknown } } | null;
-  if (!record || typeof record.dataRoot !== "string") throw new Error("Invalid Host dataRoot");
-  const listen = record.listen;
-  if (!listen || typeof listen.address !== "string" || typeof listen.port !== "number") throw new Error("Invalid Host listen");
-  return { configPath, dataRoot: resolve(dirname(configPath), record.dataRoot), listen: { address: listen.address, port: listen.port } };
+  if (!isRecord(raw) || typeof raw.dataRoot !== "string") throw new Error("Invalid Host dataRoot");
+  return { dataRoot: resolve(dirname(configPath), raw.dataRoot) };
 }
 
 async function admin(io: SeedCommandIo, management: Management, command: "status" | "pair" | "devices" | "revoke" | "stop", options: { deviceId?: string; force?: boolean } = {}): Promise<unknown> {
@@ -70,8 +67,8 @@ Required:
   --model <name>       Model name; repeat the option to add several
 
 Options:
-  --key <value>        API key (visible in the process list; prefer --key-stdin)
-  --key-stdin          Read the API key from standard input
+  --key-stdin          Read the API key from standard input (recommended)
+  --key <value>        API key (visible in the process list)
   --auth-scheme <s>    Anthropic only: x-api-key (default) or bearer (Authorization: Bearer)
   --default            Make the first --model the default model
   --config <path>      Server configuration (default: ~/.actspace/host.json)
@@ -131,17 +128,25 @@ async function pair(args: string[], configPath: string, io: SeedCommandIo): Prom
   expectNoArgs(args, "pair");
   if (sshAlias !== undefined && !SSH_ALIAS_PATTERN.test(sshAlias)) throw new Error("--ssh-alias must be an SSH config alias: letters, digits, dots, underscores and hyphens, starting with a letter or digit");
   const management = await readManagement(configPath);
-  const target = await connectionAddress({ ...(explicit === undefined ? {} : { explicit }), listen: management.listen.address, ...(io.route ? { route: io.route } : {}) });
-  const issued = await admin(io, management, "pair") as { code: string; expiresAt: number };
-  const direct = formatConnectionCode({ kind: "direct", host: target.address, port: management.listen.port, code: issued.code });
+  const issued = await admin(io, management, "pair");
+  if (!isRecord(issued) || typeof issued.code !== "string") throw new Error("Invalid pairing response");
+  if (!isRecord(issued.endpoint)) throw new Error("Enable the desktop external listener before pairing.");
+  const { address, port } = issued.endpoint;
+  if (typeof address !== "string" || typeof port !== "number" || !Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error("Invalid pairing endpoint");
+  }
+  const local = ["127.0.0.1", "::1", "localhost"].includes(address);
+  if (local && explicit !== undefined && explicit !== address) throw new Error("The running listener is local. Use --ssh-alias without --address.");
+  const target = await connectionAddress({ ...(explicit === undefined ? {} : { explicit }), listen: address, ...(io.route ? { route: io.route } : {}) });
+  const direct = formatConnectionCode({ kind: "direct", host: target.address, port, code: issued.code });
   if (sshAlias === undefined) io.stdout(`Connection code (valid 10 minutes, one use):\n\n  ${direct}\n\n`);
   else {
     // One pairing code behind both lines: whichever is used first spends it.
-    const tunnel = formatConnectionCode({ kind: "ssh", alias: sshAlias, port: management.listen.port, code: issued.code });
-    io.stdout(`Direct (TCP ${management.listen.port} must be open):\n  ${direct}\nSSH tunnel:\n  ${tunnel}\nPairing code expires in 10 minutes and works once.\n\n`);
+    const tunnel = formatConnectionCode({ kind: "ssh", alias: sshAlias, port, code: issued.code });
+    io.stdout(`Direct (TCP ${port} must be open):\n  ${direct}\nSSH tunnel:\n  ${tunnel}\nPairing code expires in 10 minutes and works once.\n\n`);
   }
-  io.stdout(`In the ActSpace desktop app add a server and paste it, or type the address ${target.address}:${management.listen.port} and the pairing code ${formatPairCode(issued.code)}.\n`);
-  if (!target.reachable) io.stdout(`Note: this server listens on ${management.listen.address} only, so other machines cannot reach it directly; use an SSH tunnel or set listen.address to 0.0.0.0.\n`);
+  io.stdout(`In the ActSpace desktop app add a server and paste it, or type the address ${target.address}:${port} and the pairing code ${formatPairCode(issued.code)}.\n`);
+  if (!target.reachable) io.stdout(`Note: this server listens on ${address} only, so other machines cannot reach it directly; use an SSH tunnel.\n`);
   const warning = publicAddressWarning(target.address);
   if (warning) io.stdout(`${warning}\n`);
   return 0;

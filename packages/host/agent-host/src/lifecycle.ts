@@ -7,7 +7,7 @@ import type { TaskSnapshot } from "@actspace/shared/runtime-v2";
 /** 能新建会话就返回 null，不能就返回写明原因的一句话（不在名册、已删除、是局部 Agent）。 */
 export interface HostAgentsPort { refuseNewSession(agentId: string): Promise<string | null> }
 export interface HostRuntime {
-  readonly methods?: Pick<import("./rpc.js").HostRpcOptions, "acquireSession" | "retainSession" | "workspace">;
+  readonly methods?: Pick<import("./rpc.js").HostRpcOptions, "acquireSession" | "retainSession" | "workspace" | "contextHistory">;
   readonly application: AgentApplicationContract;
   /** 手服务；种子清单里有 `hand-service` 时才有。 */
   readonly hand?: import("./hand-port.js").HostHandPort;
@@ -99,7 +99,7 @@ export class HostLifecycle {
   async diagnostics() {
     const diagnostics: { sessionId?: string; component: string; reason?: string }[] = [];
     const blocked = this.runtime.recovery().blocked;
-    if (blocked) diagnostics.push({ component: "harness-recovery", reason: blocked });
+    if (blocked) diagnostics.push({ component: "harness-recovery", reason: "插件组合未能就绪" });
     let sessions: Awaited<ReturnType<AgentApplicationContract["listSessions"]>> = [];
     try { sessions = await this.runtime.application.listSessions(); }
     catch { diagnostics.push({ component: "session-list" }); }

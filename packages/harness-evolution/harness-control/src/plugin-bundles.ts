@@ -215,16 +215,45 @@ export function unavailableSetBundleResult(message: string): PluginSetBundleEnab
 
 export interface BundleOptions {
   inspector():Promise<PluginBundleInspector>;
+  disabledBundles?(): readonly string[];
+  setBundleDisabled?(name: string, disabled: boolean): Promise<void>;
   customDisabled():boolean;
   customDisabledAtStart:boolean;
   setBundleEnabled?(bundle:string,enabled:boolean):Promise<SubmitLike>;
 }
-export function registerBundleMethods(registry:Registry,options:BundleOptions) {
-  return install(registry,on=>{
-    on("plugins.getBundles",{},async()=>readBundlesState({inspector:await options.inspector(),hostRunning:!!options.setBundleEnabled,customDisabled:options.customDisabled(),customDisabledAtStart:options.customDisabledAtStart}));
+type Reader = Omit<BundleOptions, "setBundleEnabled" | "setBundleDisabled">;
+async function inspectBundles(options: Reader, hostRunning: boolean) {
+  const state = await readBundlesState({
+    inspector: await options.inspector(), hostRunning,
+    customDisabled: options.customDisabled(), customDisabledAtStart: options.customDisabledAtStart,
+  });
+  const disabled = new Set(options.disabledBundles?.());
+  return { ...state, bundles: state.bundles.map(item => disabled.has(item.name)
+    ? { ...item, enabled: false, status: "disabled" as const } : item) };
+}
+/** The recovery profile and the live plugin share one read method. */
+export function registerRecoveryBundleMethod(registry: Registry, options: Reader) {
+  return mountBundles(registry, options);
+}
+export function registerBundleMethods(registry: Registry, options: BundleOptions) {
+  return mountBundles(registry, options, options);
+}
+function mountBundles(registry: Registry, reader: Reader, options?: BundleOptions) {
+  return install(registry, on => {
+    on("plugins.getBundles", {}, () => inspectBundles(reader, !!options?.setBundleEnabled));
+    if (!options) return;
     on("plugins.setBundleEnabled",{bundle:"s",enabled:"b"},async p=>{
       if(!options.setBundleEnabled)return unavailableSetBundleResult("服务尚未启动。");
-      try {return mapSetBundleResult(await options.setBundleEnabled(p.bundle,p.enabled));}
+      try {
+        const recovering = p.enabled && options.disabledBundles?.().includes(p.bundle);
+        const result = mapSetBundleResult(await options.setBundleEnabled(p.bundle,p.enabled));
+        if (recovering && ["applied", "restart-required", "pending-idle"].includes(result.application)) {
+          if (!options.setBundleDisabled) throw new Error("恢复设置不可用");
+          await options.setBundleDisabled(p.bundle, false);
+          return { ...result, application: "restart-required" as const, nextStep: "重启后生效。" };
+        }
+        return result;
+      }
       catch(error){return unavailableSetBundleResult(error instanceof Error?error.message:String(error));}
     });
   });

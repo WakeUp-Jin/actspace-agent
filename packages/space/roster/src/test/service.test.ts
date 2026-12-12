@@ -29,7 +29,7 @@ describe("AgentRoster", () => {
     expect((await roster.create({ name: "E", avatar: 9 })).avatar).toBe(9);
   });
 
-  it("fills avatar 0 records on load by creation time and rewrites the files", async () => {
+  it("leaves avatar 0 untouched in memory and on disk", async () => {
     const { dataRoot } = await setup();
     const write = async (id: string, createdAt: string) => {
       const path = homePath(dataRoot, "agents", id, "agent.json");
@@ -41,10 +41,20 @@ describe("AgentRoster", () => {
     const early = await write("agt_early", "2026-01-01T00:00:00.000Z");
     const roster = new AgentRoster({ dataRoot });
     await roster.ready();
-    expect((await roster.get("agt_early"))?.avatar).toBe(1);
-    expect((await roster.get("agt_late"))?.avatar).toBe(2);
-    expect(JSON.parse(await readFile(early, "utf8")).avatar).toBe(1);
-    expect(JSON.parse(await readFile(late, "utf8")).avatar).toBe(2);
+    expect((await roster.get("agt_early"))?.avatar).toBe(0);
+    expect((await roster.get("agt_late"))?.avatar).toBe(0);
+    expect(JSON.parse(await readFile(early, "utf8")).avatar).toBe(0);
+    expect(JSON.parse(await readFile(late, "utf8")).avatar).toBe(0);
+  });
+
+  it("preserves invalid default record bytes instead of seeding over them", async () => {
+    const { dataRoot, roster } = await setup();
+    await roster.ready();
+    const file = homePath(dataRoot, "agents", "agt_main", "agent.json");
+    const data = JSON.stringify({ ...JSON.parse(await readFile(file, "utf8")), name: "Custom", engine: "invalid" });
+    await writeFile(file, data);
+    await expect(new AgentRoster({ dataRoot }).ready()).rejects.toThrow("agt_main");
+    expect(await readFile(file, "utf8")).toEqual(data);
   });
 
   it("reports missing Agents in Chinese without exposing their internal id", async () => {

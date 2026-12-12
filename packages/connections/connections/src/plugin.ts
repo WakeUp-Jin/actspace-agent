@@ -17,6 +17,7 @@ export type { ServerAgentServices } from "./server-agents.js";
 export interface ConnectionOptions {
   root: string;
   epoch: string;
+  appVersion: string;
   settings: {
     readonly current: Readonly<ServiceSettingsV4>;
     readonly revision: string;
@@ -34,7 +35,7 @@ export interface ConnectionOptions {
 }
 export function createConnections(methods: Registry, options: ConnectionOptions) {
   const settings = options.settings;
-  const remote = new RemoteHostRegistry(options.root, settings.port("remote"));
+  const remote = new RemoteHostRegistry(settings.port("remote"), options.appVersion);
   const hands = new RemoteHandDirectory();
   const agents = new ServerAgents({ services: options.services ?? (() => ({})) });
   const forwarding = new Forwarding(remote, methods, options.epoch);
@@ -43,6 +44,7 @@ export function createConnections(methods: Registry, options: ConnectionOptions)
   hands.setHandSpaces((id) => agents.handSpacesOf(id));
   const owners = new Map<string, string>();
   const listeners = [
+    ...(methods.onProfileReady ? [methods.onProfileReady(() => agents.profileReady())] : []),
     remote.subscribe(() => methods.publish({ kind: "hostsChanged", payload: remote.list() })),
     remote.subscribePairing((payload) => {
       const owner = owners.get(payload.requestId);
@@ -72,9 +74,10 @@ export function createConnections(methods: Registry, options: ConnectionOptions)
         if (owners.get(id) === c.connectionId) void remote.cancelPairing(id);
       });
       try {
-        return await remote.addByCode(p.code, id, p.address, p.sshAlias, (hostId, token) =>
-          settings.commit(p.expectedRevision, [], () => {}, { [`remote:${hostId}`]: token }).then(() => {}),
-        );
+        return await remote.addByCode(p.code, id, p.address, p.sshAlias, write => {
+          if (!methods.commitDomain) throw new HostError("MISSING_CAPABILITY", "配置写入服务不可用");
+          return methods.commitDomain(p.expectedRevision, write);
+        });
       } finally {
         owners.delete(id);
       }
@@ -84,13 +87,10 @@ export function createConnections(methods: Registry, options: ConnectionOptions)
       return null;
     });
     on("hosts.remove", { connectionId: "s" }, async (p) => {
-      await remote.remove(p.connectionId, (id) =>
-        settings.commit(p.expectedRevision, [], () => {}, { [`remote:${id}`]: null }).then(() => {}),
-      );
+      await remote.remove(p.connectionId);
       return null;
     });
     on("hosts.setHandEnabled", { connectionId: "s", enabled: "b" }, async (p) => {
-      await settings.commit(p.expectedRevision, [], () => {});
       await remote.setHandEnabled(p.connectionId, p.enabled);
       return null;
     });
@@ -107,8 +107,8 @@ export function createConnections(methods: Registry, options: ConnectionOptions)
     agents,
     async open() {
       await remote.open();
-      agents.profileReady();
     },
+    profileReady: () => agents.profileReady(),
     async dispose() {
       unbind();
       off();

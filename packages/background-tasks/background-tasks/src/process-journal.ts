@@ -14,7 +14,10 @@ export class ProcessJournal {
     this.#dir = join(root, "run", "bash");
   }
   async record(sessionId: string, taskId: string, pid: number) {
-    const startedAt = this.started(pid) ?? null;
+    const startedAt = this.started(pid);
+    if (!startedAt || !Number.isSafeInteger(startedAt) || startedAt < 1) {
+      throw new Error("无法确认进程启动时间，命令未执行。");
+    }
     const path = join(this.#dir, randomUUID() + ".json");
     await mkdir(this.#dir, { recursive: true, mode: 0o700 });
     await writeFile(path + ".part", JSON.stringify({ sessionId, taskId, pid, group: pid, startedAt }),

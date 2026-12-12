@@ -82,7 +82,7 @@ export async function apply(ctx: CordisContext): Promise<void> {
       wakePendingSessions: (ids, options) => runs.service.wakePendingSessions(ids, options),
       hold: (id) => runs.service.hold(id),
       stop: async (id) => {
-        runs.abort(id);
+        await runs.abort(id);
         await runs.service.waitForIdle(id);
       },
       archive: async (id) => {
@@ -99,7 +99,9 @@ export async function apply(ctx: CordisContext): Promise<void> {
       },
     };
   };
+  const visiting = serviceKey<{ spaceMembers?: { get(id: string): Promise<{ spaceId: string } | undefined> } }>("actspace.host.methods");
   const service = new SpaceManager({
+    visitor: async id => getService(ctx, visiting)?.spaceMembers?.get(id),
     dataRoot: host.dataRoot,
     roster,
     board,

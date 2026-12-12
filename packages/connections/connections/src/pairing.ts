@@ -48,5 +48,7 @@ export class HostPairing {
     this.publish(this.signal.aborted && !/60 秒/.test(message) ? "cancelled" : "failed", detail);
     return new Error(detail);
   }
-  cancel() { this.controller.abort(new Error("已取消连接。")); }
+  #committing = false;
+  commit() { this.check(); this.#committing = true; clearTimeout(this.#timer); }
+  cancel() { if (!this.#committing) this.controller.abort(new Error("已取消连接。")); }
 }

@@ -39,7 +39,11 @@ export function installLocalServices(
     roots: { dataRoot },
     local,
   } = options;
-  const settings = getService(ctx, serviceKey<{ snapshot(): ServiceSettingsSnapshot }>("actspace.host.settings"));
+  const settings = getService(ctx, serviceKey<{
+    snapshot(): ServiceSettingsSnapshot;
+    disabledBundles(): readonly string[];
+    setBundleDisabled(bundle: string, disabled: boolean): Promise<void>;
+  }>("actspace.host.settings"));
   const resourcesPath =
     "resourcesPath" in process && typeof process.resourcesPath === "string" ? process.resourcesPath : "";
   const bundledRoot =
@@ -58,18 +62,25 @@ export function installLocalServices(
       }),
       dataRoot,
     });
+  let ready = false;
   const capability = createNodeBrowserCapability({
     ready: true,
     get socketPath() {
       return browser.socketPath;
     },
-    isAllowed: () => browser.isBrowserAllowed(),
+    isAllowed: () => ready && browser.isBrowserAllowed(),
   });
   browser.setBrowserDisposer(async () => capability.dispose?.());
   browser.setTurnTerminator(async (s, t) => capability.endTurn?.(s, t));
   provideService(ctx, BROWSER_TOOLS_HOST_PORT, capability);
+  const markReady = () => { ready = true; browser.setRuntimeReady(true); };
+  const offReady = registry.onProfileReady?.(markReady);
+  if (!offReady) markReady();
   ctx.effect?.(
     () => async () => {
+      offReady?.();
+      if (ready) browser.setRuntimeReady(false);
+      ready = false;
       browser.dispose();
       await capability.dispose?.();
       await python.settle();
@@ -122,6 +133,11 @@ export function installLocalServices(
     () =>
       registerBundleMethods(registry, {
         inspector: edits,
+        disabledBundles: () => settings?.disabledBundles() ?? [],
+        setBundleDisabled: (name, disabled) => {
+          if (!settings) throw new Error("Settings unavailable");
+          return settings.setBundleDisabled(name, disabled);
+        },
         customDisabled,
         customDisabledAtStart: customDisabled(),
         setBundleEnabled: async (bundle, enabled) => (await edits()).setBundleEnabled(bundle, enabled),

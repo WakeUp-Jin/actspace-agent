@@ -327,6 +327,63 @@ it("persists and validates the optional Harness commit while retaining old run r
 });
 
 describe("service restart with a durable queue", () => {
+  const memory = () => SessionHandle.createEphemeral({ header: createSessionHeader(header("tasks")), registry: registry() });
+  async function prefix(source: SessionHandle, count: number) {
+    const session = memory();
+    const events = source.journal.events.slice(0, count);
+    if (events.length) await session.appendMany(events);
+    const ledger = await TaskLedger.open(session);
+    await ledger.restart();
+    const again = await TaskLedger.open(session);
+    await again.restart();
+    return again;
+  }
+
+  it("repairs every accept/start/claim/message prefix once, including steering", async () => {
+    const session = memory(), ledger = await TaskLedger.open(session);
+    const first = (await ledger.submit("a", "ORIGINAL")).task;
+    await ledger.start(first.taskId, "run1", harness, {});
+    const extra = (await ledger.submit("b", "EXTRA")).task;
+    await ledger.designate(extra.taskId, "run1", ledger.snapshot().revision);
+    await ledger.claimSupplement("run1");
+    for (let n = 1; n <= session.journal.events.length; n++) {
+      const restored = await prefix(session, n);
+      for (const task of [first, extra]) {
+        if (task.acceptedSeq >= n) continue;
+        const current = restored.submission(task.submissionId)!;
+        const duplicate = await restored.submit(task.submissionId, task.content);
+        expect(duplicate.task).toEqual(current);
+        const messages = restored.session.journal.events.filter(event => event.type === "user/message" &&
+          Reflect.get(Object(event.data), "messageId") === task.taskId);
+        expect(messages, "cut " + n).toHaveLength(current.state === "pending" ? 0 : 1);
+        if (current.state === "pending") expect(restored.snapshot().queue).toContain(task.taskId);
+        else expect(messages[0].data).toMatchObject({ content: task.content });
+      }
+    }
+  });
+
+  it("counts each restart start even when every following claim is torn", async () => {
+    for (let cuts = 0; cuts < 8; cuts++) {
+      let ledger = await TaskLedger.open(memory());
+      await ledger.start((await ledger.submit("a", "ORIGINAL")).task.taskId, "run1", harness, {});
+      for (let i = 1; i <= 3; i++) {
+        const previous = ledger.session.journal.events.length;
+        ledger = await prefix(ledger.session, previous);
+        const count = ledger.session.journal.events.length;
+        for (let n = previous; n <= count; n++) {
+          const partial = await prefix(ledger.session, n);
+          expect(partial.snapshot().queue).toHaveLength(1);
+          expect(partial.session.journal.events.filter(e => e.type === "agent/inbox/spliced")).toHaveLength(i);
+        }
+        await ledger.start(ledger.snapshot().queue[0], "restart-run-" + i, harness, {});
+        if (cuts & (1 << (i - 1))) ledger = await prefix(ledger.session, count + 1);
+      }
+      const final = await prefix(ledger.session, ledger.session.journal.events.length);
+      expect(final.snapshot()).toMatchObject({ paused: true, queue: [] });
+      expect(final.session.journal.events.filter(e => e.type === TASK_EVENT && Reflect.get(Object(e.data), "op") === "restart")
+        .map(e => Reflect.get(Object(e.data), "attempt"))).toEqual([1, 2, 3]);
+    }
+  });
   async function reopen(store: SessionStore, old: SessionHandle) {
     await old.close();
     const session = await store.open("tasks");

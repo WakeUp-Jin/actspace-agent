@@ -19,6 +19,8 @@ CLI 没有交互审批界面。默认遇到 `ask`（包括 full-access 下的 `d
 
 `host init` 默认创建回环监听配置。`host serve` 手动启动，`host stop` 等在运行的任务完成。systemd 安装时初始化和启动都传 `--systemd`。桌面应用通过 IPC 启动 `host serve --desktop --replace`，只在管道内交付临时令牌，子进程就绪后返回回环地址和本次持有者。
 
-`model add --provider <编号> --type <协议> --base-url <地址> --model <名称> --key-stdin` 从标准输入接收密钥。Anthropic 可选 `--auth-scheme bearer` 或 `x-api-key`。运行时只读服务密钥文件，不读取环境密钥。服务在线时由服务合并改动，离线时命令先取得同一把目录锁。
+`model add --provider <编号> --type <协议> --base-url <地址> --model <名称> --key-stdin` 从标准输入接收密钥。Anthropic 可选 `--auth-scheme bearer` 或 `x-api-key`。运行时只读服务密钥文件，不读取环境密钥。服务在线时由服务合并改动，离线时命令先取得同一把目录锁。模型改动从下一次运行生效。
+
+`pair` 读取运行中服务报告的监听地址和实际端口。手动启动固定使用本机回环，可用 `--ssh-alias` 生成隧道连接码。桌面模式须先启用对外监听，配对不会使用桌面专用端口。
 
 `run` 默认使用临时目录。`--persist` 和 `--resume` 在打开会话前检查目录锁，服务占用时返回「服务正在运行」。

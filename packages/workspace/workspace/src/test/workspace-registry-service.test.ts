@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { realpath, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
@@ -236,7 +236,7 @@ describe("workspace registry service", () => {
   it("rejects unregistered paths for privileged workspace actions", async () => {
     const dataRoot = await makeDataRoot();
     const defaultWorkspaceRoot = join(dataRoot, "Downloads");
-    const fallbackWorkspaceRoot = join(dataRoot, "actspace-agent");
+    const fallbackWorkspaceRoot = await realpath(await makeDataRoot());
 
     await expect(resolveRegisteredWorkspaceSelection({
       dataRoot,

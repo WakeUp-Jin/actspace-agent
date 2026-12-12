@@ -1,6 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, writeFile, rm } from "node:fs/promises";
-import { join } from "node:path";
 import { isReplacementHostText } from "@actspace/shared";
 import { WebSocket } from "ws";
 import { HostClient, type HostSocket } from "@actspace/client/host";
@@ -34,13 +32,16 @@ function hostSocket(socket: WebSocket): HostSocket {
   };
 }
 export interface Credentials {
+  readConfig(key: string): Promise<unknown>;
+  writeConfig(key: string, value: unknown): Promise<void>;
+  afterCommit(commit: () => void): void;
   get(id:string):Promise<string|undefined>;
   set(id:string,value:string):Promise<void>;
   delete(id:string):Promise<void>;
 }
 import { openSshTunnel, type SshTunnel } from "./ssh.js";
 /** `prefix` is the proxy tool name prefix, fixed at pairing; `handEnabled` is the user's switch (absent: the server role decides). */
-type SaveToken=(id:string,token:string)=>Promise<void>;
+type SaveConnection = (write: () => Promise<void>) => Promise<void>;
 type Entry = { info: HostConnection; prefix: string; handEnabled?: boolean; client?: HostClient; tunnel?: SshTunnel; retry?: ReturnType<typeof setTimeout>; attempt: number; generation: number; connecting?: Promise<void> };
 export class RemoteHostRegistry {
   readonly #entries = new Map<string, Entry>();
@@ -57,9 +58,8 @@ export class RemoteHostRegistry {
     await pairing.done.catch(() => undefined);
   }
   #closed = false;
-  #writes: Promise<unknown> = Promise.resolve();
   #adds: Promise<unknown> = Promise.resolve();
-  constructor(private readonly root: string,private readonly credentials:Credentials) {}
+  constructor(private readonly credentials: Credentials, private readonly appVersion: string) {}
   generation(host:string) {
     const entry=[...this.#entries.values()].find(e=>e.info.hostId===host);
     return entry?.info.state==="connected" ? entry.generation : undefined;
@@ -72,9 +72,8 @@ export class RemoteHostRegistry {
   subscribeEvents(listener: (hostId: string, event: HostEvent) => void) { this.#events.add(listener); return () => { this.#events.delete(listener); }; }
   #emit() { for (const listener of this.#listeners) { try { listener(); } catch { /* observer */ } } }
   async open(): Promise<void> {
-    let saved: unknown;
-    try { saved = JSON.parse(await readFile(join(this.root, "connections.json"), "utf8")); }
-    catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return; throw error; }
+    const saved = await this.credentials.readConfig("connections");
+    if (saved === undefined) return;
     if (!Array.isArray(saved)) throw new Error("Invalid Host registry");
     for (const item of saved) {
       if (!item || typeof item.id !== "string" || typeof item.hostId !== "string" || typeof item.name !== "string") throw new Error("Invalid Host registry entry");
@@ -84,15 +83,12 @@ export class RemoteHostRegistry {
     }
     for (const id of this.#entries.keys()) void this.reconnect(id).catch(() => undefined);
   }
-  add(input: AddHostInput): Promise<HostConnection> {
-    return this.#queueAdd({ ...input, endpoint: { ...input.endpoint } }, false);
-  }
   /**
    * Adds a server from a pasted connection code. A direct code names the server by its own host name and can use `address`
    * in place of the code's host (a private address replaced by the public one); an SSH code opens a tunnel to its alias,
    * which is also the name, and ignores `address`. `sshAlias` overrides either code with that SSH alias and name.
    */
-  addByCode(text: string, requestId?: string, address?: string, sshAlias?: string, save?:SaveToken): Promise<HostConnection> {
+  addByCode(text: string, requestId: string, address: string | undefined, sshAlias: string | undefined, save: SaveConnection): Promise<HostConnection> {
     const parsed = typeof text === "string" ? parseConnectionCode(text) : null;
     if (parsed === null || (sshAlias && !SSH_ALIAS_PATTERN.test(sshAlias))) return Promise.reject(new Error("Invalid connection code"));
     if (sshAlias || parsed.kind === "ssh") {
@@ -105,7 +101,7 @@ export class RemoteHostRegistry {
     if (replaced === null || replaced.kind !== "direct") return Promise.reject(new Error("Invalid connection code"));
     return this.#queueAdd({ requestId, name: replaced.host, endpoint: { kind: "wss", url: connectionCodeEndpoint(replaced) }, code: replaced.code }, true,save);
   }
-  #queueAdd(input: AddHostInput, nameFromHost: boolean, save?:SaveToken): Promise<HostConnection> {
+  #queueAdd(input: AddHostInput, nameFromHost: boolean, save: SaveConnection): Promise<HostConnection> {
     const requestId = input.requestId ?? randomUUID();
     if (this.#closed || this.#pairings.has(requestId)) return Promise.reject(new Error("Pairing unavailable"));
     const task = new HostPairing(requestId, progress => {
@@ -121,11 +117,10 @@ export class RemoteHostRegistry {
     this.#pairings.set(requestId, { task, done });
     return done;
   }
-  async #add(input: AddHostInput, nameFromHost: boolean, task: HostPairing, save?:SaveToken): Promise<HostConnection> {
+  async #add(input: AddHostInput, nameFromHost: boolean, task: HostPairing, save: SaveConnection): Promise<HostConnection> {
     if (!input.name?.trim() || input.name.length > 128 || !input.code || input.code.length > 128) throw new Error("Invalid Host name or pairing code");
     validateEndpoint(input.endpoint);
     const entry: Entry = { info: { id: randomUUID(), hostId: "", name: input.name.trim(), endpoint: { ...input.endpoint }, state: "connecting" }, prefix: "", attempt: 0, generation: 0 };
-    let credentialsWritten = false, savingConnection = false;
     const cancel = () => { entry.generation++; entry.client?.close(); };
     task.signal.addEventListener("abort", cancel, { once: true });
     try {
@@ -141,26 +136,35 @@ export class RemoteHostRegistry {
       entry.prefix = makeServerPrefix(entry.info.name, [...this.#entries.values()].map(value => value.prefix));
       if ([...this.#entries.values()].some(value => value.info.hostId === entry.info.hostId)) throw new Error("Host is already connected");
       if(!pairToken)throw new Error("No device credential");
-      await (save ?? this.credentials.set.bind(this.credentials))(entry.info.hostId,pairToken);
-      credentialsWritten = true;
-      task.check();
-      savingConnection = true;
-      await this.#save(entry, task.signal);
-      task.check();
-      this.#entries.set(entry.info.id, entry);
-      this.#emit(); return { ...entry.info, endpoint: { ...entry.info.endpoint } };
+      await save(async () => {
+        task.check();
+        await this.credentials.set(entry.info.hostId, pairToken);
+        await this.#save([...this.#entries.values(), entry]);
+        task.check();
+        task.commit();
+        this.credentials.afterCommit(() => {
+          this.#entries.set(entry.info.id, entry);
+          this.#emit();
+        });
+      });
+      return { ...entry.info, endpoint: { ...entry.info.endpoint } };
     } catch (error) {
       entry.generation++; entry.client?.close(); await entry.tunnel?.close();
-      // Roll back committed bytes before acknowledging cancellation; queued writers have nothing to undo.
-      if (credentialsWritten) await this.credentials.delete(entry.info.hostId);
-      if (savingConnection) await this.#save();
       throw task.signal.aborted ? task.signal.reason : error;
     } finally { task.signal.removeEventListener("abort", cancel); }
   }
-  async remove(id: string, forget=(id:string)=>this.credentials.delete(id)): Promise<void> {
-    const entry = this.#entry(id); await forget(entry.info.hostId); clearTimeout(entry.retry); entry.generation++;
-    this.#entries.delete(id); entry.client?.close(); await entry.tunnel?.close();
-    await this.#save(); this.#emit();
+  async remove(id: string): Promise<void> {
+    const entry = this.#entry(id);
+    await this.credentials.delete(entry.info.hostId);
+    await this.#save([...this.#entries.values()].filter(other => other !== entry));
+    this.credentials.afterCommit(() => {
+      clearTimeout(entry.retry);
+      entry.generation++;
+      this.#entries.delete(id);
+      entry.client?.close();
+      void entry.tunnel?.close().catch(() => {});
+      this.#emit();
+    });
   }
   reconnect(id: string): Promise<void> {
     const entry = this.#entry(id);
@@ -172,8 +176,11 @@ export class RemoteHostRegistry {
   }
   async setHandEnabled(id: string, enabled: boolean): Promise<void> {
     const entry = this.#entry(id);
-    entry.handEnabled = enabled;
-    await this.#save(); this.#emit();
+    await this.#save([...this.#entries.values()].map(other => other === entry ? { ...entry, handEnabled: enabled } : other));
+    this.credentials.afterCommit(() => {
+      entry.handEnabled = enabled;
+      this.#emit();
+    });
   }
   call(hostId: string, method: HostMethod, params: Readonly<Record<string, unknown>>): Promise<unknown> {
     const entry = [...this.#entries.values()].find(entry => entry.info.hostId === hostId);
@@ -195,10 +202,10 @@ export class RemoteHostRegistry {
       const url = endpoint.kind === "wss" ? endpoint.url : `ws://127.0.0.1:${entry.tunnel!.port}/rpc`;
       socket = new WebSocket(url, { handshakeTimeout: 10000, maxPayload: 1024 * 1024 });
       await wait(new Promise<void>((resolve, reject) => { socket!.once("open", resolve); socket!.once("error", reject); }));
-      const client = new HostClient(hostSocket(socket)); ownedClient = client; entry.client = client;
+      const client = new HostClient(hostSocket(socket), 30_000, this.appVersion); ownedClient = client; entry.client = client;
       if (code) {
         // Hello is read-only. Reject known identity before auth.pair consumes a code.
-        const hello = await wait(client.call("host.hello", { protocol: HOST_PROTOCOL, programVersion:"0.1.0", capabilities:{} }));
+        const hello = await wait(client.call("host.hello", { protocol: HOST_PROTOCOL, programVersion: this.appVersion, capabilities:{} }));
         if (!isRecord(hello) || typeof hello.hostId !== "string") throw new HostError("INCOMPATIBLE_PROTOCOL", "Invalid Host identity");
         if ([...this.#entries.values()].some(value => value !== entry && value.info.hostId === hello?.hostId)) throw new Error("Host is already connected");
       }
@@ -246,27 +253,16 @@ export class RemoteHostRegistry {
     entry.retry.unref();
   }
   #entry(id: string) { const entry = this.#entries.get(id); if (!entry) throw new Error("Host connection not found"); return entry; }
-  #save(extra?: Entry, signal?: AbortSignal): Promise<void> {
-    const next = this.#writes.then(async () => {
-      // Read the current entries when this writer runs, including adds committed by earlier writers.
-      const snapshot = [...this.#entries.values(), ...(extra ? [extra] : [])].map(({ info, prefix, handEnabled }) => ({ id: info.id, hostId: info.hostId, name: info.name, endpoint: info.endpoint, prefix, ...(handEnabled === undefined ? {} : { handEnabled }) }));
-      await mkdir(this.root, { recursive: true, mode: 0o700 });
-      const target = join(this.root, "connections.json");
-      const temporary = `${target}.${randomUUID()}.tmp`;
-      try {
-        signal?.throwIfAborted();
-        await writeFile(temporary, JSON.stringify(snapshot), { mode: 0o600, flag: "wx" });
-        signal?.throwIfAborted();
-        await rename(temporary, target);
-      } finally { await rm(temporary, { force: true }); }
-    });
-    this.#writes = next.catch(() => undefined); return next;
+  #save(entries: Entry[]): Promise<void> {
+    return this.credentials.writeConfig("connections", entries.map(({ info, prefix, handEnabled }) => ({
+      id: info.id, hostId: info.hostId, name: info.name, endpoint: info.endpoint, prefix,
+      ...(handEnabled === undefined ? {} : { handEnabled }),
+    })));
   }
   async dispose(): Promise<void> {
     this.#closed = true;
     await Promise.all([...this.#pairings.keys()].map(id => this.cancelPairing(id)));
     await Promise.all([...this.#entries.values()].map(async entry => { clearTimeout(entry.retry); entry.generation++; entry.client?.close(); await entry.tunnel?.close(); }));
-    await this.#writes;
   }
 }
 export function validateEndpoint(endpoint: HostEndpoint): void {

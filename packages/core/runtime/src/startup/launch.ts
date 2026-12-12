@@ -1,8 +1,7 @@
 import { clearTrying, markSucceeded, markTrying, prepareLaunch, readApprovedState, recordFallback, type FallbackRecord, type LaunchChoice, type LaunchLevel, type StartupSelection } from "@actspace/boot";
 import type { SharedArtifactModule } from "@actspace/cordis-adapter";
 import { errorText, withoutBundle } from "@actspace/harness-control";
-import { finishPendingEdit, migrateToMyAgent, refreshSelection, type FinishPendingResult } from "@actspace/plugin-manager";
-import { writeAgentRecord } from "@actspace/roster";
+import { finishPendingEdit, refreshSelection, type FinishPendingResult } from "@actspace/plugin-manager";
 import { hostSharedModules } from "../harness/default-harness.js";
 import { runtimeInstallation } from "../harness/plugin-paths.js";
 import type { LaunchSelection } from "../harness/agent-host-port.js";
@@ -87,12 +86,6 @@ export type LaunchOptions<T> = {
   readonly started?: (value: T) => Promise<void>;
   /** A failure after the Host started (recording the outcome, `started`); the Host keeps running. */
   readonly onError?: (error: unknown) => void;
-  /**
-   * Before choosing a level: move the self-written plugins from before the Agents (root `harness.yml`, the Host-wide approved
-   * selection) into the global Agent 「我的 Agent」 and send the base back to the built-in Harness (plan D2; once, marker-guarded).
-   * Default on; `false` keeps the base's own approved state as it is (tests of the startup levels).
-   */
-  readonly migrateLegacy?: boolean;
   readonly now?: () => Date;
   /** Tests: the shared modules and `plugin-types/` artifacts are rebuilt against; default the running app's. */
   readonly sharedModules?: () => Promise<readonly SharedArtifactModule[]>;
@@ -113,11 +106,6 @@ export async function launchWithFallback<T>(options: LaunchOptions<T>): Promise<
   const artifactRoot = harnessArtifactRoot(dataRoot);
   // Records are compared by content, not by count: the list keeps only the latest 20.
   const known = new Set((await readApprovedState(dataRoot).catch(() => ({ fallbacks: [] as FallbackRecord[] }))).fallbacks.map(record => JSON.stringify(record)));
-  if (options.migrateLegacy !== false) {
-    // A migration that did not finish keeps its marker and is picked up at the next start; this start goes on with the base's current state.
-    const migration = await migrateToMyAgent({ dataRoot, now, createAgent: input => writeAgentRecord(dataRoot, { ...input, origin: "migrated" }).then(() => undefined) });
-    if (migration.status === "failed") options.onError?.(migration.error);
-  }
   const failed = new Set<string>();
   let pending: FinishPendingResult | undefined;
   let choice: LaunchChoice;
@@ -168,12 +156,12 @@ export async function launchWithFallback<T>(options: LaunchOptions<T>): Promise<
       }
       failed.add(selection.commit);
       const pluginId = culprit(error, attempt?.hostSelection);
-      // Recording the failure must not stop the fall to the next level.
+      // The thrown value can contain configuration, credentials and local paths.
+      const message = "插件组合启动失败，请检查最近的插件修改。";
       try {
-        if (choice.level === "pending") pending = await finishPendingEdit({ dataRoot, now }, { ok: false, error, ...(pluginId ? { pluginId } : {}) });
+        if (choice.level === "pending") pending = await finishPendingEdit({ dataRoot, now }, { ok: false, error: message, ...(pluginId ? { pluginId } : {}) });
         else {
-          const message = error instanceof Error ? error.message : String(error);
-          await recordFallback(dataRoot, { at: now().toISOString(), scope: "host", commit: selection.commit, failure: { message, ...(error instanceof Error && error.stack ? { stack: error.stack } : {}), ...(pluginId ? { pluginId } : {}) } }, { clearTrying: true });
+          await recordFallback(dataRoot, { at: now().toISOString(), scope: "host", commit: selection.commit, failure: { message, ...(pluginId ? { pluginId } : {}) } }, { clearTrying: true });
         }
       } catch (cause) { options.onError?.(cause); }
       let state;

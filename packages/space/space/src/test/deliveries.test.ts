@@ -78,26 +78,21 @@ describe("Space library = delivery record", () => {
     expect((await next.library(space.id))[0].deliveredBy.name).toBe("Temp");
   });
 
-  it("backfills an old Space once from its sessions, then not again", async () => {
+  it("never scans sessions or reconstructs deliveries during startup", async () => {
     const f = await fixture();
     const space = f.detail.space;
     const member = f.handles.get(space.members[0].sessionId)!.session;
     await event(member, "tool/result", present("old-1", "/abs/old.md"));
     await f.service.dispose();
-    // An old Space has no delivery record at all.
-    await rm(homePath(f.root, "spaces", space.id, "deliveries.jsonl"));
-    const next = await f.reopen();
-    expect(await next.library(space.id)).toEqual([]);
-    await next.start();
-    expect((await next.library(space.id)).map((e) => e.path)).toEqual(["/abs/old.md"]);
-    // A restart adds nothing: the marker is there and the row is not duplicated.
-    const lines = async () => (await readFile(homePath(f.root, "spaces", space.id, "deliveries.jsonl"), "utf8")).trim().split("\n").length;
-    const before = await lines();
-    await next.dispose();
-    const again = await f.reopen();
-    await again.start();
-    expect((await again.library(space.id)).map((e) => e.path)).toEqual(["/abs/old.md"]);
-    expect(await lines()).toBe(before);
+    const file = homePath(f.root, "spaces", space.id, "deliveries.jsonl");
+    await rm(file, { force: true });
+    for (let i = 0; i < 2; i++) {
+      const next = await f.reopen();
+      await next.start();
+      expect(await next.library(space.id)).toEqual([]);
+      expect(await readFile(file, "utf8").catch(error => error.code)).toMatch(/^(ENOENT)?$/);
+      await next.dispose();
+    }
     expect(f.errors).toEqual([]);
   });
 

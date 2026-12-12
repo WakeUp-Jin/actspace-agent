@@ -18,13 +18,14 @@ import { HostLifecycle, startUploadMaintenance, type HostRuntime } from "./lifec
 import { HostLiveOutput, createToolProgressReporter } from "./live-output.js";
 import { NodeArtifactStore } from "./node-ports/artifact-store.js";
 import { HostObservations } from "./observation.js";
-import { HostRpc, HostMethodRegistry } from "./rpc.js";
+import { createHostRpc, type HostRpc, HostMethodRegistry } from "./rpc.js";
 import { HostGateway, type HostGatewayOptions } from "./server.js";
 import { HostUploads } from "./uploads.js";
 
 export interface HostRuntimeInput {
   readonly settings: ServiceSettings;
   readonly registry: HostMethodRegistry;
+  ownRuntime(cleanup: () => Promise<unknown>): void;
   readonly observations: HostObservations;
   readonly reportProgress: ReturnType<typeof createToolProgressReporter>;
   readonly signal?: AbortSignal;
@@ -40,6 +41,8 @@ export interface HostRuntimeInput {
 }
 
 export interface LaunchOptions {
+  programVersion?: string;
+  registerRecovery?(registry: HostMethodRegistry, settings: ServiceSettings): Promise<() => void>;
   launch?: import("./config.js").ServiceLaunch;
   localToken?: string;
   replace?: boolean;
@@ -51,7 +54,7 @@ export interface LaunchOptions {
   plugins?(settings: ServiceSettings): HostRecoveryStatus["plugins"];
 }
 
-function scope() {
+function scope(onClean?: () => Promise<void>) {
   const releases: (() => unknown | Promise<unknown>)[] = [];
   let closing: Promise<void> | undefined;
   return {
@@ -63,6 +66,7 @@ function scope() {
           try { await release(); } catch (error) { errors.push(error); }
         }
         if (errors.length) throw new AggregateError(errors, "Host resource cleanup failed");
+        await onClean?.();
       })();
     },
   };
@@ -72,7 +76,6 @@ export async function bootstrapHost(config: HostConfig, options: LaunchOptions &
   bootRuntime(input: HostRuntimeInput): Promise<HostRuntime>;
   log(message: string): void;
 }) {
-  const primary = scope(), business = scope();
   const { signal, localToken, launch = "manual" } = options;
   const desktop = launch === "desktop";
   if (desktop !== !!localToken || (options.replace && !desktop)) throw new Error("Invalid Host launch credentials");
@@ -81,7 +84,10 @@ export async function bootstrapHost(config: HostConfig, options: LaunchOptions &
   let adminDispatch: (request: AdminRequest) => Promise<unknown> = async () => ({ state: "starting" });
   const admin = new HostAdmin(config.dataRoot, request => adminDispatch(request), options);
   await admin.open();
-  primary.own(() => admin.close());
+  // A timeout stops waiting, not the writer. Leave an incomplete cleanup's
+  // lease for the next process to reclaim only after verifying our exit.
+  const primary = scope(() => admin.close()), business = scope();
+  primary.own(() => admin.stopPolling());
   try {
     signal?.throwIfAborted();
     await options.initialize?.();
@@ -118,7 +124,7 @@ export async function bootstrapHost(config: HostConfig, options: LaunchOptions &
     const observers = new HostObservations(epoch, auth.hostId);
     primary.own(() => observers.dispose());
     const common: HostGatewayOptions = {
-      auth, epoch, state, capabilities: () => ({ ...control.capabilities(), ...rpc?.capabilities() }),
+      auth, epoch, state, programVersion: options.programVersion, capabilities: () => ({ ...control.capabilities(), ...rpc?.capabilities() }),
       onFailure: method => options.log(`Host ${method} failed`),
       onDeviceConnected: id => hand?.deviceConnected(id),
       onDeviceDisconnected: id => hand?.deviceDisconnected(id),
@@ -158,8 +164,11 @@ export async function bootstrapHost(config: HostConfig, options: LaunchOptions &
       const desk = new HostDesk({ online: id => observations.hasSubscribers("host", id), publish: (calls, id) => observations.publishDevice(id, { kind: "desk-calls", calls }) });
       own(() => desk.dispose());
       const spaceMembers = new HostSpaceMembers(join(config.dataRoot, "host-space-members"));
+      Object.assign(registry, { spaceMembers: { get: (id: string) => spaceMembers.get(id) } });
       signal?.throwIfAborted();
-      const runtime = await options.bootRuntime({ settings, registry, observations, signal, reportProgress: createToolProgressReporter(observations), artifacts, approvals, readArtifact, resolveArtifact, desk, hostArtifacts,
+      let runtimeOwned = false;
+      const runtime = await options.bootRuntime({ settings, registry,
+        ownRuntime(cleanup) { own(cleanup); runtimeOwned = true; }, observations, signal, reportProgress: createToolProgressReporter(observations), artifacts, approvals, readArtifact, resolveArtifact, desk, hostArtifacts,
         onLiveEvent: event => {
           // Text deltas carry their live revision so an observer that replayed the output pages drops the frames those pages already held.
           const liveRevision = output.accept(event);
@@ -167,7 +176,7 @@ export async function bootstrapHost(config: HostConfig, options: LaunchOptions &
           observations.publish(event.sessionId, { kind: "live", event: value });
         },
       });
-      own(() => runtime.shutdown());
+      if (!runtimeOwned) own(() => runtime.shutdown());
       signal?.throwIfAborted();
       lifecycle = new HostLifecycle(runtime, {
         close: () => primary.close(),
@@ -181,14 +190,14 @@ export async function bootstrapHost(config: HostConfig, options: LaunchOptions &
       const { application } = runtime;
       hand = runtime.hand;
       const running = new Set<string>();
-      const instance = new HostRpc({ application, config, approvals, observations, uploads, output, registry,
+      const instance = createHostRpc({ application, config, approvals, observations, uploads, output, registry,
         artifacts: hostArtifacts, resolveArtifact, desk, spaceMembers, state, runningSessions: () => [...running],
         hand, agents: runtime.agents, ...runtime.methods,
         defaultPermissionMode: () => settings.current.general.defaultPermissionMode ?? "default" });
       rpc = instance;
       own(() => instance.dispose());
       if (hand) own(hand.onToolsChanged(digest => observations.publish("host", { kind: "hand-tools-changed", digest })));
-      own(runtime.subscribeTasks(containNotification({ logger: { error: (_message, error) => options.log(`Task notification observer failed: ${String(error)}`) } }, snapshot => {
+      own(runtime.subscribeTasks(containNotification({ logger: { error: () => options.log("Task notification observer failed") } }, snapshot => {
         desk.track(snapshot);
         for (const run of snapshot.runs) if (run.state !== "running") output.clear(snapshot.sessionId, run.runId);
         observations.publish(snapshot.sessionId, { kind: "tasks", snapshot });
@@ -223,12 +232,18 @@ export async function bootstrapHost(config: HostConfig, options: LaunchOptions &
       await business.close();
       signal?.throwIfAborted();
       hand = undefined; rpc = undefined; lifecycle = undefined;
-      const pluginId = error && typeof error === "object" && "pluginId" in error && typeof error.pluginId === "string" ? error.pluginId : undefined;
+      const pluginId = error && typeof error === "object" && "pluginId" in error && typeof error.pluginId === "string" &&
+        options.plugins?.(settings).some(row => row.id === error.pluginId) ? error.pluginId : undefined;
       failure = { message: "服务插件启动失败，请检查插件组合。", ...(pluginId ? { pluginId } : {}) };
       options.log(failure.message);
+      if (options.registerRecovery) {
+        try { primary.own(await options.registerRecovery(control, settings)); }
+        catch { options.log("离线插件清单不可用"); }
+      }
     }
     signal?.throwIfAborted();
-    const gateway = new HostGateway({ ...common, localToken, address: launch === "systemd" ? config.listen.address : "127.0.0.1",
+    const address = launch === "systemd" ? config.listen.address : "127.0.0.1";
+    const gateway = new HostGateway({ ...common, localToken, address,
       port: desktop ? 0 : config.listen.port, allowedOrigins: desktop ? [] : config.allowedOrigins, webRoot: desktop ? undefined : config.webRoot,
       ...(!desktop && config.tls ? { tls: { cert: await readFile(config.tls.cert, "utf8"), key: await readFile(config.tls.key, "utf8") } } : {}) });
     primary.own(() => gateway.close());
@@ -246,9 +261,9 @@ export async function bootstrapHost(config: HostConfig, options: LaunchOptions &
     adminDispatch = async request => {
       switch (request.command) {
         case "status": return { hostId: auth.hostId, state: state(), port, role: config.providers.length ? "agent" : "hand",
-          hostName: config.hostName ?? hostname(), listen: config.listen.address, models: config.providers.reduce((n, p) => n + p.models.length, 0),
+          hostName: config.hostName ?? hostname(), listen: address, models: config.providers.reduce((n, p) => n + p.models.length, 0),
           approvals: approvals.list().length, ...((await lifecycle?.diagnostics()) ?? blockedDiagnostics ?? { diagnostics: [{ component: "startup" }] }) };
-        case "pair": return auth.createPairCode();
+        case "pair": return { ...await auth.createPairCode(), launch, endpoint: desktop ? external.endpoint() : { address, port } };
         case "devices": return auth.list();
         case "revoke": if (!request.deviceId) throw new Error("deviceId required"); await auth.revoke(request.deviceId); return { revoked: true };
         case "replace": afterAdminReply(true); return { accepted: true };
@@ -261,7 +276,7 @@ export async function bootstrapHost(config: HostConfig, options: LaunchOptions &
     signal?.addEventListener("abort", disconnect, { once: true });
     primary.own(() => signal?.removeEventListener("abort", disconnect));
     admin.start();
-    return { auth, port, epoch, owner, hostId: auth.hostId, state, stop };
+    return { auth, address, port, epoch, owner, hostId: auth.hostId, state, stop };
   } catch (error) {
     try { await primary.close(); }
     catch (cleanupError) { throw new AggregateError([error, cleanupError], "Host startup failed", { cause: error }); }

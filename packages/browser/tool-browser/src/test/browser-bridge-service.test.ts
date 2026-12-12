@@ -43,6 +43,9 @@ describe("BrowserBridgeService", () => {
     const service = new BrowserBridgeService({ dataRoot: join(root, "data") });
     await service.installFromFile(source);
     await writeFile(join(service.pluginRoot, "connection.json"), '{"schemaVersion":1,"enabled":true}');
+    service.setRuntimeReady(true);
+    expect(await service.getStatus()).toMatchObject({runState:"ready",runtimeReady:true});
+    service.setRuntimeReady(false);
     const connected = await service.getStatus();
     expect(connected).toMatchObject({ runState: "waiting_for_runtime", bridgeReady: true, selectedInstanceId: instanceId });
     expect(connected.doctorChecks.find((check) => check.name === "local_rpc_socket")).toMatchObject({
@@ -62,6 +65,7 @@ describe("BrowserBridgeService", () => {
     expect(service.isBrowserAllowed()).toBe(false);
     expect(dispose).toHaveBeenCalledOnce();
     await service.disconnect();
+    expect((await service.getStatus()).runtimeReady).toBe(true);
     const reopened = new BrowserBridgeService({ dataRoot: join(root, "data") });
     expect(await reopened.getStatus()).toMatchObject({ enabled: false, runState: "disconnected", selectedInstanceId: instanceId });
     expect(reopened.isBrowserAllowed()).toBe(false);
@@ -299,4 +303,22 @@ describe("BrowserBridgeService", () => {
     expect(later).toMatchObject({ ok: false });
     expect(later.error).toContain("Browser Bridge 已关闭");
   });
+});
+
+it("allows an empty instance to restart selection without losing the Host runtime", async () => {
+  const { registerBrowserMethods } = await import("../host-methods.js");
+  const root = await mkdtemp(join(tmpdir(), "browser-selection-"));
+  const browser = new BrowserBridgeService({dataRoot:root});
+  const methods = new Map();
+  const off = registerBrowserMethods({add(name,_v,run){ methods.set(name,run); return () => methods.delete(name); },publish(){}},browser);
+  try {
+    await mkdir(browser.pluginRoot,{recursive:true});
+    await writeFile(join(browser.pluginRoot,"connection.json"), JSON.stringify({schemaVersion:1,enabled:true}));
+    browser.setRuntimeReady(true);
+    const select = methods.get("browserBridge.selectInstance");
+    await expect(select({instanceId:42})).rejects.toThrow("Invalid");
+    expect(await select({instanceId:""})).toMatchObject({ok:true});
+    expect((await browser.getStatus()).runtimeReady).toBe(true);
+    expect(browser.isBrowserAllowed()).toBe(false);
+  } finally { off(); browser.dispose(); await rm(root,{recursive:true,force:true}); }
 });

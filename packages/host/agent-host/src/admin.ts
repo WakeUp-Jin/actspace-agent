@@ -131,7 +131,8 @@ export class HostAdmin {
       }
 
   }
-  async close(): Promise<void> { clearInterval(this.#timer); await this.#pending; await this.#lease?.dispose(); this.#lease = undefined; }
+  async stopPolling(): Promise<void> { clearInterval(this.#timer); await this.#pending; }
+  async close(): Promise<void> { await this.stopPolling(); await this.#lease?.dispose(); this.#lease = undefined; }
 }
 function isAdminRequest(request: Record<string, unknown>): request is AdminRequest & Record<string, unknown> {
   return typeof request.command === "string" && (request.command !== "model" ||

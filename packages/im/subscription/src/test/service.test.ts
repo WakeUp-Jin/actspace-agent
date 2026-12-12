@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SubscriptionChange } from "@actspace/shared";
@@ -188,7 +188,7 @@ describe("accounts, schemas and source state", () => {
       expect(publicData).toContain("[redacted]");
       expect(channel.hasSecret).toBe(true);
       expect(sub.account).toBe(channel.id);
-      expect(await readFile(join(f.dataRoot, "plugins/subscription/state.json"), "utf8")).not.toContain(secret);
+      expect(JSON.stringify(await f.secrets.readConfig("global"))).not.toContain(secret);
       logs.mockRestore();
     } finally { await f.cleanup(); }
   });
@@ -271,7 +271,9 @@ describe("accounts, schemas and source state", () => {
       const files: string[] = [];
       const walk = async (dir: string): Promise<void> => { for (const entry of await readdir(dir, { withFileTypes: true })) entry.isDirectory() ? await walk(join(dir, entry.name)) : files.push(await readFile(join(dir, entry.name), "utf8")); };
       await walk(f.dataRoot);
-      expect(files.length).toBeGreaterThan(0);
+      const persisted = await f.secrets.readConfig("spc_one");
+      expect(persisted).toMatchObject({ subscriptions: expect.arrayContaining([expect.objectContaining({ id: sub.id })]) });
+      files.push(JSON.stringify(persisted), JSON.stringify(await f.secrets.readConfig("global")));
       for (const plain of plaintexts) expect(files.join("\n")).not.toContain(plain);
     } finally { await f.cleanup(); }
   });
@@ -408,9 +410,7 @@ describe("credential/configuration failure boundaries", () => {
       const key = subscriptionSecretId("subscription", sub.id);
       await expect(f.service.update("spc_one", sub.id, { secret: "replacement", filter: { senders: [] } })).rejects.toThrow("senders");
       expect(f.secretValues.get(key)).toBe("original");
-      const path = join(f.dataRoot, "spaces/spc_one/subscriptions.json");
-      await rm(path);
-      await mkdir(path);
+      vi.spyOn(f.secrets, "writeConfig").mockRejectedValueOnce(new Error("disk full"));
       await expect(f.service.update("spc_one", sub.id, { secret: "replacement", name: "New name" })).rejects.toThrow();
       expect(f.secretValues.get(key)).toBe("original");
       expect((await f.service.list("spc_one"))[0].name).toBe("Inbox");

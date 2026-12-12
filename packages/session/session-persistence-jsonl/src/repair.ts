@@ -20,11 +20,17 @@ export async function repairTornJsonlSession(options: {
   const lease = await SessionWriterLease.acquire({ sessionDir, sessionId: inspection.header.sessionId, runtimeId: options.runtimeId });
   const digest = inspection.contentDigest;
   const forensicPath = join(recoveryDir, `${digest}.journal.jsonl`);
+  const backup = join(recoveryDir, `.backup-${randomUUID()}.tmp`);
   const temporaryPath = join(sessionDir, `.repair-${randomUUID()}.tmp`);
   try {
     if (createHash("sha256").update(await readFile(inspection.journalPath)).digest("hex") !== digest) throw new Error("Journal changed after inspection; inspect again before repair.");
-    await copyFile(inspection.journalPath, forensicPath);
-    await syncFile(forensicPath);
+    await copyFile(inspection.journalPath, backup);
+    await syncFile(backup);
+    if (createHash("sha256").update(await readFile(backup)).digest("hex") !== digest) throw new Error("Backup changed during repair.");
+    await rename(backup, forensicPath);
+    await syncDirectory(recoveryDir);
+    // The recovery directory itself may have just been created.
+    await syncDirectory(sessionDir);
     const journal = new SessionJournal({ registry: options.registry, seed: inspection.events, now: () => new Date().toISOString() });
     // Only repair the physical prefix. SessionStore performs semantic recovery after open.
     const temporary = await open(temporaryPath, "wx", 0o600);
@@ -34,10 +40,13 @@ export async function repairTornJsonlSession(options: {
     } finally {
       await temporary.close();
     }
+    if (createHash("sha256").update(await readFile(inspection.journalPath)).digest("hex") !== digest) throw new Error("Journal changed during repair.");
+    await lease.assertOwned();
     await rename(temporaryPath, inspection.journalPath);
     await syncDirectory(sessionDir);
     return Object.freeze({ repairId: null, forensicPath });
   } finally {
+    await rm(backup, { force: true }).catch(() => undefined);
     await rm(temporaryPath, { force: true }).catch(() => undefined);
     await lease.dispose();
   }

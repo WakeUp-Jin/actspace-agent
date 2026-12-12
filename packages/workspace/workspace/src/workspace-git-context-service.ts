@@ -1,3 +1,4 @@
+import { realpathOfNearestExisting } from "./workspace-access.js";
 import type { HostParams, HostResult } from "@actspace/shared/host-protocol";
 type TurnExecutionContextInput = Pick<HostParams<"sessions.create">,"workspaceId"|"branch"> & { sourceWorkspaceRoot: string; runLocation: NonNullable<HostParams<"sessions.create">["runLocation"]> };
 type WorkspaceGitContext = HostResult<"workspaces.getGitContext">;
@@ -355,6 +356,8 @@ async function createAvailableWorktreeTarget(
     if (!/^\d{8}$/.test(id)) continue;
     const branch = `actspace/${id}`;
     const parentRoot = resolve(homePath(dataRoot, "worktrees", id));
+    if (await realpathOfNearestExisting(parentRoot) !== resolve(homePath(await realpathOfNearestExisting(dataRoot), "worktrees", id)))
+      return failed("invalid_workspace", "Invalid worktree root");
     const workspaceRoot = join(parentRoot, repositoryName);
     if (await pathExists(parentRoot)) continue;
     const ref = await runGit(runner, ["show-ref", "--verify", "--quiet", `refs/heads/${branch}`], repositoryRoot);

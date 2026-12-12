@@ -143,6 +143,7 @@ export class ServerAgents {
 
   /** Host 启动好（含重启后）：补齐名册、重建手的成员索引、叫醒已连上的服务器的成员、拉没答的调用。 */
   profileReady(): void {
+    if (this.#profileReady) return;
     this.#profileReady = true;
     this.#enqueue(async () => {
       await this.#reconcileRoster();

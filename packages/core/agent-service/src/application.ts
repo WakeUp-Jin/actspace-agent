@@ -71,7 +71,7 @@ export type ApplicationRunService = {
   initialize(sessionId: string): Promise<void>;
   run(sessionId: string, input: Omit<RuntimeRunTurnRequest, "sessionId">): Promise<RuntimeRunTurnResponse>;
   isActive(sessionId: string): boolean;
-  abort(sessionId: string): boolean;
+  abort(sessionId: string, taskId?: string): Promise<boolean>;
   isIdle?: () => boolean;
   /** Start `submissionId`'s task as Run `runId`; the returned function withdraws the request. */
   requestRunId?(sessionId: string, submissionId: string, runId: string): () => void;
@@ -142,7 +142,7 @@ export type AgentApplicationContract = {
   readonly resumeMainSession: (sessionId: string) => Promise<RuntimeSessionSnapshot>;
   readonly forkMainSession: (parentSessionId: string, boundary: number | ForkBoundary, newSessionId: string) => Promise<RuntimeSessionSnapshot>;
   readonly openSideChat: (parentSessionId: string, newSessionId: string) => Promise<SideChatOpened>;
-  readonly abortRun: (sessionId: string, reason?: string) => boolean;
+  readonly abortRun: (sessionId: string, reason?: string, taskId?: string) => Promise<boolean>;
   readonly isRunActive: (sessionId: string) => boolean;
   readonly flushSession: (sessionId: string) => Promise<void>;
   readonly updateSessionMetadata: (sessionId: string, patch: { readonly title?: string | null; readonly pinned?: boolean; readonly archived?: boolean }) => Promise<RuntimeSessionSnapshot>;
@@ -433,7 +433,7 @@ export class AgentApplication implements AgentApplicationContract {
     return this.#modeWriter.change(session, mode, value => this.#sessions.snapshot(value), this.source);
   }
 
-  abortRun(sessionId: string, _reason?: string) { return this.#runs.abort(sessionId); }
+  abortRun(sessionId: string, _reason?: string, taskId?: string) { return this.#runs.abort(sessionId, taskId); }
   isRunActive(sessionId: string) { return this.#runs.isActive(sessionId); }
 
   async flushSession(sessionId: string): Promise<void> {

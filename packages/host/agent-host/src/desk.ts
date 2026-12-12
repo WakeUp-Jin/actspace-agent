@@ -1,3 +1,4 @@
+import { TaskPositions } from "./task-positions.js";
 import type { TaskSnapshot } from "@actspace/shared/runtime-v2";
 import { isRecord, parseDeskOperation, parseSpaceTurnContext } from "@actspace/shared/host-protocol";
 import type { HostObservations } from "./observation.js";
@@ -38,6 +39,7 @@ export type HostDeskOptions = {
 
 /** Rebuildable index of active return routes. Queued content never authorizes a call. */
 export class HostDesk {
+  readonly #positions = new TaskPositions();
   readonly #pending = new Map<string, Pending>();
   readonly #active = new Map<string, Route>();
   #hub?: HostObservations;
@@ -51,13 +53,13 @@ export class HostDesk {
 
   /** Only at task transitions. The tool and context hot paths use one map lookup. */
   track(snapshot: TaskSnapshot) {
-    const { sessionId, tasks, runs } = snapshot;
+    const { sessionId, runs } = snapshot;
     const run = runs.at(-1);
-    let task = run?.state === "running" ? tasks.find((t) => t.taskId === run.taskId) : undefined;
+    let task = run?.state === "running" ? this.#positions.byTask(snapshot, run.taskId) : undefined;
     // Recovery has at most three continuations. Preserve the original task identity.
     for (let i = 0; task?.continuationOf && i < 3; i++) {
       const id = task.continuationOf;
-      task = tasks.find((t) => t.taskId === id);
+      task = this.#positions.byTask(snapshot, id);
     }
     const saved = isRecord(task?.content) ? task.content.spaceReturn : undefined;
     let route: Route | undefined;

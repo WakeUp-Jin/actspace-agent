@@ -1,7 +1,7 @@
 import { mkdtemp, readdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setRuntimeLoaderForTest } from "../runtime-v2/loader";
 import { runCommand } from "../runtime-v2/run";
 
@@ -9,6 +9,26 @@ beforeEach(() => { setRuntimeLoaderForTest(() => import("@actspace/runtime")); }
 afterEach(() => { setRuntimeLoaderForTest(); });
 
 describe("Runtime v2 CLI candidate", () => {
+  it("reports a skipped bundle without logging the plugin exception or multiline names", async () => {
+    const root = await mkdtemp(join(tmpdir(), "actspace-cli-skip-"));
+    const runtime = await import("@actspace/runtime");
+    setRuntimeLoaderForTest(async () => ({
+      ...runtime,
+      async launchApprovedReadOnly({ onSkip }) {
+        onSkip("texts", new Error("synthetic-private-marker"));
+        onSkip("broken\nsynthetic-private-marker", "synthetic-private-marker");
+        throw new Error("end of startup fixture");
+      },
+    }));
+    const output = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    try {
+      await expect(runCommand({ input: "hello", workspace: root, dataDir: root, permissionMode: "default", outputFormat: "json", mock: true }))
+        .rejects.toThrow("end of startup fixture");
+      expect(output).toHaveBeenCalledWith("Skipped plugin bundle texts during startup.\n");
+      expect(JSON.stringify(output.mock.calls)).not.toContain("synthetic-private-marker");
+    } finally { output.mockRestore(); }
+  });
+
   it("keeps default run ephemeral and persists only when requested", async () => {
     const workspace = await mkdtemp(join(tmpdir(), "actspace-v2-cli-work-")); const dataDir = await mkdtemp(join(tmpdir(), "actspace-v2-cli-data-"));
     const ephemeral = await runCommand({ input: "hello", workspace, dataDir, permissionMode: "default", outputFormat: "json", mock: true });

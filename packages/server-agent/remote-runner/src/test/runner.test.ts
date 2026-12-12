@@ -8,6 +8,7 @@ import { JsonlSessionStorage } from "@actspace/session-persistence-jsonl";
 import type { ApprovalDecision, ApprovalRequest } from "@actspace/shared/runtime-v2";
 import { OFFLINE_MESSAGE, abandonInterruptedRemoteTurn, interruptedRemoteTurnOf, isMemberRemoteSessionId, remoteSessionIdFor, remoteSessionOf, runRemoteTurn, type RemoteLiveEvent, type RemoteSession, type RemoteTurnInput } from "../index.js";
 import { FakeServer } from "./fake-server.js";
+import { confirmStop } from "../stop.js";
 
 const dirs: string[] = [];
 let root = "";
@@ -137,6 +138,31 @@ describe("remote runner", () => {
     } else expect(outcome.reason).toBe("completed");
   });
 
+  it.each([true, false])("keeps insert identity when a receipt is lost (accepted %s)", async accepted => {
+    const server = new FakeServer();
+    let armed = false, lost = false;
+    const supplements = { has: () => armed, claim: async () => { armed = false; return [{ id: "extra", content: "EXTRA" }]; } };
+    server.handler = call => {
+      if (call.method !== "tasks.submit" || call.params.content !== "EXTRA" || lost) return;
+      lost = true;
+      if (accepted) server.tasks.tasks.push({ taskId: "t2", submissionId: String(call.params.submissionId),
+        state: "claimed", continuationOf: null, content: "EXTRA", acceptedSeq: 1, targetRunId: null, runId: "run-t1" });
+      throw new Error("lost insert receipt");
+    };
+    const { result, session } = start(server, { runId: "run2", supplements });
+    await until(() => submits(server).length === 1, "submit");
+    server.running("t1");
+    armed = true;
+    server.step(1, { call: { id: "c1", name: "bash" } });
+    await until(() => server.calls.some(call => call.params.op === "designate"), "insert after reconnect");
+    const requests = submits(server).slice(1).map(c => [c.params.submissionId, c.params.content]);
+    expect(requests).toEqual(Array(accepted ? 1 : 2).fill(["run2:in:1", "EXTRA"]));
+    server.finish("t2", "completed");
+    server.finish("t1", "completed");
+    expect((await result).reason).toBe("completed");
+    expect((await inspect(await session)).events.filter(e => e.type === remoteSubmissionCodec.type)).toHaveLength(2);
+  });
+
   it("inserts between steps: submit, then designate to the running remote turn", async () => {
     const server = new FakeServer();
     let claimed = 0;
@@ -237,7 +263,49 @@ describe("remote runner", () => {
     expect((asked[0]!.data as { sessionId: string }).sessionId).toBe((await session).header.sessionId);
   });
 
-  it("stops the remote turn and ends as aborted when the server does not confirm in time", async () => {
+  it("waits for a late insert after the primary is cancelled, then confirms a lost cancel receipt", async () => {
+    let checks = 0;
+    const ids: unknown[] = [];
+    const primary = { hostId: "server", sessionId: "session", submissionId: "run1", content: "ORIGINAL", cursor: 0, turnId: "t" };
+    const target = { primary, inserts: [{ ...primary, submissionId: "run2:in:2", content: "EXTRA" }] };
+    const accepted = await confirmStop({ status: () => "connected", subscribe: () => () => {}, onStatusChange: () => () => {},
+      async call(_, method, params) {
+        expect(method).toBe("tasks.command");
+        if (params.op === "cancel") {
+          ids.push([params.taskId, params.revision]);
+          throw new Error("lost cancel receipt");
+        }
+        expect(params.op).toBe("snapshot");
+        checks++;
+        return { snapshot: { revision: checks, runs: [], tasks: [
+          { taskId: "a", submissionId: "run1", state: "cancelled" },
+          ...(checks === 1 ? [] : [{ taskId: "b", submissionId: "run2:in:2", state: checks === 2 ? "pending" : "cancelled" }]),
+        ] } };
+      },
+    }, target, 200, 1);
+    expect(accepted).toBe(true);
+    expect(checks).toBe(3);
+    expect(ids).toEqual([["b", 2]]);
+  });
+
+  it("retries a lost stop until the target is confirmed cancelled", async () => {
+    const server = new FakeServer();
+    const controller = new AbortController();
+    const { result } = start(server, { signal: controller.signal, cancelWaitMs: 200 });
+    await until(() => submits(server).length === 1, "submit");
+    server.running("t1");
+    let attempts = 0;
+    server.handler = ({params}) => {
+      if (params.op !== "stop") return;
+      if (++attempts === 1) throw new Error("lost stop");
+      server.finish("t1", "cancelled");
+    };
+    controller.abort();
+    expect((await result).reason).toBe("aborted");
+    expect(attempts).toBe(2);
+  });
+
+  it("stops the remote turn and reports failure when the server does not confirm in time", async () => {
     const server = new FakeServer();
     const controller = new AbortController();
     const { result, session } = start(server, { signal: controller.signal });
@@ -246,12 +314,12 @@ describe("remote runner", () => {
     server.step(1, { call: { id: "c1", name: "bash" } });
     controller.abort();
     const outcome = await result;
-    expect(outcome.reason).toBe("aborted");
+    expect(outcome.reason).toBe("failed");
     const stop = server.calls.find((call) => call.method === "tasks.command" && call.params.op === "stop");
     expect(stop?.params).toMatchObject({ runId: "run-t1" });
     const inspected = await inspect(await session);
     expect(types(inspected.events).at(-1)).toBe("turn/end");
-    expect((inspected.events.at(-1)!.data as { reason: string }).reason).toBe("aborted");
+    expect((inspected.events.at(-1)!.data as { reason: string }).reason).toBe("failed");
     expect(inspected.validation).not.toBeNull();
   });
 
@@ -278,6 +346,37 @@ describe("remote runner", () => {
       const session = await first.session;
       return { outcome, session };
     }
+
+    it("does not renumber run2:in:2 after reattaching run1 and losing its insert receipt", async () => {
+      const server = new FakeServer();
+      const controller = new AbortController();
+      const original = start(server, { signal: controller.signal, runId: "run1", content: "ORIGINAL" });
+      await until(() => submits(server).length === 1, "primary");
+      server.running("t1");
+      controller.abort("host-shutdown");
+      await original.result;
+      const session = await original.session;
+      let armed = true;
+      server.handler = ({ method, params }) => {
+        if (method !== "tasks.submit") return;
+        server.tasks.tasks.push({ taskId: "t2", submissionId: String(params.submissionId),
+          state: "claimed", continuationOf: null, content: "EXTRA", acceptedSeq: 1, targetRunId: null, runId: "run-t1" });
+        throw new Error("lost insert receipt");
+      };
+      const after = new AbortController();
+      const resumed = start(server, { session, runId: "run2", wake: true, signal: after.signal, supplements: {
+        has: () => armed, claim: async () => { armed = false; return [{ id: "extra", content: "EXTRA" }]; },
+      } });
+      await until(() => server.calls.some(c => c.params.op === "designate"), "snapshot contains insert");
+      after.abort("host-shutdown");
+      await resumed.result;
+      const final = start(server, { session, runId: "run3", wake: true });
+      await until(() => server.calls.filter(c => c.params.op === "designate").length === 2, "reattach both");
+      server.finish("t1", "completed");
+      server.finish("t2", "completed");
+      expect((await final.result).reason).toBe("completed");
+      expect(submits(server).map(c => [c.params.submissionId, c.params.content])).toEqual([["run1", "ORIGINAL"], ["run2:in:2", "EXTRA"]]);
+    });
 
     it("recovers a lost submit acknowledgement before any step and follows the server restart chain", async () => {
       const server = new FakeServer();

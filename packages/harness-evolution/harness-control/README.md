@@ -24,4 +24,4 @@ Runtime 通过现有生命周期直接使用这个类（`agent-runtime` 创建�
 
 ## Host 协议
 
-工作区插件调用本包的 `registerBundleMethods` 登记插件包查询和启停，使用当前服务的插件检查及编辑端口。
+工作区插件调用本包的 `registerBundleMethods` 登记插件包查询和启停，使用当前服务的插件检查及编辑端口。业务组合不可用时，最小组合通过 `registerRecoveryBundleMethod` 单独登记只读查询。两者都显示恢复停用状态，正常启用成功后清除该标记并提示重启。

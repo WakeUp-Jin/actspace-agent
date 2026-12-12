@@ -1,4 +1,5 @@
-import type { HostResult } from "@actspace/shared/host-protocol";
+import { publicWorkspace } from "./workspace-policy.js";
+import { HostError, type HostResult } from "@actspace/shared/host-protocol";
 type WorkspaceRegistry = HostResult<"workspaces.list">;
 import { realpath } from "node:fs/promises";
 import * as nodePath from "node:path";
@@ -19,6 +20,7 @@ export class WorkspaceAccessError extends Error {
 }
 
 export type WorkspaceAccessDeps = {
+  readonly options: WorkspaceRegistryOptions;
   readonly readRegistry: () => Promise<WorkspaceRegistry>;
   /** 本地会话当前的 workspaceRoot（worktree 会话是 worktree 路径），不在 registry 里也允许。 */
   readonly listSessionWorkspaceRoots: () => Promise<readonly (string | null | undefined)[]>;
@@ -41,9 +43,10 @@ export async function resolveWorkspaceAccess(
   const realRequested = await realpathOrNull(requested);
   if (!realRequested) throw new WorkspaceAccessError(requested);
 
-  if (await matchesAny(registry.items.map((item) => item.path), realRequested)) return realRequested;
+  const roots = registry.items.map(item => item.path).concat(deps.options.published?.map(item => item.path) ?? []);
+  if (await matchesAny(roots, realRequested)) return publicWorkspace(deps.options.dataRoot, realRequested);
   // 会话列表只在 registry 没命中时才读，绝大多数请求走不到这里。
-  if (await matchesAny(await deps.listSessionWorkspaceRoots(), realRequested)) return realRequested;
+  if (await matchesAny(await deps.listSessionWorkspaceRoots(), realRequested)) return publicWorkspace(deps.options.dataRoot, realRequested, true);
   throw new WorkspaceAccessError(requested);
 }
 
@@ -69,6 +72,7 @@ export function createWorkspaceAccessDeps(
   listSessions: () => Promise<readonly { readonly workspaceRoot?: string | null }[]>,
 ): WorkspaceAccessDeps {
   return {
+    options: registryOptions,
     readRegistry: () => readWorkspaceRegistry(registryOptions),
     listSessionWorkspaceRoots: async () => {
       try {
@@ -81,12 +85,11 @@ export function createWorkspaceAccessDeps(
 }
 
 /**
- * 要把路径写进会话或交给 git 写操作时用：只认 registry 条目，返回条目里记录的 path 原文
- * （不做 realpath，侧栏按这个字符串给会话分组）。
+ * 要把路径写进会话或交给 git 写操作时用：只认 registry 条目，每次重新检查真实目录。
  */
 export async function registeredWorkspaceRoot(options: WorkspaceRegistryOptions, requested?: string): Promise<string> {
   const resolved = await resolveRegisteredWorkspaceSelection(options, { workspaceRoot: requested ?? options.defaultWorkspaceRoot });
-  if (resolved.ok === false) throw new Error(resolved.error);
+  if (resolved.ok === false) throw new HostError("FORBIDDEN", resolved.error);
   return resolved.workspaceRoot;
 }
 

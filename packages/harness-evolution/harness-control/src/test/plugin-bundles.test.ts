@@ -146,3 +146,43 @@ describe("context text counts", () => {
     expect(state.bundles.find((bundle) => bundle.name === "empty-bundle")!.status).not.toBe("running");
   });
 });
+
+it("replaces the live reader during recovery and clears recovery disablement on normal enable", async () => {
+  const {registerBundleMethods,registerRecoveryBundleMethod} = await import("../plugin-bundles.js");
+  const methods = new Map();
+  const registry: import("@actspace/host-methods").Registry = {
+    add(name,_version,run) {
+      if (methods.has(name)) throw new Error("duplicate reader");
+      methods.set(name,run);
+      return () => methods.delete(name);
+    }, publish() {}, commitDomain: (_rev,write) => write(),
+  };
+  let disabled = ["weather-tool"];
+  const offline = {
+    inspector: async () => ({inspect:async ({query}:{query:string}) => query==="plugins" ? PLUGINS_VIEW : query==="runtime" ? RUNTIME_VIEW : NO_EDITS}),
+    customDisabled: () => false, customDisabledAtStart:false, disabledBundles:()=>disabled,
+  };
+  const live = () => registerBundleMethods(registry, {
+    ...offline, setBundleEnabled: async () => ({application:"applied",nextStep:""}),
+    setBundleDisabled: async (name,flag) => { if (!flag) disabled=disabled.filter(value=>value!==name); },
+  });
+  const read = () => methods.get("plugins.getBundles")({});
+  const stop = live();
+  expect(await read()).toMatchObject({hostRunning:true});
+  stop();
+  const off = registerRecoveryBundleMethod(registry,offline);
+  expect([...methods.keys()]).toEqual(["plugins.getBundles"]);
+  expect(await read()).toMatchObject({hostRunning:false,bundles:expect.arrayContaining([
+    expect.objectContaining({name:"weather-tool",enabled:false,status:"disabled"}),
+  ])});
+  off();
+  const close = live();
+  const result = await methods.get("plugins.setBundleEnabled")({bundle:"weather-tool",enabled:true,expectedRevision:"r"});
+  expect(result.application).toBe("restart-required");
+  expect(disabled).toEqual([]);
+  close();
+  const restart = live();
+  expect((await read()).bundles[0]).toMatchObject({name:"weather-tool",enabled:true});
+  restart();
+  expect(methods.size).toBe(0);
+});

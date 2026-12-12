@@ -7,6 +7,7 @@ import type { SpaceResultOutcome } from "@actspace/shared";
 export type FinishedRun = {
   readonly id: string;
   readonly notificationKey?: string;
+  readonly noticeRunId?: string;
   readonly wake: boolean;
   readonly outcome: SpaceResultOutcome;
   readonly reply: string;
@@ -16,7 +17,8 @@ export type FinishedRun = {
 export type PresentedFile = { readonly callId: string; readonly path: string; readonly at: string };
 export type SessionFacts = {
   readonly pendingTasks: Map<string, boolean>;
-  running?: { id: string; wake: boolean };
+  pendingRestart?: { taskId: string; noticeRunId: string };
+  running?: { id: string; wake: boolean; noticeRunId?: string };
   finished?: FinishedRun;
   readonly notifications: FinishedRun[];
   paused: boolean;
@@ -45,8 +47,13 @@ export function sessionFacts(session: SessionHandle): SessionFacts {
     (state, event) => {
       if (event.type === TASK_EVENT) {
         const d = event.data as TaskEvent;
-        if (d.op === "restart") state.pendingTasks.set(d.taskId, true);
-        if (d.op === "stop") state.paused = true;
+        if (d.op === "restart") {
+          state.pendingTasks.set(d.taskId, true);
+          // A continuation counts as another wake, but answers the same delivery.
+          state.pendingRestart = { taskId: d.taskId, noticeRunId: state.finished?.id === d.runId
+            ? state.finished.noticeRunId ?? d.runId : d.runId };
+        }
+        if (d.op === "stop") { state.paused = true; state.pendingTasks.delete(d.taskId); }
         if (d.op === "accept") state.pendingTasks.set(d.taskId, isBackgroundWake(d.content));
         if (
           d.op === "cancel" ||
@@ -58,7 +65,9 @@ export function sessionFacts(session: SessionHandle): SessionFacts {
       } else if (event.type === RUN_EVENT) {
         const d = event.data as RunEvent;
         if (d.op === "start") {
-          state.running = { id: d.runId, wake: state.pendingTasks.get(d.taskId) === true };
+          state.running = { id: d.runId, wake: state.pendingTasks.get(d.taskId) === true,
+            ...(state.pendingRestart?.taskId === d.taskId ? { noticeRunId: state.pendingRestart.noticeRunId } : {}) };
+          state.pendingRestart = undefined;
           state.pendingTasks.delete(d.taskId);
           state.reply = "";
           state.reason = undefined;
@@ -69,6 +78,7 @@ export function sessionFacts(session: SessionHandle): SessionFacts {
           state.finished = {
             id: d.runId,
             wake: state.running?.wake === true,
+            ...(state.running?.noticeRunId ? { noticeRunId: state.running.noticeRunId } : {}),
             outcome:
               reason === "step-limit"
                 ? "step-limit"

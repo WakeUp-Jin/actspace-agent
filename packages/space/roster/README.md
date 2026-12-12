@@ -32,3 +32,5 @@ pnpm --filter @actspace/roster typecheck
 服务补齐固定的 `agt_main`，使用官方组合 `main`，禁止删除或改组合。模型与服务默认聊天模型共用同一绑定。名册按 global、all、published 或 imported 查询。`agents.watch` 在连接关闭时解除订阅。
 
 本机普通实例按当前可用模型和默认绑定判定能否运行。外部引擎另查命令行和登录状态。派生的 `runnable` 只出现在查询和通知中。删除会检查忙碌会话、已有会话和 Space 引用。
+
+启动不回写缺失的头像。创建默认实例前先确认记录文件不存在。已有的默认记录校验失败时保留原件并报告错误。

@@ -13,4 +13,3 @@ export {
   type BoardRecord,
 } from "./service.js";
 export { noticeLine, TEXTS } from "./texts.js";
-export { registerBoardMethods } from "./host-methods.js";

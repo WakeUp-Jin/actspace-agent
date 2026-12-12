@@ -1,3 +1,4 @@
+import { publicWorkspace } from "./workspace-policy.js";
 import { installLocalServices } from "./local-services.js";
 import { Transfers, readTextChunk } from "./transfers.js";
 import { createHash } from "node:crypto";
@@ -36,6 +37,7 @@ import { ReviewGitWorkerClient } from "./review-git-worker-client.js";
 
 export type WorkspaceOptions = {
   roots: AppDataRoots;
+  published?: WorkspaceRegistryOptions["published"];
   local?: import("./local-services.js").LocalServices;
   listSessions(): Promise<readonly { workspaceRoot?: string | null }[]>;
 };
@@ -43,6 +45,8 @@ const safeErrorMessage = (error: unknown) => (error instanceof Error ? error.mes
 export function createWorkspaceService(methods: Registry, options: WorkspaceOptions) {
   const roots = options.roots,
     registryOptions = workspaceRegistryOptions(roots);
+  const profileReady = (published = options.published) => { registryOptions.published = published; };
+  profileReady();
   const workspaceAccess = createWorkspaceAccessDeps(registryOptions, options.listSessions);
   const withWorkspaceAccess = async <T extends { workspaceRoot?: string }>(input: T): Promise<T> => ({
     ...input,
@@ -87,14 +91,7 @@ export function createWorkspaceService(methods: Registry, options: WorkspaceOpti
       if (!isAbsolute(p.workspaceRoot)) throw new HostRequestError("Workspace root must be absolute");
       const path = await realpath(p.workspaceRoot).catch(() => undefined);
       if (!path || !(await stat(path)).isDirectory()) throw new HostRequestError("Workspace must be a directory");
-      const data = await realpath(roots.dataRoot);
-      const primary = await realpath(roots.defaultWorkspaceRoot).catch(() => undefined);
-      if (
-        path === data ||
-        isPathInside(path, data) ||
-        (isPathInside(data, path) && path !== primary && !(primary && isPathInside(primary, path)))
-      )
-        throw new HostError("FORBIDDEN", "Host data is not a workspace");
+      await publicWorkspace(roots.dataRoot, path);
       const result = await resolveWorkspaceSelection(registryOptions, { workspaceRoot: path });
       if (!result.ok) throw new HostRequestError(result.error);
       return { workspaceRoot: result.workspaceRoot };
@@ -182,8 +179,10 @@ export function createWorkspaceService(methods: Registry, options: WorkspaceOpti
       }
     });
   });
+  const offReady = methods.onProfileReady?.(profileReady);
   const unsubscribe = review.subscribe((payload) => methods.publish({ kind: "reviewChanged", payload }));
   return {
+    profileReady,
     async prepare(input: HostParams<"sessions.create">) {
       const selected = await resolveRegisteredWorkspaceSelection(
         registryOptions,
@@ -210,6 +209,7 @@ export function createWorkspaceService(methods: Registry, options: WorkspaceOpti
         () => false,
       ),
     dispose() {
+      offReady?.();
       writes.dispose();
       remove();
       unsubscribe();

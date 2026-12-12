@@ -57,8 +57,9 @@ it("reassembles paged replies while delivering notifications in wire order", asy
 });
 
 it("authenticates locally, checks both subscription generations and discards retired notifications", async () => {
-  const socket = new Socket(), client = new HostClient(socket);
+  const socket = new Socket(), client = new HostClient(socket, 30000, "test-client-42");
   const auth = client.authenticate({ localToken: "local" });
+  expect(JSON.parse(socket.sent[0]!).params.programVersion).toBe("test-client-42");
   socket.reply({ protocol: HOST_PROTOCOL, programVersion: "2", state: "ready", limits: HOST_LIMITS,
     capabilities: { "auth.local": 1, "host.observe": 1, "hosts.call": 1, "tasks.submit": 2 }, hostId: "h", epoch: "e" });
   await Promise.resolve();
@@ -105,6 +106,32 @@ it("authenticates locally, checks both subscription generations and discards ret
   await new Promise(resolve => setTimeout(resolve, 0));
   expect(received).toEqual([2, 4, 5, 6]);
   expect(kinds).toEqual(["session-changed", "session-changed", "agentsChanged", "tasks"]);
+  const subscribe = async (generation: number) => {
+    const next = client.call("hosts.call", { hostId: "remote", method: "sessions.observe", params: { sessionId: "s" } });
+    socket.reply({ ...inner, generation, snapshot: {} }); await next;
+  };
+  await subscribe(3);
+  const reset = { cursor: inner.cursor, generation: 3, value: { kind: "resync-required", reason: "reconnected" } };
+  emit(7, { ...reset, sourceEpoch: "wrong" });
+  emit(7, { ...reset, generation: 2 });
+  emit(7, { cursor: inner.cursor, generation: 3 });
+  emit(7, reset);
+  emit(8, reset);
+  emit(9, { generation: 3 });
+  const direct = (cursor: number, value: object) => socket.emit("message", { data: JSON.stringify({
+    jsonrpc: "2.0", method: "host.event", params: { ...outer, cursor, value },
+  }) });
+  direct(10, { kind: "sessions-changed" });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(received.slice(4)).toEqual([7, 10]);
+  await subscribe(4);
+  emit(11, { generation: 3 });
+  emit(12, { generation: 4 });
+  direct(13, { kind: "resync-required", reason: "overflow" });
+  direct(14, { kind: "sessions-changed" });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(received.slice(4)).toEqual([7, 10, 12, 13]);
+  expect(kinds.slice(4)).toEqual(["resync-required", "session-changed"]);
   client.close();
 });
 

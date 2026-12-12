@@ -91,7 +91,7 @@ export class SessionRunManager {
     const userMessage = !isBackgroundWake(content);
     if (userMessage) this.#wakeFailures = 0;
     // A new user message after a stop/failure runs at once; stale queued work keeps the pause.
-    const configuration = this.options.captureConfiguration && !this.ledger.snapshot().tasks.some(item => item.submissionId === submissionId)
+    const configuration = this.options.captureConfiguration && !this.ledger.submission(submissionId)
       ? await this.options.captureConfiguration() : undefined;
     const receipt = await this.ledger.submit(submissionId, content, continuationOf, { configuration, resumeWhenIdle: userMessage && !this.#active && !this.#maintenance });
     this.kick();
@@ -104,6 +104,16 @@ export class SessionRunManager {
     this.#wakeFailures = 0;
     void this.wake();
     this.kick();
+  }
+  async stopCurrent(taskId?: string): Promise<boolean> {
+    const active = this.#active;
+    if (active && (!taskId || taskId === active.taskId)) return this.stop(active.runId);
+    if (!taskId) return false;
+    const snapshot = this.ledger.snapshot();
+    const task = snapshot.tasks.find(t => t.taskId === taskId);
+    if (task?.state !== "pending") return false;
+    await this.ledger.cancel(taskId, snapshot.revision);
+    return true;
   }
   async stop(runId: string): Promise<boolean> {
     const active = this.#active;
@@ -272,7 +282,7 @@ export class SessionRunManager {
       executing = true;
       result = await instance.execute();
       // Preserve Host exit as an interruption in the durable Run outcome.
-      if (signal.aborted) result = { ...result, outcome: signal.reason === "host-shutdown" ? "interrupted" : "cancelled" };
+      if (signal.aborted && result.outcome !== "failed") result = { ...result, outcome: signal.reason === "host-shutdown" ? "interrupted" : "cancelled" };
     } catch (error) {
       // Once execution begins, normal cancellation is a returned outcome.
       // An exception still signals failure, even if cancellation happened concurrently.

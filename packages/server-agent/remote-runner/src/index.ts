@@ -2,6 +2,7 @@ import { serviceKey } from "@actspace/cordis-adapter";
 import type { RemoteServerPort } from "./types.js";
 
 export { abandonInterruptedRemoteTurn, runRemoteTurn, OFFLINE_MESSAGE } from "./turn.js";
+export { reconcileRemoteStops } from "./stop.js";
 export { ApprovalMirror, type ApprovalMirrorOptions } from "./approval.js";
 export { buildRemotePrompt, createRemotePromptState, SERVER_MEMBER_FALLBACK, SERVER_MEMBER_TEXT_ID, type RemotePromptPorts, type RemotePromptState } from "./prompt.js";
 export { interruptedRemoteTurnOf, isMemberRemoteSessionId, mirroredIdsOf, remoteSessionIdFor, remoteSessionOf, type InterruptedRemoteTurn, type MirroredIds, type RemoteSessionRef } from "./state.js";

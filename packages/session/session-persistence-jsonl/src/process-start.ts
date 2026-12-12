@@ -6,7 +6,9 @@ let selfStart: number | undefined;
 export function processStartedAt(pid: number): number | undefined {
   if (!Number.isSafeInteger(pid) || pid < 1) return;
   if (pid !== process.pid) return probe(pid);
-  return selfStart ??= probe(pid) ?? Math.trunc(performance.timeOrigin);
+  // Never mix the local JS time origin with an OS birth time observed by a contender.
+  // A failed probe must fail acquisition and may be retried.
+  return selfStart ??= probe(pid);
 }
 
 function probe(pid: number): number | undefined {
