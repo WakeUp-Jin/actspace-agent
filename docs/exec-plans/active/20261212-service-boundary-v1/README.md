@@ -10,7 +10,7 @@
 
 ## 不做什么
 
-不改渲染进程。Web 只改测试助手的协议名。暂留代理、抄记录、`desk` 和旧手，不验跨机单份日志。
+不改渲染进程。Web 仅更新测试协议名和事件样例。暂留代理、抄记录、`desk` 和旧手，不验跨机单份日志。
 
 ## 约束
 
@@ -31,7 +31,7 @@
 | B 进程和装配 | 先监听 IPC 断开，逆序退出，独立装配最小组合。管认证、锁、密钥和唯一配置写入口。[V1-03](../../../design-docs/架构优化/服务边界-V1-03-启动退出和密钥.md) §2–10 | `apps/cli`、`scripts`、`packages/client/client`、`packages/host`、`packages/core/runtime`，新建 `packages/settings/` | A → C、D 联调及 E | 不改桌面 |
 | C 实例和重启 | 做默认实例、增删改、模型和队首续跑，补六处缺口。[V1-04](../../../design-docs/架构优化/服务边界-V1-04-重启.md) §2–6、[V1-05](../../../design-docs/架构优化/服务边界-V1-05-实例模型.md) §2–8 | `packages/` 下的 core/agent-service、session、llm、stats、background-tasks、shell/tool-shell、sandbox、space/roster、space/space、server-agent/remote-runner | A → B、D 联调及 E | 不写密钥 |
 | D 协议补全 | 搬领域实现，登记方法和事件，隔离工具和回程。[V1-02][协议] §3–6、8，V1-01 §5、6 | `packages/` 下新建 workspace、connections，另管 browser、skill、shell/python-runtime、space/tool-space、server-agent/tool-space-remote | A → E、V2、V3 | 不改桌面 |
-| E 主进程改成转发 | 用 `ELECTRON_RUN_AS_NODE=1` 和 Node IPC 拉起服务并转发，删进程内内核。[V1-02][协议] §3–6、8，V1-03 §2、3、10，V1-05 §3、4、8 | `apps/desktop`、`apps/web/src/test/helpers`、`packages/host/desktop-app`、`packages/core/runtime`、`scripts` | B、C、D → V2、V3 | 不留本机兜底 |
+| E 主进程改成转发 | 用 `ELECTRON_RUN_AS_NODE=1` 和 Node IPC 拉起服务并转发，删进程内内核。[V1-02][协议] §3–6、8，V1-03 §2、3、10，V1-05 §3、4、8 | `apps/desktop`、`apps/web/src/test/helpers`、`apps/web/src/**/test`（仅事件样例）、`packages/host/desktop-app`、`packages/core/runtime`、`scripts` | B、C、D → V2、V3 | 不留本机兜底 |
 
 [协议]: ../../../design-docs/架构优化/服务边界-V1-02-一套协议.md
 
@@ -51,14 +51,7 @@
 
 ## 开工前要定的
 
-| 出处 | 包 | 安排 |
-| --- | --- | --- |
-| V1-01 §10 | D | P0 回程串用。按会话选工具，按任务取回程 |
-| V1-02 §9 | E | 测回环列表、增量和面板 |
-| V1-03 §11 | B、E | ad-hoc 常规校验通过，严格校验失败。Developer ID + hardened runtime 未覆盖，待用户确认 |
-| V1-04 §7 | B、C | 验非空队列先续跑、各平台进程启动时间、普通和沙箱后台及转后台残留 |
-| V1-04 §7、V1-05 §9 | C | 候选清单位置、审批作废记录、评估叫醒、自进化审批作废、默认 Agent 的具体编号。包开工时由执行者定，记进决策记录 |
-| V1-05 §9 | C | 试三条路由和外部引擎未装、未登录、可用三种情况 |
+E 测回环列表、增量和面板，复验签名。B、C 复核进程身份、直接后台和前台转后台残留。
 
 ## 覆盖表
 
@@ -73,13 +66,13 @@
 
 ## 验证
 
-B 更新依赖、生成物和旧环境变量测试。第二批跑 `pnpm --filter "./packages/*/*" test`。命令须通过且有断言。
+第二批跑 `pnpm --filter "./packages/*/*" test`。A–D 命令及结果见[执行记录](../../../exec-runs/20261212-service-boundary-v1/execution-process.md)。
 
 | 包 | 命令 | 预期 |
 | --- | --- | --- |
-| A | [执行记录和命令](../../../exec-runs/20261212-service-boundary-v1/execution-process.md) | 226 项无遗漏或重名 |
-| B | `pnpm --filter @actspace/agent-cli --filter @actspace/agent-host test`、`pnpm test:release-scripts` | 不抢锁。服务占目录时 `persist`、`resume` 报服务正在运行。手动只听本机，并发写不丢字段，不读环境密钥 |
-| C | `pnpm --filter @actspace/agent-service --filter @actspace/runtime --filter "./packages/session/*" --filter @actspace/roster --filter @actspace/remote-runner test` | 默认 main，清除生效。验六个缺口。停止不续，三次未完停，代理不重交。续跑只计叫醒 |
+| A | 步骤 2、4 | 226 项无遗漏或重名 |
+| B | `pnpm --filter @actspace/agent-cli --filter @actspace/agent-host test`、`pnpm test:release-scripts` | 不抢锁，服务占目录时拒绝持久化和恢复。手动只听本机，并发写不丢字段，不读环境密钥 |
+| C | `pnpm --filter @actspace/agent-service --filter @actspace/runtime --filter "./packages/session/*" --filter @actspace/roster --filter @actspace/remote-runner test` | 默认 main，清除生效。验六个缺口。停止不续，三次未完停，代理不重复提交 |
 | D | `pnpm --filter @actspace/agent-host --filter @actspace/tool-space --filter @actspace/tool-space-remote test`、`pnpm check:packages` | 登记唯一，缺能力拒绝，撤订、会话和回程独立 |
 | E | `pnpm typecheck`、`pnpm build`、`pnpm --filter @actspace/desktop test`、`pnpm test:agent-host:process`、`pnpm package:desktop`、`pnpm dev:log` | 实开 Electron 验握手、工具进度、流式重连、25 MiB 图片分块、审批、旧代理观察、退出无残留 |
 
@@ -93,11 +86,12 @@ E 另跑 `pnpm test`、`pnpm check:hot-path-reads`、`pnpm check:scale-tests`、
 
 ## 进度记录
 
-- 2026-12-12 P0 放行。A 已提交 `5ee4aaa3`，B、C、D 并行中。
+- 2026-12-12 P0 放行。A 首轮 `5ee4aaa3`，复验后补契约 `7aeaff9f`。B、C、D 已提交 `5b88ed5c`，独立复验中。E 未开始，桌面主进程尚未切换。
 
 ## 决策记录
 
-- 2026-12-12 先定契约，最后切换。A 采用 `actspace-host/2`，保留 `HOST_METHODS`，由 `HOST_METHOD_SPECS` 生成。
-  - `englishLearning.previewSpeech` 服务合成，客户端分块取回播放。V4 设置 29 项，服务 22、客户端 7。
-  - 桥 226 项。同名 137、翻译 29、拆分 23、Electron 20、预加载 2、Host 事件 13、会话事件 2。
-- 2026-12-12 决定 54、55。服务占目录时拒绝 `persist` 和 `resume`。统计和 Space 动态把续跑记成「叫醒」。
+- 2026-12-12 A 用 `actspace-host/2`，`HOST_METHOD_SPECS` 生成 `HOST_METHODS`（213）。`englishLearning.previewSpeech` 服务合成，客户端分块取回播放。V4 设置 29 项，服务 22、客户端 7。
+  - 桥 226 项。同名 136、翻译 30、拆分 23、Electron 20、预加载 2、Host 事件 13、会话事件 2。
+- 2026-12-12 B 分设启动资格锁与目录锁，核对进程启动时间。占用时拒绝 `persist`、`resume`。设置插件管理密钥，按版本换引用。
+- 2026-12-12 C 用 `agt_main` 对应 `main`。会话、实例、服务依次选模型。`run/restart-candidates.json` 只列候选，按中断轮次去重排队首，续跑计叫醒。两类审批以 `permission/decided` 作废。评估并入启动恢复，入箱后清来源。命令先登记再放行。
+- 2026-12-12 D 每个 Host 独立登记，工作区统一装配。按会话选工具、按原任务取回程。按下游分订阅，保留来源游标。远端写用目标版本。
