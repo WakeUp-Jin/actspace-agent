@@ -37,7 +37,6 @@
 - [`space`](space.md)：`context.texts`（必需）
 - [`space-entrance`](space-entrance.md)：`context.texts`（必需）
 - [`agent-runtime`](agent-runtime.md)：`context.texts`（必需）
-- [`desktop-app`](desktop-app.md)：`context.texts`（必需）
 - [`english-learning`](english-learning.md)：`context.texts`（必需）
 - [`side-chat`](side-chat.md)：`context.texts`（必需）
 - [`session-transcript`](session-transcript.md)：`context.texts`（必需）

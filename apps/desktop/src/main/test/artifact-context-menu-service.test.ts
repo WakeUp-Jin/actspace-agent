@@ -1,3 +1,13 @@
+import { stat } from "node:fs/promises";
+import { DesktopRpc } from "../service";
+function fixture(roots: AppDataRoots) {
+  return new DesktopRpc({ async call(method, params) {
+    const path = join(roots.workspaceRoot, String(params.relativePath));
+    if (method === "workspaces.resolvePath") return { path: await realpath(path).catch(() => path) };
+    if (method !== "workspaces.statFile" || !path.startsWith(roots.workspaceRoot + "/")) return { error: "escapes_root" };
+    return stat(path).catch(() => ({ error: "not_found" }));
+  } });
+}
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -45,11 +55,11 @@ describe("artifact context menu service", () => {
 
     const inside = await resolveArtifactContextTarget(
       { kind: "workspace_file", workspaceRoot: roots.workspaceRoot, relativePath: "docs/report.md" },
-      roots,
+      fixture(roots),
     );
     const outside = await resolveArtifactContextTarget(
       { kind: "workspace_file", workspaceRoot: roots.workspaceRoot, relativePath: "../outside.md" },
-      roots,
+      fixture(roots),
     );
 
     expect(inside?.path).toBe(await realpath(filePath));
@@ -60,7 +70,7 @@ describe("artifact context menu service", () => {
     const roots = await makeRoots();
     const target = await resolveArtifactContextTarget(
       { kind: "session_image", sessionId: "session-1", artifactPath: "generated-01.png" },
-      roots,
+      fixture(roots),
     );
 
     expect(target).toBeNull();

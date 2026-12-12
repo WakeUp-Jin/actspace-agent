@@ -14,7 +14,7 @@ it("keeps refreshing while sessions-changed events stream in", async () => {
   const lists = () => client.calls.filter(call => call.method === "sessions.list").length;
   // 流式输出时事件间隔远小于刷新窗口：也要按窗口持续刷新，而不是等事件停下来。
   for (let i = 0; i < 10; i++) {
-    act(() => { connection.events.accept({ subscriptionId: "sub-host", epoch: "e1", cursor: i + 1, value: { kind: "sessions-changed" } }); });
+    act(() => { connection.events.accept({ subscriptionId: "sub-host", epoch: "e1", generation: 1, sourceHostId: "h1", sourceEpoch: "e1", cursor: i + 1, value: { kind: "sessions-changed" } }); });
     await act(async () => { await vi.advanceTimersByTimeAsync(SESSION_LIST_DEBOUNCE_MS / 2); });
   }
   expect(lists()).toBeGreaterThanOrEqual(1 + 4);

@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { RuntimeStreamEvent } from "@actspace/shared";
 import { SubagentActivity, SubagentActivityBoard } from "../runtime-v2/subagent-activity";
-import { FixedRendererStreamAdapter } from "../runtime-v2/fixed-renderer-stream-adapter";
+import { FixedRendererStreamAdapter } from "@actspace/client/live";
 
 describe("subagent activity in the parent stream", () => {
   it("routes child activity, coalesces text deltas, and ignores children after parent completion", () => {

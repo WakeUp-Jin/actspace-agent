@@ -10,7 +10,7 @@ it("cancels the actual player lifecycle and removes private temporary audio on s
   const root = await mkdtemp(join(tmpdir(), "speech-player-test-"));
   const children: Array<EventEmitter & { kill: ReturnType<typeof vi.fn> }> = [];
   const spawn = vi.fn(() => { const child = Object.assign(new EventEmitter(), { kill: vi.fn(() => { queueMicrotask(() => child.emit("close", null)); return true; }) }); children.push(child); return child; });
-  const player = new DesktopSpeechPlayback(root, {} as any, spawn as any, "darwin");
+  const player = new DesktopSpeechPlayback(root, spawn as any, "darwin");
   try {
     const controller = new AbortController();
     const first = player.play(new Uint8Array([1, 2]), controller.signal);

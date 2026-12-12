@@ -2,6 +2,7 @@ import type { RuntimeDesktopSessionProjection, RuntimeSessionObservation, Runtim
 import { remoteSessionKey } from "./session-router";
 /** Rewrite projection identities only. User content and tool arguments are opaque data. */
 export function desktopRemoteObservation(hostId: string, value: RuntimeSessionObservation): RuntimeSessionObservation {
+  if (!hostId) return value;
   const key = remoteSessionKey({ hostId, sessionId: value.sessionId });
   return { ...value, sessionId: key, snapshot: remoteSnapshot(hostId, value.snapshot), projection: { ...value.projection, sessionId: key },
     ...(value.window ? { window: { ...value.window, events: value.window.events.map(event => ({ ...event, sessionId: key })) } } : {}),

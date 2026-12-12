@@ -1,5 +1,5 @@
 import { desktopBridgeContract as contract, type InvokeSpec } from "@actspace/shared/desktop-bridge";
-import { HOST_METHODS, isRecord } from "@actspace/shared/host-protocol";
+import { isHostForwardMethod, isRecord } from "@actspace/shared/host-protocol";
 import { DEFAULT_HARNESS_EVOLUTION_SETTINGS, evolutionDecideProblem, evolutionSettingsPatchProblem, HARNESS_STATS_QUERY_KINDS, MODEL_REASONING_EFFORTS, PROVIDER_IDS, PURPOSE_IDS, SEARCH_PROVIDER_IDS, THINKING_LEVELS } from "@actspace/shared";
 
 /**
@@ -83,8 +83,8 @@ const connectionDraft: Fields = { templateId: "string", apiKey: "string", label:
 const connectionModels = listOf(nested({ apiModel: "string", providerFacts: "record?", overrides: "record?" }));
 const SECRET_PROVIDER_IDS: readonly string[] = [...PROVIDER_IDS, ...SEARCH_PROVIDER_IDS, "image-generation", "speech-minimax"];
 const providerInput = shape({ provider: oneOf(SECRET_PROVIDER_IDS) }, "Invalid provider");
-/** 握手和配对只能由 main 自己发起；`host.setModel` 要带 Key 并等服务器重启，只能经 `hosts.setModel`；`desk.*` 是电脑回答服务器的调用、`files.place` 往服务器放文件，都只由 main 按成员身份发起。renderer 不能通过 `hosts.call` 调用它们。 */
-const MAIN_ONLY_HOST_METHODS: readonly string[] = ["host.hello", "auth.pair", "auth.resume", "host.setModel", "desk.reply", "desk.pending", "files.place"];
+/** renderer 可发起的远端调用由共享契约限定。 */
+
 const boundedString = (max: number) => (value: unknown): boolean => typeof value === "string" && value.length > 0 && value.length <= max;
 const hostModelSource = (value: unknown): boolean => {
   if (!isRecord(value)) return false;
@@ -254,8 +254,7 @@ const GUARDS: ReadonlyArray<readonly [InvokeSpec<unknown, unknown>, IpcGuard]> =
     if (value.agentForm !== undefined && value.agentForm !== "agent" && value.agentForm !== "chat") return "Invalid agent form";
     if (value.hostId && value.runLocation === "worktree") return "Remote worktree creation is not supported";
     if (value.agentId !== undefined && value.agentId !== null && !idField(value.agentId)) return "Invalid Agent id";
-    // 远端 Host 的 `sessions.create` 不带 `agentId`；`agentId` 只能是这台服务器自己的 Agent（`agt_srv_<hostId>`），运行位置就是这台服务器，不静默丢掉别的。
-    if (value.hostId && value.agentId && value.agentId !== `agt_srv_${String(value.hostId)}`) return "Remote Hosts can only create sessions for their own server Agent";
+    if (value.hostId && String(value.agentId).startsWith("agt_srv_") && value.agentId !== `agt_srv_${String(value.hostId)}`) return "Remote Hosts can only create sessions for their own server Agent";
     return null;
   }],
   [contract.sessions.fork, shape({ sessionId: "string", turnId: "string?" }, "Invalid session fork")],
@@ -434,8 +433,15 @@ const GUARDS: ReadonlyArray<readonly [InvokeSpec<unknown, unknown>, IpcGuard]> =
   [contract.hosts.call, (input) => {
     const invalid = check(input, { hostId: "string", method: "string", params: "record" }, "Invalid Host operation");
     if (invalid) return invalid;
-    const method = (input as { method: string }).method;
-    return (HOST_METHODS as readonly string[]).includes(method) && !MAIN_ONLY_HOST_METHODS.includes(method) ? null : "Invalid Host operation";
+    if (!isRecord(input) || !input.hostId || !isHostForwardMethod(input.method) || !isRecord(input.params)) return "Invalid Host operation";
+    const { method, params } = input;
+    if (method === "host.describe" && Object.keys(params).length) return "Invalid Host operation";
+    if (method === "sessions.observe" && (typeof params.sessionId !== "string" || !params.sessionId)) return "Invalid session";
+    if (method === "sessions.unobserve" || method === "host.unobserve") {
+      if (typeof params.subscriptionId !== "string" || !params.subscriptionId ||
+          typeof params.generation !== "number" || !Number.isSafeInteger(params.generation) || params.generation < 1) return "Invalid subscription";
+    }
+    return null;
   }],
 ];
 

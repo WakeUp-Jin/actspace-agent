@@ -43,7 +43,6 @@
 - [`hand-service`](hand-service.md)：`session.runtime`（必需）
 - [`headless-runner`](headless-runner.md)：`session.runtime`（必需）
 - [`agent-host`](agent-host.md)：`session.runtime`（必需）
-- [`desktop-app`](desktop-app.md)：`session.runtime`（必需）、`llm.auxiliary-requests`（必需）
 - [`english-learning`](english-learning.md)：`session.runtime`（必需）
 - [`side-chat`](side-chat.md)：`session.runtime`（必需）
 - [`session-transcript`](session-transcript.md)：`session.runtime`（必需）

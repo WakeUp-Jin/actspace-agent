@@ -7,8 +7,9 @@ import type {
   WorkspaceOpenFileInput,
   WorkspaceOpenFileResult,
 } from "@actspace/shared";
-import type { AppDataRoots } from "./app-paths";
-import { resolveArtifactContextTarget } from "./artifact-context-menu-service";
+import type { DesktopRpc } from "./service";
+import { basename, isAbsolute, join } from "node:path";
+import { tmpdir } from "node:os";
 
 /**
  * 交付卡的「用应用打开」：列出文件的关联应用，并用其中之一打开或在 Finder 中显示。
@@ -64,8 +65,9 @@ export type FileApplicationsDeps = {
 
 type MacApplication = WorkspaceFileApplication & { bundle: string | null; version: string | null };
 
-async function resolveTarget(input: { workspaceRoot?: string; relativePath: string }, roots: AppDataRoots): Promise<string | null> {
-  const target = await resolveArtifactContextTarget({ kind: "workspace_file", workspaceRoot: input.workspaceRoot, relativePath: input.relativePath }, roots);
+async function resolveTarget(input: { workspaceRoot?: string; relativePath: string }, roots: DesktopRpc): Promise<string | null> {
+  const { workspaceRoot, relativePath } = input;
+  const target = await roots.request("workspaces.resolvePath", { workspaceRoot, relativePath }).catch(() => null);
   return target?.path ?? null;
 }
 
@@ -135,11 +137,13 @@ function compareVersions(left: string | null, right: string | null): number {
 
 export async function listWorkspaceFileApplications(
   input: WorkspaceFileApplicationsInput,
-  roots: AppDataRoots,
   deps: FileApplicationsDeps = {},
 ): Promise<WorkspaceFileApplicationsResult> {
-  const path = await resolveTarget(input, roots);
-  if (!path) return { applications: [], error: "invalid_target" };
+  // Query Launch Services by file type only. Opening the actual file requires a service-resolved path.
+  const relative = input.relativePath;
+  if (!relative || isAbsolute(relative) || relative.split(/[\\/]/).some(part => !part || part === "." || part === ".."))
+    return { applications: [], error: "invalid_target" };
+  const path = join(tmpdir(), basename(relative));
   if ((deps.platform ?? process.platform) !== "darwin") return { applications: [] };
   try {
     return { applications: dedupeMacApplications(await queryMacApplications(path, true, deps)) };
@@ -150,7 +154,7 @@ export async function listWorkspaceFileApplications(
 
 export async function openWorkspaceFile(
   input: WorkspaceOpenFileInput,
-  roots: AppDataRoots,
+  roots: DesktopRpc,
   deps: FileApplicationsDeps = {},
 ): Promise<WorkspaceOpenFileResult> {
   const path = await resolveTarget(input, roots);

@@ -37,7 +37,6 @@
 
 ## 谁依赖它
 
-- [`desktop-app`](desktop-app.md)：`llm.service`（必需）
 - [`harness-evaluation`](harness-evaluation.md)：`llm.service`（必需）
 - [`auto-review`](auto-review.md)：`llm.service`（必需）
 - [`compaction-runtime`](compaction-runtime.md)：`llm.service`（必需）

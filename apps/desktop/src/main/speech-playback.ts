@@ -1,11 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { SpeechHostPort } from "@actspace/english-learning";
-import type { SettingsService } from "./settings-service";
-
-/** All paths and child processes stay in main. The plugin only receives bytes. */
-export class DesktopSpeechPlayback implements SpeechHostPort {
+export class DesktopSpeechPlayback {
   readonly supported: boolean;
   private readonly root: string;
   private ready: Promise<void>;
@@ -16,26 +12,12 @@ export class DesktopSpeechPlayback implements SpeechHostPort {
   private generation = 0;
   private readonly pending = new Set<Promise<void>>();
 
-  constructor(tmpRoot: string, private readonly preferences: SettingsService, private readonly spawnPlayer: typeof spawn = spawn, platform = process.platform) {
+  constructor(tmpRoot: string, private readonly spawnPlayer: typeof spawn = spawn, platform = process.platform) {
     this.supported = platform === "darwin";
     this.root = join(tmpRoot, "english-learning-audio");
     this.ready = this.cleanStart();
     // Retain the rejection for play(), but avoid an unhandled rejection during boot.
     void this.ready.catch(() => {});
-  }
-
-  settings() { return this.preferences.getSpeechSettings(); }
-  resolveCredential() { return this.preferences.getStoredKey("speech-minimax"); }
-  subscribeSettings(listener: () => void): () => void {
-    let previousSettings = JSON.stringify(this.settings());
-    let previousKey = this.resolveCredential();
-    return this.preferences.subscribeV4Changes(() => {
-      const settings = JSON.stringify(this.settings());
-      const key = this.resolveCredential();
-      if (settings === previousSettings && key === previousKey) return;
-      previousSettings = settings; previousKey = key;
-      listener();
-    });
   }
 
   play(audio: Uint8Array, signal: AbortSignal): Promise<void> {

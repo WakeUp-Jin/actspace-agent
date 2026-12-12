@@ -87,7 +87,6 @@
 | [`hand-service`](hand-service.md) | 手服务 | 把这台服务器的工具交给连上来的桌面端调用，不经过模型 | `hand.service` | 重启应用后生效 |
 | [`headless-runner`](headless-runner.md) | 命令行运行 | 在命令行和脚本里运行 Agent | `headless.runner` | 重启应用后生效 |
 | [`agent-host`](agent-host.md) | 远程连接 | 让手机和网页连接这台电脑上的 Agent | `host.application` | 重启应用后生效 |
-| [`desktop-app`](desktop-app.md) | 桌面接线 | 桌面端的会话与界面接口 | `desktop.app` | 重启应用后生效 |
 | [`english-learning`](english-learning.md) | 英语学习 | 双语回答、生词与朗读 | `english-learning` | 重启应用后生效 |
 | [`session-transcript`](session-transcript.md) | 会话记录 | 每轮结束把对话写成 Markdown，供 Agent 读取历史会话 | `session.transcript` | 重启应用后生效 |
 | [`stats-read-model`](stats-read-model.md) | 统计读取 | 用量、Harness 统计和上下文历史的可丢弃读取模型 | `stats.read-model` | 重启应用后生效 |

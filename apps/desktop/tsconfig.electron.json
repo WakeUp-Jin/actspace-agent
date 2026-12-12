@@ -11,9 +11,7 @@
     "paths": {
       "@actspace/shared/model-catalog-data": ["../../packages/util/shared/dist/generated/model-catalog.generated.d.ts"],
       "@actspace/shared": ["../../packages/util/shared/dist/index.d.ts"],
-      "@actspace/shared/*": ["../../packages/util/shared/dist/*"],
-      "@actspace/runtime": ["../../packages/core/runtime/dist/index.d.ts"],
-      "@actspace/runtime/*": ["../../packages/core/runtime/dist/*/index.d.ts"]
+      "@actspace/shared/*": ["../../packages/util/shared/dist/*"]
     },
     "rootDir": "src",
     "types": [
@@ -22,19 +20,6 @@
   },
   "include": [
     "src/main/index.ts",
-    "src/main/app-paths.ts",
-    "src/main/approval-registry.ts",
-    "src/main/settings-service.ts",
-    "src/main/model-store-service.ts",
-    "src/main/model-runtime-service.ts",
-    "src/main/browser-bridge-service.ts",
-    "src/main/workspace-registry-service.ts",
-    "src/main/workspace-fs-service.ts",
-    "src/main/review-coordinator.ts",
-    "src/main/review-git-engine.ts",
-    "src/main/review-git-worker-client.ts",
-    "src/main/review-git-worker.ts",
-    "src/main/runtime-v2",
     "src/preload/index.ts"
   ]
 }

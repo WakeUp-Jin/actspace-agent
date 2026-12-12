@@ -29,7 +29,7 @@ const CASES: Record<string, Case> = {
     ],
   },
   "harnessStats.cancel": { spec: contract.harnessStats.cancel, valid: [{ requestId: "h-1" }], invalid: [undefined, { requestId: "a b" }] },
-  "sessions.create": { spec: contract.sessions.create, valid: [undefined, {}, { runLocation: "worktree", branch: "main", agentForm: "agent" }, { agentId: "agt_1" }, { agentId: null }, { hostId: "h1", agentId: "agt_srv_h1" }], invalid: [null, { runLocation: "invalid" }, { branch: [] }, { agentForm: "plan" }, { hostId: "host", runLocation: "worktree" }, { agentId: 3 }, { agentId: "" }, { hostId: "host", agentId: "agt_1" }, { hostId: "h1", agentId: "agt_srv_h2" }] },
+  "sessions.create": { spec: contract.sessions.create, valid: [undefined, {}, { runLocation: "worktree", branch: "main", agentForm: "agent" }, { agentId: "agt_1" }, { agentId: null }, { hostId: "host", agentId: "agt_1" }, { hostId: "h1", agentId: "agt_srv_h1" }], invalid: [null, { runLocation: "invalid" }, { branch: [] }, { agentForm: "plan" }, { hostId: "host", runLocation: "worktree" }, { agentId: 3 }, { agentId: "" }, { hostId: "h1", agentId: "agt_srv_h2" }] },
   "workspaces.readFile": { spec: contract.workspaces.readFile, valid: [{ relativePath: "a.ts" }, { workspaceRoot: "/w", relativePath: "a.ts" }], invalid: [undefined, { workspaceRoot: "/w" }, { relativePath: 1 }] },
   "workspaces.statFile": { spec: contract.workspaces.statFile, valid: [{ workspaceRoot: null, relativePath: "a.ts" }], invalid: [{ relativePath: ["a"] }] },
   "workspaces.listFileApplications": { spec: contract.workspaces.listFileApplications, valid: [{ relativePath: "a.docx" }], invalid: [{}, { relativePath: 1 }] },
@@ -74,7 +74,7 @@ const CASES: Record<string, Case> = {
       { hostId: "h", requestId: "r1", source: { kind: "other" } },
     ],
   },
-  "hosts.call": { spec: contract.hosts.call, valid: [{ hostId: "h", method: "host.describe", params: {} }], invalid: [{ hostId: "h", method: "auth.pair", params: {} }, { hostId: "h", method: "host.setModel", params: { model: null } }, { hostId: "h", method: "nope", params: {} }, { hostId: "h", method: "host.describe", params: null }] },
+  "hosts.call": { spec: contract.hosts.call, valid: [{ hostId: "h", method: "host.describe", params: {} }], invalid: [{ hostId: "h", method: "auth.pair", params: {} }, { hostId: "h", method: "modelConnections.applyRemote", params: {} }, { hostId: "h", method: "sessions.unobserve", params: { subscriptionId: "s" } }, { hostId: "h", method: "sessions.observe", params: {} }, { hostId: "", method: "host.describe", params: {} }, { hostId: "h", method: "nope", params: {} }, { hostId: "h", method: "host.describe", params: null }] },
   // 资源监控、任务与审批
   "resourceMonitor.watch": { spec: contract.resourceMonitor.watch, valid: [true, false], invalid: [undefined, "true", 1] },
   "tasks.command": {

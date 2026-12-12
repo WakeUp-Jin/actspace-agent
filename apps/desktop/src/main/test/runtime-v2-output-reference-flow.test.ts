@@ -7,14 +7,14 @@ import { createNodeToolPorts as createReadPorts } from "@actspace/tool-fs-read";
 import { createNodeToolPorts as createSearchPorts } from "@actspace/tool-fs-search";
 import { createNodeBashToolPorts } from "@actspace/tool-shell";
 import { runToolStreamFixture } from "@actspace/agent-loop/testing";
-import { DesktopArtifactStore } from "../runtime-v2/artifact-store";
+import { NodeArtifactStore } from "@actspace/agent-host/node-ports";
 import type { ToolExecutionContext } from "@actspace/tool-runtime";
 import type { LlmMessage } from "@actspace/llm-service";
 
 it("runs large Bash output through storage, the next request, and paginated read/search", async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "actspace-output-flow-")));
   const workspaceRoot = join(root, "workspace"); await mkdir(workspaceRoot);
-  const store = new DesktopArtifactStore(join(root, "data"));
+  const store = new NodeArtifactStore(join(root, "data"));
   const sessionId = "output-flow";
   const resolveArtifact = (session: string, id: string) => store.resolveForSession(session, id);
   const ports = { ...createReadPorts({ workspaceRoot, resolveArtifact }), ...createSearchPorts({ workspaceRoot, resolveArtifact }), ...createNodeBashToolPorts({ workspaceRoot, tmpRoot: join(root, "tmp"), dataRoot: join(root, "data") }) };

@@ -3,7 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AppDataRoots } from "../app-paths";
-import { listWorkspaceOpenTools, openWorkspaceInTool } from "../workspace-open-service";
+import { listWorkspaceOpenTools, openWorkspaceInTool as openChecked } from "../workspace-open-service";
+
+function openWorkspaceInTool(input: Parameters<typeof openChecked>[0], roots: AppDataRoots, runner: Parameters<typeof openChecked>[3]) {
+  return openChecked(input, roots, join(input.workspaceRoot ?? roots.defaultWorkspaceRoot, input.relativePath ?? ""), runner);
+}
 
 const created: string[] = [];
 
