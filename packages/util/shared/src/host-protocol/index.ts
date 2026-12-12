@@ -2,6 +2,7 @@ import type * as S from "../index";
 import type * as R from "../runtime-v2";
 import type { DirectBridgeMembers } from "../desktop-bridge/contract";
 import type { InvokeSpec, SpecInput, SpecOutput } from "../desktop-bridge/types";
+import type * as Agents from "./agents";
 import type * as Control from "./control";
 import type * as Desk from "./desk";
 import type * as Events from "./events";
@@ -14,7 +15,7 @@ import type * as Transfer from "./transfer";
 
 /** Wire-only contracts: no Node, Electron, transport objects or credentials in projections. */
 export const HOST_PROTOCOL = "actspace-host/2" as const;
-export const HOST_LIMITS = Object.freeze({ frameBytes: 1024 * 1024, chunkBytes: 256 * 1024, fileBytes: 20 * 1024 * 1024, sessionImageBytes: 25 * 1024 * 1024, messageBytes: 50 * 1024 * 1024, messageFiles: 10, concurrentRequests: 32 });
+export const HOST_LIMITS = Object.freeze({ frameBytes: 1024 * 1024, chunkBytes: 256 * 1024, fileBytes: 20 * 1024 * 1024, sessionImageBytes: 25 * 1024 * 1024, copyTextBytes: 2 * 1024 * 1024, messageBytes: 50 * 1024 * 1024, messageFiles: 10, concurrentRequests: 32 });
 export type SessionRef = { readonly hostId: string; readonly sessionId: string };
 export function sessionRefKey(ref: SessionRef): string { return JSON.stringify([ref.hostId, ref.sessionId]); }
 export type HostConnectionState = "connecting" | "connected" | "offline" | "revoked" | "incompatible";
@@ -56,6 +57,7 @@ export * from "./hand";
 export * from "./model";
 export * from "./panels";
 export * from "./pairing";
+export * from "./agents";
 export * from "./control";
 export * from "./session";
 export * from "./settings";
@@ -156,6 +158,7 @@ export const HOST_METHOD_SPECS = Object.freeze({
   "uploads.write": rpc<Transfer.HostUploadWriteParams, Transfer.HostUpload>(sessionWrite),
   "uploads.finish": rpc<Transfer.HostUploadParams, Transfer.HostUpload>(sessionWrite),
   "uploads.abort": rpc<Transfer.HostUploadParams, null>(sessionWrite),
+  "artifacts.resolvePath": rpc<Transfer.HostArtifactParams, Path>(sessionRead),
   "artifacts.describe": rpc<Transfer.HostArtifactParams, Transfer.HostArtifactInfo>(sessionRead),
   "artifacts.read": rpc<Transfer.HostArtifactParams & Transfer.HostReadRange, Transfer.HostChunk>(sessionRead),
   "payloads.read": rpc<{ payloadId: string; part: number }, Transfer.HostPayloadPart>(read),
@@ -177,7 +180,11 @@ export const HOST_METHOD_SPECS = Object.freeze({
   "workspaces.listMarkdownFiles": bridge(read),
   "workspaces.readFile": bridge(read),
   "workspaces.statFile": bridge(read),
-  "workspaces.writeMarkdownFile": bridge(write),
+  "workspaces.readTextChunk": rpc<Transfer.HostTextChunkParams, Transfer.HostChunk>(read),
+  "workspaces.beginMarkdownWrite": rpc<Transfer.HostMarkdownBegin, Transfer.HostMarkdownProgress>(write),
+  "workspaces.writeMarkdownChunk": rpc<Transfer.HostMarkdownChunk, Transfer.HostMarkdownProgress>(write),
+  "workspaces.abortMarkdownWrite": rpc<Transfer.HostMarkdownWriteId, null>(write),
+  "workspaces.writeMarkdownFile": rpc<Transfer.HostMarkdownSave, S.WorkspaceWriteMarkdownFileResult>(write),
   "workspaces.getEnvironment": bridge(read),
   "workspaces.createBranch": bridge(write),
   "workspaces.switchBranch": bridge(write),
@@ -211,7 +218,7 @@ export const HOST_METHOD_SPECS = Object.freeze({
   "harnessEvolution.setSettings": bridge(config),
   "harnessEvolution.checkEnvironment": bridge(read),
 
-  "agents.list": rpc<S.AgentsListInput | { scope: "published" }, S.SpaceCallResult<S.AgentRecord[]>>(read),
+  "agents.list": rpc<S.RosterListOptions, S.SpaceCallResult<Agents.HostAgentRecord[]>>(read),
   "agents.get": bridge(read, "agentId"),
   "agents.detail": bridge(read, "agentId"),
   "agents.create": bridge(write),
@@ -220,7 +227,7 @@ export const HOST_METHOD_SPECS = Object.freeze({
   "agents.previewDelete": bridge(read, "agentId"),
   "agents.delete": bridge(write, "agentId"),
   "agents.watch": bridge(read, "enabled"),
-  "engines.detect": bridge(read),
+  "engines.detect": rpc<{ engine: S.AgentEngine }, Agents.HostEngineDetection>(read),
   "engines.models": bridge(read),
   "spaces.list": bridge(read),
   "spaces.get": bridge(read, "spaceId"),
@@ -337,13 +344,19 @@ type Named<I, F> = [I] extends [void] ? Empty
   : F extends string ? { [K in F]: I }
   : [I] extends [object] ? I : never;
 
+/** Preserve the renderer signatures. JSON-RPC requires a result field even for an empty acknowledgement. */
+type BridgeResult<M, R> = [R] extends [void] ? null
+  : M extends "agents.get" ? S.SpaceCallResult<Agents.HostAgentRecord | null>
+  : M extends "agents.detail" ? S.SpaceCallResult<Agents.HostAgentDetail | null>
+  : M extends "agents.watch" ? S.SpaceCallResult<Agents.HostAgentRecord[]>
+  : R;
 type DirectMethod = Exclude<HostMethod, "hosts.call">;
 type DirectContract<M extends DirectMethod, T extends Catalog[M] = Catalog[M]> =
   T extends { kind: "rpc" } ? T extends { [signature]?: infer Contract } ? Contract : never
   : T extends { kind: "bridge"; field?: infer F } ? InvokeAt<M> extends InvokeSpec<unknown, unknown>
     ? Signature<
         WithRevision<Named<SpecInput<InvokeAt<M>>, F>, T>,
-        SpecOutput<InvokeAt<M>>
+        BridgeResult<M, SpecOutput<InvokeAt<M>>>
       >
     : never
   : never;
@@ -352,7 +365,7 @@ type DirectMethods = { [M in DirectMethod]: DirectContract<M> };
 /** A user request can cross one service boundary. Connections, control and private callbacks stay local. */
 const LOCAL_DOMAINS = ["hosts", "auth", "desk", "recovery", "devices"] as const;
 const LOCAL_METHODS = [
-  "host.hello", "host.shutdown", "host.restart", "payloads.read", "files.place", "modelConnections.applyRemote",
+  "artifacts.resolvePath", "host.hello", "host.shutdown", "host.restart", "payloads.read", "files.place", "modelConnections.applyRemote",
 ] as const satisfies readonly HostMethod[];
 export type HostForwardMethod = Exclude<DirectMethod,
   | `${typeof LOCAL_DOMAINS[number]}.${string}` | typeof LOCAL_METHODS[number]
@@ -389,5 +402,5 @@ export type HostMethodRegistration<M extends HostMethod, Context> = {
   readonly policy: Catalog[M];
   readonly callers: M extends "host.hello" | `auth.${string}` ? readonly ["anonymous"] : readonly ["device"];
   readonly parse: (params: HostRequest["params"]) => HostParams<M>;
-  readonly handle: (params: HostParams<M>, context: Context) => HostResult<M> | Promise<HostResult<M>>;
+  readonly handle: <P extends HostParams<M>>(params: P, context: Context) => HostResult<M, P> | Promise<HostResult<M, P>>;
 };

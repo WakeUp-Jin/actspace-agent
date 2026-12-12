@@ -76,7 +76,7 @@ describe("hosts domain", () => {
     const { transport } = fakeTransport();
     const bridge = buildBridge(contract, transport, locals);
 
-    await bridge.hosts.call({ hostId: "h", method: "host.describe", params: { verbose: true } });
-    expect(transport.invoke).toHaveBeenLastCalledWith(contract.hosts.call.channel, { hostId: "h", method: "host.describe", params: { verbose: true } });
+    await bridge.hosts.call({ hostId: "h", method: "agents.get", params: { agentId: "agt_main" } });
+    expect(transport.invoke).toHaveBeenLastCalledWith(contract.hosts.call.channel, { hostId: "h", method: "agents.get", params: { agentId: "agt_main" } });
   });
 });

@@ -20,7 +20,9 @@ export type AllNamed = ExpectNever<{
 export type AllHaveResults = ExpectNever<{
   [M in HostMethod]: Untyped<HostResult<M>> extends true ? M : never
 }[HostMethod]>;
-export type WatchResult = Expect<Equal<HostResult<"agents.watch">, SpecOutput<DesktopBridgeContract["agents"]["watch"]>>>;
+export type WatchResult = Expect<Equal<HostResult<"agents.watch">,
+  import("../src").SpaceCallResult<import("../src/host-protocol").HostAgentRecord[]>>>;
+export type WatchProjectionFitsBridge = Expect<HostResult<"agents.watch"> extends SpecOutput<DesktopBridgeContract["agents"]["watch"]> ? true : false>;
 export type ForwardedResult = Expect<Equal<
   HostResult<"hosts.call", HostForwardParams<"settings.getV4">>, ServiceSettingsSnapshot
 >>;
@@ -102,3 +104,82 @@ export const obsoleteStage: HostResult<"modelConnections.applyRemote">["stage"] 
 export const unauthenticated: HostMethodRegistration<"recovery.rollback", object>["callers"] = ["anonymous"];
 // @ts-expect-error the return channel is task-scoped
 export const unscopedDeskCall: import("../src/host-protocol").DeskCall = { callId: "c", sessionId: "s", method: "space.board", params: {}, createdAt: "", expiresAt: "" };
+
+// Round 2. The adapter can read the original, but may not hand an unverified artifact to tasks.submit.
+call({ method: "artifacts.read", params: { sessionId: "s", artifactId: "a", offset: 0, length: 1 } });
+// @ts-expect-error a raw artifact id does not grant upload access
+call({ method: "tasks.submit", params: { sessionId: "s", submissionId: "edit", content: "again", artifactId: "a" } });
+call({ method: "workspaces.readTextChunk", params: { relativePath: "note.txt", offset: 0, length: 256 } });
+// @ts-expect-error plain-text copy always reads a bounded range
+call({ method: "workspaces.readTextChunk", params: { relativePath: "note.txt" } });
+// @ts-expect-error native actions cannot resolve a different machine's artifact path
+forward({ hostId: "h", method: "artifacts.resolvePath", params: { sessionId: "s", artifactId: "a" } });
+// @ts-expect-error a path is not a verified session artifact id
+call({ method: "artifacts.resolvePath", params: { sessionId: "s", path: "image" } });
+
+const target = { workspaceRoot: "/project", relativePath: "notes.md" };
+call({ method: "workspaces.beginMarkdownWrite", params: { ...target, size: 1572864, sha256: "digest" } });
+call({ method: "workspaces.writeMarkdownChunk", params: { writeId: "w", offset: 0, data: "YQ==", sha256: "digest" } });
+call({ method: "workspaces.writeMarkdownFile", params: { ...target, writeId: "w" } });
+call({ method: "workspaces.writeMarkdownFile", params: { ...target, content: "a" } });
+// @ts-expect-error each chunk needs its own digest
+call({ method: "workspaces.writeMarkdownChunk", params: { writeId: "w", offset: 0, data: "YQ==" } });
+// @ts-expect-error ambiguous content
+call({ method: "workspaces.writeMarkdownFile", params: { ...target, writeId: "w", content: "a" } });
+// @ts-expect-error no body
+call({ method: "workspaces.writeMarkdownFile", params: target });
+
+call({ method: "sessions.create", params: { agentId: "agt_2", spaceMember: { spaceId: "s", spaceName: "team" } } });
+// @ts-expect-error a visitor must include the Space identity
+call({ method: "sessions.create", params: { agentId: "agt_2", spaceMember: {} } });
+call({ method: "agents.list", params: { scope: "imported" } });
+// @ts-expect-error no undeclared roster scope
+call({ method: "agents.list", params: { scope: "network" } });
+export type BusySessions = Expect<Equal<import("../src").AgentDeletePreview["busySessionIds"], readonly string[] | undefined>>;
+export type RosterScopes = Expect<Equal<import("../src").RosterListOptions["scope"], "all" | "global" | "published" | "imported" | undefined>>;
+export type DefaultAgent = Expect<Equal<typeof import("../src").DEFAULT_AGENT_ID, "agt_main">>;
+declare const stored: import("../src").AgentRecord;
+// @ts-expect-error stored records cannot be published without checking availability
+export const unavailableList: HostResult<"agents.list"> = { ok: true, value: [stored] };
+// @ts-expect-error every record in a roster update also needs a resolved status
+export const unprojected: import("../src/host-protocol").HostAgentsPush = { type: "change", change: { type: "updated", agent: stored } };
+export const detected: HostResult<"engines.detect"> = { available: true, runnable: true, memberTools: ["board_read"], approvals: false };
+// @ts-expect-error installation status alone cannot establish the three capabilities
+export const incomplete: HostResult<"engines.detect"> = { available: true };
+
+// @ts-expect-error callbacks must carry task-specific receive-file parameters
+export const badFile: import("../src/host-protocol").DeskOperation = { method: "space.receiveFile", params: {} };
+// @ts-expect-error a message receipt cannot be a successful file placement
+export const badReply: import("../src/host-protocol").DeskReplyParams<"space.receiveFile"> = { callId: "x", result: { messageId: "m", delivered: [], at: "now" } };
+// @ts-expect-error old event shapes are no longer public
+export const legacy: import("../src/host-protocol").HostEvent = { subscriptionId: "1", cursor: 1, epoch: "e", value: { kind: "session-changed" } };
+// @ts-expect-error event values must be known topics
+notify({ subscriptionId: "1", generation: 2, epoch: "h", sourceHostId: "h", sourceEpoch: "h", cursor: 1, value: { kind: "invalid" } });
+
+type Ack = "usage.cancel" | "harnessStats.cancel" | "harnessEvolution.abandon" | "harnessEvolution.stop"
+  | "hosts.cancelPairing" | "hosts.remove" | "hosts.reconnect" | "hosts.setHandEnabled";
+export type NullAcks = ExpectNever<{ [M in Ack]: Equal<HostResult<M>, null> extends true ? never : M }[Ack]>;
+export type NoVoidResults = ExpectNever<{ [M in HostMethod]: undefined extends HostResult<M> ? M : never }[HostMethod]>;
+// @ts-expect-error JSON-RPC must serialize the result, including an empty acknowledgement
+export const missingAck: HostResult<"hosts.reconnect"> = undefined;
+// @ts-expect-error returning a cancellation ack for every method violates the target-specific result
+export const badProxy: HostMethodRegistration<"hosts.call", object>["handle"] = () => null;
+// @ts-expect-error the bridge handler must also return the requested method's result
+export const badBridgeProxy: import("../src/desktop-bridge").HostCallHandler<object> = () => null;
+declare const preload: import("../src/desktop-bridge").DesktopPreloadBridge;
+const settings = preload.hosts.call({ hostId: "h", method: "settings.getV4", params: {} });
+export type PreloadSettings = Expect<Equal<Awaited<typeof settings>, ServiceSettingsSnapshot>>;
+// @ts-expect-error a settings reply is not a device list
+export const wrongBridgeReturn: Promise<HostResult<"devices.list">> = settings;
+
+type Hand = import("../src/host-protocol").HandCallResult;
+// @ts-expect-error only JSON may cross the wire in an input schema
+export const badSchema: import("../src/host-protocol").HandToolDescriptor["inputSchema"] = { callback: () => null };
+// @ts-expect-error no executable input
+export const badArguments: HostParams<"hand.call">["arguments"] = { callback: () => null };
+// @ts-expect-error no Date objects in nested JSON
+export const badOutput: Hand["modelOutput"][number] = { type: "json", value: { stamp: new Date() } };
+// @ts-expect-error no BigInt in detail
+export const badDetail: Hand["detail"] = [{ label: "x", value: 1n }];
+// @ts-expect-error no type-erased renderer properties
+export const badProps: NonNullable<Hand["renderer"]>["props"] = { fn: () => false };

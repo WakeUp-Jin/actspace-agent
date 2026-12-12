@@ -50,6 +50,7 @@ const observe = ["sessions.observe", "sessions.unobserve", "sessions.output"] as
  */
 export const desktopBridgeRoutes = Object.freeze({
   "app.getBootstrapState": split("bootstrap", "host.hello", "recovery.status"),
+  // V1 has one caller, the plugin restart button. App updates own their native relaunch.
   "app.relaunch": split("restartService", "host.restart"),
   "resourceMonitor.watch": electron,
   "resourceMonitor.copySnapshot": electron,
@@ -57,7 +58,7 @@ export const desktopBridgeRoutes = Object.freeze({
   "resourceMonitor.closeFloat": electron,
 
   "tasks.command": adapter("tasks.command"),
-  "tasks.submit": adapter("tasks.submit", "tasks.lookup", ...upload),
+  "tasks.submit": adapter("tasks.submit", "tasks.lookup", ...artifact, ...upload),
   "tasks.abort": adapter("tasks.command"),
   "tasks.listBackground": adapter("sessions.panel"),
   "tasks.readBackgroundOutput": host("tasks.readBackgroundOutput"),
@@ -69,7 +70,8 @@ export const desktopBridgeRoutes = Object.freeze({
   "dialogs.selectImages": electron,
   "dialogs.selectWorkspaceDirectory": split("chooseWorkspace", "workspaces.register"),
   "dialogs.importComposerImage": split("imagePreview", ...upload),
-  "dialogs.showArtifactContextMenu": split("contextMenu", "workspaces.resolvePath", ...artifact),
+  "dialogs.showArtifactContextMenu": split("contextMenu", "workspaces.resolvePath", "workspaces.statFile",
+    "workspaces.readTextChunk", "artifacts.resolvePath", ...artifact),
   "dialogs.getPathForFile": preload,
   "workspaces.list": host("workspaces.list"),
   "workspaces.openInIde": split("openIde", "workspaces.resolvePath"),
@@ -79,7 +81,8 @@ export const desktopBridgeRoutes = Object.freeze({
   "workspaces.listMarkdownFiles": host("workspaces.listMarkdownFiles"),
   "workspaces.readFile": host("workspaces.readFile"),
   "workspaces.statFile": host("workspaces.statFile"),
-  "workspaces.writeMarkdownFile": host("workspaces.writeMarkdownFile"),
+  "workspaces.writeMarkdownFile": adapter("workspaces.writeMarkdownFile", "workspaces.beginMarkdownWrite",
+    "workspaces.writeMarkdownChunk", "workspaces.abortMarkdownWrite"),
   "workspaces.listFileApplications": electron,
   "workspaces.openFile": split("openFile", "workspaces.resolvePath"),
   "workspaces.getEnvironment": host("workspaces.getEnvironment"),
@@ -107,7 +110,8 @@ export const desktopBridgeRoutes = Object.freeze({
   "sessions.getPreview": host("sessions.getPreview"),
   "sessions.getSubagents": adapter("sessions.panel"),
   "sessions.getSubAgentTranscript": adapter("sessions.page"),
-  "sessions.liveOutput": adapter("sessions.output"),
+  // Reuse a live subscription, otherwise acquire a temporary one and release it after paging.
+  "sessions.liveOutput": adapter("sessions.observe", "sessions.output", "sessions.unobserve"),
   "sessions.interruptSubagent": host("sessions.interruptSubagent"),
   "sessions.revealSubagentRecord": split("reveal", "sessions.subagentRecordPath"),
   "sessions.create": adapter("sessions.create", "sessions.page"),

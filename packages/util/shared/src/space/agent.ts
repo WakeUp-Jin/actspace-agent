@@ -34,6 +34,9 @@ export type AgentScope = "global" | { readonly space: string } | { readonly sess
 /** 怎么来的：用户新建、协调 Agent 新建、会话里进化长出来、从旧的全局配置搬来、应用内置、连接的服务器。 */
 export type AgentOrigin = "user" | "coordinator" | "evolved" | "migrated" | "builtin" | "server";
 
+/** Stable instance identity. The default harness continues to be named main. */
+export const DEFAULT_AGENT_ID = "agt_main" as const;
+
 export const SERVER_AGENT_ID_PREFIX = "agt_srv_";
 
 export function serverAgentId(hostId: string): string {
@@ -70,6 +73,8 @@ export type AgentModelRef = {
 /** `agent.json` 的内容，也是名册服务对外的记录。 */
 export type AgentRecord = {
   readonly schemaVersion: 1;
+  /** 由服务按本次模型和引擎可用性投影，不写入 agent.json。 */
+  readonly runnable?: boolean;
   /** `agt_` 开头的 id（内置引擎固定，其余默认随机），创建后不变；同时是它的 harness id。 */
   readonly id: string;
   readonly name: string;
@@ -144,6 +149,8 @@ export type AgentDetail = {
 export type AgentDeletePreview = {
   readonly spaces: readonly AgentSpaceMembership[];
   readonly sessionCount: number;
+  /** 运行中、排队中或待续的会话。没有时可省略，任一非空均拒绝删除。 */
+  readonly busySessionIds?: readonly string[];
 };
 
 export type RosterChange =
@@ -154,8 +161,8 @@ export type RosterChange =
   | { readonly type: "removed"; readonly agentId: string };
 
 export type RosterListOptions = {
-  /** 默认只列全局的；`all` 连局部的也列（Space 服务、Harness 工程师用）。 */
-  readonly scope?: "global" | "all";
+  /** 默认只列全局，all 含局部，published 仅含可公布的本地全局实例，imported 仅含只读的外来记录。 */
+  readonly scope?: "global" | "all" | "published" | "imported";
 };
 
 /**

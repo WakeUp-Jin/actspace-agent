@@ -1,19 +1,66 @@
 import { HostRequestError, isRecord, stringParam } from "./index";
+import type { BoardTaskStatus } from "../space/board";
+import type { SpaceDeliverReceipt } from "../space/message";
 
-export type DeskCallMethod = "space.message" | "space.board" | "space.boardUpdate" | "space.receiveFile";
-export type DeskCall = {
+export type DeskTaskView = {
+  readonly id: string;
+  readonly title: string;
+  readonly detail: string;
+  readonly assignee: { readonly id: string; readonly name: string };
+  readonly status: BoardTaskStatus;
+  readonly note?: string;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+};
+export type DeskNoticeView = {
+  readonly id: string;
+  readonly text: string;
+  readonly author: string;
+  readonly createdAt: string;
+  readonly withdrawnAt?: string;
+};
+export type DeskBoardParams = {
+  readonly section?: "all" | "tasks" | "notices";
+  readonly assignee?: string;
+  readonly status?: BoardTaskStatus;
+  readonly includeWithdrawn?: boolean;
+};
+export type DeskBoardResult = { readonly version: number } & (
+  | { readonly tasks: readonly DeskTaskView[]; readonly notices?: readonly DeskNoticeView[] }
+  | { readonly notices: readonly DeskNoticeView[]; readonly tasks?: never }
+);
+export type DeskBoardUpdate =
+  | ({ readonly op: "update_task"; readonly taskId: string } & (
+      | { readonly status: BoardTaskStatus; readonly note?: string }
+      | { readonly status?: BoardTaskStatus; readonly note: string }))
+  | { readonly op: "post_notice"; readonly text: string }
+  | { readonly op: "withdraw_notice"; readonly noticeId: string };
+export type DeskMethodMap = {
+  "space.message": {
+    params: { readonly to: readonly string[]; readonly text: string };
+    result: SpaceDeliverReceipt;
+  };
+  "space.board": { params: DeskBoardParams; result: DeskBoardResult };
+  "space.boardUpdate": { params: DeskBoardUpdate; result: DeskTaskView | DeskNoticeView };
+  "space.receiveFile": { params: DeskReceiveFileParams; result: { readonly path: string } };
+};
+export type DeskCallMethod = keyof DeskMethodMap;
+export type DeskParams<M extends DeskCallMethod> = DeskMethodMap[M]["params"];
+export type DeskResult<M extends DeskCallMethod> = DeskMethodMap[M]["result"];
+export type DeskOperation<M extends DeskCallMethod = DeskCallMethod> = {
+  [K in M]: { readonly method: K; readonly params: DeskParams<K> }
+}[M];
+export type DeskCall<M extends DeskCallMethod = DeskCallMethod> = DeskOperation<M> & {
   readonly callId: string;
-  /** 发起调用的远程会话。 */
   readonly sessionId: string;
-  /** Task whose saved return context authorized this call, never the most recent submission. */
+  /** The task whose return context authorized this call. */
   readonly taskId: string;
-  readonly method: DeskCallMethod;
-  readonly params: Readonly<Record<string, unknown>>;
   readonly createdAt: string;
   readonly expiresAt: string;
 };
-export type DeskReplyParams =
-  | { readonly callId: string; readonly result: unknown }
+/** callId selects the trusted method, task and device. The respondent cannot supply a replacement method. */
+export type DeskReplyParams<M extends DeskCallMethod = DeskCallMethod> =
+  | { readonly callId: string; readonly result: DeskResult<M> }
   | { readonly callId: string; readonly error: { readonly code: string; readonly message: string } };
 export type DeskPendingResult = { readonly calls: readonly DeskCall[] };
 /** `space.receiveFile` 的参数：服务器先把文件做成快照，电脑用 `artifacts.read` 读。 */
@@ -26,16 +73,7 @@ export type SessionSpaceMember = { readonly spaceId: string; readonly spaceName:
 export type SpaceTurnContext = { readonly system: string; readonly notices?: string };
 export const DESK_CALL_TIMEOUT_MS = 60_000;
 
-export function parseDeskReplyParams(value: unknown): DeskReplyParams {
-  if (!isRecord(value)) throw new HostRequestError("Invalid desk reply");
-  const callId = stringParam(value, "callId");
-  const hasResult = Object.hasOwn(value, "result");
-  const hasError = Object.hasOwn(value, "error");
-  if (hasResult === hasError) throw new HostRequestError("Desk reply requires either result or error");
-  if (hasResult) return { callId, result: value.result };
-  if (!isRecord(value.error)) throw new HostRequestError("Invalid desk reply error");
-  return { callId, error: { code: stringParam(value.error, "code"), message: stringParam(value.error, "message") } };
-}
+export { parseDeskReplyParams, parseDeskOperation } from "./desk-validation";
 
 export function parseFilesPlaceParams(value: unknown): FilesPlaceParams {
   if (!isRecord(value)) throw new HostRequestError("Invalid file placement");

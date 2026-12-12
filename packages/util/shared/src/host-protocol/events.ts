@@ -6,20 +6,13 @@ import type { SpecPayload } from "../desktop-bridge/types";
 import type { DeskCall } from "./desk";
 import type { HandToolsChangedEvent } from "./hand";
 import type { HostModelApplyProgress } from "./model";
+import type { HostAgentsPush } from "./agents";
 import type { HostHello } from "./control";
 import type { ServiceSettingsChanged } from "./settings";
 import type { SpeechClip } from "./transfer";
 
-/** The client library receives unparsed JSON. Publishers use HostNotification, not this ingress type. */
-export type HostEvent = {
-  readonly subscriptionId: string;
-  readonly epoch: string;
-  readonly cursor: number;
-  readonly value: unknown;
-} & (
-  | { readonly sourceHostId?: never; readonly sourceEpoch?: never; readonly generation?: never }
-  | HostObservationPosition
-);
+/** Transport input is unknown until validated. Every public event includes its full position and typed value. */
+export type HostEvent = HostNotification;
 
 /** One downstream connection can have multiple subscriptions to the same upstream. */
 export type HostSubscriptionKey = {
@@ -93,6 +86,7 @@ type DirectBridgeEvent = {
   [K in Exclude<HostBridgeEventKind, "hostEvent">]: {
     readonly kind: K;
     readonly payload: K extends "settingsChanged" ? ServiceSettingsChanged
+      : K extends "agentsChanged" ? HostAgentsPush
       : K extends "hostModelProgress" ? HostModelApplyProgress
       : SpecPayload<DesktopBridgeContract["events"][K]>;
   }

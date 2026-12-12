@@ -32,7 +32,7 @@
 ### 订阅、转发和数据
 
 1. `HostForwardParams<M>` 绑定 `hostId`、目标方法和具名参数。`HostResult<"hosts.call", P>` 根据实际参数 P 推导目标结果。用 `isHostForwardMethod` 拒绝递归转发、认证、连接管理和内部回调。
-2. 每条订阅按连接、入口订阅编号和代次独立管理。入口快照、增量及内层转发事件的 `epoch` 都用客户端握手值。只有 `sourceHostId`、`sourceEpoch` 相同，才能比较原始 `cursor`，允许跳号。直连时来源就是入口。转发撤订同时带上代次。旧的 `HostEvent` 仅表示解析前输入，发布使用 `HostNotification`。
+2. 每条订阅按连接、入口订阅编号和代次独立管理。入口快照、增量及内层转发事件的 `epoch` 都用客户端握手值。只有 `sourceHostId`、`sourceEpoch` 相同，才能比较原始 `cursor`，允许跳号。直连时来源就是入口。转发撤订同时带上代次。传输层解析前用 `unknown`。校验通过后，`HostEvent` 和 `HostNotification` 都要求完整来源、代次和类型化载荷。
 3. `sessions.setObserved` 按集合差逐条订阅和撤订。先缓冲增量，再发快照和 `sessions.output` 分页基线，随后放行新增量。任一段重连后换代，丢掉旧代的快照和增量。溢出只让对应订阅重新同步。客户端生成渲染序号，桌面每 33 毫秒合并文字。审批在快照和 `approvals` 里，工具进度走 `live` 下的 `tool-progress`。
 4. 输入框导入图片先在本地预览，有会话编号后用 `uploads.*` 上传。普通上传单文件最多 20 MiB。会话图片的 `artifactPath` 是制品编号，最多 25 MiB，走 `artifacts.describe/read`，每块最多 256 KiB。大 JSON 响应用 `payloads.read`。
 5. 试听和普通朗读共用队列。服务合成，`previewSpeech` 返回队列状态。仅向所属连接发送 `speechReady`，客户端按编号、偏移和长度调用 `englishLearning.readSpeech`，核对分块与整段摘要后播放。用 `finishSpeech` 回报播放、停止或失败。停止同时终止本地播放和服务队列。完成、过期或断连时释放音频。
@@ -43,6 +43,27 @@
 - 服务和客户端各用自己的版本。服务配置写从 `settings.getV4` 读取版本，只交改动字段。过期后重读再改。涉及两边时分别保留保存结果，主进程合并桌面视图。模型、订阅和连接也遵守版本检查。已存密钥不回传。
 - `agents.list` 的 `published` 只取本服务可公布的全局实例。桌面在列表、watch 初值和 `agentsChanged` 中滤掉默认记录。普通会话不指定 Agent 时用默认实例。模型选择走 `tasks.command` 的 `configure`，省略模型表示保持，传 null 表示清除。解析后用 `session/model-set` 单独记录选择，快照用 `modelSelection` 投影。
 - 桌面 `hosts.setModel` 交给入口的 `modelConnections.applyRemote`。插件从本机连接取密钥或使用新输入，按目标服务的配置版本调用目标的模型连接方法，热更新只报告 `write` 阶段。协议中没有 `host.setModel`。
+
+## 第二轮接入细节
+
+### 调用、回执和恢复
+
+- `HostMethodRegistration<"hosts.call", Context>["handle"]` 和桌面 `HostCallHandler<Context>` 都按输入的目标方法推导结果。登记 IPC 处理器时使用后者。生成的 `DesktopPreloadBridge` 按目标推导，`DesktopBridge` 保留渲染进程可注入局部 mock 的视图。只在请求 `host.describe` 时允许目录投影。线上顶层空回执统一为 JSON 的 null，主进程负责转换成原桥的 void。旧手的动态参数、结果、详情和渲染属性只传 JSON 值。
+- V1 的 `app.relaunch` 仅由插件重启按钮使用，调用 `host.restart` 再重连。安装更新需要的应用重启由 Electron 更新流程负责。
+- `sessions.liveOutput` 先取现有观察快照的 `output.runId` 和 `revision`。冷启动临时调用 `sessions.observe`，没有输出返回 null，有输出用 `sessions.output` 读到基线。无论读完、失败还是取消，均只撤本次创建的临时订阅。
+- 编辑旧消息且附件没有本地路径时，按原来源和会话调用 `artifacts.describe/read`，核对字节和摘要后走目标会话的 `uploads.*`，最终仍用 `uploadIds` 提交。
+
+### 右键菜单和大文件
+
+- 普通工作区文件用 `workspaces.resolvePath`、`workspaces.statFile` 取受控路径和大小。复制文本限 `HOST_LIMITS.copyTextBytes`（2 MiB），点复制再调 `workspaces.readTextChunk`。服务按每次读取重验根路径、私有目录排除、普通文件、大小、非二进制和范围，每块至多 256 KiB。客户端核对分块摘要，合并字节后按 UTF-8 解码。
+- 会话图片按会话和制品编号读取。只有同机认证的客户端能用 `artifacts.resolvePath` 取得校验后的原件路径供系统打开、复制路径或定位。禁止转发。复制图像本身走制品分块。
+- Markdown 写回只有 `workspaces.writeMarkdownFile` 提交。短请求传 `content`。若序列化帧超过限制，先用 `workspaces.beginMarkdownWrite` 绑定连接、目标、UTF-8 总字节和整篇 SHA-256，取得 `writeId` 和起始偏移。用 `workspaces.writeMarkdownChunk` 顺序发送不超过 256 KiB 的原始字节，附 base64 内容、字节偏移和块摘要。每次应答给出下次偏移。最后提交同一目标与 `writeId`，省略 `content`。服务校验归属、完整性和目标后原子写回。失败或取消时调用 `workspaces.abortMarkdownWrite`，过期和断连也须释放。此流程无需会话。
+
+### 实例和 Desk 回程
+
+- 服务默认实例 `DEFAULT_AGENT_ID` 是 `agt_main`，用官方 `main` 组合。名册存储不持久化 `runnable`。协议列表、单条、详情、watch 初值和名册推送里的记录必须实时提供该值。无模型也列出，明确标为不可运行。删除预览的 `busySessionIds` 包含运行中、排队和待续会话，任一非空都拒绝删除。引擎检测独立返回安装可用性、可否运行、可用成员工具名和审批支持。
+- 来访会话用 `sessions.create` 同时交 `agentId` 与 `spaceMember`。未指定实例时解析默认编号。服务用本机名册解析记录，再调用 `isInvitableAgent` 核对编号、全局范围、运行状态和来源。拒绝只读导入、外部引擎、局部或不可用实例。
+- [DeskMethodMap](src/host-protocol/desk.ts) 关联四种调用的业务参数和成功结果。发起方用 `parseDeskOperation(method, params)` 校验。答复只交 `callId` 和 `result` 或 `error`。用 `parseDeskReplyParams(raw, lookup)` 校验，lookup 按编号查当前设备仍有效且任务匹配的待办。由已保存的方法、看板分区、操作和实体编号决定允许的结果。成功值依次是送达回执、看板视图、任务或通知视图、文件路径。RPC 的最终回执为 null。
 
 ## 检查
 

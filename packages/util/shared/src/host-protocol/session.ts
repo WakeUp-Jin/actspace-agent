@@ -7,10 +7,10 @@ import type { SessionSpaceMember, SpaceTurnContext } from "./desk";
 export type HostSessionParams = { readonly sessionId: string };
 export type HostSessionCreateParams = Omit<SessionCreateInput, "hostId" | "agentId"> & {
   readonly sessionId?: string;
-} & (
-  | { readonly agentId?: string; readonly spaceMember?: never }
-  | { readonly spaceMember: SessionSpaceMember; readonly agentId?: never }
-);
+  /** With spaceMember this is the invited instance on the receiving Host. Omitted selects DEFAULT_AGENT_ID. */
+  readonly agentId?: string;
+  readonly spaceMember?: SessionSpaceMember;
+};
 export type HostSessionForkParams = HostSessionParams & { readonly newSessionId: string } & (
   | { readonly boundarySeq: number; readonly turnId?: never }
   | { readonly turnId: string; readonly boundarySeq?: never }

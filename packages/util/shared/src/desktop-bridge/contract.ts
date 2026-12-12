@@ -2,7 +2,7 @@ import type * as S from "../index";
 import type * as RV2 from "../runtime-v2/index";
 import type { RuntimeSessionSnapshot } from "../runtime-v2/projection";
 import type { SessionEventEnvelopeV1 } from "../runtime-v2/session-events";
-import type { HostArtifactPreview, HostConnection, HostForwardedEnvelope, HostForwardParams, HostForwardResult, HostRole, HostUploadProgress, HostPairingProgress } from "../host-protocol/index";
+import type { HostArtifactPreview, HostConnection, HostForwardedEnvelope, HostForwardMethod, HostForwardParams, HostForwardResult, HostRole, HostUploadProgress, HostPairingProgress } from "../host-protocol/index";
 import { ENGLISH_LEARNING_CHANNELS } from "../english-learning";
 import { HOST_IPC } from "../host-protocol/connections";
 import { RESOURCE_MONITOR_CHANNELS } from "../resource-monitor";
@@ -22,7 +22,7 @@ export interface DesktopFileHandle {
 }
 
 export type HostArtifactRef = { hostId: string; sessionId: string; artifactId: string };
-export type HostCallInput = HostForwardParams;
+export type HostCallInput<M extends HostForwardMethod = HostForwardMethod> = HostForwardParams<M>;
 /** The renderer projects host.describe to a directory entry, including an empty default for a hand. */
 export type DesktopHostDescription = {
   state: string;
@@ -31,7 +31,12 @@ export type DesktopHostDescription = {
   defaultModel: string;
   role?: HostRole;
 };
-export type HostCallOutput = HostForwardResult | DesktopHostDescription;
+export type HostCallOutput<M extends HostForwardMethod = HostForwardMethod> =
+  M extends "host.describe" ? DesktopHostDescription | HostForwardResult<M> : HostForwardResult<M>;
+export type HostCallHandler<Context> = <P extends HostCallInput>(
+  input: P, context: Context,
+) => HostCallOutput<P["method"]> | Promise<HostCallOutput<P["method"]>>;
+export type HostBridgeCall = <P extends HostCallInput>(input: P) => Promise<HostCallOutput<P["method"]>>;
 export type HostEventEnvelope = HostForwardedEnvelope;
 
 /**
@@ -41,7 +46,7 @@ export type HostEventEnvelope = HostForwardedEnvelope;
 const members = {
   app: {
     getBootstrapState: invoke<void, S.BootstrapState>(CH.bootstrapState),
-    /** The plugin restart action restarts the service and reconnects the application. */
+    /** V1 只供插件开关的重启按钮调用。重启服务后重连。应用更新自行在 Electron 重启应用。 */
     relaunch: invoke<void, void>(CH.relaunchApp),
   },
   resourceMonitor: {
@@ -117,13 +122,13 @@ const members = {
     getSubagents: invoke<{ sessionId: string }, S.SubagentListItem[]>(CH.getSubagents),
     getSubAgentTranscript: invoke<S.SubAgentTranscriptGetInput, S.SessionEvent[]>(CH.getSubAgentTranscript),
     /**
-     * 恢复运行的起点：主进程实时底稿里还没定稿的正文与思考（先冲刷实时通道再读）。
-     * 远程会话返回 null：远程适配器在 `agent_run_started(recoveredReset)` 之后自己推 `live_output_baseline`。
+     * 从观察快照的 output 取 runId 和基线 revision，按 sessions.output 分页取回正文与思考。
+     * 未观察时先临时订阅，读完仅撤自己的订阅。快照没有正在输出的轮次时返回 null。
      */
     liveOutput: invoke<{ sessionId: string }, RV2.LiveOutputBaseline | null>(CH.getSessionLiveOutput),
     /** 子 Agent 面板的「停止」：后台的走后台任务的用户停止（模型下一步读到「用户停止了它」），同步的直接中断、等着的工具调用返回停止结果。 */
     interruptSubagent: invoke<{ sessionId: string; agentId: string }, { ok: boolean; message: string }>(CH.interruptSubagent),
-    /** 外部子智能体详情的「在 Finder 中显示」：路径由主进程从父 Journal 的 `subagent/spawned` 取，renderer 不传路径。 */
+    /** 外部子智能体详情的「在 Finder 中显示」：服务查父会话记录并校验路径。同机客户端负责显示，renderer 不传路径。 */
     revealSubagentRecord: invoke<{ sessionId: string; agentId: string }, { ok: boolean }>(CH.revealSubagentRecord),
     /** 原始投影；`apps/desktop/src/renderer/api/sessions.ts` 负责 `projectChatWindow`。 */
     create: invokeWithDefault<S.SessionCreateInput, RV2.RuntimeDesktopSessionProjection>(CH.createSession, {}),
@@ -396,8 +401,15 @@ export const desktopBridgeContract = {
   ...members,
   hosts: {
     ...members.hosts,
-    call: invoke<HostCallInput, HostCallOutput>(HOST_IPC.call),
+    call: invoke<HostCallInput, HostCallOutput, HostBridgeCall>(HOST_IPC.call),
   },
 } as const;
 export type DesktopBridgeContract = typeof desktopBridgeContract;
-export type DesktopBridge = BridgeOf<DesktopBridgeContract>;
+/** The generated preload and main-process handlers keep the target-dependent call signature. */
+export type DesktopPreloadBridge = BridgeOf<DesktopBridgeContract>;
+/** The existing renderer also installs partial mocks that answer only host.describe. */
+export type DesktopBridge = Omit<DesktopPreloadBridge, "hosts"> & {
+  readonly hosts: Omit<DesktopPreloadBridge["hosts"], "call"> & {
+    readonly call: (input: HostCallInput) => Promise<HostCallOutput>;
+  };
+};

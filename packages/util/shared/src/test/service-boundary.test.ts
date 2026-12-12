@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { DEFAULT_AGENT_ID, type AgentRecord } from "../space";
 import { coreEvent } from "../runtime-v2/core-events";
 import { type BridgeSpec, desktopBridgeContract, desktopBridgeRoutes as routes } from "../desktop-bridge";
 import {
   HOST_BRIDGE_EVENTS, HOST_LIMITS, HOST_METHODS, HOST_METHOD_SPECS as specs, HOST_PROTOCOL,
-  isHostForwardMethod, isHostMethod, parseHostRequest, SETTINGS_OWNERS,
+  isHostForwardMethod, isHostMethod, isInvitableAgent, parseHostRequest, SETTINGS_OWNERS,
 } from "../host-protocol";
 
 describe("V1 desktop bridge coverage", () => {
@@ -54,7 +55,8 @@ describe("V1 desktop bridge coverage", () => {
     expect(routes["workspaces.listOpenTools"].kind).toBe("electron");
     expect(routes["browserBridge.openExtensions"].kind).toBe("electron");
     expect(routes["plugins.setBundleEnabled"].methods).toEqual(["plugins.setBundleEnabled", "recovery.disable"]);
-    expect(routes["app.relaunch"].methods).toEqual(["host.restart"]);
+    expect(routes["app.relaunch"]).toEqual({ kind: "split", client: "restartService", methods: ["host.restart"] });
+    expect(routes["updates.start"].kind).toBe("electron");
     expect(routes["hosts.download"].methods).toEqual(["hosts.call", "artifacts.describe", "artifacts.read"]);
     expect(routes["sessions.readArtifact"].methods).toEqual(["artifacts.describe", "artifacts.read"]);
     expect(routes["dialogs.importComposerImage"].methods).toContain("uploads.finish");
@@ -90,7 +92,7 @@ describe("V1 Host catalog", () => {
   it("derives unique recognized method names from the typed specs", () => {
     expect(HOST_PROTOCOL).toBe("actspace-host/2");
     expect(HOST_METHODS).toEqual(Object.keys(specs));
-    expect(new Set(HOST_METHODS).size).toBe(208);
+    expect(new Set(HOST_METHODS).size).toBe(213);
     for (const method of HOST_METHODS) {
       const envelope = { jsonrpc: "2.0", id: 1, method, params: {} };
       expect(parseHostRequest(envelope)).toEqual(envelope);
@@ -151,5 +153,60 @@ describe("V1 Host catalog", () => {
     expect(SETTINGS_OWNERS.media.speech).toBe("service");
     expect(routes["settings.getV4"].client).toBe("mergeSettings");
     expect(routes["settings.updateV4"].client).toBe("saveSettings");
+  });
+});
+
+describe("V1 round 2 route requirements", () => {
+  it("can read a submitted artifact again before uploading and resending an edit", () => {
+    expect(routes["tasks.submit"].methods).toEqual([
+      "tasks.submit", "tasks.lookup", "artifacts.describe", "artifacts.read",
+      "uploads.begin", "uploads.status", "uploads.write", "uploads.finish", "uploads.abort",
+    ]);
+  });
+
+  it("provides size and bounded text for workspace files and an entry-only path for the original session image", () => {
+    expect(routes["dialogs.showArtifactContextMenu"].methods).toEqual([
+      "workspaces.resolvePath", "workspaces.statFile", "workspaces.readTextChunk",
+      "artifacts.resolvePath", "artifacts.describe", "artifacts.read",
+    ]);
+    expect(HOST_LIMITS.copyTextBytes).toBe(2 * 1024 * 1024);
+    expect(specs["workspaces.readTextChunk"].access).toBe("read");
+    expect(specs["artifacts.resolvePath"].scope).toBe("session");
+    expect(isHostForwardMethod("artifacts.resolvePath")).toBe(false);
+  });
+
+  it("a 1.5 MiB Markdown edit exceeds a frame but fits six checked chunks with their RPC envelopes", () => {
+    const edit = "a".repeat(1536 * 1024);
+    const target = { workspaceRoot: "/project", relativePath: "notes.md" };
+    expect(JSON.stringify({ ...target, content: edit }).length).toBeGreaterThan(HOST_LIMITS.frameBytes);
+    const methods = routes["workspaces.writeMarkdownFile"].methods;
+    expect(methods).toEqual(["workspaces.writeMarkdownFile", "workspaces.beginMarkdownWrite",
+      "workspaces.writeMarkdownChunk", "workspaces.abortMarkdownWrite"]);
+    expect(methods.every(isHostForwardMethod)).toBe(true);
+    const wire = JSON.stringify({
+      jsonrpc: "2.0", id: 1, method: "workspaces.writeMarkdownChunk",
+      params: { writeId: "w", offset: 0, data: "A".repeat(Math.ceil(HOST_LIMITS.chunkBytes / 3) * 4), sha256: "a".repeat(64) },
+    });
+    expect(wire.length).toBeLessThan(HOST_LIMITS.frameBytes);
+    expect(edit.length / HOST_LIMITS.chunkBytes).toBe(6);
+  });
+
+  it("can acquire a temporary observation to find runId and release only that subscription", () => {
+    expect(routes["sessions.liveOutput"].methods).toEqual(["sessions.observe", "sessions.output", "sessions.unobserve"]);
+  });
+
+  it("only invites the selected runnable, local, global instance", () => {
+    expect(DEFAULT_AGENT_ID).toBe("agt_main");
+    const agent: AgentRecord = {
+      id: "agt_2", schemaVersion: 1, origin: "user", scope: "global", name: "A", createdAt: "now",
+      avatar: 1, description: "", model: null, runnable: true,
+    };
+    expect(isInvitableAgent(agent, agent.id)).toBe(true);
+    expect(isInvitableAgent(agent, DEFAULT_AGENT_ID)).toBe(false);
+    expect(isInvitableAgent(null, agent.id)).toBe(false);
+    for (const patch of [
+      { runnable: false }, { runnable: undefined }, { scope: { space: "s" } }, { scope: { session: "s" } },
+      { origin: "server" }, { server: { hostId: "h" } }, { engine: "codex" },
+    ] as const) expect(isInvitableAgent({ ...agent, ...patch }, agent.id)).toBe(false);
   });
 });

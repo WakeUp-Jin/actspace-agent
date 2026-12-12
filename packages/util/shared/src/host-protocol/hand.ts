@@ -2,6 +2,7 @@
  * 「手」和种子 Agent 的协议类型（设计：agent-core-seed-and-hand.md 第 7、8、10 节）。
  * 只有线上的数据形状，不带 Node、Electron 或传输对象。接口版本见 `host.hello`。
  */
+import type { RuntimeJsonValue } from "../runtime-v2/host-dto";
 import type { PermissionMode, ApprovalReason, ApprovalResourceSummary, GrantSuggestion, GrantLifetime } from "../runtime-v2/permission";
 import type { RuntimeAgentMode } from "../runtime-v2/runtime";
 
@@ -62,7 +63,7 @@ export type HandToolDescriptor = {
   readonly name: string;
   readonly pluginId: string;
   readonly description: string;
-  readonly inputSchema: Readonly<Record<string, unknown>>;
+  readonly inputSchema: Readonly<Record<string, RuntimeJsonValue>>;
   readonly effects: readonly HandToolEffect[];
   readonly modes: readonly RuntimeAgentMode[];
   readonly concurrency: HandToolConcurrency;
@@ -85,7 +86,7 @@ export type HandSessionParams = { readonly sessionId: string };
 
 export type HandEvaluateParams = HandSessionParams & {
   readonly toolName: string;
-  readonly arguments: Readonly<Record<string, unknown>>;
+  readonly arguments: Readonly<Record<string, RuntimeJsonValue>>;
   /** 桌面会话的权限模式。服务器先按 `hand.permissionCeiling` 压一次，自动审核一律按「默认」。 */
   readonly permissionMode: PermissionMode;
 };
@@ -111,7 +112,7 @@ export type HandCallParams = HandSessionParams & {
   readonly stepId: string;
   readonly agentRunId?: string;
   readonly toolName: string;
-  readonly arguments: Readonly<Record<string, unknown>>;
+  readonly arguments: Readonly<Record<string, RuntimeJsonValue>>;
   readonly permissionMode: PermissionMode;
   /** 桌面端已经批准（人工、自动审核或本机的会话授权）。服务器信任它，不再问第二遍。 */
   readonly approved: boolean;
@@ -123,7 +124,7 @@ export type HandToolStatus = "completed" | "failed" | "denied" | "aborted" | "ou
 
 export type HandModelOutputBlock =
   | { readonly type: "text"; readonly text: string }
-  | { readonly type: "json"; readonly value: unknown }
+  | { readonly type: "json"; readonly value: RuntimeJsonValue }
   | { readonly type: "artifact"; readonly artifact: HandArtifactRef; readonly label?: string };
 
 /** 产物存在服务器上；桌面端要看时用 `artifacts.describe` / `artifacts.read`，会话 id 用结果里的 `handSessionId`。 */
@@ -138,10 +139,10 @@ export type HandCallResult = {
   readonly status: HandToolStatus;
   readonly summary: string;
   readonly modelOutput: readonly HandModelOutputBlock[];
-  readonly detail: readonly { readonly label: string; readonly value: unknown }[];
+  readonly detail: readonly { readonly label: string; readonly value: RuntimeJsonValue }[];
   readonly artifacts: readonly HandArtifactRef[];
   readonly failure: HandCallFailure | null;
-  readonly renderer: { readonly id: string; readonly schemaVersion: number; readonly props: unknown } | null;
+  readonly renderer: { readonly id: string; readonly schemaVersion: number; readonly props: RuntimeJsonValue } | null;
   readonly approvalMode?: "auto" | "manual" | "session";
   readonly approvalReason?: string | null;
 };
