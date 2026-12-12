@@ -143,7 +143,7 @@ const channel = (patch: Partial<ChannelView> & Pick<ChannelView, "id" | "kind" |
 
 /** 带外壳导航的渲染：「去设置」「去设置接入」经 `openChannelSettings` 走。 */
 function renderWithNav(ui: React.ReactElement) {
-  const nav = { openSpace: vi.fn(), openRoster: vi.fn(), openNewSpace: vi.fn(), openChannelSettings: mocks.openChannelSettings };
+  const nav = { openSpace: vi.fn(), openRoster: vi.fn(), openNewSpace: vi.fn(), openChannelSettings: mocks.openChannelSettings, openHostSettings: vi.fn() };
   return render(<SpaceNavContext.Provider value={nav}>{ui}</SpaceNavContext.Provider>);
 }
 

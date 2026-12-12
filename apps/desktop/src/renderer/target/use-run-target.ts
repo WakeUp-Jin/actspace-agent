@@ -3,12 +3,10 @@ import type { SessionWorktreeContext, WorkspaceGitContext } from "@actspace/shar
 import type { HostConnection } from "@actspace/shared/host-protocol";
 import { hostsApi } from "../api/hosts";
 import { useShallowStable } from "../hooks/useShallowStable";
-import { useHandViews } from "./hand-directory";
 import { useHostDirectory, type HostDescription, type HostDirectorySnapshot } from "./host-directory";
 import { locateSession } from "./locate-session";
 import { resolveReadiness, type RunTargetReadiness } from "./readiness";
 import { remoteSessionPrefs, resolveRemoteWorkspaceId } from "./remote-session-prefs";
-import { runLocationHosts } from "./run-location-hosts";
 import { capabilitiesOf, type RunTarget, type RunTargetCapabilities } from "./run-target";
 import { useRemoteModel } from "./use-model-catalog";
 
@@ -35,7 +33,7 @@ export type RunTargetState = {
  * Composer 的 3 个 select 读它（09 换成菜单后仍从这里取数据）；选中的值在 `target` 和 `modelId` 里。
  */
 export type RunTargetChoices = {
-  /** 「运行位置」菜单里的服务器：只有完整 Agent，手不在里面（`runLocationHosts`）。 */
+  /** 设置里的全部服务器连接；「运行位置」菜单不再列它们，远程会话从新建页的 Agent 选择器建。 */
   readonly hosts: readonly HostConnection[];
   /** 当前远端目标的 Host 描述；本机或还没读到时为 undefined。 */
   readonly description?: HostDescription;
@@ -96,8 +94,6 @@ export function useRunTarget({ sessionId, sessionWorkspacePath, locked, local }:
   const capabilities = useMemo(() => capabilitiesOf(target, { gitStatus: local.gitStatus }), [target, local.gitStatus]);
   const directory = useHostDirectory(selectSnapshot);
   const readiness = useShallowStable(resolveReadiness({ target, directory, workspaceId, modelId: remoteModelId || undefined }));
-  const handViews = useHandViews();
-  const choiceHosts = useMemo(() => runLocationHosts(hosts, descriptions, handViews), [hosts, descriptions, handViews]);
-  const choices = useShallowStable<RunTargetChoices>({ hosts: choiceHosts, description, modelId: remoteModelId, selectHost, selectWorkspace, selectModel });
+  const choices = useShallowStable<RunTargetChoices>({ hosts, description, modelId: remoteModelId, selectHost, selectWorkspace, selectModel });
   return useShallowStable<RunTargetState>({ target, capabilities, locked, readiness, choices });
 }

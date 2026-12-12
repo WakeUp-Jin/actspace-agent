@@ -6,6 +6,7 @@ import type { HarnessLease } from "@actspace/boot";
 import { getLeasedService, type ServiceKey } from "@actspace/cordis-adapter";
 import { CONTEXT_ENGINE_SERVICE } from "@actspace/context-engine";
 import { MainAgentInbox } from "@actspace/agent";
+import { interruptedRemoteTurnOf } from "@actspace/remote-runner";
 import type { SessionHandle } from "@actspace/session-persistence";
 import type { RuntimeRunTurnRequest, RuntimeRunTurnResponse } from "@actspace/shared/runtime-v2";
 import type { RuntimeSessionController } from "../session/session-controller.js";
@@ -37,7 +38,8 @@ export class ManagedRuns {
         try { lineage = (await sessions.inspect(id)).lineage; } catch { return undefined; }
         return isRecord(lineage) && lineage.origin === "delegation" ? await sessions.inspectEvents(id) : undefined;
       },
-      hasPendingNotifications: session => new MainAgentInbox(session).hasPendingNotifications(),
+      // 服务器 Agent 上一轮被重启打断：叫醒它，远程运行器接着观察服务器上那一轮。
+      hasPendingNotifications: session => new MainAgentInbox(session).hasPendingNotifications() || interruptedRemoteTurnOf(session) !== undefined,
       runIdForTask: (sessionId, task) => { const key = `${sessionId}/${task.submissionId}`; const id = this.#requestedRunIds.get(key); this.#requestedRunIds.delete(key); return id; },
       operationForTask: (session, task) => {
         if (taskOperation(task.content) !== "compact") return undefined;

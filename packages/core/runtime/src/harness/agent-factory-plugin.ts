@@ -11,6 +11,8 @@ import type { RUN_FACTORY, RunFactory } from "@actspace/agent-service";
 import { AgentLoop } from "@actspace/agent-loop";
 import { buildEnginePrompt, canReadEngineRecord, createEnginePromptState, createEngineChildLoop, runEngineTurn, type EngineApprovalPort, type EnginePermissionMode, type EngineEntrance, type EngineLiveEvent, type EngineSupplementPort } from "@actspace/engine-runner";
 import { createEngineDetector, startEngine, type EngineId } from "@actspace/engine-driver";
+import { REMOTE_SERVER_PORT, abandonInterruptedRemoteTurn, buildRemotePrompt, createRemotePromptState, runRemoteTurn, type RemoteLiveEvent } from "@actspace/remote-runner";
+import { REMOTE_HAND_SERVICE, type RemoteHandViewer } from "@actspace/tool-remote-hand";
 import { LOCAL_ENTRANCE_SERVICE } from "@actspace/local-entrance";
 import { TOOL_SPACE_BOARD_VIEW, TOOL_SPACE_ENGINE_AVAILABILITY, TOOL_SPACE_SPACE_VIEW } from "@actspace/tool-space";
 import type { AgentLoopAssembly } from "@actspace/agent-loop";
@@ -91,20 +93,31 @@ export function composeSessionReadablePath(
   };
 }
 
+const REMOTE_HAND_PLUGIN_ID = "actspace.tool-remote-hand";
+
+export type MainToolVisibility = {
+  /** 这个会话看不看得到这个动态工具（服务器的手工具按会话筛选，服务器 Agent 设计第 12 节）。没给就都看得到。 */
+  readonly visible: (definition: { readonly name: string; readonly pluginId: string }) => boolean;
+  /** 筛选依据变了（总开关、成员进出）：再同步一次，下一步生效。返回取消函数。 */
+  readonly onChange?: (listener: () => void) => () => void;
+};
+
 /**
  * The main agent's tools in its scope: the Host-declared form members, custom plugins' tools, and the tools of
  * members that register at run time (`dynamicTools`, e.g. the remote hand's proxy tools).
  * Those follow the registry for the scope's lifetime (one turn): a plugin changed in place, or a server that
- * went offline, adds or removes its tools from the next step on.
+ * went offline, adds or removes its tools from the next step on. `visibility` narrows the dynamic tools per session.
  */
-export function registerMainAgentTools(form: AgentForm, scope: AgentScope, tools: ToolRuntimeContract): void {
+export function registerMainAgentTools(form: AgentForm, scope: AgentScope, tools: ToolRuntimeContract, visibility?: MainToolVisibility): void {
   // The Host form lists every plugin the Host knows; this Harness fills the part of it that it actually loaded.
   activateAgentFormTools(agentFormForRegisteredTools(form, tools), scope, tools);
   const dynamicOwners = new Set(form.members.filter(member => member.dynamicTools === true).map(member => member.id));
   const custom = new Map<string, { pluginId: string; remove: () => void }>();
   const sync = () => {
     if (scope.disposer.state !== "active") return;
-    const present = new Map(tools.registry.listDefinitions().filter(definition => isCustomPluginId(definition.pluginId) || dynamicOwners.has(definition.pluginId)).map(definition => [definition.name, definition.pluginId]));
+    const present = new Map(tools.registry.listDefinitions()
+      .filter(definition => isCustomPluginId(definition.pluginId) || (dynamicOwners.has(definition.pluginId) && (visibility?.visible(definition) ?? true)))
+      .map(definition => [definition.name, definition.pluginId]));
     for (const [name, entry] of custom) {
       if (present.get(name) === entry.pluginId) continue;
       entry.remove();
@@ -117,6 +130,8 @@ export function registerMainAgentTools(form: AgentForm, scope: AgentScope, tools
   };
   sync();
   scope.disposer.add(tools.registry.onChange(sync));
+  const stopVisibility = visibility?.onChange?.(sync);
+  if (stopVisibility !== undefined) scope.disposer.add(stopVisibility);
 }
 
 function createAgentFactory(ctx: CordisContext, hostReadableFiles: HostReadableFiles, harnessId?: string): AgentFactoryService {
@@ -187,7 +202,27 @@ function createAgentFactory(ctx: CordisContext, hostReadableFiles: HostReadableF
   };
 
   if (host.agentForm === undefined) throw new Error("Agent factory plugin requires actspace.host.agent.agentForm.");
-  const registerMainTools = (scope: AgentScope) => registerMainAgentTools(host.agentForm, scope, tools);
+  /**
+   * 手的工具按会话筛选：Space 的协调 Agent 看这个 Space 里关成手的服务器成员；本机 Worker 和服务器成员的副本会话没有；
+   * 其余会话看总开关开着的服务器。分叉的会话跟它的父会话。
+   */
+  const handViewerOf = (session: SessionHandle): RemoteHandViewer => {
+    const spaces = getService(ctx, TOOL_SPACE_SPACE_VIEW);
+    const sessionIds = [session.header.sessionId, session.header.lineage?.parentSessionId];
+    for (const sessionId of sessionIds) {
+      if (sessionId === undefined) continue;
+      const info = spaces?.sessionContext(sessionId);
+      if (info !== undefined) return info.role === "coordinator" ? { kind: "coordinator", spaceId: info.spaceId } : { kind: "none" };
+    }
+    return { kind: "ordinary" };
+  };
+  const registerMainTools = (scope: AgentScope, session: SessionHandle) => {
+    const sync = getService(ctx, REMOTE_HAND_SERVICE)?.sync;
+    registerMainAgentTools(host.agentForm, scope, tools, sync === undefined ? undefined : {
+      visible: definition => definition.pluginId !== REMOTE_HAND_PLUGIN_ID || sync.visibleTo(handViewerOf(session), definition.name),
+      onChange: listener => sync.subscribe(listener),
+    });
+  };
 
   /**
    * A child Loop. `subagent`: its own descriptor, child prompt extensions and every allowed tool.
@@ -226,7 +261,7 @@ function createAgentFactory(ctx: CordisContext, hostReadableFiles: HostReadableF
       };
     };
     if (role === "fork") {
-      registerMainTools(scope);
+      registerMainTools(scope, session);
       // The parent's system prompt and conversation name the parent's scratch directory; the fork keeps both, so it works there.
       const parentId = session.header.lineage?.parentSessionId;
       const shared = parentId === undefined ? undefined : getService(ctx, FACTORY_SHELL_TOOLS_VIEW)?.shareScratchDirectory?.(session.header.sessionId, parentId);
@@ -262,7 +297,7 @@ function createAgentFactory(ctx: CordisContext, hostReadableFiles: HostReadableF
     const agentId = `main:${session.header.sessionId}`;
     const scope = run.scope.child(agentId);
     try {
-      registerMainTools(scope);
+      registerMainTools(scope, session);
       const binding = tools.bindAgentScope(session.header.sessionId, agentId, () => {
         const scoped = new Set(scope.tools.entries().map(entry => entry.id));
         return allowedAgentModeTools(run.mode, tools.registry.listDefinitions().filter(definition => scoped.has(definition.name)));
@@ -346,6 +381,51 @@ function createAgentFactory(ctx: CordisContext, hostReadableFiles: HostReadableF
   };
 
   /**
+   * 服务器 Agent 的一轮（服务器 Agent 设计第 6 节）：成员是手，这一轮直接结束（不取信、不写任何东西）；
+   * 成员是 agent，交给远程运行器在服务器上跑，本机只镜像。服务器连接端口没有（Harness 里没接）时这一轮失败并写明原因。
+   */
+  const remotePromptState = createRemotePromptState();
+  const createRemoteRun = (input: Parameters<RunFactory["create"]>[0], agentId: string, hostId: string, hostName: string): ReturnType<RunFactory["create"]> => {
+    const session = input.session;
+    const workspaceRoot = resolveSessionWorkspaceRoot(session.header, session.journal, host.workspaceRoot);
+    const ports = enginePorts(session, input.budget);
+    const spaces = getService(ctx, TOOL_SPACE_SPACE_VIEW), board = getService(ctx, TOOL_SPACE_BOARD_VIEW);
+    const serverPort = getService(ctx, REMOTE_SERVER_PORT);
+    const info = spaces?.sessionContext(session.header.sessionId);
+    const finished = (outcome: "completed" | "failed", error?: string) => Promise.resolve({
+      execute: async () => ({ outcome, value: { agentRunId: input.runId, turnId: "", reason: outcome, steps: 0, finalText: "", ...(error === undefined ? {} : { error }) } }),
+      dispose: async () => { activeSessions.delete(session.header.sessionId); },
+    });
+    if (spaces === undefined || info === undefined) return finished("failed", "这个成员不在任何 Space 里，没有执行。");
+    if (!spaces.openServerMembers(info.spaceId).some(member => member.agentId === agentId)) {
+      // 改成手之前被打断的那一轮不再接着观察：收掉，免得叫醒的判断一直为真。
+      return Promise.resolve({
+        execute: async () => { await abandonInterruptedRemoteTurn(session, input.runId, input.configuration.mode); return { outcome: "completed" as const, value: { agentRunId: input.runId, turnId: "", reason: "completed" as const, steps: 0, finalText: "" } }; },
+        dispose: async () => { activeSessions.delete(session.header.sessionId); },
+      });
+    }
+    if (serverPort === undefined) return finished("failed", "这个运行环境没有接服务器连接，没有执行。");
+    const supplements: EngineSupplementPort = {
+      has: () => input.hasPendingSupplements(),
+      claim: async () => (await input.claimSupplements()).tasks.map(task => ({ id: task.taskId, content: taskContent(task.content) })),
+    };
+    return Promise.resolve({
+      execute: async () => {
+        input.signal.throwIfAborted();
+        const result = await runRemoteTurn({
+          session, port: serverPort, hostId, hostName, agentId, agentRunId: input.runId, messageId: input.initial.taskId,
+          content: taskContent(input.initial.content), wake: isBackgroundWake(input.initial.content), mode: input.configuration.mode,
+          signal: input.signal, cwd: workspaceRoot, space: { spaceId: info.spaceId, spaceName: info.spaceName }, supplements, ...ports,
+          prompt: async () => board === undefined ? undefined : buildRemotePrompt(session.header.sessionId, { spaces, board, state: remotePromptState, getText: (id, variables) => texts.get(id, variables) }),
+          live: (event: RemoteLiveEvent) => { host.onLiveEvent?.({ ...event, workspaceRoot } as never); },
+        });
+        return { outcome: result.reason === "aborted" ? "cancelled" : result.reason === "completed" ? "completed" : "failed", value: result };
+      },
+      dispose: async () => { activeSessions.delete(session.header.sessionId); },
+    });
+  };
+
+  /**
    * 插件形式（`agent_claude_code`、`agent_codex`）的子会话：包成子智能体管理器要的四个方法。
    * 模型用名册里同一个 Agent 的 `engineModel`；权限跟会话，审批请求挂在派出它的主会话上，用户在主会话里看到。
    */
@@ -369,6 +449,7 @@ function createAgentFactory(ctx: CordisContext, hostReadableFiles: HostReadableF
       const owner = ownerOfSession(input.session);
       const record = owner === undefined ? undefined : await getService(ctx, FACTORY_ROSTER_SERVICE)?.get(owner).catch(() => null);
       if (owner !== undefined && record?.engine !== undefined) return createEngineRun(input, owner, record.engine, record.engineModel);
+      if (owner !== undefined && record?.server !== undefined) return createRemoteRun(input, owner, record.server.hostId, record.name);
       const assembly = await createMainAgent(input.session, { scope: input.scope, mode: input.configuration.mode, budget: input.budget, inputSource: {
         hasPending: () => input.hasPendingSupplements(),
         claim: async () => {

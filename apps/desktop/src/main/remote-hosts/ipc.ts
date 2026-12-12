@@ -1,3 +1,4 @@
+import { listSshHosts } from "./ssh-config";
 import { RemoteArtifacts } from "./artifacts";
 import { RemoteSessionRouter } from "./session-router";
 import type { BrowserWindow } from "electron";
@@ -17,8 +18,8 @@ export function registerRemoteHostIpc(registry: RemoteHostRegistry, hands: Remot
   ipc.handle(contract.hosts.preview, ({ hostId, sessionId, artifactId }) => artifacts().safePreview({ hostId, sessionId }, artifactId));
   ipc.handle(contract.hosts.download, ({ hostId, sessionId, artifactId }) => artifacts().save({ hostId, sessionId }, artifactId));
   ipc.handle(contract.hosts.list, () => registry.list());
-  ipc.handle(contract.hosts.add, input => registry.add(input));
-  ipc.handle(contract.hosts.addByCode, ({ code, requestId, address }) => registry.addByCode(code, requestId || undefined, address || undefined));
+  ipc.handle(contract.hosts.addByCode, ({ code, requestId, address, sshAlias }) => registry.addByCode(code, requestId || undefined, address || undefined, sshAlias || undefined));
+  ipc.handle(contract.hosts.sshHosts, () => listSshHosts());
   ipc.handle(contract.hosts.handList, () => hands.views());
   ipc.handle(contract.hosts.setHandEnabled, ({ connectionId, enabled }) => registry.setHandEnabled(connectionId, enabled));
   ipc.handle(contract.hosts.cancelPairing, ({ requestId }) => registry.cancelPairing(requestId));

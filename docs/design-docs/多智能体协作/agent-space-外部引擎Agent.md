@@ -116,12 +116,14 @@
 
 | | Claude Code | Codex |
 | --- | --- | --- |
-| 可选的模型 | 固定几项：默认、`fable`、`opus`、`sonnet`。这是 CLI 认的别名，总是指向最新的那个 | 问 `codex app-server` 的 `model/list`，列出用户账号能用的模型，不写死 |
-| 推理强度 | `low`、`medium`、`high`、`xhigh`、`max` | 这个模型自己支持的几档（`model/list` 一起给出） |
+| 可选的模型 | 临时起一个 `claude`（stream-json），读 `initialize` 握手回包里的 `models`，列出账号能用的模型，不写死。跳过 CLI 自己的 `default`（界面有「默认」）；名字取说明里「·」前那段，如「Opus 5.5」。握手不调模型、不留会话记录，读完就关 | 问 `codex app-server` 的 `model/list`，列出用户账号能用的模型，不写死 |
+| 推理强度 | 这个模型自己支持的几档（回包里的 `supportedEffortLevels`） | 这个模型自己支持的几档（`model/list` 一起给出） |
 | 怎么传 | 启动参数 `--model`、`--effort` | `turn/start` 的 `model`、`effort` |
 | 选「默认」 | 不传，用 CLI 自己的设置 | 同左 |
 
-本机没装、或者 Codex 列不出模型时，设置里只剩「默认」。
+本机没装、或者列不出模型时（10 秒内没读到），设置里只剩「默认」。
+
+改模型的地方都用这份列表：名册详情的「配置」、Space 成员面板和成员头部的「设置」弹窗。不出现 ActSpace 的模型连接列表——存进 `model` 的值引擎不读（2026-12-09 修：成员设置弹窗之前用的是 ActSpace 的列表）。
 | 一个 Space 一个 | 现有规则已经保证：同一个 Agent 在一个 Space 里只能有一个成员位置 |
 
 协调 Agent 用 `add_member` 拉人时看到的名册摘要里会有这两个 Agent，它可以自己把它们拉进来。

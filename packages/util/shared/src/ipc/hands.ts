@@ -48,5 +48,8 @@ export type RemoteHandSetEnabledInput = { connectionId: string; enabled: boolean
 /**
  * 连接码 `actspace://主机:端口/配对码` 或 `actspace+ssh://别名:端口/配对码`；名称取服务器的主机名（SSH 码取别名）。
  * `address` 是「改用的地址」，只替换直连码的主机部分，端口和配对码不变；SSH 码不用它。
+ * `sshAlias` 指定隧道别名，覆盖连接码的连接方式和名称；指定时忽略 `address`。
  */
-export type AddHostByCodeInput = { code: string; requestId?: string; address?: string };
+export type AddHostByCodeInput = { code: string; requestId?: string; address?: string; sshAlias?: string };
+
+export type SshHostEntry = { readonly alias: string; readonly hostName: string | null };

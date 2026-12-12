@@ -12,12 +12,16 @@ const SEND_FAILED: HostModelFailure = { code: "error", message: "写入失败，
  * 一台服务器的模型修改：编辑 → 写入配置 → 重启服务 → 重新连接。进度由 main 经 `hostModelProgress` 推来
  * （最后一次也是 `hosts.setModel` 的返回值），这里只按 requestId 认自己的那次，并给进行中的一步继续计时。
  */
-export function useHostModelChange({ hostId, connectionId, connected, onCompleted }: {
+export function useHostModelChange({ hostId, connectionId, connected, onCompleted, autoOpen = false, onAutoOpened }: {
   hostId: string;
   connectionId: string;
   connected: boolean;
   /** 三步走完（或重新连接后确认已连上）时调用：刷新列表。 */
   onCompleted: () => Promise<unknown> | void;
+  /** 从「添加服务器」的「配置模型」跳过来：自动展开一次这个编辑区。 */
+  autoOpen?: boolean;
+  /** `autoOpen` 用掉之后调用，让调用方清掉触发位，避免下次渲染重复展开。 */
+  onAutoOpened?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [phase, setPhase] = useState<ModelPhase>("edit");
@@ -47,6 +51,12 @@ export function useHostModelChange({ hostId, connectionId, connected, onComplete
     const unsubscribe = eventsApi.hostModelProgress((value: HostModelProgress) => { if (value.requestId === active.current) settle(value); });
     return () => { mounted.current = false; unsubscribe(); };
   }, [settle]);
+
+  useEffect(() => {
+    if (!autoOpen) return;
+    setOpen(true);
+    onAutoOpened?.();
+  }, [autoOpen, onAutoOpened]);
 
   const running = phase === "applying";
   useEffect(() => {

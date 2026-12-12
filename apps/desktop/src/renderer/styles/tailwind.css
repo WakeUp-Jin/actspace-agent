@@ -94,6 +94,11 @@
   --color-analysis-tool-soft: var(--act-analysis-tool-soft);
   --color-analysis-thinking-soft: var(--act-analysis-thinking-soft);
 
+  --color-terminal-bg: var(--act-color-terminal-bg);
+  --color-terminal-text: var(--act-color-terminal-text);
+  --color-terminal-dim: var(--act-color-terminal-dim);
+  --color-terminal-border: var(--act-color-terminal-border);
+
   /*
    * 字号档位（front-视觉token规范 §5.3）：text-act-xxs … text-act-title。
    * 用独立命名而不覆盖 Tailwind 默认 text-sm 等，避免「text-sm = 14px 还是 13px」的同名歧义；

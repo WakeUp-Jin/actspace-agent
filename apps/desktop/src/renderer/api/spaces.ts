@@ -45,6 +45,11 @@ export async function addSpaceMember(spaceId: string, agentId: string): Promise<
   return unwrapSpaceCall(getBridge().spaces.addMember({ spaceId, agentId }));
 }
 
+/** 服务器成员在这个 Space 里当 Agent（`agent`）还是只当手（`hand`）；下一轮生效。 */
+export async function setSpaceServerMode(spaceId: string, agentId: string, mode: "agent" | "hand"): Promise<void> {
+  return unwrapSpaceCall(getBridge().spaces.setServerMode({ spaceId, agentId, mode }));
+}
+
 export async function removeSpaceMember(spaceId: string, agentId: string): Promise<void> {
   return unwrapSpaceCall(getBridge().spaces.removeMember({ spaceId, agentId }));
 }

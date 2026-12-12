@@ -12,6 +12,8 @@ export {
   TOOL_SPACE_BOARD_VIEW,
   TOOL_SPACE_DELIVERY_VIEW,
   TOOL_SPACE_ENGINE_AVAILABILITY,
+  TOOL_SPACE_REMOTE_PORT,
+  TOOL_SPACE_REMOTE_PORT_ID,
   type EngineAvailabilityService,
   TOOL_SPACE_ROSTER_VIEW,
   TOOL_SPACE_SERVICE,
@@ -29,3 +31,4 @@ export {
   renderSpaceContext,
   workerRoleTextForCommands,
 } from "./texts.js";
+export * from "./definitions.js";

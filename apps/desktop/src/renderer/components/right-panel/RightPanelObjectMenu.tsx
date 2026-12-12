@@ -1,6 +1,6 @@
 import { BookOpen, Eye, GitBranch, GitFork, Layers, MessageSquare, Plus } from "lucide-react";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "../ui/Menu";
-import { useSessionEngine } from "../space/model/use-session-engine";
+import { useSessionNarrowInput } from "../space/model/use-session-engine";
 import { useRightPanel } from "./RightPanelContext";
 import { useOpenSideChat } from "./side-chat/use-open-side-chat";
 
@@ -30,7 +30,7 @@ export function RightPanelObjectMenu({
   const { openTab } = useRightPanel();
   const sideChat = useOpenSideChat(sessionId);
   // 外部引擎会话没有我们这边的上下文窗口，不给「上下文」。
-  const engine = useSessionEngine(sessionId);
+  const engine = useSessionNarrowInput(sessionId);
 
   return (
     <div className="flex items-center [-webkit-app-region:no-drag]">

@@ -103,11 +103,29 @@ export function emitMockHands(clock: MockClock): void {
   clock.emit("hostHandsChanged", mockHandViews(clock.db));
 }
 
-export function createHandsMock(clock: MockClock): Pick<DesktopBridge["hosts"], "handList" | "setHandEnabled" | "addByCode"> {
+/**
+ * 「添加服务器」演示用的两个特殊直连主机：粘贴连接码时主机换成（或「公网地址」填成）这两个值，
+ * 能在 mock 里重现直连失败自动切 SSH、以及过期 / 已用过的连接码两种状态。
+ */
+export const MOCK_PORT_FAIL_HOST = "203.0.113.50";
+export const MOCK_EXPIRED_OR_USED_HOST = "203.0.113.51";
+
+function connectedHand(db: MockDb, host: HostConnection): HostConnection {
+  db.hosts = [...db.hosts, host];
+  seedHand(db, host.id, { role: "hand", enabled: true, tools: MOCK_HAND_TOOLS.slice(0, 9), sandbox: true });
+  return host;
+}
+
+export function createHandsMock(clock: MockClock): Pick<DesktopBridge["hosts"], "handList" | "setHandEnabled" | "addByCode" | "sshHosts"> {
   const { db } = clock;
   const emit = () => clock.emit("hostHandsChanged", mockHandViews(db));
   return {
     handList: async () => mockHandViews(db),
+    sshHosts: async () => [
+      { alias: "EV", hostName: "115.159.41.52" },
+      { alias: "EV2", hostName: "43.142.183.224" },
+      { alias: "my-vps", hostName: "203.0.113.8" },
+    ],
     setHandEnabled: async ({ connectionId, enabled }: RemoteHandSetEnabledInput) => {
       const seed = stateOf(db).get(connectionId);
       const host = db.hosts.find((item) => item.id === connectionId);
@@ -115,26 +133,29 @@ export function createHandsMock(clock: MockClock): Pick<DesktopBridge["hosts"], 
       stateOf(db).set(connectionId, { role: "agent", ...seed, enabled });
       emit();
     },
-    addByCode: async ({ code, address }) => {
+    // 和主进程 registry.addByCode 一样：有 sshAlias，或码本身是 SSH 码，都走 SSH 隧道；否则直连，
+    // 「公网地址」换掉码里的主机。两个特殊主机用来重现直连失败→切 SSH、过期/已用过两种状态。
+    addByCode: async ({ code, requestId, address, sshAlias }) => {
       const parsed = parseConnectionCode(code);
       if (parsed === null) throw new Error("Invalid connection code");
       const id = db.nextId("conn");
-      // 直连码用「改用的地址」换掉主机；SSH 码开隧道到别名，名字就是别名。
-      const host: HostConnection = parsed.kind === "ssh" ? {
-        id,
-        hostId: `${slug(parsed.alias)}-${id}`,
-        name: parsed.alias,
-        endpoint: { kind: "ssh", alias: parsed.alias, port: parsed.port },
-        state: "connected",
-      } : {
-        id,
-        hostId: `${slug(address || parsed.host)}-${id}`,
-        name: address || parsed.host,
-        endpoint: { kind: "wss", url: `ws://${address || parsed.host}:${parsed.port}/host` },
-        state: "connected",
-      };
-      db.hosts = [...db.hosts, host];
-      seedHand(db, id, { role: "hand", enabled: true, tools: MOCK_HAND_TOOLS.slice(0, 9), sandbox: true });
+      if (sshAlias || parsed.kind === "ssh") {
+        const alias = sshAlias || (parsed.kind === "ssh" ? parsed.alias : "");
+        const host = connectedHand(db, { id, hostId: `${slug(alias)}-${id}`, name: alias, endpoint: { kind: "ssh", alias, port: parsed.port }, state: "connected" });
+        clock.emit("hostsChanged", db.hosts);
+        emit();
+        return host;
+      }
+      const targetHost = address || parsed.host;
+      if (targetHost === MOCK_PORT_FAIL_HOST && requestId) {
+        clock.emit("hostPairingProgress", { requestId, stage: "connect", state: "failed", elapsedMs: [0, 0, 0, 0] });
+        throw new Error("connect ECONNREFUSED");
+      }
+      if (targetHost === MOCK_EXPIRED_OR_USED_HOST && requestId) {
+        clock.emit("hostPairingProgress", { requestId, stage: "authenticate", state: "failed", elapsedMs: [40, 0, 0, 0] });
+        throw new Error("Pairing code expired");
+      }
+      const host = connectedHand(db, { id, hostId: `${slug(targetHost)}-${id}`, name: targetHost, endpoint: { kind: "wss", url: `ws://${targetHost}:${parsed.port}/host` }, state: "connected" });
       clock.emit("hostsChanged", db.hosts);
       emit();
       return host;

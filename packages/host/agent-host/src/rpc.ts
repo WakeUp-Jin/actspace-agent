@@ -8,13 +8,15 @@ import type { AgentApplicationContract } from "@actspace/agent-service";
 import type { RuntimeJsonValue, TaskCommand, TaskConfiguration } from "@actspace/shared/runtime-v2";
 import { hostname } from "node:os";
 import { EMPTY_SUBAGENT_TREE, reduceSubagentTree, type SubagentTree } from "@actspace/shared/runtime-v2";
-import { HostError, HostRequestError, SESSION_PANELS, formatHostBusyMessage, integerParam, isRecord, stringParam, type HandCallParams, type HandEvaluateParams, type HostBusyCounts, type HostDescribeResult, type HostMethod, type HostSetModelInput, type HostSetModelResult, type SessionPanelName, type SessionPanelResult } from "@actspace/shared/host-protocol";
+import { HostError, HostRequestError, SESSION_PANELS, parseFilesPlaceParams, parseDeskReplyParams, parseSessionSpaceMember, parseSpaceTurnContext, type FilesPlaceResult, formatHostBusyMessage, integerParam, isRecord, stringParam, type HandCallParams, type HandEvaluateParams, type HostBusyCounts, type HostDescribeResult, type HostMethod, type HostSetModelInput, type HostSetModelResult, type SessionPanelName, type SessionPanelResult } from "@actspace/shared/host-protocol";
 import type { HostHandPort } from "./hand-port.js";
 import type { HostConfig } from "./config.js";
 import type { HostRequestContext } from "./server.js";
 import type { HostApprovalBroker } from "./approval.js";
 import type { HostObservations } from "./observation.js";
 import type { HostUploads } from "./uploads.js";
+import type { HostDesk } from "./desk.js";
+import { placeReceivedFile, type HostSpaceMembers } from "./received.js";
 
 type Params = Readonly<Record<string, unknown>>;
 /** Rewind refusals keep their code in the message so the desktop adapter can show the same wording as a local Session. */
@@ -26,6 +28,19 @@ function rewindHostError(error: unknown): HostError | undefined {
   return undefined;
 }
 
+function parseSpaceMember(value: unknown) {
+  if (!isRecord(value)) throw new HostRequestError("Invalid Space member");
+  fields(value, ["spaceId", "spaceName"]);
+  return parseSessionSpaceMember(value);
+}
+function parseFilesPlaceParamsStrict(params: Params) {
+  fields(params, ["uploadId", "sessionId", "name"]);
+  return parseFilesPlaceParams(params);
+}
+function deskReplyInput(params: Params): Params {
+  fields(params, ["callId", "result", "error"]);
+  return params;
+}
 function fields(input: Params, allowed: readonly string[]): void {
   if (Object.keys(input).some(key => !allowed.includes(key))) throw new HostRequestError("Unexpected Host parameter");
 }
@@ -91,6 +106,10 @@ export interface HostRpcOptions {
   hand?: HostHandPort;
   /** 名册；没有就不接受 `sessions.create` 的 `agentId`。 */
   agents?: import("./lifecycle.js").HostAgentsPort;
+  /** 反向通道和每轮 Space 上下文；没有就不回应 `desk.*`、`files.place`，也不接受 `spaceMember`、`spaceContext`，`host.describe` 不声明 `capabilities.spaceMember`。 */
+  desk?: HostDesk;
+  /** 成员会话属于哪个 Space（`spaceMember` 里的名字）；有 `desk` 时必须给。 */
+  spaceMembers?: HostSpaceMembers;
   /** 服务器的显示名字，默认取主机名。 */
   hostName?: string;
   /** `host.setModel` 的实现；没有就不回应它，`host.describe` 也不声明 `capabilities.setModel`。 */
@@ -124,7 +143,7 @@ export class HostRpc {
   async dispatch(method: HostMethod, params: Params, context: HostRequestContext): Promise<unknown> {
     const { application: app, config, approvals, observations, uploads } = this.options;
     const state = this.options.state();
-    const mutating = ["sessions.create", "sessions.fork", "sessions.update", "tasks.submit", "uploads.begin", "uploads.write", "uploads.finish", "files.reference", "hand.call", "host.setModel"].includes(method)
+    const mutating = ["sessions.create", "sessions.fork", "sessions.update", "tasks.submit", "uploads.begin", "uploads.write", "uploads.finish", "files.reference", "files.place", "hand.call", "host.setModel"].includes(method)
       || (method === "tasks.command" && !["snapshot", "stop", "cancel"].includes(String(params.op)));
     if (state !== "ready" && mutating) throw new HostError(state === "blocked" ? "RECOVERY_BLOCKED" : "MAINTENANCE", "Host is not accepting new work");
     switch (method) {
@@ -137,7 +156,7 @@ export class HostRpc {
           role: config.providers.length ? "agent" : "hand",
           hostName: this.options.hostName ?? config.hostName ?? hostname(),
           platform: { os: process.platform, arch: process.arch },
-          capabilities: { terminal: false, gitReview: false, browser: false, ...(this.options.hand ? { hand: true } : {}), panels: true, ...(this.options.modelWriter ? { setModel: true } : {}) },
+          capabilities: { terminal: false, gitReview: false, browser: false, ...(this.options.hand ? { hand: true } : {}), panels: true, ...(this.options.modelWriter ? { setModel: true } : {}), ...(this.options.desk ? { spaceMember: true } : {}) },
         };
         return described;
       }
@@ -155,13 +174,15 @@ export class HostRpc {
       }
       case "host.unobserve": case "sessions.unobserve": fields(params, ["subscriptionId"]); observations.unobserve(stringParam(params, "subscriptionId", 128), context.connectionId); return null;
       case "sessions.create": {
-        fields(params, ["sessionId", "workspaceId", "agentForm", "agentId"]);
+        fields(params, ["sessionId", "workspaceId", "agentForm", "agentId", "spaceMember"]);
         if (config.defaultModel === undefined) throw noModel();
         const workspace = config.workspaces.find(item => item.id === stringParam(params, "workspaceId", 128));
         if (!workspace) throw new HostError("NOT_FOUND", "Workspace not published by Host");
         if (params.agentForm !== undefined && params.agentForm !== "agent" && params.agentForm !== "chat") throw new HostRequestError("Invalid agent form");
         // 不带 agentId 就是底座会话；带了就在名册里查，查不到明确报错，不悄悄建成底座会话。
-        let ownership: { readonly agentId: string } | undefined;
+        let ownership: { readonly agentId?: string; readonly space?: { readonly spaceId: string; readonly role: "worker" } } | undefined;
+        const member = params.spaceMember === undefined ? undefined : parseSpaceMember(params.spaceMember);
+        if (member && (params.agentId !== undefined || !this.options.desk || !this.options.spaceMembers)) throw new HostRequestError(params.agentId !== undefined ? "A Space member session cannot also name an Agent" : "This Host cannot serve Space members");
         if (params.agentId !== undefined) {
           const agentId = stringParam(params, "agentId", 128);
           if (!this.options.agents) throw new HostError("NOT_FOUND", `Agent ${agentId} cannot be used: this Host has no Agent roster`);
@@ -169,7 +190,9 @@ export class HostRpc {
           if (refused !== null) throw new HostError("NOT_FOUND", refused);
           ownership = { agentId };
         }
+        if (member) ownership = { space: { spaceId: member.spaceId, role: "worker" } };
         const result = await app.createMainSession(params.sessionId === undefined ? randomUUID() : stringParam(params, "sessionId", 128), workspace.path, params.agentForm ?? "agent", undefined, undefined, ownership);
+        if (member) await this.options.spaceMembers!.record(result.sessionId, member);
         await app.taskCommand({ sessionId: result.sessionId, op: "configure", configuration: { model: config.defaultModel } });
         observations.publish("host", { kind: "sessions-changed" }); return result;
       }
@@ -212,11 +235,19 @@ export class HostRpc {
       }
       case "sessions.output": fields(params, ["sessionId", "runId", "afterRevision"]); return this.options.output.page(stringParam(params, "sessionId", 128), stringParam(params, "runId", 128), integerParam(params, "afterRevision", Number.MAX_SAFE_INTEGER));
       case "tasks.submit": {
-        fields(params, ["sessionId", "submissionId", "content", "uploadIds", "fileReferences", "responseAnnotations", "rewind", "agentRunId"]);
+        fields(params, ["sessionId", "submissionId", "content", "uploadIds", "fileReferences", "responseAnnotations", "rewind", "agentRunId", "spaceContext"]);
         if (config.defaultModel === undefined) throw noModel();
         if (typeof params.content !== "string") throw new HostRequestError("Task content must be text");
         const sessionId = stringParam(params, "sessionId", 128), submissionId = stringParam(params, "submissionId", 128);
         const agentRunId = params.agentRunId === undefined ? undefined : stringParam(params, "agentRunId", 128);
+        // 每轮的上下文跟着任务走，不进任务的原始内容（否则每轮不同的上下文会让重复提交判成冲突）；记在内存里，服务器上的上下文源取用。
+        if (params.spaceContext !== undefined) {
+          const desk = this.options.desk;
+          if (!desk) throw new HostRequestError("This Host cannot serve Space members");
+          const context = parseSpaceTurnContext(params.spaceContext);
+          if (!(await app.inspectSession(sessionId)).space) throw new HostError("FORBIDDEN", "Not a Space member session");
+          desk.setTurnContext(sessionId, context);
+        }
         let rewind: { runId: string; expectedThroughSeq: number } | undefined;
         if (params.rewind !== undefined) {
           if (!isRecord(params.rewind)) throw new HostRequestError("Invalid rewind");
@@ -282,6 +313,9 @@ export class HostRpc {
       }
       case "artifacts.describe": fields(params, ["sessionId", "artifactId"]); return (this.options.artifacts ?? uploads).describe(stringParam(params, "sessionId", 128), stringParam(params, "artifactId", 128));
       case "artifacts.read": fields(params, ["sessionId", "artifactId", "offset", "length"]); return (this.options.artifacts ?? uploads).read(stringParam(params, "sessionId", 128), stringParam(params, "artifactId", 128), integerParam(params, "offset", Number.MAX_SAFE_INTEGER), integerParam(params, "length", 262144));
+      case "files.place": return this.#place(parseFilesPlaceParamsStrict(params), context.deviceId);
+      case "desk.reply": this.#desk().reply(parseDeskReplyParams(deskReplyInput(params))); return null;
+      case "desk.pending": fields(params, []); return this.#desk().pending();
       case "sessions.panel": {
         fields(params, ["sessionId", "panel"]);
         const sessionId = stringParam(params, "sessionId", 128), panel = stringParam(params, "panel", 32);
@@ -342,6 +376,21 @@ export class HostRpc {
     if ((this.options.env ?? process.env).INVOCATION_ID === undefined || !this.options.scheduleStop) return { restart: "manual" };
     context.afterReply(() => this.options.scheduleStop!());
     return { restart: "scheduled" };
+  }
+  #desk(): HostDesk {
+    if (!this.options.desk) throw new HostError("FORBIDDEN", "This Host does not serve Space members");
+    return this.options.desk;
+  }
+  /** 电脑发来的文件：把上传完成的暂存复制进成员会话工作区的 `actspace-received/<Space 名>/`，删暂存，返回路径。 */
+  async #place(input: ReturnType<typeof parseFilesPlaceParams>, deviceId: string): Promise<FilesPlaceResult> {
+    const { application: app, config, uploads } = this.options;
+    this.#desk();
+    const snapshot = await app.inspectSession(input.sessionId);
+    if (!snapshot.space || !snapshot.workspaceRoot || !config.workspaces.some(workspace => workspace.path === snapshot.workspaceRoot)) throw new HostError("FORBIDDEN", "Not a Space member session in a published workspace");
+    const member = await this.options.spaceMembers?.get(input.sessionId);
+    if (!member) throw new HostError("FORBIDDEN", "Space of this member session is unknown");
+    const path = await uploads.take(deviceId, input.sessionId, input.uploadId, source => placeReceivedFile({ workspaceRoot: snapshot.workspaceRoot!, spaceName: member.spaceName, name: input.name, source }));
+    return { path };
   }
   #hand(): HostHandPort {
     if (!this.options.hand) throw new HostError("FORBIDDEN", "This Host does not provide hand tools");

@@ -129,6 +129,21 @@ export class HostUploads {
       const next = { ...value, complete: true }; await this.#save(next); return this.#reference(next);
     });
   }
+  /**
+   * 取走一个上传完成、还没挂到任务上的文件：校验归属后把暂存内容交给 `use`，`use` 成功就删掉暂存，失败原样抛出并保留暂存。
+   * `files.place` 用它把文件复制进工作区；`use` 拿到的是暂存文件的路径、长度和摘要。
+   */
+  take<T>(deviceId: string, sessionId: string, id: string, use: (file: { readonly path: string; readonly size: number; readonly sha256: string }) => Promise<T>): Promise<T> {
+    return this.#gate.run(async () => {
+      const value = await this.#read(id); this.#check(value, deviceId, sessionId);
+      if (!value.complete) throw new HostError("CONFLICT", "Upload incomplete");
+      if (value.pins.length) throw new HostError("CONFLICT", "Task attachment cannot be placed");
+      const result = await use({ path: join(this.#directory(id), "content"), size: value.size, sha256: value.sha256 });
+      try { await rm(this.#directory(id), { recursive: true }); } catch (error) { this.#staged = undefined; throw error; }
+      this.#staged?.delete(id);
+      return result;
+    });
+  }
   /** Persist pins before accepting a task; callers reconcile orphan pins against the task ledger. */
   pin(deviceId: string, sessionId: string, ids: readonly string[], submissionId: string): Promise<readonly UploadReference[]> {
     return this.#gate.run(async () => {

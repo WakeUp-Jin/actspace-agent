@@ -112,7 +112,7 @@ describe("ArchiveSpaceDialog", () => {
       "spaces.archive": archive,
     });
     const onOpenChange = vi.fn();
-    const nav: SpaceNav = { openSpace: vi.fn(), openRoster: vi.fn(), openNewSpace: vi.fn(), openChannelSettings: vi.fn() };
+    const nav: SpaceNav = { openSpace: vi.fn(), openRoster: vi.fn(), openNewSpace: vi.fn(), openChannelSettings: vi.fn(), openHostSettings: vi.fn() };
     const user = userEvent.setup();
     render(
       <SpaceNavContext.Provider value={nav}>

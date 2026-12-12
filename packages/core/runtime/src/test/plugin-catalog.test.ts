@@ -32,7 +32,7 @@ describe("plugin catalog", () => {
       "session-checkpoint-policy", "llm-service", "todo-projection", "context-texts", "side-chat", "harness-engineer-prompt", "auto-review", "tools-approval", "sandbox", "sandbox-nono", "sandbox-seatbelt", "tools-runtime", "context-files", "context-engine", "prompt-runtime",
       "context-assembly", "context-system", "context-rules", "context-skills", "context-runtime", "context-conversation", "context-tools", "context-background-tasks",
       "context-disclosure", "compaction-runtime", "filesystem-read", "filesystem-search", "filesystem-write", "web-tools", "deep-search", "remote-hand", "image-generation", "shell-tools",
-      "image-inspection", "document", "todo-tools", "browser-tools", "background-tasks", "subagent-tools", "subagent-codex", "subagent-claude-code", "stats-query", "plugin-manager", "space-tools", "agent-factory",
+      "image-inspection", "document", "todo-tools", "browser-tools", "background-tasks", "subagent-tools", "subagent-codex", "subagent-claude-code", "stats-query", "plugin-manager", "space-tools", "space-remote", "agent-factory",
     ]);
     const rows = new Map(DEFAULT_HARNESS_ENTRIES.map(row => [row[0], row]));
     expect(rows.get("llm-service")).toEqual(["llm-service", ["llm.service", "llm.routes"], ["actspace.host.llm"]]);
@@ -123,5 +123,12 @@ describe("plugin catalog", () => {
     for (const tool of todoTools) expect(kept.has(tool), tool).toBe(false);
     expect(trimmed.members.find(member => member.toolNames.includes("web_search"))?.optionalToolNames).toEqual(["web_search"]);
     expect(agentFormFor([]).members).toHaveLength(MAIN_AGENT_FORM.members.length);
+  });
+  it("space-tools may register only session_history (a server Host): the other Space tools are optional form members", () => {
+    const member = MAIN_AGENT_FORM.members.find(item => item.id === pluginCatalogEntry("space-tools")!.manifest.pluginId)!;
+    const spaceOnly = member.toolNames.filter(name => name !== "session_history");
+    expect(member.toolNames).toContain("session_history");
+    expect(spaceOnly.length).toBeGreaterThan(0);
+    expect([...(member.optionalToolNames ?? [])].sort()).toEqual([...spaceOnly].sort());
   });
 });

@@ -46,6 +46,11 @@ export class HostObservations {
       throw new HostError("CONFLICT", "Session changed during snapshot; retry", true);
     } catch (error) { this.#subscriptions.delete(subscriptionId); throw error; }
   }
+  /** 这个主题现在有没有订阅者（电脑在线的判断依据）。 */
+  hasSubscribers(topic: string): boolean {
+    for (const subscription of this.#subscriptions.values()) if (subscription.topic === topic) return true;
+    return false;
+  }
   unobserve(id: string, connectionId: string): void {
     const subscription = this.#subscriptions.get(id);
     if (subscription && subscription.connectionId !== connectionId) throw new HostError("FORBIDDEN", "Subscription belongs to another connection");

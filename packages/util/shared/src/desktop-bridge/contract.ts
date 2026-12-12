@@ -2,7 +2,7 @@ import type * as S from "../index";
 import type * as RV2 from "../runtime-v2/index";
 import type { RuntimeSessionSnapshot } from "../runtime-v2/projection";
 import type { SessionEventEnvelopeV1 } from "../runtime-v2/session-events";
-import type { AddHostInput, HostArtifactPreview, HostConnection, HostEvent, HostMethod, HostUploadProgress, HostPairingProgress } from "../host-protocol/index";
+import type { HostArtifactPreview, HostConnection, HostEvent, HostMethod, HostUploadProgress, HostPairingProgress } from "../host-protocol/index";
 import { ENGLISH_LEARNING_CHANNELS } from "../english-learning";
 import { HOST_IPC } from "../host-protocol/connections";
 import { RESOURCE_MONITOR_CHANNELS } from "../resource-monitor";
@@ -201,6 +201,7 @@ export const desktopBridgeContract = {
     create: invoke<S.SpaceCreateInput, S.SpaceCallResult<S.SpaceDetail>>(CH.createSpace),
     update: invoke<S.SpaceUpdateRequest, S.SpaceCallResult<S.SpaceRecord>>(CH.updateSpace),
     addMember: invoke<S.SpaceMemberAddRequest, S.SpaceCallResult<S.AddMemberResult>>(CH.addSpaceMember),
+    setServerMode: invoke<S.SpaceServerModeRequest, S.SpaceCallResult<void>>(CH.setSpaceServerMode),
     removeMember: invoke<S.SpaceMemberRemoveRequest, S.SpaceCallResult<void>>(CH.removeSpaceMember),
     previewArchive: invoke<string, S.SpaceCallResult<S.SpaceArchivePreview>>(CH.previewArchiveSpace),
     archive: invoke<string, S.SpaceCallResult<S.SpaceRecord>>(CH.archiveSpace),
@@ -334,7 +335,6 @@ export const desktopBridgeContract = {
   },
   hosts: {
     list: invoke<void, HostConnection[]>(HOST_IPC.list),
-    add: invoke<AddHostInput, HostConnection>(HOST_IPC.add),
     cancelPairing: invoke<{ requestId: string }, void>(HOST_IPC.cancelPairing),
     remove: invoke<string, void>(HOST_IPC.remove),
     reconnect: invoke<string, void>(HOST_IPC.reconnect),
@@ -347,6 +347,7 @@ export const desktopBridgeContract = {
     setHandEnabled: invoke<S.RemoteHandSetEnabledInput, void>(CH.setHostHandEnabled),
     /** 粘贴连接码添加服务器；名称取服务器的主机名。 */
     addByCode: invoke<S.AddHostByCodeInput, HostConnection>(CH.addHostByCode),
+    sshHosts: invoke<void, readonly S.SshHostEntry[]>(CH.sshHosts),
     /** 「用本机的」列表：本机各连接能不能复制到服务器、不能的原因；不带 Key。 */
     modelSources: invoke<void, S.HostModelSourceView[]>(HOST_IPC.modelSources),
     /** 给服务器配置、更换或移除模型（`source: null`）；进度走 `events.hostModelProgress`，返回最后一次进度。 */

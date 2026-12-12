@@ -10,10 +10,13 @@ import { AgentAvatar, SpaceAvatar } from "../avatar/AgentAvatar";
 import { useEngineStatus } from "../model/use-engine";
 import { EngineConfig } from "./EngineConfig";
 import { LoadFailure, LoadingNote } from "./LoadNotice";
+import { useSpaceNav } from "../nav/space-nav-context";
+import { ServerTag } from "./ServerTag";
 import { TemporaryTag } from "./TemporaryTag";
 import { modelLabelOf } from "./agent-model-options";
 import { engineOfAgent, unavailableText } from "./engine-agent";
 import { agoText } from "./roster-format";
+import { isServerAgent, serverModelText, useServerAgentView } from "./server-agent";
 
 const CHIP_CLASS = "inline-flex h-5 items-center whitespace-nowrap rounded-act-xs bg-surface-subtle px-1.75 text-act-xs text-text-muted";
 const PANEL_CLASS = "divide-y divide-line/60 overflow-hidden rounded-act-group border border-line bg-surface";
@@ -40,6 +43,32 @@ function KeyValue({ label, children }: { label: string; children: React.ReactNod
   );
 }
 
+/** 服务器 Agent 的两行信息（界面规范第 23 节）：角色、模型（手没有这一行），模型行尾「去设置」打开 设置 › Agent 服务器 并展开这台。 */
+function ServerNewSessionButton({ agent, onClick }: { agent: AgentRecord; onClick: () => void }) {
+  const view = useServerAgentView(agent);
+  return <Button variant="primary" size="md" disabled={view.role === "hand" || view.state === "removed"} onClick={onClick}><SquarePen size={13} aria-hidden="true" />在它下面新建会话</Button>;
+}
+
+function ServerFacts({ agent }: { agent: AgentRecord }) {
+  const view = useServerAgentView(agent);
+  const { openHostSettings } = useSpaceNav();
+  return (
+    <div className={PANEL_CLASS} data-server-facts>
+      <div className={ROW_CLASS}>
+        <span className="flex-1 text-act-sm text-text-main">角色</span>
+        <span className="text-act-sm text-text-muted">{view.role === "hand" ? "手" : "Agent"}</span>
+      </div>
+      {view.role === "hand" ? null : (
+        <div className={ROW_CLASS}>
+          <span className="flex-1 text-act-sm text-text-main">模型</span>
+          <span className="text-act-sm text-text-muted">{serverModelText(view)}</span>
+          <Button variant="ghost" size="xs" onClick={() => openHostSettings(view.hostId)}>去设置</Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** 详情页（界面规范第 13 节）。读不到时给「返回名册」。 */
 export function AgentDetailView({ agent, models, reloadKey, notify, onBack, onNewSession, onEdit, onDelete, onOpenSession, onOpenSpace, onOpenEvolution }: {
   agent: AgentRecord;
@@ -61,6 +90,8 @@ export function AgentDetailView({ agent, models, reloadKey, notify, onBack, onNe
   const engine = engineOfAgent(agent);
   const engineStatus = useEngineStatus(engine);
   const unavailable = engine !== undefined && engineStatus.status === "ready" && !engineStatus.available;
+  // 服务器 Agent：不能改、不能删，名字旁标「服务器」，手不能在它下面新建会话。
+  const server = isServerAgent(agent);
   // Space 是否已归档：详情只给 Space 名，归档与否从列表取；取不到不影响页面，只是不写「已归档」。
   const [spaces, setSpaces] = useState<ReadonlyMap<string, SpaceSummary>>(new Map());
   useEffect(() => {
@@ -81,16 +112,21 @@ export function AgentDetailView({ agent, models, reloadKey, notify, onBack, onNe
           <h1 className="m-0 flex min-w-0 items-center gap-2 text-act-xl font-semibold text-text-main">
             <span className="min-w-0 truncate">{agent.name}</span>
             {engine ? <TemporaryTag /> : null}
+            {server ? <ServerTag /> : null}
           </h1>
-          {engine ? (
+          {server ? null : engine ? (
             unavailable ? <p className="mt-0.5 text-act-sm leading-relaxed text-warning"><span title={unavailableText(engine, engineStatus.status === "ready" ? engineStatus.reason : undefined)}>不可用</span></p> : null
           ) : (
             <p className="mt-0.5 text-act-sm leading-relaxed text-text-muted">{agent.description || "还没写擅长什么。"}</p>
           )}
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button variant="primary" size="md" disabled={unavailable} title={unavailable && engine ? unavailableText(engine, engineStatus.status === "ready" ? engineStatus.reason : undefined) : undefined} onClick={onNewSession}><SquarePen size={13} aria-hidden="true" />在它下面新建会话</Button>
-          {engine ? null : (
+          {server ? (
+            <ServerNewSessionButton agent={agent} onClick={onNewSession} />
+          ) : (
+            <Button variant="primary" size="md" disabled={unavailable} title={unavailable && engine ? unavailableText(engine, engineStatus.status === "ready" ? engineStatus.reason : undefined) : undefined} onClick={onNewSession}><SquarePen size={13} aria-hidden="true" />在它下面新建会话</Button>
+          )}
+          {engine || server ? null : (
             <>
               <Button variant="secondary" size="md" onClick={onEdit}><Pencil size={13} aria-hidden="true" />编辑</Button>
               <Button variant="danger" size="md" onClick={onDelete}>删除</Button>
@@ -129,6 +165,9 @@ function DetailBody({ agent, detail, models, spaces, engineAvailable, notify, on
   const engine = engineOfAgent(agent);
   return (
     <>
+      {isServerAgent(agent) ? (
+        <div className="mt-6"><ServerFacts agent={agent} /></div>
+      ) : (
       <Section title="配置">
         {engine ? (
           <div className={PANEL_CLASS}>
@@ -153,6 +192,7 @@ function DetailBody({ agent, detail, models, spaces, engineAvailable, notify, on
         </div>
         )}
       </Section>
+      )}
 
       <Section title="名下的记录" aside={`${records.length} 条`}>
         <div className={PANEL_CLASS}>

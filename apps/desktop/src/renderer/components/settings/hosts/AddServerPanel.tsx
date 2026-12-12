@@ -1,20 +1,23 @@
-import { useState } from "react";
-import { Check } from "lucide-react";
-import type { HostEndpoint, HostConnection } from "@actspace/shared/host-protocol";
-import type { RemoteHandView } from "@actspace/shared";
-import { hostsApi } from "../../../api/hosts";
+import type { RemoteHandView, SshHostEntry } from "@actspace/shared";
 import { Button } from "../../ui/Button";
 import { Select } from "../../ui/Select";
-import { cn } from "../../ui/cn";
-import { SettingsInput } from "../SettingsPrimitives";
-import { isPrivateHostAddress } from "@actspace/shared";
-import { addressOverrideValid, connectedSummary, connectionError, describeConnectionCode, extractConnectionCode } from "./host-copy";
-
-import { useHostPairing } from "./use-host-pairing";
+import { SettingTag, SettingsInput } from "../SettingsPrimitives";
+import { CommandBlock } from "./CommandBlock";
+import { ConnectedResult } from "./ConnectedResult";
 import { HostPairingProgress } from "./HostPairingProgress";
-
-type Mode = "code" | "manual";
-export type AddedServer = { readonly connectionId: string; readonly name: string };
+import { RouteSegment } from "./RouteSegment";
+import { useAddServer } from "./use-add-server";
+import {
+  EXPIRED_OR_USED_CODE_MESSAGE,
+  PAIR_AGAIN_COMMAND,
+  connectionError,
+  deployCommand,
+  portFailMessage,
+  routePortLabel,
+  routeSshLabel,
+  sshHostOptionLabel,
+  sshHostSelectOptions,
+} from "./host-copy";
 
 export type AddServerPanelProps = {
   /** 连接成功后调用（刷新列表）。 */
@@ -23,137 +26,170 @@ export type AddServerPanelProps = {
   viewOf: (connectionId: string) => RemoteHandView | undefined;
   /** 列表读取失败的原因（来自连接列表）。 */
   listError: string | null;
+  /** 本机 SSH 配置里的主机，①的「服务器」下拉和②的「SSH 主机」下拉共用同一份。 */
+  sshHosts?: readonly SshHostEntry[];
+  busy?: boolean;
+  onToggleEnabled?: (connectionId: string, enabled: boolean) => void;
+  /** 收起这一组（「完成」按钮）。 */
+  onDone?: () => void;
+  /** 「配置模型」：先收起这一组，再展开列表里这台服务器的模型编辑区。 */
+  onConfigureModel?: (connectionId: string) => void;
+  /** 「新建会话」：关闭设置，新建一个运行位置是这台服务器的会话。 */
+  onCreateSession?: (hostId: string) => void;
 };
 
-const CHIP_CLASS = "inline-flex items-center gap-1 rounded-act-xs bg-surface-subtle px-2 py-0.5 text-act-xs text-text-muted";
-const CHIP_WARN_CLASS = "inline-flex items-center gap-1 rounded-act-xs bg-warning-soft px-2 py-0.5 text-act-xs text-on-warning";
+const STEP_LABEL_CLASS = "mt-0.5 flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full bg-action text-act-xs font-semibold text-on-action";
 const LABEL_CLASS = "block space-y-1.5 text-act-sm text-text-main";
+const ROUTE_LABEL_CLASS = "block text-act-sm font-medium text-text-main";
 
-/** 添加服务器：默认一个连接码输入框（方案 A）；「手动填写地址」「通过 SSH 隧道」是次要入口，沿用原来的表单。 */
-export function AddServerPanel({ onAdded, viewOf, listError }: AddServerPanelProps) {
-  const [mode, setMode] = useState<Mode>("code");
-  const [text, setText] = useState("");
-  const [added, setAdded] = useState<AddedServer | null>(null);
-  const [name, setName] = useState("");
-  const [kind, setKind] = useState<"wss" | "ssh">("wss");
-  const [address, setAddress] = useState("");
-  const [port, setPort] = useState("4317");
-  const [code, setCode] = useState("");
-  const pairing = useHostPairing();
-  const { busy } = pairing;
-  const [error, setError] = useState<string | null>(null);
-  const [publicAddress, setPublicAddress] = useState("");
-  const info = describeConnectionCode(text);
-  const override = info?.kind === "direct" && info.privateAddress ? publicAddress.trim() : "";
-  const overrideOk = addressOverrideValid(text, override);
-  const stillPrivate = info?.kind === "direct" && info.privateAddress && (override === "" || isPrivateHostAddress(override.replace(/^\[|\]$/g, "")));
-
-  const perform = (operation: (requestId: string) => Promise<HostConnection>) => {
-    setError(null); setAdded(null);
-    return pairing.start(operation, async connection => {
-      setText(""); setPublicAddress(""); setCode(""); setName(""); setAddress("");
-      setAdded({ connectionId: connection.id, name: connection.name });
-      try { await onAdded(); } catch (failure) { setError(connectionError(failure)); }
-    });
-  };
-  const progress = pairing.progress ? <HostPairingProgress progress={pairing.progress} tickMs={pairing.tickMs} /> : null;
-  const waitingLabel = pairing.progress?.stage === "credentials" && (pairing.progress.elapsedMs[2] ?? 0) + pairing.tickMs >= 8000 ? "等系统授权…" : "正在连接…";
-  const retry = pairing.progress?.state === "failed" || pairing.progress?.state === "cancelled";
-  const cancel = busy ? <Button variant="secondary" disabled={pairing.cancelling} onClick={() => { void pairing.cancel(); }}>{pairing.cancelling ? "正在取消…" : "取消"}</Button> : null;
-  const openManual = (nextKind: "wss" | "ssh") => { pairing.clear(); setMode("manual"); setKind(nextKind); setAddress(""); setError(null); setAdded(null); };
-  const shownError = error ?? (listError ? connectionError(listError) : null);
+/** 添加服务器：①在本机仓库目录运行部署命令，②粘贴连接码。设计见 front-设置页规范 §9、agent-server-page-demo.html。 */
+export function AddServerPanel({
+  onAdded, viewOf, listError,
+  sshHosts = [], busy: listBusy = false,
+  onToggleEnabled = () => {}, onDone = () => {}, onConfigureModel = () => {}, onCreateSession = () => {},
+}: AddServerPanelProps) {
+  const add = useAddServer({ sshHosts, onAdded });
+  const { info, busy, progress, portFail, expiredOrUsed, added } = add;
   const addedView = added ? viewOf(added.connectionId) : undefined;
+  const shownError = add.error ?? (listError ? connectionError(listError) : null);
+  const retryGeneric = progress?.state === "failed" || progress?.state === "cancelled";
+  const showGenericSubmit = !portFail && !expiredOrUsed;
+  const showRoute = info !== null && !expiredOrUsed;
+  const progressForDisplay = progress && (portFail || expiredOrUsed) ? { ...progress, error: undefined } : progress;
 
-  if (mode === "manual") {
-    return (
-      <form
-        className="space-y-4 px-4 py-4"
-        onChange={() => pairing.clear()}
-        onSubmit={(event) => {
-          event.preventDefault();
-          const endpoint: HostEndpoint = kind === "wss" ? { kind, url: address.trim() } : { kind, alias: address.trim(), port: Number(port) };
-          void perform(requestId => hostsApi.add({ name, endpoint, code, requestId }));
-        }}
-      >
-        <h4 className="text-act-sm font-semibold text-text-main">添加服务器</h4>
-        <label className={LABEL_CLASS}><span>名称</span><SettingsInput disabled={busy} width="full" value={name} onChange={(event) => setName(event.target.value)} required maxLength={128} placeholder="我的云端 Agent" /></label>
-        <div className={LABEL_CLASS}>
-          <span>连接方式</span>
-          <Select ariaLabel="连接方式" disabled={busy} className="w-full" value={kind} onValueChange={(next) => { setKind(next as "wss" | "ssh"); setAddress(""); }} options={[{ value: "wss", label: "WSS" }, { value: "ssh", label: "SSH 隧道" }]} />
+  return (
+    <div className="divide-y divide-line/60">
+      <div className="grid grid-cols-[22px_minmax(0,1fr)] gap-3 px-4 py-4">
+        <span className={STEP_LABEL_CLASS}>1</span>
+        <div className="min-w-0 space-y-3">
+          <h4 className="text-act-sm font-semibold text-text-main">在本机仓库目录运行</h4>
+          {add.deployOptions.length > 0 ? (
+            <label className={LABEL_CLASS}>
+              <span>服务器</span>
+              <Select
+                ariaLabel="服务器" className="w-full max-w-72" value={add.deployHost} onValueChange={add.setDeployHost}
+                options={add.deployOptions.map((entry) => ({ value: entry.alias, label: sshHostOptionLabel(entry) }))}
+              />
+            </label>
+          ) : (
+            <label className={LABEL_CLASS}>
+              <span>SSH 主机</span>
+              <SettingsInput width="md" mono autoComplete="off" autoCapitalize="off" value={add.deployHost} onChange={(event) => add.setDeployHost(event.target.value)} />
+            </label>
+          )}
+          <CommandBlock command={deployCommand(add.deployHost)} />
         </div>
-        <label className={LABEL_CLASS}><span>{kind === "wss" ? "服务器地址" : "SSH 配置别名"}</span><SettingsInput disabled={busy} width="full" value={address} onChange={(event) => setAddress(event.target.value)} required placeholder={kind === "wss" ? "wss://agent.example.com/rpc" : "my-server"} /></label>
-        {kind === "ssh" ? (
-          <label className={LABEL_CLASS}><span>服务器上的 Host 端口</span><SettingsInput disabled={busy} width="full" type="number" min={1} max={65535} value={port} onChange={(event) => setPort(event.target.value)} required /></label>
-        ) : null}
-        <label className={LABEL_CLASS}><span>一次性配对码</span><SettingsInput disabled={busy} width="full" type="password" autoComplete="off" value={code} onChange={(event) => setCode(event.target.value)} required maxLength={128} /></label>
-        {progress}
-        {shownError ? <p role="alert" className="text-act-sm text-on-danger">{shownError}</p> : null}
-        {added ? <ConnectedResult text={connectedSummary(added.name, addedView)} /> : null}
-        <div className="flex flex-wrap items-center gap-3">
-          <Button type="submit" variant="primary" busy={busy} disabled={busy}>{busy ? waitingLabel : retry ? "重试" : "配对并连接"}</Button>
-          {cancel}
-          <Button variant="ghost" disabled={busy} onClick={() => { pairing.clear(); setMode("code"); setError(null); }}>使用连接码</Button>
+      </div>
+      <form className="grid grid-cols-[22px_minmax(0,1fr)] gap-3 px-4 py-4" onSubmit={(event) => { event.preventDefault(); add.submit(); }}>
+        <span className={STEP_LABEL_CLASS}>2</span>
+        <div className="min-w-0 space-y-3">
+          <h4 className="text-act-sm font-semibold text-text-main">粘贴连接码</h4>
+          {!added ? (
+            <>
+              <div className="space-y-1.5">
+                <div className="flex gap-2">
+                  <SettingsInput
+                    ref={add.inputRef} width="full" mono autoComplete="off" autoCapitalize="off"
+                    placeholder="actspace://…" aria-label="连接码" value={add.text} disabled={busy}
+                    invalid={add.bad} onChange={(event) => add.onText(event.target.value)}
+                  />
+                  {showGenericSubmit ? (
+                    <Button type="submit" variant="primary" busy={busy} disabled={busy || !info || add.bad || !add.overrideOk}>
+                      {busy ? "连接中…" : retryGeneric ? "重试" : "连接"}
+                    </Button>
+                  ) : null}
+                </div>
+                {add.bad ? (
+                  <p role="alert" className="text-act-xs text-on-danger">连接码无效，请粘贴服务器上打印的以 actspace:// 或 actspace+ssh:// 开头的整行。</p>
+                ) : info ? (
+                  <div className="flex flex-wrap items-center gap-1.5 text-act-xs" aria-label="解析结果">
+                    <span className="text-text-faint">{info.kind === "ssh" ? "SSH 主机" : "地址"}</span>
+                    <span className={add.needOverride ? "font-mono font-medium text-warning" : "font-mono font-medium text-text-main"}>
+                      {info.kind === "ssh" ? `${info.alias}:${info.port}` : info.address}
+                    </span>
+                    {add.needOverride ? <SettingTag tone="warn">内网</SettingTag> : null}
+                  </div>
+                ) : null}
+              </div>
+
+              {showRoute ? (
+                <div className="space-y-2">
+                  <span className={ROUTE_LABEL_CLASS}>连接方式</span>
+                  <RouteSegment
+                    route={add.route} onChange={add.setRoute} disabled={busy}
+                    directDisabled={info!.kind === "ssh"}
+                    directTag={routePortLabel(info!.port)}
+                    sshTag={routeSshLabel(add.route === "ssh", add.sshAlias)}
+                  />
+                  {add.route === "ssh" ? (
+                    <Select
+                      ariaLabel="SSH 主机" disabled={busy} className="w-full max-w-72" value={add.sshAlias} onValueChange={add.setSshAlias}
+                      options={sshHostSelectOptions(sshHosts, add.sshAlias).map((entry) => ({ value: entry.alias, label: sshHostOptionLabel(entry) }))}
+                    />
+                  ) : null}
+                </div>
+              ) : null}
+
+              {add.needOverride ? (
+                <label className={LABEL_CLASS}>
+                  <span>公网地址</span>
+                  <SettingsInput
+                    width="full" mono autoComplete="off" autoCapitalize="off" disabled={busy}
+                    placeholder={info && info.kind === "direct" ? info.host : ""} value={add.override}
+                    invalid={!add.overrideOk} onChange={(event) => add.setOverride(event.target.value)}
+                  />
+                  {!add.overrideOk ? <p role="alert" className="text-act-xs text-on-danger">只填主机，不带端口和路径。</p> : null}
+                </label>
+              ) : null}
+
+              {progress ? <HostPairingProgress progress={progressForDisplay!} tickMs={add.pairing.tickMs} /> : null}
+
+              {portFail ? (
+                <>
+                  <p role="alert" className="rounded-act-md bg-danger-soft px-3 py-2 text-act-sm text-on-danger">{portFailMessage(add.directAddress)}</p>
+                  <div className="flex items-center gap-2">
+                    <Button variant="secondary" onClick={add.cancelFail}>取消</Button>
+                    <Button variant="primary" onClick={add.submit}>重试</Button>
+                  </div>
+                </>
+              ) : null}
+
+              {expiredOrUsed ? (
+                <>
+                  <p role="alert" className="rounded-act-md bg-danger-soft px-3 py-2 text-act-sm text-on-danger">{EXPIRED_OR_USED_CODE_MESSAGE}</p>
+                  <div className="space-y-1.5">
+                    <span className={ROUTE_LABEL_CLASS}>在服务器上运行</span>
+                    <CommandBlock command={PAIR_AGAIN_COMMAND} />
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Button variant="primary" onClick={add.repaste}>重新粘贴</Button>
+                  </div>
+                </>
+              ) : null}
+
+              {busy ? (
+                <div className="flex items-center gap-2">
+                  <Button variant="secondary" disabled={add.pairing.cancelling} onClick={() => { void add.pairing.cancel(); }}>
+                    {add.pairing.cancelling ? "正在取消…" : "取消"}
+                  </Button>
+                </div>
+              ) : null}
+            </>
+          ) : (
+            <ConnectedResult
+              name={added.name}
+              route={add.route}
+              view={addedView}
+              busy={listBusy}
+              onToggleEnabled={onToggleEnabled}
+              onConfigureModel={() => { onDone(); onConfigureModel(added.connectionId); }}
+              onCreateSession={() => onCreateSession(added.hostId)}
+            />
+          )}
+          {shownError ? <p role="alert" className="text-act-sm text-on-danger">{shownError}</p> : null}
+          {added ? <div className="flex items-center gap-2"><Button variant="primary" onClick={onDone}>完成</Button></div> : null}
         </div>
       </form>
-    );
-  }
-
-  return (
-    <form
-      className="space-y-3 px-4 py-4"
-      onChange={() => pairing.clear()}
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (!info) { setError(connectionError(new Error("Invalid connection code"))); return; }
-        if (!overrideOk) return;
-        void perform(requestId => hostsApi.addByCode({ code: extractConnectionCode(text), requestId, ...(override ? { address: override } : {}) }));
-      }}
-    >
-      <h4 className="text-act-sm font-semibold text-text-main">添加服务器</h4>
-      <label className={LABEL_CLASS}>
-        <span>连接码</span>
-        <SettingsInput
-          disabled={busy} width="full" mono value={text} autoComplete="off" autoCapitalize="off"
-          placeholder="actspace://192.168.1.20:4317/K7QD-M2XP"
-          onChange={(event) => { setText(event.target.value); setPublicAddress(""); setAdded(null); setError(null); }}
-        />
-      </label>
-      {info ? (
-        <div className="flex flex-wrap gap-1.5" aria-label="解析结果">
-          {info.kind === "ssh" ? (
-            <span className={CHIP_CLASS}>SSH 隧道 <b className="font-mono font-medium text-text-main">{info.alias}:{info.port}</b></span>
-          ) : (
-            <span className={stillPrivate ? CHIP_WARN_CLASS : CHIP_CLASS}>地址 <b className={cn("font-mono font-medium", stillPrivate ? "text-on-warning" : "text-text-main")}>{info.address}</b>{info.privateAddress ? " · 内网" : ""}</span>
-          )}
-        </div>
-      ) : null}
-      {info?.kind === "direct" && info.privateAddress ? (
-        <label className={LABEL_CLASS}>
-          <span>公网地址</span>
-          <SettingsInput disabled={busy} width="full" mono value={publicAddress} autoComplete="off" autoCapitalize="off" placeholder={info.host} invalid={!overrideOk} onChange={(event) => setPublicAddress(event.target.value)} />
-        </label>
-      ) : null}
-      {progress}
-      {shownError ? <p role="alert" className="text-act-sm text-on-danger">{shownError}</p> : null}
-      {added ? <ConnectedResult text={connectedSummary(added.name, addedView)} /> : null}
-      <div className="flex flex-wrap items-center gap-3">
-        <Button type="submit" variant="primary" busy={busy} disabled={busy || text.trim() === "" || !overrideOk}>{busy ? waitingLabel : retry ? "重试" : "连接"}</Button>
-        {cancel}
-        <span className="flex items-center gap-1 text-act-xs text-text-faint">
-          <Button variant="ghost" size="xs" disabled={busy} onClick={() => openManual("wss")}>手动填写地址</Button>
-          <span aria-hidden="true">·</span>
-          <Button variant="ghost" size="xs" disabled={busy} onClick={() => openManual("ssh")}>通过 SSH 隧道</Button>
-        </span>
-      </div>
-    </form>
-  );
-}
-
-function ConnectedResult({ text }: { text: string }) {
-  return (
-    <div role="status" className="flex items-center gap-2 rounded-act-md bg-operational-soft px-3 py-2 text-act-sm text-operational">
-      <Check size={14} aria-hidden="true" className="shrink-0" />
-      <span className="min-w-0">{text}</span>
     </div>
   );
 }

@@ -1,6 +1,6 @@
 export { manifest, ROSTER_PLUGIN_ID } from "./manifest.js";
 export { apply, inject, ROSTER_AGENT_RUNTIME_VIEW, ROSTER_CHANGED_EVENT, ROSTER_HOST_VIEW, ROSTER_SESSIONS_VIEW, ROSTER_SPACES_VIEW } from "./plugin.js";
 export { ROSTER_SERVICE } from "./service-keys.js";
-export { AgentRoster, assertCanOwnSession, listLocalAgents, type RosterOptions } from "./service.js";
+export { AgentRoster, assertCanOwnSession, listLocalAgents, type RosterOptions, type ServerAgentInput, type ServerAgentRoster } from "./service.js";
 export { TEXTS } from "./texts.js";
 export { writeAgentRecord } from "./record-file.js";

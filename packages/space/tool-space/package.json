@@ -25,6 +25,11 @@
       "import": "./dist/plugin.js",
       "default": "./dist/plugin.js"
     },
+    "./definitions": {
+      "types": "./dist/definitions.d.ts",
+      "import": "./dist/definitions.js",
+      "default": "./dist/definitions.js"
+    },
     "./entrance-plugin": {
       "types": "./dist/entrance-plugin.d.ts",
       "import": "./dist/entrance-plugin.js",

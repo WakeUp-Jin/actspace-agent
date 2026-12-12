@@ -13,10 +13,15 @@ const PUBLIC = "actspace://115.159.41.52:4317/K7QD-M2XP";
 const SSH = "actspace+ssh://EV:4317/K7QD-M2XP";
 
 const connection = { id: "c", hostId: "h", name: "n", endpoint: { kind: "wss", url: "ws://x/rpc" }, state: "connected" };
-async function paste(text: string, addByCode = vi.fn(async () => connection)) {
+const SSH_HOSTS = [
+  { alias: "EV", hostName: "115.159.41.52" },
+  { alias: "EV2", hostName: "43.142.183.224" },
+  { alias: "my-vps", hostName: "203.0.113.8" },
+];
+async function paste(text: string, addByCode = vi.fn(async () => connection), sshHosts: typeof SSH_HOSTS = []) {
   const user = userEvent.setup();
   setupBridge({ "hosts.addByCode": addByCode } as never);
-  render(<AddServerPanel onAdded={async () => undefined} viewOf={() => undefined} listError={null} />);
+  render(<AddServerPanel onAdded={async () => undefined} viewOf={() => undefined} listError={null} sshHosts={sshHosts} />);
   await user.click(screen.getByLabelText("连接码"));
   await user.paste(text);
   return { user, addByCode, chips: () => screen.getByLabelText("解析结果") };
@@ -25,7 +30,7 @@ async function paste(text: string, addByCode = vi.fn(async () => connection)) {
 describe("粘贴连接码", () => {
   it("内网地址：地址后写「内网」，多一个「公网地址」输入框，占位是码里的主机；留空照样用码里的地址连", async () => {
     const { user, addByCode, chips } = await paste(PRIVATE);
-    expect(chips()).toHaveTextContent("地址 192.168.1.20:4317 · 内网");
+    expect(chips()).toHaveTextContent("地址192.168.1.20:4317内网");
     expect(screen.getByLabelText("公网地址")).toHaveAttribute("placeholder", "192.168.1.20");
     await user.click(screen.getByRole("button", { name: "连接" }));
     await waitFor(() => expect(addByCode).toHaveBeenCalledWith({ code: PRIVATE, requestId: expect.any(String) }));
@@ -53,18 +58,55 @@ describe("粘贴连接码", () => {
 
   it("公网地址的码：没有内网标记，也没有「公网地址」输入框", async () => {
     const { chips } = await paste(PUBLIC);
-    expect(chips()).toHaveTextContent("地址 115.159.41.52:4317");
+    expect(chips()).toHaveTextContent("地址115.159.41.52:4317");
     expect(chips()).not.toHaveTextContent("内网");
     expect(screen.queryByLabelText("公网地址")).not.toBeInTheDocument();
   });
 
-  it("SSH 码：显示「SSH 隧道 别名:端口」，没有「公网地址」，原样交给 addByCode", async () => {
+  it("SSH 码：显示「SSH 主机 别名:端口」，没有「公网地址」，连接方式默认走 SSH 并带上别名", async () => {
     const { user, addByCode, chips } = await paste(SSH);
     expect(within(chips()).getByText("EV:4317")).toBeInTheDocument();
-    expect(chips()).toHaveTextContent("SSH 隧道 EV:4317");
+    expect(chips()).toHaveTextContent("SSH 主机EV:4317");
     expect(screen.queryByLabelText("公网地址")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "连接" }));
-    await waitFor(() => expect(addByCode).toHaveBeenCalledWith({ code: SSH, requestId: expect.any(String) }));
+    await waitFor(() => expect(addByCode).toHaveBeenCalledWith({ code: SSH, requestId: expect.any(String), sshAlias: "EV" }));
+  });
+
+  it("直连码默认「直连」，直连旁写要开的端口；SSH 码默认「走 SSH」，「直连」置灰", async () => {
+    await paste(PUBLIC, undefined, SSH_HOSTS);
+    expect(screen.getByRole("radio", { name: /^直连/ })).toBeChecked();
+    expect(screen.getByRole("radio", { name: /^直连/ })).toHaveTextContent("需开 4317 端口");
+    expect(screen.getByRole("radio", { name: /走 SSH/ })).toHaveTextContent("无需开端口");
+    cleanup();
+    await paste(SSH, undefined, SSH_HOSTS);
+    expect(screen.getByRole("radio", { name: /走 SSH/ })).toBeChecked();
+    expect(screen.getByRole("radio", { name: /^直连/ })).toBeDisabled();
+    expect(screen.getByRole("combobox", { name: "SSH 主机" })).toHaveTextContent("EV");
+  });
+
+  it("直连码手动切「走 SSH」：预选主机地址和码里相同的那台，带 sshAlias 连接", async () => {
+    const { user, addByCode } = await paste(PUBLIC, undefined, SSH_HOSTS);
+    expect(screen.queryByRole("combobox", { name: "SSH 主机" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: /走 SSH/ }));
+    expect(screen.getByRole("combobox", { name: "SSH 主机" })).toHaveTextContent("EV — 115.159.41.52");
+    expect(screen.getByRole("radio", { name: /走 SSH/ })).toHaveTextContent("经 EV");
+    await user.click(screen.getByRole("button", { name: "连接" }));
+    await waitFor(() => expect(addByCode).toHaveBeenCalledWith({ code: PUBLIC, requestId: expect.any(String), sshAlias: "EV" }));
+  });
+
+  it("直连码手动切「走 SSH」时没有地址相同的主机：选第一台", async () => {
+    const { user } = await paste("actspace://198.51.100.9:4317/K7QD-M2XP", undefined, SSH_HOSTS);
+    await user.click(screen.getByRole("radio", { name: /走 SSH/ }));
+    expect(screen.getByRole("combobox", { name: "SSH 主机" })).toHaveTextContent("EV — 115.159.41.52");
+  });
+
+  it("内网地址的「公网地址」只在直连时出现，切到「走 SSH」就没有", async () => {
+    const { user } = await paste(PRIVATE, undefined, SSH_HOSTS);
+    expect(screen.getByLabelText("公网地址")).toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: /走 SSH/ }));
+    expect(screen.queryByLabelText("公网地址")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: /^直连/ }));
+    expect(screen.getByLabelText("公网地址")).toBeInTheDocument();
   });
 });
 

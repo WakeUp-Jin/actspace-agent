@@ -12,6 +12,7 @@ import { SPACE_BOARD_SERVICE } from "@actspace/space-board";
 import { SUBSCRIPTION_SERVICE } from "@actspace/subscription";
 import { HARNESS_EVOLUTION_SERVICE } from "@actspace/harness-engineer";
 import { HEADLESS_RUNNER_SERVICE } from "@actspace/headless";
+import { LOCAL_ENTRANCE_SERVICE } from "@actspace/local-entrance";
 import { AGENT_RUNTIME_SERVICE, SESSION_RUNTIME_SERVICE } from "../service-keys.js";
 
 /**
@@ -40,6 +41,7 @@ export type ProfileServices = {
   readonly "space.service": ServiceOf<typeof SPACE_SERVICE>;
   readonly "space.board": ServiceOf<typeof SPACE_BOARD_SERVICE>;
   readonly "im.subscription": ServiceOf<typeof SUBSCRIPTION_SERVICE>;
+  readonly "local.entrance": ServiceOf<typeof LOCAL_ENTRANCE_SERVICE>;
 };
 
 /**
@@ -62,4 +64,5 @@ export const PROFILE_SERVICE_KEYS: { readonly [K in keyof ProfileServices]: Serv
   "space.service": SPACE_SERVICE,
   "space.board": SPACE_BOARD_SERVICE,
   "im.subscription": SUBSCRIPTION_SERVICE,
+  "local.entrance": LOCAL_ENTRANCE_SERVICE,
 });

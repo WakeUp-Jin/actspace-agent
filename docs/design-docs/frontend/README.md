@@ -64,4 +64,4 @@
 
 ## 资产与 demo
 
-- 规范和 token 为准；demo 只用于选方向，选定后结论写进区域规范、demo 删除。`core-agent-connect-demo.html`（连接服务器与「手」，方向已选、只留选中的，实现验收后删除，见 [种子 Agent 与「手」](../agent-plugin-runtime/agent-core-seed-and-hand.md)）。手机端三份：`mobile-client-demo.html`（风格样张，选定甲）、`mobile-approval-demo.html`（审批卡，选定甲-3）、`mobile-multi-server-demo.html`（多服务器），结论已写进 Web / PWA 规范，实现期间只作参考，验收后删除。已选定方向、等 Electron 复验视觉后就删的 demo 有四份：`context-panel-polish-demo.html`（上下文面板）、`stats-redesign-demo.html`（统计页）、`subagent-compact-demo.html`（子智能体卡片）、`thinking-compact-demo.html`（简化思考过程，选定 D）。
+- 规范和 token 为准；demo 只用于选方向，选定后结论写进区域规范、demo 删除。`core-agent-connect-demo.html`（连接服务器与「手」，方向已选、只留选中的，实现验收后删除，见 [种子 Agent 与「手」](../agent-plugin-runtime/agent-core-seed-and-hand.md)）。`agent-server-page-demo.html`（「Agent 服务器」添加流程，选定甲，结论已写进[设置页规范 §9](front-设置页规范.md#9-agent-服务器)，实现验收后删除）。手机端三份：`mobile-client-demo.html`（风格样张，选定甲）、`mobile-approval-demo.html`（审批卡，选定甲-3）、`mobile-multi-server-demo.html`（多服务器），结论已写进 Web / PWA 规范，实现期间只作参考，验收后删除。已选定方向、等 Electron 复验视觉后就删的 demo 有四份：`context-panel-polish-demo.html`（上下文面板）、`stats-redesign-demo.html`（统计页）、`subagent-compact-demo.html`（子智能体卡片）、`thinking-compact-demo.html`（简化思考过程，选定 D）。

@@ -31,7 +31,7 @@ import {
   useRightPanel,
   type RightPanelTab,
 } from "./right-panel/RightPanelContext";
-import { useSessionEngine } from "./space/model/use-session-engine";
+import { useSessionNarrowInput } from "./space/model/use-session-engine";
 import { useFileFreshness } from "./right-panel/useFileFreshness";
 import { WorkspaceOperationBar } from "./right-panel/WorkspaceOperationBar";
 
@@ -228,7 +228,7 @@ function RightPanelLauncher({
 }) {
   const { openTab, tabs } = useRightPanel();
   const sideChat = useOpenSideChat(sessionId);
-  const engine = useSessionEngine(sessionId);
+  const engine = useSessionNarrowInput(sessionId);
   const collapsedSideChats = useCollapsedSideChats(sessionId, tabs);
   const items: RightPanelLauncherItem[] = [];
   if (!engine && (sideChat.available || sideChat.error)) {

@@ -1,4 +1,5 @@
 import { createDesktopToolHostServices } from "./tool-host-services";
+import { REMOTE_SERVER_PORT_ID, SPACE_SERVER_PORT_ID } from "../remote-hosts/server-agents";
 import { DESKTOP_TRUSTED_GRANT_AUDIENCES } from "./trusted-grant-audiences";
 import type { SpeechHostPort } from "@actspace/english-learning";
 import type { RuntimeHostCapability, RuntimeHostDescriptor, RuntimeJsonValue } from "@actspace/shared/runtime-v2";
@@ -36,6 +37,8 @@ export type DesktopRuntimeBootOptions = {
   readonly chatCompactionTriggerRatio: () => number;
   /** Connected servers and their tools: the data behind the remote-hand proxy tools. */
   readonly remoteHand?: import("@actspace/tool-remote-hand").RemoteHandPorts;
+  /** 服务器 Agent 的两个 Host 端口（远程运行器用、Space 用）。 */
+  readonly serverAgents?: { readonly remoteServer: object; readonly spaceServer: object };
   readonly invocationId: string;
   readonly onToolProgress?: (update: {
     readonly sessionId: string;
@@ -142,6 +145,7 @@ export async function bootDesktopRuntime(options: DesktopRuntimeBootOptions) {
       }),
       // Space opens a git worktree per second-and-later Worker through this; the CLI Host simply has none.
       [WORKTREE_HOST_PORT_ID]: createHostWorktreePort(options.roots),
+      ...(options.serverAgents === undefined ? {} : { [REMOTE_SERVER_PORT_ID]: options.serverAgents.remoteServer, [SPACE_SERVER_PORT_ID]: options.serverAgents.spaceServer }),
       ...createDesktopToolHostServices({ workspaceRoot: options.roots.workspaceRoot, ...(options.remoteHand === undefined ? {} : { remoteHand: options.remoteHand }), tmpRoot: options.roots.tmpRoot, modelRuntime: options.models, readArtifact: (sessionId, artifactId) => artifacts.readForSession(sessionId, artifactId), resolveArtifact: (sessionId, artifactId) => artifacts.resolveForSession(sessionId, artifactId), nonoPath: options.nonoPath, dataRoot: options.roots.dataRoot, ...(options.python === undefined ? {} : { python: options.python }) }),
       [options.module.PROMPT_HOST_PORT_ID]: Object.freeze({
         workspaceRoot: options.roots.workspaceRoot,

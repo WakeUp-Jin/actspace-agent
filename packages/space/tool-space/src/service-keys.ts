@@ -23,7 +23,21 @@ export const TOOL_SPACE_SESSIONS_VIEW = serviceView<{
   getOpen(sessionId: string): { readonly header: { readonly space?: SessionSpaceRef } } | undefined;
 }>(ACTSPACE_SERVICE_IDS.sessionRuntime);
 export const TOOL_SPACE_SPACE_VIEW =
-  serviceView<Pick<SpaceService, "sessionContext" | "deliver" | "addMember" | "suggestKeep">>(SPACE_SERVICE_ID);
+  serviceView<
+    Pick<SpaceService, "sessionContext" | "deliver" | "addMember" | "suggestKeep"> & {
+      /** 成员是手时抛 `SERVER_IS_HAND`（派活前检查）。 */
+      assertCanReceive(spaceId: string, agentId: string): void;
+      /** 这个 Space 里开着的服务器成员（读内存）；协调 Agent 的 `send_file` 只在有时可见。 */
+      openServerMembers(spaceId: string): ReadonlyArray<{ readonly agentId: string; readonly name: string }>;
+      /** 协调 Agent 把电脑上的文件发给服务器成员，返回服务器上的路径。 */
+      sendFileToServer(input: {
+        readonly sessionId: string;
+        readonly path: string;
+        readonly to: string;
+        readonly description?: string;
+      }): Promise<{ readonly path: string }>;
+    }
+  >(SPACE_SERVICE_ID);
 /** 命令入口（`actspace space present`）登记交付：和 `present` 工具走同一份交付清单。 */
 export const TOOL_SPACE_DELIVERY_VIEW = serviceView<{
   recordDelivery(input: { sessionId: string; path: string; description?: string }): Promise<{ deliveryId: string; path: string }>;
@@ -58,3 +72,10 @@ export type EngineAvailabilityService = {
   availability(engine: string): Promise<{ readonly available: boolean; readonly reason?: string }>;
 };
 export const TOOL_SPACE_ENGINE_AVAILABILITY = serviceKey<EngineAvailabilityService>("external-engine.availability");
+
+/**
+ * 服务器的 Host 给 `tool-space-remote` 的端口（id 和 `@actspace/tool-space-remote` 的 `SPACE_REMOTE_HOST_PORT_ID` 是同一个，测试核对）。
+ * 这里只看有没有：有就说明这是服务器，Space 成员的四个工具由 `tool-space-remote` 提供，本插件只留 `session_history`。
+ */
+export const TOOL_SPACE_REMOTE_PORT_ID = "actspace.host.space-remote" as const;
+export const TOOL_SPACE_REMOTE_PORT = serviceKey<unknown>(TOOL_SPACE_REMOTE_PORT_ID);

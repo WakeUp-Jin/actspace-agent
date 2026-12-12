@@ -22,7 +22,7 @@ export function MembersSection({ detail }: { detail: SpaceDetail }) {
         <p className="rounded-act-group border border-line bg-surface px-4 py-3.5 text-act-sm text-text-muted">这个 Space 还没有成员。从名册里加，或者让协调 Agent 去拉。</p>
       ) : (
         <ul className="divide-y divide-line/60 overflow-hidden rounded-act-group border border-line bg-surface">
-          {detail.members.map((member) => <MemberRow key={member.agentId} member={member} onRemove={remove} />)}
+          {detail.members.map((member) => <MemberRow key={member.agentId} member={member} spaceId={spaceId} onRemove={remove} />)}
         </ul>
       )}
       <div className="mt-4">

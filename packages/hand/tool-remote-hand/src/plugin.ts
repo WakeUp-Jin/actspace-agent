@@ -1,5 +1,5 @@
 import { TOOL_RUNTIME_SERVICE } from "@actspace/tool-runtime";
-import { getService, serviceKey, type CordisContext } from "@actspace/cordis-adapter";
+import { getService, provideService, serviceKey, type CordisContext } from "@actspace/cordis-adapter";
 import { REMOTE_HAND_HOST_PORT_ID } from "./manifest.js";
 import { RemoteHandSync } from "./sync.js";
 import type { HostPort } from "./types.js";
@@ -7,6 +7,7 @@ import type { HostPort } from "./types.js";
 export { REMOTE_HAND_HOST_PORT_ID } from "./manifest.js";
 export const REMOTE_HAND_HOST_PORT = serviceKey<HostPort>(REMOTE_HAND_HOST_PORT_ID);
 export type RemoteHandService = { readonly available: boolean; readonly sync?: RemoteHandSync };
+export const REMOTE_HAND_SERVICE = serviceKey<RemoteHandService>("tools.remote-hand");
 
 /**
  * The desktop owns the Host connections, so the server list comes through the Host port. Without the port (any Host that
@@ -17,13 +18,13 @@ export async function apply(ctx: CordisContext): Promise<void> {
   if (!runtime) throw new Error("tool-remote-hand requires tools.runtime.");
   const host = getService(ctx, REMOTE_HAND_HOST_PORT);
   if (!host || !host.available()) {
-    ctx.provide?.("tools.remote-hand", Object.freeze({ available: false } satisfies RemoteHandService));
+    provideService(ctx, REMOTE_HAND_SERVICE, Object.freeze({ available: false }));
     return;
   }
   const ports = await host.createPorts();
   const sync = new RemoteHandSync({ runtime, ports });
   sync.start();
-  ctx.provide?.("tools.remote-hand", Object.freeze({ available: true, sync } satisfies RemoteHandService));
+  provideService(ctx, REMOTE_HAND_SERVICE, Object.freeze({ available: true, sync }));
   ctx.effect?.(() => async () => {
     const results = await Promise.allSettled([sync.dispose()]);
     if (ports.dispose) results.push(...await Promise.allSettled([ports.dispose()]));

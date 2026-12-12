@@ -1,10 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
-import { rm, stat } from "node:fs/promises";
-import { basename, resolve } from "node:path";
+import { link, lstat, mkdir, open, realpath, rm, stat, unlink } from "node:fs/promises";
+import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { createAgentConfig } from "@actspace/harness-repo";
 import { MainAgentInbox } from "@actspace/agent";
+import { HOST_LIMITS } from "@actspace/shared/host-protocol";
 import type { PermissionMode } from "@actspace/shared/runtime-v2";
 import {
+  hostIdOfServerAgent,
   homePath,
   SpaceServiceError,
   type ContextTextGetter,
@@ -37,7 +39,12 @@ import {
 } from "@actspace/shared";
 import type { SessionAdmission } from "@actspace/agent-service";
 import { admissionText, spaceText, type SpaceTextName } from "./texts.js";
-import type { SpaceRuntimePort } from "./ports.js";
+import type {
+  SpaceReceiveFileInput,
+  SpaceRuntimePort,
+  SpaceSendFileToServerInput,
+  SpaceServerPort,
+} from "./ports.js";
 import { SpaceMessages } from "./messages.js";
 import { SpaceDeliveries } from "./deliveries.js";
 import { sessionFacts, type FinishedRun, type SessionFacts } from "./session-state.js";
@@ -69,6 +76,8 @@ export interface SpaceOptions {
   readonly worktrees?: () => HostWorktreePort | undefined;
   /** One-line log for a normal fallback (no Host worktree capability, or git refused); never an error. */
   readonly onNote?: (message: string) => void;
+  /** 桌面主进程给的服务器端口（查连接状态和能力、把文件发到服务器）；每次用的时候才取。没有时服务器 Agent 加不进 Space。 */
+  readonly servers?: () => SpaceServerPort | undefined;
 }
 /** Permission a Space starts with, and the one an un-upgraded Space is upgraded to (design spec 3.1 / 3.4). */
 const DEFAULT_MEMBER_PERMISSION: PermissionMode = "auto-review";
@@ -119,12 +128,18 @@ export class SpaceManager implements SpaceService {
         const gone = this.#agents.get(change.agentId);
         if (gone) this.#departed.set(change.agentId, gone);
         this.#agents.delete(change.agentId);
-        for (const state of this.#states.values())
-          if (state.record.members.some((m) => m.agentId === change.agentId))
-            void this.removeMember(state.record.id, change.agentId).catch((error) => this.options.onError?.(error));
+        // 服务器被移除：成员留着（状态「服务器已移除」），只能由用户移出；别的 Agent 被删就连成员一起移出。
+        if (hostIdOfServerAgent(change.agentId) === null)
+          for (const state of this.#states.values())
+            if (state.record.members.some((m) => m.agentId === change.agentId))
+              void this.removeMember(state.record.id, change.agentId).catch((error) => this.options.onError?.(error));
       } else {
         this.#agents.set(change.agent.id, change.agent);
         if (change.type === "promoted") this.#clearKeep(change.agent.id);
+        // 服务器后来去掉了模型：开着的成员变成手，下一轮不再跑。
+        if (change.type === "updated" && change.agent.server && change.agent.model === null)
+          this.#serverLostModel(change.agent.id);
+        if (change.agent.server) this.#syncServerName(change.agent);
       }
       for (const state of this.#states.values()) {
         this.#refresh(state);
@@ -176,10 +191,11 @@ export class SpaceManager implements SpaceService {
             const interrupted: FinishedRun = { ...facts.running, outcome: "interrupted", reply: facts.reply };
             await this.#notify(id, interrupted);
           } else if (facts.finished?.outcome === "interrupted") await this.#notify(id, facts.finished);
-          await runtime.wakePendingSessions([id], {
-            resumePaused: true,
-            prepare: (s) => this.#prepare(state, s.header.sessionId, s),
-          });
+          if (!this.#serverHeld(state.record, id))
+            await runtime.wakePendingSessions([id], {
+              resumePaused: true,
+              prepare: (s) => this.#prepare(state, s.header.sessionId, s),
+            });
           await this.sessionChanged(id);
         } catch (error) {
           this.options.onError?.(error);
@@ -230,14 +246,17 @@ export class SpaceManager implements SpaceService {
       created.push(coordinator);
       // A failed switch fails the whole create: the catch below retires every session made so far.
       await runtime.setPermissionMode(coordinator, DEFAULT_MEMBER_PERMISSION);
-      const members = [];
+      const members: SpaceMember[] = [];
       for (const agent of agents) {
+        const serverMode = this.#serverModeFor(agent);
         const worker = await this.#createWorker(
           id,
           draft.workDir,
           agent.id,
-          members.length === 0,
+          // 服务器成员不占工作目录，也不建工作树：只数本机成员。
+          members.filter((m) => m.location === "local").length === 0,
           DEFAULT_MEMBER_PERMISSION,
+          serverMode !== undefined,
         );
         undo.push(worker.undo);
         created.push(worker.sessionId);
@@ -245,7 +264,8 @@ export class SpaceManager implements SpaceService {
           agentId: agent.id,
           sessionId: worker.sessionId,
           addedBy: "user" as const,
-          location: "local" as const,
+          location: serverMode ? ("server" as const) : ("local" as const),
+          ...(serverMode ? { serverMode, displayName: agent.name } : {}),
           joinedAt: new Date().toISOString(),
           ...(worker.worktree ? { worktree: worker.worktree } : {}),
         });
@@ -326,6 +346,8 @@ export class SpaceManager implements SpaceService {
       this.#agents.set(agent.id, agent);
       const existing = state.record.members.find((m) => m.agentId === agent.id);
       if (existing) return { member: existing, agent, created: false };
+      // 服务器 Agent：先问服务器支不支持当成员，旧服务器在这里拦住，不建会话。
+      const serverMode = this.#serverModeFor(agent);
       let sessionId: string | undefined;
       let undoWorktree: (() => Promise<void>) | undefined;
       try {
@@ -336,8 +358,9 @@ export class SpaceManager implements SpaceService {
           id,
           state.record.workDir,
           agent.id,
-          state.record.members.length === 0,
+          state.record.members.filter((m) => m.location === "local").length === 0,
           state.record.memberPermission ?? DEFAULT_MEMBER_PERMISSION,
+          serverMode !== undefined,
         );
         sessionId = worker.sessionId;
         undoWorktree = worker.undo;
@@ -345,7 +368,8 @@ export class SpaceManager implements SpaceService {
           agentId: agent.id,
           sessionId,
           addedBy: input.addedBy,
-          location: "local" as const,
+          location: serverMode ? ("server" as const) : ("local" as const),
+          ...(serverMode ? { serverMode, displayName: agent.name } : {}),
           joinedAt: new Date().toISOString(),
           ...(worker.worktree ? { worktree: worker.worktree } : {}),
         };
@@ -463,9 +487,10 @@ export class SpaceManager implements SpaceService {
       for (const sessionId of this.#sessionIds(state.record)) {
         this.#holds.get(sessionId)?.();
         this.#holds.delete(sessionId);
-        await this.options
-          .runtime()
-          .wakePendingSessions([sessionId], { resumePaused: true, prepare: (s) => this.#prepare(state, sessionId, s) });
+        if (!this.#serverHeld(state.record, sessionId))
+          await this.options
+            .runtime()
+            .wakePendingSessions([sessionId], { resumePaused: true, prepare: (s) => this.#prepare(state, sessionId, s) });
       }
       // Sessions are released now, so an old Space that was archived before the upgrade gets it here.
       await this.#upgradePermission(state).catch((error) => this.options.onError?.(error));
@@ -552,6 +577,7 @@ export class SpaceManager implements SpaceService {
               deliveredBy: this.#deliverer(state, entry.agentId),
               sessionId: entry.sessionId,
               exists,
+              ...(entry.from ? { from: entry.from } : {}),
             };
           }),
         )),
@@ -632,13 +658,27 @@ export class SpaceManager implements SpaceService {
   #deliver(request: SpaceDeliverRequest, stableId?: string) {
     return this.#mutate(request.spaceId, async (state) => {
       this.#active(state);
+      // 手不收信：先于任何写入拒绝，派活的任务也就不会留在看板上。
+      if (request.kind === "agent")
+        for (const party of request.to) {
+          const member = party.kind === "agent" ? state.record.members.find((m) => m.agentId === party.agentId) : undefined;
+          if (member?.location === "server" && member.serverMode === "hand")
+            throw new SpaceServiceError(
+              "SERVER_IS_HAND",
+              this.#t("serverIsHand", { name: this.#agents.get(member.agentId)?.name ?? member.agentId }),
+            );
+        }
       const runtime = this.options.runtime();
       return state.log.deliver(
         state.record,
         request,
         {
           ...runtime,
-          wakeSession: (id, opts) => runtime.wakeSession(id, { ...opts, prepare: (s) => this.#prepare(state, id, s) }),
+          // 服务器连不上的成员：信留在信箱里，不叫醒；连回来时 `wakeServerMembers` 再叫。
+          wakeSession: (id, opts) =>
+            this.#serverHeld(state.record, id)
+              ? Promise.resolve()
+              : runtime.wakeSession(id, { ...opts, prepare: (s) => this.#prepare(state, id, s) }),
         },
         (entry) => this.#emit(state.record.id, { type: "message", entry }),
         stableId,
@@ -910,6 +950,7 @@ export class SpaceManager implements SpaceService {
     agentId: string,
     first: boolean,
     permission: PermissionMode,
+    server = false,
   ): Promise<{ sessionId: string; worktree?: SpaceMemberWorktree; undo: () => Promise<void> }> {
     const ownership = { agentId, space: { spaceId, role: "worker" as const } };
     const runtime = this.options.runtime();
@@ -926,7 +967,8 @@ export class SpaceManager implements SpaceService {
       }
       return sessionId;
     };
-    if (first || !workDir) return { sessionId: await create(workDir), undo: nothing };
+    // 服务器成员只在电脑上放一条记录会话，不建工作树：它的工作目录在服务器上。
+    if (server || first || !workDir) return { sessionId: await create(workDir), undo: nothing };
     const port = this.options.worktrees?.();
     if (!port) {
       this.options.onNote?.(
@@ -988,8 +1030,15 @@ export class SpaceManager implements SpaceService {
     await this.#save(state, freezeSpace({ ...state.record, memberPermission: DEFAULT_MEMBER_PERMISSION }));
   }
   async #prepare(state: State, id: string, session: Parameters<SpaceRuntimePort["prepare"]>[0]): Promise<void> {
-    const owner = state.record.members.find((m) => m.sessionId === id)?.agentId;
-    const model = owner ? ((await this.options.roster.get(owner))?.model ?? null) : state.record.coordinator.model;
+    const member = state.record.members.find((m) => m.sessionId === id);
+    const owner = member?.agentId;
+    // 服务器成员的模型在服务器上，本机这条会话不配模型。
+    const model =
+      member?.location === "server"
+        ? null
+        : owner
+          ? ((await this.options.roster.get(owner))?.model ?? null)
+          : state.record.coordinator.model;
     if (owner && !(await this.options.roster.get(owner)))
       throw new SpaceServiceError("NOT_FOUND", `Agent ${owner} no longer exists.`);
     await this.options.runtime().prepare(session, model);
@@ -1004,13 +1053,14 @@ export class SpaceManager implements SpaceService {
       space: record,
       coordinator: { ...record.coordinator, ...status(record.coordinator.sessionId) },
       members: record.members.map((m) => {
-        const a = this.#agents.get(m.agentId);
+        // 服务器已移除：名册里没了，名字用刚才留下的（重启后只剩 id）。
+        const a = this.#agents.get(m.agentId) ?? (m.location === "server" ? this.#departed.get(m.agentId) : undefined);
         return {
           ...m,
-          name: a?.name ?? m.agentId,
+          name: a?.name ?? m.displayName ?? m.agentId,
           description: a?.description ?? "",
           avatar: a?.avatar ?? 0,
-          local: a?.scope !== "global",
+          local: m.location === "server" ? false : a?.scope !== "global",
           ...status(m.sessionId),
         };
       }),
@@ -1056,6 +1106,225 @@ export class SpaceManager implements SpaceService {
     this.#refresh(state);
     this.#emit(record.id, { type: "space-changed", space: record });
     this.#emitSummary(state, "updated");
+  }
+  /** 服务器成员现在不该被叫醒：它是手，或者服务器连不上。本机成员和协调 Agent 永远不是。 */
+  #serverHeld(record: SpaceRecord, sessionId: string): boolean {
+    const member = record.members.find((m) => m.sessionId === sessionId);
+    if (member?.location !== "server") return false;
+    if (member.serverMode === "hand") return true;
+    const hostId = hostIdOfServerAgent(member.agentId);
+    return hostId === null || this.options.servers?.()?.status(hostId)?.state !== "connected";
+  }
+  /**
+   * 加服务器 Agent 进 Space 前问服务器：没有这台服务器或没有端口拦住；旧服务器（`host.describe` 的能力里没有 `spaceMember`）拦住。
+   * 返回成员的初始状态：模型已配是 `agent`，没配是 `hand`；不是服务器 Agent 返回 undefined。
+   */
+  #serverModeFor(agent: AgentRecord): "agent" | "hand" | undefined {
+    if (!agent.server) return undefined;
+    const status = this.options.servers?.()?.status(agent.server.hostId);
+    if (!status) throw new SpaceServiceError("NOT_FOUND", this.#t("serverUnavailable", { name: agent.name }));
+    if (!status.spaceMember) throw new SpaceServiceError("SERVER_TOO_OLD", this.#t("serverTooOld"));
+    return agent.model ? "agent" : "hand";
+  }
+  /** 用户在 Space 设置 › 成员里切服务器成员的开关。协调 Agent 没有这个入口。下一轮生效：正在跑的这一轮不受影响。 */
+  setServerMode(id: string, agentId: string, mode: "agent" | "hand"): Promise<void> {
+    if (mode !== "agent" && mode !== "hand") throw new SpaceServiceError("INVALID_ARGUMENT", `Invalid server mode: ${String(mode)}`);
+    return this.#mutate(id, async (state) => {
+      this.#active(state);
+      await this.#setMode(state, agentId, mode);
+    });
+  }
+  /** 在 Space 的写队列里调用。 */
+  async #setMode(state: State, agentId: string, mode: "agent" | "hand"): Promise<void> {
+    const member = state.record.members.find((m) => m.agentId === agentId);
+    const name = this.#agents.get(agentId)?.name ?? agentId;
+    if (!member || member.location !== "server")
+      throw new SpaceServiceError("INVALID_ARGUMENT", this.#t("serverMemberOnly", { name }));
+    if (member.serverMode === mode) return;
+    if (mode === "agent" && !this.#agents.get(agentId)?.model)
+      throw new SpaceServiceError("INVALID_ARGUMENT", this.#t("serverNoModel", { name }));
+    await this.#save(
+      state,
+      freezeSpace({
+        ...state.record,
+        members: state.record.members.map((m) => (m.agentId === agentId ? { ...m, serverMode: mode } : m)),
+      }),
+    );
+    this.#emit(state.record.id, { type: "members-changed", members: this.#detail(state).members });
+    // 刚打开：它信箱里已有的信现在叫醒它。
+    if (mode === "agent" && !this.#serverHeld(state.record, member.sessionId))
+      await this.options
+        .runtime()
+        .wakePendingSessions([member.sessionId], {
+          resumePaused: true,
+          prepare: (s) => this.#prepare(state, member.sessionId, s),
+        });
+  }
+  /** 服务器去掉了模型：它在每个 Space 里开着的成员变成手。名册监听调用，不等结果。 */
+  /** 服务器 Agent 改名：成员记录里存的显示名跟着改（服务器移除后名字靠它）。 */
+  #syncServerName(agent: AgentRecord): void {
+    for (const state of this.#states.values())
+      if (state.record.members.some((m) => m.agentId === agent.id && m.location === "server" && m.displayName !== agent.name))
+        void this.#mutate(state.record.id, async (current) => {
+          if (!current.record.members.some((m) => m.agentId === agent.id && m.location === "server" && m.displayName !== agent.name)) return;
+          await this.#save(
+            current,
+            freezeSpace({
+              ...current.record,
+              members: current.record.members.map((m) => (m.agentId === agent.id && m.location === "server" ? { ...m, displayName: agent.name } : m)),
+            }),
+          );
+        }).catch((error) => this.options.onError?.(error));
+  }
+  #serverLostModel(agentId: string): void {
+    for (const state of this.#states.values())
+      if (state.record.members.some((m) => m.agentId === agentId && m.serverMode === "agent"))
+        void this.#mutate(state.record.id, (current) => this.#setMode(current, agentId, "hand")).catch((error) =>
+          this.options.onError?.(error),
+        );
+  }
+  /** 派活前先问一声：这个成员收不收信（手不收）。不收就抛 `SERVER_IS_HAND`，派活不会在看板上留下任务。读内存。 */
+  assertCanReceive(spaceId: string, agentId: string): void {
+    const member = this.#states.get(spaceId)?.record.members.find((m) => m.agentId === agentId);
+    if (member?.location === "server" && member.serverMode === "hand")
+      throw new SpaceServiceError("SERVER_IS_HAND", this.#t("serverIsHand", { name: this.#agents.get(agentId)?.name ?? agentId }));
+  }
+  /** 一个 Space 里开着的服务器成员（Worker Agent 状态）；协调 Agent 的 `send_file` 只在有这样的成员时可见。读内存。 */
+  openServerMembers(spaceId: string): ReadonlyArray<{ readonly agentId: string; readonly name: string }> {
+    const state = this.#states.get(spaceId);
+    if (!state || state.record.state !== "active") return [];
+    return state.record.members
+      .filter((m) => m.location === "server" && m.serverMode === "agent")
+      .map((m) => ({ agentId: m.agentId, name: this.#agents.get(m.agentId)?.name ?? m.agentId }));
+  }
+  /**
+   * 服务器连回来了：叫醒信箱里有信的服务器成员（开着的）。桌面主进程在连接恢复时调。
+   * 返回检查了几个成员；没信的成员 `wakePendingSessions` 自己什么都不做。
+   */
+  async wakeServerMembers(hostId: string): Promise<number> {
+    await this.ready();
+    let checked = 0;
+    for (const state of this.#states.values()) {
+      if (state.record.state !== "active") continue;
+      for (const member of state.record.members) {
+        if (member.location !== "server" || member.serverMode !== "agent" || hostIdOfServerAgent(member.agentId) !== hostId) continue;
+        checked += 1;
+        try {
+          await this.options.runtime().wakePendingSessions([member.sessionId], {
+            resumePaused: true,
+            prepare: (s) => this.#prepare(state, member.sessionId, s),
+          });
+        } catch (error) {
+          this.options.onError?.(error);
+        }
+      }
+    }
+    return checked;
+  }
+  /**
+   * 收服务器发来的文件：写进 `spaces/<id>/received/<服务器名>/`，重名在扩展名前加 ` (2)`，校验大小和 sha256，
+   * 在库里记一条交付（发送者是这个成员，`from` 是服务器）。名字、Space、服务器都从成员会话认出来。
+   */
+  async receiveServerFile(input: SpaceReceiveFileInput): Promise<{ path: string; deliveryId: string }> {
+    await this.ready();
+    const ref = this.#bySession.get(input.sessionId);
+    if (!ref?.agentId) throw new SpaceServiceError("NOT_MEMBER", this.#t("serverMemberOnly", { name: input.sessionId }));
+    return this.#mutate(ref.spaceId, async (state) => {
+      this.#active(state);
+      const member = state.record.members.find((m) => m.sessionId === input.sessionId);
+      const hostId = member ? hostIdOfServerAgent(member.agentId) : null;
+      const name = member ? (this.#agents.get(member.agentId)?.name ?? member.agentId) : input.sessionId;
+      if (!member || member.location !== "server" || hostId === null)
+        throw new SpaceServiceError("INVALID_ARGUMENT", this.#t("serverMemberOnly", { name }));
+      if (member.serverMode !== "agent") throw new SpaceServiceError("SERVER_IS_HAND", this.#t("serverMemberClosed", { name }));
+      if (!Number.isSafeInteger(input.size) || input.size < 0 || input.size > HOST_LIMITS.fileBytes)
+        throw new SpaceServiceError("INVALID_ARGUMENT", this.#t("fileTooLarge", { limit: String(HOST_LIMITS.fileBytes / 1024 / 1024), path: input.name }));
+      const dir = join(homePath(this.options.dataRoot, "spaces", state.record.id), "received", safeSegment(name, hostId));
+      await mkdir(dir, { recursive: true });
+      const staging = join(dir, `.${randomUUID()}.part`);
+      const hash = createHash("sha256");
+      let bytes = 0;
+      const handle = await open(staging, "wx", 0o600);
+      try {
+        for await (const chunk of input.chunks) {
+          bytes += chunk.byteLength;
+          if (bytes > input.size) break;
+          hash.update(chunk);
+          await handle.write(chunk);
+        }
+      } finally {
+        await handle.close();
+      }
+      if (bytes !== input.size || hash.digest("hex") !== input.sha256.toLowerCase()) {
+        await rm(staging, { force: true });
+        throw new SpaceServiceError("INVALID_ARGUMENT", this.#t("fileCorrupt"));
+      }
+      try {
+        const path = await claimName(staging, dir, safeSegment(input.name, "file"));
+        const deliveryId = randomUUID();
+        await state.deliveries.record(input.sessionId, member.agentId, [{ path, callId: deliveryId, at: new Date().toISOString() }], { hostId });
+        return { path, deliveryId };
+      } finally {
+        await rm(staging, { force: true });
+      }
+    });
+  }
+  /**
+   * 协调 Agent 的 `send_file`：电脑上 Space 工作目录或库里的普通文件发给 Space 里开着的服务器成员。
+   * 路径检查（真实路径、不跟符号链接、普通文件、20 MiB）在这里做，传输交给桌面主进程的端口。返回文件在服务器上的路径。
+   */
+  async sendFileToServer(input: SpaceSendFileToServerInput): Promise<{ path: string; size: number }> {
+    await this.ready();
+    const ref = this.#bySession.get(input.sessionId);
+    if (!ref || ref.agentId) throw new SpaceServiceError("NOT_MEMBER", this.#t("serverMemberOnly", { name: input.sessionId }));
+    const state = this.#states.get(ref.spaceId);
+    if (!state) throw new SpaceServiceError("NOT_FOUND", this.#t("spaceNotFound", { id: ref.spaceId }));
+    this.#active(state);
+    const matches = state.record.members.filter((m) => m.agentId === input.to || this.#agents.get(m.agentId)?.name === input.to);
+    const member = matches.length === 1 ? matches[0] : undefined;
+    const name = member ? (this.#agents.get(member.agentId)?.name ?? member.agentId) : input.to;
+    const hostId = member ? hostIdOfServerAgent(member.agentId) : null;
+    if (!member || member.location !== "server" || hostId === null)
+      throw new SpaceServiceError("INVALID_ARGUMENT", this.#t("serverMemberOnly", { name }));
+    if (member.serverMode !== "agent") throw new SpaceServiceError("SERVER_IS_HAND", this.#t("serverMemberClosed", { name }));
+    const port = this.options.servers?.();
+    if (port?.status(hostId)?.state !== "connected")
+      throw new SpaceServiceError("DELIVERY_FAILED", this.#t("serverOffline", { name }));
+    const { path: filePath, size } = await this.#sendableFile(state, input.path);
+    const placed = await port.sendFile({
+      hostId,
+      spaceId: state.record.id,
+      spaceName: state.record.name,
+      memberSessionId: member.sessionId,
+      filePath,
+      name: basename(filePath),
+      ...(input.description ? { description: input.description } : {}),
+    });
+    // 字节数是这里 lstat 量出来的，端口只回服务器上的路径；带上它，工具卡片才能显示「· 2 KB」。
+    return { path: placed.path, size };
+  }
+  /** 工作目录或库（交付记录、`received/`）里的普通文件：真实路径在范围内，路径本身不是符号链接，大小不超限。返回真实路径和字节数。 */
+  async #sendableFile(state: State, input: string): Promise<{ path: string; size: number }> {
+    const denied = () => new SpaceServiceError("INVALID_ARGUMENT", this.#t("fileNotAllowed", { path: input }));
+    if (typeof input !== "string" || !input.trim()) throw denied();
+    const base = state.record.workDir ?? this.options.defaultWorkDir ?? process.cwd();
+    const target = resolve(base, input);
+    const info = await lstat(target).catch(() => undefined);
+    if (!info?.isFile()) throw denied();
+    const real = await realpath(target);
+    const roots = [base, join(homePath(this.options.dataRoot, "spaces", state.record.id), "received")];
+    let allowed = false;
+    for (const root of roots) {
+      const realRoot = await realpath(root).catch(() => undefined);
+      if (realRoot && (real === realRoot || real.startsWith(realRoot + sep))) allowed = true;
+    }
+    if (!allowed)
+      for (const entry of state.deliveries.entries())
+        if (entry.path === target || (await realpath(entry.path).catch(() => undefined)) === real) allowed = true;
+    if (!allowed) throw denied();
+    if (info.size > HOST_LIMITS.fileBytes)
+      throw new SpaceServiceError("INVALID_ARGUMENT", this.#t("fileTooLarge", { limit: String(HOST_LIMITS.fileBytes / 1024 / 1024), path: input }));
+    return { path: real, size: info.size };
   }
   /** What the left rail shows for one Space. `awaitingDecision` only counts things the user can still act on, so an archived Space is 0. */
   #summary(state: State): SpaceSummary {
@@ -1237,5 +1506,31 @@ export class SpaceManager implements SpaceService {
     this.#holds.clear();
     this.#contexts.clear();
     this.#listeners.clear();
+  }
+}
+
+/** 目录名或文件名的一段：不留路径分隔符、控制字符和开头的点；空了用 `fallback`。 */
+function safeSegment(value: string, fallback: string): string {
+  const cleaned = value
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\\/\u0000-\u001f]/g, "_")
+    .replace(/^\.+/, "")
+    .trim();
+  return cleaned && cleaned !== ".." ? cleaned.slice(0, 120) : fallback;
+}
+/** 把暂存文件放到 `dir/<name>`；重名在扩展名前加 ` (2)`、` (3)`。用硬链接占名字，两个同时来的文件不会互相覆盖。 */
+async function claimName(staging: string, dir: string, name: string): Promise<string> {
+  const ext = extname(name),
+    stem = ext ? name.slice(0, -ext.length) : name;
+  for (let n = 1; ; n += 1) {
+    const candidate = join(dir, n === 1 ? name : `${stem} (${n})${ext}`);
+    if (dirname(candidate) !== dir) throw new SpaceServiceError("INVALID_ARGUMENT", "Invalid file name.");
+    try {
+      await link(staging, candidate);
+      await unlink(staging);
+      return candidate;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    }
   }
 }

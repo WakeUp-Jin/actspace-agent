@@ -1,0 +1,236 @@
+<!doctype html>
+<!-- 文档状态：临时演示（2026-12-04，第三版）。Space 右栏「动态」：按情况区分（一对一 / 一对多 / 发给全部 / 外部 / 系统 / 等你决定），正文可展开；数据为 mock，定稿后删除。 -->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Space 动态列表</title>
+<style>
+:root {
+  --bg: #f1f1ef; --surface: #ffffff; --subtle: #f1f1ef; --selected: #e9e9e6; --hover: #f4f4f2;
+  --line: #e6e6e1; --line-strong: #8c8c85; --text: #20201e; --muted: #676762; --faint: #8a8a83;
+  --op: #087a4b; --op-soft: #e5f2ea; --warn: #91600e; --warn-soft: #f7eedb; --info: #3978b8; --info-soft: #e8f1f9; --danger: #c74747;
+  --tip-bg: #20201e; --tip-text: #f5f5f2; --tip-faint: #b5b5ae;
+  --font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Segoe UI", sans-serif;
+  --mono: "SFMono-Regular", ui-monospace, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #141512; --surface: #242522; --subtle: #2a2b27; --selected: #30312d; --hover: #2b2c28;
+    --line: #353630; --line-strong: #787870; --text: #f1f1ed; --muted: #b5b5ae; --faint: #8a8a83;
+    --op: #36c783; --op-soft: #193a2b; --warn: #d2a14d; --warn-soft: #3e321c; --info: #6ca6da; --info-soft: #1e3345; --danger: #e06b6b;
+    --tip-bg: #3a3b36; --tip-text: #f1f1ed; --tip-faint: #b5b5ae;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #141512; --surface: #242522; --subtle: #2a2b27; --selected: #30312d; --hover: #2b2c28;
+  --line: #353630; --line-strong: #787870; --text: #f1f1ed; --muted: #b5b5ae; --faint: #8a8a83;
+  --op: #36c783; --op-soft: #193a2b; --warn: #d2a14d; --warn-soft: #3e321c; --info: #6ca6da; --info-soft: #1e3345; --danger: #e06b6b;
+  --tip-bg: #3a3b36; --tip-text: #f1f1ed; --tip-faint: #b5b5ae;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.5 var(--font); -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+svg.i { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; display: block; }
+.top { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 14px 20px 10px; }
+.top h1 { font-size: 15px; margin: 0; font-weight: 650; }
+.top .note { color: var(--muted); font-size: 12px; flex: 1; min-width: 240px; }
+.seg { display: inline-flex; background: var(--surface); border-radius: 8px; padding: 2px; gap: 2px; border: 1px solid var(--line); }
+.seg button { padding: 3px 10px; border-radius: 6px; color: var(--muted); font-size: 12px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 18px; padding: 0 20px 32px; align-items: start; }
+.col h2 { margin: 0 0 4px; font-size: 13px; font-weight: 650; }
+.col p.desc { margin: 0 0 10px; color: var(--muted); font-size: 12px; min-height: 36px; }
+
+.panel { width: 100%; max-width: 390px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+.tabs { display: flex; gap: 2px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.tabs span { padding: 4px 10px; border-radius: 7px; color: var(--muted); }
+.tabs span.on { background: var(--subtle); color: var(--text); font-weight: 500; }
+.filter { display: flex; align-items: center; gap: 8px; padding: 12px 14px 6px; color: var(--muted); font-size: 12px; }
+.feed { padding: 2px 6px 12px; }
+
+/* 头像与图标 */
+.av { --s: 20px; width: var(--s); height: var(--s); border-radius: calc(var(--s) * .28); flex: none; position: relative; overflow: hidden; background: #1f4d3f; display: inline-block; }
+.av::after { content: ""; position: absolute; left: 14%; right: 14%; bottom: -6%; height: 72%; border-radius: 50% 50% 22% 22%; background: #f0b98d; }
+.av.w { background: #7d9fd8; } .av.w::after { background: #f5f3ee; border-radius: 55% 45% 20% 30%; }
+.av.f { background: #c98a3c; } .av.f::after { background: #fbe6c4; border-radius: 40% 60% 25% 25%; }
+.av.q { background: #8a6fb8; } .av.q::after { background: #efe6fb; border-radius: 45% 55% 30% 20%; }
+.av.ring { box-shadow: 0 0 0 2px var(--surface); }
+.row:hover .av.ring { box-shadow: 0 0 0 2px var(--hover); }
+.glyph { --s: 20px; width: var(--s); height: var(--s); border-radius: calc(var(--s) * .28); display: inline-grid; place-items: center; flex: none; }
+.glyph svg.i { width: 13px; height: 13px; }
+.glyph.all { background: var(--subtle); color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); }
+.glyph.you { background: var(--warn-soft); color: var(--warn); border-radius: 50%; }
+.glyph.gh { background: #24292f; color: #fff; }
+.glyph.lark { background: #3370ff; color: #fff; }
+.glyph.mail { background: var(--info-soft); color: var(--info); }
+.more { font-size: 11px; color: var(--faint); margin-left: 2px; font-variant-numeric: tabular-nums; }
+
+/* 行 */
+.row { position: relative; border-radius: 8px; padding: 8px; cursor: pointer; }
+.row:hover { background: var(--hover); }
+.pair { position: relative; display: flex; align-items: center; gap: 5px; height: 20px; }
+.pair .arrow { color: var(--faint); font-size: 11px; }
+.stack { display: inline-flex; align-items: center; }
+.stack > * + * { margin-left: -7px; }
+.txt { min-width: 0; line-height: 20px; color: var(--text); overflow-wrap: anywhere; }
+.clamp2 .txt { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.row.open .txt { display: block; -webkit-line-clamp: unset; }
+.tag { font-size: 12px; font-weight: 500; margin-right: 6px; }
+.tag.ok { color: var(--op); } .tag.warn { color: var(--warn); } .tag.info { color: var(--info); } .tag.bad { color: var(--danger); } .tag.muted { color: var(--faint); }
+.chip { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; margin-right: 6px; border-radius: 5px; background: var(--subtle); box-shadow: inset 0 0 0 1px var(--line); font: 500 11px/18px var(--mono); color: var(--muted); vertical-align: 1px; }
+.chip:hover { color: var(--text); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.state { font-size: 11.5px; color: var(--faint); margin-left: 6px; }
+.state.ok { color: var(--op); }
+.sysline { color: var(--faint); }
+.sysline b { color: var(--muted); font-weight: 500; }
+.when { color: var(--faint); font-size: 11.5px; line-height: 20px; white-space: nowrap; }
+.full-path { font-family: var(--mono); font-size: 12px; }
+
+/* 悬停操作：展开 / 去对话里看 */
+.acts { position: absolute; top: 6px; right: 6px; display: flex; gap: 2px; padding-left: 16px; background: linear-gradient(to right, transparent, var(--hover) 14px); opacity: 0; transition: opacity .12s; }
+.row:hover .acts, .row.open .acts { opacity: 1; }
+.acts button { height: 22px; display: inline-flex; align-items: center; gap: 3px; padding: 0 6px; border-radius: 6px; color: var(--muted); font-size: 11.5px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+.acts button:hover { color: var(--text); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.row.open .acts .exp svg { transform: rotate(180deg); }
+.row.open { background: var(--hover); }
+.full-meta { display: none; margin-top: 6px; color: var(--faint); font-size: 11.5px; }
+.row.open .full-meta { display: block; }
+
+/* 悬停提示：谁 → 谁 */
+.tip { position: absolute; z-index: 20; left: 0; bottom: calc(100% + 6px); white-space: nowrap; background: var(--tip-bg); color: var(--tip-text); font-size: 12px; line-height: 18px; padding: 5px 9px; border-radius: 7px; box-shadow: 0 6px 20px rgba(0,0,0,.18); opacity: 0; transform: translateY(2px); transition: opacity .12s, transform .12s; pointer-events: none; }
+.tip .a { color: var(--tip-faint); margin: 0 4px; }
+.pair:hover .tip { opacity: 1; transform: none; transition-delay: .2s; }
+
+/* 甲：头像对 + 一段正文 */
+.v1 .row { display: grid; grid-template-columns: 74px 1fr auto; gap: 10px; }
+.v1 .row.sys { grid-template-columns: 74px 1fr auto; }
+.v1 .row.sys .pair { padding-left: 0; }
+
+/* 乙：上面一行「头像 名字 → 头像 名字」，正文占满整行 */
+.v2 .row + .row { margin-top: 2px; }
+.v2 .head { display: flex; align-items: center; gap: 6px; min-width: 0; line-height: 20px; margin-bottom: 3px; }
+.v2 .head .nm { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.v2 .head .nm b { color: var(--text); font-weight: 500; }
+.v2 .head .arrow { color: var(--faint); font-size: 11px; }
+.v2 .head .when { margin-left: auto; padding-left: 8px; }
+.v2 .row.sys .head { margin-bottom: 0; }
+
+/* 丙：左边两行——上面名字，下面头像；正文两行刚好填满 */
+.v3 .row { display: grid; grid-template-columns: 96px 1fr auto; gap: 10px; }
+.v3 .left { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.v3 .left .nm { font-size: 11.5px; line-height: 18px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.v3 .left .nm .arrow { color: var(--faint); margin: 0 2px; }
+.v3 .row .txt { padding-top: 0; }
+.v3 .row.sys .left .nm { display: none; }
+</style>
+</head>
+<body>
+<div class="top">
+  <h1>Space「动态」· 第三版</h1>
+  <div class="seg" role="group" aria-label="主题"><button data-theme-btn="light">浅</button><button data-theme-btn="dark">深</button></div>
+  <span class="note">正文最多两行。鼠标放到行上，右上角出现「展开」（就地看完整消息）和「对话」（跳到对话里那条消息）；放到头像上出「谁 → 谁」。点「T1」跳看板。</span>
+</div>
+<div class="grid" id="grid"></div>
+
+<script>
+const I = {
+  users: '<circle cx="9" cy="8" r="3"/><path d="M3 19c0-3 2.7-5.5 6-5.5s6 2.5 6 5.5M16 5a3 3 0 0 1 0 6M21 19c0-2.4-1.5-4.4-3.6-5.2"/>',
+  user: '<circle cx="12" cy="8" r="3.4"/><path d="M5 20c0-3.6 3.1-6.2 7-6.2s7 2.6 7 6.2"/>',
+  gh: '<path d="M9 19c-4 1.3-4-2-6-2.5M15 21v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.3 4.3 0 0 0-.1-3.2s-1-.3-3.4 1.3a11.6 11.6 0 0 0-6.2 0C6.6 2.8 5.6 3.1 5.6 3.1a4.3 4.3 0 0 0-.1 3.2A4.6 4.6 0 0 0 4.2 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/>',
+  lark: '<path d="M4 11l8-6 8 6-8 8z"/>',
+  mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
+  chev: '<path d="m6 9 6 6 6-6"/>',
+  jump: '<path d="M7 17 17 7M9 7h8v8"/>',
+};
+const ic = (n) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
+const P = {
+  c: { name: '协调 Agent', short: '协调', av: '' },
+  w: { name: '验收助手', av: 'w' }, f: { name: '前端助手', av: 'f' }, q: { name: '测试助手', av: 'q' },
+  all: { name: '全部成员', glyph: 'all', icon: 'users' },
+  you: { name: '你', glyph: 'you', icon: 'user' },
+  gh: { name: 'GitHub', glyph: 'gh', icon: 'gh' },
+  lark: { name: '飞书群「官网改版」', short: '飞书', glyph: 'lark', icon: 'lark' },
+};
+const sh = (k) => P[k].short || P[k].name;
+const mark = (k, ring = false) => P[k].glyph ? `<span class="glyph ${P[k].glyph}">${ic(P[k].icon)}</span>` : `<span class="av ${P[k].av} ${ring ? 'ring' : ''}"></span>`;
+
+// 情况：1 一对一（协调↔Worker、Worker↔Worker），2 一对多，3 发给全部，4 外部进来 / 对外回复，5 系统事件，6 等你决定
+const ITEMS = [
+  { t: '1 小时前', from: 'c', to: ['w'], sys: true, text: '<b>协调 Agent</b> 把 <b>验收助手</b> 拉进来了' },
+  { t: '1 小时前', from: 'c', to: ['w'], chip: 'T1', text: '列出工作目录顶层文件名' },
+  { t: '1 小时前', from: 'c', to: ['w'], text: '任务 T1：列出工作目录顶层文件名。请在当前工作目录（<span class="full-path">/Users/wakeup-jin/.herdr/worktrees/actspace-agent/multe-agent-v1</span>）下执行 ls -1A，只读不改；列完把结果按「目录 / 文件 / 隐藏项」三组整理好，再告诉我一共多少项、有没有你觉得可疑的文件。' },
+  { t: '1 小时前', from: 'w', to: ['c'], tag: ['做完一轮', 'ok'], text: '任务 T1 已完成。1. 使用 ls -1A 列出顶层 39 项，包含隐藏项 .github、.husky、.vscode 等；2. 目录 18 个、文件 21 个；3. 没有修改任何文件，也没有发现可疑文件。' },
+  { t: '52 分钟前', from: 'w', to: ['f'], text: '你那边改设置页的时候注意，space-settings.test.tsx 里两条工作目录的用例要一起改。' },
+  { t: '50 分钟前', from: 'f', to: ['w'], text: '收到，我改成选择器的用例。' },
+  { t: '40 分钟前', from: 'w', to: ['c'], chip: 'T1', tag: ['已完成', 'ok'], text: '把任务状态改成已完成' },
+  { t: '30 分钟前', from: 'c', to: ['w', 'f', 'q'], text: '三位先停手，等我把 PR #138 的 CI 看完再继续。' },
+  { t: '20 分钟前', from: 'f', to: ['all'], tag: ['通知', 'muted'], text: '设置页布局改成 B 了，已经合进分支；大家拉一下再改。' },
+  { t: '12 分钟前', from: 'w', to: ['you'], tag: ['等你决定', 'warn'], text: '想运行：rm -rf node_modules && pnpm install' },
+  { t: '8 分钟前', from: 'gh', to: ['c'], text: 'PR #138 有新评论：「CI 里 markdown lint 还是红的，docs/design-docs 下有两个文件标题层级不对。」' },
+  { t: '6 分钟前', from: 'c', to: ['gh'], state: ['已发', 'ok'], text: '看到了，已经让验收助手去修，修完会在这条 PR 下回复。' },
+  { t: '4 分钟前', from: 'lark', to: ['c'], text: '王同学：今天能把官网首页的新文案上线吗？' },
+  { t: '刚刚', from: 'c', to: ['q'], sys: true, local: true, text: '<b>协调 Agent</b> 新建了 <b>测试助手</b>，只在这个 Space' },
+];
+const LONG = (it) => !it.sys && it.text.replace(/<[^>]+>/g, '').length > 34;
+
+function recv(it) {
+  if (it.to.length <= 1) return mark(it.to[0]);
+  const shown = it.to.slice(0, 3).map((k) => mark(k, true)).join('');
+  return `<span class="stack">${shown}</span>${it.to.length > 3 ? `<span class="more">+${it.to.length - 3}</span>` : ''}`;
+}
+const whoTip = (it) => `<span class="tip">${P[it.from].name}<span class="a">→</span>${it.to.map((k) => P[k].name).join('、')}</span>`;
+function pairHtml(it) {
+  if (it.sys) return `<div class="pair">${mark(it.to[0])}</div>`;
+  return `<div class="pair">${mark(it.from)}<span class="arrow">→</span>${recv(it)}${whoTip(it)}</div>`;
+}
+function body(it) {
+  if (it.sys) return `<div class="txt sysline">${it.text}</div>`;
+  const chip = it.chip ? `<button class="chip" title="在看板里打开">${it.chip}</button>` : '';
+  const tag = it.tag ? `<span class="tag ${it.tag[1]}">${it.tag[0]}</span>` : '';
+  const state = it.state ? `<span class="state ${it.state[1]}">· ${it.state[0]}</span>` : '';
+  return `<div><div class="txt">${tag}${chip}${it.text}${state}</div><div class="full-meta">${P[it.from].name} → ${it.to.map((k) => P[k].name).join('、')} · ${it.t}</div></div>`;
+}
+function acts(it) {
+  if (it.sys) return '';
+  return `<div class="acts">${LONG(it) ? `<button class="exp" data-exp>${ic('chev')}<span>展开</span></button>` : ''}<button title="跳到对话里这条消息">${ic('jump')}<span>对话</span></button></div>`;
+}
+
+const VARIANTS = [
+  {
+    key: 'v1', title: '甲 · 头像对 + 一段正文', desc: '左边头像对，右边只有正文，时间贴右。名字放在悬停提示里；展开后正文下面补一行「谁 → 谁 · 时间」。',
+    render: () => ITEMS.map((it) => `<div class="row ${it.sys ? 'sys' : ''}">${pairHtml(it)}${body(it)}<span class="when">${it.t}</span>${acts(it)}</div>`).join(''),
+  },
+  {
+    key: 'v2', title: '乙 · 上面名字和头像，正文占满整行', desc: '两段：第一行「头像 名字 → 头像 名字」加时间，第二行正文从最左边开始，左下不再空一块。',
+    render: () => ITEMS.map((it) => {
+      if (it.sys) return `<div class="row sys"><div class="head">${mark(it.to[0])}<span class="nm sysline">${it.text}</span><span class="when">${it.t}</span></div></div>`;
+      const tos = it.to.length > 1 ? `${recv(it)}<span class="nm">${it.to.map((k) => sh(k)).join('、')}</span>` : `${mark(it.to[0])}<span class="nm">${P[it.to[0]].name}</span>`;
+      return `<div class="row"><div class="head">${mark(it.from)}<span class="nm"><b>${P[it.from].name}</b></span><span class="arrow">→</span>${tos}<span class="when">${it.t}</span></div>${body(it)}${acts(it)}</div>`;
+    }).join(''),
+  },
+  {
+    key: 'v3', title: '丙 · 左边上面名字、下面头像', desc: '左栏两行：上面小字「协调 → 验收助手」，下面头像对；正文两行时左右一样高，不留空。',
+    render: () => ITEMS.map((it) => {
+      const nm = it.sys ? '' : `<span class="nm">${sh(it.from)}<span class="arrow">→</span>${it.to.map((k) => sh(k)).join('、')}</span>`;
+      return `<div class="row ${it.sys ? 'sys' : ''}"><div class="left">${nm}${pairHtml(it)}</div>${body(it)}<span class="when">${it.t}</span>${acts(it)}</div>`;
+    }).join(''),
+  },
+];
+
+function render() {
+  document.getElementById('grid').innerHTML = VARIANTS.map((v) => `<section class="col"><h2>${v.title}</h2><p class="desc">${v.desc}</p>
+    <div class="panel"><div class="tabs"><span class="on">动态</span><span>看板</span><span>成员</span><span>库</span></div>
+    <div class="filter">只看 ${mark('c')} ${mark('w')} ${mark('f')} ${mark('q')}</div>
+    <div class="feed clamp2 ${v.key}">${v.render()}</div></div></section>`).join('');
+}
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('[data-theme-btn]'); if (t) { document.documentElement.dataset.theme = t.dataset.themeBtn; return; }
+  const x = e.target.closest('[data-exp]');
+  if (x) { const row = x.closest('.row'); row.classList.toggle('open'); x.querySelector('span').textContent = row.classList.contains('open') ? '收起' : '展开'; }
+});
+render();
+</script>
+</body>
+</html>

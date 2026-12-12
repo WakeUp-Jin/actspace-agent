@@ -46,6 +46,14 @@ it("lists pending remote approvals with their Host, including a hostId that cont
   adapter.dispose();
 });
 
+it("does not list a server member session's approval again; the local copy is the one in the tray", async () => {
+  const { adapter, call } = await adapterWith(["h1"]);
+  call.mockImplementation(async (_hostId, method) => method === "approvals.list" ? [{ ...request("h1"), requestId: "member", sessionId: "spm-local1" }, request("h1")] : {});
+  const pending = await adapter.mergeList(C.listPendingApprovals, {}, []) as { requestId: string }[];
+  expect(pending.map(item => item.requestId)).toEqual(["remote-approval:h1:r1"]);
+  adapter.dispose();
+});
+
 it("routes an approval decision by hostId, even when the hostId contains ':'", async () => {
   const hostId = "h:with:colons";
   const { adapter, call } = await adapterWith([hostId]);

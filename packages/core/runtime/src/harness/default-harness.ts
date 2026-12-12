@@ -41,6 +41,7 @@ export const DEFAULT_HARNESS_SHARED_SERVICES = Object.freeze([
   // Capability grants: the Host hands over roots and hooks, the Harness plugins own the file and shell tools.
   "actspace.host.filesystem", "actspace.host.process",
   ...["web-tools", "image-generation", "image-inspection", "deep-search", "document", "remote-hand"].map(id => `actspace.host.tools.${id}`),
+  "actspace.host.space-remote", "space.server-port", "remote-runner.server-port",
 ]);
 /**
  * `context.texts` is not in the shared list: every Harness provides its own table over `actspace.host.context-texts`, and the
@@ -60,7 +61,7 @@ export function defaultHarnessSharedServices(): readonly string[] {
 const PER_HARNESS_ENTRIES: readonly string[] = Object.freeze(["context-texts", "agent-factory", "todo-projection", "side-chat", "harness-engineer-prompt"]);
 
 /** Shared services a Host may leave out; the Harness plugins that use them declare a fallback. */
-export const OPTIONAL_HOST_SHARED_SERVICES: readonly string[] = Object.freeze(["local.entrance", "im.subscription", "session.transcript", "actspace.host.tools.browser", "actspace.host.filesystem", "actspace.host.process", "actspace.host.tools.deep-search", "actspace.host.tools.document", "actspace.host.tools.remote-hand"]);
+export const OPTIONAL_HOST_SHARED_SERVICES: readonly string[] = Object.freeze(["local.entrance", "im.subscription", "session.transcript", "actspace.host.tools.browser", "actspace.host.filesystem", "actspace.host.process", "actspace.host.tools.deep-search", "actspace.host.tools.document", "actspace.host.tools.remote-hand", "actspace.host.space-remote", "space.server-port", "remote-runner.server-port"]);
 
 /** Resolves a shared module specifier for the package that imports it (`RuntimeInstallation.resolveModule`). */
 export type SharedModuleResolver = (specifier: string, from: string) => string;

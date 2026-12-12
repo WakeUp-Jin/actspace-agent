@@ -4,6 +4,7 @@ import { registerRemoteHostIpc } from "./remote-hosts/ipc";
 import { HostModelSources } from "./remote-hosts/model-sources";
 import { ModelConnectionsService } from "./model-connections-service";
 import { RemoteHandDirectory } from "./remote-hosts/hand-directory";
+import { ServerAgents } from "./remote-hosts/server-agents";
 import { ResourceMonitorController } from "./resource-monitor/monitor-controller";
 import { DesktopSpeechPlayback } from "./speech-playback";
 import { registerEnglishLearningIpc } from "./runtime-v2/english-learning-ipc";
@@ -50,6 +51,7 @@ const APP_DISPLAY_NAME = process.env.ACTSPACE_DEV_APP_NAME?.trim() || "ActSpace"
 let startupLogPath: string | undefined;
 let mainWindow: BrowserWindow | undefined;
 let runtimeRegistry: DesktopRuntimeRegistry | undefined;
+let disposeServerAgents: (() => void) | undefined;
 let resourceMonitor: ResourceMonitorController | undefined;
 let disposeEnglishLearningIpc: (() => void) | undefined;
 let disposePluginsIpc: (() => void) | undefined;
@@ -64,6 +66,15 @@ let remoteDesktop: RemoteDesktopAdapter | undefined;
 let remoteHosts: RemoteHostRegistry | undefined;
 /** Created before the runtime (its port is a Host service) and filled once the connection registry exists. */
 const remoteHandDirectory = new RemoteHandDirectory();
+// 服务器 Agent 的接线：服务取自运行中的 Host（每次现取，Host 重启后是新实例）。
+const serverAgents = new ServerAgents({
+  services: () => {
+    const spaces = runtimeRegistry?.spaceServices();
+    const entrance = runtimeRegistry?.localEntrance();
+    return { roster: spaces?.roster as never, space: spaces?.space as never, ...(entrance === undefined ? {} : { entrance }) };
+  },
+  log: (message, details) => void logMain(message, details),
+});
 let disposeRemoteHostIpc: (() => void) | undefined;
 let fixedRendererIpc: FixedRendererIpcRegistration | undefined;
 let settingsService: SettingsService | undefined;
@@ -277,6 +288,7 @@ async function bootRuntime(roots: AppDataRoots): Promise<void> {
     disabledSkillIds: () => settingsService?.get().skills.disabled ?? [],
     chatCompactionTriggerRatio: () => settingsService?.getV4().settings.general.taskDefaults.chatCompactionTriggerRatio ?? 0.8,
     remoteHand: remoteHandDirectory.ports(),
+    serverAgents: { remoteServer: serverAgents.remoteServerPort(), spaceServer: serverAgents.spaceServerPort() },
     log: (message, details) => void logMain(message, details),
   });
   disposeRuntimeDesktopShell = registerRuntimeDesktopShell({
@@ -351,6 +363,11 @@ async function bootRuntime(roots: AppDataRoots): Promise<void> {
   remoteHosts = new RemoteHostRegistry(roots.desktopRoot);
   await remoteHosts.open();
   remoteHandDirectory.attach(remoteHosts);
+  // 服务器 Agent：名册、反向通道、连回来叫醒成员、手的成员索引。Host 重启后重绑，关闭前放掉旧服务的订阅。
+  serverAgents.attach(remoteHosts, remoteHandDirectory);
+  const stopServerAgentsLifecycle = runtimeRegistry.subscribeProfileLifecycle(phase => { if (phase === "ready") serverAgents.profileReady(); else serverAgents.profileClosing(); });
+  disposeServerAgents = () => { stopServerAgentsLifecycle(); serverAgents.dispose(); };
+  serverAgents.profileReady();
   disposeRemoteHostIpc = registerRemoteHostIpc(remoteHosts, remoteHandDirectory, new HostModelSources({ settings: settingsService, connections: new ModelConnectionsService(settingsService, modelStore, providerNetworkService) }), getMainWindowOrNull, async sessionId => { await remoteDesktop?.activate(sessionId); });
   remoteDesktop = new RemoteDesktopAdapter(remoteHosts, getMainWindow, roots.desktopRoot);
   fixedRendererIpc = registerFixedRendererIpc({
@@ -413,6 +430,7 @@ app.on("before-quit", (event) => {
     await runShutdownSteps([
       ["notify renderer", () => getMainWindow()?.webContents.send(RUNTIME_FIXED_RENDERER_CHANNELS.appShuttingDown, { reason: "normal" })],
       ["remote desktop", () => remoteDesktop?.dispose()],
+      ["server agents", () => disposeServerAgents?.()],
       ["remote hand directory", () => remoteHandDirectory.dispose()],
       ["remote hosts", () => remoteHosts?.dispose()],
       ["remote host ipc", () => disposeRemoteHostIpc?.()],

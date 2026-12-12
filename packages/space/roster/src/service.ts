@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { rm, stat } from "node:fs/promises";
 import { removeAgentConfig } from "@actspace/harness-repo";
-import { BUILTIN_ENGINE_AGENT_IDS, homePath, nextAgentAvatar, SpaceServiceError, type AgentConfigSummary, type AgentCreateInput, type AgentDeletePreview, type AgentDetail, type AgentPatch, type AgentRecord,
+import { BUILTIN_ENGINE_AGENT_IDS, homePath, nextAgentAvatar, serverAgentId, SpaceServiceError, type AgentConfigSummary, type AgentModelRef, type AgentCreateInput, type AgentDeletePreview, type AgentDetail, type AgentPatch, type AgentRecord,
   type AgentScope, type AgentSessionSummary, type AgentSpaceMembership, type RosterChange, type RosterListOptions, type RosterService, type SpaceRecord } from "@actspace/shared";
 import type { RuntimeSessionListItem } from "@actspace/shared/runtime-v2";
-import { assertAgentId, immutableRecord, loadAgents, normalizeEngineModel, validScope, writeAgent } from "./storage.js";
+import { assertAgentId, HOST_ID, immutableRecord, loadAgents, normalizeEngineModel, validScope, writeAgent } from "./storage.js";
 
 export type RosterOptions = {
   readonly dataRoot: string;
@@ -20,7 +20,26 @@ export type RosterOptions = {
   readonly onObserverError?: (error: unknown) => void;
 };
 
-export class AgentRoster implements RosterService {
+/** 一台服务器在名册里的样子。`model` 为 null 是「手」（服务器没配模型），否则是「Agent」，模型只用来显示。 */
+export type ServerAgentInput = { readonly hostId: string; readonly name: string; readonly model: AgentModelRef | null };
+
+/**
+ * 桌面主进程调的几个方法：服务器增删改名、角色变化时同步名册。普通调用方（界面、工具）改不了服务器 Agent，
+ * 走 `update`/`delete` 会得到 `SERVER_READONLY`。
+ */
+export interface ServerAgentRoster {
+  /** 没有就按 `agt_srv_<hostId>` 写一条；有就只更新名字和模型（没变不写，不推变化）。 */
+  upsertServerAgent(input: ServerAgentInput): Promise<AgentRecord>;
+  renameServerAgent(hostId: string, name: string): Promise<AgentRecord>;
+  /** 角色变化：`model` 为 null 变成手，非 null 变成 Agent。 */
+  setServerAgentModel(hostId: string, model: AgentModelRef | null): Promise<AgentRecord>;
+  /** 设置里移除服务器：删掉这条记录。没有就什么都不做。 */
+  removeServerAgent(hostId: string): Promise<void>;
+  /** 应用启动：按服务器列表补齐缺的，名册里有、列表里已经没有的记录删掉。 */
+  syncServerAgents(servers: readonly ServerAgentInput[]): Promise<void>;
+}
+
+export class AgentRoster implements RosterService, ServerAgentRoster {
   readonly #agents = new Map<string, AgentRecord>();
   readonly #owners = new Map<string, string>();
   readonly #listeners = new Set<(change: RosterChange) => void>();
@@ -51,7 +70,7 @@ export class AgentRoster implements RosterService {
    * 写失败不挡启动，这一条下次启动再补。
    */
   async #assignMissingAvatars(): Promise<void> {
-    const missing = [...this.#agents.values()].filter(agent => agent.avatar === 0 && agent.origin !== "builtin").sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+    const missing = [...this.#agents.values()].filter(agent => agent.avatar === 0 && agent.origin !== "builtin" && agent.origin !== "server").sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
     for (const agent of missing) {
       const next = immutableRecord({ ...agent, avatar: nextAgentAvatar([...this.#agents.values()].map(item => item.avatar)) });
       try { await writeAgent(this.options.dataRoot, next); } catch (error) { this.options.onObserverError?.(error); continue; }
@@ -105,6 +124,7 @@ export class AgentRoster implements RosterService {
       ...(patch.engineModel && typeof patch.engineModel === "object" && !Array.isArray(patch.engineModel) ? { engineModel: { ...patch.engineModel } } : {}) };
     return this.#mutate(async () => {
       const prior = this.#require(agentId);
+      if (prior.origin === "server") assertMutable(prior);
       if (prior.origin === "builtin" && Object.keys(snapshot).some(key => key !== "engineModel")) assertMutable(prior);
       // Whitelist mutable fields: never allow a runtime caller to patch identity or scope.
       const fields: AgentPatch = { ...(snapshot.name !== undefined ? { name: snapshot.name.trim() } : {}),
@@ -159,6 +179,55 @@ export class AgentRoster implements RosterService {
 
   delete(agentId: string): Promise<void> { return this.#mutate(() => this.#remove(agentId)); }
 
+  async upsertServerAgent(input: ServerAgentInput): Promise<AgentRecord> {
+    const hostId = assertHostId(input.hostId), name = input.name.trim(), model = input.model ? { ...input.model } : null;
+    return this.#mutate(() => this.#upsertServer(hostId, name, model));
+  }
+  async renameServerAgent(hostId: string, name: string): Promise<AgentRecord> {
+    assertHostId(hostId);
+    const next = name.trim();
+    return this.#mutate(() => { const prior = this.#requireServer(hostId); return this.#upsertServer(hostId, next, prior.model); });
+  }
+  async setServerAgentModel(hostId: string, model: AgentModelRef | null): Promise<AgentRecord> {
+    assertHostId(hostId);
+    const snapshot = model ? { ...model } : null;
+    return this.#mutate(() => { const prior = this.#requireServer(hostId); return this.#upsertServer(hostId, prior.name, snapshot); });
+  }
+  async removeServerAgent(hostId: string): Promise<void> {
+    assertHostId(hostId);
+    return this.#mutate(() => this.#remove(serverAgentId(hostId), true));
+  }
+  async syncServerAgents(servers: readonly ServerAgentInput[]): Promise<void> {
+    const wanted = servers.map(server => ({ hostId: assertHostId(server.hostId), name: server.name.trim(), model: server.model ? { ...server.model } : null }));
+    return this.#mutate(async () => {
+      const known = new Set(wanted.map(server => server.hostId));
+      for (const agent of [...this.#agents.values()])
+        if (agent.origin === "server" && agent.server && !known.has(agent.server.hostId)) {
+          this.options.onObserverError?.(new SpaceServiceError("NOT_FOUND", `Server Agent ${agent.id} has no matching server in settings; removed.`));
+          await this.#remove(agent.id, true);
+        }
+      // Existing records keep their name and model: the next connection refreshes them; this only fills what is missing.
+      for (const server of wanted) if (!this.#agents.has(serverAgentId(server.hostId))) await this.#upsertServer(server.hostId, server.name, server.model);
+    });
+  }
+  #requireServer(hostId: string): AgentRecord {
+    const agent = this.#require(serverAgentId(hostId));
+    if (agent.origin !== "server") throw new SpaceServiceError("INVALID_ARGUMENT", `Agent ${agent.id} is not a server Agent.`);
+    return agent;
+  }
+  async #upsertServer(hostId: string, name: string, model: AgentModelRef | null): Promise<AgentRecord> {
+    const id = serverAgentId(hostId), prior = this.#agents.get(id);
+    if (prior && prior.origin !== "server") throw new SpaceServiceError("CONFLICT", `Agent ${id} already exists and is not a server Agent.`);
+    if (prior && prior.name === name && JSON.stringify(prior.model) === JSON.stringify(model)) return prior;
+    // Avatar 0: the server mark is one fixed figure, never part of the ordinary Agents' avatar rotation.
+    const next = immutableRecord({ schemaVersion: 1, id, name, description: prior?.description ?? "", avatar: 0, model, scope: "global", origin: "server",
+      server: { hostId }, createdAt: prior?.createdAt ?? new Date().toISOString() });
+    await writeAgent(this.options.dataRoot, next);
+    this.#agents.set(id, next);
+    this.#emit({ type: prior ? "updated" : "added", agent: next });
+    return next;
+  }
+
   deleteLocal(scope: Exclude<AgentScope, "global">): Promise<readonly string[]> {
     if (!validScope(scope) || typeof scope !== "object") throw new SpaceServiceError("INVALID_ARGUMENT", "A Space or session scope is required.");
     const target = { ...scope };
@@ -171,12 +240,13 @@ export class AgentRoster implements RosterService {
     });
   }
 
-  async #remove(agentId: string): Promise<void> {
+  async #remove(agentId: string, server = false): Promise<void> {
     assertAgentId(agentId);
     if (!this.#agents.has(agentId)) return;
-    assertMutable(this.#require(agentId));
-    // Remove only this Agent's configuration; the shared bundle pool and all session ownership remain intact.
-    await removeAgentConfig(this.options.dataRoot, agentId);
+    // A server Agent goes only with its server (removeServerAgent / sync), never through the ordinary delete.
+    if (!server) assertMutable(this.#require(agentId));
+    // Remove only this Agent's configuration; the shared bundle pool and all session ownership remain intact. A server Agent has no config directory.
+    if (!server) await removeAgentConfig(this.options.dataRoot, agentId);
     await rm(homePath(this.options.dataRoot, "agents", agentId), { recursive: true, force: true });
     this.#agents.delete(agentId);
     this.#emit({ type: "removed", agentId });
@@ -231,7 +301,13 @@ export class AgentRoster implements RosterService {
   async dispose(): Promise<void> { await this.#tail; this.#listeners.clear(); }
 }
 
+function assertHostId(hostId: string): string {
+  if (typeof hostId !== "string" || !HOST_ID.test(hostId)) throw new SpaceServiceError("INVALID_ARGUMENT", `Server id is not path-safe: ${String(hostId)}`);
+  return hostId;
+}
+
 function assertMutable(agent: AgentRecord): void {
+  if (agent.origin === "server") throw new SpaceServiceError("SERVER_READONLY", "服务器 Agent 跟着设置里的服务器走，要改名或删除请去设置 › Agent 服务器。");
   if (agent.origin === "builtin") throw new SpaceServiceError("BUILTIN_READONLY", "内置 Agent 只能修改模型和推理强度，不能修改身份或删除。");
 }
 

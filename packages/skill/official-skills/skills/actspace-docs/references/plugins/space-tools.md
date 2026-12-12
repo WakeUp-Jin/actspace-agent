@@ -43,6 +43,7 @@ Space 里 Agent 用的消息、看板和订阅工具
 - `assign_task`
 - `reply_external`
 - `propose_subscription`
+- `send_file`
 - `session_history`
 
 ## 谁依赖它

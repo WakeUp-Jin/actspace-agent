@@ -349,11 +349,31 @@ it("does not share detection results between detectors or with the plain lookup"
   expect(await createEngineDetector().detect("claude-code", { env })).toMatchObject({ available: false });
   expect(await detectEngine("claude-code", { env })).toMatchObject({ available: false });
 });
-it("returns the fixed Claude models and project record path", async () => {
-  expect((await listModels("claude-code")).map((m) => m.id)).toEqual(["fable", "opus", "sonnet"]);
-  expect((await listModels("claude-code"))[0].efforts).toEqual(["low", "medium", "high", "xhigh", "max"]);
+it("computes the Claude project record path", () => {
   expect(claudeRecordPath("/a/b.c", "x", "/home/test")).toBe("/home/test/.claude/projects/-a-b-c/x.jsonl");
 });
+for (const scenario of ["basic", "model-error", "model-timeout"])
+  it(`lists Claude Code models from the initialize reply: ${scenario}`, async () => {
+    const dir = await temp(),
+      trace = join(dir, "trace.jsonl");
+    await symlink(resolve(fixtures, "fake-claude.mjs"), join(dir, "claude"));
+    const models = await listModels("claude-code", {
+      env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, EE_FIXTURE_SCENARIO: scenario, EE_FIXTURE_TRACE: trace },
+    });
+    expect(models).toEqual(
+      scenario === "basic"
+        ? [
+            { id: "opus", label: "Fake Opus 9", efforts: ["low", "high", "max"] },
+            { id: "sonnet", label: "Sonnet", efforts: ["low"] },
+            { id: "haiku", label: "Fake Haiku 9", efforts: [] },
+          ]
+        : [],
+    );
+    // 只握手：没发用户消息，用户钩子关着。
+    const frames = (await readFile(trace, "utf8")).trim().split("\n").map((line) => JSON.parse(line));
+    expect(frames.some((frame) => frame.type === "user")).toBe(false);
+    expect(frames.find((frame) => frame.type === "spawn").args).toContain('{"disableAllHooks":true}');
+  });
 for (const scenario of ["basic", "model-error", "model-timeout"])
   it(`lists Codex models: ${scenario}`, async () => {
     const dir = await temp();

@@ -2,7 +2,9 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { SpaceMemberView } from "@actspace/shared";
 import { AddMemberDialog } from "../components/space/dialogs/AddMemberDialog";
+import { MemberSettingsDialog } from "../components/space/dialogs/MemberSettingsDialog";
 import { resetEngineCache } from "../components/space/model/use-engine";
 import { NewSessionAgentChip } from "../components/space/roster/NewSessionAgentPicker";
 import { draftAgentStore } from "../session/draft-agent-store";
@@ -103,6 +105,37 @@ describe("名册里的引擎 Agent", () => {
     render(<Harness initial="agt_codex" />);
     expect(await screen.findByText("读不到 Codex 的模型列表")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "重试" })).toBeInTheDocument();
+  });
+});
+
+describe("成员设置弹窗里的引擎 Agent", () => {
+  const member = (agentId: string, name: string) => ({ agentId, name, description: "", avatar: 1, local: false }) as unknown as SpaceMemberView;
+
+  it("Claude Code：下拉是引擎自己的模型，不是 ActSpace 的模型；没有「配置」；点保存才存 engineModel", async () => {
+    const update = vi.fn(({ agentId, patch }: { agentId: string; patch: object }) => ({ ok: true as const, value: { id: agentId, ...patch } }));
+    setupBridge({ "agents.update": update as never }, "space");
+    const user = userEvent.setup();
+    render(<MemberSettingsDialog open onOpenChange={() => undefined} member={member("agt_claude-code", "Claude Code")} />);
+    expect(await screen.findByText("临时")).toBeInTheDocument();
+    await user.click(await screen.findByRole("combobox", { name: "Claude Code 的模型" }));
+    expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual(["默认", "Opus 5.5", "Fable 5.2", "Sonnet 5.5", "Haiku 5.5"]);
+    await user.click(screen.getByRole("option", { name: "Sonnet 5.5" }));
+    expect(screen.queryByText("配置")).toBeNull();
+    expect(update).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("combobox", { name: "Claude Code 的推理强度" }));
+    await user.click(await screen.findByRole("option", { name: "high" }));
+    await user.click(screen.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(update).toHaveBeenCalledWith({ agentId: "agt_claude-code", patch: { engineModel: { model: "sonnet", effort: "high" } } }));
+  });
+
+  it("Codex 读不到模型列表：只剩「默认」，给一行失败和「重试」", async () => {
+    window.history.replaceState({}, "", "/?codexModels=fail");
+    setupBridge({}, "space");
+    const user = userEvent.setup();
+    render(<MemberSettingsDialog open onOpenChange={() => undefined} member={member("agt_codex", "Codex")} />);
+    expect(await screen.findByText("读不到 Codex 的模型列表")).toBeInTheDocument();
+    await user.click(screen.getByRole("combobox", { name: "Codex 的模型" }));
+    expect(await screen.findAllByRole("option")).toHaveLength(1);
   });
 });
 

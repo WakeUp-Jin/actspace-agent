@@ -1,0 +1,124 @@
+import { describe, expect, it } from "vitest";
+import {
+  BOARD_READ_DEFINITION,
+  BOARD_UPDATE_DEFINITION,
+  MESSAGE_AGENTS_DEFINITION,
+  SEND_FILE_TO_COMPUTER_DEFINITION,
+  SEND_FILE_TO_SERVER_DEFINITION,
+  SERVER_WORKER_TOOL_DEFINITIONS,
+} from "../definitions.js";
+import { globalAgent, headers, output, setup } from "./helpers.js";
+
+const members = [
+  { agentId: "agt_srv_h1", name: "测试服", description: "", local: false },
+  { agentId: "agt_hand", name: "Hand", description: "", local: false },
+];
+const toolNames = async (f: ReturnType<typeof setup>, id: string) =>
+  ((await f.render(id))[0]!.tools ?? []).map((t) => t.name);
+
+describe("tool definitions shared with the server plugin", () => {
+  it("the local tools register exactly what the definitions say", async () => {
+    const f = setup(headers);
+    for (const definition of [MESSAGE_AGENTS_DEFINITION, BOARD_READ_DEFINITION, BOARD_UPDATE_DEFINITION, SEND_FILE_TO_SERVER_DEFINITION]) {
+      const registered = f.tools.registry.listDefinitions().find((d) => d.name === definition.name)!;
+      expect(registered.description).toBe(definition.description);
+      expect(registered.inputSchema).toEqual(definition.inputSchema);
+    }
+    await f.dispose();
+  });
+
+  it("gives the server Worker its four tools; send_file toward the computer has no `to`", () => {
+    expect(SERVER_WORKER_TOOL_DEFINITIONS.map((d) => d.name)).toEqual(["message_agents", "board_read", "board_update", "send_file"]);
+    expect(Object.keys(SEND_FILE_TO_COMPUTER_DEFINITION.inputSchema.properties)).toEqual(["path", "description"]);
+    expect(SEND_FILE_TO_SERVER_DEFINITION.inputSchema.required).toEqual(["path", "to"]);
+  });
+});
+
+describe("server members in the coordinator's tools", () => {
+  it("shows send_file only when the Space has an open server member, and never to a Worker", async () => {
+    const without = setup(headers, { members });
+    expect(await toolNames(without, "lead")).not.toContain("send_file");
+    await without.dispose();
+    const withServer = setup(headers, { members, serverMembers: [{ agentId: "agt_srv_h1", name: "测试服" }] });
+    expect(await toolNames(withServer, "lead")).toContain("send_file");
+    expect(await toolNames(withServer, "member")).not.toContain("send_file");
+    const refused = await withServer.call("send_file", { path: "a.md", to: "测试服" }, "member");
+    expect(refused.status).toBe("failed");
+    expect(refused.failure?.code).toBe("BOARD_PERMISSION_DENIED");
+    await withServer.dispose();
+  });
+
+  it("send_file hands the arguments to the Space service and returns the server path", async () => {
+    const f = setup(headers, { members, serverMembers: [{ agentId: "agt_srv_h1", name: "测试服" }] });
+    const result = await f.call("send_file", { path: "a.md", to: "测试服", description: "报告" }, "lead");
+    expect(output(result)).toEqual({ path: "/srv/work/actspace-received/Build/a.md" });
+    // 字节数只进结果详情（卡片读 `result.size`），模型读到的结果不变。
+    expect(result.detail).toEqual([{ label: "result", value: { path: "/srv/work/actspace-received/Build/a.md", size: 2048 } }]);
+    expect(f.spaces.sendFileToServer).toHaveBeenCalledWith({ sessionId: "lead", path: "a.md", to: "测试服", description: "报告" });
+    await f.dispose();
+  });
+
+  it("send_file without an open server member fails before the Space service is called", async () => {
+    const f = setup(headers, { members });
+    const result = await f.call("send_file", { path: "a.md", to: "测试服" }, "lead");
+    expect(result.status).toBe("failed");
+    expect(f.spaces.sendFileToServer).not.toHaveBeenCalled();
+    await f.dispose();
+  });
+
+  it("assign_task to a hand fails with the hand sentence and leaves no task on the board", async () => {
+    const f = setup(headers, { members });
+    const result = await f.call("assign_task", { to: "Hand", title: "t", detail: "d" }, "lead");
+    expect(result.status).toBe("failed");
+    expect(result.failure?.code).toBe("SERVER_IS_HAND");
+    expect(result.failure?.message).toBe("Hand 现在是手，不收信。要用它的工具，直接调用。");
+    expect(f.board.tasks).toHaveLength(0);
+    expect(f.spaces.deliver).not.toHaveBeenCalled();
+    await f.dispose();
+  });
+});
+
+describe("roster summary marks for server Agents", () => {
+  it("marks a configured server Agent and a model-less hand differently", async () => {
+    const server = (id: string, name: string, model: unknown) =>
+      ({ ...globalAgent(id, name, ""), origin: "server", server: { hostId: id.slice(8) }, model }) as never;
+    const f = setup(headers, {
+      roster: [server("agt_srv_h1", "测试服", { model: "openai:x", thinking: null }), server("agt_srv_h2", "EV", null)],
+    });
+    const text = ((await f.render("lead")).at(-1)!.supplements ?? []).find((s) => s.id === "space-roster")!.text;
+    expect(text).toContain("- agt_srv_h1: 测试服 · 在服务器上，看不到本机文件");
+    expect(text).toContain("- agt_srv_h2: EV · 在服务器上，没配模型，只能当手");
+    await f.dispose();
+  });
+});
+
+describe("on a server Host (the Host gives tool-space-remote its port)", () => {
+  it("registers only session_history, so the four Space tools are left to tool-space-remote", async () => {
+    const f = setup(headers, { serverHost: true, owners: { lead: "agt_lead", member: "agt_worker", plain: "agt_chat" } });
+    expect(f.tools.registry.listDefinitions().map((d) => d.name)).toEqual(["session_history"]);
+    await f.dispose();
+  });
+
+  it("keeps session_history for sessions that belong to an Agent, space header or not, and hides it from the rest", async () => {
+    const f = setup(headers, { serverHost: true, owners: { lead: "agt_lead", plain: "agt_chat" }, withTranscript: true });
+    expect(f.service.planFor("plain").tools).toEqual(["session_history"]);
+    expect(f.service.planFor("lead").tools).toEqual(["session_history"]);
+    expect(f.service.planFor("member").tools).toEqual([]);
+    expect(await toolNames(f, "plain")).toEqual(["session_history"]);
+    expect(await toolNames(f, "member")).toEqual([]);
+    expect((await f.call("session_history", {}, "plain")).status).toBe("completed");
+    expect((await f.call("session_history", {}, "member")).status).toBe("failed");
+    await f.dispose();
+  });
+
+  it("does not touch the tool names or the prompt of a Space member session", async () => {
+    const f = setup(headers, { serverHost: true, owners: { lead: "agt_lead" } });
+    const writes: Array<{ tools?: Array<{ name: string }>; system?: unknown }> = [];
+    const tools = ["message_agents", "board_read", "board_update", "send_file", "session_history", "bash"].map((name) => ({ name }));
+    await f.source.get({ request: { sessionId: "lead" }, content: { tools } } as never, (content) => writes.push(content as never));
+    expect(writes).toHaveLength(1);
+    expect(writes[0]!.tools!.map((t) => t.name)).toEqual(tools.map((t) => t.name));
+    expect(writes[0]!.system).toBeUndefined();
+    await f.dispose();
+  });
+});

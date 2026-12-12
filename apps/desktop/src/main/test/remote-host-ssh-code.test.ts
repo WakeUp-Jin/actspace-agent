@@ -53,3 +53,17 @@ it("rejects an SSH code whose alias is not valid without opening a tunnel", asyn
   await expect(f.registry.addByCode("actspace+ssh://-bad:4317/K7QD-M2XP")).rejects.toThrow("Invalid connection code");
   expect(tunnel.opened).toEqual([]);
 });
+
+it.each(["actspace://10.0.0.5:4317/K7QD-M2XP", "actspace+ssh://EV:4317/K7QD-M2XP"])("uses the selected SSH alias for %s and ignores the address", async code => {
+  const f = await fixture();
+  const connection = await f.registry.addByCode(code, undefined, "invalid/address", "selected-box");
+  expect(tunnel.opened).toEqual([{ alias: "selected-box", port: 4317 }]);
+  expect(connection).toMatchObject({ name: "selected-box", state: "connected", endpoint: { kind: "ssh", alias: "selected-box", port: 4317 } });
+  expect(f.paired).toEqual(["K7QDM2XP"]);
+});
+
+it.each(["-bad", "a b", "a/b", "*", "!box", "a".repeat(129)])("rejects invalid selected alias %s before opening a tunnel", async alias => {
+  const registry = new RemoteHostRegistry("unused");
+  await expect(registry.addByCode("actspace://10.0.0.5:4317/K7QD-M2XP", undefined, undefined, alias)).rejects.toThrow("Invalid connection code");
+  expect(tunnel.opened).toEqual([]);
+});

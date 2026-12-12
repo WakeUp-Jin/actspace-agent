@@ -54,6 +54,7 @@
 - [`stats-query`](stats-query.md)：`tools.runtime`（必需）
 - [`plugin-manager`](plugin-manager.md)：`tools.runtime`（必需）、`actspace.host-writable-roots`（必需）
 - [`space-tools`](space-tools.md)：`tools.runtime`（必需）
+- [`space-remote`](space-remote.md)：`tools.runtime`（必需）
 - [`agent-factory`](agent-factory.md)：`tools.runtime`（必需）
 
 ## 改动何时生效

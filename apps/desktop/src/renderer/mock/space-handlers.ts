@@ -190,7 +190,8 @@ export function createSpaceMock(clock: MockClock): Pick<MockHandlers, "agents" |
 
   // 外部引擎的本机状态：`&codex=missing`、`&claude=missing` 模拟没装；`&codexModels=fail` 模拟读不到模型列表。
   const query = () => (typeof window === "undefined" ? new URLSearchParams() : new URLSearchParams(window.location.search));
-  const CLAUDE_MODELS = ["fable", "opus", "sonnet"].map((id) => ({ id, label: id, efforts: ["low", "medium", "high", "xhigh", "max"] }));
+  const CLAUDE_MODELS = [["opus", "Opus 5.5"], ["fable", "Fable 5.2"], ["sonnet", "Sonnet 5.5"], ["haiku", "Haiku 5.5"]]
+    .map(([id, label]) => ({ id, label, efforts: ["low", "medium", "high", "xhigh", "max"] }));
   const CODEX_MODELS = [
     { id: "gpt-6.1-sol", label: "gpt-6.1-sol", efforts: ["low", "medium", "high", "xhigh"], defaultEffort: "medium" },
     { id: "gpt-6.1-mini", label: "gpt-6.1-mini", efforts: ["low", "medium", "high"], defaultEffort: "medium" },
@@ -323,6 +324,7 @@ export function createSpaceMock(clock: MockClock): Pick<MockHandlers, "agents" |
         if (space.record.members.some((member) => member.agentId === agentId)) throw new SpaceServiceError("CONFLICT", `${agent.name} 已经在这个 Space 里了。`);
         return store.addMember(space, agentId, "user");
       }),
+      setServerMode: async ({ spaceId, agentId, mode }) => mockCall(() => { store.setServerMode(store.activeSpace(spaceId), agentId, mode); }),
       removeMember: async ({ spaceId, agentId }) => mockCall(() => { store.removeMember(store.activeSpace(spaceId), agentId); }),
       previewArchive: async (spaceId) => mockCall(() => ({ runningMembers: runningCount(store, store.require(spaceId)) })),
       archive: async (spaceId) => mockCall(() => {

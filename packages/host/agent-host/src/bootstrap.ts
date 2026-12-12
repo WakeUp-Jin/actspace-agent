@@ -7,6 +7,8 @@ import { HostAdmin, type AdminRequest } from "./admin.js";
 import { HostAuth } from "./auth.js";
 import { HostApprovalBroker } from "./approval.js";
 import { HostArtifacts } from "./artifacts.js";
+import { HostDesk } from "./desk.js";
+import { HostSpaceMembers } from "./received.js";
 import type { HostConfig } from "./config.js";
 import { HostLifecycle, startUploadMaintenance, type HostRuntime } from "./lifecycle.js";
 import { HostLiveOutput } from "./live-output.js";
@@ -22,6 +24,10 @@ export interface HostRuntimeInput {
   readonly readArtifact: NodeArtifactStore["readForSession"];
   readonly resolveArtifact: NodeArtifactStore["resolveForSession"];
   readonly onLiveEvent: (event: { readonly sessionId: string; readonly kind: string }) => void;
+  /** 反向通道和每轮 Space 上下文：服务器上的 Space 工具经它向电脑要结果（`desk.*`）。 */
+  readonly desk: HostDesk;
+  /** 会话工作区里文件的快照（`files.reference` 的同一套检查）；`artifacts.read` 读的就是它做的快照。 */
+  readonly hostArtifacts: HostArtifacts;
 }
 
 /** Transport resources belong to Host; the injected callback owns Runtime assembly. */
@@ -86,7 +92,12 @@ export async function bootstrapHost(config: HostConfig, options: {
     const output = new HostLiveOutput();
     const observations = new HostObservations(gateway.epoch);
     own(() => observations.dispose());
-    const runtime = await options.bootRuntime({ artifacts, approvals, readArtifact, resolveArtifact,
+    // 创建提前到 Harness 启动前：服务器上的插件要用它们（Host 端口），rpc 也用同一份。
+    const hostArtifacts = new HostArtifacts(uploads, artifacts);
+    const desk = new HostDesk({ online: () => observations.hasSubscribers("host"), publish: calls => observations.publish("host", { kind: "desk-calls", calls }) });
+    own(() => desk.dispose());
+    const spaceMembers = new HostSpaceMembers(join(config.dataRoot, "host-space-members"));
+    const runtime = await options.bootRuntime({ artifacts, approvals, readArtifact, resolveArtifact, desk, hostArtifacts,
       onLiveEvent: event => {
         // Text deltas carry their live revision so an observer that replayed the output pages drops the frames those pages already held.
         const liveRevision = output.accept(event);
@@ -119,7 +130,7 @@ export async function bootstrapHost(config: HostConfig, options: {
       for (const session of await application.listSessions()) if (await runtime.backgroundTask(session.sessionId)) background++;
       return { runs: running.size, subagents: runtime.activeSubagents(), background };
     };
-    rpc = new HostRpc({ application, config, approvals, observations, uploads, output, ...(options.modelWriter ? { modelWriter: options.modelWriter, busy, scheduleStop: () => scheduleStop() } : {}), artifacts: new HostArtifacts(uploads, artifacts), state: () => lifecycle.state(), runningSessions: () => [...running], ...(hand ? { hand } : {}), ...(runtime.agents ? { agents: runtime.agents } : {}) });
+    rpc = new HostRpc({ application, config, approvals, observations, uploads, output, ...(options.modelWriter ? { modelWriter: options.modelWriter, busy, scheduleStop: () => scheduleStop() } : {}), artifacts: hostArtifacts, desk, spaceMembers, state: () => lifecycle.state(), runningSessions: () => [...running], ...(hand ? { hand } : {}), ...(runtime.agents ? { agents: runtime.agents } : {}) });
     if (hand) own(hand.onToolsChanged(digest => observations.publish("host", { kind: "hand-tools-changed", digest })));
     own(runtime.subscribeTasks(containNotification({ logger: { error: (_message, error) => options.log(`Task notification observer failed: ${String(error)}`) } }, snapshot => {
       for (const run of snapshot.runs) if (run.state !== "running") output.clear(snapshot.sessionId, run.runId);

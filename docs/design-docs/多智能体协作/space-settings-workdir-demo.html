@@ -1,0 +1,427 @@
+<!doctype html>
+<!-- 文档状态：临时演示（2026-12-04）。Space 设置页布局 A/B 对比 + 工作目录选择器交互；数据为 mock，定稿后删除。 -->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Space 设置与工作目录</title>
+<style>
+:root {
+  --bg: #f7f7f5; --surface: #ffffff; --subtle: #f1f1ef; --sidebar: #efefed;
+  --selected: #e4e4e1; --hover: #eaeae7; --line: #deded9; --line-strong: #8c8c85;
+  --text: #20201e; --muted: #676762; --faint: #85857e;
+  --action: #20201e; --on-action: #ffffff; --op: #087a4b;
+  --warn: #91600e; --warn-soft: #f7eedb; --danger: #c74747; --info: #3978b8;
+  --overlay: rgba(17, 24, 39, .32); --shadow-pop: 0 24px 64px rgba(20, 21, 18, .14);
+  --shadow-menu: 0 8px 28px rgba(20, 21, 18, .12), 0 0 0 1px var(--line);
+  --font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Segoe UI", sans-serif;
+  --mono: "SFMono-Regular", ui-monospace, monospace;
+  --pad: 28px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #181916; --surface: #242522; --subtle: #292a26; --sidebar: #1e1f1c;
+    --selected: #30312d; --hover: #2a2b27; --line: #353630; --line-strong: #787870;
+    --text: #f1f1ed; --muted: #b5b5ae; --faint: #8a8a83;
+    --action: #f1f1ed; --on-action: #181916; --op: #36c783;
+    --warn: #d2a14d; --warn-soft: #3e321c; --danger: #e06b6b; --info: #6ca6da;
+    --overlay: rgba(0,0,0,.55); --shadow-pop: 0 24px 64px rgba(0,0,0,.5);
+    --shadow-menu: 0 8px 28px rgba(0,0,0,.45), 0 0 0 1px var(--line);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #181916; --surface: #242522; --subtle: #292a26; --sidebar: #1e1f1c;
+  --selected: #30312d; --hover: #2a2b27; --line: #353630; --line-strong: #787870;
+  --text: #f1f1ed; --muted: #b5b5ae; --faint: #8a8a83;
+  --action: #f1f1ed; --on-action: #181916; --op: #36c783;
+  --warn: #d2a14d; --warn-soft: #3e321c; --danger: #e06b6b; --info: #6ca6da;
+  --overlay: rgba(0,0,0,.55); --shadow-pop: 0 24px 64px rgba(0,0,0,.5);
+  --shadow-menu: 0 8px 28px rgba(0,0,0,.45), 0 0 0 1px var(--line);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.5 var(--font); -webkit-font-smoothing: antialiased; display: flex; flex-direction: column; }
+button, input, textarea, select { font: inherit; color: inherit; }
+button { cursor: pointer; background: none; border: 0; padding: 0; text-align: left; }
+svg.i { width: 15px; height: 15px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+svg.i.sm { width: 13px; height: 13px; }
+.mono { font-family: var(--mono); font-size: 12px; }
+
+/* 演示控制条（不属于界面） */
+.demo-bar { flex: none; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 16px; border-bottom: 1px dashed var(--line); }
+.seg { display: inline-flex; background: var(--subtle); border-radius: 8px; padding: 2px; gap: 2px; }
+.seg button { padding: 4px 12px; border-radius: 6px; color: var(--muted); font-weight: 500; }
+.seg button[aria-pressed="true"] { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+.demo-note { color: var(--muted); font-size: 12px; flex: 1; min-width: 260px; }
+.demo-chk { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; cursor: pointer; }
+
+/* 窗口 */
+.win { flex: 1; min-height: 0; display: flex; margin: 14px 16px 16px; border-radius: 12px; background: var(--sidebar); border: 1px solid var(--line); overflow: hidden; position: relative; }
+.side { width: 232px; flex: none; display: flex; flex-direction: column; padding: 10px 10px 14px; gap: 1px; overflow-y: auto; }
+.lights { display: flex; gap: 8px; padding: 6px 6px 16px; }
+.lights i { width: 12px; height: 12px; border-radius: 50%; background: #e0605a; } .lights i:nth-child(2) { background: #e4b84b; } .lights i:nth-child(3) { background: #5fbf5b; }
+.nav-item { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 8px; border-radius: 7px; color: var(--muted); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; width: 100%; }
+.nav-item:hover { background: var(--hover); color: var(--text); }
+.nav-item[aria-current] { background: var(--selected); color: var(--text); }
+.nav-item.small { height: 28px; font-size: 12.5px; }
+.group-label { padding: 14px 8px 4px; font-size: 11.5px; color: var(--faint); font-weight: 500; }
+.ident { display: flex; align-items: center; gap: 8px; padding: 6px 8px 10px; font-weight: 600; min-width: 0; }
+.ident b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.av { width: 18px; height: 18px; border-radius: 5px; background: #f3e3c3; display: grid; place-items: center; flex: none; }
+.av::after { content: ""; width: 11px; height: 7px; border-radius: 6px 6px 2px 2px; background: #2f7a5a; margin-top: 3px; }
+.av.b { background: #dfe7f5; } .av.b::after { background: #3b5ea8; }
+.main { flex: 1; min-width: 0; margin: 8px 8px 8px 0; background: var(--surface); border-radius: 10px; box-shadow: 0 0 0 1px var(--line); display: flex; flex-direction: column; overflow: hidden; }
+.chrome { height: 44px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 var(--pad); color: var(--muted); font-weight: 500; }
+.chrome .crumb { display: inline-flex; align-items: center; gap: 6px; padding: 3px 6px; margin-left: -6px; border-radius: 6px; color: var(--muted); }
+.chrome .crumb:hover { background: var(--hover); color: var(--text); }
+.chrome .sep { color: var(--faint); }
+.chrome .here { color: var(--text); font-weight: 600; }
+.icon-btn { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 7px; color: var(--muted); margin-left: -8px; }
+.icon-btn:hover { background: var(--hover); color: var(--text); }
+.body { flex: 1; min-height: 0; overflow-y: auto; }
+
+/* 表单 */
+.page-h { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -.01em; }
+.page-sub { margin: 2px 0 22px; color: var(--muted); }
+.field { margin-bottom: 18px; }
+.field > label, .field > .lab { display: block; font-weight: 600; margin-bottom: 6px; }
+.lab small, label small { font-weight: 400; color: var(--faint); margin-left: 6px; }
+.input { width: 100%; height: 34px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); padding: 0 11px; outline: none; }
+.input:focus, textarea.input:focus { border-color: var(--line-strong); }
+textarea.input { height: auto; padding: 8px 11px; resize: vertical; min-height: 88px; }
+.hint { margin-top: 6px; color: var(--faint); font-size: 12px; }
+.select { display: flex; align-items: center; justify-content: space-between; }
+.saved { color: var(--op); font-size: 12px; margin-left: 8px; font-weight: 400; opacity: 0; transition: opacity .2s; }
+.saved.on { opacity: 1; }
+
+/* 工作目录选择器 */
+.picker-wrap { position: relative; }
+.picker { width: 100%; min-height: 44px; display: flex; align-items: center; gap: 10px; border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px 5px 11px; background: var(--surface); }
+.picker:hover { border-color: color-mix(in srgb, var(--line-strong) 55%, var(--line)); }
+.picker[aria-expanded="true"] { border-color: var(--line-strong); }
+.picker .txt { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
+.picker .name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picker .path { color: var(--faint); font-family: var(--mono); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picker .fi { color: var(--muted); }
+.picker.bad { border-color: color-mix(in srgb, var(--warn) 55%, var(--line)); }
+.picker.bad .path { color: var(--warn); font-family: var(--font); font-size: 12px; }
+.picker.bad .fi { color: var(--warn); }
+.menu { position: absolute; z-index: 30; left: 0; top: calc(100% + 4px); width: 100%; max-width: 380px; background: var(--surface); border-radius: 10px; box-shadow: var(--shadow-menu); padding: 5px; }
+.menu-label { padding: 6px 8px 4px; font-size: 11.5px; color: var(--faint); font-weight: 500; }
+.mi { width: 100%; display: flex; align-items: center; gap: 9px; padding: 6px 8px; border-radius: 6px; }
+.mi:hover { background: var(--hover); }
+.mi .t { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
+.mi .t span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mi .t span + span { color: var(--faint); font-family: var(--mono); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mi svg.i { color: var(--muted); }
+.menu hr { border: 0; border-top: 1px solid var(--line); margin: 5px 2px; }
+.mi-form { display: flex; gap: 6px; padding: 4px; }
+.mi-form .input { height: 28px; font-size: 12.5px; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 14px; border-radius: 8px; font-weight: 500; border: 1px solid var(--line); background: var(--surface); white-space: nowrap; }
+.btn:hover { background: var(--hover); }
+.btn.primary { background: var(--action); color: var(--on-action); border-color: var(--action); }
+.btn.sm { height: 28px; padding: 0 10px; font-size: 12.5px; }
+.btn.ghost { border-color: transparent; background: none; }
+.btn.ghost:hover { background: var(--hover); }
+.btn.danger { color: var(--danger); }
+
+/* 其余分区的占位 */
+.rows { border: 1px solid var(--line); border-radius: 10px; }
+.row { display: flex; align-items: center; gap: 10px; padding: 11px 14px; }
+.row + .row { border-top: 1px solid var(--line); }
+.row .grow { flex: 1; min-width: 0; }
+.row .sub { color: var(--faint); font-size: 12px; }
+
+/* 现在：居中 980 的内层块 */
+.now-wrap { max-width: 980px; margin: 0 auto; padding: 16px 24px 56px; }
+.now-head { display: flex; align-items: center; gap: 10px; }
+.now-grid { display: grid; grid-template-columns: 168px minmax(0, 1fr); gap: 28px; margin-top: 20px; align-items: start; }
+
+/* B：主区里的竖导航，和面包屑同一条左边线 */
+.b-grid { display: grid; grid-template-columns: 160px minmax(0, 640px); gap: 40px; padding: 8px var(--pad) 56px; align-items: start; }
+.b-nav { position: sticky; top: 0; display: flex; flex-direction: column; gap: 1px; margin-left: -8px; }
+.a-content { max-width: 640px; padding: 28px var(--pad) 56px; }
+.a-content.top { padding-top: 6px; }
+
+/* 系统对话框 mock */
+.scrim { position: absolute; inset: 0; background: var(--overlay); display: grid; place-items: center; z-index: 40; }
+.dialog { width: min(520px, calc(100% - 32px)); max-height: calc(100% - 48px); overflow-y: auto; background: var(--surface); border-radius: 14px; box-shadow: var(--shadow-pop); padding: 20px; }
+.dialog h2 { margin: 0 0 16px; font-size: 15px; font-weight: 650; }
+.dlg-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px 0 4px; border-radius: 8px; border: 1px solid var(--line); }
+.chip[aria-pressed="true"] { border-color: var(--text); background: var(--selected); }
+.chip .dot { width: 22px; height: 22px; border-radius: 50%; background: #e6dcf5; }
+.chip:nth-child(2) .dot { background: #d6ecdf; } .chip:nth-child(3) .dot { background: #f5dcdc; }
+.os { width: min(600px, calc(100% - 32px)); background: var(--surface); border-radius: 12px; box-shadow: var(--shadow-pop); overflow: hidden; border: 1px solid var(--line); }
+.os-top { padding: 10px 14px; font-weight: 600; text-align: center; border-bottom: 1px solid var(--line); background: var(--subtle); font-size: 12.5px; }
+.os-mid { display: grid; grid-template-columns: 140px 1fr; height: 240px; }
+.os-side { background: var(--subtle); padding: 8px; border-right: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+.os-side div { padding: 4px 8px; border-radius: 5px; } .os-side .on { background: var(--selected); color: var(--text); }
+.os-list { padding: 6px; overflow-y: auto; }
+.os-list button { width: 100%; display: flex; gap: 8px; align-items: center; padding: 5px 8px; border-radius: 5px; font-size: 12.5px; }
+.os-list button[aria-selected="true"] { background: var(--info); color: #fff; }
+.os-list button[aria-selected="true"] svg { color: #fff; }
+.os-list svg { color: var(--info); }
+.os-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line); background: var(--subtle); font-size: 12px; color: var(--faint); }
+.os-tag { position: absolute; top: 8px; right: 12px; font-size: 11px; color: #fff; background: rgba(0,0,0,.4); padding: 2px 8px; border-radius: 99px; }
+
+.toast { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); background: var(--action); color: var(--on-action); padding: 8px 14px; border-radius: 9px; font-size: 12.5px; z-index: 60; box-shadow: var(--shadow-pop); }
+.empty-space { height: 100%; display: grid; place-items: center; color: var(--faint); }
+.mark { outline: 2px dashed color-mix(in srgb, var(--danger) 60%, transparent); outline-offset: 3px; border-radius: 6px; }
+</style>
+</head>
+<body>
+<div class="demo-bar">
+  <div class="seg" role="group" aria-label="切换版本">
+    <button data-v="now">现在</button>
+    <button data-v="a">A 和应用设置同构</button>
+    <button data-v="b">B 留在主区</button>
+    <button data-v="dialog">新建 Space 弹窗</button>
+  </div>
+  <label class="demo-chk"><input type="checkbox" id="legacy"> 模拟旧数据（工作目录存的是 jink-test）</label>
+  <label class="demo-chk"><input type="checkbox" id="marks"> 标出问题</label>
+  <div class="seg" role="group" aria-label="主题">
+    <button data-theme-btn="light">浅</button><button data-theme-btn="dark">深</button>
+  </div>
+  <div class="demo-note" id="note"></div>
+</div>
+<div class="win" id="win"></div>
+
+<script>
+const I = {
+  back: '<path d="M19 12H5M12 19l-7-7 7-7"/>',
+  sliders: '<circle cx="7" cy="7" r="2.2"/><circle cx="17" cy="17" r="2.2"/><path d="M9.2 7H20M4 17h10.8"/>',
+  rss: '<path d="M4 11a9 9 0 0 1 9 9M4 4a16 16 0 0 1 16 16"/><circle cx="5" cy="19" r="1"/>',
+  users: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 4.5a3.2 3.2 0 0 1 0 6.2M21 20c0-2.6-1.6-4.8-4-5.6"/>',
+  archive: '<rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"/>',
+  folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  folderOpen: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v1M3 7v10a2 2 0 0 0 2 2h12.5a2 2 0 0 0 1.9-1.4L21 12a1 1 0 0 0-1-1.3H8.3a2 2 0 0 0-1.9 1.4L4 19"/>',
+  folderPlus: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 10v6M9 13h6"/>',
+  alert: '<path d="M12 3 2 20h20zM12 10v4M12 17h.01"/>',
+  chev: '<path d="m7 10 5 5 5-5"/>',
+  updown: '<path d="m8 9 4-4 4 4M8 15l4 4 4-4"/>',
+  check: '<path d="m5 12 5 5 9-10"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  pen: '<path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4"/>',
+  search: '<circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/>',
+  book: '<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 19V5"/>',
+  chat: '<path d="M4 5h16v11H9l-5 4z"/>',
+};
+const ic = (n, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+const HOME = '~';
+const state = {
+  view: 'a', section: 'basic', legacy: false, marks: false,
+  recent: [
+    { name: '默认工作区', path: '~/Documents/ActSpace/default-workspace' },
+    { name: 'actspace-agent', path: '~/Desktop/code-project/side-project/actspace-agent' },
+    { name: 'site', path: '~/code/site' },
+  ],
+  spaceDir: 1,             // 设置页当前选的工作目录（recent 下标）
+  newDir: 0,               // 新建弹窗里选的
+  menu: null,              // 'settings' | 'new' | null
+  creating: false, folderName: '',
+  os: null,                // { mode: 'pick' | 'parent', target, name }
+  dialogOpen: true, crew: [],
+  toast: '', savedFlash: false,
+};
+const NOTES = {
+  now: '现在：顶栏一个「Space 设置」，里面再套一个居中 980px 的块，有自己的「返回」和第二个「Space 设置」标签，两套左边线对不齐。',
+  a: 'A：和应用设置一样，左栏换成 Space 设置的导航，顶上「← 返回 Space」，下面是 Space 头像和名字。主区只放分区标题和表单，左对齐。',
+  b: 'B：左栏不变，返回放进主区顶栏，做成「← 测试多智能体功能 › 设置」一行；去掉内层页头和重复标签，导航、表单和顶栏共用同一条左边线。',
+  dialog: '新建 Space：工作目录改成选择器，菜单和输入框旁的工作区菜单一样（最近使用 / 使用已有文件夹… / 新建文件夹）。不选就是默认工作区。',
+};
+const SECTIONS = [['basic', '基本', 'sliders'], ['subscriptions', '订阅', 'rss'], ['members', '成员', 'users'], ['danger', '归档与删除', 'archive']];
+
+function appSidebar(currentSpace) {
+  return `<div class="lights"><i></i><i></i><i></i></div>
+    <button class="nav-item">${ic('pen')}新会话</button>
+    <button class="nav-item">${ic('search')}搜索</button>
+    <button class="nav-item">${ic('book')}Agent 名册</button>
+    <div class="group-label">Space</div>
+    <button class="nav-item" ${currentSpace ? 'aria-current="page"' : ''}><span class="av"></span>测试多智能体功能</button>
+    <button class="nav-item"><span class="av b"></span>官网改版</button>
+    <button class="nav-item small">${ic('plus', 'sm')}新建 Space</button>
+    <div class="group-label">会话</div>
+    <button class="nav-item small">${ic('chat', 'sm')}修 PR #137 的 CI</button>
+    <button class="nav-item small">${ic('chat', 'sm')}手机端 V2 验收</button>
+    <button class="nav-item small">${ic('chat', 'sm')}自进化 V3 回放</button>`;
+}
+const navBtns = () => SECTIONS.map(([k, label, icon]) =>
+  `<button class="nav-item" data-sec="${k}" ${state.section === k ? 'aria-current="page"' : ''}>${ic(icon)}${label}</button>`).join('');
+
+function picker(target) {
+  const legacyBad = target === 'settings' && state.legacy;
+  const sel = state.recent[target === 'settings' ? state.spaceDir : state.newDir];
+  const open = state.menu === target;
+  const face = legacyBad
+    ? `<span class="fi">${ic('alert')}</span><span class="txt"><span class="name mono">jink-test</span><span class="path">找不到这个文件夹，重新选一个</span></span>`
+    : `<span class="fi">${ic('folder')}</span><span class="txt"><span class="name">${esc(sel.name)}</span><span class="path">${esc(sel.path)}</span></span>`;
+  const list = state.recent.map((w, idx) => {
+    const on = !legacyBad && idx === (target === 'settings' ? state.spaceDir : state.newDir);
+    return `<button class="mi" data-pick="${idx}" data-target="${target}">${ic('folder')}<span class="t"><span>${esc(w.name)}</span><span>${esc(w.path)}</span></span>${on ? ic('check') : ''}</button>`;
+  }).join('');
+  const create = state.creating && open
+    ? `<form class="mi-form" data-create="${target}"><input class="input" id="folderName" placeholder="文件夹名称" value="${esc(state.folderName)}" autocomplete="off"><button class="btn sm ghost" type="submit">创建</button></form>`
+    : `<button class="mi" data-newfolder="${target}">${ic('folderPlus')}<span class="t"><span>新建文件夹</span></span></button>`;
+  return `<div class="picker-wrap">
+    <button class="picker ${legacyBad ? 'bad' : ''}" data-toggle="${target}" aria-expanded="${open}" aria-haspopup="menu">${face}<span class="fi">${ic('updown', 'sm')}</span></button>
+    ${open ? `<div class="menu" role="menu"><div class="menu-label">最近使用</div>${list}<hr>
+      <button class="mi" data-existing="${target}">${ic('folderOpen')}<span class="t"><span>使用已有文件夹…</span></span></button>${create}</div>` : ''}
+  </div>`;
+}
+
+function basicSection(withHeader = true) {
+  return `${withHeader ? `<h1 class="page-h">基本</h1><p class="page-sub">改完自动保存。</p>` : ''}
+    <div class="field"><label for="nm">名字</label><input id="nm" class="input" value="测试多智能体功能"></div>
+    <div class="field"><div class="lab">工作目录 <small>协调 Agent 和成员都在这里干活</small><span class="saved ${state.savedFlash ? 'on' : ''}">已保存</span></div>${picker('settings')}</div>
+    <div class="field"><div class="lab">协调 Agent 的模型</div><button class="input select">用会话默认的模型${ic('chev', 'sm')}</button><div class="hint">成员各自用自己的模型。</div></div>
+    <div class="field"><label for="ds">说明</label><textarea id="ds" class="input" rows="5" placeholder="例如：改价格表结构前，先问我。"></textarea><div class="hint">每个成员开工前都会读这一段。</div></div>`;
+}
+function otherSection() {
+  if (state.section === 'subscriptions') return `<h1 class="page-h">订阅</h1><p class="page-sub">外面来的消息只发给协调 Agent。</p>
+    <div class="rows"><div class="row">${ic('rss')}<div class="grow">GitHub PR · WakeUp-Jin/actspace-agent<div class="sub">每 5 分钟看一次</div></div><button class="btn sm">编辑</button></div>
+    <div class="row">${ic('rss')}<div class="grow">每天 9:00 定时<div class="sub">下次：明天 09:00</div></div><button class="btn sm">编辑</button></div></div>
+    <div style="margin-top:12px"><button class="btn sm">${ic('plus', 'sm')}加订阅</button></div>`;
+  if (state.section === 'members') return `<h1 class="page-h">成员</h1><p class="page-sub">从名册拉人，或让协调 Agent 新建局部 Worker Agent。</p>
+    <div class="rows"><div class="row"><span class="av"></span><div class="grow">前端 Worker<div class="sub">全局 · Sonnet 5.5</div></div><button class="btn sm ghost">移出</button></div>
+    <div class="row"><span class="av b"></span><div class="grow">测试 Worker<div class="sub">局部 · 只属于这个 Space</div></div><button class="btn sm">放进名册</button></div></div>`;
+  return `<h1 class="page-h">归档与删除</h1><p class="page-sub">归档后可以再打开；删除后全部消失。</p>
+    <div class="rows"><div class="row"><div class="grow">归档这个 Space<div class="sub">局部 Worker Agent 会停住</div></div><button class="btn sm">归档</button></div>
+    <div class="row"><div class="grow">删除这个 Space<div class="sub">工作记录和局部 Worker Agent 都会删掉，不能恢复</div></div><button class="btn sm danger">删除</button></div></div>`;
+}
+const sectionContent = () => state.section === 'basic' ? basicSection() : otherSection();
+const mk = () => state.marks ? 'mark' : '';
+
+function renderNow() {
+  return `<aside class="side">${appSidebar(true)}</aside>
+  <main class="main"><div class="chrome"><span class="${mk()}">Space 设置</span></div>
+    <div class="body"><div class="now-wrap">
+      <div class="now-head ${mk()}"><button class="btn sm ghost">${ic('back', 'sm')}返回</button><span class="av"></span><b>测试多智能体功能</b></div>
+      <div class="now-grid"><nav style="display:flex;flex-direction:column;gap:1px"><div class="group-label ${mk()}" style="padding-top:0">Space 设置</div>${navBtns()}</nav>
+      <div>${sectionContent()}</div></div>
+    </div></div></main>`;
+}
+function renderA() {
+  return `<aside class="side">
+      <div class="lights"><i></i><i></i><i></i></div>
+      <button class="nav-item" style="height:28px;margin-bottom:6px">${ic('back', 'sm')}返回 Space</button>
+      <div class="ident"><span class="av"></span><b>测试多智能体功能</b></div>
+      ${navBtns()}
+    </aside>
+    <main class="main"><div class="chrome"></div><div class="body"><div class="a-content top">${sectionContent()}</div></div></main>`;
+}
+function renderB() {
+  return `<aside class="side">${appSidebar(true)}</aside>
+    <main class="main">
+      <div class="chrome">
+        <button class="icon-btn" title="返回 Space">${ic('back')}</button>
+        <button class="crumb"><span class="av"></span>测试多智能体功能</button>
+        <span class="sep">›</span><span class="here">设置</span>
+      </div>
+      <div class="body"><div class="b-grid"><nav class="b-nav" aria-label="Space 设置">${navBtns()}</nav><div>${sectionContent()}</div></div></div>
+    </main>`;
+}
+function renderDialog() {
+  const d = state.dialogOpen ? `<div class="scrim"><div class="dialog" role="dialog" aria-label="新建 Space">
+      <h2>新建 Space</h2>
+      <div class="field"><label>名字 <span style="color:var(--danger)">*</span></label><input class="input" placeholder="例如：官网改版" value="测试多智能体功能"></div>
+      <div class="field"><label>说明 <small>可以空着</small></label><textarea class="input" rows="2" style="min-height:56px" placeholder="给所有成员看的一段话"></textarea></div>
+      <div class="field"><div class="lab">工作目录 <small>协调 Agent 和成员都在这里干活</small></div>${picker('new')}</div>
+      <div class="field"><div class="lab">成员 <small>从名册选，可以不选</small></div>
+        <div class="chips">${['前端 Worker', '测试 Worker', '文档 Worker'].map((n) => `<button class="chip" data-crew="${n}" aria-pressed="${state.crew.includes(n)}"><span class="dot"></span>${n}</button>`).join('')}</div></div>
+      <div class="dlg-foot"><button class="btn" data-close-dialog>取消</button><button class="btn primary" data-close-dialog="ok">建好并进入</button></div>
+    </div></div>` : '';
+  return `<aside class="side">${appSidebar(false)}</aside>
+    <main class="main"><div class="chrome">Space</div><div class="body"><div class="empty-space">${state.dialogOpen ? '' : '<button class="btn" data-open-dialog>重新打开「新建 Space」</button>'}</div></div></main>${d}`;
+}
+
+const OS_FOLDERS = ['code', 'Desktop', 'Documents', 'Downloads', 'notes', 'site-redesign'];
+function renderOs() {
+  if (!state.os) return '';
+  const parent = state.os.mode === 'parent';
+  const title = parent ? `选择「${esc(state.os.name)}」放在哪里` : '选择文件夹';
+  return `<div class="scrim" style="z-index:50"><span class="os-tag">系统对话框（示意）</span><div class="os" role="dialog">
+      <div class="os-top">${title}</div>
+      <div class="os-mid"><div class="os-side"><div>最近项目</div><div class="on">${HOME}</div><div>桌面</div><div>文稿</div><div>下载</div></div>
+        <div class="os-list">${OS_FOLDERS.map((f) => `<button data-osel="${f}" aria-selected="${state.os.sel === f}">${ic('folder')}${f}</button>`).join('')}</div></div>
+      <div class="os-foot"><span>${parent ? `会在选中的位置新建 ${esc(state.os.name)}` : '选中一个文件夹'}</span>
+        <span style="display:flex;gap:8px"><button class="btn sm" data-os="cancel">取消</button><button class="btn sm primary" data-os="ok">${parent ? '在这里新建' : '打开'}</button></span></div>
+    </div></div>`;
+}
+
+function render() {
+  document.querySelectorAll('[data-v]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === state.view)));
+  document.getElementById('note').textContent = NOTES[state.view];
+  const win = document.getElementById('win');
+  const views = { now: renderNow, a: renderA, b: renderB, dialog: renderDialog };
+  win.innerHTML = views[state.view]() + renderOs() + (state.toast ? `<div class="toast">${esc(state.toast)}</div>` : '');
+  const fn = document.getElementById('folderName');
+  if (fn) { fn.focus(); fn.setSelectionRange(fn.value.length, fn.value.length); }
+}
+
+let toastTimer, savedTimer;
+function toast(msg) { state.toast = msg; clearTimeout(toastTimer); toastTimer = setTimeout(() => { state.toast = ''; render(); }, 2200); }
+function choose(target, idx) {
+  if (target === 'settings') {
+    state.spaceDir = idx; state.legacy = false; document.getElementById('legacy').checked = false;
+    state.savedFlash = true; clearTimeout(savedTimer); savedTimer = setTimeout(() => { state.savedFlash = false; render(); }, 1600);
+  } else state.newDir = idx;
+  state.menu = null; state.creating = false; state.folderName = '';
+}
+function addRecent(name, path) {
+  const found = state.recent.findIndex((w) => w.path === path);
+  if (found >= 0) return found;
+  state.recent.push({ name, path });
+  return state.recent.length - 1;
+}
+
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('button, input, label, .menu, .picker-wrap');
+  const d = (k) => e.target.closest(`[data-${k}]`);
+  if (d('v')) { state.view = d('v').dataset.v; state.menu = null; state.os = null; render(); return; }
+  if (d('theme-btn')) { document.documentElement.dataset.theme = d('theme-btn').dataset.themeBtn; return; }
+  if (d('sec')) { state.section = d('sec').dataset.sec; render(); return; }
+  if (d('osel')) { state.os.sel = d('osel').dataset.osel; render(); return; }
+  if (d('os')) {
+    const ok = d('os').dataset.os === 'ok';
+    const os = state.os; state.os = null;
+    if (ok) {
+      const dir = `~/${os.sel}`;
+      if (os.mode === 'pick') { choose(os.target, addRecent(os.sel, dir)); }
+      else { const p = `${dir}/${os.name}`; choose(os.target, addRecent(os.name, p)); toast(`新建了 ${p}`); }
+    }
+    render(); return;
+  }
+  if (d('toggle')) { const tg = d('toggle').dataset.toggle; state.menu = state.menu === tg ? null : tg; state.creating = false; render(); return; }
+  if (d('pick')) { choose(d('pick').dataset.target, Number(d('pick').dataset.pick)); render(); return; }
+  if (d('existing')) { const tg = d('existing').dataset.existing; state.menu = null; state.os = { mode: 'pick', target: tg, sel: 'site-redesign' }; render(); return; }
+  if (d('newfolder')) { state.creating = true; render(); return; }
+  if (d('crew')) { const n = d('crew').dataset.crew; state.crew = state.crew.includes(n) ? state.crew.filter((x) => x !== n) : [...state.crew, n]; render(); return; }
+  if (d('close-dialog')) { const ok = d('close-dialog').dataset.closeDialog === 'ok'; state.dialogOpen = false; state.menu = null; if (ok) toast(`建好了「测试多智能体功能」· 工作目录 ${state.recent[state.newDir].path}`); render(); return; }
+  if (d('open-dialog')) { state.dialogOpen = true; render(); return; }
+  if (state.menu && !e.target.closest('.picker-wrap')) { state.menu = null; state.creating = false; render(); }
+});
+document.addEventListener('submit', (e) => {
+  const f = e.target.closest('[data-create]'); if (!f) return;
+  e.preventDefault();
+  const name = state.folderName.trim(); if (!name) return;
+  state.menu = null; state.creating = false;
+  state.os = { mode: 'parent', target: f.dataset.create, name, sel: 'code' };
+  state.folderName = '';
+  render();
+});
+document.addEventListener('input', (e) => { if (e.target.id === 'folderName') state.folderName = e.target.value; });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && state.menu) { state.menu = null; state.creating = false; render(); } });
+document.getElementById('legacy').addEventListener('change', (e) => { state.legacy = e.target.checked; render(); });
+document.getElementById('marks').addEventListener('change', (e) => { state.marks = e.target.checked; render(); });
+const hv = location.hash.replace('#', ''); if (NOTES[hv]) state.view = hv;
+render();
+</script>
+</body>
+</html>

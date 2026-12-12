@@ -40,25 +40,21 @@ it("keeps revoked device authorization distinct from a local keyring failure", a
   expect(await screen.findByRole("alert")).toHaveTextContent("设备授权已失效");
 });
 
-it("switches the new server form to an SSH tunnel and pairs with the alias and port", async () => {
-  const add = vi.fn(async () => ({}));
-  setupBridge({ "hosts.list": async () => [], "hosts.add": add, "events.hostsChanged": () => () => {} } as never);
+it("switches the connection method to SSH and pairs with the selected alias", async () => {
+  const CODE = "actspace://115.159.41.52:7000/K7QD-M2XP";
+  const addByCode = vi.fn(async () => ({ id: "c", hostId: "h", name: "my-server", endpoint: { kind: "ssh", alias: "my-server", port: 7000 }, state: "connected" }));
+  setupBridge({
+    "hosts.list": async () => [], "hosts.addByCode": addByCode, "hosts.sshHosts": async () => [{ alias: "my-server", hostName: null }],
+    "events.hostsChanged": () => () => {},
+  } as never);
   render(<HostConnectionsSettings />);
-  // 没有服务器时直接展开添加面板，默认填连接码；手动填写和 SSH 隧道从面板里的链接进入。
-  await userEvent.click(await screen.findByRole("button", { name: "手动填写地址" }));
-  const kind = screen.getByRole("combobox", { name: "连接方式" });
-  expect(kind).toHaveTextContent("WSS");
-  fireEvent.change(screen.getByLabelText("服务器地址"), { target: { value: "wss://typed.example" } });
-  await userEvent.click(kind);
-  await userEvent.click(await screen.findByRole("option", { name: "SSH 隧道" }));
-  expect(kind).toHaveTextContent("SSH 隧道");
-  expect(screen.getByLabelText("SSH 配置别名")).toHaveValue("");
-  fireEvent.change(screen.getByLabelText("名称"), { target: { value: "云端" } });
-  fireEvent.change(screen.getByLabelText("SSH 配置别名"), { target: { value: "my-server" } });
-  fireEvent.change(screen.getByLabelText("服务器上的 Host 端口"), { target: { value: "7000" } });
-  fireEvent.change(screen.getByLabelText("一次性配对码"), { target: { value: "123456" } });
-  await userEvent.click(screen.getByRole("button", { name: "配对并连接" }));
-  await waitFor(() => expect(add).toHaveBeenCalledWith({ name: "云端", endpoint: { kind: "ssh", alias: "my-server", port: 7000 }, code: "123456", requestId: expect.any(String) }));
+  // 没有服务器时直接展开添加面板。
+  await userEvent.click(await screen.findByLabelText("连接码"));
+  await userEvent.paste(CODE);
+  await userEvent.click(screen.getByRole("radio", { name: /走 SSH/ }));
+  expect(await screen.findByRole("combobox", { name: "SSH 主机" })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "连接" }));
+  await waitFor(() => expect(addByCode).toHaveBeenCalledWith({ code: CODE, requestId: expect.any(String), sshAlias: "my-server" }));
 });
 
 it.each([
@@ -95,13 +91,16 @@ it.each([
 // 09 T18：新建页的运行位置和远端工作区是文字按钮 + 菜单（不再是原生 select）。
 type User = ReturnType<typeof userEvent.setup>;
 
+/** 远程会话从新建页的 Agent 选择器建：选一台服务器上的 Agent，运行目标就是这台服务器。 */
 async function pickHost(user: User, name: string) {
-  await user.click(await screen.findByRole("button", { name: "选择运行位置" }));
-  const remote = await screen.findByRole("menuitem", { name: /^远端机器/ });
-  remote.focus();
-  await user.keyboard("{ArrowRight}");
-  await user.click(within(screen.getByRole("menu", { name: /^远端机器/ })).getByRole("menuitemradio", { name: new RegExp(`^${name}`) }));
+  await user.click(await screen.findByRole("button", { name: "选择和谁开始" }));
+  await user.click(await screen.findByRole("menuitemradio", { name: new RegExp(`^${name}`) }));
 }
+
+const serverAgent = (hostId: string, name: string) => ({
+  schemaVersion: 1, id: `agt_srv_${hostId}`, name, description: "", avatar: 1, model: null, scope: "global", origin: "server", server: { hostId }, createdAt: "2026-12-10T00:00:00.000Z",
+});
+const rosterOf = (...agents: ReturnType<typeof serverAgent>[]) => ({ "agents.watch": async (on: boolean) => ({ ok: true, value: on ? agents : [] }) });
 
 async function pickWorkspace(user: User, name: string) {
   await user.click(screen.getByRole("button", { name: "选择工作区" }));
@@ -123,19 +122,20 @@ it("switches workspace and model to the selected blocked Host's own description"
   const local = {};
   function Harness() {
     const runTarget = useRunTarget({ sessionId: null, locked: false, local });
-    return <RunTargetContext.Provider value={runTarget}><Composer contextSnapshot={mockContextSnapshot} onSend={onSend} surface="initial" executionContext={{ gitContext: null, runLocation: "this_mac" }} /></RunTargetContext.Provider>;
+    // 选服务器 Agent 的效果：把运行目标设成这台服务器（选择器本身在会话页外壳里，这里直接调同一个入口）。
+    return <RunTargetContext.Provider value={runTarget}><button type="button" onClick={() => runTarget.choices.selectHost("ready")}>用 ready</button><button type="button" onClick={() => runTarget.choices.selectHost("blocked")}>用 blocked</button><Composer contextSnapshot={mockContextSnapshot} onSend={onSend} surface="initial" executionContext={{ gitContext: null, runLocation: "this_mac" }} /></RunTargetContext.Provider>;
   }
   render(<Harness />);
   expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
-  await pickHost(user, "ready");
+  await user.click(screen.getByRole("button", { name: "用 ready" }));
   // 09 T13：远端模型和本机一样用模型按钮 + ModelPicker，分组以 Host 命名。
   const modelButton = await screen.findByRole("button", { name: "ready model" });
   expect(screen.queryByLabelText("远端模型")).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "选择运行位置" })).toHaveTextContent("ready");
+  expect(screen.getByLabelText("运行位置")).toHaveTextContent("ready");
   await waitFor(() => expect(screen.getByRole("button", { name: "选择工作区" })).toHaveTextContent("ready workspace"));
   // 远端没有分支按钮。
   expect(screen.queryByRole("button", { name: "选择分支" })).not.toBeInTheDocument();
-  await pickHost(user, "blocked");
+  await user.click(screen.getByRole("button", { name: "用 blocked" }));
   await waitFor(() => expect(modelButton).toHaveTextContent("blocked model"));
   await userEvent.click(modelButton);
   const menu = screen.getByRole("menu", { name: "模型" });
@@ -149,7 +149,7 @@ it("switches workspace and model to the selected blocked Host's own description"
   expect(screen.getByRole("button", { name: "选择工作区" })).toHaveTextContent("blocked workspace");
   expect(screen.getByRole("button", { name: "选择工作区" })).not.toHaveTextContent("ready workspace");
   // 15 T7：Host 报告 blocked 时说明原因（host-unavailable），草稿照常编辑。运行位置按钮带状态点和短文案。
-  const location = screen.getByRole("button", { name: "选择运行位置" });
+  const location = screen.getByLabelText("运行位置");
   expect(location).toHaveTextContent("blocked暂不接受任务");
   expect(location.querySelector("[data-tone]")).toHaveAttribute("data-tone", "pending");
   fireEvent.change(screen.getByLabelText("消息输入框"), { target: { value: "keep this draft" } });
@@ -169,11 +169,12 @@ it("creates the first remote Session on the selected Host and records its worksp
   const create = vi.fn(async (_input: unknown) => projectionFixture(id));
   const submit = vi.fn(async () => ({ status: "queued", taskId: "task-1", snapshot: { sessionId: id, revision: 1, paused: false, queue: [], tasks: [], runs: [] } }));
   setupBridge({
+    ...rosterOf(serverAgent("server", "Cloud")),
     "app.getBootstrapState": async () => ({ appVersion: "test", dataRoot: "/tmp/test", sessionRoot: "/tmp/test", logRoot: "/tmp/test", tmpRoot: "/tmp/test", workspaceRoot: "/tmp/workspace" }),
     "workspaces.list": async () => ({ version: 1, items: [] }),
     "sessions.list": async () => [], "sessions.getPage": async () => projectionFixture(id), "sessions.create": create, "approvals.listPending": async () => [],
     "hosts.list": async () => [host], "events.hostsChanged": () => () => {}, "events.hostEvent": () => () => {}, "events.hostUploadProgress": () => () => {}, "hosts.activate": async () => {},
-    "hosts.call": async () => ({ state: "ready", workspaces: [{ id: "w1", name: "api", path: "/srv/api" }, { id: "w2", name: "web", path: "/srv/web" }], models: [{ id: "m", name: "Model" }], defaultModel: "m" }),
+    "hosts.call": async () => ({ state: "ready", role: "agent", workspaces: [{ id: "w1", name: "api", path: "/srv/api" }, { id: "w2", name: "web", path: "/srv/web" }], models: [{ id: "m", name: "Model" }], defaultModel: "m" }),
     "tasks.submit": submit, "tasks.command": async () => ({ snapshot: { sessionId: id, revision: 1, paused: false, queue: [], tasks: [], runs: [] } }),
     "events.sessionLive": () => () => {}, "events.agentStream": () => () => {},
     "review.getSnapshot": async () => ({ ok: false }),
@@ -209,8 +210,8 @@ it("reports a recorded workspace that no longer exists on the Host", async () =>
   remoteSessionPrefs.remove(id);
 });
 
-it("opens 设置 › Agent 服务器 from 连接远端机器… when no Host is configured", async () => {
-  // 09 T18：没有 Host 时运行位置菜单的第二项是「连接远端机器…」，点击进入设置的 Agent 服务器页。
+it("the run-location menu no longer lists remote machines or a connect entry", async () => {
+  // 远程会话只从 Agent 选择器建；运行位置菜单只有本机和新建工作树。
   setupBridge({
     "app.getBootstrapState": async () => ({ appVersion: "test", dataRoot: "/tmp/test", sessionRoot: "/tmp/test", logRoot: "/tmp/test", tmpRoot: "/tmp/test", workspaceRoot: "/tmp/workspace" }),
     "workspaces.list": async () => ({ version: 1, items: [] }),
@@ -223,8 +224,6 @@ it("opens 设置 › Agent 服务器 from 连接远端机器… when no Host is 
   const user = userEvent.setup();
   render(<App />);
   await user.click(await screen.findByRole("button", { name: "选择运行位置" }));
-  expect(screen.queryByRole("menuitem", { name: /^远端机器/ })).not.toBeInTheDocument();
-  await user.click(screen.getByRole("menuitem", { name: "连接远端机器…" }));
-  // SettingsPage 是 React.lazy：一次测试运行里第一个打开设置的用例要等 vite 转译整棵设置树，在慢的 CI runner 上会超过 findBy 默认的 1 s；谁是第一个由分片决定。
-  expect(await screen.findByRole("heading", { name: "Agent 服务器" }, { timeout: 10_000 })).toBeInTheDocument();
+  expect(screen.queryByRole("menuitem", { name: /远端机器|连接/ })).not.toBeInTheDocument();
+  expect(screen.getByRole("menuitemradio", { name: "本机" })).toBeInTheDocument();
 });

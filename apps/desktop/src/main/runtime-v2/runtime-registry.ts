@@ -27,7 +27,7 @@ import type {
   RuntimeJsonValue,
   SessionEventEnvelopeV1,
 } from "@actspace/shared/runtime-v2";
-import type { BootedRuntimeProfile } from "@actspace/runtime";
+import type { BootedRuntimeProfile, ProfileServices } from "@actspace/runtime";
 import type { DesktopAppServiceContract } from "@actspace/desktop-app";
 import { bootDesktopRuntime } from "./desktop-host-adapter";
 import type { DesktopRuntimeModelPort } from "./model-port";
@@ -56,6 +56,8 @@ export type DesktopRuntimeRegistryOptions = {
   readonly chatCompactionTriggerRatio?: () => number;
   /** Connected servers and their tools, for the remote-hand proxy tools. */
   readonly remoteHand?: import("@actspace/tool-remote-hand").RemoteHandPorts;
+  /** 服务器 Agent 的两个 Host 端口：远程运行器用的（连接状态、调用、事件）和 Space 用的（服务器状态、往服务器发文件）。 */
+  readonly serverAgents?: { readonly remoteServer: object; readonly spaceServer: object };
   readonly loadModule?: () => Promise<RuntimeModule>;
   /** The settings switch 「停用所有自定义插件」, read once before the runtime is created: start the built-in version only. */
   readonly customPluginsDisabled?: boolean;
@@ -547,6 +549,11 @@ export class DesktopRuntimeRegistry {
     return { roster: profileService(profile, "space.roster"), space: profileService(profile, "space.service"), board: profileService(profile, "space.board"), subscription: profileService(profile, "im.subscription") };
   }
 
+  /** 本机入口（`actspace` 命令用的那个）：服务器上的 Space 工具经反向通道调电脑时，以成员身份走它。 */
+  localEntrance(): ProfileServices["local.entrance"] | undefined {
+    return this.#profile && profileService(this.#profile, "local.entrance");
+  }
+
   readonly #lifecycleListeners = new Set<(phase: "ready" | "closing") => void>();
 
   /** Host 启动好（`ready`，含重启后）和即将关闭（`closing`，服务马上失效）时通知；订阅了服务的一方据此重新绑定。返回取消函数。 */
@@ -855,6 +862,7 @@ export class DesktopRuntimeRegistry {
       disabledSkillIds: this.options.disabledSkillIds,
       chatCompactionTriggerRatio: this.options.chatCompactionTriggerRatio ?? (() => 0.8),
       ...(this.options.remoteHand === undefined ? {} : { remoteHand: this.options.remoteHand }),
+      ...(this.options.serverAgents === undefined ? {} : { serverAgents: this.options.serverAgents }),
       speech: this.options.speech,
       invocationId: randomUUID(),
       onToolProgress: (update) => this.#emitToolProgress(update),

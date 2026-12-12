@@ -8,20 +8,15 @@ const CODE = "actspace://127.0.0.1:4317/K7QD-M2XP";
 const onAdded = vi.fn(async () => undefined);
 function panel() { return render(<AddServerPanel onAdded={onAdded} viewOf={() => undefined} listError={null} />); }
 
-it.each(["code", "manual"])("shows stages, elapsed time and delayed system authorization help for %s", async mode => {
+it("shows stages, elapsed time and delayed system authorization help", async () => {
   vi.useFakeTimers();
   let requestId = "";
   const start = vi.fn((input: { requestId?: string }) => { requestId = input.requestId!; return new Promise(() => {}); });
   const cancel = vi.fn(async () => undefined);
-  const bridge = setupBridge({ "hosts.addByCode": start, "hosts.add": start, "hosts.cancelPairing": cancel });
+  const bridge = setupBridge({ "hosts.addByCode": start, "hosts.cancelPairing": cancel });
   panel();
-  if (mode === "manual") {
-    fireEvent.click(screen.getByRole("button", { name: "手动填写地址" }));
-    fireEvent.change(screen.getByLabelText("名称"), { target: { value: "Cloud" } });
-    fireEvent.change(screen.getByLabelText("服务器地址"), { target: { value: "wss://localhost/rpc" } });
-    fireEvent.change(screen.getByLabelText("一次性配对码"), { target: { value: "123456" } });
-  } else fireEvent.change(screen.getByLabelText("连接码"), { target: { value: CODE } });
-  fireEvent.submit(screen.getByRole("button", { name: mode === "manual" ? "配对并连接" : "连接" }).closest("form")!);
+  fireEvent.change(screen.getByLabelText("连接码"), { target: { value: CODE } });
+  fireEvent.submit(screen.getByRole("button", { name: "连接" }).closest("form")!);
   expect(screen.getByText("连上服务器")).toBeInTheDocument();
   act(() => bridge.emit("hostPairingProgress", { requestId, stage: "credentials", state: "running", elapsedMs: [400, 600, 0, 0] }));
   expect(screen.queryByText(/在等系统授权/)).not.toBeInTheDocument();
@@ -67,8 +62,9 @@ it("accepts completion events before the IPC result and shows the connected resu
   panel(); fireEvent.change(screen.getByLabelText("连接码"), { target: { value: CODE } });
   fireEvent.click(screen.getByRole("button", { name: "连接" }));
   act(() => bridge.emit("hostPairingProgress", { requestId, stage: "verify", state: "completed", elapsedMs: [400, 600, 100, 100] }));
-  await act(async () => { resolve({ id: "connected", name: "Cloud" }); });
-  expect(screen.getByText("已连接 Cloud")).toBeInTheDocument();
+  await act(async () => { resolve({ id: "connected", hostId: "connected", name: "Cloud" }); });
+  expect(screen.getByText("已连接")).toBeInTheDocument();
+  expect(screen.getByText("Cloud")).toBeInTheDocument();
 });
 it.each([
   ["connect", /还在等服务器回应/],

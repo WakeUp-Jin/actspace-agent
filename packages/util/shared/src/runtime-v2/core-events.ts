@@ -31,7 +31,7 @@ export type CoreEventDataMap = {
   "llm/auxiliary-start": CoreAuxiliaryRequestData;
   "llm/auxiliary-end": CoreAuxiliaryRequestData & { readonly finishedAt: string; readonly status: "completed" | "failed" | "aborted"; readonly usage: RuntimeJsonValue };
 
-  "request/header": CoreRequestIds & { readonly routeId: string; readonly model: string; readonly contextWindow: number | null; readonly attempt: number; readonly agentMode: RuntimeAgentMode; readonly agentModeRevision: number };
+  "request/header": CoreRequestIds & { readonly routeId: string; readonly model: string; readonly contextWindow: number | null; readonly attempt: number; readonly agentMode: RuntimeAgentMode; readonly agentModeRevision: number; readonly engine?: { readonly id: string; readonly externalId?: string; readonly recordPath?: string }; readonly remote?: { readonly hostId: string; readonly sessionId: string } };
   "request/system-prompt": CoreRequestIds & { readonly digest: string; readonly sections: readonly RuntimeJsonValue[]; readonly modelFacts: readonly RuntimeJsonValue[]; readonly contributorProvenance: readonly RuntimeJsonValue[] };
   "request/tools": CoreRequestIds & { readonly digest: string; readonly tools: readonly RuntimeJsonValue[] };
   /** 恢复时给只写了 header 的请求补的那一条只有 id，没有快照。 */

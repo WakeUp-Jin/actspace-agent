@@ -17,7 +17,7 @@ const space = (id: string, patch: Partial<SpaceSummary> = {}): SpaceSummary => (
 const ready = (spaces: SpaceSummary[]) => { listState = { status: "ready", spaces, retry: vi.fn() }; };
 
 function renderSection() {
-  const nav: SpaceNav = { openSpace: vi.fn(), openRoster: vi.fn(), openNewSpace: vi.fn(), openChannelSettings: vi.fn() };
+  const nav: SpaceNav = { openSpace: vi.fn(), openRoster: vi.fn(), openNewSpace: vi.fn(), openChannelSettings: vi.fn(), openHostSettings: vi.fn() };
   render(
     <SpaceNavContext.Provider value={nav}>
       <ArchivedSpacesSection />

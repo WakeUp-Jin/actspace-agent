@@ -35,7 +35,7 @@ export type SpaceShell = {
  * Space 和名册在外壳里的接线：导航、标题栏的几块、右栏、全局弹窗。
  * WorkbenchLayout 只拿这些结果拼页面，不关心 Space 内部。
  */
-export function useSpaceShell({ view, setView, isCompactLayout, onNavigated, setPanelOpen, openChannelSettings: onOpenChannelSettings }: {
+export function useSpaceShell({ view, setView, isCompactLayout, onNavigated, setPanelOpen, openChannelSettings: onOpenChannelSettings, openHostSettings: onOpenHostSettings }: {
   view: SidebarView;
   setView: Dispatch<SetStateAction<SidebarView>>;
   isCompactLayout: boolean;
@@ -44,6 +44,8 @@ export function useSpaceShell({ view, setView, isCompactLayout, onNavigated, set
   setPanelOpen: (open: boolean) => void;
   /** 打开全局设置的「渠道」页：设置是外壳的整页，由外壳切。 */
   openChannelSettings: (entry?: ChannelEntry) => void;
+  /** 打开全局设置的「Agent 服务器」页，带 hostId 时展开这台服务器。 */
+  openHostSettings: (hostId?: string) => void;
 }): SpaceShell {
   const { onNewSession, onSelectSession } = useSessionActions();
   const isSpace = view === "space";
@@ -56,8 +58,8 @@ export function useSpaceShell({ view, setView, isCompactLayout, onNavigated, set
   const [evolutionAgentId, setEvolutionAgentId] = useState<string | undefined>(undefined);
 
   // 外壳回调常常换引用：经 ref 取最新的，导航函数自己保持稳定。
-  const latest = useRef({ isCompactLayout, onNavigated, onNewSession, onSelectSession, setPanelOpen, onOpenChannelSettings });
-  latest.current = { isCompactLayout, onNavigated, onNewSession, onSelectSession, setPanelOpen, onOpenChannelSettings };
+  const latest = useRef({ isCompactLayout, onNavigated, onNewSession, onSelectSession, setPanelOpen, onOpenChannelSettings, onOpenHostSettings });
+  latest.current = { isCompactLayout, onNavigated, onNewSession, onSelectSession, setPanelOpen, onOpenChannelSettings, onOpenHostSettings };
 
   const openSpace = useCallback((spaceId: string, agentId?: string) => {
     viewActions.openSpace(spaceId, agentId);
@@ -73,7 +75,8 @@ export function useSpaceShell({ view, setView, isCompactLayout, onNavigated, set
   }, [setView]);
   const openNewSpace = useCallback(() => setNewSpaceOpen(true), []);
   const openChannelSettings = useCallback((entry?: ChannelEntry) => latest.current.onOpenChannelSettings(entry), []);
-  const nav = useMemo<SpaceNav>(() => ({ openSpace, openRoster, openNewSpace, openChannelSettings }), [openSpace, openRoster, openNewSpace, openChannelSettings]);
+  const openHostSettings = useCallback((hostId?: string) => latest.current.onOpenHostSettings(hostId), []);
+  const nav = useMemo<SpaceNav>(() => ({ openSpace, openRoster, openNewSpace, openChannelSettings, openHostSettings }), [openSpace, openRoster, openNewSpace, openChannelSettings, openHostSettings]);
 
   const selectView = useCallback((next: SidebarView) => {
     if (next === "roster") { openRoster(); return; }

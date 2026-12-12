@@ -1,5 +1,5 @@
 // 库面板的纯函数：行尾的「谁 · 时间」、文件类型。写法见 docs/design-docs/多智能体协作/front-space-库.md §2。
-import type { SpaceLibraryEntry } from "@actspace/shared";
+import { serverAgentId, type SpaceLibraryEntry } from "@actspace/shared";
 
 const DAY_MS = 86_400_000;
 const pad = (value: number): string => String(value).padStart(2, "0");
@@ -21,6 +21,12 @@ export function libraryTime(iso: string, now: number = Date.now()): string {
 export function libraryTail(entry: Pick<SpaceLibraryEntry, "deliveredBy" | "deliveredAt">, now: number = Date.now()): string {
   const time = libraryTime(entry.deliveredAt, now);
   return time ? `${entry.deliveredBy.name} · ${time}` : entry.deliveredBy.name;
+}
+
+/** 服务器发来的文件：行尾发送者是服务器头像、名字和「服务器」胶囊，时间单独放后面。 */
+export function libraryServerSender(entry: Pick<SpaceLibraryEntry, "from" | "deliveredBy" | "deliveredAt">, now: number = Date.now()): { readonly agentId: string; readonly name: string; readonly time: string } | null {
+  if (!entry.from) return null;
+  return { agentId: serverAgentId(entry.from.hostId), name: entry.deliveredBy.name, time: libraryTime(entry.deliveredAt, now) };
 }
 
 export type LibraryFileKind = "text" | "image" | "code" | "file";

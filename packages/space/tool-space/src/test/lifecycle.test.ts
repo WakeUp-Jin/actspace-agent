@@ -32,7 +32,10 @@ describe("Space tools lifecycle and session boundaries", () => {
       worker = await f.render("member"),
       lead = await f.render("lead");
     expect(worker[0].tools?.map((t) => t.name).sort()).toEqual(["board_read", "board_update", "message_agents"]);
-    expect(lead[0].tools?.map((t) => t.name).sort()).toEqual([...SPACE_TOOL_NAMES.coordinator].sort());
+    // send_file 只在有开着的服务器成员时可见：这里没有，所以其余都在。
+    expect(lead[0].tools?.map((t) => t.name).sort()).toEqual(
+      SPACE_TOOL_NAMES.coordinator.filter((name) => name !== "send_file").sort(),
+    );
     expect(JSON.stringify(worker[1].system)).toContain("你是这个 Space 的一名成员");
     expect(worker[1].supplements?.[0].text).toContain("Be careful");
     // Nobody has posted a notice yet: no board supplement at all.

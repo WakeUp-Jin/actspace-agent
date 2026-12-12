@@ -10,6 +10,8 @@ export { HostError } from "@actspace/shared/host-protocol";
 export * from "./live-output.js";
 
 export { HostArtifacts } from "./artifacts.js";
+export { HostDesk, DeskCallError, createSpaceRemoteHostPort, DESK_CALL_MAX_TIMEOUT_MS, type HostDeskOptions } from "./desk.js";
+export { HostSpaceMembers, RECEIVED_DIRECTORY, placeReceivedFile, safePathSegment } from "./received.js";
 
 export * from "./bootstrap.js";
 export * from "./lifecycle.js";

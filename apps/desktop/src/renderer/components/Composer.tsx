@@ -72,7 +72,7 @@ export const Composer = memo(function Composer({
   isStreaming = false, isAborting = false, isCompacting = false, messageQueue, onSend, onAbort, onOpenSideChat,
   models, engine = false, defaultModelId, selectedModelId: controlledSelectedModelId, onSelectedModelChange,
   mode = "agent", onModeChange, selectedSkills = [], onSelectedSkillsChange,
-  workspaceOptions = [], selectedWorkspaceRoot, onSelectWorkspace, executionContext, onConnectHost,
+  workspaceOptions = [], selectedWorkspaceRoot, onSelectWorkspace, executionContext,
   draftKey, readDraft, writeDraft, readAttachmentDraft, writeAttachmentDraft, draftRestore, inputHistory = [], focusRequestId = 0, initialLeading,
   onOpenAttachmentPreview, onExpandContext, reviewSummary, onOpenReview,
   responseAnnotations = EMPTY_RESPONSE_ANNOTATIONS, onResponseAnnotationsChange, responseAnnotationNotice,
@@ -473,11 +473,8 @@ export const Composer = memo(function Composer({
         locationOnly={isChatForm}
         leading={initialLeading}
         hideTarget={hideTarget}
-        hosts={choices?.hosts ?? []}
         remoteDescription={choices?.description}
-        onSelectHost={(hostId) => choices?.selectHost(hostId)}
         onSelectRemoteWorkspace={(workspaceId) => choices?.selectWorkspace(workspaceId)}
-        onConnectHost={() => onConnectHost?.()}
         local={composerLocalRunTarget({ workspaceOptions, selectedWorkspaceRoot, onSelectWorkspace, executionContext, newWorktree: capabilities.newWorktree })}
       />
     );

@@ -83,8 +83,8 @@ const connectionDraft: Fields = { templateId: "string", apiKey: "string", label:
 const connectionModels = listOf(nested({ apiModel: "string", providerFacts: "record?", overrides: "record?" }));
 const SECRET_PROVIDER_IDS: readonly string[] = [...PROVIDER_IDS, ...SEARCH_PROVIDER_IDS, "image-generation", "speech-minimax"];
 const providerInput = shape({ provider: oneOf(SECRET_PROVIDER_IDS) }, "Invalid provider");
-/** 握手和配对只能由 main 自己发起；`host.setModel` 要带 Key 并等服务器重启，只能经 `hosts.setModel`。renderer 不能通过 `hosts.call` 调用它们。 */
-const MAIN_ONLY_HOST_METHODS: readonly string[] = ["host.hello", "auth.pair", "auth.resume", "host.setModel"];
+/** 握手和配对只能由 main 自己发起；`host.setModel` 要带 Key 并等服务器重启，只能经 `hosts.setModel`；`desk.*` 是电脑回答服务器的调用、`files.place` 往服务器放文件，都只由 main 按成员身份发起。renderer 不能通过 `hosts.call` 调用它们。 */
+const MAIN_ONLY_HOST_METHODS: readonly string[] = ["host.hello", "auth.pair", "auth.resume", "host.setModel", "desk.reply", "desk.pending", "files.place"];
 const boundedString = (max: number) => (value: unknown): boolean => typeof value === "string" && value.length > 0 && value.length <= max;
 const hostModelSource = (value: unknown): boolean => {
   if (!isRecord(value)) return false;
@@ -254,8 +254,8 @@ const GUARDS: ReadonlyArray<readonly [InvokeSpec<unknown, unknown>, IpcGuard]> =
     if (value.agentForm !== undefined && value.agentForm !== "agent" && value.agentForm !== "chat") return "Invalid agent form";
     if (value.hostId && value.runLocation === "worktree") return "Remote worktree creation is not supported";
     if (value.agentId !== undefined && value.agentId !== null && !idField(value.agentId)) return "Invalid Agent id";
-    // Host 协议的 `sessions.create` 还没有 `agentId`：远端 Host 暂时不能按 Agent 新建会话，不静默丢掉。
-    if (value.hostId && value.agentId) return "Remote Hosts cannot create Agent sessions yet";
+    // 远端 Host 的 `sessions.create` 不带 `agentId`；`agentId` 只能是这台服务器自己的 Agent（`agt_srv_<hostId>`），运行位置就是这台服务器，不静默丢掉别的。
+    if (value.hostId && value.agentId && value.agentId !== `agt_srv_${String(value.hostId)}`) return "Remote Hosts can only create sessions for their own server Agent";
     return null;
   }],
   [contract.sessions.fork, shape({ sessionId: "string", turnId: "string?" }, "Invalid session fork")],
@@ -382,6 +382,7 @@ const GUARDS: ReadonlyArray<readonly [InvokeSpec<unknown, unknown>, IpcGuard]> =
   [contract.spaces.create, shape({ name: "string", instructions: "string?", workDir: "string?", avatar: avatarField, memberAgentIds: "string[]?", coordinatorModel: optional(agentModelRef) }, "Invalid Space")],
   [contract.spaces.update, shape({ spaceId: idField, patch: nested({ name: "string?", instructions: "string?", workDir: "string?", avatar: avatarField, coordinatorModel: optional(agentModelRef), memberPermission: value => value === undefined || oneOf(["default", "auto-review", "full-access"])(value) }) }, "Invalid Space update")],
   [contract.spaces.addMember, shape({ spaceId: idField, agentId: idField }, "Invalid Space member")],
+  [contract.spaces.setServerMode, shape({ spaceId: idField, agentId: idField, mode: oneOf(["agent", "hand"]) }, "Invalid server mode")],
   [contract.spaces.removeMember, shape({ spaceId: idField, agentId: idField }, "Invalid Space member")],
   [contract.spaces.previewArchive, idInput("Space id")],
   [contract.spaces.archive, idInput("Space id")],
@@ -418,10 +419,10 @@ const GUARDS: ReadonlyArray<readonly [InvokeSpec<unknown, unknown>, IpcGuard]> =
   }],
   [contract.subscriptions.retryReply, shape({ spaceId: idField, eventId: idField }, "Invalid reply retry")],
   // Host 配对与调用
-  [contract.hosts.add, shape({ name: "string", code: "string", endpoint: "record", requestId: "string?" }, "Invalid Host connection")],
   [contract.hosts.cancelPairing, shape({ requestId: "string" }, "Invalid pairing request")],
   [contract.hosts.remove, connectionId],
-  [contract.hosts.addByCode, shape({ code: "string", requestId: "string?", address: "string?" }, "Invalid connection code")],
+  [contract.hosts.addByCode, shape({ code: "string", requestId: "string?", address: "string?", sshAlias: "string?" }, "Invalid connection code")],
+  [contract.hosts.sshHosts, NO_INPUT],
   [contract.hosts.modelSources, NO_INPUT],
   [contract.hosts.setModel, shape({ hostId: boundedString(128), requestId: boundedString(128), source: nullable(hostModelSource) }, "Invalid Host model change")],
   [contract.hosts.handList, NO_INPUT],

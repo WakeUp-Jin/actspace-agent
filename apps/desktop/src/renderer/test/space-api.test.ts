@@ -12,7 +12,7 @@ import { setupBridge } from "./helpers/bridge";
 
 afterEach(() => { vi.useRealTimers(); });
 
-const ids = { checkout: "spc_checkout", site: "spc_site", legacy: "spc_legacy" };
+const ids = { checkout: "spc_checkout", site: "spc_site", legacy: "spc_legacy", release: "spc_release" };
 
 describe("unwrapSpaceCall", () => {
   it("gives the value on success and throws a SpaceCallError carrying the code on failure", async () => {
@@ -200,10 +200,10 @@ describe("space mock: 成员权限", () => {
 });
 
 describe("space mock: ?mock=space data", () => {
-  it("has two active Spaces and one archived, with the count of things waiting for the user", async () => {
+  it("has three active Spaces and one archived, with the count of things waiting for the user", async () => {
     setupBridge({}, "space");
     const spaces = await listSpaces();
-    expect(spaces.map((s) => [s.id, s.state, s.awaitingDecision])).toEqual([[ids.checkout, "active", 5], [ids.site, "active", 0], [ids.legacy, "archived", 0]]);
+    expect(spaces.map((s) => [s.id, s.state, s.awaitingDecision])).toEqual([[ids.checkout, "active", 5], [ids.site, "active", 0], [ids.legacy, "archived", 0], [ids.release, "active", 0]]);
     expect(spaces.find((s) => s.id === ids.legacy)?.archivedAt).toBeTruthy();
   });
 
@@ -269,7 +269,7 @@ describe("space mock: ?mock=space data", () => {
     const handle = setupBridge({}, "space");
     await expect(previewDeleteSpace(ids.checkout)).resolves.toEqual({ runningMembers: 1, localAgents: [{ id: "agt_doc", name: "文档整理" }] });
     await deleteSpace(ids.checkout);
-    expect((await listSpaces()).map((s) => s.id)).toEqual([ids.site, ids.legacy]);
+    expect((await listSpaces()).map((s) => s.id)).toEqual([ids.site, ids.legacy, ids.release]);
     await expect(listAgents("all").then((agents) => agents.some((a) => a.id === "agt_doc"))).resolves.toBe(false);
     expect([...handle.db.sessions.values()].some((s) => s.space?.spaceId === ids.checkout)).toBe(false);
   });

@@ -111,6 +111,8 @@
     "@actspace/background-tasks": "workspace:*",
     "@actspace/engine-driver": "workspace:*",
     "@actspace/engine-runner": "workspace:*",
+    "@actspace/remote-runner": "workspace:*",
+    "@actspace/tool-space-remote": "workspace:*",
     "@actspace/harness-control": "workspace:*",
     "@actspace/local-entrance": "workspace:*",
     "@actspace/official-skills": "workspace:*",

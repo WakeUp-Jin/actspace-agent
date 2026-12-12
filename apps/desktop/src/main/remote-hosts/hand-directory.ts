@@ -24,6 +24,8 @@ type HostState = {
 export class RemoteHandDirectory {
   readonly #hosts = new Map<string, HostState>();
   readonly #listeners = new Set<() => void>();
+  /** Spaces in which a server is a hand-mode member; the Space side fills it (`ServerAgents`). */
+  #handSpaces: (hostId: string) => readonly string[] = () => [];
   #registry: RemoteHostRegistry | undefined;
   #detach: (() => void) | undefined;
 
@@ -37,6 +39,13 @@ export class RemoteHandDirectory {
   }
 
   dispose(): void { this.#detach?.(); this.#detach = undefined; this.#registry = undefined; this.#listeners.clear(); }
+
+  /** The last `host.describe` of a server, kept across disconnects; undefined before the first read. */
+  describe(hostId: string): HostDescribeResult | undefined { return this.#hosts.get(hostId)?.describe; }
+
+  /** Tells the directory which Spaces use a server as a hand, and announces a change in them. */
+  setHandSpaces(provider: (hostId: string) => readonly string[]): void { this.#handSpaces = provider; }
+  touch(): void { this.#notify(); }
 
   /** How many times `host.describe` has been (re)read for this server; 0 when unknown. */
   describedCount(hostId: string): number { return this.#hosts.get(hostId)?.described ?? 0; }
@@ -151,7 +160,7 @@ export class RemoteHandDirectory {
       const state = this.#hosts.get(connection.hostId);
       const pref = prefs.get(connection.id);
       if (state?.describe?.capabilities.hand !== true || state.tools === undefined || !pref?.prefix) continue;
-      servers.push(serverOf(connection, pref.prefix, this.#enabled(connection.hostId, pref.handEnabled), state.describe, state.tools));
+      servers.push(serverOf(connection, pref.prefix, this.#enabled(connection.hostId, pref.handEnabled), state.describe, state.tools, this.#handSpaces(connection.hostId)));
     }
     return servers;
   }
@@ -169,9 +178,9 @@ export class RemoteHandDirectory {
   }
 }
 
-function serverOf(connection: HostConnection, prefix: string, enabled: boolean, describe: HostDescribeResult, tools: HandToolsResult): RemoteHandServer {
+function serverOf(connection: HostConnection, prefix: string, enabled: boolean, describe: HostDescribeResult, tools: HandToolsResult, handSpaces: readonly string[]): RemoteHandServer {
   return {
-    serverId: connection.hostId, serverName: connection.name, prefix, online: connection.state === "connected", enabled,
+    serverId: connection.hostId, serverName: connection.name, prefix, online: connection.state === "connected", enabled, handSpaces,
     platform: describe.platform, workspaceRoot: tools.workspaceRoot, sandbox: tools.sandbox, digest: tools.digest, tools: tools.tools,
   };
 }

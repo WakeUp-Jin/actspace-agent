@@ -20,18 +20,19 @@ const localEvolved = (id: string, session: string): AgentRecord => ({
 });
 
 describe("新建会话选 Agent", () => {
-  it("默认是普通会话；通过菜单选 Agent 记进草稿，标题和说明跟着换，选普通会话写 null", async () => {
+  it("默认是普通会话；通过运行目标行的菜单选 Agent 记进草稿，标题和说明跟着换，选普通会话写 null", async () => {
     setupBridge({}, "space");
     const user = userEvent.setup();
-    render(<><NewSessionHero /><NewSessionAgentChip /></>);
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("和普通会话开始");
-    expect(screen.queryByText("没有专门的角色，什么都能聊。")).toBeNull();
-    await user.click(screen.getByRole("button", { name: /选择和谁开始，当前是普通会话/ }));
+    const { container } = render(<><NewSessionHero /><NewSessionAgentChip /></>);
+    // 普通会话：一句话，没有图标；标题是纯文字，只有运行目标行这一个选择器。
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("想做点什么？");
+    expect(container.querySelector("[data-new-session-hero] svg, [data-new-session-hero] img")).toBeNull();
+    expect(screen.getAllByRole("button", { name: /选择和谁开始/ })).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "选择和谁开始" }));
     expect(await screen.findByRole("menuitemradio", { name: /普通会话/ })).toHaveAttribute("aria-checked", "true");
     await user.click(await screen.findByRole("menuitemradio", { name: /前端 Agent/ }));
     expect(draftAgentStore.get()).toBe("agt_fe");
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("和前端 Agent开始");
-    // 运行目标行的选择器打开的是同一个菜单。
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("和 前端 Agent 开始");
     await user.click(screen.getByRole("button", { name: "选择和谁开始" }));
     expect(await screen.findByRole("menuitemradio", { name: /前端 Agent/ })).toHaveAttribute("aria-checked", "true");
     await user.click(screen.getByRole("menuitemradio", { name: /普通会话/ }));

@@ -9,10 +9,12 @@ import { STATUS_LABEL } from "../model/space-selectors";
 import { useAgent } from "../model/use-roster";
 import { useSpaceModel } from "../model/space-store-registry";
 import { KeepAgentDialog } from "../roster/KeepAgentDialog";
+import { ServerTag } from "../roster/ServerTag";
 import { TemporaryTag } from "../roster/TemporaryTag";
 import { engineModelText, engineOfAgent, engineOfAgentId } from "../roster/engine-agent";
 import { modelLabelOf } from "../roster/agent-model-options";
 import { STATUS_TEXT_CLASS, StatusMark } from "../status/StatusMark";
+import { ServerMemberAvatar, ServerMemberMeta } from "./ServerMemberHeaderParts";
 import { useSessionModels } from "./use-session-models";
 
 const META_CLASS = "inline-flex min-w-0 items-center gap-1.5";
@@ -28,9 +30,14 @@ export const MemberHeader = memo(function MemberHeader({ spaceId, member }: { sp
   const [keepOpen, setKeepOpen] = useState(false);
   const workDir = model.detail?.space.workDir || "默认工作区";
   const engine = engineOfAgent(agent) ?? engineOfAgentId(member.agentId);
+  const server = member.location === "server";
   return (
     <header className="flex items-start gap-3 px-[var(--conversation-inline-padding)] pt-4 pb-3" aria-label={`${member.name} 的信息`}>
-      <AgentAvatar id={member.agentId} avatar={member.avatar} size={40} local={member.local} working={member.status === "working" && !archived} />
+      {server ? (
+        <ServerMemberAvatar member={member} working={member.status === "working" && !archived} />
+      ) : (
+        <AgentAvatar id={member.agentId} avatar={member.avatar} size={40} local={member.local} working={member.status === "working" && !archived} />
+      )}
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <h1 className="m-0 truncate text-act-lg font-semibold leading-tight text-text-main">{member.name}</h1>
@@ -39,17 +46,22 @@ export const MemberHeader = memo(function MemberHeader({ spaceId, member }: { sp
             {STATUS_LABEL[member.status]}
           </span>
           {engine ? <TemporaryTag /> : null}
+          {server ? <ServerTag /> : null}
           {member.local ? <span className={TAG_CLASS}>只在这个 Space</span> : null}
         </div>
         {member.description ? <p className="m-0 text-act-sm leading-5 text-text-muted">{member.description}</p> : null}
         <p className="m-0 flex flex-wrap items-center gap-x-3.5 gap-y-1 text-act-xs text-text-faint">
-          <span className={META_CLASS} title={workDir}>
-            <Folder size={12} aria-hidden="true" />
-            <span className="truncate">工作目录 · <b className="font-medium text-text-muted">{workDir}</b></span>
-          </span>
-          <span className={META_CLASS}>
-            模型 · <b className="font-medium text-text-muted">{engine ? engineModelText(agent?.engineModel) : agent ? modelLabelOf(agent.model, models) : "…"}</b>
-          </span>
+          {server ? <ServerMemberMeta member={member} /> : (
+            <>
+              <span className={META_CLASS} title={workDir}>
+                <Folder size={12} aria-hidden="true" />
+                <span className="truncate">工作目录 · <b className="font-medium text-text-muted">{workDir}</b></span>
+              </span>
+              <span className={META_CLASS}>
+                模型 · <b className="font-medium text-text-muted">{engine ? engineModelText(agent?.engineModel) : agent ? modelLabelOf(agent.model, models) : "…"}</b>
+              </span>
+            </>
+          )}
         </p>
       </div>
       {archived ? null : (

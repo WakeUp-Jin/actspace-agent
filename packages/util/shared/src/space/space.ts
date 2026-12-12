@@ -10,8 +10,8 @@ import type { PermissionMode } from "../runtime-v2/permission";
 
 export type SpaceStatus = "active" | "archived";
 
-/** 成员在哪跑。第一版只有本机；留着字段，第二版接服务器时不用改结构。 */
-export type SpaceMemberLocation = "local";
+/** 成员在哪跑：`local` 本机，`server` 服务器。 */
+export type SpaceMemberLocation = "local" | "server";
 
 export type SpaceMemberAddedBy = "user" | "coordinator";
 
@@ -22,6 +22,13 @@ export type SpaceMember = {
   readonly sessionId: string;
   readonly addedBy: SpaceMemberAddedBy;
   readonly location: SpaceMemberLocation;
+  /** 只有 `location: "server"` 有。 */
+  readonly serverMode?: "agent" | "hand";
+  /**
+   * 服务器成员的显示名快照：加入时写入，名册里服务器 Agent 改名时跟着改。只有 `location: "server"` 有。
+   * 服务器移除后名册记录被删，重启后只剩这里的名字；名册里还查得到时以名册为准。旧记录没有这个字段。
+   */
+  readonly displayName?: string;
   readonly joinedAt: string;
   /** Set when this Worker's session works in its own git worktree (the second and later Workers of a git-repo Space). */
   readonly worktree?: SpaceMemberWorktree;
@@ -181,6 +188,7 @@ export type SpaceDeletePreview = {
  * 同一个绝对路径只出一项，交付者和时间取最近那次；`SpaceService.library` 按 `deliveredAt` 从新到旧给。
  */
 export type SpaceLibraryEntry = {
+  readonly from?: { readonly hostId: string };
   /** 文件的绝对路径。 */
   readonly path: string;
   /** 文件名（路径最后一段）。 */
@@ -232,6 +240,7 @@ export type SpaceSessionContext = {
  * 看板另有 `SpaceBoardService`，订阅另有 `SubscriptionService`；界面的 `spaces.board` 读看板服务，这里不重复。
  */
 export interface SpaceService {
+  setServerMode(spaceId: string, agentId: string, mode: "agent" | "hand"): Promise<void>;
   list(): Promise<readonly SpaceSummary[]>;
   get(spaceId: string): Promise<SpaceDetail | null>;
   create(input: SpaceCreateInput): Promise<SpaceDetail>;

@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { RightPanelLauncherList, type RightPanelLauncherItem } from "../right-panel/RightPanelLauncherList";
 import { RightPanelTabStrip, type RightPanelTabStripItem } from "../right-panel/RightPanelTabStrip";
 import { tabInfo } from "./model/space-selectors";
-import { engineOfAgentId } from "./roster/engine-agent";
+import { hasNarrowInput } from "./roster/engine-agent";
 import { useSpaceModel } from "./model/space-store-registry";
 import { FIXED_PANEL_TABS, SESSION_PANEL_KINDS, panelOf, selectSpaceUi, useSpaceView, viewActions, type PanelTabId, type SessionPanelKind } from "./model/view-store";
 import { ActivityPanel } from "./panel/ActivityPanel";
@@ -40,7 +40,7 @@ export function SpaceRightPanel({ spaceId }: { spaceId: string }) {
     ...panel.sessionTabs.map((id): RightPanelTabStripItem => ({ id, title: PANEL_LABEL[id], label: PANEL_LABEL[id] })),
   ], [boardDot, panel.sessionTabs]);
 
-  const launcher: RightPanelLauncherItem[] = SESSION_PANEL_KINDS.filter((kind) => !(kind === "context" && engineOfAgentId(tabKey))).map((kind) => ({
+  const launcher: RightPanelLauncherItem[] = SESSION_PANEL_KINDS.filter((kind) => !(kind === "context" && hasNarrowInput(tabKey))).map((kind) => ({
     id: kind,
     label: PANEL_LABEL[kind],
     icon: <PanelKindIcon kind={kind} />,

@@ -12,6 +12,11 @@ export type RemoteHandServer = {
   readonly online: boolean;
   /** 「给本机会话使用」 switch. Off: no proxy tools. */
   readonly enabled: boolean;
+  /**
+   * Spaces in which this server is a member in hand mode (server Agent design 12). Its tools are registered when this is
+   * non-empty even with the switch off, and only that Space's coordinator sees them then.
+   */
+  readonly handSpaces?: readonly string[];
   readonly platform: RemoteHandPlatform;
   readonly workspaceRoot: string;
   readonly sandbox: boolean;

@@ -36,6 +36,7 @@ export const manifest = defineBuiltinPluginManifest({
       "assign_task",
       "reply_external",
       "propose_subscription",
+      "send_file",
       "session_history",
     ],
     prompts: [],

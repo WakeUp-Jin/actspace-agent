@@ -52,6 +52,17 @@ export const SPACE_TEXTS = {
   spaceArchived: "Space「{{name}}」已归档，不能发消息或改成员。先恢复它。",
   agentNotFound: "名册里没有 Agent {{id}}。",
   agentNotGlobal: "只有名册里的全局 Agent 才能加进 Space；局部 Agent 只属于它自己的 Space，不能加进别的 Space。",
+  // 服务器成员。
+  serverIsHand: "{{name}} 现在是手，不收信。要用它的工具，直接调用。",
+  serverTooOld: "这台服务器的版本太旧，先在服务器上运行 actspace-agent upgrade。",
+  serverUnavailable: "这个应用现在连不到服务器 {{name}}（设置里没有它，或者没有服务器连接）。",
+  serverOffline: "服务器 {{name}} 不在线，文件没有发送。",
+  serverNoModel: "{{name}} 所在的服务器没有配置模型，只能当手。要当 Agent，先在设置 › Agent 服务器里配置模型。",
+  serverMemberOnly: "{{name}} 不是这个 Space 里的服务器成员。",
+  serverMemberClosed: "{{name}} 现在是手，不能收文件。要用它的工具，直接调用。",
+  fileNotAllowed: "只能发 Space 工作目录或库里的普通文件：{{path}}",
+  fileTooLarge: "文件超过 {{limit}} MiB，没有发送：{{path}}",
+  fileCorrupt: "收到的文件和服务器给的大小或校验值对不上，没有保存。",
 } as const;
 export type SpaceTextName = keyof typeof SPACE_TEXTS;
 
@@ -85,6 +96,16 @@ const IDS: Readonly<Record<SpaceTextName, string>> = Object.freeze({
   spaceArchived: "message/space/error/space-archived",
   agentNotFound: "message/space/error/agent-not-found",
   agentNotGlobal: "message/space/error/agent-not-global",
+  serverIsHand: "message/space/error/server-is-hand",
+  serverTooOld: "message/space/error/server-too-old",
+  serverUnavailable: "message/space/error/server-unavailable",
+  serverOffline: "message/space/error/server-offline",
+  serverNoModel: "message/space/error/server-no-model",
+  serverMemberOnly: "message/space/error/server-member-only",
+  serverMemberClosed: "message/space/error/server-member-closed",
+  fileNotAllowed: "message/space/error/file-not-allowed",
+  fileTooLarge: "message/space/error/file-too-large",
+  fileCorrupt: "message/space/error/file-corrupt",
 });
 const VARIABLES: Readonly<Partial<Record<SpaceTextName, readonly string[]>>> = Object.freeze({
   agentMessage: ["name", "role", "text"],
@@ -102,6 +123,14 @@ const VARIABLES: Readonly<Partial<Record<SpaceTextName, readonly string[]>>> = O
   spaceNotFound: ["id"],
   spaceArchived: ["name"],
   agentNotFound: ["id"],
+  serverIsHand: ["name"],
+  serverUnavailable: ["name"],
+  serverOffline: ["name"],
+  serverNoModel: ["name"],
+  serverMemberOnly: ["name"],
+  serverMemberClosed: ["name"],
+  fileNotAllowed: ["path"],
+  fileTooLarge: ["limit", "path"],
 });
 
 export const TEXTS = (Object.keys(SPACE_TEXTS) as SpaceTextName[]).map((name) => ({

@@ -1,0 +1,685 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Agent 服务器页重设计</title>
+<style>
+  /* 色值、字号、圆角照 front-视觉token规范.md 与 tokens.css 抄；demo 自带一份，浅 / 深各一套 */
+  :root {
+    --act-font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Microsoft YaHei", sans-serif;
+    --act-font-mono: "SFMono-Regular", "Cascadia Code", "JetBrains Mono", Menlo, monospace;
+    --text-act-xxs: 11px; --text-act-xs: 12px; --text-act-sm: 13px; --text-act-md: 14px; --text-act-lg: 16px; --text-act-xl: 20px;
+    --radius-xs: 4px; --radius-sm: 6px; --radius-md: 8px; --radius-group: 10px; --radius-lg: 12px; --radius-pill: 999px;
+
+    --act-color-bg: #f7f7f5;
+    --act-color-surface: #ffffff;
+    --act-color-surface-subtle: #f1f1ef;
+    --act-color-surface-raised: #ffffff;
+    --act-color-selected: #e4e4e1;
+    --act-color-hover-overlay: #eaeae7;
+    --act-color-scrim: rgba(17, 24, 39, 0.16);
+    --act-color-border: #deded9;
+    --act-color-border-strong: #8c8c85;
+    --act-color-text: #20201e;
+    --act-color-text-muted: #676762;
+    --act-color-text-faint: #72726b;
+    --act-color-text-subtle: #85857e;
+    --act-color-action: #20201e;
+    --act-color-on-action: #ffffff;
+    --act-color-operational: #087a4b;
+    --act-color-operational-soft: #e5f2ea;
+    --act-color-info: #3978b8;
+    --act-color-info-soft: #e8f1f9;
+    --act-color-on-info: #315f8e;
+    --act-color-warning: #91600e;
+    --act-color-warning-soft: #f7eedb;
+    --act-color-on-warning: #7a500a;
+    --act-color-danger: #c74747;
+    --act-color-danger-soft: #f8e9e9;
+    --act-color-on-danger: #a93a3a;
+    --act-color-on-danger-solid: #ffffff;
+    --act-color-toggle-off: #d3d3ce;
+    --act-color-focus-ring: #4d4d48;
+    --shadow-act-xs: 0 1px 2px rgba(20, 21, 18, 0.07);
+    --shadow-act-float: 0 18px 48px rgba(20, 21, 18, 0.2);
+    /* 终端示意是「服务器终端」这个媒体内容本身，固定深色，不随主题翻转 */
+    --term-bg: #1c1d1a; --term-text: #d9d9d2; --term-dim: #8b8b83; --term-ok: #5fd49b; --term-hl: #e2ba6b; --term-hl-bg: rgba(226, 186, 107, 0.14); --term-line: #34352f;
+  }
+  :root[data-theme="dark"] {
+    --act-color-bg: #181916;
+    --act-color-surface: #242522;
+    --act-color-surface-subtle: #292a26;
+    --act-color-surface-raised: #30312d;
+    --act-color-selected: #30312d;
+    --act-color-hover-overlay: #2a2b27;
+    --act-color-scrim: rgba(0, 0, 0, 0.4);
+    --act-color-border: #353630;
+    --act-color-border-strong: #787870;
+    --act-color-text: #f1f1ed;
+    --act-color-text-muted: #b5b5ae;
+    --act-color-text-faint: #96968f;
+    --act-color-text-subtle: #787870;
+    --act-color-action: #f1f1ed;
+    --act-color-on-action: #181916;
+    --act-color-operational: #36c783;
+    --act-color-operational-soft: #193a2b;
+    --act-color-info: #6ca6da;
+    --act-color-info-soft: #1e3345;
+    --act-color-on-info: #a9cbe7;
+    --act-color-warning: #d2a14d;
+    --act-color-warning-soft: #3e321c;
+    --act-color-on-warning: #e2ba6b;
+    --act-color-danger: #e06b6b;
+    --act-color-danger-soft: #452525;
+    --act-color-on-danger: #f08a8a;
+    --act-color-on-danger-solid: #181916;
+    --act-color-toggle-off: #4a4b45;
+    --act-color-focus-ring: #b5b5ae;
+    --shadow-act-xs: none;
+    --shadow-act-float: 0 18px 48px rgba(0, 0, 0, 0.55);
+    --term-bg: #0f100e; --term-line: #2a2b27;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { background: var(--act-color-bg); color: var(--act-color-text); font: 400 var(--text-act-sm)/1.5 var(--act-font-ui); -webkit-font-smoothing: antialiased; }
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  svg { display: block; flex: none; }
+  :focus-visible { outline: 2px solid var(--act-color-focus-ring); outline-offset: 1px; }
+  .mono { font-family: var(--act-font-mono); }
+  @media (prefers-reduced-motion: reduce) { * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; } }
+
+  /* ── demo 外壳（不是产品界面） ── */
+  .bar { position: sticky; top: 0; z-index: 20; background: var(--act-color-surface); border-bottom: 1px solid var(--act-color-border); padding: 10px 16px 8px; display: flex; flex-direction: column; gap: 8px; }
+  .bar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; }
+  .bar-lab { font-size: var(--text-act-xs); font-weight: 500; color: var(--act-color-text-subtle); margin-right: 6px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+  .chip { height: 24px; padding: 0 9px; border-radius: var(--radius-pill); border: 1px solid var(--act-color-border); background: var(--act-color-surface); color: var(--act-color-text-muted); font-size: var(--text-act-xs); white-space: nowrap; }
+  .chip:hover { background: var(--act-color-hover-overlay); color: var(--act-color-text); }
+  .chip[aria-pressed="true"] { background: var(--act-color-action); color: var(--act-color-on-action); border-color: var(--act-color-action); }
+  .chip-sep { width: 1px; height: 16px; background: var(--act-color-border); margin: 0 6px; }
+  .stage-wrap { padding: 28px 12px 96px; display: flex; justify-content: center; }
+  .frame { container-type: inline-size; container-name: pg; width: min(var(--w, 640px), 100%); background: var(--act-color-bg); border: 1px solid var(--act-color-border); border-radius: var(--radius-lg); min-height: 640px; position: relative; overflow: hidden; }
+
+  /* ── 页面 ── */
+    .page { padding: 28px 32px 40px; display: flex; flex-direction: column; gap: 28px; }
+  @container pg (max-width: 600px) { .page { padding: 20px 16px 28px; gap: 24px; } }
+  .ph h1 { margin: 0; font-size: var(--text-act-xl); font-weight: 600; line-height: 1.375; }
+  .sec { display: flex; flex-direction: column; gap: 8px; }
+  .sec-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; }
+  .sec-h h3 { margin: 0; font-size: var(--text-act-sm); font-weight: 600; }
+  .grp { background: var(--act-color-surface); border: 1px solid var(--act-color-border); border-radius: var(--radius-group); overflow: hidden; }
+  .grp > * + * { border-top: 1px solid color-mix(in srgb, var(--act-color-border) 60%, transparent); }
+
+  /* 控件 */
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: var(--radius-sm); border: 1px solid var(--act-color-border); background: var(--act-color-surface); color: var(--act-color-text); font-size: var(--text-act-sm); font-weight: 500; white-space: nowrap; transition: background .12s; }
+  .btn:hover { background: var(--act-color-surface-subtle); }
+  .btn.md { height: 32px; }
+  .btn.xs { height: 26px; padding: 0 9px; }
+  .btn.primary { background: var(--act-color-action); border-color: var(--act-color-action); color: var(--act-color-on-action); }
+  .btn.primary:hover { opacity: .9; background: var(--act-color-action); }
+  .btn.ghost { background: transparent; border-color: transparent; color: var(--act-color-text-muted); }
+  .btn.ghost:hover { background: var(--act-color-hover-overlay); color: var(--act-color-text); }
+  .btn.danger-solid { background: var(--act-color-danger); border-color: var(--act-color-danger); color: var(--act-color-on-danger-solid); }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .btn:disabled:hover { background: inherit; }
+  .btn.primary:disabled:hover { background: var(--act-color-action); opacity: .45; }
+  .ibtn { width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border: 0; background: transparent; border-radius: var(--radius-sm); color: var(--act-color-text-faint); }
+  .ibtn:hover { background: var(--act-color-hover-overlay); color: var(--act-color-text); }
+  .inp { width: 100%; min-width: 0; height: 32px; border-radius: var(--radius-md); border: 1px solid var(--act-color-border); background: var(--act-color-surface); color: var(--act-color-text); padding: 0 10px; font-size: var(--text-act-xs); outline: none; }
+  .inp::placeholder { color: var(--act-color-text-subtle); }
+  .inp:focus { border-color: var(--act-color-border-strong); box-shadow: 0 0 0 2px color-mix(in srgb, var(--act-color-focus-ring) 22%, transparent); }
+  .inp.bad { border-color: var(--act-color-danger); }
+  .inp:disabled { opacity: .6; }
+  .selw { position: relative; display: inline-flex; min-width: 0; }
+  .selw select { appearance: none; -webkit-appearance: none; height: 32px; min-width: 0; width: 100%; border-radius: var(--radius-md); border: 1px solid var(--act-color-border); background: var(--act-color-surface); padding: 0 30px 0 10px; font-size: var(--text-act-sm); outline: none; }
+  .selw select:focus { border-color: var(--act-color-border-strong); }
+  .selw svg { position: absolute; right: 9px; top: 50%; margin-top: -6px; pointer-events: none; color: var(--act-color-text-faint); }
+  .seg { display: flex; gap: 2px; padding: 2px; background: var(--act-color-surface-subtle); border-radius: var(--radius-md); width: 100%; }
+  .seg.fit { width: auto; display: inline-flex; }
+  .seg button { display: inline-flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 4px 8px; flex: 1 1 auto; min-height: 24px; padding: 2px 10px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--act-color-text-muted); font-size: var(--text-act-sm); line-height: 1.35; }
+  .seg button:hover { color: var(--act-color-text); }
+  .seg button[aria-pressed="true"] { background: var(--act-color-surface); color: var(--act-color-text); font-weight: 500; box-shadow: var(--shadow-act-xs); }
+  :root[data-theme="dark"] .seg button[aria-pressed="true"] { background: var(--act-color-surface-raised); }
+  .toggle { position: relative; width: 30px; height: 18px; border-radius: var(--radius-pill); border: 0; background: var(--act-color-toggle-off); padding: 0; flex: none; transition: background .12s; }
+  .toggle::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(20, 21, 18, 0.28); transition: transform .12s; }
+  .toggle[aria-checked="true"] { background: var(--act-color-operational); }
+  .toggle[aria-checked="true"]::after { transform: translateX(12px); }
+  .ic { flex: none; }
+  .spin { animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* 标签、状态点 */
+  .tag { display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 8px; border-radius: var(--radius-pill); font-size: var(--text-act-xxs); font-weight: 500; line-height: 1; white-space: nowrap; flex: none; }
+  .tag.hand { background: var(--act-color-info-soft); color: var(--act-color-on-info); }
+  .tag.agent { background: var(--act-color-operational-soft); color: var(--act-color-operational); }
+  .tag.line { box-shadow: inset 0 0 0 1px var(--act-color-border); color: var(--act-color-text-muted); }
+  .tag.warn { background: var(--act-color-warning-soft); color: var(--act-color-on-warning); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+  .dot.ok { background: var(--act-color-operational); }
+  .dot.warn { background: var(--act-color-warning); }
+  .dot.off { background: var(--act-color-text-subtle); }
+
+  /* 命令块：深色，亮 / 暗主题下都是深色 */
+  .cmd { display: flex; align-items: flex-start; gap: 10px; background: var(--term-bg); border-radius: var(--radius-md); padding: 8px 8px 8px 12px; color: var(--term-text); }
+  .cmd code { flex: 1; min-width: 0; font: 400 var(--text-act-xs)/1.6 var(--act-font-mono); overflow-wrap: anywhere; padding-top: 3px; color: var(--term-text); }
+  .cmd code::before { content: "$ "; color: var(--term-dim); user-select: none; }
+  .cbtn { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 9px; border-radius: var(--radius-sm); border: 1px solid var(--term-line); background: transparent; color: var(--term-text); font-size: var(--text-act-sm); font-weight: 500; white-space: nowrap; }
+  .cbtn:hover { background: rgba(255, 255, 255, 0.07); }
+  .cbtn.on { color: var(--term-ok); }
+  .stp-body .selw { align-self: flex-start; min-width: 220px; max-width: 100%; }
+
+  /* 表单块 */
+  .fld { display: flex; flex-direction: column; gap: 6px; }
+  .fl { font-size: var(--text-act-sm); font-weight: 500; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .parsed { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: var(--text-act-xs); min-height: 20px; }
+  .parsed .k { color: var(--act-color-text-faint); }
+  .parsed .v { font-family: var(--act-font-mono); color: var(--act-color-text); }
+  .parsed .v.warn { color: var(--act-color-warning); }
+  .err { font-size: var(--text-act-xs); color: var(--act-color-on-danger); }
+  .actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+  .target { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: var(--text-act-xs); }
+  .target .v { font-family: var(--act-font-mono); }
+
+  /* 分步进度 */
+  .steps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; font-size: var(--text-act-sm); }
+  .steps li { display: flex; align-items: center; gap: 8px; color: var(--act-color-text-muted); min-width: 0; }
+  .steps li .lb { min-width: 0; flex: 1; display: flex; align-items: baseline; gap: 8px; }
+  .steps li .lb small { font: 400 var(--text-act-xs) var(--act-font-mono); color: var(--act-color-text-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .steps li .st { font-size: var(--text-act-xs); white-space: nowrap; }
+  .steps li .tm { font-size: var(--text-act-xs); min-width: 34px; text-align: right; font-variant-numeric: tabular-nums; }
+  .steps li.running { color: var(--act-color-text); }
+  .steps li.failed { color: var(--act-color-on-danger); }
+  .steps li.wait { color: var(--act-color-text-subtle); }
+  .fail { background: var(--act-color-danger-soft); color: var(--act-color-on-danger); border-radius: var(--radius-md); padding: 8px 12px; font-size: var(--text-act-sm); }
+  .route { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--act-color-border); border-radius: var(--radius-md); background: var(--act-color-surface); }
+  .route-h { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .route-h .lab { font-size: var(--text-act-sm); font-weight: 500; flex: none; }
+  .route-h .seg { flex: 1 1 160px; }
+  .route .selrow { display: flex; gap: 8px; }
+  .route .selw { flex: 1; }
+
+  /* 结果 */
+  .res { display: flex; flex-direction: column; gap: 10px; }
+  .res-h { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
+  .res-h .ok { color: var(--act-color-operational); font-weight: 600; }
+  .res-h b { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .res-h .m { font: 400 var(--text-act-xs) var(--act-font-mono); color: var(--act-color-text-muted); }
+  .res-card { border: 1px solid var(--act-color-border); border-radius: var(--radius-md); background: var(--act-color-surface); }
+  .res-card > * + * { border-top: 1px solid color-mix(in srgb, var(--act-color-border) 60%, transparent); }
+  .res-row { display: flex; align-items: center; gap: 10px; padding: 8px 12px; min-height: 44px; flex-wrap: wrap; }
+  .res-row .grow { flex: 1; min-width: 0; }
+  .sw { display: inline-flex; align-items: center; gap: 8px; font-size: var(--text-act-sm); color: var(--act-color-text-muted); }
+  .rl { padding: 8px 12px 12px; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 16px; justify-content: space-between; }
+  .menu { min-width: 190px; padding: 4px; background: var(--act-color-surface-raised); border: 1px solid var(--act-color-border); border-radius: var(--radius-md); box-shadow: var(--shadow-act-xs); }
+  .menu-t { padding: 4px 8px 2px; font-size: var(--text-act-xxs); color: var(--act-color-text-faint); }
+  .mi { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; border-radius: var(--radius-sm); font-size: var(--text-act-sm); }
+  .mi.sel { background: var(--act-color-selected); font-weight: 500; box-shadow: 0 0 0 1.5px var(--act-color-operational); }
+  .mi .ck { margin-left: auto; color: var(--act-color-operational); }
+
+  /* 服务器行 */
+  .srv-main { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 16px; min-height: 52px; }
+  .srv-id { flex: 1 1 200px; min-width: 0; }
+  .srv-name { display: flex; align-items: center; gap: 8px; min-width: 0; font-weight: 500; line-height: 1.375; }
+  .srv-name > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .srv-sub { margin-top: 2px; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; font-size: var(--text-act-xs); color: var(--act-color-text-faint); line-height: 1.5; }
+  .srv-sub .a { font-family: var(--act-font-mono); min-width: 0; overflow-wrap: anywhere; }
+  .srv-sub .sep { color: var(--act-color-text-subtle); }
+  .srv-sub .md { color: var(--act-color-text-muted); }
+  .srv.dim .srv-name > span:first-child, .srv.dim .srv-sub .a { opacity: .6; }
+  .srv-rest { display: flex; align-items: center; gap: 12px; flex: none; }
+  .srv-btns { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+  @container pg (max-width: 600px) { .srv-rest { flex: 1 1 100%; padding-left: 20px; justify-content: space-between; flex-wrap: wrap; } }
+  .fold { display: inline-flex; align-items: center; gap: 2px; border: 0; background: transparent; padding: 0 4px; border-radius: var(--radius-xs); color: var(--act-color-text-muted); font-size: var(--text-act-xs); }
+  .fold:hover { background: var(--act-color-hover-overlay); color: var(--act-color-text); }
+  .fold svg { transform: rotate(90deg); transition: transform .16s; }
+  .fold[aria-expanded="true"] svg { transform: rotate(-90deg); }
+  .tools { margin: 0 16px 12px; padding: 8px 10px; list-style: none; background: var(--act-color-surface-subtle); border-radius: var(--radius-md); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 20px; }
+  .tools.in-card { margin: 0 12px 12px; }
+  @container pg (max-width: 520px) { .tools { grid-template-columns: 1fr; } }
+  .tools li { font: 400 var(--text-act-xs)/1.7 var(--act-font-mono); color: var(--act-color-text-muted); overflow: hidden; text-overflow: ellipsis; }
+  .row-err { padding: 0 16px 10px 36px; font-size: var(--text-act-xs); color: var(--act-color-on-danger); }
+  .confirm { margin: 0 16px 12px; padding: 8px 8px 8px 12px; border-radius: var(--radius-md); background: var(--act-color-danger-soft); display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: var(--text-act-sm); }
+  .confirm b { font-weight: 600; color: var(--act-color-on-danger); }
+  .med { margin: 0 16px 12px; padding: 12px; border-radius: var(--radius-md); background: var(--act-color-surface-subtle); display: flex; flex-direction: column; gap: 10px; }
+  .med-body { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px dashed var(--act-color-border-strong); border-radius: var(--radius-md); }
+  .sk { display: flex; align-items: center; gap: 10px; height: 28px; }
+  .sk i { display: block; height: 8px; border-radius: var(--radius-pill); background: var(--act-color-toggle-off); }
+  .sk .r { width: 14px; height: 14px; border-radius: 50%; background: transparent; border: 1.5px solid var(--act-color-toggle-off); flex: none; }
+  .addrow { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 48px; padding: 0 16px; border: 0; background: transparent; text-align: left; color: var(--act-color-text-muted); font-weight: 500; }
+  .addrow:hover { background: var(--act-color-hover-overlay); color: var(--act-color-text); }
+  .empty { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; min-height: 56px; }
+  .empty span { color: var(--act-color-text-muted); }
+
+  /* 甲：页内两步 */
+  .guide { display: flex; flex-direction: column; }
+  .stp-row { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 12px; padding: 16px; }
+  .stp-row .n { width: 22px; height: 22px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--act-color-action); color: var(--act-color-on-action); font-size: var(--text-act-xs); font-weight: 600; margin-top: 1px; }
+  .stp-body { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .stp-t { font-size: var(--text-act-sm); font-weight: 600; line-height: 24px; }
+
+  .seg button:disabled { opacity: .45; cursor: default; }
+  .seg button:disabled:hover { color: var(--act-color-text-muted); }
+  .seg .tag { height: 16px; padding: 0 6px; font-weight: 400; }
+</style>
+</head>
+<body>
+
+<div class="bar">
+  <div class="bar-row">
+    <div><span class="bar-lab">宽度</span><span class="chips" id="widths"></span></div>
+    <div><span class="bar-lab">主题</span><span class="chips" id="themes"></span></div>
+    <div><span class="bar-lab">示例码</span><span class="chips" id="samples"></span></div>
+  </div>
+  <div class="bar-row"><span class="bar-lab">状态</span><span class="chips" id="presets"></span></div>
+</div>
+<div class="stage-wrap"><div class="frame" id="frame"></div></div>
+
+<script>
+/* ───────── 常量 ───────── */
+const SAMPLES = {
+  ok:   { label: '直连码·端口没开', code: 'actspace://115.159.41.52:4317/K7QD-M2XP' },
+  ssh:  { label: 'SSH 码', code: 'actspace+ssh://EV2:4317/K7QD-M2XP' },
+  good: { label: '直连码·Agent', code: 'actspace://43.142.183.224:4317/AG7M-4NQX' },
+  lan:  { label: '内网地址', code: 'actspace://192.168.1.20:4317/H2WP-9TCD' },
+  exp:  { label: '已过期', code: 'actspace://115.159.41.52:4317/EXPD-0000' },
+  used: { label: '已用过', code: 'actspace://115.159.41.52:4317/USED-0000' },
+  bad:  { label: '格式不对', code: '115.159.41.52:4317 K7QD-M2XP' },
+};
+const SSH_HOSTS = [
+  { a: 'EV',    h: '115.159.41.52' },
+  { a: 'EV2',   h: '43.142.183.224' },
+  { a: 'my-vps', h: '203.0.113.8' },
+];
+const TOOLS = ['read_file','write_file','list_directory','edit_file','grep','delete_file','glob','bash','web','task_list','web_search','task_output','web_fetch','task_stop'];
+const HOST_NAMES = { '115.159.41.52': 'devbox', '43.142.183.224': 'ev2-agent', '192.168.1.20': 'nas-home' };
+const CMD_PAIR = 'actspace-agent pair';
+
+const ICONS = {
+  copy: '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  chev: '<path d="m9 18 6-6-6-6"/>',
+  down: '<path d="m6 9 6 6 6-6"/>',
+  loader: '<path d="M21 12a9 9 0 1 1-6.219-8.56"/>',
+  x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  circle: '<circle cx="12" cy="12" r="9"/>',
+  plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+  hand: '<path d="M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2"/><path d="M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/>',
+};
+const ic = (n, s = 14, cls = '') => `<svg class="ic ${cls}" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n]}</svg>`;
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+/* ───────── 状态 ───────── */
+const UI = { theme: 'light', width: 640, preset: 'empty' };
+const baseState = () => ({
+  servers: [], open: false, copied: {}, deployHost: 'EV2',
+  code: '', override: '', route: 'direct', sshHost: 'EV',
+  phase: 'idle', fail: null, prog: null, plan: null, result: null,
+  openTools: null, openModel: null, openResTools: false, confirm: null,
+});
+let S = baseState();
+let timer = null;
+
+const sampleServers = () => [
+  { id: 'ubuntu-dev', name: 'ubuntu-dev', role: 'hand', state: 'connected', addr: '43.142.183.224:4317', via: 'direct', enabled: true },
+  { id: 'devbox', name: 'devbox', role: 'agent', state: 'connected', addr: 'EV:4317', via: 'ssh', model: 'deepseek-chat', enabled: false },
+  { id: 'nas', name: 'nas', role: 'hand', state: 'offline', addr: '192.168.1.20:4317', via: 'direct', enabled: true, err: '连不上 192.168.1.20:4317' },
+];
+
+/* ───────── 连接码解析：直连码和 SSH 码都接受 ───────── */
+function parseCode(text) {
+  const t = text.trim();
+  if (!t) return null;
+  const m = /actspace(?:\+ssh)?:\/\/\S+/.exec(t);
+  const str = m ? m[0] : '';
+  const d = /^actspace:\/\/([^/\s:]+):(\d{1,5})\/([A-Z0-9]{4}-[A-Z0-9]{4})$/i.exec(str);
+  if (d) {
+    const host = d[1];
+    const priv = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host);
+    return { kind: 'direct', host, port: d[2], pair: d[3].toUpperCase(), addr: `${host}:${d[2]}`, priv };
+  }
+  const x = /^actspace\+ssh:\/\/([^/\s:]+):(\d{1,5})\/([A-Z0-9]{4}-[A-Z0-9]{4})$/i.exec(str);
+  if (x) return { kind: 'ssh', alias: x[1], port: x[2], pair: x[3].toUpperCase(), addr: `${x[1]}:${x[2]}`, priv: false };
+  return { bad: true };
+}
+const overrideOk = (v) => v.trim() === '' || /^[A-Za-z0-9.-]+$/.test(v.trim());
+const matchSsh = (host) => (SSH_HOSTS.find((h) => h.h === host) || SSH_HOSTS[0]).a;
+/* 粘贴后：按码的类型定默认连接方式 */
+function applyCodeDefaults() {
+  const info = parseCode(S.code);
+  S.route = 'direct';
+  if (info && !info.bad) {
+    if (info.kind === 'ssh') { S.route = 'ssh'; S.sshHost = info.alias; }
+    else S.sshHost = matchSsh(info.host);
+  }
+}
+
+/* ───────── 小部件 ───────── */
+function copyBtn(key, text) {
+  const on = S.copied[key];
+  return `<button class="cbtn ${on ? 'on' : ''}" data-act="copy" data-key="${key}" data-text="${esc(text)}" aria-label="复制命令">${on ? ic('check') : ic('copy')}<span>${on ? '已复制' : '复制'}</span></button>`;
+}
+function cmdBlock(key, text) {
+  return `<div class="cmd"><code>${esc(text)}</code>${copyBtn(key, text)}</div>`;
+}
+const hostOptions = (sel) => {
+  const list = SSH_HOSTS.some((h) => h.a === sel) ? SSH_HOSTS : SSH_HOSTS.concat([{ a: sel, h: '' }]);
+  return list.map((h) => `<option value="${h.a}" ${h.a === sel ? 'selected' : ''}>${h.a}${h.h ? ` — ${h.h}` : ''}</option>`).join('');
+};
+const busy = () => S.phase === 'connecting';
+function sshSelect() {
+  return `<span class="selw"><select id="sshHost" aria-label="SSH 主机" ${busy() ? 'disabled' : ''}>${hostOptions(S.sshHost)}</select>${ic('down', 12)}</span>`;
+}
+/* 连接方式：分段项旁边的标签写事实（直连要放行端口，走 SSH 不用） */
+function routeSeg(info) {
+  const sshOnly = info && info.kind === 'ssh';
+  const port = info && info.port ? info.port : '4317';
+  return `<div class="seg" role="group" aria-label="连接方式">
+    <button data-act="route" data-v="direct" aria-pressed="${S.route === 'direct'}" ${sshOnly || busy() ? 'disabled' : ''}>直连<span class="tag line">需开 ${port} 端口</span></button>
+    <button data-act="route" data-v="ssh" aria-pressed="${S.route === 'ssh'}" ${busy() ? 'disabled' : ''}>走 SSH<span class="tag line">${S.route === 'ssh' ? `经 ${esc(S.sshHost)}` : '无需开端口'}</span></button></div>`;
+}
+
+/* 粘贴块：输入框、解析结果、连接方式、内网地址 */
+function pasteBlock() {
+  const info = parseCode(S.code);
+  const bad = info && info.bad;
+  const ok = info && !bad;
+  const ovBad = !overrideOk(S.override);
+  const needOverride = ok && info.kind === 'direct' && info.priv && S.route === 'direct';
+  let parsed = '';
+  if (ok) parsed = `<span class="k">${info.kind === 'ssh' ? 'SSH 主机' : '地址'}</span><span class="v ${needOverride ? 'warn' : ''}">${esc(info.addr)}</span>${needOverride ? '<span class="tag warn">内网</span>' : ''}`;
+  const canConnect = ok && !ovBad && !busy();
+  const hideRoute = S.phase === 'done' || (S.phase === 'failed' && S.fail === 'port');
+  let h = `<div class="fld">
+    <div class="row"><input id="code" class="inp mono ${bad ? 'bad' : ''}" type="text" spellcheck="false" autocomplete="off" placeholder="actspace://…" value="${esc(S.code)}" ${busy() ? 'disabled' : ''} aria-label="连接码" />
+    <button class="btn primary md" data-act="connect" ${canConnect ? '' : 'disabled'}>连接</button></div>
+    ${bad ? `<div class="err" role="alert">连接码无效，请粘贴服务器上打印的以 actspace:// 或 actspace+ssh:// 开头的整行。</div>` : `<div class="parsed">${parsed}</div>`}
+  </div>`;
+  if (ok && !hideRoute) h += `<div class="fld"><div class="fl">连接方式</div>${routeSeg(info)}${S.route === 'ssh' ? sshSelect() : ''}</div>`;
+  if (needOverride && !hideRoute) {
+    h += `<div class="fld"><div class="fl">公网地址</div><input id="override" class="inp mono ${ovBad ? 'bad' : ''}" type="text" spellcheck="false" placeholder="${esc(info.host)}" value="${esc(S.override)}" ${busy() ? 'disabled' : ''} aria-label="公网地址" />${ovBad ? '<div class="err" role="alert">只填主机，不带端口和路径。</div>' : ''}</div>`;
+  }
+  return h;
+}
+
+/* 分步进度 */
+function stepsBlock() {
+  const P = S.prog;
+  const labels = ['连接服务器', '配对', '保存凭据'];
+  const fmt = (ms) => `${(ms / 1000).toFixed(1)}s`;
+  const items = labels.map((l, i) => {
+    const st = P.state === 'done' || i < P.cur ? 'done' : i === P.cur ? (P.state === 'failed' ? 'failed' : 'running') : 'wait';
+    const icon = st === 'done' ? ic('check') : st === 'running' ? ic('loader', 14, 'spin') : st === 'failed' ? ic('x') : ic('circle');
+    const word = { done: '完成', running: '进行中', failed: '失败', wait: '等待中' }[st];
+    const target = i === 0 ? `<small>${esc(P.route === 'ssh' ? `SSH · ${P.host}` : P.addr)}</small>` : '';
+    return `<li class="${st}" aria-label="${l}：${word}">${icon}<span class="lb"><span>${l}</span>${target}</span><span class="st">${word}</span><span class="tm" data-time="${i}">${st === 'wait' ? '' : fmt(P.ms[i])}</span></li>`;
+  });
+  return `<ol class="steps" aria-label="连接步骤">${items.join('')}</ol>`;
+}
+
+/* 失败后的就地处理：直连失败 → 改走 SSH；过期 / 已用过 → 新连接码 */
+function failBlock() {
+  const info = parseCode(S.code);
+  if (S.fail === 'port') {
+    return `<div class="fail" role="alert">连不上 ${esc(S.prog.addr)} · 端口未放行</div>
+      <div class="route"><div class="route-h"><span class="lab">改走 SSH</span>${routeSeg(info)}</div>${S.route === 'ssh' ? `<div class="selrow">${sshSelect()}</div>` : ''}</div>`;
+  }
+  const msg = S.fail === 'expired' ? '连接码已过期' : '连接码已经用过';
+  return `<div class="fail" role="alert">${msg}</div><div class="fld"><div class="fl">在服务器上运行</div>${cmdBlock('pair', CMD_PAIR)}</div>`;
+}
+function flowBody() {
+  if (S.phase === 'connecting') return stepsBlock();
+  if (S.phase === 'failed') return stepsBlock() + failBlock();
+  if (S.phase === 'done') return resultBlock();
+  return '';
+}
+function flowActions({ closeLabel = '完成' } = {}) {
+  if (S.phase === 'connecting') return `<button class="btn ghost md" data-act="cancel">取消</button>`;
+  if (S.phase === 'failed') {
+    if (S.fail === 'port') return `<button class="btn ghost md" data-act="cancel">取消</button><button class="btn primary md" data-act="retry">重试</button>`;
+    return `<button class="btn primary md" data-act="repaste">重新粘贴</button>`;
+  }
+  if (S.phase === 'done') return `<button class="btn primary md" data-act="finish">${closeLabel}</button>`;
+  return '';
+}
+
+/* 连接成功：接下来在哪用它 */
+function resultBlock() {
+  const R = S.result;
+  const head = `<div class="res-h"><span class="ok">已连接</span><b>${esc(R.name)}</b>${R.role === 'hand' ? `<span class="tag hand">${ic('hand', 11)}手</span>` : '<span class="tag agent">Agent</span>'}<span class="tag line">${R.via === 'ssh' ? 'SSH' : '直连'}</span>${R.role === 'agent' ? `<span class="m">${esc(R.model)}</span>` : ''}</div>`;
+  if (R.role === 'hand') {
+    return `<div class="res">${head}<div class="res-card">
+      <div class="res-row"><span class="grow sw">给本机会话使用</span><button class="toggle" role="switch" aria-label="给本机会话使用" aria-checked="${R.enabled}" data-act="res-toggle"></button></div>
+      <div class="res-row"><button class="fold" data-act="res-tools" aria-expanded="${S.openResTools}">${TOOLS.length} 个工具${ic('chev', 12)}</button><span class="grow"></span><button class="btn" data-act="res-model">配置模型</button></div>
+      ${S.openResTools ? `<div><ul class="tools in-card" style="margin-top:8px">${TOOLS.map((t) => `<li>${t}</li>`).join('')}</ul></div>` : ''}
+    </div></div>`;
+  }
+  return `<div class="res">${head}<div class="res-card"><div class="rl">
+      <div class="menu" role="img" aria-label="运行位置菜单"><div class="menu-t">运行位置</div>
+        <div class="mi">本机</div><div class="mi sel">${esc(R.name)}<span class="tag agent">Agent</span><span class="ck">${ic('check')}</span></div></div>
+      <button class="btn">新建会话</button></div></div></div>`;
+}
+
+/* ───────── 服务器列表 ───────── */
+function serverRow(s) {
+  const st = { connected: ['已连接', 'ok'], connecting: ['连接中', 'warn'], offline: ['已断开', 'off'], restarting: ['重启中', 'warn'] }[s.state];
+  const conn = s.state === 'connected';
+  const roleTag = s.role === 'hand' ? `<span class="tag hand">${ic('hand', 11)}手</span>` : '<span class="tag agent">Agent</span>';
+  let tail = '';
+  if (conn && s.role === 'hand') tail = `<button class="fold" data-act="tools" data-id="${s.id}" aria-expanded="${S.openTools === s.id}">${TOOLS.length} 个工具${ic('chev', 12)}</button>`;
+  if (conn && s.role === 'agent') tail = `<span class="md">${esc(s.model)}</span>`;
+  const sw = conn ? `<span class="sw"><span aria-hidden="true">${s.role === 'hand' ? '给本机会话使用' : '同时当作手'}</span><button class="toggle" role="switch" aria-label="${s.role === 'hand' ? '给本机会话使用' : '同时当作手'}" aria-checked="${s.enabled}" data-act="toggle" data-id="${s.id}"></button></span>` : '';
+  const modelBtn = conn ? `<button class="btn" data-act="model" data-id="${s.id}" aria-expanded="${S.openModel === s.id}">${s.role === 'agent' ? '更换模型' : '配置模型'}</button>` : '';
+  const re = !conn && s.state !== 'restarting' ? `<button class="btn" data-act="reconnect" data-id="${s.id}" ${s.state === 'connecting' ? 'disabled' : ''}>重新连接</button>` : '';
+  const editing = S.openModel === s.id && conn;
+  return `<div role="listitem" class="srv ${conn ? '' : 'dim'}" aria-label="${esc(s.name)}">
+    <div class="srv-main"><span class="dot ${st[1]}"></span>
+      <div class="srv-id"><div class="srv-name"><span title="${esc(s.name)}">${esc(s.name)}</span>${roleTag}</div>
+        <div class="srv-sub"><span class="a">${esc(s.addr)}</span><span class="tag line">${s.via === 'ssh' ? 'SSH' : '直连'}</span><span>${st[0]}</span>${tail}</div></div>
+      <div class="srv-rest">${sw}<div class="srv-btns">${modelBtn}${re}<button class="btn ghost" data-act="remove" data-id="${s.id}">移除</button></div></div></div>
+    ${s.err && !conn ? `<div class="row-err" role="status">${esc(s.err)}</div>` : ''}
+    ${S.confirm === s.id ? `<div class="confirm"><span>移除 <b>${esc(s.name)}</b></span><span class="row" style="gap:6px"><button class="btn xs" data-act="remove-no">取消</button><button class="btn xs danger-solid" data-act="remove-yes" data-id="${s.id}">移除</button></span></div>` : ''}
+    ${S.openTools === s.id && conn && s.role === 'hand' ? `<ul class="tools" aria-label="工具清单">${TOOLS.map((t) => `<li>${t}</li>`).join('')}</ul>` : ''}
+    ${editing ? `<div class="med"><div class="seg fit" role="group" aria-label="模型来源"><button aria-pressed="true">用本机的</button><button aria-pressed="false">手动填</button></div>
+      <div class="med-body"><div class="sk"><span class="r"></span><i style="width:38%"></i><i style="width:18%;margin-left:auto"></i></div><div class="sk"><span class="r"></span><i style="width:30%"></i><i style="width:22%;margin-left:auto"></i></div></div>
+      <div class="actions"><button class="btn xs ghost" data-act="model" data-id="${s.id}">取消</button><button class="btn xs primary">${s.role === 'agent' ? '更换' : '应用'}</button></div></div>` : ''}
+  </div>`;
+}
+/* ───────── 页面（方案甲：页内两步引导） ───────── */
+const header = () => `<header class="ph"><h1>Agent 服务器</h1></header>`;
+function guideCard() {
+  const deployCmd = `pnpm deploy:dev:agent ${S.deployHost}`;
+  const step1 = `<div class="stp-row"><span class="n">1</span><div class="stp-body">
+      <div class="stp-t">在本机仓库目录运行</div>
+      <div class="fld"><div class="fl">服务器</div><span class="selw"><select id="deployHost" aria-label="服务器">${hostOptions(S.deployHost)}</select>${ic('down', 12)}</span></div>
+      ${cmdBlock('deploy', deployCmd)}</div></div>`;
+  const step2 = `<div class="stp-row"><span class="n">2</span><div class="stp-body">
+      <div class="stp-t">粘贴连接码</div>${pasteBlock()}
+      ${S.phase !== 'idle' ? flowBody() : ''}${S.phase !== 'idle' ? `<div class="actions">${flowActions()}</div>` : ''}</div></div>`;
+  return step1 + step2;
+}
+function view() {
+  const has = S.servers.length > 0;
+  let h = header();
+  if (!has) {
+    h += `<section class="sec"><div class="sec-h"><h3>添加服务器</h3></div><div class="grp guide">${guideCard()}</div></section>`;
+  } else {
+    h += `<section class="sec"><div class="sec-h"><h3>服务器</h3></div><div class="grp" role="list">${S.servers.map(serverRow).join('')}<button class="addrow" data-act="toggle-add" aria-expanded="${S.open}">${ic('plus')}添加服务器</button></div></section>`;
+    if (S.open) h += `<section class="sec"><div class="sec-h"><h3>添加服务器</h3><button class="btn ghost" data-act="close-add">收起</button></div><div class="grp guide">${guideCard()}</div></section>`;
+  }
+  return `<div class="page">${h}</div>`;
+}
+
+/* ───────── 渲染 ───────── */
+const frame = document.getElementById('frame');
+function render() {
+  const ae = document.activeElement;
+  const id = ae && ae.id && frame.contains(ae) ? ae.id : null;
+  const ss = id ? ae.selectionStart : null, se = id ? ae.selectionEnd : null;
+  frame.innerHTML = view();
+  if (id) { const n = document.getElementById(id); if (n) { n.focus(); try { n.setSelectionRange(ss, se); } catch (e) {} } }
+  syncBar();
+}
+
+/* ───────── 连接模拟 ───────── */
+function stopTimer() { if (timer) { clearInterval(timer); timer = null; } }
+function startConnect() {
+  const info = parseCode(S.code);
+  if (!info || info.bad) return;
+  const route = info.kind === 'ssh' ? 'ssh' : S.route;
+  const host = S.sshHost;
+  let outcome = 'ok';
+  if (info.pair === 'EXPD-0000') outcome = 'expired';
+  else if (info.pair === 'USED-0000') outcome = 'used';
+  else if (route === 'direct' && info.host === '115.159.41.52') outcome = 'port';
+  const ov = S.override.trim();
+  const addr = route === 'ssh' ? `${host}:${info.port}` : (info.priv && ov ? `${ov}:${info.port}` : info.addr);
+  S.plan = { outcome, durs: outcome === 'port' ? [2500] : [1000, 1000, 800], info, ov };
+  S.prog = { cur: 0, state: 'running', ms: [0, 0, 0], route, host, addr, frozen: false };
+  S.route = route;
+  S.phase = 'connecting'; S.fail = null; S.result = null; S.open = true;
+  stopTimer();
+  timer = setInterval(tick, 100);
+  render();
+}
+function tick() {
+  if (S.phase !== 'connecting' || S.prog.frozen) return;
+  const P = S.prog;
+  P.ms[P.cur] += 100;
+  const el = frame.querySelector(`[data-time="${P.cur}"]`);
+  if (el) el.textContent = `${(P.ms[P.cur] / 1000).toFixed(1)}s`;
+  if (P.ms[P.cur] < S.plan.durs[P.cur]) return;
+  const out = S.plan.outcome;
+  if (out === 'port' && P.cur === 0) { P.ms[0] = 8000; P.state = 'failed'; S.phase = 'failed'; S.fail = 'port'; S.route = 'ssh'; S.sshHost = matchSsh(S.plan.info.host); stopTimer(); }
+  else if ((out === 'expired' || out === 'used') && P.cur === 1) { P.state = 'failed'; S.phase = 'failed'; S.fail = out; stopTimer(); }
+  else if (P.cur === 2) { P.state = 'done'; finishConnect(); stopTimer(); }
+  else P.cur += 1;
+  render();
+}
+function finishConnect() {
+  const P = S.prog, info = S.plan.info;
+  const agent = info.pair === 'AG7M-4NQX';
+  const name = P.route === 'ssh' ? P.host : (HOST_NAMES[info.host] || info.host);
+  const row = { id: 'n-' + name, name, role: agent ? 'agent' : 'hand', state: 'connected', addr: P.route === 'ssh' ? `${P.host}:${info.port}` : P.addr, via: P.route, enabled: !agent, model: agent ? 'deepseek-chat' : undefined };
+  S.servers = S.servers.filter((s) => s.id !== row.id).concat(row);
+  S.result = { name, role: row.role, via: P.route, model: row.model, enabled: row.enabled };
+  S.phase = 'done';
+}
+
+/* ───────── 事件 ───────── */
+frame.addEventListener('click', (e) => {
+  const t = e.target.closest('[data-act]');
+  if (!t || t.disabled) return;
+  const act = t.dataset.act, id = t.dataset.id;
+  if (act === 'copy') {
+    const key = t.dataset.key;
+    try { navigator.clipboard && navigator.clipboard.writeText(t.dataset.text); } catch (er) {}
+    S.copied[key] = true; render();
+    setTimeout(() => { S.copied[key] = false; render(); }, 1800);
+    return;
+  }
+  if (act === 'route') S.route = t.dataset.v;
+  else if (act === 'connect' || act === 'retry') { startConnect(); return; }
+  else if (act === 'cancel') { stopTimer(); S.phase = 'idle'; S.prog = null; S.fail = null; applyCodeDefaults(); }
+  else if (act === 'repaste') { stopTimer(); S.phase = 'idle'; S.prog = null; S.fail = null; S.code = ''; S.override = ''; S.route = 'direct'; }
+  else if (act === 'finish') { stopTimer(); S.open = false; S.phase = 'idle'; S.prog = null; S.result = null; S.code = ''; S.override = ''; S.route = 'direct'; S.openResTools = false; }
+  else if (act === 'toggle-add') S.open = !S.open;
+  else if (act === 'close-add') { stopTimer(); S.open = false; if (S.phase === 'connecting') { S.phase = 'idle'; S.prog = null; } }
+  else if (act === 'tools') S.openTools = S.openTools === id ? null : id;
+  else if (act === 'model') S.openModel = S.openModel === id ? null : id;
+  else if (act === 'toggle') { const s = S.servers.find((x) => x.id === id); if (s) s.enabled = !s.enabled; }
+  else if (act === 'remove') S.confirm = id;
+  else if (act === 'remove-no') S.confirm = null;
+  else if (act === 'remove-yes') { S.servers = S.servers.filter((x) => x.id !== id); S.confirm = null; }
+  else if (act === 'reconnect') {
+    const s = S.servers.find((x) => x.id === id); if (s) { s.state = 'connecting'; render(); setTimeout(() => { s.state = 'connected'; s.err = null; render(); }, 1500); return; }
+  }
+  else if (act === 'res-toggle') { S.result.enabled = !S.result.enabled; const s = S.servers.find((x) => x.name === S.result.name); if (s) s.enabled = S.result.enabled; }
+  else if (act === 'res-tools') S.openResTools = !S.openResTools;
+  render();
+});
+frame.addEventListener('input', (e) => {
+  if (e.target.id === 'code') {
+    S.code = e.target.value;
+    if (S.phase === 'failed') { S.phase = 'idle'; S.prog = null; S.fail = null; }
+    applyCodeDefaults();
+    render();
+  } else if (e.target.id === 'override') { S.override = e.target.value; render(); }
+});
+frame.addEventListener('change', (e) => {
+  if (e.target.id === 'sshHost') { S.sshHost = e.target.value; render(); }
+  else if (e.target.id === 'deployHost') { S.deployHost = e.target.value; S.copied.deploy = false; render(); }
+});
+
+/* ───────── 外壳：宽度 / 主题 / 示例码 / 状态预设 ───────── */
+const WIDTHS = [[640, '640'], [420, '420'], [760, '760']];
+const THEMES = [['light', '亮色'], ['dark', '暗色']];
+const mk = (arr, key, host) => { document.getElementById(host).innerHTML = arr.map(([v, l]) => `<button class="chip" data-k="${key}" data-v="${v}">${l}</button>`).join(''); };
+mk(WIDTHS, 'width', 'widths'); mk(THEMES, 'theme', 'themes');
+document.getElementById('samples').innerHTML = Object.entries(SAMPLES).map(([k, v]) => `<button class="chip" data-sample="${k}">${v.label}</button>`).join('');
+
+const prog = (cur, state, ms, route = 'direct', addr = '115.159.41.52:4317', host = 'EV') => ({ cur, state, ms, route, host, addr, frozen: state === 'running' });
+const handRow = (name, via, addr) => ({ id: 'n-' + name, name, role: 'hand', state: 'connected', addr, via, enabled: true });
+const PRESETS = [
+  ['起步', 'empty', '空状态', () => ({ open: false })],
+  ['起步', 'copied', '命令已复制', () => ({ open: true, copied: { deploy: true } })],
+  ['粘贴', 'parsed', '直连码解析成功', () => ({ open: true, code: SAMPLES.ok.code })],
+  ['粘贴', 'sshcode', 'SSH 码解析成功', () => ({ open: true, code: SAMPLES.ssh.code, route: 'ssh', sshHost: 'EV2' })],
+  ['粘贴', 'tossh', '直连码手动切 SSH', () => ({ open: true, code: SAMPLES.good.code, route: 'ssh', sshHost: 'EV2' })],
+  ['粘贴', 'badfmt', '格式不对', () => ({ open: true, code: SAMPLES.bad.code })],
+  ['粘贴', 'lan', '内网地址', () => ({ open: true, code: SAMPLES.lan.code })],
+  ['连接', 'connecting', '连接中', () => ({ open: true, code: SAMPLES.good.code, phase: 'connecting', plan: { outcome: 'ok', durs: [1000, 1000, 800], info: parseCode(SAMPLES.good.code), ov: '' }, prog: prog(1, 'running', [1000, 1300, 0], 'direct', '43.142.183.224:4317') })],
+  ['连接', 'portfail', '直连失败', () => ({ open: true, code: SAMPLES.ok.code, phase: 'failed', fail: 'port', route: 'ssh', sshHost: 'EV', prog: prog(0, 'failed', [8000, 0, 0]) })],
+  ['连接', 'sshok', '改走 SSH 成功', () => ({ open: true, code: SAMPLES.ok.code, route: 'ssh', sshHost: 'EV', phase: 'done', prog: prog(2, 'done', [1100, 900, 700], 'ssh', 'EV:4317', 'EV'), result: { name: 'EV', role: 'hand', via: 'ssh', enabled: true }, servers: [handRow('EV', 'ssh', 'EV:4317')] })],
+  ['连接', 'expired', '码已过期', () => ({ open: true, code: SAMPLES.exp.code, phase: 'failed', fail: 'expired', prog: prog(1, 'failed', [900, 600, 0]) })],
+  ['连接', 'used', '码已用过', () => ({ open: true, code: SAMPLES.used.code, phase: 'failed', fail: 'used', prog: prog(1, 'failed', [900, 600, 0]) })],
+  ['结果', 'okhand', '成功·手', () => ({ open: true, code: SAMPLES.lan.code, phase: 'done', prog: prog(2, 'done', [900, 1000, 700], 'direct', '192.168.1.20:4317'), result: { name: 'nas-home', role: 'hand', via: 'direct', enabled: true }, servers: [handRow('nas-home', 'direct', '192.168.1.20:4317')] })],
+  ['结果', 'okagent', '成功·Agent', () => ({ open: true, code: SAMPLES.good.code, phase: 'done', prog: prog(2, 'done', [900, 1000, 700], 'direct', '43.142.183.224:4317'), result: { name: 'ev2-agent', role: 'agent', via: 'direct', model: 'deepseek-chat', enabled: false }, servers: [{ id: 'n-ev2-agent', name: 'ev2-agent', role: 'agent', state: 'connected', addr: '43.142.183.224:4317', via: 'direct', model: 'deepseek-chat', enabled: false }] })],
+  ['列表', 'list', '三行', () => ({ servers: sampleServers() })],
+  ['列表', 'tools', '工具展开', () => ({ servers: sampleServers(), openTools: 'ubuntu-dev' })],
+  ['列表', 'model', '配置模型展开', () => ({ servers: sampleServers(), openModel: 'ubuntu-dev' })],
+  ['列表', 'states', '全部行状态', () => ({ servers: sampleServers().concat([{ id: 'lab', name: 'lab-box', role: 'hand', state: 'connecting', addr: '10.0.3.8:4317', via: 'direct', enabled: true }, { id: 'staging', name: 'staging', role: 'agent', state: 'restarting', addr: 'EV2:4317', via: 'ssh', model: 'deepseek-chat', enabled: false }]) })],
+  ['列表', 'confirm', '移除确认', () => ({ servers: sampleServers(), confirm: 'devbox' })],
+  ['列表', 'add', '有服务器时添加', () => ({ servers: sampleServers(), open: true })],
+];
+function applyPreset(id) {
+  const p = PRESETS.find((x) => x[1] === id) || PRESETS[0];
+  stopTimer();
+  S = Object.assign(baseState(), p[3]());
+  UI.preset = id;
+  render();
+}
+let lastGroup = '';
+document.getElementById('presets').innerHTML = PRESETS.map(([g, id, l]) => { const sep = g !== lastGroup && lastGroup ? '<span class="chip-sep"></span>' : ''; lastGroup = g; return `${sep}<button class="chip" data-preset="${id}">${l}</button>`; }).join('');
+
+function syncBar() {
+  document.documentElement.dataset.theme = UI.theme;
+  frame.style.setProperty('--w', UI.width + 'px');
+  document.querySelectorAll('[data-k]').forEach((b) => b.setAttribute('aria-pressed', String(String(UI[b.dataset.k]) === b.dataset.v)));
+  document.querySelectorAll('[data-preset]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.preset === UI.preset)));
+  try { history.replaceState(null, '', `#p=${UI.preset}&t=${UI.theme}&w=${UI.width}`); } catch (e) {}
+}
+document.querySelector('.bar').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.k) { UI[b.dataset.k] = b.dataset.k === 'width' ? Number(b.dataset.v) : b.dataset.v; render(); }
+  else if (b.dataset.preset) applyPreset(b.dataset.preset);
+  else if (b.dataset.sample) {
+    stopTimer();
+    S = Object.assign(baseState(), { servers: S.servers, open: true, code: SAMPLES[b.dataset.sample].code });
+    applyCodeDefaults();
+    UI.preset = '';
+    render();
+  }
+});
+(function init() {
+  const q = new URLSearchParams(location.hash.slice(1));
+  if (q.get('t')) UI.theme = q.get('t');
+  if (q.get('w')) UI.width = Number(q.get('w'));
+  applyPreset(q.get('p') || 'empty');
+})();
+</script>
+</body>
+</html>

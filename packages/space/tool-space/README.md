@@ -6,7 +6,14 @@ Harness 插件 `tools.space` 提供 Space 内的工具，按会话的 Space 角�
 - Worker：`message_agents`、`board_read`、`board_update`。
 - `session_history`：只给有所属 Agent 的会话（Space 的 Worker、非 Space 的 Agent 直聊），基础会话没有；是否在 Space 内不影响。
 
+- 协调 Agent 另有 `send_file`（电脑 → 服务器成员），只在 Space 里有开着的服务器成员时对它可见（`context.source.space` 按请求筛，执行时也再查一次）；本机 Worker 没有。
+- `message_agents`、`board_read`、`board_update` 和 `send_file` 的名字、说明、参数 schema 抽在 `@actspace/tool-space/definitions`（不依赖任何服务），服务器上的 `tool-space-remote` 取同一份，只有执行不同。`texts.ts` 里这几条说明的默认值就是那里的常量。
+
+服务器的 Host 给了 `tool-space-remote` 的端口（`actspace.host.space-remote`）时，本插件只登记 `session_history`，上下文来源也只按「有没有所属 Agent」过滤它，Space 的工具名和提示一概不碰；`message_agents`、`board_read`、`board_update`、`send_file` 由 `tool-space-remote` 提供。所以服务器种子照常装 `space-tools`，两边不会同名冲突。
+
 工具调用同时检查会话文件头和 Space 当前成员关系，不信任模型传来的身份；Worker 直接调用协调工具（捕获的执行器也一样）会收到 `BOARD_PERMISSION_DENIED`。已归档的 Space 拒绝所有写入类工具。
+
+名册摘要里服务器 Agent 带标记：配了模型的是「 · 在服务器上，看不到本机文件」，没配模型的是「 · 在服务器上，没配模型，只能当手」。`assign_task` 派给手时在建任务前就拒绝（`SERVER_IS_HAND`），看板上不留任务。
 
 ## 看板和订阅
 

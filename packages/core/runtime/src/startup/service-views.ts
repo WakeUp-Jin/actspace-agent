@@ -21,6 +21,7 @@ import type { SPACE_HOST_VIEW, SPACE_SERVICE, SPACE_SUBSCRIPTION_VIEW, SPACE_TEX
 import type { SUBSCRIPTION_SERVICE } from "@actspace/subscription";
 import type { SPACE_BOARD_HOST_VIEW, SPACE_BOARD_SERVICE } from "@actspace/space-board";
 import type { TOOL_SPACE_BOARD_VIEW, TOOL_SPACE_DELIVERY_VIEW, TOOL_SPACE_ROSTER_VIEW, TOOL_SPACE_SESSIONS_VIEW, TOOL_SPACE_SPACE_VIEW, TOOL_SPACE_SUBSCRIPTION_VIEW, TOOL_SPACE_TRANSCRIPT_VIEW } from "@actspace/tool-space";
+import type { SPACE_REMOTE_SESSIONS_VIEW } from "@actspace/tool-space-remote";
 import type { SESSION_TRANSCRIPT_SERVICE, TRANSCRIPT_HOST_VIEW, TRANSCRIPT_ROSTER_VIEW, TRANSCRIPT_SESSIONS_VIEW, TRANSCRIPT_STORAGE_VIEW } from "@actspace/session-transcript";
 import type { SIDE_CHAT_SESSIONS_VIEW } from "@actspace/side-chat";
 import type { BROWSER_TOOLS_SERVICE } from "@actspace/tool-browser";
@@ -59,6 +60,7 @@ export type ServiceViewConformance = {
   readonly handSessions: Covers<Sessions, ServiceOf<typeof HAND_SESSIONS_VIEW>>;
   readonly harnessEngineerSessions: Covers<Sessions, ServiceOf<typeof HARNESS_ENGINEER_SESSIONS_VIEW>>;
   readonly toolSpaceSessions: Covers<Sessions, ServiceOf<typeof TOOL_SPACE_SESSIONS_VIEW>>;
+  readonly spaceRemoteSessions: Covers<Sessions, ServiceOf<typeof SPACE_REMOTE_SESSIONS_VIEW>>;
   readonly rosterSessions: Covers<Sessions, ServiceOf<typeof ROSTER_SESSIONS_VIEW>>;
   // agent.runtime
   readonly applicationAgentRuntime: Covers<AgentRuntime, ServiceOf<typeof APPLICATION_AGENT_RUNTIME_VIEW>>;

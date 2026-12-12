@@ -1,9 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { act, cleanup, render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import type { MessageBlock } from "@actspace/shared";
 import { ApprovalCard, ApprovalActions, useApprovalDecision } from "../components/messages/ApprovalParts";
 import { renderMessage } from "../components/conversation/render-message";
-import { useRunTarget } from "../target/use-run-target";
 import { RunTargetContext } from "../target/run-target-context";
 import { legacyRunTarget } from "./helpers/workbench";
 import { setupBridge } from "./helpers/bridge";
@@ -91,13 +90,5 @@ describe("审批卡的服务器标签", () => {
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
     expect(document.querySelector("[data-server-tag]")).toBeNull();
     expect(within(screen.getByLabelText("等待确认")).getByText("tail nginx log")).toBeInTheDocument();
-  });
-});
-
-describe("运行位置菜单只列完整 Agent", () => {
-  it("useRunTarget 的 choices.hosts 去掉手", async () => {
-    setupBridge({}, "hands");
-    const { result } = renderHook(() => useRunTarget({ sessionId: null, locked: false, local: {} }));
-    await waitFor(() => expect(result.current.choices.hosts.map((host) => host.hostId)).toEqual(["devbox", "gpu-server"]));
   });
 });
