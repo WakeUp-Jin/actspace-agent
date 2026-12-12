@@ -5,7 +5,7 @@
 - **关联计划**　[V1 服务独立](../../exec-plans/active/20261212-service-boundary-v1/README.md)。前置验证见 [P0](../../exec-plans/active/20261212-service-boundary-p0-verify.md)。
 - **执行模式**　夜间，按包编排。分支 `refactor/server-desktop-boundary`。
 - **开始时间**　2026-12-12 15:11（北京时间，按 V1 放行记录）。下文一并记入此前的 P0 验证。
-- **结束时间**　执行中。桌面已切换。B、C、D 第三次独立复验和 E 首次独立验收进行中。3 项脚本测试、1 项 Web 限速测试仍在修。
+- **结束时间**　执行中。A、B、C、D 已通过独立复验。E 只剩离线缓存。第五轮已修，等独立复验。
 
 ## 执行时间线
 
@@ -405,7 +405,7 @@ B、C、D 均报告热路径和规模检查通过。C 改用事件范围迭代�
 
 ### 步骤 12　2026-12-12 20:46　E 切换桌面主进程（`b6f91e7f`）
 
-依据 `v1-e-report.md`。**桌面主进程已改成转发，进程内内核已删除。** B、C、D 第三次独立复验和 E 首次独立验收进行中。以下是 E 的交付和自测记录。
+依据 `v1-e-report.md`。**桌面主进程已改成转发，进程内内核已删除。** 当时 B、C、D 第三次独立复验和 E 首次独立验收进行中。以下是 E 的交付和自测记录。
 
 #### 启动、转发和退出
 
@@ -426,7 +426,7 @@ B、C、D 均报告热路径和规模检查通过。C 改用事件范围迭代�
 | `pnpm --filter @actspace/web typecheck`、`pnpm --filter @actspace/web test` | 类型检查通过。测试 175 通过、1 失败。见 `e-web.log` |
 | `pnpm test` | **失败**。两次见 `e-test.log`、`e-test-final.log`。后一次工作区并发为 2。脚本 316 通过、11 失败、1 跳过。包测试 99 包通过、3 包失败。CLI 52 项通过 |
 
-#### 仍在修的 4 项
+#### 当时仍在修的 4 项
 
 | 项目 | 失败原因和复查入口 |
 | --- | --- |
@@ -436,7 +436,7 @@ B、C、D 均报告热路径和规模检查通过。C 改用事件范围迭代�
 
 脚本复验命令为 `node --test --test-name-pattern='^connections:|^all Host entries|^a copy whose apply' scripts/test/host-roundtrip-process.test.mjs`。见 `e-copies-rebuilt.log`、`e-start-pending.log` 和 `e-start-nested.log`。后两份用临时 Node 加载钩子记录异常链。
 
-其余脚本中，1、4 对应已更新的插件参考。22、137、158、251、238、308 已定向通过。另两个失败包中，harness-repo 历史测试复跑 4/4。Runtime 两个超时文件单线程通过，文本包重启断言在完整构建后通过。见 `e-history-retest.log`、`e-runtime-retest.log`、`e-context-rebuilt2.log`。全仓仍待重跑。
+其余脚本中，1、4 对应已更新的插件参考。22、137、158、251、238、308 已定向通过。另两个失败包中，harness-repo 历史测试复跑 4/4。Runtime 两个超时文件单线程通过，文本包重启断言在完整构建后通过。见 `e-history-retest.log`、`e-runtime-retest.log`、`e-context-rebuilt2.log`。全仓复跑见 V2 步骤 4。
 
 #### 打包和实机证据
 
@@ -472,6 +472,84 @@ Electron 内置 Node 首轮跑 `scripts/test/desktop-service.test.mjs` 和 `scri
 
 退出计时用真实卡死的测试子进程。外层故意卡住清理任务，记录回调，未实际调用 `app.exit`。最终应用已验严格签名和包内 Node。最后生成的 DMG 未挂载安装。Developer ID 加固和公证未覆盖。
 
+### 步骤 13　2026-12-12 20:49　E 首验时系统重开应用，访问了真实目录
+
+以下时间为北京时间。依据是 `tmp/service-boundary/v1-e-verify.md` 和编排方通报。下文证据路径都相对 `tmp/service-boundary/`。
+
+- **经过**　脚本启动隔离主进程 16383 和服务 16390。20:49:55 按 Cmd+Q 后正常退出。Computer Use 为确认窗口消失，又调用了 `getAXState`。20:49:58.116 系统收到重启请求。20:49:58.119，launchd 拉起仓库里的 `dist/desktop/ActSpace.app`，PID 20528，父进程 1。
+- **影响**　系统重开没有继承隔离环境。据编排方通报，这次启动访问了真实的 `~/.actspace` 和 `~/Library/Application Support/ActSpace`。启动失败前创建了 `host.json`、`host-launcher/`、`host-admin/` 和 `tmp/english-learning-audio`。这次启动不算通过。
+- **处置**　立即停用窗口操作。核对分支路径、启动时间和 PID 后，只向 20528 发 SIGTERM。20:51:11 已查不到该进程。验收人没有进入真实目录复查、删除或修复。目录由所有者处理。
+- **新增规则**　按 `EXEC-RULES.md`，只用自己的脚本启动本分支构建。`HOME`、`ACTSPACE_HOME`、`ACTSPACE_DESKTOP_DATA_DIR` 都指向 `tmp/` 下新建的目录。每次调用 Computer Use 前先核对 PID 仍存活，只操作该进程已有的窗口。禁止用 Computer Use、Dock、`open -a` 或系统重开启动。退出后只从系统查进程，不再查询窗口或辅助功能状态。
+- **复查**　脚本另起隔离进程 20547 和服务 20553。20:55:51 按 Cmd+Q 后退出码 0。未再查询界面。20:57:54 按 PID、路径和端口查无残留。见 `verify-e/{pids,window.log,ax-reopen.log,ui/pids,ui/window.log,ui/exit.log}`。
+
+### 步骤 14　2026-12-12　E 首次独立验收不通过
+
+在 `b6f91e7f` 上验收。原生操作由 `gpt-6.1-sol` 执行。原图未入库。其余用 CDP、IPC 和回环服务另验。
+
+| 验收点 | 结果 | 方法和证据（相对 `verify-e/`） |
+| --- | --- | --- |
+| 握手、工具进度、审批 | 通过 | 第二个隔离窗口显示工作区。原生发送任务，看到写文件进度，打开差异，拒绝命令。审批请求和结束各一次。见 `ui/window.log`、`ui/approval.png`、`ui/events.jsonl` |
+| 流式刷新、退出 | 通过 | 原生看到 E02 后按 Cmd+R。E01 至 E12 最终各一次。退出见步骤 13。见 `ui/timeline.log` |
+| 服务崩溃重连、图片、普通远端观察 | 通过 | CDP 读到换代和任务完成。预加载读 25 MiB 产物，RPC 共 100 块，摘要一致。回环重启保留会话号。见 `ui/crash.log`、`ui/image.log`、`ui/peer.log` |
+| 旧代理重启后观察 | 失败 | 回环对端只接收一次，本机任务完成，重启后渲染投影缺整条助手回复。见 `proxy/journal.log`、`history/check.log` |
+
+`node --test --test-concurrency=1 scripts/test/desktop-forwarding.test.mjs scripts/test/desktop-service.test.mjs` 通过 12/12。包内 Node 通过 3/3。临时签名严格校验通过。七项必改中，前六项见步骤 15。第七项旧代理观察交 V2。
+
+### 步骤 15　2026-12-12 21:37　B、C、D 第四轮，E 第二轮（`65601646`）
+
+各包按 `v1-*-report.md` 修复。B、C、D 对照 `verify3` 和 `verify4`，E 对照首验和 `verify2`。以下数字各自统计，不累加。
+
+**B 订阅删除和回执**　第三次复验有两项必改。删除 Space 占着订阅队列等邮件投递，回执进不了队列。清理失败后恢复还会带回已无密钥的订阅。`im/subscription` 先发布清空状态，退出设置和订阅两个队列后再等该 Space 的投递。发布后清走内存记录，清理孤立游标，拒绝迟到写入。
+
+- `node --test --test-name-pattern='^Space deletion|^Deleted subscription' scripts/test/service-domains.test.mjs` 通过 5 项。`pnpm test:agent-host:process` 42 通过、1 跳过。
+- 第四次复验不通过。以上两项和游标残留都已修。新增一项必改。游标清理失败让已经发布的创建请求报错。重试会创建两条订阅，同一周期投递两次。
+
+**C 停止与续跑**　第三次复验有六项必改。第 1、2、6 项由 C 处理。调序后按目标任务领信、撤信和选择远端观察。再次停止时，即使本地已结束也要确认远端结果。新结果可唤醒普通失败的协调者，保留主动暂停。
+
+- C 计划组 12 包 889 项通过。`pnpm --filter "./packages/*/*" test` 4692 通过、14 跳过。见 `v1-c-round4/batch.log`。
+- 第四次复验不通过。第 2、6 项已修。第 1 项仍失败。B 排到 A 前面时，信箱跳过 A 的通知，日志却拒绝领取后面的信。
+- 第 3、4、5 项和 E 第 7 项按 `v2-carryover.md` 转给 V2。旧代理持续遇到服务错误会卡住，短期限流会永久结束恢复，三次中断后还会等不存在的续跑。调用方在半句时重启还会丢整条回复。V2 要逐项重验。
+
+**D 订阅容量和插件启停**　第三次复验有两项必改。多路等待快照会互相挤占缓冲。合法长名插件在编辑前就被拒绝，后续开关受阻。`connections` 在开订前预留额度。每路最多 4096 条或 8 MiB。每条链路最多同时等 8 路，给 Host 留 1 路。超额只拒绝新请求。插件只截短临时编辑名前缀。确认未编辑就回滚并清除目标，应用结果不明才保留。旁聊和子会话面板也排除内部手会话。
+
+- `pnpm --filter @actspace/agent-host --filter @actspace/tool-space --filter @actspace/tool-space-remote test` 分别通过 192、57、17 项。
+- `v1-d-verify4.md` 通过。两项必改和两处手会话检查均通过。五路合计超过 32 MiB 时第五路仍收到 72、73。七路在快照前全断开时，要等上游答复才释放名额。未在真实套接字上压满缓冲，未实等超时或在生产插件编辑中途杀进程。
+
+**E 搜索、离线、复制、冲突和撤订**　主进程修了六项。本机搜索不再发给远端。第 51 个结果可沿游标取回。恢复远端离线缓存。复制向前翻到首段。模式冲突返回结构化的 `AGENT_MODE_CONFLICT`。限流后重试撤订。
+
+- `pnpm --filter @actspace/desktop test` 3493 通过、5 跳过。`node --test scripts/test/desktop-forwarding.test.mjs` 通过 2/2。
+- 第二次复验不通过。首轮六个原例都通过。第 1、2、4、5 项已修。第 3 项迟到的旧页会覆盖新页。第 6 项在同一连接恢复观察时仍会漏撤临时订阅。
+
+**步骤 12 的四项失败**　B 修正插件副本的模块解析。连接和工作区清单补上方法与配置端口依赖。原三个进程用例复跑 3/3，见 `b3-copies-roundtrip.log`。E 获准改 Web 配对限速识别，只认 `LIMIT_EXCEEDED`。`pnpm --filter @actspace/web test` 36 文件 176 项通过。见 `e-web-followup-test.log`。
+
+### 步骤 16　2026-12-12 21:58　B、C 第五轮（`0a818abe`）
+
+**B**　订阅发布成功后，清游标、读凭据、刷新来源失败都不改写提交结果。发布前失败仍回滚。按原回复号读投递结果，恢复时重建待处理数，删除排空期间拒绝重复归档。
+
+- `node --test scripts/test/subscription-publication.test.mjs` 旧实现 0/4，修后 4/4。CLI 52、Host 204、发布脚本 10 项通过。进程 61 通过、1 跳过。
+- `v1-b-verify5.md` 通过。一项必改和三项后续均已修。单删和删 Space 后各建一条，恢复后每路只投递一次。邮件收发和下游用替身。手动推进时钟，只验下一次刷新或重启。未验长期故障或外部服务。
+
+**C**　信箱和日志按同一规则筛选当前任务能领的信，再按入箱次序领取。链结束时只撤本链未读通知。服务、日志、Agent 分别通过 120、153、26 项。Space 95 通过、16 个旧名册用例失败。Runtime 351 通过、1 个插件副本用例失败。共享模块清单和插件身份检查也未过。V2 换夹具、补登记后重跑，见 V2 步骤 4。
+
+`v1-c-verify5.md` 不通过。调序问题已修。新增一项必改。超时取消只写完 `operation-start` 就中断，重开后旧通知无人能领，候选清单也有残留。
+
+### 步骤 17　2026-12-12 23:33　C 第六轮，E 第三至五轮（`e4da3879`）
+
+**C**　`agent-service` 从操作开始就登记待撤通知。重开补撤，不重跑操作。所有任务和信件都处理完并刷盘后才移出候选清单。原探针依赖已删的运行器。执行者从 `0a818abe` 隔离提取服务包，只叠加本轮测试和修复。账本用例从 35 通过、4 失败到 39 全过。共享树 `pnpm --filter @actspace/agent-service --filter @actspace/session-journal test` 分别通过 123、152 项。
+
+`v1-c-verify6.md` 通过。超时前后截断重开 18 次无残留。原 50 个截断样本全过。补撤时再中断，另验 31 个截断点、93 次重开。用真实 JSONL 前缀，未做物理断电或磁盘故障实验。
+
+**E 第三轮**　`remote-hosts/session-cache.ts` 在同一查询内保留较大日志序号。临时观察按真实连接归属释放。移除再加主机拒收迟到页，全文检查每页游标。定向 42 项通过。桌面类型检查当时受 V2 接口变更影响未通过。`v1-e-verify3.md` 确认第 6 项和两条后续通过。第 3 项仍失败。编辑重发后序号从 44 降到 32，离线重开仍显示旧的 44。
+
+**E 第四轮**　同一查询改比更新时间和重写标记。定向 47/47。`v1-e-verify4.md` 确认同一查询通过。跨页仍失败。正常时钟下，新首页能接上旧早期页。离线翻页和复制读到已替换的提问。模拟时钟回拨 24 组全错。同毫秒同序号且标记在窗口外时，12 组错 7 组。
+
+**E 第五轮**　V2 A 提供 `historyGeneration`。主进程按服务和会话只读最高代次。读页或观察发现新代次就让旧页、面板和子会话缓存一起失效。拒收迟到的旧代响应。只在同代同查询内比序号。缺页拒读，复制不跨代拼接。
+
+- `pnpm --filter @actspace/desktop typecheck` 通过。`pnpm --filter @actspace/desktop exec vitest run src/main/test/{session-cache,remote-host-panels,service-bridge,service-observations}.test.ts` 通过 63/63。转发子进程 1/1。回环跨页 16/16，组合 147/147，含时钟回拨和同毫秒。见 `e5-cross-final.log`、`e5-matrix-final.log`。
+- 原探针有的要求读回旧页或接受迟到响应，原样运行退出 1。执行者另用副本改为断言换代、拒收和缺页失败。以上为自测。未验真实窗口、剪贴板写入和签名打包。第 3 项等独立复验。
+
+编排方确认 A 已通过独立复验。B、C、D 的通过结论限于各自复验范围。V2 B 已自测四项旧代理问题，C 界面合入 `b920bbab`。见 [V2 执行记录](../20261212-service-boundary-v2/execution-process.md)。
+
 ## 遇到的问题
 
 - 实验 3 第二轮重连反复配对，触发限流。第三轮每组只配对一次，改用 `auth.resume`。10 组恢复连接 182 次。双 Host 两端各中止 93 次，82 个逻辑写入点都覆盖了写入前后。`node tmp/service-boundary-p0/exp23/audit.mjs recover-m2L8kJ` 核账通过。
@@ -483,7 +561,11 @@ Electron 内置 Node 首轮跑 `scripts/test/desktop-service.test.mjs` 和 `scri
 
 ## 跳过或推迟的事项
 
-- B、C、D 第三次独立复验和 E 首次独立验收进行中。步骤 12 的 4 项失败仍在修。全仓回归、生成文档更新后的包检查和 CI 尚待确认。未实测真实语音播放。
+- B 第三次复验另留两项。系统提示词两次替换之间若进程退出，重开会读到新正文和旧版本。最终校验被拒前，运行时也可能读到随后撤回的正文。见 `verify-b/round3/prompt-exit.log`、`prompt-read.log`。第五次复验只判订阅相关修复。
+- C 第三次复验另记名册写入失败后只更新一部分、创建冲突后查询断线、中断通知已读后取消未开跑续跑没有第二封信。见 `verify-c/round3/{models,remote,wake}.log`。第六次复验只判撤信和候选清单。
+- E 第二轮另修恢复弹框跨代操作和移除主机后的迟到面板。首验还记录上传中断后换号、混合设置部分保存、缺失会话的返回值、预览编号和强杀后残留的写锁。见 `v1-e-verify.md` 的后续项。未在窗口逐一操作全部 226 个桥成员。
+
+- E 第五轮离线缓存等独立复验。旧代理四项等 V2 B 独立验收。V2 B 已重跑全仓测试和包检查。CI 尚待确认。未实测真实语音播放。
 - 本轮未连 EV、EV2、真实模型提供方或外部引擎，未实装 systemd 或验证真实 SSH。原生沙箱及跨平台进程清理的验证边界见步骤 6。
 - V2 用正式实现复验切换、归档、收据和裁决落盘前中止。V3 复验只有判断编号过期而人工按时答复的情况。
 
@@ -491,11 +573,11 @@ Electron 内置 Node 首轮跑 `scripts/test/desktop-service.test.mjs` 和 `scri
 
 **C 手工添加的文本模型**　当前在工具能力为 `unknown` 时仍允许选择，界面保留未知。撤销凭证立即下线，明确不支持的能力不推断为可用。待确认是否保留这一选择规则。
 
-所有者已定本轮只验 ad-hoc，正式签名不再列为本轮待确认项。第三轮和 E 均无新增产品决策。
+所有者已定本轮只验 ad-hoc。步骤 13 涉及的真实目录由所有者处理。
 
 ## 夜间模式补充记录
 
 - 用户已批准设计、计划和执行，授权执行者决定包内技术细节。客户端包和 Web 测试范围见步骤 3、8。
 - P0 只在隔离目录操作，用临时 Electron 副本做本地签名。回环使用试验身份和固定模型，按记录的 PID 中止试验进程。未接入真实服务、模型或用户数据。
 - 沙箱阻止本机回环和 Unix 套接字监听时，执行者仅申请对应测试命令放行并复跑。B 用本机缓存离线安装与部署，下载 0。C 的 macOS 进程身份读取及原生 Seatbelt 残留实验提权遭自动审批拒绝，环境禁止这类提权，未将模拟清理计作实机通过。
-- 编排方已提交 P0 文档、A 两轮契约、第二批服务实现、两轮修复和 E 的桌面切换。所有者允许在自启分支构建和临时目录中用 Computer Use 验收。执行结束后再写验收摘要。
+- 编排方已合入至 `b920bbab`。所有者允许在已启动的本分支窗口用 Computer Use 验收。步骤 13 记录了误触真实目录的事故和新增限制。执行结束后再写验收摘要。
