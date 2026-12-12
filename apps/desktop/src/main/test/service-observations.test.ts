@@ -10,31 +10,34 @@ const snapshot = { observation: { sessionId: "s", snapshot: { sessionId: "s", hi
 const id = remoteSessionKey({ hostId: "h", sessionId: "s" });
 const progress = { kind: "tool-progress", sessionId: "s", callId: "c", message: "copy", completed: 2, total: 5, agentRunId: "run", turnId: "t", stepId: "step", pluginId: "p", name: "copy" };
 const event = { ...position, cursor: 11, value: { kind: "live", event: progress } };
-function fixture(call) {
+function fixture(call, sessionId = id) {
   const callbacks = { send: vi.fn(), child: vi.fn(), approvals: vi.fn(), invalidate: vi.fn() };
   const watches = new Observations(new DesktopRpc({ call }), callbacks);
-  watches.select([id]);
+  watches.select([sessionId]);
   watches.online("local");
   return { watches, ...callbacks };
 }
-it("refreshes remote tasks when a member run finished while its tab was unobserved", async () => {
-  const space = { role: "worker", spaceId: "sp", binding: { memberId: "member", hostId: "h", spaceId: "sp" } };
+it.each([
+  { name: "remote member", sessionId: id, space: { role: "worker", spaceId: "sp", binding: { memberId: "member", hostId: "h", spaceId: "sp" } } },
+  { name: "local member", sessionId: "s", space: { role: "worker", spaceId: "sp" } },
+  { name: "coordinator", sessionId: "s", space: { role: "coordinator", spaceId: "sp" } },
+])("refreshes $name tasks when a run finished while its tab was unobserved", async ({ sessionId, space }) => {
   const member = { ...snapshot, observation: { ...snapshot.observation, snapshot: { ...snapshot.observation.snapshot, space } } };
   const call = vi.fn().mockResolvedValueOnce({ ...position, snapshot: member }).mockResolvedValueOnce(null)
     .mockResolvedValueOnce({ ...position, subscriptionId: "reopened", snapshot: {
       ...member, tasks: { runs: [{ runId: "run", state: "completed" }] },
     } });
-  const { watches, send, approvals } = fixture(call);
+  const { watches, send, approvals } = fixture(call, sessionId);
   try {
     await vi.waitFor(() => expect(approvals).toHaveBeenCalledOnce());
     watches.accept({ ...event, value: { kind: "live", event: { ...progress, kind: "run-state", message: "started" } } });
-    expect(send).toHaveBeenCalledWith(channels.agentStream, expect.objectContaining({ type: "agent_run_started", sessionId: id, agentRunId: "run" }));
+    expect(send).toHaveBeenCalledWith(channels.agentStream, expect.objectContaining({ type: "agent_run_started", sessionId, agentRunId: "run" }));
     watches.select([]);
     send.mockClear();
-    watches.select([id]);
+    watches.select([sessionId]);
     await vi.waitFor(() => expect(approvals).toHaveBeenCalledTimes(2));
     expect(send).toHaveBeenCalledWith(channels.sessionLiveEvent, expect.objectContaining({
-      event: expect.objectContaining({ sessionId: id, message: "task-queue-updated" }),
+      event: expect.objectContaining({ sessionId, message: "task-queue-updated" }),
     }));
     expect(send).not.toHaveBeenCalledWith(channels.agentStream, expect.anything());
   } finally { watches.offline(); }
