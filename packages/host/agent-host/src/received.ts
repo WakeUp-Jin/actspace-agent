@@ -44,6 +44,8 @@ export async function cleanupPlacement({ staging, identity }: Placement) {
 /** 成品独立于暂存名核验。只有原暂存仍在且没有其他硬链接，才允许重新放置。 */
 export async function recoverPlacement(workspaceRoot: string, placement: Placement, source: { size: number; sha256: string; path?: string }) {
   const { staging, target, identity: expected, ready } = placement;
+  if (typeof ready !== "boolean" || typeof staging !== "string" || typeof target !== "string"
+      || typeof expected !== "string" || !expected) throw uncertain();
   const root = await realpath(workspaceRoot);
   const dir = nodePath.dirname(staging);
   if (nodePath.dirname(target) !== dir || nodePath.dirname(dir) !== join(root, RECEIVED_DIRECTORY)
@@ -51,7 +53,6 @@ export async function recoverPlacement(workspaceRoot: string, placement: Placeme
     throw new HostError("FORBIDDEN", "Invalid placement directory");
   if (await realpath(dir).catch(() => null) !== dir) throw uncertain();
   if (source.path) return true;
-  if (!expected) throw uncertain();
   if (!ready) return false;
   if (!await owned(target, expected)) {
     if ((await owned(staging, expected))?.nlink === 1n) return false;

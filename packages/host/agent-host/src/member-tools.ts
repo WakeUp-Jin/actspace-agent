@@ -16,6 +16,18 @@ import type { HostUploads } from "./uploads.js";
 import { cleanupPlacement, recoverPlacement, placeReceivedFile, type Placement } from "./received.js";
 import { SerialGate, writeDurableJson } from "./storage.js";
 
+type FileReceipt = { path?: string; placing?: Placement; uploadId: string; name: string; sha256: string; size: number };
+function parseReceipt(raw: string): FileReceipt {
+  let row: FileReceipt;
+  try { row = JSON.parse(raw); } catch { throw new HostError("CONFLICT", "Unable to confirm file delivery"); }
+  if (!row || !Number.isSafeInteger(row.size) || row.size < 0
+    || ![row.uploadId, row.name, row.sha256].every(value => typeof value === "string" && value.length > 0)
+    || (row.path !== undefined && (typeof row.path !== "string" || !row.path))
+    || (row.placing !== undefined && !isRecord(row.placing)))
+    throw new HostError("CONFLICT", "Unable to confirm file delivery");
+  return row;
+}
+
 function key({ binding: b, sessionId, callId, requestId }: MemberOperation) {
   return createHash("sha256")
     .update(
@@ -73,7 +85,7 @@ export class MemberFiles {
     const receipt = join(this.root, "member-files", id + ".json");
     return this.#gate.run(async (): Promise<PeerResponse> => {
       const previous = await readFile(receipt, "utf8").then(
-        (raw) => JSON.parse(raw) as { path?: string; placing?: Placement; uploadId: string; name: string; sha256: string; size: number },
+        parseReceipt,
         (error) => {
           if (error.code !== "ENOENT") throw error;
         },

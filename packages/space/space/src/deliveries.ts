@@ -39,6 +39,15 @@ type Delivery = {
   from: { hostId: string; memberId: string; sha256: string };
 };
 type Placement = Delivery & { staging: string; identity: string; ready: boolean };
+function parseIntent(raw: string): Placement | undefined {
+  let item: Placement;
+  try { item = JSON.parse(raw); } catch { return undefined; }
+  if (!item || typeof item.ready !== "boolean" || !Number.isSafeInteger(item.size) || item.size < 0
+    || ![item.callId, item.sessionId, item.agentId, item.path, item.staging, item.identity,
+      item.from?.hostId, item.from?.memberId, item.from?.sha256].every(value => typeof value === "string" && value.length > 0))
+    return undefined;
+  return item;
+}
 function identity(s: BigIntStats) { return [s.dev, s.ino, s.birthtimeNs].join(":"); }
 // 排他占名时从描述符取身份。落盘后才重新打开写内容，写入前再核对一次。
 function reserve(staging: string) {
@@ -61,14 +70,20 @@ const keyOf = (callId: string, path: string) => `${callId}\u0000${path}`;
 export class SpaceDeliveries {
   readonly #log: AppendOnlyJsonl<DeliveryRow>;
   readonly #intents: string;
-  readonly #pending = new Map<string, Placement>();
+  // 损坏的意图未必能读出交付号，按文件名定位，null 表示保留原件并拒绝重放。
+  readonly #pending = new Map<string, Placement | null>();
   #intent(id: string) {
     return join(this.#intents, createHash("sha256").update(id).digest("hex") + ".json");
+  }
+  #pendingFor(id: string) {
+    const item = this.#pending.get(this.#intent(id));
+    if (item === null) throw uncertain();
+    return item;
   }
   /** callId + 路径，去重用。大小 = 这个 Space 交付过的（调用, 文件）数，随记录文件一起增长，很小。 */
   readonly #received = new Map<string, DeliveryEntry>();
   received(id: string) {
-    if (!this.#received.has(id) && this.#pending.get(id)?.ready) throw uncertain();
+    if (this.#pendingFor(id)?.ready && !this.#received.has(id)) throw uncertain();
     return this.#received.get(id);
   }
   readonly #seen = new Set<string>();
@@ -92,9 +107,12 @@ export class SpaceDeliveries {
     for (const name of await readdir(this.#intents)) {
       if (!/^[0-9a-f]{64}\.json$/.test(name)) continue;
       const path = join(this.#intents, name);
-      const item: Placement = JSON.parse(await readFile(path, "utf8"));
-      if (this.#intent(item.callId) !== path) throw new Error("Invalid delivery id");
-      this.#pending.set(item.callId, item);
+      const item = parseIntent(await readFile(path, "utf8"));
+      if (!item || this.#intent(item.callId) !== path) {
+        this.#pending.set(path, null);
+        continue;
+      }
+      this.#pending.set(path, item);
       await this.#recover(item);
     }
   }
@@ -103,7 +121,7 @@ export class SpaceDeliveries {
     const tmp = intent + ".tmp";
     await writeFile(tmp, JSON.stringify(placement), { mode: 0o600, flush: true });
     await rename(tmp, intent);
-    this.#pending.set(placement.callId, placement);
+    this.#pending.set(intent, placement);
     await syncDirectory(this.#intents);
   }
   async place(input: Delivery, write: (handle: FileHandle) => Promise<void>) {
@@ -134,7 +152,7 @@ export class SpaceDeliveries {
     return row.path;
   }
   async recover(id: string) {
-    const item = this.#pending.get(id);
+    const item = this.#pendingFor(id);
     if (item && !await this.#recover(item)) throw uncertain();
   }
   /** 成品身份独立于暂存名。只有原暂存仍在且没有其他硬链接，才允许重新放置。 */
@@ -163,8 +181,9 @@ export class SpaceDeliveries {
       }
     }
     if (await owned(staging, expected)) await rm(staging, { force: true });
-    await rm(this.#intent(callId), { force: true });
-    this.#pending.delete(callId);
+    const intent = this.#intent(callId);
+    await rm(intent, { force: true });
+    this.#pending.delete(intent);
     return true;
   }
   close(): Promise<void> {

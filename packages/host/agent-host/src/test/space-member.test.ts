@@ -88,6 +88,29 @@ it.each(["created", "synced", "linked", "absent", "replaced", "unconfirmed", "mo
   expect((await readdir(dir)).sort()).toEqual([...(replaced ? [stageName] : []), "a (2).bin", "a.bin"]);
   expect(await readdir(join(root, "uploads"))).toEqual([]);
 });
+it.each(["truncated", "missing ready"])("preserves the linked file and rejects a damaged receipt (%s)", async damage => {
+  const { root, call, place } = await fixture();
+  const write = storage.writeDurableJson;
+  const spy = vi.spyOn(storage, "writeDurableJson").mockImplementation(async (path, value) => {
+    if ((value as { path?: string }).path) throw new Error("crash");
+    await write(path, value);
+  });
+  try { await expect(place("bad", "a.bin", "same")).rejects.toThrow("crash"); } finally { spy.mockRestore(); }
+  const dir = join(root, "member-files");
+  const receipt = join(dir, (await readdir(dir))[0]!);
+  const raw = await readFile(receipt, "utf8");
+  const row = JSON.parse(raw);
+  delete row.placing.ready;
+  const damaged = damage === "truncated" ? raw.slice(0, 21) : JSON.stringify(row);
+  await writeFile(receipt, damaged);
+  await expect(call("bad", {}, "file.lookup")).rejects.toMatchObject({ kind: "CONFLICT" });
+  await expect(call("bad", { uploadId: row.uploadId, spaceName: "我的 Space" }, "file.place"))
+    .rejects.toMatchObject({ kind: "CONFLICT" });
+  expect(await readFile(receipt, "utf8")).toBe(damaged);
+  expect(await readFile(row.placing.target, "utf8")).toBe("same");
+  expect((await stat(row.placing.staging)).ino).toBe((await stat(row.placing.target)).ino);
+  expect(await place("good", "a.bin", "other")).toMatch(/a \(2\)\.bin$/);
+});
 it("commits once and answers a lost receipt from disk after staging is gone", async () => {
   const {workspace,call,place,root} = await fixture();
   const path = await place("d","notes.txt","hello");

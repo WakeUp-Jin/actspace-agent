@@ -12,6 +12,38 @@ async function* chunks(text: string, size = 4) {
 }
 
 describe("files from the server go to received/<server name>/", () => {
+  it.each(["truncated", "wrong id", "missing size", "missing ready"])("isolates a damaged intent on restart (%s)", async damage => {
+    const f = await setup();
+    const { id } = f.detail.space;
+    const { member } = await f.service.addMember(id, { agentId: f.agent.id, addedBy: "user" });
+    const input = (deliveryId: string) => ({
+      binding: member.binding!, sessionId: "execution", deliveryId,
+      name: "a.bin", size: 4, sha256: sha("same"), chunks: chunks("same"),
+    });
+    const spy = vi.spyOn(SpaceDeliveries.prototype, "record").mockRejectedValue(new Error("crash"));
+    try {
+      for (const key of ["bad", "good"]) await expect(f.service.receiveServerFile(input(key))).rejects.toThrow("crash");
+    } finally { spy.mockRestore(); }
+    const intent = join(f.root, "spaces", id, "pending-deliveries", sha("bad") + ".json");
+    const raw = await readFile(intent, "utf8");
+    const item = JSON.parse(raw);
+    if (damage === "wrong id") item.callId = "good";
+    if (damage === "missing size") delete item.size;
+    if (damage === "missing ready") delete item.ready;
+    const damaged = damage === "truncated" ? raw.slice(0, 21) : JSON.stringify(item);
+    await writeFile(intent, damaged);
+    const next = await f.restart();
+    try {
+      expect(() => next.receivedFile(member.binding!, "bad")).toThrow(expect.objectContaining({ kind: "CONFLICT" }));
+      await expect(next.receiveServerFile(input("bad"))).rejects.toMatchObject({ kind: "CONFLICT" });
+      expect(next.receivedFile(member.binding!, "good")?.path).toMatch(/a \(2\)\.bin$/);
+      expect(await next.library(id)).toHaveLength(1);
+      expect((await next.receiveServerFile(input("new"))).path).toMatch(/a \(3\)\.bin$/);
+      expect(await readFile(intent, "utf8")).toBe(damaged);
+      expect(await readFile(item.path, "utf8")).toBe("same");
+      expect((await stat(item.staging)).ino).toBe((await stat(item.path)).ino);
+    } finally { await next.dispose(); }
+  });
   it.each(["linked", "absent", "replaced", "unconfirmed", "modified"])("checks placement before the first lookup after restart (%s)", async cut => {
     const f = await setup();
     const { id } = f.detail.space;
