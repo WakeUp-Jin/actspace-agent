@@ -56,7 +56,7 @@ describe("远端工具行的服务器标签", () => {
     expect(screen.getByText("ubuntu-dev · read_file")).toBeInTheDocument();
   });
 
-  it("Bash 行的标题已经带「服务名 · 实际工具」：完成和执行中都不再叠第二个标签，失败照常有", async () => {
+  it("Bash 行的标题已经带「服务名 · 实际工具」：完成、执行中、失败、拒绝、取消都不再叠第二个标签", async () => {
     const origin = { serverId: "ubuntu-dev", serverName: "ubuntu-dev", tool: "bash" };
     const bash = (status: string, extra: Record<string, unknown> = {}) => ({ kind: "bash", id: "turn:run:tool:call-3", renderKey: "turn:run:tool:call-3", createdAt: "t", command: "", title: "ubuntu-dev · bash", commandPreview: "ubuntu-dev · bash", status, origin, ...extra }) as unknown as MessageBlock;
     setupBridge({}, "hands");
@@ -68,12 +68,33 @@ describe("远端工具行的服务器标签", () => {
     view.rerender(<>{renderMessage(bash("running"))}</>);
     expect(tagState()).toBeNull();
     view.rerender(<>{renderMessage(bash("failed", { isError: true }))}</>);
+    expect(tagState()).toBeNull();
+    expect(screen.getAllByText(/ubuntu-dev · bash/).length).toBeGreaterThan(0);
+    for (const status of ["denied", "cancelled", "aborted"]) {
+      view.rerender(<>{renderMessage(bash(status))}</>);
+      expect(tagState()).toBeNull();
+    }
+  });
+
+  it("Bash 行可见文字里没有来源和工具时，失败、拒绝、取消仍标明来源；只有服务名没有实际工具也要补上工具", async () => {
+    const origin = { serverId: "ubuntu-dev", serverName: "ubuntu-dev", tool: "bash" };
+    const bash = (status: string, extra: Record<string, unknown> = {}) => ({ kind: "bash", id: "turn:run:tool:call-4", renderKey: "turn:run:tool:call-4", createdAt: "t", command: "", title: "Bash command", commandPreview: "Bash command", status, origin, ...extra }) as unknown as MessageBlock;
+    setupBridge({}, "hands");
+    const view = render(<>{renderMessage(bash("failed", { isError: true }))}</>);
+    await waitFor(() => expect(document.querySelector("[data-remote-tool]")).not.toBeNull());
+    expect(tagState()).toBe("shown");
+    expect(screen.getByText("ubuntu-dev · bash")).toBeInTheDocument();
+    for (const status of ["denied", "cancelled"]) {
+      view.rerender(<>{renderMessage(bash(status))}</>);
+      expect(tagState()).toBe("shown");
+    }
+    view.rerender(<>{renderMessage(bash("failed", { isError: true, title: "ubuntu-dev", commandPreview: "ubuntu-dev" }))}</>);
     expect(tagState()).toBe("shown");
   });
 
-  it("被拒绝的行不带标签；本机工具名里的 `__` 认不出服务器时不加", async () => {
+  it("非 Bash 的借手行被拒绝、取消也标明来源；本机工具名里的 `__` 认不出服务器时不加", async () => {
     await mount(remoteTool("denied"));
-    expect(tagState()).toBeNull();
+    expect(tagState()).toBe("shown");
     cleanup();
     setupBridge({}, "hands");
     render(<>{renderMessage(remoteTool("running", { toolName: "local__thing" }))}</>);

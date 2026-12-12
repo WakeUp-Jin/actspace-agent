@@ -5,8 +5,9 @@ import type { HandOrigin } from "@actspace/shared/host-protocol";
 import { resolveServerName, useHandViews } from "../../target/hand-directory";
 
 // 远端工具行的服务器标签（agent-core-seed-and-hand.md 第 12 节，front-中间消息区规范「远端工具的服务器标签」）：
-// 执行中、完成后、失败后、重新打开历史会话都挂在行尾，写「服务名 · 实际工具」；拒绝 / 中止不带。
-// Bash 行的标题已经带「服务名 · 实际工具」（主进程的借用展示、packages/client 的 tool-card），除失败外不再重复一个标签。
+// 执行中、完成后、失败后、拒绝 / 中止 / 取消、重新打开历史会话都挂在行尾，写「服务名 · 实际工具」；等审批时由审批卡自己带。
+// Bash 行的标题已经带「服务名 · 实际工具」（主进程的借用展示、packages/client 的 tool-card）：按实际可见的来源和工具去重，
+// 看得见就不再叠一个标签（失败、拒绝同规则），看不见的行仍然标明来源。
 
 export type ToolPhase = "pending" | "running" | "done" | "failed" | "none";
 
@@ -22,9 +23,9 @@ export function toolPhaseOf(block: MessageBlock): ToolPhase {
   }
 }
 
-/** 标签的显示规则：执行中、完成、失败都显示；拒绝 / 中止 / 取消、等审批（审批卡自己带）不显示。 */
+/** 标签的显示规则：除等审批（审批卡自己带）外都显示，拒绝 / 中止 / 取消的行也要认得出是在哪台服务器上。 */
 export function serverTagMode(phase: ToolPhase): "shown" | "hidden" {
-  return phase === "running" || phase === "failed" || phase === "done" ? "shown" : "hidden";
+  return phase === "pending" ? "hidden" : "shown";
 }
 
 export function ServerTagPill({ name, tool }: { name: string; tool?: string }) {
@@ -41,11 +42,12 @@ export function ServerTagPill({ name, tool }: { name: string; tool?: string }) {
   );
 }
 
-/** Bash 行的展示文字里已经写了这台服务器：不再叠一个标签。 */
-function titleNamesServer(message: MessageBlock, name: string): boolean {
+/** Bash 行实际可见的文字（标题、预览）里已经写了「服务名 · 实际工具」（没有工具名时只认服务名）：不再叠一个标签。 */
+function visiblySourced(message: MessageBlock, name: string, tool: string | undefined): boolean {
   if (message.kind !== "bash") return false;
   const record = message as { title?: string; commandPreview?: string };
-  return [record.title, record.commandPreview].some((text) => typeof text === "string" && text.includes(name));
+  const needle = tool ? `${name} · ${tool}` : name;
+  return [record.title, record.commandPreview].some((text) => typeof text === "string" && text.includes(needle));
 }
 
 /** 给一行远端工具加服务器标签。`children` 是原来的工具行，不改它。 */
@@ -55,11 +57,12 @@ export function ServerTagged({ message, origin, children }: { message: MessageBl
   const phase = toolPhaseOf(message);
   // 等审批时由审批卡自己带服务器名；认不出是哪台服务器的（本机工具名里恰好有 `__`）不加。
   if (!name || phase === "pending") return <>{children}</>;
-  const mode = phase !== "failed" && titleNamesServer(message, name) ? "hidden" : serverTagMode(phase);
+  const tool = origin.tool || undefined;
+  const mode = visiblySourced(message, name, tool) ? "hidden" : serverTagMode(phase);
   return (
     <div className="flex min-w-0 items-baseline gap-2" data-remote-tool={phase}>
       <div className="min-w-0 shrink [&>*]:pr-0">{children}</div>
-      {mode === "hidden" ? null : <ServerTagPill name={name} tool={origin.tool || undefined} />}
+      {mode === "hidden" ? null : <ServerTagPill name={name} tool={tool} />}
     </div>
   );
 }

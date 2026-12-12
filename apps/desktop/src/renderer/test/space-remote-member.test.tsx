@@ -186,6 +186,45 @@ describe("3. 远程成员的审批托盘", () => {
     expect(onDecide).toHaveBeenLastCalledWith(expect.objectContaining({ key: "r1" }), "reject");
   });
 
+  it("没有可用目标时仍显示审批的资源摘要和理由；有目标时目标在前，摘要不重复", () => {
+    const hand = (preview: unknown, extra: Partial<PendingApprovalInfo> = {}) => item({ tabKey: "coord", agentName: "协调 Agent" }, approval({
+      toolName: "remote_hand", command: undefined, summary: "写入 /srv/app/G4-[REDACTED].txt", reason: "需要保存检查结果", hostId: "ev2",
+      origin: { serverId: "ev2", serverName: "EV2", tool: "write_file" },
+      recovery: { agentRunId: "run", toolCallId: "call", preview } as never, ...extra,
+    }));
+    // 恢复出来的写入预览没带路径：摘要和理由都要看得见，来源也在。
+    const view = render(<ApprovalTray items={[hand({ kind: "write", filePath: "", displayText: "", status: "pending" })]} onView={vi.fn()} onDecide={vi.fn()} />);
+    expect(document.querySelector("[data-tray-target]")).toBeNull();
+    expect(screen.getByText("想写文件")).toBeInTheDocument();
+    expect(document.querySelector("[data-tray-reason]")).toHaveTextContent("写入 /srv/app/G4-[REDACTED].txt 需要保存检查结果");
+    expect(document.querySelector("[data-server-tag]")).toHaveTextContent("EV2 · write_file");
+    // 读取同样；有目标时目标是对象，摘要不再重复，理由仍在。
+    view.rerender(<ApprovalTray items={[hand({ kind: "read", filePath: "", displayText: "" })]} onView={vi.fn()} onDecide={vi.fn()} />);
+    expect(document.querySelector("[data-tray-reason]")).toHaveTextContent("写入 /srv/app/G4-[REDACTED].txt");
+    view.rerender(<ApprovalTray items={[hand({ kind: "write", filePath: "/srv/app/a.txt", displayText: "", status: "pending" })]} onView={vi.fn()} onDecide={vi.fn()} />);
+    expect(document.querySelector("[data-tray-target]")).toHaveTextContent("/srv/app/a.txt");
+    expect(document.querySelector("[data-tray-reason]")).toHaveTextContent("需要保存检查结果");
+    expect(document.querySelector("[data-tray-reason]")).not.toHaveTextContent("G4-[REDACTED]");
+  });
+
+  it("目录审批显示目录；目录没有可用路径和通用审批都保留资源摘要和理由", () => {
+    const hand = (preview: unknown) => item({ tabKey: "coord", agentName: "协调 Agent" }, approval({
+      toolName: "remote_hand", command: undefined, summary: "列出 /srv/app", reason: "确认目录结构", hostId: "ev2",
+      origin: { serverId: "ev2", serverName: "EV2", tool: "list_directory" },
+      recovery: { agentRunId: "run", toolCallId: "call", preview } as never,
+    }));
+    const view = render(<ApprovalTray items={[hand({ kind: "directory_list", path: "/srv/app", displayText: "" })]} onView={vi.fn()} onDecide={vi.fn()} />);
+    expect(document.querySelector("[data-tray-target]")).toHaveTextContent("/srv/app");
+    expect(document.querySelector("[data-tray-reason]")).toHaveTextContent("确认目录结构");
+    view.rerender(<ApprovalTray items={[hand({ kind: "directory_list", path: "", displayText: "" })]} onView={vi.fn()} onDecide={vi.fn()} />);
+    expect(document.querySelector("[data-tray-target]")).toBeNull();
+    expect(document.querySelector("[data-tray-reason]")).toHaveTextContent("列出 /srv/app 确认目录结构");
+    view.rerender(<ApprovalTray items={[hand({ kind: "generic", title: "EV2 · custom", content: "" })]} onView={vi.fn()} onDecide={vi.fn()} />);
+    expect(screen.getByText(/有一个操作等你决定/)).toBeInTheDocument();
+    expect(document.querySelector("[data-tray-reason]")).toHaveTextContent("列出 /srv/app 确认目录结构");
+    expect(document.querySelector("[data-server-tag]")).toHaveTextContent("EV2 · list_directory");
+  });
+
   it("本机审批不带来源标签", () => {
     render(<ApprovalTray items={[item()]} onView={vi.fn()} onDecide={vi.fn()} />);
     expect(document.querySelector("[data-server-tag]")).toBeNull();

@@ -99,7 +99,7 @@ describe("服务器标签的阶段规则", () => {
     expect(serverTagMode("running")).toBe("shown");
     expect(serverTagMode("failed")).toBe("shown");
     expect(serverTagMode("done")).toBe("shown");
-    expect(serverTagMode("none")).toBe("hidden");
+    expect(serverTagMode("none")).toBe("shown");
     expect(serverTagMode("pending")).toBe("hidden");
   });
 });

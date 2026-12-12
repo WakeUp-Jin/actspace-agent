@@ -48,12 +48,15 @@ const TrayCard = memo(function TrayCard({ item, index, total, busy, error, onPre
   const preview = item.approval.recovery?.preview;
   const command = item.approval.command || (preview?.kind === "bash" ? preview.command : undefined);
   const file = preview && (preview.kind === "read" || preview.kind === "write" || preview.kind === "edit_diff" || preview.kind === "delete") ? preview : undefined;
+  const directory = preview?.kind === "directory_list" ? preview : undefined;
   const action = command || preview?.kind === "bash" ? "想运行命令"
-    : file?.kind === "delete" ? "想删除文件" : file?.kind === "write" || file?.kind === "edit_diff" ? "想写文件" : file ? "想读取文件" : undefined;
-  const target = command || file?.filePath;
+    : file?.kind === "delete" ? "想删除文件" : file?.kind === "write" || file?.kind === "edit_diff" ? "想写文件" : file ? "想读取文件"
+    : directory ? "想查看目录" : undefined;
+  const target = command || file?.filePath || directory?.path;
   // 工作量只与这一条审批的说明长度成正比，不扫描会话历史。通用确认句沿用聊天审批卡的过滤规则。
+  // 没有可用目标（恢复出来的预览没带路径，或是通用审批）时，审批里的资源摘要就是作答前唯一能看到的对象，不能丢。
   const notes = getApprovalReasonNotes(item.approval.reason);
-  const fallback = action ? [] : getApprovalReasonNotes(item.approval.summary);
+  const fallback = target ? [] : getApprovalReasonNotes(item.approval.summary);
   const notesText = [...new Set([...fallback, ...notes])].join(" ");
   // 「本会话都允许」只给远程成员，且请求带着可复用的建议才有。
   // 借手：协调 Agent 在别的服务上执行的操作（`item.remote` 为空），来源和实际工具直接取自请求的 origin，命令已经是脱敏后的。
