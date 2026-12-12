@@ -22,13 +22,15 @@ import {
   type SubscriptionService,
 } from "@actspace/shared";
 import { coreEvent } from "@actspace/shared/runtime-v2";
-import { SPACE_SERVER_PORT, SPACE_SERVICE } from "./service-keys.js";
+import { CONNECTIONS } from "@actspace/connections/service-keys";
+import { SPACE_SERVICE } from "./service-keys.js";
 import { TEXTS } from "./texts.js";
+import { memberTools, type MemberFilePort } from "./member-tools.js";
 import { SpaceManager } from "./service.js";
 import type { SpaceRuntimePort } from "./ports.js";
 
 export const SPACE_METHODS_VIEW = serviceView<Registry>(METHODS);
-export const SPACE_USAGE_VIEW = serviceView<{ getSpaceUsage(id: string): Promise<import("@actspace/shared").SpaceUsageStats> }>("stats.read-model");
+export const SPACE_USAGE_VIEW = serviceView<{ getSpaceUsage(id: string, records: Iterable<import("@actspace/shared/host-protocol").CallRecord>): Promise<import("@actspace/shared").SpaceUsageStats> }>("stats.read-model");
 export const SPACE_HOST_VIEW = serviceView<{
   readonly dataRoot: string;
   readonly workspaceRoot: string;
@@ -101,9 +103,7 @@ export async function apply(ctx: CordisContext): Promise<void> {
       },
     };
   };
-  const visiting = serviceKey<{ spaceMembers?: { get(id: string): Promise<{ spaceId: string } | undefined> } }>("actspace.host.methods");
   const service = new SpaceManager({
-    visitor: async id => getService(ctx, visiting)?.spaceMembers?.get(id),
     dataRoot: host.dataRoot,
     roster,
     board,
@@ -113,7 +113,7 @@ export async function apply(ctx: CordisContext): Promise<void> {
     textsForSession: sessionId => requireService(ctx, SPACE_TEXTS_RUNTIME_VIEW, "Space delivery").contextTextsForSession(sessionId),
     subscriptions: () => getService(ctx, SPACE_SUBSCRIPTION_VIEW),
     worktrees: () => host.worktrees,
-    servers: () => getService(ctx, SPACE_SERVER_PORT),
+    connections: () => getService(ctx, CONNECTIONS),
     // The cordis logger only has `error`; a fallback is not a failure, so the line says so.
     onNote: (message) => ctx.logger?.error(`Space note (not an error): ${message}`),
     onError: (error) => ctx.logger?.error("Space operation failed", error),
@@ -149,7 +149,21 @@ export async function apply(ctx: CordisContext): Promise<void> {
   await service.ready();
   const registry = getService(ctx, SPACE_METHODS_VIEW);
   if (registry) removes.push(registerSpace(registry, service, board, id =>
-    requireService(ctx, SPACE_USAGE_VIEW, "Space usage").getSpaceUsage(id)));
+    requireService(ctx, SPACE_USAGE_VIEW, "Space usage").getSpaceUsage(id, service.memberCalls(id))));
+  const installMemberTools = () => {
+    const connection = getService(ctx, CONNECTIONS);
+    const files = getService(ctx, serviceKey<MemberFilePort>("actspace.host.space-remote"));
+    if (!connection || !files) return;
+    const {peers,calls} = connection;
+    removes.push(files.bind({
+      online: id => peers.online().some(p => p.pairingId === id),
+      send: operation => calls.send(operation),
+    }));
+    removes.push(calls.setMemberHandler(memberTools(service,board,calls,peers.localHostId(),files,
+      id => new AgentApplication(ctx, "Space file transfer").inspectSession(id))));
+  };
+  if (registry?.onProfileReady) removes.push(registry.onProfileReady(installMemberTools));
+  else installMemberTools();
   provideService(ctx, SPACE_SERVICE, service);
   // A caller can explicitly start recovery after Host mount. Calls during mount never inject agent.runtime.
   if (getService(ctx, APPLICATION_AGENT_RUNTIME_VIEW)) await service.start();

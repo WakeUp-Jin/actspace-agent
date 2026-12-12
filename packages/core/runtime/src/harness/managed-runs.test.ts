@@ -1,9 +1,6 @@
 import { expect, it } from "vitest";
 import { coreEvent } from "@actspace/shared/runtime-v2";
 import { CONTEXT_ENGINE_SERVICE } from "@actspace/context-engine";
-import { HostSpaceMembers } from "@actspace/agent-host";
-import { SpaceManager } from "@actspace/space";
-import { createBoardSkeleton } from "@actspace/space-board";
 import { AgentRoster } from "@actspace/roster";
 import { AgentScope } from "@actspace/scope";
 import { MainAgentInbox } from "@actspace/agent";
@@ -56,34 +53,24 @@ async function recordingHost(policy?: import("./model-selection.js").ModelPolicy
   return { sessions, runs, acquired, parentConfigs, own, close };
 }
 
-it("uses the receiving Host binding to admit and recover a worker without a local Space", async () => {
-  const root = await mkdtemp(join(tmpdir(), "visitor-"));
-  const roster = new AgentRoster({ dataRoot: root });
-  const dir = join(root, "host-space-members");
-  const space = { spaceId: "foreign", role: "worker" } as const;
-  const members = new HostSpaceMembers(dir);
-  const manager = new SpaceManager({ dataRoot: root, roster, board: createBoardSkeleton(),
-    runtime: () => { throw new Error("no local Space"); }, visitor: id => members.get(id) });
-  const host = await recordingHost(undefined, undefined, (id, header) => header.space ? manager.admission(id, header.space) : { ok: true });
+it("only recovers a visitor whose binding is active on this executor", async () => {
+  const host = await recordingHost();
+  host.sessions.memberPolicy = () => ({
+    admit: (b, id, callId) => b.memberId === "member" && id === "active" && callId === "first",
+    ceiling: () => "default",
+  });
   try {
-    for (const id of ["spm-a", "spm-b", "spm-fake"]) {
-      const session = await host.sessions.create(id, root, "agent", undefined, undefined, { space });
-      if (id !== "spm-fake") await new HostSpaceMembers(dir).record(id, { spaceId: space.spaceId, spaceName: "Team" });
-      if (id === "spm-b") {
-        const ledger = await TaskLedger.open(session);
-        await ledger.start((await ledger.submit("old", "ORIGINAL")).task.taskId, "old-run", { harnessId: "main", generationId: "g", revision: 1 }, {});
-      }
-    }
-    await host.runs.service.submit("spm-a", "first", "hello");
-    await host.runs.service.recoverSession("spm-b");
-    for (const id of ["spm-a", "spm-b"]) {
+    for (const id of ["active", "disabled"]) {
+      const session = await host.sessions.create(id, undefined, "agent", undefined, undefined, visitor);
+      const ledger = await TaskLedger.open(session);
+      await ledger.start((await ledger.submit("first", serviceInput("first"))).task.taskId, "interrupted", { harnessId: "main", generationId: "g", revision: 1 }, {});
+      await host.runs.service.recoverSession(id);
       await host.runs.service.waitForIdle(id);
-      expect((await host.runs.service.snapshot(id)).runs.at(-1)?.state).toBe("completed");
+      const snapshot = await host.runs.service.snapshot(id);
+      expect(snapshot.runs.map(run => run.state)).toEqual(id === "active" ? ["interrupted", "completed"] : ["interrupted"]);
+      expect(snapshot.tasks.at(-1)?.state).toBe(id === "active" ? "completed" : "cancelled");
     }
-    await expect(host.runs.service.submit("spm-fake", "fake", "no")).rejects.toMatchObject({ code: "SPACE_GONE" });
-  } finally {
-    await host.close(); await manager.dispose(); await roster.dispose(); await rm(root, { recursive: true, force: true });
-  }
+  } finally { await host.close(); }
 });
 
 const binding = { pairingId: "pair", ownerHostId: "owner", hostId: "target", spaceId: "space", memberId: "member", agentId: "agt_main" };
@@ -100,6 +87,7 @@ it("uses only the active run's member route across another queued call and a con
     const a = await ledger.submit("a", serviceInput("a"));
     await ledger.start(a.task.taskId, "run-a", harness, {});
     const b = await ledger.submit("b", serviceInput("b"));
+    expect(host.sessions.activeMemberCall(s)).toEqual(serviceInput("a").serviceCall);
     expect(host.sessions.memberCall(s, "run-a")).toEqual(serviceInput("a").serviceCall);
     expect(host.sessions.memberCall(s, "run-b")).toBeUndefined();
     await ledger.finish("run-a", "interrupted");
@@ -110,7 +98,9 @@ it("uses only the active run's member route across another queued call and a con
     await ledger.finish("resume-a", "completed");
     await ledger.start(b.task.taskId, "run-b", harness, {});
     expect(host.sessions.memberCall(s, "run-b")).toEqual(serviceInput("b").serviceCall);
+    expect(host.sessions.activeMemberCall(s)).toEqual(serviceInput("b").serviceCall);
     await ledger.finish("run-b", "completed");
+    expect(host.sessions.activeMemberCall(s)).toBeUndefined();
     expect(host.sessions.memberCall(s, "run-b")).toBeUndefined();
   } finally { await host.close(); }
 });
@@ -175,7 +165,7 @@ it.each([true, false])("stops after a pending receipt and before acquire complet
   } finally { release(); await host.close(); }
 });
 
-it("waits for remote confirmation even if local cancellation settles first", async () => {
+it("propagates a delayed stop failure even after cancellation settles", async () => {
   let release!: () => void;
   const host = await recordingHost(undefined, new Promise<void>(done => { release = done; }));
   try {
@@ -186,13 +176,13 @@ it("waits for remote confirmation even if local cancellation settles first", asy
       release();
       await host.runs.service.waitForIdle("late-stop");
       await new Promise(resolve => setTimeout(resolve, 10));
-      throw new Error("服务器尚未确认停止");
+      throw new Error("stop failed");
     };
     const controller = new AbortController();
     const run = host.runs.run("late-stop", { content: "ORIGINAL" }, controller.signal);
     while (!host.acquired.length) await new Promise(resolve => setTimeout(resolve, 1));
     controller.abort();
-    await expect(run).rejects.toThrow("服务器尚未确认停止");
+    await expect(run).rejects.toThrow("stop failed");
     expect(host.parentConfigs).toEqual([]);
   } finally { release(); await host.close(); }
 });

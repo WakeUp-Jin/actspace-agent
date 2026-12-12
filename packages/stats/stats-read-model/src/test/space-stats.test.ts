@@ -6,7 +6,8 @@ import type { UsageActivityRow } from "@actspace/shared";
 import { createReadModelSchema } from "../usage-read-model-schema.js";
 import { insertUsageActivities } from "../usage-activity-write.js";
 import { projectHarnessJournalBatch } from "../harness-stats-projection.js";
-import { querySpaceUsage } from "../space-stats-query.js";
+import { includeMemberUsage, querySpaceUsage } from "../space-stats-query.js";
+import type { CallRecord } from "@actspace/shared/host-protocol";
 
 const BASE = Date.parse("2026-12-06T08:00:00.000Z");
 const NOW = new Date(BASE + 7_200_000);
@@ -119,6 +120,31 @@ function seed(): DatabaseSync {
 }
 
 describe("querySpaceUsage", () => {
+  it("按成员编号合并在册和已移出实例的用量，重送、未结束和其他 Space 不计入", () => {
+    const db = seed();
+    const local = querySpaceUsage(db, "spc_a", NOW);
+    db.close();
+    function completed(memberId: string, callId: string, spaceId = "spc_a"): CallRecord {
+      const binding = { pairingId: "pair", ownerHostId: "local", hostId: "peer", agentId: "agt_main", spaceId, memberId };
+      const ref = { binding, callId, digest: callId };
+      return { ...ref, pending: null, cancelled: false, deliveries: [], receipt: { ...ref, version: 3, state: "done",
+        result: { outcome: "completed", reply: "ok", usage: { requests: 2, costUsd: 1.5, unpricedRequests: 1,
+          inputTokens: 12, outputTokens: 3, cacheReadTokens: 4, cacheWriteTokens: 6, totalTokens: 15,
+          durationMs: 20, approvalMs: 10, subagents: 1, models: { m3: 2 }, tools: { read_file: { calls: 6, failures: 1 } } } } } };
+    }
+    const old = completed("removed", "one");
+    const usage = includeMemberUsage(local, [old, old, completed("new", "two"),
+      { ...completed("new", "three"), receipt: undefined }, completed("other", "four", "spc_b")]);
+    expect(usage.sessions.slice(3).map(row => row.sessionId)).toEqual(["removed", "new"]);
+    for (const row of usage.sessions.slice(3)) expect(row).toMatchObject({
+      usage: { requestCount: 2, totalTokens: 15, costUsd: 1.5, unknownCostRequestCount: 1, cacheWriteTokens: 6 },
+      runs: 1, failedRuns: 0, busyMs: 20, subagents: 1,
+    });
+    expect(usage.models.find(m => m.model === "m3")).toEqual({ model: "m3", requestCount: 4, costUsd: 3, unknownCostRequestCount: 2 });
+    expect(usage.tools).toMatchObject({ calls: 37, failed: 5, approvalWaitMs: 5020 });
+    expect(usage.tools.top[0]).toEqual({ name: "read_file", calls: 19 });
+    expect(local.tools.calls).toBe(25);
+  });
   it("只算这个 Space 的会话加它们派出的子智能体会话，别的 Space 和无关会话不算", () => {
     const stats = querySpaceUsage(seed(), "spc_a", NOW);
     expect(stats.sessions.map(item => item.sessionId)).toEqual(["alice", "bob", "coord"]);

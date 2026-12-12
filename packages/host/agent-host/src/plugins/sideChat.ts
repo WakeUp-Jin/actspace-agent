@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { stringParam } from "@actspace/shared/host-protocol";
 
 import { defineHostPlugin, fields, isHandSession } from "./plugin.js";
+import { checkedPage } from "../session-history.js";
 import { sideChatParentId, isDelegatedSession } from "@actspace/shared/session-list-page";
 
 export const sideChatPlugin = defineHostPlugin("sideChat", ({ add, options }) => {
@@ -9,7 +10,7 @@ export const sideChatPlugin = defineHostPlugin("sideChat", ({ add, options }) =>
   add("sessions.openSideChat", async params => {
     fields(params, ["parentSessionId"]);
     const opened = await app.openSideChat(stringParam(params, "parentSessionId", 128), randomUUID());
-    const session = await app.readSessionProjection({ sessionId: opened.snapshot.sessionId });
+    const session = checkedPage(await app.readSessionProjection({ sessionId: opened.snapshot.sessionId }));
     return { session, inheritedTurnCount: opened.inheritedTurnCount, runningTurnExcluded: opened.runningTurnExcluded };
   });
   add("sessions.listSideChats", async params => {

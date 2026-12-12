@@ -63,7 +63,7 @@ it("revokes a session-owned grant through the typed Host API when ready", async 
 });
 
 it("forks by Journal position or by assistant turn, never both and never neither", async () => {
-  const forkMainSession = vi.fn(async () => ({ sessionId: "child" }));
+  const forkMainSession = vi.fn(async () => ({ sessionId: "child", historyGeneration: 0 }));
   const rpc = fixtureRpc({ state: () => "ready", application: { forkMainSession } } as unknown as HostRpcOptions);
   await rpc.dispatch("sessions.fork", { sessionId: "p", boundarySeq: 7, newSessionId: "child" }, context);
   expect(forkMainSession).toHaveBeenLastCalledWith("p", 7, "child");
@@ -117,7 +117,7 @@ it("describes a server without a model as a hand, and one with a model as an age
 });
 
 it("creates a session under an Agent from the roster (ownership goes to createMainSession), and refuses an unknown Agent or a Host without a roster", async () => {
-  const createMainSession = vi.fn(async (sessionId: string) => ({ sessionId })), taskCommand = vi.fn(async () => ({}));
+  const createMainSession = vi.fn(async (sessionId: string) => ({ sessionId, historyGeneration: 0 })), taskCommand = vi.fn(async () => ({}));
   const refuseNewSession = vi.fn(async (agentId: string) => agentId === "agt_known" ? null : agentId === "agt_local" ? `Agent ${agentId} is a local Agent` : `Agent ${agentId} is not in this Host's roster`);
   const options = { state: () => "ready", config: WITH_MODEL, application: { createMainSession, taskCommand }, observations: { publish() {} } };
   const rpc = fixtureRpc({ ...options, agents: { refuseNewSession } } as unknown as HostRpcOptions);
@@ -221,21 +221,12 @@ it("holds the correct session lease through an asynchronous failure and denies a
   expect(taskCommand).toHaveBeenCalledWith({sessionId:"s",op:"configure",configuration:{model:null}});
   expect(release).toHaveBeenCalledOnce();
 });
-it("checks a named visiting Agent on the receiving roster and preserves both identities",async()=>{
-  const registry=new HostMethodRegistry();
-  let record={id:"agt_a",scope:"global",runnable:true};
-  registry.add("agents.get",1,async()=>({ok:true,value:record}));
-  const createMainSession=vi.fn(async(sessionId:string)=>({sessionId})),recordMember=vi.fn();
-  const rpc=fixtureRpc({registry,config:WITH_MODEL,state:()=>"ready",agents:{refuseNewSession:async()=>null},application:{createMainSession},desk:{},observations:{publish(){}},spaceMembers:{record:recordMember}} as unknown as HostRpcOptions);
+it("refuses to create a visiting Agent through an ordinary device request",async()=>{
+  const createMainSession=vi.fn();
+  const rpc=fixtureRpc({config:WITH_MODEL,state:()=>"ready",agents:{refuseNewSession:async()=>null},application:{createMainSession}} as unknown as HostRpcOptions);
   const input={workspaceId:"main",agentId:"agt_a",spaceMember:{spaceId:"sp",spaceName:"Team"}};
-  await rpc.dispatch("sessions.create",input,context);
-  expect(createMainSession.mock.calls[0][5]).toEqual({agentId:"agt_a",space:{spaceId:"sp",role:"worker"}});
-  expect(recordMember).toHaveBeenCalledOnce();
-  for(const patch of [{scope:"local"},{runnable:false},{id:"agt_b"},{origin:"server"},{engine:"codex"}]){
-    record={id:"agt_a",scope:"global",runnable:true,...patch};
-    await expect(rpc.dispatch("sessions.create",input,context)).rejects.toMatchObject({kind:"FORBIDDEN"});
-  }
-  expect(createMainSession).toHaveBeenCalledOnce();
+  await expect(rpc.dispatch("sessions.create",input,context)).rejects.toThrow();
+  expect(createMainSession).not.toHaveBeenCalled();
 });
 
 it("accepts the installed key, API name and connection route through configure", async () => {
@@ -256,7 +247,7 @@ it.each([NO_MODEL, WITH_MODEL, { ...WITH_MODEL, defaultModel: undefined }])("che
   registry.add("agents.get", 1, async () => ({ ok: true, value: { id: "agt_codex", scope: "global", engine: "codex", runnable } }));
   const submitTask = vi.fn();
   const rpc = fixtureRpc({ registry, config, state: () => "ready", agents: { refuseNewSession: async () => null },
-    application: { createMainSession: async () => ({ sessionId: "s" }), inspectSession: async () => ({ ownerAgentId: "agt_codex",
+    application: { createMainSession: async () => ({ sessionId: "s", historyGeneration: 0 }), inspectSession: async () => ({ ownerAgentId: "agt_codex",
       ...(config.providers.length ? { modelSelection: { model: "p/m" } } : {}) }),
       submitTask, taskCommand: async () => ({ snapshot: { tasks: [] } }) }, observations: { publish() {} } } as unknown as HostRpcOptions);
   const create = () => rpc.dispatch("sessions.create", { workspaceId: "main", agentId: "agt_codex" }, context);
@@ -276,7 +267,7 @@ it("keeps an independently bound instance usable after clearing the default", as
   const registry = new HostMethodRegistry();
   const config = { ...WITH_MODEL, defaultModel: undefined };
   registry.add("agents.get", 1, async () => ({ ok: true, value: { id: "agt_bound", scope: "global", runnable: true } }));
-  const createMainSession = vi.fn(async () => ({ sessionId: "s" })), submitTask = vi.fn();
+  const createMainSession = vi.fn(async () => ({ sessionId: "s", historyGeneration: 0 })), submitTask = vi.fn();
   const rpc = fixtureRpc({ registry, config, state: () => "ready", agents: { refuseNewSession: async () => null },
     application: { createMainSession, inspectSession: async () => ({ ownerAgentId: "agt_bound" }),
       submitTask, taskCommand: async () => ({ snapshot: { tasks: [] } }) }, observations: { publish() {} } } as unknown as HostRpcOptions);

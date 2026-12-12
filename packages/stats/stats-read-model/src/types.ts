@@ -71,7 +71,7 @@ export interface StatsReadModelService {
   invalidate(): void;
   getActivity(input: UsageStatisticsGetInput): Promise<UsageActivitySnapshot | null>;
   /** 一个 Space 的用量、轮次、工具；含这个 Space 的会话派出的子智能体会话。 */
-  getSpaceUsage(spaceId: string): Promise<SpaceUsageStats>;
+  getSpaceUsage(spaceId: string, records?: Iterable<import("@actspace/shared/host-protocol").CallRecord>): Promise<SpaceUsageStats>;
   getStatus(requestId: string): UsageQueryProgress | null;
   cancel(requestId: string): void;
   queryHarnessStats(input: HarnessStatsQueryInput): Promise<HarnessStatsQueryResult>;

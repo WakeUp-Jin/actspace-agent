@@ -1431,9 +1431,6 @@ importers:
       '@actspace/prompt':
         specifier: workspace:*
         version: link:../../context/prompt
-      '@actspace/remote-runner':
-        specifier: workspace:*
-        version: link:../../server-agent/remote-runner
       '@actspace/roster':
         specifier: workspace:*
         version: link:../../space/roster
@@ -2559,40 +2556,6 @@ importers:
         specifier: 'catalog:'
         version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@24.19.2)(jsdom@26.1.0)(vite@8.3.7(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
-  packages/server-agent/remote-runner:
-    dependencies:
-      '@actspace/agent':
-        specifier: workspace:*
-        version: link:../../core/agent
-      '@actspace/cordis-adapter':
-        specifier: workspace:*
-        version: link:../../composition/cordis-adapter
-      '@actspace/session-journal':
-        specifier: workspace:*
-        version: link:../../session/session-journal
-      '@actspace/shared':
-        specifier: workspace:*
-        version: link:../../util/shared
-      '@actspace/tool-space':
-        specifier: workspace:*
-        version: link:../../space/tool-space
-    devDependencies:
-      '@actspace/session-persistence':
-        specifier: workspace:*
-        version: link:../../session/session-persistence
-      '@actspace/session-persistence-jsonl':
-        specifier: workspace:*
-        version: link:../../session/session-persistence-jsonl
-      '@types/node':
-        specifier: 'catalog:'
-        version: 24.19.2
-      typescript:
-        specifier: 'catalog:'
-        version: 5.9.3
-      vitest:
-        specifier: 'catalog:'
-        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@24.19.2)(jsdom@26.1.0)(vite@8.3.7(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
-
   packages/server-agent/tool-space-remote:
     dependencies:
       '@actspace/context-assembly':
@@ -3003,6 +2966,9 @@ importers:
       '@actspace/append-store':
         specifier: workspace:*
         version: link:../../util/append-store
+      '@actspace/connections':
+        specifier: workspace:*
+        version: link:../../connections/connections
       '@actspace/cordis-adapter':
         specifier: workspace:*
         version: link:../../composition/cordis-adapter
@@ -3024,6 +2990,9 @@ importers:
       '@actspace/space-board':
         specifier: workspace:*
         version: link:../space-board
+      '@actspace/tool-space':
+        specifier: workspace:*
+        version: link:../tool-space
     devDependencies:
       '@actspace/session-journal':
         specifier: workspace:*

@@ -21,8 +21,6 @@
 ## 提供的服务
 
 - `connections.service`
-- `remote-runner.server-port`
-- `space.server-port`
 - `actspace.host.tools.remote-hand`
 
 ## 依赖的服务

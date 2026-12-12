@@ -1,18 +1,14 @@
 import { paginateSessionSummaries } from "@actspace/shared/session-list-page";
 import { randomUUID } from "node:crypto";
-import { HostError, HostRequestError, parseSessionSpaceMember, integerParam, isRecord, stringParam } from "@actspace/shared/host-protocol";
+import { HostError, HostRequestError, integerParam, isRecord, stringParam } from "@actspace/shared/host-protocol";
 
 import { defineHostPlugin, fields, isHandSession, workspace } from "./plugin.js";
 import { admitAgent } from "../agent-admission.js";
+import { checkedPage, checkedSnapshot } from "../session-history.js";
 import { contextEstimateUsage, type ContextEstimateView } from "@actspace/shared";
 
 export const sessionsPlugin = defineHostPlugin("sessions", ({ add, options, registry }) => {
   const { application: app, config, observations, approvals } = options;
-function parseSpaceMember(value: unknown) {
-  if (!isRecord(value)) throw new HostRequestError("Invalid Space member");
-  fields(value, ["spaceId", "spaceName"]);
-  return parseSessionSpaceMember(value);
-}
   /** 手会话是服务器内部的，不出现在会话列表里。 */
   function visible<T extends { readonly sessionId: string; readonly space?: unknown }>(items: readonly T[]): readonly T[] {
     return items.filter(item => !item.space && !isHandSession(options, item.sessionId));
@@ -32,13 +28,17 @@ function parseSpaceMember(value: unknown) {
   });
   add("sessions.observe", async (params, context) => {
     fields(params, ["sessionId"]); const sessionId = stringParam(params, "sessionId", 128);
-    return observations.observe(sessionId, async () => ({ observation: await app.readSessionObservation({ sessionId, maxWindowEvents: 100, maxWindowBytes: 262144 }), tasks: (await app.taskCommand({ sessionId, op: "snapshot" })).snapshot, approvals: approvals.list(sessionId), output: options.output.describe(sessionId) }), context, { output: snapshot => snapshot.output, release: options.retainSession?.(sessionId) });
+    return observations.observe(sessionId, async () => ({
+      observation: checkedPage(await app.readSessionObservation({ sessionId, maxWindowEvents: 100, maxWindowBytes: 262144 })),
+      tasks: (await app.taskCommand({ sessionId, op: "snapshot" })).snapshot,
+      approvals: approvals.list(sessionId), output: options.output.describe(sessionId),
+    }), context, { output: snapshot => snapshot.output, release: options.retainSession?.(sessionId) });
   });
   add("sessions.unobserve", async (params, context) => {
     fields(params, ["subscriptionId"]); observations.unobserve(stringParam(params, "subscriptionId", 128), context.connectionId); return null;
   });
   add("sessions.create", async (params, context) => {
-    fields(params, ["sessionId", "workspaceId", "workspaceRoot", "agentForm", "agentMode", "title", "branch", "runLocation", "agentId", "spaceMember"]);
+    fields(params, ["sessionId", "workspaceId", "workspaceRoot", "agentForm", "agentMode", "title", "branch", "runLocation", "agentId"]);
     if (params.workspaceId !== undefined && params.workspaceRoot !== undefined && config.workspaces.some(item => item.id === params.workspaceId && item.path !== params.workspaceRoot)) throw new HostRequestError("Unexpected workspaceRoot");
     if (params.title !== undefined && (typeof params.title !== "string" || params.title.length > 160)) throw new HostRequestError("Invalid title");
     if (params.runLocation !== undefined && params.runLocation !== "this_mac" && params.runLocation !== "worktree") throw new HostRequestError("Invalid execution location");
@@ -46,23 +46,15 @@ function parseSpaceMember(value: unknown) {
     if (params.agentId === undefined) await admitAgent(registry, context, undefined, config.defaultModel !== undefined);
     if (params.agentForm !== undefined && params.agentForm !== "agent" && params.agentForm !== "chat") throw new HostRequestError("Invalid agent form");
     // 未指定实例时交给应用选择默认归属。显式指定的实例必须通过名册检查。
-    let ownership: { readonly agentId?: string; readonly space?: { readonly spaceId: string; readonly role: "worker" } } | undefined;
-    const member = params.spaceMember === undefined ? undefined : parseSpaceMember(params.spaceMember);
-    if (member && (!options.desk || !options.spaceMembers)) throw new HostRequestError("This Host cannot serve Space members");
+    let ownership: { readonly agentId: string } | undefined;
     if (params.agentId !== undefined) {
       const agentId = stringParam(params, "agentId", 128);
-      if (!options.agents) throw new HostError("NOT_FOUND", member ? "A Space member cannot also name an Agent when this Host has no Agent roster" : `Agent ${agentId} cannot be used: this Host has no Agent roster`);
+      if (!options.agents) throw new HostError("NOT_FOUND", `Agent ${agentId} cannot be used: this Host has no Agent roster`);
       const refused = await options.agents.refuseNewSession(agentId);
       if (refused !== null) throw new HostError("NOT_FOUND", refused);
-      if (member) {
-        const result=await registry.resolve("agents.get")({agentId},context);
-        const record=isRecord(result) && result.ok===true ? result.value : null;
-        if(!isRecord(record) || record.id!==agentId || record.scope!=="global" || record.runnable!==true || record.engine || record.server || record.origin==="server")
-          throw new HostError("FORBIDDEN","This Agent cannot be invited to a Space");
-      } else await admitAgent(registry, context, agentId, config.defaultModel !== undefined);
+      await admitAgent(registry, context, agentId, config.defaultModel !== undefined);
       ownership = { agentId };
     }
-    if (member) ownership = { ...ownership, space: { spaceId: member.spaceId, role: "worker" } };
     const workspaceId = params.workspaceId === undefined ? undefined : stringParam(params, "workspaceId", 128);
     const workspaceRoot = params.workspaceRoot === undefined ? undefined : stringParam(params, "workspaceRoot");
     const branch = params.branch === undefined ? undefined : stringParam(params, "branch", 256);
@@ -72,19 +64,18 @@ function parseSpaceMember(value: unknown) {
     let result;
     try { result = await app.createMainSession(sessionId, root, params.agentForm ?? "agent", prepared.worktree, undefined, ownership); }
     catch (error) { await prepared.rollback(); throw error; }
-    if (member) await options.spaceMembers!.record(result.sessionId, member);
     if (params.title?.trim()) result = await app.updateSessionMetadata(sessionId, { title: params.title.trim() });
     if (params.agentMode && params.agentMode !== result.agentMode) result = await app.updateSessionAgentMode(sessionId, params.agentMode);
     const permission = options.defaultPermissionMode?.();
     if (permission && params.agentForm !== "chat" && permission !== result.permissionMode) result = await app.updateSessionPermissionMode(sessionId, permission);
-    observations.publish("host", { kind: "sessions-changed" }); return result;
+    observations.publish("host", { kind: "sessions-changed" }); return checkedSnapshot(result);
   });
   add("sessions.fork", async (params) => {
     // 整个会话按 Journal 位置分叉；从助手回复分叉则给 turnId，由 Host 解析成该轮结束的边界。
     fields(params, ["sessionId", "boundarySeq", "turnId", "newSessionId"]);
     if ((params.boundarySeq === undefined) === (params.turnId === undefined)) throw new HostRequestError("sessions.fork needs exactly one of boundarySeq or turnId");
     const boundary = params.turnId !== undefined ? { turnId: stringParam(params, "turnId", 128) } : integerParam(params, "boundarySeq", Number.MAX_SAFE_INTEGER);
-    return app.forkMainSession(stringParam(params, "sessionId", 128), boundary, stringParam(params, "newSessionId", 128));
+    return app.forkMainSession(stringParam(params, "sessionId", 128), boundary, stringParam(params, "newSessionId", 128)).then(checkedSnapshot);
   });
   add("sessions.revokeGrant", async (params) => {
     fields(params, ["sessionId", "grantId"]);
@@ -94,7 +85,7 @@ function parseSpaceMember(value: unknown) {
     return { ok: true };
   });
   add("sessions.tool", async (params) => {
-    fields(params, ["sessionId", "callId"]); return app.browseToolDetail(stringParam(params, "sessionId", 128), stringParam(params, "callId", 128));
+    fields(params, ["sessionId", "callId"]); return app.browseToolDetail(stringParam(params, "sessionId", 128), stringParam(params, "callId", 128)).then(checkedPage);
   });
   add("sessions.page", async (params) => {
     fields(params, ["sessionId", "beforeSeq", "afterSeq", "includeToolDetails", "maxWindowEvents", "maxWindowBytes"]);
@@ -113,7 +104,7 @@ function parseSpaceMember(value: unknown) {
       ...(afterSeq === undefined ? {} : { afterSeq }),
       ...(includeToolDetails === undefined ? {} : { includeToolDetails }),
       maxWindowEvents: limit("maxWindowEvents", 100), maxWindowBytes: limit("maxWindowBytes", 262144),
-    });
+    }).then(checkedPage);
   });
   add("sessions.update", async (params) => {
     fields(params, ["sessionId", "patch"]); const sessionId = stringParam(params, "sessionId", 128);
@@ -124,7 +115,7 @@ function parseSpaceMember(value: unknown) {
     if (modeChange && Object.keys(patch).some(key => !["mode", "permissionMode", "expectedRevision"].includes(key))) throw new HostRequestError("Separate mode and metadata changes");
     if (patch.mode !== undefined) {
       if (patch.permissionMode !== undefined || (patch.mode !== "chat" && patch.mode !== "plan" && patch.mode !== "agent")) throw new HostRequestError("Invalid mode change");
-      return app.updateSessionAgentMode(sessionId, patch.mode, integerParam(patch, "expectedRevision", Number.MAX_SAFE_INTEGER)).catch(error => {
+      return app.updateSessionAgentMode(sessionId, patch.mode, integerParam(patch, "expectedRevision", Number.MAX_SAFE_INTEGER)).then(checkedSnapshot).catch(error => {
         if (error instanceof Error && ["AGENT_MODE_CONFLICT", "SESSION_BUSY", "WORKSPACE_REQUIRED", "AGENT_MODE_RECOVERY_REQUIRED"].includes(error.message))
           throw new HostError("CONFLICT", error.message);
         throw error;
@@ -132,7 +123,7 @@ function parseSpaceMember(value: unknown) {
     }
     if (patch.permissionMode !== undefined) {
       if (patch.permissionMode !== "default" && patch.permissionMode !== "full-access" && patch.permissionMode !== "auto-review") throw new HostRequestError("Invalid permission mode");
-      return app.updateSessionPermissionMode(sessionId, patch.permissionMode);
+      return app.updateSessionPermissionMode(sessionId, patch.permissionMode).then(checkedSnapshot);
     }
     if (patch.title !== undefined && patch.title !== null && (typeof patch.title !== "string" || patch.title.length > 160)) throw new HostRequestError("Invalid title");
     const { title, pinned, archived } = patch;
@@ -142,7 +133,7 @@ function parseSpaceMember(value: unknown) {
       ...(title !== undefined ? { title } : {}),
       ...(pinned !== undefined ? { pinned } : {}),
       ...(archived !== undefined ? { archived } : {}),
-    });
+    }).then(checkedSnapshot);
   });
   add("sessions.output", async (params, context) => {
     fields(params, ["sessionId", "runId", "afterRevision"]); const page = options.output.page(stringParam(params, "sessionId", 128), stringParam(params, "runId", 128), integerParam(params, "afterRevision", Number.MAX_SAFE_INTEGER));

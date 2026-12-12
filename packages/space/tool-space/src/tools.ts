@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   BOARD_TASK_STATUSES,
   SpaceServiceError,
@@ -45,7 +46,7 @@ type SpaceToolName =
   | "propose_subscription"
   | "send_file";
 type Member = SpaceSessionContext["members"][number];
-type ToolContext = { readonly sessionId: string; readonly spaceId: string; readonly info: SpaceSessionContext };
+type ToolContext = { readonly deliveryId?: string; readonly sessionId: string; readonly spaceId: string; readonly info: SpaceSessionContext };
 
 /** What the tools reach. Optional capabilities are read when called, so a Host without them still loads the plugin. */
 export type SpaceToolPorts = {
@@ -53,6 +54,7 @@ export type SpaceToolPorts = {
     readonly openServerMembers?: (spaceId: string) => ReadonlyArray<unknown>;
     readonly assertCanReceive?: (spaceId: string, agentId: string) => void;
     readonly sendFileToServer?: (input: {
+      readonly deliveryId?: string;
       readonly sessionId: string;
       readonly path: string;
       readonly to: string;
@@ -75,7 +77,7 @@ export function registerSpaceTools(
   service: ToolSpaceService,
   ports: SpaceToolPorts,
   getText?: ContextTextGetter,
-  routing: { remote?: boolean; visitors?(): ReadonlyMap<string, import("@actspace/tool-runtime").ToolExecutor> | undefined } = {},
+  routing: { remote?: boolean; visitors?(): { get(name: string): import("@actspace/tool-runtime").ToolExecutor | undefined } | undefined } = {},
 ) {
   const { spaces, board } = ports;
   const operations = createSpaceOperations(ports, getText);
@@ -97,7 +99,7 @@ export function registerSpaceTools(
         pluginId: TOOL_SPACE_PLUGIN_ID,
         name,
         definitionVersion: 1,
-        description: name === "send_file" && routing.remote ? `${t(name)} 来访成员发回所属 Space 时省略 to。` : t(name),
+        description: t(name),
         inputSchema: { type: "object", properties, required, additionalProperties: false },
         effects: [],
         modes: ["plan", "agent"],
@@ -119,7 +121,10 @@ export function registerSpaceTools(
             if (info.archived) throw new SpaceServiceError("ARCHIVED", t("spaceArchived"));
             if (COORDINATOR_ONLY_TOOLS.has(name) && plan.role !== "coordinator")
               throw new SpaceServiceError("BOARD_PERMISSION_DENIED", t("coordinatorOnly", { tool: name }));
-            const result = await run(args, { sessionId: context.sessionId, spaceId: info.spaceId, info });
+            const deliveryId = name === "send_file" && context.callId
+              ? createHash("sha256").update(JSON.stringify([context.sessionId, context.agentRunId, context.callId])).digest("hex")
+              : undefined;
+            const result = await run(args, { deliveryId, sessionId: context.sessionId, spaceId: info.spaceId, info });
             const shown = options.present?.(result as never);
             return {
               status: "completed",
@@ -292,11 +297,11 @@ export function registerSpaceTools(
       "send_file",
       SEND_FILE_TO_SERVER_DEFINITION.inputSchema.properties,
       routing.remote ? ["path"] : [...SEND_FILE_TO_SERVER_DEFINITION.inputSchema.required],
-      async (args, { sessionId, spaceId }) => {
+      async (args, { sessionId, spaceId, deliveryId }) => {
         if (!spaces.sendFileToServer || !spaces.openServerMembers?.(spaceId)?.length)
           throw new SpaceServiceError("NOT_FOUND", t("sendFileNoServer"));
         return spaces.sendFileToServer({
-          sessionId,
+          sessionId, ...(deliveryId ? { deliveryId } : {}),
           path: string(args.path, "path", t),
           to: string(args.to, "to", t),
           ...(args.description === undefined ? {} : { description: rawString(args.description, "description", t) }),
@@ -315,7 +320,7 @@ export function registerSpaceTools(
 }
 
 /** Shared by tools and the entrance. Work scales with recipients / current board entries, never session history. */
-export function createSpaceOperations(ports: Pick<SpaceToolPorts, "spaces" | "board">, getText?: ContextTextGetter) {
+export function createSpaceOperations(ports: { spaces: Pick<SpaceToolPorts["spaces"], "deliver" | "sessionContext">; board: SpaceToolPorts["board"] }, getText?: ContextTextGetter) {
   const { spaces, board } = ports;
   const t: T = (name, variables) => resolveText(name, variables, getText);
   /** The authenticated author of a board write: taken from the session, never from the arguments. */

@@ -49,5 +49,5 @@ export function apply(ctx: CordisContext): void {
   const texts = requireService(ctx, serviceKey<ContextTextsService>("context.texts"), "Space entrance");
   if (!ctx.effect) throw new Error("Space entrance requires effect.");
   for (const entry of TEXTS) ctx.effect(() => texts.register(entry), "space-entrance.text");
-  ctx.effect(() => registerSpaceEntrance(entrance, { ...spaces, recordDelivery: input => deliveries.recordDelivery(input), sessionContext: id => spaces.sessionContext(id), deliver: request => spaces.deliver(request), addMember: (id, input) => spaces.addMember(id, input), suggestKeep: (id, agentId) => spaces.suggestKeep(id, agentId) }, board, (id, vars) => texts.get(id, vars)), "space-entrance.methods");
+  ctx.effect(() => registerSpaceEntrance(entrance, { ...spaces, recordDelivery: input => deliveries.recordDelivery(input), sessionContext: id => spaces.sessionContext(id), deliver: request => spaces.deliver(request) }, board, (id, vars) => texts.get(id, vars)), "space-entrance.methods");
 }

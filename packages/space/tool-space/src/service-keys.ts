@@ -32,6 +32,7 @@ export const TOOL_SPACE_SPACE_VIEW =
       /** 协调 Agent 把电脑上的文件发给服务器成员，返回服务器上的路径。 */
       sendFileToServer(input: {
         readonly sessionId: string;
+        readonly deliveryId?: string;
         readonly path: string;
         readonly to: string;
         readonly description?: string;
@@ -75,6 +76,6 @@ export const TOOL_SPACE_ENGINE_AVAILABILITY = serviceKey<EngineAvailabilityServi
 
 export const TOOL_SPACE_REMOTE_PORT_ID = "actspace.host.space-remote" as const;
 export const TOOL_SPACE_REMOTE_PORT = serviceKey<{
-  route(sessionId: string): { taskId: string; spaceId: string } | undefined;
+  online(pairingId: string): boolean;
 }>(TOOL_SPACE_REMOTE_PORT_ID);
-export const VISITOR_EXECUTORS = serviceKey<ReadonlyMap<string, import("@actspace/tool-runtime").ToolExecutor>>("tools.space.visitors");
+export const VISITOR_EXECUTORS = serviceKey<{ get(name: string): import("@actspace/tool-runtime").ToolExecutor | undefined }>("tools.space.visitors");

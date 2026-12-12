@@ -22,6 +22,8 @@ core 是 Agent 的主干。`agent`、`scope`、`agent-loop` 定义 Agent 是什�
 
 服务启动在全局插件装配完成后先等待 Space 启动，再执行 `agentRuntime.recoverSessions()`，两步都完成才接单。一次性命令不会触发服务的全会话恢复。
 
+读会话页和工具详情时，`RuntimeSessionController` 保留取得快照时的会话句柄或冷读结果，确保事件与快照来自同一段历史。`SessionReadModel` 从日志头取得 `historyGeneration`，同一会话的所有分页和观察初始快照都携带这个值。
+
 来自其他服务的成员会话通过文件头 `space.binding` 找到执行端连接策略。提交和恢复时检查成员绑定，开跑前重新核对调用及权限上限。`session.runtime.memberCall(sessionId, runId)` 只返回正在运行的任务的 `callId`、`binding`、`sender`、`permissionMode` 和可选 `context`。续跑从被中断的任务继承原调用，后面排队的消息不会改变回程。已结束、会话未打开或轮次不匹配时返回 `undefined`。
 
 ## 包之间怎么连

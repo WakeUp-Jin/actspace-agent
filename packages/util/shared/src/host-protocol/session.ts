@@ -1,15 +1,16 @@
 import type { SessionCreateInput } from "../ipc/sessions";
 import type {
-  PermissionMode, RuntimeAgentMode, RuntimeSessionSnapshot, SessionEventEnvelopeV1, SubmitTaskInput,
+  PermissionMode, RuntimeAgentMode, RuntimeSessionObservation, RuntimeSessionSnapshot, SessionEventEnvelopeV1, SubmitTaskInput,
 } from "../runtime-v2";
-import type { SessionSpaceMember, SpaceTurnContext } from "./desk";
 
+/** Compare only within one (sourceHostId, sessionId). Rewind advances this even if journal positions repeat. */
+export type HostSessionSnapshot = RuntimeSessionSnapshot & { readonly historyGeneration: number };
+export type HostSessionPage = RuntimeSessionObservation & { readonly snapshot: HostSessionSnapshot };
 export type HostSessionParams = { readonly sessionId: string };
 export type HostSessionCreateParams = Omit<SessionCreateInput, "hostId" | "agentId"> & {
   readonly sessionId?: string;
-  /** With spaceMember this is the invited instance on the receiving Host. Omitted selects DEFAULT_AGENT_ID. */
+  /** Omitted selects DEFAULT_AGENT_ID. */
   readonly agentId?: string;
-  readonly spaceMember?: SessionSpaceMember;
 };
 export type HostSessionForkParams = HostSessionParams & { readonly newSessionId: string } & (
   | { readonly boundarySeq: number; readonly turnId?: never }
@@ -25,7 +26,7 @@ export type HostSessionUpdateParams = HostSessionParams & {
     ));
 };
 export type HostToolDetail = {
-  readonly snapshot: RuntimeSessionSnapshot;
+  readonly snapshot: HostSessionSnapshot;
   readonly journal: readonly SessionEventEnvelopeV1[];
   readonly history: { readonly before: number | null; readonly throughJournalSeq: number };
   readonly deferredToolCalls?: readonly string[];
@@ -33,7 +34,6 @@ export type HostToolDetail = {
 export type HostTaskSubmitParams = Omit<SubmitTaskInput, "userInput" | "attachments"> & {
   readonly content: string;
   readonly uploadIds?: readonly string[];
-  readonly spaceContext?: SpaceTurnContext;
 };
 export type HostApprovalDecideParams = HostSessionParams & { readonly requestId: string } & (
   | { readonly kind: "once" }

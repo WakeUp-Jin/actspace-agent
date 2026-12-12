@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { bindModelRoute, install, check, type Registry } from "../index.js";
+import { bindModelRoute, install, check, spaceCall, type Registry } from "../index.js";
 
 it("keeps the remote model route on its own Host through unload and re-registration", () => {
   const a: Registry = { add: vi.fn(), publish: vi.fn() };
@@ -80,4 +80,9 @@ it("waits for the actual settings write and aborts rejected bundle changes witho
   expect(await save()).toEqual(DEFAULT_HARNESS_EVOLUTION_SETTINGS);
   expect(order.slice(-3)).toEqual(["rev", "write", "published"]);
   dispose();
+});
+
+it.each(["SERVER_TOO_OLD", "SERVER_IS_HAND", "SERVER_READONLY", "BUILTIN_READONLY"])("preserves %s across the Space port", async code => {
+  expect(await spaceCall(() => { throw Object.assign(new Error("拒绝"), { code }); }))
+    .toEqual({ ok: false, code, message: "拒绝" });
 });

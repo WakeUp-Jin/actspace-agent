@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HOST_LIMITS, HOST_PROTOCOL } from "@actspace/shared/host-protocol";
 import type { Registry } from "@actspace/host-methods";
+import { releaseWatch } from "../forward-ownership.js";
 import { createConnections } from "../plugin.js";
 
 const versions: string[] = [];
@@ -129,13 +130,13 @@ it("uses the injected program version for both hellos and resume, and publishes 
     expect(events).toEqual([1]);
     off();
     vi.useFakeTimers();
-    const runner = service.agents.remoteServerPort();
+    const generation = service.remote.generation("server");
     const send = vi.spyOn(service.remote, "call");
     try {
       for (const method of ["host.unobserve","sessions.unobserve"] as const) {
         send.mockClear().mockImplementationOnce(()=>{throw Error("sync");}).mockResolvedValueOnce(null);
         const params = {subscriptionId:"owned"};
-        await expect(runner.call("server",method,params)).rejects.toThrow("sync");
+        await expect(releaseWatch(() => generation === service.remote.generation("server"), () => service.remote.call("server", method, params))).rejects.toThrow("sync");
         await vi.advanceTimersByTimeAsync(650);
         expect(send.mock.calls).toEqual([["server",method,params],["server",method,params]]);
       }

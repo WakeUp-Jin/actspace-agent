@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute } from "node:path";
-import { homePath, SpaceServiceError, type SpaceRecord } from "@actspace/shared";
+import { homePath, serverAgentAddress, SpaceServiceError, type SpaceRecord } from "@actspace/shared";
+import { validBinding } from "@actspace/shared/host-protocol";
 
 export type StoredSpace = SpaceRecord;
 export function assertSpaceId(id: string): void {
@@ -28,6 +29,14 @@ export function freezeSpace(input: StoredSpace): StoredSpace {
     !["active", "archived"].includes(input.state) ||
     !input.coordinator?.sessionId ||
     !Array.isArray(input.members) ||
+    input.members.some(m => {
+      if (m.location !== "server") return !m.sessionId || !!m.binding || !!m.address;
+      const target = serverAgentAddress(m.agentId);
+      return m.sessionId !== "" || !validBinding(m.binding) || m.binding.spaceId !== input.id ||
+        !target || m.binding.hostId !== target.hostId || m.binding.agentId !== target.agentId ||
+        m.address?.hostId !== target.hostId || m.address.agentId !== target.agentId ||
+        (m.serverMode !== "hand" && m.serverMode !== "agent");
+    }) ||
     new Set(input.members.map((m) => m.agentId)).size !== input.members.length ||
     !Number.isFinite(Date.parse(input.createdAt)) ||
     (input.workDir !== undefined && !input.workDir.trim())
@@ -40,7 +49,9 @@ export function freezeSpace(input: StoredSpace): StoredSpace {
       ...input.coordinator,
       model: input.coordinator.model ? Object.freeze({ ...input.coordinator.model }) : null,
     }),
-    members: Object.freeze(input.members.map((m) => Object.freeze({ ...m }))),
+    members: Object.freeze(input.members.map((m) => Object.freeze(m.binding
+      ? { ...m, binding: Object.freeze({ ...m.binding }), address: Object.freeze({ ...m.address! }) }
+      : { ...m }))),
     keepSuggested: Object.freeze([...(input.keepSuggested ?? [])]),
     keepDismissed: Object.freeze([...(input.keepDismissed ?? [])]),
     ...(input.removedMembers ? { removedMembers: Object.freeze(input.removedMembers.map((r) => Object.freeze({ ...r }))) } : {}),

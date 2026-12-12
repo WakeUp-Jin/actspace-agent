@@ -88,6 +88,7 @@ export class RestartCandidates {
 function activity(id: string, seed: readonly SessionEventEnvelopeV1[]) {
   const pending = new Set<string>();
   let running: string | undefined;
+  let operationKey: string | undefined;
   let stopped: string | undefined;
   const state = {
     seq: -1,
@@ -112,6 +113,9 @@ function activity(id: string, seed: readonly SessionEventEnvelopeV1[]) {
           if (d.op === "restart") running = undefined;
           pending.add(key); return true;
         }
+        // The single operation slot stays pending until finish or durable recovery.
+        if (d.op === "operation-start") operationKey = key;
+        if (d.op === "operation-finish") operationKey = undefined;
         if (d.op === "claim" || d.op === "cancel" || d.op === "operation-finish") pending.delete(key);
         if (d.op === "stop") { stopped = String(d.runId); pending.delete(key); }
       }
@@ -119,7 +123,11 @@ function activity(id: string, seed: readonly SessionEventEnvelopeV1[]) {
         if (d.op === "start") { running = String(d.runId); return true; }
         if (d.outcome !== "interrupted" || stopped === running) running = undefined;
       }
-      if (event.type === QUEUE_EVENT && d.op === "recover" && stopped === running) running = undefined;
+      if (event.type === QUEUE_EVENT && d.op === "recover") {
+        if (operationKey) pending.delete(operationKey);
+        operationKey = undefined;
+        if (stopped === running) running = undefined;
+      }
       return false;
     },
   };

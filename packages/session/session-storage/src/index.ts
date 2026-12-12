@@ -100,7 +100,7 @@ export interface SessionStorage {
   open(sessionId: string, access: "read" | "write"): Promise<SessionStorageHandle>;
   /** Remove only a session for which this caller currently owns a write handle. */
   discard(handle: SessionStorageHandle): Promise<void>;
-  /** Rewrite a closed Session to a prefix. Fails when another writer holds it. Returns the archive path relative to the Session. */
+  /** Atomically rewrite a closed Session to a prefix and increment header.historyGeneration. Fails with an open writer. */
   rewritePrefix?(sessionId: string, input: SessionPrefixRewrite): Promise<{ readonly archive: string }>;
   /** Move a closed Session out of the catalog into `parentSessionId`'s recovery area. */
   retireInto?(sessionId: string, parentSessionId: string, label: string): Promise<void>;

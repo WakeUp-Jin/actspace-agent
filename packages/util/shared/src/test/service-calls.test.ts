@@ -1,7 +1,44 @@
 import { expect, it } from "vitest";
-import { binding, change, decision, member, receipt, status, submit, tray } from "../../contract-tests/service-calls";
-import { isPeerRequest, peerRequestTimeout } from "../host-protocol";
+import {
+  applied, binding, change, decision, ensured, localViewed, member, memberFiles, permission, receipt,
+  send, sent, status, stop, stopped, submit, tray, userActions, viewed,
+} from "../../contract-tests/service-calls";
+import { isPeerRequest, isSpacePanelInput, peerRequestTimeout } from "../host-protocol";
 import { serverAgentAddress } from "../space";
+
+it("addresses panel actions at the Space and returns the original call or effective permission", () => {
+  expect(isSpacePanelInput("spaces.sendMember", send)).toBe(true);
+  expect(isSpacePanelInput("spaces.stopMember", stop)).toBe(true);
+  expect(isSpacePanelInput("spaces.setMemberPermission", permission)).toBe(true);
+  for (const input of [viewed, localViewed]) expect(isSpacePanelInput("spaces.markViewed", input)).toBe(true);
+  expect(stopped.value.callIds).toEqual([sent.value.callId]);
+  expect(applied.value).toEqual({ permissionMode: permission.permissionMode, version: permission.version + 1 });
+  expect(isSpacePanelInput("spaces.markViewed", { ...viewed, sessionId: viewed.viewId })).toBe(false);
+  expect(isSpacePanelInput("spaces.stopMember", { ...stop, callId: "" })).toBe(false);
+  expect(isSpacePanelInput("spaces.sendMember", { ...send, requestId: undefined })).toBe(false);
+  for (const input of ["a\0b", "x".repeat(4097)]) expect(isSpacePanelInput("spaces.sendMember", { ...send, input })).toBe(false);
+  for (const version of [-1, 0.5, "1", Number.MAX_SAFE_INTEGER + 1])
+    expect(isSpacePanelInput("spaces.setMemberPermission", { ...permission, version })).toBe(false);
+});
+it("uses scoped peer operations for file delivery in either direction", () => {
+  for (const op of memberFiles) {
+    expect(isPeerRequest(op)).toBe(true);
+    expect(isPeerRequest({ ...op, requestId: "" })).toBe(false);
+    expect(isPeerRequest({ ...op, sessionId: undefined })).toBe(false);
+  }
+});
+it("distinguishes calls-only access from independent user capabilities", () => {
+  const caps = { calls: true, memberTools: true, approvals: true, output: true, userForwarding: false };
+  expect(userActions(caps)).toEqual({ canView: false, canAnswer: false });
+  expect(userActions({ ...caps, userForwarding: true, output: false })).toEqual({ canView: false, canAnswer: true });
+  expect(userActions({ ...caps, userForwarding: true, approvals: false })).toEqual({ canView: true, canAnswer: false });
+});
+it("only carries workDir as receipt metadata for an existing session", () => {
+  expect(receipt.workDir).toBe(ensured.workDir);
+  expect(isPeerRequest({ ...submit, call: { ...submit.call, target: ensured } })).toBe(false);
+  for (const invalid of [{ workDir: "" }, { workDir: "/bad\0path" }, { workDir: 1 }, { sessionId: undefined }])
+    expect(isPeerRequest({ method: "call.progress", receipt: { ...receipt, ...invalid } })).toBe(false);
+});
 
 it("resolves a member before first use and distinguishes approval, progress and permission versions", () => {
   expect(serverAgentAddress(member.agentId)).toEqual(member.address);

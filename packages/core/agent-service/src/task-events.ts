@@ -1,5 +1,5 @@
 import type { EventCodec, SessionEventCandidateV1 } from "@actspace/session-journal";
-import { remoteSubmissionCodec, snapshotSessionJson } from "@actspace/session-journal";
+import { snapshotSessionJson } from "@actspace/session-journal";
 import type { RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import type { HarnessIdentity, RunOutcome } from "./contracts.js";
 
@@ -12,7 +12,7 @@ export const QUEUE_RETURN_EVENT = `plugin/${TASK_OWNER}/queue-return`;
 type Owned = { readonly sessionId: string };
 export type TaskEvent = Owned & (
   | { readonly op: "accept"; readonly configuration?: RuntimeJsonValue; readonly taskId: string; readonly submissionId: string; readonly content: RuntimeJsonValue; readonly continuationOf: string | null }
-  | { readonly op: "restart"; readonly taskId: string; readonly submissionId: string; readonly continuationOf: string; readonly runId: string; readonly messageId: string; readonly attempt: number; readonly observe: boolean }
+  | { readonly op: "restart"; readonly taskId: string; readonly submissionId: string; readonly continuationOf: string; readonly runId: string; readonly messageId: string; readonly attempt: number }
   | { readonly op: "stop"; readonly taskId: string; readonly runId: string }
   | { readonly op: "designate"; readonly taskId: string; readonly runId: string | null }
   | { readonly op: "cancel"; readonly taskId: string }
@@ -37,10 +37,10 @@ export type QueueReturnEvent = Owned & {
 export type SchedulingEvent = TaskEvent | RunEvent | QueueEvent | QueueReturnEvent;
 
 /** Pure codec entry: no behavior, filesystem, Host or Loop activation. */
-export const taskCodecs: readonly EventCodec[] = [remoteSubmissionCodec, ...[TASK_EVENT, RUN_EVENT, QUEUE_EVENT, QUEUE_RETURN_EVENT].map(type => ({
+export const taskCodecs: readonly EventCodec[] = [TASK_EVENT, RUN_EVENT, QUEUE_EVENT, QUEUE_RETURN_EVENT].map(type => ({
   type, ownerPluginId: TASK_OWNER, currentVersion: 1, criticality: "required" as const,
   validate: (value: RuntimeJsonValue) => validateSchedulingEvent(type, value),
-}))];
+}));
 
 export function eventCandidate(type: string, data: SchedulingEvent): SessionEventCandidateV1 {
   validateSchedulingEvent(type, data);
@@ -63,9 +63,9 @@ export function validateSchedulingEvent(type: string, value: unknown): asserts v
     } else if (op === "restart") {
       text(value.runId); text(value.continuationOf); text(value.messageId);
       if (value.submissionId !== `restart:${value.runId}` || value.messageId !== `notice:${value.runId}`
-        || typeof value.observe !== "boolean" || typeof value.attempt !== "number"
+        || typeof value.attempt !== "number"
         || !Number.isInteger(value.attempt) || value.attempt < 1 || value.attempt > 3) invalid();
-      keys = ["taskId", "submissionId", "continuationOf", "runId", "messageId", "attempt", "observe"];
+      keys = ["taskId", "submissionId", "continuationOf", "runId", "messageId", "attempt"];
     } else if (op === "stop") {
       text(value.runId);
       keys = ["taskId", "runId"];

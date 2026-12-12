@@ -54,7 +54,6 @@ export class ForwardOwnership {
       case "hostModelProgress":
       case "hostPairingProgress":
       case "hostEvent":
-      case "desk-calls":
         return false;
       case "hostUploadProgress":
         return (

@@ -18,6 +18,7 @@ export function pairedRelease(method: HostMethod) {
   if (method === "spaces.observe") return "spaces.unobserve";
 }
 export interface Upstream {
+  reverseOnly?(host: string): boolean;
   supports(host: string, method: HostMethod): boolean;
   call(host: string, method: HostMethod, params: Raw, scope?: symbol): Promise<unknown>;
   generation(host: string): number | undefined;
@@ -220,6 +221,8 @@ export class Forwarding {
       throw new HostRequestError("Invalid forwarding target");
     const owner = c.connectionId,
       link = this.remote.generation(hostId);
+    if (link === undefined && this.remote.reverseOnly?.(hostId))
+      throw new HostError("FORBIDDEN", "This pairing does not grant user access to the executing service");
     if (this.#closed || link === undefined) throw new HostError("NOT_FOUND", "Host is offline");
     const stop = pairedRelease(method);
     if (stop && !this.remote.supports(hostId, stop)) throw new HostError("MISSING_CAPABILITY", "缺少撤订能力 " + stop);

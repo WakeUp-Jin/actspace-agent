@@ -148,9 +148,6 @@
       "path": "./../../context/prompt/tsconfig.build.json"
     },
     {
-      "path": "./../../server-agent/remote-runner/tsconfig.build.json"
-    },
-    {
       "path": "./../../space/roster/tsconfig.build.json"
     },
     {

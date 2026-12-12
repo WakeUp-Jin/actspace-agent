@@ -33,7 +33,7 @@ describe("space-remote lifecycle", () => {
         }],
       });
       try {
-        expect(tree.getService("tools.space.visitors")).toEqual(new Map());
+        expect(tree.getService("tools.space.visitors")).toHaveProperty("get");
         expect(tree.getService("context.source.space-remote")).toHaveProperty("create");
         expect(root.context.get?.("tools.space.visitors")).toBeUndefined();
       } finally { await tree.dispose(); }
@@ -47,20 +47,20 @@ describe("space-remote lifecycle", () => {
   it("provides the declared empty executor map and inert source without a Host port", () => {
     const harness = fakeContext();
     apply(harness.ctx);
-    expect(harness.services["tools.space.visitors"]).toEqual(new Map());
+    expect(harness.services["tools.space.visitors"]).toHaveProperty("get");
     expect(harness.registered).toEqual([]); expect(harness.sources).toMatchObject([{ kind: "space-remote", roles: ["main"] }]);
     const source = harness.sources[0] as unknown as { create?: () => { get: (...args: never[]) => unknown; fields: readonly string[] } };
     if (source.create) expect(source.create().fields).toEqual([]);
   });
   it("provides four executors without registering duplicate tools, and releases them on dispose", async () => {
-    const harness = fakeContext({ online: () => true, call: async () => null, snapshot: async () => ({}), turnContext: () => undefined });
+    const harness = fakeContext({ online: () => true, call: async () => null, snapshot: async () => ({}) });
     apply(harness.ctx);
     expect(harness.registered).toEqual([]);
     const map = harness.services["tools.space.visitors"] as Map<string, unknown>;
-    expect([...map.keys()]).toEqual(["message_agents", "board_read", "board_update", "send_file"]);
+    for (const name of ["message_agents", "board_read", "board_update", "send_file"]) expect(map.get(name)).toHaveProperty("execute");
     expect(harness.sources).toMatchObject([{ kind: "space-remote" }]);
     expect(harness.sources[0]).not.toHaveProperty("roles");
     await harness.dispose();
-    expect(map.size).toBe(0);
+    expect(map.get("message_agents")).toBeUndefined();
   });
 });

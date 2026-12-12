@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { it, expect, vi } from "vitest";
 import { createCordisRoot } from "@actspace/cordis-adapter";
 import { HOST_METHOD_SPECS, HostRequestError } from "@actspace/shared/host-protocol";
-import { HostDesk } from "../desk.js";
 import { HostRpc, HostMethodRegistry, createHostRpc, type HostRpcOptions } from "../rpc.js";
 import { backgroundTasksPlugin } from "../plugins/backgroundTasks.js";
 import { fixtureRpc } from "./rpc-fixture.js";
@@ -32,8 +31,8 @@ it("publishes only explicitly mounted global plugins and validates both registra
   await expect(registry.resolve("tasks.stopBackground")({}, {...caller,deviceId:""})).rejects.toMatchObject({kind:"UNAUTHENTICATED"});
   remove();
   expect(dispatcher.capabilities()).toEqual({});
-  const rpc = createHostRpc(options({}, { registry, desk:{}, artifacts:{}, hand:{}, resolveArtifact:vi.fn() }));
-  expect(Object.keys(rpc.capabilities())).toHaveLength(50);
+  const rpc = createHostRpc(options({}, { registry,  artifacts:{}, hand:{}, resolveArtifact:vi.fn() }));
+  expect(Object.keys(rpc.capabilities())).toHaveLength(47);
   const core = [
     "host.describe", "host.observe", "host.unobserve", "approvals.list", "approvals.decide",
     ...["archiveMany","browse","create","describeContextPanel","fork","getPreview","interruptSubagent",
@@ -45,7 +44,7 @@ it("publishes only explicitly mounted global plugins and validates both registra
   const extras = {
     hand:["hand.call","hand.cancel","hand.evaluate","hand.result","hand.tools"],
     artifacts:["artifacts.describe","artifacts.read","files.reference"],
-    resolveArtifact:["artifacts.resolvePath"], desk:["desk.pending","desk.reply","files.place"],
+    resolveArtifact:["artifacts.resolvePath"],
   };
   expect(Object.keys(rpc.capabilities()).sort()).toEqual([...core,...Object.values(extras).flat()].sort());
   rpc.dispose();
@@ -94,10 +93,10 @@ it("resolves capability in the target Cordis composition, holds its lease, and f
 it("requires workspace authority even for an exact configured path", async () => {
   const createMainSession = vi.fn(), reference = vi.fn(), take = vi.fn();
   const rpc = fixtureRpc(options({createMainSession,inspectSession:async()=>({workspaceRoot:"/example", space:{}})},
-    {workspace:undefined,artifacts:{reference},desk:{},uploads:{take}}));
+    {workspace:undefined,artifacts:{reference},uploads:{take}}));
   await expect(rpc.dispatch("sessions.create",{workspaceId:"main"},caller)).rejects.toMatchObject({kind:"MISSING_CAPABILITY"});
   await expect(rpc.dispatch("files.reference",{sessionId:"s",path:"doc"},caller)).rejects.toMatchObject({kind:"MISSING_CAPABILITY"});
-  await expect(rpc.dispatch("files.place",{sessionId:"s",uploadId:"u",name:"doc"},caller)).rejects.toMatchObject({kind:"MISSING_CAPABILITY"});
+  expect(rpc.capabilities()).not.toHaveProperty("files.place");
   for (const action of [createMainSession, reference, take]) expect(action).not.toHaveBeenCalled();
 });
 
@@ -114,7 +113,7 @@ it("never substitutes grouped title matches for unavailable full-text search", a
 });
 
 it("applies each named session and decision union, and bounds requested windows", async () => {
-  const readSessionObservation = vi.fn(), decide = vi.fn(), getSessionPage = vi.fn(async () => ({items:["match"]}));
+  const readSessionObservation = vi.fn(async () => ({ snapshot: { historyGeneration: 0 } })), decide = vi.fn(), getSessionPage = vi.fn(async () => ({items:["match"]}));
   const rpc = fixtureRpc(options({readSessionObservation}, { approvals:{decide},contextHistory:{getSessionPage} }));
   const filter = { search:"query",limit:3,pinned:false,after:"p" };
   expect(await rpc.dispatch("sessions.browse",filter,caller)).toEqual({items:["match"]});
@@ -124,6 +123,8 @@ it("applies each named session and decision union, and bounds requested windows"
   expect(readSessionObservation).toHaveBeenCalledWith({...session,afterSeq:-1,includeToolDetails:true,maxWindowBytes:262144,maxWindowEvents:7});
   await rpc.dispatch("sessions.page",{...session,beforeSeq:2,maxWindowEvents:500,maxWindowBytes:700},caller);
   expect(readSessionObservation).toHaveBeenLastCalledWith({...session,beforeSeq:2,maxWindowEvents:100,maxWindowBytes:700});
+  readSessionObservation.mockResolvedValueOnce({ snapshot: { historyGeneration: -1 } });
+  await expect(rpc.dispatch("sessions.page", session, caller)).rejects.toMatchObject({ kind: "INCOMPATIBLE_PROTOCOL" });
   for (const input of [{afterSeq:-2},{includeToolDetails:1},{maxWindowEvents:0},{maxWindowBytes:2.5}])
     await expect(rpc.dispatch("sessions.page",{...session,...input},caller)).rejects.toBeInstanceOf(HostRequestError);
   for (const patch of [{title:"x"},{permissionMode:"default"},{mode:["chat"]},{}])
@@ -142,7 +143,7 @@ it("archives distinct sessions, changes workspaces, previews and opens and lists
     inspectSession:async()=>({sessionId:"s",workspaceRoot:"/old"}), updateSessionMetadata, updateSessionWorkspace,
     readSessionProjectionValue:async()=>undefined, openSideChat:async(parent:string,id:string)=>({
       snapshot:{sessionId:id},inheritedTurnCount:parent==="s"?3:0,runningTurnExcluded:true}),
-    readSessionProjection:async({sessionId}:{sessionId:string})=>({sessionId}),
+    readSessionProjection:async({sessionId}:{sessionId:string})=>({sessionId,snapshot:{historyGeneration:0}}),
     listSessions:async()=>["b","a","c","d"].map(sessionId=>({sessionId,createdAt:sessionId,metadata:{archived:sessionId==="c"},
       lineage:{origin:"side-chat",parentSessionId:sessionId==="d"?"other":"s"}})),
   }));
@@ -152,7 +153,7 @@ it("archives distinct sessions, changes workspaces, previews and opens and lists
   expect(await rpc.dispatch("sessions.setWorkspace",{...session,workspaceId:"main"},caller)).toEqual({ok:true});
   expect(updateSessionWorkspace).toHaveBeenCalledWith("s","/example");
   expect(await rpc.dispatch("sessions.getPreview",session,caller)).toEqual({...session,workspaceRoot:"/old",contextSnapshot:null});
-  expect(await rpc.dispatch("sessions.openSideChat",parent,caller)).toMatchObject({session:{sessionId:expect.any(String)},inheritedTurnCount:3,runningTurnExcluded:true});
+  expect(await rpc.dispatch("sessions.openSideChat",parent,caller)).toMatchObject({session:{sessionId:expect.any(String),snapshot:{historyGeneration:0}},inheritedTurnCount:3,runningTurnExcluded:true});
   expect(await rpc.dispatch("sessions.listSideChats",parent,caller)).toMatchObject([{id:"a",sideChatParentId:"s"},{id:"b"}]);
 });
 
@@ -216,7 +217,7 @@ it("binds all four context reads to versioned entries and checks UTF-8 byte offs
   expect(releaseContext).toHaveBeenCalledWith("s","consumer");
 });
 
-it("does not scan old tasks on lookup, resubmission and continuation routing", async () => {
+it("does not scan old tasks on lookup, resubmission", async () => {
   let reads = 0;
   const rows: { taskId:string; submissionId:string; content:unknown; continuationOf?:string }[] =
     Array.from({length:20000},(_,i)=>({taskId:String(i),submissionId:String(i),content:"hello"}));
@@ -224,36 +225,15 @@ it("does not scan old tasks on lookup, resubmission and continuation routing", a
     get(target,key) { if (/^\d+$/.test(String(key))) reads++; return Reflect.get(target,key); },
   });
   const snapshot = {sessionId:"s",revision:1,tasks,runs:[{state:"running",taskId:"19999"}]};
-  const online = vi.fn(() => true);
-  const desk = new HostDesk({online,publish(){}});
-  const track = () => desk.track(snapshot as unknown as import("@actspace/shared/runtime-v2").TaskSnapshot);
   const rpc = fixtureRpc(options({taskCommand:async()=>({snapshot}),submitTask:async()=>({accepted:true})}));
   const lookup = {sessionId:"s",submissionId:"19999"};
-  await rpc.dispatch("tasks.lookup",lookup,caller); track();
+  await rpc.dispatch("tasks.lookup",lookup,caller);
   reads = 0;
   for (let i=0;i<10;i++) {
     expect(await rpc.dispatch("tasks.lookup",lookup,caller)).toMatchObject({task:{taskId:"19999"}});
     expect(await rpc.dispatch("tasks.submit",{...lookup,content:"hello"},caller)).toMatchObject({accepted:true});
-    track();
   }
   expect(reads).toBeLessThan(100);
-  reads = 0;
-  for (const id of ["a","b"]) {
-    tasks.push({taskId:id,submissionId:id,content:{spaceReturn:{spaceId:"sp",deviceId:"device-"+id,context:{system:id}}}});
-    if (id==="a") snapshot.runs.push({state:"running",taskId:id});
-    snapshot.revision++; track();
-    expect(desk.route("s")?.taskId).toBe("a");
-  }
-  tasks.push({taskId:"continue",submissionId:"wake",continuationOf:"a",content:"wake"});
-  for (const taskId of ["continue","b"]) {
-    snapshot.runs.push({state:"running",taskId});
-    snapshot.revision++; track();
-    const id = taskId==="continue" ? "a" : "b";
-    expect(desk.turnContext("s")).toEqual({system:id});
-    expect(desk.online("s")).toBe(true);
-    expect(online).toHaveBeenLastCalledWith("device-"+id);
-  }
-  expect(reads).toBeLessThan(30);
   tasks.length = 0; snapshot.revision++;
   expect(await rpc.dispatch("tasks.lookup",lookup,caller)).toMatchObject({task:null});
 });

@@ -1,21 +1,30 @@
-import type { RuntimeDesktopSessionProjection, RuntimeSessionObservation, RuntimeSessionSnapshot } from "@actspace/shared/runtime-v2";
+import type { RuntimeDesktopSessionProjection, RuntimeEventWindow, RuntimeSessionObservation, RuntimeSessionSnapshot } from "@actspace/shared/runtime-v2";
 import { remoteSessionKey } from "./session-router";
+import { hasHistoryGeneration } from "@actspace/shared/host-protocol";
+
+function validCursor({ fromSeq, beforeSeq }: RuntimeEventWindow) {
+  return Number.isSafeInteger(fromSeq) && fromSeq >= 0 && beforeSeq === (fromSeq === 0 ? null : fromSeq);
+}
 
 /** Only explicit transcript reads need the whole conversation. Keep the newest projection and
  * collect the window-scoped facts in a single pass, including turns split by the byte limit. */
 export async function fullConversation(read: (beforeSeq?: number) => Promise<RuntimeSessionObservation>) {
   const latest = await read();
   if (!latest.window) throw new Error("Host omitted session history window");
+  if (!hasHistoryGeneration(latest.snapshot)) throw new Error("会话历史缺少代次");
   let first = latest.window;
-  if (first.beforeSeq == null) return latest;
+  if (!validCursor(first)) throw new Error("会话历史分页不完整");
+  if (first.beforeSeq === null) return latest;
   const windows = [first], snapshots = [latest.snapshot];
   const deferred = new Set(latest.deferredToolCalls);
-  while (first.beforeSeq != null && first.beforeSeq > 0) {
+  while (first.beforeSeq !== null) {
     const before = first.beforeSeq;
     const page = await read(before);
+    if (!hasHistoryGeneration(page.snapshot) || page.snapshot.historyGeneration !== latest.snapshot.historyGeneration)
+      throw new Error("会话历史已变更，请重新读取");
     const window = page.window;
     if (page.sessionId !== latest.sessionId || !window?.events.length || window.throughJournalSeq !== before - 1 ||
-        window.fromSeq >= before || (window.beforeSeq != null && window.beforeSeq >= before))
+        window.fromSeq >= before || !validCursor(window))
       throw new Error("会话历史分页不完整");
     windows.push(window);
     snapshots.push(page.snapshot);

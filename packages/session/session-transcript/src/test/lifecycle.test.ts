@@ -18,7 +18,7 @@ function event(seq: number, type: string, data: Record<string, unknown>, surface
 }
 const userMessage = (seq: number, text: string) => event(seq, "user/message", { messageId: `m${seq}`, content: text }, { kind: "append" });
 function header(sessionId: string, lineage: SessionHeaderV1["lineage"] = null): SessionHeaderV1 {
-  return { recordKind: "header", format: "actspace-session", formatVersion: 1, backend: "raw-jsonl", backendSchemaVersion: 1, sessionId, createdAt: at, lineage, createdWith: { profileId: "test", runtimeContractVersion: "2", manifestDigest: "d", plugins: [], codecSetDigest: "c" } } as SessionHeaderV1;
+  return { recordKind: "header", format: "actspace-session", formatVersion: 1, backend: "raw-jsonl", backendSchemaVersion: 1, historyGeneration: 0, sessionId, createdAt: at, lineage, createdWith: { profileId: "test", runtimeContractVersion: "2", manifestDigest: "d", plugins: [], codecSetDigest: "c" } };
 }
 
 type Fixture = { header: SessionHeaderV1; events: SessionEventEnvelopeV1[]; open: boolean };

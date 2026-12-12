@@ -13,6 +13,8 @@ export type DeliveryRow =
       readonly sessionId: string;
       /** 成员才有；协调 Agent 的会话没有。 */
       readonly agentId?: string;
+      readonly memberId?: string;
+      readonly sha256?: string;
       /** 文件的绝对路径。 */
       readonly path: string;
       readonly at: string;
@@ -28,6 +30,8 @@ const keyOf = (callId: string, path: string) => `${callId}\u0000${path}`;
 export class SpaceDeliveries {
   readonly #log: AppendOnlyJsonl<DeliveryRow>;
   /** callId + 路径，去重用。大小 = 这个 Space 交付过的（调用, 文件）数，随记录文件一起增长，很小。 */
+  readonly #received = new Map<string, DeliveryEntry>();
+  received(id: string) { return this.#received.get(id); }
   readonly #seen = new Set<string>();
   /** 按绝对路径合并：每个路径只留最近一次交付。大小 = 交付过的不同文件数。 */
   readonly #latest = new Map<string, DeliveryEntry>();
@@ -48,6 +52,7 @@ export class SpaceDeliveries {
     return this.#log.close();
   }
   #fold(row: DeliveryRow): void {
+    if (row.from) this.#received.set(row.callId,row);
     this.#seen.add(keyOf(row.callId, row.path));
     const current = this.#latest.get(row.path);
     // 同一时刻（毫秒）的两次交付取后写的。
@@ -58,7 +63,7 @@ export class SpaceDeliveries {
     sessionId: string,
     agentId: string | undefined,
     files: readonly PresentedFile[],
-    from?: { readonly hostId: string },
+    from?: { readonly hostId: string; readonly memberId: string; readonly sha256: string },
   ): Promise<number> {
     let written = 0;
     for (const file of files) {
@@ -75,7 +80,7 @@ export class SpaceDeliveries {
             path: file.path,
             at: file.at,
             callId: file.callId,
-            ...(from ? { from: { hostId: from.hostId } } : {}),
+            ...(from ? { from: { hostId: from.hostId }, memberId: from.memberId, sha256: from.sha256 } : {}),
           },
           (row) => this.#fold(row),
         );

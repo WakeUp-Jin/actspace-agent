@@ -55,7 +55,7 @@ export function apply(ctx: CordisContext): void {
         return spaceToolPlan(header.space, owned);
       }
       const plan = spaceToolPlan(undefined, owned);
-      if (header.space?.role !== "worker" || !visitors()?.size || port?.route(sessionId)?.spaceId !== header.space.spaceId) return plan;
+      if (header.space?.role !== "worker" || !port || header.space.binding?.spaceId !== header.space.spaceId || !visitors()?.get("message_agents")) return plan;
       return { ...plan, active: true, visitor: true, role: header.space.role, spaceId: header.space.spaceId,
         tools: [...plan.tools, ...SERVER_WORKER_TOOL_DEFINITIONS.map(item => item.name)] };
     },

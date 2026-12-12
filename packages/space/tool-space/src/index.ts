@@ -33,3 +33,4 @@ export {
   workerRoleTextForCommands,
 } from "./texts.js";
 export * from "./definitions.js";
+export { createSpaceOperations } from "./tools.js";

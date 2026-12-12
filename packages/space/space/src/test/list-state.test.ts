@@ -224,7 +224,7 @@ describe("has-result survives a restart", () => {
     const taskId = "resume";
     await event(session, "plugin/actspace.agent-service/task", {
       op: "restart", sessionId, taskId, submissionId: "restart:" + prior, runId: prior,
-      continuationOf: "original", attempt: 1, messageId: "notice:" + prior, observe: false,
+      continuationOf: "original", attempt: 1, messageId: "notice:" + prior,
     });
     expect(sessionFacts(session).notifications.filter(n => n.wake)).toHaveLength(0);
     await event(session, "plugin/actspace.agent-service/run", { sessionId, op: "start", runId: "second", taskId });
@@ -249,7 +249,7 @@ describe("has-result survives a restart", () => {
     await restarted.start();
     expect(await status(restarted)).toBe("has-result");
     // Viewing it clears it, and the mark is written to the Space's own store.
-    restarted.markViewed(id);
+    restarted.markViewed(s.id, id);
     await vi.waitFor(async () => expect(await status(restarted)).toBe("idle"));
     await vi.waitFor(async () =>
       expect(JSON.parse(await readFile(homePath(f.root, "spaces", s.id, "viewed.json"), "utf8"))).toEqual({
@@ -283,7 +283,7 @@ describe("has-result survives a restart", () => {
     await finish(session, run, "completed");
     await f.service.sessionChanged(id);
     expect((await f.service.get(s.id))!.coordinator.status).toBe("has-result");
-    f.service.markViewed(id);
+    f.service.markViewed(s.id, id);
     await vi.waitFor(async () => expect((await f.service.get(s.id))!.coordinator.status).toBe("idle"));
     await vi.waitFor(async () => expect(await readFile(homePath(f.root, "spaces", s.id, "viewed.json"), "utf8")).toContain(run));
     const { writeFile } = await import("node:fs/promises");
@@ -296,10 +296,10 @@ describe("has-result survives a restart", () => {
   it("ignores markViewed for a session that is in no Space, and for a deleted Space", async () => {
     const f = await fixture(),
       s = f.detail.space;
-    f.service.markViewed("not-a-session");
+    f.service.markViewed(s.id, "not-a-session");
     const id = s.members[0].sessionId;
     await f.service.delete(s.id);
-    f.service.markViewed(id);
+    f.service.markViewed(s.id, id);
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(f.errors).toEqual([]);
     await expect(readFile(homePath(f.root, "spaces", s.id, "viewed.json"), "utf8")).rejects.toMatchObject({ code: "ENOENT" });

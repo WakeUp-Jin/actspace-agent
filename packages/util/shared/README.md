@@ -2,11 +2,24 @@
 
 跨进程协议、会话投影、桌面桥和公共数据类型。包不依赖应用和插件。服务插件从 `@actspace/shared/host-protocol` 引用协议，桌面从 `@actspace/shared/desktop-bridge` 引用桥。会话日志事件和任务从 `@actspace/shared/runtime-v2` 引用。
 
-## V1 契约入口
+## 会话历史代次
+
+`HostSessionSnapshot.historyGeneration` 是必填的非负安全整数。同一来源服务、同一会话的历史从 0 开始，每次编辑重发成功重写时加一。追加、改名、观察重连和服务重启保持原值。只拼接同代页面。收到更新的代次时，旧代次的全部查询页和迟到响应都失效。
+
+| Host 返回 | 代次位置 |
+| --- | --- |
+| `sessions.page`（`HostSessionPage`）、`sessions.tool` | `snapshot.historyGeneration` |
+| `sessions.observe` | `snapshot.observation.snapshot.historyGeneration` |
+| `sessions.create`、`sessions.fork`、`sessions.update` | `historyGeneration` |
+| `sessions.openSideChat` | `session.snapshot.historyGeneration` |
+
+桌面 `sessions.get`、`getPage`、`getProjectionSnapshot`、`getObservation` 从 `sessions.page` 取数，保留 `snapshot.historyGeneration`。参见[比较样例](contract-tests/session-history.ts)、[契约断言](contract-tests/host-protocol.types.ts)和[运行时校验](src/test/session-history.test.ts)。
+
+## 契约入口
 
 | 需要查什么 | 唯一登记处 | 用法 |
 | --- | --- | --- |
-| 渲染进程的成员、通道和输入输出 | [desktopBridgeContract](src/desktop-bridge/contract.ts) | 29 组，201 个调用、19 个事件、4 个单向发送、2 个本地成员 |
+| 渲染进程的成员、通道和输入输出 | [desktopBridgeContract](src/desktop-bridge/contract.ts) | 29 组，204 个调用、19 个事件、4 个单向发送、2 个本地成员 |
 | 每个成员的去向 | [desktopBridgeRoutes](src/desktop-bridge/routes.ts) | 以 `领域.成员` 索引，`DesktopBridgeRouteMap` 检查漏项、错名和目标 |
 | 协议方法、参数、结果和登记策略 | [HOST_METHOD_SPECS](src/host-protocol/index.ts) | `HostMethod`、`HostParams<M>`、`HostResult<M>`、`HostCall<M>`、`HostMethodRegistration<M, Context>` |
 | 启动、恢复、锁、设备 | [control.ts](src/host-protocol/control.ts) | `HostHelloParams`、`HostHello`、`HostRecoveryStatus`、`DesktopHostStart` 和 `DesktopHostStartupResult` |
@@ -68,11 +81,12 @@
 - 会话图片按会话和制品编号读取。只有同机认证的客户端能用 `artifacts.resolvePath` 取得校验后的原件路径供系统打开、复制路径或定位。禁止转发。复制图像本身走制品分块。
 - Markdown 写回只有 `workspaces.writeMarkdownFile` 提交。短请求传 `content`。若序列化帧超过限制，先用 `workspaces.beginMarkdownWrite` 绑定连接、目标、UTF-8 总字节和整篇 SHA-256，取得 `writeId` 和起始偏移。用 `workspaces.writeMarkdownChunk` 顺序发送不超过 256 KiB 的原始字节，附 base64 内容、字节偏移和块摘要。每次应答给出下次偏移。最后提交同一目标与 `writeId`，省略 `content`。服务校验归属、完整性和目标后原子写回。失败或取消时调用 `workspaces.abortMarkdownWrite`，过期和断连也须释放。此流程无需会话。
 
-### 实例和 Desk 回程
+### 实例和成员面板
 
 - 服务默认实例 `DEFAULT_AGENT_ID` 是 `agt_main`，用官方 `main` 组合。名册存储不持久化 `runnable`。协议列表、单条、详情、watch 初值和名册推送里的记录必须实时提供该值。无模型也列出，明确标为不可运行。删除预览的 `busySessionIds` 包含运行中、排队和待续会话，任一非空都拒绝删除。引擎检测独立返回安装可用性、可否运行、可用成员工具名和审批支持。
-- 来访会话用 `sessions.create` 同时交 `agentId` 与 `spaceMember`。未指定实例时解析默认编号。服务用本机名册解析记录，再调用 `isInvitableAgent` 核对编号、全局范围、运行状态和来源。拒绝只读导入、外部引擎、局部或不可用实例。
-- [DeskMethodMap](src/host-protocol/desk.ts) 关联四种调用的业务参数和成功结果。发起方用 `parseDeskOperation(method, params)` 校验。答复只交 `callId` 和 `result` 或 `error`。用 `parseDeskReplyParams(raw, lookup)` 校验，lookup 按编号查当前设备仍有效且任务匹配的待办。由已保存的方法、看板分区、操作和实体编号决定允许的结果。成功值依次是送达回执、看板视图、任务或通知视图、文件路径。RPC 的最终回执为 null。
+- 本机和远程成员都由所属 Space 接收 `spaces.sendMember`、`spaces.stopMember` 和 `spaces.setMemberPermission`。成功时分别返回原调用号、停止的调用号列表、生效权限和版本。入参中的 `agentId` 取自成员记录。见[类型样例](contract-tests/service-calls.ts)。
+- `spaces.markViewed({spaceId, viewId})` 的 `viewId` 对远程成员取 `binding.memberId`，对本机成员和协调者取会话号。加入前，`MemberCapabilities.userForwarding` 与 `output` 同时成立才能查看过程，与 `approvals` 同时成立才能答审批。
+- 来访会话由执行方按绑定建立。`MemberEnsureReceipt`、`CallReceipt` 的 `workDir` 供展示，地址只含服务、实例和可选会话号。成员回程和文件交付走 [MemberOperation](src/host-protocol/calls.ts)，文件用同一交付编号查询结果。
 
 ## 检查
 

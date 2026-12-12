@@ -2,27 +2,20 @@
 
 本文规定别的服务上的 Space 成员怎么工作：成员是一个地址，Space 通过调用让它干活，它的 Space 工具怎么回到 Space 所在的服务，它的审批由谁保管、谁能答。
 
-> 状态：**设计规范和执行计划已写（2026-12-12）。P0 验证已完成，尚未实现。**
+> 2026-12-12，V2 的 Space 成员、调用、文件和审批已接入服务。桌面端的交互验收由 C 包记录。
 
 相关文档：概念决定见 [03 服务与客户端边界设计](03-服务与客户端边界设计.md)（决定 29、34、35、36、37、40、45）。调用的全过程见 [V2-03 地址和调用](服务边界-V2-03-地址和调用.md)。连接、发件箱和转发见 [V2-02 连接和凭证](服务边界-V2-02-连接和凭证.md)。被取代的上一份设计是 [服务器上的 Agent 进 Space](../多智能体协作/agent-space-服务器Agent.md)。
 
 ## 1. 现在
 
-V1 做完以后，服务器成员的做法没变，只是代码从 Electron 主进程搬进了 Mac 的服务：
-
 | 事项 | 现在 | 位置 |
 | --- | --- | --- |
-| 成员是什么 | 一条本机会话。服务器上另有一条 `spm-<本机会话编号>` | `packages/space/space` |
-| 怎么让它跑 | 本机会话开一轮，远程运行器替它在服务器上提交任务并一直观察 | `packages/server-agent/remote-runner/src/turn.ts` |
-| 过程 | 远程运行器把服务器的步骤、请求、消息、工具调用、用量、审批事件抄进本机会话（`mirrorEvent`） | 同上 |
-| Space 读成员状态 | 读本机会话的事实（`sessionFacts`） | `packages/space/space/src/session-state.ts` |
-| Space 管成员的运行 | `SpaceRuntimePort`：新建、设权限、打开、叫醒、停止、归档等，全部按本机会话编号 | `packages/space/space/src/ports.ts` |
-| 统计 | 按 `member.sessionId` 读本机日志的投影。在册的、已经移出的成员和它们的子会话都算，工具只取前几名 | `packages/util/shared/src/space/stats-fold.ts`、`packages/stats/stats-read-model/src/space-stats-query.ts` |
-| 服务器上的 Space 工具 | 服务器经 `desk` 通道问电脑，一般 60 秒超时，`send_file` 最长 10 分钟；没有设备订阅着就报不在线 | `packages/host/agent-host/src/desk.ts` |
-| 审批 | 服务器的「等审批」抄一份到本机，托盘读本机这份，只能选「允许一次」或「拒绝」。服务器本身支持「本会话都允许」，前提是请求带着可以复用的建议，抄的时候把建议清掉了 | `packages/server-agent/remote-runner/src/approval.ts` |
-| 发信的顺序 | 先送进各个收件人的本机信箱，再记消息预览，最后叫醒。消息记录里只有预览，补不出原信 | `packages/space/space/src/messages.ts` |
-| 发文件 | 服务器的 `files.place` 要求有 `desk`，还要按会话查得到 Space 的登记；上传要先有会话。反过来服务器成员的工具借本机那条成员会话拿入口令牌 | `packages/host/agent-host/src/rpc.ts`、`packages/connections/connections/src/server-agents.ts` |
-| 界面 | 成员面板按 `member.sessionId` 打开。托盘按会话查等着的审批，只能提交「允许一次」或「拒绝」，「完全权限」是另外改权限模式 | `apps/desktop/src/renderer/components/space/` |
+| 成员 | 本机成员用本机会话。远程成员按配对、Space、成员和实例绑定，首次调用或发文件时分配执行会话 | `packages/space/space/src/members.ts` |
+| 状态与结果 | 连接和任务计数分别显示。结果、取消通知和十分钟提醒按稳定编号入箱，投递和叫醒各自记进度 | `packages/space/space/src/service.ts`、`packages/connections/connections/src/calls.ts` |
+| 过程 | 执行端持有日志，调用端按地址观察和分页 | `packages/connections/connections/src/forward.ts` |
+| 统计 | 本机读日志投影，远程汇总各绑定的调用结果，保留已移出成员的用量 | `packages/stats/stats-read-model/src/space-stats-query.ts` |
+| 工具和文件 | 执行端按当前任务取回程。所属 Space 核对绑定和调用后处理消息、看板、文件 | `packages/space/space/src/member-tools.ts` |
+| 审批 | 执行端裁决并持久化决定、权限和版本。调用方按收据同步，断线后能重查 | `packages/connections/connections/src/incoming.ts`、`packages/host/agent-host/src/approval.ts` |
 
 ## 2. 成员是一个地址
 
@@ -120,7 +113,7 @@ V2 只改桌面四处（决定 45、51）。本节两处是按地址打开面板
 
 ## 4. 统计
 
-Space 统计现在按成员的本机会话编号去读日志的投影。远程成员没有本机会话，改成两个来源相加：
+Space 统计合并两个来源。
 
 | 成员 | 来源 |
 | --- | --- |
@@ -171,7 +164,7 @@ Mac 的应用关着、服务器还在干活的情况会比以前常见（决定 
 | 远程成员 → Space | 请求里带文件的说明和哈希，Space 所在的服务用现有的分块读取把内容读过来，校验哈希 |
 | Space → 远程成员 | Space 所在的服务用现有的分块上传把内容传过去，再放到对方的工作目录 |
 
-沿用 `artifacts.read`、`uploads.*` 和 `files.place`。第一次先发文件时只核对绑定和交付编号，不要求已有调用。来访成员用工具发送时还按第 5.2 节核对原调用。不再查 `desk` 或借本机会话拿令牌。保留协调 Agent 的发送限制和单文件 20 MiB 上限。先写临时文件，校验摘要再放置，按交付编号去重、入库。
+成员文件交付只走 `MemberOperation`。远程成员发 `file.send`，所属 Space 用 `file.read` 分块取回。所属 Space 发给远程成员时，用 `file.upload` 分块上传，再用 `file.place` 放置。双方都用 `file.lookup` 按交付编号查结果。底层复用制品读取和暂存实现，普通用户的 `artifacts.read` 和 `uploads.*` 不参与这条链路。第一次先发文件时只核对绑定和交付编号，不要求已有调用。来访成员用工具发送时还按第 5.2 节核对原调用。保留协调 Agent 的发送限制和单文件 20 MiB 上限。先写临时文件，校验摘要再放置，按交付编号去重、入库。
 
 没接到请求和结果未知要分清。传到一半超时，按交付编号查有没有收到，不能直接再放一份。
 
@@ -249,7 +242,7 @@ Mac 的应用关着、服务器还在干活的情况会比以前常见（决定 
 
 | 删掉 | 原因 |
 | --- | --- |
-| `packages/server-agent/remote-runner` | 观察和抄记录由调用代替 |
+| 远程运行器 `remote-runner` 和旧端口 `server-agents.ts` | 观察和抄记录由调用代替 |
 | `ApprovalMirror` | 审批不再抄 |
 | 远程成员的本机会话，以及 `request/header.remote`、`interruptedRemoteTurnOf`、`remoteSessionOf` | 没有本机会话了。断线后接着跑靠调用记录 |
 | `desk` 通道的 Space 方法表（`space.message`、`space.board`、`space.boardUpdate`、`space.receiveFile`） | 改成对端服务的请求 |
@@ -279,18 +272,18 @@ Mac 的应用关着、服务器还在干活的情况会比以前常见（决定 
 
 ## 10. 动手前要核实的
 
-标「要实验」的项目要实测。
+下表保留开工前的调查和实验要求。V2 的执行端审批实验见 `scripts/test/v2-member-approval.test.mjs`，重启实验见 `scripts/test/v2-space-restart.test.mjs`，归档和多实例实验见 `packages/space/space/src/test/member-calls.test.ts`。
 
 | 事项 | 为什么 | 查到的 |
 | --- | --- | --- |
 | 面板按什么打开 | 远程成员没有本机会话 | 按地址打开，第一次调用前显示空面板（决定 45） |
-| 托盘选项 | 现在只交允许一次或拒绝 | 按第 6.4 节补两项，执行方接上会话许可 |
+| 托盘选项 | 原来只交允许一次或拒绝 | 按第 6.4 节补两项，执行方接上会话许可 |
 | Space 里还有哪些地方直接用了 `member.sessionId` | 调查时列了状态、统计、结果通知、停止 | 见下面的表。只搜 `member.sessionId` 会漏掉用别的变量名取的地方 |
-| 「完全权限」怎么同步 | 两头可能断线 | `packages/host/agent-host/src/rpc.ts` 里的 `approvals.decide` 成功只返回 `null`。P0 实测两端同时答只记一个决定。原型补上第 6.4 节的版本收据，丢回执后能查回生效权限。裁决和落盘之间崩溃未覆盖 |
-| 两次调用共用一个成员会话 | 甲还在跑，乙已经排队 | P0 实测现在只按会话存上下文，乙会覆盖甲。按第 5.2 节跟着任务取才能分开 |
+| 「完全权限」怎么同步 | 两头可能断线 | 执行方把决定、生效权限、版本和同步任务一起提交。两端同时答只记一个决定。提交前中止没有收据，提交后写会话前中止可以按原编号查询并补写一次。普通非成员会话仍回 `null` |
+| 两次调用共用一个成员会话 | 甲还在跑，乙已经排队 | P0 当时只按会话存上下文，乙会覆盖甲。按第 5.2 节跟着任务取才能分开 |
 | 第一次确认前怎么认成员 | 还没有会话编号 | 按第 2.1、5.2 节的绑定和原调用反查 |
 | 远程成员的工作目录 | 发文件也能先建会话 | 由执行方在建会话时定，后续共用 |
-| 归档 Space 时对方连不上 | 对方还留着原会话 | 第 2.6 节。记下待归档，重连后补做（决定 53）。要实验，丢确认再恢复 |
+| 归档 Space 时对方连不上 | 对方还留着原会话 | 按第 2.6 节持久化待归档。重连时丢确认再恢复，复验确认原号重送且先归档后恢复 |
 | 移出成员和改权限 | 只有反向调用权限时也要能管理自己的绑定 | 第 2.1、2.2 节。先停用再处理积压。单独改权限走「设置成员权限」 |
 | 哪一行显示开关 | 一台服务器有多个实例 | 第 2.7 节。只有默认 Agent 成员显示。要实验，两个实例同时在场时切成手，核对甲、乙、丙和取消通知 |
 

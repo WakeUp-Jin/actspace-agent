@@ -79,7 +79,7 @@ export function restartState(session: SessionHandle): State {
           state.pending.set(d.taskId, d);
           state.interrupted = undefined;
           for (const [id, owner] of state.notices) if (owner === d.continuationOf) state.notices.set(id, d.taskId);
-          if (!d.observe) state.unsent.set(d.messageId, d.taskId);
+          state.unsent.set(d.messageId, d.taskId);
           break;
         case "cancel": retireRestart(state, d.taskId); break;
         case "start":
@@ -101,9 +101,13 @@ export function restartState(session: SessionHandle): State {
           }
           state.active = undefined;
           break;
+        case "operation-start":
+          // Operations consume the task without a Run. Even a torn expiry cannot claim mail again.
+          // finishOperation discards it normally, or open repairs the outstanding discards.
+          retireRestart(state, d.taskId);
+          break;
         case "operation-finish":
           if (d.outcome !== "completed") state.paused ||= d.outcome === "failed" ? "failure" : "manual";
-          retireRestart(state, d.taskId);
           break;
       }
     } else if (event.type === "agent/inbox/spliced") {

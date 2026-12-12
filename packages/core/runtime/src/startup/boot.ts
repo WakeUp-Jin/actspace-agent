@@ -16,7 +16,7 @@ import type { EventCodec } from "@actspace/session-journal";
 import type { ToolPreparedEnvironment } from "@actspace/tool-runtime";
 import { LLM_SERVICE } from "@actspace/llm-service";
 import type { ResolvedComposition } from "@actspace/composition";
-import { discoverPluginCodecs, getService, provideService, type CodecModuleLoader, type CordisContext, type ServiceKey } from "@actspace/cordis-adapter";
+import { discoverPluginCodecs, getService, provideService, serviceKey, type CodecModuleLoader, type CordisContext, type ServiceKey } from "@actspace/cordis-adapter";
 import { cleanupFailedStartup, inspectCordisAdmission, StartupCleanupError } from "@actspace/cordis-adapter";
 import type { CordisAdmissionReport, CordisRootHandle } from "@actspace/cordis-adapter";
 import { bootDshCordis, createDshBootCandidate } from "@actspace/boot";
@@ -30,6 +30,8 @@ import { AGENT_RUNTIME_HOST_PORT_ID, type AgentRuntimeHostPort } from "../harnes
 import type { AgentRuntimeService } from "../harness/agent-runtime-plugin.js";
 import { HEADLESS_HOST_PORT_ID } from "@actspace/headless";
 import { SUBSCRIPTION_HOST_PORT } from "@actspace/subscription";
+import { CONNECTIONS } from "@actspace/connections/service-keys";
+import { HOST_APPLICATION_SERVICE, type HostApprovalBroker } from "@actspace/agent-host";
 import { SPACE_SERVICE } from "@actspace/space";
 import { BACKGROUND_TASK_HOST_SERVICE, createBackgroundTaskHost } from "@actspace/background-tasks";
 import { createNodeSandboxHostPort, SANDBOX_HOST_PORT_ID } from "@actspace/sandbox";
@@ -228,7 +230,19 @@ async function bootDshClaimedRuntime(options: BootRuntimeOptions): Promise<Boote
       onSandboxStatus: (status: import("@actspace/sandbox").SandboxStatus | undefined) => diagnostics.record(sandboxStatusDiagnostic(status)),
       host: options.host,
       agentForm,
-      toolEnvironment: options.toolEnvironment,
+      toolEnvironment: options.host.hostKind === "host" && options.toolEnvironment.approvalBroker
+        ? {
+          ...options.toolEnvironment,
+          sessionGrantCapability: options.toolEnvironment.sessionGrantCapability ?? true,
+          // An extension cannot nominate itself as an issuer of reusable grants.
+          trustedGrantAudiences: options.toolEnvironment.trustedGrantAudiences ?? new Set([
+            "actspace.filesystem-read\u0000filesystem-read\u00001",
+            "actspace.filesystem-search\u0000filesystem-search\u00001",
+            "actspace.filesystem-write\u0000filesystem-write\u00001",
+            "actspace.document\u0000document-read\u00001",
+            "actspace.shell-tools\u0000bash\u00001",
+          ]),
+        } : options.toolEnvironment,
       contextDisclosure: createContextHost(() => getService(runtimeContext, SESSION_RUNTIME_SERVICE), options.toolEnvironment),
       workspaceRoot: options.toolEnvironment.workspaceRoot,
       compositionDigest: composition.digest,
@@ -280,6 +294,12 @@ async function bootDshClaimedRuntime(options: BootRuntimeOptions): Promise<Boote
     // Space recovery (unread letters, interrupted runs) needs `agent.runtime`, so it starts here after the mount, not inside the plugin.
     // A service must finish both recovery passes before it can accept requests.
     if (options.host.hostKind === "host") {
+      const application = getService(context, HOST_APPLICATION_SERVICE);
+      const broker = getService(context, serviceKey<HostApprovalBroker>("host.approval"));
+      if (application) await getService(context, CONNECTIONS)?.calls.recoverApprovals(record => {
+        const write = () => application.applyMemberApproval(record);
+        return broker ? broker.applyRecorded(record.receipt.sessionId, record.decision, write) : write();
+      });
       await getService(context, SPACE_SERVICE)?.start();
       await agentRuntime.recoverSessions();
     } else startSpaceRecovery(getService(context, SPACE_SERVICE), (error) => diagnostics.record({ severity: "warning", source: "boot", code: "SPACE_START_FAILED", message: `Space recovery failed: ${error instanceof Error ? error.message : String(error)}` }));

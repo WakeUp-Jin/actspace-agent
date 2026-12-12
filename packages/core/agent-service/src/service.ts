@@ -28,7 +28,6 @@ export interface AgentServicePorts {
   acquire(harnessId: string, signal?: AbortSignal): RunLease | Promise<RunLease>;
   captureConfiguration?(session: SessionHandle): Promise<ExecutionConfiguration>;
   readConfiguration(session: SessionHandle, task?: TaskRecord): ExecutionConfiguration | Promise<ExecutionConfiguration>;
-  reconcileStops?(session: SessionHandle, taskId?: string): Promise<boolean | void>;
   hasPendingNotifications?(session: SessionHandle): boolean;
   onSnapshot?(sessionId: string, snapshot: TaskSnapshot): void;
   onFailure?(sessionId: string, error: unknown): void;
@@ -58,18 +57,29 @@ export class AgentService {
   readonly #settled = new Map<string, SessionRunManager>();
   /** Sessions a rewind holds: tasks may be accepted or cancelled, but no Run starts. */
   readonly #held = new Set<string>();
-  /** Short-lived wake preparation owns the handle until scheduling finishes; unread Inbox items do not. */
-  readonly #preparingWakes = new Map<string, number>();
+  /** Count overlapping submissions from before manager acquisition through the durable write and kick. */
+  readonly #scheduling = new Map<string, number>();
   #closed = false;
   #draining = false;
   #closing: Promise<void> | undefined;
   constructor(private readonly ports: AgentServicePorts) {}
 
-  async submit(sessionId: string, submissionId: string, content: RuntimeJsonValue, continuationOf: string | null = null): Promise<TaskReceipt> {
-    const manager = await this.#manager(sessionId);
-    await this.#admit(manager);
-    if (this.#draining) throw new Error("HOST_DRAINING");
-    return manager.submit(submissionId, content, continuationOf);
+  async #withScheduler<T>(sessionId: string, schedule: (manager: SessionRunManager) => Promise<T> | T): Promise<T> {
+    this.#scheduling.set(sessionId, (this.#scheduling.get(sessionId) ?? 0) + 1);
+    try {
+      return await schedule(await this.#manager(sessionId));
+    } finally {
+      const remaining = this.#scheduling.get(sessionId)! - 1;
+      if (remaining) this.#scheduling.set(sessionId, remaining);
+      else this.#scheduling.delete(sessionId);
+    }
+  }
+  submit(sessionId: string, submissionId: string, content: RuntimeJsonValue, continuationOf: string | null = null): Promise<TaskReceipt> {
+    return this.#withScheduler(sessionId, async manager => {
+      await this.#admit(manager);
+      if (this.#draining) throw new Error("HOST_DRAINING");
+      return manager.submit(submissionId, content, continuationOf);
+    });
   }
   /** Observe a provider-owned Run without taking recovery or scheduling ownership. */
   registerExternalLedger(ledger: TaskLedger): () => void {
@@ -97,7 +107,6 @@ export class AgentService {
   async cancel(sessionId: string, taskId: string, revision: number): Promise<TaskSnapshot> {
     const manager = await this.#manager(sessionId);
     const snapshot = await manager.ledger.cancel(taskId, revision);
-    await this.#confirmStop(manager, taskId);
     manager.kick(); return snapshot;
   }
   async move(sessionId: string, taskId: string, beforeTaskId: string, revision: number): Promise<TaskSnapshot> {
@@ -105,11 +114,12 @@ export class AgentService {
     const snapshot = await manager.ledger.move(taskId, beforeTaskId, revision);
     manager.kick(); return snapshot;
   }
-  async resume(sessionId: string, revision: number): Promise<void> {
-    const manager = await this.#manager(sessionId);
-    await this.#admit(manager);
-    if (this.#draining) throw new Error("HOST_DRAINING");
-    await manager.resume(revision);
+  resume(sessionId: string, revision: number): Promise<void> {
+    return this.#withScheduler(sessionId, async manager => {
+      await this.#admit(manager);
+      if (this.#draining) throw new Error("HOST_DRAINING");
+      await manager.resume(revision);
+    });
   }
   /** Throw `SessionAdmissionError` when the Session's owner has made it read-only; callers run this before any user write. */
   async admit(sessionId: string): Promise<void> { await this.#admit(await this.#manager(sessionId)); }
@@ -120,37 +130,29 @@ export class AgentService {
   }
   /** A background notification arrived; open a wake Run if the Session scheduler is idle. */
   wake(sessionId: string): void {
-    const manager = this.#sessions.get(sessionId);
-    if (!manager || this.#closed || this.#draining) return;
-    void manager.then(value => value.wake(), () => undefined);
+    if (!this.#sessions.has(sessionId) || this.#closed || this.#draining) return;
+    void this.#withScheduler(sessionId, manager => manager.wake()).catch(() => undefined);
   }
   /** Open a cold Session through normal recovery, prepare its model, then accept a wake task. */
   async wakeSession(sessionId: string, options: WakeSessionOptions = {}): Promise<void> {
     if (this.#closed) throw new Error("Agent service is closed");
     if (this.#draining) throw new Error("HOST_DRAINING");
-    this.#preparingWakes.set(sessionId, (this.#preparingWakes.get(sessionId) ?? 0) + 1);
-    try {
-      const manager = await this.#manager(sessionId);
+    await this.#withScheduler(sessionId, async manager => {
       await this.#admit(manager);
       await options.prepare?.(manager.ledger.session);
       if (this.#closed) throw new Error("Agent service is closed");
       if (this.#draining) throw new Error("HOST_DRAINING");
       await manager.wake(options);
-    } finally {
-      const remaining = this.#preparingWakes.get(sessionId)! - 1;
-      if (remaining) this.#preparingWakes.set(sessionId, remaining);
-      else this.#preparingWakes.delete(sessionId);
-    }
+    });
   }
   /** The recovery barrier holds ordinary queue claims until the notice is durable. */
-  async recoverSession(sessionId: string, observe: (session: SessionHandle) => boolean = () => false): Promise<void> {
-    const manager = await this.#manager(sessionId);
-    const session = manager.ledger.session;
-    await manager.ledger.restart(observe(session));
-    await this.ports.reconcileStops?.(session);
-    try { await this.#admit(manager); } catch (error) { if (error instanceof SessionAdmissionError) return; throw error; }
-    manager.kick();
-    await manager.wake();
+  recoverSession(sessionId: string): Promise<void> {
+    return this.#withScheduler(sessionId, async manager => {
+      await manager.ledger.restart();
+      try { await this.#admit(manager); } catch (error) { if (error instanceof SessionAdmissionError) return; throw error; }
+      manager.kick();
+      await manager.wake();
+    });
   }
   /** One startup scan over caller-selected Sessions; a failed member does not block the others. */
   async wakePendingSessions(sessionIds: Iterable<string>, options: WakeSessionOptions = {}): Promise<void> {
@@ -160,7 +162,6 @@ export class AgentService {
         const manager = await this.#manager(sessionId);
         // A read-only Session is not a failed one: the scan skips it and it wakes after its owner reopens it.
         try { await this.#admit(manager); } catch (error) { if (error instanceof SessionAdmissionError) continue; throw error; }
-        await this.ports.reconcileStops?.(manager.ledger.session);
         if (this.ports.hasPendingNotifications?.(manager.ledger.session)) await this.wakeSession(sessionId, { resumePaused: true, ...options });
       } catch (cause) { failures.push(new Error(`Could not wake Session ${sessionId}`, { cause })); }
     }
@@ -196,29 +197,16 @@ export class AgentService {
   }
   async stopCurrent(sessionId: string, taskId?: string): Promise<boolean> {
     const manager = await this.#manager(sessionId);
-    const target = taskId ?? manager.activeTaskId;
-    if (!await manager.stopCurrent(taskId)) return false;
-    await this.#confirmStop(manager, target);
-    return true;
+    return manager.stopCurrent(taskId);
   }
   async stop(sessionId: string, runId: string): Promise<boolean> {
     const manager = await this.#manager(sessionId);
-    const active = manager.activeTaskId;
-    const target = await manager.stop(runId) ? active : restartState(manager.ledger.session).stopped.get(runId);
-    if (!target) return false;
-    await this.#confirmStop(manager, target);
-    return true;
-  }
-  async #confirmStop(manager: SessionRunManager, taskId?: string): Promise<void> {
-    if (await this.ports.reconcileStops?.(manager.ledger.session, taskId) === false) {
-      // AgentApplication returns command failures with a snapshot. Other exceptions are redacted by the Host.
-      throw Object.assign(new Error("服务器尚未确认停止，重连后将继续核对。"), { snapshot: manager.ledger.snapshot() });
-    }
+    return await manager.stop(runId) || restartState(manager.ledger.session).stopped.has(runId);
   }
   async exclusive<T>(sessionId: string, operation: () => Promise<T>): Promise<T> {
     // Mode, workspace and compaction writes wait out a rewind instead of landing in a Journal about to be replaced.
     if (this.#held.has(sessionId)) throw new TaskError("SESSION_BUSY");
-    return (await this.#manager(sessionId)).exclusive(operation);
+    return this.#withScheduler(sessionId, manager => manager.exclusive(operation));
   }
   async waitForTask(sessionId: string, taskId: string): Promise<RunRecord | null> {
     const manager = await this.#manager(sessionId);
@@ -243,7 +231,7 @@ export class AgentService {
   async waitForIdle(sessionId: string): Promise<void> { await (await this.#manager(sessionId)).waitForIdle(); }
   /** True when this service holds nothing a release would lose: no manager, or an idle settled one. */
   canRelease(sessionId: string): boolean {
-    if (this.#closed || this.#externalLedgers.has(sessionId) || this.#preparingWakes.has(sessionId)) return false;
+    if (this.#closed || this.#externalLedgers.has(sessionId) || this.#scheduling.has(sessionId)) return false;
     if (!this.#sessions.has(sessionId)) return true;
     return this.#settled.get(sessionId)?.releasable === true;
   }

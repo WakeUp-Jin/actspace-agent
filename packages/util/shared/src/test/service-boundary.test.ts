@@ -16,11 +16,11 @@ it("accepts sparse child facts and rejects malformed or unrelated panel data", (
 });
 
 describe("V1 desktop bridge coverage", () => {
-  it("routes exactly 201 invokes, 19 events, 4 sends and 2 preload members without channel aliases", () => {
+  it("routes exactly 204 invokes, 19 events, 4 sends and 2 preload members without channel aliases", () => {
     const entries: Array<{ key: string; spec: BridgeSpec }> = Object.entries(desktopBridgeContract).flatMap(([domain, members]) =>
       Object.entries(members).map(([member, spec]) => ({ key: `${domain}.${member}`, spec })));
     expect(Object.keys(desktopBridgeContract)).toHaveLength(29);
-    expect(entries).toHaveLength(226);
+    expect(entries).toHaveLength(229);
     expect(Object.keys(routes).sort()).toEqual(entries.map(e => e.key).sort());
     const counts = { invoke: 0, event: 0, send: 0, local: 0 };
     const channels = new Set<string>();
@@ -28,8 +28,8 @@ describe("V1 desktop bridge coverage", () => {
       counts[spec.kind]++;
       if (spec.kind !== "local") channels.add(spec.channel);
     }
-    expect(counts).toEqual({ invoke: 201, event: 19, send: 4, local: 2 });
-    expect(channels.size).toBe(224);
+    expect(counts).toEqual({ invoke: 204, event: 19, send: 4, local: 2 });
+    expect(channels.size).toBe(227);
     expect(Object.keys(routes).filter(key => routes[key as keyof typeof routes].kind === "preload").sort())
       .toEqual(["appearance.setUiZoom", "dialogs.getPathForFile"]);
   });
@@ -105,7 +105,7 @@ describe("V1 Host catalog", () => {
       const envelope = { jsonrpc: "2.0", id: 1, method, params: {} };
       expect(parseHostRequest(envelope)).toEqual(envelope);
     }
-    for (const method of ["host.setModel", "hosts.setModel", "toString", "__proto__", "unknown.method"]) {
+    for (const method of ["desk.pending", "desk.reply", "files.place", "host.setModel", "hosts.setModel", "toString", "__proto__", "unknown.method"]) {
       expect(isHostMethod(method)).toBe(false);
       expect(() => parseHostRequest({ jsonrpc: "2.0", id: 1, method })).toThrowError(expect.objectContaining({ code: -32601 }));
     }
@@ -114,6 +114,11 @@ describe("V1 Host catalog", () => {
   });
 
   it("distinguishes scalar wrappers, session leases, commands, configuration and recovery", () => {
+    for (const method of ["spaces.sendMember", "spaces.stopMember", "spaces.setMemberPermission", "spaces.markViewed"] as const) {
+      expect(specs[method]).toMatchObject({ scope: "service", access: "write" });
+      expect(specs[method].field).toBeUndefined();
+      expect(isHostForwardMethod(method)).toBe(true);
+    }
     expect(specs["agents.get"].field).toBe("agentId");
     expect(specs["agents.watch"].field).toBe("enabled");
     expect(specs["spaces.watchList"].field).toBe("enabled");
@@ -140,8 +145,8 @@ describe("V1 Host catalog", () => {
     expect(() => parseHostRequest({ ...envelope, forwarded: true })).toThrow("Invalid forwarding target");
     for (const method of ["peer.request", "peers.setPolicy", "settings.getListener"])
       expect(() => parseHostRequest({ ...envelope, method })).toThrow("Invalid forwarding target");
-    for (const method of ["hosts.call", "auth.local", "desk.reply", "devices.list", "host.restart", "recovery.rollback",
-      "modelConnections.applyRemote", "files.place", "nonexistent"]) expect(isHostForwardMethod(method)).toBe(false);
+    for (const method of ["hosts.call", "auth.local", "devices.list", "host.restart", "recovery.rollback",
+      "modelConnections.applyRemote", "nonexistent"]) expect(isHostForwardMethod(method)).toBe(false);
     for (const method of ["host.describe", "sessions.observe", "sessions.unobserve", "artifacts.read", "agents.get",
       "settings.getV4", "modelConnections.create"]) expect(isHostForwardMethod(method)).toBe(true);
   });

@@ -35,7 +35,7 @@ export async function startRemoteHost(config: HostConfig, options: import("@acts
       canDisable: row.canDisable, enabled: enabled(row, settings), loaded: loaded.has(row.id),
     })),
     log: message => { process.stderr.write(`${message}\n`); },
-    bootRuntime: async ({ settings, ownRuntime, registry, observations, signal, reportProgress, artifacts, approvals, readArtifact, resolveArtifact, onLiveEvent, desk, hostArtifacts }) => {
+    bootRuntime: async ({ settings, ownRuntime, registry, observations, signal, reportProgress, artifacts, approvals, readArtifact, resolveArtifact, onLiveEvent, memberFiles, hostArtifacts }) => {
       const runtime = await loadRuntimeModule();
       signal?.throwIfAborted();
       const { SPACE_REMOTE_HOST_PORT_ID } = await import("@actspace/tool-space-remote");
@@ -75,7 +75,7 @@ export async function startRemoteHost(config: HostConfig, options: import("@acts
           },
           "actspace.host.connections": {
             root: config.dataRoot, epoch: observations.epoch, appVersion: CLI_VERSION, settings,
-            services: () => active ? { roster: profileService(active, "space.roster"), space: profileService(active, "space.service"), entrance: profileService(active, "local.entrance") } : {},
+            services: () => active ? { roster: profileService(active, "space.roster"), space: profileService(active, "space.service") } : {},
           },
           "actspace.host.speechSettings": {
             settings: () => settings.current.media.speech ?? DEFAULT_SPEECH_SETTINGS,
@@ -84,7 +84,7 @@ export async function startRemoteHost(config: HostConfig, options: import("@acts
           },
           "actspace.host.remote": {}, "host.approval": approvals, "host.artifacts": hostArtifacts,
           // 服务器上的 Space 成员工具（`space-remote`）经它向电脑要结果、给工作区文件做快照、取每轮的 Space 上下文。
-          [SPACE_REMOTE_HOST_PORT_ID]: hostModule.createSpaceRemoteHostPort({ desk, artifacts: hostArtifacts }),
+          [SPACE_REMOTE_HOST_PORT_ID]: hostModule.createSpaceRemoteHostPort({ memberFiles, artifacts: hostArtifacts }),
           [MODELS_HOST_PORT_ID]: createHostModelsPort(settings),
           [MODEL_CONNECTION_HOST_PORT_ID]: createHostModelConnectionPort(settings),
           [runtime.LLM_HOST_PORT_ID]: { credentials, routes, modelSettings: settings },

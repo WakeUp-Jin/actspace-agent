@@ -70,12 +70,13 @@ export function createCallExecutor(options: HostRpcOptions): CallExecutor {
           if (await app.latestSessionEvent(sessionId, "session/agent-set")) throw new HostError("CONFLICT", "Wrong member instance");
           await app.updateSessionOwner(sessionId, binding.agentId);
         }
-        return;
+        return session.workspaceRoot ?? undefined;
       }
       const prepared = await workspace(options).prepare({});
       try {
         await app.createMainSession(sessionId, prepared.workspaceRoot, "agent", prepared.worktree, undefined,
           { agentId: binding.agentId, space: { role: "worker", spaceId: binding.spaceId, binding } });
+        return prepared.workspaceRoot;
       } catch (error) { await prepared.rollback(); throw error; }
     },
     async submit(sessionId, call, mode) {

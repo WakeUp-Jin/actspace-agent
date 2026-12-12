@@ -3,6 +3,14 @@ import { isAbsolute } from "node:path";
 import { choice, check, install, spaceCall as call, type Registry } from "@actspace/host-methods";
 import { assembleSpaceStats, SpaceServiceError, type BoardSnapshot, type SpaceUsageStats } from "@actspace/shared";
 import type { SpaceManager } from "./service.js";
+import { isSpacePanelInput, type SpacePanelMethod } from "@actspace/shared/host-protocol";
+
+function panel<T>(method: SpacePanelMethod, input: unknown, run: () => T | Promise<T>) {
+  return call(() => {
+    if (!isSpacePanelInput(method, input)) throw new SpaceServiceError("INVALID_ARGUMENT", "Invalid Space panel input");
+    return run();
+  });
+}
 
 export function registerSpace(registry: Registry, space: SpaceManager, board: { read(id: string): Promise<BoardSnapshot> },
   query: (id: string) => Promise<SpaceUsageStats>) {
@@ -43,7 +51,12 @@ export function registerSpace(registry: Registry, space: SpaceManager, board: { 
       if (!file || !(file.isFile() || file.isSymbolicLink())) throw new SpaceServiceError("NOT_FOUND", "文件已不存在。");
       return { path: p.path };
     }));
-    on("spaces.markViewed", { sessionId: "s" }, p => call(() => space.markViewed(p.sessionId)));
+    on("spaces.markViewed", { ...id, viewId: "s" }, p => panel("spaces.markViewed", p, () => space.markViewed(p.spaceId, p.viewId)));
+    on("spaces.sendMember", { ...member, input: "s", requestId: "s" },
+      p => panel("spaces.sendMember", p, () => space.sendMember(p.spaceId, p.agentId, p.input, p.requestId)));
+    on("spaces.stopMember", { ...member, "callId?": "s" }, p => panel("spaces.stopMember", p, () => space.stopMember(p.spaceId, p.agentId, p.callId)));
+    on("spaces.setMemberPermission", { ...member, permissionMode: choice("default", "auto-review", "full-access"), version: "n" },
+      p => panel("spaces.setMemberPermission", p, () => space.setMemberPermission(p.spaceId, p.agentId, p.permissionMode, p.version)));
     on("spaces.dismissKeep", member, p => call(() => space.dismissKeep(p.spaceId, p.agentId)));
     on("spaces.board", id, p => call(() => board.read(p.spaceId)));
     function observe(key: string, subscribe: () => () => void, caller: import("@actspace/host-methods").Caller) {

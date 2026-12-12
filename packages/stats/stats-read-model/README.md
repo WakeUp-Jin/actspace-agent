@@ -12,6 +12,10 @@ Harness 级入口 `stats-query` 注册只读工具 `harness_stats`，参数与�
 
 `node-host-process.test.ts` 在独立 Node 进程注入空会话读取端口，启动真实编译后 Worker 并查询，证明包不依赖 Electron；完整 agent-host 启动仍由仓库的 `pnpm test:agent-host:process` 验证。
 
+## Space 成员
+
+`getSpaceUsage` 合并本机会话投影和远程调用用量小结。只计已返回的结果，每个调用号一次，成员移出后保留原绑定。先合并同名工具再取前四名。多模型调用只提供整次费用，各模型只计次数并标记费用未知，成员和 Space 总费用按实际金额计入。读取活动时直接使用当前日志投影，不跨插件副本共享对象缓存。
+
 ## 续跑计数
 
 统计投影先记任务来源和原任务引用，开始轮次时才在 `catalog_run_triggers` 记录实际触发。相同会话和轮次只计一次。续跑计为叫醒，重投通知不增加用户输入。普通会话缺省归属为 `agt_main`。

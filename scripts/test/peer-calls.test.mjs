@@ -29,8 +29,8 @@ function executor() {
     },
   };
 }
-async function setup(t) {
-  const { a, b, pairingId, close } = await loop();
+async function setup(t, optionsB) {
+  const { a, b, pairingId, close } = await loop({optionsB});
   t.after(close);
   assert.notEqual(a.root, b.root);
   assert.notEqual(a.desktop, b.desktop);
@@ -189,7 +189,8 @@ test("carryover 1 and 2: bounded service failure frees the lane, pressure only r
   a.service.peers.request = async (id, p) => {
     const callId = p.callId ?? p.call?.callId;
     if (callId === "bad") {
-      seen.push("service");
+      seen.push(p.method);
+      if (p.method === "call.lookup") return send(id,p);
       throw Object.assign(new Error("Service error"), { code: -32603 });
     }
     if (callId === "recover") {
@@ -203,10 +204,11 @@ test("carryover 1 and 2: bounded service failure frees the lane, pressure only r
   };
   calls.submit(make("bad"), ["lead"]);
   calls.submit(make("recover"), []);
-  for (let n = 0; n < 6; n++) await calls.flush();
-  assert.deepEqual(seen.slice(0,4), ["service","service","service","call.submit"]);
+  for (let n = 0; n < 8; n++) await calls.flush();
+  assert.deepEqual(seen.slice(0,7), [...Array(3).fill(["call.submit","call.lookup"]).flat(),"call.submit"]);
   assert.equal(calls.get(pairingId,"bad").receipt.result.error,"Service error");
-  assert.ok(seen.slice(4).every(m => m === "call.lookup"));
+  assert.equal(calls.get(pairingId,"bad").failures,3);
+  assert.deepEqual(seen.slice(7),Array(4).fill("call.lookup"));
   assert.deepEqual(calls.get(pairingId,"recover").call,make("recover"));
   assert.equal(exec.runs.length,0);
   blocked = false;
@@ -217,6 +219,123 @@ test("carryover 1 and 2: bounded service failure frees the lane, pressure only r
   assert.throws(() => calls.submit({ ...make("too-big"), input: "长".repeat(262144) }, []), {kind:"LIMIT_EXCEEDED"});
   assert.equal(calls.get(pairingId,"too-big"),undefined);
   assert.equal(calls.status(binding).pending,0);
+});
+
+for (const method of ["call.lookup", "call.cancel"]) {
+  test(`three ${method} errors cannot settle a confirmed call or reject its delayed result`, async t => {
+    const { a, b, binding, make, pairingId, exec } = await setup(t);
+    const caller = a.service.calls, target = b.service.calls;
+    const effects = [];
+    caller.setDelivery({
+      async post(_, recipient, row) { effects.push(["post",recipient,row.receipt.result.reply]); },
+      async wake(_, recipient) { effects.push(["wake",recipient]); },
+    });
+    const id = "confirmed", cancelled = method === "call.cancel";
+    caller.submit(make(id), ["lead","review","lead"]);
+    await caller.flush();
+    const receipt = caller.get(pairingId,id).receipt;
+    assert.equal(receipt.taskId, "task-confirmed");
+    if (cancelled) caller.cancel(binding,id);
+    const send = a.service.peers.request.bind(a.service.peers);
+    let errors = 0;
+    a.service.peers.request = async (peer, p) => {
+      if (p.method !== method || p.callId !== id) return send(peer,p);
+      errors++;
+      throw Object.assign(new Error("Service error"), { code: -32603 });
+    };
+    for (let i = 0; i < 5; i++) await caller.flush();
+    assert.equal(errors,3);
+    assert.deepEqual(caller.get(pairingId,id).receipt,receipt);
+    assert.equal(caller.get(pairingId,id).pending,cancelled ? "cancel" : null);
+    assert.equal(caller.status(binding).stale,true);
+    assert.deepEqual(effects,[]);
+    exec.finish(id);
+    await target.flush();
+    const final = target.get(pairingId,id);
+    assert.equal(final.pending,null);
+    assert.equal(final.receipt.result.usage.requests,2);
+    assert.deepEqual(caller.get(pairingId,id).receipt,final.receipt);
+    assert.equal(await b.service.peers.request(pairingId,{method:"call.result",receipt:final.receipt}),null);
+    await caller.flush();
+    assert.equal(caller.get(pairingId,id).pending,null);
+    assert.equal(caller.status(binding).stale,false);
+    assert.deepEqual(effects,cancelled ? [] : ["lead","review"].flatMap(r => [["post",r,"complete reply · 结束"],["wake",r]]));
+    assert.equal(exec.runs.length,1);
+  });
+}
+
+test("the last failed submit may have created a task even when subsequent lookups fail", async t => {
+  const { a, b, make, pairingId, exec } = await setup(t);
+  const caller = a.service.calls;
+  const send = a.service.peers.request.bind(a.service.peers);
+  let submits = 0, errors = 0;
+  a.service.peers.request = async (peer, p) => {
+    if (p.method === "call.submit") {
+      if (++submits === 3) await send(peer,p);
+    } else if (p.method === "call.lookup" && submits === 3) errors++;
+    else return send(peer,p);
+    throw Object.assign(new Error("Service error"), { code: -32603 });
+  };
+  caller.submit(make("uncertain"),[]);
+  for (let i = 0; i < 7; i++) await caller.flush();
+  assert.equal(submits,3);
+  assert.equal(errors,3);
+  assert.deepEqual(caller.get(pairingId,"uncertain").call,make("uncertain"));
+  assert.equal(caller.get(pairingId,"uncertain").receipt,undefined);
+  exec.finish("uncertain");
+  await b.service.calls.flush();
+  assert.equal(caller.get(pairingId,"uncertain").receipt.result.usage.requests,2);
+  assert.equal(b.service.calls.get(pairingId,"uncertain").pending,null);
+  assert.deepEqual(exec.runs,[["uncertain","default"]]);
+});
+
+test("executor cannot infer absence when both the task acknowledgement and ledger read fail", async t => {
+  const { a, b, make, pairingId, exec } = await setup(t);
+  const caller = a.service.calls, target = b.service.calls;
+  const submit = exec.submit, inspect = exec.inspect;
+  exec.submit = async (...args) => {
+    await submit(...args);
+    exec.inspect = async () => { throw new Error("ledger busy"); };
+    throw new Error("lost task acknowledgement");
+  };
+  caller.submit(make("unreadable"),[]);
+  await caller.flush();
+  for (let i = 0; i < 3; i++) await target.flush();
+  const waiting = target.get(pairingId,"unreadable");
+  assert.equal(waiting.receipt.state,"queued");
+  assert.equal(waiting.receipt.taskId,undefined);
+  assert.equal(waiting.receipt.result,undefined);
+  exec.inspect = inspect;
+  exec.finish("unreadable");
+  await target.flush();
+  const final = caller.get(pairingId,"unreadable").receipt;
+  assert.equal(final.taskId,"task-unreadable");
+  assert.equal(final.result.usage.requests,2);
+  assert.equal(target.get(pairingId,"unreadable").pending,null);
+  assert.deepEqual(exec.runs,[["unreadable","default"]]);
+});
+
+test("executor inspect and stop errors preserve the task and its accounting", async t => {
+  const { a, b, binding, make, pairingId, exec } = await setup(t);
+  const caller = a.service.calls, target = b.service.calls;
+  caller.submit(make("working"),["lead"]);
+  await caller.flush();
+  const inspect = exec.inspect;
+  exec.inspect = async () => { throw new HostError("CONFLICT","temporarily unreadable"); };
+  for (let i = 0; i < 3; i++) await target.flush();
+  assert.equal(target.get(pairingId,"working").receipt.taskId,"task-working");
+  assert.equal(target.get(pairingId,"working").receipt.result,undefined);
+  exec.inspect = inspect;
+  exec.cancel = async () => { throw new Error("stop failed"); };
+  caller.cancel(binding,"working");
+  await caller.flush();
+  for (let i = 0; i < 3; i++) await target.flush();
+  assert.equal(target.get(pairingId,"working").receipt.state,"running");
+  exec.finish("working");
+  await target.flush();
+  assert.equal(caller.get(pairingId,"working").receipt.result.usage.requests,2);
+  assert.deepEqual(caller.get(pairingId,"working").deliveries,[]);
+  assert.equal(target.get(pairingId,"working").pending,null);
 });
 
 test("cancel tombstone survives executor restart and lost response without creating the target", async t => {
@@ -306,22 +425,24 @@ test("versioned local approval sync and reverse permission writes share a serial
   Object.assign(exec.tasks.get("active"), {state:"approval",approvalIds:["approval"]});
   await target.flush();
   assert.deepEqual(caller.status(binding).approvalIds,["approval"]);
-  const input = {binding,callId:"active",sessionId,requestId:"decision",approvalId:"approval",decision:"full-access",permissionMode:"full-access"};
+  const answer = {sessionId,requestId:"approval",kind:"full-access"};
+  const input = {binding,answer,current:"default",prepare:()=>({ afterSeq:0,
+    decision:{requestId:"approval",kind:"once",decidedAt:new Date().toISOString()} })};
   const committed = [];
-  const commit = async v => { committed.push(v); };
+  await target.recoverApprovals(async ({receipt}) => { committed.push(receipt); });
   const [decision, change] = await Promise.all([
-    target.commitApproval(input,commit),
+    target.commitApproval(input),
     caller.setPermission({binding,sessionId,callId:"active",requestId:"other",permissionMode:"auto-review",version:0}),
   ]);
   assert.equal(decision.permissionMode,"default");
   assert.equal(decision.version,1);
   assert.equal(change.stale,true);
-  assert.deepEqual(await target.commitApproval(input,commit),decision);
+  assert.deepEqual(await target.commitApproval(input),decision);
   assert.deepEqual(committed,[decision]);
-  await assert.rejects(target.commitApproval({...input,decision:"deny"},commit),{kind:"CONFLICT"});
-  await assert.rejects(target.commitApproval({...input,requestId:"fake",approvalId:"missing"},commit),{kind:"FORBIDDEN"});
-  await assert.rejects(request({...input,method:"permission.set",version:1}),{kind:"FORBIDDEN"});
-  assert.deepEqual(await caller.lookupPermission(binding,input.requestId),decision);
+  await assert.rejects(target.commitApproval({...input,answer:{...answer,kind:"deny"}}),{kind:"CONFLICT"});
+  await assert.rejects(target.commitApproval({...input,answer:{...answer,requestId:"missing"}}),{kind:"CONFLICT"});
+  await assert.rejects(request({...decision,method:"permission.set",version:1}),{kind:"FORBIDDEN"});
+  assert.deepEqual(await caller.lookupPermission(binding,answer.requestId),decision);
   const newer = await caller.setPermission({binding,sessionId,callId:"active",requestId:"next",permissionMode:"full-access",version:1});
   await target.flush();
   assert.equal(newer.version,2);
@@ -448,4 +569,98 @@ test("restart after removal committed but before clearing pending work", async t
   assert.equal(calls.get(pairingId,"orphan").pending,null);
   assert.equal(calls.status(binding).connection,"removed");
   assert.equal(exec.runs.length,0);
+});
+
+import { HostApprovalBroker } from "../../packages/host/agent-host/dist/approval.js";
+import { homePath } from "../../packages/util/shared/dist/index.js";
+import { DatabaseSync } from "node:sqlite";
+
+test("two devices: abort before decision commit, race, loss of acknowledgement, sync and recovery of one grant", async t => {
+  const approvals = new HostApprovalBroker();
+  const {a,b,binding,make,exec,pairingId} = await setup(t, {
+    approvals,
+    application: { inspectSession: async () => ({ space: { binding }, permissionMode: "default", throughJournalSeq: 20 }) },
+    acquireSession: async () => ({ getService: () => ({}), release() {} }),
+  });
+  const target = b.service.calls, owner = a.service.calls;
+  const applied = [];
+  const controller = new AbortController();
+  t.after(() => controller.abort());
+  let crash = false;
+  await target.recoverApprovals(record => approvals.applyRecorded(record.receipt.sessionId,record.decision,async () => {
+    if (crash) throw Error("lost power after commit");
+    applied.push(record);
+  }));
+  owner.submit(make("active"),[]);
+  await owner.flush();
+  const sessionId = owner.address(binding).sessionId;
+  const ask = (requestId, grants=[]) => {
+    Object.assign(exec.tasks.get("active"), {state:"approval",approvalIds:[requestId]});
+    return approvals.requestApproval({ requestId,sessionId,callId:"tool",agentId:"main:"+sessionId,toolName:"read_file",
+      supportedLifetimes:grants.length?["once","session"]:["once"],grantSuggestions:grants,
+      expiresAt:new Date(Date.now()+5000).toISOString()},controller.signal);
+  };
+  const direct = answer => b.user("approvals.decide",answer);
+  const forwarded = answer => a.service.remote.call(b.hostId,"approvals.decide",answer,undefined,true);
+  const first = ask("race");
+  const answer = {sessionId,requestId:"race",kind:"full-access"};
+  await assert.rejects(direct({...answer,kind:"session",suggestionId:"forged"}),/suggestion/);
+  const db = new DatabaseSync(homePath(b.root,"peerCalls"));
+  try {
+    db.exec(`CREATE TRIGGER stop_decision BEFORE INSERT ON records WHEN NEW.kind='permissions'
+      BEGIN SELECT RAISE(ABORT,'power lost before commit'); END;`);
+    await assert.rejects(direct(answer),/power lost before commit/);
+    assert.equal(target.permission(binding),undefined);
+    assert.equal(await owner.lookupPermission(binding,"race"),null);
+    assert.equal(approvals.list(sessionId).length,1);
+    assert.deepEqual(applied,[]);
+    db.exec("DROP TRIGGER stop_decision");
+  } finally { db.close(); }
+  const race = await Promise.allSettled([direct(answer),forwarded({...answer,kind:"deny"})]);
+  assert.equal(race.filter(r => r.status==="fulfilled").length,1);
+  assert.match(race.find(r => r.status==="rejected").reason.message,/settled|unavailable/);
+  const receipt = race.find(r => r.status==="fulfilled").value;
+  const winner = {...answer,kind:receipt.decision};
+  assert.equal(receipt.callId,"active");
+  assert.equal(receipt.version,1);
+  assert.equal(receipt.permissionMode,"default");
+  assert.equal((await first).kind,receipt.decision==="full-access"?"once":"deny");
+  assert.equal(applied.length,1);
+  assert.equal(approvals.isRecorded(applied[0].decision),true);
+  assert.deepEqual(await forwarded(winner),receipt);
+  assert.deepEqual(await owner.lookupPermission(binding,"race"),receipt);
+  await target.flush();
+  assert.deepEqual(owner.permission(binding),receipt);
+  assert.equal(applied.length,1);
+  await b.user("peers.setPolicy", {pairingId, policy:{calls:true,tools:false,permissionCeiling:"full-access"},
+    expectedRevision:b.settings.revision});
+  const elevation = ask("elevate");
+  const elevated = await forwarded({...answer,requestId:"elevate"});
+  assert.equal((await elevation).kind,"once");
+  assert.equal(elevated.permissionMode,"full-access");
+  assert.equal(elevated.version,2);
+  await target.flush();
+  assert.deepEqual(owner.permission(binding),elevated);
+  const suggestion = { suggestionId:"exact", action:"file.read",access:"read",
+    selector:{kind:"exact",canonicalPath:"/fixture"},audience:{pluginId:"actspace.filesystem-read",permissionDomain:"filesystem-read",policyVersion:1} };
+  void ask("grant",[suggestion]);
+  const grant = {sessionId,requestId:"grant",kind:"session",suggestionId:"exact"};
+  crash = true;
+  await assert.rejects(direct(grant),/lost power after commit/);
+  await target.dispose();
+  const reboot = new PeerCalls(b.root,b.service.peers,()=>undefined);
+  t.after(()=>reboot.dispose());
+  reboot.setExecutor(exec);
+  await reboot.recoverApprovals(async record=>{ applied.push(record); });
+  await reboot.recoverApprovals(async record=>{ applied.push(record); });
+  assert.equal(applied.length,3);
+  assert.deepEqual(applied[2].grant.selector,suggestion.selector);
+  assert.equal(applied[2].grant.sourceRequestId,"grant");
+  assert.equal(applied[2].receipt.version,3);
+  assert.equal(applied[2].receipt.decision,"session");
+  assert.equal(applied[2].afterSeq,20);
+  await reboot.flush();
+  assert.deepEqual(owner.permission(binding),applied[2].receipt);
+  assert.deepEqual(await owner.lookupPermission(binding,"race"),receipt);
+  assert.deepEqual(owner.permission(binding),applied[2].receipt);
 });

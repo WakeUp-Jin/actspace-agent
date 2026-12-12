@@ -11,7 +11,7 @@ const CONSUMER = "Space remote tools plugin";
 export function apply(ctx: CordisContext): void {
   const port = getService(ctx, SPACE_REMOTE_HOST_PORT);
   if (!port) {
-    provideService(ctx, VISITOR_EXECUTORS, new Map());
+    provideService(ctx, VISITOR_EXECUTORS, { get: () => undefined });
     publish(ctx, "space-remote", () => createInertSpaceRemoteSource(), ["main"]);
     return;
   }
@@ -19,7 +19,7 @@ export function apply(ctx: CordisContext): void {
   const spaces = requireService(ctx, TOOL_SPACE_SPACE_VIEW, CONSUMER);
   const entries = createSpaceRemoteTools(sessions, port);
   const visitors = new Map(entries.map(item => [item.definition.name, item.executor]));
-  provideService(ctx, VISITOR_EXECUTORS, visitors);
+  provideService(ctx, VISITOR_EXECUTORS, { get: name => visitors.get(name) });
   ctx.effect?.(() => () => visitors.clear(), "space-remote.executors");
-  publish(ctx, "space-remote", () => createSpaceRemoteSource(sessions, port, id => !!spaces.sessionContext(id)));
+  publish(ctx, "space-remote", () => createSpaceRemoteSource(sessions, id => !!spaces.sessionContext(id)));
 }

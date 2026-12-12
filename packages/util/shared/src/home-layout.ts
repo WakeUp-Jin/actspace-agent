@@ -62,7 +62,6 @@ export const DESKTOP_LAYOUT = Object.freeze({
   localUpdateConfig: "local-update.json",
   remoteHosts: "remote-hosts.json",
   remoteHostCredentials: "remote-host-credentials.json",
-  remoteSubmissions: "remote-submissions",
   remoteSessionCache: "remote-session-cache",
   logs: "logs",
   tmp: "tmp",

@@ -4,8 +4,8 @@ import type { DirectBridgeMembers } from "../desktop-bridge/contract";
 import type { InvokeSpec, SpecInput, SpecOutput } from "../desktop-bridge/types";
 import type * as Agents from "./agents";
 import type * as Calls from "./calls";
+import { validMode } from "./calls";
 import type * as Control from "./control";
-import type * as Desk from "./desk";
 import type * as Events from "./events";
 import type * as Hand from "./hand";
 import type { HostModelApplyProgress } from "./model";
@@ -35,6 +35,35 @@ export class HostRequestError extends Error {
 export type RpcId = string | number | null;
 export interface HostRequest { readonly targetHostId?: string; readonly forwarded?: true; readonly jsonrpc: "2.0"; readonly id: RpcId; readonly method: HostMethod; readonly params: Readonly<Record<string, unknown>> }
 export function isRecord(value: unknown): value is Record<string, unknown> { return !!value && typeof value === "object" && !Array.isArray(value); }
+export function hasHistoryGeneration(value: unknown): value is { readonly historyGeneration: number } {
+  return isRecord(value) && typeof value.historyGeneration === "number" && Number.isSafeInteger(value.historyGeneration) && value.historyGeneration >= 0;
+}
+export function validSessionHistoryResult(method: HostMethod, result: unknown): boolean {
+  switch (method) {
+    case "sessions.create": case "sessions.fork": case "sessions.update": return hasHistoryGeneration(result);
+    case "sessions.page": case "sessions.tool": return isRecord(result) && hasHistoryGeneration(result.snapshot);
+    case "sessions.openSideChat": return isRecord(result) && isRecord(result.session) && hasHistoryGeneration(result.session.snapshot);
+    case "sessions.observe": return isRecord(result) && isRecord(result.snapshot) && isRecord(result.snapshot.observation)
+      && hasHistoryGeneration(result.snapshot.observation.snapshot);
+    default: return true;
+  }
+}
+export type SpacePanelMethod = "spaces.sendMember" | "spaces.stopMember" | "spaces.setMemberPermission" | "spaces.markViewed";
+export function isSpacePanelInput<M extends SpacePanelMethod>(method: M, p: unknown): p is HostParams<M> {
+  const id = (v: unknown) => typeof v === "string" && v.length > 0 && v.length <= 256 && !v.includes("\0");
+  if (!isRecord(p) || !id(p.spaceId)) return false;
+  const only = (...names: string[]) => Object.keys(p).every(key => names.includes(key));
+  if (method === "spaces.markViewed") return only("spaceId", "viewId") && id(p.viewId);
+  if (!id(p.agentId)) return false;
+  switch (method) {
+    case "spaces.sendMember": return only("spaceId","agentId","input","requestId") && id(p.requestId)
+      && typeof p.input === "string" && p.input.length <= 4096 && !p.input.includes("\0") && !!p.input.trim();
+    case "spaces.stopMember": return only("spaceId","agentId","callId") && (p.callId === undefined || id(p.callId));
+    case "spaces.setMemberPermission": return only("spaceId","agentId","permissionMode","version")
+      && validMode(p.permissionMode) && Number.isSafeInteger(p.version) && Number(p.version) >= 0;
+    default: return false;
+  }
+}
 export function parseHostRequest(value: unknown): HostRequest {
   if (!isRecord(value) || value.jsonrpc !== "2.0" || !(value.id === null || typeof value.id === "string" || (typeof value.id === "number" && Number.isSafeInteger(value.id))) || typeof value.method !== "string") throw new HostRequestError("Invalid JSON-RPC request", -32600);
   if (!isHostMethod(value.method)) throw new HostRequestError("Unknown Host method", -32601);
@@ -59,7 +88,6 @@ export function integerParam(params: Readonly<Record<string, unknown>>, name: st
 }
 export * from "./connections";
 export * from "./events";
-export * from "./desk";
 export * from "./hand";
 export * from "./model";
 export * from "./panels";
@@ -129,11 +157,11 @@ export const HOST_METHOD_SPECS = Object.freeze({
 
   "sessions.list": rpc<Empty, readonly R.RuntimeSessionListItem[]>(read),
   "sessions.browse": rpc<Omit<S.SessionListPageInput, "hostId">, S.SessionListPage>(read),
-  "sessions.create": rpc<Session.HostSessionCreateParams, R.RuntimeSessionSnapshot>(write),
-  "sessions.fork": rpc<Session.HostSessionForkParams, R.RuntimeSessionSnapshot>(sessionWrite),
-  "sessions.update": rpc<Session.HostSessionUpdateParams, R.RuntimeSessionSnapshot>(sessionWrite),
+  "sessions.create": rpc<Session.HostSessionCreateParams, Session.HostSessionSnapshot>(write),
+  "sessions.fork": rpc<Session.HostSessionForkParams, Session.HostSessionSnapshot>(sessionWrite),
+  "sessions.update": rpc<Session.HostSessionUpdateParams, Session.HostSessionSnapshot>(sessionWrite),
   "sessions.revokeGrant": rpc<Sid & { grantId: string }, { ok: true }>(sessionWrite),
-  "sessions.page": rpc<R.RuntimeSessionProjectionInput, R.RuntimeSessionObservation>(sessionRead),
+  "sessions.page": rpc<R.RuntimeSessionProjectionInput, Session.HostSessionPage>(sessionRead),
   "sessions.tool": rpc<Sid & { callId: string }, Session.HostToolDetail>(sessionRead),
   "sessions.observe": rpc<Sid, Observation<Events.SessionObserveSnapshot>>(sessionRead),
   "sessions.unobserve": rpc<Events.HostUnobserveParams, null>(read),
@@ -160,7 +188,6 @@ export const HOST_METHOD_SPECS = Object.freeze({
   "approvals.decide": rpc<Session.HostApprovalDecideParams, Calls.ApprovalReceipt | null>(write),
 
   "files.reference": rpc<Sid & Path, Transfer.HostArtifactInfo>(sessionWrite),
-  "files.place": rpc<Desk.FilesPlaceParams, Desk.FilesPlaceResult>(sessionWrite),
   "uploads.begin": rpc<Sid & Transfer.HostFileInfo, Transfer.HostUpload>(sessionWrite),
   "uploads.status": rpc<Transfer.HostUploadParams, Transfer.HostUpload>(sessionRead),
   "uploads.write": rpc<Transfer.HostUploadWriteParams, Transfer.HostUpload>(sessionWrite),
@@ -176,8 +203,6 @@ export const HOST_METHOD_SPECS = Object.freeze({
   "hand.call": rpc<Hand.HandCallParams, Hand.HandCallResult>(write),
   "hand.cancel": rpc<Hand.HandCancelParams, Hand.HandCancelResult>(write),
   "hand.result": rpc<Hand.HandResultParams, Hand.HandResultResponse>(read),
-  "desk.reply": rpc<Desk.DeskReplyParams, null>(write),
-  "desk.pending": rpc<Empty, Desk.DeskPendingResult>(read),
 
   "workspaces.list": bridge(read),
   "workspaces.register": rpc<{ workspaceRoot: string }, { workspaceRoot: string }>(write),
@@ -243,6 +268,9 @@ export const HOST_METHOD_SPECS = Object.freeze({
   "spaces.update": bridge(write),
   "spaces.addMember": bridge(write),
   "spaces.setServerMode": bridge(write),
+  "spaces.sendMember": bridge(write),
+  "spaces.stopMember": bridge(write),
+  "spaces.setMemberPermission": bridge(write),
   "spaces.removeMember": bridge(write),
   "spaces.previewArchive": bridge(read, "spaceId"),
   "spaces.archive": bridge(write, "spaceId"),
@@ -253,7 +281,7 @@ export const HOST_METHOD_SPECS = Object.freeze({
   "spaces.library": bridge(read, "spaceId"),
   "spaces.stats": bridge(read, "spaceId"),
   "spaces.libraryFilePath": rpc<S.SpaceLibraryFileRequest, S.SpaceCallResult<Path>>(read),
-  "spaces.markViewed": bridge(write, "sessionId"),
+  "spaces.markViewed": bridge(write),
   "spaces.dismissKeep": bridge(write),
   "spaces.board": bridge(read, "spaceId"),
   "spaces.watchList": bridge(read, "enabled"),
@@ -357,6 +385,7 @@ type Named<I, F> = [I] extends [void] ? Empty
 
 /** Preserve the renderer signatures. JSON-RPC requires a result field even for an empty acknowledgement. */
 type BridgeResult<M, R> = [R] extends [void] ? null
+  : M extends "sessions.openSideChat" ? R & { session: { readonly snapshot: Session.HostSessionSnapshot } }
   : M extends "agents.get" ? S.SpaceCallResult<Agents.HostAgentRecord | null>
   : M extends "agents.detail" ? S.SpaceCallResult<Agents.HostAgentDetail | null>
   : M extends "agents.watch" ? S.SpaceCallResult<Agents.HostAgentRecord[]>
@@ -374,9 +403,9 @@ type DirectContract<M extends DirectMethod, T extends Catalog[M] = Catalog[M]> =
 type DirectMethods = { [M in DirectMethod]: DirectContract<M> };
 
 /** A user request can cross one service boundary. Connections, control and private callbacks stay local. */
-const LOCAL_DOMAINS = ["peer", "peers", "hosts", "auth", "desk", "recovery", "devices"] as const;
+const LOCAL_DOMAINS = ["peer", "peers", "hosts", "auth", "recovery", "devices"] as const;
 const LOCAL_METHODS = [
-  "settings.getListener", "settings.updateListener", "artifacts.resolvePath", "host.hello", "host.shutdown", "host.restart", "payloads.read", "files.place", "modelConnections.applyRemote",
+  "settings.getListener", "settings.updateListener", "artifacts.resolvePath", "host.hello", "host.shutdown", "host.restart", "payloads.read", "modelConnections.applyRemote",
 ] as const satisfies readonly HostMethod[];
 export type HostForwardMethod = Exclude<DirectMethod,
   | `${typeof LOCAL_DOMAINS[number]}.${string}` | typeof LOCAL_METHODS[number]

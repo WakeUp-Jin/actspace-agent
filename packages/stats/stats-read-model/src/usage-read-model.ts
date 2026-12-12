@@ -1,3 +1,4 @@
+import { includeMemberUsage } from "./space-stats-query.js";
 import type { StatsReadModelService } from "./types.js";
 import type { ContextHistoryResult } from "./context-history-query.js";
 import { inheritedThroughSeq, isDelegatedSession, sideChatParentId } from "@actspace/shared/session-list-page";
@@ -174,12 +175,13 @@ export class UsageReadModelService implements StatsReadModelService {
    * 一个 Space 的用量、轮次、工具（Space 统计标签）。先把有变化的会话同步进统计库（和使用统计同一条增量路径，
    * 没变的会话只比对内存里的版本），再查 SQL；不读会话日志全文。没有回退：统计库不可用时直接报错，界面显示「没读到统计」。
    */
-  getSpaceUsage(spaceId: string): Promise<SpaceUsageStats> {
+  getSpaceUsage(spaceId: string, records?: Iterable<import("@actspace/shared/host-protocol").CallRecord>): Promise<SpaceUsageStats> {
     return this.#serialize(async () => {
       this.#summaries = await this.#readSummaries();
       const run = async (): Promise<SpaceUsageStats> => {
         await this.#syncChanged(false);
-        return await this.#send({ type: "space-query", spaceId }) as SpaceUsageStats;
+        const local = await this.#send({ type: "space-query", spaceId }) as SpaceUsageStats;
+        return includeMemberUsage(local, records ?? []);
       };
       try { return await run(); }
       catch (error) {

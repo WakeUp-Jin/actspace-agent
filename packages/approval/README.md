@@ -17,6 +17,7 @@ kind: "package-group"
 ## 包之间怎么连
 
 - `approval` 只提供 `tools.approval` 服务和 `ApprovalBroker` 接口类型；服务端的 `HostApprovalBroker` 管理审批请求，客户端展示审批界面。`tool-runtime`（在 [`core/`](../core/README.md)）inject `tools.approval`，工具权限评估要求询问时走审批。
+- 来访 Space 成员由执行服务裁决。Host 先持久化决定和会话许可，再唤醒等待的工具。运行时通过同一个 Broker 的 `isRecorded(decision)` 识别已落盘的答复，避免重复写入。
 - `auto-review` inject `llm.service` 和 `llm.auxiliary-requests`。会话插件 `agent-factory` 取 `approval.auto-review`，在 `auto-review` 模式下用它复核；超时（30 秒）、取消、复验和回退到人工由运行时负责。
 - Host 通过 `auto-review` 这条 LLM 路由绑定已连接的模型；桌面端默认跟随当前会话模型。
 

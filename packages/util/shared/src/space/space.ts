@@ -14,6 +14,11 @@ export type SpaceStatus = "active" | "archived";
 export type SpaceMemberLocation = "local" | "server";
 
 export type SpaceMemberAddedBy = "user" | "coordinator";
+export type SpaceSendMemberReceipt = { readonly callId: string };
+export type SpaceStopMemberReceipt = { readonly callIds: readonly string[] };
+/** The same public projection for local and remote members, including pre-session edits. */
+export type SpaceMemberPermissionReceipt = Readonly<Pick<import("../host-protocol/calls").PermissionReceipt,
+  "permissionMode" | "version" | "stale">>;
 
 /** `space.json` 里的成员（Worker Agent）。协调 Agent 不在这个列表里，见 `SpaceCoordinator`。 */
 export type SpaceMember = {
@@ -120,6 +125,8 @@ export type SpaceMemberState = {
 /** 成员面板里的一项：记录加名字、状态。 */
 export type SpaceMemberView = SpaceMember &
   SpaceMemberState & {
+    /** 由执行端提供，仅显示。 */
+    readonly workDir?: string;
     readonly name: string;
     readonly description: string;
     readonly avatar: number;
@@ -258,6 +265,9 @@ export type SpaceSessionContext = {
  * 看板另有 `SpaceBoardService`，订阅另有 `SubscriptionService`；界面的 `spaces.board` 读看板服务，这里不重复。
  */
 export interface SpaceService {
+  sendMember(spaceId: string, agentId: string, input: string, requestId: string): Promise<SpaceSendMemberReceipt>;
+  stopMember(spaceId: string, agentId: string, callId?: string): Promise<SpaceStopMemberReceipt>;
+  setMemberPermission(spaceId: string, agentId: string, permissionMode: PermissionMode, version: number): Promise<SpaceMemberPermissionReceipt>;
   setServerMode(spaceId: string, agentId: string, mode: "agent" | "hand"): Promise<void>;
   list(): Promise<readonly SpaceSummary[]>;
   get(spaceId: string): Promise<SpaceDetail | null>;
@@ -281,8 +291,8 @@ export interface SpaceService {
   suggestKeep(spaceId: string, agentId: string): Promise<boolean>;
   /** 用户对「留下」卡片点「不用」：从 `keepSuggested` 去掉，以后不再提议这个 Agent。已经处理过的不报错。 */
   dismissKeep(spaceId: string, agentId: string): Promise<void>;
-  /** 用户打开了某条成员（或协调 Agent）的会话标签：「有结果」回到空闲。记在 Space 自己的存储里，重启后保留。 */
-  markViewed(sessionId: string): void;
+  /** 远程成员按本次加入的 binding.memberId，本机成员和协调者按本机会话号。 */
+  markViewed(spaceId: string, viewId: string): void;
   /** 一条会话每次请求前要看的 Space 信息。只读内存，不读文件；不在任何 Space 里返回 undefined。 */
   sessionContext(sessionId: string): SpaceSessionContext | undefined;
   /** 开始接收一个 Space 的实时事件（界面的 `spaces.observe`）；返回取消函数（`spaces.unobserve`）。 */

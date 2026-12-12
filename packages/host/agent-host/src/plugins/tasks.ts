@@ -4,7 +4,7 @@ import { validateRunReferences } from "@actspace/shared/composer-reference-valid
 import { resolveWorkspaceFileReference } from "../node-ports/workspace-file-reference.js";
 import { isDeepStrictEqual } from "node:util";
 import { isRuntimeJsonValue, type RuntimeJsonValue, type TaskCommand, type TaskConfiguration } from "@actspace/shared/runtime-v2";
-import { HostError, HostRequestError, parseSpaceTurnContext, integerParam, isRecord, stringParam } from "@actspace/shared/host-protocol";
+import { HostError, HostRequestError, integerParam, isRecord, stringParam } from "@actspace/shared/host-protocol";
 import type { HostConfig } from "../config.js";
 
 import { defineHostPlugin, fields, workspace, type Params } from "./plugin.js";
@@ -51,7 +51,7 @@ function taskCommand(params: Params, config: HostConfig): TaskCommand {
   }
 }
   add("tasks.submit", async (params, context) => {
-    fields(params, ["sessionId", "submissionId", "content", "uploadIds", "fileReferences", "responseAnnotations", "rewind", "agentRunId", "spaceContext"]);
+    fields(params, ["sessionId", "submissionId", "content", "uploadIds", "fileReferences", "responseAnnotations", "rewind", "agentRunId"]);
     if (typeof params.content !== "string") throw new HostRequestError("Task content must be text");
     const sessionId = stringParam(params, "sessionId", 128), submissionId = stringParam(params, "submissionId", 128);
     const session = await app.inspectSession?.(sessionId);
@@ -59,15 +59,6 @@ function taskCommand(params: Params, config: HostConfig): TaskCommand {
     await admitAgent(registry, context, session?.ownerAgentId, config.defaultModel !== undefined ||
       !!(selection && resolvePublishedModel(config.providers, selection.model, selection.connectionId)));
     const agentRunId = params.agentRunId === undefined ? undefined : stringParam(params, "agentRunId", 128);
-    let spaceReturn;
-    if (params.spaceContext !== undefined) {
-      if (!options.desk) throw new HostRequestError("This Host cannot serve Space members");
-      const turn = parseSpaceTurnContext(params.spaceContext);
-      const space = session?.space;
-      const member = await options.spaceMembers?.get(sessionId);
-      if (space?.role !== "worker" || !member || member.spaceId !== space.spaceId) throw new HostError("FORBIDDEN", "Not a visiting Space member");
-      spaceReturn = { deviceId: context.deviceId, spaceId: space.spaceId, context: turn };
-    }
     let rewind: { runId: string; expectedThroughSeq: number } | undefined;
     if (params.rewind !== undefined) {
       if (!isRecord(params.rewind)) throw new HostRequestError("Invalid rewind");
@@ -87,7 +78,6 @@ function taskCommand(params: Params, config: HostConfig): TaskCommand {
     const previous = positions.bySubmission(await app.taskCommand({ sessionId, op: "snapshot" }).then(r => r.snapshot), submissionId);
     if (previous) {
       const stored = previous.content;
-      if (!isDeepStrictEqual(isRecord(stored) ? stored.spaceReturn : undefined, spaceReturn)) throw new HostError("CONFLICT", "Submission has a different return route");
       const matches = typeof stored === "string"
         ? stored === params.content && !ids.length && Array.isArray(original.fileReferences) && !original.fileReferences.length && Array.isArray(original.responseAnnotations) && !original.responseAnnotations.length
         : isRecord(stored) && stored.kind === "composer-task" && isRecord(stored.original) && isDeepStrictEqual({ fileReferences: [], responseAnnotations: [], ...stored.original }, original);
@@ -104,7 +94,7 @@ function taskCommand(params: Params, config: HostConfig): TaskCommand {
     if (!referencesInput.ok) throw new HostError("FORBIDDEN", `Invalid message reference: ${referencesInput.issue.code}`);
     const referenceBlocks: RuntimeJsonValue[] = [...fileReferenceBlocks(referencesInput.fileReferences), ...responseExcerptBlocks(referencesInput.responseAnnotations)];
     if (!params.content.trim() && ids.length === 0 && !referenceBlocks.length) throw new HostRequestError("Task content is empty");
-    if (!spaceReturn && !ids.length && !referenceBlocks.length) return admit(params.content);
+    if (!ids.length && !referenceBlocks.length) return admit(params.content);
     const references = ids.length ? await uploads.pin(context.deviceId, sessionId, ids as string[], submissionId) : [];
     const blocks: RuntimeJsonValue[] = params.content ? [{ type: "text", text: params.content }, ...referenceBlocks] : [...referenceBlocks];
     for (const ref of references) {
@@ -117,7 +107,7 @@ function taskCommand(params: Params, config: HostConfig): TaskCommand {
     };
     progress("submitting");
     try {
-      return await admit({ kind: "composer-task", original, prepared: blocks, ...(spaceReturn ? { spaceReturn } : {}) });
+      return await admit({ kind: "composer-task", original, prepared: blocks });
     } finally { progress("finished"); }
   });
   add("tasks.lookup", async (params) => {

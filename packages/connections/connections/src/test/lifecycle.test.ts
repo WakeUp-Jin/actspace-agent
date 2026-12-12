@@ -562,12 +562,12 @@ it("waits for the actual profile before rebuilding hand membership and watching 
     expect(space.list).not.toHaveBeenCalled();
     active = true;
     ready(); ready();
-    await vi.waitFor(() => expect(service.agents.handSpacesOf("remote")).toEqual(["sp"]));
+    await vi.waitFor(() => expect(service.handSpaces.handSpacesOf("remote")).toEqual(["sp"]));
     expect(space.list).toHaveBeenCalledOnce();
     expect(syncServerAgents).not.toHaveBeenCalled(); // An offline link cannot supply a complete list.
     member = false;
     change({type:"members-changed"});
-    await vi.waitFor(() => expect(service.agents.handSpacesOf("remote")).toEqual([]));
+    await vi.waitFor(() => expect(service.handSpaces.handSpacesOf("remote")).toEqual([]));
   } finally { await service.dispose(); }
   expect(unwatch).toHaveBeenCalledTimes(4);
 });

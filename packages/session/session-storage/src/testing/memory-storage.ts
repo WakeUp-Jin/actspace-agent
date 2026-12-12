@@ -1,4 +1,4 @@
-import { SessionJournal, validateSessionEvents, validateSessionHeader, type EventCodecRegistry, type SessionHeaderV1 } from "@actspace/session-journal";
+import { rewoundSessionHeader, SessionJournal, validateSessionEvents, validateSessionHeader, type EventCodecRegistry, type SessionHeaderV1 } from "@actspace/session-journal";
 import type { SessionPrefixRewrite, SessionStorage, SessionStorageHandle, SessionStorageSnapshot } from "../index.js";
 
 /** Independent test implementation: no filesystem or JSONL helpers. */
@@ -47,9 +47,10 @@ export class MemorySessionStorage implements SessionStorage {
     if (!Number.isSafeInteger(input.cutSeq) || input.cutSeq < 0 || input.cutSeq > input.expectedLastSeq) throw new RangeError("Rewind cut must drop at least one event.");
     const journal = new SessionJournal({ registry: this.registry, seed: current.events.slice(0, input.cutSeq) });
     if (input.closing.length) journal.appendMany(input.closing);
+    const header = rewoundSessionHeader(current.header!);
     const archive = `recovery/${input.label}.journal.jsonl`;
     this.archives.set(`${id}/${archive}`, current);
-    this.#records.set(id, { ...current, events: structuredClone(journal.readEvents()), revision: String(Number(current.revision) + 1) });
+    this.#records.set(id, { ...current, header, events: structuredClone(journal.readEvents()), revision: String(Number(current.revision) + 1) });
     return { archive };
   }
   async retireInto(id: string, parentId: string, label: string) {

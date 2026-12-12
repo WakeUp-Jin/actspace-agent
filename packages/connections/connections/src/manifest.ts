@@ -18,8 +18,6 @@ export const manifest = defineBuiltinPluginManifest({
   contributions: {
     services: [
       "connections.service",
-      "remote-runner.server-port",
-      "space.server-port",
       "actspace.host.tools.remote-hand",
     ],
     tools: [],

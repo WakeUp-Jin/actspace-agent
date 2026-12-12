@@ -216,6 +216,9 @@ const members = {
     update: invoke<S.SpaceUpdateRequest, S.SpaceCallResult<S.SpaceRecord>>(CH.updateSpace),
     addMember: invoke<S.SpaceMemberAddRequest, S.SpaceCallResult<S.AddMemberResult>>(CH.addSpaceMember),
     setServerMode: invoke<S.SpaceServerModeRequest, S.SpaceCallResult<void>>(CH.setSpaceServerMode),
+    sendMember: invoke<S.SpaceSendMemberRequest, S.SpaceCallResult<S.SpaceSendMemberReceipt>>(CH.sendSpaceMember),
+    stopMember: invoke<S.SpaceStopMemberRequest, S.SpaceCallResult<S.SpaceStopMemberReceipt>>(CH.stopSpaceMember),
+    setMemberPermission: invoke<S.SpaceSetMemberPermissionRequest, S.SpaceCallResult<S.SpaceMemberPermissionReceipt>>(CH.setSpaceMemberPermission),
     removeMember: invoke<S.SpaceMemberRemoveRequest, S.SpaceCallResult<void>>(CH.removeSpaceMember),
     previewArchive: invoke<string, S.SpaceCallResult<S.SpaceArchivePreview>>(CH.previewArchiveSpace),
     archive: invoke<string, S.SpaceCallResult<S.SpaceRecord>>(CH.archiveSpace),
@@ -230,8 +233,7 @@ const members = {
     stats: invoke<string, S.SpaceCallResult<S.SpaceStats>>(CH.getSpaceStats),
     /** 在 Finder 里显示库里的一个文件；主进程只接受这个 Space 交付记录里有的路径。 */
     revealLibraryFile: invoke<S.SpaceLibraryFileRequest, S.SpaceCallResult<void>>(CH.revealSpaceLibraryFile),
-    /** 打开了某条会话标签：「有结果」回到空闲。参数是会话 id。 */
-    markViewed: invoke<string, S.SpaceCallResult<void>>(CH.markSpaceSessionViewed),
+    markViewed: invoke<S.SpaceMarkViewedRequest, S.SpaceCallResult<void>>(CH.markSpaceViewed),
     /** 对「留下」卡片点「不用」。「留下」本身是 `agents.promote`。 */
     dismissKeep: invoke<S.SpaceKeepDismissRequest, S.SpaceCallResult<void>>(CH.dismissSpaceKeep),
     board: invoke<string, S.SpaceCallResult<S.BoardSnapshot>>(CH.getSpaceBoard),

@@ -73,7 +73,7 @@ function trackInboxOwner(state: MutableRelations, event: SessionEventEnvelopeV1,
     for (const [id, owner] of state.noticeOwners) {
       if (owner.sessionId === sessionId && owner.taskId === data.continuationOf) assign(id);
     }
-    if (data.observe === false && typeof data.messageId === "string") assign(data.messageId);
+    if (typeof data.messageId === "string") assign(data.messageId);
   }
   if (event.type === "plugin/actspace.agent-service/run" || (event.type === "plugin/actspace.agent-service/queue" && op === "recover")) {
     const previous = state.activeTask;

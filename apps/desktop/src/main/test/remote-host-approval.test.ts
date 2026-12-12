@@ -38,11 +38,11 @@ it("lists pending remote approvals with their Host, including a hostId that cont
   adapter.clear();
 });
 
-it("does not list a server member session's approval again; the local copy is the one in the tray", async () => {
+it("lists a visiting member approval directly from the executing service", async () => {
   const { adapter, call } = await adapterWith(["h1"]);
-  call.mockImplementation(async (_hostId, method) => method === "approvals.list" ? [{ ...request("h1"), requestId: "member", sessionId: "spm-local1" }, request("h1")] : {});
+  call.mockImplementation(async (_hostId, method) => method === "approvals.list" ? [{ ...request("h1"), requestId: "member", sessionId: "member-session" }, request("h1")] : {});
   const pending = await adapter.list() as { requestId: string }[];
-  expect(pending.map(item => item.requestId)).toEqual(["remote-approval:h1:r1"]);
+  expect(pending.map(item => item.requestId)).toEqual(["remote-approval:h1:member", "remote-approval:h1:r1"]);
   adapter.clear();
 });
 

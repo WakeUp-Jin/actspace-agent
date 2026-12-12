@@ -14,6 +14,11 @@ export function peerRequestTimeout(request: PeerRequest): number {
 }
 
 export type InstanceAddress = { hostId: string; agentId: string; sessionId?: string };
+/** The optional execution directory is display metadata. Never copy it into an address or a submission. */
+export type MemberEnsureReceipt = Required<InstanceAddress> & { workDir?: string };
+export function isMemberWorkDir(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0 && value.length <= 4096 && !value.includes("\0");
+}
 export type MemberCapabilities = {
   calls: boolean; memberTools: boolean; approvals: boolean; output: boolean; userForwarding: boolean;
 };
@@ -38,6 +43,7 @@ export type CallResult = {
 };
 export type CallRef = { binding: MemberBinding; callId: string; digest: string };
 export type CallReceipt = CallRef & {
+  workDir?: string;
   version: number; state: "queued" | "running" | "approval" | "done"; sessionId?: string;
   taskId?: string; approvalIds?: string[]; result?: CallResult;
 };
@@ -69,13 +75,13 @@ export interface MemberPort {
   status(): Promise<MemberStatusSnapshot>;
   result(callId: string): Promise<CallResult | undefined>;
   stop(callId?: string): Promise<void>;
-  setPermission(mode: PermissionMode, version: number): Promise<{ version: number; permissionMode: PermissionMode }>;
+  setPermission(mode: PermissionMode, version: number): Promise<import("../space/space").SpaceMemberPermissionReceipt>;
   archive(archived: boolean): Promise<void>;
   workDir(): Promise<string | undefined>;
 }
 
 export interface CallExecutor {
-  ensure(binding: MemberBinding, sessionId: string): Promise<void>;
+  ensure(binding: MemberBinding, sessionId: string): Promise<string | undefined>;
   submit(sessionId: string, call: ServiceCall, mode: PermissionMode): Promise<string>;
   inspect(sessionId: string, callId: string): Promise<{
     taskId: string; state: CallReceipt["state"]; result?: CallResult; approvalIds?: string[];
@@ -118,7 +124,7 @@ export type PeerRequest =
   | { method: "permission.sync"; receipt: PermissionReceipt | ApprovalReceipt }
   | MemberOperation;
 export type PeerResponse = RuntimeJsonValue | MemberCapabilities | CallReceipt | BindingReceipt | PermissionReceipt | ApprovalReceipt
-  | InstanceAddress | PublishedInstance[];
+  | MemberEnsureReceipt | PublishedInstance[];
 export type OutboxItem = Extract<PeerRequest, { method: "binding.change" | "call.submit" }>
   | (CallRef & { method: "call.cancel" }) | { method: "call.result"; receipt: CallReceipt }
   | (MemberOperation & { method: "member.message" });
@@ -147,7 +153,8 @@ export function isPeerRequest(v: unknown): v is PeerRequest {
     case "call.submit": {
       const call = p.call as Partial<ServiceCall> | null;
       return only("call") && !!call && id(call.callId) && validBinding(call.binding) && validMode(call.permissionMode)
-        && !!call.target && id(call.target.hostId) && id(call.target.agentId)
+        && !!call.target && Object.keys(call.target).every(k => ["hostId","agentId","sessionId"].includes(k))
+        && id(call.target.hostId) && id(call.target.agentId)
         && (call.target.sessionId === undefined || id(call.target.sessionId)) && id(call.sender) && typeof call.input === "string";
     }
     case "call.cancel": case "call.lookup":
@@ -155,7 +162,8 @@ export function isPeerRequest(v: unknown): v is PeerRequest {
     case "call.progress": case "call.result": case "permission.sync": {
       const r = p.receipt as Partial<CallReceipt & PermissionReceipt> | null;
       return only("receipt") && !!r && validBinding(r.binding) && Number.isSafeInteger(r.version) && (p.method === "permission.sync"
-        ? id(r.requestId) && id(r.sessionId) && validMode(r.permissionMode) : id(r.callId) && id(r.digest));
+        ? id(r.requestId) && id(r.sessionId) && validMode(r.permissionMode)
+        : id(r.callId) && id(r.digest) && (r.workDir === undefined || (id(r.sessionId) && isMemberWorkDir(r.workDir))));
     }
     case "permission.set": return only("binding","sessionId","callId","version","requestId","permissionMode")
       && Number(p.version) >= 0 && validBinding(p.binding) && id(p.requestId) && id(p.sessionId)

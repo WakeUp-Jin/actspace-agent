@@ -1,5 +1,5 @@
 import { engineProbe } from "./engine-probe.js";
-import { CONNECTIONS } from "@actspace/connections";
+import { CONNECTIONS } from "@actspace/connections/service-keys";
 import { stricter } from "./model-selection.js";
 import { CONTEXT_TEXTS_SERVICE_ID, type ContextTextsService } from "@actspace/shared";
 import { CONTEXT_TEXTS_HOST_PORT } from "@actspace/context-texts";
@@ -25,7 +25,6 @@ import { projectPermissionMode } from "@actspace/session-projection";
 import { SESSION_TRANSCRIPT_SERVICE, transcriptPath } from "@actspace/session-transcript";
 import { PinnedHarnessError, type AgentRuntimeHostPort, type PinnedHarness } from "./agent-host-port.js";
 import { prepareDefaultHarnessArtifact, hostSharedModules, DEFAULT_HARNESS_SHARED_SERVICES, OPTIONAL_HOST_SHARED_SERVICES } from "./default-harness.js";
-import { interruptedRemoteTurnOf, reconcileRemoteStops, REMOTE_SERVER_PORT } from "@actspace/remote-runner";
 import { RestartCandidates, AGENT_SERVICE, AGENT_SESSION_ADMISSION_VIEW, TaskLedger } from "@actspace/agent-service";
 import { processStartedAt } from "@actspace/session-persistence-jsonl";
 import { ProcessJournal, BackgroundTaskRegistry, BACKGROUND_TASK_TEXTS } from "@actspace/background-tasks";
@@ -95,10 +94,7 @@ export class AgentRuntimeService {
     sessions.memberPolicy = () => getService(ctx, CONNECTIONS)?.calls;
     this.backgroundTasks = new BackgroundTaskRegistry({ textsForSession: this.contextTextsForSession, openSession: async id => sessions.getOpen(id) ?? await sessions.resume(id), wake: id => this.runs.service.wake(id), onError: error => host.onHarnessDiagnostic?.(error) });
     // Opening a main Session settles what an exit cut off: background Bash first, then subagent activations.
-    const recover = { reconcileStops: async (session: import("@actspace/session-persistence").SessionHandle, taskId?: string) => {
-      const port = getService(ctx, REMOTE_SERVER_PORT);
-      return reconcileRemoteStops(session, port, taskId ? 10_000 : 1000, 100, taskId);
-    }, reconcile: async (session: import("@actspace/session-persistence").SessionHandle) => { await this.backgroundTasks.reconcile(session); await this.subagents.recoverLost(session); } };
+    const recover = { reconcile: async (session: import("@actspace/session-persistence").SessionHandle) => { await this.backgroundTasks.reconcile(session); await this.subagents.recoverLost(session); } };
     this.runs = new ManagedRuns(sessions, { acquire: (id, signal) => this.harnesses.acquire(id, signal), acquireVersion: (id, generationId) => this.harnesses.acquire(id, undefined, generationId) }, snapshot => { emitNotification(ctx, "agent/tasks-updated", snapshot); if (!snapshot.runs.some(run => run.state === "running")) sessions.requestSweep(); }, recover,
       // Looked up per call: the Space service mounts after this one (and injecting it here would be a cycle), and a Host without it admits everything.
       (sessionId, header) => {
@@ -269,9 +265,7 @@ export class AgentRuntimeService {
         const session = target.sessions.getOpen(id) ?? await target.sessions.resume(id);
         if (session.header.lineage?.origin === "delegation") return;
         if (session.header.space && !session.header.space.binding) await space?.recoverMember?.(session);
-        const owner = target.sessions.snapshot(session).ownerAgentId;
-        const server = owner ? (await getService(this.ctx, ROSTER)?.get(owner))?.server : undefined;
-        await this.runs.service.recoverSession(id, s => interruptedRemoteTurnOf(s, !!server) !== undefined);
+        await this.runs.service.recoverSession(id);
         await session.flush();
       } catch (cause) {
         target.report(new Error("Session recovery failed: " + id, { cause }));

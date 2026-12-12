@@ -14,7 +14,7 @@ const result = (callId: string, name: string, status: string, text: string, extr
   event("tool/result", { callId, name, status, summary: `${name} ${status}`, modelOutput: [{ type: "text", text }], detail: [], failure: null, ...extra }, { kind: "append" });
 
 function header(overrides: Partial<SessionHeaderV1> = {}): SessionHeaderV1 {
-  return { recordKind: "header", format: "actspace-session", formatVersion: 1, backend: "raw-jsonl", backendSchemaVersion: 1, sessionId: "s-main", createdAt: at, cwd: "/work/repo", lineage: null, createdWith: { profileId: "test", runtimeContractVersion: "2", manifestDigest: "d", plugins: [], codecSetDigest: "c" }, ...overrides } as SessionHeaderV1;
+  return { recordKind: "header", format: "actspace-session", formatVersion: 1, backend: "raw-jsonl", backendSchemaVersion: 1, historyGeneration: 0, sessionId: "s-main", createdAt: at, cwd: "/work/repo", lineage: null, createdWith: { profileId: "test", runtimeContractVersion: "2", manifestDigest: "d", plugins: [], codecSetDigest: "c" }, ...overrides };
 }
 
 describe("session transcript rendering", () => {

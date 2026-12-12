@@ -92,20 +92,20 @@ export class TaskLedger {
   }
 
   /** Startup only. A crash after either flush re-enters here with the same durable identity. */
-  restart(observe = false): Promise<void> {
+  restart(): Promise<void> {
     return this.#serialize(async () => {
       const sessionId = this.session.header.sessionId;
       let state = restartState(this.session);
       if (state.interrupted) {
         const runId = state.interrupted;
         const run = this.#snapshot.runs.find(item => item.runId === runId);
-        if (run?.state !== "interrupted" || state.stopped.has(runId) || (!observe && !canRestart(state.attempt, run.state))) return;
+        if (run?.state !== "interrupted" || state.stopped.has(runId) || !canRestart(state.attempt, run.state)) return;
         const original = this.#task(run.taskId);
         // A partial start without its claim left the original in the queue. No input ran.
         if (original.state !== "pending") {
           await this.#commit([eventCandidate(TASK_EVENT, { op: "restart", sessionId, taskId: randomUUID(), runId,
             continuationOf: run.taskId, submissionId: `restart:${runId}`, messageId: `notice:${runId}`,
-            attempt: observe ? 1 : state.attempt + 1, observe })]);
+            attempt: state.attempt + 1 })]);
           state = restartState(this.session);
         }
       }

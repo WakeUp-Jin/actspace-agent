@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { permission, send, stop, viewed } from "../../contract-tests/service-calls";
 import {
   buildBridge,
   desktopBridgeContract as contract,
@@ -22,6 +23,19 @@ const specs = Object.entries(contract as unknown as Record<string, Record<string
   .flatMap(([domain, members]) => Object.entries(members).map(([member, spec]) => ({ domain, member, spec })));
 
 describe("buildBridge", () => {
+  it("passes member actions through the preload without inserting a session", async () => {
+    const { transport } = fakeTransport();
+    const { spaces } = buildBridge(contract, transport, locals);
+    await spaces.sendMember(send);
+    await spaces.stopMember(stop);
+    await spaces.setMemberPermission(permission);
+    await spaces.markViewed(viewed);
+    expect(transport.invoke.mock.calls).toEqual([
+      [contract.spaces.sendMember.channel, send], [contract.spaces.stopMember.channel, stop],
+      [contract.spaces.setMemberPermission.channel, permission], [contract.spaces.markViewed.channel, viewed],
+    ]);
+  });
+
   it("exposes every contract member as a function", () => {
     const bridge = buildBridge(contract, fakeTransport().transport, locals) as unknown as Record<string, Record<string, unknown>>;
     for (const { domain, member } of specs) expect(typeof bridge[domain]?.[member], `${domain}.${member}`).toBe("function");

@@ -4,6 +4,7 @@ import type { DesktopRpc } from "../service";
 import { SubagentActivityBoard } from "../runtime-v2/subagent-activity";
 import { remoteSessionKey } from "./session-router";
 import { fullConversation } from "./projection";
+import { RemoteSessionCache } from "./session-cache";
 import type { SessionPanelName, SessionPanelResult, SessionRef } from "@actspace/shared/host-protocol";
 import type { BackgroundBashTaskView, RuntimeSessionObservation } from "@actspace/shared/runtime-v2";
 type PanelOf<N extends SessionPanelName> = Extract<SessionPanelResult, { panel: N }>;
@@ -60,8 +61,21 @@ export class RemotePanels {
   readonly #held = new Map<string, Held>();
   readonly #inflight = new Map<string, Promise<SessionPanelResult>>();
   readonly #versions = new Map<string, number>();
-  readonly #transcripts = new Map<string, { events: SessionEvent[]; at: number }>();
-  constructor(private readonly hosts: DesktopRpc, private readonly now: () => number = Date.now) {}
+  readonly #transcripts = new Map<string, {
+    events: SessionEvent[];
+    at: number;
+    snapshot: Pick<RuntimeSessionObservation["snapshot"], "historyGeneration" | "throughJournalSeq">;
+  }>();
+  constructor(private readonly hosts: DesktopRpc, private readonly now: () => number = Date.now,
+    private readonly cache = new RemoteSessionCache(hosts, "")) {}
+
+  forgetSession(ref: SessionRef) {
+    const id = `${ref.hostId}\0${ref.sessionId}`, base = id + "\0";
+    this.#transcripts.delete(id);
+    this.#versions.delete(base);
+    for (const key of this.#inflight.keys()) if (key.startsWith(base)) this.#inflight.delete(key);
+    for (const key of this.#held.keys()) if (key.startsWith(base)) this.#held.delete(key);
+  }
 
   /** Host 报告这个会话有变化。 */
   invalidate(ref: SessionRef): void {
@@ -93,13 +107,20 @@ export class RemotePanels {
     const generation = this.#generation(hostId);
     const observation = await fullConversation(beforeSeq => {
       if (generation !== this.#hosts.get(hostId)) throw new Error("服务已断开");
-      return this.hosts.request("sessions.page", { sessionId: childSessionId, ...(beforeSeq === undefined ? {} : { beforeSeq }) }, hostId);
+      const query = { sessionId: childSessionId, ...(beforeSeq === undefined ? {} : { beforeSeq }) };
+      return this.cache.read("sessions.page", query, hostId);
     });
     if (generation !== this.#hosts.get(hostId)) throw new Error("服务已断开");
+    const current = this.#transcripts.get(key);
+    const { historyGeneration, throughJournalSeq } = observation.snapshot;
+    if (current?.snapshot.historyGeneration !== undefined && historyGeneration !== undefined &&
+        current.snapshot.historyGeneration > historyGeneration) throw new Error("会话历史已变更，请重新读取");
+    if (current && current.snapshot.historyGeneration === historyGeneration &&
+        current.snapshot.throughJournalSeq > throughJournalSeq) return current.events;
     const events = remoteSubagentTranscript(observation);
     this.#transcripts.delete(key);
     if (this.#transcripts.size >= CACHE_LIMIT) this.#transcripts.delete(this.#transcripts.keys().next().value!);
-    this.#transcripts.set(key, { events, at: this.now() });
+    this.#transcripts.set(key, { events, at: this.now(), snapshot: { historyGeneration, throughJournalSeq } });
     return events;
   }
 
@@ -111,17 +132,18 @@ export class RemotePanels {
     const version = this.#versions.get(base) ?? 0;
     const generation = this.#generation(ref.hostId);
     this.#versions.set(base, version);
-    const operation = (async () => {
-      const value = await this.hosts.request("sessions.panel", { sessionId: ref.sessionId, panel }, ref.hostId);
+    const operation: Promise<SessionPanelResult> = this.hosts.request("sessions.panel",
+      { sessionId: ref.sessionId, panel }, ref.hostId).then(value => {
       if (generation !== this.#hosts.get(ref.hostId)) throw new Error("服务已断开");
+      if (this.#inflight.get(key) !== operation) throw new Error("会话历史已变更，请重新读取");
       if (value.panel !== panel) throw new Error("Host answered another panel");
       this.#held.delete(key);
       if (this.#held.size >= CACHE_LIMIT) this.#held.delete(this.#held.keys().next().value!);
       // 读取期间 Host 又报告了变化：这份内容下次读取时重读。
       this.#held.set(key, { value, at: this.now(), dirty: (this.#versions.get(base) ?? 0) !== version });
       return value;
-    })().finally(() => {
-      if (generation !== this.#hosts.get(ref.hostId)) return;
+    }).finally(() => {
+      if (this.#inflight.get(key) !== operation) return;
       this.#inflight.delete(key);
       if (![...this.#inflight.keys()].some(k => k.startsWith(base))) this.#versions.delete(base);
     });

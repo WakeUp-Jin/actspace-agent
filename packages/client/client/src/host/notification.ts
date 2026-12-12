@@ -1,4 +1,4 @@
-import { isRecord, parseDeskOperation, type HostNotification, type HostObservationPosition } from "@actspace/shared/host-protocol";
+import { isRecord, type HostNotification, type HostObservationPosition } from "@actspace/shared/host-protocol";
 
 export function positioned(value: unknown, epoch: string): value is HostObservationPosition {
   return isRecord(value) && value.epoch === epoch && typeof value.subscriptionId === "string" && !!value.subscriptionId &&
@@ -19,11 +19,6 @@ function oneOf(value: unknown, ...values: string[]) {
 }
 function nullableString(value: unknown) {
   return value === null || typeof value === "string";
-}
-function deskCall(value: unknown) {
-  if (!isRecord(value) || !strings(value, "callId", "sessionId", "taskId", "createdAt", "expiresAt")) return false;
-  try { parseDeskOperation(value.method, value.params); return true; }
-  catch { return false; }
 }
 function approval(value: unknown, session: unknown) {
   return isRecord(value) && value.schemaVersion === 1 && value.sessionId === session &&
@@ -135,7 +130,6 @@ function direct(v: unknown): boolean {
     case "live": return live(v.event);
     case "activity": return strings(v, "sessionId") && typeof v.running === "boolean";
     case "state": return v.state === "ready" || v.state === "blocked" || v.state === "draining";
-    case "desk-calls": return Array.isArray(v.calls) && v.calls.every(deskCall);
     case "hand-tools-changed": return strings(v, "digest");
     case "approvals": return strings(v, "sessionId") && Array.isArray(v.requests) &&
       v.requests.every(r => approval(r, v.sessionId)) && (v.settled === undefined || settled(v.settled, v.sessionId));

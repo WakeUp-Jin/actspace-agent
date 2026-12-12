@@ -7,6 +7,7 @@ import {
 import type { PermissionMode } from "@actspace/shared/runtime-v2";
 import { bounded, checkTarget, conflict, denied, digest, empty, key, match, same,
   type CallStore, type Lane, type RecordRow } from "./call-store.js";
+import type { ApplyApproval, MemberAnswer } from "./member-approval.js";
 import type { Links } from "./peer-directory.js";
 
 function clamp(mode: PermissionMode, limit: PermissionMode) {
@@ -63,12 +64,13 @@ export class Incoming {
       lane.sessionId = randomUUID();
       this.store.save(lane);
     }
-    await this.port().ensure(binding, lane.sessionId);
-    if (!lane.created) {
+    const workDir = await this.port().ensure(binding, lane.sessionId);
+    if (!lane.created || lane.workDir !== workDir) {
+      lane.workDir = workDir;
       lane.created = true;
       this.store.save(lane);
     }
-    return { hostId: binding.hostId, agentId: binding.agentId, sessionId: lane.sessionId };
+    return { hostId: binding.hostId, agentId: binding.agentId, sessionId: lane.sessionId, workDir };
   }
   private done(row: RecordRow, result: CallResult) {
     if (row.receipt?.sessionId) {
@@ -124,14 +126,12 @@ export class Incoming {
     try {
       return await this.advance(lane, row);
     } catch (error) {
-      if (temporary(error)) throw error;
+      if (temporary(error) || row.receipt?.taskId) throw error;
       // A lost acknowledgement from submit can leave a real task. Recover
       // that task before accounting for a failure or releasing the lane.
-      if (lane.sessionId && lane.created && !row.receipt?.taskId) {
-        const task = await this.port().inspect(lane.sessionId, row.callId).catch(e => {
-          if (temporary(e)) throw e;
-          return null;
-        });
+      if (lane.sessionId && lane.created) {
+        // An unavailable ledger cannot prove that submission failed.
+        const task = await this.port().inspect(lane.sessionId, row.callId);
         if (task) return this.observe(lane, row, task);
       }
       row.failures = (row.failures ?? 0) + 1;
@@ -144,7 +144,7 @@ export class Incoming {
     const sid = lane.sessionId!;
     const prev = row.receipt;
     const changed = prev?.state !== task.state || !prev.taskId || JSON.stringify(prev.approvalIds) !== JSON.stringify(task.approvalIds);
-    row.receipt = { ...reference(row), state: task.state, taskId: task.taskId, sessionId: sid,
+    row.receipt = { ...reference(row), state: task.state, taskId: task.taskId, sessionId: sid, workDir: lane.workDir,
       approvalIds: task.approvalIds, version: (prev?.version ?? 0) + Number(changed) };
     if (task.result) return this.done(row, task.result);
     if (changed) this.store.record(row);
@@ -165,7 +165,7 @@ export class Incoming {
     const address = await this.create(lane);
     // Queue positions are durable call rows. Only the head may enter the task scheduler.
     if (!row.receipt) {
-      row.receipt = { ...reference(row), state: "queued", sessionId: address.sessionId, version: 1 };
+      row.receipt = { ...reference(row), state: "queued", sessionId: address.sessionId, workDir: address.workDir, version: 1 };
       this.store.record(row);
     }
     if (head?.callId === row.callId) {
@@ -181,6 +181,7 @@ export class Incoming {
     const lane = this.store.lane(b);
     if (lane.removed) return;
     for (const change of this.store.active("changes", b)) if (change.incoming) await this.change(lane, change);
+    await this.replayApprovals(b);
     for (const pending of this.store.active("permissions", b)) if (pending.apply)
       await this.apply(lane, pending.digest, pending.apply);
     const first = this.store.head(b);
@@ -220,35 +221,55 @@ export class Incoming {
     this.store.put("changes", requestId, { ...pending, receipt });
     return receipt;
   }
-  readPermission(b: MemberBinding, id: string) {
+  async readPermission(b: MemberBinding, id: string) {
     const old = this.store.get("permissions", b.pairingId, id);
     if (old && !same(old.binding, b)) denied();
+    if (old?.approval) await this.replayApprovals(b);
     return old?.receipt ?? null;
   }
-  /** Only the local approval authority can supply this commit. Never a peer RPC. */
-  async approve(input: Omit<ApprovalReceipt, "version" | "stale">, commit: (value: ApprovalReceipt) => Promise<void>) {
-    const { binding, sessionId, requestId, callId, approvalId } = input;
+  applyApproval?: ApplyApproval;
+  async replayApprovals(binding?: MemberBinding) {
+    for (const row of this.store.active("permissions", binding)) {
+      if (!row.approval) continue;
+      if (!this.applyApproval) throw new HostError("MAINTENANCE", "Approval journal unavailable", true);
+      await this.applyApproval(row.approval);
+      this.store.put("permissions", row.requestId, { ...row, approval: undefined }, true);
+    }
+  }
+  /** The authenticated Host supplies prepare. No peer request can settle a broker wait. */
+  async approve({ binding, answer, current, prepare }: MemberAnswer) {
+    const { sessionId, requestId } = answer;
+    const hash = digest({ binding, answer });
+    await this.replayApprovals(binding);
     const old = this.store.get("permissions", binding.pairingId, requestId);
-    const hash = digest(input);
     if (old) {
-      if (old.digest !== hash || !old.receipt || !("approvalId" in old.receipt)) conflict();
+      if (old.digest !== hash || !old.receipt || !("approvalId" in old.receipt))
+        conflict("Approval already settled");
       return old.receipt as ApprovalReceipt;
     }
-    const lane = this.store.lane(binding);
-    if (!this.admit(binding, sessionId, callId) || !approvalId || !requestId) denied();
+    const callId = this.store.head(binding)?.callId;
+    if (!callId || !requestId || !this.admit(binding, sessionId, callId)) conflict("Approval unavailable");
     const task = await this.port().inspect(sessionId, callId);
-    if (task?.state !== "approval" || !task.approvalIds?.includes(approvalId)) denied();
-    const mode = clamp(input.permissionMode, this.links.policy(binding.pairingId).permissionCeiling);
-    const value: ApprovalReceipt = { ...input, permissionMode: mode, version: (lane.permission?.version ?? 0) + 1 };
-    await commit(value);
+    if (task?.state !== "approval" || !task.approvalIds?.includes(requestId)) conflict("Approval unavailable");
+    const lane = this.store.lane(binding);
+    if (!this.admit(binding, sessionId, callId) || !this.links.identity(binding.pairingId)) denied();
+    const requested = answer.kind === "full-access" ? answer.kind : lane.permission?.permissionMode ?? current;
+    const mode = clamp(requested, this.links.policy(binding.pairingId).permissionCeiling);
+    const receipt: ApprovalReceipt = { binding, sessionId, requestId, callId, approvalId: requestId,
+      decision: answer.kind, permissionMode: mode, version: (lane.permission?.version ?? 0) + 1 };
+    // Recheck expiry/abort and the suggestion synchronously. Nothing can settle the
+    // wait between that check and the durable write. In particular no await here.
+    const approval = { ...prepare(), receipt };
     this.store.transaction(() => {
-      this.store.save({ ...lane, permission: value });
-      this.store.put("permissions", requestId, { binding, requestId, digest: hash, receipt: value, sync: true }, true);
+      this.store.save({ ...lane, permission: receipt });
+      this.store.put("permissions", requestId, { binding, requestId, digest: hash, receipt, approval, sync: true }, true);
     });
-    return value;
+    await this.replayApprovals(binding);
+    return receipt;
   }
   async permission(lane: Lane, input: PermissionChange) {
     const { binding, sessionId, callId, requestId, version } = input;
+    await this.replayApprovals(binding);
     const hash = digest(input);
     const old = this.store.get("permissions", binding.pairingId, requestId);
     if (old && old.digest !== hash) conflict();

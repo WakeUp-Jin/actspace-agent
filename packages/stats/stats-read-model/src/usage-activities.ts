@@ -1,8 +1,6 @@
 import { normalizeModelKey, type UsageActivityRow, type UsageActivityStatus, usageActivityCost, usageActivityTokens } from "@actspace/shared";
 import type { RuntimeJsonValue, RuntimeSessionSnapshot, SessionEventEnvelopeV1 } from "@actspace/shared/runtime-v2";
 
-// 从 @actspace/client 的 sessions/chat.ts 搬来：统计读取服务是插件，副本不能导入不在共享模块名单里的 @actspace/client，
-// 而且下面的缓存是模块级状态，只能留在唯一使用它的包里。
 
 type EventRecord = Readonly<Record<string, RuntimeJsonValue>>;
 
@@ -26,11 +24,8 @@ type ActivityRequestState = {
   retryOfRequestId?: string;
 };
 
-const activityRowsCache = new WeakMap<readonly SessionEventEnvelopeV1[], { revision: number; sessionId: string; rows: UsageActivityRow[] }>();
 
 export function projectSessionUsageActivities(snapshot: UsageSession, journal: readonly SessionEventEnvelopeV1[]): UsageActivityRow[] {
-  const cached = activityRowsCache.get(journal);
-  if (cached?.revision === snapshot.throughJournalSeq && cached.sessionId === snapshot.sessionId) return cached.rows;
   const runByTurn = new Map<string, string>();
   for (const event of journal) {
     const data = record(event.data);
@@ -139,7 +134,6 @@ export function projectSessionUsageActivities(snapshot: UsageSession, journal: r
     rows.push(row);
   }
   for (const row of rows) row.sessionTitle = snapshot.metadata.title ?? undefined;
-  activityRowsCache.set(journal, { revision: snapshot.throughJournalSeq, sessionId: snapshot.sessionId, rows });
   return rows;
 }
 

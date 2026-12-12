@@ -3,6 +3,7 @@ import type { AgentRecord, ContextTextGetter, RosterService, SpaceBoardService, 
 import type { ToolSpaceService } from "./service-keys.js";
 import { TOOL_SPACE_PLUGIN_ID } from "./manifest.js";
 import { renderBoardNotices, renderRosterSummary, renderSpaceContext, resolveText, textId } from "./texts.js";
+import { SEND_FILE_TO_COMPUTER_DEFINITION, SEND_FILE_TO_SERVER_DEFINITION } from "./definitions.js";
 import { HISTORY_TOOL_NAME, SPACE_TOOL_NAMES } from "./gate.js";
 
 /**
@@ -74,9 +75,11 @@ export function createSpaceSource(
       if (info !== undefined && !spaces.openServerMembers?.(info.spaceId)?.length) allowed.delete("send_file");
       // Tool registry belongs to a Harness; filter per request so ordinary sessions receive zero Space tools.
       write({
-        tools: context.content.tools.filter(
-          (tool) => (tool.name !== HISTORY_TOOL_NAME && !names.has(tool.name)) || allowed.has(tool.name),
-        ),
+        tools: context.content.tools
+          .filter((tool) => (tool.name !== HISTORY_TOOL_NAME && !names.has(tool.name)) || allowed.has(tool.name))
+          .map(tool => tool.name === "send_file"
+            ? { ...tool, inputSchema: (plan.visitor ? SEND_FILE_TO_COMPUTER_DEFINITION : SEND_FILE_TO_SERVER_DEFINITION).inputSchema }
+            : tool),
       });
       if (!plan.active || plan.visitor || !info) return;
       if (version !== info.version) {

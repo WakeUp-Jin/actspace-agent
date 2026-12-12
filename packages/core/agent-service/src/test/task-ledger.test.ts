@@ -7,6 +7,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createCoreCodecRegistry, createSessionHeader, validateSessionEvents } from "@actspace/session-journal";
 import { coreEvent } from "@actspace/shared/runtime-v2";
 import { applySessionRecovery, SessionHandle, SessionStore } from "@actspace/session-persistence";
+import { AgentScope } from "@actspace/scope";
+import { AgentService } from "../service.js";
 import { TaskLedger } from "../task-ledger.js";
 import { taskCodecs, TASK_EVENT, RUN_EVENT, QUEUE_EVENT, QUEUE_RETURN_EVENT, eventCandidate } from "../task-events.js";
 import { projectTasks } from "../task-projection.js";
@@ -305,12 +307,14 @@ it("lets withdrawal win before claim without creating a replacement task", async
 });
 
 it("recovers a compact operation without creating a Run or replaying it", async () => {
-  const { ledger, session } = await fixture();
+  const { ledger, session, candidates } = await fixture(true);
   const receipt = await ledger.submit("compact", "/compact");
   await ledger.startOperation(receipt.task.taskId);
   expect(ledger.snapshot().runs).toEqual([]);
   expect(ledger.snapshot().tasks[0].state).toBe("claimed");
+  expect(candidates.has("tasks")).toBe(true);
   const recovered = await TaskLedger.open(session);
+  expect(candidates.has("tasks")).toBe(false);
   expect(recovered.snapshot()).toMatchObject({ paused: true, tasks: [{ state: "interrupted", runId: null }], runs: [] });
 });
 
@@ -413,6 +417,77 @@ describe("service restart with a durable queue", () => {
     await ledger.restart();
     return ledger;
   }
+
+  it.each(["before", "after"] as const)("retires a continuation when expiry %s acquisition is torn at operation-start", async timing => {
+    const source = memory(), ledger = await TaskLedger.open(source);
+    const { task } = await ledger.submit("first", "input");
+    await ledger.start(task.taskId, "base", harness, {});
+    await ledger.finish("base", "interrupted");
+    await ledger.restart();
+    let acquired = false;
+    const service = new AgentService({
+      openSession: async () => source, harnessId: () => "main",
+      readConfiguration: () => ({ mode: "agent", deadline: timing === "after" && !acquired ? Date.now() + 60_000 : 0 }),
+      acquire: async () => {
+        acquired = true;
+        return { ...harness, scope: new AgentScope("expiry"), context: {}, getService: () => undefined, release: async () => {} };
+      },
+    });
+    try {
+      await service.recoverSession("tasks");
+      await service.waitForIdle("tasks");
+    } finally { await service.dispose(); }
+    expect(acquired).toBe(timing === "after");
+    const cut = source.journal.events.findIndex(e => e.type === TASK_EVENT && Reflect.get(Object(e.data), "op") === "operation-start");
+    expect(cut).toBeGreaterThan(0);
+    const { session, store, candidates, root } = await fixture(true);
+    await session.appendMany(source.journal.events.slice(0, cut + 1));
+    await session.flush();
+    expect(candidates.has("tasks")).toBe(true);
+    let current = session;
+    for (let i = 0; i < 3; i++) {
+      const restored = await reopen(store, current);
+      current = restored.session;
+      expect(restored.snapshot().tasks[1]).toMatchObject({ state: "interrupted", runId: null });
+      expect(restored.snapshot().queue).toEqual([]);
+      expect(current.journal.validation.relations.pendingInboxMessageIds).toEqual([]);
+      expect(current.journal.events.filter(e => e.type === "agent/inbox/spliced").map(e => e.data)).toEqual([
+        expect.objectContaining({ operation: "enqueue", messageId: "notice:base" }),
+        expect.objectContaining({ operation: "discard", messageId: "notice:base" }),
+      ]);
+      expect(candidates.has("tasks")).toBe(false);
+    }
+    const reloaded = new RestartCandidates(root);
+    await reloaded.install(store);
+    expect(reloaded.ids()).toEqual([]);
+  });
+
+  it("keeps other continuations and ordinary mail through a torn operation and a second crash during recovery", async () => {
+    const { ledger, session, candidates, store } = await fixture(true);
+    await ledger.start((await ledger.submit("a", "A")).task.taskId, "a", harness, {});
+    await ledger.finish("a", "interrupted");
+    await ledger.restart();
+    const a = ledger.snapshot().queue[0];
+    const b = (await ledger.submit("b", "B")).task.taskId;
+    await ledger.move(b, a, ledger.snapshot().revision);
+    await ledger.start(b, "b", harness, {});
+    await ledger.finish("b", "interrupted");
+    await ledger.restart();
+    const waiting = ledger.snapshot().queue[0];
+    await session.append(coreEvent("agent/inbox/spliced", { operation: "enqueue", messageId: "notice:ordinary",
+      source: "agent_message", senderId: "member", target: "next-step", content: "hello" }));
+    await ledger.move(a, waiting, ledger.snapshot().revision);
+    await ledger.startOperation(a);
+    const cut = session.lastSeq + 1;
+    const restored = await reopen(store, session);
+    expect(candidates.has("tasks")).toBe(true);
+    for (let n = cut; n <= restored.session.lastSeq + 1; n++) {
+      const again = await prefix(restored.session, n);
+      expect(again.snapshot().queue).toEqual([waiting]);
+      expect(again.session.journal.validation.relations.pendingInboxMessageIds).toEqual(["notice:b", "notice:ordinary"]);
+      expect(again.session.journal.claimableInboxMessageIds("next-step")).toEqual(["notice:ordinary"]);
+    }
+  });
 
   it("resumes ahead of a nonempty queue, deduplicates notices, and stops at three actual starts", async () => {
     const { store, ledger, candidates } = await fixture(true);

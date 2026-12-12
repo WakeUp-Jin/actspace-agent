@@ -12,7 +12,6 @@ import type { RUN_FACTORY, RunFactory } from "@actspace/agent-service";
 import { AgentLoop } from "@actspace/agent-loop";
 import { buildEnginePrompt, canReadEngineRecord, createEnginePromptState, createEngineChildLoop, runEngineTurn, type EngineApprovalPort, type EnginePermissionMode, type EngineEntrance, type EngineLiveEvent, type EngineSupplementPort } from "@actspace/engine-runner";
 import { createEngineDetector, startEngine, type EngineId } from "@actspace/engine-driver";
-import { REMOTE_SERVER_PORT, abandonInterruptedRemoteTurn, buildRemotePrompt, createRemotePromptState, runRemoteTurn, type RemoteLiveEvent } from "@actspace/remote-runner";
 import { REMOTE_HAND_SERVICE, type RemoteHandViewer } from "@actspace/tool-remote-hand";
 import { LOCAL_ENTRANCE_SERVICE } from "@actspace/local-entrance";
 import { TOOL_SPACE_BOARD_VIEW, TOOL_SPACE_ENGINE_AVAILABILITY, TOOL_SPACE_SPACE_VIEW } from "@actspace/tool-space";
@@ -207,6 +206,7 @@ function createAgentFactory(ctx: CordisContext, hostReadableFiles: HostReadableF
         : sessions.subscribeProjection(update => {
           if (update.sessionId === session.header.sessionId && update.event.type === "permission/mode-set") listener();
         }),
+      memberApproval: !!binding,
       sessionGrants: () => host.toolEnvironment.sessionGrantCapability ? activeGrants(session) : [],
     });
   };
@@ -319,11 +319,15 @@ function createAgentFactory(ctx: CordisContext, hostReadableFiles: HostReadableF
       const loop = new AgentLoop({ contextSources: createSources(scope, descriptor, workspaceRoot, "main"), contextExtensions: extensions(session.header.sessionId, scope.identity.scopeId, "main"), observeContextToolResult, createContextEngine: options => engine.create({ ...options, texts }), getText: (id, variables) => texts.get(id, variables), descriptor, scope, agentSubject: subject, session, inbox, inputSource: run.inputSource, modeRuntime: async mode => { const compaction = getService(ctx, COMPACTION_RUNTIME_SERVICE); return { compaction: mode === "chat" && compaction ? engine.compaction.withStrategy(compaction.withTriggerRatio(host.chatCompactionTriggerRatio ?? (() => 0.8))) : engine.compaction }; }, llm, tools, toolEnvironment: activeSession => {
         const environment = toolEnvironmentFor(activeSession);
         const broker = environment.approvalBroker;
-        return !broker || !run.budget ? environment : { ...environment, approvalBroker: {
+        return !broker || (!run.budget && !environment.memberApproval) ? environment : { ...environment, approvalBroker: {
+          isRecorded: broker.isRecorded?.bind(broker),
           requestApproval: async (request, signal) => {
-            run.budget!.waitForApproval(request.requestId);
+            // The decision transaction can outlive this process. Persist the
+            // matching question before making it visible to either device.
+            if (environment.memberApproval) await activeSession.flush();
+            run.budget?.waitForApproval(request.requestId);
             try { return await broker.requestApproval(request, signal); }
-            finally { run.budget!.settleApproval(request.requestId); }
+            finally { run.budget?.settleApproval(request.requestId); }
           },
         } };
       }, toolScopeToken: binding.token, compositionDigest: host.compositionDigest, hostCapabilityDigest: host.hostCapabilityDigest, host: host.host, onLiveEvent: host.onLiveEvent, context: scopeContext(ctx, scope.scopeKey, scope.disposer) });
@@ -391,51 +395,6 @@ function createAgentFactory(ctx: CordisContext, hostReadableFiles: HostReadableF
   };
 
   /**
-   * 服务器 Agent 的一轮（服务器 Agent 设计第 6 节）：成员是手，这一轮直接结束（不取信、不写任何东西）；
-   * 成员是 agent，交给远程运行器在服务器上跑，本机只镜像。服务器连接端口没有（Harness 里没接）时这一轮失败并写明原因。
-   */
-  const remotePromptState = createRemotePromptState();
-  const createRemoteRun = (input: Parameters<RunFactory["create"]>[0], agentId: string, hostId: string, hostName: string): ReturnType<RunFactory["create"]> => {
-    const session = input.session;
-    const workspaceRoot = resolveSessionWorkspaceRoot(session.header, session.journal, host.workspaceRoot);
-    const ports = enginePorts(session, input.budget);
-    const spaces = getService(ctx, TOOL_SPACE_SPACE_VIEW), board = getService(ctx, TOOL_SPACE_BOARD_VIEW);
-    const serverPort = getService(ctx, REMOTE_SERVER_PORT);
-    const info = spaces?.sessionContext(session.header.sessionId);
-    const finished = (outcome: "completed" | "failed", error?: string) => Promise.resolve({
-      execute: async () => ({ outcome, value: { agentRunId: input.runId, turnId: "", reason: outcome, steps: 0, finalText: "", ...(error === undefined ? {} : { error }) } }),
-      dispose: async () => { activeSessions.delete(session.header.sessionId); },
-    });
-    if (spaces === undefined || info === undefined) return finished("failed", "这个成员不在任何 Space 里，没有执行。");
-    if (!spaces.openServerMembers(info.spaceId).some(member => member.agentId === agentId)) {
-      // 改成手之前被打断的那一轮不再接着观察：收掉，免得叫醒的判断一直为真。
-      return Promise.resolve({
-        execute: async () => { await abandonInterruptedRemoteTurn(session, input.runId, input.configuration.mode); return { outcome: "completed" as const, value: { agentRunId: input.runId, turnId: "", reason: "completed" as const, steps: 0, finalText: "" } }; },
-        dispose: async () => { activeSessions.delete(session.header.sessionId); },
-      });
-    }
-    if (serverPort === undefined) return finished("failed", "这个运行环境没有接服务器连接，没有执行。");
-    const supplements: EngineSupplementPort = {
-      has: () => input.hasPendingSupplements(),
-      claim: async () => (await input.claimSupplements()).tasks.map(task => ({ id: task.taskId, content: taskContent(task.content) })),
-    };
-    return Promise.resolve({
-      execute: async () => {
-        input.signal.throwIfAborted();
-        const result = await runRemoteTurn({
-          session, port: serverPort, hostId, hostName, agentId, agentRunId: input.runId, messageId: input.initial.taskId,
-          content: taskContent(input.initial.content), wake: isBackgroundWake(input.initial.content), mode: input.configuration.mode,
-          signal: input.signal, cwd: workspaceRoot, space: { spaceId: info.spaceId, spaceName: info.spaceName }, supplements, ...ports,
-          prompt: async () => board === undefined ? undefined : buildRemotePrompt(session.header.sessionId, { spaces, board, state: remotePromptState, getText: (id, variables) => texts.get(id, variables) }),
-          live: (event: RemoteLiveEvent) => { host.onLiveEvent?.({ ...event, workspaceRoot } as never); },
-        });
-        return { outcome: result.reason === "aborted" ? "cancelled" : result.reason === "completed" ? "completed" : "failed", value: result };
-      },
-      dispose: async () => { activeSessions.delete(session.header.sessionId); },
-    });
-  };
-
-  /**
    * 插件形式（`agent_claude_code`、`agent_codex`）的子会话：包成子智能体管理器要的四个方法。
    * 模型用名册里同一个 Agent 的 `engineModel`；权限跟会话，审批请求挂在派出它的主会话上，用户在主会话里看到。
    */
@@ -456,12 +415,12 @@ function createAgentFactory(ctx: CordisContext, hostReadableFiles: HostReadableF
 
   const runFactory: RunFactory = {
     create: async input => {
-      if (input.initial.submissionId?.startsWith("restart:") && input.configuration.permissionMode) limits.set(input.session, input.configuration.permissionMode);
+      if (!input.session.header.space?.binding && input.initial.submissionId?.startsWith("restart:") && input.configuration.permissionMode) limits.set(input.session, input.configuration.permissionMode);
       else limits.delete(input.session);
       const owner = ownerOfSession(input.session);
       const record = owner === undefined ? undefined : await getService(ctx, FACTORY_ROSTER_SERVICE)?.get(owner).catch(() => null);
       if (owner !== undefined && record?.engine !== undefined) return createEngineRun(input, owner, record.engine, record.engineModel);
-      if (owner !== undefined && record?.server !== undefined) return createRemoteRun(input, owner, record.server.hostId, record.name);
+      if (record?.server) throw new Error("远程成员必须通过所属 Space 发起调用。");
       const assembly = await createMainAgent(input.session, { scope: input.scope, mode: input.configuration.mode, budget: input.budget, inputSource: {
         hasPending: () => input.hasPendingSupplements(),
         claim: async () => {

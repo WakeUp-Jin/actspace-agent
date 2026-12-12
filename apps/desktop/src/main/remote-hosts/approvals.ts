@@ -68,7 +68,7 @@ export class Approvals {
     const lists = await Promise.all(targets.map(async hostId => {
       const requests = await this.rpc.request("approvals.list", ref ? { sessionId: ref.sessionId } : {}, hostId)
         .catch(error => { if (!hostId || ref) throw error; return []; });
-      return Promise.all(requests.filter(r => ref || !hostId || !r.sessionId.startsWith("spm-")).map(async request => {
+      return Promise.all(requests.map(async request => {
         this.remember(hostId, request);
         const item = details(hostId, request);
         if (!ref || !id) return item;

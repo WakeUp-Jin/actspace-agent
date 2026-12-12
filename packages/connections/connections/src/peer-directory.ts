@@ -1,5 +1,5 @@
 import { HostError, isRecord, type PeerIdentity, type PublishedInstance } from "@actspace/shared/host-protocol";
-import type { ServerAgentRoster } from "./server-agents.js";
+import type { ServerAgentRoster } from "./hand-spaces.js";
 import type { PeerLinks } from "./peers.js";
 
 export type Links = Pick<PeerLinks, "identity" | "online" | "localHostId" | "policy" | "onRequest" | "subscribe" | "request">;

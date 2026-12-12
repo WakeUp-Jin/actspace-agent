@@ -111,6 +111,9 @@ export function registerDirect(ipc: IpcRegistrar, rpc: DesktopRpc, cache: Remote
   ipc.handle(contract.spaces.update, input => rpc.request(routes["spaces.update"].method, input));
   ipc.handle(contract.spaces.addMember, input => rpc.request(routes["spaces.addMember"].method, input));
   ipc.handle(contract.spaces.setServerMode, input => rpc.request(routes["spaces.setServerMode"].method, input));
+  ipc.handle(contract.spaces.sendMember, input => rpc.request(routes["spaces.sendMember"].method, input));
+  ipc.handle(contract.spaces.stopMember, input => rpc.request(routes["spaces.stopMember"].method, input));
+  ipc.handle(contract.spaces.setMemberPermission, input => rpc.request(routes["spaces.setMemberPermission"].method, input));
   ipc.handle(contract.spaces.removeMember, input => rpc.request(routes["spaces.removeMember"].method, input));
   ipc.handle(contract.spaces.previewArchive, input => rpc.request(routes["spaces.previewArchive"].method, { spaceId: input }));
   ipc.handle(contract.spaces.archive, input => rpc.request(routes["spaces.archive"].method, { spaceId: input }));
@@ -120,7 +123,7 @@ export function registerDirect(ipc: IpcRegistrar, rpc: DesktopRpc, cache: Remote
   ipc.handle(contract.spaces.messages, input => rpc.request(routes["spaces.messages"].method, input));
   ipc.handle(contract.spaces.library, input => rpc.request(routes["spaces.library"].method, { spaceId: input }));
   ipc.handle(contract.spaces.stats, input => rpc.request(routes["spaces.stats"].method, { spaceId: input }));
-  ipc.handle(contract.spaces.markViewed, input => rpc.request(routes["spaces.markViewed"].method, { sessionId: input }));
+  ipc.handle(contract.spaces.markViewed, input => rpc.request(routes["spaces.markViewed"].method, input));
   ipc.handle(contract.spaces.dismissKeep, input => rpc.request(routes["spaces.dismissKeep"].method, input));
   ipc.handle(contract.spaces.board, input => rpc.request(routes["spaces.board"].method, { spaceId: input }));
 

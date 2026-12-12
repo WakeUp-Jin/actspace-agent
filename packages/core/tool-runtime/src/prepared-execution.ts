@@ -68,6 +68,8 @@ export type ToolPreparedEnvironment = {
   readonly contextGeneration?: number;
   readonly permissionMode?: PermissionMode | (() => PermissionMode);
   readonly permissionModeExplicit?: boolean;
+  /** Visiting sessions must keep outstanding human questions open across mode updates. */
+  readonly memberApproval?: boolean;
   /** Subscribe to policy invalidation; the listener only wakes a pending admission. */
   readonly subscribePermissionMode?: (listener: () => void) => () => void;
   readonly hostCapabilities: ReadonlySet<string>;
@@ -443,7 +445,7 @@ export class PreparedToolExecution {
     let settled = false;
     let changed!: () => void;
     const modeChanged = new Promise<"mode-changed">(resolve => { changed = () => {
-      if (this.#permissionMode() === mode) return;
+      if (this.environment.memberApproval || this.#permissionMode() === mode) return;
       // Give an already settled human decision priority over policy invalidation.
       queueMicrotask(() => {
         if (!settled && !this.#controller.signal.aborted && this.#permissionMode() !== mode) resolve("mode-changed");
@@ -454,7 +456,11 @@ export class PreparedToolExecution {
       unsubscribe = this.environment.subscribePermissionMode?.(changed);
       const response = this.environment.approvalBroker.requestApproval(request, requestController.signal).then(decision => { settled = true; return decision; });
       changed(); // Covers changes while recording the request or registering the listener.
-      let decision = await withTimeout(Promise.race([response, modeChanged]), Math.max(0, expiresAt.getTime() - Date.now()));
+      // The executor checks expiry at commit. A second timer could otherwise record
+      // a conflicting timeout while the accepted decision is being flushed.
+      let decision = this.environment.memberApproval && this.environment.approvalBroker.isRecorded
+        ? await response
+        : await withTimeout(Promise.race([response, modeChanged]), Math.max(0, expiresAt.getTime() - Date.now()));
       if (decision === "mode-changed") {
         requestController.abort("permission-mode-changed");
         const closed = await withTimeout(response, Math.max(0, expiresAt.getTime() - Date.now()));
@@ -473,7 +479,11 @@ export class PreparedToolExecution {
         await this.#recordPermission("permission/decided", { requestId: request.requestId, kind: "deny", code: "timeout", decidedAt: new Date().toISOString() });
         return { code: "APPROVAL_STALE", message: "Approval response arrived after the request expired.", retryable: false, phase: "approval" };
       }
-      if (decision.kind === "session") {
+      const recorded = this.environment.approvalBroker.isRecorded?.(decision);
+      if (recorded && decision.kind === "session") {
+        this.#admittedBySessionGrant = true;
+        this.#approvalMode = "session";
+      } else if (decision.kind === "session") {
         const suggestion = grantSuggestions.find((candidate) => candidate.suggestionId === decision.suggestionId);
         if (suggestion === undefined) {
           await this.#recordPermission("permission/decided", { requestId: request.requestId, kind: "deny", code: "invalid-decision", decidedAt: new Date().toISOString() });
@@ -497,7 +507,7 @@ export class PreparedToolExecution {
         await this.#recordPermission("permission/grant-added", grant);
         this.#admittedBySessionGrant = true;
         this.#approvalMode = "session";
-      } else {
+      } else if (!recorded) {
         await this.#recordPermission("permission/decided", decision);
       }
       if (this.#approvalReason) this.#approvalReason += decision.kind === "once" || decision.kind === "session" ? "；人工允许" : "；人工未允许";

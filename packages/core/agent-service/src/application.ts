@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { coreEvent, isBackgroundWake, taskOperation, type BackgroundBashTaskView } from "@actspace/shared/runtime-v2";
 
 import { SessionModeWriter } from "./session-commands.js";
@@ -40,7 +41,7 @@ export type ApplicationSessionService = {
     }): Promise<SessionHandle>;
   };
   create(sessionId?: string, workspaceRoot?: string, agentForm?: MainAgentForm, worktree?: import("@actspace/shared").SessionWorktreeContext, harnessEngineer?: import("@actspace/shared").HarnessEngineerSessionMarker, ownership?: import("@actspace/shared").SessionOwnershipInput): Promise<SessionHandle>;
-  resume(sessionId: string): Promise<SessionHandle>;
+  resume(sessionId: string, beforeRecovery?: (session: SessionHandle) => Promise<void>): Promise<SessionHandle>;
   snapshot(session: SessionHandle): RuntimeSessionSnapshot;
   inspect(sessionId: string): Promise<RuntimeSessionSnapshot>;
   projectionValue(sessionId: string, key: string): Promise<RuntimeJsonValue | undefined>;
@@ -106,7 +107,15 @@ export const APPLICATION_CONTEXT_ENGINE_VIEW = serviceView<{
   readonly readEntry?: (id: string, scope: string, key: string, revision: number, generation: string) => string | null;
 }>(ACTSPACE_SERVICE_IDS.contextEngine);
 
+export interface MemberApprovalJournal {
+  receipt: import("@actspace/shared/host-protocol").ApprovalReceipt;
+  decision: import("@actspace/shared/runtime-v2").ApprovalDecision;
+  grant?: import("@actspace/shared/runtime-v2").SessionGrant;
+  afterSeq: number;
+}
+
 export type AgentApplicationContract = {
+  readonly applyMemberApproval: (record: MemberApprovalJournal) => Promise<void>;
   readonly browserAvailable: () => Promise<boolean>;
   readonly taskCommand: (input: import("@actspace/shared/runtime-v2").TaskCommand) => Promise<import("@actspace/shared/runtime-v2").TaskCommandResult>;
   readonly submitTask: (sessionId: string, submissionId: string, content: RuntimeJsonValue, agentRunId?: string) => Promise<import("@actspace/shared/runtime-v2").TaskReceipt>;
@@ -485,6 +494,36 @@ export class AgentApplication implements AgentApplicationContract {
       await session.flush();
       return this.#sessions.snapshot(session);
     });
+  }
+
+  /** Complete a durable decision before releasing the tool or restarting the task.
+   * Only the tail after the decision's snapshot can contain a partial replay. */
+  async applyMemberApproval({ receipt, decision, grant, afterSeq }: MemberApprovalJournal) {
+    const { sessionId, binding, permissionMode } = receipt;
+    // On a cold open, generic recovery closes unanswered requests as aborted.
+    // Restore the committed answer first so it never produces a second decision.
+    await this.#sessions.resume(sessionId, async session => {
+      if (!isDeepStrictEqual(binding, session.header.space?.binding) || receipt.approvalId !== decision.requestId ||
+          (grant && (grant.sessionId !== sessionId || grant.sourceRequestId !== decision.requestId))) {
+        throw new Error("Member approval journal does not match the receipt");
+      }
+      let decided = false, granted = false;
+      for (const event of session.journal.iterateEvents(afterSeq + 1)) {
+        const data = event.data;
+        if (!data || typeof data !== "object") continue;
+        if (event.type === "permission/decided" && "requestId" in data && data.requestId === decision.requestId) {
+          if (!isDeepStrictEqual(decision, data)) throw new Error("Member approval conflicts with the journal");
+          decided = true;
+        }
+        if (event.type === "permission/grant-added" && grant && "grantId" in data && data.grantId === grant.grantId) granted = true;
+      }
+      const events: SessionEventCandidateV1[] = [];
+      if (!decided) events.push(coreEvent("permission/decided", decision));
+      if (grant && !granted) events.push(coreEvent("permission/grant-added", grant));
+      if (events.length) await session.appendMany(events);
+      await session.flush();
+    });
+    await this.updateSessionPermissionMode(sessionId, permissionMode);
   }
 
   async updateSessionPermissionMode(sessionId: string, mode: import("@actspace/shared/runtime-v2").PermissionMode) {

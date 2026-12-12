@@ -19,8 +19,6 @@ export type HostDescribeCapabilities = {
   readonly hand?: boolean;
   /** 这台服务器会回应 `sessions.panel`。 */
   readonly panels?: boolean;
-  /** 这台服务器能当 Space 成员：`spaceMember` 会话、`spaceContext`、`desk.*`、`files.place`。 */
-  readonly spaceMember?: boolean;
 };
 
 export type HostDescribeResult = {

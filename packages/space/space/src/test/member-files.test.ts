@@ -1,0 +1,199 @@
+import { createHash, randomUUID } from "node:crypto";
+import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { describe, expect, it, vi } from "vitest";
+import { setup } from "./peer-fixture.js";
+
+const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+async function* chunks(text: string, size = 4) {
+  const bytes = Buffer.from(text);
+  for (let at = 0; at < bytes.length; at += size) yield new Uint8Array(bytes.subarray(at, at + size));
+}
+
+describe("files from the server go to received/<server name>/", () => {
+  it("writes the file, renames a duplicate before the extension, and records a delivery from the server", async () => {
+    const f = await setup();
+    const space = f.detail.space;
+    const { member } = await f.service.addMember(space.id, { agentId: f.agent.id, addedBy: "user" });
+    const receive = (name: string, text: string, deliveryId = randomUUID()) =>
+      f.service.receiveServerFile({
+        binding: member.binding!,
+        sessionId: "execution",
+        deliveryId,
+        name,
+        size: Buffer.byteLength(text),
+        sha256: sha(text),
+        chunks: chunks(text),
+      });
+    const one = await receive("report.md", "# one");
+    expect(await receive("report.md", "# one", one.deliveryId)).toEqual(one);
+    const two = await receive("report.md", "# two");
+    expect(one.path).toBe(join(f.root, "spaces", space.id, "received", "测试服", "report.md"));
+    expect(two.path).toBe(join(f.root, "spaces", space.id, "received", "测试服", "report (2).md"));
+    expect(await readFile(two.path, "utf8")).toBe("# two");
+    const library = await f.service.library(space.id);
+    expect(library.map((e) => e.name).sort()).toEqual(["report (2).md", "report.md"]);
+    expect(library[0]).toMatchObject({
+      from: { hostId: "h1" },
+      exists: true,
+      deliveredBy: { role: "member", name: "测试服", removed: false },
+    });
+  });
+
+  it("rejects a symlinked receive directory before writing any bytes", async () => {
+    const f = await setup();
+    const { id } = f.detail.space;
+    const { member } = await f.service.addMember(id, { agentId: f.agent.id, addedBy: "user" });
+    await symlink(f.root, join(f.root, "spaces", id, "received"));
+    await expect(f.service.receiveServerFile({
+      binding: member.binding!, sessionId: "execution", deliveryId: randomUUID(),
+      name: "note.md", size: 1, sha256: sha("x"), chunks: chunks("x"),
+    })).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+    expect(await f.service.library(id)).toEqual([]);
+  });
+
+  it("keeps a name that tries to climb out inside the server folder", async () => {
+    const f = await setup();
+    const { member } = await f.service.addMember(f.detail.space.id, { agentId: f.agent.id, addedBy: "user" });
+    const result = await f.service.receiveServerFile({
+      binding: member.binding!,
+      sessionId: "execution",
+      deliveryId: randomUUID(),
+      name: "../../evil.md",
+      size: 1,
+      sha256: sha("x"),
+      chunks: chunks("x"),
+    });
+    expect(result.path).toBe(join(f.root, "spaces", f.detail.space.id, "received", "测试服", "_.._evil.md"));
+  });
+
+  it("rejects a size or checksum mismatch and leaves nothing behind; a hand cannot send files", async () => {
+    const f = await setup();
+    const space = f.detail.space;
+    const { member } = await f.service.addMember(space.id, { agentId: f.agent.id, addedBy: "user" });
+    await expect(
+      f.service.receiveServerFile({
+        binding: member.binding!,
+        sessionId: "execution",
+        deliveryId: randomUUID(),
+        name: "a.md",
+        size: 3,
+        sha256: sha("zzz"),
+        chunks: chunks("abc"),
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+    await expect(
+      f.service.receiveServerFile({
+        binding: member.binding!,
+        sessionId: "execution",
+        deliveryId: randomUUID(),
+        name: "a.md",
+        size: 5,
+        sha256: sha("abc"),
+        chunks: chunks("abc"),
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+    expect(await f.service.library(space.id)).toEqual([]);
+    await f.service.setServerMode(space.id, f.agent.id, "hand");
+    await expect(
+      f.service.receiveServerFile({
+        binding: member.binding!,
+        sessionId: "execution",
+        deliveryId: randomUUID(),
+        name: "a.md",
+        size: 3,
+        sha256: sha("abc"),
+        chunks: chunks("abc"),
+      }),
+    ).rejects.toMatchObject({ code: "SERVER_IS_HAND" });
+  });
+});
+
+describe("coordinator send_file to a server member", () => {
+  async function withWorkDir() {
+    const f = await setup();
+    const dir = join(f.root, "work");
+    await mkdir(dir, { recursive: true });
+    const space = (await f.service.create({ name: "Files", workDir: dir })).space;
+    const { member } = await f.service.addMember(space.id, { agentId: f.agent.id, addedBy: "user" });
+    vi.spyOn(f.calls, "ensure").mockResolvedValue({ ...member.address!, sessionId: "execution" });
+    const send = vi
+      .spyOn(f.calls, "send")
+      .mockImplementation(async (op) =>
+        op.method === "file.place" ? { path: "/srv/actspace-received/Files/a.md" } : { id: "upload", offset: 0 },
+      );
+    return { f, dir, space, member, coordinator: space.coordinator.sessionId, send };
+  }
+
+  it("checks the file and hands it to the port; the member is found by name or id", async () => {
+    const { f, dir, space, member, coordinator } = await withWorkDir();
+    await writeFile(join(dir, "a.md"), "hello");
+    expect(
+      await f.service.sendFileToServer({ sessionId: coordinator, path: "a.md", to: "测试服", description: "文档" }),
+    ).toEqual({ path: "/srv/actspace-received/Files/a.md", size: 5 });
+    expect(f.calls.ensure).toHaveBeenCalledWith(member.binding);
+    expect(f.calls.send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        binding: member.binding,
+        sessionId: "execution",
+        method: "file.upload",
+        payload: { op: "begin", name: "a.md", size: 5, sha256: sha("hello") },
+      }),
+    );
+    expect(f.calls.send).toHaveBeenCalledWith(
+      expect.objectContaining({ method: "file.place", payload: { uploadId: "upload", spaceName: space.name } }),
+    );
+    await f.service.sendFileToServer({ sessionId: coordinator, path: join(dir, "a.md"), to: f.agent.id });
+    expect(f.calls.ensure).toHaveBeenCalledTimes(2);
+  });
+
+  it("refuses a path outside the work directory, a symlink, a directory and a missing file", async () => {
+    const { f, dir, coordinator } = await withWorkDir();
+    await writeFile(join(f.root, "secret.txt"), "s");
+    await symlink(join(f.root, "secret.txt"), join(dir, "link.txt"));
+    await mkdir(join(dir, "sub"));
+    for (const path of [join(f.root, "secret.txt"), "../secret.txt", "link.txt", "sub", "missing.md"])
+      await expect(f.service.sendFileToServer({ sessionId: coordinator, path, to: "测试服" })).rejects.toMatchObject({
+        code: "INVALID_ARGUMENT",
+      });
+    expect(f.calls.ensure).not.toHaveBeenCalled();
+  });
+
+  it("allows a library file outside the work directory, and refuses to / from the wrong members", async () => {
+    const { f, space, member, coordinator } = await withWorkDir();
+    const received = await f.service.receiveServerFile({
+      binding: member.binding!,
+      sessionId: "execution",
+      deliveryId: randomUUID(),
+      name: "r.md",
+      size: 1,
+      sha256: sha("x"),
+      chunks: chunks("x"),
+    });
+    await f.service.sendFileToServer({ sessionId: coordinator, path: received.path, to: "测试服" });
+    expect(f.calls.ensure).toHaveBeenCalledTimes(1);
+    const local = f.detail.space.members[0]!;
+    await expect(
+      f.service.sendFileToServer({ sessionId: coordinator, path: received.path, to: local.agentId }),
+    ).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+    await expect(
+      f.service.sendFileToServer({ sessionId: member.sessionId, path: received.path, to: "测试服" }),
+    ).rejects.toMatchObject({ code: "NOT_MEMBER" });
+    await f.service.setServerMode(space.id, f.agent.id, "hand");
+    await expect(
+      f.service.sendFileToServer({ sessionId: coordinator, path: received.path, to: "测试服" }),
+    ).rejects.toMatchObject({ code: "SERVER_IS_HAND" });
+  });
+
+  it("fails fast when the server is offline, and lists open server members only", async () => {
+    const { f, space, dir, coordinator } = await withWorkDir();
+    await writeFile(join(dir, "a.md"), "hello");
+    expect(f.service.openServerMembers(space.id).map((m) => m.name)).toEqual(["测试服"]);
+    f.online.delete("h1");
+    await expect(
+      f.service.sendFileToServer({ sessionId: coordinator, path: "a.md", to: "测试服" }),
+    ).rejects.toMatchObject({ code: "DELIVERY_FAILED" });
+    await f.service.setServerMode(space.id, f.agent.id, "hand");
+    expect(f.service.openServerMembers(space.id)).toEqual([]);
+  });
+});

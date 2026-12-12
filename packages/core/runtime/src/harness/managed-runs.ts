@@ -7,7 +7,6 @@ import type { HarnessLease } from "@actspace/boot";
 import { getLeasedService, type ServiceKey } from "@actspace/cordis-adapter";
 import { CONTEXT_ENGINE_SERVICE } from "@actspace/context-engine";
 import { MainAgentInbox } from "@actspace/agent";
-import { interruptedRemoteTurnOf } from "@actspace/remote-runner";
 import type { SessionHandle } from "@actspace/session-persistence";
 import type { RuntimeRunTurnRequest, RuntimeRunTurnResponse } from "@actspace/shared/runtime-v2";
 import type { RuntimeSessionController } from "../session/session-controller.js";
@@ -24,7 +23,7 @@ export class ManagedRuns {
   readonly #settings = new Map<string, Omit<ExecutionConfiguration, "mode">>();
   readonly #states = new Map<string, TaskSnapshot>();
   #closed = false;
-  constructor(private readonly sessions: RuntimeSessionController, private readonly harnesses: { acquire(id: string, signal?: AbortSignal): Promise<HarnessLease> | HarnessLease; acquireVersion?(harnessId: string, generationId: string): Promise<HarnessLease> }, onSnapshot?: (snapshot: TaskSnapshot) => void, background?: { reconcile(session: SessionHandle): Promise<void>; reconcileStops?: AgentServicePorts["reconcileStops"] }, admission?: AgentServicePorts["admission"], private readonly policy?: ModelPolicy) {
+  constructor(private readonly sessions: RuntimeSessionController, private readonly harnesses: { acquire(id: string, signal?: AbortSignal): Promise<HarnessLease> | HarnessLease; acquireVersion?(harnessId: string, generationId: string): Promise<HarnessLease> }, onSnapshot?: (snapshot: TaskSnapshot) => void, background?: { reconcile(session: SessionHandle): Promise<void> }, admission?: AgentServicePorts["admission"], private readonly policy?: ModelPolicy) {
     this.service = new AgentService({
       // The Session's owner may refuse user writes (a Space's work records once archived); absent admits everything.
       ...(admission ? { admission } : {}),
@@ -41,9 +40,7 @@ export class ManagedRuns {
         try { lineage = (await sessions.inspect(id)).lineage; } catch { return undefined; }
         return isRecord(lineage) && lineage.origin === "delegation" ? await sessions.inspectEvents(id) : undefined;
       },
-      // 服务器 Agent 上一轮被重启打断：叫醒它，远程运行器接着观察服务器上那一轮。
-      reconcileStops: background?.reconcileStops,
-      hasPendingNotifications: session => new MainAgentInbox(session).hasPendingNotifications() || interruptedRemoteTurnOf(session) !== undefined,
+      hasPendingNotifications: session => new MainAgentInbox(session).hasPendingNotifications(),
       runIdForTask: (sessionId, task) => { const key = `${sessionId}/${task.submissionId}`; const id = this.#requestedRunIds.get(key); this.#requestedRunIds.delete(key); return id; },
       operationForTask: (session, task) => {
         if (taskOperation(task.content) !== "compact") return undefined;
@@ -116,7 +113,8 @@ export class ManagedRuns {
       ? this.#states.get(snapshot.sessionId)?.runs.find(run => run.runId === data.runId)?.configuration
       : isRecord(data) ? data.configuration : undefined);
     const permissionMode = saved.permissionMode ? stricter(current, saved.permissionMode) : current;
-    if (agent?.engine || agent?.server) return { ...config, permissionMode };
+    if (agent?.server) throw new Error("远程成员必须通过所属 Space 发起调用。");
+    if (agent?.engine) return { ...config, permissionMode };
     const choice = saved.model ? saved : snapshot.modelSelection ?? fromAgent(agent?.model);
     return { ...config, ...selection(this.policy?.models(), choice, false, this.policy?.usable),
       permissionMode };
@@ -189,7 +187,7 @@ export class ManagedRuns {
     const run = await (stopped ? Promise.race([settlement, stopped]) : settlement).finally(() => {
       if (cancel) signal?.removeEventListener("abort", cancel);
     });
-    // The local receipt can settle before the remote stop has been acknowledged.
+    // An abort can report a write failure even after the task has settled.
     await confirmation;
     if (run?.state === "running") throw new Error("Task settlement returned an active Run.");
     const task = (await this.service.snapshot(sessionId)).tasks.find(item => item.taskId === receipt.task.taskId);

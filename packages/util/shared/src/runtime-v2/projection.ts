@@ -363,6 +363,8 @@ export type RuntimeSessionTiming = {
 
 export type RuntimeSessionSnapshot = {
   readonly kind: "session-snapshot";
+  /** Required on Host snapshots. Synthetic client views may have no journal. */
+  readonly historyGeneration?: number;
   /** Only explicit choices, independent of the route actually used by the previous Run. */
   readonly modelSelection?: import("./tasks").SessionModelSelection | null;
   readonly schemaVersion: 1;

@@ -103,7 +103,7 @@ type SubmitTaskInput = {
 
 1. 会话必须已打开。所有 release gate 的 `canRelease` 都要为 true（Agent 服务没有运行、没有排队），否则 `SESSION_BUSY`。pin 和「有渲染进程在看」不拦：调用方已经停掉后台工作，有人在看的会话正是要回退的会话。
 2. 记进 `#closing`，期间别处的 `resume` 等它结束。从 `#open` 移除，gate 释放（丢掉任务账本），`flush`、`close`。
-3. 存储重写：`storage.rewritePrefix(sessionId, { keepThroughSeq, closing, label })`。
+3. 存储调用 `storage.rewritePrefix(sessionId, { expectedLastSeq, cutSeq, closing, label })`，将文件头的 `historyGeneration` 加一，与新前缀一起原子替换。新会话从 0 开始。普通追加、重开和重放都不改变代次。再次回退到更早位置时，即使上一次的 `session/rewound` 被截掉，代次仍继续增加。分页与观察直接从投影持有的文件头读取，见[共享契约](../../../packages/util/shared/README.md#会话历史代次)。
 4. 子会话：已打开的先同样关闭；正被子 Agent 管理器持有的（external）返回 `SESSION_BUSY`。再 `storage.retireInto(childId, sessionId, label)`。这一步失败只报告，不让回退失败：留下的子会话目录没有入口，不影响父会话。
 5. 全局摘要索引 `remove` 这个会话和清理掉的子会话（`replace` 拒绝更小的 seq，所以要先删）；`#models`、`#changes`、投影缓存里的这几项删掉。
 6. 发 `session/disposed`，再 `resume`（会发 `session/created`，侧边对话提示、transcript 照常挂上）。返回新的会话句柄。

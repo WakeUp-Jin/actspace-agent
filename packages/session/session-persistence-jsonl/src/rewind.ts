@@ -1,7 +1,7 @@
 import { access, copyFile, mkdir, open, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { SessionError, SessionJournal, type EventCodecRegistry } from "@actspace/session-journal";
+import { rewoundSessionHeader, SessionError, SessionJournal, type EventCodecRegistry } from "@actspace/session-journal";
 import type { SessionPrefixRewrite } from "@actspace/session-storage";
 import { readJsonlSession } from "./jsonl-reader.js";
 import { encodeRows } from "./jsonl-writer.js";
@@ -32,6 +32,7 @@ export async function rewriteJsonlPrefix(options: RewindOptions, sessionId: stri
     if (!Number.isSafeInteger(input.cutSeq) || input.cutSeq < 0 || input.cutSeq > lastSeq) throw new RangeError("Rewind cut must drop at least one event.");
     const journal = new SessionJournal({ registry: options.registry, seed: inspection.events.slice(0, input.cutSeq), now: () => new Date().toISOString() });
     if (input.closing.length) journal.appendMany(input.closing);
+    const header = rewoundSessionHeader(inspection.header);
     await mkdir(layout.recoveryDir, { recursive: true });
     const archive = join("recovery", `${input.label}.journal.jsonl`);
     const archivePath = join(layout.sessionDir, archive);
@@ -41,7 +42,7 @@ export async function rewriteJsonlPrefix(options: RewindOptions, sessionId: stri
     const temporary = await open(temporaryPath, "wx", 0o600);
     try {
       // perf-allow: 回退时整份重写日志前缀，只在「编辑重发」时走一次
-      await temporary.writeFile(encodeRows([inspection.header, ...journal.readEvents()]));
+      await temporary.writeFile(encodeRows([header, ...journal.readEvents()]));
       await temporary.sync();
     } finally { await temporary.close(); }
     await lease.assertOwned();

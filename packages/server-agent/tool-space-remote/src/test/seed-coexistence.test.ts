@@ -8,14 +8,15 @@ import { apply as applySpaceTools } from "@actspace/tool-space/plugin";
 import { apply as applySpaceRemote } from "../plugin.js";
 import { SPACE_REMOTE_HOST_PORT_ID } from "../manifest.js";
 
-type Header = { readonly space?: { readonly spaceId: string; readonly role: "coordinator" | "worker" } };
+const binding = {ownerHostId:"a",hostId:"b",spaceId:"spc_a",memberId:"m",agentId:"agt_main",pairingId:"p"};
+type Header = { readonly space?: { readonly binding?: typeof binding; readonly spaceId: string; readonly role: "coordinator" | "worker" } };
 const FOUR = ["message_agents", "board_read", "board_update", "send_file"];
 const headers: Record<string, Header> = {
   plain: {},
   primary: {},
   local:{space:{spaceId:"spc_a",role:"worker"}},
   stale:{space:{spaceId:"spc_b",role:"worker"}},
-  member: { space: { spaceId: "spc_a", role: "worker" } },
+  member: { space: { binding, spaceId: "spc_a", role: "worker" } },
   chat: {},
 };
 const owners: Record<string, string> = { member: "agt_srv", chat: "agt_chat", primary:"agt_main" };
@@ -30,11 +31,11 @@ function seedHarness(options: { port: boolean }) {
     "tools.runtime": tools,
     [CONTEXT_ASSEMBLY_SERVICE_ID]: { register: (source: (typeof sources)[number]) => { sources.push(source); return () => undefined; } },
     [CONTEXT_TEXTS_SERVICE_ID]: { get: (id: string) => id, register: () => () => undefined },
-    [ACTSPACE_SERVICE_IDS.sessionRuntime]: { getOpen: (id: string) => (headers[id] === undefined ? undefined : { header: headers[id] }) },
+    [ACTSPACE_SERVICE_IDS.sessionRuntime]: { memberCall: () => ({callId:"a",binding}), activeMemberCall:()=>undefined, getOpen: (id: string) => (headers[id] === undefined ? undefined : { header: headers[id] }) },
     [SPACE_SERVICE_ID]: { sessionContext: (id:string) => id==="local" ? {spaceId:"spc_a",role:"worker",version:1,spaceName:"local",instructions:"",members:[],self:{name:"me"}}: undefined },
     [SPACE_BOARD_SERVICE_ID]: {read:async()=>({version:1,tasks:[],notices:[]}),noticeDigest:()=>({version:1,notices:[]})},
     [ROSTER_SERVICE_ID]: { ownerOf: (id: string) => owners[id], get: async () => null, list: async () => [], observe: () => () => undefined },
-    ...(options.port ? { [SPACE_REMOTE_HOST_PORT_ID]: { route: (id: string) => ["member","local","stale"].includes(id) ? { taskId: "a", spaceId: "spc_a" } : undefined, online: () => true, call, snapshot: async () => ({}), turnContext: () => undefined } } : {}),
+    ...(options.port ? { [SPACE_REMOTE_HOST_PORT_ID]: { online: () => true, call, snapshot: async () => ({}) } } : {}),
   };
   const ctx = { get: (id: string) => services[id], provide: (id: string, value: unknown) => { services[id] = value; }, effect: (factory: () => unknown) => { const cleanup = factory(); if (typeof cleanup === "function") cleanups.push(cleanup as () => unknown); } };
   applySpaceTools(ctx as never);
@@ -59,7 +60,7 @@ describe("space-tools and space-remote loaded together on a server Host", () => 
       expect(await h.requestTools("stale")).toEqual([]);
       await h.execute("member");await h.execute("local");await h.execute("plain");await h.execute("stale");
       expect(h.call).toHaveBeenCalledTimes(1);
-      expect(h.call).toHaveBeenCalledWith(expect.objectContaining({sessionId:"member",taskId:"a",method:"space.board"}));
+      expect(h.call).toHaveBeenCalledWith(expect.objectContaining({sessionId:"member",binding,callId:"a",method:"board.read"}));
     } finally {await h.dispose();}
   });
   it("uses the same port id on both sides", () => {

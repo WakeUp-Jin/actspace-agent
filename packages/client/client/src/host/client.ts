@@ -1,4 +1,4 @@
-import { isPeerRequest, peerRequestTimeout, type PeerRequest } from "@actspace/shared/host-protocol";
+import { isPeerRequest, peerRequestTimeout, validSessionHistoryResult, type PeerRequest } from "@actspace/shared/host-protocol";
 import { matches, notification, positioned } from "./notification.js";
 import { HOST_PROTOCOL, HOST_LIMITS, isHostMethod, type HostCapabilities, type HostObservationPosition, HostError, isRecord, type HostHello, type HostMethod, type HostEvent, type HostErrorKind } from "@actspace/shared/host-protocol";
 /** Minimal browser-compatible WebSocket port; Node transport is injected by the Host shell. */
@@ -171,6 +171,9 @@ export class HostClient {
       pending.reject(isRecord(data) && errorKind(data.kind) ? new HostError(data.kind, message, data.retryable === true) : new Error(message));
     } else if ("result" in item) {
       const { method, params, targetHostId } = pending;
+      if (!validSessionHistoryResult(method, item.result)) {
+        pending.reject(new HostError("INCOMPATIBLE_PROTOCOL", "Invalid session history generation")); return;
+      }
       if (this.#hello && (method === "host.observe" || method === "sessions.observe")) {
         const p = item.result;
         if (!positioned(p, this.#hello.epoch) || p.sourceHostId !== (targetHostId ?? this.#hello.hostId) ||

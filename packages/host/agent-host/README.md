@@ -4,11 +4,15 @@
 
 桌面父进程从 `@actspace/agent-host/admin` 导入 `acquireDesktopLauncher`、`readHostOwner` 和 `verifyHostOwner`，核对目录和进程时无需加载业务服务。
 
+会话插件和侧聊插件在返回会话快照前校验 `historyGeneration`。分页和初次观察使用同一个投影来源，翻到重写位置之前也能读到当前历史代次。字段位置见 [共享契约](../../util/shared/README.md#会话历史代次)。
+
 启动检查通过后，服务在受保护的装配阶段加载业务端口。业务启动失败时，恢复组合通过离线检查器提供只读的 `plugins.getBundles`。正常启用插件包会清除对应的恢复停用记录。
 
 握手报告程序版本、已登记的方法版本、epoch 和状态。桌面回环端口只接受本机临时令牌，对外监听使用设备配对，两者共享服务身份。模型和密钥由 [设置插件](../../settings/settings/README.md) 保存。
 
 服务拨入时声明自己的 `serviceHostId`，接受方在设备表中保存并在重连时核对。设备号标识这代配对。`peer.ready` 后，接受方用同一条 WebSocket 定向发送反向请求。超时、断开和应答只结算一次。反向请求按共享方法表检查。服务调用和借工具分别受每代配对的开关约束。已绑定的来访成员会话只能通过所属 Space 写入，用户审批仍由会话所在服务处理。
+
+来访成员的 `approvals.decide` 只受理此绑定当前任务的待答请求。相同答复重试拿到原收据，冲突答复失败。会话许可只接受当次提供的建议。选择完全访问时按配对上限收紧，收据同时给出选择和生效权限。授权结果写入会话后才放行工具。
 
 Deployment and operation are described in the
 [Host guide](../../../docs/design-docs/agent-plugin-runtime/agent-host-guide.md).
@@ -16,6 +20,10 @@ Deployment and operation are described in the
 服务从设置插件取得 `default`、`utility`、`auto-review` 三条路由。图像检查通过默认路由取当前模型。切换配置后，新请求用新绑定，已准备的请求保留原选择。启动时先等 Space 就绪，再由 `agentRuntime.recoverSessions()` 恢复会话。
 
 服务描述与管理状态按可用的默认聊天模型报告角色。创建会话和提交任务共用 `agent-admission.ts`。指定实例可以使用独立绑定，外部引擎始终检查可用性。
+
+## Space 成员文件
+
+`member-tools.ts` 提供 `actspace.host.space-remote`。Space 服务就绪后接入当前配对的请求通道。成员发送文件时，只有这次调用主动提供的工作区快照允许分块读取。协调 Agent 发送文件时，按交付编号关联暂存上传、断点和落盘收据。摘要校验成功后，`received.ts` 把文件放到实际执行会话的 `actspace-received/<Space 名>/`。丢确认时用同一编号查收据。成员文件与用户设备的附件接口分别鉴权。
 
 ## 协议登记和会话组合
 

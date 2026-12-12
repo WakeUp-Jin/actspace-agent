@@ -8,6 +8,11 @@ import type { DesktopBridgeContract, SpecOutput } from "../src/desktop-bridge";
 type ExpectNever<T extends never> = T;
 type Equal<X, Y> = [X, Y] extends [Y, X] ? true : false;
 type Expect<T extends true> = T;
+export type PageHistory = Expect<Equal<HostResult<"sessions.page">["snapshot"]["historyGeneration"], number>>;
+export type ObservationHistory = Expect<Equal<HostResult<"sessions.observe">["snapshot"]["observation"]["snapshot"]["historyGeneration"], number>>;
+export type ToolHistory = Expect<Equal<HostResult<"sessions.tool">["snapshot"]["historyGeneration"], number>>;
+export type SideChatHistory = Expect<Equal<HostResult<"sessions.openSideChat">["session"]["snapshot"]["historyGeneration"], number>>;
+export type SnapshotHistory = Expect<Equal<HostResult<"sessions.create" | "sessions.fork" | "sessions.update">["historyGeneration"], number>>;
 type Untyped<T> = [T] extends [never] ? true : unknown extends T ? true : false;
 type BadParams<P> = Untyped<P> extends true ? true
   : P extends readonly unknown[] ? true
@@ -110,8 +115,6 @@ call({ method: "host.shutdown", params: { reason: "replace", epoch: "e" } });
 export const obsoleteStage: HostResult<"modelConnections.applyRemote">["stage"] = "restart";
 // @ts-expect-error recovery methods must be authenticated
 export const unauthenticated: HostMethodRegistration<"recovery.rollback", object>["callers"] = ["anonymous"];
-// @ts-expect-error the return channel is task-scoped
-export const unscopedDeskCall: import("../src/host-protocol").DeskCall = { callId: "c", sessionId: "s", method: "space.board", params: {}, createdAt: "", expiresAt: "" };
 
 // Round 2. The adapter can read the original, but may not hand an unverified artifact to tasks.submit.
 call({ method: "artifacts.read", params: { sessionId: "s", artifactId: "a", offset: 0, length: 1 } });
@@ -137,9 +140,9 @@ call({ method: "workspaces.writeMarkdownFile", params: { ...target, writeId: "w"
 // @ts-expect-error no body
 call({ method: "workspaces.writeMarkdownFile", params: target });
 
-call({ method: "sessions.create", params: { agentId: "agt_2", spaceMember: { spaceId: "s", spaceName: "team" } } });
-// @ts-expect-error a visitor must include the Space identity
-call({ method: "sessions.create", params: { agentId: "agt_2", spaceMember: {} } });
+call({ method: "sessions.create", params: { agentId: "agt_2" } });
+// @ts-expect-error viewed panels use a Space-scoped view identity
+call({ method: "spaces.markViewed", params: { spaceId: "s", sessionId: "session" } });
 call({ method: "agents.list", params: { scope: "imported" } });
 // @ts-expect-error no undeclared roster scope
 call({ method: "agents.list", params: { scope: "network" } });
@@ -155,10 +158,10 @@ export const detected: HostResult<"engines.detect"> = { available: true, runnabl
 // @ts-expect-error installation status alone cannot establish the three capabilities
 export const incomplete: HostResult<"engines.detect"> = { available: true };
 
-// @ts-expect-error callbacks must carry task-specific receive-file parameters
-export const badFile: import("../src/host-protocol").DeskOperation = { method: "space.receiveFile", params: {} };
-// @ts-expect-error a message receipt cannot be a successful file placement
-export const badReply: import("../src/host-protocol").DeskReplyParams<"space.receiveFile"> = { callId: "x", result: { messageId: "m", delivered: [], at: "now" } };
+// @ts-expect-error a member input needs an idempotency key
+call({ method: "spaces.sendMember", params: { spaceId: "s", agentId: "a", input: "go" } });
+// @ts-expect-error permission writes must identify the version observed by the panel
+call({ method: "spaces.setMemberPermission", params: { spaceId: "s", agentId: "a", permissionMode: "default" } });
 // @ts-expect-error old event shapes are no longer public
 export const legacy: import("../src/host-protocol").HostEvent = { subscriptionId: "1", cursor: 1, epoch: "e", value: { kind: "session-changed" } };
 // @ts-expect-error event values must be known topics

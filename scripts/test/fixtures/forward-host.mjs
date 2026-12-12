@@ -23,7 +23,7 @@ const host = await bootstrapHost({
       application: {
         listSessions: async () => [],
         subscribeSessionProjection: () => () => {},
-        readSessionObservation: async ({ sessionId }) => ({ snapshot: { sessionId } }),
+        readSessionObservation: async ({ sessionId }) => ({ snapshot: { sessionId, historyGeneration: 7 } }),
         taskCommand: async ({ sessionId }) => ({
           snapshot: { sessionId, paused: false, revision: 0, queue: [], tasks: [], runs: [] },
         }),

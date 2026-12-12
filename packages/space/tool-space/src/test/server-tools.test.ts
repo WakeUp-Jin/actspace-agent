@@ -42,6 +42,8 @@ describe("server members in the coordinator's tools", () => {
     const withServer = setup(headers, { members, serverMembers: [{ agentId: "agt_srv_h1", name: "测试服" }] });
     expect(await toolNames(withServer, "lead")).toContain("send_file");
     expect(await toolNames(withServer, "member")).not.toContain("send_file");
+    expect((await withServer.render("lead"))[0]?.tools?.find(t => t.name === "send_file"))
+      .toHaveProperty("inputSchema", SEND_FILE_TO_SERVER_DEFINITION.inputSchema);
     const refused = await withServer.call("send_file", { path: "a.md", to: "测试服" }, "member");
     expect(refused.status).toBe("failed");
     expect(refused.failure?.code).toBe("BOARD_PERMISSION_DENIED");

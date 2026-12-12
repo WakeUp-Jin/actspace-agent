@@ -10,8 +10,6 @@ import type { HostRequestContext } from "./server.js";
 import type { HostApprovalBroker } from "./approval.js";
 import type { HostObservations } from "./observation.js";
 import type { HostUploads } from "./uploads.js";
-import type { HostDesk } from "./desk.js";
-import type { HostSpaceMembers } from "./received.js";
 
 type Published = readonly { id: string; path: string }[];
 type Run = (params: Params, context: HostRequestContext) => Promise<unknown>;
@@ -25,7 +23,7 @@ export class HostMethodRegistry {
     dispatch(peer: PeerIdentity, request: HandOperation, signal: AbortSignal): Promise<unknown>;
     connected(id: string, online: boolean): void;
   };
-  peerAccess?: {
+  peerAccess?: Partial<import("./approval.js").MemberApprovalPort> & {
     policy(id: string): PeerPolicy;
     remove(id: string): void;
     setExecutor(executor: CallExecutor): void;
@@ -122,10 +120,6 @@ export interface HostRpcOptions {
   hand?: HostHandPort;
   /** 名册；没有就不接受 `sessions.create` 的 `agentId`。 */
   agents?: import("./lifecycle.js").HostAgentsPort;
-  /** 反向通道和每轮 Space 上下文；没有就不回应 `desk.*`、`files.place`，也不接受 `spaceMember`、`spaceContext`，`host.describe` 不声明 `capabilities.spaceMember`。 */
-  desk?: HostDesk;
-  /** 成员会话属于哪个 Space（`spaceMember` 里的名字）；有 `desk` 时必须给。 */
-  spaceMembers?: HostSpaceMembers;
   /** 服务器的显示名字，默认取主机名。 */
   hostName?: string;
   registry?: HostMethodRegistry;
@@ -203,7 +197,6 @@ export class HostRpc {
 
 export function createHostRpc(options: HostRpcOptions) {
   const registry = options.registry ?? new HostMethodRegistry(options.observations);
-  if (typeof options.observations?.onOffline === "function" && options.desk) options.desk.bind(options.observations);
   registry.peerAccess?.setExecutor(createCallExecutor({ ...options, registry }));
   const unmount = mountGlobalPlugins(options, registry);
   const rpc = new HostRpc({ ...options, registry }, () => {

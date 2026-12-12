@@ -1,3 +1,4 @@
+import type { RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import { BOARD_TASK_STATUSES } from "@actspace/shared";
 
 /**
@@ -7,7 +8,7 @@ import { BOARD_TASK_STATUSES } from "@actspace/shared";
  */
 
 export type SpaceToolSchema = {
-  readonly properties: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+  readonly properties: Readonly<Record<string, Readonly<Record<string, RuntimeJsonValue>>>>;
   readonly required: readonly string[];
 };
 export type SpaceToolDefinition = {
@@ -31,16 +32,16 @@ export const BOARD_UPDATE_DESCRIPTION =
   "改看板，op 选一种。update_task：改任务，taskId 必填，再填 status 和/或 note；status 取 assigned（已派）、in-progress（进行中）、done（做完）、blocked（卡住）、cancelled（已取消），note 写一句进展或结果，卡住时写原因；协调 Agent 还可以改 title、detail、assignee（改派）。成员只能改派给自己的任务的 status 和 note。post_notice：发一条通知，text 写要大家知道的事，它会出现在每个成员的对话里。withdraw_notice：撤回通知，noticeId 必填；成员只能撤回自己发的。看板的变化不会叫醒任何人；要人去做事，用 message_agents 发消息。";
 /** 服务器 Agent 的 send_file：服务器 → 电脑。 */
 export const SEND_FILE_TO_COMPUTER_DESCRIPTION =
-  "把服务器工作区里的一个普通文件发到电脑，放进当前 Space 的库里。path 填文件路径（在工作区里，不能是目录或符号链接，不超过 20 MiB）；description 可选，一句话写这个文件是什么，会记在库里。发到固定的地方，不需要审批。返回「已发到电脑，在库里。」和库里的路径。电脑不在线、文件不合规或超过大小时返回错误，没有发出去。";
+  "把服务器工作区里的一个普通文件发到电脑，放进当前 Space 的库里。path 填文件路径（在工作区里，不能是目录或符号链接，不超过 20 MiB）；description 可选，一句话写这个文件是什么。发到固定的地方，不需要审批。返回「已发到电脑，在库里。」和库里的路径。电脑不在线、文件不合规或超过大小时返回错误，没有发出去。";
 /** 协调 Agent 的 send_file：电脑 → 服务器成员。 */
 export const SEND_FILE_TO_SERVER_DESCRIPTION =
-  "仅协调 Agent 可用。把电脑上的一个普通文件发给这个 Space 里的服务器成员。path 填 Space 工作目录或库里的文件（不能是目录，不超过 20 MiB）；to 填服务器成员的名字或 id，只能是这个 Space 里开着的服务器成员；description 可选，写这个文件是什么。文件落在服务器工作区的 actspace-received/<Space 名>/ 下，重名会在文件名后加序号，不需要审批。返回它在服务器上的路径：服务器成员读不到你的对话，要在 message_agents 的消息里把路径告诉它。";
+  "来访成员把服务器工作区的普通文件发回所属 Space 的库，填写 path 并省略 to。协调 Agent 把本机普通文件发给 Space 里的服务器成员，必须填写 to。path 填 Space 工作目录或库里的文件（不能是目录，不超过 20 MiB）；to 填服务器成员的名字或 id，只能是这个 Space 里开着的服务器成员；description 可选，写这个文件是什么。协调 Agent 发出的文件落在服务器工作区的 actspace-received/<Space 名>/ 下，重名会在文件名后加序号，不需要审批。返回它在服务器上的路径：服务器成员读不到你的对话，要在 message_agents 的消息里把路径告诉它。";
 
 /** 返回给模型的固定句子，两边用同一份。 */
 export const SEND_FILE_RESULTS = Object.freeze({
   sentToComputer: "已发到电脑，在库里。",
-  computerOffline: "电脑不在线，没有执行。",
-  computerTimeout: "电脑没有回应，没有执行。",
+  computerOffline: "对方不在线",
+  computerTimeout: "对方没有回应，结果未知。",
 });
 
 const plain = (name: string, description: string, schema: SpaceToolSchema, readOnly = false): SpaceToolDefinition =>

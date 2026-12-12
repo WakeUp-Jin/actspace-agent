@@ -92,7 +92,7 @@ test("V2 carryover 3: a real journal stops after three continuations, regardless
 import { once } from "node:events";
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { setTimeout as pause } from "node:timers/promises";
 import { resolve } from "node:path";
 import { requestHostAdmin } from "../../packages/host/agent-host/dist/admin.js";
@@ -174,6 +174,13 @@ test("real peer services: bound Agent, usage, abort, crash recovery and exactly 
   };
   const first = await until(submit("first"), "done");
   assert.equal(first.result.outcome, "completed", JSON.stringify(first));
+  const workDir = await realpath(workspace);
+  assert.equal(first.workDir, workDir);
+  assert.equal(calls.workDir(member), workDir);
+  const address = { hostId: member.hostId, agentId: member.agentId, sessionId: first.sessionId };
+  assert.deepEqual(await calls.ensure(member), { ...address, workDir });
+  assert.deepEqual(calls.address(member), address);
+  assert.deepEqual(first.result.address, address);
   const reply = "Mock ActSpace Agent response.";
   assert.equal(first.result.reply, reply);
   assert.ok(first.result.usage.requests >= 1);
@@ -211,6 +218,7 @@ test("real peer services: bound Agent, usage, abort, crash recovery and exactly 
   owner = await endpoint(ownerRoot);
   assert.equal(owner.hostId, member.ownerHostId);
   calls = owner.service.calls;
+  assert.equal(calls.workDir(member), workDir);
   calls.setDelivery(delivery);
   await waitForPeer(connected, "caller restart");
   const received = await until("caller-restart", "done");

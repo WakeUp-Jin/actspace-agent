@@ -5,7 +5,7 @@ kind: "package-group"
 
 # space
 
-多智能体协作 V1 的后端：名册管 Agent 本身，Space 管一群 Agent 怎么一起干活，看板记任务和通知，`tool-space` 把这些交给模型用。设计在[多智能体协作](../../docs/design-docs/多智能体协作/README.md)；已实现（见[后端 history](../../docs/histories/2026-12/20261205-0600-space-v1-backend.md)），界面和 IPC 在桌面端（[前端 history](../../docs/histories/2026-12/20261204-2000-space-v1-frontend.md)）。
+多智能体协作的后端。名册管 Agent 本身，Space 管一群 Agent 怎么一起干活，看板记任务和通知，`tool-space` 把这些交给模型用。设计在[多智能体协作](../../docs/design-docs/多智能体协作/README.md)；已实现（见[后端 history](../../docs/histories/2026-12/20261205-0600-space-v1-backend.md)），界面和 IPC 在桌面端（[前端 history](../../docs/histories/2026-12/20261204-2000-space-v1-frontend.md)）。
 
 ## 包
 
@@ -13,7 +13,7 @@ kind: "package-group"
 | --- | --- | --- | --- | --- |
 | `roster` | 服务 | 全局 | 开 | Agent 名册：`agent.json` 存取、局部 Agent 随 Space 或会话删除、会话到 Agent 的对照表；提供 `space.roster` |
 | `space-board` | 服务 | 全局 | 开 | 每个 Space 的看板：任务、通知、权限检查、通知摘要；提供 `space.board` |
-| `space` | 服务 | 全局 | 开 | Space 和成员、消息流水与投递、结果通知、归档删除、库文件列表；提供 `space.service`，inject 名册和看板 |
+| `space` | 服务 | 全局 | 开 | 本机与远程成员、调用收据和结果通知、消息投递、归档删除、库文件列表；提供 `space.service`，inject 名册和看板 |
 | `tool-space` | 工具 | 全局+会话 | 开 | 给 Space 里的 Agent 用的消息、看板和订阅工具与系统提示段；只在带 `space` 文件头的会话里起作用；提供 `tools.space`。另有全局插件 `space-entrance`，把消息、看板、交付登记成本机入口的方法 |
 
 ## 存在哪、谁调用
@@ -31,6 +31,8 @@ kind: "package-group"
 - `space` inject `roster` 和 `space-board`；`roster`、`space-board` 互不依赖；`im/subscription` 依赖 `space`，反过来 `space` 不依赖订阅（订阅经 `space.service` 的 `deliver` 投递外部事件）。
 - `tool-space` 在 Harness 里运行，不依赖前三个包：它用 `serviceView` 声明用到的成员，`core/runtime` 的 `service-views.ts` 核对真实服务满足这些视图。三个 Host 服务在 `DEFAULT_HARNESS_SHARED_SERVICES` 里转进 Harness，所以它们不能 inject `agent.runtime`（要用 Agent 运行时时在调用处 `getService` 取）。
 - 追加存储用 [`util/append-store`](../util/README.md) 的 `AppendOnlyJsonl`；主目录路径用 `homePath(dataRoot, "agents" | "spaces", ...)`。
+
+远程成员按[服务边界 V2-04](../../docs/design-docs/架构优化/服务边界-V2-04-Space成员和审批.md)通过连接服务调用。执行端保管日志，所属 Space 按绑定处理回程工具和结果。
 
 ## 入口与测试
 

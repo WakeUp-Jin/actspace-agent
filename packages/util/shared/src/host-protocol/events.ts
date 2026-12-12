@@ -1,13 +1,13 @@
 import type {
-  AgentLiveEvent, ApprovalDecision, ApprovalRequest, RuntimeSessionObservation, RuntimeSessionUpdate, TaskSnapshot,
+  AgentLiveEvent, ApprovalDecision, ApprovalRequest, RuntimeSessionUpdate, TaskSnapshot,
 } from "../runtime-v2";
 import type { DesktopBridgeContract } from "../desktop-bridge/contract";
 import type { SpecPayload } from "../desktop-bridge/types";
-import type { DeskCall } from "./desk";
 import type { HandToolsChangedEvent } from "./hand";
 import type { HostModelApplyProgress } from "./model";
 import type { HostAgentsPush } from "./agents";
 import type { HostHello } from "./control";
+import type { HostSessionPage } from "./session";
 import type { ServiceSettingsChanged } from "./settings";
 import type { SpeechClip } from "./transfer";
 
@@ -40,7 +40,7 @@ export type HostObserveSnapshot = {
   readonly running: readonly string[];
 };
 export type SessionObserveSnapshot = {
-  readonly observation: RuntimeSessionObservation;
+  readonly observation: HostSessionPage;
   readonly tasks: TaskSnapshot;
   readonly approvals: readonly ApprovalRequest[];
   /** Replay sessions.output through this revision before releasing buffered deltas. */
@@ -48,7 +48,6 @@ export type SessionObserveSnapshot = {
 };
 
 export type HostActivityEvent = { readonly kind: "activity"; readonly sessionId: string; readonly running: boolean };
-export type DeskCallsEvent = { readonly kind: "desk-calls"; readonly calls: readonly DeskCall[] };
 export type HostApprovalsEvent = {
   readonly kind: "approvals";
   readonly sessionId: string;
@@ -95,7 +94,7 @@ type DirectBridgeEvent = {
 export type HostResyncEvent = { readonly kind: "resync-required"; readonly reason: "overflow" | "reconnected" };
 
 type DirectHostEvent =
-  | HostActivityEvent | HandToolsChangedEvent | DeskCallsEvent | HostApprovalsEvent | DirectBridgeEvent
+  | HostActivityEvent | HandToolsChangedEvent | HostApprovalsEvent | DirectBridgeEvent
   | { readonly kind: "state"; readonly state: HostHello["state"] }
   | { readonly kind: "sessions-changed" }
   | { readonly kind: "speechReady"; readonly payload: SpeechClip }

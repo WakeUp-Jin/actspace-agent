@@ -6,7 +6,7 @@ import { Approvals } from "../remote-hosts/approvals";
 import { RUNTIME_FIXED_RENDERER_CHANNELS as channels } from "@actspace/shared/runtime-v2";
 
 const position = { subscriptionId: "sub", generation: 3, cursor: 10, epoch: "local", sourceHostId: "h", sourceEpoch: "remote" };
-const snapshot = { observation: { snapshot: {} }, tasks: { runs: [] }, approvals: [], output: null };
+const snapshot = { observation: { sessionId: "s", snapshot: { sessionId: "s", historyGeneration: 0 } }, tasks: { runs: [] }, approvals: [], output: null };
 const id = remoteSessionKey({ hostId: "h", sessionId: "s" });
 const progress = { kind: "tool-progress", sessionId: "s", callId: "c", message: "copy", completed: 2, total: 5, agentRunId: "run", turnId: "t", stepId: "step", pluginId: "p", name: "copy" };
 const event = { ...position, cursor: 11, value: { kind: "live", event: progress } };
@@ -17,6 +17,49 @@ function fixture(call) {
   watches.online("local");
   return { watches, ...callbacks };
 }
+it.each(["selected", "temporary"])("releases a stale %s snapshot without publishing its baseline or approvals", async kind => {
+  const call = vi.fn().mockResolvedValueOnce({ ...position, snapshot: { ...snapshot, output: { runId: "r", revision: 1 } } }).mockResolvedValue(null);
+  const callbacks = { send: vi.fn(), child: vi.fn(), approvals: vi.fn(), invalidate: vi.fn(), snapshot: vi.fn(async () => false) };
+  const watches = new Observations(new DesktopRpc({ call }), callbacks);
+  watches.online("epoch");
+  try {
+    if (kind === "selected") watches.select([id]);
+    else await expect(watches.liveOutput(id)).rejects.toThrow("历史已变更");
+    await vi.waitFor(() => expect(call).toHaveBeenLastCalledWith("sessions.unobserve", { subscriptionId: "sub", generation: 3 }, "h"));
+    expect(callbacks.snapshot).toHaveBeenCalledWith("h", "s", snapshot.observation, undefined);
+    expect(callbacks.approvals).not.toHaveBeenCalled();
+    expect(call.mock.calls.map(([m]) => m)).toEqual(["sessions.observe", "sessions.unobserve"]);
+  } finally { watches.offline(); }
+});
+it.each(["before", "after"])("releases temporary observations that resolve %s host.observe on the same reconnect", async order => {
+  const pending = Promise.withResolvers();
+  const call = vi.fn().mockReturnValueOnce(pending.promise).mockResolvedValue(null);
+  const watches = new Observations(new DesktopRpc({ call }), { send: vi.fn(), child: vi.fn(), approvals: vi.fn(), invalidate: vi.fn() });
+  watches.online("local");
+  watches.offline();
+  const read = watches.liveOutput("s");
+  if (order === "after") watches.online("local");
+  pending.resolve({ ...position, snapshot });
+  await expect(read).resolves.toBeNull();
+  if (order === "before") watches.online("local");
+  expect(call.mock.calls).toEqual([
+    ["sessions.observe", { sessionId: "s" }], ["sessions.unobserve", { subscriptionId: "sub" }],
+  ]);
+  watches.offline();
+});
+it("never sends a temporary subscription's release on a replacement socket with the same epoch", async () => {
+  const pending = Promise.withResolvers();
+  const call = vi.fn().mockReturnValueOnce(pending.promise);
+  const watches = new Observations(new DesktopRpc({ call }), { send: vi.fn(), child: vi.fn(), approvals: vi.fn(), invalidate: vi.fn() });
+  watches.online("local");
+  const read = watches.liveOutput(id);
+  watches.offline();
+  watches.online("local");
+  pending.resolve({ ...position, snapshot });
+  await expect(read).rejects.toThrow("服务已断开");
+  expect(call).toHaveBeenCalledOnce();
+  watches.offline();
+});
 it("stops delivery before retrying saturated releases and forgets timers on disconnect", async () => {
   vi.useFakeTimers();
   try {

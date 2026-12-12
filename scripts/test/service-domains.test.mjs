@@ -408,7 +408,7 @@ test("local CLI profile publishes the full business method set with English lear
 const controlNames = ["host.hello","payloads.read","host.shutdown","host.restart","recovery.status","recovery.disable",
   "recovery.rollback","plugins.list","devices.pairCode","devices.list","devices.revoke",
   ...HOST_METHODS.filter(m=>/^(settings|providers)\./.test(m))];
-const businessNames = HOST_METHODS.filter(name=>/^(sessions|tasks|files|approvals|artifacts|desk|uploads)\./.test(name))
+const businessNames = HOST_METHODS.filter(name=>/^(sessions|tasks|files|approvals|artifacts|uploads)\./.test(name))
   .concat("host.describe","host.observe","host.unobserve");
 
 test("two process forwarding renews snapshots and isolates same-number subscriptions and baselines", { timeout: 30000 }, async t => {
@@ -491,6 +491,7 @@ test("two process forwarding renews snapshots and isolates same-number subscript
   await source.emit("A");
   await source.emit("B");
   const [one, two, local] = await Promise.all([a.watch(), b.watch(), direct.watch()]);
+  for (const start of [one, two, local]) assert.equal(start.snapshot.observation.snapshot.historyGeneration, 7);
   assert.equal(one.subscriptionId, two.subscriptionId);
   assert.notEqual(one.generation, two.generation);
   assert.equal(local.epoch, source.epoch);
@@ -961,3 +962,5 @@ test("idle schedule polls and cursor changes leave the settings revision usable"
 import "./peer-transport.test.mjs";
 import "./peer-calls.test.mjs";
 import "./v2-call-execution.test.mjs";
+import "./v2-member-tools.test.mjs";
+import "./v2-member-approval.test.mjs";

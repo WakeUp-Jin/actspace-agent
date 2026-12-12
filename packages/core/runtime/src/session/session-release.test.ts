@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
+import { AgentService, taskCodecs } from "@actspace/agent-service";
+import { AgentScope } from "@actspace/scope";
 import { createCoreCodecRegistry } from "@actspace/session-journal";
 import { SessionStore } from "@actspace/session-persistence";
 import { MemorySessionStorage } from "@actspace/session-storage/testing";
 import { RuntimeSessionController } from "./session-controller.js";
 
 const registry = createCoreCodecRegistry();
+for (const codec of taskCodecs) registry.register(codec);
 const createdWith = { profileId: "test", runtimeContractVersion: "1", manifestDigest: "test", plugins: [], codecSetDigest: registry.digest };
 
 async function setup(options: { maxIdleSessions?: number } = {}) {
@@ -26,6 +29,51 @@ async function setup(options: { maxIdleSessions?: number } = {}) {
 }
 
 describe("idle Session release", () => {
+  it("keeps six first submissions through an idle sweep and starts the next task without reopening", async () => {
+    const { controller, storage, seed, disposed } = await setup();
+    const ids = Array.from({ length: 6 }, (_, i) => `member-${i}`);
+    const capturing = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+    let waiting = 0;
+    const factory = { create: async () => ({
+      execute: async () => ({ outcome: "completed" as const, value: null }), dispose: async () => {},
+    }) };
+    const service = new AgentService({
+      openSession: id => controller.resume(id), harnessId: () => "main", readConfiguration: () => ({ mode: "agent" }),
+      async captureConfiguration() {
+        if (++waiting === ids.length) capturing.resolve();
+        await resume.promise;
+        return { mode: "agent" };
+      },
+      acquire: async () => ({ scope: new AgentScope("run"), context: {}, executionDigest: "d", harnessId: "main",
+        generationId: "g", revision: 1, getService: <T>() => factory as T, release: async () => {} }),
+    });
+    controller.addReleaseGate(service);
+    try {
+      for (const id of ids) await seed(id);
+      const submissions = ids.map(id => service.submit(id, "first", "first"));
+      await capturing.promise;
+      await controller.sweep();
+      expect(disposed).toEqual([]);
+      expect(ids.every(id => !controller.isReleasable(id))).toBe(true);
+      resume.resolve();
+      await Promise.all(submissions);
+      await service.submit(ids[0]!, "behind", "second");
+      for (const id of ids) {
+        await service.waitForIdle(id);
+        const snapshot = await service.snapshot(id);
+        expect(snapshot.queue).toEqual([]);
+        expect(snapshot.runs.map(run => run.state)).toEqual(id === ids[0] ? ["completed","completed"] : ["completed"]);
+      }
+      await controller.sweep();
+      expect(controller.openSessions()).toHaveLength(3);
+    } finally {
+      resume.resolve();
+      await service.dispose();
+      await controller.closeAll();
+      await storage.close();
+    }
+  });
+
   it("keeps the newest three idle Sessions and releases the oldest first", async () => {
     const { controller, storage, seed, disposed } = await setup();
     try {

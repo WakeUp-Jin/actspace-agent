@@ -2,18 +2,21 @@ import { randomUUID } from "node:crypto";
 import { DEFAULT_AGENT_ID } from "@actspace/shared";
 import {
   FINAL_REPLY_BYTES, HostError, isHandOperation, isPeerRequest, isRecord, validBinding, validMode,
-  type ApprovalReceipt, type BindingAction, type CallExecutor, type CallReceipt, type CallRecord, type CallResult,
-  type HostCapabilities, type MemberCapabilities,
+  type BindingAction, type CallExecutor, type CallReceipt, type CallRecord, type CallResult,
+  type HostCapabilities, type MemberCapabilities, type MemberEnsureReceipt, isMemberWorkDir,
   type InstanceAddress, type MemberBinding, type MemberOperation, type MemberStatusSnapshot,
   type PeerIdentity, type PeerRequest, type PeerResponse, type PermissionChange,
   type PermissionReceipt, type ServiceCall,
 } from "@actspace/shared/host-protocol";
 import { bounded, CallStore, checkTarget, conflict, denied, digest, empty, key, match, same, type RecordRow } from "./call-store.js";
+import type { ApplyApproval, MemberAnswer } from "./member-approval.js";
 import { Incoming, reference, temporary } from "./incoming.js";
 import { PeerDirectory, type Links } from "./peer-directory.js";
-import type { ServerAgentRoster } from "./server-agents.js";
+import type { ServerAgentRoster } from "./hand-spaces.js";
 
 export interface DeliveryPort {
+  changed?(binding?: MemberBinding): void;
+  remind?(id: string, record: CallRecord): Promise<void>;
   post(id: string, recipient: string, record: CallRecord): Promise<void>;
   wake(id: string, recipient: string, record: CallRecord): Promise<void>;
 }
@@ -59,6 +62,7 @@ export class PeerCalls {
           for (const row of this.store.active("calls")) if (row.binding.pairingId === peer.pairingId) this.stale.add(key(row.binding));
           this.kick();
         }
+        this.delivery?.changed?.();
         void this.directory.update(peer, state).catch(() => {});
       }),
     ];
@@ -79,12 +83,30 @@ export class PeerCalls {
     this.kick();
   }
   setExecutor(executor: CallExecutor) { this.incoming.executor = executor; }
-  setDelivery(port: DeliveryPort) { this.delivery = port; this.kick(); }
-  setMemberHandler(fn: (p: MemberOperation) => Promise<PeerResponse>) { this.member = fn; }
-  commitApproval(input: Omit<ApprovalReceipt, "version" | "stale">, commit: (receipt: ApprovalReceipt) => Promise<void>) {
-    return this.incoming.serial(input.binding, () => this.incoming.approve(input, commit));
+  setDelivery(port: DeliveryPort) {
+    this.delivery = port;
+    this.kick();
+    return () => { if (this.delivery === port) this.delivery = undefined; };
   }
-  async preflight(binding: MemberBinding): Promise<MemberCapabilities> {
+  activeCalls(binding: MemberBinding) {
+    return this.store.active("calls", binding).filter(row => row.side === "caller" && row.receipt?.state !== "done" && !row.cancelled);
+  }
+  bindingState(binding: MemberBinding) {
+    const lane = this.store.lane(binding);
+    return { archived: !!lane.archived, hand: !!lane.hand, inactive: !!lane.inactive };
+  }
+  setMemberHandler(fn: (p: MemberOperation) => Promise<PeerResponse>) {
+    this.member = fn;
+    return () => { if (this.member === fn) this.member = undefined; };
+  }
+  async recoverApprovals(apply: ApplyApproval) {
+    this.incoming.applyApproval = apply;
+    await this.incoming.replayApprovals();
+  }
+  commitApproval(input: MemberAnswer) {
+    return this.incoming.serial(input.binding, () => this.incoming.approve(input));
+  }
+  async preflight(binding: MemberBinding, hand = false): Promise<MemberCapabilities> {
     const lane = this.owner(binding);
     if (lane.inactive || lane.archived) denied();
     const id = binding.pairingId;
@@ -93,7 +115,7 @@ export class PeerCalls {
     for (const name of fields) if (!isRecord(result) || result[name] !== true)
       throw new HostError("MISSING_CAPABILITY", "Missing member capability " + name);
     const roster = await this.peers.request(id, { method: "roster.watch" });
-    if (!Array.isArray(roster) || !roster.some(r => r.agentId === binding.agentId && r.runnable === true))
+    if (!Array.isArray(roster) || !roster.some(r => r.agentId === binding.agentId && (r.runnable === true || (hand && binding.agentId === DEFAULT_AGENT_ID))))
       throw new HostError("MISSING_CAPABILITY", "Instance is not published or cannot run");
     return { calls: true, memberTools: true, approvals: true, output: true,
       userForwarding: this.peers.identity(id)?.direction === "acceptor" };
@@ -118,6 +140,13 @@ export class PeerCalls {
     if (lane.removed) denied();
     return lane;
   }
+  /** The address, permission and board can change between panel retries. Compare the original user intent. */
+  repeatedInput(binding: MemberBinding, callId: string, sender: string, input: string) {
+    const old = this.get(binding.pairingId, callId);
+    if (!old) return false;
+    if (old.side !== "caller" || !same(binding, old.binding) || old.inputDigest !== digest([sender, input])) conflict();
+    return true;
+  }
   submit(call: ServiceCall, recipients: readonly string[]): string {
     const request = { method: "call.submit", call } as const;
     if (!isPeerRequest(request)) denied();
@@ -140,16 +169,19 @@ export class PeerCalls {
       lane.version++;
       this.store.save(lane);
       this.store.record({ side: "caller", binding, callId, digest: hash, call, sender: call.sender, target: call.target,
-        cancelled: false, pending: "submit", deliveries });
+        inputDigest: digest([call.sender, call.input]), cancelled: false, pending: "submit", deliveries });
     });
+    this.delivery?.changed?.(binding);
     this.kick();
     return callId;
   }
-  private stop(row: RecordRow) {
+  private stop(row: RecordRow, handSwitch = false) {
     if (row.receipt?.state === "done" || row.removed) return;
     row.cancelled = true;
+    if (row.pending !== "cancel") delete row.retry;
     row.pending = "cancel";
-    row.deliveries = [];
+    row.handSwitch = handSwitch;
+    if (!handSwitch) row.deliveries = [];
     this.store.record(row);
   }
   cancel(b: MemberBinding, callId: string) {
@@ -161,6 +193,7 @@ export class PeerCalls {
       this.stop(row);
       this.store.save({ ...lane, version: lane.version + 1 });
     });
+    this.delivery?.changed?.(b);
     this.kick();
   }
   change(binding: MemberBinding, action: BindingAction, requestId: string = randomUUID()) {
@@ -179,8 +212,10 @@ export class PeerCalls {
       if (action === "archive" || action === "restore") lane.archived = action === "archive";
       this.store.save(lane);
       const uncertain: string[] = [];
-      if (lane.inactive || lane.archived || lane.hand) for (const row of this.store.active("calls", binding)) {
-        if (lane.inactive || lane.archived || !row.attempted) this.stop(row);
+      if (lane.inactive || lane.archived || lane.hand) for (const row of this.activeCalls(binding)) {
+        const switching = action === "hand" && !lane.archived;
+        if (switching) { row.handSwitch = true; this.store.record(row); }
+        if (lane.inactive || lane.archived || !row.attempted) this.stop(row, switching);
         else if (row.pending === "submit") uncertain.push(row.callId);
       }
       this.store.put("changes", requestId, { binding, action, requestId, uncertain }, true);
@@ -193,16 +228,22 @@ export class PeerCalls {
     if (row && !same(row.binding, b)) denied();
     return row?.receipt;
   }
-  async ensure(binding: MemberBinding) {
+  workDir(binding: MemberBinding) { return this.store.lane(binding).workDir; }
+  async ensure(binding: MemberBinding): Promise<MemberEnsureReceipt> {
     const lane = this.owner(binding);
     if (lane.inactive || lane.hand || lane.archived) denied();
     this.store.save(lane);
-    const address = await this.peers.request(binding.pairingId, { method: "member.ensure", binding }) as InstanceAddress;
-    if (!addressMatches(address, binding)) denied();
+    const response = await this.peers.request(binding.pairingId, { method: "member.ensure", binding });
+    if (!isRecord(response)) denied();
+    const { workDir, ...address } = response;
+    if (typeof address.sessionId !== "string" || !address.sessionId || address.sessionId.length > 128 ||
+      address.hostId !== binding.hostId || address.agentId !== binding.agentId || Object.keys(address).length !== 3 ||
+      workDir !== undefined && !isMemberWorkDir(workDir)) denied();
     const current = this.owner(binding);
     if (current.inactive || current.hand || current.archived || current.sessionId && current.sessionId !== address.sessionId) denied();
-    this.store.save({ ...current, created: true, sessionId: address.sessionId });
-    return address;
+    this.store.save({ ...current, created: true, sessionId: address.sessionId, workDir });
+    this.delivery?.changed?.(binding);
+    return { hostId: binding.hostId, agentId: binding.agentId, sessionId: address.sessionId, workDir };
   }
   permission(binding: MemberBinding) { return this.store.lane(binding).permission; }
   private sync(r: PermissionReceipt) {
@@ -232,6 +273,7 @@ export class PeerCalls {
     const record = this.store.get("permissions", binding.pairingId, requestId);
     if (record && !same(binding, record.binding)) denied();
     this.sync(r);
+    this.delivery?.changed?.(binding);
     if (record) this.store.put("permissions", requestId, { ...record, receipt: r });
     return r;
   }
@@ -246,6 +288,7 @@ export class PeerCalls {
     const result: MemberStatusSnapshot = { connection: lane.removed || !this.peers.identity(b.pairingId) ? "removed" : online ? "online" : "offline",
       stale: !online || this.stale.has(key(b)), pending: 0, queued: 0, running: 0, approval: 0, approvalIds: [], version: lane.version };
     for (const row of this.store.active("calls", b)) {
+      if (row.retry) result.stale = true;
       if (row.cancelled || row.receipt?.state === "done") continue;
       result[row.receipt?.state ?? "pending"]++;
       result.approvalIds.push(...row.receipt?.approvalIds ?? []);
@@ -258,7 +301,8 @@ export class PeerCalls {
     const row = this.get(binding.pairingId, callId);
     if (!row || row.side !== "caller" || row.removed) denied();
     match(row, receipt);
-    if (Object.keys(receipt).some(k => !["binding","callId","digest","version","state","sessionId","taskId","approvalIds","result"].includes(k)) ||
+    if (Object.keys(receipt).some(k => !["binding","callId","digest","version","state","sessionId","workDir","taskId","approvalIds","result"].includes(k)) ||
+      (receipt.workDir !== undefined && (!sessionId || !isMemberWorkDir(receipt.workDir))) ||
       (receipt.taskId !== undefined && (typeof receipt.taskId !== "string" || !receipt.taskId)) ||
       (sessionId !== undefined && (typeof sessionId !== "string" || !sessionId || sessionId.length > 128)) ||
       (state !== "done" && !sessionId) ||
@@ -274,15 +318,20 @@ export class PeerCalls {
       return;
     }
     if (row.receipt && row.receipt.version >= version) return;
+    if (state === "done" || row.pending !== "cancel") delete row.retry;
+    row.waits = state === "approval" ? (receipt.approvalIds ?? []).map(id =>
+      row.waits?.find(w => w.id === id) ?? { id, since: Date.now() }) : undefined;
     row.receipt = receipt;
     if (sessionId) { lane.sessionId = sessionId; lane.created = true; row.target = { hostId: binding.hostId, agentId: binding.agentId, sessionId }; }
+    if (receipt.workDir !== undefined) lane.workDir = receipt.workDir;
     if (state === "done" || row.pending === "submit") row.pending = null;
     if (state === "done") {
-      if (row.cancelled || result?.outcome === "cancelled") row.deliveries = [];
+      if (!row.handSwitch && (row.cancelled || result?.outcome === "cancelled")) row.deliveries = [];
       delete row.call;
     }
     lane.version++;
     this.store.transaction(() => { this.store.save(lane); this.store.record(row); });
+    this.delivery?.changed?.(binding);
   }
   private async receive(peer: PeerIdentity, p: PeerRequest): Promise<PeerResponse> {
     if (this.closed || !isPeerRequest(p) || isHandOperation(p)) denied();
@@ -339,6 +388,7 @@ export class PeerCalls {
     const back = ["member.message", "board.read", "board.update", "file.send"].includes(p.method);
     if (peer && (peer.pairingId !== b.pairingId || peer.hostId !== (localOwner ? b.hostId : b.ownerHostId))) denied();
     if (lane.removed || lane.inactive || (lane.sessionId && lane.sessionId !== p.sessionId)) denied();
+    if (p.method !== "file.lookup" && (lane.archived || (lane.hand && !p.callId))) denied();
     if (p.method !== "file.lookup" && (peer ? localOwner : !localOwner) !== back) denied();
     if (back || p.callId) {
       const row = p.callId && this.get(b.pairingId, p.callId);
@@ -366,15 +416,35 @@ export class PeerCalls {
     if (p.method !== "member.message") return this.operation(p);
     const old = this.store.get("messages", p.binding.pairingId, p.requestId);
     if (old) {
-      const { sent: _, ...original } = old;
+      const { sent: _, rejected, ...original } = old;
       if (digest(original) !== digest(p)) conflict();
+      if (rejected) conflict(rejected);
+      if (old.sent) return Promise.resolve({ requestId: p.requestId });
     } else {
       const lane = this.store.lane(p.binding);
       if (!p.callId || !this.admit(p.binding, p.sessionId, p.callId) || !lane.created) denied();
       this.store.put("messages", p.requestId, p, true);
-      this.kick();
     }
-    return Promise.resolve({ requestId: p.requestId });
+    const { binding, requestId } = p;
+    if (!this.peers.online().some(peer => peer.pairingId === binding.pairingId))
+      return Promise.resolve({ requestId, queued: true });
+    return this.sendLetter(binding, requestId);
+  }
+  // An earlier pass may already have taken its snapshot. Wait for that pass,
+  // then let the same pump deliver this letter if it is still in the outbox.
+  private async sendLetter(binding: MemberBinding, requestId: string) {
+    const id = key(binding);
+    const saved = () => {
+      if (this.closed) throw new HostError("MAINTENANCE", "Service closed", true);
+      const row = this.store.get("messages", binding.pairingId, requestId);
+      if (row?.rejected) conflict(row.rejected);
+      if (this.store.lane(binding).removed) denied();
+      return row?.sent;
+    };
+    const running = this.running.get(id);
+    if (running) await running;
+    if (!saved()) await this.flushBinding(id, binding);
+    return saved() ? { requestId } : { requestId, queued: true };
   }
   private kick() {
     if (!this.closed && this.timer) queueMicrotask(() => { void this.flush(); });
@@ -384,14 +454,17 @@ export class PeerCalls {
     const lanes = new Map<string, MemberBinding>();
     for (const table of ["changes", "permissions", "calls", "messages"] as const)
       for (const { binding } of this.store.active(table)) lanes.set(key(binding), binding);
-    await Promise.all([...lanes].map(([id, b]) => {
-      const active = this.running.get(id);
-      if (active) return active;
-      const work = this.pump(b).then(() => { this.stale.delete(id); }, () => { this.stale.add(id); })
-        .finally(() => { this.running.delete(id); });
-      this.running.set(id, work);
-      return work;
-    }));
+    await Promise.all([...lanes].map(([id, b]) => this.flushBinding(id, b)));
+  }
+  private flushBinding(id: string, b: MemberBinding) {
+    const active = this.running.get(id);
+    if (active) return active;
+    const work = this.pump(b).then(
+      () => { if (this.stale.delete(id)) this.delivery?.changed?.(b); },
+      () => { if (!this.stale.has(id)) { this.stale.add(id); this.delivery?.changed?.(b); } },
+    ).finally(() => { this.running.delete(id); });
+    this.running.set(id, work);
+    return work;
   }
   private async pump(b: MemberBinding) {
     const id = b.pairingId;
@@ -409,7 +482,10 @@ export class PeerCalls {
       // A switch back may already have new calls behind it. Close only the old
       // generation before the executor starts accepting work again.
       if (change.action === "agent" || change.action === "restore") {
-        for (const row of this.store.active("calls", b)) if (row.pending === "cancel") await this.transmit(row);
+        for (const row of this.store.active("calls", b)) if (row.pending === "cancel") {
+          if (row.retry && row.retry.after > Date.now()) return;
+          await this.transmit(row);
+        }
       }
       const { action, requestId, binding } = change;
       const ack = await this.peers.request(id, { action, requestId, binding, method: "binding.change" });
@@ -419,12 +495,13 @@ export class PeerCalls {
       this.store.transaction(() => {
         if (change.action === "hand") for (const callId of change.uncertain ?? []) {
           const row = this.get(id, callId);
-          if (row?.pending === "submit" && !receipt.kept.includes(callId)) this.stop(row);
+          if (row?.pending === "submit" && !receipt.kept.includes(callId)) this.stop(row, true);
         }
         this.store.put("changes", change.requestId, { ...change, receipt });
       });
     }
     for (const p of this.store.active("permissions", b)) {
+      if (p.approval) continue;
       if (p.sync && p.receipt) {
         if (await this.peers.request(id, { method: "permission.sync", receipt: p.receipt }) !== null) conflict();
         this.store.put("permissions", p.requestId, { ...p, sync: false });
@@ -438,7 +515,9 @@ export class PeerCalls {
         }
         catch (error) {
           if (temporary(error)) throw error;
-          if (!(error instanceof HostError) || error.kind !== "FORBIDDEN") continue;
+          if (!(error instanceof HostError) || !["FORBIDDEN", "CONFLICT", "NOT_FOUND"].includes(error.kind)) continue;
+          this.store.put("messages", message.requestId, { ...message, rejected: error.message });
+          continue;
         }
       }
       this.store.put("messages", message.requestId, { ...message, sent: true });
@@ -464,24 +543,53 @@ export class PeerCalls {
         continue;
       }
       if (row.receipt?.state === "done") continue;
-      try { await this.transmit(row); }
-      catch (e) {
-        if (temporary(e)) throw e;
-        const current = this.get(id, row.callId)!;
-        if (current.removed || current.receipt?.state === "done") continue;
-        current.failures = (current.failures ?? 0) + 1;
-        current.error = e instanceof Error ? e.message : "Call failed";
-        this.store.record(current);
-        if (current.failures < 3) throw e;
-        this.accept({ ...reference(current), version: (current.receipt?.version ?? 0) + 1, state: "done", result: empty(current.error) });
+      // An unconfirmed submission must keep its position until lookup resolves it.
+      // A known task already has a position on the executor.
+      if (row.retry && row.retry.after > Date.now()) {
+        if (row.pending === "submit") break;
+      } else {
+        try { await this.transmit(row); }
+        catch (error) {
+          if (!row.receipt || temporary(error)) throw error;
+        }
       }
     }
     await this.deliver(b);
+    if (owner && this.delivery?.remind) for (const row of this.activeCalls(b)) {
+      for (const wait of row.waits ?? []) {
+        if (wait.notified || Date.now() < wait.since + 600_000) continue;
+        await this.delivery.remind(wait.id, row);
+        const current = this.get(id, row.callId)!;
+        const pending = current.waits?.find(w => w.id === wait.id);
+        if (pending) { pending.notified = true; this.store.record(current); }
+      }
+    }
+  }
+  private async sendCall(row: RecordRow, request: PeerRequest) {
+    try {
+      return await this.peers.request(row.binding.pairingId, request);
+    } catch (error) {
+      const current = this.get(row.binding.pairingId, row.callId)!;
+      if (temporary(error) || current.removed || current.receipt?.state === "done" || current.pending !== row.pending) throw error;
+      // Only a failed submission consumes the submission budget. A lookup or
+      // cancellation failure says nothing about the outcome of the task.
+      if (request.method === "call.submit") {
+        current.failures = (current.failures ?? 0) + 1;
+        current.error = error instanceof Error && error.message || "Call failed";
+      } else {
+        const failures = Math.min(7, (current.retry?.failures ?? 0) + 1);
+        const delay = failures < 3 ? 0 : Math.min(30_000, 2 ** (failures - 2) * 1000);
+        current.retry = { failures, after: Date.now() + delay };
+      }
+      this.store.record(current);
+      this.delivery?.changed?.(row.binding);
+      throw error;
+    }
   }
   private async transmit(row: RecordRow) {
     const id = row.binding.pairingId;
     const ref = reference(row);
-    const send = (p: PeerRequest) => this.peers.request(id, p);
+    const send = (p: PeerRequest) => this.sendCall(row, p);
     let receipt: unknown;
     if (row.pending === "cancel") {
       receipt = await send({ ...ref, method: "call.cancel" });
@@ -490,6 +598,13 @@ export class PeerCalls {
       if (!row.attempted || receipt === null) {
         const current = this.get(id, row.callId)!;
         if (current.pending !== "submit" || !current.call || this.store.active("changes", row.binding).length) return;
+        // Even the last submission may have succeeded without an ACK. Only
+        // an explicit negative lookup permits a local failure receipt.
+        if (receipt === null && (current.failures ?? 0) >= 3) {
+          this.accept({ ...ref, version: 1, state: "done", result: empty(current.error) });
+          return;
+        }
+        delete current.retry;
         current.attempted = true;
         this.store.record(current);
         receipt = await send({ method: "call.submit", call: current.call });
@@ -500,23 +615,27 @@ export class PeerCalls {
     match(row, valid);
     this.accept(valid);
     const latest = this.get(id, row.callId)!;
-    if (row.pending === "cancel" && latest.pending === "cancel") {
-      latest.pending = null;
+    const cancelled = row.pending === "cancel" && latest.pending === "cancel";
+    if (cancelled || (latest.retry && latest.pending !== "cancel")) {
+      if (cancelled) latest.pending = null;
+      delete latest.retry;
       this.store.record(latest);
+      this.delivery?.changed?.(row.binding);
     }
   }
   private async deliver(b: MemberBinding) {
-    if (!this.delivery) return;
+    const delivery = this.delivery;
+    if (!delivery) return;
     for (const row of this.store.active("calls", b)) {
       if (!row.receipt?.result || row.side !== "caller") continue;
       for (const d of row.deliveries) {
         if (!d.posted) {
-          await this.delivery.post(d.id, d.recipient, row);
+          await delivery.post(d.id, d.recipient, row);
           d.posted = true;
           this.store.record(row);
         }
         if (!d.woken) {
-          await this.delivery.wake(d.id, d.recipient, row);
+          await delivery.wake(d.id, d.recipient, row);
           d.woken = true;
           this.store.record(row);
         }

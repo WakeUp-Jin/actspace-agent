@@ -88,6 +88,56 @@ export function querySpaceUsage(database: DatabaseSync, spaceId: string, now = n
 
   return {
     spaceId, sessions, models,
-    tools: { ...toolTotals, top: tools.filter(row => n(row.calls) > 0).slice(0, 4).map(row => ({ name: String(row.tool), calls: n(row.calls) })) },
+    tools: { ...toolTotals, top: tools.filter(row => n(row.calls) > 0).map(row => ({ name: String(row.tool), calls: n(row.calls) })) },
   };
+}
+
+/** Only completed caller records enter this fold. Keep all tool names until after the merge. */
+export function includeMemberUsage(local: SpaceUsageStats, records: Iterable<import("@actspace/shared/host-protocol").CallRecord>): SpaceUsageStats {
+  const members = new Map<string, SpaceSessionStats>();
+  const seen = new Set<string>();
+  const models = new Map(local.models.map(m => [m.model, { ...m }]));
+  const names = new Map(local.tools.top.map(t => [t.name, t.calls]));
+  let { calls, failed, approvalWaitMs } = local.tools;
+  for (const record of records) {
+    const { binding, callId, receipt } = record;
+    if (binding.spaceId !== local.spaceId || receipt?.state !== "done" || !receipt.result || seen.has(callId)) continue;
+    seen.add(callId);
+    const { usage: u, outcome } = receipt.result;
+    const sessionId = binding.memberId;
+    const previous = members.get(sessionId);
+    const old = previous?.usage;
+    const ran = !!receipt.taskId || !!u.requests || !!u.durationMs;
+    members.set(sessionId, {
+      sessionId, ownerAgentId: binding.agentId, busyMs: (previous?.busyMs ?? 0) + u.durationMs,
+      runs: (previous?.runs ?? 0) + Number(ran), failedRuns: (previous?.failedRuns ?? 0) + Number(ran && outcome === "failed"),
+      subagents: (previous?.subagents ?? 0) + u.subagents,
+      usage: {
+        requestCount: (old?.requestCount ?? 0) + u.requests, costUsd: (old?.costUsd ?? 0) + u.costUsd,
+        unknownCostRequestCount: (old?.unknownCostRequestCount ?? 0) + u.unpricedRequests,
+        inputTokens: (old?.inputTokens ?? 0) + u.inputTokens, outputTokens: (old?.outputTokens ?? 0) + u.outputTokens,
+        cacheReadTokens: (old?.cacheReadTokens ?? 0) + u.cacheReadTokens, cacheWriteTokens: (old?.cacheWriteTokens ?? 0) + u.cacheWriteTokens,
+        totalTokens: (old?.totalTokens ?? 0) + u.totalTokens,
+      },
+    });
+    approvalWaitMs += u.approvalMs;
+    for (const [name, counts] of Object.entries(u.tools)) {
+      calls += counts.calls;
+      failed += counts.failures;
+      names.set(name, (names.get(name) ?? 0) + counts.calls);
+    }
+    const entries = Object.entries(u.models);
+    for (const [model, count] of entries) {
+      const item = models.get(model) ?? { model, requestCount: 0, costUsd: 0, unknownCostRequestCount: 0 };
+      item.requestCount += count;
+      // The protocol carries one cost per call. A multi-model split is unknowable.
+      if (entries.length === 1) item.costUsd += u.costUsd;
+      item.unknownCostRequestCount += entries.length === 1 ? u.unpricedRequests : count;
+      models.set(model, item);
+    }
+  }
+  return { spaceId: local.spaceId, sessions: [...local.sessions, ...members.values()],
+    models: [...models.values()].sort((a,b) => b.costUsd - a.costUsd || b.requestCount - a.requestCount || a.model.localeCompare(b.model)),
+    tools: { calls, failed, approvalWaitMs, top: [...names].sort(([a,x],[b,y]) => y - x || a.localeCompare(b))
+      .slice(0,4).map(([name, count]) => ({ name, calls: count })) } };
 }

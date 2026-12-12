@@ -41,7 +41,7 @@ export function registerSessions(ipc: IpcRegistrar, rpc: DesktopRpc, cache: Remo
   async function page(input: RuntimeSessionProjectionInput) { return desktopRemotePage("", await observe(input)); }
   async function update(id: string, patch: import("@actspace/shared/host-protocol").HostParams<"sessions.update">["patch"]) {
     const { hostId, sessionId } = sessionRef(id);
-    return rpc.request("sessions.update", { sessionId, patch }, hostId);
+    return cache.track(hostId, rpc.request("sessions.update", { sessionId, patch }, hostId), result => result);
   }
   ipc.handle(contract.sessions.list, async (input = {}) => {
     const hosts = await rpc.request("hosts.list", {});
@@ -88,7 +88,7 @@ export function registerSessions(ipc: IpcRegistrar, rpc: DesktopRpc, cache: Remo
   ipc.handle(contract.sessions.getObservation, observe);
   ipc.handle(contract.sessions.getToolDetail, async ({ sessionId: id, callId }) => {
     const { hostId, sessionId } = sessionRef(id);
-    const result = await rpc.request("sessions.tool", { sessionId, callId }, hostId);
+    const result = await cache.track(hostId, rpc.request("sessions.tool", { sessionId, callId }, hostId), detail => detail.snapshot);
     return { ...result, snapshot: { ...result.snapshot, sessionId: id }, journal: result.journal.map(e => ({ ...e, sessionId: id })) };
   });
   ipc.handle(contract.sessions.create, async (args) => {
@@ -96,13 +96,14 @@ export function registerSessions(ipc: IpcRegistrar, rpc: DesktopRpc, cache: Remo
     const address = agentId ? serverAgentAddress(agentId) : null;
     if (address && address.hostId !== hostId) throw new Error("实例与目标服务不匹配");
     const owner = address?.agentId ?? agentId ?? DEFAULT_AGENT_ID;
-    const result = await rpc.request("sessions.create", { ...input, agentId: owner }, hostId);
+    const result = await cache.track(hostId, rpc.request("sessions.create", { ...input, agentId: owner }, hostId), created => created);
     return page({ sessionId: remoteSessionKey({ hostId, sessionId: result.sessionId }) });
   });
   ipc.handle(contract.sessions.fork, async input => {
     const { hostId, sessionId } = sessionRef(input.sessionId);
-    const boundary = input.turnId ? { turnId: input.turnId } : { boundarySeq: (await rpc.request("sessions.page", { sessionId }, hostId)).snapshot.throughJournalSeq };
-    const result = await rpc.request("sessions.fork", { sessionId, ...boundary, newSessionId: randomUUID() }, hostId);
+    const boundary = input.turnId ? { turnId: input.turnId } : { boundarySeq: (await cache.track(hostId,
+      rpc.request("sessions.page", { sessionId }, hostId), value => value.snapshot)).snapshot.throughJournalSeq };
+    const result = await cache.track(hostId, rpc.request("sessions.fork", { sessionId, ...boundary, newSessionId: randomUUID() }, hostId), fork => fork);
     return page({ sessionId: remoteSessionKey({ hostId, sessionId: result.sessionId }) });
   });
   ipc.handle(contract.sessions.archive, async ({ sessionId, archived }) => { await update(sessionId, { archived }); return { ok: true }; });
@@ -111,7 +112,8 @@ export function registerSessions(ipc: IpcRegistrar, rpc: DesktopRpc, cache: Remo
   ipc.handle(contract.sessions.setPermissionMode, async ({ sessionId, mode }) => { await update(sessionId, { permissionMode: mode }); return { ok: true, mode }; });
   ipc.handle(contract.sessions.setAgentMode, async ({ sessionId, mode, expectedRevision }) => {
     const ref = sessionRef(sessionId);
-    const revision = expectedRevision ?? (await rpc.request("sessions.page", { sessionId: ref.sessionId }, ref.hostId)).snapshot.agentModeRevision ?? 0;
+    const revision = expectedRevision ?? (await cache.track(ref.hostId,
+      rpc.request("sessions.page", { sessionId: ref.sessionId }, ref.hostId), value => value.snapshot)).snapshot.agentModeRevision ?? 0;
     try {
       const result = await update(sessionId, { mode, expectedRevision: revision });
       return { ok: true, mode: result.agentMode, revision: result.agentModeRevision };
@@ -138,7 +140,7 @@ export function registerSessions(ipc: IpcRegistrar, rpc: DesktopRpc, cache: Remo
   });
   ipc.handle(contract.sessions.openSideChat, async input => {
     const { hostId, sessionId: parentSessionId } = sessionRef(input.parentSessionId);
-    const result = await rpc.request("sessions.openSideChat", { parentSessionId }, hostId);
+    const result = await cache.track(hostId, rpc.request("sessions.openSideChat", { parentSessionId }, hostId), chat => chat.session.snapshot);
     return !hostId ? result : { ...result, session: await page({ sessionId: remoteSessionKey({ hostId, sessionId: result.session.sessionId }) }) };
   });
   ipc.handle(contract.sessions.listSideChats, async input => {

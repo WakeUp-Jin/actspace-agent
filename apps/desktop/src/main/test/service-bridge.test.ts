@@ -27,8 +27,8 @@ function setup(desktopRoot?: string) {
     if (method === "host.observe") return { subscriptionId: "global", snapshot: { approvals: [] } };
     if (method === "agents.list" || method === "agents.watch") return { ok: true, value: [{ id: "agt_main" }, { id: "agt_1" }] };
     if (hostId && method === "settings.getV4") return { revision: "remote" };
-    if (hostId && method === "sessions.create") return { sessionId: "s" };
-    if (hostId && method === "sessions.page") return { sessionId: "s", snapshot: { sessionId: "s", sessionGrants: [] }, projection: {}, window: { events: [] } };
+    if (hostId && method === "sessions.create") return { sessionId: "s", historyGeneration: 0 };
+    if (hostId && method === "sessions.page") return { sessionId: "s", snapshot: { sessionId: "s", historyGeneration: 0, sessionGrants: [] }, projection: {}, window: { events: [] } };
     return null;
   });
   const ipc = registerFixedRendererIpc({ rpc: new DesktopRpc({ call }), settings: { subscribeV4Changes: () => () => {} },
@@ -37,10 +37,31 @@ function setup(desktopRoot?: string) {
   return { ipc, window, hello, call, send, invoke };
 }
 
+it("routes member actions to their owning Space without opening or writing a session", async () => {
+  const { ipc, invoke, call } = setup();
+  const panel = { spaceId: "space", agentId: "agt_peer_1_h_agt_main" };
+  const actions = [
+    ["sendMember", { ...panel, requestId: "r", input: "go" }, { callId: "c" }],
+    ["stopMember", { ...panel, callId: "c" }, { callIds: ["c"] }],
+    ["setMemberPermission", { ...panel, permissionMode: "full-access", version: 2 }, { permissionMode: "default", version: 3 }],
+    ["markViewed", { spaceId: panel.spaceId, viewId: "join-1" }, undefined],
+  ] as const;
+  try {
+    for (const [name, input, value] of actions) {
+      const response = { ok: true, value };
+      call.mockClear().mockResolvedValueOnce(response);
+      expect(await invoke(contract.spaces[name], input)).toEqual(response);
+      expect(call).toHaveBeenCalledOnce();
+      expect(call.mock.calls[0].slice(0, 2)).toEqual([`spaces.${name}`, input]);
+      expect(call.mock.calls[0][2]).toBeUndefined();
+    }
+  } finally { ipc.dispose(); }
+});
+
 const browse = (items = []) => ({ items, groups: [], indexing: false, failed: 0 });
 const observation = (sessionId, title, fromSeq = 0, throughJournalSeq = 0) => ({
   sessionId, projection: { sessionId, throughJournalSeq }, activeMessageIds: ["user", "reply"], deferredToolCalls: [],
-  snapshot: { sessionId, title, sessionGrants: [], tools: [], messages: [{ messageId: fromSeq ? "reply" : "user", content: title }] },
+  snapshot: { sessionId, title, historyGeneration: 0, throughJournalSeq, sessionGrants: [], tools: [], messages: [{ messageId: fromSeq ? "reply" : "user", content: title }] },
   window: { events: Array.from({ length: throughJournalSeq - fromSeq + 1 }, (_, i) => ({ sessionId, seq: fromSeq + i })),
     fromSeq, beforeSeq: fromSeq || null, throughJournalSeq, turnOffset: fromSeq, requestOffset: fromSeq },
 });
@@ -115,6 +136,48 @@ it("keeps already-read pages and snapshots isolated by peer and cursor across se
     }
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+it("expires a child transcript and all its cursors on an update without dropping the host list", async () => {
+  const root = await mkdtemp(join(tmpdir(), "history-edit-"));
+  const { ipc, invoke, call } = setup(root);
+  const hostId = "peer", sessionId = remoteSessionKey({ hostId, sessionId: "child" });
+  const transcriptRef = { kind: "subagent_transcript", sessionId, agentRunId: "run", runId: "child" };
+  const transcript = () => invoke(contract.sessions.getSubAgentTranscript, { transcriptRef });
+  let state = "connected", historyGeneration = 0;
+  call.mockImplementation(async (method, params) => {
+    if (method === "hosts.list") return [{ hostId, state }];
+    if (state === "offline") throw new HostError("NOT_FOUND", "Host is offline");
+    if (method === "sessions.browse") return browse([{ id: "parent", title: "untouched" }]);
+    if (method === "sessions.update") return { sessionId: "child", historyGeneration: ++historyGeneration };
+    if (method === "sessions.page") {
+      const page = observation("child", "child");
+      page.snapshot.historyGeneration = historyGeneration;
+      page.window.events = [];
+      return page;
+    }
+    throw Error(method);
+  });
+  try {
+    await invoke(contract.sessions.listPage, { hostId });
+    await invoke(contract.sessions.getPage, { sessionId, beforeSeq: 45 });
+    await transcript();
+    await transcript();
+    await invoke(contract.sessions.rename, { sessionId, title: "edited" });
+    await transcript();
+    expect(call.mock.calls.filter(([m]) => m === "sessions.page")).toHaveLength(3);
+    state = "offline";
+    await expect(invoke(contract.sessions.getPage, { sessionId, beforeSeq: 45 })).rejects.toThrow("offline");
+    expect((await invoke(contract.sessions.getPage, { sessionId })).snapshot.historyGeneration).toBe(1);
+    expect((await invoke(contract.sessions.listPage, { hostId })).items[0].title).toBe("untouched");
+  } finally { ipc.dispose(); await rm(root, { recursive: true, force: true }); }
+});
+it("refuses to copy pages from different histories even when the cursor matches", async () => {
+  const { ipc, invoke, call } = setup();
+  const latest = observation("s", "last", 45, 136), older = observation("s", "first", 0, 44);
+  older.snapshot.historyGeneration = 1;
+  call.mockResolvedValueOnce(latest).mockResolvedValueOnce(older);
+  try { await expect(invoke(contract.sessions.get, { sessionId: "s" })).rejects.toThrow("历史已变更"); }
+  finally { ipc.dispose(); }
+});
 it("copies all windows with the initial question and newest state and rejects gaps", async () => {
   const { ipc, invoke, call } = setup();
   const input = { sessionId: "s" };
@@ -161,6 +224,24 @@ it("ignores a recovery choice from a replaced service with the same revision", a
   await new Promise(resolve => setImmediate(resolve));
   expect(call.mock.calls).toEqual([["recovery.status", {}]]);
   ipc.dispose();
+});
+it("tracks raw forwarded snapshots without serving cached raw results or leaking a stale subscription", async () => {
+  const root = await mkdtemp(join(tmpdir(), "raw-history-"));
+  const { ipc, invoke, call } = setup(root);
+  const hostId = "peer", params = { sessionId: "s" };
+  const input = { sessionId: remoteSessionKey({ hostId, ...params }) };
+  const old = observation("s", "old"), fresh = observation("s", "edited");
+  fresh.snapshot.historyGeneration = 1;
+  try {
+    call.mockResolvedValueOnce(old).mockResolvedValueOnce(fresh);
+    await invoke(contract.sessions.getPage, input);
+    await invoke(contract.hosts.call, { hostId, method: "sessions.page", params });
+    call.mockResolvedValueOnce({ subscriptionId: "old", generation: 3, snapshot: { observation: old } }).mockResolvedValueOnce(null);
+    await expect(invoke(contract.hosts.call, { hostId, method: "sessions.observe", params })).rejects.toThrow("历史已变更");
+    expect(call).toHaveBeenLastCalledWith("sessions.unobserve", { subscriptionId: "old", generation: 3 }, hostId);
+    call.mockRejectedValueOnce(new HostError("NOT_FOUND", "Host is offline")).mockResolvedValueOnce([{ hostId, state: "offline" }]);
+    await expect(invoke(contract.sessions.getPage, input)).rejects.toThrow("offline");
+  } finally { ipc.dispose(); await rm(root, { recursive: true, force: true }); }
 });
 it("releases a raw observer whose reply arrived after renderer reset", async () => {
   const { ipc, invoke, call } = setup();

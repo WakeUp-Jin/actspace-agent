@@ -70,7 +70,7 @@
 | --- | --- | --- | --- | --- |
 | [`actspace-runtime`](actspace-runtime.md) | 运行时底座 | 启动 ActSpace、装配插件、管理生命周期 | `actspace.runtime` | 重启应用后生效 |
 | [`settings`](settings.md) | 服务设置 | 管理连接、密钥和服务偏好 | `settings.service` | 重启应用后生效 |
-| [`connections`](connections.md) | 服务连接 | 配对、远端会话、Space 成员和手 | `connections.service`、`remote-runner.server-port`、`space.server-port`、`actspace.host.tools.remote-hand` | 重启应用后生效 |
+| [`connections`](connections.md) | 服务连接 | 配对、远端会话、Space 成员和手 | `connections.service`、`actspace.host.tools.remote-hand` | 重启应用后生效 |
 | [`workspace`](workspace.md) | 工作区和代码审查 | 工作目录、文件、Git 分支与差异 | `workspace.service`、`actspace.host.tools.browser` | 重启应用后生效 |
 | [`session-journal`](session-journal.md) | 会话日志 | 把会话里发生的事按类型记成日志 | `session.journal` | 重启应用后生效 |
 | [`session-persistence`](session-persistence.md) | 会话持久化 | 读写会话日志的统一接口 | `session.store` | 重启应用后生效 |

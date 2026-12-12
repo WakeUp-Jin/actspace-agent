@@ -26,7 +26,7 @@ type HostState = {
 export class RemoteHandDirectory {
   readonly #hosts = new Map<string, HostState>();
   readonly #listeners = new Set<() => void>();
-  /** Spaces in which a server is a hand-mode member; the Space side fills it (`ServerAgents`). */
+  /** Spaces in which a server is a hand-mode member; the Space side fills it (`HandSpaces`). */
   #handSpaces: (hostId: string) => readonly string[] = () => [];
   #registry: RemoteHostRegistry | undefined;
   #detach: (() => void) | undefined;

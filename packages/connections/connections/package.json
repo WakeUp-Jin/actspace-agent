@@ -15,6 +15,11 @@
       "import": "./dist/index.js",
       "default": "./dist/index.js"
     },
+    "./service-keys": {
+      "types": "./dist/service-keys.d.ts",
+      "import": "./dist/service-keys.js",
+      "default": "./dist/service-keys.js"
+    },
     "./manifest": {
       "types": "./dist/manifest.d.ts",
       "import": "./dist/manifest.js",

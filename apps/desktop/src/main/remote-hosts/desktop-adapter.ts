@@ -29,9 +29,11 @@ export function registerFixedRendererIpc(options: Options) {
   const { rpc, settings, getMainWindow, roots } = options;
   const ipc = createIpcRegistrar({ getWindow: getMainWindow });
   const send = (channel: string, payload: unknown) => getMainWindow()?.webContents.send(channel, payload);
-  const approvals = new Approvals(rpc, send), panels = new RemotePanels(rpc);
-  const cache = new RemoteSessionCache(rpc, roots.desktopRoot);
-  const observations = new Observations(rpc, { send, snapshot: (host, id, value) => cache.snapshot(host, id, value),
+  const approvals = new Approvals(rpc, send);
+  const cache: RemoteSessionCache = new RemoteSessionCache(rpc, roots.desktopRoot, ref => panels.forgetSession(ref));
+  const panels = new RemotePanels(rpc, Date.now, cache);
+  const observations = new Observations(rpc, { send, snapshotGeneration: host => cache.generation(host),
+    snapshot: (host, id, value, generation) => cache.snapshot(host, id, value, generation),
     approvals: (host, value) => approvals.publish(host, value),
     child: event => panels.activity.accept(event), invalidate: ref => panels.invalidate(ref) });
   const router = new RemoteSessionRouter(rpc);
@@ -149,7 +151,19 @@ export function registerFixedRendererIpc(options: Options) {
       return null;
     }
     const socket = connection, owner = renderer;
-    const value = await rpc.forward(input, undefined);
+    // Raw calls stay online-only. They may still reveal that a session was rewritten.
+    switch (input.method) {
+      case "sessions.page": case "sessions.tool":
+        return cache.track(hostId, rpc.forward(input, undefined), result => result.snapshot);
+      case "sessions.create": case "sessions.update": case "sessions.fork":
+        return cache.track(hostId, rpc.forward(input, undefined), result => result);
+      case "sessions.openSideChat":
+        return cache.track(hostId, rpc.forward(input, undefined), result => result.session.snapshot);
+    }
+    const value = input.method === "sessions.observe"
+      ? await cache.track(hostId, rpc.forward(input, undefined), result => result.snapshot.observation.snapshot,
+        position => { if (socket === connection) void rpc.release(hostId, position).catch(() => {}); })
+      : await rpc.forward(input, undefined);
     if (socket === connection && (method === "sessions.observe" || method === "host.observe") &&
         isRecord(value) && "subscriptionId" in value && "generation" in value &&
         typeof value.subscriptionId === "string" && typeof value.generation === "number") {

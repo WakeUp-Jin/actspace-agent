@@ -4,8 +4,7 @@ import { lstat, mkdir, open, readFile, realpath, unlink } from "node:fs/promises
 import * as nodePath from "node:path";
 import { join } from "node:path";
 import { isLexicallyInside } from "@actspace/shared";
-import { HostError, HostRequestError, type SessionSpaceMember } from "@actspace/shared/host-protocol";
-import { writeDurableJson } from "./storage.js";
+import { HostError, HostRequestError } from "@actspace/shared/host-protocol";
 
 /** 电脑发来的文件落在工作区的这个目录下：`actspace-received/<Space 名>/<文件名>`。 */
 export const RECEIVED_DIRECTORY = "actspace-received";
@@ -55,30 +54,4 @@ export async function placeReceivedFile(input: { readonly workspaceRoot: string;
     } catch (error) { await unlink(target).catch(() => undefined); throw error; }
   }
   throw new HostRequestError("Too many files with this name");
-}
-
-/**
- * 记着哪些远程会话是 Space 成员会话、属于哪个 Space（`sessions.create` 的 `spaceMember`）。
- * 会话文件头里的 `space` 只有 `spaceId` 和角色，容不下 Space 名，所以名字落在 Host 自己的数据目录里，`files.place` 从这里取。
- */
-export class HostSpaceMembers {
-  readonly #cache = new Map<string, SessionSpaceMember>();
-  constructor(private readonly root: string) {}
-  #file(sessionId: string) { return join(this.root, `${createHash("sha256").update(sessionId).digest("hex")}.json`); }
-  async record(sessionId: string, member: SessionSpaceMember): Promise<void> {
-    await writeDurableJson(this.#file(sessionId), { version: 1, sessionId, member });
-    this.#cache.set(sessionId, member);
-  }
-  async get(sessionId: string): Promise<SessionSpaceMember | undefined> {
-    const cached = this.#cache.get(sessionId);
-    if (cached) return cached;
-    let value: unknown;
-    try { value = JSON.parse(await readFile(this.#file(sessionId), "utf8")); }
-    catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined; throw error; }
-    const record = value as { sessionId?: unknown; member?: { spaceId?: unknown; spaceName?: unknown } };
-    if (record.sessionId !== sessionId || typeof record.member?.spaceId !== "string" || typeof record.member.spaceName !== "string") return undefined;
-    const member = { spaceId: record.member.spaceId, spaceName: record.member.spaceName };
-    this.#cache.set(sessionId, member);
-    return member;
-  }
 }

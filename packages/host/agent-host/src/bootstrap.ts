@@ -11,8 +11,7 @@ import { HostAdmin, type AdminRequest } from "./admin.js";
 import { HostAuth } from "./auth.js";
 import { HostApprovalBroker } from "./approval.js";
 import { HostArtifacts } from "./artifacts.js";
-import { HostDesk } from "./desk.js";
-import { HostSpaceMembers } from "./received.js";
+import { MemberFiles } from "./member-tools.js";
 import type { HostConfig } from "./config.js";
 import { HostLifecycle, startUploadMaintenance, type HostRuntime } from "./lifecycle.js";
 import { HostLiveOutput, createToolProgressReporter } from "./live-output.js";
@@ -34,8 +33,7 @@ export interface HostRuntimeInput {
   readonly readArtifact: NodeArtifactStore["readForSession"];
   readonly resolveArtifact: NodeArtifactStore["resolveForSession"];
   readonly onLiveEvent: (event: import("@actspace/shared/runtime-v2").AgentLiveEvent) => void;
-  /** 反向通道和每轮 Space 上下文：服务器上的 Space 工具经它向电脑要结果（`desk.*`）。 */
-  readonly desk: HostDesk;
+  readonly memberFiles: MemberFiles;
   /** 会话工作区里文件的快照（`files.reference` 的同一套检查）；`artifacts.read` 读的就是它做的快照。 */
   readonly hostArtifacts: HostArtifacts;
 }
@@ -169,14 +167,11 @@ export async function bootstrapHost(config: HostConfig, options: LaunchOptions &
       own(auth.onRevoke(id => registry.peerAccess?.remove(id)));
       own(settings.subscribe(payload => observations.publish("host", { kind: "settingsChanged", payload })));
       const hostArtifacts = new HostArtifacts(uploads, artifacts);
-      const desk = new HostDesk({ online: id => observations.hasSubscribers("host", id), publish: (calls, id) => observations.publishDevice(id, { kind: "desk-calls", calls }) });
-      own(() => desk.dispose());
-      const spaceMembers = new HostSpaceMembers(join(config.dataRoot, "host-space-members"));
-      Object.assign(registry, { spaceMembers: { get: (id: string) => spaceMembers.get(id) } });
+      const memberFiles = new MemberFiles(config.dataRoot, uploads, hostArtifacts);
       signal?.throwIfAborted();
       let runtimeOwned = false;
       const runtime = await options.bootRuntime({ settings, registry,
-        ownRuntime(cleanup) { own(cleanup); runtimeOwned = true; }, observations, signal, reportProgress: createToolProgressReporter(observations), artifacts, approvals, readArtifact, resolveArtifact, desk, hostArtifacts,
+        ownRuntime(cleanup) { own(cleanup); runtimeOwned = true; }, observations, signal, reportProgress: createToolProgressReporter(observations), artifacts, approvals, readArtifact, resolveArtifact, memberFiles, hostArtifacts,
         onLiveEvent: event => {
           // Text deltas carry their live revision so an observer that replayed the output pages drops the frames those pages already held.
           const liveRevision = output.accept(event);
@@ -199,7 +194,7 @@ export async function bootstrapHost(config: HostConfig, options: LaunchOptions &
       hand = runtime.hand;
       const running = new Set<string>();
       const instance = createHostRpc({ application, config, approvals, observations, uploads, output, registry,
-        artifacts: hostArtifacts, resolveArtifact, desk, spaceMembers, state, runningSessions: () => [...running],
+        artifacts: hostArtifacts, resolveArtifact, state, runningSessions: () => [...running],
         hand, agents: runtime.agents, ...runtime.methods,
         defaultPermissionMode: () => settings.current.general.defaultPermissionMode ?? "default" });
       rpc = instance;
@@ -209,7 +204,6 @@ export async function bootstrapHost(config: HostConfig, options: LaunchOptions &
         registry.peerAccess?.toolsChanged();
       }));
       own(runtime.subscribeTasks(containNotification({ logger: { error: () => options.log("Task notification observer failed") } }, snapshot => {
-        desk.track(snapshot);
         for (const run of snapshot.runs) if (run.state !== "running") output.clear(snapshot.sessionId, run.runId);
         observations.publish(snapshot.sessionId, { kind: "tasks", snapshot });
         const active = snapshot.runs.some(run => run.state === "running");

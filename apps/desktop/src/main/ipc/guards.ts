@@ -1,5 +1,5 @@
 import { desktopBridgeContract as contract, type InvokeSpec } from "@actspace/shared/desktop-bridge";
-import { isHostForwardMethod, isRecord } from "@actspace/shared/host-protocol";
+import { isHostForwardMethod, isRecord, isSpacePanelInput, type SpacePanelMethod } from "@actspace/shared/host-protocol";
 import { SERVER_AGENT_ID_PREFIX, serverAgentAddress } from "@actspace/shared";
 import { DEFAULT_HARNESS_EVOLUTION_SETTINGS, evolutionDecideProblem, evolutionSettingsPatchProblem, HARNESS_STATS_QUERY_KINDS, MODEL_REASONING_EFFORTS, PROVIDER_IDS, PURPOSE_IDS, SEARCH_PROVIDER_IDS, THINKING_LEVELS } from "@actspace/shared";
 
@@ -147,6 +147,7 @@ const taskCommand: IpcGuard = input => {
 
 // Space V1：名册、Space、订阅。只校验形状和长度；Agent 是否存在、路径是否在库目录内由 handler 负责。
 const idField = (value: unknown): boolean => typeof value === "string" && value.length > 0 && value.length <= 256;
+const panelInput = (method: SpacePanelMethod): IpcGuard => input => isSpacePanelInput(method, input) ? null : "Invalid Space panel input";
 const idInput = (what: string): IpcGuard => input => idField(input) ? null : `Invalid ${what}`;
 const watchFlag = (what: string): IpcGuard => input => typeof input === "boolean" ? null : `Invalid ${what} watch state`;
 const evolutionFilter = optionalShape({ agentId: "string?" }, "Invalid evolution filter");
@@ -397,7 +398,10 @@ const GUARDS: ReadonlyArray<readonly [InvokeSpec<unknown, unknown>, IpcGuard]> =
   [contract.spaces.stats, idInput("Space id")],
   [contract.spaces.library, idInput("Space id")],
   [contract.spaces.revealLibraryFile, shape({ spaceId: idField, path: libraryPath }, "Invalid Space library file")],
-  [contract.spaces.markViewed, idInput("Session id")],
+  [contract.spaces.markViewed, panelInput("spaces.markViewed")],
+  [contract.spaces.sendMember, panelInput("spaces.sendMember")],
+  [contract.spaces.stopMember, panelInput("spaces.stopMember")],
+  [contract.spaces.setMemberPermission, panelInput("spaces.setMemberPermission")],
   [contract.spaces.dismissKeep, shape({ spaceId: idField, agentId: idField }, "Invalid keep suggestion")],
   [contract.spaces.board, idInput("Space id")],
   [contract.spaces.watchList, watchFlag("Space list")],
@@ -440,6 +444,9 @@ const GUARDS: ReadonlyArray<readonly [InvokeSpec<unknown, unknown>, IpcGuard]> =
     if (invalid) return invalid;
     if (!isRecord(input) || !input.hostId || !isHostForwardMethod(input.method) || !isRecord(input.params)) return "Invalid Host operation";
     const { method, params } = input;
+    if (method === "spaces.sendMember" || method === "spaces.stopMember" ||
+        method === "spaces.setMemberPermission" || method === "spaces.markViewed")
+      return panelInput(method)(params);
     if (method === "host.describe" && Object.keys(params).length) return "Invalid Host operation";
     if (method === "sessions.observe" && (typeof params.sessionId !== "string" || !params.sessionId)) return "Invalid session";
     if (method === "sessions.unobserve" || method === "host.unobserve") {

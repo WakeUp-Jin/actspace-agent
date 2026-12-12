@@ -99,6 +99,54 @@ describe("RemotePanels", () => {
     expect(call).toHaveBeenCalledTimes(2);
   });
 
+  it("discards completed and pending panels for just the rewritten session", async () => {
+    const old = Promise.withResolvers(), fresh = Promise.withResolvers();
+    const request = vi.fn().mockResolvedValueOnce(tasksPanel("completed")).mockResolvedValueOnce(tasksPanel("completed"))
+      .mockReturnValueOnce(old.promise).mockReturnValueOnce(fresh.promise);
+    const held = new RemotePanels({ request });
+    const other = { ...ref, sessionId: "s2" };
+    await held.backgroundTasks(other);
+    await held.backgroundTasks(ref);
+    const before = held.subagents(ref);
+    held.forgetSession(ref);
+    const after = held.backgroundTasks(ref);
+    old.resolve(subagentsPanel());
+    await expect(before).rejects.toThrow("历史已变更");
+    const shared = held.backgroundTasks(ref);
+    fresh.resolve(tasksPanel("running"));
+    for (const result of await Promise.all([after, shared])) expect(result[0].status).toBe("running");
+    expect((await held.backgroundTasks(other))[0].status).toBe("completed");
+    expect(request).toHaveBeenCalledTimes(4);
+  });
+
+  it("keeps the newest child transcript when concurrent reads finish out of order", async () => {
+    const page = (historyGeneration, throughJournalSeq) => ({
+      sessionId: "child", snapshot: { historyGeneration, throughJournalSeq, messages: [], tools: [] },
+      window: { fromSeq: 0, beforeSeq: null, events: [] },
+    });
+    const old = Promise.withResolvers(), earlier = Promise.withResolvers();
+    const request = vi.fn().mockReturnValueOnce(old.promise).mockReturnValueOnce(earlier.promise)
+      .mockResolvedValueOnce(page(2, 32));
+    const held = new RemotePanels({ request }, () => 0);
+    const read = () => held.transcript("devbox", "child");
+    const first = read(), second = read(), latest = await read();
+    old.resolve(page(1, 44));
+    await expect(first).rejects.toThrow("历史已变更");
+    earlier.resolve(page(2, 19));
+    expect(await second).toBe(latest);
+    expect(await read()).toBe(latest);
+    expect(request).toHaveBeenCalledTimes(3);
+  });
+
+  it("rejects a child transcript that crosses a rewrite while paging", async () => {
+    const page = (fromSeq, throughJournalSeq, historyGeneration) => ({
+      sessionId: "child", snapshot: { historyGeneration, messages: [], tools: [] }, deferredToolCalls: [],
+      window: { fromSeq, throughJournalSeq, beforeSeq: fromSeq || null, events: [{ seq: fromSeq }] },
+    });
+    const request = vi.fn().mockResolvedValueOnce(page(45, 136, 1)).mockResolvedValueOnce(page(0, 44, 2));
+    await expect(new RemotePanels({ request }).transcript("devbox", "child")).rejects.toThrow("历史已变更");
+  });
+
   it("drops old panel and transcript replies after forgetHost without removing the new read", async () => {
     const old = Promise.withResolvers(), next = Promise.withResolvers(), transcript = Promise.withResolvers();
     const request = vi.fn().mockReturnValueOnce(old.promise).mockReturnValueOnce(transcript.promise).mockReturnValueOnce(next.promise);
@@ -108,7 +156,7 @@ describe("RemotePanels", () => {
     const fresh = held.backgroundTasks(ref);
     old.resolve(tasksPanel("completed"));
     await expect(first).rejects.toThrow("服务已断开");
-    transcript.resolve({ window: { events: [] } });
+    transcript.resolve({ snapshot: { historyGeneration: 0 }, window: { events: [], fromSeq: 0, beforeSeq: null } });
     await expect(child).rejects.toThrow("服务已断开");
     const shared = held.backgroundTasks(ref);
     next.resolve(tasksPanel("running"));
@@ -130,9 +178,21 @@ describe("RemotePanels", () => {
     await expect(panels({}).panels.subagents(ref)).rejects.toThrow("unexpected");
   });
 
+  it("rejects a premature history end on either the latest or an older page", async () => {
+    const page = (fromSeq, beforeSeq, throughJournalSeq) => ({
+      sessionId: "child", deferredToolCalls: [], snapshot: { historyGeneration: 0, messages: [], tools: [] },
+      window: { fromSeq, beforeSeq, throughJournalSeq, events: [{ seq: fromSeq }] },
+    });
+    for (const pages of [[page(2, null, 4)], [page(5, 5, 9), page(2, null, 4)], [page(5, 4, 9)]]) {
+      const request = vi.fn(async () => pages.shift());
+      await expect(new RemotePanels({ request }).transcript("devbox", "child")).rejects.toThrow("分页不完整");
+      expect(pages).toHaveLength(0);
+    }
+  });
+
   it("reads a child transcript at most once per second", async () => {
     const now = { value: 5_000 };
-    const { panels: held, call } = panels({ "sessions.page": () => ({ kind: "session-observation", snapshot: { sessionId: "child", tools: [], messages: [], lineage: {} }, window: { events: [] } }) }, now);
+    const { panels: held, call } = panels({ "sessions.page": () => ({ kind: "session-observation", snapshot: { sessionId: "child", historyGeneration: 0, tools: [], messages: [], lineage: {} }, window: { events: [], fromSeq: 0, beforeSeq: null } }) }, now);
     expect(await held.transcript("devbox", "child")).toEqual([]);
     await held.transcript("devbox", "child");
     expect(call).toHaveBeenCalledTimes(1);

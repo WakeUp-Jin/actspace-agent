@@ -38,18 +38,22 @@ export function empty(error?: string): CallResult {
       totalTokens: 0, costUsd: 0, unpricedRequests: 0, approvalMs: 0, durationMs: 0, subagents: 0, models: {}, tools: {} } };
 }
 export type Lane = {
+  workDir?: string;
   binding: MemberBinding; sessionId?: string; created?: boolean; inactive?: boolean; hand?: boolean;
   archived?: boolean; removed?: boolean; permission?: PermissionReceipt; version: number;
 };
 export type RecordRow = CallRecord & {
+  inputDigest?: string;
+  handSwitch?: boolean; waits?: { id: string; since: number; notified?: boolean }[];
   side: "caller" | "executor"; attempted?: boolean; failures?: number; error?: string;
+  retry?: { failures: number; after: number };
 };
 type Rows = {
   lanes: Lane;
   calls: RecordRow;
   changes: BindingChange & { receipt?: BindingReceipt; incoming?: boolean; uncertain?: string[] };
-  permissions: { binding: MemberBinding; requestId: string; digest: string; receipt?: PermissionReceipt; apply?: PermissionReceipt; sync?: boolean };
-  messages: MemberOperation & { sent?: boolean };
+  permissions: { binding: MemberBinding; requestId: string; digest: string; receipt?: PermissionReceipt; apply?: PermissionReceipt; sync?: boolean; approval?: import("./member-approval.js").PendingApproval };
+  messages: MemberOperation & { sent?: boolean; rejected?: string };
   received: { binding: MemberBinding; digest: string; response: PeerResponse };
 };
 export type Table = keyof Rows;

@@ -95,6 +95,10 @@ export class RuntimeSessionController {
   }
 
   hasWork?: (id: string) => boolean;
+  activeMemberCall(sessionId: string) {
+    const session = this.getOpen(sessionId);
+    return session && memberCallsOf(session)?.running?.route;
+  }
   memberCall(sessionId: string, runId: string) {
     const session = this.getOpen(sessionId);
     const running = session && memberCallsOf(session)?.running;
@@ -124,9 +128,12 @@ export class RuntimeSessionController {
     model.projections.restore(parent, read.checkpoint);
     this.#parentOwners.set(parent, model.snapshot(read.accessState).ownerAgentId ?? DEFAULT_AGENT_ID);
   }
-  private async readModel(sessionId: string): Promise<{ model: SessionReadModel; snapshot: RuntimeSessionSnapshot; read?: ProjectionCacheRead }> {
+  // Keep the event source paired with its snapshot across a concurrent release or rewind.
+  private async readModel(sessionId: string): Promise<{ model: SessionReadModel; snapshot: RuntimeSessionSnapshot } & (
+    { live: SessionHandle; read?: never } | { read: ProjectionCacheRead; live?: never }
+  )> {
     const live = this.liveSession(sessionId);
-    if (live) { const model = this.liveModel(live); return { model, snapshot: this.snapshot(live) }; }
+    if (live) { const model = this.liveModel(live); return { model, snapshot: this.snapshot(live), live }; }
     const read = await this.#cache.read(sessionId);
     // The cache returns the same read object until the journal grows, so an unchanged Session keeps its restored model.
     const built = this.#coldModels.get(read);
@@ -169,18 +176,16 @@ export class RuntimeSessionController {
   }
 
   async readProjection(input: RuntimeSessionProjectionInput): Promise<RuntimeDesktopSessionProjection> {
-    const source = await this.readModel(input.sessionId);
-    const { model, snapshot, read } = source;
-    const live = this.liveSession(input.sessionId);
+    const { model, snapshot, read, live } = await this.readModel(input.sessionId);
     // 轮次、请求、提示词与工具记录各在哪些 seq：冷会话用缓存建好的索引，打开中的会话用就地维护的那份。
-    const { starts, requests, prompts, toolSets } = read ?? (live ? this.liveIndex(live) : createHistoryIndex());
+    const { starts, requests, prompts, toolSets } = live ? this.liveIndex(live) : read;
     const end = snapshot.throughJournalSeq + 1;
     const before = input.beforeSeq ?? end;
     if (!Number.isSafeInteger(before) || before < 0 || before > end || (input.afterSeq !== undefined && (!Number.isSafeInteger(input.afterSeq) || input.afterSeq < -1 || input.afterSeq >= end))) throw new Error("Invalid history cursor.");
     const turnsBefore = countBelow(starts, before);
     const from = input.afterSeq !== undefined ? input.afterSeq + 1 : turnsBefore <= HISTORY_PAGE_TURNS ? 0 : starts[turnsBefore - HISTORY_PAGE_TURNS];
     const until = input.afterSeq !== undefined ? end : before;
-    let journal = live ? live.journal.readEvents(from, until) : await this.#cache.events(read!, from, until);
+    let journal = live ? live.journal.readEvents(from, until) : await this.#cache.events(read, from, until);
     if (input.afterSeq === undefined && !input.includeToolDetails) journal = slimHistoryWindow(journal);
     const maxEvents = Math.max(1, Math.min(input.maxWindowEvents ?? 2_000, 2_000));
     const maxBytes = Math.max(4_096, Math.min(input.maxWindowBytes ?? 2_000_000, 2_000_000));
@@ -221,7 +226,7 @@ export class RuntimeSessionController {
     // 让窗口内每次请求都能找到自己生效的提示词与工具；它们不计入窗口的事件数/字节预算。
     const carried = [latestBefore(prompts, windowFrom), latestBefore(toolSets, windowFrom)].filter((seq): seq is number => seq !== null).sort((a, b) => a - b);
     if (carried.length > 0) {
-      const records = (await Promise.all(carried.map(seq => live ? live.journal.readEvents(seq, seq + 1) : this.#cache.events(read!, seq, seq + 1)))).flat();
+      const records = (await Promise.all(carried.map(seq => live ? live.journal.readEvents(seq, seq + 1) : this.#cache.events(read, seq, seq + 1)))).flat();
       journal = [...records, ...journal];
     }
     // 窗口只扫一遍：对话里出现的消息、每次工具调用的事件 seq、哪些调用带着超过延后阈值的事件。
@@ -269,10 +274,11 @@ export class RuntimeSessionController {
     const source = await this.readModel(sessionId);
     const tool = source.snapshot.tools.find(item => item.callId === callId);
     if (!tool) throw new Error("Tool detail is unavailable.");
-    const sequences = source.read?.calls[callId];
-    const live = sequences ? undefined : this.liveSession(sessionId);
+    const { live, read } = source;
     // 打开中的会话按索引只读这次调用自己的事件，不把整份日志读出来再按 callId 过滤。
-    const journal = sequences ? (await Promise.all(sequences.map(seq => this.#cache.events(source.read!, seq, seq + 1)))).flat() : live ? eventsAt(live.journal, this.liveIndex(live).calls[callId] ?? []) : [];
+    const journal = live
+      ? eventsAt(live.journal, this.liveIndex(live).calls[callId] ?? [])
+      : (await Promise.all((read.calls[callId] ?? []).map(seq => this.#cache.events(read, seq, seq + 1)))).flat();
     return { snapshot: { ...source.snapshot, tools: [tool] }, journal, history: { before: null, throughJournalSeq: source.snapshot.throughJournalSeq } };
   }
 
@@ -406,7 +412,7 @@ export class RuntimeSessionController {
   }
 
   async createEphemeral(sessionId: string = randomUUID(), cwd?: string, agentForm: MainAgentForm = "agent"): Promise<SessionHandle> { const header = createSessionHeader({ sessionId, createdAt: new Date().toISOString(), ...(cwd === undefined ? {} : { cwd }), lineage: null, createdWith: this.creationProvenance(agentForm) }); const session = RuntimeSessionHandle.createEphemeral({ header, registry: this.options.registry, onEvent: this.onEvent(sessionId), onFlush: this.onFlush(sessionId) }); this.#open.set(sessionId, session); this.touch(sessionId); this.liveModel(session); this.#ephemeral.add(sessionId); await this.options.onCreated?.(sessionId); return session; }
-  async resume(sessionId: string): Promise<SessionHandle> { const existing = this.#open.get(sessionId); if (existing !== undefined) { this.touch(sessionId); return existing; } const closing = this.#closing.get(sessionId); if (closing !== undefined) { await closing; return this.resume(sessionId); } const session = await this.store.open(sessionId, { onEvent: this.onEvent(sessionId), onFlush: this.onFlush(sessionId) }); try { await this.resolveParent(this.liveModel(session).snapshot(session.journal.validation.accessState)); await this.options.beforeRecovery?.(session, this.store); await applySessionRecovery(session); if (this.#open.has(sessionId)) { await session.close().catch(() => undefined); return this.#open.get(sessionId)!; } this.#open.set(sessionId, session); this.touch(sessionId); this.liveModel(session); await this.options.onCreated?.(sessionId); this.requestSweep(); return session; } catch (error) { await session.close().catch(() => undefined); throw error; } }
+  async resume(sessionId: string, beforeRecovery?: (session: SessionHandle) => Promise<void>): Promise<SessionHandle> { const existing = this.#open.get(sessionId); if (existing !== undefined) { this.touch(sessionId); if (beforeRecovery) await beforeRecovery(existing); return existing; } const closing = this.#closing.get(sessionId); if (closing !== undefined) { await closing; return this.resume(sessionId, beforeRecovery); } const session = await this.store.open(sessionId, { onEvent: this.onEvent(sessionId), onFlush: this.onFlush(sessionId) }); try { await this.resolveParent(this.liveModel(session).snapshot(session.journal.validation.accessState)); await this.options.beforeRecovery?.(session, this.store); if (beforeRecovery) await beforeRecovery(session); await applySessionRecovery(session); if (this.#open.has(sessionId)) { await session.close().catch(() => undefined); return this.#open.get(sessionId)!; } this.#open.set(sessionId, session); this.touch(sessionId); this.liveModel(session); await this.options.onCreated?.(sessionId); this.requestSweep(); return session; } catch (error) { await session.close().catch(() => undefined); throw error; } }
   /** Provider-owned sessions participate in checkpoints without transferring close ownership. */
   registerExternal(session: SessionHandle): () => void {
     const id = session.header.sessionId;

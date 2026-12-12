@@ -1,3 +1,4 @@
+import { CONNECTIONS } from "./service-keys.js";
 import { provideService, requireService, serviceKey, type CordisContext } from "@actspace/cordis-adapter";
 import { METHODS, bindModelRoute, install, type Registry } from "@actspace/host-methods";
 import { HostError, type HostResult, type ServiceSettingsV4 } from "@actspace/shared/host-protocol";
@@ -7,14 +8,9 @@ import { Forwarding } from "./forward.js";
 import { RemoteHandDirectory } from "./hand-directory.js";
 import { applyModel, buildHostModelSources, settingsSources } from "./model-sources.js";
 import { RemoteHostRegistry, type Credentials } from "./registry.js";
-import {
-  ServerAgents,
-  REMOTE_SERVER_PORT_ID,
-  SPACE_SERVER_PORT_ID,
-  type ServerAgentServices,
-} from "./server-agents.js";
+import { HandSpaces, type ServerAgentServices } from "./hand-spaces.js";
 import { listSshHosts } from "./ssh-config.js";
-export type { ServerAgentServices } from "./server-agents.js";
+export type { ServerAgentServices } from "./hand-spaces.js";
 
 export interface ConnectionOptions {
   root: string;
@@ -41,7 +37,8 @@ export function createConnections(methods: Registry, options: ConnectionOptions)
   const credentials = settings.port("remote");
   const peers = new PeerLinks(methods, credentials);
   const calls = new PeerCalls(options.root, peers, () => options.services?.().roster, () => methods.capabilities?.() ?? {});
-  const access: NonNullable<Registry["peerAccess"]> = {
+  const access: NonNullable<Registry["peerAccess"]> & Pick<PeerCalls, "commitApproval"> = {
+    commitApproval: input => calls.commitApproval(input),
     policy: id => peers.policy(id),
     remove: id => peers.remove(id),
     setExecutor: executor => calls.setExecutor(executor),
@@ -53,8 +50,9 @@ export function createConnections(methods: Registry, options: ConnectionOptions)
   peers.onToolsChanged = peer => {
     if (peer.direction === "acceptor") hands.refresh(peer.hostId);
   };
-  const agents = new ServerAgents({ services: options.services ?? (() => ({})) });
+  const handSpaces = new HandSpaces(options.services ?? (() => ({})), hands);
   const forwarding = new Forwarding({
+    reverseOnly: host => peers.online().some(p => p.hostId === host && p.direction === "initiator"),
     generation: host => remote.generation(host),
     supports: (host, method) => remote.supports(host, method),
     subscribe: listener => remote.subscribe(listener),
@@ -62,10 +60,9 @@ export function createConnections(methods: Registry, options: ConnectionOptions)
     call: (host, method, params, scope) => remote.call(host, method, params, scope, true),
   }, methods, options.epoch);
   hands.attach(remote);
-  agents.attach(remote, hands);
-  hands.setHandSpaces((id) => agents.handSpacesOf(id));
+  hands.setHandSpaces((id) => handSpaces.handSpacesOf(id));
   const owners = new Map<string, string>();
-  const profileReady = () => { agents.profileReady(); calls.start(); };
+  const profileReady = () => { handSpaces.profileReady(); calls.start(); };
   const listeners = [
     ...(methods.onProfileReady ? [methods.onProfileReady(profileReady)] : []),
     remote.subscribe(() => methods.publish({ kind: "hostsChanged", payload: remote.list() })),
@@ -128,7 +125,7 @@ export function createConnections(methods: Registry, options: ConnectionOptions)
   return {
     remote, peers, calls,
     hands,
-    agents,
+    handSpaces,
     async open() {
       await peers.open();
       await remote.open();
@@ -139,7 +136,7 @@ export function createConnections(methods: Registry, options: ConnectionOptions)
       if (methods.forward === route) delete methods.forward;
       remove();
       for (const stop of listeners) stop();
-      agents.dispose();
+      handSpaces.dispose();
       hands.dispose();
       await forwarding.dispose();
       await remote.dispose();
@@ -149,7 +146,7 @@ export function createConnections(methods: Registry, options: ConnectionOptions)
     },
   };
 }
-export const CONNECTIONS = serviceKey<ReturnType<typeof createConnections>>("connections.service");
+export { CONNECTIONS };
 export const CONNECTION_OPTIONS = serviceKey<ConnectionOptions>("actspace.host.connections");
 export async function apply(ctx: CordisContext) {
   const service = createConnections(
@@ -158,16 +155,6 @@ export async function apply(ctx: CordisContext) {
   );
   ctx.effect?.(() => () => service.dispose(), "connections");
   provideService(ctx, CONNECTIONS, service);
-  provideService(
-    ctx,
-    serviceKey<ReturnType<ServerAgents["remoteServerPort"]>>(REMOTE_SERVER_PORT_ID),
-    service.agents.remoteServerPort(),
-  );
-  provideService(
-    ctx,
-    serviceKey<ReturnType<ServerAgents["spaceServerPort"]>>(SPACE_SERVER_PORT_ID),
-    service.agents.spaceServerPort(),
-  );
   provideService(
     ctx,
     serviceKey<{ available(): boolean; createPorts(): Promise<ReturnType<RemoteHandDirectory["ports"]>> }>(

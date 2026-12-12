@@ -24,7 +24,19 @@ export async function readHostOwner(dataRoot: string): Promise<HostLockOwner | u
   const info = await lstat(path).catch((e: NodeJS.ErrnoException) => { if (e.code !== "ENOENT") throw e; });
   if (!info) return;
   if (!info.isDirectory()) throw conflict();
-  const record: unknown = await readFile(join(path, "owner.json"), "utf8").then(text => JSON.parse(text)).catch(() => { throw conflict(); });
+  let record: unknown;
+  try {
+    record = JSON.parse(await readFile(join(path, "owner.json"), "utf8"));
+  } catch (error) {
+    // Lease disposal removes owner.json before its directory. Only a missing
+    // directory confirms release. An unreadable or incomplete lock still blocks.
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      await new Promise(resolve => setTimeout(resolve, 20));
+      const gone = await lstat(path).then(() => false, (e: NodeJS.ErrnoException) => e.code === "ENOENT");
+      if (gone) return;
+    }
+    throw conflict();
+  }
   if (!isRecord(record) || record.sessionDir !== join(root, "host-admin") || record.sessionId !== "host" ||
     !launch(record.runtimeId) || typeof record.pid !== "number" || !Number.isSafeInteger(record.pid) || record.pid <= 0 ||
     typeof record.startedAt !== "number" || !Number.isSafeInteger(record.startedAt) || record.startedAt <= 0 ||

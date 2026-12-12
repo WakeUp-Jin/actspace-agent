@@ -1,6 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import { AppendOnlyJsonl } from "@actspace/append-store";
-import { MainAgentInbox } from "@actspace/agent";
+import { isRemote, localMember } from "./members.js";
+import { PendingMail } from "./pending-mail.js";
+import type { RemoteSpaceMember } from "@actspace/shared";
 import {
   homePath,
   SPACE_MESSAGE_PREVIEW_CHARS,
@@ -14,33 +16,16 @@ import {
   SpaceMessageCounter,
   type SpaceStatsMessages,
 } from "@actspace/shared";
-import type { SessionHandle } from "@actspace/session-persistence";
+
 import type { SpaceRuntimePort } from "./ports.js";
 import { agentMessage, resultText, spaceText, type SpaceTextName } from "./texts.js";
 
 type IndexRow = Omit<SpaceMessageIndexEntry, "seq"> & { readonly previewSource?: "event" };
-const DELIVERED = Symbol.for("actspace.space.delivered");
 /** Old previews contain only the envelope header. Normalize once per loaded row; never read history. */
 function readLegacyPreview(row: IndexRow): string {
   return row.kind === "external" && row.previewSource === undefined && row.preview.startsWith('<external_event source="')
     ? "（早期记录，没有保存内容预览）"
     : row.preview;
-}
-/** Incremental journal projection also survives a crash between inbox commit and index append. */
-function receiptInSession(session: SessionHandle, id: string): string | undefined {
-  return session.journal
-    .project(
-      DELIVERED,
-      () => new Map<string, string>(),
-      (state, event) => {
-        if (event.type !== "agent/inbox/spliced") return state;
-        const data = event.data as { operation?: string; notice?: { taskId?: string; title?: string } };
-        if (data.operation === "enqueue" && data.notice?.taskId?.startsWith("space:"))
-          state.set(data.notice.taskId.slice(6), data.notice.title ?? "");
-        return state;
-      },
-    )
-    .get(id);
 }
 export class SpaceMessages {
   #t(name: SpaceTextName, variables?: Record<string, string>): string {
@@ -52,12 +37,14 @@ export class SpaceMessages {
   /** 按方向的条数，随 `#fold` 逐条累加（打开时回放一遍，之后每条新消息 +1）。 */
   readonly #counter = new SpaceMessageCounter();
   readonly #log: AppendOnlyJsonl<IndexRow>;
+  readonly pending: PendingMail;
   constructor(
     dataRoot: string,
     spaceId: string,
     private readonly getText?: ContextTextGetter,
     private readonly textsForSession?: (sessionId: string) => Promise<ContextTextGetter>,
   ) {
+    this.pending = new PendingMail(dataRoot, spaceId);
     this.#log = new AppendOnlyJsonl({
       root: homePath(dataRoot, "spaces", spaceId),
       fileName: "messages.jsonl",
@@ -74,6 +61,7 @@ export class SpaceMessages {
     });
   }
   async open(): Promise<void> {
+    await this.pending.open();
     await this.#log.open((row, seq) => this.#fold({ ...row, preview: readLegacyPreview(row) }, seq));
   }
   close(): Promise<void> {
@@ -107,13 +95,18 @@ export class SpaceMessages {
     runtime: SpaceRuntimePort,
     onEntry: (entry: SpaceMessageIndexEntry) => void,
     stableId?: string,
+    sendRemote?: (member: RemoteSpaceMember, id: string, text: string, sender: string) => Promise<string>,
   ) {
     const wake = request.kind === "result"
       ? { resumePaused: false, resumeAfterFailure: request.notice.outcome !== "interrupted" }
       : { resumePaused: true };
-    if (stableId && this.#byId.has(stableId)) {
+    if (stableId && this.#byId.has(stableId) && !this.pending.items.has(stableId)) {
       const old = this.#byId.get(stableId)!;
-      await runtime.wakeSession(space.coordinator.sessionId, { resumePaused: false });
+      for (const party of old.kind === "agent" && old.to.length > 1 ? [] : old.to) {
+        const id = party.kind === "coordinator" ? space.coordinator.sessionId :
+          party.kind === "agent" ? space.members.find(m => m.agentId === party.agentId)?.sessionId : undefined;
+        if (id) await runtime.wakeSession(id, { resumePaused: false });
+      }
       return { messageId: old.id, delivered: old.to, at: old.at };
     }
     let from: SpaceParty, to: readonly SpaceParty[], text: string, senderId: string, name: string, role: string;
@@ -135,7 +128,7 @@ export class SpaceMessages {
       role = "external";
     } else if (request.kind === "result") {
       const member = space.members.find(
-        (m) => m.agentId === request.notice.agentId && m.sessionId === request.notice.sessionId,
+        (m) => m.agentId === request.notice.agentId && (m.binding?.memberId ?? m.sessionId) === request.notice.sessionId,
       );
       if (!member) throw new SpaceServiceError("NOT_MEMBER", this.#t("resultSenderGone"));
       from = { kind: "agent", agentId: member.agentId, name: request.notice.agentName };
@@ -178,15 +171,12 @@ export class SpaceMessages {
     const recipients = [
       ...new Map(
         to.map((p) => {
-          const sessionId =
-            p.kind === "coordinator"
-              ? space.coordinator.sessionId
-              : p.kind === "agent"
-                ? space.members.find((m) => m.agentId === p.agentId)?.sessionId
-                : undefined;
-          if (request.kind !== "reply" && !sessionId)
+          const member = p.kind === "agent" ? space.members.find(m => m.agentId === p.agentId) : undefined;
+          const sessionId = p.kind === "coordinator" ? space.coordinator.sessionId : member?.sessionId;
+          const key = member?.binding?.memberId ?? sessionId;
+          if (request.kind !== "reply" && !key)
             throw new SpaceServiceError("NOT_MEMBER", this.#t("recipientNotMember"));
-          return [sessionId ?? "external", { party: p, sessionId }];
+          return [key ?? "external", { party: p, sessionId, member, key: key ?? "external" }];
         }),
       ).values(),
     ];
@@ -198,27 +188,35 @@ export class SpaceMessages {
             .digest("hex")}`
         : `msg_${randomUUID()}`);
     let at = new Date().toISOString();
-    const opened: Array<{ session: SessionHandle; party: SpaceParty }> = [];
+    const batch = request.kind === "agent" && recipients.length > 1
+      ? await this.pending.begin(id, request, recipients.map(r => r.key)) : undefined;
+    const opened: Array<() => Promise<void>> = [];
     for (const recipient of recipients) {
-      if (!recipient.sessionId || request.kind === "reply") continue;
+      if (request.kind === "reply") continue;
+      const { key } = recipient;
       try {
-        const session = await runtime.open(recipient.sessionId);
-        const previous = receiptInSession(session, id);
-        if (previous) at = previous;
-        else {
-          const getText = this.textsForSession ? await this.textsForSession(recipient.sessionId) : this.getText;
-          const content = request.kind === "result" ? resultText(request.notice, getText) : text;
-          await new MainAgentInbox(session).enqueue(
-            request.kind === "external" ? text : agentMessage(name, role, content, getText),
-            { taskId: `space:${id}`, kind: "space", title: at, status: request.kind },
-            { source: "agent_message", senderId },
-          );
+        if (recipient.member && isRemote(recipient.member)) {
+          if (!sendRemote) throw new SpaceServiceError("NOT_FOUND", "成员服务不可用");
+          if (batch?.posted.includes(key)) continue;
+          await sendRemote(recipient.member, id, text, senderId);
+          if (batch) await this.pending.mark(batch, "posted", key);
+          continue;
         }
-        // A retry may see an enqueue in memory whose first flush failed. Commit it before indexing.
-        await session.flush();
-        opened.push({ session, party: recipient.party });
+        const sid = recipient.sessionId!;
+        const port = localMember(runtime, sid, { id, at, kind: request.kind, wake,
+          previous: time => { at = time; } });
+        if (!batch?.posted.includes(key)) {
+          const getText = this.textsForSession ? await this.textsForSession(sid) : this.getText;
+          const content = request.kind === "result" ? resultText(request.notice, getText) : text;
+          await port.send(request.kind === "external" ? text : agentMessage(name, role, content, getText), senderId);
+          if (batch) await this.pending.mark(batch, "posted", key);
+        }
+        if (!batch?.woken.includes(key)) opened.push(async () => {
+          await port.wake();
+          if (batch) await this.pending.mark(batch, "woken", key);
+        });
       } catch (cause) {
-        throw new SpaceServiceError("DELIVERY_FAILED", this.#t("deliveryFailed", { sessionId: recipient.sessionId }), {
+        throw new SpaceServiceError("DELIVERY_FAILED", this.#t("deliveryFailed", { sessionId: recipient.member?.binding?.memberId ?? recipient.sessionId! }), {
           cause,
         });
       }
@@ -242,9 +240,12 @@ export class SpaceMessages {
             ? { taskId: request.taskId }
             : {}),
     };
-    await this.#log.append(row, (record, seq) => this.#fold(record, seq));
-    onEntry(this.#entries.at(-1)!);
-    for (const { session } of opened) await runtime.wakeSession(session.header.sessionId, wake);
-    return { messageId: id, delivered: row.to, at };
+    if (!this.#byId.has(id)) {
+      await this.#log.append(row, (record, seq) => this.#fold(record, seq));
+      onEntry(this.#entries.at(-1)!);
+    }
+    for (const start of opened) await start();
+    if (batch) await this.pending.finish(id);
+    return { messageId: id, delivered: row.to, at: this.#byId.get(id)!.at };
   }
 }

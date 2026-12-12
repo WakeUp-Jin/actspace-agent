@@ -1,3 +1,4 @@
+import { setup } from "./peer-fixture.js";
 import { readFile, stat, writeFile } from "node:fs/promises";
 import { homePath } from "@actspace/shared";
 import { MainAgentInbox } from "@actspace/agent";
@@ -341,7 +342,7 @@ describe("Worker lifecycle", () => {
     await finish(session, run, "completed");
     await f.service.sessionChanged(id);
     expect(await status()).toMatchObject({ status: "has-result" });
-    f.service.markViewed(id);
+    f.service.markViewed(s.id, id);
     await vi.waitFor(async () => expect(await status()).toMatchObject({ status: "idle" }));
     run = await begin(session);
     await finish(session, run, "failed");
@@ -436,13 +437,15 @@ describe("Worker lifecycle", () => {
     expect((await f.service.messages(s.id)).entries).toHaveLength(1);
   });
   it("admits only durably bound visiting workers on submit and reopen", async () => {
-    const f = await fixture({ visitor: async id => id === "spm-bound" ? { spaceId: "remote" } : undefined });
+    const f = await setup();
+    const binding = { memberId:"member", ownerHostId:"h1", hostId:"owner", agentId:"agt_main", spaceId:"remote", pairingId:"pair" };
+    vi.spyOn(f.calls,"admit").mockImplementation((b, id) => b === binding && id === "bound");
     for (const service of [f.service, await f.reopen()]) {
-      const ref = { spaceId: "remote", role: "worker" } as const;
-      expect(await service.admission("spm-bound", ref)).toEqual({ ok: true });
-      expect(await service.admission("spm-forged", ref)).toMatchObject({ ok: false });
-      expect(await service.admission("spm-bound", { ...ref, role: "coordinator" })).toMatchObject({ ok: false });
-      expect(await service.admission("spm-bound", { ...ref, spaceId: "different" })).toMatchObject({ ok: false });
+      const ref = { spaceId: "remote", role: "worker", binding } as const;
+      expect(await service.admission("bound", ref)).toEqual({ ok: true });
+      expect(await service.admission("forged", ref)).toMatchObject({ ok: false });
+      expect(await service.admission("bound", { ...ref, role: "coordinator" })).toMatchObject({ ok: false });
+      expect(await service.admission("bound", { ...ref, spaceId: "different" })).toMatchObject({ ok: false });
     }
   });
 
@@ -456,7 +459,7 @@ describe("Worker lifecycle", () => {
     for (let attempt = 1; attempt <= 2; attempt++) {
       const taskId = "resume-" + attempt;
       await event(session, "plugin/actspace.agent-service/task", { sessionId, taskId, runId, op: "restart",
-        continuationOf: "previous", submissionId: "restart:" + runId, messageId: "notice:" + runId, attempt, observe: false });
+        continuationOf: "previous", submissionId: "restart:" + runId, messageId: "notice:" + runId, attempt });
       runId = crypto.randomUUID();
       await event(session, "plugin/actspace.agent-service/run", { sessionId, runId, taskId, op: "start" });
       await finish(session, runId, attempt === 1 ? "interrupted" : "completed");

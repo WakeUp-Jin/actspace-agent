@@ -46,6 +46,8 @@ export type SessionHeaderV1 = {
   readonly backend: typeof SESSION_BACKEND;
   readonly backendSchemaVersion: typeof SESSION_BACKEND_SCHEMA_VERSION;
   readonly sessionId: string;
+  /** Increments with the atomic replacement of this Session's history. */
+  readonly historyGeneration: number;
   readonly createdAt: string;
   readonly cwd?: string;
   readonly worktree?: import("@actspace/shared").SessionWorktreeContext;
@@ -63,6 +65,7 @@ export type CreateSessionHeaderInput = Omit<
   | "formatVersion"
   | "backend"
   | "backendSchemaVersion"
+  | "historyGeneration"
 >;
 
 export function createSessionHeader(input: CreateSessionHeaderInput): SessionHeaderV1 {
@@ -73,9 +76,16 @@ export function createSessionHeader(input: CreateSessionHeaderInput): SessionHea
     backend: SESSION_BACKEND,
     backendSchemaVersion: SESSION_BACKEND_SCHEMA_VERSION,
     ...input,
+    historyGeneration: 0,
   };
   validateSessionHeader(header);
   return snapshotSessionJson(header);
+}
+
+export function rewoundSessionHeader(header: SessionHeaderV1): SessionHeaderV1 {
+  const next = { ...header, historyGeneration: header.historyGeneration + 1 };
+  validateSessionHeader(next);
+  return snapshotSessionJson(next);
 }
 
 export function validateSessionHeader(value: unknown, expectedSessionId?: string): asserts value is SessionHeaderV1 {
@@ -88,6 +98,9 @@ export function validateSessionHeader(value: unknown, expectedSessionId?: string
     throw invalidHeader("Unsupported Session backend schema.");
   }
   requireString(value.sessionId, "sessionId");
+  if (typeof value.historyGeneration !== "number" || !Number.isSafeInteger(value.historyGeneration) || value.historyGeneration < 0) {
+    throw invalidHeader("historyGeneration must be a non-negative safe integer.");
+  }
   if (expectedSessionId !== undefined && value.sessionId !== expectedSessionId) {
     throw invalidHeader("Header sessionId does not match the Session directory.");
   }
