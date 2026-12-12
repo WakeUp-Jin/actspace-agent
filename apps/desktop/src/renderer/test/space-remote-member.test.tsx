@@ -112,6 +112,43 @@ describe("2. 第一次调用之前的空面板", () => {
   });
 });
 
+describe("2b. 先发过资料的成员（地址已有会话，调用版本还是 0）", () => {
+  const remoteAt = (version: number) => ({ connection: "online" as const, pending: 0, queued: 0, running: 0, approval: 0, approvalIds: [], version, stale: false });
+  const address = { hostId: "ev2", agentId: "agt_main", sessionId: "s1" };
+
+  it("memberSessionKey：版本 0 只显示资料；首次调用后（版本>0）、版本未知、本机成员照常按会话打开", () => {
+    const base = { location: "server" as const, sessionId: "", address };
+    expect(memberSessionKey({ ...base, remote: remoteAt(0) })).toBeNull();
+    expect(memberSessionKey({ ...base, remote: remoteAt(1) })).toBe(encodeSessionLocator({ hostId: "ev2", sessionId: "s1" }));
+    expect(memberSessionKey(base)).toBe(encodeSessionLocator({ hostId: "ev2", sessionId: "s1" }));
+    expect(memberSessionKey({ location: "local", sessionId: "ses_fe", address, remote: remoteAt(0) })).toBe("ses_fe");
+  });
+
+  it("刷新重开仍是空面板，不挂会话；首次调用后同一个地址才打开过程", async () => {
+    const detail = await remoteDetail();
+    const ev2 = memberOf(detail, MOCK_REMOTE_IDS.ev2);
+    const asVersion = (version: number): SpaceModel => makeModel({
+      detail: { ...detail, members: detail.members.map((item) => (item.agentId === ev2.agentId ? { ...item, remote: remoteAt(version) } : item)) },
+    });
+    h.model = asVersion(0);
+    const first = render(<SpaceSessionView spaceId={REMOTE} tabKey={ev2.agentId} />);
+    expect(first.container.querySelector("[data-member-empty]")).not.toBeNull();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(h.scopes).toEqual([]);
+    first.unmount();
+    // 刷新：重新读到的仍是版本 0。
+    const reloaded = render(<SpaceSessionView spaceId={REMOTE} tabKey={ev2.agentId} />);
+    expect(reloaded.container.querySelector("[data-member-empty]")).not.toBeNull();
+    expect(h.scopes).toEqual([]);
+    // 首次调用：版本变大，复用同一个地址（不新建会话）。
+    h.model = asVersion(1);
+    reloaded.unmount();
+    const opened = render(<SpaceSessionView spaceId={REMOTE} tabKey={ev2.agentId} />);
+    await waitFor(() => expect(h.scopes).toEqual([encodeSessionLocator({ hostId: "ev2", sessionId: ev2.address!.sessionId! })]));
+    expect(opened.container.querySelector("[data-member-empty]")).toBeNull();
+  });
+});
+
 describe("3. 远程成员的审批托盘", () => {
   const binding = { pairingId: "p", ownerHostId: "o", spaceId: "s", memberId: "m1", hostId: "ev2", agentId: "agt_main" };
   const suggestion = { suggestionId: "sg1", lifetime: "session", action: "process.execute", access: "execute", selector: { kind: "command_prefix", prefix: ["rm"], cwdRoot: "/" }, audience: { pluginId: "x", permissionDomain: "p", policyVersion: 1 }, label: "rm" } as const;
@@ -129,6 +166,29 @@ describe("3. 远程成员的审批托盘", () => {
     expect(screen.getByRole("button", { name: "完全权限" })).toBeInTheDocument();
     rerender(<ApprovalTray items={[item({}, approval({ grantSuggestions: [suggestion] }))]} onView={vi.fn()} onDecide={vi.fn()} />);
     expect(screen.queryByRole("button", { name: "本会话都允许" })).toBeNull();
+  });
+
+  it("借手审批（协调者没有成员绑定）：托盘卡显示执行服务、实际工具和脱敏后的命令，可允许一次或拒绝，没有「本会话都允许」", async () => {
+    const onDecide = vi.fn();
+    const hand = item({ tabKey: "coord", agentName: "协调 Agent" }, approval({
+      toolName: "remote_hand", command: "deploy --token ***", hostId: "ev2",
+      origin: { serverId: "ev2", serverName: "EV2", tool: "bash" },
+    }));
+    render(<ApprovalTray items={[hand]} onView={vi.fn()} onDecide={onDecide} />);
+    const pill = document.querySelector("[data-server-tag]");
+    expect(pill).toHaveTextContent("EV2 · bash");
+    expect(screen.getByText("deploy --token ***")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "本会话都允许" })).toBeNull();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "允许" }));
+    expect(onDecide).toHaveBeenLastCalledWith(expect.objectContaining({ key: "r1" }), "approve");
+    await user.click(screen.getByRole("button", { name: "拒绝" }));
+    expect(onDecide).toHaveBeenLastCalledWith(expect.objectContaining({ key: "r1" }), "reject");
+  });
+
+  it("本机审批不带来源标签", () => {
+    render(<ApprovalTray items={[item()]} onView={vi.fn()} onDecide={vi.fn()} />);
+    expect(document.querySelector("[data-server-tag]")).toBeNull();
   });
 
   it("点「本会话都允许」交给 onDecide(approve-session)", async () => {

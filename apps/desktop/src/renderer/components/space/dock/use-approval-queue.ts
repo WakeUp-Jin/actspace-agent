@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ApprovalDecideInput, PendingApprovalInfo } from "@actspace/shared";
 import type { MemberBinding } from "@actspace/shared/host-protocol";
 import { approvalsApi } from "../../../api/approvals";
@@ -48,7 +48,7 @@ export class ApprovalPartialError extends Error {
   }
 }
 
-type Waiting = { tabKey: TabKey; agentName: string; avatar: number; local: boolean; sessionId: string; remote?: MemberBinding };
+type Waiting = { tabKey: TabKey; agentName: string; avatar: number; local: boolean; sessionId: string; remote?: MemberBinding; approvalIds?: readonly string[] };
 
 export function awaitingElsewhere(items: readonly ApprovalItem[], currentTab: TabKey): ApprovalItem[] {
   return items.filter((item) => item.tabKey !== currentTab);
@@ -73,13 +73,15 @@ export function useApprovalQueue(spaceId: string, _currentTab: TabKey): {
       // 远程成员按地址读对方那条会话等着的审批；还没有会话就没有可读的。
       const sessionId = memberSessionKey(member);
       if (sessionId === null) continue;
-      list.push({ tabKey: member.agentId, agentName: member.name, avatar: member.avatar, local: member.local, sessionId, ...(member.location === "server" && member.binding ? { remote: member.binding } : {}) });
+      list.push({ tabKey: member.agentId, agentName: member.name, avatar: member.avatar, local: member.local, sessionId, ...(member.location === "server" && member.binding ? { remote: member.binding } : {}), ...(member.remote ? { approvalIds: member.remote.approvalIds } : {}) });
     }
     return list;
   }, [detail]);
   // 状态签名：只有「哪些会话在等」变了才重读（detail 每次推送都是新对象）。
-  const signature = waiting.map((item) => `${item.tabKey}\u0000${item.sessionId}\u0000${item.agentName}\u0000${item.avatar}\u0000${item.local}\u0000${item.remote?.memberId ?? ""}`).join("\u0001");
+  const signature = waiting.map((item) => `${item.tabKey}\u0000${item.sessionId}\u0000${item.agentName}\u0000${item.avatar}\u0000${item.local}\u0000${item.remote?.memberId ?? ""}\u0000${item.approvalIds?.join(",") ?? ""}`).join("\u0001");
   const [state, setState] = useState<{ items: ApprovalItem[]; loading: boolean }>({ items: [], loading: false });
+  // 已经答掉的请求号（请求号不复用）：只按请求号移除，同一会话后来的新请求不受影响。
+  const decided = useRef(new Set<string>());
 
   // waiting 由 signature 决定内容；detail 的引用变化不重读。
   // biome-ignore lint/correctness/useExhaustiveDependencies: 只在 signature 变化时重读
@@ -94,12 +96,13 @@ export function useApprovalQueue(spaceId: string, _currentTab: TabKey): {
       waiting.map((who) =>
         approvalsApi
           .listPending({ sessionId: who.sessionId })
-          .then((pending) => (pending ?? []).map((approval): ApprovalItem => ({ key: approval.requestId, ...who, approval })))
+          .then((pending) => (pending ?? []).map((approval): ApprovalItem => ({ key: approval.requestId, tabKey: who.tabKey, agentName: who.agentName, avatar: who.avatar, local: who.local, sessionId: who.sessionId, ...(who.remote ? { remote: who.remote } : {}), approval })))
           .catch(() => [] as ApprovalItem[]),
       ),
     ).then((groups) => {
       if (!active) return;
-      const items = groups.flat().sort((a, b) => a.approval.createdAt - b.approval.createdAt);
+      // 读的过程中已经答掉的请求不能被这次（可能更早发出的）结果重新放回来。
+      const items = groups.flat().filter((entry) => !decided.current.has(entry.key)).sort((a, b) => a.approval.createdAt - b.approval.createdAt);
       setState({ items, loading: false });
     });
     return () => { active = false; };
@@ -108,6 +111,7 @@ export function useApprovalQueue(spaceId: string, _currentTab: TabKey): {
   const decide = useCallback(async (item: ApprovalItem, decision: ApprovalDecision) => {
     if (item.remote) {
       await decideRemote(item, item.remote, decision);
+      decided.current.add(item.key);
       setState((prev) => ({ ...prev, items: prev.items.filter((entry) => entry.key !== item.key) }));
       return;
     }
@@ -117,6 +121,7 @@ export function useApprovalQueue(spaceId: string, _currentTab: TabKey): {
       decision: decision === "reject" ? "deny" : "once",
     });
     if (!accepted) throw new Error(DECIDE_FAILED_MESSAGE);
+    decided.current.add(item.key);
     setState((prev) => ({ ...prev, items: prev.items.filter((entry) => entry.key !== item.key) }));
     if (decision !== "approve-full-access") return;
     // 只改这条审批所属的会话，不改 Space 的统一权限，也不动别的成员。

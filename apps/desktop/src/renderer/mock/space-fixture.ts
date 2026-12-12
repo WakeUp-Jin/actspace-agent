@@ -495,7 +495,7 @@ function addRemoteMember(clock: MockClock, store: MockSpaceStore, space: MockSpa
     permissionMode: seed.permission ?? "auto-review", permissionVersion: 0,
   };
   space.record = { ...space.record, members: [...space.record.members, member] };
-  space.states.set(store.stateKeyOf(member), { status: seed.status ?? "idle", remote: remoteStatus({ connection: seed.connection ?? "online" }) });
+  space.states.set(store.stateKeyOf(member), { status: seed.status ?? "idle", remote: remoteStatus({ connection: seed.connection ?? "online", version: sessionId ? 1 : 0 }) });
   return { member, key: mock?.id ?? null };
 }
 
@@ -548,7 +548,7 @@ function seedRemote(clock: MockClock, store: MockSpaceStore): MockSpace {
       }],
     }]);
     const key = store.stateKeyOf(ev2.member);
-    space.states.set(key, { status: "awaiting-decision", remote: remoteStatus({ approval: 1, approvalIds: [requestId] }) });
+    space.states.set(key, { status: "awaiting-decision", remote: remoteStatus({ approval: 1, approvalIds: [requestId], version: 1 }) });
   }
   return space;
 }

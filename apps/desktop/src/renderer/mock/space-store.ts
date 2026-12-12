@@ -192,6 +192,9 @@ export class MockSpaceStore {
     }
     const session = this.clock.db.sessions.get(key);
     const stateKey = this.stateKeyOf(current);
+    // 首次调用：调用版本从 0 变成大于 0，面板才开始显示过程。
+    const before = space.states.get(stateKey);
+    if (before?.remote && before.remote.version === 0) space.states.set(stateKey, { ...before, remote: { ...before.remote, version: 1 } });
     if (session) appendMockMessage(this.clock.db, session, "user", input, this.nextId("remote-run"));
     this.setStatus(space, stateKey, "working");
     this.clock.schedule(() => {

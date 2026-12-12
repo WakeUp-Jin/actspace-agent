@@ -34,6 +34,8 @@ export type SideChatRuntimeValue = {
   readonly rename: (sessionId: string, title: string) => Promise<void>;
   /** 打开着的侧边对话常驻 store（不被 cell 保留策略清掉）；返回释放函数。 */
   readonly retain: (sessionId: string) => () => void;
+  /** 按会话取回 Host 上仍在等的审批并挂回卡片（页面挂载、刷新、重连后用）；没有这个能力的运行时可以不给。 */
+  readonly restoreApprovals?: (sessionId: string) => Promise<void>;
 };
 
 export const SideChatRuntimeContext = createContext<SideChatRuntimeValue | null>(null);

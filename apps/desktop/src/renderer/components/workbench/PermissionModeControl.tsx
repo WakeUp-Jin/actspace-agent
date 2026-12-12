@@ -33,9 +33,11 @@ export function PermissionModeControl({ sessionId, mode, disabled, onChanged, sa
   const [submitting, setSubmitting] = useState(false);
   const [open, setOpen] = useState(false);
   const [confirmFull, setConfirmFull] = useState(false);
+  // 菜单里直接选的模式没保存成功：红字写原因，模式保持原值；下一次操作时清掉。「完全权限」的失败写在确认框里。
+  const [failure, setFailure] = useState<string | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const refocusTrigger = useRef(false);
-  useEffect(() => { setOpen(false); setConfirmFull(false); }, [sessionId]);
+  useEffect(() => { setOpen(false); setConfirmFull(false); setFailure(null); }, [sessionId]);
   // 保存期间按钮是禁用的，菜单关闭时 Radix 还焦点会落空；等按钮恢复可用后再还。
   useEffect(() => {
     if (submitting || !refocusTrigger.current) return;
@@ -45,6 +47,7 @@ export function PermissionModeControl({ sessionId, mode, disabled, onChanged, sa
   /** 保存成功返回 null；失败返回给确认弹窗显示的原因（菜单路径忽略，菜单留着）。 */
   const update = async (next: PermissionMode): Promise<string | null> => {
     if (disabled || submitting) return "当前不能切换权限模式。";
+    setFailure(null);
     setSubmitting(true);
     try {
       const result = await (save ? save(next) : sessionsApi.setPermissionMode({ sessionId, mode: next }));
@@ -53,13 +56,15 @@ export function PermissionModeControl({ sessionId, mode, disabled, onChanged, sa
       setOpen(false);
       await onChanged();
       return null;
+    } catch (error) {
+      return error instanceof Error && error.message ? error.message : "保存失败，请稍后重试。";
     } finally {
       setSubmitting(false);
     }
   };
   const TriggerIcon = permissionModeIcon(mode);
   return (
-    <><Menu open={open} onOpenChange={setOpen}>
+    <><Menu open={open} onOpenChange={(value) => { if (value) setFailure(null); setOpen(value); }}>
       <MenuTrigger asChild>
         <button
           ref={trigger}
@@ -89,7 +94,7 @@ export function PermissionModeControl({ sessionId, mode, disabled, onChanged, sa
               // 完全权限：Bash 不进沙箱，先弹确认；菜单随选择关闭，确认后才保存。
               if (next === "full-access") { setConfirmFull(true); return; }
               event.preventDefault();
-              void update(next);
+              void update(next).then((error) => { if (error) setFailure(error); });
             }}
           >
             <Icon size={14} className="shrink-0 text-text-muted" aria-hidden="true" />
@@ -100,6 +105,7 @@ export function PermissionModeControl({ sessionId, mode, disabled, onChanged, sa
         })}
       </MenuContent>
     </Menu>
+    {failure ? <span role="alert" className="min-w-0 truncate text-act-xs text-danger" title={failure}>{failure}</span> : null}
     {confirmFull ? (
       <ConfirmDialog
         key={sessionId}

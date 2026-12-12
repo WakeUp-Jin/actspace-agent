@@ -51,10 +51,18 @@ export function durableTranscript(durable: DurableTranscript, live: LiveTranscri
       const liveToolKeys = new Set(live.blocks.filter((block) => !NON_TOOL_KINDS.has(block.kind)).map((block) => block.id));
       return fromRecord.filter((block) => !liveToolKeys.has(block.renderKey ?? block.id));
     }
-    return streamingRunId ? fromRecord.filter((block) => block.runId !== streamingRunId) : fromRecord;
+    if (!streamingRunId) return fromRecord;
+    // live 的用户块没有正文（比如服务调用的信、还没读到原文）时，保留这一轮已落盘的用户块，别让提问整段消失。
+    const keepUser = !liveHasUserBody(live, streamingRunId);
+    return fromRecord.filter((block) => block.runId !== streamingRunId || (keepUser && block.kind === "user"));
   }
   const visibleEvents = streamingRunId ? durable.events.filter((event) => event.agentRunId !== streamingRunId) : durable.events;
   return createMessageBlocks(visibleEvents as SessionEvent[]);
+}
+
+/** 当前流式这一轮的 live 用户块是否带着正文。 */
+function liveHasUserBody(live: LiveTranscript, runId: string): boolean {
+  return live.blocks.some((block) => block.kind === "user" && block.runId === runId && block.content.trim().length > 0);
 }
 
 /** 合并后的完整序列：durable 在前，live 接在后面，最后是本地块。 */
@@ -62,7 +70,10 @@ export function mergeTranscript(durable: DurableTranscript, live: LiveTranscript
   const persisted = beforeRewind(durableTranscript(durable, live), local.rewindFromSeq);
   // 恢复时 durable 的 user 消息和任务快照生成的占位 user 块可能同时存在：按身份去重，保留 durable 的（带元数据）。
   const durableUserKeys = new Set(persisted.filter((block) => block.kind === "user").map((block) => block.renderKey ?? block.id));
-  const visibleLive = live.blocks.filter((block) => block.kind !== "user" || !durableUserKeys.has(block.renderKey ?? block.id));
+  // 同一轮已有落盘的用户块、live 这边却没有正文：丢掉空的 live 用户块，按身份去重只留一份。
+  const durableUserRuns = new Set(persisted.filter((block) => block.kind === "user" && block.runId).map((block) => block.runId));
+  const visibleLive = live.blocks.filter((block) => block.kind !== "user"
+    || (!durableUserKeys.has(block.renderKey ?? block.id) && !(block.content.trim().length === 0 && block.runId && durableUserRuns.has(block.runId))));
   const withLive = live.recovered && visibleLive.length > 0
     ? recoveredLiveBlocks(persisted, visibleLive, live.runId)
     : visibleLive.length === 0 ? persisted : [...persisted, ...visibleLive];

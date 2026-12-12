@@ -245,6 +245,8 @@ export function App() {
   const modeChangePendingRef = useRef(new Set<string>());
   // 页 / 审批请求的版本号全局递增，各会话在 store 里只记最近一次的值：evict 之后重新计数也不会和在途的旧请求撞号。
   const requestVersionRef = useRef(0);
+  // 已经答掉的审批请求号（请求号不复用）：慢到的旧待答列表不能把它们重新挂回去。只留最近的一批。
+  const settledApprovalsRef = useRef<Set<string>>(new Set());
   const hydratedSessionIdsRef = useRef(new Set<string>());
   // 每个会话被 evict 的次数：evict 之前发出、之后才回来的快照不能把释放掉的状态重新建出来。
   const evictionCountRef = useRef(new Map<string, number>());
@@ -437,9 +439,10 @@ export function App() {
       if (localStore.get(result.sessionId).approvalVersion !== result.version) continue;
       for (const pending of result.pending) {
         const recovery = pending.recovery;
-        if (!recovery || pending.expiresAt <= Date.now()) continue;
+        if (!recovery || pending.expiresAt <= Date.now() || settledApprovalsRef.current.has(pending.requestId)) continue;
         let run = liveRuns.get(result.sessionId);
-        if (run && (!run.recovered || run.agentRunId !== recovery.agentRunId)) continue;
+        // 同一轮的实时 run（切走时错过了审批事件）也要补上卡片；别的轮次不动。
+        if (run && run.agentRunId !== recovery.agentRunId) continue;
         if (!run) {
           run = { sessionId: result.sessionId, agentRunId: recovery.agentRunId, recovered: true,
             state: createEmptyStreamingState(), userBlock: null, aborting: false };
@@ -795,6 +798,11 @@ export function App() {
       if (run && run.agentRunId !== event.agentRunId) return;
       if ((event.type === "tool_approval_required" || event.type === "tool_approval_resolved") &&
         run?.agentRunId === event.agentRunId && run.state.activeTools.get(event.toolCallId)?.terminalStatus) return;
+      if (event.type === "tool_approval_resolved") {
+        const settled = settledApprovalsRef.current;
+        settled.add(event.requestId);
+        if (settled.size > 200) settled.delete(settled.values().next().value as string);
+      }
       if (event.type === "tool_approval_required") {
         setApprovalPendingForSession(event.sessionId, true);
         if (!run || (run.recovered && !run.state.activeTools.has(event.toolCallId))) void refreshPendingApprovalStatuses([event.sessionId]);
@@ -1656,6 +1664,8 @@ export function App() {
     }
     await readSessionPage(sessionId);
   }, [busySessionIds, sessionStore, readSessionPage]);
+  // Space 页里的协调者会话（和侧边对话同一套运行时）：挂载、刷新、重连后按会话取回仍在等的审批，挂回卡片。
+  const restoreSideChatApprovals = useCallback((sessionId: string) => refreshPendingApprovalStatuses([sessionId]), [refreshPendingApprovalStatuses]);
   const markSideChatRead = useCallback((sessionId: string) => setLocalFlag(sessionId, "unread", false), [setLocalFlag]);
   const renameSideChat = useCallback(async (sessionId: string, title: string) => {
     const result = await sessionsApi.rename({ sessionId, title });
@@ -1664,7 +1674,7 @@ export function App() {
   const sideChat = useShallowStable<SideChatRuntimeValue>({
     sessionStore, liveRuns, localStore, statuses: sessionStatuses, models: usableChatModels, defaultModelId, parentModelId: selectedChatModelId,
     available: isLocalTarget, notice: composerNotice, open: openSideChat, list: listSideChats, send: sendToSession, abort: abortSideChat,
-    setMode: setSideChatMode, markRead: markSideChatRead, rename: renameSideChat, retain: retainSideChat,
+    setMode: setSideChatMode, markRead: markSideChatRead, rename: renameSideChat, retain: retainSideChat, restoreApprovals: restoreSideChatApprovals,
   });
 
   return (

@@ -12,12 +12,15 @@ export const isRemoteMember = (member: Pick<SpaceMemberView, "location">): boole
 
 /**
  * 成员的会话「按什么打开」。本机成员是本机会话编号；远程成员按地址：`address.hostId` 说明发往哪个服务、`address.sessionId` 是对方那条会话。
- * 第一次调用之前远程成员没有会话（`address.sessionId` 为空），返回 null：不为打开面板建会话。
+ * 第一次调用之前远程成员没有对话：地址里没有 `sessionId`，或者先发过文件（地址已有会话，但服务报的调用版本 `remote.version` 还是 0），
+ * 都返回 null，只显示成员资料，不为打开面板建会话、不读对方。首次调用后版本大于 0，才按地址打开过程。
  */
-export function memberSessionKey(member: Pick<SpaceMemberView, "location" | "sessionId" | "address">): string | null {
+export function memberSessionKey(member: Pick<SpaceMemberView, "location" | "sessionId" | "address" | "remote">): string | null {
   if (member.location !== "server") return member.sessionId;
   const address = member.address;
-  return address?.sessionId ? encodeSessionLocator({ hostId: address.hostId, sessionId: address.sessionId }) : null;
+  if (!address?.sessionId) return null;
+  if (member.remote?.version === 0) return null;
+  return encodeSessionLocator({ hostId: address.hostId, sessionId: address.sessionId });
 }
 
 /** 只有服务器的默认 Agent 成员有「当 Agent」开关（V2-04 2.7）：按目标实例编号认，不按显示编号认。 */

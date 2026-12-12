@@ -27,14 +27,14 @@ describe("远端工具行的服务器标签", () => {
   it("执行中显示服务器名", async () => {
     await mount(remoteTool("running"));
     expect(tagState()).toBe("shown");
-    expect(screen.getByText("ubuntu-dev")).toBeInTheDocument();
+    expect(screen.getByText("ubuntu-dev · bash")).toBeInTheDocument();
   });
 
-  it("看着它执行完：标签淡出，整行悬停提示「在 ubuntu-dev 上执行」", async () => {
+  it("看着它执行完：标签留着，写「服务名 · 实际工具」", async () => {
     const view = await mount(remoteTool("running"));
     view.rerender(<>{renderMessage(remoteTool("completed"))}</>);
-    expect(tagState()).toBe("faded");
-    expect(document.querySelector("[data-remote-tool]")).toHaveAttribute("title", "在 ubuntu-dev 上执行");
+    expect(tagState()).toBe("shown");
+    expect(screen.getByText("ubuntu-dev · bash")).toBeInTheDocument();
   });
 
   it("失败的行保留标签", async () => {
@@ -43,12 +43,28 @@ describe("远端工具行的服务器标签", () => {
     expect(tagState()).toBe("shown");
   });
 
-  it("重新打开历史会话：成功的行没有标签只有提示，失败的行带标签", async () => {
+  it("重新打开历史会话：成功和失败的行都带标签，非 Bash 借手写出实际工具", async () => {
     const done = await mount(remoteTool("completed"));
-    expect(tagState()).toBeNull();
-    expect(document.querySelector("[data-remote-tool]")).toHaveAttribute("title", "在 ubuntu-dev 上执行");
+    expect(tagState()).toBe("shown");
+    expect(screen.getByText("ubuntu-dev · bash")).toBeInTheDocument();
     done.unmount();
     await mount(remoteTool("failed", { isError: true }));
+    expect(tagState()).toBe("shown");
+    cleanup();
+    const read = { kind: "read", id: "turn:run:tool:call-2", renderKey: "turn:run:tool:call-2", createdAt: "t", filePath: "/etc/hosts", displayText: "Read /etc/hosts", status: "completed", origin: { serverId: "ubuntu-dev", serverName: "ubuntu-dev", tool: "read_file" } } as unknown as MessageBlock;
+    await mount(read);
+    expect(screen.getByText("ubuntu-dev · read_file")).toBeInTheDocument();
+  });
+
+  it("Bash 行的标题已经带「服务名 · 实际工具」：完成后不再叠第二个标签，执行中和失败照常有", async () => {
+    const origin = { serverId: "ubuntu-dev", serverName: "ubuntu-dev", tool: "bash" };
+    const bash = (status: string, extra: Record<string, unknown> = {}) => ({ kind: "bash", id: "turn:run:tool:call-3", renderKey: "turn:run:tool:call-3", createdAt: "t", command: "", title: "ubuntu-dev · bash", commandPreview: "ubuntu-dev · bash", status, origin, ...extra }) as unknown as MessageBlock;
+    setupBridge({}, "hands");
+    const view = render(<>{renderMessage(bash("completed"))}</>);
+    await waitFor(() => expect(document.querySelector("[data-remote-tool]")).not.toBeNull());
+    expect(tagState()).toBeNull();
+    expect(screen.getAllByText("ubuntu-dev · bash").length).toBeGreaterThan(0);
+    view.rerender(<>{renderMessage(bash("failed", { isError: true }))}</>);
     expect(tagState()).toBe("shown");
   });
 
@@ -62,11 +78,11 @@ describe("远端工具行的服务器标签", () => {
     expect(document.querySelector("[data-remote-tool]")).toBeNull();
   });
 
-  it("工具行换成别的块种类（实时通用行变成持久化 bash 行）时淡出状态不丢", async () => {
+  it("工具行换成别的块种类（实时通用行变成持久化 bash 行）时标签不丢", async () => {
     const view = await mount(remoteTool("running"));
     const bash = { kind: "bash", id: "turn:run:tool:call-1", renderKey: "turn:run:tool:call-1", createdAt: "t", command: "tail", title: "tail", status: "completed", origin: { serverId: "ubuntu-dev", serverName: "ubuntu-dev", tool: "bash" } } as unknown as MessageBlock;
     view.rerender(<>{renderMessage(bash)}</>);
-    expect(tagState()).toBe("faded");
+    expect(tagState()).toBe("shown");
   });
 });
 

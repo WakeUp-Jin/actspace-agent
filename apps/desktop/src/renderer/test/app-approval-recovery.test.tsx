@@ -193,3 +193,31 @@ for (const tool of [
     await waitFor(() => expect(screen.queryByRole("button", { name: tool.allow })).not.toBeInTheDocument());
   });
 }
+
+// 窗口必改 07：同一轮的实时 run（切走时错过了审批事件）也要把仍在等的审批挂回卡片；答过的请求号不会被旧结果带回。
+it("attaches a still-pending approval to a live-started run of the same runId", async () => {
+  const f = fixture(true);
+  await screen.findByLabelText("停止 Agent");
+  f.emit({ type: "agent_run_started" });
+  expect(screen.queryByRole("button", { name: "拒绝" })).not.toBeInTheDocument();
+  f.setPending([{ requestId: "late-approval", toolName: "read_file", reason: "outside workspace", summary: "Read fixture", createdAt: Date.now(), expiresAt: Date.now() + 60_000,
+    recovery: { agentRunId: "live-run", toolCallId: "late-call", preview: { kind: "read", filePath: "/tmp/fixture.txt", displayText: "Read fixture" } } }]);
+  // 任何一次审批相关事件都会按会话重读待答列表。
+  f.emit({ type: "tool_approval_resolved", toolCallId: "other-call", requestId: "other-approval", decision: "once" });
+  const reject = await screen.findByRole("button", { name: "拒绝" });
+  await userEvent.click(reject);
+  expect(f.decide).toHaveBeenCalledWith({ requestId: "late-approval", decision: "deny" });
+});
+
+it("a request already resolved in this window is not put back by a slower pending list", async () => {
+  const f = fixture(true);
+  await screen.findByLabelText("停止 Agent");
+  f.emit({ type: "agent_run_started" });
+  const stale = { requestId: "done-approval", toolName: "read_file", reason: "outside workspace", summary: "Read fixture", createdAt: Date.now(), expiresAt: Date.now() + 60_000,
+    recovery: { agentRunId: "live-run", toolCallId: "done-call", preview: { kind: "read" as const, filePath: "/tmp/fixture.txt", displayText: "Read fixture" } } };
+  f.emit({ type: "tool_approval_resolved", toolCallId: "done-call", requestId: "done-approval", decision: "once" });
+  f.setPending([stale]);
+  f.emit({ type: "tool_approval_resolved", toolCallId: "other-call", requestId: "other-approval", decision: "once" });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });
+  expect(screen.queryByRole("button", { name: "拒绝" })).not.toBeInTheDocument();
+});

@@ -84,6 +84,15 @@ function SpaceSessionBody({ spaceId, tabKey, sessionId, runtime }: { spaceId: st
   const [earlierLoading, setEarlierLoading] = useState(false);
 
   useEffect(() => retain(sessionId), [retain, sessionId]);
+  // 页面挂载、刷新、重连（连接状态变化）、或这个会话刚进入「等你决定」时，按会话取回仍在等的审批：
+  // 否则只剩持久化的「运行中」，看不到可以答复的卡。取回的卡来自 Host 当前的待答列表，答过的不会回来。
+  const restoreApprovals = runtime.restoreApprovals;
+  const awaitingDecision = (tabKey === COORD_TAB ? detail?.coordinator.status : info?.member?.status) === "awaiting-decision";
+  const memberConnection = info?.member?.remote?.connection;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 只在这几个条件变化时取回
+  useEffect(() => {
+    void restoreApprovals?.(sessionId).catch((error: unknown) => console.error("Failed to restore space session approvals", error));
+  }, [restoreApprovals, sessionId, awaitingDecision, memberConnection]);
   const unread = useSessionLocalState(localStore, sessionId, (state) => state.unread);
   useEffect(() => { if (unread) markRead(sessionId); }, [unread, markRead, sessionId]);
 

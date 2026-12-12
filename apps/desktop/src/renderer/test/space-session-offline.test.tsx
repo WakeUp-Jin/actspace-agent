@@ -1,4 +1,5 @@
 import { cleanup, render, screen } from "@testing-library/react";
+import { COORD_TAB } from "../components/space/model/space-selectors";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SpaceDetail, SpaceMemberView } from "@actspace/shared";
 import { memberSessionKey } from "../components/space/model/remote-member";
@@ -10,7 +11,7 @@ import { makeModel } from "./space-panel-fixtures";
 
 // 远程成员有会话、但读不出来（会话投影报错）：连不上写「连不上」，在线时写原始原因。
 
-const h = vi.hoisted(() => ({ model: null as unknown as SpaceModel, cell: { status: "error", error: "boom" } as unknown, key: "" }));
+const h = vi.hoisted(() => ({ model: null as unknown as SpaceModel, cell: { status: "error", error: "boom" } as unknown, key: "", restore: vi.fn(async (_sessionId: string) => undefined) }));
 vi.mock("../components/space/model/space-store-registry", () => ({
   useSpaceModel: () => h.model,
   useSpaceStoreActions: () => ({ retry: vi.fn() }),
@@ -31,6 +32,7 @@ vi.mock("../components/right-panel/side-chat/side-chat-runtime", async (importOr
     sessionStore: {},
     retain: () => () => undefined,
     markRead: vi.fn(),
+    restoreApprovals: h.restore,
   }),
 }));
 
@@ -47,7 +49,7 @@ async function setup(connection: "online" | "offline") {
   return member;
 }
 
-beforeEach(() => { h.cell = { status: "error", error: "boom" }; });
+beforeEach(() => { h.cell = { status: "error", error: "boom" }; h.restore.mockClear(); });
 afterEach(() => cleanup());
 
 describe("SpaceSessionBody：读取失败", () => {
@@ -64,5 +66,30 @@ describe("SpaceSessionBody：读取失败", () => {
     const member = await setup("online");
     render(<SpaceSessionView spaceId={MOCK_SPACE_IDS.remote} tabKey={member.agentId} />);
     expect(await screen.findByRole("alert")).toHaveTextContent("读取失败：boom");
+  });
+});
+
+// 窗口必改 07：页面挂载、刷新（重新挂载）、重连、刚进入「等你决定」时按会话取回仍在等的审批。
+describe("SpaceSessionBody：取回待答审批", () => {
+  it("协调者页挂载时取回一次；重新挂载（刷新）再取回；进入等你决定、连接变化各再取回一次", async () => {
+    const detail = (await setup("online") && h.model.detail) as SpaceDetail;
+    const coordinatorKey = detail.space.coordinator.sessionId;
+    h.key = coordinatorKey;
+    const view = render(<SpaceSessionView spaceId={MOCK_SPACE_IDS.remote} tabKey={COORD_TAB} />);
+    expect(h.restore).toHaveBeenCalledTimes(1);
+    expect(h.restore).toHaveBeenLastCalledWith(coordinatorKey);
+    view.unmount();
+    render(<SpaceSessionView spaceId={MOCK_SPACE_IDS.remote} tabKey={COORD_TAB} />);
+    expect(h.restore).toHaveBeenCalledTimes(2);
+  });
+
+  it("成员页：连接状态变了再取回，没变就不重复取", async () => {
+    const member = await setup("online");
+    const view = render(<SpaceSessionView spaceId={MOCK_SPACE_IDS.remote} tabKey={member.agentId} />);
+    expect(h.restore).toHaveBeenCalledTimes(1);
+    view.unmount();
+    const offline = await setup("offline");
+    render(<SpaceSessionView spaceId={MOCK_SPACE_IDS.remote} tabKey={offline.agentId} />);
+    expect(h.restore).toHaveBeenCalledTimes(2);
   });
 });

@@ -87,7 +87,7 @@ describe("tool-origin", () => {
 
 describe("服务器标签的阶段规则", () => {
   const tool = (status: string, isError = false) => ({ kind: "tool", id: "t", createdAt: "t", title: "", content: "", status, isError }) as unknown as MessageBlock;
-  it("执行中和失败显示，完成后淡出，拒绝 / 中止不带，等审批交给审批卡", () => {
+  it("执行中、完成、失败都显示，拒绝 / 中止不带，等审批交给审批卡", () => {
     expect(toolPhaseOf(tool("running"))).toBe("running");
     expect(toolPhaseOf(tool("completed"))).toBe("done");
     expect(toolPhaseOf(tool("failed"))).toBe("failed");
@@ -96,11 +96,11 @@ describe("服务器标签的阶段规则", () => {
     expect(toolPhaseOf(tool("denied"))).toBe("none");
     expect(toolPhaseOf(tool("aborted"))).toBe("none");
     expect(toolPhaseOf({ ...tool("pending"), approvalRequestId: "r" } as MessageBlock)).toBe("pending");
-    expect(serverTagMode("running", false)).toBe("shown");
-    expect(serverTagMode("failed", false)).toBe("shown");
-    expect(serverTagMode("done", true)).toBe("faded");
-    expect(serverTagMode("done", false)).toBe("hidden");
-    expect(serverTagMode("none", true)).toBe("hidden");
+    expect(serverTagMode("running")).toBe("shown");
+    expect(serverTagMode("failed")).toBe("shown");
+    expect(serverTagMode("done")).toBe("shown");
+    expect(serverTagMode("none")).toBe("hidden");
+    expect(serverTagMode("pending")).toBe("hidden");
   });
 });
 

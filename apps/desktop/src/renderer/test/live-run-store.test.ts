@@ -193,4 +193,116 @@ describe("task queue store", () => {
     expect(tasks.accept(snapshot("s1", 1))).not.toBeNull();
     expect(tasks.options("sub-1")).toBeDefined();
   });
+
+  // 窗口必改 06：切走时错过结束事件，切回后快照明确说这一轮已终止。
+  describe("snapshot ends a live-started run it shows as finished", () => {
+    const terminal = (runId: string, state = "completed") => ({ runId, taskId: `t-${runId}`, state, result: null, configuration: {}, harness: { harnessId: "main", generationId: "g", revision: 1 } }) as unknown as TaskSnapshot["runs"][number];
+    const setup = () => {
+      const tasks = createTaskQueueStore();
+      const runs = createLiveRunStore();
+      const refreshSession = vi.fn(() => Promise.resolve());
+      const effects = { tasks, runs, patchLocal: vi.fn(), notice: vi.fn(), refreshSession };
+      return { tasks, runs, refreshSession, effects };
+    };
+
+    it("rereads durable messages first, then unloads the run (recovered = false)", async () => {
+      const { runs, refreshSession, effects } = setup();
+      let release: () => void = () => {};
+      refreshSession.mockImplementation(() => new Promise<void>((resolve) => { release = resolve; }));
+      const live = run("s1", "run-1");
+      runs.start(live);
+      expect(live.recovered).toBeUndefined();
+      applyTaskSnapshot(snapshot("s1", 5, [terminal("run-1")]), effects);
+      expect(refreshSession).toHaveBeenCalledOnce();
+      // 重读完成之前，这一轮还在，消息不会先消失。
+      expect(runs.has("s1")).toBe(true);
+      release();
+      await vi.waitFor(() => expect(runs.has("s1")).toBe(false));
+      expect(runs.isTerminal("run-1")).toBe(true);
+    });
+
+    it("unloads even when the reread fails, and does not touch a run that replaced it meanwhile", async () => {
+      const { runs, refreshSession, effects } = setup();
+      refreshSession.mockRejectedValueOnce(new Error("offline"));
+      runs.start(run("s1", "run-1"));
+      applyTaskSnapshot(snapshot("s1", 5, [terminal("run-1", "aborted")]), effects);
+      await vi.waitFor(() => expect(runs.has("s1")).toBe(false));
+
+      let release: () => void = () => {};
+      refreshSession.mockImplementationOnce(() => new Promise<void>((resolve) => { release = resolve; }));
+      runs.start(run("s1", "run-2"));
+      applyTaskSnapshot(snapshot("s1", 6, [terminal("run-2")]), effects);
+      runs.end("s1");
+      const next = run("s1", "run-3");
+      runs.start(next);
+      release();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(runs.get("s1")).toBe(next);
+    });
+
+    it("ignores a snapshot that lacks the run, names another run, or is older than the cached one", async () => {
+      const { tasks, runs, refreshSession, effects } = setup();
+      const live = run("s1", "run-2");
+      runs.start(live);
+      applyTaskSnapshot(snapshot("s1", 5, []), effects);
+      applyTaskSnapshot(snapshot("s1", 6, [terminal("run-1")]), effects);
+      // 还没确认的本机乐观发送：申请的 run id 与旧轮次不同，旧轮次的终态不能清掉它。
+      tasks.rememberOptions("s1", "sub-new", { mode: "agent", selectedSkills: [] } as never, "run-2");
+      applyTaskSnapshot(snapshot("s1", 7, [terminal("run-1"), terminal("run-0", "failed")]), effects);
+      // 更旧的快照即使写着本轮已终止，也不采纳。
+      applyTaskSnapshot(snapshot("s1", 3, [terminal("run-2")]), effects);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(runs.get("s1")).toBe(live);
+      expect(refreshSession).not.toHaveBeenCalled();
+    });
+
+    it("still ends a running run only when the snapshot has no running run", async () => {
+      const { runs, effects } = setup();
+      const live = run("s1", "run-1");
+      runs.start(live);
+      applyTaskSnapshot(snapshot("s1", 5, [terminal("run-1"), { ...terminal("run-9"), state: "running" } as TaskSnapshot["runs"][number]]), effects);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(runs.get("s1")).toBe(live);
+    });
+  });
+
+  // 窗口必改 02：直发的信（服务调用）没有本机输入框的 original.userInput，正文在 prepared 字符串里。
+  describe("service call letters", () => {
+    const callTask = (prepared: unknown, extra: Record<string, unknown> = {}) => ({
+      taskId: "t-letter", submissionId: "call-1", acceptedSeq: 1, state: "claimed", targetRunId: null, runId: "run-letter", continuationOf: null,
+      content: { kind: "composer-task", prepared, original: { sender: "user" }, serviceCall: { callId: "call-1", sender: "user" }, ...extra },
+    });
+    const runningLetter = { runId: "run-letter", taskId: "t-letter", state: "running", result: null, configuration: {}, harness: { harnessId: "main", generationId: "g", revision: 1 } } as unknown as TaskSnapshot["runs"][number];
+    const apply = (task: unknown) => {
+      const tasks = createTaskQueueStore();
+      const runs = createLiveRunStore();
+      applyTaskSnapshot({ sessionId: "s1", revision: 1, paused: false, queue: [], tasks: [task], runs: [runningLetter] } as unknown as TaskSnapshot,
+        { tasks, runs, patchLocal: vi.fn(), notice: vi.fn(), refreshSession: vi.fn(), attachLiveBaseline: vi.fn() });
+      return runs.get("s1");
+    };
+
+    it("uses the delivered letter as the turn's user block, with no /compact interpretation", () => {
+      expect(apply(callTask("B03 接收测试"))?.userBlock).toMatchObject({ kind: "user", runId: "run-letter", content: "B03 接收测试" });
+      expect(apply(callTask("/compact"))?.userBlock).toMatchObject({ content: "/compact" });
+    });
+
+    it("never treats an ordinary attachment task's processed prepared blocks as the original", () => {
+      const ordinary = { ...callTask([{ type: "text", text: "加工过的内容" }], { serviceCall: undefined, original: { userInput: "原话" } }) };
+      expect(apply(ordinary)?.userBlock).toMatchObject({ content: "原话" });
+      const stringPrepared = { ...callTask("加工过的文本", { serviceCall: undefined, original: { userInput: "原话" } }) };
+      expect(apply(stringPrepared)?.userBlock).toMatchObject({ content: "原话" });
+    });
+
+    it("shows a queued letter by its text and as a plain message", () => {
+      const tasks = createTaskQueueStore();
+      const patchLocal = vi.fn();
+      const pending = { ...callTask("/compact"), state: "pending", runId: null };
+      applyTaskSnapshot({ sessionId: "s1", revision: 1, paused: false, queue: ["t-letter"], tasks: [pending], runs: [] } as unknown as TaskSnapshot,
+        { tasks, runs: createLiveRunStore(), patchLocal, notice: vi.fn(), refreshSession: vi.fn() });
+      expect(patchLocal.mock.calls.at(-1)![1].messageQueue.items).toEqual([expect.objectContaining({ text: "/compact", kind: "message" })]);
+    });
+  });
 });

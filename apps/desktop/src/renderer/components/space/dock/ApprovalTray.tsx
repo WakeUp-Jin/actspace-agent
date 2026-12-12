@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { getApprovalReasonNotes } from "../../messages/ApprovalParts";
+import { ServerTagPill } from "../../messages/ServerTag";
 import { Button } from "../../ui/Button";
 import { IconButton } from "../../ui/IconButton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../ui/Tooltip";
@@ -55,6 +56,9 @@ const TrayCard = memo(function TrayCard({ item, index, total, busy, error, onPre
   const fallback = action ? [] : getApprovalReasonNotes(item.approval.summary);
   const notesText = [...new Set([...fallback, ...notes])].join(" ");
   // 「本会话都允许」只给远程成员，且请求带着可复用的建议才有。
+  // 借手：协调 Agent 在别的服务上执行的操作（`item.remote` 为空），来源和实际工具直接取自请求的 origin，命令已经是脱敏后的。
+  const origin = item.approval.origin;
+  const originPill = origin?.serverName ? <ServerTagPill name={origin.serverName} tool={origin.tool || undefined} /> : null;
   const canSession = item.remote !== undefined && sessionGrantOf(item.approval) !== undefined;
   // 甲：一条审批一行（头像、成员名、动作、对象），有原因时多一行；对象和原因都只截断不滚动，全文放 title，要看全文点「查看」。
   // 文字列有最小宽度：放不下「头像 + 文字 + 按钮」时按钮整排掉到下一行靠右，文字不被挤成几行。
@@ -67,10 +71,14 @@ const TrayCard = memo(function TrayCard({ item, index, total, busy, error, onPre
             <>
               <span className="shrink-0 font-medium text-text-main">{item.agentName}</span>
               <span className="shrink-0 text-text-muted">{action}</span>
+              {originPill}
               {target ? <code className="min-w-0 truncate font-mono text-act-xs text-text-main" title={target} data-tray-target>{target}</code> : null}
             </>
           ) : (
-            <span className="min-w-0 truncate text-text-muted"><span className="font-medium text-text-main">{item.agentName}</span> 有一个操作等你决定</span>
+            <>
+              <span className="min-w-0 truncate text-text-muted"><span className="font-medium text-text-main">{item.agentName}</span> 有一个操作等你决定</span>
+              {originPill}
+            </>
           )}
         </div>
         {notesText ? <div className="truncate text-act-xs text-text-muted" title={notesText} data-tray-reason>{notesText}</div> : null}
