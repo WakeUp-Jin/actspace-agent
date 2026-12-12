@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { lstat, mkdir, open, realpath, rm, stat } from "node:fs/promises";
+import { lstat, mkdir, realpath, rm, stat } from "node:fs/promises";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { createAgentConfig } from "@actspace/harness-repo";
 import { MainAgentInbox } from "@actspace/agent";
@@ -1419,7 +1419,7 @@ export class SpaceManager implements SpaceService {
       const {hostId,memberId} = binding;
       if (!member || !isRemote(member) || this.#removed(member) || (member.address.sessionId && member.address.sessionId !== input.sessionId))
         throw new SpaceServiceError("NOT_MEMBER", this.#t("serverMemberOnly", { name: memberId }));
-      await state.deliveries.recover();
+      await state.deliveries.recover(deliveryId);
       const previous = state.deliveries.received(deliveryId);
       if (previous) {
         if (previous.memberId !== memberId || previous.sha256 !== input.sha256 || previous.sessionId !== input.sessionId)
@@ -1447,20 +1447,14 @@ export class SpaceManager implements SpaceService {
       const hash = createHash("sha256");
       let bytes = 0;
       const path = await state.deliveries.place({
-        path: target, sessionId: input.sessionId, agentId: member.agentId, callId: deliveryId,
+        path: target, size: input.size, sessionId: input.sessionId, agentId: member.agentId, callId: deliveryId,
         from: { hostId, memberId, sha256: input.sha256 },
-      }, async staging => {
-        const handle = await open(staging, "wx", 0o600);
-        try {
-          for await (const chunk of input.chunks) {
-            bytes += chunk.byteLength;
-            if (bytes > input.size) break;
-            hash.update(chunk);
-            await handle.writeFile(chunk);
-          }
-          await handle.sync();
-        } finally {
-          await handle.close();
+      }, async handle => {
+        for await (const chunk of input.chunks) {
+          bytes += chunk.byteLength;
+          if (bytes > input.size) break;
+          hash.update(chunk);
+          await handle.writeFile(chunk);
         }
         if (bytes !== input.size || hash.digest("hex") !== input.sha256.toLowerCase()) {
           throw new SpaceServiceError("INVALID_ARGUMENT", this.#t("fileCorrupt"));

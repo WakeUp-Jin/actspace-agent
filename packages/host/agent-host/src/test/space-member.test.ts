@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, readdir, realpath, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, realpath, rename, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
@@ -38,7 +38,7 @@ async function fixture() {
   };
   return {root,workspace:await realpath(workspace),call,begin,place};
 }
-it.each(["created", "synced", "linked"])("replays the same placement after %s without adopting an identical sibling", async cut => {
+it.each(["created", "synced", "linked", "absent", "replaced", "unconfirmed", "modified"])("replays the same placement after %s without adopting an identical sibling", async cut => {
   const { workspace, root, call, begin, place } = await fixture();
   await place("first", "a.bin", "same");
   const uploadId = await begin("second", "a.bin", "same");
@@ -46,12 +46,13 @@ it.each(["created", "synced", "linked"])("replays the same placement after %s wi
   await call("second", { op: "finish", uploadId });
   const retry = () => call("second", { uploadId, spaceName: "我的 Space" }, "file.place");
   const write = storage.writeDurableJson;
+  const beforeLink = cut === "created" || cut === "synced";
   const spy = vi.spyOn(storage, "writeDurableJson").mockImplementation(async (path, value) => {
     const row = value as { placing?: { staging: string }; path?: string };
-    if (row.placing && row.path && cut === "linked") throw new Error("crash");
+    if (row.placing && row.path && !beforeLink) throw new Error("crash");
     await write(path, value);
-    if (row.placing && cut !== "linked") {
-      await writeFile(row.placing.staging, cut === "created" ? "" : "same", { flag: "wx", flush: true });
+    if (row.placing && beforeLink) {
+      if (cut === "synced") await writeFile(row.placing.staging, "same", { flush: true });
       throw new Error("crash");
     }
   });
@@ -59,11 +60,32 @@ it.each(["created", "synced", "linked"])("replays the same placement after %s wi
   const dir = join(workspace, "actspace-received", "我的 Space");
   const path = join(dir, "a (2).bin");
   const receipt = { path, sha256: sha("same") };
-  expect(await call("second", {}, "file.lookup")).toEqual(cut === "linked" ? receipt : null);
+  const stageName = (await readdir(dir)).find(name => name.endsWith(".part"))!;
+  const stage = join(dir, stageName);
+  const replaced = cut === "replaced" || cut === "unconfirmed";
+  if (cut === "absent" || replaced) await rename(stage, join(root, "removed"));
+  if (replaced) await writeFile(stage, "same", { flag: "wx" });
+  if (cut === "unconfirmed") {
+    await rename(path, join(root, "original"));
+    await writeFile(path, "same", { flag: "wx" });
+  }
+  if (cut === "modified") await writeFile(path, "edit");
+  const inode = beforeLink ? undefined : (await stat(path)).ino;
+  if (cut === "unconfirmed" || cut === "modified") {
+    await expect(call("second", {}, "file.lookup")).rejects.toMatchObject({ kind: "CONFLICT" });
+    await expect(retry()).rejects.toMatchObject({ kind: "CONFLICT" });
+    expect((await stat(path)).ino).toBe(inode);
+    expect(await readFile(stage, "utf8")).toBe(cut === "modified" ? "edit" : "same");
+    expect(await readdir(dir)).toHaveLength(3);
+    return;
+  }
+  expect(await call("second", {}, "file.lookup")).toEqual(beforeLink ? null : receipt);
   expect(await retry()).toEqual({ path });
   expect(await call("second", {}, "file.lookup")).toEqual(receipt);
   expect(await readFile(path, "utf8")).toBe("same");
-  expect((await readdir(dir)).sort()).toEqual(["a (2).bin", "a.bin"]);
+  if (!beforeLink) expect((await stat(path)).ino).toBe(inode);
+  if (replaced) expect(await readFile(stage, "utf8")).toBe("same");
+  expect((await readdir(dir)).sort()).toEqual([...(replaced ? [stageName] : []), "a (2).bin", "a.bin"]);
   expect(await readdir(join(root, "uploads"))).toEqual([]);
 });
 it("commits once and answers a lost receipt from disk after staging is gone", async () => {

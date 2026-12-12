@@ -15,7 +15,7 @@
 | 状态与结果 | 连接和任务计数分别显示。结果、取消通知和十分钟提醒按稳定编号入箱，投递和叫醒各自记进度 | `packages/space/space/src/service.ts`、`packages/connections/connections/src/calls.ts` |
 | 过程 | 执行端持有日志，调用端按地址观察和分页 | `packages/connections/connections/src/forward.ts` |
 | 统计 | 本机读日志投影，远程汇总各绑定的调用结果，保留已移出成员的用量 | `packages/stats/stats-read-model/src/space-stats-query.ts` |
-| 工具和文件 | 切手保留的待审批调用获准后可直接发回文件。两端用暂存文件和最终文件的硬链接恢复已放置但未登记的交付 | `packages/space/space/src/deliveries.ts`、`packages/host/agent-host/src/received.ts` |
+| 工具和文件 | 切手保留的待审批调用获准后可直接发回文件。两端在硬链接前保存文件身份，重启后独立核验成品、补记收据，只清理身份相符的暂存文件。证据不足时保留现场并返回 `CONFLICT` | `packages/space/space/src/deliveries.ts`、`packages/host/agent-host/src/received.ts` |
 | 审批 | 执行端裁决并持久化决定、权限和版本。调用方按收据同步，断线后能重查 | `packages/connections/connections/src/incoming.ts`、`packages/host/agent-host/src/approval.ts` |
 
 ## 2. 成员是一个地址

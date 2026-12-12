@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFile, rm } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   HOST_LIMITS,
@@ -13,7 +13,7 @@ import {
 } from "@actspace/shared/host-protocol";
 import type { HostArtifacts } from "./artifacts.js";
 import type { HostUploads } from "./uploads.js";
-import { linkedPlacement, placeReceivedFile, type Placement } from "./received.js";
+import { cleanupPlacement, recoverPlacement, placeReceivedFile, type Placement } from "./received.js";
 import { SerialGate, writeDurableJson } from "./storage.js";
 
 function key({ binding: b, sessionId, callId, requestId }: MemberOperation) {
@@ -80,12 +80,16 @@ export class MemberFiles {
       );
       if (previous?.placing) {
         const { placing } = previous;
-        const linked = await linkedPlacement(workspaceRoot, placing);
+        const linked = await recoverPlacement(workspaceRoot, placing, previous);
         if (linked && !previous.path) {
           previous.path = placing.target;
           await writeDurableJson(receipt, previous);
         }
-        await rm(placing.staging, { force: true });
+        if (!linked && placing.ready) {
+          placing.ready = false;
+          await writeDurableJson(receipt, previous);
+        }
+        await cleanupPlacement(placing);
         if (previous.path) {
           await this.uploads.take(deviceId, sessionId, previous.uploadId, async () => {}).catch(error => {
             if (!(error instanceof HostError && error.kind === "NOT_FOUND")) throw error;

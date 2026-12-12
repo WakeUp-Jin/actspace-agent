@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, readdir, symlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rename, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { setup } from "./peer-fixture.js";
@@ -12,7 +12,7 @@ async function* chunks(text: string, size = 4) {
 }
 
 describe("files from the server go to received/<server name>/", () => {
-  it("replays a linked file before the first lookup after restart without downloading it again", async () => {
+  it.each(["linked", "absent", "replaced", "unconfirmed", "modified"])("checks placement before the first lookup after restart (%s)", async cut => {
     const f = await setup();
     const { id } = f.detail.space;
     const { member } = await f.service.addMember(id, { agentId: f.agent.id, addedBy: "user" });
@@ -23,13 +23,39 @@ describe("files from the server go to received/<server name>/", () => {
     await f.service.receiveServerFile({ ...input, deliveryId: "first", chunks: chunks("same") });
     const spy = vi.spyOn(SpaceDeliveries.prototype, "record").mockRejectedValueOnce(new Error("crash"));
     try { await expect(f.service.receiveServerFile(input)).rejects.toThrow("crash"); } finally { spy.mockRestore(); }
-    const next = await f.restart();
     const dir = join(f.root, "spaces", id, "received", "测试服");
     const path = join(dir, "a (2).bin");
+    const stageName = (await readdir(dir)).find(name => name.endsWith(".part"))!;
+    const stage = join(dir, stageName);
+    const replaced = cut === "replaced" || cut === "unconfirmed";
+    if (cut === "absent" || replaced) await rename(stage, join(f.root, "removed"));
+    if (replaced) await writeFile(stage, "same", { flag: "wx" });
+    if (cut === "unconfirmed") {
+      await rename(path, join(f.root, "original"));
+      await writeFile(path, "same", { flag: "wx" });
+    }
+    if (cut === "modified") await writeFile(path, "edit");
+    const inode = (await stat(path)).ino;
+    const next = await f.restart();
+    if (cut === "unconfirmed" || cut === "modified") {
+      expect(() => next.receivedFile(input.binding, "second")).toThrow("Unable to confirm");
+      await expect(next.receiveServerFile(input)).rejects.toMatchObject({ kind: "CONFLICT" });
+      expect((await stat(path)).ino).toBe(inode);
+      expect(await readFile(stage, "utf8")).toBe(cut === "modified" ? "edit" : "same");
+      expect(await readdir(dir)).toHaveLength(3);
+      expect(await next.library(id)).toHaveLength(1);
+      await next.receiveServerFile({ ...input, deliveryId: "other", chunks: chunks("same") });
+      expect(await next.library(id)).toHaveLength(2);
+      await expect(next.receiveServerFile(input)).rejects.toMatchObject({ kind: "CONFLICT" });
+      await next.dispose();
+      return;
+    }
     expect(next.receivedFile(input.binding, "second")).toEqual({ path, sha256: input.sha256, deliveryId: "second" });
     // The original stream is exhausted. A redownload would fail the digest check.
     expect(await next.receiveServerFile(input)).toEqual({ path, deliveryId: "second" });
-    expect((await readdir(dir)).sort()).toEqual(["a (2).bin", "a.bin"]);
+    expect((await stat(path)).ino).toBe(inode);
+    if (replaced) expect(await readFile(stage, "utf8")).toBe("same");
+    expect((await readdir(dir)).sort()).toEqual([...(replaced ? [stageName] : []), "a (2).bin", "a.bin"]);
     expect(await readFile(path, "utf8")).toBe("same");
     expect(await next.library(id)).toHaveLength(2);
     await next.dispose();

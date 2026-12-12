@@ -1,8 +1,10 @@
-import { randomUUID } from "node:crypto";
-import { link, lstat, open, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { closeSync, constants, fstatSync, openSync, type BigIntStats } from "node:fs";
+import { link, lstat, mkdir, open, readdir, readFile, rename, rm, writeFile, type FileHandle } from "node:fs/promises";
 import { basename, dirname, extname, join } from "node:path";
 import { AppendOnlyJsonl } from "@actspace/append-store";
 import { homePath } from "@actspace/shared";
+import { HostError } from "@actspace/shared/host-protocol";
 import type { PresentedFile } from "./session-state.js";
 
 /**
@@ -28,14 +30,28 @@ export type DeliveryRow =
 export type DeliveryEntry = Extract<DeliveryRow, { kind: "delivery" }>;
 
 const FILE_NAME = "deliveries.jsonl";
-type Placement = {
-  staging: string;
+type Delivery = {
+  size: number;
   path: string;
   sessionId: string;
   agentId: string;
   callId: string;
   from: { hostId: string; memberId: string; sha256: string };
 };
+type Placement = Delivery & { staging: string; identity: string; ready: boolean };
+function identity(s: BigIntStats) { return [s.dev, s.ino, s.birthtimeNs].join(":"); }
+// 排他占名时从描述符取身份。落盘后才重新打开写内容，写入前再核对一次。
+function reserve(staging: string) {
+  const fd = openSync(staging, "wx", 0o600);
+  try { return identity(fstatSync(fd, { bigint: true })); } finally { closeSync(fd); }
+}
+async function owned(path: string, expected: string) {
+  const stat = await lstat(path, { bigint: true }).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error;
+  });
+  return stat?.isFile() && identity(stat) === expected ? stat : undefined;
+}
+function uncertain() { return new HostError("CONFLICT", "Unable to confirm file delivery"); }
 async function syncDirectory(dir: string) {
   const handle = await open(dir, "r");
   try { await handle.sync(); } finally { await handle.close(); }
@@ -44,16 +60,22 @@ const keyOf = (callId: string, path: string) => `${callId}\u0000${path}`;
 
 export class SpaceDeliveries {
   readonly #log: AppendOnlyJsonl<DeliveryRow>;
-  readonly #intent: string;
-  #pending?: Placement;
+  readonly #intents: string;
+  readonly #pending = new Map<string, Placement>();
+  #intent(id: string) {
+    return join(this.#intents, createHash("sha256").update(id).digest("hex") + ".json");
+  }
   /** callId + 路径，去重用。大小 = 这个 Space 交付过的（调用, 文件）数，随记录文件一起增长，很小。 */
   readonly #received = new Map<string, DeliveryEntry>();
-  received(id: string) { return this.#received.get(id); }
+  received(id: string) {
+    if (!this.#received.has(id) && this.#pending.get(id)?.ready) throw uncertain();
+    return this.#received.get(id);
+  }
   readonly #seen = new Set<string>();
   /** 按绝对路径合并：每个路径只留最近一次交付。大小 = 交付过的不同文件数。 */
   readonly #latest = new Map<string, DeliveryEntry>();
   constructor(dataRoot: string, spaceId: string) {
-    this.#intent = homePath(dataRoot, "spaces", spaceId, "pending-delivery.json");
+    this.#intents = homePath(dataRoot, "spaces", spaceId, "pending-deliveries");
     this.#log = new AppendOnlyJsonl<DeliveryRow>({
       root: homePath(dataRoot, "spaces", spaceId),
       fileName: FILE_NAME,
@@ -65,61 +87,85 @@ export class SpaceDeliveries {
   }
   async open(): Promise<void> {
     await this.#log.open((row) => this.#fold(row));
-    const raw = await readFile(this.#intent, "utf8").catch((error: NodeJS.ErrnoException) => {
-      if (error.code !== "ENOENT") throw error;
-    });
-    if (raw !== undefined) {
-      this.#pending = JSON.parse(raw);
-      await this.recover();
+    // 只读未完成的意图。证据不足的交付保留原件，不阻塞别的交付号。
+    await mkdir(this.#intents, { recursive: true });
+    for (const name of await readdir(this.#intents)) {
+      if (!/^[0-9a-f]{64}\.json$/.test(name)) continue;
+      const path = join(this.#intents, name);
+      const item: Placement = JSON.parse(await readFile(path, "utf8"));
+      if (this.#intent(item.callId) !== path) throw new Error("Invalid delivery id");
+      this.#pending.set(item.callId, item);
+      await this.#recover(item);
     }
   }
-  // 收件在 Space 写队列内串行。落盘的意图只需覆盖当前一件，不用遍历历次交付。
   async #prepare(placement: Placement) {
-    const tmp = this.#intent + ".tmp";
+    const intent = this.#intent(placement.callId);
+    const tmp = intent + ".tmp";
     await writeFile(tmp, JSON.stringify(placement), { mode: 0o600, flush: true });
-    await rename(tmp, this.#intent);
-    this.#pending = placement;
-    await syncDirectory(dirname(this.#intent));
+    await rename(tmp, intent);
+    this.#pending.set(placement.callId, placement);
+    await syncDirectory(this.#intents);
   }
-  async place(input: Omit<Placement, "staging">, write: (staging: string) => Promise<void>) {
+  async place(input: Delivery, write: (handle: FileHandle) => Promise<void>) {
     const dir = dirname(input.path), name = basename(input.path);
     const ext = extname(name), stem = ext ? name.slice(0, -ext.length) : name;
     const staging = join(dir, `.${randomUUID()}.part`);
-    await this.#prepare({ ...input, staging });
+    const placement = { ...input, staging, identity: reserve(staging), ready: false };
+    await this.#prepare(placement);
     try {
-      await write(staging);
+      const file = await open(staging, constants.O_WRONLY | constants.O_NOFOLLOW);
+      try {
+        if (identity(await file.stat({ bigint: true })) !== placement.identity) throw uncertain();
+        await write(file);
+        await file.sync();
+      } finally { await file.close(); }
       for (let n = 1; ; n++) {
         const path = n === 1 ? input.path : join(dir, `${stem} (${n})${ext}`);
-        if (n > 1) await this.#prepare({ ...input, staging, path });
+        await this.#prepare({ ...placement, path, ready: true });
+        if (!await owned(staging, placement.identity)) throw uncertain();
         try { await link(staging, path); break; }
         catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
       }
     } finally {
-      await this.recover();
+      await this.recover(input.callId);
     }
     const row = this.#received.get(input.callId);
     if (!row) throw new Error("File placement was not committed");
     return row.path;
   }
-  /** 暂存和最终文件仍为同一个 inode，才补记此前已占到的名字。登记确认前不删暂存。 */
-  async recover() {
-    if (!this.#pending) return;
-    const { staging, path, sessionId, agentId, callId, from } = this.#pending;
-    const dir = dirname(staging), received = join(dirname(this.#intent), "received");
+  async recover(id: string) {
+    const item = this.#pending.get(id);
+    if (item && !await this.#recover(item)) throw uncertain();
+  }
+  /** 成品身份独立于暂存名。只有原暂存仍在且没有其他硬链接，才允许重新放置。 */
+  async #recover(item: Placement) {
+    const { staging, path, identity: expected, sessionId, agentId, callId, from } = item;
+    const dir = dirname(staging), received = join(dirname(this.#intents), "received");
     if (dirname(dir) !== received || dirname(path) !== dir || !/^\.[a-f0-9-]{36}\.part$/.test(basename(staging))
-      || !(await lstat(received)).isDirectory() || !(await lstat(dir)).isDirectory())
-      throw new Error("Invalid pending Space delivery");
-    const inspect = (p: string) => lstat(p, { bigint: true }).catch((error: NodeJS.ErrnoException) => {
-      if (error.code !== "ENOENT") throw error;
-    });
-    const [part, target] = await Promise.all([inspect(staging), inspect(path)]);
-    if (part?.isFile() && target?.isFile() && part.dev === target.dev && part.ino === target.ino && !this.#received.has(callId)) {
-      await syncDirectory(dir);
-      await this.record(sessionId, agentId, [{ path, callId, at: new Date().toISOString() }], from);
+      || !expected || !(await lstat(received).catch(() => null))?.isDirectory()
+      || !(await lstat(dir).catch(() => null))?.isDirectory()) return false;
+    if (item.ready && !this.#received.has(callId)) {
+      if (await owned(path, expected)) {
+        const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW).catch(() => null);
+        if (!file) return false;
+        try {
+          const stat = await file.stat({ bigint: true });
+          if (identity(stat) !== expected || stat.size !== BigInt(item.size)) return false;
+          const hash = createHash("sha256");
+          for await (const chunk of file.createReadStream({ autoClose: false })) hash.update(chunk);
+          if (hash.digest("hex") !== from.sha256.toLowerCase() || !await owned(path, expected)) return false;
+        } finally { await file.close(); }
+        await syncDirectory(dir);
+        await this.record(sessionId, agentId, [{ path, callId, at: new Date().toISOString() }], from);
+      } else {
+        if ((await owned(staging, expected))?.nlink !== 1n) return false;
+        await this.#prepare({ ...item, ready: false });
+      }
     }
-    await rm(staging, { force: true });
-    await rm(this.#intent, { force: true });
-    this.#pending = undefined;
+    if (await owned(staging, expected)) await rm(staging, { force: true });
+    await rm(this.#intent(callId), { force: true });
+    this.#pending.delete(callId);
+    return true;
   }
   close(): Promise<void> {
     return this.#log.close();

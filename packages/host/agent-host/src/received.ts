@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { constants } from "node:fs";
+import { closeSync, constants, fstatSync, openSync, type BigIntStats } from "node:fs";
 import { link, lstat, mkdir, open, readFile, realpath, rm } from "node:fs/promises";
 import * as nodePath from "node:path";
 import { join } from "node:path";
@@ -22,20 +22,51 @@ function numbered(name: string, index: number): string {
   return dot > 0 ? `${name.slice(0, dot)} (${index})${name.slice(dot)}` : `${name} (${index})`;
 }
 
-export type Placement = { staging: string; target: string };
+export type Placement = { staging: string; target: string; identity: string; ready: boolean };
 
-/** 只有本次暂存和目标指向同一个普通文件，才说明中断前完成了放置。同名同摘要的别次交付不算。 */
-export async function linkedPlacement(workspaceRoot: string, { staging, target }: Placement) {
+function identity(s: BigIntStats) { return [s.dev, s.ino, s.birthtimeNs].join(":"); }
+// 排他占名时从描述符取身份。落盘后才重新打开写内容，写入前再核对一次。
+function reserve(staging: string) {
+  const fd = openSync(staging, "wx", 0o644);
+  try { return identity(fstatSync(fd, { bigint: true })); } finally { closeSync(fd); }
+}
+async function owned(path: string, expected: string) {
+  const stat = await lstat(path, { bigint: true }).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error;
+  });
+  return stat?.isFile() && identity(stat) === expected ? stat : undefined;
+}
+function uncertain() { return new HostError("CONFLICT", "Unable to confirm file delivery"); }
+export async function cleanupPlacement({ staging, identity }: Placement) {
+  if (await owned(staging, identity)) await rm(staging, { force: true });
+}
+
+/** 成品独立于暂存名核验。只有原暂存仍在且没有其他硬链接，才允许重新放置。 */
+export async function recoverPlacement(workspaceRoot: string, placement: Placement, source: { size: number; sha256: string; path?: string }) {
+  const { staging, target, identity: expected, ready } = placement;
   const root = await realpath(workspaceRoot);
   const dir = nodePath.dirname(staging);
   if (nodePath.dirname(target) !== dir || nodePath.dirname(dir) !== join(root, RECEIVED_DIRECTORY)
-      || !/^\.[a-f0-9-]{36}\.part$/.test(nodePath.basename(staging)) || await realpath(dir) !== dir)
+      || !/^\.[a-f0-9-]{36}\.part$/.test(nodePath.basename(staging)))
     throw new HostError("FORBIDDEN", "Invalid placement directory");
-  const inspect = (path: string) => lstat(path, { bigint: true }).catch((error: NodeJS.ErrnoException) => {
-    if (error.code !== "ENOENT") throw error;
-  });
-  const [part, file] = await Promise.all([inspect(staging), inspect(target)]);
-  return !!(part?.isFile() && file?.isFile() && part.dev === file.dev && part.ino === file.ino);
+  if (await realpath(dir).catch(() => null) !== dir) throw uncertain();
+  if (source.path) return true;
+  if (!expected) throw uncertain();
+  if (!ready) return false;
+  if (!await owned(target, expected)) {
+    if ((await owned(staging, expected))?.nlink === 1n) return false;
+    throw uncertain();
+  }
+  const file = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW).catch(() => null);
+  if (!file) throw uncertain();
+  try {
+    const stat = await file.stat({ bigint: true });
+    if (identity(stat) !== expected || stat.size !== BigInt(source.size)) throw uncertain();
+    const hash = createHash("sha256");
+    for await (const chunk of file.createReadStream({ autoClose: false })) hash.update(chunk);
+    if (hash.digest("hex") !== source.sha256 || !await owned(target, expected)) throw uncertain();
+  } finally { await file.close(); }
+  return true;
 }
 
 /** 先持久化占名意图，再写同目录的临时文件。收据落盘前保留临时硬链接作为恢复凭据。 */
@@ -61,25 +92,27 @@ export async function placeReceivedFile(input: {
   const bytes = await readFile(input.source.path);
   if (bytes.length !== input.source.size || createHash("sha256").update(bytes).digest("hex") !== input.source.sha256) throw new HostError("CONFLICT", "Upload digest mismatch");
   const staging = join(realDirectory, `.${randomUUID()}.part`);
-  let target = join(realDirectory, name);
-  await input.prepare?.({ staging, target });
-  const file = await open(staging, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o644);
+  const placement = { staging, target: join(realDirectory, name), identity: reserve(staging), ready: false };
+  await input.prepare?.(placement);
   let preserve = false;
   try {
-    try { await file.writeFile(bytes); await file.sync(); } finally { await file.close(); }
+    const file = await open(staging, constants.O_WRONLY | constants.O_NOFOLLOW);
+    try {
+      if (identity(await file.stat({ bigint: true })) !== placement.identity) throw uncertain();
+      await file.writeFile(bytes);
+      await file.sync();
+    } finally { await file.close(); }
     for (let index = 1; index <= 1000; index++) {
-      if (index > 1) {
-        target = join(realDirectory, numbered(name, index));
-        await input.prepare?.({ staging, target });
-      }
+      const target = join(realDirectory, numbered(name, index));
       preserve = true;
+      await input.prepare?.({ ...placement, target, ready: true });
+      if (!await owned(staging, placement.identity)) throw uncertain();
       try { await link(staging, target); }
       catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-        preserve = false;
         continue;
       }
-      if (!await linkedPlacement(root, { staging, target })) throw new HostError("FORBIDDEN", "Invalid received file");
+      if (!await owned(target, placement.identity)) throw uncertain();
       const directory = await open(realDirectory, "r");
       try { await directory.sync(); } finally { await directory.close(); }
       await input.commit?.(target);
@@ -88,6 +121,6 @@ export async function placeReceivedFile(input: {
     }
     throw new HostRequestError("Too many files with this name");
   } finally {
-    if (!preserve) await rm(staging, { force: true });
+    if (!preserve) await cleanupPlacement(placement);
   }
 }
