@@ -154,6 +154,7 @@ node "${repo_root}/scripts/python-runtime/prepare.mjs" --target "${python_runtim
 
 phase "prune deploy dir"
 bash "${repo_root}/scripts/prune-deploy-dir.sh" "${deploy_dir}"
+node "${repo_root}/scripts/check-desktop-runtime.mjs" "${deploy_dir}"
 node "${repo_root}/scripts/verify-service-package.mjs" "${deploy_dir}/service"
 if [[ ! -d "${electron_runtime_dir}" ]]; then
   # Since Electron 42 the npm package no longer downloads the binary in postinstall; requiring it

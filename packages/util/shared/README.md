@@ -96,6 +96,10 @@
 - `spaces.markViewed({spaceId, viewId})` 的 `viewId` 对远程成员取 `binding.memberId`，对本机成员和协调者取会话号。加入前，`MemberCapabilities.userForwarding` 与 `output` 同时成立才能查看过程，与 `approvals` 同时成立才能答审批。
 - 来访会话由执行方按绑定建立。`MemberEnsureReceipt`、`CallReceipt` 的 `workDir` 供展示，地址只含服务、实例和可选会话号。成员回程和文件交付走 [MemberOperation](src/host-protocol/calls.ts)，文件用同一交付编号查询结果。
 
+## 工具展示
+
+服务端和桌面主进程通过 `@actspace/shared/runtime-v2` 共用[工具脱敏和命令预览](src/runtime-v2/tool-redaction.ts)。这里只处理展示值。借手命令先脱敏再截断，桌面无需加载工具执行内核。
+
 ## 检查
 
 从仓库根目录运行 `pnpm --filter @actspace/shared typecheck`、`pnpm --filter @actspace/shared test`、`pnpm check:ipc-channels`。类型检查包含 [编译期契约用例](contract-tests/host-protocol.types.ts)，这些用例不进发布产物。[运行时断言](src/test/service-boundary.test.ts) 核对键集合、路由目标、通道、作用域、版本、设置归属和传输限制。

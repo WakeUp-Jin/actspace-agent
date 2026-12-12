@@ -1,6 +1,7 @@
 export * from "./session-events";
 export * from "./core-events";
 export * from "./hand-origin";
+export * from "./tool-redaction";
 export {
   freezeRuntimeJson,
   isRuntimeJsonValue,

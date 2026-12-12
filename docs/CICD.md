@@ -107,8 +107,9 @@ PR 上看的是整个 PR 相对目标分支的 diff，不是最后一次推送�
   - docs 骨架、active 计划登记（完成的计划要删除，不留 `completed/` 归档）与 current truth zone 校验；current truth zone 会拒绝已删除 v1 路径、已丢弃 active 入口和相对 Markdown 断链
   - repo hygiene
   - GitHub Actions pinning
+  - 桌面主进程和 preload 的运行时引用检查。除 Node 内置模块和 Electron 外，裸模块必须在桌面的生产依赖中声明。打包裁剪后还会从编译文件逐个解析引用，拒绝缺失入口和指向包外的路径。
   - shell 脚本语法检查
-- `.github/workflows/base-checks.yml` 的 `repository-checks` 不需要 pnpm，只装 ripgrep 后跑 `scripts/ci.sh` 与 markdownlint。
+- `.github/workflows/base-checks.yml` 的 `repository-checks` 用 Node 22（至少 22.13，内置 TypeScript 转换）和 ripgrep 跑 `scripts/ci.sh` 与 markdownlint，无需安装工作区依赖。
 - 需要 `rg` 的 job（`repository-checks`、`test-process`、`test-packages`、`test-desktop`）统一用仓库内 composite action `.github/actions/install-ripgrep`：从 ripgrep GitHub Release 下载固定版本的 Linux musl 静态包、校验 sha256 后装到 `/usr/local/bin`。不走 apt，因为 runner 上 `archive.ubuntu.com` 会偶发 DNS 解析失败；升级版本时同时改 action 里的 `RG_VERSION` 与 `RG_SHA256`。
 - `.github/workflows/ci.yml` 中的工程 job 都从 `pnpm install --frozen-lockfile` 开始，然后各自执行：
   - `lint-typecheck`：`pnpm check:desktop-build-graph`（必须排在 `build:deps` 之前，因为后者会重新生成 `tsconfig.build.json`）、`pnpm run gen:contract-matrix --check`、`pnpm lint`、`pnpm typecheck`。改到契约矩阵读取的声明（Runtime 事件、服务、plugin manifest、composition、`package.json` 的 exports 与依赖）时要先跑 `pnpm run gen:contract-matrix` 并提交结果，否则这一步会报 stale；只改注释或声明以外的代码不用重新生成。`pnpm typecheck` = `build:deps`（`tsc -b` 本身就是对全部 packages 的类型检查）+ 只对 apps 跑 `tsc --noEmit`（`packages/` 下每个包都在 `tsconfig.desktop-deps.json` 的引用图里；新增图外的包时要把它加进这条 filter）。`pnpm lint` 只在 error 级诊断上失败，规则与分层见 `docs/coding-standards/lint-conventions.md`。

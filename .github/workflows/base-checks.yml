@@ -26,6 +26,11 @@ jobs:
         with:
           persist-credentials: false
 
+      # Desktop source checks use Node's built-in TypeScript transform.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+
       # scripts/check-secrets.sh 依赖 rg；ubuntu-latest 镜像不预装。
       - uses: ./.github/actions/install-ripgrep
 

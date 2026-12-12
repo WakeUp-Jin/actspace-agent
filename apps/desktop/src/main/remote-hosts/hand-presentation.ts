@@ -1,7 +1,7 @@
-import { handCommandPreview, redactToolValue } from "@actspace/tool-runtime";
 import type { RuntimeStreamEvent, ToolUiPreview } from "@actspace/shared";
 import { isRecord } from "@actspace/shared/host-protocol";
 import {
+  handCommandPreview, redactToolValue,
   handCallTarget, handResultOrigin, type ApprovalRequest, type AgentLiveEvent, type RuntimeJsonValue, type SessionEventEnvelopeV1,
 } from "@actspace/shared/runtime-v2";
 
