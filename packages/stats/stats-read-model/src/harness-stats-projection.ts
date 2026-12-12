@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { basename, dirname } from "node:path";
+import { handCallTarget, handResultOrigin } from "@actspace/shared/runtime-v2";
 import type { SessionEventEnvelopeV1 } from "@actspace/session-journal";
 import {
   HARNESS_ACTIVE_PATH_LIMIT, HARNESS_DURATION_BASE_MS, HARNESS_INDEX_CONVERSION_STEPS, HARNESS_REREAD_WINDOW_STEPS, HARNESS_TOKEN_BASE,
@@ -21,7 +22,7 @@ const num = (value: unknown): number | undefined => typeof value === "number" &&
 const list = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
 
 type Dims = { hour: string; revision: string; mode: string; model: string };
-type PendingCall = Dims & { tool: string; pluginId: string | null; turnId: string | null; at: string; runStartAt?: string; ranged?: boolean; bash?: BashProgramOccurrence[] };
+type PendingCall = Dims & { tool: string; originSeq?: number; pluginId: string | null; turnId: string | null; at: string; runStartAt?: string; ranged?: boolean; bash?: BashProgramOccurrence[] };
 type DisclosurePath = { v: "a" | "s"; sleptAt?: number; reads: number; woke?: boolean };
 type State = {
   v: 2;
@@ -287,17 +288,20 @@ class HarnessReplay {
   /* -------------------------------- 工具 -------------------------------- */
 
   private toolCall(event: SessionEventEnvelopeV1, data: Json): void {
-    const callId = text(data.callId); const tool = text(data.name); if (!callId || !tool) return;
+    const target = handCallTarget(data.name, data.args);
+    const callId = text(data.callId); const tool = target?.tool ?? text(data.name); if (!callId || !tool) return;
     const dims = this.dims(event, text(data.requestId));
     const turnId = text(data.turnId) ?? null;
-    const args = record(data.args);
+    const args = target ? {} : record(data.args);
+    this.add("toolOrigin", dims, { seq: event.seq }, { call_id: callId, tool, server: target?.server });
     // 模型自己给了 offset/limit 的分段读取不算截断。
     const ranged = args.offset !== undefined || args.limit !== undefined;
     const bash = tool === "bash" && typeof args.command === "string" ? uniquePrograms(parseBashPrograms(args.command)) : undefined;
-    this.s.calls[callId] = { ...dims, tool, pluginId: text(data.pluginId) ?? null, turnId, at: event.time, ...(ranged ? { ranged } : {}), ...(bash?.length ? { bash } : {}) };
+    this.s.calls[callId] = { ...dims, tool, ...(target ? { originSeq: event.seq } : {}), pluginId: text(data.pluginId) ?? null, turnId, at: event.time, ...(ranged ? { ranged } : {}), ...(bash?.length ? { bash } : {}) };
     trim(this.s.calls, 200);
-    const values: Record<string, unknown> = { calls: 1, plugin_id: text(data.pluginId) ?? null };
-    if (turnId) {
+    const values: Record<string, unknown> = { calls: 1, plugin_id: target ? null : text(data.pluginId) ?? null };
+    // Borrowed arguments are redacted; equal placeholders are not proof of repeated work.
+    if (turnId && !target) {
       const digest = createHash("sha1").update(tool).update("\0").update(stableJson(args)).digest("base64").slice(0, 16);
       const seen = this.s.turnDigests[turnId] ??= [];
       if (seen.includes(digest)) values.repeated = 1; else if (seen.length < 500) seen.push(digest);
@@ -307,7 +311,9 @@ class HarnessReplay {
   private toolResult(event: SessionEventEnvelopeV1, data: Json): void {
     const callId = text(data.callId); if (!callId) return;
     const call = this.s.calls[callId];
-    const tool = call?.tool ?? text(data.name); if (!tool) return;
+    const origin = handResultOrigin(data.name, data.detail);
+    if (origin && call?.originSeq !== undefined) this.acc.add("toolOrigin", this.sessionId, { seq: call.originSeq }, { server_id: origin.serverId, server: origin.serverName });
+    const tool = call?.tool ?? origin?.tool ?? text(data.name); if (!tool) return;
     const dims: Dims = call ? { hour: call.hour, revision: call.revision, mode: call.mode, model: call.model } : this.dims(event);
     const status = text(data.status) ?? "unknown";
     const failure = record(data.failure);
@@ -319,13 +325,13 @@ class HarnessReplay {
     const values: Record<string, unknown> = {
       failed: status === "failed" ? 1 : 0,
       output_tokens: outputTokens, output_samples: 1, output_hist: harnessHistogramPoint(harnessHistogramIndex(outputTokens, HARNESS_TOKEN_BASE)),
-      truncated: !call?.ranged && TRUNCATION_MARKERS.some(marker => output.includes(marker)) ? 1 : 0, plugin_id: text(data.pluginId) ?? call?.pluginId ?? null,
+      truncated: !call?.ranged && TRUNCATION_MARKERS.some(marker => output.includes(marker)) ? 1 : 0, plugin_id: origin || call?.originSeq !== undefined ? null : text(data.pluginId) ?? call?.pluginId ?? null,
     };
     if (duration !== undefined) Object.assign(values, { duration_ms: duration, duration_samples: 1, duration_hist: harnessHistogramPoint(harnessHistogramIndex(duration, HARNESS_DURATION_BASE_MS)) });
     if (status === "failed" || status === "denied") values.failure_codes = { [text(failure.code) ?? status]: 1 };
     for (const detail of list(data.detail).map(record)) {
       const value = record(detail.value);
-      if (detail.label === "actspace.context.file" && value.kind === "file" && value.operation === "read" && typeof value.path === "string") this.fileRead(event, dims, value.path);
+      if (call?.originSeq === undefined && !origin && detail.label === "actspace.context.file" && value.kind === "file" && value.operation === "read" && typeof value.path === "string") this.fileRead(event, dims, value.path);
     }
     this.add("tool", dims, { tool }, values);
     // 管道里的每个程序都记整条命令的结果与耗时。

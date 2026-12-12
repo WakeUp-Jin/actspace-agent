@@ -8,6 +8,7 @@ import type { IpcRegistrar } from "../ipc/registry";
 import { desktopBridgeContract as contract } from "@actspace/shared/desktop-bridge";
 import { sessionRef, remoteSessionKey } from "./session-router";
 import { desktopRemoteObservation, desktopRemotePage, fullConversation } from "./projection";
+import { displayCall } from "./hand-presentation";
 import type { RemoteSessionCache } from "./session-cache";
 
 export function missingSession(error: unknown) {
@@ -89,7 +90,7 @@ export function registerSessions(ipc: IpcRegistrar, rpc: DesktopRpc, cache: Remo
   ipc.handle(contract.sessions.getToolDetail, async ({ sessionId: id, callId }) => {
     const { hostId, sessionId } = sessionRef(id);
     const result = await cache.track(hostId, rpc.request("sessions.tool", { sessionId, callId }, hostId), detail => detail.snapshot);
-    return { ...result, snapshot: { ...result.snapshot, sessionId: id }, journal: result.journal.map(e => ({ ...e, sessionId: id })) };
+    return { ...result, snapshot: { ...result.snapshot, sessionId: id }, journal: result.journal.map(e => ({ ...displayCall(e), sessionId: id })) };
   });
   ipc.handle(contract.sessions.create, async (args) => {
     const { hostId = "", agentId, ...input } = args ?? {};

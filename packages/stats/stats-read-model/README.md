@@ -6,6 +6,8 @@ Host 级插件 `stats-read-model` 提供 `stats.read-model`。会话 Runtime 经
 
 Harness 级入口 `stats-query` 注册只读工具 `harness_stats`，参数与统计页 Harness 查询一致，省略内部 requestId，由工具生成。Host 必须将 `stats.read-model` 加入 Harness 共享服务列表。工具返回当前缓存和同步状态，首次查询可能尚在补齐。
 
+`remote_hand` 的 `call` 动作按实际工具名计一次。用量与 Harness 查询把本机和借用的同名工具合计，`harness_tool_origin` 按会话和调用事件序号保留每次来源。本机来源为空。借用时先记请求指定的服务，收到结果后补全服务编号和名字。借用参数已脱敏，不推算本机命令、路径或重复调用。列服务、列工具和读取输出仍按 `remote_hand` 统计。
+
 工程师标记通过查询源的会话头或全局摘要传给读取模型，存入现有 `index_state` 的 `harness-kind:<sessionId>`；会话类型仍在 `harness_session_meta` 查询与归档，不新增表或列。
 
 `pnpm --filter @actspace/stats-read-model test` 覆盖原统计测试、生命周期、分类和搬迁对比。`migration-parity.test.ts` 使用三份会话日志和运行时统计文件，检查四种时间范围、四种原会话分类下的七类 Harness 查询、全局及会话用量查询和上下文历史。基准 `before-move.json` 是从搬迁前 HEAD 的桌面实现实际运行生成的结果；仅将随机索引代次固定，其他字段全部比较。

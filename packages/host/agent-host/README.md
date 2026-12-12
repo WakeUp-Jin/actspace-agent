@@ -65,8 +65,8 @@ bytes from memory; only startup and the periodic cleanup read every upload's sta
 
 A Host with no model configured (`providers: []`) is a hand: `host.describe` reports `role: "hand"`,
 `sessions.create` and `tasks.submit` answer `NO_MODEL_CONFIGURED`, and the `hand.*` methods
-(`hand.tools`, `hand.evaluate`, `hand.call`, `hand.cancel`, `hand.result`; types in
-`@actspace/shared/host-protocol`) serve the main Harness's tools to a desktop. `hand.service` is
+(`hand.tools`, `hand.evaluate`, `hand.call`, `hand.cancel`, `hand.result`, `hand.readOutput`, defined in
+`@actspace/shared/host-protocol`) serve the main Harness's tools in both directions. Each peer call binds a pairing, session and call ID to an evaluation and its decision. Disabling sharing blocks new calls and output reads. Previously dispatched calls can still finish, be cancelled or return their result. `hand.service` is
 the Cordis service from `@actspace/hand-service`, passed in through `HostRuntime.hand` and typed here
 as `HostHandPort`, so this package does not depend on it. The device id comes from the connection's
 authentication; a hand session never shows in `sessions.list`. `sessions.panel` returns the

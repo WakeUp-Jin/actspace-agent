@@ -181,6 +181,19 @@ async function bootDshClaimedRuntime(options: BootRuntimeOptions): Promise<Boote
   const harnessStats = options.harnessStats !== false && harnessStatsEnabled() ? new HarnessStats({ dataRoot: options.dataRoot }) : undefined;
   // Directories the plugin edit flow opens to the Agent; each Harness generation copies them into its file access checks.
   const pluginEditRoots = new PluginEditRoots();
+  const toolEnvironment = options.host.hostKind === "host" && options.toolEnvironment.approvalBroker
+    ? {
+      ...options.toolEnvironment,
+      sessionGrantCapability: options.toolEnvironment.sessionGrantCapability ?? true,
+      // An extension cannot nominate itself as an issuer of reusable grants.
+      trustedGrantAudiences: options.toolEnvironment.trustedGrantAudiences ?? new Set([
+        "actspace.filesystem-read\u0000filesystem-read\u00001",
+        "actspace.filesystem-search\u0000filesystem-search\u00001",
+        "actspace.filesystem-write\u0000filesystem-write\u00001",
+        "actspace.document\u0000document-read\u00001",
+        "actspace.shell-tools\u0000bash\u00001",
+      ]),
+    } : options.toolEnvironment;
   const providedHostServices = Object.freeze({
     ...hostServices.services,
     "actspace.host.subagents": createSubagentHost(() => {
@@ -206,7 +219,7 @@ async function bootDshClaimedRuntime(options: BootRuntimeOptions): Promise<Boote
     ...(options.hand === undefined ? {} : {
       [HAND_HOST_PORT_ID]: Object.freeze({
         workspaceRoot: options.toolEnvironment.workspaceRoot,
-        toolEnvironment: options.toolEnvironment,
+        toolEnvironment,
         permissionCeiling: options.hand.permissionCeiling,
         excludedTools: handExcludedToolNames(),
         ...(options.hand.disconnectGraceMs === undefined ? {} : { disconnectGraceMs: options.hand.disconnectGraceMs }),
@@ -230,19 +243,7 @@ async function bootDshClaimedRuntime(options: BootRuntimeOptions): Promise<Boote
       onSandboxStatus: (status: import("@actspace/sandbox").SandboxStatus | undefined) => diagnostics.record(sandboxStatusDiagnostic(status)),
       host: options.host,
       agentForm,
-      toolEnvironment: options.host.hostKind === "host" && options.toolEnvironment.approvalBroker
-        ? {
-          ...options.toolEnvironment,
-          sessionGrantCapability: options.toolEnvironment.sessionGrantCapability ?? true,
-          // An extension cannot nominate itself as an issuer of reusable grants.
-          trustedGrantAudiences: options.toolEnvironment.trustedGrantAudiences ?? new Set([
-            "actspace.filesystem-read\u0000filesystem-read\u00001",
-            "actspace.filesystem-search\u0000filesystem-search\u00001",
-            "actspace.filesystem-write\u0000filesystem-write\u00001",
-            "actspace.document\u0000document-read\u00001",
-            "actspace.shell-tools\u0000bash\u00001",
-          ]),
-        } : options.toolEnvironment,
+      toolEnvironment,
       contextDisclosure: createContextHost(() => getService(runtimeContext, SESSION_RUNTIME_SERVICE), options.toolEnvironment),
       workspaceRoot: options.toolEnvironment.workspaceRoot,
       compositionDigest: composition.digest,

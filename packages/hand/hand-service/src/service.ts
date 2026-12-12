@@ -3,13 +3,15 @@ import { applySessionGrantEvent } from "@actspace/session-projection";
 import type { SessionHandle } from "@actspace/session-persistence";
 import { isRuntimeJsonValue, type ApprovalDecision, type ApprovalRequest } from "@actspace/shared/runtime-v2";
 import {
-  HAND_DISCONNECT_GRACE_MS,
+  HAND_DISCONNECT_GRACE_MS, type HandCallResponse, type HandReadOutputParams, type HandReadOutputResult,
   type HandCallParams, type HandCallResult, type HandCancelParams, type HandCancelResult, type HandEvaluateParams, type HandEvaluateResult,
   type HandResultParams, type HandResultResponse, type HandToolDescriptor, type HandToolsResult,
 } from "@actspace/shared/host-protocol";
 import {
   canonicalJson, type NormalizedToolDefinition, type PreparedToolExecution, type ToolCallInput, type ToolExecutionResult, type ToolJournalPort, type ToolPreparedEnvironment, type ToolRuntimeContract,
 } from "@actspace/tool-runtime";
+import { deny, evaluateAction, ticket, validateDecision, type Ceiling, type Ticket } from "./evaluation.js";
+import { outputId, readOutput, type ReadRange } from "./output.js";
 import { HandJournal, resultData } from "./journal.js";
 import { clampPermissionMode, type HandHostPort } from "./port.js";
 
@@ -40,27 +42,25 @@ const SESSION_GRANTS = Symbol.for("actspace.session-grants");
 const HAND_SESSION_PATTERN = /^hand_[0-9a-f]{32}$/u;
 const MAX_RECORDS = 2000;
 
-type Ceiling = () => HandCallParams["permissionMode"];
+type Pending = { ticket?: Ticket };
 type CallRecord = {
   readonly key: string;
   readonly deviceId: string;
   readonly handSessionId: string;
   readonly callId: string;
   readonly controller: AbortController;
-  readonly promise: Promise<HandCallResult>;
-  readonly settle: (result: HandCallResult) => void;
+  readonly promise: Promise<HandCallResponse>;
+  readonly settle: (result: HandCallResponse) => void;
   prepared?: PreparedToolExecution;
+  outputId?: string;
   result?: HandCallResult;
 };
 
-/**
- * 手：把服务器 Harness 里的工具交给桌面端调用，不经过模型（设计 agent-core-seed-and-hand.md 第 7 节）。
- * 判断（`evaluate`）和执行（`call`）都走 Tool Runtime 自己的准入流程；手服务只在外面做三件事：
- * 把桌面会话的权限模式先压到服务器的上限、把桌面端的「已批准」当作审批结果、在手会话里写记录。
- */
+/** One admission path for both preview and execution. No Harness lease survives a user decision. */
 export class HandService {
+  readonly #evaluations = new Map<string, Pending>();
   readonly #records = new Map<string, CallRecord>();
-  readonly #journals = new Map<string, HandJournal>();
+  readonly #journals = new WeakMap<SessionHandle, HandJournal>();
   readonly #opening = new Map<string, Promise<SessionHandle>>();
   readonly #listeners = new Set<(digest: string) => void>();
   readonly #graceTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -76,9 +76,9 @@ export class HandService {
 
   isHandSession(sessionId: string): boolean { return HAND_SESSION_PATTERN.test(sessionId); }
 
-  /** 「设备 + 桌面会话」对应的手会话 id。 */
+  /** 同一代配对中的一条调用方会话对应一个手会话。 */
   handSessionId(deviceId: string, sessionId: string): string {
-    return `hand_${createHash("sha256").update(`${deviceId}\0${sessionId}`).digest("hex").slice(0, 32)}`;
+    return `hand_${createHash("sha256").update(JSON.stringify([deviceId, sessionId])).digest("hex").slice(0, 32)}`;
   }
 
   async tools(): Promise<HandToolsResult> {
@@ -92,59 +92,95 @@ export class HandService {
   }
 
   async evaluate(deviceId: string, params: HandEvaluateParams, ceiling?: Ceiling): Promise<HandEvaluateResult> {
+    const key = recordKey(deviceId, params.sessionId, params.callId);
+    if (this.#records.has(key)) return deny("HAND_DUPLICATE", "Call already submitted. Use hand.result.");
+    const slot: Pending = {};
+    this.#remember(key, slot);
+    const handId = this.handSessionId(deviceId, params.sessionId);
     const harness = await this.deps.acquire();
     try {
       const definition = this.#definition(harness, params.toolName);
-      if (definition === undefined) return { decision: "deny", code: "TOOL_NOT_FOUND", message: `Tool ${params.toolName} is not available on this server.` };
-      const handId = this.handSessionId(deviceId, params.sessionId);
+      if (!definition) return this.#unavailable(harness, params.toolName);
       const session = await this.#session(handId);
-      const asked: ApprovalRequest[] = [];
-      const journal: ToolJournalPort = {
-        recordDispatch: async () => undefined,
-        checkpointBeforeBody: async () => undefined,
-        recordPermission: async (type, data) => { if (type === "permission/asked") asked.push(data as ApprovalRequest); },
-        commitResult: async () => undefined,
-      };
-      // 只判断，不执行：遇到要问的就记下请求并拒绝，Tool Runtime 到这里就停在「拒绝」上。
-      const broker = { requestApproval: async (request: ApprovalRequest): Promise<ApprovalDecision> => ({ requestId: request.requestId, kind: "deny", code: "user-denied", decidedAt: new Date().toISOString() }) };
       const scope = this.#scope(harness, handId);
-      const prepared = harness.tools.scheduler.prepareBatch([{ callId: `evaluate-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`, name: params.toolName, arguments: params.arguments, sessionId: handId, agentId: scope.agentId, agentRunId: "hand-evaluate", turnId: "hand-evaluate", stepId: "hand-evaluate" }], this.#environment(harness, session, handId, params.permissionMode, broker, journal, scope, ceiling))[0]!;
+      let prepared: PreparedToolExecution | undefined;
       try {
+        const journal: ToolJournalPort = {
+          recordDispatch: async () => undefined, checkpointBeforeBody: async () => undefined, commitResult: async () => undefined,
+        };
+        const input: ToolCallInput = {
+          callId: params.callId, name: params.toolName, arguments: params.arguments, sessionId: handId,
+          agentId: scope.agentId, agentRunId: "hand-evaluate", turnId: "hand-evaluate", stepId: "hand-evaluate",
+        };
+        let preview: ReturnType<typeof evaluateAction> | undefined;
+        prepared = harness.tools.scheduler.prepareBatch([input], {
+          ...this.#environment(harness, session, handId, params.permissionMode, journal, scope, ceiling),
+          confirmAdmission: this.#admission(harness, session, deviceId, params, definition, ceiling, async value => {
+            preview = value;
+            return false;
+          }),
+        })[0]!;
         const stage = await prepared.stage();
-        if (stage.kind === "body") return { decision: "allow" };
-        const request = asked[0];
-        if (request !== undefined) {
-          return { decision: "ask", reasons: request.reasons, resources: request.resources, grantSuggestions: request.grantSuggestions, supportedLifetimes: request.supportedLifetimes, noSandbox: !(await this.#sandboxAvailable(harness)) };
+        if (this.#evaluations.get(key) !== slot) return deny("HAND_STALE", "Evaluation superseded.");
+        if (preview) {
+          slot.ticket = ticket(preview);
+          return preview;
         }
-        return { decision: "deny", code: stage.result.failure?.code ?? "POLICY_DENIED", message: stage.result.failure?.message ?? stage.result.summary };
+        if (stage.kind !== "terminal") throw new Error("Admission preview missing.");
+        return deny(stage.result.failure?.code ?? "POLICY_DENIED", stage.result.failure?.message ?? stage.result.summary);
       } finally {
-        await prepared.dispose().catch(() => undefined);
+        await prepared?.dispose().catch(() => undefined);
         scope.dispose();
       }
-    } finally { await harness.release(); }
+    } finally {
+      if (!slot.ticket && this.#evaluations.get(key) === slot) this.#evaluations.delete(key);
+      await harness.release();
+    }
   }
 
-  /** 同一个 `callId` 只执行一次：再发一次拿到的是同一次执行的结果。 */
-  call(deviceId: string, params: HandCallParams, ceiling?: Ceiling): Promise<HandCallResult> {
+  #remember(key: string, slot: Pending): void {
+    this.#evaluations.delete(key);
+    this.#evaluations.set(key, slot);
+    if (this.#evaluations.size > MAX_RECORDS) this.#evaluations.delete(this.#evaluations.keys().next().value!);
+  }
+
+  /** Consume the latest ticket synchronously, before any I/O or competing dispatch. */
+  call(deviceId: string, params: HandCallParams, ceiling?: Ceiling): Promise<HandCallResponse> {
     const key = recordKey(deviceId, params.sessionId, params.callId);
     const existing = this.#records.get(key);
     if (existing !== undefined) return existing.promise;
+    const issued = this.#evaluations.get(key)?.ticket;
+    const error = validateDecision(params, issued);
+    if (!issued || error) return Promise.resolve({ recheck: error ?? deny("HAND_STALE", "Missing evaluation.") });
+    this.#evaluations.delete(key);
     const handId = this.handSessionId(deviceId, params.sessionId);
-    let settle!: (result: HandCallResult) => void;
-    const promise = new Promise<HandCallResult>(resolve => { settle = resolve; });
+    let settle!: (result: HandCallResponse) => void;
+    const promise = new Promise<HandCallResponse>(resolve => { settle = resolve; });
     const record: CallRecord = { key, deviceId, handSessionId: handId, callId: params.callId, controller: new AbortController(), promise, settle: result => {
-      if (record.result !== undefined) return;
-      record.result = result;
+      if (record.result !== undefined || this.#records.get(key) !== record) return;
+      if ("recheck" in result) {
+        this.#records.delete(key);
+        if (result.recheck.decision !== "deny") this.#remember(key, { ticket: ticket(result.recheck) });
+      } else record.result = result;
       settle(result);
     } };
     this.#records.set(key, record);
     this.#prune();
-    void this.#execute(record, params, ceiling);
+    void this.#execute(record, params, issued, ceiling);
     return promise;
   }
 
+  async readOutput(deviceId: string, params: HandReadOutputParams, readRange: ReadRange): Promise<HandReadOutputResult> {
+    const harness = await this.deps.acquire();
+    try {
+      return await readOutput(this.handSessionId(deviceId, params.sessionId), params, readRange, name => this.#allowed(harness).has(name));
+    } finally { await harness.release(); }
+  }
+
   async cancel(deviceId: string, params: HandCancelParams): Promise<HandCancelResult> {
-    const record = this.#records.get(recordKey(deviceId, params.sessionId, params.callId));
+    const key = recordKey(deviceId, params.sessionId, params.callId);
+    if (this.#evaluations.delete(key)) return { cancelled: true };
+    const record = this.#records.get(key);
     if (record === undefined || record.result !== undefined) return { cancelled: false };
     record.controller.abort("hand-cancelled");
     return { cancelled: true };
@@ -158,7 +194,8 @@ export class HandService {
       if (signal?.aborted) reject(signal.reason);
       else signal?.addEventListener("abort", () => { reject(signal.reason); }, { once: true });
     });
-    return { found: true, result: await (signal === undefined ? record.promise : Promise.race([record.promise, aborted])) };
+    const response = await (signal === undefined ? record.promise : Promise.race([record.promise, aborted]));
+    return "recheck" in response ? { found: false } : { found: true, result: response };
   }
 
   onToolsChanged(listener: (digest: string) => void): () => void {
@@ -185,6 +222,7 @@ export class HandService {
 
   dispose(): void {
     this.#disposed = true;
+    this.#evaluations.clear();
     for (const timer of this.#graceTimers.values()) clearTimeout(timer);
     this.#graceTimers.clear();
     if (this.#debounce !== undefined) clearTimeout(this.#debounce);
@@ -217,7 +255,35 @@ export class HandService {
     }
   }
 
-  async #execute(record: CallRecord, params: HandCallParams, ceiling?: Ceiling): Promise<void> {
+  #unavailable(harness: HandHarness, tool: string): HandEvaluateResult {
+    return deny("TOOL_NOT_FOUND", `Tool ${tool} is not available. Available tools: ${[...this.#allowed(harness)].join(", ")}.`);
+  }
+
+  #admission(
+    harness: HandHarness, session: SessionHandle, deviceId: string, params: HandEvaluateParams,
+    definition: NormalizedToolDefinition, ceiling: Ceiling | undefined,
+    confirm: (value: ReturnType<typeof evaluateAction>) => Promise<boolean>,
+  ): NonNullable<ToolPreparedEnvironment["confirmAdmission"]> {
+    const registration = harness.tools.registry.capture(params.toolName);
+    const { workspaceRoot } = this.deps.port;
+    const limit = ceiling?.() ?? this.deps.port.permissionCeiling;
+    return async action => {
+      const sandbox = await this.#sandboxAvailable(harness);
+      if (registration !== harness.tools.registry.capture(params.toolName) || definition !== registration.definition ||
+          workspaceRoot !== this.deps.port.workspaceRoot || limit !== (ceiling?.() ?? this.deps.port.permissionCeiling)) {
+        throw new Error("Tool or policy changed during admission.");
+      }
+      return confirm(evaluateAction(params, action, definition, {
+        deviceId, registrationId: registration.registrationId, sandbox, workspaceRoot, ceiling: limit,
+        localHostId: ceiling?.localHostId, remoteHostId: ceiling?.remoteHostId,
+        grants: action.byGrant ? activeGrants(session).map(grant => grant.grantId).sort() : [],
+        policy: registration.permission.grantAudience,
+        capabilities: [...this.deps.port.toolEnvironment.hostCapabilities].sort(),
+      }));
+    };
+  }
+
+  async #execute(record: CallRecord, params: HandCallParams, issued: Ticket, ceiling?: Ceiling): Promise<void> {
     let harness: HandHarness | undefined;
     let prepared: PreparedToolExecution | undefined;
     let scope: { dispose(): void } | undefined;
@@ -227,40 +293,76 @@ export class HandService {
       harness = await this.deps.acquire();
       const definition = this.#definition(harness, params.toolName);
       if (definition === undefined) {
-        record.settle(failureResult(record, "failed", "TOOL_NOT_FOUND", `Tool ${params.toolName} is not available on this server.`));
+        record.settle({ recheck: this.#unavailable(harness, params.toolName) });
         return;
       }
       const session = await this.#session(record.handSessionId);
-      journal = this.#journals.get(record.handSessionId) ?? new HandJournal();
-      this.#journals.set(record.handSessionId, journal);
+      // Concurrent admissions on one session share one ordered journal, including while a preview is invalidated.
+      const writer = this.#journals.get(session) ?? new HandJournal();
+      this.#journals.set(session, writer);
+      journal = writer;
       const agentRunId = params.agentRunId ?? `hand-run-${params.turnId}`;
-      await journal.begin(session, { turnId: params.turnId, stepId: params.stepId, agentRunId }, { callId: params.callId, pluginId: definition.pluginId, name: definition.name, args: params.arguments });
-      called = { pluginId: definition.pluginId, name: definition.name };
+      let renewed: HandEvaluateResult | undefined;
+      let mayApprove = false;
       const broker = {
         requestApproval: async (request: ApprovalRequest): Promise<ApprovalDecision> => {
           const decidedAt = new Date().toISOString();
-          if (!params.approved) return { requestId: request.requestId, kind: "deny", code: "user-denied", decidedAt };
-          return params.sessionGrant === undefined
-            ? { requestId: request.requestId, kind: "once", decidedAt }
-            : { requestId: request.requestId, kind: "session", suggestionId: params.sessionGrant.suggestionId, decidedAt };
+          if (!mayApprove || request.callId !== params.callId || request.toolName !== params.toolName) {
+            return { requestId: request.requestId, kind: "deny", code: "user-denied", decidedAt };
+          }
+          mayApprove = false;
+          if (!params.sessionGrant) return { requestId: request.requestId, kind: "once", decidedAt };
+          const grant = request.grantSuggestions[issued.suggestionIds.indexOf(params.sessionGrant.suggestionId)];
+          return grant ? { requestId: request.requestId, kind: "session", suggestionId: grant.suggestionId, decidedAt }
+            : { requestId: request.requestId, kind: "deny", code: "invalid-decision", decidedAt };
         },
       };
       const scoped = this.#scope(harness, record.handSessionId);
       scope = scoped;
       const input: ToolCallInput = { callId: params.callId, name: params.toolName, arguments: params.arguments, sessionId: record.handSessionId, agentId: scoped.agentId, agentRunId, turnId: params.turnId, stepId: params.stepId, signal: record.controller.signal };
-      prepared = harness.tools.scheduler.prepareBatch([input], this.#environment(harness, session, record.handSessionId, params.permissionMode, broker, journal.portFor(params.callId), scoped, ceiling))[0]!;
+      const environment = this.#environment(harness, session, record.handSessionId, params.permissionMode, writer.portFor(params.callId), scoped, ceiling);
+      const registry = harness.tools.registry;
+      const registration = registry.capture(params.toolName);
+      const audience = canonicalJson(registration.permission.grantAudience ?? null);
+      prepared = harness.tools.scheduler.prepareBatch([input], {
+        ...environment, approvalBroker: broker,
+        // The write checkpoint can yield. Refuse even a same-name replacement at the final body guard.
+        isToolAllowedNow: name => environment.isToolAllowedNow?.(name) === true &&
+          registration === registry.capture(name) && audience === canonicalJson(registration.permission.grantAudience ?? null),
+        createArtifact: async input => {
+          const saved = await environment.createArtifact(input);
+          if (input.owner.purpose === "full-output") record.outputId = outputId(saved.artifactId, record.callId);
+          return saved;
+        },
+        confirmAdmission: this.#admission(harness, session, record.deviceId, params, definition, ceiling, async value => {
+          if (record.result || record.controller.signal.aborted) return false;
+          if (issued.digest !== value.digest || issued.expiresAt <= Date.now()) {
+            renewed = value;
+            return false;
+          }
+          await writer.begin(session, { turnId: params.turnId, stepId: params.stepId, agentRunId }, {
+            callId: params.callId, pluginId: definition.pluginId, name: definition.name, args: value.arguments,
+          });
+          called = { pluginId: definition.pluginId, name: definition.name };
+          mayApprove = value.decision === "ask";
+          return true;
+        }),
+      })[0]!;
       record.prepared = prepared;
       const result = await prepared.execute();
-      record.settle(toHandResult(record, result));
+      if (renewed && !record.controller.signal.aborted) record.settle({ recheck: renewed });
+      else if (!called && !record.controller.signal.aborted) {
+        record.settle({ recheck: deny(result.failure?.code ?? "POLICY_DENIED", result.failure?.message ?? result.summary) });
+      } else record.settle(toHandResult(record, result));
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       // 日志里这次调用已经有 `tool/call`，要补一条结果，否则这一步关不上。
       if (called !== undefined && journal !== undefined) await journal.settle(params.callId, resultData({ ...failedExecution(params, called, message), registrationId: "hand", definitionVersion: 1, definitionDigest: "hand", finalizerFailures: [], dispatched: false })).catch(() => undefined);
       record.settle(failureResult(record, record.controller.signal.aborted ? "aborted" : "failed", "HAND_CALL_FAILED", message));
     } finally {
+      delete record.prepared;
       await prepared?.dispose().catch(() => undefined);
       scope?.dispose();
-      if (journal?.idle === true && this.#journals.get(record.handSessionId) === journal) this.#journals.delete(record.handSessionId);
       await harness?.release().catch(() => undefined);
     }
   }
@@ -282,21 +384,22 @@ export class HandService {
     return { agentId, token: binding.token, dispose: binding.dispose };
   }
 
-  #environment(harness: HandHarness, session: SessionHandle, handSessionId: string, requested: HandCallParams["permissionMode"], broker: NonNullable<ToolPreparedEnvironment["approvalBroker"]>, journal: ToolJournalPort, scope: { readonly token: object }, ceiling?: Ceiling): ToolPreparedEnvironment {
-    const { autoReview: _autoReview, ...base } = this.deps.port.toolEnvironment;
-    const mode = clampPermissionMode(requested, ceiling?.() ?? this.deps.port.permissionCeiling);
+  #environment(harness: HandHarness, session: SessionHandle, handSessionId: string, requested: HandCallParams["permissionMode"], journal: ToolJournalPort, scope: { readonly token: object }, ceiling?: Ceiling): ToolPreparedEnvironment {
+    const { autoReview: _autoReview, approvalBroker: _broker, ...base } = this.deps.port.toolEnvironment;
+    const limit = ceiling?.() ?? this.deps.port.permissionCeiling;
+    const mode = clampPermissionMode(requested, limit);
+    const { workspaceRoot } = this.deps.port;
     return {
       ...base,
-      workspaceRoot: this.deps.port.workspaceRoot,
+      workspaceRoot,
       // 先压后交：`bash` 看到「完全访问」会直接在沙箱外跑。
       permissionMode: mode,
-      approvalBroker: broker,
       sessionGrants: () => activeGrants(session),
       sessionGrantCapability: true,
       allowedToolNames: this.#allowed(harness),
       isToolAllowedNow: name => {
         try {
-          return (!ceiling || clampPermissionMode(requested, ceiling()) === mode) && this.#allowed(harness).has(name);
+          return workspaceRoot === this.deps.port.workspaceRoot && (ceiling?.() ?? this.deps.port.permissionCeiling) === limit && this.#allowed(harness).has(name);
         } catch { return false; }
       },
       agentScopeToken: scope.token,
@@ -337,7 +440,7 @@ export class HandService {
     return { digest, sandbox, workspaceRoot, tools };
   }
 
-  /** 盯着当前主 Harness 的工具注册表：登记或撤销工具后，清单摘要变了就通知桌面端。 */
+  /** 盯着当前主 Harness 的工具注册表，清单摘要变了就通知订阅服务。 */
   #watch(harness: HandHarness): void {
     const registry = harness.tools.registry;
     if (this.#watching?.registry === registry || this.#disposed) return;
@@ -361,7 +464,7 @@ export class HandService {
   }
 }
 
-function recordKey(deviceId: string, sessionId: string, callId: string): string { return `${deviceId}\0${sessionId}\0${callId}`; }
+function recordKey(deviceId: string, sessionId: string, callId: string): string { return JSON.stringify([deviceId, sessionId, callId]); }
 
 function descriptor(definition: NormalizedToolDefinition): HandToolDescriptor {
   if (!isRuntimeJsonValue(definition.inputSchema)) throw new Error("Invalid hand tool input schema");
@@ -377,6 +480,7 @@ function activeGrants(session: SessionHandle) {
 
 function toHandResult(record: CallRecord, result: ToolExecutionResult): HandCallResult {
   return {
+    ...(record.outputId ? { outputId: record.outputId } : {}),
     callId: record.callId, handSessionId: record.handSessionId, status: result.status, summary: result.summary,
     modelOutput: result.modelOutput, detail: result.detail, artifacts: result.artifacts,
     failure: result.failure == null ? null : { code: result.failure.code, message: result.failure.message, retryable: result.failure.retryable, ...(result.failure.fieldPath === undefined ? {} : { fieldPath: result.failure.fieldPath }) },

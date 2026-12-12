@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { FixedRendererStreamAdapter } from "../runtime-v2/fixed-renderer-stream-adapter";
+import { HandPresentation, displayCall } from "./hand-presentation";
 import type { AgentLiveEvent } from "@actspace/shared/runtime-v2";
 import { RUNTIME_FIXED_RENDERER_CHANNELS, mergePieces, type LiveOutputPiece, type RuntimeLiveEvent } from "@actspace/shared/runtime-v2";
 import type { HostEvent, HostObservation, SessionObserveSnapshot, SessionRef, HostApprovalsEvent } from "@actspace/shared/host-protocol";
@@ -8,7 +9,7 @@ import { sessionRef, remoteSessionKey } from "./session-router";
 
 type Position = HostObservation<SessionObserveSnapshot>;
 type Watch = {
-  ref: SessionRef; stream: FixedRendererStreamAdapter; position?: Position; buffer?: HostEvent[];
+  ref: SessionRef; stream: FixedRendererStreamAdapter; hand: HandPresentation; position?: Position; buffer?: HostEvent[];
   bytes: number; timer?: NodeJS.Timeout; cursor: number; retries: number;
   output?: SessionObserveSnapshot["output"];
 };
@@ -83,9 +84,9 @@ export class Observations {
   }
   private start(id: string, retries = 0) {
     const ref = sessionRef(id);
-    const watch: Watch = { ref, stream: new FixedRendererStreamAdapter(() => watch.position?.snapshot.observation.snapshot.workspaceRoot ?? undefined, 33),
+    const watch: Watch = { ref, hand: new HandPresentation(), stream: new FixedRendererStreamAdapter(() => watch.position?.snapshot.observation.snapshot.workspaceRoot ?? undefined, 33),
       buffer: [], bytes: 0, cursor: -1, retries };
-    watch.stream.subscribe(value => this.callbacks.send(RUNTIME_FIXED_RENDERER_CHANNELS.agentStream, value));
+    watch.stream.subscribe(value => this.callbacks.send(RUNTIME_FIXED_RENDERER_CHANNELS.agentStream, watch.hand.output(value)));
     this.watches.set(id, watch);
     watch.timer = setTimeout(() => this.retry(id, watch), 60_000);
     void this.subscribe(id, watch).catch(() => this.retry(id, watch));
@@ -202,13 +203,13 @@ export class Observations {
         stream.flush();
         stream.progress({ ...value.event, sessionId: id });
         this.changed(id, { ...value.event, sessionId: id, current: value.event.completed });
-      } else stream.accept({ ...value.event, sessionId: id });
+      } else stream.accept(watch.hand.input({ ...value.event, sessionId: id }));
       return;
     }
     stream.flush();
     this.callbacks.invalidate(ref);
     if (value.kind === "projection") {
-      const update = { ...value.update, sessionId: id, ...(value.update.event ? { event: { ...value.update.event, sessionId: id } } : {}) };
+      const update = { ...value.update, sessionId: id, ...(value.update.event ? { event: { ...displayCall(value.update.event), sessionId: id } } : {}) };
       this.changed(id, { kind: "journal-update", throughJournalSeq: update.throughJournalSeq, update });
     } else if (value.kind === "approvals") this.callbacks.approvals(ref.hostId, value);
     else this.changed(id, { message: value.kind === "tasks" ? "task-queue-updated" : "session-title-updated" });

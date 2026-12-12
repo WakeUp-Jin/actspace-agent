@@ -4,6 +4,7 @@ import { isRecord, type HostApprovalsEvent, type SessionRef } from "@actspace/sh
 import { RUNTIME_FIXED_RENDERER_CHANNELS, type ApprovalRequest } from "@actspace/shared/runtime-v2";
 import type { DesktopRpc } from "../service";
 import { remoteSessionKey, sessionRef } from "./session-router";
+import { displayCall } from "./hand-presentation";
 
 function identity(hostId: string, id: string) { return hostId ? `remote-approval:${hostId}:${id}` : id; }
 function details(hostId: string, request: ApprovalRequest) {
@@ -73,7 +74,8 @@ export class Approvals {
         const item = details(hostId, request);
         if (!ref || !id) return item;
         const detail = await this.rpc.request("sessions.tool", { sessionId: ref.sessionId, callId: request.callId }, hostId).catch(() => undefined);
-        const data = detail?.journal.find(e => e.type === "tool/call" && isRecord(e.data) && e.data.callId === request.callId)?.data;
+        const call = detail?.journal.find(e => e.type === "tool/call" && isRecord(e.data) && e.data.callId === request.callId);
+        const data = call && displayCall(call).data;
         const preview = toolPreview(request.toolName, data ? detail?.snapshot.tools.find(t => t.callId === request.callId) : undefined,
           { summary: item.summary }, isRecord(data) ? data : { args: { resources: request.resources } },
           undefined, id, request.agentRunId, "running", detail?.snapshot.workspaceRoot ?? undefined);

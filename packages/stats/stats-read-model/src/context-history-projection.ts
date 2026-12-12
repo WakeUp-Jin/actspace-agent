@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { applyContextEstimate, initialContextEstimate, viewContextEstimate, type ContextContentManifest, type ContextEstimateState, type ContextPanelEvent, type UsageActivityRow } from "@actspace/shared";
+import { handCallTarget } from "@actspace/shared/runtime-v2";
 import type { SessionQuerySource } from "@actspace/session-storage";
 import type { SessionEventEnvelopeV1 } from "@actspace/session-journal";
 import { prepare, type ProjectionDatabase } from "./usage-sql.js";
@@ -242,9 +243,11 @@ function projectBashEvent(db: ProjectionDatabase, id: string, event: SessionEven
   const callId = data.callId;
   if (typeof callId !== "string") return;
   if (event.type === "tool/call") {
-    const command = record(data.args).command;
-    if (data.name !== "bash" || typeof command !== "string") return;
-    const occurrences = parseBashPrograms(command).map(item => [item.program, item.subcommand]);
+    const borrowed = handCallTarget(data.name, data.args)?.tool === "bash";
+    if (!borrowed && data.name !== "bash") return;
+    const command = borrowed ? "" : record(data.args).command;
+    if (typeof command !== "string") return;
+    const occurrences = borrowed ? [] : parseBashPrograms(command).map(item => [item.program, item.subcommand]);
     prepare(db, "INSERT OR IGNORE INTO context_bash_call VALUES(?,?,?,?)").run(id, callId, JSON.stringify({ occurrences, command: command.trim().slice(0, CONTEXT_BASH_COMMAND_TEXT_LIMIT) }), event.time);
     return;
   }

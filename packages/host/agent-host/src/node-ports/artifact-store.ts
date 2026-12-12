@@ -53,9 +53,9 @@ export class NodeArtifactStore {
     return { id: artifactId, mediaType, size, sha256, name: owner.name };
   }
   /** The part of [offset, offset + length) that exists, read without loading the rest of the artifact. */
-  async readRangeForSession(sessionId: string, artifactId: string, offset: number, length: number): Promise<{ readonly bytes: Buffer; readonly size: number }> {
+  async readRangeForSession(sessionId: string, artifactId: string, offset: number, length: number) {
     const { bytes, metadata } = await this.#readRange(sessionId, artifactId, offset, length);
-    return { bytes, size: metadata.size };
+    return { bytes, size: metadata.size, owner: metadata.owner, mediaType: metadata.mediaType };
   }
   async #readRange(sessionId: string, artifactId: string, offset: number, length: number): Promise<{ readonly bytes: Buffer; readonly metadata: ArtifactMetadata }> {
     if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(length) || length < 0) throw new RangeError("Invalid artifact range.");

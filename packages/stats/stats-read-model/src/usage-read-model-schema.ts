@@ -15,11 +15,12 @@ import type { DatabaseSync } from "node:sqlite";
  * v17 adds context-history Bash tables;
  * v18 statistics redesign: request TTFT / decode time, auxiliary purpose dimension, retries,
  *     no tool rows in usage_activity, slimmed Harness tables (see front-统计页规范.md §5);
- * v19 adds harness_run (one row per agent-service run: duration and outcome) for the Space statistics tab. */
+ * v19 adds harness_run (one row per agent-service run: duration and outcome) for the Space statistics tab.
+ * v20 records the execution service of each tool call. */
 export function createReadModelSchema(db: DatabaseSync): void {
   db.exec(`
     PRAGMA application_id = 0x41555332;
-    PRAGMA user_version = 19;
+    PRAGMA user_version = 20;
     CREATE TABLE IF NOT EXISTS usage_write_mode(batching INTEGER NOT NULL) STRICT;
     INSERT INTO usage_write_mode SELECT 0 WHERE NOT EXISTS(SELECT 1 FROM usage_write_mode);
     CREATE TABLE IF NOT EXISTS session_catalog (

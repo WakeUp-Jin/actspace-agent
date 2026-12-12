@@ -1,0 +1,211 @@
+import { createHash, randomUUID } from "node:crypto";
+import { expect, it, vi } from "vitest";
+import {
+  HAND_EVALUATION_TTL_MS as TTL, type HandCallParams, type HandEvaluateParams, type HandEvaluateResult,
+} from "@actspace/shared/host-protocol";
+import { ToolRuntime, type ToolArtifactOwner, type ToolPermissionDecision } from "@actspace/tool-runtime";
+import { HandService } from "../service.js";
+import { portOf, sessionsOf } from "./fixtures.js";
+
+const input = {
+  sessionId: "session-a", callId: "call-a", toolName: "demo", arguments: { private: "fixture" }, permissionMode: "default",
+} satisfies HandEvaluateParams;
+
+function submit(value: HandEvaluateResult, request: HandEvaluateParams = input): HandCallParams {
+  if (value.decision === "deny") throw new Error(value.message);
+  const { evaluationId, digest } = value;
+  return {
+    ...request, turnId: "turn-a", stepId: "step-a", evaluationId,
+    decision: value.decision === "allow" ? { kind: "unneeded", digest } : { kind: "manual", digest, askedAt: Date.now(), decidedAt: Date.now() },
+  };
+}
+
+function fixture() {
+  const tools = new ToolRuntime({ requireAgentScope: true });
+  const sessions = sessionsOf();
+  const port = portOf({ excludedTools: ["remote_hand"] });
+  const rule = {
+    decision: { kind: "ask", reason: "inspect", risk: "medium" } as ToolPermissionDecision,
+    path: "/srv/work/example", policyVersion: 1, output: "small", storageAvailable: true,
+  };
+  const execute = vi.fn(async () => ({ status: "completed" as const, summary: "done", modelOutput: [{ type: "text" as const, text: rule.output }] }));
+  function register(name = "demo") {
+    return tools.register({
+      definition: {
+        abiVersion: 2, pluginId: "test.demo", definitionVersion: 1, name, description: "test", modes: ["agent"],
+        effects: [], resultSchemaVersion: 1, concurrency: "exclusive", sensitiveArgumentPaths: ["/private"],
+        inputSchema: { type: "object", properties: { private: { type: "string" }, n: { type: "integer", default: 3 } }, additionalProperties: false },
+      },
+      permission: {
+        get grantAudience() { return { pluginId: "test.demo", permissionDomain: "demo", policyVersion: rule.policyVersion }; },
+        extractResources: () => [{ kind: "file", canonicalPath: rule.path, access: "read", targetKind: "file" }],
+        evaluate: () => rule.decision,
+        suggestGrants: () => [{ action: "file.read", access: "read", label: "demo", selector: { kind: "exact", canonicalPath: rule.path } }],
+      },
+      executor: { execute },
+    });
+  }
+  const original = register();
+  register("other");
+  register("remote_hand");
+  const artifacts = new Map<string, { owner: ToolArtifactOwner; mediaType: string; bytes: Uint8Array }>();
+  Object.assign(port.toolEnvironment, {
+    trustedGrantAudiences: new Set(["test.demo\u0000demo\u00001"]),
+    createArtifact: async (data: { bytes: Uint8Array; mediaType: string; owner: ToolArtifactOwner }) => {
+      if (!rule.storageAvailable) throw new Error("storage offline");
+      const artifactId = randomUUID();
+      artifacts.set(artifactId, data);
+      return { artifactId, size: data.bytes.length, mediaType: data.mediaType, sha256: createHash("sha256").update(data.bytes).digest("hex") };
+    },
+  });
+  const read = async (sessionId: string, id: string, offset: number, length: number) => {
+    const stored = artifacts.get(id);
+    if (!stored || stored.owner.sessionId !== sessionId) throw new Error("Wrong session");
+    return { ...stored, bytes: stored.bytes.subarray(offset, offset + length), size: stored.bytes.length };
+  };
+  const start = () => new HandService({ port, sessions, acquire: async () => ({
+    tools, writableRoots: undefined, readableFiles: undefined, sandbox: undefined, release: async () => {},
+  }) });
+  const service = start();
+  const events = () => sessions.all.get(service.handSessionId("pair", input.sessionId))!.journal.events;
+  return { tools, rule, register, original, execute, port, service, start, read, artifacts, events, sessions };
+}
+
+it("normalizes before approval and execution, redacts both preview and journal, and refuses a second hop", async () => {
+  const { service, execute, events } = fixture();
+  expect(await service.evaluate("pair", { ...input, arguments: { n: "wrong" } })).toMatchObject({
+    decision: "deny", code: "INVALID_ARGUMENTS", message: "Invalid tool argument at $/n: Expected integer.",
+  });
+  expect(await service.evaluate("pair", { ...input, toolName: "remote_hand" })).toMatchObject({
+    decision: "deny", code: "TOOL_NOT_FOUND", message: expect.stringContaining("demo, other"),
+  });
+  const value = await service.evaluate("pair", input);
+  expect(value).toMatchObject({ decision: "ask", arguments: { private: "[REDACTED]", n: 3 }, workspaceRoot: "/srv/work" });
+  const params = submit(value);
+  expect(await service.call("pair", params)).toMatchObject({ status: "completed" });
+  expect(execute).toHaveBeenCalledWith({ private: "fixture", n: 3 }, expect.anything());
+  expect(events().filter(event => event.type === "tool/call").map(event => event.data)).toMatchObject([{ args: { private: "[REDACTED]", n: 3 } }]);
+  expect(events().filter(event => event.type.startsWith("tool")).map(event => event.type)).toEqual(["tool/call", "tool-workflow/run-start", "tool/result"]);
+});
+
+it.each(["args", "name", "resource", "workspace", "rule", "version", "mode", "ceiling", "host", "replace", "reconnect"])(
+  "invalidates the prior answer when changing %s", async change => {
+    const { service, rule, port, original, register, execute, events } = fixture();
+    const ceiling = Object.assign(() => port.permissionCeiling, { localHostId: "local", remoteHostId: "remote" });
+    const value = await service.evaluate("pair", input, ceiling);
+    const params = submit(value);
+    switch (change) {
+      case "args": Object.assign(params, { arguments: { private: "changed" } }); break;
+      case "name": Object.assign(params, { toolName: "other" }); break;
+      case "resource": rule.path += "-changed"; break;
+      case "workspace": Object.assign(port, { workspaceRoot: "/srv/work/example" }); break;
+      case "rule": rule.decision = { kind: "ask", reason: "changed", risk: "high" }; break;
+      case "version": rule.policyVersion++; break;
+      case "mode": Object.assign(params, { permissionMode: "full-access" }); break;
+      case "ceiling": Object.assign(port, { permissionCeiling: "full-access" }); break;
+      case "host": ceiling.remoteHostId = "another"; break;
+      default:
+        if (change === "reconnect") service.deviceDisconnected("pair");
+        await original.dispose();
+        register();
+        if (change === "reconnect") service.deviceConnected("pair");
+    }
+    const result = await service.call("pair", params, ceiling);
+    if (!("recheck" in result) || result.recheck.decision !== "ask") throw new Error(JSON.stringify(result));
+    expect(result.recheck.digest).not.toEqual(params.decision.digest);
+    expect(result.recheck.evaluationId).not.toEqual(params.evaluationId);
+    expect(await service.call("pair", params, ceiling)).toMatchObject({ recheck: { code: "HAND_STALE" } });
+    expect(await service.result("pair", input)).toEqual({ found: false });
+    expect(execute).not.toHaveBeenCalled();
+    expect(events().filter(event => event.type === "tool/call")).toHaveLength(0);
+    expect(await service.call("pair", submit(result.recheck, params), ceiling)).toMatchObject({ status: "completed" });
+    expect(execute).toHaveBeenCalledTimes(1);
+  },
+);
+
+it("refuses a same-definition replacement even while the host flushes the dispatch checkpoint", async () => {
+  const { service, original, register, execute, sessions } = fixture();
+  const params = submit(await service.evaluate("pair", input));
+  const session = sessions.all.get(service.handSessionId("pair", input.sessionId))!;
+  vi.spyOn(session, "flush").mockImplementationOnce(async () => {
+    original.beginDrain();
+    register();
+  });
+  expect(await service.call("pair", params)).toMatchObject({ status: "denied", failure: { code: "AGENT_MODE_DENIED" } });
+  expect(execute).not.toHaveBeenCalled();
+});
+
+it("matches the latest ticket, pairing, session and call, rejecting changed policy and timeouts without dispatch", async () => {
+  const { service, execute, rule } = fixture();
+  const old = submit(await service.evaluate("pair", input));
+  const current = submit(await service.evaluate("pair", input));
+  for (const [device, params] of [["pair", old], ["new-pair", current], ["pair", { ...current, sessionId: "another" }], ["pair", { ...current, callId: "other" }]] as const) {
+    expect(await service.call(device, params)).toMatchObject({ recheck: { decision: "deny", code: "HAND_STALE" } });
+  }
+  const expired = { kind: "manual" as const, digest: current.decision.digest, askedAt: 1, decidedAt: TTL + 1 };
+  expect(await service.call("pair", { ...current, decision: expired })).toMatchObject({ recheck: { code: "APPROVAL_TIMEOUT" } });
+  rule.decision = { kind: "deny", code: "BLOCKED", reason: "blocked" };
+  expect(await service.call("pair", current)).toEqual({ recheck: { decision: "deny", code: "BLOCKED", message: "blocked" } });
+  expect(execute).not.toHaveBeenCalled();
+});
+
+it("renews only the expired number, preserving the timely answer and session grant for this caller only", async () => {
+  vi.useFakeTimers();
+  try {
+    const { service, rule, execute, events } = fixture();
+    rule.path = "/srv/outside";
+    rule.decision = { kind: "allow" };
+    const value = await service.evaluate("pair", input);
+    if (value.decision !== "ask") throw new Error("Expected ask");
+    const suggestionId = value.grantSuggestions[0]!.suggestionId;
+    const askedAt = Date.now() + 30_000;
+    vi.setSystemTime(value.expiresAt + 10_000);
+    const params: HandCallParams = {
+      ...submit(value), sessionGrant: { suggestionId },
+      decision: { kind: "manual", askedAt, decidedAt: Date.now(), digest: value.digest },
+    };
+    const response = await service.call("pair", params);
+    if (!("recheck" in response) || response.recheck.decision !== "ask") throw new Error("Expected renewal");
+    expect(response.recheck).toMatchObject({ digest: value.digest, grantSuggestions: [{ suggestionId }] });
+    expect(response.recheck.evaluationId).not.toBe(value.evaluationId);
+    expect(execute).not.toHaveBeenCalled();
+    expect(await service.call("pair", { ...params, evaluationId: response.recheck.evaluationId })).toMatchObject({ status: "completed", approvalMode: "session" });
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(events().filter(event => event.type === "permission/grant-added")).toHaveLength(1);
+    const next = { ...input, callId: "call-b" };
+    expect(await service.evaluate("pair", next)).toMatchObject({ decision: "allow" });
+    expect(await service.evaluate("pair", { ...next, sessionId: "other" })).toMatchObject({ decision: "ask" });
+  } finally { vi.useRealTimers(); }
+});
+
+it.each([true, false])("only advertises a saved output, storage available = %s", async storageAvailable => {
+  const { service, rule, start, read, execute, artifacts } = fixture();
+  rule.storageAvailable = storageAvailable;
+  rule.output = "a😀调用".repeat(30_000);
+  rule.decision = { kind: "allow" };
+  const params = submit(await service.evaluate("pair", input));
+  const result = await service.call("pair", params);
+  if ("recheck" in result) throw new Error("Unexpected recheck");
+  expect(result.status).toBe("completed");
+  expect(result.modelOutput[0]).toMatchObject({ type: "text", text: expect.stringContaining("a😀调用") });
+  if (!storageAvailable) {
+    expect(result.outputId).toBeUndefined();
+    expect(artifacts.size).toBe(0);
+    return;
+  }
+  service.dispose();
+  const reboot = start();
+  expect(await reboot.result("pair", input)).toEqual({ found: false });
+  expect(await reboot.call("pair", params)).toMatchObject({ recheck: { code: "HAND_STALE" } });
+  expect(execute).toHaveBeenCalledTimes(1);
+  const id = result.outputId!;
+  expect(id).toMatch(/^out_/);
+  const request = { id, sessionId: input.sessionId, length: 2 };
+  expect(await reboot.readOutput("pair", request, read)).toEqual({ text: "a", offset: 0, nextOffset: 1, eof: false });
+  expect(await reboot.readOutput("pair", { ...request, offset: 1 }, read)).toMatchObject({ text: "😀", nextOffset: 5 });
+  expect(await reboot.readOutput("pair", { ...request, offset: Buffer.byteLength(rule.output) - 3, length: 3 }, read)).toMatchObject({ text: "用", eof: true });
+  await expect(reboot.readOutput("other", request, read)).rejects.toThrow("Wrong session");
+  await expect(reboot.readOutput("pair", { ...request, sessionId: "other" }, read)).rejects.toThrow("Wrong session");
+  await expect(reboot.readOutput("pair", { ...request, id: `${id}x` }, read)).rejects.toThrow("not available");
+  await expect(reboot.readOutput("pair", { ...request, length: 65537 }, read)).rejects.toThrow("range");
+});

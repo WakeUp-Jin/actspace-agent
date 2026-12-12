@@ -128,7 +128,7 @@ async function open(): Promise<DatabaseSync> {
   try {
   const appId = Number((prepare(db, "PRAGMA application_id").get() as { application_id: number }).application_id);
   const version = Number((prepare(db, "PRAGMA user_version").get() as { user_version: number }).user_version);
-  if ((appId !== 0 && appId !== 0x41555332) || (version !== 0 && version !== 19)) throw new Error("Usage read model schema mismatch; rebuild required.");
+  if ((appId !== 0 && appId !== 0x41555332) || (version !== 0 && version !== 20)) throw new Error("Usage read model schema mismatch; rebuild required.");
   await chmod(databasePath, 0o600).catch(() => undefined);
   db.exec("PRAGMA temp_store = FILE; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON; PRAGMA cache_size = -32768; PRAGMA wal_autocheckpoint = 4096;");
   memoryTemp = false;
@@ -360,7 +360,7 @@ function addSideChatColumn(database: DatabaseSync): void {
   database.exec("CREATE INDEX IF NOT EXISTS session_catalog_side_chat_idx ON session_catalog(side_chat_parent_id)");
 }
 
-/** Add nullable ownership fields to published and in-flight catalogs without invalidating schema-19 indexes. */
+/** Add nullable ownership fields to published and in-flight catalogs without invalidating existing indexes. */
 export function addOwnershipColumns(database: DatabaseSync): void {
   for (const table of ["session_catalog", "building_catalog_session_catalog", "building_usage_session_catalog"]) {
     const columns = prepare(database, `PRAGMA table_info(${table})`).all() as { name: string }[];

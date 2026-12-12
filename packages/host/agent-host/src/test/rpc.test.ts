@@ -145,16 +145,37 @@ it("refuses sessions and tasks on a server without a model with NO_MODEL_CONFIGU
 it("routes hand.* to the hand service with the calling device, validates parameters, and refuses them when the Host has no hand", async () => {
   const h = hand();
   const rpc = fixtureRpc({ state: () => "ready", config: NO_MODEL, hand: h as never, application: {} } as unknown as HostRpcOptions);
-  await rpc.dispatch("hand.evaluate", { sessionId: "s", toolName: "bash", arguments: { command: "ls" }, permissionMode: "full-access" }, context);
-  expect(h.evaluate).toHaveBeenCalledWith("d", { sessionId: "s", toolName: "bash", arguments: { command: "ls" }, permissionMode: "full-access" });
-  await rpc.dispatch("hand.call", { sessionId: "s", callId: "c1", turnId: "t", stepId: "p", toolName: "bash", arguments: {}, permissionMode: "default", approved: true, sessionGrant: { suggestionId: "g" } }, context);
-  expect(h.call).toHaveBeenCalledWith("d", expect.objectContaining({ callId: "c1", approved: true, sessionGrant: { suggestionId: "g" } }));
+  const input = { sessionId: "s", callId: "c1", toolName: "bash", arguments: { command: "ls" }, permissionMode: "full-access" };
+  await rpc.dispatch("hand.evaluate", input, context);
+  expect(h.evaluate).toHaveBeenCalledWith("d", input);
+  const decision = { kind: "manual", digest: "action", askedAt: 1, decidedAt: 2 };
+  const params = { ...input, turnId: "t", stepId: "p", evaluationId: "eval", decision, sessionGrant: { suggestionId: "g" } };
+  await rpc.dispatch("hand.call", params, context);
+  expect(h.call).toHaveBeenCalledWith("d", params);
+  for (const bad of [{ ...params, approved: true }, { ...params, evaluationId: "" },
+    { ...params, decision: { kind: "unneeded", digest: "action" } },
+    { ...params, decision: { ...decision, decidedAt: 10800001 } }])
+    await expect(rpc.dispatch("hand.call", bad, context)).rejects.toBeInstanceOf(HostRequestError);
+  expect(h.call).toHaveBeenCalledTimes(1);
   await rpc.dispatch("hand.cancel", { sessionId: "s", callId: "c1" }, context);
   expect(h.cancel).toHaveBeenCalledWith("d", { sessionId: "s", callId: "c1" });
   await expect(rpc.dispatch("hand.call", { sessionId: "s", callId: "c1", turnId: "t", stepId: "p", toolName: "bash", arguments: {}, permissionMode: "default", approved: false, sessionGrant: { suggestionId: "g" } }, context)).rejects.toBeInstanceOf(HostRequestError);
-  await expect(rpc.dispatch("hand.evaluate", { sessionId: "s", toolName: "bash", arguments: {}, permissionMode: "yolo" }, context)).rejects.toBeInstanceOf(HostRequestError);
+  await expect(rpc.dispatch("hand.evaluate", { ...input, permissionMode: "yolo" }, context)).rejects.toBeInstanceOf(HostRequestError);
   const without = fixtureRpc({ state: () => "ready", config: NO_MODEL, application: {} } as unknown as HostRpcOptions);
   await expect(without.dispatch("hand.tools", {}, context)).rejects.toMatchObject({ kind: "MISSING_CAPABILITY" });
+});
+
+it("routes bounded output reads with the authenticated device and original session", async () => {
+  const range = vi.fn();
+  const readOutput = vi.fn(async () => ({ text: "尾", offset: 64000, nextOffset: 64003, eof: true }));
+  const rpc = fixtureRpc({ state: () => "ready", config: NO_MODEL, hand: hand({ readOutput }), readHandOutput: range, application: {} } as unknown as HostRpcOptions);
+  const params = { sessionId: "s", id: "out_x", offset: 64000, length: 3 };
+  await expect(rpc.dispatch("hand.readOutput", params, context)).resolves.toEqual({ text: "尾", offset: 64000, nextOffset: 64003, eof: true });
+  expect(readOutput).toHaveBeenCalledWith("d", params, range);
+  for (const bad of [{ length: 0 }, { length: 65537 }, { offset: -1 }, { deviceId: "other" }, { sessionId: "" }]) {
+    await expect(rpc.dispatch("hand.readOutput", { ...params, ...bad }, context)).rejects.toBeInstanceOf(HostRequestError);
+  }
+  expect(readOutput).toHaveBeenCalledTimes(1);
 });
 
 it("aborts a waiting hand.result when the connection closes and refuses hand.call while the Host drains", async () => {
@@ -166,7 +187,7 @@ it("aborts a waiting hand.result when the connection closes and refuses hand.cal
   close();
   expect(aborted).toBe(true);
   const draining = fixtureRpc({ state: () => "draining", config: NO_MODEL, hand: h as never, application: {} } as unknown as HostRpcOptions);
-  await expect(draining.dispatch("hand.call", { sessionId: "s", callId: "c", turnId: "t", stepId: "p", toolName: "bash", arguments: {}, permissionMode: "default", approved: true }, context)).rejects.toMatchObject({ kind: "MAINTENANCE" });
+  await expect(draining.dispatch("hand.call", { sessionId: "s", callId: "c", turnId: "t", stepId: "p", toolName: "bash", arguments: {}, permissionMode: "default", evaluationId: "eval", decision: { kind: "unneeded", digest: "action" } }, context)).rejects.toMatchObject({ kind: "MAINTENANCE" });
 });
 
 it("serves the session panels, rejects unknown panels, and hides hand sessions from lists and panels", async () => {

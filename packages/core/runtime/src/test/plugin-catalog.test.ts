@@ -101,6 +101,8 @@ describe("plugin catalog", () => {
   it("names the tools a hand never gets: subagent and plugin-manager tools and `present`", () => {
     const names = handExcludedToolNames();
     expect(names).toContain("present");
+    expect(names).toContain("remote_hand");
+    expect(pluginCatalogEntry("remote-hand")?.dynamicTools).toBeUndefined();
     for (const tool of ["agent", "agent_fork", "send_message", "list_subagent_models", "harness_inspect", "plugin_edit_start"]) expect(names, tool).toContain(tool);
     for (const tool of ["read_file", "bash", "write_file", "web", "web_search", "task_list"]) expect(names, tool).not.toContain(tool);
   });

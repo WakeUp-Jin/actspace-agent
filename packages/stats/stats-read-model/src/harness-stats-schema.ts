@@ -21,6 +21,11 @@ const DIMS = ["hour", "revision", "mode", "model"] as const;
 const dims = (...rest: string[]) => [...DIMS, ...rest];
 
 export const HARNESS_TABLES = {
+  // One row per original call. The rollup deliberately groups only by the inner tool name.
+  toolOrigin: {
+    name: "harness_tool_origin", keys: ["seq"], integerKeys: ["seq"], archive: true,
+    columns: { hour: "last", revision: "last", mode: "last", model: "last", call_id: "last", tool: "last", server: "last", server_id: "last" },
+  },
   tool: {
     name: "harness_tool_rollup", keys: dims("tool"), archive: true,
     columns: {

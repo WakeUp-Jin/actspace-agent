@@ -4,7 +4,6 @@ import { isReplacementHostText } from "@actspace/shared";
 import { WebSocket } from "ws";
 import { HostClient, type HostSocket } from "@actspace/client/host";
 import { HostError, isRecord, HOST_PROTOCOL, SSH_ALIAS_PATTERN, connectionCodeEndpoint, formatConnectionCode, parseConnectionCode } from "@actspace/shared/host-protocol";
-import { makeServerPrefix } from "@actspace/tool-remote-hand";
 import type { AddHostInput, HostConnection, HostEndpoint, HostEvent, HostMethod, HostPairingProgress } from "@actspace/shared/host-protocol";
 import type { PeerLinks } from "./peers.js";
 import { HostPairing } from "./pairing.js";
@@ -42,9 +41,8 @@ export interface Credentials {
   delete(id:string):Promise<void>;
 }
 import { openSshTunnel, type SshTunnel } from "./ssh.js";
-/** `prefix` is the proxy tool name prefix, fixed at pairing; `handEnabled` is the user's switch (absent: the server role decides). */
 type SaveConnection = (write: () => Promise<void>) => Promise<void>;
-type Entry = { info: HostConnection; prefix: string; handEnabled?: boolean; client?: HostClient; tunnel?: SshTunnel; retry?: ReturnType<typeof setTimeout>; attempt: number; generation: number; connecting?: Promise<void> };
+type Entry = { info: HostConnection; handEnabled?: boolean; client?: HostClient; tunnel?: SshTunnel; retry?: ReturnType<typeof setTimeout>; attempt: number; generation: number; connecting?: Promise<void> };
 export class RemoteHostRegistry {
   readonly #entries = new Map<string, Entry>();
   // Removing and pairing the same host again must also invalidate deferred releases.
@@ -88,10 +86,9 @@ export class RemoteHostRegistry {
     for (const item of saved) {
       if (!item || typeof item.id !== "string" || typeof item.hostId !== "string" || typeof item.name !== "string") throw new Error("Invalid Host registry entry");
       validateEndpoint(item.endpoint);
-      const prefix = typeof item.prefix === "string" && item.prefix ? item.prefix : makeServerPrefix(item.name, [...this.#entries.values()].map(entry => entry.prefix));
       const state = await this.credentials.get(item.hostId) ? "offline" : "revoked";
       if (state !== "revoked") this.peers.remember({ hostId: item.hostId, pairingId: item.id, direction: "acceptor" });
-      this.#entries.set(item.id, { info: { id: item.id, hostId: item.hostId, name: item.name, endpoint: item.endpoint, state }, prefix, ...(typeof item.handEnabled === "boolean" ? { handEnabled: item.handEnabled } : {}), attempt: 0, generation: 0 });
+      this.#entries.set(item.id, { info: { id: item.id, hostId: item.hostId, name: item.name, endpoint: item.endpoint, state }, ...(typeof item.handEnabled === "boolean" ? { handEnabled: item.handEnabled } : {}), attempt: 0, generation: 0 });
     }
     for (const [id, entry] of this.#entries) if (entry.info.state === "offline") void this.reconnect(id).catch(() => undefined);
   }
@@ -132,7 +129,7 @@ export class RemoteHostRegistry {
   async #add(input: AddHostInput, nameFromHost: boolean, task: HostPairing, save: SaveConnection): Promise<HostConnection> {
     if (!input.name?.trim() || input.name.length > 128 || !input.code || input.code.length > 128) throw new Error("Invalid Host name or pairing code");
     validateEndpoint(input.endpoint);
-    const entry: Entry = { info: { id: "", hostId: "", name: input.name.trim(), endpoint: { ...input.endpoint }, state: "connecting" }, prefix: "", attempt: 0, generation: 0 };
+    const entry: Entry = { info: { id: "", hostId: "", name: input.name.trim(), endpoint: { ...input.endpoint }, state: "connecting" }, attempt: 0, generation: 0 };
     const cancel = () => { entry.generation++; entry.client?.close(); };
     task.signal.addEventListener("abort", cancel, { once: true });
     try {
@@ -145,7 +142,6 @@ export class RemoteHostRegistry {
         } catch { task.check(); /* the address stays as the name */ }
       }
       task.check();
-      entry.prefix = makeServerPrefix(entry.info.name, [...this.#entries.values()].map(value => value.prefix));
       if ([...this.#entries.values()].some(value => value.info.hostId === entry.info.hostId)) throw new Error("Host is already connected");
       if(!pairToken)throw new Error("No device credential");
       await save(async () => {
@@ -187,8 +183,8 @@ export class RemoteHostRegistry {
     return entry.connecting ??= this.#connect(entry).then(() => undefined).finally(() => { entry.connecting = undefined; });
   }
   /** What the 「手」 directory needs besides the connection itself. */
-  handPrefs(): readonly { readonly id: string; readonly hostId: string; readonly prefix: string; readonly handEnabled: boolean | undefined }[] {
-    return [...this.#entries.values()].map(entry => ({ id: entry.info.id, hostId: entry.info.hostId, prefix: entry.prefix, handEnabled: entry.handEnabled }));
+  handPrefs(): readonly { readonly id: string; readonly hostId: string; readonly handEnabled: boolean | undefined }[] {
+    return [...this.#entries.values()].map(entry => ({ id: entry.info.id, hostId: entry.info.hostId, handEnabled: entry.handEnabled }));
   }
   async setHandEnabled(id: string, enabled: boolean): Promise<void> {
     const entry = this.#entry(id);
@@ -309,8 +305,8 @@ export class RemoteHostRegistry {
   }
   #entry(id: string) { const entry = this.#entries.get(id); if (!entry) throw new Error("Host connection not found"); return entry; }
   #save(entries: Entry[]): Promise<void> {
-    return this.credentials.writeConfig("connections", entries.map(({ info, prefix, handEnabled }) => ({
-      id: info.id, hostId: info.hostId, name: info.name, endpoint: info.endpoint, prefix,
+    return this.credentials.writeConfig("connections", entries.map(({ info, handEnabled }) => ({
+      id: info.id, hostId: info.hostId, name: info.name, endpoint: info.endpoint,
       ...(handEnabled === undefined ? {} : { handEnabled }),
     })));
   }

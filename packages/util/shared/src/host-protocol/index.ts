@@ -200,7 +200,8 @@ export const HOST_METHOD_SPECS = Object.freeze({
 
   "hand.tools": rpc<Empty, Hand.HandToolsResult>(read),
   "hand.evaluate": rpc<Hand.HandEvaluateParams, Hand.HandEvaluateResult>(read),
-  "hand.call": rpc<Hand.HandCallParams, Hand.HandCallResult>(write),
+  "hand.call": rpc<Hand.HandCallParams, Hand.HandCallResponse>(write),
+  "hand.readOutput": rpc<Hand.HandReadOutputParams, Hand.HandReadOutputResult>(read),
   "hand.cancel": rpc<Hand.HandCancelParams, Hand.HandCancelResult>(write),
   "hand.result": rpc<Hand.HandResultParams, Hand.HandResultResponse>(read),
 

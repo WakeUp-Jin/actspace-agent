@@ -2,6 +2,12 @@
 
 跨进程协议、会话投影、桌面桥和公共数据类型。包不依赖应用和插件。服务插件从 `@actspace/shared/host-protocol` 引用协议，桌面从 `@actspace/shared/desktop-bridge` 引用桥。会话日志事件和任务从 `@actspace/shared/runtime-v2` 引用。
 
+## 服务间借用工具
+
+`hand.evaluate` 绑定调用编号。放行或询问返回 `evaluationId`、`digest`、`expiresAt` 和脱敏参数。`hand.call` 提交编号及 `unneeded`、`manual` 或 `auto` 决定，返回执行结果或新的 `recheck`。断线用 `hand.result` 查原号。`hand.readOutput` 按调用方会话和输出编号分段读取。参见[手协议](src/host-protocol/hand.ts)。
+
+调用日志保留 `remote_hand`，只有 `call` 带 `server` 和 `tool`。结果的 `origin` 提供解析后的服务编号与名字。
+
 ## 会话历史代次
 
 `HostSessionSnapshot.historyGeneration` 是必填的非负安全整数。同一来源服务、同一会话的历史从 0 开始，每次编辑重发成功重写时加一。追加、改名、观察重连和服务重启保持原值。只拼接同代页面。收到更新的代次时，旧代次的全部查询页和迟到响应都失效。

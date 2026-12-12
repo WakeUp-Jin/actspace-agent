@@ -194,7 +194,7 @@ export async function bootstrapHost(config: HostConfig, options: LaunchOptions &
       hand = runtime.hand;
       const running = new Set<string>();
       const instance = createHostRpc({ application, config, approvals, observations, uploads, output, registry,
-        artifacts: hostArtifacts, resolveArtifact, state, runningSessions: () => [...running],
+        artifacts: hostArtifacts, readHandOutput: artifacts.readRangeForSession.bind(artifacts), resolveArtifact, state, runningSessions: () => [...running],
         hand, agents: runtime.agents, ...runtime.methods,
         defaultPermissionMode: () => settings.current.general.defaultPermissionMode ?? "default" });
       rpc = instance;

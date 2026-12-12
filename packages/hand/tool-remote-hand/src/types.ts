@@ -2,20 +2,21 @@ import type { HandToolDescriptor } from "@actspace/shared/host-protocol";
 
 export type RemoteHandPlatform = { readonly os: string; readonly arch: string };
 
-/** One connected server as the proxy tools see it. The desktop main process builds it from its Host connection directory. */
+export type RemoteHandViewer = { readonly kind: "ordinary" } | { readonly kind: "coordinator"; readonly spaceId: string } | { readonly kind: "none" };
+
+/** Snapshot of a service and the current pairing, supplied by the connection plugin. */
 export type RemoteHandServer = {
   readonly serverId: string;
   readonly serverName: string;
-  /** Fixed at pairing; the tool name prefix. */
-  readonly prefix: string;
+  readonly pairingId: string;
+  readonly shortId: string;
+  /** The lender allows new requests. Existing calls can still settle when false. */
+  readonly sharing: boolean;
   /** Connected right now. */
   readonly online: boolean;
-  /** 「给本机会话使用」 switch. Off: no proxy tools. */
+  /** 「给本机会话使用」 switch. */
   readonly enabled: boolean;
-  /**
-   * Spaces in which this server is a member in hand mode (server Agent design 12). Its tools are registered when this is
-   * non-empty even with the switch off, and only that Space's coordinator sees them then.
-   */
+  /** Only Spaces where the default member of this service is in hand mode. */
   readonly handSpaces?: readonly string[];
   readonly platform: RemoteHandPlatform;
   readonly workspaceRoot: string;
@@ -25,7 +26,7 @@ export type RemoteHandServer = {
   readonly tools: readonly HandToolDescriptor[];
 };
 
-export type RemoteHandMethod = "hand.evaluate" | "hand.call" | "hand.cancel" | "hand.result";
+export type RemoteHandMethod = "hand.evaluate" | "hand.call" | "hand.cancel" | "hand.result" | "hand.readOutput";
 
 export type RemoteHandPorts = {
   /** Servers that have the hand capability, online or not (a server that went offline stays here with `online: false`). */
@@ -33,7 +34,7 @@ export type RemoteHandPorts = {
   /** Fires when the list, a tool list, an online state or a switch changed. Returns the unsubscribe function. */
   subscribe(listener: () => void): () => void;
   /** Calls one `hand.*` method on a server. Rejects when the server is offline or the connection drops. */
-  call(serverId: string, method: RemoteHandMethod, params: Readonly<Record<string, unknown>>): Promise<unknown>;
+  call(pairingId: string, method: RemoteHandMethod, params: Readonly<Record<string, unknown>>): Promise<unknown>;
   readonly dispose?: () => Promise<void>;
 };
 

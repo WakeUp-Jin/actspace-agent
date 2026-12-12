@@ -32,7 +32,7 @@ it("publishes only explicitly mounted global plugins and validates both registra
   remove();
   expect(dispatcher.capabilities()).toEqual({});
   const rpc = createHostRpc(options({}, { registry,  artifacts:{}, hand:{}, resolveArtifact:vi.fn() }));
-  expect(Object.keys(rpc.capabilities())).toHaveLength(47);
+  expect(Object.keys(rpc.capabilities())).toHaveLength(48);
   const core = [
     "host.describe", "host.observe", "host.unobserve", "approvals.list", "approvals.decide",
     ...["archiveMany","browse","create","describeContextPanel","fork","getPreview","interruptSubagent",
@@ -42,7 +42,7 @@ it("publishes only explicitly mounted global plugins and validates both registra
     ...["abort","begin","finish","status","write"].map(x => "uploads."+x),
   ];
   const extras = {
-    hand:["hand.call","hand.cancel","hand.evaluate","hand.result","hand.tools"],
+    hand:["hand.call","hand.cancel","hand.evaluate","hand.readOutput","hand.result","hand.tools"],
     artifacts:["artifacts.describe","artifacts.read","files.reference"],
     resolveArtifact:["artifacts.resolvePath"],
   };

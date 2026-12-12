@@ -99,6 +99,7 @@ export type HandOperation =
   | { method: "hand.changed" | "hand.tools"; params: Record<string, never> }
   | { method: "hand.evaluate"; params: Hand.HandEvaluateParams }
   | { method: "hand.call"; params: Hand.HandCallParams }
+  | { method: "hand.readOutput"; params: Hand.HandReadOutputParams }
   | { method: "hand.result"; params: Hand.HandResultParams }
   | { method: "hand.cancel"; params: Hand.HandCancelParams };
 export function isHandOperation(v: unknown): v is HandOperation {
@@ -106,7 +107,7 @@ export function isHandOperation(v: unknown): v is HandOperation {
       !v.params || typeof v.params !== "object" || Array.isArray(v.params)) return false;
   switch (v.method) {
     case "hand.changed": case "hand.tools": return Object.keys(v.params).length === 0;
-    case "hand.evaluate": case "hand.call": case "hand.result": case "hand.cancel": return true;
+    case "hand.evaluate": case "hand.call": case "hand.result": case "hand.cancel": case "hand.readOutput": return true;
     default: return false;
   }
 }

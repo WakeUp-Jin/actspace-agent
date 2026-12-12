@@ -1,4 +1,5 @@
 import { realpathSync } from 'node:fs';
+import "./fixtures/v3-hand.mjs";
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';

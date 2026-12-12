@@ -33,7 +33,7 @@ it("refreshes a cleared default on the existing connection", async () => {
   };
   const peers = new PeerLinks({ hostId: "a", add: () => () => {}, publish() {} }, credentials);
   const registry = new RemoteHostRegistry(credentials, "test", peers);
-  const directory = new RemoteHandDirectory();
+  const directory = new RemoteHandDirectory(peers);
   const events = vi.spyOn(registry, "subscribeEvents");
   vi.spyOn(registry, "list").mockReturnValue([{ id: "h", hostId: "h", name: "server",
     state: "connected", endpoint: { kind: "wss", url: "wss://127.0.0.1" } }]);

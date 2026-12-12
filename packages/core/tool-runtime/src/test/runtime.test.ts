@@ -623,7 +623,7 @@ describe("Tool Runtime execution contract", () => {
         return { artifactId: "full-1", mediaType: input.mediaType, size: input.bytes.byteLength, sha256: "digest" };
       },
     });
-    expect(stored).toEqual([{ text: full.replace("token-abcdefgh", "[REDACTED]"), mediaType: "text/plain", owner: { sessionId: "session-1", callId: "big", pluginId: "plugin.test", name: "read" } }]);
+    expect(stored).toEqual([{ text: full.replace("token-abcdefgh", "[REDACTED]"), mediaType: "text/plain", owner: { sessionId: "session-1", callId: "big", pluginId: "plugin.test", name: "read", purpose: "full-output" } }]);
     // 结果是失败还是成功不变；截短的是提交进会话记录的那一份。
     expect(result).toMatchObject({ status: "failed", failure: { code: "PLUGIN_FAILED", message: "boom" }, artifacts: [{ artifactId: "full-1" }] });
     expect(commits).toEqual([result]);

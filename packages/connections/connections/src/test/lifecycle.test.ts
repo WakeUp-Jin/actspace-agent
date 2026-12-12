@@ -540,13 +540,15 @@ it("buffers the first adjacent delta, ignores a late reused ID and preserves the
 });
 
 it("waits for the actual profile before rebuilding hand membership and watching subsequent changes", async () => {
-  let active = false, member = true;
-  let ready!: () => void, change!: (event:{ type:string }) => void;
+  let active = false;
+  let ready!: () => void, change!: (event:{ type:string; members: unknown[] }) => void;
+  let listChange!: (event: unknown) => void;
+  const first = {location:"server",serverMode:"hand",agentId:"imported",address:{hostId:"remote",agentId:"agt_main"},binding:{hostId:"remote",agentId:"agt_main",pairingId:"p",spaceId:"sp"}};
   const unwatch = vi.fn(), syncServerAgents = vi.fn();
   const space = {
     list: vi.fn(async () => [{id:"sp",state:"active"}]),
-    get: async () => ({members:member ? [{location:"server",serverMode:"hand",agentId:"imported",address:{hostId:"remote",agentId:"agt_main"}}] : []}),
-    observeAll: () => unwatch,
+    get: async () => ({space:{state:"active"},members:[first]}),
+    observeAll: (listener:typeof listChange) => { listChange = listener; return unwatch; },
     observe: (_id:string,listener:typeof change) => { change = listener; return unwatch; },
   };
   const service = createConnections({
@@ -562,14 +564,21 @@ it("waits for the actual profile before rebuilding hand membership and watching 
     expect(space.list).not.toHaveBeenCalled();
     active = true;
     ready(); ready();
-    await vi.waitFor(() => expect(service.handSpaces.handSpacesOf("remote")).toEqual(["sp"]));
+    await vi.waitFor(() => expect(service.handSpaces.handSpacesOf("p")).toEqual(["sp"]));
+    expect(service.handSpaces.handSpacesOf("other-pairing")).toEqual([]);
     expect(space.list).toHaveBeenCalledOnce();
     expect(syncServerAgents).not.toHaveBeenCalled(); // An offline link cannot supply a complete list.
-    member = false;
-    change({type:"members-changed"});
-    await vi.waitFor(() => expect(service.handSpaces.handSpacesOf("remote")).toEqual([]));
+    listChange({type:"updated",summary:{id:"sp",state:"active",awaitingDecision:1}});
+    expect(service.handSpaces.handSpacesOf("p")).toEqual(["sp"]);
+    change({type:"members-changed",members:[{...first,address:{...first.address,agentId:"agt_second"}}]});
+    expect(service.handSpaces.handSpacesOf("p")).toEqual([]);
+    change({type:"members-changed",members:[first]});
+    expect(service.handSpaces.handSpacesOf("p")).toEqual(["sp"]);
+    listChange({type:"removed",id:"sp"});
+    expect(service.handSpaces.handSpacesOf("p")).toEqual([]);
+    expect(space.list).toHaveBeenCalledOnce();
   } finally { await service.dispose(); }
-  expect(unwatch).toHaveBeenCalledTimes(4);
+  expect(unwatch).toHaveBeenCalledTimes(2);
 });
 
 it("retries a failed release even after downstream disconnect and leaves another client attached", async () => {

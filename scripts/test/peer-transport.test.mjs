@@ -55,7 +55,7 @@ test("tools check the current pairing ceiling and switch, including after redial
   const invoke = (method, params = {}) => a.service.remote.call(b.hostId, method, params);
   assert.equal((await invoke("hand.tools")).digest, "one");
   await waitForPeer(() => a.service.hands.servers().some(s => s.digest === "one"), "tool directory");
-  const input = { sessionId: "s", toolName: "read", arguments: {}, permissionMode: "full-access" };
+  const input = { sessionId: "s", callId: "c", toolName: "read", arguments: {}, permissionMode: "full-access" };
   assert.equal((await invoke("hand.evaluate", input)).decision, "allow");
   assert.equal(calls[0].id, pairingId);
   assert.equal(calls[0].read(), "default");
@@ -63,7 +63,7 @@ test("tools check the current pairing ceiling and switch, including after redial
   assert.equal(calls[0].read(), "full-access");
   await set(b, pairingId, defaults);
   assert.throws(calls[0].read, { kind: "FORBIDDEN" });
-  await waitForPeer(() => !a.service.hands.servers().length, "withdraw tools");
+  await waitForPeer(() => !a.service.hands.servers().some(s => s.sharing || s.tools.length), "withdraw tools");
   await assert.rejects(invoke("hand.tools"), { kind: "FORBIDDEN" });
   await assert.rejects(invoke("hand.evaluate", input), { kind: "FORBIDDEN" });
   assert.equal(calls.length, 1);
@@ -86,7 +86,7 @@ test("tools check the current pairing ceiling and switch, including after redial
   assert.deepEqual(await get(b, next), enabled);
 });
 
-test("reverse tools borrow only through the paired socket and cannot grant approval", async t => {
+test("reverse tools use the paired socket and reject unbound grants", async t => {
   const invocations = [];
   const state = [];
   const hand = {
@@ -105,17 +105,18 @@ test("reverse tools borrow only through the paired socket and cannot grant appro
   await assert.rejects(invoke("hand.tools"), denied);
   await set(a, pairingId, { ...defaults, tools: true });
   assert.equal((await invoke("hand.tools")).digest, "reverse");
-  const input = { sessionId: "s", toolName: "read", arguments: {}, permissionMode: "full-access" };
+  const input = { sessionId: "s", callId: "c", toolName: "read", arguments: {}, permissionMode: "full-access" };
   const ref = { sessionId: "s", callId: "c" };
-  const call = { ...input, ...ref, turnId: "t", stepId: "st", approved: false };
+  const call = { ...input, ...ref, turnId: "t", stepId: "st", evaluationId: "one", decision: { kind: "unneeded", digest: "action" } };
   assert.equal((await invoke("hand.evaluate", input)).decision, "allow");
   assert.equal((await invoke("hand.call", call)).callId, "c");
-  await assert.rejects(invoke("hand.call", { ...call, approved: true }), denied);
-  await assert.rejects(invoke("hand.call", { ...call, sessionGrant: { suggestionId: "grant" } }), denied);
+  await assert.rejects(invoke("hand.call", { ...call, approved: true }), /Reverse service operation failed/);
+  await assert.rejects(invoke("hand.call", { ...call, sessionGrant: { suggestionId: "grant" } }), /Reverse service operation failed/);
   assert.deepEqual(invocations, [[pairingId, "default"], [pairingId, "default"]]);
   assert.equal((await invoke("hand.result", ref)).found, false);
   await set(a, pairingId, defaults);
-  await assert.rejects(invoke("hand.result", ref), denied);
+  assert.deepEqual(await invoke("hand.result", ref), { found: false });
+  await assert.rejects(invoke("hand.readOutput", { sessionId: "s", id: "out" }), denied);
   assert.equal((await invoke("hand.cancel", ref)).cancelled, true);
   await a.service.remote.reconnect(pairingId);
   await waitForPeer(() => state.length === 3, "hand reconnection");

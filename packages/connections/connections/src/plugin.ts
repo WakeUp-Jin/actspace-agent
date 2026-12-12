@@ -46,10 +46,7 @@ export function createConnections(methods: Registry, options: ConnectionOptions)
   };
   methods.peerAccess = access;
   const remote = new RemoteHostRegistry(credentials, options.appVersion, peers);
-  const hands = new RemoteHandDirectory();
-  peers.onToolsChanged = peer => {
-    if (peer.direction === "acceptor") hands.refresh(peer.hostId);
-  };
+  const hands = new RemoteHandDirectory(peers);
   const handSpaces = new HandSpaces(options.services ?? (() => ({})), hands);
   const forwarding = new Forwarding({
     reverseOnly: host => peers.online().some(p => p.hostId === host && p.direction === "initiator"),

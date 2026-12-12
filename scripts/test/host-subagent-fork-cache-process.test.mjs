@@ -30,7 +30,7 @@ const call = (id, name, args) => ({ role: 'assistant', tool_calls: [{ index: 0, 
 
 // S4 缓存一致：父会话两步之后在第三步调用 agent_fork；fork 的首个请求与父会话第三步的请求，
 // 系统提示词、工具定义、模型与边界之前的消息逐项相同（agent-subagent-runtime.md「Fork」）。
-test('a forked subagent sends its first request with the parent\'s prompt, tools and message prefix', { timeout: 60000 }, async () => {
+test('a forked subagent sends its first request with the parent\'s prompt, permitted tools and message prefix', { timeout: 60000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'host-fork-cache-'));
   const workspace = join(root, 'workspace'); await mkdir(workspace);
   await writeFile(join(workspace, 'a.txt'), 'alpha'); await writeFile(join(workspace, 'b.txt'), 'beta');
@@ -81,10 +81,13 @@ test('a forked subagent sends its first request with the parent\'s prompt, tools
     const fork = bodies.find(body => isFork(body) && toolMessages(body) === 2);
     assert.ok(parent && fork, `expected a parent step-3 request and a fork request, got ${bodies.length} requests`);
     assert.ok(parent.tools.some(tool => tool.function.name === 'agent_fork'), 'the parent can fork');
-    // Same system prompt, same tool definitions in the same order, same model and options.
-    assert.deepEqual(fork.tools, parent.tools);
+    // Forks cannot borrow. All remaining definitions retain their order.
+    const hand = tool => tool.function.name === 'remote_hand';
+    assert.equal(parent.tools.filter(hand).length, 1);
+    assert.equal(fork.tools.some(hand), false);
+    assert.deepEqual(fork.tools, parent.tools.filter(tool => !hand(tool)));
     assert.equal(fork.model, parent.model);
-    for (const key of Object.keys(parent).filter(key => key !== 'messages')) assert.deepEqual(fork[key], parent[key], `request field ${key}`);
+    for (const key of Object.keys(parent).filter(key => key !== 'messages' && key !== 'tools')) assert.deepEqual(fork[key], parent[key], `request field ${key}`);
     assert.ok(['system', 'developer'].includes(parent.messages[0].role), 'the request opens with the system prompt');
     assert.deepEqual(fork.messages[0], parent.messages[0]);
     // Every message up to the step-2 tool result is identical; the fork then adds its own task.

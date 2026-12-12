@@ -112,6 +112,7 @@ export interface HostRpcOptions {
   uploads: HostUploads;
   resolveArtifact?: import("./node-ports/artifact-store.js").NodeArtifactStore["resolveForSession"];
   artifacts?: import("./artifacts.js").HostArtifacts;
+  readHandOutput?: import("./node-ports/artifact-store.js").NodeArtifactStore["readRangeForSession"];
   output: import("./live-output.js").HostLiveOutput;
   state(): "ready" | "draining" | "blocked";
   /** Sessions with a running Run; `activity` host events carry later changes. */
@@ -169,12 +170,10 @@ export class HostRpc {
     }
     const run = this.registry.resolve(method);
     if (policy.revision) stringParam(params, "expectedRevision", 256);
-    if (method.startsWith("hand.") && method !== "hand.cancel" && context.peer &&
+    // Closing a share stops admission and artifact reads. Existing calls can still settle by their original key.
+    if (method.startsWith("hand.") && method !== "hand.cancel" && method !== "hand.result" && context.peer &&
         !this.registry.peerAccess?.policy(context.deviceId).tools)
       throw new HostError("FORBIDDEN", "Tool sharing disabled");
-    if (method === "hand.call" && context.peer?.direction === "acceptor" &&
-        (params.approved !== false || params.sessionGrant !== undefined))
-      throw new HostError("FORBIDDEN", "A reverse request cannot grant approval");
     if (method === "sessions.archiveMany" && Array.isArray(params.sessionIds)) {
       for (const sessionId of new Set(params.sessionIds))
         await this.#allowWrite(stringParam({ sessionId }, "sessionId", 128));

@@ -35,8 +35,10 @@ export function fakeTools(names: readonly string[] = ["read_file", "bash", "pres
     callId: input.callId, pluginId: `plugin.${input.name}`, name: input.name, status, summary, modelOutput: [{ type: "text", text: summary }], detail: [], artifacts: [],
     registrationId: "r", definitionVersion: 1, definitionDigest: "d", finalizerFailures: [], dispatched: true,
   }) as ToolExecutionResult;
+  const registrations = definitions.map(definition => ({ definition, registrationId: definition.name, permission: {} }));
   const tools = {
     registry: {
+      capture: (name: string) => registrations.find(registration => registration.definition.name === name),
       listDefinitions: () => definitions,
       onChange: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
     },
@@ -47,18 +49,22 @@ export function fakeTools(names: readonly string[] = ["read_file", "bash", "pres
         const done = new Promise<ToolExecutionResult>(resolve => { release = resolve; });
         const cancelled: FakeCall["cancelled"] = {};
         const call: FakeCall = { input, environment, cancelled, finish: status => release(result(input, status ?? "completed")) };
-        calls.push(call);
+        const admit = async () => environment.confirmAdmission!({
+          args: input.arguments as Record<string, string>, resources: [], summaries: [],
+          decision: stageResult === "ask" ? "ask" : "allow", byGrant: false, mode: "default",
+          reasons: [{ code: "outside-workspace", message: "outside", risk: "medium", reusable: true }],
+          suggestions: [{ suggestionId: "sg-1" } as never],
+        });
         input.signal?.addEventListener("abort", () => release(result(input, "aborted", "Cancelled.")), { once: true });
         return {
           stage: async () => {
-            if (stageResult === "ask") {
-              await environment.journal?.recordPermission?.("permission/asked", { requestId: "ask-1", reasons: [{ code: "outside-workspace", message: "outside" }], resources: [], grantSuggestions: [], supportedLifetimes: ["once"] } as never);
-              return { kind: "result", result: result(input, "denied", "denied") };
-            }
-            if (stageResult === "deny") return { kind: "result", result: { ...result(input, "denied", "blocked"), failure: { code: "POLICY_DENIED", message: "blocked", retryable: false, phase: "admit" } } };
+            if (stageResult !== "deny") { calls.push(call); await admit(); }
+            if (stageResult === "deny") return { kind: "terminal", result: { ...result(input, "denied", "blocked"), failure: { code: "POLICY_DENIED", message: "blocked", retryable: false, phase: "admit" } } };
             return { kind: "body" };
           },
           execute: async () => {
+            if (!await admit()) return result(input, "denied");
+            calls.push(call);
             if (input.name !== "bash") return result(input, "completed");
             const outcome = await done;
             await environment.journal.commitResult(outcome);

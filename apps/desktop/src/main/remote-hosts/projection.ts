@@ -1,5 +1,6 @@
 import type { RuntimeDesktopSessionProjection, RuntimeEventWindow, RuntimeSessionObservation, RuntimeSessionSnapshot } from "@actspace/shared/runtime-v2";
 import { remoteSessionKey } from "./session-router";
+import { displayCall } from "./hand-presentation";
 import { hasHistoryGeneration } from "@actspace/shared/host-protocol";
 
 function validCursor({ fromSeq, beforeSeq }: RuntimeEventWindow) {
@@ -44,12 +45,15 @@ export async function fullConversation(read: (beforeSeq?: number) => Promise<Run
       deferredDetails: windows.flatMap(w => w.deferredDetails ?? []) } };
 }
 
-/** Rewrite projection identities only. User content and tool arguments are opaque data. */
+/** Project a display copy. The cached service record keeps its original identity. */
 export function desktopRemoteObservation(hostId: string, value: RuntimeSessionObservation): RuntimeSessionObservation {
-  if (!hostId) return value;
+  if (!hostId) {
+    if (!value.window || !value.window.events.some(event => event.type === "tool/call")) return value;
+    return { ...value, window: { ...value.window, events: value.window.events.map(displayCall) } };
+  }
   const key = remoteSessionKey({ hostId, sessionId: value.sessionId });
   return { ...value, sessionId: key, snapshot: remoteSnapshot(hostId, value.snapshot), projection: { ...value.projection, sessionId: key },
-    ...(value.window ? { window: { ...value.window, events: value.window.events.map(event => ({ ...event, sessionId: key })),
+    ...(value.window ? { window: { ...value.window, events: value.window.events.map(event => ({ ...displayCall(event), sessionId: key })),
       deferredDetails: value.window.deferredDetails?.map(detail => ({ ...detail, sessionId: key })) } } : {}),
   };
 }

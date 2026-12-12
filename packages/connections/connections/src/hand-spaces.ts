@@ -1,4 +1,4 @@
-import { DEFAULT_AGENT_ID, type SpaceDetail, type SpaceSummary } from "@actspace/shared";
+import { DEFAULT_AGENT_ID, type SpaceChange, type SpaceDetail, type SpaceListChange, type SpaceSummary } from "@actspace/shared";
 import type { RemoteHandDirectory } from "./hand-directory.js";
 
 export type ServerAgentRoster = Pick<import("@actspace/shared").RosterService, "list" | "observe"> & {
@@ -11,93 +11,96 @@ export type ServerAgentRoster = Pick<import("@actspace/shared").RosterService, "
 export type ServerAgentSpaces = {
   list(): Promise<readonly SpaceSummary[]>;
   get(spaceId: string): Promise<SpaceDetail | null>;
-  observe(spaceId: string, listener: (change: { readonly type: string }) => void): () => void;
-  observeAll(listener: (change: { readonly type: string }) => void): () => void;
+  observe(spaceId: string, listener: (change: SpaceChange) => void): () => void;
+  observeAll(listener: (change: SpaceListChange) => void): () => void;
 };
 export type ServerAgentServices = { readonly roster?: ServerAgentRoster; readonly space?: ServerAgentSpaces };
 
 export class HandSpaces {
-  readonly #handSpaces = new Map<string, ReadonlySet<string>>();
-  #spaceWatchers: Array<() => void> = [];
-  #profileReady = false;
-  #queue = Promise.resolve();
+  readonly #handSpaces = new Map<string, Set<string>>();
+  readonly #watches = new Map<string, { stop: () => void; pairings: Set<string> }>();
+  #stopList?: () => void;
   constructor(
     private services: () => ServerAgentServices,
     private directory: RemoteHandDirectory,
   ) {}
-  handSpacesOf(hostId: string): readonly string[] {
-    return [...(this.#handSpaces.get(hostId) ?? [])];
+  handSpacesOf(pairingId: string): readonly string[] {
+    return [...(this.#handSpaces.get(pairingId) ?? [])];
   }
   profileReady() {
-    if (this.#profileReady) return;
-    this.#profileReady = true;
-    this.#enqueue(() => this.#refreshHandSpaces());
+    const space = this.services().space;
+    if (!space || this.#stopList) return;
+    // Subscribe first. Never let an older list or detail overwrite a live membership change.
+    let loading = true;
+    const changed = new Set<string>();
+    const stop = space.observeAll(change => {
+      const id = change.type === "removed" ? change.id : change.summary.id;
+      if (loading) changed.add(id);
+      if (change.type === "removed" || change.summary.state !== "active") this.#remove(id);
+      else this.#watch(space, id);
+    });
+    this.#stopList = stop;
+    void space.list().then(rows => {
+      if (this.#stopList !== stop) return;
+      for (const row of rows) {
+        if (!changed.has(row.id) && row.state === "active") this.#watch(space, row.id);
+      }
+    }).catch(() => {}).finally(() => { loading = false; changed.clear(); });
   }
   dispose() {
-    this.#profileReady = false;
-    this.#unwatchSpaces();
-  }
-  #enqueue(task: () => Promise<void>) {
-    this.#queue = this.#queue.then(task).catch(() => {});
-  }
-  #unwatchSpaces(): void {
-    for (const stop of this.#spaceWatchers.splice(0)) {
-      try {
-        stop();
-      } catch {
-        /* the service is gone */
-      }
-    }
-  }
-
-  /** 重读每个 Space 的成员，找出把服务器当手用的；变了就让手的目录推一次变化。 */
-  async #refreshHandSpaces(): Promise<void> {
-    const space = this.services().space;
-    if (space === undefined || !this.#profileReady) return;
-    const next = new Map<string, Set<string>>();
-    const summaries = await space.list();
-    for (const summary of summaries) {
-      if (summary.state !== "active") continue;
-      const detail = await space.get(summary.id).catch(() => null);
-      for (const member of detail?.members ?? []) {
-        if (member.location !== "server" || member.serverMode !== "hand") continue;
-        if (member.address?.agentId !== DEFAULT_AGENT_ID) continue;
-        const hostId = member.address.hostId;
-        if (hostId === null) continue;
-        let spaces = next.get(hostId);
-        if (spaces === undefined) {
-          spaces = new Set();
-          next.set(hostId, spaces);
-        }
-        spaces.add(summary.id);
-      }
-    }
-    if (!this.#profileReady) return;
-    const changed = !sameIndex(this.#handSpaces, next);
+    this.#stopList?.();
+    this.#stopList = undefined;
+    for (const { stop } of this.#watches.values()) stop();
+    this.#watches.clear();
     this.#handSpaces.clear();
-    for (const [hostId, spaces] of next) this.#handSpaces.set(hostId, spaces);
-    this.#watchSpaces(space, summaries);
-    if (changed) this.directory.touch();
   }
 
-  #watchSpaces(space: ServerAgentSpaces, summaries: readonly SpaceSummary[]): void {
-    this.#unwatchSpaces();
-    const refresh = () => this.#enqueue(() => this.#refreshHandSpaces());
-    this.#spaceWatchers.push(space.observeAll(refresh));
-    for (const summary of summaries)
-      this.#spaceWatchers.push(
-        space.observe(summary.id, (change) => {
-          if (change.type === "members-changed" || change.type === "space-changed") refresh();
-        }),
-      );
+  #remove(id: string) {
+    const watch = this.#watches.get(id);
+    if (!watch) return;
+    this.#replace(id, []);
+    this.#watches.delete(id);
+    watch.stop();
   }
-}
 
-function sameIndex(a: ReadonlyMap<string, ReadonlySet<string>>, b: ReadonlyMap<string, ReadonlySet<string>>): boolean {
-  if (a.size !== b.size) return false;
-  for (const [hostId, spaces] of a) {
-    const other = b.get(hostId);
-    if (other === undefined || other.size !== spaces.size || [...spaces].some((id) => !other.has(id))) return false;
+  #watch(space: ServerAgentSpaces, id: string) {
+    if (this.#watches.has(id)) return;
+    let updated = false;
+    const stop = space.observe(id, change => {
+      if (change.type === "members-changed") {
+        updated = true;
+        this.#replace(id, change.members);
+      } else if (change.type === "space-changed" && change.space.state !== "active") this.#remove(id);
+    });
+    const watch = { stop, pairings: new Set<string>() };
+    this.#watches.set(id, watch);
+    void space.get(id).then(detail => {
+      if (!updated && this.#watches.get(id) === watch && detail?.space.state === "active") this.#replace(id, detail.members);
+    }).catch(() => {});
   }
-  return true;
+
+  #replace(id: string, members: SpaceDetail["members"]) {
+    const watch = this.#watches.get(id);
+    if (!watch) return;
+    const next = new Set<string>();
+    for (const member of members) {
+      if (member.location !== "server" || member.serverMode !== "hand" || member.address?.agentId !== DEFAULT_AGENT_ID) continue;
+      const binding = member.binding;
+      if (binding?.agentId === DEFAULT_AGENT_ID && binding.hostId === member.address.hostId && binding.spaceId === id)
+        next.add(binding.pairingId);
+    }
+    if (next.size === watch.pairings.size && [...next].every(key => watch.pairings.has(key))) return;
+    for (const key of watch.pairings) {
+      const spaces = this.#handSpaces.get(key);
+      spaces?.delete(id);
+      if (!spaces?.size) this.#handSpaces.delete(key);
+    }
+    for (const key of next) {
+      const spaces = this.#handSpaces.get(key) ?? new Set<string>();
+      spaces.add(id);
+      this.#handSpaces.set(key, spaces);
+    }
+    watch.pairings = next;
+    this.directory.touch();
+  }
 }

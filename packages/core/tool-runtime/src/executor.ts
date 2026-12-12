@@ -4,6 +4,7 @@ import type { ToolFailure } from "./errors.js";
 
 import type { ToolResource } from "./permission/types.js";
 import type { PermissionMode } from "@actspace/shared/runtime-v2";
+import type { HandOrigin, HandEvaluateResult, HandCallParams } from "@actspace/shared/host-protocol";
 
 export type ToolArtifactRef = {
   readonly artifactId: string;
@@ -15,6 +16,7 @@ export type ToolArtifactRef = {
 export type SessionArtifactResolver = (sessionId: string, artifactId: string) => Promise<{ readonly path: string; readonly mediaType: string }>;
 
 export type ToolArtifactOwner = {
+  readonly purpose?: "full-output";
   readonly sessionId: string;
   readonly callId: string;
   readonly pluginId: string;
@@ -62,6 +64,12 @@ export type ToolProgressUpdate = {
   readonly deletions?: number;
 };
 
+export type HandReview = {
+  readonly origin: HandOrigin;
+  readonly evaluation: Extract<HandEvaluateResult, { decision: "ask" }>;
+  readonly mode: PermissionMode;
+};
+export type HandApproval = Pick<HandCallParams, "decision" | "sessionGrant"> | ToolFailure | "mode-changed";
 export type ToolExecutionContext = {
   readonly pluginId: string;
   readonly name: string;
@@ -70,6 +78,10 @@ export type ToolExecutionContext = {
   readonly workspaceRoot: string;
   readonly contextGeneration?: number;
   readonly permissionMode?: PermissionMode;
+  /** Read again before dispatch, after approval or reconnect. */
+  readonly remoteHandViewer?: () => { kind: "ordinary" } | { kind: "coordinator"; spaceId: string } | { kind: "none" };
+  readonly currentPermissionMode?: () => PermissionMode;
+  readonly reviewHand?: (review: HandReview) => Promise<HandApproval>;
   readonly admittedResources?: readonly ToolResource[];
   readonly agentRunId: string;
   readonly turnId: string;

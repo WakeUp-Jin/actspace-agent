@@ -1,8 +1,11 @@
-import type { HostResult } from "@actspace/shared/host-protocol";
+import { createHash } from "node:crypto";
+import type { PeerLinks } from "./peers.js";
+import { isHandOperation } from "@actspace/shared/host-protocol";
+import type { HostResult, PeerIdentity } from "@actspace/shared/host-protocol";
 type RemoteHandView = HostResult<"hosts.handList">[number];
-import type { HandToolsResult, HostConnection, HostDescribeResult, HostEvent } from "@actspace/shared/host-protocol";
+import type { HandToolsResult, HostDescribeResult, HostEvent } from "@actspace/shared/host-protocol";
 
-import { checkProxyToolName, type RemoteHandPorts, type RemoteHandServer } from "@actspace/tool-remote-hand";
+import type { RemoteHandPorts, RemoteHandServer } from "@actspace/tool-remote-hand";
 import type { RemoteHostRegistry } from "./registry.js";
 
 type HostState = {
@@ -16,18 +19,14 @@ type HostState = {
   wasConnected: boolean;
 };
 
-/**
- * What the desktop knows about each connected server beyond the connection itself: `host.describe` (hand or Agent, models),
- * the `hand.tools` list, and the user's switch. It feeds two readers: the Host port the proxy tools (`tool-remote-hand`) use
- * to register one tool per remote tool, and the settings list (`RemoteHandView`).
- *
- * The runtime boots before the registry exists, so `ports()` can be handed out first and starts empty; `attach()` fills it.
- */
+/** One catalog per pairing, shared across all instances. No schema or registry changes on reconnect. */
 export class RemoteHandDirectory {
+  readonly #reverse = new Map<string, { server?: RemoteHandServer; online: boolean; load: number }>();
+  constructor(private readonly peers: PeerLinks) {}
   readonly #hosts = new Map<string, HostState>();
   readonly #listeners = new Set<() => void>();
   /** Spaces in which a server is a hand-mode member; the Space side fills it (`HandSpaces`). */
-  #handSpaces: (hostId: string) => readonly string[] = () => [];
+  #handSpaces: (pairingId: string) => readonly string[] = () => [];
   #registry: RemoteHostRegistry | undefined;
   #detach: (() => void) | undefined;
 
@@ -36,17 +35,54 @@ export class RemoteHandDirectory {
     this.#registry = registry;
     const stopChanges = registry.subscribe(() => this.#onConnections());
     const stopEvents = registry.subscribeEvents((hostId, event) => this.#onEvent(hostId, event));
-    this.#detach = () => { stopChanges(); stopEvents(); };
+    const stopPeers = this.peers.subscribe((peer, state) => {
+      if (peer.direction !== "initiator" || state === "policy") return;
+      const id = peer.pairingId;
+      if (state === "removed") this.#reverse.delete(id);
+      else if (state === "online") void this.#loadReverse(peer);
+      else {
+        const row = this.#reverse.get(id);
+        if (row) { row.online = false; row.load++; }
+      }
+      this.#notify();
+    });
+    this.peers.onToolsChanged = peer => {
+      if (peer.direction === "acceptor") this.refresh(peer.hostId);
+      else void this.#loadReverse(peer);
+    };
+    this.#detach = () => {
+      stopChanges(); stopEvents(); stopPeers(); delete this.peers.onToolsChanged;
+      this.#reverse.clear();
+    };
     this.#onConnections();
   }
 
   dispose(): void { this.#detach?.(); this.#detach = undefined; this.#registry = undefined; this.#listeners.clear(); }
 
+  async #loadReverse(peer: PeerIdentity) {
+    const { pairingId, hostId } = peer;
+    const row = this.#reverse.get(pairingId) ?? { online: true, load: 0, server: undefined };
+    this.#reverse.set(pairingId, row);
+    row.online = true;
+    const load = ++row.load;
+    if (row.server) row.server = { ...row.server, sharing: false, tools: [] };
+    this.#notify();
+    try {
+      const tools = await this.peers.request(pairingId, { method: "hand.tools", params: {} }) as HandToolsResult;
+      if (load !== row.load || this.#reverse.get(pairingId) !== row || !tools.hostName || !tools.platform) return;
+      row.server = serverOf(hostId, pairingId, tools.hostName, true, true, tools.platform, tools, []);
+    } catch {
+      // Reverse sharing is opt-in. Keep only the route needed for outstanding calls.
+      if (load !== row.load) return;
+    }
+    this.#notify();
+  }
+
   /** The last `host.describe` of a server, kept across disconnects; undefined before the first read. */
   describe(hostId: string): HostDescribeResult | undefined { return this.#hosts.get(hostId)?.describe; }
 
   /** Tells the directory which Spaces use a server as a hand, and announces a change in them. */
-  setHandSpaces(provider: (hostId: string) => readonly string[]): void { this.#handSpaces = provider; }
+  setHandSpaces(provider: (pairingId: string) => readonly string[]): void { this.#handSpaces = provider; }
   touch(): void { this.#notify(); }
 
   /** How many times `host.describe` has been (re)read for this server; 0 when unknown. */
@@ -148,16 +184,15 @@ export class RemoteHandDirectory {
     return registry.list().map((connection): RemoteHandView => {
       const state = this.#hosts.get(connection.hostId);
       const pref = prefs.get(connection.id);
-      const prefix = pref?.prefix ?? "";
       const describe = state?.describe;
       return {
         connectionId: connection.id, hostId: connection.hostId, name: connection.name,
         role: describe?.role ?? null,
         hand: describe?.capabilities.hand === true,
         enabled: describe?.capabilities.hand === true && this.#enabled(connection.hostId, pref?.handEnabled),
-        prefix,
+        prefix: "", // Fixed bridge shape. No tool-name prefix.
         toolsState: state?.toolsState ?? "none",
-        tools: (state?.tools?.tools ?? []).map(tool => { const checked = checkProxyToolName(prefix, tool.name); return { name: tool.name, proxyName: checked.name, status: checked.ok ? "ok" : checked.reason }; }),
+        tools: (state?.tools?.tools ?? []).map(({ name }) => ({ name, proxyName: name, status: "ok" })),
         sandbox: state?.tools?.sandbox ?? null,
         canSetModel: this.#registry?.supports(connection.hostId,"modelConnections.create") === true,
         modelCount: describe?.models.length ?? 0,
@@ -175,28 +210,38 @@ export class RemoteHandDirectory {
     for (const connection of registry.list()) {
       const state = this.#hosts.get(connection.hostId);
       const pref = prefs.get(connection.id);
-      if (state?.describe?.capabilities.hand !== true || state.tools === undefined || !pref?.prefix) continue;
-      servers.push(serverOf(connection, pref.prefix, this.#enabled(connection.hostId, pref.handEnabled), state.describe, state.tools, this.#handSpaces(connection.hostId)));
+      if (!state?.describe?.capabilities.hand || !pref || connection.state === "revoked") continue;
+      servers.push(serverOf(connection.hostId, connection.id, connection.name, connection.state === "connected",
+        this.#enabled(connection.hostId, pref.handEnabled), state.describe.platform, state.tools, this.#handSpaces(connection.id)));
+    }
+    for (const [id, row] of this.#reverse) {
+      if (row.server) servers.push({ ...row.server, online: row.online, handSpaces: this.#handSpaces(id) });
     }
     return servers;
   }
 
-  /** The port `tool-remote-hand` reads. `call` goes through the registry (the existing `HostClient.call`). */
   ports(): RemoteHandPorts {
     return {
       list: () => this.servers(),
       subscribe: listener => this.subscribe(listener),
-      call: (serverId, method, params) => {
-        const registry = this.#registry;
-        return registry === undefined ? Promise.reject(new Error("Host is offline")) : registry.call(serverId, method, params);
+      call: async (pairingId, method, params) => {
+        const peer = this.peers.identity(pairingId);
+        const request = { method, params };
+        if (!peer || !this.#registry || !isHandOperation(request)) throw new Error("Hand pairing unavailable");
+        if (peer.direction === "initiator") return this.peers.request(pairingId, request);
+        if (!this.#registry.list().some(c => c.id === pairingId && c.hostId === peer.hostId))
+          throw new Error("Hand pairing changed");
+        return this.#registry.call(peer.hostId, method, params);
       },
     };
   }
 }
 
-function serverOf(connection: HostConnection, prefix: string, enabled: boolean, describe: HostDescribeResult, tools: HandToolsResult, handSpaces: readonly string[]): RemoteHandServer {
+function serverOf(serverId: string, pairingId: string, serverName: string, online: boolean, enabled: boolean,
+  platform: RemoteHandServer["platform"], tools: HandToolsResult | undefined, handSpaces: readonly string[]): RemoteHandServer {
   return {
-    serverId: connection.hostId, serverName: connection.name, prefix, online: connection.state === "connected", enabled, handSpaces,
-    platform: describe.platform, workspaceRoot: tools.workspaceRoot, sandbox: tools.sandbox, digest: tools.digest, tools: tools.tools,
+    serverId, pairingId, serverName, shortId: "srv-" + createHash("sha256").update(serverId).digest("hex").slice(0, 12),
+    online, enabled, handSpaces, platform, sharing: !!tools,
+    workspaceRoot: tools?.workspaceRoot ?? "", sandbox: tools?.sandbox ?? false, digest: tools?.digest ?? "", tools: tools?.tools ?? [],
   };
 }

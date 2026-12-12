@@ -100,7 +100,10 @@ describe("V1 Host catalog", () => {
   it("derives unique recognized method names from the typed specs", () => {
     expect(HOST_PROTOCOL).toBe("actspace-host/2");
     expect(HOST_METHODS).toEqual(Object.keys(specs));
-    expect(new Set(HOST_METHODS).size).toBe(216);
+    expect(new Set(HOST_METHODS).size).toBe(217);
+    expect(HOST_METHODS.filter(method => method.startsWith("hand."))).toEqual([
+      "hand.tools", "hand.evaluate", "hand.call", "hand.readOutput", "hand.cancel", "hand.result",
+    ]);
     for (const method of HOST_METHODS) {
       const envelope = { jsonrpc: "2.0", id: 1, method, params: {} };
       expect(parseHostRequest(envelope)).toEqual(envelope);

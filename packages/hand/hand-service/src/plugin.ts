@@ -6,7 +6,7 @@ import { HAND_HOST_PORT_ID, type HandHostPort } from "./port.js";
 import { HandService, type HandHarness, type HandSessions } from "./service.js";
 
 export const HAND_SERVICE = serviceKey<HandService>("hand.service");
-/** Host 给手服务的端口（`actspace.host.hand`）。桌面端的 Host 不发布它。 */
+/** Host 给手服务的端口（`actspace.host.hand`）。 */
 export const HAND_HOST_PORT = serviceKey<HandHostPort>(HAND_HOST_PORT_ID);
 export const HAND_SESSIONS_VIEW = serviceView<HandSessions>(ACTSPACE_SERVICE_IDS.sessionRuntime);
 export const inject = Object.freeze(["session.runtime", "agent.runtime"]);
@@ -36,7 +36,7 @@ function acquireMainHarness(ctx: CordisContext): () => Promise<HandHarness> {
   };
 }
 
-/** 只有 Host 给了 `actspace.host.hand` 端口才提供手服务（桌面端没有这个端口）。 */
+/** 只有 Host 给了 `actspace.host.hand` 端口才提供手服务。 */
 export function apply(ctx: CordisContext): void {
   const port = getService(ctx, HAND_HOST_PORT);
   if (port === undefined) return;

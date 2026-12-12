@@ -103,7 +103,7 @@ export type PluginCatalogEntry = {
    * The main Agent form does not count them as missing.
    */
   readonly optionalTools?: readonly string[];
-  /** The entry registers tools at run time (the remote hand's proxy tools): the main Agent form lets all of them through. */
+  /** The entry registers tools at run time (e.g. Space member tools): the main Agent form lets all of them through. */
   readonly dynamicTools?: true;
 };
 
@@ -178,7 +178,7 @@ export const PLUGIN_CATALOG: readonly PluginCatalogEntry[] = Object.freeze([
   { id: "filesystem-write", manifest: fsWriteManifest, module: "@actspace/tool-fs-write/plugin", loaders: harness, directory: "fs", admitOnHost: true },
   { id: "web-tools", manifest: webManifest, module: "@actspace/tool-web/plugin", loaders: harness, directory: "web", admitOnHost: true, optionalTools: ["web_search"] },
   { id: "deep-search", manifest: deepSearchManifest, module: "@actspace/tool-deep-search/plugin", loaders: harness, directory: "web", admitOnHost: true },
-  { id: "remote-hand", manifest: remoteHandManifest, module: "@actspace/tool-remote-hand/plugin", loaders: harness, directory: "hand", dynamicTools: true },
+  { id: "remote-hand", manifest: remoteHandManifest, module: "@actspace/tool-remote-hand/plugin", loaders: harness, directory: "hand", handExcluded: true, admitOnHost: true },
   { id: "image-generation", manifest: imageGenerationManifest, module: "@actspace/tool-image-generation/plugin", loaders: harness, directory: "image", admitOnHost: true },
   { id: "shell-tools", manifest: shellManifest, module: "@actspace/tool-shell/plugin", loaders: harness, directory: "shell", admitOnHost: true },
   { id: "image-inspection", manifest: imageInspectionManifest, module: "@actspace/tool-image-inspection/plugin", loaders: harness, directory: "image", admitOnHost: true },
