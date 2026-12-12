@@ -12,6 +12,7 @@ export interface SpaceRuntimePort {
   wakeSession(sessionId: string, options: WakeSessionOptions): Promise<void>;
   wakePendingSessions(ids: Iterable<string>, options: WakeSessionOptions): Promise<void>;
   hold(sessionId: string): () => void;
+  stopRun(sessionId: string, runId: string): Promise<boolean>;
   stop(sessionId: string): Promise<void>;
   archive(sessionId: string): Promise<void>;
   workspace(sessionId: string, workDir: string | undefined): Promise<void>;

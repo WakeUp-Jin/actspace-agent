@@ -1,11 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
-import { link, lstat, mkdir, open, realpath, rm, stat, unlink } from "node:fs/promises";
-import { basename, dirname, extname, join, resolve, sep } from "node:path";
+import { lstat, mkdir, open, realpath, rm, stat } from "node:fs/promises";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { createAgentConfig } from "@actspace/harness-repo";
 import { MainAgentInbox } from "@actspace/agent";
 import { isDeepStrictEqual } from "node:util";
 import type { createConnections } from "@actspace/connections";
-import { localMember, remoteMember, isRemote } from "./members.js";
+import { localMember, remoteMember, isRemote, stopLocalMember } from "./members.js";
 import { HOST_LIMITS, type MemberBinding, type CallRecord } from "@actspace/shared/host-protocol";
 import type { PermissionMode } from "@actspace/shared/runtime-v2";
 import {
@@ -302,11 +302,28 @@ export class SpaceManager implements SpaceService {
       assertWorkDirInput(workDir);
       if (memberPermission !== undefined && !PERMISSION_MODES.includes(memberPermission))
         throw new SpaceServiceError("INVALID_ARGUMENT", `Invalid member permission: ${String(memberPermission)}`);
+      // Persist each confirmed change, but do not publish a new Space default if
+      // a peer could not apply it. A failed request is never queued for later.
+      if (memberPermission !== undefined) {
+        for (const m of state.record.members.filter(isRemote)) {
+          if (this.#removed(m)) continue;
+          const version = this.#calls().memberPermission(m.binding)?.version ?? m.permissionVersion;
+          const receipt = await this.#permission(state, m, memberPermission, version);
+          if (receipt.stale) throw new SpaceServiceError("CONFLICT", `成员权限已变化，请刷新后重试：${m.agentId}`);
+        }
+        const failed = await this.#applyPermission(this.#sessionIds(state.record), memberPermission);
+        const members = state.record.members.map(m => isRemote(m) || failed.includes(m.sessionId) ? m :
+          { ...m, permissionMode: memberPermission, permissionVersion: (m.permissionVersion ?? 0) + 1 });
+        if (failed.length) {
+          await this.#save(state, freezeSpace({ ...state.record, members }));
+          throw new SpaceServiceError("DELIVERY_FAILED", `未能切换会话权限：${failed.join(", ")}`);
+        }
+        await this.#save(state, freezeSpace({ ...state.record, members, memberPermission }));
+      }
       const record = freezeSpace({
         ...state.record,
         ...fields,
         ...(workDir !== undefined ? { workDir: workDir ?? undefined } : {}),
-        ...(memberPermission !== undefined ? { memberPermission } : {}),
         coordinator: {
           ...state.record.coordinator,
           ...(coordinatorModel !== undefined ? { model: coordinatorModel } : {}),
@@ -322,18 +339,6 @@ export class SpaceManager implements SpaceService {
       if (coordinatorModel !== undefined) {
         const runtime = this.options.runtime();
         await runtime.prepare(await runtime.open(record.coordinator.sessionId), coordinatorModel);
-      }
-      // The record is already saved; a session that cannot switch is logged and skipped, never fails the update.
-      if (memberPermission !== undefined) {
-        const failed = await this.#applyPermission(this.#sessionIds(record), memberPermission);
-        const members = state.record.members.map(m => isRemote(m) || failed.includes(m.sessionId) ? m :
-          { ...m, permissionMode: memberPermission, permissionVersion: (m.permissionVersion ?? 0) + 1 });
-        await this.#save(state, freezeSpace({ ...state.record, members }));
-        for (const m of members.filter(isRemote)) {
-          if (this.#removed(m)) continue;
-          const version = this.#calls().permission(m.binding)?.version ?? m.permissionVersion;
-          await this.#permission(state, m, memberPermission, version).catch(error => this.options.onError?.(error));
-        }
       }
       return state.record;
     });
@@ -1200,7 +1205,7 @@ export class SpaceManager implements SpaceService {
       address: calls?.address(m.binding) ?? m.address, ...this.#effective(m) };
   }
   #effective(m: RemoteSpaceMember) {
-    const r = this.options.connections?.()?.calls.permission(m.binding);
+    const r = this.options.connections?.()?.calls.memberPermission(m.binding);
     return r && r.version > m.permissionVersion ? { permissionMode: r.permissionMode, permissionVersion: r.version } : {};
   }
   #changed(state: State) {
@@ -1310,8 +1315,7 @@ export class SpaceManager implements SpaceService {
     return this.#mutate(spaceId, async state => {
       const member = this.#member(state, agentId);
       if (!isRemote(member)) {
-        await localMember(this.options.runtime(), member.sessionId).stop(callId);
-        return { callIds: callId ? [callId] : [] };
+        return { callIds: await stopLocalMember(this.options.runtime(), member.sessionId, callId) };
       }
       const calls = this.#calls();
       const callIds = calls.activeCalls(member.binding).filter(r => !callId || r.callId === callId).map(r => r.callId);
@@ -1323,14 +1327,15 @@ export class SpaceManager implements SpaceService {
     return this.#mutate(spaceId, state => this.#permission(state, this.#member(state, agentId), mode, version));
   }
   async #permission(state: State, member: SpaceMember, mode: PermissionMode, version: number) {
-    const known = member.permissionVersion ?? 0;
-    if (version !== known && (!isRemote(member) || !this.#calls().address(member.binding).sessionId))
-      return { version: known, permissionMode: member.permissionMode ?? state.record.memberPermission ?? DEFAULT_MEMBER_PERMISSION, stale: true };
+    const effective = isRemote(member) ? this.#effective(member) : undefined;
+    const known = effective?.permissionVersion ?? member.permissionVersion ?? 0;
+    if (version !== known)
+      return { version: known, permissionMode: effective?.permissionMode ?? member.permissionMode ?? state.record.memberPermission ?? DEFAULT_MEMBER_PERMISSION, stale: true };
     const port = isRemote(member) ? remoteMember(this.#calls(), member, state.record.coordinator.sessionId) :
       localMember(this.options.runtime(), member.sessionId);
     const receipt = await port.setPermission(mode, version);
     const stale = "stale" in receipt && receipt.stale === true;
-    if (receipt.version >= known)
+    if (receipt.version > (member.permissionVersion ?? 0))
       await this.#save(state, freezeSpace({ ...state.record, members: state.record.members.map(m =>
         m.agentId === member.agentId ? { ...m, permissionMode: receipt.permissionMode, permissionVersion: receipt.version } : m) }));
     return { permissionMode: receipt.permissionMode, version: receipt.version, ...(stale ? { stale } : {}) };
@@ -1414,6 +1419,7 @@ export class SpaceManager implements SpaceService {
       const {hostId,memberId} = binding;
       if (!member || !isRemote(member) || this.#removed(member) || (member.address.sessionId && member.address.sessionId !== input.sessionId))
         throw new SpaceServiceError("NOT_MEMBER", this.#t("serverMemberOnly", { name: memberId }));
+      await state.deliveries.recover();
       const previous = state.deliveries.received(deliveryId);
       if (previous) {
         if (previous.memberId !== memberId || previous.sha256 !== input.sha256 || previous.sessionId !== input.sessionId)
@@ -1423,7 +1429,8 @@ export class SpaceManager implements SpaceService {
       const name = this.#agents.get(member.agentId)?.name ?? member.displayName ?? member.agentId;
       // 角色切换不撤销已经开跑的任务。首次提交的确认可能还在路上。
       if (member.serverMode !== "agent" && !this.#calls().activeCalls(binding).some(row =>
-        row.callId === input.callId && (row.receipt?.state === "running" || (!row.receipt && row.attempted))))
+        row.callId === input.callId && (row.kept || row.receipt?.state === "running" ||
+          row.receipt?.state === "approval" || (!row.receipt && row.attempted))))
         throw new SpaceServiceError("SERVER_IS_HAND", this.#t("serverMemberClosed", { name }));
       if (!Number.isSafeInteger(input.size) || input.size < 0 || input.size > HOST_LIMITS.fileBytes)
         throw new SpaceServiceError("INVALID_ARGUMENT", this.#t("fileTooLarge", { limit: String(HOST_LIMITS.fileBytes / 1024 / 1024), path: input.name }));
@@ -1434,10 +1441,15 @@ export class SpaceManager implements SpaceService {
         if (!(await lstat(folder)).isDirectory())
           throw new SpaceServiceError("INVALID_ARGUMENT", this.#t("fileNotAllowed", { path: input.name }));
       }
-      const staging = join(dir, `.${randomUUID()}.part`);
+      const target = join(dir, safeSegment(input.name, "file"));
+      if (dirname(target) !== dir || dirname(dir) !== received)
+        throw new SpaceServiceError("INVALID_ARGUMENT", "Invalid file name.");
       const hash = createHash("sha256");
       let bytes = 0;
-      try {
+      const path = await state.deliveries.place({
+        path: target, sessionId: input.sessionId, agentId: member.agentId, callId: deliveryId,
+        from: { hostId, memberId, sha256: input.sha256 },
+      }, async staging => {
         const handle = await open(staging, "wx", 0o600);
         try {
           for await (const chunk of input.chunks) {
@@ -1453,12 +1465,8 @@ export class SpaceManager implements SpaceService {
         if (bytes !== input.size || hash.digest("hex") !== input.sha256.toLowerCase()) {
           throw new SpaceServiceError("INVALID_ARGUMENT", this.#t("fileCorrupt"));
         }
-        const path = await claimName(staging, dir, safeSegment(input.name, "file"));
-        await state.deliveries.record(input.sessionId, member.agentId, [{ path, callId: deliveryId, at: new Date().toISOString() }], { hostId, memberId, sha256: input.sha256 });
-        return { path, deliveryId };
-      } finally {
-        await rm(staging, { force: true });
-      }
+      });
+      return { path, deliveryId };
     });
   }
   /**
@@ -1707,20 +1715,4 @@ function safeSegment(value: string, fallback: string): string {
     .replace(/^\.+/, "")
     .trim();
   return cleaned && cleaned !== ".." ? cleaned.slice(0, 120) : fallback;
-}
-/** 把暂存文件放到 `dir/<name>`；重名在扩展名前加 ` (2)`、` (3)`。用硬链接占名字，两个同时来的文件不会互相覆盖。 */
-async function claimName(staging: string, dir: string, name: string): Promise<string> {
-  const ext = extname(name),
-    stem = ext ? name.slice(0, -ext.length) : name;
-  for (let n = 1; ; n += 1) {
-    const candidate = join(dir, n === 1 ? name : `${stem} (${n})${ext}`);
-    if (dirname(candidate) !== dir) throw new SpaceServiceError("INVALID_ARGUMENT", "Invalid file name.");
-    try {
-      await link(staging, candidate);
-      await unlink(staging);
-      return candidate;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-    }
-  }
 }

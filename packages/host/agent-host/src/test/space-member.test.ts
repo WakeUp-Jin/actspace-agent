@@ -2,7 +2,8 @@ import { mkdir, mkdtemp, readFile, readdir, realpath, symlink, writeFile } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+import * as storage from "../storage.js";
 import { MemberFiles } from "../member-tools.js";
 import type { HostArtifacts } from "../artifacts.js";
 import type { MemberOperation } from "@actspace/shared/host-protocol";
@@ -37,6 +38,34 @@ async function fixture() {
   };
   return {root,workspace:await realpath(workspace),call,begin,place};
 }
+it.each(["created", "synced", "linked"])("replays the same placement after %s without adopting an identical sibling", async cut => {
+  const { workspace, root, call, begin, place } = await fixture();
+  await place("first", "a.bin", "same");
+  const uploadId = await begin("second", "a.bin", "same");
+  await call("second", { op: "write", uploadId, offset: 0, data: Buffer.from("same").toString("base64"), sha256: sha("same") });
+  await call("second", { op: "finish", uploadId });
+  const retry = () => call("second", { uploadId, spaceName: "我的 Space" }, "file.place");
+  const write = storage.writeDurableJson;
+  const spy = vi.spyOn(storage, "writeDurableJson").mockImplementation(async (path, value) => {
+    const row = value as { placing?: { staging: string }; path?: string };
+    if (row.placing && row.path && cut === "linked") throw new Error("crash");
+    await write(path, value);
+    if (row.placing && cut !== "linked") {
+      await writeFile(row.placing.staging, cut === "created" ? "" : "same", { flag: "wx", flush: true });
+      throw new Error("crash");
+    }
+  });
+  try { await expect(retry()).rejects.toThrow("crash"); } finally { spy.mockRestore(); }
+  const dir = join(workspace, "actspace-received", "我的 Space");
+  const path = join(dir, "a (2).bin");
+  const receipt = { path, sha256: sha("same") };
+  expect(await call("second", {}, "file.lookup")).toEqual(cut === "linked" ? receipt : null);
+  expect(await retry()).toEqual({ path });
+  expect(await call("second", {}, "file.lookup")).toEqual(receipt);
+  expect(await readFile(path, "utf8")).toBe("same");
+  expect((await readdir(dir)).sort()).toEqual(["a (2).bin", "a.bin"]);
+  expect(await readdir(join(root, "uploads"))).toEqual([]);
+});
 it("commits once and answers a lost receipt from disk after staging is gone", async () => {
   const {workspace,call,place,root} = await fixture();
   const path = await place("d","notes.txt","hello");

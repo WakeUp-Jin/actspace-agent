@@ -1,6 +1,6 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { lstat, mkdir, open, readFile, realpath, unlink } from "node:fs/promises";
+import { link, lstat, mkdir, open, readFile, realpath, rm } from "node:fs/promises";
 import * as nodePath from "node:path";
 import { join } from "node:path";
 import { isLexicallyInside } from "@actspace/shared";
@@ -22,12 +22,31 @@ function numbered(name: string, index: number): string {
   return dot > 0 ? `${name.slice(0, dot)} (${index})${name.slice(dot)}` : `${name} (${index})`;
 }
 
-/**
- * 把上传暂存的内容复制进工作区的 `actspace-received/<Space 名>/`。
- * 目录和文件都先 `realpath` 再复查仍在工作区里；文件用 `O_EXCL | O_NOFOLLOW` 创建，同名就换下一个序号，不覆盖、不跟符号链接；
- * 内容摘要对不上或写完后路径跑到工作区外，删掉刚写的文件再报错。返回文件的真实路径。
- */
-export async function placeReceivedFile(input: { readonly workspaceRoot: string; readonly spaceName: string; readonly name: string; readonly source: { readonly path: string; readonly size: number; readonly sha256: string } }): Promise<string> {
+export type Placement = { staging: string; target: string };
+
+/** 只有本次暂存和目标指向同一个普通文件，才说明中断前完成了放置。同名同摘要的别次交付不算。 */
+export async function linkedPlacement(workspaceRoot: string, { staging, target }: Placement) {
+  const root = await realpath(workspaceRoot);
+  const dir = nodePath.dirname(staging);
+  if (nodePath.dirname(target) !== dir || nodePath.dirname(dir) !== join(root, RECEIVED_DIRECTORY)
+      || !/^\.[a-f0-9-]{36}\.part$/.test(nodePath.basename(staging)) || await realpath(dir) !== dir)
+    throw new HostError("FORBIDDEN", "Invalid placement directory");
+  const inspect = (path: string) => lstat(path, { bigint: true }).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error;
+  });
+  const [part, file] = await Promise.all([inspect(staging), inspect(target)]);
+  return !!(part?.isFile() && file?.isFile() && part.dev === file.dev && part.ino === file.ino);
+}
+
+/** 先持久化占名意图，再写同目录的临时文件。收据落盘前保留临时硬链接作为恢复凭据。 */
+export async function placeReceivedFile(input: {
+  readonly workspaceRoot: string;
+  readonly spaceName: string;
+  readonly name: string;
+  readonly source: { readonly path: string; readonly size: number; readonly sha256: string };
+  readonly prepare?: (placement: Placement) => Promise<void>;
+  readonly commit?: (path: string) => Promise<void>;
+}): Promise<string> {
   const root = await realpath(input.workspaceRoot);
   const received = join(root, RECEIVED_DIRECTORY), directory = join(received, safePathSegment(input.spaceName, "Space"));
   // 符号链接先拦在创建目录之前，免得顺着它在工作区外建出目录。
@@ -41,17 +60,34 @@ export async function placeReceivedFile(input: { readonly workspaceRoot: string;
   const name = safePathSegment(input.name, "file");
   const bytes = await readFile(input.source.path);
   if (bytes.length !== input.source.size || createHash("sha256").update(bytes).digest("hex") !== input.source.sha256) throw new HostError("CONFLICT", "Upload digest mismatch");
-  for (let index = 1; index <= 1000; index++) {
-    const target = join(realDirectory, numbered(name, index));
-    let file;
-    try { file = await open(target, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o644); }
-    catch (error) { if ((error as NodeJS.ErrnoException).code === "EEXIST" || (error as NodeJS.ErrnoException).code === "ELOOP") continue; throw error; }
-    try {
-      try { await file.writeFile(bytes); await file.sync(); } finally { await file.close(); }
-      const real = await realpath(target);
-      if (!isLexicallyInside(nodePath, root, real, { includeRoot: false }) || !(await lstat(real)).isFile()) throw new HostError("FORBIDDEN", "Received file is outside the Session workspace");
-      return real;
-    } catch (error) { await unlink(target).catch(() => undefined); throw error; }
+  const staging = join(realDirectory, `.${randomUUID()}.part`);
+  let target = join(realDirectory, name);
+  await input.prepare?.({ staging, target });
+  const file = await open(staging, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o644);
+  let preserve = false;
+  try {
+    try { await file.writeFile(bytes); await file.sync(); } finally { await file.close(); }
+    for (let index = 1; index <= 1000; index++) {
+      if (index > 1) {
+        target = join(realDirectory, numbered(name, index));
+        await input.prepare?.({ staging, target });
+      }
+      preserve = true;
+      try { await link(staging, target); }
+      catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+        preserve = false;
+        continue;
+      }
+      if (!await linkedPlacement(root, { staging, target })) throw new HostError("FORBIDDEN", "Invalid received file");
+      const directory = await open(realDirectory, "r");
+      try { await directory.sync(); } finally { await directory.close(); }
+      await input.commit?.(target);
+      preserve = false;
+      return target;
+    }
+    throw new HostRequestError("Too many files with this name");
+  } finally {
+    if (!preserve) await rm(staging, { force: true });
   }
-  throw new HostRequestError("Too many files with this name");
 }

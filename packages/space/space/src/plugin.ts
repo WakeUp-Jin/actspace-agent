@@ -85,6 +85,7 @@ export async function apply(ctx: CordisContext): Promise<void> {
       wakeSession: (id, options) => runs.service.wakeSession(id, options),
       wakePendingSessions: (ids, options) => runs.service.wakePendingSessions(ids, options),
       hold: (id) => runs.service.hold(id),
+      stopRun: (id, runId) => runs.service.stop(id, runId),
       stop: async (id) => {
         await runs.abort(id);
         await runs.service.waitForIdle(id);

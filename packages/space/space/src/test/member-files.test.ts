@@ -1,8 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { setup } from "./peer-fixture.js";
+import { SpaceDeliveries } from "../deliveries.js";
 
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 async function* chunks(text: string, size = 4) {
@@ -11,6 +12,28 @@ async function* chunks(text: string, size = 4) {
 }
 
 describe("files from the server go to received/<server name>/", () => {
+  it("replays a linked file before the first lookup after restart without downloading it again", async () => {
+    const f = await setup();
+    const { id } = f.detail.space;
+    const { member } = await f.service.addMember(id, { agentId: f.agent.id, addedBy: "user" });
+    const input = {
+      binding: member.binding!, sessionId: "execution", deliveryId: "second",
+      name: "a.bin", size: 4, sha256: sha("same"), chunks: chunks("same"),
+    };
+    await f.service.receiveServerFile({ ...input, deliveryId: "first", chunks: chunks("same") });
+    const spy = vi.spyOn(SpaceDeliveries.prototype, "record").mockRejectedValueOnce(new Error("crash"));
+    try { await expect(f.service.receiveServerFile(input)).rejects.toThrow("crash"); } finally { spy.mockRestore(); }
+    const next = await f.restart();
+    const dir = join(f.root, "spaces", id, "received", "测试服");
+    const path = join(dir, "a (2).bin");
+    expect(next.receivedFile(input.binding, "second")).toEqual({ path, sha256: input.sha256, deliveryId: "second" });
+    // The original stream is exhausted. A redownload would fail the digest check.
+    expect(await next.receiveServerFile(input)).toEqual({ path, deliveryId: "second" });
+    expect((await readdir(dir)).sort()).toEqual(["a (2).bin", "a.bin"]);
+    expect(await readFile(path, "utf8")).toBe("same");
+    expect(await next.library(id)).toHaveLength(2);
+    await next.dispose();
+  });
   it("writes the file, renames a duplicate before the extension, and records a delivery from the server", async () => {
     const f = await setup();
     const space = f.detail.space;

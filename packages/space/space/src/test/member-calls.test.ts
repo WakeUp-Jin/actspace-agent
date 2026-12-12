@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { createHash } from "node:crypto";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { PeerCalls } from "@actspace/connections";
 import { MainAgentInbox } from "@actspace/agent";
@@ -6,7 +7,7 @@ import { serverAgentId } from "@actspace/shared";
 import { HostError, type CallExecutor, type CallResult, type PeerRequest } from "@actspace/shared/host-protocol";
 import { setup } from "./peer-fixture.js";
 
-async function pair() {
+async function pair(ceiling: "default" | "full-access" = "default") {
   const f = await setup();
   const id = f.detail.space.id, agent = f.agent.id, other = serverAgentId("h1","agt_two");
   const {member} = await f.service.addMember(id,{agentId:agent,addedBy:"user"});
@@ -14,15 +15,18 @@ async function pair() {
   const b = member.binding!;
   const tasks = new Map<string,NonNullable<Awaited<ReturnType<CallExecutor["inspect"]>>>>();
   const sessions = new Set<string>(), runs: string[] = [], archives: boolean[] = [];
+  const applied: string[] = [];
   const peer = { pairingId:"h1", hostId:"owner", direction:"initiator" as const };
   let send!: (request: PeerRequest) => Promise<unknown>;
   const executor = new PeerCalls(join(f.root,"executor"), {
     ...f.peers, localHostId: () => "h1", identity: () => peer, online: () => [peer],
+    policy: () => ({ calls: true, tools: false, permissionCeiling: ceiling }),
     onRequest: fn => { send = p => fn(peer,p); return () => {}; },
   }, () => undefined);
   executor.setExecutor({
     async ensure(_,sid) { sessions.add(sid); return "/srv/space"; },
-    async submit(_,call) {
+    async submit(_,call,mode) {
+      applied.push(mode);
       const taskId = "task-" + call.callId;
       runs.push(call.input);
       tasks.set(call.callId,{taskId,state:"running"});
@@ -31,7 +35,7 @@ async function pair() {
     async inspect(_,key) { return tasks.get(key) ?? null; },
     async archive(_,value) { archives.push(value); },
     async cancel(_,key) { finish(key,"cancelled"); },
-    async permission() {},
+    async permission(_,mode) { applied.push(mode); },
   });
   onTestFinished(() => executor.dispose());
   const before = f.peers.request;
@@ -45,7 +49,7 @@ async function pair() {
   }
   const submit = async (text:string, target=agent) => (await f.service.sendMember(id,target,text,text)).callId;
   const inbox = new MainAgentInbox(await f.runtime.open(f.detail.space.coordinator.sessionId));
-  return {f,id,b,agent,other,tasks,runs,archives,sessions,finish,submit,inbox};
+  return {f,id,b,agent,other,tasks,runs,archives,sessions,finish,submit,inbox,applied};
 }
 
 it("keeps 甲, cancels queued 乙 and offline 丙 once each, leaves the second instance independent",async () => {
@@ -265,13 +269,94 @@ it("updates every binding before first use and rejects a reverse archive before 
   const { f, id, sessions } = await pair();
   const record = await f.service.update(id, { memberPermission: "full-access" });
   expect(record.members.map(m => [m.permissionMode, m.permissionVersion])).toEqual([
-    ["full-access", 1], ["full-access", 0], ["full-access", 0],
+    ["full-access", 1], ["full-access", 1], ["full-access", 1],
   ]);
   expect(sessions.size).toBe(0);
   Object.assign(f.peers.identity("h1")!, { direction: "initiator" });
   await expect(f.service.archive(id)).rejects.toMatchObject({code:"CONFLICT"});
   expect((await f.service.get(id))!.space.state).toBe("active");
   expect(f.calls.bindingState(record.members[1].binding!).archived).toBe(false);
+});
+
+it("reports an offline bulk downgrade without publishing success or retrying it on reconnect", async () => {
+  const { f, id, b, agent, applied } = await pair("full-access");
+  await f.calls.ensure(b);
+  await f.service.setMemberPermission(id, agent, "full-access", 0);
+  const before = f.peers.request;
+  f.online.delete("h1");
+  f.peers.request = async () => { throw new HostError("MAINTENANCE", "Peer disconnected"); };
+  await expect(f.service.update(id, { memberPermission: "default" })).rejects.toMatchObject({ kind: "MAINTENANCE" });
+  const next = await f.restart();
+  f.peers.request = before;
+  f.online.add("h1");
+  await f.calls.flush();
+  expect((await next.get(id))!.space.memberPermission).toBe("auto-review");
+  expect(applied).toEqual(["full-access"]);
+  await next.update(id, { memberPermission: "default" });
+  expect(applied).toEqual(["full-access", "default"]);
+});
+
+it("rejects old presets and tightens every unsent letter across restart and session allocation", async () => {
+  const { f, id, b, agent, submit, finish, applied, sessions } = await pair("full-access");
+  const first = await f.service.setMemberPermission(id, agent, "full-access", 0);
+  f.online.delete("h1");
+  const a = await submit("a"), second = await submit("b");
+  const lower = await f.service.setMemberPermission(id, agent, "default", first.version);
+  expect(lower).toEqual({ permissionMode: "default", version: 2 });
+  const next = await f.restart();
+  expect(await next.setMemberPermission(id, agent, "full-access", 0)).toEqual({ ...lower, stale: true });
+  expect(sessions.size).toBe(0);
+  f.online.add("h1");
+  await f.calls.flush();
+  finish(a);
+  await f.calls.flush();
+  await f.calls.flush();
+  expect(applied).toEqual(["default", "default"]);
+  expect(f.calls.get("h1", second)?.receipt?.taskId).toBeTruthy();
+  expect(await next.setMemberPermission(id, agent, "auto-review", 2)).toEqual({ permissionMode: "auto-review", version: 3 });
+  expect(f.calls.permission(b)?.version).toBe(1);
+  expect(await next.setMemberPermission(id, agent, "full-access", 1)).toEqual({ permissionMode: "auto-review", version: 3, stale: true });
+});
+
+it("looks up the live call and applies the downgrade while its first ACK is held", async () => {
+  const { f, id, agent, submit, applied } = await pair("full-access");
+  const preset = await f.service.setMemberPermission(id, agent, "full-access", 0);
+  const before = f.peers.request;
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  f.peers.request = async (host, p) => {
+    const result = await before(host, p);
+    if (p.method === "call.submit") await gate;
+    return result;
+  };
+  const key = await submit("live");
+  const pump = f.calls.flush();
+  try {
+    await vi.waitFor(() => expect(applied).toEqual(["full-access"]));
+    expect(f.calls.get("h1", key)?.receipt).toBeUndefined();
+    expect(await f.service.setMemberPermission(id, agent, "default", preset.version))
+      .toEqual({ permissionMode: "default", version: 2 });
+    expect(applied).toEqual(["full-access", "default"]);
+  } finally { release(); await pump; }
+  expect((await f.service.get(id))!.members[1].permissionMode).toBe("default");
+});
+
+it("lets a retained approval send a file before the next running progress arrives", async () => {
+  const { f, id, agent, b, submit, tasks } = await pair();
+  const key = await submit("read");
+  await f.calls.flush();
+  Object.assign(tasks.get(key)!, { state: "approval", approvalIds: ["ask"] });
+  await f.calls.flush();
+  await f.service.setServerMode(id, agent, "hand");
+  await f.calls.flush();
+  expect(f.calls.get("h1", key)).toMatchObject({ kept: true, receipt: { state: "approval" } });
+  Object.assign(tasks.get(key)!, { state: "running", approvalIds: [] });
+  const file = { binding: b, sessionId: f.calls.address(b).sessionId!, deliveryId: "delivery",
+    name: "proof.txt", size: 1, sha256: createHash("sha256").update("x").digest("hex"),
+    chunks: (async function* () { yield Buffer.from("x"); })() };
+  await expect(f.service.receiveServerFile({ ...file, callId: "other" })).rejects.toMatchObject({ code: "SERVER_IS_HAND" });
+  await f.service.receiveServerFile({ ...file, callId: key });
+  expect(await f.service.library(id)).toHaveLength(1);
 });
 
 it("does not wake group recipients twice when restoring a Space with pending mail", async () => {

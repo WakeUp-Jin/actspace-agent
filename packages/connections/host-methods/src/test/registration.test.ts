@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vitest";
+import { HostError } from "@actspace/shared/host-protocol";
 import { bindModelRoute, install, check, spaceCall, type Registry } from "../index.js";
 
 it("keeps the remote model route on its own Host through unload and re-registration", () => {
@@ -85,4 +86,12 @@ it("waits for the actual settings write and aborts rejected bundle changes witho
 it.each(["SERVER_TOO_OLD", "SERVER_IS_HAND", "SERVER_READONLY", "BUILTIN_READONLY"])("preserves %s across the Space port", async code => {
   expect(await spaceCall(() => { throw Object.assign(new Error("拒绝"), { code }); }))
     .toEqual({ ok: false, code, message: "拒绝" });
+});
+
+it.each([
+  [new HostError("CONFLICT", "Call conflict"), "CONFLICT"],
+  [new HostError("MAINTENANCE", "Peer disconnected", true), "UNAVAILABLE"],
+  [Object.assign(new Error("closed"), { name: "HostDisconnectedError" }), "UNAVAILABLE"],
+] as const)("maps peer errors to Space failures", async (error, code) => {
+  expect(await spaceCall(() => { throw error; })).toEqual({ ok: false, code, message: error.message });
 });

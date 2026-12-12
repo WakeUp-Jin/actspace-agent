@@ -174,7 +174,10 @@ export async function spaceCall<T>(run: () => T | Promise<T>): Promise<{ ok: tru
   try {
     return { ok: true, value: await run() };
   } catch (error) {
-    const code = isRecord(error) ? error.code : undefined;
+    const kind = isRecord(error) ? error.kind : undefined;
+    const code = kind === "CONFLICT" ? "CONFLICT" :
+      kind === "MAINTENANCE" || (error instanceof Error && error.name === "HostDisconnectedError") ? "UNAVAILABLE" :
+      isRecord(error) ? error.code : undefined;
     const allowed: readonly SpaceFailure["code"][] = [
       "NOT_IMPLEMENTED",
       "NOT_FOUND",

@@ -10,7 +10,7 @@ import {
 } from "@actspace/shared/host-protocol";
 import { bounded, CallStore, checkTarget, conflict, denied, digest, empty, key, match, same, type RecordRow } from "./call-store.js";
 import type { ApplyApproval, MemberAnswer } from "./member-approval.js";
-import { Incoming, reference, temporary } from "./incoming.js";
+import { clamp, Incoming, reference, temporary } from "./incoming.js";
 import { PeerDirectory, type Links } from "./peer-directory.js";
 import type { ServerAgentRoster } from "./hand-spaces.js";
 
@@ -246,6 +246,51 @@ export class PeerCalls {
     return { hostId: binding.hostId, agentId: binding.agentId, sessionId: address.sessionId, workDir };
   }
   permission(binding: MemberBinding) { return this.store.lane(binding).permission; }
+  /** The panel sees a single increasing version even across first session allocation. */
+  memberPermission(binding: MemberBinding) {
+    const { preset, permission } = this.store.lane(binding);
+    return permission ? { permissionMode: permission.permissionMode, version: (preset?.version ?? 0) + permission.version } : preset;
+  }
+  async setMemberPermission(binding: MemberBinding, permissionMode: ServiceCall["permissionMode"], version: number) {
+    // A missing acknowledgement does not mean the remote task has not started.
+    // Resolve its identity without waiting for the delivery pump (which can be waiting for Space).
+    const uncertain = this.activeCalls(binding).find(row => row.attempted && !row.receipt);
+    if (uncertain) {
+      const result = await this.peers.request(binding.pairingId, { method: "call.lookup", ...reference(uncertain) });
+      if (!result) conflict("First submission is still unconfirmed");
+      if (!isRecord(result) || !validBinding(result.binding)) denied();
+      const receipt = result as CallReceipt;
+      match(uncertain, receipt);
+      this.accept(receipt);
+    }
+    const lane = this.owner(binding);
+    const current = this.memberPermission(binding);
+    if (current && version !== current.version) return { ...current, stale: true };
+    if (!current && version !== 0) conflict("Unknown member permission version");
+    const { sessionId } = lane;
+    if (!sessionId) {
+      const preset = { permissionMode, version: version + 1 };
+      // Never change a digest once it may have reached the peer. Unsent letters
+      // and their preset commit together, including across an owner restart.
+      this.store.transaction(() => {
+        for (const row of this.activeCalls(binding)) {
+          if (row.attempted || !row.call) conflict("First submission is still unconfirmed");
+          const mode = clamp(row.call.permissionMode, permissionMode);
+          if (mode === row.call.permissionMode) continue;
+          row.call.permissionMode = mode;
+          row.digest = digest(row.call);
+          this.store.record(row);
+        }
+        this.store.save({ ...lane, preset });
+      });
+      return preset;
+    }
+    const active = this.activeCalls(binding).find(row => row.receipt?.taskId);
+    const offset = lane.preset?.version ?? 0;
+    const receipt = await this.setPermission({ binding, sessionId, permissionMode,
+      version: version - offset, requestId: randomUUID(), callId: active?.callId });
+    return { ...receipt, version: receipt.version + offset };
+  }
   private sync(r: PermissionReceipt) {
     const lane = this.owner(r.binding);
     if (!lane.sessionId || r.sessionId !== lane.sessionId || !validMode(r.permissionMode) || !Number.isSafeInteger(r.version) || r.version < 0) denied();
@@ -493,6 +538,9 @@ export class PeerCalls {
       if (!Array.isArray(ack.kept) || !Array.isArray(ack.cancelled)) denied();
       const receipt = ack as import("@actspace/shared/host-protocol").BindingReceipt;
       this.store.transaction(() => {
+        if (change.action === "hand") for (const row of this.activeCalls(binding)) {
+          if (row.handSwitch && receipt.kept.includes(row.callId)) this.store.record({ ...row, kept: true });
+        }
         if (change.action === "hand") for (const callId of change.uncertain ?? []) {
           const row = this.get(id, callId);
           if (row?.pending === "submit" && !receipt.kept.includes(callId)) this.stop(row, true);

@@ -10,6 +10,8 @@ Host 全局的 `space.service`。`SpaceManager` 实现共享包的 SpaceService�
 - `sessionChanged(id)` 处理调度/审批/信箱变化。「有结果」= 这条会话最近一轮正常结束、且不是用户已看过的那一轮；`markViewed(spaceId, viewId)`（远程用成员编号，本机用会话编号） 记下已看的轮次，存在 Space 目录的 `viewed.json`（单独一个文件，不动 `space.json`，所以重启后保留，也不会让 Space 上下文版本加一）。正文流事件不进入 Space 实时事件通道。
 - `observeAll(listener)` 推 Space 列表的变化（added / updated / removed，带 `SpaceSummary`）。`SpaceSummary.awaitingDecision` = 协调 Agent 和成员会话里没处理的审批数 + 没处理的「留下」提议数（`keepSuggested`，`dismissKeep` 或留下后清掉；点过「不用」的记进 `keepDismissed`，不再提议）+ 没处理的订阅提议数（经订阅服务的 `listProposals` 和 `observe` 保持最新；订阅服务取不到时按 0）；已归档的 Space 是 0。`SpaceSummary.workDir` = Space 设置过的目录，没设置就是 Host 的默认工作区（`defaultWorkDir`，左栏悬停提示用；改目录经 `#save` 推一条 updated）。
 - 成员权限由 Space 默认模式和成员单独设置共同决定。新 Space 默认为 `auto-review`。本机直接切换会话，远程初始模式随首次调用发送。已有远程会话按绑定和版本改权限，只采用执行端返回的生效值。
+- 尚无执行会话时每次改权限也递增版本，收紧会覆盖待发送的首信。首次提交尚未确认时先向执行方查原调用。统一切换失败会返回错误，保留已确认的单项变更和原 Space 默认值。离线改已有会话返回 `UNAVAILABLE`，同一远程请求号改正文返回 `CONFLICT`。
+- 本机按发送返回的编号停止时，只停止已领取这封信的当前运行，未匹配或已结束返回空列表。切成手后，已保留的待审批调用获准后可立即发回文件。收件先记临时路径和目标路径，重启核对硬链接后补记交付并清理暂存。
 - 归档/恢复时暂停/重连订阅，删除先清理订阅与密钥，再移除 Space 目录。删除等待投递结束时，再次归档或恢复返回冲突。若删除失败，恢复时重新读取仍有效的订阅提议，更新待处理数。Space.observe 转发看板和订阅变化。订阅服务在调用处延迟获取，避免依赖环。
 - 库 = 交付记录：`deliveries.jsonl`（`SpaceDeliveries`，追加存储，callId + 绝对路径去重）。`sessionFacts` 投影在回放会话日志时顺带收集成功的 `present` 结果（相对路径按当时的工作区根——`session/workspace-set`，成员有工作树就是它的工作树——换成绝对路径），`sessionChanged` 每次把新看到的写进去；插件只在 `tool/result` 是 `present` 时才通知。`library(id)` 读内存里按路径合并的结果（最近一次交付的在前）再逐个 `stat` 填 `exists`，名字取名册，已移出成员取 `removedMembers` 里移出时留下的快照。启动直接加载交付记录，不扫描成员会话补记。
 - `removeMember` 在移出时记 `SpaceRecord.removedMembers`（名字、头像、会话号、时间）：名册删掉局部 Agent 后统计的「按 Agent」和库的交付者还要写它；移出前再读一次它的会话，把还没记的交付补进去。

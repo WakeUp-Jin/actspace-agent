@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
   HOST_LIMITS,
@@ -13,7 +13,7 @@ import {
 } from "@actspace/shared/host-protocol";
 import type { HostArtifacts } from "./artifacts.js";
 import type { HostUploads } from "./uploads.js";
-import { placeReceivedFile } from "./received.js";
+import { linkedPlacement, placeReceivedFile, type Placement } from "./received.js";
 import { SerialGate, writeDurableJson } from "./storage.js";
 
 function key({ binding: b, sessionId, callId, requestId }: MemberOperation) {
@@ -73,11 +73,27 @@ export class MemberFiles {
     const receipt = join(this.root, "member-files", id + ".json");
     return this.#gate.run(async (): Promise<PeerResponse> => {
       const previous = await readFile(receipt, "utf8").then(
-        (raw) => JSON.parse(raw) as { path?: string; uploadId: string; name: string; sha256: string; size: number },
+        (raw) => JSON.parse(raw) as { path?: string; placing?: Placement; uploadId: string; name: string; sha256: string; size: number },
         (error) => {
           if (error.code !== "ENOENT") throw error;
         },
       );
+      if (previous?.placing) {
+        const { placing } = previous;
+        const linked = await linkedPlacement(workspaceRoot, placing);
+        if (linked && !previous.path) {
+          previous.path = placing.target;
+          await writeDurableJson(receipt, previous);
+        }
+        await rm(placing.staging, { force: true });
+        if (previous.path) {
+          await this.uploads.take(deviceId, sessionId, previous.uploadId, async () => {}).catch(error => {
+            if (!(error instanceof HostError && error.kind === "NOT_FOUND")) throw error;
+          });
+        }
+        delete previous.placing;
+        await writeDurableJson(receipt, previous);
+      }
       if (method === "file.lookup") return previous?.path ? { path: previous.path, sha256: previous.sha256 } : null;
       if (method === "file.upload" && payload.op === "begin") {
         const name = stringParam(payload, "name", 255),
@@ -114,7 +130,13 @@ export class MemberFiles {
           spaceName: stringParam(payload, "spaceName", 256),
           name: previous.name,
           source,
+          prepare: async placing => {
+            previous.placing = placing;
+            await writeDurableJson(receipt, previous);
+          },
+          commit: path => writeDurableJson(receipt, { ...previous, path }),
         });
+        delete previous.placing;
         await writeDurableJson(receipt, { ...previous, path });
         return { path };
       });

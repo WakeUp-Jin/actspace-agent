@@ -126,6 +126,11 @@ export async function fixture(options: Partial<Pick<SpaceOptions, "subscriptions
         holds.delete(id);
       };
     }),
+    stopRun: vi.fn(async (id, runId) => {
+      if (!running.delete(id)) return false;
+      await finish(handles.get(id)!.session, runId, "cancelled");
+      return true;
+    }),
     stop: vi.fn(async (id) => {
       running.delete(id);
     }),

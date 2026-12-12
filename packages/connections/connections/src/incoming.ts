@@ -10,7 +10,7 @@ import { bounded, checkTarget, conflict, denied, digest, empty, key, match, same
 import type { ApplyApproval, MemberAnswer } from "./member-approval.js";
 import type { Links } from "./peer-directory.js";
 
-function clamp(mode: PermissionMode, limit: PermissionMode) {
+export function clamp(mode: PermissionMode, limit: PermissionMode) {
   if (limit === "default" || mode === "default") return "default";
   return limit === "auto-review" ? limit : mode;
 }

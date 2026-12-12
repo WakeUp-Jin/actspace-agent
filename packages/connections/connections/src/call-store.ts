@@ -38,11 +38,14 @@ export function empty(error?: string): CallResult {
       totalTokens: 0, costUsd: 0, unpricedRequests: 0, approvalMs: 0, durationMs: 0, subagents: 0, models: {}, tools: {} } };
 }
 export type Lane = {
+  /** Owner-side revisions before a session exists. The executor counts independently from zero. */
+  preset?: Pick<PermissionReceipt, "permissionMode" | "version">;
   workDir?: string;
   binding: MemberBinding; sessionId?: string; created?: boolean; inactive?: boolean; hand?: boolean;
   archived?: boolean; removed?: boolean; permission?: PermissionReceipt; version: number;
 };
 export type RecordRow = CallRecord & {
+  kept?: boolean;
   inputDigest?: string;
   handSwitch?: boolean; waits?: { id: string; since: number; notified?: boolean }[];
   side: "caller" | "executor"; attempted?: boolean; failures?: number; error?: string;

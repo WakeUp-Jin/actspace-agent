@@ -33,6 +33,17 @@ type Mail = {
   wake: Parameters<SpaceRuntimePort["wakeSession"]>[1];
 };
 
+export async function stopLocalMember(runtime: SpaceRuntimePort, sid: string, callId?: string): Promise<string[]> {
+  if (callId === undefined) {
+    await runtime.stop(sid);
+    return [];
+  }
+  const { running, claimedCallIds } = sessionFacts(await runtime.open(sid));
+  if (!running || !claimedCallIds.has(callId)) return [];
+  // The Run may have finished since we read the journal. Never abort its successor.
+  return await runtime.stopRun(sid, running.id) ? [callId] : [];
+}
+
 export function localMember(runtime: SpaceRuntimePort, sid: string, mail?: Mail): MemberPort {
   const facts = async () => sessionFacts(await runtime.open(sid));
   return {
@@ -64,7 +75,7 @@ export function localMember(runtime: SpaceRuntimePort, sid: string, mail?: Mail)
         usage: { requests: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0,
           totalTokens: 0, costUsd: 0, unpricedRequests: 0, approvalMs: 0, durationMs: 0, subagents: 0, models: {}, tools: {} } };
     },
-    async stop(id) { if (!id || (await facts()).running?.id === id) await runtime.stop(sid); },
+    async stop(id) { await stopLocalMember(runtime, sid, id); },
     async setPermission(permissionMode, version) {
       await runtime.setPermissionMode(sid, permissionMode);
       return { permissionMode, version: version + 1 };
@@ -85,7 +96,7 @@ export function remoteMember(calls: PeerCalls, member: RemoteSpaceMember, coordi
       if (member.serverMode === "hand") throw new SpaceServiceError("SERVER_IS_HAND", "成员已切换为手");
       if (calls.repeatedInput(binding, callId, sender, input)) return callId;
       return calls.submit({ binding, callId, target: calls.address(binding), input, sender, context,
-        permissionMode: calls.permission(binding)?.permissionMode ?? member.permissionMode }, [coordinator]);
+        permissionMode: calls.memberPermission(binding)?.permissionMode ?? member.permissionMode }, [coordinator]);
     },
     async wake() { /* The executor schedules a durable submission. */ },
     async status() { return calls.status(binding); },
@@ -98,10 +109,7 @@ export function remoteMember(calls: PeerCalls, member: RemoteSpaceMember, coordi
       else for (const row of calls.activeCalls(binding)) calls.cancel(binding, row.callId);
     },
     async setPermission(permissionMode, version) {
-      const sessionId = calls.address(binding).sessionId;
-      if (!sessionId) return { permissionMode, version };
-      const active = calls.activeCalls(binding).find(r => r.receipt?.state === "running" || r.receipt?.state === "approval");
-      return calls.setPermission({ binding, sessionId, permissionMode, version, requestId: randomUUID(), callId: active?.callId });
+      return calls.setMemberPermission(binding, permissionMode, version);
     },
     async archive(archived) {
       if (calls.bindingState(binding).archived !== archived) calls.change(binding, archived ? "archive" : "restore");

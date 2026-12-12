@@ -11,10 +11,11 @@
 | 事项 | 现在 | 位置 |
 | --- | --- | --- |
 | 成员 | 本机成员用本机会话。远程成员按配对、Space、成员和实例绑定，首次调用或发文件时分配执行会话 | `packages/space/space/src/members.ts` |
+| 停止和权限 | 本机按信件号匹配实际领取的运行。远程首次派活前的权限设置有独立版本，收紧覆盖未发出的信件。确认未到先查原调用，统一切换无法完成时明确返回失败 | `packages/space/space/src/session-state.ts`、`packages/connections/connections/src/calls.ts` |
 | 状态与结果 | 连接和任务计数分别显示。结果、取消通知和十分钟提醒按稳定编号入箱，投递和叫醒各自记进度 | `packages/space/space/src/service.ts`、`packages/connections/connections/src/calls.ts` |
 | 过程 | 执行端持有日志，调用端按地址观察和分页 | `packages/connections/connections/src/forward.ts` |
 | 统计 | 本机读日志投影，远程汇总各绑定的调用结果，保留已移出成员的用量 | `packages/stats/stats-read-model/src/space-stats-query.ts` |
-| 工具和文件 | 执行端按当前任务取回程。所属 Space 核对绑定和调用后处理消息、看板、文件 | `packages/space/space/src/member-tools.ts` |
+| 工具和文件 | 切手保留的待审批调用获准后可直接发回文件。两端用暂存文件和最终文件的硬链接恢复已放置但未登记的交付 | `packages/space/space/src/deliveries.ts`、`packages/host/agent-host/src/received.ts` |
 | 审批 | 执行端裁决并持久化决定、权限和版本。调用方按收据同步，断线后能重查 | `packages/connections/connections/src/incoming.ts`、`packages/host/agent-host/src/approval.ts` |
 
 ## 2. 成员是一个地址

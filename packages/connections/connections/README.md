@@ -18,6 +18,8 @@
 - 查询或取消连续三次收到普通服务错误后，按 2、4、8、16、30 秒退避，最长间隔 30 秒。期间仍可接收和确认真实结果。执行端查任务报错也保留原任务。取消后按实际用量结算，普通取消不投信或叫醒。
 - `incoming.ts` 按绑定串行分会话、提交、查任务、取消、变更和改权限。切手保留执行中的任务。停用优先且不可逆。审批与设置成员权限共用版本序列。用请求号查原收据可恢复丢失的应答。决定、生效权限、版本、待补写的会话事件和同步任务在同一个 SQLite 事务提交。执行端重启时先补齐日志，再继续调用并同步权限。
 
+- `setMemberPermission` 在首次建会话前按绑定递增预设版本，收紧时同一事务更新尚未发出的信件和摘要。已经尝试提交但没收到确认时先按原号查询，无法确认就报错。已有会话使用执行端版本，`memberPermission` 返回预设版本与执行端版本之和，面板跨越首次建会话时也能识别迟到的修改。
+
 运行 `pnpm --filter @actspace/connections test`。测试使用临时目录和内存上游。
 构建后运行 `node --test --test-name-pattern='two process forwarding' scripts/test/service-domains.test.mjs`，在两个独立服务进程上验证同号订阅、输出起点、撤订和重连。
 构建后运行 `node --test scripts/test/peer-transport.test.mjs scripts/test/peer-calls.test.mjs scripts/test/v2-call-execution.test.mjs`。测试在回环上建立两端，覆盖配对、权限、发件箱、重启和续跑。

@@ -85,13 +85,13 @@ describe("Space member permission", () => {
     expect((await readRecord(f, f.detail.space.id)).memberPermission).toBe("auto-review");
   });
 
-  it("one session that cannot switch is logged and skipped; the others switch and the save still succeeds", async () => {
+  it("reports a failed session switch and preserves confirmed changes without publishing a new default", async () => {
     const f = await fixture(),
       space = f.detail.space,
       [coordinator, worker] = sessionsOf(space);
     f.failPermission.add(coordinator);
-    await expect(f.service.update(space.id, { memberPermission: "full-access" })).resolves.toMatchObject({ memberPermission: "full-access" });
-    expect((await readRecord(f, space.id)).memberPermission).toBe("full-access");
+    await expect(f.service.update(space.id, { memberPermission: "full-access" })).rejects.toMatchObject({ code: "DELIVERY_FAILED" });
+    expect((await readRecord(f, space.id)).memberPermission).toBe("auto-review");
     expect(f.modes.get(worker)).toBe("full-access");
     expect(f.modes.get(coordinator)).toBe("auto-review");
     expect(f.errors).toHaveLength(1);

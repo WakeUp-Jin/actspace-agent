@@ -1,3 +1,6 @@
+import { randomUUID } from "node:crypto";
+import { link, lstat, open, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { basename, dirname, extname, join } from "node:path";
 import { AppendOnlyJsonl } from "@actspace/append-store";
 import { homePath } from "@actspace/shared";
 import type { PresentedFile } from "./session-state.js";
@@ -25,10 +28,24 @@ export type DeliveryRow =
 export type DeliveryEntry = Extract<DeliveryRow, { kind: "delivery" }>;
 
 const FILE_NAME = "deliveries.jsonl";
+type Placement = {
+  staging: string;
+  path: string;
+  sessionId: string;
+  agentId: string;
+  callId: string;
+  from: { hostId: string; memberId: string; sha256: string };
+};
+async function syncDirectory(dir: string) {
+  const handle = await open(dir, "r");
+  try { await handle.sync(); } finally { await handle.close(); }
+}
 const keyOf = (callId: string, path: string) => `${callId}\u0000${path}`;
 
 export class SpaceDeliveries {
   readonly #log: AppendOnlyJsonl<DeliveryRow>;
+  readonly #intent: string;
+  #pending?: Placement;
   /** callId + 路径，去重用。大小 = 这个 Space 交付过的（调用, 文件）数，随记录文件一起增长，很小。 */
   readonly #received = new Map<string, DeliveryEntry>();
   received(id: string) { return this.#received.get(id); }
@@ -36,6 +53,7 @@ export class SpaceDeliveries {
   /** 按绝对路径合并：每个路径只留最近一次交付。大小 = 交付过的不同文件数。 */
   readonly #latest = new Map<string, DeliveryEntry>();
   constructor(dataRoot: string, spaceId: string) {
+    this.#intent = homePath(dataRoot, "spaces", spaceId, "pending-delivery.json");
     this.#log = new AppendOnlyJsonl<DeliveryRow>({
       root: homePath(dataRoot, "spaces", spaceId),
       fileName: FILE_NAME,
@@ -47,6 +65,61 @@ export class SpaceDeliveries {
   }
   async open(): Promise<void> {
     await this.#log.open((row) => this.#fold(row));
+    const raw = await readFile(this.#intent, "utf8").catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT") throw error;
+    });
+    if (raw !== undefined) {
+      this.#pending = JSON.parse(raw);
+      await this.recover();
+    }
+  }
+  // 收件在 Space 写队列内串行。落盘的意图只需覆盖当前一件，不用遍历历次交付。
+  async #prepare(placement: Placement) {
+    const tmp = this.#intent + ".tmp";
+    await writeFile(tmp, JSON.stringify(placement), { mode: 0o600, flush: true });
+    await rename(tmp, this.#intent);
+    this.#pending = placement;
+    await syncDirectory(dirname(this.#intent));
+  }
+  async place(input: Omit<Placement, "staging">, write: (staging: string) => Promise<void>) {
+    const dir = dirname(input.path), name = basename(input.path);
+    const ext = extname(name), stem = ext ? name.slice(0, -ext.length) : name;
+    const staging = join(dir, `.${randomUUID()}.part`);
+    await this.#prepare({ ...input, staging });
+    try {
+      await write(staging);
+      for (let n = 1; ; n++) {
+        const path = n === 1 ? input.path : join(dir, `${stem} (${n})${ext}`);
+        if (n > 1) await this.#prepare({ ...input, staging, path });
+        try { await link(staging, path); break; }
+        catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
+      }
+    } finally {
+      await this.recover();
+    }
+    const row = this.#received.get(input.callId);
+    if (!row) throw new Error("File placement was not committed");
+    return row.path;
+  }
+  /** 暂存和最终文件仍为同一个 inode，才补记此前已占到的名字。登记确认前不删暂存。 */
+  async recover() {
+    if (!this.#pending) return;
+    const { staging, path, sessionId, agentId, callId, from } = this.#pending;
+    const dir = dirname(staging), received = join(dirname(this.#intent), "received");
+    if (dirname(dir) !== received || dirname(path) !== dir || !/^\.[a-f0-9-]{36}\.part$/.test(basename(staging))
+      || !(await lstat(received)).isDirectory() || !(await lstat(dir)).isDirectory())
+      throw new Error("Invalid pending Space delivery");
+    const inspect = (p: string) => lstat(p, { bigint: true }).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT") throw error;
+    });
+    const [part, target] = await Promise.all([inspect(staging), inspect(path)]);
+    if (part?.isFile() && target?.isFile() && part.dev === target.dev && part.ino === target.ino && !this.#received.has(callId)) {
+      await syncDirectory(dir);
+      await this.record(sessionId, agentId, [{ path, callId, at: new Date().toISOString() }], from);
+    }
+    await rm(staging, { force: true });
+    await rm(this.#intent, { force: true });
+    this.#pending = undefined;
   }
   close(): Promise<void> {
     return this.#log.close();
