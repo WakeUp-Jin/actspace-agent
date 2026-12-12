@@ -21,7 +21,7 @@ export function displayCall(event: SessionEventEnvelopeV1): SessionEventEnvelope
 }
 
 type Target = { server: string; tool: string };
-function label(target: Target, preview?: ToolUiPreview): ToolUiPreview {
+export function labelHandPreview(target: Target, preview?: ToolUiPreview): ToolUiPreview {
   const title = `${target.server} · ${target.tool}`;
   if (preview?.kind === "bash") return { ...preview, title, commandPreview: preview.commandPreview ? `${target.server} · ${preview.commandPreview}` : title };
   if (preview?.kind === "generic") return { ...preview, title };
@@ -57,6 +57,6 @@ export class HandPresentation {
     const target = this.#targets.get(key);
     if (!target) return event;
     if (event.type === "tool_finished") this.#targets.delete(key);
-    return { ...event, toolName: target.tool, preview: label(target, event.preview) };
+    return { ...event, toolName: target.tool, preview: labelHandPreview(target, event.preview) };
   }
 }

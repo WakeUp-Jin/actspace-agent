@@ -103,13 +103,13 @@ it("restores an actionable borrowed Bash request without a live push or a readab
   const request = { ...ids, toolName: "remote_hand", origin, handCommand: command, resources: [], reasons: [],
     requestedAt: time, expiresAt: "2026-12-12T03:00:00Z" };
   const rpc = vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([request])
-    .mockResolvedValueOnce([request]).mockRejectedValueOnce(new Error("detail unavailable")).mockResolvedValueOnce(null);
+    .mockResolvedValueOnce([request]).mockResolvedValueOnce(null);
   const approvals = new Approvals(new DesktopRpc({ call: rpc }), vi.fn());
   const expected = { requestId: ids.requestId, toolName: "remote_hand", origin, command };
   expect(await approvals.list()).toMatchObject([expected]);
   const [pending] = await approvals.list(ids.sessionId);
   expect(pending).toMatchObject({ ...expected, recovery: {
-    agentRunId: ids.agentRunId, toolCallId: ids.callId, preview: { kind: "bash", command, commandPreview: command },
+    agentRunId: ids.agentRunId, toolCallId: ids.callId, preview: { kind: "bash", command, title: "EV2 · bash", commandPreview: "EV2 · " + command },
   } });
   expect(toolEntryToBlock(ids.callId, {
     toolName: pending.toolName, preview: pending.recovery.preview, approvalPending: true, approvalRequestId: pending.requestId,
@@ -127,5 +127,43 @@ it("retains the approval's source during live delivery and pending-card recovery
   const expected = { requestId: ids.requestId, toolName: "remote_hand", origin, command: "pwd" };
   expect(call.data.args.args).toBe("[REDACTED]");
   expect(send).toHaveBeenCalledWith(channels.agentStream, expect.objectContaining({ ...expected, type: "tool_approval_required" }));
-  expect(await approvals.list("s")).toMatchObject([{ ...expected, recovery: { toolCallId: "loan", preview: { kind: "bash", command: "pwd", commandPreview: "pwd" } } }]);
+  expect(await approvals.list("s")).toMatchObject([{ ...expected, recovery: { toolCallId: "loan", preview: { kind: "bash", command: "pwd", commandPreview: "EV2 · pwd" } } }]);
+});
+
+it("restores the borrowed Bash explanation and running label solely from approval display fields", async () => {
+  const justification = "Print [REDACTED]";
+  const request = { ...ids, toolName: "remote_hand", origin, handCommand: "printf [REDACTED]",
+    resources: [{ kind: "process", noSandbox: true }], reasons: [
+      { code: "ask", message: justification }, { code: "remote-no-sandbox", message: "No sandbox" },
+    ], requestedAt: time, expiresAt: time };
+  const rpc = vi.fn().mockResolvedValueOnce([request]);
+  const [item] = await new Approvals(new DesktopRpc({ call: rpc }), vi.fn()).list("s");
+  expect(rpc).toHaveBeenCalledOnce();
+  const entry = { toolName: item.toolName, preview: item.recovery.preview, approvalRequestId: item.requestId };
+  expect(item.reason).toBe(justification + "\nNo sandbox");
+  expect(toolEntryToBlock("loan", { ...entry, approvalPending: true }, time)).toMatchObject({
+    status: "pending", justification, command: request.handCommand, sandboxed: false,
+  });
+  expect(toolEntryToBlock("loan", entry, time)).toMatchObject({
+    status: "running", title: "EV2 · bash", commandPreview: "EV2 · printf [REDACTED]", command: request.handCommand,
+  });
+});
+
+it.each(["/peer/two.txt", "/peer/[REDACTED].txt"])("restores only the approved read target %s without consulting arguments or grants", async path => {
+  const request = { ...ids, toolName: "remote_hand", origin: { ...origin, tool: "read_file" }, reasons: [],
+    resources: [{ kind: "file", access: "write", path: "/other" }, { kind: "file", access: "read", path }],
+    grantSuggestions: [], requestedAt: time, expiresAt: time };
+  const rpc = vi.fn().mockResolvedValueOnce([request]);
+  const [item] = await new Approvals(new DesktopRpc({ call: rpc }), vi.fn()).list("s");
+  expect(rpc).toHaveBeenCalledOnce();
+  expect(item).toMatchObject({ origin: request.origin, recovery: { preview: { kind: "read", filePath: path } } });
+});
+
+it("keeps local Bash recovery on its local preview without a server prefix", async () => {
+  const local = { ...ids, name: "bash", toolName: "bash", reasons: [], resources: [], requestedAt: time, expiresAt: time };
+  const rpc = vi.fn().mockResolvedValueOnce([local]).mockResolvedValueOnce({
+    journal: [{ type: "tool/call", data: { ...local, args: { command: "pwd", justification: "Local" } } }], snapshot: { tools: [] },
+  });
+  const [item] = await new Approvals(new DesktopRpc({ call: rpc }), vi.fn()).list("s");
+  expect(item.recovery.preview).toMatchObject({ kind: "bash", title: "Bash command", commandPreview: "pwd", justification: "Local" });
 });

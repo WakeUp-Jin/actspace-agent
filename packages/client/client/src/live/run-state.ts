@@ -1,7 +1,10 @@
 import type { MessageBlock, RuntimeStreamEvent, SessionEvent, ToolUiPreview } from "@actspace/shared";
+import type { HandOrigin } from "@actspace/shared/host-protocol";
 
 export type ToolEntry = {
   toolName: string;
+  /** Borrowed tool identity from the pending request, retained across approval. */
+  origin?: HandOrigin;
   preview?: ToolUiPreview;
   isError?: boolean;
   finished?: boolean;

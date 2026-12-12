@@ -90,6 +90,8 @@ export function getStreamingDeleteText(
  */
 function withProxyOrigin(block: MessageBlock, tool: ToolEntry): MessageBlock {
   if (block.kind === "tool" || tool.preview === undefined || tool.preview.kind === "generic") return block;
+  // A recovered read has no proxy prefix. Bash already has a labelled command preview.
+  if (block.kind === "read" && tool.origin) return { ...block, origin: tool.origin } as MessageBlock;
   const at = tool.toolName.indexOf("__");
   if (at <= 0 || at + 2 >= tool.toolName.length) return block;
   return { ...block, origin: { serverId: "", serverName: tool.toolName.slice(0, at), tool: tool.toolName.slice(at + 2) } } as unknown as MessageBlock;

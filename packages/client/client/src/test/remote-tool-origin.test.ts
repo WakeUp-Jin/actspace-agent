@@ -80,6 +80,15 @@ describe("remote tool rows in a live run", () => {
     expect(toolEntryToBlock("c3", { toolName: "bash", preview: { kind: "bash", status: "running", title: "Bash command", command: "ls", commandPreview: "ls" } as never }, "t")).not.toHaveProperty("origin");
   });
 
+  it("keeps a recovered read's server on the running row without altering the path or duplicating a generic label", () => {
+    const origin = { serverId: "host", serverName: "RiverLab", tool: "read_file" };
+    const preview = { kind: "read" as const, filePath: "/peer/[REDACTED].txt", displayText: "Read" };
+    const entry = { toolName: "remote_hand", preview, origin, approvalRequestId: "q" };
+    expect(toolEntryToBlock("loan", entry, "t")).toMatchObject({ kind: "read", status: "running", origin, filePath: preview.filePath });
+    expect(toolEntryToBlock("local", { toolName: "read_file", preview }, "t")).not.toHaveProperty("origin");
+    expect(toolEntryToBlock("loan", { ...entry, preview: { kind: "generic", title: "RiverLab · read_file", content: "" } }, "t")).not.toHaveProperty("origin");
+  });
+
   it("settles a persisted refusal as denied and renders the original tool name in generic rows", () => {
     const denied = view({ state: "denied", origin });
     expect(toolPreview("ubuntu-dev__bash", denied, { status: "failed" }, call, undefined, "s", "r", "finished", undefined)).toMatchObject({ kind: "bash", status: "denied" });
