@@ -31,3 +31,8 @@ export function createSpaceRemoteSource(sessions: ServiceOf<typeof SPACE_REMOTE_
     },
   };
 }
+
+/** 没有服务器端口（桌面端等）：清单声明了这个上下文源，所以照样登记一个什么也不写的。 */
+export function createInertSpaceRemoteSource(): ContextSource {
+  return { id: "space-remote", owner: TOOL_SPACE_REMOTE_PLUGIN_ID, order: 1000, criticality: "optional", fields: [], get: () => {} };
+}

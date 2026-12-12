@@ -12,7 +12,7 @@ import { AgentLoop } from "@actspace/agent-loop";
 import { buildEnginePrompt, canReadEngineRecord, createEnginePromptState, createEngineChildLoop, runEngineTurn, type EngineApprovalPort, type EnginePermissionMode, type EngineEntrance, type EngineLiveEvent, type EngineSupplementPort } from "@actspace/engine-runner";
 import { createEngineDetector, startEngine, type EngineId } from "@actspace/engine-driver";
 import { REMOTE_SERVER_PORT, abandonInterruptedRemoteTurn, buildRemotePrompt, createRemotePromptState, runRemoteTurn, type RemoteLiveEvent } from "@actspace/remote-runner";
-import type { RemoteHandSync, RemoteHandViewer } from "@actspace/tool-remote-hand";
+import { REMOTE_HAND_SERVICE, type RemoteHandViewer } from "@actspace/tool-remote-hand";
 import { LOCAL_ENTRANCE_SERVICE } from "@actspace/local-entrance";
 import { TOOL_SPACE_BOARD_VIEW, TOOL_SPACE_ENGINE_AVAILABILITY, TOOL_SPACE_SPACE_VIEW } from "@actspace/tool-space";
 import type { AgentLoopAssembly } from "@actspace/agent-loop";
@@ -217,7 +217,7 @@ function createAgentFactory(ctx: CordisContext, hostReadableFiles: HostReadableF
     return { kind: "ordinary" };
   };
   const registerMainTools = (scope: AgentScope, session: SessionHandle) => {
-    const sync = getService(ctx, serviceKey<{ readonly sync?: RemoteHandSync }>("tools.remote-hand"))?.sync;
+    const sync = getService(ctx, REMOTE_HAND_SERVICE)?.sync;
     registerMainAgentTools(host.agentForm, scope, tools, sync === undefined ? undefined : {
       visible: definition => definition.pluginId !== REMOTE_HAND_PLUGIN_ID || sync.visibleTo(handViewerOf(session), definition.name),
       onChange: listener => sync.subscribe(listener),

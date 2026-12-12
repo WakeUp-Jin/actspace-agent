@@ -110,6 +110,7 @@ export const SHARED_MODULES = [
   { specifier: "@actspace/tool-fs-write/manifest", from: "@actspace/runtime" },
   { specifier: "@actspace/tool-image-generation/manifest", from: "@actspace/runtime" },
   { specifier: "@actspace/tool-image-inspection/manifest", from: "@actspace/runtime" },
+  { specifier: "@actspace/tool-remote-hand", from: "@actspace/runtime" },
   { specifier: "@actspace/tool-remote-hand/manifest", from: "@actspace/runtime" },
   { specifier: "@actspace/tool-runtime", from: "@actspace/hand-service" },
   { specifier: "@actspace/tool-runtime/manifest", from: "@actspace/runtime" },

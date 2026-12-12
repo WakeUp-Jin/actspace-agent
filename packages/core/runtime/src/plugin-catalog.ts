@@ -187,7 +187,8 @@ export const PLUGIN_CATALOG: readonly PluginCatalogEntry[] = Object.freeze([
   { id: "subagent-claude-code", manifest: subagentClaudeCodeManifest, module: "@actspace/subagent-claude-code/plugin", loaders: harness, directory: "subagent" },
   { id: "stats-query", manifest: statsQueryManifest, module: "@actspace/stats-read-model/tools", loaders: harness, directory: "stats", handExcluded: true },
   { id: "plugin-manager", manifest: pluginManagerManifest, module: "@actspace/plugin-manager/plugin", loaders: harness, directory: "harness-evolution", handExcluded: true },
-  { id: "space-tools", manifest: spaceToolsManifest, module: "@actspace/tool-space/plugin", loaders: harness, directory: "space", handExcluded: true },
+  // 服务器的 Host 给了 `actspace.host.space-remote` 端口时，这个插件只登记 `session_history`，Space 的工具由 `space-remote` 给，所以别的都算可选。
+  { id: "space-tools", manifest: spaceToolsManifest, module: "@actspace/tool-space/plugin", loaders: harness, directory: "space", handExcluded: true, optionalTools: (spaceToolsManifest.contributions.tools ?? []).filter(name => name !== "session_history") },
   // 服务器上的 Space 成员工具：只在服务器的 Host 给了 `actspace.host.space-remote` 端口时登记，桌面端什么也不做。
   { id: "space-remote", manifest: spaceRemoteManifest, module: "@actspace/tool-space-remote/plugin", loaders: harness, directory: "server-agent", handExcluded: true, dynamicTools: true },
   { id: "agent-factory", manifest: agentFactoryManifest, module: "@actspace/runtime/agent-factory", loaders: harness, directory: "core" },

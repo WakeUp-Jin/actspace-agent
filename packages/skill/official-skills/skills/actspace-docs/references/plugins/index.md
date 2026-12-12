@@ -62,7 +62,7 @@
 | [`stats-query`](stats-query.md) | Harness 指标查询 | 让 Agent 查询与统计页一致的 Harness 指标；工具：`harness_stats` |  | 下一步生效 |
 | [`plugin-manager`](plugin-manager.md) | 插件编写 | 让 Agent 查看、新增、修改和删除插件；工具：`harness_inspect`、`plugin_edit_start`、`plugin_edit_submit`、`plugin_edit_discard` | `tools.plugin-manager` | 空闲后生效 |
 | [`space-tools`](space-tools.md) | Space 工具 | Space 里 Agent 用的消息、看板和订阅工具；工具：`message_agents`、`add_member`、`suggest_keep`、`board_read`、`board_update`、`assign_task`、`reply_external`、`propose_subscription`、`send_file`、`session_history` | `tools.space`、`context.source.space` | 空闲后生效 |
-| [`space-remote`](space-remote.md) | 服务器 Space 工具 | 服务器上的 Space 成员用的消息、看板和发文件工具，经电脑执行 |  | 下一步生效 |
+| [`space-remote`](space-remote.md) | 服务器 Space 工具 | 服务器上的 Space 成员用的消息、看板和发文件工具，经电脑执行 | `context.source.space-remote` | 空闲后生效 |
 
 ## Host
 

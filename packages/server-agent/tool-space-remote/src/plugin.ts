@@ -1,7 +1,7 @@
 import { getService, requireService, type CordisContext } from "@actspace/cordis-adapter";
 import { publish } from "@actspace/context-assembly";
 import { TOOL_RUNTIME_SERVICE } from "@actspace/tool-runtime";
-import { createSpaceRemoteSource } from "./context.js";
+import { createInertSpaceRemoteSource, createSpaceRemoteSource } from "./context.js";
 import { SPACE_REMOTE_HOST_PORT, SPACE_REMOTE_SESSIONS_VIEW } from "./port.js";
 import { registerSpaceRemoteTools } from "./tools.js";
 
@@ -14,10 +14,11 @@ const CONSUMER = "Space remote tools plugin";
  */
 export function apply(ctx: CordisContext): void {
   const port = getService(ctx, SPACE_REMOTE_HOST_PORT);
-  if (!port) return;
+  if (!port) { publish(ctx, "space-remote", () => createInertSpaceRemoteSource(), ["main"]); return; }
   const sessions = requireService(ctx, SPACE_REMOTE_SESSIONS_VIEW, CONSUMER);
   const tools = requireService(ctx, TOOL_RUNTIME_SERVICE, CONSUMER);
   const registrations = registerSpaceRemoteTools(tools, sessions, port);
   ctx.effect?.(() => async () => { for (const handle of registrations) await handle.dispose(); }, "space-remote.tools");
-  publish(ctx, "space-remote", () => createSpaceRemoteSource(sessions, port), ["main"]);
+  // 不限角色：分叉出来的子智能体不是 Space 成员，也要把四个同名工具滤掉。
+  publish(ctx, "space-remote", () => createSpaceRemoteSource(sessions, port));
 }

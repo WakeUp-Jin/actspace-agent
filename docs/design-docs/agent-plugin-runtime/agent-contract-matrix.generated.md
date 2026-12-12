@@ -5,10 +5,10 @@
 
 This document is an audit view of the current ActSpace v2 declarations. It never activates Runtime services, plugins, Session persistence, tools or Cordis entries.
 
-- Services: 77
+- Services: 78
 - Events: 87 (Session core 14, Loop interventions 8, notifications 7)
-- Plugins: 71
-- Packages: 98
+- Plugins: 72
+- Packages: 99
 
 ## Services
 
@@ -22,7 +22,7 @@ This document is an audit view of the current ActSpace v2 declarations. It never
 | approval.auto-review | actspace.auto-review | declared |  | approval.auto-review | - | packages/approval/auto-review/src/manifest.ts | cordis-adapter/service-contract |
 | compaction.runtime | @actspace/context-compaction | optional | session | compaction.runtime:default | agent.loop<br>agent.runtime | packages/composition/cordis-adapter/src/service-contract.ts#ACTSPACE_SERVICE_DEFINITIONS.compaction | cordis-adapter/service-contract |
 | compaction.surface | actspace.compaction | declared |  | compaction.surface | - | packages/context/context-compaction/src/manifest.ts | cordis-adapter/service-contract |
-| context.assembly | actspace.context-assembly | declared |  | context.assembly | context.background-tasks<br>context.conversation<br>context.disclosure<br>context.rules<br>context.runtime<br>context.skills<br>context.system<br>context.tools<br>space-tools | packages/context/context-assembly/src/manifest.ts | cordis-adapter/service-contract |
+| context.assembly | actspace.context-assembly | declared |  | context.assembly | context.background-tasks<br>context.conversation<br>context.disclosure<br>context.rules<br>context.runtime<br>context.skills<br>context.system<br>context.tools<br>space-remote<br>space-tools | packages/context/context-assembly/src/manifest.ts | cordis-adapter/service-contract |
 | context.disclosure | actspace.context-disclosure | declared |  | context.disclosure | - | packages/context/context-disclosure/src/manifest.ts | cordis-adapter/service-contract |
 | context.engine | @actspace/context-engine | active | root | context.engine:default | agent.loop<br>compaction.runtime | packages/composition/cordis-adapter/src/service-contract.ts#ACTSPACE_SERVICE_DEFINITIONS.contextEngine | cordis-adapter/service-contract |
 | context.source.background-tasks | actspace.context-background-tasks | declared |  | context.background-tasks | - | packages/context/context-background-tasks/src/manifest.ts | cordis-adapter/service-contract |
@@ -31,6 +31,7 @@ This document is an audit view of the current ActSpace v2 declarations. It never
 | context.source.runtime | actspace.context-runtime | declared |  | context.runtime | - | packages/context/context-runtime/src/manifest.ts | cordis-adapter/service-contract |
 | context.source.skills | actspace.context-skills | declared |  | context.skills | - | packages/context/context-skills/src/manifest.ts | cordis-adapter/service-contract |
 | context.source.space | actspace.space-tools | declared |  | space-tools | - | packages/space/tool-space/src/manifest.ts | cordis-adapter/service-contract |
+| context.source.space-remote | actspace.tool-space-remote | declared |  | space-remote | - | packages/server-agent/tool-space-remote/src/manifest.ts | cordis-adapter/service-contract |
 | context.source.system | actspace.context-system | declared |  | context.system | - | packages/context/context-system/src/manifest.ts | cordis-adapter/service-contract |
 | context.source.tools | actspace.context-tools | declared |  | context.tools | - | packages/context/context-tools/src/manifest.ts | cordis-adapter/service-contract |
 | context.texts | actspace.context-texts | declared |  | context.texts | approval.auto-review<br>compaction.surface<br>context.background-tasks<br>context.default<br>context.disclosure<br>context.files<br>context.rules<br>context.runtime<br>context.skills<br>desktop.app<br>english-learning<br>harness-engineer<br>harness-evaluation<br>local-entrance<br>prompt.default<br>session-transcript<br>side-chat<br>space<br>space-board<br>space-tools<br>subagent-tools<br>subagent.manager<br>subscription<br>tools.background-tasks<br>tools.deep-search<br>tools.document<br>tools.filesystem-read<br>tools.image-inspection<br>tools.plugin-manager<br>tools.runtime<br>tools.shell-tools | packages/context/context-texts/src/manifest.ts | cordis-adapter/service-contract |
@@ -282,6 +283,7 @@ This document is an audit view of the current ActSpace v2 declarations. It never
 | actspace.subscription | ActSpace Subscription | 0.1.0 | subscription | active | true | im.subscription | actspace.host.subscription<br>context.texts<br>space.service | - | packages/im/subscription/src/manifest.ts#manifest | cordis-adapter/event-contract<br>cordis-adapter/service-contract |
 | actspace.todo | ActSpace Todo Tools | 0.1.0 | tools.todo | active | true | tools.todo | session.runtime<br>tools.runtime | - | packages/todo/tool-todo/src/manifest.ts#manifest | cordis-adapter/event-contract<br>cordis-adapter/service-contract |
 | actspace.tool-remote-hand | ActSpace Remote Hand | 1.0.0 | tools.remote-hand | optional | false | tools.remote-hand | tools.runtime | - | packages/hand/tool-remote-hand/src/manifest.ts#manifest | cordis-adapter/event-contract<br>cordis-adapter/service-contract |
+| actspace.tool-space-remote | ActSpace Space Tools (server) | 0.1.0 | space-remote | optional | false | context.source.space-remote | context.assembly<br>session.runtime<br>tools.runtime | - | packages/server-agent/tool-space-remote/src/manifest.ts#manifest | cordis-adapter/event-contract<br>cordis-adapter/service-contract |
 | actspace.tools.approval | ActSpace Tool Approval | 0.1.0 | tools.approval | active | true | tools.approval | - | approval | packages/approval/approval/src/manifest.ts#manifest | cordis-adapter/event-contract<br>cordis-adapter/service-contract |
 | actspace.tools.runtime | ActSpace Tool Runtime | 0.1.0 | tools.runtime | active | true | actspace.host-writable-roots<br>tools.runtime<br>tools.runtime.types | context.texts<br>tools.approval | - | packages/core/tool-runtime/src/manifest.ts#manifest | cordis-adapter/event-contract<br>cordis-adapter/service-contract |
 | actspace.web-tools | ActSpace Web Tools | 2.0.0 | tools.web-tools | active | true | tools.web-tools | actspace.host.tools.web-tools<br>tools.runtime | network | packages/web/tool-web/src/manifest.ts#manifest | cordis-adapter/event-contract<br>cordis-adapter/service-contract |
@@ -384,6 +386,7 @@ This document is an audit view of the current ActSpace v2 declarations. It never
 | @actspace/tool-runtime | domain | active | .<br>./manifest<br>./plugin | @actspace/approval<br>@actspace/cordis-adapter<br>@actspace/shared | packages/core/tool-runtime/package.json#package.json | composition/admission-contract |
 | @actspace/tool-shell | domain | active | .<br>./manifest<br>./plugin | @actspace/background-tasks<br>@actspace/cordis-adapter<br>@actspace/sandbox<br>@actspace/shared<br>@actspace/tool-runtime | packages/shell/tool-shell/package.json#package.json | composition/admission-contract |
 | @actspace/tool-space | domain | active | .<br>./definitions<br>./entrance-plugin<br>./manifest<br>./plugin | @actspace/context-assembly<br>@actspace/context-engine<br>@actspace/cordis-adapter<br>@actspace/local-entrance<br>@actspace/session-transcript<br>@actspace/shared<br>@actspace/tool-runtime | packages/space/tool-space/package.json#package.json | composition/admission-contract |
+| @actspace/tool-space-remote | domain | active | .<br>./manifest<br>./plugin | @actspace/context-assembly<br>@actspace/context-engine<br>@actspace/cordis-adapter<br>@actspace/shared<br>@actspace/tool-runtime<br>@actspace/tool-space | packages/server-agent/tool-space-remote/package.json#package.json | composition/admission-contract |
 | @actspace/tool-subagent | domain | active | .<br>./manifest<br>./plugin | @actspace/agent<br>@actspace/cordis-adapter<br>@actspace/subagent<br>@actspace/tool-runtime | packages/subagent/tool-subagent/package.json#package.json | composition/admission-contract |
 | @actspace/tool-todo | domain | active | .<br>./codec<br>./manifest<br>./plugin<br>./projection | @actspace/cordis-adapter<br>@actspace/session-journal<br>@actspace/session-persistence<br>@actspace/session-projection<br>@actspace/shared<br>@actspace/tool-runtime | packages/todo/tool-todo/package.json#package.json | composition/admission-contract |
 | @actspace/tool-web | domain | active | .<br>./manifest<br>./plugin | @actspace/cordis-adapter<br>@actspace/shared<br>@actspace/tool-runtime<br>turndown | packages/web/tool-web/package.json#package.json | composition/admission-contract |

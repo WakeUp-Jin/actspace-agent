@@ -124,4 +124,11 @@ describe("plugin catalog", () => {
     expect(trimmed.members.find(member => member.toolNames.includes("web_search"))?.optionalToolNames).toEqual(["web_search"]);
     expect(agentFormFor([]).members).toHaveLength(MAIN_AGENT_FORM.members.length);
   });
+  it("space-tools may register only session_history (a server Host): the other Space tools are optional form members", () => {
+    const member = MAIN_AGENT_FORM.members.find(item => item.id === pluginCatalogEntry("space-tools")!.manifest.pluginId)!;
+    const spaceOnly = member.toolNames.filter(name => name !== "session_history");
+    expect(member.toolNames).toContain("session_history");
+    expect(spaceOnly.length).toBeGreaterThan(0);
+    expect([...(member.optionalToolNames ?? [])].sort()).toEqual([...spaceOnly].sort());
+  });
 });

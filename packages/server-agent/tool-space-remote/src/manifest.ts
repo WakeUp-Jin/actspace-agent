@@ -14,5 +14,5 @@ export const manifest = defineBuiltinPluginManifest({
   entry: { entryId: "space-remote", behavior: "./plugin.js", required: false },
   host: { required: [], optional: [] }, frontend: null,
   injects: ["tools.runtime", "session.runtime", "context.assembly"],
-  contributions: { services: [], tools: [], prompts: [], events: [] },
+  contributions: { services: ["context.source.space-remote"], tools: [], prompts: [], events: [] },
 });
