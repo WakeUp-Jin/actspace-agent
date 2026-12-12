@@ -6,7 +6,7 @@ import { resolveServerName, useHandViews } from "../../target/hand-directory";
 
 // 远端工具行的服务器标签（agent-core-seed-and-hand.md 第 12 节，front-中间消息区规范「远端工具的服务器标签」）：
 // 执行中、完成后、失败后、重新打开历史会话都挂在行尾，写「服务名 · 实际工具」；拒绝 / 中止不带。
-// Bash 行的标题已经带「服务名 · 实际工具」（packages/client 的 tool-card），完成后不再重复一个标签。
+// Bash 行的标题已经带「服务名 · 实际工具」（主进程的借用展示、packages/client 的 tool-card），除失败外不再重复一个标签。
 
 export type ToolPhase = "pending" | "running" | "done" | "failed" | "none";
 
@@ -41,7 +41,7 @@ export function ServerTagPill({ name, tool }: { name: string; tool?: string }) {
   );
 }
 
-/** Bash 行的展示文字里已经写了这台服务器：完成后不再叠一个标签。 */
+/** Bash 行的展示文字里已经写了这台服务器：不再叠一个标签。 */
 function titleNamesServer(message: MessageBlock, name: string): boolean {
   if (message.kind !== "bash") return false;
   const record = message as { title?: string; commandPreview?: string };
@@ -55,7 +55,7 @@ export function ServerTagged({ message, origin, children }: { message: MessageBl
   const phase = toolPhaseOf(message);
   // 等审批时由审批卡自己带服务器名；认不出是哪台服务器的（本机工具名里恰好有 `__`）不加。
   if (!name || phase === "pending") return <>{children}</>;
-  const mode = phase === "done" && titleNamesServer(message, name) ? "hidden" : serverTagMode(phase);
+  const mode = phase !== "failed" && titleNamesServer(message, name) ? "hidden" : serverTagMode(phase);
   return (
     <div className="flex min-w-0 items-baseline gap-2" data-remote-tool={phase}>
       <div className="min-w-0 shrink [&>*]:pr-0">{children}</div>

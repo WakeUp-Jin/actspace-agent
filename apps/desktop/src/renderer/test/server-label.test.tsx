@@ -56,7 +56,7 @@ describe("远端工具行的服务器标签", () => {
     expect(screen.getByText("ubuntu-dev · read_file")).toBeInTheDocument();
   });
 
-  it("Bash 行的标题已经带「服务名 · 实际工具」：完成后不再叠第二个标签，执行中和失败照常有", async () => {
+  it("Bash 行的标题已经带「服务名 · 实际工具」：完成和执行中都不再叠第二个标签，失败照常有", async () => {
     const origin = { serverId: "ubuntu-dev", serverName: "ubuntu-dev", tool: "bash" };
     const bash = (status: string, extra: Record<string, unknown> = {}) => ({ kind: "bash", id: "turn:run:tool:call-3", renderKey: "turn:run:tool:call-3", createdAt: "t", command: "", title: "ubuntu-dev · bash", commandPreview: "ubuntu-dev · bash", status, origin, ...extra }) as unknown as MessageBlock;
     setupBridge({}, "hands");
@@ -64,6 +64,9 @@ describe("远端工具行的服务器标签", () => {
     await waitFor(() => expect(document.querySelector("[data-remote-tool]")).not.toBeNull());
     expect(tagState()).toBeNull();
     expect(screen.getAllByText("ubuntu-dev · bash").length).toBeGreaterThan(0);
+    // 执行中同样不叠第二个标签（恢复的审批批准后到结果之间）。
+    view.rerender(<>{renderMessage(bash("running"))}</>);
+    expect(tagState()).toBeNull();
     view.rerender(<>{renderMessage(bash("failed", { isError: true }))}</>);
     expect(tagState()).toBe("shown");
   });

@@ -5,7 +5,7 @@ import type { RunTargetValue } from "./target/run-target-context";
 import type { SideChatRuntimeValue } from "./components/right-panel/side-chat/side-chat-runtime";
 import { sideChatOpenError } from "./components/right-panel/side-chat/use-open-side-chat";
 import { REWIND_ERROR_MESSAGES, taskOperation } from "@actspace/shared/runtime-v2";
-import { createEmptyStreamingState, upsertStreamingTool, type CompactionBlock, type SessionRunState } from "@actspace/client/live";
+import { createEmptyStreamingState, type CompactionBlock, type SessionRunState } from "@actspace/client/live";
 import { getSessionTitle } from "./session/session-title";
 import { createSessionCellRetention } from "./session/session-store";
 import { useChatSessionRecord } from "./session/session-store";
@@ -15,6 +15,7 @@ import { createLiveRunStore, TERMINAL_RUN_LIMIT, useBusySessionIds, useLiveRunSe
 import { scheduleFrame } from "./session/frame-batch";
 import { applyTaskSnapshot as applyHostTaskSnapshot, createTaskQueueStore } from "./session/task-queue";
 import { attachLiveBaseline } from "./session/live-runs/live-baseline";
+import { attachRestoredApproval, carryPendingApprovals } from "./session/restored-approval";
 import { loadEarlier } from "./session/session-pages";
 import { createSessionLocalStore, useSessionLocalIds, useSessionLocalState, type ComposerSessionState, type SessionLocalState } from "./session/session-local-store";
 import type { SessionBrowseState } from "./session/SessionBrowseContext";
@@ -450,11 +451,7 @@ export function App() {
           void attachLiveBaseline(liveRuns, result.sessionId, recovery.agentRunId);
         }
         if (run.state.activeTools.get(recovery.toolCallId)?.terminalStatus) continue;
-        upsertStreamingTool(run.state, recovery.toolCallId, pending.toolName, recovery.preview);
-        Object.assign(run.state.activeTools.get(recovery.toolCallId)!, {
-          approvalPending: true, approvalRequestId: pending.requestId, approvalReason: pending.reason,
-          approvalSummary: pending.summary, approvalScope: recovery.approvalScope,
-        });
+        attachRestoredApproval(run.state, pending);
       }
       liveRuns.refresh(result.sessionId);
     }
@@ -787,17 +784,9 @@ export function App() {
           ? liveRuns.view(event.sessionId).blocks.filter((block): block is Extract<MessageBlock, { kind: "thinking" }> => block.kind === "thinking" && block.status === "completed")
           : [];
         // 同一轮的重订阅重置：刚挂回的待答审批卡不在重置后的底稿里，主进程也不会为已知请求再推一次，先带过去。
-        const carriedApprovals = event.recoveredReset && run?.agentRunId === event.agentRunId
-          ? [...run.state.activeTools.entries()].filter(([, tool]) => tool.approvalPending && !tool.terminalStatus && !(tool.approvalRequestId && settledApprovalsRef.current.has(tool.approvalRequestId)))
-          : [];
+        const previousState = event.recoveredReset && run?.agentRunId === event.agentRunId ? run.state : null;
         run = { sessionId: event.sessionId, agentRunId: event.agentRunId, recovered: event.recoveredReset === true, ...(completedThinking.length ? { completedThinking } : {}), state: createEmptyStreamingState(), userBlock: null, aborting: false };
-        for (const [toolCallId, tool] of carriedApprovals) {
-          upsertStreamingTool(run.state, toolCallId, tool.toolName, tool.preview);
-          Object.assign(run.state.activeTools.get(toolCallId)!, {
-            approvalPending: true, approvalRequestId: tool.approvalRequestId, approvalReason: tool.approvalReason,
-            approvalSummary: tool.approvalSummary, approvalScope: tool.approvalScope,
-          });
-        }
+        if (previousState) carryPendingApprovals(previousState, run.state, settledApprovalsRef.current);
         liveRuns.start(run);
         // 重置期间别的请求可能已经变化：按会话再读一次待答列表，两种到达顺序都以 Host 当前事实为准。
         if (event.recoveredReset) void refreshPendingApprovalStatuses([event.sessionId]);
