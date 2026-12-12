@@ -13,6 +13,7 @@ type Watch = {
   output?: SessionObserveSnapshot["output"];
 };
 type Callbacks = {
+  snapshot?(host: string, sessionId: string, observation: SessionObserveSnapshot["observation"]): void;
   send(channel: string, payload: unknown): void;
   approvals(hostId: string, event: HostApprovalsEvent): void;
   invalidate(ref: SessionRef): void;
@@ -25,6 +26,7 @@ export class Observations {
   private selected = new Set<string>();
   private active: string | null = null;
   private connected = false;
+  get isOnline() { return this.connected; }
   private watches = new Map<string, Watch>();
   private byId = new Map<string, Watch>();
   constructor(private readonly rpc: DesktopRpc, private readonly callbacks: Callbacks) {}
@@ -37,6 +39,7 @@ export class Observations {
   }
   offline() {
     this.connected = false;
+    this.rpc.disconnected();
     for (const [id, watch] of this.watches) this.drop(id, watch);
   }
   select(ids: readonly string[]) {
@@ -85,14 +88,16 @@ export class Observations {
   }
   private async subscribe(id: string, watch: Watch) {
     const { ref } = watch;
+    const instance = this.instance;
     const position = await this.rpc.request("sessions.observe", { sessionId: ref.sessionId }, ref.hostId);
     if (this.watches.get(id) !== watch) {
-      if (this.connected && this.instance.startsWith(position.epoch + ":")) await this.rpc.release(ref.hostId, position);
+      if (this.connected && instance === this.instance) await this.rpc.release(ref.hostId, position);
       return;
     }
     watch.position = position;
     watch.cursor = position.cursor;
     this.byId.set(position.subscriptionId, watch);
+    this.callbacks.snapshot?.(ref.hostId, ref.sessionId, position.snapshot.observation);
     const { tasks, approvals, output } = position.snapshot;
     watch.output = output;
     const baseline = await this.readBaseline(ref, output);
@@ -119,9 +124,11 @@ export class Observations {
       if (this.watches.get(id) !== watch) throw new Error("会话订阅已变更");
       return result;
     }
+    const instance = this.instance;
     const temporary = await this.rpc.request("sessions.observe", { sessionId: ref.sessionId }, ref.hostId);
+    if (!this.connected || instance !== this.instance) throw new Error("服务已断开");
     try { return await this.readBaseline(ref, temporary.snapshot.output); }
-    finally { await this.rpc.release(ref.hostId, temporary).catch(() => {}); }
+    finally { if (this.connected && instance === this.instance) await this.rpc.release(ref.hostId, temporary).catch(() => {}); }
   }
   private async readBaseline(ref: SessionRef, output: SessionObserveSnapshot["output"]) {
     if (!output) return null;

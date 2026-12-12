@@ -5,7 +5,7 @@
 - **关联计划**　[V1 服务独立](../../exec-plans/active/20261212-service-boundary-v1/README.md)。前置验证见 [P0](../../exec-plans/active/20261212-service-boundary-p0-verify.md)。
 - **执行模式**　夜间，按包编排。分支 `refactor/server-desktop-boundary`。
 - **开始时间**　2026-12-12 15:11（北京时间，按 V1 放行记录）。下文一并记入此前的 P0 验证。
-- **结束时间**　执行中。B、C、D 独立验收均未通过，第二轮修复已合入。E 正在接入，桌面主进程尚未切换。
+- **结束时间**　执行中。桌面已切换。B、C、D 第三次独立复验和 E 首次独立验收进行中。3 项脚本测试、1 项 Web 限速测试仍在修。
 
 ## 执行时间线
 
@@ -152,7 +152,7 @@
 
 ### 步骤 9　2026-12-12 18:53　独立验收退回 B、C、D，第二轮修复合入 `f9cc7c13`
 
-三份独立验收对 `5b88ed5c` 的结论均为**不通过**。D 从 `7aeaff9f` 开始核验，在 `5b88ed5c` 重查差集并复跑。第二轮由执行者修复并自测。没有新的独立验收结论。E 正在接入，桌面主进程尚未切换。
+三份独立验收对 `5b88ed5c` 的结论均为**不通过**。D 从 `7aeaff9f` 开始核验，在 `5b88ed5c` 重查差集并复跑。第二轮由执行者修复并自测。当时 E 正在接入。后续独立复验见步骤 10。
 
 下文文件名相对 `tmp/service-boundary/`。独立验收见 `v1-{b,c,d}-verify.md`，修复见 `v1-{b,c,d}-report.md` 的「第二轮」。按 `fix-claims.md` 分工，B 接设置存储和全局生命周期，C 接任务索引和模型判断，D 接协议插件、订阅和连接。测试数字按各自运行记录列出。包测试、定向测试和联调有重叠，不累加。
 
@@ -290,7 +290,187 @@
 
 B、C、D 均报告热路径和规模检查通过。C 改用事件范围迭代后复跑。规模检查仍有 7 个入口待补。并行重建曾导致插件和代理读到旧产物，刷新后复跑。B、C 的全包结果取自各自工作树当时的运行。
 
-E 继续步骤 8 的接入。删除会话、侧边对话、子智能体、后台任务、上下文面板和路径的旧处理器。清掉桌面插件 IPC 中的 `myAgentId` 和迁移提示。真实父进程退出计时、签名和桌面联调仍待验。
+当时 E 继续步骤 8 的接入，负责删除旧处理器、桌面插件 IPC 中的 `myAgentId` 和迁移提示。桌面切换和实测结果见步骤 12。
+
+### 步骤 10　2026-12-12　第二轮独立复验
+
+三包复验的都是 `f9cc7c13`，结论均为**不通过**。共列出 17 项必改。下表的「部分」沿用步骤 9 的编号。新问题与第三轮修复逐项对照见步骤 11。报告和日志均相对 `tmp/service-boundary/`。不同命令有重叠，不累加。
+
+| 包和报告 | 首轮问题复核 | 本轮独立验证 |
+| --- | --- | --- |
+| B　`v1-b-verify2.md` | 必改 8 项已修，B1、B8 部分。3 项建议已修，权限和诊断部分测试受限 | 原 3 个反例通过。新增 4 个反例都失败。配对用模拟管理响应，另 3 项读真实临时存储。见 `v1-b-verify2/{forget,timer,prompt,pair}.log` |
+| C　`v1-c-verify2.md` | 必改 7 项已修，C1、C2、C9 部分。建议 2 项已修，引擎准入部分 | 新增 7 项必改。实测账本、收件箱、调度和协议分发。传输和执行器用替身。见 `v1-c-verify/round2/` |
+| D　`v1-d-verify2.md` | 必改 4 项已修，D3、D5、D7 部分。建议 2 项已修，快照暂存隔离部分 | 138 个方法名齐全。8 组独立实验中，任务回程和提前拒绝两组符合预期，另 6 组复现问题。见 `verify-d/round2/probes.log` |
+
+| 命令 | 独立验收结果 |
+| --- | --- |
+| B　`pnpm --filter @actspace/agent-cli --filter @actspace/agent-host test`、`pnpm test:release-scripts` | 联合命令失败。Host 139 通过、39 受限。单跑 CLI 44 通过。发布 8/8。客户端 171 通过、1 跳过，设置 10 通过 |
+| B　`pnpm test:agent-host:process`、`node --test tmp/service-boundary/d2-integration.test.mjs` | 进程 18 通过、1 跳过，含桌面服务 9 项。联调 3/3。另测启动 5 通过、10 受限，连接 1、订阅 42 通过。全包因本地套接字受限提前结束 |
+| C　`pnpm --filter @actspace/agent-service --filter @actspace/runtime --filter "./packages/session/*" --filter @actspace/roster --filter @actspace/remote-runner test`、`pnpm --filter "./packages/*/*" test` | 获准重跑。12 包 851 项通过，含 Runtime 306 项。全包 98 个项目，96 个有测试，4627 通过、14 跳过。见 `c.log`、`batch.log` |
+| D　`pnpm --no-bail --filter @actspace/agent-host --filter @actspace/tool-space --filter @actspace/tool-space-remote test --no-cache` | 首次 211/252。单跑管理 7/7 后，合计 218 通过、34 未覆盖。另 11 包复跑后 386 通过。浏览器 20 通过、4 受限。看板 1、模拟引擎 2、订阅联调 1 通过。定向 66 项已包含 |
+| D　`pnpm check:packages` | 退役旧宿主前通过。103 份包清单、77 个插件和 85 页生成文档 |
+
+#### B 第二轮独立复验未能验证的
+
+1. Host 联合命令和 Runtime 定向命令各按原命令申请提权一次。自动审批均以当前环境禁止提权执行为由拒绝，没有绕过。macOS 进程启动时间读取受限时，`packages/session/session-persistence-jsonl/src/process-start.ts:6–32` 无法确认写者，另有回环监听 `EPERM`。Host 未跑通 `admin` 7、`bootstrap` 16、`origin` 2、`server` 6、`static` 6、`tls` 1、`upload-auth` 1。Runtime 未跑通待应用变更、逐级回退、上次启动崩溃、运行时冲突、只读批准组合和空闲后加载等 10 项，另有临时目录清理 `ENOTEMPTY`，见 `runtime.log:148–179`。这些环境失败未计为产品缺陷。
+2. CLI、独立进程、旧订阅反例和跨包联调遇到进程核对或回环限制后，各按原命令获准重跑一次。首次受限日志带 `-sandbox`。第二批整包测试卡在本机入口的 Unix socket，未完成所有项目。以上单项结果不等于整批通过。
+3. 子进程测试使用 Node 父进程。未测真实 Electron 内置 Node、父应用从同一起点计 15 秒和 35 秒、残留进程跨进程强停、签名安装、实际 systemd、Windows、SSH 和外网。服务端定时器单测用假时钟和 20 毫秒注入值，不能证明应用总期限。未模拟突然断电或专用小磁盘耗尽，未逐一验证所有工作区文件操作、审查导出及第三方异常日志。没有修改实现、测试或 E 的文件。
+
+#### C 第二轮独立复验未能验证的
+
+- 未接触 EV、EV2、真实密钥、模型提供方或外部引擎账号。没有真实双机重启、远端审批或实际模型执行次数的数据。传输、回执和登录状态使用替身。来访实验使用内存绑定，磁盘重开由包内测试补充。
+- 未制造真实断电、盘满、两服务抢锁或 PID 同秒复用，未向存量进程发信号。macOS 的 `ps lstart` 精度到秒，同秒复用仍有残余风险。未做各系统原生沙箱、直接后台及前台转后台后强杀服务的完整实验。
+- 组合测试跳过 cordis-adapter 1、client 1、sandbox-nono 8、engine-driver 4，未计入通过。未覆盖 E 的桌面交互、旧审批卡、界面过滤、重连显示和各统计页面。未修改实现、测试或配置。
+
+#### D 第二轮独立复验未能验证的
+
+- 计划 D 中 `agent-host/src/test/bootstrap.test.ts` 16 项因 `Cannot identify writer` 受阻。另有 `origin.test.ts` 2 项、`server.test.ts` 6 项、`static.test.ts` 6 项、`tls.test.ts` 和 `upload-auth.test.ts` 各 1 项无法监听回环地址。`tool-space/src/test/entrance.test.ts` 2 项无法监听本地套接字。合计 34 项。额外的 `tool-browser` 中 `browser-bridge-service.test.ts` 1 项和 `socket-transport.test.ts` 3 项出现监听 EPERM 或随后的超时。见 `blocked.log`。没有绕过监听限制。仅 admin 和 harness-control 两组不监听的测试在获准后单独复跑。
+- 未运行联调脚本中需监听的配对重连删除及恢复组合两项。未做真实远端、实际浏览器、模型或桌面交互。未把实施方的通过记录计入本次结果。
+- 静态声明核对不能替代全部插件组合启动。模拟账本未覆盖落账及进程重启，模拟上游未覆盖真实传输时序，内存索引未覆盖全量入库，插件编辑端口模拟未覆盖真实插件构建、部署和回滚。
+
+### 步骤 11　2026-12-12 20:39　第三轮修复和旧宿主退役（`f6a36747`）
+
+以下为执行者自测。依据是 `v1-{b,c,d}-report.md` 的「第三轮」和 B、D 的「第三轮追加」。与 E 并行时按文件和主题认领。此提交删除 `packages/host/desktop-app`。Runtime 删除对应 Profile 和服务视图，CLI 删除旧禁用项。英语学习开关归 Host，标题文本在运行时登记。桌面主进程切换另见步骤 12。
+
+#### B　进程和装配
+
+| 第二轮发现 | 第三轮处理和回归 |
+| --- | --- |
+| 删除 Space 时配置还在，密钥已被清掉 | 归档后，遗忘操作用 `transact` 一次发布渠道路由、托管订阅、普通订阅和引用。失败回滚内存，成功后再等在途投递结束。注入提交失败，重开核对原值。上游删除入口查源码，反例从真实订阅服务执行 |
+| 定时来源空转也每 30 秒使设置过期 | 游标独立存入 `plugins/subscription/cursors.json`。同值不写，游标变化不换设置版本。固定时钟连续跑两轮，再用原版本保存设置 |
+| 系统提示词保存失败，版本已变且没通知 | 正文和设置在同一队列替换。发布失败还原原文或移除新增正文。分别阻断两次替换，核对重开、重试和过期拒绝。设置已改名但目录同步未确认时保留两代密钥 |
+| 简写配对报错前已经签码 | 先用 `pair-endpoint` 查地址和端口。客户端先验入口和目标。签发与监听变更串行，核对预期端点才签码。关闭或端点过期时签发数不变 |
+
+启动和清理同时失败时保留进程标记和目录锁，停止回退，不发布恢复态。CLI 无注入时读随包清单，两种临时布局分别验证版本。订阅、连接和恢复联调进常规进程测试。追加修复 8 处服务取用，独立导出 `@actspace/agent-host/admin`。附件分叉校验归属和摘要，保留原名，副本换编号，失败回收。
+
+| 命令 | 执行者结果和证据 |
+| --- | --- |
+| 步骤 10 的 B 联合命令、`pnpm test:release-scripts`、`pnpm test:agent-host:process` | Host 35 文件 187 项、CLI 14 文件 52 项、发布 9 项通过。进程 33 通过、1 跳过。见 `b3-host-final.log`、`b3-release2.log`、`b3-process-allowed.log` |
+| `node --test scripts/test/service-domains.test.mjs`、桌面持锁子进程定向测试 | 13/13 和 1/1。设置 11/11，提示词 2/2，8 包类型检查通过。见 `b3-domains-final.log`、`b3-child.log`、`b3-settings-final.log`、`b3-types-final.log` |
+| `pnpm --no-bail --filter "./packages/*/*" test` | 96 包通过、1 包失败。Runtime 327 通过、1 失败。C 修正完成回执仍注册取消监听的问题后，定向 4/4。B 的整批仍记失败。见 `b3-batch4.log`、`b3-lifecycle-final.log` |
+| `pnpm check:service-access`、`pnpm test:service-access` 和追加分包测试 | 1975 文件通过，测试 16/16。独立管理入口 1、附件 18、真实分叉 1、CLI 子进程 1 通过。追加后 Host 190、CLI 52 通过。Runtime 整包 322/331，4 文件 9 项超时。单工作进程复跑这 4 文件 18/18。见 `b3-extra-*.log` |
+
+**B 第三轮遗留（报告原文）**
+
+- 复验列出的两项部分、四项新发现和三项建议均已处理。上述整批及文档检查仍须在合并树确认。
+- 进程实测由 Node 父进程驱动，没有实开 Electron、实际 systemd、SSH、跨平台安装、签名发布或外部模型服务。标题文本已核对注册，未调用模型生成标题。磁盘耗尽用例缺专用环境。
+- 提示词与版本覆盖可捕获的文件操作失败以及重开。未模拟两次文件替换间突然断电或强杀。若连还原也失败，保留备份待恢复。目录同步未确认时可能保留无引用密钥值，优先保证已有引用仍可读。
+
+#### C　实例和重启
+
+| 第二轮发现 | 第三轮处理和回归 |
+| --- | --- |
+| 对端已确认取消，未领取的续跑通知仍能叫醒执行端 | 停止或取消时同批撤信。重开补齐只写到结局的记录。保留无关来信。确认取消后再放行，未新增执行 |
+| 取得资源前停止，在线服务器没收到请求 | 本机落盘后立即按任务号核对远端。启动和重连也补查。跨插件副本共用同一目标的确认。超时或离线报错，保留目标 |
+| 首发意图落盘前中断，离线重启丢失恢复 | 建会话、翻页、更新和观察中断都保留原编号和正文。接通并订阅后只提交一次。已停止的不再提交 |
+| 同版本改名和清默认模型会死锁 | 设置先于名册。两种并发顺序都验一笔成功、一笔冲突，后续写入仍完成 |
+| 清默认后仍以首个模型公布可运行 | 只认明确指定且在列表内的默认模型。设置变化后在线刷新。清空后拒绝默认创建，独立绑定仍可用。创建和提交共用引擎准入 |
+| 协调者已读中断后收不到最终结果 | 按原轮次和结局去重。完成、失败或取消另投一封，不解除主动暂停 |
+| 远端三次未完成已暂停，代理还等第四次 | 核对完整续跑链和远端暂停状态。以失败结果带回暂停原因，释放运行位置。快照缺末项时不确认 |
+
+执行者另补跨组件回归。无法核实启动时间的进程登记移到 `.json.unverified`，只供排查。已完成的回执不再注册取消监听。
+
+- 步骤 10 的 C 组命令重跑 12 包 879 通过。Runtime 331、任务服务 116、会话 357、名册 50、远端代理 25。见 `v1-c-round3/c2.log`。
+- `pnpm --filter "./packages/*/*" test` 第二次 4659 通过、14 跳过。第三次 4667 通过、14 跳过、1 失败。重启后找不到已批准的文本包哈希。全量构建后原断言通过，未定位具体产物。最终 `v1-c-round3/batch4.log` 记录 97 个项目、95 个有测试，4668 通过、14 跳过、0 失败，含 Runtime 331 项。此命令不含仓库脚本和 Web。
+- 8 包编译通过。额外用 `tsc --noEmit` 严格检查测试文件仍报 42 条，均在本轮未改行。Space 验收 20、RPC 模拟参数 1、代理夹具 10、Space 旧夹具 11。包级配置排除了测试文件。见 `v1-c-round3/type-tests-final.log`。
+
+**C 第三轮遗留（报告原文）**
+
+- 计划要求的 C 组和组合测试均通过。附加的生成文档校验与测试夹具严格类型检查仍有上文列出的失败，未改其他包的生成物和无关夹具。
+- 覆盖限于服务、真实账本和本机回环或受控传输。未连接 EV、EV2、模型提供方或外部引擎账号，未做真实双机断电、桌面交互、各系统沙箱强杀和孤儿进程回收实验。未确认的远端停止会报告失败，等待后续重连核对。
+- macOS 的 ps lstart 只精确到秒，同秒 PID 复用仍有风险。无法确认启动时间的登记保存在 .json.unverified 供排查，不再用于发信号。
+
+#### D　协议补全
+
+| 第二轮发现 | 第三轮处理和回归 |
+| --- | --- |
+| 无索引时搜索翻页重复或漏项 | 非空搜索只走全文查询。缺端口拒绝。按更新时间降序、编号升序分页。用 JSONL、SQLite 和 Host 验跨组三页不重不漏 |
+| 有索引时返回内部手会话 | 在分组、计数和截断前排除手会话。核对列表、浏览和搜索结果 |
+| 同时等快照，一端流量会撤掉另一端 | 按链路、上游编号、代次和来源 epoch 暂存。单来源限 4096 条或 8 MiB，整条链路限 256 个来源或 32 MiB。单来源发 4097 条只撤该路 |
+| 撤订同步抛错后不再重试 | 同步抛错和异步拒绝都在原链路退避重试，间隔从 250 毫秒到 30 秒。开订和消费配对码前核对撤订能力 |
+| 自进化设置发布失败仍生效并通知 | Host 将设置与版本放进同一份草稿。成功才调度和通知。注入失败后核对原版本、调度和零事件 |
+| 插件启停先应用编辑，后发布版本 | 先原子保存目标、版本和禁用清单，再执行编辑。明确拒绝就还原。结果不明保留目标并报 `RECOVERY_BLOCKED`，下次就绪按原版本重放。恢复禁用或回退优先。失锁后由下一任接手 |
+
+按实际组合逐名核对方法。本机启用英语学习的组合覆盖 D 的 138 项。两万任务回归加入真实续跑关系和跨设备排队切换。回环实测一端断开，另一端继续收。另修显式选择浏览器后仍处于等待状态的问题。
+
+编排方批准 D 修改共享契约。`sessions.panel` 的 `childFacts` 按子智能体编号返回模型、累计用量和活动。保留零用量，不传正文、思考和工具参数。E 一次读取，渲染进程不改。已有快照的 1000、10000 条会话各读面板 5 次，归档事件、会话页、全量读取和存储访问均为 0。首次建立快照不在断言内。
+
+- `pnpm --filter @actspace/agent-host --filter @actspace/tool-space --filter @actspace/tool-space-remote test` 通过 187、57、17 项。连同其他分包，Vitest 去重 887 项通过。`node --test scripts/test/service-domains.test.mjs` 和 `node --test scripts/test/host-blocked-process.test.mjs` 分别 14、3 项通过。见 `d3-required-current.log`、`d3-extra-final.log`、`d3-domain-current.log`、`d3-node-final.log`。
+- 追加面板后计划三包改为 190、57、17 项通过。共享包 498、投影缓存 19、任务服务 116、Runtime 定向 4 项通过。见 `d3-panel-*.log`。与前一轮不相加。
+
+**D 第三轮遗留（报告原文）**
+
+- D 复验的部分项、新发现和建议均已处理。仓库生成文档检查仍待主会话复跑。单一来源 4097 条溢出已验证隔离。若整条链路的未知来源数或总字节达到保护上限，尚未匹配的观察可能需要一并重同步。
+- 浏览器切换使用真实本地套接字和模拟桥接程序，未启动 Chrome 或桌面界面。插件编辑端口使用夹具，使用真实设置文件和持久化中间状态重开验证恢复，未在真实插件构建部署中途杀进程。CLI 使用临时数据和模拟模型，没有访问外部服务。
+
+### 步骤 12　2026-12-12 20:46　E 切换桌面主进程（`b6f91e7f`）
+
+依据 `v1-e-report.md`。**桌面主进程已改成转发，进程内内核已删除。** B、C、D 第三次独立复验和 E 首次独立验收进行中。以下是 E 的交付和自测记录。
+
+#### 启动、转发和退出
+
+- 主进程取得启动权，用 `process.execPath`、`ELECTRON_RUN_AS_NODE=1` 和 `host serve --desktop --replace` 拉起服务。每个新子进程用新令牌，只经 Node IPC 发送。核对回环地址、进程归属、数据根、状态和 epoch 后用 `auth.local` 认证。重连复用当前令牌，连续最多重试 3 次，稳定 30 秒后重置。
+- 本机和远端共用 `DesktopRpc`。远端只转发一次。主进程保留原生对话框、更新、快捷键和窗口。删除旧连接注册表、模型写入链和凭证存储。服务失败时不回到进程内运行。受阻时可以取消、停用问题插件或回退后重启。
+- 设置按 `SETTINGS_OWNERS` 分流，桌面只存 7 个客户端字段。组合修订号核对两端冲突。名册列表、初值和变更过滤 `agt_main`，显式指定的普通实例保留归属。子智能体面板读 `childFacts`。渲染进程未改。Web 只改了 6 个测试文件。
+- 按代次隔离观察。重提前先查原提交号，按已确认偏移续传附件。输入附件每个上限 20 MiB，会话图片上限 25 MiB，每块 256 KiB，核对分块和整体。退出从同一单调时钟起算，服务 15 秒、桌面 35 秒。强停前复查子进程身份。
+
+#### 构建和测试
+
+| 命令 | 执行者结果和证据 |
+| --- | --- |
+| `pnpm --filter @actspace/desktop build:electron`、`pnpm --filter @actspace/desktop test` | 构建通过。定向 6 文件 231 项通过。桌面单跑 3482 通过、5 跳过，追加恢复和子会话测试后全仓运行中 3485 通过、5 跳过。迁出的 11 个领域测试文件 52 通过、1 跳过。旧主进程测试清单 68 项，未确认旧断言全部等价迁移。见 `e-focused.log`、`e-desktop-final.log`、`e-moved2.log`、`e-retired-tests.txt` |
+| `pnpm typecheck`、`pnpm build`、`pnpm test:agent-host:process` | 均退出 0。进程 34 通过、1 跳过。未设 `ACTSPACE_UPLOAD_FAULT_DIR`，未测磁盘写满。见 `e-tc-final.log`、`e-build-final.log`、`e-process-final.log` |
+| `pnpm gen:contract-matrix`、`pnpm test:contract-matrix`、`pnpm check:docs`、`pnpm check:hot-path-reads`、`pnpm check:scale-tests` | 通过。矩阵 5/5。规模检查 11 个入口，6 个待补。B 早先报 31 处旧桌面路径，E 更新后通过。见 `e-matrix-tests.log`、`e-docs-last.log`、`e-scale-last.log` |
+| `pnpm check:home-layout`、`pnpm check:ipc-channels`、`pnpm install --offline --frozen-lockfile --lockfile-only --ignore-scripts` | 通过。注册检查覆盖 224 个通道，含 201 个调用、4 个发送和 19 个事件。未在窗口逐个触发。见 `e-home3.log`、`e-ipc3.log`、`e-frozen.log` |
+| `pnpm check:packages` | E 报告时失败。102 份包清单、76 项插件、加载器和共享模块通过。官方技能参考 5 份过期、1 份应删。见 `e-packages-last.log`。提交 `b6f91e7f` 已更新这 6 处，报告没有更新后的整条命令结果 |
+| `pnpm --filter @actspace/web typecheck`、`pnpm --filter @actspace/web test` | 类型检查通过。测试 175 通过、1 失败。见 `e-web.log` |
+| `pnpm test` | **失败**。两次见 `e-test.log`、`e-test-final.log`。后一次工作区并发为 2。脚本 316 通过、11 失败、1 跳过。包测试 99 包通过、3 包失败。CLI 52 项通过 |
+
+#### 仍在修的 4 项
+
+| 项目 | 失败原因和复查入口 |
+| --- | --- |
+| 脚本 142、170 | 分别加载 connections 副本和全部 Host 副本。声明检查已过，加载时无法从 `host.cjs` 具名导入 `HostClient` |
+| 脚本 171 | 损坏的 `stats-read-model` 触发回退。重新装配缺 `actspace.host.methods`，真实 Host 仍为 `blocked` |
+| Web 1 项 | `connection/test/hosts-store.test.ts` 的配对限速失败。旧判断用 `RATE_LIMITED`，服务返回 `LIMIT_EXCEEDED` |
+
+脚本复验命令为 `node --test --test-name-pattern='^connections:|^all Host entries|^a copy whose apply' scripts/test/host-roundtrip-process.test.mjs`。见 `e-copies-rebuilt.log`、`e-start-pending.log` 和 `e-start-nested.log`。后两份用临时 Node 加载钩子记录异常链。
+
+其余脚本中，1、4 对应已更新的插件参考。22、137、158、251、238、308 已定向通过。另两个失败包中，harness-repo 历史测试复跑 4/4。Runtime 两个超时文件单线程通过，文本包重启断言在完整构建后通过。见 `e-history-retest.log`、`e-runtime-retest.log`、`e-context-rebuilt2.log`。全仓仍待重跑。
+
+#### 打包和实机证据
+
+所有者指定本轮只验 ad-hoc。用 `ACTSPACE_MAC_CODESIGN_IDENTITY="" ACTSPACE_MAC_ADHOC_SIGN=true ACTSPACE_MAC_NOTARIZE=false pnpm package:desktop` 生成应用、DMG 和压缩包。早期严格校验失败。裁剪两条工作区自链接，重签嵌套应用和框架，保留 nono 原签名。最终 `codesign --verify --deep --strict --verbose=2 dist/desktop/ActSpace.app` 退出 0。见 `e-package5.log`、`e-signature5.log`、`e-sign-verified5.log`。
+
+`pnpm dev:log` 在临时目录拉起开发应用。CDP 检查空列表、名册、设置和首页。验后向本次实例发 TERM，监听任务退出 1，无残留。见 `e-dev3.log`、`e-dev3-empty.json`、`e-dev3-remaining`。
+
+所有者允许 Computer Use 验收自行启动的本分支构建。执行者用临时数据根、桌面目录和工作区。`gpt-6.1-sol` 只操作第四次打包的临时副本，主进程 94928、服务 95263。副本按最后的裁剪和签名步骤处理，见 `e-sign-trial4.log`。未打开安装版。原生截图、辅助功能树和退出回执在 `native_check` 会话。文件截图均来自 CDP，原图未入库。
+
+| 验收点 | 结果 | 方法和证据 |
+| --- | --- | --- |
+| 握手与隔离 | 通过 | 原生副本核对进程和临时目录，服务就绪。见 `e-native-identity`、`e-native-roots`、`e-native-pids`、`e-native.log` |
+| 新会话与名册 | 通过 | CDP 用回环模型发消息，新会话出现。名册有两个外部引擎，无默认记录。见 `e-cdp-first.json` |
+| 审批 | 通过 | 原生窗口拒绝 pwd，看到拒绝结果。CDP 另验重启后无待审批。见 `e-cdp-restored.json` |
+| 流式刷新重订 | 通过 | 原生窗口运行中按 Cmd+R，同一会话恢复。中途见第 1–4 段，终态 10 段各一次，回到空闲。CDP 另见 `e-cdp-reconnect.json`。刷新未中断服务进程 |
+| 工具进度 | 通过 | 原生窗口看到写入和已编辑，临时文件内容已核对。CDP 从预加载桥收到两个进度事件。见 `e-native-file`、`e-finalui-progress.json` |
+| 25 MiB 会话图片 | 通过 | CDP 经预加载桥读取临时 PNG 产物。RPC 测试按 100 块重组，逐字节相同。未走输入框上传。见 `e-native-image.json`、`e-image.log` |
+| 服务重启和设置恢复 | 通过 | CDP 经桌面发起重启。过早查询有一次连接被拒。新 epoch 就绪后会话、设置和列表恢复。后续改为先等旧进程退出。见 `e-cdp.log`、`e-cdp-restored.json` |
+| 旧代理观察 | 通过 | CDP 接第二个回环 CLI，建会话、观察并提交。收到增量、日志更新和完成事件。移除后连接数为 0。见 `e-native-peer.json`、`e-native-remove.json`、`e-finalui-restart.json` |
+| 退出无残留 | 通过 | 原生 Cmd+Q 退出码 0。核对应用、子树和回环夹具均退出。`e-native-remaining` 为空 |
+
+#### 包内 Node 和回环测量
+
+Electron 内置 Node 首轮跑 `scripts/test/desktop-service.test.mjs` 和 `scripts/test/desktop-forwarding.test.mjs`，10 项通过。最终包内 Node 跑服务测试 3/3，覆盖就绪前后断管、认证、SQLite 和 esbuild。转发脚本只改模块路径指向最终包，2/2 通过。重启后 epoch 变化，按原提交号查到同一任务。见 `e-package5-node.log` 和下表。
+
+空目录、单会话、模拟模型。每类读取串行采样 20 次。下表单位为毫秒。首增量从提交算到首条 live 或 projection，不能当作首个模型文字的耗时。
+
+| 证据 | 首增量 | 列表中位数 / P95 | 面板中位数 / P95 | 子进程退出 / 外层回调 |
+| --- | ---: | ---: | ---: | ---: |
+| `e-electron-node.log`、`e-deadlines.log` | 25 | 0.47 / 0.76 | 0.33 / 0.63 | 15018 / 35001 |
+| `e-final-electron.log` | 33 | 10.22 / 31.47 | 1.35 / 5.88 | 15016 / 35004 |
+| `e-package5-forwarding.log` | 16 | 0.49 / 0.90 | 0.30 / 0.43 | 15015 / 35002 |
+
+退出计时用真实卡死的测试子进程。外层故意卡住清理任务，记录回调，未实际调用 `app.exit`。最终应用已验严格签名和包内 Node。最后生成的 DMG 未挂载安装。Developer ID 加固和公证未覆盖。
 
 ## 遇到的问题
 
@@ -303,20 +483,19 @@ E 继续步骤 8 的接入。删除会话、侧边对话、子智能体、后台
 
 ## 跳过或推迟的事项
 
-- B、C、D 修复后尚无独立复验结论。整仓构建、类型检查、测试和 CI 留待后续联调。真实 Electron、回环性能、25 MiB 图片、播放与重连、原生退出和恢复待 E。
+- B、C、D 第三次独立复验和 E 首次独立验收进行中。步骤 12 的 4 项失败仍在修。全仓回归、生成文档更新后的包检查和 CI 尚待确认。未实测真实语音播放。
 - 本轮未连 EV、EV2、真实模型提供方或外部引擎，未实装 systemd 或验证真实 SSH。原生沙箱及跨平台进程清理的验证边界见步骤 6。
 - V2 用正式实现复验切换、归档、收据和裁决落盘前中止。V3 复验只有判断编号过期而人工按时答复的情况。
 
 ## 待用户确认
 
-1. **B、E 正式签名**　本机无有效身份。P0 ad-hoc 包常规校验通过，`codesign --verify --deep --strict` 失败。待确认可用的 Developer ID 签名身份及加固运行时验证安排，再以正式包验签、启动、断管和恢复。
-2. **C 手工添加的文本模型**　当前在工具能力为 `unknown` 时仍允许选择，界面保留未知。撤销凭证立即下线，明确不支持的能力不推断为可用。待确认是否保留这一选择规则。
+**C 手工添加的文本模型**　当前在工具能力为 `unknown` 时仍允许选择，界面保留未知。撤销凭证立即下线，明确不支持的能力不推断为可用。待确认是否保留这一选择规则。
 
-第二轮 B、C、D 均未新增产品决策。以上两项仍待确认。Web 测试范围已定，见步骤 8。
+所有者已定本轮只验 ad-hoc，正式签名不再列为本轮待确认项。第三轮和 E 均无新增产品决策。
 
 ## 夜间模式补充记录
 
 - 用户已批准设计、计划和执行，授权执行者决定包内技术细节。客户端包和 Web 测试范围见步骤 3、8。
 - P0 只在隔离目录操作，用临时 Electron 副本做本地签名。回环使用试验身份和固定模型，按记录的 PID 中止试验进程。未接入真实服务、模型或用户数据。
 - 沙箱阻止本机回环和 Unix 套接字监听时，执行者仅申请对应测试命令放行并复跑。B 用本机缓存离线安装与部署，下载 0。C 的 macOS 进程身份读取及原生 Seatbelt 残留实验提权遭自动审批拒绝，环境禁止这类提权，未将模拟清理计作实机通过。
-- 编排方已提交 P0 文档、A 两轮契约、第二批服务实现和第二轮修复。执行结束后再写验收摘要。
+- 编排方已提交 P0 文档、A 两轮契约、第二批服务实现、两轮修复和 E 的桌面切换。所有者允许在自启分支构建和临时目录中用 Computer Use 验收。执行结束后再写验收摘要。

@@ -7,6 +7,9 @@ export function fields(input: Params, allowed: readonly string[]) {
   if (Object.keys(input).some(key => !allowed.includes(key))) throw new HostRequestError("Unexpected Host parameter");
 }
 export function missing(method: HostMethod) { return new HostError("MISSING_CAPABILITY", `没有这个能力: ${method}`); }
+export function isHandSession(options: HostRpcOptions, id: string) {
+  return options.hand?.isHandSession(id) ?? /^hand_[0-9a-f]{32}$/u.test(id);
+}
 export function workspace(options: HostRpcOptions) {
   if (!options.workspace) throw missing("workspaces.list");
   return options.workspace;

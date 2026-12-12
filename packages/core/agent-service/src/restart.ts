@@ -1,20 +1,23 @@
 import type { SessionEventEnvelopeV1 } from "@actspace/session-journal";
 import type { SessionHandle } from "@actspace/session-persistence";
-import type { RuntimeJsonValue } from "@actspace/shared/runtime-v2";
+import { isBackgroundWake, type RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import { QUEUE_EVENT, RUN_EVENT, TASK_EVENT, validateSchedulingEvent, type TaskEvent } from "./task-events.js";
 
 type Restart = Extract<TaskEvent, { op: "restart" }>;
 type State = {
-  paused: boolean;
+  paused: false | "manual" | "failure";
   recovering: boolean;
-  stopped?: string;
+  queuedWakes: Set<string>;
+  activeWake: boolean;
+  wakeFailures: number;
+  stopped: Map<string, string>;
   active?: string;
   interrupted?: string;
   attempt: number;
-  pending?: Restart;
-  noticeSent?: boolean;
-  notices: Set<string>;
-  withdraw?: boolean;
+  pending: Map<string, Restart>;
+  unsent: Map<string, string>;
+  notices: Map<string, string>;
+  withdraw: Set<string>;
   activeTask?: string;
   calls: Map<string, string>;
   outcomes: Map<string, string>;
@@ -26,58 +29,86 @@ export function fields(data: RuntimeJsonValue): Readonly<Record<string, RuntimeJ
   return data && typeof data === "object" && !Array.isArray(data) ? data as Readonly<Record<string, RuntimeJsonValue>> : {};
 }
 
-/** One fold on open, then only newly appended facts. Keep details for just the current Run. */
+function cancelRestart(state: State, taskId: string) {
+  state.queuedWakes.delete(taskId);
+  const pending = state.pending.get(taskId);
+  if (pending) state.unsent.delete(pending.messageId);
+  state.pending.delete(taskId);
+  for (const [id, owner] of state.notices) if (owner === taskId) state.withdraw.add(id);
+}
+
+/** Only the current run owns tool details. Reordered continuations keep their own mail. */
 export function restartState(session: SessionHandle): State {
   return session.journal.project<State>(RESTART, () => ({ paused: false, recovering: false, attempt: 0,
-    notices: new Set(), calls: new Map(), outcomes: new Map(), unfinished: false }), (state, event) => {
+    queuedWakes: new Set(), activeWake: false, wakeFailures: 0,
+    stopped: new Map(), pending: new Map(), unsent: new Map(), notices: new Map(), withdraw: new Set(),
+    calls: new Map(), outcomes: new Map(), unfinished: false }), (state, event) => {
     if (event.type === TASK_EVENT || event.type === QUEUE_EVENT || event.type === RUN_EVENT) {
       const d = event.data;
       validateSchedulingEvent(event.type, d);
       if (d.sessionId !== session.header.sessionId) return state;
       switch (d.op) {
-        case "pause": state.paused = true; break;
-        case "stop":
-          state.stopped = d.runId; state.paused = true;
-          if (state.activeTask === d.taskId || state.pending?.taskId === d.taskId) state.withdraw = state.notices.size > 0;
-          if (state.pending?.taskId === d.taskId) state.pending = undefined;
+        case "accept":
+          if (isBackgroundWake(d.content)) state.queuedWakes.add(d.taskId);
+          else state.wakeFailures = 0;
           break;
-        case "resume": state.paused = false; state.recovering = false; break;
+        case "pause": state.paused = "manual"; break;
+        case "stop":
+          state.stopped.set(d.runId, d.taskId);
+          state.paused = "manual";
+          cancelRestart(state, d.taskId);
+          break;
+        case "resume":
+          // A wake accepted together with its resume is not user intervention.
+          if (!state.queuedWakes.size && !state.recovering) state.wakeFailures = 0;
+          state.paused = false; state.recovering = false;
+          break;
         case "recover":
           state.recovering = true;
           if (state.active) { state.interrupted = state.active; state.active = undefined; }
           break;
-        case "restart": state.pending = d; state.interrupted = undefined; state.noticeSent = false; break;
-        case "cancel":
-          if (state.pending?.taskId === d.taskId) { state.pending = undefined; state.withdraw = state.notices.size > 0; }
+        case "restart":
+          state.pending.set(d.taskId, d);
+          state.interrupted = undefined;
+          for (const [id, owner] of state.notices) if (owner === d.continuationOf) state.notices.set(id, d.taskId);
+          if (!d.observe) state.unsent.set(d.messageId, d.taskId);
           break;
+        case "cancel": cancelRestart(state, d.taskId); break;
         case "start":
           state.activeTask = d.taskId;
-          state.attempt = state.pending?.taskId === d.taskId ? state.pending.attempt : 0;
-          state.pending = undefined; state.interrupted = undefined; state.active = d.runId;
+          state.activeWake = state.queuedWakes.delete(d.taskId) || state.pending.has(d.taskId);
+          state.attempt = state.pending.get(d.taskId)?.attempt ?? 0;
+          state.pending.delete(d.taskId);
+          state.interrupted = undefined; state.active = d.runId;
           state.ended = undefined; state.calls.clear(); state.outcomes.clear(); state.unfinished = false;
           break;
         case "finish":
-          if (d.outcome === "cancelled" && state.attempt > 0) state.withdraw = state.notices.size > 0;
+          if (d.outcome === "completed") state.wakeFailures = 0;
+          else if (state.activeWake && d.outcome !== "interrupted" && !state.stopped.has(d.runId)) state.wakeFailures++;
+          if (d.outcome === "cancelled" && state.activeTask) cancelRestart(state, state.activeTask);
           if (d.outcome === "interrupted") { state.interrupted = d.runId; state.recovering = true; }
-          else { state.attempt = 0; state.interrupted = undefined; if (d.outcome !== "completed") state.paused = true; }
+          else {
+            state.attempt = 0; state.interrupted = undefined;
+            if (d.outcome !== "completed") state.paused ||= d.outcome === "failed" ? "failure" : "manual";
+          }
           state.active = undefined;
           break;
         case "operation-finish":
-          if (d.outcome !== "completed") state.paused = true;
-          if (state.pending?.taskId === d.taskId && d.outcome === "cancelled") {
-            state.pending = undefined;
-            state.withdraw = state.notices.size > 0;
-          }
+          if (d.outcome !== "completed") state.paused ||= d.outcome === "failed" ? "failure" : "manual";
+          if (d.outcome === "cancelled") cancelRestart(state, d.taskId);
           break;
       }
     } else if (event.type === "agent/inbox/spliced") {
       const { operation, messageId } = fields(event.data);
       if (typeof messageId !== "string") return state;
-      if (operation === "enqueue" && messageId === state.pending?.messageId) {
-        state.noticeSent = true;
-        state.notices.add(messageId);
-      } else if (operation !== "enqueue") state.notices.delete(messageId);
-      if (!state.notices.size) state.withdraw = false;
+      const owner = state.unsent.get(messageId);
+      if (operation === "enqueue" && owner) {
+        state.unsent.delete(messageId);
+        state.notices.set(messageId, owner);
+      } else if (operation !== "enqueue") {
+        state.notices.delete(messageId);
+        state.withdraw.delete(messageId);
+      }
     } else if (state.active) recordOutcome(state, event);
     return state;
   });

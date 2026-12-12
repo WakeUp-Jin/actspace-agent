@@ -86,7 +86,7 @@ export type AgentRecord = {
   readonly model: AgentModelRef | null;
   readonly scope: AgentScope;
   readonly origin: AgentOrigin;
-  readonly server?: { readonly hostId: string };
+  readonly server?: { readonly hostId: string; readonly agentId?: string; readonly online?: boolean };
   readonly engine?: AgentEngine;
   readonly engineModel?: AgentEngineModel;
   readonly createdAt: string;

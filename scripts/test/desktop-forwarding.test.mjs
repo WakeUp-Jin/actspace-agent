@@ -35,6 +35,11 @@ test("desktop child authenticates, serves indexed reads and deltas, replaces its
     assert.equal(service.hello.state, "ready");
     assert.equal(service.hello.protocol, "actspace-host/2");
     const { sessionId } = await rpc.request("sessions.create", { workspaceId: "main", agentId: "agt_main" });
+    await assert.rejects(rpc.request("sessions.page", { sessionId: "unknown-session" }), { kind: "NOT_FOUND", message: "Session not found" });
+    const mode = (mode, expectedRevision) => rpc.request("sessions.update", { sessionId, patch: { mode, expectedRevision } });
+    assert.equal((await mode("plan", 0)).agentModeRevision, 1);
+    await assert.rejects(mode("chat", 0), { kind: "CONFLICT", message: "AGENT_MODE_CONFLICT" });
+    assert.equal((await mode("agent", 1)).agentModeRevision, 2);
     const sub = await rpc.request("sessions.observe", { sessionId });
     assert.equal(sub.sourceEpoch, epochs[0]);
     const started = performance.now();
@@ -54,6 +59,72 @@ test("desktop child authenticates, serves indexed reads and deltas, replaces its
       t.diagnostic(method + " loopback ms n=20 median=" + samples.sort((a,b) => a-b)[9].toFixed(2) + " p95=" + samples[18].toFixed(2));
     }
     await rpc.release("", sub);
+    // Hit the actual client in-flight limit. The first release cannot reach the server.
+    const { Observations } = await import("../../apps/desktop/dist-electron/main/remote-hosts/observations.js");
+    const attempts = [];
+    let observed, ready = false;
+    const limited = new DesktopRpc({ async call(method, params) {
+      try {
+        const result = await service.call(method, params);
+        if (method === "sessions.observe") observed = result.subscriptionId;
+        if (method === "sessions.unobserve") attempts.push("released");
+        return result;
+      } catch (error) {
+        if (method === "sessions.unobserve") attempts.push(error.kind);
+        throw error;
+      }
+    } });
+    const watches = new Observations(limited, { send() {}, approvals() { ready = true; }, invalidate() {}, child() {} });
+    watches.online(epochs[0]);
+    watches.select([sessionId]);
+    await wait(() => ready);
+    const burst = Array.from({ length: 32 }, () => rpc.request("hosts.list", {}));
+    watches.select([]);
+    await Promise.allSettled(burst);
+    await wait(() => attempts.includes("released"));
+    assert.equal(attempts[0], "LIMIT_EXCEEDED");
+    const marker = events.length;
+    await rpc.request("sessions.update", { sessionId, patch: { title: "after release" } });
+    await sleep(250);
+    assert.ok(observed);
+    assert.equal(events.slice(marker).some(event => event.subscriptionId === observed), false);
+    watches.offline();
+    t.diagnostic("unsubscribe " + attempts.join(" -> "));
+    // Exercise the same full read and projector used by Copy conversation.
+    const { registerSessions } = await import("../../apps/desktop/dist-electron/main/remote-hosts/sessions.js");
+    const { RemoteSessionCache } = await import("../../apps/desktop/dist-electron/main/remote-hosts/session-cache.js");
+    const { projectChatWindow } = await import("../../packages/client/client/dist/sessions/index.js");
+    const { desktopBridgeContract } = await import("../../packages/util/shared/dist/desktop-bridge/index.js");
+    const handlers = new Map();
+    registerSessions({ handle: (spec, fn) => handlers.set(spec.channel, fn) }, rpc, new RemoteSessionCache(rpc, desktopRoot));
+    const read = name => handlers.get(desktopBridgeContract.sessions[name].channel)({ sessionId });
+    for (let i = 0; i < 101; i++) await rpc.request("sessions.update", { sessionId, patch: { title: "long " + i } });
+    const last = await read("getPage");
+    assert.ok(last.window.beforeSeq > 0);
+    const copy = await read("get");
+    assert.equal(copy.window.beforeSeq, null);
+    assert.equal(copy.throughJournalSeq, last.throughJournalSeq);
+    assert.ok(copy.window.events.every((event, i, rows) => !i || event.seq > rows[i - 1].seq));
+    const record = projectChatWindow(copy);
+    assert.equal(record.events.filter(e => e.type === "user_message" && e.payload.content === "hello").length, 1);
+    assert.ok(record.events.some(e => e.type === "assistant_message"));
+    assert.match(JSON.stringify(record.messageBlocks), /hello/);
+    t.diagnostic("copy " + last.window.events.length + " -> " + copy.window.events.length + " events with user and assistant");
+    const listPage = handlers.get(desktopBridgeContract.sessions.listPage.channel);
+    const search = "uniquevequery";
+    for (let i = 0; i < 51; i++) await rpc.request("sessions.create", { workspaceId: "main", agentId: "agt_main", title: search + " " + i });
+    let first;
+    for (let i = 0; i < 100; i++) {
+      first = await listPage({ search, limit: 50 });
+      if (first.nextCursor) break;
+      await sleep(100);
+    }
+    assert.equal(first.items.length, 50);
+    assert.ok(first.nextCursor);
+    const second = await listPage({ search, limit: 50, after: first.nextCursor });
+    assert.equal(second.items.length, 1);
+    assert.equal(new Set([...first.items, ...second.items].map(item => item.id)).size, 51);
+    t.diagnostic("indexed search returned 50 + 1 distinct hits");
     // Session-owned tool output can exceed the 20 MiB composer upload limit.
     const { NodeArtifactStore } = await import("../../packages/host/agent-host/dist/node-ports/artifact-store.js");
     const { readChunks } = await import("../../apps/desktop/dist-electron/main/transfers.js");

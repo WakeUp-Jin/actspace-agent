@@ -2,8 +2,10 @@ import { desktopBridgeContract as contract, desktopBridgeRoutes as routes } from
 import type { IpcRegistrar } from "./registry";
 import type { DesktopRpc } from "../service";
 import { sessionRef } from "../remote-hosts/session-router";
+import { missingSession } from "../remote-hosts/sessions";
+import type { RemoteSessionCache } from "../remote-hosts/session-cache";
 
-export function registerDirect(ipc: IpcRegistrar, rpc: DesktopRpc) {
+export function registerDirect(ipc: IpcRegistrar, rpc: DesktopRpc, cache: RemoteSessionCache) {
   const revision = async () => (await rpc.request("settings.getV4", {})).revision;
 
   ipc.handle(contract.tasks.readBackgroundOutput, input => {
@@ -35,9 +37,15 @@ export function registerDirect(ipc: IpcRegistrar, rpc: DesktopRpc) {
   ipc.handle(contract.review.listBranches, input => rpc.request(routes["review.listBranches"].method, input));
   ipc.handle(contract.review.listCommits, input => rpc.request(routes["review.listCommits"].method, input));
 
-  ipc.handle(contract.sessions.getPreview, input => {
+  ipc.handle(contract.sessions.getPreview, async input => {
     const { hostId, sessionId } = sessionRef(input.sessionId);
-    return rpc.request(routes["sessions.getPreview"].method, { ...input, sessionId }, hostId);
+    try {
+      const preview = await cache.read(routes["sessions.getPreview"].method, { sessionId }, hostId);
+      return preview && { ...preview, sessionId: input.sessionId };
+    } catch (error) {
+      if (missingSession(error)) return null;
+      throw error;
+    }
   });
   ipc.handle(contract.sessions.interruptSubagent, input => {
     const { hostId, sessionId } = sessionRef(input.sessionId);
@@ -174,7 +182,11 @@ export function registerDirect(ipc: IpcRegistrar, rpc: DesktopRpc) {
 
   ipc.handle(contract.hosts.list, () => rpc.request(routes["hosts.list"].method, {}));
   ipc.handle(contract.hosts.cancelPairing, async input => { await rpc.request(routes["hosts.cancelPairing"].method, input); });
-  ipc.handle(contract.hosts.remove, async input => { await rpc.request(routes["hosts.remove"].method, { connectionId: input, expectedRevision: await revision() }); });
+  ipc.handle(contract.hosts.remove, async input => {
+    const host = (await rpc.request("hosts.list", {})).find(item => item.id === input);
+    await rpc.request(routes["hosts.remove"].method, { connectionId: input, expectedRevision: await revision() });
+    if (host) await cache.remove(host.hostId);
+  });
   ipc.handle(contract.hosts.reconnect, async input => { await rpc.request(routes["hosts.reconnect"].method, { connectionId: input }); });
   ipc.handle(contract.hosts.handList, () => rpc.request(routes["hosts.handList"].method, {}));
   ipc.handle(contract.hosts.setHandEnabled, async input => { await rpc.request(routes["hosts.setHandEnabled"].method, { ...input, expectedRevision: await revision() }); });

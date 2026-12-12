@@ -49,7 +49,7 @@ export function rosterModels(ctx: CordisContext): (RosterModels & { subscribe(on
 
 export function registerRoster(registry: Registry, roster: AgentRoster, engine: (id: NonNullable<AgentRecord["engine"]>) => Promise<boolean>) {
   const expose = async (record: AgentRecord) => ({ ...record,
-    runnable: record.engine ? await engine(record.engine) : record.server ? !!record.model : record.runnable === true });
+    runnable: record.engine ? await engine(record.engine) : record.runnable === true });
   const records = async (options?: Parameters<AgentRoster["list"]>[0]) => Promise.all((await roster.list(options)).map(expose));
   const listeners = new Map<string, () => void>();
   const model = (value: unknown) => value === null || check(value, { model: "s", thinking: "nullable", "connectionId?": "s" });

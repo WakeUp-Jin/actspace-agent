@@ -1,6 +1,6 @@
 # @actspace/workspace
 
-全局插件 `actspace.workspace` 提供 `workspace.service`。Host 注入 `actspace.host.workspace` 的根目录和会话根目录查询，插件登记工作区、Git 和代码审查方法。会话创建经 `prepare` 解析已登记的工作区，创建失败时撤销本次创建的工作树。
+全局插件 `actspace.workspace` 提供 `workspace.service`。启动时依赖 `actspace.host.workspace` 提供根目录和会话根目录查询，并通过 `actspace.host.methods` 登记工作区、Git 和代码审查方法。会话创建经 `prepare` 解析已登记的工作区，创建失败时撤销本次创建的工作树。
 
 - 工作区登记、发布目录、会话目录统一在使用时校验真实路径。文件、分块、Git、审查和导出都排除服务数据目录及其祖先。数据目录内仅允许默认工作区和归属于会话的工作树。客户端选择目录后调用 `workspaces.register`。在系统中打开文件仍由客户端完成。
 - 文本复制按 `HOST_LIMITS.copyTextBytes` 校验整个文件。Markdown 大文件先申请写入，再按偏移传输和核对每块 SHA-256，最后验证目标、长度和整份摘要。取消、超时和断线回收暂存。

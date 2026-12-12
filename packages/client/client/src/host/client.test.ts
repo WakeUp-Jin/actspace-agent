@@ -23,6 +23,29 @@ it("rejects unacknowledged mutations on disconnect without resubmission", async 
   socket.close(); await expect(pending).rejects.toThrow("acknowledgement may be unknown");
   await expect(client.call("tasks.submit", {})).rejects.toThrow("connection lost"); expect(socket.sent).toHaveLength(1);
 });
+it("keeps a local observation scope across adjacent events without tagging the wire or the next generation", async () => {
+  const socket = new Socket(), client = new HostClient(socket), scope = Symbol("forward");
+  const auth = client.authenticate({token:"test"});
+  socket.reply({protocol:HOST_PROTOCOL,programVersion:"2",state:"ready",limits:HOST_LIMITS,
+    capabilities:{"auth.resume":1,"sessions.observe":1},hostId:"h",epoch:"e"});
+  await Promise.resolve(); socket.reply({hostId:"h",deviceId:"d"}); await auth;
+  const scopes: (symbol | undefined)[] = [];
+  client.subscribe((_event, tag)=>scopes.push(tag));
+  for (const generation of [1,2]) {
+    const position = {epoch:"e",sourceHostId:"h",sourceEpoch:"e",generation,subscriptionId:"s",cursor:0};
+    const result = client.call("sessions.observe",{sessionId:"s"},generation===1 ? scope : undefined);
+    const request = JSON.parse(socket.sent.at(-1)!);
+    expect(request).toEqual({jsonrpc:"2.0",id:request.id,method:"sessions.observe",params:{sessionId:"s"}});
+    socket.reply({...position,snapshot:{}});
+    for (const cursor of [1,2]) socket.emit("message",{data:JSON.stringify({jsonrpc:"2.0",method:"host.event",
+      params:{...position,cursor,value:{kind:"session-changed"}}})});
+    await result;
+    await new Promise(resolve=>setTimeout(resolve,0));
+  }
+  expect(scopes).toEqual([scope,scope,undefined,undefined]);
+  client.close();
+});
+
 it("reassembles paged replies while delivering notifications in wire order", async () => {
   class PagedSocket extends Socket {
     payloads = new Map<string, string>();
@@ -61,7 +84,7 @@ it("authenticates locally, checks both subscription generations and discards ret
   const auth = client.authenticate({ localToken: "local" });
   expect(JSON.parse(socket.sent[0]!).params.programVersion).toBe("test-client-42");
   socket.reply({ protocol: HOST_PROTOCOL, programVersion: "2", state: "ready", limits: HOST_LIMITS,
-    capabilities: { "auth.local": 1, "host.observe": 1, "hosts.call": 1, "tasks.submit": 2 }, hostId: "h", epoch: "e" });
+    capabilities: { "auth.local": 1, "host.observe": 1, "host.unobserve": 1, "tasks.submit": 2 }, hostId: "h", epoch: "e" });
   await Promise.resolve();
   expect(JSON.parse(socket.sent[1]!)).toMatchObject({ method: "auth.local", params: { token: "local" } });
   socket.reply({ hostId: "h", deviceId: "local" }); await auth;
@@ -69,8 +92,16 @@ it("authenticates locally, checks both subscription generations and discards ret
   const outer = { epoch: "e", sourceEpoch: "e", sourceHostId: "h", subscriptionId: "outer", generation: 1, cursor: 0 };
   const inner = { epoch: "e", sourceEpoch: "upstream", sourceHostId: "remote", subscriptionId: "inner", generation: 2, cursor: 4 };
   const observe = client.call("host.observe"); socket.reply({ ...outer, snapshot: {} }); await observe;
-  const forward = client.call("hosts.call", { hostId: "remote", method: "sessions.observe", params: { sessionId: "s" } });
+  const target = { targetHostId: "remote" };
+  const forward = client.call("sessions.observe", { sessionId: "s" }, undefined, target);
+  expect(JSON.parse(socket.sent.at(-1)!)).toMatchObject({ method: "sessions.observe", params: { sessionId: "s" }, ...target });
   socket.reply({ ...inner, snapshot: {} }); await forward;
+  const stale = client.call("sessions.observe", { sessionId: "s" }, undefined, target);
+  socket.reply({ ...inner, generation: 1, snapshot: {} });
+  await expect(stale).rejects.toMatchObject({ kind: "CONFLICT" });
+  // A direct unsubscribe of an unknown ID is idempotent and cannot retire a forwarded view.
+  const unrelated = client.call("host.unobserve", { subscriptionId: "inner" });
+  socket.reply(null); await unrelated;
   const received: number[] = []; const kinds: string[] = [];
   client.subscribe(event => {
     received.push(event.cursor);
@@ -101,13 +132,13 @@ it("authenticates locally, checks both subscription generations and discards ret
   emit(2); emit(3, { cursor: 6 }); emit(4); emit(5, changed({ ...agent, runnable: false }));
   emit(6, { value: { kind: "tasks", snapshot: { sessionId: "s", paused: false, revision: 1, tasks: [], queue: [], runs: [] } } });
   await new Promise(resolve => setTimeout(resolve, 0));
-  const release = client.call("hosts.call", { hostId: "remote", method: "sessions.unobserve", params: { subscriptionId: "inner", generation: 2 } });
+  const release = client.call("sessions.unobserve", { subscriptionId: "inner", generation: 2 }, undefined, target);
   socket.reply({}); await release; emit(7);
   await new Promise(resolve => setTimeout(resolve, 0));
   expect(received).toEqual([2, 4, 5, 6]);
   expect(kinds).toEqual(["session-changed", "session-changed", "agentsChanged", "tasks"]);
   const subscribe = async (generation: number) => {
-    const next = client.call("hosts.call", { hostId: "remote", method: "sessions.observe", params: { sessionId: "s" } });
+    const next = client.call("sessions.observe", { sessionId: "s" }, undefined, target);
     socket.reply({ ...inner, generation, snapshot: {} }); await next;
   };
   await subscribe(3);

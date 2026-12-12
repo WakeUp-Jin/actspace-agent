@@ -3,10 +3,16 @@ import { createServer as createHttpsServer } from "node:https";
 import { randomUUID } from "node:crypto";
 import { WebSocketServer, WebSocket } from "ws";
 import { HOST_PROTOCOL, HOST_LIMITS, isHostMethod, type HostCapabilities, HostError, HostRequestError, isRecord, parseHostRequest, stringParam, integerParam, type HostMethod, type HostHello } from "@actspace/shared/host-protocol";
+import { ReverseRequests } from "./reverse.js";
+import type { PeerIdentity, PeerRequest } from "@actspace/shared/host-protocol";
 import { HostPayloads } from "./payloads.js";
 import type { HostAuth } from "./auth.js";
 import { createStaticHandler } from "./static.js";
 export interface HostRequestContext {
+  readonly peer?: PeerIdentity;
+  readonly reverse?: (request: PeerRequest) => Promise<unknown>;
+  readonly targetHostId?: string;
+  readonly forwarded?: true;
   readonly deviceId: string;
   readonly connectionId: string;
   /** Notifications are authenticated again at send time. */
@@ -32,6 +38,7 @@ export interface HostGatewayOptions {
   /** Called for a failure the device only sees as "Host operation failed". */
   readonly onFailure?: (method: string, error: unknown) => void;
   /** 一台设备的第一条已认证连接建立。 */
+  readonly canShareTools?: (id: string) => boolean;
   readonly onDeviceConnected?: (deviceId: string) => void;
   /** 一台设备的最后一条连接断开（断线重连时先收到它再收到 `onDeviceConnected`）。 */
   readonly onDeviceDisconnected?: (deviceId: string) => void;
@@ -89,6 +96,7 @@ export class HostGateway {
     const connectionId = randomUUID(), cleanups = new Set<() => void>();
     const payloads = new HostPayloads();
     let helloAccepted = false;
+    let serviceHostId: string | undefined;
     let deviceId: string | undefined, inflight = 0, authenticating = false, lastPong = Date.now();
     const timeout = setTimeout(() => { if (!deviceId) ws.close(4001, "Authentication required"); }, 5_000);
     const liveness = setInterval(() => { if (Date.now() - lastPong > 60_000) ws.terminate(); }, 20_000);
@@ -111,7 +119,13 @@ export class HostGateway {
     const assertAuthenticated = () => {
       if (!local) this.options.auth.assertDevice(deviceId!);
     };
+    const reverse = new ReverseRequests(frame => {
+      assertAuthenticated();
+      if (!serviceHostId || ws.readyState !== WebSocket.OPEN) throw new HostError("MAINTENANCE", "Peer disconnected", true);
+      send(frame);
+    });
     const request = async (value: unknown, afterReply: (() => void)[]): Promise<unknown | undefined> => {
+      if (serviceHostId && deviceId && reverse.accept(value)) return undefined;
       let id: unknown = isRecord(value) ? value.id : null;
       let method = "unparsed request";
       // JSON-RPC notifications never receive a response; mutation notifications are not executed.
@@ -123,6 +137,11 @@ export class HostGateway {
           const { protocol, capabilities, programVersion } = input.params;
           if (protocol !== HOST_PROTOCOL || typeof programVersion !== "string" || !programVersion.trim() || programVersion.length > 128
             || !isRecord(capabilities) || Object.entries(capabilities).some(([key, version]) => !isHostMethod(key) || !Number.isSafeInteger(version) || Number(version) < 1)) throw new HostError("INCOMPATIBLE_PROTOCOL", "Unsupported Host protocol");
+          if (authenticating || deviceId) throw new HostError("CONFLICT", "Handshake already complete");
+          helloAccepted = false;
+          serviceHostId = input.params.serviceHostId === undefined ? undefined : stringParam(input.params, "serviceHostId", 128);
+          if (serviceHostId && (this.options.localToken || serviceHostId === this.options.auth.hostId || capabilities["peer.request"] !== 1))
+            throw new HostError("FORBIDDEN", "Invalid service handshake");
           helloAccepted = true;
           result = {
             protocol: HOST_PROTOCOL, hostId: this.options.auth.hostId, epoch: this.epoch, state: this.options.state(), limits: HOST_LIMITS,
@@ -145,11 +164,12 @@ export class HostGateway {
             } else if (this.options.localToken) {
               throw new HostError("FORBIDDEN", "Desktop authentication required");
             } else if (input.method === "auth.pair") {
-              const paired = await this.options.auth.pair(stringParam(input.params, "code", 128), stringParam(input.params, "name", 128), source);
+              const paired = await this.options.auth.pair(stringParam(input.params, "code", 128), stringParam(input.params, "name", 128), source, serviceHostId);
               deviceId = paired.deviceId; result = paired;
             } else {
-              deviceId = this.options.auth.authenticate(stringParam(input.params, "token", 128));
-              await this.options.auth.touch(deviceId);
+              const authenticated = this.options.auth.authenticate(stringParam(input.params, "token", 128), serviceHostId);
+              await this.options.auth.touch(authenticated);
+              deviceId = authenticated;
               result = { hostId: this.options.auth.hostId, deviceId };
             }
             if (ws.readyState === WebSocket.OPEN) { this.#devices.set(ws, deviceId); this.#announce(deviceId, "connected"); }
@@ -158,13 +178,27 @@ export class HostGateway {
         } else {
           if (!deviceId) throw new HostError("UNAUTHENTICATED", "Authenticate before calling Host operations");
           assertAuthenticated();
+          // The paired identity owns the hop. A device cannot mark itself forwarded,
+          // and a service cannot originate another hop even if it omits the flag.
+          if ((input.forwarded && !serviceHostId) || (input.targetHostId !== undefined && serviceHostId))
+            throw new HostError("FORBIDDEN", "Invalid forwarding authority");
           if (input.method === "payloads.read") {
             if (Object.keys(input.params).some(key => !["payloadId", "part"].includes(key))) throw new HostRequestError("Unexpected payload parameter");
             result = payloads.read(stringParam(input.params, "payloadId", 128), integerParam(input.params, "part", 1024));
           } else result = await this.options.dispatch(input.method, input.params, {
+            targetHostId: input.targetHostId, forwarded: input.forwarded,
+            ...(serviceHostId ? {
+              peer: { hostId: serviceHostId, pairingId: deviceId, direction: "initiator" as const },
+              reverse: (p: PeerRequest) => reverse.request(p),
+            } : {}),
             deviceId, connectionId, close: () => ws.close(4008, "Resync required"),
             notify: (method, params) => {
-              try { assertAuthenticated(); send({ jsonrpc: "2.0", method, params }); }
+              try {
+                assertAuthenticated();
+                if (serviceHostId && isRecord(params) && isRecord(params.value) &&
+                    params.value.kind === "hand-tools-changed" && !this.options.canShareTools?.(deviceId!)) return;
+                send({ jsonrpc: "2.0", method, params });
+              }
               catch { ws.close(4003, "Device revoked"); }
             },
             afterReply: operation => { afterReply.push(operation); },
@@ -200,7 +234,7 @@ export class HostGateway {
       }).finally(() => { inflight -= items.length; });
     });
     ws.on("close", () => {
-      clearTimeout(timeout); clearInterval(liveness); payloads.clear();
+      clearTimeout(timeout); clearInterval(liveness); payloads.clear(); reverse.close();
       const gone = this.#devices.get(ws); this.#devices.delete(ws);
       if (gone !== undefined) this.#announce(gone, "disconnected");
       for (const cleanup of cleanups) { try { cleanup(); } catch { /* subscriptions only */ } }

@@ -20,7 +20,7 @@ it("checks named fields and unwinds partial plugin registration in reverse order
   const removed: string[] = [];
   const registry = {
     add: vi.fn((name: string) => {
-      if (name === "hosts.call") throw new Error("duplicate");
+      if (name === "hosts.modelSources") throw new Error("duplicate");
       return () => removed.push(name);
     }),
     publish: vi.fn(),
@@ -29,7 +29,7 @@ it("checks named fields and unwinds partial plugin registration in reverse order
     install(registry, (on) => {
       on("hosts.list", {}, () => []);
       on("hosts.handList", {}, () => []);
-      on("hosts.call", {}, () => {
+      on("hosts.modelSources", {}, () => {
         throw new Error("unexpected dispatch");
       });
     }),

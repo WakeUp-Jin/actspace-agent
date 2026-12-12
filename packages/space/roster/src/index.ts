@@ -5,3 +5,4 @@ export { ROSTER_SERVICE } from "./service-keys.js";
 export { DEFAULT_AGENT_ID, AgentRoster, assertCanOwnSession, listLocalAgents, type RosterOptions, type ServerAgentInput, type ServerAgentRoster } from "./service.js";
 export { TEXTS } from "./texts.js";
 export { writeAgentRecord } from "./record-file.js";
+export { peerAgentId } from "./peer-roster.js";

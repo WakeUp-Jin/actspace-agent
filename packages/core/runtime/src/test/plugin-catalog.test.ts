@@ -23,6 +23,9 @@ describe("plugin catalog", () => {
     expect(TRUSTED_LOADER_ENTRIES).toEqual(hostRows.map(entry => ({ id: entry.id, name: entry.module, inject: [...(behavior(entry.id).injects ?? [])] })));
     // Behavior rows moved into each Harness (V1-02 §5): the Host no longer loads them.
     for (const moved of ["session-checkpoint-policy", "todo-projection", "side-chat", "harness-engineer-prompt"]) expect(TRUSTED_LOADER_ENTRIES.map(entry => entry.id), moved).not.toContain(moved);
+    for (const id of ["connections", "workspace"]) {
+      expect(TRUSTED_LOADER_ENTRIES).toContainEqual({ id, name: `@actspace/${id}/plugin`, inject: ["actspace.host.methods", `actspace.host.${id}`] });
+    }
     expect(TRUSTED_LOADER_ENTRIES).toContainEqual({ id: "context-texts", name: "@actspace/context-texts/plugin", inject: ["actspace.host.context-texts"] });
     expect(TRUSTED_LOADER_ENTRIES).toContainEqual({ id: "session-runtime", name: "@actspace/runtime/session", inject: ["actspace.host.session", "session.journal", "session.store", "session.projection"] });
   });

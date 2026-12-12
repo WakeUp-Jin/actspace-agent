@@ -46,7 +46,7 @@ const observe = ["sessions.observe", "sessions.unobserve", "sessions.output"] as
  * Every key names one renderer member. host = same-name invoke (see HOST_METHOD_SPECS
  * for scalar fields and version checks). adapter = translate to existing protocol.
  * split = the named client action plus service work. methods lists dependencies,
- * not an instruction to call all of them. Remote targets use hosts.call once.
+ * not an instruction to call all of them. Remote targets use the targetHostId envelope.
  */
 export const desktopBridgeRoutes = Object.freeze({
   "app.getBootstrapState": split("bootstrap", "host.hello", "recovery.status"),
@@ -259,10 +259,10 @@ export const desktopBridgeRoutes = Object.freeze({
   "hosts.cancelPairing": host("hosts.cancelPairing"),
   "hosts.remove": host("hosts.remove"),
   "hosts.reconnect": host("hosts.reconnect"),
-  "hosts.activate": split("activateSession", "hosts.call", ...observe),
-  "hosts.call": host("hosts.call"),
-  "hosts.preview": split("preview", "hosts.call", ...artifact),
-  "hosts.download": split("saveAs", "hosts.call", ...artifact),
+  "hosts.activate": split("activateSession", ...observe),
+  "hosts.call": adapter(...observe, "host.observe", "host.unobserve", "host.describe"),
+  "hosts.preview": split("preview", ...artifact),
+  "hosts.download": split("saveAs", ...artifact),
   "hosts.handList": host("hosts.handList"),
   "hosts.setHandEnabled": host("hosts.setHandEnabled"),
   "hosts.addByCode": host("hosts.addByCode"),

@@ -6,8 +6,8 @@ import type { HandCallParams, HandCallResult, HandCancelParams, HandCancelResult
  */
 export interface HostHandPort {
   tools(): Promise<HandToolsResult>;
-  evaluate(deviceId: string, params: HandEvaluateParams): Promise<HandEvaluateResult>;
-  call(deviceId: string, params: HandCallParams): Promise<HandCallResult>;
+  evaluate(deviceId: string, params: HandEvaluateParams, ceiling?: () => HandCallParams["permissionMode"]): Promise<HandEvaluateResult>;
+  call(deviceId: string, params: HandCallParams, ceiling?: () => HandCallParams["permissionMode"]): Promise<HandCallResult>;
   cancel(deviceId: string, params: HandCancelParams): Promise<HandCancelResult>;
   result(deviceId: string, params: HandResultParams, signal?: AbortSignal): Promise<HandResultResponse>;
   /** 手会话不出现在 `sessions.list` / `sessions.browse`。 */

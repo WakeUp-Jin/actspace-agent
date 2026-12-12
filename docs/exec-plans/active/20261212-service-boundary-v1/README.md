@@ -37,21 +37,17 @@
 
 ## 批次和并行
 
-夜间按分工计划编排。Codex 用 `gpt-6.3-astra`、`xhigh`。主会话只派活、读报告。每包由 Sonnet 复验。构建串行。
+夜间按包编排。执行者用 `gpt-6.3-astra`、`high`。独立复验用 Codex、`xhigh`。仓库级命令持锁串行。
 
 1. A 独占共享包。方法名和类型只认 `packages/util/shared/src/host-protocol/index.ts`。第二批冻结，缺项退 A。
 2. A 通过后 B、C、D 并行，先分测再联调。下表优先，旧主进程只读。
-3. 三包通过再派 E，独占清单、依赖和生成物。
+3. E 与第三轮修复并行。交界按文件和主题认领。
 
 | 第二批 | 唯一写入方 |
 | --- | --- |
 | `packages/host/agent-host/src` | D 管 rpc.ts、observation.ts、live-output.ts、desk.ts 及同名测试。C 管 node-ports/model-router.ts、同目录的 model-connection.ts 和模型测试。其余归 B |
 | `packages/core/runtime/src` | C 管 harness、session 的业务文件。其余归 B，含 plugin-catalog.ts 和生成物 |
 | 登记 | D 管 `packages/` 下 im、english-learning、external-engine、harness-evolution、space/space-board。B、C 登记各自插件。B 列 03 §15.4 插件表，独占包地图、分组 README、锁文件、契约矩阵和构建图 |
-
-## 开工前要定的
-
-E 测回环列表、增量和面板，复验签名。B、C 复核进程身份、直接后台和前台转后台残留。
 
 ## 覆盖表
 
@@ -66,7 +62,7 @@ E 测回环列表、增量和面板，复验签名。B、C 复核进程身份、
 
 ## 验证
 
-第二批跑 `pnpm --filter "./packages/*/*" test`。A–D 命令及结果见[执行记录](../../../exec-runs/20261212-service-boundary-v1/execution-process.md)。
+第二批跑 `pnpm --filter "./packages/*/*" test`。详见[执行记录](../../../exec-runs/20261212-service-boundary-v1/execution-process.md)。
 
 | 包 | 命令 | 预期 |
 | --- | --- | --- |
@@ -76,9 +72,9 @@ E 测回环列表、增量和面板，复验签名。B、C 复核进程身份、
 | D | `pnpm --filter @actspace/agent-host --filter @actspace/tool-space --filter @actspace/tool-space-remote test`、`pnpm check:packages` | 登记唯一，缺能力拒绝，撤订、会话和回程独立 |
 | E | `pnpm typecheck`、`pnpm build`、`pnpm --filter @actspace/desktop test`、`pnpm test:agent-host:process`、`pnpm package:desktop`、`pnpm dev:log` | 实开 Electron 验握手、工具进度、流式重连、25 MiB 图片分块、审批、旧代理观察、退出无残留 |
 
-E 用 Developer ID 加固包跑 `codesign --verify --deep --strict`。按 P0 实验 1 复验内置 Node 握手、SQLite、esbuild、就绪前后断开、同起点的 15 秒和 35 秒退出期限及协议恢复。
+E 仅验 ad-hoc 包。跑 `codesign --verify --deep --strict`，验握手、SQLite、esbuild、断管、恢复、回环列表、增量和面板。B、C 查进程身份及后台残留。
 
-E 另跑 `pnpm test`、`pnpm check:hot-path-reads`、`pnpm check:scale-tests`、`pnpm check:docs`。试跑用空目录，指定 `ACTSPACE_HOME`、`ACTSPACE_DESKTOP_DATA_DIR`。
+E 另跑 `pnpm test`、`pnpm check:hot-path-reads`、`pnpm check:scale-tests`、`pnpm check:docs`。
 
 ## 风险和回退
 
@@ -86,13 +82,15 @@ E 另跑 `pnpm test`、`pnpm check:hot-path-reads`、`pnpm check:scale-tests`、
 
 ## 进度记录
 
-- 2026-12-12 P0 放行。A `5ee4aaa3`、`7aeaff9f`。B、C、D 首轮 `5b88ed5c` 独立验收均未通过。
-- 2026-12-12 `f9cc7c13` 修复 27 项必改。执行者已自测。E 正在接入，桌面主进程尚未切换。
+- 2026-12-12 P0 放行。A `5ee4aaa3`、`7aeaff9f`。B、C、D 两轮 `5b88ed5c`、`f9cc7c13` 均未通过独立验收。
+- 2026-12-12 `f6a36747` 修复 17 项，退役 desktop-app。`b6f91e7f` 切换主进程。B、C、D 第三次和 E 首次独立验收中。修复插件副本和回退 3 项、Web 限速 1 项后重跑全仓测试。
 
 ## 决策记录
 
-- 2026-12-12 A 用 `actspace-host/2`，共 213 个方法。试听由服务合成，客户端分块取回播放。V4 设置 29 项，服务 22、客户端 7。
+- 2026-12-12 A 定 `actspace-host/2` 共 213 个方法。试听由服务合成，客户端播放。
   - 桥 226 项。同名 136、翻译 30、拆分 23、Electron 20、预加载 2、Host 事件 13、会话事件 2。
-- 2026-12-12 B 分设启动资格锁与目录锁，核对进程启动时间。占用时拒绝 `persist`、`resume`。设置插件用 `commitDomain` 一次发布配置、密钥引用和版本。
-- 2026-12-12 C 用 `agt_main` 对应 `main`。会话、实例、服务依次选模型。`run/restart-candidates.json` 只列候选，按中断轮次去重排队首，续跑计叫醒。两类审批以 `permission/decided` 作废。评估并入启动恢复，入箱后清来源。命令先登记再放行。
-- 2026-12-12 D 每个 Host 独立登记，工作区统一装配。全局插件登记，按会话核对能力和选工具，按任务取回程。下游各自订阅，重同步保留来源游标。远端写用目标版本。
+- 2026-12-12 B 分设启动锁和目录锁。占用时拒绝 `persist`、`resume`。`commitDomain` 一次发布配置、密钥引用和版本。
+- 2026-12-12 C 用 `agt_main` 对应 `main`。按会话、实例、服务选模型。按中断轮次去重，续跑排在队首，计为叫醒。停止撤信。中断与终态分开通知。两类审批以 `permission/decided` 作废。评估入箱后清来源。命令先登记再放行。
+- 2026-12-12 D 全局登记，按会话核能力，按任务取回程。重同步保留来源游标。获准给 `sessions.panel` 加 `childFacts`，渲染进程不改。
+- 2026-12-12 E 本机和远端共用 `DesktopRpc`。令牌只经 IPC。退出同时计时，服务限 15 秒，桌面限 35 秒。服务存 22 项设置，客户端存 7 项。
+- 2026-12-12 所有者允许 Computer Use 验收自行启动的本分支构建。仅用新建临时 `ACTSPACE_HOME` 和 `ACTSPACE_DESKTOP_DATA_DIR`。

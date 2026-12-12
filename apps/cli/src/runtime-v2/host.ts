@@ -136,7 +136,10 @@ export async function startRemoteHost(config: HostConfig, options: import("@acts
             retainSession: id => sessions.addPin(candidate => candidate === id),
             acquireSession: async id => {
               const open = sessions.getOpen(id);
-              const owner = (open ? sessions.snapshot(open) : await sessions.inspect(id)).ownerAgentId;
+              const owner = (open ? sessions.snapshot(open) : await sessions.inspect(id).catch(error => {
+                if (error?.code === "ENOENT") throw new hostModule.HostError("NOT_FOUND", "Session not found");
+                throw error;
+              })).ownerAgentId;
               return agentRuntime.harnesses.acquire(!owner || owner === DEFAULT_AGENT_ID ? "main" : owner);
             },
           },

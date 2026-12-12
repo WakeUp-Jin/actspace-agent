@@ -4,6 +4,8 @@ import { RUNTIME_FIXED_RENDERER_CHANNELS } from "@actspace/shared/runtime-v2";
 import { registerFixedRendererIpc } from "../remote-hosts/desktop-adapter";
 import { DesktopRpc } from "../service";
 import { ClientSettings } from "../client-settings";
+import { HostError } from "@actspace/shared/host-protocol";
+import { remoteSessionKey } from "../remote-hosts/session-router";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -15,26 +17,186 @@ vi.mock("electron", () => ({ ipcMain: {
   removeHandler: key => handlers.delete(key), removeListener: key => listeners.delete(key),
 }, dialog: { showMessageBox }, Menu: {}, nativeImage: {}, nativeTheme: {}, shell: {}, app: {} }));
 afterEach(() => { handlers.clear(); listeners.clear(); });
-function setup() {
+function setup(desktopRoot?: string) {
   const send = vi.fn();
   const webContents = { mainFrame: {}, send };
   const window = { isDestroyed: () => false, webContents, reload: vi.fn() };
   const hello = { state: "ready", epoch: "e" };
-  const call = vi.fn(async (method, input) => {
+  const call = vi.fn(async (method, input, hostId?) => {
     if (method === "hosts.list") return [];
     if (method === "host.observe") return { subscriptionId: "global", snapshot: { approvals: [] } };
     if (method === "agents.list" || method === "agents.watch") return { ok: true, value: [{ id: "agt_main" }, { id: "agt_1" }] };
-    if (method === "hosts.call" && input.method === "settings.getV4") return { revision: "remote" };
-    if (method === "hosts.call" && input.method === "sessions.create") return { sessionId: "s" };
-    if (method === "hosts.call" && input.method === "sessions.page") return { sessionId: "s", snapshot: { sessionId: "s", sessionGrants: [] }, projection: {}, window: { events: [] } };
+    if (hostId && method === "settings.getV4") return { revision: "remote" };
+    if (hostId && method === "sessions.create") return { sessionId: "s" };
+    if (hostId && method === "sessions.page") return { sessionId: "s", snapshot: { sessionId: "s", sessionGrants: [] }, projection: {}, window: { events: [] } };
     return null;
   });
   const ipc = registerFixedRendererIpc({ rpc: new DesktopRpc({ call }), settings: { subscribeV4Changes: () => () => {} },
-    hello: () => hello, speech: { stop: vi.fn() }, getMainWindow: () => window, roots: {} });
+    hello: () => hello, speech: { stop: vi.fn() }, getMainWindow: () => window, roots: { desktopRoot } });
   const invoke = (spec, input?) => handlers.get(spec.channel)({ sender: webContents, senderFrame: webContents.mainFrame }, input);
   return { ipc, window, hello, call, send, invoke };
 }
 
+const browse = (items = []) => ({ items, groups: [], indexing: false, failed: 0 });
+const observation = (sessionId, title, fromSeq = 0, throughJournalSeq = 0) => ({
+  sessionId, projection: { sessionId, throughJournalSeq }, activeMessageIds: ["user", "reply"], deferredToolCalls: [],
+  snapshot: { sessionId, title, sessionGrants: [], tools: [], messages: [{ messageId: fromSeq ? "reply" : "user", content: title }] },
+  window: { events: Array.from({ length: throughJournalSeq - fromSeq + 1 }, (_, i) => ({ sessionId, seq: fromSeq + i })),
+    fromSeq, beforeSeq: fromSeq || null, throughJournalSeq, turnOffset: fromSeq, requestOffset: fromSeq },
+});
+it("keeps both search pages local even with a connected peer and exposes hit 51", async () => {
+  const { invoke, call, ipc } = setup();
+  call.mockImplementation(async (method, params, hostId) => {
+    if (method === "hosts.list") return [{ hostId: "peer", state: "connected" }];
+    if (hostId) throw Error("leaked search");
+    if (params.after === "opaque") return browse([{ id: "51" }]);
+    return { ...browse(Array.from({ length: 50 }, (_, i) => ({ id: String(i + 1) }))), nextCursor: "opaque" };
+  });
+  const query = { search: "uniquevequery", limit: 50 };
+  const page = await invoke(contract.sessions.listPage, query);
+  expect(page.items).toHaveLength(50);
+  expect(page.nextCursor).toBe("opaque");
+  expect((await invoke(contract.sessions.listPage, { ...query, after: page.nextCursor })).items).toEqual([{ id: "51" }]);
+  expect(call.mock.calls.map(([method]) => method)).toEqual(["sessions.browse", "sessions.browse"]);
+  ipc.dispose();
+});
+it("keeps already-read pages and snapshots isolated by peer and cursor across service and desktop restarts", async () => {
+  const root = await mkdtemp(join(tmpdir(), "remote-history-"));
+  const key = hostId => remoteSessionKey({ hostId, sessionId: "same" });
+  let state = "connected";
+  const transport = async (method, params, hostId) => {
+    if (method === "hosts.list") return ["a", "b"].map(hostId => ({ id: hostId, hostId, state }));
+    if (!hostId && method === "sessions.browse") return browse();
+    if (!hostId && method === "sessions.list") return [];
+    if (method === "settings.getV4") return { revision: "r" };
+    if (method === "hosts.remove") return null;
+    if (state !== "connected") throw new HostError("NOT_FOUND", "Host is offline");
+    if (method === "sessions.browse") return { ...browse([{ id: "same", title: hostId, updatedAt: "today" }]), nextCursor: "same" };
+    if (method === "sessions.list") return [{ sessionId: "same", metadata: { archived: false, title: hostId }, updatedAt: "today" }];
+    if (method === "sessions.getPreview") return { sessionId: "same" };
+    if (method === "sessions.page") return params.beforeSeq ? observation("same", "old-" + hostId) : observation("same", hostId, 1, 1);
+    throw Error(method);
+  };
+  try {
+    for (const online of [true, false]) {
+      state = online ? "connected" : "offline";
+      const { ipc, invoke, call } = setup(root);
+      call.mockImplementation(transport);
+      const ids = ["a", "b"].map(key);
+      const page = await invoke(contract.sessions.listPage);
+      expect(page.items.map(i => i.id).sort()).toEqual([...ids].sort());
+      expect(page.items.map(i => i.connectionState)).toEqual([state, state]);
+      expect((await invoke(contract.sessions.list)).map(i => i.id).sort()).toEqual([...ids].sort());
+      for (const hostId of ["a", "b"]) {
+        const sessionId = key(hostId);
+        const group = await invoke(contract.sessions.listPage, { hostId });
+        expect(group.nextCursor).toBe(sessionId);
+        await invoke(contract.sessions.listPage, { hostId, after: sessionId });
+        if (online) expect(call).toHaveBeenLastCalledWith("sessions.browse", { after: "same" }, hostId);
+        const current = await invoke(contract.sessions.getObservation, { sessionId });
+        expect(current.snapshot).toMatchObject({ sessionId, title: hostId });
+        expect((await invoke(contract.sessions.getPage, { sessionId, beforeSeq: 1 })).snapshot.title).toBe("old-" + hostId);
+        expect((await invoke(contract.sessions.getPreview, { sessionId })).sessionId).toBe(sessionId);
+        expect((await invoke(contract.sessions.get, { sessionId })).sessionId).toBe(sessionId);
+      }
+      if (online) {
+        state = "offline";
+        ipc.disconnected();
+        expect((await invoke(contract.sessions.getObservation, { sessionId: key("a") })).snapshot.title).toBe("a");
+      } else {
+        const input = { sessionId: key("a") };
+        await expect(invoke(contract.sessions.rename, { ...input, title: "forbidden" })).rejects.toThrow("offline");
+        await expect(invoke(contract.sessions.getPage, { ...input, beforeSeq: 99 })).rejects.toThrow("offline");
+        await invoke(contract.hosts.remove, "a");
+        await expect(invoke(contract.sessions.getObservation, input)).rejects.toThrow("offline");
+        expect((await invoke(contract.sessions.getObservation, { sessionId: key("b") })).snapshot.title).toBe("b");
+      }
+      ipc.dispose();
+    }
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+it("copies all windows with the initial question and newest state and rejects gaps", async () => {
+  const { ipc, invoke, call } = setup();
+  const input = { sessionId: "s" };
+  const latest = observation("s", "last", 120, 219);
+  latest.window.events.unshift({ sessionId: "s", seq: 7 });
+  call.mockResolvedValueOnce(latest).mockResolvedValueOnce(observation("s", "middle", 20, 119))
+    .mockResolvedValueOnce(observation("s", "first", 0, 19));
+  const full = await invoke(contract.sessions.get, input);
+  expect(full.window.events.map(e => e.seq)).toEqual(Array.from({ length: 220 }, (_, i) => i));
+  expect(full.window).toMatchObject({ beforeSeq: null, throughJournalSeq: 219, turnOffset: 0, requestOffset: 0 });
+  expect(full.snapshot.messages.map(m => m.content)).toEqual(["first", "last"]);
+  expect(call.mock.calls.map(([, p]) => p.beforeSeq)).toEqual([undefined, 120, 20]);
+  call.mockResolvedValueOnce(latest).mockResolvedValueOnce(latest);
+  await expect(invoke(contract.sessions.get, input)).rejects.toThrow("分页");
+  call.mockResolvedValueOnce(latest);
+  expect((await invoke(contract.sessions.getPage, input)).window.beforeSeq).toBe(120);
+  ipc.dispose();
+});
+it("keeps nullable lookups, mode receipts and transport errors distinct", async () => {
+  const { ipc, invoke, call } = setup();
+  const input = { sessionId: "unknown" };
+  for (const spec of [contract.sessions.get, contract.sessions.getPreview]) {
+    call.mockRejectedValueOnce(new HostError("NOT_FOUND", "Session not found"));
+    expect(await invoke(spec, input)).toBeNull();
+    call.mockRejectedValueOnce(new HostError("NOT_FOUND", "Host is offline"));
+    await expect(invoke(spec, input)).rejects.toThrow("offline");
+  }
+  for (const error of ["AGENT_MODE_CONFLICT", "SESSION_BUSY", "WORKSPACE_REQUIRED", "AGENT_MODE_RECOVERY_REQUIRED"]) {
+    call.mockRejectedValueOnce(new HostError("CONFLICT", error));
+    expect(await invoke(contract.sessions.setAgentMode, { ...input, mode: "chat", expectedRevision: 0 })).toEqual({ ok: false, error });
+  }
+  ipc.dispose();
+});
+it("ignores a recovery choice from a replaced service with the same revision", async () => {
+  const { ipc, hello, call } = setup();
+  const dialog = Promise.withResolvers();
+  hello.state = "blocked";
+  call.mockResolvedValueOnce({ revision: "r", failure: { pluginId: "p", message: "failure" }, lastGoodRevision: "last" });
+  showMessageBox.mockReturnValueOnce(dialog.promise);
+  await ipc.connected(hello);
+  await new Promise(resolve => setImmediate(resolve));
+  hello.epoch = "next";
+  dialog.resolve({ response: 2 });
+  await new Promise(resolve => setImmediate(resolve));
+  expect(call.mock.calls).toEqual([["recovery.status", {}]]);
+  ipc.dispose();
+});
+it("releases a raw observer whose reply arrived after renderer reset", async () => {
+  const { ipc, invoke, call } = setup();
+  const pending = Promise.withResolvers();
+  call.mockReturnValueOnce(pending.promise);
+  const observe = invoke(contract.hosts.call, { hostId: "h", method: "sessions.observe", params: { sessionId: "s" } });
+  await new Promise(resolve => setImmediate(resolve));
+  ipc.reset();
+  pending.resolve({ subscriptionId: "late", generation: 8 });
+  await observe;
+  expect(call).toHaveBeenLastCalledWith("sessions.unobserve", { subscriptionId: "late", generation: 8 }, "h");
+  ipc.dispose();
+});
+it("retries failed stops on renderer reset and cancels a stale stop when the space is watched again", async () => {
+  vi.useFakeTimers();
+  const { ipc, invoke, call, send, hello } = setup();
+  try {
+    await ipc.connected(hello);
+    await invoke(contract.agents.watch, true);
+    await invoke(contract.spaces.watchList, true);
+    await invoke(contract.spaces.observe, "space");
+    call.mockClear();
+    const full = new HostError("LIMIT_EXCEEDED", "full");
+    call.mockRejectedValueOnce(full).mockRejectedValueOnce(full).mockRejectedValueOnce(full);
+    ipc.reset();
+    await vi.advanceTimersByTimeAsync(0);
+    send.mockClear();
+    for (const kind of ["agentsChanged", "spacesChanged", "spaceChanged"])
+      ipc.event({ subscriptionId: "global", value: { kind, payload: { type: "resync", spaceId: "space" } } });
+    expect(send).not.toHaveBeenCalled();
+    await invoke(contract.spaces.observe, "space");
+    await vi.advanceTimersByTimeAsync(500);
+    expect(call.mock.calls.map(([m]) => m)).toEqual(["agents.watch", "spaces.watchList", "spaces.unobserve",
+      "spaces.observe", "agents.watch", "spaces.watchList"]);
+  } finally { ipc.dispose(); vi.useRealTimers(); }
+});
 it("registers every main route except separately owned resource monitor channels", () => {
   const { ipc } = setup();
   for (const [key, route] of Object.entries(desktopBridgeRoutes)) {
@@ -85,7 +247,7 @@ it("keeps explicit instance IDs and translates only the matching server agent", 
   const { invoke, ipc, call } = setup();
   for (const agentId of ["agt_1", "agt_srv_h"]) {
     await invoke(contract.sessions.create, { hostId: "h", agentId });
-    expect(call).toHaveBeenCalledWith("hosts.call", { hostId: "h", method: "sessions.create", params: { agentId: agentId === "agt_1" ? agentId : "agt_main" } });
+    expect(call).toHaveBeenCalledWith("sessions.create", { agentId: agentId === "agt_1" ? agentId : "agt_main" }, "h");
   }
   ipc.dispose();
 });
@@ -93,7 +255,7 @@ it("uses remote revision but submits the selected connection to the local servic
   const { invoke, ipc, call } = setup();
   const input = { hostId: "h", requestId: "r1", source: null };
   await invoke(contract.hosts.setModel, input);
-  expect(call.mock.calls).toEqual([["hosts.call", { hostId: "h", method: "settings.getV4", params: {} }],
+  expect(call.mock.calls).toEqual([["settings.getV4", {}, "h"],
     ["modelConnections.applyRemote", { ...input, expectedRevision: "remote" }]]);
   ipc.dispose();
 });
@@ -128,12 +290,12 @@ it("projects remote host upload receipts to the original composer session and re
   call.mockImplementationOnce(async () => ({ ...position, snapshot: { approvals: [] } }));
   const publish = value => ipc.event({ subscriptionId: "global", value });
   publish({ kind: "hostsChanged", payload: [{ hostId: "h", state: "connected" }] });
-  await vi.waitFor(() => expect(call).toHaveBeenCalledWith("hosts.call", { hostId: "h", method: "host.observe", params: {} }));
+  await vi.waitFor(() => expect(call).toHaveBeenCalledWith("host.observe", {}, "h"));
   await new Promise(resolve => setImmediate(resolve));
   const payload = { sessionId: "s", bytes: 41, total: 41, submissionId: "submit", state: "finished" };
   publish({ kind: "hostEvent", payload: { hostId: "h", event: { ...position, value: { kind: "hostUploadProgress", payload } } } });
   expect(send).toHaveBeenCalledWith(HOST_IPC.uploadProgress, { ...payload, sessionId: remoteSessionKey({ hostId: "h", sessionId: "s" }) });
   publish({ kind: "hostsChanged", payload: [] });
-  expect(call).toHaveBeenCalledWith("hosts.call", { hostId: "h", method: "host.unobserve", params: { subscriptionId: "host-h", generation: 9 } });
+  expect(call).toHaveBeenCalledWith("host.unobserve", { subscriptionId: "host-h", generation: 9 }, "h");
   ipc.dispose();
 });

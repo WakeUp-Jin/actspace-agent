@@ -5,6 +5,8 @@ import type { HOST_PROTOCOL, HOST_LIMITS, HostMethod } from "./index";
 /** Advertise only installed capabilities. A missing method or version mismatch is not a retry signal. */
 export type HostCapabilities = Readonly<Partial<Record<HostMethod, number>>>;
 export type HostHelloParams = {
+  /** Only services declare this. Resume must match the identity bound at pairing. */
+  readonly serviceHostId?: string;
   readonly protocol: typeof HOST_PROTOCOL;
   readonly programVersion: string;
   readonly capabilities: HostCapabilities;
@@ -17,8 +19,20 @@ export type HostHello = HostHelloParams & {
 };
 
 export type HostIdentity = { readonly hostId: string; readonly deviceId: string };
+/** Direction describes the remote end of this authenticated connection. */
+export type PeerIdentity = {
+  readonly hostId: string;
+  readonly pairingId: string;
+  readonly direction: "initiator" | "acceptor";
+};
+export type PeerPolicy = {
+  readonly calls: boolean;
+  readonly tools: boolean;
+  readonly permissionCeiling: import("../runtime-v2/permission").PermissionMode;
+};
 /** A device listing must never include a token or its hash. */
 export type HostDevice = {
+  readonly serviceHostId?: string;
   readonly id: string;
   readonly name: string;
   readonly createdAt: number;

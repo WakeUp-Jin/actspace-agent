@@ -97,7 +97,7 @@ export type StopTarget = {
   taskId?: string;
   confirming?: Promise<boolean>;
 };
-type History = { last?: LastTurn; active?: string; observing?: string; stops: Map<string, StopTarget> };
+type History = { last?: LastTurn; active?: string; observing: Map<string, LastTurn>; stops: Map<string, StopTarget> };
 const LAST_TURN = Symbol.for("actspace.remote-last-turn");
 
 function fresh(id: string): LastTurn {
@@ -107,19 +107,20 @@ function fresh(id: string): LastTurn {
 // Follow the scheduler as well as the mirror. A crash can precede even turn/start.
 // Each durable intent consumes just the user/inbox inputs since the previous intent.
 function history(session: RemoteSession): History {
-  return session.journal.project<History>(LAST_TURN, () => ({ stops: new Map() }), (state, event) => {
+  return session.journal.project<History>(LAST_TURN, () => ({ stops: new Map(), observing: new Map() }), (state, event) => {
     const d = event.data;
     if (!isRecord(d)) return state;
     const task = event.type === `plugin/${submissionOwner}/task`;
     const run = event.type === `plugin/${submissionOwner}/run`;
     const queue = event.type === `plugin/${submissionOwner}/queue`;
     if ((task || run || queue) && d.sessionId !== session.header.sessionId) return state;
-    if (task && d.op === "restart" && d.observe && typeof d.taskId === "string") state.observing = d.taskId;
-    if (run && d.op === "start" && typeof d.runId === "string") {
-      if (state.last && state.observing === d.taskId) state.last.runId = d.runId;
-      else state.last = fresh(d.runId);
+    if (task && d.op === "restart" && d.observe && typeof d.taskId === "string" && state.last && state.last.runId === d.runId)
+      state.observing.set(d.taskId, state.last);
+    if (run && d.op === "start" && typeof d.runId === "string" && typeof d.taskId === "string") {
+      state.last = state.observing.get(d.taskId) ?? fresh(d.runId);
+      state.last.runId = d.runId;
       state.active = d.runId;
-      state.observing = undefined;
+      state.observing.delete(d.taskId);
     }
     if (event.type === "turn/start" && typeof d.turnId === "string" && typeof d.agentRunId === "string") {
       if (!state.last || (state.last.runId !== d.agentRunId && !(state.last.interrupted && state.last.remote && !state.last.stopped)))
@@ -130,11 +131,13 @@ function history(session: RemoteSession): History {
     }
     const t = state.last;
     if (!t) return state;
-    const observing = state.observing !== undefined && d.taskId === state.observing;
-    if (task && ((d.op === "stop" && (d.runId === t.runId || observing)) || (d.op === "cancel" && observing))) {
-      state.observing = undefined;
-      t.stopped = true;
-      if (t.submission) state.stops.set(t.agentRunId, { primary: t.submission, inserts: [...t.inserts.values()], taskId: String(d.taskId) });
+    if (task && typeof d.taskId === "string" && (d.op === "stop" || d.op === "cancel")) {
+      const target = state.observing.get(d.taskId) ?? (d.op === "stop" && d.runId === t.runId ? t : undefined);
+      if (!target) return state;
+      state.observing.delete(d.taskId);
+      target.stopped = true;
+      if (target.submission) state.stops.set(target.agentRunId, { primary: target.submission, inserts: [...target.inserts.values()], taskId: d.taskId });
+      return state;
     }
     if (state.active === t.runId && ((queue && d.op === "recover") || (run && d.op === "finish" && d.runId === t.runId))) {
       t.interrupted = queue || d.outcome === "interrupted";

@@ -40,6 +40,7 @@ const SESSION_GRANTS = Symbol.for("actspace.session-grants");
 const HAND_SESSION_PATTERN = /^hand_[0-9a-f]{32}$/u;
 const MAX_RECORDS = 2000;
 
+type Ceiling = () => HandCallParams["permissionMode"];
 type CallRecord = {
   readonly key: string;
   readonly deviceId: string;
@@ -90,7 +91,7 @@ export class HandService {
     } finally { await harness.release(); }
   }
 
-  async evaluate(deviceId: string, params: HandEvaluateParams): Promise<HandEvaluateResult> {
+  async evaluate(deviceId: string, params: HandEvaluateParams, ceiling?: Ceiling): Promise<HandEvaluateResult> {
     const harness = await this.deps.acquire();
     try {
       const definition = this.#definition(harness, params.toolName);
@@ -107,7 +108,7 @@ export class HandService {
       // 只判断，不执行：遇到要问的就记下请求并拒绝，Tool Runtime 到这里就停在「拒绝」上。
       const broker = { requestApproval: async (request: ApprovalRequest): Promise<ApprovalDecision> => ({ requestId: request.requestId, kind: "deny", code: "user-denied", decidedAt: new Date().toISOString() }) };
       const scope = this.#scope(harness, handId);
-      const prepared = harness.tools.scheduler.prepareBatch([{ callId: `evaluate-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`, name: params.toolName, arguments: params.arguments, sessionId: handId, agentId: scope.agentId, agentRunId: "hand-evaluate", turnId: "hand-evaluate", stepId: "hand-evaluate" }], this.#environment(harness, session, handId, params.permissionMode, broker, journal, scope))[0]!;
+      const prepared = harness.tools.scheduler.prepareBatch([{ callId: `evaluate-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`, name: params.toolName, arguments: params.arguments, sessionId: handId, agentId: scope.agentId, agentRunId: "hand-evaluate", turnId: "hand-evaluate", stepId: "hand-evaluate" }], this.#environment(harness, session, handId, params.permissionMode, broker, journal, scope, ceiling))[0]!;
       try {
         const stage = await prepared.stage();
         if (stage.kind === "body") return { decision: "allow" };
@@ -124,7 +125,7 @@ export class HandService {
   }
 
   /** 同一个 `callId` 只执行一次：再发一次拿到的是同一次执行的结果。 */
-  call(deviceId: string, params: HandCallParams): Promise<HandCallResult> {
+  call(deviceId: string, params: HandCallParams, ceiling?: Ceiling): Promise<HandCallResult> {
     const key = recordKey(deviceId, params.sessionId, params.callId);
     const existing = this.#records.get(key);
     if (existing !== undefined) return existing.promise;
@@ -138,7 +139,7 @@ export class HandService {
     } };
     this.#records.set(key, record);
     this.#prune();
-    void this.#execute(record, params);
+    void this.#execute(record, params, ceiling);
     return promise;
   }
 
@@ -216,7 +217,7 @@ export class HandService {
     }
   }
 
-  async #execute(record: CallRecord, params: HandCallParams): Promise<void> {
+  async #execute(record: CallRecord, params: HandCallParams, ceiling?: Ceiling): Promise<void> {
     let harness: HandHarness | undefined;
     let prepared: PreparedToolExecution | undefined;
     let scope: { dispose(): void } | undefined;
@@ -247,7 +248,7 @@ export class HandService {
       const scoped = this.#scope(harness, record.handSessionId);
       scope = scoped;
       const input: ToolCallInput = { callId: params.callId, name: params.toolName, arguments: params.arguments, sessionId: record.handSessionId, agentId: scoped.agentId, agentRunId, turnId: params.turnId, stepId: params.stepId, signal: record.controller.signal };
-      prepared = harness.tools.scheduler.prepareBatch([input], this.#environment(harness, session, record.handSessionId, params.permissionMode, broker, journal.portFor(params.callId), scoped))[0]!;
+      prepared = harness.tools.scheduler.prepareBatch([input], this.#environment(harness, session, record.handSessionId, params.permissionMode, broker, journal.portFor(params.callId), scoped, ceiling))[0]!;
       record.prepared = prepared;
       const result = await prepared.execute();
       record.settle(toHandResult(record, result));
@@ -281,9 +282,9 @@ export class HandService {
     return { agentId, token: binding.token, dispose: binding.dispose };
   }
 
-  #environment(harness: HandHarness, session: SessionHandle, handSessionId: string, requested: HandCallParams["permissionMode"], broker: NonNullable<ToolPreparedEnvironment["approvalBroker"]>, journal: ToolJournalPort, scope: { readonly token: object }): ToolPreparedEnvironment {
+  #environment(harness: HandHarness, session: SessionHandle, handSessionId: string, requested: HandCallParams["permissionMode"], broker: NonNullable<ToolPreparedEnvironment["approvalBroker"]>, journal: ToolJournalPort, scope: { readonly token: object }, ceiling?: Ceiling): ToolPreparedEnvironment {
     const { autoReview: _autoReview, ...base } = this.deps.port.toolEnvironment;
-    const mode = clampPermissionMode(requested, this.deps.port.permissionCeiling);
+    const mode = clampPermissionMode(requested, ceiling?.() ?? this.deps.port.permissionCeiling);
     return {
       ...base,
       workspaceRoot: this.deps.port.workspaceRoot,
@@ -293,7 +294,11 @@ export class HandService {
       sessionGrants: () => activeGrants(session),
       sessionGrantCapability: true,
       allowedToolNames: this.#allowed(harness),
-      isToolAllowedNow: name => this.#allowed(harness).has(name),
+      isToolAllowedNow: name => {
+        try {
+          return (!ceiling || clampPermissionMode(requested, ceiling()) === mode) && this.#allowed(harness).has(name);
+        } catch { return false; }
+      },
       agentScopeToken: scope.token,
       isHostReadablePath: canonicalPath => harness.readableFiles?.has(canonicalPath) === true,
       isHostWritablePath: (canonicalPath, access) => harness.writableRoots?.has(canonicalPath, access, handSessionId) === true,

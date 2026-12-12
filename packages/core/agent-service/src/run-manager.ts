@@ -5,6 +5,7 @@ import { BACKGROUND_WAKE_KIND, isBackgroundWake, type RuntimeJsonValue, type Run
 import { TaskError, type HarnessIdentity, type RunOutcome, type TaskRecord, type TaskReceipt } from "./contracts.js";
 import { RunBudget } from "./execution-budget.js";
 import type { TaskLedger } from "./task-ledger.js";
+import { restartState } from "./restart.js";
 
 export const RUN_FACTORY_SERVICE = "agent.run-factory";
 export type ExecutionConfiguration = { readonly durationMs?: number; readonly deadline?: number; readonly mode: RuntimeAgentMode; readonly model?: string; readonly connectionId?: string; readonly permissionMode?: "default" | "auto-review" | "full-access"; readonly thinkingEnabled?: boolean; readonly reasoningEffort?: import("@actspace/shared").ModelReasoningEffort; readonly selectedSkillIds?: readonly string[] };
@@ -69,11 +70,14 @@ export class SessionRunManager {
   #failed = false;
   #waking: Promise<void> | undefined;
   /** Two consecutive unsuccessful wake Runs require a user message or explicit resume. */
-  #wakeFailures = 0;
+  #wakeFailures: number;
   #stopsPending = 0;
   /** Only an explicit new delivery may resume after the current Run settles. */
-  #resumeWakePending = false;
-  constructor(private readonly options: RunManagerOptions) { this.ledger = options.ledger; }
+  #resumeWakePending: boolean | "failure" = false;
+  constructor(private readonly options: RunManagerOptions) {
+    this.ledger = options.ledger;
+    this.#wakeFailures = restartState(this.ledger.session).wakeFailures;
+  }
   get activeTaskId(): string | undefined { return this.#active?.taskId; }
   get failure(): unknown { return this.#failure; }
   /**
@@ -112,7 +116,8 @@ export class SessionRunManager {
     if (!taskId) return false;
     const snapshot = this.ledger.snapshot();
     const task = snapshot.tasks.find(t => t.taskId === taskId);
-    if (task?.state !== "pending") return false;
+    if (task?.state !== "pending")
+      return task?.state === "cancelled" || (!!task?.runId && restartState(this.ledger.session).stopped.get(task.runId) === taskId);
     await this.ledger.cancel(taskId, snapshot.revision);
     return true;
   }
@@ -166,25 +171,28 @@ export class SessionRunManager {
    * Deliver background notifications to an idle Session. Only an explicit delivery can resume a
    * paused, empty queue; automatic settlement checks never re-arm a failed or stopped Run.
    */
-  wake(options: { readonly resumePaused?: boolean } = {}): Promise<void> | undefined {
+  wake(options: { readonly resumePaused?: boolean; readonly resumeAfterFailure?: boolean } = {}): Promise<void> | undefined {
     if (this.#wakeFailures >= 2 || this.#closed || this.#failed || this.ledger.blocked) return;
     if (options.resumePaused) this.#resumeWakePending = true;
+    else if (options.resumeAfterFailure) this.#resumeWakePending ||= "failure";
     if (this.#waking || this.#maintenance || this.#active || this.#stopsPending || this.options.canStart?.() === false) return this.#waking;
     const snapshot = this.ledger.snapshot();
     if (snapshot.queue.length || snapshot.runs.some(run => run.state === "running")) return;
     if (!this.options.hasPendingNotifications?.()) { this.#resumeWakePending = false; return; }
-    if (snapshot.paused && !this.#resumeWakePending) return;
     const resumeWhenIdle = this.#resumeWakePending;
     this.#resumeWakePending = false;
+    if (snapshot.paused && (!resumeWhenIdle ||
+        (resumeWhenIdle === "failure" && restartState(this.ledger.session).paused !== "failure"))) return;
     return this.#waking = this.#submitWake(resumeWhenIdle)
       .catch(error => {
+        if (error instanceof TaskError && error.code === "QUEUE_PAUSED") return;
         this.#wakeFailures++;
         try { this.options.onFailure?.(error); } catch { /* observer */ }
       })
       .finally(() => { this.#waking = undefined; void this.wake(); });
   }
 
-  async #submitWake(resumeWhenIdle: boolean): Promise<void> {
+  async #submitWake(resumeWhenIdle: boolean | "failure"): Promise<void> {
     const configuration = this.options.captureConfiguration ? await this.options.captureConfiguration() : undefined;
     // A user submission or stop while resolving the binding wins this slot.
     if (this.#active || this.#stopsPending || this.#closed || this.ledger.snapshot().queue.length || this.options.canStart?.() === false) return;

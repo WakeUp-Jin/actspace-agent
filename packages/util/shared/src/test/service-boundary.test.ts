@@ -65,7 +65,7 @@ describe("V1 desktop bridge coverage", () => {
     expect(routes["plugins.setBundleEnabled"].methods).toEqual(["plugins.setBundleEnabled", "recovery.disable"]);
     expect(routes["app.relaunch"]).toEqual({ kind: "split", client: "restartService", methods: ["host.restart"] });
     expect(routes["updates.start"].kind).toBe("electron");
-    expect(routes["hosts.download"].methods).toEqual(["hosts.call", "artifacts.describe", "artifacts.read"]);
+    expect(routes["hosts.download"].methods).toEqual(["artifacts.describe", "artifacts.read"]);
     expect(routes["sessions.readArtifact"].methods).toEqual(["artifacts.describe", "artifacts.read"]);
     expect(routes["dialogs.importComposerImage"].methods).toContain("uploads.finish");
     expect(routes["englishLearning.previewSpeech"]).toEqual({
@@ -100,7 +100,7 @@ describe("V1 Host catalog", () => {
   it("derives unique recognized method names from the typed specs", () => {
     expect(HOST_PROTOCOL).toBe("actspace-host/2");
     expect(HOST_METHODS).toEqual(Object.keys(specs));
-    expect(new Set(HOST_METHODS).size).toBe(213);
+    expect(new Set(HOST_METHODS).size).toBe(216);
     for (const method of HOST_METHODS) {
       const envelope = { jsonrpc: "2.0", id: 1, method, params: {} };
       expect(parseHostRequest(envelope)).toEqual(envelope);
@@ -134,7 +134,12 @@ describe("V1 Host catalog", () => {
   });
 
   it("allows a single hop without forwarding entry-only methods", () => {
-    expect(specs["hosts.call"].access).toBe("forward");
+    expect(isHostMethod("hosts.call")).toBe(false);
+    const envelope = { jsonrpc: "2.0", id: 1, method: "agents.list", targetHostId: "h" };
+    expect(parseHostRequest(envelope).targetHostId).toBe("h");
+    expect(() => parseHostRequest({ ...envelope, forwarded: true })).toThrow("Invalid forwarding target");
+    for (const method of ["peer.request", "peers.setPolicy", "settings.getListener"])
+      expect(() => parseHostRequest({ ...envelope, method })).toThrow("Invalid forwarding target");
     for (const method of ["hosts.call", "auth.local", "desk.reply", "devices.list", "host.restart", "recovery.rollback",
       "modelConnections.applyRemote", "files.place", "nonexistent"]) expect(isHostForwardMethod(method)).toBe(false);
     for (const method of ["host.describe", "sessions.observe", "sessions.unobserve", "artifacts.read", "agents.get",

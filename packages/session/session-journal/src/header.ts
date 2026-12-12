@@ -159,7 +159,15 @@ function validateSpace(value: unknown): void {
   if (!isRecord(value)) throw invalidHeader("space must be an object.");
   requireString(value.spaceId, "space.spaceId");
   if (value.role !== "coordinator" && value.role !== "worker") throw invalidHeader("space.role must be coordinator or worker.");
-  for (const key of Object.keys(value)) if (key !== "spaceId" && key !== "role") throw invalidHeader(`space.${key} is not allowed.`);
+  if (value.binding !== undefined) {
+    const binding = value.binding;
+    if (value.role !== "worker" || !isRecord(binding) || binding.spaceId !== value.spaceId)
+      throw invalidHeader("space.binding must identify this worker's Space.");
+    const fields = ["pairingId", "ownerHostId", "spaceId", "memberId", "hostId", "agentId"];
+    for (const key of fields) requireString(binding[key], "space.binding." + key);
+    if (Object.keys(binding).length !== fields.length) throw invalidHeader("Unexpected space.binding field.");
+  }
+  for (const key of Object.keys(value)) if (key !== "spaceId" && key !== "role" && key !== "binding") throw invalidHeader(`space.${key} is not allowed.`);
 }
 
 function validateHarnessEngineerMarker(value: unknown): void {

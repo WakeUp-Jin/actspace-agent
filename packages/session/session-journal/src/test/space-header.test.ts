@@ -17,6 +17,16 @@ it.each([null, [], "spc_test", {}, { spaceId: "", role: "worker" }, { spaceId: "
   expect(() => createSessionHeader({ ...base, space: space as never })).toThrow(/space/);
 });
 
+it("persists the full visiting worker assignment and rejects other or partial bindings", () => {
+  const binding = { pairingId: "pair", ownerHostId: "mac", spaceId: "spc", memberId: "m", hostId: "server", agentId: "agt_main" };
+  const space = { spaceId: binding.spaceId, role: "worker" as const, binding };
+  expect(JSON.parse(JSON.stringify(createSessionHeader({ ...base, space }))).space).toEqual(space);
+  for (const invalid of [{ ...space, role: "coordinator" as const }, { ...space, spaceId: "other" },
+    { ...space, binding: { ...binding, pairingId: "" } }, { ...space, binding: { ...binding, sender: "wrong" } }]) {
+    expect(() => createSessionHeader({ ...base, space: invalid })).toThrow(/space/);
+  }
+});
+
 it("validates the nullable owner event before it enters the journal", () => {
   const journal = new SessionJournal({ registry: createCoreCodecRegistry() });
   const append = (data: unknown) => journal.append({ type: "session/agent-set", eventVersion: 1, source: { ownerPluginId: "@actspace/core" }, data: data as never, surface: null });

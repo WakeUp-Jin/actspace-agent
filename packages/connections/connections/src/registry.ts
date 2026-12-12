@@ -6,6 +6,7 @@ import { HostClient, type HostSocket } from "@actspace/client/host";
 import { HostError, isRecord, HOST_PROTOCOL, SSH_ALIAS_PATTERN, connectionCodeEndpoint, formatConnectionCode, parseConnectionCode } from "@actspace/shared/host-protocol";
 import { makeServerPrefix } from "@actspace/tool-remote-hand";
 import type { AddHostInput, HostConnection, HostEndpoint, HostEvent, HostMethod, HostPairingProgress } from "@actspace/shared/host-protocol";
+import type { PeerLinks } from "./peers.js";
 import { HostPairing } from "./pairing.js";
 /** Adapt ws error events, which have neither a data nor a code field. */
 function hostSocket(socket: WebSocket): HostSocket {
@@ -50,7 +51,7 @@ export class RemoteHostRegistry {
   #nextLink = 0;
 
   readonly #listeners = new Set<() => void>();
-  readonly #events = new Set<(hostId: string, event: HostEvent) => void>();
+  readonly #events = new Set<(hostId: string, event: HostEvent, scope?: symbol) => void>();
   readonly #pairings = new Map<string, { task: HostPairing; done: Promise<HostConnection> }>();
   readonly #pairingListeners = new Set<(progress: HostPairingProgress) => void>();
   subscribePairing(listener: (progress: HostPairingProgress) => void) { this.#pairingListeners.add(listener); return () => { this.#pairingListeners.delete(listener); }; }
@@ -62,7 +63,7 @@ export class RemoteHostRegistry {
   }
   #closed = false;
   #adds: Promise<unknown> = Promise.resolve();
-  constructor(private readonly credentials: Credentials, private readonly appVersion: string) {}
+  constructor(private readonly credentials: Credentials, private readonly appVersion: string, private readonly peers: PeerLinks) {}
   generation(host:string) {
     const entry=[...this.#entries.values()].find(e=>e.info.hostId===host);
     return entry?.info.state==="connected" ? entry.generation : undefined;
@@ -72,7 +73,13 @@ export class RemoteHostRegistry {
   }
   list(): HostConnection[] { return [...this.#entries.values()].map(entry => ({ ...entry.info, endpoint: { ...entry.info.endpoint } })); }
   subscribe(listener: () => void) { this.#listeners.add(listener); return () => { this.#listeners.delete(listener); }; }
-  subscribeEvents(listener: (hostId: string, event: HostEvent) => void) { this.#events.add(listener); return () => { this.#events.delete(listener); }; }
+  subscribeEvents(listener: (hostId: string, event: HostEvent) => void, scopes?: ReadonlySet<symbol>) {
+    const receive = (host: string, event: HostEvent, scope?: symbol) => {
+      if (!scopes || (scope && scopes.has(scope))) listener(host, event);
+    };
+    this.#events.add(receive);
+    return () => { this.#events.delete(receive); };
+  }
   #emit() { for (const listener of this.#listeners) { try { listener(); } catch { /* observer */ } } }
   async open(): Promise<void> {
     const saved = await this.credentials.readConfig("connections");
@@ -82,9 +89,11 @@ export class RemoteHostRegistry {
       if (!item || typeof item.id !== "string" || typeof item.hostId !== "string" || typeof item.name !== "string") throw new Error("Invalid Host registry entry");
       validateEndpoint(item.endpoint);
       const prefix = typeof item.prefix === "string" && item.prefix ? item.prefix : makeServerPrefix(item.name, [...this.#entries.values()].map(entry => entry.prefix));
-      this.#entries.set(item.id, { info: { id: item.id, hostId: item.hostId, name: item.name, endpoint: item.endpoint, state: "offline" }, prefix, ...(typeof item.handEnabled === "boolean" ? { handEnabled: item.handEnabled } : {}), attempt: 0, generation: 0 });
+      const state = await this.credentials.get(item.hostId) ? "offline" : "revoked";
+      if (state !== "revoked") this.peers.remember({ hostId: item.hostId, pairingId: item.id, direction: "acceptor" });
+      this.#entries.set(item.id, { info: { id: item.id, hostId: item.hostId, name: item.name, endpoint: item.endpoint, state }, prefix, ...(typeof item.handEnabled === "boolean" ? { handEnabled: item.handEnabled } : {}), attempt: 0, generation: 0 });
     }
-    for (const id of this.#entries.keys()) void this.reconnect(id).catch(() => undefined);
+    for (const [id, entry] of this.#entries) if (entry.info.state === "offline") void this.reconnect(id).catch(() => undefined);
   }
   /**
    * Adds a server from a pasted connection code. A direct code names the server by its own host name and can use `address`
@@ -123,7 +132,7 @@ export class RemoteHostRegistry {
   async #add(input: AddHostInput, nameFromHost: boolean, task: HostPairing, save: SaveConnection): Promise<HostConnection> {
     if (!input.name?.trim() || input.name.length > 128 || !input.code || input.code.length > 128) throw new Error("Invalid Host name or pairing code");
     validateEndpoint(input.endpoint);
-    const entry: Entry = { info: { id: randomUUID(), hostId: "", name: input.name.trim(), endpoint: { ...input.endpoint }, state: "connecting" }, prefix: "", attempt: 0, generation: 0 };
+    const entry: Entry = { info: { id: "", hostId: "", name: input.name.trim(), endpoint: { ...input.endpoint }, state: "connecting" }, prefix: "", attempt: 0, generation: 0 };
     const cancel = () => { entry.generation++; entry.client?.close(); };
     task.signal.addEventListener("abort", cancel, { once: true });
     try {
@@ -147,6 +156,7 @@ export class RemoteHostRegistry {
         task.commit();
         this.credentials.afterCommit(() => {
           this.#entries.set(entry.info.id, entry);
+          this.#activate(entry);
           this.#emit();
         });
       });
@@ -164,6 +174,8 @@ export class RemoteHostRegistry {
       clearTimeout(entry.retry);
       entry.generation++;
       this.#entries.delete(id);
+      this.peers.remove(id);
+      if (entry.client?.supports("devices.revoke")) void entry.client.call("devices.revoke", { deviceId: id }).catch(() => {});
       entry.client?.close();
       void entry.tunnel?.close().catch(() => {});
       this.#emit();
@@ -171,6 +183,7 @@ export class RemoteHostRegistry {
   }
   reconnect(id: string): Promise<void> {
     const entry = this.#entry(id);
+    if (entry.info.state === "revoked") return Promise.reject(new HostError("REVOKED", "Pair again"));
     return entry.connecting ??= this.#connect(entry).then(() => undefined).finally(() => { entry.connecting = undefined; });
   }
   /** What the 「手」 directory needs besides the connection itself. */
@@ -185,16 +198,34 @@ export class RemoteHostRegistry {
       this.#emit();
     });
   }
-  async call(hostId: string, method: HostMethod, params: Readonly<Record<string, unknown>>): Promise<unknown> {
+  async call(hostId: string, method: HostMethod, params: Readonly<Record<string, unknown>>, scope?: symbol, forwarded = false): Promise<unknown> {
     const entry = [...this.#entries.values()].find(entry => entry.info.hostId === hostId);
     if (!entry?.client || entry.info.state !== "connected") return Promise.reject(new Error("Host is offline"));
     if (entry.client.hello?.capabilities[method]!==1) throw new HostError("MISSING_CAPABILITY",`没有这个能力: ${method}`);
     const stop = pairedRelease(method);
     if (stop && !this.supports(hostId, stop)) throw new HostError("MISSING_CAPABILITY", "缺少撤订能力 " + stop);
-    return entry.client.call(method, params);
+    return entry.client.call(method, params, scope, forwarded ? { forwarded: true } : undefined);
+  }
+  #activate(entry: Entry) {
+    const client = entry.client, peers = this.peers;
+    if (!client) return;
+    const { id, hostId } = entry.info;
+    const generation = entry.generation;
+    const peer = { hostId, pairingId: id, direction: "acceptor" as const };
+    peers.remember(peer);
+    if (!client.supports("peer.ready") || !client.supports("peer.request")) return;
+    const activated = client.call("peer.ready").then(() => {
+      if (generation !== entry.generation || entry.info.state !== "connected" || this.#closed) return;
+      peers.connect(peer, String(generation), request => client.call("peer.request", request));
+    }).catch(() => { if (generation === entry.generation) client.close(); });
+    client.setPeerHandler(async request => {
+      await activated;
+      return peers.receive(id, String(generation), request);
+    });
   }
   async #connect(entry: Entry, code?: string, pairing?: HostPairing): Promise<string | undefined> {
     const generation = ++this.#nextLink;
+    this.peers.disconnect(entry.info.id, String(entry.generation));
     entry.generation = generation;
     clearTimeout(entry.retry); entry.client?.close(); await entry.tunnel?.close();
     entry.info.state = "connecting"; delete entry.info.error; this.#emit();
@@ -209,10 +240,12 @@ export class RemoteHostRegistry {
       const url = endpoint.kind === "wss" ? endpoint.url : `ws://127.0.0.1:${entry.tunnel!.port}/rpc`;
       socket = new WebSocket(url, { handshakeTimeout: 10000, maxPayload: 1024 * 1024 });
       await wait(new Promise<void>((resolve, reject) => { socket!.once("open", resolve); socket!.once("error", reject); }));
-      const client = new HostClient(hostSocket(socket), 30_000, this.appVersion); ownedClient = client; entry.client = client;
+      const serviceHostId = this.peers.localHostId();
+      const capabilities = { "peer.request": 1 };
+      const client = new HostClient(hostSocket(socket), 30_000, this.appVersion, capabilities); ownedClient = client; entry.client = client;
       if (code) {
         // Hello is read-only. Reject known identity before auth.pair consumes a code.
-        const hello = await wait(client.call("host.hello", { protocol: HOST_PROTOCOL, programVersion: this.appVersion, capabilities:{} }));
+        const hello = await wait(client.call("host.hello", { protocol: HOST_PROTOCOL, programVersion: this.appVersion, capabilities, serviceHostId }));
         if (!isRecord(hello) || typeof hello.hostId !== "string") throw new HostError("INCOMPATIBLE_PROTOCOL", "Invalid Host identity");
         if (!isRecord(hello.capabilities) || hello.capabilities["host.observe"] !== 1 || hello.capabilities["host.unobserve"] !== 1)
           throw new HostError("MISSING_CAPABILITY", "缺少配对的 host.observe 和 host.unobserve 能力");
@@ -221,7 +254,9 @@ export class RemoteHostRegistry {
       const token = code ? undefined : await this.credentials.get(entry.info.hostId);
       if (!code && !token) throw new Error("Device credential unavailable; pair again");
       pairing?.advance("authenticate");
-      const result = await wait(client.authenticate(code ? { code, name: "ActSpace Host", ...(entry.info.hostId ? { expectedHostId: entry.info.hostId } : {}) } : { token: token!, expectedHostId: entry.info.hostId }));
+      const result = await wait(client.authenticate(code ? { code, name: "ActSpace Host", ...(entry.info.hostId ? { expectedHostId: entry.info.hostId } : {}) } : { token: token!, expectedHostId: entry.info.hostId }, serviceHostId));
+      if (code) entry.info.id = result.deviceId;
+      else if (entry.info.id !== result.deviceId) throw new HostError("REVOKED", "Pairing changed");
       if (pairing) pairing.codeUsed = true;
       if (this.#closed || generation !== entry.generation) throw new Error("Connection superseded");
       if (code && [...this.#entries.values()].some(value => value !== entry && value.info.hostId === result.hostId)) throw new Error("Host is already connected");
@@ -233,16 +268,18 @@ export class RemoteHostRegistry {
       pairing?.check();
       pairing?.advance("verify");
       entry.info.hostId = result.hostId; entry.info.state = "connected"; entry.attempt = 0;
-      client.subscribe(event => { if (generation!==entry.generation || this.#closed)return; for (const listener of this.#events) { try { listener(entry.info.hostId, event); } catch { /* observer */ } } });
+      client.subscribe((event, scope) => { if (generation!==entry.generation || this.#closed)return; for (const listener of this.#events) { try { listener(entry.info.hostId, event, scope); } catch { /* observer */ } } });
       socket.once("close", code => {
         if (generation !== entry.generation || this.#closed || !this.#entries.has(entry.info.id)) return;
+        if (code === 4003) this.#revoke(entry);
+        else this.peers.disconnect(entry.info.id, String(generation));
         entry.info.state = code === 4003 ? "revoked" : "offline"; this.#emit();
         if (code !== 4003) this.#retry(entry);
       });
       if (!client.supports("host.unobserve")) throw new HostError("MISSING_CAPABILITY", "缺少撤订能力 host.unobserve");
       await wait(client.call("host.observe", {}));
       pairing?.check();
-      if (!pairing) this.#emit();
+      if (!pairing) { this.#activate(entry); this.#emit(); }
       return pairToken;
     } catch (error) {
       socket?.terminate(); ownedClient?.close(); await ownedTunnel?.close();
@@ -251,10 +288,18 @@ export class RemoteHostRegistry {
       entry.client = undefined; entry.tunnel = undefined;
       const kind = error && typeof error === "object" && "kind" in error ? error.kind : undefined;
       entry.info.state = kind === "REVOKED" || kind === "UNAUTHENTICATED" ? "revoked" : kind === "INCOMPATIBLE_PROTOCOL" || kind === "FORBIDDEN" ? "incompatible" : "offline";
+      if (!code && entry.info.state === "revoked") this.#revoke(entry);
       entry.info.error = error instanceof Error ? error.message : "Host connection failed"; this.#emit();
       if (!code && entry.info.state === "offline") this.#retry(entry);
       throw error;
     }
+  }
+  #revoke(entry: Entry) {
+    this.peers.remove(entry.info.id);
+    void this.credentials.delete(entry.info.hostId).catch(() => {
+      entry.info.error = "Could not remove the revoked credential";
+      this.#emit();
+    });
   }
   #retry(entry: Entry) {
     if (this.#closed || !this.#entries.has(entry.info.id)) return;

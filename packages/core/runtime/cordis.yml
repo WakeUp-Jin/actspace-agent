@@ -6,8 +6,10 @@
   name: "@actspace/settings/plugin"
 - id: connections
   name: "@actspace/connections/plugin"
+  inject: [actspace.host.methods, actspace.host.connections]
 - id: workspace
   name: "@actspace/workspace/plugin"
+  inject: [actspace.host.methods, actspace.host.workspace]
 - id: session-journal
   name: "@actspace/session-journal/plugin"
   inject: [actspace.host.session.codecs]

@@ -2,7 +2,8 @@ import { expect, it, vi } from "vitest";
 import type { HostDescribeResult } from "@actspace/shared/host-protocol";
 import { serverModelRef } from "../server-agents.js";
 import { RemoteHandDirectory } from "../hand-directory.js";
-import { RemoteHostRegistry } from "../registry.js";
+import { RemoteHostRegistry, type Credentials } from "../registry.js";
+import { PeerLinks } from "../peers.js";
 
 it("never promotes the first available model to a remote default", () => {
   const description: HostDescribeResult = {
@@ -16,10 +17,12 @@ it("never promotes the first available model to a remote default", () => {
 });
 
 it("refreshes a cleared default on the existing connection", async () => {
-  const registry = new RemoteHostRegistry({
+  const credentials: Credentials = {
     readConfig: async () => undefined, writeConfig: async () => {}, afterCommit: commit => commit(),
     get: async () => undefined, set: async () => {}, delete: async () => {},
-  }, "test");
+  };
+  const peers = new PeerLinks({ hostId: "a", add: () => () => {}, publish() {} }, credentials);
+  const registry = new RemoteHostRegistry(credentials, "test", peers);
   const directory = new RemoteHandDirectory();
   const events = vi.spyOn(registry, "subscribeEvents");
   vi.spyOn(registry, "list").mockReturnValue([{ id: "h", hostId: "h", name: "server",
@@ -37,5 +40,5 @@ it("refreshes a cleared default on the existing connection", async () => {
     expect(call).toHaveBeenCalledTimes(2);
     expect(directory.describe("h")).toMatchObject({ role: "hand", models });
     expect(serverModelRef(directory.describe("h")!)).toBeNull();
-  } finally { directory.dispose(); await registry.dispose(); }
+  } finally { directory.dispose(); await registry.dispose(); peers.dispose(); }
 });

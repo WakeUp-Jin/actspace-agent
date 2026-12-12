@@ -2,7 +2,7 @@ import { paginateSessionSummaries } from "@actspace/shared/session-list-page";
 import { randomUUID } from "node:crypto";
 import { HostError, HostRequestError, parseSessionSpaceMember, integerParam, isRecord, stringParam } from "@actspace/shared/host-protocol";
 
-import { defineHostPlugin, fields, workspace } from "./plugin.js";
+import { defineHostPlugin, fields, isHandSession, workspace } from "./plugin.js";
 import { admitAgent } from "../agent-admission.js";
 import { contextEstimateUsage, type ContextEstimateView } from "@actspace/shared";
 
@@ -15,8 +15,7 @@ function parseSpaceMember(value: unknown) {
 }
   /** 手会话是服务器内部的，不出现在会话列表里。 */
   function visible<T extends { readonly sessionId: string; readonly space?: unknown }>(items: readonly T[]): readonly T[] {
-    const hand = options.hand;
-    return items.filter(item => !item.space && !(hand?.isHandSession(item.sessionId) ?? /^hand_[0-9a-f]{32}$/u.test(item.sessionId)));
+    return items.filter(item => !item.space && !isHandSession(options, item.sessionId));
   }
   add("sessions.list", async (params) => {
     fields(params, []); return visible(await app.listSessions());
@@ -125,7 +124,11 @@ function parseSpaceMember(value: unknown) {
     if (modeChange && Object.keys(patch).some(key => !["mode", "permissionMode", "expectedRevision"].includes(key))) throw new HostRequestError("Separate mode and metadata changes");
     if (patch.mode !== undefined) {
       if (patch.permissionMode !== undefined || (patch.mode !== "chat" && patch.mode !== "plan" && patch.mode !== "agent")) throw new HostRequestError("Invalid mode change");
-      return app.updateSessionAgentMode(sessionId, patch.mode, integerParam(patch, "expectedRevision", Number.MAX_SAFE_INTEGER));
+      return app.updateSessionAgentMode(sessionId, patch.mode, integerParam(patch, "expectedRevision", Number.MAX_SAFE_INTEGER)).catch(error => {
+        if (error instanceof Error && ["AGENT_MODE_CONFLICT", "SESSION_BUSY", "WORKSPACE_REQUIRED", "AGENT_MODE_RECOVERY_REQUIRED"].includes(error.message))
+          throw new HostError("CONFLICT", error.message);
+        throw error;
+      });
     }
     if (patch.permissionMode !== undefined) {
       if (patch.permissionMode !== "default" && patch.permissionMode !== "full-access" && patch.permissionMode !== "auto-review") throw new HostRequestError("Invalid permission mode");

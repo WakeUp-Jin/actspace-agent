@@ -173,6 +173,7 @@ it("disposes pending pairing sockets and does not install late results", async (
   expect(factory.last().readyState).toBe(3); expect(readSavedHosts()).toBeNull();
 });
 it("reports rate limiting with a readable Chinese reason", async () => {
-  const { store } = setup({ extra: request => { if (request.method === "auth.pair") throw new RpcFailure("RATE_LIMITED"); } });
-  await expect(pair(store)).rejects.toThrow("尝试太频繁");
+  const { store } = setup({ extra: request => { if (request.method === "auth.pair") throw new RpcFailure("LIMIT_EXCEEDED"); } });
+  await expect(pair(store)).rejects.toThrow("尝试太频繁，请一分钟后再试");
+  expect(readSavedHosts()).toBeNull();
 });

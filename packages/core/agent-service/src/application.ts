@@ -281,7 +281,10 @@ export class AgentApplication implements AgentApplicationContract {
         case "cancel": await service.cancel(input.sessionId, input.taskId, input.revision); break;
         case "move": await service.move(input.sessionId, input.taskId, input.beforeTaskId, input.revision); break;
         case "resume": await service.resume(input.sessionId, input.revision); break;
-        case "stop": await service.stop(input.sessionId, input.runId); break;
+        case "stop":
+          if (!await service.stop(input.sessionId, input.runId))
+            return { snapshot: await service.snapshot(input.sessionId), error: "RUN_NOT_ACTIVE" };
+          break;
       }
       return { snapshot: await service.snapshot(input.sessionId) };
     } catch (error) {

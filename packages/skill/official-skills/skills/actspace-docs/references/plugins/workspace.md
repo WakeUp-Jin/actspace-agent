@@ -25,7 +25,8 @@
 
 ## 依赖的服务
 
-没有。
+- `actspace.host.methods`（必需）
+- `actspace.host.workspace`（必需）
 
 ## 注册的工具
 

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createConnection } from "node:net";
-import { serverAgentId, hostIdOfServerAgent } from "@actspace/shared";
+import { serverAgentId } from "@actspace/shared";
 import type { AgentModelRef, SpaceDetail, SpaceSessionContext, SpaceSummary } from "@actspace/shared";
 import { HOST_LIMITS } from "@actspace/shared/host-protocol";
 import type { DeskCall, DeskPendingResult, HostConnection, HostConnectionState, HostDescribeResult, HostEvent, HostMethod } from "@actspace/shared/host-protocol";
@@ -29,9 +29,8 @@ const FILE_BYTES = HOST_LIMITS.fileBytes;
 const CHUNK_BYTES = HOST_LIMITS.chunkBytes;
 const SEEN_CALLS = 500;
 
-export type ServerAgentRoster = {
-  upsertServerAgent(input: { readonly hostId: string; readonly name: string; readonly model: AgentModelRef | null }): Promise<unknown>;
-  syncServerAgents(servers: readonly { readonly hostId: string; readonly name: string; readonly model: AgentModelRef | null }[]): Promise<void>;
+export type ServerAgentRoster = Pick<import("@actspace/shared").RosterService, "list" | "observe"> & {
+  syncServerAgents(hostId: string, items: readonly import("@actspace/shared/host-protocol").PublishedInstance[] | null): Promise<void>;
 };
 
 export type ServerAgentSpaces = {
@@ -147,7 +146,6 @@ export class ServerAgents {
     for (const connection of registry.list()) if (connection.hostId) this.#states.set(connection.hostId, connection.state);
     this.#detach.push(registry.subscribe(() => this.#onConnections()));
     this.#detach.push(registry.subscribeEvents((hostId, event) => this.#onEvent(hostId, event)));
-    this.#detach.push(directory.subscribe(() => this.#enqueue(() => this.#reconcileRoster())));
   }
 
   /** Host 启动好（含重启后）：补齐名册、重建手的成员索引、叫醒已连上的服务器的成员、拉没答的调用。 */
@@ -155,7 +153,6 @@ export class ServerAgents {
     if (this.#profileReady) return;
     this.#profileReady = true;
     this.#enqueue(async () => {
-      await this.#reconcileRoster();
       await this.#refreshHandSpaces();
       for (const connection of this.#registry?.list() ?? []) if (connection.hostId && connection.state === "connected") await this.#onConnected(connection.hostId);
     });
@@ -201,7 +198,6 @@ export class ServerAgents {
     this.#states.clear();
     for (const [hostId, state] of now) this.#states.set(hostId, state);
     for (const hostId of changed) for (const listener of [...this.#statusListeners]) { try { listener(hostId); } catch { /* observer */ } }
-    this.#enqueue(() => this.#reconcileRoster());
     if (this.#profileReady) for (const hostId of connected) this.#enqueue(() => this.#onConnected(hostId));
   }
 
@@ -215,23 +211,6 @@ export class ServerAgents {
     if (space === undefined) return;
     try { await space.wakeServerMembers(hostId); }
     catch (error) { this.#options.log?.("wake server members failed", { hostId, error: error instanceof Error ? error.message : String(error) }); }
-  }
-
-  // ---------- 名册 ----------
-
-  /** 名册跟着服务器列表走：补齐缺的、删掉设置里已经没有的，再按最近一次 `host.describe` 更新名字和角色。 */
-  async #reconcileRoster(): Promise<void> {
-    const registry = this.#registry, roster = this.#options.services().roster;
-    if (registry === undefined || roster === undefined || !this.#profileReady) return;
-    const servers = registry.list().filter(connection => connection.hostId !== "").map(connection => ({ hostId: connection.hostId, name: connection.name, model: this.#modelOf(connection.hostId) }));
-    await roster.syncServerAgents(servers);
-    // 没读到过这台服务器的描述就不动它的记录（连不上时用上次的）。
-    for (const server of servers) if (this.#directory?.describe(server.hostId) !== undefined) await roster.upsertServerAgent(server);
-  }
-
-  #modelOf(hostId: string): AgentModelRef | null {
-    const describe = this.#directory?.describe(hostId);
-    return describe === undefined ? null : serverModelRef(describe);
   }
 
   // ---------- 手的 Space 成员 ----------
@@ -251,7 +230,8 @@ export class ServerAgents {
       const detail = await space.get(summary.id).catch(() => null);
       for (const member of detail?.members ?? []) {
         if (member.location !== "server" || member.serverMode !== "hand") continue;
-        const hostId = hostIdOfServerAgent(member.agentId);
+        if (member.address?.agentId !== "agt_main") continue;
+        const hostId = member.address.hostId;
         if (hostId === null) continue;
         let spaces = next.get(hostId);
         if (spaces === undefined) { spaces = new Set(); next.set(hostId, spaces); }

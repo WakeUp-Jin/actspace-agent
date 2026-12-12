@@ -24,7 +24,8 @@ function pending(session: SessionHandle): Array<{ messageId: string; content: Ru
   for (const event of session.journal.readEvents()) {
     if (event.type !== "agent/inbox/spliced") continue;
     const data = event.data;
-    if (typeof data.messageId !== "string") continue;
+    if (!data || typeof data !== "object" || !("messageId" in data) || typeof data.messageId !== "string")
+      throw new Error("Expected an inbox event with a message ID");
     if (data.operation === "enqueue") items.set(data.messageId, { messageId: data.messageId, content: data.content ?? null, enqueuedSeq: event.seq });
     else items.delete(data.messageId);
   }
@@ -92,6 +93,28 @@ describe("AgentService wakeSession", () => {
     expect(f.received).toEqual([{ sessionId: "cold", model: "worker-model", contents: ["hello"] }]);
     expect(pending(f.sessions.get("cold")!)).toEqual([]);
     expect((await f.service.snapshot("cold")).runs.map(run => run.state)).toEqual(["completed"]);
+  });
+
+  it("keeps the two failed wake limit across releases and resumes only on user action", async () => {
+    const id = "cold-coordinator";
+    const f = await fixture(async (_, claim) => {
+      await claim();
+      return { outcome: "failed", value: null };
+    });
+    await f.create(id);
+    for (const content of ["one", "two", "three"]) {
+      const session = await f.opened(id);
+      await enqueue(session, content);
+      await f.service.wakeSession(id, { resumeAfterFailure: true });
+      await f.service.waitForIdle(id);
+      expect(await f.service.release(id)).toBe(true);
+      await f.cold(session);
+    }
+    expect(f.received.map(item => item.contents)).toEqual([["one"], ["two"]]);
+    expect(pending(await f.opened(id)).map(item => item.content)).toEqual(["three"]);
+    await f.service.resume(id, (await f.service.snapshot(id)).revision);
+    await f.service.waitForIdle(id);
+    expect(f.received.map(item => item.contents)).toEqual([["one"], ["two"], ["three"]]);
   });
 
   it("does not resume a paused empty coordinator after interrupted-member mail or its retry", async () => {

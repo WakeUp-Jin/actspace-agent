@@ -22,6 +22,8 @@ core 是 Agent 的主干。`agent`、`scope`、`agent-loop` 定义 Agent 是什�
 
 服务启动在全局插件装配完成后先等待 Space 启动，再执行 `agentRuntime.recoverSessions()`，两步都完成才接单。一次性命令不会触发服务的全会话恢复。
 
+来自其他服务的成员会话通过文件头 `space.binding` 找到执行端连接策略。提交和恢复时检查成员绑定，开跑前重新核对调用及权限上限。`session.runtime.memberCall(sessionId, runId)` 只返回正在运行的任务的 `callId`、`binding`、`sender`、`permissionMode` 和可选 `context`。续跑从被中断的任务继承原调用，后面排队的消息不会改变回程。已结束、会话未打开或轮次不匹配时返回 `undefined`。
+
 ## 包之间怎么连
 
 连接关系来自各插件 manifest（`pnpm gen:contract-matrix` 生成的[矩阵](../../docs/design-docs/agent-plugin-runtime/agent-contract-matrix.generated.md)可对照）。
@@ -34,7 +36,7 @@ core 是 Agent 的主干。`agent`、`scope`、`agent-loop` 定义 Agent 是什�
 
 ## 入口与测试
 
-- 服务的设置、连接和工作区在全局组合登记。模型插件共用执行路由，只有全局实例能取得模型设置写入口。默认 Harness 只把 `DEFAULT_HARNESS_HOST_MODULES` 列出的完整模块名留给 Host 解析，其余依赖打进产物。
+- 服务的设置、连接和工作区在全局组合登记。模型插件共用执行路由，只有全局实例能取得模型设置写入口。默认 Harness 只把 `DEFAULT_HARNESS_HOST_MODULES` 列出的完整模块名留给 Host 解析，其余依赖打进产物。插件副本的共享模块按 ESM 的 `import` 条件解析，先从 Runtime 查找，插件独有的依赖从该插件的清单位置查找。
 - `runtime/src/plugin-catalog.ts`：唯一插件清单；`runtime/src/manifests.ts`：runtime 自带四个插件的 manifest；`runtime/cordis.yml`：由清单生成，勿手改。
 - `runtime/src/startup/`、`session/`、`harness/`、`profiles/`、`projection/`：分别是启动退出、会话接线、执行组合与默认 Harness、默认声明、Host 读模型。`runtime/scripts/build-default-harness.mjs` 把清单里的会话插件打成固定 ESM：内核条目一份代码分割闭包（发布为 `actspace.default-harness`），每个贡献工具的插件（`isHarnessToolPlugin`）单独一份 `plugins/<entry>/plugin.js`，按自己的 pluginId 发布，可被 Harness 补丁单独替换。
 - 测试在各包 `src/test/` 或 `src/**/*.test.ts`：`pnpm --filter @actspace/runtime test`，其他包同理。`agent-service` 另见[包 README](agent-service/README.md)。

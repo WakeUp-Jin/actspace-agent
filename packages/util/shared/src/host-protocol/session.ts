@@ -37,6 +37,7 @@ export type HostTaskSubmitParams = Omit<SubmitTaskInput, "userInput" | "attachme
 };
 export type HostApprovalDecideParams = HostSessionParams & { readonly requestId: string } & (
   | { readonly kind: "once" }
+  | { readonly kind: "full-access" }
   | { readonly kind: "session"; readonly suggestionId: string }
   | { readonly kind: "deny"; readonly reason?: string }
 );

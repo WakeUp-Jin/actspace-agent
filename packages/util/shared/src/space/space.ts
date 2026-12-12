@@ -17,6 +17,10 @@ export type SpaceMemberAddedBy = "user" | "coordinator";
 
 /** `space.json` 里的成员（Worker Agent）。协调 Agent 不在这个列表里，见 `SpaceCoordinator`。 */
 export type SpaceMember = {
+  readonly binding?: import("../host-protocol/calls").MemberBinding;
+  readonly address?: import("../host-protocol/calls").InstanceAddress;
+  readonly permissionVersion?: number;
+  readonly permissionMode?: PermissionMode;
   readonly agentId: string;
   /** 它在这个 Space 里的那条工作记录。 */
   readonly sessionId: string;
@@ -94,6 +98,7 @@ export type MemberStatus = "awaiting-decision" | "error" | "working" | "has-resu
 export const MEMBER_STATUSES: readonly MemberStatus[] = Object.freeze(["awaiting-decision", "error", "working", "has-result", "idle", "stopped", "halted"]);
 
 export type SpaceMemberState = {
+  readonly remote?: import("../host-protocol/calls").MemberStatusSnapshot;
   readonly status: MemberStatus;
   /** `stopped` 时带上没处理的来信数量。 */
   readonly pendingInbox?: number;

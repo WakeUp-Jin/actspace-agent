@@ -14,7 +14,7 @@ export const manifest = defineBuiltinPluginManifest({
   entry: { entryId: "connections", behavior: "./plugin.js" },
   host: { required: [], optional: [] },
   frontend: null,
-  injects: [],
+  injects: ["actspace.host.methods", "actspace.host.connections"],
   contributions: {
     services: [
       "connections.service",

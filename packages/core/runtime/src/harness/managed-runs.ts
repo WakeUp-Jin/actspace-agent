@@ -11,6 +11,7 @@ import { interruptedRemoteTurnOf } from "@actspace/remote-runner";
 import type { SessionHandle } from "@actspace/session-persistence";
 import type { RuntimeRunTurnRequest, RuntimeRunTurnResponse } from "@actspace/shared/runtime-v2";
 import type { RuntimeSessionController } from "../session/session-controller.js";
+import { memberCallsOf } from "../session/member-call.js";
 
 /** The base Harness: used by Sessions with no owner Agent. */
 const BASE_HARNESS_ID = "main";
@@ -98,7 +99,16 @@ export class ManagedRuns {
     const owner = snapshot.ownerAgentId ?? DEFAULT_AGENT_ID;
     const agent = await this.policy?.owner(owner);
     if (owner !== DEFAULT_AGENT_ID && agent === null) throw new Error("会话所属的 Agent 已删除。");
-    const current = this.policy?.limit?.(snapshot.permissionMode) ?? snapshot.permissionMode;
+    let current = this.policy?.limit?.(snapshot.permissionMode) ?? snapshot.permissionMode;
+    const binding = session.header.space?.binding;
+    if (binding) {
+      const policy = this.sessions.memberPolicy?.();
+      const callId = task && memberCallsOf(session)?.pending.get(task.taskId)?.callId;
+      // Rechecked before and after acquiring the Harness. An expired deadline settles
+      // the pending task as cancelled without starting an Agent.
+      if (task && !policy?.admit(binding, snapshot.sessionId, callId)) return { mode: "agent", deadline: 0 };
+      current = stricter(snapshot.permissionMode, stricter(current, policy?.ceiling(binding) ?? "default"));
+    }
     const config = { ...this.#settings.get(snapshot.sessionId), mode: snapshot.agentMode ?? "agent", permissionMode: current };
     const data = task && session.journal.iterateEvents(task.acceptedSeq, task.acceptedSeq + 1).next().value?.data;
     const saved = recorded(isRecord(data) && data.op === "restart"

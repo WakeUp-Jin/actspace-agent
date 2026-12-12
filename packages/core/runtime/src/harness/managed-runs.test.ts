@@ -86,6 +86,60 @@ it("uses the receiving Host binding to admit and recover a worker without a loca
   }
 });
 
+const binding = { pairingId: "pair", ownerHostId: "owner", hostId: "target", spaceId: "space", memberId: "member", agentId: "agt_main" };
+const visitor = { agentId: binding.agentId, space: { spaceId: binding.spaceId, role: "worker" as const, binding } };
+const serviceInput = (callId: string) => ({ kind: "composer-task", prepared: callId,
+  serviceCall: { binding, callId, sender: "sender", context: { label: callId }, permissionMode: "full-access" } });
+
+it("uses only the active run's member route across another queued call and a continuation", async () => {
+  const host = await recordingHost();
+  const s = "visitor", harness = { harnessId: "main", generationId: "g", revision: 1 };
+  try {
+    const session = await host.sessions.create(s, undefined, "agent", undefined, undefined, visitor);
+    const ledger = await TaskLedger.open(session);
+    const a = await ledger.submit("a", serviceInput("a"));
+    await ledger.start(a.task.taskId, "run-a", harness, {});
+    const b = await ledger.submit("b", serviceInput("b"));
+    expect(host.sessions.memberCall(s, "run-a")).toEqual(serviceInput("a").serviceCall);
+    expect(host.sessions.memberCall(s, "run-b")).toBeUndefined();
+    await ledger.finish("run-a", "interrupted");
+    await ledger.restart();
+    await ledger.start(ledger.snapshot().queue[0]!, "resume-a", harness, {});
+    expect(host.sessions.memberCall(s, "run-a")).toBeUndefined();
+    expect(host.sessions.memberCall(s, "resume-a")).toEqual(serviceInput("a").serviceCall);
+    await ledger.finish("resume-a", "completed");
+    await ledger.start(b.task.taskId, "run-b", harness, {});
+    expect(host.sessions.memberCall(s, "run-b")).toEqual(serviceInput("b").serviceCall);
+    await ledger.finish("run-b", "completed");
+    expect(host.sessions.memberCall(s, "run-b")).toBeUndefined();
+  } finally { await host.close(); }
+});
+
+it.each([true, false])("rechecks member activation and permission ceiling after lease acquisition (active %s)", async active => {
+  let release!: () => void;
+  const host = await recordingHost(undefined, new Promise<void>(done => { release = done; }));
+  const s = "visitor";
+  let enabled = true, relaxed = true;
+  host.sessions.memberPolicy = () => ({
+    admit: (b, sessionId, id) => enabled && b.pairingId === "pair" && sessionId === s && id === "request",
+    ceiling: () => relaxed ? "full-access" : "default",
+  });
+  try {
+    const session = await host.sessions.create(s, undefined, "agent", undefined, undefined, visitor);
+    await session.append(coreEvent("permission/mode-set", { mode: "full-access", changedAt: new Date().toISOString(), source: "user" }));
+    await host.runs.service.submit(s, "request", serviceInput("request"));
+    await expect.poll(() => host.acquired.length).toBe(1);
+    enabled = active;
+    relaxed = false;
+    release();
+    await host.runs.service.waitForIdle(s);
+    const state = await host.runs.service.snapshot(s);
+    expect(state.tasks[0].state).toBe(active ? "completed" : "cancelled");
+    expect(state.runs).toHaveLength(active ? 1 : 0);
+    if (active) expect(state.runs[0].configuration).toMatchObject({ permissionMode: "default" });
+  } finally { release(); await host.close(); }
+});
+
 it.each([true, false])("stops after a pending receipt and before acquire completes (targeted %s)", async targeted => {
   let release!: () => void;
   const host = await recordingHost(undefined, new Promise<void>(done => { release = done; }));

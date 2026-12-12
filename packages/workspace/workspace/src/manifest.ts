@@ -14,6 +14,6 @@ export const manifest = defineBuiltinPluginManifest({
   entry: { entryId: "workspace", behavior: "./plugin.js" },
   host: { required: [], optional: [] },
   frontend: null,
-  injects: [],
+  injects: ["actspace.host.methods", "actspace.host.workspace"],
   contributions: { services: ["workspace.service", "actspace.host.tools.browser"], tools: [], prompts: [], events: [] },
 });

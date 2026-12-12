@@ -42,7 +42,7 @@ export class TaskLedger {
     await session.flush();
     const prior = restartState(session);
     // A crash can leave just the stop/cancel prefix. Repair before any wake or claim.
-    if (prior.withdraw && prior.notices.size) await ledger.#commit(ledger.#withdraw());
+    if (prior.withdraw.size) await ledger.#commit(ledger.#withdraw());
     const run = ledger.#snapshot.runs.find(item => item.state === "running");
     if (run) {
       const initial = ledger.#task(run.taskId);
@@ -85,8 +85,8 @@ export class TaskLedger {
 
   #withdraw(taskId?: string): SessionEventCandidateV1[] {
     const state = restartState(this.session);
-    if (taskId && state.pending?.taskId !== taskId && state.activeTask !== taskId) return [];
-    return [...state.notices].map(messageId => coreEvent("agent/inbox/spliced",
+    const ids = taskId ? [...state.notices.keys()].filter(id => state.notices.get(id) === taskId) : [...state.withdraw];
+    return ids.map(messageId => coreEvent("agent/inbox/spliced",
       { operation: "discard", messageId, target: "next-step", reason: "restart-cancelled" }));
   }
 
@@ -98,7 +98,7 @@ export class TaskLedger {
       if (state.interrupted) {
         const runId = state.interrupted;
         const run = this.#snapshot.runs.find(item => item.runId === runId);
-        if (run?.state !== "interrupted" || state.stopped === runId || (!observe && state.attempt >= 3)) return;
+        if (run?.state !== "interrupted" || state.stopped.has(runId) || (!observe && state.attempt >= 3)) return;
         const original = this.#task(run.taskId);
         // A partial start without its claim left the original in the queue. No input ran.
         if (original.state !== "pending") {
@@ -108,8 +108,7 @@ export class TaskLedger {
           state = restartState(this.session);
         }
       }
-      if (state.pending && !state.pending.observe && !state.noticeSent) {
-        const { messageId } = state.pending;
+      for (const messageId of [...state.unsent.keys()]) {
         await this.#commit([coreEvent("agent/inbox/spliced", { operation: "enqueue", messageId,
           target: "next-step", source: "task_notification", content: restartNotice(state) })]);
       }
@@ -126,7 +125,7 @@ export class TaskLedger {
    * pause nobody asked it to honour. When nothing is running and nothing else waits, accept and resume
    * in one commit. Older queued messages keep the whole queue paused until the user resumes it.
    */
-  submit(submissionId: string, content: RuntimeJsonValue, continuationOf: string | null = null, options: { readonly resumeWhenIdle?: boolean; readonly configuration?: RuntimeJsonValue } = {}): Promise<TaskReceipt> {
+  submit(submissionId: string, content: RuntimeJsonValue, continuationOf: string | null = null, options: { readonly resumeWhenIdle?: boolean | "failure"; readonly configuration?: RuntimeJsonValue } = {}): Promise<TaskReceipt> {
     // Capture before waiting: caller mutation must not change a queued submission.
     const captured = snapshotSessionJson(content);
     return this.#serialize(async () => {
@@ -139,7 +138,10 @@ export class TaskLedger {
       if (continuationOf !== null && !["failed", "cancelled", "interrupted"].includes(this.#task(continuationOf).state)) this.#error("TASK_NOT_PENDING");
       const taskId = randomUUID();
       const snapshot = this.#snapshot;
-      const resume = options.resumeWhenIdle === true && snapshot.paused && snapshot.queue.length === 0
+      // A manual pause may land while the scheduler is resolving the model.
+      if (options.resumeWhenIdle === "failure" && snapshot.paused && restartState(this.session).paused !== "failure")
+        this.#error("QUEUE_PAUSED");
+      const resume = options.resumeWhenIdle && snapshot.paused && snapshot.queue.length === 0
         && !snapshot.runs.some(run => run.state === "running") && !snapshot.tasks.some(task => task.state === "claimed");
       await this.#commit([
         eventCandidate(TASK_EVENT, { op: "accept", sessionId: this.session.header.sessionId, taskId, submissionId, content: captured, continuationOf, ...(options.configuration ? { configuration: options.configuration } : {}) }),
@@ -154,7 +156,7 @@ export class TaskLedger {
       this.#revision(expectedRevision); const task = this.#pending(taskId);
       if (runId !== null) {
         this.#active(runId);
-        if (taskOperation(this.#task(taskId).content)) this.#error("QUEUE_ORDER");
+        if (taskOperation(task.content) || task.submissionId.startsWith("restart:")) this.#error("QUEUE_ORDER");
       }
       await this.#commit(runId === null && task.targetRunId !== null
         ? this.#returnEvents(task.targetRunId, taskId)
@@ -235,7 +237,7 @@ export class TaskLedger {
       await this.#commit([
         ...this.#returnEvents(runId),
         eventCandidate(RUN_EVENT, { op: "finish", sessionId: this.session.header.sessionId, runId, outcome, result }),
-        ...(outcome === "cancelled" && restartState(this.session).attempt > 0 ? this.#withdraw() : []),
+        ...(outcome === "cancelled" ? this.#withdraw(restartState(this.session).activeTask) : []),
       ]);
       return this.#snapshot;
     });

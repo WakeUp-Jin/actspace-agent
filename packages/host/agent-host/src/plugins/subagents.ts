@@ -2,7 +2,7 @@ import type { RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import { EMPTY_SUBAGENT_TREE, reduceSubagentTree, type SubagentTree, type SubagentView } from "@actspace/shared/runtime-v2";
 import { HostError, HostRequestError, isRecord, SESSION_PANELS, stringParam, type SessionChildFacts, type SessionPanelName, type SessionPanelResult } from "@actspace/shared/host-protocol";
 
-import { defineHostPlugin, fields } from "./plugin.js";
+import { defineHostPlugin, fields, isHandSession } from "./plugin.js";
 import { stat } from "node:fs/promises";
 
 export const subagentsPlugin = defineHostPlugin("subagents", ({ add, options }) => {
@@ -33,6 +33,7 @@ export const subagentsPlugin = defineHostPlugin("subagents", ({ add, options }) 
     return facts;
   }
   async function readPanel(sessionId: string, panel: SessionPanelName, includeFacts = true): Promise<SessionPanelResult> {
+    if (isHandSession(options, sessionId)) throw new HostError("NOT_FOUND", "Session not found");
     const app = options.application;
     await app.inspectSession(sessionId);
     switch (panel) {
@@ -66,7 +67,6 @@ export const subagentsPlugin = defineHostPlugin("subagents", ({ add, options }) 
     fields(params, ["sessionId", "panel"]);
     const sessionId = stringParam(params, "sessionId", 128), panel = stringParam(params, "panel", 32);
     if (!(SESSION_PANELS as readonly string[]).includes(panel)) throw new HostRequestError("Invalid panel");
-    if (options.hand?.isHandSession(sessionId)) throw new HostError("NOT_FOUND", "Session not found");
     return readPanel(sessionId, panel as SessionPanelName);
   });
 

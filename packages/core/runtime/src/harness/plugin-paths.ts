@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
+import { registerHooks } from "node:module";
 import { fileURLToPath } from "node:url";
 import type { RuntimeInstallation } from "./agent-host-port.js";
 
@@ -22,11 +22,21 @@ function runtimeVersion(): string {
 }
 
 function resolveModule(specifier: string, from: string): string {
-  const runtime = createRequire(import.meta.url);
-  try { return runtime.resolve(specifier); } catch (error) {
+  try { return fileURLToPath(import.meta.resolve(specifier)); } catch (error) {
     if (from === "@actspace/runtime") throw error;
-    return createRequire(runtime.resolve(`${from}/manifest`)).resolve(specifier);
   }
+
+  // Copies are ESM. createRequire would select the require branch of conditional exports.
+  // Node needs a flag for import.meta.resolve's parent argument, so scope the parent
+  // override to this single synchronous lookup of a plugin-local dependency.
+  const parentURL = import.meta.resolve(`${from}/manifest`);
+  const hook = registerHooks({
+    resolve(id, context, next) {
+      return next(id, id === specifier ? { ...context, parentURL } : context);
+    },
+  });
+  try { return fileURLToPath(import.meta.resolve(specifier)); }
+  finally { hook.deregister(); }
 }
 
 /**

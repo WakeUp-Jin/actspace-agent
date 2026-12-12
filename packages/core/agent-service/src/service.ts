@@ -18,6 +18,7 @@ import { TaskError, type TaskReceipt, type TaskSnapshot, type RunRecord, type Ta
 import { SessionRunManager, type ExecutionConfiguration, type RunLease } from "./run-manager.js";
 import { TaskLedger } from "./task-ledger.js";
 import { projectTasks } from "./task-projection.js";
+import { restartState } from "./restart.js";
 
 export interface AgentServicePorts {
   openSession(sessionId: string): Promise<SessionHandle>;
@@ -43,6 +44,8 @@ export interface AgentServicePorts {
 
 export interface WakeSessionOptions {
   readonly resumePaused?: boolean;
+  /** A new worker result can recover a failed coordinator, never an explicit pause. */
+  readonly resumeAfterFailure?: boolean;
   /** Configure the owning Agent's model after open/recovery and before scheduling its wake Run. */
   readonly prepare?: (session: SessionHandle) => void | Promise<void>;
 }
@@ -200,8 +203,9 @@ export class AgentService {
   }
   async stop(sessionId: string, runId: string): Promise<boolean> {
     const manager = await this.#manager(sessionId);
-    const target = manager.activeTaskId;
-    if (!await manager.stop(runId)) return false;
+    const active = manager.activeTaskId;
+    const target = await manager.stop(runId) ? active : restartState(manager.ledger.session).stopped.get(runId);
+    if (!target) return false;
     await this.#confirmStop(manager, target);
     return true;
   }

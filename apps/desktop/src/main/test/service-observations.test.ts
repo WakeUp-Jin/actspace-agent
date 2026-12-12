@@ -17,24 +17,62 @@ function fixture(call) {
   watches.online("local");
   return { watches, ...callbacks };
 }
+it("stops delivery before retrying saturated releases and forgets timers on disconnect", async () => {
+  vi.useFakeTimers();
+  try {
+    const full = Object.assign(Error("full"), { kind: "LIMIT_EXCEEDED" });
+    const call = vi.fn().mockResolvedValueOnce({ ...position, snapshot })
+      .mockRejectedValueOnce(full).mockRejectedValueOnce(full).mockResolvedValueOnce(null);
+    const { watches, send } = fixture(call);
+    await vi.advanceTimersByTimeAsync(0);
+    watches.select([]);
+    send.mockClear();
+    watches.accept(event);
+    expect(send).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(99);
+    expect(call).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(call).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(call).toHaveBeenCalledTimes(4);
+    expect(call.mock.calls[1]).toEqual(call.mock.calls[3]);
+    call.mockResolvedValueOnce({ ...position, snapshot }).mockRejectedValueOnce(full);
+    expect(await watches.liveOutput(id)).toBeNull();
+    watches.offline();
+    watches.online("local");
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(call).toHaveBeenCalledTimes(6);
+    watches.offline();
+  } finally { vi.useRealTimers(); }
+});
+it("does not release an old in-flight subscription on a replacement socket of the same epoch", async () => {
+  const pending = Promise.withResolvers();
+  const call = vi.fn().mockReturnValueOnce(pending.promise);
+  const { watches } = fixture(call);
+  watches.offline();
+  watches.select([]);
+  watches.online("local");
+  pending.resolve({ ...position, snapshot });
+  await new Promise(resolve => setImmediate(resolve));
+  expect(call).toHaveBeenCalledTimes(1);
+  watches.offline();
+});
 it("releases late subscriptions by generation and deduplicates overlap with the active session", async () => {
   const deferred = Promise.withResolvers();
-  const call = vi.fn(async (_, input) => input.method === "sessions.observe" ? deferred.promise : null);
+  const call = vi.fn(async method => method === "sessions.observe" ? deferred.promise : null);
   const { watches, approvals } = fixture(call);
   watches.activate(id);
   watches.select([]);
   expect(call).toHaveBeenCalledTimes(1);
   watches.activate(null);
   deferred.resolve({ ...position, snapshot });
-  await vi.waitFor(() => expect(call).toHaveBeenLastCalledWith("hosts.call", {
-    hostId: "h", method: "sessions.unobserve", params: { subscriptionId: "sub", generation: 3 },
-  }));
+  await vi.waitFor(() => expect(call).toHaveBeenLastCalledWith("sessions.unobserve", { subscriptionId: "sub", generation: 3 }, "h"));
   expect(approvals).not.toHaveBeenCalled();
   watches.offline();
 });
 it("orders baseline before buffered tool progress, rejects stale sources, reuses active subscriptions", async () => {
   const deferred = Promise.withResolvers();
-  const call = vi.fn(async (_, input) => input.method === "sessions.output" ? deferred.promise :
+  const call = vi.fn(async method => method === "sessions.output" ? deferred.promise :
     { ...position, snapshot: { ...snapshot, output: { runId: "run", revision: 1 }, tasks: { runs: [{ runId: "run", state: "running" }] } } });
   const { watches, send, approvals } = fixture(call);
   await vi.waitFor(() => expect(call).toHaveBeenCalledTimes(2));
@@ -53,12 +91,12 @@ it("orders baseline before buffered tool progress, rejects stale sources, reuses
   expect(events.filter(x => x.event?.kind === "tool-progress")).toHaveLength(1);
   expect(send).toHaveBeenCalledWith(channels.sessionLiveEvent, expect.objectContaining({ event: expect.objectContaining({ sessionId: id, current: 2, total: 5 }) }));
   expect((await watches.liveOutput(id)).segments[0].text).toBe("ok");
-  expect(call.mock.calls.filter(([, x]) => x.method === "sessions.observe")).toHaveLength(1);
+  expect(call.mock.calls.filter(([method]) => method === "sessions.observe")).toHaveLength(1);
   watches.offline();
   watches.accept({ ...event, cursor: 12 });
   expect(sent().filter(x => x.event?.kind === "tool-progress")).toHaveLength(1);
   watches.online("new");
-  expect(call.mock.calls.filter(([, x]) => x.method === "sessions.observe")).toHaveLength(2);
+  expect(call.mock.calls.filter(([method]) => method === "sessions.observe")).toHaveLength(2);
   watches.offline();
 });
 it("resubscribes when a proxy asks for resync at its last delivered cursor", async () => {
@@ -67,7 +105,7 @@ it("resubscribes when a proxy asks for resync at its last delivered cursor", asy
   await vi.waitFor(() => expect(approvals).toHaveBeenCalledOnce());
   watches.accept({ ...position, value: { kind: "resync-required", reason: "reconnected" } });
   await vi.waitFor(() => expect(approvals).toHaveBeenCalledTimes(2));
-  expect(call.mock.calls.map(([, x]) => x.method)).toEqual(["sessions.observe", "sessions.unobserve", "sessions.observe"]);
+  expect(call.mock.calls.map(([method]) => method)).toEqual(["sessions.observe", "sessions.unobserve", "sessions.observe"]);
   watches.offline();
 });
 it("binds an approval to the offering host and removes it after a decision", async () => {
@@ -78,7 +116,7 @@ it("binds an approval to the offering host and removes it after a decision", asy
   await expect(approvals.decide({ hostId: "other", requestId, decision: "once" })).rejects.toThrow();
   expect(call).not.toHaveBeenCalled();
   await approvals.decide({ hostId: "h", requestId, decision: "once" });
-  expect(call).toHaveBeenCalledWith("hosts.call", { hostId: "h", method: "approvals.decide", params: { requestId: "q", sessionId: "s", kind: "once" } });
+  expect(call).toHaveBeenCalledWith("approvals.decide", { requestId: "q", sessionId: "s", kind: "once" }, "h");
   await expect(approvals.decide({ hostId: "h", requestId, decision: "once" })).rejects.toThrow();
 });
 

@@ -4,7 +4,14 @@ import type { HostHandPort } from "../hand-port.js";
 
 import { defineHostPlugin, fields, type Params } from "./plugin.js";
 
-export const handPlugin = defineHostPlugin("hand", ({ add, options }) => {
+export const handPlugin = defineHostPlugin("hand", ({ add, options, registry }) => {
+  function ceiling(id: string) {
+    return () => {
+      const policy = registry.peerAccess?.policy(id);
+      if (policy && !policy.tools) throw new HostError("FORBIDDEN", "Tool sharing disabled");
+      return policy?.permissionCeiling ?? "default";
+    };
+  }
 const PERMISSION_MODES = ["default", "full-access", "auto-review"] as const;
 function permissionMode(params: Params): HandEvaluateParams["permissionMode"] {
   if (!(PERMISSION_MODES as readonly unknown[]).includes(params.permissionMode)) throw new HostRequestError("Invalid permissionMode");
@@ -24,7 +31,8 @@ function handArguments(params: Params): HandEvaluateParams["arguments"] {
   if (options.hand) add("hand.evaluate", async (params, context) => {
     fields(params, ["sessionId", "toolName", "arguments", "permissionMode"]);
     const input: HandEvaluateParams = { sessionId: stringParam(params, "sessionId", 128), toolName: stringParam(params, "toolName", 128), arguments: handArguments(params), permissionMode: permissionMode(params) };
-    return hand().evaluate(context.deviceId, input);
+    return context.peer ? hand().evaluate(context.deviceId, input, ceiling(context.deviceId))
+      : hand().evaluate(context.deviceId, input);
   });
   if (options.hand) add("hand.call", async (params, context) => {
     fields(params, ["sessionId", "callId", "turnId", "stepId", "agentRunId", "toolName", "arguments", "permissionMode", "approved", "sessionGrant"]);
@@ -42,7 +50,8 @@ function handArguments(params: Params): HandEvaluateParams["arguments"] {
       toolName: stringParam(params, "toolName", 128), arguments: handArguments(params), permissionMode: permissionMode(params), approved: params.approved,
       ...(sessionGrant ? { sessionGrant } : {}),
     };
-    return hand().call(context.deviceId, input);
+    return context.peer ? hand().call(context.deviceId, input, ceiling(context.deviceId))
+      : hand().call(context.deviceId, input);
   });
   if (options.hand) add("hand.cancel", async (params, context) => {
     fields(params, ["sessionId", "callId"]); return hand().cancel(context.deviceId, { sessionId: stringParam(params, "sessionId", 128), callId: stringParam(params, "callId", 128) });

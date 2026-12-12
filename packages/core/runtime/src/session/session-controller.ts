@@ -1,4 +1,5 @@
 import { DEFAULT_AGENT_ID } from "@actspace/shared";
+import { memberCallsOf } from "./member-call.js";
 import { GlobalSessionIndex, SessionProjectionCache, createHistoryIndex, indexHistoryEvent, indexHistoryEvents, type HistoryIndex, type ProjectionCacheRead } from "@actspace/session-projection-cache";
 import type { RuntimeDesktopSessionProjection, RuntimeSessionProjectionInput, RuntimeSessionUpdate, RuntimeProjectionValues, RuntimeJsonValue, RuntimeSessionObservation, RuntimeReadModelWatermarks, RuntimeWindowSupportFact } from "@actspace/shared/runtime-v2";
 import { randomUUID } from "node:crypto";
@@ -94,6 +95,16 @@ export class RuntimeSessionController {
   }
 
   hasWork?: (id: string) => boolean;
+  memberCall(sessionId: string, runId: string) {
+    const session = this.getOpen(sessionId);
+    const running = session && memberCallsOf(session)?.running;
+    return running?.runId === runId ? running.route : undefined;
+  }
+  /** Resolve at use time. Neither an old task nor a Harness retains a peer connection. */
+  memberPolicy?: () => {
+    admit(binding: import("@actspace/shared/host-protocol").MemberBinding, sessionId: string, callId?: string): boolean;
+    ceiling(binding: import("@actspace/shared/host-protocol").MemberBinding): import("@actspace/shared/runtime-v2").PermissionMode;
+  } | undefined;
   readonly #parentOwners = new Map<string, string>();
   private owned(snapshot: RuntimeSessionSnapshot): RuntimeSessionSnapshot {
     const parent = attachedParent(snapshot);

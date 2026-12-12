@@ -89,8 +89,8 @@ export class Approvals {
     if (!ref || ref.hostId !== (input.hostId ?? "")) throw new Error("审批已失效或来源不符");
     const decision = input.decision === "session" ? { kind: input.decision, suggestionId: input.suggestionId }
       : input.decision === "deny" ? { kind: input.decision, reason: input.reason || undefined } : { kind: input.decision };
-    await this.rpc.request("approvals.decide", { sessionId: ref.sessionId, requestId: ref.requestId, ...decision }, ref.hostId);
+    const receipt = await this.rpc.request("approvals.decide", { sessionId: ref.sessionId, requestId: ref.requestId, ...decision }, ref.hostId);
     this.refs.delete(input.requestId);
-    return { ok: true };
+    return receipt ? { ok: true, receipt } : { ok: true };
   }
 }

@@ -100,6 +100,7 @@ it("keeps two views separate through baseline, stale events, cancellation and re
     cursor: 3,
   });
   expect(two).toMatchObject({ generation: 2 });
+  expect(two.subscriptionId).toBe(one.subscriptionId);
   a.reply();
   b.reply();
   f.emit(1);
@@ -149,18 +150,22 @@ it("closes upstream on disconnect and never forwards a second hop or local paths
     c = caller("c");
   for (const method of ["hosts.call", "auth.local", "artifacts.resolvePath", "host.restart"])
     await expect(f.forwarding.call({ ...observe, method }, c.context)).rejects.toThrow();
+  await expect(f.forwarding.call(observe, {
+    ...c.context, peer: { hostId: "other", pairingId: "peer", direction: "initiator" },
+  })).rejects.toMatchObject({ kind: "FORBIDDEN" });
   expect(f.call).not.toHaveBeenCalled();
   await f.forwarding.call(observe, c.context);
   c.close();
   expect(f.call).toHaveBeenLastCalledWith("server", "sessions.unobserve", { subscriptionId: "1" });
   await f.forwarding.dispose();
 });
-it("registers ten connection methods and withdraws all on disposal without contacting any host", async () => {
+it("registers the connection methods and forwarding route and withdraws all on disposal without contacting any host", async () => {
   const root = await mkdtemp(join(tmpdir(), "connections-"));
   const deleteMethod = vi.fn(),
     add = vi.fn(() => deleteMethod);
-  const service = createConnections(
-    { add, publish: vi.fn() },
+  const methods: import("@actspace/host-methods").Registry = { add, publish: vi.fn() };
+  const create = () => createConnections(
+    methods,
     {
       root,
       epoch: "entry",
@@ -174,16 +179,22 @@ it("registers ten connection methods and withdraws all on disposal without conta
       },
     },
   );
+  const service = create();
   try {
     await service.open();
     expect(manifest.behaviors[0].entryId).toBe("connections");
     expect(service.remote.list()).toEqual([]);
-    expect(add).toHaveBeenCalledTimes(10);
+    const route = methods.forward;
+    expect(create).toThrow("Duplicate forwarding route");
+    expect(methods.forward).toBe(route);
+    expect(add).toHaveBeenCalledTimes(13);
+    expect(methods.forward).toBeTypeOf("function");
   } finally {
     await service.dispose();
     await rm(root, { recursive: true, force: true });
   }
-  expect(deleteMethod).toHaveBeenCalledTimes(10);
+  expect(deleteMethod).toHaveBeenCalledTimes(13);
+  expect(methods.forward).toBeUndefined();
 });
 
 it("sends a model change with the target revision and reports only to its local caller", async () => {
@@ -340,6 +351,93 @@ it("releases a shared roster, Space list or detail listener only when its last o
   );
 });
 
+it("keeps five under-limit sources over 32 MiB together through reply and subsequent deltas", async () => {
+  const f = setup(), views = ["a","b","c","d","e"].map(caller);
+  const pending = views.map(({context}, i) => {
+    f.call.mockResolvedValueOnce({...f.start(i+1),snapshot:{output:null}});
+    return f.forwarding.call({...observe,params:{sessionId:context.connectionId}},context);
+  });
+  const message = "x".repeat(512*1024-1024);
+  let cursor = 7;
+  for (const [i, {context}] of views.entries()) {
+    for (let frame=0; frame<(i===4 ? 1 : 16); frame++) {
+      f.event("server",{...f.start(i+1),cursor:++cursor,value:{kind:"live",event:{
+        kind:"assistant-delta",sessionId:context.connectionId,agentRunId:"r",turnId:"t",requestId:"q",messageId:"m",message,
+      }}});
+    }
+  }
+  await Promise.all(pending);
+  expect(f.publish).not.toHaveBeenCalled();
+  for (const view of views.reverse()) view.reply();
+  f.emit(5,73);
+  const events = f.publish.mock.calls.map(([e,owner])=>[owner,e.payload.event.value.kind,e.payload.event.cursor]);
+  expect(events.filter(([owner])=>owner==="e")).toEqual([["e","live",72],["e","session-changed",73]]);
+  expect(events.filter(([,kind])=>kind==="live")).toHaveLength(65);
+  expect(f.call).toHaveBeenCalledTimes(5);
+  await f.forwarding.dispose();
+});
+
+it("charges the source bytes at the 8 MiB boundary before and after receiving a snapshot", async () => {
+  const f = setup(), a = caller("a"), b = caller("b");
+  const first = f.forwarding.call(observe,a.context);
+  const second = f.forwarding.call(observe,b.context);
+  const send = (id:number, cursor:number, extra:number) => {
+    const delta = {...f.start(id),cursor,value:{kind:"live",event:{
+      kind:"assistant-delta",sessionId:"s",agentRunId:"r",turnId:"t",requestId:"q",messageId:"m",message:"",
+    }}} satisfies HostEvent;
+    delta.value.event.message = "x".repeat(512*1024 + extra - Buffer.byteLength(JSON.stringify(delta)));
+    f.event("server",delta);
+  };
+  for (let cursor=4; cursor<19; cursor++) {
+    send(1,cursor,0);
+    send(2,cursor,0);
+  }
+  await Promise.all([first,second]);
+  send(1,19,0);
+  send(2,19,1);
+  await f.forwarding.call(output,a.context);
+  a.reply(); b.reply();
+  const events = f.publish.mock.calls.map(([e,owner])=>[owner,e.payload.event.value.kind,e.payload.event.cursor]);
+  expect(events).toEqual([...Array.from({length:16},(_,i)=>["a","live",4+i]),["b","resync-required",19]]);
+  expect(f.call.mock.calls.filter(([,method])=>method==="sessions.unobserve"))
+    .toEqual([["server","sessions.unobserve",{subscriptionId:"2"}]]);
+  await f.forwarding.dispose();
+});
+
+it("limits admission before opening upstream while preserving a silent Host and every accepted session", async () => {
+  const f = setup(), silent = caller("silent");
+  const sessions = Array.from({length:257},(_,i)=>caller(`s${i}`));
+  const pending = sessions.map(({context})=>f.forwarding.call({...observe,params:{sessionId:context.connectionId}},context));
+  const admitted = f.call.mock.calls.length;
+  f.call.mockResolvedValueOnce({...f.start(258),snapshot:{output:null}});
+  const host = f.forwarding.call({hostId:"server",method:"host.observe",params:{}},silent.context);
+  for (let i=1; i<=admitted; i++) f.emit(i,7+i);
+  const outcomes = await Promise.allSettled(pending);
+  await host;
+  silent.reply();
+  f.event("server",{...f.start(258),cursor:265,value:{kind:"hand-tools-changed",digest:"z"}});
+  expect(f.publish.mock.calls.map(([e,owner])=>[owner,e.payload.event.value.kind,e.payload.event.cursor]))
+    .toEqual([["silent","hand-tools-changed",265]]);
+  expect(admitted).toBeGreaterThanOrEqual(5);
+  expect(admitted).toBeLessThan(sessions.length);
+  expect(outcomes.filter(r=>r.status==="fulfilled")).toHaveLength(admitted);
+  for (const r of outcomes.slice(admitted)) expect(r).toMatchObject({status:"rejected",reason:{kind:"LIMIT_EXCEEDED"}});
+  expect(f.call).toHaveBeenCalledTimes(admitted+1);
+  const next = caller("next");
+  await expect(f.forwarding.call(observe,next.context)).rejects.toMatchObject({kind:"LIMIT_EXCEEDED"});
+  for (const {context,reply} of sessions.slice(0,admitted)) {
+    reply();
+    await f.forwarding.call({...output,params:{...output.params,sessionId:context.connectionId}},context);
+    reply();
+  }
+  expect(f.publish.mock.calls.slice(1).map(([e,owner])=>[owner,e.payload.event.cursor]))
+    .toEqual(sessions.slice(0,admitted).map(({context},i)=>[context.connectionId,8+i]));
+  f.call.mockRejectedValueOnce(Error("offline"));
+  await expect(f.forwarding.call(observe,next.context)).rejects.toThrow("offline");
+  await f.forwarding.call(observe,next.context);
+  await f.forwarding.dispose();
+});
+
 it.each([false,true])("isolates 4097 adjacent deltas while two snapshots open (ID reused: %s)", async reused => {
   const f = setup(), a = caller("a"), b = caller("b");
   const other = reused ? {...f.start(1),generation:2} : f.start(2);
@@ -403,6 +501,24 @@ it("retries release without accepting further events for that route or losing th
   await f.forwarding.dispose();
 });
 
+it("rejects late snapshots and discards old epochs even when upstream reuses both ID and generation", async () => {
+  const f = setup(), a = caller("a");
+  const pending = f.forwarding.call(observe, a.context);
+  f.reconnect();
+  await expect(pending).rejects.toMatchObject({ kind: "CONFLICT" });
+  const current = { ...f.start(1), epoch: "renewed", sourceEpoch: "renewed" };
+  f.call.mockResolvedValueOnce({ ...current, snapshot: { output: { runId: "r", revision: 0 } } });
+  const next = f.forwarding.call(observe, a.context);
+  f.emit(1, 100);
+  f.event("server", { ...current, cursor: 4, value: { kind: "session-changed" } });
+  await expect(next).resolves.toMatchObject({ epoch: "entry", sourceEpoch: "renewed" });
+  a.reply();
+  f.emit(1, 101);
+  f.event("server", { ...current, cursor: 5, value: { kind: "session-changed" } });
+  expect(f.publish.mock.calls.map(([topic]) => topic.payload.event.cursor)).toEqual([4, 5]);
+  await f.forwarding.dispose();
+});
+
 it("buffers the first adjacent delta, ignores a late reused ID and preserves the last source cursor", async () => {
   const f = setup(), a = caller("a");
   const early = f.forwarding.call(observe, a.context);
@@ -424,13 +540,12 @@ it("buffers the first adjacent delta, ignores a late reused ID and preserves the
 });
 
 it("waits for the actual profile before rebuilding hand membership and watching subsequent changes", async () => {
-  const { serverAgentId } = await import("@actspace/shared");
   let active = false, member = true;
   let ready!: () => void, change!: (event:{ type:string }) => void;
   const unwatch = vi.fn(), syncServerAgents = vi.fn();
   const space = {
     list: vi.fn(async () => [{id:"sp",state:"active"}]),
-    get: async () => ({members:member ? [{location:"server",serverMode:"hand",agentId:serverAgentId("remote")}] : []}),
+    get: async () => ({members:member ? [{location:"server",serverMode:"hand",agentId:"imported",address:{hostId:"remote",agentId:"agt_main"}}] : []}),
     observeAll: () => unwatch,
     observe: (_id:string,listener:typeof change) => { change = listener; return unwatch; },
   };
@@ -438,8 +553,8 @@ it("waits for the actual profile before rebuilding hand membership and watching 
     add: () => () => {}, publish(){},
     onProfileReady: fn => { ready = () => fn([]); return () => {}; },
   },{
-    root:tmpdir(),epoch:"e",appVersion:"2.7",
-    services: () => active ? {space,roster:{syncServerAgents}} : {},
+    root:await mkdtemp(join(tmpdir(),"peer-")),epoch:"e",appVersion:"2.7",
+    services: () => active ? {space,roster:{syncServerAgents,observe:vi.fn(()=>()=>{})}} : {},
     settings:{port:()=>({readConfig: vi.fn(),writeConfig: vi.fn(),afterCommit: vi.fn(),get:vi.fn(),set:vi.fn(),delete:vi.fn()})},
   } as unknown as import("../plugin.js").ConnectionOptions);
   try {
@@ -449,7 +564,7 @@ it("waits for the actual profile before rebuilding hand membership and watching 
     ready(); ready();
     await vi.waitFor(() => expect(service.agents.handSpacesOf("remote")).toEqual(["sp"]));
     expect(space.list).toHaveBeenCalledOnce();
-    expect(syncServerAgents).toHaveBeenCalledWith([]);
+    expect(syncServerAgents).not.toHaveBeenCalled(); // An offline link cannot supply a complete list.
     member = false;
     change({type:"members-changed"});
     await vi.waitFor(() => expect(service.agents.handSpacesOf("remote")).toEqual([]));

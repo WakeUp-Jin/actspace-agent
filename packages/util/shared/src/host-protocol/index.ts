@@ -3,6 +3,7 @@ import type * as R from "../runtime-v2";
 import type { DirectBridgeMembers } from "../desktop-bridge/contract";
 import type { InvokeSpec, SpecInput, SpecOutput } from "../desktop-bridge/types";
 import type * as Agents from "./agents";
+import type * as Calls from "./calls";
 import type * as Control from "./control";
 import type * as Desk from "./desk";
 import type * as Events from "./events";
@@ -32,13 +33,19 @@ export class HostRequestError extends Error {
   constructor(message: string, readonly code: -32600 | -32601 | -32602 = -32602) { super(message); this.name = "HostRequestError"; }
 }
 export type RpcId = string | number | null;
-export interface HostRequest { readonly jsonrpc: "2.0"; readonly id: RpcId; readonly method: HostMethod; readonly params: Readonly<Record<string, unknown>> }
+export interface HostRequest { readonly targetHostId?: string; readonly forwarded?: true; readonly jsonrpc: "2.0"; readonly id: RpcId; readonly method: HostMethod; readonly params: Readonly<Record<string, unknown>> }
 export function isRecord(value: unknown): value is Record<string, unknown> { return !!value && typeof value === "object" && !Array.isArray(value); }
 export function parseHostRequest(value: unknown): HostRequest {
   if (!isRecord(value) || value.jsonrpc !== "2.0" || !(value.id === null || typeof value.id === "string" || (typeof value.id === "number" && Number.isSafeInteger(value.id))) || typeof value.method !== "string") throw new HostRequestError("Invalid JSON-RPC request", -32600);
   if (!isHostMethod(value.method)) throw new HostRequestError("Unknown Host method", -32601);
   if (value.params !== undefined && !isRecord(value.params)) throw new HostRequestError("Host methods require named parameters");
-  return { jsonrpc: "2.0", id: value.id, method: value.method, params: value.params ?? {} };
+  if ((value.forwarded !== undefined && value.forwarded !== true)
+    || (value.targetHostId !== undefined && value.forwarded !== undefined)
+    || ((value.targetHostId !== undefined || value.forwarded) && !isHostForwardMethod(value.method)))
+    throw new HostRequestError("Invalid forwarding target");
+  return { jsonrpc: "2.0", id: value.id, method: value.method, params: value.params ?? {},
+    ...(value.targetHostId !== undefined ? { targetHostId: stringParam(value, "targetHostId", 256) } : {}),
+    ...(value.forwarded ? { forwarded: true } : {}) };
 }
 export function stringParam(params: Readonly<Record<string, unknown>>, name: string, max = 4096): string {
   const value = params[name];
@@ -59,6 +66,7 @@ export * from "./panels";
 export * from "./pairing";
 export * from "./agents";
 export * from "./control";
+export * from "./calls";
 export * from "./session";
 export * from "./settings";
 export * from "./transfer";
@@ -149,7 +157,7 @@ export const HOST_METHOD_SPECS = Object.freeze({
   "tasks.readBackgroundOutput": bridge(sessionRead),
   "tasks.stopBackground": bridge(sessionWrite),
   "approvals.list": rpc<{ sessionId?: string }, readonly R.ApprovalRequest[]>(read),
-  "approvals.decide": rpc<Session.HostApprovalDecideParams, null>(write),
+  "approvals.decide": rpc<Session.HostApprovalDecideParams, Calls.ApprovalReceipt | null>(write),
 
   "files.reference": rpc<Sid & Path, Transfer.HostArtifactInfo>(sessionWrite),
   "files.place": rpc<Desk.FilesPlaceParams, Desk.FilesPlaceResult>(sessionWrite),
@@ -319,7 +327,10 @@ export const HOST_METHOD_SPECS = Object.freeze({
   "hosts.cancelPairing": bridge(write),
   "hosts.remove": bridge(config, "connectionId"),
   "hosts.reconnect": bridge(write, "connectionId"),
-  "hosts.call": Object.freeze({ ...read, kind: "forward", access: "forward" } as const),
+  "peer.request": rpc<Calls.PeerRequest, Calls.PeerResponse>(write),
+  "peer.ready": rpc<Empty, null>(write),
+  "peers.policy": rpc<{ pairingId: string }, Control.PeerPolicy>(read),
+  "peers.setPolicy": rpc<Version & { pairingId: string; policy: Control.PeerPolicy }, Control.PeerPolicy>(config),
   "hosts.handList": bridge(read),
   "hosts.setHandEnabled": bridge(config),
   "hosts.addByCode": bridge(config),
@@ -350,7 +361,7 @@ type BridgeResult<M, R> = [R] extends [void] ? null
   : M extends "agents.detail" ? S.SpaceCallResult<Agents.HostAgentDetail | null>
   : M extends "agents.watch" ? S.SpaceCallResult<Agents.HostAgentRecord[]>
   : R;
-type DirectMethod = Exclude<HostMethod, "hosts.call">;
+type DirectMethod = HostMethod;
 type DirectContract<M extends DirectMethod, T extends Catalog[M] = Catalog[M]> =
   T extends { kind: "rpc" } ? T extends { [signature]?: infer Contract } ? Contract : never
   : T extends { kind: "bridge"; field?: infer F } ? InvokeAt<M> extends InvokeSpec<unknown, unknown>
@@ -363,9 +374,9 @@ type DirectContract<M extends DirectMethod, T extends Catalog[M] = Catalog[M]> =
 type DirectMethods = { [M in DirectMethod]: DirectContract<M> };
 
 /** A user request can cross one service boundary. Connections, control and private callbacks stay local. */
-const LOCAL_DOMAINS = ["hosts", "auth", "desk", "recovery", "devices"] as const;
+const LOCAL_DOMAINS = ["peer", "peers", "hosts", "auth", "desk", "recovery", "devices"] as const;
 const LOCAL_METHODS = [
-  "artifacts.resolvePath", "host.hello", "host.shutdown", "host.restart", "payloads.read", "files.place", "modelConnections.applyRemote",
+  "settings.getListener", "settings.updateListener", "artifacts.resolvePath", "host.hello", "host.shutdown", "host.restart", "payloads.read", "files.place", "modelConnections.applyRemote",
 ] as const satisfies readonly HostMethod[];
 export type HostForwardMethod = Exclude<DirectMethod,
   | `${typeof LOCAL_DOMAINS[number]}.${string}` | typeof LOCAL_METHODS[number]
@@ -381,14 +392,12 @@ export type HostForwardParams<M extends HostForwardMethod = HostForwardMethod> =
       ? Events.HostUnobserveParams & { readonly generation: number }
       : DirectMethods[K]["params"] }
 }[M];
-export type HostForwardResult<M extends HostForwardMethod = HostForwardMethod> = DirectMethods[M]["result"];
-export type HostMethodMap = DirectMethods & {
-  "hosts.call": Signature<HostForwardParams, HostForwardResult>;
-};
+export type HostForwardResult<M extends HostForwardMethod | HostForwardParams = HostForwardMethod> =
+  M extends { method: infer K extends HostForwardMethod } ? DirectMethods[K]["result"]
+    : M extends HostForwardMethod ? HostResult<M> : never;
+export type HostMethodMap = DirectMethods;
 export type HostParams<M extends HostMethod> = HostMethodMap[M]["params"];
-export type HostResult<M extends HostMethod, P extends HostParams<M> = HostParams<M>> =
-  M extends "hosts.call" ? P extends { method: infer Target extends HostForwardMethod } ? HostForwardResult<Target> : never
-  : HostMethodMap[M]["result"];
+export type HostResult<M extends HostMethod, _P extends HostParams<M> = HostParams<M>> = HostMethodMap[M]["result"];
 /** Validated calls keep the method discriminant paired with its parameters. */
 export type HostCall<M extends HostMethod = HostMethod> = {
   [K in M]: { readonly method: K; readonly params: HostParams<K> }

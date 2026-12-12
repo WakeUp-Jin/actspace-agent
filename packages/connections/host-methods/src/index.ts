@@ -3,6 +3,7 @@ import {
   HostError,
   HostRequestError,
   isRecord,
+  type CallExecutor, type PeerIdentity, type PeerRequest, type PeerPolicy, type HandOperation,
   type HostMethod,
   type HostParams,
   type HostResult,
@@ -11,6 +12,8 @@ import {
 
 export const METHODS = "actspace.host.methods";
 export interface Caller {
+  readonly peer?: PeerIdentity;
+  readonly reverse?: (request: PeerRequest) => Promise<unknown>;
   readonly connectionId: string;
   readonly deviceId: string;
   onClose(cleanup: () => void): void;
@@ -27,6 +30,19 @@ export function bindModelRoute(registry: Registry, route: ModelRoute) {
   };
 }
 export interface Registry {
+  capabilities?(): import("@actspace/shared/host-protocol").HostCapabilities;
+  peerDevices?(): PeerIdentity[];
+  peerHand?: {
+    dispatch(peer: PeerIdentity, request: HandOperation, signal: AbortSignal): Promise<unknown>;
+    connected(id: string, online: boolean): void;
+  };
+  peerAccess?: {
+    policy(id: string): PeerPolicy;
+    remove(id: string): void;
+    setExecutor(executor: CallExecutor): void;
+    toolsChanged(): void;
+  };
+  forward?: (input: Readonly<Record<string, unknown>>, caller: Caller) => Promise<unknown>;
   readonly hostId?: string;
   /** Owned by this Host even if two plugins use independently bundled copies of this library. */
   modelRoute?: ModelRoute;
@@ -120,7 +136,7 @@ export function install(registry: Registry, setup: (on: On) => void,
           typeof input.expectedRevision === "string" &&
           (method.startsWith("subscriptions.") ||
             method === "harnessEvolution.setSettings" ||
-            method === "hosts.setHandEnabled" || method === "hosts.remove" ||
+            method === "peers.setPolicy" || method === "hosts.setHandEnabled" || method === "hosts.remove" ||
             method === "plugins.setBundleEnabled")
         ) {
           if (!registry.commitDomain) throw new HostError("MISSING_CAPABILITY", "配置写入服务不可用");

@@ -111,6 +111,8 @@ describe("layout tables", () => {
       harnessEvolutionEval: "harness/evolution/eval",
       harnessEvolutionTasks: "harness/evolution/tasks",
       agents: "agents",
+  peerRoster: "peer-roster",
+  peerCalls: "peer-calls.sqlite",
       spaces: "spaces",
       plugins: "plugins",
       pythonExtensions: "runtime/python-ext",

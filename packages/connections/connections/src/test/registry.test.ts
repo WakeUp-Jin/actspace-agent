@@ -1,9 +1,13 @@
 import { expect, it, vi } from "vitest";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { HOST_LIMITS, HOST_PROTOCOL } from "@actspace/shared/host-protocol";
 import type { Registry } from "@actspace/host-methods";
 import { createConnections } from "../plugin.js";
 
 const versions: string[] = [];
+const routes: (true | undefined)[] = [];
 let releasable = true, observations = 0, pairs = 0;
 vi.mock("ws", async () => {
   const { EventEmitter } = await import("node:events");
@@ -17,9 +21,13 @@ vi.mock("ws", async () => {
       addEventListener = this.on;
       removeEventListener = this.off;
       send(raw: string) {
-        const { id, method, params } = JSON.parse(raw);
-        if (method === "host.hello") versions.push(params.programVersion);
-        if (method === "host.observe") observations++;
+        const { id, method, params, forwarded } = JSON.parse(raw);
+        if (method === "host.hello") {
+          expect(params.serviceHostId).toBe("mac");
+          expect(params.capabilities["peer.request"]).toBe(1);
+          versions.push(params.programVersion);
+        }
+        if (method === "host.observe") { observations++; routes.push(forwarded); }
         if (method === "auth.pair") pairs++;
         const replies: Record<string, unknown> = {
           "host.hello": {
@@ -31,12 +39,15 @@ vi.mock("ws", async () => {
           "auth.pair": { hostId: "server", deviceId: "device", token: "fixture" },
           "auth.resume": { hostId: "server", deviceId: "device" },
           "host.observe": {
-            sourceHostId: "server", sourceEpoch: "e", epoch: "e", subscriptionId: "s", generation: 1, cursor: 0,
+            sourceHostId: "server", sourceEpoch: "e", epoch: "e", subscriptionId: "s", generation: observations, cursor: 0,
           },
           "host.describe": { hostName: "example", capabilities: { hand: false } },
         };
         const data = JSON.stringify({ jsonrpc: "2.0", id, result: replies[method] });
         queueMicrotask(() => this.emit("message", { data }));
+        if (method === "host.observe") queueMicrotask(() => this.emit("message", { data: JSON.stringify({
+          jsonrpc:"2.0",method:"host.event",params:{...replies["host.observe"],cursor:1,value:{kind:"hand-tools-changed",digest:"z"}},
+        }) }));
       }
       close() { this.readyState = 3; }
       terminate() { this.close(); }
@@ -54,6 +65,7 @@ it("uses the injected program version for both hellos and resume, and publishes 
     writes.push(action);
   }
   const registry: Registry = {
+    hostId: "mac",
     add(method, _version, handler) {
       handlers.set(method, handler);
       return () => handlers.delete(method);
@@ -74,8 +86,9 @@ it("uses the injected program version for both hellos and resume, and publishes 
       }
     },
   };
+  const root = await mkdtemp(join(tmpdir(), "registry-"));
   const service = createConnections(registry, {
-    root: process.env.ACTSPACE_HOME!, epoch: "entry", appVersion: "5.7.3",
+    root, epoch: "entry", appVersion: "5.7.3",
     settings: {
       port: () => ({
         readConfig: vi.fn(), get: async () => "fixture",
@@ -103,6 +116,18 @@ it("uses the injected program version for both hellos and resume, and publishes 
     const initialLink = service.remote.generation("server");
     await service.remote.reconnect(connectionId);
     expect(versions).toEqual(Array(5).fill("5.7.3"));
+    const scope = Symbol("view"), scopes = new Set([scope]), events: number[] = [];
+    const off = service.remote.subscribeEvents((_host,event)=>events.push(event.cursor),scopes);
+    await service.remote.call("server","host.observe",{});
+    await service.remote.call("server","host.observe",{},scope,true);
+    expect(routes.slice(-2)).toEqual([undefined, true]);
+    await new Promise(resolve=>setTimeout(resolve,0));
+    expect(events).toEqual([1]);
+    scopes.delete(scope);
+    await service.remote.call("server","host.observe",{},scope);
+    await new Promise(resolve=>setTimeout(resolve,0));
+    expect(events).toEqual([1]);
+    off();
     vi.useFakeTimers();
     const runner = service.agents.remoteServerPort();
     const send = vi.spyOn(service.remote, "call");
@@ -143,5 +168,6 @@ it("uses the injected program version for both hellos and resume, and publishes 
   } finally {
     releasable=true;
     await service.dispose();
+    await rm(root, { recursive: true, force: true });
   }
 });

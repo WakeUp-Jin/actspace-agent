@@ -88,7 +88,16 @@ export class RemoteHandDirectory {
     if (value.kind !== "hand-tools-changed") return;
     const state = this.#hosts.get(hostId);
     if (state === undefined || state.tools?.digest === value.digest) return;
-    void this.#loadTools(hostId, state);
+    this.refresh(hostId);
+  }
+
+  refresh(hostId: string) {
+    const state = this.#hosts.get(hostId);
+    if (!state?.describe?.capabilities.hand) return;
+    delete state.tools;
+    state.toolsState = "loading";
+    this.#notify();
+    void this.#loadTools(hostId, state, ++state.load);
   }
 
   /** Refresh the description on connect, reconnect and live model changes. */
@@ -121,6 +130,7 @@ export class RemoteHandDirectory {
       state.tools = tools; state.toolsState = "ready";
     } catch {
       if (state.load !== expected) return;
+      delete state.tools;
       state.toolsState = "error";
     }
     this.#notify();

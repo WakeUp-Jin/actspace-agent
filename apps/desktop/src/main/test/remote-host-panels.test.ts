@@ -99,6 +99,23 @@ describe("RemotePanels", () => {
     expect(call).toHaveBeenCalledTimes(2);
   });
 
+  it("drops old panel and transcript replies after forgetHost without removing the new read", async () => {
+    const old = Promise.withResolvers(), next = Promise.withResolvers(), transcript = Promise.withResolvers();
+    const request = vi.fn().mockReturnValueOnce(old.promise).mockReturnValueOnce(transcript.promise).mockReturnValueOnce(next.promise);
+    const held = new RemotePanels({ request });
+    const first = held.backgroundTasks(ref), child = held.transcript(ref.hostId, "child");
+    held.forgetHost(ref.hostId);
+    const fresh = held.backgroundTasks(ref);
+    old.resolve(tasksPanel("completed"));
+    await expect(first).rejects.toThrow("服务已断开");
+    transcript.resolve({ window: { events: [] } });
+    await expect(child).rejects.toThrow("服务已断开");
+    const shared = held.backgroundTasks(ref);
+    next.resolve(tasksPanel("running"));
+    for (const result of await Promise.all([fresh, shared])) expect(result[0].status).toBe("running");
+    expect(request).toHaveBeenCalledTimes(3);
+  });
+
   it("forgets a Host's content when it goes away", async () => {
     const { panels: held, call } = panels({ "background-tasks": () => tasksPanel("completed") });
     await held.backgroundTasks(ref);

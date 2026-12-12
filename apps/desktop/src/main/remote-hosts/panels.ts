@@ -3,6 +3,7 @@ import type { SessionEvent, SubagentListItem } from "@actspace/shared";
 import type { DesktopRpc } from "../service";
 import { SubagentActivityBoard } from "../runtime-v2/subagent-activity";
 import { remoteSessionKey } from "./session-router";
+import { fullConversation } from "./projection";
 import type { SessionPanelName, SessionPanelResult, SessionRef } from "@actspace/shared/host-protocol";
 import type { BackgroundBashTaskView, RuntimeSessionObservation } from "@actspace/shared/runtime-v2";
 type PanelOf<N extends SessionPanelName> = Extract<SessionPanelResult, { panel: N }>;
@@ -43,9 +44,13 @@ type Held = { value: SessionPanelResult; at: number; dirty: boolean };
  */
 export class RemotePanels {
   readonly activity = new SubagentActivityBoard();
-  #generation = 0;
+  readonly #hosts = new Map<string, symbol>();
+  #generation(host: string) {
+    if (!this.#hosts.has(host)) this.#hosts.set(host, Symbol());
+    return this.#hosts.get(host)!;
+  }
   clear() {
-    this.#generation++;
+    this.#hosts.clear();
     this.#held.clear();
     this.#inflight.clear();
     this.#versions.clear();
@@ -66,6 +71,9 @@ export class RemotePanels {
   }
   /** Host 断开或移除后，里面的内容不再可信。 */
   forgetHost(hostId: string): void {
+    this.#hosts.delete(hostId);
+    for (const key of this.#inflight.keys()) if (key.startsWith(`${hostId}\0`)) this.#inflight.delete(key);
+    for (const key of this.#versions.keys()) if (key.startsWith(`${hostId}\0`)) this.#versions.delete(key);
     for (const key of [...this.#held.keys()]) if (key.startsWith(`${hostId}\0`)) this.#held.delete(key);
     for (const key of [...this.#transcripts.keys()]) if (key.startsWith(`${hostId}\0`)) this.#transcripts.delete(key);
   }
@@ -82,20 +90,13 @@ export class RemotePanels {
   async transcript(hostId: string, childSessionId: string): Promise<SessionEvent[]> {
     const key = `${hostId}\0${childSessionId}`, held = this.#transcripts.get(key);
     if (held && this.now() - held.at < TRANSCRIPT_MIN_INTERVAL_MS) return held.events;
-    const generation = this.#generation;
-    const observation = await this.hosts.request("sessions.page", { sessionId: childSessionId }, hostId);
-    const pages = [observation.window?.events ?? []];
-    let beforeSeq = observation.window?.beforeSeq;
-    while (beforeSeq != null && beforeSeq > 0 && generation === this.#generation) {
-      const previous = await this.hosts.request("sessions.page", { sessionId: childSessionId, beforeSeq }, hostId);
-      if (!previous.window?.events.length) break;
-      pages.push(previous.window.events);
-      const next = previous.window.beforeSeq;
-      if (next != null && next >= beforeSeq) throw new Error("会话分页游标未前进");
-      beforeSeq = next;
-    }
-    if (generation !== this.#generation) throw new Error("服务已断开");
-    const events = observation.window ? projectSubagentTranscript(observation.snapshot, pages.reverse().flat()) : [];
+    const generation = this.#generation(hostId);
+    const observation = await fullConversation(beforeSeq => {
+      if (generation !== this.#hosts.get(hostId)) throw new Error("服务已断开");
+      return this.hosts.request("sessions.page", { sessionId: childSessionId, ...(beforeSeq === undefined ? {} : { beforeSeq }) }, hostId);
+    });
+    if (generation !== this.#hosts.get(hostId)) throw new Error("服务已断开");
+    const events = remoteSubagentTranscript(observation);
     this.#transcripts.delete(key);
     if (this.#transcripts.size >= CACHE_LIMIT) this.#transcripts.delete(this.#transcripts.keys().next().value!);
     this.#transcripts.set(key, { events, at: this.now() });
@@ -108,11 +109,11 @@ export class RemotePanels {
     const pending = this.#inflight.get(key);
     if (pending) return pending;
     const version = this.#versions.get(base) ?? 0;
-    const generation = this.#generation;
+    const generation = this.#generation(ref.hostId);
     this.#versions.set(base, version);
     const operation = (async () => {
       const value = await this.hosts.request("sessions.panel", { sessionId: ref.sessionId, panel }, ref.hostId);
-      if (generation !== this.#generation) throw new Error("服务已断开");
+      if (generation !== this.#hosts.get(ref.hostId)) throw new Error("服务已断开");
       if (value.panel !== panel) throw new Error("Host answered another panel");
       this.#held.delete(key);
       if (this.#held.size >= CACHE_LIMIT) this.#held.delete(this.#held.keys().next().value!);
@@ -120,7 +121,7 @@ export class RemotePanels {
       this.#held.set(key, { value, at: this.now(), dirty: (this.#versions.get(base) ?? 0) !== version });
       return value;
     })().finally(() => {
-      if (generation !== this.#generation) return;
+      if (generation !== this.#hosts.get(ref.hostId)) return;
       this.#inflight.delete(key);
       if (![...this.#inflight.keys()].some(k => k.startsWith(base))) this.#versions.delete(base);
     });

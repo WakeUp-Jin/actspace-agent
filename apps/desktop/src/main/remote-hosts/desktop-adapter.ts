@@ -1,7 +1,7 @@
 import { dialog } from "electron";
 import { DEFAULT_AGENT_ID, ENGLISH_LEARNING_CHANNELS, type AgentRecord, type SpaceCallResult } from "@actspace/shared";
 import { desktopBridgeContract as contract } from "@actspace/shared/desktop-bridge";
-import { HOST_IPC, type HostEvent, type HostHello } from "@actspace/shared/host-protocol";
+import { HOST_IPC, isRecord, type HostEvent, type HostHello } from "@actspace/shared/host-protocol";
 import { RUNTIME_FIXED_RENDERER_CHANNELS } from "@actspace/shared/runtime-v2";
 import { registerNative, type NativeOptions } from "../ipc/native";
 import { createIpcRegistrar } from "../ipc/registry";
@@ -9,6 +9,7 @@ import { registerDirect } from "../ipc/direct";
 import { Approvals } from "./approvals";
 import { Observations } from "./observations";
 import { registerSessions } from "./sessions";
+import { RemoteSessionCache } from "./session-cache";
 import { RemotePanels } from "./panels";
 import { RemoteArtifacts } from "./artifacts";
 import { RemoteSessionRouter, remoteSessionKey, sessionRef } from "./session-router";
@@ -29,7 +30,9 @@ export function registerFixedRendererIpc(options: Options) {
   const ipc = createIpcRegistrar({ getWindow: getMainWindow });
   const send = (channel: string, payload: unknown) => getMainWindow()?.webContents.send(channel, payload);
   const approvals = new Approvals(rpc, send), panels = new RemotePanels(rpc);
-  const observations = new Observations(rpc, { send, approvals: (host, value) => approvals.publish(host, value),
+  const cache = new RemoteSessionCache(rpc, roots.desktopRoot);
+  const observations = new Observations(rpc, { send, snapshot: (host, id, value) => cache.snapshot(host, id, value),
+    approvals: (host, value) => approvals.publish(host, value),
     child: event => panels.activity.accept(event), invalidate: ref => panels.invalidate(ref) });
   const router = new RemoteSessionRouter(rpc);
   const topics = new HostTopics(rpc, (host, snapshot) => {
@@ -41,10 +44,10 @@ export function registerFixedRendererIpc(options: Options) {
   const speech = new SpeechReceiver(rpc, options.speech);
   const requestQuickOpen = registerNative(ipc, options, files);
   const unsubscribe = settings.subscribeV4Changes(value => send(RUNTIME_FIXED_RENDERER_CHANNELS.settingsChangedV4, value));
-  let agents = false, list = false, restart = false, hostSubscription = "";
+  let agents = false, list = false, restart = false, hostSubscription = "", connection = 0;
   const spaces = new Set<string>();
-  registerDirect(ipc, rpc);
-  registerSessions(ipc, rpc);
+  registerDirect(ipc, rpc, cache);
+  registerSessions(ipc, rpc, cache);
   async function relaunch() {
     const hello = options.hello();
     if (!hello) throw new Error("本机服务未连接");
@@ -85,13 +88,32 @@ export function registerFixedRendererIpc(options: Options) {
   ipc.handle(contract.approvals.listPending, input => approvals.list(input?.sessionId));
   ipc.handle(contract.approvals.submit, input => approvals.decide(input));
   ipc.handle(contract.agents.list, async input => visibleAgents(await rpc.request("agents.list", input ?? {})));
-  ipc.handle(contract.agents.watch, async enabled => {
+  function watchAgents(enabled: boolean) {
     agents = enabled;
-    return visibleAgents(await rpc.request("agents.watch", { enabled }));
+    const request = () => rpc.request("agents.watch", { enabled });
+    if (!enabled) return rpc.stop("agents", request);
+    rpc.cancelStop("agents");
+    return request();
+  }
+  function watchList(enabled: boolean) {
+    list = enabled;
+    const request = () => rpc.request("spaces.watchList", { enabled });
+    if (!enabled) return rpc.stop("spaces", request);
+    rpc.cancelStop("spaces");
+    return request();
+  }
+  function unobserve(spaceId: string) {
+    spaces.delete(spaceId);
+    return rpc.stop("space:" + spaceId, () => rpc.request("spaces.unobserve", { spaceId }));
+  }
+  ipc.handle(contract.agents.watch, async enabled => visibleAgents(await watchAgents(enabled)));
+  ipc.handle(contract.spaces.watchList, watchList);
+  ipc.handle(contract.spaces.observe, spaceId => {
+    rpc.cancelStop("space:" + spaceId);
+    spaces.add(spaceId);
+    return rpc.request("spaces.observe", { spaceId });
   });
-  ipc.handle(contract.spaces.watchList, enabled => { list = enabled; return rpc.request("spaces.watchList", { enabled }); });
-  ipc.handle(contract.spaces.observe, spaceId => { spaces.add(spaceId); return rpc.request("spaces.observe", { spaceId }); });
-  ipc.handle(contract.spaces.unobserve, spaceId => { spaces.delete(spaceId); return rpc.request("spaces.unobserve", { spaceId }); });
+  ipc.handle(contract.spaces.unobserve, unobserve);
   ipc.handle(contract.settings.getV4, () => settings.get());
   ipc.handle(contract.settings.updateV4, input => settings.update(input));
   ipc.handle(contract.settings.get, () => settings.legacy());
@@ -115,7 +137,29 @@ export function registerFixedRendererIpc(options: Options) {
   });
   ipc.handle(contract.englishLearning.previewSpeech, () => rpc.request("englishLearning.previewSpeech", {}));
   ipc.handle(contract.hosts.activate, id => observations.activate(id));
-  ipc.handle(contract.hosts.call, input => rpc.forward(input, undefined));
+  const forwarded = new Map<string, { host: string; generation: number; method: "sessions.unobserve" | "host.unobserve" }>();
+  let renderer = 0;
+  ipc.handle(contract.hosts.call, async input => {
+    const { hostId, method, params } = input;
+    if (method === "sessions.unobserve" || method === "host.unobserve") {
+      const current = forwarded.get(params.subscriptionId);
+      if (current?.host === hostId && current.method === method && current.generation === params.generation)
+        forwarded.delete(params.subscriptionId);
+      await rpc.release(hostId, params, method);
+      return null;
+    }
+    const socket = connection, owner = renderer;
+    const value = await rpc.forward(input, undefined);
+    if (socket === connection && (method === "sessions.observe" || method === "host.observe") &&
+        isRecord(value) && "subscriptionId" in value && "generation" in value &&
+        typeof value.subscriptionId === "string" && typeof value.generation === "number") {
+      const stop = method === "sessions.observe" ? "sessions.unobserve" : "host.unobserve";
+      const { subscriptionId, generation } = value;
+      if (owner !== renderer) void rpc.release(hostId, { subscriptionId, generation }, stop).catch(() => {});
+      else forwarded.set(subscriptionId, { host: hostId, generation, method: stop });
+    }
+    return value;
+  });
   ipc.handle(contract.hosts.preview, input => files.safePreview(input, input.artifactId));
   ipc.handle(contract.hosts.download, input => files.save(input, input.artifactId));
   ipc.handle(contract.hosts.setModel, async input => {
@@ -124,32 +168,40 @@ export function registerFixedRendererIpc(options: Options) {
   });
 
   function reset() {
+    renderer++;
     approvals.clear();
     observations.select([]);
     observations.activate(null);
-    if (agents) void rpc.request("agents.watch", { enabled: false }).catch(() => {});
-    if (list) void rpc.request("spaces.watchList", { enabled: false }).catch(() => {});
-    for (const spaceId of spaces) void rpc.request("spaces.unobserve", { spaceId }).catch(() => {});
-    spaces.clear();
-    agents = list = false;
+    if (agents) void watchAgents(false).catch(() => {});
+    if (list) void watchList(false).catch(() => {});
+    for (const spaceId of spaces) void unobserve(spaceId).catch(() => {});
+    for (const [subscriptionId, ref] of forwarded)
+      void rpc.release(ref.host, { subscriptionId, generation: ref.generation }, ref.method).catch(() => {});
+    forwarded.clear();
   }
-  async function recover() {
+  async function recover(current: () => boolean) {
     const status = await rpc.request("recovery.status", {});
-    if (!status.failure) return;
+    if (!current() || !status.failure) return;
     const { pluginId, message } = status.failure;
     const buttons = ["取消", ...(pluginId ? ["停用插件并重启"] : []), ...(status.lastGoodRevision ? ["恢复上次配置并重启"] : [])];
     const { response } = await dialog.showMessageBox({ type: "error", message, buttons, cancelId: 0, defaultId: 0 });
-    if (!response) return;
+    if (!current() || !response) return;
     const expectedRevision = status.revision;
     if (pluginId && response === 1) await rpc.request("recovery.disable", { pluginId, expectedRevision });
     else await rpc.request("recovery.rollback", { expectedRevision });
-    await relaunch();
+    if (current()) await relaunch();
   }
   async function connected(hello: HostHello) {
-    if (hello.state === "blocked") { void recover().catch(e => dialog.showErrorBox("恢复失败", e.message)); return; }
+    const socket = connection, epoch = hello.epoch;
+    if (hello.state === "blocked") {
+      const current = () => socket === connection && options.hello()?.epoch === epoch && options.hello()?.state === "blocked";
+      void recover(current).catch(e => { if (current()) dialog.showErrorBox("恢复失败", e.message); });
+      return;
+    }
     const position = await rpc.request("host.observe", {});
+    if (socket !== connection) return;
     hostSubscription = position.subscriptionId;
-    observations.online(hello.epoch);
+    if (!observations.isOnline) observations.online(hello.epoch);
     approvals.snapshot("", position.snapshot.approvals);
     void topics.refresh().catch(error => options.log("服务器列表读取失败", { message: error.message }));
     if (agents) { await rpc.request("agents.watch", { enabled: true }); send(RUNTIME_FIXED_RENDERER_CHANNELS.agentsChanged, { type: "resync" }); }
@@ -173,19 +225,24 @@ export function registerFixedRendererIpc(options: Options) {
           if (inner.kind === "approvals") approvals.publish(hostId, inner);
           if (inner.kind === "activity") observations.changed(key(inner.sessionId));
           if (inner.kind === "sessions-changed") observations.changed("");
-        } else observations.accept(event);
+        } else {
+          observations.accept(event);
+          const ref = forwarded.get(event.subscriptionId);
+          if (!ref || ref.host !== hostId || ref.generation !== event.generation) return;
+        }
         return send(HOST_IPC.event, value.payload);
       }
       case "speechReady": void speech.receive(value.payload).catch(e => options.log("speech failed", { message: e.message })); return;
       case "settingsChanged": return settings.notify(value.payload.revision, value.payload.changedNamespaces);
       case "agentsChanged":
+        if (!agents) return;
         if (value.payload.type === "change") {
           const change = value.payload.change;
           if ((change.type === "removed" ? change.agentId : change.agent.id) === DEFAULT_AGENT_ID) return;
         }
         return send(RUNTIME_FIXED_RENDERER_CHANNELS.agentsChanged, value.payload);
-      case "spacesChanged": return send(RUNTIME_FIXED_RENDERER_CHANNELS.spacesChanged, value.payload);
-      case "spaceChanged": return send(RUNTIME_FIXED_RENDERER_CHANNELS.spaceChanged, value.payload);
+      case "spacesChanged": if (list) send(RUNTIME_FIXED_RENDERER_CHANNELS.spacesChanged, value.payload); return;
+      case "spaceChanged": if (spaces.has(value.payload.spaceId)) send(RUNTIME_FIXED_RENDERER_CHANNELS.spaceChanged, value.payload); return;
       case "reviewChanged": return send(RUNTIME_FIXED_RENDERER_CHANNELS.reviewChanged, value.payload);
       case "harnessEvolutionChanged": return send(RUNTIME_FIXED_RENDERER_CHANNELS.harnessEvolutionChanged, value.payload);
       case "englishLearningStateChanged": return send(ENGLISH_LEARNING_CHANNELS.stateChanged, value.payload);
@@ -200,6 +257,7 @@ export function registerFixedRendererIpc(options: Options) {
       case "resync-required": {
         const hello = options.hello();
         hostSubscription = "";
+        void rpc.release("", notification, "host.unobserve").catch(() => {});
         observations.changed("", { kind: "resync-required", reason: "runtime-changed" });
         if (hello) void connected(hello).catch(error => options.log("重新订阅失败", { message: error.message }));
         return;
@@ -207,6 +265,8 @@ export function registerFixedRendererIpc(options: Options) {
     }
   }
   function disconnected() {
+    connection++;
+    forwarded.clear();
     hostSubscription = "";
     observations.offline();
     topics.clear();

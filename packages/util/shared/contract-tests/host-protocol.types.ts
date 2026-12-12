@@ -1,6 +1,6 @@
 // Compiled only by typecheck. A widened or lost signature must fail even when nobody calls it yet.
 import type {
-  ClientSettingsUpdate, HostCall, HostForwardParams, HostHello, HostMethod, HostMethodRegistration,
+  ClientSettingsUpdate, HostCall, HostForwardParams, HostHello, HostMethod, HostForwardResult, HostMethodRegistration,
   HostNotification, HostParams, HostResult, HostSubscriptionKey, ServiceSettingsSnapshot,
 } from "../src/host-protocol";
 import type { DesktopBridgeContract, SpecOutput } from "../src/desktop-bridge";
@@ -24,20 +24,20 @@ export type WatchResult = Expect<Equal<HostResult<"agents.watch">,
   import("../src").SpaceCallResult<import("../src/host-protocol").HostAgentRecord[]>>>;
 export type WatchProjectionFitsBridge = Expect<HostResult<"agents.watch"> extends SpecOutput<DesktopBridgeContract["agents"]["watch"]> ? true : false>;
 export type ForwardedResult = Expect<Equal<
-  HostResult<"hosts.call", HostForwardParams<"settings.getV4">>, ServiceSettingsSnapshot
+  HostForwardResult<HostForwardParams<"settings.getV4">>, ServiceSettingsSnapshot
 >>;
 export type HelloResult = Expect<Equal<HostResult<"host.hello">, HostHello>>;
 type Children = Extract<HostResult<"sessions.panel">, { panel: "subagents" }>;
 export type PanelFacts = Expect<Equal<Pick<Children, "childFacts">, {
   readonly childFacts?: Readonly<Record<string, { readonly model?: string; readonly totalTokens?: number; readonly activity?: string }>>;
 }>>;
-export type ForwardedChildren = Expect<Equal<Extract<HostResult<"hosts.call", HostForwardParams<"sessions.panel">>, { panel: "subagents" }>, Children>>;
+export type ForwardedChildren = Expect<Equal<Extract<HostForwardResult<HostForwardParams<"sessions.panel">>, { panel: "subagents" }>, Children>>;
 declare function acceptChildFacts(facts: Children["childFacts"]): void;
 // @ts-expect-error Token counts must be numbers on the wire.
 acceptChildFacts({ child: { totalTokens: "10" } });
 
 declare function call(value: HostCall): void;
-declare function forward(value: HostParams<"hosts.call">): void;
+declare function forward(value: HostForwardParams): void;
 declare function client(value: ClientSettingsUpdate): void;
 declare function notify(value: HostNotification): void;
 declare function track(value: HostSubscriptionKey): void;
@@ -90,7 +90,7 @@ export const wrongHandler: HostMethodRegistration<"agents.get", object>["handle"
 
 export type BridgeResultIsTyped = Expect<Equal<Untyped<SpecOutput<DesktopBridgeContract["hosts"]["call"]>>, false>>;
 export type ProxySnapshotHasOrigin = Expect<Equal<
-  Pick<HostResult<"hosts.call", HostForwardParams<"sessions.observe">>, "sourceHostId" | "sourceEpoch" | "epoch" | "cursor" | "generation">,
+  Pick<HostForwardResult<HostForwardParams<"sessions.observe">>, "sourceHostId" | "sourceEpoch" | "epoch" | "cursor" | "generation">,
   { sourceHostId: string; sourceEpoch: string; epoch: string; cursor: number; generation: number }
 >>;
 
@@ -171,7 +171,7 @@ export type NoVoidResults = ExpectNever<{ [M in HostMethod]: undefined extends H
 // @ts-expect-error JSON-RPC must serialize the result, including an empty acknowledgement
 export const missingAck: HostResult<"hosts.reconnect"> = undefined;
 // @ts-expect-error returning a cancellation ack for every method violates the target-specific result
-export const badProxy: HostMethodRegistration<"hosts.call", object>["handle"] = () => null;
+export const badProxy: <P extends HostForwardParams>(p: P) => HostForwardResult<P> = () => null;
 // @ts-expect-error the bridge handler must also return the requested method's result
 export const badBridgeProxy: import("../src/desktop-bridge").HostCallHandler<object> = () => null;
 declare const preload: import("../src/desktop-bridge").DesktopPreloadBridge;

@@ -224,3 +224,24 @@ describe("disconnect", () => {
     } finally { vi.useRealTimers(); }
   });
 });
+
+it("uses the live pairing ceiling in evaluate and call, independently for each service", async () => {
+  const { service, fake } = setup();
+  const request = call({ permissionMode: "full-access" });
+  let mode: HandCallParams["permissionMode"] = "full-access";
+  const allowed = () => mode;
+  await service.evaluate("A", request, allowed);
+  expect(fake.calls.at(-1)?.environment.permissionMode).toBe("full-access");
+  const running = service.call("A", request, allowed);
+  await until(() => fake.calls.length === 2);
+  const stage = fake.calls.at(-1)!;
+  expect(stage.environment.permissionMode).toBe("full-access");
+  expect(stage.environment.isToolAllowedNow?.("bash")).toBe(true);
+  mode = "default";
+  expect(stage.environment.isToolAllowedNow?.("bash")).toBe(false);
+  stage.finish();
+  await running;
+  await service.evaluate("B", request, () => "default");
+  expect(fake.calls.at(-1)?.environment.permissionMode).toBe("default");
+  service.dispose();
+});

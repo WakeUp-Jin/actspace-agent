@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { stringParam } from "@actspace/shared/host-protocol";
 
-import { defineHostPlugin, fields } from "./plugin.js";
+import { defineHostPlugin, fields, isHandSession } from "./plugin.js";
 import { sideChatParentId, isDelegatedSession } from "@actspace/shared/session-list-page";
 
 export const sideChatPlugin = defineHostPlugin("sideChat", ({ add, options }) => {
@@ -16,7 +16,7 @@ export const sideChatPlugin = defineHostPlugin("sideChat", ({ add, options }) =>
     fields(params, ["parentSessionId"]);
     const parent = stringParam(params, "parentSessionId", 128);
     const items = await app.listSessions();
-    return items.filter(item => !item.metadata.archived && sideChatParentId(item.lineage) === parent)
+    return items.filter(item => !item.metadata.archived && !isHandSession(options, item.sessionId) && sideChatParentId(item.lineage) === parent)
       .sort((a,b) => a.createdAt.localeCompare(b.createdAt)).map(item => {
         const agentRunCount = item.completedTurnCount ?? 0;
         return {

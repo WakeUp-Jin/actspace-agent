@@ -1,6 +1,8 @@
 import { provideService, requireService, serviceKey, type CordisContext } from "@actspace/cordis-adapter";
 import { METHODS, bindModelRoute, install, type Registry } from "@actspace/host-methods";
 import { HostError, type HostResult, type ServiceSettingsV4 } from "@actspace/shared/host-protocol";
+import { PeerLinks } from "./peers.js";
+import { PeerCalls } from "./calls.js";
 import { Forwarding } from "./forward.js";
 import { RemoteHandDirectory } from "./hand-directory.js";
 import { applyModel, buildHostModelSources, settingsSources } from "./model-sources.js";
@@ -34,17 +36,38 @@ export interface ConnectionOptions {
   services?(): ServerAgentServices;
 }
 export function createConnections(methods: Registry, options: ConnectionOptions) {
+  if (methods.forward) throw new Error("Duplicate forwarding route");
   const settings = options.settings;
-  const remote = new RemoteHostRegistry(settings.port("remote"), options.appVersion);
+  const credentials = settings.port("remote");
+  const peers = new PeerLinks(methods, credentials);
+  const calls = new PeerCalls(options.root, peers, () => options.services?.().roster, () => methods.capabilities?.() ?? {});
+  const access: NonNullable<Registry["peerAccess"]> = {
+    policy: id => peers.policy(id),
+    remove: id => peers.remove(id),
+    setExecutor: executor => calls.setExecutor(executor),
+    toolsChanged: () => peers.toolsChanged(),
+  };
+  methods.peerAccess = access;
+  const remote = new RemoteHostRegistry(credentials, options.appVersion, peers);
   const hands = new RemoteHandDirectory();
+  peers.onToolsChanged = peer => {
+    if (peer.direction === "acceptor") hands.refresh(peer.hostId);
+  };
   const agents = new ServerAgents({ services: options.services ?? (() => ({})) });
-  const forwarding = new Forwarding(remote, methods, options.epoch);
+  const forwarding = new Forwarding({
+    generation: host => remote.generation(host),
+    supports: (host, method) => remote.supports(host, method),
+    subscribe: listener => remote.subscribe(listener),
+    subscribeEvents: (listener, scopes) => remote.subscribeEvents(listener, scopes),
+    call: (host, method, params, scope) => remote.call(host, method, params, scope, true),
+  }, methods, options.epoch);
   hands.attach(remote);
   agents.attach(remote, hands);
   hands.setHandSpaces((id) => agents.handSpacesOf(id));
   const owners = new Map<string, string>();
+  const profileReady = () => { agents.profileReady(); calls.start(); };
   const listeners = [
-    ...(methods.onProfileReady ? [methods.onProfileReady(() => agents.profileReady())] : []),
+    ...(methods.onProfileReady ? [methods.onProfileReady(profileReady)] : []),
     remote.subscribe(() => methods.publish({ kind: "hostsChanged", payload: remote.list() })),
     remote.subscribePairing((payload) => {
       const owner = owners.get(payload.requestId);
@@ -100,24 +123,29 @@ export function createConnections(methods: Registry, options: ConnectionOptions)
       methods.publish({ kind: "hostModelProgress", payload }, c.connectionId),
     ),
   );
-  const off = methods.add("hosts.call", 1, (p, c) => forwarding.call(p, c));
+  const route = forwarding.call.bind(forwarding);
+  methods.forward = route;
   return {
-    remote,
+    remote, peers, calls,
     hands,
     agents,
     async open() {
+      await peers.open();
       await remote.open();
     },
-    profileReady: () => agents.profileReady(),
+    profileReady,
     async dispose() {
       unbind();
-      off();
+      if (methods.forward === route) delete methods.forward;
       remove();
       for (const stop of listeners) stop();
       agents.dispose();
       hands.dispose();
       await forwarding.dispose();
       await remote.dispose();
+      if (methods.peerAccess === access) delete methods.peerAccess;
+      await calls.dispose();
+      peers.dispose();
     },
   };
 }

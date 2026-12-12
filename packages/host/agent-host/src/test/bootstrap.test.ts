@@ -164,7 +164,7 @@ async function connect(port: number) {
   const ws = new WebSocket(`ws://127.0.0.1:${port}/rpc`);
   await new Promise<void>((resolve, reject) => { ws.once("open", resolve); ws.once("error", reject); });
   let next = 0;
-  const call = (method: string, params: unknown = {}) => new Promise<any>((resolve, reject) => {
+  const call = (method: string, params: unknown = {}, route?: { targetHostId?: string; forwarded?: true }) => new Promise<any>((resolve, reject) => {
     const id = ++next;
     const listener = (data: Buffer) => {
       const reply = JSON.parse(data.toString());
@@ -172,7 +172,7 @@ async function connect(port: number) {
       ws.off("message", listener);
       if (reply.error) reject(Object.assign(new Error(reply.error.message), reply.error.data)); else resolve(reply.result);
     };
-    ws.on("message", listener); ws.send(JSON.stringify({ jsonrpc: "2.0", id, method, params }));
+    ws.on("message", listener); ws.send(JSON.stringify({ jsonrpc: "2.0", id, method, params, ...route }));
   });
   const hello = await call("host.hello", { protocol: "actspace-host/2", programVersion: "another-version", capabilities: {} });
   return { call, hello, ws };
@@ -246,7 +246,7 @@ it("allows authenticated direct control but rejects forwarding that same authori
   const cfg = await config(), { r } = runtime();
   const forwarded = vi.fn(async () => ({ forwarded: true }));
   const host = await bootstrapHost(cfg, { log() {}, bootRuntime: async ({ registry }) => {
-    registry.add("hosts.call", 1, forwarded);
+    registry.forward = forwarded;
     return r;
   } });
   const { call, ws } = await connect(host.port);
@@ -256,7 +256,10 @@ it("allows authenticated direct control but rejects forwarding that same authori
     expect((await call("devices.list"))[0].id).toBe(device.deviceId);
     const status = await call("recovery.status");
     expect(status.state).toBe("ready");
-    const send = (method: string) => call("hosts.call", { method, hostId: "remote", params: {} });
+    const send = (method: string) => call(method, {}, { targetHostId: "remote" });
+    await expect(call("sessions.list", {}, { targetHostId: "remote", forwarded: true })).rejects.toThrow();
+    await expect(call("sessions.list", {}, { forwarded: true })).rejects.toMatchObject({ kind: "FORBIDDEN" });
+    await expect(call("hosts.call", { method: "sessions.list", hostId: "remote", params: {} })).rejects.toThrow();
     for (const method of ["devices.list", "recovery.status", "recovery.disable", "host.restart", "host.shutdown"]) {
       await expect(send(method)).rejects.toThrow("Invalid forwarding target");
     }

@@ -2,12 +2,17 @@ import { randomUUID } from "node:crypto";
 import { DEFAULT_AGENT_ID, serverAgentId, type SessionListItem, type SessionListPageInput } from "@actspace/shared";
 import { isDelegatedSession, sideChatParentId } from "@actspace/shared/session-list-page";
 import type { RuntimeSessionProjectionInput, RuntimeSessionListItem } from "@actspace/shared/runtime-v2";
-import type { HostConnection } from "@actspace/shared/host-protocol";
+import { isRecord, type HostConnection } from "@actspace/shared/host-protocol";
 import type { DesktopRpc } from "../service";
 import type { IpcRegistrar } from "../ipc/registry";
 import { desktopBridgeContract as contract } from "@actspace/shared/desktop-bridge";
 import { sessionRef, remoteSessionKey } from "./session-router";
-import { desktopRemoteObservation, desktopRemotePage } from "./projection";
+import { desktopRemoteObservation, desktopRemotePage, fullConversation } from "./projection";
+import type { RemoteSessionCache } from "./session-cache";
+
+export function missingSession(error: unknown) {
+  return isRecord(error) && error.kind === "NOT_FOUND" && error.message === "Session not found";
+}
 
 function decorate(item: SessionListItem, host?: HostConnection): SessionListItem {
   if (!host) return item;
@@ -28,10 +33,10 @@ function listItem(item: RuntimeSessionListItem): SessionListItem {
 }
 function order(a: SessionListItem, b: SessionListItem) { return b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id); }
 
-export function registerSessions(ipc: IpcRegistrar, rpc: DesktopRpc) {
+export function registerSessions(ipc: IpcRegistrar, rpc: DesktopRpc, cache: RemoteSessionCache) {
   async function observe(input: RuntimeSessionProjectionInput) {
     const { hostId, sessionId } = sessionRef(input.sessionId);
-    return desktopRemoteObservation(hostId, await rpc.request("sessions.page", { ...input, sessionId }, hostId));
+    return desktopRemoteObservation(hostId, await cache.read("sessions.page", { ...input, sessionId }, hostId));
   }
   async function page(input: RuntimeSessionProjectionInput) { return desktopRemotePage("", await observe(input)); }
   async function update(id: string, patch: import("@actspace/shared/host-protocol").HostParams<"sessions.update">["patch"]) {
@@ -40,8 +45,8 @@ export function registerSessions(ipc: IpcRegistrar, rpc: DesktopRpc) {
   }
   ipc.handle(contract.sessions.list, async (input = {}) => {
     const hosts = await rpc.request("hosts.list", {});
-    const lists = await Promise.all([undefined, ...hosts.filter(h => h.state === "connected")].map(async host => {
-      const list = await rpc.request("sessions.list", {}, host?.hostId).catch(error => { if (!host) throw error; return []; });
+    const lists = await Promise.all([undefined, ...hosts].map(async host => {
+      const list = await cache.read("sessions.list", {}, host?.hostId ?? "", host).catch(error => { if (!host) throw error; return []; });
       return list.filter(i => i.metadata.archived === !!input.archived && !isDelegatedSession(i.lineage) && !i.harnessEngineer && !i.space)
         .map(i => decorate(listItem(i), host));
     }));
@@ -52,21 +57,29 @@ export function registerSessions(ipc: IpcRegistrar, rpc: DesktopRpc) {
     const cursor = after && sessionRef(after);
     if (cursor && cursor.hostId !== (hostId ?? "")) throw new Error("会话游标与主机不匹配");
     const query = { ...filter, ...(cursor ? { after: cursor.sessionId } : {}) };
-    if (!hostId && (filter.workspaceRoot !== undefined || cursor)) return rpc.request("sessions.browse", query);
-    const hosts = (await rpc.request("hosts.list", {})).filter(h => h.state === "connected" && (!hostId || hostId === h.hostId));
-    const parts = await Promise.all((hostId ? hosts : [undefined, ...hosts]).map(async host => {
-      const result = await rpc.request("sessions.browse", query, host?.hostId).catch(error => {
-        if (!host || hostId) throw error;
-        return { items: [], groups: [], indexing: false, failed: 1 };
-      });
-      return { ...result, items: result.items.map(i => decorate(i, host)), groups: result.groups.map(g => host ? { ...g, hostId: host.hostId } : g) };
-    }));
-    return { items: parts.flatMap(p => p.items).sort(order), groups: parts.flatMap(p => p.groups),
+    if (!hostId && (filter.search !== undefined || filter.workspaceRoot !== undefined || cursor)) return rpc.request("sessions.browse", query);
+    const hosts = await rpc.request("hosts.list", {});
+    async function remote(host: HostConnection) {
+      const result = await cache.read("sessions.browse", query, host.hostId, host);
+      return { ...result, items: result.items.map(i => decorate(i, host)), groups: result.groups.map(g => ({ ...g, hostId: host.hostId })),
+        ...(result.nextCursor ? { nextCursor: remoteSessionKey({ hostId: host.hostId, sessionId: result.nextCursor }) } : {}) };
+    }
+    if (hostId) {
+      const host = hosts.find(h => h.hostId === hostId);
+      if (!host) throw new Error("主机已移除");
+      return remote(host);
+    }
+    const parts = await Promise.all([rpc.request("sessions.browse", query), ...hosts.map(host =>
+      remote(host).catch(() => ({ items: [], groups: [], indexing: false, failed: host.state === "connected" ? 1 : 0 })))]);
+    return { ...parts[0], items: parts.flatMap(p => p.items).sort(order), groups: parts.flatMap(p => p.groups),
       indexing: parts.some(p => p.indexing), failed: parts.reduce((sum, p) => sum + p.failed, 0) };
   });
   ipc.handle(contract.sessions.get, async input => {
-    try { return await page(input); } catch (error) {
-      if (error instanceof Error && /session not found/i.test(error.message)) return null;
+    try {
+      const value = await fullConversation(beforeSeq => observe(beforeSeq === undefined ? input : { ...input, beforeSeq }));
+      return desktopRemotePage("", value);
+    } catch (error) {
+      if (missingSession(error)) return null;
       throw error;
     }
   });
@@ -86,7 +99,7 @@ export function registerSessions(ipc: IpcRegistrar, rpc: DesktopRpc) {
   });
   ipc.handle(contract.sessions.fork, async input => {
     const { hostId, sessionId } = sessionRef(input.sessionId);
-    const boundary = input.turnId ? { turnId: input.turnId } : { boundarySeq: (await observe({ sessionId: input.sessionId })).snapshot.throughJournalSeq };
+    const boundary = input.turnId ? { turnId: input.turnId } : { boundarySeq: (await rpc.request("sessions.page", { sessionId }, hostId)).snapshot.throughJournalSeq };
     const result = await rpc.request("sessions.fork", { sessionId, ...boundary, newSessionId: randomUUID() }, hostId);
     return page({ sessionId: remoteSessionKey({ hostId, sessionId: result.sessionId }) });
   });
@@ -95,9 +108,17 @@ export function registerSessions(ipc: IpcRegistrar, rpc: DesktopRpc) {
   ipc.handle(contract.sessions.rename, async ({ sessionId, title }) => { await update(sessionId, { title }); return { ok: true }; });
   ipc.handle(contract.sessions.setPermissionMode, async ({ sessionId, mode }) => { await update(sessionId, { permissionMode: mode }); return { ok: true, mode }; });
   ipc.handle(contract.sessions.setAgentMode, async ({ sessionId, mode, expectedRevision }) => {
-    const revision = expectedRevision ?? (await observe({ sessionId })).snapshot.agentModeRevision ?? 0;
-    const result = await update(sessionId, { mode, expectedRevision: revision });
-    return { ok: true, mode: result.agentMode, revision: result.agentModeRevision };
+    const ref = sessionRef(sessionId);
+    const revision = expectedRevision ?? (await rpc.request("sessions.page", { sessionId: ref.sessionId }, ref.hostId)).snapshot.agentModeRevision ?? 0;
+    try {
+      const result = await update(sessionId, { mode, expectedRevision: revision });
+      return { ok: true, mode: result.agentMode, revision: result.agentModeRevision };
+    } catch (error) {
+      if (isRecord(error) && error.kind === "CONFLICT" && typeof error.message === "string" &&
+          ["AGENT_MODE_CONFLICT", "SESSION_BUSY", "WORKSPACE_REQUIRED", "AGENT_MODE_RECOVERY_REQUIRED"].includes(error.message))
+        return { ok: false, error: error.message };
+      throw error;
+    }
   });
   ipc.handle(contract.sessions.archiveMany, async input => {
     const groups = new Map<string, string[]>();

@@ -1,6 +1,6 @@
 import { connectionCodeEndpoint, isRecord, normalizePairCode, parseConnectionCode, type HostRole } from "@actspace/shared/host-protocol";
 import type { ApprovalRequest } from "@actspace/shared/runtime-v2";
-import { HostLink, normalizeHostUrl, type HostConnection, type HostDescription, type HostLinkOptions } from "./host-link";
+import { HostLink, normalizeHostUrl, type ConnectionError, type HostConnection, type HostDescription, type HostLinkOptions } from "./host-link";
 import { connectedHost, readSavedHosts, removeHost, renameHost, saveHost, setActiveHost, type SavedHost } from "./saved-hosts";
 
 export type { HostConnection, HostDescription, HostModel, HostWorkspace } from "./host-link";
@@ -20,11 +20,11 @@ export type HostsStoreOptions = Omit<HostLinkOptions, "host">;
 type Entry = { link: HostLink; view: HostView; connection: HostConnection | null; stop?: () => void };
 
 /** Host 错误只在连接层翻译；不向界面暴露凭据或原始网络错误。 */
-function connectionError(error: { kind?: string; closeCode?: number } | null, address: string, pairing = false): string | null {
+function connectionError(error: Pick<ConnectionError, "kind" | "closeCode"> | null, address: string, pairing = false): string | null {
   if (!error) return null;
   if (error.kind === "REVOKED" || error.closeCode === 4003) return "这台设备已在服务器上被移除，重新配对后才能用";
   if (error.kind === "UNAUTHENTICATED") return pairing ? "配对码无效或已过期，请在服务器上运行 actspace-agent pair 重新生成" : "登录已失效，请重新配对";
-  if (error.kind === "RATE_LIMITED") return "尝试太频繁，请一分钟后再试";
+  if (pairing && error.kind === "LIMIT_EXCEEDED") return "尝试太频繁，请一分钟后再试";
   if (error.kind === "INCOMPATIBLE_PROTOCOL") return "服务器版本不兼容，请更新 Agent";
   if (error.kind === "FORBIDDEN") return "服务器身份不匹配，请确认地址后重新配对";
   return `连不上 ${address}：确认服务器上 Agent 在运行、端口已放行，并且这个网页是 http 打开的`;

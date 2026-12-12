@@ -1,3 +1,5 @@
+import { createCallExecutor } from "./call-executor.js";
+import type { PeerIdentity, PeerPolicy, CallExecutor, HandOperation } from "@actspace/shared/host-protocol";
 import { mountGlobalPlugins } from "./plugins/index.js";
 import { missing, type Params } from "./plugins/plugin.js";
 import type { AgentApplicationContract } from "@actspace/agent-service";
@@ -18,6 +20,20 @@ type Registration<M extends HostMethod> = HostMethodRegistration<M, HostRequestC
 
 /** A global plugin gets a registrar, never the resolver or the administration surface. */
 export class HostMethodRegistry {
+  peerDevices?: () => PeerIdentity[];
+  peerHand?: {
+    dispatch(peer: PeerIdentity, request: HandOperation, signal: AbortSignal): Promise<unknown>;
+    connected(id: string, online: boolean): void;
+  };
+  peerAccess?: {
+    policy(id: string): PeerPolicy;
+    remove(id: string): void;
+    setExecutor(executor: CallExecutor): void;
+    toolsChanged(): void;
+  };
+  forward?: (params: Params, caller: Pick<HostRequestContext,
+    "connectionId" | "deviceId" | "afterReply" | "onClose" | "peer"
+  >) => Promise<unknown>;
   #hub?: HostObservations;
   constructor(hub?: HostObservations, private readonly settings?: {readonly revision:string} &
     Partial<Pick<import("@actspace/settings").ServiceSettings, "commitDomain" | "pendingBundle" | "evolution">>) { this.#hub = hub; }
@@ -146,32 +162,72 @@ export class HostRpc {
   async dispatch(method: HostMethod, params: Params, context: HostRequestContext): Promise<unknown> {
     if (!context.deviceId || !context.connectionId) throw new HostError("UNAUTHENTICATED", "Authenticate first");
     if (!isRecord(params)) throw new HostRequestError("Named parameters required");
-    const run = this.registry.resolve(method);
     const policy = HOST_METHOD_SPECS[method];
-    if (policy.revision) stringParam(params, "expectedRevision", 256);
-    let target = method, input = params;
-    if (policy.access === "forward") {
-      if (!isHostForwardMethod(params.method) || !isRecord(params.params)) throw new HostRequestError("Invalid forwarding target");
-      target = params.method; input = params.params;
-    }
-    const access = HOST_METHOD_SPECS[target].access;
-    const write = access === "write" || (access === "command" && input.op !== "snapshot");
+    const write = policy.access === "write" || (policy.access === "command" && params.op !== "snapshot");
     const state = this.options.state();
     if (state !== "ready" && write && !method.startsWith("recovery.") && !["host.restart", "host.shutdown"].includes(method))
       throw new HostError(state === "blocked" ? "RECOVERY_BLOCKED" : "MAINTENANCE", "Host is not accepting new work");
+    if (context.targetHostId !== undefined) {
+      if (context.peer || context.forwarded || !isHostForwardMethod(method))
+        throw new HostError("FORBIDDEN", "Invalid forwarding target");
+      if (!this.registry.forward) throw missing(method);
+      return this.registry.forward({ hostId: context.targetHostId, method, params }, context);
+    }
+    const run = this.registry.resolve(method);
+    if (policy.revision) stringParam(params, "expectedRevision", 256);
+    if (method.startsWith("hand.") && method !== "hand.cancel" && context.peer &&
+        !this.registry.peerAccess?.policy(context.deviceId).tools)
+      throw new HostError("FORBIDDEN", "Tool sharing disabled");
+    if (method === "hand.call" && context.peer?.direction === "acceptor" &&
+        (params.approved !== false || params.sessionGrant !== undefined))
+      throw new HostError("FORBIDDEN", "A reverse request cannot grant approval");
+    if (method === "sessions.archiveMany" && Array.isArray(params.sessionIds)) {
+      for (const sessionId of new Set(params.sessionIds))
+        await this.#allowWrite(stringParam({ sessionId }, "sessionId", 128));
+    }
     if (policy.scope !== "session") return run(params, context);
     const id = stringParam(params, "sessionField" in policy ? policy.sessionField : "sessionId", 128);
     const lease = await this.options.acquireSession?.(id, method);
     if (!lease) throw missing(method);
     try {
       if (!lease.getService?.(sessionService(method, params))) throw missing(method);
+      if (write && method !== "approvals.decide") await this.#allowWrite(id);
       return await run(params, context);
     } finally { await lease.release(); }
+  }
+  async #allowWrite(id: string) {
+    const snapshot = await this.options.application?.inspectSession?.(id);
+    if (snapshot?.space?.binding) throw new HostError("FORBIDDEN", "Write through the owning Space");
   }
 }
 
 export function createHostRpc(options: HostRpcOptions) {
   const registry = options.registry ?? new HostMethodRegistry(options.observations);
   if (typeof options.observations?.onOffline === "function" && options.desk) options.desk.bind(options.observations);
-  return new HostRpc({ ...options, registry }, mountGlobalPlugins(options, registry));
+  registry.peerAccess?.setExecutor(createCallExecutor({ ...options, registry }));
+  const unmount = mountGlobalPlugins(options, registry);
+  const rpc = new HostRpc({ ...options, registry }, () => {
+    delete registry.peerHand;
+    unmount();
+  });
+  if (options.hand) registry.peerHand = {
+    connected(id, online) {
+      if (online) options.hand?.deviceConnected(id);
+      else options.hand?.deviceDisconnected(id);
+    },
+    async dispatch(peer, request, signal) {
+      if (peer.direction !== "acceptor" || request.method === "hand.changed")
+        throw new HostError("FORBIDDEN", "Invalid reverse tool request");
+      const cleanups = new Set<() => void>();
+      const close = () => { for (const fn of cleanups) fn(); };
+      signal.addEventListener("abort", close, { once: true });
+      try {
+        return await rpc.dispatch(request.method, request.params, {
+          peer, deviceId: peer.pairingId, connectionId: peer.pairingId,
+          onClose: fn => cleanups.add(fn), afterReply() {}, notify() {},
+        });
+      } finally { signal.removeEventListener("abort", close); }
+    },
+  };
+  return rpc;
 }

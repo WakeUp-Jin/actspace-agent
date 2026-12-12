@@ -201,6 +201,53 @@ for (const mode of ["enable","disable","recover"]) test("bundle publication fail
   await assert.rejects(save(),{kind:"CONFLICT"});
   assert.equal(calls,1);
 });
+for (const mode of ["enable","disable","recover"]) test(`bundle pre-rejection restores settings before and after reopen: ${mode}`, async t=>{
+  const root = await data(t), bundle = "daily-workspace-activity-reporter-tools", enabled = mode!=="disable";
+  const store = await ServiceSettings.open(root,async()=>{});
+  await store.setBundleDisabled("other",true);
+  if (mode==="recover") await store.setBundleDisabled(bundle,true);
+  const old = store.revision, disabled = [...store.disabledBundles], published = [];
+  store.subscribe(({revision})=>published.push(revision));
+  let refusal, attempts = 0;
+  const mount = settings=>{
+    const registry = new HostMethodRegistry(undefined,settings);
+    const off = registerBundleMethods(registry,{
+      disabledBundles:()=>settings.disabledBundles, setBundleDisabled:settings.setBundleDisabled.bind(settings),
+      customDisabled:()=>false,customDisabledAtStart:false,
+      setBundleEnabled:async name=>{
+        attempts++;
+        if (name===bundle) throw Object.assign(Error("invalid edit"),{name:refusal});
+        return {application:"applied",nextStep:""};
+      },
+    });
+    registry.profileReady([]);
+    return {off,save:(name,on)=>registry.resolve("plugins.setBundleEnabled")({expectedRevision:old,bundle:name,enabled:on},caller)};
+  };
+  const unchanged = settings=>{
+    assert.equal(settings.pendingBundle,undefined);
+    assert.equal(settings.revision,old);
+    assert.deepEqual(settings.disabledBundles,disabled);
+    assert.deepEqual(published,[]);
+  };
+  const first = mount(store);
+  try {
+    for (refusal of ["EditInputError","ToolInputError","InspectInputError","CopyBuiltinError"]) {
+      assert.equal((await first.save(bundle,enabled)).application,"rejected");
+      unchanged(store);
+      const disk = await ServiceSettings.readOnly(root);
+      try { unchanged(disk); } finally { await disk.dispose(); }
+    }
+  } finally { first.off(); await store.dispose(); }
+  const reopened = await ServiceSettings.open(root,async()=>{}), second = mount(reopened);
+  try {
+    unchanged(reopened);
+    assert.equal((await second.save("notes",true)).application,"applied");
+    assert.equal(attempts,5);
+    assert.deepEqual(reopened.disabledBundles,disabled);
+    assert.notEqual(reopened.revision,old);
+  } finally { second.off(); await reopened.dispose(); }
+});
+
 test("bundle I/O refusal prevents editing, a lost edit reply retains the target until recovery overrides it", async t=>{
   const root=await data(t), bundle="weather-tool";
   const store=await ServiceSettings.open(root,async()=>{});
@@ -364,6 +411,154 @@ const controlNames = ["host.hello","payloads.read","host.shutdown","host.restart
 const businessNames = HOST_METHODS.filter(name=>/^(sessions|tasks|files|approvals|artifacts|desk|uploads)\./.test(name))
   .concat("host.describe","host.observe","host.unobserve");
 
+test("two process forwarding renews snapshots and isolates same-number subscriptions and baselines", { timeout: 30000 }, async t => {
+  const { fork } = await import("node:child_process");
+  const { once } = await import("node:events");
+  const open = async (root, port = 0) => {
+    const env = { ...process.env, HOME: root, ACTSPACE_HOME: join(root, "home"), ACTSPACE_DESKTOP_DATA_DIR: join(root, "desktop") };
+    await mkdir(env.ACTSPACE_DESKTOP_DATA_DIR, { recursive: true });
+    const child = fork(new URL("./fixtures/forward-host.mjs", import.meta.url), [String(port)], {
+      env, stdio: ["ignore", "ignore", "inherit", "ipc"], execArgv: [],
+    });
+    const exited = once(child, "exit");
+    t.after(async () => {
+      if (child.exitCode === null && !child.signalCode) child.kill("SIGKILL");
+      await exited;
+    });
+    const response = () => once(child, "message", { signal: AbortSignal.timeout(6500) }).then(([v]) => v);
+    const info = await response();
+    assert.equal(info.state, "ready");
+    const send = async input => { const result = response(); child.send(input); return result; };
+    return {
+      ...info, pid: child.pid, code: async () => (await send({})).code,
+      emit: (message, sessionId = "session") => send({ message, sessionId }),
+      async stop() { child.disconnect(); assert.equal((await exited)[0], 0); },
+    };
+  };
+  const entryRoot = await data(t), sourceRoot = await data(t);
+  const entry = await open(entryRoot), source = await open(sourceRoot);
+  assert.notEqual(entry.pid, source.pid);
+  assert.notEqual(entry.epoch, source.epoch);
+  const login = async (host, name, token, serviceHostId) => {
+    const ws = new WebSocket("ws://127.0.0.1:" + host.port + "/rpc");
+    await once(ws, "open");
+    const client = new HostClient(ws, 5000, "fixture", serviceHostId ? { "peer.request": 1 } : {});
+    t.after(() => client.close());
+    const auth = await client.authenticate(token ? { token } : { code: await host.code(), name }, serviceHostId);
+    await client.call("host.observe");
+    const events = [];
+    client.subscribe(e => {
+      const event = e.value.kind === "hostEvent" ? e.value.payload.event : e;
+      if (["live", "resync-required"].includes(event.value.kind)) events.push(event);
+    });
+    const route = host === entry ? { targetHostId: source.hostId } : undefined;
+    const request = (method, params) => client.call(method, params, undefined, route);
+    return {
+      client, events, request, token: auth.token,
+      watch: () => request("sessions.observe", { sessionId: "session" }),
+      output: (afterRevision = 0) => request("sessions.output", { sessionId: "session", runId: "run", afterRevision }),
+      stop: ({ subscriptionId, generation }) => request("sessions.unobserve", { subscriptionId, generation }),
+      text: () => events.filter(e => e.value.kind === "live").map(e => e.value.event.message).join(""),
+    };
+  };
+  const until = async (predicate, reason) => {
+    for (let i = 0; i < 250; i++) {
+      if (await predicate()) return;
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    assert.fail(reason);
+  };
+  const a = await login(entry, "a"), b = await login(entry, "b"), direct = await login(source, "direct");
+  const { revision } = await a.client.call("recovery.status");
+  const link = await a.client.call("hosts.addByCode", {
+    expectedRevision: revision, requestId: "pair",
+    code: formatConnectionCode({ kind: "direct", host: "127.0.0.1", port: source.port, code: await source.code() }),
+  });
+  await assert.rejects(a.request("devices.list", {}), /Invalid forwarding target/);
+  await assert.rejects(a.client.call("sessions.list", {}, undefined, { forwarded: true }), { kind: "FORBIDDEN" });
+  const accepted = await login(entry, "peer", undefined, source.hostId);
+  await assert.rejects(accepted.request("sessions.list", {}), { kind: "FORBIDDEN" });
+  accepted.client.close();
+  const localSettings = await a.client.call("settings.getV4");
+  const remoteSettings = await a.request("settings.getV4", {});
+  assert.equal(remoteSettings.revision, (await direct.client.call("settings.getV4")).revision);
+  const alwaysAsk = !remoteSettings.settings.tools.bash.alwaysAsk;
+  const update = { expectedRevision: remoteSettings.revision, namespace: "tools", patch: { bash: { alwaysAsk } } };
+  assert.equal((await a.request("settings.updateV4", update)).ok, true);
+  assert.equal((await direct.client.call("settings.getV4")).settings.tools.bash.alwaysAsk, alwaysAsk);
+  assert.equal((await a.client.call("settings.getV4")).revision, localSettings.revision);
+  assert.equal((await a.request("settings.updateV4", update)).code, "revision_conflict");
+  await source.emit("A");
+  await source.emit("B");
+  const [one, two, local] = await Promise.all([a.watch(), b.watch(), direct.watch()]);
+  assert.equal(one.subscriptionId, two.subscriptionId);
+  assert.notEqual(one.generation, two.generation);
+  assert.equal(local.epoch, source.epoch);
+  for (const start of [one, two]) {
+    assert.equal(start.snapshot.output.revision, 2);
+    assert.equal(start.epoch, entry.epoch);
+    assert.equal(start.sourceEpoch, source.epoch);
+    assert.equal(start.sourceHostId, source.hostId);
+  }
+  await source.emit("C");
+  await source.emit("gap", "other");
+  await source.emit("D");
+  const baseline = async view => (await view.output()).chunks.slice(0, 2).map(c => c.text).join("");
+  assert.equal(await baseline(a), "AB");
+  assert.equal(await baseline(direct), "AB");
+  await until(() => a.text() === "CD" && direct.text() === "CD", "forward and direct deltas");
+  assert.equal(b.text(), "");
+  assert.equal(await baseline(b), "AB");
+  await until(() => b.text() === "CD", "second baseline released");
+  for (const [view, start] of [[a, one], [b, two]]) {
+    for (const event of view.events) {
+      assert.equal(event.epoch, entry.epoch);
+      assert.equal(event.sourceEpoch, source.epoch);
+      assert.equal(event.sourceHostId, source.hostId);
+      assert.equal(event.generation, start.generation);
+    }
+  }
+  assert.deepEqual(a.events.map(e => e.cursor), direct.events.map(e => e.cursor));
+  assert.equal(a.events[1].cursor - a.events[0].cursor, 2);
+  await assert.rejects(b.stop(one), { kind: "FORBIDDEN" });
+  await a.stop(one);
+  a.client.close();
+  const again = await login(entry, "a", a.token);
+  const resumed = await again.watch();
+  assert.equal(resumed.subscriptionId, one.subscriptionId);
+  assert.notEqual(resumed.generation, one.generation);
+  await assert.rejects(again.stop(one), { kind: "FORBIDDEN" });
+  await source.emit("E");
+  await until(() => b.text() === "CDE" && direct.text() === "CDE", "unaffected views");
+  assert.equal(a.text(), "CD");
+  assert.equal(again.text(), "");
+  assert.equal((await again.output()).chunks.map(c => c.text).join(""), "ABCD");
+  await until(() => again.text() === "E", "resumed view released after its new baseline");
+  again.client.close();
+  await source.stop();
+  await until(() => b.events.at(-1)?.value.kind === "resync-required", "source offline");
+  const renewed = await open(sourceRoot, source.port);
+  assert.equal(renewed.hostId, source.hostId);
+  assert.notEqual(renewed.epoch, source.epoch);
+  await renewed.emit("F");
+  await renewed.emit("gap", "other");
+  await until(async () => (await b.client.call("hosts.list")).some(item => item.id === link.id && item.state === "connected"), "link recovered");
+  const replacement = await b.watch();
+  assert.equal(replacement.epoch, entry.epoch);
+  assert.equal(replacement.sourceEpoch, renewed.epoch);
+  assert.notEqual(replacement.generation, two.generation);
+  await assert.rejects(b.stop(two), { kind: "FORBIDDEN" });
+  assert.equal((await b.output()).chunks[0].text, "F");
+  assert.deepEqual((await b.output(1)).chunks, []);
+  await renewed.emit("G");
+  await until(() => b.text() === "CDEG", "fresh deltas after global revision gap");
+  assert.equal(b.events.at(-1).sourceEpoch, renewed.epoch);
+  assert.equal(b.events.at(-1).generation, replacement.generation);
+  await b.stop(replacement);
+  b.client.close(); a.client.close(); direct.client.close();
+  await entry.stop(); await renewed.stop();
+});
+
 test("two downstream sockets keep separate routes across downstream and upstream loss", async t=>{
   let hub;
   const source=await bootstrapHost(config(await data(t)),{log(){},bootRuntime:async input=>{
@@ -389,7 +584,7 @@ test("two downstream sockets keep separate routes across downstream and upstream
     const client=new HostClient(ws,3000,"5.7.3");
     await client.authenticate({code:(await entry.auth.createPairCode()).code,name});
     assert.deepEqual(Object.keys(client.hello.capabilities).sort(),[
-      ...controlNames,...businessNames,"auth.pair","auth.resume",...HOST_METHODS.filter(m=>m.startsWith("hosts.")),
+      ...controlNames,...businessNames,"auth.pair","auth.resume",...HOST_METHODS.filter(m=>/^(hosts|peers?)\./.test(m)),
     ].sort());
     await client.call("host.observe",{});
     const events=[];
@@ -400,9 +595,13 @@ test("two downstream sockets keep separate routes across downstream and upstream
   const {revision}=await a.client.call("recovery.status",{});
   await a.client.call("hosts.addByCode",{expectedRevision:revision,requestId:"pair",
     code:formatConnectionCode({kind:"direct",host:"127.0.0.1",port:source.port,code:(await source.auth.createPairCode()).code})});
-  const watch=({client})=>client.call("hosts.call",{hostId:source.hostId,method:"host.observe",params:{}});
+  const watch=({client})=>client.call("host.observe",{},undefined,{targetHostId:source.hostId});
   const [one,two]=await Promise.all([watch(a),watch(b)]);
-  assert.notEqual(one.subscriptionId,two.subscriptionId);
+  assert.equal(one.subscriptionId,two.subscriptionId);
+  assert.notEqual(one.generation,two.generation);
+  assert.equal(one.epoch,entry.epoch);
+  assert.equal(two.sourceEpoch,source.epoch);
+  assert.equal(two.sourceHostId,source.hostId);
   async function until(condition,label) {
     for(let n=0;n<150 && !condition();n++) await new Promise(resolve=>setTimeout(resolve,20));
     assert.ok(condition(),label);
@@ -431,7 +630,7 @@ test("pairing with a loopback Host publishes the connection and credential refer
   const host = await bootstrapHost(config(await data(t)),{log(){},bootRuntime:async()=>runtime()});
   let beforePublish = async()=>{};
   const settings = await ServiceSettings.open(root,()=>beforePublish());
-  const registry = new HostMethodRegistry(undefined,settings);
+  const registry = new HostMethodRegistry({hostId:"pairing-entry",publish(){}},settings);
   const service = createConnections(registry,{settings,root,epoch:"entry",appVersion:"5.7.3"});
   t.after(async()=>{await service.dispose();await settings.dispose();await host.stop();});
   await service.open();
@@ -512,7 +711,7 @@ test("blocked gateway serves only the offline bundle reader, live enable survive
 
 import { ScheduleSource } from "../../packages/im/im-schedule/dist/service.js";
 
-async function subscriptions(t, plugin) {
+async function subscriptions(t, plugin, { space = {}, channel } = {}) {
   const root = await data(t);
   let fail = false;
   let checks = 0;
@@ -520,20 +719,184 @@ async function subscriptions(t, plugin) {
     if (fail && ++checks === 2) throw Error("publication failed");
   });
   const registry = new HostMethodRegistry(undefined, settings);
-  const service = createSubscriptionService({ dataRoot: root, secrets: settings.port("subscription"), space: {} });
+  const service = createSubscriptionService({ dataRoot: root, secrets: settings.port("subscription"), space });
   await service.open();
   const { kind, configSchema } = plugin;
-  service.registerSource({ definition: { kind, displayName: kind, configSchema, supportsReply: false }, plugin });
+  service.registerSource({ definition: { kind, displayName: kind, configSchema, supportsReply: Boolean(plugin.send), channel }, plugin });
   const unregister = registerSubscriptionMethods(registry, service);
   t.after(async () => { unregister(); await service.dispose(); await settings.dispose(); });
-  const create = async input => {
+  const create = async (input, spaceId = "spc_one") => {
     const result = await registry.resolve("subscriptions.create")({
-      spaceId: "spc_one", input: { name: kind, source: kind, ...input }, expectedRevision: settings.revision,
+      spaceId, input: { name: kind, source: kind, ...input }, expectedRevision: settings.revision,
     }, caller);
     assert.equal(result.ok, true);
     return result.value.id;
   };
-  return { root, service, settings, create, failNext: () => { fail = true; } };
+  return { root, service, settings, registry, create, failNext: () => { fail = true; } };
+}
+
+import { randomUUID } from "node:crypto";
+import { EventEmitter } from "node:events";
+import { setTimeout as delay } from "node:timers/promises";
+import { SpaceManager } from "../../packages/space/space/dist/service.js";
+import { registerSpace } from "../../packages/space/space/dist/host.js";
+import { EmailSource } from "../../packages/im/im-email/dist/service.js";
+import { WebhookSource } from "../../packages/im/im-webhook/dist/service.js";
+import { SubscriptionStorage } from "../../packages/im/subscription/dist/storage.js";
+
+async function spaceWithSource(t, plugin, channel) {
+  const noop = async () => {};
+  const fixture = await subscriptions(t, plugin, { channel, space: { deliver: noop } });
+  const { root, service, registry } = fixture;
+  const sessions = {
+    create: async () => randomUUID(), setPermissionMode: noop, hold: () => () => {},
+    open: async id => ({ header: { sessionId: id }, journal: { project: (_, init) => init() } }),
+    stop: noop, archive: noop, wakePendingSessions: noop,
+  };
+  const board = { forget: noop };
+  const spaces = new SpaceManager({
+    dataRoot: root, board, subscriptions: () => service, runtime: () => sessions,
+    roster: { list: async () => [], observe: () => () => {}, deleteLocal: noop },
+  });
+  await spaces.ready();
+  const off = registerSpace(registry, spaces, board, noop);
+  t.after(async () => { off(); await spaces.dispose(); });
+  const { space: { id: spaceId } } = await spaces.create({ name: "Inbox" });
+  return { ...fixture, spaceId, call: method => registry.resolve(`spaces.${method}`)({ spaceId }, caller) };
+}
+
+test("Space deletion lets an accepted SMTP reply persist its sent mark and releases channel queries", { timeout: 10000 }, async t => {
+  const sending = Promise.withResolvers(), accept = Promise.withResolvers(), published = Promise.withResolvers();
+  const email = new EmailSource({
+    imap: () => Object.assign(new EventEmitter(), {
+      connect: async () => {}, mailboxOpen: async () => ({ uidValidity: 1 }),
+      noop: async () => {}, search: async () => [], close() {},
+    }),
+    smtp: () => ({
+      async sendMail() { sending.resolve(); await accept.promise; return { accepted: ["local"] }; },
+      close() {},
+    }),
+  });
+  let host;
+  const start = email.start.bind(email);
+  email.start = (current, signal) => { host = current; return start(current, signal); };
+  const { root, service, settings, registry, spaceId, call } = await spaceWithSource(t, email, { nameFrom: "email" });
+  const sender = "you@example.invalid";
+  const channel = await service.saveChannel({
+    spaceId, kind: "email", secret: "synthetic", replyAllowed: true, filter: { senders: [sender] },
+    config: { email: "me@example.invalid", imapHost: "127.0.0.1", smtpHost: "127.0.0.1" },
+  });
+  const [sub] = await service.list(spaceId);
+  const eventId = "mail";
+  assert.equal(await host.receive({
+    id: eventId, subscriptionIds: [sub.id], account: channel.id, conversation: "inbox",
+    sender: { id: sender, human: true }, at: new Date().toISOString(), addressed: true, text: "hi", replyAddress: { to: sender },
+  }), "stored");
+  await service.flushPending();
+  const reply = service.replyExternal({ spaceId, eventId, text: "ok" });
+  await sending.promise;
+  const off = settings.subscribe(() => {
+    if (!JSON.parse(readFileSync(settings.path)).domains[`subscription:${spaceId}`]) published.resolve();
+  });
+  const deletion = call("delete");
+  await published.promise;
+  off();
+  const channels = await registry.resolve("subscriptions.listChannels")({}, caller);
+  assert.equal(channels.ok, true);
+  assert.deepEqual(await service.list(spaceId), []);
+  assert.ok(statSync(join(root, "spaces", spaceId, "events.jsonl")).isFile());
+  accept.resolve();
+  const [result, removed] = await Promise.all([reply, deletion]);
+  assert.equal(result.state, "sent");
+  const cursors = JSON.parse(readFileSync(join(root, "plugins/subscription/cursors.json")));
+  assert.equal(cursors.email[`reply:${channel.id}:${result.replyId}`], "sent");
+  assert.equal(removed.ok, true);
+  assert.equal(channels.value[0].status.state, "idle");
+  assert.equal((await registry.resolve("subscriptions.listChannels")({}, caller)).ok, true);
+});
+
+test("Space deletion never restores a Webhook without its secret after event cleanup fails", async t => {
+  const { root, service, settings, create, spaceId, call } = await spaceWithSource(t, new WebhookSource());
+  const id = await create({}, spaceId);
+  const key = `subscription:subscription:${id}`;
+  for (let i = 0; i < 100 && (await service.list(spaceId))[0].status.state !== "connected"; i++) await delay(20);
+  assert.equal((await service.list(spaceId))[0].status.state, "connected");
+  assert.ok(await settings.port("subscription").get(key));
+  const webhookState = () => JSON.parse(readFileSync(join(root, "plugins/subscription/cursors.json"))).webhook;
+  const portNumber = webhookState().port;
+  assert.ok(portNumber && webhookState()[`path:${id}`]);
+  // Inject the unlink error at the storage boundary, even on systems where chmod cannot force EACCES.
+  const remove = t.mock.method(SubscriptionStorage.prototype, "removeEvents", async () => {
+    throw Object.assign(new Error("unlink"), { code: "EACCES" });
+  }, { times: 1 });
+  const failed = await call("delete");
+  assert.equal(failed.code, "INTERNAL");
+  assert.equal(remove.mock.callCount(), 1);
+  assert.equal(webhookState()[`path:${id}`], undefined);
+  assert.equal(webhookState().port, portNumber);
+  async function checkRemoved() {
+    const disk = await ServiceSettings.readOnly(root);
+    try {
+      const port = disk.port("subscription");
+      assert.deepEqual((await port.readConfig(spaceId))?.subscriptions ?? [], []);
+      assert.equal(await port.get(key), undefined);
+      assert.deepEqual(await service.list(spaceId), []);
+    } finally { await disk.dispose(); }
+  }
+  await checkRemoved();
+  assert.equal((await call("restore")).ok, true);
+  await checkRemoved();
+  assert.equal((await call("delete")).ok, true);
+  assert.throws(() => statSync(join(root, "spaces", spaceId)), { code: "ENOENT" });
+  const port = settings.port("subscription");
+  assert.equal(await port.readConfig(spaceId), undefined);
+  assert.equal(await port.get(key), undefined);
+});
+
+test("Deleted subscription cursors left on disk are pruned at startup without removing opaque source keys", async t => {
+  const root = await data(t);
+  const settings = await ServiceSettings.open(root, async () => {});
+  const secrets = settings.port("subscription");
+  const storage = new SubscriptionStorage(root, secrets);
+  const service = createSubscriptionService({ dataRoot: root, secrets, space: {} });
+  t.after(async () => { await service.dispose(); await settings.dispose(); });
+  const other = { "cursor:sub_folder": 42 };
+  await storage.writeCursors({ schedule: { [`schedule:sub_${randomUUID()}`]: { fingerprint: "deleted task" } }, other });
+  await service.open();
+  assert.deepEqual(await storage.readCursors(), { schedule: {}, other });
+});
+
+for (const mode of ["delete", "forgetSpace"]) {
+  test(`Deleted subscription cursors cannot be recreated by a late poll after ${mode}`, async t => {
+    let host;
+    const schedule = new ScheduleSource(() => 1000);
+    schedule.start = async current => { host = current; };
+    const { service, root, create, settings, registry, failNext } = await subscriptions(t, schedule);
+    const filter = { mode: "interval", minutes: 60, timezone: "UTC", text: "deleted task" };
+    const id = await create({ filter });
+    const kept = await create({ filter: { ...filter, text: "other" } }, "spc_two");
+    await schedule.tick(host);
+    const key = `schedule:${id}`;
+    const cursor = await host.state.get(key);
+    assert.match(cursor.fingerprint, /deleted task/);
+    const remove = mode === "delete" ? async () => {
+      const result = await registry.resolve("subscriptions.delete")({
+        expectedRevision: settings.revision, spaceId: "spc_one", subscriptionId: id,
+      }, caller);
+      assert.equal(result.ok, true);
+    } : () => service.forgetSpace("spc_one");
+    failNext();
+    await assert.rejects(remove());
+    assert.deepEqual(await host.state.get(key), cursor);
+    await remove();
+    assert.equal(await host.state.get(key), undefined);
+    await host.state.set(key, cursor);
+    await schedule.tick(host);
+    assert.equal(await host.state.get(key), undefined);
+    const saved = JSON.parse(readFileSync(join(root, "plugins/subscription/cursors.json")));
+    assert.equal(saved.schedule[key], undefined);
+    assert.ok(saved.schedule[`schedule:${kept}`]);
+  });
 }
 
 test("Space removal never publishes subscriptions without keys, even across a failed commit", async t => {
@@ -594,3 +957,7 @@ test("idle schedule polls and cursor changes leave the settings revision usable"
   assert.equal((await save()).ok, true);
   assert.equal((await save()).code, "revision_conflict");
 });
+
+import "./peer-transport.test.mjs";
+import "./peer-calls.test.mjs";
+import "./v2-call-execution.test.mjs";

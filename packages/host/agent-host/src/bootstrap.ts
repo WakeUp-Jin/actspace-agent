@@ -127,13 +127,17 @@ export async function bootstrapHost(config: HostConfig, options: LaunchOptions &
     const common: HostGatewayOptions = {
       auth, epoch, state, programVersion: options.programVersion, capabilities: () => ({ ...control.capabilities(), ...rpc?.capabilities() }),
       onFailure: method => options.log(`Host ${method} failed`),
+      canShareTools: id => {
+        try { return rpc?.registry.peerAccess?.policy(id).tools ?? false; }
+        catch { return false; }
+      },
       onDeviceConnected: id => hand?.deviceConnected(id),
       onDeviceDisconnected: id => hand?.deviceDisconnected(id),
       dispatch: async (method, params, context) => {
         signal?.throwIfAborted();
         await admin.assertOwned();
         if (closing && (desktop || !lifecycle || control.capabilities()[method])) throw new HostError("MAINTENANCE", "Host is not accepting new work");
-        if (control.capabilities()[method]) return control.resolve(method)(params, context);
+        if (!context.targetHostId && control.capabilities()[method]) return control.resolve(method)(params, context);
         if (!rpc) throw new HostError("MISSING_CAPABILITY", "没有这个能力");
         return rpc.dispatch(method, params, context);
       },
@@ -160,6 +164,9 @@ export async function bootstrapHost(config: HostConfig, options: LaunchOptions &
       const output = new HostLiveOutput();
       const observations = observers;
       const registry = new HostMethodRegistry(observations, settings);
+      registry.peerDevices = () => auth.list().flatMap(d => d.serviceHostId && !d.revoked
+        ? [{ hostId: d.serviceHostId, pairingId: d.id, direction: "initiator" as const }] : []);
+      own(auth.onRevoke(id => registry.peerAccess?.remove(id)));
       own(settings.subscribe(payload => observations.publish("host", { kind: "settingsChanged", payload })));
       const hostArtifacts = new HostArtifacts(uploads, artifacts);
       const desk = new HostDesk({ online: id => observations.hasSubscribers("host", id), publish: (calls, id) => observations.publishDevice(id, { kind: "desk-calls", calls }) });
@@ -197,7 +204,10 @@ export async function bootstrapHost(config: HostConfig, options: LaunchOptions &
         defaultPermissionMode: () => settings.current.general.defaultPermissionMode ?? "default" });
       rpc = instance;
       own(() => instance.dispose());
-      if (hand) own(hand.onToolsChanged(digest => observations.publish("host", { kind: "hand-tools-changed", digest })));
+      if (hand) own(hand.onToolsChanged(digest => {
+        observations.publish("host", { kind: "hand-tools-changed", digest });
+        registry.peerAccess?.toolsChanged();
+      }));
       own(runtime.subscribeTasks(containNotification({ logger: { error: () => options.log("Task notification observer failed") } }, snapshot => {
         desk.track(snapshot);
         for (const run of snapshot.runs) if (run.state !== "running") output.clear(snapshot.sessionId, run.runId);

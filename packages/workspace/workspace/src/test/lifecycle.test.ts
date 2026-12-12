@@ -92,6 +92,7 @@ it("mounts each local domain once, checks paths before registering and unloads e
   const methods = new Map<string, Parameters<import("@actspace/host-methods").Registry["add"]>[2]>();
   const registry: import("@actspace/host-methods").Registry = {
     publish: vi.fn(),
+    commitDomain: (_expected, write) => write(),
     onProfileReady: listener => {
       const run = () => listener([]);
       ready.add(run);
@@ -129,6 +130,8 @@ it("mounts each local domain once, checks paths before registering and unloads e
     for (const notify of ready) notify();
     expect(readiness).toHaveBeenLastCalledWith(true);
     expect(await run("pythonRuntime.getStatus")).toBeDefined();
+    await expect(run("plugins.setBundleEnabled",{bundle:"notes",enabled:true,expectedRevision:"0"}))
+      .resolves.toMatchObject({application:"rejected"});
     await expect(run("workspaces.register", { workspaceRoot: join(folder, "alias") })).rejects.toMatchObject({
       kind: "FORBIDDEN",
     });

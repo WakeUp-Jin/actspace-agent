@@ -7,6 +7,7 @@ type Topic = { current?: HostObservation<HostObserveSnapshot>; retry?: NodeJS.Ti
 export class HostTopics {
   private readonly topics = new Map<string, Topic>();
   private revision = 0;
+  private connection = 0;
   constructor(private readonly rpc: DesktopRpc,
     private readonly snapshot: (host: string, value: HostObserveSnapshot) => void,
     private readonly forget: (host: string) => void) {}
@@ -30,12 +31,14 @@ export class HostTopics {
       void this.open(host, topic);
     }
   }
-  private release(hostId: string, { subscriptionId, generation }: HostObservation<HostObserveSnapshot>) {
-    void Promise.resolve(this.rpc.forward({ hostId, method: "host.unobserve", params: { subscriptionId, generation } }, undefined)).catch(() => {});
+  private release(hostId: string, position: HostObservation<HostObserveSnapshot>) {
+    void this.rpc.release(hostId, position, "host.unobserve").catch(() => {});
   }
   private async open(host: string, topic: Topic) {
     try {
+      const connection = this.connection;
       const position = await this.rpc.request("host.observe", {}, host);
+      if (connection !== this.connection) return;
       if (this.topics.get(host) !== topic) { this.release(host, position); return; }
       topic.current = position;
       this.snapshot(host, position.snapshot);
@@ -49,12 +52,14 @@ export class HostTopics {
       p.sourceHostId !== host || p.sourceEpoch !== event.sourceEpoch || p.epoch !== event.epoch) return false;
     if (event.value.kind === "resync-required") {
       topic.current = undefined;
+      this.release(host, p);
       this.forget(host);
       void this.open(host, topic);
     }
     return true;
   }
   clear() {
+    this.connection++;
     this.revision++;
     for (const topic of this.topics.values()) clearTimeout(topic.retry);
     this.topics.clear();

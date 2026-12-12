@@ -3,7 +3,7 @@
  * `harness_inspect` (`plugins` and `runtime` queries). The same mapping serves a running Host (live `PluginEdits`) and a
  * Host that never started (the runtime's offline inspector reads the repository and `approved.json` from disk).
  */
-import {HostError, type HostResult} from "@actspace/shared/host-protocol";
+import {HostError, isRecord, type HostResult} from "@actspace/shared/host-protocol";
 import {install,type Registry} from "@actspace/host-methods";
 type PluginBundlesState=HostResult<"plugins.getBundles">;
 type PluginSetBundleEnabledResult=HostResult<"plugins.setBundleEnabled">;
@@ -249,6 +249,8 @@ export function registerBundleMethods(registry: Registry, options: BundleOptions
   });
   return () => { off?.(); remove(); };
 }
+// Plugin tool errors cross module boundaries, so use the same names as plugin-manager.
+const inputErrors = new Set(["ToolInputError", "EditInputError", "InspectInputError", "CopyBuiltinError"]);
 async function applyBundle(options: BundleOptions, p: {bundle:string; enabled:boolean}) {
   if (!options.setBundleEnabled) return unavailableSetBundleResult("服务尚未启动。");
   const recovering = p.enabled && options.disabledBundles?.().includes(p.bundle);
@@ -259,8 +261,10 @@ async function applyBundle(options: BundleOptions, p: {bundle:string; enabled:bo
   let result: PluginSetBundleEnabledResult;
   try {
     result = mapSetBundleResult(await options.setBundleEnabled(p.bundle, p.enabled));
-  } catch {
-    // An exception can follow a successful merge. Only an explicit refusal is safe to roll back.
+  } catch (error) {
+    if (isRecord(error) && typeof error.name === "string" && inputErrors.has(error.name))
+      return { application: "rejected" as const, nextStep: "请检查插件包后重试。" };
+    // A lost reply may follow a successful merge.
     throw new HostError("RECOVERY_BLOCKED", "插件开关结果未确认，请重启服务以恢复。", true);
   }
   if (recovering && ["applied", "restart-required", "pending-idle"].includes(result.application))

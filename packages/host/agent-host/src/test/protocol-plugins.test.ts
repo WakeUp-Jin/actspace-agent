@@ -156,6 +156,21 @@ it("archives distinct sessions, changes workspaces, previews and opens and lists
   expect(await rpc.dispatch("sessions.listSideChats",parent,caller)).toMatchObject([{id:"a",sideChatParentId:"s"},{id:"b"}]);
 });
 
+it.each([false,true])("hides hand sessions from side chats and panel reads (hand mounted: %s)", async mounted => {
+  const sessionId = `hand_${"bcda".repeat(8)}`, similar = `${sessionId}x`;
+  const inspectSession = vi.fn(async()=>({}));
+  const rpc = fixtureRpc(options({
+    inspectSession, listBackgroundTasks:()=>[],
+    listSessions:async()=>[sessionId,similar].map(id=>({sessionId:id,metadata:{},createdAt:"today",
+      lineage:{origin:"side-chat",parentSessionId:"s"}})),
+  },mounted ? {hand:{isHandSession:(id:string)=>id===sessionId}} : {}));
+  expect(await rpc.dispatch("sessions.listSideChats",{parentSessionId:"s"},caller)).toMatchObject([{id:similar}]);
+  await expect(rpc.dispatch("sessions.panel",{sessionId,panel:"background-tasks"},caller)).rejects.toMatchObject({kind:"NOT_FOUND"});
+  await expect(rpc.dispatch("sessions.subagentRecordPath",{sessionId,agentId:"a"},caller)).rejects.toMatchObject({kind:"NOT_FOUND"});
+  expect(inspectSession).not.toHaveBeenCalled();
+  expect(await rpc.dispatch("sessions.panel",{sessionId:similar,panel:"background-tasks"},caller)).toMatchObject({sessionId:similar});
+});
+
 it("looks up subagent records in the session tree and delegates interruptions and background jobs", async () => {
   const root = await mkdtemp(join(tmpdir(),"subagent-record-")), transcriptPath = join(root,"record");
   try {

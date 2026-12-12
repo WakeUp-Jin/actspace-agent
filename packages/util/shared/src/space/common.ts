@@ -29,7 +29,12 @@ export const SPACE_ROLES: readonly SpaceRole[] = Object.freeze(["coordinator", "
  * 会话文件头的可选字段 `space`（不可变，README 共同契约第 3 条）。有它的会话不出现在普通会话列表里。
  * 写入和读取由会话包做，这里只定形状。
  */
-export type SessionSpaceRef = { readonly spaceId: string; readonly role: SpaceRole };
+export type SessionSpaceRef = {
+  readonly spaceId: string;
+  readonly role: SpaceRole;
+  /** Only visiting workers carry the immutable assignment made by the Space owner. */
+  readonly binding?: import("../host-protocol").MemberBinding;
+};
 
 /**
  * 可变记录 `session/agent-set` 的内容（共同契约第 2 条）。`null` 表示回到底座。

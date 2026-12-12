@@ -18,13 +18,13 @@ const args = { command: "touch /tmp/f4-approval && ls -l /tmp/f4-approval", inte
 const detail = () => ({ snapshot: { sessionId: "s1", workspaceRoot: "/srv/work", tools: [] }, journal: [{ type: "tool/call", data: { callId: "call", name: "bash", args } }] });
 
 async function adapterWith(hostIds: string[], window?: unknown) {
-  const call = vi.fn(async (hostId: string, method: string, _params: Record<string, unknown>): Promise<unknown> => method === "approvals.list" ? [request(hostId)] : method === "sessions.tool" ? detail() : { ok: true });
+  const call = vi.fn(async (hostId: string, method: string, _params: Record<string, unknown>): Promise<unknown> => method === "approvals.list" ? [request(hostId)] : method === "sessions.tool" ? detail() : null);
   const send = (channel, value) => window?.webContents.send(channel, value);
   const rpc = { request: (method, params, hostId) => {
     if (method === "hosts.list") return Promise.resolve(hostIds.map(hostId => ({ hostId, state: "connected" })));
     if (method === "approvals.list" && !hostId) return Promise.resolve([]);
     return call(hostId, method, params);
-  }, release: async () => {} };
+  }, release: async () => {}, disconnected: vi.fn() };
   const adapter = new Approvals(rpc, send);
   const observations = new Observations(rpc, { send, approvals: (host, event) => adapter.publish(host, event), invalidate: () => {} });
   return { adapter, call, observations, emit: (hostId, event) => adapter.publish(hostId, { ...event.value, sessionId: "s1" }) };
@@ -55,6 +55,15 @@ it("routes an approval decision by hostId, even when the hostId contains ':'", a
   await expect(adapter.decide({ requestId: pending.requestId, hostId, decision: "once" })).resolves.toEqual({ ok: true });
   expect(call).toHaveBeenCalledWith(hostId, "approvals.decide", expect.objectContaining({ requestId: "r1", kind: "once", sessionId: "s1" }));
   adapter.clear();
+});
+
+it("returns the execution service's effective permission when the requested mode exceeds its ceiling", async () => {
+  const { adapter, call } = await adapterWith(["h"]);
+  const [pending] = await adapter.list();
+  const receipt = { approvalId: "r1", version: 2, permissionMode: "default", decision: "full-access" };
+  call.mockResolvedValueOnce(receipt);
+  expect(await adapter.decide({ hostId: "h", requestId: pending.requestId, decision: "full-access" })).toEqual({ ok: true, receipt });
+  expect(call).toHaveBeenLastCalledWith("h", "approvals.decide", { sessionId: "s1", requestId: "r1", kind: "full-access" });
 });
 
 it("refuses an approval decision sent to the wrong Host", async () => {

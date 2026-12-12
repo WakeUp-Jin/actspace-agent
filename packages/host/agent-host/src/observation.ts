@@ -102,7 +102,8 @@ export class HostObservations {
         s.connectionId === context.connectionId &&
         s.topic === sessionId &&
         s.baseline?.runId === page.runId &&
-        page.next >= s.baseline.revision,
+        // Revisions are global. An empty final page can end on another session's revision.
+        (page.next >= s.baseline.revision || (!page.chunks.length && page.revision >= s.baseline.revision)),
     );
     context.afterReply(() => {
       for (const s of waiting) {

@@ -38,6 +38,7 @@ harness-evaluation ──→ harness-repo（设置），可选 Host 端口 actsp
 
 ## 入口与测试
 
+- 插件开关保留完整包名，仅按修改名上限缩短临时名称的前缀。准备修改时明确拒绝，设置恢复原版本和禁用清单。进入应用、合并阶段后结果不明，保留已持久化的目标，启动时按目标重放。
 - `harness-control/src/service.ts`、`selection-store.ts`、`startup.ts`；`plugin-manager/src/edits.ts`（修改流程）、`tools.ts`（四个工具）、`build.ts`（检查和构建）。包 README 见 [harness-control](harness-control/README.md)。
 - 测试在各包 `src/test/`：`pnpm --filter @actspace/harness-control test`，其他包同理。
 

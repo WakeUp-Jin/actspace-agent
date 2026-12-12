@@ -140,7 +140,12 @@ export function installLocalServices(
         },
         customDisabled,
         customDisabledAtStart: customDisabled(),
-        setBundleEnabled: async (bundle, enabled) => (await edits()).setBundleEnabled(bundle, enabled),
+        setBundleEnabled: async (bundle, enabled) => {
+          let editor: Edits;
+          try { editor = await edits(); }
+          catch { return { application: "rejected", nextStep: "插件编辑服务尚未就绪，请稍后重试。" }; }
+          return editor.setBundleEnabled(bundle, enabled);
+        },
       }),
     "plugin-bundles",
   );

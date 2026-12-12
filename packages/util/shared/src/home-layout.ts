@@ -44,6 +44,8 @@ export const HOME_LAYOUT = Object.freeze({
   harnessEvolutionTasks: "harness/evolution/tasks",
   /** 名册里的 Agent：`agents/<agentId>/agent.json`（Space V1）。 */
   agents: "agents",
+  peerRoster: "peer-roster",
+  peerCalls: "peer-calls.sqlite",
   /** 每个 Space 一个目录：`spaces/<spaceId>/{space.json, board.jsonl, messages.jsonl, subscriptions.json, events.jsonl, viewed.json, library/}`（Space V1）。 */
   spaces: "spaces",
   plugins: "plugins",

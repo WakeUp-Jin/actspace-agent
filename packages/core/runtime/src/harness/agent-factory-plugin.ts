@@ -178,6 +178,8 @@ function createAgentFactory(ctx: CordisContext, hostReadableFiles: HostReadableF
   const toolEnvironmentFor = (session: import("@actspace/session-persistence").SessionHandle) => {
     activeSessions.set(session.header.sessionId, session);
     const configuredMode = host.toolEnvironment.permissionMode;
+    const parent = session.header.lineage?.origin === "delegation" ? sessions.getOpen(session.header.lineage.parentSessionId) : session;
+    const binding = parent?.header.space?.binding;
     return Object.freeze({
       ...host.toolEnvironment,
       isHostReadablePath: readableFor(session),
@@ -191,9 +193,15 @@ function createAgentFactory(ctx: CordisContext, hostReadableFiles: HostReadableF
       // Read when an approval request is built: the Agent that owns this Session (none for a base session).
       ownerAgentId: () => { try { return sessions.snapshot(session).ownerAgentId; } catch { return undefined; } },
       workspaceRoot: resolveSessionWorkspaceRoot(session.header, session.journal, host.workspaceRoot),
-      permissionMode: () => stricter(limits.get(session) ?? "full-access", host.toolEnvironment.permissionModeExplicit
-        ? (typeof configuredMode === "function" ? configuredMode() : configuredMode ?? "default")
-        : projectPermissionMode(session.journal.latestEvents(["permission/mode-set"]))),
+      permissionMode: () => {
+        const mode = stricter(limits.get(session) ?? "full-access", host.toolEnvironment.permissionModeExplicit
+          ? (typeof configuredMode === "function" ? configuredMode() : configuredMode ?? "default")
+          : projectPermissionMode(session.journal.latestEvents(["permission/mode-set"])));
+        if (!binding || !parent) return mode;
+        // One header and the latest permission event, independent of transcript size.
+        const memberMode = projectPermissionMode(parent.journal.latestEvents(["permission/mode-set"]));
+        return stricter(mode, stricter(memberMode, sessions.memberPolicy?.()?.ceiling(binding) ?? "default"));
+      },
       subscribePermissionMode: (listener: () => void) => host.toolEnvironment.permissionModeExplicit
         ? (host.toolEnvironment.subscribePermissionMode?.(listener) ?? (() => undefined))
         : sessions.subscribeProjection(update => {

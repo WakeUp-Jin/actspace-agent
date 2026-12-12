@@ -220,8 +220,9 @@ const GUARDS: ReadonlyArray<readonly [InvokeSpec<unknown, unknown>, IpcGuard]> =
   [contract.tasks.readBackgroundOutput, backgroundTask],
   [contract.tasks.stopBackground, backgroundTask],
   [contract.approvals.submit, input => {
-    if (check(input, { requestId: "string", hostId: "string?", decision: oneOf(["once", "deny", "session"]), reason: value => value === undefined || value === null || (typeof value === "string" && value.length <= 2000) }, "Invalid approval decision")) return "Invalid approval decision";
+    if (check(input, { requestId: "string", hostId: "string?", decision: oneOf(["once", "deny", "session", "full-access"]), reason: value => value === undefined || value === null || (typeof value === "string" && value.length <= 2000) }, "Invalid approval decision")) return "Invalid approval decision";
     const value = input as Record<string, unknown>;
+    if (value.decision === "full-access" && !value.hostId) return "Missing remote Host";
     return value.decision !== "session" || typeof value.suggestionId === "string" ? null : "Invalid approval suggestion";
   }],
   [contract.approvals.listPending, optionalShape({ sessionId: "string?" }, "Invalid approval query")],
