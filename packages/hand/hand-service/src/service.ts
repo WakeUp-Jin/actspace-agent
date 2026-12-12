@@ -41,10 +41,18 @@ export type HandServiceDeps = {
 const SESSION_GRANTS = Symbol.for("actspace.session-grants");
 const HAND_SESSION_PATTERN = /^hand_[0-9a-f]{32}$/u;
 const MAX_RECORDS = 2000;
+const CATALOG_DEBOUNCE_MS = 200;
 
 const MAX_PENDING_PER_SESSION = 2000;
-const MAX_PENDING = 2 * MAX_PENDING_PER_SESSION;
-type Pending = { readonly handId: string; ticket?: Ticket };
+const MAX_PENDING_PER_PAIRING = 2000;
+const MAX_PENDING = 4000;
+type Pending = { readonly handId: string; readonly deviceId: string; ticket?: Ticket };
+
+function decrement(counts: Map<string, number>, id: string): void {
+  const remaining = counts.get(id)! - 1;
+  if (remaining) counts.set(id, remaining);
+  else counts.delete(id);
+}
 type CallRecord = {
   readonly key: string;
   readonly deviceId: string;
@@ -62,6 +70,7 @@ type CallRecord = {
 export class HandService {
   readonly #evaluations = new Map<string, Pending>();
   readonly #pendingCounts = new Map<string, number>();
+  readonly #pendingByPairing = new Map<string, number>();
   readonly #records = new Map<string, CallRecord>();
   readonly #journals = new WeakMap<SessionHandle, HandJournal>();
   readonly #opening = new Map<string, Promise<SessionHandle>>();
@@ -71,6 +80,7 @@ export class HandService {
   #watching: { readonly registry: unknown; readonly stop: () => void } | undefined;
   #announcedDigest: string | undefined;
   #readerSawChange = false;
+  #catalogRevision = 0;
   #debounce: ReturnType<typeof setTimeout> | undefined;
   #disposed = false;
 
@@ -85,14 +95,19 @@ export class HandService {
     return `hand_${createHash("sha256").update(JSON.stringify([deviceId, sessionId])).digest("hex").slice(0, 32)}`;
   }
 
-  async tools(): Promise<HandToolsResult> {
+  tools(): Promise<HandToolsResult> { return this.#readTools(); }
+
+  async #readTools(recheck?: number): Promise<HandToolsResult> {
     const harness = await this.deps.acquire();
     try {
-      this.#watch(harness);
+      if (recheck === undefined || recheck === this.#catalogRevision) this.#watch(harness);
       const result = await this.#describe(harness);
-      this.#announcedDigest ??= result.digest;
-      // A → B → A still needs a final A notification if any reader cached B.
-      this.#readerSawChange ||= result.digest !== this.#announcedDigest;
+      if (recheck === undefined) {
+        // Mark a reader's snapshot before release can yield to the final A notification.
+        // An internal recheck never hands its intermediate snapshot to a reader.
+        this.#announcedDigest ??= result.digest;
+        this.#readerSawChange ||= result.digest !== this.#announcedDigest;
+      }
       return result;
     } finally { await harness.release(); }
   }
@@ -101,7 +116,7 @@ export class HandService {
     const key = recordKey(deviceId, params.sessionId, params.callId);
     if (this.#records.has(key)) return deny("HAND_DUPLICATE", "Call already submitted. Use hand.result.");
     const handId = this.handSessionId(deviceId, params.sessionId);
-    const slot = this.#reserve(key, handId);
+    const slot = this.#reserve(key, handId, deviceId);
     if (!slot) return deny("HAND_BUSY", "Too many pending evaluations. Finish or cancel an outstanding call.");
     let harness: HandHarness | undefined;
     try {
@@ -145,10 +160,11 @@ export class HandService {
     }
   }
 
-  #reserve(key: string, handId: string): Pending | undefined {
-    const slot: Pending = { handId };
+  #reserve(key: string, handId: string, deviceId: string): Pending | undefined {
+    const slot: Pending = { handId, deviceId };
     if (!this.#evaluations.has(key)) {
       const full = () => this.#evaluations.size >= MAX_PENDING ||
+        (this.#pendingByPairing.get(deviceId) ?? 0) >= MAX_PENDING_PER_PAIRING ||
         (this.#pendingCounts.get(handId) ?? 0) >= MAX_PENDING_PER_SESSION;
       if (full()) {
         // Bounded by MAX_PENDING. A slot without a ticket is still being evaluated or rechecked.
@@ -164,6 +180,7 @@ export class HandService {
         if (full()) return;
       }
       this.#pendingCounts.set(handId, (this.#pendingCounts.get(handId) ?? 0) + 1);
+      this.#pendingByPairing.set(deviceId, (this.#pendingByPairing.get(deviceId) ?? 0) + 1);
     }
     this.#evaluations.set(key, slot);
     return slot;
@@ -173,9 +190,8 @@ export class HandService {
     const slot = this.#evaluations.get(key);
     if (!slot) return false;
     this.#evaluations.delete(key);
-    const remaining = this.#pendingCounts.get(slot.handId)! - 1;
-    if (remaining) this.#pendingCounts.set(slot.handId, remaining);
-    else this.#pendingCounts.delete(slot.handId);
+    decrement(this.#pendingCounts, slot.handId);
+    decrement(this.#pendingByPairing, slot.deviceId);
     return true;
   }
 
@@ -261,6 +277,7 @@ export class HandService {
     this.#disposed = true;
     this.#evaluations.clear();
     this.#pendingCounts.clear();
+    this.#pendingByPairing.clear();
     for (const timer of this.#graceTimers.values()) clearTimeout(timer);
     this.#graceTimers.clear();
     if (this.#debounce !== undefined) clearTimeout(this.#debounce);
@@ -485,18 +502,31 @@ export class HandService {
     const registry = harness.tools.registry;
     if (this.#watching?.registry === registry || this.#disposed) return;
     this.#watching?.stop();
-    const stop = registry.onChange(() => {
-      if (this.#debounce !== undefined) clearTimeout(this.#debounce);
-      this.#debounce = setTimeout(() => { this.#debounce = undefined; void this.#recheck(); }, 200);
-    });
+    const stop = registry.onChange(() => this.#scheduleRecheck(++this.#catalogRevision, CATALOG_DEBOUNCE_MS));
     this.#watching = { registry, stop };
   }
 
-  async #recheck(): Promise<void> {
-    if (this.#disposed) return;
+  #scheduleRecheck(revision: number, delay: number): void {
+    if (this.#disposed || revision !== this.#catalogRevision) return;
+    if (this.#debounce !== undefined) clearTimeout(this.#debounce);
+    this.#debounce = setTimeout(() => {
+      this.#debounce = undefined;
+      void this.#recheck(revision, delay);
+    }, delay);
+    // Deliver the original notification even if a subscriber is the only waiter.
+    if (delay > CATALOG_DEBOUNCE_MS) this.#debounce.unref();
+  }
+
+  async #recheck(revision: number, delay: number): Promise<void> {
     let digest: string;
-    try { digest = (await this.tools()).digest; } catch { return; }
-    if (this.#disposed || (digest === this.#announcedDigest && !this.#readerSawChange)) return;
+    try { digest = (await this.#readTools(revision)).digest; }
+    catch {
+      this.#scheduleRecheck(revision, Math.min(delay * 2, 30_000));
+      return;
+    }
+    // Another change may already have been announced during acquire, snapshot or release.
+    if (this.#disposed || revision !== this.#catalogRevision) return;
+    if (digest === this.#announcedDigest && !this.#readerSawChange) return;
     this.#announcedDigest = digest;
     this.#readerSawChange = false;
     for (const listener of [...this.#listeners]) {

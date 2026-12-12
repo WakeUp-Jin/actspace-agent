@@ -2,8 +2,8 @@ import { createHash, randomUUID } from "node:crypto";
 import {
   HAND_EVALUATION_TTL_MS, type HandCallParams, type HandEvaluateParams, type HandEvaluateResult,
 } from "@actspace/shared/host-protocol";
-import { canonicalJson, handCommandPreview, redactToolValue, type NormalizedToolDefinition, type ToolAdmission } from "@actspace/tool-runtime";
-import type { PermissionMode } from "@actspace/shared/runtime-v2";
+import { canonicalJson, handCommandPreview, redactToolText, redactToolValue, type NormalizedToolDefinition, type ToolAdmission } from "@actspace/tool-runtime";
+import type { ApprovalResourceSummary, GrantSelector, PermissionMode } from "@actspace/shared/runtime-v2";
 
 export type Ceiling = (() => PermissionMode) & { readonly localHostId?: string; readonly remoteHostId?: string };
 type Issued = Exclude<HandEvaluateResult, { decision: "deny" }>;
@@ -15,7 +15,7 @@ export function ticket(value: Issued): Ticket {
 }
 
 export function deny(code: string, message: string): HandEvaluateResult {
-  return { decision: "deny", code, message };
+  return { decision: "deny", code: redactToolText(code), message: redactToolText(message) };
 }
 
 export function validateDecision(params: HandCallParams, issued?: Ticket): HandEvaluateResult | undefined {
@@ -35,6 +35,28 @@ export function validateDecision(params: HandCallParams, issued?: Ticket): HandE
     }
   }
   return undefined;
+}
+
+function displayResource(resource: ApprovalResourceSummary): ApprovalResourceSummary {
+  if (resource.kind === "file") return { ...resource, path: redactToolText(resource.path) };
+  const { script } = resource;
+  return {
+    ...resource, cwd: redactToolText(resource.cwd),
+    ...(script ? { script: {
+      language: script.language,
+      ...(script.source !== undefined ? { source: redactToolText(script.source) } : {}),
+      ...(script.path !== undefined ? { path: redactToolText(script.path) } : {}),
+    } } : {}),
+  };
+}
+
+function visibleScope(selector: GrantSelector): boolean {
+  const visible = (value: string) => redactToolText(value) === value;
+  switch (selector.kind) {
+    case "exact": return visible(selector.canonicalPath);
+    case "subtree": return visible(selector.canonicalRoot);
+    case "command_prefix": return visible(selector.cwdRoot) && selector.prefix.every(visible);
+  }
 }
 
 /** Hash only this admission. Registration identity covers in-place replacement even with an unchanged schema. */
@@ -61,15 +83,17 @@ export function evaluateAction(
     arguments: args, expiresAt: Date.now() + HAND_EVALUATION_TTL_MS,
   };
   if (action.decision === "allow") return { ...evaluation, decision: "allow" };
+  // The broker resolves grants by position. Never rewrite a scope or shift a grant to another index.
+  const grants = suggestions.every(grant => visibleScope(grant.selector)) ? suggestions : [];
   return {
     ...evaluation, decision: "ask", noSandbox: !context.sandbox,
     // Only an ask exposes a bounded preview to the caller's human or model reviewer.
     ...(toolName === "bash" && typeof action.args.command === "string"
       ? { arguments: { ...args, command: handCommandPreview(action.args.command) } } : {}),
-    reasons: action.reasons.map(({ code, message, risk }) => ({ code, message, risk })),
-    resources: summaries, supportedLifetimes: suggestions.length ? ["once", "session"] : ["once"],
+    reasons: action.reasons.map(({ code, message, risk }) => ({ code: redactToolText(code), message: redactToolText(message), risk })),
+    resources: summaries.map(displayResource), supportedLifetimes: grants.length ? ["once", "session"] : ["once"],
     // Runtime IDs are per request. Wire IDs survive a renewal only for the same ordered set and digest.
-    grantSuggestions: suggestions.map((grant, index) => ({ ...grant, suggestionId: `${digest}-${index}` })),
+    grantSuggestions: grants.map((grant, index) => ({ ...grant, label: redactToolText(grant.label), suggestionId: `${digest}-${index}` })),
   };
 }
 

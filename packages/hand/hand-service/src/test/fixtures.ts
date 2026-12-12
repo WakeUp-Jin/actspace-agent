@@ -53,7 +53,9 @@ export function fakeTools(names: readonly string[] = ["read_file", "bash", "pres
           args: input.arguments as Record<string, string>, resources: [], summaries: [],
           decision: stageResult === "ask" ? "ask" : "allow", byGrant: false, mode: "default",
           reasons: [{ code: "outside-workspace", message: "outside", risk: "medium", reusable: true }],
-          suggestions: [{ suggestionId: "sg-1" } as never],
+          suggestions: [{ suggestionId: "sg-1", lifetime: "session", action: "file.read", access: "read", label: "read",
+            audience: { pluginId: "plugin.read_file", permissionDomain: "read", policyVersion: 1 },
+            selector: { kind: "exact", canonicalPath: "/srv/work/example" } }],
         });
         input.signal?.addEventListener("abort", () => release(result(input, "aborted", "Cancelled.")), { once: true });
         return {

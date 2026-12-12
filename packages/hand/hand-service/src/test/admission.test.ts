@@ -4,6 +4,7 @@ import {
   HAND_EVALUATION_TTL_MS as TTL, type HandCallParams, type HandEvaluateParams, type HandEvaluateResult,
 } from "@actspace/shared/host-protocol";
 import { ToolRuntime, type ToolArtifactOwner, type ToolPermissionDecision } from "@actspace/tool-runtime";
+import { evaluateAction } from "../evaluation.js";
 import { HandService } from "../service.js";
 import { portOf, sessionsOf } from "./fixtures.js";
 
@@ -194,7 +195,7 @@ it("keeps an outstanding approval through other sessions' capacity pressure, and
     const { service, execute, rule } = fixture();
     const held = submit(await service.evaluate("pair", input));
     const other = { ...input, sessionId: "other" };
-    for (let i = 0; i < 2000; i++) {
+    for (let i = 0; i < 1999; i++) {
       const value = await service.evaluate("pair", { ...other, callId: String(i) });
       if (value.decision !== "ask") throw new Error("Could not fill the other session");
     }
@@ -205,11 +206,12 @@ it("keeps an outstanding approval through other sessions' capacity pressure, and
     expect(await service.cancel("pair", toCancel)).toEqual({ cancelled: true });
     expect(await service.evaluate("pair", other)).toMatchObject({ decision: "ask" });
     const extra = { ...input, sessionId: "extra" };
-    for (let i = 0; i < 1999; i++) {
-      const value = await service.evaluate("pair", { ...extra, callId: String(i) });
+    expect(await service.evaluate("pair", extra)).toMatchObject({ code: "HAND_BUSY" });
+    for (let i = 0; i < 2000; i++) {
+      const value = await service.evaluate("second", { ...extra, callId: String(i) });
       if (value.decision !== "ask") throw new Error("Could not fill the service");
     }
-    expect(await service.evaluate("pair", extra)).toMatchObject({ decision: "deny", code: "HAND_BUSY" });
+    expect(await service.evaluate("third", extra)).toMatchObject({ decision: "deny", code: "HAND_BUSY" });
     const results = await Promise.all([service.call("pair", held), service.call("pair", held)]);
     expect(results).toMatchObject([{ status: "completed" }, { status: "completed" }]);
     expect(execute).toHaveBeenCalledOnce();
@@ -234,6 +236,73 @@ it("keeps an outstanding approval through other sessions' capacity pressure, and
     expect(await service.cancel("pair", next)).toEqual({ cancelled: true });
     expect(execute).toHaveBeenCalledOnce();
   } finally { vi.useRealTimers(); }
+});
+
+it("reserves the pairing quota before concurrent admissions and returns a cancelled slot only once", async () => {
+  const { service } = fixture();
+  try {
+    const request = (i: number) => ({ ...input, sessionId: "s" + i % 4, callId: String(i) });
+    for (let i = 0; i < 1999; i++) {
+      const value = await service.evaluate("P", request(i));
+      if (value.decision !== "ask") throw new Error("premature denial");
+    }
+    const race = () => Promise.all(Array.from({ length: 12 }, (_, i) => service.evaluate("P", request(2000 + i))));
+    const results = await race();
+    expect(results.filter(x => x.decision === "deny" && x.code === "HAND_BUSY")).toHaveLength(11);
+    const index = results.findIndex(x => x.decision === "ask");
+    expect(index).toBeGreaterThanOrEqual(0);
+    service.deviceDisconnected("P");
+    expect(await service.evaluate("Q", request(0))).toMatchObject({ decision: "ask" });
+    expect(await service.evaluate("R", request(0))).toMatchObject({ decision: "ask" });
+    expect(await service.cancel("P", request(2000 + index))).toEqual({ cancelled: true });
+    expect(await service.cancel("P", request(2000 + index))).toEqual({ cancelled: false });
+    expect((await race()).filter(x => x.decision === "ask")).toHaveLength(1);
+  } finally { service.dispose(); }
+});
+
+it("redacts approval reasons and denial messages without changing admission identity", async () => {
+  const { service, rule, register, execute } = fixture();
+  register("bash");
+  const request = { ...input, toolName: "bash", arguments: { command: "pwd" } };
+  rule.decision = { kind: "ask", reason: "check token-abcdefgh", risk: "medium" };
+  const first = await service.evaluate("pair", request);
+  expect(first).toMatchObject({ decision: "ask", reasons: [{ message: "check [REDACTED]" }] });
+  expect(JSON.stringify(first)).not.toContain("token-abcdefgh");
+  rule.decision = { kind: "ask", reason: "check token-ijklmnop", risk: "medium" };
+  const again = await service.call("pair", submit(first, request));
+  expect(again).toMatchObject({ recheck: { decision: "ask", reasons: [{ message: "check [REDACTED]" }] } });
+  expect(execute).not.toHaveBeenCalled();
+  rule.decision = { kind: "deny", code: "DENIED", reason: "stop token-abcdefgh" };
+  expect(await service.evaluate("pair", request)).toMatchObject({ decision: "deny", message: "stop [REDACTED]" });
+});
+
+it("masks scripts, file paths and grant labels and withholds grants with a hidden scope", () => {
+  const { tools } = fixture();
+  const registration = tools.registry.capture("demo")!;
+  const secret = "token-abcdefgh";
+  const evaluate = (path: string) => evaluateAction(input, {
+    decision: "ask", mode: "default", byGrant: false, args: {}, reasons: [], resources: [],
+    summaries: [
+      { kind: "process", access: "execute", cwd: "/" + secret, commandDigest: "digest", dynamic: true,
+        script: { language: "python", source: "print('" + secret + "')", path: secret + ".py" } },
+      { kind: "file", access: "read", targetKind: "file", path },
+    ],
+    suggestions: [{ suggestionId: "original", lifetime: "session", action: "file.read", access: "read",
+      selector: { kind: "exact", canonicalPath: path }, label: "read " + secret,
+      audience: { pluginId: "test.demo", permissionDomain: "demo", policyVersion: 1 } }],
+  }, registration.definition, {
+    deviceId: "pair", registrationId: registration.registrationId, sandbox: false, workspaceRoot: "/srv/work",
+    ceiling: "default", capabilities: [], grants: [],
+  });
+  const visible = evaluate("/example");
+  expect(JSON.stringify(visible)).not.toContain(secret);
+  expect(visible).toMatchObject({
+    resources: [{ cwd: "/[REDACTED]", script: { source: "print('[REDACTED]')", path: "[REDACTED].py" } }, { path: "/example" }],
+    grantSuggestions: [{ label: "read [REDACTED]", selector: { canonicalPath: "/example" } }],
+  });
+  const hidden = evaluate("/" + secret);
+  expect(JSON.stringify(hidden)).not.toContain(secret);
+  expect(hidden).toMatchObject({ grantSuggestions: [], supportedLifetimes: ["once"] });
 });
 
 it("returns a redacted, bounded Bash command only for review and keeps it out of the hand journal", async () => {

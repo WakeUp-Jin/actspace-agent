@@ -14,6 +14,7 @@ type HostState = {
   toolsState: RemoteHandView["toolsState"];
   /** Bumped on every load and on every reconnect; a result for an older load is dropped. */
   load: number;
+  reading?: { load: number; changed: boolean };
   /** How many `host.describe` results have been stored; a model change waits for it to grow after the restart. */
   described: number;
   wasConnected: boolean;
@@ -123,8 +124,13 @@ export class RemoteHandDirectory {
     }
     if (value.kind !== "hand-tools-changed") return;
     const state = this.#hosts.get(hostId);
-    if (state === undefined || state.tools?.digest === value.digest) return;
-    this.refresh(hostId);
+    if (!state) return;
+    // A slow reply may contain B even when both the cached and announced digests are A.
+    if (state.reading?.load === state.load) {
+      state.reading.changed = true;
+      return;
+    }
+    if (state.tools?.digest !== value.digest) this.refresh(hostId);
   }
 
   refresh(hostId: string) {
@@ -159,17 +165,23 @@ export class RemoteHandDirectory {
 
   async #loadTools(hostId: string, state: HostState, expected = state.load): Promise<void> {
     const registry = this.#registry;
-    if (registry === undefined) return;
-    try {
-      const tools = await registry.call(hostId, "hand.tools", {}) as HandToolsResult;
-      if (state.load !== expected || this.#hosts.get(hostId) !== state) return;
-      state.tools = tools; state.toolsState = "ready";
-    } catch {
-      if (state.load !== expected) return;
-      delete state.tools;
-      state.toolsState = "error";
+    if (!registry) return;
+    while (state.load === expected && this.#hosts.get(hostId) === state && this.#registry === registry) {
+      const read = { load: expected, changed: false };
+      state.reading = read;
+      let tools: HandToolsResult | undefined;
+      try { tools = await registry.call(hostId, "hand.tools", {}) as HandToolsResult; }
+      catch { /* A notification during a failed read still requires a fresh read. */ }
+      if (state.reading !== read) return;
+      delete state.reading;
+      if (read.changed) continue;
+      if (state.load !== expected || this.#hosts.get(hostId) !== state || this.#registry !== registry) return;
+      if (tools) state.tools = tools;
+      else delete state.tools;
+      state.toolsState = tools ? "ready" : "error";
+      this.#notify();
+      return;
     }
-    this.#notify();
   }
 
   /** The user's switch, or the default: a hand is used by this machine, a full Agent is not. */

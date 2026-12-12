@@ -102,6 +102,39 @@ describe("hand tool list", () => {
     } finally { service.dispose(); vi.useRealTimers(); }
   });
 
+  it.each(["slow release", "failed acquire", "slow unread snapshot"])("publishes only the final catalog after a %s during recheck", async mode => {
+    vi.useFakeTimers();
+    const fake = fakeTools();
+    const held = Promise.withResolvers<void>();
+    const acquire = vi.fn(async () => harnessOf(fake));
+    const service = new HandService({ port: portOf(), sessions: sessionsOf(), acquire });
+    try {
+      const seen: string[] = [];
+      service.onToolsChanged(digest => seen.push(digest));
+      const initial = await service.tools();
+      fake.definitions.push({ ...fake.definitions[0]!, name: "temporary" });
+      fake.change();
+      const expected = mode === "slow unread snapshot" ? [] : [initial.digest];
+      if (expected.length) expect((await service.tools()).digest).not.toBe(initial.digest);
+      if (mode !== "failed acquire") {
+        acquire.mockResolvedValueOnce({ ...harnessOf(fake), release: () => held.promise });
+        await vi.advanceTimersByTimeAsync(200);
+      } else {
+        acquire.mockRejectedValueOnce(new Error("lease unavailable"));
+      }
+      fake.definitions.pop();
+      fake.change();
+      await vi.advanceTimersByTimeAsync(800);
+      expect(seen).toEqual(expected);
+      held.resolve();
+      await vi.advanceTimersByTimeAsync(800);
+      expect(seen).toEqual(expected);
+      fake.change();
+      await vi.advanceTimersByTimeAsync(250);
+      expect(seen).toEqual(expected);
+    } finally { held.resolve(); service.dispose(); vi.useRealTimers(); }
+  });
+
   it("reports whether the server has a sandbox", async () => {
     expect((await setup({ sandbox: false }).service.tools()).sandbox).toBe(false);
   });

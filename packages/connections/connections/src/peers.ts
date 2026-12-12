@@ -161,11 +161,14 @@ export class PeerLinks {
       }
       if (link.peer.direction !== "acceptor") throw new HostError("FORBIDDEN", "Use direct tool RPC");
       if (!this.methods.peerHand) throw new HostError("MISSING_CAPABILITY", "Hand unavailable");
-      const result = await this.methods.peerHand.dispatch(link.peer, request, link.abort.signal);
       if (request.method === "hand.tools") {
         if (!this.policy(id).tools) throw new HostError("FORBIDDEN", "Tool sharing disabled");
+        // The first snapshot may already be obsolete by the time its lease is released.
         link.watchesTools = true;
       }
+      const result = await this.methods.peerHand.dispatch(link.peer, request, link.abort.signal);
+      if (request.method === "hand.tools" && !this.policy(id).tools)
+        throw new HostError("FORBIDDEN", "Tool sharing disabled");
       return result;
     }
     if (!this.#handler) throw new HostError("MISSING_CAPABILITY", "No service request handler");
