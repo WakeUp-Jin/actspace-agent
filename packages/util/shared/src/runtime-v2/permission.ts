@@ -114,6 +114,8 @@ export type ApprovalRequest = {
   readonly origin?: HandOrigin;
   /** Digest of the lender's complete action, independent of the evaluation ticket lifetime. */
   readonly handDigest?: string;
+  /** Lender-redacted Bash preview for pending remote_hand approvals only. Never journal this field. */
+  readonly handCommand?: string;
 };
 
 export type PluginEditReviewFile = {

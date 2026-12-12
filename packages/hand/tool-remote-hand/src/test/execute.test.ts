@@ -62,12 +62,13 @@ describe("remote call", () => {
     expect(seen[0]!.reasons.map(reason => reason.message)).toContain("这台服务器没有沙箱");
   });
 
-  it("does not call when the user denies", async () => {
+  it("releases the exact ticket without executing when the user denies", async () => {
     const { ports, run } = setup();
     ports.handler = async () => ask;
     const result = await run("read", {}, context({ requestApproval: async request => ({ requestId: request.requestId, kind: "deny", code: "user-denied", decidedAt: new Date().toISOString() }) }));
     expect(result).toMatchObject({ status: "failed", failure: { code: "APPROVAL_DENIED" } });
-    expect(ports.calls.map(call => call.method)).toEqual(["hand.evaluate"]);
+    expect(ports.calls.map(call => call.method)).toEqual(["hand.evaluate", "hand.cancel"]);
+    expect(ports.calls[1]).toEqual({ serverId: "pair-1", method: "hand.cancel", params: { sessionId: "session-1", callId: "call-1" } });
   });
 
   it("fails an ask that cannot be approved (no broker) and a server deny", async () => {
@@ -260,7 +261,7 @@ describe("lender evaluation and session approval", () => {
       await vi.advanceTimersByTimeAsync(3 * 3600_000);
       expect((await result).failure?.code).toBe("APPROVAL_TIMEOUT");
       expect(log).toMatchObject([{ type: "permission/asked" }, { type: "permission/decided", data: { kind: "deny", code: "timeout" } }]);
-      expect(ports.calls.map(c => c.method)).toEqual(["hand.evaluate"]);
+      expect(ports.calls.map(c => c.method)).toEqual(["hand.evaluate", "hand.cancel"]);
     } finally { vi.useRealTimers(); }
   });
 
@@ -278,7 +279,7 @@ describe("lender evaluation and session approval", () => {
     expect((await run("read", {}, context({ requestApproval }))).failure?.code).toBe("APPROVAL_DENIED");
     expect(requestApproval).toHaveBeenCalledTimes(2);
     expect(log.map(event => event.type)).toEqual(["permission/asked", "permission/decided", "permission/asked", "permission/decided"]);
-    expect(ports.calls.map(c => c.method)).toEqual(["hand.evaluate", "hand.call"]);
+    expect(ports.calls.map(c => c.method)).toEqual(["hand.evaluate", "hand.call", "hand.cancel"]);
     expect(ports.calls[1]!.params).toMatchObject({ evaluationId: "e1", decision: { kind: "manual", digest: "d1" } });
   });
 
@@ -303,6 +304,26 @@ describe("lender evaluation and session approval", () => {
     expect((await run("read", {}, context())).failure?.code).toBe("OUTCOME_UNKNOWN");
     expect(ports.calls.map(c => c.method)).toEqual(["hand.evaluate", "hand.call", "hand.result"]);
     expect(ports.calls[2]).toMatchObject({ serverId: "pair-1", params: { sessionId: "session-1", callId: "call-1" } });
+  });
+
+  it.each(["completed", "failed"])("reserves the resolved origin before both detail limits (%s)", async status => {
+    const { run, ports } = setup();
+    for (const serverId of ["B", "C"]) {
+      ports.set([server({ serverId })]);
+      for (const detail of [
+        [{ label: "demo", value: "x".repeat(262090) }],
+        // Fill 256 blocks just below the byte threshold, so origin triggers the second pass.
+        Array.from({ length: 256 }, (_, index) => ({ label: "demo", value: "x".repeat(index ? 996 : 960) })),
+      ]) {
+        expect(Buffer.byteLength(JSON.stringify(detail))).toBeLessThan(256 * 1024);
+        ports.handler = async (_, method) => method === "hand.evaluate" ? allow : { ...completed(), status, detail };
+        const result = await run("read", {}, context());
+        expect(result.status).toBe(status);
+        expect(result.detail[0]).toEqual({ label: "origin", value: { serverId, serverName: "Ubuntu Dev", tool: "read" } });
+        expect(result.detail.length).toBeLessThanOrEqual(256);
+        if (detail.length === 1) expect(JSON.stringify(result.detail).length).toBeLessThan(1024);
+      }
+    }
   });
 
   it("keeps the output ID and discards forged origin metadata", async () => {

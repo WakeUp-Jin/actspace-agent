@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { registerRemoteHand } from "../actions.js";
-import { context, FakePorts, FakeRuntime, server, tool } from "./fixtures.js";
+import { completed, context, FakePorts, FakeRuntime, server, tool } from "./fixtures.js";
 
 function setup(ports = new FakePorts()) {
   const runtime = new FakeRuntime();
@@ -15,6 +15,8 @@ describe("fixed remote_hand", () => {
     const entry = runtime.tools.get("remote_hand");
     expect(entry?.definition).toMatchObject({ concurrency: "exclusive", modes: ["agent"], sensitiveArgumentPaths: ["/args"] });
     const serialized = JSON.stringify(entry?.definition);
+    expect(serialized).toContain("first UTF-8 character");
+    expect(serialized).toContain("whole character");
     for (const directory of [[server()], [server({ online: false })], [server({ enabled: false })], [server({ tools: [] })], []]) {
       ports.set(directory);
       expect(runtime.names).toEqual(["remote_hand"]);
@@ -39,6 +41,25 @@ describe("fixed remote_hand", () => {
     ports.patch("host-1", { serverName: "测试机" });
     for (const name of ["srv-a", "测试机"]) expect((await execute({ action: "list", server: name }, context())).status).toBe("completed");
     expect(ports.calls).toEqual([]);
+  });
+
+  it("prefers the listed short ID over another service's name for every route, regardless of order", async () => {
+    const { execute, ports } = setup(new FakePorts([
+      server({ serverName: "srv-a", shortId: "srv-c", serverId: "host-3", pairingId: "pair-3", tools: [] }),
+      server({ serverName: "EV2", shortId: "srv-b", serverId: "host-2", pairingId: "pair-2", tools: [] }),
+      server({ serverName: "EV2" }),
+    ]));
+    ports.handler = async (_, method) => method === "hand.evaluate"
+      ? { decision: "allow", evaluationId: "eval", digest: "digest" }
+      : method === "hand.call" ? completed() : { data: "page" };
+    expect((await execute({ action: "list", server: "EV2" }, context())).failure?.code).toBe("AMBIGUOUS_SERVER");
+    expect((await execute({ action: "list", server: "srv-a" }, context())).modelOutput).toMatchObject([{ value: { total: 2 } }]);
+    expect((await execute({ action: "call", server: "srv-a", tool: "read", args: {} }, context())).status).toBe("completed");
+    expect((await execute({ action: "read_output", server: "srv-a", id: "out" }, context())).status).toBe("completed");
+    expect(ports.calls.map(c => [c.serverId, c.method])).toEqual([
+      ["pair-1", "hand.evaluate"], ["pair-1", "hand.call"], ["pair-1", "hand.readOutput"],
+    ]);
+    expect((await execute({ action: "list", server: "srv-c" }, context())).modelOutput).toMatchObject([{ value: { total: 0 } }]);
   });
 
   it("paginates arbitrary tool names and does not advertise or dispatch a second hop", async () => {

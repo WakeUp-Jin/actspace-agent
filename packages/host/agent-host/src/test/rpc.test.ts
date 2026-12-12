@@ -157,6 +157,15 @@ it("routes hand.* to the hand service with the calling device, validates paramet
     { ...params, decision: { ...decision, decidedAt: 10800001 } }])
     await expect(rpc.dispatch("hand.call", bad, context)).rejects.toBeInstanceOf(HostRequestError);
   expect(h.call).toHaveBeenCalledTimes(1);
+  const longest = "a".repeat(128);
+  for (const [method, request] of [["hand.evaluate", input], ["hand.call", params]] as const) {
+    await rpc.dispatch(method, { ...request, toolName: longest }, context);
+    for (const toolName of [longest + "a", "invalid/name"]) {
+      await expect(rpc.dispatch(method, { ...request, toolName }, context)).rejects.toBeInstanceOf(HostRequestError);
+    }
+  }
+  expect(h.evaluate).toHaveBeenLastCalledWith("d", { ...input, toolName: longest });
+  expect(h.call).toHaveBeenLastCalledWith("d", { ...params, toolName: longest });
   await rpc.dispatch("hand.cancel", { sessionId: "s", callId: "c1" }, context);
   expect(h.cancel).toHaveBeenCalledWith("d", { sessionId: "s", callId: "c1" });
   await expect(rpc.dispatch("hand.call", { sessionId: "s", callId: "c1", turnId: "t", stepId: "p", toolName: "bash", arguments: {}, permissionMode: "default", approved: false, sessionGrant: { suggestionId: "g" } }, context)).rejects.toBeInstanceOf(HostRequestError);

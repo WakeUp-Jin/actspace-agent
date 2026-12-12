@@ -13,6 +13,8 @@ function details(hostId: string, request: ApprovalRequest) {
   return { requestId: identity(hostId, request.requestId), ...(hostId ? { hostId } : {}),
     summary: JSON.stringify(request.resources), reason: request.reasons.map(r => r.message).join("\n"),
     toolName: request.toolName, origin: request.origin, review: request.review, executionEnvironment,
+    ...(request.toolName === "remote_hand" && request.origin?.tool === "bash" && request.handCommand
+      ? { command: request.handCommand } : {}),
     riskLevel: ["high", "medium", "low"].find(level => request.reasons.some(reason => reason.risk === level)),
     grantSuggestions: request.grantSuggestions, supportedLifetimes: request.supportedLifetimes,
     createdAt: Date.parse(request.requestedAt), expiresAt: Date.parse(request.expiresAt) };
@@ -76,8 +78,9 @@ export class Approvals {
         const detail = await this.rpc.request("sessions.tool", { sessionId: ref.sessionId, callId: request.callId }, hostId).catch(() => undefined);
         const call = detail?.journal.find(e => e.type === "tool/call" && isRecord(e.data) && e.data.callId === request.callId);
         const data = call && displayCall(call).data;
-        const preview = toolPreview(request.toolName, data ? detail?.snapshot.tools.find(t => t.callId === request.callId) : undefined,
-          { summary: item.summary }, isRecord(data) ? data : { args: { resources: request.resources } },
+        const previewCall = isRecord(data) ? data : { args: { resources: request.resources } };
+        const preview = toolPreview(request.origin?.tool ?? request.toolName, data ? detail?.snapshot.tools.find(t => t.callId === request.callId) : undefined,
+          { summary: item.summary }, item.command ? { args: { command: item.command } } : previewCall,
           undefined, id, request.agentRunId, "running", detail?.snapshot.workspaceRoot ?? undefined);
         if (preview.kind === "bash" && item.executionEnvironment) preview.sandboxed = item.executionEnvironment === "sandbox";
         return { ...item, command: preview.kind === "bash" ? preview.command : undefined,

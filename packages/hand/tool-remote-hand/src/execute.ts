@@ -44,6 +44,13 @@ export async function executeRemoteCall(args: Readonly<Record<string, RuntimeJso
   const { callId, sessionId, turnId, stepId, agentRunId, signal } = context;
   const mode = () => context.currentPermissionMode?.() ?? context.permissionMode ?? "default";
   const action = { sessionId, callId, toolName: tool, arguments: args };
+  const cancel = () => ports.call(pairingId, "hand.cancel", { sessionId, callId }).catch(() => undefined);
+  const abort = () => { void cancel(); };
+  // Release an unsubmitted ticket on every terminal review path, including a declined recheck.
+  const decline = async (code: string, message: string) => {
+    await cancel();
+    return fail(code, message);
+  };
   let evaluation: HandEvaluateResult | undefined;
   let answer: Answer | undefined;
   // Only an explicit recheck can authorize another submission. A transport failure never does.
@@ -63,22 +70,24 @@ export async function executeRemoteCall(args: Readonly<Record<string, RuntimeJso
     }
     if (evaluation.decision === "allow") answer = { decision: { kind: "unneeded", digest: evaluation.digest } };
     else if (answer?.decision.digest !== evaluation.digest || answer.decision.kind === "unneeded") {
-      if (!context.reviewHand) return fail("APPROVAL_REQUIRED", "This remote call needs approval.");
-      const approval = await context.reviewHand({ origin, evaluation, mode: permissionMode });
+      if (!context.reviewHand) return decline("APPROVAL_REQUIRED", "This remote call needs approval.");
+      const approval = await context.reviewHand({ origin, evaluation, mode: permissionMode }).catch(async error => {
+        await cancel();
+        throw error;
+      });
       if (approval === "mode-changed") { evaluation = answer = undefined; continue; }
-      if ("code" in approval) return fail(approval.code, approval.message);
+      if ("code" in approval) return decline(approval.code, approval.message);
       answer = approval;
     }
-    if (signal.aborted) return fail("ABORTED", "Call cancelled before dispatch.");
+    if (signal.aborted) return decline("ABORTED", "Call cancelled before dispatch.");
     if (mode() !== permissionMode) { evaluation = answer = undefined; continue; }
     const live = current();
     if (!live) return fail("FORBIDDEN", `Cannot borrow from ${serverName}.`);
     if (!live.online) return offline();
     const params: HandCallParams = { ...action, turnId, stepId, agentRunId, permissionMode, evaluationId: evaluation.evaluationId, ...answer };
-    const cancel = () => { void ports.call(pairingId, "hand.cancel", { sessionId, callId }).catch(() => undefined); };
-    signal.addEventListener("abort", cancel, { once: true });
+    signal.addEventListener("abort", abort, { once: true });
     try {
-      const outcome = await callWithRecovery(params, deps, signal, cancel);
+      const outcome = await callWithRecovery(params, deps, signal, abort);
       if (!outcome) return fail("OUTCOME_UNKNOWN", `Unknown outcome on ${serverName}. Do not repeat this call.`);
       if ("recheck" in outcome) {
         if (!outcome.recheck || ("evaluationId" in outcome.recheck && outcome.recheck.evaluationId === evaluation.evaluationId)) {
@@ -91,7 +100,7 @@ export async function executeRemoteCall(args: Readonly<Record<string, RuntimeJso
       if (outcome.callId !== callId || !Array.isArray(outcome.modelOutput)) return fail("OUTCOME_UNKNOWN", "No matching result.");
       return toBody(outcome, serverId, serverName, tool);
     } catch (error) { return fail("REMOTE_ERROR", messageOf(error)); }
-    finally { signal.removeEventListener("abort", cancel); }
+    finally { signal.removeEventListener("abort", abort); }
   }
 }
 
@@ -133,7 +142,8 @@ function outputBlock(block: HandModelOutputBlock, serverName: string): ToolModel
 
 export function toBody(result: HandCallResult, serverId: string, serverName: string, tool: string): ToolBodyResult {
   const origin = { label: "origin", value: { serverId, serverName, tool } };
-  const detail = [...result.detail.filter(block => block.label !== "origin"), origin];
+  // The caller bounds both the number and byte size of blocks again. Reserve the first slot for identity.
+  const detail = [origin, ...result.detail.filter(block => block.label !== "origin")];
   const modelOutput = result.modelOutput.map(block => outputBlock(block, serverName));
   if (result.outputId) modelOutput.unshift({ type: "text", text: `Saved on ${serverName}. Use read_output with id ${result.outputId}.` });
   const summary = result.summary;

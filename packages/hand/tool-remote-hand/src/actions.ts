@@ -7,7 +7,7 @@ import type { RemoteHandPorts, RemoteHandServer, RemoteHandViewer } from "./type
 
 const definition: ToolDefinition = {
   abiVersion: 2, pluginId: REMOTE_HAND_PLUGIN_ID, name: REMOTE_HAND_TOOL, definitionVersion: 1, resultSchemaVersion: 1,
-  description: "Run tools on another machine. Paths belong to that machine. If unsure, list servers first, then list tools with server. Use a unique name or shortId. Call with server, tool and args. Read saved output with server, id and optional byte offset and length.",
+  description: "Run tools on another machine. Paths belong to that machine. If unsure, list servers first, then list tools with server. Use a unique name or shortId. An exact shortId takes precedence over a name. Call with server, tool and args. Read saved output with server, id and optional byte offset and length.",
   inputSchema: {
     type: "object", required: ["action"], additionalProperties: false,
     properties: {
@@ -18,7 +18,7 @@ const definition: ToolDefinition = {
       id: { type: "string", minLength: 1, maxLength: 1024 },
       offset: { type: "integer", minimum: 0, description: "Tool index for list, byte offset for read_output." },
       limit: { type: "integer", minimum: 1, maximum: 50, description: "Tools per page (default 10)." },
-      length: { type: "integer", minimum: 1, maximum: 65536, description: "Maximum output bytes (default 16384)." },
+      length: { type: "integer", minimum: 1, maximum: 65536, description: "Output byte limit (default 16384). If the first UTF-8 character does not fit, read_output returns that whole character. Resume at nextOffset." },
     },
   },
   // One definition can dispatch even an exclusive, mutating command. Restrict the whole entry accordingly.
@@ -55,7 +55,8 @@ async function execute(input: Readonly<Record<string, RuntimeJsonValue>>, contex
     return success("Services", servers.map(({ serverName: name, shortId, platform, online }) => ({ name, shortId, platform, online })));
   }
   if (typeof server !== "string" || !server.trim()) return failed("INVALID_ARGUMENTS", "Specify server.");
-  const matches = servers.filter(item => item.shortId === server || item.serverName === server);
+  const exact = servers.filter(item => item.shortId === server);
+  const matches = exact.length ? exact : servers.filter(item => item.serverName === server);
   if (matches.length > 1) return failed("AMBIGUOUS_SERVER", `Multiple services named ${server}. Use shortId: ${matches.map(item => item.shortId).join(", ")}.`);
   const target = matches[0];
   if (!target) return failed("SERVER_UNAVAILABLE", `Cannot borrow from ${server}. List available services.`);

@@ -712,6 +712,11 @@ describe("Tool Runtime execution contract", () => {
 
   it("admits only flat provider-safe names and captures by name directly", async () => {
     const runtime = new ToolRuntime();
+    const name = "a".repeat(128);
+    const executor = { async execute() { return success(); } };
+    runtime.register({ definition: definition({ name }), executor });
+    expect(runtime.registry.capture(name).definition.name).toBe(name);
+    expect(() => runtime.register({ definition: definition({ name: name + "a" }), executor })).toThrow("Tool name must match");
     expect(() => runtime.register({ definition: definition({ name: "plugin.test/read" }), executor: { async execute() { return success(); } } })).toThrow("Tool name must match");
     runtime.register({ definition: definition(), executor: { async execute() { return success("direct"); } } });
     expect(runtime.registry.capture("read").definition.name).toBe("read");

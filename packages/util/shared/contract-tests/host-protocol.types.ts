@@ -183,6 +183,14 @@ export type PreloadSettings = Expect<Equal<Awaited<typeof settings>, ServiceSett
 // @ts-expect-error a settings reply is not a device list
 export const wrongBridgeReturn: Promise<HostResult<"devices.list">> = settings;
 
+type Approval = HostResult<"approvals.list">[number];
+export const handPreview: Pick<Approval, "toolName" | "origin" | "handCommand"> = {
+  toolName: "remote_hand", origin: { serverId: "host-2", serverName: "EV2", tool: "bash" }, handCommand: "pwd",
+};
+export type PreviewIsOptionalText = Expect<Equal<Approval["handCommand"], string | undefined>>;
+// @ts-expect-error the display command is text, never an argument object
+export const invalidPreview: Approval["handCommand"] = { command: "pwd" };
+
 type Hand = import("../src/host-protocol").HandCallResult;
 // @ts-expect-error only JSON may cross the wire in an input schema
 export const badSchema: import("../src/host-protocol").HandToolDescriptor["inputSchema"] = { callback: () => null };

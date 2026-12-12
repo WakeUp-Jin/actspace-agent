@@ -45,6 +45,8 @@ async function team(t, tool = false) {
       const pending = await until(async () => (await side.call("approvals.list", { sessionId }))[0], "manual hand approval");
       assert.equal(pending.origin.serverName, input.server);
       assert.equal(pending.origin.tool, input.tool);
+      assert.equal(pending.toolName, "remote_hand");
+      assert.equal(pending.handCommand, input.tool === "bash" ? input.args.command : undefined);
       await options.approve(pending, side, sessionId);
     }
     const last = await until(() => f.streams.slice(before + 1).find(s => s.messages.some(m => m.tool_call_id === id)), "model result " + id);
@@ -52,6 +54,7 @@ async function team(t, tool = false) {
       const rows = await side.journal(sessionId);
       return rows.some(e => e.type === "tool/result" && e.data.callId === id) ? rows : null;
     }, "completed hand turn");
+    assert.ok(!JSON.stringify(events).includes('"handCommand":'), "display command must not be journaled");
     const calls = events.filter(e => e.type === "tool/call" && e.data.name === "remote_hand");
     const call = calls.at(-1)?.data;
     assert.ok(call?.callId);
@@ -122,6 +125,22 @@ test("V3 hand: real forward and reverse model calls, pairing limit and reconnect
   assert.match(resumed.output, /recovered/);
   assert.equal(await counter(), "x");
   assert.equal((await invoke(owner, read("executor"))).result.status, "failed");
+});
+
+test("V3 hand: a concurrent catalog reader cannot swallow a live change", { timeout: 120000 }, async t => {
+  const { owner, executor, enable, invoke } = await team(t, true);
+  await enable(true);
+  const list = { action: "list", server: "executor", limit: 50 };
+  const before = await invoke(owner, list);
+  assert.match(before.output, /Fixture 1/);
+  await writeFile(join(executor.dataRoot, "..", "replace"), "2");
+  const catalog = await executor.call("hand.tools", {});
+  assert.equal(catalog.tools.find(tool => tool.name === "hand_fixture").description, "Fixture 2");
+  // The owner keeps its existing connection throughout the lender's 200 ms debounce.
+  await new Promise(resolve => setTimeout(resolve, 1200));
+  const after = await invoke(owner, list);
+  assert.match(after.output, /Fixture 2/);
+  assert.deepEqual(after.definition, before.definition);
 });
 
 test("V3 hand: reconnect replaces a pending tool, new approval runs once and large output is session scoped", { timeout: 120000 }, async t => {

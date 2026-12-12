@@ -6,7 +6,7 @@
 
 `hand.evaluate` 绑定调用编号。放行或询问返回 `evaluationId`、`digest`、`expiresAt` 和脱敏参数。`hand.call` 提交编号及 `unneeded`、`manual` 或 `auto` 决定，返回执行结果或新的 `recheck`。断线用 `hand.result` 查原号。`hand.readOutput` 按调用方会话和输出编号分段读取。参见[手协议](src/host-protocol/hand.ts)。
 
-调用日志保留 `remote_hand`，只有 `call` 带 `server` 和 `tool`。结果的 `origin` 提供解析后的服务编号与名字。
+调用日志保留 `remote_hand`，只有 `call` 带 `server` 和 `tool`。结果的 `origin` 提供解析后的服务编号与名字。借用 Bash 的待答审批示例为 `{ toolName: "remote_hand", origin: { serverId: "host-2", serverName: "EV2", tool: "bash" }, handCommand: "pwd" }`（仅列相关字段）。可选的 `handCommand` 来自出借方脱敏后的判断参数，与自动审批使用同一份展示命令，不写入审批日志。
 
 ## 会话历史代次
 

@@ -1,3 +1,4 @@
+import { isValidToolName, TOOL_NAME_MAX_LENGTH } from "@actspace/tool-runtime";
 import { hostname } from "node:os";
 import { isRuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import { HostError, HostRequestError, isRecord, integerParam, stringParam, type HandDecision, HAND_EVALUATION_TTL_MS, type HandCallParams, type HandEvaluateParams } from "@actspace/shared/host-protocol";
@@ -27,6 +28,11 @@ function permissionMode(params: Params): HandEvaluateParams["permissionMode"] {
   if (!(PERMISSION_MODES as readonly unknown[]).includes(params.permissionMode)) throw new HostRequestError("Invalid permissionMode");
   return params.permissionMode as HandEvaluateParams["permissionMode"];
 }
+function toolName(params: Params) {
+  const name = stringParam(params, "toolName", TOOL_NAME_MAX_LENGTH);
+  if (!isValidToolName(name)) throw new HostRequestError("Invalid toolName");
+  return name;
+}
 function handArguments(params: Params): HandEvaluateParams["arguments"] {
   if (!isRecord(params.arguments) || !isRuntimeJsonValue(params.arguments)) throw new HostRequestError("Invalid arguments");
   return params.arguments;
@@ -51,7 +57,7 @@ export const handPlugin = defineHostPlugin("hand", ({ add, options, registry }) 
   });
   if (options.hand) add("hand.evaluate", async (params, context) => {
     fields(params, ["sessionId", "callId", "toolName", "arguments", "permissionMode"]);
-    const input: HandEvaluateParams = { callId: stringParam(params, "callId", 128), sessionId: stringParam(params, "sessionId", 128), toolName: stringParam(params, "toolName", 128), arguments: handArguments(params), permissionMode: permissionMode(params) };
+    const input: HandEvaluateParams = { callId: stringParam(params, "callId", 128), sessionId: stringParam(params, "sessionId", 128), toolName: toolName(params), arguments: handArguments(params), permissionMode: permissionMode(params) };
     return context.peer ? hand().evaluate(context.deviceId, input, ceiling(context.deviceId, context.peer.hostId))
       : hand().evaluate(context.deviceId, input);
   });
@@ -68,7 +74,7 @@ export const handPlugin = defineHostPlugin("hand", ({ add, options, registry }) 
     const input: HandCallParams = {
       sessionId: stringParam(params, "sessionId", 128), callId: stringParam(params, "callId", 128), turnId: stringParam(params, "turnId", 128), stepId: stringParam(params, "stepId", 128),
       ...(params.agentRunId === undefined ? {} : { agentRunId: stringParam(params, "agentRunId", 128) }),
-      toolName: stringParam(params, "toolName", 128), arguments: handArguments(params), permissionMode: permissionMode(params), evaluationId: stringParam(params, "evaluationId", 128), decision,
+      toolName: toolName(params), arguments: handArguments(params), permissionMode: permissionMode(params), evaluationId: stringParam(params, "evaluationId", 128), decision,
       ...(sessionGrant ? { sessionGrant } : {}),
     };
     return context.peer ? hand().call(context.deviceId, input, ceiling(context.deviceId, context.peer.hostId))

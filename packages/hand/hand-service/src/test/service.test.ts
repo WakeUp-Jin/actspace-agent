@@ -60,6 +60,16 @@ describe("hand tool list", () => {
       await vi.advanceTimersByTimeAsync(300);
       expect(seen).toHaveLength(1);
       expect(seen[0]).not.toBe(before.digest);
+      // A second reader sees the removal before the registry debounce fires.
+      fake.definitions.pop();
+      fake.change();
+      expect((await service.tools()).digest).toBe(before.digest);
+      expect(seen).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(300);
+      expect(seen).toEqual([seen[0], before.digest]);
+      fake.change();
+      await vi.advanceTimersByTimeAsync(300);
+      expect(seen).toHaveLength(2);
       service.dispose();
     } finally { vi.useRealTimers(); }
   });

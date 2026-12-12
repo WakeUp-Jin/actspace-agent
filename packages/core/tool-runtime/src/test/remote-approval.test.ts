@@ -66,8 +66,13 @@ describe("reviewing a lender's action", () => {
     const autoReview = vi.fn(async () => ({ approved: false }));
     const { answer, log } = await review({
       permissionMode: "auto-review", autoReview,
-      approvalBroker: { requestApproval: async request => ({ requestId: request.requestId, decidedAt: request.requestedAt, kind: "once" }) },
+      approvalBroker: { requestApproval: async request => {
+        expect(request).toMatchObject({ toolName: "remote_hand", origin, handCommand: "pwd" });
+        return { requestId: request.requestId, decidedAt: request.requestedAt, kind: "once" };
+      } },
     });
+    expect(JSON.stringify(log)).not.toContain("handCommand");
+    expect(JSON.stringify(log)).not.toContain("pwd");
     expect(autoReview).toHaveBeenCalledWith(expect.objectContaining({
       workspaceRoot: "/remote", action: expect.objectContaining({ name: "bash", origin, args: { command: "pwd" } }),
     }));

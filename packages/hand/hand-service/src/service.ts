@@ -8,7 +8,7 @@ import {
   type HandResultParams, type HandResultResponse, type HandToolDescriptor, type HandToolsResult,
 } from "@actspace/shared/host-protocol";
 import {
-  canonicalJson, type NormalizedToolDefinition, type PreparedToolExecution, type ToolCallInput, type ToolExecutionResult, type ToolJournalPort, type ToolPreparedEnvironment, type ToolRuntimeContract,
+  canonicalJson, redactToolValue, type NormalizedToolDefinition, type PreparedToolExecution, type ToolCallInput, type ToolExecutionResult, type ToolJournalPort, type ToolPreparedEnvironment, type ToolRuntimeContract,
 } from "@actspace/tool-runtime";
 import { deny, evaluateAction, ticket, validateDecision, type Ceiling, type Ticket } from "./evaluation.js";
 import { outputId, readOutput, type ReadRange } from "./output.js";
@@ -42,7 +42,9 @@ const SESSION_GRANTS = Symbol.for("actspace.session-grants");
 const HAND_SESSION_PATTERN = /^hand_[0-9a-f]{32}$/u;
 const MAX_RECORDS = 2000;
 
-type Pending = { ticket?: Ticket };
+const MAX_PENDING_PER_SESSION = 2000;
+const MAX_PENDING = 2 * MAX_PENDING_PER_SESSION;
+type Pending = { readonly handId: string; ticket?: Ticket };
 type CallRecord = {
   readonly key: string;
   readonly deviceId: string;
@@ -59,6 +61,7 @@ type CallRecord = {
 /** One admission path for both preview and execution. No Harness lease survives a user decision. */
 export class HandService {
   readonly #evaluations = new Map<string, Pending>();
+  readonly #pendingCounts = new Map<string, number>();
   readonly #records = new Map<string, CallRecord>();
   readonly #journals = new WeakMap<SessionHandle, HandJournal>();
   readonly #opening = new Map<string, Promise<SessionHandle>>();
@@ -66,7 +69,7 @@ export class HandService {
   readonly #graceTimers = new Map<string, ReturnType<typeof setTimeout>>();
   readonly #unpin: (() => void) | undefined;
   #watching: { readonly registry: unknown; readonly stop: () => void } | undefined;
-  #digest: string | undefined;
+  #announcedDigest: string | undefined;
   #debounce: ReturnType<typeof setTimeout> | undefined;
   #disposed = false;
 
@@ -84,9 +87,10 @@ export class HandService {
   async tools(): Promise<HandToolsResult> {
     const harness = await this.deps.acquire();
     try {
-      const result = await this.#describe(harness);
       this.#watch(harness);
-      this.#digest = result.digest;
+      const result = await this.#describe(harness);
+      // Readers may see a new catalog before the debounced notification reaches existing subscribers.
+      this.#announcedDigest ??= result.digest;
       return result;
     } finally { await harness.release(); }
   }
@@ -94,11 +98,12 @@ export class HandService {
   async evaluate(deviceId: string, params: HandEvaluateParams, ceiling?: Ceiling): Promise<HandEvaluateResult> {
     const key = recordKey(deviceId, params.sessionId, params.callId);
     if (this.#records.has(key)) return deny("HAND_DUPLICATE", "Call already submitted. Use hand.result.");
-    const slot: Pending = {};
-    this.#remember(key, slot);
     const handId = this.handSessionId(deviceId, params.sessionId);
-    const harness = await this.deps.acquire();
+    const slot = this.#reserve(key, handId);
+    if (!slot) return deny("HAND_BUSY", "Too many pending evaluations. Finish or cancel an outstanding call.");
+    let harness: HandHarness | undefined;
     try {
+      harness = await this.deps.acquire();
       const definition = this.#definition(harness, params.toolName);
       if (!definition) return this.#unavailable(harness, params.toolName);
       const session = await this.#session(handId);
@@ -133,15 +138,38 @@ export class HandService {
         scope.dispose();
       }
     } finally {
-      if (!slot.ticket && this.#evaluations.get(key) === slot) this.#evaluations.delete(key);
-      await harness.release();
+      if (!slot.ticket && this.#evaluations.get(key) === slot) this.#release(key);
+      await harness?.release();
     }
   }
 
-  #remember(key: string, slot: Pending): void {
-    this.#evaluations.delete(key);
+  #reserve(key: string, handId: string): Pending | undefined {
+    const slot: Pending = { handId };
+    if (!this.#evaluations.has(key)) {
+      const full = () => this.#evaluations.size >= MAX_PENDING ||
+        (this.#pendingCounts.get(handId) ?? 0) >= MAX_PENDING_PER_SESSION;
+      if (full()) {
+        // Bounded by MAX_PENDING. A slot without a ticket is still being evaluated or rechecked.
+        const now = Date.now();
+        for (const [id, pending] of this.#evaluations) {
+          if (pending.ticket && pending.ticket.expiresAt <= now) this.#release(id);
+        }
+        if (full()) return;
+      }
+      this.#pendingCounts.set(handId, (this.#pendingCounts.get(handId) ?? 0) + 1);
+    }
     this.#evaluations.set(key, slot);
-    if (this.#evaluations.size > MAX_RECORDS) this.#evaluations.delete(this.#evaluations.keys().next().value!);
+    return slot;
+  }
+
+  #release(key: string): boolean {
+    const slot = this.#evaluations.get(key);
+    if (!slot) return false;
+    this.#evaluations.delete(key);
+    const remaining = this.#pendingCounts.get(slot.handId)! - 1;
+    if (remaining) this.#pendingCounts.set(slot.handId, remaining);
+    else this.#pendingCounts.delete(slot.handId);
+    return true;
   }
 
   /** Consume the latest ticket synchronously, before any I/O or competing dispatch. */
@@ -149,19 +177,21 @@ export class HandService {
     const key = recordKey(deviceId, params.sessionId, params.callId);
     const existing = this.#records.get(key);
     if (existing !== undefined) return existing.promise;
-    const issued = this.#evaluations.get(key)?.ticket;
+    const slot = this.#evaluations.get(key);
+    const issued = slot?.ticket;
     const error = validateDecision(params, issued);
     if (!issued || error) return Promise.resolve({ recheck: error ?? deny("HAND_STALE", "Missing evaluation.") });
-    this.#evaluations.delete(key);
-    const handId = this.handSessionId(deviceId, params.sessionId);
+    // Reserve this slot through admission, so a replacement ticket cannot exceed the limit.
+    delete slot.ticket;
+    const handId = slot.handId;
     let settle!: (result: HandCallResponse) => void;
     const promise = new Promise<HandCallResponse>(resolve => { settle = resolve; });
     const record: CallRecord = { key, deviceId, handSessionId: handId, callId: params.callId, controller: new AbortController(), promise, settle: result => {
       if (record.result !== undefined || this.#records.get(key) !== record) return;
-      if ("recheck" in result) {
-        this.#records.delete(key);
-        if (result.recheck.decision !== "deny") this.#remember(key, { ticket: ticket(result.recheck) });
-      } else record.result = result;
+      if ("recheck" in result && result.recheck.decision !== "deny") slot.ticket = ticket(result.recheck);
+      else this.#release(key);
+      if ("recheck" in result) this.#records.delete(key);
+      else record.result = result;
       settle(result);
     } };
     this.#records.set(key, record);
@@ -179,9 +209,9 @@ export class HandService {
 
   async cancel(deviceId: string, params: HandCancelParams): Promise<HandCancelResult> {
     const key = recordKey(deviceId, params.sessionId, params.callId);
-    if (this.#evaluations.delete(key)) return { cancelled: true };
     const record = this.#records.get(key);
-    if (record === undefined || record.result !== undefined) return { cancelled: false };
+    if (!record) return { cancelled: this.#release(key) };
+    if (record.result !== undefined) return { cancelled: false };
     record.controller.abort("hand-cancelled");
     return { cancelled: true };
   }
@@ -223,6 +253,7 @@ export class HandService {
   dispose(): void {
     this.#disposed = true;
     this.#evaluations.clear();
+    this.#pendingCounts.clear();
     for (const timer of this.#graceTimers.values()) clearTimeout(timer);
     this.#graceTimers.clear();
     if (this.#debounce !== undefined) clearTimeout(this.#debounce);
@@ -340,8 +371,10 @@ export class HandService {
             renewed = value;
             return false;
           }
+          this.#release(record.key);
           await writer.begin(session, { turnId: params.turnId, stepId: params.stepId, agentRunId }, {
-            callId: params.callId, pluginId: definition.pluginId, name: definition.name, args: value.arguments,
+            callId: params.callId, pluginId: definition.pluginId, name: definition.name,
+            args: redactToolValue(value.arguments, definition.sensitiveArgumentPaths),
           });
           called = { pluginId: definition.pluginId, name: definition.name };
           mayApprove = value.decision === "ask";
@@ -432,9 +465,9 @@ export class HandService {
   }
 
   async #describe(harness: HandHarness): Promise<HandToolsResult> {
+    const sandbox = await this.#sandboxAvailable(harness);
     const excluded = new Set(this.deps.port.excludedTools);
     const tools = harness.tools.registry.listDefinitions().filter(definition => !excluded.has(definition.name)).map(descriptor);
-    const sandbox = await this.#sandboxAvailable(harness);
     const workspaceRoot = this.deps.port.workspaceRoot;
     const digest = createHash("sha256").update(canonicalJson({ tools, sandbox, workspaceRoot })).digest("hex");
     return { digest, sandbox, workspaceRoot, tools };
@@ -454,10 +487,10 @@ export class HandService {
 
   async #recheck(): Promise<void> {
     if (this.#disposed) return;
-    const previous = this.#digest;
     let digest: string;
     try { digest = (await this.tools()).digest; } catch { return; }
-    if (previous === undefined || digest === previous) return;
+    if (this.#disposed || digest === this.#announcedDigest) return;
+    this.#announcedDigest = digest;
     for (const listener of [...this.#listeners]) {
       try { listener(digest); } catch { /* 监听者出错不影响别人 */ }
     }

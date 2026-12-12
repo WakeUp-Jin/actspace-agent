@@ -507,7 +507,10 @@ export class PreparedToolExecution {
     let unsubscribe: (() => void) | undefined;
     try {
       unsubscribe = this.environment.subscribePermissionMode?.(changed);
-      const response = this.environment.approvalBroker.requestApproval(request, requestController.signal).then(decision => { settled = true; return decision; });
+      // Keep the display-only command out of permission/asked and all persisted decisions.
+      const command = hand?.origin.tool === "bash" ? hand.evaluation.arguments.command : undefined;
+      const pending = typeof command === "string" ? { ...request, handCommand: command } : request;
+      const response = this.environment.approvalBroker.requestApproval(pending, requestController.signal).then(decision => { settled = true; return decision; });
       changed(); // Covers changes while recording the request or registering the listener.
       // The executor checks expiry at commit. A second timer could otherwise record
       // a conflicting timeout while the accepted decision is being flushed.

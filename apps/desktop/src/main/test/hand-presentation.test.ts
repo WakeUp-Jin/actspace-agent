@@ -61,12 +61,13 @@ it.each(["", "connected"])("keeps source and the actual tool in history for host
 });
 
 it("retains the approval's source during live delivery and pending-card recovery", async () => {
-  const request = { ...ids, toolName: "bash", origin, resources: [], reasons: [], requestedAt: time, expiresAt: time };
+  const request = { ...ids, toolName: "remote_hand", origin, handCommand: "pwd", resources: [], reasons: [], requestedAt: time, expiresAt: time };
   const send = vi.fn();
   const approvals = new Approvals(new DesktopRpc({ call: vi.fn().mockResolvedValueOnce([request])
     .mockResolvedValueOnce({ journal: [call], snapshot }) }), send);
   approvals.publish("", { kind: "approvals", sessionId: "s", requests: [request] });
-  const expected = { requestId: ids.requestId, toolName: "bash", origin };
+  const expected = { requestId: ids.requestId, toolName: "remote_hand", origin, command: "pwd" };
+  expect(call.data.args.args).toBe("[REDACTED]");
   expect(send).toHaveBeenCalledWith(channels.agentStream, expect.objectContaining({ ...expected, type: "tool_approval_required" }));
-  expect(await approvals.list("s")).toMatchObject([{ ...expected, recovery: { toolCallId: "loan", preview: { kind: "bash" } } }]);
+  expect(await approvals.list("s")).toMatchObject([{ ...expected, recovery: { toolCallId: "loan", preview: { kind: "bash", command: "pwd", commandPreview: "pwd" } } }]);
 });

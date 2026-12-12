@@ -33,8 +33,8 @@ function fixture() {
     return tools.register({
       definition: {
         abiVersion: 2, pluginId: "test.demo", definitionVersion: 1, name, description: "test", modes: ["agent"],
-        effects: [], resultSchemaVersion: 1, concurrency: "exclusive", sensitiveArgumentPaths: ["/private"],
-        inputSchema: { type: "object", properties: { private: { type: "string" }, n: { type: "integer", default: 3 } }, additionalProperties: false },
+        effects: [], resultSchemaVersion: 1, concurrency: "exclusive", sensitiveArgumentPaths: ["/private", "/command"],
+        inputSchema: { type: "object", properties: { private: { type: "string" }, command: { type: "string" }, n: { type: "integer", default: 3 } }, additionalProperties: false },
       },
       permission: {
         get grantAudience() { return { pluginId: "test.demo", permissionDomain: "demo", policyVersion: rule.policyVersion }; },
@@ -147,6 +147,56 @@ it("matches the latest ticket, pairing, session and call, rejecting changed poli
   rule.decision = { kind: "deny", code: "BLOCKED", reason: "blocked" };
   expect(await service.call("pair", current)).toEqual({ recheck: { decision: "deny", code: "BLOCKED", message: "blocked" } });
   expect(execute).not.toHaveBeenCalled();
+});
+
+it("keeps an outstanding approval through other sessions' capacity pressure, and only executes once", async () => {
+  vi.useFakeTimers();
+  try {
+    const { service, execute } = fixture();
+    const held = submit(await service.evaluate("pair", input));
+    const other = { ...input, sessionId: "other" };
+    for (let i = 0; i < 2000; i++) {
+      const value = await service.evaluate("pair", { ...other, callId: String(i) });
+      if (value.decision !== "ask") throw new Error("Could not fill the other session");
+    }
+    expect(await service.evaluate("pair", other)).toMatchObject({ decision: "deny", code: "HAND_BUSY" });
+    const replacement = await service.evaluate("pair", { ...other, callId: "0" });
+    expect(replacement.decision).toBe("ask");
+    expect(await service.cancel("pair", { ...other, callId: "0" })).toEqual({ cancelled: true });
+    expect(await service.evaluate("pair", other)).toMatchObject({ decision: "ask" });
+    const extra = { ...input, sessionId: "extra" };
+    for (let i = 0; i < 1999; i++) {
+      const value = await service.evaluate("pair", { ...extra, callId: String(i) });
+      if (value.decision !== "ask") throw new Error("Could not fill the service");
+    }
+    expect(await service.evaluate("pair", extra)).toMatchObject({ decision: "deny", code: "HAND_BUSY" });
+    const results = await Promise.all([service.call("pair", held), service.call("pair", held)]);
+    expect(results).toMatchObject([{ status: "completed" }, { status: "completed" }]);
+    expect(execute).toHaveBeenCalledOnce();
+    expect(await service.evaluate("pair", extra)).toMatchObject({ decision: "ask" });
+    vi.setSystemTime(Date.now() + TTL);
+    expect(await service.evaluate("pair", { ...other, callId: "after-expiry" })).toMatchObject({ decision: "ask" });
+    expect(await service.cancel("pair", other)).toEqual({ cancelled: false });
+  } finally { vi.useRealTimers(); }
+});
+
+it("returns a redacted, bounded Bash command only for review and keeps it out of the hand journal", async () => {
+  const { service, register, execute, rule, events } = fixture();
+  register("bash");
+  const command = "echo token-abcdefgh " + "😀".repeat(3000);
+  const request = { ...input, toolName: "bash", arguments: { command } };
+  const ask = await service.evaluate("pair", request);
+  if (ask.decision !== "ask") throw new Error("Missing review");
+  const text = String(ask.arguments.command);
+  expect(text).toMatch(/^echo \[REDACTED\] 😀+…\[truncated\]$/u);
+  expect(text.length).toBeLessThanOrEqual(4096);
+  expect(text.length).toBeGreaterThanOrEqual(4095);
+  expect(await service.call("pair", submit(ask, request))).toMatchObject({ status: "completed" });
+  expect(execute).toHaveBeenCalledWith({ command, n: 3 }, expect.anything());
+  expect(events().find(event => event.type === "tool/call")?.data).toMatchObject({ args: { command: "[REDACTED]" } });
+  expect(JSON.stringify(events())).not.toContain("echo ");
+  rule.decision = { kind: "allow" };
+  expect(await service.evaluate("pair", { ...request, callId: "allow" })).toMatchObject({ decision: "allow", arguments: { command: "[REDACTED]" } });
 });
 
 it("renews only the expired number, preserving the timely answer and session grant for this caller only", async () => {

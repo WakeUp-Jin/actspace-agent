@@ -33,16 +33,17 @@ export type NormalizedToolDefinition = ToolDefinition & {
   readonly definitionDigest: string;
 };
 
+export const TOOL_NAME_MAX_LENGTH = 128;
 export const TOOL_NAME_PATTERN = /^[a-zA-Z0-9_-]+$/;
 
 export function isValidToolName(name: string): boolean {
-  return TOOL_NAME_PATTERN.test(name);
+  return typeof name === "string" && name.length <= TOOL_NAME_MAX_LENGTH && TOOL_NAME_PATTERN.test(name);
 }
 
 export function normalizeToolDefinition(definition: ToolDefinition): NormalizedToolDefinition {
   if (definition.abiVersion !== 2) throw new TypeError("Tool abiVersion must be 2.");
   if (!definition.pluginId) throw new TypeError("Tool pluginId is required.");
-  if (!isValidToolName(definition.name)) throw new TypeError("Tool name must match ^[a-zA-Z0-9_-]+$.");
+  if (!isValidToolName(definition.name)) throw new TypeError(`Tool name must match ^[a-zA-Z0-9_-]+$ and contain at most ${TOOL_NAME_MAX_LENGTH} characters.`);
   if (!Number.isSafeInteger(definition.definitionVersion) || definition.definitionVersion < 1) {
     throw new TypeError("definitionVersion must be a positive integer.");
   }
