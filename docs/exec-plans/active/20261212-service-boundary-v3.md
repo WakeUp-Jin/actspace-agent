@@ -6,7 +6,7 @@
 
 ## 范围
 
-依赖 V1 的协议、服务和连接插件。Electron 主进程归后端。交付 [V3-01](../../design-docs/架构优化/服务边界-V3-01-手.md) 第 3 到 8 节全部改动。V1 后就能做固定工具和正向借用。反向借用、每条连接的权限上限和多实例名册要接 V2，见下表。
+依赖 V1 的协议、服务和连接插件。主进程归后端。交付 [V3-01](../../design-docs/架构优化/服务边界-V3-01-手.md) §3–8。V1 后做固定工具和正向借用。反向借用、连接上限和多实例名册接 V2。
 
 ## 不做什么
 
@@ -27,7 +27,7 @@
 
 | 包和执行者 | 做什么，设计规范 | 能改的目录 | 依赖 → 使用方 | 不做 |
 | --- | --- | --- | --- | --- |
-| A 手 · Codex | 替换按工具注册的代理，接判断、审批、执行和结果读取。同步日志、统计、桌面来源和包说明。[V3-01](../../design-docs/架构优化/服务边界-V3-01-手.md) §3–8 | `packages/hand`、V1 新建的 `packages/connections/`、`packages/util/shared`、`packages/host/agent-host`、`packages/core/runtime`、`packages/core/tool-runtime`、`packages/approval`、`packages/session`、`packages/stats`、`packages/space` 中借用开关的接线、`apps/desktop/src/main`、`scripts` | V1 → 普通会话、Space 协调 Agent、V2 连接和成员验证 | 不自己实现 V2 的配对、名册或开关，不动其他工具的审批策略 |
+| A 手 · Codex | 替换按工具注册的代理。`hand.call` 把 `approved` 换成判断编号和对应决定，复核再执行，按号取结果。同步日志、统计、桌面来源和包说明。[V3-01](../../design-docs/架构优化/服务边界-V3-01-手.md) §3–8 | `packages/hand`、V1 新建的 `packages/connections/`、`packages/util/shared`、`packages/host/agent-host`、`packages/core/runtime`、`packages/core/tool-runtime`、`packages/approval`、`packages/session`、`packages/stats`、`packages/space` 中借用开关的接线、`apps/desktop/src/main`、`scripts` | V1 → 普通会话、Space 协调 Agent、V2 连接和成员验证 | 不自己实现 V2 的配对、名册或开关，不动其他工具的审批策略 |
 
 ## 批次和并行
 
@@ -48,7 +48,7 @@
 | --- | --- | --- |
 | V3-01 §8 | A | 统计界面合并显示同名工具，数据保留来源。实测现有主进程接口能否给实时行带来源。若必须改界面就报范围冲突 |
 | V3-01 §4.2、8 | A | 与 V2 B、C 核对默认成员开关、在跑和排队调用的分界及取消通知 |
-| V3-01 §3.4、8 | A | 核对 P0 实验 4。等待审批及断线期间各换一次工具定义，旧答复都不能放行新动作 |
+| V3-01 §3.4、8 | A | P0 的判断编号是模拟的。实测换工具后旧答复失效。复验仅编号过期和审批超时 |
 
 ## 覆盖表
 
@@ -67,7 +67,7 @@ Sonnet 在两个空目录各起一个服务，使用试验凭证和固定返回�
 | A 的命令 | 应看到什么 |
 | --- | --- |
 | `pnpm --filter @actspace/tool-remote-hand --filter @actspace/hand-service test` | 上下线不改变工具定义。同名 EV2 必须用短标识。分页和选错参数有测试。成员、子智能体和第二跳不可借。拒绝、取消、重连取结果、重启后结果未知都不重复执行 |
-| `pnpm --filter @actspace/shared --filter @actspace/agent-host --filter @actspace/tool-runtime test` | 放行、询问、拒绝分开测。换参数、工具、工作区、规则或过期重新判断。模拟判断编号先过期。内容不变且人按时答复只问一次，审批超时拒绝。对方要求问时完全权限仍问人，模型拿不准转人工。能分段读大输出，别的会话读不到 |
+| `pnpm --filter @actspace/shared --filter @actspace/agent-host --filter @actspace/tool-runtime test` | 放行、询问、拒绝分开测。换参数、工具、工作区、规则或过期重新判断。等审批和断线时换工具，旧答复失效。仅编号过期且动作不变，人按时答只问一次，审批超时拒绝。对方要求问时完全权限仍问人，模型拿不准转人工。能分段读大输出，别的会话读不到 |
 | `pnpm --filter @actspace/runtime --filter @actspace/stats-read-model --filter @actspace/desktop test` | 同一动作只记一次。本机和 EV2 各跑一次 `bash`，数据可分来源，统计界面合计两次。检查历史、实时行与审批卡来源。Space 只有协调者能借 |
 | `pnpm typecheck`、`pnpm build`、`pnpm --filter "./packages/connections/*" test`、`pnpm test:agent-host:process` | 两个服务实际借用、断线和重连。接入 V2 时，关开关挡住新请求，原调用仍能收尾。反向默认关，开启后上限有效。切成手后甲做完，乙取消，协调 Agent 只收一次取消通知 |
 | `pnpm check:packages`、`pnpm check:hot-path-reads`、`pnpm check:scale-tests`、`pnpm check:docs` | 依赖、插件、热路径和说明都通过 |
@@ -78,7 +78,7 @@ Sonnet 在两个空目录各起一个服务，使用试验凭证和固定返回�
 
 ## 进度记录
 
-- 2026-12-12 草案。下一步核对 V1 和 P0 实验 4 的报告，确认与 V2 的文件交接顺序。
+- 2026-12-12 已核对 P0 实验 4。等 V1 交接，与 V2 后端错开写入。
 
 ## 决策记录
 

@@ -6,7 +6,7 @@
 
 ## 范围
 
-P0 通过后交付 [V1-01](../../../design-docs/架构优化/服务边界-V1-01-总览.md) 和下表四份设计规范。主进程算后端。
+交付 [V1-01](../../../design-docs/架构优化/服务边界-V1-01-总览.md) 和下表设计规范。主进程归后端。
 
 ## 不做什么
 
@@ -25,23 +25,25 @@ P0 通过后交付 [V1-01](../../../design-docs/架构优化/服务边界-V1-01-
 
 ## 工作包表
 
-| 包（均由 Codex 执行） | 任务和设计规范 | 写入范围 | 依赖 → 使用方 | 不做 |
+| 包（Codex） | 任务和设计规范 | 写入范围 | 依赖 → 使用方 | 不做 |
 | --- | --- | --- | --- | --- |
-| A 契约 | 列出 226 项去向、方法、入参和结果类型，区分事件与纯本机操作。[V1-02](../../../design-docs/架构优化/服务边界-V1-02-一套协议.md) §2.1、3–6、8 | `packages/util/shared` | P0 → B–E | 不写实现 |
-| B 进程和装配 | 接启动退出、最小组合、认证、锁、密钥和唯一配置写入口。[V1-03](../../../design-docs/架构优化/服务边界-V1-03-启动退出和密钥.md) §2–10 | `apps/cli`、`scripts`、`packages/host`、`packages/core/runtime`，新建 `packages/settings/` | A → C、D 联调及 E | 不改桌面 |
-| C 实例和重启 | 做默认实例、增删改、模型、续跑和六个缺口。[V1-04](../../../design-docs/架构优化/服务边界-V1-04-重启.md) §2–6、[V1-05](../../../design-docs/架构优化/服务边界-V1-05-实例模型.md) §2–8 | `packages/` 下的 core/agent-service、session、llm、stats、background-tasks、shell/tool-shell、sandbox、space/roster、space/space、server-agent/remote-runner | A → B、D 联调及 E | 不写密钥 |
-| D 协议补全 | 搬领域实现，登记方法和事件，按会话选工具。[V1-02](../../../design-docs/架构优化/服务边界-V1-02-一套协议.md) §3–6、8，V1-01 §5、6 | `packages/` 下新建 workspace、connections，另管 browser、skill、shell/python-runtime、space/tool-space、server-agent/tool-space-remote | A → E、V2、V3 | 不改桌面 |
-| E 主进程改成转发 | 拉起服务并转发，删进程内内核。[V1-02](../../../design-docs/架构优化/服务边界-V1-02-一套协议.md) §3–6、8，V1-03 §2、3、10，V1-05 §3、4、8 | `apps/desktop`、`packages/host/desktop-app`、`packages/core/runtime`、`scripts` | B、C、D → V2、V3 | 不留本机兜底 |
+| A 契约 | 定 226 项去向和类型、恢复方法、转发的两个 epoch。[V1-02][协议] §2.1、3–6、8 | `packages/util/shared` | P0 → B–E | 不写实现 |
+| B 进程和装配 | 先监听 IPC 断开，逆序退出。独立装配最小组合。管认证、锁、密钥和唯一配置写入口。[V1-03](../../../design-docs/架构优化/服务边界-V1-03-启动退出和密钥.md) §2–10 | `apps/cli`、`scripts`、`packages/host`、`packages/core/runtime`，新建 `packages/settings/` | A → C、D 联调及 E | 不改桌面 |
+| C 实例和重启 | 做默认实例、增删改、模型和队首续跑，补六处缺口。[V1-04](../../../design-docs/架构优化/服务边界-V1-04-重启.md) §2–6、[V1-05](../../../design-docs/架构优化/服务边界-V1-05-实例模型.md) §2–8 | `packages/` 下的 core/agent-service、session、llm、stats、background-tasks、shell/tool-shell、sandbox、space/roster、space/space、server-agent/remote-runner | A → B、D 联调及 E | 不写密钥 |
+| D 协议补全 | 搬领域实现，登记方法和事件，隔离工具和回程。[V1-02][协议] §3–6、8，V1-01 §5、6 | `packages/` 下新建 workspace、connections，另管 browser、skill、shell/python-runtime、space/tool-space、server-agent/tool-space-remote | A → E、V2、V3 | 不改桌面 |
+| E 主进程改成转发 | 用 `ELECTRON_RUN_AS_NODE=1` 和 Node IPC 拉起服务并转发，删进程内内核。[V1-02][协议] §3–6、8，V1-03 §2、3、10，V1-05 §3、4、8 | `apps/desktop`、`packages/host/desktop-app`、`packages/core/runtime`、`scripts` | B、C、D → V2、V3 | 不留本机兜底 |
+
+[协议]: ../../../design-docs/架构优化/服务边界-V1-02-一套协议.md
 
 ## 批次和并行
 
-编排模式，分工计划。Codex 用 `gpt-6.3-astra`、`xhigh`。主会话只派活、读报告。每包派 Sonnet 子智能体跑命令，报结果、偏离和遗留。构建串行。
+编排模式，分工计划。Codex 用 `gpt-6.3-astra`、`xhigh`。主会话只派活、读报告。每包由 Sonnet 复验。构建串行。
 
-1. A 独占 `packages/util/shared/src/host-protocol/index.ts`，协议方法名和类型的唯一来源。按 `packages/util/shared/src/desktop-bridge/contract.ts` 核对桥。桥、`HOST_METHODS` 和共享类型只由 A 改，第二批冻结。缺字段退 A 单独改。
-2. A 通过，B、C、D 并行。先分测再联调。下表优先。旧主进程只读。
-3. 三包通过才派 E。独占本批清单、依赖和生成物，一次切换。
+1. A 独占 `packages/util/shared/src/host-protocol/index.ts`（方法名和类型唯一来源）、`HOST_METHODS`、共享类型和桥 `packages/util/shared/src/desktop-bridge/contract.ts`。第二批冻结，缺项退 A。
+2. A 通过后 B、C、D 并行，先分测再联调。下表优先，旧主进程只读。
+3. 三包通过再派 E，独占清单、依赖和生成物。
 
-| 第二批共享位置 | 唯一写入方 |
+| 第二批 | 唯一写入方 |
 | --- | --- |
 | `packages/host/agent-host/src` | D 管 rpc.ts、observation.ts、live-output.ts、desk.ts 及同名测试。C 管 node-ports/model-router.ts、同目录的 model-connection.ts 和模型测试。其余归 B |
 | `packages/core/runtime/src` | C 管 harness、session 的业务文件。其余归 B，含 plugin-catalog.ts 和生成物 |
@@ -51,11 +53,11 @@ P0 通过后交付 [V1-01](../../../design-docs/架构优化/服务边界-V1-01-
 
 | 出处 | 包 | 安排 |
 | --- | --- | --- |
-| V1-01 §10 | D | P0 实验 2 |
+| V1-01 §10 | D | P0 确认工具和回程会串。按会话选工具，按任务取回程 |
 | V1-02 §9 | A | 226 项去向、`englishLearning.previewSpeech` 分工、`HOST_METHODS` 去留。包开工时由执行者定，记进决策记录 |
 | V1-02 §9 | A、E | 核对每项设置归属。E 测回环列表、增量和面板 |
-| V1-03 §11 | B、E | P0 实验 1 验两种签名启动、恢复和耗时 |
-| V1-04 §7 | B、C | 试各平台取启动时间。试普通和沙箱后台、转后台残留。P0 实验 3 验续跑 |
+| V1-03 §11 | B、E | P0 选内置 Node，ad-hoc 常规校验通过。Developer ID + hardened runtime 未覆盖，待用户确认 |
+| V1-04 §7 | B、C | P0 实测队列非空跳过叫醒，普通提交排末尾。验续跑写到队首、各平台启动时间、普通和沙箱后台及转后台残留 |
 | V1-04 §7、V1-05 §9 | C | 候选清单位置、审批作废记录、评估叫醒、自进化审批作废、默认 Agent 的具体编号。包开工时由执行者定，记进决策记录 |
 | V1-05 §9 | C | 试三条路由和外部引擎未装、未登录、可用三种情况 |
 
@@ -72,17 +74,19 @@ P0 通过后交付 [V1-01](../../../design-docs/架构优化/服务边界-V1-01-
 
 ## 验证
 
-命令须通过并有断言。B 更新依赖、生成物和旧环境变量测试。第二批交接前跑 `pnpm --filter "./packages/*/*" test`。
+B 更新依赖、生成物和旧环境变量测试。第二批跑 `pnpm --filter "./packages/*/*" test`。命令须通过且有断言。
 
 | 包 | 命令 | 预期 |
 | --- | --- | --- |
-| A | `pnpm --filter @actspace/shared typecheck`、`pnpm --filter @actspace/shared test`、`pnpm check:ipc-channels` | 201 调用、19 事件、4 发送、2 本地逐个对应，无遗漏或重名 |
+| A | `pnpm --filter @actspace/shared typecheck`、`pnpm --filter @actspace/shared test`、`pnpm check:ipc-channels` | 201 调用、19 事件、4 发送、2 本地，无遗漏或重名 |
 | B | `pnpm --filter @actspace/agent-cli --filter @actspace/agent-host test`、`pnpm test:release-scripts` | 不抢锁。服务占目录时 `persist`、`resume` 报服务正在运行。手动只听本机，并发写不丢字段，不读环境密钥 |
-| C | `pnpm --filter @actspace/agent-service --filter @actspace/runtime --filter "./packages/session/*" --filter @actspace/roster --filter @actspace/remote-runner test` | 默认用 main，清除选择生效。验六个缺口。停止不续，三次未完停，代理不重交。统计和动态记叫醒，用户输入不增 |
-| D | `pnpm --filter @actspace/agent-host --filter @actspace/tool-space --filter @actspace/tool-space-remote test`、`pnpm check:packages` | 登记唯一，缺能力拒绝，撤订和三类会话独立 |
-| E | `pnpm typecheck`、`pnpm build`、`pnpm --filter @actspace/desktop test`、`pnpm test:agent-host:process`、`pnpm package:desktop`、`pnpm dev:log` | 隔离目录实开 Electron，验证握手、工具进度、流式重连、25 MiB 图片分块、审批、旧代理观察、退出无残留。签名包复验 P0 实验 1 |
+| C | `pnpm --filter @actspace/agent-service --filter @actspace/runtime --filter "./packages/session/*" --filter @actspace/roster --filter @actspace/remote-runner test` | 默认 main，清除生效。验六个缺口。停止不续，三次未完停，代理不重交。续跑只计叫醒 |
+| D | `pnpm --filter @actspace/agent-host --filter @actspace/tool-space --filter @actspace/tool-space-remote test`、`pnpm check:packages` | 登记唯一，缺能力拒绝，撤订、会话和回程独立 |
+| E | `pnpm typecheck`、`pnpm build`、`pnpm --filter @actspace/desktop test`、`pnpm test:agent-host:process`、`pnpm package:desktop`、`pnpm dev:log` | 实开 Electron 验握手、工具进度、流式重连、25 MiB 图片分块、审批、旧代理观察、退出无残留 |
 
-E 另跑 `pnpm test`、`pnpm check:hot-path-reads`、`pnpm check:scale-tests`、`pnpm check:docs`。所有试跑显式指定空的 `ACTSPACE_HOME`、`ACTSPACE_DESKTOP_DATA_DIR`。
+E 用 Developer ID 加固包跑 `codesign --verify --deep --strict`。按 P0 实验 1 复验内置 Node 握手、SQLite、esbuild、就绪前后断开、同起点的 15 秒和 35 秒退出期限及协议恢复。
+
+E 另跑 `pnpm test`、`pnpm check:hot-path-reads`、`pnpm check:scale-tests`、`pnpm check:docs`。试跑用空目录，指定 `ACTSPACE_HOME`、`ACTSPACE_DESKTOP_DATA_DIR`。
 
 ## 风险和回退
 
@@ -90,9 +94,9 @@ E 另跑 `pnpm test`、`pnpm check:hot-path-reads`、`pnpm check:scale-tests`、
 
 ## 进度记录
 
-- 2026-12-12 草案。下一步核对 P0 结果，派 A。
+- 2026-12-12 P0 做完，放行 V1，余项随包复验。派 A。
 
 ## 决策记录
 
 - 2026-12-12 先定契约，最后切换。
-- 2026-12-12 用户确认决定 54、55。服务占目录时拒绝 `persist` 和 `resume`。统计和 Space 动态把续跑记成「叫醒」。
+- 2026-12-12 决定 54、55。服务占目录时拒绝 `persist` 和 `resume`。统计和 Space 动态把续跑记成「叫醒」。
