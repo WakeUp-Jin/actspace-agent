@@ -41,6 +41,7 @@ export class ForwardOwnership {
   readonly #speech = new Map<string, Lease>();
   readonly #uploads = new Map<string, Lease>();
   readonly #watches = new Map<string, Watch>();
+  readonly #watchRequests = new Map<string, Promise<unknown>>();
   constructor(private readonly remote: Pick<Upstream, "generation" | "call" | "subscribe" | "subscribeEvents">) {}
 
   accepts(host: string, owner: string, event: HostEvent["value"]) {
@@ -82,10 +83,25 @@ export class ForwardOwnership {
     clearTimeout(this.#writes.get(id)?.timer);
     this.#writes.delete(id);
   }
+  // Different owners share one upstream listener. A new owner must wait for
+  // any in-flight unsubscribe, including cleanup after a client disconnect.
+  #orderedWatch(lease: Lease, watch: string, send: () => Promise<unknown>) {
+    const key = JSON.stringify([lease.link, watch]);
+    const previous = this.#watchRequests.get(key);
+    const start = async () => {
+      if (this.remote.generation(lease.host) !== lease.link) throw new HostError("REVOKED", "Upstream connection changed");
+      return send();
+    };
+    const current = previous ? previous.then(start, start) : start();
+    this.#watchRequests.set(key, current);
+    return current.finally(() => {
+      if (this.#watchRequests.get(key) === current) this.#watchRequests.delete(key);
+    });
+  }
   async #release(lease: Lease, method: HostForwardMethod, params: Raw, watch?: string): Promise<unknown> {
     const current = () => this.remote.generation(lease.host) === lease.link;
     const send = () => this.remote.call(lease.host, method, params);
-    if (watch) return releaseWatch(() => current() && !this.#watches.has(watch), send);
+    if (watch) return releaseWatch(() => current() && !this.#watches.has(watch), () => this.#orderedWatch(lease, watch, send));
     if (current()) return send();
   }
   cleanup(matches: (lease: Lease) => boolean) {
@@ -140,7 +156,7 @@ export class ForwardOwnership {
       watch.members.set(owner, lease);
       let subscribed = false;
       try {
-        const result = await run();
+        const result = await this.#orderedWatch(lease, key, run);
         subscribed = isRecord(result) && result.ok === true && result.value != null;
         return result;
       } finally {

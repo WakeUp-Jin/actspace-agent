@@ -115,6 +115,10 @@ export class Observations {
     clearTimeout(watch.timer);
     watch.retries = 0;
     this.changed(id, { kind: "resync-required", reason: "runtime-changed" });
+    // A member can settle while the coordinator tab owns the observation.
+    // Refresh the task ledger as well as history, even when no run is left.
+    if (ref.hostId && position.snapshot.observation.snapshot.space?.binding)
+      this.changed(id, { message: "task-queue-updated" });
     const run = tasks.runs.find(item => item.state === "running");
     if (run) {
       this.callbacks.send(RUNTIME_FIXED_RENDERER_CHANNELS.agentStream, { type: "agent_run_started", sessionId: id, agentRunId: run.runId, recoveredReset: true });

@@ -65,6 +65,7 @@ export function registerSpace(registry: Registry, space: SpaceManager, board: { 
       const stop = () => { if (watches.get(key) === stop) { watches.delete(key); unsubscribe(); } };
       watches.set(key, stop);
       caller.onClose(stop);
+      return stop;
     }
     on("spaces.watchList", { enabled: "b" }, (p, caller) => call(async () => {
       const key = caller.connectionId + "/";
@@ -73,10 +74,18 @@ export function registerSpace(registry: Registry, space: SpaceManager, board: { 
       return space.list();
     }));
     on("spaces.observe", id, (p, caller) => call(async () => {
-      const detail = await space.get(p.spaceId);
-      if (detail) observe(caller.connectionId + "/" + p.spaceId, () => space.observe(p.spaceId, change =>
+      // The client buffers changes until the snapshot arrives. Register first
+      // so a concurrent stop cannot be undone when the read completes.
+      const stop = observe(caller.connectionId + "/" + p.spaceId, () => space.observe(p.spaceId, change =>
         registry.publish({ kind: "spaceChanged", payload: { type: "change", spaceId: p.spaceId, change } }, caller.connectionId)), caller);
-      return detail;
+      try {
+        const detail = await space.get(p.spaceId);
+        if (!detail) stop?.();
+        return detail;
+      } catch (error) {
+        stop?.();
+        throw error;
+      }
     }));
     on("spaces.unobserve", id, (p, caller) => call(() => watches.get(caller.connectionId + "/" + p.spaceId)?.()));
   });

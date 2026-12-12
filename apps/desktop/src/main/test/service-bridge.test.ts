@@ -55,6 +55,24 @@ it("routes member actions to their owning Space without opening or writing a ses
       expect(call.mock.calls[0].slice(0, 2)).toEqual([`spaces.${name}`, input]);
       expect(call.mock.calls[0][2]).toBeUndefined();
     }
+    const offline = { ok: false, code: "UNAVAILABLE", message: "Peer disconnected" };
+    call.mockResolvedValueOnce(offline);
+    expect(await invoke(contract.spaces.setMemberPermission, { ...panel, permissionMode: "default", version: 2 })).toEqual(offline);
+  } finally { ipc.dispose(); }
+});
+
+it("delivers the original member letter and the matching run on a remote task refresh", async () => {
+  const { ipc, invoke, call } = setup();
+  const sessionId = remoteSessionKey({ hostId: "peer", sessionId: "worker" });
+  const content = { kind: "composer-task", original: { sender: "user" }, prepared: "核对第二批",
+    serviceCall: { sender: "user", callId: "member-letter" } };
+  try {
+    for (const state of ["running", "completed"]) {
+      const snapshot = { sessionId: "worker", tasks: [{ taskId: "task", content, runId: "run" }], runs: [{ taskId: "task", runId: "run", state }] };
+      call.mockResolvedValueOnce({ snapshot });
+      expect(await invoke(contract.tasks.command, { sessionId, op: "snapshot" })).toEqual({ snapshot: { ...snapshot, sessionId } });
+      expect(call).toHaveBeenLastCalledWith("tasks.command", { sessionId: "worker", op: "snapshot" }, "peer");
+    }
   } finally { ipc.dispose(); }
 });
 
@@ -254,6 +272,80 @@ it("releases a raw observer whose reply arrived after renderer reset", async () 
   await observe;
   expect(call).toHaveBeenLastCalledWith("sessions.unobserve", { subscriptionId: "late", generation: 8 }, "h");
   ipc.dispose();
+});
+it.each(["agents.watch", "spaces.watchList"])("orders local %s across a pending stop", async method => {
+  const { ipc, invoke, call } = setup();
+  const route = method === "agents.watch" ? contract.agents.watch : contract.spaces.watchList;
+  const stopping = Promise.withResolvers();
+  try {
+    await invoke(route, true);
+    call.mockReturnValueOnce(stopping.promise);
+    const off = invoke(route, false);
+    const on = invoke(route, true);
+    expect(call).toHaveBeenCalledTimes(2);
+    stopping.resolve({ ok: true, value: [] });
+    await Promise.all([off, on]);
+    expect(call.mock.calls).toEqual([true, false, true].map(enabled => [method, { enabled }]));
+  } finally { stopping.resolve(null); ipc.dispose(); }
+});
+it.each(["agents.watch", "spaces.watchList", "spaces.observe"])("orders forwarded %s per target", async method => {
+  const { ipc, invoke, call } = setup();
+  const stopping = Promise.withResolvers();
+  const detail = method === "spaces.observe";
+  const toggle = (hostId, enabled) => invoke(contract.hosts.call, { hostId,
+    method: detail && !enabled ? "spaces.unobserve" : method, params: detail ? { spaceId: "space" } : { enabled } });
+  try {
+    await toggle("a", true);
+    call.mockReturnValueOnce(stopping.promise);
+    const off = toggle("a", false);
+    const on = toggle("a", true);
+    await toggle("b", true);
+    expect(call.mock.calls.map(c => c[2])).toEqual(["a", "a", "b"]);
+    stopping.resolve({ ok: true });
+    await Promise.all([off, on]);
+    expect(call).toHaveBeenLastCalledWith(method, detail ? { spaceId: "space" } : { enabled: true }, "a");
+  } finally { stopping.resolve(null); ipc.dispose(); }
+});
+it("orders Space watch changes across remounts without delaying other Spaces", async () => {
+  const { ipc, invoke, call, send, hello } = setup();
+  const stopping = Promise.withResolvers();
+  try {
+    await ipc.connected(hello);
+    await invoke(contract.spaces.observe, "space");
+    call.mockClear().mockReturnValueOnce(stopping.promise);
+    const stop = invoke(contract.spaces.unobserve, "space");
+    const reopened = invoke(contract.spaces.observe, "space");
+    await invoke(contract.spaces.observe, "other");
+    expect(call.mock.calls).toEqual([["spaces.unobserve", { spaceId: "space" }], ["spaces.observe", { spaceId: "other" }]]);
+    stopping.resolve({ ok: true });
+    await Promise.all([stop, reopened]);
+    expect(call).toHaveBeenLastCalledWith("spaces.observe", { spaceId: "space" });
+    for (const [status, connection] of [["awaiting-decision", "online"], ["has-result", "online"], ["working", "online"], ["working", "offline"], ["working", "online"]]) {
+      const payload = { type: "change", spaceId: "space", change: { type: "members-changed", members: [{ status, remote: { connection } }] } };
+      ipc.event({ subscriptionId: "global", value: { kind: "spaceChanged", payload } });
+      expect(send).toHaveBeenLastCalledWith(RUNTIME_FIXED_RENDERER_CHANNELS.spaceChanged, payload);
+    }
+  } finally { stopping.resolve(null); ipc.dispose(); }
+});
+it("does not replay a queued Space list stop on a replacement socket", async () => {
+  const { ipc, invoke, call, hello } = setup();
+  const pending = Promise.withResolvers();
+  try {
+    await ipc.connected(hello);
+    call.mockClear().mockReturnValueOnce(pending.promise);
+    const first = invoke(contract.spaces.watchList, true);
+    const stop = invoke(contract.spaces.watchList, false);
+    expect(call).toHaveBeenCalledOnce();
+    ipc.disconnected();
+    await ipc.connected(hello);
+    await invoke(contract.spaces.watchList, true);
+    pending.resolve({ ok: true, value: [] });
+    await first;
+    await expect(stop).rejects.toThrow("服务已断开");
+    expect(call.mock.calls.filter(([name]) => name === "spaces.watchList")).toEqual([
+      ["spaces.watchList", { enabled: true }], ["spaces.watchList", { enabled: true }],
+    ]);
+  } finally { pending.resolve(null); ipc.dispose(); }
 });
 it("retries failed stops on renderer reset and cancels a stale stop when the space is watched again", async () => {
   vi.useFakeTimers();

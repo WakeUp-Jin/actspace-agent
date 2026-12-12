@@ -17,6 +17,28 @@ function fixture(call) {
   watches.online("local");
   return { watches, ...callbacks };
 }
+it("refreshes remote tasks when a member run finished while its tab was unobserved", async () => {
+  const space = { role: "worker", spaceId: "sp", binding: { memberId: "member", hostId: "h", spaceId: "sp" } };
+  const member = { ...snapshot, observation: { ...snapshot.observation, snapshot: { ...snapshot.observation.snapshot, space } } };
+  const call = vi.fn().mockResolvedValueOnce({ ...position, snapshot: member }).mockResolvedValueOnce(null)
+    .mockResolvedValueOnce({ ...position, subscriptionId: "reopened", snapshot: {
+      ...member, tasks: { runs: [{ runId: "run", state: "completed" }] },
+    } });
+  const { watches, send, approvals } = fixture(call);
+  try {
+    await vi.waitFor(() => expect(approvals).toHaveBeenCalledOnce());
+    watches.accept({ ...event, value: { kind: "live", event: { ...progress, kind: "run-state", message: "started" } } });
+    expect(send).toHaveBeenCalledWith(channels.agentStream, expect.objectContaining({ type: "agent_run_started", sessionId: id, agentRunId: "run" }));
+    watches.select([]);
+    send.mockClear();
+    watches.select([id]);
+    await vi.waitFor(() => expect(approvals).toHaveBeenCalledTimes(2));
+    expect(send).toHaveBeenCalledWith(channels.sessionLiveEvent, expect.objectContaining({
+      event: expect.objectContaining({ sessionId: id, message: "task-queue-updated" }),
+    }));
+    expect(send).not.toHaveBeenCalledWith(channels.agentStream, expect.anything());
+  } finally { watches.offline(); }
+});
 it.each(["selected", "temporary"])("releases a stale %s snapshot without publishing its baseline or approvals", async kind => {
   const call = vi.fn().mockResolvedValueOnce({ ...position, snapshot: { ...snapshot, output: { runId: "r", revision: 1 } } }).mockResolvedValue(null);
   const callbacks = { send: vi.fn(), child: vi.fn(), approvals: vi.fn(), invalidate: vi.fn(), snapshot: vi.fn(async () => false) };

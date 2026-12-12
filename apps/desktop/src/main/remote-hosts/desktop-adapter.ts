@@ -92,29 +92,48 @@ export function registerFixedRendererIpc(options: Options) {
   ipc.handle(contract.agents.list, async input => visibleAgents(await rpc.request("agents.list", input ?? {})));
   function watchAgents(enabled: boolean) {
     agents = enabled;
-    const request = () => rpc.request("agents.watch", { enabled });
+    const request = () => orderedWatch("agents", () => rpc.request("agents.watch", { enabled }));
     if (!enabled) return rpc.stop("agents", request);
     rpc.cancelStop("agents");
     return request();
   }
+  // A stop already on the wire can finish after a remount. Order requests
+  // per watch, including retries, without blocking unrelated Spaces.
+  const watchRequests = new Map<string, Promise<unknown>>();
+  function orderedWatch<T>(key: string, request: () => Promise<T>): Promise<T> {
+    const socket = connection;
+    const previous = watchRequests.get(key);
+    const start = () => {
+      if (socket !== connection) throw new Error("服务已断开");
+      return request();
+    };
+    const current = previous ? previous.then(start, start) : start();
+    watchRequests.set(key, current);
+    return current.finally(() => {
+      if (watchRequests.get(key) === current) watchRequests.delete(key);
+    });
+  }
   function watchList(enabled: boolean) {
     list = enabled;
-    const request = () => rpc.request("spaces.watchList", { enabled });
+    const request = () => orderedWatch("spaces", () => rpc.request("spaces.watchList", { enabled }));
     if (!enabled) return rpc.stop("spaces", request);
     rpc.cancelStop("spaces");
     return request();
   }
+  function observe(spaceId: string) {
+    const key = "space:" + spaceId;
+    rpc.cancelStop(key);
+    spaces.add(spaceId);
+    return orderedWatch(key, () => rpc.request("spaces.observe", { spaceId }));
+  }
   function unobserve(spaceId: string) {
+    const key = "space:" + spaceId;
     spaces.delete(spaceId);
-    return rpc.stop("space:" + spaceId, () => rpc.request("spaces.unobserve", { spaceId }));
+    return rpc.stop(key, () => orderedWatch(key, () => rpc.request("spaces.unobserve", { spaceId })));
   }
   ipc.handle(contract.agents.watch, async enabled => visibleAgents(await watchAgents(enabled)));
   ipc.handle(contract.spaces.watchList, watchList);
-  ipc.handle(contract.spaces.observe, spaceId => {
-    rpc.cancelStop("space:" + spaceId);
-    spaces.add(spaceId);
-    return rpc.request("spaces.observe", { spaceId });
-  });
+  ipc.handle(contract.spaces.observe, observe);
   ipc.handle(contract.spaces.unobserve, unobserve);
   ipc.handle(contract.settings.getV4, () => settings.get());
   ipc.handle(contract.settings.updateV4, input => settings.update(input));
@@ -143,6 +162,10 @@ export function registerFixedRendererIpc(options: Options) {
   let renderer = 0;
   ipc.handle(contract.hosts.call, async input => {
     const { hostId, method, params } = input;
+    if (method === "agents.watch" || method === "spaces.watchList")
+      return orderedWatch(JSON.stringify([hostId, method]), async () => rpc.forward(input, undefined));
+    if (method === "spaces.observe" || method === "spaces.unobserve")
+      return orderedWatch(JSON.stringify([hostId, "spaces.observe", params.spaceId]), async () => rpc.forward(input, undefined));
     if (method === "sessions.unobserve" || method === "host.unobserve") {
       const current = forwarded.get(params.subscriptionId);
       if (current?.host === hostId && current.method === method && current.generation === params.generation)
@@ -218,10 +241,10 @@ export function registerFixedRendererIpc(options: Options) {
     if (!observations.isOnline) observations.online(hello.epoch);
     approvals.snapshot("", position.snapshot.approvals);
     void topics.refresh().catch(error => options.log("服务器列表读取失败", { message: error.message }));
-    if (agents) { await rpc.request("agents.watch", { enabled: true }); send(RUNTIME_FIXED_RENDERER_CHANNELS.agentsChanged, { type: "resync" }); }
-    if (list) { await rpc.request("spaces.watchList", { enabled: true }); send(RUNTIME_FIXED_RENDERER_CHANNELS.spacesChanged, { type: "resync" }); }
+    if (agents) { await watchAgents(true); send(RUNTIME_FIXED_RENDERER_CHANNELS.agentsChanged, { type: "resync" }); }
+    if (list) { await watchList(true); send(RUNTIME_FIXED_RENDERER_CHANNELS.spacesChanged, { type: "resync" }); }
     for (const spaceId of spaces) {
-      await rpc.request("spaces.observe", { spaceId });
+      await observe(spaceId);
       send(RUNTIME_FIXED_RENDERER_CHANNELS.spaceChanged, { type: "resync", spaceId });
     }
     if (restart) { restart = false; getMainWindow()?.reload(); }
@@ -280,6 +303,7 @@ export function registerFixedRendererIpc(options: Options) {
   }
   function disconnected() {
     connection++;
+    watchRequests.clear();
     forwarded.clear();
     hostSubscription = "";
     observations.offline();

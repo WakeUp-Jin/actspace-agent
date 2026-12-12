@@ -311,6 +311,26 @@ it("keeps upload progress and playback notifications on the originating connecti
   expect(shared.accepts("h", "a", ready)).toBe(false);
 });
 
+it.each(["agents.watch", "spaces.watchList", "spaces.observe"] as const)(
+  "orders a new %s owner behind the last owner's in-flight cleanup", async method => {
+    const { ForwardOwnership } = await import("../forward-ownership.js");
+    const stop = Promise.withResolvers<unknown>();
+    const call = vi.fn(async (): Promise<unknown> => ({ ok: true, value: [] }));
+    const watches = new ForwardOwnership({ generation: () => 1, subscribe: vi.fn(), subscribeEvents: vi.fn(), call });
+    const start = (owner: string) => watches.call({ host: "h", link: 1, owner }, method,
+      method === "spaces.observe" ? { spaceId: "s" } : { enabled: true }, () => true);
+    await start("one");
+    call.mockReturnValueOnce(stop.promise);
+    watches.cleanup(lease => lease.owner === "one");
+    const next = start("two");
+    expect(call).toHaveBeenCalledTimes(2);
+    stop.resolve({ ok: true });
+    await next;
+    expect(call).toHaveBeenCalledTimes(3);
+    expect(call).toHaveBeenLastCalledWith("h", method, method === "spaces.observe" ? { spaceId: "s" } : { enabled: true });
+  },
+);
+
 it("releases a shared roster, Space list or detail listener only when its last owner leaves", async () => {
   const { ForwardOwnership } = await import("../forward-ownership.js");
   const call = vi.fn(async () => ({ ok: true, value: [] }));
