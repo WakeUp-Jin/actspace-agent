@@ -118,7 +118,7 @@
     "@actspace/context-texts": "workspace:*"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.6",
+    "@biomejs/biome": "^2.6.10",
     "esbuild": "0.28.2"
   }
 }
