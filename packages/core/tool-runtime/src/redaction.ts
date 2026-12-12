@@ -1,4 +1,5 @@
 import type { RuntimeJsonValue } from "@actspace/shared/runtime-v2";
+import { sliceWholeChars } from "./output-limits.js";
 
 const SECRET_KEYS = /^(authorization|api[-_]?key|secret|password|cookie|access[-_]?token|refresh[-_]?token)$/i;
 const SECRET_VALUE = /\b(?:sk|key|token)-[A-Za-z0-9_-]{8,}\b/g;
@@ -10,6 +11,14 @@ export function redactToolValue(value: RuntimeJsonValue, pointers: readonly stri
 
 export function redactToolText(value: string): string {
   return value.replace(SECRET_VALUE, "[REDACTED]");
+}
+
+/** The same display text for borrowed Bash in reviews and live previews. Redact before truncating. */
+export function handCommandPreview(command: string): string {
+  const text = redactToolText(command);
+  const marker = "…[truncated]";
+  if (text.length <= 4096) return text;
+  return sliceWholeChars(text, 4096 - marker.length) + marker;
 }
 
 function redactAt(value: RuntimeJsonValue, path: string, pointers: ReadonlySet<string>): RuntimeJsonValue {

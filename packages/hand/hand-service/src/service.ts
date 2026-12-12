@@ -3,7 +3,7 @@ import { applySessionGrantEvent } from "@actspace/session-projection";
 import type { SessionHandle } from "@actspace/session-persistence";
 import { isRuntimeJsonValue, type ApprovalDecision, type ApprovalRequest } from "@actspace/shared/runtime-v2";
 import {
-  HAND_DISCONNECT_GRACE_MS, type HandCallResponse, type HandReadOutputParams, type HandReadOutputResult,
+  HAND_DISCONNECT_GRACE_MS, HAND_EVALUATION_TTL_MS, type HandCallResponse, type HandReadOutputParams, type HandReadOutputResult,
   type HandCallParams, type HandCallResult, type HandCancelParams, type HandCancelResult, type HandEvaluateParams, type HandEvaluateResult,
   type HandResultParams, type HandResultResponse, type HandToolDescriptor, type HandToolsResult,
 } from "@actspace/shared/host-protocol";
@@ -70,6 +70,7 @@ export class HandService {
   readonly #unpin: (() => void) | undefined;
   #watching: { readonly registry: unknown; readonly stop: () => void } | undefined;
   #announcedDigest: string | undefined;
+  #readerSawChange = false;
   #debounce: ReturnType<typeof setTimeout> | undefined;
   #disposed = false;
 
@@ -89,8 +90,9 @@ export class HandService {
     try {
       this.#watch(harness);
       const result = await this.#describe(harness);
-      // Readers may see a new catalog before the debounced notification reaches existing subscribers.
       this.#announcedDigest ??= result.digest;
+      // A → B → A still needs a final A notification if any reader cached B.
+      this.#readerSawChange ||= result.digest !== this.#announcedDigest;
       return result;
     } finally { await harness.release(); }
   }
@@ -152,7 +154,12 @@ export class HandService {
         // Bounded by MAX_PENDING. A slot without a ticket is still being evaluated or rechecked.
         const now = Date.now();
         for (const [id, pending] of this.#evaluations) {
-          if (pending.ticket && pending.ticket.expiresAt <= now) this.#release(id);
+          const issued = pending.ticket;
+          if (!issued) continue;
+          // askedAt arrives only with hand.call. A human may be asked just before the number
+          // expires, so retain its identity for the full answer window without extending validity.
+          const reclaimAt = issued.expiresAt + (issued.decision === "ask" ? HAND_EVALUATION_TTL_MS : 0);
+          if (reclaimAt <= now) this.#release(id);
         }
         if (full()) return;
       }
@@ -489,8 +496,9 @@ export class HandService {
     if (this.#disposed) return;
     let digest: string;
     try { digest = (await this.tools()).digest; } catch { return; }
-    if (this.#disposed || digest === this.#announcedDigest) return;
+    if (this.#disposed || (digest === this.#announcedDigest && !this.#readerSawChange)) return;
     this.#announcedDigest = digest;
+    this.#readerSawChange = false;
     for (const listener of [...this.#listeners]) {
       try { listener(digest); } catch { /* 监听者出错不影响别人 */ }
     }

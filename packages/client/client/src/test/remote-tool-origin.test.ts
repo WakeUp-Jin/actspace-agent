@@ -11,6 +11,16 @@ const view = (extra: Partial<RuntimeToolView> = {}) => ({ kind: "tool", schemaVe
 const call = { args: { command: "ls" } };
 
 describe("remote tool card", () => {
+  it("labels a finished borrowed Bash preview from the resolved origin even without journal arguments", () => {
+    const remote = view({ name: "bash", origin, state: "completed" });
+    expect(toolPreview("bash", remote, {}, { args: {} }, undefined, "s", "r")).toMatchObject({
+      kind: "bash", title: "Ubuntu Dev · bash", commandPreview: "Ubuntu Dev · bash", command: "",
+    });
+    expect(toolPreview("bash", undefined, {}, call, undefined, "s", "r")).toMatchObject({
+      kind: "bash", title: "Bash command", commandPreview: "ls", command: "ls",
+    });
+  });
+
   it("renders a call that ran on a server as the original tool", () => {
     const remote = toolPreview("ubuntu-dev__bash", view({ origin }), {}, call, undefined, "s", "r", "running", undefined);
     const local = toolPreview("bash", undefined, {}, call, undefined, "s", "r", "running", undefined);

@@ -74,6 +74,34 @@ describe("hand tool list", () => {
     } finally { vi.useRealTimers(); }
   });
 
+  it.each([true, false])("announces a restored list only if the intermediate list was read (read=%s)", async read => {
+    vi.useFakeTimers();
+    const { service, fake } = setup();
+    try {
+      const seen: string[] = [];
+      service.onToolsChanged(digest => seen.push(digest));
+      const initial = await service.tools();
+      fake.definitions.push({ ...fake.definitions[0]!, name: "temporary" });
+      fake.change();
+      if (read) {
+        const snapshots = await Promise.all(Array.from({ length: 20 }, () => service.tools()));
+        for (const snapshot of snapshots) expect(snapshot.tools.map(tool => tool.name)).toContain("temporary");
+      }
+      await vi.advanceTimersByTimeAsync(100);
+      fake.definitions.pop();
+      fake.change();
+      // A later reader already sees A again. The readers holding B still need the final notification.
+      expect((await service.tools()).digest).toBe(initial.digest);
+      await vi.advanceTimersByTimeAsync(199);
+      expect(seen).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(seen).toEqual(read ? [initial.digest] : []);
+      fake.change();
+      await vi.advanceTimersByTimeAsync(200);
+      expect(seen).toHaveLength(read ? 1 : 0);
+    } finally { service.dispose(); vi.useRealTimers(); }
+  });
+
   it("reports whether the server has a sandbox", async () => {
     expect((await setup({ sandbox: false }).service.tools()).sandbox).toBe(false);
   });

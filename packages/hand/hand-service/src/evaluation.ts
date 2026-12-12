@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import {
   HAND_EVALUATION_TTL_MS, type HandCallParams, type HandEvaluateParams, type HandEvaluateResult,
 } from "@actspace/shared/host-protocol";
-import { canonicalJson, redactToolText, redactToolValue, sliceWholeChars, type NormalizedToolDefinition, type ToolAdmission } from "@actspace/tool-runtime";
+import { canonicalJson, handCommandPreview, redactToolValue, type NormalizedToolDefinition, type ToolAdmission } from "@actspace/tool-runtime";
 import type { PermissionMode } from "@actspace/shared/runtime-v2";
 
 export type Ceiling = (() => PermissionMode) & { readonly localHostId?: string; readonly remoteHostId?: string };
@@ -37,13 +37,6 @@ export function validateDecision(params: HandCallParams, issued?: Ticket): HandE
   return undefined;
 }
 
-function commandPreview(command: string): string {
-  const text = redactToolText(command);
-  const marker = "…[truncated]";
-  if (text.length <= 4096) return text;
-  return sliceWholeChars(text, 4096 - marker.length) + marker;
-}
-
 /** Hash only this admission. Registration identity covers in-place replacement even with an unchanged schema. */
 export function evaluateAction(
   params: HandEvaluateParams, action: ToolAdmission, definition: NormalizedToolDefinition,
@@ -72,7 +65,7 @@ export function evaluateAction(
     ...evaluation, decision: "ask", noSandbox: !context.sandbox,
     // Only an ask exposes a bounded preview to the caller's human or model reviewer.
     ...(toolName === "bash" && typeof action.args.command === "string"
-      ? { arguments: { ...args, command: commandPreview(action.args.command) } } : {}),
+      ? { arguments: { ...args, command: handCommandPreview(action.args.command) } } : {}),
     reasons: action.reasons.map(({ code, message, risk }) => ({ code, message, risk })),
     resources: summaries, supportedLifetimes: suggestions.length ? ["once", "session"] : ["once"],
     // Runtime IDs are per request. Wire IDs survive a renewal only for the same ordered set and digest.

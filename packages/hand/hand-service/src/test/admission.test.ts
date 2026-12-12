@@ -149,10 +149,49 @@ it("matches the latest ticket, pairing, session and call, rejecting changed poli
   expect(execute).not.toHaveBeenCalled();
 });
 
+it.each(["session", "global", "unrelated pairing"])("renews a timely manual answer under pressure from %s", async pressure => {
+  vi.useFakeTimers();
+  const { service, execute } = fixture();
+  try {
+    const request = { ...input, permissionMode: "auto-review" as const };
+    const issued = await service.evaluate("pair", request);
+    if (issued.decision !== "ask") throw new Error("Expected ask");
+    const askedAt = Date.now() + 29_000;
+    vi.setSystemTime(askedAt);
+    const fill = async (pair: string, count: number) => {
+      for (let i = 0; i < count; i++) {
+        const result = await service.evaluate(pair, { ...request, callId: String(i) });
+        if (result.decision !== "ask") throw new Error("Could not fill " + pair);
+      }
+    };
+    if (pressure !== "unrelated pairing") await fill("pair", 1999);
+    if (pressure !== "session") await fill("other", 2000);
+    vi.setSystemTime(issued.expiresAt + 10_000);
+    const applicant = pressure === "session" ? "pair" : pressure === "global" ? "third" : "other";
+    const extra = await service.evaluate(applicant, { ...request, callId: "more" });
+    if (extra.decision === "ask") await service.cancel(applicant, { sessionId: request.sessionId, callId: "more" });
+    const params: HandCallParams = {
+      ...submit(issued, request),
+      decision: { kind: "manual", askedAt, decidedAt: Date.now(), digest: issued.digest },
+    };
+    const result = await service.call("pair", params);
+    expect(result).toMatchObject({ recheck: { decision: "ask", digest: issued.digest } });
+    expect(extra).toMatchObject({ decision: "deny", code: "HAND_BUSY" });
+    if (!("recheck" in result) || result.recheck.decision !== "ask") throw new Error("Expected renewal");
+    expect(result.recheck.evaluationId).not.toBe(issued.evaluationId);
+    expect(await service.call("pair", params)).toMatchObject({ recheck: { code: "HAND_STALE" } });
+    expect(execute).not.toHaveBeenCalled();
+    const renewed = { ...params, evaluationId: result.recheck.evaluationId };
+    const results = await Promise.all([service.call("pair", renewed), service.call("pair", renewed)]);
+    expect(results).toMatchObject([{ status: "completed" }, { status: "completed" }]);
+    expect(execute).toHaveBeenCalledOnce();
+  } finally { service.dispose(); vi.useRealTimers(); }
+});
+
 it("keeps an outstanding approval through other sessions' capacity pressure, and only executes once", async () => {
   vi.useFakeTimers();
   try {
-    const { service, execute } = fixture();
+    const { service, execute, rule } = fixture();
     const held = submit(await service.evaluate("pair", input));
     const other = { ...input, sessionId: "other" };
     for (let i = 0; i < 2000; i++) {
@@ -160,9 +199,10 @@ it("keeps an outstanding approval through other sessions' capacity pressure, and
       if (value.decision !== "ask") throw new Error("Could not fill the other session");
     }
     expect(await service.evaluate("pair", other)).toMatchObject({ decision: "deny", code: "HAND_BUSY" });
-    const replacement = await service.evaluate("pair", { ...other, callId: "0" });
+    const toCancel = { ...other, callId: "0" };
+    const replacement = await service.evaluate("pair", toCancel);
     expect(replacement.decision).toBe("ask");
-    expect(await service.cancel("pair", { ...other, callId: "0" })).toEqual({ cancelled: true });
+    expect(await service.cancel("pair", toCancel)).toEqual({ cancelled: true });
     expect(await service.evaluate("pair", other)).toMatchObject({ decision: "ask" });
     const extra = { ...input, sessionId: "extra" };
     for (let i = 0; i < 1999; i++) {
@@ -174,9 +214,25 @@ it("keeps an outstanding approval through other sessions' capacity pressure, and
     expect(results).toMatchObject([{ status: "completed" }, { status: "completed" }]);
     expect(execute).toHaveBeenCalledOnce();
     expect(await service.evaluate("pair", extra)).toMatchObject({ decision: "ask" });
-    vi.setSystemTime(Date.now() + TTL);
-    expect(await service.evaluate("pair", { ...other, callId: "after-expiry" })).toMatchObject({ decision: "ask" });
+    // Only an allow can be reclaimed as soon as its number expires.
+    const original = rule.decision;
+    rule.decision = { kind: "allow" };
+    expect(await service.evaluate("pair", other)).toMatchObject({ decision: "allow" });
+    rule.decision = original;
+    const start = Date.now();
+    const next = { ...other, callId: "after-expiry" };
+    vi.setSystemTime(start + TTL - 1);
+    expect(await service.evaluate("pair", next)).toMatchObject({ code: "HAND_BUSY" });
+    vi.setSystemTime(start + TTL);
+    expect(await service.evaluate("pair", next)).toMatchObject({ decision: "ask" });
     expect(await service.cancel("pair", other)).toEqual({ cancelled: false });
+    expect(await service.call("pair", submit(replacement, toCancel))).toMatchObject({ recheck: { code: "HAND_STALE" } });
+    vi.setSystemTime(start + 2 * TTL - 1);
+    expect(await service.evaluate("pair", other)).toMatchObject({ code: "HAND_BUSY" });
+    vi.setSystemTime(start + 2 * TTL);
+    expect(await service.evaluate("pair", other)).toMatchObject({ decision: "ask" });
+    expect(await service.cancel("pair", next)).toEqual({ cancelled: true });
+    expect(execute).toHaveBeenCalledOnce();
   } finally { vi.useRealTimers(); }
 });
 

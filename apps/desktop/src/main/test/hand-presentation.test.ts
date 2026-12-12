@@ -1,8 +1,10 @@
 import { expect, it, vi } from "vitest";
-import { toolEntryToBlock } from "@actspace/client/live";
-import { projectChatWindow } from "@actspace/client/sessions";
+import { FixedRendererStreamAdapter, toolEntryToBlock } from "@actspace/client/live";
+import { projectChatEvents, projectChatWindow } from "@actspace/client/sessions";
+import { createMessageBlocks } from "@actspace/shared";
 import { coreEvent, RUNTIME_FIXED_RENDERER_CHANNELS as channels } from "@actspace/shared/runtime-v2";
 import { Approvals } from "../remote-hosts/approvals";
+import { HandPresentation } from "../remote-hosts/hand-presentation";
 import { Observations } from "../remote-hosts/observations";
 import { desktopRemotePage } from "../remote-hosts/projection";
 import { DesktopRpc } from "../service";
@@ -47,6 +49,38 @@ it("sends actual names and visible source labels over the existing live bridge w
   } finally { watches.offline(); }
 });
 
+it("redacts borrowed Bash before the first preview and keeps local Bash unchanged", () => {
+  const marker = "token-abcdefgh12345678";
+  const command = "sleep 9; printf safe; : " + marker;
+  const masked = "sleep 9; printf safe; : [REDACTED]";
+  const hand = new HandPresentation();
+  const stream = new FixedRendererStreamAdapter();
+  const send = vi.fn();
+  stream.subscribe(event => send(hand.output(event)));
+  const borrowed = { ...args, args: { command, intent: marker, justification: marker, cwd: "/" + marker } };
+  const emit = event => stream.accept(hand.input({ ...ids, ...event }));
+  emit({ kind: "tool-call-delta", argumentsDelta: JSON.stringify(borrowed) });
+  emit({ kind: "tool-prepared", arguments: borrowed });
+  emit({ kind: "tool-started" });
+  emit({ kind: "tool-finished", result, resultEventId: "v2-1" });
+  const rows = send.mock.calls.map(([row]) => row);
+  expect(rows.map(row => row.type)).toEqual(["tool_call_streaming", "tool_call_streaming", "tool_started", "tool_finished"]);
+  expect(JSON.stringify(rows)).not.toContain(marker);
+  for (const row of rows.slice(1)) {
+    const server = row.type === "tool_finished" ? "EV2" : args.server;
+    expect(row.preview).toMatchObject({ kind: "bash", command: masked, commandPreview: server + " · " + masked });
+    expect(JSON.stringify(toolEntryToBlock(ids.callId, row, time))).not.toContain(marker);
+  }
+  expect(borrowed.args.command).toBe(command);
+  emit({ kind: "tool-prepared", callId: "long", arguments: { ...args, args: { command: command + "😀".repeat(3000) } } });
+  const long = send.mock.lastCall[0].preview.command;
+  expect(long).toMatch(/^sleep 9; printf safe; : \[REDACTED\]😀+…\[truncated\]$/u);
+  expect(long.length).toBeLessThanOrEqual(4096);
+  emit({ kind: "tool-prepared", name: "bash", callId: "local", arguments: { command } });
+  expect(send.mock.lastCall[0].preview).toMatchObject({ command, commandPreview: command });
+  stream.dispose();
+});
+
 it.each(["", "connected"])("keeps source and the actual tool in history for host %s, without mutating the journal", hostId => {
   const terminal = { ...call, seq: 1, type: "tool/result", data: { ...ids, ...result } };
   const page = desktopRemotePage(hostId, {
@@ -55,9 +89,33 @@ it.each(["", "connected"])("keeps source and the actual tool in history for host
   const record = projectChatWindow(page);
   expect(record.events[0].payload).toMatchObject({ name: "bash", arguments: {} });
   expect(record.events[1].payload).toMatchObject({ toolCallId: ids.callId, toolName: "bash", origin, uiPreview: { kind: "bash", command: "" } });
-  // The existing renderer joins tool_result.origin to the block by the call id in renderKey.
-  expect(record.messageBlocks).toContainEqual(expect.objectContaining({ kind: "bash", renderKey: "turn:run:tool:loan" }));
+  const expected = expect.objectContaining({
+    kind: "bash", renderKey: "turn:run:tool:loan", title: "EV2 · bash", commandPreview: "EV2 · bash", command: "",
+  });
+  expect(record.messageBlocks).toContainEqual(expected);
+  const detail = projectChatEvents(page.snapshot, page.window.events);
+  expect(createMessageBlocks(detail)).toContainEqual(expected);
   expect(call.data).toMatchObject({ name: "remote_hand", args: { args: "[REDACTED]" } });
+});
+
+it("restores an actionable borrowed Bash request without a live push or a readable journal", async () => {
+  const command = "printf safe; : [REDACTED]";
+  const request = { ...ids, toolName: "remote_hand", origin, handCommand: command, resources: [], reasons: [],
+    requestedAt: time, expiresAt: "2026-12-12T03:00:00Z" };
+  const rpc = vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([request])
+    .mockResolvedValueOnce([request]).mockRejectedValueOnce(new Error("detail unavailable")).mockResolvedValueOnce(null);
+  const approvals = new Approvals(new DesktopRpc({ call: rpc }), vi.fn());
+  const expected = { requestId: ids.requestId, toolName: "remote_hand", origin, command };
+  expect(await approvals.list()).toMatchObject([expected]);
+  const [pending] = await approvals.list(ids.sessionId);
+  expect(pending).toMatchObject({ ...expected, recovery: {
+    agentRunId: ids.agentRunId, toolCallId: ids.callId, preview: { kind: "bash", command, commandPreview: command },
+  } });
+  expect(toolEntryToBlock(ids.callId, {
+    toolName: pending.toolName, preview: pending.recovery.preview, approvalPending: true, approvalRequestId: pending.requestId,
+  }, time, ids.agentRunId)).toMatchObject({ kind: "bash", status: "pending", command, approvalRequestId: ids.requestId });
+  expect(await approvals.decide({ requestId: pending.requestId, decision: "once" })).toEqual({ ok: true });
+  expect(rpc).toHaveBeenLastCalledWith("approvals.decide", { sessionId: "s", requestId: "req", kind: "once" });
 });
 
 it("retains the approval's source during live delivery and pending-card recovery", async () => {
