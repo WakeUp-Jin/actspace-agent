@@ -5,7 +5,7 @@ kind: "package-group"
 
 # harness-evolution
 
-Harness 是装配好的一组会话插件，所有会话共用 `main` 这一份。这里的包让它能被安全地修改：`harness-repo` 是 Agent 改插件用的 git 仓库和共享契约，`plugin-manager` 把修改流程（开始、检查、审批、构建、应用、合并）接成四个工具，`harness-control` 管 `main` 的挂载、原地替换和空闲后生效，`harness-evaluation` 用 Harbor 对比当前版本和候选版本，`harness-engineer` 调度 Harness 工程师并提供「Harness 自进化」页用的服务，`harness-stats` 记录插件的运行时使用情况（给「Harness 统计」页和自进化用）。修改不一定要写代码：插件包可以只带 `context/`（对提示词、工具说明、Skill、规则等文本条目的追加或覆盖，也可以带 Skill），走同一条流程。生效时机有三种：工具插件的修改马上生效（当前这一轮的下一步），其它 Harness 插件和所有上下文文件的修改在没有对话运行时生效，Host 插件重启后生效；替换只有一种做法，原地替换。授权始终由 Host 掌握：一次修改只有用户批准后才会应用，没有 Agent 能自己启用修改的入口。
+Harness 是装配好的一组会话插件，每个名册 Agent 各有一份，没有归属 Agent 的会话用底座 `main`。这里的包让它能被安全地修改：`harness-repo` 是 Agent 改插件用的 git 仓库和共享契约，`plugin-manager` 把修改流程（开始、检查、审批、构建、应用、合并）接成四个工具，`harness-control` 管各份 Harness 的挂载（第一次用到时装，非底座的空闲 10 分钟后卸掉）、原地替换和空闲后生效，`harness-evaluation` 用 Harbor 对比当前版本和候选版本，`harness-engineer` 调度 Harness 工程师并提供「Harness 自进化」页用的服务，`harness-stats` 记录插件的运行时使用情况（给「Harness 统计」页和自进化用）。修改不一定要写代码：插件包可以只带 `context/`（对提示词、工具说明、Skill、规则等文本条目的追加或覆盖，也可以带 Skill），走同一条流程。生效时机有三种：工具插件的修改马上生效（当前这一轮的下一步），其它 Harness 插件和所有上下文文件的修改在没有对话运行时生效，Host 插件重启后生效；替换只有一种做法，原地替换。授权始终由 Host 掌握：一次修改只有用户批准后才会应用，没有 Agent 能自己启用修改的入口。
 
 ## 包
 

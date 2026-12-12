@@ -15,6 +15,10 @@
 
 | 计划 | 当前状态与下一步 |
 |---|---|
+| [服务边界 P0 验证](active/20261212-service-boundary-p0-verify.md) | 2026-12-12 用户确认开工，编排模式。三位执行者并行验证启动、会话与恢复、观察与审批。下一步核对三份报告和四项结果。 |
+| [服务边界 V1 服务独立](active/20261212-service-boundary-v1/README.md) | 2026-12-12 草案，编排模式。等 P0 通过。先派 A 定契约，B、C、D 并行，最后派 E 切换主进程。 |
+| [服务边界 V2 服务之间的往来](active/20261212-service-boundary-v2/README.md) | 2026-12-12 草案，编排模式。等 V1 通过。先派 A 做连接和调用，再并行派 B 做成员、C 改四处界面。 |
+| [服务边界 V3 手](active/20261212-service-boundary-v3.md) | 2026-12-12 草案，编排模式。等 V1 通过。下一步核对 P0 的审批实验，安排与 V2 后端错开写入。 |
 | [服务器上的 Agent 进 Space](active/20261210-server-agent-space/README.md) | 2026-12-10 立项，编排模式：批 1 A 契约（Codex）→ 批 2 B 服务器侧、C 电脑侧 Space、D 远程运行器和接线（Opus）、E 界面（Sonnet）并行 → 批 3 F 验收和收尾（Sonnet，EV2 真机）。批 1 A 已完成，批 2 进行中。下一步：C 完成后核对 C、D 的接口。 |
 | [外部引擎 Agent：Claude Code 与 Codex](active/20261207-external-engine-agent/README.md) | 2026-12-07 立项，编排模式：批 0 骨架（Sonnet）→ 批 1 A 名册、B 驱动、C 本机入口和命令（三个 Codex）→ 批 2 D 运行器、F 界面（Opus）→ 批 3 文档和 Electron 实机验收。下一步：批 0。 |
 | [本周功能整体验收](active/20261204-weekly-acceptance/README.md) | 2026-12-04 夜立项：以 Space V1 为主线，Codex 分包验收本周合入的功能（Space、自进化 V2/V3、自写插件、种子 Agent、手机端、稳定性），发现问题就修，一个 bug 一个 commit。下一步：跑包 0 基线，桌面道、服务器道并行。 |
