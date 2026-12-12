@@ -1,5 +1,6 @@
 export * from "./contracts.js";
 export * from "./task-events.js";
+export * from "./restart-candidates.js";
 export * from "./task-projection.js";
 export * from "./task-ledger.js";
 export * from "./run-manager.js";

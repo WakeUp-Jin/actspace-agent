@@ -50,9 +50,9 @@ describe("Space delivery through the real AgentService scheduler", () => {
           release: async () => {},
         };
       },
-      readConfiguration: (session) => ({
+      readConfiguration: async (session) => ({
         mode: "agent",
-        model: (f.models.get(session.header.sessionId) as { model?: string })?.model,
+        model: (await f.roster.get(f.handles.get(session.header.sessionId)!.raw.ownerAgentId!))!.model!.model,
       }),
       hasPendingNotifications: (session) => new MainAgentInbox(session).hasPendingNotifications(),
     });

@@ -6,7 +6,17 @@ import { BUILTIN_ENGINE_AGENT_IDS, homePath, nextAgentAvatar, serverAgentId, Spa
 import type { RuntimeSessionListItem } from "@actspace/shared/runtime-v2";
 import { assertAgentId, HOST_ID, immutableRecord, loadAgents, normalizeEngineModel, validScope, writeAgent } from "./storage.js";
 
+import { DEFAULT_AGENT_ID } from "@actspace/shared";
+export { DEFAULT_AGENT_ID };
+export type RosterModels = {
+  default(): AgentModelRef | null;
+  available(ref: AgentModelRef): boolean;
+  setDefault(ref: AgentModelRef | null, revision?: string): Promise<void>;
+};
 export type RosterOptions = {
+  readonly models?: RosterModels;
+  readonly busy?: (sessionId: string) => boolean;
+  readonly liveOwner?: (sessionId: string) => string | undefined;
   readonly dataRoot: string;
   /** An ephemeral run (CLI without `--persist`): the two built-in engine Agents live in memory and are written only when one is changed. */
   readonly ephemeral?: boolean;
@@ -49,6 +59,12 @@ export class AgentRoster implements RosterService, ServerAgentRoster {
   constructor(private readonly options: RosterOptions) {
     this.#ready = loadAgents(options.dataRoot, options.onObserverError).then(async records => {
       for (const record of records) this.#agents.set(record.id, record);
+      if (!this.#agents.has(DEFAULT_AGENT_ID)) {
+        const record = immutableRecord({ schemaVersion: 1, id: DEFAULT_AGENT_ID, name: "ActSpace",
+          description: "", avatar: 0, model: null, scope: "global", origin: "builtin", createdAt: new Date().toISOString() });
+        if (!options.ephemeral) await writeAgent(options.dataRoot, record);
+        this.#agents.set(record.id, record);
+      }
       await this.#assignMissingAvatars();
       for (const engine of ["claude-code", "codex"] as const) {
         const id = BUILTIN_ENGINE_AGENT_IDS[engine];
@@ -80,21 +96,40 @@ export class AgentRoster implements RosterService, ServerAgentRoster {
 
   async ready(): Promise<void> { await this.#ready; }
 
+  #view(agent: AgentRecord): AgentRecord & { runnable?: boolean } {
+    if (agent.engine || agent.server || !this.options.models) return agent;
+    const models = this.options.models;
+    const model = agent.id === DEFAULT_AGENT_ID ? models?.default() ?? null : agent.model;
+    return Object.freeze({ ...agent, model, runnable: !!models && (!!model && models.available(model) || !!models.default()) });
+  }
+  refreshModels(): void {
+    for (const agent of this.#agents.values()) {
+      if (!agent.engine && !agent.server) this.#emit({ type: "updated", agent: this.#view(agent) });
+    }
+  }
+  #check(ref?: AgentModelRef | null): void {
+    if (ref && this.options.models && !this.options.models.available(ref)) throw new SpaceServiceError("INVALID_ARGUMENT", "此服务没有可用的所选模型。");
+  }
   async list(options: RosterListOptions = {}): Promise<readonly AgentRecord[]> {
     await this.#ready;
-    return [...this.#agents.values()].filter(agent => options.scope === "all" || agent.scope === "global");
+    return [...this.#agents.values()].filter(agent => {
+      if (options.scope === "imported") return !!agent.server;
+      if (options.scope === "published") return agent.scope === "global" && !agent.server && !agent.engine;
+      return options.scope === "all" || agent.scope === "global";
+    }).map(agent => this.#view(agent));
   }
 
   async get(agentId: string): Promise<AgentRecord | null> {
     await this.#ready;
-    return this.#agents.get(agentId) ?? null;
+    const agent = this.#agents.get(agentId);
+    return agent ? this.#view(agent) : null;
   }
 
   async detail(agentId: string): Promise<AgentDetail | null> {
     const agent = await this.get(agentId);
     if (!agent) return null;
     const [config, spaces, recentSessions] = await Promise.all([
-      this.options.configOf?.(agentId) ?? { bundles: [], contextFiles: [] },
+      agentId === DEFAULT_AGENT_ID ? { bundles: [], contextFiles: [] } : this.options.configOf?.(agentId) ?? { bundles: [], contextFiles: [] },
       this.options.spacesOf?.(agentId) ?? [], this.sessionsOf(agentId, { limit: 20 }),
     ]);
     return { agent, config, spaces, recentSessions };
@@ -108,34 +143,43 @@ export class AgentRoster implements RosterService, ServerAgentRoster {
       avatar: input.avatar ?? 0, model: input.model ?? null, scope,
       origin: input.origin ?? (scope === "global" ? "user" : "space" in scope ? "coordinator" : "evolved"), createdAt: new Date().toISOString() });
     return this.#mutate(async () => {
+      this.#check(draft.model);
       if (this.#agents.has(draft.id)) throw new SpaceServiceError("CONFLICT", `Agent ${draft.id} already exists.`);
       // 没指定头像（或给 0）：在现有全部 Agent 里取用得最少的号，排在队列里取，连着建几个也不会撞。
       const next = draft.avatar === 0 ? immutableRecord({ ...draft, avatar: nextAgentAvatar([...this.#agents.values()].map(agent => agent.avatar)) }) : draft;
       await writeAgent(this.options.dataRoot, next);
       this.#agents.set(next.id, next);
-      this.#emit({ type: "added", agent: next });
-      return next;
+      const result = this.#view(next);
+      this.#emit({ type: "added", agent: result });
+      return result;
     });
   }
 
-  update(agentId: string, patch: AgentPatch): Promise<AgentRecord> {
+  update(agentId: string, patch: AgentPatch, revision?: string): Promise<AgentRecord> {
     const snapshot = { ...patch,
       ...(patch.model ? { model: { ...patch.model } } : {}),
       ...(patch.engineModel && typeof patch.engineModel === "object" && !Array.isArray(patch.engineModel) ? { engineModel: { ...patch.engineModel } } : {}) };
     return this.#mutate(async () => {
       const prior = this.#require(agentId);
       if (prior.origin === "server") assertMutable(prior);
-      if (prior.origin === "builtin" && Object.keys(snapshot).some(key => key !== "engineModel")) assertMutable(prior);
+      this.#check(snapshot.model);
+      if (agentId === DEFAULT_AGENT_ID && snapshot.engineModel !== undefined) assertMutable(prior);
+      if (prior.origin === "builtin" && agentId !== DEFAULT_AGENT_ID && Object.keys(snapshot).some(key => key !== "engineModel")) assertMutable(prior);
       // Whitelist mutable fields: never allow a runtime caller to patch identity or scope.
       const fields: AgentPatch = { ...(snapshot.name !== undefined ? { name: snapshot.name.trim() } : {}),
         ...(snapshot.description !== undefined ? { description: snapshot.description } : {}), ...(snapshot.avatar !== undefined ? { avatar: snapshot.avatar } : {}),
         ...(snapshot.model !== undefined ? { model: snapshot.model } : {}),
         ...(snapshot.engineModel !== undefined ? { engineModel: normalizeEngineModel(snapshot.engineModel) } : {}) };
-      const next = immutableRecord({ ...prior, ...fields });
+      const next = immutableRecord({ ...prior, ...fields, ...(agentId === DEFAULT_AGENT_ID ? { model: null } : {}) });
+      if (agentId === DEFAULT_AGENT_ID && snapshot.model !== undefined) {
+        if (!this.options.models) throw new SpaceServiceError("CONFLICT", "模型设置不可用。");
+        await this.options.models.setDefault(snapshot.model, revision);
+      }
       await writeAgent(this.options.dataRoot, next);
       this.#agents.set(agentId, next);
-      this.#emit({ type: "updated", agent: next });
-      return next;
+      const result = this.#view(next);
+      this.#emit({ type: "updated", agent: result });
+      return result;
     });
   }
 
@@ -154,30 +198,42 @@ export class AgentRoster implements RosterService, ServerAgentRoster {
         ...(prior.scope !== "global" ? { promotedAt: new Date().toISOString() } : {}) });
       await writeAgent(this.options.dataRoot, next);
       this.#agents.set(agentId, next);
-      this.#emit({ type: "promoted", agent: next });
-      return next;
+      const result = this.#view(next);
+      this.#emit({ type: "promoted", agent: result });
+      return result;
     });
   }
 
   /** Cold, user-triggered path (a delete confirmation): counts the Agent's sessions page by page from the index, never from journals. */
-  async previewDelete(agentId: string): Promise<AgentDeletePreview> {
+  async previewDelete(agentId: string): Promise<AgentDeletePreview & { busySessionIds?: string[] }> {
     assertAgentId(agentId);
     if (!(await this.get(agentId))) throw new SpaceServiceError("NOT_FOUND", "这个 Agent 不存在或已被删除，请刷新后重试。");
     const spaces = (await this.options.spacesOf?.(agentId)) ?? [];
     let sessionCount = 0;
+    const busySessionIds: string[] = [];
     if (this.options.listSessionsByAgent) {
       let after: string | undefined;
       for (;;) {
         const page = await this.options.listSessionsByAgent(agentId, { limit: 500, ...(after ? { after } : {}) });
-        sessionCount += page.items.filter(item => item.ownerAgentId === agentId).length;
+        for (const item of page.items) if (item.ownerAgentId === agentId) {
+          sessionCount++;
+          if (this.options.busy?.(item.sessionId)) busySessionIds.push(item.sessionId);
+        }
         if (!page.nextCursor || page.nextCursor === after) break;
         after = page.nextCursor;
       }
     }
-    return { spaces, sessionCount };
+    return { spaces, sessionCount, ...(busySessionIds.length ? { busySessionIds } : {}) };
   }
 
-  delete(agentId: string): Promise<void> { return this.#mutate(() => this.#remove(agentId)); }
+  delete(agentId: string): Promise<void> { return this.#mutate(async () => {
+    if (!this.#agents.has(agentId)) return;
+    assertMutable(this.#require(agentId));
+    const preview = await this.previewDelete(agentId);
+    if (preview.busySessionIds?.length || preview.spaces.length || preview.sessionCount)
+      throw new SpaceServiceError("CONFLICT", "仍有任务、会话或 Space 在使用这个 Agent。");
+    await this.#remove(agentId);
+  }); }
 
   async upsertServerAgent(input: ServerAgentInput): Promise<AgentRecord> {
     const hostId = assertHostId(input.hostId), name = input.name.trim(), model = input.model ? { ...input.model } : null;
@@ -258,7 +314,7 @@ export class AgentRoster implements RosterService, ServerAgentRoster {
   }
 
   /** O(1) per permission check, independent of all Journal lengths. */
-  ownerOf(sessionId: string): string | undefined { return this.#owners.get(sessionId); }
+  ownerOf(sessionId: string): string | undefined { return this.#owners.get(sessionId) ?? this.options.liveOwner?.(sessionId); }
   trackSession(sessionId: string, agentId: string | null): void {
     if (agentId !== null) assertAgentId(agentId);
     if (agentId === null) this.#owners.delete(sessionId);

@@ -120,7 +120,7 @@ it("a coordinator messages a cold Worker; the Worker runs on its own harness and
   expect(sessions.getOpen(workerSession)).toBeUndefined();
 
   // A user turn takes the model from the composer (the Host's `sessions.create` configures it the same way); a wake takes it from the Space.
-  view.runs.configure(coordinatorSession, { ...view.runs.configuration(coordinatorSession), model: COORDINATOR_MODEL });
+  await view.runs.configure(coordinatorSession, { ...view.runs.configuration(coordinatorSession), model: COORDINATOR_MODEL });
   // The user gives the coordinator a task; its (scripted) model calls message_agents to the Worker.
   await new AgentApplication(context, "space-e2e").submitTask(coordinatorSession, "e2e-1", "把 README 第一段整理一下，交给整理员");
   const messagesFile = homePath(dataRoot, "spaces", spaceId, "messages.jsonl");
@@ -232,7 +232,7 @@ it("assign_task and the board: board entry, woken Worker, board_update, notice s
   const noticeCount = (item: BoardSeen) => item.text.split(BOARD_NOTICE_TEXT).length - 1;
 
   // --- Turn 1: the coordinator assigns the task (the Worker is woken but held at its first model call).
-  view.runs.configure(coordinatorSession, { ...view.runs.configuration(coordinatorSession), model: COORDINATOR_MODEL });
+  await view.runs.configure(coordinatorSession, { ...view.runs.configuration(coordinatorSession), model: COORDINATOR_MODEL });
   await new AgentApplication(context, "space-e2e").submitTask(coordinatorSession, "board-1", "把 README 第一段整理一下，交给整理员");
   await view.runs.service.waitForIdle(coordinatorSession);
 
@@ -285,14 +285,14 @@ it("assign_task and the board: board entry, woken Worker, board_update, notice s
   expect(workerTools).toContain("session_history");
   expect(workerTools).toEqual(expect.arrayContaining(["message_agents", "board_read", "board_update"]));
   expect(workerTools).not.toContain("assign_task");
-  // The base (coordinator) session has Space tools but no session_history.
+  // The coordinator uses the default Agent, whose base Harness excludes session_history.
   const coordinatorTools = coordinatorRequests()[0]!.tools;
   expect(coordinatorTools).toEqual(expect.arrayContaining(["assign_task", "board_read", "board_update", "reply_external", "propose_subscription"]));
   expect(coordinatorTools).not.toContain("session_history");
 
-  // --- A plain session (no Space, no Agent) sees none of the Space tools.
+  // --- A plain session of the default Agent sees none of the Space tools.
   const plain = await new AgentApplication(context, "space-e2e").createMainSession(undefined, workspace);
-  view.runs.configure(plain.sessionId, { ...view.runs.configuration(plain.sessionId), model: PLAIN_MODEL });
+  await view.runs.configure(plain.sessionId, { ...view.runs.configuration(plain.sessionId), model: PLAIN_MODEL });
   await new AgentApplication(context, "space-e2e").submitTask(plain.sessionId, "plain-1", "你好");
   await view.runs.service.waitForIdle(plain.sessionId);
   const plainRequests = seen.filter(item => item.sessionId === plain.sessionId);

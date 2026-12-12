@@ -21,20 +21,21 @@ function client(port) {
 test('independent Host completes after client disconnect; new device reads durable result', { timeout: 30000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'actspace-host-process-'));
   const workspace = join(root, 'workspace'); await mkdir(workspace);
-  const config = join(root, 'host.json'); const env = { ...process.env, HOST_FIXTURE_KEY: 'fixture-only' };
+  const config = join(root, 'host.json'); const env = { ...process.env };
   // Ephemeral listener selected by the test parent; production config requires a fixed port.
   const net = await import('node:net'); const reservation = net.createServer(); reservation.listen(0, '127.0.0.1'); await once(reservation, 'listening'); const port = reservation.address().port; await new Promise(resolve => reservation.close(resolve));
-  await writeFile(config, JSON.stringify({ schemaVersion: 1, dataRoot: join(root, 'data'), listen: { address: '127.0.0.1', port }, allowedOrigins: [], workspaces: [{ id: 'main', name: 'Fixture', path: workspace }], providers: [{ id: 'fixture', type: 'openai-completions', baseUrl: 'http://127.0.0.1:1', keyEnv: 'HOST_FIXTURE_KEY', models: ['test'] }], defaultModel: 'fixture/test' }));
+  await writeFile(config, JSON.stringify({ schemaVersion: 1, dataRoot: join(root, 'data'), listen: { address: '127.0.0.1', port }, allowedOrigins: [], workspaces: [{ id: 'main', name: 'Fixture', path: workspace }]}));
+  await exec(process.execPath, [cli, "model", "add", "--config", config, "--provider", "fixture", "--type", "openai-completions", "--base-url", 'http://127.0.0.1:1', "--model", "test", "--key", "fixture-only"]);
   const host = spawn(process.execPath, [cli, 'host', 'serve', '--config', config, '--mock'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   let output = '', error = ''; host.stderr.on('data', bytes => { error += bytes; });
   try {
     await new Promise((resolve, reject) => { const timer = setTimeout(() => reject(new Error(`Host start timed out ${error}`)), 10000); host.stdout.on('data', bytes => { output += bytes; if (output.includes('hostId')) { clearTimeout(timer); resolve(); } }); host.once('exit', code => { clearTimeout(timer); reject(new Error(`Host exited ${code}: ${error}`)); }); });
     const management = async command => JSON.parse((await exec(process.execPath, [cli, 'host', command, '--config', config], { env })).stdout);
-    const first = client(port); const code = await management('pair'); await first.call('host.hello', { protocol: 'actspace-host/1' }); await first.call('auth.pair', { code: code.code, name: 'First' });
+    const first = client(port); const code = await management('pair'); await first.call('host.hello', { protocol: "actspace-host/2", programVersion: "test", capabilities: {} }); await first.call('auth.pair', { code: code.code, name: 'First' });
     const session = await first.call('sessions.create', { workspaceId: 'main' });
     const receipt = await first.call('tasks.submit', { sessionId: session.sessionId, submissionId: 'one', content: 'hello' });
     assert.notEqual(receipt.durableSeq, null); first.ws.close(); await once(first.ws, 'close');
-    const second = client(port); const nextCode = await management('pair'); await second.call('host.hello', { protocol: 'actspace-host/1' }); await second.call('auth.pair', { code: nextCode.code, name: 'Second' });
+    const second = client(port); const nextCode = await management('pair'); await second.call('host.hello', { protocol: "actspace-host/2", programVersion: "test", capabilities: {} }); await second.call('auth.pair', { code: nextCode.code, name: 'Second' });
     let snapshot;
     for (let i = 0; i < 100; i++) { snapshot = (await second.call('tasks.command', { sessionId: session.sessionId, op: 'snapshot' })).snapshot; if (snapshot.runs[0]?.state === 'completed') break; await new Promise(resolve => setTimeout(resolve, 50)); }
     assert.equal(snapshot.runs[0]?.state, 'completed'); assert.equal(snapshot.runs[0].result.finalText, 'Mock ActSpace Agent response.');

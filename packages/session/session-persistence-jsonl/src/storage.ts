@@ -11,6 +11,7 @@ import { sessionFileLayout } from "./layout.js";
 import { retireJsonlSession, rewriteJsonlPrefix } from "./rewind.js";
 import { JsonlQueryReader } from "./query-reader.js";
 import { queryStamp } from "./query-stamp.js";
+import { repairTornJsonlSession } from "./repair.js";
 import { SessionWriterLease, type AcquireWriterLeaseOptions } from "./writer-lease.js";
 
 export interface JsonlStorageOptions {
@@ -124,6 +125,13 @@ export class JsonlSessionStorage implements SessionStorage {
     this.#assertOpen();
     // Acquire before inspection so a previous writer cannot append between replay and open.
     const layout = sessionFileLayout(this.options.dataRoot, sessionId);
+    // Repair takes its own lease and verifies the digest. Re-inspect under our lease afterwards.
+    if (access === "write") {
+      const { inspection } = await readJsonlSession(layout.journalPath, this.options.registry, sessionId);
+      if (inspection.tornTail && inspection.validation && inspection.header) {
+        await repairTornJsonlSession({ inspection, registry: this.options.registry, runtimeId: this.options.runtimeId });
+      }
+    }
     const lease = access === "write" ? await SessionWriterLease.acquire({ sessionDir: layout.sessionDir, sessionId, runtimeId: this.options.runtimeId, ...this.options.lease }) : undefined;
     let writer: JsonlSessionWriter | undefined;
     try {

@@ -51,7 +51,6 @@ export function createSpaceSource(
   board: Pick<SpaceBoardService, "read" | "noticeDigest">,
   roster: Pick<RosterWatch, "version" | "agents">,
   getText?: ContextTextGetter,
-  options: { readonly historyOnly?: boolean } = {},
 ): ContextSource {
   let version: number | undefined,
     text = "";
@@ -59,8 +58,7 @@ export function createSpaceSource(
   const loaded = new Set<string>();
   const notices = new Map<string, { noticeVersion: number; spaceVersion: number; text: string | undefined }>();
   const rosterTexts = new Map<string, { rosterVersion: number; spaceVersion: number; text: string }>();
-  // 只留 `session_history` 时（服务器），Space 的工具名归 `tool-space-remote`，这里一个也不碰，也不给 Space 的提示。
-  const names = new Set(options.historyOnly ? [] : Object.values(SPACE_TOOL_NAMES).flat());
+  const names = new Set(Object.values(SPACE_TOOL_NAMES).flat());
   return {
     id: "space",
     owner: TOOL_SPACE_PLUGIN_ID,
@@ -69,9 +67,9 @@ export function createSpaceSource(
     fields: ["system", "supplements", "tools"],
     get: async (context, write) => {
       const plan = service.planFor(context.request.sessionId),
-        info = options.historyOnly ? undefined : spaces.sessionContext(context.request.sessionId);
+        info = spaces.sessionContext(context.request.sessionId);
       const spaceActive = info !== undefined && !info.archived;
-      const allowed = new Set(plan.tools.filter((name) => name === HISTORY_TOOL_NAME || spaceActive));
+      const allowed = new Set(plan.tools.filter((name) => name === HISTORY_TOOL_NAME || spaceActive || plan.visitor));
       // send_file 只给有开着的服务器成员的 Space 的协调 Agent。
       if (info !== undefined && !spaces.openServerMembers?.(info.spaceId)?.length) allowed.delete("send_file");
       // Tool registry belongs to a Harness; filter per request so ordinary sessions receive zero Space tools.
@@ -80,7 +78,7 @@ export function createSpaceSource(
           (tool) => (tool.name !== HISTORY_TOOL_NAME && !names.has(tool.name)) || allowed.has(tool.name),
         ),
       });
-      if (!plan.active || !info) return;
+      if (!plan.active || plan.visitor || !info) return;
       if (version !== info.version) {
         version = info.version;
         text = renderSpaceContext(info, getText);

@@ -1,8 +1,12 @@
 import { readFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { ServiceSettings, modelConfig, checkSecrets } from "@actspace/settings";
+import { acceptModelChange } from "./model-command.js";
+import { createControl, ExternalListener } from "./control.js";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { containNotification } from "@actspace/cordis-adapter";
-import { HostError } from "@actspace/shared/host-protocol";
+import { HostError, type HostRecoveryStatus, type HostRecoveryFailure } from "@actspace/shared/host-protocol";
 import { HostAdmin, type AdminRequest } from "./admin.js";
 import { HostAuth } from "./auth.js";
 import { HostApprovalBroker } from "./approval.js";
@@ -11,174 +15,255 @@ import { HostDesk } from "./desk.js";
 import { HostSpaceMembers } from "./received.js";
 import type { HostConfig } from "./config.js";
 import { HostLifecycle, startUploadMaintenance, type HostRuntime } from "./lifecycle.js";
-import { HostLiveOutput } from "./live-output.js";
+import { HostLiveOutput, createToolProgressReporter } from "./live-output.js";
 import { NodeArtifactStore } from "./node-ports/artifact-store.js";
 import { HostObservations } from "./observation.js";
-import { HostRpc, type HostModelWriter } from "./rpc.js";
-import { HostGateway } from "./server.js";
+import { HostRpc, HostMethodRegistry } from "./rpc.js";
+import { HostGateway, type HostGatewayOptions } from "./server.js";
 import { HostUploads } from "./uploads.js";
 
 export interface HostRuntimeInput {
+  readonly settings: ServiceSettings;
+  readonly registry: HostMethodRegistry;
+  readonly observations: HostObservations;
+  readonly reportProgress: ReturnType<typeof createToolProgressReporter>;
+  readonly signal?: AbortSignal;
   readonly artifacts: NodeArtifactStore;
   readonly approvals: HostApprovalBroker;
   readonly readArtifact: NodeArtifactStore["readForSession"];
   readonly resolveArtifact: NodeArtifactStore["resolveForSession"];
-  readonly onLiveEvent: (event: { readonly sessionId: string; readonly kind: string }) => void;
+  readonly onLiveEvent: (event: import("@actspace/shared/runtime-v2").AgentLiveEvent) => void;
   /** 反向通道和每轮 Space 上下文：服务器上的 Space 工具经它向电脑要结果（`desk.*`）。 */
   readonly desk: HostDesk;
   /** 会话工作区里文件的快照（`files.reference` 的同一套检查）；`artifacts.read` 读的就是它做的快照。 */
   readonly hostArtifacts: HostArtifacts;
 }
 
-/** Transport resources belong to Host; the injected callback owns Runtime assembly. */
-export async function bootstrapHost(config: HostConfig, options: {
-  bootRuntime(input: HostRuntimeInput): Promise<HostRuntime>;
+export interface LaunchOptions {
+  launch?: import("./config.js").ServiceLaunch;
+  localToken?: string;
+  replace?: boolean;
+  signal?: AbortSignal;
+  connected?(): boolean;
+  initialize?(): Promise<void>;
+  onStopped?(restart: boolean): void;
   forceExit?: () => void;
-  log(message: string): void;
-  /** `host.setModel` 写配置的实现；不给就不提供这个方法（见 `HostModelWriter`）。 */
-  modelWriter?: HostModelWriter;
-}) {
+  plugins?(settings: ServiceSettings): HostRecoveryStatus["plugins"];
+}
+
+function scope() {
   const releases: (() => unknown | Promise<unknown>)[] = [];
-  const own = (release: () => unknown | Promise<unknown>) => {
-    let result: Promise<unknown> | undefined;
-    const once = () => result ??= Promise.resolve().then(release);
-    releases.push(once);
-    return once;
+  let closing: Promise<void> | undefined;
+  return {
+    own(release: () => unknown | Promise<unknown>) { releases.push(release); },
+    close() {
+      return closing ??= (async () => {
+        const errors: unknown[] = [];
+        for (const release of releases.splice(0).reverse()) {
+          try { await release(); } catch (error) { errors.push(error); }
+        }
+        if (errors.length) throw new AggregateError(errors, "Host resource cleanup failed");
+      })();
+    },
   };
-  const releaseAll = async () => {
-    const errors: unknown[] = [];
-    for (const release of releases.slice().reverse()) {
-      try { await release(); } catch (error) { errors.push(error); }
-    }
-    if (errors.length) throw new AggregateError(errors, "Host resource cleanup failed");
-  };
+}
+
+export async function bootstrapHost(config: HostConfig, options: LaunchOptions & {
+  bootRuntime(input: HostRuntimeInput): Promise<HostRuntime>;
+  log(message: string): void;
+}) {
+  const primary = scope(), business = scope();
+  const { signal, localToken, launch = "manual" } = options;
+  const desktop = launch === "desktop";
+  if (desktop !== !!localToken || (options.replace && !desktop)) throw new Error("Invalid Host launch credentials");
+  signal?.throwIfAborted();
+  await checkSecrets(config.dataRoot);
   let adminDispatch: (request: AdminRequest) => Promise<unknown> = async () => ({ state: "starting" });
-  const admin = new HostAdmin(config.dataRoot, request => adminDispatch(request));
-  // A failed open does not own a foreign admin lock.
+  const admin = new HostAdmin(config.dataRoot, request => adminDispatch(request), options);
   await admin.open();
-  own(() => admin.close());
+  primary.own(() => admin.close());
   try {
-    const artifacts = new NodeArtifactStore(config.dataRoot);
-    own(() => artifacts.dispose());
-    const approvals = new HostApprovalBroker();
+    signal?.throwIfAborted();
+    await options.initialize?.();
+    const owner = admin.owner;
+    config.dataRoot = owner.dataRoot;
+    const settings = await ServiceSettings.open(config.dataRoot, () => admin.assertOwned());
+    primary.own(() => settings.dispose());
+    Object.assign(config, modelConfig(settings.current));
+    primary.own(settings.prepareModels(next => {
+      const projection = modelConfig(next);
+      return () => Object.assign(config, projection);
+    }));
     const auth = new HostAuth(join(config.dataRoot, "host-auth"), Date.now, () => admin.assertOwned());
     await auth.open();
-    const uploads = new HostUploads(join(config.dataRoot, "host-uploads"));
-    await uploads.cleanup();
-    const readArtifact: HostRuntimeInput["readArtifact"] = async (sessionId, artifactId) => {
-      try { return await uploads.readForSession(sessionId, artifactId); }
-      catch (error) { if (!(error instanceof HostError) || error.kind !== "NOT_FOUND") throw error; return artifacts.readForSession(sessionId, artifactId); }
+    signal?.throwIfAborted();
+    const epoch = randomUUID();
+    const approvals = new HostApprovalBroker();
+    let lifecycle: HostLifecycle | undefined, rpc: HostRpc | undefined, hand: HostRuntime["hand"];
+    let failure: HostRecoveryFailure | undefined, restart = false, closing = false;
+    const state = () => lifecycle?.state() ?? (closing ? "draining" : "blocked");
+    let blockedDiagnostics: Awaited<ReturnType<HostLifecycle["diagnostics"]>> | undefined;
+    let stopped = false;
+    const stop = async (force = desktop) => {
+      closing = true;
+      if (lifecycle) await lifecycle.stop(force);
+      else await primary.close();
+      if (!stopped) { stopped = true; options.onStopped?.(restart); }
     };
-    const resolveArtifact: HostRuntimeInput["resolveArtifact"] = async (sessionId, artifactId) => {
-      try { return await uploads.resolve(sessionId, artifactId); }
-      catch (error) { if (!(error instanceof HostError) || error.kind !== "NOT_FOUND") throw error; return artifacts.resolveForSession(sessionId, artifactId); }
+    const scheduleStop = (force: boolean, relaunch = false) => {
+      if (closing && !force) return;
+      if (!closing) restart = relaunch;
+      void stop(force).catch(() => options.log("Host shutdown failed"));
     };
-    let lifecycle: HostLifecycle | undefined;
-    let rpc: HostRpc | undefined;
-    let hand: HostRuntime["hand"];
-    const gateway = new HostGateway({ auth, address: config.listen.address, port: config.listen.port,
-      ...(config.tls ? { tls: { cert: await readFile(config.tls.cert, "utf8"), key: await readFile(config.tls.key, "utf8") } } : {}),
-      allowedOrigins: config.allowedOrigins, ...(config.webRoot ? { webRoot: config.webRoot } : {}), state: () => lifecycle?.state() ?? "blocked",
-      onFailure: (method, error) => options.log(`Host ${method} failed: ${String(error)}`),
-      onDeviceConnected: deviceId => hand?.deviceConnected(deviceId),
-      onDeviceDisconnected: deviceId => hand?.deviceDisconnected(deviceId),
+    const observers = new HostObservations(epoch, auth.hostId);
+    primary.own(() => observers.dispose());
+    const common: HostGatewayOptions = {
+      auth, epoch, state, capabilities: () => ({ ...control.capabilities(), ...rpc?.capabilities() }),
+      onFailure: method => options.log(`Host ${method} failed`),
+      onDeviceConnected: id => hand?.deviceConnected(id),
+      onDeviceDisconnected: id => hand?.deviceDisconnected(id),
       dispatch: async (method, params, context) => {
+        signal?.throwIfAborted();
         await admin.assertOwned();
-        if (!rpc) throw new Error("Host starting");
+        if (closing && (desktop || !lifecycle || control.capabilities()[method])) throw new HostError("MAINTENANCE", "Host is not accepting new work");
+        if (control.capabilities()[method]) return control.resolve(method)(params, context);
+        if (!rpc) throw new HostError("MISSING_CAPABILITY", "没有这个能力");
         return rpc.dispatch(method, params, context);
       },
-    });
-    own(() => gateway.close());
-    const output = new HostLiveOutput();
-    const observations = new HostObservations(gateway.epoch);
-    own(() => observations.dispose());
-    // 创建提前到 Harness 启动前：服务器上的插件要用它们（Host 端口），rpc 也用同一份。
-    const hostArtifacts = new HostArtifacts(uploads, artifacts);
-    const desk = new HostDesk({ online: () => observations.hasSubscribers("host"), publish: calls => observations.publish("host", { kind: "desk-calls", calls }) });
-    own(() => desk.dispose());
-    const spaceMembers = new HostSpaceMembers(join(config.dataRoot, "host-space-members"));
-    const runtime = await options.bootRuntime({ artifacts, approvals, readArtifact, resolveArtifact, desk, hostArtifacts,
-      onLiveEvent: event => {
-        // Text deltas carry their live revision so an observer that replayed the output pages drops the frames those pages already held.
-        const liveRevision = output.accept(event);
-        observations.publish(event.sessionId, { kind: "live", event: liveRevision === null ? event : { ...event, liveRevision } });
-      },
-    });
-    const shutdown = own(() => runtime.shutdown());
-    let stopMaintenance = async () => {};
-    lifecycle = new HostLifecycle(runtime, {
-      shutdown,
-      beforeShutdown: () => stopMaintenance(), close: releaseAll,
-      onState: state => observations.publish("host", { kind: "state", state }), forceExit: options.forceExit,
-    });
-    const { application } = runtime;
-    hand = runtime.hand;
-    // Session lists observe the host topic only; run state is otherwise published per session.
-    const running = new Set<string>();
-    const stopTimers = new Set<ReturnType<typeof setTimeout>>();
-    // 管理命令和 `host.setModel` 都在回复发出 200ms 后才开始停机，不然关闭连接会把还没发出的回复一起丢掉。
-    const scheduleStop = (force?: boolean) => {
-      const timer = setTimeout(() => {
-        stopTimers.delete(timer);
-        void lifecycle.stop(force).catch(error => options.log(`Host shutdown failed: ${String(error)}`));
-      }, 200);
-      stopTimers.add(timer);
     };
-    // 「空闲」的三个来源；手的工具调用由 rpc 自己数。
-    const busy = async () => {
-      let background = 0;
-      for (const session of await application.listSessions()) if (await runtime.backgroundTask(session.sessionId)) background++;
-      return { runs: running.size, subagents: runtime.activeSubagents(), background };
-    };
-    rpc = new HostRpc({ application, config, approvals, observations, uploads, output, ...(options.modelWriter ? { modelWriter: options.modelWriter, busy, scheduleStop: () => scheduleStop() } : {}), artifacts: hostArtifacts, desk, spaceMembers, state: () => lifecycle.state(), runningSessions: () => [...running], ...(hand ? { hand } : {}), ...(runtime.agents ? { agents: runtime.agents } : {}) });
-    if (hand) own(hand.onToolsChanged(digest => observations.publish("host", { kind: "hand-tools-changed", digest })));
-    own(runtime.subscribeTasks(containNotification({ logger: { error: (_message, error) => options.log(`Task notification observer failed: ${String(error)}`) } }, snapshot => {
-      for (const run of snapshot.runs) if (run.state !== "running") output.clear(snapshot.sessionId, run.runId);
-      observations.publish(snapshot.sessionId, { kind: "tasks", snapshot });
-      const active = snapshot.runs.some(run => run.state === "running");
-      if (active !== running.has(snapshot.sessionId)) {
-        if (active) running.add(snapshot.sessionId); else running.delete(snapshot.sessionId);
-        observations.publish("host", { kind: "activity", sessionId: snapshot.sessionId, running: active });
+    const external = new ExternalListener(common, settings, desktop);
+    const control = createControl({ launch, auth, epoch, state, settings, external,
+      plugins: () => options.plugins?.(settings) ?? [], failure: () => failure,
+      stop: relaunch => scheduleStop(desktop, relaunch) });
+    primary.own(() => business.close());
+    const { own } = business;
+    try {
+      const artifacts = new NodeArtifactStore(config.dataRoot);
+      own(() => artifacts.dispose());
+      const uploads = new HostUploads(join(config.dataRoot, "host-uploads"));
+      await uploads.cleanup();
+      const readArtifact: HostRuntimeInput["readArtifact"] = async (sessionId, artifactId) => {
+        try { return await uploads.readForSession(sessionId, artifactId); }
+        catch (error) { if (!(error instanceof HostError) || error.kind !== "NOT_FOUND") throw error; return artifacts.readForSession(sessionId, artifactId); }
+      };
+      const resolveArtifact: HostRuntimeInput["resolveArtifact"] = async (sessionId, artifactId) => {
+        try { return await uploads.resolve(sessionId, artifactId); }
+        catch (error) { if (!(error instanceof HostError) || error.kind !== "NOT_FOUND") throw error; return artifacts.resolveForSession(sessionId, artifactId); }
+      };
+      const output = new HostLiveOutput();
+      const observations = observers;
+      const registry = new HostMethodRegistry(observations, settings);
+      own(settings.subscribe(payload => observations.publish("host", { kind: "settingsChanged", payload })));
+      const hostArtifacts = new HostArtifacts(uploads, artifacts);
+      const desk = new HostDesk({ online: id => observations.hasSubscribers("host", id), publish: (calls, id) => observations.publishDevice(id, { kind: "desk-calls", calls }) });
+      own(() => desk.dispose());
+      const spaceMembers = new HostSpaceMembers(join(config.dataRoot, "host-space-members"));
+      signal?.throwIfAborted();
+      const runtime = await options.bootRuntime({ settings, registry, observations, signal, reportProgress: createToolProgressReporter(observations), artifacts, approvals, readArtifact, resolveArtifact, desk, hostArtifacts,
+        onLiveEvent: event => {
+          // Text deltas carry their live revision so an observer that replayed the output pages drops the frames those pages already held.
+          const liveRevision = output.accept(event);
+          const value = liveRevision === null ? event : { ...event, liveRevision };
+          observations.publish(event.sessionId, { kind: "live", event: value });
+        },
+      });
+      own(() => runtime.shutdown());
+      signal?.throwIfAborted();
+      lifecycle = new HostLifecycle(runtime, {
+        close: () => primary.close(),
+        onState: state => observations.publish("host", { kind: "state", state }), forceExit: options.forceExit,
+      });
+      if (lifecycle.state() === "blocked") {
+        // Preserve the diagnostic snapshot, never retain a failed business tree.
+        blockedDiagnostics = await lifecycle.diagnostics();
+        throw new Error("Host recovery blocked");
       }
-      observations.publish("host", { kind: "sessions-changed" });
-    })));
-    own(application.subscribeSessionProjection(update => {
-      if (update.event.type === "assistant/message") {
-        const messageId = (update.event.data as { messageId?: unknown } | null)?.messageId;
-        if (typeof messageId === "string") output.settle(update.sessionId, messageId);
-      }
-      observations.publish(update.sessionId, { kind: "projection", update });
-      observations.publish("host", { kind: "sessions-changed" });
-    }));
-    own(approvals.subscribe((sessionId, settled) => {
-      const value = { kind: "approvals", sessionId, requests: approvals.list(sessionId), ...(settled ? { settled } : {}) };
-      observations.publish(sessionId, value); observations.publish("host", value);
-    }));
-    if (lifecycle.state() === "ready") await uploads.reconcilePins(async (sessionId, submissionId) => {
-      const snapshot = (await application.taskCommand({ sessionId, op: "snapshot" })).snapshot;
-      return snapshot.tasks.some(task => task.submissionId === submissionId);
-    });
+      const { application } = runtime;
+      hand = runtime.hand;
+      const running = new Set<string>();
+      const instance = new HostRpc({ application, config, approvals, observations, uploads, output, registry,
+        artifacts: hostArtifacts, resolveArtifact, desk, spaceMembers, state, runningSessions: () => [...running],
+        hand, agents: runtime.agents, ...runtime.methods,
+        defaultPermissionMode: () => settings.current.general.defaultPermissionMode ?? "default" });
+      rpc = instance;
+      own(() => instance.dispose());
+      if (hand) own(hand.onToolsChanged(digest => observations.publish("host", { kind: "hand-tools-changed", digest })));
+      own(runtime.subscribeTasks(containNotification({ logger: { error: (_message, error) => options.log(`Task notification observer failed: ${String(error)}`) } }, snapshot => {
+        desk.track(snapshot);
+        for (const run of snapshot.runs) if (run.state !== "running") output.clear(snapshot.sessionId, run.runId);
+        observations.publish(snapshot.sessionId, { kind: "tasks", snapshot });
+        const active = snapshot.runs.some(run => run.state === "running");
+        if (active !== running.has(snapshot.sessionId)) {
+          if (active) running.add(snapshot.sessionId); else running.delete(snapshot.sessionId);
+          observations.publish("host", { kind: "activity", sessionId: snapshot.sessionId, running: active });
+        }
+        observations.publish("host", { kind: "sessions-changed" });
+      })));
+      own(application.subscribeSessionProjection(update => {
+        if (update.event.type === "assistant/message") {
+          const messageId = (update.event.data as { messageId?: unknown } | null)?.messageId;
+          if (typeof messageId === "string") output.settle(update.sessionId, messageId);
+        }
+        observations.publish(update.sessionId, { kind: "projection", update });
+        observations.publish("host", { kind: "sessions-changed" });
+      }));
+      own(approvals.subscribe((sessionId, settled) => {
+        const value = { kind: "approvals" as const, sessionId, requests: approvals.list(sessionId), ...(settled ? { settled } : {}) };
+        observations.publish(sessionId, value); observations.publish("host", value);
+      }));
+      if (lifecycle.state() === "ready") await uploads.reconcilePins(async (sessionId, submissionId) => {
+        const snapshot = (await application.taskCommand({ sessionId, op: "snapshot" })).snapshot;
+        return snapshot.tasks.some(task => task.submissionId === submissionId);
+      });
+      own(startUploadMaintenance(() => uploads.cleanup(), () => {
+        lifecycle?.block();
+        options.log("Host upload maintenance failed");
+      }));
+    } catch (error) {
+      await business.close();
+      signal?.throwIfAborted();
+      hand = undefined; rpc = undefined; lifecycle = undefined;
+      const pluginId = error && typeof error === "object" && "pluginId" in error && typeof error.pluginId === "string" ? error.pluginId : undefined;
+      failure = { message: "服务插件启动失败，请检查插件组合。", ...(pluginId ? { pluginId } : {}) };
+      options.log(failure.message);
+    }
+    signal?.throwIfAborted();
+    const gateway = new HostGateway({ ...common, localToken, address: launch === "systemd" ? config.listen.address : "127.0.0.1",
+      port: desktop ? 0 : config.listen.port, allowedOrigins: desktop ? [] : config.allowedOrigins, webRoot: desktop ? undefined : config.webRoot,
+      ...(!desktop && config.tls ? { tls: { cert: await readFile(config.tls.cert, "utf8"), key: await readFile(config.tls.key, "utf8") } } : {}) });
+    primary.own(() => gateway.close());
     const port = await gateway.listen();
-    stopMaintenance = startUploadMaintenance(() => uploads.cleanup(), () => {
-      lifecycle.block();
-      options.log("Host upload maintenance failed; inspect storage and restart.");
-    });
-    own(stopMaintenance);
-    own(() => { for (const timer of stopTimers) clearTimeout(timer); });
-    const handle = { auth, port, hostId: auth.hostId, application, state: () => lifecycle.state(), stop: (force = false) => lifecycle.stop(force) };
+    primary.own(() => external.close());
+    await external.start();
+    signal?.throwIfAborted();
+    if (!failure) await settings.markGood();
+    const timers = new Set<NodeJS.Timeout>();
+    const afterAdminReply = (force: boolean) => {
+      const timer = setTimeout(() => { timers.delete(timer); scheduleStop(force); }, 200);
+      timers.add(timer);
+    };
+    primary.own(() => { for (const timer of timers) clearTimeout(timer); });
     adminDispatch = async request => {
       switch (request.command) {
-        case "status": return { hostId: auth.hostId, state: lifecycle.state(), port, role: config.providers.length ? "agent" : "hand", hostName: config.hostName ?? hostname(), listen: config.listen.address, models: config.providers.reduce((count, provider) => count + provider.models.length, 0), approvals: approvals.list().length, ...await lifecycle.diagnostics() };
+        case "status": return { hostId: auth.hostId, state: state(), port, role: config.providers.length ? "agent" : "hand",
+          hostName: config.hostName ?? hostname(), listen: config.listen.address, models: config.providers.reduce((n, p) => n + p.models.length, 0),
+          approvals: approvals.list().length, ...((await lifecycle?.diagnostics()) ?? blockedDiagnostics ?? { diagnostics: [{ component: "startup" }] }) };
         case "pair": return auth.createPairCode();
         case "devices": return auth.list();
         case "revoke": if (!request.deviceId) throw new Error("deviceId required"); await auth.revoke(request.deviceId); return { revoked: true };
-        case "stop": scheduleStop(request.force); return { state: "draining", force: request.force === true };
+        case "replace": afterAdminReply(true); return { accepted: true };
+        case "model": return acceptModelChange(settings, request);
+        case "stop": afterAdminReply(desktop || !!request.force); return { state: "draining", force: request.force === true };
       }
     };
+    signal?.throwIfAborted();
+    const disconnect = () => scheduleStop(true);
+    signal?.addEventListener("abort", disconnect, { once: true });
+    primary.own(() => signal?.removeEventListener("abort", disconnect));
     admin.start();
-    return handle;
+    return { auth, port, epoch, owner, hostId: auth.hostId, state, stop };
   } catch (error) {
-    try { await releaseAll(); }
+    try { await primary.close(); }
     catch (cleanupError) { throw new AggregateError([error, cleanupError], "Host startup failed", { cause: error }); }
     throw error;
   }

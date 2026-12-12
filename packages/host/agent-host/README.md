@@ -1,12 +1,21 @@
 # @actspace/agent-host
 
-Standalone Host transport and Node adapters. Deployment and operation are described in the
+`actspace-host/2` 服务由桌面子进程、手动命令或 systemd 启动。HostAdmin 用规范化目录、启动方式、PID、启动时间和随机持有号核对所有权。认证和恢复先于业务树装配，业务启动失败时只保留最小组合。桌面 IPC 断开时中止启动或关闭服务，逆序清理。独立服务器停止时等待活跃轮次排空。
+
+握手报告程序版本、已登记的方法版本、epoch 和状态。桌面回环端口只接受本机临时令牌，对外监听使用设备配对，两者共享服务身份。模型和密钥由 [设置插件](../../settings/settings/README.md) 保存。
+
+Deployment and operation are described in the
 [Host guide](../../../docs/design-docs/agent-plugin-runtime/agent-host-guide.md).
 
-The Cordis application plugin publishes `host.application` only with the remote
-Host marker. It delegates domain operations to `@actspace/agent-service` and does
-not own another scheduler. The gateway owns connections, authentication and
-subscriptions. Disconnecting a socket never cancels an Agent Run.
+服务从设置插件取得 `default`、`utility`、`auto-review` 三条路由。图像检查通过默认路由取当前模型。切换配置后，新请求用新绑定，已准备的请求保留原选择。启动时先等 Space 就绪，再由 `agentRuntime.recoverSessions()` 恢复会话。
+
+## 协议登记和会话组合
+
+Host 在最小组合中登记认证、控制和恢复方法。全局业务插件通过 `actspace.host.methods` 向当前服务的 `HostMethodRegistry` 登记方法和版本，卸载时撤销。握手只发布已登记的能力。分发前按共享方法表检查参数、写入状态和转发目标。调度统一交给 `@actspace/agent-service`。
+
+会话调用按会话归属借用对应的 Harness，默认实例 `agt_main` 使用 `main`。处理器返回或抛错都归还租约。观察会话单独保留会话引用，撤订或断开时释放。设备断线不取消正在执行的轮次。
+
+Space 回程随任务保存设备、Space 和上下文。仅运行中的任务可以发起电脑调用，续跑时沿原任务找回授权。待处理的调用按任务和设备隔离，任务切换时中止，设备离线时结束等待。排队消息不会取代当前回程。
 
 Errors on the wire come in three kinds. A `HostError` is a domain refusal: code
 -32000 with `data.kind`. A `HostRequestError` means the caller sent something
@@ -32,14 +41,13 @@ topic when the tool list changes.
 
 `sessions.create` takes `workspaceId` and optional `sessionId`, `agentForm` and `agentId`. With `agentId` the new
 session belongs to that Agent: the Host writes the first `session/agent-set` as the session is created (the sixth
-`createMainSession` argument, ownership), so the session runs that Agent's harness. Without it the session is a base
-session and runs the official one. An `agentId` that is not in the roster fails with `NOT_FOUND` and names the id (it
+`createMainSession` argument, ownership), so the session runs that Agent's harness. Omitting it selects the default Agent, `agt_main`, which runs the main Harness. An `agentId` that is not in the roster fails with `NOT_FOUND` and names the id (it
 never falls back to a base session); a Host booted without a roster service (`HostRuntime.agents`) refuses any `agentId`.
 
 Pairing codes are 8 characters from an alphabet without `0 O 1 I L`, valid 10 minutes, one use, and
 void after 5 wrong entries (`auth.ts`). The Host listens on plain `ws://`; TLS stays optional.
-Without a model, `config.ts` accepts `providers: []` and no `defaultModel`; `hostName`,
-`hand.permissionCeiling` and `plugins.enable` / `plugins.disable` are optional.
+The Host derives providers and the default model from the settings store. The startup file accepts
+optional `hostName`, `hand.permissionCeiling` and `plugins.enable` / `plugins.disable` fields.
 
 `node-ports` contains shared CLI/Host LLM, tool and artifact adapters; the CJS
 entry keeps the existing CLI compatible. Host bootstrap lives in the CLI launcher

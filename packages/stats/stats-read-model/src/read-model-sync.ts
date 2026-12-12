@@ -12,7 +12,7 @@ export type JournalBatch = { catalogOnly?: boolean; source: UsageJournalSource; 
 export type JournalState = { revision: number | null; cursor?: string; stamp?: string; codecSetDigest?: string; building?: boolean };
 type Build = { target: number; stamp: string; codec: string; revision: number; cursor: string | null };
 const usageTables = ["usage_activity", "usage_projection_events", "usage_projection_requests", "usage_projection_groups", "usage_projection_turns", ...HARNESS_SESSION_TABLES];
-const tables = ["session_catalog", "catalog_pending_tasks", "usage_activity", "usage_projection_events", "usage_projection_requests", "usage_projection_groups", "usage_projection_turns", "session_excerpt_search", "session_search", ...HARNESS_SESSION_TABLES];
+const tables = ["session_catalog", "catalog_pending_tasks", "catalog_run_triggers", "usage_activity", "usage_projection_events", "usage_projection_requests", "usage_projection_groups", "usage_projection_turns", "session_excerpt_search", "session_search", ...HARNESS_SESSION_TABLES];
 const tablePattern = new RegExp(`\\b(${tables.join("|")})\\b`, "g");
 const namespace = (catalog: boolean) => catalog ? "building_catalog_" : "building_usage_";
 const publishedOnlyIndexes = ["usage_activity_started_idx", "usage_activity_kind_page_idx", "usage_activity_status_page_idx", "usage_activity_model_page_idx", "usage_activity_provider_page_idx", "usage_activity_search_idx", "usage_activity_filter_idx", ...Object.values(HARNESS_TABLES).map(spec => `${spec.name}_hour_idx`)];
@@ -156,11 +156,11 @@ async function publish(db: DatabaseSync, source: UsageJournalSource, cursor: str
     const state = publishedState(db, id, true);
     prepare(db, `INSERT OR IGNORE INTO session_catalog SELECT * FROM ${prefix}session_catalog WHERE session_id=?`).run(id);
     if (source.throughJournalSeq >= (state.revision ?? -1)) {
-      for (const table of ["catalog_pending_tasks", "session_excerpt_search", "session_search"]) await removeRows(db, table, id, yieldBatch);
+      for (const table of ["catalog_pending_tasks", "catalog_run_triggers", "session_excerpt_search", "session_search"]) await removeRows(db, table, id, yieldBatch);
       // Preserve rowid because title FTS shares it with the catalog.
       const columns = (prepare(db, "PRAGMA table_info(session_catalog)").all() as { name: string }[]).map(row => row.name).filter(name => name !== "session_id");
       prepare(db, `UPDATE session_catalog SET (${columns.join(",")})=(SELECT ${columns.join(",")} FROM ${prefix}session_catalog WHERE session_id=?) WHERE session_id=?`).run(id, id);
-      for (const table of ["catalog_pending_tasks", "session_excerpt_search"]) await copy(table);
+      for (const table of ["catalog_pending_tasks", "catalog_run_triggers", "session_excerpt_search"]) await copy(table);
       prepare(db, "INSERT INTO session_search(rowid,session_id,content) SELECT rowid,session_id,COALESCE(title,'') FROM session_catalog WHERE session_id=?").run(id);
       saveState(db, source, cursor, source.throughJournalSeq, true);
     }

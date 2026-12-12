@@ -9,7 +9,7 @@ export interface HostConfig {
   tls?: { cert: string; key: string }; allowedOrigins: string[]; webRoot?: string;
   workspaces: { id: string; name: string; path: string }[];
   /** 可以为空：没有模型的服务器是「手」（设计 agent-core-seed-and-hand.md 第 6 节）。 */
-  providers: { id: string; type: "openai-completions" | "openai-responses" | "anthropic-messages"; baseUrl: string; keyEnv: string; models: string[]; authScheme?: "bearer" | "x-api-key" }[];
+  providers: { id: string; type: "openai-completions" | "openai-responses" | "anthropic-messages"; baseUrl: string; models: string[]; authScheme?: "bearer" | "x-api-key" }[];
   /** 有 providers 时必填，没有 providers 时不能写。 */
   defaultModel?: string;
   /** 服务器的显示名字，默认取主机名。 */
@@ -30,17 +30,16 @@ function identifier(value: unknown): string {
   if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(id)) throw new Error("Invalid Host configuration identifier");
   return id;
 }
-/** `skipMissingCredentials`：只给 `host serve` 启动用。缺 key 的 provider 跳过（经 `onSkippedProvider` 报出），不报错；没剩 provider 就是「手」。 */
-export type ReadHostConfigOptions = { skipMissingCredentials?: boolean; onSkippedProvider?: (providerId: string, keyEnv: string) => void };
-export async function readHostConfig(file: string, env: NodeJS.ProcessEnv = process.env, options: ReadHostConfigOptions = {}): Promise<HostConfig> {
+export type ServiceLaunch = "desktop" | "manual" | "systemd";
+export async function readHostConfig(file: string, launch: ServiceLaunch = "manual"): Promise<HostConfig> {
   const raw: unknown = JSON.parse(await readFile(file, "utf8"));
-  keys(raw, ["schemaVersion", "dataRoot", "listen", "tls", "allowedOrigins", "webRoot", "workspaces", "providers", "defaultModel", "hostName", "hand", "plugins", "customPluginsDisabled"]);
+  keys(raw, ["schemaVersion", "dataRoot", "listen", "tls", "allowedOrigins", "webRoot", "workspaces", "hostName", "hand", "plugins", "customPluginsDisabled"]);
   if (raw.schemaVersion !== 1) throw new Error("Unsupported Host configuration version");
   keys(raw.listen, ["address", "port"]);
   const address = string(raw.listen.address), port = raw.listen.port;
-  if (typeof port !== "number" || !Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid listen port");
+  if (typeof port !== "number" || !Number.isInteger(port) || port < 0 || port > 65535) throw new Error("Invalid listen port");
   const base = dirname(resolve(file)); let tls: HostConfig["tls"];
-  if (raw.tls !== undefined) { keys(raw.tls, ["cert", "key"]); tls = { cert: resolve(base, string(raw.tls.cert)), key: resolve(base, string(raw.tls.key)) }; createSecureContext({ cert: await readFile(tls.cert), key: await readFile(tls.key) }); }
+  if (launch !== "desktop" && raw.tls !== undefined) { keys(raw.tls, ["cert", "key"]); tls = { cert: resolve(base, string(raw.tls.cert)), key: resolve(base, string(raw.tls.key)) }; createSecureContext({ cert: await readFile(tls.cert), key: await readFile(tls.key) }); }
   const allowedOrigins = raw.allowedOrigins ?? [];
   if (!Array.isArray(allowedOrigins) || allowedOrigins.some(origin => {
     if (origin === "*") return false;
@@ -62,38 +61,7 @@ export async function readHostConfig(file: string, env: NodeJS.ProcessEnv = proc
     workspaces.push({ id: identifier(item.id), name: string(item.name), path });
   }
   if (new Set(workspaces.map(w => w.id)).size !== workspaces.length) throw new Error("Duplicate workspace id");
-  if (raw.providers !== undefined && !Array.isArray(raw.providers)) throw new Error("providers must be a list");
-  const skipped: string[] = [];
-  const parsed: (HostConfig["providers"][number] | null)[] = (raw.providers ?? []).map((item: unknown) => {
-    keys(item, ["id", "type", "baseUrl", "keyEnv", "models", "authScheme"]);
-    if (!["openai-completions", "openai-responses", "anthropic-messages"].includes(String(item.type))) throw new Error("Invalid provider type");
-    const baseUrl = string(item.baseUrl), url = new URL(baseUrl);
-    if (!["https:", "http:"].includes(url.protocol) || url.username || url.password || (url.protocol === "http:" && !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))) throw new Error("Provider requires HTTPS or loopback");
-    const keyEnv = string(item.keyEnv);
-    if (!/^[A-Z_][A-Z0-9_]*$/.test(keyEnv)) throw new Error(`Missing provider credential environment variable: ${keyEnv}`);
-    const missing = !env[keyEnv];
-    if (missing && !options.skipMissingCredentials) throw new Error(`Missing provider credential environment variable: ${keyEnv}`);
-    if (!Array.isArray(item.models) || !item.models.length) throw new Error("Provider models required");
-    const models = item.models.map(string);
-    if (models.some(model => model.length > 512) || new Set(models).size !== models.length) throw new Error("Invalid or duplicate provider model");
-    if (item.authScheme !== undefined && item.authScheme !== "bearer" && item.authScheme !== "x-api-key") throw new Error("authScheme must be bearer or x-api-key");
-    if (item.authScheme !== undefined && item.type !== "anthropic-messages") throw new Error("authScheme only applies to anthropic-messages providers");
-    const id = identifier(item.id);
-    if (missing) { skipped.push(id); options.onSkippedProvider?.(id, keyEnv); return null; }
-    return { id, type: item.type as HostConfig["providers"][number]["type"], baseUrl, keyEnv, models, ...(item.authScheme === undefined ? {} : { authScheme: item.authScheme as "bearer" | "x-api-key" }) };
-  });
-  const providers = parsed.filter((provider): provider is HostConfig["providers"][number] => provider !== null);
-  const providerIds = [...providers.map(p => p.id), ...skipped];
-  if (new Set(providerIds).size !== providerIds.length) throw new Error("Duplicate provider id");
   if (raw.customPluginsDisabled !== undefined && typeof raw.customPluginsDisabled !== "boolean") throw new Error("customPluginsDisabled must be true or false");
-  let defaultModel: string | undefined;
-  const skippedDefault = skipped.length > 0 && typeof raw.defaultModel === "string" && skipped.some(id => (raw.defaultModel as string).startsWith(`${id}/`));
-  if (providers.length === 0) { if (raw.defaultModel !== undefined && skipped.length === 0) throw new Error("defaultModel needs at least one provider"); }
-  else if (skippedDefault) defaultModel = `${providers[0]!.id}/${providers[0]!.models[0]!}`;
-  else {
-    defaultModel = string(raw.defaultModel);
-    if (!providers.some(p => p.models.some(m => `${p.id}/${m}` === defaultModel))) throw new Error("defaultModel must reference a configured provider/model");
-  }
   const hostName = raw.hostName === undefined ? undefined : string(raw.hostName);
   let hand: HostConfig["hand"];
   if (raw.hand !== undefined) {
@@ -118,5 +86,5 @@ export async function readHostConfig(file: string, env: NodeJS.ProcessEnv = proc
     try { const info = await stat(parent); if (!info.isDirectory()) throw new Error("Host data path is not a directory"); await access(parent, constants.W_OK | constants.X_OK); break; }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT" || dirname(parent) === parent) throw error; parent = dirname(parent); }
   }
-  return { schemaVersion: 1, dataRoot: resolve(base, string(raw.dataRoot)), listen: { address, port }, ...(tls ? { tls } : {}), allowedOrigins: allowedOrigins as string[], ...(webRoot ? { webRoot } : {}), workspaces, providers, ...(defaultModel === undefined ? {} : { defaultModel }), ...(hostName === undefined ? {} : { hostName }), ...(hand ? { hand } : {}), ...(plugins ? { plugins } : {}), ...(raw.customPluginsDisabled ? { customPluginsDisabled: true } : {}) };
+  return { schemaVersion: 1, dataRoot: resolve(base, string(raw.dataRoot)), listen: { address: launch === "systemd" ? address : "127.0.0.1", port: launch === "desktop" ? 0 : port }, ...(tls ? { tls } : {}), allowedOrigins: launch === "systemd" ? allowedOrigins : allowedOrigins.filter(value => value !== "*"), ...(webRoot ? { webRoot } : {}), workspaces, providers: [], ...(hostName === undefined ? {} : { hostName }), ...(hand ? { hand } : {}), ...(plugins ? { plugins } : {}), ...(raw.customPluginsDisabled ? { customPluginsDisabled: true } : {}) };
 }

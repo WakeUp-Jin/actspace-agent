@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomInt, randomUUID } from "node:crypto";
+import { timingSafeEqual, createHash, randomBytes, randomInt, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { HostError, HostRequestError, normalizePairCode, PAIR_CODE_ALPHABET, PAIR_CODE_LENGTH, PAIR_CODE_MAX_WRONG_ATTEMPTS, PAIR_CODE_TTL_MS } from "@actspace/shared/host-protocol";
@@ -61,6 +61,9 @@ export class HostAuth {
       await this.#persist(next);
       return { hostId: next.hostId, deviceId: id, token };
     });
+  }
+  matchesToken(value: string, expected: string): boolean {
+    return timingSafeEqual(Buffer.from(hash(value)), Buffer.from(hash(expected)));
   }
   authenticate(token: string): string {
     this.#assertHealthy();

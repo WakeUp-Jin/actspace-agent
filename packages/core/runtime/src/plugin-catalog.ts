@@ -27,6 +27,9 @@ import { manifest as pluginManagerManifest } from "@actspace/plugin-manager/mani
 import { manifest as harnessEngineerManifest, promptManifest as harnessEngineerPromptManifest } from "@actspace/harness-engineer/manifest";
 import { manifest as harnessEvaluationManifest } from "@actspace/harness-evaluation/manifest";
 import { manifest as statsReadModelManifest, toolManifest as statsQueryManifest } from "@actspace/stats-read-model/manifest";
+import { manifest as workspaceManifest } from "@actspace/workspace/manifest";
+import { manifest as connectionsManifest } from "@actspace/connections/manifest";
+import { manifest as settingsManifest } from "@actspace/settings/manifest";
 import { manifest as agentHostManifest } from "@actspace/agent-host/manifest";
 import { manifest as desktopAppManifest } from "@actspace/desktop-app/manifest";
 import { manifest as headlessManifest } from "@actspace/headless/manifest";
@@ -116,6 +119,9 @@ const harness = ["harness"] as const;
  */
 export const PLUGIN_CATALOG: readonly PluginCatalogEntry[] = Object.freeze([
   { id: "actspace-runtime", manifest: runtimeManifest, module: "@actspace/runtime/cordis", loaders: host, directory: "core" },
+  { id: "settings", manifest: settingsManifest, module: "@actspace/settings/plugin", loaders: host, directory: "settings" },
+  { id: "connections", manifest: connectionsManifest, module: "@actspace/connections/plugin", loaders: host, directory: "connections" },
+  { id: "workspace", manifest: workspaceManifest, module: "@actspace/workspace/plugin", loaders: host, directory: "workspace" },
   { id: "session-journal", manifest: sessionJournalManifest, module: "@actspace/session-journal/plugin", loaders: host, codec: "@actspace/session-journal/codec", directory: "session" },
   { id: "session-persistence", manifest: sessionPersistenceManifest, module: "@actspace/session-persistence/plugin", loaders: host, directory: "session" },
   { id: "session-jsonl", manifest: sessionJsonlManifest, module: "@actspace/session-persistence-jsonl/plugin", loaders: host, directory: "session" },
@@ -187,9 +193,9 @@ export const PLUGIN_CATALOG: readonly PluginCatalogEntry[] = Object.freeze([
   { id: "subagent-claude-code", manifest: subagentClaudeCodeManifest, module: "@actspace/subagent-claude-code/plugin", loaders: harness, directory: "subagent" },
   { id: "stats-query", manifest: statsQueryManifest, module: "@actspace/stats-read-model/tools", loaders: harness, directory: "stats", handExcluded: true },
   { id: "plugin-manager", manifest: pluginManagerManifest, module: "@actspace/plugin-manager/plugin", loaders: harness, directory: "harness-evolution", handExcluded: true },
-  // 服务器的 Host 给了 `actspace.host.space-remote` 端口时，这个插件只登记 `session_history`，Space 的工具由 `space-remote` 给，所以别的都算可选。
-  { id: "space-tools", manifest: spaceToolsManifest, module: "@actspace/tool-space/plugin", loaders: harness, directory: "space", handExcluded: true, optionalTools: (spaceToolsManifest.contributions.tools ?? []).filter(name => name !== "session_history") },
-  // 服务器上的 Space 成员工具：只在服务器的 Host 给了 `actspace.host.space-remote` 端口时登记，桌面端什么也不做。
+  // 工具名只由 space-tools 登记，会话归属决定可见性和使用本地或来访执行器。
+  { id: "space-tools", manifest: spaceToolsManifest, module: "@actspace/tool-space/plugin", loaders: harness, directory: "space", handExcluded: true },
+  // 来访执行器独立打包。没有反向端口时仍提供空表和空上下文源。
   { id: "space-remote", manifest: spaceRemoteManifest, module: "@actspace/tool-space-remote/plugin", loaders: harness, directory: "server-agent", handExcluded: true, dynamicTools: true },
   { id: "agent-factory", manifest: agentFactoryManifest, module: "@actspace/runtime/agent-factory", loaders: harness, directory: "core" },
 ]);
@@ -199,6 +205,7 @@ export const PLUGIN_PACKAGES_OUTSIDE_DEFAULT: readonly { readonly package: strin
   { package: "@actspace/agent-loop", reason: "只在 CLI 装配（apps/cli/cordis.yml）里加载" },
   { package: "@actspace/agent-service", reason: "Codec 由基础 Bundle 准入，行为由应用直接调用" },
   { package: "@actspace/harness-control", reason: "Agent 运行时当库用，直接调用" },
+  { package: "@actspace/host-methods", reason: "全局插件登记 Host 协议方法的类型和辅助函数" },
   { package: "@actspace/scope", reason: "只提供作用域类，由 Agent 注册表等包直接引用" },
   { package: "@actspace/subagent", reason: "子智能体管理器与工具定义，由运行时创建、tool-subagent 注册" },
   { package: "@actspace/llm-pi-ai", reason: "模型适配库，由桌面端和远程 Host 直接构造适配器，运行时只重新导出" },

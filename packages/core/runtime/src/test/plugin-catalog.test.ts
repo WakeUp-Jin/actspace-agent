@@ -15,7 +15,7 @@ describe("plugin catalog", () => {
   it("derives the Host loader entries from the manifests (id, name, inject)", () => {
     const hostRows = PLUGIN_CATALOG.filter(entry => entry.loaders.includes("host"));
     expect(TRUSTED_LOADER_ENTRIES.map(entry => entry.id)).toEqual([
-      "actspace-runtime", "session-journal", "session-persistence", "session-jsonl", "session-projection", "session-runtime",
+      "actspace-runtime", "settings", "connections", "workspace", "session-journal", "session-persistence", "session-jsonl", "session-projection", "session-runtime",
       "llm-service", "core-agent", "context-texts", "local-entrance", "roster", "space-board", "space", "space-entrance", "agent-runtime", "hand-service", "headless-runner", "agent-host", "desktop-app", "english-learning", "session-transcript",
       "stats-read-model", "harness-evaluation", "harness-engineer",
       "subscription", "im-feishu", "im-schedule", "im-github", "im-email", "im-webhook",
@@ -124,11 +124,15 @@ describe("plugin catalog", () => {
     expect(trimmed.members.find(member => member.toolNames.includes("web_search"))?.optionalToolNames).toEqual(["web_search"]);
     expect(agentFormFor([]).members).toHaveLength(MAIN_AGENT_FORM.members.length);
   });
-  it("space-tools may register only session_history (a server Host): the other Space tools are optional form members", () => {
+  it("space-tools owns all Space tool names and space-remote only publishes visitor executors", () => {
     const member = MAIN_AGENT_FORM.members.find(item => item.id === pluginCatalogEntry("space-tools")!.manifest.pluginId)!;
     const spaceOnly = member.toolNames.filter(name => name !== "session_history");
     expect(member.toolNames).toContain("session_history");
     expect(spaceOnly.length).toBeGreaterThan(0);
-    expect([...(member.optionalToolNames ?? [])].sort()).toEqual([...spaceOnly].sort());
+    expect(member.optionalToolNames ?? []).toEqual([]);
+    expect(spaceOnly).toContain("send_file");
+    const visitors = pluginCatalogEntry("space-remote")!.manifest.contributions;
+    expect(visitors.tools).toEqual([]);
+    expect(visitors.services).toContain("tools.space.visitors");
   });
 });

@@ -45,6 +45,8 @@ export function sessionFacts(session: SessionHandle): SessionFacts {
     (state, event) => {
       if (event.type === TASK_EVENT) {
         const d = event.data as TaskEvent;
+        if (d.op === "restart") state.pendingTasks.set(d.taskId, true);
+        if (d.op === "stop") state.paused = true;
         if (d.op === "accept") state.pendingTasks.set(d.taskId, isBackgroundWake(d.content));
         if (
           d.op === "cancel" ||

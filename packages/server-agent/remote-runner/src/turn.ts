@@ -1,9 +1,10 @@
+import type { RemoteSubmission } from "@actspace/session-journal";
 import { randomUUID } from "node:crypto";
 import { MainAgentInbox } from "@actspace/agent";
 import { coreEvent, type ApprovalDecision, type ApprovalRequest, type CoreEventDataMap, type RuntimeAgentMode, type RuntimeJsonValue, type SessionEventEnvelopeV1, type TaskSnapshot } from "@actspace/shared/runtime-v2";
 import { ApprovalMirror } from "./approval.js";
 import { contentText, firstLine, isRecord, isTransient, messageText } from "./format.js";
-import { interruptedRemoteTurnOf, mirroredIdsOf, remoteSessionIdFor, remoteSessionOf } from "./state.js";
+import { interruptedRemoteTurnOf, mirroredIdsOf, remoteSessionIdFor, remoteSessionOf, submissionEvent, submissionOwner } from "./state.js";
 import type { RemoteLiveEvent, RemoteSession, RemoteTurnInput, RemoteTurnResult } from "./types.js";
 
 const DEFAULT_CANCEL_WAIT_MS = 10_000;
@@ -46,7 +47,7 @@ export async function runRemoteTurn(input: RemoteTurnInput): Promise<RemoteTurnR
   if (input.wake && !inbox.hasPendingNotifications() && resume === undefined) return Object.freeze({ agentRunId, turnId, reason: "completed", steps: 0, finalText: "" });
 
   // 1. 看连接：连不上就不取信，信留在信箱里，连回来时由 Space 叫醒。
-  if (port.status(hostId) !== "connected") {
+  if (!resume && port.status(hostId) !== "connected") {
     if (input.wake) return Object.freeze({ agentRunId, turnId, reason: "failed", steps: 0, finalText: "", error: OFFLINE_MESSAGE });
     await write("turn/start", { turnId, agentRunId, mode, modeRevision: revisionOf(session.journal.latestEvents(["agent/mode-set"])) });
     await write("user/message", { messageId: input.messageId, agentRunId, turnId, content: input.content }, { kind: "append" });
@@ -213,6 +214,9 @@ export async function runRemoteTurn(input: RemoteTurnInput): Promise<RemoteTurnR
   /** 订阅服务器会话。第一次记下现在的日志位置（之前的事件不属于这一轮），重连时从记下的序号补。 */
   const observe = async (first: boolean): Promise<void> => {
     const result = await remote<{ subscriptionId: string; snapshot: { observation: { snapshot: { throughJournalSeq: number } }; tasks: TaskSnapshot } }>("sessions.observe");
+    if (subscriptionId && subscriptionId !== result.subscriptionId) {
+      void port.call(hostId, "sessions.unobserve", { subscriptionId }).catch(noop);
+    }
     subscriptionId = result.subscriptionId;
     tasks = result.snapshot.tasks;
     if (first) lastSeq = result.snapshot.observation.snapshot.throughJournalSeq;
@@ -222,17 +226,35 @@ export async function runRemoteTurn(input: RemoteTurnInput): Promise<RemoteTurnR
   /** 重启后接着观察：找回上一轮在服务器上的任务，从记下的那一步往后补抄。 */
   const resumeObserve = async (previous: NonNullable<typeof resume>): Promise<string> => {
     const result = await remote<{ subscriptionId: string; snapshot: { observation: { snapshot: { throughJournalSeq: number } }; tasks: TaskSnapshot } }>("sessions.observe");
+    if (subscriptionId && subscriptionId !== result.subscriptionId) {
+      void port.call(hostId, "sessions.unobserve", { subscriptionId }).catch(noop);
+    }
     subscriptionId = result.subscriptionId;
     tasks = result.snapshot.tasks;
     const prefix = `${previous.agentRunId}:in:`;
     const mine = tasks.tasks.filter((task) => task.submissionId === previous.agentRunId || task.submissionId.startsWith(prefix));
     const primary = mine.find((task) => task.submissionId === previous.agentRunId);
-    if (primary === undefined) throw new Error("服务器上找不到被打断的那一轮。");
+    if (primary === undefined) {
+      if (!previous.submission) throw new Error("服务器上找不到被打断的那一轮。");
+      lastSeq = previous.submission.cursor;
+      return sendOriginal(previous.submission);
+    }
     for (const task of mine) ours.add(task.taskId);
     insertCount = mine.length;
-    lastSeq = previous.lastStepSeq === undefined ? result.snapshot.observation.snapshot.throughJournalSeq : previous.lastStepSeq - 1;
+    lastSeq = previous.lastStepSeq === undefined ? previous.submission?.cursor ?? result.snapshot.observation.snapshot.throughJournalSeq : previous.lastStepSeq - 1;
     await catchUp();
     return primary.taskId;
+  };
+
+  const reattach = async (previous: NonNullable<typeof resume>): Promise<string> => {
+    for (;;) {
+      signal.throwIfAborted();
+      if (port.status(hostId) === "connected") {
+        try { return await resumeObserve(previous); }
+        catch (error) { if (!isTransient(error)) throw error; }
+      }
+      await idle(pollMs);
+    }
   };
 
   const ensureRemote = async (): Promise<string> => {
@@ -268,9 +290,28 @@ export async function runRemoteTurn(input: RemoteTurnInput): Promise<RemoteTurnR
     return parts.length > 0 ? parts.join("\n\n") : undefined;
   };
 
+  let durableIntent: RemoteSubmission | undefined;
+  const remember = async (intent: RemoteSubmission) => {
+    await session.append({ type: submissionEvent, eventVersion: 1, source: { ownerPluginId: submissionOwner },
+      data: { ...intent, turnId }, surface: null });
+    await session.flush();
+    durableIntent = intent;
+  };
+  const sendOriginal = async ({ submissionId, content, spaceContext }: RemoteSubmission) => {
+    const receipt = await remote<{ task: { taskId: string } }>("tasks.submit", {
+      submissionId, agentRunId: submissionId, content, ...(spaceContext ? { spaceContext } : {}),
+    });
+    ours.add(receipt.task.taskId);
+    return receipt.task.taskId;
+  };
   const submit = async (text: string, submissionId: string, extra: Record<string, unknown> = {}): Promise<string> => {
     const prompt = await input.prompt?.();
     const spaceContext = prompt?.system === undefined ? undefined : { system: prompt.system, ...(prompt.notices ? { notices: prompt.notices } : {}) };
+    if (submissionId === agentRunId) {
+      const intent = { turnId, hostId, sessionId: remoteId, submissionId, content: text, cursor: lastSeq, ...(spaceContext ? { spaceContext } : {}) };
+      await remember(intent);
+      return sendOriginal(intent);
+    }
     const receipt = await remote<{ task: { taskId: string }; revision: number }>("tasks.submit", { submissionId, content: text, ...(spaceContext ? { spaceContext } : {}), ...extra });
     ours.add(receipt.task.taskId);
     return receipt.task.taskId;
@@ -302,8 +343,18 @@ export async function runRemoteTurn(input: RemoteTurnInput): Promise<RemoteTurnR
     if (tasks === undefined || primaryTaskId === undefined) return undefined;
     const states = [...ours].map((id) => tasks!.tasks.find((task) => task.taskId === id));
     if (states.some((task) => task === undefined || !TERMINAL.has(task.state))) return undefined;
-    const primary = tasks.tasks.find((task) => task.taskId === primaryTaskId);
-    const run = tasks.runs.find((item) => item.taskId === primaryTaskId);
+    let primary = tasks.tasks.find((task) => task.taskId === primaryTaskId);
+    const seen = new Set<string>();
+    while (primary?.state === "interrupted") {
+      const id = primary.taskId;
+      if (seen.has(id)) throw new Error("服务器续跑记录有误");
+      seen.add(id);
+      primary = tasks.tasks.find(item => item.continuationOf === id && item.submissionId.startsWith("restart:"));
+      if (!primary) return;
+      ours.add(primary.taskId);
+    }
+    if (!primary || !TERMINAL.has(primary.state)) return;
+    const run = tasks.runs.find((item) => item.taskId === primary?.taskId);
     const result = isRecord(run?.result) ? run.result : undefined;
     const text = typeof result?.finalText === "string" ? result.finalText : undefined;
     const state = run?.state ?? primary?.state;
@@ -373,22 +424,29 @@ export async function runRemoteTurn(input: RemoteTurnInput): Promise<RemoteTurnR
     const userText = input.wake ? "" : contentText(input.content);
     const firstInput = [userText, claimed].filter((part): part is string => typeof part === "string" && part.length > 0).join("\n\n");
     if (resume === undefined && firstInput.length === 0) return await finish({ outcome: "completed" });
-    if (signal.aborted) return await finish({ outcome: "aborted" });
+    if (signal.aborted) return await finish({ outcome: "aborted", interrupted: signal.reason === "host-shutdown" });
     signal.addEventListener("abort", onAbort, { once: true });
 
     try {
-      remoteId = await ensureRemote();
-      await remote("sessions.update", { patch: { permissionMode: input.permissionMode() } });
       if (resume !== undefined) {
-        primaryTaskId = await resumeObserve(resume);
+        if (resume.submission && resume.submission.hostId !== hostId) throw new Error("远端服务已改变，无法继续观察。");
+        if (resume.submission) await remember(resume.submission);
+        remoteId = resume.submission?.sessionId ?? await ensureRemote();
+        primaryTaskId = await reattach(resume);
         // 信箱里新来的信照常插给还在跑的那一轮。
         stepBoundary = true;
       } else {
+        remoteId = await ensureRemote();
+        await remote("sessions.update", { patch: { permissionMode: input.permissionMode() } });
         await observe(true);
-        primaryTaskId = await submit(firstInput, agentRunId, { agentRunId });
+        try { primaryTaskId = await submit(firstInput, agentRunId, { agentRunId }); }
+        catch (error) {
+          if (!durableIntent || !isTransient(error)) throw error;
+          primaryTaskId = await reattach({ agentRunId, submission: durableIntent, lastStepSeq: undefined });
+        }
       }
     } catch (error) {
-      if (signal.aborted) return await finish({ outcome: "aborted" });
+      if (signal.aborted) return await finish({ outcome: "aborted", interrupted: signal.reason === "host-shutdown" });
       return await finish({ outcome: "failed", error: isTransient(error) ? OFFLINE_MESSAGE : firstLine(error instanceof Error ? error.message : String(error)) });
     }
 

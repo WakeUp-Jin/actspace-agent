@@ -33,3 +33,7 @@ Harness 工程师和「Harness 自进化」页背后的 Host 服务：按设置�
 
 - `src/plugin.ts`（服务）、`src/prompt-plugin.ts`（提示词）、`src/service.ts`（调度和运行）、`src/sources.ts`（输入源）、`src/state.ts`（状态文件）、`src/types.ts`（服务键）。
 - 测试在 `src/test/`：`pnpm --filter @actspace/harness-engineer test`。
+
+## Host 协议
+
+全局插件登记 `harnessEvolution` 方法并发布变更。默认实例 `agt_main` 归入 `main` 报告，不再为它另跑一轮。

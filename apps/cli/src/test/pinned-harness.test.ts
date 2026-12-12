@@ -16,7 +16,7 @@ let selection: Record<string, unknown> & { executionDigest: string; sharedServic
 beforeAll(async () => {
   setRuntimeLoaderForTest(() => import("@actspace/runtime"));
   source = await temp("source");
-  const booted = await bootCli({ kind: "cli-run", workspace: await temp("work"), dataRoot: source, permissionMode: "default", mock: true });
+  const booted = await bootCli({ settings: await (await import("@actspace/agent-host")).ServiceSettings.readOnly(source), kind: "cli-run", workspace: await temp("work"), dataRoot: source, permissionMode: "default", mock: true });
   const current = (booted.profile.context.get!("harness.control") as import("@actspace/harness-control").HarnessControl).inspect().current!;
   selection = { ...current.description, executionDigest: current.executionDigest } as typeof selection;
   await booted.profile.shutdown();
@@ -53,7 +53,7 @@ it("reads only the approved choice for an ordinary run, ignoring pending and lea
   const choice = { commit: "approved-choice", hostDigest: "test", bundles: {}, hostEntries: [], harnessPatch: { id: "approved", provenance: "test", operations: [{ id: "profile#1", kind: "disable", target: "filesystem-read" }] } };
   const bytes = JSON.stringify({ schemaVersion: 1, approved: choice, pending: { ...choice, commit: "pending-choice", edit: "pending", harnessPatch: undefined }, fallbacks: [], notices: [{ at: new Date().toISOString(), edit: "old", sessionId: "old-session", status: "applied", text: "keep notice" }] });
   const path = join(stateRoot, "approved.json"); await writeFile(path, bytes);
-  const booted = await bootCli({ kind: "cli-run", workspace: await temp("work"), dataRoot, permissionMode: "default", mock: true });
+  const booted = await bootCli({ settings: await (await import("@actspace/agent-host")).ServiceSettings.readOnly(dataRoot), kind: "cli-run", workspace: await temp("work"), dataRoot, permissionMode: "default", mock: true });
   try {
     const control = booted.profile.context.get!("harness.control") as import("@actspace/harness-control").HarnessControl;
     expect(control.startupReport()).toMatchObject({ level: "approved", commit: "approved-choice" });

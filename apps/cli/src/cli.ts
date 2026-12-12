@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 
+import "./runtime-v2/desktop-start";
 import { parseCliArgs, SEED_COMMANDS, usage } from "./args";
 import { ActSpaceLegacyPathEnvError } from "@actspace/shared";
 import { CliError, CliUsageError } from "./errors";
 import type { CliArtifactResult, CliExitCode } from "./types";
 import { formatCliVersion } from "./version";
-import { runCommand } from "./runtime-v2/run";
 import { CliTermination } from "./termination";
 
 export async function main(argv = process.argv.slice(2)): Promise<number> {
@@ -30,7 +30,7 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
 
     process.on("SIGINT", onSigint);
     process.on("SIGTERM", onSigterm);
-    const result = await runCommand(parsed.options, {
+    const result = await (await import("./runtime-v2/run")).runCommand(parsed.options, {
       stdinIsTTY: process.stdin.isTTY === true,
       readStdin: readProcessStdin,
       onLiveEvent: parsed.options.outputFormat === "jsonl"

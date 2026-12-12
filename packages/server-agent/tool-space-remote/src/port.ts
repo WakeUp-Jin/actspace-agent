@@ -12,12 +12,13 @@ export type SpaceTurnContext = { readonly system: string; readonly notices?: str
  */
 export type SpaceRemoteHostPort = {
   /** 现在有没有电脑在线。 */
-  online(): boolean;
+  online(sessionId: string): boolean;
+  route(sessionId: string): { taskId: string; spaceId: string } | undefined;
   /** 发起一次电脑调用并等回答。 */
-  call(input: { readonly sessionId: string; readonly method: DeskCallMethod; readonly params: Readonly<Record<string, unknown>>; readonly timeoutMs?: number; readonly signal?: AbortSignal }): Promise<unknown>;
+  call(input: { readonly taskId: string; readonly sessionId: string; readonly method: DeskCallMethod; readonly params: Readonly<Record<string, unknown>>; readonly timeoutMs?: number; readonly signal?: AbortSignal }): Promise<unknown>;
   /** 把会话工作区里的一个文件做成快照（在工作区里、真实路径、不跟符号链接、普通文件、不超过 20 MiB）。 */
   snapshot(input: { readonly sessionId: string; readonly workspaceRoot: string; readonly path: string }): Promise<SpaceRemoteSnapshot>;
-  /** 这个会话最近一次 `tasks.submit` 带来的 Space 上下文。 */
+  /** 这个会话正在运行的原任务保存的 Space 上下文。 */
   turnContext(sessionId: string): SpaceTurnContext | undefined;
 };
 export const SPACE_REMOTE_HOST_PORT = serviceKey<SpaceRemoteHostPort>(SPACE_REMOTE_HOST_PORT_ID);

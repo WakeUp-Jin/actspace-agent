@@ -17,3 +17,20 @@ describe("space-board skeleton", () => {
     }
   });
 });
+
+it("reads a board through the Host registration and rejects other arguments before opening storage",async()=>{
+  const {mkdtemp,rm}=await import("node:fs/promises");
+  const {join}=await import("node:path");
+  const {tmpdir}=await import("node:os");
+  const {createBoardService,registerBoardMethods}=await import("../index.js");
+  const dataRoot=await mkdtemp(join(tmpdir(),"board-methods-"));
+  const service=createBoardService({dataRoot});
+  const entries=new Map();
+  const off=registerBoardMethods({add:(name,_version,run)=>{entries.set(name,run);return ()=>{entries.delete(name);};},publish:()=>{}},service);
+  try {
+    const read=entries.get("spaces.board");
+    await expect(read({spaceId:"spc_a",other:"x"})).rejects.toThrow("Invalid parameters");
+    expect(await read({spaceId:"spc_a"})).toEqual({ok:true,value:await service.read("spc_a")});
+  }finally{off();await service.dispose();await rm(dataRoot,{recursive:true,force:true});}
+  expect(entries.size).toBe(0);
+});

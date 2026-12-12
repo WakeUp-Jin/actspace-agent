@@ -13,7 +13,7 @@ async function setup(agentRuntime?: unknown) {
   const dataRoot = await mkdtemp(join(tmpdir(), "roster-plugin-")); directories.push(dataRoot);
   const root = await createCordisRoot();
   root.context.provide?.("actspace.host.session", { dataRoot });
-  root.context.provide?.("session.runtime", { list: async () => [{ sessionId: "s-old", ownerAgentId: "agt_existing" }], listByAgent: async () => ({ items: [] }), getOpen: () => undefined });
+  root.context.provide?.("session.runtime", { snapshot: () => ({ ownerAgentId: "agt_existing" }), listByAgent: async () => ({ items: [] }), getOpen: (id: string) => id === "s-old" ? {} : undefined });
   if (agentRuntime) root.context.provide?.("agent.runtime", agentRuntime);
   await root.mount("roster-test", ({ context }) => apply(context!));
   return { root, service: root.getService<AgentRoster>("space.roster")! };
@@ -54,26 +54,21 @@ describe("roster plugin", () => {
       emitNotification(root.context, "session/event", { type: "session/agent-set", data: { ownerAgentId: agent.id } }, { sessionId: "s-old" });
       expect(service.ownerOf("s-old")).toBe(agent.id);
       emitNotification(root.context, "session/event", { type: "session/agent-set", data: { ownerAgentId: null } }, { sessionId: "s-old" });
-      expect(service.ownerOf("s-old")).toBeUndefined();
+      expect(service.ownerOf("s-old")).toBe("agt_main");
     } finally { await root.dispose(); }
   });
 
-  it("an owner change during startup wins over the older inventory snapshot", async () => {
-    const dataRoot = await mkdtemp(join(tmpdir(), "roster-load-race-")); directories.push(dataRoot);
+  it("does not enumerate sessions on startup and tracks new owners without loading cold journals", async () => {
+    const dataRoot = await mkdtemp(join(tmpdir(), "roster-load-")); directories.push(dataRoot);
     const root = await createCordisRoot();
-    let start!: () => void;
-    let release!: (items: unknown[]) => void;
-    const started = new Promise<void>(resolve => { start = resolve; });
-    const loaded = new Promise<unknown[]>(resolve => { release = resolve; });
+    let scans = 0;
     root.context.provide?.("actspace.host.session", { dataRoot });
-    root.context.provide?.("session.runtime", { list: () => { start(); return loaded; }, listByAgent: async () => ({ items: [] }), getOpen: () => undefined });
-    const mounted = root.mount("roster-race", ({ context }) => apply(context!));
+    root.context.provide?.("session.runtime", { list: () => { scans++; return []; }, getOpen: () => undefined });
     try {
-      await started;
+      await root.mount("roster-test", ({ context }) => apply(context!));
       emitNotification(root.context, "session/event", { type: "session/agent-set", data: { ownerAgentId: "agt_new" } }, { sessionId: "s-racing" });
-      release([{ sessionId: "s-racing", ownerAgentId: "agt_old" }]);
-      await mounted;
       expect(root.getService<AgentRoster>("space.roster")!.ownerOf("s-racing")).toBe("agt_new");
+      expect(scans).toBe(0);
     } finally { await root.dispose(); }
   });
 
@@ -83,7 +78,7 @@ describe("roster plugin", () => {
     try {
       const agent = await one.service.create({ name: "Only one" });
       one.service.trackSession("s-new", agent.id);
-      expect((await two.service.list()).map(agent => agent.id).sort()).toEqual(["agt_claude-code", "agt_codex"]);
+      expect((await two.service.list()).map(agent => agent.id).sort()).toEqual(["agt_claude-code", "agt_codex", "agt_main"]);
       expect(await two.service.get(agent.id)).toBeNull();
       expect(two.service.ownerOf("s-new")).toBeUndefined();
       expect(one.service).not.toBe(two.service);

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentScope } from "@actspace/scope";
 import { createCoreCodecRegistry } from "@actspace/session-journal";
-import { SessionHandle, SessionStore } from "@actspace/session-persistence";
+import { type SessionHandle, SessionStore } from "@actspace/session-persistence";
 import { JsonlSessionStorage } from "@actspace/session-persistence-jsonl";
 import { coreEvent, type RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -71,6 +71,7 @@ async function fixture(run?: (input: Parameters<RunFactory["create"]>[0], claim:
   });
   const acquire = vi.fn(async () => ({ scope: new AgentScope("wake-run"), context: {}, harnessId: "main", generationId: "g1", revision: 1, getService: <T>() => factory as T, release: async () => {} }));
   const service = new AgentService({ openSession: opened, harnessId: () => "main", acquire,
+    captureConfiguration: async session => ({ mode: "agent", ...(models.has(session.header.sessionId) ? { model: models.get(session.header.sessionId)! } : {}) }),
     readConfiguration: session => ({ mode: "agent", ...(models.has(session.header.sessionId) ? { model: models.get(session.header.sessionId)! } : {}) }),
     hasPendingNotifications: session => pending(session).length > 0,
     ...(admission ? { admission } : {}),
@@ -85,6 +86,8 @@ describe("AgentService wakeSession", () => {
     const original = await f.create("cold"); await enqueue(original, "hello"); await f.cold(original);
     const prepare = vi.fn(async (session: SessionHandle) => { f.models.set(session.header.sessionId, "worker-model"); });
     await f.service.wakeSession("cold", { prepare }); await f.service.waitForIdle("cold");
+    expect(f.sessions.get("cold")!.journal.events.find(e => e.type === "plugin/actspace.agent-service/task")?.data)
+      .toMatchObject({ op: "accept", configuration: { model: "worker-model" } });
     expect(f.opened).toHaveBeenCalledTimes(1); expect(prepare).toHaveBeenCalledTimes(1);
     expect(f.received).toEqual([{ sessionId: "cold", model: "worker-model", contents: ["hello"] }]);
     expect(pending(f.sessions.get("cold")!)).toEqual([]);

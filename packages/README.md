@@ -32,6 +32,9 @@ kind: "package-map"
 | 目录 | 职责 | 包数 | 类别 |
 | --- | --- | --- | --- |
 | [`core/`](core/README.md) | Agent 身份与注册表、Agent 循环、任务调度、工具运行时，以及总装配 `runtime` | 6 | 全局、会话、库 |
+| [`connections/`](connections/README.md) | 服务连接和方法登记 | 2 | 全局、库 |
+| [`workspace/`](workspace/README.md) | 工作目录和审查 | 1 | 全局 |
+| [`settings/`](settings/README.md) | 服务设置、密钥和版本检查 | 1 | 全局 |
 | [`session/`](session/README.md) | 会话日志、持久化、物理存储、视图、检查点和会话记录 Markdown | 8 | 全局、会话、库 |
 | [`llm/`](llm/README.md) | 模型服务契约和提供商适配 | 2 | 全局、库 |
 | [`context/`](context/README.md) | 每一轮发给模型的上下文：引擎、提示词、各个来源、披露与压缩 | 14 | 全局、会话 |

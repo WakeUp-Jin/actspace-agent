@@ -131,11 +131,13 @@ async function executeBash(
     await registry.pruneLogs(context.sessionId, log.path);
     if (context.signal.aborted) return failed("TOOL_ABORTED", "Bash was cancelled before process creation.", true);
     const argv = [process.platform === "darwin" ? "/bin/zsh" : "/bin/bash", "-lc", command];
+    const beforeStart = options.background?.trackProcess
+      ? (pid: number) => options.background!.trackProcess!(context.sessionId, log.id, pid) : undefined;
     const run = !options.sandbox
-      ? directRun({ command: argv[0], args: argv.slice(1), cwd: realCwd, env })
-      : options.sandbox.run(noSandbox
+      ? directRun({ beforeStart, command: argv[0], args: argv.slice(1), cwd: realCwd, env })
+      : options.sandbox.run({ beforeStart, ...(noSandbox
         ? { purpose: "tool", isolation: "none", argv, cwd: realCwd, env, scratchDir: scratchRoot }
-        : await sandboxedRequest(argv, realCwd, workspaceRoot, scratchRoot, env));
+        : await sandboxedRequest(argv, realCwd, workspaceRoot, scratchRoot, env)) });
     const sandboxed = !noSandbox;
     const monitor = new OutputMonitor(subscription, options.subscriptionMatchTimeoutMs);
     const processHandle = new ProcessHandle(run, log.path, monitor.handleChunk);

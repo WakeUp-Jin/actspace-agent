@@ -1,5 +1,5 @@
 import type { RuntimeJsonValue } from "@actspace/shared/runtime-v2";
-import type { ToolBodyResult, ToolRuntimeContract } from "@actspace/tool-runtime";
+import type { ToolBodyResult, ToolExecutorRegistration } from "@actspace/tool-runtime";
 import { SEND_FILE_RESULTS, SERVER_WORKER_TOOL_DEFINITIONS, type SpaceToolDefinition } from "@actspace/tool-space/definitions";
 import { isSpaceMemberSession } from "./gate.js";
 import { TOOL_SPACE_REMOTE_PLUGIN_ID } from "./manifest.js";
@@ -39,22 +39,22 @@ function libraryPath(result: unknown): string | undefined {
   return typeof path === "string" ? path : undefined;
 }
 
-type Run = (args: Args, context: { readonly sessionId: string; readonly workspaceRoot: string; readonly signal: AbortSignal }) => Promise<ToolBodyResult>;
+type Run = (args: Args, context: { readonly taskId: string; readonly sessionId: string; readonly workspaceRoot: string; readonly signal: AbortSignal }) => Promise<ToolBodyResult>;
 
-export function registerSpaceRemoteTools(tools: ToolRuntimeContract, sessions: Sessions, port: SpaceRemoteHostPort) {
+export function createSpaceRemoteTools(sessions: Sessions, port: SpaceRemoteHostPort): ToolExecutorRegistration[] {
   const forward = (name: string, method: "space.message" | "space.board" | "space.boardUpdate"): Run => async (args, context) => {
     if (method === "space.message") { text(args.text, "text"); if (!Array.isArray(args.to) || args.to.length === 0 || args.to.some(item => typeof item !== "string")) throw new ToolInputError("参数 to 必须是成员名字的数组。"); }
     if (method === "space.boardUpdate") text(args.op, "op");
-    return done(name, await port.call({ sessionId: context.sessionId, method, params: args, signal: context.signal }));
+    return done(name, await port.call({ taskId: context.taskId, sessionId: context.sessionId, method, params: args, signal: context.signal }));
   };
   const sendFile: Run = async (args, context) => {
     const path = text(args.path, "path");
     if (args.description !== undefined && typeof args.description !== "string") throw new ToolInputError("参数 description 必须是文字。");
     // 先问电脑在不在，免得白做一份快照。
-    if (!port.online()) return failure("OFFLINE", SEND_FILE_RESULTS.computerOffline);
+    if (!port.online(context.sessionId)) return failure("OFFLINE", SEND_FILE_RESULTS.computerOffline);
     const snapshot = await port.snapshot({ sessionId: context.sessionId, workspaceRoot: context.workspaceRoot, path });
     const result = await port.call({
-      sessionId: context.sessionId, method: "space.receiveFile", signal: context.signal,
+      taskId: context.taskId, sessionId: context.sessionId, method: "space.receiveFile", signal: context.signal,
       params: { artifactId: snapshot.id, name: snapshot.name, size: snapshot.size, sha256: snapshot.sha256, ...(args.description === undefined ? {} : { description: args.description }) },
       timeoutMs: SEND_FILE_BASE_TIMEOUT_MS + Math.ceil(snapshot.size / MIB) * SEND_FILE_TIMEOUT_PER_MIB_MS,
     });
@@ -68,7 +68,7 @@ export function registerSpaceRemoteTools(tools: ToolRuntimeContract, sessions: S
     board_update: forward("board_update", "space.boardUpdate"),
     send_file: sendFile,
   };
-  return SERVER_WORKER_TOOL_DEFINITIONS.map((definition: SpaceToolDefinition) => tools.register({
+  return SERVER_WORKER_TOOL_DEFINITIONS.map((definition: SpaceToolDefinition): ToolExecutorRegistration => ({
     definition: {
       abiVersion: 2, pluginId: TOOL_SPACE_REMOTE_PLUGIN_ID, name: definition.name, definitionVersion: 1, description: definition.description,
       // perf-allow: 每个会话建工具时一次，工具定义很小。
@@ -80,8 +80,9 @@ export function registerSpaceRemoteTools(tools: ToolRuntimeContract, sessions: S
       execute: async (args, context): Promise<ToolBodyResult> => {
         try {
           // 判断只看会话文件头的 `space`，不信模型传来的东西。
-          if (!isSpaceMemberSession(sessions.getOpen(context.sessionId)?.header.space)) return failure("NOT_MEMBER", NOT_MEMBER_MESSAGE);
-          return await runs[definition.name]!(args as Args, context);
+          const route = port.route(context.sessionId);
+          if (!route || !isSpaceMemberSession(sessions.getOpen(context.sessionId)?.header.space, route)) return failure("NOT_MEMBER", NOT_MEMBER_MESSAGE);
+          return await runs[definition.name]!(args as Args, { ...context, taskId: route.taskId });
         } catch (error) {
           if (error instanceof ToolInputError) return failure("INVALID_ARGUMENT", error.message);
           return describeCallFailure(error);

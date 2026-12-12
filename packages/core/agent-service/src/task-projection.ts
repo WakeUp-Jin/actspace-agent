@@ -20,6 +20,21 @@ export function projectTasks(sessionId: string, events: readonly SessionEventEnv
     if (data.sessionId !== sessionId) continue;
     revision = event.seq;
     switch (data.op) {
+      case "stop": {
+        const stopped = tasks.get(data.taskId);
+        if (!stopped || (stopped.runId && stopped.runId !== data.runId)) invalid();
+        paused = true;
+        break;
+      }
+      case "restart": {
+        const origin = runs.get(data.runId);
+        if (origin?.taskId !== data.continuationOf || origin.state !== "interrupted" ||
+            tasks.has(data.taskId) || [...tasks.values()].some(task => task.submissionId === data.submissionId)) invalid();
+        tasks.set(data.taskId, { taskId: data.taskId, submissionId: data.submissionId, content: { kind: "background-wake" },
+          continuationOf: data.continuationOf, acceptedSeq: event.seq, state: "pending", runId: null, targetRunId: null });
+        queue.unshift(data.taskId);
+        break;
+      }
       case "accept":
         if (tasks.has(data.taskId) || [...tasks.values()].some(task => task.submissionId === data.submissionId)) invalid();
         if (data.continuationOf !== null && !["failed", "interrupted", "cancelled"].includes(tasks.get(data.continuationOf)?.state ?? "")) invalid();
@@ -91,13 +106,15 @@ export function projectTasks(sessionId: string, events: readonly SessionEventEnv
       case "resume": paused = false; break;
       case "recover":
         paused = true;
-        for (const run of runs.values()) if (run.state === "running") runs.set(run.runId, { ...run, state: "interrupted" });
+        for (const run of runs.values()) if (run.state === "running") {
+          runs.set(run.runId, { ...run, state: "interrupted" });
+        }
         for (const task of tasks.values()) tasks.set(task.taskId, { ...task, targetRunId: null, state: task.state === "claimed" ? "interrupted" : task.state });
         break;
     }
   }
   // Records were validated individually above. A projection spans many records and
   // must not inherit the Journal's per-record byte limit.
-  return freezeRuntimeJson(structuredClone({ sessionId, revision, paused, tasks: [...tasks.values()], queue, runs: [...runs.values()] }));
+  return freezeRuntimeJson({ sessionId, revision, paused, tasks: [...tasks.values()], queue, runs: [...runs.values()] });
 }
 function invalid(): never { throw new TaskError("INVALID_EVENT"); }

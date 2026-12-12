@@ -1,9 +1,10 @@
+import { engineProbe } from "./engine-probe.js";
 import { CONTEXT_TEXTS_SERVICE_ID, type ContextTextsService } from "@actspace/shared";
 import { CONTEXT_TEXTS_HOST_PORT } from "@actspace/context-texts";
 import { clearRestartNotices, finishPendingEdit, refreshSelection, registerPluginEditNoticeTexts, restartNoticeText, type PluginEditsAgents } from "@actspace/plugin-manager";
 import { listAgentStateIds, markSucceeded, markTrying, prepareLaunch, readApprovedState, recordFallback, type LaunchChoice, type RestartNotice } from "@actspace/boot";
 import { coreEvent } from "@actspace/shared/runtime-v2";
-import { parseEngineerRunId, ROSTER_SERVICE_ID, type RosterService } from "@actspace/shared";
+import { DEFAULT_AGENT_ID, parseEngineerRunId, ROSTER_SERVICE_ID, type RosterService } from "@actspace/shared";
 import { lowerChoice } from "./launch-choice.js";
 import { actspaceDocsRoot } from "@actspace/official-skills";
 import { EvolutionApproval } from "./evolution-approval.js";
@@ -22,8 +23,10 @@ import { projectPermissionMode } from "@actspace/session-projection";
 import { SESSION_TRANSCRIPT_SERVICE, transcriptPath } from "@actspace/session-transcript";
 import { PinnedHarnessError, type AgentRuntimeHostPort, type PinnedHarness } from "./agent-host-port.js";
 import { prepareDefaultHarnessArtifact, hostSharedModules, DEFAULT_HARNESS_SHARED_SERVICES, OPTIONAL_HOST_SHARED_SERVICES } from "./default-harness.js";
-import { AGENT_SERVICE, AGENT_SESSION_ADMISSION_VIEW, TaskLedger } from "@actspace/agent-service";
-import { BackgroundTaskRegistry, BACKGROUND_TASK_TEXTS } from "@actspace/background-tasks";
+import { interruptedRemoteTurnOf } from "@actspace/remote-runner";
+import { RestartCandidates, AGENT_SERVICE, AGENT_SESSION_ADMISSION_VIEW, TaskLedger } from "@actspace/agent-service";
+import { processStartedAt } from "@actspace/session-persistence-jsonl";
+import { ProcessJournal, BackgroundTaskRegistry, BACKGROUND_TASK_TEXTS } from "@actspace/background-tasks";
 import { ManagedRuns } from "./managed-runs.js";
 import { SANDBOX_SERVICE } from "@actspace/sandbox/types";
 import { AGENT_FACTORY_SERVICE, AGENT_RUNTIME_HOST_PORT, AGENT_RUNTIME_SERVICE, MODELS_HOST_PORT, SESSION_RUNTIME_HOST_PORT, SESSION_RUNTIME_SERVICE } from "../service-keys.js";
@@ -45,6 +48,7 @@ export const inject = Object.freeze([...DEFAULT_HARNESS_SHARED_SERVICES.filter(n
 
 /** Host owns scheduling and lifetime; execution services live in isolated Harness trees. */
 export class AgentRuntimeService {
+  readonly engineRunnable = engineProbe();
   readonly runs: ManagedRuns;
   readonly subagents: SubagentManager;
   readonly backgroundTasks: BackgroundTaskRegistry;
@@ -70,7 +74,7 @@ export class AgentRuntimeService {
   readonly contextTextsForSession: (sessionId: string) => Promise<import("@actspace/shared").ContextTextGetter>;
   #contextTextsView: (harnessId: string) => import("@actspace/shared").ContextTextsView;
   readonly registry: AgentRegistryContract;
-  constructor(ctx: CordisContext) {
+  constructor(private readonly ctx: CordisContext) {
     const host = requireService(ctx, AGENT_RUNTIME_HOST_PORT, CONSUMER);
     const sessions = requireService(ctx, SESSION_RUNTIME_SERVICE, CONSUMER);
     this.registry = requireService(ctx, AGENT_REGISTRY_SERVICE, CONSUMER);
@@ -93,6 +97,15 @@ export class AgentRuntimeService {
       (sessionId, header) => {
         const provider = header.space ? getService(ctx, AGENT_SESSION_ADMISSION_VIEW) : undefined;
         return provider && header.space ? provider.admission(sessionId, header.space) : { ok: true };
+      }, {
+        owner: async id => getService(ctx, ROSTER)?.get(id),
+        usable: key => getService(ctx, MODELS_HOST_PORT)?.listUsableModels().some(m => m.key === key) ?? false,
+        models: () => getService(ctx, serviceKey<{ snapshot(): import("@actspace/shared/host-protocol").ServiceSettingsSnapshot }>("settings.service"))?.snapshot().settings.models,
+        limit: mode => {
+          if (!host.toolEnvironment.permissionModeExplicit) return mode;
+          const configured = host.toolEnvironment.permissionMode;
+          return typeof configured === "function" ? configured() : configured ?? "default";
+        },
       });
     // Read when a subagent is created: the session Host is required by `initialize`, not by construction.
     const dataRoot = () => requireService(ctx, SESSION_RUNTIME_HOST_PORT, CONSUMER).dataRoot;
@@ -157,6 +170,14 @@ export class AgentRuntimeService {
     if (installation === undefined) throw new Error("The Host did not hand the Harness its installation (actspace.host.agent `installation`, from runtimeInstallation()).");
     const sharedModules = host.launch?.sharedModules ?? await hostSharedModules(installation.resolveModule);
     const sessions = requireService(ctx, SESSION_RUNTIME_SERVICE, CONSUMER);
+    if (!sessionHost.ephemeral && !host.pinnedHarness && !host.launch?.readOnly) {
+      this.backgroundTasks.processes = new ProcessJournal(sessionHost.dataRoot, processStartedAt);
+      await this.backgroundTasks.processes.recover();
+      const candidates = new RestartCandidates(sessionHost.dataRoot);
+      await candidates.install(sessions.store);
+      this.#candidates = candidates;
+      sessions.hasWork = id => candidates.has(id) || this.runs.isActive(id) || this.runs.hasQueuedTask(id);
+    }
     const approval = new EvolutionApproval(host, sessions);
     const artifactRoot = homePath(sessionHost.dataRoot, "harnessArtifacts");
     const pinned = host.pinnedHarness;
@@ -222,11 +243,32 @@ export class AgentRuntimeService {
     // Started by the launcher: open the edit flow now, so the worktrees of open edits are writable before any tool call.
     if (!pinned && host.launch) void this.pluginEdits().catch(error => host.onHarnessDiagnostic?.(error));
   }
+  #candidates?: RestartCandidates;
+  #recovery?: Promise<void>;
+  recoverSessions(): Promise<void> {
+    return this.#recovery ??= this.#recover();
+  }
+  async #recover(): Promise<void> {
+    const target = this.#restartNotices;
+    if (!target || !this.#candidates) return;
+    const space = getService(this.ctx, AGENT_SESSION_ADMISSION_VIEW);
+    await Promise.all(this.#candidates.ids().map(async id => {
+      try {
+        const session = target.sessions.getOpen(id) ?? await target.sessions.resume(id);
+        if (session.header.lineage?.origin === "delegation") return;
+        if (session.header.space) await space?.recoverMember?.(session);
+        await this.runs.service.recoverSession(id, s => interruptedRemoteTurnOf(s) !== undefined);
+        await session.flush();
+      } catch (cause) {
+        target.report(new Error("Session recovery failed: " + id, { cause }));
+      }
+    }));
+  }
   #restartNotices: { dataRoot: string; sessions: import("../session/session-controller.js").RuntimeSessionController; report: (error: unknown) => void } | undefined;
   /**
    * Writes each queued restart result (plan T3.9, design V1-03 §2.6) into the inbox of the Session that submitted the
    * edit, the same way a background task that ended during an exit is reported: the Session is opened if it is
-   * closed, and not woken. A Session that no longer opens drops its notice; the result stays in `harness_inspect`.
+   * closed. Startup schedules pending work after all plugins mount. Unreachable recipients keep their notices.
    */
   async deliverRestartNotices(): Promise<void> {
     const target = this.#restartNotices;
@@ -243,22 +285,33 @@ export class AgentRuntimeService {
           const session = target.sessions.getOpen(notice.sessionId) ?? await target.sessions.resume(notice.sessionId);
           // An evaluation that came out worse goes back to the Harness engineer's Session, and wakes it: the engineer reads the report and goes on.
           const evaluation = notice.status === "evaluation-worse";
-          const harnessId = target.sessions.snapshot(session).ownerAgentId ?? "main";
+          const inbox = new MainAgentInbox(session);
+          const kind = evaluation ? "evaluation" : "plugin-edit";
+          // A crash may have left durable mail in the inbox and its source in approved state.
+          if (inbox.pending().some(({ notice: item }) => item?.kind === kind && item.taskId === notice.edit && item.status === notice.status)) {
+            await session.flush();
+            done.push(notice);
+            if (evaluation) evaluations.push(notice.sessionId);
+            continue;
+          }
+          const owner = target.sessions.snapshot(session).ownerAgentId;
+          const harnessId = !owner || owner === DEFAULT_AGENT_ID ? "main" : owner;
           // Applying an edit delivers notices inside the Control idle gate. Snapshot the loaded recipient
           // synchronously: acquiring another lease here would wait for the gate that is waiting for us.
           const view = this.harnesses.running(harnessId) === undefined ? undefined : this.#contextTextsView(harnessId);
           const getText = view ? (id: string, variables?: import("@actspace/shared").ContextTextVariables) => view.get(id, variables) : await this.contextTextsForSession(notice.sessionId);
-          await new MainAgentInbox(session).enqueue(restartNoticeText(notice, getText), { taskId: notice.edit, kind: evaluation ? "evaluation" : "plugin-edit", title: `${evaluation ? "评估" : "插件修改"} ${notice.edit}`, status: notice.status });
+          await inbox.enqueue(restartNoticeText(notice, getText), { taskId: notice.edit, kind, title: `${evaluation ? "评估" : "插件修改"} ${notice.edit}`, status: notice.status });
+          await session.flush();
+          done.push(notice);
           if (evaluation) evaluations.push(notice.sessionId);
         } catch (error) {
           target.report(new Error(`Restart result of plugin edit ${notice.edit} could not be written into Session ${notice.sessionId}: ${error instanceof Error ? error.message : String(error)}`, { cause: error }));
         }
-        done.push(notice);
       }
       await clearRestartNotices(target.dataRoot, done, agentId);
     }
-    // A cold Session is opened and woken by the scan; the Agent's model for the wake is the wiring of the Space service (no `prepare` here).
-    if (evaluations.length > 0) {
+    // Startup handles all queued mail together. Later evaluations wake their recipient here.
+    if (this.#recovery && evaluations.length > 0) {
       try { await this.runs.service.wakePendingSessions(evaluations); } catch (error) { target.report(error); }
     }
   }
@@ -397,7 +450,7 @@ export function agentsPort(ctx: CordisContext, sessions: import("../session/sess
     targetOf: async sessionId => {
       const snapshot = sessions.snapshot(await open(sessionId));
       if (snapshot.space?.role === "coordinator") return { kind: "coordinator" };
-      return snapshot.ownerAgentId ? { kind: "agent", agentId: snapshot.ownerAgentId } : { kind: "base" };
+      return snapshot.ownerAgentId && snapshot.ownerAgentId !== DEFAULT_AGENT_ID ? { kind: "agent", agentId: snapshot.ownerAgentId } : { kind: "base" };
     },
     exists: async agentId => { const service = roster(); return service === undefined ? true : (await service.get(agentId)) !== null; },
     nameOf: async agentId => (await roster()?.get(agentId))?.name,

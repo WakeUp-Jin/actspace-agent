@@ -7,6 +7,7 @@ import type { TaskSnapshot } from "@actspace/shared/runtime-v2";
 /** 能新建会话就返回 null，不能就返回写明原因的一句话（不在名册、已删除、是局部 Agent）。 */
 export interface HostAgentsPort { refuseNewSession(agentId: string): Promise<string | null> }
 export interface HostRuntime {
+  readonly methods?: Pick<import("./rpc.js").HostRpcOptions, "acquireSession" | "retainSession" | "workspace">;
   readonly application: AgentApplicationContract;
   /** 手服务；种子清单里有 `hand-service` 时才有。 */
   readonly hand?: import("./hand-port.js").HostHandPort;
@@ -32,8 +33,8 @@ export class HostLifecycle {
   #signalForce!: () => void;
   readonly #forced = new Promise<void>(resolve => { this.#signalForce = resolve; });
   constructor(private readonly runtime: Omit<HostRuntime, "shutdown">, private readonly options: {
-    shutdown(): Promise<unknown>;
-    beforeShutdown(): Promise<void>;
+    shutdown?(): Promise<unknown>;
+    beforeShutdown?(): Promise<void>;
     close(): Promise<void>;
     onState(state: HostState): void;
     forceExit?: () => void;
@@ -84,7 +85,7 @@ export class HostLifecycle {
   #finish(): Promise<void> {
     return this.#finishing ??= (async () => {
       const errors: unknown[] = [];
-      for (const release of [() => this.options.beforeShutdown(), () => this.options.shutdown(), () => this.options.close()]) {
+      for (const release of [() => this.options.beforeShutdown?.(), () => this.options.shutdown?.(), () => this.options.close()]) {
         try { await release(); } catch (error) { errors.push(error); }
       }
       if (errors.length) throw new AggregateError(errors, "Host shutdown failed");

@@ -1,3 +1,4 @@
+import { ServiceSettings } from "@actspace/settings";
 import { mkdir, mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -28,8 +29,10 @@ afterEach(async () => {
 
 async function bootSeed(options: { searchKey?: boolean; graceMs?: number; hostEntries?: readonly string[] } = {}) {
   for (const key of KEYS) delete process.env[key];
-  if (options.searchKey) process.env.TAVILY_API_KEY = "test-key";
   const root = await mkdtemp(join(tmpdir(), "hand-seed-"));
+  const settings = await ServiceSettings.open(root, async () => {});
+  cleanup.push(() => settings.dispose());
+  if (options.searchKey) await settings.port("search").set("tavily", "test-key");
   const workspace = join(root, "workspace");
   await mkdir(workspace, { recursive: true });
   const host = { hostKind: "host" as const, capabilityCeiling: ["filesystem.read", "filesystem.write", "network", "approval", "credential", "process"] as const, runtimeContract: "actspace.runtime.v2" as const, invocationId: "test", workspaceRef: workspace };
@@ -39,7 +42,7 @@ async function bootSeed(options: { searchKey?: boolean; graceMs?: number; hostEn
   const hostServices = createRuntimeHostServices({ descriptor: host, dataRoot: root, workspaceRoot: workspace, toolEnvironment, services: {
     // No model: the LLM service mounts with no route.
     "actspace.host.llm": { credentials: { resolve: async () => ({}) }, routes: [] },
-    ...createNodeToolHostServices({ workspaceRoot: workspace, tmpRoot: join(root, "tmp"), dataRoot: root, readArtifact }),
+    ...createNodeToolHostServices({ settings, workspaceRoot: workspace, tmpRoot: join(root, "tmp"), dataRoot: root, readArtifact }),
   } });
   const profile = await bootProfileRuntime({ host, dataRoot: root, hostServices, toolEnvironment, composition: createProfileComposition(RUNTIME_PROFILE_IDS.host, host),
     cordis: { configPath: runtimeCordisConfigPath(), admission: await inspectCordisAdmission() },

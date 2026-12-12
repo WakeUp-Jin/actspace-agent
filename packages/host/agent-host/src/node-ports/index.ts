@@ -1,9 +1,9 @@
 export * from "./artifact-store.js";
 export * from "./llm-adapter.js";
-export * from "./env-model-provider.js";
+export { modelConfig } from "@actspace/settings";
 export * from "./tool-host-services.js";
 export * from "./model-router.js";
 
 export * from "./workspace-file-reference.js";
 export * from "./workspace-sandbox.js";
-export { createEnvModelConnectionPort, createHostModelConnectionPort } from "./model-connection.js";
+export { createHostModelConnectionPort } from "./model-connection.js";

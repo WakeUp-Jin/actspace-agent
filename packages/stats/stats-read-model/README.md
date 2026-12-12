@@ -9,3 +9,7 @@ Harness 级入口 `stats-query` 注册只读工具 `harness_stats`，参数与�
 `pnpm --filter @actspace/stats-read-model test` 覆盖原统计测试、生命周期、分类和搬迁对比。`migration-parity.test.ts` 使用三份会话日志和运行时统计文件，检查四种时间范围、四种原会话分类下的七类 Harness 查询、全局及会话用量查询和上下文历史。基准 `before-move.json` 是从搬迁前 HEAD 的桌面实现实际运行生成的结果；仅将随机索引代次固定，其他字段全部比较。
 
 `node-host-process.test.ts` 在独立 Node 进程注入空会话读取端口，启动真实编译后 Worker 并查询，证明包不依赖 Electron；完整 agent-host 启动仍由仓库的 `pnpm test:agent-host:process` 验证。
+
+## 续跑计数
+
+统计投影先记任务来源和原任务引用，开始轮次时才在 `catalog_run_triggers` 记录实际触发。相同会话和轮次只计一次。续跑计为叫醒，重投通知不增加用户输入。普通会话缺省归属为 `agt_main`。

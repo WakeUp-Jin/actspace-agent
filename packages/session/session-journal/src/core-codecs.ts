@@ -1,3 +1,4 @@
+import { MODEL_REASONING_EFFORTS } from "@actspace/shared";
 import { isCommandPrefixSelector, isSurfaceNode, pluginEditReviewProblem, SUBAGENT_ACTIVATION_STATUSES, SUBAGENT_DELIVERIES, SUBAGENT_KINDS, SUBAGENT_PRESETS, SUBAGENT_RESULT_LIMIT_BYTES, type CoreEventType, type RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import { EventCodecRegistry, type EventCodec } from "./codec-registry.js";
 import { SessionError } from "./errors.js";
@@ -60,6 +61,7 @@ export const PERSISTED_EXTENSION_EVENT_TYPES = [
   "session/archived-set",
   "session/workspace-set",
   "session/agent-set",
+  "session/model-set",
   "session/title",
   "session/title-llm-request",
   "subagent/descriptor",
@@ -125,6 +127,17 @@ function createExtensionCodec(type: PersistedExtensionEventType): EventCodec {
         const revision = (data as Readonly<Record<string, RuntimeJsonValue>>).revision;
         if (mode !== "chat" && mode !== "plan" && mode !== "agent") throw invalid(type, "mode must be chat, plan or agent");
         if (!Number.isSafeInteger(revision) || (revision as number) < 1) throw invalid(type, "revision must be a positive integer");
+      }
+      if (type === "session/model-set") {
+        const selection = record(data).selection;
+        if (Object.keys(data).length !== 1) throw invalid(type, "only selection is allowed");
+        if (selection !== null) {
+          const item = record(selection);
+          requireId(item.connectionId, type, "connectionId");
+          requireId(item.model, type, "model");
+          if (typeof item.thinkingEnabled !== "boolean" || (item.reasoningEffort !== undefined && !oneOf(item.reasoningEffort, MODEL_REASONING_EFFORTS))
+            || Object.keys(item).some(key => !["connectionId", "model", "thinkingEnabled", "reasoningEffort"].includes(key))) throw invalid(type, "invalid selection");
+        }
       }
       if (type === "session/agent-set") {
         const owner = (data as Readonly<Record<string, RuntimeJsonValue>>).ownerAgentId;

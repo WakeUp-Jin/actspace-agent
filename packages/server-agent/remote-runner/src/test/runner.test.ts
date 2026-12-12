@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createCoreCodecRegistry } from "@actspace/session-journal";
+import { remoteSubmissionCodec, createCoreCodecRegistry } from "@actspace/session-journal";
 import { SessionStore } from "@actspace/session-persistence";
 import { JsonlSessionStorage } from "@actspace/session-persistence-jsonl";
 import type { ApprovalDecision, ApprovalRequest } from "@actspace/shared/runtime-v2";
@@ -19,6 +19,7 @@ beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), "rr-"));
   dirs.push(root);
   const registry = createCoreCodecRegistry();
+  registry.register(remoteSubmissionCodec);
   storage = new JsonlSessionStorage({ dataRoot: root, runtimeId: "rr", registry });
   store = new SessionStore({ registry }, storage);
 });
@@ -278,6 +279,26 @@ describe("remote runner", () => {
       return { outcome, session };
     }
 
+    it("recovers a lost submit acknowledgement before any step and follows the server restart chain", async () => {
+      const server = new FakeServer();
+      let dropped = false;
+      server.handler = call => {
+        if (call.method === "tasks.submit" && !dropped) {
+          dropped = true;
+          server.tasks.tasks.push({ taskId:"a",submissionId:"run-1",state:"interrupted",continuationOf:null,content:"hello",acceptedSeq:1,targetRunId:null,runId:"old" },
+            { taskId:"b",submissionId:"restart:old",state:"claimed",continuationOf:"a",content:{kind:"background-wake"},acceptedSeq:2,targetRunId:null,runId:"new" });
+          throw new Error("lost acknowledgement");
+        }
+      };
+      const first = start(server, {runId:"run-1"});
+      await until(() => server.calls.filter(call => call.method === "sessions.observe").length === 2, "observe after lost acknowledgement");
+      server.finish("b","completed",{finalText:"continued"});
+      expect(await first.result).toMatchObject({reason:"completed",finalText:"continued"});
+      expect(submits(server)).toHaveLength(1);
+      const log = await inspect(await first.session);
+      expect(log.events.find(event => event.type === remoteSubmissionCodec.type)?.data).toMatchObject({submissionId:"run-1",hostId:"host-1"});
+    });
+
     it("leaves the server turn running on quit and records the local turn as interrupted", async () => {
       const server = new FakeServer();
       const { outcome, session } = await interruptedFirstTurn(server);
@@ -345,12 +366,15 @@ describe("remote runner", () => {
       expect((await inspect(session)).validation).not.toBeNull();
     });
 
-    it("fails once, and does not loop, when the server has lost the interrupted turn", async () => {
+    it("resubmits only after confirmed absence with exactly the original identifiers", async () => {
       const server = new FakeServer();
       const { session } = await interruptedFirstTurn(server);
       server.tasks.tasks.length = 0;
-      const second = await start(server, { session, wake: true, runId: "run-2" }).result;
-      expect(second.reason).toBe("failed");
+      const second = start(server, { session, wake: true, runId: "run-2" });
+      await until(() => submits(server).length === 2, "resubmit after observed absence");
+      expect(submits(server)[1]?.params).toEqual(submits(server)[0]?.params);
+      server.finish("t2", "completed", { finalText: "received" });
+      expect(await second.result).toMatchObject({ reason: "completed", finalText: "received" });
       const third = await start(server, { session, wake: true, runId: "run-3" }).result;
       expect(third).toMatchObject({ reason: "completed", steps: 0 });
     });

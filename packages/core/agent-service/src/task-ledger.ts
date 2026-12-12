@@ -5,6 +5,7 @@ import type { SessionHandle } from "@actspace/session-persistence";
 import type { RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import { TaskError, type TaskSnapshot, type TaskRecord, type TaskReceipt, type HarnessIdentity, type RunOutcome } from "./contracts.js";
 import { TASK_EVENT, RUN_EVENT, QUEUE_EVENT, QUEUE_RETURN_EVENT, eventCandidate } from "./task-events.js";
+import { restartNotice, restartState } from "./restart.js";
 import { projectTasks } from "./task-projection.js";
 
 /** One ledger per owned Session writer. All scheduling mutations share its serial lane. */
@@ -22,7 +23,14 @@ export class TaskLedger {
     const ledger = new TaskLedger(session);
     // Finish prior acceptance before acknowledging even a duplicate request.
     await session.flush();
-    if (ledger.#snapshot.queue.length || ledger.#snapshot.tasks.some(task => task.state === "claimed")) {
+    const prior = restartState(session);
+    const run = ledger.#snapshot.runs.find(item => item.state === "running");
+    // The Loop can durably finish immediately before the scheduler records finish.
+    if (run && prior.ended && !["aborted", "interrupted"].includes(prior.ended)) {
+      await ledger.finish(run.runId, prior.ended === "completed" ? "completed" : "failed", { reason: prior.ended });
+    }
+    if (ledger.#snapshot.runs.some(item => item.state === "running") || ledger.#snapshot.tasks.some(task => task.state === "claimed") ||
+        (ledger.#snapshot.queue.length && !prior.recovering)) {
       await ledger.#commit([
         ...ledger.#snapshot.runs.filter(run => run.state === "running").flatMap(run => ledger.#returnEvents(run.runId)),
         eventCandidate(QUEUE_EVENT, { sessionId: session.header.sessionId, op: "recover" }),
@@ -30,6 +38,38 @@ export class TaskLedger {
     }
     return ledger;
   }
+  stop(taskId: string, runId: string): Promise<void> {
+    return this.#serialize(() => this.#commit([eventCandidate(TASK_EVENT, { op: "stop", sessionId: this.session.header.sessionId, taskId, runId })]));
+  }
+
+  /** Startup only. A crash after either flush re-enters here with the same durable identity. */
+  restart(observe = false): Promise<void> {
+    return this.#serialize(async () => {
+      const sessionId = this.session.header.sessionId;
+      let state = restartState(this.session);
+      if (state.interrupted) {
+        const runId = state.interrupted;
+        const run = this.#snapshot.runs.find(item => item.runId === runId);
+        if (run?.state !== "interrupted" || state.stopped === runId || (!observe && state.attempt >= 3)) return;
+        const original = this.#task(run.taskId);
+        // A partial start without its claim left the original in the queue. No input ran.
+        if (original.state !== "pending") {
+          await this.#commit([eventCandidate(TASK_EVENT, { op: "restart", sessionId, taskId: randomUUID(), runId,
+            continuationOf: run.taskId, submissionId: `restart:${runId}`, messageId: `notice:${runId}`,
+            attempt: observe ? 1 : state.attempt + 1, observe })]);
+          state = restartState(this.session);
+        }
+      }
+      if (state.pending && !state.pending.observe && !state.noticeSent) {
+        const { messageId } = state.pending;
+        await this.#commit([coreEvent("agent/inbox/spliced", { operation: "enqueue", messageId,
+          target: "next-step", source: "task_notification", content: restartNotice(state) })]);
+      }
+      if (state.recovering && !state.paused && this.#snapshot.paused)
+        await this.#commit([eventCandidate(QUEUE_EVENT, { op: "resume", sessionId })]);
+    });
+  }
+
   snapshot(): TaskSnapshot { return this.#snapshot; }
   get blocked(): boolean { return this.#blocked; }
 
@@ -38,10 +78,11 @@ export class TaskLedger {
    * pause nobody asked it to honour. When nothing is running and nothing else waits, accept and resume
    * in one commit. Older queued messages keep the whole queue paused until the user resumes it.
    */
-  submit(submissionId: string, content: RuntimeJsonValue, continuationOf: string | null = null, options: { readonly resumeWhenIdle?: boolean } = {}): Promise<TaskReceipt> {
+  submit(submissionId: string, content: RuntimeJsonValue, continuationOf: string | null = null, options: { readonly resumeWhenIdle?: boolean; readonly configuration?: RuntimeJsonValue } = {}): Promise<TaskReceipt> {
     // Capture before waiting: caller mutation must not change a queued submission.
     const captured = snapshotSessionJson(content);
     return this.#serialize(async () => {
+      if (submissionId.startsWith("restart:")) this.#error("SUBMISSION_CONFLICT");
       const previous = this.#snapshot.tasks.find(task => task.submissionId === submissionId);
       if (previous) {
         if (canonical(previous.content) !== canonical(captured) || previous.continuationOf !== continuationOf) this.#error("SUBMISSION_CONFLICT");
@@ -53,7 +94,7 @@ export class TaskLedger {
       const resume = options.resumeWhenIdle === true && snapshot.paused && snapshot.queue.length === 0
         && !snapshot.runs.some(run => run.state === "running") && !snapshot.tasks.some(task => task.state === "claimed");
       await this.#commit([
-        eventCandidate(TASK_EVENT, { op: "accept", sessionId: this.session.header.sessionId, taskId, submissionId, content: captured, continuationOf }),
+        eventCandidate(TASK_EVENT, { op: "accept", sessionId: this.session.header.sessionId, taskId, submissionId, content: captured, continuationOf, ...(options.configuration ? { configuration: options.configuration } : {}) }),
         ...(resume ? [eventCandidate(QUEUE_EVENT, { op: "resume", sessionId: this.session.header.sessionId })] : []),
       ]);
       return this.#receipt(taskId);

@@ -50,7 +50,7 @@ describe("Space membership and durable messages", () => {
     await f.service.addMember(s.id, { agentId: other.id, addedBy: "user" });
     expect((await f.service.get(s.id))?.members).toHaveLength(2);
   });
-  it("opens a cold Worker, prepares its own model, persists and wakes; a busy Worker stays in its Run", async () => {
+  it("opens a cold Worker, leaves model selection to the scheduler, persists and wakes; a busy Worker stays in its Run", async () => {
     const f = await fixture(),
       s = f.detail.space,
       id = s.members[0].sessionId;
@@ -64,7 +64,7 @@ describe("Space membership and durable messages", () => {
     };
     await f.service.deliver(request);
     expect(f.opened).toEqual([id]);
-    expect(f.models.get(id)).toEqual(f.agent.model);
+    expect(f.models.has(id)).toBe(false);
     expect(f.runs.get(id)).toBe(1);
     const inbox = new MainAgentInbox(f.handles.get(id)!.session);
     expect(inbox.pending()[0]).toMatchObject({
@@ -411,7 +411,7 @@ describe("Worker lifecycle", () => {
     await f.service.sessionChanged(session.header.sessionId);
     expect((await f.service.messages(s.id)).entries).toHaveLength(1);
   });
-  it("scans unread mail on restart, notifies interrupted Runs without replaying their tasks", async () => {
+  it("lets the scheduler find unread mail and reports interrupted members exactly once", async () => {
     const f = await fixture(),
       s = f.detail.space,
       session = f.handles.get(s.members[0].sessionId)!.session;
@@ -419,13 +419,11 @@ describe("Worker lifecycle", () => {
     await new MainAgentInbox(session).enqueue("mail", undefined, { source: "agent_message", senderId: "main" });
     const next = await f.reopen();
     await next.start();
-    expect(vi.mocked(f.runtime.wakePendingSessions).mock.calls.flatMap((c) => [...c[0]])).toContain(
-      session.header.sessionId,
-    );
+    expect(f.runtime.wakePendingSessions).not.toHaveBeenCalled();
+    await next.recoverMember(session);
+    await next.recoverMember(session);
     expect((await next.messages(s.id)).entries.filter((e) => e.outcome === "interrupted")).toHaveLength(1);
-    expect(f.runtime.wakeSession).toHaveBeenCalledWith(
-      session.header.sessionId,
-      expect.objectContaining({ resumePaused: true, prepare: expect.any(Function) }),
-    );
+    expect(vi.mocked(f.runtime.wakeSession).mock.calls.map(([id]) => id)).not.toContain(session.header.sessionId);
+    expect(new MainAgentInbox(session).pending()).toHaveLength(1);
   });
 });

@@ -37,7 +37,8 @@
     "@actspace/scope": "workspace:*",
     "@actspace/prompt": "workspace:*",
     "@actspace/session-journal": "workspace:*",
-    "@actspace/shared": "workspace:*"
+    "@actspace/shared": "workspace:*",
+    "@actspace/host-methods": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "catalog:",

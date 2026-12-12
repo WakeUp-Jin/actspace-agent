@@ -4,7 +4,7 @@ Host 全局服务 `im.subscription`。公共方法使用 `@actspace/shared` 的 
 
 ## Host 接线
 
-插件 inject `space.service` 和 `actspace.host.subscription`。后者使用本包导出的 `SUBSCRIPTION_HOST_PORT` 提供（桌面端由 `SettingsService.subscriptionSecrets()` 经设置存储给出；没有密钥库的 Host 不提供它，Host 启动时整组订阅插件和来源插件不装，记一条诊断，见 `startup/boot.ts`）：
+插件 inject `space.service` 和 `actspace.host.subscription`。后者使用本包导出的 `SUBSCRIPTION_HOST_PORT` 提供（由服务的设置插件给出；没有密钥库的 Host 不提供它，Host 启动时整组订阅插件和来源插件不装，记一条诊断，见 `startup/boot.ts`）：
 
 ```ts
 interface SubscriptionHostPort {
@@ -17,7 +17,7 @@ interface SubscriptionHostPort {
 }
 ```
 
-Host 必须通过已有设置存储串行读写 secrets.json，不能在另一份文件快照里单独改凭据。键用 `subscription:account:<id>` 和 `subscription:subscription:<id>`，存放于现有 `providerCredentials` 字典。桌面端白名单只对 v2 接受新键，不改变旧版迁移和连接 Key 行为。读回账号和订阅只有 `hasSecret`；来源的运行配置可以读取实际凭据。生成型 secret 字段在保存空值时生成 32 字节十六进制值，省略时保留已有值。生成的明文只在生成它的那一次 `create` / `update` / `saveChannel` / `decideProposal(approve)` 的返回里带一次（`generatedSecret`），不进记录、事件和日志，之后读回仍只有 `hasSecret`。
+Host 必须通过已有设置存储串行读写 secrets.json，不能在另一份文件快照里单独改凭据。键用 `subscription:account:<id>` 和 `subscription:subscription:<id>`，存放于现有 `providerCredentials` 字典。读回账号和订阅只有 `hasSecret`；来源的运行配置可以读取实际凭据。生成型 secret 字段在保存空值时生成 32 字节十六进制值，省略时保留已有值。生成的明文只在生成它的那一次 `create` / `update` / `saveChannel` / `decideProposal(approve)` 的返回里带一次（`generatedSecret`），不进记录、事件和日志，之后读回仍只有 `hasSecret`。
 
 独立构造用 `createSubscriptionService({ dataRoot, secrets, space })`，启动时 `await service.open()`，停止时 `await service.dispose()`。单个 dataRoot 只能有一个写实例；`AppendOnlyJsonl` 的租约由全局 Host 的单实例所有权保证。插件的 effect 负责释放连接、定时器和日志。
 
@@ -54,3 +54,7 @@ receive 在 durable stored 后确认，不等待协调 Agent；投递失败后�
 ## 验证
 
 `pnpm --filter @actspace/subscription test`、`typecheck`、`build`。假来源覆盖持久化、幂等、跨 Space 分发、权限、取消、凭据隔离、失败重试、恢复和双实例隔离。`events.volume.test.ts` 比较 1k/10k 历史事件下的读取次数，不依赖计时；它不是会话日志读取计数的 `*.scale.test.ts`，不登记。
+
+## 协议
+
+全局插件在 `host-methods.ts` 登记订阅、渠道、提案和回复方法，随服务释放。变更经 Host 主题送往客户端。

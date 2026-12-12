@@ -24,7 +24,7 @@ async function fixture() {
     const socket = createConnection(entrance.address);
     let text = "";
     socket.on("error", reject);
-    socket.on("connect", () => socket.write(JSON.stringify({ id: 1, method, params, ...(who ? { token: tokens[who] } : {}) }) + "\n"));
+    socket.on("connect", () => socket.write(`${JSON.stringify({ id: 1, method, params, ...(who ? { token: tokens[who] } : {}) })}\n`));
     socket.on("data", b => { text += b; if (text.includes("\n")) { socket.destroy(); resolve(JSON.parse(text)); } });
   });
   return { ...f, call, recordDelivery };
@@ -42,6 +42,7 @@ it("uses identical message sender/recipient and board operations for the tool an
   const notice = await f.call("space.board.post-notice", { text: "notice" }, "member");
   expect(notice.result.text).toBe("notice");
   expect((await f.call("space.board.withdraw-notice", { noticeId: notice.result.id }, "member")).result.withdrawnAt).toBeDefined();
+  expect((await f.call("space.board.read", {section:"notices",includeWithdrawn:true}, "member")).result.notices).toContainEqual(expect.objectContaining({id:notice.result.id}));
   expect((await f.call("space.present", { path: "report.md", description: "report" }, "member")).result).toEqual({ deliveryId: "delivery", path: "report.md" });
   expect(f.recordDelivery).toHaveBeenCalledWith({ sessionId: "member", path: "report.md", description: "report" });
 });

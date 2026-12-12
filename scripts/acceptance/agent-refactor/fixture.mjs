@@ -89,10 +89,11 @@ async function serve(previous) {
     const cert = join(root, "cert.pem"), key = join(root, "key.pem");
     if (!previous) await exec("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", cert, "-days", "2", "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1"]);
     const hostPort = previous?.hostPort ?? await port(), hostConfig = join(root, "host.json");
-    if (!previous) await json(hostConfig, { schemaVersion: 1, dataRoot: join(root, "host-data"), listen: { address: "127.0.0.1", port: hostPort }, tls: { cert, key }, allowedOrigins: [], workspaces: [{ id: "fixture", name: "Fixture Remote", path: remoteWorkspace }], providers: [{ id: "fixture", type: "openai-completions", baseUrl: provider.baseUrl, keyEnv: "ACTSPACE_FIXTURE_KEY", models: ["fixture-main", "fixture-alternate"] }], defaultModel: "fixture/fixture-main" });
+    if (!previous) await json(hostConfig, { schemaVersion: 1, dataRoot: join(root, "host-data"), listen: { address: "127.0.0.1", port: hostPort }, tls: { cert, key }, allowedOrigins: [], workspaces: [{ id: "fixture", name: "Fixture Remote", path: remoteWorkspace }]});
+    if (!previous) await exec(process.execPath, [join(repo, "apps/cli/dist/cli.js"), "model", "add", "--config", hostConfig, "--provider", "fixture", "--type", "openai-completions", "--base-url", provider.baseUrl, ...["fixture-main", "fixture-alternate"].flatMap(name => ["--model", name]), "--key", "fixture-only"]);
     const previousHostLog = await readFile(join(root, "host.log")).catch(() => Buffer.alloc(0));
     const hostLog = await open(join(root, "host.log"), "a", 0o600);
-    const host = spawn(process.execPath, [join(repo, "apps/cli/dist/cli.js"), "host", "serve", "--config", hostConfig], { cwd: repo, env: { ...process.env, ACTSPACE_FIXTURE_KEY: "synthetic-host-credential" }, stdio: ["ignore", hostLog.fd, hostLog.fd] }); children.push(host); await hostLog.close();
+    const host = spawn(process.execPath, [join(repo, "apps/cli/dist/cli.js"), "host", "serve", "--config", hostConfig], { cwd: repo, env: { ...process.env }, stdio: ["ignore", hostLog.fd, hostLog.fd] }); children.push(host); await hostLog.close();
     let ready = false;
     for (let i = 0; i < 150; i++) { if (host.exitCode !== null) throw new Error("Host exited; inspect host.log"); if ((await readFile(join(root, "host.log"))).subarray(previousHostLog.length).toString().includes('"state":"ready"')) { ready = true; break; } await pause(100); }
     if (!ready) throw new Error("Host readiness timed out");

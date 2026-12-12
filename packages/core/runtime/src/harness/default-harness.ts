@@ -35,7 +35,7 @@ function parseInventory(value: unknown): DefaultHarnessInventory {
 }
 
 /** Host modules supply data contracts, persistence, and scope identity, not execution policy. */
-const hostModules = ["@actspace/cordis-adapter", "@actspace/scope", "@actspace/shared", "@actspace/shared/runtime-v2", "@actspace/session-journal", "@actspace/session-persistence", "@actspace/session-projection"];
+const hostModules = ["@actspace/cordis-adapter", "@actspace/scope", "@actspace/shared", "@actspace/shared/host-protocol", "@actspace/shared/runtime-v2", "@actspace/session-journal", "@actspace/session-persistence", "@actspace/session-projection"];
 export const DEFAULT_HARNESS_SHARED_SERVICES = Object.freeze([
   "actspace.host.llm", "actspace.host.prompt", "actspace.host.agent", "actspace.host.subagents", "actspace.host.background-tasks", "actspace.host.sandbox", "actspace.host.models", "actspace.host.session", "agent.registry", "actspace.host.context-texts", "session.runtime", "local.entrance", "space.roster", "space.service", "space.board", "im.subscription", "session.transcript", "stats.read-model", "llm.auxiliary-requests", "session.journal", "session.projection", "actspace.host.tools.browser",
   // Capability grants: the Host hands over roots and hooks, the Harness plugins own the file and shell tools.

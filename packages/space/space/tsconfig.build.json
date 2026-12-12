@@ -22,6 +22,9 @@
       "path": "./../../harness-evolution/harness-repo/tsconfig.build.json"
     },
     {
+      "path": "./../../connections/host-methods/tsconfig.build.json"
+    },
+    {
       "path": "./../roster/tsconfig.build.json"
     },
     {

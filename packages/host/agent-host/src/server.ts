@@ -2,7 +2,7 @@ import { createServer as createHttpServer, type Server } from "node:http";
 import { createServer as createHttpsServer } from "node:https";
 import { randomUUID } from "node:crypto";
 import { WebSocketServer, WebSocket } from "ws";
-import { HOST_PROTOCOL, HOST_LIMITS, HostError, HostRequestError, isRecord, parseHostRequest, stringParam, integerParam, type HostMethod, type HostHello } from "@actspace/shared/host-protocol";
+import { HOST_PROTOCOL, HOST_LIMITS, isHostMethod, type HostCapabilities, HostError, HostRequestError, isRecord, parseHostRequest, stringParam, integerParam, type HostMethod, type HostHello } from "@actspace/shared/host-protocol";
 import { HostPayloads } from "./payloads.js";
 import type { HostAuth } from "./auth.js";
 import { createStaticHandler } from "./static.js";
@@ -17,6 +17,11 @@ export interface HostRequestContext {
 }
 export interface HostGatewayOptions {
   readonly auth: HostAuth;
+  readonly epoch?: string;
+  readonly programVersion?: string;
+  readonly capabilities?: () => HostCapabilities;
+  /** Only the dedicated desktop gateway has this port. */
+  readonly localToken?: string;
   readonly address?: string;
   readonly port?: number;
   readonly tls?: { key: string; cert: string };
@@ -39,14 +44,15 @@ export function isAllowedOrigin(origin: string, options: { allowedOrigins?: read
 }
 /** Transport owns sockets and subscriptions only. Never receives a Run cancellation signal. */
 export class HostGateway {
-  readonly epoch = randomUUID();
+  readonly epoch: string;
   readonly #http: Server;
   readonly #ws = new WebSocketServer({ noServer: true, maxPayload: HOST_LIMITS.frameBytes, perMessageDeflate: false });
   #heartbeat: ReturnType<typeof setInterval> | undefined;
   #unsubscribe: (() => void) | undefined;
   readonly #devices = new Map<WebSocket, string>();
   constructor(private readonly options: HostGatewayOptions) {
-        this.#http = options.tls ? createHttpsServer(options.tls) : createHttpServer();
+    this.epoch = options.epoch ?? randomUUID();
+    this.#http = options.tls ? createHttpsServer(options.tls) : createHttpServer();
     const serveStatic = options.webRoot ? createStaticHandler(options.webRoot) : undefined, loopback = !options.tls;
     this.#http.on("request", (request, response) => { if (serveStatic) serveStatic(request, response); else { response.writeHead(404); response.end(); } });
     this.#http.on("upgrade", (request, socket, head) => {
@@ -101,6 +107,10 @@ export class HostGateway {
       if (ws.bufferedAmount + Buffer.byteLength(json) > 8 * 1024 * 1024) { ws.close(4008, "Resync required"); return; }
       ws.send(json);
     };
+    let local = false;
+    const assertAuthenticated = () => {
+      if (!local) this.options.auth.assertDevice(deviceId!);
+    };
     const request = async (value: unknown, afterReply: (() => void)[]): Promise<unknown | undefined> => {
       let id: unknown = isRecord(value) ? value.id : null;
       let method = "unparsed request";
@@ -110,15 +120,31 @@ export class HostGateway {
         const input = parseHostRequest(value); id = input.id; method = input.method;
         let result: unknown;
         if (input.method === "host.hello") {
-          if (input.params.protocol !== HOST_PROTOCOL) throw new HostError("INCOMPATIBLE_PROTOCOL", "Unsupported Host protocol");
+          const { protocol, capabilities, programVersion } = input.params;
+          if (protocol !== HOST_PROTOCOL || typeof programVersion !== "string" || !programVersion.trim() || programVersion.length > 128
+            || !isRecord(capabilities) || Object.entries(capabilities).some(([key, version]) => !isHostMethod(key) || !Number.isSafeInteger(version) || Number(version) < 1)) throw new HostError("INCOMPATIBLE_PROTOCOL", "Unsupported Host protocol");
           helloAccepted = true;
-          result = { protocol: HOST_PROTOCOL, hostId: this.options.auth.hostId, epoch: this.epoch, state: this.options.state(), limits: HOST_LIMITS };
-        } else if (input.method === "auth.pair" || input.method === "auth.resume") {
+          result = {
+            protocol: HOST_PROTOCOL, hostId: this.options.auth.hostId, epoch: this.epoch, state: this.options.state(), limits: HOST_LIMITS,
+            programVersion: this.options.programVersion ?? "0.1.0",
+            capabilities: { ...this.options.capabilities?.(), "host.hello": 1, "payloads.read": 1,
+              ...(this.options.localToken ? { "auth.local": 1 } : { "auth.pair": 1, "auth.resume": 1 }) },
+          } satisfies HostHello;
+        } else if (input.method === "auth.local" || input.method === "auth.pair" || input.method === "auth.resume") {
           if (!helloAccepted) throw new HostError("INCOMPATIBLE_PROTOCOL", "Complete protocol handshake before authentication");
           if (deviceId || authenticating) throw new HostError("CONFLICT", "Connection already authenticated or authentication pending");
           authenticating = true;
           try {
-            if (input.method === "auth.pair") {
+            if (input.method === "auth.local") {
+              if (!this.options.localToken || !this.options.auth.matchesToken(stringParam(input.params, "token", 512), this.options.localToken)) {
+                throw new HostError("UNAUTHENTICATED", "Invalid startup credential");
+              }
+              deviceId = "local-desktop";
+              local = true;
+              result = { hostId: this.options.auth.hostId, deviceId };
+            } else if (this.options.localToken) {
+              throw new HostError("FORBIDDEN", "Desktop authentication required");
+            } else if (input.method === "auth.pair") {
               const paired = await this.options.auth.pair(stringParam(input.params, "code", 128), stringParam(input.params, "name", 128), source);
               deviceId = paired.deviceId; result = paired;
             } else {
@@ -131,20 +157,20 @@ export class HostGateway {
           } finally { authenticating = false; }
         } else {
           if (!deviceId) throw new HostError("UNAUTHENTICATED", "Authenticate before calling Host operations");
-          this.options.auth.assertDevice(deviceId);
+          assertAuthenticated();
           if (input.method === "payloads.read") {
             if (Object.keys(input.params).some(key => !["payloadId", "part"].includes(key))) throw new HostRequestError("Unexpected payload parameter");
             result = payloads.read(stringParam(input.params, "payloadId", 128), integerParam(input.params, "part", 1024));
           } else result = await this.options.dispatch(input.method, input.params, {
             deviceId, connectionId, close: () => ws.close(4008, "Resync required"),
             notify: (method, params) => {
-              try { this.options.auth.assertDevice(deviceId!); send({ jsonrpc: "2.0", method, params }); }
+              try { assertAuthenticated(); send({ jsonrpc: "2.0", method, params }); }
               catch { ws.close(4003, "Device revoked"); }
             },
             afterReply: operation => { afterReply.push(operation); },
             onClose: cleanup => { if (ws.readyState === WebSocket.OPEN) cleanups.add(cleanup); else cleanup(); },
           });
-          this.options.auth.assertDevice(deviceId);
+          assertAuthenticated();
         }
         return { jsonrpc: "2.0", id, result: result ?? null };
       } catch (error) {

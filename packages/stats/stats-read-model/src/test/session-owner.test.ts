@@ -59,8 +59,26 @@ it("adds nullable columns to old published and in-flight tables without a schema
     expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 19 });
     expect(db.prepare("SELECT title,owner_agent_id,space_id FROM session_catalog WHERE session_id='legacy'").get()).toEqual({ title: "kept", owner_agent_id: null, space_id: null });
     expect(sessionPage(db, {}).items[0]).toMatchObject({ id: "legacy", title: "kept" });
-    expect(sessionPage(db, {}).items[0]).not.toHaveProperty("ownerAgentId");
+    expect(sessionPage(db, {}).items[0]).toHaveProperty("ownerAgentId", "agt_main");
     expect(sessionPage(db, {}).items[0]).not.toHaveProperty("space");
     for (const table of ["building_catalog_session_catalog", "building_usage_session_catalog"]) expect(db.prepare(`PRAGMA table_info(${table})`).all().map(column => column.name)).toEqual(expect.arrayContaining(["owner_agent_id", "space_id"]));
   } finally { db.close(); }
+});
+
+it("counts actual starts, never a repeated restart notice as another user input", () => {
+  const fallback = new UsageCatalogFallback();
+  try {
+    const session = source("proxy");
+    const entry = (seq: number, type: string, data: Record<string, string>) =>
+      ({ ...event(seq,null), type: "plugin/actspace.agent-service/" + type, data: {sessionId:"proxy", ...data} });
+    fallback.append(row(session), [
+      entry(0,"task",{op:"accept",taskId:"a"}), entry(1,"run",{op:"start",taskId:"a",runId:"1"}),
+      entry(2,"task",{op:"restart",taskId:"b",continuationOf:"a"}),
+    ],true);
+    const starts = () => fallback.database.prepare("SELECT trigger,run_id,parent_task_id FROM catalog_run_triggers WHERE run_id IS NOT NULL ORDER BY run_id").all();
+    expect(starts()).toHaveLength(1);
+    const start = entry(3,"run",{op:"start",taskId:"b",runId:"2"});
+    for (let i=0;i<2;i++) projectQueryCatalog(fallback.database, session, [start], false);
+    expect(starts()).toEqual([{trigger:"user",run_id:"1",parent_task_id:null},{trigger:"wake",run_id:"2",parent_task_id:"a"}]);
+  } finally { fallback.close(); }
 });

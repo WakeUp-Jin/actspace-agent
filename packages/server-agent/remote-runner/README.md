@@ -17,3 +17,7 @@
 不在这里的：服务器上的插件（`tool-space-remote`）、桌面主进程里的连接、反向通道和审批路由（`apps/desktop/src/main/remote-hosts`）、跑一轮前的分流（`core/runtime` 的 `agent-factory-plugin`）。
 
 验证：`pnpm --filter @actspace/remote-runner typecheck`、`pnpm --filter @actspace/remote-runner test`。
+
+## 重连和重启
+
+在发出任务前持久化目标会话和提交号。丢失回执只按原提交号查询，确认未接纳后才允许以相同编号发出。重启后接续观察，按原任务和续跑链取结果。已镜像的内容按编号去重。

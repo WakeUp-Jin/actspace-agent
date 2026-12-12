@@ -124,7 +124,7 @@ describe("querySpaceUsage", () => {
     expect(stats.sessions.map(item => item.sessionId)).toEqual(["alice", "bob", "coord"]);
     const byId = Object.fromEntries(stats.sessions.map(item => [item.sessionId, item]));
     expect(byId.coord).toMatchObject({ usage: { requestCount: 1, costUsd: 0.5, totalTokens: 1000, inputTokens: 990, outputTokens: 10, cacheReadTokens: 50, cacheWriteTokens: 5, unknownCostRequestCount: 0 } });
-    expect(byId.coord?.ownerAgentId).toBeUndefined();
+    expect(byId.coord?.ownerAgentId).toBe("agt_main");
     // alice 的用量含 child1；有 token 却没定价的请求算「未知」。
     expect(byId.alice).toMatchObject({ ownerAgentId: "agt_alice", usage: { requestCount: 3, costUsd: 0.375, totalTokens: 650, unknownCostRequestCount: 1 } });
     expect(byId.bob).toMatchObject({ ownerAgentId: "agt_bob", usage: { requestCount: 1, costUsd: 1 } });

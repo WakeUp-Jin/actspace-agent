@@ -75,13 +75,11 @@ export function registerSpaceTools(
   service: ToolSpaceService,
   ports: SpaceToolPorts,
   getText?: ContextTextGetter,
-  options: { readonly historyOnly?: boolean } = {},
+  routing: { remote?: boolean; visitors?(): ReadonlyMap<string, import("@actspace/tool-runtime").ToolExecutor> | undefined } = {},
 ) {
   const { spaces, board } = ports;
   const operations = createSpaceOperations(ports, getText);
   const t: T = (name, variables) => resolveText(name, variables, getText);
-  // 服务器上 Space 成员的工具由 `tool-space-remote` 提供，同名工具不能登记两次：这里只登记 `session_history`。
-  if (options.historyOnly) return [registerHistoryTool(tools, service, ports, t)];
   const register = (
     name: SpaceToolName,
     properties: Record<string, unknown>,
@@ -99,7 +97,7 @@ export function registerSpaceTools(
         pluginId: TOOL_SPACE_PLUGIN_ID,
         name,
         definitionVersion: 1,
-        description: t(name),
+        description: name === "send_file" && routing.remote ? `${t(name)} 来访成员发回所属 Space 时省略 to。` : t(name),
         inputSchema: { type: "object", properties, required, additionalProperties: false },
         effects: [],
         modes: ["plan", "agent"],
@@ -113,6 +111,10 @@ export function registerSpaceTools(
           try {
             const plan = service.planFor(context.sessionId),
               info = spaces.sessionContext(context.sessionId);
+            if (plan.visitor && !info && plan.tools.includes(name)) {
+              const executor = routing.visitors?.()?.get(name);
+              if (executor) return await executor.execute(args, context);
+            }
             if (!plan.active || !info) throw new SpaceServiceError("NOT_MEMBER", t("notMemberSession"));
             if (info.archived) throw new SpaceServiceError("ARCHIVED", t("spaceArchived"));
             if (COORDINATOR_ONLY_TOOLS.has(name) && plan.role !== "coordinator")
@@ -289,7 +291,7 @@ export function registerSpaceTools(
     register(
       "send_file",
       SEND_FILE_TO_SERVER_DEFINITION.inputSchema.properties,
-      [...SEND_FILE_TO_SERVER_DEFINITION.inputSchema.required],
+      routing.remote ? ["path"] : [...SEND_FILE_TO_SERVER_DEFINITION.inputSchema.required],
       async (args, { sessionId, spaceId }) => {
         if (!spaces.sendFileToServer || !spaces.openServerMembers?.(spaceId)?.length)
           throw new SpaceServiceError("NOT_FOUND", t("sendFileNoServer"));

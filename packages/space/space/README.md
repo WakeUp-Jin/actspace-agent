@@ -19,3 +19,7 @@ Host 全局的 `space.service`。`SpaceManager` 实现共享包的 SpaceService�
 - 移出成员或删除 Space 时将相关会话归档并 hold，保留文件。真正删除会话文件等通用删除会话功能一起做。
 
 `pnpm --filter @actspace/space test` 包含真实追加存储、模拟会话、真实 AgentService 调度集成、审批假时钟和 1k/10k 增量读取测试。真实 Host 的端到端验收由批次验证执行；Host 的只读拒绝、共享仓库工作树接线在装配层完成。
+
+## 启动与归属
+
+协调会话归默认实例，指定或清除模型写入会话。Worker 跟随通用模型选择规则。服务统一调度续跑，Space 对恢复中的成员通知协调者。按实际开始的轮次识别叫醒，`results.json` 与 `viewed.json` 配合恢复未读结果。

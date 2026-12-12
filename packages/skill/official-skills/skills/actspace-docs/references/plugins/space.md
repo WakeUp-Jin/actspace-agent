@@ -40,6 +40,7 @@
 - [`agent-runtime`](agent-runtime.md)：`space.service`（必需）
 - [`subscription`](subscription.md)：`space.service`（必需）
 - [`space-tools`](space-tools.md)：`space.service`（必需）
+- [`space-remote`](space-remote.md)：`space.service`（必需）
 
 ## 改动何时生效
 

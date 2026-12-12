@@ -90,6 +90,7 @@ type State = {
   readonly deliveries: SpaceDeliveries;
   version: number;
   readonly viewed: Map<string, string>;
+  readonly results: Map<string, string>;
 };
 export class SpaceManager implements SpaceService {
   readonly #states = new Map<string, State>();
@@ -157,7 +158,12 @@ export class SpaceManager implements SpaceService {
       await log.open();
       const deliveries = new SpaceDeliveries(this.options.dataRoot, record.id);
       await deliveries.open();
-      const state: State = { record, log, deliveries, version: 0, viewed: await loadViewed(this.options.dataRoot, record.id) };
+      const state: State = { record, log, deliveries, version: 0, viewed: await loadViewed(this.options.dataRoot, record.id),
+        results: await loadViewed(this.options.dataRoot, record.id, "results.json") };
+      for (const id of this.#sessionIds(record)) {
+        const run = state.results.get(id);
+        if (run && state.viewed.get(id) !== run) this.#memberStates.set(id, { status: "has-result" });
+      }
       this.#states.set(record.id, state);
       this.#refresh(state);
     }
@@ -168,7 +174,6 @@ export class SpaceManager implements SpaceService {
   }
   async #recover(): Promise<void> {
     await this.ready();
-    const runtime = this.options.runtime();
     for (const state of this.#states.values()) {
       // Before the archived skip: an archived Space gets its one-time pass too (the marker makes it a no-op afterwards).
       await this.#backfill(state).catch((error) => this.options.onError?.(error));
@@ -181,27 +186,18 @@ export class SpaceManager implements SpaceService {
       await this.#mutate(state.record.id, (current) => this.#upgradePermission(current)).catch((error) =>
         this.options.onError?.(error),
       );
-      for (const id of this.#sessionIds(state.record)) {
-        try {
-          // Recovery is a cold path; prepare each ledger once without replaying the interrupted task.
-          const session = await runtime.open(id);
-          const facts = sessionFacts(session);
-          if (facts.running) {
-            // AgentService recovery happens in wakePendingSessions, below. Remember the old Run before that.
-            const interrupted: FinishedRun = { ...facts.running, outcome: "interrupted", reply: facts.reply };
-            await this.#notify(id, interrupted);
-          } else if (facts.finished?.outcome === "interrupted") await this.#notify(id, facts.finished);
-          if (!this.#serverHeld(state.record, id))
-            await runtime.wakePendingSessions([id], {
-              resumePaused: true,
-              prepare: (s) => this.#prepare(state, s.header.sessionId, s),
-            });
-          await this.sessionChanged(id);
-        } catch (error) {
-          this.options.onError?.(error);
-        }
-      }
     }
+  }
+  /** Runtime finds candidates. Only Space knows how to notify the coordinator. */
+  async recoverMember(session: Parameters<SpaceRuntimePort["prepare"]>[0]): Promise<void> {
+    const id = session.header.sessionId;
+    const state = session.header.space && this.#states.get(session.header.space.spaceId);
+    if (!state || state.record.state === "archived" || !this.#sessionIds(state.record).includes(id)) return;
+    const facts = sessionFacts(session);
+    if (facts.running) await this.#notify(id, { ...facts.running, outcome: "interrupted", reply: facts.reply });
+    else if (facts.finished?.outcome === "interrupted") await this.#notify(id, facts.finished);
+    await this.#prepare(state, id, session);
+    await this.sessionChanged(id);
   }
   async list(): Promise<SpaceSummary[]> {
     await this.ready();
@@ -244,6 +240,7 @@ export class SpaceManager implements SpaceService {
     try {
       const coordinator = await runtime.create(draft.workDir, { space: { spaceId: id, role: "coordinator" } });
       created.push(coordinator);
+      if (input.coordinatorModel) await runtime.prepare(await runtime.open(coordinator), input.coordinatorModel);
       // A failed switch fails the whole create: the catch below retires every session made so far.
       await runtime.setPermissionMode(coordinator, DEFAULT_MEMBER_PERMISSION);
       const members: SpaceMember[] = [];
@@ -278,7 +275,7 @@ export class SpaceManager implements SpaceService {
       await deliveries.open();
       // A new Space has no history to read back: mark it done so the next start does not replay its sessions.
       await deliveries.markBackfilled();
-      const state: State = { record, log, deliveries, version: 0, viewed: new Map() };
+      const state: State = { record, log, deliveries, version: 0, viewed: new Map(), results: new Map() };
       this.#states.set(id, state);
       this.#refresh(state);
       this.#emit(id, { type: "space-changed", space: record });
@@ -322,6 +319,10 @@ export class SpaceManager implements SpaceService {
         ))
           await this.options.runtime().workspace(sessionId, record.workDir);
       await this.#save(state, record);
+      if (coordinatorModel !== undefined) {
+        const runtime = this.options.runtime();
+        await runtime.prepare(await runtime.open(record.coordinator.sessionId), coordinatorModel);
+      }
       // The record is already saved; a session that cannot switch is logged and skipped, never fails the update.
       if (memberPermission !== undefined) await this.#applyPermission(this.#sessionIds(record), memberPermission);
       return record;
@@ -420,6 +421,7 @@ export class SpaceManager implements SpaceService {
       this.#bySession.delete(member.sessionId);
       this.#approvalCounts.delete(member.sessionId);
       state.viewed.delete(member.sessionId);
+      state.results.delete(member.sessionId);
       this.#contexts.delete(member.sessionId);
       this.#clearTimer(member.sessionId);
       this.#emit(id, { type: "members-changed", members: this.#detail(state).members });
@@ -811,12 +813,13 @@ export class SpaceManager implements SpaceService {
     }
     await this.sessionChanged(id);
   }
-  #persistViewed(state: State): void {
+  #persistViewed(state: State, results = false): void {
     const id = state.record.id;
     const write = (this.#viewedWrites.get(id) ?? Promise.resolve()).then(async () => {
       // A deleted Space must not get its directory back from a queued write.
       if (this.#states.get(id) !== state) return;
-      await writeViewed(this.options.dataRoot, id, state.viewed);
+      if (results) await writeViewed(this.options.dataRoot, id, state.results, "results.json");
+      else await writeViewed(this.options.dataRoot, id, state.viewed);
     });
     const settled = write.catch((error) => this.options.onError?.(error));
     this.#viewedWrites.set(id, settled);
@@ -853,6 +856,13 @@ export class SpaceManager implements SpaceService {
                 : facts.finished?.outcome === "done" && state.viewed.get(id) !== facts.finished.id
                   ? { status: "has-result" }
                   : { status: "idle" };
+    const completed = facts.finished?.outcome === "done" ? facts.finished.id : undefined;
+    if (completed !== state.results.get(id)) {
+      if (completed) state.results.set(id, completed);
+      else state.results.delete(id);
+      this.#persistViewed(state, true);
+      await this.#viewedWrites.get(state.record.id);
+    }
     const old = this.#memberStates.get(id);
     this.#memberStates.set(id, status);
     this.#approvalCounts.set(id, status.status === "halted" ? 0 : facts.approvals.size);
@@ -1032,16 +1042,9 @@ export class SpaceManager implements SpaceService {
   async #prepare(state: State, id: string, session: Parameters<SpaceRuntimePort["prepare"]>[0]): Promise<void> {
     const member = state.record.members.find((m) => m.sessionId === id);
     const owner = member?.agentId;
-    // 服务器成员的模型在服务器上，本机这条会话不配模型。
-    const model =
-      member?.location === "server"
-        ? null
-        : owner
-          ? ((await this.options.roster.get(owner))?.model ?? null)
-          : state.record.coordinator.model;
     if (owner && !(await this.options.roster.get(owner)))
       throw new SpaceServiceError("NOT_FOUND", `Agent ${owner} no longer exists.`);
-    await this.options.runtime().prepare(session, model);
+    if (session.header.sessionId !== id) throw new Error("Space session mismatch");
   }
   #detail(state: State): SpaceDetail {
     const record = state.record;

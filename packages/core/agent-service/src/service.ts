@@ -25,7 +25,8 @@ export interface AgentServicePorts {
   runIdForTask?(sessionId: string, task: TaskRecord): string | undefined;
   harnessId(session: SessionHandle): string;
   acquire(harnessId: string, signal?: AbortSignal): RunLease | Promise<RunLease>;
-  readConfiguration(session: SessionHandle): ExecutionConfiguration | Promise<ExecutionConfiguration>;
+  captureConfiguration?(session: SessionHandle): Promise<ExecutionConfiguration>;
+  readConfiguration(session: SessionHandle, task?: TaskRecord): ExecutionConfiguration | Promise<ExecutionConfiguration>;
   hasPendingNotifications?(session: SessionHandle): boolean;
   onSnapshot?(sessionId: string, snapshot: TaskSnapshot): void;
   onFailure?(sessionId: string, error: unknown): void;
@@ -135,6 +136,15 @@ export class AgentService {
       if (remaining) this.#preparingWakes.set(sessionId, remaining);
       else this.#preparingWakes.delete(sessionId);
     }
+  }
+  /** The recovery barrier holds ordinary queue claims until the notice is durable. */
+  async recoverSession(sessionId: string, observe: (session: SessionHandle) => boolean = () => false): Promise<void> {
+    const manager = await this.#manager(sessionId);
+    const session = manager.ledger.session;
+    await manager.ledger.restart(observe(session));
+    try { await this.#admit(manager); } catch (error) { if (error instanceof SessionAdmissionError) return; throw error; }
+    manager.kick();
+    await manager.wake();
   }
   /** One startup scan over caller-selected Sessions; a failed member does not block the others. */
   async wakePendingSessions(sessionIds: Iterable<string>, options: WakeSessionOptions = {}): Promise<void> {
@@ -246,8 +256,9 @@ export class AgentService {
       acquired = true;
       if (session.header.sessionId !== sessionId) throw new Error("Session owner mismatch");
       const ledger = await TaskLedger.open(session);
+      if (ledger.snapshot().tasks.length) this.ports.onSnapshot?.(sessionId, ledger.snapshot());
       ledger.subscribe(snapshot => this.ports.onSnapshot?.(sessionId, snapshot));
-      return new SessionRunManager({ ledger, canStart: () => !this.#draining && !this.#held.has(sessionId), operationForTask: task => this.ports.operationForTask?.(session, task), runIdForTask: task => this.ports.runIdForTask?.(sessionId, task), harnessId: () => this.ports.harnessId(session), acquire: (id, signal) => this.ports.acquire(id, signal), readConfiguration: () => this.ports.readConfiguration(session), hasPendingNotifications: () => this.ports.hasPendingNotifications?.(session) ?? false, onFailure: error => this.ports.onFailure?.(sessionId, error) });
+      return new SessionRunManager({ ledger, canStart: () => !this.#draining && !this.#held.has(sessionId), operationForTask: task => this.ports.operationForTask?.(session, task), runIdForTask: task => this.ports.runIdForTask?.(sessionId, task), harnessId: () => this.ports.harnessId(session), acquire: (id, signal) => this.ports.acquire(id, signal), ...(this.ports.captureConfiguration ? { captureConfiguration: () => this.ports.captureConfiguration!(session) } : {}), readConfiguration: task => this.ports.readConfiguration(session, task), hasPendingNotifications: () => this.ports.hasPendingNotifications?.(session) ?? false, onFailure: error => this.ports.onFailure?.(sessionId, error) });
     })();
     // Only an unacquired writer lease may be retried by the next request.
     // Recovery and durability failures remain cached to protect accepted writes.

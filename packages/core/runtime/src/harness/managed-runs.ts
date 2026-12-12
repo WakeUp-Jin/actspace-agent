@@ -1,5 +1,6 @@
-import { BUILTIN_ENGINE_AGENT_IDS } from "@actspace/shared";
-import { taskOperation } from "@actspace/shared/runtime-v2";
+import { BUILTIN_ENGINE_AGENT_IDS, DEFAULT_AGENT_ID } from "@actspace/shared";
+import { fromAgent, recorded, selection, stricter, type ModelPolicy } from "./model-selection.js";
+import { coreEvent, type TaskConfiguration, type TaskRecord, taskOperation } from "@actspace/shared/runtime-v2";
 import { randomUUID } from "node:crypto";
 import { AgentService, type AgentServicePorts, type ExecutionConfiguration, type TaskSnapshot } from "@actspace/agent-service";
 import type { HarnessLease } from "@actspace/boot";
@@ -13,6 +14,7 @@ import type { RuntimeSessionController } from "../session/session-controller.js"
 
 /** The base Harness: used by Sessions with no owner Agent. */
 const BASE_HARNESS_ID = "main";
+function harnessOf(owner?: string) { return !owner || owner === DEFAULT_AGENT_ID ? BASE_HARNESS_ID : owner; }
 
 /** Binds Host configuration and Harness capabilities to the shared task scheduler. */
 export class ManagedRuns {
@@ -21,7 +23,7 @@ export class ManagedRuns {
   readonly #settings = new Map<string, Omit<ExecutionConfiguration, "mode">>();
   readonly #states = new Map<string, TaskSnapshot>();
   #closed = false;
-  constructor(private readonly sessions: RuntimeSessionController, private readonly harnesses: { acquire(id: string, signal?: AbortSignal): Promise<HarnessLease> | HarnessLease; acquireVersion?(harnessId: string, generationId: string): Promise<HarnessLease> }, onSnapshot?: (snapshot: TaskSnapshot) => void, background?: { reconcile(session: SessionHandle): Promise<void> }, admission?: AgentServicePorts["admission"]) {
+  constructor(private readonly sessions: RuntimeSessionController, private readonly harnesses: { acquire(id: string, signal?: AbortSignal): Promise<HarnessLease> | HarnessLease; acquireVersion?(harnessId: string, generationId: string): Promise<HarnessLease> }, onSnapshot?: (snapshot: TaskSnapshot) => void, background?: { reconcile(session: SessionHandle): Promise<void> }, admission?: AgentServicePorts["admission"], private readonly policy?: ModelPolicy) {
     this.service = new AgentService({
       // The Session's owner may refuse user writes (a Space's work records once archived); absent admits everything.
       ...(admission ? { admission } : {}),
@@ -57,7 +59,8 @@ export class ManagedRuns {
       },
       // The Session's owner Agent decides the Harness (an Agent's harness id is its agentId); no owner means the base. A Harness that cannot load fails the Run with an error naming that Harness.
       harnessId: session => this.#harnessIdOf(session), acquire: (id, signal) => harnesses.acquire(id, signal),
-      readConfiguration: session => ({ ...this.#settings.get(session.header.sessionId), mode: sessions.snapshot(session).agentMode ?? "agent" }),
+      captureConfiguration: session => this.#resolve(session),
+      readConfiguration: (session, task) => this.#resolve(session, task),
       onSnapshot: (id, snapshot) => {
         this.#states.set(id, snapshot);
         // A requested id lives until its task leaves the queue: started (consumed above) or cancelled.
@@ -82,19 +85,58 @@ export class ManagedRuns {
   }
 
   /** The Harness a Session runs on: its owner Agent's, or the base when it has none. Read from the projection, no journal scan. */
-  #harnessIdOf(session: SessionHandle): string { return this.sessions.snapshot(session).ownerAgentId ?? BASE_HARNESS_ID; }
+  #harnessIdOf(session: SessionHandle): string { return harnessOf(this.sessions.snapshot(session).ownerAgentId); }
   async #harnessIdOfSession(sessionId: string, requireSession = false): Promise<string> {
     const open = this.sessions.getOpen(sessionId);
     if (open) return this.#harnessIdOf(open);
-    try { return (await this.sessions.inspect(sessionId)).ownerAgentId ?? BASE_HARNESS_ID; } catch (error) { if (requireSession) throw error; return BASE_HARNESS_ID; }
+    try { return harnessOf((await this.sessions.inspect(sessionId)).ownerAgentId); } catch (error) { if (requireSession) throw error; return BASE_HARNESS_ID; }
   }
 
-  configuration(sessionId: string): Omit<ExecutionConfiguration, "mode"> { return structuredClone(this.#settings.get(sessionId) ?? {}); }
-  configure(sessionId: string, configuration: Omit<ExecutionConfiguration, "mode">): void {
+  async #resolve(session: SessionHandle, task?: TaskRecord): Promise<ExecutionConfiguration> {
+    const snapshot = this.sessions.snapshot(session);
+    const owner = snapshot.ownerAgentId ?? DEFAULT_AGENT_ID;
+    const agent = await this.policy?.owner(owner);
+    if (owner !== DEFAULT_AGENT_ID && agent === null) throw new Error("会话所属的 Agent 已删除。");
+    const current = this.policy?.limit?.(snapshot.permissionMode) ?? snapshot.permissionMode;
+    const config = { ...this.#settings.get(snapshot.sessionId), mode: snapshot.agentMode ?? "agent", permissionMode: current };
+    const data = task && session.journal.iterateEvents(task.acceptedSeq, task.acceptedSeq + 1).next().value?.data;
+    const saved = recorded(isRecord(data) && data.op === "restart"
+      ? this.#states.get(snapshot.sessionId)?.runs.find(run => run.runId === data.runId)?.configuration
+      : isRecord(data) ? data.configuration : undefined);
+    const permissionMode = saved.permissionMode ? stricter(current, saved.permissionMode) : current;
+    if (agent?.engine || agent?.server) return { ...config, permissionMode };
+    const choice = saved.model ? saved : snapshot.modelSelection ?? fromAgent(agent?.model);
+    return { ...config, ...selection(this.policy?.models(), choice, false, this.policy?.usable),
+      permissionMode };
+  }
+  configuration(sessionId: string): Omit<ExecutionConfiguration, "mode"> {
+    // A fork must inherit the model and thinking mode used for the parent's cached prefix.
+    const latest = this.#states.get(sessionId)?.runs.at(-1);
+    if (latest?.state === "running") {
+      const config = latest.configuration;
+      const selected = isRecord(config) ? config.selectedSkillIds : undefined;
+      return { ...recorded(config), ...(Array.isArray(selected) ? { selectedSkillIds: selected.filter(id => typeof id === "string") } : {}) };
+    }
+    const live = this.sessions.getOpen(sessionId);
+    return structuredClone({ ...this.#settings.get(sessionId), ...(live ? this.sessions.snapshot(live).modelSelection : {}) });
+  }
+  async configure(sessionId: string, configuration: TaskConfiguration): Promise<void> {
     if (this.#closed) throw new Error("Agent service is closed");
-    const clean = Object.fromEntries(Object.entries(configuration).filter(([, value]) => value !== undefined)) as Omit<ExecutionConfiguration, "mode">;
+    const { model, connectionId, thinkingEnabled, reasoningEffort, ...rest } = configuration;
+    const clean = { ...(rest.durationMs === undefined ? {} : { durationMs: rest.durationMs }),
+      ...(rest.deadline === undefined ? {} : { deadline: rest.deadline }),
+      ...(rest.selectedSkillIds ? { selectedSkillIds: rest.selectedSkillIds } : {}) };
     if (clean.durationMs !== undefined && (!Number.isFinite(clean.durationMs) || clean.durationMs < 0)) throw new Error("Invalid execution duration");
     if (clean.deadline !== undefined && !Number.isFinite(clean.deadline)) throw new Error("Invalid execution deadline");
+    if (model !== undefined) {
+      const session = this.sessions.getOpen(sessionId) ?? await this.sessions.resume(sessionId);
+      const choice = model === null ? null : selection(this.policy?.models(), { model, connectionId, thinkingEnabled, reasoningEffort }, true, this.policy?.usable);
+      if (choice === undefined) throw new Error("Invalid model");
+      if (JSON.stringify(this.sessions.snapshot(session).modelSelection) !== JSON.stringify(choice)) {
+        await session.append(coreEvent("session/model-set", { selection: choice }));
+        await session.flush();
+      }
+    }
     this.#settings.set(sessionId, structuredClone(clean));
   }
   /**
@@ -112,7 +154,7 @@ export class ManagedRuns {
   async run(sessionId: string, input: Omit<RuntimeRunTurnRequest, "sessionId">, signal?: AbortSignal): Promise<RuntimeRunTurnResponse> {
     const session = this.sessions.getOpen(sessionId) ?? await this.sessions.resume(sessionId);
     await this.initialize(sessionId);
-    this.configure(sessionId, { ...(input.model === undefined ? {} : { model: input.model }), ...(input.thinkingEnabled === undefined ? {} : { thinkingEnabled: input.thinkingEnabled }), ...(input.reasoningEffort === undefined ? {} : { reasoningEffort: input.reasoningEffort }), ...(input.selectedSkillIds === undefined ? {} : { selectedSkillIds: input.selectedSkillIds }) });
+    await this.configure(sessionId, { ...(input.model === undefined ? {} : { model: input.model }), ...(input.thinkingEnabled === undefined ? {} : { thinkingEnabled: input.thinkingEnabled }), ...(input.reasoningEffort === undefined ? {} : { reasoningEffort: input.reasoningEffort }), ...(input.selectedSkillIds === undefined ? {} : { selectedSkillIds: input.selectedSkillIds }) });
     signal?.throwIfAborted();
     const submissionId = input.messageId ?? randomUUID();
     if (input.agentRunId) this.#requestedRunIds.set(`${sessionId}/${submissionId}`, input.agentRunId);

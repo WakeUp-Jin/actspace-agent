@@ -1,3 +1,4 @@
+import { DEFAULT_AGENT_ID } from "@actspace/shared";
 import { GlobalSessionIndex, SessionProjectionCache, createHistoryIndex, indexHistoryEvent, indexHistoryEvents, type HistoryIndex, type ProjectionCacheRead } from "@actspace/session-projection-cache";
 import type { RuntimeDesktopSessionProjection, RuntimeSessionProjectionInput, RuntimeSessionUpdate, RuntimeProjectionValues, RuntimeJsonValue, RuntimeSessionObservation, RuntimeReadModelWatermarks, RuntimeWindowSupportFact } from "@actspace/shared/runtime-v2";
 import { randomUUID } from "node:crypto";
@@ -92,16 +93,38 @@ export class RuntimeSessionController {
     return entry.index;
   }
 
+  hasWork?: (id: string) => boolean;
+  readonly #parentOwners = new Map<string, string>();
+  private owned(snapshot: RuntimeSessionSnapshot): RuntimeSessionSnapshot {
+    const parent = attachedParent(snapshot);
+    const live = parent && this.liveSession(parent);
+    const owner = live ? this.liveModel(live).snapshot(live.journal.validation.accessState).ownerAgentId
+      : parent ? this.#parentOwners.get(parent) : snapshot.ownerAgentId;
+    return owner === snapshot.ownerAgentId && owner ? snapshot : { ...snapshot, ownerAgentId: owner ?? DEFAULT_AGENT_ID };
+  }
+  private async resolveParent(snapshot: RuntimeSessionSnapshot): Promise<void> {
+    const parent = attachedParent(snapshot);
+    if (!parent || parent === snapshot.sessionId) return;
+    const live = this.liveSession(parent);
+    if (live) return;
+    const read = await this.#cache.read(parent).catch(() => undefined);
+    if (!read) return;
+    const model = new SessionReadModel(read.header, this.options.registry, this.options.rendererAllowlist, this.#readOnlyProjection);
+    model.projections.restore(parent, read.checkpoint);
+    this.#parentOwners.set(parent, model.snapshot(read.accessState).ownerAgentId ?? DEFAULT_AGENT_ID);
+  }
   private async readModel(sessionId: string): Promise<{ model: SessionReadModel; snapshot: RuntimeSessionSnapshot; read?: ProjectionCacheRead }> {
     const live = this.liveSession(sessionId);
-    if (live) { const model = this.liveModel(live); return { model, snapshot: model.snapshot(live.journal.validation.accessState) }; }
+    if (live) { const model = this.liveModel(live); return { model, snapshot: this.snapshot(live) }; }
     const read = await this.#cache.read(sessionId);
     // The cache returns the same read object until the journal grows, so an unchanged Session keeps its restored model.
     const built = this.#coldModels.get(read);
-    if (built !== undefined) return { ...built, read };
+    if (built !== undefined) { await this.resolveParent(built.snapshot); return { ...built, snapshot: this.owned(built.snapshot), read }; }
     const model = new SessionReadModel(read.header, this.options.registry, this.options.rendererAllowlist, this.#readOnlyProjection);
     model.projections.restore(sessionId, read.checkpoint);
-    const snapshot = model.snapshot(read.accessState);
+    const raw = model.snapshot(read.accessState);
+    await this.resolveParent(raw);
+    const snapshot = this.owned(raw);
     await this.repairGlobalIndex(snapshot, model.header.createdWith.profileId);
     this.#coldModels.set(read, { model, snapshot });
     return { model, snapshot, read };
@@ -251,7 +274,7 @@ export class RuntimeSessionController {
         try { await this.readModel(id); } catch { /* Keep unreadable sessions in the failed count; retry on the next browse. */ }
       }
     }
-    const items: RuntimeSessionListItem[] = this.#globalIndex.values().map(summary => ({ sessionId: summary.sessionId, createdAt: summary.createdAt, updatedAt: summary.updatedAt, workspaceRoot: summary.workspaceRoot, ...(summary.worktree ? { worktree: summary.worktree } : {}), profileId: summary.profileId, agentForm: summary.agentForm ?? "agent", agentFormId: summary.agentFormId, agentMode: summary.agentMode, agentModeRevision: summary.agentModeRevision, accessState: summary.accessState, metadata: { title: summary.title, pinned: summary.pinned, archived: summary.archived }, lineage: summary.lineage, ...(summary.harnessEngineer ? { harnessEngineer: summary.harnessEngineer } : {}), ...(summary.ownerAgentId ? { ownerAgentId: summary.ownerAgentId } : {}), ...(summary.space ? { space: summary.space } : {}), completedTurnCount: summary.completedTurnCount }));
+    const items: RuntimeSessionListItem[] = resolvedSummaries(this.#globalIndex.values()).map(summary => ({ sessionId: summary.sessionId, createdAt: summary.createdAt, updatedAt: summary.updatedAt, workspaceRoot: summary.workspaceRoot, ...(summary.worktree ? { worktree: summary.worktree } : {}), profileId: summary.profileId, agentForm: summary.agentForm ?? "agent", agentFormId: summary.agentFormId, agentMode: summary.agentMode, agentModeRevision: summary.agentModeRevision, accessState: summary.accessState, metadata: { title: summary.title, pinned: summary.pinned, archived: summary.archived }, lineage: summary.lineage, ...(summary.harnessEngineer ? { harnessEngineer: summary.harnessEngineer } : {}), ...(summary.ownerAgentId ? { ownerAgentId: summary.ownerAgentId } : {}), ...(summary.space ? { space: summary.space } : {}), completedTurnCount: summary.completedTurnCount }));
     const known = new Set(items.map(item => item.sessionId));
     const failed = ids.filter(sessionId => !known.has(sessionId)).length;
     items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.sessionId.localeCompare(b.sessionId));
@@ -308,7 +331,7 @@ export class RuntimeSessionController {
     const physical = live?.durabilityState === "healthy" && source.appendOnlyToken ? `owned:${source.appendOnlyToken}` : source.stamp;
     return { ...source, throughSeq, codecSetDigest: digest, stamp: `${physical}:${throughSeq}:${digest}` };
   }
-  async globalSessionSummaries(): Promise<readonly import("@actspace/shared/runtime-v2").RuntimeGlobalSessionSummary[]> { await this.ensureGlobalIndex(); return this.#globalIndex.values(); }
+  async globalSessionSummaries(): Promise<readonly import("@actspace/shared/runtime-v2").RuntimeGlobalSessionSummary[]> { await this.ensureGlobalIndex(); return resolvedSummaries(this.#globalIndex.values()); }
   constructor(readonly options: { dataRoot: string; runtimeId: string; registry: EventCodecRegistry; profileId: string; manifestDigest: string; plugins: readonly { id: string; version: string }[]; agentForm?: import("@actspace/agent").AgentForm; rendererAllowlist?: RendererAllowlist; projectionService?: SessionProjectionService; beforeRecovery?: (session: SessionHandle, store: SessionStore) => Promise<void>; onEvent?: (sessionId: string, event: SessionEventEnvelopeV1) => void | Promise<void>; onFlush?: (sessionId: string, throughSeq: number) => void | Promise<void>; onCreated?: (sessionId: string) => void | Promise<void>; onDisposed?: (sessionId: string, outcome: { readonly ok: boolean; readonly error?: unknown }) => void | Promise<void>; maxIdleSessions?: number }, store: SessionStore) { this.store = store; const projection = options.projectionService; this.#readOnlyProjection = projection === undefined ? undefined : Object.freeze({ ...projection, applyContributors: (registry, redact) => projection.applyContributors(registry, redact, { seal: false }) }); this.#cache = new SessionProjectionCache({ storage: store.storage, codecs: options.registry, createRegistry: header => new SessionReadModel(header, options.registry, options.rendererAllowlist, this.#readOnlyProjection).projections }); this.#globalIndex = new GlobalSessionIndex(); }
   private onEvent(sessionId: string): (event: SessionEventEnvelopeV1) => void | Promise<void> {
     return event => {
@@ -372,7 +395,7 @@ export class RuntimeSessionController {
   }
 
   async createEphemeral(sessionId: string = randomUUID(), cwd?: string, agentForm: MainAgentForm = "agent"): Promise<SessionHandle> { const header = createSessionHeader({ sessionId, createdAt: new Date().toISOString(), ...(cwd === undefined ? {} : { cwd }), lineage: null, createdWith: this.creationProvenance(agentForm) }); const session = RuntimeSessionHandle.createEphemeral({ header, registry: this.options.registry, onEvent: this.onEvent(sessionId), onFlush: this.onFlush(sessionId) }); this.#open.set(sessionId, session); this.touch(sessionId); this.liveModel(session); this.#ephemeral.add(sessionId); await this.options.onCreated?.(sessionId); return session; }
-  async resume(sessionId: string): Promise<SessionHandle> { const existing = this.#open.get(sessionId); if (existing !== undefined) { this.touch(sessionId); return existing; } const closing = this.#closing.get(sessionId); if (closing !== undefined) { await closing; return this.resume(sessionId); } const session = await this.store.open(sessionId, { onEvent: this.onEvent(sessionId), onFlush: this.onFlush(sessionId) }); try { this.liveModel(session); await this.options.beforeRecovery?.(session, this.store); await applySessionRecovery(session); if (this.#open.has(sessionId)) { await session.close().catch(() => undefined); return this.#open.get(sessionId)!; } this.#open.set(sessionId, session); this.touch(sessionId); this.liveModel(session); await this.options.onCreated?.(sessionId); this.requestSweep(); return session; } catch (error) { await session.close().catch(() => undefined); throw error; } }
+  async resume(sessionId: string): Promise<SessionHandle> { const existing = this.#open.get(sessionId); if (existing !== undefined) { this.touch(sessionId); return existing; } const closing = this.#closing.get(sessionId); if (closing !== undefined) { await closing; return this.resume(sessionId); } const session = await this.store.open(sessionId, { onEvent: this.onEvent(sessionId), onFlush: this.onFlush(sessionId) }); try { await this.resolveParent(this.liveModel(session).snapshot(session.journal.validation.accessState)); await this.options.beforeRecovery?.(session, this.store); await applySessionRecovery(session); if (this.#open.has(sessionId)) { await session.close().catch(() => undefined); return this.#open.get(sessionId)!; } this.#open.set(sessionId, session); this.touch(sessionId); this.liveModel(session); await this.options.onCreated?.(sessionId); this.requestSweep(); return session; } catch (error) { await session.close().catch(() => undefined); throw error; } }
   /** Provider-owned sessions participate in checkpoints without transferring close ownership. */
   registerExternal(session: SessionHandle): () => void {
     const id = session.header.sessionId;
@@ -515,7 +538,7 @@ export class RuntimeSessionController {
     this.#sweepQueued = true;
     queueMicrotask(() => { this.#sweepQueued = false; void this.sweep(); });
   }
-  snapshot(session: SessionHandle): RuntimeSessionSnapshot { return this.liveModel(session).snapshot(session.journal.validation.accessState); }
+  snapshot(session: SessionHandle): RuntimeSessionSnapshot { return this.owned(this.liveModel(session).snapshot(session.journal.validation.accessState)); }
   async inspect(sessionId: string): Promise<RuntimeSessionSnapshot> { return (await this.readModel(sessionId)).snapshot; }
   /** 只读一个投影值（例如 `contextEstimate`），不读日志窗口。 */
   async projectionValue(sessionId: string, key: string): Promise<import("@actspace/shared/runtime-v2").RuntimeJsonValue | undefined> { return (await this.readModel(sessionId)).model.projections.value(sessionId, key); }
@@ -684,4 +707,14 @@ function eventsAt(journal: SessionJournal, seqs: readonly number[]): SessionEven
 }
 function watermarksFor(session: SessionHandle | undefined, projectionThroughSeq: number, windowThroughSeq: number): RuntimeReadModelWatermarks {
   return { acceptedThroughSeq: session?.acceptedSeq ?? projectionThroughSeq, durableThroughSeq: session?.durableSeq ?? projectionThroughSeq, projectionThroughSeq, windowThroughSeq, indexGeneration: null };
+}
+
+function attachedParent(value: { readonly lineage: unknown }): string | undefined {
+  const data = value.lineage;
+  if (data && typeof data === "object" && "origin" in data && data.origin !== "fork"
+      && "parentSessionId" in data && typeof data.parentSessionId === "string") return data.parentSessionId;
+}
+function resolvedSummaries(items: readonly import("@actspace/shared/runtime-v2").RuntimeGlobalSessionSummary[]) {
+  const owners = new Map(items.map(item => [item.sessionId, item.ownerAgentId ?? DEFAULT_AGENT_ID]));
+  return items.map(item => ({ ...item, ownerAgentId: owners.get(attachedParent(item) ?? item.sessionId) ?? DEFAULT_AGENT_ID }));
 }

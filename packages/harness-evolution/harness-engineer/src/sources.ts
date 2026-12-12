@@ -1,3 +1,4 @@
+import { DEFAULT_AGENT_ID } from "@actspace/shared";
 import { join } from "node:path";
 import { serviceKey } from "@actspace/cordis-adapter";
 import { BUILTIN_ENGINE_AGENT_IDS, HARNESS_STATS_BASE_AGENT, type HarnessStatsQueryResult, type HarnessRevisionMetrics, type HarnessStatsRange } from "@actspace/shared";
@@ -50,7 +51,7 @@ export const HARNESS_INPUT_SOURCES_SERVICE = serviceKey<InputSourceRegistry>(HAR
 // ── 三个内置输入源 ──
 
 /**
- * 一个目标（Agent 或底座）名下的会话：按 `ownerAgentId` 筛，只排除工程师自己的会话。底座是没有归属的普通会话；
+ * 一个目标（Agent 或底座）名下的会话：按 `ownerAgentId` 筛，只排除工程师自己的会话。底座包含默认实例的普通会话；
  * 协调 Agent 的会话（Space 里 `role` 是 coordinator）第一版不自进化，也不当普通会话用；外部引擎 Agent（Claude Code、Codex）名下的会话同样不看。
  */
 const ENGINE_AGENT_IDS: ReadonlySet<string> = new Set(Object.values(BUILTIN_ENGINE_AGENT_IDS));
@@ -58,8 +59,9 @@ const ENGINE_AGENT_IDS: ReadonlySet<string> = new Set(Object.values(BUILTIN_ENGI
 export const isEngineAgentId = (agentId: string): boolean => ENGINE_AGENT_IDS.has(agentId);
 
 export function sessionsOfTarget(sessions: readonly RuntimeSessionListItem[], agentId: string | undefined): readonly RuntimeSessionListItem[] {
+  if (agentId === DEFAULT_AGENT_ID) agentId = undefined;
   if (agentId !== undefined && isEngineAgentId(agentId)) return [];
-  return sessions.filter(session => !session.harnessEngineer && (agentId === undefined ? session.ownerAgentId === undefined && session.space?.role !== "coordinator" : session.ownerAgentId === agentId));
+  return sessions.filter(session => !session.harnessEngineer && (agentId === undefined ? (session.ownerAgentId === undefined || session.ownerAgentId === DEFAULT_AGENT_ID) && session.space?.role !== "coordinator" : session.ownerAgentId === agentId));
 }
 
 export type TranscriptsPort = {

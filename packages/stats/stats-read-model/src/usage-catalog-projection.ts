@@ -1,7 +1,7 @@
 import { prepare } from "./usage-sql.js";
 import type { ProjectionDatabase } from "./usage-sql.js";
 import type { SessionQuerySource } from "@actspace/session-storage";
-import { surfaceNode } from "@actspace/shared/runtime-v2";
+import { isBackgroundWake, surfaceNode, type RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import type { SessionEventEnvelopeV1 } from "@actspace/session-journal";
 
 /** Query-only fields. No transcript, recovery state, tools or Agent context. */
@@ -13,6 +13,7 @@ export function projectQueryCatalog(db: ProjectionDatabase, descriptor: SessionQ
   const previous = { ...row };
   if (reset) Object.assign(row, { owner_agent_id: null, title: null, workspace_root: h.cwd ?? null, pinned: 0, archived: 0, updated_at: new Date(h.createdAt).toISOString(), agent_run_count: 0, agent_mode: h.createdWith.initialAgentMode ?? (h.createdWith.presetId === "actspace.chat" ? "chat" : "agent"), agent_mode_revision: 0 });
   if (reset) prepare(db, "DELETE FROM session_excerpt_search WHERE session_id=?").run(h.sessionId);
+  if (reset) prepare(db, "DELETE FROM catalog_run_triggers WHERE session_id=?").run(h.sessionId);
   if (reset) prepare(db, "DELETE FROM catalog_pending_tasks WHERE session_id=?").run(h.sessionId);
   const excerpt = prepare(db, "INSERT INTO session_excerpt_search(session_id,event_seq,content) VALUES(?,?,?)");
   for (const event of events) {
@@ -23,7 +24,7 @@ export function projectQueryCatalog(db: ProjectionDatabase, descriptor: SessionQ
       if (text.trim()) excerpt.run(h.sessionId, event.seq, titleText(text, 512));
     }
     row.updated_at = new Date(event.time).toISOString();
-    const data = (event.data && typeof event.data === "object" && !Array.isArray(event.data) ? event.data : {}) as Record<string, unknown>;
+    const data = (event.data && typeof event.data === "object" && !Array.isArray(event.data) ? event.data : {}) as Record<string, RuntimeJsonValue>;
     projectPendingTaskHint(db, h.sessionId, event.type, data);
     if (event.type === "session/title-set") row.title = typeof data.title === "string" ? titleText(data.title) : null;
     if (event.type === "session/agent-set" && (data.ownerAgentId === null || typeof data.ownerAgentId === "string")) row.owner_agent_id = data.ownerAgentId;
@@ -48,13 +49,24 @@ export function projectQueryCatalog(db: ProjectionDatabase, descriptor: SessionQ
 }
 
 /** Only identity/state for sidebar admission; no task content or executable state. */
-function projectPendingTaskHint(db: ProjectionDatabase, sessionId: string, type: string, data: Record<string, unknown>): void {
+function projectPendingTaskHint(db: ProjectionDatabase, sessionId: string, type: string, data: Record<string, RuntimeJsonValue>): void {
   // Forked tasks retain their original Session id and must not trigger recovery.
   if (data.sessionId !== sessionId) return;
   if (type === "plugin/actspace.agent-service/task" && typeof data.taskId === "string") {
-    if (data.op === "accept") prepare(db, "INSERT OR IGNORE INTO catalog_pending_tasks VALUES(?,?,NULL,'pending')").run(sessionId, data.taskId);
+    if (data.op === "accept" || data.op === "restart") {
+      const wake = data.op === "restart" || isBackgroundWake(data.content);
+      prepare(db, "INSERT OR IGNORE INTO catalog_run_triggers VALUES(?,?,NULL,?,?)")
+        .run(sessionId, data.taskId, wake ? "wake" : "user", typeof data.continuationOf === "string" ? data.continuationOf : null);
+    }
+    if (data.op === "cancel" || data.op === "operation-start" || data.op === "claim") {
+      prepare(db, "DELETE FROM catalog_run_triggers WHERE session_id=? AND task_id=? AND run_id IS NULL").run(sessionId, data.taskId);
+    }
+    if (data.op === "accept" || data.op === "restart") prepare(db, "INSERT OR IGNORE INTO catalog_pending_tasks VALUES(?,?,NULL,'pending')").run(sessionId, data.taskId);
     if (data.op === "claim" || data.op === "operation-start") prepare(db, "UPDATE catalog_pending_tasks SET state='claimed',run_id=? WHERE session_id=? AND task_id=?").run(typeof data.runId === "string" ? data.runId : null, sessionId, data.taskId);
     if (data.op === "cancel" || data.op === "operation-finish") prepare(db, "DELETE FROM catalog_pending_tasks WHERE session_id=? AND task_id=?").run(sessionId, data.taskId);
+  }
+  if (type === "plugin/actspace.agent-service/run" && data.op === "start" && typeof data.runId === "string" && typeof data.taskId === "string") {
+    prepare(db, "UPDATE catalog_run_triggers SET run_id=? WHERE session_id=? AND task_id=? AND run_id IS NULL").run(data.runId, sessionId, data.taskId);
   }
   if (type === "plugin/actspace.agent-service/run" && data.op === "finish" && typeof data.runId === "string") prepare(db, "DELETE FROM catalog_pending_tasks WHERE session_id=? AND run_id=?").run(sessionId, data.runId);
   if (type === "plugin/actspace.agent-service/queue" && data.op === "recover") prepare(db, "DELETE FROM catalog_pending_tasks WHERE session_id=? AND state='claimed'").run(sessionId);

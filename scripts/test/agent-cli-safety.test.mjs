@@ -1,3 +1,4 @@
+import { configureFixture } from "./fixtures/cli-model.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
@@ -8,8 +9,9 @@ import { startAgentProvider } from "./fixtures/agent-provider.mjs";
 
 const cli = resolve("apps/cli/dist/cli.js");
 function launch(root, provider, extra = [], key = "fixture_NONSTANDARD_secret_42", input = "safety fixture") {
-  const child = spawn(process.execPath, [cli, "run", "--jsonl", "--persist", "--workspace", root, "--data-dir", join(root, "data"), "--model", "fixture-main", "--input", input, ...extra], {
-    stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, HOME: join(root, "home"), LLM_PROVIDER: "fixture", LLM_API: "openai-completions", FIXTURE_BASE_URL: provider.baseUrl, FIXTURE_API_KEY: key },
+  configureFixture(cli, root, provider.baseUrl, key);
+  const child = spawn(process.execPath, [cli, "run", "--jsonl", "--persist", "--workspace", root, "--data-dir", join(root, "data"), "--model", "fixture/fixture-main", "--input", input, ...extra], {
+    stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, HOME: join(root, "home") },
   });
   let stdout = "", stderr = "";
   child.stdout.on("data", chunk => { stdout += chunk; }); child.stderr.on("data", chunk => { stderr += chunk; });
@@ -118,7 +120,9 @@ test("provider credential echo is removed from protocol, diagnostics, Journal an
     const results = stdout.trim().split("\n").map(JSON.parse).filter(e => e.type === "run_result");
     assert.equal(results.length, 1);
     assert.equal(results[0].result.status, "failed");
-    const text = [stdout, stderr, ...(await Promise.all((await files(root)).filter(p => /\.(jsonl?|md|txt)$/.test(p)).map(p => readFile(p, "utf8"))))].join("\n");
+    const privateFile = join(root, "data", "secrets.json");
+    assert.ok((await readFile(privateFile, "utf8")).includes(secret));
+    const text = [stdout, stderr, ...(await Promise.all((await files(root)).filter(p => p !== privateFile && /\.(jsonl?|md|txt)$/.test(p)).map(p => readFile(p, "utf8"))))].join("\n");
     assert.ok(!text.includes(secret), "credential survived in a public output");
   } finally { await provider.close(); await rm(root, { recursive: true, force: true }); }
 });

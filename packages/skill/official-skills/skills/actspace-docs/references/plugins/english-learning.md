@@ -29,10 +29,8 @@
 
 ## 需要的 Host 能力
 
-- `renderer`（必需）
 - `network`（必需）
 - `credential`（必需）
-- `process`（必需）
 
 ## 注册的工具
 

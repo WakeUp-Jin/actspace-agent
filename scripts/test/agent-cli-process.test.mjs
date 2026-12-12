@@ -1,3 +1,4 @@
+import { configureFixture } from "./fixtures/cli-model.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdtemp, rm, readFile } from "node:fs/promises";
@@ -144,9 +145,10 @@ for (const format of ["json", "jsonl"]) for (const scenario of ["success", "term
     const root = await mkdtemp(join(tmpdir(), "actspace-cli-http-"));
     const provider = await startAgentProvider({ scenario });
     try {
+      configureFixture(cliEntry, root, provider.baseUrl, "synthetic-credential-for-cli");
       const run = async (input, resume) => {
-        const child = spawn(process.execPath, [cliEntry, "run", `--${format}`, "--persist", "--data-dir", join(root, "data"), "--workspace", root, "--model", "fixture-main", "--input", input, ...(resume ? ["--resume", resume] : [])], {
-          cwd: repoRoot, env: { ...process.env, HOME: join(root, "home"), LLM_PROVIDER: "fixture", LLM_API: "openai-completions", FIXTURE_BASE_URL: provider.baseUrl, FIXTURE_API_KEY: "synthetic-credential-for-cli" }, stdio: ["ignore", "pipe", "pipe"],
+        const child = spawn(process.execPath, [cliEntry, "run", `--${format}`, "--persist", "--data-dir", join(root, "data"), "--workspace", root, "--model", "fixture/fixture-main", "--input", input, ...(resume ? ["--resume", resume] : [])], {
+          cwd: repoRoot, env: { ...process.env, HOME: join(root, "home") }, stdio: ["ignore", "pipe", "pipe"],
         });
         let stdout = "", stderr = "";
         child.stdout.on("data", chunk => { stdout += chunk; });
@@ -196,8 +198,9 @@ for (const scenario of ["retry-once", "persistent-error", "retry-wait"]) {
     const provider = await startAgentProvider({ scenario });
     let child;
     try {
-      const env = { ...process.env, HOME: join(root, "home"), LLM_PROVIDER: "fixture", LLM_API: "openai-completions", FIXTURE_BASE_URL: provider.baseUrl, FIXTURE_API_KEY: "synthetic-retry-credential", FIXTURE_RETRY_DELAY_MS: scenario === "retry-wait" ? "30000" : "10" };
-      const args = ["run", "--jsonl", "--persist", "--data-dir", join(root, "data"), "--workspace", root, "--model", "fixture-main", "--input", "retry fixture task"];
+      configureFixture(cliEntry, root, provider.baseUrl, "synthetic-retry-credential");
+      const env = { ...process.env, HOME: join(root, "home"), FIXTURE_RETRY_DELAY_MS: scenario === "retry-wait" ? "30000" : "10" };
+      const args = ["run", "--jsonl", "--persist", "--data-dir", join(root, "data"), "--workspace", root, "--model", "fixture/fixture-main", "--input", "retry fixture task"];
       const launch = (entry, extra = []) => {
         child = spawn(process.execPath, [entry, ...args, ...extra], { cwd: repoRoot, env, stdio: ["ignore", "pipe", "pipe"] });
         let stdout = "", stderr = "";

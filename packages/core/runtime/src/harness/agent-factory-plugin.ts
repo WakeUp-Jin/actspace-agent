@@ -1,3 +1,4 @@
+import { stricter } from "./model-selection.js";
 import { serviceKey } from "@actspace/cordis-adapter";
 import { BUILTIN_ENGINE_AGENT_IDS, CONTEXT_TEXTS_SERVICE_ID, type ContextTextsService } from "@actspace/shared";
 import { AUTO_REVIEW_SERVICE } from "@actspace/auto-review";
@@ -173,6 +174,7 @@ function createAgentFactory(ctx: CordisContext, hostReadableFiles: HostReadableF
     const owner = lineage?.origin === "delegation" ? lineage.parentSessionId : session.header.sessionId;
     return (canonicalPath: string, access: "read" | "write" | "delete") => getService(ctx, HOST_WRITABLE_ROOTS_SERVICE)?.has(canonicalPath, access, owner) === true;
   };
+  const limits = new WeakMap<SessionHandle, import("@actspace/shared/runtime-v2").PermissionMode>();
   const toolEnvironmentFor = (session: import("@actspace/session-persistence").SessionHandle) => {
     activeSessions.set(session.header.sessionId, session);
     const configuredMode = host.toolEnvironment.permissionMode;
@@ -189,9 +191,9 @@ function createAgentFactory(ctx: CordisContext, hostReadableFiles: HostReadableF
       // Read when an approval request is built: the Agent that owns this Session (none for a base session).
       ownerAgentId: () => { try { return sessions.snapshot(session).ownerAgentId; } catch { return undefined; } },
       workspaceRoot: resolveSessionWorkspaceRoot(session.header, session.journal, host.workspaceRoot),
-      permissionMode: () => host.toolEnvironment.permissionModeExplicit
+      permissionMode: () => stricter(limits.get(session) ?? "full-access", host.toolEnvironment.permissionModeExplicit
         ? (typeof configuredMode === "function" ? configuredMode() : configuredMode ?? "default")
-        : projectPermissionMode(session.journal.latestEvents(["permission/mode-set"])),
+        : projectPermissionMode(session.journal.latestEvents(["permission/mode-set"]))),
       subscribePermissionMode: (listener: () => void) => host.toolEnvironment.permissionModeExplicit
         ? (host.toolEnvironment.subscribePermissionMode?.(listener) ?? (() => undefined))
         : sessions.subscribeProjection(update => {
@@ -446,6 +448,8 @@ function createAgentFactory(ctx: CordisContext, hostReadableFiles: HostReadableF
 
   const runFactory: RunFactory = {
     create: async input => {
+      if (input.initial.submissionId?.startsWith("restart:") && input.configuration.permissionMode) limits.set(input.session, input.configuration.permissionMode);
+      else limits.delete(input.session);
       const owner = ownerOfSession(input.session);
       const record = owner === undefined ? undefined : await getService(ctx, FACTORY_ROSTER_SERVICE)?.get(owner).catch(() => null);
       if (owner !== undefined && record?.engine !== undefined) return createEngineRun(input, owner, record.engine, record.engineModel);

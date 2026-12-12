@@ -19,8 +19,9 @@ describe("host init", () => {
     const config = JSON.parse(await readFile(configPath, "utf8")) as { workspaces: { path: string }[]; providers: unknown[]; allowedOrigins: string[] };
     expect(config.workspaces[0]!.path).toBe(join(base, "home", "workspace"));
     expect((await stat(config.workspaces[0]!.path)).isDirectory()).toBe(true);
-    expect(config.providers).toEqual([]);
-    expect(config.allowedOrigins).toEqual(["*"]);
+    expect(config).not.toHaveProperty("providers");
+    expect(config.allowedOrigins).toEqual([]);
+    expect(config).toMatchObject({ listen: { address: "127.0.0.1", port: 4317 } });
     await expect(initSeedHome(configPath)).rejects.toThrow(/EEXIST/);
   });
 });

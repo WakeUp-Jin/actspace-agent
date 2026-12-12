@@ -647,6 +647,9 @@ importers:
       '@actspace/cordis-adapter':
         specifier: workspace:*
         version: link:../../composition/cordis-adapter
+      '@actspace/host-methods':
+        specifier: workspace:*
+        version: link:../../connections/host-methods
       '@actspace/shared':
         specifier: workspace:*
         version: link:../../util/shared
@@ -773,6 +776,56 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.2
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@24.19.2)(jsdom@26.1.0)(vite@8.3.7(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
+  packages/connections/connections:
+    dependencies:
+      '@actspace/client':
+        specifier: workspace:*
+        version: link:../../client/client
+      '@actspace/cordis-adapter':
+        specifier: workspace:*
+        version: link:../../composition/cordis-adapter
+      '@actspace/host-methods':
+        specifier: workspace:*
+        version: link:../host-methods
+      '@actspace/shared':
+        specifier: workspace:*
+        version: link:../../util/shared
+      '@actspace/tool-remote-hand':
+        specifier: workspace:*
+        version: link:../../hand/tool-remote-hand
+      ws:
+        specifier: 8.23.0
+        version: 8.23.0
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.2
+      '@types/ws':
+        specifier: ^8.18.1
+        version: 8.18.2
+      typescript:
+        specifier: 'catalog:'
+        version: 5.9.3
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@24.19.2)(jsdom@26.1.0)(vite@8.3.7(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
+  packages/connections/host-methods:
+    dependencies:
+      '@actspace/shared':
+        specifier: workspace:*
+        version: link:../../util/shared
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.2
+      typescript:
+        specifier: 'catalog:'
+        version: 5.9.3
       vitest:
         specifier: 'catalog:'
         version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@24.19.2)(jsdom@26.1.0)(vite@8.3.7(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
@@ -1321,6 +1374,9 @@ importers:
       '@actspace/composition':
         specifier: workspace:*
         version: link:../../composition/composition
+      '@actspace/connections':
+        specifier: workspace:*
+        version: link:../../connections/connections
       '@actspace/context-assembly':
         specifier: workspace:*
         version: link:../../context/context-assembly
@@ -1471,6 +1527,9 @@ importers:
       '@actspace/session-transcript':
         specifier: workspace:*
         version: link:../../session/session-transcript
+      '@actspace/settings':
+        specifier: workspace:*
+        version: link:../../settings/settings
       '@actspace/shared':
         specifier: workspace:*
         version: link:../../util/shared
@@ -1549,6 +1608,12 @@ importers:
       '@actspace/tool-web':
         specifier: workspace:*
         version: link:../../web/tool-web
+      '@actspace/workspace':
+        specifier: workspace:*
+        version: link:../../workspace/workspace
+      esbuild:
+        specifier: 0.28.2
+        version: 0.28.2
     devDependencies:
       '@actspace/harness-repo':
         specifier: workspace:*
@@ -1559,9 +1624,6 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.2
-      esbuild:
-        specifier: 0.28.2
-        version: 0.28.2
       typescript:
         specifier: 'catalog:'
         version: 5.9.3
@@ -1643,6 +1705,9 @@ importers:
       '@actspace/cordis-adapter':
         specifier: workspace:*
         version: link:../../composition/cordis-adapter
+      '@actspace/host-methods':
+        specifier: workspace:*
+        version: link:../../connections/host-methods
       '@actspace/prompt':
         specifier: workspace:*
         version: link:../../context/prompt
@@ -1670,6 +1735,13 @@ importers:
         version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@24.19.2)(jsdom@26.1.0)(vite@8.3.7(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
   packages/external-engine/engine-driver:
+    dependencies:
+      '@actspace/host-methods':
+        specifier: workspace:*
+        version: link:../../connections/host-methods
+      '@actspace/shared':
+        specifier: workspace:*
+        version: link:../../util/shared
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -1866,6 +1938,9 @@ importers:
       '@actspace/cordis-adapter':
         specifier: workspace:*
         version: link:../../composition/cordis-adapter
+      '@actspace/host-methods':
+        specifier: workspace:*
+        version: link:../../connections/host-methods
       '@actspace/session-persistence-jsonl':
         specifier: workspace:*
         version: link:../../session/session-persistence-jsonl
@@ -1897,6 +1972,9 @@ importers:
       '@actspace/harness-repo':
         specifier: workspace:*
         version: link:../harness-repo
+      '@actspace/host-methods':
+        specifier: workspace:*
+        version: link:../../connections/host-methods
       '@actspace/plugin-manager':
         specifier: workspace:*
         version: link:../plugin-manager
@@ -2116,6 +2194,9 @@ importers:
       '@actspace/session-persistence-jsonl':
         specifier: workspace:*
         version: link:../../session/session-persistence-jsonl
+      '@actspace/settings':
+        specifier: workspace:*
+        version: link:../../settings/settings
       '@actspace/shared':
         specifier: workspace:*
         version: link:../../util/shared
@@ -2349,6 +2430,9 @@ importers:
       '@actspace/cordis-adapter':
         specifier: workspace:*
         version: link:../../composition/cordis-adapter
+      '@actspace/host-methods':
+        specifier: workspace:*
+        version: link:../../connections/host-methods
       '@actspace/shared':
         specifier: workspace:*
         version: link:../../util/shared
@@ -2452,6 +2536,12 @@ importers:
       '@actspace/cordis-adapter':
         specifier: workspace:*
         version: link:../../composition/cordis-adapter
+      '@actspace/host-methods':
+        specifier: workspace:*
+        version: link:../../connections/host-methods
+      '@actspace/settings':
+        specifier: workspace:*
+        version: link:../../settings/settings
       '@actspace/shared':
         specifier: workspace:*
         version: link:../../util/shared
@@ -2571,6 +2661,9 @@ importers:
       '@actspace/cordis-adapter':
         specifier: workspace:*
         version: link:../../composition/cordis-adapter
+      '@actspace/session-journal':
+        specifier: workspace:*
+        version: link:../../session/session-journal
       '@actspace/shared':
         specifier: workspace:*
         version: link:../../util/shared
@@ -2578,9 +2671,6 @@ importers:
         specifier: workspace:*
         version: link:../../space/tool-space
     devDependencies:
-      '@actspace/session-journal':
-        specifier: workspace:*
-        version: link:../../session/session-journal
       '@actspace/session-persistence':
         specifier: workspace:*
         version: link:../../session/session-persistence
@@ -2813,8 +2903,30 @@ importers:
         specifier: 'catalog:'
         version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@24.19.2)(jsdom@26.1.0)(vite@8.3.7(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
+  packages/settings/settings:
+    dependencies:
+      '@actspace/cordis-adapter':
+        specifier: workspace:*
+        version: link:../../composition/cordis-adapter
+      '@actspace/shared':
+        specifier: workspace:*
+        version: link:../../util/shared
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.2
+      typescript:
+        specifier: 'catalog:'
+        version: 5.9.3
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@24.19.2)(jsdom@26.1.0)(vite@8.3.7(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
   packages/shell/python-runtime:
     dependencies:
+      '@actspace/host-methods':
+        specifier: workspace:*
+        version: link:../../connections/host-methods
       '@actspace/shared':
         specifier: workspace:*
         version: link:../../util/shared
@@ -2929,6 +3041,9 @@ importers:
 
   packages/skill/skill:
     dependencies:
+      '@actspace/host-methods':
+        specifier: workspace:*
+        version: link:../../connections/host-methods
       '@actspace/official-skills':
         specifier: workspace:*
         version: link:../official-skills
@@ -2954,6 +3069,9 @@ importers:
       '@actspace/harness-repo':
         specifier: workspace:*
         version: link:../../harness-evolution/harness-repo
+      '@actspace/host-methods':
+        specifier: workspace:*
+        version: link:../../connections/host-methods
       '@actspace/shared':
         specifier: workspace:*
         version: link:../../util/shared
@@ -2985,6 +3103,9 @@ importers:
       '@actspace/harness-repo':
         specifier: workspace:*
         version: link:../../harness-evolution/harness-repo
+      '@actspace/host-methods':
+        specifier: workspace:*
+        version: link:../../connections/host-methods
       '@actspace/roster':
         specifier: workspace:*
         version: link:../roster
@@ -3019,6 +3140,9 @@ importers:
       '@actspace/cordis-adapter':
         specifier: workspace:*
         version: link:../../composition/cordis-adapter
+      '@actspace/host-methods':
+        specifier: workspace:*
+        version: link:../../connections/host-methods
       '@actspace/shared':
         specifier: workspace:*
         version: link:../../util/shared
@@ -3075,6 +3199,9 @@ importers:
       '@actspace/cordis-adapter':
         specifier: workspace:*
         version: link:../../composition/cordis-adapter
+      '@actspace/host-methods':
+        specifier: workspace:*
+        version: link:../../connections/host-methods
       '@actspace/session-journal':
         specifier: workspace:*
         version: link:../../session/session-journal
@@ -3352,6 +3479,43 @@ importers:
       '@types/turndown':
         specifier: 5.0.6
         version: 5.0.6
+      typescript:
+        specifier: 'catalog:'
+        version: 5.9.3
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@24.19.2)(jsdom@26.1.0)(vite@8.3.7(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
+  packages/workspace/workspace:
+    dependencies:
+      '@actspace/cordis-adapter':
+        specifier: workspace:*
+        version: link:../../composition/cordis-adapter
+      '@actspace/engine-driver':
+        specifier: workspace:*
+        version: link:../../external-engine/engine-driver
+      '@actspace/harness-control':
+        specifier: workspace:*
+        version: link:../../harness-evolution/harness-control
+      '@actspace/host-methods':
+        specifier: workspace:*
+        version: link:../../connections/host-methods
+      '@actspace/python-runtime':
+        specifier: workspace:*
+        version: link:../../shell/python-runtime
+      '@actspace/shared':
+        specifier: workspace:*
+        version: link:../../util/shared
+      '@actspace/skill':
+        specifier: workspace:*
+        version: link:../../skill/skill
+      '@actspace/tool-browser':
+        specifier: workspace:*
+        version: link:../../browser/tool-browser
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.2
       typescript:
         specifier: 'catalog:'
         version: 5.9.3

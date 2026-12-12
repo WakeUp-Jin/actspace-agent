@@ -2,7 +2,7 @@ import type { SessionEventEnvelopeV1 } from "@actspace/session-journal";
 import { isCommandPrefixSelector, isInboxSource, type GrantSelector, type GrantAccess, type GrantAction, type PermissionMode, type RuntimeJsonValue, type RuntimeSessionSnapshot, type RuntimeSessionTiming, type RuntimeUsageSummary, type SessionGrant } from "@actspace/shared/runtime-v2";
 import type { SessionProjectionRegistry } from "./registry.js";
 
-export type SessionFacts = Pick<RuntimeSessionSnapshot, "metadata" | "todos" | "delegations" | "usage" | "activity" | "pendingInbox" | "permissionMode" | "sessionGrants">;
+export type SessionFacts = Pick<RuntimeSessionSnapshot, "modelSelection" | "metadata" | "todos" | "delegations" | "usage" | "activity" | "pendingInbox" | "permissionMode" | "sessionGrants">;
 type Data = Readonly<Record<string, RuntimeJsonValue>>;
 type GrantState = { readonly grantId: string; readonly grant: SessionGrant | null; readonly revokedAt: string | null };
 type UsageState = { activeStep: string | null; requests: Record<string, string>; selected: Record<string, { assistant: boolean; step: string | null; usage: RuntimeUsageSummary }>; knownCosts: number; total: RuntimeUsageSummary };
@@ -14,6 +14,11 @@ const emptyTiming = (): RuntimeSessionTiming => ({ llmMs: 0, ttftMs: 0, ttftStep
 
 /** Domain reducers share one drive and one checkpoint protocol, never a second log. */
 export function registerSessionFacts(registry: SessionProjectionRegistry, redact: (text: string, limit?: number) => string): void {
+  // Only the latest explicit choice matters. A request never changes this projection.
+  registry.register<RuntimeJsonValue>({
+    key: "modelSelection", stateVersion: 1, init: () => null, view: state => state,
+    apply: (state, event) => event.type === "session/model-set" ? record(event.data).selection : state,
+  });
   registry.register<PermissionMode>({
     key: "permissionMode", stateVersion: 1, init: () => "default", view: state => state,
     apply: (state, event) => event.type === "permission/mode-set" && record(event.data).mode === "auto-review" ? "auto-review" : event.type === "permission/mode-set" && record(event.data).mode === "full-access" ? "full-access" : event.type === "permission/mode-set" && record(event.data).mode === "default" ? "default" : state,
@@ -92,7 +97,7 @@ export function registerSessionFacts(registry: SessionProjectionRegistry, redact
 
 export function sessionFacts(registry: SessionProjectionRegistry, sessionId: string): SessionFacts {
   const values = registry.snapshot(sessionId).values;
-  return { permissionMode: values.permissionMode as PermissionMode, sessionGrants: values.sessionGrants as SessionFacts["sessionGrants"], metadata: values.metadata as SessionFacts["metadata"], todos: (values.todos ?? []) as SessionFacts["todos"], delegations: values.delegations as SessionFacts["delegations"], activity: values.sessionStats as SessionFacts["activity"], usage: values.providerUsage as SessionFacts["usage"], pendingInbox: values.pendingInbox as SessionFacts["pendingInbox"] };
+  return { modelSelection: values.modelSelection as SessionFacts["modelSelection"], permissionMode: values.permissionMode as PermissionMode, sessionGrants: values.sessionGrants as SessionFacts["sessionGrants"], metadata: values.metadata as SessionFacts["metadata"], todos: (values.todos ?? []) as SessionFacts["todos"], delegations: values.delegations as SessionFacts["delegations"], activity: values.sessionStats as SessionFacts["activity"], usage: values.providerUsage as SessionFacts["usage"], pendingInbox: values.pendingInbox as SessionFacts["pendingInbox"] };
 }
 
 export function projectPermissionMode(events: readonly SessionEventEnvelopeV1[]): PermissionMode {

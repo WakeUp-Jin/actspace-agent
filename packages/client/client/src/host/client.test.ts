@@ -1,3 +1,4 @@
+import { HOST_LIMITS, HOST_PROTOCOL } from "@actspace/shared/host-protocol";
 import { expect, it } from "vitest";
 import { HostClient, type HostSocket } from "./client.js";
 class Socket implements HostSocket {
@@ -12,7 +13,7 @@ class Socket implements HostSocket {
 it("refuses a changed Host identity before transmitting credentials", async () => {
   const socket = new Socket(), client = new HostClient(socket);
   const authentication = client.authenticate({ expectedHostId: "known", token: "secret" });
-  socket.reply({ protocol: "actspace-host/1", hostId: "other", epoch: "e" });
+  socket.reply({ protocol: HOST_PROTOCOL, programVersion: "2", state: "ready", limits: HOST_LIMITS, capabilities: { "auth.resume": 1, "sessions.observe": 1, "sessions.page": 1, "payloads.read": 1 }, hostId: "other", epoch: "e" });
   await expect(authentication).rejects.toThrow("identity changed");
   expect(socket.sent.join("")).not.toContain("secret");
 });
@@ -39,16 +40,83 @@ it("reassembles paged replies while delivering notifications in wire order", asy
   }
   const socket = new PagedSocket(), client = new HostClient(socket);
   const auth = client.authenticate({ token: "test" });
-  socket.reply({ protocol: "actspace-host/1", hostId: "h", epoch: "e" });
+  socket.reply({ protocol: HOST_PROTOCOL, programVersion: "2", state: "ready", limits: HOST_LIMITS, capabilities: { "auth.resume": 1, "sessions.observe": 1, "sessions.page": 1, "payloads.read": 1 }, hostId: "h", epoch: "e" });
   await Promise.resolve(); socket.reply({ hostId: "h", deviceId: "d" }); await auth;
   const received: number[] = []; client.subscribe(event => received.push(event.cursor));
+  const observe = client.call("sessions.observe", { sessionId: "s" });
+  socket.reply({ epoch: "e", sourceHostId: "h", sourceEpoch: "e", generation: 1, subscriptionId: "s", cursor: 0, snapshot: {} }); await observe;
   const pending = client.call("sessions.page", { sessionId: "s" });
   const requestId = JSON.parse(socket.sent.at(-1)!).id;
   const text = "中文🙂".repeat(200000);
   socket.payload("reply", { jsonrpc: "2.0", id: requestId, result: { text } });
-  socket.payload("event", { jsonrpc: "2.0", method: "host.event", params: { epoch: "e", subscriptionId: "s", cursor: 1, value: { text } } });
-  socket.emit("message", { data: JSON.stringify({ jsonrpc: "2.0", method: "host.event", params: { epoch: "e", subscriptionId: "s", cursor: 2, value: {} } }) });
+  socket.payload("event", { jsonrpc: "2.0", method: "host.event", params: { epoch: "e", sourceHostId: "h", sourceEpoch: "e", generation: 1, subscriptionId: "s", cursor: 1, value: { kind: "live", event: { sessionId: "s", agentRunId: "r", turnId: "t", kind: "run-state", message: text } } } });
+  socket.emit("message", { data: JSON.stringify({ jsonrpc: "2.0", method: "host.event", params: { epoch: "e", sourceHostId: "h", sourceEpoch: "e", generation: 1, subscriptionId: "s", cursor: 2, value: { kind: "session-changed" } } }) });
   expect(await pending).toEqual({ text });
   await new Promise(resolve => setTimeout(resolve, 20));
   expect(received).toEqual([1, 2]); client.close();
+});
+
+it("authenticates locally, checks both subscription generations and discards retired notifications", async () => {
+  const socket = new Socket(), client = new HostClient(socket);
+  const auth = client.authenticate({ localToken: "local" });
+  socket.reply({ protocol: HOST_PROTOCOL, programVersion: "2", state: "ready", limits: HOST_LIMITS,
+    capabilities: { "auth.local": 1, "host.observe": 1, "hosts.call": 1, "tasks.submit": 2 }, hostId: "h", epoch: "e" });
+  await Promise.resolve();
+  expect(JSON.parse(socket.sent[1]!)).toMatchObject({ method: "auth.local", params: { token: "local" } });
+  socket.reply({ hostId: "h", deviceId: "local" }); await auth;
+  await expect(client.call("tasks.submit")).rejects.toMatchObject({ kind: "MISSING_CAPABILITY" });
+  const outer = { epoch: "e", sourceEpoch: "e", sourceHostId: "h", subscriptionId: "outer", generation: 1, cursor: 0 };
+  const inner = { epoch: "e", sourceEpoch: "upstream", sourceHostId: "remote", subscriptionId: "inner", generation: 2, cursor: 4 };
+  const observe = client.call("host.observe"); socket.reply({ ...outer, snapshot: {} }); await observe;
+  const forward = client.call("hosts.call", { hostId: "remote", method: "sessions.observe", params: { sessionId: "s" } });
+  socket.reply({ ...inner, snapshot: {} }); await forward;
+  const received: number[] = []; const kinds: string[] = [];
+  client.subscribe(event => {
+    received.push(event.cursor);
+    if (event.value.kind === "hostEvent") kinds.push(event.value.payload.event.value.kind);
+  });
+  const emit = (cursor: number, change = {}) => socket.emit("message", { data: JSON.stringify({ jsonrpc: "2.0", method: "host.event", params: {
+    ...outer, cursor, value: { kind: "hostEvent", payload: { hostId: "remote", event: { ...inner, cursor: cursor + 4, value: { kind: "session-changed" }, ...change } } }
+  } }) });
+  const agent = { schemaVersion: 1, id: "agt_main", name: "Main", description: "", avatar: 1, model: null,
+    scope: "global", origin: "builtin", createdAt: "2026-12-12T01:00:00.000Z" };
+  const changed = (record: unknown) => ({ value: { kind: "agentsChanged", payload: { type: "change", change: { type: "updated", agent: record } } } });
+  for (const value of [
+    { kind: "desk-calls", calls: [{}] },
+    { kind: "approvals", sessionId: "s", requests: [{ sessionId: "s", callId: "c", requestId: "r" }] },
+    { kind: "tasks", snapshot: { sessionId: "s", paused: false, revision: 1, tasks: [{}], queue: [], runs: [] } },
+    { kind: "projection", update: { sessionId: "s", throughJournalSeq: 1, event: {}, values: {} } },
+    { kind: "spaceChanged", payload: { type: "change", spaceId: "sp", change: { type: "message", entry: {} } } },
+    { kind: "englishLearningStateChanged", payload: { enabled: false, revision: 1, promptStatus: "off", speechStatus: "idle" } },
+    { kind: "hostsChanged", payload: [{ id: "remote" }] },
+    { kind: "hostHandsChanged", payload: [null] },
+    { kind: "hostPairingProgress", payload: { requestId: "r", stage: "unknown", state: "completed", elapsedMs: [] } },
+    { kind: "hostModelProgress", payload: { requestId: "r", stage: "restart", state: "completed", elapsedMs: [] } },
+    { kind: "hostUploadProgress", payload: { sessionId: "s", submissionId: "one", bytes: 1, total: 1, state: "unknown" } },
+  ]) emit(2, { value });
+  emit(10, changed(agent));
+  emit(9, { generation: 1 }); emit(8, { sourceEpoch: "old" }); emit(7, { sourceHostId: "wrong" });
+  emit(6, { value: { kind: "live", event: {} } }); emit(5, { value: { kind: "approvals", requests: [] } });
+  emit(2); emit(3, { cursor: 6 }); emit(4); emit(5, changed({ ...agent, runnable: false }));
+  emit(6, { value: { kind: "tasks", snapshot: { sessionId: "s", paused: false, revision: 1, tasks: [], queue: [], runs: [] } } });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  const release = client.call("hosts.call", { hostId: "remote", method: "sessions.unobserve", params: { subscriptionId: "inner", generation: 2 } });
+  socket.reply({}); await release; emit(7);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(received).toEqual([2, 4, 5, 6]);
+  expect(kinds).toEqual(["session-changed", "session-changed", "agentsChanged", "tasks"]);
+  client.close();
+});
+
+it("only classifies declared Host error kinds as protocol errors", async () => {
+  const socket = new Socket(), client = new HostClient(socket);
+  const request = (kind: string) => {
+    const promise = client.call("host.hello");
+    socket.emit("message", { data: JSON.stringify({ jsonrpc: "2.0", id: JSON.parse(socket.sent.at(-1)!).id,
+      error: { message: "rejected", data: { kind, retryable: true } } }) });
+    return promise;
+  };
+  await expect(request("CONFLICT")).rejects.toMatchObject({ kind: "CONFLICT", retryable: true });
+  await expect(request("undeclared")).rejects.not.toHaveProperty("kind");
+  client.close();
 });

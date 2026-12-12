@@ -12,7 +12,7 @@ kind: "package-group"
 | 包 | 角色 | 类别 | 默认 | 职责 |
 | --- | --- | --- | --- | --- |
 | `desktop-app` | 实现 | 全局 | 开 | 桌面接线：桌面端的会话与界面接口、会话标题、文本补全；提供 `desktop.app`，带桌面形态的应用 Bundle（`DESKTOP_APP_BUNDLE`） |
-| `agent-host` | 实现 | 全局 | 开 | 远程 Host：传输层、认证、订阅、文件与上传，让手机和网页连接这台电脑上的 Agent；提供 `host.application` |
+| `agent-host` | 实现 | 全局 | 开 | 独立服务的传输层、认证、设置、恢复、订阅、文件与上传，供桌面、手机和网页连接；提供 `host.application` |
 | `headless` | 实现 | 全局 | 开 | 命令行运行：一次提交、等待完成，输出结果；提供 `headless.runner` |
 
 ## 包之间怎么连

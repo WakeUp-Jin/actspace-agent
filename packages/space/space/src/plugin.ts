@@ -1,3 +1,5 @@
+import { METHODS, type Registry } from "@actspace/host-methods";
+import { registerSpace } from "./host.js";
 import { AgentApplication, APPLICATION_AGENT_RUNTIME_VIEW, APPLICATION_SESSIONS_VIEW } from "@actspace/agent-service";
 import {
   containNotification,
@@ -57,21 +59,17 @@ export async function apply(ctx: CordisContext): Promise<void> {
         (await application.createMainSession(undefined, workDir, "agent", worktree, undefined, ownership)).sessionId,
       open: async (id) => sessions.getOpen(id) ?? (await sessions.resume(id)),
       prepare: async (session, model) => {
-        const owner = sessions.snapshot(session).ownerAgentId;
-        if (owner) {
-          const agent = await roster.get(owner);
-          if (!agent) throw new Error(`Space session owner ${owner} no longer exists.`);
-          model = agent.model;
-        }
+        if (!model) return runs.configure(session.header.sessionId, { model: null });
         const {
           model: _oldModel,
+          connectionId: _oldConnection,
           thinkingEnabled: _oldThinking,
           reasoningEffort: _oldEffort,
           ...configuration
         } = runs.configuration(session.header.sessionId);
-        runs.configure(session.header.sessionId, {
+        await runs.configure(session.header.sessionId, {
           ...configuration,
-          ...(model ? { model: model.model } : {}),
+          model: model.model, ...(model.connectionId ? { connectionId: model.connectionId } : {}),
           ...(model?.thinking
             ? {
                 thinkingEnabled: model.thinking !== "off",
@@ -145,6 +143,9 @@ export async function apply(ctx: CordisContext): Promise<void> {
     "space",
   );
   await service.ready();
+  const registry = getService(ctx, serviceView<Registry>(METHODS));
+  if (registry) removes.push(registerSpace(registry, service, board, id =>
+    requireService(ctx, serviceView<{ getSpaceUsage(id: string): Promise<import("@actspace/shared").SpaceUsageStats> }>("stats.read-model"), "Space usage").getSpaceUsage(id)));
   provideService(ctx, SPACE_SERVICE, service);
   // A caller can explicitly start recovery after Host mount. Calls during mount never inject agent.runtime.
   if (getService(ctx, APPLICATION_AGENT_RUNTIME_VIEW)) await service.start();

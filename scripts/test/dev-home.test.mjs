@@ -58,7 +58,7 @@ test("blank env values are treated as unset", () => {
   });
 });
 
-test("first use copies settings, secrets and workspaces only", async () => {
+test("first use copies preferences and workspaces only", async () => {
   await withTempRoot(async (root) => {
     const realHome = join(root, "real");
     const devHome = join(root, "dev");
@@ -71,14 +71,14 @@ test("first use copies settings, secrets and workspaces only", async () => {
 
     const copied = await seedDevHome({ devHome, realHome });
 
-    assert.deepEqual(copied, ["settings.json", "secrets.json", "workspaces.json"]);
-    assert.deepEqual((await readdir(devHome)).sort(), ["secrets.json", "settings.json", "workspaces.json"]);
+    assert.deepEqual(copied, ["settings.json", "workspaces.json"]);
+    assert.deepEqual((await readdir(devHome)).sort(), ["settings.json", "workspaces.json"]);
     assert.equal(await readFile(join(devHome, "settings.json"), "utf8"), '{"a":1}');
     assert.equal(await readFile(join(devHome, "workspaces.json"), "utf8"), "[]");
   });
 });
 
-test("secrets.json is 0600 and the dev home is 0700", { skip: process.platform === "win32" }, async () => {
+test("credentials stay isolated and the dev home is 0700", { skip: process.platform === "win32" }, async () => {
   await withTempRoot(async (root) => {
     const realHome = join(root, "real");
     const devHome = join(root, "dev");
@@ -87,7 +87,7 @@ test("secrets.json is 0600 and the dev home is 0700", { skip: process.platform =
 
     await seedDevHome({ devHome, realHome });
 
-    assert.equal((await stat(join(devHome, "secrets.json"))).mode & 0o777, 0o600);
+    await assert.rejects(stat(join(devHome, "secrets.json")), { code: "ENOENT" });
     assert.equal((await stat(devHome)).mode & 0o777, 0o700);
   });
 });

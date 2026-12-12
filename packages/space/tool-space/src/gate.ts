@@ -3,6 +3,7 @@ import type { SessionSpaceRef, SpaceRole } from "@actspace/shared";
 /** 一条会话能不能用 Space 的工具和提示，以及能用哪些。没有 `space` 文件头的会话什么都没有。 */
 export type SpaceToolPlan = {
   readonly active: boolean;
+  readonly visitor?: boolean;
   readonly spaceId?: string;
   readonly role?: SpaceRole;
   /** 这条会话能看到的工具名。E 加消息工具、F 加看板和订阅工具时，在 `SPACE_TOOL_NAMES` 里按角色登记。 */
@@ -40,7 +41,7 @@ export const COORDINATOR_ONLY_TOOLS: ReadonlySet<string> = new Set([
 
 /**
  * 读自己记录的工具：不属于 Space，按会话有没有 `ownerAgentId` 放开（包括不在 Space 里的 Agent 直聊）。
- * 底座会话没有归属，所以没有它。
+ * 默认实例沿用底座组合，不开放历史工具。
  */
 export const HISTORY_TOOL_NAME = "session_history";
 

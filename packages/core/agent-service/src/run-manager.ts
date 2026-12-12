@@ -7,7 +7,7 @@ import { RunBudget } from "./execution-budget.js";
 import type { TaskLedger } from "./task-ledger.js";
 
 export const RUN_FACTORY_SERVICE = "agent.run-factory";
-export type ExecutionConfiguration = { readonly durationMs?: number; readonly deadline?: number; readonly mode: RuntimeAgentMode; readonly model?: string; readonly thinkingEnabled?: boolean; readonly reasoningEffort?: import("@actspace/shared").ModelReasoningEffort; readonly selectedSkillIds?: readonly string[] };
+export type ExecutionConfiguration = { readonly durationMs?: number; readonly deadline?: number; readonly mode: RuntimeAgentMode; readonly model?: string; readonly connectionId?: string; readonly permissionMode?: "default" | "auto-review" | "full-access"; readonly thinkingEnabled?: boolean; readonly reasoningEffort?: import("@actspace/shared").ModelReasoningEffort; readonly selectedSkillIds?: readonly string[] };
 export type RunExecutionResult = { readonly outcome: RunOutcome; readonly value: RuntimeJsonValue };
 /** Structural port: factory implementations do not depend on the concrete default Loop. */
 export interface RunInstance {
@@ -47,7 +47,8 @@ export type RunManagerOptions = {
   readonly operationForTask?: (task: TaskRecord) => ((signal: AbortSignal) => Promise<RuntimeJsonValue | void>) | undefined;
   readonly runIdForTask?: (task: TaskRecord) => string | undefined;
   readonly acquire: (harnessId: string, signal?: AbortSignal) => RunLease | Promise<RunLease>;
-  readonly readConfiguration: () => ExecutionConfiguration | Promise<ExecutionConfiguration>;
+  readonly captureConfiguration?: () => Promise<ExecutionConfiguration>;
+  readonly readConfiguration: (task?: TaskRecord) => ExecutionConfiguration | Promise<ExecutionConfiguration>;
   /** Undelivered background notifications in the Session Inbox. */
   readonly hasPendingNotifications?: () => boolean;
   readonly onFailure?: (error: unknown) => void;
@@ -90,7 +91,9 @@ export class SessionRunManager {
     const userMessage = !isBackgroundWake(content);
     if (userMessage) this.#wakeFailures = 0;
     // A new user message after a stop/failure runs at once; stale queued work keeps the pause.
-    const receipt = await this.ledger.submit(submissionId, content, continuationOf, { resumeWhenIdle: userMessage && !this.#active && !this.#maintenance });
+    const configuration = this.options.captureConfiguration && !this.ledger.snapshot().tasks.some(item => item.submissionId === submissionId)
+      ? await this.options.captureConfiguration() : undefined;
+    const receipt = await this.ledger.submit(submissionId, content, continuationOf, { configuration, resumeWhenIdle: userMessage && !this.#active && !this.#maintenance });
     this.kick();
     return receipt;
   }
@@ -110,7 +113,7 @@ export class SessionRunManager {
     // Gate scheduling until the pause is durable, even if the Run finishes during its flush.
     this.#stopsPending++;
     try {
-      try { await this.ledger.pause(); }
+      try { await this.ledger.stop(active.taskId, active.runId); }
       catch (error) {
         active.controller.abort("host-stop");
         throw error;
@@ -162,10 +165,20 @@ export class SessionRunManager {
     if (snapshot.paused && !this.#resumeWakePending) return;
     const resumeWhenIdle = this.#resumeWakePending;
     this.#resumeWakePending = false;
-    return this.#waking = this.ledger.submit(`background-wake:${randomUUID()}`, { kind: BACKGROUND_WAKE_KIND }, null, { resumeWhenIdle })
-      .then(() => { this.kick(); })
-      .catch(error => { try { this.options.onFailure?.(error); } catch { /* observer */ } })
+    return this.#waking = this.#submitWake(resumeWhenIdle)
+      .catch(error => {
+        this.#wakeFailures++;
+        try { this.options.onFailure?.(error); } catch { /* observer */ }
+      })
       .finally(() => { this.#waking = undefined; void this.wake(); });
+  }
+
+  async #submitWake(resumeWhenIdle: boolean): Promise<void> {
+    const configuration = this.options.captureConfiguration ? await this.options.captureConfiguration() : undefined;
+    // A user submission or stop while resolving the binding wins this slot.
+    if (this.#active || this.#stopsPending || this.#closed || this.ledger.snapshot().queue.length || this.options.canStart?.() === false) return;
+    await this.ledger.submit(`background-wake:${randomUUID()}`, { kind: BACKGROUND_WAKE_KIND }, null, { resumeWhenIdle, configuration });
+    this.kick();
   }
 
   /** Called after queue edits or initial acceptance; never blocks an acceptance receipt. */
@@ -220,7 +233,7 @@ export class SessionRunManager {
     let executing = false;
     let acquiring = false;
     try {
-      const beforeAcquire = await this.options.readConfiguration();
+      const beforeAcquire = await this.options.readConfiguration(task);
       signal.throwIfAborted();
       if (beforeAcquire.deadline !== undefined && beforeAcquire.deadline <= Date.now()) {
         await this.ledger.startOperation(task.taskId);
@@ -231,7 +244,7 @@ export class SessionRunManager {
       lease = await this.options.acquire(typeof this.options.harnessId === "function" ? this.options.harnessId() : this.options.harnessId, signal);
       acquiring = false;
       signal.throwIfAborted();
-      const configuration = snapshotSessionJson(await this.options.readConfiguration());
+      const configuration = snapshotSessionJson(await this.options.readConfiguration(task));
       signal.throwIfAborted();
       if (configuration.deadline !== undefined && configuration.deadline <= Date.now()) {
         await this.ledger.startOperation(task.taskId);
@@ -279,7 +292,7 @@ export class SessionRunManager {
       try { await instance?.dispose(); } catch (error) { fatal = true; errors.push(error); result = { outcome: "failed", value: null }; }
       if (started) {
         try { await this.ledger.finish(runId, result.outcome, result.value); } catch (error) { fatal = true; errors.push(error); }
-      } else if (signal.aborted && !this.ledger.blocked) {
+      } else if (signal.aborted && signal.reason !== "host-shutdown" && signal.reason !== "host-stop" && !this.ledger.blocked) {
         try { await this.ledger.pause(); } catch (error) { fatal = true; errors.push(error); }
       }
       try { await lease?.release(); } catch (error) { fatal = true; errors.push(error); }

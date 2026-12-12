@@ -18,3 +18,9 @@ export class HostLiveOutput {
   }
   clear(sessionId: string, runId: string) { this.#buffer.clear(sessionId, runId); }
 }
+
+/** Inject as the tool environment's reportProgress. O(1) per update plus current observers. */
+export function createToolProgressReporter(observations: Pick<import("./observation.js").HostObservations, "publish">) {
+  return (update: Omit<import("@actspace/shared/host-protocol").HostToolProgress, "kind">) =>
+    observations.publish(update.sessionId, { kind: "live", event: { ...update, kind: "tool-progress" } });
+}

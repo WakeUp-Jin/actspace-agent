@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, realpath, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { processStartedAt } from "./process-start.js";
 import { join } from "node:path";
 import { SessionError } from "@actspace/session-journal";
 
@@ -7,6 +8,8 @@ export type SessionWriterLeaseOwner = {
   readonly sessionId: string;
   readonly runtimeId: string;
   readonly pid: number;
+  readonly sessionDir: string;
+  readonly startedAt: number;
   readonly nonce: string;
   readonly acquiredAt: string;
   readonly heartbeatAt: string;
@@ -19,6 +22,7 @@ export type AcquireWriterLeaseOptions = {
   readonly pid?: number;
   readonly heartbeatMs?: number;
   readonly now?: () => Date;
+  readonly processStartedAt?: typeof processStartedAt;
   readonly isProcessAlive?: (pid: number) => boolean;
 };
 
@@ -51,30 +55,37 @@ export class SessionWriterLease {
     const recoveryDir = join(options.sessionDir, "recovery");
     await mkdir(options.sessionDir, { recursive: true });
     await mkdir(recoveryDir, { recursive: true });
+    const sessionDir = await realpath(options.sessionDir);
+    const started = options.processStartedAt ?? processStartedAt;
+    const startedAt = started(pid);
+    if (!startedAt) throw new SessionError("SESSION_WRITER_LOCKED", "Cannot identify writer.");
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const stamp = now().toISOString();
-      const owner: SessionWriterLeaseOwner = Object.freeze({ sessionId: options.sessionId, runtimeId: options.runtimeId, pid, nonce: randomUUID(), acquiredAt: stamp, heartbeatAt: stamp });
+      const owner: SessionWriterLeaseOwner = Object.freeze({ sessionId: options.sessionId, runtimeId: options.runtimeId, sessionDir, pid, startedAt, nonce: randomUUID(), acquiredAt: stamp, heartbeatAt: stamp });
       try {
-        await mkdir(lockDir);
-        await writeFile(ownerPath, `${JSON.stringify(owner)}\n`, { encoding: "utf8", flag: "wx", mode: 0o600 });
+        await mkdir(lockDir, { mode: 0o700 });
+        await writeFile(ownerPath, `${JSON.stringify(owner)}\n`, { encoding: "utf8", flag: "wx", flush: true, mode: 0o600 });
         return new SessionWriterLease(options, owner);
       } catch (error) {
         const code = errorCode(error);
-        if (code !== "EEXIST") {
-          await rm(lockDir, { recursive: true, force: true }).catch(() => undefined);
-          throw error;
-        }
-        const existing = await readOwner(ownerPath);
-        // 只看持有进程是否还在：进程退出后立即接管，不等心跳过期。重启 dev / 应用时新进程常在旧进程退出后
-        // 几秒内启动，等 30 秒会让选择存储和会话一直锁着，排队任务被暂停。
+        if (code !== "EEXIST") throw error;
+        const conflict = () => new SessionError("SESSION_WRITER_LOCKED", `Writer identity conflict for ${options.sessionId}.`);
+        const existing = await readOwner(ownerPath).catch(() => { throw conflict(); });
+        if (existing.sessionDir !== sessionDir || existing.sessionId !== options.sessionId ||
+            !/^[0-9a-f-]{36}$/.test(existing.nonce) || !Number.isSafeInteger(existing.startedAt) ||
+            existing.startedAt < 1 || existing.pid <= 0) throw conflict();
         if ((options.isProcessAlive ?? defaultProcessAlive)(existing.pid)) {
-          throw new SessionError("SESSION_WRITER_LOCKED", `Session ${options.sessionId} is owned by runtime ${existing.runtimeId} pid ${existing.pid}.`);
+          const actual = started(existing.pid);
+          if (!actual || actual === existing.startedAt) throw new SessionError("SESSION_WRITER_LOCKED", `Session ${options.sessionId} owned by runtime ${existing.runtimeId}.`);
         }
+        // Every contender moves the same nonce to the same nonempty destination. Even a
+        // rename racing the recheck cannot displace the next writer after the first move.
+        if (!sameOwner(existing, await readOwner(ownerPath).catch(() => null))) throw conflict();
         const stalePath = join(recoveryDir, `stale-lock-${existing.nonce}`);
         try {
           await rename(lockDir, stalePath);
         } catch (renameError) {
-          if (["ENOENT", "EEXIST"].includes(errorCode(renameError) ?? "")) continue;
+          if (["ENOENT", "EEXIST", "ENOTEMPTY"].includes(errorCode(renameError) ?? "")) continue;
           throw renameError;
         }
       }
@@ -99,7 +110,7 @@ export class SessionWriterLease {
       if (errorCode(error) !== "ENOENT") throw new SessionError("SESSION_LEASE_LOST", "Session writer lease could not be verified.", error);
       current = null;
     }
-    if (current?.nonce !== this.#owner.nonce) {
+    if (!sameOwner(this.#owner, current)) {
       this.#lost = true;
       this.#stopHeartbeat();
       throw new SessionError("SESSION_LEASE_LOST", "Session writer lease ownership changed.");
@@ -111,7 +122,7 @@ export class SessionWriterLease {
     this.#disposed = true;
     this.#stopHeartbeat();
     const current = await readOwner(this.#ownerPath).catch(() => null);
-    if (current?.nonce === this.#owner.nonce) await rm(this.#lockDir, { recursive: true, force: true });
+    if (sameOwner(this.#owner, current)) await rm(this.#lockDir, { recursive: true, force: true });
   }
 
   /**
@@ -156,10 +167,15 @@ function defaultProcessAlive(pid: number): boolean {
     process.kill(pid, 0);
     return true;
   } catch (error) {
-    return errorCode(error) === "EPERM";
+    return errorCode(error) !== "ESRCH";
   }
 }
 
 function errorCode(error: unknown): string | undefined {
   return error !== null && typeof error === "object" && "code" in error ? String((error as { code?: unknown }).code) : undefined;
+}
+
+function sameOwner(a: SessionWriterLeaseOwner, b: SessionWriterLeaseOwner | null): boolean {
+  return !!b && a.nonce === b.nonce && a.pid === b.pid && a.startedAt === b.startedAt &&
+    a.sessionDir === b.sessionDir && a.sessionId === b.sessionId && a.runtimeId === b.runtimeId;
 }

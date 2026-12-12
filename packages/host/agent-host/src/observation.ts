@@ -1,60 +1,203 @@
 import { randomUUID } from "node:crypto";
-import { HostError, type HostEvent } from "@actspace/shared/host-protocol";
+import {
+  HostError,
+  type HostNotification,
+  type HostObservation,
+  type HostTopicEvent,
+  type SessionTopicEvent,
+} from "@actspace/shared/host-protocol";
+import type { LiveOutputPage } from "@actspace/shared/runtime-v2";
 import type { HostRequestContext } from "./server.js";
 
-type Subscription = { connectionId: string; topic: string; send: (event: HostEvent) => void; close: () => void; ready: boolean; buffer: HostEvent[]; bytes: number };
-/** Snapshot reads retry if their domain changes. Registering happens before the first read. */
+type Output = { runId: string; revision: number };
+type Subscription = {
+  id: string;
+  generation: number;
+  topic: string;
+  connectionId: string;
+  deviceId: string;
+  send(event: HostNotification): void;
+  release?(): void;
+  revision: number;
+  replied: boolean;
+  buffer: HostNotification[];
+  bytes: number;
+  overflow: boolean;
+  baseline?: Output;
+  timer?: ReturnType<typeof setTimeout>;
+};
+type Value = HostNotification["value"];
+
+/** One bounded queue per observation. Work per delta depends on current subscribers, never journal length. */
 export class HostObservations {
   #cursor = 0;
-  readonly #revisions = new Map<string, number>();
+  #generation = 0;
   readonly #subscriptions = new Map<string, Subscription>();
-  constructor(private readonly epoch: string) {}
-  publish(topic: string, value: unknown): void {
-    const cursor = ++this.#cursor; this.#revisions.set(topic, cursor);
-    for (const [subscriptionId, subscription] of this.#subscriptions) {
-      if (subscription.topic !== topic) continue;
-      const event = { subscriptionId, epoch: this.epoch, cursor, value };
-      if (subscription.ready) subscription.send(event);
+  readonly #connections = new Map<string, Set<string>>();
+  readonly #offline = new Set<(deviceId: string) => void>();
+  constructor(
+    readonly epoch: string,
+    readonly hostId: string,
+  ) {}
+
+  publish(topic: string, value: HostTopicEvent | SessionTopicEvent): void {
+    this.#publish(topic, value);
+  }
+  publishTo(connectionId: string, value: HostTopicEvent): void {
+    this.#publish("host", value, (s) => s.connectionId === connectionId);
+  }
+  publishDevice(deviceId: string, value: HostTopicEvent): void {
+    this.#publish("host", value, (s) => s.deviceId === deviceId);
+  }
+  onOffline(listener: (deviceId: string) => void) {
+    this.#offline.add(listener);
+    return () => this.#offline.delete(listener);
+  }
+  #event(s: Subscription, value: Value, cursor: number): HostNotification {
+    return {
+      subscriptionId: s.id,
+      generation: s.generation,
+      epoch: this.epoch,
+      sourceHostId: this.hostId,
+      sourceEpoch: this.epoch,
+      cursor,
+      value,
+    };
+  }
+  #publish(topic: string, value: Value, matches?: (s: Subscription) => boolean) {
+    const cursor = ++this.#cursor;
+    for (const s of this.#subscriptions.values()) {
+      if (s.topic !== topic || (matches && !matches(s)) || s.overflow) continue;
+      s.revision = cursor;
+      const event = this.#event(s, value, cursor);
+      if (s.replied && !s.baseline) s.send(event);
       else {
-        subscription.bytes += Buffer.byteLength(JSON.stringify(event));
-        if (subscription.bytes > 8 * 1024 * 1024) { this.#subscriptions.delete(subscriptionId); subscription.close(); continue; }
-        subscription.buffer.push(event);
+        s.bytes += Buffer.byteLength(JSON.stringify(event));
+        if (s.bytes > 8 * 1024 * 1024 || s.buffer.length >= 4096) this.#overflow(s);
+        else s.buffer.push(event);
       }
     }
   }
-  async observe<T>(topic: string, read: () => Promise<T>, context: HostRequestContext): Promise<{ subscriptionId: string; epoch: string; cursor: number; snapshot: T }> {
-    const subscriptionId = randomUUID();
-    const subscription: Subscription = { close: () => context.close?.(), topic, connectionId: context.connectionId, send: event => context.notify("host.event", event), ready: false, buffer: [], bytes: 0 };
-    this.#subscriptions.set(subscriptionId, subscription);
-    context.onClose(() => { this.#subscriptions.delete(subscriptionId); });
+  #overflow(s: Subscription) {
+    s.overflow = true;
+    s.buffer.length = 0;
+    this.#flush(s);
+  }
+  #flush(s: Subscription) {
+    if (!s.replied || !this.#subscriptions.has(s.id)) return;
+    if (s.overflow) {
+      this.#remove(s);
+      s.send(this.#event(s, { kind: "resync-required", reason: "overflow" }, ++this.#cursor));
+    } else if (!s.baseline) {
+      clearTimeout(s.timer);
+      for (const event of s.buffer) s.send(event);
+      s.buffer = [];
+      s.bytes = 0;
+    }
+  }
+  /** A page is visible only after the JSON-RPC reply. Other connections advance independently. */
+  outputSent(sessionId: string, page: LiveOutputPage, context: HostRequestContext) {
+    const waiting = [...this.#subscriptions.values()].filter(
+      (s) =>
+        s.connectionId === context.connectionId &&
+        s.topic === sessionId &&
+        s.baseline?.runId === page.runId &&
+        page.next >= s.baseline.revision,
+    );
+    context.afterReply(() => {
+      for (const s of waiting) {
+        delete s.baseline;
+        this.#flush(s);
+      }
+    });
+  }
+  async observe<T>(
+    topic: string,
+    read: () => Promise<T>,
+    context: HostRequestContext,
+    options: { output?(snapshot: T): Output | null; release?(): void } = {},
+  ): Promise<HostObservation<T>> {
+    const id = randomUUID(),
+      { connectionId, deviceId } = context;
+    const s: Subscription = {
+      id,
+      connectionId,
+      deviceId,
+      topic,
+      generation: ++this.#generation,
+      send: (event) => context.notify("host.event", event),
+      release: options.release,
+      revision: 0,
+      replied: false,
+      overflow: false,
+      buffer: [],
+      bytes: 0,
+    };
+    this.#subscriptions.set(id, s);
+    const ids = this.#connections.get(connectionId);
+    if (ids) ids.add(id);
+    else {
+      this.#connections.set(connectionId, new Set([id]));
+      context.onClose(() => {
+        for (const key of this.#connections.get(connectionId) ?? []) this.unobserve(key, connectionId);
+        this.#connections.delete(connectionId);
+      });
+    }
     try {
       for (let attempt = 0; attempt < 8; attempt++) {
-        const before = this.#revisions.get(topic) ?? 0;
+        const before = s.revision;
         const snapshot = await read();
-        if (!this.#subscriptions.has(subscriptionId)) throw new HostError("LIMIT_EXCEEDED", "Observation buffer exceeded or connection closed", true);
-        if (before !== (this.#revisions.get(topic) ?? 0)) continue;
-        const cursor = this.#cursor;
-        subscription.buffer = []; subscription.bytes = 0;
+        if (!this.#subscriptions.has(id) || s.overflow)
+          throw new HostError("LIMIT_EXCEEDED", "Observation expired; resubscribe", true);
+        if (before !== s.revision) continue;
+        s.buffer = [];
+        s.bytes = 0;
+        const output = options.output?.(snapshot);
+        s.baseline = output && output.revision > 0 ? output : undefined;
+        if (s.baseline) s.timer = setTimeout(() => this.#overflow(s), 60_000).unref();
         context.afterReply(() => {
-          if (!this.#subscriptions.has(subscriptionId)) return;
-          subscription.ready = true;
-          for (const event of subscription.buffer) subscription.send(event);
-          subscription.buffer = []; subscription.bytes = 0;
+          s.replied = true;
+          this.#flush(s);
         });
-        return { subscriptionId, epoch: this.epoch, cursor, snapshot };
+        return {
+          subscriptionId: id,
+          generation: s.generation,
+          epoch: this.epoch,
+          sourceHostId: this.hostId,
+          sourceEpoch: this.epoch,
+          cursor: this.#cursor,
+          snapshot,
+        };
       }
       throw new HostError("CONFLICT", "Session changed during snapshot; retry", true);
-    } catch (error) { this.#subscriptions.delete(subscriptionId); throw error; }
+    } catch (error) {
+      this.#remove(s);
+      throw error;
+    }
   }
-  /** 这个主题现在有没有订阅者（电脑在线的判断依据）。 */
-  hasSubscribers(topic: string): boolean {
-    for (const subscription of this.#subscriptions.values()) if (subscription.topic === topic) return true;
+  hasSubscribers(topic: string, deviceId?: string): boolean {
+    for (const s of this.#subscriptions.values())
+      if (s.topic === topic && (!deviceId || s.deviceId === deviceId)) return true;
     return false;
   }
-  unobserve(id: string, connectionId: string): void {
-    const subscription = this.#subscriptions.get(id);
-    if (subscription && subscription.connectionId !== connectionId) throw new HostError("FORBIDDEN", "Subscription belongs to another connection");
-    this.#subscriptions.delete(id);
+  #remove(s: Subscription) {
+    if (!this.#subscriptions.delete(s.id)) return;
+    this.#connections.get(s.connectionId)?.delete(s.id);
+    clearTimeout(s.timer);
+    s.buffer.length = 0;
+    s.release?.();
+    if (s.topic === "host" && !this.hasSubscribers("host", s.deviceId))
+      for (const notify of this.#offline) notify(s.deviceId);
   }
-  dispose(): void { this.#subscriptions.clear(); }
+  unobserve(id: string, connectionId: string): void {
+    const s = this.#subscriptions.get(id);
+    if (s && s.connectionId !== connectionId)
+      throw new HostError("FORBIDDEN", "Subscription belongs to another connection");
+    if (s) this.#remove(s);
+  }
+  dispose(): void {
+    for (const s of this.#subscriptions.values()) this.#remove(s);
+    this.#connections.clear();
+    this.#offline.clear();
+  }
 }

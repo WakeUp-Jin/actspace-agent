@@ -37,6 +37,9 @@
       "path": "./../../composition/composition/tsconfig.build.json"
     },
     {
+      "path": "./../../connections/connections/tsconfig.build.json"
+    },
+    {
       "path": "./../../context/context-assembly/tsconfig.build.json"
     },
     {
@@ -187,6 +190,9 @@
       "path": "./../../session/session-transcript/tsconfig.build.json"
     },
     {
+      "path": "./../../settings/settings/tsconfig.build.json"
+    },
+    {
       "path": "./../../util/shared/tsconfig.build.json"
     },
     {
@@ -263,6 +269,9 @@
     },
     {
       "path": "./../../web/tool-web/tsconfig.build.json"
+    },
+    {
+      "path": "./../../workspace/workspace/tsconfig.build.json"
     }
   ]
 }

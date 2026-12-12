@@ -62,13 +62,16 @@
 | [`stats-query`](stats-query.md) | Harness 指标查询 | 让 Agent 查询与统计页一致的 Harness 指标；工具：`harness_stats` |  | 下一步生效 |
 | [`plugin-manager`](plugin-manager.md) | 插件编写 | 让 Agent 查看、新增、修改和删除插件；工具：`harness_inspect`、`plugin_edit_start`、`plugin_edit_submit`、`plugin_edit_discard` | `tools.plugin-manager` | 空闲后生效 |
 | [`space-tools`](space-tools.md) | Space 工具 | Space 里 Agent 用的消息、看板和订阅工具；工具：`message_agents`、`add_member`、`suggest_keep`、`board_read`、`board_update`、`assign_task`、`reply_external`、`propose_subscription`、`send_file`、`session_history` | `tools.space`、`context.source.space` | 空闲后生效 |
-| [`space-remote`](space-remote.md) | 服务器 Space 工具 | 服务器上的 Space 成员用的消息、看板和发文件工具，经电脑执行 | `context.source.space-remote` | 空闲后生效 |
+| [`space-remote`](space-remote.md) | 服务器 Space 工具 | 服务器上的 Space 成员用的消息、看板和发文件工具，经电脑执行 | `context.source.space-remote`、`tools.space.visitors` | 空闲后生效 |
 
 ## Host
 
 | 条目 id | 名称 | 做什么 | 提供的服务 | 改动生效 |
 | --- | --- | --- | --- | --- |
 | [`actspace-runtime`](actspace-runtime.md) | 运行时底座 | 启动 ActSpace、装配插件、管理生命周期 | `actspace.runtime` | 重启应用后生效 |
+| [`settings`](settings.md) | 服务设置 | 管理连接、密钥和服务偏好 | `settings.service` | 重启应用后生效 |
+| [`connections`](connections.md) | 服务连接 | 配对、远端会话、Space 成员和手 | `connections.service`、`remote-runner.server-port`、`space.server-port`、`actspace.host.tools.remote-hand` | 重启应用后生效 |
+| [`workspace`](workspace.md) | 工作区和代码审查 | 工作目录、文件、Git 分支与差异 | `workspace.service`、`actspace.host.tools.browser` | 重启应用后生效 |
 | [`session-journal`](session-journal.md) | 会话日志 | 把会话里发生的事按类型记成日志 | `session.journal` | 重启应用后生效 |
 | [`session-persistence`](session-persistence.md) | 会话持久化 | 读写会话日志的统一接口 | `session.store` | 重启应用后生效 |
 | [`session-jsonl`](session-jsonl.md) | 会话文件存储 | 把会话保存为本机的 JSONL 文件 | `session.storage` | 重启应用后生效 |

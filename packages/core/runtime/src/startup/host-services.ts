@@ -54,10 +54,12 @@ export function createRuntimeHostServices(input: RuntimeHostServicesInput): Runt
   const dispose = async () => {
     if (closed) return;
     closed = true;
-    const results = await Promise.allSettled(finalizers.reverse().map(finalize => finalize()));
+    const failures: unknown[] = [];
+    for (const finalize of finalizers.reverse()) {
+      try { await finalize(); } catch (error) { failures.push(error); }
+    }
     resources.clear();
-    const failures = results.filter((result): result is PromiseRejectedResult => result.status === "rejected");
-    if (failures.length) throw new AggregateError(failures.map(result => result.reason), "Host resource cleanup failed.");
+    if (failures.length) throw new AggregateError(failures, "Host resource cleanup failed.");
   };
   return Object.freeze({
     dispose,

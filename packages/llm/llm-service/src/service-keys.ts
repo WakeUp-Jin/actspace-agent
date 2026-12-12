@@ -7,6 +7,7 @@ import type { LlmServiceContract } from "./service.js";
 
 export const LLM_HOST_PORT_ID = "actspace.host.llm" as const;
 export type LlmHostPort = {
+  readonly modelSettings?: import("@actspace/settings").ServiceSettings;
   readonly credentials: CredentialResolver;
   readonly routes: readonly LlmRouteRegistration[];
 };

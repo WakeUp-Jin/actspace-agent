@@ -16,9 +16,10 @@ async function setup() {
 }
 
 describe("built-in engine Agents", () => {
-  it("seeds two global identities on empty startup, visible in list and detail without Harness directories", async () => {
+  it("seeds three global identities on empty startup, visible in list and detail without Harness directories", async () => {
     const { dataRoot, roster, path } = await setup();
     expect(await roster.list()).toMatchObject([
+      { id: "agt_main", name: "ActSpace", scope: "global", origin: "builtin", model: null },
       { id: "agt_claude-code", name: "Claude Code", scope: "global", origin: "builtin", engine: "claude-code" },
       { id: "agt_codex", name: "Codex", scope: "global", origin: "builtin", engine: "codex" },
     ]);
@@ -108,7 +109,7 @@ describe("built-in engine Agents", () => {
     const onObserverError = vi.fn();
     const restarted = new AgentRoster({ dataRoot, onObserverError });
     expect(await restarted.get(ordinary.id)).toBeNull();
-    expect(await restarted.list()).toHaveLength(2);
+    expect(await restarted.list()).toHaveLength(3);
     expect(onObserverError).toHaveBeenCalledWith(expect.objectContaining({ code: "INVALID_ARGUMENT", message: expect.stringContaining(ordinary.id) }));
   });
 });

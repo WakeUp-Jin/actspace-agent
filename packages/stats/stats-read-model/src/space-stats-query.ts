@@ -16,7 +16,7 @@ type Row = Record<string, unknown>;
 const n = (value: unknown): number => typeof value === "number" && Number.isFinite(value) ? value : Number(value ?? 0) || 0;
 
 /** 取这个 Space 的会话（root），再给每个 root 配上它的子智能体会话（link，root 自己也在里面）。 */
-const LINKS = `WITH root(session_id,owner) AS (SELECT session_id,owner_agent_id FROM session_catalog WHERE space_id=?1),
+const LINKS = `WITH root(session_id,owner) AS (SELECT session_id,COALESCE(owner_agent_id,'agt_main') FROM session_catalog WHERE space_id=?1),
   link(session_id,root_id) AS (
     SELECT session_id,session_id FROM root
     UNION

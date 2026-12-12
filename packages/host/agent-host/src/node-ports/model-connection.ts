@@ -1,31 +1,39 @@
 import type { ModelConnectionPort, ResolvedModelConnection } from "@actspace/shared";
-import { resolveEnvModelProvider } from "./env-model-provider.js";
-import { resolveAuthScheme } from "./llm-adapter.js";
-import type { HostConfig } from "../config.js";
+import type { ServiceSettingsV4 } from "@actspace/shared/host-protocol";
+import type { ServiceSettings } from "@actspace/settings";
 
-/** 独立 Host 的默认连接；每次评估时读取环境，不保存凭据。 */
-export function createEnvModelConnectionPort(env: NodeJS.ProcessEnv = process.env): ModelConnectionPort {
-  const resolveModel = async (model: string | undefined): Promise<ResolvedModelConnection | undefined> => {
-    const provider = resolveEnvModelProvider(env);
-    // Environment-only Hosts have no model catalogue; only claim the configured model.
-    if (!model?.trim() || model !== env.LLM_MODEL || !provider.apiKey?.trim()) return undefined;
-    return { model, provider: provider.providerId, api: provider.route, baseUrl: provider.baseUrl, apiKey: provider.apiKey, ...(provider.authScheme ? { authScheme: provider.authScheme } : {}), ...(provider.proxyUrl ? { proxyUrl: provider.proxyUrl } : {}) };
+export type ModelSettings = Pick<ServiceSettings, "current" | "read" | "prepareModels">;
+export function connectionTable({ models }: ServiceSettingsV4, read: (id: string) => string | undefined) {
+  const byKey = new Map<string, ResolvedModelConnection>();
+  for (const def of Object.values(models.definitions)) {
+    if (!def) continue;
+    const installed = models.installed[def.key];
+    if (!installed?.enabled || !installed.connectionId) continue;
+    const id = installed.connectionId;
+    const connection = models.connections[id];
+    const apiKey = read(id);
+    if (!apiKey || !connection?.enabled || !connection.baseUrl) continue;
+    const authScheme = connection.authMode === "auto" ? connection.resolvedAuth : connection.authMode;
+    const proxyUrl = connection.proxy.enabled ? connection.proxy.url : undefined;
+    const entry = Object.freeze({ model: def.apiModel, provider: id, api: connection.protocol ?? def.api, baseUrl: connection.baseUrl,
+      apiKey, ...(authScheme ? { authScheme } : {}), ...(proxyUrl ? { proxyUrl } : {}) });
+    byKey.set(def.key, entry);
+    byKey.set(id + "/" + def.apiModel, entry);
+  }
+  const bindings = models.taskBindings;
+  const main = byKey.get(bindings.defaultChat ?? "");
+  return {
+    byKey, main,
+    resolve(model: string | undefined, routeId?: string) {
+      if (routeId === "utility") return byKey.get(bindings.utility ?? "") ?? main;
+      if (routeId === "auto-review") return byKey.get(bindings.autoReview ?? "") ?? main;
+      if (!model || model === "default") return main;
+      return byKey.get(model) ?? (main?.model === model ? main : [...byKey.values()].find(value => value.model === model));
+    },
   };
-  return Object.freeze({ resolveDefaultModel: () => resolveModel(env.LLM_MODEL), resolveModel });
 }
-
-/** 配置型 Host 和 HostModelRouter 共用默认模型、供应商配置及 Key 环境变量。 */
-export function createHostModelConnectionPort(config: Pick<HostConfig, "providers" | "defaultModel">, env: NodeJS.ProcessEnv = process.env): ModelConnectionPort {
-  const resolveModel = async (requested: string | undefined): Promise<ResolvedModelConnection | undefined> => {
-    if (!requested) return undefined;
-    const providers = [...config.providers].sort((a, b) => Number(config.defaultModel?.startsWith(`${b.id}/`) ?? false) - Number(config.defaultModel?.startsWith(`${a.id}/`) ?? false));
-    for (const provider of providers) {
-      const model = requested.startsWith(`${provider.id}/`) ? requested.slice(provider.id.length + 1) : requested;
-      const apiKey = env[provider.keyEnv], authScheme = resolveAuthScheme(provider, env);
-      if (!provider.models.includes(model) || !apiKey?.trim()) continue;
-      return { model, provider: provider.id, api: provider.type, baseUrl: provider.baseUrl, apiKey, ...(authScheme === undefined ? {} : { authScheme }), ...(env.LLM_PROXY_URL ? { proxyUrl: env.LLM_PROXY_URL } : {}) };
-    }
-    return undefined;
-  };
-  return Object.freeze({ resolveDefaultModel: () => resolveModel(config.defaultModel), resolveModel });
+export function createHostModelConnectionPort(store: ModelSettings): ModelConnectionPort {
+  const current = () => connectionTable(store.current, id => store.read("connection", id));
+  return Object.freeze({ resolveDefaultModel: async () => current().main,
+    resolveModel: async (model: string | undefined) => model ? current().resolve(model) : undefined });
 }

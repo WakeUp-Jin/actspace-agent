@@ -49,3 +49,7 @@ Bash 先执行硬拒绝检查。显式批准后，符合 `command-prefix.ts` 规
 解释器：python、python3、actspace-python、node 运行脚本文件（`python3 run.py …`，脚本路径必须在工作区内）或 `python3 -m <模块>`（pip、ensurepip、venv 除外）时前缀为解释器名；`-c`、`-e`、`-p` 等内联源码和其他前置选项保持单次审批；`--version` / `node -v` 照旧。
 
 cwd 和 workspace 经过 realpath；Runtime 校验 session、agent、audience/version、有效期和前缀，Journal 记录签发、撤销和使用。只有本地 Desktop 主 Agent 开启能力；切换工作区撤销 process 授权。授权可随同一持久化 Session 恢复，不跨新会话或子 Agent。沙箱实现保持不变。
+
+## 命令启动
+
+普通命令和沙箱命令通过同一登记回调启动。前台命令也在执行前登记，超过等待时间转到后台时沿用原记录。进程停止后由宿主清理记录。

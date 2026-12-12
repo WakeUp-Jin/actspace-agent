@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
-import { HostRequestError, SESSION_PANELS, parseHostBusyMessage } from "@actspace/shared/host-protocol";
-import { HostRpc } from "../rpc.js";
+import { HostRequestError, SESSION_PANELS } from "@actspace/shared/host-protocol";
+import { HostRpc, HostMethodRegistry } from "../rpc.js";
 import type { HostRpcOptions } from "../rpc.js";
 import type { HostRequestContext } from "../server.js";
 const WITH_MODEL = { workspaces: [{ id: "main", path: "/workspace" }], providers: [{ id: "p", models: ["m"] }], defaultModel: "p/m" };
@@ -8,8 +8,10 @@ const NO_MODEL = { workspaces: [{ id: "main", path: "/workspace" }], providers: 
 const context: HostRequestContext = { deviceId: "d", connectionId: "c", notify() {}, onClose() {}, afterReply() {} };
 it("keeps ordinary attachments as artifact references instead of exposing Host paths in user text", async () => {
   const submitTask = vi.fn();
-  const rpc = new HostRpc({ state: () => "ready", config: WITH_MODEL, application: { submitTask, taskCommand: async () => ({ snapshot: { tasks: [] } }), inspectSession: async () => ({}) }, uploads: { pin: async () => [{ id: "file", name: "notes.txt" }], resolve: async () => ({ mediaType: "text/plain", path: "/private/host/uploads/file" }) } } as unknown as HostRpcOptions);
+  const rpc = new HostRpc({ state: () => "ready", config: WITH_MODEL, application: { submitTask, taskCommand: async () => ({ snapshot: { tasks: [] } }), inspectSession: async () => ({}) }, uploads: { pin: async () => [{ id: "file", name: "notes.txt", size: 15 }], resolve: async () => ({ mediaType: "text/plain", path: "/private/host/uploads/file" }) } } as unknown as HostRpcOptions);
+  const progress = vi.spyOn(rpc.registry,"publish");
   await rpc.dispatch("tasks.submit", { sessionId: "s", submissionId: "id", content: "read it", uploadIds: ["file"] }, context);
+  expect(progress.mock.calls).toEqual(["submitting","finished"].map(state=>[{kind:"hostUploadProgress",payload:{sessionId:"s",submissionId:"id",bytes:15,total:15,state}},"c"]));
   expect(submitTask.mock.calls[0]?.[2].prepared).toEqual([{ type: "text", text: "read it" }, { type: "artifact", artifact: { artifactId: "file", mediaType: "text/plain" }, label: "notes.txt" }]);
 });
 it("rejects unadvertised model selection, arbitrary paths and new work during maintenance", async () => {
@@ -21,7 +23,8 @@ it("rejects unadvertised model selection, arbitrary paths and new work during ma
   expect(taskCommand).not.toHaveBeenCalled(); state = "draining";
   await expect(rpc.dispatch("tasks.submit", { sessionId: "s", submissionId: "one", content: "hello" }, context)).rejects.toMatchObject({ kind: "MAINTENANCE" });
   expect(submitTask).not.toHaveBeenCalled();
-  await rpc.dispatch("tasks.command", { sessionId: "s", op: "stop", runId: "r" }, context);
+  await expect(rpc.dispatch("tasks.command", { sessionId: "s", op: "stop", runId: "r" }, context)).rejects.toMatchObject({ kind:"MAINTENANCE" });
+  state = "ready"; await rpc.dispatch("tasks.command", { sessionId: "s", op: "stop", runId: "r" }, context);
   expect(taskCommand).toHaveBeenCalledWith({ sessionId: "s", op: "stop", runId: "r" });
 });
 it("validates response ownership before accepting a reference and reuses accepted content without revalidation", async () => {
@@ -48,10 +51,10 @@ it("paginates each workspace and pin group without duplicating the next page", a
   expect(new Set([...first.items, ...second.items].map(item => item.id)).size).toBe(15);
 });
 
-it("revokes a session-owned grant through the typed Host API, including while draining", async () => {
+it("revokes a session-owned grant through the typed Host API when ready", async () => {
   const revokeSessionGrant = vi.fn(async () => {});
   const publish = vi.fn();
-  const rpc = new HostRpc({ state: () => "draining", application: { revokeSessionGrant }, observations: { publish } } as unknown as HostRpcOptions);
+  const rpc = new HostRpc({ state: () => "ready", application: { revokeSessionGrant }, observations: { publish } } as unknown as HostRpcOptions);
   await expect(rpc.dispatch("sessions.revokeGrant", { sessionId: "s1", grantId: "g1" }, context)).resolves.toEqual({ ok: true });
   expect(revokeSessionGrant).toHaveBeenCalledWith("s1", "g1");
   await expect(rpc.dispatch("sessions.revokeGrant", { sessionId: "s1", grantId: "g1", selector: {} }, context)).rejects.toThrow("Unexpected");
@@ -85,6 +88,9 @@ it("passes a rewind and the client's Run id to the application and maps rewind r
     refusal = code;
     await expect(rpc.dispatch("tasks.submit", { sessionId: "s", submissionId: `d-${code}`, content: "x", rewind: { runId: "r", expectedThroughSeq: 1 } }, context)).rejects.toMatchObject({ kind, message: code });
   }
+  const unrelated = new Error("SESSION_BUSY");
+  rewindAndSubmit.mockRejectedValueOnce(unrelated);
+  await expect(rpc.dispatch("tasks.submit", { sessionId: "s", submissionId: "e", content: "edited", rewind: { runId: "r", expectedThroughSeq: 1 } }, context)).rejects.toBe(unrelated);
 });
 
 const hand = (overrides: Record<string, unknown> = {}) => ({
@@ -121,6 +127,7 @@ it("creates a session under an Agent from the roster (ownership goes to createMa
   const bare = new HostRpc(options as unknown as HostRpcOptions);
   await expect(bare.dispatch("sessions.create", { workspaceId: "main", agentId: "agt_known" }, context)).rejects.toMatchObject({ kind: "NOT_FOUND", message: expect.stringContaining("no Agent roster") });
   expect(createMainSession).toHaveBeenCalledTimes(2);
+  expect(taskCommand).not.toHaveBeenCalled();
 });
 
 it("refuses sessions and tasks on a server without a model with NO_MODEL_CONFIGURED, and keeps hand.tools working", async () => {
@@ -143,7 +150,7 @@ it("routes hand.* to the hand service with the calling device, validates paramet
   await expect(rpc.dispatch("hand.call", { sessionId: "s", callId: "c1", turnId: "t", stepId: "p", toolName: "bash", arguments: {}, permissionMode: "default", approved: false, sessionGrant: { suggestionId: "g" } }, context)).rejects.toBeInstanceOf(HostRequestError);
   await expect(rpc.dispatch("hand.evaluate", { sessionId: "s", toolName: "bash", arguments: {}, permissionMode: "yolo" }, context)).rejects.toBeInstanceOf(HostRequestError);
   const without = new HostRpc({ state: () => "ready", config: NO_MODEL, application: {} } as unknown as HostRpcOptions);
-  await expect(without.dispatch("hand.tools", {}, context)).rejects.toMatchObject({ kind: "FORBIDDEN" });
+  await expect(without.dispatch("hand.tools", {}, context)).rejects.toMatchObject({ kind: "MISSING_CAPABILITY" });
 });
 
 it("aborts a waiting hand.result when the connection closes and refuses hand.call while the Host drains", async () => {
@@ -187,67 +194,42 @@ it("reads the sub-agent panel incrementally and starts over after a rewind", asy
   expect(inspectSessionEventsAfter.mock.calls.map(call => call[1])).toEqual([0, 5, 5, 0]);
 });
 
-const NEW_MODEL = { providerId: "deepseek", type: "openai-completions", baseUrl: "https://api.deepseek.com", model: "deepseek-chat", key: "sk-secret" };
-function setModelRpc(overrides: Partial<HostRpcOptions> & { write?: ReturnType<typeof vi.fn> } = {}) {
-  const write = overrides.write ?? vi.fn(async () => ({ ok: true as const })), scheduleStop = vi.fn(), afterReply = vi.fn();
-  const rpc = new HostRpc({ state: () => "ready", config: NO_MODEL, application: {}, modelWriter: { write }, scheduleStop, busy: async () => ({ runs: 0, subagents: 0, background: 0 }), env: { INVOCATION_ID: "unit" }, ...overrides } as unknown as HostRpcOptions);
-  return { rpc, write, scheduleStop, afterReply, ctx: { ...context, afterReply } };
-}
-it("sets, replaces and removes the model through the writer and stops the Host after the reply under systemd", async () => {
-  const { rpc, write, scheduleStop, afterReply, ctx } = setModelRpc();
-  await expect(rpc.dispatch("host.setModel", { model: NEW_MODEL }, ctx)).resolves.toEqual({ restart: "scheduled" });
-  expect(write).toHaveBeenLastCalledWith(NEW_MODEL);
-  expect(scheduleStop).not.toHaveBeenCalled();           // only after the reply went out
-  afterReply.mock.calls[0]![0](); expect(scheduleStop).toHaveBeenCalledOnce();
-  const replacement = { ...NEW_MODEL, providerId: "relay", type: "anthropic-messages", authScheme: "bearer" };
-  await rpc.dispatch("host.setModel", { model: replacement }, ctx);
-  expect(write).toHaveBeenLastCalledWith(replacement);
-  await rpc.dispatch("host.setModel", { model: null }, ctx);
-  expect(write).toHaveBeenLastCalledWith(null);
+it("registers once, withdraws capability on unload and rejects stale calls", async () => {
+  const registry = new HostMethodRegistry();
+  const run = vi.fn(async () => []);
+  const remove = registry.add("skills.list",1,run);
+  expect(() => registry.add("skills.list",1,run)).toThrow(/Duplicate/);
+  const rpc = new HostRpc({registry, state:() => "ready"} as HostRpcOptions);
+  expect(rpc.capabilities()["skills.list"]).toBe(1);
+  await rpc.dispatch("skills.list", {}, context);
+  remove();
+  await expect(rpc.dispatch("skills.list", {}, context)).rejects.toMatchObject({kind:"MISSING_CAPABILITY"});
+  expect(run).toHaveBeenCalledOnce();
+  rpc.dispose();
+  expect(registry.capabilities()).toEqual({});
 });
-it("only writes the configuration and answers manual when the Host is not under systemd", async () => {
-  const { rpc, write, afterReply, ctx } = setModelRpc({ env: {} });
-  await expect(rpc.dispatch("host.setModel", { model: NEW_MODEL }, ctx)).resolves.toEqual({ restart: "manual" });
-  expect(write).toHaveBeenCalledOnce(); expect(afterReply).not.toHaveBeenCalled();
-});
-it("refuses host.setModel with the counts when anything is running, and changes nothing", async () => {
-  const handCalls: (() => void)[] = [];
-  const h = hand({ call: vi.fn(() => new Promise<unknown>(resolve => { handCalls.push(() => resolve({ outcome: "ok" })); })) });
-  for (const [busy, text] of [[{ runs: 2, subagents: 0, background: 0 }, "runs=2 subagents=0 background=0 tools=0"], [{ runs: 0, subagents: 1, background: 0 }, "runs=0 subagents=1 background=0 tools=0"], [{ runs: 0, subagents: 0, background: 3 }, "runs=0 subagents=0 background=3 tools=0"]] as const) {
-    const { rpc, write, ctx } = setModelRpc({ busy: async () => busy });
-    const failure = await rpc.dispatch("host.setModel", { model: NEW_MODEL }, ctx).catch(error => error);
-    expect(failure).toMatchObject({ kind: "CONFLICT", retryable: true });
-    expect(failure.message).toBe(`HOST_BUSY: ${text}`);
-    expect(parseHostBusyMessage(failure.message)).toEqual(busy && { ...busy, tools: 0 });
-    expect(write).not.toHaveBeenCalled();
+it("holds the correct session lease through an asynchronous failure and denies absent capabilities", async () => {
+  const release = vi.fn(), taskCommand = vi.fn(async () => { await Promise.resolve(); expect(release).not.toHaveBeenCalled(); throw Error("failed"); });
+  const rpc = new HostRpc({config:WITH_MODEL,state:() => "ready",application:{taskCommand},acquireSession:async (id:string) => id==="s" ? {release} : undefined} as unknown as HostRpcOptions);
+  for(const sessionId of ["absent","s"]) {
+    await expect(rpc.dispatch("tasks.command",{sessionId,op:"configure",configuration:{model:null}},context)).rejects.toThrow(sessionId==="s" ? /failed/ : /能力/);
   }
-  // A hand tool call in flight counts too, and stops counting once it finishes.
-  const { rpc, write, ctx } = setModelRpc({ hand: h as never });
-  const call = rpc.dispatch("hand.call", { sessionId: "s", callId: "c1", turnId: "t", stepId: "p", toolName: "bash", arguments: {}, permissionMode: "default", approved: true }, ctx);
-  await expect(rpc.dispatch("host.setModel", { model: null }, ctx)).rejects.toThrow("HOST_BUSY: runs=0 subagents=0 background=0 tools=1");
-  expect(write).not.toHaveBeenCalled();
-  handCalls[0]!(); await call;
-  await expect(rpc.dispatch("host.setModel", { model: null }, ctx)).resolves.toEqual({ restart: "scheduled" });
+  expect(taskCommand).toHaveBeenCalledWith({sessionId:"s",op:"configure",configuration:{model:null}});
+  expect(release).toHaveBeenCalledOnce();
 });
-it("passes the writer's validation failure back as the reason, and neither retries nor restarts", async () => {
-  const write = vi.fn(async () => ({ ok: false as const, reason: "Provider requires HTTPS or loopback" }));
-  const { rpc, afterReply, ctx } = setModelRpc({ write });
-  const failure = await rpc.dispatch("host.setModel", { model: { ...NEW_MODEL, baseUrl: "http://example.com" } }, ctx).catch(error => error);
-  expect(failure).toBeInstanceOf(HostRequestError);
-  expect(failure.message).toBe("Invalid model configuration: Provider requires HTTPS or loopback");
-  expect(failure.message).not.toContain("sk-secret"); expect(afterReply).not.toHaveBeenCalled();
-});
-it("validates the host.setModel parameters on the wire, refuses while draining, and is absent without a writer", async () => {
-  const { rpc, write, ctx } = setModelRpc();
-  for (const model of [undefined, "x", { ...NEW_MODEL, extra: 1 }, { ...NEW_MODEL, type: "other" }, { ...NEW_MODEL, key: "" }, { ...NEW_MODEL, key: "a\nb" }, { ...NEW_MODEL, authScheme: "basic" }, { ...NEW_MODEL, model: undefined }]) {
-    await expect(rpc.dispatch("host.setModel", { model }, ctx), JSON.stringify(model)).rejects.toBeInstanceOf(HostRequestError);
+it("checks a named visiting Agent on the receiving roster and preserves both identities",async()=>{
+  const registry=new HostMethodRegistry();
+  let record={id:"agt_a",scope:"global",runnable:true};
+  registry.add("agents.get",1,async()=>({ok:true,value:record}));
+  const createMainSession=vi.fn(async(sessionId:string)=>({sessionId})),recordMember=vi.fn();
+  const rpc=new HostRpc({registry,config:WITH_MODEL,state:()=>"ready",agents:{refuseNewSession:async()=>null},application:{createMainSession},desk:{},observations:{publish(){}},spaceMembers:{record:recordMember}} as unknown as HostRpcOptions);
+  const input={workspaceId:"main",agentId:"agt_a",spaceMember:{spaceId:"sp",spaceName:"Team"}};
+  await rpc.dispatch("sessions.create",input,context);
+  expect(createMainSession.mock.calls[0][5]).toEqual({agentId:"agt_a",space:{spaceId:"sp",role:"worker"}});
+  expect(recordMember).toHaveBeenCalledOnce();
+  for(const patch of [{scope:"local"},{runnable:false},{id:"agt_b"},{origin:"server"},{engine:"codex"}]){
+    record={id:"agt_a",scope:"global",runnable:true,...patch};
+    await expect(rpc.dispatch("sessions.create",input,context)).rejects.toMatchObject({kind:"FORBIDDEN"});
   }
-  await expect(rpc.dispatch("host.setModel", { model: null, other: 1 }, ctx)).rejects.toBeInstanceOf(HostRequestError);
-  expect(write).not.toHaveBeenCalled();
-  const draining = setModelRpc({ state: () => "draining" });
-  await expect(draining.rpc.dispatch("host.setModel", { model: null }, draining.ctx)).rejects.toMatchObject({ kind: "MAINTENANCE" });
-  const bare = new HostRpc({ state: () => "ready", config: NO_MODEL, application: {} } as unknown as HostRpcOptions);
-  await expect(bare.dispatch("host.setModel", { model: null }, context)).rejects.toMatchObject({ kind: "FORBIDDEN" });
-  expect((await bare.dispatch("host.describe", {}, context) as { capabilities: Record<string, unknown> }).capabilities.setModel).toBeUndefined();
-  expect((await rpc.dispatch("host.describe", {}, ctx) as { capabilities: Record<string, unknown> }).capabilities.setModel).toBe(true);
+  expect(createMainSession).toHaveBeenCalledOnce();
 });

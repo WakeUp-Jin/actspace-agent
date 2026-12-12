@@ -67,7 +67,7 @@ export type ApplicationRunService = {
   /** 在一次 Harness 租约内读一个服务；`key` 决定 `inspect` 拿到的类型。 */
   inspectCapability<T, R>(key: ServiceKey<T>, inspect: (service: T | undefined) => R, sessionId?: string): R | Promise<R>;
   configuration(sessionId: string): import("@actspace/shared/runtime-v2").TaskConfiguration;
-  configure(sessionId: string, configuration: import("@actspace/shared/runtime-v2").TaskConfiguration): void;
+  configure(sessionId: string, configuration: import("@actspace/shared/runtime-v2").TaskConfiguration): void | Promise<void>;
   initialize(sessionId: string): Promise<void>;
   run(sessionId: string, input: Omit<RuntimeRunTurnRequest, "sessionId">): Promise<RuntimeRunTurnResponse>;
   isActive(sessionId: string): boolean;
@@ -276,7 +276,7 @@ export class AgentApplication implements AgentApplicationContract {
       if (input.op !== "snapshot" && input.op !== "stop") await service.admit(input.sessionId);
       switch (input.op) {
         case "snapshot": break;
-        case "configure": this.#runs.configure(input.sessionId, input.configuration); break;
+        case "configure": await this.#runs.configure(input.sessionId, input.configuration); break;
         case "designate": await service.designate(input.sessionId, input.taskId, input.runId, input.revision); break;
         case "cancel": await service.cancel(input.sessionId, input.taskId, input.revision); break;
         case "move": await service.move(input.sessionId, input.taskId, input.beforeTaskId, input.revision); break;

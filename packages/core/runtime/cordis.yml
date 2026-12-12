@@ -2,6 +2,12 @@
 - id: actspace-runtime
   name: "@actspace/runtime/cordis"
   inject: [actspace.host]
+- id: settings
+  name: "@actspace/settings/plugin"
+- id: connections
+  name: "@actspace/connections/plugin"
+- id: workspace
+  name: "@actspace/workspace/plugin"
 - id: session-journal
   name: "@actspace/session-journal/plugin"
   inject: [actspace.host.session.codecs]

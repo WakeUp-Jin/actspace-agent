@@ -38,6 +38,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@actspace/settings": "workspace:*",
     "@actspace/shared": "workspace:*",
     "@actspace/cordis-adapter": "workspace:*",
     "ws": "8.23.0",

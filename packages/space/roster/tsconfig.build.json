@@ -13,6 +13,9 @@
       "path": "./../../harness-evolution/harness-repo/tsconfig.build.json"
     },
     {
+      "path": "./../../connections/host-methods/tsconfig.build.json"
+    },
+    {
       "path": "./../../util/shared/tsconfig.build.json"
     }
   ]

@@ -1,7 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { homePath, type SpaceListChange, type SubscriptionChange, type SubscriptionProposal } from "@actspace/shared";
 import { describe, expect, it, vi } from "vitest";
-import { begin, coreEvent, finish, fixture } from "./helpers.js";
+import { sessionFacts } from "../session-state.js";
+import { begin, coreEvent, event, finish, fixture } from "./helpers.js";
 
 const asked = (requestId: string, runId: string) =>
   coreEvent("permission/asked", { requestId, agentRunId: runId, requestedAt: new Date().toISOString() } as never);
@@ -214,6 +215,25 @@ describe("awaitingDecision on the Space list", () => {
 });
 
 describe("has-result survives a restart", () => {
+  it("counts a restart only when the continuation actually starts, once as a wake", async () => {
+    const f = await fixture();
+    const sessionId = f.detail.space.members[0].sessionId;
+    const session = f.handles.get(sessionId)!.session;
+    const prior = await begin(session, false);
+    await finish(session, prior, "interrupted");
+    const taskId = "resume";
+    await event(session, "plugin/actspace.agent-service/task", {
+      op: "restart", sessionId, taskId, submissionId: "restart:" + prior, runId: prior,
+      continuationOf: "original", attempt: 1, messageId: "notice:" + prior, observe: false,
+    });
+    expect(sessionFacts(session).notifications.filter(n => n.wake)).toHaveLength(0);
+    await event(session, "plugin/actspace.agent-service/run", { sessionId, op: "start", runId: "second", taskId });
+    expect(sessionFacts(session).running).toEqual({ id: "second", wake: true });
+    await finish(session, "second", "completed");
+    expect(sessionFacts(session).notifications.filter(n => n.wake)).toMatchObject([{ id: "second", outcome: "done" }]);
+    expect(sessionFacts(session).notifications.filter(n => n.wake)).toHaveLength(1);
+  });
+
   it("keeps 'has result' after restart, clears it on markViewed for good, and a later Run sets it again", async () => {
     const f = await fixture(),
       s = f.detail.space,

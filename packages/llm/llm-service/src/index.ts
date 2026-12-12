@@ -1,3 +1,4 @@
+export { ModelSettingsView } from "./model-settings.js";
 export { manifest } from "./manifest.js";
 export { apply } from "./plugin.js";
 export * from "./activation-lease.js";

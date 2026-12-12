@@ -1,18 +1,15 @@
 import { createSocket } from "node:dgram";
-import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { homedir, networkInterfaces } from "node:os";
 import { isIP } from "node:net";
 import { dirname, join } from "node:path";
 import { resolveRuntimeDataRoot } from "./data-root";
 
-/** Where a server started from the seed keeps its settings: `host.json` and the secrets file `env` in the home directory. */
 export const HOST_CONFIG_FILE = "host.json";
-export const HOST_ENV_FILE = "env";
 export const DEFAULT_LISTEN_PORT = 4317;
 
 export function defaultHostHome(env: NodeJS.ProcessEnv = process.env): string { return resolveRuntimeDataRoot(undefined, env); }
 export function defaultHostConfigPath(env: NodeJS.ProcessEnv = process.env): string { return join(defaultHostHome(env), HOST_CONFIG_FILE); }
-export function defaultHostEnvPath(env: NodeJS.ProcessEnv = process.env): string { return join(defaultHostHome(env), HOST_ENV_FILE); }
 
 /**
  * The default workspace of a fresh server: `~/workspace`, never the home directory itself. The sandbox keeps credential
@@ -21,73 +18,20 @@ export function defaultHostEnvPath(env: NodeJS.ProcessEnv = process.env): string
  */
 export function defaultWorkspacePath(home: string = homedir()): string { return join(home, "workspace"); }
 
-/** The default configuration of a fresh server (design agent-core-seed-and-hand.md 11): no model, so a hand; `~/workspace` as workspace; listening on all interfaces. */
-export function seedHostConfig(options: { workspace?: string } = {}): Record<string, unknown> {
+export function seedHostConfig(options: { workspace?: string; server?: boolean } = {}) {
   return {
-    schemaVersion: 1, dataRoot: ".", listen: { address: "0.0.0.0", port: DEFAULT_LISTEN_PORT }, allowedOrigins: ["*"],
-    workspaces: [{ id: "main", name: "Workspace", path: options.workspace ?? defaultWorkspacePath() }], providers: [],
+    schemaVersion: 1, dataRoot: ".", listen: { address: options.server ? "0.0.0.0" : "127.0.0.1", port: DEFAULT_LISTEN_PORT }, allowedOrigins: options.server ? ["*"] : [],
+    workspaces: [{ id: "main", name: "Workspace", path: options.workspace ?? defaultWorkspacePath() }],
     hand: { permissionCeiling: "default" },
   };
 }
 
 /** `host init`: writes the seed configuration (never over an existing one) and creates its workspace directory, which has to exist before the first command runs. */
-export async function initSeedHome(configPath: string): Promise<void> {
-  const seed = seedHostConfig();
+export async function initSeedHome(configPath: string, options: Parameters<typeof seedHostConfig>[0] = {}): Promise<void> {
+  const seed = seedHostConfig(options);
   await mkdir(dirname(configPath), { recursive: true });
   await writeFile(configPath, `${JSON.stringify(seed, null, 2)}\n`, { flag: "wx", mode: 0o600 });
-  for (const workspace of seed.workspaces as { path: string }[]) await mkdir(workspace.path, { recursive: true });
-}
-
-/** `NAME=value` lines (what systemd's `EnvironmentFile` reads). Blank lines and `#` comments are skipped; one pair of quotes around a value is dropped. */
-export function parseEnvFile(text: string): Record<string, string> {
-  const result: Record<string, string> = {};
-  for (const line of text.split(/\r?\n/)) {
-    const match = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$/.exec(line);
-    if (match === null || line.trimStart().startsWith("#")) continue;
-    const value = match[2]!.trim();
-    result[match[1]!] = /^(["']).*\1$/.test(value) && value.length >= 2 ? value.slice(1, -1) : value;
-  }
-  return result;
-}
-
-export async function readEnvFile(path: string): Promise<Record<string, string>> {
-  try { return parseEnvFile(await readFile(path, "utf8")); } catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return {}; throw error; }
-}
-
-/** Sets `name` in the env file, replacing an earlier line for it, with the owner-only mode secrets need. */
-export async function setEnvFileValue(path: string, name: string, value: string): Promise<void> {
-  if (!/^[A-Z_][A-Z0-9_]*$/.test(name)) throw new Error(`Invalid environment variable name: ${name}`);
-  if (/[\r\n]/.test(value) || value.length === 0) throw new Error("A key must be a single non-empty line.");
-  let lines: string[] = [];
-  try { lines = (await readFile(path, "utf8")).split(/\r?\n/); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
-  while (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
-  const entry = `${name}=${value}`;
-  const index = lines.findIndex(line => new RegExp(`^\\s*${name}\\s*=`).test(line));
-  if (index >= 0) lines[index] = entry; else lines.push(entry);
-  const temp = `${path}.tmp-${process.pid}`;
-  await writeFile(temp, `${lines.join("\n")}\n`, { mode: 0o600 });
-  await chmod(temp, 0o600);
-  await rename(temp, path);
-}
-
-/** Removes `name` from the env file (nothing happens when it, or the file, is not there). */
-export async function removeEnvFileValue(path: string, name: string): Promise<void> {
-  if (!/^[A-Z_][A-Z0-9_]*$/.test(name)) throw new Error(`Invalid environment variable name: ${name}`);
-  let text: string;
-  try { text = await readFile(path, "utf8"); } catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return; throw error; }
-  const pattern = new RegExp(`^\\s*${name}\\s*=`);
-  const lines = text.split(/\r?\n/);
-  const kept = lines.filter(line => !pattern.test(line));
-  if (kept.length === lines.length) return;
-  const temp = `${path}.tmp-${process.pid}`;
-  await writeFile(temp, kept.join("\n"), { mode: 0o600 });
-  await chmod(temp, 0o600);
-  await rename(temp, path);
-}
-
-/** Puts the secrets file's values into `env` where the process has none; the environment the server was started with wins. */
-export async function loadEnvFileInto(path: string, env: NodeJS.ProcessEnv = process.env): Promise<void> {
-  for (const [name, value] of Object.entries(await readEnvFile(path))) if (env[name] === undefined) env[name] = value;
+  for (const workspace of seed.workspaces) await mkdir(workspace.path, { recursive: true });
 }
 
 /** Private, loopback and link-local addresses, and the shared 100.64/10 range cloud providers and carriers use. */

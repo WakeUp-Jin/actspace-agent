@@ -95,6 +95,9 @@
     "@actspace/tool-subagent": "workspace:*",
     "@actspace/headless": "workspace:*",
     "@actspace/desktop-app": "workspace:*",
+    "@actspace/workspace": "workspace:*",
+    "@actspace/connections": "workspace:*",
+    "@actspace/settings": "workspace:*",
     "@actspace/shared": "workspace:*",
     "@actspace/tool-fs-read": "workspace:*",
     "@actspace/tool-fs-search": "workspace:*",
@@ -136,13 +139,13 @@
     "@actspace/subagent-codex": "workspace:*",
     "@actspace/subagent-claude-code": "workspace:*",
     "@actspace/context-texts": "workspace:*",
-    "@actspace/context-files": "workspace:*"
+    "@actspace/context-files": "workspace:*",
+    "esbuild": "0.28.2"
   },
   "devDependencies": {
     "@types/node": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:",
-    "esbuild": "0.28.2",
     "@actspace/session-storage": "workspace:*",
     "@actspace/harness-repo": "workspace:*"
   }

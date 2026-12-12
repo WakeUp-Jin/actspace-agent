@@ -192,3 +192,25 @@ it("lists no Sessions without creating the sessions directory", async () => {
     await expect(access(join(dataRoot, "sessions"))).rejects.toThrow();
   } finally { await storage.close(); await rm(dataRoot, { recursive: true, force: true }); }
 });
+
+it("requires a complete lease, replaces a reused pid, and refuses an unverifiable process", async () => {
+  const { mkdir, readFile } = await import("node:fs/promises");
+  const { SessionWriterLease } = await import("../writer-lease.js");
+  const sessionDir = await mkdtemp(join(tmpdir(), "lease-proof-"));
+  const options = { sessionDir, sessionId: "s", runtimeId: "one", pid: 77, isProcessAlive: () => true };
+  const path = join(sessionDir, ".writer-lock");
+  try {
+    const old = await SessionWriterLease.acquire({ ...options, processStartedAt: () => 1000 });
+    try {
+      await expect(SessionWriterLease.acquire({ ...options, pid: 78, processStartedAt: id => id === 78 ? 2000 : undefined }))
+        .rejects.toMatchObject({code:"SESSION_WRITER_LOCKED"});
+      const fresh = await SessionWriterLease.acquire({ ...options, processStartedAt: () => 2000 });
+      try {
+        await old.dispose();
+        expect(JSON.parse(await readFile(join(path,"owner.json"),"utf8"))).toMatchObject({ pid:77, startedAt:2000 });
+      } finally { await fresh.dispose(); }
+    } finally { await old.dispose(); }
+    await mkdir(path);
+    await expect(SessionWriterLease.acquire({ ...options, processStartedAt: () => 2000 })).rejects.toMatchObject({ code:"SESSION_WRITER_LOCKED" });
+  } finally { await rm(sessionDir,{recursive:true,force:true}); }
+});

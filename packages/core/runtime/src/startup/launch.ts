@@ -27,6 +27,24 @@ export async function deliverRestartNotices(profile: Pick<BootedRuntimeProfile, 
 /** What one startup attempt gets: pass both to `bootProfileRuntime` (`launch`, `hostSelection`). */
 export type LaunchAttempt = { readonly launch: LaunchSelection; readonly hostSelection?: HostSelection };
 
+function filterBundles(selection: StartupSelection, bundles: readonly string[], onSkip?: (name: string) => void): StartupSelection {
+  const removed = new Set(bundles);
+  let hostPatch = selection.hostPatch;
+  let harnessPatch = selection.harnessPatch;
+  // A dependent removed on one side can itself own entries on the other side.
+  for (const name of removed) {
+    for (const side of ["host", "harness"] as const) {
+      const patch = side === "host" ? hostPatch : harnessPatch;
+      if (!patch) continue;
+      const result = withoutBundle(patch, name);
+      if (side === "host") hostPatch = result.patch; else harnessPatch = result.patch;
+      for (const dependent of result.dependents) removed.add(dependent);
+    }
+  }
+  for (const name of removed) onSkip?.(name);
+  return { ...selection, bundles: Object.fromEntries(Object.entries(selection.bundles).filter(([name]) => !removed.has(name))), ...(hostPatch ? { hostPatch } : {}), ...(harnessPatch ? { harnessPatch } : {}) };
+}
+
 /** One-shot CLI runs use only approved state and never record attempts or fallbacks. */
 export async function launchApprovedReadOnly<T>(options: { dataRoot: string; boot: (attempt: LaunchAttempt) => Promise<T>; onSkip: (bundle: string, error: unknown) => void }): Promise<T> {
   let selection = (await readApprovedState(options.dataRoot)).approved;
@@ -41,21 +59,7 @@ export async function launchApprovedReadOnly<T>(options: { dataRoot: string; boo
       const plugin = culprit(error, hostSelection);
       const bundle = Object.keys(selection.bundles).find(name => plugin === `custom.${name}` || text.includes(selection!.bundles[name]!) || text.includes(`bundle "${name}"`));
       if (!bundle) throw error;
-      const removed = new Set([bundle]);
-      let hostPatch = selection.hostPatch;
-      let harnessPatch = selection.harnessPatch;
-      // A dependent removed on one side can itself own entries on the other side.
-      for (const name of removed) {
-        for (const side of ["host", "harness"] as const) {
-          const patch = side === "host" ? hostPatch : harnessPatch;
-          if (!patch) continue;
-          const result = withoutBundle(patch, name);
-          if (side === "host") hostPatch = result.patch; else harnessPatch = result.patch;
-          for (const dependent of result.dependents) removed.add(dependent);
-        }
-      }
-      for (const name of removed) options.onSkip(name, error);
-      selection = { ...selection, bundles: Object.fromEntries(Object.entries(selection.bundles).filter(([name]) => !removed.has(name))), ...(hostPatch ? { hostPatch } : {}), ...(harnessPatch ? { harnessPatch } : {}) };
+      selection = filterBundles(selection, [bundle], name => options.onSkip(name, error));
     }
   }
 }
@@ -76,6 +80,7 @@ export type LaunchOptions<T> = {
   readonly dataRoot: string;
   /** The settings switch: start the built-in Harness and Host only. */
   readonly customDisabled: boolean;
+  readonly disabledBundles?: readonly string[];
   /** Starts the Host with this attempt; throws when it does not start (it cleans up after itself, like `bootProfileRuntime`). */
   readonly boot: (attempt: LaunchAttempt) => Promise<T>;
   /** Runs once the level is settled (a `pending` edit merged or not), e.g. to write restart results into Sessions. */
@@ -149,7 +154,9 @@ export async function launchWithFallback<T>(options: LaunchOptions<T>): Promise<
     try {
       await markTrying(dataRoot, selection.commit, now);
       const modules = await shared();
-      const refreshed = (await refreshSelection({ dataRoot, artifactRoot, sharedModules: modules, typesRoot: options.typesRoot ?? runtimeInstallation().pluginTypesRoot, launch: choice })).launch;
+      const enabled = options.disabledBundles?.length ? filterBundles(selection, options.disabledBundles) : selection;
+      const refreshed = (await refreshSelection({ dataRoot, artifactRoot, sharedModules: modules,
+        typesRoot: options.typesRoot ?? runtimeInstallation().pluginTypesRoot, launch: { ...choice, selection: enabled } })).launch;
       const hostSelection = await loadHostSelection(dataRoot, withoutSkipped(refreshed.selection!, refreshed.skip ?? []));
       attempt = { launch: { ...refreshed, refreshed: true, sharedModules: modules, customDisabled: options.customDisabled }, ...(hostSelection ? { hostSelection } : {}) };
       value = await options.boot(attempt);
@@ -177,7 +184,7 @@ export async function launchWithFallback<T>(options: LaunchOptions<T>): Promise<
     // The Host runs from here on: a failure to record the outcome is reported, never turned into another start.
     try {
       if (choice.level === "pending") pending = await finishPendingEdit({ dataRoot, now }, { ok: true });
-      else await markSucceeded(dataRoot, choice.level, attempt.launch.selection);
+      else await markSucceeded(dataRoot, choice.level, options.disabledBundles?.length ? selection : attempt.launch.selection);
     } catch (error) { options.onError?.(error); }
     return done(value, choice.level, (pending?.status === "applied" ? pending.commit : undefined) ?? attempt.launch.selection?.commit);
   }

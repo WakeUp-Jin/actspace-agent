@@ -31,7 +31,7 @@ it("revokes an unfinished upload without advancing it or affecting another devic
         const listener = (bytes: WebSocket.RawData) => { const value = JSON.parse(bytes.toString()); if (value.id === current) { clearTimeout(timer); ws.off("message", listener); resolve(value); } };
         ws.on("message", listener); ws.send(JSON.stringify({ jsonrpc: "2.0", id: current, method, params }));
       });
-      await call("host.hello", { protocol: "actspace-host/1" });
+      await call("host.hello", { protocol: "actspace-host/2", programVersion: "test", capabilities: {} });
       return { ws, call };
     };
     const first = await connect(), second = await connect();

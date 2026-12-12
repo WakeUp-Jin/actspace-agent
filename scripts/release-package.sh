@@ -109,6 +109,14 @@ if ! pnpm "${deploy_args[@]}" --offline "${deploy_dir}"; then
   pnpm "${deploy_args[@]}" "${deploy_dir}"
 fi
 
+phase "deploy independent Host service"
+pnpm --filter @actspace/agent-cli build
+service_args=(--filter @actspace/agent-cli --prod deploy --legacy)
+if [[ "${platform}" == "windows" ]]; then
+  service_args+=(--config.node-linker=hoisted)
+fi
+pnpm "${service_args[@]}" --offline "${deploy_dir}/service"
+
 phase "bundle actspace command"
 pnpm --filter @actspace/actspace-cli build
 mkdir -p "${deploy_dir}/actspace-cli"
@@ -146,6 +154,7 @@ node "${repo_root}/scripts/python-runtime/prepare.mjs" --target "${python_runtim
 
 phase "prune deploy dir"
 bash "${repo_root}/scripts/prune-deploy-dir.sh" "${deploy_dir}"
+node "${repo_root}/scripts/verify-service-package.mjs" "${deploy_dir}/service"
 if [[ ! -d "${electron_runtime_dir}" ]]; then
   # Since Electron 42 the npm package no longer downloads the binary in postinstall; requiring it
   # from the desktop package fetches the runtime for this platform on demand.
@@ -192,10 +201,14 @@ case "${platform}" in
         || /usr/libexec/PlistBuddy -c "Add :CFBundleIconFile string icon.icns" "${packaged_app}/Contents/Info.plist" 2>/dev/null \
         || true
     fi
+    packaged_service="${packaged_app}/Contents/Resources/app/service"
+    service_binary="$(node "${repo_root}/scripts/verify-service-package.mjs" "${packaged_service}")"
     packaged_nono="${packaged_app}/Contents/Resources/app/${nono_relative}"
     packaged_python="${packaged_app}/Contents/Resources/app/${python_runtime_relative}"
     if [[ -n "${mac_codesign_identity}" ]]; then
-      # --deep does not reach loose executables under Resources; sign nono on its own first.
+      # --deep does not reach loose executables under Resources.
+      codesign --force --options runtime --timestamp --sign "${mac_codesign_identity}" "${service_binary}"
+      codesign --verify --strict --verbose=2 "${service_binary}"
       codesign --force --options runtime --timestamp --sign "${mac_codesign_identity}" "${packaged_nono}"
       # Likewise every Mach-O in the Python runtime: extension modules and dylibs first, then the interpreter with
       # the entitlements cffi / ctypes need under the hardened runtime.
@@ -208,6 +221,8 @@ case "${platform}" in
       signed=true
       signature="developer-id"
     elif is_truthy "${mac_ad_hoc_sign}"; then
+      codesign --force --sign - --timestamp=none "${service_binary}"
+      codesign --verify --no-strict --verbose=2 "${service_binary}"
       codesign --force --sign - --timestamp=none "${app_executable}"
       codesign --force --sign - --timestamp=none "${packaged_app}"
       codesign --verify --no-strict --verbose=2 "${packaged_app}"
@@ -215,6 +230,7 @@ case "${platform}" in
     else
       codesign --remove-signature "${packaged_app}" 2>/dev/null || true
     fi
+    node "${repo_root}/scripts/verify-service-package.mjs" "${packaged_service}"
     node "${repo_root}/scripts/verify-browser-components.mjs" "${packaged_app}/Contents/Resources/app/browser-components"
     # Unsigned and ad-hoc packages keep the upstream Developer ID signature on nono.
     codesign --verify --strict --verbose=2 "${packaged_nono}"
@@ -275,6 +291,7 @@ case "${platform}" in
     mv "${artifact_root}/electron" "${artifact_root}/actspace" 2>/dev/null || true
     mkdir -p "${artifact_root}/resources"
     cp -R "${deploy_dir}" "${artifact_root}/resources/app"
+    node "${repo_root}/scripts/verify-service-package.mjs" "${artifact_root}/resources/app/service"
     node "${repo_root}/scripts/verify-python-runtime.mjs" "${artifact_root}/resources/app/${python_runtime_relative}"
     ;;
   windows)
@@ -288,6 +305,7 @@ case "${platform}" in
     mv "${artifact_root}/electron.exe" "${artifact_root}/${app_executable_name}.exe"
     mkdir -p "${artifact_root}/resources"
     cp -R "${deploy_dir}" "${artifact_root}/resources/app"
+    node "${repo_root}/scripts/verify-service-package.mjs" "${artifact_root}/resources/app/service"
     node "${repo_root}/scripts/verify-browser-components.mjs" "${artifact_root}/resources/app/browser-components"
     node "${repo_root}/scripts/verify-python-runtime.mjs" "${artifact_root}/resources/app/${python_runtime_relative}"
     # Fail fast instead of letting the archiver chase links; .bin shims are plain .cmd files on Windows.

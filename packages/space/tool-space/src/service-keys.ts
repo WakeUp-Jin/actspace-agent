@@ -73,9 +73,8 @@ export type EngineAvailabilityService = {
 };
 export const TOOL_SPACE_ENGINE_AVAILABILITY = serviceKey<EngineAvailabilityService>("external-engine.availability");
 
-/**
- * 服务器的 Host 给 `tool-space-remote` 的端口（id 和 `@actspace/tool-space-remote` 的 `SPACE_REMOTE_HOST_PORT_ID` 是同一个，测试核对）。
- * 这里只看有没有：有就说明这是服务器，Space 成员的四个工具由 `tool-space-remote` 提供，本插件只留 `session_history`。
- */
 export const TOOL_SPACE_REMOTE_PORT_ID = "actspace.host.space-remote" as const;
-export const TOOL_SPACE_REMOTE_PORT = serviceKey<unknown>(TOOL_SPACE_REMOTE_PORT_ID);
+export const TOOL_SPACE_REMOTE_PORT = serviceKey<{
+  route(sessionId: string): { taskId: string; spaceId: string } | undefined;
+}>(TOOL_SPACE_REMOTE_PORT_ID);
+export const VISITOR_EXECUTORS = serviceKey<ReadonlyMap<string, import("@actspace/tool-runtime").ToolExecutor>>("tools.space.visitors");

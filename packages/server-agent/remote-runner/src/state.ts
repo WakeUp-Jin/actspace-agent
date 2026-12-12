@@ -1,7 +1,17 @@
+import type { REMOTE_SUBMISSION_EVENT, REMOTE_SUBMISSION_OWNER, RemoteSubmission } from "@actspace/session-journal";
+import type { SessionEventEnvelopeV1 } from "@actspace/shared/runtime-v2";
 import type { RemoteSession } from "./types.js";
 
 /** 本机成员会话对应的服务器会话：每一步的 `request/header` 带一份，续接时取最新的一条。 */
 export type RemoteSessionRef = { readonly hostId: string; readonly sessionId: string };
+
+export const submissionOwner = "actspace.agent-service" satisfies typeof REMOTE_SUBMISSION_OWNER;
+export const submissionEvent = `plugin/${submissionOwner}/remote-submission` satisfies typeof REMOTE_SUBMISSION_EVENT;
+
+// The Host codec validates the required payload, owner and version before a journal projection sees it.
+function isSubmission(event: SessionEventEnvelopeV1): event is SessionEventEnvelopeV1 & { data: RemoteSubmission } {
+  return event.type === submissionEvent && event.source.ownerPluginId === submissionOwner && event.eventVersion === 1;
+}
 
 const REMOTE_SESSION = Symbol.for("actspace.remote-session");
 const MIRRORED = Symbol.for("actspace.remote-mirrored");
@@ -21,6 +31,7 @@ export function isMemberRemoteSessionId(sessionId: string): boolean {
 
 export function remoteSessionOf(session: RemoteSession): RemoteSessionRef | undefined {
   return session.journal.project<RemoteSessionRef | undefined>(REMOTE_SESSION, () => undefined, (previous, event) => {
+    if (isSubmission(event)) return { hostId: event.data.hostId, sessionId: event.data.sessionId };
     if (event.type !== "request/header" || !isRecord(event.data) || !isRecord(event.data.remote)) return previous;
     const { hostId, sessionId } = event.data.remote;
     return typeof hostId === "string" && typeof sessionId === "string" ? { hostId, sessionId } : previous;
@@ -65,25 +76,36 @@ export function mirroredIdsOf(session: RemoteSession): MirroredIds {
 
 /** 上一轮是被重启（或退出）打断的远程轮：下次叫醒时接着观察它（设计第 11 节「电脑关了再开」）。 */
 export type InterruptedRemoteTurn = {
+  readonly submission?: RemoteSubmission;
   /** 那一轮的编号：服务器上对应任务的 `submissionId` 就是它（插入的任务是 `<编号>:in:<n>`）。 */
   readonly agentRunId: string;
   /** 本机已经抄过的最后一步在服务器日志里的序号；还没抄过任何一步是 undefined。 */
   readonly lastStepSeq: number | undefined;
 };
 
-type LastTurn = { turnId: string; agentRunId: string; reason: string | undefined; remote: boolean; lastStepSeq: number | undefined };
+type LastTurn = { submission?: RemoteSubmission; turnId: string; agentRunId: string; reason: string | undefined; remote: boolean; lastStepSeq: number | undefined };
 const LAST_TURN = Symbol.for("actspace.remote-last-turn");
 
 export function interruptedRemoteTurnOf(session: RemoteSession): InterruptedRemoteTurn | undefined {
   const last = session.journal.project<LastTurn | undefined>(LAST_TURN, () => undefined, (turn, event) => {
     const data = isRecord(event.data) ? event.data : undefined;
     if (data === undefined) return turn;
-    if (event.type === "turn/start" && typeof data.turnId === "string" && typeof data.agentRunId === "string") return { turnId: data.turnId, agentRunId: data.agentRunId, reason: undefined, remote: false, lastStepSeq: undefined };
+    if (event.type === "turn/start" && typeof data.turnId === "string" && typeof data.agentRunId === "string") {
+      // Another crash can split the new turn header and the repeated intent.
+      if (turn?.reason === "interrupted" && turn.submission) return { ...turn, turnId: data.turnId, reason: undefined };
+      return { turnId: data.turnId, agentRunId: data.agentRunId, reason: undefined, remote: false, lastStepSeq: undefined };
+    }
     if (turn === undefined || data.turnId !== turn.turnId) return turn;
+    if (isSubmission(event)) {
+      turn.submission = event.data;
+      turn.agentRunId = event.data.submissionId;
+      turn.remote = true;
+      return turn;
+    }
     if (event.type === "request/header" && isRecord(data.remote)) turn.remote = true;
     else if (event.type === "step/start" && isRecord(data.metadata) && typeof data.metadata.remoteSeq === "number") turn.lastStepSeq = data.metadata.remoteSeq;
     else if (event.type === "turn/end" && typeof data.reason === "string") turn.reason = data.reason;
     return turn;
   });
-  return last?.reason === "interrupted" && last.remote ? { agentRunId: last.agentRunId, lastStepSeq: last.lastStepSeq } : undefined;
+  return last?.reason === "interrupted" && last.remote ? { submission: last.submission, agentRunId: last.agentRunId, lastStepSeq: last.lastStepSeq } : undefined;
 }

@@ -1,6 +1,6 @@
 import { EntranceError, LOCAL_ENTRANCE_SERVICE, type LocalEntranceService } from "@actspace/local-entrance";
 import { getService, requireService, serviceKey, type CordisContext } from "@actspace/cordis-adapter";
-import { type ContextTextsService } from "@actspace/shared";
+import type { ContextTextsService } from "@actspace/shared";
 import type { RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import { TOOL_SPACE_BOARD_VIEW, TOOL_SPACE_DELIVERY_VIEW, TOOL_SPACE_SPACE_VIEW } from "./service-keys.js";
 import { createSpaceOperations } from "./tools.js";
@@ -22,7 +22,7 @@ export function registerSpaceEntrance(entrance: LocalEntranceService, spaces: Pa
     },
   };
   const allowed: Record<keyof typeof methods, string[]> = {
-    "space.message": ["to", "text"], "space.board.read": ["section", "assignee", "status"],
+    "space.message": ["to", "text"], "space.board.read": ["section", "assignee", "status", "includeWithdrawn"],
     "space.board.update-task": ["taskId", "status", "note"], "space.board.post-notice": ["text"],
     "space.board.withdraw-notice": ["noticeId"], "space.present": ["path", "description"],
   };

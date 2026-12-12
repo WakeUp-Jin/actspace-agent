@@ -104,6 +104,15 @@ it("inspects the same private tool text used by a roster Agent and a newly grown
       await runtime.deliverRestartNotices();
       expect(JSON.stringify(session.journal.latestEvents(["agent/inbox/spliced"]))).toContain(`notice-${kind}`);
       expect(JSON.stringify(session.journal.latestEvents(["agent/inbox/spliced"]))).toContain(`HOST_${kind}_PRIVATE`);
+      const evaluation = { at: new Date().toISOString(), edit: `evaluation-${kind}`, sessionId, status: "evaluation-worse" as const, text: "Review the evaluation" };
+      for (let delivery = 0; delivery < 2; delivery++) {
+        // The second write simulates a crash after flushing the inbox but before clearing approved state.
+        await writeApprovedState(dataRoot, { ...state, notices: [evaluation] }, agentId);
+        await runtime.deliverRestartNotices();
+        expect((await readApprovedState(dataRoot, agentId)).notices ?? []).toEqual([]);
+        const mail = session.journal.events.filter(event => event.type === "agent/inbox/spliced" && JSON.stringify(event.data).includes(evaluation.edit));
+        expect(mail).toMatchObject([{ data: { source: "task_notification", notice: { kind: "evaluation", status: "evaluation-worse" } } }]);
+      }
     }
     const globalAfterLocal = await inspector.inspect({ query: "context", entry: id }, { sessionId: "inspect-global" });
     expect(globalAfterLocal.query === "context" && globalAfterLocal.entry?.finalText).toContain("INSPECT_GLOBAL_PRIVATE_GUIDANCE");

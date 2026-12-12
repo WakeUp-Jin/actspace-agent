@@ -5,7 +5,8 @@ export const SANDBOX_HOST_PORT_ID = "actspace.host.sandbox" as const;
 export const SANDBOX_SERVICE_ID = "sandbox" as const;
 
 export type OutputChunk = { readonly stream: "stdout" | "stderr"; readonly text: string };
-export type HostProcessSpec = { readonly command: string; readonly args: readonly string[]; readonly cwd: string; readonly env: NodeJS.ProcessEnv };
+export type ProcessGate = (pid: number) => Promise<() => Promise<void>>;
+export type HostProcessSpec = { readonly beforeStart?: ProcessGate; readonly command: string; readonly args: readonly string[]; readonly cwd: string; readonly env: NodeJS.ProcessEnv };
 export type HostProcessExit = { readonly exitCode: number | null; readonly signal: NodeJS.Signals | null; readonly startError?: string };
 export interface HostProcess {
   readonly pid: number | undefined;
@@ -55,6 +56,7 @@ export type CapabilityLevels = Readonly<Record<SandboxCapability, CapabilityLeve
 
 /** What the caller needs. The manager merges it over defaults and the purpose template; it can only narrow. */
 export type SandboxRequest = {
+  readonly beforeStart?: ProcessGate;
   readonly purpose: SandboxPurpose;
   /** `none` is only for execution outside the sandbox that the user already approved. */
   readonly isolation: "sandboxed" | "none";

@@ -11,7 +11,7 @@ it("keeps the built-in engine Agents in memory in an ephemeral run and writes on
   const dataRoot = await mkdtemp(join(tmpdir(), "roster-ephemeral-")); roots.push(dataRoot);
   const roster = new AgentRoster({ dataRoot, ephemeral: true });
   await roster.ready();
-  expect((await roster.list()).map(agent => agent.id)).toEqual(["agt_claude-code", "agt_codex"]);
+  expect((await roster.list()).map(agent => agent.id)).toEqual(["agt_main", "agt_claude-code", "agt_codex"]);
   expect(await readdir(dataRoot)).toEqual([]);
   await roster.update("agt_codex", { engineModel: { model: "gpt-6.1-sol" } });
   expect(await readdir(join(dataRoot, "agents"))).toEqual(["agt_codex"]);

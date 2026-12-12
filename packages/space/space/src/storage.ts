@@ -63,8 +63,8 @@ export async function writeSpace(dataRoot: string, record: StoredSpace): Promise
  * from it (the latest Run ended normally and is not the viewed one), so it survives a restart and replaying a journal cannot
  * resurrect old results. A separate file, because changing it must not rewrite `space.json` or bump the Space context version.
  */
-export async function loadViewed(dataRoot: string, spaceId: string): Promise<Map<string, string>> {
-  const text = await readFile(homePath(dataRoot, "spaces", spaceId, "viewed.json"), "utf8").catch((e: NodeJS.ErrnoException) => {
+export async function loadViewed(dataRoot: string, spaceId: string, file: "viewed.json" | "results.json" = "viewed.json"): Promise<Map<string, string>> {
+  const text = await readFile(homePath(dataRoot, "spaces", spaceId, file), "utf8").catch((e: NodeJS.ErrnoException) => {
     if (e.code === "ENOENT") return null;
     throw e;
   });
@@ -82,8 +82,8 @@ export async function loadViewed(dataRoot: string, spaceId: string): Promise<Map
     for (const [sessionId, runId] of Object.entries(runs)) if (typeof runId === "string") viewed.set(sessionId, runId);
   return viewed;
 }
-export async function writeViewed(dataRoot: string, spaceId: string, viewed: ReadonlyMap<string, string>): Promise<void> {
-  const path = homePath(dataRoot, "spaces", spaceId, "viewed.json");
+export async function writeViewed(dataRoot: string, spaceId: string, viewed: ReadonlyMap<string, string>, file: "viewed.json" | "results.json" = "viewed.json"): Promise<void> {
+  const path = homePath(dataRoot, "spaces", spaceId, file);
   const temporary = `${path}.${randomUUID()}.tmp`;
   try {
     await writeFile(temporary, `${JSON.stringify({ schemaVersion: 1, runs: Object.fromEntries(viewed) }, null, 2)}\n`, { mode: 0o600 });

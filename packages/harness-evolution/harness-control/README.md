@@ -21,3 +21,7 @@ Cordis 隔离的是注册，不是恶意 JavaScript。只有可信的产物能�
 ## 怎么接
 
 Runtime 通过现有生命周期直接使用这个类（`agent-runtime` 创建它并提供 `harness.control`）。标准的 `./plugin` 入口接收 `actspace.host.harness-control` 的选项，只在需要独立装配时使用。
+
+## Host 协议
+
+工作区插件调用本包的 `registerBundleMethods` 登记插件包查询和启停，使用当前服务的插件检查及编辑端口。

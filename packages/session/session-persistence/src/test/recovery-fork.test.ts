@@ -61,13 +61,48 @@ describe("conservative Session recovery", () => {
     await session.append(candidate("step/start", { turnId: "turn-1", stepId: "step-1" }));
     await session.append(candidate("tool/call", { callId: "call-1", name: "write" }));
     if (dispatched) await session.append(candidate("tool-workflow/run-start", { callId: "call-1" }));
+    else await session.append(candidate("permission/asked", {
+      schemaVersion: 1, requestId: "old", callId: "call-1", agentRunId: "run", agentId: "main", sessionId: session.header.sessionId,
+      pluginId: "write", toolName: "write", definitionDigest: "d", normalizedArgsDigest: "n",
+      requestedAt: new Date().toISOString(), expiresAt: new Date().toISOString(), reasons: ["edit"],
+      resources: [], grantSuggestions: [], supportedLifetimes: ["once"],
+    }));
     await session.flush();
 
     const plan = await applySessionRecovery(session);
     expect(plan?.candidates.some((event) => event.type === "tool/recovery-outcome" && (event.data as { outcome?: string }).outcome === expected)).toBe(true);
+    if (!dispatched) expect(session.journal.events.filter(e => e.type === "permission/decided")).toMatchObject([
+      { data: {requestId: "old", kind: "deny", code: "aborted"} },
+    ]);
+    if (!dispatched) {
+      const torn = planSessionRecovery(session.journal.events.slice(0, -1));
+      expect(torn?.candidates.filter(e => e.type === "permission/decided")).toMatchObject([
+        { data: { requestId: "old", kind: "deny", code: "aborted" } },
+      ]);
+    }
     expect(planSessionRecovery(session.journal.events)).toBeNull();
     expect(session.journal.validation.relations.openTurnId).toBeNull();
     expect(session.journal.surface.entries.at(-1)?.node).toMatchObject({ kind: "tool-result", callId: "call-1" });
+    await session.close();
+  });
+
+  it("voids a standalone plugin edit approval exactly once on recovery", async () => {
+    const dataRoot = await temporaryRoot();
+    const registry = createCoreCodecRegistry();
+    const store = new SessionStore({ registry }, new JsonlSessionStorage({ dataRoot, runtimeId: "runtime-1", registry }));
+    const session = await store.create(headerInput(registry, "evolution-approval"));
+    await session.append(candidate("permission/asked", {
+      schemaVersion: 1, requestId: "edit", callId: "edit-1", agentRunId: "run", agentId: "main", sessionId: session.header.sessionId,
+      pluginId: "actspace.plugin-manager", toolName: "plugin_edit_submit", definitionDigest: "plugin-edit-v1", normalizedArgsDigest: "n",
+      requestedAt: new Date().toISOString(), expiresAt: new Date().toISOString(), reasons: ["edit"],
+      resources: [], grantSuggestions: [], supportedLifetimes: ["once"],
+    }));
+    await session.flush();
+    await applySessionRecovery(session);
+    expect(await applySessionRecovery(session)).toBeNull();
+    expect(session.journal.events.filter(event => event.type === "permission/decided")).toMatchObject([
+      { data: { requestId: "edit", kind: "deny", code: "aborted" } },
+    ]);
     await session.close();
   });
 

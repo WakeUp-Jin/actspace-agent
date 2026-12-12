@@ -244,3 +244,16 @@ it.each([false, true])("loads a pending-idle Harness after exit and finalizes it
     if (fails) expect(await readEdit(t.dataRoot, "my-chat")).toMatchObject({ status: "restart-failed", failure: { message: expect.stringContaining("idle startup failed") } });
   } finally { await result.value.shutdown(); }
 }, 60_000);
+
+it("omits a disabled bundle before loading artifacts and preserves the approved selection for rollback", async () => {
+  const dataRoot = await temp("disabled-bundle-");
+  const approved = { commit: "a".repeat(40), hostDigest: hostDigest([]), bundles: { broken: "b".repeat(64) }, hostEntries: [] };
+  await writeApprovedState(dataRoot, { schemaVersion: 1, fallbacks: [], approved });
+  const result = await launchWithFallback({
+    dataRoot, migrateLegacy: false, customDisabled: false, disabledBundles: ["broken"],
+    sharedModules: async () => [], boot: async attempt => attempt.launch.selection?.bundles,
+  });
+  expect(result.level).toBe("approved");
+  expect(result.value).toEqual({});
+  expect((await readApprovedState(dataRoot)).approved?.bundles).toEqual(approved.bundles);
+});

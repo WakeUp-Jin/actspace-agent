@@ -16,9 +16,9 @@ describe("agent runtime service lifecycle", () => {
     ctx.provide("context.texts", new ContextTextRegistry());
     const codecs = createCoreCodecRegistry(); taskCodecs.forEach(codec => { codecs.register(codec); });
     const session = SessionHandle.createEphemeral({ registry: codecs, header: createSessionHeader({ sessionId: "notifications", createdAt: "2026-10-03T00:00:00Z", lineage: null, createdWith: { profileId: "test", runtimeContractVersion: "2", manifestDigest: "test", plugins: [], codecSetDigest: codecs.digest } }) });
-    ctx.provide("actspace.host.agent", { host: {}, plugins: [] });
+    ctx.provide("actspace.host.agent", { host: {}, plugins: [], toolEnvironment: {} });
     ctx.provide("agent.registry", { list: () => [] });
-    ctx.provide("session.runtime", { store: {}, getOpen: () => session, ...releaseHooks });
+    ctx.provide("session.runtime", { store: {}, getOpen: () => session, snapshot: () => ({ sessionId: "notifications", permissionMode: "default" }), ...releaseHooks });
     const runtime = new AgentRuntimeService(ctx as never);
     const states: { paused: boolean; queue: readonly string[] }[] = [];
     ctx.on("agent/tasks-updated", snapshot => { states.push(snapshot); });

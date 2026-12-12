@@ -107,17 +107,19 @@ it("a Host without the desk refuses spaceMember and spaceContext and does not ad
   await expect(rpc.dispatch("tasks.submit", { sessionId: "s", submissionId: "i", content: "x", spaceContext: { system: "y" } }, context)).rejects.toThrow("cannot serve");
   expect(((await rpc.dispatch("host.describe", {}, context)) as { capabilities: Record<string, unknown> }).capabilities).not.toHaveProperty("spaceMember");
 });
-it("tasks.submit with a different spaceContext every turn is never a CONFLICT, and the context stays out of the stored content", async () => {
+it("tasks.submit binds the return route to the original task and refuses conflicting retries", async () => {
   let tasks: { submissionId: string; content: unknown }[] = [];
   const submitTask = vi.fn(async (_s: string, submissionId: string, content: unknown) => { tasks = [{ submissionId, content }]; return { accepted: true }; });
   const d = desk();
   const rpc = new HostRpc({ state: () => "ready", config: { workspaces: [{ id: "main", path: "/ws" }], providers: [{ id: "p", models: ["m"] }], defaultModel: "p/m" },
-    application: { submitTask, taskCommand: async () => ({ snapshot: { tasks } }), inspectSession: async () => ({ space: { spaceId: "sp", role: "worker" } }) }, desk: d } as unknown as HostRpcOptions);
+    application: { submitTask, taskCommand: async () => ({ snapshot: { tasks } }), inspectSession: async () => ({ space: { spaceId: "sp", role: "worker" } }) }, spaceMembers: { get: async () => ({ spaceId: "sp" }) }, desk: d } as unknown as HostRpcOptions);
   await rpc.dispatch("tasks.submit", { sessionId: "s", submissionId: "t1", content: "go", spaceContext: { system: "成员：甲、乙" } }, context);
-  expect(submitTask.mock.calls[0]![2]).toBe("go"); expect(d.turnContext("s")).toEqual({ system: "成员：甲、乙" });
-  await rpc.dispatch("tasks.submit", { sessionId: "s", submissionId: "t1", content: "go", spaceContext: { system: "成员：甲、乙、丙", notices: "新通知" } }, context);
-  expect(d.turnContext("s")).toEqual({ system: "成员：甲、乙、丙", notices: "新通知" });
-  await expect(rpc.dispatch("tasks.submit", { sessionId: "s", submissionId: "t1", content: "other" }, context)).rejects.toThrow("different content");
+  expect(submitTask.mock.calls[0]![2]).toMatchObject({ original: { userInput: "go" }, spaceReturn: { deviceId: "d", spaceId: "sp", context: { system: "成员：甲、乙" } } });
+  expect(d.turnContext("s")).toBeUndefined();
+  await expect(rpc.dispatch("tasks.submit", { sessionId: "s", submissionId: "t1", content: "go", spaceContext: { system: "成员：甲、乙、丙", notices: "新通知" } }, context)).rejects.toMatchObject({ kind: "CONFLICT" });
+  await expect(rpc.dispatch("tasks.submit", { sessionId: "s", submissionId: "t1", content: "other", spaceContext: { system: "成员：甲、乙" } }, context)).rejects.toThrow("different content");
+  await rpc.dispatch("tasks.submit", { sessionId: "s", submissionId: "t2", content: "go", spaceContext: { system: "新一轮" } }, context);
+  expect(tasks[0]?.content).toMatchObject({ spaceReturn: { context: { system: "新一轮" } } });
 });
 it("tasks.submit refuses a spaceContext on a session without a space header", async () => {
   const rpc = new HostRpc({ state: () => "ready", config: { workspaces: [{ id: "main", path: "/ws" }], providers: [{ id: "p", models: ["m"] }], defaultModel: "p/m" }, application: { inspectSession: async () => ({}) }, desk: desk() } as unknown as HostRpcOptions);
@@ -128,10 +130,12 @@ it("desk.reply answers a pending call, an unknown callId is CONFLICT, desk.pendi
   const d = new HostDesk({ online: () => true, publish: calls => { published.push([...calls]); } });
   let state: "ready" | "draining" = "ready";
   const rpc = new HostRpc({ state: () => state, config: { workspaces: [], providers: [] }, application: {}, desk: d } as unknown as HostRpcOptions);
-  const result = d.call({ sessionId: "s", method: "space.board", params: {} });
+  d.track({ sessionId: "s", tasks: [{ taskId: "t", content: { spaceReturn: { deviceId: "d", spaceId: "sp", context: { system: "成员" } } } }],
+    runs: [{ taskId: "t", state: "running" }] } as unknown as Parameters<HostDesk["track"]>[0]);
+  const result = d.call({ sessionId: "s", taskId: "t", method: "space.board", params: { section: "tasks" } });
   expect(await rpc.dispatch("desk.pending", {}, context)).toMatchObject({ calls: [{ callId: published[0]![0]!.callId }] });
-  await rpc.dispatch("desk.reply", { callId: published[0]![0]!.callId, result: { tasks: [] } }, context);
-  await expect(result).resolves.toEqual({ tasks: [] });
+  await rpc.dispatch("desk.reply", { callId: published[0]![0]!.callId, result: { version: 1, tasks: [] } }, context);
+  await expect(result).resolves.toEqual({ version: 1, tasks: [] });
   await expect(rpc.dispatch("desk.reply", { callId: "unknown", result: 1 }, context)).rejects.toMatchObject({ kind: "CONFLICT" });
   await expect(rpc.dispatch("desk.reply", { callId: "x" }, context)).rejects.toThrow();
   state = "draining";

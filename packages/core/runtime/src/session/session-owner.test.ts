@@ -29,7 +29,7 @@ it("persists the first owner and Space header, reopens cold, and pages complete 
     sessions = controller();
     expect(await sessions.inspect("worker")).toMatchObject({ ownerAgentId: "agt_one", space });
     expect((await sessions.querySource("worker"))?.header.space).toEqual(space);
-    expect(await sessions.inspect("legacy")).not.toHaveProperty("ownerAgentId");
+    expect(await sessions.inspect("legacy")).toHaveProperty("ownerAgentId", "agt_main");
     expect(await sessions.inspect("legacy")).not.toHaveProperty("space");
     const page = await sessions.listByAgent("agt_one", { limit: 1 });
     expect(page.items).toHaveLength(1);
@@ -48,6 +48,30 @@ it("persists the first owner and Space header, reopens cold, and pages complete 
     await reopened.append(coreEvent("session/agent-set", { ownerAgentId: null }));
     await reopened.flush();
     expect((await sessions.listByAgent("agt_two")).items).toEqual([]);
-    expect(sessions.snapshot(reopened).ownerAgentId).toBeUndefined();
+    expect(sessions.snapshot(reopened).ownerAgentId).toBe("agt_main");
+  } finally { await sessions.closeAll(); await rm(root, { recursive: true, force: true }); }
+});
+
+it("uses the parent owner for cold side chats and delegations, keeping standalone forks separate", async () => {
+  const root = await mkdtemp(join(tmpdir(), "child-owner-"));
+  const registry = createCoreCodecRegistry();
+  const controller = () => new RuntimeSessionController({ dataRoot: root, runtimeId: "owner", registry,
+    profileId: "test", manifestDigest: "test", plugins: [] }, new SessionStore({ registry },
+    new JsonlSessionStorage({ dataRoot: root, runtimeId: "owner", registry })));
+  let sessions = controller();
+  try {
+    const parent = await sessions.create("parent", "/w", "agent", undefined, undefined, { agentId: "agt_manager" });
+    for (const origin of ["side-chat", "delegation", "fork"] as const) {
+      const child = await sessions.store.create({ sessionId: origin, createdAt: new Date().toISOString(),
+        createdWith: parent.header.createdWith, lineage: { origin, parentSessionId: "parent", parentBoundarySeq: 0,
+          ...(origin === "delegation" ? { parentCallId: "call", seedDigest: "test" } : {}), delegationDepth: origin === "delegation" ? 1 : 0 } });
+      await child.close();
+    }
+    await sessions.closeAll();
+    sessions = controller();
+    for (const id of ["side-chat", "delegation"]) expect((await sessions.inspect(id)).ownerAgentId).toBe("agt_manager");
+    expect((await sessions.inspect("fork")).ownerAgentId).toBe("agt_main");
+    expect((await sessions.listByAgent("agt_manager")).items.map(item => item.sessionId).sort()).toEqual(["delegation", "parent", "side-chat"]);
+    expect(sessions.getOpen("parent")).toBeUndefined();
   } finally { await sessions.closeAll(); await rm(root, { recursive: true, force: true }); }
 });

@@ -22,13 +22,13 @@
     "test": "vitest run --globals --passWithNoTests"
   },
   "dependencies": {
+    "@actspace/session-journal": "workspace:*",
     "@actspace/agent": "workspace:*",
     "@actspace/cordis-adapter": "workspace:*",
     "@actspace/shared": "workspace:*",
     "@actspace/tool-space": "workspace:*"
   },
   "devDependencies": {
-    "@actspace/session-journal": "workspace:*",
     "@actspace/session-persistence": "workspace:*",
     "@actspace/session-persistence-jsonl": "workspace:*",
     "@types/node": "catalog:",

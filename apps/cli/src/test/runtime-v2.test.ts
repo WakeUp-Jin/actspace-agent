@@ -27,8 +27,8 @@ describe("Runtime v2 CLI candidate", () => {
     });
     expect(ephemeral.totalUsage).toEqual(ephemeral.snapshot?.usage);
     expect(ephemeral.messageCount).toBe(ephemeral.snapshot?.messages.length);
-    // Host Harness code and selection persist independently of ephemeral conversation data.
-    expect(await readdir(dataDir)).toEqual(["harness"]);
+    // Ephemeral runs leave even the Harness in the temporary directory.
+    expect(await readdir(dataDir)).toEqual([]);
     const persistent = await runCommand({ input: "first", workspace, dataDir, permissionMode: "full-access", permissionModeExplicit: true, outputFormat: "json", mock: true, persist: true });
     expect(persistent.persistent).toBe(true);
     expect(persistent.permissionMode).toBe("full-access");
@@ -71,4 +71,16 @@ describe("Runtime v2 CLI candidate", () => {
     expect(await readdir(join(explicit, "sessions"))).toHaveLength(1);
     expect(await readdir(join(fromEnv, "sessions"))).toHaveLength(1);
   }, 30_000);
+});
+
+it.each([{ persist: true }, { resume: "existing" }])("refuses %j before touching a session in a running Host directory", async mode => {
+  const { HostAdmin } = await import("@actspace/agent-host");
+  const dataDir = await mkdtemp(join(tmpdir(), "actspace-owned-"));
+  const admin = new HostAdmin(dataDir, async () => null);
+  await admin.open();
+  try {
+    await expect(runCommand({ ...mode, input: "hello", workspace: join(dataDir, "missing"), dataDir,
+      permissionMode: "default", outputFormat: "json", mock: true })).rejects.toThrow("服务正在运行，已占用这个数据目录。请先退出服务再重试。");
+    expect(await readdir(dataDir)).toEqual(["host-admin"]);
+  } finally { await admin.close(); }
 });

@@ -150,7 +150,7 @@ async function bootDshClaimedRuntime(options: BootRuntimeOptions): Promise<Boote
   // External subscriptions keep their credentials in a Host secrets store. A Host without one (no `actspace.host.subscription`
   // port) does not load the subscription group; the sources inject `im.subscription`, so they stay off with it.
   const subscriptionsUnavailable = hostServices.services[SUBSCRIPTION_HOST_PORT.id] === undefined;
-  const disabledHostEntries = [...new Set([...(options.disabledHostEntries ?? []), ...(subscriptionsUnavailable ? subscriptionGroupEntries() : [])])];
+  const disabledHostEntries = [...new Set([...(options.disabledHostEntries ?? []), ...(!hostServices.services["actspace.host.methods"] ? ["workspace", "connections"] : []), ...(subscriptionsUnavailable ? subscriptionGroupEntries() : [])])];
   if (subscriptionsUnavailable) diagnostics.record({ severity: "info", source: "boot", code: "SUBSCRIPTION_UNAVAILABLE", message: "External subscriptions are off on this Host: it provides no secrets store (actspace.host.subscription), so the subscription and source plugins were not loaded." });
   const knownHostEntries = hostCatalogIds();
   for (const id of disabledHostEntries) if (!knownHostEntries.includes(id)) throw new Error(`disabledHostEntries names "${id}", which is not a Host entry. Host entries: ${knownHostEntries.join(", ")}.`);
@@ -278,8 +278,11 @@ async function bootDshClaimedRuntime(options: BootRuntimeOptions): Promise<Boote
     published(context, LLM_SERVICE);
     const agentRuntime = published(context, AGENT_RUNTIME_SERVICE);
     // Space recovery (unread letters, interrupted runs) needs `agent.runtime`, so it starts here after the mount, not inside the plugin.
-    // The service is absent when the Space plugin is off; a failed start only logs and never blocks the Host.
-    startSpaceRecovery(getService(context, SPACE_SERVICE), (error) => diagnostics.record({ severity: "warning", source: "boot", code: "SPACE_START_FAILED", message: `Space recovery failed: ${error instanceof Error ? error.message : String(error)}` }));
+    // A service must finish both recovery passes before it can accept requests.
+    if (options.host.hostKind === "host") {
+      await getService(context, SPACE_SERVICE)?.start();
+      await agentRuntime.recoverSessions();
+    } else startSpaceRecovery(getService(context, SPACE_SERVICE), (error) => diagnostics.record({ severity: "warning", source: "boot", code: "SPACE_START_FAILED", message: `Space recovery failed: ${error instanceof Error ? error.message : String(error)}` }));
     const candidate = await createDshBootCandidate({ host: options.host, composition, cordisAdmission, root, discoveredCodecs: pluginCodecs });
     for (const item of candidate.diagnostics) diagnostics.record({ severity: item.severity, source: "boot", code: item.code, message: item.message, ...(item.provenance.pluginId === undefined ? {} : { pluginId: item.provenance.pluginId }), details: isRecord(item.details) ? item.details : { value: item.details } });
     state.ready();

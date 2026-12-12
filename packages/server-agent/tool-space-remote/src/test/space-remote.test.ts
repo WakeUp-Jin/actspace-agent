@@ -1,20 +1,18 @@
 import { expect, it, vi } from "vitest";
 import { SEND_FILE_RESULTS } from "@actspace/tool-space/definitions";
 import { createSpaceRemoteSource } from "../context.js";
-import { NOT_MEMBER_MESSAGE, registerSpaceRemoteTools } from "../tools.js";
+import { NOT_MEMBER_MESSAGE, createSpaceRemoteTools } from "../tools.js";
 import { SPACE_REMOTE_TOOL_NAMES } from "../gate.js";
 import type { SpaceRemoteHostPort } from "../port.js";
 
-type Registration = { definition: { name: string; description: string; inputSchema: unknown; concurrency: string }; executor: { execute(args: unknown, context: unknown): Promise<{ status: string; modelOutput: { text: string }[]; failure?: { code: string } }> } };
 const headers = new Map<string, { space?: { spaceId: string; role: "coordinator" | "worker" } }>([
   ["member", { space: { spaceId: "sp", role: "worker" } }], ["plain", {}],
 ]);
 const sessions = { getOpen: (id: string) => headers.has(id) ? { header: headers.get(id)! } : undefined };
+const route = () => ({ taskId: "a", spaceId: "sp" });
 function setup(port: Partial<SpaceRemoteHostPort> = {}) {
-  const registrations: Registration[] = [];
-  const tools = { register: (registration: Registration) => { registrations.push(registration); return { dispose: async () => {} }; } };
-  const full: SpaceRemoteHostPort = { online: () => true, call: vi.fn(async () => ({ ok: true })), snapshot: vi.fn(async () => ({ id: "art", name: "r.pdf", size: 3 * 1024 * 1024, sha256: "h", mediaType: "application/pdf" })), turnContext: () => undefined, ...port };
-  registerSpaceRemoteTools(tools as never, sessions as never, full);
+  const full: SpaceRemoteHostPort = { route, online: () => true, call: vi.fn(async () => ({ ok: true })), snapshot: vi.fn(async () => ({ id: "art", name: "r.pdf", size: 3 * 1024 * 1024, sha256: "h", mediaType: "application/pdf" })), turnContext: () => undefined, ...port };
+  const registrations = createSpaceRemoteTools(sessions, full);
   const run = (name: string, args: unknown, sessionId = "member") => registrations.find(item => item.definition.name === name)!.executor.execute(args, { sessionId, workspaceRoot: "/ws", signal: new AbortController().signal });
   return { registrations, run, port: full };
 }
@@ -72,14 +70,14 @@ it("send_file does not even snapshot when the computer is offline, and surfaces 
 
 const content = (names: string[]) => ({ tools: [...names, "bash"].map(name => ({ name })) });
 it("the context source hides the four names from ordinary sessions and adds nothing", async () => {
-  const source = createSpaceRemoteSource(sessions as never, { turnContext: () => ({ system: "s" }) });
+  const source = createSpaceRemoteSource(sessions as never, { route, turnContext: () => ({ system: "s" }) }, () => false);
   const writes: Record<string, unknown>[] = [];
   await source.get({ request: { sessionId: "plain" }, content: content([...SPACE_REMOTE_TOOL_NAMES]) } as never, value => writes.push(value));
   expect(writes).toEqual([{ tools: [{ name: "bash" }] }]);
 });
 it("for a member session it keeps the tools and puts this turn's system text after the system prompt, notices as a supplement", async () => {
   let turn: { system: string; notices?: string } | undefined = { system: "成员甲、乙", notices: "新通知" };
-  const source = createSpaceRemoteSource(sessions as never, { turnContext: () => turn });
+  const source = createSpaceRemoteSource(sessions as never, { route, turnContext: () => turn }, () => false);
   const writes: Record<string, any>[] = [];
   await source.get({ request: { sessionId: "member" }, content: content([...SPACE_REMOTE_TOOL_NAMES]) } as never, value => writes.push(value));
   expect(writes).toHaveLength(1); expect(writes[0]).not.toHaveProperty("tools");

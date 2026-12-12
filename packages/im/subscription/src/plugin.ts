@@ -1,3 +1,6 @@
+import { getService as optionalService, serviceKey as methodKey } from "@actspace/cordis-adapter";
+import { METHODS, type Registry as MethodRegistry } from "@actspace/host-methods";
+import { registerSubscriptionMethods } from "./host-methods.js";
 import { provideService, requireService, serviceKey, type CordisContext } from "@actspace/cordis-adapter";
 import { CONTEXT_TEXTS_SERVICE_ID, type ContextTextsService } from "@actspace/shared";
 import { SPACE_SERVICE } from "@actspace/space";
@@ -23,6 +26,8 @@ export async function apply(ctx: CordisContext): Promise<void> {
     getText: (id, variables) => texts.get(id, variables),
   });
   provideService(ctx, SUBSCRIPTION_SERVICE, service);
+  const methods = optionalService(ctx,methodKey<MethodRegistry>(METHODS));
+  if(methods) ctx.effect?.(()=>registerSubscriptionMethods(methods,service),"host.methods");
   ctx.effect?.(() => () => service.dispose());
   await service.open();
 }

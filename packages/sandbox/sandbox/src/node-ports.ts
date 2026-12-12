@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { accessSync, constants, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
@@ -36,9 +36,33 @@ function isExecutableFile(path: string): boolean {
   try { accessSync(path, constants.X_OK); return statSync(path).isFile(); } catch { return false; }
 }
 
+// Windows has no exec(2). A waiting Node parent remains the root of the recorded process tree.
+// The command and arguments are separate argv entries and never interpolated into the program.
+const windowsLauncher = `
+  let receipt = "";
+  process.stdin.setEncoding("utf8");
+  process.stdin.on("data", part => { receipt += part; });
+  process.stdin.on("end", () => {
+    if (receipt.trim() !== "go") return process.exit(1);
+    const child = require("node:child_process").spawn(process.argv[1], process.argv.slice(2), {
+      stdio: ["ignore", "inherit", "inherit"], windowsHide: true
+    });
+    child.on("error", error => { console.error(error.message); process.exitCode = 1; });
+    child.on("close", code => { process.exitCode = code ?? 1; });
+  });
+`;
+
 export function spawnHostProcess(spec: HostProcessSpec): HostProcess {
   const group = process.platform !== "win32";
-  const child = spawn(spec.command, [...spec.args], { cwd: spec.cwd, env: spec.env, stdio: ["ignore", "pipe", "pipe"], detached: group });
+  // EOF before the durable receipt means the parent died. exec keeps both pid and pgid.
+  const gate = spec.beforeStart;
+  const command = !gate ? spec.command : group ? "/bin/sh" : process.execPath;
+  const args = !gate ? [...spec.args] : group
+    ? ["-c", 'read -r ready && [ "$ready" = go ] && exec "$@" </dev/null', "launch", spec.command, ...spec.args]
+    : ["-e", windowsLauncher, "--", spec.command, ...spec.args];
+  const env = gate && !group && process.versions.electron ? { ...spec.env, ELECTRON_RUN_AS_NODE: "1" } : spec.env;
+  const child = spawn(command, args, { cwd: spec.cwd, env, stdio: ["pipe", "pipe", "pipe"], detached: group, windowsHide: true });
+  child.stdin.on("error", () => { /* The child was stopped while waiting. */ });
   const listeners = new Set<(chunk: OutputChunk) => void>();
   const forward = (stream: OutputChunk["stream"]) => {
     const decoder = new StringDecoder("utf8");
@@ -50,13 +74,27 @@ export function spawnHostProcess(spec: HostProcessSpec): HostProcess {
   forward("stderr");
   let startError: string | undefined;
   child.once("error", (error) => { startError = error.message; });
+  const registered = gate && child.pid !== undefined ? gate(child.pid).then(clean => {
+    child.stdin.end("go\n");
+    return clean;
+  }, error => {
+    startError = String(error);
+    child.stdin.end();
+  }) : undefined;
+  if (!registered) child.stdin.end();
   const exited = new Promise<HostProcessExit>((resolveExit) => {
-    child.once("close", (exitCode, signal) => resolveExit({ exitCode, signal, ...(startError === undefined ? {} : { startError }) }));
+    child.once("close", async (exitCode, signal) => {
+      const clean = await registered;
+      if (clean) await clean().catch(() => undefined);
+      resolveExit({ exitCode, signal, ...(startError === undefined ? {} : { startError }) });
+    });
   });
   const signalGroup = (signal: NodeJS.Signals | 0): boolean => {
     try {
       if (group && child.pid !== undefined) process.kill(-child.pid, signal);
-      else if (signal !== 0) child.kill(signal);
+      else if (signal !== 0 && gate && child.pid && child.exitCode === null && child.signalCode === null) {
+        execFileSync("taskkill.exe", ["/T", "/F", "/PID", String(child.pid)], { windowsHide: true, stdio: "ignore", timeout: 5000 });
+      } else if (signal !== 0) child.kill(signal);
       else return child.exitCode === null && child.signalCode === null;
       return true;
     } catch { return false; } // Group already gone.

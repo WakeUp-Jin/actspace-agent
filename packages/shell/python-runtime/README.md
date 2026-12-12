@@ -23,9 +23,11 @@ markitdown 进扩展层而不是核心层，是因为它的依赖 magika 会带�
 ## 运行时怎么被用
 
 - shim 以 `-E -s -X utf8` 启动解释器：忽略用户的 `PYTHON*` 环境变量和 user site，所以本机装的 Python 包不会漏进来；`ACTSPACE_PYTHON_EXT` 不受 `-E` 影响，由 `sitecustomize.py` 读到后 `site.addsitedir`。
-- Host 用 `loadPythonRuntime` / `findBundledPythonRuntime` 定位（桌面端 `apps/desktop/src/main/python-runtime/`，agent-host `resolveNodeHostPythonRuntime`：先 `ACTSPACE_PYTHON_RUNTIME`，再仓库的 `dist/python-runtime/<target>`），再用 `pythonRuntimeForBash` 变成 `BashPythonRuntime` 交给 `@actspace/tool-shell`：每条命令 `PATH` 前置 shim 目录，导出 `ACTSPACE_PYTHON`，扩展层装好后再导出 `ACTSPACE_PYTHON_EXT`。
+- Host 用 `loadPythonRuntime` / `findBundledPythonRuntime` 定位（服务端 `src/python-runtime-service.ts`，agent-host `resolveNodeHostPythonRuntime`：先 `ACTSPACE_PYTHON_RUNTIME`，再仓库的 `dist/python-runtime/<target>`），再用 `pythonRuntimeForBash` 变成 `BashPythonRuntime` 交给 `@actspace/tool-shell`：每条命令 `PATH` 前置 shim 目录，导出 `ACTSPACE_PYTHON`，扩展层装好后再导出 `ACTSPACE_PYTHON_EXT`。
 - `installExtensionLayer` 把 wheel 下载到 `.partial-<uuid>` 暂存目录逐个校验、用自带的最小 ZIP 读取器展开（`.data/purelib|platlib` 折叠、丢 `scripts/data/headers`、跳过 `tests` 与 `__pycache__`），写 `extension.json` 后原子改名，并删掉旧 digest 的层。放在 `<dataRoot>/runtime/python-ext/wheels/` 的同名 wheel 校验通过就不下载，给离线机器用。
 
 ## 测试
 
 `pnpm --filter @actspace/python-runtime test`：清单校验、目标映射、定位、ZIP 读取、wheel 安装路径、扩展层下载 / 篡改拒绝 / 离线 wheel。
+
+全局工作区插件通过 `registerPythonMethods` 登记状态查询和扩展安装，卸载时等待正在进行的安装结束。

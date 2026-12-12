@@ -1,3 +1,4 @@
+import { install, METHODS, type Registry } from "@actspace/host-methods";
 import { ACTSPACE_SERVICE_IDS, getService, provideService, serviceView, type CordisContext } from "@actspace/cordis-adapter";
 import { STATS_READ_MODEL_SERVICE, type StatsSessionReader } from "./types.js";
 import { UsageReadModelService } from "./usage-read-model.js";
@@ -30,5 +31,17 @@ export function apply(ctx: CordisContext): void {
   };
   const service = new UsageReadModelService(reader, host.dataRoot);
   provideService(ctx, STATS_READ_MODEL_SERVICE, service);
+  const methods = getService(ctx, serviceView<Registry>(METHODS));
+  if (methods) ctx.effect?.(() => install(methods, on => {
+    on("usage.getStatus", { requestId: "s" }, p => service.getStatus(p.requestId));
+    on("usage.cancel", { requestId: "s" }, p => { service.cancel(p.requestId); return null; });
+    on("usage.getActivity", { "requestId?": "s", "search?": "text", "model?": "s", "providerId?": "s",
+      "kind?": "s", "sessionId?": "s", "range?": value => typeof value === "string" || !!value && typeof value === "object",
+      "status?": "s", "scope?": "s", "requestRowsPage?": "o", "workspaceRoot?": "s",
+      "utcOffsetMinutes?": value => Number.isInteger(value) }, p => service.getActivity(p));
+    on("harnessStats.query", { requestId: "s", kind: "s", filter: "o", "compare?": "o" }, p => service.queryHarnessStats(p));
+    on("harnessStats.getStatus", {}, () => service.getHarnessStatus());
+    on("harnessStats.cancel", { requestId: "s" }, p => { service.cancelHarnessStats(p.requestId); return null; });
+  }), "stats.methods");
   ctx.effect?.(() => () => service.dispose(), "stats.read-model");
 }

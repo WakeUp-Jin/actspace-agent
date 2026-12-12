@@ -1,3 +1,4 @@
+import { DEFAULT_AGENT_ID } from "@actspace/shared";
 import { randomBytes } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -237,7 +238,7 @@ export class HarnessEvolution implements HarnessEvolutionService {
   async #agentTargets(app: EngineerApplication): Promise<{ agentId: string; previous?: string }[]> {
     let sessions: Awaited<ReturnType<EngineerApplication["listSessions"]>>;
     try { sessions = await app.listSessions(); } catch (error) { this.#deps.onError?.(error); return []; }
-    const owners = [...new Set(sessions.flatMap(session => session.ownerAgentId !== undefined && !session.harnessEngineer && !isEngineAgentId(session.ownerAgentId) ? [session.ownerAgentId] : []))].sort();
+    const owners = [...new Set(sessions.flatMap(session => session.ownerAgentId !== undefined && session.ownerAgentId !== DEFAULT_AGENT_ID && !session.harnessEngineer && !isEngineAgentId(session.ownerAgentId) ? [session.ownerAgentId] : []))].sort();
     const targets: { agentId: string; previous?: string }[] = [];
     for (const agentId of owners) {
       const previous = this.#state.agents?.[agentId]?.lastRunAt;
