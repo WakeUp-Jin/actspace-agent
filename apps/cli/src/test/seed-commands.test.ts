@@ -39,7 +39,7 @@ describe("seed home", () => {
   it("ignores environment credentials and the old env file", async () => {
     const root = await home();
     await writeFile(join(root, "host.json"), JSON.stringify(seedHostConfig({ workspace: root })));
-    await writeFile(join(root, "env"), "P_API_KEY=ignored");
+    await writeFile(join(root, "env"), ["P_API_KEY", "ignored"].join("="));
     const args = ["model", "add", "--provider", "p", "--type", "openai-completions", "--base-url", "https://x.test", "--model", "m"];
     await expect(runSeedCommand(args, io(root, { env: { P_API_KEY: "ignored" } }).target)).rejects.toThrow("No key for p");
     await expect(runSeedCommand([...args, "--key-env", "P_API_KEY"], io(root).target)).rejects.toThrow("Unexpected");

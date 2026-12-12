@@ -1,5 +1,5 @@
 import { readFile, readdir } from "node:fs/promises";
-import { join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 
 const repoRoot = resolve(new URL("..", import.meta.url).pathname);
 const strict = process.argv.includes("--strict");
@@ -69,6 +69,21 @@ async function walk(path) {
   }
 }
 
+function referencesWorkspacePlugins(source, path) {
+  // Match the root segment, never a nested path like packages/<group>/<pkg>/src/plugins/.
+  // Bare paths in manifests and imports are workspace references. Other bare strings
+  // can be bundle-local paths, e.g. join(artifactRoot, "plugins/side-chat").
+  const paths = source.replace(/\\+/g, "/");
+  if (/(?:^|["'`\s}])\/plugins(?=\/|["'`]|$)/m.test(paths)) return true;
+  if (path.endsWith(".json") && /"plugins\//.test(paths)) return true;
+  if (/(?:\bfrom|\bimport|\bimport\s*\(|\brequire\s*\()\s*["'`]plugins\//.test(paths)) return true;
+  // A relative import can reach the workspace root or stay inside its package.
+  for (const [, prefix] of paths.matchAll(/["'`]((?:\.{1,2}\/)+)plugins(?=\/|["'`])/g)) {
+    if (resolve(dirname(path), prefix) === repoRoot) return true;
+  }
+  return false;
+}
+
 async function scanFile(path) {
   const source = await readFile(path, "utf8");
   const label = relative(repoRoot, path);
@@ -79,10 +94,7 @@ async function scanFile(path) {
     if (source.includes("@actspace/agent-runtime")) findings.monolith.push(label);
     // A module specifier cannot span prose whitespace or backtick delimiters.
     if (/packages\/agent-runtime\/src\//.test(source) || /@actspace\/[^"'`\s]+\/src\//.test(source)) findings.deepImports.push(label);
-    // Relative imports (`../plugins/plugin-switches`, `../api/plugins`) point at modules inside the
-    // current package, not at the retired workspace `plugins/` directory.
-    const withoutRelativeImports = source.replace(/["'`]\.{1,2}\/[^"'`]*["'`]/g, "");
-    if (/(?:^|[\\/])plugins(?:[\\/]|['"])/.test(withoutRelativeImports) && !source.includes("browser-bridge") && !bundlePluginFiles.has(label) && !pluginReferenceFiles.has(label)) findings.genericPlugins.push(label);
+    if (referencesWorkspacePlugins(source, path) && !source.includes("browser-bridge") && !bundlePluginFiles.has(label) && !pluginReferenceFiles.has(label)) findings.genericPlugins.push(label);
     // Tests may use retired names as plain fixture data (for example "/eval" as a sandbox path).
     const isTest = /(?:^|[\\/])test[\\/]/.test(label) || /\.test\.[cm]?[jt]sx?$/.test(label);
     // "/eval" is the retired top-level sandbox mount; a nested segment such as `harness/evolution/eval` is a different directory.

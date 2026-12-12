@@ -31,27 +31,36 @@ it("serializes writers, rejects stale revisions and preserves fields on re-read"
 });
 it("switches references atomically, prepares before commit and never exposes credentials", async () => {
   const root = await home(), store = await ServiceSettings.open(root, owned);
+  const first = "fixture-connection-before-rotation";
+  const rejected = "fixture-connection-failed-prepare";
+  const second = "fixture-connection-after-rotation";
+  const subscription = "fixture-subscription-account-value";
   const routes: string[] = [];
   store.prepareModels((_settings, read) => {
     const key = read("fixture")!;
-    if (key === "rejected") throw new Error("prepare");
+    if (key === rejected) throw new Error("prepare");
     return () => routes.push(key);
   });
   const add = (key: string) => addModels(store, { ...model, models: ["m"], key }, store.revision);
-  await add("first"); await expect(add("rejected")).rejects.toThrow("prepare");
-  expect(store.read("connection", "fixture")).toBe("first");
-  await add("second");
-  expect(routes).toEqual(["first", "second"]);
-  await store.port("subscription").set("subscription:account:a", "private");
+  await add(first); await expect(add(rejected)).rejects.toThrow("prepare");
+  expect(store.read("connection", "fixture")).toBe(first);
+  await add(second);
+  expect(routes).toEqual([first, second]);
+  await store.port("subscription").set("subscription:account:a", subscription);
+  expect(await store.port("subscription").get("subscription:account:a")).toBe(subscription);
   expect(await store.port("remote").get("subscription:account:a")).toBeUndefined();
   const reopened = await ServiceSettings.open(root, owned);
-  expect(reopened.read("connection", "fixture")).toBe("second");
+  expect(reopened.read("connection", "fixture")).toBe(second);
   expect(modelConfig(reopened.current).defaultModel).toBe("fixture/m");
   const path = join(root, "secrets.json");
   expect((await stat(path)).mode & 511).toBe(384);
-  expect(await readFile(path, "utf8")).not.toContain("first");
-  expect(await readFile(store.path, "utf8")).not.toMatch(/first|second|private/);
-  expect(JSON.stringify(store.snapshot())).not.toMatch(/first|second|private/);
+  expect(await readFile(path, "utf8")).not.toContain(first);
+  const settings = await readFile(store.path, "utf8");
+  const snapshot = JSON.stringify(store.snapshot());
+  for (const value of [first, rejected, second, subscription]) {
+    expect(settings).not.toContain(value);
+    expect(snapshot).not.toContain(value);
+  }
 });
 it("rejects broad permissions without repairing them or migrating old keys", async () => {
   const root = await home(), path = join(root, "secrets.json");
