@@ -2,7 +2,7 @@
 
 本文规定别的服务上的 Space 成员怎么工作：成员是一个地址，Space 通过调用让它干活，它的 Space 工具怎么回到 Space 所在的服务，它的审批由谁保管、谁能答。
 
-> 2026-12-12，V2 的 Space 成员、调用、文件和审批已接入服务。桌面端的交互验收由 C 包记录。
+> 2026-12-13，成员、调用、文件、审批和桌面面板已接入。真实窗口首轮未通过。第二轮复验进行中。
 
 相关文档：概念决定见 [03 服务与客户端边界设计](03-服务与客户端边界设计.md)（决定 29、34、35、36、37、40、45）。调用的全过程见 [V2-03 地址和调用](服务边界-V2-03-地址和调用.md)。连接、发件箱和转发见 [V2-02 连接和凭证](服务边界-V2-02-连接和凭证.md)。被取代的上一份设计是 [服务器上的 Agent 进 Space](../多智能体协作/agent-space-服务器Agent.md)。
 
@@ -11,12 +11,15 @@
 | 事项 | 现在 | 位置 |
 | --- | --- | --- |
 | 成员 | 本机成员用本机会话。远程成员按配对、Space、成员和实例绑定，首次调用或发文件时分配执行会话 | `packages/space/space/src/members.ts` |
-| 停止和权限 | 本机按信件号匹配实际领取的运行。远程首次派活前的权限设置有独立版本，收紧覆盖未发出的信件。确认未到先查原调用，统一切换无法完成时明确返回失败 | `packages/space/space/src/session-state.ts`、`packages/connections/connections/src/calls.ts` |
+| 面板 | `spaces.sendMember` 按请求号发信。`spaces.stopMember` 可指定调用号。`spaces.setMemberPermission` 按版本改权限。`spaces.markViewed` 传 Space 编号和 `viewId`，远程取绑定的成员号，本机取会话号。执行地址与收据中的工作目录分开 | `packages/util/shared/src/ipc/space.ts`、`apps/desktop/src/main/ipc/direct.ts` |
+| 首次调用 | 先发文件会分配地址。调用版本仍为 0 时只显示成员资料。加入前仅服务内部检查反向权限，界面没有加入前说明 | `apps/desktop/src/renderer/components/space/model/remote-member.ts`、`packages/space/space/src/service.ts` |
+| 停止和权限 | 本机按信件号匹配实际运行。权限预设有版本。收紧只追溯未发的信。首次确认未到先查原号。统一切换失败保留已确认的变更，不发布新默认值 | `packages/space/space/src/session-state.ts`、`packages/connections/connections/src/calls.ts` |
 | 状态与结果 | 连接和任务计数分别显示。结果、取消通知和十分钟提醒按稳定编号入箱，投递和叫醒各自记进度 | `packages/space/space/src/service.ts`、`packages/connections/connections/src/calls.ts` |
-| 过程 | 执行端持有日志，调用端按地址观察和分页 | `packages/connections/connections/src/forward.ts` |
+| 过程 | 执行端持有日志。调用端按地址观察和分页。编辑重写后 `historyGeneration` 递增，旧页不能接到新页上。重新观察绑定会话时补发任务更新。只有同一轮的明确终态才结束实时显示 | `apps/desktop/src/main/remote-hosts/session-cache.ts`、`apps/desktop/src/main/remote-hosts/observations.ts` |
+| 具名订阅 | 本机和转发的 `agents.watch`、`spaces.watchList`、`spaces.observe` 按键串行订退。旧退订结束后才重订。同一上游只有最后一位使用者退出才退订。Space 先监听再取快照 | `apps/desktop/src/main/remote-hosts/desktop-adapter.ts`、`packages/connections/connections/src/forward-ownership.ts`、`packages/space/space/src/host.ts` |
 | 统计 | 本机读日志投影，远程汇总各绑定的调用结果，保留已移出成员的用量 | `packages/stats/stats-read-model/src/space-stats-query.ts` |
-| 工具和文件 | 切手保留的待审批调用获准后可直接发回文件。两端在硬链接前保存文件身份，重启后独立核验成品、补记收据，只清理身份相符的暂存文件。证据不足时保留现场并返回 `CONFLICT` | `packages/space/space/src/deliveries.ts`、`packages/host/agent-host/src/received.ts` |
-| 审批 | 执行端裁决并持久化决定、权限和版本。调用方按收据同步，断线后能重查 | `packages/connections/connections/src/incoming.ts`、`packages/host/agent-host/src/approval.ts` |
+| 工具和文件 | 切手保留的待审批调用获准后可直接发回文件。两端在硬链接前保存文件身份，重启后独立核验成品、补记收据，只清理身份相符的暂存文件。身份不明、记录损坏或缺 `ready` 时保留现场。只有对应交付号返回 `CONFLICT` | `packages/space/space/src/deliveries.ts`、`packages/host/agent-host/src/received.ts` |
+| 审批 | 执行端裁决并持久化决定、权限和版本。调用方按收据同步，断线后能重查。托盘按请求号更新，同一会话后到的审批保留，已答请求不会被旧列表放回 | `packages/connections/connections/src/incoming.ts`、`packages/host/agent-host/src/approval.ts` |
 
 ## 2. 成员是一个地址
 

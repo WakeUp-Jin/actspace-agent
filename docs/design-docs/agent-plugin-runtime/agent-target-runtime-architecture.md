@@ -2,12 +2,12 @@
 
 > 当前启动与生命周期说明。整体职责见[总体架构](agent-target-overall-architecture.md)，演进取舍见 [Profile-first 决策](agent-harness-host-refactor-decisions.md)。
 
-## 1. 三种 Profile 与应用所有权
+## 1. 生产 Profile 与应用所有权
 
-生产 Profile identity 为 `actspace.headless`、`actspace.desktop` 与 `actspace.host`。CLI 的业务命令为 `run`，通过 headless Profile 完成一次请求；Desktop 通过自己的 App Bundle 承担会话应用操作。每个 Host 进程持有自己的 root，不能把架构图理解成跨进程单例。
+生产 Profile 为 `actspace.headless` 和 `actspace.host`。CLI 的 `run` 用前者完成一次请求。桌面和服务器共用后者。每个 Host 进程持有自己的 root。
 
 - `packages/host/headless` 提供 `headless.runner`；CLI 调用 `run()` 并负责输出与退出。
-- `packages/host/desktop-app` 提供 `desktop.app`；`DesktopAppService` 包含会话创建/恢复/分支、Task 提交与命令、abort、flush、metadata 和辅助文本调用。
+- 桌面主进程通过 `apps/desktop/src/main/service.ts` 拉起服务。会话、任务和辅助文本操作经协议转发。
 - `packages/host/agent-host` 提供远端 `host.application`；bootstrap 通过 CLI 注入的 Runtime 端口启动，负责网关、订阅、维护与资源回收。
 - Runtime Boot 返回启动结果与生命周期操作，不重新聚合出另一套通用业务 facade。
 - Host 适配器通过包的公开 exports 和本进程 Context 接入应用 Service。Context、Fiber 与 Service 实例不序列化到 IPC、renderer 或 Journal。
@@ -20,7 +20,7 @@
 
 ## 3. Composition 与 Loader
 
-`createProfileComposition()` 选择 kernel/base 与应用 Bundle，应用 Profile/Home/Invocation Patch 和 Host ceiling，产出不可变 `ResolvedComposition`。Desktop App Bundle 由 Desktop Host 提供；组合描述不拥有运行实例或 Fiber。
+`createProfileComposition()` 选择 kernel/base 与应用 Bundle，应用 Profile/Home/Invocation Patch 和 Host ceiling，产出不可变 `ResolvedComposition`。组合描述不持有运行实例或 Fiber。
 
 受控 `cordis.yml` 是行为装载的文件载体（由 `PLUGIN_CATALOG` 经 `pnpm generate:plugin-loader` 生成），不是第二份可独立改变语义的配置事实源。`assertLoaderTransport()` 对包含 transport name 的组合条目校验文件中的 id/name/inject；不把这项校验夸大成任意 YAML 的完整语义验证。
 
@@ -68,4 +68,4 @@ CLI 在单次命令 finally 中等待 Profile shutdown；Desktop 退出还需协
 
 ManagedRuns 仅绑定配置、调度器与租约，不再构造 session-long Loop/Inbox 外观或另存 SessionHandle。应用操作直接调用 AgentService 的 submit/designate/cancel；同步活动状态读取的是调度快照，不是第二个任务所有者。
 
-Desktop 标题由 desktop-app 内的 SessionTitleBehavior 提供，使用 Cordis application/run-preparing、application/title-changing 的 emit 通知。后者在 metadata 的第一次 await 前取消标题请求；行为拥有后台任务、超时和销毁等待。DesktopAppService 汇总该行为的 busy 状态及辅助文本 API；共同 AgentApplication 不定义标题继承钩子。
+桌面通过服务请求会话标题和辅助文本。原来在主进程内提供这些能力的 `DesktopAppService` 已退役。

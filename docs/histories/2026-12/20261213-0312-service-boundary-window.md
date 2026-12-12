@@ -1,0 +1,34 @@
+## [2026-12-13 03:12] | Task: 服务边界 V2、V3 真实窗口联合验收与修复
+
+### 🤖 Execution Context
+
+- **Agent ID**　独立窗口验收者核验。V2 B、C 和 V3 A 分别修复服务、桌面和借手问题。
+- **Base Model**　后端归 Codex，界面归 Opus。执行者 high，独立复验 xhigh。
+- **Runtime**　macOS，真实 Electron 45.2.3 开发窗口、CDP、回环 CLI、中继和模拟模型。关闭渲染模拟，未用 Computer Use。
+
+### 📥 User Query
+
+> 在一个真实窗口联合检查远程成员、审批、断线恢复和协调者借工具。用执行端记录核对界面结果，修复首轮问题。
+
+### 🛠 Changes Overview
+
+- **首验**　启动时为 `33e29d1d`。31 项中 21 通过、10 失败、0 未覆盖。成员等待状态和运行状态的两个失败点同属订阅问题。合计 9 项必改。
+- **服务和投影**　`37e03bf9` 让实时命令预览沿用审批的脱敏规则，历史和详情保留实际来源。补按会话恢复借手审批的主进程断言。
+- **具名订阅**　`3e9baff7` 让名册、Space 列表和单个 Space 的订退按键串行，覆盖本机、跨主机转发和重试。Space 先监听再读现状。重开远程观察补发任务更新。
+- **渲染进程**　`1121416a` 修七项。首次派活前只显示成员资料。直接发信即时显示正文。离线改权限失败保留原值并报错。托盘按请求号处理连续审批。快照确认同轮结束后重读历史并恢复输入。协调者刷新后恢复借手审批。历史行保留来源。
+
+### 🧠 Design Intent (Why)
+
+旧退订晚到会取消新订阅。此时执行端已经结束，窗口还在等待。切页期间也可能漏掉终态。按键排队、重开后重读和核对运行号一起处理这些情况。借手另需区分展示文本与执行参数，避免审批时已遮盖的片段在实时标题里重新出现。
+
+### Unverified & Leftovers（未验证与遗留）
+
+- 首验未通过。先发文件后刷新、直接发信正文、离线权限、连续审批、状态更新、快速完成、借手审批恢复、历史来源和实时脱敏均有失败。未发现持久化消息丢失或未经批准执行的证据。逐项见 [V2 执行记录](../../exec-runs/20261212-service-boundary-v2/execution-process.md)步骤 9。
+- 修复期间 CDP 复测 Space 订退和名册各 24/24。离线权限与连续审批只做局部复测。借手后端用编译模块与真实回环订阅验证。真实窗口第二轮复验进行中。
+- 首验期间开发监听发生增量编译，后半段未单独核实加载版本。未另测借手待答时断线、多主题多尺寸、真实服务器或真实模型。离线错误的语言和一次性许可按钮命名仍待处理。
+
+### 📁 Files Modified
+
+- `apps/desktop/src/main/remote-hosts/desktop-adapter.ts`、`apps/desktop/src/main/remote-hosts/observations.ts`、`packages/connections/connections/src/forward-ownership.ts`、`packages/space/space/src/host.ts`
+- `packages/client/client/src/sessions/tool-card.ts`、`apps/desktop/src/main/test/hand-presentation.test.ts`
+- `apps/desktop/src/renderer/App.tsx`、`apps/desktop/src/renderer/components/space/`、`apps/desktop/src/renderer/components/messages/ServerTag.tsx`

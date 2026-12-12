@@ -27,9 +27,9 @@ Mac 的 Space 调用服务器 1 的 Agent 2。过程只存执行方。断线重�
 
 | 包和执行者 | 任务和设计规范 | 写入范围 | 依赖 → 使用方 | 不做 |
 | --- | --- | --- | --- | --- |
-| A 连接和调用 · Codex | 交付连接、转发、发件箱、名册、绑定与调用契约。[V2-02](../../../design-docs/架构优化/服务边界-V2-02-连接和凭证.md) §2–11、[V2-03](../../../design-docs/架构优化/服务边界-V2-03-地址和调用.md) §2–7 | 包目录下的 `connections/`、`host/agent-host`、`util/shared`、`client`、`space/roster`、`hand`、`session`、`core`、`settings/`。另管 `scripts/test`、`apps/desktop/src/main` | V1 → B、C、V3 | 不删远程运行器，不改界面 |
-| B Space 成员 · Codex | 接成员、统计、工具、文件和审批收据。删代理与镜像。[V2-04](../../../design-docs/架构优化/服务边界-V2-04-Space成员和审批.md) §2–9 | 包目录下的 `space`、`stats`、`server-agent`、`approval`、`core`、`session`、`host/agent-host`、`connections/`、`util/shared/src/space/stats-fold.ts`。另管 `apps/desktop/src/main`、`scripts` | A → C 联调、桌面及 V3 的成员开关 | 不改桥和界面 |
-| C 界面四处 · Opus | 按地址开面板，首次调用前留空。远程托盘补「本会话都允许」和「完全权限」，按收据显示生效值。只给服务器默认成员显示当手开关。[V2-04](../../../design-docs/架构优化/服务边界-V2-04-Space成员和审批.md) §2.7、3、6.2–6.4、8–10 | 仅 `apps/desktop/src/renderer` 这四处和对应测试、模拟数据 | A → B 联调、桌面用户 | 不改后端或共享类型 |
+| A 连接和调用 · Codex | [V2-02](../../../design-docs/架构优化/服务边界-V2-02-连接和凭证.md) §2–11、[V2-03](../../../design-docs/架构优化/服务边界-V2-03-地址和调用.md) §2–7 | `packages/` 下 `connections/`、`host/agent-host`、`util/shared`、`client`、`space/roster`、`hand`、`session`、`core`、`settings/`。另管 `scripts/test`、`apps/desktop/src/main` | V1 → B、C、V3 | 不改界面或删运行器 |
+| B Space 成员 · Codex | [V2-04](../../../design-docs/架构优化/服务边界-V2-04-Space成员和审批.md) §2–9 | `packages/` 下 `space`、`stats`、`server-agent`、`approval`、`core`、`session`、`host/agent-host`、`connections/`、`util/shared/src/space/stats-fold.ts`。另管 `apps/desktop/src/main`、`scripts` | A → C 联调、桌面及 V3 的成员开关 | 不改桥和界面 |
+| C 界面四处 · Opus | 成员面板、空状态、审批托盘、默认成员开关。[V2-04](../../../design-docs/架构优化/服务边界-V2-04-Space成员和审批.md) §2.7、3、6.2–6.4、8–10 | 仅 `apps/desktop/src/renderer` 这四处和对应测试、模拟数据 | A → B 联调、桌面用户 | 不改后端或共享类型 |
 
 ## 批次和并行
 
@@ -60,7 +60,7 @@ Mac 的 Space 调用服务器 1 的 Agent 2。过程只存执行方。断线重�
 | B | `pnpm --filter "./packages/space/*" --filter @actspace/stats-read-model --filter @actspace/runtime --filter @actspace/agent-host test`、`pnpm check:packages` | 先发文件只建一条会话。重启每人一信，用量、提醒、裁决各一次。丢回执能查原版本。日志只存执行方。重连补归档。切成手跑完甲，取消排队的乙和未送达的丙，各通知协调者一次。仅默认成员可切换 |
 | C | `pnpm --filter @actspace/desktop test`、`pnpm check:renderer-bridge`、`pnpm check:ipc-channels`、`pnpm check:frontend-tokens`、`pnpm check:frontend-theme` | 四处有渲染测试。面板不建会话，先发文件仍空。按地址读实例，无建议不授长期许可。非默认行无开关 |
 
-C 复验用 `pnpm typecheck`、`pnpm build`、`pnpm --filter @actspace/desktop dev:renderer` 看模拟场景。关闭模拟，跑 `pnpm dev:log`。真实 Electron 验空面板、按地址看过程、重连、托盘两项和上限、同服两个实例只显示默认成员开关。四处逐项记通过、失败或未覆盖，附脱敏证据。
+C 用 `pnpm typecheck`、`pnpm build`、`pnpm --filter @actspace/desktop dev:renderer` 验模拟场景。关闭模拟，跑 `pnpm dev:log`。用 Electron 验面板、重连、托盘权限上限和多实例开关，逐项记证据。
 
 B 复验用 `pnpm build && pnpm test:agent-host:process`、`pnpm check:hot-path-reads`、`pnpm check:scale-tests`、`pnpm check:docs`、`pnpm test`。两服务复验文件中断、离线信、收据重发、移除后重配。
 
@@ -70,13 +70,13 @@ B 复验用 `pnpm build && pnpm test:agent-host:process`、`pnpm check:hot-path-
 
 ## 进度记录
 
-- 2026-12-12 A 在 `65601646`、`0a818abe` 实现。首验两项必改已修，独立复验通过。`e4da3879` 合入修复、契约补充和 B。B 等独立验收。
-- 2026-12-12 C 在 `b920bbab` 完成。四处模拟场景通过。真实 Electron 合验未做。详见[执行记录](../../../exec-runs/20261212-service-boundary-v2/execution-process.md)。
+- 2026-12-12 A 在 `65601646`、`0a818abe` 接通调用。首验两项必改已修，复验通过。`e4da3879` 合入修复和 B 成员切换。C 在 `b920bbab` 完成四处界面，模拟验收通过。
+- 2026-12-13 B 首验 28/33。`422613a8` 修五项和错误码。二验仍有文件重复和误删。`59cbdb1c` 改按文件身份恢复。三验只验恢复，通过。`eae91283` 隔离损坏记录。
+- 2026-12-13 真实窗口首验 21/31，未通过。`3e9baff7` 串行订退并补任务更新。`1121416a` 修面板、托盘和借手来源。第二轮复验进行中。见[执行记录](../../../exec-runs/20261212-service-boundary-v2/execution-process.md)。
 
 ## 决策记录
 
-- 2026-12-12 后端归 Codex，界面归 Opus。用户确认决定 51–53。默认成员切手时通知协调者取消结果。离线归档重连补做。
-- 2026-12-12 A 定发件箱单项 JSON 上限 768 KiB。最终回复按 UTF-8 截至 64 KiB，保留完整码点并标记。显示编号用 `agt_peer_<服务编号长度>_<服务编号>_<实例编号>`，不作授权。根调用末轮终态时只计已落盘的所属子轮次，去重后冻结。
-- 2026-12-12 契约补三处。① 加成员发送、停止和权限方法。`markViewed` 改传 `viewId`，收据带 `workDir`。② 删旧 desk 和用户 `files.place`。成员与手分开。③ 服务持久化 `historyGeneration`，编辑重写才递增。
-- 2026-12-12 B 定五条。① 按配对代次、Space、成员和实例绑定，首次调用或发文件才建会话。② 按冻结小结统计，移出仍保留，不平摊费用。③ 仅确认未收才按原号重发，投信与叫醒分记。④ 审批与权限串行，决定、生效值和版本一起提交。⑤ 归档恢复按绑定排队。切手保留在跑任务，取消未开跑调用。文件按交付号、摘要和绑定去重。
-- 2026-12-12 编排者裁定「加入前说明」不加契约和界面。说明位置和首次调用前是否提供输入框待用户确认。
+- 2026-12-12 A 定发件箱单项 768 KiB，回复截到 64 KiB 并标记。显示编号用 `agt_peer_<服务编号长度>_<服务编号>_<实例编号>`。根调用末轮终态时汇总已落盘子轮次，去重冻结。
+- 2026-12-12 B 按配对代次、Space、成员、实例绑定。首次调用或发文件才建会话。移出保留用量，不摊费用。确认未收才重发。审批与权限串行。归档按绑定排队。按决定 51–53 切手保留在跑任务，取消其余并通知。
+- 2026-12-12 **待用户确认**　编排者批准三次契约补充。① 加 `spaces.sendMember`、`spaces.stopMember`、`spaces.setMemberPermission`。`spaces.markViewed` 改用 `viewId`，收据带 `workDir`。② 删旧代理声明、desk 和用户 `files.place`。成员文件走专用操作。③ 服务补 `historyGeneration`，编辑重写才递增。
+- 2026-12-13 **待用户确认**　编排者裁定「加入前说明」不加契约或界面，`userForwarding` 只供服务预检。说明位置和首次调用前是否提供输入框待定。统一改权限失败保留已确认变更，不发布新默认值。窗口修复扩到实时消息、权限控件和借手来源。

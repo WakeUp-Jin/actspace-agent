@@ -34,7 +34,7 @@ flowchart TD
 | Runtime / Boot | Profile composition、可信 codec 发现、Cordis 装配和 shutdown | `packages/core/runtime/`、`packages/composition/boot/` |
 | Harness 控制 | 固定产物、候选验证、授权启用、恢复与选择 | `packages/harness-evolution/harness-control/` |
 | 应用和调度 | AgentApplication 应用操作、AgentService 任务调度、ManagedRuns 持有运行实例 | `packages/core/agent-service/`、`packages/core/runtime/src/harness/managed-runs.ts` |
-| 客户端策略 | Desktop 标题/辅助文本；Headless 单次任务/信号/退出 | `packages/host/desktop-app/`、`packages/host/headless/` |
+| 客户端策略 | 桌面主进程启动服务并转发请求。Headless 处理单次任务、信号和退出 | `apps/desktop/src/main/service.ts`、`packages/host/headless/` |
 | Harness 领域 | Loop、Prompt、Context、LLM、Tools、Compaction、Subagent | 对应独立 package |
 | Session | 接纳、持久化、checkpoint、投影 | `packages/session/` 及 Runtime Session controller |
 | 固定 renderer | 展示 DTO，提交意图，不执行插件代码 | `apps/desktop/src/renderer/` |
