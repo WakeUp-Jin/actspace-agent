@@ -125,7 +125,8 @@ describe("ApprovalTray", () => {
     entry.approval.recovery = { agentRunId: "r", toolCallId: "c", preview: { kind, filePath: "workspace/notes/old.md", displayText: "", additions: 0, deletions: 0, diff: "", collapsedLines: 0 } };
     render(<ApprovalTray items={[entry]} onView={vi.fn()} onDecide={vi.fn()} />);
     expect(screen.getByText(kind === "delete" ? "想删除文件" : kind === "read" ? "想读取文件" : "想写文件")).toBeInTheDocument();
-    expect(screen.getByText("workspace/notes/old.md")).toBeInTheDocument();
+    expect(document.querySelector("[data-tray-target]")).toHaveTextContent("workspace/notes/old.md");
+    expect(document.querySelector("[data-tray-target] [data-approval-tail]")).toHaveAttribute("title", "workspace/notes/old.md");
     expect(screen.queryByText(/Allow this/)).not.toBeInTheDocument();
   });
   it("没有待处理时不渲染", () => {

@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { getApprovalReasonNotes } from "../../messages/ApprovalParts";
+import { ApprovalTailText, getApprovalReasonNotes } from "../../messages/ApprovalParts";
 import { ServerTagPill } from "../../messages/ServerTag";
 import { Button } from "../../ui/Button";
 import { IconButton } from "../../ui/IconButton";
@@ -75,7 +75,8 @@ const TrayCard = memo(function TrayCard({ item, index, total, busy, error, onPre
               <span className="shrink-0 font-medium text-text-main">{item.agentName}</span>
               <span className="shrink-0 text-text-muted">{action}</span>
               {originPill}
-              {target ? <code className="min-w-0 truncate font-mono text-act-xs text-text-main" title={target} data-tray-target>{target}</code> : null}
+              {target ? (command ? <code className="min-w-0 truncate font-mono text-act-xs text-text-main" title={target} data-tray-target>{target}</code>
+                : <code className="flex min-w-0 font-mono text-act-xs text-text-main" data-tray-target><ApprovalTailText text={target} /></code>) : null}
             </>
           ) : (
             <>

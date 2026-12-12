@@ -8,6 +8,7 @@ import {
   ApprovalActions,
   ApprovalCard,
   getCommandPrefixGrant,
+  ApprovalTailText,
   getApprovalReasonNotes,
   useApprovalDecision,
   useCommandPrefixGrantSuggestion,
@@ -402,9 +403,7 @@ function BashApprovalEnvironment({ sandboxed, cwd }: Pick<BashMessage, "sandboxe
       {sandboxed === undefined ? null : <EnvironmentIcon sandboxed={sandboxed} className="bash-approval-environment" />}
       {sandboxed !== undefined && showCwd ? <span aria-hidden="true">·</span> : null}
       {showCwd ? (
-        <code className="min-w-0 truncate font-mono" title={cwd}>
-          {cwd}
-        </code>
+        <ApprovalTailText text={cwd as string} className="font-mono" />
       ) : null}
     </>
   );

@@ -287,7 +287,8 @@ describe("BashRunBlock tooltips", () => {
     expect(card.querySelector(".bash-approval-command")).toHaveTextContent("$ pnpm build");
     // 命令名单独着色。
     expect(screen.getByText("pnpm", { selector: ".bash-approval-command span" })).toHaveClass("text-(--md-hl-variable)");
-    expect(screen.getByText("/workspace/actspace-agent")).toBeInTheDocument();
+    expect(card.querySelector(".approval-card-footer [data-approval-tail]")).toHaveTextContent("/workspace/actspace-agent");
+    expect(card.querySelector(".approval-card-footer [data-approval-tail]")).toHaveAttribute("title", "/workspace/actspace-agent");
     const footer = card.querySelector(".approval-card-footer");
     expect(footer).toContainElement(screen.getByRole("button", { name: "运行" }));
     expect(footer).toContainElement(screen.getByRole("button", { name: "拒绝" }));

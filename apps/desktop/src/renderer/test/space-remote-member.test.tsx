@@ -215,6 +215,7 @@ describe("3. 远程成员的审批托盘", () => {
     }));
     const view = render(<ApprovalTray items={[hand({ kind: "directory_list", path: "/srv/app", displayText: "" })]} onView={vi.fn()} onDecide={vi.fn()} />);
     expect(document.querySelector("[data-tray-target]")).toHaveTextContent("/srv/app");
+    expect(document.querySelector("[data-tray-target] [data-approval-tail]")).toHaveAttribute("title", "/srv/app");
     expect(document.querySelector("[data-tray-reason]")).toHaveTextContent("确认目录结构");
     view.rerender(<ApprovalTray items={[hand({ kind: "directory_list", path: "", displayText: "" })]} onView={vi.fn()} onDecide={vi.fn()} />);
     expect(document.querySelector("[data-tray-target]")).toBeNull();

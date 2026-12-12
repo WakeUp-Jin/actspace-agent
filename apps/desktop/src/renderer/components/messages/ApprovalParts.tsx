@@ -198,6 +198,20 @@ export function ApprovalPath({ path }: { path: string }) {
   );
 }
 
+/**
+ * 路径目标或带路径的文字（通用审批的摘要、Bash 的工作目录）：前面的目录先收缩，最后一段不参与收缩，`title` 是完整原文。
+ * 文字原样显示，已脱敏的内容不还原；没有分隔符的文字就是普通截断，`title` 仍是全文。
+ */
+export function ApprovalTailText({ text, className = "" }: { text: string; className?: string }) {
+  const { dir, base } = splitApprovalPath(text);
+  return (
+    <span className={`flex min-w-0 ${className}`} title={text} data-approval-tail>
+      {dir ? <span className="min-w-0 truncate">{dir}</span> : null}
+      <span className={`${dir ? "max-w-full shrink-0" : "min-w-0"} truncate`}>{base}</span>
+    </span>
+  );
+}
+
 export function ApprovalPattern({ pattern, scope }: { pattern: string; scope?: string }) {
   return (
     <span className="approval-pattern flex min-w-0 items-center gap-1">
