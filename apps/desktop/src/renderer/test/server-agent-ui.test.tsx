@@ -1,3 +1,4 @@
+import { serverAgentId } from "@actspace/shared";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
@@ -51,13 +52,13 @@ describe("名册", () => {
 
   it("详情：没有「编辑」「删除」；EV 的「在它下面新建会话」是禁用的，EV2 的可点", async () => {
     setupBridge({}, "space");
-    const { unmount } = render(<Roster initial="agt_srv_ev" />);
+    const { unmount } = render(<Roster initial={serverAgentId("ev")} />);
     const create = await screen.findByRole("button", { name: "在它下面新建会话" });
     expect(screen.queryByRole("button", { name: "编辑" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "删除" })).not.toBeInTheDocument();
     await waitFor(() => expect(create).toBeDisabled());
     unmount();
-    render(<Roster initial="agt_srv_ev2" />);
+    render(<Roster initial={serverAgentId("ev2")} />);
     await waitFor(() => expect(screen.getByRole("button", { name: "在它下面新建会话" })).toBeEnabled());
   });
 });
@@ -88,7 +89,7 @@ describe("Space 设置 › 成员", () => {
     await waitFor(() => expect(ev2).toBeEnabled());
     expect(ev2).toBeChecked();
     await user.click(ev2);
-    await waitFor(() => expect(setServerMode).toHaveBeenCalledWith({ spaceId: RELEASE, agentId: "agt_srv_ev2", mode: "hand" }));
+    await waitFor(() => expect(setServerMode).toHaveBeenCalledWith({ spaceId: RELEASE, agentId: serverAgentId("ev2"), mode: "hand" }));
     await waitFor(() => expect(screen.getByRole("switch", { name: "EV 当 Agent" })).toBeDisabled());
   });
 });
@@ -97,7 +98,7 @@ describe("成员面板", () => {
   beforeEach(() => viewStore.reset());
 
   function useMembers(mode: "agent" | "hand") {
-    const members = [makeMember("agt_srv_ev2", { name: "EV2", location: "server", serverMode: mode, status: "idle" })];
+    const members = [makeMember(serverAgentId("ev2"), { name: "EV2", location: "server", serverMode: mode, status: "idle" })];
     h.model = makeModel({ detail: makeDetail(members) });
   }
 

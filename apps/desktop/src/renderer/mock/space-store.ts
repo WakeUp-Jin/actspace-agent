@@ -1,5 +1,6 @@
 import {
   SpaceServiceError,
+  serverAgentAddress,
   toSpaceCallFailure,
   type AddMemberResult,
   type AgentConfigSummary,
@@ -29,9 +30,11 @@ import {
   type SubscriptionSaved,
   type SubscriptionView,
 } from "@actspace/shared";
+import type { ApprovalReceipt, MemberBinding, MemberStatusSnapshot } from "@actspace/shared/host-protocol";
+import { decodeSessionLocator, encodeSessionLocator } from "@actspace/shared/session-locator";
 import type { PermissionMode } from "@actspace/shared/runtime-v2";
 import type { MockClock } from "./clock";
-import { createMockSession, type MockSession } from "./mock-db";
+import { appendMockMessage, createMockSession, type MockSession } from "./mock-db";
 import { MOCK_SOURCES } from "./space-sources-fixture";
 
 /** 一个 Space 在 mock 里的全部数据：记录、每条会话的状态、看板、消息流水、库、订阅和提议。 */
@@ -50,6 +53,14 @@ export type MockSpace = {
 };
 
 const iso = (offsetMs = 0): string => new Date(Date.now() + offsetMs).toISOString();
+
+/** mock 里远程成员的连接上限：「完全权限」收紧到它。 */
+export const MOCK_REMOTE_CEILING: PermissionMode = "default";
+
+/** 服务按绑定报的远程成员状态；默认在线、没有在途的调用。 */
+export function remoteStatus(over: Partial<MemberStatusSnapshot> = {}): MemberStatusSnapshot {
+  return { connection: "online", pending: 0, queued: 0, running: 0, approval: 0, approvalIds: [], version: 0, stale: false, ...over };
+}
 const ok = <T>(value: T): SpaceCallResult<T> => ({ ok: true, value });
 
 /** mock 里的名册、Space、订阅数据和推送。默认是空的（只有「我的 Agent」）；`?mock=space` 场景在它上面铺 demo 数据。 */
@@ -133,13 +144,74 @@ export class MockSpaceStore {
     };
   }
 
-  #state(space: MockSpace, sessionId: string): SpaceMemberState {
-    return space.states.get(sessionId) ?? { status: space.record.state === "archived" ? "halted" : "idle" };
+  #state(space: MockSpace, key: string): SpaceMemberState {
+    return space.states.get(key) ?? { status: space.record.state === "archived" ? "halted" : "idle" };
+  }
+
+  /** 状态表的键：本机成员按本机会话编号；远程成员没有本机会话（`sessionId` 是空串），按显示编号。 */
+  stateKeyOf(member: SpaceMember): string {
+    return member.location === "server" && member.sessionId === "" ? member.agentId : member.sessionId;
+  }
+
+  /** 打开成员的会话：本机成员是本机会话编号；远程成员按地址，带发往哪个服务（和界面同一份编码）。没有会话是 null。 */
+  openKeyOf(member: SpaceMember): string | null {
+    if (member.location !== "server") return member.sessionId;
+    return member.address?.sessionId ? encodeSessionLocator({ hostId: member.address.hostId, sessionId: member.address.sessionId }) : null;
+  }
+
+  /** `markViewed` 的 `viewId`（本机会话编号，或远程成员绑定的 memberId）对应的状态键。 */
+  stateKeyOfView(space: MockSpace, viewId: string): string | undefined {
+    const remote = space.record.members.find((member) => member.binding?.memberId === viewId);
+    if (remote) return this.stateKeyOf(remote);
+    return [space.record.coordinator.sessionId, ...space.record.members.map((member) => member.sessionId)].includes(viewId) ? viewId : undefined;
   }
 
   memberView(space: MockSpace, member: SpaceMember): SpaceMemberView {
     const agent = this.requireAgent(member.agentId);
-    return { ...member, ...this.#state(space, member.sessionId), name: agent.name, description: agent.description, avatar: agent.avatar, local: agent.scope !== "global" };
+    // 远程成员的工作目录是对方建会话时定的，只显示；第一次调用之前没有。
+    const workDir = member.location === "server" && member.address?.sessionId ? `/srv/${member.address.hostId}/work` : undefined;
+    return { ...member, ...this.#state(space, this.stateKeyOf(member)), name: agent.name, description: agent.description, avatar: agent.avatar, local: agent.scope !== "global", ...(workDir ? { workDir } : {}) };
+  }
+
+  /**
+   * 在成员面板里给远程成员发一句话（`spaces.sendMember`）。第一次调用才建对方那条会话，把 `address.sessionId` 补上；
+   * 之后回一句话，状态回到「有结果」。返回调用号。
+   */
+  sendRemote(space: MockSpace, member: SpaceMember, input: string): string {
+    const address = member.address;
+    if (!address) throw new SpaceServiceError("CONFLICT", "这个成员没有地址。");
+    let key = this.openKeyOf(member);
+    let current = member;
+    if (!key) {
+      const session = createMockSession(this.clock.db, { hostId: address.hostId, title: input.slice(0, 20) });
+      key = session.id;
+      const raw = decodeSessionLocator(key)?.sessionId;
+      current = { ...member, address: { ...address, ...(raw ? { sessionId: raw } : {}) } };
+      space.record = { ...space.record, members: space.record.members.map((item) => (item === member ? current : item)) };
+      this.pushSpace(space.record.id, { type: "members-changed", members: space.record.members.map((item) => this.memberView(space, item)) });
+    }
+    const session = this.clock.db.sessions.get(key);
+    const stateKey = this.stateKeyOf(current);
+    if (session) appendMockMessage(this.clock.db, session, "user", input, this.nextId("remote-run"));
+    this.setStatus(space, stateKey, "working");
+    this.clock.schedule(() => {
+      const target = this.clock.db.sessions.get(key!);
+      if (target) appendMockMessage(this.clock.db, target, "assistant", "收到，已经按这条说明去做了。", this.nextId("remote-run"));
+      this.setStatus(space, stateKey, "has-result");
+    }, 1_500);
+    return this.nextId("call");
+  }
+
+  /** 改远程成员自己的权限（`spaces.setMemberPermission`）：请求版本落后就返回现有的，标 stale；否则按连接上限收紧后生效，版本加一。 */
+  setRemotePermission(space: MockSpace, member: SpaceMember, mode: PermissionMode, version: number): { permissionMode: PermissionMode; version: number; stale?: boolean } {
+    const current = member.permissionVersion ?? 0;
+    const currentMode = member.permissionMode ?? MOCK_REMOTE_CEILING;
+    if (version < current) return { permissionMode: currentMode, version: current, stale: true };
+    const permissionMode: PermissionMode = mode === "full-access" ? MOCK_REMOTE_CEILING : mode;
+    const next = current + 1;
+    space.record = { ...space.record, members: space.record.members.map((item) => (item === member ? { ...item, permissionMode, permissionVersion: next } : item)) };
+    this.pushSpace(space.record.id, { type: "members-changed", members: space.record.members.map((item) => this.memberView(space, item)) });
+    return { permissionMode, version: next };
   }
 
   detail(space: MockSpace): SpaceDetail {
@@ -213,13 +285,16 @@ export class MockSpaceStore {
   }
 
   setStatus(space: MockSpace, sessionId: string, status: MemberStatus, extra: { pendingInbox?: number } = {}): void {
-    space.states.set(sessionId, { status, ...extra });
-    const member = space.record.members.find((item) => item.sessionId === sessionId);
-    this.pushSpace(space.record.id, { type: "member-status", sessionId, ...(member ? { agentId: member.agentId } : {}), role: member ? "worker" : "coordinator", state: space.states.get(sessionId)! });
+    const member = space.record.members.find((item) => this.stateKeyOf(item) === sessionId);
+    // 远程成员的连接和计数（remote）跟着状态走：沿用原来的，只改变状态。
+    const remote = space.states.get(sessionId)?.remote;
+    space.states.set(sessionId, { status, ...extra, ...(remote ? { remote } : {}) });
+    this.pushSpace(space.record.id, { type: "member-status", sessionId: member?.sessionId ?? sessionId, ...(member ? { agentId: member.agentId } : {}), role: member ? "worker" : "coordinator", state: space.states.get(sessionId)! });
   }
 
+  /** 这个 Space 里所有有会话的对象的会话 key（远程成员按地址的 key，没有会话的不在内）。 */
   sessionIdsOf(space: MockSpace): string[] {
-    return [space.record.coordinator.sessionId, ...space.record.members.map((member) => member.sessionId)];
+    return [space.record.coordinator.sessionId, ...space.record.members.flatMap((member) => this.openKeyOf(member) ?? [])];
   }
 
   /** 审批、提议这类影响「等你决定」的东西变了：重算并推列表更新。 */
@@ -270,9 +345,22 @@ export class MockSpaceStore {
 
   addMember(space: MockSpace, agentId: string, addedBy: "user" | "coordinator"): AddMemberResult {
     const agent = this.requireAgent(agentId);
+    const target = agent.origin === "server" ? serverAgentAddress(agent.id) : null;
+    if (target) {
+      // 远程成员：没有本机会话，第一次调用之前对方也没有会话（地址里没有 sessionId）。
+      const binding: MemberBinding = { pairingId: `pair-${target.hostId}`, ownerHostId: "mock-local", spaceId: space.record.id, memberId: this.nextId("join"), hostId: target.hostId, agentId: target.agentId };
+      const member: SpaceMember = {
+        agentId, sessionId: "", addedBy, location: "server", serverMode: "agent", joinedAt: iso(), binding, address: { hostId: target.hostId, agentId: target.agentId },
+        permissionMode: space.record.memberPermission ?? "auto-review", permissionVersion: 0,
+      };
+      space.record = { ...space.record, members: [...space.record.members, member] };
+      space.states.set(agentId, { status: "idle", remote: remoteStatus() });
+      this.pushSpace(space.record.id, { type: "members-changed", members: space.record.members.map((item) => this.memberView(space, item)) });
+      this.pushList({ type: "updated", summary: this.summary(space) });
+      return { member, agent, created: false };
+    }
     const session = this.newSession(space.record.id, "worker", agentId, agent.name);
-    const server = agent.origin === "server";
-    const member: SpaceMember = { agentId, sessionId: session.id, addedBy, location: server ? "server" : "local", ...(server ? { serverMode: "agent" as const } : {}), joinedAt: iso() };
+    const member: SpaceMember = { agentId, sessionId: session.id, addedBy, location: "local", joinedAt: iso() };
     space.record = { ...space.record, members: [...space.record.members, member] };
     space.states.set(session.id, { status: "idle" });
     this.pushSpace(space.record.id, { type: "members-changed", members: space.record.members.map((item) => this.memberView(space, item)) });
@@ -284,6 +372,8 @@ export class MockSpaceStore {
     const member = space.record.members.find((item) => item.agentId === agentId);
     if (!member) throw new SpaceServiceError("NOT_MEMBER", `这个 Agent 不在这个 Space 里：${agentId}。`);
     if (member.location !== "server") throw new SpaceServiceError("CONFLICT", "只有服务器成员能在 Agent 和手之间切换。");
+    // 服务也拒绝给别的实例切换角色：只有服务器的默认 Agent 成员能切。
+    if (member.address?.agentId !== "agt_main") throw new SpaceServiceError("CONFLICT", "只有服务器的默认 Agent 能在 Agent 和手之间切换。");
     space.record = { ...space.record, members: space.record.members.map((item) => (item === member ? { ...item, serverMode: mode } : item)) };
     this.pushSpace(space.record.id, { type: "members-changed", members: space.record.members.map((item) => this.memberView(space, item)) });
   }
@@ -293,7 +383,7 @@ export class MockSpaceStore {
     if (!member) throw new SpaceServiceError("NOT_MEMBER", `这个 Agent 不在这个 Space 里：${agentId}。`);
     // 移出时留下名字和头像，统计和库还要写它；它交付过的文件照样留在库里，只是标成已移出。
     const who = this.agents.get(agentId);
-    const removed = { agentId, sessionId: member.sessionId, name: who?.name ?? agentId, avatar: who?.avatar ?? 0, removedAt: iso() };
+    const removed = { agentId, sessionId: member.sessionId, ...(member.binding ? { binding: member.binding } : {}), ...(member.address ? { address: member.address } : {}), name: who?.name ?? agentId, avatar: who?.avatar ?? 0, removedAt: iso() };
     space.record = {
       ...space.record,
       members: space.record.members.filter((item) => item !== member),
@@ -301,10 +391,34 @@ export class MockSpaceStore {
       keepSuggested: space.record.keepSuggested?.filter((id) => id !== agentId),
     };
     space.library = space.library.map((entry) => (entry.deliveredBy.agentId === agentId ? { ...entry, deliveredBy: { ...entry.deliveredBy, removed: true } } : entry));
-    space.states.delete(member.sessionId);
+    space.states.delete(this.stateKeyOf(member));
     this.pushSpace(space.record.id, { type: "members-changed", members: space.record.members.map((item) => this.memberView(space, item)) });
     this.pushSpace(space.record.id, { type: "space-changed", space: space.record });
     this.pushList({ type: "updated", summary: this.summary(space) });
+  }
+
+  /**
+   * 远程成员的审批决定落到执行方后的收据：决定、实际生效的权限和版本记在同一份里。
+   * mock 的连接上限是「自动」（default）：点「完全权限」得到的生效模式仍是 default，成员记录只在版本更新时才改。
+   * 返回 undefined 表示这条审批不属于远程成员。
+   */
+  settleRemoteApproval(sessionKey: string, requestId: string, decision: ApprovalReceipt["decision"]): ApprovalReceipt | undefined {
+    for (const space of this.spaces.values()) {
+      const member = space.record.members.find((item) => this.openKeyOf(item) === sessionKey);
+      if (!member?.binding || !member.address?.sessionId) continue;
+      const version = (member.permissionVersion ?? 0) + (decision === "full-access" ? 1 : 0);
+      const permissionMode: PermissionMode = decision === "full-access" ? MOCK_REMOTE_CEILING : member.permissionMode ?? MOCK_REMOTE_CEILING;
+      if (decision === "full-access") {
+        space.record = { ...space.record, members: space.record.members.map((item) => (item === member ? { ...item, permissionMode, permissionVersion: version } : item)) };
+        this.pushSpace(space.record.id, { type: "members-changed", members: space.record.members.map((item) => this.memberView(space, item)) });
+      }
+      const waiting = this.clock.db.pendingApprovals.get(sessionKey)?.length ?? 0;
+      // 这条处理掉之后没有别的在等，成员回到「工作中」。
+      if (waiting === 0 && space.states.get(this.stateKeyOf(member))?.status === "awaiting-decision") this.setStatus(space, this.stateKeyOf(member), "working");
+      this.refreshAwaiting(space);
+      return { binding: member.binding, sessionId: member.address.sessionId, callId: `call-${requestId}`, approvalId: requestId, requestId, decision, permissionMode, version };
+    }
+    return undefined;
   }
 
   activeSpace(spaceId: string): MockSpace {

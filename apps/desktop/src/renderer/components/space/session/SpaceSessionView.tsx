@@ -18,12 +18,11 @@ import { selectSpaceUi, useSpaceView, viewActions } from "../model/view-store";
 import { SpaceDock } from "./SpaceDock";
 import { MemberHeader, WorktreeLine } from "./MemberHeader";
 import { SpaceBlank } from "./SpaceBlank";
+import { SpaceEmptyMember } from "./SpaceEmptyMember";
+import { BREAKOUT_CLASS, NOTE_CLASS, SCROLL_CLASS, STACK_CLASS } from "./session-styles";
 import { buildTimeline, joinsPreviousRow } from "./space-timeline";
 
 const noop = () => {};
-const SCROLL_CLASS = "h-full min-h-0 overflow-auto [scrollbar-gutter:stable]";
-const STACK_CLASS = "mx-auto flex w-full max-w-(--conversation-content-width) flex-col gap-4 px-[var(--conversation-inline-padding)] pb-6";
-const NOTE_CLASS = "m-0 px-1 text-act-sm leading-5 text-text-muted";
 
 /**
  * 一个标签的完整对话视图（规范第 6、7、8 节）：同一个 Space 里只给当前标签挂这个组件，
@@ -34,6 +33,8 @@ export const SpaceSessionView = memo(function SpaceSessionView({ spaceId, tabKey
   const model = useSpaceModel(spaceId);
   const info = model.detail ? tabInfo(model.detail, tabKey) : null;
   if (!runtime || !info) return null;
+  // 远程成员第一次调用之前没有会话：不开投影、不读消息，只画成员资料。
+  if (info.sessionId === null) return <SpaceEmptyMember key={`${spaceId}:${tabKey}`} spaceId={spaceId} tabKey={tabKey} />;
   return (
     <SessionProjectionScope sessionId={info.sessionId}>
       <SpaceSessionBody key={`${spaceId}:${tabKey}`} spaceId={spaceId} tabKey={tabKey} sessionId={info.sessionId} runtime={runtime} />
@@ -125,14 +126,16 @@ function SpaceSessionBody({ spaceId, tabKey, sessionId, runtime }: { spaceId: st
   const nothingYet = timeline.length === 0 && !live.isStreaming;
   const spaceFeedFailed = model.messages.status === "error" ? model.messages.message : null;
   const member = info?.member ?? null;
+  // 远程成员连不上：读不到过程是预期的，写「连不上」，不写读取失败。
+  const offline = member?.remote?.connection !== undefined && member.remote.connection !== "online";
 
   return (
     <section className="flex h-full min-h-0 flex-col bg-surface" aria-label={`${info?.name ?? "对话"}的对话`}>
       <div className="relative min-h-0 flex-1">
         <div ref={stick.scrollRef} className={SCROLL_CLASS} onScroll={stick.onScroll} aria-label="对话消息">
           <div ref={stick.contentRef} className={nothingYet && isCoordinator && detail ? "h-full" : STACK_CLASS}>
-            {member ? <div className="-mx-[var(--conversation-inline-padding)]"><MemberHeader spaceId={spaceId} member={member} /></div> : null}
-            {member ? <div className="-mx-[var(--conversation-inline-padding)]"><WorktreeLine spaceId={spaceId} member={member} /></div> : null}
+            {member ? <div className={BREAKOUT_CLASS}><MemberHeader spaceId={spaceId} member={member} /></div> : null}
+            {member ? <div className={BREAKOUT_CLASS}><WorktreeLine spaceId={spaceId} member={member} /></div> : null}
             {hasEarlierTurns || hasEarlierEvents ? (
               <Button variant="ghost" size="xs" className="self-center" busy={earlierLoading} disabled={earlierLoading} onClick={requestEarlier}>
                 {earlierLoading ? "正在加载…" : "加载更早的"}
@@ -142,7 +145,7 @@ function SpaceSessionBody({ spaceId, tabKey, sessionId, runtime }: { spaceId: st
               <p role="alert" className={NOTE_CLASS}>读取失败：{spaceFeedFailed} <Button variant="ghost" size="xs" onClick={() => actions?.retry()}>重试</Button></p>
             ) : null}
             {cell?.status === "error" ? (
-              <p role="alert" className={NOTE_CLASS}>读取失败：{cell.error ?? "未知错误"} <Button variant="ghost" size="xs" onClick={retry}>重试</Button></p>
+              <p role="alert" className={NOTE_CLASS}>读取失败：{offline ? "连不上" : cell.error ?? "未知错误"} <Button variant="ghost" size="xs" onClick={retry}>重试</Button></p>
             ) : loading ? (
               <p role="status" className={NOTE_CLASS}>加载中…</p>
             ) : nothingYet && model.messages.status === "loading" ? (

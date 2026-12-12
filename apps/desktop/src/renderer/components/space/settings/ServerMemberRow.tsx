@@ -4,17 +4,19 @@ import { describeFailure } from "../../../hooks/use-async-load";
 import { Button } from "../../ui/Button";
 import { Toggle } from "../../settings/SettingsPrimitives";
 import { AgentAvatar } from "../avatar/AgentAvatar";
+import { isDefaultServerMember } from "../model/remote-member";
 import { ServerTag } from "../roster/ServerTag";
-import { serverModeOf, useServerAgentView } from "../roster/server-agent";
+import { serverModeOf, useServerMemberView } from "../roster/server-agent";
 import { notifySpace } from "../toast/space-toast";
 import type { MemberRowProps } from "./MemberRow";
 
 /**
  * 设置 › 成员里服务器成员的一行（界面规范第 23 节）：模型下拉的位置放「当 Agent」开关，后面是「移出」。
+ * 开关只在服务器的默认 Agent 成员（`address.agentId` 是 `agt_main`）那一行画，同一台服务器上别的实例没有开关。
  * 开着是 Worker Agent，关掉是手；改了就存，toast「已保存」。没配模型的服务器和已移除的服务器开关置灰。
  */
 export function ServerMemberRow({ member, spaceId, onRemove }: MemberRowProps) {
-  const view = useServerAgentView({ id: member.agentId });
+  const view = useServerMemberView(member);
   // 点下去先按新值显示，存失败再退回；服务器推回成员列表后以它为准。
   const [override, setOverride] = useState<"agent" | "hand" | null>(null);
   const [saving, setSaving] = useState(false);
@@ -42,10 +44,12 @@ export function ServerMemberRow({ member, spaceId, onRemove }: MemberRowProps) {
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-3 max-[600px]:w-full">
-        <span className="flex items-center gap-2 text-act-sm text-text-muted">
-          <span aria-hidden="true" className="whitespace-nowrap">当 Agent</span>
-          <Toggle checked={mode === "agent"} disabled={locked} ariaLabel={`${member.name} 当 Agent`} onChange={change} />
-        </span>
+        {isDefaultServerMember(member) ? (
+          <span className="flex items-center gap-2 text-act-sm text-text-muted">
+            <span aria-hidden="true" className="whitespace-nowrap">当 Agent</span>
+            <Toggle checked={mode === "agent"} disabled={locked} ariaLabel={`${member.name} 当 Agent`} onChange={change} />
+          </span>
+        ) : null}
         <Button variant="secondary" size="sm" aria-label={`移出「${member.name}」`} onClick={() => onRemove(member)}>移出</Button>
       </div>
     </li>

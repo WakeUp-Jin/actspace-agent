@@ -15,6 +15,13 @@ describe("SpaceStatusRow", () => {
     expect(screen.getByRole("button", { name: /打开上下文面板/ })).toBeInTheDocument();
   });
 
+  it("服务器成员写它所在的服务，不写「本机」", () => {
+    render(<SpaceStatusRow local place="EV2" permissionControl={null} snapshot={null} />);
+    const row = screen.getByLabelText("输入区状态");
+    expect(row).toHaveTextContent("EV2");
+    expect(row).not.toHaveTextContent("本机");
+  });
+
   it("协调 Agent 没有「本机」", () => {
     render(<SpaceStatusRow local={false} permissionControl={null} snapshot={null} onOpenContext={vi.fn()} />);
     expect(screen.getByLabelText("输入区状态")).not.toHaveTextContent("本机");

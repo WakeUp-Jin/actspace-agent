@@ -326,6 +326,25 @@ export function createSpaceMock(clock: MockClock): Pick<MockHandlers, "agents" |
       }),
       setServerMode: async ({ spaceId, agentId, mode }) => mockCall(() => { store.setServerMode(store.activeSpace(spaceId), agentId, mode); }),
       removeMember: async ({ spaceId, agentId }) => mockCall(() => { store.removeMember(store.activeSpace(spaceId), agentId); }),
+      sendMember: async ({ spaceId, agentId, input }) => mockCall(() => {
+        const space = store.activeSpace(spaceId);
+        const member = space.record.members.find((item) => item.agentId === agentId);
+        if (!member) throw new SpaceServiceError("NOT_MEMBER", "这个 Agent 不在这个 Space 里。");
+        return { callId: member.location === "server" ? store.sendRemote(space, member, input) : store.nextId("call") };
+      }),
+      stopMember: async ({ spaceId, agentId }) => mockCall(() => {
+        const space = store.activeSpace(spaceId);
+        const member = space.record.members.find((item) => item.agentId === agentId);
+        if (!member) throw new SpaceServiceError("NOT_MEMBER", "这个 Agent 不在这个 Space 里。");
+        store.setStatus(space, store.stateKeyOf(member), "idle");
+        return { callIds: [] };
+      }),
+      setMemberPermission: async ({ spaceId, agentId, permissionMode, version }) => mockCall(() => {
+        const space = store.activeSpace(spaceId);
+        const member = space.record.members.find((item) => item.agentId === agentId);
+        if (!member) throw new SpaceServiceError("NOT_MEMBER", "这个 Agent 不在这个 Space 里。");
+        return store.setRemotePermission(space, member, permissionMode, version);
+      }),
       previewArchive: async (spaceId) => mockCall(() => ({ runningMembers: runningCount(store, store.require(spaceId)) })),
       archive: async (spaceId) => mockCall(() => {
         const space = store.require(spaceId);
@@ -391,11 +410,10 @@ export function createSpaceMock(clock: MockClock): Pick<MockHandlers, "agents" |
           tasks: space.board.tasks,
         });
       }),
-      markViewed: async (sessionId) => mockCall(() => {
-        for (const space of store.spaces.values()) {
-          if (!store.sessionIdsOf(space).includes(sessionId)) continue;
-          if (space.states.get(sessionId)?.status === "has-result") store.setStatus(space, sessionId, "idle");
-        }
+      markViewed: async ({ spaceId, viewId }) => mockCall(() => {
+        const space = store.require(spaceId);
+        const key = store.stateKeyOfView(space, viewId);
+        if (key !== undefined && space.states.get(key)?.status === "has-result") store.setStatus(space, key, "idle");
       }),
       dismissKeep: async ({ spaceId, agentId }) => mockCall(() => {
         const space = store.require(spaceId);

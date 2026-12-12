@@ -8,14 +8,18 @@ import type {
   SpaceDetail,
   SpaceLibraryEntry,
   SpaceListChange,
+  SpaceMemberPermissionReceipt,
   SpaceMessagePage,
   SpaceMessagePageQuery,
   SpacePatch,
   SpaceRecord,
   SpaceStats,
+  SpaceSendMemberReceipt,
+  SpaceStopMemberReceipt,
   SpaceSummary,
   Unsubscribe,
 } from "@actspace/shared";
+import type { PermissionMode } from "@actspace/shared/runtime-v2";
 import { getBridge } from "./bridge";
 import { startSpaceWatch, unwrapSpaceCall, type SpaceWatchHandlers } from "./space-call";
 
@@ -48,6 +52,21 @@ export async function addSpaceMember(spaceId: string, agentId: string): Promise<
 /** 服务器成员在这个 Space 里当 Agent（`agent`）还是只当手（`hand`）；下一轮生效。 */
 export async function setSpaceServerMode(spaceId: string, agentId: string, mode: "agent" | "hand"): Promise<void> {
   return unwrapSpaceCall(getBridge().spaces.setServerMode({ spaceId, agentId, mode }));
+}
+
+/** 在成员面板里给成员发一句话：由所属 Space 发起一次调用，重试沿用同一个 `requestId`。 */
+export async function sendSpaceMember(spaceId: string, agentId: string, input: string, requestId: string): Promise<SpaceSendMemberReceipt> {
+  return unwrapSpaceCall(getBridge().spaces.sendMember({ spaceId, agentId, input, requestId }));
+}
+
+/** 停止成员：不传 `callId` 停整个成员未完成的调用，传了只停那一次。 */
+export async function stopSpaceMember(spaceId: string, agentId: string, callId?: string): Promise<SpaceStopMemberReceipt> {
+  return unwrapSpaceCall(getBridge().spaces.stopMember({ spaceId, agentId, ...(callId ? { callId } : {}) }));
+}
+
+/** 改成员自己的权限；`version` 是界面看到的当前版本，回执里的 `permissionMode` 和 `version` 才是实际生效的。 */
+export async function setSpaceMemberPermission(spaceId: string, agentId: string, permissionMode: PermissionMode, version: number): Promise<SpaceMemberPermissionReceipt> {
+  return unwrapSpaceCall(getBridge().spaces.setMemberPermission({ spaceId, agentId, permissionMode, version }));
 }
 
 export async function removeSpaceMember(spaceId: string, agentId: string): Promise<void> {
@@ -99,9 +118,9 @@ export async function revealSpaceLibraryFile(spaceId: string, path: string): Pro
   return unwrapSpaceCall(getBridge().spaces.revealLibraryFile({ spaceId, path }));
 }
 
-/** 用户打开了某条会话标签：「有结果」回到空闲（后端落盘，重启后保留）。参数是会话 id。 */
-export async function markSpaceSessionViewed(sessionId: string): Promise<void> {
-  return unwrapSpaceCall(getBridge().spaces.markViewed(sessionId));
+/** 用户打开了某个成员（或协调 Agent）的标签：「有结果」回到空闲（后端落盘，重启后保留）。`viewId`：本机会话的编号，远程成员传绑定的 `memberId`。 */
+export async function markSpaceViewed(spaceId: string, viewId: string): Promise<void> {
+  return unwrapSpaceCall(getBridge().spaces.markViewed({ spaceId, viewId }));
 }
 
 /** 对「留下」卡片点「不用」；之后 `space-changed` 带新的 `keepSuggested`。 */

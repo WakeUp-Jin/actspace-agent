@@ -12,7 +12,7 @@ import { EngineListFailure, useEngineModelPicker } from "../roster/EngineConfig"
 import { ENGINE_META, engineOfAgentId } from "../roster/engine-agent";
 import { ServerTag } from "../roster/ServerTag";
 import { TemporaryTag } from "../roster/TemporaryTag";
-import { serverModeOf, serverModelText, useServerAgentView } from "../roster/server-agent";
+import { serverModeOf, serverModelText, useServerMemberView } from "../roster/server-agent";
 import { useSpaceNav } from "../nav/space-nav-context";
 import { useEngineStatus } from "../model/use-engine";
 import { notifySpace } from "../toast/space-toast";
@@ -146,7 +146,7 @@ function SettingsBody({ member, pending, setPending, onOpenChange }: {
 
 /** 服务器成员的设置：没有模型选择（模型在服务器上，改它去 设置 › Agent 服务器），这里只读地列出角色和模型。 */
 function ServerSettingsBody({ member, onOpenChange }: { member: SpaceMemberView; onOpenChange: (open: boolean) => void }) {
-  const view = useServerAgentView({ id: member.agentId });
+  const view = useServerMemberView(member);
   const { openHostSettings } = useSpaceNav();
   const hand = serverModeOf(member, view) === "hand";
   return (

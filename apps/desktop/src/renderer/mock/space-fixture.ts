@@ -1,6 +1,8 @@
+import { DEFAULT_AGENT_ID, serverAgentId } from "@actspace/shared";
 import type {
   AgentRecord,
   BoardActor,
+  MemberStatus,
   PendingApprovalInfo,
   BoardTask,
   BoardTaskStatus,
@@ -14,11 +16,14 @@ import type {
   SubscriptionView,
 } from "@actspace/shared";
 import type { ToolUiPreview } from "@actspace/shared";
+import type { MemberBinding } from "@actspace/shared/host-protocol";
+import type { PermissionMode } from "@actspace/shared/runtime-v2";
+import { decodeSessionLocator } from "@actspace/shared/session-locator";
 import type { MockClock } from "./clock";
 import { seedHand, MOCK_HAND_TOOLS } from "./hands-fixture";
 import { appendMockMessage, type MockRawEvent, type MockSession } from "./mock-db";
-import { seedSession } from "./scenarios/seed";
-import { mockSpaceStoreOf, type MockSpace, type MockSpaceStore } from "./space-store";
+import { lastRunId, seedSession } from "./scenarios/seed";
+import { mockSpaceStoreOf, remoteStatus, type MockSpace, type MockSpaceStore } from "./space-store";
 
 /**
  * `?mock=space` 的数据：终版 demo（docs/design-docs/多智能体协作/space-v1-demo-final.html）的三个 Space ——
@@ -36,11 +41,19 @@ const coordinator: SpaceParty = { kind: "coordinator" };
 const agent = (agentId: string, name: string): SpaceParty => ({ kind: "agent", agentId, name });
 const external = (source: string, name: string): SpaceParty => ({ kind: "external", source, name });
 
-export const MOCK_SPACE_IDS = { checkout: "spc_checkout", site: "spc_site", legacy: "spc_legacy", release: "spc_release" } as const;
+export const MOCK_SPACE_IDS = { checkout: "spc_checkout", site: "spc_site", legacy: "spc_legacy", release: "spc_release", remote: "spc_remote" } as const;
 
 /** 名册里的两条服务器 Agent：EV2 配了模型（Agent），EV 没配（手，12 个工具）。hostId 和 `seedServerHosts` 写进主机列表的对上。 */
 export const MOCK_SERVER_HOSTS = { ev2: "ev2", ev: "ev" } as const;
 export const MOCK_SERVER_TOOL_COUNT = 12;
+/** 远程成员 Space 里 EV2 上的第二个实例（非默认 Agent）：没有「当 Agent」开关，第一次调用前没有会话。 */
+export const MOCK_INSPECT_INSTANCE = "agt_inspect";
+/** 名册里远程成员的显示编号：按服务和实例编号拼，和主进程同一份规则。 */
+export const MOCK_REMOTE_IDS = {
+  ev2: serverAgentId(MOCK_SERVER_HOSTS.ev2),
+  ev2Inspect: serverAgentId(MOCK_SERVER_HOSTS.ev2, MOCK_INSPECT_INSTANCE),
+  ev: serverAgentId(MOCK_SERVER_HOSTS.ev),
+} as const;
 
 const GLOBAL_AGENTS: readonly Pick<AgentRecord, "id" | "name" | "description" | "avatar">[] = [
   { id: "agt_fe", name: "前端 Agent", description: "Web 界面和交互，偏 React。", avatar: 3 },
@@ -66,13 +79,14 @@ function seedAgents(store: MockSpaceStore): void {
     schemaVersion: 1, id: "agt_codex", name: "Codex", description: "", avatar: 2, model: null, scope: "global", origin: "builtin",
     engine: "codex", createdAt: ago(60 * 24 * 30),
   });
-  const servers: readonly [string, string, string][] = [
-    ["EV2", MOCK_SERVER_HOSTS.ev2, "agt_srv_ev2"],
-    ["EV", MOCK_SERVER_HOSTS.ev, "agt_srv_ev"],
+  const servers: readonly [string, string, string, string][] = [
+    ["EV2", MOCK_SERVER_HOSTS.ev2, DEFAULT_AGENT_ID, MOCK_REMOTE_IDS.ev2],
+    ["巡检 Agent", MOCK_SERVER_HOSTS.ev2, MOCK_INSPECT_INSTANCE, MOCK_REMOTE_IDS.ev2Inspect],
+    ["EV", MOCK_SERVER_HOSTS.ev, DEFAULT_AGENT_ID, MOCK_REMOTE_IDS.ev],
   ];
-  for (const [name, hostId, id] of servers) {
+  for (const [name, hostId, instance, id] of servers) {
     store.agents.set(id, {
-      schemaVersion: 1, id, name, description: "", avatar: 0, model: null, scope: "global", origin: "server", server: { hostId }, createdAt: ago(60 * 24 * 3),
+      schemaVersion: 1, id, name, description: "", avatar: 0, model: null, scope: "global", origin: "server", server: { hostId, agentId: instance }, createdAt: ago(60 * 24 * 3),
     });
   }
   const locals: readonly [string, string, string, string][] = [
@@ -455,18 +469,87 @@ function seedServerHosts(clock: MockClock): void {
   seedHand(db, "conn-ev", { role: "hand", enabled: true, prefix: "ev", tools: MOCK_HAND_TOOLS.slice(0, MOCK_SERVER_TOOL_COUNT), sandbox: true });
 }
 
-/** 「发布验收」：两个服务器成员，EV2 当 Agent，EV 当手；库里有一个服务器交付的文件（`from.hostId`）。 */
-function seedRelease(store: MockSpaceStore): MockSpace {
+type RemoteSeed = {
+  readonly hostId: string;
+  /** 目标实例；不写是服务器的默认 Agent。 */
+  readonly instance?: string;
+  readonly joinedMinutesAgo: number;
+  readonly mode?: "agent" | "hand";
+  /** 对方那条会话：不写 = 第一次调用之前还没有会话（地址里没有 sessionId）。`reply: null` 停在一个待批准的请求上。 */
+  readonly session?: { readonly title: string; readonly user: string; readonly reply: string | null };
+  readonly status?: MemberStatus;
+  readonly connection?: "online" | "offline";
+  readonly permission?: PermissionMode;
+};
+
+/** 加一个远程成员：成员记录里是地址和绑定，没有本机会话；会话（如果有）是对方那条，按「发往哪个服务」的编码存在 mock 会话表里。 */
+function addRemoteMember(clock: MockClock, store: MockSpaceStore, space: MockSpace, seed: RemoteSeed): { readonly member: SpaceMember; readonly key: string | null } {
+  const instance = seed.instance ?? DEFAULT_AGENT_ID;
+  const agentId = serverAgentId(seed.hostId, instance);
+  const binding: MemberBinding = { pairingId: `pair-${seed.hostId}`, ownerHostId: "mock-local", spaceId: space.record.id, memberId: `mem_${seed.hostId}_${instance}`, hostId: seed.hostId, agentId: instance };
+  const mock = seed.session ? seedSession(clock.db, { hostId: seed.hostId, title: seed.session.title, minutesAgo: seed.joinedMinutesAgo - 5, turns: [[seed.session.user, seed.session.reply]] }) : undefined;
+  const sessionId = mock ? decodeSessionLocator(mock.id)?.sessionId : undefined;
+  const member: SpaceMember = {
+    agentId, sessionId: "", addedBy: "user", location: "server", serverMode: seed.mode ?? "agent", joinedAt: ago(seed.joinedMinutesAgo), binding,
+    address: { hostId: seed.hostId, agentId: instance, ...(sessionId ? { sessionId } : {}) },
+    permissionMode: seed.permission ?? "auto-review", permissionVersion: 0,
+  };
+  space.record = { ...space.record, members: [...space.record.members, member] };
+  space.states.set(store.stateKeyOf(member), { status: seed.status ?? "idle", remote: remoteStatus({ connection: seed.connection ?? "online" }) });
+  return { member, key: mock?.id ?? null };
+}
+
+/** 「发布验收」：两个服务器成员（各自的默认 Agent），EV2 当 Agent，EV 当手；库里有一个服务器交付的文件（`from.hostId`）。 */
+function seedRelease(clock: MockClock, store: MockSpaceStore): MockSpace {
   const space = createSpace(store, {
     id: MOCK_SPACE_IDS.release, name: "发布验收", avatar: 1, workDir: "/Users/mock/code/release-check", createdMinutesAgo: 90,
     instructions: "发布前在服务器上跑一遍验收，结果写进库里。",
-    members: [
-      { agentId: "agt_srv_ev2", joinedMinutesAgo: 80, addedBy: "user", server: "agent" },
-      { agentId: "agt_srv_ev", joinedMinutesAgo: 80, addedBy: "user", server: "hand" },
-    ],
+    members: [],
   });
-  const ev2 = sessionOf(space, "agt_srv_ev2");
-  space.library = [{ ...delivered(space.record.workDir ?? "/Users/mock/code/release-check", "reports/acceptance-1210.md", 25, { agentId: "agt_srv_ev2", name: "EV2" }, ev2), from: { hostId: MOCK_SERVER_HOSTS.ev2 } }];
+  const ev2 = addRemoteMember(clock, store, space, {
+    hostId: MOCK_SERVER_HOSTS.ev2, joinedMinutesAgo: 80, session: { title: "发布验收", user: "跑一遍发布前的验收，结果写进库里。", reply: "验收脚本跑完了，报告在 reports/acceptance-1210.md。" },
+  });
+  addRemoteMember(clock, store, space, { hostId: MOCK_SERVER_HOSTS.ev, joinedMinutesAgo: 80, mode: "hand" });
+  space.library = [{ ...delivered(space.record.workDir ?? "/Users/mock/code/release-check", "reports/acceptance-1210.md", 25, { agentId: MOCK_REMOTE_IDS.ev2, name: "EV2" }, ev2.key ?? ""), from: { hostId: MOCK_SERVER_HOSTS.ev2 } }];
+  return space;
+}
+
+/**
+ * 「远程成员」：界面四处的演示（V2-04 第 3、6.4、2.7 节）。
+ * - EV2（默认 Agent）：有对方的会话，等着一条带「本会话都允许」建议的审批，有「当 Agent」开关；
+ * - 巡检 Agent（非默认实例）：第一次调用之前没有会话，面板是只有成员资料的空面板，没有开关；
+ * - EV（默认 Agent）：连不上，面板显示「连不上」。
+ */
+function seedRemote(clock: MockClock, store: MockSpaceStore): MockSpace {
+  const space = createSpace(store, {
+    id: MOCK_SPACE_IDS.remote, name: "远程成员", avatar: 2, workDir: "/Users/mock/code/remote-demo", createdMinutesAgo: 60,
+    instructions: "把服务器上的几个 Agent 派进来，看它们各自的样子。", members: [],
+  });
+  const command = "rm -rf ./build/cache";
+  const ev2 = addRemoteMember(clock, store, space, {
+    hostId: MOCK_SERVER_HOSTS.ev2, joinedMinutesAgo: 50, status: "awaiting-decision",
+    session: { title: "清理构建缓存", user: "把 build/cache 清掉，再重新构建一遍。", reply: null },
+  });
+  addRemoteMember(clock, store, space, { hostId: MOCK_SERVER_HOSTS.ev2, instance: MOCK_INSPECT_INSTANCE, joinedMinutesAgo: 40 });
+  addRemoteMember(clock, store, space, {
+    hostId: MOCK_SERVER_HOSTS.ev, joinedMinutesAgo: 30, mode: "hand", connection: "offline",
+    session: { title: "整理日志", user: "把昨天的日志按服务整理成一份摘要。", reply: "已经整理好了，摘要在 logs/summary.md。" },
+  });
+  const session = ev2.key ? clock.db.sessions.get(ev2.key) : undefined;
+  if (ev2.key && session) {
+    const requestId = "mock-remote-approval-1";
+    const preview = { kind: "bash", status: "pending", title: "清理构建缓存", intent: "删除 build/cache", command, sandboxed: false } as const satisfies ToolUiPreview;
+    clock.db.pendingApprovals.set(ev2.key, [{
+      requestId, toolName: "bash", riskLevel: "high", summary: "删除 build/cache 目录", reason: "会删掉服务器上的一个目录。", command, createdAt: Date.now() - 4 * 60_000, expiresAt: Date.now() + 3 * 60 * 60_000,
+      recovery: { agentRunId: lastRunId(session), toolCallId: `${requestId}-call`, preview },
+      grantSuggestions: [{
+        suggestionId: "sug-rm-build", lifetime: "session", action: "process.execute", access: "execute",
+        selector: { kind: "command_prefix", prefix: ["rm", "-rf"], cwdRoot: "/srv/app" }, audience: { pluginId: "shell-tools", permissionDomain: "process", policyVersion: 1 }, label: "rm -rf",
+      }],
+    }]);
+    const key = store.stateKeyOf(ev2.member);
+    space.states.set(key, { status: "awaiting-decision", remote: remoteStatus({ approval: 1, approvalIds: [requestId] }) });
+  }
   return space;
 }
 
@@ -478,7 +561,8 @@ export function seedSpaceDemo(clock: MockClock, options: SpaceDemoOptions): Mock
   const checkout = seedCheckout(clock, store);
   seedSite(clock, store);
   seedLegacy(clock, store);
-  seedRelease(store);
+  seedRelease(clock, store);
+  seedRemote(clock, store);
   seedOneToOne(clock);
   if (options.pushes) scheduleSpacePushes(clock, store, checkout);
   return store;

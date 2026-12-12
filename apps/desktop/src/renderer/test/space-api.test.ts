@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { SpaceCallError, isSpaceCallError, type SpaceCallResult } from "@actspace/shared";
 import { startSpaceWatch, unwrapSpaceCall } from "../api/space-call";
 import { listAgents, createAgent, promoteAgent, watchAgents, deleteAgent, getAgentDetail } from "../api/agents";
-import { addSpaceMember, archiveSpace, getSpace, createSpace, dismissSpaceKeep, getSpaceBoard, listSpaceMessages, listSpaces, markSpaceSessionViewed, observeSpace, removeSpaceMember, updateSpace, watchSpaceList, previewDeleteSpace, deleteSpace, restoreSpace } from "../api/spaces";
+import { addSpaceMember, archiveSpace, getSpace, createSpace, dismissSpaceKeep, getSpaceBoard, listSpaceMessages, listSpaces, markSpaceViewed, observeSpace, removeSpaceMember, updateSpace, watchSpaceList, previewDeleteSpace, deleteSpace, restoreSpace } from "../api/spaces";
 import { createSubscription, decideSubscriptionProposal, deleteChannel, deleteSubscription, listChannelRouteTargets, listChannels, listSubscriptionSources, listSubscriptions, retrySubscriptionReply, saveChannel, testSubscriptionSource, updateSubscription } from "../api/subscriptions";
 import { approvalsApi } from "../api/approvals";
 import { createSession, sessionsApi } from "../api/sessions";
@@ -12,7 +12,7 @@ import { setupBridge } from "./helpers/bridge";
 
 afterEach(() => { vi.useRealTimers(); });
 
-const ids = { checkout: "spc_checkout", site: "spc_site", legacy: "spc_legacy", release: "spc_release" };
+const ids = { checkout: "spc_checkout", site: "spc_site", legacy: "spc_legacy", release: "spc_release", remote: "spc_remote" };
 
 describe("unwrapSpaceCall", () => {
   it("gives the value on success and throws a SpaceCallError carrying the code on failure", async () => {
@@ -173,7 +173,7 @@ describe("space mock: 成员权限", () => {
     expect(await modeOf(handle, detail!.space.coordinator.sessionId)).toBe("auto-review");
     expect(await modeOf(handle, detail!.members[0]!.sessionId)).toBe("auto-review");
     const pending = await approvalsApi.listPending({});
-    expect(pending.map((item) => item.requestId).sort()).toEqual(["mock-space-approval-1", "mock-space-approval-2", "mock-space-approval-3"]);
+    expect(pending.map((item) => item.requestId).filter((id) => id.startsWith("mock-space-")).sort()).toEqual(["mock-space-approval-1", "mock-space-approval-2", "mock-space-approval-3"]);
   });
 
   it("单个会话切到「完全权限」：它排着的审批消失、状态不再「等你决定」，别的成员不变", async () => {
@@ -200,10 +200,10 @@ describe("space mock: 成员权限", () => {
 });
 
 describe("space mock: ?mock=space data", () => {
-  it("has three active Spaces and one archived, with the count of things waiting for the user", async () => {
+  it("has four active Spaces and one archived, with the count of things waiting for the user", async () => {
     setupBridge({}, "space");
     const spaces = await listSpaces();
-    expect(spaces.map((s) => [s.id, s.state, s.awaitingDecision])).toEqual([[ids.checkout, "active", 5], [ids.site, "active", 0], [ids.legacy, "archived", 0], [ids.release, "active", 0]]);
+    expect(spaces.map((s) => [s.id, s.state, s.awaitingDecision])).toEqual([[ids.checkout, "active", 5], [ids.site, "active", 0], [ids.legacy, "archived", 0], [ids.release, "active", 0], [ids.remote, "active", 1]]);
     expect(spaces.find((s) => s.id === ids.legacy)?.archivedAt).toBeTruthy();
   });
 
@@ -269,7 +269,7 @@ describe("space mock: ?mock=space data", () => {
     const handle = setupBridge({}, "space");
     await expect(previewDeleteSpace(ids.checkout)).resolves.toEqual({ runningMembers: 1, localAgents: [{ id: "agt_doc", name: "文档整理" }] });
     await deleteSpace(ids.checkout);
-    expect((await listSpaces()).map((s) => s.id)).toEqual([ids.site, ids.legacy, ids.release]);
+    expect((await listSpaces()).map((s) => s.id)).toEqual([ids.site, ids.legacy, ids.release, ids.remote]);
     await expect(listAgents("all").then((agents) => agents.some((a) => a.id === "agt_doc"))).resolves.toBe(false);
     expect([...handle.db.sessions.values()].some((s) => s.space?.spaceId === ids.checkout)).toBe(false);
   });
@@ -305,7 +305,7 @@ describe("space mock: ?mock=space data", () => {
     expect(await read()).toBe("has-result");
     const detail = await handle.bridge.spaces.get(ids.checkout);
     if (!detail.ok) return;
-    await markSpaceSessionViewed(detail.value!.members.find((m) => m.agentId === "agt_doc")!.sessionId);
+    await markSpaceViewed(ids.checkout, detail.value!.members.find((m) => m.agentId === "agt_doc")!.sessionId);
     expect(await read()).toBe("idle");
   });
 

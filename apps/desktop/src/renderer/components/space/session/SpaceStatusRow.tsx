@@ -1,5 +1,5 @@
 import { memo } from "react";
-import { Monitor } from "lucide-react";
+import { Monitor, Server } from "lucide-react";
 import type { ContextUsageSnapshot } from "@actspace/shared";
 import type { ReactNode } from "react";
 import { contextUsageDisplay, contextUsageTooltip } from "../../composer/ComposerStatusRow";
@@ -9,11 +9,13 @@ const RING_MASK = "radial-gradient(farthest-side, transparent calc(100% - 3px), 
 const ITEM_CLASS = "inline-flex min-w-0 items-center gap-1.5";
 
 /**
- * Space 输入框的状态行（规范第 9 节）：成员有「本机」；权限；上下文环加百分比。
+ * Space 输入框的状态行（规范第 9 节）：成员有「本机」（服务器成员写它所在的服务）；权限；上下文环加百分比。
  * 工作目录不在这里（成员头部和左栏悬停提示里看）；模型也不在这里：只有输入框右侧那一个模型入口。
  */
-export const SpaceStatusRow = memo(function SpaceStatusRow({ local, permissionControl, snapshot, onOpenContext }: {
+export const SpaceStatusRow = memo(function SpaceStatusRow({ local, place, permissionControl, snapshot, onOpenContext }: {
   local: boolean;
+  /** 服务器成员所在的服务（名字）；不传写「本机」。 */
+  place?: ReactNode;
   permissionControl: ReactNode;
   snapshot: ContextUsageSnapshot | null;
   /** 外部引擎成员没有上下文窗口，不传就不放圆环。 */
@@ -25,8 +27,8 @@ export const SpaceStatusRow = memo(function SpaceStatusRow({ local, permissionCo
       <div className="flex min-w-0 items-center gap-3">
         {local ? (
           <span className={`${ITEM_CLASS} shrink-0`}>
-            <Monitor className="shrink-0 text-text-subtle" size={14} aria-hidden="true" />
-            本机
+            {place === undefined ? <Monitor className="shrink-0 text-text-subtle" size={14} aria-hidden="true" /> : <Server className="shrink-0 text-text-subtle" size={14} aria-hidden="true" />}
+            {place === undefined ? "本机" : <span className="min-w-0 truncate">{place}</span>}
           </span>
         ) : null}
         {permissionControl}

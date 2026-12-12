@@ -5,6 +5,7 @@ import { Button } from "../../ui/Button";
 import { IconButton } from "../../ui/IconButton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../ui/Tooltip";
 import { AgentAvatar, SpaceAvatar } from "../avatar/AgentAvatar";
+import { sessionGrantOf } from "../model/remote-member";
 import { COORD_TAB } from "../model/space-selectors";
 import { ApprovalPartialError, DECIDE_FAILED_MESSAGE, type ApprovalDecision, type ApprovalItem } from "./use-approval-queue";
 
@@ -53,6 +54,8 @@ const TrayCard = memo(function TrayCard({ item, index, total, busy, error, onPre
   const notes = getApprovalReasonNotes(item.approval.reason);
   const fallback = action ? [] : getApprovalReasonNotes(item.approval.summary);
   const notesText = [...new Set([...fallback, ...notes])].join(" ");
+  // 「本会话都允许」只给远程成员，且请求带着可复用的建议才有。
+  const canSession = item.remote !== undefined && sessionGrantOf(item.approval) !== undefined;
   // 甲：一条审批一行（头像、成员名、动作、对象），有原因时多一行；对象和原因都只截断不滚动，全文放 title，要看全文点「查看」。
   // 文字列有最小宽度：放不下「头像 + 文字 + 按钮」时按钮整排掉到下一行靠右，文字不被挤成几行。
   return (
@@ -89,6 +92,7 @@ const TrayCard = memo(function TrayCard({ item, index, total, busy, error, onPre
           <TooltipContent side="top" align="end">允许这一次，并把 {item.agentName} 切换为完全权限，它以后不再问。只改 {item.agentName}。</TooltipContent>
         </Tooltip>
         <Button variant="secondary" size="xs" disabled={busy} onClick={() => onDecide(item, "reject")}>拒绝</Button>
+        {canSession ? <Button variant="secondary" size="xs" disabled={busy} onClick={() => onDecide(item, "approve-session")}>本会话都允许</Button> : null}
         <Button variant="primary" size="xs" disabled={busy} onClick={() => onDecide(item, "approve")}>允许</Button>
       </div>
     </div>

@@ -26,7 +26,10 @@ function permissionModeIcon(mode: PermissionMode): LucideIcon {
 }
 
 /** 输入框状态行上的会话权限模式（16 T16b 改用 ui/Menu）：选中即保存，保存成功后关闭菜单并刷新会话投影；切到「完全权限」先经 ConfirmDialog 确认。 */
-export function PermissionModeControl({ sessionId, mode, disabled, onChanged }: { sessionId: string; mode: PermissionMode; disabled: boolean; onChanged: () => void | Promise<void> }) {
+export type PermissionSave = (mode: PermissionMode) => Promise<{ readonly ok: true } | { readonly ok: false; readonly error: string }>;
+
+/** `save` 不传就改这条会话本身；Space 里的远程成员传它，改成走所属 Space 的「设置成员权限」。 */
+export function PermissionModeControl({ sessionId, mode, disabled, onChanged, save }: { sessionId: string; mode: PermissionMode; disabled: boolean; onChanged: () => void | Promise<void>; save?: PermissionSave }) {
   const [submitting, setSubmitting] = useState(false);
   const [open, setOpen] = useState(false);
   const [confirmFull, setConfirmFull] = useState(false);
@@ -44,7 +47,7 @@ export function PermissionModeControl({ sessionId, mode, disabled, onChanged }: 
     if (disabled || submitting) return "当前不能切换权限模式。";
     setSubmitting(true);
     try {
-      const result = await sessionsApi.setPermissionMode({ sessionId, mode: next });
+      const result = await (save ? save(next) : sessionsApi.setPermissionMode({ sessionId, mode: next }));
       if (!result.ok) return result.error || "保存失败，请稍后重试。";
       refocusTrigger.current = true;
       setOpen(false);

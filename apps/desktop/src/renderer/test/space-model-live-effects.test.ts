@@ -87,6 +87,6 @@ describe("useSpaceLiveEffects", () => {
     detail = makeDetail([makeMember("fe", { status: "has-result" })]);
     hook.rerender();
     expect(viewed).toHaveBeenCalledTimes(1);
-    expect(viewed).toHaveBeenCalledWith("ses_fe");
+    expect(viewed).toHaveBeenCalledWith({ spaceId: S, viewId: "ses_fe" });
   });
 });

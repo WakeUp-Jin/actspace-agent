@@ -113,10 +113,16 @@ export function applyBoardChange(board: BoardSnapshot, change: BoardChange): Boa
 function applyMemberStatus(detail: SpaceDetail, change: Extract<SpaceChange, { type: "member-status" }>): SpaceDetail {
   if (change.role === "coordinator") return { ...detail, coordinator: { ...detail.coordinator, ...change.state } };
   const members = detail.members.map((member) => {
-    if (member.sessionId !== change.sessionId && (change.agentId === undefined || member.agentId !== change.agentId)) return member;
-    // 推送只带状态；pendingInbox 缺省表示没有，要清掉旧值。
+    // 远程成员的 sessionId 是空串，不能拿它对会话；按 agentId 认，没有 agentId 才按非空的会话编号。
+    const same = change.agentId !== undefined ? member.agentId === change.agentId : member.sessionId !== "" && member.sessionId === change.sessionId;
+    if (!same) return member;
+    // 推送只带状态；pendingInbox 缺省表示没有，要清掉旧值。远程成员的连接和计数（remote）整份换。
     const { pendingInbox: _drop, ...rest } = member;
-    return { ...rest, status: change.state.status, ...(change.state.pendingInbox !== undefined ? { pendingInbox: change.state.pendingInbox } : {}) } as SpaceMemberView;
+    return {
+      ...rest, status: change.state.status,
+      ...(change.state.pendingInbox !== undefined ? { pendingInbox: change.state.pendingInbox } : {}),
+      ...(change.state.remote !== undefined ? { remote: change.state.remote } : {}),
+    } as SpaceMemberView;
   });
   return { ...detail, members };
 }

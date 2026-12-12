@@ -289,6 +289,20 @@ describe("推送合并", () => {
     expect(h.store.getState().detail?.coordinator.status).toBe("error");
   });
 
+  it("member-status：远程成员（没有本机会话号）按 agentId 对上，不会因为会话号是空串全部匹配；连接和计数跟着状态走", async () => {
+    const h = harness();
+    await ready(h, [makeMember("agt_peer_a", { location: "server", sessionId: "" }), makeMember("agt_peer_b", { location: "server", sessionId: "" }), makeMember("fe")]);
+    const remote = { connection: "offline", pending: 1, queued: 0, running: 0, approval: 0, approvalIds: [], version: 2, stale: true };
+    h.change({ type: "member-status", sessionId: "", agentId: "agt_peer_a", role: "worker", state: { status: "idle", remote } } as SpaceChange);
+    const members = h.store.getState().detail?.members ?? [];
+    expect(members.find((m) => m.agentId === "agt_peer_a")?.remote).toEqual(remote);
+    expect(members.find((m) => m.agentId === "agt_peer_b")?.remote).toBeUndefined();
+    expect(members.find((m) => m.agentId === "fe")?.status).toBe("idle");
+    // 没带 agentId 的空串会话号不匹配任何远程成员。
+    h.change({ type: "member-status", sessionId: "", role: "worker", state: { status: "error" } } as SpaceChange);
+    expect((h.store.getState().detail?.members ?? []).some((m) => m.status === "error")).toBe(false);
+  });
+
   it("keep-suggested：记进 keepSuggested 和 everSuggestedKeep，重复不重复记", async () => {
     const h = harness();
     await ready(h);
