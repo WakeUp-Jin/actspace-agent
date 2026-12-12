@@ -5,6 +5,8 @@ export type DeskCall = {
   readonly callId: string;
   /** 发起调用的远程会话。 */
   readonly sessionId: string;
+  /** Task whose saved return context authorized this call, never the most recent submission. */
+  readonly taskId: string;
   readonly method: DeskCallMethod;
   readonly params: Readonly<Record<string, unknown>>;
   readonly createdAt: string;

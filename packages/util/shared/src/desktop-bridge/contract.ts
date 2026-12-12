@@ -2,7 +2,7 @@ import type * as S from "../index";
 import type * as RV2 from "../runtime-v2/index";
 import type { RuntimeSessionSnapshot } from "../runtime-v2/projection";
 import type { SessionEventEnvelopeV1 } from "../runtime-v2/session-events";
-import type { HostArtifactPreview, HostConnection, HostEvent, HostMethod, HostUploadProgress, HostPairingProgress } from "../host-protocol/index";
+import type { HostArtifactPreview, HostConnection, HostForwardedEnvelope, HostForwardParams, HostForwardResult, HostRole, HostUploadProgress, HostPairingProgress } from "../host-protocol/index";
 import { ENGLISH_LEARNING_CHANNELS } from "../english-learning";
 import { HOST_IPC } from "../host-protocol/connections";
 import { RESOURCE_MONITOR_CHANNELS } from "../resource-monitor";
@@ -22,17 +22,26 @@ export interface DesktopFileHandle {
 }
 
 export type HostArtifactRef = { hostId: string; sessionId: string; artifactId: string };
-export type HostCallInput = { hostId: string; method: HostMethod; params: Readonly<Record<string, unknown>> };
-export type HostEventEnvelope = { hostId: string; event: HostEvent };
+export type HostCallInput = HostForwardParams;
+/** The renderer projects host.describe to a directory entry, including an empty default for a hand. */
+export type DesktopHostDescription = {
+  state: string;
+  workspaces: { id: string; name: string; path: string }[];
+  models: { id: string; name: string }[];
+  defaultModel: string;
+  role?: HostRole;
+};
+export type HostCallOutput = HostForwardResult | DesktopHostDescription;
+export type HostEventEnvelope = HostForwardedEnvelope;
 
 /**
  * 渲染进程能用的全部能力。channel 只取现有常量，不新造。
  * preload 按它生成 `window.actspace`，main 按它注册 handler，`check:ipc-channels` 以它为准。
  */
-export const desktopBridgeContract = {
+const members = {
   app: {
     getBootstrapState: invoke<void, S.BootstrapState>(CH.bootstrapState),
-    /** Quits and starts the app again, e.g. so a plugin edit waiting for a restart takes effect. */
+    /** The plugin restart action restarts the service and reconnects the application. */
     relaunch: invoke<void, void>(CH.relaunchApp),
   },
   resourceMonitor: {
@@ -131,8 +140,8 @@ export const desktopBridgeContract = {
     archive: invoke<S.SessionArchiveInput, S.SessionArchiveResult>(CH.archiveSession),
     archiveMany: invoke<S.SessionArchiveManyInput, S.SessionArchiveManyResult>(CH.archiveSessions),
     /**
-     * 渲染进程当前选中/订阅的会话 id 全集（每次变化整体替换）。主进程据此保护这些会话不被空闲回收；
-     * 不在其中且已空闲的会话按 LRU 最多保留 3 个，其余释放（重新打开时 resume）。
+     * 渲染进程当前选中/订阅的会话 id 全集（每次变化整体替换）。主进程按差集订阅和撤订。
+     * 服务决定何时释放空闲会话。
      */
     setObserved: send<readonly string[]>(CH.setObservedSessions),
     /** 当前 Context 与异步历史摘要，支持条件读取和有界明细。 */
@@ -307,7 +316,7 @@ export const desktopBridgeContract = {
   },
   plugins: {
     list: invoke<void, S.PluginListItem[]>(CH.listPlugins),
-    /** 自写插件包一组：Host 没起来时直接读仓库和 approved.json。 */
+    /** 自写插件包一组：业务插件启动失败时由最小组合提供。 */
     getBundles: invoke<void, S.PluginBundlesState>(CH.getPluginBundles),
     /** 启用或停用一个自写插件包；Host 检查、构建、应用，不再弹审批。 */
     setBundleEnabled: invoke<S.PluginSetBundleEnabledInput, S.PluginSetBundleEnabledResult>(CH.setPluginBundleEnabled),
@@ -339,7 +348,6 @@ export const desktopBridgeContract = {
     remove: invoke<string, void>(HOST_IPC.remove),
     reconnect: invoke<string, void>(HOST_IPC.reconnect),
     activate: invoke<string | null, void>(HOST_IPC.activate),
-    call: invoke<HostCallInput, unknown>(HOST_IPC.call),
     preview: invoke<HostArtifactRef, HostArtifactPreview>(HOST_IPC.preview),
     download: invoke<HostArtifactRef, void>(HOST_IPC.download),
     /** 每个连接一项：手或 Agent、给本机会话使用的开关、代理工具清单。 */
@@ -382,5 +390,14 @@ export const desktopBridgeContract = {
   },
 } as const;
 
+/** Bind same-name method signatures before adding the proxy that returns their union. */
+export type DirectBridgeMembers = typeof members;
+export const desktopBridgeContract = {
+  ...members,
+  hosts: {
+    ...members.hosts,
+    call: invoke<HostCallInput, HostCallOutput>(HOST_IPC.call),
+  },
+} as const;
 export type DesktopBridgeContract = typeof desktopBridgeContract;
 export type DesktopBridge = BridgeOf<DesktopBridgeContract>;

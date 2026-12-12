@@ -1,10 +1,24 @@
+import type * as S from "../index";
+import type * as R from "../runtime-v2";
+import type { DirectBridgeMembers } from "../desktop-bridge/contract";
+import type { InvokeSpec, SpecInput, SpecOutput } from "../desktop-bridge/types";
+import type * as Control from "./control";
+import type * as Desk from "./desk";
+import type * as Events from "./events";
+import type * as Hand from "./hand";
+import type { HostModelApplyProgress } from "./model";
+import type * as Panels from "./panels";
+import type * as Session from "./session";
+import type * as Settings from "./settings";
+import type * as Transfer from "./transfer";
+
 /** Wire-only contracts: no Node, Electron, transport objects or credentials in projections. */
-export const HOST_PROTOCOL = "actspace-host/1" as const;
-export const HOST_LIMITS = Object.freeze({ frameBytes: 1024 * 1024, chunkBytes: 256 * 1024, fileBytes: 20 * 1024 * 1024, messageBytes: 50 * 1024 * 1024, messageFiles: 10, concurrentRequests: 32 });
+export const HOST_PROTOCOL = "actspace-host/2" as const;
+export const HOST_LIMITS = Object.freeze({ frameBytes: 1024 * 1024, chunkBytes: 256 * 1024, fileBytes: 20 * 1024 * 1024, sessionImageBytes: 25 * 1024 * 1024, messageBytes: 50 * 1024 * 1024, messageFiles: 10, concurrentRequests: 32 });
 export type SessionRef = { readonly hostId: string; readonly sessionId: string };
 export function sessionRefKey(ref: SessionRef): string { return JSON.stringify([ref.hostId, ref.sessionId]); }
 export type HostConnectionState = "connecting" | "connected" | "offline" | "revoked" | "incompatible";
-export type HostErrorKind = "UNAUTHENTICATED" | "REVOKED" | "INCOMPATIBLE_PROTOCOL" | "CONFLICT" | "MAINTENANCE" | "NOT_FOUND" | "LIMIT_EXCEEDED" | "RECOVERY_BLOCKED" | "FORBIDDEN";
+export type HostErrorKind = "UNAUTHENTICATED" | "REVOKED" | "INCOMPATIBLE_PROTOCOL" | "CONFLICT" | "MAINTENANCE" | "NOT_FOUND" | "LIMIT_EXCEEDED" | "RECOVERY_BLOCKED" | "MISSING_CAPABILITY" | "FORBIDDEN";
 export class HostError extends Error {
   constructor(readonly kind: HostErrorKind, message: string, readonly retryable = false) { super(message); this.name = "HostError"; }
 }
@@ -16,22 +30,14 @@ export class HostError extends Error {
 export class HostRequestError extends Error {
   constructor(message: string, readonly code: -32600 | -32601 | -32602 = -32602) { super(message); this.name = "HostRequestError"; }
 }
-export const HOST_METHODS = ["host.hello", "auth.pair", "auth.resume", "host.describe", "host.observe", "host.unobserve", "sessions.list", "sessions.browse", "sessions.create", "sessions.fork", "sessions.update", "sessions.revokeGrant", "sessions.page", "sessions.tool", "sessions.observe", "sessions.unobserve", "sessions.output", "tasks.submit", "tasks.lookup", "tasks.command", "approvals.list", "approvals.decide", "files.reference", "uploads.begin", "uploads.status", "uploads.write", "uploads.finish", "uploads.abort", "artifacts.describe", "artifacts.read", "payloads.read", "sessions.panel", "hand.tools", "hand.evaluate", "hand.call", "hand.cancel", "hand.result", "host.setModel", "desk.reply", "desk.pending", "files.place"] as const;
-export type HostMethod = typeof HOST_METHODS[number];
 export type RpcId = string | number | null;
 export interface HostRequest { readonly jsonrpc: "2.0"; readonly id: RpcId; readonly method: HostMethod; readonly params: Readonly<Record<string, unknown>> }
-export interface HostHello {
-  readonly protocol: typeof HOST_PROTOCOL; readonly hostId: string; readonly epoch: string;
-  readonly state: "ready" | "draining" | "blocked";
-  readonly limits: typeof HOST_LIMITS;
-}
-export interface HostEvent { readonly subscriptionId: string; readonly epoch: string; readonly cursor: number; readonly value: unknown }
 export function isRecord(value: unknown): value is Record<string, unknown> { return !!value && typeof value === "object" && !Array.isArray(value); }
 export function parseHostRequest(value: unknown): HostRequest {
   if (!isRecord(value) || value.jsonrpc !== "2.0" || !(value.id === null || typeof value.id === "string" || (typeof value.id === "number" && Number.isSafeInteger(value.id))) || typeof value.method !== "string") throw new HostRequestError("Invalid JSON-RPC request", -32600);
-  if (!(HOST_METHODS as readonly string[]).includes(value.method)) throw new HostRequestError("Unknown Host method", -32601);
+  if (!isHostMethod(value.method)) throw new HostRequestError("Unknown Host method", -32601);
   if (value.params !== undefined && !isRecord(value.params)) throw new HostRequestError("Host methods require named parameters");
-  return { jsonrpc: "2.0", id: value.id, method: value.method as HostMethod, params: value.params ?? {} };
+  return { jsonrpc: "2.0", id: value.id, method: value.method, params: value.params ?? {} };
 }
 export function stringParam(params: Readonly<Record<string, unknown>>, name: string, max = 4096): string {
   const value = params[name];
@@ -50,3 +56,338 @@ export * from "./hand";
 export * from "./model";
 export * from "./panels";
 export * from "./pairing";
+export * from "./control";
+export * from "./session";
+export * from "./settings";
+export * from "./transfer";
+
+/** The catalog defines the vocabulary. Only global plugins can register installed handlers. */
+export type HostNoParams = Readonly<Record<string, never>>;
+type Policy = {
+  readonly scope: "service" | "session";
+  readonly access: "read" | "write" | "command" | "forward";
+  readonly revision: boolean;
+};
+const read = { scope: "service", access: "read", revision: false } as const;
+const write = { scope: "service", access: "write", revision: false } as const;
+const config = { ...write, revision: true } as const;
+const sessionRead = { ...read, scope: "session" } as const;
+const sessionWrite = { ...write, scope: "session" } as const;
+const parentRead = { ...sessionRead, sessionField: "parentSessionId" } as const;
+const parentWrite = { ...sessionWrite, sessionField: "parentSessionId" } as const;
+
+declare const signature: unique symbol;
+type Signature<P, R> = { readonly params: P; readonly result: R };
+function rpc<P extends object, R>(policy: Policy): Policy & {
+  readonly kind: "rpc";
+  readonly [signature]?: Signature<P, R>;
+} {
+  return Object.freeze({ kind: "rpc", ...policy });
+}
+
+/** The identically named invoke supplies the types. field names a scalar's wire wrapper. */
+function bridge<const T extends Policy, const K extends string | undefined = undefined>(policy: T, field?: K) {
+  return Object.freeze({ kind: "bridge" as const, ...policy, field });
+}
+
+type Empty = HostNoParams;
+type Sid = Session.HostSessionParams;
+type Path = Transfer.HostPath;
+type Version = Settings.ExpectedRevision;
+type Identity = Control.HostIdentity;
+type Observation<T> = Events.HostObservation<T>;
+
+/** One key per method. A config write also requires the current service revision. */
+export const HOST_METHOD_SPECS = Object.freeze({
+  "host.hello": rpc<Control.HostHelloParams, Control.HostHello>(read),
+  "auth.pair": rpc<{ code: string; name: string }, Identity & { token: string }>(write),
+  "auth.resume": rpc<{ token: string }, Identity>(read),
+  "auth.local": rpc<{ token: string }, Identity>(read),
+  "host.describe": rpc<Empty, Hand.HostDescribeResult>(read),
+  "host.observe": rpc<Empty, Observation<Events.HostObserveSnapshot>>(read),
+  "host.unobserve": rpc<Events.HostUnobserveParams, null>(read),
+  "host.shutdown": rpc<Control.HostShutdownParams, { accepted: true }>(write),
+  "host.restart": rpc<{ epoch: string }, Control.HostRestartResult>(write),
+  "recovery.status": rpc<Empty, Control.HostRecoveryStatus>(read),
+  "recovery.disable": rpc<Version & Control.HostDisableTarget, Control.HostRecoveryStatus>(config),
+  "recovery.rollback": rpc<Version, Control.HostRecoveryStatus>(config),
+  "devices.pairCode": rpc<Empty, { code: string; expiresAt: number }>(write),
+  "devices.list": rpc<Empty, readonly Control.HostDevice[]>(read),
+  "devices.revoke": rpc<{ deviceId: string }, null>(write),
+  "settings.getListener": rpc<Empty, Control.HostListenerSnapshot>(read),
+  "settings.updateListener": rpc<Version & Partial<Control.HostExternalListener>, Control.HostListenerSnapshot>(config),
+
+  "sessions.list": rpc<Empty, readonly R.RuntimeSessionListItem[]>(read),
+  "sessions.browse": rpc<Omit<S.SessionListPageInput, "hostId">, S.SessionListPage>(read),
+  "sessions.create": rpc<Session.HostSessionCreateParams, R.RuntimeSessionSnapshot>(write),
+  "sessions.fork": rpc<Session.HostSessionForkParams, R.RuntimeSessionSnapshot>(sessionWrite),
+  "sessions.update": rpc<Session.HostSessionUpdateParams, R.RuntimeSessionSnapshot>(sessionWrite),
+  "sessions.revokeGrant": rpc<Sid & { grantId: string }, { ok: true }>(sessionWrite),
+  "sessions.page": rpc<R.RuntimeSessionProjectionInput, R.RuntimeSessionObservation>(sessionRead),
+  "sessions.tool": rpc<Sid & { callId: string }, Session.HostToolDetail>(sessionRead),
+  "sessions.observe": rpc<Sid, Observation<Events.SessionObserveSnapshot>>(sessionRead),
+  "sessions.unobserve": rpc<Events.HostUnobserveParams, null>(read),
+  "sessions.output": rpc<Sid & { runId: string; afterRevision: number }, R.LiveOutputPage>(sessionRead),
+  "sessions.panel": rpc<Panels.SessionPanelParams, Panels.SessionPanelResult>(sessionRead),
+  "sessions.archiveMany": bridge(write),
+  "sessions.setWorkspace": bridge(sessionWrite),
+  "sessions.openSideChat": bridge(parentWrite),
+  "sessions.listSideChats": bridge(parentRead),
+  "sessions.getPreview": bridge(sessionRead),
+  "sessions.interruptSubagent": bridge(sessionWrite),
+  "sessions.subagentRecordPath": rpc<Sid & { agentId: string }, Path>(sessionRead),
+  "sessions.describeContextPanel": bridge(sessionRead),
+  "sessions.listContextPaths": bridge(sessionRead),
+  "sessions.listContextEntries": bridge(sessionRead),
+  "sessions.readContextEntry": bridge(sessionRead),
+
+  "tasks.submit": rpc<Session.HostTaskSubmitParams, R.TaskReceipt>(sessionWrite),
+  "tasks.lookup": rpc<Sid & { submissionId: string }, { task: R.TaskRecord | null; revision: number }>(sessionRead),
+  "tasks.command": rpc<Session.HostTaskCommand, R.TaskCommandResult>({ ...sessionWrite, access: "command" }),
+  "tasks.readBackgroundOutput": bridge(sessionRead),
+  "tasks.stopBackground": bridge(sessionWrite),
+  "approvals.list": rpc<{ sessionId?: string }, readonly R.ApprovalRequest[]>(read),
+  "approvals.decide": rpc<Session.HostApprovalDecideParams, null>(write),
+
+  "files.reference": rpc<Sid & Path, Transfer.HostArtifactInfo>(sessionWrite),
+  "files.place": rpc<Desk.FilesPlaceParams, Desk.FilesPlaceResult>(sessionWrite),
+  "uploads.begin": rpc<Sid & Transfer.HostFileInfo, Transfer.HostUpload>(sessionWrite),
+  "uploads.status": rpc<Transfer.HostUploadParams, Transfer.HostUpload>(sessionRead),
+  "uploads.write": rpc<Transfer.HostUploadWriteParams, Transfer.HostUpload>(sessionWrite),
+  "uploads.finish": rpc<Transfer.HostUploadParams, Transfer.HostUpload>(sessionWrite),
+  "uploads.abort": rpc<Transfer.HostUploadParams, null>(sessionWrite),
+  "artifacts.describe": rpc<Transfer.HostArtifactParams, Transfer.HostArtifactInfo>(sessionRead),
+  "artifacts.read": rpc<Transfer.HostArtifactParams & Transfer.HostReadRange, Transfer.HostChunk>(sessionRead),
+  "payloads.read": rpc<{ payloadId: string; part: number }, Transfer.HostPayloadPart>(read),
+
+  "hand.tools": rpc<Empty, Hand.HandToolsResult>(read),
+  "hand.evaluate": rpc<Hand.HandEvaluateParams, Hand.HandEvaluateResult>(read),
+  "hand.call": rpc<Hand.HandCallParams, Hand.HandCallResult>(write),
+  "hand.cancel": rpc<Hand.HandCancelParams, Hand.HandCancelResult>(write),
+  "hand.result": rpc<Hand.HandResultParams, Hand.HandResultResponse>(read),
+  "desk.reply": rpc<Desk.DeskReplyParams, null>(write),
+  "desk.pending": rpc<Empty, Desk.DeskPendingResult>(read),
+
+  "workspaces.list": bridge(read),
+  "workspaces.register": rpc<{ workspaceRoot: string }, { workspaceRoot: string }>(write),
+  "workspaces.resolvePath": rpc<S.WorkspaceIdInput | Pick<S.WorkspaceOpenInput, "workspaceRoot" | "relativePath">, Path>(read),
+  "workspaces.setVisibility": bridge(write),
+  "workspaces.getGitContext": bridge(read),
+  "workspaces.createFolder": bridge(write),
+  "workspaces.listMarkdownFiles": bridge(read),
+  "workspaces.readFile": bridge(read),
+  "workspaces.statFile": bridge(read),
+  "workspaces.writeMarkdownFile": bridge(write),
+  "workspaces.getEnvironment": bridge(read),
+  "workspaces.createBranch": bridge(write),
+  "workspaces.switchBranch": bridge(write),
+  "workspaces.commit": bridge(write),
+  "workspaces.push": bridge(write),
+  "workspaces.commitAndPush": bridge(write),
+  "review.getSnapshot": bridge(read),
+  "review.refreshSnapshot": bridge(write),
+  "review.getFileDiffs": bridge(read),
+  "review.getFileContents": bridge(read),
+  "review.listBranches": bridge(read),
+  "review.listCommits": bridge(read),
+
+  "usage.getStatus": bridge(read),
+  "usage.cancel": bridge(write),
+  "usage.getActivity": bridge(read),
+  "harnessStats.query": bridge(read),
+  "harnessStats.getStatus": bridge(read),
+  "harnessStats.cancel": bridge(write),
+  "harnessEvolution.overview": bridge(read),
+  "harnessEvolution.listEdits": bridge(read),
+  "harnessEvolution.getEdit": bridge(read, "editId"),
+  "harnessEvolution.decide": bridge(write),
+  "harnessEvolution.retry": bridge(write, "editId"),
+  "harnessEvolution.abandon": bridge(write, "editId"),
+  "harnessEvolution.history": bridge(read),
+  "harnessEvolution.runNow": bridge(write),
+  "harnessEvolution.stop": bridge(write),
+  "harnessEvolution.lastRunSession": bridge(read),
+  "harnessEvolution.getSettings": bridge(read),
+  "harnessEvolution.setSettings": bridge(config),
+  "harnessEvolution.checkEnvironment": bridge(read),
+
+  "agents.list": rpc<S.AgentsListInput | { scope: "published" }, S.SpaceCallResult<S.AgentRecord[]>>(read),
+  "agents.get": bridge(read, "agentId"),
+  "agents.detail": bridge(read, "agentId"),
+  "agents.create": bridge(write),
+  "agents.update": bridge(config),
+  "agents.promote": bridge(write),
+  "agents.previewDelete": bridge(read, "agentId"),
+  "agents.delete": bridge(write, "agentId"),
+  "agents.watch": bridge(read, "enabled"),
+  "engines.detect": bridge(read),
+  "engines.models": bridge(read),
+  "spaces.list": bridge(read),
+  "spaces.get": bridge(read, "spaceId"),
+  "spaces.create": bridge(write),
+  "spaces.update": bridge(write),
+  "spaces.addMember": bridge(write),
+  "spaces.setServerMode": bridge(write),
+  "spaces.removeMember": bridge(write),
+  "spaces.previewArchive": bridge(read, "spaceId"),
+  "spaces.archive": bridge(write, "spaceId"),
+  "spaces.restore": bridge(write, "spaceId"),
+  "spaces.previewDelete": bridge(read, "spaceId"),
+  "spaces.delete": bridge(write, "spaceId"),
+  "spaces.messages": bridge(read),
+  "spaces.library": bridge(read, "spaceId"),
+  "spaces.stats": bridge(read, "spaceId"),
+  "spaces.libraryFilePath": rpc<S.SpaceLibraryFileRequest, S.SpaceCallResult<Path>>(read),
+  "spaces.markViewed": bridge(write, "sessionId"),
+  "spaces.dismissKeep": bridge(write),
+  "spaces.board": bridge(read, "spaceId"),
+  "spaces.watchList": bridge(read, "enabled"),
+  "spaces.observe": bridge(read, "spaceId"),
+  "spaces.unobserve": bridge(read, "spaceId"),
+
+  "subscriptions.list": bridge(read, "spaceId"),
+  "subscriptions.create": bridge(config),
+  "subscriptions.update": bridge(config),
+  "subscriptions.delete": bridge(config),
+  "subscriptions.test": bridge(read),
+  "subscriptions.sources": bridge(read),
+  "subscriptions.listChannels": bridge(read),
+  "subscriptions.saveChannel": bridge(config),
+  "subscriptions.deleteChannel": bridge(config, "channelId"),
+  "subscriptions.routeTargets": bridge(read),
+  "subscriptions.listProposals": bridge(read, "spaceId"),
+  "subscriptions.decideProposal": bridge(config),
+  "subscriptions.retryReply": bridge(write),
+
+  "settings.get": rpc<Empty, Settings.ServiceAppSettings>(read),
+  "settings.update": rpc<S.SettingsUpdateInput & Version, Settings.ServiceAppSettings>(config),
+  "settings.getV4": rpc<Empty, Settings.ServiceSettingsSnapshot>(read),
+  "settings.updateV4": rpc<Settings.ServiceSettingsUpdate, Settings.ServiceSettingsUpdateResult>(config),
+  "settings.readSystemPrompt": bridge(read),
+  "settings.writeSystemPrompt": bridge(config),
+  "settings.updateImageGeneration": bridge(config),
+  "settings.getSearchUsage": bridge(read),
+  "providers.setKey": bridge(config),
+  "providers.clearKey": bridge(config),
+  "models.listUsable": bridge(read),
+  "modelConnections.list": bridge(read),
+  "modelConnections.probe": bridge(read),
+  "modelConnections.create": bridge(config),
+  "modelConnections.update": bridge(config),
+  "modelConnections.remove": bridge(config),
+  "modelConnections.addModels": bridge(config),
+  "modelConnections.updateModel": bridge(config),
+  "modelConnections.removeModel": bridge(config),
+  "modelConnections.preview": bridge(read),
+  "modelConnections.updatePurposes": bridge(config),
+  "modelConnections.getBalance": bridge(read),
+  "modelConnections.applyRemote": rpc<S.HostSetModelRequest & Version, HostModelApplyProgress>(config),
+
+  "englishLearning.getState": bridge(read),
+  "englishLearning.setTarget": bridge(write),
+  "englishLearning.stopSpeech": bridge(write),
+  "englishLearning.previewSpeech": bridge(write),
+  "englishLearning.readSpeech": rpc<{ clipId: string } & Transfer.HostReadRange, Transfer.HostChunk>(read),
+  "englishLearning.finishSpeech": rpc<Transfer.SpeechPlaybackResult, S.EnglishLearningState>(write),
+  "browserBridge.getStatus": bridge(read),
+  "browserBridge.connect": bridge(write),
+  "browserBridge.selectSourceExtension": rpc<Path, S.BrowserBridgeActionResult>(write),
+  "browserBridge.switchToBundledExtension": bridge(write),
+  "browserBridge.prepareUpdate": bridge(write),
+  "browserBridge.disconnect": bridge(write),
+  "browserBridge.selectInstance": bridge(write, "instanceId"),
+  "browserBridge.extensionDirectory": rpc<Empty, Path>(read),
+  "browserBridge.installFromRepo": bridge(write),
+  "browserBridge.installNativeHost": bridge(write),
+  "plugins.list": bridge(read),
+  "plugins.getBundles": bridge(read),
+  "plugins.setBundleEnabled": bridge(config),
+  "pythonRuntime.getStatus": bridge(read),
+  "pythonRuntime.installExtension": bridge(write),
+  "skills.list": bridge(read),
+  "skills.install": rpc<Path, S.SkillInstallResult>(write),
+  "skills.uninstall": bridge(write),
+
+  "hosts.list": bridge(read),
+  "hosts.cancelPairing": bridge(write),
+  "hosts.remove": bridge(config, "connectionId"),
+  "hosts.reconnect": bridge(write, "connectionId"),
+  "hosts.call": Object.freeze({ ...read, kind: "forward", access: "forward" } as const),
+  "hosts.handList": bridge(read),
+  "hosts.setHandEnabled": bridge(config),
+  "hosts.addByCode": bridge(config),
+  "hosts.sshHosts": bridge(read),
+  "hosts.modelSources": bridge(read),
+});
+
+type Catalog = typeof HOST_METHOD_SPECS;
+export type HostMethod = keyof Catalog;
+export const HOST_METHODS: readonly HostMethod[] = Object.freeze(Object.keys(HOST_METHOD_SPECS) as HostMethod[]);
+
+/** O(1) in both catalog size and session length. This only checks the name, not availability. */
+export function isHostMethod(value: unknown): value is HostMethod {
+  return typeof value === "string" && Object.hasOwn(HOST_METHOD_SPECS, value);
+}
+
+type InvokeAt<M> = M extends `${infer D extends keyof DirectBridgeMembers}.${infer K}`
+  ? K extends keyof DirectBridgeMembers[D] ? DirectBridgeMembers[D][K] : never
+  : never;
+type WithRevision<P, T extends Policy> = T["revision"] extends true ? P & Version : P;
+type Named<I, F> = [I] extends [void] ? Empty
+  : F extends string ? { [K in F]: I }
+  : [I] extends [object] ? I : never;
+
+type DirectMethod = Exclude<HostMethod, "hosts.call">;
+type DirectContract<M extends DirectMethod, T extends Catalog[M] = Catalog[M]> =
+  T extends { kind: "rpc" } ? T extends { [signature]?: infer Contract } ? Contract : never
+  : T extends { kind: "bridge"; field?: infer F } ? InvokeAt<M> extends InvokeSpec<unknown, unknown>
+    ? Signature<
+        WithRevision<Named<SpecInput<InvokeAt<M>>, F>, T>,
+        SpecOutput<InvokeAt<M>>
+      >
+    : never
+  : never;
+type DirectMethods = { [M in DirectMethod]: DirectContract<M> };
+
+/** A user request can cross one service boundary. Connections, control and private callbacks stay local. */
+const LOCAL_DOMAINS = ["hosts", "auth", "desk", "recovery", "devices"] as const;
+const LOCAL_METHODS = [
+  "host.hello", "host.shutdown", "host.restart", "payloads.read", "files.place", "modelConnections.applyRemote",
+] as const satisfies readonly HostMethod[];
+export type HostForwardMethod = Exclude<DirectMethod,
+  | `${typeof LOCAL_DOMAINS[number]}.${string}` | typeof LOCAL_METHODS[number]
+>;
+/** Constant-sized policy check independent of any session data. */
+export function isHostForwardMethod(value: unknown): value is HostForwardMethod {
+  return isHostMethod(value) && !LOCAL_DOMAINS.some(domain => value.startsWith(`${domain}.`))
+    && !LOCAL_METHODS.some(method => method === value);
+}
+export type HostForwardParams<M extends HostForwardMethod = HostForwardMethod> = {
+  [K in M]: { readonly hostId: string; readonly method: K; readonly params:
+    K extends "sessions.unobserve" | "host.unobserve"
+      ? Events.HostUnobserveParams & { readonly generation: number }
+      : DirectMethods[K]["params"] }
+}[M];
+export type HostForwardResult<M extends HostForwardMethod = HostForwardMethod> = DirectMethods[M]["result"];
+export type HostMethodMap = DirectMethods & {
+  "hosts.call": Signature<HostForwardParams, HostForwardResult>;
+};
+export type HostParams<M extends HostMethod> = HostMethodMap[M]["params"];
+export type HostResult<M extends HostMethod, P extends HostParams<M> = HostParams<M>> =
+  M extends "hosts.call" ? P extends { method: infer Target extends HostForwardMethod } ? HostForwardResult<Target> : never
+  : HostMethodMap[M]["result"];
+/** Validated calls keep the method discriminant paired with its parameters. */
+export type HostCall<M extends HostMethod = HostMethod> = {
+  [K in M]: { readonly method: K; readonly params: HostParams<K> }
+}[M];
+
+/** One global registration per method. The host supplies context, authorization and session leases. */
+export type HostMethodRegistration<M extends HostMethod, Context> = {
+  readonly method: M;
+  readonly capability: M;
+  readonly version: number;
+  readonly policy: Catalog[M];
+  readonly callers: M extends "host.hello" | `auth.${string}` ? readonly ["anonymous"] : readonly ["device"];
+  readonly parse: (params: HostRequest["params"]) => HostParams<M>;
+  readonly handle: (params: HostParams<M>, context: Context) => HostResult<M> | Promise<HostResult<M>>;
+};

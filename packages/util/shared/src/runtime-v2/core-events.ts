@@ -76,6 +76,7 @@ export type CoreEventDataMap = {
   "session/archived-set": { readonly archived: boolean };
   "session/workspace-set": { readonly workspaceRoot: string };
   "session/agent-set": import("../space/common").SessionAgentSetData;
+  "session/model-set": { readonly selection: import("./tasks").SessionModelSelection | null };
   "session/rewound": { readonly cutSeq: number; readonly droppedThroughSeq: number; readonly runId: string; readonly archive: string; readonly rewoundAt: string };
   "session/end-seed": { readonly sessionId: string; readonly lastSeq: number };
 

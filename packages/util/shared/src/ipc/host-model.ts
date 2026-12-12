@@ -1,5 +1,5 @@
 // 服务器的模型 IPC（`hosts.modelSources`、`hosts.setModel`、`events.hostModelProgress`）。
-// 设计：agent-seed-deploy-and-remote-model.md 第 5.3、5.5、6 节。Key 只在 main 里：renderer 拿到的是「能不能选、不能选的原因」。
+// 设计：agent-seed-deploy-and-remote-model.md 第 5.3、5.5、6 节。已存 Key 只在服务里：renderer 拿到的是「能不能选、不能选的原因」。
 
 import type { HostProviderAuthScheme, HostProviderType } from "../host-protocol/model";
 import type { ProviderId as LlmProviderId } from "../provider-config";
@@ -25,7 +25,7 @@ export type HostModelSourceView = {
   reason: HostModelSourceReason | null;
 };
 
-/** 配置给服务器的模型来自哪里：本机的连接（key 由 main 取），或手动填。 */
+/** 配置给服务器的模型来自哪里：本机的连接（key 由服务取），或手动填。 */
 export type HostModelSource =
   | { kind: "local"; providerId: LlmProviderId; connectionId: string; model: string }
   | { kind: "manual"; type: HostProviderType; baseUrl: string; authScheme?: HostProviderAuthScheme; model: string; key: string };
@@ -33,7 +33,7 @@ export type HostModelSource =
 /** `source` 为 null 是移除模型，服务器回到「手」。 */
 export type HostSetModelRequest = { hostId: string; requestId: string; source: HostModelSource | null };
 
-/** 三步：写入配置 → 重启服务 → 重新连接。 */
+/** 保留桌面展示的阶段名称。服务热更新只发 write。 */
 export type HostModelStage = "write" | "restart" | "reconnect";
 
 /**

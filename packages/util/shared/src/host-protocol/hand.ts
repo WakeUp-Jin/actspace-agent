@@ -1,6 +1,6 @@
 /**
  * 「手」和种子 Agent 的协议类型（设计：agent-core-seed-and-hand.md 第 7、8、10 节）。
- * 只有线上的数据形状，不带 Node、Electron 或传输对象。协议号不升：新能力靠 `host.describe` 的 `capabilities` 判断。
+ * 只有线上的数据形状，不带 Node、Electron 或传输对象。接口版本见 `host.hello`。
  */
 import type { PermissionMode, ApprovalReason, ApprovalResourceSummary, GrantSuggestion, GrantLifetime } from "../runtime-v2/permission";
 import type { RuntimeAgentMode } from "../runtime-v2/runtime";
@@ -9,7 +9,7 @@ import type { RuntimeAgentMode } from "../runtime-v2/runtime";
 export type HostRole = "hand" | "agent";
 export type HostPlatform = { readonly os: string; readonly arch: string };
 
-/** `host.describe` 的 `capabilities`。`hand`、`panels` 是新增的：旧服务器没有，客户端按「不存在」处理。 */
+/** `host.describe` 的 `capabilities`。 */
 export type HostDescribeCapabilities = {
   readonly terminal: boolean;
   readonly gitReview: boolean;
@@ -18,8 +18,6 @@ export type HostDescribeCapabilities = {
   readonly hand?: boolean;
   /** 这台服务器会回应 `sessions.panel`。 */
   readonly panels?: boolean;
-  /** 这台服务器会回应 `host.setModel`。没有这个字段的旧服务器，客户端不显示「配置模型」。 */
-  readonly setModel?: boolean;
   /** 这台服务器能当 Space 成员：`spaceMember` 会话、`spaceContext`、`desk.*`、`files.place`。 */
   readonly spaceMember?: boolean;
 };

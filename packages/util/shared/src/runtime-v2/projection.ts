@@ -363,6 +363,8 @@ export type RuntimeSessionTiming = {
 
 export type RuntimeSessionSnapshot = {
   readonly kind: "session-snapshot";
+  /** Only explicit choices, independent of the route actually used by the previous Run. */
+  readonly modelSelection?: import("./tasks").SessionModelSelection | null;
   readonly schemaVersion: 1;
   readonly sessionId: string;
   readonly createdAt: string;
