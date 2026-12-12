@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { PeerLinks } from "./peers.js";
-import { isHandOperation } from "@actspace/shared/host-protocol";
+import { HostError, isHandOperation } from "@actspace/shared/host-protocol";
 import type { HostResult, PeerIdentity } from "@actspace/shared/host-protocol";
 type RemoteHandView = HostResult<"hosts.handList">[number];
 import type { HandToolsResult, HostDescribeResult, HostEvent } from "@actspace/shared/host-protocol";
@@ -8,7 +8,12 @@ import type { HandToolsResult, HostDescribeResult, HostEvent } from "@actspace/s
 import type { RemoteHandPorts, RemoteHandServer } from "@actspace/tool-remote-hand";
 import type { RemoteHostRegistry } from "./registry.js";
 
-type ReverseState = { server?: RemoteHandServer; online: boolean; reading?: { changed: boolean } };
+type ReverseState = {
+  server?: RemoteHandServer;
+  online: boolean;
+  reading?: { changed: boolean };
+  retry?: NodeJS.Timeout;
+};
 
 type HostState = {
   describe?: HostDescribeResult;
@@ -41,11 +46,16 @@ export class RemoteHandDirectory {
     const stopPeers = this.peers.subscribe((peer, state) => {
       if (peer.direction !== "initiator" || state === "policy") return;
       const id = peer.pairingId;
-      if (state === "removed") this.#reverse.delete(id);
-      else if (state === "online") void this.#loadReverse(peer);
+      if (state === "online") void this.#loadReverse(peer);
       else {
         const row = this.#reverse.get(id);
-        if (row) { row.online = false; delete row.reading; }
+        if (row) {
+          row.online = false;
+          delete row.reading;
+          clearTimeout(row.retry);
+          delete row.retry;
+        }
+        if (state === "removed") this.#reverse.delete(id);
       }
       this.#notify();
     });
@@ -57,6 +67,7 @@ export class RemoteHandDirectory {
     };
     this.#detach = () => {
       stopChanges(); stopEvents(); stopPeers(); delete this.peers.onToolsChanged;
+      for (const row of this.#reverse.values()) clearTimeout(row.retry);
       this.#reverse.clear();
     };
     this.#onConnections();
@@ -64,10 +75,12 @@ export class RemoteHandDirectory {
 
   dispose(): void { this.#detach?.(); this.#detach = undefined; this.#registry = undefined; this.#listeners.clear(); }
 
-  async #loadReverse(peer: PeerIdentity) {
+  async #loadReverse(peer: PeerIdentity, retryMs = 1_000) {
     const { pairingId, hostId } = peer;
     const row: ReverseState = this.#reverse.get(pairingId) ?? { online: true };
     this.#reverse.set(pairingId, row);
+    clearTimeout(row.retry);
+    delete row.retry;
     row.online = true;
     // A reconnect replaces the read token. Notifications on the same link only request a recheck.
     const read = { changed: false };
@@ -75,12 +88,15 @@ export class RemoteHandDirectory {
     if (row.server) row.server = { ...row.server, sharing: false, tools: [] };
     this.#notify();
     let tools: HandToolsResult | undefined;
+    let retry: boolean;
     do {
+      retry = false;
       read.changed = false;
       try {
         tools = await this.peers.request(pairingId, { method: "hand.tools", params: {} }) as HandToolsResult;
-      } catch {
-        // Reverse sharing is opt-in. Keep only the route needed for outstanding calls.
+      } catch (error) {
+        // Disabled sharing has its own change notification. A lost reply may be the last one.
+        retry = !(error instanceof HostError && (error.kind === "FORBIDDEN" || error.kind === "MISSING_CAPABILITY"));
         tools = undefined;
       }
       if (row.reading !== read || this.#reverse.get(pairingId) !== row) return;
@@ -88,6 +104,11 @@ export class RemoteHandDirectory {
     delete row.reading;
     if (tools?.hostName && tools.platform) {
       row.server = serverOf(hostId, pairingId, tools.hostName, true, true, tools.platform, tools, []);
+    } else if (retry) {
+      row.retry = setTimeout(() => {
+        if (row.online && this.#reverse.get(pairingId) === row) void this.#loadReverse(peer, Math.min(retryMs * 2, 30_000));
+      }, retryMs);
+      row.retry.unref();
     }
     this.#notify();
   }

@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vitest";
+import { HostError } from "@actspace/shared/host-protocol";
 import { RemoteHandDirectory } from "../hand-directory.js";
 import { PeerLinks } from "../peers.js";
 import { RemoteHostRegistry, type Credentials } from "../registry.js";
@@ -7,6 +8,50 @@ const credentials: Credentials = {
   readConfig: async () => undefined, writeConfig: async () => {}, afterCommit: commit => commit(),
   get: async () => undefined, set: async () => {}, delete: async () => {},
 };
+
+it.each(["recover", "disconnect", "dispose", "notify", "forbidden"])("backs off after the last reverse read fails (%s)", async mode => {
+  vi.useFakeTimers();
+  const peers = new PeerLinks({ hostId: "a", add: () => () => {}, publish() {} }, credentials);
+  const registry = new RemoteHostRegistry(credentials, "test", peers);
+  const directory = new RemoteHandDirectory(peers);
+  const old = Promise.withResolvers<unknown>();
+  const catalog = { hostName: "b", platform: { os: "linux", arch: "x64" }, digest: "final", tools: [{ name: "base" }] };
+  const send = vi.fn().mockResolvedValueOnce({ ...catalog, digest: "initial" }).mockReturnValueOnce(old.promise)
+    .mockRejectedValueOnce(mode === "forbidden" ? new HostError("FORBIDDEN", "sharing disabled") : new Error("lost"))
+    .mockResolvedValue(catalog);
+  const notify = () => peers.receive("p", "wire", { method: "hand.changed", params: {} });
+  try {
+    directory.attach(registry);
+    peers.connect({ hostId: "b", pairingId: "p", direction: "initiator" }, "wire", send);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(directory.servers()[0]?.digest).toBe("initial");
+    await notify(); await notify();
+    old.resolve({ ...catalog, digest: "obsolete" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(send).toHaveBeenCalledTimes(3);
+    expect(directory.servers()[0]).toMatchObject({ sharing: false, tools: [] });
+    if (mode === "recover") {
+      send.mockRejectedValueOnce(new HostError("MAINTENANCE", "retry", true));
+      await vi.advanceTimersByTimeAsync(999);
+      expect(send).toHaveBeenCalledTimes(3);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(send).toHaveBeenCalledTimes(4);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(directory.servers()[0]?.digest).toBe("final");
+    } else if (mode === "disconnect") peers.disconnect("p", "wire");
+    else if (mode === "dispose") directory.dispose();
+    else if (mode === "notify") {
+      await notify();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(directory.servers()[0]?.digest).toBe("final");
+    }
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(send).toHaveBeenCalledTimes(mode === "recover" ? 5 : mode === "notify" ? 4 : 3);
+  } finally {
+    directory.dispose(); await registry.dispose(); peers.dispose(); vi.useRealTimers();
+  }
+});
 
 it.each(["success", "failure"])("coalesces notifications during the first reverse read (%s)", async outcome => {
   const methods = { hostId: "a", add: () => () => {}, publish() {} };

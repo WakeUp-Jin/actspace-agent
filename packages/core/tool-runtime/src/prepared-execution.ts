@@ -712,7 +712,7 @@ export class PreparedToolExecution {
     const invalid = (body.status === "completed" && body.failure !== undefined) || (body.status === "failed" && body.failure === undefined);
     const failure = invalid
       ? { code: "TOOL_EXECUTION_FAILED", message: "Executor returned an invalid result envelope.", retryable: false, phase: "body" as const }
-      : body.failure === undefined ? undefined : { ...body.failure, message: redactToolText(body.failure.message), phase: "body" as const };
+      : body.failure === undefined ? undefined : redactFailure({ ...body.failure, phase: "body" });
     const status = this.#forceOutcomeUnknown ? "outcome-unknown" : this.#controller.signal.aborted ? "aborted" : invalid ? "failed" : body.status;
     const renderer = normalizeRenderer(body.renderer);
     return Object.freeze({
@@ -726,18 +726,23 @@ export class PreparedToolExecution {
       definitionVersion: this.definitionVersion,
       definitionDigest: this.definitionDigest,
       summary: redactToolText(body.summary),
-      modelOutput: Object.freeze(body.modelOutput.map((block) => block.type === "text" ? { ...block, text: redactToolText(block.text) } : block.type === "json" ? { ...block, value: redactToolValue(block.value) } : block)),
-      detail: Object.freeze((body.detail ?? []).map((block) => ({ ...block, value: redactToolValue(block.value) }))),
+      modelOutput: Object.freeze(body.modelOutput.map(block => {
+        if (block.type === "text") return { ...block, text: redactToolText(block.text) };
+        if (block.type === "json") return { ...block, value: redactToolValue(block.value) };
+        return block.label === undefined ? block : { ...block, label: redactToolText(block.label) };
+      })),
+      detail: Object.freeze((body.detail ?? []).map((block) => ({ ...block, label: redactToolText(block.label), value: redactToolValue(block.value) }))),
       artifacts: Object.freeze([...(body.artifacts ?? [])]),
       ...(renderer === undefined ? {} : { renderer }),
       ...(failure === undefined ? {} : { failure }),
-      finalizerFailures: Object.freeze([...finalizerFailures]),
+      finalizerFailures: Object.freeze(finalizerFailures.map(redactFailure)),
       dispatched: true,
     });
   }
 
   #failureResult(status: "failed" | "denied" | "aborted", failure: ToolFailure): ToolExecutionResult {
-    const message = capToolResultText(redactToolText(failure.message));
+    const safe = redactFailure(failure);
+    const message = capToolResultText(safe.message);
     return Object.freeze({
       ...(this.#approvalMode ? { approvalMode: this.#approvalMode } : {}),
       ...(this.#approvalReason ? { approvalReason: this.#approvalReason } : {}),
@@ -752,7 +757,7 @@ export class PreparedToolExecution {
       modelOutput: Object.freeze([{ type: "text" as const, text: message }]),
       detail: Object.freeze([]),
       artifacts: Object.freeze([]),
-      failure: Object.freeze({ ...failure, message }),
+      failure: Object.freeze({ ...safe, message }),
       finalizerFailures: Object.freeze([]),
       dispatched: failure.phase === "checkpoint",
     });
@@ -784,13 +789,21 @@ function envelopeProblem(body: unknown): string | undefined {
   for (const [index, block] of value.modelOutput.entries()) {
     const item = block as Record<string, unknown> | null;
     const ok = item !== null && typeof item === "object"
-      && ((item.type === "text" && typeof item.text === "string") || (item.type === "json" && "value" in item) || (item.type === "artifact" && typeof item.artifact === "object" && item.artifact !== null));
+      && ((item.type === "text" && typeof item.text === "string") || (item.type === "json" && "value" in item) || (item.type === "artifact" && typeof item.artifact === "object" && item.artifact !== null && (item.label === undefined || typeof item.label === "string")));
     if (!ok) return `modelOutput[${index}] is not a text, json or artifact block`;
   }
   if (value.detail !== undefined && (!Array.isArray(value.detail) || value.detail.some(item => item === null || typeof item !== "object" || typeof (item as { label?: unknown }).label !== "string"))) return "detail is not an array of { label, value }";
   if (value.artifacts !== undefined && !Array.isArray(value.artifacts)) return "artifacts is not an array";
   if (value.failure !== undefined && (value.failure === null || typeof value.failure !== "object" || typeof (value.failure as { message?: unknown }).message !== "string")) return "failure is not { code, message, retryable }";
   return undefined;
+}
+
+function redactFailure(failure: ToolFailure): ToolFailure {
+  const { fieldPath, ...rest } = failure;
+  return {
+    ...rest, message: redactToolText(failure.message),
+    ...(typeof fieldPath === "string" ? { fieldPath: redactToolText(fieldPath) } : {}),
+  };
 }
 
 function normalizeRenderer(renderer: ToolBodyResult["renderer"]): NonNullable<ToolBodyResult["renderer"]> | undefined {

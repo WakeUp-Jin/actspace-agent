@@ -262,6 +262,36 @@ it("reserves the pairing quota before concurrent admissions and returns a cancel
   } finally { service.dispose(); }
 });
 
+it("binds the raw dictionary keys while masking collisions for review and both journal events", async () => {
+  const { tools, service, events } = fixture();
+  const execute = vi.fn(async (args: HandEvaluateParams["arguments"]) => ({
+    status: "completed" as const, summary: "ok", modelOutput: [{ type: "json" as const, value: args }],
+  }));
+  tools.register({
+    definition: { ...tools.registry.capture("demo")!.definition, name: "report",
+      inputSchema: { type: "object", properties: { files: { type: "object" } } } },
+    permission: { extractResources: () => [], evaluate: () => ({ kind: "ask", reason: "review", risk: "medium" }) },
+    executor: { execute },
+  });
+  const request = (key: string) => ({ ...input, toolName: "report", arguments: { files: { [key]: "one", "token-ijklmnop": "two" } } });
+  const first = request("token-abcdefgh");
+  const next = request("token-qrstuvwx");
+  const a = await service.evaluate("pair", first);
+  const b = await service.evaluate("pair", next);
+  if (a.decision !== "ask" || b.decision !== "ask") throw new Error("Expected two approvals");
+  expect(a.digest).not.toBe(b.digest);
+  expect(a.arguments).toEqual(b.arguments);
+  expect(b.arguments).toEqual({ files: { "[REDACTED]": "one", "[REDACTED] (2)": "two" } });
+  expect(await service.call("pair", submit(a, first))).toMatchObject({ recheck: { code: "HAND_STALE" } });
+  const result = await service.call("pair", submit(b, next));
+  expect(result).toMatchObject({ status: "completed", modelOutput: [{ type: "json", value: b.arguments }] });
+  expect(execute).toHaveBeenCalledOnce();
+  expect(execute).toHaveBeenCalledWith(next.arguments, expect.anything());
+  expect(events().find(e => e.type === "tool/call")?.data).toMatchObject({ args: b.arguments });
+  expect(events().find(e => e.type === "tool/result")?.data).toMatchObject({ modelOutput: [{ value: b.arguments }] });
+  expect(JSON.stringify(events())).not.toContain("token-");
+});
+
 it("redacts approval reasons and denial messages without changing admission identity", async () => {
   const { service, rule, register, execute } = fixture();
   register("bash");

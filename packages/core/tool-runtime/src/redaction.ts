@@ -26,12 +26,22 @@ function redactAt(value: RuntimeJsonValue, path: string, pointers: ReadonlySet<s
   if (typeof value === "string") return redactToolText(value);
   if (value === null || typeof value !== "object") return value;
   if (Array.isArray(value)) return value.map((child, index) => redactAt(child, `${path}/${index}`, pointers));
-  const output: Record<string, RuntimeJsonValue> = {};
+  const output = new Map<string, RuntimeJsonValue>();
+  let nextSuffix: Map<string, number> | undefined;
   for (const [key, child] of Object.entries(value)) {
+    // Match policy against the original path. Reserve literal keys even if they occur later.
     const childPath = `${path}/${escapePointer(key)}`;
-    output[key] = SECRET_KEYS.test(key) ? "[REDACTED]" : redactAt(child, childPath, pointers);
+    const base = redactToolText(key);
+    let display = base;
+    if (base !== key && (Object.hasOwn(value, base) || output.has(base))) {
+      nextSuffix ??= new Map();
+      let suffix = nextSuffix.get(base) ?? 2;
+      do { display = `${base} (${suffix++})`; } while (Object.hasOwn(value, display) || output.has(display));
+      nextSuffix.set(base, suffix);
+    }
+    output.set(display, SECRET_KEYS.test(key) ? "[REDACTED]" : redactAt(child, childPath, pointers));
   }
-  return output;
+  return Object.fromEntries(output);
 }
 
 function escapePointer(value: string): string {

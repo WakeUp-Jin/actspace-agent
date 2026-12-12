@@ -46,6 +46,7 @@ core 是 Agent 的主干。`agent`、`scope`、`agent-loop` 定义 Agent 是什�
 ## 怎么扩展
 
 - 新增一个插件：见[总地图](../README.md)“新增一个插件”，登记到 `runtime/src/plugin-catalog.ts`。
+- 工具返回结果时，`tool-runtime` 在写日志和回传前遮盖 JSON 键和值、详情及附件标签、错误字段路径中的敏感格式。遮盖后重名的键加序号，保留原有普通键。敏感参数路径按原键匹配。改动公共执行代码后要重建 `@actspace/runtime`，让默认 Harness 使用新代码。
 - 新增一个工具：在 `ToolDefinition` 里声明 `modes`（漏声明会被 `normalizeToolDefinition` 拒绝），所属插件 manifest 的 `contributions.tools` 列出工具名即可进入主 Agent 形态；不用改 `agent` 包。可能返回大量文本的工具自己设上限（用 `tool-runtime` 导出的 `TOOL_OUTPUT_TEXT_CHARS`、`TOOL_OUTPUT_LINE_CHARS`），并写明怎么取剩下的部分；`tool-runtime/src/output-limits.ts` 的字节上限和 `agent-loop/src/tool-output-budget.ts` 按窗口给的额度只是兜底，见[工具输出与引用](../../docs/design-docs/tool-system/agent-tool-output-references.md)。
 - 改 Agent 循环：主体在 `agent-loop/src/loop.ts`，会话里的调用边界在 `runtime/src/harness/agent-factory-plugin.ts`。
 - 取用或注册一个服务：按服务所属的包导出的定义来，不按字符串 id 取出再断言类型。写法和三种定义见 [cordis-adapter 的「按定义取用服务」](../composition/cordis-adapter/README.md#按定义取用服务)；下层包取上层包的服务用视图，视图要在 `runtime/src/startup/service-views.ts` 补一行对照。应用从 Host 的 profile 上取服务时，id 和类型的对应在 `runtime` 导出的 `ProfileServices` 里。`pnpm check:service-access` 检查。
