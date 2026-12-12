@@ -27,6 +27,9 @@
 - 两轮测试分别有 13 和 10 条用例超时，各有 1 个初始化钩子超时。原时限单跑都通过。负载下偶发超时留作后续。
 - `73769357` [第三轮全量检查](../../exec-runs/20261212-service-boundary-v2/execution-process.md)通过 28/29。仅 `pnpm test` 首轮有 2 条用例超时，按原时限逐文件复跑均通过。删除审批文案测试通过，未发现稳定失败。ad-hoc 打包成功，包内提交号一致。未启动应用。
 
+- `73769357` 打包窗口首验失败。主进程无法加载仅列为开发依赖的 `@actspace/tool-runtime`。见 [`7d0fe761` 修复记录](20261213-0645-desktop-package-runtime.md)。
+- `7d0fe761` 第四轮 29/30。仅 `pnpm test` 一条超时，单文件复跑 48/48。未发现稳定失败。ad-hoc 打包成功，静态解析无缺失。打包窗口复验 6/6。借手历史详情首行只有 `$`，成员页两处显示同一封协调者来信正文。
+
 ### 📁 Files Modified
 
 - `packages/settings/settings/src/test/lifecycle.test.ts`
