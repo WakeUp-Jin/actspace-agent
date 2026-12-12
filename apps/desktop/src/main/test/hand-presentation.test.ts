@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { FixedRendererStreamAdapter, toolEntryToBlock } from "@actspace/client/live";
+import { createEmptyStreamingState, createLiveRunStore, FixedRendererStreamAdapter, toolEntryToBlock } from "@actspace/client/live";
 import { projectChatEvents, projectChatWindow } from "@actspace/client/sessions";
 import { createMessageBlocks } from "@actspace/shared";
 import { coreEvent, RUNTIME_FIXED_RENDERER_CHANNELS as channels } from "@actspace/shared/runtime-v2";
@@ -166,4 +166,159 @@ it("keeps local Bash recovery on its local preview without a server prefix", asy
   });
   const [item] = await new Approvals(new DesktopRpc({ call: rpc }), vi.fn()).list("s");
   expect(item.recovery.preview).toMatchObject({ kind: "bash", title: "Bash command", commandPreview: "pwd", justification: "Local" });
+});
+
+// Send the real bridge events through the client reducer. On a fresh watch the
+// first live packet after approval is started locally and finished on a hand.
+async function approvalRound(tool: string, access: string, borrowed: boolean, restored: boolean) {
+  const pendingOrigin = borrowed ? { ...origin, tool } : undefined;
+  const name = borrowed ? "remote_hand" : tool;
+  const path = "/peer/[REDACTED].txt";
+  const command = "printf [REDACTED]";
+  const localArgs = { path, command, justification: "reason" };
+  const request = { ...ids, toolName: name, origin: pendingOrigin, requestedAt: time, expiresAt: time,
+    reasons: [{ code: "ask", message: "reason" }], ...(borrowed && tool === "bash" ? { handCommand: command } : {}),
+    resources: tool === "bash" ? [{ kind: "process", noSandbox: true }] : [{ kind: "file", access, path }] };
+  const position = { subscriptionId: "sub", generation: 1, cursor: 0, epoch: "epoch", sourceHostId: "", sourceEpoch: "epoch" };
+  const transport = vi.fn(async method => {
+    if (method === "sessions.observe") return { ...position, snapshot: {
+      observation: { sessionId: "s", snapshot: { ...snapshot, workspaceRoot: "/local" } },
+      tasks: { runs: [{ runId: "run", state: "running" }] }, approvals: restored ? [request] : [], output: null,
+    } };
+    if (method === "approvals.list") return [request];
+    if (method === "sessions.tool") return { journal: [{ type: "tool/call", data: { ...ids, name, args: localArgs } }], snapshot };
+    throw new Error(method);
+  });
+  const rpc = new DesktopRpc({ call: transport });
+  const store = createLiveRunStore();
+  store.start({ ...ids, state: createEmptyStreamingState(), userBlock: null, aborting: false });
+  const send = vi.fn((channel, event) => {
+    if (channel === channels.agentStream) store.applyStreamEvent(event, () => undefined);
+  });
+  const approvals = new Approvals(rpc, send, (id, item) => watches.prepared(id, item));
+  const publish = vi.fn((host, event) => approvals.publish(host, event));
+  const watches = new Observations(rpc, { send, approvals: publish, child: vi.fn(), invalidate: vi.fn() });
+  watches.select(["s"]);
+  watches.online("epoch");
+  let cursor = 0;
+  const emit = value => watches.accept({ ...position, value, cursor: ++cursor });
+  const live = fields => emit({ kind: "live", event: { ...ids, name, ...fields } });
+  const row = () => store.view("s").blocks[0];
+  try {
+    await vi.waitFor(() => expect(publish).toHaveBeenCalled(), { interval: 2 });
+    if (!restored) {
+      live({ kind: "tool-prepared", arguments: borrowed
+        ? { ...args, tool, args: { path: "different", command: "different" } } : localArgs });
+      if (borrowed) live({ kind: "tool-started" });
+      emit({ kind: "approvals", sessionId: "s", requests: [request] });
+    }
+    const event = send.mock.calls.map(([, item]) => item).find(item => item.type === "tool_approval_required");
+    const [pending] = await approvals.list("s");
+    expect(event.preview).toEqual(pending.recovery.preview);
+    expect(event.preview).toBeDefined();
+    expect(event.origin).toEqual(pendingOrigin);
+    expect(event.summary).toBe(pending.summary);
+    if (tool !== "bash") expect(event.summary).toBe(({ read: "读取", write: "写入", delete: "删除" })[access] + " " + path);
+    expect(transport.mock.calls.filter(([method]) => method === "sessions.tool")).toHaveLength(restored && !borrowed ? 1 : 0);
+    expect(row()).toMatchObject({ status: "pending", approvalRequestId: "req" });
+    const card = row();
+    emit({ kind: "approvals", sessionId: "s", requests: [], settled: { request, decision: { kind: "once" } } });
+    if (!borrowed) live({ kind: "tool-started" });
+    const running = row();
+    expect(running.status).toBe("running");
+    live({ kind: "tool-finished", resultEventId: "done", result: { ...result,
+      modelOutput: [{ type: "text", text: "output" }], detail: borrowed ? [{ label: "origin", value: pendingOrigin }] : [] } });
+    const finished = row();
+    expect(finished.status).toBe(tool === "bash" ? "success" : "completed");
+    expect(JSON.stringify([card, running, finished])).not.toContain("different");
+    if (tool === "bash") {
+      expect(card).toMatchObject({ command, justification: "reason", sandboxed: false });
+      expect(running).toMatchObject({ command, commandPreview: borrowed ? "EV2 · " + command : command });
+      expect(finished).toMatchObject({ command, stdout: "output" });
+    } else if (tool === "custom") {
+      expect(card.title).toContain(path);
+      expect(running.title).toBe(borrowed ? "EV2 · custom" : "custom");
+      expect(finished.title).toBe(running.title);
+    } else {
+      const field = tool === "list_directory" ? "path" : "filePath";
+      expect(JSON.stringify(card)).toContain(path);
+      for (const block of [running, finished]) {
+        expect(block[field]).toBe(path);
+        expect(block.origin).toEqual(pendingOrigin);
+      }
+      if (tool === "write_file" || tool === "edit_file") expect(running.generationProgress.phase).toBe("saving");
+    }
+    return { preview: event.preview, card, running, finished };
+  } finally { watches.offline(); }
+}
+
+for (const borrowed of [false, true]) {
+  it.each([["bash", "execute"], ["read_file", "read"], ["list_directory", "read"], ["write_file", "write"],
+    ["edit_file", "write"], ["delete_file", "delete"], ["custom", "write"]])(
+    (borrowed ? "borrowed" : "local") + " %s has identical approval, running and result targets on resubscription",
+    async (tool, access) => {
+      const live = await approvalRound(tool, access, borrowed, false);
+      const restored = await approvalRound(tool, access, borrowed, true);
+      for (const value of [live, restored]) {
+        for (const block of [value.card, value.running, value.finished]) delete block.createdAt;
+      }
+      expect(restored).toEqual(live);
+    });
+}
+
+it("projects a withheld directory as unknown in history without reading a nested path", () => {
+  const source = { ...origin, tool: "list_directory" };
+  const raw = { ...call, data: { ...call.data, args: { ...args, tool: source.tool, args: { path: "/private/not-a-display-field" } } } };
+  const terminal = { ...call, seq: 1, type: "tool/result", data: { ...ids, ...result, modelOutput: [{ type: "text", text: "mark.txt" }],
+    detail: [{ label: "origin", value: source }, { label: "result", value: { entryCount: 1 } }] } };
+  const page = desktopRemotePage("", {
+    sessionId: "s", snapshot: { ...snapshot, tools: [{ ...snapshot.tools[0], name: source.tool, origin: source }] },
+    window: { events: [raw, terminal] }, projection: { throughJournalSeq: 1, values: {} },
+  });
+  const history = projectChatWindow(page);
+  expect(JSON.stringify(history)).not.toContain("not-a-display-field");
+  expect(history.messageBlocks).toContainEqual(expect.objectContaining({
+    kind: "directory_list", path: "[REDACTED]", entryCount: 1, resultPreview: ["mark.txt"],
+  }));
+});
+
+it.each([true, false])("uses only a matching historical approval for the directory target (matching=%s)", matching => {
+  const source = { ...origin, tool: "list_directory" };
+  const target = "/peer/catalog-[REDACTED]";
+  const start = { ...call, data: { ...call.data, args: { ...args, tool: source.tool, args: "[REDACTED]" } } };
+  const ask = { ...call, seq: 1, type: "permission/asked", data: { ...ids, toolName: "remote_hand",
+    origin: matching ? source : { ...source, serverId: "other" }, resources: [{ kind: "file", access: "read", path: target }] } };
+  const terminal = { ...call, seq: 2, type: "tool/result", data: { ...ids, ...result,
+    detail: [{ label: "origin", value: source }, { label: "result", value: { entryCount: 4 } }] } };
+  const page = desktopRemotePage("", {
+    sessionId: "s", snapshot: { ...snapshot, tools: [{ ...snapshot.tools[0], name: source.tool, origin: source }] },
+    window: { events: [start, ask, terminal] }, projection: { throughJournalSeq: 2, values: {} },
+  });
+  const history = projectChatWindow(page);
+  expect(history.events[0].payload.arguments).toEqual({});
+  expect(history.messageBlocks).toContainEqual(expect.objectContaining({
+    kind: "directory_list", path: matching ? target : "[REDACTED]", entryCount: 4,
+  }));
+});
+
+it.each([false, true])("keeps a generic tool's actual identity in history (borrowed=%s)", borrowed => {
+  const source = borrowed ? { ...origin, tool: "custom" } : undefined;
+  const name = borrowed ? "remote_hand" : "custom";
+  const start = { ...call, data: { ...call.data, name, args: borrowed
+    ? { ...args, tool: "custom", args: { path: "private-input" } } : {} } };
+  const ask = { ...call, seq: 1, type: "permission/asked", data: { ...ids, name, toolName: name, origin: source,
+    resources: [{ kind: "file", access: "write", path: "display.txt" }] } };
+  const terminal = { ...call, seq: 2, type: "tool/result", data: { ...ids, name, ...result,
+    detail: source ? [{ label: "origin", value: source }] : [] } };
+  const page = desktopRemotePage("", {
+    sessionId: "s", snapshot: { ...snapshot, tools: [{ ...snapshot.tools[0], name: "custom", origin: source }] },
+    window: { events: [start, ask, terminal] }, projection: { throughJournalSeq: 2, values: {} },
+  });
+  const history = projectChatWindow(page);
+  expect(JSON.stringify(history)).not.toContain("private-input");
+  const block = history.messageBlocks.find(item => item.kind === "tool");
+  const payload = history.events.find(event => event.type === "tool_result")?.payload;
+  expect(payload).toMatchObject({ toolName: "custom", toolCallId: ids.callId, status: "completed", ok: true });
+  expect(payload.origin).toEqual(source);
+  expect(block).toMatchObject({ title: "custom", content: "ok", renderKey: `turn:${ids.agentRunId}:tool:${ids.callId}` });
 });

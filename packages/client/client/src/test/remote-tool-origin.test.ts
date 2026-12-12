@@ -96,3 +96,43 @@ describe("remote tool rows in a live run", () => {
     expect(generic).toMatchObject({ kind: "generic", title: "task_list" });
   });
 });
+
+describe("approval presentation lifecycle", () => {
+  it("keeps a missing borrowed directory distinct from an explicit dot or local default", () => {
+    const directory = view({ name: "list_directory", origin: { ...origin, tool: "list_directory" }, state: "completed" });
+    const preview = (tool?: RuntimeToolView, path?: string) => toolPreview("list_directory", tool,
+      { detail: [{ label: "result", value: { entryCount: 19 } }] }, { args: path ? { path } : {} },
+      undefined, "s", "run", "finished", "/local");
+    expect(preview(directory)).toMatchObject({ kind: "directory_list", path: "[REDACTED]", entryCount: 19 });
+    expect(preview(directory, ".")).toMatchObject({ path: "." });
+    expect(preview(directory, "/local/peer")).toMatchObject({ path: "/local/peer" });
+    expect(preview()).toMatchObject({ path: "." });
+  });
+
+  it.each(["completed", "failed"])("never describes a %s command as still waiting", status => {
+    const preview = toolPreview("bash", undefined, { status, modelOutput: [{ type: "text", text: "result" }] }, {}, undefined, "s", "run");
+    const failed = status === "failed";
+    expect(toolEntryToBlock("c", { toolName: "bash", preview, finished: true, isError: failed }, "t"))
+      .toMatchObject({ kind: "bash", command: "", status: failed ? "failed" : "success", [failed ? "stderr" : "stdout"]: "result" });
+  });
+
+  it("scopes approval inputs by session, run and call, then releases them on every terminal path", () => {
+    const adapter = new FixedRendererStreamAdapter();
+    const input = { command: "safe" };
+    const ids = { sessionId: "s", agentRunId: "r", turnId: "t", requestId: "q", name: "bash", callId: "c" };
+    adapter.rememberApproval("s", "r", "c", input, true);
+    expect(adapter.preparedArgs("other", "r", "c")).toBeUndefined();
+    expect(adapter.preparedArgs("s", "other", "c")).toBeUndefined();
+    expect(adapter.preparedArgs("s", "r", "other")).toBeUndefined();
+    expect(adapter.preparedArgs("s", "r", "c")).toEqual(input);
+    adapter.accept({ ...ids, kind: "tool-finished", resultEventId: "e", result: { status: "completed" } });
+    adapter.rememberApproval("s", "r", "c", input, true);
+    expect(adapter.preparedArgs("s", "r", "c")).toBeUndefined();
+    adapter.rememberApproval("s", "r", "late", input, true);
+    adapter.accept({ ...ids, kind: "run-state", message: "aborted" });
+    expect(adapter.preparedArgs("s", "r", "late")).toBeUndefined();
+    adapter.rememberApproval("s", "r2", "c", input, false);
+    adapter.dispose();
+    expect(adapter.preparedArgs("s", "r2", "c")).toBeUndefined();
+  });
+});

@@ -1,17 +1,25 @@
-import { toolPreview } from "@actspace/client/sessions";
+import { approvalFileArgs, toolPreview } from "@actspace/client/sessions";
 import type { ApprovalDecideInput, PendingApprovalInfo } from "@actspace/shared";
 import { isRecord, type HostApprovalsEvent, type SessionRef } from "@actspace/shared/host-protocol";
-import { RUNTIME_FIXED_RENDERER_CHANNELS, type ApprovalRequest } from "@actspace/shared/runtime-v2";
+import { RUNTIME_FIXED_RENDERER_CHANNELS, type ApprovalRequest, type RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import type { DesktopRpc } from "../service";
 import { remoteSessionKey, sessionRef } from "./session-router";
-import { displayCall, labelHandPreview } from "./hand-presentation";
+import { labelHandPreview } from "./hand-presentation";
 
 function identity(hostId: string, id: string) { return hostId ? `remote-approval:${hostId}:${id}` : id; }
+function resourceSummary(request: ApprovalRequest) {
+  const labels = request.resources.map(resource => {
+    if (resource.kind === "process") return resource.cwd ? `在 ${resource.cwd} 运行命令` : "运行命令";
+    const verb = resource.access === "delete" ? "删除" : resource.access === "write" ? "写入" : "读取";
+    return `${verb} ${resource.path}`;
+  });
+  return labels.join("\n") || request.origin?.tool || request.toolName;
+}
 function details(hostId: string, request: ApprovalRequest) {
   const process = request.resources.find(r => r.kind === "process");
   const executionEnvironment = process?.noSandbox === undefined ? undefined : process.noSandbox ? "real" : "sandbox";
   return { requestId: identity(hostId, request.requestId), ...(hostId ? { hostId } : {}),
-    summary: JSON.stringify(request.resources), reason: request.reasons.map(r => r.message).join("\n"),
+    summary: resourceSummary(request), reason: request.reasons.map(r => r.message).join("\n"),
     toolName: request.toolName, origin: request.origin, review: request.review, executionEnvironment,
     ...(request.toolName === "remote_hand" && request.origin?.tool === "bash" && request.handCommand
       ? { command: request.handCommand } : {}),
@@ -20,27 +28,44 @@ function details(hostId: string, request: ApprovalRequest) {
     createdAt: Date.parse(request.requestedAt), expiresAt: Date.parse(request.expiresAt) };
 }
 
-// Hand approval fields are already redacted by the lender. The journal's
-// nested tool arguments are private and cannot supply a recovery preview.
-function handApprovalPreview(request: ApprovalRequest, sessionId: string, summary: string) {
-  const { origin, resources, reasons, agentRunId } = request;
-  if (request.toolName !== "remote_hand" || !origin) return;
-  if (origin.tool === "read_file") {
-    const file = resources.find(resource => resource.kind === "file" && resource.access === "read");
-    const path = file?.kind === "file" ? file.path : "";
-    return toolPreview(origin.tool, undefined, { summary }, { args: { path } }, undefined, sessionId, agentRunId, "running");
-  }
-  if (origin.tool === "bash") {
-    const justification = reasons.filter(reason => reason.code !== "remote-no-sandbox").map(reason => reason.message).join("\n");
-    const preview = toolPreview(origin.tool, undefined, { summary }, { args: { command: request.handCommand ?? "", justification } },
-      undefined, sessionId, agentRunId, "running");
-    return labelHandPreview({ server: origin.serverName, tool: origin.tool }, preview);
-  }
+type Input = { args: RuntimeJsonValue; workspaceRoot?: string };
+
+// Only the lender's display fields may enter a borrowed approval. In particular
+// a missing field is not permission to look at nested arguments or grants.
+export function resourceInput(request: ApprovalRequest): Input {
+  const { resources, reasons } = request;
+  const name = request.origin?.tool ?? request.toolName;
+  const fields = approvalFileArgs(name, resources);
+  const process = resources.find(resource => resource.kind === "process");
+  const justification = reasons.filter(reason => reason.code !== "remote-no-sandbox").map(reason => reason.message).join("\n");
+  return { args: {
+    ...fields,
+    ...(request.origin && !fields.path && ["list_directory", "grep", "glob"].includes(name) ? { path: "[REDACTED]" } : {}),
+    ...(name === "bash" ? { command: request.handCommand ?? "", justification, ...(process?.cwd ? { cwd: process.cwd } : {}) } : {}),
+  } };
+}
+
+export async function recoveryInput(rpc: DesktopRpc, hostId: string, request: ApprovalRequest): Promise<Input> {
+  if (request.origin || request.toolName === "remote_hand") return resourceInput(request);
+  const detail = await rpc.request("sessions.tool", { sessionId: request.sessionId, callId: request.callId }, hostId).catch(() => undefined);
+  const call = detail?.journal.find(e => e.type === "tool/call" && isRecord(e.data) && e.data.callId === request.callId);
+  if (!call || !isRecord(call.data) || !isRecord(call.data.args)) return resourceInput(request);
+  return { args: call.data.args, workspaceRoot: detail?.snapshot.workspaceRoot ?? undefined };
+}
+
+function approvalPreview(request: ApprovalRequest, sessionId: string, input: Input) {
+  const { origin, agentRunId } = request;
+  const preview = toolPreview(origin?.tool ?? request.toolName, undefined, {}, { args: input.args },
+    undefined, sessionId, agentRunId, "running", input.workspaceRoot);
+  const process = request.resources.find(resource => resource.kind === "process");
+  if (preview.kind === "bash" && process?.noSandbox !== undefined) preview.sandboxed = !process.noSandbox;
+  return origin ? labelHandPreview({ server: origin.serverName, tool: origin.tool, approval: true }, preview) : preview;
 }
 
 export class Approvals {
   private readonly refs = new Map<string, SessionRef & { requestId: string }>();
-  constructor(private readonly rpc: DesktopRpc, private readonly send: (channel: string, payload: unknown) => void) {}
+  constructor(private readonly rpc: DesktopRpc, private readonly send: (channel: string, payload: unknown) => void,
+    private readonly prepared?: (id: string, request: ApprovalRequest) => Input | undefined) {}
   // An approval can arrive on both the host and session topics.
   private readonly settled = new Set<string>();
   clear() { this.refs.clear(); this.settled.clear(); }
@@ -79,8 +104,10 @@ export class Approvals {
       const requestId = identity(hostId, request.requestId);
       if (this.refs.has(requestId) || this.settled.has(requestId)) continue;
       this.remember(hostId, request);
+      const input = request.origin || request.toolName === "remote_hand" ? resourceInput(request) : this.prepared?.(key, request);
+      const preview = input && approvalPreview(request, key, input);
       this.send(RUNTIME_FIXED_RENDERER_CHANNELS.agentStream, { type: "tool_approval_required", sessionId: key, agentRunId: request.agentRunId,
-        toolCallId: request.callId, ...details(hostId, request) });
+        toolCallId: request.callId, ...details(hostId, request), ...(preview ? { preview } : {}) });
     }
   }
   async list(id?: string): Promise<PendingApprovalInfo[]> {
@@ -93,16 +120,9 @@ export class Approvals {
         this.remember(hostId, request);
         const item = details(hostId, request);
         if (!ref || !id) return item;
-        let preview = handApprovalPreview(request, id, item.summary);
-        if (!preview) {
-          const detail = await this.rpc.request("sessions.tool", { sessionId: ref.sessionId, callId: request.callId }, hostId).catch(() => undefined);
-          const call = detail?.journal.find(e => e.type === "tool/call" && isRecord(e.data) && e.data.callId === request.callId);
-          const data = call && displayCall(call).data;
-          const previewCall = isRecord(data) ? data : { args: { resources: request.resources } };
-          preview = toolPreview(request.origin?.tool ?? request.toolName, data ? detail?.snapshot.tools.find(t => t.callId === request.callId) : undefined,
-            { summary: item.summary }, previewCall, undefined, id, request.agentRunId, "running", detail?.snapshot.workspaceRoot ?? undefined);
-        }
-        if (preview.kind === "bash" && item.executionEnvironment) preview.sandboxed = item.executionEnvironment === "sandbox";
+        const input = request.origin || request.toolName === "remote_hand" ? resourceInput(request)
+          : this.prepared?.(id, request) ?? await recoveryInput(this.rpc, hostId, request);
+        const preview = approvalPreview(request, id, input);
         return { ...item, command: preview.kind === "bash" ? preview.command : undefined,
           recovery: { agentRunId: request.agentRunId, toolCallId: request.callId, preview } };
       }));

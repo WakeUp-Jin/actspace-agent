@@ -304,9 +304,6 @@ export function createLiveRunStore(terminalLimit = TERMINAL_RUN_LIMIT, options: 
         if (entry && entry.llmCallId === undefined && event.llmCallId) entry.llmCallId = event.llmCallId;
         const tool = state.activeTools.get(event.toolCallId);
         if (tool) {
-          if (event.preview) {
-            tool.preview = event.preview;
-          }
           tool.finished = true;
           tool.terminalStatus = event.status ?? (event.isError ? "failed" : "completed");
           tool.approvalPending = false;
@@ -337,8 +334,10 @@ export function createLiveRunStore(terminalLimit = TERMINAL_RUN_LIMIT, options: 
 
       case "tool_approval_required": {
         state.waitingForModel = false;
+        if (event.preview) upsertStreamingTool(state, event.toolCallId, event.toolName, event.preview);
         const tool = state.activeTools.get(event.toolCallId);
         if (tool && !tool.terminalStatus) {
+          if (event.origin && tool.preview?.kind !== "bash") tool.origin = event.origin;
           tool.approvalPending = true;
           tool.approvalRequestId = event.requestId;
           tool.approvalReason = event.reason;

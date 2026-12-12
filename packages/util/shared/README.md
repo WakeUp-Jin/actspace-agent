@@ -8,6 +8,8 @@
 
 调用日志保留 `remote_hand`，只有 `call` 带 `server` 和 `tool`。结果的 `origin` 提供解析后的服务编号与名字。借用 Bash 的待答审批示例为 `{ toolName: "remote_hand", origin: { serverId: "host-2", serverName: "EV2", tool: "bash" }, handCommand: "pwd" }`（仅列相关字段）。可选的 `handCommand` 来自出借方脱敏后的判断参数，与自动审批使用同一份展示命令，不写入审批日志。
 
+桌面的实时事件 `tool_approval_required` 可带 `origin` 和 `preview`。借手来源与按会话读取待答列表时的 `origin` 相同，预览与 `recovery.preview` 取自同一份展示数据。这两个字段只用于界面展示，不进入模型或会话日志。
+
 ## 会话历史代次
 
 `HostSessionSnapshot.historyGeneration` 是必填的非负安全整数。同一来源服务、同一会话的历史从 0 开始，每次编辑重发成功重写时加一。追加、改名、观察重连和服务重启保持原值。只拼接同代页面。收到更新的代次时，旧代次的全部查询页和迟到响应都失效。

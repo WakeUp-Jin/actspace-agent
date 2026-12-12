@@ -140,7 +140,7 @@ for (const unavailable of ["failed read", "missing call"] as const) {
     });
     const pending = await adapter.list(encodeSessionLocator({ hostId: "h", sessionId: "s1" })) as PendingApprovalInfo[];
     expect(pending).toHaveLength(2);
-    expect(pending[0]).toMatchObject({ requestId: "remote-approval:h:missing-detail", summary: JSON.stringify(broken.resources), reason: "needs approval", recovery: { toolCallId: "missing-call", preview: { kind: "bash", command: "", sandboxed: false } } });
+    expect(pending[0]).toMatchObject({ requestId: "remote-approval:h:missing-detail", summary: "在 /srv/work 运行命令", reason: "needs approval", recovery: { toolCallId: "missing-call", preview: { kind: "bash", command: "", sandboxed: false } } });
     expect(pending[1]).toMatchObject({ requestId: "remote-approval:h:r1", command: args.command, recovery: { preview: { command: args.command, intent: args.intent, justification: args.justification } } });
     await expect(adapter.decide({ requestId: pending[0]!.requestId, hostId: "h", decision: "deny" })).resolves.toEqual({ ok: true });
     await expect(adapter.decide({ requestId: pending[1]!.requestId, hostId: "h", decision: "once" })).resolves.toEqual({ ok: true });

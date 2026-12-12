@@ -32,3 +32,9 @@
 - `apps/desktop/src/main/remote-hosts/desktop-adapter.ts`、`apps/desktop/src/main/remote-hosts/observations.ts`、`packages/connections/connections/src/forward-ownership.ts`、`packages/space/space/src/host.ts`
 - `packages/client/client/src/sessions/tool-card.ts`、`apps/desktop/src/main/test/hand-presentation.test.ts`
 - `apps/desktop/src/renderer/App.tsx`、`apps/desktop/src/renderer/components/space/`、`apps/desktop/src/renderer/components/messages/ServerTag.tsx`
+
+### 第四轮审批展示
+
+- 主进程统一实时待答和恢复预览，重订阅先补齐同一调用的展示输入。借手只取审批里已脱敏的命令、理由和资源。本机复用准备事件，恢复时按调用号读取详情。共享事件增加可选来源和预览。
+- 客户端让内联卡、运行行和结果保留目标与来源。历史只使用本页同一调用和来源的审批资源补目标，借手目录不明时保持遮盖。前端另行修正托盘摘要回退和失败行来源去重。
+- 联合工作树通过真实开发窗口 CDP 自测。命令、读写、目录、编辑和删除分别覆盖本机与借手、原页与恢复、待答到历史四阶段。通用工具在窗口里无需单独审批，另用主进程到客户端的测试覆盖独立待答。借手搜索表达式没有可用的脱敏字段，留待后续。

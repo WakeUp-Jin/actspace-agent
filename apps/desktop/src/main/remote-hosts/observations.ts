@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { FixedRendererStreamAdapter } from "../runtime-v2/fixed-renderer-stream-adapter";
 import { HandPresentation, displayCall } from "./hand-presentation";
-import type { AgentLiveEvent } from "@actspace/shared/runtime-v2";
+import { recoveryInput, resourceInput } from "./approvals";
+import type { AgentLiveEvent, ApprovalRequest } from "@actspace/shared/runtime-v2";
 import { RUNTIME_FIXED_RENDERER_CHANNELS, mergePieces, type LiveOutputPiece, type RuntimeLiveEvent } from "@actspace/shared/runtime-v2";
 import type { HostEvent, HostObservation, SessionObserveSnapshot, SessionRef, HostApprovalsEvent } from "@actspace/shared/host-protocol";
 import type { DesktopRpc } from "../service";
@@ -34,6 +35,11 @@ export class Observations {
   private watches = new Map<string, Watch>();
   private byId = new Map<string, Watch>();
   constructor(private readonly rpc: DesktopRpc, private readonly callbacks: Callbacks) {}
+  prepared(id: string, request: ApprovalRequest) {
+    const watch = this.watches.get(id);
+    const args = watch?.stream.preparedArgs(id, request.agentRunId, request.callId);
+    return args === undefined ? undefined : { args, workspaceRoot: watch?.position?.snapshot.observation.snapshot.workspaceRoot ?? undefined };
+  }
   online(epoch: string) {
     this.instance = epoch + ":" + randomUUID();
     this.sequence = 0;
@@ -110,8 +116,17 @@ export class Observations {
     }
     const { tasks, approvals, output } = position.snapshot;
     watch.output = output;
-    const baseline = await this.readBaseline(ref, output);
+    // Reattach display inputs before releasing any start/result buffered during
+    // resubscription. Only local pending calls need a tool detail read.
+    const [baseline, inputs] = await Promise.all([
+      this.readBaseline(ref, output),
+      Promise.all(approvals.map(request => recoveryInput(this.rpc, ref.hostId, request))),
+    ]);
     if (this.watches.get(id) !== watch) return;
+    approvals.forEach((request, index) => {
+      watch.hand.rememberApproval(request);
+      watch.stream.rememberApproval(id, request.agentRunId, request.callId, inputs[index]!.args, !!request.origin);
+    });
     clearTimeout(watch.timer);
     watch.retries = 0;
     this.changed(id, { kind: "resync-required", reason: "runtime-changed" });
@@ -215,7 +230,13 @@ export class Observations {
     if (value.kind === "projection") {
       const update = { ...value.update, sessionId: id, ...(value.update.event ? { event: { ...displayCall(value.update.event), sessionId: id } } : {}) };
       this.changed(id, { kind: "journal-update", throughJournalSeq: update.throughJournalSeq, update });
-    } else if (value.kind === "approvals") this.callbacks.approvals(ref.hostId, value);
-    else this.changed(id, { message: value.kind === "tasks" ? "task-queue-updated" : "session-title-updated" });
+    } else if (value.kind === "approvals") {
+      for (const request of value.requests) {
+        if (!request.origin) continue;
+        watch.hand.rememberApproval(request);
+        stream.rememberApproval(id, request.agentRunId, request.callId, resourceInput(request).args, true);
+      }
+      this.callbacks.approvals(ref.hostId, value);
+    } else this.changed(id, { message: value.kind === "tasks" ? "task-queue-updated" : "session-title-updated" });
   }
 }

@@ -88,16 +88,17 @@ export function getStreamingDeleteText(
  * so the row carries `origin` for the server label. `serverName` is the name prefix: the desktop turns it into the display name
  * through its server list, and a prefix it does not know gets no label. Generic rows are left alone; they still have their name.
  */
-function withProxyOrigin(block: MessageBlock, tool: ToolEntry): MessageBlock {
+type ToolBlock = MessageBlock & Pick<ToolEntry, "origin">;
+function withProxyOrigin(block: MessageBlock, tool: ToolEntry): ToolBlock {
   if (block.kind === "tool" || tool.preview === undefined || tool.preview.kind === "generic") return block;
-  // A recovered read has no proxy prefix. Bash already has a labelled command preview.
-  if (block.kind === "read" && tool.origin) return { ...block, origin: tool.origin } as MessageBlock;
+  // Typed approval rows keep the actual lender across resolution and completion.
+  if (tool.origin && block.kind !== "bash") return { ...block, origin: tool.origin };
   const at = tool.toolName.indexOf("__");
   if (at <= 0 || at + 2 >= tool.toolName.length) return block;
-  return { ...block, origin: { serverId: "", serverName: tool.toolName.slice(0, at), tool: tool.toolName.slice(at + 2) } } as unknown as MessageBlock;
+  return { ...block, origin: { serverId: "", serverName: tool.toolName.slice(0, at), tool: tool.toolName.slice(at + 2) } };
 }
 
-export function toolEntryToBlock(toolCallId: string, tool: ToolEntry, now: string, agentRunId?: string): MessageBlock {
+export function toolEntryToBlock(toolCallId: string, tool: ToolEntry, now: string, agentRunId?: string): ToolBlock {
   return withProxyOrigin(buildToolBlock(toolCallId, tool, now, agentRunId), tool);
 }
 
@@ -123,7 +124,7 @@ function buildToolBlock(toolCallId: string, tool: ToolEntry, now: string, agentR
       title: tool.approvalPending
         ? (tool.approvalSummary ?? "Bash command needs approval")
         : tool.preview.title,
-      command: tool.preview.command || "Waiting for Bash result...",
+      command: tool.preview.command || (tool.finished ? "" : "Waiting for Bash result..."),
       commandPreview: tool.preview.commandPreview || "bash",
       cwd: tool.preview.cwd,
       stdout: tool.finished ? tool.preview.stdout : undefined,
@@ -267,6 +268,7 @@ function buildToolBlock(toolCallId: string, tool: ToolEntry, now: string, agentR
       id: blockId,
       path: tool.preview.path,
       entryCount: tool.finished ? tool.preview.entryCount : undefined,
+      resultPreview: tool.finished ? tool.preview.resultPreview : undefined,
       displayText: tool.finished ? tool.preview.displayText : getStreamingDirectoryText(tool.preview, tool.finished),
       createdAt: now,
       status: tool.finished ? tool.terminalStatus ?? (tool.isError ? "failed" : "completed") : "running",
@@ -289,7 +291,7 @@ function buildToolBlock(toolCallId: string, tool: ToolEntry, now: string, agentR
     return {
       kind: "delete",
       id: blockId,
-      filePath: displayFileName(tool.preview.filePath || "file..."),
+      filePath: tool.preview.filePath,
       ...(tool.preview.outputPath ? { outputPath: tool.preview.outputPath } : {}),
       ...(tool.preview.outputRelativePath ? { outputRelativePath: tool.preview.outputRelativePath } : {}),
       displayText: getStreamingDeleteText(tool.preview, status),

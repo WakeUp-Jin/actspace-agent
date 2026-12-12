@@ -29,7 +29,7 @@ export function registerFixedRendererIpc(options: Options) {
   const { rpc, settings, getMainWindow, roots } = options;
   const ipc = createIpcRegistrar({ getWindow: getMainWindow });
   const send = (channel: string, payload: unknown) => getMainWindow()?.webContents.send(channel, payload);
-  const approvals = new Approvals(rpc, send);
+  const approvals: Approvals = new Approvals(rpc, send, (id, request) => observations.prepared(id, request));
   const cache: RemoteSessionCache = new RemoteSessionCache(rpc, roots.desktopRoot, ref => panels.forgetSession(ref));
   const panels = new RemotePanels(rpc, Date.now, cache);
   const observations = new Observations(rpc, { send, snapshotGeneration: host => cache.generation(host),

@@ -2,7 +2,7 @@ import { handCommandPreview, redactToolValue } from "@actspace/tool-runtime";
 import type { RuntimeStreamEvent, ToolUiPreview } from "@actspace/shared";
 import { isRecord } from "@actspace/shared/host-protocol";
 import {
-  handCallTarget, handResultOrigin, type AgentLiveEvent, type RuntimeJsonValue, type SessionEventEnvelopeV1,
+  handCallTarget, handResultOrigin, type ApprovalRequest, type AgentLiveEvent, type RuntimeJsonValue, type SessionEventEnvelopeV1,
 } from "@actspace/shared/runtime-v2";
 
 // Sanitize before the stream adapter caches prepared arguments for later previews.
@@ -17,20 +17,27 @@ export function displayCall(event: SessionEventEnvelopeV1): SessionEventEnvelope
   const data = event.data;
   if (event.type !== "tool/call" || !isRecord(data) || !isRecord(data.args)) return event;
   const target = handCallTarget(data.name, data.args);
-  return target ? { ...event, data: { ...data, name: target.tool, args: isRecord(data.args.args) ? displayArgs(target.tool, data.args.args) : {} } } : event;
+  return target ? { ...event, data: { ...data, name: target.tool, args: {} } } : event;
 }
 
-type Target = { server: string; tool: string };
+type Target = { server: string; tool: string; approval?: boolean };
 export function labelHandPreview(target: Target, preview?: ToolUiPreview): ToolUiPreview {
   const title = `${target.server} · ${target.tool}`;
   if (preview?.kind === "bash") return { ...preview, title, commandPreview: preview.commandPreview ? `${target.server} · ${preview.commandPreview}` : title };
   if (preview?.kind === "generic") return { ...preview, title };
+  // Approval events carry structured origin separately. Keep typed targets
+  // and results intact; unapproved calls only have the labelled preview.
+  if (target.approval && preview) return preview;
   return { kind: "generic", title, content: preview && "displayText" in preview ? preview.displayText ?? "" : "" };
 }
 
 /** One watch, active calls only. Constant work per delta, cleared on completion or disposal. */
 export class HandPresentation {
   readonly #targets = new Map<string, Target>();
+
+  rememberApproval({ agentRunId, callId, origin }: ApprovalRequest) {
+    if (origin) this.#targets.set(JSON.stringify([agentRunId, callId]), { server: origin.serverName, tool: origin.tool, approval: true });
+  }
 
   input(event: AgentLiveEvent): AgentLiveEvent {
     if (event.kind === "run-state" && ["aborted", "completed", "step-limit", "failed"].includes(event.message)) this.#targets.clear();
@@ -45,7 +52,7 @@ export class HandPresentation {
     }
     if (event.kind === "tool-finished") {
       const origin = handResultOrigin(event.name, event.result.detail);
-      if (origin) this.#targets.set(key, { server: origin.serverName, tool: origin.tool });
+      if (origin) this.#targets.set(key, { server: origin.serverName, tool: origin.tool, approval: this.#targets.get(key)?.approval });
     }
     const target = this.#targets.get(key);
     return target ? { ...event, name: target.tool } : event;
