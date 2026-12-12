@@ -36,7 +36,7 @@
     "@actspace/shared": "workspace:*",
     "@actspace/subscription": "workspace:*",
     "imapflow": "^2.12.2",
-    "nodemailer": "^10.6.3"
+    "nodemailer": "^10.6.5"
   },
   "devDependencies": {
     "@types/node": "catalog:",
