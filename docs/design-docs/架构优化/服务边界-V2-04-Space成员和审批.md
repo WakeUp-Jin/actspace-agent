@@ -2,7 +2,7 @@
 
 本文规定别的服务上的 Space 成员怎么工作：成员是一个地址，Space 通过调用让它干活，它的 Space 工具怎么回到 Space 所在的服务，它的审批由谁保管、谁能答。
 
-> 2026-12-13，成员、调用、文件、审批和桌面面板已接入。真实窗口首轮未通过。第二轮复验进行中。
+> 2026-12-13，成员、调用、文件、审批和桌面面板已接入。真实窗口第六轮窄复验通过。
 
 相关文档：概念决定见 [03 服务与客户端边界设计](03-服务与客户端边界设计.md)（决定 29、34、35、36、37、40、45）。调用的全过程见 [V2-03 地址和调用](服务边界-V2-03-地址和调用.md)。连接、发件箱和转发见 [V2-02 连接和凭证](服务边界-V2-02-连接和凭证.md)。被取代的上一份设计是 [服务器上的 Agent 进 Space](../多智能体协作/agent-space-服务器Agent.md)。
 
@@ -20,6 +20,7 @@
 | 统计 | 本机读日志投影，远程汇总各绑定的调用结果，保留已移出成员的用量 | `packages/stats/stats-read-model/src/space-stats-query.ts` |
 | 工具和文件 | 切手保留的待审批调用获准后可直接发回文件。两端在硬链接前保存文件身份，重启后独立核验成品、补记收据，只清理身份相符的暂存文件。身份不明、记录损坏或缺 `ready` 时保留现场。只有对应交付号返回 `CONFLICT` | `packages/space/space/src/deliveries.ts`、`packages/host/agent-host/src/received.ts` |
 | 审批 | 执行端裁决并持久化决定、权限和版本。调用方按收据同步，断线后能重查。托盘按请求号更新，同一会话后到的审批保留，已答请求不会被旧列表放回 | `packages/connections/connections/src/incoming.ts`、`packages/host/agent-host/src/approval.ts` |
+| 审批展示 | `tool_approval_required` 可带 `origin` 和 `preview`。实时待答和恢复共用展示数据。本机预览与 `tool_started` 同源。借手只取审批中的脱敏值。可作答的卡片保留路径末段，悬浮可见全路径 | `packages/util/shared/src/session/stream-events.ts`、`apps/desktop/src/main/remote-hosts/approvals.ts` |
 
 ## 2. 成员是一个地址
 

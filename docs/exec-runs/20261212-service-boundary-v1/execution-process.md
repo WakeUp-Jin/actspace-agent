@@ -5,7 +5,7 @@
 - **关联计划**　[V1 服务独立](../../exec-plans/active/20261212-service-boundary-v1/README.md)。前置验证见 [P0](../../exec-plans/active/20261212-service-boundary-p0-verify.md)。
 - **执行模式**　夜间，按包编排。分支 `refactor/server-desktop-boundary`。
 - **开始时间**　2026-12-12 15:11（北京时间，按 V1 放行记录）。下文一并记入此前的 P0 验证。
-- **结束时间**　执行中。A、B、C、D 已通过独立复验。E 只剩离线缓存。第五轮已修，等独立复验。
+- **结束时间**　执行中。A 至 E 均已通过独立复验。
 
 ## 执行时间线
 
@@ -550,6 +550,14 @@ Electron 内置 Node 首轮跑 `scripts/test/desktop-service.test.mjs` 和 `scri
 
 编排方确认 A 已通过独立复验。B、C、D 的通过结论限于各自复验范围。V2 B 已自测四项旧代理问题，C 界面合入 `b920bbab`。见 [V2 执行记录](../20261212-service-boundary-v2/execution-process.md)。
 
+### 步骤 18　2026-12-13　E 第六次窄复验通过（`1e08dcca`）
+
+第五次复验中，离线缓存原五项通过。首次看到 `historyGeneration` 却会撤掉在途的面板和预览读取。修后首次建立代次保留在途读取。已知代次变大时仍拒收旧结果。
+
+第六次以 `b920bbab` 加缓存修复作对照。首次读到 0 和 1 都不再误报。受控回放 193 组。原五项再过，覆盖离线翻页和复制文本、缺页拒读、跨代和同代迟到、中止重开。用回环双服务、真实 IPC 处理器和 jsdom。未开窗口。见 `v1-e-verify5.md`、`v1-e-verify6.md`、`verify-e/verify6/first.log`。
+
+P0 第 4 项留下的判断编号过期见 [V3 步骤 8](../20261212-service-boundary-v3/execution-process.md)。分支全量检查见 [V2 步骤 16](../20261212-service-boundary-v2/execution-process.md)。
+
 ## 遇到的问题
 
 - 实验 3 第二轮重连反复配对，触发限流。第三轮每组只配对一次，改用 `auth.resume`。10 组恢复连接 182 次。双 Host 两端各中止 93 次，82 个逻辑写入点都覆盖了写入前后。`node tmp/service-boundary-p0/exp23/audit.mjs recover-m2L8kJ` 核账通过。
@@ -565,7 +573,7 @@ Electron 内置 Node 首轮跑 `scripts/test/desktop-service.test.mjs` 和 `scri
 - C 第三次复验另记名册写入失败后只更新一部分、创建冲突后查询断线、中断通知已读后取消未开跑续跑没有第二封信。见 `verify-c/round3/{models,remote,wake}.log`。第六次复验只判撤信和候选清单。
 - E 第二轮另修恢复弹框跨代操作和移除主机后的迟到面板。首验还记录上传中断后换号、混合设置部分保存、缺失会话的返回值、预览编号和强杀后残留的写锁。见 `v1-e-verify.md` 的后续项。未在窗口逐一操作全部 226 个桥成员。
 
-- E 第五轮离线缓存等独立复验。旧代理四项等 V2 B 独立验收。V2 B 已重跑全仓测试和包检查。CI 尚待确认。未实测真实语音播放。
+- 四项旧代理问题转入 V2 B。未实测真实语音播放、系统剪贴板和 Developer ID 签名。
 - 本轮未连 EV、EV2、真实模型提供方或外部引擎，未实装 systemd 或验证真实 SSH。原生沙箱及跨平台进程清理的验证边界见步骤 6。
 - V2 用正式实现复验切换、归档、收据和裁决落盘前中止。V3 复验只有判断编号过期而人工按时答复的情况。
 

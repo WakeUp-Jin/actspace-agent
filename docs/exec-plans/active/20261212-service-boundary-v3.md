@@ -27,13 +27,13 @@
 
 | 包和执行者 | 做什么，设计规范 | 能改的目录 | 依赖 → 使用方 | 不做 |
 | --- | --- | --- | --- | --- |
-| A 手 · Codex | 替换按工具注册的代理。`hand.call` 把 `approved` 换成判断编号和对应决定，复核再执行，按号取结果。同步日志、统计、桌面来源和包说明。[V3-01](../../design-docs/架构优化/服务边界-V3-01-手.md) §3–8 | `packages/hand`、V1 新建的 `packages/connections/`、`packages/util/shared`、`packages/host/agent-host`、`packages/core/runtime`、`packages/core/tool-runtime`、`packages/approval`、`packages/session`、`packages/stats`、`packages/space` 中借用开关的接线、`apps/desktop/src/main`、`scripts` | V1 → 普通会话、Space 协调 Agent、V2 连接和成员验证 | 不自己实现 V2 的配对、名册或开关，不动其他工具的审批策略 |
+| A 手 · Codex | 固定工具、判断编号、复核、取结果、日志、统计和来源。[V3-01](../../design-docs/架构优化/服务边界-V3-01-手.md) §3–8 | `packages/` 下的 `hand`、`connections`、`util/shared`、`host/agent-host`、`core/runtime`、`core/tool-runtime`、`approval`、`session`、`stats` 和 `space` 开关接线。另管 `apps/desktop/src/main`、`scripts` | V1 → 会话、协调者、V2 | 不重做配对、名册、开关，不改其他审批策略 |
 
 ## 批次和并行
 
 按包编排。Codex 用 `gpt-6.3-astra`。执行者 high，独立复验 xhigh。全仓命令持锁串行。只改归属文件。报告列文件、命令、结果、偏离原因和遗留。失败交还原执行者。
 
-一批，只派 A。协议方法和类型以 `packages/util/shared/src/host-protocol/index.ts` 为准。本批 `HOST_METHODS`、协议、`packages/host/agent-host/src/rpc.ts`、插件清单、连接插件、统计、主进程、生成物和锁文件都只由 A 改。桥接口不变。
+只派 A。方法和类型见 `packages/util/shared/src/host-protocol/index.ts`。方法表、协议、Host RPC、插件清单、连接、统计、主进程、生成物和锁文件由 A 独占。桥不变。
 
 与 V2 错开后端写入。两端只走一个连接入口。
 
@@ -71,8 +71,9 @@
 
 - 2026-12-12 在 `b920bbab` 上开工，按「已有 V2」一行执行。
 - 2026-12-13 A 在 `16cbbcc3` 接入固定工具、双向借用和两段审批。`dd6feacb` 同步包地图。首验 21/25。`33e29d1d` 修通知、短标识、判断容量和来源。
-- 2026-12-13 二验仍有两项必改。`37e03bf9` 修中间清单和过期复核。三验退回三项。编排者留一项待定。`e8bd0108` 修迟到清单、审批文字和配对额度。第四次窄复验进行中。
-- 2026-12-13 真实窗口首验借手 6/9，未通过。`37e03bf9` 修预览和来源投影，V2 C 在 `1121416a` 修审批恢复和历史行。第二轮复验进行中。见[执行记录](../../exec-runs/20261212-service-boundary-v3/execution-process.md)。
+- 2026-12-13 二验退两项。`37e03bf9` 修清单和过期复核。三验退三项，原始参数待定。`e8bd0108` 修迟到清单、审批文字和配对额度。
+- 2026-12-13 四验退一项。`c17680ea` 遮盖出借端审批日志，合并反向通知。五验退两项。`e4ecd9a5` 遮盖动态键、结果标签和错误路径，补反向重试。六验通过。见[执行记录](../../exec-runs/20261212-service-boundary-v3/execution-process.md)。
+- 2026-12-13 真实窗口首验借手 6/9。四验后统一审批展示。五验 110/112。`73769357` 修路径末段，六验通过。全量检查见 [V2 步骤 16](../../exec-runs/20261212-service-boundary-v2/execution-process.md)。
 
 ## 决策记录
 
@@ -80,4 +81,9 @@
 - 2026-12-12 用户确认决定 51、52、56。V2 C 只给默认成员显示开关。切成手时保留当前一轮，取消未开始的调用并通知协调 Agent。同名工具合并显示，数据保留服务。
 - 2026-12-12 判断编号和人工答复分别从判断、发问起算，各 3 小时。仅编号过期时复核相同动作，沿用按时答复。
 - 2026-12-13 **待用户确认**　编排者批准 `ApprovalRequest.handCommand`。借用 Bash 的询问给人工和审批模型同一条脱敏预览。上限 4096 个 UTF-16 单元，含截断标记。授权范围需遮盖时只给单次审批。
-- 2026-12-13 **待用户确认**　编排者裁定给本人客户端的 `assistant/message` 原始参数暂不遮盖。每会话、每配对各限 2000 个待提交判断，全服务 4000 个。`ask` 身份保留至签发后 6 小时供复核。窗口修复由 V2 C 补渲染进程，桥不变。
+- 2026-12-13 **待用户确认**　每会话、每配对各限 2000 个待提交判断，全服务 4000 个。`ask` 身份保留 6 小时。V2 C 补界面，桥不变。审批事件加可选 `origin`、`preview`。公共层脱敏也影响本机结果。
+
+## 后续
+
+- **待用户确认**　本人客户端仍收到 `assistant/message` 原始参数。借手查找是否回传脱敏表达式待定。
+- 本机 `tool/call` 仍记原始参数。完全同号时旧审批清理可能取消新执行。窗口差异和负载下偶发超时见 [V2 后续](20261212-service-boundary-v2/README.md)。

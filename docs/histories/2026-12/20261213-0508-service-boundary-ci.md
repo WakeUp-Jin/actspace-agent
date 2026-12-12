@@ -12,6 +12,7 @@
 
 ### 🛠 Changes Overview
 
+- `e4ecd9a5` 首轮 25/29。`pnpm test`、密钥扫描、仓库检查和 CI 失败。补跑严格包检查也失败。`1f7177b3` 修复三处稳定问题。
 - 设置测试用独立哨兵值检查设置文件和公开快照，覆盖轮换前后、准备失败和订阅凭据。
 - CLI 测试运行时组装旧环境文件的赋值行，保留原有拒绝断言和密钥扫描规则。
 - 严格包检查区分工作区顶层插件目录与包内子目录，加入同一文件混合引用和相对导入的回归用例。
@@ -22,7 +23,9 @@
 
 ### Unverified & Leftovers（未验证与遗留）
 
-范围为基础 CI、严格包检查及受影响包的测试，未重跑全仓测试或窗口验收。
+- `b8eac10c` 第二轮 28/29。原三处通过，macOS 打包成功。仅 `pnpm test` 失败。删除行显示完整路径，测试要求文件名。`73769357` 改回文件名，悬浮仍可读全路径。
+- 两轮测试分别有 13 和 10 条用例超时，各有 1 个初始化钩子超时。原时限单跑都通过。负载下偶发超时留作后续。
+- `73769357` [第三轮全量检查](../../exec-runs/20261212-service-boundary-v2/execution-process.md)通过 28/29。仅 `pnpm test` 首轮有 2 条用例超时，按原时限逐文件复跑均通过。删除审批文案测试通过，未发现稳定失败。ad-hoc 打包成功，包内提交号一致。未启动应用。
 
 ### 📁 Files Modified
 
@@ -30,3 +33,4 @@
 - `apps/cli/src/test/seed-commands.test.ts`
 - `scripts/check-package-cutover.mjs`
 - `scripts/test/package-cutover.test.mjs`
+- `apps/desktop/src/renderer/components/messages/DeleteFileBlock.tsx`、`apps/desktop/src/renderer/test/approval-path-tail.test.tsx`
