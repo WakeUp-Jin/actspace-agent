@@ -2,6 +2,8 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { foldSubagentTree } from "@actspace/shared/runtime-v2";
+import { RemotePanels } from "../remote-hosts/panels";
 import { RemoteSessionCache } from "../remote-hosts/session-cache";
 import { DesktopRpc } from "../service";
 
@@ -94,6 +96,55 @@ it.each(["head", "earlier", "snapshot"])("invalidates every cursor on a new %s e
   await expect(reopened.read("sessions.page", earlier, "other", { hostId: "other", state: "offline" })).resolves.toEqual(old);
   await reopened.read("sessions.page", earlier, host);
   await expect(reopened.read("sessions.page", earlier, host, offlinePeer)).resolves.toEqual(fresh);
+});
+
+it.each([0, 3])("keeps concurrent panel and preview reads on first learning generation %i", async first => {
+  const gate = Promise.withResolvers();
+  const head = page(1, first), preview = { sessionId, model: "first" };
+  const rpc = new DesktopRpc({ call: async (method, params) => {
+    if (method === "sessions.page") return head;
+    await gate.promise;
+    if (method === "sessions.getPreview") return preview;
+    const { panel } = params;
+    return panel === "background-tasks" ? { panel, sessionId, tasks: [] }
+      : { panel, sessionId, tree: foldSubagentTree([]), runningCount: 0 };
+  } });
+  const rewrite = vi.fn(ref => panels.forgetSession(ref));
+  const cache = new RemoteSessionCache(rpc, root, rewrite);
+  const panels = new RemotePanels(rpc, Date.now, cache);
+  const ref = { hostId: host, sessionId };
+  const pending = Promise.all([panels.backgroundTasks(ref), panels.subagents(ref),
+    cache.read("sessions.getPreview", input, host)]);
+  if (first === 0) await expect(cache.read("sessions.page", input, host)).resolves.toEqual(head);
+  await expect(cache.snapshot(host, sessionId, head)).resolves.toBe(true);
+  if (first !== 0) await expect(cache.read("sessions.page", input, host)).resolves.toEqual(head);
+  gate.resolve();
+  await expect(pending).resolves.toEqual([[], [], preview]);
+  expect(rewrite).not.toHaveBeenCalled();
+  const cold = new RemoteSessionCache(rpc, root);
+  await expect(cold.read("sessions.getPreview", input, host, { hostId: host, state: "offline" })).resolves.toEqual(preview);
+  await cache.snapshot(host, sessionId, page(1, first + 1));
+  expect(rewrite).toHaveBeenCalledExactlyOnceWith(ref);
+});
+
+it("keeps an already returned preview when the first snapshot arrives", async () => {
+  const preview = { sessionId, model: "first" };
+  const rpc = new DesktopRpc({ call: vi.fn().mockResolvedValue(preview) });
+  const cache = new RemoteSessionCache(rpc, root);
+  await cache.read("sessions.getPreview", input, host);
+  await cache.snapshot(host, sessionId, page(10, 3));
+  await expect(new RemoteSessionCache(rpc, root).read("sessions.getPreview", input, host, { hostId: host, state: "offline" })).resolves.toEqual(preview);
+});
+
+it("rejects an initially unversioned preview that spans a real rewrite", async () => {
+  const gate = Promise.withResolvers();
+  const rpc = new DesktopRpc({ call: vi.fn().mockReturnValueOnce(gate.promise) });
+  const cache = new RemoteSessionCache(rpc, root);
+  const pending = cache.read("sessions.getPreview", input, host);
+  await cache.snapshot(host, sessionId, page(100, 3));
+  await cache.snapshot(host, sessionId, page(50, 4));
+  gate.resolve({ sessionId, model: "old" });
+  await expect(pending).rejects.toThrow("历史已变更");
 });
 
 it("drops cached previews and late preview replies when the session changes generation", async () => {

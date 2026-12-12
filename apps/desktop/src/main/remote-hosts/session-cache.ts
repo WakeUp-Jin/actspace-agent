@@ -7,6 +7,7 @@ import type { DesktopRpc } from "../service";
 
 type Read = "sessions.browse" | "sessions.list" | "sessions.page" | "sessions.getPreview";
 type Page = HostResult<"sessions.page">;
+type PendingPreview = { dir: string; history: number };
 const initialGeneration = Symbol();
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");
 
@@ -29,6 +30,7 @@ async function currentHistory(dir: string) {
  * Local reads, writes and authorization failures never consult disk. */
 export class RemoteSessionCache {
   private readonly writes = new Map<string, Promise<void>>();
+  private readonly unversionedPreviews = new Set<PendingPreview>();
   private readonly generations = new Map<string, symbol>();
   constructor(private readonly rpc: DesktopRpc, private readonly root: string,
     private readonly onRewrite?: (ref: SessionRef) => void) {}
@@ -57,7 +59,23 @@ export class RemoteSessionCache {
     const dir = this.sessionDir(host, sessionId);
     const prior = await currentHistory(dir);
     if (historyGeneration <= prior) return historyGeneration === prior;
-    await mkdir(join(dir, String(historyGeneration)), { recursive: true, mode: 0o700 });
+    const next = join(dir, String(historyGeneration));
+    if (prior === -1) {
+      // The first snapshot gives existing and in-flight previews their first generation.
+      try {
+        await rename(join(dir, "-1"), next);
+      } catch (error) {
+        if (!(isRecord(error) && error.code === "ENOENT")) throw error;
+        await mkdir(next, { recursive: true, mode: 0o700 });
+      }
+      for (const preview of this.unversionedPreviews) {
+        if (preview.dir !== dir) continue;
+        preview.history = historyGeneration;
+        this.unversionedPreviews.delete(preview);
+      }
+      return true;
+    }
+    await mkdir(next, { recursive: true, mode: 0o700 });
     this.onRewrite?.({ hostId: host, sessionId });
     await rm(join(dir, String(prior)), { recursive: true, force: true });
     return true;
@@ -80,7 +98,7 @@ export class RemoteSessionCache {
       throw error;
     }
   }
-  private save<M extends Read>(host: string, key: string, value: HostResult<M>, previewHistory?: number) {
+  private save<M extends Read>(host: string, key: string, value: HostResult<M>, preview?: PendingPreview) {
     return this.enqueue(host, async () => {
       let dir = this.directory(host);
       if (value && "snapshot" in value) {
@@ -90,9 +108,9 @@ export class RemoteSessionCache {
         dir = join(this.sessionDir(host, value.sessionId), String(value.snapshot.historyGeneration));
       } else if (value && "sessionId" in value) {
         const base = this.sessionDir(host, value.sessionId);
-        if (previewHistory === undefined) return; // No usable cache at the time of the request.
-        if (previewHistory !== await currentHistory(base)) return false;
-        dir = join(base, String(previewHistory));
+        if (!preview) return; // No usable cache at the time of the request.
+        if (preview.history !== await currentHistory(base)) return false;
+        dir = join(base, String(preview.history));
       }
       const file = join(dir, key + ".json"), temp = file + "." + randomUUID();
       // Sequence numbers are ordered only within the same generation and query.
@@ -125,23 +143,35 @@ export class RemoteSessionCache {
     let failure: unknown = new Error("主机已断开");
     if (!known || known.state === "connected") {
       const preview = method === "sessions.getPreview" && "sessionId" in params
-        ? this.enqueue(host, () => currentHistory(this.sessionDir(host, params.sessionId))) : undefined;
-      let value: HostResult<M> | undefined;
+        ? this.enqueue(host, async () => {
+          const dir = this.sessionDir(host, params.sessionId);
+          const pending = { dir, history: await currentHistory(dir) };
+          if (pending.history === -1) this.unversionedPreviews.add(pending);
+          return pending;
+        }) : undefined;
       try {
-        value = await this.rpc.request(method, params, host);
-      } catch (error) {
-        if (isRecord(error) && error.kind !== "NOT_FOUND" && error.kind !== undefined) throw error;
-        failure = error;
-        known = (await this.rpc.request("hosts.list", {})).find(h => h.hostId === host);
-      }
-      if (value !== undefined) {
-        const prior = preview && await preview;
-        if (generation !== this.generation(host)) throw new Error("主机已移除");
-        if ("sessionId" in params && value && "sessionId" in value && value.sessionId !== params.sessionId)
-          throw new Error("主机会话编号不匹配");
-        if (await this.save<M>(host, key, value, prior) === false) throw new Error("会话历史已变更，请重新读取");
-        if (generation !== this.generation(host)) throw new Error("主机已移除");
-        return value;
+        let value: HostResult<M> | undefined;
+        try {
+          value = await this.rpc.request(method, params, host);
+        } catch (error) {
+          if (isRecord(error) && error.kind !== "NOT_FOUND" && error.kind !== undefined) throw error;
+          failure = error;
+          known = (await this.rpc.request("hosts.list", {})).find(h => h.hostId === host);
+        }
+        if (value !== undefined) {
+          const prior = preview && await preview;
+          if (generation !== this.generation(host)) throw new Error("主机已移除");
+          if ("sessionId" in params && value && "sessionId" in value && value.sessionId !== params.sessionId)
+            throw new Error("主机会话编号不匹配");
+          if (await this.save<M>(host, key, value, prior) === false) throw new Error("会话历史已变更，请重新读取");
+          if (generation !== this.generation(host)) throw new Error("主机已移除");
+          return value;
+        }
+      } finally {
+        if (preview) {
+          const pending = await preview;
+          if (pending) this.unversionedPreviews.delete(pending);
+        }
       }
     }
     if (known?.state === "offline" || known?.state === "connecting") {
