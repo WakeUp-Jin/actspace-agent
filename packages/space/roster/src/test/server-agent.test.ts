@@ -24,7 +24,7 @@ describe("published Agents", () => {
     const { roster, path, dataRoot } = await setup();
     const second = { ...item, agentId: "agt_other", runnable: false };
     await roster.syncServerAgents("h1", [item, second]);
-    expect(id).toMatch(/^agt_peer_[0-9a-f]{64}$/);
+    expect(id).toBe("agt_peer_2_h1_agt_main");
     expect((await roster.list({ scope: "imported" })).map(a => a.runnable)).toEqual([true, false]);
     expect((await roster.list({ scope: "published" })).map(a => a.id)).toEqual(["agt_main"]);
     expect(JSON.parse(await readFile(path("h1"), "utf8"))).toEqual([item,second].map(({ agentId, name, avatar }) => ({ agentId, name, avatar })));

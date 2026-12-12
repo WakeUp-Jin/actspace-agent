@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { HOST_LIMITS, HostError, isRecord, type HostErrorKind, type PeerRequest } from "@actspace/shared/host-protocol";
+import { HOST_LIMITS, HostError, isRecord, peerRequestTimeout, type HostErrorKind, type PeerRequest } from "@actspace/shared/host-protocol";
 
 type Pending = { resolve(value: unknown): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout> };
 const kinds: Record<HostErrorKind, true> = {
@@ -26,7 +26,7 @@ export class ReverseRequests {
       const timer = setTimeout(() => {
         this.#pending.delete(id);
         reject(new HostError("MAINTENANCE", "Reverse acknowledgement unknown", true));
-      }, 60_000);
+      }, peerRequestTimeout(params));
       timer.unref();
       this.#pending.set(id, { resolve, reject, timer });
       try { this.send(frame); }

@@ -2,16 +2,16 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createConnection } from "node:net";
 import { serverAgentId } from "@actspace/shared";
-import type { AgentModelRef, SpaceDetail, SpaceSessionContext, SpaceSummary } from "@actspace/shared";
+import type { SpaceDetail, SpaceSessionContext, SpaceSummary } from "@actspace/shared";
 import { HOST_LIMITS } from "@actspace/shared/host-protocol";
-import type { DeskCall, DeskPendingResult, HostConnection, HostConnectionState, HostDescribeResult, HostEvent, HostMethod } from "@actspace/shared/host-protocol";
+import type { DeskCall, DeskPendingResult, HostConnection, HostConnectionState, HostEvent, HostMethod } from "@actspace/shared/host-protocol";
 import type { RemoteHandDirectory } from "./hand-directory.js";
 import type { RemoteHostRegistry } from "./registry.js";
 import { releaseWatch } from "./forward-ownership.js";
 
 /**
  * 服务器 Agent 在入口服务的接线（服务器 Agent 设计第 4、6、7、9、10、11、12 节）：
- * - 名册：服务器增删、角色变化时写服务器 Agent；
+ * - 名册由 PeerDirectory 按实例发布和订阅。
  * - 反向通道：服务器上的 Space 工具发来的调用交给 Space，再 `desk.reply`；连上时拉 `desk.pending`；
  * - 连回来：叫醒信箱里有信的成员；
  * - 两个 Host 端口：给远程运行器（连接状态、调用、事件）和给 Space（服务器状态、往服务器发文件）；
@@ -82,14 +82,6 @@ class DeskFailure extends Error {
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 const firstLine = (text: string) => text.split("\n")[0]!.slice(0, 500);
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
-
-/** 服务器模型转成名册里显示用的引用；没配模型（手）是 null。 */
-export function serverModelRef(describe: HostDescribeResult): AgentModelRef | null {
-  if (describe.role === "hand") return null;
-  const model = describe.models.find(item => item.id === describe.defaultModel);
-  if (model === undefined) return null;
-  return { model: `${model.provider.replace(/:/g, "-")}:${model.id}` as AgentModelRef["model"], thinking: null };
-}
 
 export class ServerAgents {
   readonly #options: ServerAgentsOptions;

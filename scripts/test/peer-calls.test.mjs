@@ -224,6 +224,10 @@ test("cancel tombstone survives executor restart and lost response without creat
   const call = make("cancel-early");
   a.service.calls.submit(call,["lead"]);
   a.service.calls.cancel(binding,call.callId);
+  await b.service.calls.dispose();
+  const before = new PeerCalls(b.root,b.service.peers,() => undefined);
+  before.setExecutor(exec);
+  assert.equal(before.get(pairingId,call.callId),undefined);
   const send = a.service.peers.request.bind(a.service.peers);
   a.service.peers.request = async (id,p) => {
     const result = await send(id,p);
@@ -231,7 +235,7 @@ test("cancel tombstone survives executor restart and lost response without creat
     return result;
   };
   await a.service.calls.flush();
-  await b.service.calls.dispose();
+  await before.dispose();
   const restarted = new PeerCalls(b.root,b.service.peers,() => undefined);
   t.after(() => restarted.dispose());
   restarted.setExecutor(exec);
@@ -323,4 +327,125 @@ test("versioned local approval sync and reverse permission writes share a serial
   assert.equal(newer.version,2);
   assert.deepEqual(caller.permission(binding),newer);
   assert.deepEqual(exec.permissions,[[sessionId,"default"]]);
+});
+
+test("published roster changes are scoped, preflight checks real capabilities, revocation preserves the display", async t => {
+  const { AgentRoster, peerAgentId } = await import("../../packages/space/roster/dist/index.js");
+  const { mkdtemp } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const make = async () => new AgentRoster({
+    dataRoot: await mkdtemp(join(process.env.ACTSPACE_HOME || tmpdir(),"roster-")),
+    models: { default: () => ({model:"mock:demo",thinking:null}), available: () => true },
+  });
+  const rosterA = await make(), rosterB = await make();
+  const editor = await rosterB.create({name:"Editor",description:"online text"});
+  const { a,b,pairingId,close } = await loop({ rosterA,rosterB });
+  t.after(close);
+  const imported = roster => roster.list({scope:"imported"});
+  const id = peerAgentId(b.hostId,editor.id);
+  await waitForPeer(async () => (await rosterA.get(id))?.server.online,"published roster");
+  assert.equal((await imported(rosterA)).length,2);
+  assert.deepEqual(await imported(rosterB),[]);
+  assert.equal((await rosterA.get(id)).description,"online text");
+  const binding = { pairingId,ownerHostId:a.hostId,spaceId:"spc_books",memberId:"editor",hostId:b.hostId,agentId:editor.id };
+  await assert.rejects(a.service.calls.preflight(binding),{kind:"MISSING_CAPABILITY",message:/memberTools/});
+  b.service.calls.setMemberHandler(async () => null);
+  const caps = await a.service.calls.preflight(binding);
+  assert.deepEqual(caps,{calls:true,memberTools:true,approvals:true,output:true,userForwarding:true});
+  assert.equal(a.service.calls.address(binding).sessionId,undefined);
+  await rosterB.update(editor.id,{name:"Revised"});
+  await waitForPeer(async () => (await rosterA.get(id))?.name === "Revised","renamed");
+  const reverse = { ...binding,ownerHostId:b.hostId,hostId:a.hostId,agentId:"agt_main" };
+  a.service.calls.setMemberHandler(async () => null);
+  const enable = calls => a.user("peers.setPolicy",{pairingId,policy:{calls,tools:false,permissionCeiling:"default"},expectedRevision:a.settings.revision});
+  await enable(true);
+  await waitForPeer(async () => (await imported(rosterB)).length === 1,"reverse roster");
+  assert.equal((await b.service.calls.preflight(reverse)).userForwarding,false);
+  await enable(false);
+  await waitForPeer(async () => (await imported(rosterB))[0]?.server.online === false,"withdraw visibility");
+  assert.equal((await imported(rosterB))[0].model,null);
+  await assert.rejects(b.service.calls.preflight(reverse),{kind:"MISSING_CAPABILITY",message:/calls/});
+  await rosterB.delete(editor.id);
+  await waitForPeer(async () => !await rosterA.get(id),"complete snapshot after deletion");
+  assert.equal((await imported(rosterA)).length,1);
+  await assert.rejects(a.service.calls.preflight(binding),{kind:"MISSING_CAPABILITY",message:/not published/});
+});
+
+test("wire error from executor exhausts three attempts and releases the next call", async t => {
+  const { a, b, make, pairingId, exec } = await setup(t);
+  const ensure = exec.ensure;
+  let attempts = 0;
+  exec.ensure = async (...args) => {
+    if (++attempts <= 3) throw Object.assign(new Error("Service error"), { code:-32603 });
+    return ensure(...args);
+  };
+  a.service.calls.submit(make("broken"),[]);
+  a.service.calls.submit(make("next"),[]);
+  for (let i = 0; i < 4; i++) await a.service.calls.flush();
+  const row = b.service.calls.get(pairingId,"broken");
+  assert.equal(row.failures,3);
+  assert.equal(row.receipt.result.outcome,"failed");
+  assert.deepEqual(a.service.calls.get(pairingId,"broken").receipt,row.receipt);
+  assert.deepEqual(exec.runs,[["next","default"]]);
+});
+
+test("message ack loss, offline role round trip, paging and removal keep only confirmed work", async t => {
+  const { a,b,binding,make,pairingId,exec } = await setup(t);
+  const caller = a.service.calls, target = b.service.calls;
+  caller.submit(make("live"),["lead"]);
+  await caller.flush();
+  await target.flush();
+  const sessionId = caller.address(binding).sessionId;
+  const seen = [];
+  caller.setMemberHandler(async p => { seen.push(p.requestId); return null; });
+  const send = b.service.peers.request.bind(b.service.peers);
+  let attempts = 0;
+  b.service.peers.request = async (id,p) => {
+    const result = await send(id,p);
+    if (p.method === "member.message" && ++attempts === 1) throw new HostError("MAINTENANCE","lost",true);
+    return result;
+  };
+  await target.send({method:"member.message",sessionId,binding,callId:"live",requestId:"msg",payload:{text:"one"}});
+  await target.flush();
+  await target.flush();
+  assert.deepEqual(seen,["msg"]);
+  assert.equal(attempts,2);
+  caller.submit(make("old"),[]);
+  caller.change(binding,"hand");
+  caller.change(binding,"agent");
+  caller.submit(make("fresh"),[]);
+  await caller.flush();
+  assert.equal(caller.get(pairingId,"old").receipt.result.outcome,"cancelled");
+  assert.equal(caller.get(pairingId,"fresh").receipt.state,"queued");
+  exec.finish("live");
+  await target.flush();
+  const page = caller.page(binding,0,1);
+  assert.equal(page[0].record.callId,"live");
+  assert.deepEqual(caller.page(binding,page[0].cursor).map(v => v.record.callId),["old","fresh"]);
+  await a.user("hosts.remove",{connectionId:pairingId,expectedRevision:a.settings.revision});
+  assert.equal(caller.status(binding).connection,"removed");
+  assert.equal(caller.get(pairingId,"fresh").removed,true);
+  assert.equal(caller.get(pairingId,"fresh").pending,null);
+  const delivered = [];
+  caller.setDelivery({async post(id) { delivered.push(id); },async wake(id) { delivered.push(id); }});
+  await caller.flush();
+  assert.equal(delivered.length,2);
+  assert.equal(delivered[0],delivered[1]);
+});
+
+test("restart after removal committed but before clearing pending work", async t => {
+  const { a, binding, make, pairingId, exec } = await setup(t);
+  a.service.calls.submit(make("orphan"),[]);
+  await a.service.calls.dispose();
+  await a.user("hosts.remove",{connectionId:pairingId,expectedRevision:a.settings.revision});
+  const calls = new PeerCalls(a.root,a.service.peers,() => undefined);
+  t.after(() => calls.dispose());
+  assert.equal(calls.get(pairingId,"orphan").pending,"submit");
+  calls.start();
+  await calls.flush();
+  assert.equal(calls.get(pairingId,"orphan").removed,true);
+  assert.equal(calls.get(pairingId,"orphan").pending,null);
+  assert.equal(calls.status(binding).connection,"removed");
+  assert.equal(exec.runs.length,0);
 });

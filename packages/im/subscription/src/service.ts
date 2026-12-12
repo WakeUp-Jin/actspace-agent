@@ -23,6 +23,7 @@ export interface SubscriptionServiceOptions {
   readonly dataRoot: string;
   readonly secrets: SubscriptionSecrets;
   readonly space: SpaceDeliverPort;
+  readonly onError?: (message: string) => void;
   /** 渲染给模型看的文字；没有就用 `texts.ts` 里的默认文字。 */
   readonly getText?: ContextTextGetter;
 }
@@ -469,7 +470,7 @@ export class Subscriptions implements SubscriptionService {
     return this.#mutate(async () => structuredClone((await this.#loadSpace(spaceId)).data.proposals)); // perf-allow: configuration CRUD or public snapshot; not a per-request journal clone
   }
   propose(spaceId: string, input: SubscriptionProposalInput): Promise<SubscriptionProposal> {
-    return this.#mutate(async () => {
+    return this.#configure(async () => {
       const state = await this.#loadSpace(spaceId); this.#active(state);
       const definition = this.#source(input.source).definition;
       if (isChannelSource(definition)) throw new SpaceServiceError("INVALID_ARGUMENT", this.#t("proposeChannel"));
@@ -614,19 +615,13 @@ export class Subscriptions implements SubscriptionService {
       const source = this.#source(subscription.source);
       if (!subscription.enabled || !subscription.replyAllowed || !source.plugin.send) throw new SpaceServiceError("REPLY_NOT_ALLOWED", this.#t("replyNotAllowed"));
       if (!request.text.trim()) throw new SpaceServiceError("INVALID_ARGUMENT", this.#t("replyEmpty"));
-      if (entry.reply && entry.reply.text === request.text) return this.#replyResult(entry.reply);
+      if (entry.reply && entry.reply.text === request.text) return { entry, reply: entry.reply };
       if (entry.reply?.state === "pending") throw new SpaceServiceError("CONFLICT", this.#t("replyPending"));
       const reply: StoredReply = { id: `rpl_${randomUUID()}`, text: request.text, attempt: 0, state: "pending" };
       await this.#appendReply(request.spaceId, state, entry, reply);
       this.#kick();
-      return this.#replyResult(reply);
-    }).then(async result => {
-      // Attempt the initial send immediately, but never wait through the retry delays.
-      await this.flushPending();
-      const state = this.#spaces.get(request.spaceId);
-      const entry = state?.events.entries.get(request.eventId);
-      return entry?.reply?.id === result.replyId ? this.#replyResult(entry.reply) : result;
-    });
+      return { entry, reply };
+    }).then(({ entry, reply }) => this.#sentResult(entry, reply));
   }
 
   /**
@@ -649,12 +644,15 @@ export class Subscriptions implements SubscriptionService {
       const next: StoredReply = { ...kept, attempt: 0, state: "pending" };
       await this.#appendReply(request.spaceId, state, entry, next);
       this.#kick();
-      return this.#replyResult(next);
-    }).then(async result => {
-      await this.flushPending();
-      const entry = this.#spaces.get(request.spaceId)?.events.entries.get(request.eventId);
-      return entry?.reply?.id === result.replyId ? this.#replyResult(entry.reply) : result;
-    });
+      return { entry, reply: next };
+    }).then(({ entry, reply }) => this.#sentResult(entry, reply));
+  }
+
+  async #sentResult(entry: EventEntry, reply: StoredReply): Promise<ReplyExternalResult> {
+    // The Space can be removed while another delivery drains. Keep this one
+    // entry, which receives the durable result, without looking up the Space again.
+    await this.flushPending();
+    return this.#replyResult(entry.reply?.id === reply.id ? entry.reply : reply);
   }
 
   /** Explicit drain is also used by integration tests and Host recovery. Timers call the same path. */
@@ -785,6 +783,18 @@ export class Subscriptions implements SubscriptionService {
   async #refresh(): Promise<void> {
     const transaction = this.#writing.getStore();
     if (transaction?.active) { transaction.refresh = true; return; }
+    // The settings writer has already published. Each follow-up is retried from
+    // the authoritative configuration on the next refresh, including at startup.
+    await this.#refreshSources().catch(() => this.#diagnose("Subscription source refresh failed"));
+    await this.#pruneCursors().catch(() => this.#diagnose("Subscription cursor cleanup failed"));
+  }
+
+  #diagnose(message: string): void {
+    // Never forward credentials, paths or raw source errors to the logger.
+    try { this.options.onError?.(message); } catch { /* Logging cannot undo a committed write. */ }
+  }
+
+  async #refreshSources(): Promise<void> {
     for (const [kind, runtime] of this.#runtimes) {
       const subscriptions: SourceConfiguration["subscriptions"][number][] = [];
       const accounts = new Map<string, SourceRuntimeAccount>();
@@ -811,8 +821,6 @@ export class Subscriptions implements SubscriptionService {
       if (!subscription.enabled || state.data.archived) this.#status(spaceId, subscription.id, { state: subscription.enabled ? "stopped" : "disabled" });
       else if (!this.#runtimes.has(subscription.source)) this.#status(spaceId, subscription.id, { state: "stopped", reason: "Source plugin is not registered" });
     }
-    // Refresh runs after publication (and on startup), never against an uncommitted index.
-    await this.#pruneCursors();
   }
   #report(kind: string, health: SourceHealth): void {
     if (health.accountId) this.#accountHealth.set(health.accountId, health);

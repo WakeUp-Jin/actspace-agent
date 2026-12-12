@@ -6,6 +6,7 @@ import { afterEach, vi } from "vitest";
 import { AgentRoster } from "@actspace/roster";
 import { createBoardSkeleton } from "@actspace/space-board";
 import type { SessionHandle } from "@actspace/session-persistence";
+import { createCoreCodecRegistry, defaultSessionProvenance, SessionEventValidator, type SessionEventCandidateV1 } from "@actspace/session-journal";
 import type { SessionOwnershipInput } from "@actspace/shared";
 import { coreEvent, type RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import { SpaceManager, type SpaceOptions } from "../service.js";
@@ -21,6 +22,7 @@ export function fakeSession(id: string, ownership: SessionOwnershipInput = {}) {
   const reads = { events: 0, full: 0 };
   const events: Array<{ type: string; data: unknown; seq: number; at: string; time: string }> = [];
   const projections = new Map<symbol, { through: number; value: unknown }>();
+  const inboxKey = Symbol("fixture-inbox");
   const session = {
     header: { sessionId: id, space: ownership.space },
     ownerAgentId: ownership.agentId,
@@ -31,6 +33,17 @@ export function fakeSession(id: string, ownership: SessionOwnershipInput = {}) {
       return events.length;
     },
     journal: {
+      claimableInboxMessageIds(target: "next-step" | "next-turn"): readonly string[] {
+        // The fixture numbers events from one. Rebase both sequence and citations for the real validator.
+        const validator = this.project(inboxKey, () => new SessionEventValidator(createCoreCodecRegistry()),
+          (state, event: SessionEventCandidateV1 & { seq: number; time: string }) => {
+            const provenance = event.provenance ?? defaultSessionProvenance();
+            state.append([{ ...event, recordKind: "event", criticality: "required", seq: event.seq - 1,
+              provenance: { ...provenance, sourceEventSeqs: provenance.sourceEventSeqs.map(seq => seq - 1) } }]);
+            return state;
+          });
+        return validator.claimableInboxMessageIds(target);
+      },
       readEvents: () => {
         reads.full += events.length;
         return events;

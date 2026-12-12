@@ -1,14 +1,15 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { homePath, SpaceServiceError, type AgentRecord } from "@actspace/shared";
+import { homePath, SpaceServiceError, SERVER_AGENT_ID_PREFIX, serverAgentAddress, serverAgentId, type AgentRecord } from "@actspace/shared";
 import type { PublishedInstance } from "@actspace/shared/host-protocol";
 
-export const PEER_PREFIX = "agt_peer_";
+export const PEER_PREFIX = SERVER_AGENT_ID_PREFIX;
 export function peerAgentId(hostId: string, agentId: string) {
-  if (!/^[A-Za-z0-9_-]{1,100}$/.test(hostId) || !/^agt_[A-Za-z0-9_-]{1,120}$/.test(agentId) || agentId.startsWith(PEER_PREFIX))
+  const id = serverAgentId(hostId, agentId);
+  if (!serverAgentAddress(id))
     throw new SpaceServiceError("INVALID_ARGUMENT", "Invalid instance address");
-  return PEER_PREFIX + createHash("sha256").update(JSON.stringify([hostId, agentId])).digest("hex");
+  return id;
 }
 
 type Display = Pick<PublishedInstance, "agentId" | "name" | "avatar">;

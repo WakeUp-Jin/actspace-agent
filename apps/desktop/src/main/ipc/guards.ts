@@ -1,5 +1,6 @@
 import { desktopBridgeContract as contract, type InvokeSpec } from "@actspace/shared/desktop-bridge";
 import { isHostForwardMethod, isRecord } from "@actspace/shared/host-protocol";
+import { SERVER_AGENT_ID_PREFIX, serverAgentAddress } from "@actspace/shared";
 import { DEFAULT_HARNESS_EVOLUTION_SETTINGS, evolutionDecideProblem, evolutionSettingsPatchProblem, HARNESS_STATS_QUERY_KINDS, MODEL_REASONING_EFFORTS, PROVIDER_IDS, PURPOSE_IDS, SEARCH_PROVIDER_IDS, THINKING_LEVELS } from "@actspace/shared";
 
 /**
@@ -255,7 +256,10 @@ const GUARDS: ReadonlyArray<readonly [InvokeSpec<unknown, unknown>, IpcGuard]> =
     if (value.agentForm !== undefined && value.agentForm !== "agent" && value.agentForm !== "chat") return "Invalid agent form";
     if (value.hostId && value.runLocation === "worktree") return "Remote worktree creation is not supported";
     if (value.agentId !== undefined && value.agentId !== null && !idField(value.agentId)) return "Invalid Agent id";
-    if (value.hostId && String(value.agentId).startsWith("agt_srv_") && value.agentId !== `agt_srv_${String(value.hostId)}`) return "Remote Hosts can only create sessions for their own server Agent";
+    if (typeof value.agentId === "string" && value.agentId.startsWith(SERVER_AGENT_ID_PREFIX)) {
+      const address = serverAgentAddress(value.agentId);
+      if (!address || address.hostId !== value.hostId) return "Invalid remote instance address";
+    }
     return null;
   }],
   [contract.sessions.fork, shape({ sessionId: "string", turnId: "string?" }, "Invalid session fork")],

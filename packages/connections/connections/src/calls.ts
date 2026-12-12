@@ -20,13 +20,18 @@ export interface DeliveryPort {
 function validateResult(r: CallResult) {
   if (!r || !["completed", "failed", "cancelled", "interrupted"].includes(r.outcome)
     || typeof r.reply !== "string" || Buffer.byteLength(r.reply) > FINAL_REPLY_BYTES || !isRecord(r.usage)) denied();
-  const numbers = Object.keys(empty().usage).filter(k => k !== "models" && k !== "tools");
+  const fields = Object.keys(empty().usage);
+  if (Object.keys(r).some(k => !["outcome","reply","truncated","error","address","usage"].includes(k))
+    || Object.keys(r.usage).some(k => !fields.includes(k))
+    || (r.error !== undefined && typeof r.error !== "string")
+    || (r.truncated !== undefined && typeof r.truncated !== "boolean")) denied();
+  const numbers = fields.filter(k => k !== "models" && k !== "tools");
   const valid = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v >= 0;
   if (!numbers.every(k => valid(Reflect.get(r.usage, k))) || !isRecord(r.usage.models) || !isRecord(r.usage.tools)
-    || !Object.values(r.usage.models).every(valid) || !Object.values(r.usage.tools).every(t => t && valid(t.calls) && valid(t.failures))) denied();
+    || !Object.values(r.usage.models).every(valid) || !Object.values(r.usage.tools).every(t => t && Object.keys(t).length === 2 && valid(t.calls) && valid(t.failures))) denied();
 }
 function addressMatches(a: InstanceAddress, b: MemberBinding) {
-  return a.hostId === b.hostId && a.agentId === b.agentId && !!a.sessionId && typeof a.sessionId === "string";
+  return Object.keys(a).length === 3 && a.hostId === b.hostId && a.agentId === b.agentId && !!a.sessionId && typeof a.sessionId === "string";
 }
 export class PeerCalls {
   private store: CallStore;
@@ -60,6 +65,13 @@ export class PeerCalls {
   }
   start() {
     if (this.timer || this.closed) return;
+    // A crash can separate revoking the credential from clearing its outbox.
+    // Both local registries have been loaded before the business profile starts.
+    const orphaned = new Set<string>();
+    for (const kind of ["changes", "permissions", "calls", "messages"] as const)
+      for (const { binding } of this.store.active(kind))
+        if (!this.peers.identity(binding.pairingId)) orphaned.add(binding.pairingId);
+    for (const id of orphaned) this.store.remove(id);
     this.directory.start();
     for (const peer of this.peers.online()) void this.directory.update(peer, "online").catch(() => {});
     this.timer = setInterval(() => this.kick(), 1000);
@@ -89,6 +101,11 @@ export class PeerCalls {
   admit(b: MemberBinding, sid: string, id?: string) { return this.incoming.admit(b, sid, id); }
   ceiling(b: MemberBinding) { return this.peers.policy(b.pairingId).permissionCeiling; }
   get(pairingId: string, callId: string) { return this.store.get("calls", pairingId, callId); }
+  page(binding: MemberBinding, after = 0, limit = 50) {
+    if (!Number.isSafeInteger(after) || after < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 200) denied();
+    this.store.lane(binding);
+    return this.store.page(binding, after, limit);
+  }
   address(b: MemberBinding): InstanceAddress {
     return { hostId: b.hostId, agentId: b.agentId, sessionId: this.store.lane(b).sessionId };
   }
@@ -118,7 +135,9 @@ export class PeerCalls {
     const deliveries = [...new Set(recipients)].map(recipient => ({
       recipient, id: "result-" + digest([binding.pairingId, callId, recipient]), posted: false, woken: false,
     }));
+    bounded({ request, deliveries });
     this.store.transaction(() => {
+      lane.version++;
       this.store.save(lane);
       this.store.record({ side: "caller", binding, callId, digest: hash, call, sender: call.sender, target: call.target,
         cancelled: false, pending: "submit", deliveries });
@@ -137,7 +156,11 @@ export class PeerCalls {
     this.owner(b);
     const row = this.get(b.pairingId, callId);
     if (!row || !same(row.binding, b) || row.side !== "caller") denied();
-    this.stop(row);
+    this.store.transaction(() => {
+      const lane = this.store.lane(b);
+      this.stop(row);
+      this.store.save({ ...lane, version: lane.version + 1 });
+    });
     this.kick();
   }
   change(binding: MemberBinding, action: BindingAction, requestId: string = randomUUID()) {
@@ -155,10 +178,12 @@ export class PeerCalls {
       if (action === "agent" || action === "hand") lane.hand = action === "hand";
       if (action === "archive" || action === "restore") lane.archived = action === "archive";
       this.store.save(lane);
-      this.store.put("changes", requestId, { binding, action, requestId }, true);
+      const uncertain: string[] = [];
       if (lane.inactive || lane.archived || lane.hand) for (const row of this.store.active("calls", binding)) {
         if (lane.inactive || lane.archived || !row.attempted) this.stop(row);
+        else if (row.pending === "submit") uncertain.push(row.callId);
       }
+      this.store.put("changes", requestId, { binding, action, requestId, uncertain }, true);
     });
     this.kick();
     return requestId;
@@ -203,8 +228,9 @@ export class PeerCalls {
   }
   private permissionResponse(binding: MemberBinding, requestId: string, response: unknown) {
     const r = response as PermissionReceipt;
-    if (!r || r.requestId !== requestId || !same(binding, r.binding)) denied();
+    if (!r || !validBinding(r.binding) || r.requestId !== requestId || !same(binding, r.binding)) denied();
     const record = this.store.get("permissions", binding.pairingId, requestId);
+    if (record && !same(binding, record.binding)) denied();
     this.sync(r);
     if (record) this.store.put("permissions", requestId, { ...record, receipt: r });
     return r;
@@ -217,7 +243,7 @@ export class PeerCalls {
   status(b: MemberBinding): MemberStatusSnapshot {
     const lane = this.store.lane(b);
     const online = this.peers.online().some(p => p.pairingId === b.pairingId);
-    const result: MemberStatusSnapshot = { connection: lane.removed ? "removed" : online ? "online" : "offline",
+    const result: MemberStatusSnapshot = { connection: lane.removed || !this.peers.identity(b.pairingId) ? "removed" : online ? "online" : "offline",
       stale: !online || this.stale.has(key(b)), pending: 0, queued: 0, running: 0, approval: 0, approvalIds: [], version: lane.version };
     for (const row of this.store.active("calls", b)) {
       if (row.cancelled || row.receipt?.state === "done") continue;
@@ -232,7 +258,12 @@ export class PeerCalls {
     const row = this.get(binding.pairingId, callId);
     if (!row || row.side !== "caller" || row.removed) denied();
     match(row, receipt);
-    if (!["queued","running","approval","done"].includes(state) || !Number.isSafeInteger(version) || version < 1 ||
+    if (Object.keys(receipt).some(k => !["binding","callId","digest","version","state","sessionId","taskId","approvalIds","result"].includes(k)) ||
+      (receipt.taskId !== undefined && (typeof receipt.taskId !== "string" || !receipt.taskId)) ||
+      (sessionId !== undefined && (typeof sessionId !== "string" || !sessionId || sessionId.length > 128)) ||
+      (state !== "done" && !sessionId) ||
+      (receipt.approvalIds !== undefined && (!Array.isArray(receipt.approvalIds) || !receipt.approvalIds.every(v => typeof v === "string" && v))) ||
+      !["queued","running","approval","done"].includes(state) || !Number.isSafeInteger(version) || version < 1 ||
       (!!result !== (state === "done")) || (sessionId && lane.sessionId && sessionId !== lane.sessionId)) denied();
     if (result) {
       validateResult(result);
@@ -243,8 +274,8 @@ export class PeerCalls {
       return;
     }
     if (row.receipt && row.receipt.version >= version) return;
-    if (!row.receipt || row.receipt.version < version) row.receipt = receipt;
-    if (sessionId) { lane.sessionId = sessionId; lane.created = true; }
+    row.receipt = receipt;
+    if (sessionId) { lane.sessionId = sessionId; lane.created = true; row.target = { hostId: binding.hostId, agentId: binding.agentId, sessionId }; }
     if (state === "done" || row.pending === "submit") row.pending = null;
     if (state === "done") {
       if (row.cancelled || result?.outcome === "cancelled") row.deliveries = [];
@@ -316,7 +347,18 @@ export class PeerCalls {
     } else if (!lane.created) denied();
     if (!peer) return this.peers.request(b.pairingId, p) as Promise<PeerResponse>;
     if (!this.member) throw new HostError("MISSING_CAPABILITY", "Member operation unavailable");
-    return this.member(p);
+    if (p.method !== "member.message") return this.member(p);
+    const record = this.store.get("received", b.pairingId, p.requestId);
+    const hash = digest(p);
+    if (record) {
+      if (record.digest !== hash || !same(record.binding, b)) conflict();
+      return Promise.resolve(record.response);
+    }
+    return this.member(p).then(() => {
+      const response = { requestId: p.requestId };
+      this.store.put("received", p.requestId, { binding: b, digest: hash, response });
+      return response;
+    });
   }
   send(p: MemberOperation) {
     if (!isPeerRequest(p)) denied();
@@ -364,13 +406,20 @@ export class PeerCalls {
         this.store.put("changes", change.requestId, change);
         continue;
       }
-      const ack = await this.peers.request(id, { ...change, method: "binding.change" });
+      // A switch back may already have new calls behind it. Close only the old
+      // generation before the executor starts accepting work again.
+      if (change.action === "agent" || change.action === "restore") {
+        for (const row of this.store.active("calls", b)) if (row.pending === "cancel") await this.transmit(row);
+      }
+      const { action, requestId, binding } = change;
+      const ack = await this.peers.request(id, { action, requestId, binding, method: "binding.change" });
       if (!isRecord(ack) || ack.requestId !== change.requestId || !validBinding(ack.binding) || !same(b, ack.binding) || ack.action !== change.action) denied();
       if (!Array.isArray(ack.kept) || !Array.isArray(ack.cancelled)) denied();
       const receipt = ack as import("@actspace/shared/host-protocol").BindingReceipt;
       this.store.transaction(() => {
-        if (change.action === "hand") for (const row of this.store.active("calls", b)) {
-          if (row.pending === "submit" && !receipt.kept.includes(row.callId)) this.stop(row);
+        if (change.action === "hand") for (const callId of change.uncertain ?? []) {
+          const row = this.get(id, callId);
+          if (row?.pending === "submit" && !receipt.kept.includes(callId)) this.stop(row);
         }
         this.store.put("changes", change.requestId, { ...change, receipt });
       });
@@ -382,7 +431,16 @@ export class PeerCalls {
       } else if (!p.apply && !await this.lookupPermission(b, p.requestId)) this.store.put("permissions", p.requestId, p);
     }
     for (const message of this.store.active("messages", b)) {
-      if (!this.store.lane(b).inactive) await this.operation(message);
+      if (!this.store.lane(b).inactive) {
+        try {
+          const ack = await this.operation(message);
+          if (!isRecord(ack) || !("requestId" in ack) || ack.requestId !== message.requestId) conflict();
+        }
+        catch (error) {
+          if (temporary(error)) throw error;
+          if (!(error instanceof HostError) || error.kind !== "FORBIDDEN") continue;
+        }
+      }
       this.store.put("messages", message.requestId, { ...message, sent: true });
     }
     for (const initial of this.store.active("calls", b)) {

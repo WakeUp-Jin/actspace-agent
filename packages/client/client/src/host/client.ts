@@ -1,4 +1,4 @@
-import { isPeerRequest, type PeerRequest } from "@actspace/shared/host-protocol";
+import { isPeerRequest, peerRequestTimeout, type PeerRequest } from "@actspace/shared/host-protocol";
 import { matches, notification, positioned } from "./notification.js";
 import { HOST_PROTOCOL, HOST_LIMITS, isHostMethod, type HostCapabilities, type HostObservationPosition, HostError, isRecord, type HostHello, type HostMethod, type HostEvent, type HostErrorKind } from "@actspace/shared/host-protocol";
 /** Minimal browser-compatible WebSocket port; Node transport is injected by the Host shell. */
@@ -93,7 +93,7 @@ export class HostClient {
         reject(method === "peer.request"
           ? new HostError("MAINTENANCE", "Peer acknowledgement unknown", true)
           : new Error("Host request timed out; mutation acknowledgement may be unknown"));
-      }, this.timeoutMs);
+      }, method === "peer.request" && isPeerRequest(params) ? peerRequestTimeout(params) : this.timeoutMs);
       this.#pending.set(id, { method, params, scope, targetHostId: route?.targetHostId, resolve, reject, timer });
       try { this.socket.send(JSON.stringify({ jsonrpc: "2.0", id, method, params, targetHostId: route?.targetHostId, forwarded: route?.forwarded })); }
       catch (error) { this.#pending.delete(id); clearTimeout(timer); reject(error); }

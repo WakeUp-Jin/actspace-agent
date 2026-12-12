@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { homePath } from "@actspace/shared";
 import {
   HostError, OUTBOX_ITEM_BYTES, type BindingChange, type BindingReceipt, type CallRecord, type CallRef,
-  type CallResult, type MemberBinding, type MemberOperation, type PermissionReceipt, type ServiceCall,
+  type CallResult, type MemberBinding, type MemberOperation, type PeerResponse, type PermissionReceipt, type ServiceCall,
 } from "@actspace/shared/host-protocol";
 
 export function digest(value: unknown) {
@@ -47,9 +47,10 @@ export type RecordRow = CallRecord & {
 type Rows = {
   lanes: Lane;
   calls: RecordRow;
-  changes: BindingChange & { receipt?: BindingReceipt; incoming?: boolean };
+  changes: BindingChange & { receipt?: BindingReceipt; incoming?: boolean; uncertain?: string[] };
   permissions: { binding: MemberBinding; requestId: string; digest: string; receipt?: PermissionReceipt; apply?: PermissionReceipt; sync?: boolean };
   messages: MemberOperation & { sent?: boolean };
+  received: { binding: MemberBinding; digest: string; response: PeerResponse };
 };
 export type Table = keyof Rows;
 
@@ -85,6 +86,16 @@ export class CallStore {
       ? this.db.prepare("SELECT body FROM records WHERE work=1 AND kind=? AND lane=? ORDER BY rowid").all(kind, key(binding))
       : this.db.prepare("SELECT body FROM records WHERE work=1 AND kind=? ORDER BY rowid").all(kind);
     return rows.map(r => JSON.parse(String(r.body)));
+  }
+  head(binding: MemberBinding): RecordRow | undefined {
+    const row = this.db.prepare(`SELECT body FROM records WHERE work=1 AND kind='calls' AND lane=?
+      AND json_extract(body,'$.side')='executor' AND json_extract(body,'$.receipt.state') IS NOT 'done'
+      ORDER BY rowid LIMIT 1`).get(key(binding));
+    return row && JSON.parse(String(row.body));
+  }
+  page(binding: MemberBinding, after: number, limit: number) {
+    return this.db.prepare("SELECT rowid,body FROM records WHERE kind='calls' AND lane=? AND rowid>? ORDER BY rowid LIMIT ?")
+      .all(key(binding), after, limit).map(r => ({ cursor: Number(r.rowid), record: JSON.parse(String(r.body)) as CallRecord }));
   }
   lane(binding: MemberBinding): Lane {
     const lane = this.get("lanes", binding.pairingId, key(binding));

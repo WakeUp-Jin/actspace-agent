@@ -5,7 +5,7 @@ import type { SessionHandle } from "@actspace/session-persistence";
 import type { RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import { TaskError, type TaskSnapshot, type TaskRecord, type TaskReceipt, type HarnessIdentity, type RunOutcome } from "./contracts.js";
 import { TASK_EVENT, RUN_EVENT, QUEUE_EVENT, QUEUE_RETURN_EVENT, eventCandidate } from "./task-events.js";
-import { fields, restartNotice, restartState } from "./restart.js";
+import { canRestart, fields, restartNotice, restartState } from "./restart.js";
 import { projectTasks } from "./task-projection.js";
 
 /** One ledger per owned Session writer. All scheduling mutations share its serial lane. */
@@ -41,7 +41,7 @@ export class TaskLedger {
     // Finish prior acceptance before acknowledging even a duplicate request.
     await session.flush();
     const prior = restartState(session);
-    // A crash can leave just the stop/cancel prefix. Repair before any wake or claim.
+    // A crash can leave a terminal event without some or all of its discards.
     if (prior.withdraw.size) await ledger.#commit(ledger.#withdraw());
     const run = ledger.#snapshot.runs.find(item => item.state === "running");
     if (run) {
@@ -74,6 +74,7 @@ export class TaskLedger {
       await ledger.#commit([
         ...ledger.#snapshot.runs.filter(run => run.state === "running").flatMap(run => ledger.#returnEvents(run.runId)),
         eventCandidate(QUEUE_EVENT, { sessionId: session.header.sessionId, op: "recover" }),
+        ...(run && !canRestart(prior.attempt, "interrupted") ? ledger.#withdraw(run.taskId) : []),
       ]);
     }
     return ledger;
@@ -87,7 +88,7 @@ export class TaskLedger {
     const state = restartState(this.session);
     const ids = taskId ? [...state.notices.keys()].filter(id => state.notices.get(id) === taskId) : [...state.withdraw];
     return ids.map(messageId => coreEvent("agent/inbox/spliced",
-      { operation: "discard", messageId, target: "next-step", reason: "restart-cancelled" }));
+      { operation: "discard", messageId, target: "next-step", reason: "restart-ended" }));
   }
 
   /** Startup only. A crash after either flush re-enters here with the same durable identity. */
@@ -98,7 +99,7 @@ export class TaskLedger {
       if (state.interrupted) {
         const runId = state.interrupted;
         const run = this.#snapshot.runs.find(item => item.runId === runId);
-        if (run?.state !== "interrupted" || state.stopped.has(runId) || (!observe && state.attempt >= 3)) return;
+        if (run?.state !== "interrupted" || state.stopped.has(runId) || (!observe && !canRestart(state.attempt, run.state))) return;
         const original = this.#task(run.taskId);
         // A partial start without its claim left the original in the queue. No input ran.
         if (original.state !== "pending") {
@@ -228,16 +229,17 @@ export class TaskLedger {
   finishOperation(taskId: string, outcome: RunOutcome, result: RuntimeJsonValue = null): Promise<void> {
     return this.#serialize(() => this.#commit([
       eventCandidate(TASK_EVENT, { op: "operation-finish", sessionId: this.session.header.sessionId, taskId, outcome, result }),
-      ...(outcome === "cancelled" ? this.#withdraw(taskId) : []),
+      ...this.#withdraw(taskId),
     ]));
   }
   finish(runId: string, outcome: RunOutcome, result: RuntimeJsonValue = null): Promise<TaskSnapshot> {
     return this.#serialize(async () => {
       this.#active(runId);
+      const state = restartState(this.session);
       await this.#commit([
         ...this.#returnEvents(runId),
         eventCandidate(RUN_EVENT, { op: "finish", sessionId: this.session.header.sessionId, runId, outcome, result }),
-        ...(outcome === "cancelled" ? this.#withdraw(restartState(this.session).activeTask) : []),
+        ...(state.activeTask && !canRestart(state.attempt, outcome) ? this.#withdraw(state.activeTask) : []),
       ]);
       return this.#snapshot;
     });

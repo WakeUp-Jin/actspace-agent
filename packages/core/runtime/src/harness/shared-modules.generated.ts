@@ -15,6 +15,7 @@ export const SHARED_MODULES = [
   { specifier: "@actspace/boot", from: "@actspace/runtime" },
   { specifier: "@actspace/client/host", from: "@actspace/connections" },
   { specifier: "@actspace/composition", from: "@actspace/runtime" },
+  { specifier: "@actspace/connections", from: "@actspace/runtime" },
   { specifier: "@actspace/connections/manifest", from: "@actspace/runtime" },
   { specifier: "@actspace/context-assembly", from: "@actspace/context-background-tasks" },
   { specifier: "@actspace/context-assembly/manifest", from: "@actspace/runtime" },

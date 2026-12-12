@@ -17,7 +17,7 @@
 ### 怎么读转发表
 
 - `host` 走同名方法。无参传空对象，标量放进方法定义的 `field`，例如 `agents.get` 用 `agentId`，`spaces.watchList` 用 `enabled`。对象直接用。配置写额外带上 `expectedRevision`。
-- `adapter` 由主进程翻译输入输出。`split` 还含客户端动作 `client`。两者的 `methods` 列出可用的依赖，按具体场景选择。涉及远端时，本机入口用 `hosts.call` 转发一次。
+- `adapter` 由主进程翻译输入输出。`split` 还含客户端动作 `client`。两者的 `methods` 列出可用的依赖，按具体场景选择。涉及远端时，主进程在协议请求顶层指定 `targetHostId`，入口只转一次。
 - `electron`、`preload` 分别由设备本地和预加载层处理。`hostEvent` 用 `host.observe`，`sessionEvent` 用 `sessions.observe`。渲染进程继续用原来的事件名。
 - `app.getBootstrapState` 合并握手、恢复状态和桌面启动参数。原生目录选择、预览、访达、编辑器、剪贴板和音频播放在客户端。只对同机服务启用系统打开和显示路径。选择工作区时仅在需要登记时调用 `workspaces.register`。
 
@@ -25,15 +25,22 @@
 
 `sessions.getSubagents` 只调用一次 `sessions.panel`。子 Agent 面板的 `childFacts` 可选，按子会话 ID 索引，含可用的 `model`、累计 `totalTokens` 和运行时的 `activity`。缺少用量与用量为零含义不同。字段存在时可用 `isSessionChildFacts` 校验。Codex、Claude Code、普通及分叉会话共用此结构，无须逐个读取会话页。
 
-`HOST_METHODS` 从方法定义推导。`isHostMethod` 和 `parseHostRequest` 只校验词表和 JSON-RPC 外壳。全局插件按方法名唯一登记，提供参数校验、接口版本、调用方、能力、策略和处理函数。只公布已装好的能力。能力名等于方法名。没有处理器或缺少所需会话插件时返回 `MISSING_CAPABILITY`。会话作用域默认取 `sessionId`，侧边对话按 `sessionField` 取 `parentSessionId`。持有相应组合到调用结束。`command` 按操作判断读写，`forward` 还要检查目标方法。
+`HOST_METHODS` 从方法定义推导。`isHostMethod` 和 `parseHostRequest` 只校验词表和 JSON-RPC 外壳。全局插件按方法名唯一登记，提供参数校验、接口版本、调用方、能力、策略和处理函数。只公布已装好的能力。能力名等于方法名。没有处理器或缺少所需会话插件时返回 `MISSING_CAPABILITY`。会话作用域默认取 `sessionId`，侧边对话按 `sessionField` 取 `parentSessionId`。持有相应组合到调用结束。`command` 按操作判断读写，转发还要检查目标方法。
 
 握手双方报 `actspace-host/2`、程序版本和实际能力版本表。服务还报身份、启动代次、状态和限制。桌面子进程只经 Node IPC 收启动令牌，监听成功报告回环地址、端口、锁身份和状态。桌面握手后走 `auth.local`。配对和续连仍用 `auth.pair` 和 `auth.resume`。设备和外部监听用 `devices.*` 及 `settings.getListener/updateListener`。
 
 业务插件启动失败时，最小组合仍提供身份验证、插件清单和 `recovery.status`。按失败信息和配置版本调用 `recovery.disable` 停用指定插件或包，或者调用 `recovery.rollback` 回到上次成功的组合。两者返回更新后的状态。用本次 `epoch` 请求 `host.restart` 或正常退出 `host.shutdown`。旧持有者替换仅走本地 HostAdmin 的 `HostReplacementRequest`，逐项核对锁身份和桌面管道状态。
 
+### 服务之间的调用
+
+- [calls.ts](src/host-protocol/calls.ts) 定义 `InstanceAddress`、`PublishedInstance`、`MemberBinding`、`MemberStatusSnapshot`、`ServiceCall`、`CallRecord`、`CallReceipt`、`CallExecutor`、成员操作、权限与审批收据。成员和托盘可直接参照[类型检查样例](contract-tests/service-calls.ts)。
+- 配对代次与重拨代次分开。服务用 `peer.ready` 和 `peer.request`，操作按 `isPeerRequest` 校验。直连用户用 `peers.policy` 和 `peers.setPolicy` 管理本端开关及上限。
+- 远程成员只用 `address.sessionId` 定位执行会话，未创建时省略该字段。本机会话字段是空字符串。审批的请求决定与生效模式分别读 `decision`、`permissionMode`，只采用更新的 `version`。普通审批的协议回执为 `null`。
+- `OUTBOX_ITEM_BYTES` 是序列化 JSON 的 768 KiB 上限。`FINAL_REPLY_BYTES` 是最终回复 UTF-8 的 64 KiB 上限。
+
 ### 订阅、转发和数据
 
-1. `HostForwardParams<M>` 绑定 `hostId`、目标方法和具名参数。`HostResult<"hosts.call", P>` 根据实际参数 P 推导目标结果。用 `isHostForwardMethod` 拒绝递归转发、认证、连接管理和内部回调。
+1. `HostForwardParams<M>` 绑定 `hostId`、目标方法和具名参数。`HostForwardResult<P>` 根据实际参数 P 推导目标结果。入口向目标发送同一个方法，带 `forwarded: true`，不能再指定目标。用 `isHostForwardMethod` 拒绝递归转发、认证、连接管理和内部回调。
 2. 每条订阅按连接、入口订阅编号和代次独立管理。入口快照、增量及内层转发事件的 `epoch` 都用客户端握手值。只有 `sourceHostId`、`sourceEpoch` 相同，才能比较原始 `cursor`，允许跳号。直连时来源就是入口。转发撤订同时带上代次。传输层解析前用 `unknown`。校验通过后，`HostEvent` 和 `HostNotification` 都要求完整来源、代次和类型化载荷。
 3. `sessions.setObserved` 按集合差逐条订阅和撤订。先缓冲增量，再发快照和 `sessions.output` 分页基线，随后放行新增量。任一段重连后换代，丢掉旧代的快照和增量。溢出只让对应订阅重新同步。客户端生成渲染序号，桌面每 33 毫秒合并文字。审批在快照和 `approvals` 里，工具进度走 `live` 下的 `tool-progress`。
 4. 输入框导入图片先在本地预览，有会话编号后用 `uploads.*` 上传。普通上传单文件最多 20 MiB。会话图片的 `artifactPath` 是制品编号，最多 25 MiB，走 `artifacts.describe/read`，每块最多 256 KiB。大 JSON 响应用 `payloads.read`。
@@ -50,7 +57,7 @@
 
 ### 调用、回执和恢复
 
-- `HostMethodRegistration<"hosts.call", Context>["handle"]` 和桌面 `HostCallHandler<Context>` 都按输入的目标方法推导结果。登记 IPC 处理器时使用后者。生成的 `DesktopPreloadBridge` 按目标推导，`DesktopBridge` 保留渲染进程可注入局部 mock 的视图。只在请求 `host.describe` 时允许目录投影。线上顶层空回执统一为 JSON 的 null，主进程负责转换成原桥的 void。旧手的动态参数、结果、详情和渲染属性只传 JSON 值。
+- 桌面 IPC 的 `hosts.call` 用 `HostCallHandler<Context>` 按输入推导结果。Host 协议方法表中已去掉这一层包装。生成的 `DesktopPreloadBridge` 按目标推导，`DesktopBridge` 保留渲染进程可注入局部 mock 的视图。只在请求 `host.describe` 时允许目录投影。线上顶层空回执统一为 JSON 的 null，主进程负责转换成原桥的 void。旧手的动态参数、结果、详情和渲染属性只传 JSON 值。
 - V1 的 `app.relaunch` 仅由插件重启按钮使用，调用 `host.restart` 再重连。安装更新需要的应用重启由 Electron 更新流程负责。
 - `sessions.liveOutput` 先取现有观察快照的 `output.runId` 和 `revision`。冷启动临时调用 `sessions.observe`，没有输出返回 null，有输出用 `sessions.output` 读到基线。无论读完、失败还是取消，均只撤本次创建的临时订阅。
 - 编辑旧消息且附件没有本地路径时，按原来源和会话调用 `artifacts.describe/read`，核对字节和摘要后走目标会话的 `uploads.*`，最终仍用 `uploadIds` 提交。

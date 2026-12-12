@@ -435,6 +435,9 @@ export class SpaceManager implements SpaceService {
   archive(id: string): Promise<SpaceRecord> {
     const pending = this.#archiving.get(id);
     if (pending) return pending;
+    // delete() starts its own archive synchronously. Once it has drained, a
+    // second archive must not publish a fresh subscription record during deletion.
+    if (this.#deleting.has(id)) return Promise.reject(new SpaceServiceError("CONFLICT", "Space is being deleted."));
     const archive = this.#mutate(id, async (state) => {
       if (state.record.state !== "archived")
         await this.#save(
@@ -474,6 +477,11 @@ export class SpaceManager implements SpaceService {
           "CONFLICT",
           "Space is still stopping; wait for archive to finish before restoring.",
         );
+      // A failed delete may have already removed the proposals and their relay.
+      // Reload before publishing the active summary, retaining any pre-commit proposals.
+      await this.#proposalLoads.get(id);
+      this.#untrackProposals(id);
+      await this.#trackProposals(state);
       await this.#save(state, freezeSpace({ ...state.record, state: "active", archivedAt: undefined }));
       await this.options.subscriptions?.()?.setSpaceArchived(id, false);
       for (const sessionId of this.#sessionIds(state.record)) {
@@ -533,10 +541,7 @@ export class SpaceManager implements SpaceService {
       }
       this.#disconnect(id);
       this.#listeners.delete(id);
-      this.#proposalRelays.get(id)?.();
-      this.#proposalRelays.delete(id);
-      this.#proposalLoads.delete(id);
-      this.#proposals.delete(id);
+      this.#untrackProposals(id);
       this.#lastSummary.delete(id);
       for (const listener of this.#allListeners) this.#callAll(listener, { type: "removed", id });
     });
@@ -1327,6 +1332,12 @@ export class SpaceManager implements SpaceService {
     } catch (e) {
       this.options.onError?.(e);
     }
+  }
+  #untrackProposals(id: string): void {
+    this.#proposalRelays.get(id)?.();
+    this.#proposalRelays.delete(id);
+    this.#proposalLoads.delete(id);
+    this.#proposals.delete(id);
   }
   /**
    * Keep the pending subscription proposal ids of one Space current: one relay per Space from the subscription service (which is

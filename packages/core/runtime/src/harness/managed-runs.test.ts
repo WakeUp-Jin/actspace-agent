@@ -115,6 +115,22 @@ it("uses only the active run's member route across another queued call and a con
   } finally { await host.close(); }
 });
 
+it("never runs ordinary input or a service call with another binding inside a visiting session", async () => {
+  const host = await recordingHost();
+  host.sessions.memberPolicy = () => ({ admit: () => true, ceiling: () => "default" });
+  try {
+    const forged = serviceInput("forged");
+    forged.serviceCall.binding = { ...binding, memberId: "other" };
+    for (const [id, content] of [["ordinary", "text"], ["forged", forged]] as const) {
+      await host.sessions.create(id, undefined, "agent", undefined, undefined, visitor);
+      await host.runs.service.submit(id, id, content);
+      await host.runs.service.waitForIdle(id);
+      expect(await host.runs.service.snapshot(id)).toMatchObject({ runs: [], tasks: [{ state: "cancelled" }] });
+    }
+    expect(host.acquired).toEqual([]);
+  } finally { await host.close(); }
+});
+
 it.each([true, false])("rechecks member activation and permission ceiling after lease acquisition (active %s)", async active => {
   let release!: () => void;
   const host = await recordingHost(undefined, new Promise<void>(done => { release = done; }));

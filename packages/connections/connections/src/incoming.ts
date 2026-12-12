@@ -71,6 +71,11 @@ export class Incoming {
     return { hostId: binding.hostId, agentId: binding.agentId, sessionId: lane.sessionId };
   }
   private done(row: RecordRow, result: CallResult) {
+    if (row.receipt?.sessionId) {
+      const { hostId, agentId } = row.binding;
+      row.target = { hostId, agentId, sessionId: row.receipt.sessionId };
+      result = { ...result, address: row.target };
+    }
     const receipt: CallReceipt = { ...reference(row), ...row.receipt, state: "done", result,
       version: (row.receipt?.version ?? 0) + 1, approvalIds: [] };
     bounded({ method: "call.result", receipt });
@@ -116,45 +121,61 @@ export class Incoming {
   }
   private async resume(lane: Lane, row: RecordRow): Promise<CallReceipt> {
     if (row.receipt?.state === "done") return row.receipt;
-    const port = this.port();
-    const sid = lane.sessionId;
-    const task = sid && lane.created ? await port.inspect(sid, row.callId) : null;
-    if (task) {
-      const prev = row.receipt;
-      const changed = prev?.state !== task.state || JSON.stringify(prev.approvalIds) !== JSON.stringify(task.approvalIds);
-      row.receipt = { ...reference(row), state: task.state, taskId: task.taskId, sessionId: sid,
-        approvalIds: task.approvalIds, version: (prev?.version ?? 0) + Number(changed) };
-      if (task.result) return this.done(row, task.result);
-      if (changed || !prev?.taskId) this.store.record(row);
-      if (row.cancelled || lane.inactive) await port.cancel(sid!, row.callId);
-      return row.receipt;
-    }
-    if (row.cancelled || lane.inactive || lane.hand || lane.archived) return this.done(row, empty());
-    if (!row.call) conflict();
     try {
-      const address = await this.create(lane);
-      // Queue positions are durable call rows. Only the head may enter the task scheduler.
-      const head = this.store.active("calls", lane.binding).find(r => r.side === "executor" && r.receipt?.state !== "done");
-      if (!row.receipt) {
-        row.receipt = { ...reference(row), state: "queued", sessionId: address.sessionId, version: 1 };
-        this.store.record(row);
-      }
-      if (head?.callId === row.callId && !row.receipt.taskId) {
-        const mode = clamp(lane.permission?.permissionMode ?? row.call.permissionMode,
-          this.links.policy(row.binding.pairingId).permissionCeiling);
-        row.receipt.taskId = await port.submit(address.sessionId, row.call, mode);
-        row.receipt.version++;
-        this.store.record(row);
-      }
-      return row.receipt;
+      return await this.advance(lane, row);
     } catch (error) {
       if (temporary(error)) throw error;
-      if (lane.sessionId && lane.created && await port.inspect(lane.sessionId, row.callId)) return this.resume(lane, row);
+      // A lost acknowledgement from submit can leave a real task. Recover
+      // that task before accounting for a failure or releasing the lane.
+      if (lane.sessionId && lane.created && !row.receipt?.taskId) {
+        const task = await this.port().inspect(lane.sessionId, row.callId).catch(e => {
+          if (temporary(e)) throw e;
+          return null;
+        });
+        if (task) return this.observe(lane, row, task);
+      }
       row.failures = (row.failures ?? 0) + 1;
       this.store.record(row);
       if (row.failures < 3 && !(error instanceof HostError)) throw error;
       return this.done(row, empty(error instanceof HostError ? error.message : "Member execution failed"));
     }
+  }
+  private async observe(lane: Lane, row: RecordRow, task: NonNullable<Awaited<ReturnType<CallExecutor["inspect"]>>>) {
+    const sid = lane.sessionId!;
+    const prev = row.receipt;
+    const changed = prev?.state !== task.state || !prev.taskId || JSON.stringify(prev.approvalIds) !== JSON.stringify(task.approvalIds);
+    row.receipt = { ...reference(row), state: task.state, taskId: task.taskId, sessionId: sid,
+      approvalIds: task.approvalIds, version: (prev?.version ?? 0) + Number(changed) };
+    if (task.result) return this.done(row, task.result);
+    if (changed) this.store.record(row);
+    if (row.cancelled || lane.inactive) await this.port().cancel(sid, row.callId);
+    return row.receipt;
+  }
+  private async advance(lane: Lane, row: RecordRow) {
+    const port = this.port();
+    const sid = lane.sessionId;
+    const head = this.store.head(lane.binding);
+    if (row.receipt && !row.receipt.taskId && head?.callId !== row.callId && !row.cancelled && !lane.inactive && !lane.hand && !lane.archived)
+      return row.receipt;
+    const task = sid && lane.created ? await port.inspect(sid, row.callId) : null;
+    if (task) return this.observe(lane, row, task);
+    if (row.receipt?.taskId) throw new Error("Accepted task unavailable");
+    if (row.cancelled || lane.inactive || lane.hand || lane.archived) return this.done(row, empty());
+    if (!row.call) conflict();
+    const address = await this.create(lane);
+    // Queue positions are durable call rows. Only the head may enter the task scheduler.
+    if (!row.receipt) {
+      row.receipt = { ...reference(row), state: "queued", sessionId: address.sessionId, version: 1 };
+      this.store.record(row);
+    }
+    if (head?.callId === row.callId) {
+      const mode = clamp(lane.permission?.permissionMode ?? row.call.permissionMode,
+        this.links.policy(row.binding.pairingId).permissionCeiling);
+      row.receipt.taskId = await port.submit(address.sessionId, row.call, mode);
+      row.receipt.version++;
+      this.store.record(row);
+    }
+    return row.receipt;
   }
   async tick(b: MemberBinding) {
     const lane = this.store.lane(b);
@@ -162,7 +183,7 @@ export class Incoming {
     for (const change of this.store.active("changes", b)) if (change.incoming) await this.change(lane, change);
     for (const pending of this.store.active("permissions", b)) if (pending.apply)
       await this.apply(lane, pending.digest, pending.apply);
-    const first = this.store.active("calls", b).find(r => r.side === "executor" && r.receipt?.state !== "done");
+    const first = this.store.head(b);
     if (first) await this.resume(lane, first);
   }
   async change(lane: Lane, change: BindingChange) {
@@ -235,8 +256,8 @@ export class Incoming {
     if (old?.apply) return this.apply(lane, hash, old.apply);
     this.enabled(lane);
     if (!lane.created || lane.sessionId !== sessionId) denied();
-    const live = this.store.active("calls", binding).find(r => r.receipt?.taskId && r.receipt.state !== "done");
-    if (live?.callId !== callId) denied();
+    const live = this.store.head(binding);
+    if ((live?.receipt?.taskId ? live.callId : undefined) !== callId) denied();
     const current = lane.permission?.version ?? 0;
     const stale = current !== version;
     const receipt: PermissionReceipt = { binding, requestId, sessionId, callId,

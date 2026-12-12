@@ -362,6 +362,27 @@ describe("service restart with a durable queue", () => {
     }
   });
 
+  it.each(["failed", "completed", "interrupted"] as const)("repairs a torn %s before notice withdrawal without losing ordinary mail", async outcome => {
+    const session = memory(), ledger = await TaskLedger.open(session);
+    await ledger.start((await ledger.submit("a", "first")).task.taskId, "original", harness, {});
+    const attempts = outcome === "interrupted" ? 3 : 1;
+    for (let i = 1; i <= attempts; i++) {
+      await ledger.finish(i === 1 ? "original" : `retry-${i - 1}`, "interrupted");
+      await ledger.restart();
+      await ledger.start(ledger.snapshot().queue[0], `retry-${i}`, harness, {});
+    }
+    await session.append(coreEvent("agent/inbox/spliced", { operation: "enqueue", messageId: "later",
+      source: "task_notification", target: "next-step", content: "result" }));
+    await ledger.finish(`retry-${attempts}`, outcome);
+    const finish = session.journal.events.filter(event => event.type === RUN_EVENT).at(-1)!;
+    for (let n = finish.seq + 1; n <= session.lastSeq + 1; n++) {
+      const restored = await prefix(session, n);
+      expect(restored.session.journal.validation.relations.pendingInboxMessageIds).toEqual(["later"]);
+      expect(restored.session.journal.events.filter(e => e.type === "agent/inbox/spliced" &&
+        Reflect.get(Object(e.data), "operation") === "discard")).toHaveLength(attempts);
+    }
+  });
+
   it("counts each restart start even when every following claim is torn", async () => {
     for (let cuts = 0; cuts < 8; cuts++) {
       let ledger = await TaskLedger.open(memory());
@@ -415,7 +436,12 @@ describe("service restart with a durable queue", () => {
     }
     current = await reopen(store, current.session);
     expect(current.snapshot()).toMatchObject({ paused: true, queue: [waiting.task.taskId] });
-    expect(current.session.journal.events.filter(e => e.type === "agent/inbox/spliced")).toHaveLength(3);
+    const mail = current.session.journal.events.filter(e => e.type === "agent/inbox/spliced");
+    const notices = ["notice:initial", "notice:continue-1", "notice:continue-2"];
+    expect(mail.map(e => [Reflect.get(Object(e.data), "operation"), Reflect.get(Object(e.data), "messageId")])).toEqual([
+      ...notices.map(id => ["enqueue", id]), ...notices.map(id => ["discard", id]),
+    ]);
+    expect(current.session.journal.validation.relations.pendingInboxMessageIds).toEqual([]);
   });
   it.each(["stop","pause","failed","interrupted","queued"] as const)("preserves %s on disk", async kind => {
     const { ledger, store } = await fixture(true);
@@ -434,11 +460,15 @@ describe("service restart with a durable queue", () => {
     const task = await ledger.submit("a", "input");
     await ledger.start(task.task.taskId, "first", harness, {});
     const session = ledger.session;
-    await session.append(coreEvent("turn/start", { turnId: "turn" }));
-    await session.append(coreEvent("step/start", { turnId: "turn", stepId: "step" }));
-    await session.append(coreEvent("tool/call", { callId: "one", name: "bash", args: { command: "pnpm test" } }));
-    await session.append(coreEvent("tool-workflow/run-start", { callId: "one" }));
-    await session.append(coreEvent("tool/call", { callId: "two", name: "edit", args: { path: "src/a.ts" } }));
+    const turn = { turnId: "turn", agentRunId: "first" };
+    const step = { ...turn, stepId: "step" };
+    const request = { ...step, requestId: "request", pluginId: "tools" };
+    await session.append(coreEvent("turn/start", { ...turn, mode: "agent", modeRevision: 0 }));
+    await session.append(coreEvent("step/start", { ...step, stepIndex: 0 }));
+    await session.append(coreEvent("tool/call", { ...request, callId: "one", name: "bash", args: { command: "pnpm test" } }));
+    await session.append(coreEvent("tool-workflow/run-start", { callId: "one", name: "bash", pluginId: request.pluginId,
+      registrationId: "bash", definitionVersion: 1, definitionDigest: "test" }));
+    await session.append(coreEvent("tool/call", { ...request, callId: "two", name: "edit", args: { path: "src/a.ts" } }));
     await session.flush();
     await session.close();
     const reopened = await store.open("tasks");

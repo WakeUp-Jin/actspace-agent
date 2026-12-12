@@ -5,6 +5,13 @@ import type * as Hand from "./hand";
 
 export const OUTBOX_ITEM_BYTES = 768 * 1024;
 export const FINAL_REPLY_BYTES = 64 * 1024;
+/** Transport deadline for one exchange. The durable call itself never expires. */
+export function peerRequestTimeout(request: PeerRequest): number {
+  const body = request.method === "file.send" ? request.payload : null;
+  const size = body && typeof body === "object" && "size" in body ? body.size : 0;
+  const mib = typeof size === "number" && Number.isSafeInteger(size) && size > 0 ? Math.ceil(size / 1048576) : 0;
+  return Math.min(600_000, 60_000 + 5000 * mib);
+}
 
 export type InstanceAddress = { hostId: string; agentId: string; sessionId?: string };
 export type MemberCapabilities = {

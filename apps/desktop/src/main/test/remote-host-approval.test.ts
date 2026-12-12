@@ -95,6 +95,7 @@ it("recovers a pending Bash call from durable arguments on reconnect and on a fr
     if (method === "sessions.observe") return { subscriptionId: "sub", cursor: 10, snapshot: { observation: { sessionId: "s1", snapshot: { messages: [] } }, tasks: { runs: [{ runId: "run", state: "running" }] }, approvals: [request(hostId)], output: null } };
     if (method === "sessions.tool") return detail();
     if (method === "approvals.list") return [request(hostId)];
+    if (method === "approvals.decide") return null;
     return { ok: true };
   });
   f.observations.online("epoch1");
@@ -135,7 +136,7 @@ for (const unavailable of ["failed read", "missing call"] as const) {
         if (unavailable === "failed read") throw new Error("Tool detail unavailable");
         return { ...detail(), journal: [] };
       }
-      return method === "sessions.tool" ? detail() : { ok: true };
+      return method === "sessions.tool" ? detail() : null;
     });
     const pending = await adapter.list(encodeSessionLocator({ hostId: "h", sessionId: "s1" })) as PendingApprovalInfo[];
     expect(pending).toHaveLength(2);

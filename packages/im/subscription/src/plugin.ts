@@ -22,6 +22,7 @@ export async function apply(ctx: CordisContext): Promise<void> {
   const service = createSubscriptionService({
     dataRoot: host.dataRoot,
     secrets: host.secrets,
+    onError: message => ctx.logger?.error(message),
     space,
     getText: (id, variables) => texts.get(id, variables),
   });

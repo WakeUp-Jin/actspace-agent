@@ -245,9 +245,9 @@ it.each([0, 1, 2])("routes blocked recovery choice %i with the observed revision
 });
 it("keeps explicit instance IDs and translates only the matching server agent", async () => {
   const { invoke, ipc, call } = setup();
-  for (const agentId of ["agt_1", "agt_srv_h"]) {
+  for (const [agentId, owner] of [["agt_1","agt_1"],["agt_peer_1_h_agt_main","agt_main"],["agt_peer_1_h_agt_2","agt_2"]]) {
     await invoke(contract.sessions.create, { hostId: "h", agentId });
-    expect(call).toHaveBeenCalledWith("sessions.create", { agentId: agentId === "agt_1" ? agentId : "agt_main" }, "h");
+    expect(call).toHaveBeenCalledWith("sessions.create", { agentId: owner }, "h");
   }
   ipc.dispose();
 });

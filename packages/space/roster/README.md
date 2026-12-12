@@ -16,9 +16,9 @@
 
 ## 服务器 Agent
 
-连接的服务器在名册里有一条记录：`id = agt_srv_<hostId>`、`origin: "server"`、`server: { hostId }`、`scope: "global"`、`avatar: 0`（固定的服务器图形，不参加头像补号）。`model` 为 null 是「手」，非 null 是「Agent」（只用来显示，真正的模型在服务器上）。没有配置目录。
+`published` 只列本机全局实例，包含默认实例，排除导入项、局部实例和外部引擎。`imported` 列各服务同步来的实例。每个实例使用 `serverAgentId(hostId, agentId)` 生成只读编号，保留前缀 `agt_peer_`。真实地址在 `server.hostId`、`server.agentId`。普通更新、提升和删除返回 `SERVER_READONLY`。
 
-`AgentRoster` 另实现 `ServerAgentRoster`，给服务端连接插件调（服务实例就是 `AgentRoster`，要转成这个接口）：`upsertServerAgent({hostId, name, model})`（没有就写，有就只改名字和模型，没变不写不推）、`renameServerAgent`、`setServerAgentModel`（角色变化）、`removeServerAgent`、`syncServerAgents(servers)`（启动补齐缺的；名册里有、列表里已没有的记录删掉并记日志，已有的不动）。普通的 `update` / `promote` / `delete` 对服务器 Agent 一律返回 `SERVER_READONLY`。磁盘上 `server` 字段不合法（和 id 对不上、origin 与 server 不同时存在）的记录跳过并记日志，不让名册起不来。
+连接插件调用 `syncServerAgents(hostId, items)` 应用该服务的完整快照。传 `null` 表示暂时不可见，传空数组才清空。磁盘 `peer-roster/<hostId>.json` 只存实例编号、名字和头像。离线记录无说明、模型和可运行状态，不参与本机头像分配，也不创建插件配置目录。
 
 插件按需读取已打开会话的归属，监听 `session/created` 和 `session/agent-set` 增量维护。`ownerOf` 是 O(1) 的内存查询，不随会话日志长度增长。删除身份不清空这份索引。
 

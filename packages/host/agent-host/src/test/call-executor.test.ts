@@ -24,6 +24,25 @@ it.each([{ engine: "external" }, { server: {} }, { scope: "space" }, { runnable:
     expect(prepare).not.toHaveBeenCalled();
   });
 
+it("repairs only an incomplete owner write after the header reached disk", async () => {
+  const target = { ...binding, agentId: "agt_visitor" };
+  let owner = session.ownerAgentId;
+  const updateSessionOwner = vi.fn(async (_id: string, agentId: string) => { owner = agentId; });
+  const latestSessionEvent = vi.fn(async (): Promise<unknown> => undefined);
+  const executor = createCallExecutor({
+    registry: { ...registry, resolve: () => async () => ({ ok: true, value: { ...agent, id: target.agentId } }) },
+    application: { inspectSession: async () => ({ ...session, space: { ...session.space, binding: target }, ownerAgentId: owner }),
+      latestSessionEvent, updateSessionOwner },
+  } as unknown as HostRpcOptions);
+  await executor.ensure(target, "sid");
+  await executor.ensure(target, "sid");
+  expect(updateSessionOwner.mock.calls).toEqual([["sid", "agt_visitor"]]);
+  owner = "agt_other";
+  latestSessionEvent.mockResolvedValue({ data: { ownerAgentId: owner } });
+  await expect(executor.ensure(target, "sid")).rejects.toMatchObject({ kind: "CONFLICT" });
+  expect(updateSessionOwner).toHaveBeenCalledTimes(1);
+});
+
 it("protects the binding on ensure, submit and ordinary Host writes", async () => {
   const submitTask = vi.fn(), updateSessionPermissionMode = vi.fn();
   const application = { inspectSession: async () => session, submitTask, updateSessionPermissionMode };

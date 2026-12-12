@@ -271,9 +271,32 @@ describe("Space membership and durable messages", () => {
         }),
       ).rejects.toMatchObject({ code: "ARCHIVED" });
       await expect(f.service.restore(id)).rejects.toMatchObject({ code: "CONFLICT" });
+      const writes = subscriptions.setSpaceArchived.mock.calls.length;
+      await expect(f.service.archive(id)).rejects.toMatchObject({ code: "CONFLICT" });
+      expect(subscriptions.setSpaceArchived).toHaveBeenCalledTimes(writes);
     });
     await f.service.delete(id);
     expect(subscriptions.forgetSpace).toHaveBeenCalledOnce();
+  });
+  it.each(["before", "after"])("restores the actual proposal count when deletion fails %s publication", async when => {
+    let published = false;
+    const subscriptions = {
+      setSpaceArchived: vi.fn(async () => {}),
+      forgetSpace: async () => {
+        published = when === "after";
+        throw Error(published ? "event unlink denied" : "publication denied");
+      },
+      observe: vi.fn(() => () => {}),
+      listProposals: async (spaceId: string) => published ? [] : [{
+        id: "prp_one", source: "webhook", reason: "test", spaceId, proposedAt: new Date().toISOString(), status: "pending" as const,
+      }],
+    };
+    const f = await fixture({ subscriptions: () => subscriptions });
+    const id = f.detail.space.id;
+    expect((await f.service.list())[0]?.awaitingDecision).toBe(1);
+    await expect(f.service.delete(id)).rejects.toThrow(/denied/);
+    await f.service.restore(id);
+    expect((await f.service.list())[0]?.awaitingDecision).toBe(published ? 0 : 1);
   });
   it("rejects strangers and resumes mutations after a rejected operation", async () => {
     const f = await fixture(),

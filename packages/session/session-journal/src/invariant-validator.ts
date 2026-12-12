@@ -36,13 +36,51 @@ type MutableRelations = {
   auxiliaryIds: Set<string>;
   requests: Map<string, { header: boolean; context: boolean; terminal: boolean; systemPrompt?: boolean; tools?: boolean }>;
   tools: Map<string, { terminal: boolean; order: number }>;
-  inbox: Map<string, { status: "pending" | "claimed" | "discarded"; target: "next-step" | "next-turn"; seq: number }>;
+  inbox: Map<string, { target: "next-step" | "next-turn"; seq: number; staleSteer: boolean }>;
+  noticeOwners: Map<string, { sessionId: string; taskId: string }>;
+  activeTask?: { sessionId: string; taskId: string };
   requestIds: Set<string>;
   toolIds: Set<string>;
   inboxIds: Set<string>;
   activeRepairId: string | null;
   committedRepairIds: Set<string>;
 };
+
+/** FIFO within a target after excluding mail reserved for another continuation. */
+function claimableInbox(state: MutableRelations, target: "next-step" | "next-turn"): string[] {
+  return [...state.inbox].filter(([messageId, item]) => {
+    if (item.target !== target || item.staleSteer) return false;
+    const owner = state.noticeOwners.get(messageId);
+    return !owner || (state.activeTask?.sessionId === owner.sessionId && state.activeTask.taskId === owner.taskId);
+  }).sort((a, b) => a[1].seq - b[1].seq).map(([id]) => id);
+}
+
+// Core-only readers also replay claims when the scheduler codec is unavailable.
+// Use the recorded V1 task identity, never a message prefix or the current queue head.
+function trackInboxOwner(state: MutableRelations, event: SessionEventEnvelopeV1, undo: Array<() => void>): void {
+  if (event.eventVersion !== 1 || event.source.ownerPluginId !== "actspace.agent-service") return;
+  if (event.type !== "plugin/actspace.agent-service/task" && event.type !== "plugin/actspace.agent-service/run" &&
+      event.type !== "plugin/actspace.agent-service/queue") return;
+  const data = asRecord(event.data, event.type);
+  const { sessionId, taskId, op } = data;
+  if (typeof sessionId !== "string") return;
+  if (event.type === "plugin/actspace.agent-service/task" && op === "restart" && typeof taskId === "string") {
+    const assign = (id: string) => {
+      const previous = state.noticeOwners.get(id);
+      undo.push(() => { if (previous) state.noticeOwners.set(id, previous); else state.noticeOwners.delete(id); });
+      state.noticeOwners.set(id, { sessionId, taskId });
+    };
+    for (const [id, owner] of state.noticeOwners) {
+      if (owner.sessionId === sessionId && owner.taskId === data.continuationOf) assign(id);
+    }
+    if (data.observe === false && typeof data.messageId === "string") assign(data.messageId);
+  }
+  if (event.type === "plugin/actspace.agent-service/run" || (event.type === "plugin/actspace.agent-service/queue" && op === "recover")) {
+    const previous = state.activeTask;
+    undo.push(() => { state.activeTask = previous; });
+    state.activeTask = op === "start" && typeof taskId === "string" ? { sessionId, taskId } : undefined;
+  }
+}
 
 /** Incremental validator. Atomic batches undo only touched relations, never replay history. */
 export class SessionEventValidator {
@@ -73,6 +111,7 @@ export class SessionEventValidator {
         if (event.seq !== this.nextSeq) throw new SessionError("SESSION_CORRUPT", `Expected seq ${this.nextSeq}, received ${event.seq}.`);
         validateReferences(event);
         const resolution = this.registry.resolve(event);
+        trackInboxOwner(this.relations, event, undo);
         this.nextSeq++;
         if (resolution.kind !== "known") {
           const required = resolution.kind.endsWith("required") && !resolution.kind.endsWith("ignorable");
@@ -113,6 +152,10 @@ export class SessionEventValidator {
     }
   }
 
+  claimableInboxMessageIds(target: "next-step" | "next-turn"): readonly string[] {
+    return claimableInbox(this.relations, target);
+  }
+
   get result(): SessionValidationResult {
     return Object.freeze({ accessState: this.accessState, diagnostics: Object.freeze([...this.diagnostics]), relations: Object.freeze({
       openTurnId: this.relations.openTurnId, openStepId: this.relations.openStepId,
@@ -140,6 +183,7 @@ function relationUndo(state: MutableRelations, dataValue: RuntimeJsonValue): () 
   };
   const saveSet = (set: Set<string>, key: unknown) => { if (typeof key === "string" && !set.has(key)) restores.push(() => { set.delete(key); }); };
   save(state.requests, data.requestId); save(state.tools, data.callId ?? data.toolCallId); save(state.inbox, data.messageId);
+  save(state.noticeOwners, data.messageId);
   save(state.auxiliary, data.attemptId); saveSet(state.auxiliaryIds, data.attemptId);
   saveSet(state.requestIds, data.requestId); saveSet(state.toolIds, data.callId ?? data.toolCallId); saveSet(state.inboxIds, data.messageId); saveSet(state.committedRepairIds, data.repairId);
   return () => { state.openTurnId = turn; state.openStepId = step; state.activeRepairId = repair; state.openAgentRunId = run; restores.forEach(restore => { restore(); }); };
@@ -177,7 +221,7 @@ export function assertSessionCanClose(result: SessionValidationResult): void {
 }
 
 function createRelations(): MutableRelations {
-  return { openTurnId: null, openStepId: null, openAgentRunId: null, auxiliary: new Map(), auxiliaryIds: new Set(), requests: new Map(), tools: new Map(), inbox: new Map(), requestIds: new Set(), toolIds: new Set(), inboxIds: new Set(), activeRepairId: null, committedRepairIds: new Set() };
+  return { openTurnId: null, openStepId: null, openAgentRunId: null, auxiliary: new Map(), auxiliaryIds: new Set(), requests: new Map(), tools: new Map(), inbox: new Map(), noticeOwners: new Map(), requestIds: new Set(), toolIds: new Set(), inboxIds: new Set(), activeRepairId: null, committedRepairIds: new Set() };
 }
 
 function applyRelations(state: MutableRelations, event: SessionEventEnvelopeV1, dataValue: RuntimeJsonValue): void {
@@ -307,19 +351,19 @@ function applyRelations(state: MutableRelations, event: SessionEventEnvelopeV1, 
       if (operation === "enqueue") {
         if (state.inboxIds.has(messageId)) invalid(`Inbox message ${messageId} is duplicated.`);
         state.inboxIds.add(messageId);
-        state.inbox.set(messageId, { status: "pending", target, seq: event.seq });
+        state.inbox.set(messageId, { target, seq: event.seq, staleSteer: target === "next-step" && data.source === "steer" });
       } else if (operation === "claim" || operation === "discard") {
         const item = state.inbox.get(messageId);
-        if (item?.status !== "pending" || item.target !== target) invalid(`Inbox message ${messageId} is not pending for ${target}.`);
+        if (item?.target !== target) invalid(`Inbox message ${messageId} is not pending for ${target}.`);
         if (operation === "claim") {
-          const earliest = [...state.inbox].filter(([, candidate]) => candidate.status === "pending" && candidate.target === target).sort((left, right) => left[1].seq - right[1].seq)[0]?.[0];
+          const [earliest] = claimableInbox(state, target);
           if (earliest !== messageId) invalid(`Inbox ${target} claims must preserve enqueue order.`);
           if (event.surface?.kind !== "append" || surfaceNode(event)?.kind !== "user" || !event.provenance.sourceEventSeqs.includes(item.seq)) invalid("Claimed Inbox input must append a user Surface node citing enqueue.");
-          state.inbox.delete(messageId);
         } else {
           if (event.surface !== null) invalid("Discarded Inbox input cannot enter Surface.");
-          state.inbox.delete(messageId);
         }
+        state.inbox.delete(messageId);
+        state.noticeOwners.delete(messageId);
       } else invalid("Inbox splice operation must be enqueue, claim, or discard.");
       break;
     }

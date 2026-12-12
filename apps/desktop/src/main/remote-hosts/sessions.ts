@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { DEFAULT_AGENT_ID, serverAgentId, type SessionListItem, type SessionListPageInput } from "@actspace/shared";
+import { DEFAULT_AGENT_ID, serverAgentAddress, serverAgentId, type SessionListItem, type SessionListPageInput } from "@actspace/shared";
 import { isDelegatedSession, sideChatParentId } from "@actspace/shared/session-list-page";
 import type { RuntimeSessionProjectionInput, RuntimeSessionListItem } from "@actspace/shared/runtime-v2";
 import { isRecord, type HostConnection } from "@actspace/shared/host-protocol";
@@ -18,7 +18,7 @@ function decorate(item: SessionListItem, host?: HostConnection): SessionListItem
   if (!host) return item;
   const { hostId, name: hostName, state: connectionState } = host;
   return { ...item, hostId, hostName, connectionState, id: remoteSessionKey({ hostId, sessionId: item.id }),
-    ownerAgentId: !item.ownerAgentId || item.ownerAgentId === DEFAULT_AGENT_ID ? serverAgentId(hostId) : item.ownerAgentId,
+    ownerAgentId: serverAgentId(hostId, item.ownerAgentId || DEFAULT_AGENT_ID),
     ...(item.sideChatParentId ? { sideChatParentId: remoteSessionKey({ hostId, sessionId: item.sideChatParentId }) } : {}) };
 }
 
@@ -93,7 +93,9 @@ export function registerSessions(ipc: IpcRegistrar, rpc: DesktopRpc, cache: Remo
   });
   ipc.handle(contract.sessions.create, async (args) => {
     const { hostId = "", agentId, ...input } = args ?? {};
-    const owner = !agentId || (hostId && agentId === serverAgentId(hostId)) ? DEFAULT_AGENT_ID : agentId;
+    const address = agentId ? serverAgentAddress(agentId) : null;
+    if (address && address.hostId !== hostId) throw new Error("实例与目标服务不匹配");
+    const owner = address?.agentId ?? agentId ?? DEFAULT_AGENT_ID;
     const result = await rpc.request("sessions.create", { ...input, agentId: owner }, hostId);
     return page({ sessionId: remoteSessionKey({ hostId, sessionId: result.sessionId }) });
   });

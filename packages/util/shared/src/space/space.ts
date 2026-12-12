@@ -43,6 +43,8 @@ export type SpaceMember = {
  * 但统计的「按 Agent」、库的交付者、看板的完成数都要继续写它的名字。移出时写入，之后不改。
  */
 export type SpaceRemovedMember = {
+  readonly binding?: import("../host-protocol/calls").MemberBinding;
+  readonly address?: import("../host-protocol/calls").InstanceAddress;
   readonly agentId: string;
   /** 它在这个 Space 里的那条工作记录；统计和库靠它找回它的数。 */
   readonly sessionId: string;
@@ -52,6 +54,17 @@ export type SpaceRemovedMember = {
 };
 
 export type SpaceMemberWorktree = { readonly path: string; readonly branch: string; readonly baseBranch: string };
+
+/** No local session. Only address.sessionId names the eventual execution session. */
+export type RemoteSpaceMember = SpaceMember & {
+  readonly location: "server";
+  readonly sessionId: "";
+  readonly address: import("../host-protocol/calls").InstanceAddress;
+  readonly binding: import("../host-protocol/calls").MemberBinding;
+  readonly permissionMode: PermissionMode;
+  readonly permissionVersion: number;
+  readonly serverMode: "agent" | "hand";
+};
 
 export type SpaceCoordinator = {
   /** 协调 Agent 的工作记录（会话 id）。 */

@@ -107,8 +107,8 @@ export class AgentRoster implements RosterService, ServerAgentRoster {
     const agent = await this.get(agentId);
     if (!agent) return null;
     const [config, spaces, recentSessions] = await Promise.all([
-      agentId === DEFAULT_AGENT_ID ? { bundles: [], contextFiles: [] } : this.options.configOf?.(agentId) ?? { bundles: [], contextFiles: [] },
-      this.options.spacesOf?.(agentId) ?? [], this.sessionsOf(agentId, { limit: 20 }),
+      agent.server || agentId === DEFAULT_AGENT_ID ? { bundles: [], contextFiles: [] } : this.options.configOf?.(agentId) ?? { bundles: [], contextFiles: [] },
+      this.options.spacesOf?.(agentId) ?? [], agent.server ? [] : this.sessionsOf(agentId, { limit: 20 }),
     ]);
     return { agent, config, spaces, recentSessions };
   }
@@ -257,7 +257,7 @@ export class AgentRoster implements RosterService, ServerAgentRoster {
   async #remove(agentId: string): Promise<void> {
     assertAgentId(agentId);
     if (!this.#agents.has(agentId)) return;
-    // A server Agent goes only with its server (removeServerAgent / sync), never through the ordinary delete.
+    // Only a complete publication snapshot can remove an imported instance.
     assertMutable(this.#require(agentId));
     // Remove only this Agent's configuration; the shared bundle pool and all session ownership remain intact. A server Agent has no config directory.
     await removeAgentConfig(this.options.dataRoot, agentId);

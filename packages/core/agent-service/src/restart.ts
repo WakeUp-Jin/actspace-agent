@@ -1,6 +1,6 @@
 import type { SessionEventEnvelopeV1 } from "@actspace/session-journal";
 import type { SessionHandle } from "@actspace/session-persistence";
-import { isBackgroundWake, type RuntimeJsonValue } from "@actspace/shared/runtime-v2";
+import { isBackgroundWake, type RunOutcome, type RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import { QUEUE_EVENT, RUN_EVENT, TASK_EVENT, validateSchedulingEvent, type TaskEvent } from "./task-events.js";
 
 type Restart = Extract<TaskEvent, { op: "restart" }>;
@@ -29,7 +29,11 @@ export function fields(data: RuntimeJsonValue): Readonly<Record<string, RuntimeJ
   return data && typeof data === "object" && !Array.isArray(data) ? data as Readonly<Record<string, RuntimeJsonValue>> : {};
 }
 
-function cancelRestart(state: State, taskId: string) {
+export function canRestart(attempt: number, outcome: RunOutcome): boolean {
+  return outcome === "interrupted" && attempt < 3;
+}
+
+function retireRestart(state: State, taskId: string) {
   state.queuedWakes.delete(taskId);
   const pending = state.pending.get(taskId);
   if (pending) state.unsent.delete(pending.messageId);
@@ -56,7 +60,7 @@ export function restartState(session: SessionHandle): State {
         case "stop":
           state.stopped.set(d.runId, d.taskId);
           state.paused = "manual";
-          cancelRestart(state, d.taskId);
+          retireRestart(state, d.taskId);
           break;
         case "resume":
           // A wake accepted together with its resume is not user intervention.
@@ -65,7 +69,11 @@ export function restartState(session: SessionHandle): State {
           break;
         case "recover":
           state.recovering = true;
-          if (state.active) { state.interrupted = state.active; state.active = undefined; }
+          if (state.active) {
+            if (state.activeTask && !canRestart(state.attempt, "interrupted")) retireRestart(state, state.activeTask);
+            state.interrupted = state.active;
+            state.active = undefined;
+          }
           break;
         case "restart":
           state.pending.set(d.taskId, d);
@@ -73,7 +81,7 @@ export function restartState(session: SessionHandle): State {
           for (const [id, owner] of state.notices) if (owner === d.continuationOf) state.notices.set(id, d.taskId);
           if (!d.observe) state.unsent.set(d.messageId, d.taskId);
           break;
-        case "cancel": cancelRestart(state, d.taskId); break;
+        case "cancel": retireRestart(state, d.taskId); break;
         case "start":
           state.activeTask = d.taskId;
           state.activeWake = state.queuedWakes.delete(d.taskId) || state.pending.has(d.taskId);
@@ -85,7 +93,7 @@ export function restartState(session: SessionHandle): State {
         case "finish":
           if (d.outcome === "completed") state.wakeFailures = 0;
           else if (state.activeWake && d.outcome !== "interrupted" && !state.stopped.has(d.runId)) state.wakeFailures++;
-          if (d.outcome === "cancelled" && state.activeTask) cancelRestart(state, state.activeTask);
+          if (state.activeTask && !canRestart(state.attempt, d.outcome)) retireRestart(state, state.activeTask);
           if (d.outcome === "interrupted") { state.interrupted = d.runId; state.recovering = true; }
           else {
             state.attempt = 0; state.interrupted = undefined;
@@ -95,7 +103,7 @@ export function restartState(session: SessionHandle): State {
           break;
         case "operation-finish":
           if (d.outcome !== "completed") state.paused ||= d.outcome === "failed" ? "failure" : "manual";
-          if (d.outcome === "cancelled") cancelRestart(state, d.taskId);
+          retireRestart(state, d.taskId);
           break;
       }
     } else if (event.type === "agent/inbox/spliced") {

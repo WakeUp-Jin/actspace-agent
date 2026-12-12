@@ -1,6 +1,6 @@
 import { BUILTIN_ENGINE_AGENT_IDS, DEFAULT_AGENT_ID } from "@actspace/shared";
 import { fromAgent, recorded, selection, stricter, type ModelPolicy } from "./model-selection.js";
-import { coreEvent, type TaskConfiguration, type TaskRecord, taskOperation } from "@actspace/shared/runtime-v2";
+import { coreEvent, isBackgroundWake, type TaskConfiguration, type TaskRecord, taskOperation } from "@actspace/shared/runtime-v2";
 import { randomUUID } from "node:crypto";
 import { AgentService, type AgentServicePorts, type ExecutionConfiguration, type TaskSnapshot } from "@actspace/agent-service";
 import type { HarnessLease } from "@actspace/boot";
@@ -106,7 +106,8 @@ export class ManagedRuns {
       const callId = task && memberCallsOf(session)?.pending.get(task.taskId)?.callId;
       // Rechecked before and after acquiring the Harness. An expired deadline settles
       // the pending task as cancelled without starting an Agent.
-      if (task && !policy?.admit(binding, snapshot.sessionId, callId)) return { mode: "agent", deadline: 0 };
+      if (task && (owner !== binding.agentId || (!callId && !isBackgroundWake(task.content)) ||
+        !policy?.admit(binding, snapshot.sessionId, callId))) return { mode: "agent", deadline: 0 };
       current = stricter(snapshot.permissionMode, stricter(current, policy?.ceiling(binding) ?? "default"));
     }
     const config = { ...this.#settings.get(snapshot.sessionId), mode: snapshot.agentMode ?? "agent", permissionMode: current };
