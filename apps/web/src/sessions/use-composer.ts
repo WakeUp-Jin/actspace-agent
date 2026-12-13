@@ -84,7 +84,7 @@ export class ComposerController {
   }
 
   async setModel(modelId: string | null): Promise<void> {
-    const result = await this.#command({ op: "configure", configuration: modelId === null ? {} : { model: modelId } });
+    const result = await this.#command({ op: "configure", configuration: { model: modelId } });
     if (result.error) throw new Error(result.error);
   }
 }
