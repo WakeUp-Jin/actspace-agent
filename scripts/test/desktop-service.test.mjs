@@ -295,7 +295,7 @@ test("desktop owns the directory until its parent disconnects", { timeout: 30000
   assert.ok(!logs().includes(token));
 });
 
-test("service distribution runs the SQLite statistics worker and native esbuild", { timeout: 15000 }, async t => {
+test("service distribution runs the SQLite statistics worker and the plugin TypeScript compiler", { timeout: 15000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "actspace-service-assets-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const runtime = createRequire(createRequire(cli).resolve("@actspace/runtime"));
@@ -307,8 +307,8 @@ test("service distribution runs the SQLite statistics worker and native esbuild"
     assert.equal(reply.id, "sync");
     assert.equal(reply.ok, true, reply.error);
   } finally { await worker.terminate(); }
-  const esbuild = runtime("esbuild");
-  try {
-    assert.match((await esbuild.transform("const x: number = 2", { loader: "ts" })).code, /const x = 2/);
-  } finally { esbuild.stop(); }
+  const pluginManager = createRequire(runtime.resolve("@actspace/plugin-manager"));
+  const ts = pluginManager("typescript");
+  const result = ts.transpileModule("const x: number = 2", { compilerOptions: { target: ts.ScriptTarget.ES2022 } });
+  assert.match(result.outputText, /const x = 2/);
 });

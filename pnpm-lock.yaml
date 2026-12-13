@@ -1552,9 +1552,6 @@ importers:
       '@actspace/workspace':
         specifier: workspace:*
         version: link:../../workspace/workspace
-      esbuild:
-        specifier: 0.28.2
-        version: 0.28.2
     devDependencies:
       '@actspace/harness-repo':
         specifier: workspace:*
@@ -1565,6 +1562,9 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.2
+      esbuild:
+        specifier: 0.28.2
+        version: 0.28.2
       typescript:
         specifier: 'catalog:'
         version: 5.9.3

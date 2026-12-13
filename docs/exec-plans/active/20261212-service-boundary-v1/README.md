@@ -72,7 +72,7 @@
 | D | `pnpm --filter @actspace/agent-host --filter @actspace/tool-space --filter @actspace/tool-space-remote test`、`pnpm check:packages` | 登记唯一，缺能力拒绝，撤订、会话和回程独立 |
 | E | `pnpm typecheck`、`pnpm build`、`pnpm --filter @actspace/desktop test`、`pnpm test:agent-host:process`、`pnpm package:desktop`、`pnpm dev:log` | 实开 Electron 验握手、工具进度、流式重连、25 MiB 图片分块、审批、旧代理观察、退出无残留 |
 
-E 仅验 ad-hoc 包。跑 `codesign --verify --deep --strict`，验握手、SQLite、esbuild、断管、恢复、回环列表、增量和面板。B、C 查进程身份及后台残留。
+E 仅验 ad-hoc 包。跑 `codesign --verify --deep --strict`，验握手、SQLite、插件 TypeScript 编译、断管、恢复、回环列表、增量和面板。B、C 查进程身份及后台残留。
 
 E 另跑 `pnpm test`、`pnpm check:hot-path-reads`、`pnpm check:scale-tests`、`pnpm check:docs`。
 

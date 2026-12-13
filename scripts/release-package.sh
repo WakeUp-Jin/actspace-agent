@@ -203,13 +203,11 @@ case "${platform}" in
         || true
     fi
     packaged_service="${packaged_app}/Contents/Resources/app/service"
-    service_binary="$(node "${repo_root}/scripts/verify-service-package.mjs" "${packaged_service}")"
+    node "${repo_root}/scripts/verify-service-package.mjs" "${packaged_service}"
     packaged_nono="${packaged_app}/Contents/Resources/app/${nono_relative}"
     packaged_python="${packaged_app}/Contents/Resources/app/${python_runtime_relative}"
     if [[ -n "${mac_codesign_identity}" ]]; then
       # --deep does not reach loose executables under Resources.
-      codesign --force --options runtime --timestamp --sign "${mac_codesign_identity}" "${service_binary}"
-      codesign --verify --strict --verbose=2 "${service_binary}"
       codesign --force --options runtime --timestamp --sign "${mac_codesign_identity}" "${packaged_nono}"
       # Likewise every Mach-O in the Python runtime: extension modules and dylibs first, then the interpreter with
       # the entitlements cffi / ctypes need under the hardened runtime.
@@ -222,8 +220,6 @@ case "${platform}" in
       signed=true
       signature="developer-id"
     elif is_truthy "${mac_ad_hoc_sign}"; then
-      codesign --force --sign - --timestamp=none "${service_binary}"
-      codesign --verify --no-strict --verbose=2 "${service_binary}"
       # Re-seal Electron's nested bundles. Keep the original nono signature in Resources.
       for component in "${packaged_app}"/Contents/Frameworks/*.framework "${packaged_app}"/Contents/Frameworks/*.app; do
         codesign --force --deep --sign - --timestamp=none "${component}"
