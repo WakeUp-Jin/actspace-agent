@@ -10,11 +10,11 @@ const at = (year: number, month: number, day: number, hour = 12): Date => new Da
 const NOW = at(2026, 12, 6);
 
 describe("统计的数字写法", () => {
-  it("花费：和设置页同一套美元写法；有请求缺定价写「部分未知」，不给偏小的数", () => {
+  it("花费：和设置页同一套美元写法；有请求缺定价写「-」，不给偏小的数", () => {
     expect(costText(usage({ costUsd: 18.42 }))).toBe("$18.42");
     expect(costText(usage({ costUsd: 0.004 }))).toBe("<$0.01");
     expect(costText(usage({ costUsd: 0 }))).toBe("$0.00");
-    expect(costText(usage({ costUsd: 3.2, unknownCostRequestCount: 2 }))).toBe("部分未知");
+    expect(costText(usage({ costUsd: 3.2, unknownCostRequestCount: 2 }))).toBe("-");
   });
 
   it("缓存命中：缓存读 ÷（未缓存输入 + 缓存读 + 缓存写）；没有输入时没有这个数", () => {
@@ -126,12 +126,12 @@ describe("工具、模型", () => {
     expect(rows.map((row) => row.name)).toEqual(["Claude Opus 5.5", "gpt-9"]);
   });
 
-  it("模型行：花费按美元写；有请求缺定价写「部分未知」", () => {
+  it("模型行：花费按美元写；有请求缺定价写「-」", () => {
     const rows = modelRows([
       { model: "A", requestCount: 3, costUsd: 10, unknownCostRequestCount: 0 },
       { model: "B", requestCount: 3, costUsd: 5, unknownCostRequestCount: 1 },
     ]);
-    expect(rows.map((row) => [row.name, row.value, row.percent])).toEqual([["A", "$10.00", 100], ["B", "部分未知", 50]]);
+    expect(rows.map((row) => [row.name, row.value, row.percent])).toEqual([["A", "$10.00", 100], ["B", "-", 50]]);
   });
 });
 

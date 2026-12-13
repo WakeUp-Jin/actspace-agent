@@ -54,7 +54,8 @@ test('real Host shares approval decisions across devices and exposes immutable t
   try {
     await start();
     const first = await connect(port, (await management('pair')).code), second = await connect(port, (await management('pair')).code); clients.push(first, second);
-    const sessionId = (await first.call('sessions.create', { workspaceId: 'main' })).sessionId;
+    // The fixture counts task requests. A named session needs no background title request.
+    const sessionId = (await first.call('sessions.create', { workspaceId: 'main', title: 'tools fixture' })).sessionId;
     const events = []; second.subscribe(event => events.push(event));
     await second.call('sessions.observe', { sessionId });
     await first.call('tasks.submit', { sessionId, submissionId: 'tools', content: 'Run the fixture command' });

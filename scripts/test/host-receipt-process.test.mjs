@@ -63,7 +63,8 @@ test('lost submission receipt plus Host crash retains one submission and continu
     };
     const first = new HostClient(transport); clients.push(first);
     await first.authenticate({ code: (await management('pair')).code, name: 'lost receipt fixture' });
-    const sessionId = (await first.call('sessions.create', { workspaceId: 'main' })).sessionId;
+    // The fixture counts task requests. A named session needs no background title request.
+    const sessionId = (await first.call('sessions.create', { workspaceId: 'main', title: 'receipt fixture' })).sessionId;
     await assert.rejects(first.call('tasks.submit', { sessionId, submissionId: 'uncertain', content: 'only one accepted task' }), /connection lost/i);
     for (let i = 0; i < 200 && requests < 1; i++) await pause(25);
     assert.equal(requests, 1);

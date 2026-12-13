@@ -1,4 +1,4 @@
-import type { ModelConnectionPort, ResolvedModelConnection } from "@actspace/shared";
+import type { ModelConnectionPort, ResolvedModelConnection, ModelPricingBinding } from "@actspace/shared";
 import type { ServiceSettingsV4 } from "@actspace/shared/host-protocol";
 import type { ServiceSettings } from "@actspace/settings";
 import { effectiveModelDefinitions } from "@actspace/llm-service";
@@ -6,7 +6,10 @@ import type { PiAiModelFacts } from "@actspace/llm-pi-ai";
 
 export type ModelSettings = Pick<ServiceSettings, "current" | "read" | "prepareModels">;
 /** Effective model facts (user override > provider facts > catalog) for one published model. Unknown stays null / undefined. */
-export type HostModelFacts = PiAiModelFacts;
+export type HostModelFacts = {
+  readonly modelFacts: PiAiModelFacts;
+  readonly pricing: ModelPricingBinding;
+};
 export function connectionTable({ models }: ServiceSettingsV4, read: (id: string) => string | undefined) {
   const byKey = new Map<string, ResolvedModelConnection>();
   const facts = new Map<ResolvedModelConnection, HostModelFacts>();
@@ -22,9 +25,18 @@ export function connectionTable({ models }: ServiceSettingsV4, read: (id: string
     const proxyUrl = connection.proxy.enabled ? connection.proxy.url : undefined;
     const entry = Object.freeze({ model: def.apiModel, provider: id, api: connection.protocol ?? def.api, baseUrl: connection.baseUrl,
       apiKey, ...(authScheme ? { authScheme } : {}), ...(proxyUrl ? { proxyUrl } : {}) });
-    facts.set(entry, { contextWindow: def.contextWindow ?? null, maxTokens: def.maxTokens ?? null,
-      ...(def.effective?.sources.input === "unknown" ? {} : { input: def.effective?.input ?? def.capabilities.input }),
-      ...(def.effective?.thinking ? { reasoning: def.effective.thinking.levels.length > 0 } : {}) });
+    facts.set(entry, {
+      pricing: {
+        providerId: def.provider, connectionId: id, modelKey: def.key, multiplier: def.effective?.multiplier,
+        configured: def.effective?.rates ?? undefined, configuredByUser: def.effective?.sources.rates === "user",
+        unsupportedBilling: def.effective?.ratesUnsupported,
+      },
+      modelFacts: {
+        contextWindow: def.contextWindow ?? null, maxTokens: def.maxTokens ?? null,
+        ...(def.effective?.sources.input === "unknown" ? {} : { input: def.effective?.input ?? def.capabilities.input }),
+        ...(def.effective?.thinking ? { reasoning: def.effective.thinking.levels.length > 0 } : {}),
+      },
+    });
     byKey.set(def.key, entry);
     byKey.set(id + "/" + def.apiModel, entry);
   }

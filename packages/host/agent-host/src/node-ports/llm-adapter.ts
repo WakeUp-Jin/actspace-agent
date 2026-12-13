@@ -1,5 +1,5 @@
 import { BUILTIN_MODEL_CATALOG } from "@actspace/shared/model-catalog-data";
-import { resolveModelPricing } from "@actspace/shared";
+import { resolveModelPricing, type ModelPricingBinding } from "@actspace/shared";
 import type { LlmAdapter, LlmAdapterDispatchInput, LlmAdapterPrepareInput, LlmPreparedAdapterCall, LlmStreamSource, LlmStreamEvent } from "@actspace/llm-service";
 import type { PiAiModelFacts, PiAiWireRoute } from "@actspace/llm-pi-ai";
 import { DeepSeekFileUploader, PiAiAdapter } from "@actspace/llm-pi-ai";
@@ -21,11 +21,15 @@ export class NodeLlmAdapter implements LlmAdapter {
   constructor(private readonly options: { readonly mock: boolean; readonly model?: string; readonly provider: NodePiAiProvider; readonly readArtifact: (sessionId: string, artifactId: string) => Promise<{ readonly bytes: Uint8Array; readonly mediaType: string }> }) {}
 
   /** The adapter is pooled across settings changes, so effective model facts arrive per call, not per instance. */
-  prepare(input: LlmAdapterPrepareInput, modelFacts?: PiAiModelFacts): LlmPreparedAdapterCall {
+  prepare(input: LlmAdapterPrepareInput, modelFacts?: PiAiModelFacts, pricing?: ModelPricingBinding): LlmPreparedAdapterCall {
     if (this.options.mock) return { request: input.request, dispatch: ({ signal }) => Promise.resolve(mockStream(signal)) };
     const apiModel = this.options.model ?? input.request.model;
     const engineOptions = {
-      pricing: resolveModelPricing(BUILTIN_MODEL_CATALOG, { providerId: this.options.provider.providerId, apiModel, modelKey: input.request.model, baseUrl: this.options.provider.baseUrl }),
+      // Snapshot this model once per prepared call, independent of session length. Retries reuse it.
+      pricing: resolveModelPricing(BUILTIN_MODEL_CATALOG, {
+        ...(pricing ?? { providerId: this.options.provider.providerId, modelKey: input.request.model }),
+        apiModel, baseUrl: this.options.provider.baseUrl,
+      }),
       route: this.options.provider.route,
       providerId: this.options.provider.providerId,
       modelId: this.options.model,

@@ -9,12 +9,12 @@ import { modelLabelOf } from "../roster/agent-model-options";
 
 const DAY_MS = 86_400_000;
 const REMOVED_FALLBACK_NAME = "已移出的成员";
-/** 有请求缺定价时的写法（文案规范 §5）：不给偏小的数。 */
-export const PARTIAL_UNKNOWN = "部分未知";
+/** Space 统计中，有请求缺定价时用半角连字符占位。 */
+export const PARTIAL_UNKNOWN = "-";
 
 // ---------- 数字 ----------
 
-/** 花费：有请求缺定价时写「部分未知」；否则和设置页一样的美元写法。 */
+/** 花费：有请求缺定价时写「-」；否则和设置页一样的美元写法。 */
 export function costText(usage: Pick<SpaceStatsUsage, "costUsd" | "unknownCostRequestCount">): string {
   return usage.unknownCostRequestCount > 0 ? PARTIAL_UNKNOWN : fmtUsd(usage.costUsd);
 }
