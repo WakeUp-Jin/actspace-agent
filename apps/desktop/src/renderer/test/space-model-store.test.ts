@@ -153,6 +153,27 @@ describe("现状加载", () => {
   });
 });
 
+describe("库的连续重读", () => {
+  it("连着读两次，先发出的慢结果晚到也不覆盖后发出的新结果", async () => {
+    const first = deferred<never[]>();
+    const second = deferred<never[]>();
+    const old = { path: "/w/a.md", name: "a.md" } as never;
+    const fresh = [old, { path: "/w/b.md", name: "b.md" } as never];
+    const library = vi.fn().mockReturnValueOnce(Promise.resolve([])).mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    const h = harness({ library });
+    h.open();
+    h.handlers().onSnapshot(makeDetail([]));
+    await flush();
+    h.store.reloadLibrary();
+    h.store.reloadLibrary();
+    second.resolve(fresh as never[]);
+    await flush();
+    first.resolve([old] as never[]);
+    await flush();
+    expect(h.store.getState().library).toEqual({ status: "ready", value: fresh });
+  });
+});
+
 describe("推送合并", () => {
   const ready = async (h: ReturnType<typeof harness>, members = [makeMember("fe")]) => {
     h.open();

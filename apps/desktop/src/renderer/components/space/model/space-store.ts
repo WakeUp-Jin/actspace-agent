@@ -196,7 +196,12 @@ export function createSpaceStore(spaceId: string, api: SpaceStoreApi = defaultSp
       patchModel((m) => ({ ...m, messages: { status: "ready", value: merged }, nextBefore: part.value.nextBefore }));
     } else patchModel((m) => ({ ...m, messages: part }));
   });
-  const loadLibrary = () => loadPart(() => api.library(spaceId), (part) => patchModel((m) => ({ ...m, library: part })));
+  // 库会连着读几次（进标签、每一轮结果）：只认最后一次发出的读取，旧的慢结果不覆盖新的。
+  let libraryRequest = 0;
+  const loadLibrary = () => {
+    const request = ++libraryRequest;
+    loadPart(() => api.library(spaceId), (part) => { if (request === libraryRequest) patchModel((m) => ({ ...m, library: part })); });
+  };
   const loadSubscriptions = () => loadPart(() => api.subscriptions(spaceId), (part) => patchModel((m) => ({ ...m, subscriptions: part })));
   /** 静默重读订阅列表：成功才替换，失败保持现有列表（不把好好的列表变成读取失败）。 */
   const refreshSubscriptions = (): void => {

@@ -1,21 +1,23 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { SpaceModel } from "../components/space/model/space-store";
+import type { SpaceLiveEvent, SpaceModel } from "../components/space/model/space-store";
 import { COORD_TAB } from "../components/space/model/space-selectors";
 import { clearSpaceToast } from "../components/space/toast/space-toast";
 import { LibraryPanel } from "../components/space/panel/LibraryPanel";
-import { NOW, SPACE_ID, iso, makeDetail, makeMember, makeModel, ready } from "./space-panel-fixtures";
+import { COORD, NOW, SPACE_ID, agent, iso, makeDetail, makeEntry, makeMember, makeModel, ready } from "./space-panel-fixtures";
 
 const h = vi.hoisted(() => ({
   model: null as unknown as SpaceModel,
   actions: { retry: vi.fn(), reloadLibrary: vi.fn() },
   reveal: vi.fn(async (_spaceId: string, _path: string) => {}),
   toasts: [] as string[],
+  live: null as null | ((event: SpaceLiveEvent) => void),
 }));
 vi.mock("../components/space/model/space-store-registry", () => ({
   useSpaceModel: () => h.model,
   useSpaceStoreActions: () => h.actions,
+  useSpaceLive: (_spaceId: string, listener: (event: SpaceLiveEvent) => void) => { h.live = listener; },
 }));
 vi.mock("../api/spaces", async (importOriginal) => ({ ...(await importOriginal<typeof import("../api/spaces")>()), revealSpaceLibraryFile: h.reveal }));
 vi.mock("../components/space/toast/space-toast", () => ({ notifySpace: (text: string) => { h.toasts.push(text); }, clearSpaceToast: () => {} }));
@@ -43,6 +45,7 @@ beforeEach(() => {
   h.actions.retry.mockClear();
   h.reveal.mockClear();
   h.toasts.length = 0;
+  h.live = null;
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -116,5 +119,15 @@ describe("LibraryPanel", () => {
     render(<LibraryPanel spaceId={SPACE_ID} tabKey={COORD_TAB} />);
     expect(screen.getByText("report.md")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /添加/ })).not.toBeInTheDocument();
+  });
+
+  it("开着的时候成员交回一轮结果（result 通知）就再读一次；其他消息不读", () => {
+    render(<LibraryPanel spaceId={SPACE_ID} tabKey={COORD_TAB} />);
+    h.actions.reloadLibrary.mockClear();
+    act(() => h.live?.({ type: "message", entry: makeEntry({ kind: "agent", from: COORD, to: [agent("fe")] }) }));
+    act(() => h.live?.({ type: "board", change: {} as never }));
+    expect(h.actions.reloadLibrary).not.toHaveBeenCalled();
+    act(() => h.live?.({ type: "message", entry: makeEntry({ kind: "result", from: agent("fe"), to: [COORD], outcome: "done" }) }));
+    expect(h.actions.reloadLibrary).toHaveBeenCalledTimes(1);
   });
 });
