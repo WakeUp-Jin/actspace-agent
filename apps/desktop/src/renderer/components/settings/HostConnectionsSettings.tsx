@@ -61,7 +61,7 @@ export function HostConnectionsSettings({ onCreateHostSession, expandHostId = nu
               onToggleEnabled={(connectionId, enabled) => void perform(() => hostsApi.setHandEnabled({ connectionId, enabled }))}
               onReconnect={(id) => void perform(() => hostsApi.reconnect(id))}
               onRemove={(id) => void perform(() => hostsApi.remove(id))}
-              onModelChanged={() => Promise.all([hostDirectory.refresh(), handDirectory.refresh()])}
+              onModelChanged={() => Promise.all([hostDirectory.refresh(), handDirectory.refresh()]).then(() => hostDirectory.redescribe(host.hostId))}
               autoExpand={expandHostId !== null && expandHostId === host.hostId}
               onAutoExpanded={onExpanded}
               autoOpenModel={openModelConnectionId === host.id}

@@ -2,11 +2,14 @@ import { useEffect, useState } from "react";
 import type { HostConnection } from "@actspace/shared/host-protocol";
 import type { HostModelFailure, HostModelSourceView, RemoteHandView } from "@actspace/shared";
 import { hostsApi } from "../../../api/hosts";
+import { defaultModelName, useHostDirectory, type HostDirectorySnapshot } from "../../../target/host-directory";
 import { Button } from "../../ui/Button";
 import { HostModelSourcePicker } from "./HostModelSourcePicker";
 import { HostModelSteps } from "./HostModelSteps";
 import { draftToSource, initialDraft, type ModelDraft } from "./host-model-draft";
 import type { useHostModelChange } from "./use-host-model-change";
+
+const selectDescriptions = (snapshot: HostDirectorySnapshot) => snapshot.descriptions;
 
 export type HostModelChange = ReturnType<typeof useHostModelChange>;
 
@@ -38,7 +41,8 @@ export function HostModelEditor({ host, view, change }: { host: HostConnection; 
   }, []);
 
   const hasModel = view?.role === "agent";
-  const modelName = view?.firstModel ?? "模型";
+  // 移除的目标是服务当前的默认绑定（host.describe 的 defaultModel），不是手视图列表的第一项；没读到就不写名字。
+  const modelName = defaultModelName(useHostDirectory(selectDescriptions)[host.hostId]);
   const { phase, progress, failure } = change;
   const source = draft && sources ? draftToSource(draft, sources) : null;
 
@@ -56,7 +60,7 @@ export function HostModelEditor({ host, view, change }: { host: HostConnection; 
       ) : null}
       {phase === "confirmRemove" ? (
         <>
-          <p role="alert" className="rounded-act-md bg-danger-soft px-3 py-2 text-act-sm text-on-danger">移除 {modelName}，{host.name} 回到「手」</p>
+          <p role="alert" className="rounded-act-md bg-danger-soft px-3 py-2 text-act-sm text-on-danger">移除{modelName ? ` ${modelName}` : "默认模型"}，{host.name} 回到「手」。只清除默认绑定，模型连接和凭据保留。</p>
           <div className="flex items-center gap-2">
             <Button variant="secondary" onClick={change.cancelRemove}>取消</Button>
             <Button variant="danger-solid" onClick={() => { void change.apply(null); }}>移除</Button>

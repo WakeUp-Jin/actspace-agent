@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HostConnection } from "@actspace/shared/host-protocol";
-import { createHostDirectory, type HostDescription, type HostDirectorySource } from "../target/host-directory";
+import { createHostDirectory, defaultModelName, type HostDescription, type HostDirectorySource } from "../target/host-directory";
 
 const host = (hostId: string, state: HostConnection["state"] = "connected"): HostConnection =>
   ({ id: hostId, hostId, name: hostId, endpoint: { kind: "wss", url: `wss://${hostId}` }, state });
@@ -155,5 +155,45 @@ describe("HostDirectory", () => {
     await flush();
     expect(directory.getSnapshot()).toMatchObject({ loaded: true, listError: "bridge down" });
     off();
+  });
+  it("re-describes a connected Host after its models change, and keeps only the last describe when results arrive out of order", async () => {
+    const fake = fakeSource([host("a"), host("b", "offline")]);
+    const directory = createHostDirectory(fake.source);
+    const off = directory.subscribe(() => {});
+    await flush();
+    expect(defaultModelName(directory.getSnapshot().descriptions.a)).toBe("m");
+
+    const pro: HostDescription = { ...description(), models: [{ id: "f", name: "Flash" }, { id: "p", name: "Pro" }], defaultModel: "p" };
+    fake.source.describe.mockResolvedValueOnce(pro);
+    fake.event({ hostId: "a", event: { value: { kind: "settingsChanged", payload: { changedNamespaces: ["models"] } } } } as never);
+    await flush();
+    expect(fake.source.describe).toHaveBeenCalledTimes(2);
+    expect(defaultModelName(directory.getSnapshot().descriptions.a)).toBe("Pro");
+
+    // 别的命名空间变了、没连上的 Host：不重读。
+    fake.event({ hostId: "a", event: { value: { kind: "settingsChanged", payload: { changedNamespaces: ["skills"] } } } } as never);
+    directory.redescribe("b");
+    await flush();
+    expect(fake.source.describe).toHaveBeenCalledTimes(2);
+
+    // 先发的慢、后发的快：只认后发的。
+    let slow: (value: HostDescription) => void = () => undefined;
+    fake.source.describe.mockImplementationOnce(() => new Promise<HostDescription>((resolve) => { slow = resolve; }));
+    directory.redescribe("a");
+    fake.source.describe.mockResolvedValueOnce({ ...pro, models: [{ id: "p", name: "Pro" }, { id: "x", name: "Max" }], defaultModel: "x" });
+    directory.redescribe("a");
+    await flush();
+    slow({ ...pro, defaultModel: "f" });
+    await flush();
+    expect(defaultModelName(directory.getSnapshot().descriptions.a)).toBe("Max");
+    off();
+  });
+
+  it("defaultModelName reads the default binding by full id, never the first item", () => {
+    const models = [{ id: "f", name: "Flash" }, { id: "p", name: "Pro" }];
+    expect(defaultModelName({ models, defaultModel: "p" })).toBe("Pro");
+    expect(defaultModelName({ models, defaultModel: "gone" })).toBe("gone");
+    expect(defaultModelName({ models, defaultModel: "" })).toBeNull();
+    expect(defaultModelName(undefined)).toBeNull();
   });
 });
