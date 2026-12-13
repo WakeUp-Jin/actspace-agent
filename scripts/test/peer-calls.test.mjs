@@ -417,7 +417,7 @@ test("binding role and archive receipts preserve the running head, close the que
 });
 
 test("versioned local approval sync and reverse permission writes share a serial order", async t => {
-  const { a,b,binding,make,exec,pairingId,request } = await setup(t);
+  const { a,b,binding,make,exec,request } = await setup(t);
   const caller = a.service.calls, target = b.service.calls;
   caller.submit(make("active"),[]);
   await caller.flush();
