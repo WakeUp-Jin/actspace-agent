@@ -1,6 +1,11 @@
 {
   "entries": [
     {
+      "path": "借用 Bash 的资源提取与实时卡片脚本识别",
+      "source": "packages/util/shared/src/runtime-v2/script-command.ts",
+      "tests": ["packages/core/runtime/src/test/hand-bash.scale.test.ts", "apps/desktop/src/main/test/hand-bash.scale.test.ts"]
+    },
+    {
       "path": "Space 消息投递（给成员会话放信并叫醒）",
       "source": "packages/space/space/src/service.ts",
       "tests": ["packages/space/space/src/test/delivery.scale.test.ts"]
