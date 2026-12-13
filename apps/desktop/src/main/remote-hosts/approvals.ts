@@ -41,7 +41,7 @@ export function resourceInput(request: ApprovalRequest): Input {
   return { args: {
     ...fields,
     ...(request.origin && !fields.path && ["list_directory", "grep", "glob"].includes(name) ? { path: "[REDACTED]" } : {}),
-    ...(name === "bash" ? { command: request.handCommand ?? "", justification, ...(process?.cwd ? { cwd: process.cwd } : {}) } : {}),
+    ...(name === "bash" ? { command: request.handCommand ?? "", intent: request.handIntent, justification, ...(process?.cwd ? { cwd: process.cwd } : {}) } : {}),
   } };
 }
 

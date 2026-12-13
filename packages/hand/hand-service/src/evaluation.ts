@@ -3,7 +3,7 @@ import {
   HAND_EVALUATION_TTL_MS, type HandCallParams, type HandEvaluateParams, type HandEvaluateResult,
 } from "@actspace/shared/host-protocol";
 import { canonicalJson, handCommandPreview, redactToolText, redactToolValue, type NormalizedToolDefinition, type ToolAdmission } from "@actspace/tool-runtime";
-import type { ApprovalRequest, ApprovalResourceSummary, GrantSelector, PermissionMode } from "@actspace/shared/runtime-v2";
+import { handIntentPreview, type ApprovalRequest, type ApprovalResourceSummary, type GrantSelector, type PermissionMode } from "@actspace/shared/runtime-v2";
 
 export type Ceiling = (() => PermissionMode) & { readonly localHostId?: string; readonly remoteHostId?: string };
 type Issued = Exclude<HandEvaluateResult, { decision: "deny" }>;
@@ -96,13 +96,20 @@ export function evaluateAction(
     evaluationId: randomUUID(), digest, workspaceRoot: context.workspaceRoot,
     arguments: args, expiresAt: Date.now() + HAND_EVALUATION_TTL_MS,
   };
-  if (action.decision === "allow") return { ...evaluation, decision: "allow" };
+  if (action.decision === "allow") {
+    if (toolName !== "bash") return { ...evaluation, decision: "allow" };
+    const { intent: _, ...rest } = args;
+    return { ...evaluation, arguments: rest, decision: "allow" };
+  }
   const fields = handApprovalFields({ reasons: action.reasons, resources: summaries, grantSuggestions: suggestions });
   return {
     ...evaluation, decision: "ask", noSandbox: !context.sandbox,
     // Only an ask exposes a bounded preview to the caller's human or model reviewer.
-    ...(toolName === "bash" && typeof action.args.command === "string"
-      ? { arguments: { ...args, command: handCommandPreview(action.args.command) } } : {}),
+    ...(toolName === "bash" ? { arguments: {
+      ...args,
+      ...(typeof action.args.command === "string" ? { command: handCommandPreview(action.args.command) } : {}),
+      ...(typeof action.args.intent === "string" ? { intent: handIntentPreview(action.args.intent) } : {}),
+    } } : {}),
     ...fields,
     // Runtime IDs are per request. Wire IDs survive a renewal only for the same ordered set and digest.
     grantSuggestions: fields.grantSuggestions.map((grant, index) => ({ ...grant, suggestionId: `${digest}-${index}` })),

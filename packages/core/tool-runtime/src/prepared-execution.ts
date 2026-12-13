@@ -507,9 +507,13 @@ export class PreparedToolExecution {
     let unsubscribe: (() => void) | undefined;
     try {
       unsubscribe = this.environment.subscribePermissionMode?.(changed);
-      // Keep the display-only command out of permission/asked and all persisted decisions.
-      const command = hand?.origin.tool === "bash" ? hand.evaluation.arguments.command : undefined;
-      const pending = typeof command === "string" ? { ...request, handCommand: command } : request;
+      // Attach lender display fields only after journaling, never to the persisted request.
+      const bash = hand?.origin.tool === "bash" ? hand.evaluation.arguments : undefined;
+      const pending = bash ? {
+        ...request,
+        ...(typeof bash.command === "string" ? { handCommand: bash.command } : {}),
+        ...(typeof bash.intent === "string" ? { handIntent: bash.intent } : {}),
+      } : request;
       const response = this.environment.approvalBroker.requestApproval(pending, requestController.signal).then(decision => { settled = true; return decision; });
       changed(); // Covers changes while recording the request or registering the listener.
       // The executor checks expiry at commit. A second timer could otherwise record

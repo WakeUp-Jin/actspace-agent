@@ -116,6 +116,8 @@ export type ApprovalRequest = {
   readonly handDigest?: string;
   /** Lender-redacted Bash preview for pending remote_hand approvals only. Never journal this field. */
   readonly handCommand?: string;
+  /** Same pending-only scope as handCommand. Redacted by the lender, at most 512 UTF-16 units. */
+  readonly handIntent?: string;
 };
 
 export type PluginEditReviewFile = {

@@ -35,7 +35,7 @@ function fixture() {
       definition: {
         abiVersion: 2, pluginId: "test.demo", definitionVersion: 1, name, description: "test", modes: ["agent"],
         effects: [], resultSchemaVersion: 1, concurrency: "exclusive", sensitiveArgumentPaths: ["/private", "/command"],
-        inputSchema: { type: "object", properties: { private: { type: "string" }, command: { type: "string" }, n: { type: "integer", default: 3 } }, additionalProperties: false },
+        inputSchema: { type: "object", properties: { private: { type: "string" }, command: { type: "string" }, intent: { type: "string" }, n: { type: "integer", default: 3 } }, additionalProperties: false },
       },
       permission: {
         get grantAudience() { return { pluginId: "test.demo", permissionDomain: "demo", policyVersion: rule.policyVersion }; },
@@ -394,6 +394,26 @@ it.each([true, false])("records only visible lender grants and retains local sug
     expect(decision.suggestionId).not.toBe(suggestion.suggestionId);
   }
   expect((await service.evaluate("pair", { ...input, callId: "next" })).decision).toBe(hidden ? "ask" : "allow");
+});
+
+it("bounds the redacted Bash intent before review without changing the executed action", async () => {
+  const { service, register, execute, rule, events } = fixture();
+  register("bash");
+  const intent = "verify token-abcdefgh " + "😀".repeat(300);
+  const request = { ...input, toolName: "bash", arguments: { command: "pwd", intent } };
+  const ask = await service.evaluate("pair", request);
+  if (ask.decision !== "ask") throw new Error("Missing review");
+  const text = String(ask.arguments.intent);
+  expect(text).toMatch(/^verify \[REDACTED\] 😀+…\[truncated\]$/u);
+  expect(text.length).toBeLessThanOrEqual(512);
+  expect(text.length).toBeGreaterThanOrEqual(511);
+  expect(await service.call("pair", submit(ask, request))).toMatchObject({ status: "completed" });
+  expect(execute).toHaveBeenCalledWith({ command: "pwd", intent, n: 3 }, expect.anything());
+  expect(JSON.stringify(events())).not.toMatch(/handIntent|token-abcdefgh/);
+  rule.decision = { kind: "allow" };
+  const allowed = await service.evaluate("pair", { ...request, callId: "allowed" });
+  expect(allowed).toMatchObject({ decision: "allow" });
+  expect(allowed).not.toHaveProperty("arguments.intent");
 });
 
 it("returns a redacted, bounded Bash command only for review and keeps it out of the hand journal", async () => {

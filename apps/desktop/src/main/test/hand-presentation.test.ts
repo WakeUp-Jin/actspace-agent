@@ -119,15 +119,18 @@ it("restores an actionable borrowed Bash request without a live push or a readab
 });
 
 it("retains the approval's source during live delivery and pending-card recovery", async () => {
-  const request = { ...ids, toolName: "remote_hand", origin, handCommand: "pwd", resources: [], reasons: [], requestedAt: time, expiresAt: time };
+  const request = { ...ids, toolName: "remote_hand", origin, handCommand: "pwd", handIntent: "verify [REDACTED]", resources: [], reasons: [], requestedAt: time, expiresAt: time };
   const send = vi.fn();
   const approvals = new Approvals(new DesktopRpc({ call: vi.fn().mockResolvedValueOnce([request])
     .mockResolvedValueOnce({ journal: [call], snapshot }) }), send);
   approvals.publish("", { kind: "approvals", sessionId: "s", requests: [request] });
   const expected = { requestId: ids.requestId, toolName: "remote_hand", origin, command: "pwd" };
   expect(call.data.args.args).toBe("[REDACTED]");
-  expect(send).toHaveBeenCalledWith(channels.agentStream, expect.objectContaining({ ...expected, type: "tool_approval_required" }));
-  expect(await approvals.list("s")).toMatchObject([{ ...expected, recovery: { toolCallId: "loan", preview: { kind: "bash", command: "pwd", commandPreview: "EV2 · pwd" } } }]);
+  const preview = { kind: "bash", command: "pwd", commandPreview: "EV2 · pwd", intent: request.handIntent };
+  expect(send).toHaveBeenCalledWith(channels.agentStream, expect.objectContaining({
+    ...expected, type: "tool_approval_required", preview: expect.objectContaining(preview),
+  }));
+  expect(await approvals.list("s")).toMatchObject([{ ...expected, recovery: { toolCallId: "loan", preview } }]);
 });
 
 it("restores the borrowed Bash explanation and running label solely from approval display fields", async () => {

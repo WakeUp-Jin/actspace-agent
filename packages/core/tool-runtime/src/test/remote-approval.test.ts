@@ -5,7 +5,7 @@ import type { ToolPreparedEnvironment } from "../prepared-execution.js";
 
 const origin = { serverId: "server-1", serverName: "EV2", tool: "bash" };
 const evaluation: HandReview["evaluation"] = {
-  evaluationId: "ticket", digest: "digest", decision: "ask", workspaceRoot: "/remote", arguments: { command: "pwd" },
+  evaluationId: "ticket", digest: "digest", decision: "ask", workspaceRoot: "/remote", arguments: { command: "pwd", intent: "verify [REDACTED]" },
   reasons: [{ code: "process", risk: "medium", message: "Remote reason" }], noSandbox: false, resources: [],
   supportedLifetimes: ["once"], grantSuggestions: [], expiresAt: 1,
 };
@@ -67,14 +67,14 @@ describe("reviewing a lender's action", () => {
     const { answer, log } = await review({
       permissionMode: "auto-review", autoReview,
       approvalBroker: { requestApproval: async request => {
-        expect(request).toMatchObject({ toolName: "remote_hand", origin, handCommand: "pwd" });
+        expect(request).toMatchObject({ toolName: "remote_hand", origin, handCommand: "pwd", handIntent: "verify [REDACTED]" });
         return { requestId: request.requestId, decidedAt: request.requestedAt, kind: "once" };
       } },
     });
-    expect(JSON.stringify(log)).not.toContain("handCommand");
+    expect(JSON.stringify(log)).not.toMatch(/handCommand|handIntent|verify/);
     expect(JSON.stringify(log)).not.toContain("pwd");
     expect(autoReview).toHaveBeenCalledWith(expect.objectContaining({
-      workspaceRoot: "/remote", action: expect.objectContaining({ name: "bash", origin, args: { command: "pwd" } }),
+      workspaceRoot: "/remote", action: expect.objectContaining({ name: "bash", origin, args: { command: "pwd", intent: "verify [REDACTED]" } }),
     }));
     expect(answer).toMatchObject({ decision: { kind: "manual", digest: "digest" } });
     expect(log).toMatchObject([{ type: "permission/asked" }, { type: "permission/decided", data: { kind: "once", hand: { origin } } }]);

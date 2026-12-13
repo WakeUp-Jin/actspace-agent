@@ -47,6 +47,7 @@ async function team(t, tool = false) {
       assert.equal(pending.origin.tool, input.tool);
       assert.equal(pending.toolName, "remote_hand");
       assert.equal(pending.handCommand, input.tool === "bash" ? input.args.command : undefined);
+      assert.equal(pending.handIntent, options.expectedIntent);
       await options.approve(pending, side, sessionId);
     }
     const last = await until(() => f.streams.slice(before + 1).find(s => s.messages.some(m => m.tool_call_id === id)), "model result " + id);
@@ -55,6 +56,7 @@ async function team(t, tool = false) {
       return rows.some(e => e.type === "tool/result" && e.data.callId === id) ? rows : null;
     }, "completed hand turn");
     assert.ok(!JSON.stringify(events).includes('"handCommand":'), "display command must not be journaled");
+    assert.ok(!JSON.stringify(events).includes('"handIntent":'), "display intent must not be journaled");
     const calls = events.filter(e => e.type === "tool/call" && e.data.name === "remote_hand");
     const call = calls.at(-1)?.data;
     assert.ok(call?.callId);
@@ -108,11 +110,12 @@ test("V3 hand: real forward and reverse model calls, pairing limit and reconnect
   assert.equal(again.result.status, "completed");
   assert.deepEqual(again.definition, first.definition);
   const slow = { action: "call", server: "executor", tool: "bash", args: {
-    command: "printf x >> runs; sleep 3; printf recovered", intent: "Count fixture executions",
+    command: "printf x >> runs; sleep 3; printf recovered", intent: "Count fixture executions token-abcdefgh",
     sandbox_permissions: "require_escalated", justification: "Write an isolated fixture counter.",
   } };
   const counter = () => readFile(join(executor.workspace, "runs"), "utf8");
-  const resumed = await invoke(owner, slow, { approve: async (pending, side, sessionId) => {
+  const resumed = await invoke(owner, slow, { expectedIntent: "Count fixture executions [REDACTED]", approve: async (pending, side, sessionId) => {
+    assert.ok(!JSON.stringify(pending).includes("token-abcdefgh"));
     await side.call("approvals.decide", { requestId: pending.requestId, sessionId, kind: "once" });
     await until(() => counter().catch(() => null), "tool running before disconnect");
     await sharing(executor, connectionId, false);

@@ -25,10 +25,18 @@ export function redactToolText(value: string): string {
 
 /** The same display text for borrowed Bash in reviews and live previews. Redact before truncating. */
 export function handCommandPreview(command: string): string {
-  const text = redactToolText(command);
+  return handPreview(command, 4096);
+}
+
+export function handIntentPreview(intent: string): string {
+  return handPreview(intent, 512);
+}
+
+function handPreview(value: string, limit: number): string {
+  const text = redactToolText(value);
   const marker = "…[truncated]";
-  if (text.length <= 4096) return text;
-  return sliceWholeChars(text, 4096 - marker.length) + marker;
+  if (text.length <= limit) return text;
+  return sliceWholeChars(text, limit - marker.length) + marker;
 }
 
 function redactAt(value: RuntimeJsonValue, path: string, pointers: ReadonlySet<string>): RuntimeJsonValue {

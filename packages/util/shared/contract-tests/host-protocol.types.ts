@@ -184,9 +184,12 @@ export type PreloadSettings = Expect<Equal<Awaited<typeof settings>, ServiceSett
 export const wrongBridgeReturn: Promise<HostResult<"devices.list">> = settings;
 
 type Approval = HostResult<"approvals.list">[number];
-export const handPreview: Pick<Approval, "toolName" | "origin" | "handCommand"> = {
-  toolName: "remote_hand", origin: { serverId: "host-2", serverName: "EV2", tool: "bash" }, handCommand: "pwd",
+export const handPreview: Pick<Approval, "toolName" | "origin" | "handCommand" | "handIntent"> = {
+  toolName: "remote_hand", origin: { serverId: "host-2", serverName: "EV2", tool: "bash" }, handCommand: "pwd", handIntent: "确认工作目录",
 };
+export type IntentIsOptionalText = Expect<Equal<Approval["handIntent"], string | undefined>>;
+// @ts-expect-error display intent must be text
+export const invalidIntent: Approval["handIntent"] = { intent: "pwd" };
 export type PreviewIsOptionalText = Expect<Equal<Approval["handCommand"], string | undefined>>;
 // @ts-expect-error the display command is text, never an argument object
 export const invalidPreview: Approval["handCommand"] = { command: "pwd" };
