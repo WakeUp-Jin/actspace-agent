@@ -16,7 +16,7 @@ import { Button } from "../ui/Button";
 import { PlainButton } from "../ui/PlainButton";
 import { RestartAppButton } from "../extensions/RestartAppButton";
 import { usePluginEditOutcome } from "./plugin-edit-outcome-context";
-import { ApprovalCard, getApprovalReasonNotes, useApprovalDecision, type ApprovalDecisionState } from "./ApprovalParts";
+import { ApprovalCard, ApprovalError, getApprovalReasonNotes, useApprovalDecision, type ApprovalDecisionState } from "./ApprovalParts";
 import { UnifiedDiffLines } from "./FileDiffBlock";
 import { ContextChangeEntries } from "../context-changes/ContextChangeEntries";
 import { filesBesidesContext, signedChars, totalResidentDelta } from "../context-changes/context-change-model";
@@ -159,12 +159,14 @@ function Actions({ state, rejecting, reason, onRejecting, details }: {
     : null;
   if (rejecting) {
     return <>
+      <ApprovalError state={state} />
       {toggle}
       <Button variant="ghost" size="xs" shape="pill" disabled={state.disabled} onClick={() => onRejecting(false)}>取消</Button>
       <Button variant="danger-solid" size="xs" shape="pill" busy={state.submitting === "deny"} disabled={state.disabled} onClick={() => void state.decide("deny", undefined, reason.trim() || undefined)}>拒绝修改</Button>
     </>;
   }
   return <>
+    <ApprovalError state={state} />
     {toggle}
     <Button variant="ghost" size="xs" shape="pill" disabled={state.disabled} onClick={() => onRejecting(true)}>拒绝</Button>
     <Button variant="accent" size="xs" shape="pill" busy={state.submitting === "once"} disabled={state.disabled} onClick={() => void state.decide("once")}>批准</Button>

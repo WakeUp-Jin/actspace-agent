@@ -8,7 +8,6 @@ import { Button } from "../ui/Button";
 import { approvalsApi } from "../../api/approvals";
 import { resolveServerName, useHandViews } from "../../target/hand-directory";
 import { useHostDirectory } from "../../target/host-directory";
-import { useRunTargetContext } from "../../target/run-target-context";
 import { FileGrantScope, grantScopeLabel } from "./FileGrantScope";
 import { ServerTagPill } from "./ServerTag";
 
@@ -77,50 +76,76 @@ export type ApprovalDecisionState = {
   readonly serverName: string | null;
   /** 远端调用在服务器上实际执行的工具名（bash、read_file…）；和 `serverName` 同时读到，没有为 null。 */
   readonly serverTool: string | null;
+  /** 最近一次提交失败的原因（写给用户看）；再次点击时清掉。 */
+  readonly error: string | null;
   /** `reason`：拒绝时用户写的原因（插件修改审批卡），会回给 Agent。 */
   readonly decide: (choice: ApprovalChoice, suggestionId?: string, reason?: string) => Promise<void>;
 };
 
-/** 审批请求的 `origin`（来自 `approvals.listPending`）换成服务器显示名和实际工具名。 */
-export function useApprovalServer(requestId: string | undefined): { name: string | null; tool: string | null } {
-  const views = useHandViews();
-  const [result, setResult] = useState<{ requestId: string; origin: HandOrigin }>();
+/** 审批请求自己的归属：`origin`（借手时的服务器和工具）、`hostId`（远端审批所在的服务；本机没有）。 */
+function useApprovalOwner(requestId: string | undefined): { origin: HandOrigin | null; hostId: string | null; found: boolean } {
+  const [result, setResult] = useState<{ requestId: string; origin: HandOrigin | null; hostId: string | null }>();
   useEffect(() => {
     let active = true;
     if (requestId) void approvalsApi.listPending().then((pending) => {
-      const origin = pending?.find((item) => item.requestId === requestId)?.origin;
-      if (active && origin) setResult({ requestId, origin });
+      const item = pending?.find((entry) => entry.requestId === requestId);
+      if (active && item) setResult({ requestId, origin: item.origin ?? null, hostId: item.hostId ?? null });
     }).catch(() => undefined);
     return () => { active = false; };
   }, [requestId]);
-  if (!result || result.requestId !== requestId) return { name: null, tool: null };
-  const name = resolveServerName(result.origin, views);
-  return { name, tool: name ? result.origin.tool || null : null };
+  return result && result.requestId === requestId ? { ...result, found: true } : { origin: null, hostId: null, found: false };
+}
+
+/** 审批请求的 `origin`（来自 `approvals.listPending`）换成服务器显示名和实际工具名。 */
+export function useApprovalServer(requestId: string | undefined): { name: string | null; tool: string | null } {
+  const views = useHandViews();
+  const { origin } = useApprovalOwner(requestId);
+  if (!origin) return { name: null, tool: null };
+  const name = resolveServerName(origin, views);
+  return { name, tool: name ? origin.tool || null : null };
 }
 
 export function useApprovalServerName(requestId: string | undefined): string | null {
   return useApprovalServer(requestId).name;
 }
 
+const OWNER_UNREADABLE = "没能读到这个审批的来源，请稍后重试。";
+const DECIDE_FAILED = "没能提交你的决定，请重试。";
+
+/**
+ * 答复按审批自己的归属发：本机审批不带 hostId，远端审批带它所在的服务，借手审批属于本机。
+ * 不看当前选中的运行目标；来源不符由主进程拒绝，失败写在 `error` 里让用户看到并可重试。
+ */
 export function useApprovalDecision(requestId: string | undefined): ApprovalDecisionState {
-  // 15 T11：审批块属于当前会话，远端审批所在的 Host 就是会话的运行目标，不再从 requestId 里拆。
-  const { target } = useRunTargetContext();
-  const remoteHost = requestId && target.kind === "remote" ? target.hostId : null;
-  const remoteConnected = useHostDirectory((snapshot) => snapshot.hosts.some(host => host.hostId === remoteHost && host.state === "connected"));
-  const unavailable = Boolean(remoteHost && !remoteConnected);
+  const { hostId: ownerHostId, found: ownerFound } = useApprovalOwner(requestId);
+  const ownerConnected = useHostDirectory((snapshot) => snapshot.hosts.some(host => host.hostId === ownerHostId && host.state === "connected"));
+  const unavailable = Boolean(ownerHostId && !ownerConnected);
   const [submitting, setSubmitting] = useState<ApprovalChoice | null>(null);
   const [resolved, setResolved] = useState<ApprovalChoice | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const { name: serverName, tool: serverTool } = useApprovalServer(requestId);
   const busy = useRef(false);
   const current = useRef(requestId);
   current.current = requestId;
-  useEffect(() => { busy.current = false; setSubmitting(null); setResolved(null); }, [requestId]);
+  const knownOwner = useRef<{ hostId: string | null } | null>(null);
+  knownOwner.current = ownerFound ? { hostId: ownerHostId } : null;
+  useEffect(() => { busy.current = false; setSubmitting(null); setResolved(null); setError(null); }, [requestId]);
   const decide = async (choice: ApprovalChoice, suggestionId?: string, reason?: string) => {
     if (!requestId || busy.current || unavailable) return;
     if (choice === "session" && !suggestionId) return;
     busy.current = true;
     setSubmitting(choice);
-    const host = remoteHost ? { hostId: remoteHost } : {};
+    setError(null);
+    const fail = (message: string) => {
+      if (current.current !== requestId) return;
+      busy.current = false;
+      setSubmitting(null);
+      setError(message);
+    };
+    // 来源以这条待答自己的记录为准：已经读到就用，还没读到时点的时候读一次；读不到就明说，不替用户猜一个服务。
+    const owner = knownOwner.current ?? await approvalsApi.listPending().then((pending) => ({ hostId: pending?.find((entry) => entry.requestId === requestId)?.hostId ?? null }), () => null);
+    if (!owner) { fail(OWNER_UNREADABLE); return; }
+    const host = owner.hostId ? { hostId: owner.hostId } : {};
     const input: RuntimeApprovalDecisionInput = choice === "session" && suggestionId
       ? { requestId, ...host, decision: "session", suggestionId }
       : choice === "deny"
@@ -129,9 +154,9 @@ export function useApprovalDecision(requestId: string | undefined): ApprovalDeci
     const accepted = await submitApprovalDecision(input);
     if (current.current !== requestId) return;
     if (accepted) setResolved(choice);
-    else { busy.current = false; setSubmitting(null); }
+    else fail(DECIDE_FAILED);
   };
-  return { submitting, resolved, disabled: !requestId || submitting !== null || unavailable, serverName, serverTool, decide };
+  return { submitting, resolved, disabled: !requestId || submitting !== null || unavailable, error, serverName, serverTool, decide };
 }
 
 // pick 必须是模块级常量，否则每次渲染都会重新取。
@@ -221,6 +246,11 @@ export function ApprovalPattern({ pattern, scope }: { pattern: string; scope?: s
   );
 }
 
+/** 提交失败时卡片上的红字；没有失败不占位。 */
+export function ApprovalError({ state }: { state: ApprovalDecisionState }) {
+  return state.error ? <span className="min-w-0 text-act-xs text-danger" role="alert">{state.error}</span> : null;
+}
+
 /** 固定三层：拒绝（文字）→ 本会话允许（浅灰，仅有授权建议时）→ 工具动词（强调色；破坏性操作用红色）。 */
 export function ApprovalActions({
   state,
@@ -242,6 +272,7 @@ export function ApprovalActions({
   const fileGrant = fileSuggestions?.find(item => item.suggestionId === chosen?.suggestionId) ?? fileSuggestions?.find(item => item.selector.kind === "exact");
   const selected = fileSuggestions ? fileGrant : suggestion;
   return <>
+    <ApprovalError state={state} />
     {fileSuggestions ? <FileGrantScope suggestions={fileSuggestions} selectedId={fileGrant?.suggestionId} disabled={state.disabled} onChoose={setChosen} /> : null}
     <Button variant="ghost" size="xs" shape="pill" busy={state.submitting === "deny"} disabled={state.disabled} onClick={() => void state.decide("deny")}>拒绝</Button>
     {selected ? (

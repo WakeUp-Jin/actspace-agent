@@ -2,6 +2,7 @@ import { expect, it, vi } from "vitest";
 import { RUNTIME_FIXED_RENDERER_CHANNELS as C } from "@actspace/shared/runtime-v2";
 import { encodeSessionLocator } from "@actspace/shared/session-locator";
 import { Approvals } from "../remote-hosts/approvals";
+import { DesktopRpc } from "../service";
 import { Observations } from "../remote-hosts/observations";
 import type { PendingApprovalInfo } from "@actspace/shared";
 
@@ -149,3 +150,27 @@ for (const unavailable of ["failed read", "missing call"] as const) {
     adapter.clear();
   });
 }
+
+it.each([
+  { kind: "local", owner: "", toolName: "bash" },
+  { kind: "member", owner: "ev", toolName: "bash" },
+  { kind: "borrowed", owner: "", toolName: "remote_hand" },
+])("routes restored $kind approvals to their owner", async ({ owner, toolName }) => {
+  const pending = { ...request(owner), toolName, ...(toolName === "remote_hand"
+    ? { origin: { serverId: "ev", serverName: "EV", tool: "bash" } } : {}) };
+  for (const selected of ["", "ev", "other"]) {
+    const rpc = vi.fn().mockResolvedValueOnce([pending]).mockResolvedValue(null);
+    const approvals = new Approvals(new DesktopRpc({ call: rpc }), vi.fn());
+    const [item] = await approvals.list(owner ? encodeSessionLocator({ hostId: owner, sessionId: "s1" }) : "s1");
+    expect(item.hostId ?? "").toBe(owner);
+    if (selected !== owner) {
+      await expect(approvals.decide({ requestId: item.requestId, hostId: selected || undefined, decision: "deny" }))
+        .rejects.toThrow("来源不符");
+      expect(rpc.mock.calls.some(([method]) => method === "approvals.decide")).toBe(false);
+    }
+    await approvals.decide({ requestId: item.requestId, hostId: item.hostId, decision: "deny" });
+    expect(rpc.mock.calls.filter(([method]) => method === "approvals.decide")).toEqual([
+      ["approvals.decide", { requestId: "r1", sessionId: "s1", kind: "deny" }, ...(owner ? [owner] : [])],
+    ]);
+  }
+});
