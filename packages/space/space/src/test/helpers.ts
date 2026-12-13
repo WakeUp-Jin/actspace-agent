@@ -18,13 +18,13 @@ afterEach(async () => {
   vi.useRealTimers();
   for (const close of cleanup.splice(0).reverse()) await close();
 });
-export function fakeSession(id: string, ownership: SessionOwnershipInput = {}) {
+export function fakeSession(id: string, ownership: SessionOwnershipInput = {}, cwd?: string) {
   const reads = { events: 0, full: 0 };
   const events: Array<{ type: string; data: unknown; seq: number; at: string; time: string }> = [];
   const projections = new Map<symbol, { through: number; value: unknown }>();
   const inboxKey = Symbol("fixture-inbox");
   const session = {
-    header: { sessionId: id, space: ownership.space },
+    header: { sessionId: id, space: ownership.space, cwd },
     ownerAgentId: ownership.agentId,
     get lastSeq() {
       return events.length;
@@ -98,9 +98,9 @@ export async function fixture(options: Partial<Pick<SpaceOptions, "subscriptions
     modes = new Map<string, string>(),
     failPermission = new Set<string>();
   const runtime: SpaceRuntimePort = {
-    create: vi.fn(async (_cwd, ownership, _worktree) => {
+    create: vi.fn(async (cwd, ownership, _worktree) => {
       const id = randomUUID();
-      handles.set(id, fakeSession(id, ownership));
+      handles.set(id, fakeSession(id, ownership, cwd));
       return id;
     }),
     open: vi.fn(async (id) => {
@@ -137,7 +137,9 @@ export async function fixture(options: Partial<Pick<SpaceOptions, "subscriptions
     archive: vi.fn(async (id) => {
       archived.add(id);
     }),
-    workspace: vi.fn(async () => {}),
+    workspace: vi.fn(async (id, workspaceRoot) => {
+      await event(handles.get(id)!.session, "session/workspace-set", { workspaceRoot });
+    }),
     setPermissionMode: vi.fn(async (id, mode) => {
       if (failPermission.has(id)) throw new Error(`permission switch failed: ${id}`);
       // Like the real application: a held session (archived Space) is busy; the same mode is a no-op.
@@ -150,6 +152,7 @@ export async function fixture(options: Partial<Pick<SpaceOptions, "subscriptions
   const errors: unknown[] = [];
   const service = new SpaceManager({
     dataRoot: root,
+    defaultWorkDir: root,
     roster,
     board,
     runtime: () => runtime,
@@ -188,6 +191,7 @@ export async function fixture(options: Partial<Pick<SpaceOptions, "subscriptions
       await service.dispose();
       const next = new SpaceManager({
         dataRoot: root,
+        defaultWorkDir: root,
         roster,
         board,
         runtime: () => runtime,

@@ -56,14 +56,17 @@ describe("observeAll: the Space list", () => {
     expect(seen.summaries(id).at(-1)?.workDir).toBe("/host/default");
     await f.service.update(id, { workDir: "/elsewhere" });
     expect(seen.changes.at(-1)).toMatchObject({ type: "updated", summary: { id, workDir: "/elsewhere" } });
-    await f.service.update(id, { workDir: null });
+    expect((await f.service.update(id, { workDir: null })).workDir).toBe("/host/default");
+    expect(f.runtime.workspace).toHaveBeenLastCalledWith(created.space.coordinator.sessionId, "/host/default");
     expect(seen.changes.at(-1)).toMatchObject({ type: "updated", summary: { id, workDir: "/host/default" } });
   });
 
-  it("omits workDir when the Space has none and the Host gave no default", async () => {
-    const f = await fixture();
-    const created = await f.service.create({ name: "Plain" });
-    expect((await f.service.list()).find((x) => x.id === created.space.id)).not.toHaveProperty("workDir");
+  it("does not create or reset to an empty workspace if the Host supplied no default", async () => {
+    const f = await fixture({ defaultWorkDir: undefined });
+    await expect(f.service.create({ name: "Plain" })).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+    await expect(f.service.update(f.detail.space.id, { workDir: null })).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+    expect((await f.service.get(f.detail.space.id))?.space.workDir).toBe("/work");
+    expect(f.runtime.workspace).not.toHaveBeenCalled();
   });
 
   it("keeps serving the other listeners when one throws", async () => {

@@ -14,7 +14,8 @@ Host 全局的 `space.service`。`SpaceManager` 实现共享包的 SpaceService�
 - 本机按发送返回的编号停止时，只停止已领取这封信的当前运行，未匹配或已结束返回空列表。切成手后，已保留的待审批调用获准后可立即发回文件。
 - 收件按交付号在 `pending-deliveries/` 保存未完成的意图，硬链接前记录文件身份和目标路径。重启时按设备号、文件号和创建时间核对成品，复核大小和摘要后补记交付。暂存名被替换时保留替换文件。证据不足时该编号返回 `CONFLICT`，其他编号仍可收件。
 - 归档/恢复时暂停/重连订阅，删除先清理订阅与密钥，再移除 Space 目录。删除等待投递结束时，再次归档或恢复返回冲突。若删除失败，恢复时重新读取仍有效的订阅提议，更新待处理数。Space.observe 转发看板和订阅变化。订阅服务在调用处延迟获取，避免依赖环。
-- 库 = 交付记录：`deliveries.jsonl`（`SpaceDeliveries`，追加存储，callId + 绝对路径去重）。`sessionFacts` 投影在回放会话日志时顺带收集成功的 `present` 结果（相对路径按当时的工作区根——`session/workspace-set`，成员有工作树就是它的工作树——换成绝对路径），`sessionChanged` 每次把新看到的写进去；插件只在 `tool/result` 是 `present` 时才通知。`library(id)` 读内存里按路径合并的结果（最近一次交付的在前）再逐个 `stat` 填 `exists`，名字取名册，已移出成员取 `removedMembers` 里移出时留下的快照。启动直接加载交付记录，不扫描成员会话补记。
+- 创建时省略工作目录、更新时传 `workDir: null` 都取 Host 默认工作区。和手选目录一样，校验绝对路径后存入 Space，并传给协调 Agent 和本机成员会话。成员已有独立工作树时保留工作树。没有可用目录时提示选择目录。
+- 库用 `deliveries.jsonl`（`SpaceDeliveries` 追加存储）按 callId 和绝对路径去重。`sessionFacts` 投影收集成功的 `present` 结果，相对路径按会话头的 `cwd` 和后续 `session/workspace-set` 确定的交付时工作区解析。`sessionChanged` 只写新增交付，插件只为 `present` 通知工具结果。`library(id)` 按路径合并，最近交付的在前，逐个 `stat` 填 `exists`。名字取名册，已移出成员取 `removedMembers` 里的快照。启动直接加载交付记录，不扫描成员会话补记。
 - `removeMember` 在移出时记 `SpaceRecord.removedMembers`（名字、头像、会话号、时间）：名册删掉局部 Agent 后统计的「按 Agent」和库的交付者还要写它；移出前再读一次它的会话，把还没记的交付补进去。
 - `messageStats(id)` 返回消息记录按方向的条数（`SpaceMessageCounter` 随索引逐条累加，不遍历），统计标签用。
 - `members.ts` 的 `localMember` 用本机信箱，`remoteMember` 用连接服务。加入时核对名册、调用能力和用户转发方向，保存成员绑定和实例地址。第一次发信或发文件才在执行方建会话。本机没有远程成员的日志或工作树。

@@ -97,7 +97,7 @@ export async function apply(ctx: CordisContext): Promise<void> {
       },
       transcriptPath: (id) => homePath(host.dataRoot, "sessions", id, "transcript.md"),
       workspace: async (id, workDir) => {
-        await application.updateSessionWorkspace(id, workDir ?? host.workspaceRoot);
+        await application.updateSessionWorkspace(id, workDir);
       },
       setPermissionMode: async (id, mode) => {
         await application.updateSessionPermissionMode(id, mode);

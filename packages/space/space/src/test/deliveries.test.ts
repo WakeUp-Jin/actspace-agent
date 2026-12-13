@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { homePath } from "@actspace/shared";
 import { describe, expect, it } from "vitest";
 import { SpaceManager } from "../service.js";
+import { localMember } from "../members.js";
 import { event, fixture } from "./helpers.js";
 
 /** A successful `present` result as the tool journals it: relative paths are relative to the session workspace root. */
@@ -14,6 +15,29 @@ const present = (callId: string, ...paths: string[]) => ({
 });
 
 describe("Space library = delivery record", () => {
+  it.each(["default", "selected", "reset"])("records member presentations in the %s workspace across restart", async mode => {
+    const f = await fixture();
+    const { space } = await f.service.create({
+      name: "Library", memberAgentIds: [f.agent.id],
+      ...(mode === "default" ? {} : { workDir: mode === "reset" ? "/other" : f.root }),
+    });
+    if (mode === "reset") await f.service.update(space.id, { workDir: null });
+    const id = space.members[0].sessionId;
+    const session = f.handles.get(id)!.session;
+    const absolute = join(f.root, "absolute.txt");
+    await writeFile(absolute, "one");
+    await writeFile(join(f.root, "relative.txt"), "two");
+    await event(session, "tool/result", present("first", "relative.txt", absolute));
+    await f.service.sessionChanged(id);
+    expect(await f.service.library(space.id)).toHaveLength(2);
+    expect(await localMember(f.runtime, id).workDir()).toBe(f.root);
+    expect(await localMember(f.runtime, space.coordinator.sessionId).workDir()).toBe(f.root);
+    const next = await f.reopen();
+    expect((await next.get(space.id))?.space.workDir).toBe(f.root);
+    expect(await next.library(space.id)).toEqual(expect.arrayContaining([absolute, join(f.root, "relative.txt")].map(path =>
+      expect.objectContaining({ path, sessionId: id, exists: true }))));
+  });
+
   it("lists files handed over with present, merged by absolute path, newest first, with exists", async () => {
     const f = await fixture();
     const space = f.detail.space;

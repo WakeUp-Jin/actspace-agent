@@ -68,7 +68,7 @@ export interface SpaceOptions {
   readonly roster: RosterService;
   readonly board: SpaceBoardService;
   readonly runtime: () => SpaceRuntimePort;
-  /** Host 的默认工作区：Space 没设置 `workDir` 时左栏摘要用它。 */
+  /** 创建时未选目录或重置目录时，使用 Host 的默认工作区。 */
   readonly defaultWorkDir?: string;
   readonly subscriptions?: () =>
     | Pick<SubscriptionService, "setSpaceArchived" | "forgetSpace" | "observe" | "listProposals">
@@ -212,6 +212,12 @@ export class SpaceManager implements SpaceService {
     const state = this.#states.get(id);
     return state ? this.#detail(state) : null;
   }
+  #workDir(input?: string | null): string {
+    const root = input ?? this.options.defaultWorkDir;
+    if (!root) throw new SpaceServiceError("INVALID_ARGUMENT", "工作目录不可用，请选择一个工作目录。");
+    assertWorkDirInput(root);
+    return root;
+  }
   async create(input: SpaceCreateInput): Promise<SpaceDetail> {
     await this.ready();
     const id = `spc_${randomUUID()}`,
@@ -219,7 +225,7 @@ export class SpaceManager implements SpaceService {
     const agents: AgentRecord[] = [];
     for (const agentId of new Set(input.memberAgentIds ?? [])) agents.push(await this.#globalAgent(agentId));
     if (!input.name?.trim()) throw new SpaceServiceError("INVALID_ARGUMENT", "Space name is required.");
-    assertWorkDirInput(input.workDir);
+    const workDir = this.#workDir(input.workDir);
     // Validate before creating any sessions. A failed operation retires the sessions it already made.
     const draft = freezeSpace({
       schemaVersion: 1,
@@ -227,7 +233,7 @@ export class SpaceManager implements SpaceService {
       name: input.name.trim(),
       instructions: input.instructions ?? "",
       avatar: input.avatar ?? 0,
-      ...(input.workDir !== undefined ? { workDir: input.workDir } : {}),
+      workDir,
       coordinator: { sessionId: "pending", model: input.coordinatorModel ?? null },
       members: [],
       state: "active",
@@ -239,7 +245,7 @@ export class SpaceManager implements SpaceService {
     let log: SpaceMessages | undefined;
     let deliveries: SpaceDeliveries | undefined;
     try {
-      const coordinator = await runtime.create(draft.workDir, { space: { spaceId: id, role: "coordinator" } });
+      const coordinator = await runtime.create(workDir, { space: { spaceId: id, role: "coordinator" } });
       created.push(coordinator);
       if (input.coordinatorModel) await runtime.prepare(await runtime.open(coordinator), input.coordinatorModel);
       // A failed switch fails the whole create: the catch below retires every session made so far.
@@ -252,7 +258,7 @@ export class SpaceManager implements SpaceService {
         }
         const worker = await this.#createWorker(
           id,
-          draft.workDir,
+          workDir,
           agent.id,
           // 服务器成员不占工作目录，也不建工作树：只数本机成员。
           members.filter((m) => m.location === "local").length === 0,
@@ -298,8 +304,8 @@ export class SpaceManager implements SpaceService {
     return this.#mutate(id, async (state) => {
       this.#active(state);
       // memberPermission is not a plain field: it also switches every session, so it never falls into `...fields`.
-      const { coordinatorModel, workDir, memberPermission, ...fields } = patch;
-      assertWorkDirInput(workDir);
+      const { coordinatorModel, workDir: requestedDir, memberPermission, ...fields } = patch;
+      const workDir = requestedDir === undefined ? undefined : this.#workDir(requestedDir);
       if (memberPermission !== undefined && !PERMISSION_MODES.includes(memberPermission))
         throw new SpaceServiceError("INVALID_ARGUMENT", `Invalid member permission: ${String(memberPermission)}`);
       // Persist each confirmed change, but do not publish a new Space default if
@@ -323,7 +329,7 @@ export class SpaceManager implements SpaceService {
       const record = freezeSpace({
         ...state.record,
         ...fields,
-        ...(workDir !== undefined ? { workDir: workDir ?? undefined } : {}),
+        ...(workDir !== undefined ? { workDir } : {}),
         coordinator: {
           ...state.record.coordinator,
           ...(coordinatorModel !== undefined ? { model: coordinatorModel } : {}),
@@ -334,7 +340,7 @@ export class SpaceManager implements SpaceService {
         for (const sessionId of this.#sessionIds(record).filter(
           (id) => !record.members.some((m) => m.sessionId === id && m.worktree),
         ))
-          await this.options.runtime().workspace(sessionId, record.workDir);
+          await this.options.runtime().workspace(sessionId, workDir);
       await this.#save(state, record);
       if (coordinatorModel !== undefined) {
         const runtime = this.options.runtime();
@@ -376,7 +382,7 @@ export class SpaceManager implements SpaceService {
         }
         const worker = await this.#createWorker(
           id,
-          state.record.workDir,
+          this.#workDir(state.record.workDir),
           agent.id,
           state.record.members.filter((m) => m.location === "local").length === 0,
           state.record.memberPermission ?? DEFAULT_MEMBER_PERMISSION,
@@ -644,7 +650,7 @@ export class SpaceManager implements SpaceService {
       if (typeof input.path !== "string" || !input.path.trim()) throw new SpaceServiceError("INVALID_ARGUMENT", "请指定交付文件。");
       const session = await this.options.runtime().open(input.sessionId);
       const facts = sessionFacts(session);
-      const path = resolve(facts.workspaceRoot || state.record.workDir || this.options.defaultWorkDir || process.cwd(), input.path);
+      const path = resolve(facts.workspaceRoot || this.#workDir(state.record.workDir), input.path);
       try { if (!(await stat(path)).isFile()) throw new Error("Not a file"); }
       catch { throw new SpaceServiceError("NOT_FOUND", `文件不存在：${path}`); }
       const deliveryId = randomUUID();
@@ -984,7 +990,7 @@ export class SpaceManager implements SpaceService {
    */
   async #createWorker(
     spaceId: string,
-    workDir: string | undefined,
+    workDir: string,
     agentId: string,
     first: boolean,
     permission: PermissionMode,
@@ -994,7 +1000,7 @@ export class SpaceManager implements SpaceService {
     const nothing = async () => {};
     // Every Worker session gets the Space permission right after it exists. A failed switch retires that session and rethrows,
     // so the caller treats it like a failed create (the worktree branch below also removes its worktree).
-    const create = async (cwd: string | undefined, worktree?: SessionWorktreeContext): Promise<string> => {
+    const create = async (cwd: string, worktree?: SessionWorktreeContext): Promise<string> => {
       const sessionId = worktree ? await runtime.create(cwd, ownership, worktree) : await runtime.create(cwd, ownership);
       try {
         await runtime.setPermissionMode(sessionId, permission);
@@ -1004,7 +1010,7 @@ export class SpaceManager implements SpaceService {
       }
       return sessionId;
     };
-    if (first || !workDir) return { sessionId: await create(workDir), undo: nothing };
+    if (first) return { sessionId: await create(workDir), undo: nothing };
     const port = this.options.worktrees?.();
     if (!port) {
       this.options.onNote?.(
@@ -1491,7 +1497,7 @@ export class SpaceManager implements SpaceService {
   async #sendableFile(state: State, input: string): Promise<{ path: string; size: number }> {
     const denied = () => new SpaceServiceError("INVALID_ARGUMENT", this.#t("fileNotAllowed", { path: input }));
     if (typeof input !== "string" || !input.trim()) throw denied();
-    const base = state.record.workDir ?? this.options.defaultWorkDir ?? process.cwd();
+    const base = this.#workDir(state.record.workDir);
     const target = resolve(base, input);
     const info = await lstat(target).catch(() => undefined);
     if (!info?.isFile()) throw denied();

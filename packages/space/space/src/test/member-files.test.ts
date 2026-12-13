@@ -191,11 +191,11 @@ describe("files from the server go to received/<server name>/", () => {
 });
 
 describe("coordinator send_file to a server member", () => {
-  async function withWorkDir() {
+  async function withWorkDir(useDefault = false) {
     const f = await setup();
-    const dir = join(f.root, "work");
+    const dir = useDefault ? f.root : join(f.root, "work");
     await mkdir(dir, { recursive: true });
-    const space = (await f.service.create({ name: "Files", workDir: dir })).space;
+    const space = (await f.service.create({ name: "Files", ...(!useDefault ? { workDir: dir } : {}) })).space;
     const { member } = await f.service.addMember(space.id, { agentId: f.agent.id, addedBy: "user" });
     vi.spyOn(f.calls, "ensure").mockResolvedValue({ ...member.address!, sessionId: "execution" });
     const send = vi
@@ -206,8 +206,8 @@ describe("coordinator send_file to a server member", () => {
     return { f, dir, space, member, coordinator: space.coordinator.sessionId, send };
   }
 
-  it("checks the file and hands it to the port; the member is found by name or id", async () => {
-    const { f, dir, space, member, coordinator } = await withWorkDir();
+  it.each([false, true])("checks the file and hands it to the port by name or id (default: %s)", async useDefault => {
+    const { f, dir, space, member, coordinator } = await withWorkDir(useDefault);
     await writeFile(join(dir, "a.md"), "hello");
     expect(
       await f.service.sendFileToServer({ sessionId: coordinator, path: "a.md", to: "测试服", description: "文档" }),
