@@ -280,7 +280,7 @@ export const WorkbenchLayout = memo(function WorkbenchLayout({
     mainContent = (
       <div className="h-full min-h-0 pt-[var(--window-chrome-strip-height)]">
         <Suspense fallback={null}>
-          <ExtensionsPage onSettingsChange={onSettingsChange} onConfigureSpeech={() => { setSettingsSection("general"); setFocusSpeech(true); setView("settings"); }} />
+          <ExtensionsPage onSettingsChange={onSettingsChange} onConfigureSpeech={() => { setSettingsSection("tools"); setFocusSpeech(true); setView("settings"); }} />
         </Suspense>
       </div>
     );

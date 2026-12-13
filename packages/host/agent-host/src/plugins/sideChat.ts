@@ -24,7 +24,8 @@ export const sideChatPlugin = defineHostPlugin("sideChat", ({ add, options }) =>
           ...(item.ownerAgentId ? { ownerAgentId: item.ownerAgentId } : {}),
           ...(item.space ? { space: item.space } : {}),
           id: item.sessionId,
-          title: item.metadata.title ?? "New chat",
+          // 无标题时由面板按创建顺序编号，保留与主会话占位文案同名的手动标题。
+          title: item.metadata.title ?? "",
           updatedAt: item.updatedAt,
           accessState: item.accessState,
           isChildSession: isDelegatedSession(item.lineage),

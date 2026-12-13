@@ -8,7 +8,11 @@ Tool Runtime 只拥有注册、参数验证、权限准入、prepared execution�
 
 文件和 Shell 工具的实现随 Harness 产物打包（插件 `apply` 用授予里的根目录创建自己的 `node-ports`），Host 只保留能力门禁、审批和授予；授予是可选注入，没有时工具注册但返回 `CAPABILITY_UNAVAILABLE`。网页和图片工具仍由 Host 端口构造实现（凭据和模型绑定在 Host）。
 
-两个 DeepSeek 工具（`deep_search`、`read_document`）不走「始终注册、缺配置时报错」：它们的 Host 端口是可选注入，没有端口时不注册；有端口时注册，并把端口的 `available()` 作为工具登记上的可见性判断（`ToolExecutorRegistration.visible`）。判断为假或抛错时，`ToolRegistry.listDefinitions()` 跳过这个工具，模型看不到它；按名字取工具执行的路径不受影响。这个机制只用在可选插件上：主形态里必需成员的工具不可见会让 Run 启动失败。理由和时序见 [DeepSeek 深度搜索与文档解析工具](../tool-system/agent-deep-search-and-document-parsing.md)第 5 节。
+主 Agent 按 `listRegisteredDefinitions()` 绑定插件归属并校验完整性。每次模型请求再由 `ToolRegistry.listDefinitions()` 过滤工具。Host 通过可选端口 `actspace.host.tool-policy` 查询内存中的 `tools.disabledTools`，禁用项从下次请求起隐藏，按名调用也由 `capture()` 返回 `TOOL_NOT_FOUND`。重新开启无需重建 Run。旧设置名 `edit_file_diff` 同时禁用 `edit_file`。
+
+`browser` 禁用所有 `browser_*` 工具。浏览器权限检查逐项检查单条和 `browser_run` 批量命令，拒绝已禁用的工具类别及 `browser_capability_download`、`browser_capability_file_upload`、`browser_capability_clipboard_write` 对应的动作，完全访问模式也遵守这些开关。
+
+`deep_search`、`read_document` 在没有对应 Host 端口时不注册。它们和 `generate_image` 通过端口的 `available()` 提供额外的可见性判断（`ToolExecutorRegistration.visible`），返回假或抛错时从模型列表隐藏。详见 [DeepSeek 深度搜索与文档解析工具](../tool-system/agent-deep-search-and-document-parsing.md)第 5 节。
 
 | 包 | 工具 | Host 侧 |
 |---|---|---|

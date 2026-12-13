@@ -205,7 +205,8 @@ describe("SettingsPage", () => {
   const setNativeTheme = vi.fn();
 
   beforeEach(() => {
-    getSettings.mockClear();
+    getSettings.mockReset();
+    getSettings.mockImplementation(async () => makeSettings());
     updateSettings.mockClear();
     readAgentSystemPrompt.mockClear();
     writeAgentSystemPrompt.mockClear();
@@ -422,7 +423,7 @@ describe("SettingsPage", () => {
     });
   });
 
-  it("文档解析: with a DeepSeek key shows the price and sits after 图片分析", async () => {
+  it("文档解析: with a DeepSeek key shows the price and sits after 图片分析 in the 媒体 group", async () => {
     overrideBridge({ "settings.get": vi.fn(async () => makeSettings({ providers: { deepseek: { hasApiKey: true } } as AppSettings["providers"] })) });
     stubToolsV4({ deepseekDocumentEnabled: true });
     renderSettingsPage();
@@ -531,60 +532,68 @@ describe("SettingsPage", () => {
     expect(screen.queryByRole("dialog", { name: "本地更新进度" })).not.toBeInTheDocument();
   });
 
-  it("图片生成服务用摘要卡片打开配置弹窗，并把兼容地址收进高级设置", async () => {
-    getSettings.mockResolvedValueOnce(makeSettings({
-      imageGeneration: {
-        hasApiKey: false,
-        baseUrl: "https://www.duckcoding.ai/v1",
-        model: "gpt-image-2",
-      },
+  it("未配置的图片生成行只有「配置」，没有开关；保存首次配置后自动启用", async () => {
+    getSettings.mockResolvedValue(makeSettings({
+      imageGeneration: { hasApiKey: false, baseUrl: "https://www.duckcoding.ai/v1", model: "gpt-image-2" },
     }));
+    // 保存成功后设置页会重新读取，这时 Key 已存在。
+    updateImageGeneration.mockImplementationOnce(async () => {
+      getSettings.mockResolvedValue(makeSettings({
+        imageGeneration: { hasApiKey: true, baseUrl: "https://www.duckcoding.ai/v1", model: "gpt-image-2" },
+      }));
+      return { ok: true as const };
+    });
+    const updateSettingsV4 = stubToolsV4({ disabledTools: ["generate_image"] });
     renderSettingsPage();
     await screen.findByRole("heading", { name: "通用", level: 2 });
-
-    await userEvent.click(screen.getByRole("button", { name: "通用" }));
+    await userEvent.click(screen.getByRole("button", { name: "工具" }));
     expect(await screen.findByRole("heading", { name: "媒体", level: 3 })).toBeInTheDocument();
-    expect(within(screen.getByRole("button", { name: "配置图片生成服务" })).getByText("未配置")).toBeInTheDocument();
+
+    const configure = screen.getByRole("button", { name: "配置图片生成" });
+    expect(configure).toHaveTextContent("配置");
+    expect(screen.queryByRole("switch", { name: "图片生成" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "管理图片生成" })).not.toBeInTheDocument();
     expect(screen.queryByText(/才能使用图片生成工具/)).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("图片生成服务 API Key")).not.toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("button", { name: "配置图片生成服务" }));
-    expect(screen.getByRole("dialog", { name: "配置图片生成服务" })).toBeInTheDocument();
-    expect(screen.getByLabelText("图片生成服务 API Key")).toBeInTheDocument();
+    await userEvent.click(configure);
+    expect(screen.getByRole("dialog", { name: "图片生成" })).toBeInTheDocument();
     expect(screen.queryByLabelText("Base URL")).not.toBeInTheDocument();
-
     await userEvent.click(screen.getByRole("button", { name: "高级设置" }));
     expect(screen.getByLabelText("Base URL")).toHaveValue("https://www.duckcoding.ai/v1");
     expect(screen.getByLabelText("模型名称")).toHaveValue("gpt-image-2");
-
     await userEvent.type(screen.getByLabelText("图片生成服务 API Key"), "sk-image-test");
     await userEvent.click(screen.getByRole("button", { name: "保存配置" }));
 
     await waitFor(() => {
-      expect(updateImageGeneration).toHaveBeenCalledWith({
-        apiKey: "sk-image-test",
-        baseUrl: "https://www.duckcoding.ai/v1",
-        model: "gpt-image-2",
-      });
+      expect(updateImageGeneration).toHaveBeenCalledWith({ apiKey: "sk-image-test", baseUrl: "https://www.duckcoding.ai/v1", model: "gpt-image-2" });
     });
+    // 首次保存成功：generate_image 从 disabledTools 移除。
+    await waitFor(() => {
+      expect(updateSettingsV4).toHaveBeenCalledWith(expect.objectContaining({ namespace: "tools", patch: { disabledTools: [] } }));
+    });
+    expect(await screen.findByRole("switch", { name: "图片生成" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "管理图片生成" })).toBeInTheDocument();
   });
 
-  it("已配置的图片服务不回显 Key，并可从弹窗更换或断开", async () => {
-    getSettings.mockResolvedValueOnce(makeSettings({
-      imageGeneration: {
-        hasApiKey: true,
-        baseUrl: "https://www.duckcoding.ai/v1",
-        model: "gpt-image-2",
-      },
+  it("已配置的图片服务不回显 Key，开关写入 disabledTools，并可从弹窗两步断开", async () => {
+    getSettings.mockResolvedValue(makeSettings({
+      imageGeneration: { hasApiKey: true, baseUrl: "https://www.duckcoding.ai/v1", model: "gpt-image-2" },
     }));
+    const updateSettingsV4 = stubToolsV4();
     renderSettingsPage();
     await screen.findByRole("heading", { name: "通用", level: 2 });
+    await userEvent.click(screen.getByRole("button", { name: "工具" }));
+    expect(await screen.findByText("gpt-image-2 · www.duckcoding.ai")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "配置图片生成" })).not.toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("button", { name: "通用" }));
-    expect(await screen.findByText("已配置")).toBeInTheDocument();
-    expect(screen.getByText("gpt-image-2 · www.duckcoding.ai")).toBeInTheDocument();
+    const toggle = screen.getByRole("switch", { name: "图片生成" });
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    await userEvent.click(toggle);
+    await waitFor(() => {
+      expect(updateSettingsV4).toHaveBeenCalledWith(expect.objectContaining({ namespace: "tools", patch: { disabledTools: ["generate_image"] } }));
+    });
 
-    await userEvent.click(screen.getByRole("button", { name: "编辑图片生成服务配置" }));
+    await userEvent.click(screen.getByRole("button", { name: "管理图片生成" }));
     expect(screen.getByText("API Key 已安全保存")).toBeInTheDocument();
     expect(screen.queryByLabelText("图片生成服务 API Key")).not.toBeInTheDocument();
 
@@ -592,6 +601,8 @@ describe("SettingsPage", () => {
     expect(screen.getByLabelText("图片生成服务 API Key")).toHaveAttribute("placeholder", "输入新 Key；留空保持现有 Key");
 
     await userEvent.click(screen.getByRole("button", { name: "断开服务" }));
+    expect(clearProviderKey).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "再点一次，清除配置" }));
     await waitFor(() => {
       expect(clearProviderKey).toHaveBeenCalledWith({ provider: "image-generation" });
     });
@@ -689,10 +700,12 @@ describe("SettingsPage", () => {
       }
     };
 
-    await assertHeadingContract("通用", "通用", ["个人偏好", "Agent 指令", "模型与生成", "媒体", "语音播放", "快捷键"]);
+    await assertHeadingContract("通用", "通用", ["个人偏好", "Agent 指令", "模型与生成", "快捷键"]);
+    expect(within(main).queryByRole("heading", { name: "媒体" })).not.toBeInTheDocument();
+    expect(within(main).queryByRole("heading", { name: "语音播放" })).not.toBeInTheDocument();
     await assertHeadingContract("模型", "模型", ["用途", "模型连接"]);
     await assertHeadingContract("搜索与网页读取", "搜索与网页读取", ["搜索通道", "网页读取"]);
-    await assertHeadingContract("工具", "工具", ["代码库", "终端", "浏览器", "多媒体", "显示"]);
+    await assertHeadingContract("工具", "工具", ["媒体", "代码库", "终端", "浏览器", "显示"]);
     await assertHeadingContract("外观", "外观", ["主题", "强调色", "字体与字号", "精灵"]);
     expect(within(main).queryByRole("heading", { name: "工具总览" })).not.toBeInTheDocument();
     expect(within(main).queryByRole("heading", { name: "联网搜索" })).not.toBeInTheDocument();
@@ -703,7 +716,6 @@ describe("SettingsPage", () => {
     await screen.findByRole("heading", { name: "通用", level: 2 });
     const main = screen.getByRole("main", { name: "设置内容" });
     for (const [section, title] of [
-      ["子 Agent", "子 Agent"],
       ["归档", "归档"],
       ["更新", "更新"],
     ] as const) {
@@ -712,19 +724,44 @@ describe("SettingsPage", () => {
       expect(main.querySelectorAll("h2")).toHaveLength(1);
     }
 
-    await userEvent.click(screen.getByRole("button", { name: "子 Agent" }));
-    expect(screen.getByRole("heading", { name: "子智能体", level: 3 })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "前往模型设置子智能体默认模型" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "子 Agent" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "扩展管理" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Skill 管理" })).not.toBeInTheDocument();
   });
 
-  it("子 Agent 页的默认模型入口跳到「模型」页", async () => {
-    renderSettingsPage({ onBack: () => {}, initialSection: "subagents" });
-    await userEvent.click(await screen.findByRole("button", { name: "前往模型设置子智能体默认模型" }));
+  it("工具页的图片分析「⋯」跳到「模型」页并定位到看图用途行", async () => {
+    stubToolsV4();
+    renderSettingsPage();
+    await userEvent.click(await screen.findByRole("button", { name: "工具" }));
+    const toggle = await screen.findByRole("switch", { name: "图片分析" });
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    expect(screen.queryByRole("button", { name: "配置图片分析" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "管理图片分析" }));
     expect(await screen.findByRole("heading", { name: "模型", level: 2 })).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "看图模型" })).toBeInTheDocument();
+    const row = document.getElementById("purpose-vision");
+    expect(row).not.toBeNull();
+    expect(within(row as HTMLElement).getByRole("button", { name: "看图模型" })).toBeInTheDocument();
   });
+
+  it("focusSpeech 把设置页带到工具页并自动打开语音播放弹窗", async () => {
+    stubToolsV4();
+    overrideBridge({ "englishLearning.getState": vi.fn(async () => ({ enabled: false, targetSessionId: null, revision: 0, promptStatus: "off", speechStatus: "unconfigured", queuedSegments: 0, hasApiKey: false, error: null, notice: null })) });
+    renderSettingsPage({ onBack: () => {}, initialSection: "tools", focusSpeech: true });
+    expect(await screen.findByRole("dialog", { name: "语音播放 · MiniMax" })).toBeInTheDocument();
+  });
+
+  it("能力分组的顺序是 模型、工具、搜索与网页读取、Agent 服务器、渠道，且没有子 Agent", async () => {
+    renderSettingsPage();
+    await screen.findByRole("heading", { name: "通用", level: 2 });
+    const nav = screen.getByRole("navigation", { name: "设置导航" });
+    const labels = within(nav).getAllByRole("button").map((button) => button.textContent?.trim());
+    const order = ["模型", "工具", "搜索与网页读取", "Agent 服务器", "渠道"].map((label) => labels.findIndex((item) => item?.startsWith(label)));
+    expect(order.every((index) => index >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(labels.some((item) => item?.startsWith("子 Agent"))).toBe(false);
+  });
+
   it("归档分区的「会话」组加载归档列表并支持恢复", async () => {
     const onArchivedSessionsChange = vi.fn();
     renderSettingsPage({ onBack: () => {}, onArchivedSessionsChange });

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { DEFAULT_AGENT_ID, serverAgentAddress, serverAgentId, type SessionListItem, type SessionListPageInput } from "@actspace/shared";
+import { DEFAULT_AGENT_ID, SESSION_TITLE_PLACEHOLDER, serverAgentAddress, serverAgentId, type SessionListItem, type SessionListPageInput } from "@actspace/shared";
 import { isDelegatedSession, sideChatParentId } from "@actspace/shared/session-list-page";
 import type { RuntimeSessionProjectionInput, RuntimeSessionListItem } from "@actspace/shared/runtime-v2";
 import { isRecord, type HostConnection } from "@actspace/shared/host-protocol";
@@ -25,7 +25,7 @@ function decorate(item: SessionListItem, host?: HostConnection): SessionListItem
 
 function listItem(item: RuntimeSessionListItem): SessionListItem {
   return {
-    id: item.sessionId, title: item.metadata.title ?? "New chat", updatedAt: item.updatedAt, ownerAgentId: item.ownerAgentId,
+    id: item.sessionId, title: item.metadata.title ?? SESSION_TITLE_PLACEHOLDER, updatedAt: item.updatedAt, ownerAgentId: item.ownerAgentId,
     accessState: item.accessState, isChildSession: isDelegatedSession(item.lineage), sideChatParentId: sideChatParentId(item.lineage) ?? undefined,
     agentRunCount: item.completedTurnCount ?? 0, agentForm: item.agentForm, agentMode: item.agentMode, agentModeRevision: item.agentModeRevision,
     workspaceRoot: item.workspaceRoot ?? undefined, worktree: item.worktree ?? undefined,

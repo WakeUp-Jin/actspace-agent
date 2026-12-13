@@ -112,7 +112,7 @@ export function registerMainAgentTools(form: AgentForm, scope: AgentScope, tools
   const custom = new Map<string, { pluginId: string; remove: () => void }>();
   const sync = () => {
     if (scope.disposer.state !== "active") return;
-    const present = new Map(tools.registry.listDefinitions()
+    const present = new Map(tools.registry.listRegisteredDefinitions()
       .filter(definition => isCustomPluginId(definition.pluginId) || (dynamicOwners.has(definition.pluginId) && (visibility?.visible(definition) ?? true)))
       .map(definition => [definition.name, definition.pluginId]));
     for (const [name, entry] of custom) {

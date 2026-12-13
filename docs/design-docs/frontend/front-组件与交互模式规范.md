@@ -26,7 +26,7 @@
 
 `size`：`xs` 26px（审批行内）/ `sm` 28px（设置、面板，默认）/ `md` 32px（对话框底部、表单提交）；`shape="pill"` 用于胶囊按钮；`busy` 显示转圈并设置 `aria-busy`，是否禁用由调用方决定。
 
-`IconButton`（纯图标）：`size` `xs` 22 / `sm` 28 / `md` 32 / `lg` 36；`shape` `square` / `round`；`variant` `ghost`（默认）/ `soft` / `danger`（hover 才变红）/ `inherit`（放在有底色 chip 里）/ `secondary` / `primary` / `accent` / `operational` / `warning`。`operational`、`warning`、`accent` 只给 Composer 发送，对应 Chat、Plan、Agent。
+`IconButton`（纯图标）：`size` `xs` 22 / `sm` 28 / `md` 32 / `lg` 36；`shape` `square` / `round`；`variant` `ghost`（默认）/ `strong`（平时就和正文一样深，只给设置服务行的 ⋯）/ `soft` / `danger`（hover 才变红）/ `inherit`（放在有底色 chip 里）/ `secondary` / `primary` / `accent` / `operational` / `warning`。`operational`、`warning`、`accent` 只给 Composer 发送，对应 Chat、Plan、Agent。
 
 规则：
 

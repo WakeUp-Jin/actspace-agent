@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { hasDeepseekKey } from "./deepseek-key";
 import type {
   AppSettings,
@@ -10,20 +10,9 @@ import type {
   SettingsV4NamespacePatch,
   SettingsV4Snapshot,
 } from "@actspace/shared";
-import {
-  SettingEditor,
-  SettingGroup,
-  SettingRow,
-  SettingsInput,
-  SettingsMenuButton,
-  SettingTag,
-  StatusDot,
-  Toggle,
-  useSettingsSaveNotice,
-  useSingleEditor,
-} from "./SettingsPrimitives";
+import { SettingGroup, SettingRow, SettingTag, Toggle, useSettingsSaveNotice } from "./SettingsPrimitives";
+import { ServiceDialog, ServiceKeyField, ServiceRowControl, type ServiceDialogBusy } from "./service-row";
 import { useToolToggle } from "./useToolToggle";
-import { Button } from "../ui/Button";
 import { settingsApi } from "../../api/settings";
 
 const WEB_SEARCH_TOOL = "web_search";
@@ -72,7 +61,6 @@ export function SearchSettings({
   const deepseekConnected = hasDeepseekKey(settings);
   const hasKey = (provider: SearchProviderId) => provider === "deepseek" ? deepseekConnected : settings.searchProviders[provider]?.hasApiKey === true;
   const tools = useToolToggle({ settings, settingsV4, onUpdate, onUpdateNamespace });
-  const editor = useSingleEditor<SearchProviderId>();
   const connectedCount = SEARCH_PROVIDER_ROWS.filter(({ provider }) => hasKey(provider)).length;
 
   return (
@@ -114,10 +102,7 @@ export function SearchSettings({
             hasApiKey={hasKey(row.provider)}
             enabled={hasKey(row.provider) && (settingsV4?.settings.tools.searchProviders[row.provider]?.enabled ?? (row.provider !== "deepseek"))}
             toggleDisabled={!settingsV4 || writing || !hasKey(row.provider)}
-            onToggle={(enabled) => void saveTools({ searchProviders: { [row.provider]: { enabled } } })}
-            editing={editor.isOpen(row.provider)}
-            onEdit={() => editor.toggle(row.provider)}
-            onCloseEditor={editor.close}
+            onToggle={(enabled) => saveTools({ searchProviders: { [row.provider]: { enabled } } })}
             onSaveKey={(apiKey) => onSaveProviderKey(row.provider, apiKey)}
             onClear={() => onClearProvider(row.provider)}
           />
@@ -139,6 +124,7 @@ export function SearchSettings({
   );
 }
 
+/** 一条搜索通道（设置页规范第 6、8 节）：未连接只有「连接」，已连接是 ⋯ 加启用开关；两者打开同一个 Key 弹窗。 */
 function SearchProviderRow({
   provider,
   label,
@@ -148,9 +134,6 @@ function SearchProviderRow({
   enabled,
   toggleDisabled,
   onToggle,
-  editing,
-  onEdit,
-  onCloseEditor,
   onSaveKey,
   onClear,
 }: {
@@ -161,28 +144,29 @@ function SearchProviderRow({
   hasApiKey: boolean;
   enabled: boolean;
   toggleDisabled: boolean;
-  onToggle: (enabled: boolean) => void;
-  editing: boolean;
-  onEdit: () => void;
-  onCloseEditor: () => void;
+  onToggle: (enabled: boolean) => Promise<void>;
   onSaveKey: (apiKey: string) => Promise<SetProviderKeyResult>;
   onClear: () => Promise<void>;
 }) {
   const notifySaved = useSettingsSaveNotice();
+  const [open, setOpen] = useState(false);
   const [apiKey, setApiKey] = useState("");
-  const [saving, setSaving] = useState(false);
+  const [busy, setBusy] = useState<ServiceDialogBusy>(null);
   const [error, setError] = useState<string | null>(null);
-  const editorId = `search-key-${provider}`;
+  const triggerRef = useRef<HTMLElement | null>(null);
 
-  const closeEditor = () => {
+  const close = () => {
     setApiKey("");
     setError(null);
-    onCloseEditor();
+    setOpen(false);
   };
 
   const save = async () => {
-    if (!apiKey.trim()) return;
-    setSaving(true);
+    if (!apiKey.trim()) {
+      setError("请输入 API Key。");
+      return;
+    }
+    setBusy("save");
     setError(null);
     try {
       const result = await onSaveKey(apiKey.trim());
@@ -190,22 +174,28 @@ function SearchProviderRow({
         setError(result.error ?? "保存失败，请检查 Key 后重试。");
         return;
       }
-      setApiKey("");
-      onCloseEditor();
+      // 第一次连接成功自动打开开关（规范第 8 节）；等它写完再提示，免得「已保存」盖掉「已连接」。
+      if (!hasApiKey) await onToggle(true);
+      close();
       notifySaved(hasApiKey ? "已更换" : "已连接");
     } catch {
       setError("保存失败，请检查 Key 后重试。");
     } finally {
-      setSaving(false);
+      setBusy(null);
     }
   };
 
-  const clear = async () => {
+  const disconnect = async () => {
+    setBusy("disconnect");
+    setError(null);
     try {
       await onClear();
+      close();
       notifySaved("已断开");
     } catch {
       setError("断开失败，请重试。");
+    } finally {
+      setBusy(null);
     }
   };
 
@@ -213,59 +203,42 @@ function SearchProviderRow({
 
   return (
     <>
-      {error && !editing ? <p role="alert">{error}</p> : null}
       <SettingRow
         title={<>{label}{tag ? <SettingTag>{tag}</SettingTag> : null}</>}
         description={<>{description}{usage}</>}
-        control={
-          hasApiKey ? (
-            <>
-              <Toggle ariaLabel={`启用 ${label} 搜索`} checked={enabled} disabled={toggleDisabled} onChange={onToggle} />
-              <StatusDot tone="ok">已连接</StatusDot>
-              <SettingsMenuButton
-                id={`${editorId}-trigger`}
-                label="管理"
-                ariaLabel={`管理 ${label}`}
-                items={[
-                  { label: "更换 Key", onSelect: onEdit },
-                  ...(provider === "deepseek" ? [] : [{ label: "断开连接", danger: true, onSelect: () => void clear() }]),
-                ]}
-              />
-            </>
-          ) : (
-            <Button id={`${editorId}-trigger`} aria-label={`连接 ${label}`} aria-expanded={editing} aria-controls={editorId} onClick={onEdit}>
-              连接
-            </Button>
-          )
-        }
-      />
-      {editing ? (
-        <SettingEditor
-          id={editorId}
-          returnFocusId={`${editorId}-trigger`}
-          hint={provider === "deepseek" ? "更换会影响模型与网页抓取" : "只保存在本机"}
-          error={error}
-          saving={saving}
-          saveDisabled={!apiKey.trim()}
-          saveAriaLabel={`保存 ${label} Key`}
-          onCancel={closeEditor}
-          onSave={() => void save()}
-        >
-          <SettingsInput
-            type="password"
-            autoComplete="new-password"
-            width="full"
-            mono
-            autoFocus
-            aria-label={`${label} API Key`}
-            placeholder={`粘贴 ${label} API Key`}
-            value={apiKey}
-            onChange={(event) => setApiKey(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") void save();
+        control={(
+          <ServiceRowControl
+            label={label}
+            configured={hasApiKey}
+            configureLabel="连接"
+            onOpen={(trigger) => {
+              triggerRef.current = trigger;
+              setOpen(true);
             }}
+            toggle={{ checked: enabled, disabled: toggleDisabled, ariaLabel: `启用 ${label} 搜索`, onChange: (next) => void onToggle(next) }}
           />
-        </SettingEditor>
+        )}
+      />
+      {open ? (
+        <ServiceDialog
+          title={label}
+          returnFocus={triggerRef.current}
+          busy={busy}
+          error={error}
+          saveDisabled={!apiKey.trim()}
+          onClose={close}
+          onSave={() => void save()}
+          onDisconnect={hasApiKey && provider !== "deepseek" ? () => void disconnect() : undefined}
+        >
+          <ServiceKeyField
+            label={label}
+            hasKey={hasApiKey}
+            value={apiKey}
+            onChange={setApiKey}
+            autoFocus
+            note={provider === "deepseek" && hasApiKey ? "更换会影响模型与网页抓取" : undefined}
+          />
+        </ServiceDialog>
       ) : null}
     </>
   );

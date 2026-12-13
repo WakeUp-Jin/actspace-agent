@@ -28,6 +28,7 @@
 
 - `context.texts`（必需）
 - `tools.approval`（必需）
+- `actspace.host.tool-policy`（可选）
 
 ## 注册的工具
 

@@ -28,12 +28,20 @@ function permissionModeIcon(mode: PermissionMode): LucideIcon {
 /** 输入框状态行上的会话权限模式（16 T16b 改用 ui/Menu）：选中即保存，保存成功后关闭菜单并刷新会话投影；切到「完全权限」先经 ConfirmDialog 确认。 */
 export type PermissionSave = (mode: PermissionMode) => Promise<{ readonly ok: true } | { readonly ok: false; readonly error: string }>;
 
-/** `save` 不传就改这条会话本身；Space 里的远程成员传它，改成走所属 Space 的「设置成员权限」。 */
-export function PermissionModeControl({ sessionId, mode, disabled, onChanged, save, settledKey }: {
-  sessionId: string; mode: PermissionMode; disabled: boolean; onChanged: () => void | Promise<void>; save?: PermissionSave;
-  /** 这个值变了，说明连接或调用状态往前走了（重连、又收发成功）：上一次没保存成功的红字已经过时，清掉。 */
+type PermissionModeControlProps = {
+  sessionId: string;
+  mode: PermissionMode;
+  disabled: boolean;
+  /** 连接或调用状态往前走了（重连、又收发成功），清掉过时的失败提示。 */
   settledKey?: string | number;
-}) {
+} & (
+  | { scope: "space"; save: PermissionSave }
+  | { scope?: "session"; memberName?: string; save?: PermissionSave; onChanged: () => void | Promise<void> }
+);
+
+/** Space 统一权限必须提供自己的保存通路。单会话默认写会话本身，远程成员由所属 Space 代写。 */
+export function PermissionModeControl(props: PermissionModeControlProps) {
+  const { sessionId, mode, disabled, save, settledKey } = props;
   const [submitting, setSubmitting] = useState(false);
   const [open, setOpen] = useState(false);
   const [confirmFull, setConfirmFull] = useState(false);
@@ -60,7 +68,7 @@ export function PermissionModeControl({ sessionId, mode, disabled, onChanged, sa
       if (!result.ok) return result.error || "保存失败，请稍后重试。";
       refocusTrigger.current = true;
       setOpen(false);
-      await onChanged();
+      if (props.scope !== "space") await props.onChanged();
       return null;
     } catch (error) {
       return error instanceof Error && error.message ? error.message : "保存失败，请稍后重试。";
@@ -69,6 +77,17 @@ export function PermissionModeControl({ sessionId, mode, disabled, onChanged, sa
     }
   };
   const TriggerIcon = permissionModeIcon(mode);
+  const wholeSpace = props.scope === "space";
+  const memberName = wholeSpace ? undefined : props.memberName;
+  const scopeLabel = wholeSpace ? "Space 权限" : memberName ? `${memberName} 会话权限` : null;
+  const title = scopeLabel ? `${scopeLabel} · ${permissionModeLabel(mode)}` : `权限：${permissionModeLabel(mode)}`;
+  const confirmation = wholeSpace ? {
+    title: "为整个 Space 开启完全权限？",
+    description: "这会覆盖协调 Agent 和所有成员的权限设置，新成员也会继承。Bash 命令可绕过沙箱，直接修改本机文件。",
+  } : memberName ? {
+    title: `为 ${memberName} 的当前会话开启完全权限？`,
+    description: "仅影响这条会话。Bash 命令可绕过沙箱，直接修改本机文件。",
+  } : FULL_ACCESS_CONFIRM;
   return (
     <><Menu open={open} onOpenChange={(value) => { if (value) setFailure(null); setOpen(value); }}>
       <MenuTrigger asChild>
@@ -76,20 +95,22 @@ export function PermissionModeControl({ sessionId, mode, disabled, onChanged, sa
           ref={trigger}
           type="button"
           className="inline-flex h-7 items-center gap-1 rounded-act-sm border-0 bg-transparent px-1.5 text-act-xs text-text-muted hover:bg-surface-subtle hover:text-text-main disabled:cursor-not-allowed disabled:opacity-50"
-          aria-label="会话权限模式"
+          aria-label={scopeLabel ? title : "会话权限模式"}
           disabled={submitting}
-          title={`权限：${permissionModeLabel(mode)}`}
+          title={title}
         >
-          <TriggerIcon size={14} aria-hidden="true" />
-          <ChevronDown size={12} aria-hidden="true" />
+          <TriggerIcon size={14} className={scopeLabel && mode === "full-access" ? "text-danger" : undefined} aria-hidden="true" />
+          <ChevronDown size={12} className="text-text-muted" aria-hidden="true" />
         </button>
       </MenuTrigger>
       <MenuContent side="top" align="start" className="text-act-xs">
         {PERMISSION_MODES.map((next) => {
           const { icon: Icon } = PERMISSION_MODE_META[next];
+          const danger = !!scopeLabel && next === "full-access";
           return (
           <MenuItem
             key={next}
+            danger={danger}
             role="menuitemradio"
             aria-checked={mode === next}
             aria-label={permissionModeLabel(next)}
@@ -103,7 +124,7 @@ export function PermissionModeControl({ sessionId, mode, disabled, onChanged, sa
               void update(next).then((error) => { if (error) setFailure(error); });
             }}
           >
-            <Icon size={14} className="shrink-0 text-text-muted" aria-hidden="true" />
+            <Icon size={14} className={danger ? "shrink-0 text-danger" : "shrink-0 text-text-muted"} aria-hidden="true" />
             <span className="min-w-0 flex-1 truncate">{permissionModeLabel(next)}</span>
             {mode === next ? <Check size={14} className="shrink-0 text-text-main" aria-hidden="true" /> : null}
           </MenuItem>
@@ -115,9 +136,9 @@ export function PermissionModeControl({ sessionId, mode, disabled, onChanged, sa
     {confirmFull ? (
       <ConfirmDialog
         key={sessionId}
-        title={FULL_ACCESS_CONFIRM.title}
-        description={FULL_ACCESS_CONFIRM.description}
-        confirmLabel="开启"
+        title={confirmation.title}
+        description={confirmation.description}
+        confirmLabel={scopeLabel ? "开启完全权限" : "开启"}
         pendingLabel="开启中…"
         returnFocus={trigger}
         onCancel={() => setConfirmFull(false)}

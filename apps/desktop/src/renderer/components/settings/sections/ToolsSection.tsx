@@ -1,13 +1,42 @@
-import { useState, type ReactNode } from "react";
-import type { SettingsV4NamespacePatch } from "@actspace/shared";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { DEFAULT_IMAGE_GENERATION_BASE_URL, DEFAULT_IMAGE_GENERATION_MODEL, type ModelConnectionsView, type SettingsV4NamespacePatch } from "@actspace/shared";
 import { BROWSER_TOOL_GROUP, BROWSER_TOOL_ITEMS, PRIMARY_TOOL_ITEMS } from "../tool-catalog";
 import { useToolToggle } from "../useToolToggle";
 import { SettingGroup, SettingLinkRow, SettingSubhead, InlineWarning, useSettingsSaveNotice, SettingRow, Toggle } from "../SettingsPrimitives";
 import type { SectionProps } from "./shared";
 import { usePluginLoaded } from "../../../hooks/usePluginLoaded";
 import { hasDeepseekKey } from "../deepseek-key";
+import { ServiceRowControl } from "../service-row";
+import { ImageGenerationSettingsDialog, formatImageGenerationEndpoint } from "../dialogs/ImageGenerationSettingsDialog";
+import { SpeechServiceRow } from "../SpeechService";
+import { PURPOSES, purposeSummary } from "../models/model-view";
+import { modelConnectionsApi } from "../../../api/model-connections";
 
-export function ToolsSection({ settings, onUpdate, settingsV4, onUpdateNamespace }: SectionProps) {
+/** 图片分析行的说明：「模型 › 用途 › 看图」当前的模型；没单独选时是跟随会话默认。 */
+function useVisionModelLabel(): string | null {
+  const [view, setView] = useState<ModelConnectionsView | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    void modelConnectionsApi.list().then((next) => { if (!cancelled) setView(next); }).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, []);
+  if (!view) return null;
+  const vision = PURPOSES.find((purpose) => purpose.id === "vision")!;
+  return purposeSummary(view.connections, view.purposes.vision)?.label
+    ?? `跟随${PURPOSES.find((purpose) => purpose.id === vision.follow)?.label ?? "会话默认"}`;
+}
+
+export function ToolsSection({
+  settings,
+  onUpdate,
+  settingsV4,
+  onUpdateNamespace,
+  onClearProvider,
+  onRefresh,
+  onNavigate,
+  focusSpeech = false,
+  onSpeechFocused,
+}: SectionProps & { focusSpeech?: boolean; onSpeechFocused?: () => void }) {
   const notifySaved = useSettingsSaveNotice();
   const tools = useToolToggle({ settings, settingsV4, onUpdate, onUpdateNamespace });
   const bashAlwaysAsk = settingsV4?.settings.tools.bash.alwaysAsk ?? settings.agent.bashAlwaysAsk;
@@ -15,14 +44,18 @@ export function ToolsSection({ settings, onUpdate, settingsV4, onUpdateNamespace
   const [browserDetailsOpen, setBrowserDetailsOpen] = useState(false);
   // 操控浏览器插件本次启动没加载时，整个浏览器工具组都不显示。
   const browserPluginLoaded = usePluginLoaded("browser-tools") === true;
+  // 英语学习插件本次启动没加载时，不显示语音播放。
+  const englishLearningLoaded = usePluginLoaded("english-learning") === true;
+  const visionLabel = useVisionModelLabel();
+  const [imageDialogOpen, setImageDialogOpen] = useState(false);
+  const imageTriggerRef = useRef<HTMLElement | null>(null);
+  const image = settings.imageGeneration ?? { hasApiKey: false, baseUrl: DEFAULT_IMAGE_GENERATION_BASE_URL, model: DEFAULT_IMAGE_GENERATION_MODEL };
   const bashEnabled = tools.isEnabled("bash");
   const browserEnabled = tools.isEnabled(BROWSER_TOOL_GROUP) && tools.isEnabled("browser_help");
   const browserExecutionTools = BROWSER_TOOL_ITEMS.filter((tool) => tool.kind !== "capability");
   const browserCapabilities = BROWSER_TOOL_ITEMS.filter((tool) => tool.kind === "capability");
   const codeTools = PRIMARY_TOOL_ITEMS.filter((tool) => ["read_file", "grep", "glob", "list_directory", "edit_file_diff", "write_file"].includes(tool.name));
-  const mediaTools = PRIMARY_TOOL_ITEMS.filter((tool) => ["generate_image", "inspect_image"].includes(tool.name));
   const enabledCodeTools = codeTools.filter((tool) => tools.isEnabled(tool.name)).length;
-  const imageGenerationReady = settings.imageGeneration?.hasApiKey === true;
   const documentEnabled = settingsV4?.settings.tools.deepseekDocumentEnabled === true;
 
   const writeToolsPatch = (patch: Extract<SettingsV4NamespacePatch, { namespace: "tools" }>["patch"], legacy: () => void, label: string) => {
@@ -53,13 +86,71 @@ export function ToolsSection({ settings, onUpdate, settingsV4, onUpdateNamespace
 
   const renderBrowserItem = (tool: (typeof BROWSER_TOOL_ITEMS)[number]) => renderToolRow(tool, { disabled: !browserEnabled });
 
-  const mediaDescription = (tool: (typeof PRIMARY_TOOL_ITEMS)[number]) =>
-    tool.name === "generate_image" && !imageGenerationReady
-      ? <InlineWarning>图片生成服务尚未配置，工具不会出现。</InlineWarning>
-      : undefined;
-
   return (
     <>
+      <SettingGroup title="媒体" headingLevel={3}>
+        <SettingRow
+          tight
+          title="图片生成"
+          description={image.hasApiKey ? `${image.model} · ${formatImageGenerationEndpoint(image.baseUrl)}` : undefined}
+          control={(
+            <ServiceRowControl
+              label="图片生成"
+              configured={image.hasApiKey}
+              onOpen={(trigger) => {
+                imageTriggerRef.current = trigger;
+                setImageDialogOpen(true);
+              }}
+              toggle={{ checked: tools.isEnabled("generate_image"), onChange: (next) => tools.setToolEnabled("generate_image", next) }}
+            />
+          )}
+        />
+        <SettingRow
+          tight
+          title="图片分析"
+          description={visionLabel ?? undefined}
+          control={(
+            <ServiceRowControl
+              label="图片分析"
+              configured
+              onOpen={() => onNavigate("model", { focus: "purpose:vision" })}
+              toggle={{ checked: tools.isEnabled("inspect_image"), onChange: (next) => tools.setToolEnabled("inspect_image", next) }}
+            />
+          )}
+        />
+        {englishLearningLoaded ? (
+          <SpeechServiceRow
+            settingsV4={settingsV4}
+            onUpdateNamespace={onUpdateNamespace}
+            autoOpen={focusSpeech}
+            onAutoOpened={onSpeechFocused}
+          />
+        ) : null}
+        <SettingRow
+          tight
+          title="文档解析"
+          description={hasDeepseekKey(settings) ? "文档将发送至 DeepSeek · ¥0.0015 / 页" : <InlineWarning>尚未连接 DeepSeek，文档由本机 Python 提取。</InlineWarning>}
+          control={
+            <Toggle
+              checked={documentEnabled}
+              disabled={!tools.v4Writable}
+              onChange={(next) => writeToolsPatch({ deepseekDocumentEnabled: next }, () => undefined, "document parsing settings")}
+              ariaLabel="文档解析"
+            />
+          }
+        />
+      </SettingGroup>
+      {imageDialogOpen ? (
+        <ImageGenerationSettingsDialog
+          current={image}
+          returnFocus={imageTriggerRef.current}
+          onClose={() => setImageDialogOpen(false)}
+          onClear={onClearProvider}
+          onRefresh={onRefresh}
+          onSaved={(firstTime) => { if (firstTime) tools.setToolEnabled("generate_image", true); }}
+        />
+      ) : null}
+
       <SettingGroup title="代码库" headingLevel={3} meta={`${enabledCodeTools} / ${codeTools.length} 已启用`}>
         {codeTools.map((tool) => renderToolRow(tool))}
       </SettingGroup>
@@ -108,23 +199,6 @@ export function ToolsSection({ settings, onUpdate, settingsV4, onUpdateNamespace
           </div>
         ) : null}
       </SettingGroup> : null}
-
-      <SettingGroup title="多媒体" headingLevel={3}>
-        {mediaTools.map((tool) => renderToolRow(tool, { description: mediaDescription(tool) }))}
-        <SettingRow
-          tight
-          title="文档解析"
-          description={hasDeepseekKey(settings) ? "文档将发送至 DeepSeek · ¥0.0015 / 页" : <InlineWarning>尚未连接 DeepSeek，文档由本机 Python 提取。</InlineWarning>}
-          control={
-            <Toggle
-              checked={documentEnabled}
-              disabled={!tools.v4Writable}
-              onChange={(next) => writeToolsPatch({ deepseekDocumentEnabled: next }, () => undefined, "document parsing settings")}
-              ariaLabel="文档解析"
-            />
-          }
-        />
-      </SettingGroup>
 
       <SettingGroup title="显示" headingLevel={3}>
         <SettingRow

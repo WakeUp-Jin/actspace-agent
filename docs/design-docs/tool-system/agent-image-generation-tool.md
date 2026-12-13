@@ -280,7 +280,7 @@ interface ImageGenerationSettingsView {
 - Key 以明文写入 main-only `secrets.json` v2，文件权限固定为 `0600`；renderer 不读取文件或明文。
 - Base URL 和模型名称规范化后写入 `settings.json`，不进入 `secrets.json`。
 - Desktop Host 在调用时读取 `ModelRuntimeService.getToolEnvironment().imageGeneration`，向 executor 注入显式 apiKey/baseUrl/model；executor 不直接读取 `process.env`。CLI 可由环境配置构建自己的 Host 端口。
-- 插件注册不依赖 Key，模式和 Scope 决定模型可见性。缺配置返回不可重试的 `IMAGE_GENERATION_NOT_CONFIGURED`，Agent 应提示配置而非重复调用。
+- 插件注册不依赖 Key。缺少 `image:generation` 时 Host 的 `available()` 隐藏工具，配置后从下一次模型请求起按模式、Scope 和工具开关决定可见性。每次调用读取最新的 Base URL、模型和 Key，执行时缺配置仍返回不可重试的 `IMAGE_GENERATION_NOT_CONFIGURED`。
 - V0 保存 Key 时不额外发起付费图片探针；第一次真实生成请求完成鉴权验证。
 
 图片生成配置不加入 LLM provider 的代理、模型安装或余额逻辑。未来若具体 endpoint 提供稳定的免费鉴权探针或用量接口，再单独设计连接测试与用量展示。

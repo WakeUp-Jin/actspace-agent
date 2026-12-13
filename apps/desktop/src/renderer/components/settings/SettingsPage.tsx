@@ -5,13 +5,11 @@ import type {
   UsageActivitySnapshot,
   WorkspaceEntry,
 } from "@actspace/shared";
-import { SettingsNav, type SettingsSectionId } from "./SettingsNav";
+import { SettingsNav, type SettingsNavigateOptions, type SettingsSectionId } from "./SettingsNav";
 import { HostConnectionsSettings } from "./HostConnectionsSettings";
 import { ModelsPage } from "./models/ModelsPage";
 import { SearchSettings } from "./SearchSettings";
 import { ShortcutSettings } from "./ShortcutSettings";
-import { SpeechSettingsSection } from "./SpeechSettingsSection";
-import { usePluginLoaded } from "../../hooks/usePluginLoaded";
 import { ProviderKeyModal } from "./dialogs/ProviderKeyModal";
 import { PageShell, SettingsSaveNoticeProvider } from "./SettingsPrimitives";
 import { useSettings } from "./use-settings";
@@ -22,11 +20,9 @@ import { ArchivedChatsSection } from "./sections/ArchivedChatsSection";
 import { ArchivedSpacesSection } from "./sections/ArchivedSpacesSection";
 import { GeneralSection } from "./sections/GeneralSection";
 import { LocalUpdateSection } from "./sections/LocalUpdateSection";
-import { MediaDefaultsSection } from "./sections/MediaDefaultsSection";
 import { ResourceUsageSection } from "./resources/ResourceUsageSection";
 import { ConversationDisplaySection } from "./sections/ConversationDisplaySection";
 import { SessionDefaultsSection } from "./sections/SessionDefaultsSection";
-import { SubagentSection } from "./sections/SubagentSection";
 import { TaskModelDefaultsSection } from "./sections/TaskModelDefaultsSection";
 import { ToolsSection } from "./sections/ToolsSection";
 import { ChannelsPage } from "./channels/ChannelsPage";
@@ -86,6 +82,7 @@ export function SettingsPage({
   onCreateHostSession?: (hostId: string) => void;
 }) {
   const [section, setSection] = useState<SettingsSectionId>(initialSection);
+  const [focusTarget, setFocusTarget] = useState<string | null>(null);
   const { settings, settingsV4, settingsError, refresh, update, updateNamespace, replaceSettings, saveProviderKey, clearProviderKey } =
     useSettings(onSettingsChange);
   const [keyModalProvider, setKeyModalProvider] = useState<SecretProviderId | null>(null);
@@ -95,17 +92,12 @@ export function SettingsPage({
     if (!shellRef.current?.contains(document.activeElement) && !document.querySelector('[aria-modal="true"]')) shellRef.current?.focus();
   }, []);
 
-  const navigate = useCallback((nextSection: SettingsSectionId) => {
+  const navigate = useCallback((nextSection: SettingsSectionId, options?: SettingsNavigateOptions) => {
     setSection(nextSection);
+    setFocusTarget(options?.focus ?? null);
     onSectionChange?.(nextSection);
     mainRef.current?.scrollTo?.({ top: 0 });
   }, [onSectionChange]);
-
-  useEffect(() => {
-    if (!focusSpeech || !settings || section !== "general") return;
-    document.getElementById("speech-settings")?.scrollIntoView({ block: "start" });
-    onSpeechFocused?.();
-  }, [focusSpeech, settings, section, onSpeechFocused]);
 
   return (
     <SettingsSaveNoticeProvider>
@@ -165,6 +157,10 @@ export function SettingsPage({
               hostEntry={hostEntry}
               onHostEntryHandled={onHostEntryHandled}
               onCreateHostSession={onCreateHostSession}
+              focusTarget={focusTarget}
+              onFocusHandled={() => setFocusTarget(null)}
+              focusSpeech={focusSpeech && section === "tools"}
+              onSpeechFocused={onSpeechFocused}
             />
           ) : settingsError ? (
             <div className="flex h-full items-center justify-center px-6 text-center text-act-sm text-text-faint">
@@ -188,16 +184,30 @@ export function SettingsPage({
   );
 }
 
-function SettingsContent({ section, channelEntry, onChannelEntryHandled, hostEntry, onHostEntryHandled, onCreateHostSession, ...rest }: SectionProps & {
+function SettingsContent({
+  section,
+  channelEntry,
+  onChannelEntryHandled,
+  hostEntry,
+  onHostEntryHandled,
+  onCreateHostSession,
+  focusTarget,
+  onFocusHandled,
+  focusSpeech,
+  onSpeechFocused,
+  ...rest
+}: SectionProps & {
   section: SettingsSectionId;
+  focusTarget: string | null;
+  onFocusHandled: () => void;
+  focusSpeech: boolean;
+  onSpeechFocused?: (() => void) | undefined;
   channelEntry?: ChannelEntry | null | undefined;
   onChannelEntryHandled?: (() => void) | undefined;
   hostEntry?: string | null | undefined;
   onHostEntryHandled?: (() => void) | undefined;
   onCreateHostSession?: ((hostId: string) => void) | undefined;
 }) {
-  // 英语学习插件本次启动没加载时，不挂载语音设置。
-  const englishLearningLoaded = usePluginLoaded("english-learning") === true;
   switch (section) {
     case "hosts": return <HostConnectionsSettings onCreateHostSession={onCreateHostSession} expandHostId={hostEntry ?? null} onExpanded={onHostEntryHandled} />;
     case "general":
@@ -212,13 +222,6 @@ function SettingsContent({ section, channelEntry, onChannelEntryHandled, hostEnt
             onUpdateNamespace={rest.onUpdateNamespace}
             onNavigate={rest.onNavigate}
           />
-          <MediaDefaultsSection
-            settings={rest.settings}
-            onClear={rest.onClearProvider}
-            onRefresh={rest.onRefresh}
-            onNavigate={rest.onNavigate}
-          />
-          {englishLearningLoaded ? <SpeechSettingsSection /> : null}
           <ShortcutSettings settings={rest.settings} onSettingsChange={rest.onReplaceSettings} />
         </PageShell>
       );
@@ -226,7 +229,7 @@ function SettingsContent({ section, channelEntry, onChannelEntryHandled, hostEnt
       return (
         // 「模型」的页头由 ModelsPage 自己画：二级路由要把返回箭头放进标题行。
         <PageShell>
-          <ModelsPage onChanged={rest.onRefresh} />
+          <ModelsPage onChanged={rest.onRefresh} focus={focusTarget} onFocusHandled={onFocusHandled} />
         </PageShell>
       );
     case "search":
@@ -236,7 +239,7 @@ function SettingsContent({ section, channelEntry, onChannelEntryHandled, hostEnt
         </PageShell>
       );
     case "tools":
-      return <PageShell title="工具"><ToolsSection {...rest} /></PageShell>;
+      return <PageShell title="工具"><ToolsSection {...rest} focusSpeech={focusSpeech} onSpeechFocused={onSpeechFocused} /></PageShell>;
     case "appearance":
       return <PageShell title="外观"><AppearanceSection /></PageShell>;
     case "archivedChats":
@@ -248,8 +251,6 @@ function SettingsContent({ section, channelEntry, onChannelEntryHandled, hostEnt
       );
     case "channels":
       return <ChannelsPage entry={channelEntry ?? null} {...(onChannelEntryHandled ? { onEntryHandled: onChannelEntryHandled } : {})} />;
-    case "subagents":
-      return <PageShell title="子 Agent"><SubagentSection onNavigate={rest.onNavigate} /></PageShell>;
     case "usage":
       return (
         <UsageStatisticsPage

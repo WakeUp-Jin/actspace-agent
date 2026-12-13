@@ -6,6 +6,9 @@ import type { MainAgentForm } from "./runtime-v2/runtime";
 import type { SessionWorktreeContext } from "./session";
 import type { UsageReadModelInfo } from "./usage-statistics";
 
+/** 仅供缺少标题时展示，不写入会话元数据，也不据此判断标题是否手动设置。 */
+export const SESSION_TITLE_PLACEHOLDER = "新会话";
+
 export type ComposerMode = "chat" | "plan" | "agent";
 
 export type SessionListItem = {

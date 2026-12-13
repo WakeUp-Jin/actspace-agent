@@ -39,6 +39,7 @@ import { EMPTY_MODELS_HOST_PORT, MODELS_HOST_PORT_ID, WORKTREE_HOST_PORT_ID, typ
 import { HarnessStats, harnessStatsEnabled } from "@actspace/harness-stats";
 import { RuntimeStateController } from "./runtime-state.js";
 import { settleWithinDeadline } from "./shutdown.js";
+import { observeSessionTitles } from "./session-title.js";
 
 import { createContextHost } from "../harness/context-host.js";
 import { runtimeInstallation } from "../harness/plugin-paths.js";
@@ -343,6 +344,8 @@ function createBootedProfile(input: {
   readonly options: BootRuntimeOptions;
   readonly harnessStats?: HarnessStats;
 }): BootedRuntimeProfile {
+  const stopTitles = input.options.host.hostKind === "host" && getService(input.context, HOST_APPLICATION_SERVICE)
+    ? observeSessionTitles(input.context, input.agentRuntime.contextTextsForSession) : undefined;
   let shutdownPromise: Promise<RuntimeShutdownResult> | undefined;
   let cleanupPromise: Promise<void> | undefined;
   const cleanup = (): Promise<void> => {
@@ -353,6 +356,7 @@ function createBootedProfile(input: {
       // Sessions while their storage provider is still available, then dispose
       // the tree. Plugin effects remain the fallback for partial boot failures.
       for (const dispose of [
+        () => stopTitles?.(),
         () => input.agentRuntime.dispose(),
         () => getService(input.context, SESSION_RUNTIME_SERVICE)?.closeAll(),
         () => input.candidate.disposeCandidate(),

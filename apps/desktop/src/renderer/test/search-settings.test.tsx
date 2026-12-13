@@ -42,44 +42,64 @@ describe("SearchSettings", () => {
     expect(screen.getByRole("heading", { name: "搜索通道", level: 3 })).toBeInTheDocument();
     expect(screen.getByText("1 / 5 已连接")).toBeInTheDocument();
     expect(screen.getByText("智谱 Web Search")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "管理 智谱 Web Search" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "管理智谱 Web Search" })).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "启用 智谱 Web Search 搜索" })).toBeChecked();
     for (const name of ["DeepSeek", "Tavily", "TinyFish", "Exa"]) {
-      expect(screen.getByRole("button", { name: `连接 ${name}` })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: `连接${name}` })).toHaveTextContent("连接");
+      expect(screen.queryByRole("switch", { name: `启用 ${name} 搜索` })).not.toBeInTheDocument();
     }
+    expect(screen.queryByText("已连接")).not.toBeInTheDocument();
     expect(screen.queryByRole("img")).not.toBeInTheDocument();
   });
 
-  it("connects Tavily from an inline key editor", async () => {
-    const props = renderSearch();
-    await userEvent.click(screen.getByRole("button", { name: "连接 Tavily" }));
+  it("connects Tavily from the key dialog and switches it on the first time", async () => {
+    const props = renderSearch({ onUpdateNamespace: vi.fn(async () => ({ revision: "r" }) as never), settingsV4: { revision: "r", settings: { tools: { disabledTools: [], bash: { alwaysAsk: false }, searchProviders: {} } } } as never });
+    await userEvent.click(screen.getByRole("button", { name: "连接Tavily" }));
+    expect(screen.getByRole("dialog", { name: "Tavily" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "断开服务" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "保存" })).toBeDisabled();
     await userEvent.type(screen.getByLabelText("Tavily API Key"), "tvly-test");
-    await userEvent.click(screen.getByRole("button", { name: "保存 Tavily Key" }));
+    await userEvent.click(screen.getByRole("button", { name: "保存" }));
     await waitFor(() => expect(props.onSaveProviderKey).toHaveBeenCalledWith("tavily", "tvly-test"));
     await waitFor(() => expect(screen.queryByLabelText("Tavily API Key")).not.toBeInTheDocument());
-    expect(screen.getByRole("status")).toHaveTextContent("已连接");
+    expect(props.onUpdateNamespace).toHaveBeenCalledWith({ namespace: "tools", patch: { searchProviders: { tavily: { enabled: true } } } });
+    // 保存 Key 的「已连接」与开关写入的「已保存」先后顺序不定，只要求出现提示。
+    expect(await screen.findByRole("status")).toHaveTextContent(/已连接|已保存/);
   });
 
   it("keeps the typed key and shows the error when saving fails", async () => {
-    renderSearch({ onSaveProviderKey: vi.fn(async () => ({ ok: false as const, error: "Key 无效" })) });
-    await userEvent.click(screen.getByRole("button", { name: "连接 Exa" }));
+    const props = renderSearch({ onSaveProviderKey: vi.fn(async () => ({ ok: false as const, error: "Key 无效" })) });
+    await userEvent.click(screen.getByRole("button", { name: "连接Exa" }));
     await userEvent.type(screen.getByLabelText("Exa API Key"), "exa-bad");
-    await userEvent.click(screen.getByRole("button", { name: "保存 Exa Key" }));
+    await userEvent.click(screen.getByRole("button", { name: "保存" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Key 无效");
     expect(screen.getByLabelText("Exa API Key")).toHaveValue("exa-bad");
+    expect(props.onUpdateNamespace).not.toHaveBeenCalled();
   });
 
-  it("disconnects from the manage menu", async () => {
+  it("disconnects from the ⋯ dialog only after a second click", async () => {
     const props = renderSearch();
-    await userEvent.click(screen.getByRole("button", { name: "管理 智谱 Web Search" }));
-    await userEvent.click(screen.getByRole("menuitem", { name: "断开连接" }));
+    await userEvent.click(screen.getByRole("button", { name: "管理智谱 Web Search" }));
+    expect(screen.getByLabelText("智谱 Web Search API Key")).toHaveAttribute("placeholder", "已保存在本机，粘贴新 Key 替换");
+    await userEvent.click(screen.getByRole("button", { name: "断开服务" }));
+    expect(props.onClearProvider).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "再点一次，清除配置" }));
     await waitFor(() => expect(props.onClearProvider).toHaveBeenCalledWith("zhipu"));
+  });
+
+  it("offers no disconnect for DeepSeek because its key belongs to the model connection", async () => {
+    const settings = makeSettings(); settings.providers.deepseek.hasApiKey = true;
+    renderSearch({ settings });
+    await userEvent.click(screen.getByRole("button", { name: "管理DeepSeek" }));
+    expect(screen.getByRole("dialog", { name: "DeepSeek" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "断开服务" })).not.toBeInTheDocument();
   });
 
   it("turning off web search writes web_search into disabledTools and keeps channels usable", async () => {
     const props = renderSearch();
     await userEvent.click(screen.getByRole("switch", { name: "允许联网搜索" }));
     expect(props.onUpdate).toHaveBeenCalledWith({ agent: { disabledTools: ["web_search"] } });
-    expect(screen.getByRole("button", { name: "连接 Tavily" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "连接Tavily" })).toBeEnabled();
   });
 });
 

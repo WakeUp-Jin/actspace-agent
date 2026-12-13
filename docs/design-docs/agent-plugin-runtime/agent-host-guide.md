@@ -2,7 +2,7 @@
 
 独立 Host 持有会话、任务、审批、模型连接和凭证。断开客户端不会取消服务中的任务。Web / PWA 通过 WebSocket 的 `/rpc` 连接，可由 `webRoot` 同源托管，见 [Web 客户端设计](../frontend/front-web-pwa客户端规范.md) 和 [开发与托管流程](../../../apps/web/README.md)。
 
-> **2026-12-12　服务端与 HostClient 已使用 `actspace-host/2`。** 握手核对程序版本和实际能力，不兼容旧握手。桌面主进程仍在进程内启动内核，尚未切换到新服务。下文桌面接入说明供联调使用。
+> **2026-12-12　服务端与 HostClient 已使用 `actspace-host/2`。** 握手核对程序版本和实际能力，不兼容旧握手。桌面主进程通过 CLI 启动本机独立服务，握手后转发请求。
 
 ## 启动
 
@@ -34,7 +34,7 @@ node apps/cli/dist/cli.js host serve --config /absolute/path/host.json
 
 ### 配置和凭证
 
-默认读取 `~/.actspace/host.json`，也可设置 `ACTSPACE_HOME` 或显式传 `--config`。相对路径按配置文件所在目录解析。初始化的 `dataRoot` 为 `.`，工作区为 `~/workspace`。工作区应与服务私有目录分开，避免可写范围覆盖沙箱禁读的凭据目录。
+默认读取 `~/.actspace/host.json`，也可设置 `ACTSPACE_HOME` 或显式传 `--config`。相对路径按配置文件所在目录解析。手动初始化的 `dataRoot` 为 `.`，工作区为 `~/workspace`。桌面端首次生成配置时使用数据目录旁的同名工作区，默认 `~/.actspace-workspace`，开发版为 `~/.actspace-dev-workspace`。工作区应与服务私有目录分开，避免可写范围覆盖沙箱禁读的凭据目录。
 
 | 文件 | 保存内容 |
 | --- | --- |
@@ -83,11 +83,11 @@ actspace-agent model add --provider NAME --type anthropic-messages \
 
 `--model` 可重复，`--default` 选第一个模型为默认。`--auth-scheme` 只用于 `anthropic-messages`，可选 `x-api-key` 或 `bearer`。在线时经本机管理通道提交，离线先拿目录锁。设置插件先核对版本，再暂存新密钥、原子切换引用，生效后再清理旧值。默认、辅助和自动审批路由一起切换，后续请求生效，无需重启。发生版本冲突先重读配置。
 
-`host.setModel` 已删除。桌面桥 `hosts.setModel` 待接 `modelConnections.applyRemote`。只允许本机桌面向已配对目标提交，使用目标服务的 `settings.getV4` 版本，冲突不自动重发。新建普通会话默认归 `agt_main`，模型依次取会话选择、实例选择和服务默认。
+`host.setModel` 已删除。桌面桥 `hosts.setModel` 调用 `modelConnections.applyRemote`。只允许本机桌面向已配对目标提交，使用目标服务的 `settings.getV4` 版本，冲突不自动重发。新建普通会话默认归 `agt_main`，模型依次取会话选择、实例选择和服务默认。
 
 ## 文件与断线
 
-以下桌面行为沿用切换前的交互约定。服务端已支持单跳转发、分块读写和独立订阅，桌面接入后需重新验收。
+桌面通过独立服务进行单跳转发、分块读写和独立订阅。
 
 点击发送后才上传附件。分块及整体 hash 校验通过后接纳任务。Desktop 保存已尝试提交的 submissionId 和附件引用；重试继续使用同一身份。不会把新输入存为后台离线发送队列。单个文件上限 20 MiB、每次最多 10 个文件且合计不超过 50 MiB；明确超限拒绝会保留草稿供修改，不作为未知提交重试。
 
@@ -120,4 +120,4 @@ pnpm test:agent-host:protocol
 
 ## 架构与验证依据
 
-实现分工见 [V1 启动、退出和密钥](../架构优化/服务边界-V1-03-启动退出和密钥.md) 和 [重启恢复](../架构优化/服务边界-V1-04-重启.md)。本轮执行者已用临时目录、Node 父进程、本机回环和模拟提供方验证。B、C、D 独立复验进行中。真实 systemd、SSH、云部署、外部模型、桌面交互和正式签名包尚未在本轮验证。
+实现分工见 [V1 启动、退出和密钥](../架构优化/服务边界-V1-03-启动退出和密钥.md) 和 [重启恢复](../架构优化/服务边界-V1-04-重启.md)。已验证的场景和未覆盖范围见[独立服务](../../histories/2026-12/20261212-1750-service-boundary-v1.md)与[桌面窗口联验](../../histories/2026-12/20261213-0312-service-boundary-window.md)。

@@ -35,6 +35,7 @@ import type { MessageQueueControls } from "./components/composer/MessageQueueTra
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   DEFAULT_QUICK_OPEN_ACCELERATOR,
+  DEFAULT_AGENT_ID,
   DEFAULT_MODEL_ID,
   createMessageBlocks,
   formatSessionTranscript,
@@ -43,14 +44,11 @@ import {
 import type {
   AbortAgentRunInput,
   AgentRunResult,
-  AppSettings,
   BootstrapState,
   ComposerMode,
   ContextState,
   ContextUsageSnapshot,
   MessageBlock,
-  ModelSelectionId,
-  UsableModelView,
   SessionEvent,
   SessionRunLocation,
   SessionListItem,
@@ -64,11 +62,12 @@ import { useReviewSummary } from "./components/review/use-review-summary";
 import { AppProviders } from "./app/providers";
 import { clearPendingSubmission, readPendingSubmission, sweepExpiredPendingSubmissions, writePendingSubmission } from "./session/pending-submission";
 import { createSessionGateway } from "./session/session-gateway";
-import { draftAgentStore } from "./session/draft-agent-store";
+import { draftAgentStore, useDraftAgentId } from "./session/draft-agent-store";
 import { ClientSessionStore, selectChatSession, projectChatWindow } from "@actspace/client/sessions";
 import { getSession, sessionsApi } from "./api/sessions";
 import { ShutdownOverlay } from "./components/ShutdownOverlay";
-import { resolvePreferredChatModel } from "./model-selection";
+import { useChatModels } from "./hooks/use-chat-models";
+import type { ComposerModelPicks } from "./components/composer/use-composer-model";
 import type { ComposerExecutionContext, ComposerSendOptions, ComposerWorkspaceOption } from "./components/Composer";
 import type { NewSessionInput, SessionUiStatusKind } from "./components/Sidebar";
 import { orderQuickOpenProjects, resolveQuickOpenTarget } from "./quick-open-routing";
@@ -78,7 +77,6 @@ import { approvalsApi } from "./api/approvals";
 import { dialogsApi } from "./api/dialogs";
 import { eventsApi } from "./api/events";
 import { liveEvents } from "./api/live-events";
-import { modelsApi } from "./api/models";
 import { quickOpenApi } from "./api/quick-open";
 import { settingsApi } from "./api/settings";
 import { tasksApi } from "./api/tasks";
@@ -236,9 +234,10 @@ export function App() {
   const [taskQueue] = useState(createTaskQueueStore);
   const [sendScrollRequestId, setSendScrollRequestId] = useState(0);
   const [composerFocusRequestId, setComposerFocusRequestId] = useState(0);
-  const [defaultModelId, setDefaultModelId] = useState<ModelSelectionId | undefined>(undefined);
-  const [selectedChatModelId, setSelectedChatModelId] = useState<ModelSelectionId>(DEFAULT_MODEL_ID);
-  const [usableChatModels, setUsableChatModels] = useState<UsableModelView[] | undefined>(undefined);
+  const { defaultModelId, models: chatModels, rawModels: usableChatModels, refresh: handleSettingsChange } = useChatModels();
+  const draftAgentId = useDraftAgentId();
+  const [modelPicks, setModelPicks] = useState<ComposerModelPicks>({ owner: null, options: {} });
+  const selectedChatModelId = modelPicks.modelId ?? defaultModelId ?? DEFAULT_MODEL_ID;
   const [selectedWorkspaceRoot, setSelectedWorkspaceRoot] = useState<string | null>(null);
   const [workspaceGitContext, setWorkspaceGitContext] = useState<WorkspaceGitContext | null>(null);
   const [selectedBranch, setSelectedBranch] = useState<string | undefined>(undefined);
@@ -289,19 +288,22 @@ export function App() {
   });
   const { choices: targetChoices } = runTarget;
   const isLocalTarget = runTarget.target.kind === "local";
-  const setActiveSessionId = useCallback((sessionId: string | null) => {
+  const setActiveSessionId = useCallback((sessionId: string | null, fromDraft = false) => {
     ++messageRequestRef.current;
     historyPendingRef.current = null;
     setEarlierLoading(false);
     setEarlierError(null);
     setMessageLoading(false);
     setMessageError(null);
+    // 只有首发创建的会话继承当前草稿。重复点击「新建会话」也要清空上一份草稿的模型和档位。
+    setModelPicks(current => fromDraft && current.owner === null
+      ? { ...current, owner: sessionId }
+      : { owner: sessionId, options: {} });
     activeSessionIdRef.current = sessionId;
     if (sessionId) pendingEvictionsRef.current.delete(sessionId);
     if (sessionId) setLocalFlag(sessionId, "unread", false);
     setSelectedSessionId(sessionId);
   }, [setLocalFlag]);
-  const userPickedChatModelRef = useRef(false);
 
   const refreshWorkspaces = useCallback(async () => {
     const registry = await workspacesApi.list();
@@ -594,40 +596,6 @@ export function App() {
   }, [cellRetention, busySessionIds, selectedSessionId, openSideChatIds]);
 
   useEffect(() => {
-    Promise.all([
-      settingsApi.get(),
-      modelsApi.listUsable({ purpose: "chat" }),
-    ])
-      .then(([settings, usable]) => {
-        const configured = resolvePreferredChatModel(settings, usable.models);
-        setUsableChatModels(usable.models);
-        setDefaultModelId(configured);
-        if (!userPickedChatModelRef.current) {
-          setSelectedChatModelId(configured);
-        }
-      })
-      .catch((error: unknown) => {
-        console.error("Failed to load settings", error);
-      });
-  }, []);
-
-  const handleSettingsChange = useCallback((settings: AppSettings) => {
-    void modelsApi.listUsable({ purpose: "chat" }).then((result) => {
-      const configured = resolvePreferredChatModel(settings, result.models);
-      setUsableChatModels(result.models);
-      setDefaultModelId(configured);
-      if (!userPickedChatModelRef.current) {
-        setSelectedChatModelId(configured);
-      }
-    });
-  }, []);
-
-  const handleSelectedChatModelChange = useCallback((modelId: ModelSelectionId) => {
-    userPickedChatModelRef.current = true;
-    setSelectedChatModelId(modelId);
-  }, []);
-
-  useEffect(() => {
     let disposed = false;
     // Serialize notifications: an older response must not overwrite a newer Host state.
     let refreshing = false;
@@ -864,7 +832,7 @@ export function App() {
       sessionStore.applyEnvelope(projection);
       const created = projectChatWindow(projection);
       if (selectionRequest === messageRequestRef.current) {
-        setActiveSessionId(created.meta.id);
+        setActiveSessionId(created.meta.id, true);
         setSelectedWorkspaceRoot(normalizeWorkspaceRoot(created.meta.worktree?.sourceWorkspaceRoot ?? created.meta.workspaceRoot ?? fallbackWorkspaceRoot));
       }
       // A cold catalog is optional navigation data, not a dependency of the
@@ -1634,13 +1602,15 @@ export function App() {
     onResendTurn: resendTurn, readTaskSnapshot: taskQueue.snapshot,
   });
   const drafts = useSessionDrafts(localStore, activeSessionId);
+  const ownerAgentId = activeSessionId ? sessionStore.peek(activeSessionId)?.snapshot?.ownerAgentId : draftAgentId;
+  const ordinaryChat = isLocalTarget && (!ownerAgentId || ownerAgentId === DEFAULT_AGENT_ID);
   const activeComposerNotice = composerNotice && composerNotice.sessionId === activeSessionId ? composerNotice.text : null;
   const composer = useShallowStable<ComposerContextValue>({
     ...drafts, messageQueue: messageQueueControls, composerNotice: activeComposerNotice, defaultModelId,
-    // 新建页记住上次选的模型；已有会话只看自己保存的选择，没有就跟实例和服务默认，不沿用别的会话里选的。
-    selectedModelId: activeSessionId ? undefined : selectedChatModelId,
-    onSelectedModelChange: handleSelectedChatModelChange, composerMode: activeComposerState.mode, onComposerModeChange: handleComposerModeChange,
-    selectedSkills: activeComposerState.selectedSkills, onSelectedSkillsChange: handleSelectedSkillsChange, models: usableChatModels, draftRestore: composerDraftRestore,
+    modelPicks, setModelPicks, selectedModelId: activeSessionId ? undefined : modelPicks.modelId,
+    composerMode: activeComposerState.mode, onComposerModeChange: handleComposerModeChange,
+    selectedSkills: activeComposerState.selectedSkills, onSelectedSkillsChange: handleSelectedSkillsChange,
+    models: ordinaryChat ? chatModels : usableChatModels, draftRestore: composerDraftRestore,
   });
   const runTargetValue = useShallowStable<RunTargetValue>({
     ...runTarget, workspaceOptions, selectedWorkspaceRoot, onSelectWorkspace: setSelectedWorkspaceRoot, execution: executionContext,

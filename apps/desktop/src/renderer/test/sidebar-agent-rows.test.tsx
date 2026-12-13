@@ -1,7 +1,8 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import type { SessionListItem, WorkspaceEntry } from "@actspace/shared";
+import { DEFAULT_AGENT_ID, type SessionListItem, type WorkspaceEntry } from "@actspace/shared";
+import { MOCK_REMOTE_IDS, MOCK_SERVER_HOSTS } from "../mock/space-fixture";
 import { TestSidebar } from "./helpers/workbench";
 import { setupBridge } from "./helpers/bridge";
 
@@ -38,6 +39,35 @@ describe("左栏入口", () => {
 });
 
 describe("会话行的 Agent", () => {
+  it("本机默认和无归属会话保留原标题与状态点，不显示头像和 Agent 名", async () => {
+    const { container } = renderSidebar([
+      item("local", "ActSpace 版本计划", { ownerAgentId: DEFAULT_AGENT_ID }),
+      item("legacy", "旧版手动标题"),
+    ], { sessionStatuses: { local: "running", legacy: "waiting_approval" } });
+    await screen.findByLabelText(/个 Agent/);
+    for (const [id, title, status] of [["local", "ActSpace 版本计划", "running"], ["legacy", "旧版手动标题", "waiting_approval"]] as const) {
+      const row = container.querySelector<HTMLElement>(`.session-row[data-session-id="${id}"]`)!;
+      expect(within(row).getByRole("button", { name: title })).toBeInTheDocument();
+      expect(row.querySelector("[data-agent-avatar]")).toBeNull();
+      expect(row.querySelector(".session-status-dot")).toHaveAttribute("data-state", status);
+    }
+  });
+
+  it("远端默认会话保留主机与离线提示，非默认会话仍用完整远端编号显示头像和名字", async () => {
+    const { container } = renderSidebar([
+      item("remote", "构建检查", { hostId: MOCK_SERVER_HOSTS.ev, hostName: "EV", connectionState: "offline", ownerAgentId: MOCK_REMOTE_IDS.ev }),
+      item("inspect", "巡检记录", { hostId: MOCK_SERVER_HOSTS.ev2, hostName: "EV2", connectionState: "connected", ownerAgentId: MOCK_REMOTE_IDS.ev2Inspect }),
+    ], { sessionStatuses: { remote: "failed" } });
+    const remote = container.querySelector<HTMLElement>('.session-row[data-session-id="remote"]')!;
+    const inspect = container.querySelector<HTMLElement>('.session-row[data-session-id="inspect"]')!;
+    expect(await within(inspect).findByText("巡检 Agent")).toBeInTheDocument();
+    expect(inspect.querySelector("[data-agent-avatar]")).toHaveAttribute("data-agent-avatar", MOCK_REMOTE_IDS.ev2Inspect);
+    expect(within(inspect).getByText("EV2")).toBeInTheDocument();
+    expect(within(remote).getByRole("button", { name: "构建检查 EV · 离线" })).toBeInTheDocument();
+    expect(remote.querySelector("[data-agent-avatar]")).toBeNull();
+    expect(remote.querySelector(".session-status-dot")).toHaveAttribute("data-state", "failed");
+  });
+
   it("属于 Agent 的会话行首是它的头像、标题后写它的名字；已删除的写「已删除的 Agent」", async () => {
     const { container } = renderSidebar([
       item("s1", "修结算页", { ownerAgentId: "agt_fe" }),

@@ -1,3 +1,4 @@
+import type { ComposerModelControl } from "./use-composer-model";
 import type { ReactNode } from "react";
 import type {
   ChatAttachmentIssue,
@@ -67,7 +68,7 @@ export type ComposerReviewSummary = ReviewStripSummary;
 
 export type ComposerSurface = "followup" | "initial";
 
-export type ComposerProps = {
+export type ComposerProps = ComposerModelControl & {
   contextSnapshot: ContextUsageSnapshot | null;
   contextState?: ContextState | null;
   sessionId?: string | null;

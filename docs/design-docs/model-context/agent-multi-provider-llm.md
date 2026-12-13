@@ -368,14 +368,14 @@ provider.enabled
 
 ### 首条消息的会话标题
 
-新会话的持久标题为 `null`，`New chat` 仅是 renderer 的占位文案，创建 IPC 不传占位标题。DesktopAppService 在首次收到有文本的消息时启动一个会话级后台任务，通过 Desktop 的 `utility` LLM route 解析轻量任务模型；不等待主回复完成，也不阻塞主 Agent。标题任务只读取首条消息的文本（最多 4000 字符），不带入会话提示词、图片或工具。
+普通新会话的持久标题为 `null`，列表和窗口显示「新会话」。创建 IPC 不传占位标题。本地和远端 Host 共用 Runtime 的命名逻辑。提交成功后，`application/run-preparing` 触发后台命名，主回复可以同时进行。任务从会话所属 Agent 读取 `prompt/session-title`，经 Host 的 `utility` 路由调用轻量任务模型，未绑定时使用默认对话模型。
 
-生成结果通过 `session/title-set` 写入 Journal 并 flush。提交后的 revision 通知携带 `session-title-updated`，即使同批还有后续事件也保留标题变更标记；renderer 更新侧栏和当前窗口标题，不需要等待对话结束或重新打开会话。
+命名只使用用户提交的纯文本或 `composer-task.original.userInput`（最多 4000 字符），不读取附件、引用内容、工具结果或完整历史。Space、委派子会话、侧边对话和 Harness 工程师会话由各自的界面管理。结果通过 `session/title-set` 写入 Journal 并 flush。Host 转发投影更新和 `sessions-changed`，桌面端据此发出 `session-title-updated` 并刷新侧栏和当前窗口标题。
 
 - 同一会话最多一个进行中的命名任务；有正式标题时不再生成。
-- 模型失败、30 秒超时或返回空文本，使用首条消息的短摘要兜底。
+- 模型失败、30 秒超时或返回空文本，使用这次输入的首句兜底，最长 48 个字符。
 - 手动改名在第一次异步等待前取消后台命名；失败兜底也不得覆盖手动标题。应用关闭时取消并回收命名任务。
-- 已持久化的历史 `New chat` 不自动改写，避免误覆盖同名的手动标题；历史批量补名另行授权。
+- 历史会话仍为 `null` 时，在下次提交有效文本时按该次输入命名。已持久化的 `New chat` 或「新会话」保留原样，避免覆盖同名的手动标题。打开会话或重建索引不会批量补名。
 - 纯图片且无文本的输入暂不发起标题任务；后续首条有文本消息可命名。
 
 如果已选择的 utility 模型后来不可用：

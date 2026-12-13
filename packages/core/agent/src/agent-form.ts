@@ -72,7 +72,7 @@ export function agentFormComposition(form: AgentForm, plugins: readonly Readonly
 
 /** Bind each member's registered tools to `scope`; a required member missing any declared tool fails the activation. */
 export function activateAgentFormTools(form: AgentForm, scope: AgentScope, runtime: ToolRuntimeContract): ActivatedAgentForm {
-  const available = new Map(runtime.registry.listDefinitions().map(definition => [definition.name, definition]));
+  const available = new Map(runtime.registry.listRegisteredDefinitions().map(definition => [definition.name, definition]));
   const members: Array<{ id: string; version: number; toolNames: readonly string[] }> = [];
   for (const member of form.members) {
     const definitions = member.toolNames.map(name => available.get(name));
@@ -96,7 +96,7 @@ export function activateAgentFormTools(form: AgentForm, scope: AgentScope, runti
  * With every member present, the result has the same members and the same `required` flags as `form`.
  */
 export function agentFormForRegisteredTools(form: AgentForm, runtime: ToolRuntimeContract): AgentForm {
-  const available = new Map(runtime.registry.listDefinitions().map(definition => [definition.name, definition]));
+  const available = new Map(runtime.registry.listRegisteredDefinitions().map(definition => [definition.name, definition]));
   const absent = (member: AgentFormMember) => member.dynamicTools !== true && !member.toolNames.some(name => available.get(name)?.pluginId === member.id);
   if (!form.members.some(member => member.required && absent(member))) return form;
   return Object.freeze({ ...form, members: Object.freeze(form.members.map(member => member.required && absent(member) ? Object.freeze({ ...member, required: false }) : member)) });

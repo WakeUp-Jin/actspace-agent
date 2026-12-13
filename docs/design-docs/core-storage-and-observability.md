@@ -133,13 +133,13 @@ Desktop fork 会将该前缀实际引用的附件与工具制品复制为子会�
 
 设置中心重构采用“UI 统一、存储所有权分层”的方案：
 
-- `settings.json` 仍是单个物理文件，但内部按 `general`、`models`、`tools`、`media`、`skills`、`subagents` 和 `activity.usage` 划分逻辑 namespace；不因为页面分组而拆出多个配置文件。
+- 设置按字段归属分别写入主目录的 `service-settings.json` 和桌面端目录的 `client-settings.json`。界面沿用 `general`、`models`、`tools`、`media`、`skills`、`subagents` 和 `activity.usage` 等逻辑 namespace。
 - `models` 的 `connections`、`definitions` 和 `installed` 使用稳定 ID，任务默认只保存稳定的 `modelKey` / binding 引用，不通过展示名称关联。
 - `general.personalization` 保存 `displayName` 和 `responseStyle`；System Prompt 正文继续保存在 `<dataRoot>/prompts/main-agent.md`（`agent.systemPromptPath` 每次加载按当前主目录重算，不用文件里存的旧值），身份偏好不能覆盖系统约束、项目指令或安全策略。
 - 主题、字体、字号等首屏 Client UI 偏好第一阶段继续保存在 renderer `localStorage`，不进入 Runtime 设置 namespace。
 - `activity.usage` 只保存 Usage 页面筛选和展示偏好，例如时间范围、状态、模型筛选、明细开关和当前 Tab；Token、成本、请求状态和运行轨迹 仍以 Session Journal 为事实来源。
 - 当前 `cache/usage-read-model.sqlite` 是可删除、可重建的查询缓存，放在主目录的 `cache/` 下。查询时检查来源水位并按游标追赶；实时事件不强制更新 SQLite，它不参与 Agent 执行或恢复。
-- Renderer 通过 typed IPC 提交 namespace partial patch；Main 校验、合并并原子写入。第一阶段只需要 root revision 和现有 mutation queue，namespace revision、外部编辑热加载和插件自定义 schema 暂缓到确有多写入方需求时再引入。
+- Renderer 通过 typed IPC 提交 namespace partial patch。主进程按字段归属区分服务和客户端的写入，两边分别校验版本。
 - 设置属于主目录（`<dataRoot>`）全局作用域，不跟随 workspace root；未来若需要项目级设置，另行定义显式 scope 和迁移规则。
 
 ## 日志

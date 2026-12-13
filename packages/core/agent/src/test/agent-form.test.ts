@@ -12,7 +12,7 @@ const MEMBERS: readonly AgentFormMember[] = [
 const FORM = defineMainAgentForm(MEMBERS);
 
 function runtime(missing: readonly string[] = []): ToolRuntime {
-  return { registry: { listDefinitions: () => MEMBERS.flatMap(member => member.toolNames
+  return { registry: { listRegisteredDefinitions: () => MEMBERS.flatMap(member => member.toolNames
     .filter(name => !missing.includes(name))
     .map(name => ({ name, pluginId: member.id }))) } } as unknown as ToolRuntime;
 }
@@ -53,25 +53,28 @@ describe("main Agent form", () => {
     expect(scope.tools.entries()).toEqual([]);
   });
 
-  it("skips an optional single-tool member whose tool is hidden by its visibility predicate", async () => {
+  it("binds a registered optional member even while it is hidden from requests", async () => {
     const real = registeredRuntime({ browser_help: () => false });
     const scope = new AgentScope("hidden-optional");
     const formed = activateAgentFormTools(FORM, scope, real);
-    expect(formed.members.map(member => member.id)).toEqual(["test.read", "test.todo"]);
-    expect(scope.tools.get("browser_help")).toBeUndefined();
+    expect(formed.members.map(member => member.id)).toContain("test.browser");
+    expect(scope.tools.get("browser_help")?.owner).toBe("test.browser");
+    expect(real.registry.listDefinitions().map(tool => tool.name)).not.toContain("browser_help");
     await scope.dispose();
   });
 
-  it("still fails when a required member's tool is hidden, so visibility cannot gate required plugins", async () => {
+  it("distinguishes a hidden tool from a missing registration on a required member", async () => {
     const real = registeredRuntime({ todo_write: () => false });
     const scope = new AgentScope("hidden-required");
-    expect(() => activateAgentFormTools(FORM, scope, real)).toThrow(/incomplete or unavailable/);
+    activateAgentFormTools(FORM, scope, real);
+    expect(scope.tools.get("todo_write")?.owner).toBe("test.todo");
+    expect(real.registry.listDefinitions().map(tool => tool.name)).not.toContain("todo_write");
     await scope.dispose();
   });
 
   it("lets a member leave its optional tools unregistered, and still requires the others", async () => {
     const form = defineMainAgentForm([{ id: "test.web", version: 1, required: true, toolNames: ["web", "web_search"], optionalToolNames: ["web_search"] }]);
-    const fake = (names: readonly string[]) => ({ registry: { listDefinitions: () => names.map(name => ({ name, pluginId: "test.web" })) } }) as unknown as ToolRuntime;
+    const fake = (names: readonly string[]) => ({ registry: { listRegisteredDefinitions: () => names.map(name => ({ name, pluginId: "test.web" })) } }) as unknown as ToolRuntime;
     const without = new AgentScope("no-search");
     expect(activateAgentFormTools(form, without, fake(["web"])).members[0]!.toolNames).toEqual(["web"]);
     expect(without.tools.get("web_search")).toBeUndefined();

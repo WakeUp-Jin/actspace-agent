@@ -566,8 +566,9 @@ describe("App streaming user message", () => {
     expect(tooltip).toHaveTextContent("累计 Token：42K");
   });
 
-  it("keeps New chat as a placeholder and refreshes a background generated title", async () => {
-    let record = createEmptySessionRecord("title-session");
+  it("keeps 新会话 as a placeholder and refreshes a background generated title", async () => {
+    const empty = createEmptySessionRecord("title-session");
+    let record = { ...empty, meta: { ...empty.meta, title: "新会话" } };
     type LiveListener = (envelope: { event: unknown }) => void;
     const listeners = new Set<LiveListener>();
     const createSession = vi.fn(async () => record);
@@ -582,10 +583,10 @@ describe("App streaming user message", () => {
       "events.sessionLive": (listener: LiveListener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
     }));
     renderApp();
-    await screen.findByRole("button", { name: "查看会话详情： New chat" });
+    await screen.findByRole("button", { name: "查看会话详情： 新会话" });
     await userEvent.click(screen.getByRole("button", { name: "新建会话" }));
     expect(createSession).not.toHaveBeenCalled();
-    await userEvent.click(within(document.querySelector('[data-session-id="title-session"]') as HTMLElement).getByRole("button", { name: "New chat" }));
+    await userEvent.click(within(document.querySelector('[data-session-id="title-session"]') as HTMLElement).getByRole("button", { name: "新会话" }));
     record = { ...record, meta: { ...record.meta, title: "项目架构分析" } };
     act(() => listeners.forEach(listener => { listener({ event: { kind: "runtime-live", sessionId: record.meta.id, message: "session-title-updated" } }); }));
     await screen.findByRole("button", { name: "查看会话详情： 项目架构分析" });

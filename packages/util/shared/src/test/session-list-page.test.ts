@@ -9,13 +9,14 @@ it("分页之前排除工程师会话，保留普通和分叉会话", () => {
     accessState: "read-write", metadata: { title: sessionId, pinned: false, archived: false }, lineage: null, ...extra,
   });
   const result = paginateSessionSummaries({ items: [
-    item("main"), item("fork", { lineage: { origin: "fork" } }),
+    item("main", { metadata: { title: null, pinned: false, archived: false } }),
+    item("fork", { metadata: { title: "New chat", pinned: false, archived: false }, lineage: { origin: "fork" } }),
     ...Array.from({ length: 15 }, (_, index) => item(`space-${index}`, { space: { spaceId: "spc_test", role: index === 0 ? "coordinator" : "worker" } })),
     ...Array.from({ length: 15 }, (_, index) => item(`engineer-${index}`, { harnessEngineer: { runId: "r" } })),
     item("child", { lineage: { origin: "delegation" } }),
     item("side", { lineage: { origin: "side-chat", parentSessionId: "main" } }),
   ], indexing: false, failed: 0 }, {});
-  expect(result.items.map(session => session.id)).toEqual(["fork", "main"]);
+  expect(result.items).toMatchObject([{ id: "fork", title: "New chat" }, { id: "main", title: "新会话" }]);
   expect(result.items.find(session => session.id === "main")?.sideChatCount).toBe(1);
   expect(result.groups[0].hasMore).toBe(false);
 });

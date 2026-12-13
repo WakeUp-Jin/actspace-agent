@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import {
-  addHarnessHistograms, emptyHarnessHistogram, HARNESS_DURATION_BASE_MS, harnessHistogramQuantile,
+  SESSION_TITLE_PLACEHOLDER, addHarnessHistograms, emptyHarnessHistogram, HARNESS_DURATION_BASE_MS, harnessHistogramQuantile,
   type UsageActivityAggregate, type UsageActivityRow, type UsageActivitySnapshot, type UsageActivitySummary, type UsageAuxiliaryPurpose, type UsageAuxiliaryRow,
   type UsageCommandRow, type UsageCostSummary, type UsageHeatmap, type UsageSeries, type UsageSkillRow, type UsageStatisticsGetInput, type UsageSubagentRow,
   type UsageTiming, type UsageToolRow,
@@ -73,7 +73,7 @@ export function queryUsageActivity(database: DatabaseSync, input: UsageStatistic
   const tools = harness ? toolRows(harness) : undefined;
 
   return {
-    schemaVersion: 1, scope, sessionId: scope === "session" ? input.sessionId ?? null : null, title: scope === "session" ? selected?.title ?? "New chat" : "全部数据",
+    schemaVersion: 1, scope, sessionId: scope === "session" ? input.sessionId ?? null : null, title: scope === "session" ? selected?.title ?? SESSION_TITLE_PLACEHOLDER : "全部数据",
     range, generatedAt: now.toISOString(),
     sourceCount: scope === "session" ? 1 : n((prepare(database, "SELECT COUNT(*) AS count FROM session_catalog").get() as Row).count),
     ...watermarks(database, scope, input.sessionId),

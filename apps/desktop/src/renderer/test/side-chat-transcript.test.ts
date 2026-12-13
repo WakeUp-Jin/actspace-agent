@@ -67,9 +67,12 @@ describe("side chat transcript", () => {
     expect(sideChatTitleFromMessages([user("u", "x".repeat(60))])).toHaveLength(40);
     expect(sideChatTitleFromMessages([])).toBeNull();
     expect(sideChatOwnTitle("梳理插件加载", "梳理插件加载")).toBeNull();
-    expect(sideChatOwnTitle("New chat", "主会话")).toBeNull();
+    expect(sideChatOwnTitle(null, "主会话")).toBeNull();
+    expect(sideChatOwnTitle("New chat", "主会话")).toBe("New chat");
+    expect(sideChatOwnTitle("新会话", "主会话")).toBe("新会话");
     expect(sideChatOwnTitle(" 插件热更新 ", "主会话")).toBe("插件热更新");
     const item = (title: string): SessionListItem => ({ id: "s", title, updatedAt: createdAt, agentRunCount: 1 });
+    expect(sideChatListTitle(item(""), "主会话", 1)).toBe("侧边对话 2");
     expect(sideChatListTitle(item("梳理插件加载"), "梳理插件加载", 1)).toBe("侧边对话 2");
     expect(sideChatListTitle(item("插件热更新"), "梳理插件加载", 1)).toBe("插件热更新");
   });

@@ -118,13 +118,13 @@ OCR：
 
 做法（已实现）：工具始终注册，但登记时带一个同步的可见性判断（`packages/core/tool-runtime/src/registry.ts` 的 `ToolExecutorRegistration.visible`）。`ToolRegistry.listDefinitions()` 跳过判断为「不可见」的工具；判断本身抛错时按不可见处理。按名字取工具执行的路径（`capture()`）不受影响。
 
-这个机制只能用在可选插件上：主形态激活工具时（`packages/core/agent/src/agent-form.ts` 的 `activateAgentFormTools`），可选成员一个工具都不可见就跳过，必需成员的工具不可见会让 Run 启动失败。所以两个插件各自只贡献一个工具。
+主形态按已注册工具绑定 Scope，可见性在每次请求时重新判断。必需成员的工具暂时隐藏不影响注册完整性。用户另外通过 `tools.disabledTools` 禁用工具时，`capture()` 也会拒绝调用。
 
 由此得到的时序：
 
 | 情况 | 结果 |
 | --- | --- |
-| Run 开始时不可用 | 这个 Run 里没有这个工具。打开开关或填好 Key 后，从下一个 Run（下一条消息）起生效，不用重启 |
+| Run 开始时不可用 | 已注册的工具在打开开关或填好 Key 后从下一次模型请求起可见，不用重启 |
 | Run 开始时可用，中途关掉 | 下一次模型请求起，工具从列表里消失 |
 | 模型已经发出调用，执行前被关掉 | 不联网，返回「已关闭」的失败；模型可以改用别的工具 |
 | 调用已经在执行 | 不打断，跑完为止 |

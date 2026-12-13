@@ -1,4 +1,4 @@
-import type { SessionListItem, SessionRecord } from "@actspace/shared";
+import { SESSION_TITLE_PLACEHOLDER, type SessionListItem, type SessionRecord } from "@actspace/shared";
 
 /**
  * 会话标题：优先列表项，再取 record，把 `Session foo-bar` / `session-foo-bar` 规整为 `Foo bar`（14 T2 从 App 迁出）。
@@ -6,7 +6,7 @@ import type { SessionListItem, SessionRecord } from "@actspace/shared";
  */
 export function getSessionTitle(sessionRecord: SessionRecord | null, sessions: SessionListItem[], sessionId: string | null): string {
   const selected = sessionId === null ? null : sessions.find((session) => session.id === sessionId);
-  const rawTitle = selected?.title ?? sessionRecord?.meta.title ?? "新建会话";
+  const rawTitle = selected?.title ?? sessionRecord?.meta.title ?? SESSION_TITLE_PLACEHOLDER;
   const normalized = rawTitle.replace(/^Session\s+/i, "").replace(/^session-/i, "");
   if (normalized === rawTitle) {
     return rawTitle;

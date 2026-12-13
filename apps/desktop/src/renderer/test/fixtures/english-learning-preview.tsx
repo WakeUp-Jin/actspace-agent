@@ -2,7 +2,8 @@
 import { createRoot } from "react-dom/client";
 import { DEFAULT_SPEECH_SETTINGS, type EnglishLearningState } from "@actspace/shared";
 import { EnglishLearningCapability } from "../../components/extensions/EnglishLearningCapability";
-import { SpeechSettingsSection } from "../../components/settings/SpeechSettingsSection";
+import { SpeechServiceRow } from "../../components/settings/SpeechService";
+import { SettingGroup } from "../../components/settings/SettingsPrimitives";
 import { TooltipProvider } from "../../components/ui/Tooltip";
 import "../../styles/index.css";
 import { setupBridge } from "../helpers/bridge";
@@ -26,4 +27,4 @@ setupBridge({
     return { ok: true, snapshot };
   },
 });
-createRoot(document.getElementById("root")!).render(<TooltipProvider><main className="min-h-screen bg-app-bg p-4 text-text-main"><div className="mx-auto flex max-w-3xl flex-col gap-8"><p className="text-[12px] text-text-faint">固定样例 · 不保存数据、不调用语音</p><EnglishLearningCapability onConfigure={() => document.getElementById("speech-settings")?.scrollIntoView()} /><SpeechSettingsSection /></div></main></TooltipProvider>);
+createRoot(document.getElementById("root")!).render(<TooltipProvider><main className="min-h-screen bg-app-bg p-4 text-text-main"><div className="mx-auto flex max-w-3xl flex-col gap-8"><p className="text-[12px] text-text-faint">固定样例 · 不保存数据、不调用语音</p><EnglishLearningCapability /><SettingGroup title="媒体" headingLevel={3}><SpeechServiceRow settingsV4={snapshot as never} onUpdateNamespace={async () => null} /></SettingGroup></div></main></TooltipProvider>);

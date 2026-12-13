@@ -1,6 +1,11 @@
 import { serviceKey } from "@actspace/cordis-adapter";
 import type { SessionArtifactResolver } from "./executor.js";
 
+/** Synchronous lookup in the Host's current settings. No settings or credentials cross into the Harness. */
+export const TOOL_POLICY_HOST_PORT_ID = "actspace.host.tool-policy" as const;
+export type ToolPolicyHostPort = { readonly isDisabled: (name: string) => boolean };
+export const TOOL_POLICY_HOST_PORT = serviceKey<ToolPolicyHostPort>(TOOL_POLICY_HOST_PORT_ID);
+
 /** Resources survive Harness reloads and are disposed once, when their owning Host closes. */
 export type HostResourceOwner = {
   use<T>(key: symbol, create: () => { value: T; dispose?: () => Promise<void> }): T;

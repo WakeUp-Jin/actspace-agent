@@ -22,7 +22,7 @@ const LEGACY_MODEL_OPTIONS: ComposerModelOption[] = MODEL_LIST.map((spec) => ({
   reasoningMandatory: false,
 }));
 
-type ComposerModelPicks = {
+export type ComposerModelPicks = {
   readonly owner: string | null;
   readonly modelId?: ModelSelectionId;
   readonly options: Partial<Record<ModelSelectionId, ComposerModelRuntimeOptions>>;
@@ -41,7 +41,12 @@ function savedRuntimeOptionsOf(selection: SessionModelSelection): ComposerModelR
   return { thinkingEnabled: selection.thinkingEnabled, ...(selection.reasoningEffort ? { reasoningEffort: selection.reasoningEffort } : {}) };
 }
 
-export type ComposerModelSource = {
+export type ComposerModelControl = {
+  readonly modelPicks?: ComposerModelPicks;
+  readonly setModelPicks?: React.Dispatch<React.SetStateAction<ComposerModelPicks>>;
+};
+
+export type ComposerModelSource = ComposerModelControl & {
   readonly target: RunTarget;
   readonly sessionId: string | null;
   /** 设置页的可用模型；缺省时用内置模型表（老调用方和测试）。 */
@@ -64,7 +69,7 @@ export type ComposerModelSource = {
  * 09 T30：输入框的模型。本机按设置页的模型表选、带 Thinking / 推理强度等运行时选项；远端读 Host 的模型目录（15）。
  * 选中的模型和运行时选项变化时，给当前会话下发 configure。
  */
-export function useComposerModel({ target, sessionId, models, defaultModelId, selectedModelId: controlledSelectedModelId, onSelectedModelChange, remoteReady, selectedSkills, configure = true, engine = false }: ComposerModelSource) {
+export function useComposerModel({ target, sessionId, models, defaultModelId, modelPicks, setModelPicks, selectedModelId: controlledSelectedModelId, onSelectedModelChange, remoteReady, selectedSkills, configure = true, engine = false }: ComposerModelSource) {
   const isRemoteTarget = target.kind === "remote";
   const modelList: ComposerModelOption[] = models === undefined
     ? LEGACY_MODEL_OPTIONS
@@ -80,16 +85,15 @@ export function useComposerModel({ target, sessionId, models, defaultModelId, se
         reasoningDefaultEffort: model.capabilities.reasoningDefaultEffort,
         reasoningMandatory: model.capabilities.reasoningMandatory === true,
       }));
-  // 没有任何选择时的显示值：上层给的，否则服务默认（异步到达后跟上）。
-  const [defaultSelectedModelId, setDefaultSelectedModelId] = useState<ModelSelectionId>(controlledSelectedModelId ?? defaultModelId ?? DEFAULT_MODEL_ID);
   // 会话保存的选择（模型、连接、思考开关和强度）：打开、刷新、重开都以它为准，没有时才用上层给的默认。
   const savedSelection = useProjectionSelect<SessionModelSelection | null>(selectSavedModelSelection, jsonEqual, sessionId);
   const savedModelId = savedSelection ? modelList.find((spec) => spec.id === savedSelection.model)?.id : undefined;
   // 用户在这条会话里的操作；换到别的会话就作废（新建页发出第一条消息变成会话时保留）。
-  const [picks, setPicks] = useState<ComposerModelPicks>({ owner: sessionId, options: {} });
-  const ownPicks = picksFor(picks, sessionId);
-  if (ownPicks !== picks) setPicks(ownPicks);
-  const selectedModelId = ownPicks.modelId ?? savedModelId ?? controlledSelectedModelId ?? defaultSelectedModelId;
+  const [localPicks, setLocalPicks] = useState<ComposerModelPicks>({ owner: sessionId, options: {} });
+  const ownPicks = modelPicks ?? picksFor(localPicks, sessionId);
+  const setPicks = setModelPicks ?? setLocalPicks;
+  if (!modelPicks && ownPicks !== localPicks) setLocalPicks(ownPicks);
+  const selectedModelId = ownPicks.modelId ?? savedModelId ?? controlledSelectedModelId ?? defaultModelId ?? DEFAULT_MODEL_ID;
   const selectedModelSpec = modelList.find((spec) => spec.id === selectedModelId);
   const available = engine || (isRemoteTarget ? remoteReady : selectedModelSpec !== undefined);
   const savedRuntimeOptions = savedSelection && savedModelId === selectedModelId ? savedRuntimeOptionsOf(savedSelection) : undefined;
@@ -117,12 +121,6 @@ export function useComposerModel({ target, sessionId, models, defaultModelId, se
     void tasksApi.command({ sessionId, op: "configure", configuration: JSON.parse(configurationKey) }).catch(error => console.error("Failed to update execution configuration", error));
   }, [engine, configure, sessionId, configurationKey, isRemoteTarget, remoteReady]);
 
-  // 默认模型可能在 Composer 挂载后才异步到达（settings:get）：没有任何选择时显示值跟上它。
-  useEffect(() => {
-    if (!defaultModelId || controlledSelectedModelId) return;
-    setDefaultSelectedModelId(defaultModelId);
-  }, [controlledSelectedModelId, defaultModelId, models]);
-
   function selectLocalModel(modelId: string) {
     setPicks((current) => ({ ...picksFor(current, sessionId), modelId: modelId as ModelSelectionId }));
     onSelectedModelChange?.(modelId as ModelSelectionId);
@@ -140,7 +138,14 @@ export function useComposerModel({ target, sessionId, models, defaultModelId, se
     const model = modelList.find((candidate) => candidate.id === modelId);
     const base = ownPicks.options[modelId] ?? (savedModelId === modelId && savedSelection ? savedRuntimeOptionsOf(savedSelection) : undefined) ?? modelDefaultRuntimeOptions(model);
     const next = update(base);
-    setPicks((current) => { const own = picksFor(current, sessionId); return { ...own, options: { ...own.options, [modelId]: next } }; });
+    setPicks((current) => {
+      const own = picksFor(current, sessionId);
+      return {
+        ...own,
+        ...(modelPicks && modelId === selectedModelId ? { modelId } : {}),
+        options: { ...own.options, [modelId]: next },
+      };
+    });
   }
 
   const remoteSelectedModel = isRemoteTarget
