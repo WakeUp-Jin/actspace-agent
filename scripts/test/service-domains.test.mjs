@@ -756,7 +756,7 @@ async function spaceWithSource(t, plugin, channel) {
   };
   const board = { forget: noop };
   const spaces = new SpaceManager({
-    dataRoot: root, board, subscriptions: () => service, runtime: () => sessions,
+    dataRoot: root, defaultWorkDir: root, board, subscriptions: () => service, runtime: () => sessions,
     roster: { list: async () => [], observe: () => () => {}, deleteLocal: noop },
   });
   await spaces.ready();
