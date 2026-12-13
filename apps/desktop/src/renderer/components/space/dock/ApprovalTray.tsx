@@ -57,7 +57,9 @@ const TrayCard = memo(function TrayCard({ item, index, total, busy, error, onPre
   // 没有可用目标（恢复出来的预览没带路径，或是通用审批）时，审批里的资源摘要就是作答前唯一能看到的对象，不能丢。
   const notes = getApprovalReasonNotes(item.approval.reason);
   const fallback = target ? [] : getApprovalReasonNotes(item.approval.summary);
-  const notesText = [...new Set([...fallback, ...notes])].join(" ");
+  // Bash 的执行目的：和会话内审批卡同一份预览里的 intent，作答前直接读到，不用点「查看」。
+  const intent = preview?.kind === "bash" ? preview.intent?.trim() : undefined;
+  const notesText = [...new Set([...(intent ? [intent] : []), ...fallback, ...notes])].join(" ");
   // 「本会话都允许」只给远程成员，且请求带着可复用的建议才有。
   // 借手：协调 Agent 在别的服务上执行的操作（`item.remote` 为空），来源和实际工具直接取自请求的 origin，命令已经是脱敏后的。
   const origin = item.approval.origin;

@@ -111,6 +111,24 @@ describe("ApprovalTray", () => {
     expect(document.querySelector("[data-tray-reason]")).toHaveTextContent("自定义规则需要确认");
     expect(screen.queryByText(/Allow Bash/)).not.toBeInTheDocument();
   });
+  it("shows the model's Bash intent from the recovery preview before answering, ahead of custom notes, without hiding the command", () => {
+    const entry = item("a", "甲");
+    entry.approval.summary = "Allow Bash to run this command once?";
+    entry.approval.reason = entry.approval.summary + "\n自定义规则需要确认";
+    entry.approval.recovery = { agentRunId: "r", toolCallId: "c", preview: { kind: "bash", command: "printf PEAR-84 > pear.txt", title: "Bash", status: "running", intent: "把梨的标记写进 pear.txt" } };
+    render(<ApprovalTray items={[entry]} onView={vi.fn()} onDecide={vi.fn()} />);
+    expect(document.querySelector("[data-tray-reason]")).toHaveTextContent("把梨的标记写进 pear.txt 自定义规则需要确认");
+    expect(screen.getByText("printf PEAR-84 > pear.txt")).toBeInTheDocument();
+    expect(screen.queryByText(/Allow Bash/)).not.toBeInTheDocument();
+  });
+  it("shows only the intent when the Bash approval has just the generic confirmation sentence", () => {
+    const entry = item("a", "甲");
+    entry.approval.summary = "Allow Bash to run this command once?";
+    entry.approval.reason = entry.approval.summary;
+    entry.approval.recovery = { agentRunId: "r", toolCallId: "c", preview: { kind: "bash", command: "ls", title: "Bash", status: "running", intent: "看一下目录里有什么" } };
+    render(<ApprovalTray items={[entry]} onView={vi.fn()} onDecide={vi.fn()} />);
+    expect(document.querySelector("[data-tray-reason]")).toHaveTextContent(/^看一下目录里有什么$/);
+  });
   it.each(["Allow Bash to run this command once?", "Allow this file to be deleted once?", "The requested file is outside the workspace."])("hides generic summary without a preview: %s", summary => {
     const entry = item("a", "甲");
     entry.approval.summary = summary;

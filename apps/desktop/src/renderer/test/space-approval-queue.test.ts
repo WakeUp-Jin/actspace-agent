@@ -130,6 +130,18 @@ describe("decide 失败的提示文案", () => {
     expect(result.current.items).toEqual([]);
   });
 
+  it("借手审批（来源是出借的服务器、审批属于本机）不带 hostId；托盘不看当前选中的服务", async () => {
+    detail = waitingDetail();
+    const submit = vi.fn(async () => ({ ok: true }));
+    const borrowed = { ...approval("hand-r1", 1), origin: { serverId: "h2", serverName: "Other", tool: "bash" } } as PendingApprovalInfo;
+    setupBridge({ "approvals.listPending": async () => [borrowed], "approvals.submit": submit });
+    const { result } = renderHook(() => useApprovalQueue("spc_1", COORD_TAB));
+    await waitFor(() => expect(result.current.items).toHaveLength(1));
+    await act(async () => { await result.current.decide(result.current.items[0]!, "approve"); });
+    expect(submit).toHaveBeenCalledWith({ requestId: "hand-r1", decision: "once" });
+    expect(result.current.items).toEqual([]);
+  });
+
   it("读取某个会话的待处理失败：该会话当作没有，不影响其他", async () => {
     detail = { ...waitingDetail(), coordinator: { sessionId: "ses_coord", model: null, status: "awaiting-decision" } } as unknown as SpaceDetail;
     setupBridge({
