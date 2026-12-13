@@ -8,7 +8,7 @@
 - `promote` 保留 id 和配置位置，改为全局并记 `promotedAt`；Space 已归档、已删除或状态不可查询时拒绝提升。
 - `delete` / `deleteLocal` 经 `harness-repo.removeAgentConfig` 删除并提交该 Agent 的仓库配置，再删除身份目录，保留共享包池、会话文件和既有会话归属；其他仓库改动保持原样。`ownerOf` 仍能返回已删除的 Agent id，`agentOfSession` 则返回 null。
 - `assertCanOwnSession(roster, agentId)` 供普通会话创建入口调用，只接受存在的全局 Agent。Space 创建 Worker 会话使用自己的成员规则，不调用这个普通会话 guard。
-- `previewDelete(agentId)` 给删除确认用：该 Agent 所在的 Space（`spacesOf`）和名下会话数（按 Agent 的会话索引分页数，不读会话正文）；Agent 不存在抛 NOT_FOUND，不改任何东西。
+- `previewDelete(agentId)` 返回所在的 Space、名下会话数和忙碌会话编号 `busySessionIds`。按 Agent 的会话索引分页计数，同时检查 Space 引用的成员会话，不读会话正文。Agent 不存在抛 NOT_FOUND。
 - `sessionsOf(agentId, {limit?, before?})` 经 S 的按 Agent 会话查询读取摘要。`before` 是最后一个会话 id，适配为 S 的 `after` 游标；默认最近 20 条，不读会话正文。`detail` 聚合身份、配置摘要、Space 成员关系和最近 20 条记录。
 - `observe` 订阅名册变化，Host 插件同时发布 `space/roster-changed`；协议层按调用连接转发订阅变化。监听者抛错不会撤销已提交的写入。
 
@@ -31,7 +31,7 @@ pnpm --filter @actspace/roster typecheck
 
 服务补齐固定的 `agt_main`，使用官方组合 `main`，禁止删除或改组合。模型与服务默认聊天模型共用同一绑定。名册按 global、all、published 或 imported 查询。`agents.watch` 在连接关闭时解除订阅。
 
-本机普通实例按当前可用模型和默认绑定判定能否运行。外部引擎另查命令行和登录状态。派生的 `runnable` 只出现在查询和通知中。删除会检查忙碌会话、已有会话和 Space 引用。
+本机普通实例按当前可用模型和默认绑定判定能否运行。外部引擎另查命令行和登录状态。派生的 `runnable` 只出现在查询和通知中。删除前重新取预览，有运行中、排队或待续任务就拒绝。空闲会话保留原归属，删除后只读，即使有可用的模型也不能再次提交任务。Space 收到删除通知后移出该成员。
 
 启动不回写缺失的头像。创建默认实例前先确认记录文件不存在。已有的默认记录校验失败时保留原件并报告错误。
 

@@ -189,33 +189,37 @@ export class AgentRoster implements RosterService, ServerAgentRoster {
   }
 
   /** Cold, user-triggered path (a delete confirmation): counts the Agent's sessions page by page from the index, never from journals. */
-  async previewDelete(agentId: string): Promise<AgentDeletePreview & { busySessionIds?: string[] }> {
+  async previewDelete(agentId: string): Promise<AgentDeletePreview> {
     assertAgentId(agentId);
     if (!(await this.get(agentId))) throw new SpaceServiceError("NOT_FOUND", "这个 Agent 不存在或已被删除，请刷新后重试。");
     const spaces = (await this.options.spacesOf?.(agentId)) ?? [];
     let sessionCount = 0;
-    const busySessionIds: string[] = [];
+    const busySessionIds = new Set<string>();
     if (this.options.listSessionsByAgent) {
       let after: string | undefined;
       for (;;) {
         const page = await this.options.listSessionsByAgent(agentId, { limit: 500, ...(after ? { after } : {}) });
         for (const item of page.items) if (item.ownerAgentId === agentId) {
           sessionCount++;
-          if (this.options.busy?.(item.sessionId)) busySessionIds.push(item.sessionId);
+          if (this.options.busy?.(item.sessionId)) busySessionIds.add(item.sessionId);
         }
         if (!page.nextCursor || page.nextCursor === after) break;
         after = page.nextCursor;
       }
     }
-    return { spaces, sessionCount, ...(busySessionIds.length ? { busySessionIds } : {}) };
+    // A Space may already reference a worker before its session appears in the index.
+    for (const { sessionId } of spaces) {
+      if (this.options.busy?.(sessionId)) busySessionIds.add(sessionId);
+    }
+    return { spaces, sessionCount, ...(busySessionIds.size ? { busySessionIds: [...busySessionIds] } : {}) };
   }
 
   delete(agentId: string): Promise<void> { return this.#mutate(async () => {
     if (!this.#agents.has(agentId)) return;
     assertMutable(this.#require(agentId));
     const preview = await this.previewDelete(agentId);
-    if (preview.busySessionIds?.length || preview.spaces.length || preview.sessionCount)
-      throw new SpaceServiceError("CONFLICT", "仍有任务、会话或 Space 在使用这个 Agent。");
+    if (preview.busySessionIds?.length)
+      throw new SpaceServiceError("CONFLICT", "这个 Agent 还有运行中、排队或待续的任务，暂时不能删除。");
     await this.#remove(agentId);
   }); }
 

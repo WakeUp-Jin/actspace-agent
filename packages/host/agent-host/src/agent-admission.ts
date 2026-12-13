@@ -17,6 +17,8 @@ export async function admitAgent(registry: HostMethodRegistry, context: HostRequ
   if (record?.engine || (agentId && engines.has(agentId))) {
     if (!record?.engine || !runnable)
       throw new HostError("FORBIDDEN", "NO_MODEL_CONFIGURED: 外部引擎不可用，请检查安装和登录状态。");
+  } else if (agentId && agentId !== DEFAULT_AGENT_ID && !record) {
+    throw new HostError("FORBIDDEN", "找不到会话所属的 Agent，这条会话只读。");
   } else if (!hasModel && !runnable) {
     throw new HostError("FORBIDDEN", "NO_MODEL_CONFIGURED: 请先设置可用的聊天模型。");
   }

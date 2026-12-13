@@ -120,7 +120,9 @@ it("creates a session under an Agent from the roster (ownership goes to createMa
   const createMainSession = vi.fn(async (sessionId: string) => ({ sessionId, historyGeneration: 0 })), taskCommand = vi.fn(async () => ({}));
   const refuseNewSession = vi.fn(async (agentId: string) => agentId === "agt_known" ? null : agentId === "agt_local" ? `Agent ${agentId} is a local Agent` : `Agent ${agentId} is not in this Host's roster`);
   const options = { state: () => "ready", config: WITH_MODEL, application: { createMainSession, taskCommand }, observations: { publish() {} } };
-  const rpc = fixtureRpc({ ...options, agents: { refuseNewSession } } as unknown as HostRpcOptions);
+  const registry = new HostMethodRegistry();
+  registry.add("agents.get", 1, async () => ({ ok: true, value: { id: "agt_known", scope: "global", runnable: true } }));
+  const rpc = fixtureRpc({ ...options, registry, agents: { refuseNewSession } } as unknown as HostRpcOptions);
   await rpc.dispatch("sessions.create", { workspaceId: "main", sessionId: "s1", agentId: "agt_known" }, context);
   expect(createMainSession).toHaveBeenCalledWith("s1", "/workspace", "agent", undefined, undefined, { agentId: "agt_known" });
   await rpc.dispatch("sessions.create", { workspaceId: "main", sessionId: "s2" }, context);
@@ -291,6 +293,24 @@ it.each([NO_MODEL, WITH_MODEL, { ...WITH_MODEL, defaultModel: undefined }])("che
   await expect(create()).rejects.toThrow(/外部引擎不可用/);
   await expect(submit()).rejects.toThrow(/外部引擎不可用/);
   expect(submitTask).toHaveBeenCalledOnce();
+});
+
+it.each([WITH_MODEL, { ...WITH_MODEL, defaultModel: undefined }])("keeps a deleted owner's session read-only with a usable model (%j)", async config => {
+  const registry = new HostMethodRegistry();
+  const get = vi.fn(async () => ({ ok: true, value: null }));
+  registry.add("agents.get", 1, get);
+  const submitTask = vi.fn(), rewindAndSubmit = vi.fn();
+  const rpc = fixtureRpc({ registry, config, state: () => "ready", application: {
+    inspectSession: async () => ({ ownerAgentId: "agt_deleted", modelSelection: { model: "p/m" } }),
+    submitTask, rewindAndSubmit, taskCommand: async () => ({ snapshot: { tasks: [] } }),
+  } } as unknown as HostRpcOptions);
+  for (const extra of [{}, { rewind: { runId: "r", expectedThroughSeq: 1 } }]) {
+    await expect(rpc.dispatch("tasks.submit", { sessionId: "s", submissionId: "id", content: "work", ...extra }, context))
+      .rejects.toMatchObject({ kind: "FORBIDDEN", message: expect.stringContaining("只读") });
+  }
+  expect(get).toHaveBeenCalledWith({ agentId: "agt_deleted" }, context);
+  expect(submitTask).not.toHaveBeenCalled();
+  expect(rewindAndSubmit).not.toHaveBeenCalled();
 });
 
 it("keeps an independently bound instance usable after clearing the default", async () => {

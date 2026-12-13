@@ -211,6 +211,38 @@ describe("AgentRoster", () => {
     expect(await roster.detail(agent.id)).toMatchObject({ agent, config: { bundles: [], contextFiles: [] }, spaces: [] });
   });
 
+  it.each([false, true])("rechecks busy work but preserves idle session ownership on delete (Space member: %s)", async inSpace => {
+    let busy = false;
+    const spaces = inSpace ? [{ spaceId: "spc_one", spaceName: "Build", sessionId: "s", role: "worker" as const }] : [];
+    const { roster } = await setup({
+      spacesOf: async () => spaces,
+      busy: id => busy && id === "s",
+      listSessionsByAgent: async ownerAgentId => ({ items: [{
+        sessionId: "s", ownerAgentId, createdAt: "2026-12-01", updatedAt: "2026-12-02", metadata: {},
+        throughJournalSeq: 1, accessState: "read-write" as const,
+      }] }),
+    });
+    const agent = await roster.create({ name: "Worker" });
+    roster.trackSession("s", agent.id);
+    expect(await roster.previewDelete(agent.id)).toEqual({ spaces, sessionCount: 1 });
+    busy = true;
+    await expect(roster.delete(agent.id)).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(await roster.previewDelete(agent.id)).toEqual({ spaces, sessionCount: 1, busySessionIds: ["s"] });
+    busy = false;
+    await roster.delete(agent.id);
+    expect(roster.ownerOf("s")).toBe(agent.id);
+    expect(await roster.agentOfSession("s")).toBeNull();
+    await expect(roster.assertCanOwnSession(agent.id)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
+  it("protects a busy Space member even before the session index lists it", async () => {
+    const spaces = [{ spaceId: "spc_one", spaceName: "Build", sessionId: "worker", role: "worker" as const }];
+    const { roster } = await setup({ spacesOf: async () => spaces, busy: id => id === "worker" });
+    const agent = await roster.create({ name: "Worker" });
+    expect(await roster.previewDelete(agent.id)).toMatchObject({ busySessionIds: ["worker"] });
+    await expect(roster.delete(agent.id)).rejects.toMatchObject({ code: "CONFLICT" });
+  });
+
   it("previews a delete: which Spaces it is in and how many sessions it owns, across pages, without touching anything", async () => {
     const memberships = [{ spaceId: "spc_one", spaceName: "Build", sessionId: "s-in-space", role: "worker" as const }];
     const mine = (id: string) => ({ sessionId: id, ownerAgentId: "agt_one", metadata: {}, updatedAt: "2026-12-04T00:00:00Z" });
