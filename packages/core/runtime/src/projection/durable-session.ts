@@ -1,8 +1,8 @@
 import { applyContextEstimate, initialContextEstimate, viewContextEstimate, type ContextEstimateState } from "@actspace/shared";
-import { mainAgentFormFromPresetId, type RuntimeAgentMode, type RuntimeJsonValue, type RuntimeSessionSnapshot, type RuntimeToolView } from "@actspace/shared/runtime-v2";
+import { mainAgentFormFromPresetId, TOOL_RECOVERY_SUMMARY, type RuntimeAgentMode, type RuntimeJsonValue, type RuntimeSessionSnapshot, type RuntimeToolView } from "@actspace/shared/runtime-v2";
 import { SessionSurface, type SessionSurfaceView, type EventCodecRegistry, type SessionEventEnvelopeV1, type SessionHeaderV1 } from "@actspace/session-journal";
 import { registerSessionFacts, sessionFacts, SessionProjectionRegistry, type SessionProjectionService } from "@actspace/session-projection";
-import { createRunningToolView, completeToolView, projectRendererHint, type RendererAllowlist } from "./tool-dto.js";
+import { createRunningToolView, completeToolView, projectFailure, projectRendererHint, type RendererAllowlist } from "./tool-dto.js";
 import { redactProjectionText } from "./redaction.js";
 
 export class SessionReadModel {
@@ -38,7 +38,7 @@ export class SessionReadModel {
       },
     });
     this.projections.register<readonly RuntimeToolView[]>({
-      key: "tools", stateVersion: 1, init: () => [], view: state => state,
+      key: "tools", stateVersion: 2, init: () => [], view: state => state,
       apply: (state, event) => applyTool(state, header.sessionId, event, rendererAllowlist),
     });
     this.projections.register<string | null>({
@@ -106,10 +106,18 @@ function applyTool(state: readonly RuntimeToolView[], sessionId: string, event: 
 
 function completeFromEvent(previous: RuntimeToolView, event: SessionEventEnvelopeV1, rendererAllowlist: RendererAllowlist | undefined): RuntimeToolView {
   const data = isRecord(event.data) ? event.data : {};
+  // 恢复事实没有工具输出或可信结束时长。只读本条事件，不回扫派发和审批记录。
+  if (event.type === "tool/recovery-outcome") {
+    const state = data.outcome;
+    if (state !== "not-started" && state !== "outcome-unknown") return previous;
+    const summary = TOOL_RECOVERY_SUMMARY[state];
+    return Object.freeze({ ...previous, state, phase: null, finishedAt: event.time, durationMs: null, summary,
+      failure: state === "not-started" ? null : projectFailure(state, summary) });
+  }
   const rawStatus = stringValue(data.status);
   const status = rawStatus === "failed" || rawStatus === "denied" || rawStatus === "aborted" || rawStatus === "outcome-unknown" || rawStatus === "completed"
     ? rawStatus
-    : event.type === "tool/result" ? "completed" : "outcome-unknown";
+    : "completed";
   const result = {
     status,
     callId: previous.callId,
@@ -127,7 +135,7 @@ function completeFromEvent(previous: RuntimeToolView, event: SessionEventEnvelop
       message: stringValue(data.failure.message) ?? "Tool failed.",
       retryable: data.failure.retryable === true,
       phase: "body" as const,
-    } : status === "outcome-unknown" ? { code: "TOOL_OUTCOME_UNKNOWN", message: "Tool outcome is unknown.", retryable: false, phase: "body" as const } : undefined,
+    } : undefined,
     ...(data.approvalMode === "auto" || data.approvalMode === "manual" || data.approvalMode === "session" ? { approvalMode: data.approvalMode as "auto" | "manual" | "session" } : {}),
     ...(typeof data.approvalReason === "string" ? { approvalReason: data.approvalReason } : {}),
     finalizerFailures: [],

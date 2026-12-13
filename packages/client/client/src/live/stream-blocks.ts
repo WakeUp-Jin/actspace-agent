@@ -15,7 +15,7 @@ export function getStreamingBashStatus(tool: {
     return "running";
   }
 
-  if (previewStatus === "denied" || previewStatus === "expired" || previewStatus === "cancelled") {
+  if (previewStatus === "not-started" || previewStatus === "outcome-unknown" || previewStatus === "denied" || previewStatus === "expired" || previewStatus === "cancelled") {
     return previewStatus;
   }
   // The launcher returning is not the task ending: a background command keeps the task status from its preview.
@@ -117,10 +117,12 @@ function buildToolBlock(toolCallId: string, tool: ToolEntry, now: string, agentR
   }
 
   if (tool.preview?.kind === "bash") {
+    const status = getStreamingBashStatus(tool, tool.preview.status, tool.preview.background);
+    const recovered = status === "not-started" || status === "outcome-unknown";
     return {
       kind: "bash",
       id: blockId,
-      status: getStreamingBashStatus(tool, tool.preview.status, tool.preview.background),
+      status,
       title: tool.approvalPending
         ? (tool.approvalSummary ?? "Bash command needs approval")
         : tool.preview.title,
@@ -128,8 +130,8 @@ function buildToolBlock(toolCallId: string, tool: ToolEntry, now: string, agentR
       commandPreview: tool.preview.commandPreview || "bash",
       cwd: tool.preview.cwd,
       stdout: tool.finished ? tool.preview.stdout : undefined,
-      stderr: tool.isError && !tool.preview.stdout ? (tool.preview.stderr ?? "Tool execution failed") : undefined,
-      reason: tool.approvalReason ?? tool.preview.reason,
+      stderr: !recovered && tool.isError && !tool.preview.stdout ? (tool.preview.stderr ?? "Tool execution failed") : undefined,
+      reason: recovered ? tool.preview.reason : tool.approvalReason ?? tool.preview.reason,
       approvalRequestId: tool.approvalRequestId,
       intent: tool.preview.intent,
       justification: tool.preview.justification,
@@ -413,8 +415,8 @@ function buildToolBlock(toolCallId: string, tool: ToolEntry, now: string, agentR
         ? tool.isError ? "Tool execution failed" : "Completed"
         : "Executing...",
     createdAt: now,
-    isError: tool.isError,
-    status: tool.approvalPending
+    isError: tool.terminalStatus === "outcome-unknown" ? false : tool.isError,
+    status: tool.terminalStatus === "outcome-unknown" ? undefined : tool.approvalPending
       ? "pending"
       : tool.finished
         ? tool.isError ? "failed" : "completed"

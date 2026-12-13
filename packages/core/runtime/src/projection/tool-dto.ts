@@ -1,4 +1,4 @@
-import { handCallTarget, handResultOrigin, type RuntimeJsonValue } from "@actspace/shared/runtime-v2";
+import { handCallTarget, handResultOrigin, TOOL_RECOVERY_SUMMARY, type RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import type {
   RuntimeToolArgsSummary,
   RuntimeToolDetailBlock,
@@ -70,8 +70,7 @@ export function completeToolView(previous: RuntimeToolView, result: ToolExecutio
   const reported = previous.origin && handResultOrigin("remote_hand", result.detail);
   const origin = reported ? Object.freeze({ ...reported, serverName: redactProjectionText(reported.serverName, 160), tool: redactProjectionText(reported.tool, 240) }) : previous.origin;
   // A refusal on a connected server ends as `failed` in the Tool Runtime (an executor cannot return `denied`); it is projected as denied, like a local one.
-  const state = result.status === "outcome-unknown" ? "failed"
-    : result.status === "failed" && origin !== undefined && REMOTE_DENIAL_CODES.has(result.failure?.code ?? "") ? "denied"
+  const state = result.status === "failed" && origin !== undefined && REMOTE_DENIAL_CODES.has(result.failure?.code ?? "") ? "denied"
     : result.status;
   return Object.freeze({
     ...previous,
@@ -83,7 +82,7 @@ export function completeToolView(previous: RuntimeToolView, result: ToolExecutio
     finishedAt,
     durationMs: duration(previous.startedAt, finishedAt),
     modelOutput: Object.freeze(result.modelOutput.map(toModelOutput)),
-    summary: redactProjectionText(result.summary),
+    summary: state === "outcome-unknown" ? TOOL_RECOVERY_SUMMARY[state] : redactProjectionText(result.summary),
     detail: Object.freeze((reported === undefined ? result.detail : result.detail.filter(block => block.label !== "origin")).map(toDetail)),
     artifacts: Object.freeze(result.artifacts.map((artifact) => projectUnknownArtifact(artifact)).filter((artifact): artifact is NonNullable<typeof artifact> => artifact !== null)),
     failure,
@@ -103,7 +102,8 @@ export function projectFailure(status: "denied" | "aborted" | "failed" | "outcom
 }
 
 function toFailure(result: ToolExecutionResult): RuntimeToolFailure {
-  return projectFailure(result.status === "outcome-unknown" ? "outcome-unknown" : "failed", result.failure?.message ?? "Tool outcome is unknown.", result.failure?.code);
+  if (result.status === "outcome-unknown") return projectFailure(result.status, TOOL_RECOVERY_SUMMARY[result.status], result.failure?.code);
+  return projectFailure("failed", result.failure?.message ?? "工具执行失败", result.failure?.code);
 }
 
 function toModelOutput(block: ToolModelOutputBlock): RuntimeToolModelOutputBlock {

@@ -91,6 +91,7 @@ it("settles all runs and only their own child events, preserves the final UTF-8 
     e(7, "permission/asked", { requestId: "q" }), e(10, "permission/decided", { requestId: "q" }),
     e(11, "subagent/spawned", { agentId: "child", inheritedThroughSeq: 4 }), run(12, "finish", "r"),
     run(15, "start", "continuation"), ...request(16, "second", { cacheReadTokens: 1, cacheWriteTokens: 4 }),
+    e(18, "tool/call", { callId: "b", name: "bash" }), e(19, "tool/recovery-outcome", { callId: "b", outcome: "not-started" }),
     run(20, "finish", "continuation"),
     run(21, "start", "late"), ...request(22, "other", { inputTokens: 1000 }), run(25, "finish", "late"),
   ];

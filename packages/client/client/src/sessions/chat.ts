@@ -1,4 +1,4 @@
-import { approvalFileArgs, toolPreview } from "./tool-card.js";
+import { approvalFileArgs, recoveryOutcome, toolPreview } from "./tool-card.js";
 import { foldSubagentList, subagentListChildrenWithoutModel } from "./subagent-list.js";
 import {
   type BackgroundNotice,
@@ -14,7 +14,7 @@ import {
   usageActivityCost,
   usageActivityTokens,
 } from "@actspace/shared";
-import { foldSubagentTree, lastActivationModel, surfaceNode, type SessionSurfaceNodeV1, type RuntimeJsonValue, type RuntimeSessionSnapshot, type RuntimeToolView, type SubagentView } from "@actspace/shared/runtime-v2";
+import { foldSubagentTree, lastActivationModel, surfaceNode, TOOL_RECOVERY_SUMMARY, type SessionSurfaceNodeV1, type RuntimeJsonValue, type RuntimeSessionSnapshot, type RuntimeToolView, type SubagentView } from "@actspace/shared/runtime-v2";
 import type { LiveOutputBaseline, SessionEventEnvelopeV1 } from "@actspace/shared/runtime-v2";
 import { inheritedThroughSeq } from "@actspace/shared/session-list-page";
 
@@ -146,6 +146,7 @@ export function projectChatEvents(
       const tool = index.toolByCall.get(callId);
       const toolName = tool?.name ?? string(index.callData.get(callId)?.name) ?? "tool";
       const ok = event.type === "tool/result" && string(data.status) === "completed";
+      const outcome = recoveryOutcome(tool, data);
       const preview = toolPreview(toolName, tool, data, index.callData.get(callId), index.childByCall.get(callId), snapshot.sessionId, identity.agentRunId, "finished", snapshot.workspaceRoot ?? undefined, undefined, index.backgroundByCall.get(callId), index.describeAgent);
       projected.push({
         ...base,
@@ -155,9 +156,9 @@ export function projectChatEvents(
           toolCallId: callId,
           toolName,
           ...(tool?.origin ? { origin: tool.origin } : {}),
-          ok,
-          status: tool?.state === "denied" ? "denied" : string(data.status) ?? tool?.state,
-          summary: string(data.summary) ?? tool?.summary ?? (ok ? "Tool completed" : "Tool failed"),
+          ...(outcome ? {} : { ok }),
+          status: outcome ?? (tool?.state === "denied" ? "denied" : string(data.status) ?? tool?.state),
+          summary: outcome ? TOOL_RECOVERY_SUMMARY[outcome] : string(data.summary) ?? tool?.summary ?? (ok ? "Tool completed" : "Tool failed"),
           modelOutput: modelOutputText(data.modelOutput) || toolModelOutputText(tool),
           uiPreview: preview,
           artifacts: tool?.artifacts.map((artifact) => ({ type: artifact.kind === "image" ? "image" : artifact.kind === "diff" ? "diff" : "file", name: artifact.label, path: artifact.artifactId, mimeType: artifact.mimeType })) ?? [],

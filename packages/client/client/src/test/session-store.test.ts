@@ -200,6 +200,18 @@ describe("ClientSessionStore", () => {
   });
 });
 
+it("requests an authoritative snapshot when recovery commits buffered tool results", () => {
+  const store = new ClientSessionStore();
+  store.applyEnvelope(envelope("s", -1, null));
+  const apply = (seq: number, type: string) => store.applyJournalUpdate({ sessionId: "s", throughJournalSeq: seq, values: {},
+    event: { ...journalEvent(seq), type, data: { repairId: "r", callId: "c", outcome: "not-started" } } });
+  expect(apply(0, "recovery/start")).toBe(true);
+  expect(apply(1, "tool/recovery-outcome")).toBe(true);
+  expect(apply(2, "turn/end")).toBe(true);
+  expect(apply(3, "recovery/committed")).toBe(false);
+  expect(store.get("s").snapshot?.throughJournalSeq).toBe(2);
+});
+
 it("accepts message surfaces after recovery/committed", () => {
   const store = new ClientSessionStore(); store.applyEnvelope(envelope("recovered", -1, null));
   for (const [seq, type] of ["recovery/start", "recovery/committed", "user/message"].entries()) {

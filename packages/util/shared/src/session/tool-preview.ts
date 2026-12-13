@@ -292,6 +292,8 @@ export type ToolUiPreview =
 export type SubagentToolLink = { agentId: string; verb: string; target: string };
 
 export type BashStatus =
+  | "not-started"
+  | "outcome-unknown"
   | "pending"
   | "running"
   | "success"
@@ -325,7 +327,7 @@ export type BashPreview = {
   outputFilePath?: string;
   /** 本次命令是否在沙盒内执行（true 沙盒 / false 真实环境 / 缺省未知——历史数据）。 */
   sandboxed?: boolean;
-  /** 命令在进程启动前被拒绝或取消，没有进入任何执行环境。 */
+  /** 命令未派发、在进程启动前被拒绝或取消，没有进入任何执行环境。 */
   notExecuted?: boolean;
 };
 

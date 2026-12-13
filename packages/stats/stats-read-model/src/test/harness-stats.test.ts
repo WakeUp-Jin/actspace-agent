@@ -74,6 +74,21 @@ function journal(): SessionEventEnvelopeV1[] {
 }
 
 describe("Harness 统计投影", () => {
+  it("excludes an undispatched call across batches and counts an unknown outcome once", () => {
+    const db = database();
+    const facts = [
+      { type: "tool/call", data: { callId: "c1", name: "bash", turnId: "t" } },
+      { type: "tool/call", data: { callId: "c2", name: "bash", turnId: "t" } },
+      { type: "tool/recovery-outcome", data: { callId: "c1", outcome: "outcome-unknown" } },
+      { type: "tool/recovery-outcome", data: { callId: "c2", outcome: "not-started" } },
+    ].map((fact, seq) => ({ ...journal()[0]!, ...fact, seq }));
+    projectHarnessJournalBatch(db, "s", facts.slice(0, 2));
+    projectHarnessJournalBatch(db, "s", facts);
+    projectHarnessJournalBatch(db, "s", facts);
+    expect(query(db, "usage-vs").tools).toContainEqual(expect.objectContaining({ name: "bash", calls: 1, failed: 0, repeated: 0 }));
+    db.close();
+  });
+
   it("counts one local and one borrowed bash exactly twice across batches, keeping their distinct sources", async () => {
     const db = database();
     const ids = { requestId: "req", turnId: "turn", stepId: "step", agentRunId: "run" };

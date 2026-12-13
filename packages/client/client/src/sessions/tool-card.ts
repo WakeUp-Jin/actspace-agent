@@ -1,9 +1,15 @@
 import { isAbsolute, relative, resolve } from "pathe";
 import { relativePathInside, subagentActivationStatusLabel, type PathRules, type ToolUiPreview } from "@actspace/shared";
-import type { RuntimeJsonValue, RuntimeToolView, SubagentKind, SubagentView } from "@actspace/shared/runtime-v2";
+import { TOOL_RECOVERY_SUMMARY, type RuntimeJsonValue, type RuntimeToolView, type SubagentKind, type SubagentView } from "@actspace/shared/runtime-v2";
 import { deepSearchPreview } from "./deep-search-preview.js";
 import { documentPreview } from "./document-preview.js";
 type EventRecord = Readonly<Record<string, RuntimeJsonValue>>;
+
+/** Deferred journal entries retain only the identity, so use the projected terminal fact too. */
+export function recoveryOutcome(tool: RuntimeToolView | undefined, data: EventRecord) {
+  const state = data.outcome ?? data.status ?? tool?.state;
+  return state === "not-started" || state === "outcome-unknown" ? state : undefined;
+}
 type FileChangeStats = { readonly additions: number; readonly deletions: number };
 /** 界面里不能用 `node:path`。pathe 两种分隔符都认，输出统一成 `/`，Windows 的路径也能比。 */
 const PATH_RULES: PathRules = { relative, isAbsolute, sep: "/" };
@@ -31,6 +37,17 @@ export function toolPreview(toolName: string, tool: RuntimeToolView | undefined,
   const displayPath = (value: string) => workspaceDisplayPath(value, workspaceRoot);
   const scope = () => displayPath(string(args.path) ?? (tool?.origin ? "[REDACTED]" : "."));
   const terminal = phase === "finished";
+  const outcome = terminal && recoveryOutcome(tool, data);
+  if (outcome) {
+    const reason = TOOL_RECOVERY_SUMMARY[outcome];
+    if (localName !== "bash" && localName !== "bash_output" && localName !== "bash_kill") {
+      return { kind: "generic", title: `${localName} · ${reason}`, content: "" };
+    }
+    const command = string(args.command) ?? "";
+    const source = tool?.origin && `${tool.origin.serverName} · ${tool.origin.tool}`;
+    return { kind: "bash", command, title: source ?? "Bash command", commandPreview: source ?? command,
+      cwd: string(args.cwd) ?? undefined, status: outcome, reason, notExecuted: outcome === "not-started" };
+  }
   // The projection settles a refusal on a connected server as `denied`; the journal fact says `failed`.
   const state = tool?.state === "denied" ? "denied" : string(data.status) ?? tool?.state;
   const failure = record(data.failure);

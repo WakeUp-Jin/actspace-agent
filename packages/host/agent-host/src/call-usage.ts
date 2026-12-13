@@ -75,6 +75,11 @@ export async function settleCall(app: AgentApplicationContract, sessionId: strin
         const tool = tools.get(d.callId);
         if (tool) usage.tools[tool]!.failures++;
       }
+      if (event.type === "tool/recovery-outcome" && d.outcome === "not-started" && typeof d.callId === "string") {
+        const tool = tools.get(d.callId);
+        if (tool && --usage.tools[tool]!.calls === 0) delete usage.tools[tool];
+        tools.delete(d.callId);
+      }
       if (typeof d.requestId !== "string") continue;
       if (event.type === "permission/asked") approvals.set(d.requestId, typeof d.requestedAt === "string" ? d.requestedAt : event.time);
       if (event.type === "permission/decided") {
