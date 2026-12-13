@@ -219,6 +219,8 @@ describe("one run", () => {
     await until(() => app.calls.submitted.length === 1, "submit");
     app.taskState = "failed";
     await until(async () => (await readEvolutionState(dataRoot)).lastRun?.outcome === "failed", "failed");
+    // The persisted failure can precede release of the active run slot.
+    await until(async () => (await service.overview()).state === "last-failed", "last-failed");
     expect(await service.overview()).toMatchObject({ state: "last-failed", lastRunError: "模型 401" });
     app.runResult = null;
     app.taskState = "completed";
