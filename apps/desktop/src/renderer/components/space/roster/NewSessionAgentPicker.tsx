@@ -15,7 +15,7 @@ import { useRoster } from "../model/use-roster";
 import { useSpaceNav } from "../nav/space-nav-context";
 import { TemporaryTag } from "./TemporaryTag";
 import { engineOfAgent, unavailableText } from "./engine-agent";
-import { isServerAgent, serverHostIdOf, useServerAgentView } from "./server-agent";
+import { isServerAgent, serverHostIdOf, serverPlaceText, useServerAgentView } from "./server-agent";
 import { ServerTag } from "./ServerTag";
 
 /** 输入框占位（界面规范第 3 节）：普通会话、Agent 各一句。 */
@@ -100,7 +100,7 @@ function ServerAgentMenuRow({ agent, selected, onChoose }: { agent: AgentRecord;
           <span className="truncate">{agent.name}</span>
           <ServerTag />
         </span>
-        <span className="truncate text-act-xxs text-text-faint">在服务器上</span>
+        <span className="truncate text-act-xxs text-text-faint">{serverPlaceText(view)}</span>
       </span>
       {selected ? <Check className="shrink-0" size={14} aria-hidden="true" /> : null}
     </MenuItem>

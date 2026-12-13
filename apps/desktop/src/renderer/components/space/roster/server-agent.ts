@@ -71,12 +71,18 @@ export function toolCountText(count: number | null): string {
   return count === null ? "手" : `${count} 个工具`;
 }
 
-/** 成员面板里服务器成员的说明那句：开着「在服务器上」，关成手「手 · N 个工具」；连不上、服务器已移除换成警告。 */
+/** 服务器 Agent 在哪台服务器上：写设置里的服务器名（「在 EV2 上」），名字还没读到时写「在服务器上」。 */
+export function serverPlaceText(view: Pick<ServerAgentView, "hostName">): string {
+  const name = view.hostName?.trim();
+  return name ? `在 ${name} 上` : "在服务器上";
+}
+
+/** 成员面板里服务器成员的说明那句：开着「在 <服务器名> 上」，关成手「手 · N 个工具」；连不上、服务器已移除换成警告。 */
 export function serverMemberLine(view: ServerAgentView, mode: "agent" | "hand"): { readonly text: string; readonly warn: boolean } {
   if (view.state === "removed") return { text: "服务器已移除", warn: true };
   if (view.state === "offline") return { text: "连不上", warn: true };
   if (mode === "hand") return { text: view.toolCount === null ? "手" : `手 · ${view.toolCount} 个工具`, warn: false };
-  return { text: "在服务器上", warn: false };
+  return { text: serverPlaceText(view), warn: false };
 }
 
 /** 成员现在是 Agent 还是手：成员自己的开关为准，没有时按服务器的角色。 */

@@ -13,7 +13,7 @@ import { TemporaryTag } from "./TemporaryTag";
 import { modelLabelOf } from "./agent-model-options";
 import { engineModelText, engineOfAgent, unavailableText } from "./engine-agent";
 import { matchesRosterQuery } from "./roster-format";
-import { isServerAgent, serverModelText, toolCountText, useServerAgentView } from "./server-agent";
+import { isServerAgent, serverModelText, serverPlaceText, toolCountText, useServerAgentView } from "./server-agent";
 
 const CARD_CLASS =
   "flex min-w-0 flex-col gap-2.5 rounded-act-lg border border-line bg-surface p-3.5 text-left transition-[border-color,transform,box-shadow] duration-(--motion-base) hover:-translate-y-px hover:border-line-strong hover:shadow-soft motion-reduce:transition-none motion-reduce:hover:translate-y-0";
@@ -100,13 +100,13 @@ function AgentCard({ agent, fresh, modelLabel, spaceCount, onOpen }: CardProps) 
   );
 }
 
-/** 连上的服务器：模型位写服务器上的模型名（手写「手」），说明行写「在服务器上」（手写工具数）。连不上时头像灰掉。 */
+/** 连上的服务器：模型位写服务器上的模型名（手写「手」），说明行写「在 <服务器名> 上」（手写工具数）。连不上时头像灰掉。 */
 function ServerAgentCard({ agent, fresh, spaceCount, onOpen }: Omit<CardProps, "modelLabel">) {
   const view = useServerAgentView(agent);
   const off = view.state !== "connected";
   const note: CardNote = view.role === "hand"
     ? { text: toolCountText(view.toolCount) }
-    : view.state === "connected" ? { text: "在服务器上" } : { text: view.state === "removed" ? "服务器已移除" : "连不上", warn: true };
+    : view.state === "connected" ? { text: serverPlaceText(view) } : { text: view.state === "removed" ? "服务器已移除" : "连不上", warn: true };
   return (
     <CardFrame agent={agent} fresh={fresh} off={off} tag={<ServerTag />} modelText={serverModelText(view)} note={note} spaceCount={spaceCount} onOpen={onOpen} />
   );
