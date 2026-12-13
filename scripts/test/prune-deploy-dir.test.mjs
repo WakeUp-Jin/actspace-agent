@@ -87,3 +87,31 @@ test("release package ships the standalone actspace command at the entrance's re
   for (const name of ["actspace", "actspace.cmd", "actspace.mjs"]) assert.ok(existsSync(join(bin, name)), name);
   assert.equal(execFileSync(process.execPath, [join(bin, "actspace.mjs"), "--version"], { encoding: "utf8" }), "0.1.0\n");
 });
+
+test("Windows Host deploy retries a cold cache without deleting the desktop tree", async t => {
+  const root = await mkdtemp(join(tmpdir(), "actspace-deploy-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const release = readFileSync(join(dirname(script), "release-package.sh"), "utf8");
+  const fragment = release.slice(release.indexOf('phase "deploy production dependencies"'), release.indexOf('phase "bundle actspace command"'));
+  execFileSync("bash", ["-ec", `
+    platform=windows
+    deploy_dir="$1/app"
+    phase() { :; }
+    pnpm() {
+      local dest="\${!#}"
+      [[ "$dest" == build ]] && return 0
+      [[ "$*" == *--config.node-linker=hoisted* ]] || exit 2
+      if [[ "$dest" == "$deploy_dir" ]]; then
+        mkdir -p "$dest" && touch "$dest/desktop"
+      elif [[ "$*" == *--offline* ]]; then
+        mkdir -p "$dest" && touch "$dest/partial"
+        return 1
+      else
+        [[ ! -e "$dest/partial" && -f "$deploy_dir/desktop" ]] || exit 3
+        mkdir -p "$dest" && touch "$dest/cli"
+      fi
+    }
+    ${fragment}
+  `, "test", root], { stdio: "pipe" });
+  assert.ok(existsSync(join(root, "app/service/cli")));
+});

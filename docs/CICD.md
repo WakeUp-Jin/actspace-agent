@@ -124,7 +124,7 @@ PR 上看的是整个 PR 相对目标分支的 diff，不是最后一次推送�
 - workspace 依赖当前允许 `electron` 和 `esbuild` 执行构建脚本。Electron 42 起 npm 包不再在 postinstall 下载二进制，而是第一次 `require("electron")` / 跑 `electron` bin 时按需拉取（`pnpm --filter @actspace/desktop exec install-electron` 可手动触发）；开发启动脚本和 `release-package.sh` 都会自动走这条路，`pnpm install` 后看不到 `node_modules/electron/dist` 是正常的。
 - 当前桌面端优先跟随较新的稳定 Electron 版本（现在是 45，Node 24 / Chromium 156），以降低 macOS 26 这类新系统上的启动兼容风险。Electron 44 起不再支持 macOS 12 和 Windows 32 位。
 - `apps/desktop` 的开发启动依赖 `packages/util/shared`、领域 packages 和 `packages/core/runtime` 的可消费构建产物；如果包边界被改回源码直引，Electron 启动链会再次失稳。
-- `scripts/release-package.sh` 会先构建 desktop workspace，再用当前平台的 Electron runtime 组装 portable desktop archive；默认不需要付费证书，也不会强制签名。
+- `scripts/release-package.sh` 会先构建 desktop workspace，分别部署桌面端和独立 Host 的生产依赖。两者都优先离线部署，失败时只清理各自的目标目录并联网重试一次。随后用当前平台的 Electron runtime 组装 portable desktop archive；默认不需要付费证书，也不会强制签名。
 
 默认 CI 守住真实 TypeScript workspace 的基础健康；release 产出真实桌面应用 archive。macOS release 会额外产出本地安装用 `.dmg`，但当前 release 不强依赖 Developer ID 证书，仍不包含正式 notarization 或自动更新。
 

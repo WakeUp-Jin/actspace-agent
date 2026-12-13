@@ -96,26 +96,26 @@ fi
 phase "build desktop"
 pnpm --filter @actspace/desktop build
 phase "deploy production dependencies"
-deploy_args=(--filter @actspace/desktop --prod deploy --legacy)
-if [[ "${platform}" == "windows" ]]; then
-  # pnpm's default layout links every package into node_modules/.pnpm (junctions on Windows). A zip cannot
-  # carry those, and archivers that follow them recurse forever through circular dependencies, so Windows
-  # gets a flat hoisted node_modules instead (bigger, but plain files only).
-  deploy_args+=(--config.node-linker=hoisted)
-fi
-if ! pnpm "${deploy_args[@]}" --offline "${deploy_dir}"; then
-  echo "Offline deploy failed; retrying with registry access so local packaging can hydrate the pnpm store." >&2
-  rm -rf "${deploy_dir}"
-  pnpm "${deploy_args[@]}" "${deploy_dir}"
-fi
+deploy_production_package() {
+  local package="$1" destination="$2"
+  local args=(--filter "${package}" --prod deploy --legacy)
+  if [[ "${platform}" == "windows" ]]; then
+    # Windows zips cannot preserve pnpm's junctions. Use plain files for both deployments.
+    args+=(--config.node-linker=hoisted)
+  fi
+  if ! pnpm "${args[@]}" --offline "${destination}"; then
+    echo "Offline deploy of ${package} failed; retrying with registry access." >&2
+    # A failed deploy may leave a partial tree. Only clear this package's destination.
+    rm -rf "${destination}"
+    pnpm "${args[@]}" "${destination}"
+  fi
+}
+
+deploy_production_package @actspace/desktop "${deploy_dir}"
 
 phase "deploy independent Host service"
 pnpm --filter @actspace/agent-cli build
-service_args=(--filter @actspace/agent-cli --prod deploy --legacy)
-if [[ "${platform}" == "windows" ]]; then
-  service_args+=(--config.node-linker=hoisted)
-fi
-pnpm "${service_args[@]}" --offline "${deploy_dir}/service"
+deploy_production_package @actspace/agent-cli "${deploy_dir}/service"
 
 phase "bundle actspace command"
 pnpm --filter @actspace/actspace-cli build
