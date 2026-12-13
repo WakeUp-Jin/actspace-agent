@@ -1,3 +1,4 @@
+import { refreshAgent } from "./components/space/model/use-roster";
 import { useShallowStable } from "./hooks/useShallowStable";
 import { remoteSessionPrefs } from "./target/remote-session-prefs";
 import { useRunTarget } from "./target/use-run-target";
@@ -948,6 +949,12 @@ export function App() {
     return () => { liveRuns.end(sessionId, run); };
   }, [liveRuns]);
 
+  // 提交被拒时重新向服务确认会话所属的 Agent 还在不在：已被删除的，侧栏和会话页随即转成只读，不等刷新。
+  const recheckSessionOwner = useCallback((sessionId: string) => {
+    const owner = sessionStore.peek(sessionId)?.snapshot?.ownerAgentId;
+    if (owner) void refreshAgent(owner);
+  }, [sessionStore]);
+
   // 向一个已存在的会话提交（主会话和右栏的侧边对话共用）：pending 记录、configure、提交和队列刷新。
   const sendToSession = useCallback(async (
     sessionId: string,
@@ -972,6 +979,7 @@ export function App() {
       result = await sessionGateway.submit(sessionId, text, options, !isLocalSession(sessionId) ? targetChoices.modelId : options.model, agentRunId ? { agentRunId } : undefined);
     } catch (error) {
       endOptimistic?.();
+      recheckSessionOwner(sessionId);
       throw error;
     } finally {
       const remaining = (inFlight.get(sessionId) ?? 1) - 1;
@@ -986,7 +994,7 @@ export function App() {
     if (resumeAfterAcceptance && snapshot?.paused && snapshot.tasks.some(task => task.taskId === acceptedTaskId && task.state === "pending")) {
       await taskCommand({ op: "resume", sessionId, revision: snapshot.revision });
     }
-  }, [sessionGateway, targetChoices, setFailedForSession, setCompactionFailureForSession, taskCommand, taskQueue, refreshTaskQueue, reportSessionFailure, patchLocal, liveRuns, startOptimisticRun]);
+  }, [sessionGateway, targetChoices, setFailedForSession, setCompactionFailureForSession, taskCommand, taskQueue, refreshTaskQueue, reportSessionFailure, patchLocal, liveRuns, startOptimisticRun, recheckSessionOwner]);
 
   /**
    * 编辑提问重发（agent-edit-resend-rewind.md §5.2）：被编辑轮及之后先从消息流拿掉，新提问作为乐观 run 显示在原位置，
@@ -1013,6 +1021,7 @@ export function App() {
     } catch (error) {
       endOptimistic();
       patchLocal(sessionId, { rewinding: undefined });
+      recheckSessionOwner(sessionId);
       throw refuse(error instanceof Error ? error.message : String(error));
     } finally {
       const remaining = (inFlight.get(sessionId) ?? 1) - 1;
@@ -1021,7 +1030,7 @@ export function App() {
     // 实时事件可能晚到或丢失：发起回退的窗口自己重载一次（重复的重载由 store 的整体替换标记合并）。
     handleSessionRewound(sessionId);
     if (activeSessionIdRef.current === sessionId) setSendScrollRequestId(value => value + 1);
-  }, [sessionStore, liveRuns, patchLocal, setFailedForSession, setCompactionFailureForSession, startOptimisticRun, sessionGateway, targetChoices, handleSessionRewound]);
+  }, [sessionStore, liveRuns, patchLocal, setFailedForSession, setCompactionFailureForSession, startOptimisticRun, sessionGateway, targetChoices, handleSessionRewound, recheckSessionOwner]);
 
   const handleSend = useCallback(async (
     text: string,

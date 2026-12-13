@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { AgentRecord } from "@actspace/shared";
 import { deleteAgent, previewDeleteAgent } from "../../../api/agents";
 import { describeFailure, useAsyncLoad } from "../../../hooks/use-async-load";
+import { markAgentDeleted } from "../model/use-roster";
 import { Button } from "../../ui/Button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "../../ui/Dialog";
 import { LoadFailure, LoadingNote } from "./LoadNotice";
@@ -25,6 +26,7 @@ export function DeleteAgentDialog({ agent, onClose, onDeleted }: {
     setError(null);
     try {
       await deleteAgent(agent.id);
+      markAgentDeleted(agent.id);
       onDeleted();
     } catch (failure) {
       setError(describeFailure(failure, "删除失败，请稍后重试。"));
