@@ -89,7 +89,7 @@ export class SpaceDeliveries {
   readonly #seen = new Set<string>();
   /** 按绝对路径合并：每个路径只留最近一次交付。大小 = 交付过的不同文件数。 */
   readonly #latest = new Map<string, DeliveryEntry>();
-  constructor(dataRoot: string, spaceId: string) {
+  constructor(dataRoot: string, spaceId: string, private readonly onLibraryChanged: () => void) {
     this.#intents = homePath(dataRoot, "spaces", spaceId, "pending-deliveries");
     this.#log = new AppendOnlyJsonl<DeliveryRow>({
       root: homePath(dataRoot, "spaces", spaceId),
@@ -101,7 +101,7 @@ export class SpaceDeliveries {
     });
   }
   async open(): Promise<void> {
-    await this.#log.open((row) => this.#fold(row));
+    await this.#log.open((row) => { this.#fold(row); });
     // 只读未完成的意图。证据不足的交付保留原件，不阻塞别的交付号。
     await mkdir(this.#intents, { recursive: true });
     for (const name of await readdir(this.#intents)) {
@@ -189,12 +189,14 @@ export class SpaceDeliveries {
   close(): Promise<void> {
     return this.#log.close();
   }
-  #fold(row: DeliveryRow): void {
+  #fold(row: DeliveryRow): boolean {
     if (row.from) this.#received.set(row.callId,row);
     this.#seen.add(keyOf(row.callId, row.path));
     const current = this.#latest.get(row.path);
     // 同一时刻（毫秒）的两次交付取后写的。
-    if (!current || Date.parse(row.at) >= Date.parse(current.at)) this.#latest.set(row.path, row);
+    if (current && Date.parse(row.at) < Date.parse(current.at)) return false;
+    this.#latest.set(row.path, row);
+    return true;
   }
   /** 记下一个会话新看到的交付；已经记过的（同一次调用的同一个文件）跳过。返回新写了几行。 */
   async record(
@@ -204,29 +206,35 @@ export class SpaceDeliveries {
     from?: { readonly hostId: string; readonly memberId: string; readonly sha256: string },
   ): Promise<number> {
     let written = 0;
-    for (const file of files) {
-      const key = keyOf(file.callId, file.path);
-      if (this.#seen.has(key)) continue;
-      // 先占位再写：同一批里或并发的重复项不会写两遍；写失败要放回去，让下一次再试。
-      this.#seen.add(key);
-      try {
-        await this.#log.append(
-          {
-            kind: "delivery",
-            sessionId,
-            ...(agentId ? { agentId } : {}),
-            path: file.path,
-            at: file.at,
-            callId: file.callId,
-            ...(from ? { from: { hostId: from.hostId }, memberId: from.memberId, sha256: from.sha256 } : {}),
-          },
-          (row) => this.#fold(row),
-        );
-        written += 1;
-      } catch (error) {
-        this.#seen.delete(key);
-        throw error;
+    let changed = false;
+    try {
+      for (const file of files) {
+        const key = keyOf(file.callId, file.path);
+        if (this.#seen.has(key)) continue;
+        // 先占位再写：同一批里或并发的重复项不会写两遍；写失败要放回去，让下一次再试。
+        this.#seen.add(key);
+        try {
+          await this.#log.append(
+            {
+              kind: "delivery",
+              sessionId,
+              ...(agentId ? { agentId } : {}),
+              path: file.path,
+              at: file.at,
+              callId: file.callId,
+              ...(from ? { from: { hostId: from.hostId }, memberId: from.memberId, sha256: from.sha256 } : {}),
+            },
+            (row) => { if (this.#fold(row)) changed = true; },
+          );
+          written += 1;
+        } catch (error) {
+          this.#seen.delete(key);
+          throw error;
+        }
       }
+    } finally {
+      // 后一行写失败时，前面已持久化的交付仍然可见。整批最多通知一次。
+      if (changed) this.onLibraryChanged();
     }
     return written;
   }

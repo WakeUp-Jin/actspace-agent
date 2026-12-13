@@ -12,6 +12,26 @@ async function* chunks(text: string, size = 4) {
 }
 
 describe("files from the server go to received/<server name>/", () => {
+  it("notifies only after a failed delivery record is recovered, once even on retry", async () => {
+    const f = await setup();
+    const { id } = f.detail.space;
+    const { member } = await f.service.addMember(id, { agentId: f.agent.id, addedBy: "user" });
+    const changes: string[] = [];
+    f.service.observe(id, change => changes.push(change.type));
+    const receive = () => f.service.receiveServerFile({
+      binding: member.binding!, sessionId: "execution", deliveryId: "retry",
+      name: "a.bin", size: 4, sha256: sha("same"), chunks: chunks("same"),
+    });
+    const spy = vi.spyOn(SpaceDeliveries.prototype, "record").mockRejectedValueOnce(new Error("crash"));
+    try { await expect(receive()).rejects.toThrow("crash"); } finally { spy.mockRestore(); }
+    expect(changes).not.toContain("library-changed");
+    expect(await f.service.library(id)).toEqual([]);
+    const recovered = await receive();
+    expect(changes.filter(type => type === "library-changed")).toHaveLength(1);
+    expect(await receive()).toEqual(recovered);
+    expect(changes.filter(type => type === "library-changed")).toHaveLength(1);
+  });
+
   it.each(["truncated", "wrong id", "missing size", "missing ready"])("isolates a damaged intent on restart (%s)", async damage => {
     const f = await setup();
     const { id } = f.detail.space;
@@ -106,8 +126,12 @@ describe("files from the server go to received/<server name>/", () => {
         sha256: sha(text),
         chunks: chunks(text),
       });
+    const changes: string[] = [];
+    f.service.observe(space.id, change => changes.push(change.type));
     const one = await receive("report.md", "# one");
+    expect(changes.filter(type => type === "library-changed")).toHaveLength(1);
     expect(await receive("report.md", "# one", one.deliveryId)).toEqual(one);
+    expect(changes.filter(type => type === "library-changed")).toHaveLength(1);
     const two = await receive("report.md", "# two");
     expect(one.path).toBe(join(f.root, "spaces", space.id, "received", "测试服", "report.md"));
     expect(two.path).toBe(join(f.root, "spaces", space.id, "received", "测试服", "report (2).md"));

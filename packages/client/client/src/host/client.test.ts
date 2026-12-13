@@ -1,6 +1,15 @@
 import { HOST_LIMITS, HOST_PROTOCOL } from "@actspace/shared/host-protocol";
 import { expect, it } from "vitest";
 import { HostClient, type HostSocket } from "./client.js";
+import { notification } from "./notification.js";
+
+it("accepts a library change only for a single Space", () => {
+  const position = { epoch: "e", sourceEpoch: "e", sourceHostId: "h", subscriptionId: "global", generation: 1, cursor: 1 };
+  const payload = { type: "change", spaceId: "sp", change: { type: "library-changed" } };
+  expect(notification({ ...position, value: { kind: "spaceChanged", payload } }, "e")).toBe(true);
+  expect(notification({ ...position, value: { kind: "spacesChanged", payload } }, "e")).toBe(false);
+});
+
 const initial = { observation: { snapshot: { historyGeneration: 0 } } };
 class Socket implements HostSocket {
   readyState = 1; sent: string[] = []; listeners = new Map<string, Set<(event: { data?: unknown }) => void>>();

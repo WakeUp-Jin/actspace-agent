@@ -52,14 +52,14 @@ const LibraryRow = /* @__PURE__ */ memo(function LibraryRow({ entry, onOpen }: {
 
 export type LibraryPanelProps = { spaceId: string; tabKey: TabKey };
 
-/** 右栏「库」：Space 交付过的文件，一行一个（库设计文档 §2）；点文件在 Finder 里显示。库没有自己的推送：进入标签时重读；开着的时候，成员交回一轮结果（本机、远程都会发一条结果通知，交付记录在它之前已经写好）就再读一次。 */
+/** 右栏「库」：Space 交付过的文件，一行一个（库设计文档 §2）；点文件在 Finder 里显示。进入标签时重读一次，开着时收到库变化就重读。 */
 export function LibraryPanel({ spaceId }: LibraryPanelProps) {
   const model = useSpaceModel(spaceId);
   const actions = useSpaceStoreActions(spaceId);
 
   useEffect(() => { actions?.reloadLibrary(); }, [actions]);
   const onLive = useCallback((event: SpaceLiveEvent) => {
-    if (event.type === "message" && event.entry.kind === "result") actions?.reloadLibrary();
+    if (event.type === "library-changed") actions?.reloadLibrary();
   }, [actions]);
   useSpaceLive(spaceId, onLive);
 

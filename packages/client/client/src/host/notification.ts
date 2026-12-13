@@ -104,6 +104,7 @@ function spaceChanged(p: unknown, single: boolean) {
     case "members-changed": return Array.isArray(c.members) && c.members.every(m => isRecord(m) &&
       strings(m, "sessionId", "agentId", "name", "description", "status") && typeof m.local === "boolean" && Number.isSafeInteger(m.avatar));
     case "member-status": return strings(c, "sessionId") && oneOf(c.role, "coordinator", "worker") && isRecord(c.state) && strings(c.state, "status");
+    case "library-changed": return true;
     case "board-changed": case "subscription": return isRecord(c.change) && strings(c.change, "type");
     case "message": return isRecord(c.entry) && strings(c.entry, "id", "at", "preview") && Number.isSafeInteger(c.entry.seq)
       && oneOf(c.entry.kind, "agent", "result", "external", "reply") && isRecord(c.entry.from) && Array.isArray(c.entry.to);

@@ -157,12 +157,15 @@ export class SpaceManager implements SpaceService {
   ready(): Promise<void> {
     return this.#ready;
   }
+  #deliveries(id: string): SpaceDeliveries {
+    return new SpaceDeliveries(this.options.dataRoot, id, () => this.#emit(id, { type: "library-changed" }));
+  }
   async #load(): Promise<void> {
     for (const a of await this.options.roster.list({ scope: "all" })) this.#agents.set(a.id, a);
     for (const record of await loadSpaces(this.options.dataRoot)) {
       const log = new SpaceMessages(this.options.dataRoot, record.id, this.options.getText, this.options.textsForSession);
       await log.open();
-      const deliveries = new SpaceDeliveries(this.options.dataRoot, record.id);
+      const deliveries = this.#deliveries(record.id);
       await deliveries.open();
       const state: State = { record, log, deliveries, version: 0, viewed: await loadViewed(this.options.dataRoot, record.id),
         results: await loadViewed(this.options.dataRoot, record.id, "results.json") };
@@ -279,7 +282,7 @@ export class SpaceManager implements SpaceService {
       await writeSpace(this.options.dataRoot, record);
       log = new SpaceMessages(this.options.dataRoot, id, this.options.getText, this.options.textsForSession);
       await log.open();
-      deliveries = new SpaceDeliveries(this.options.dataRoot, id);
+      deliveries = this.#deliveries(id);
       await deliveries.open();
       const state: State = { record, log, deliveries, version: 0, viewed: new Map(), results: new Map() };
       this.#states.set(id, state);

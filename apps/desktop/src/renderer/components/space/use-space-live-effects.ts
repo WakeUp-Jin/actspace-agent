@@ -33,6 +33,7 @@ export function useSpaceLiveEffects(spaceId: string, activeTab: TabKey): void {
       }
       return;
     }
+    if (event.type !== "message") return;
     const entry = event.entry;
     if (entry.kind === "agent") {
       for (const target of entry.to) if (target.kind === "agent") viewActions.ensureTabOpen(spaceId, target.agentId);

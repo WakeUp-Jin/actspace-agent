@@ -1,10 +1,11 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { homePath } from "@actspace/shared";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { SpaceDeliveries } from "../deliveries.js";
 import { SpaceManager } from "../service.js";
 import { localMember } from "../members.js";
-import { event, fixture } from "./helpers.js";
+import { begin, event, finish, fixture } from "./helpers.js";
 
 /** A successful `present` result as the tool journals it: relative paths are relative to the session workspace root. */
 const present = (callId: string, ...paths: string[]) => ({
@@ -15,6 +16,52 @@ const present = (callId: string, ...paths: string[]) => ({
 });
 
 describe("Space library = delivery record", () => {
+  it("notifies once per present batch during a user-started member run without a result message", async () => {
+    const f = await fixture();
+    const space = f.detail.space;
+    const id = space.members[0].sessionId;
+    const session = f.handles.get(id)!.session;
+    const changes: string[] = [];
+    f.service.observe(space.id, change => { if (change.type === "library-changed") changes.push(change.type); });
+    await event(session, "session/workspace-set", { workspaceRoot: f.root });
+    const run = await begin(session, false);
+    const batch = present("first", "report.md", "notes.md");
+    await event(session, "tool/result", batch);
+    await f.service.sessionChanged(id);
+    expect(changes).toEqual(["library-changed"]);
+    expect(await f.service.library(space.id)).toHaveLength(2);
+
+    await event(session, "tool/result", batch);
+    await f.service.sessionChanged(id);
+    expect(changes).toHaveLength(1);
+    await event(session, "tool/result", present("second", join(f.root, "report.md")));
+    await f.service.sessionChanged(id);
+    expect(changes).toHaveLength(2);
+    expect(await f.service.library(space.id)).toHaveLength(2);
+    await finish(session, run, "completed");
+    await f.service.sessionChanged(id);
+    expect((await f.service.messages(space.id)).entries).toEqual([]);
+    expect(changes).toHaveLength(2);
+  });
+
+  it("only notifies for durable changes to the latest files, including a partially written batch", async () => {
+    const f = await fixture();
+    const changed = vi.fn();
+    const deliveries = new SpaceDeliveries(f.root, "batch", changed);
+    await deliveries.open();
+    try {
+      const file = { callId: "new", path: join(f.root, "report.md"), at: "2026-12-13T10:00:00Z" };
+      const invalid = { ...file, callId: "invalid", at: "" };
+      await expect(deliveries.record("member", f.agent.id, [invalid])).rejects.toThrow("Invalid delivery record");
+      expect(changed).not.toHaveBeenCalled();
+      await expect(deliveries.record("member", f.agent.id, [file, invalid])).rejects.toThrow("Invalid delivery record");
+      expect(changed).toHaveBeenCalledTimes(1);
+      await deliveries.record("member", f.agent.id, [file, { ...file, callId: "old", at: "2026-12-13T09:00:00Z" }]);
+      expect(changed).toHaveBeenCalledTimes(1);
+      expect(deliveries.entries()).toMatchObject([file]);
+    } finally { await deliveries.close(); }
+  });
+
   it.each(["default", "selected", "reset"])("records member presentations in the %s workspace across restart", async mode => {
     const f = await fixture();
     const { space } = await f.service.create({
@@ -138,15 +185,19 @@ it("records direct command deliveries relative to the caller workspace, persisti
   const f = await fixture();
   const space = f.detail.space;
   const memberId = space.members[0].sessionId;
+  const changes: string[] = [];
+  f.service.observe(space.id, change => changes.push(change.type));
   const dir = join(f.root, "command-files");
   await mkdir(dir, { recursive: true });
   await writeFile(join(dir, "report.md"), "report");
   await event(f.handles.get(memberId)!.session, "session/workspace-set", { workspaceRoot: dir });
   await expect(f.service.recordDelivery({ sessionId: memberId, path: "missing.md" })).rejects.toMatchObject({ code: "NOT_FOUND" });
   await expect(f.service.recordDelivery({ sessionId: "outsider", path: "report.md" })).rejects.toMatchObject({ code: "NOT_MEMBER" });
+  expect(changes).not.toContain("library-changed");
   const result = await f.service.recordDelivery({ sessionId: memberId, path: "report.md", description: "report" });
   expect(result.path).toBe(join(dir, "report.md"));
   expect(result.deliveryId).toBeTruthy();
+  expect(changes.filter(type => type === "library-changed")).toHaveLength(1);
   expect(await f.service.library(space.id)).toMatchObject([{ path: result.path, exists: true, deliveredBy: { agentId: f.agent.id } }]);
   await f.service.archive(space.id);
   await expect(f.service.recordDelivery({ sessionId: memberId, path: "report.md" })).rejects.toMatchObject({ code: "ARCHIVED" });

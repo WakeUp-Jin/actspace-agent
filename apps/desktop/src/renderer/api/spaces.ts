@@ -148,7 +148,7 @@ export function watchSpaceList(handlers: SpaceWatchHandlers<SpaceSummary[], Spac
 
 /**
  * 订阅一个 Space：先给现状（`SpaceDetail`，没有这个 Space 时是 `null`），之后推 `SpaceChange`
- * （space-changed、members-changed、member-status、board-changed、message、subscription、keep-suggested）。
+ * （space-changed、members-changed、member-status、board-changed、library-changed、message、subscription、keep-suggested）。
  * 可以同时订阅几个 Space；返回取消函数。
  */
 export function observeSpace(spaceId: string, handlers: SpaceWatchHandlers<SpaceDetail | null, SpaceChange>): Unsubscribe {

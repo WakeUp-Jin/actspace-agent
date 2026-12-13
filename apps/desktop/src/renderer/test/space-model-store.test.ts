@@ -181,6 +181,16 @@ describe("推送合并", () => {
     await flush();
   };
 
+  it("库变化只转发一次，重读由打开的库面板触发，结果消息仍只发消息事件", async () => {
+    const h = harness();
+    await ready(h);
+    const entry = makeEntry({ kind: "result", from: agent("fe"), to: [COORD], outcome: "done" });
+    h.change({ type: "message", entry });
+    h.change({ type: "library-changed" });
+    expect(h.live).toEqual([{ type: "message", entry }, { type: "library-changed" }]);
+    expect(h.api.library).toHaveBeenCalledTimes(1);
+  });
+
   it("消息推送幂等：重复的不改状态、不再发实时事件", async () => {
     const h = harness();
     await ready(h);

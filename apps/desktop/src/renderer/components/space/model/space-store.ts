@@ -44,6 +44,7 @@ export type SpaceModel = {
 };
 
 export type SpaceLiveEvent =
+  | { readonly type: "library-changed" }
   | { readonly type: "message"; readonly entry: SpaceMessageIndexEntry }
   | { readonly type: "member-joined"; readonly member: SpaceMemberView }
   | { readonly type: "board"; readonly change: BoardChange };
@@ -196,7 +197,7 @@ export function createSpaceStore(spaceId: string, api: SpaceStoreApi = defaultSp
       patchModel((m) => ({ ...m, messages: { status: "ready", value: merged }, nextBefore: part.value.nextBefore }));
     } else patchModel((m) => ({ ...m, messages: part }));
   });
-  // 库会连着读几次（进标签、每一轮结果）：只认最后一次发出的读取，旧的慢结果不覆盖新的。
+  // 库会连着读几次（进标签、新交付）：只认最后一次发出的读取，旧的慢结果不覆盖新的。
   let libraryRequest = 0;
   const loadLibrary = () => {
     const request = ++libraryRequest;
@@ -229,6 +230,9 @@ export function createSpaceStore(spaceId: string, api: SpaceStoreApi = defaultSp
       }
       case "member-status":
         if (model.detail) patchModel((m) => ({ ...m, detail: m.detail ? applyMemberStatus(m.detail, change) : m.detail }));
+        return;
+      case "library-changed":
+        emit(change);
         return;
       case "board-changed": {
         if (model.board.status !== "ready") { pendingBoard.push(change.change); return; }

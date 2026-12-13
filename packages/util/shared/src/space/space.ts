@@ -240,6 +240,8 @@ export type SpaceChange =
   | { readonly type: "members-changed"; readonly members: readonly SpaceMemberView[] }
   | { readonly type: "member-status"; readonly sessionId: string; readonly agentId?: string; readonly role: SpaceRole; readonly state: SpaceMemberState }
   | { readonly type: "board-changed"; readonly change: BoardChange }
+  /** 新写入的交付改变了库清单。事件不带文件，打开的库面板收到后重读 spaces.library。 */
+  | { readonly type: "library-changed" }
   | { readonly type: "message"; readonly entry: SpaceMessageIndexEntry }
   | { readonly type: "subscription"; readonly change: SubscriptionChange }
   /** 协调 Agent 提议留下某个局部 Worker Agent。 */

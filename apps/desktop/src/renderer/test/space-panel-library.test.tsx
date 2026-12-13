@@ -121,13 +121,14 @@ describe("LibraryPanel", () => {
     expect(screen.queryByRole("button", { name: /添加/ })).not.toBeInTheDocument();
   });
 
-  it("开着的时候成员交回一轮结果（result 通知）就再读一次；其他消息不读", () => {
+  it("开着时只在库变化时重读，结果通知和其他消息都不读", () => {
     render(<LibraryPanel spaceId={SPACE_ID} tabKey={COORD_TAB} />);
     h.actions.reloadLibrary.mockClear();
     act(() => h.live?.({ type: "message", entry: makeEntry({ kind: "agent", from: COORD, to: [agent("fe")] }) }));
     act(() => h.live?.({ type: "board", change: {} as never }));
-    expect(h.actions.reloadLibrary).not.toHaveBeenCalled();
     act(() => h.live?.({ type: "message", entry: makeEntry({ kind: "result", from: agent("fe"), to: [COORD], outcome: "done" }) }));
+    expect(h.actions.reloadLibrary).not.toHaveBeenCalled();
+    act(() => h.live?.({ type: "library-changed" }));
     expect(h.actions.reloadLibrary).toHaveBeenCalledTimes(1);
   });
 });

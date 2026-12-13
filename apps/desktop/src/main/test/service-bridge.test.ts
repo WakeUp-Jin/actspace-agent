@@ -320,6 +320,9 @@ it("orders Space watch changes across remounts without delaying other Spaces", a
     stopping.resolve({ ok: true });
     await Promise.all([stop, reopened]);
     expect(call).toHaveBeenLastCalledWith("spaces.observe", { spaceId: "space" });
+    const library = { type: "change", spaceId: "space", change: { type: "library-changed" } };
+    ipc.event({ subscriptionId: "global", value: { kind: "spaceChanged", payload: library } });
+    expect(send).toHaveBeenLastCalledWith(RUNTIME_FIXED_RENDERER_CHANNELS.spaceChanged, library);
     for (const [status, connection] of [["awaiting-decision", "online"], ["has-result", "online"], ["working", "online"], ["working", "offline"], ["working", "online"]]) {
       const payload = { type: "change", spaceId: "space", change: { type: "members-changed", members: [{ status, remote: { connection } }] } };
       ipc.event({ subscriptionId: "global", value: { kind: "spaceChanged", payload } });
