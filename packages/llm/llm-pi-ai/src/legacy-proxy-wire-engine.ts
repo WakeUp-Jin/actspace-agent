@@ -49,7 +49,7 @@ export class LegacyProxyWireEngine {
   constructor(private readonly options: LegacyProxyWireEngineOptions) { this.#loadSdk = options.loadSdk ?? loadPublicSdk; }
 
   async stream(input: LlmAdapterDispatchInput): Promise<LlmStreamSource> {
-    input = { ...input, request: { ...input.request, messages: prepareImageMessages(input.request.messages, this.options.modelFacts?.input.includes("image") ?? true, this.options.route === "anthropic-messages") } };
+    input = { ...input, request: { ...input.request, messages: prepareImageMessages(input.request.messages, this.options.modelFacts?.input?.includes("image") ?? true, this.options.route === "anthropic-messages") } };
     const proxyUrl = input.credential.proxyUrl;
     const baseURL = input.credential.baseUrl ?? this.options.baseUrl;
     if (baseURL === undefined) throw new Error(`No base URL is configured for route ${input.request.routeId}.`);
@@ -78,7 +78,7 @@ async function* completionsStream(client: SdkClient, input: LlmAdapterDispatchIn
   try {
     const chat = client.chat as { completions: { create(params: unknown, options: unknown): Promise<AsyncIterable<unknown>> } };
     const deepseek = options.providerId === "deepseek";
-    if (deepseek) validateDeepSeekImageMessages(input.request.messages, options.modelFacts?.input.includes("image") ?? true);
+    if (deepseek) validateDeepSeekImageMessages(input.request.messages, options.modelFacts?.input?.includes("image") ?? true);
     const readArtifact = options.readArtifact;
     const checkedReader: PiAiArtifactReader | undefined = deepseek && readArtifact ? async (sessionId, artifactId) => {
       const artifact = await readArtifact(sessionId, artifactId);
