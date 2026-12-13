@@ -831,7 +831,7 @@ export class SpaceManager implements SpaceService {
     if (state.record.members.some(m => m.binding?.memberId === id)) {
       if (!state.results.has(id) || state.viewed.get(id) === state.results.get(id)) return;
       state.viewed.set(id, state.results.get(id)!);
-      this.#persistViewed(state);
+      void this.#persistViewed(state);
       this.#changed(state);
       return;
     }
@@ -842,7 +842,7 @@ export class SpaceManager implements SpaceService {
     const finished = sessionFacts(await this.options.runtime().open(id)).finished;
     if (finished && state.viewed.get(id) !== finished.id) {
       state.viewed.set(id, finished.id);
-      this.#persistViewed(state);
+      void this.#persistViewed(state);
     }
     await this.sessionChanged(id);
   }
@@ -894,7 +894,7 @@ export class SpaceManager implements SpaceService {
     if (completed !== state.results.get(id)) {
       if (completed) state.results.set(id, completed);
       else state.results.delete(id);
-      this.#persistViewed(state, true);
+      void this.#persistViewed(state, true);
       await this.#viewedWrites.get(state.record.id);
     }
     const old = this.#memberStates.get(id);
