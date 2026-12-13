@@ -1627,7 +1627,9 @@ export function App() {
   const drafts = useSessionDrafts(localStore, activeSessionId);
   const activeComposerNotice = composerNotice && composerNotice.sessionId === activeSessionId ? composerNotice.text : null;
   const composer = useShallowStable<ComposerContextValue>({
-    ...drafts, messageQueue: messageQueueControls, composerNotice: activeComposerNotice, defaultModelId, selectedModelId: selectedChatModelId,
+    ...drafts, messageQueue: messageQueueControls, composerNotice: activeComposerNotice, defaultModelId,
+    // 新建页记住上次选的模型；已有会话只看自己保存的选择，没有就跟实例和服务默认，不沿用别的会话里选的。
+    selectedModelId: activeSessionId ? undefined : selectedChatModelId,
     onSelectedModelChange: handleSelectedChatModelChange, composerMode: activeComposerState.mode, onComposerModeChange: handleComposerModeChange,
     selectedSkills: activeComposerState.selectedSkills, onSelectedSkillsChange: handleSelectedSkillsChange, models: usableChatModels, draftRestore: composerDraftRestore,
   });
