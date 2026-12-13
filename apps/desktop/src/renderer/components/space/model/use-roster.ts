@@ -13,13 +13,16 @@ export function useRoster(): RosterState & { readonly retry: () => void } {
 }
 
 // 局部 Agent 不在名册里：按 id 读一次记录，之后缓存在这个窗口里。
-const fetched = new Map<string, AgentRecord | null>();
-const inflight = new Map<string, Promise<AgentRecord | null>>();
+// 读取失败单独记（UNREADABLE）：读不到不等于已删除，界面不能把它当成已删除。
+const UNREADABLE = Symbol("unreadable");
+type Fetched = AgentRecord | null | typeof UNREADABLE;
+const fetched = new Map<string, Fetched>();
+const inflight = new Map<string, Promise<Fetched>>();
 
-function fetchAgent(agentId: string): Promise<AgentRecord | null> {
+function fetchAgent(agentId: string): Promise<Fetched> {
   let pending = inflight.get(agentId);
   if (!pending) {
-    pending = getAgent(agentId).catch(() => null).then((agent) => {
+    pending = getAgent(agentId).catch((): typeof UNREADABLE => UNREADABLE).then((agent) => {
       fetched.set(agentId, agent);
       inflight.delete(agentId);
       return agent;
@@ -33,8 +36,10 @@ export type AgentLookup =
   /** 还在读。 */
   | { readonly status: "loading"; readonly agent: undefined }
   | { readonly status: "ready"; readonly agent: AgentRecord }
-  /** 已被删除（或读不到）：界面用灰色占位、写「已删除的 Agent」。 */
-  | { readonly status: "missing"; readonly agent: null };
+  /** 服务确认它已被删除：界面用灰色占位、写「已删除的 Agent」。 */
+  | { readonly status: "missing"; readonly agent: null }
+  /** 读取失败：不知道它在不在，不能当成已删除。 */
+  | { readonly status: "unreadable"; readonly agent: null };
 
 /**
  * 按 id 取一个 Agent（全局的走名册推送，局部的读一次）。`agentId` 为空返回 missing。
@@ -54,6 +59,7 @@ export function useAgent(agentId: string | null | undefined): AgentLookup {
   if (inRoster) return { status: "ready", agent: inRoster };
   if (fetched.has(agentId)) {
     const cached = fetched.get(agentId) ?? null;
+    if (cached === UNREADABLE) return { status: "unreadable", agent: null };
     return cached ? { status: "ready", agent: cached } : { status: "missing", agent: null };
   }
   return { status: "loading", agent: undefined };

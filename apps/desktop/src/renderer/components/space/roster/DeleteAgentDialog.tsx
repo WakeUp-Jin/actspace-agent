@@ -9,7 +9,7 @@ import { FormError } from "./FormField";
 
 /**
  * 删除 Agent 的确认（界面规范第 13 节）：先取删除前的影响预览，列出受影响的 Space 和会话；
- * 预览加载中按钮置灰；预览读不到时写原因，不让删。
+ * 预览加载中按钮置灰；预览读不到时写原因，不让删；有运行、排队或待续的会话时说明并禁用（服务确认时仍会复查）。
  */
 export function DeleteAgentDialog({ agent, onClose, onDeleted }: {
   agent: Pick<AgentRecord, "id" | "name">;
@@ -33,8 +33,10 @@ export function DeleteAgentDialog({ agent, onClose, onDeleted }: {
   };
 
   const lines: string[] = [];
+  const busy = state.status === "ready" ? state.value.busySessionIds?.length ?? 0 : 0;
   if (state.status === "ready") {
     const { spaces, sessionCount } = state.value;
+    if (busy > 0) lines.push(`它有 ${busy} 条会话正在运行、排队或等待续跑，要等它们结束才能删除。`);
     if (spaces.length > 0) lines.push(`它在 ${new Set(spaces.map((space) => space.spaceId)).size} 个 Space 里，工作记录会留着，只读。`);
     if (sessionCount > 0) lines.push(`它名下有 ${sessionCount} 条会话，会留着，只读。`);
     if (lines.length === 0) lines.push("名册里不再有它。");
@@ -65,7 +67,7 @@ export function DeleteAgentDialog({ agent, onClose, onDeleted }: {
         <FormError message={error} />
         <DialogFooter className="mt-6">
           <Button variant="secondary" size="md" autoFocus onClick={onClose} disabled={pending}>取消</Button>
-          <Button variant="danger-solid" size="md" onClick={() => void confirm()} busy={pending} disabled={pending || state.status !== "ready"}>删除</Button>
+          <Button variant="danger-solid" size="md" onClick={() => void confirm()} busy={pending} disabled={pending || state.status !== "ready" || busy > 0}>删除</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

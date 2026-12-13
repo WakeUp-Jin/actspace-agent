@@ -8,11 +8,11 @@ export const DELETED_AGENT_NAME = "已删除的 Agent";
 /**
  * 属于某个 Agent 的会话行，行首的头像（16px，占原来状态点的位置）。
  * 运行中外圈转光环，等待审批右下角黄色脉动点；失败、未读在右下角画小点，空闲什么都不加。
- * Agent 已被删：灰色占位头像。读取中：不画头像，保持这一格的宽度，避免行抖动。
+ * Agent 已被删：灰色占位头像。读取中或读取失败（不知道在不在）：不画头像，保持这一格的宽度，避免行抖动。
  */
 export function AgentRowMarker({ agentId, status }: { agentId: string; status: SessionUiStatusKind }) {
   const lookup = useAgent(agentId);
-  if (lookup.status === "loading") return <span aria-hidden="true" className="block h-4 w-4" />;
+  if (lookup.status === "loading" || lookup.status === "unreadable") return <span aria-hidden="true" className="block h-4 w-4" />;
   const agent = lookup.agent;
   return (
     <span className="relative inline-flex">
@@ -34,7 +34,7 @@ export function AgentRowMarker({ agentId, status }: { agentId: string; status: S
 /** 标题后面的小字：Agent 的名字；已删除写「已删除的 Agent」。 */
 export function AgentRowName({ agentId, className }: { agentId: string; className: string }) {
   const lookup = useAgent(agentId);
-  if (lookup.status === "loading") return null;
+  if (lookup.status === "loading" || lookup.status === "unreadable") return null;
   const name = lookup.status === "missing" ? DELETED_AGENT_NAME : lookup.agent.name;
   return <span className={className} title={name}>{name}</span>;
 }
