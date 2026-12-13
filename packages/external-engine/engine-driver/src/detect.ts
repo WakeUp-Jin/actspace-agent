@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { access, realpath } from "node:fs/promises";
 import { constants } from "node:fs";
 import { delimiter, resolve } from "node:path";
+import { codexCommandEnv, nvmCodexBins } from "./codex-nvm.js";
 import { firstLine } from "./process.js";
 import type { EngineAvailability, EngineId } from "./types.js";
 
@@ -33,7 +34,7 @@ export function detectEngine(engine: EngineId, opts: { env?: NodeJS.ProcessEnv }
 function detectionKey(engine: EngineId, opts: { env?: NodeJS.ProcessEnv }): { name: string; key: string } {
   const env = opts.env ?? process.env;
   const name = engine === "claude-code" ? "claude" : "codex";
-  return { name, key: [name, env.SHELL, env.PATH, env.PATHEXT, env.HOME, opts.env ? "injected" : "login"].join("\0") };
+  return { name, key: [name, env.SHELL, env.PATH, env.PATHEXT, env.HOME, env.NVM_DIR, opts.env ? "injected" : "login"].join("\0") };
 }
 async function executable(path: string): Promise<string | undefined> {
   try {
@@ -80,6 +81,17 @@ async function lookup(name: string, env: NodeJS.ProcessEnv, injected: boolean): 
       if (!command || seen.has(command)) continue;
       seen.add(command);
       const error = await version(command, env);
+      if (!error) return { available: true, command };
+      firstError ??= error;
+    }
+  }
+  // A GUI launch may never load the interactive shell that selects Node. Keep explicitly supplied PATHs isolated.
+  if (name === "codex" && !injected && process.platform !== "win32") {
+    for (const bin of await nvmCodexBins(env)) {
+      const command = resolve(bin, name);
+      if (!(await executable(command))) continue;
+      // Keep the bin symlink: its real path is usually a JS file in lib/node_modules.
+      const error = await version(command, codexCommandEnv(command, env));
       if (!error) return { available: true, command };
       firstError ??= error;
     }
