@@ -1,4 +1,4 @@
-import type { SessionListItem, SessionListPage, SessionListPageInput } from './session-list';
+import { SESSION_TITLE_PLACEHOLDER, type SessionListItem, type SessionListPage, type SessionListPageInput } from './session-list';
 import type { RuntimeBrowseList } from './runtime-v2';
 
 /** Only explicit delegation creates a child session. Forks and legacy origins stay accessible. */
@@ -40,7 +40,7 @@ export function paginateSessionSummaries(result: RuntimeBrowseList, input: Sessi
   for (const item of sorted) {
     const key = JSON.stringify([item.worktree?.sourceWorkspaceRoot ?? item.workspaceRoot ?? '', item.metadata.pinned]);
     const group = grouped.get(key) ?? [];
-    group.push({ ...(item.ownerAgentId ? { ownerAgentId: item.ownerAgentId } : {}), ...(item.space ? { space: item.space } : {}), id: item.sessionId, title: item.metadata.title ?? 'New chat', updatedAt: item.updatedAt, workspaceRoot: item.workspaceRoot ?? undefined, ...(item.worktree ? { worktree: item.worktree } : {}), pinned: item.metadata.pinned, archived: false, accessState: item.accessState, isChildSession: false, agentRunCount: item.completedTurnCount ?? 0, ...(sideChatCounts.get(item.sessionId) ? { sideChatCount: sideChatCounts.get(item.sessionId) } : {}) });
+    group.push({ ...(item.ownerAgentId ? { ownerAgentId: item.ownerAgentId } : {}), ...(item.space ? { space: item.space } : {}), id: item.sessionId, title: item.metadata.title ?? SESSION_TITLE_PLACEHOLDER, updatedAt: item.updatedAt, workspaceRoot: item.workspaceRoot ?? undefined, ...(item.worktree ? { worktree: item.worktree } : {}), pinned: item.metadata.pinned, archived: false, accessState: item.accessState, isChildSession: false, agentRunCount: item.completedTurnCount ?? 0, ...(sideChatCounts.get(item.sessionId) ? { sideChatCount: sideChatCounts.get(item.sessionId) } : {}) });
     grouped.set(key, group);
   }
   const groups: SessionListPage['groups'] = [];

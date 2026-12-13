@@ -4,6 +4,7 @@ import type { SecretProviderId } from "@actspace/shared";
 import { Button } from "../../ui/Button";
 import { Dialog, DialogContent, DialogTitle } from "../../ui/Dialog";
 import { settingsApi } from "../../../api/settings";
+import { DisconnectServiceButton } from "../service-row";
 
 export function ImageGenerationSettingsDialog({
   current,
@@ -11,12 +12,17 @@ export function ImageGenerationSettingsDialog({
   onClose,
   onClear,
   onRefresh,
+  onSaved,
+  onDisconnected,
 }: {
   current: { hasApiKey: boolean; baseUrl: string; model: string };
   returnFocus?: HTMLElement | null;
   onClose: () => void;
   onClear: (provider: SecretProviderId) => Promise<void>;
   onRefresh: () => Promise<void>;
+  /** 保存成功后调用；firstTime 表示这次是第一次配置（之前没有 Key），调用方据此自动打开开关。 */
+  onSaved?: (firstTime: boolean) => void;
+  onDisconnected?: () => void;
 }) {
   const [apiKey, setApiKey] = useState("");
   const [baseUrl, setBaseUrl] = useState(current.baseUrl);
@@ -50,6 +56,7 @@ export function ImageGenerationSettingsDialog({
         return;
       }
       await onRefresh();
+      onSaved?.(!current.hasApiKey);
       onClose();
     } catch {
       setError("保存失败，请稍后重试。");
@@ -63,6 +70,7 @@ export function ImageGenerationSettingsDialog({
     setError(null);
     try {
       await onClear("image-generation");
+      onDisconnected?.();
       onClose();
     } catch {
       setError("断开失败，请稍后重试。");
@@ -78,7 +86,7 @@ export function ImageGenerationSettingsDialog({
         <div className="flex items-start justify-between gap-4">
           <div>
             <DialogTitle className="text-act-lg font-semibold text-text-main">
-              配置图片生成服务
+              图片生成
             </DialogTitle>
           </div>
           <button
@@ -172,9 +180,7 @@ export function ImageGenerationSettingsDialog({
         <div className="mt-6 flex items-center justify-between gap-3">
           <div>
             {current.hasApiKey ? (
-              <Button variant="danger" onClick={() => void disconnect()} disabled={Boolean(busy)}>
-                {busy === "disconnect" ? "断开中…" : "断开服务"}
-              </Button>
+              <DisconnectServiceButton busy={busy === "disconnect"} disabled={Boolean(busy)} onConfirm={() => void disconnect()} />
             ) : null}
           </div>
           <div className="flex items-center gap-2">

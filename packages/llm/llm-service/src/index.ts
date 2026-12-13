@@ -1,4 +1,4 @@
-export { ModelSettingsView } from "./model-settings.js";
+export { ModelSettingsView, effectiveModelDefinitions } from "./model-settings.js";
 export { manifest } from "./manifest.js";
 export { apply } from "./plugin.js";
 export { LLM_METHODS_VIEW } from "./host.js";

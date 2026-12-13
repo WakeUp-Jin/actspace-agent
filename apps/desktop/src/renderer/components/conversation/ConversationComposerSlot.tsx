@@ -35,7 +35,7 @@ type ConversationComposerSlotProps = Pick<
 export const ConversationComposerSlot = memo(function ConversationComposerSlot(props: ConversationComposerSlotProps) {
   const { sessionId, isStreaming, isAborting, isCompacting, onSend, onAbort } = useActiveSession();
   const {
-    messageQueue, composerNotice, defaultModelId, selectedModelId, onSelectedModelChange, composerMode, onComposerModeChange,
+    messageQueue, composerNotice, defaultModelId, modelPicks, setModelPicks, selectedModelId, onSelectedModelChange, composerMode, onComposerModeChange,
     selectedSkills, onSelectedSkillsChange, models, draftRestore, draftKey, readDraft, writeDraft, readAttachmentDraft, writeAttachmentDraft,
   } = useComposerContext();
   const { workspaceOptions, selectedWorkspaceRoot, onSelectWorkspace, execution: executionContext } = useRunTargetContext();
@@ -52,6 +52,8 @@ export const ConversationComposerSlot = memo(function ConversationComposerSlot(p
       onAbort={onAbort}
       onOpenSideChat={sideChat.available && !props.engine ? sideChat.open : undefined}
       defaultModelId={defaultModelId}
+      modelPicks={modelPicks}
+      setModelPicks={setModelPicks}
       selectedModelId={selectedModelId}
       onSelectedModelChange={onSelectedModelChange}
       mode={composerMode}

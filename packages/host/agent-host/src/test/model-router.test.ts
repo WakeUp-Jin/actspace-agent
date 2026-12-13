@@ -1,6 +1,7 @@
-import { expect, it, vi } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import { createHostModelsPort, HostModelRouter } from "../node-ports/model-router.js";
 import { NodeLlmAdapter } from "../node-ports/llm-adapter.js";
+import { BUILTIN_MODEL_CATALOG } from "@actspace/shared/model-catalog-data";
 import { fixture } from "../node-ports/test/model-settings.js";
 it("selects model-specific credentials for each request without sharing provider keys", async () => {
   const seen: unknown[] = [];
@@ -48,4 +49,57 @@ it("refreshes public model availability when a credential disappears", async () 
   await store.commit(store.revision, ["models"], () => {}, { "connection:one": null });
   expect(port.listUsableModels()).toEqual([]);
   expect(first).toHaveLength(1);
+});
+
+/** Effective model facts reach every prepared request: user override > provider facts > catalog. */
+async function prepared(models: string[]) {
+  const calls: { request: any; facts: any }[] = [];
+  const prepare = vi.spyOn(NodeLlmAdapter.prototype, "prepare").mockImplementation(function (input, facts) {
+    calls.push({ request: input.request, facts });
+    return { request: input.request, dispatch: async () => (async function* () {})() };
+  });
+  const store = await fixture({ id: "one", type: "openai-completions", baseUrl: "https://a.example", key: "k", models });
+  const router = new HostModelRouter(store, { readArtifact: async () => { throw new Error("unused"); } });
+  onTestFinished(async () => { prepare.mockRestore(); await router.dispose(); });
+  const keys = Object.values(store.current.models.definitions).map(def => def!.key);
+  const send = (model = "default") => { router.prepare({ request: { routeId: "default", model, contextWindow: null } } as never); return calls.at(-1)!; };
+  const change = (fn: (models: any) => void) => store.commit(store.revision, ["models"], ({ settings }) => fn(settings.models));
+  return { send, change, keys };
+}
+
+it("takes contextWindow and capacity facts from provider facts when the definition has none", async () => {
+  const { send, change, keys } = await prepared(["custom-model"]);
+  expect(send().request.contextWindow).toBeNull();
+  await change(models => { models.definitions[keys[0]].providerFacts = { contextWindow: 1_048_576, maxOutput: 393_216, input: ["text", "image"] }; });
+  const call = send();
+  expect(call.request.contextWindow).toBe(1_048_576);
+  expect(call.facts).toMatchObject({ contextWindow: 1_048_576, maxTokens: 393_216, input: ["text", "image"] });
+  expect(call.facts.reasoning).toBeUndefined();
+});
+
+it("takes contextWindow from the built-in catalog for a catalog model", async () => {
+  const entry = BUILTIN_MODEL_CATALOG.entries.find(e => e.contextWindow && e.maxOutput && !/[/:]/.test(e.apiModel))!;
+  const { send } = await prepared([entry.apiModel]);
+  const call = send();
+  expect(call.request.contextWindow).toBe(entry.contextWindow);
+  expect(call.facts).toMatchObject({ contextWindow: entry.contextWindow, maxTokens: entry.maxOutput });
+  expect(call.facts.reasoning).toBe(entry.reasoning);
+});
+
+it("prefers user overrides over provider facts and catalog, and follows later settings changes", async () => {
+  const entry = BUILTIN_MODEL_CATALOG.entries.find(e => e.contextWindow && !/[/:]/.test(e.apiModel))!;
+  const { send, change, keys } = await prepared([entry.apiModel]);
+  await change(models => { models.definitions[keys[0]].providerFacts = { contextWindow: 555_000 }; });
+  expect(send().request.contextWindow).toBe(555_000);
+  await change(models => { models.overrides = { [keys[0]]: { contextWindow: 123_456, maxOutput: 7_777, input: ["text"] } }; });
+  const call = send();
+  expect(call.request.contextWindow).toBe(123_456);
+  expect(call.facts).toMatchObject({ maxTokens: 7_777, input: ["text"] });
+});
+
+it("keeps contextWindow null when no layer knows it, and unknown input out of the facts", async () => {
+  const { send } = await prepared(["no-such-model-xyz"]);
+  const call = send();
+  expect(call.request.contextWindow).toBeNull();
+  expect(call.facts).toEqual({ contextWindow: null, maxTokens: null });
 });

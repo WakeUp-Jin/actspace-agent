@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { ToolRegistrationLeaseOwner } from "./activation-lease.js";
 import { normalizeToolDefinition, type NormalizedToolDefinition, type ToolDefinition } from "./definition.js";
 import type { ToolExecutor } from "./executor.js";
+import type { ToolPolicyHostPort } from "./host-ports.js";
 import { ToolRuntimeError } from "./errors.js";
 import type { ToolPermissionContract } from "./permission/types.js";
 
@@ -41,7 +42,7 @@ export class ToolRegistrationHandle {
 }
 
 export class ToolRegistry {
-  constructor(readonly texts?: import("@actspace/shared").ContextTextsService) {}
+  constructor(readonly texts?: import("@actspace/shared").ContextTextsService, private readonly policy?: ToolPolicyHostPort) {}
   readonly #byName = new Map<string, CapturedToolRegistration>();
   readonly #listeners = new Set<() => void>();
 
@@ -89,17 +90,28 @@ export class ToolRegistry {
     }
   }
 
+  /** At most two in-memory lookups per tool, independent of Session length. */
+  isDisabled(name: string): boolean {
+    if (!this.policy) return false;
+    return this.policy.isDisabled(name) || (name.startsWith("browser_") && this.policy.isDisabled("browser"));
+  }
+
   capture(name: string): CapturedToolRegistration {
     const registration = this.#byName.get(name);
-    if (registration === undefined || registration.leaseOwner.state !== "active") {
+    if (registration === undefined || registration.leaseOwner.state !== "active" || this.isDisabled(name)) {
       throw new ToolRuntimeError({ code: "TOOL_NOT_FOUND", message: `Tool ${name} is not active.`, retryable: false, phase: "prepare" });
     }
     return registration;
   }
 
+  /** Scope ownership lasts for the Run. Bind all registrations so a setting can change on the next step. */
+  listRegisteredDefinitions(): readonly NormalizedToolDefinition[] {
+    return Object.freeze(Array.from(this.#byName.values(), item => item.definition));
+  }
+
   listDefinitions(): readonly NormalizedToolDefinition[] {
     const definitions: NormalizedToolDefinition[] = [];
-    for (const item of this.#byName.values()) if (isVisible(item)) definitions.push(item.definition);
+    for (const item of this.#byName.values()) if (!this.isDisabled(item.definition.name) && isVisible(item)) definitions.push(item.definition);
     return Object.freeze(definitions.sort((left, right) => left.name.localeCompare(right.name)));
   }
 }

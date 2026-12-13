@@ -11,6 +11,7 @@ export const DEFAULT_HARNESS_KERNEL_ID = "actspace.default-harness";
 /** Manifests list optional injects by service id; what a plugin does without the service is stated here. */
 const OPTIONAL_INJECT_FALLBACKS: Readonly<Record<string, string>> = Object.freeze({
   sandbox: "bash runs outside the sandbox after approval",
+  "actspace.host.tool-policy": "no tools disabled by Host settings",
   "actspace.host.filesystem": "file tools register but report the capability as unavailable",
   "actspace.host.process": "bash registers but reports the capability as unavailable",
   "actspace.host.tools.deep-search": "deep_search is not registered",

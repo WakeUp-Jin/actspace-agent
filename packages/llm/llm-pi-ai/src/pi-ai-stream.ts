@@ -17,8 +17,10 @@ import type { DeepSeekFileUploader } from "./deepseek-files.js";
 
 export type PiAiWireRoute = "openai-completions" | "openai-responses" | "anthropic-messages";
 export type PiAiArtifactReader = (sessionId: string, artifactId: string) => Promise<{ readonly data: Uint8Array; readonly mimeType: string }>;
+/** Effective capacity facts of the model; null or undefined means unknown, and pi-ai's own default applies. */
+export type PiAiModelFacts = { readonly contextWindow: number | null; readonly maxTokens: number | null; readonly input?: readonly ("text" | "image")[]; readonly reasoning?: boolean };
 export type PiAiConnectionOptions = {
-  readonly modelFacts?: { readonly contextWindow: number | null; readonly maxTokens: number | null; readonly input: readonly ("text" | "image")[]; readonly reasoning: boolean };
+  readonly modelFacts?: PiAiModelFacts;
   readonly pricing?: ModelPricingSnapshot | null;
   readonly route: PiAiWireRoute;
   readonly providerId: string;
@@ -158,7 +160,7 @@ async function loadPiAiPublicModules(route: PiAiWireRoute): Promise<{ readonly c
 }
 
 function createModel(options: PiAiConnectionOptions, model: string, baseUrl: string, withCompat = true): RuntimeJsonValue {
-  return { id: model, name: model, api: options.route, provider: options.providerId, baseUrl, ...(withCompat && options.providerId === "deepseek" && options.route === "openai-completions" ? { compat: { maxTokensField: "max_tokens" } } : {}), reasoning: options.modelFacts?.reasoning ?? true, input: options.modelFacts ? [...options.modelFacts.input] : ["text", "image"], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: options.modelFacts?.contextWindow ?? 262_144, maxTokens: options.modelFacts?.maxTokens ?? 32_768 };
+  return { id: model, name: model, api: options.route, provider: options.providerId, baseUrl, ...(withCompat && options.providerId === "deepseek" && options.route === "openai-completions" ? { compat: { maxTokensField: "max_tokens" } } : {}), reasoning: options.modelFacts?.reasoning ?? true, input: [...(options.modelFacts?.input ?? ["text", "image"])], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: options.modelFacts?.contextWindow ?? 262_144, maxTokens: options.modelFacts?.maxTokens ?? 32_768 };
 }
 
 async function toPiAiContext(messages: readonly LlmMessage[], tools: readonly { readonly name: string; readonly description: string; readonly inputSchema: RuntimeJsonValue }[], sessionId?: string, readArtifact?: PiAiArtifactReader, replay?: { api: string; provider: string; model: string }, replayIdentity?: { provider: string; protocol: string; model: string }): Promise<PiAiContext> {

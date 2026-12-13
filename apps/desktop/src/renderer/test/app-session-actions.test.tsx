@@ -26,7 +26,7 @@ describe("App session copy and fork actions", () => {
     });
 
     const bridge = setupBridge();
-    createMockSession(bridge.db);
+    expect(createMockSession(bridge.db).title).toBeNull();
     render(<App />);
 
     let sourceRow = null as HTMLElement | null;
@@ -50,7 +50,7 @@ describe("App session copy and fork actions", () => {
     screen.getByRole("menuitem", { name: "复制" }).focus();
     await user.keyboard("{ArrowRight}");
     fireEvent.click(await screen.findByRole("menuitem", { name: "复制会话记录" }));
-    await waitFor(() => expect(writeText).toHaveBeenLastCalledWith("# New chat\n"));
+    await waitFor(() => expect(writeText).toHaveBeenLastCalledWith("# 新会话\n"));
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
 
     fireEvent.contextMenu(sourceRow as HTMLElement, { clientX: 120, clientY: 80 });
@@ -59,7 +59,7 @@ describe("App session copy and fork actions", () => {
     let forkRow = null as HTMLElement | null;
     await waitFor(() => {
       forkRow = Array.from(document.querySelectorAll<HTMLElement>(".session-row"))
-        .find((row) => row.textContent?.includes("New chat (fork)")) ?? null;
+        .find((row) => row.textContent?.includes("新会话 (fork)")) ?? null;
       expect(forkRow).not.toBeNull();
     });
     expect(forkRow).not.toBeNull();

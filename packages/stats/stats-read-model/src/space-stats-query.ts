@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { BUILTIN_ENGINE_AGENT_IDS } from "@actspace/shared";
 import type { SpaceSessionStats, SpaceStatsModel, SpaceStatsUsage, SpaceUsageStats } from "@actspace/shared";
 import { prepare } from "./usage-sql.js";
 import { boundedRows } from "./usage-activity-query.js";
@@ -82,13 +83,15 @@ export function querySpaceUsage(database: DatabaseSync, spaceId: string, now = n
     FROM link l JOIN usage_activity a ON a.session_id=l.session_id AND a.kind='llm_request' GROUP BY 1 ORDER BY cost DESC, requests DESC, model`)
     .map(row => ({ model: String(row.model), requestCount: n(row.requests), costUsd: n(row.cost), unknownCostRequestCount: n(row.unknown_cost) }));
 
-  const tools = all(`${LINKS} SELECT t.tool AS tool, SUM(t.calls) AS calls, SUM(t.failed) AS failed, SUM(t.approval_wait_ms) AS wait_ms
-    FROM harness_tool_rollup t WHERE t.session_id IN (SELECT session_id FROM link) GROUP BY t.tool ORDER BY calls DESC, tool`);
+  // 仅排名排除引擎内部工具。按来源先筛再合并，保留其他会话里的同名工具和原有合计。
+  const tools = all(`${LINKS} SELECT t.tool AS tool, SUM(t.calls) AS calls, SUM(t.failed) AS failed, SUM(t.approval_wait_ms) AS wait_ms,
+      SUM(CASE WHEN t.plugin_id='external-engine' THEN 0 ELSE t.calls END) AS ranked_calls
+    FROM harness_tool_rollup t WHERE t.session_id IN (SELECT session_id FROM link) GROUP BY t.tool ORDER BY ranked_calls DESC, tool`);
   const toolTotals = tools.reduce<{ calls: number; failed: number; approvalWaitMs: number }>((sum, row) => ({ calls: sum.calls + n(row.calls), failed: sum.failed + n(row.failed), approvalWaitMs: sum.approvalWaitMs + n(row.wait_ms) }), { calls: 0, failed: 0, approvalWaitMs: 0 });
 
   return {
     spaceId, sessions, models,
-    tools: { ...toolTotals, top: tools.filter(row => n(row.calls) > 0).map(row => ({ name: String(row.tool), calls: n(row.calls) })) },
+    tools: { ...toolTotals, top: tools.filter(row => n(row.ranked_calls) > 0).map(row => ({ name: String(row.tool), calls: n(row.ranked_calls) })) },
   };
 }
 
@@ -121,10 +124,12 @@ export function includeMemberUsage(local: SpaceUsageStats, records: Iterable<imp
       },
     });
     approvalWaitMs += u.approvalMs;
+    // 跨服回执只保留工具名和次数，只能识别绑定到内置引擎的成员。
+    const engine = binding.agentId === BUILTIN_ENGINE_AGENT_IDS.codex || binding.agentId === BUILTIN_ENGINE_AGENT_IDS["claude-code"];
     for (const [name, counts] of Object.entries(u.tools)) {
       calls += counts.calls;
       failed += counts.failures;
-      names.set(name, (names.get(name) ?? 0) + counts.calls);
+      if (!engine) names.set(name, (names.get(name) ?? 0) + counts.calls);
     }
     const entries = Object.entries(u.models);
     for (const [model, count] of entries) {

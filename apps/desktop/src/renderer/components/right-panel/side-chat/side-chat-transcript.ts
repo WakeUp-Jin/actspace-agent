@@ -48,10 +48,10 @@ export function sideChatTitleFromMessages(messages: readonly MessageBlock[]): st
   return text ? text.slice(0, 40) : null;
 }
 
-/** 侧边对话自己的标题：和主会话一样（分叉时复制过来、还没改名）或是默认标题时当作没有。 */
+/** 侧边对话自己的标题：和主会话一样（分叉时复制过来、还没改名）或为空时当作没有。 */
 export function sideChatOwnTitle(title: string | null | undefined, parentTitle: string | undefined): string | null {
   const value = title?.trim();
-  return value && value !== parentTitle?.trim() && value !== "New chat" ? value : null;
+  return value && value !== parentTitle?.trim() ? value : null;
 }
 
 /** 收起列表里的标题：没有自己的标题时按创建先后叫「侧边对话 N」。 */

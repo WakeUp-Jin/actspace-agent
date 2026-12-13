@@ -20,17 +20,27 @@ export function registerBrowserTools(runtime: ToolRuntimeContract, browser: Brow
   return Object.freeze(BROWSER_TOOL_DEFINITIONS.map((definition) => runtime.register({
     definition,
     executor: { concurrencySafe: definition.concurrency === "read-only", execute: commandExecutor(definition.name, browser) },
-    permission: browserPermission(definition.name),
+    permission: browserPermission(definition.name, runtime),
   })));
 }
 
-function browserPermission(name: string) {
+function browserPermission(name: string, runtime: ToolRuntimeContract) {
   return Object.freeze({
     extractResources: () => [],
     evaluate: (args: Readonly<Record<string, import("@actspace/shared/runtime-v2").RuntimeJsonValue>>, _resources: readonly unknown[], context: { readonly mode: string }) => {
       if (name === "browser_help") return { kind: "allow" as const };
       const commands = name === "browser_run" ? batchCommands(args.actions) : [singleCommand(name, args.action)];
-      if (commands.some((command) => command === undefined)) return { kind: "deny" as const, code: "BROWSER_COMMAND_UNKNOWN", reason: "Browser command is not present in the canonical registry." };
+      // Check every action (at most 100) before approval, including full-access and browser_run.
+      for (const command of commands) {
+        if (!command) return { kind: "deny" as const, code: "BROWSER_COMMAND_UNKNOWN", reason: "Browser command is not present in the canonical registry." };
+        if (name === "browser_run" && runtime.registry.isDisabled(`browser_${command.category}`)) {
+          return { kind: "deny" as const, code: "BROWSER_TOOL_DISABLED", reason: "This Browser tool is disabled in settings." };
+        }
+        const effect = command.effect;
+        if ((effect === "download" || effect === "file_upload" || effect === "clipboard_write") && runtime.registry.isDisabled(`browser_capability_${effect}`)) {
+          return { kind: "deny" as const, code: "BROWSER_CAPABILITY_DISABLED", reason: "This Browser capability is disabled in settings." };
+        }
+      }
       if (commands.some((command) => command?.readOnly !== true) && context.mode !== "full-access") {
         return { kind: "ask" as const, reason: "Allow this Browser action to change Chrome content or state?", risk: commands.some((command) => command?.riskLevel === "high") ? "high" as const : "medium" as const };
       }

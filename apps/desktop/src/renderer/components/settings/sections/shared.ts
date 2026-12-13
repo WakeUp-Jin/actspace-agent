@@ -1,6 +1,6 @@
 import type { AppSettings, SecretProviderId, SetProviderKeyResult, SettingsV4NamespacePatch, SettingsV4Snapshot, SettingsUpdateInput, UsageActivitySnapshot, WorkspaceEntry } from "@actspace/shared";
 import type { UsageQuery } from "../../usage/usage-query";
-import type { SettingsSectionId } from "../SettingsNav";
+import type { SettingsNavigateOptions, SettingsSectionId } from "../SettingsNav";
 
 export type SectionProps = {
   settings: AppSettings;
@@ -8,7 +8,7 @@ export type SectionProps = {
   onConnectProvider: (provider: SecretProviderId) => void;
   onClearProvider: (provider: SecretProviderId) => Promise<void>;
   onSaveProviderKey: (provider: SecretProviderId, apiKey: string) => Promise<SetProviderKeyResult>;
-  onNavigate: (section: SettingsSectionId) => void;
+  onNavigate: (section: SettingsSectionId, options?: SettingsNavigateOptions) => void;
   onArchivedSessionsChange?: () => void;
   onRefresh: () => Promise<void>;
   onReplaceSettings: (settings: AppSettings) => void;

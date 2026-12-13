@@ -11,6 +11,7 @@ import type { ToolBodyResult, ToolCapabilitySet, ToolExecutor } from "../executo
 import type { ToolJournalPort, ToolPreparedEnvironment } from "../prepared-execution.js";
 import type { ToolExecutionResult } from "../result.js";
 import { ToolRuntime } from "../runtime.js";
+import { ToolRegistry } from "../registry.js";
 import { ToolRuntimeError } from "../errors.js";
 import { redactToolValue } from "../redaction.js";
 import { materializeToolArguments } from "../argument-validator.js";
@@ -870,6 +871,27 @@ describe("production Agent scope admission", () => {
 
 
 describe("registration visibility", () => {
+  it("blocks disabled names and the browser group until re-enabled without re-registration", async () => {
+    const disabled = new Set(["read", "browser"]);
+    const registry = new ToolRegistry(undefined, { isDisabled: name => disabled.has(name) });
+    const runtime = new ToolRuntime({ registry });
+    const execute = vi.fn(async () => success());
+    for (const name of ["read", "browser_help", "browser_cua", "browser_run", "other"]) {
+      runtime.register({ definition: definition({ name }), executor: { execute } });
+    }
+    const names = () => registry.listDefinitions().map(item => item.name);
+    expect(names()).toEqual(["other"]);
+    expect(() => registry.capture("browser_run")).toThrow(/not active/);
+    await expect(runtime.executeBatch([call("blocked")], environment([]))).rejects.toMatchObject({ failure: { code: "TOOL_NOT_FOUND" } });
+    expect(execute).not.toHaveBeenCalled();
+    disabled.clear();
+    disabled.add("browser_cua");
+    expect(names()).toEqual(["browser_help", "browser_run", "other", "read"]);
+    expect(() => registry.capture("browser_cua")).toThrow(/not active/);
+    expect((await runtime.executeBatch([call("restored")], environment([])))[0]?.status).toBe("completed");
+    expect(execute).toHaveBeenCalledOnce();
+  });
+
   it("hides tools whose visibility predicate is false from listDefinitions but keeps capture", () => {
     const runtime = new ToolRuntime();
     runtime.register({ definition: definition({ name: "hidden" }), executor: { execute: async () => success() }, visible: () => false });

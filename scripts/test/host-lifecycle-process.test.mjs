@@ -58,7 +58,8 @@ test('real Host drains active provider work, resumes queued content on restart, 
   try {
     let host = await start();
     let client = await connect(port, (await management('pair')).code); clients.push(client);
-    const sessionId = (await client.call('sessions.create', { workspaceId: 'main' })).sessionId;
+    // The fixture counts task requests. A named session needs no background title request.
+    const sessionId = (await client.call('sessions.create', { workspaceId: 'main', title: 'lifecycle fixture' })).sessionId;
     await client.call('tasks.submit', { sessionId, submissionId: 'first', content: 'first' });
     await until(async () => requests, value => value === 1, 'provider entry');
     await client.call('tasks.submit', { sessionId, submissionId: 'second', content: 'second' });

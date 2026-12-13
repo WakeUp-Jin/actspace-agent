@@ -10,7 +10,7 @@ import type {
 import type { HostConnection } from "@actspace/shared/host-protocol";
 import { encodeSessionLocator } from "@actspace/shared/session-locator";
 import { surfaceNode, type PermissionMode } from "@actspace/shared/runtime-v2";
-import { foldContextEstimate, viewContextEstimate } from "@actspace/shared";
+import { SESSION_TITLE_PLACEHOLDER, foldContextEstimate, viewContextEstimate } from "@actspace/shared";
 import type {
   RuntimeDesktopSessionProjection,
   RuntimeJsonValue,
@@ -56,7 +56,7 @@ export type MockToolCall = {
 
 export type MockSession = {
   id: string;
-  title: string;
+  title: string | null;
   createdAt: string;
   updatedAt: string;
   workspaceRoot?: string;
@@ -131,7 +131,7 @@ export function createMockSession(db: MockDb, input: SessionCreateInput & { id?:
   const host = input.hostId ? db.hosts.find((item) => item.hostId === input.hostId) : undefined;
   const session: MockSession = {
     id: input.hostId ? remoteSessionId(input.hostId, input.id ?? db.nextId("session")) : input.id ?? db.nextId("mock-session"),
-    title: input.title ?? "New chat",
+    title: input.title ?? null,
     createdAt,
     updatedAt: createdAt,
     workspaceRoot: input.workspaceRoot ?? (input.hostId ? undefined : db.bootstrap.workspaceRoot),
@@ -155,7 +155,7 @@ export function forkMockSession(db: MockDb, sourceId: string): MockSession {
   const fork: MockSession = {
     ...source,
     id: source.hostId ? remoteSessionId(source.hostId, db.nextId("session")) : db.nextId("mock-session"),
-    title: `${source.title} (fork)`,
+    title: `${source.title ?? SESSION_TITLE_PLACEHOLDER} (fork)`,
     createdAt: now,
     updatedAt: now,
     pinned: false,
@@ -210,7 +210,7 @@ export function sessionListItem(session: MockSession, db: MockDb): SessionListIt
   const host = session.hostId ? db.hosts.find((item) => item.hostId === session.hostId) : undefined;
   return {
     id: session.id,
-    title: session.title,
+    title: session.title ?? (session.sideChat ? "" : SESSION_TITLE_PLACEHOLDER),
     updatedAt: session.updatedAt,
     agentRunCount: new Set(session.messages.map((message) => message.agentRunId)).size,
     agentForm: session.agentForm,

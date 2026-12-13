@@ -20,7 +20,7 @@ export const PURPOSES: readonly PurposeMeta[] = [
   { id: "chat", label: "会话默认", description: "新会话一开始用的模型" },
   { id: "utility", label: "轻量任务", description: "起标题、写摘要、压缩上下文", follow: "chat" },
   { id: "autoReview", label: "自动审批", description: "判断工具调用能否自动放行", follow: "chat" },
-  { id: "subagent", label: "子智能体", description: "子智能体不指定模型时用它", follow: "chat", followLabel: "跟随主智能体", noThinking: true },
+  { id: "subagent", label: "子智能体", description: "子智能体不指定模型时用它 · 通用子智能体可改文件、跑命令，不弹审批", follow: "chat", followLabel: "跟随主智能体", noThinking: true },
   { id: "vision", label: "看图", description: "当前模型看不了图时，由它代看", follow: "chat", needImage: true },
 ];
 

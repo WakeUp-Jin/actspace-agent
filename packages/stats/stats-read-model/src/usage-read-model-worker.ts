@@ -19,7 +19,7 @@ import { DatabaseSync } from "node:sqlite";
 import { getHeapStatistics } from "node:v8";
 import { chmod, mkdir, unlink } from "node:fs/promises";
 import { join } from "node:path";
-import { homePath } from "@actspace/shared";
+import { SESSION_TITLE_PLACEHOLDER, homePath } from "@actspace/shared";
 import { parentPort, workerData } from "node:worker_threads";
 import { setImmediate as yieldWorker } from "node:timers/promises";
 import type { HarnessStatsData, HarnessStatsQueryInput, SessionListPage, SessionListPageInput, SpaceUsageStats, UsageActivitySnapshot, UsageStatisticsGetInput } from "@actspace/shared";
@@ -373,7 +373,7 @@ export function addOwnershipColumns(database: DatabaseSync): void {
 
 function toSessionListItem(row: Record<string, string | number | null>) {
   const worktree = row.worktree_json ? JSON.parse(String(row.worktree_json)) : undefined;
-  return { ownerAgentId: String(row.owner_agent_id ?? "agt_main"), ...(row.has_pending_tasks == null ? {} : { hasPendingTasks: Number(row.has_pending_tasks) === 1 }), id: String(row.session_id), title: String(row.title ?? "New chat"), updatedAt: String(row.updated_at ?? ""), workspaceRoot: row.workspace_root ? String(row.workspace_root) : undefined, ...(worktree ? { worktree } : {}), pinned: Number(row.pinned ?? 0) === 1, archived: Number(row.archived ?? 0) === 1, accessState: String(row.access_state ?? "read-write") as "read-write" | "degraded" | "browse-only" | "corrupt", isChildSession: Number(row.is_child_session ?? 0) === 1, agentRunCount: Number(row.agent_run_count ?? 0), ...(row.agent_form ? { agentForm: String(row.agent_form) as "agent" | "chat" } : {}), ...(row.agent_mode ? { agentMode: String(row.agent_mode) as "chat" | "plan" | "agent" } : {}), ...(row.agent_mode_revision == null ? {} : { agentModeRevision: Number(row.agent_mode_revision) }), ...(row.side_chat_parent_id ? { sideChatParentId: String(row.side_chat_parent_id) } : {}), ...(Number(row.side_chat_count ?? 0) > 0 ? { sideChatCount: Number(row.side_chat_count) } : {}) };
+  return { ownerAgentId: String(row.owner_agent_id ?? "agt_main"), ...(row.has_pending_tasks == null ? {} : { hasPendingTasks: Number(row.has_pending_tasks) === 1 }), id: String(row.session_id), title: String(row.title ?? SESSION_TITLE_PLACEHOLDER), updatedAt: String(row.updated_at ?? ""), workspaceRoot: row.workspace_root ? String(row.workspace_root) : undefined, ...(worktree ? { worktree } : {}), pinned: Number(row.pinned ?? 0) === 1, archived: Number(row.archived ?? 0) === 1, accessState: String(row.access_state ?? "read-write") as "read-write" | "degraded" | "browse-only" | "corrupt", isChildSession: Number(row.is_child_session ?? 0) === 1, agentRunCount: Number(row.agent_run_count ?? 0), ...(row.agent_form ? { agentForm: String(row.agent_form) as "agent" | "chat" } : {}), ...(row.agent_mode ? { agentMode: String(row.agent_mode) as "chat" | "plan" | "agent" } : {}), ...(row.agent_mode_revision == null ? {} : { agentModeRevision: Number(row.agent_mode_revision) }), ...(row.side_chat_parent_id ? { sideChatParentId: String(row.side_chat_parent_id) } : {}), ...(Number(row.side_chat_count ?? 0) > 0 ? { sideChatCount: Number(row.side_chat_count) } : {}) };
 }
 
 async function contextFallback(source: import("@actspace/session-storage").SessionQuerySource, events: readonly SessionEventEnvelopeV1[]): Promise<ReturnType<typeof queryContextHistory>> {

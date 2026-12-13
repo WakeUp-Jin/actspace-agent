@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from "react";
 import type { ComposerMode, ModelSelectionId } from "@actspace/shared";
-import { sendSpaceMember, setSpaceMemberPermission, stopSpaceMember } from "../../../api/spaces";
+import { sendSpaceMember, setSpaceMemberPermission, stopSpaceMember, updateSpace } from "../../../api/spaces";
 import { useOptionalSessionProjection } from "../../../session";
 import { useSessionLocalState, type SessionLocalState } from "../../../session/session-local-store";
 import type { SessionTranscript } from "../../../session/use-session-transcript";
@@ -103,9 +103,30 @@ export function SpaceDock({ spaceId, tabKey, sessionId, runtime, transcript, onS
   }, [remoteMember, effective?.version, spaceId]);
   const notice = runtime.notice?.sessionId === sessionId ? runtime.notice.text : null;
 
-  const permissionControl = mode !== "chat" && snapshot ? (
+  if (!detail || !info) return null;
+  if (archived) {
+    return <div className="shrink-0 pb-3 pt-1"><ArchivedBanner spaceId={spaceId} spaceName={detail.space.name} /></div>;
+  }
+
+  const isCoordinator = tabKey === COORD_TAB;
+  // 协调页改整个 Space，当前档位由 space-changed 同步，不依赖协调会话的快照。
+  const permissionControl = isCoordinator ? (
     <PermissionModeControl
+      key={spaceId}
       sessionId={sessionId}
+      scope="space"
+      mode={detail.space.memberPermission ?? "auto-review"}
+      disabled={false}
+      save={async (memberPermission) => {
+        await updateSpace(spaceId, { memberPermission });
+        return { ok: true };
+      }}
+    />
+  ) : mode !== "chat" && snapshot ? (
+    <PermissionModeControl
+      key={sessionId}
+      sessionId={sessionId}
+      memberName={info.name}
       mode={effective?.mode ?? snapshot.permissionMode ?? "default"}
       disabled={false}
       {...(savePermission ? { save: savePermission } : {})}
@@ -114,12 +135,6 @@ export function SpaceDock({ spaceId, tabKey, sessionId, runtime, transcript, onS
     />
   ) : null;
 
-  if (!detail || !info) return null;
-  if (archived) {
-    return <div className="shrink-0 pb-3 pt-1"><ArchivedBanner spaceId={spaceId} spaceName={detail.space.name} /></div>;
-  }
-
-  const isCoordinator = tabKey === COORD_TAB;
   const placeholder = isCoordinator
     ? detail.members.length > 0 ? "对协调 Agent 说，它会派给合适的人…" : "说一件事，协调 Agent 会从名册里拉人…"
     : `直接对${info.name}说…`;

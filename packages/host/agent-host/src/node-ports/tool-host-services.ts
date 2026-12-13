@@ -1,5 +1,5 @@
 import { resolveNodeHostRipgrepPath } from "./ripgrep-path.js";
-import { FILESYSTEM_HOST_PORT_ID, PROCESS_HOST_PORT_ID, type FilesystemHostGrant, type ProcessHostGrant } from "@actspace/tool-runtime";
+import { FILESYSTEM_HOST_PORT_ID, PROCESS_HOST_PORT_ID, TOOL_POLICY_HOST_PORT_ID, type FilesystemHostGrant, type ProcessHostGrant, type ToolPolicyHostPort } from "@actspace/tool-runtime";
 import { createNodeWebToolPorts as createWebtools, WEB_TOOLS_HOST_PORT_ID } from "@actspace/tool-web";
 import { createNodeDeepSearchPorts, DEEP_SEARCH_HOST_PORT_ID } from "@actspace/tool-deep-search";
 import { createNodeDocumentPorts, DOCUMENT_HOST_PORT_ID } from "@actspace/tool-document";
@@ -42,6 +42,20 @@ export function createNodeToolHostServices(options: { readonly settings?: Pick<i
   const read = (id: string) => options.settings?.read("search", id) || undefined;
   const deepseek = () => options.settings?.read("connection", "deepseek") || read("deepseek");
   const tools = () => options.settings?.current.tools;
+  // ServiceSettings replaces its snapshot on commit. Keep only the latest set, O(1) per lookup between commits.
+  let previous: readonly string[] | undefined;
+  let disabled = new Set<string>();
+  const isDisabled = (name: string) => {
+    const names = tools()?.disabledTools;
+    if (names !== previous) {
+      previous = names;
+      disabled = new Set(names);
+      // Older desktop settings use edit_file_diff for the registered edit_file tool.
+      if (disabled.has("edit_file_diff")) disabled.add("edit_file");
+    }
+    return disabled.has(name);
+  };
+  const imageKey = () => options.settings?.read("image", "generation");
   const credentials = (): WebSearchCredentials => {
     const keys = { deepseek: tools()?.searchProviders.deepseek?.enabled ? deepseek() : undefined, zhipu: read("zhipu"), tavily: read("tavily"), tinyfish: read("tinyfish"), exa: read("exa") };
     return Object.fromEntries(Object.entries(keys).filter(([, value]) => value));
@@ -50,21 +64,32 @@ export function createNodeToolHostServices(options: { readonly settings?: Pick<i
   const documentKey = () => tools()?.deepseekDocumentEnabled ? deepseek() : undefined;
   return Object.freeze({
     ...createNodeSandboxHostServices(options),
+    [TOOL_POLICY_HOST_PORT_ID]: Object.freeze({ isDisabled } satisfies ToolPolicyHostPort),
     [FILESYSTEM_HOST_PORT_ID]: Object.freeze({ workspaceRoot: options.workspaceRoot, ripgrepPath: resolveNodeHostRipgrepPath(), resolveArtifact: options.resolveArtifact } satisfies FilesystemHostGrant),
     [PROCESS_HOST_PORT_ID]: Object.freeze({ workspaceRoot: options.workspaceRoot, tmpRoot: options.tmpRoot, onProcesses: options.onShellProcesses, python: options.python } satisfies ProcessHostGrant),
     [WEB_TOOLS_HOST_PORT_ID]: { available: (tool: string) => tool !== "web_search" || Object.keys(credentials()).length > 0, createPorts: () => createWebtools({ credentials: credentials(), deepseekFetchApiKey: tools()?.deepseekFetchEnabled ? deepseek() : undefined }) } satisfies import("@actspace/tool-web").HostPort,
     [DEEP_SEARCH_HOST_PORT_ID]: { available: () => deepSearchKey() !== undefined, createPorts: (getText) => createNodeDeepSearchPorts({ getText, available: () => deepSearchKey() !== undefined, apiKey: deepSearchKey }) } satisfies import("@actspace/tool-deep-search").HostPort,
     // Attachments here carry no file name, so an artifact_id read is named `attachment`.
     [DOCUMENT_HOST_PORT_ID]: { available: () => documentKey() !== undefined, createPorts: (getText) => createNodeDocumentPorts({ getText, available: () => documentKey() !== undefined, apiKey: documentKey, workspaceRoot: options.workspaceRoot, readArtifact: options.readArtifact }) } satisfies import("@actspace/tool-document").HostPort,
-    [IMAGE_GENERATION_HOST_PORT_ID]: { createPorts: () => {
-      const apiKey = options.settings?.read("image", "generation");
-      const config = options.settings?.current.media.imageGeneration;
-      return createImagegeneration({ generation: apiKey && config ? { apiKey, ...config } : undefined });
-    } } satisfies import("@actspace/tool-image-generation").HostPort,
+    [IMAGE_GENERATION_HOST_PORT_ID]: {
+      available: () => !!imageKey(),
+      createPorts: () => createImagegeneration({
+        // generateImage reads this once per call, keeping the key and endpoint from the same revision.
+        get generation() {
+          const apiKey = imageKey();
+          const config = options.settings?.current.media.imageGeneration;
+          return apiKey && config ? { apiKey, ...config } : undefined;
+        },
+      }),
+    } satisfies import("@actspace/tool-image-generation").HostPort,
     [IMAGE_INSPECTION_HOST_PORT_ID]: { createPorts: (llm: import("@actspace/llm-service").LlmServiceContract, recorder: import("@actspace/llm-service").AuxiliaryRequestRecorder, getText: import("@actspace/shared").ContextTextGetter) => createImageinspection({ readArtifact: options.readArtifact, inspect: createLlmImageInspector({ llm, recorder, getText, routeId: "default", model: options.model ?? "default" }) }) } satisfies import("@actspace/tool-image-inspection").HostPort,
   });
 }
 /** No filesystem or process grant: the Harness file and shell tools register and report the capability as unavailable. */
 export function createUnavailableToolHostServices() {
-  return Object.freeze(Object.fromEntries([WEB_TOOLS_HOST_PORT_ID, IMAGE_GENERATION_HOST_PORT_ID, IMAGE_INSPECTION_HOST_PORT_ID].map(id => [id, { createPorts: () => ({}) }])));
+  return Object.freeze({
+    [WEB_TOOLS_HOST_PORT_ID]: { createPorts: () => ({}) },
+    [IMAGE_GENERATION_HOST_PORT_ID]: { available: () => false, createPorts: () => ({}) },
+    [IMAGE_INSPECTION_HOST_PORT_ID]: { createPorts: () => ({}) },
+  });
 }

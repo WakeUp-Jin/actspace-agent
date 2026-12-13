@@ -132,6 +132,10 @@ describe("querySpaceUsage", () => {
           inputTokens: 12, outputTokens: 3, cacheReadTokens: 4, cacheWriteTokens: 6, totalTokens: 15,
           durationMs: 20, approvalMs: 10, subagents: 1, models: { m3: 2 }, tools: { read_file: { calls: 6, failures: 1 } } } } } };
     }
+    const engine = completed("engine", "external");
+    const remote = includeMemberUsage(local, [{ ...engine, binding: { ...engine.binding, agentId: "agt_codex" } }]);
+    expect(remote.tools).toEqual({ ...local.tools, calls: 31, failed: 4, approvalWaitMs: 5010 });
+    expect(remote.sessions.at(-1)?.usage.totalTokens).toBe(15);
     const old = completed("removed", "one");
     const usage = includeMemberUsage(local, [old, old, completed("new", "two"),
       { ...completed("new", "three"), receipt: undefined }, completed("other", "four", "spc_b")]);
@@ -178,6 +182,20 @@ describe("querySpaceUsage", () => {
       { model: "m2", requestCount: 3, costUsd: 0.375, unknownCostRequestCount: 1 },
     ]);
     expect(stats.tools).toEqual({ calls: 25, failed: 3, approvalWaitMs: 5000, top: [{ name: "bash", calls: 15 }, { name: "read_file", calls: 7 }, { name: "message", calls: 3 }] });
+  });
+
+  it("工具排名排除成员和子会话的引擎工具，保留同名原生调用和全部合计", () => {
+    const db = seed();
+    const insert = db.prepare("INSERT INTO harness_tool_rollup(session_id,hour,revision,mode,model,tool,plugin_id,calls,failed,approval_wait_ms) VALUES(?, '2026-12-06T09','main@1','agent','m1',?,?,?,1,500)");
+    insert.run("alice", "commandExecution", "external-engine", 35);
+    insert.run("child1", "bash", "external-engine", 16);
+    insert.run("coord", "commandExecution", "actspace.plugin", 1);
+    const stats = querySpaceUsage(db, "spc_a", NOW);
+    expect(stats.tools).toEqual({
+      calls: 77, failed: 6, approvalWaitMs: 6500,
+      top: [{ name: "bash", calls: 15 }, { name: "read_file", calls: 7 }, { name: "message", calls: 3 }, { name: "commandExecution", calls: 1 }],
+    });
+    db.close();
   });
 
   it("没有会话的 Space 全是 0 和空列表", () => {

@@ -26,6 +26,8 @@ describe("assign_task", () => {
       task: { id: "T1", status: "assigned", assignee: { id: "agt_worker", name: "Coder" } },
       messageId: "sent",
     });
+    // 对话里的一行「派活 T1 给 Coder：…」从结果详情读任务编号和负责人名字。
+    expect(result.detail).toEqual([{ label: "result", value: { taskId: "T1", assignee: "Coder" } }]);
     expect(f.board.tasks).toMatchObject([{ id: "T1", assignee: "agt_worker", status: "assigned" }]);
     expect(f.spaces.deliver).toHaveBeenCalledTimes(1);
     const request = f.spaces.deliver.mock.calls[0]![0] as { from: unknown; to: unknown; text: string };

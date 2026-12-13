@@ -91,16 +91,18 @@ describe("StatsPanel", () => {
     expect(models).toEqual(["Claude Opus 5.5$15.10", "Claude Sonnet 5.5$3.32"]);
   });
 
-  it("有请求缺定价：花费写「部分未知」，不给偏小的数", async () => {
+  it("有请求缺定价：花费写「-」，不给偏小的数", async () => {
     h.stats.mockResolvedValue(makeStats({
       totals: { usage: usage({ costUsd: 3.2, unknownCostRequestCount: 2 }), busyMs: 60_000, runs: 5, failedRuns: 0 },
+      agents: [{ ...makeStats().agents[0]!, usage: usage({ unknownCostRequestCount: 1 }) }],
       models: [{ model: "自定义模型", requestCount: 4, costUsd: 0.2, unknownCostRequestCount: 2 }],
     }));
     renderPanel();
     await screen.findByText("按 Agent");
-    expect(document.querySelector('[data-stats-tile="cost"]')!.textContent).toContain("部分未知");
+    expect(document.querySelector('[data-stats-tile="cost"]')!.textContent).toContain("-");
+    expect(document.querySelector('[data-stats-agent="coordinator"] td:nth-child(2)')!.textContent).toBe("-");
     expect(screen.queryByText("$3.20")).toBeNull();
-    expect(document.querySelector('[data-stats-bar="model"]')!.textContent).toContain("部分未知");
+    expect(document.querySelector('[data-stats-bar="model"]')!.textContent).toContain("-");
   });
 
   it("没有任务：这一块只有小标题和「还没有任务。」，没有横条和图例", async () => {

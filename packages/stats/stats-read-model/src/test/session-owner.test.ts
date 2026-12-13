@@ -3,6 +3,7 @@ import { expect, it, vi } from "vitest";
 import { DatabaseSync } from "node:sqlite";
 import type { SessionEventEnvelopeV1 } from "@actspace/session-journal";
 import type { SessionQuerySource } from "@actspace/session-storage";
+import { queryUsageActivity } from "../usage-activity-query.js";
 import { createReadModelSchema } from "../usage-read-model-schema.js";
 import { UsageCatalogFallback } from "../usage-catalog-fallback.js";
 import { projectQueryCatalog } from "../usage-catalog-projection.js";
@@ -14,6 +15,18 @@ const at = "2026-12-04T00:00:00Z";
 const source = (sessionId: string, space?: SessionQuerySource["header"]["space"]): SessionQuerySource => ({ header: { sessionId, createdAt: at, cwd: "/w", lineage: null, ...(space ? { space } : {}), createdWith: { profileId: "test" } }, throughSeq: 0, stamp: sessionId });
 const row = (querySource: SessionQuerySource) => ({ sessionId: querySource.header.sessionId, title: "needle", revision: 0, createdAt: at, updatedAt: at, workspaceRoot: "/w", pinned: false, archived: false, accessState: "read-write", isChildSession: false, agentRunCount: 0, querySource });
 const event = (seq: number, ownerAgentId: string | null): SessionEventEnvelopeV1 => ({ recordKind: "event", seq, type: "session/agent-set", eventVersion: 1, time: at, criticality: "required", source: { ownerPluginId: "@actspace/core" }, provenance: { sourceEventSeqs: [], contributorIds: [], runtimeSelectionSeq: null }, surface: null, data: { ownerAgentId } });
+
+it("会话分页和单会话统计用同一占位标题，保留已保存的同名标题", () => {
+  const fallback = new UsageCatalogFallback();
+  try {
+    for (const [sessionId, title] of [["a", null], ["b", "New chat"]] as const) {
+      fallback.append({ ...row(source(sessionId)), querySource: undefined, title }, [], true);
+      expect(queryUsageActivity(fallback.database, { sessionId }, true)?.title).toBe(title ?? "新会话");
+    }
+    expect(sessionPage(fallback.database, {}).items).toMatchObject([{ id: "a", title: "新会话" }, { id: "b", title: "New chat" }]);
+    expect(fallback.database.prepare("SELECT title FROM session_catalog WHERE session_id='a'").get()).toEqual({ title: null });
+  } finally { fallback.close(); }
+});
 
 it("projects the latest owner, null reset, and Space identity on both durable and fallback catalogs", () => {
   const fallback = new UsageCatalogFallback();

@@ -8,6 +8,7 @@ import {
   type ContextEstimateView,
   type SessionEvent,
   type SessionRecord,
+  SESSION_TITLE_PLACEHOLDER,
   readFileReferenceBlocks,
   readResponseExcerptBlocks,
   hasVisibleText,
@@ -60,7 +61,7 @@ export function projectChatSession(
     meta: {
       schemaVersion: 2,
       id: snapshot.sessionId,
-      title: snapshot.metadata.title ?? "New chat",
+      title: snapshot.metadata.title ?? SESSION_TITLE_PLACEHOLDER,
       createdAt: snapshot.createdAt,
       updatedAt: snapshot.updatedAt,
       agentRunCount: snapshot.activity.completedTurnCount,

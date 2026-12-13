@@ -79,10 +79,11 @@ packages/<domain>/<package>/
 
 ```mermaid
 flowchart LR
-    D["apps/desktop"] --> DA["packages/host/desktop-app"]
+    D["apps/desktop"] -->|Host 协议| AH["packages/host/agent-host"]
     C["apps/cli"] --> HL["packages/host/headless"]
     S["apps/site"] --> PUBLIC["公开 docs / roadmap / release notes"]
-    DA --> AS["packages/core/agent-service"]
+    C -->|host| AH
+    AH --> AS["packages/core/agent-service"]
     HL --> AS
     R["packages/core/runtime"] --> AS
     R --> B["boot / bundle / composition / diagnostics"]
@@ -99,7 +100,7 @@ flowchart LR
 - 上游 Cordis 类型与实现经 `cordis-adapter` 收口；领域 Behavior 可以消费其公开 `CordisContext` 类型，不能绕过包 exports deep import 上游内部文件。
 - Agent 领域包依赖 ActSpace 自有契约，不依赖 DSH Agent Core 包。
 - 具体工具包依赖 `tools/runtime`，不访问 renderer。拥有持久领域状态的工具（如 Todo）可通过 Session 公共契约追加自己的 codec 事件；通用工具执行终态仍由 Runtime/Loop 提交。
-- Desktop App / Headless 消费 `agent-service` 与领域包的公开 exports，不反向依赖 Runtime 装配实现；Electron/CLI Host 提供能力、进程和输出边界。
+- `agent-host` 和 `headless` 消费 `agent-service` 与领域包的公开 exports。Electron 主进程负责启动本机服务、转发请求和提供客户端能力。
 - `apps/` 可以消费公开 package exports；任何 `packages/` manifest 都不得依赖应用 package，应用之间也不通过 sibling `src/` 耦合。
 - `client` 只消费固定 Projection DTO；后端插件不携带 React、CSS、HTML 或 renderer JavaScript。
 - `browser-bridge` 不进入 pnpm 的 TypeScript Agent package 图；它通过 Host capability 和协议适配接入。

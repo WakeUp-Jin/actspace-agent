@@ -58,7 +58,8 @@ export function ModelsError() {
   );
 }
 
-export function ModelsPage({ onChanged }: { onChanged?: () => void }) {
+/** `focus` 是别的页跳进来要定位的行（目前只有 `purpose:<id>`），处理完调 `onFocusHandled` 清掉。 */
+export function ModelsPage({ onChanged, focus = null, onFocusHandled }: { onChanged?: () => void; focus?: string | null; onFocusHandled?: () => void }) {
   const controller = useModelConnections(onChanged);
   const [route, setRoute] = useState<ModelsRoute>({ name: "list" });
   const [draft, setDraft] = useState<ConnectionDraft | null>(null);
@@ -87,7 +88,11 @@ export function ModelsPage({ onChanged }: { onChanged?: () => void }) {
       <>
         <PageHeader title="模型" />
         <ModelsError />
-        <PurposesSection view={controller.view} />
+        <PurposesSection
+          view={controller.view}
+          focusPurpose={focus?.startsWith("purpose:") ? focus.slice("purpose:".length) : null}
+          onFocusHandled={onFocusHandled}
+        />
         <ConnectionListSection connections={controller.view.connections} />
       </>
     );

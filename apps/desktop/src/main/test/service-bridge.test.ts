@@ -83,6 +83,24 @@ const observation = (sessionId, title, fromSeq = 0, throughJournalSeq = 0) => ({
   window: { events: Array.from({ length: throughJournalSeq - fromSeq + 1 }, (_, i) => ({ sessionId, seq: fromSeq + i })),
     fromSeq, beforeSeq: fromSeq || null, throughJournalSeq, turnOffset: fromSeq, requestOffset: fromSeq },
 });
+it("本机和远端列表只在未命名时显示新会话", async () => {
+  const { invoke, call, ipc } = setup();
+  call.mockImplementation(async (method) => {
+    if (method === "hosts.list") return [{ hostId: "peer", state: "connected" }];
+    return [null, "New chat"].map((title, index) => ({
+      sessionId: String(index), metadata: { archived: false, title }, updatedAt: "today",
+    }));
+  });
+  try {
+    const items = await invoke(contract.sessions.list);
+    expect(items).toHaveLength(4);
+    for (const hostId of [undefined, "peer"]) {
+      const titles = items.filter(item => item.hostId === hostId).map(item => item.title);
+      expect(titles).toEqual(["新会话", "New chat"]);
+    }
+  } finally { ipc.dispose(); }
+});
+
 it("keeps both search pages local even with a connected peer and exposes hit 51", async () => {
   const { invoke, call, ipc } = setup();
   call.mockImplementation(async (method, params, hostId) => {

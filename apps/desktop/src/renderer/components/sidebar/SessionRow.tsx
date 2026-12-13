@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
 import { Archive, ArchiveArrowUp, GitFork, Ellipsis, Pin, PinOff } from "lucide-react";
-import type { SessionListItem } from "@actspace/shared";
+import { DEFAULT_AGENT_ID, serverAgentAddress, type SessionListItem } from "@actspace/shared";
 import { Tooltip, TooltipTrigger } from "../ui/Tooltip";
 import { RowTooltipContent } from "./RowTooltipContent";
 import { IconButton } from "../ui/IconButton";
@@ -38,7 +38,7 @@ const SESSION_ROW_MARKER_CLASS = "relative flex h-4 w-4 flex-none items-center j
 const SESSION_ROW_TITLE_CLASS = "min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-act-sm font-medium";
 const SESSION_ROW_UNREAD_TITLE_CLASS = "font-semibold text-text-main";
 const SESSION_ROW_WORKSPACE_CLASS = "session-row-workspace max-w-[34%] flex-none overflow-hidden text-ellipsis whitespace-nowrap text-act-xxs text-text-faint";
-// 属于 Agent 的会话：标题后面跟 Agent 的名字（行高 30px 放不下第二行，名字和工作区名同一档灰字）。
+// 非默认 Agent 的会话：标题后面跟 Agent 的名字（行高 30px 放不下第二行，名字和工作区名同一档灰字）。
 const SESSION_ROW_AGENT_CLASS = "max-w-[34%] flex-none overflow-hidden text-ellipsis whitespace-nowrap text-act-xxs text-text-muted";
 const SESSION_ROW_END_CLASS = "flex flex-none items-center justify-end";
 // 悬停、键盘聚焦或菜单打开时尾部文字让位给操作按钮。
@@ -143,6 +143,9 @@ export function SessionRow({
   // 已归档的会话不显示运行状态；当前打开的会话已经在看了，不算未读。
   const status: SessionUiStatusKind = archived || (isActive && liveStatus === "unread") ? "idle" : liveStatus;
   const displayTitle = formatSessionTitle(session.title);
+  // 远端编号包含主机信息。只在判断是否为默认 Agent 时解包，查名册仍用完整编号。
+  const { ownerAgentId } = session;
+  const showAgent = ownerAgentId && ownerAgentId !== DEFAULT_AGENT_ID && serverAgentAddress(ownerAgentId)?.agentId !== DEFAULT_AGENT_ID;
   const statusMeta = SESSION_STATUS_META[status];
   const archiveDisabled = isActive || !onArchive;
   const archiveLabel = isActive ? "当前会话无法归档" : "归档会话";
@@ -270,7 +273,7 @@ export function SessionRow({
                   dotClass={`${SESSION_STATUS_DOT_CLASS} ${statusMeta.dotClass}`}
                   open={statusOpen}
                   onOpenChange={setStatusOpen}
-                  marker={session.ownerAgentId ? <AgentRowMarker agentId={session.ownerAgentId} status={status} /> : undefined}
+                  marker={showAgent ? <AgentRowMarker agentId={ownerAgentId} status={status} /> : undefined}
                 />
               </span>
               {isRenaming ? (
@@ -296,7 +299,7 @@ export function SessionRow({
                   aria-current={isActive ? "page" : undefined}
                 >
                   <span className={`session-row-title ${SESSION_ROW_TITLE_CLASS} ${status === "unread" ? SESSION_ROW_UNREAD_TITLE_CLASS : ""}`}>{displayTitle}</span>
-                  {session.ownerAgentId ? <AgentRowName agentId={session.ownerAgentId} className={SESSION_ROW_AGENT_CLASS} /> : null}
+                  {showAgent ? <AgentRowName agentId={ownerAgentId} className={SESSION_ROW_AGENT_CLASS} /> : null}
                   {workspaceLabel ? <span className={SESSION_ROW_WORKSPACE_CLASS}>{workspaceLabel}</span> : null}
                   {session.hostName ? <span className="shrink-0 text-act-xxs text-text-faint" title={session.connectionState}>{session.hostName}{session.connectionState !== "connected" ? " · 离线" : ""}</span> : null}
                   {session.sideChatCount ? (

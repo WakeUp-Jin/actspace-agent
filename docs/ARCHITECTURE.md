@@ -6,14 +6,14 @@
 
 ## 当前仓库结构
 
-- `apps/desktop`：Electron main、preload、renderer 所在的桌面端应用。
-- `apps/cli`：通过 managed ESM loader 暴露 v2 `run` 命令、stdin 输入和 stdout/stderr 契约。
-- `packages/core/runtime`：Host-facing ESM runtime，通过唯一 `bootProfileRuntime` 装配 Host 服务与 Harness 候选，显式编排排空执行、关闭 Session 和释放插件树；Headless/Desktop 包提供应用服务。
+- `apps/desktop`：Electron 主进程启动本机独立服务并转发请求，保留窗口、文件选择、资源监控等桌面能力。服务边界见[架构优化](design-docs/架构优化/README.md)。
+- `apps/cli`：提供一次性 `run` 和独立服务 `host` 命令。桌面端也通过 CLI 启动本机服务。
+- `packages/core/runtime`：Host-facing ESM runtime，通过唯一 `bootProfileRuntime` 装配 Host 服务与 Harness 候选，显式编排排空执行、关闭 Session 和释放插件树；`headless` 和 `agent-host` 分别提供一次性命令行运行和独立服务。
 - `packages/<能力>/<包>`（两级结构，目录名即包名去掉 `@actspace/`，如 `packages/core/`、`packages/session/`、`packages/llm/`、`packages/context/`、`packages/fs/`、`packages/shell/`、`packages/subagent/`）：独立领域 workspace packages，每个可装载包拥有自己的 Plugin Entry 与生命周期测试；各能力目录的包表、依赖方向和新增插件步骤见[包地图](../packages/README.md)；Context 领域目录下的 engine、来源、披露和压缩策略分别独立装配。
 - 插件清单：内置插件只在 `packages/core/runtime/src/plugin-catalog.ts` 的 `PLUGIN_CATALOG` 登记一次，每个插件的 manifest 带中文 `display`。Host 的 `TRUSTED_LOADER_ENTRIES` 与 `packages/core/runtime/cordis.yml`（由 `pnpm generate:plugin-loader` 生成，勿手改）、默认 Harness 的 `DEFAULT_HARNESS_ENTRIES` 与构建入口都从清单计算；`pnpm check:packages` 校验清单与仓库一致。
-- `packages/english-learning/english-learning`：Desktop 内置英语辅助学习插件（默认不加载，在 扩展 › 插件 中开启），拥有单会话双语提示词与英文语音队列；凭据、临时文件和系统播放由 Desktop Host 提供。详见[设计](design-docs/agent-plugin-runtime/agent-english-learning.md)。
+- `packages/english-learning/english-learning`：Desktop 内置英语辅助学习插件（默认不加载，在 扩展 › 插件 中开启），拥有单会话双语提示词与英文语音队列；凭据、临时文件和系统播放由服务提供。详见[设计](design-docs/agent-plugin-runtime/agent-english-learning.md)。
 - `packages/core/agent-service`：Host 共同任务服务，拥有持久内容队列、单会话调度与结构化 Run 工厂契约。详见[Task/Run 生命周期](design-docs/agent-plugin-runtime/agent-task-run-lifecycle.md)。
-- `packages/host/agent-host`：独立 Node Host 接入、认证、观察与文件传输；bootstrap/lifecycle 拥有装配、维护和退出，CLI 注入 Runtime 端口；应用操作复用 AgentApplication，任务仍由 AgentService 调度。CLI 提供 `host` 启动与管理命令，Desktop Main 持有远端连接。当前验证边界见 [Host 指南](design-docs/agent-plugin-runtime/agent-host-guide.md)。
+- `packages/host/agent-host`：独立 Node Host 接入、认证、观察与文件传输；bootstrap/lifecycle 拥有装配、维护和退出，CLI 注入 Runtime 端口；应用操作复用 AgentApplication，任务仍由 AgentService 调度。服务管理实例、设置、密钥和跨服务连接。桌面、Web 和 PWA 经 `actspace-host/2` 访问服务。当前验证边界见 [Host 指南](design-docs/agent-plugin-runtime/agent-host-guide.md)。
 - `packages/harness-evolution/harness-control`：Host 级固定 Harness 选择服务，负责 Patch 准备、独立授权、持久启用、恢复与回退；执行者只能经它异步获取租约。详见[包说明](../packages/harness-evolution/harness-control/README.md)。
 - `packages/session/session-storage`：存储中性 provider/handle 契约；`session-persistence-jsonl` 提供物理实现，`session-persistence` 负责 Session 业务语义。读写、列表、恢复、fork 与缓存均通过注入后端，详见[存储规范](design-docs/agent-plugin-runtime/agent-spec-session-core-persistence-separation.md)。
 - `packages/util/shared`：IPC contracts、session schema、跨进程共享类型。桌面 IPC 契约集中在 `src/ipc/`，只允许 `apps/*`、`packages/client/*`、`packages/host/*` 引用，`pnpm check:packages` 把关；会话领域模型在 `src/session/`，前后端共用。目录划分见 [util 包地图](../packages/util/README.md)。
@@ -30,7 +30,7 @@
 
 - `apps/desktop`
   - 可以依赖 `packages/util/shared`
-  - 通过 `@actspace/runtime/loader` 动态加载 ESM Runtime
+  - 通过本机回环连接访问独立服务，Electron 主进程不装配 Runtime
   - renderer 不能直接访问文件系统
 - `apps/cli`
   - 可以依赖 `packages/util/shared`
@@ -38,7 +38,7 @@
   - 负责 argv/stdin、TTY、stdout/stderr 和退出码，不实现第二套 Agent 内核
 - `packages/core/runtime` 与领域 packages
   - 仅通过公开 exports 暴露 ESM Runtime API
-  - `runtime` 负责 Host 装配、Harness 选择接线、Projection 与 `BootedRuntimeProfile`；领域语义由独立 package 提供。`agent-service` 持有任务接纳与调度，Headless/Desktop 服务消费同一应用接口；存储布局不泄漏进 Session 业务
+  - `runtime` 负责 Host 装配、Harness 选择接线、Projection 与 `BootedRuntimeProfile`；领域语义由独立 package 提供。`agent-service` 持有任务接纳与调度，`headless` 和 `agent-host` 消费同一应用接口；存储布局不泄漏进 Session 业务
 - `packages/util/shared`
   - 只放跨进程共享契约和类型
   - 不依赖 `desktop` 或旧版 Agent Core
@@ -65,16 +65,18 @@
 默认依赖方向应保持为：
 
 ```txt
-desktop/cli -> Profile Boot / App Service -> domain packages -> shared
+desktop / web -> Host protocol -> agent-host (CLI host) -> agent-service
+CLI run -> headless -> agent-service
+agent-service -> domain packages -> shared
 runtime --(Host capability)--> browser-bridge
 ```
 
 为保证 Electron 主进程编译输出稳定，`desktop` 不应直接相对引用 sibling package 的 `src/`，而应通过包名消费：
 
 - `@actspace/shared`
-- `@actspace/runtime` 及各领域 package exports
+- `@actspace/client` 的公开入口
 
-对应地，`shared`、领域 packages 和 `runtime` 需要先构建出各自的 `dist/` 产物，再作为 `desktop` 的运行时依赖。
+构建桌面应用时还要准备 CLI、Runtime 和领域包的产物，供独立服务使用。
 
 ## 当前已确认的实现方向
 
@@ -84,7 +86,7 @@ runtime --(Host capability)--> browser-bridge
 - 交互基础组件优先采用 `Radix UI` primitives，而不是直接依赖重样式组件库。
 - 本地数据优先使用 `jsonl` 文件存储，直接落盘到用户电脑。
 - 工程骨架已落地为 `apps/{desktop,cli,site,web,promo-video} + packages/core/runtime + 多个领域 workspace packages + packages/util/shared` 的单仓结构。
-- 桌面端主模型由前端模型选择器驱动，模型注册表定义在 `packages/util/shared/src/model-config.ts`，从 `@actspace/shared` 根入口直接导出。
+- 独立服务按会话选择、实例选择、服务默认值的顺序选模型。本机新建普通会话的模型和思考强度取自「设置 › 模型 › 用途 › 会话默认」。
 - 密钥不进入 renderer 或 Session Journal，Host 只通过 credential resolver 向 Runtime 提供短生命周期凭据。
 - 开发态启动需要先确保 `shared`、领域 packages、`runtime` 有可消费产物，再启动 Electron main/preload 的 watch 与 renderer。
 - 更细的产品级技术选型以根目录 `README.md` 中的“技术栈”小节为准。

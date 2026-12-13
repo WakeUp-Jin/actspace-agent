@@ -144,7 +144,7 @@ it("archives distinct sessions, changes workspaces, previews and opens and lists
     readSessionProjectionValue:async()=>undefined, openSideChat:async(parent:string,id:string)=>({
       snapshot:{sessionId:id},inheritedTurnCount:parent==="s"?3:0,runningTurnExcluded:true}),
     readSessionProjection:async({sessionId}:{sessionId:string})=>({sessionId,snapshot:{historyGeneration:0}}),
-    listSessions:async()=>["b","a","c","d"].map(sessionId=>({sessionId,createdAt:sessionId,metadata:{archived:sessionId==="c"},
+    listSessions:async()=>["b","a","c","d"].map(sessionId=>({sessionId,createdAt:sessionId,metadata:{archived:sessionId==="c",title:sessionId==="b"?"New chat":null},
       lineage:{origin:"side-chat",parentSessionId:sessionId==="d"?"other":"s"}})),
   }));
   const session = {sessionId:"s"}, parent = {parentSessionId:"s"};
@@ -154,7 +154,7 @@ it("archives distinct sessions, changes workspaces, previews and opens and lists
   expect(updateSessionWorkspace).toHaveBeenCalledWith("s","/example");
   expect(await rpc.dispatch("sessions.getPreview",session,caller)).toEqual({...session,workspaceRoot:"/old",contextSnapshot:null});
   expect(await rpc.dispatch("sessions.openSideChat",parent,caller)).toMatchObject({session:{sessionId:expect.any(String),snapshot:{historyGeneration:0}},inheritedTurnCount:3,runningTurnExcluded:true});
-  expect(await rpc.dispatch("sessions.listSideChats",parent,caller)).toMatchObject([{id:"a",sideChatParentId:"s"},{id:"b"}]);
+  expect(await rpc.dispatch("sessions.listSideChats",parent,caller)).toMatchObject([{id:"a",title:"",sideChatParentId:"s"},{id:"b",title:"New chat"}]);
 });
 
 it.each([false,true])("hides hand sessions from side chats and panel reads (hand mounted: %s)", async mounted => {

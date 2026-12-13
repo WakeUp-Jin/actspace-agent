@@ -44,7 +44,7 @@ describe("ImageGenerationSettingsDialog", () => {
       </Opener>,
     );
     await user.click(screen.getByRole("button", { name: "配置" }));
-    const dialog = screen.getByRole("dialog", { name: "配置图片生成服务" });
+    const dialog = screen.getByRole("dialog", { name: "图片生成" });
     expect(screen.getByLabelText("图片生成服务 API Key")).toHaveFocus();
     for (let index = 0; index < 6; index += 1) await user.tab();
     expect(dialog).toContainElement(document.activeElement as HTMLElement);
@@ -89,6 +89,51 @@ describe("ImageGenerationSettingsDialog", () => {
     await settle();
     expect(target).toHaveFocus();
     target.remove();
+  });
+
+  it("disconnects only on the second click and reports it to the caller", async () => {
+    setupBridge();
+    const user = userEvent.setup();
+    const onClear = vi.fn(async () => undefined);
+    const onDisconnected = vi.fn();
+    const onClose = vi.fn();
+    render(
+      <ImageGenerationSettingsDialog
+        current={{ hasApiKey: true, baseUrl: "https://example.com/v1", model: "image-1" }}
+        onClose={onClose}
+        onClear={onClear}
+        onRefresh={async () => undefined}
+        onDisconnected={onDisconnected}
+      />,
+    );
+    expect(screen.getByRole("dialog", { name: "图片生成" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "断开服务" }));
+    expect(onClear).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "再点一次，清除配置" }));
+    await waitFor(() => expect(onClear).toHaveBeenCalledWith("image-generation"));
+    expect(onDisconnected).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports firstTime to onSaved only when no key was saved before", async () => {
+    setupBridge({ "settings.updateImageGeneration": vi.fn(async () => ({ ok: true as const })) });
+    const user = userEvent.setup();
+    const onSaved = vi.fn();
+    const { unmount } = render(
+      <ImageGenerationSettingsDialog current={{ hasApiKey: false, baseUrl: "https://example.com/v1", model: "image-1" }} onClose={() => undefined} onClear={async () => undefined} onRefresh={async () => undefined} onSaved={onSaved} />,
+    );
+    await user.type(screen.getByLabelText("图片生成服务 API Key"), "sk-test");
+    await user.click(screen.getByRole("button", { name: "保存配置" }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(true));
+    unmount();
+
+    onSaved.mockClear();
+    render(
+      <ImageGenerationSettingsDialog current={{ hasApiKey: true, baseUrl: "https://example.com/v1", model: "image-1" }} onClose={() => undefined} onClear={async () => undefined} onRefresh={async () => undefined} onSaved={onSaved} />,
+    );
+    await user.click(screen.getByRole("button", { name: "保存配置" }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(false));
   });
 });
 

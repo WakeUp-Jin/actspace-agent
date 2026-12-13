@@ -3,7 +3,7 @@ import type { RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import type { ApprovalBroker } from "@actspace/tool-runtime";
 import type { ToolCapabilitySet, ToolExecutionContext } from "@actspace/tool-runtime";
 import type { ToolJournalPort, ToolPreparedEnvironment } from "@actspace/tool-runtime";
-import { ToolRuntime } from "@actspace/tool-runtime";
+import { ToolRegistry, ToolRuntime } from "@actspace/tool-runtime";
 import { createNodeBrowserCapability, type BrowserBridgeTransport } from "../node-capability.js";
 import { registerBrowserTools } from "../plugin.js";
 import { redactBrowserValue } from "../redaction.js";
@@ -45,6 +45,34 @@ function fakeTransport(trace: Array<{ readonly method: string; readonly params: 
 }
 
 describe("v2 Browser Bridge capability", () => {
+  it.each([
+    ["download", "cua", "download_media"],
+    ["file_upload", "io", "set_file_chooser_files"],
+    ["clipboard_write", "io", "clipboard_write_text"],
+  ] as const)("blocks disabled %s in single actions and batches even in full-access", async (effect, category, action) => {
+    const disabled = new Set([`browser_capability_${effect}`]);
+    const runtime = new ToolRuntime({ registry: new ToolRegistry(undefined, { isDisabled: name => disabled.has(name) }) });
+    let calls = 0;
+    registerBrowserTools(runtime, { ready: true, async command() { calls++; return { status: "completed", summary: "done", modelOutput: [] }; } });
+    const env: ToolPreparedEnvironment = {
+      workspaceRoot: "/workspace", permissionMode: "full-access", hostCapabilities: new Set(["browser"]), capabilitySet: new EmptyCapabilities(),
+      journal: { async recordDispatch() {}, async checkpointBeforeBody() {}, async commitResult() {} }, createArtifact: context().createArtifact,
+    };
+    const base = { sessionId: "session-1", agentRunId: "run", turnId: "turn", stepId: "step" };
+    const single = { ...base, callId: "single", name: `browser_${category}`, arguments: { action, tab_id: 1 } };
+    const batch = { ...base, callId: "batch", name: "browser_run", arguments: { actions: [{ category: "tabs", action: "list" }, { category, action }] } };
+    for (const call of [single, batch]) {
+      expect((await runtime.executeBatch([call], env))[0]).toMatchObject({ status: "denied", failure: { code: "BROWSER_CAPABILITY_DISABLED" } });
+    }
+    expect(calls).toBe(0);
+    disabled.clear();
+    disabled.add(`browser_${category}`);
+    expect((await runtime.executeBatch([{ ...batch, callId: "disabled-category" }], env))[0]).toMatchObject({ status: "denied", failure: { code: "BROWSER_TOOL_DISABLED" } });
+    disabled.clear();
+    expect((await runtime.executeBatch([{ ...single, callId: "restored" }], env))[0]?.status).toBe("completed");
+    expect(calls).toBe(1);
+  });
+
   it("allows a known write in full-access without approval and still rejects unknown commands", async () => {
     let calls = 0;
     let approvals = 0;

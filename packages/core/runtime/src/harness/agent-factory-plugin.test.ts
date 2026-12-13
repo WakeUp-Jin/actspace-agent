@@ -139,7 +139,7 @@ describe("main Agent tools from run-time members", () => {
   function fakeRuntime(initial: readonly { name: string; pluginId: string }[]) {
     let definitions = [...initial];
     const listeners = new Set<() => void>();
-    const runtime = { registry: { listDefinitions: () => definitions, onChange: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; } } } as unknown as ToolRuntimeContract;
+    const runtime = { registry: { listRegisteredDefinitions: () => definitions, onChange: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; } } } as unknown as ToolRuntimeContract;
     return { runtime, set: (next: typeof definitions) => { definitions = [...next]; for (const listener of [...listeners]) listener(); } };
   }
   const names = (scope: AgentScope) => scope.tools.entries().map(entry => entry.id).sort();

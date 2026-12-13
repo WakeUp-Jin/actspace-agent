@@ -60,6 +60,13 @@ const TOOL_LOG_LINE_TOOLTIP_OPEN_CLASS = "is-tooltip-open";
 const TOOL_LOG_TOOLTIP_CLASS =
   "tool-log-tooltip pointer-events-none absolute left-[var(--conversation-text-inset)] top-[calc(100%_+_6px)] z-40 max-w-[min(720px,calc(100vw_-_96px))] rounded-act-sm border border-line bg-action px-[9px] py-[7px] text-act-xs font-normal leading-relaxed text-on-action shadow-act-popover [overflow-wrap:anywhere] whitespace-normal";
 
+/** 浮层里最多显示几行、多少字，超出的截断。 */
+const TOOL_LOG_TOOLTIP_MAX_LINES_CLASS = "line-clamp-6";
+export const TOOL_LOG_TOOLTIP_MAX_CHARS = 400;
+export function clipTooltipText(text: string): string {
+  return text.length > TOOL_LOG_TOOLTIP_MAX_CHARS ? `${text.slice(0, TOOL_LOG_TOOLTIP_MAX_CHARS - 1)}…` : text;
+}
+
 function OverflowToolLine({
   className,
   status,
@@ -110,7 +117,7 @@ function OverflowToolLine({
         isTooltipOpen ? ` ${TOOL_LOG_LINE_TOOLTIP_OPEN_CLASS}` : ""
       }`}
       tabIndex={isOverflowing ? 0 : undefined}
-      aria-label={isOverflowing ? text : undefined}
+      aria-label={isOverflowing ? clipTooltipText(text) : undefined}
       onBlur={() => setIsTooltipOpen(false)}
       onFocus={() => {
         if (isOverflowing) {
@@ -127,7 +134,7 @@ function OverflowToolLine({
       <span ref={textRef} {...getToolLogLineTextProps(status, text)} title={title && title !== text ? title : undefined}>{text}{status === "running" ? <ToolLogShimmer text={text} /> : null}</span>
       {isOverflowing ? (
         <span className={`${TOOL_LOG_TOOLTIP_CLASS} ${isTooltipOpen ? "block" : "hidden"}`} role="tooltip">
-          {text}
+          <span className={TOOL_LOG_TOOLTIP_MAX_LINES_CLASS}>{clipTooltipText(text)}</span>
         </span>
       ) : null}
     </div>

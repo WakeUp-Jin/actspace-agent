@@ -1,8 +1,8 @@
 import { readFile } from "node:fs/promises";
-import { basename, dirname, resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { assertNoLegacyPathEnv } from "@actspace/shared";
 import { startRemoteHost } from "./host";
-import { defaultHostConfigPath, initSeedHome } from "./seed-home";
+import { defaultHostConfigPath, desktopWorkspacePath, initSeedHome } from "./seed-home";
 import { desktopStart } from "./desktop-start";
 import { spawn } from "node:child_process";
 const dynamicImport = new Function("specifier", "return import(specifier)") as (specifier: string) => Promise<typeof import("@actspace/agent-host")>;
@@ -57,7 +57,7 @@ async function execute(argv: readonly string[]) {
   }
   desktopStart?.signal.throwIfAborted();
   const path = configPath;
-  const workspace = resolve(dirname(path), "..", "." + basename(dirname(path)) + "-workspace");
+  const workspace = desktopWorkspacePath(path);
   let initialize: (() => Promise<void>) | undefined;
   const config: import("@actspace/agent-host").HostConfig = await module.readHostConfig(path, launch).catch(error => {
     if (!desktop || error.code !== "ENOENT" || error.path !== path) throw error;

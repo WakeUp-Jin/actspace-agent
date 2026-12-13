@@ -10,7 +10,7 @@ import { LoadFailure, LoadingNote } from "../roster/LoadNotice";
 import { ServerTag } from "../roster/ServerTag";
 import { TemporaryTag } from "../roster/TemporaryTag";
 import { engineOfAgent } from "../roster/engine-agent";
-import { isServerAgent, toolCountText, useServerAgentView } from "../roster/server-agent";
+import { isServerAgent, serverPlaceText, toolCountText, useServerAgentView } from "../roster/server-agent";
 import { notifySpace } from "../toast/space-toast";
 import { DIALOG_TITLE_CLASS, guardedOpenChange } from "./dialog-parts";
 
@@ -44,13 +44,13 @@ function CandidateRow({ agent, on, already, disabled, onToggle, tag, description
   );
 }
 
-/** 服务器的行：说明写「在服务器上」（手写工具数）；手的行尾在「服务器」之外再加一个「手」。 */
+/** 服务器的行：说明写「在 <服务器名> 上」（手写工具数）；手的行尾在「服务器」之外再加一个「手」。 */
 function ServerCandidateRow(props: RowProps) {
   const view = useServerAgentView(props.agent);
   const hand = view.role === "hand";
   return (
     <CandidateRow
-      {...props} tag={<ServerTag />} description={hand ? toolCountText(view.toolCount) : "在服务器上"}
+      {...props} tag={<ServerTag />} description={hand ? toolCountText(view.toolCount) : serverPlaceText(view)}
       tail={hand ? <span data-server-hand className="inline-flex h-5 shrink-0 items-center rounded-act-xs bg-surface-subtle px-1.75 text-act-xs text-text-muted">手</span> : null}
     />
   );

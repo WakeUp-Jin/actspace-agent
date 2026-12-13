@@ -248,6 +248,13 @@ export function registerSpaceTools(
           });
         }
       },
+      {
+        // 模型读到完整结果；任务编号和负责人名字放进结果详情，对话里的一行「派活 T1 给 Codex：…」从 `result` 读。
+        present: (result: { readonly task: { readonly id: string; readonly assignee: { readonly name: string } } }) => ({
+          model: result,
+          detail: [{ label: "result", value: { taskId: result.task.id, assignee: result.task.assignee.name } }],
+        }),
+      },
     ),
     register(
       "reply_external",

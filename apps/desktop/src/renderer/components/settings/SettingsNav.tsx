@@ -1,5 +1,5 @@
 import type { ComponentType } from "react";
-import { Server, Activity, Archive, ArrowLeft, ChartColumn, Cpu, Gauge, RefreshCw, Rss, Search, SlidersHorizontal, Sun, Users, Wrench } from "lucide-react";
+import { Server, Activity, Archive, ArrowLeft, ChartColumn, Cpu, Gauge, RefreshCw, Rss, Search, SlidersHorizontal, Sun, Wrench } from "lucide-react";
 
 export type SettingsSectionId =
   | "hosts"
@@ -7,7 +7,6 @@ export type SettingsSectionId =
   | "model"
   | "search"
   | "tools"
-  | "subagents"
   | "channels"
   | "appearance"
   | "archivedChats"
@@ -15,6 +14,9 @@ export type SettingsSectionId =
   | "harnessStats"
   | "resources"
   | "update";
+
+/** 跨页跳转时要定位的目标，例如 `purpose:vision` 让「模型」页滚到「用途 › 看图」并高亮。 */
+export type SettingsNavigateOptions = { focus?: string };
 
 type IconComponent = ComponentType<{ size?: number | string; className?: string }>;
 
@@ -29,11 +31,10 @@ export const SETTINGS_GROUPS: { label: string; sections: { id: SettingsSectionId
   {
     label: "能力",
     sections: [
-      { id: "hosts", label: "Agent 服务器", icon: Server },
       { id: "model", label: "模型", icon: Cpu },
-      { id: "search", label: "搜索与网页读取", icon: Search },
       { id: "tools", label: "工具", icon: Wrench },
-      { id: "subagents", label: "子 Agent", icon: Users },
+      { id: "search", label: "搜索与网页读取", icon: Search },
+      { id: "hosts", label: "Agent 服务器", icon: Server },
       { id: "channels", label: "渠道", icon: Rss },
     ],
   },

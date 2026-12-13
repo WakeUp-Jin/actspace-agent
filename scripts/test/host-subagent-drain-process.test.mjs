@@ -63,7 +63,8 @@ test('real Host drains an active parent and child before closing', { timeout: 60
   try {
     const host = await start();
     const client = await connect(port, (await management('pair')).code); clients.push(client);
-    const sessionId = (await client.call('sessions.create', { workspaceId: 'main' })).sessionId;
+    // The fixture counts task requests. A named session needs no background title request.
+    const sessionId = (await client.call('sessions.create', { workspaceId: 'main', title: 'subagent-drain fixture' })).sessionId;
     await client.call('tasks.submit', { sessionId, submissionId: 'parent', content: 'Delegate to an agent' });
     await until(async () => requests, value => value === 2, 'child provider request');
     const before = await management('status'); assert.equal(before.subagents, 1);

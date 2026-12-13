@@ -6,9 +6,9 @@
 
 现状与约束：
 
-- 价格由已解析模型的目录价格经 `calculateUsageCost`（`packages/llm/llm-service/src/usage-cost.ts`）计入，`pi-ai-stream.ts` 与 `legacy-proxy-wire-engine.ts` 两条请求路径共用这套计价规则；没有价格或用量不完整时费用保持未知，不把 SDK 估算冒充供应商账单。
+- 费用按请求的价格快照经 `calculateUsageCost`（`packages/llm/llm-service/src/usage-cost.ts`）计入，`pi-ai-stream.ts` 与 `legacy-proxy-wire-engine.ts` 两条请求路径共用这套计价规则；没有价格或用量不完整时费用保持未知，不把 SDK 估算冒充供应商账单。
 - `packages/core/runtime/src/projection/durable-session.ts` 维护 durable provider usage，`packages/client/client/src/sessions/usage-aggregates.ts` 负责展示聚合；工具活动不混入 provider usage，缺失价格仍显示未知。
-- 价格倍率只在模型运行时服务里应用一次，请求链路不得重复相乘。
+- 参考价只乘一次连接倍率。模型手填价直接用于估算。
 
 ## 参考 pi，明确移植边界
 
@@ -44,8 +44,7 @@ models.dev / OpenRouter public API
 
 - `packages/util/shared`：JSON-safe 目录、价格和 IPC 契约，以及生成的静态模型数据；不放网络、文件系统或 Electron 代码。
 - `packages/llm/llm-service`：规范化计费用量和纯费用计算；不读取用户目录，不负责刷新。
-- Desktop Host：连接身份匹配、请求价格解析与生命周期；目录直接读随包数据。
-- CLI Host：按现有连接端点及最终模型使用随包目录离线计价；首版未新增 CLI 自定义费率配置入口。
+- 桌面和 CLI 使用的 Agent Host 按实际选中的连接和模型准备价格快照。连接重载后，新请求使用新配置，已准备的请求及其重试沿用原快照。
 - Journal：保存当次请求实际使用的价格依据；目录变化只能影响后续请求。
 - Renderer：使用统计仅消费投影和请求价格快照，不加载价目目录；只格式化单价与金额，不重算历史总费用。
 
@@ -84,7 +83,7 @@ models.dev / OpenRouter public API
 3. **模型目录**：按连接模板的 `catalogProvider` 精确匹配；去掉日期后缀能匹配上的只作为建议（「像是 … 的日期版本」），用户点「沿用」后写入 `overrides.canonical`。
 4. **未知**：上下文、价格为空，思考为 `null`（不发思考参数）。
 
-- 纯函数 `resolveEffectiveModel`（`packages/util/shared/src/model-layers.ts`），main 的 `ModelStoreService.getModelSnapshot()` 统一调用一次并写回 `definition.pricing` 与 capabilities，运行时、对话框、设置页读同一份。
+- 设置页和 Host 都通过 `effectiveModelDefinitions` 调用 `resolveEffectiveModel`。Host 使用 `definition.effective.rates` 和来源生成价格快照，保留未知的缓存读写单价。`definition.pricing` 只用于兼容展示。
 - 目录没有思考档位数据，思考档位由 `model-thinking-profiles.ts` 按模型 id 规则匹配；`effectiveToCapabilities` 把档位映射回 `ModelCapabilities`，对话框不用改。
 - **价格 = 参考价 × 连接倍率**。参考价是服务商数据或目录价；倍率只在这里乘一次（`ratesScaled: true`）。用户在模型上手填的价格（USD / 百万 token）就是最终价，不乘倍率。
 - 价格为空时费用显示未知；不再有「只统计 Token」模式。

@@ -5,7 +5,8 @@ import { ToolRegistry } from "./registry.js";
 import type { ToolExecutionResult } from "./result.js";
 import { ToolExecutionScheduler } from "./scheduler.js";
 import { CONTEXT_TEXTS_SERVICE_ID, type ContextTextsService } from "@actspace/shared";
-import { requireService, serviceKey } from "@actspace/cordis-adapter";
+import { getService, requireService, serviceKey } from "@actspace/cordis-adapter";
+import { TOOL_POLICY_HOST_PORT } from "./host-ports.js";
 import { Service } from "@actspace/cordis-adapter";
 import type { CordisServiceContext } from "@actspace/cordis-adapter";
 import { TOOL_RUNTIME_SERVICE } from "./service-keys.js";
@@ -84,7 +85,8 @@ export class ToolRuntimeService extends Service implements ToolRuntimeContract {
     super(ctx, TOOL_RUNTIME_SERVICE.id);
     const texts = config.texts ?? requireService(ctx, serviceKey<ContextTextsService>(CONTEXT_TEXTS_SERVICE_ID), "Tool runtime");
     for (const entry of TEXTS) ctx.effect(() => texts.register(entry));
-    this.runtime = new ToolRuntime({ ...config, texts, requireAgentScope: true });
+    const registry = new ToolRegistry(texts, getService(ctx, TOOL_POLICY_HOST_PORT));
+    this.runtime = new ToolRuntime({ ...config, texts, registry, requireAgentScope: true });
     this.registry = this.runtime.registry;
     this.scheduler = this.runtime.scheduler;
   }

@@ -20,6 +20,14 @@ function envelope(seq: number, type: string, data: SessionEventEnvelopeV1["data"
 }
 
 describe("chat projection identity", () => {
+  it("只为缺少标题的记录显示占位文案，不修改原始快照", () => {
+    const saved = snapshot([]);
+    expect(projectChatSession(saved, [], "/w").meta.title).toBe("新会话");
+    expect(saved.metadata.title).toBeNull();
+    const named = { ...saved, metadata: { ...saved.metadata, title: "New chat" } };
+    expect(projectChatSession(named, [], "/w").meta.title).toBe("New chat");
+  });
+
   it.each(["not-started", "outcome-unknown"] as const)("preserves %s in live and durable tool rows", outcome => {
     const summary = outcome === "not-started" ? "未执行" : "已开始，结果未知";
     const call = { callId: "c", name: "bash", args: { command: "pwd" } };

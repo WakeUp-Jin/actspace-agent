@@ -10,6 +10,7 @@ import { AddMemberDialog } from "../components/space/dialogs/AddMemberDialog";
 import { MembersPanel } from "../components/space/panel/MembersPanel";
 import { NewSessionAgentChip } from "../components/space/roster/NewSessionAgentPicker";
 import { RosterPage } from "../components/space/roster/RosterPage";
+import { serverPlaceText } from "../components/space/roster/server-agent";
 import { MembersSection } from "../components/space/settings/MembersSection";
 import { draftAgentStore } from "../session/draft-agent-store";
 import { RunLocationMenu } from "../components/composer/RunLocationMenu";
@@ -69,7 +70,7 @@ describe("加成员弹窗", () => {
     render(<AddMemberDialog open onOpenChange={vi.fn()} spaceId="spc_site" memberAgentIds={[]} />);
     const ev = await screen.findByRole("button", { name: /^EV(?!2)/ });
     expect(within(ev).getByText("手")).toBeInTheDocument();
-    expect(within(screen.getByRole("button", { name: /EV2/ })).queryByText("手")).not.toBeInTheDocument();
+    expect(within(screen.getByRole("button", { name: /^EV2/ })).queryByText("手")).not.toBeInTheDocument();
   });
 });
 
@@ -102,15 +103,21 @@ describe("成员面板", () => {
     h.model = makeModel({ detail: makeDetail(members) });
   }
 
-  it("EV2 说明「在服务器上」，切成手后变「手 · 12 个工具」", async () => {
+  it("EV2 说明「在 EV2 上」，切成手后变「手 · 12 个工具」", async () => {
     setupBridge({}, "space");
     useMembers("agent");
     const { unmount } = render(<MembersPanel spaceId={SPACE_ID} tabKey={COORD_TAB} />);
-    expect(await screen.findByText("在服务器上")).toBeInTheDocument();
+    expect(await screen.findByText("在 EV2 上")).toBeInTheDocument();
     unmount();
     useMembers("hand");
     render(<MembersPanel spaceId={SPACE_ID} tabKey={COORD_TAB} />);
     expect(await screen.findByText("手 · 12 个工具")).toBeInTheDocument();
+  });
+
+  it("服务器名读不到时退回「在服务器上」", () => {
+    expect(serverPlaceText({ hostName: "EV" })).toBe("在 EV 上");
+    expect(serverPlaceText({ hostName: "  " })).toBe("在服务器上");
+    expect(serverPlaceText({ hostName: null })).toBe("在服务器上");
   });
 
   it("连不上时说明「连不上」", async () => {
@@ -128,7 +135,7 @@ describe("新建会话", () => {
     const user = userEvent.setup();
     render(<NewSessionAgentChip />);
     await user.click(screen.getByRole("button", { name: "选择和谁开始" }));
-    expect(await screen.findByRole("menuitemradio", { name: /EV2/ })).toBeInTheDocument();
+    expect(await screen.findByRole("menuitemradio", { name: /^EV2/ })).toBeInTheDocument();
     expect(screen.queryByRole("menuitemradio", { name: /^EV(?!2)/ })).not.toBeInTheDocument();
   });
 

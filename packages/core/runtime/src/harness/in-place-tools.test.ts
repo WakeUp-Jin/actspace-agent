@@ -61,6 +61,8 @@ it("a plugin changed in place mid-turn adds and removes its tool from the next s
   const seen: Array<{ phase: string; step: number; tools: string[] }> = [];
   const applied: boolean[] = [];
   const contextHub = new ContextTextHub();
+  const disabled = new Set(["read_file"]);
+  let imageConfigured = false;
   const ports = {
     // One hub: the Host row reads the same table the Host texts land in, and each Harness copy sees them.
     "context.texts": contextHub.host(),
@@ -68,7 +70,9 @@ it("a plugin changed in place mid-turn adds and removes its tool from the next s
     "actspace.host.sandbox": createNodeSandboxHostPort(),
     "agent.registry": new AgentRegistry(),
     "space.roster": { get: async () => null, ownerOf: () => undefined, list: async () => [], observe: () => () => {} }, "space.service": { sessionContext: () => undefined }, "space.board": {},
-    ...Object.fromEntries(["web-tools", "image-generation", "image-inspection"].map(id => [`actspace.host.tools.${id}`, { createPorts: () => ({}) }])),
+    ...Object.fromEntries(["web-tools", "image-inspection"].map(id => [`actspace.host.tools.${id}`, { createPorts: () => ({}) }])),
+    "actspace.host.tool-policy": { isDisabled: (name: string) => disabled.has(name) },
+    "actspace.host.tools.image-generation": { createPorts: () => ({}), available: () => imageConfigured },
     "session.runtime": sessions,
     "llm.auxiliary-requests": createAuxiliaryRequestRecorder(sessions), "session.journal": { registry }, "session.projection": { registerContributor: () => () => {} },
     "actspace.host.session": { dataRoot: directory, runtimeId: "in-place" },
@@ -80,9 +84,13 @@ it("a plugin changed in place mid-turn adds and removes its tool from the next s
       // Step 0 adds the plugin and calls before the tool is listed; step 1 calls it with it listed;
       // step 2 removes the plugin and then calls the tool it was just shown; step 3 stops.
       if (phase === "agent" && step === 0) {
+        disabled.clear();
+        imageConfigured = true;
         applied.push((await runtime.harnesses.applyInPlace(selection, { edit: "add-probe" })).ok);
         call = "probe_tool";
       } else if (phase === "agent" && step === 1) {
+        disabled.add("read_file");
+        imageConfigured = false;
         call = "probe_tool";
       } else if (phase === "agent" && step === 2) {
         applied.push((await runtime.harnesses.applyInPlace(empty, { edit: "remove-probe" })).ok);
@@ -106,6 +114,12 @@ it("a plugin changed in place mid-turn adds and removes its tool from the next s
     expect(outcome).toMatchObject({ outcome: "completed" });
     expect(applied).toEqual([true, true]);
     const tools = (at: number) => seen.find(item => item.phase === "agent" && item.step === at)?.tools ?? [];
+    for (const name of ["read_file", "generate_image"]) {
+      expect(tools(0)).not.toContain(name);
+      expect(tools(1)).toContain(name);
+      expect(tools(2)).not.toContain(name);
+    }
+    expect(tools(0)).toContain("list_directory");
     expect(tools(0)).not.toContain("probe_tool");
     expect(tools(1)).toContain("probe_tool");
     expect(tools(2)).toContain("probe_tool");
