@@ -363,10 +363,11 @@ curl -fsSL <安装脚本地址> | sh
 | `packages/subagent/subagent` | `explore` 预设加远端只读工具 |
 | `packages/web/tool-web`、`agent-host` 的工具端口 | 没有搜索 key 时不注册 `web_search` |
 | `packages/util/shared/src/host-protocol` | 新方法、新事件、`host.describe` 的共享类型 |
-- `apps/cli/src/runtime-v2/host.ts` 为服务装配工具环境和授权范围。
 | `apps/desktop/src/renderer` | 设置页、添加流程、工具行和审批卡的服务器标签、远程会话三个面板 |
 | `scripts/` | npm 发布、平台子包、安装脚本 |
 | `docs/design-docs/agent-plugin-runtime/agent-host-guide.md` | 实现后按新行为重写启动和配对部分 |
+
+- `apps/cli/src/runtime-v2/host.ts` 为服务装配工具环境和授权范围。
 
 ## 14. 核实结果
 
