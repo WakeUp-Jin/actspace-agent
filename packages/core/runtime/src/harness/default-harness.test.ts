@@ -7,7 +7,7 @@ import { JsonlSessionStorage } from "@actspace/session-persistence-jsonl";
 import { mkdtemp, rm, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { runtimeInstallation } from "./plugin-paths.js";
 import { fileURLToPath } from "node:url";
 import { defaultHarnessSharedModules, hostSharedModules, DEFAULT_HARNESS_HOST_MODULES } from "./default-harness.js";
@@ -31,7 +31,7 @@ import { harnessToolPluginEntries } from "../plugin-catalog.js";
 import { ACTSPACE_SERVICE_DEFINITIONS, ACTSPACE_SERVICE_ROLE_METADATA } from "@actspace/cordis-adapter";
 import { checkHarnessCompatibility, resolveHarnessPatch } from "@actspace/composition";
 
-it("executes the default Loop from its fixed closure with Harness-owned policies", async () => {
+async function startDefaultLoop() {
   const directory = await mkdtemp(join(tmpdir(), "actspace-default-harness-"));
   const root = await createCordisRoot();
   const registry = createCoreCodecRegistry(); taskCodecs.forEach(codec => { registry.register(codec); }); contextCodecs.forEach(codec => { registry.register(codec); });
@@ -39,16 +39,18 @@ it("executes the default Loop from its fixed closure with Harness-owned policies
   const host = { hostKind: "cli-run" as const, capabilityCeiling: [], runtimeContract: "actspace.runtime.v2" as const, invocationId: "fixed-default" };
   const toolEnvironment = { workspaceRoot: directory, hostCapabilities: new Set<string>(), capabilitySet: { ids: [], has: () => false, get: <T>() => ({}) as T }, createArtifact: async () => { throw new Error("unused"); } };
   const agentRegistry = new AgentRegistry();
-  let observeChild: (() => Promise<void>) | undefined;
-  let holdRequest = false;
+  const controls = {
+    observeChild: undefined as (() => Promise<void>) | undefined,
+    holdRequest: false,
+    // The first Run must activate even when these optional tools are hidden.
+    deepSearchAvailable: false,
+    documentAvailable: false,
+  };
   let requestEntered!: () => void;
   const entered = new Promise<void>(resolve => { requestEntered = resolve; });
   let reportSandbox!: (status: SandboxStatus | undefined) => void;
   const sandboxStatus = new Promise<SandboxStatus | undefined>(resolve => { reportSandbox = resolve; });
-  // Hidden while the first Run starts, so that Run proves a hidden optional tool does not break activation.
-  let deepSearchAvailable = false;
   const deepSearchFetch = vi.fn<typeof fetch>(async () => new Response('data: {"choices":[{"index":0,"delta":{"content":"- fact"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n', { status: 200, headers: { "content-type": "text/event-stream" } }));
-  let documentAvailable = false;
   const documentFetch = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ pages: [{ index: 0, text: "fixture page", finish_reason: "stop" }] }), { status: 200, headers: { "content-type": "application/json" } }));
   const contextHub = new ContextTextHub();
   const ports = {
@@ -61,12 +63,12 @@ it("executes the default Loop from its fixed closure with Harness-owned policies
     "space.roster": { get: async () => null, ownerOf: () => undefined, list: async () => [], observe: () => () => {} }, "space.service": { sessionContext: () => undefined }, "space.board": {},
     ...Object.fromEntries(["web-tools", "image-generation", "image-inspection"].map(id => [`actspace.host.tools.${id}`, { createPorts: () => ({}) }])),
     "actspace.host.tools.deep-search": {
-      available: () => deepSearchAvailable,
-      createPorts: () => createNodeDeepSearchPorts({ available: () => deepSearchAvailable, apiKey: () => "fixture-ds", fetchImpl: deepSearchFetch }),
+      available: () => controls.deepSearchAvailable,
+      createPorts: () => createNodeDeepSearchPorts({ available: () => controls.deepSearchAvailable, apiKey: () => "fixture-ds", fetchImpl: deepSearchFetch }),
     },
     "actspace.host.tools.document": {
-      available: () => documentAvailable,
-      createPorts: () => createNodeDocumentPorts({ available: () => documentAvailable, apiKey: () => "fixture-ds", workspaceRoot: directory, fetchImpl: documentFetch }),
+      available: () => controls.documentAvailable,
+      createPorts: () => createNodeDocumentPorts({ available: () => controls.documentAvailable, apiKey: () => "fixture-ds", workspaceRoot: directory, fetchImpl: documentFetch }),
     },
     "session.runtime": sessions,
     "llm.auxiliary-requests": createAuxiliaryRequestRecorder(sessions),
@@ -76,12 +78,12 @@ it("executes the default Loop from its fixed closure with Harness-owned policies
     "actspace.host.agent": { installation: runtimeInstallation(), disabledHarnessEntries: ["browser-tools"], onSandboxStatus: reportSandbox, contextDisclosure: createContextHost(() => sessions, toolEnvironment), host, agentForm: MAIN_AGENT_FORM, toolEnvironment, workspaceRoot: directory, compositionDigest: "test", hostCapabilityDigest: "test", plugins: [] },
     "actspace.host.prompt": { workspaceRoot: directory, resolveSource: async () => emptyRuntimePromptSource() },
     "actspace.host.llm": { credentials: { resolve: async () => ({}) }, routes: [{ routeId: "default", providerId: "test", modelPattern: "*", credentialRef: "test", defaults: {}, adapter: { adapterVersion: "test", dispatch: async (input: { signal?: AbortSignal }) => (async function* () {
-      if (holdRequest) {
+      if (controls.holdRequest) {
         requestEntered();
         if (!input.signal?.aborted) await new Promise<void>(resolve => input.signal?.addEventListener("abort", () => resolve(), { once: true }));
         yield { type: "aborted", reason: "host-stop", usage: EMPTY_LLM_USAGE }; return;
       }
-      await observeChild?.();
+      await controls.observeChild?.();
       yield { type: "done", stopReason: "stop", usage: EMPTY_LLM_USAGE, content: [{ type: "text", text: "fixed loop result" }] }; })() } }] },
   };
   await root.mount("host", ctx => { for (const [name, value] of Object.entries(ports)) ctx.provide(name, value); }, { provides: Object.keys(ports) });
@@ -89,12 +91,33 @@ it("executes the default Loop from its fixed closure with Harness-owned policies
   await root.mount("stats-read-model", ctx => applyStatsReadModel({ get: id => ctx.context.get?.(id), provide: ctx.provide, effect: (callback, key) => ctx.context.effect?.(callback, key) }), { provides: ["stats.read-model"], inject: statsReadModelInject });
   const runtime = new AgentRuntimeService(root.context);
   await root.mount("subagent-host", ctx => { ctx.provide("actspace.host.subagents", runtime.subagents); ctx.provide("actspace.host.background-tasks", runtime.backgroundTasks); }, { provides: ["actspace.host.subagents", "actspace.host.background-tasks"] });
-  await runtime.initialize(root.context);
-  const harnesses = runtime.harnesses;
-  // Existing core checkpoint policy stays a Host durability service.
-  const failures: unknown[] = [];
-  const app = new AgentService({ onFailure: (_id, error) => failures.push(error), openSession: id => sessions.resume(id), harnessId: () => "main", acquire: id => harnesses.acquire(id), readConfiguration: () => ({ mode: "chat", model: "test" }) });
+  const dispose = async () => {
+    await runtime.dispose(); await sessions.closeAll(); await root.dispose(); await rm(directory, { recursive: true, force: true });
+  };
   try {
+    await runtime.initialize(root.context);
+  } catch (error) {
+    await dispose();
+    throw error;
+  }
+  return { directory, sessions, runtime, agentRegistry, controls, sandboxStatus, deepSearchFetch, documentFetch, entered, dispose };
+}
+
+describe("default Harness", () => {
+  let loop: Awaited<ReturnType<typeof startDefaultLoop>>;
+  // 首次发布并挂载内核和工具插件单独计时。用例内还会真正执行两次原地更新。
+  beforeAll(async () => {
+    loop = await startDefaultLoop();
+    return loop.dispose;
+  }, 20_000);
+
+  it("executes the default Loop from its fixed closure with Harness-owned policies", async ({ onTestFinished }) => {
+    const { directory, sessions, runtime, agentRegistry, controls, sandboxStatus, deepSearchFetch, documentFetch, entered } = loop;
+    const harnesses = runtime.harnesses;
+    // Existing core checkpoint policy stays a Host durability service.
+    const failures: unknown[] = [];
+    const app = new AgentService({ onFailure: (_id, error) => failures.push(error), openSession: id => sessions.resume(id), harnessId: () => "main", acquire: id => harnesses.acquire(id), readConfiguration: () => ({ mode: "chat", model: "test" }) });
+    onTestFinished(() => app.dispose());
     await sessions.create("conversation", undefined, "chat");
     expect(agentRegistry.list()).toHaveLength(0);
     // Without a bundled nono only Seatbelt can serve, so the status is platform-dependent but always reported.
@@ -119,7 +142,7 @@ it("executes the default Loop from its fixed closure with Harness-owned policies
     expect(visible("agent")).toEqual(expect.arrayContaining(["bash", "edit_file", "present", "generate_image", "harness_inspect", "plugin_edit_start", "plugin_edit_submit", "plugin_edit_discard"]));
     expect(visible("agent")).not.toContain("web");
     expect(visible("chat")).not.toContain("deep_search");
-    deepSearchAvailable = true;
+    controls.deepSearchAvailable = true;
     const withDeepSearch = (mode: import("@actspace/shared/runtime-v2").RuntimeAgentMode) => allowedAgentModeTools(mode, parentLease.getService<import("@actspace/tool-runtime").ToolRuntime>("tools.runtime")!.registry.listDefinitions());
     expect(withDeepSearch("plan").has("deep_search")).toBe(true);
     expect(withDeepSearch("agent").has("deep_search")).toBe(true);
@@ -129,11 +152,11 @@ it("executes the default Loop from its fixed closure with Harness-owned policies
     const deepSearchResult = await deepSearchTool.executor.execute({ question: "fixture" }, { signal: new AbortController().signal, reportProgress: () => {} } as never);
     expect(deepSearchResult).toMatchObject({ status: "completed", summary: "0 searches · 0 sources" });
     expect(deepSearchFetch).toHaveBeenCalledTimes(1);
-    deepSearchAvailable = false;
+    controls.deepSearchAvailable = false;
     for (const mode of ["chat", "plan", "agent"] as const) expect(withDeepSearch(mode).has("deep_search")).toBe(false);
     // read_document: hidden while unavailable (the first Run above started with it hidden), Plan and Agent only.
     for (const mode of ["chat", "plan", "agent"] as const) expect(withDeepSearch(mode).has("read_document")).toBe(false);
-    documentAvailable = true;
+    controls.documentAvailable = true;
     expect(withDeepSearch("plan").has("read_document")).toBe(true);
     expect(withDeepSearch("agent").has("read_document")).toBe(true);
     expect(withDeepSearch("chat").has("read_document")).toBe(false);
@@ -142,7 +165,7 @@ it("executes the default Loop from its fixed closure with Harness-owned policies
     const documentResult = await documentTool.executor.execute({ path: "fixture.pdf" }, { sessionId: "conversation", workspaceRoot: directory, signal: new AbortController().signal, reportProgress: () => {} } as never);
     expect(documentResult).toMatchObject({ status: "completed", summary: "fixture.pdf · 1 page" });
     expect(documentFetch).toHaveBeenCalledTimes(1);
-    documentAvailable = false;
+    controls.documentAvailable = false;
     const reviewer = parentLease.getService<import("@actspace/auto-review").AutoReviewer>("approval.auto-review");
     expect(reviewer).toBeDefined();
     const reviewRoute = parentLease.getService<import("@actspace/llm-service").LlmService>("llm.service")!.routes.register({ routeId: "auto-review", providerId: "test", modelPattern: "*", credentialRef: "test", defaults: {}, adapter: { adapterVersion: "test", dispatch: async input => {
@@ -179,7 +202,7 @@ it("executes the default Loop from its fixed closure with Harness-owned policies
     expect(agentRegistry.list()).toHaveLength(0);
     try {
       const parent = sessions.getOpen("conversation")!;
-      observeChild = async () => {
+      controls.observeChild = async () => {
         const childId = (await sessions.store.listSessionIds()).find(id => id !== "conversation")!;
         const before = (await sessions.inspectEvents(childId)).length;
         expect((await runtime.runs.service.snapshot(childId)).runs[0]?.state).toBe("running");
@@ -187,7 +210,7 @@ it("executes the default Loop from its fixed closure with Harness-owned policies
       };
       expect(parent.header.sessionId).toBe("conversation");
       const childResult = await runtime.subagents.spawn({ sessionId: "conversation", callId: "child-call", scope: parentScope, description: "short result", prompt: "Report a short result", preset: "explore", background: false, parentToolNames: [], registeredToolNames: [], signal: new AbortController().signal });
-      observeChild = undefined;
+      controls.observeChild = undefined;
       expect(childResult).toMatchObject({ ok: true, text: expect.stringContaining("fixed loop result") });
       const childSessionId = /Subagent (\S+) \(short result\) finished\./.exec(childResult.text)![1];
       // A client reading the finished child's task queue gets it without taking the child over (acceptance BUG-02).
@@ -211,7 +234,7 @@ it("executes the default Loop from its fixed closure with Harness-owned policies
     const runs = new ManagedRuns(sessions, harnesses);
     try {
       await sessions.create("cancelled-conversation", undefined, "chat");
-      holdRequest = true;
+      controls.holdRequest = true;
       const running = runs.run("cancelled-conversation", { agentRunId: "cancelled-run", content: "wait", model: "test" });
       await entered;
       await runs.service.stop("cancelled-conversation", "cancelled-run");
@@ -219,7 +242,7 @@ it("executes the default Loop from its fixed closure with Harness-owned policies
       expect((await runs.service.snapshot("cancelled-conversation")).runs[0]).toMatchObject({ state: "cancelled", result: { reason: "aborted" } });
       expect(harnesses.inspect().instances.every(item => item.users === 0)).toBe(true);
     } finally { await runs.dispose(); }
-    holdRequest = false;
+    controls.holdRequest = false;
     // Replace the actual execution factory with an independently published Loop implementation.
     const current = harnesses.inspect().current!;
     const manifest = current.description.composition.manifests.find(m => m.behaviors.some(b => b.entryId === "agent-factory"))!;
@@ -247,11 +270,8 @@ it("executes the default Loop from its fixed closure with Harness-owned policies
       expect(child).toMatchObject({ ok: true, text: expect.stringContaining("alternative child") });
       expect(oldParent.revision).toBe(2);
     } finally { await oldParent.release(); }
-
-  } finally {
-    await app.dispose(); await runtime.dispose(); await sessions.closeAll(); await root.dispose(); await rm(directory, { recursive: true, force: true });
-  }
-}, 20_000);
+  }, 20_000);
+});
 
 it("derives the main Agent form from the catalog entries that declare tools", () => {
   const members = new Map(MAIN_AGENT_FORM.members.map(member => [member.id, member]));
