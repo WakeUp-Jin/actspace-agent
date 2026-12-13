@@ -1,4 +1,5 @@
 import { subagentKindLabel, type MessageBlock } from "@actspace/shared";
+import { isFailedBlock, isOutcomeUnknownBlock } from "../timeline-model";
 import { ToolLine } from "./ToolLine";
 
 const text = (block: MessageBlock, keys: readonly string[]): string => {
@@ -23,8 +24,10 @@ export function genericLine(block: MessageBlock): { verb: string; target: string
 /** 没有专用样式的工具块：一行动作 + 目标。 */
 export function GenericToolRow({ block }: { readonly block: MessageBlock }) {
   const status = "status" in block ? block.status : undefined;
-  const failed = status === "failed" || status === "denied" || ("isError" in block && block.isError === true);
+  const failed = isFailedBlock(block) || ("isError" in block && block.isError === true);
   const running = status === "running" || status === "pending";
-  const { verb, target } = genericLine(block);
+  const line = genericLine(block);
+  // 结果未知的工具不能沿用「删除了」「分析了」这类已完成的动词。
+  const { verb, target } = isOutcomeUnknownBlock(block) ? { verb: "结果未知", target: line.target || line.verb } : line;
   return <ToolLine verb={verb} target={target} title={target} running={running} error={failed} />;
 }

@@ -1,6 +1,7 @@
 import type { MessageBlock } from "@actspace/shared";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { GenericToolRow } from "../blocks/GenericToolRow";
 import { EditLine } from "../blocks/EditLine";
 import { ToolGroup } from "../blocks/ToolGroup";
 import { UserBubble } from "../blocks/UserBubble";
@@ -55,4 +56,18 @@ it("does not fold a short user message", () => {
 it("shows 思考 and expands the thinking text on tap", async () => {
   render(<ThinkingRow title="x" content={"第一行\n第二行"} running={false} />);
   expect(screen.getByText("思考")).toBeVisible();
+});
+
+it("shows an outcome-unknown command as its own class with an error mark, and a not-started one as not executed", async () => {
+  render(<ToolGroup group="bash" blocks={[mk("bash", "n", { command: "rm a", status: "not-started", notExecuted: true }), mk("bash", "u", { command: "make", status: "outcome-unknown" })]} />);
+  const line = screen.getByRole("button", { name: "未执行 1 个命令，结果未知 1 个" });
+  await userEvent.click(line);
+  expect(screen.getByText("未执行")).toBeVisible();
+  expect(screen.getByText("结果未知")).toBeVisible();
+});
+
+it("never says a non-bash tool with an unknown outcome was done", () => {
+  render(<GenericToolRow block={mk("delete", "x", { filePath: "/w/a.txt", status: "outcome-unknown" })} />);
+  expect(screen.getByText("结果未知")).toBeVisible();
+  expect(screen.queryByText("删除了")).toBeNull();
 });

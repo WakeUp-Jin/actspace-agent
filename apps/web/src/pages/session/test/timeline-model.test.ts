@@ -1,6 +1,6 @@
 import type { MessageBlock } from "@actspace/shared";
 import type { TranscriptItem } from "../../../sessions/transcript-model";
-import { buildProcessRows, formatWorkedZh, groupItemLine, groupLabel } from "../timeline-model";
+import { buildProcessRows, formatWorkedZh, groupItemLine, groupLabel, isFailedBlock } from "../timeline-model";
 
 const block = (kind: string, id: string, extra: Record<string, unknown> = {}) => ({ kind, id, renderKey: `turn:r:tool:${id}`, createdAt: "2026-12-03T00:00:00.000Z", status: "completed", ...extra }) as unknown as MessageBlock;
 const item = (b: MessageBlock): TranscriptItem => ({ type: "block", key: b.id, block: b });
@@ -52,6 +52,31 @@ it("splits commands into executed, not executed (denied / expired / notExecuted)
   expect(groupItemLine(live).verb).toBe("已拒绝");
   expect(groupItemLine(ran).verb).toBe("");
   expect(groupItemLine(failed).verb).toBe("");
+});
+
+it("keeps not-started as not executed and outcome-unknown as its own class, never executed", () => {
+  const notStarted = block("bash", "n", { command: "rm z", status: "not-started", notExecuted: true });
+  const notStartedBare = block("bash", "nb", { command: "rm z", status: "not-started" });
+  const unknown = block("bash", "u", { command: "make", status: "outcome-unknown" });
+  const ran = block("bash", "r", { command: "pwd" });
+  expect(groupLabel("bash", [notStarted])).toBe("未执行 1 个命令");
+  expect(groupLabel("bash", [notStartedBare])).toBe("未执行 1 个命令");
+  expect(groupLabel("bash", [unknown])).toBe("结果未知 1 个命令");
+  expect(groupLabel("bash", [ran, notStarted, unknown])).toBe("执行了 1 个命令，未执行 1 个，结果未知 1 个");
+  expect(groupLabel("bash", [notStarted, unknown])).toBe("未执行 1 个命令，结果未知 1 个");
+  expect(groupItemLine(notStartedBare).verb).toBe("未执行");
+  expect(groupItemLine(notStarted).verb).toBe("未执行");
+  expect(groupItemLine(unknown)).toEqual({ verb: "结果未知", target: "make", mono: true });
+  expect(isFailedBlock(unknown)).toBe(true);
+  expect(isFailedBlock(notStarted)).toBe(false);
+  const read = block("read", "rd", { filePath: "a.ts" });
+  const readUnknown = block("read", "ru", { filePath: "b.ts", status: "outcome-unknown" });
+  const grepUnknown = block("grep", "gu", { pattern: "x", status: "outcome-unknown" });
+  expect(groupLabel("read", [read, readUnknown])).toBe("读取了 1 个文件，结果未知 1 个");
+  expect(groupLabel("read", [readUnknown])).toBe("结果未知 1 个文件");
+  expect(groupLabel("search", [grepUnknown])).toBe("结果未知 1 次搜索");
+  expect(groupItemLine(readUnknown)).toEqual({ verb: "结果未知", target: "b.ts", mono: false });
+  expect(groupItemLine(read).verb).toBe("读取");
 });
 
 it("formats the worked time", () => {
