@@ -87,7 +87,7 @@ export function SessionDetail({ hostId, sessionId }: { readonly hostId: string; 
     if (done && !pendingIds.has(request.requestId)) return <DecidedLine kind={done.kind} />;
     const block = toolBlockForCall(items, request.callId);
     const bash = block && block.kind === "bash" ? block : null;
-    return <ApprovalCard hostId={hostId} hostName={hostName} variant="inline" request={request} {...(bash ? { command: bash.command, ...(bash.sandboxed !== undefined ? { sandboxed: bash.sandboxed } : {}) } : {})} onDecided={kind => onDecided(request, kind)} onStale={observation.refresh} />;
+    return <ApprovalCard hostId={hostId} hostName={hostName} variant="inline" request={request} {...(bash ? { command: bash.command, ...(bash.intent ? { intent: bash.intent } : {}), ...(bash.sandboxed !== undefined ? { sandboxed: bash.sandboxed } : {}) } : {})} onDecided={kind => onDecided(request, kind)} onStale={observation.refresh} />;
   }, [decided, pendingIds, items, hostId, hostName, onDecided, observation.refresh]);
 
   const onScroll = () => {

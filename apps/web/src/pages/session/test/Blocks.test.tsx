@@ -16,6 +16,20 @@ it("collapses tools into one line and lists them on tap", async () => {
   expect(screen.getByText("/w/a.ts")).toBeVisible();
 });
 
+it("says a denied command was not executed and marks it in the list", async () => {
+  render(<ToolGroup group="bash" blocks={[mk("bash", "d", { command: "printf x > a.txt", status: "denied" })]} />);
+  const line = screen.getByRole("button", { name: "未执行 1 个命令" });
+  expect(screen.queryByText(/执行了/)).toBeNull();
+  await userEvent.click(line);
+  expect(screen.getByText("已拒绝")).toBeVisible();
+  expect(screen.getByText("printf x > a.txt")).toBeVisible();
+});
+
+it("labels a stopped command as cancelled, neither executed nor not executed", () => {
+  render(<ToolGroup group="bash" blocks={[mk("bash", "a", { command: "pwd" }), mk("bash", "c", { command: "sleep 9", status: "cancelled" })]} />);
+  expect(screen.getByRole("button", { name: "执行了 1 个命令，取消 1 个" })).toBeVisible();
+});
+
 it("shows a file edit as one line with counts and no diff", () => {
   render(<EditLine block={mk("edit_diff", "e", { filePath: "/etc/nginx/nginx.conf", additions: 3, deletions: 1 }) as never} />);
   expect(screen.getByText("编辑了")).toBeVisible();

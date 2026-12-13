@@ -127,3 +127,55 @@ it("keeps the tool fallback, later custom reasons, and sandbox override", () => 
   expect(describeApproval(commandApproval({ resources: [], reasons }))).toMatchObject({ what: "bash", notes: ["Custom rule"] });
   expect(describeApproval(commandApproval({ resources: [{ kind: "process", noSandbox: false }] as never, reasons: [] }), "ls", false)).toMatchObject({ what: "运行命令", notes: [], env: "出沙箱执行" });
 });
+
+it("shows the stated purpose of a plain command before the user decides, and still drops generic English sentences", () => {
+  const { wrapper } = setup();
+  const request = commandApproval({ reasons: [{ code: "x", message: "Allow Bash to run this command once?" }] as never });
+  render(<ApprovalCard hostId="h1" hostName="a" variant="inline" request={request} command="printf L5-REVIEW" intent="Emit a review marker to confirm single-call execution" />, { wrapper });
+  expect(screen.getByText("Emit a review marker to confirm single-call execution")).toBeVisible();
+  expect(screen.queryByText(/Allow Bash/)).toBeNull();
+});
+
+it("drops an intent that is only a generic confirmation sentence or repeats a custom reason", () => {
+  const { wrapper } = setup();
+  const { rerender } = render(<ApprovalCard hostId="h1" hostName="a" variant="inline" request={commandApproval({ reasons: [] })} command="ls" intent="Allow Bash to run this command once?" />, { wrapper });
+  expect(document.querySelectorAll(".approval-env")).toHaveLength(1);
+  rerender(<ApprovalCard hostId="h1" hostName="a" variant="inline" request={commandApproval({ reasons: [{ code: "x", message: "重启 nginx" }] as never })} command="ls" intent="重启 nginx" />);
+  expect(screen.getAllByText("重启 nginx")).toHaveLength(1);
+});
+
+it("recovers the purpose together with the command when the page carries neither", async () => {
+  const request = commandApproval({ reasons: [{ code: "x", message: "Allow Bash to run this command once?" }] as never });
+  const { wrapper } = setup(method => method === "sessions.tool" ? {
+    snapshot: { sessionId: "s1" },
+    journal: [{ type: "tool/call", data: { callId: "c1", name: "bash", args: { command: "printf L5-REVIEW", intent: "Emit a review marker" } } }],
+  } : {});
+  render(<ApprovalCard hostId="h1" hostName="a" variant="sheet" request={request} />, { wrapper });
+  expect(await screen.findByText("Emit a review marker")).toBeVisible();
+  expect(screen.getByText("printf L5-REVIEW")).toBeVisible();
+});
+
+it("fetches a missing purpose even though the block already supplied the command, and does not fetch when both are on the page", async () => {
+  const request = commandApproval({ reasons: [] });
+  const fetched = setup(method => method === "sessions.tool" ? {
+    snapshot: { sessionId: "s1" },
+    journal: [{ type: "tool/call", data: { callId: "c1", name: "bash", args: { command: "printf L5-REVIEW", intent: "Emit a review marker" } } }],
+  } : {});
+  render(<ApprovalCard hostId="h1" hostName="a" variant="inline" request={request} command="printf L5-REVIEW" />, { wrapper: fetched.wrapper });
+  expect(await screen.findByText("Emit a review marker")).toBeVisible();
+  expect(fetched.client.calls.filter(call => call.method === "sessions.tool")).toHaveLength(1);
+  expect(screen.getByRole("button", { name: "允许一次" })).toBeEnabled();
+
+  const both = setup();
+  render(<ApprovalCard hostId="h1" hostName="a" variant="inline" request={request} command="ls" intent="List files" />, { wrapper: both.wrapper });
+  expect(screen.getByText("List files")).toBeVisible();
+  expect(both.client.calls.filter(call => call.method === "sessions.tool")).toHaveLength(0);
+});
+
+it("keeps the card usable when the purpose cannot be recovered for a command the page already carries", async () => {
+  const { client, wrapper } = setup(method => { if (method === "sessions.tool") throw new Error("详情不可用"); return {}; });
+  render(<ApprovalCard hostId="h1" hostName="a" variant="inline" request={commandApproval({ reasons: [] })} command="ls" />, { wrapper });
+  await vi.waitFor(() => expect(client.calls.some(call => call.method === "sessions.tool")).toBe(true));
+  expect(screen.queryByRole("status")).toBeNull();
+  expect(screen.getByRole("button", { name: "允许一次" })).toBeEnabled();
+});
