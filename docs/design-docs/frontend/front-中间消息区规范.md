@@ -104,7 +104,8 @@
 | Bash | `Ran ls -lt Demos/` / `Denied …` / `Failed …` | 见 Bash |
 | Deep Search | `Deep Search 2026 年电动车销量 6 searches · 11 sources` | 原地展开搜索词、编号来源（标题链接 + 站点名）、未能打开的网页；运行中接 ` · searching 3 queries` 这类进度 |
 
-- 动作与必要状态不参与目标的截断；目标 `min-width: 0` 视觉省略，完整路径 / 命令可键盘访问和展开。展示层截断不得改变实际打开文件的路径。溢出的工具行 hover / 聚焦时用 Tooltip 显示全文。
+- 动作与必要状态不参与目标的截断；目标 `min-width: 0` 视觉省略，完整路径 / 命令可键盘访问和展开。展示层截断不得改变实际打开文件的路径。溢出的工具行 hover / 聚焦时用 Tooltip 显示全文，最多 6 行、400 字，超出截断。
+- Space 工具（`message_agents`、`assign_task`、`board_read`、`board_update`、`add_member`、`suggest_keep`、`reply_external`、`propose_subscription`、`send_file`、`session_history`）一行只写动词和关键对象，如「派活 T1 给 Codex：标题」「发消息给 前端、测试」「更新任务 T1 → 做完」「读看板」；参数里的详情、模型读的结果 JSON 不进这一行，失败时才在展开项里给原因。摘要在 `packages/client/client/src/sessions/space-tool-title.ts`。
 - 失败时仍保留动作与目标并显示失败终态，诊断放进可展开详情（danger token、长文本换行）；失败 Read 不打开文件，不展示旧成功预览；空目录明确显示 0 项，未获知结果时不伪造计数。
 - 结果通过有界 `resultPreview` 进入通用 `tool-result-*` disclosure；Read 仅对当前 workspace 可确认的相对路径提供打开动作。
 - 点击提示：打开右侧文件或 SubAgent 视图的入口，文字 hover / 聚焦时提高对比度，不加箭头或 Open file 按钮；原地展开的箭头默认占位但隐藏（避免 hover 位移），hover / 聚焦 / 展开时可见；编辑记录和 Thinking 展开态保留箭头。

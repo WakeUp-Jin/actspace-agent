@@ -3,6 +3,7 @@ import { relativePathInside, subagentActivationStatusLabel, type PathRules, type
 import { TOOL_RECOVERY_SUMMARY, type RuntimeJsonValue, type RuntimeToolView, type SubagentKind, type SubagentView } from "@actspace/shared/runtime-v2";
 import { deepSearchPreview } from "./deep-search-preview.js";
 import { documentPreview } from "./document-preview.js";
+import { SPACE_TOOL_NAMES, spaceToolTitle } from "./space-tool-title.js";
 type EventRecord = Readonly<Record<string, RuntimeJsonValue>>;
 
 /** Deferred journal entries retain only the identity, so use the projected terminal fact too. */
@@ -125,8 +126,10 @@ export function toolPreview(toolName: string, tool: RuntimeToolView | undefined,
   const subagentLink = linkedAgent ? { agentId: linkedAgent, verb: toolName === "send_message" ? "发消息给" : "停止", target: describeAgent?.(linkedAgent) ?? linkedAgent } : undefined;
   // 查看类子智能体工具只显示标题：工具结果（模型清单原文；老会话的「wait_agent completed」「Input arrived.」）是给模型看的，失败时才带错误。
   const titleOnly = SUBAGENT_TITLE_ONLY_TOOLS.has(toolName);
-  const content = titleOnly ? errorMessage ?? "" : [toolName === "send_message" ? string(args.message) : undefined, summary, output, errorMessage].filter(Boolean).join("\n\n");
-  return { kind: "generic", title: subagentTitle ?? (localName === "send_file" ? sendFileTitle(args, terminal && !failed ? record(detailValue(data, "result")).size : undefined, describeAgent) : undefined) ?? localName, content, ...(artifacts.length ? { artifacts } : {}), ...(subagentLink ? { subagentLink } : {}) };
+  // Space 工具（派活、看板、发消息…）的结果是给模型看的 JSON，行里只写标题；失败时才带原因。
+  const spaceTool = SPACE_TOOL_NAMES.has(localName);
+  const content = spaceTool ? failed ? errorMessage ?? (output || summary) : "" : titleOnly ? errorMessage ?? "" : [toolName === "send_message" ? string(args.message) : undefined, summary, output, errorMessage].filter(Boolean).join("\n\n");
+  return { kind: "generic", title: subagentTitle ?? (localName === "send_file" ? sendFileTitle(args, terminal && !failed ? record(detailValue(data, "result")).size : undefined, describeAgent) : undefined) ?? (spaceTool ? spaceToolTitle(localName, args, terminal && !failed ? record(detailValue(data, "result")) : {}, describeAgent) : undefined) ?? localName, content, ...(artifacts.length ? { artifacts } : {}), ...(subagentLink ? { subagentLink } : {}) };
 }
 
 /** Subagent tools whose result is only for the model: the row shows just the title. `wait_agent` / `list_agents` appear only in old Sessions. */
