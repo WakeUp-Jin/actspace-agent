@@ -5,7 +5,7 @@ import type { HostResult, PeerIdentity } from "@actspace/shared/host-protocol";
 type RemoteHandView = HostResult<"hosts.handList">[number];
 import type { HandToolsResult, HostDescribeResult, HostEvent } from "@actspace/shared/host-protocol";
 
-import type { RemoteHandPorts, RemoteHandServer } from "@actspace/tool-remote-hand";
+import { availableTools, type RemoteHandPorts, type RemoteHandServer } from "@actspace/tool-remote-hand";
 import type { RemoteHostRegistry } from "./registry.js";
 
 type ReverseState = {
@@ -238,7 +238,7 @@ export class RemoteHandDirectory {
         enabled: describe?.capabilities.hand === true && this.#enabled(connection.hostId, pref?.handEnabled),
         prefix: "", // Fixed bridge shape. No tool-name prefix.
         toolsState: state?.toolsState ?? "none",
-        tools: (state?.tools?.tools ?? []).map(({ name }) => ({ name, proxyName: name, status: "ok" })),
+        tools: (state?.tools ? availableTools(state.tools) : []).map(({ name }) => ({ name, proxyName: name, status: "ok" })),
         sandbox: state?.tools?.sandbox ?? null,
         canSetModel: this.#registry?.supports(connection.hostId,"modelConnections.create") === true,
         modelCount: describe?.models.length ?? 0,

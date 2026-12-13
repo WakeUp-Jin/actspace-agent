@@ -100,7 +100,9 @@ it.each(["success", "failure"])("rechecks after a same-digest notification durin
   vi.spyOn(registry, "list").mockReturnValue([{ id: "p", hostId: "h", name: "server",
     state: "connected", endpoint: { kind: "wss", url: "wss://127.0.0.1" } }]);
   vi.spyOn(registry, "handPrefs").mockReturnValue([{ id: "p", hostId: "h", handEnabled: true }]);
-  const original = { digest: "A", tools: [{ name: "base" }] };
+  const original = { digest: "A", tools: [
+    { name: "web", modes: ["chat"] }, { name: "web_fetch", modes: ["agent"] }, { name: "remote_hand", modes: ["agent"] },
+  ] };
   const stale = Promise.withResolvers<unknown>();
   const started = Promise.withResolvers<void>();
   const describe = { role: "hand", models: [], capabilities: { hand: true } };
@@ -122,7 +124,7 @@ it.each(["success", "failure"])("rechecks after a same-digest notification durin
     await vi.waitFor(() => expect(call).toHaveBeenCalledTimes(5), { timeout: 500 });
     expect(call).toHaveBeenLastCalledWith("h", "hand.tools", {});
     expect(directory.ports().list()[0]).toMatchObject(original);
-    expect(directory.views()[0]?.tools.map(tool => tool.name)).toEqual(["base"]);
+    expect(directory.views()[0]?.tools.map(tool => tool.name)).toEqual(["web_fetch"]);
     send("h", { ...position, cursor: 6, value: { kind: "hand-tools-changed", digest: "A" } });
     expect(call).toHaveBeenCalledTimes(5);
   } finally { directory.dispose(); await registry.dispose(); peers.dispose(); }

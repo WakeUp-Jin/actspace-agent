@@ -64,13 +64,13 @@ describe("fixed remote_hand", () => {
 
   it("paginates arbitrary tool names and does not advertise or dispatch a second hop", async () => {
     const long = "t".repeat(95);
-    const { execute, ports } = setup(new FakePorts([server({ tools: [tool("read"), tool("remote_hand"), tool(long)] })]));
+    const { execute, ports } = setup(new FakePorts([server({ tools: [tool("read"), tool("web", { modes: ["chat"] }), tool("remote_hand"), tool(long)] })]));
     const input = { action: "list", server: "srv-a", limit: 1 };
     expect((await execute(input, context())).modelOutput).toMatchObject([{ value: {
       workspaceRoot: "/srv/app", tools: [{ name: "read", description: "read tool", inputSchema: { type: "object" } }], nextOffset: 1, total: 2,
     } }]);
     expect((await execute({ ...input, offset: 1 }, context())).modelOutput).toMatchObject([{ value: { tools: [{ name: long }], nextOffset: null } }]);
-    for (const name of ["missing", "remote_hand"]) {
+    for (const name of ["missing", "web", "remote_hand"]) {
       const result = await execute({ action: "call", server: "srv-a", tool: name, args: {} }, context());
       expect(result.failure).toMatchObject({ code: "TOOL_UNAVAILABLE", message: expect.stringContaining("read, " + long) });
     }

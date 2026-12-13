@@ -28,7 +28,7 @@ function isTransportError(error: unknown): boolean {
 export function messageOf(error: unknown): string { return error instanceof Error ? error.message : "Remote request failed"; }
 
 type Answer = Pick<HandCallParams, "decision" | "sessionGrant">;
-export const availableTools = (server: RemoteHandServer) => server.tools.filter(item => item.name !== "remote_hand" && item.modes.includes("agent"));
+export const availableTools = (server: Pick<RemoteHandServer, "tools">) => server.tools.filter(item => item.name !== "remote_hand" && item.modes.includes("agent"));
 export async function executeRemoteCall(args: Readonly<Record<string, RuntimeJsonValue>>, context: ToolExecutionContext, deps: RemoteCallDeps): Promise<ToolBodyResult> {
   const { ports, target, tool, current } = deps;
   const { pairingId, serverName, serverId } = target;

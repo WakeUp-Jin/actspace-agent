@@ -18,6 +18,7 @@ kind: "package-group"
 
 - `hand-service` inject `session.runtime`、`agent.runtime`。执行时通过 `harness.control` 租用主 Harness，借它的 Tool Runtime、沙箱和文件访问规则；调用结束就释放租约，不挡着 Harness 换代。
 - Host 端口 `actspace.host.hand` 由 `core/runtime` 的 `bootProfileRuntime` 在传了 `hand` 选项时发布，内容是工作区、基础执行环境、权限上限和不交出去的工具名。服务间调用按配对代次取当前上限。调用方通过连接插件提供的 `actspace.host.tools.remote-hand` 端口查询清单和发送请求。
+- 连接插件把服务目录交给 `tool-remote-hand` 的 `availableTools`，只取支持 `agent` 模式的工具，排除 `remote_hand`。成员区、分页总数和工具不可借时的提示共用这份清单。
 - `hand.evaluate` 给出判断编号和动作摘要，`hand.call` 复核动作及决定。人工审批和判断编号分别计时 3 小时。编号过期只在摘要相同时沿用及时的允许。重连用 `hand.result`，结果未知时不再执行。
 - 完整输出成功保存才返回编号。`hand.readOutput` 核对原配对、调用方会话和调用编号，按 UTF-8 字节读取。
 - 线上的方法和类型在 `util/shared` 的 `host-protocol`；`host/agent-host` 把 `hand.*` 方法转给 `hand.service`。
