@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { detectEngine } from "@actspace/engine-driver";
@@ -35,4 +35,28 @@ esac
     await install(true);
     expect(await probe(engine)).toBe(true);
   } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+it.skipIf(process.platform === "win32")("uses the selected NVM Node for both Codex detection and local login status", async () => {
+  const home = await mkdtemp(join(tmpdir(), "engine-probe-nvm-"));
+  try {
+    const bin = join(home, ".nvm/versions/node/v22.0.0/bin");
+    await mkdir(bin, { recursive: true });
+    await symlink(process.execPath, join(bin, "node"));
+    await writeFile(join(bin, "codex"), `#!/usr/bin/env node
+const command = process.argv.slice(2).join(" ");
+process.exit(command === "--version" || command === "login status" ? 0 : 1);
+`, { mode: 0o700 });
+    const shell = join(home, "shell");
+    await writeFile(shell, '#!/bin/sh\necho "$PATH"\n', { mode: 0o700 });
+    vi.stubEnv("SHELL", shell);
+    vi.stubEnv("HOME", home);
+    vi.stubEnv("NVM_DIR", undefined);
+    vi.stubEnv("PATH", home);
+    expect(await engineProbe()("codex")).toBe(true);
+    expect(process.env.PATH).toBe(home);
+  } finally {
+    vi.unstubAllEnvs();
+    await rm(home, { recursive: true, force: true });
+  }
 });
