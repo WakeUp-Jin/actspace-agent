@@ -1,7 +1,32 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { detectScriptCommand, elideScriptSource, scriptLineCount } from "../script-command";
 
 describe("detectScriptCommand", () => {
+  it("falls back on unsupported word boundaries without treating them as shell spaces", () => {
+    // Bound the regression itself: a zero-width word would otherwise exhaust the test worker.
+    const charAt = String.prototype.charAt;
+    const separators = ["\v", "\f", "\u00a0", "\u1680", "\u2003", "\u2028", "\u2029", "\u202f", "\u205f", "\u3000", "\ufeff"];
+    for (const separator of separators) {
+      const command = `node${separator}-e '1'`;
+      let reads = 0;
+      const spy = vi.spyOn(String.prototype, "charAt").mockImplementation(function (this: string, index) {
+        if (this === command && ++reads > 4 * command.length) throw new Error("tokenizer stalled");
+        return charAt.call(this, index);
+      });
+      try {
+        expect(detectScriptCommand(command)).toBeUndefined();
+      } finally {
+        spy.mockRestore();
+      }
+    }
+  });
+
+  it("preserves empty quoted words and non-breaking spaces in quoted or escaped data", () => {
+    expect(detectScriptCommand("node -e ''")).toEqual({ language: "javascript", source: "" });
+    expect(detectScriptCommand("node -e 'a\u00a0b'")).toEqual({ language: "javascript", source: "a\u00a0b" });
+    expect(detectScriptCommand("node a\\\u00a0b.js")).toEqual({ language: "javascript", path: "a\u00a0b.js" });
+  });
+
   it("recognises inline python and node bodies in single quotes, with trailing redirects", () => {
     expect(detectScriptCommand("actspace-python -c 'import sys; print(sys.version)'")).toEqual({
       language: "python",

@@ -8,6 +8,7 @@ import { observeOverflow } from "./overflow-observer";
 import {
   ApprovalActions,
   ApprovalPath,
+  ApprovalTailText,
   ApprovalPattern,
   ApprovalCard,
   ApprovalReason,
@@ -36,7 +37,7 @@ function FileReadApprovalLine({ message, className }: { message: FileReadApprova
   const isRead = message.kind === "read";
   return (
     <ApprovalCard
-      serverName={decision.serverName}
+      serverName={decision.serverName} serverTool={decision.serverTool}
       className={className}
       verb={isRead ? "读取" : message.kind === "grep" ? "搜索" : "匹配"}
       target={isRead ? <ApprovalPath path={message.filePath} /> : <ApprovalPattern pattern={message.pattern} scope={message.scope} />}
@@ -48,9 +49,9 @@ function FileReadApprovalLine({ message, className }: { message: FileReadApprova
 
 function GenericToolApprovalLine({ message, className }: { message: Extract<MessageBlock, { kind: "tool" }>; className?: string }) {
   const decision = useApprovalDecision(message.approvalRequestId);
-  return <ApprovalCard className={className} serverName={decision.serverName}
-    verb="允许执行" target={<span className="min-w-0 truncate text-text-muted">{message.title}</span>}
-    meta={<><span className="min-w-0 truncate">{message.content}</span><ApprovalReason reason={message.approvalReason} /></>}
+  return <ApprovalCard className={className} serverName={decision.serverName} serverTool={decision.serverTool}
+    verb="允许执行" target={<ApprovalTailText text={message.title} className="text-text-muted" />}
+    meta={<>{message.content ? <ApprovalTailText text={message.content} /> : null}<ApprovalReason reason={message.approvalReason} /></>}
     actions={<ApprovalActions state={decision} primaryLabel="允许" />} />;
 }
 
@@ -63,10 +64,13 @@ function OverflowToolLine({
   className,
   status,
   text,
+  title,
 }: {
   className: string;
   status: ToolLogStatus;
   text: string;
+  /** 行内文字只写了路径的末段时，完整路径放这里。 */
+  title?: string;
 }) {
   const textRef = useRef<HTMLSpanElement | null>(null);
   const [isOverflowing, setIsOverflowing] = useState(false);
@@ -120,7 +124,7 @@ function OverflowToolLine({
       }}
       onMouseLeave={() => setIsTooltipOpen(false)}
     >
-      <span ref={textRef} {...getToolLogLineTextProps(status, text)}>{text}{status === "running" ? <ToolLogShimmer text={text} /> : null}</span>
+      <span ref={textRef} {...getToolLogLineTextProps(status, text)} title={title && title !== text ? title : undefined}>{text}{status === "running" ? <ToolLogShimmer text={text} /> : null}</span>
       {isOverflowing ? (
         <span className={`${TOOL_LOG_TOOLTIP_CLASS} ${isTooltipOpen ? "block" : "hidden"}`} role="tooltip">
           {text}
@@ -144,7 +148,7 @@ export function getToolLogLineClass(status: ToolLogStatus, className?: string) {
 export function getToolFailureLabel(status: ToolLogStatus): string | undefined {
   return status === "failed" || status === "denied" || status === "aborted"
     ? status
-    : status === "outcome-unknown" ? "outcome unknown" : undefined;
+    : status === "outcome-unknown" ? "结果未知" : undefined;
 }
 
 function getToolLogLineTextClass(status: ToolLogStatus) {
@@ -401,6 +405,7 @@ export function ToolLogLine({ message, className, onOpenFile, onExpand, onOpenSu
         className={getToolLogLineClass(status, className)}
         status={status}
         text={message.displayText}
+        title={message.filePath}
       />
     );
   }

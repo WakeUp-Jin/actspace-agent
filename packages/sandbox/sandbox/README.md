@@ -7,3 +7,7 @@ On Linux, the `tool` template guards `.git/hooks` and `.git/config` under every 
 `SandboxResult.guard` lists restored paths and failed restorations without changing the process exit code. Consumers must treat a nonempty `failed` list as failure. The shell consumer uses `Command modified <path>; restored.` and `Command modified <path>; restore failed: <reason>`, persists notices in command logs and includes them in foreground results and background completion notifications. Guard work scales with guarded file count and content, independently of Session history. Snapshot failure prevents process creation. Restoration refuses redirected parent paths and reports unsupported file types or inaccessible paths as failures.
 
 Run `pnpm --filter @actspace/sandbox test`. Guard tests use real temporary files and a fake backend; they do not establish Linux Landlock enforcement.
+
+## Process registration
+
+When `beforeStart` is supplied, the launcher waits for the durable receipt before running the command. EOF or a failed receipt prevents execution. POSIX uses a detached group and exec. On Windows a Node parent holds the recorded process tree. See `src/test/process-gate.test.ts`.

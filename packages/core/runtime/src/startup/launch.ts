@@ -1,8 +1,7 @@
 import { clearTrying, markSucceeded, markTrying, prepareLaunch, readApprovedState, recordFallback, type FallbackRecord, type LaunchChoice, type LaunchLevel, type StartupSelection } from "@actspace/boot";
 import type { SharedArtifactModule } from "@actspace/cordis-adapter";
 import { errorText, withoutBundle } from "@actspace/harness-control";
-import { finishPendingEdit, migrateToMyAgent, refreshSelection, type FinishPendingResult } from "@actspace/plugin-manager";
-import { writeAgentRecord } from "@actspace/roster";
+import { finishPendingEdit, refreshSelection, type FinishPendingResult } from "@actspace/plugin-manager";
 import { hostSharedModules } from "../harness/default-harness.js";
 import { runtimeInstallation } from "../harness/plugin-paths.js";
 import type { LaunchSelection } from "../harness/agent-host-port.js";
@@ -11,7 +10,7 @@ import { customLoaderRowId } from "../profiles/composition.js";
 import { lowerChoice } from "../harness/launch-choice.js";
 import { harnessArtifactRoot, loadHostSelection } from "../profiles/host-selection.js";
 import { RuntimeProfileConflictError } from "./errors.js";
-import { getService } from "@actspace/cordis-adapter";
+import { getService, StartupCleanupError } from "@actspace/cordis-adapter";
 import { AGENT_RUNTIME_SERVICE } from "../service-keys.js";
 import type { BootedRuntimeProfile } from "./boot.js";
 
@@ -27,6 +26,24 @@ export async function deliverRestartNotices(profile: Pick<BootedRuntimeProfile, 
 /** What one startup attempt gets: pass both to `bootProfileRuntime` (`launch`, `hostSelection`). */
 export type LaunchAttempt = { readonly launch: LaunchSelection; readonly hostSelection?: HostSelection };
 
+function filterBundles(selection: StartupSelection, bundles: readonly string[], onSkip?: (name: string) => void): StartupSelection {
+  const removed = new Set(bundles);
+  let hostPatch = selection.hostPatch;
+  let harnessPatch = selection.harnessPatch;
+  // A dependent removed on one side can itself own entries on the other side.
+  for (const name of removed) {
+    for (const side of ["host", "harness"] as const) {
+      const patch = side === "host" ? hostPatch : harnessPatch;
+      if (!patch) continue;
+      const result = withoutBundle(patch, name);
+      if (side === "host") hostPatch = result.patch; else harnessPatch = result.patch;
+      for (const dependent of result.dependents) removed.add(dependent);
+    }
+  }
+  for (const name of removed) onSkip?.(name);
+  return { ...selection, bundles: Object.fromEntries(Object.entries(selection.bundles).filter(([name]) => !removed.has(name))), ...(hostPatch ? { hostPatch } : {}), ...(harnessPatch ? { harnessPatch } : {}) };
+}
+
 /** One-shot CLI runs use only approved state and never record attempts or fallbacks. */
 export async function launchApprovedReadOnly<T>(options: { dataRoot: string; boot: (attempt: LaunchAttempt) => Promise<T>; onSkip: (bundle: string, error: unknown) => void }): Promise<T> {
   let selection = (await readApprovedState(options.dataRoot)).approved;
@@ -36,26 +53,12 @@ export async function launchApprovedReadOnly<T>(options: { dataRoot: string; boo
       hostSelection = await loadHostSelection(options.dataRoot, selection);
       return await options.boot({ launch: { level: selection ? "approved" : "builtin", ...(selection ? { selection } : {}), refreshed: true, readOnly: true }, ...(hostSelection ? { hostSelection } : {}) });
     } catch (error) {
-      if (!selection) throw error;
+      if (!selection || error instanceof StartupCleanupError) throw error;
       const text = errorText(error);
       const plugin = culprit(error, hostSelection);
       const bundle = Object.keys(selection.bundles).find(name => plugin === `custom.${name}` || text.includes(selection!.bundles[name]!) || text.includes(`bundle "${name}"`));
       if (!bundle) throw error;
-      const removed = new Set([bundle]);
-      let hostPatch = selection.hostPatch;
-      let harnessPatch = selection.harnessPatch;
-      // A dependent removed on one side can itself own entries on the other side.
-      for (const name of removed) {
-        for (const side of ["host", "harness"] as const) {
-          const patch = side === "host" ? hostPatch : harnessPatch;
-          if (!patch) continue;
-          const result = withoutBundle(patch, name);
-          if (side === "host") hostPatch = result.patch; else harnessPatch = result.patch;
-          for (const dependent of result.dependents) removed.add(dependent);
-        }
-      }
-      for (const name of removed) options.onSkip(name, error);
-      selection = { ...selection, bundles: Object.fromEntries(Object.entries(selection.bundles).filter(([name]) => !removed.has(name))), ...(hostPatch ? { hostPatch } : {}), ...(harnessPatch ? { harnessPatch } : {}) };
+      selection = filterBundles(selection, [bundle], name => options.onSkip(name, error));
     }
   }
 }
@@ -76,18 +79,13 @@ export type LaunchOptions<T> = {
   readonly dataRoot: string;
   /** The settings switch: start the built-in Harness and Host only. */
   readonly customDisabled: boolean;
+  readonly disabledBundles?: readonly string[];
   /** Starts the Host with this attempt; throws when it does not start (it cleans up after itself, like `bootProfileRuntime`). */
   readonly boot: (attempt: LaunchAttempt) => Promise<T>;
   /** Runs once the level is settled (a `pending` edit merged or not), e.g. to write restart results into Sessions. */
   readonly started?: (value: T) => Promise<void>;
   /** A failure after the Host started (recording the outcome, `started`); the Host keeps running. */
   readonly onError?: (error: unknown) => void;
-  /**
-   * Before choosing a level: move the self-written plugins from before the Agents (root `harness.yml`, the Host-wide approved
-   * selection) into the global Agent 「我的 Agent」 and send the base back to the built-in Harness (plan D2; once, marker-guarded).
-   * Default on; `false` keeps the base's own approved state as it is (tests of the startup levels).
-   */
-  readonly migrateLegacy?: boolean;
   readonly now?: () => Date;
   /** Tests: the shared modules and `plugin-types/` artifacts are rebuilt against; default the running app's. */
   readonly sharedModules?: () => Promise<readonly SharedArtifactModule[]>;
@@ -108,11 +106,6 @@ export async function launchWithFallback<T>(options: LaunchOptions<T>): Promise<
   const artifactRoot = harnessArtifactRoot(dataRoot);
   // Records are compared by content, not by count: the list keeps only the latest 20.
   const known = new Set((await readApprovedState(dataRoot).catch(() => ({ fallbacks: [] as FallbackRecord[] }))).fallbacks.map(record => JSON.stringify(record)));
-  if (options.migrateLegacy !== false) {
-    // A migration that did not finish keeps its marker and is picked up at the next start; this start goes on with the base's current state.
-    const migration = await migrateToMyAgent({ dataRoot, now, createAgent: input => writeAgentRecord(dataRoot, { ...input, origin: "migrated" }).then(() => undefined) });
-    if (migration.status === "failed") options.onError?.(migration.error);
-  }
   const failed = new Set<string>();
   let pending: FinishPendingResult | undefined;
   let choice: LaunchChoice;
@@ -149,24 +142,26 @@ export async function launchWithFallback<T>(options: LaunchOptions<T>): Promise<
     try {
       await markTrying(dataRoot, selection.commit, now);
       const modules = await shared();
-      const refreshed = (await refreshSelection({ dataRoot, artifactRoot, sharedModules: modules, typesRoot: options.typesRoot ?? runtimeInstallation().pluginTypesRoot, launch: choice })).launch;
+      const enabled = options.disabledBundles?.length ? filterBundles(selection, options.disabledBundles) : selection;
+      const refreshed = (await refreshSelection({ dataRoot, artifactRoot, sharedModules: modules,
+        typesRoot: options.typesRoot ?? runtimeInstallation().pluginTypesRoot, launch: { ...choice, selection: enabled } })).launch;
       const hostSelection = await loadHostSelection(dataRoot, withoutSkipped(refreshed.selection!, refreshed.skip ?? []));
       attempt = { launch: { ...refreshed, refreshed: true, sharedModules: modules, customDisabled: options.customDisabled }, ...(hostSelection ? { hostSelection } : {}) };
       value = await options.boot(attempt);
     } catch (error) {
-      if (error instanceof RuntimeProfileConflictError) {
-        // Another process holds the profile: not this selection's failure.
+      if (error instanceof RuntimeProfileConflictError || error instanceof StartupCleanupError) {
+        // A retry would run while an earlier profile may still own resources.
         try { await clearTrying(dataRoot); } catch (cause) { options.onError?.(cause); }
         throw error;
       }
       failed.add(selection.commit);
       const pluginId = culprit(error, attempt?.hostSelection);
-      // Recording the failure must not stop the fall to the next level.
+      // The thrown value can contain configuration, credentials and local paths.
+      const message = "插件组合启动失败，请检查最近的插件修改。";
       try {
-        if (choice.level === "pending") pending = await finishPendingEdit({ dataRoot, now }, { ok: false, error, ...(pluginId ? { pluginId } : {}) });
+        if (choice.level === "pending") pending = await finishPendingEdit({ dataRoot, now }, { ok: false, error: message, ...(pluginId ? { pluginId } : {}) });
         else {
-          const message = error instanceof Error ? error.message : String(error);
-          await recordFallback(dataRoot, { at: now().toISOString(), scope: "host", commit: selection.commit, failure: { message, ...(error instanceof Error && error.stack ? { stack: error.stack } : {}), ...(pluginId ? { pluginId } : {}) } }, { clearTrying: true });
+          await recordFallback(dataRoot, { at: now().toISOString(), scope: "host", commit: selection.commit, failure: { message, ...(pluginId ? { pluginId } : {}) } }, { clearTrying: true });
         }
       } catch (cause) { options.onError?.(cause); }
       let state;
@@ -177,7 +172,7 @@ export async function launchWithFallback<T>(options: LaunchOptions<T>): Promise<
     // The Host runs from here on: a failure to record the outcome is reported, never turned into another start.
     try {
       if (choice.level === "pending") pending = await finishPendingEdit({ dataRoot, now }, { ok: true });
-      else await markSucceeded(dataRoot, choice.level, attempt.launch.selection);
+      else await markSucceeded(dataRoot, choice.level, options.disabledBundles?.length ? selection : attempt.launch.selection);
     } catch (error) { options.onError?.(error); }
     return done(value, choice.level, (pending?.status === "applied" ? pending.commit : undefined) ?? attempt.launch.selection?.commit);
   }

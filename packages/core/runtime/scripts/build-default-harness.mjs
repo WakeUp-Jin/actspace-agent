@@ -1,5 +1,6 @@
 import { PLUGIN_CATALOG, isHarnessToolPlugin } from "../dist/plugin-catalog.js";
 import { build } from "esbuild";
+import { DEFAULT_HARNESS_HOST_MODULES } from "../dist/harness/default-harness.js";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
@@ -24,9 +25,19 @@ const outdir = join(root, "dist/default-harness");
 const harness = PLUGIN_CATALOG.filter(entry => entry.loaders.includes("harness"));
 const kernel = harness.filter(entry => !isHarnessToolPlugin(entry));
 const plugins = harness.filter(isHarnessToolPlugin);
-const external = ["@actspace/cordis-adapter", "@actspace/scope", "@actspace/shared", "@actspace/shared/*", "@actspace/session-journal", "@actspace/session-persistence", "@actspace/session-projection", "undici"];
+// esbuild's package-level external option also matches every subpath. Only
+// share exact Host contracts. Data-only imports such as model-catalog-data
+// must travel in the artifact unless the Host explicitly shares them.
+const hostModules = new Set(DEFAULT_HARNESS_HOST_MODULES);
+const contracts = {
+  name: "host-contracts",
+  setup(builder) {
+    builder.onResolve({ filter: /^@actspace\// }, ({ path }) =>
+      hostModules.has(path) ? { path, external: true } : undefined);
+  },
+};
 const common = {
-  absWorkingDir: root, bundle: true, format: "esm", platform: "node", target: "node22", external, metafile: true, write: true,
+  absWorkingDir: root, bundle: true, format: "esm", platform: "node", target: "node22", plugins: [contracts], metafile: true, write: true,
   // Keep static CommonJS imports visible to esbuild; only its runtime Node requires need the shim.
   banner: { js: 'import { createRequire as __actspaceCreateRequire } from "node:module"; const require = __actspaceCreateRequire(import.meta.url);' },
 };

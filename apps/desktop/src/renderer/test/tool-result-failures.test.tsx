@@ -13,7 +13,7 @@ describe("failed filesystem tool results", () => {
     const onExpand = vi.fn();
     render(<ToolLogLine message={{ ...base, kind: "read", filePath: "missing.txt", status }} onOpenFile={onOpenFile} onExpand={onExpand} />);
     const toggle = screen.getByRole("button", { name: /Read missing.txt/ });
-    expect(toggle).toHaveTextContent(status === "outcome-unknown" ? "outcome unknown" : status);
+    expect(toggle).toHaveTextContent(status === "outcome-unknown" ? "结果未知" : status);
     expect(toggle.closest("article")).toHaveClass("is-error");
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     await userEvent.click(toggle);

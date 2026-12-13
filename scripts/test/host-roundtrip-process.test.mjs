@@ -72,14 +72,17 @@ async function freePort() {
 /** Starts `actspace host serve --mock` on `dataRoot`, runs one turn in a new Session (of the Agent `agentId`, which has to be in the roster; else a base Session), stops it (which closes the Session). Returns its stderr. */
 async function hostTurn({ dataRoot, workspace, agentId }) {
   const config = join(dataRoot, 'host.json'); const port = await freePort();
-  const env = { ...process.env, HOST_FIXTURE_KEY: 'fixture-only' };
-  await writeFile(config, JSON.stringify({ schemaVersion: 1, dataRoot, listen: { address: '127.0.0.1', port }, allowedOrigins: [], workspaces: [{ id: 'main', name: 'Fixture', path: workspace }], providers: [{ id: 'fixture', type: 'openai-completions', baseUrl: 'http://127.0.0.1:1', keyEnv: 'HOST_FIXTURE_KEY', models: ['test'] }], defaultModel: 'fixture/test' }));
+  const env = { ...process.env };
+  await writeFile(config, JSON.stringify({ schemaVersion: 1, dataRoot, listen: { address: '127.0.0.1', port }, allowedOrigins: [], workspaces: [{ id: 'main', name: 'Fixture', path: workspace }]}));
+  await exec(process.execPath, [cli, "model", "add", "--config", config, "--provider", "fixture", "--type", "openai-completions", "--base-url", 'http://127.0.0.1:1', "--model", "test", "--key", "fixture-only"]);
   const host = spawn(process.execPath, [cli, 'host', 'serve', '--config', config, '--mock'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   let output = '', error = ''; host.stderr.on('data', bytes => { error += bytes; });
   try {
     await new Promise((resolve, reject) => { const timer = setTimeout(() => reject(new Error(`Host start timed out ${error}`)), 60_000); host.stdout.on('data', bytes => { output += bytes; if (output.includes('hostId')) { clearTimeout(timer); resolve(); } }); host.once('exit', code => { clearTimeout(timer); reject(new Error(`Host exited ${code}: ${error}`)); }); });
     const management = async command => JSON.parse((await exec(process.execPath, [cli, 'host', command, '--config', config], { env })).stdout);
-    const rpc = client(port); const code = await management('pair'); await rpc.call('host.hello', { protocol: 'actspace-host/1' }); await rpc.call('auth.pair', { code: code.code, name: 'Roundtrip' });
+    const rpc = client(port); const code = await management('pair'); await rpc.call('host.hello', { protocol: "actspace-host/2", programVersion: "test", capabilities: {} }); await rpc.call('auth.pair', { code: code.code, name: 'Roundtrip' });
+    const status = await rpc.call('recovery.status');
+    assert.equal(status.state, 'ready', JSON.stringify({ diagnostics: status.diagnostics, error, fallbacks: (await approvedState(dataRoot)).fallbacks }));
     const session = await rpc.call('sessions.create', { workspaceId: 'main', ...(agentId ? { agentId } : {}) });
     await rpc.call('tasks.submit', { sessionId: session.sessionId, submissionId: 'one', content: 'hello' });
     let snapshot;
@@ -100,17 +103,13 @@ async function fixture(name) {
 }
 const approvedState = async (dataRoot, agentId) => JSON.parse(await readFile(agentId ? join(dataRoot, 'harness', 'state', 'agents', agentId, 'approved.json') : join(dataRoot, 'harness', 'state', 'approved.json'), 'utf8').catch(error => { if (error.code === 'ENOENT') return '{"fallbacks":[]}'; throw error; }));
 
-// Four rows moved into the Harness (one copy per Harness, V1-02 §5) and no longer have a Host row; the rest, including
-// the subscription group (which this Host leaves off for lack of a secrets store, see below), stay catalog Host entries. The local entrance and the Space entrance commands (external engine Agents) are two more Host entries.
 const MOVED_TO_HARNESS = ['session-checkpoint-policy', 'todo-projection', 'side-chat', 'harness-engineer-prompt'];
-test('the catalog lists 30 Host entries, none of the rows that moved into the Harness', () => {
-  assert.equal(HOST_ENTRIES.length, 30, HOST_ENTRIES.join(', '));
+test('the catalog lists 32 Host entries without desktop-app or the rows moved into the Harness', () => {
+  assert.equal(HOST_ENTRIES.length, 32, HOST_ENTRIES.join(', '));
+  assert.equal(HOST_ENTRIES.includes('desktop-app'), false);
+  for (const id of ['settings', 'connections', 'workspace']) assert.equal(HOST_ENTRIES.includes(id), true, id);
   for (const id of MOVED_TO_HARNESS) assert.equal(HOST_ENTRIES.includes(id), false, id);
 });
-// This Host has no secrets store (no `actspace.host.subscription`), so the subscription group is off here. A copy of one of
-// those rows is still recorded and promoted; it loads on a Host that turns the group on.
-
-
 // Rows both sides carry change in the Harness copy only (the Host's own copy stays built-in), so a copy of one is an edit of an
 // Agent's harness. The Agent's session then starts that harness from the Agent's approved selection; the base never changes
 // (the base Host stays at builtin: no "Harness started at level" line, and nothing in the base's approved state).
@@ -170,10 +169,13 @@ test('a copy whose apply throws: the Host falls back a level, stays usable, and 
     await writeFile(file, source.replace(head, `${head}\n  if (Date.now() > 0) throw new Error("roundtrip: broken copy of stats-read-model");`));
   } });
   const stderr = await hostTurn(t);
-  assert.match(stderr, /did not start \(custom\.rt-broken-stats-read-model\): .*roundtrip: broken copy of stats-read-model/, stderr);
+  assert.match(stderr, /Harness startup fell back to an earlier selection/, stderr);
+  assert.doesNotMatch(stderr, /roundtrip: broken copy of stats-read-model/);
   const state = await approvedState(t.dataRoot);
   assert.equal(state.pending, undefined);
   const edit = JSON.parse(await readFile(join(t.dataRoot, 'harness', 'state', 'edits', `${bundle}.json`), 'utf8'));
   assert.equal(edit.status, 'restart-failed');
-  assert.match(edit.failure.message, /roundtrip: broken copy of stats-read-model/);
+  assert.equal(edit.failure.stage, 'restart-load');
+  assert.match(edit.failure.message, /插件组合启动失败/);
+  assert.doesNotMatch(JSON.stringify([edit, state]), /roundtrip: broken copy of stats-read-model/);
 });

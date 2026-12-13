@@ -12,7 +12,6 @@ import { LlmRouteRegistry, LlmService, EMPTY_LLM_USAGE, type LlmMessage, type Ll
 import { ToolRuntime } from "@actspace/tool-runtime";
 import { EnglishLearningService } from "@actspace/english-learning";
 import { DEFAULT_SPEECH_SETTINGS } from "@actspace/shared";
-import { DESKTOP_APP_BUNDLE } from "@actspace/desktop-app";
 import { createProfileComposition, RUNTIME_PROFILE_IDS } from "../profiles/composition.js";
 
 describe("English learning real AgentLoop integration", () => {
@@ -49,7 +48,7 @@ describe("English learning real AgentLoop integration", () => {
       const scope = new AgentScope(`main:${id}`); scopes.push(scope); sessions.push(session); liveSessions.set(id, session);
       const descriptor = { ...MAIN_AGENT_DESCRIPTOR, routeId: "fixture", model: "fixture" };
       const agent: AgentHandle = { agentId: scope.agentId, scope, descriptor, session, dispose: () => scope.dispose() };
-      const loop = new AgentLoop({ contextSources: new ContextSourceRegistry(), contextExtensions: () => extensions.list(id, scope.identity.scopeId, "main"), scope, session, descriptor, context: root.context, inbox: new MainAgentInbox(session), tools: new ToolRuntime(), llm: new LlmService(routes, { resolve: async () => ({ apiKey: "model-canary" }) }), compositionDigest: "fixture", hostCapabilityDigest: "fixture", host: { hostKind: "desktop", invocationId: "test", runtimeContract: "actspace.runtime.v2", capabilityCeiling: [] }, toolEnvironment: () => ({ workspaceRoot: "/same-workspace", hostCapabilities: new Set(), capabilitySet: { ids: [], has: () => false, get: () => { throw new Error("unused"); } }, createArtifact: async () => { throw new Error("unused"); } }) });
+      const loop = new AgentLoop({ contextSources: new ContextSourceRegistry(), contextExtensions: () => extensions.list(id, scope.identity.scopeId, "main"), scope, session, descriptor, context: root.context, inbox: new MainAgentInbox(session), tools: new ToolRuntime(), llm: new LlmService(routes, { resolve: async () => ({ apiKey: "model-canary" }) }), compositionDigest: "fixture", hostCapabilityDigest: "fixture", host: { hostKind: "host", invocationId: "test", runtimeContract: "actspace.runtime.v2", capabilityCeiling: [] }, toolEnvironment: () => ({ workspaceRoot: "/same-workspace", hostCapabilities: new Set(), capabilitySet: { ids: [], has: () => false, get: () => { throw new Error("unused"); } }, createArtifact: async () => { throw new Error("unused"); } }) });
       return { agent, loop, session };
     };
     const a = create("a"); const b = create("b");
@@ -83,12 +82,12 @@ describe("English learning real AgentLoop integration", () => {
 });
 
 describe("English learning composition switch", () => {
-  const host = { hostKind: "desktop" as const, capabilityCeiling: ["filesystem.read", "filesystem.write", "network", "approval", "credential", "renderer", "process"] as const, runtimeContract: "actspace.runtime.v2", invocationId: "english-switch" };
+  const host = { hostKind: "host" as const, capabilityCeiling: ["filesystem.read", "filesystem.write", "network", "approval", "credential", "renderer", "process"] as const, runtimeContract: "actspace.runtime.v2", invocationId: "english-switch" };
   const entryOf = (composition: ReturnType<typeof createProfileComposition>) => composition.entries.find((entry) => entry.entryId === "english-learning");
 
   it("skips the english-learning entry when an invocation patch disables it", () => {
-    const on = createProfileComposition(RUNTIME_PROFILE_IDS.desktop, host, { appBundle: DESKTOP_APP_BUNDLE });
-    const off = createProfileComposition(RUNTIME_PROFILE_IDS.desktop, host, { appBundle: DESKTOP_APP_BUNDLE, invocationPatch: { id: "plugin-switches", provenance: "desktop-settings", operations: [{ id: "disable:english-learning", kind: "disable", target: "english-learning" }] } });
+    const on = createProfileComposition(RUNTIME_PROFILE_IDS.host, host);
+    const off = createProfileComposition(RUNTIME_PROFILE_IDS.host, host, { invocationPatch: { id: "plugin-switches", provenance: "service-settings", operations: [{ id: "disable:english-learning", kind: "disable", target: "english-learning" }] } });
     expect(entryOf(on)).toMatchObject({ enabled: true });
     expect(entryOf(on)?.state).not.toBe("skipped");
     expect(entryOf(off)).toBeDefined();

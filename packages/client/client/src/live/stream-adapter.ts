@@ -28,6 +28,9 @@ export class FixedRendererStreamAdapter {
   #pendingDelta: Extract<RuntimeStreamEvent, { type: "assistant_text_delta" | "assistant_thinking_delta" }> | undefined;
   #deltaTimer: ReturnType<typeof setTimeout> | undefined;
   readonly #calls = new Map<string, Entry>();
+  // A fresh subscription may start after tool-prepared. Keep only pending display
+  // inputs, never synthesize a model request id or replay a tool invocation.
+  readonly #approvals = new Map<string, { run: string; args: RuntimeJsonValue; borrowed: boolean }>();
   readonly #closedRuns = new Set<string>();
   readonly #listeners = new Set<(event: RuntimeStreamEvent) => void>();
   subscribe(listener: (event: RuntimeStreamEvent) => void): () => void {
@@ -50,6 +53,7 @@ export class FixedRendererStreamAdapter {
     this.flush();
     for (const entry of this.#calls.values()) this.#clearTimer(entry);
     this.#calls.clear();
+    this.#approvals.clear();
     this.#closedRuns.clear();
   }
   #emit(event: RuntimeStreamEvent): void {
@@ -76,8 +80,21 @@ export class FixedRendererStreamAdapter {
     }
   }
   #key(sessionId: string, agentRunId: string, callId: string): string { return JSON.stringify([sessionId, agentRunId, callId]); }
+  preparedArgs(sessionId: string, agentRunId: string, callId: string) {
+    const key = this.#key(sessionId, agentRunId, callId);
+    const entry = this.#calls.get(key);
+    return this.#approvals.get(key)?.args ?? (entry?.phase === "prepared" || entry?.phase === "running" ? entry.args : undefined);
+  }
+  rememberApproval(sessionId: string, agentRunId: string, callId: string, args: RuntimeJsonValue, borrowed: boolean) {
+    const key = this.#key(sessionId, agentRunId, callId);
+    const run = JSON.stringify([sessionId, agentRunId]);
+    if (this.#closedRuns.has(run) || this.#calls.get(key)?.phase === "finished") return;
+    this.#approvals.set(key, { run, args, borrowed });
+  }
   #preview(entry: Entry) {
-    const preview = toolPreview(this.remoteOrigin(entry.identity.toolName)?.tool ?? entry.identity.toolName, undefined, entry.message ? { summary: entry.message } : {}, { args: entry.args }, undefined, entry.identity.sessionId, entry.identity.agentRunId, entry.phase, this.workspaceFor(entry.identity.sessionId), entry.additions === undefined && entry.deletions === undefined ? undefined : { additions: entry.additions ?? 0, deletions: entry.deletions ?? 0 });
+    const { sessionId, agentRunId, toolCallId } = entry.identity;
+    const approval = this.#approvals.get(this.#key(sessionId, agentRunId, toolCallId));
+    const preview = toolPreview(this.remoteOrigin(entry.identity.toolName)?.tool ?? entry.identity.toolName, undefined, entry.message ? { summary: entry.message } : {}, { args: approval?.args ?? entry.args }, undefined, entry.identity.sessionId, entry.identity.agentRunId, entry.phase, approval?.borrowed ? undefined : this.workspaceFor(sessionId), entry.additions === undefined && entry.deletions === undefined ? undefined : { additions: entry.additions ?? 0, deletions: entry.deletions ?? 0 });
     if ((preview.kind === "write" || preview.kind === "edit_diff") && entry.phase !== "finished") {
       preview.generationProgress = { phase: entry.phase === "streaming" ? "generating" : entry.phase === "prepared" ? "preparing" : "saving", characters: entry.counter?.count ?? 0 };
     }
@@ -123,6 +140,7 @@ export class FixedRendererStreamAdapter {
       } else if (["completed", "step-limit", "aborted", "failed"].includes(event.message)) {
         this.#closedRuns.add(runKey);
         if (this.#closedRuns.size > 128) this.#closedRuns.delete(this.#closedRuns.values().next().value!);
+        for (const [key, approval] of this.#approvals) if (approval.run === runKey) this.#approvals.delete(key);
         for (const [key, entry] of this.#calls) {
           if (entry.identity.sessionId !== event.sessionId || entry.identity.agentRunId !== event.agentRunId) continue;
           this.#clearTimer(entry);
@@ -198,9 +216,11 @@ export class FixedRendererStreamAdapter {
       entry.counter = undefined;
       entry.phase = "finished";
       // A refusal on a connected server (the user said no, or the server's policy did) ends as `failed` in the Tool Runtime; it reads as 已拒绝, like a local one.
+      const approval = this.#approvals.get(key);
+      this.#approvals.delete(key);
       const origin = this.remoteOrigin(event.name) ?? originOfResult(event.result);
       const status = origin !== undefined && event.result.status === "failed" && isRemoteDenial(event.result) ? "denied" : event.result.status;
-      const preview = toolPreview(origin?.tool ?? event.name, undefined, { ...event.result, status, ...(origin !== undefined && Array.isArray(event.result.detail) ? { detail: event.result.detail.filter((block) => (block as { label?: unknown })?.label !== "background-task") } : {}) } as unknown as Record<string, RuntimeJsonValue>, { args: entry.args }, undefined, event.sessionId, event.agentRunId, "finished", this.workspaceFor(event.sessionId));
+      const preview = toolPreview(origin?.tool ?? event.name, undefined, { ...event.result, status, ...(origin !== undefined && Array.isArray(event.result.detail) ? { detail: event.result.detail.filter((block) => (block as { label?: unknown })?.label !== "background-task") } : {}) } as unknown as Record<string, RuntimeJsonValue>, { args: approval?.args ?? entry.args }, undefined, event.sessionId, event.agentRunId, "finished", origin || approval?.borrowed ? undefined : this.workspaceFor(event.sessionId));
       this.#emit({ type: "tool_finished", ...entry.identity, resultEventId: event.resultEventId, isError: status !== "completed", status, preview });
       entry.args = {};
     }

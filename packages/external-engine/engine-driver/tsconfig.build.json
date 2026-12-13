@@ -5,5 +5,12 @@
     "incremental": true,
     "tsBuildInfoFile": "./dist/.tsbuildinfo"
   },
-  "references": []
+  "references": [
+    {
+      "path": "./../../connections/host-methods/tsconfig.build.json"
+    },
+    {
+      "path": "./../../util/shared/tsconfig.build.json"
+    }
+  ]
 }

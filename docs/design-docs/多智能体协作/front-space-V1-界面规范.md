@@ -473,7 +473,7 @@ demo 的 CSS 里写了没用到的动画（箭头绘制、胶囊抖动、`.growi
 | 新建会话 | 全局 Agent 列表；新建会话入参 `agentId` | `AgentRecord`；`SessionCreateInput.agentId`（接口层新增） |
 | 新建 Space | 名字、说明、工作目录、成员 id 列表 | `SpaceCreateInput`（`name`、`instructions`、`workDir`、`memberAgentIds`） |
 | Space 详情、标签栏、成员面板 | Space 记录；协调 Agent 的会话 id、模型和状态；成员的名字、说明、头像、是否局部、状态、来信数 | `SpaceDetail`（`space`、`coordinator`、`members`）、`SpaceRecord`（`coordinator.sessionId`、`coordinator.model`、`instructions`、`workDir`、`state`）、`SpaceMemberView`（`status`、`pendingInbox`、`local`、`sessionId`、`agentId`、`worktree`）、`MemberStatus` |
-| 实时事件 | 变化推送 | `SpaceChange`（`space-changed`、`members-changed`、`member-status`、`board-changed`、`message`、`subscription`、`keep-suggested`）；名册变化 `RosterChange` |
+| 实时事件 | 变化推送 | `SpaceChange`（`space-changed`、`members-changed`、`member-status`、`board-changed`、`library-changed`、`message`、`subscription`、`keep-suggested`）；名册变化 `RosterChange` |
 | 看过了 | 用户打开标签时通知后端 | `SpaceService.markViewed(sessionId)`（接口上新增） |
 | 协调对话：信、结果、外部 | 流水一行：发送方、接收方、时间、前 80 字、结局、事件 id；结果通知的失败原因、名下未完成任务 | `SpaceMessageIndexEntry`（`kind`、`from`、`to`、`preview`、`outcome`、`eventId`）、`SpaceParty`、`SpaceResultNotice`（`outcome`、`failure`、`openTasks`）、`SpaceResultOutcome` |
 | 协调对话：外部事件、对外回复 | 发送人、订阅、能否回复、回复阶段和错误 | `ExternalEvent`（`sender`、`subscriptionIds`）、`ExternalEventRecord`（`stage`、`error`）、`SubscriptionChange`（`reply`）、`SourceDefinition.supportsReply`、`SubscriptionRecord.replyAllowed` |

@@ -1,6 +1,8 @@
+import { setup } from "./peer-fixture.js";
 import { readFile, stat, writeFile } from "node:fs/promises";
 import { homePath } from "@actspace/shared";
 import { MainAgentInbox } from "@actspace/agent";
+import { TaskLedger } from "@actspace/agent-service";
 import { commitWorktree, ensureRepo, harnessPaths, mergeEdit, runGit, startEdit, syncWithMain } from "@actspace/harness-repo";
 import { describe, expect, it, vi } from "vitest";
 import { begin, coreEvent, finish, fixture, fakeSession, event } from "./helpers.js";
@@ -50,7 +52,7 @@ describe("Space membership and durable messages", () => {
     await f.service.addMember(s.id, { agentId: other.id, addedBy: "user" });
     expect((await f.service.get(s.id))?.members).toHaveLength(2);
   });
-  it("opens a cold Worker, prepares its own model, persists and wakes; a busy Worker stays in its Run", async () => {
+  it("opens a cold Worker, leaves model selection to the scheduler, persists and wakes; a busy Worker stays in its Run", async () => {
     const f = await fixture(),
       s = f.detail.space,
       id = s.members[0].sessionId;
@@ -64,7 +66,7 @@ describe("Space membership and durable messages", () => {
     };
     await f.service.deliver(request);
     expect(f.opened).toEqual([id]);
-    expect(f.models.get(id)).toEqual(f.agent.model);
+    expect(f.models.has(id)).toBe(false);
     expect(f.runs.get(id)).toBe(1);
     const inbox = new MainAgentInbox(f.handles.get(id)!.session);
     expect(inbox.pending()[0]).toMatchObject({
@@ -270,9 +272,32 @@ describe("Space membership and durable messages", () => {
         }),
       ).rejects.toMatchObject({ code: "ARCHIVED" });
       await expect(f.service.restore(id)).rejects.toMatchObject({ code: "CONFLICT" });
+      const writes = subscriptions.setSpaceArchived.mock.calls.length;
+      await expect(f.service.archive(id)).rejects.toMatchObject({ code: "CONFLICT" });
+      expect(subscriptions.setSpaceArchived).toHaveBeenCalledTimes(writes);
     });
     await f.service.delete(id);
     expect(subscriptions.forgetSpace).toHaveBeenCalledOnce();
+  });
+  it.each(["before", "after"])("restores the actual proposal count when deletion fails %s publication", async when => {
+    let published = false;
+    const subscriptions = {
+      setSpaceArchived: vi.fn(async () => {}),
+      forgetSpace: async () => {
+        published = when === "after";
+        throw Error(published ? "event unlink denied" : "publication denied");
+      },
+      observe: vi.fn(() => () => {}),
+      listProposals: async (spaceId: string) => published ? [] : [{
+        id: "prp_one", source: "webhook", reason: "test", spaceId, proposedAt: new Date().toISOString(), status: "pending" as const,
+      }],
+    };
+    const f = await fixture({ subscriptions: () => subscriptions });
+    const id = f.detail.space.id;
+    expect((await f.service.list())[0]?.awaitingDecision).toBe(1);
+    await expect(f.service.delete(id)).rejects.toThrow(/denied/);
+    await f.service.restore(id);
+    expect((await f.service.list())[0]?.awaitingDecision).toBe(published ? 0 : 1);
   });
   it("rejects strangers and resumes mutations after a rejected operation", async () => {
     const f = await fixture(),
@@ -317,7 +342,7 @@ describe("Worker lifecycle", () => {
     await finish(session, run, "completed");
     await f.service.sessionChanged(id);
     expect(await status()).toMatchObject({ status: "has-result" });
-    f.service.markViewed(id);
+    f.service.markViewed(s.id, id);
     await vi.waitFor(async () => expect(await status()).toMatchObject({ status: "idle" }));
     run = await begin(session);
     await finish(session, run, "failed");
@@ -411,7 +436,68 @@ describe("Worker lifecycle", () => {
     await f.service.sessionChanged(session.header.sessionId);
     expect((await f.service.messages(s.id)).entries).toHaveLength(1);
   });
-  it("scans unread mail on restart, notifies interrupted Runs without replaying their tasks", async () => {
+  it("admits only durably bound visiting workers on submit and reopen", async () => {
+    const f = await setup();
+    const binding = { memberId:"member", ownerHostId:"h1", hostId:"owner", agentId:"agt_main", spaceId:"remote", pairingId:"pair" };
+    vi.spyOn(f.calls,"admit").mockImplementation((b, id) => b === binding && id === "bound");
+    for (const service of [f.service, await f.reopen()]) {
+      const ref = { spaceId: "remote", role: "worker", binding } as const;
+      expect(await service.admission("bound", ref)).toEqual({ ok: true });
+      expect(await service.admission("forged", ref)).toMatchObject({ ok: false });
+      expect(await service.admission("bound", { ...ref, role: "coordinator" })).toMatchObject({ ok: false });
+      expect(await service.admission("bound", { ...ref, spaceId: "different" })).toMatchObject({ ok: false });
+    }
+  });
+
+  it("keeps one interruption result when the continuation finishes before the coordinator reads it", async () => {
+    const f = await fixture();
+    const space = f.detail.space, sessionId = space.members[0].sessionId;
+    const session = f.handles.get(sessionId)!.session;
+    let runId = await begin(session);
+    await finish(session, runId, "interrupted", { reason: "interrupted" });
+    await f.service.recoverMember(session);
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      const taskId = "resume-" + attempt;
+      await event(session, "plugin/actspace.agent-service/task", { sessionId, taskId, runId, op: "restart",
+        continuationOf: "previous", submissionId: "restart:" + runId, messageId: "notice:" + runId, attempt });
+      runId = crypto.randomUUID();
+      await event(session, "plugin/actspace.agent-service/run", { sessionId, runId, taskId, op: "start" });
+      await finish(session, runId, attempt === 1 ? "interrupted" : "completed");
+      await f.service.sessionChanged(sessionId);
+    }
+    expect((await f.service.messages(space.id)).entries.filter(e => e.kind === "result").map(e => e.outcome)).toEqual(["interrupted", "done"]);
+    expect(vi.mocked(f.runtime.wakeSession).mock.calls.every(([, options]) => !options?.resumePaused)).toBe(true);
+  });
+
+  it.each(["completed", "failed", "cancelled"] as const)("delivers %s exactly once after the coordinator read the interruption", async outcome => {
+    const f = await fixture();
+    const space = f.detail.space, id = space.members[0].sessionId;
+    const session = f.handles.get(id)!.session;
+    const inbox = new MainAgentInbox(f.handles.get(space.coordinator.sessionId)!.session);
+    const ledger = await TaskLedger.open(session);
+    const harness = { harnessId: "main", generationId: "g", revision: 1 };
+    const task = await ledger.submit("first", { kind: "background-wake" });
+    await ledger.start(task.task.taskId, "first-run", harness, {});
+    await ledger.finish("first-run", "interrupted");
+    await f.service.recoverMember(session);
+    const [notice] = await inbox.claim();
+    expect(String(notice.content)).toContain("被打断");
+    await f.service.recoverMember(session);
+    expect(inbox.pending()).toEqual([]);
+    await ledger.restart();
+    await ledger.start(ledger.snapshot().queue[0], "second-run", harness, {});
+    await ledger.finish("second-run", outcome, { finalText: "final-reply", error: "worker-error" });
+    await Promise.all([f.service.sessionChanged(id), f.service.sessionChanged(id)]);
+    const expected = outcome === "completed" ? "done" : outcome === "cancelled" ? "stopped" : "failed";
+    expect((await f.service.messages(space.id)).entries.map(entry => entry.outcome)).toEqual(["interrupted", expected]);
+    const result = await inbox.claim();
+    expect(result).toHaveLength(1);
+    expect(String(result[0].content)).toContain("final-reply");
+    if (outcome === "failed") expect(String(result[0].content)).toContain("worker-error");
+    expect(vi.mocked(f.runtime.wakeSession).mock.calls.every(([, options]) => options?.resumePaused === false)).toBe(true);
+  });
+
+  it("lets the scheduler find unread mail and reports interrupted members exactly once", async () => {
     const f = await fixture(),
       s = f.detail.space,
       session = f.handles.get(s.members[0].sessionId)!.session;
@@ -419,13 +505,14 @@ describe("Worker lifecycle", () => {
     await new MainAgentInbox(session).enqueue("mail", undefined, { source: "agent_message", senderId: "main" });
     const next = await f.reopen();
     await next.start();
-    expect(vi.mocked(f.runtime.wakePendingSessions).mock.calls.flatMap((c) => [...c[0]])).toContain(
-      session.header.sessionId,
-    );
+    expect(f.runtime.wakePendingSessions).not.toHaveBeenCalled();
+    vi.mocked(f.runtime.wakeSession).mockClear();
+    await next.recoverMember(session);
+    await next.recoverMember(session);
+    expect(vi.mocked(f.runtime.wakeSession).mock.calls.map(([id, options]) => [id, options?.resumePaused]))
+      .toEqual([[s.coordinator.sessionId, false], [s.coordinator.sessionId, false]]);
     expect((await next.messages(s.id)).entries.filter((e) => e.outcome === "interrupted")).toHaveLength(1);
-    expect(f.runtime.wakeSession).toHaveBeenCalledWith(
-      session.header.sessionId,
-      expect.objectContaining({ resumePaused: true, prepare: expect.any(Function) }),
-    );
+    expect(vi.mocked(f.runtime.wakeSession).mock.calls.map(([id]) => id)).not.toContain(session.header.sessionId);
+    expect(new MainAgentInbox(session).pending()).toHaveLength(1);
   });
 });

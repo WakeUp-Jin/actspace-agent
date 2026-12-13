@@ -23,7 +23,7 @@ function ExistingTarget({ agentId, agentName }: { agentId: string; agentName?: s
   const name = lookup.status === "ready" ? lookup.agent.name : agentName ?? (missing ? DELETED_AGENT_NAME : "");
   return (
     <span className="inline-flex min-w-0 items-center gap-1 text-text-muted">
-      {lookup.status === "loading" ? null : <AgentAvatar id={agentId} avatar={lookup.agent?.avatar ?? null} size={16} local={lookup.agent ? lookup.agent.scope !== "global" : false} deleted={missing} />}
+      {lookup.status === "loading" || lookup.status === "unreadable" ? null : <AgentAvatar id={agentId} avatar={lookup.agent?.avatar ?? null} size={16} local={lookup.agent ? lookup.agent.scope !== "global" : false} deleted={missing} />}
       <span className="truncate">{name}</span>
     </span>
   );

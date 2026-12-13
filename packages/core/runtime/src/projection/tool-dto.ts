@@ -1,4 +1,4 @@
-import type { RuntimeJsonValue } from "@actspace/shared/runtime-v2";
+import { handCallTarget, handResultOrigin, TOOL_RECOVERY_SUMMARY, type RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import type {
   RuntimeToolArgsSummary,
   RuntimeToolDetailBlock,
@@ -7,10 +7,8 @@ import type {
   RuntimeToolRendererHint,
   RuntimeToolView,
 } from "@actspace/shared/runtime-v2/projection";
-import type { HandOrigin } from "@actspace/shared/host-protocol";
 import type { SessionEventEnvelopeV1 } from "@actspace/session-journal";
-import type { ToolExecutionResult } from "@actspace/tool-runtime";
-import type { ToolDetailBlock, ToolModelOutputBlock } from "@actspace/tool-runtime";
+import type { ToolDetailBlock, ToolExecutionResult, ToolModelOutputBlock } from "@actspace/tool-runtime";
 import { projectUnknownArtifact } from "./artifact.js";
 import { redactProjectionText, redactProjectionValue, truncate } from "./redaction.js";
 
@@ -40,43 +38,23 @@ export function createArgsSummary(args: RuntimeJsonValue): RuntimeToolArgsSummar
   return Object.freeze({ text: truncate(text, 1200), fields: Object.freeze(fields) });
 }
 
-/** Plugin id of the desktop's remote-hand proxy tools (`@actspace/tool-remote-hand`); their names are `<prefix>__<tool>`. */
-const REMOTE_HAND_PLUGIN_ID = "actspace.tool-remote-hand";
-
-/**
- * Where a call ran. A running call only has its name, so the server is its name prefix; a finished one carries the exact
- * `{ serverId, serverName, tool }` in an `origin` detail block, which wins.
- */
-function originFromIdentity(identity: ToolProjectionIdentity): HandOrigin | undefined {
-  if (identity.pluginId !== REMOTE_HAND_PLUGIN_ID) return undefined;
-  const at = identity.name.indexOf("__");
-  if (at <= 0 || at + 2 >= identity.name.length) return undefined;
-  const prefix = identity.name.slice(0, at);
-  return Object.freeze({ serverId: prefix, serverName: prefix, tool: identity.name.slice(at + 2) });
-}
-
 /** Failure codes of a connected server's call that mean "refused" (`tool-remote-hand` execute.ts). */
 const REMOTE_DENIAL_CODES: ReadonlySet<string> = new Set(["APPROVAL_DENIED", "POLICY_DENIED"]);
 
-function originFromDetail(detail: readonly ToolDetailBlock[]): HandOrigin | undefined {
-  const block = detail.find(item => item.label === "origin");
-  const value = block?.value;
-  if (!isRecord(value) || typeof value.serverId !== "string" || typeof value.serverName !== "string" || typeof value.tool !== "string") return undefined;
-  return Object.freeze({ serverId: value.serverId, serverName: redactProjectionText(value.serverName, 160), tool: value.tool });
-}
-
 export function createRunningToolView(identity: ToolProjectionIdentity, event: SessionEventEnvelopeV1, args: RuntimeJsonValue, renderer: RuntimeToolRendererHint | null = null): RuntimeToolView {
-  const origin = originFromIdentity(identity);
+  const target = handCallTarget(identity.name, args);
+  const origin = target && Object.freeze({ serverId: "", serverName: redactProjectionText(target.server, 160), tool: redactProjectionText(target.tool, 240) });
   return Object.freeze({
     kind: "tool",
     schemaVersion: 1,
     ...identity,
+    name: origin?.tool ?? identity.name,
     state: "running",
     phase: "queued",
     startedAt: event.time,
     finishedAt: null,
     durationMs: null,
-    argsSummary: createArgsSummary(args),
+    argsSummary: createArgsSummary(target && isRecord(args) ? args.args ?? {} : args),
     modelOutput: null,
     summary: "Tool call is in progress.",
     detail: Object.freeze([]),
@@ -89,11 +67,10 @@ export function createRunningToolView(identity: ToolProjectionIdentity, event: S
 
 export function completeToolView(previous: RuntimeToolView, result: ToolExecutionResult, finishedAt: string, renderer: RuntimeToolRendererHint | null = previous.renderer): RuntimeToolView {
   const failure = result.status === "outcome-unknown" || result.failure !== undefined ? toFailure(result) : null;
-  const reported = originFromDetail(result.detail);
-  const origin = reported ?? previous.origin;
+  const reported = previous.origin && handResultOrigin("remote_hand", result.detail);
+  const origin = reported ? Object.freeze({ ...reported, serverName: redactProjectionText(reported.serverName, 160), tool: redactProjectionText(reported.tool, 240) }) : previous.origin;
   // A refusal on a connected server ends as `failed` in the Tool Runtime (an executor cannot return `denied`); it is projected as denied, like a local one.
-  const state = result.status === "outcome-unknown" ? "failed"
-    : result.status === "failed" && origin !== undefined && REMOTE_DENIAL_CODES.has(result.failure?.code ?? "") ? "denied"
+  const state = result.status === "failed" && origin !== undefined && REMOTE_DENIAL_CODES.has(result.failure?.code ?? "") ? "denied"
     : result.status;
   return Object.freeze({
     ...previous,
@@ -105,7 +82,7 @@ export function completeToolView(previous: RuntimeToolView, result: ToolExecutio
     finishedAt,
     durationMs: duration(previous.startedAt, finishedAt),
     modelOutput: Object.freeze(result.modelOutput.map(toModelOutput)),
-    summary: redactProjectionText(result.summary),
+    summary: state === "outcome-unknown" ? TOOL_RECOVERY_SUMMARY[state] : redactProjectionText(result.summary),
     detail: Object.freeze((reported === undefined ? result.detail : result.detail.filter(block => block.label !== "origin")).map(toDetail)),
     artifacts: Object.freeze(result.artifacts.map((artifact) => projectUnknownArtifact(artifact)).filter((artifact): artifact is NonNullable<typeof artifact> => artifact !== null)),
     failure,
@@ -125,7 +102,8 @@ export function projectFailure(status: "denied" | "aborted" | "failed" | "outcom
 }
 
 function toFailure(result: ToolExecutionResult): RuntimeToolFailure {
-  return projectFailure(result.status === "outcome-unknown" ? "outcome-unknown" : "failed", result.failure?.message ?? "Tool outcome is unknown.", result.failure?.code);
+  if (result.status === "outcome-unknown") return projectFailure(result.status, TOOL_RECOVERY_SUMMARY[result.status], result.failure?.code);
+  return projectFailure("failed", result.failure?.message ?? "工具执行失败", result.failure?.code);
 }
 
 function toModelOutput(block: ToolModelOutputBlock): RuntimeToolModelOutputBlock {

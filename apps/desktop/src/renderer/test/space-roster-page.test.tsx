@@ -119,6 +119,22 @@ describe("详情", () => {
     expect(within(dialog).getByRole("button", { name: "删除" })).toBeDisabled();
   });
 
+  it("名下有运行、排队或待续的会话时说明原因并禁用删除", async () => {
+    const deleteAgent = vi.fn(() => Promise.resolve({ ok: true }));
+    setupBridge({
+      "agents.previewDelete": () => Promise.resolve({ ok: true, value: { spaces: [], sessionCount: 3, busySessionIds: ["ses_a", "ses_b"] } }),
+      "agents.delete": deleteAgent,
+    }, "space");
+    const user = userEvent.setup();
+    render(<Harness initial="agt_fe" />);
+    await user.click(await screen.findByRole("button", { name: "删除" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(await within(dialog).findByText(/2 条会话正在运行、排队或等待续跑/)).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "删除" })).toBeDisabled();
+    await user.click(within(dialog).getByRole("button", { name: "删除" }));
+    expect(deleteAgent).not.toHaveBeenCalled();
+  });
+
   it("删除成功后回到名册列表", async () => {
     setupBridge({}, "space");
     const user = userEvent.setup();

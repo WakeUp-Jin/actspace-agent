@@ -1,25 +1,22 @@
 # @actspace/tool-space-remote
 
-服务器上的 Space 成员工具（设计见 `docs/design-docs/多智能体协作/agent-space-服务器Agent.md` 第 7、8、9 节）。
+服务器上来访的 Space 成员使用的工具。设计见 [服务边界 V2-04 第 5 节](../../../docs/design-docs/架构优化/服务边界-V2-04-Space成员和审批.md)。
 
-公开入口：`.`、`./manifest`、`./plugin`。
-
-## 做什么
+公开入口包括 `.`、`./manifest` 和 `./plugin`。
 
 | 能力 | 入口 |
 | --- | --- |
-| 四个工具：`message_agents`、`board_read`、`board_update`（经电脑的 `space.message`、`space.board`、`space.boardUpdate`）和 `send_file`（先在工作区里做快照，再电脑调用 `space.receiveFile`，等待时间按文件大小放宽：60 秒加每 MiB 5 秒） | `tools.ts` |
-| 上下文源：文件头带 `space`（角色 `worker`）的会话才有这四个工具，别的会话把同名工具滤掉；把这一轮 `spaceContext.system` 接在系统提示后，`notices` 作为补充 | `context.ts`、`gate.ts` |
-| Host 端口 `actspace.host.space-remote`（`SPACE_REMOTE_HOST_PORT_ID`）的形状：`online`、`call`、`snapshot`、`turnContext` | `port.ts` |
+| 把 `message_agents`、`board_read`、`board_update` 和 `send_file` 转成 `member.message`、`board.read`、`board.update` 和 `file.send` 请求 | `tools.ts` |
+| 核对当前任务、来访 Worker 和 Space 编号，从本轮调用的成员信息、看板通知生成提示词 | `context.ts`、`gate.ts` |
+| 声明 Host 端口 `actspace.host.space-remote` 的 `online`、`call`、`snapshot` 和运行会话视图 | `port.ts` |
 
 ## 规则
 
-- 名字、说明、参数不在这里写，取自 `@actspace/tool-space/definitions`，和本机 Worker 同一份；这里只替换执行。
-- 权限在电脑那头检查（成员只能改自己任务的状态、归档的 Space 不能操作）；这里只核对会话文件头，不信模型传来的身份。这些工具不要审批。
-- 电脑不在线、没有回应用固定句子（`SEND_FILE_RESULTS`）回给模型；电脑回的错误原样转给模型。
-- 没有这个 Host 端口（桌面端）什么也不登记，本机成员用 `tool-space`。服务器的种子照常装 `tool-space`（`space-tools`）：看到同一个 Host 端口时它只登记 `session_history`，四个 Space 工具归这里，两边不重名。
-- 电脑回 `space.receiveFile` 的结果可以是库里的路径字符串，或带 `path` 的对象；工具把它接在「已发到电脑，在库里。」后面。
+- 工具名、说明和参数统一来自 `@actspace/tool-space/definitions`。`tool-space` 负责登记工具名，本机成员优先使用本机服务。未提供 Host 端口时，`tools.space.visitors` 查询不到执行器，上下文源不写入内容。
+- 执行时按会话和当前运行编号取得原调用与绑定，核对会话头。排队中的下一条任务不会改变回程。Space 所在服务按认证来路、绑定、原调用和执行会话检查权限。
+- 对方离线时发信进入发件箱，返回「对方不在线，已排队」。看板和文件立即失败。请求号由执行会话、原调用、运行和工具调用编号生成。
+- 发文件前在执行工作区做快照。只在这次交付期间允许对端分块读该快照。确认丢失时查原交付编号，收到收据后再把库路径报告给模型。
 
 ## 测试
 
-`pnpm --filter @actspace/tool-space-remote test`：工具名与定义一致、转发的方法和会话、非成员会话拒绝、不在线和超时的固定句子、`send_file` 的快照与等待时间、上下文源按会话给工具和系统段；与 `tool-space` 同装时四个工具各一份、`session_history` 在（`seed-coexistence.test.ts`）。
+`pnpm --filter @actspace/tool-space-remote test` 覆盖执行器、路由、提示词和插件共存。构建相关包后，`node --test scripts/test/v2-member-tools.test.mjs` 用两端回环服务核对四个工具、双向文件、断点续传、丢确认和离线信重投。

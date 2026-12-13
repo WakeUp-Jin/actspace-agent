@@ -6,6 +6,7 @@ import { afterEach, vi } from "vitest";
 import { AgentRoster } from "@actspace/roster";
 import { createBoardSkeleton } from "@actspace/space-board";
 import type { SessionHandle } from "@actspace/session-persistence";
+import { createCoreCodecRegistry, defaultSessionProvenance, SessionEventValidator, type SessionEventCandidateV1 } from "@actspace/session-journal";
 import type { SessionOwnershipInput } from "@actspace/shared";
 import { coreEvent, type RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import { SpaceManager, type SpaceOptions } from "../service.js";
@@ -17,12 +18,13 @@ afterEach(async () => {
   vi.useRealTimers();
   for (const close of cleanup.splice(0).reverse()) await close();
 });
-export function fakeSession(id: string, ownership: SessionOwnershipInput = {}) {
+export function fakeSession(id: string, ownership: SessionOwnershipInput = {}, cwd?: string) {
   const reads = { events: 0, full: 0 };
   const events: Array<{ type: string; data: unknown; seq: number; at: string; time: string }> = [];
   const projections = new Map<symbol, { through: number; value: unknown }>();
+  const inboxKey = Symbol("fixture-inbox");
   const session = {
-    header: { sessionId: id, space: ownership.space },
+    header: { sessionId: id, space: ownership.space, cwd },
     ownerAgentId: ownership.agentId,
     get lastSeq() {
       return events.length;
@@ -31,6 +33,17 @@ export function fakeSession(id: string, ownership: SessionOwnershipInput = {}) {
       return events.length;
     },
     journal: {
+      claimableInboxMessageIds(target: "next-step" | "next-turn"): readonly string[] {
+        // The fixture numbers events from one. Rebase both sequence and citations for the real validator.
+        const validator = this.project(inboxKey, () => new SessionEventValidator(createCoreCodecRegistry()),
+          (state, event: SessionEventCandidateV1 & { seq: number; time: string }) => {
+            const provenance = event.provenance ?? defaultSessionProvenance();
+            state.append([{ ...event, recordKind: "event", criticality: "required", seq: event.seq - 1,
+              provenance: { ...provenance, sourceEventSeqs: provenance.sourceEventSeqs.map(seq => seq - 1) } }]);
+            return state;
+          });
+        return validator.claimableInboxMessageIds(target);
+      },
       readEvents: () => {
         reads.full += events.length;
         return events;
@@ -66,7 +79,7 @@ export function fakeSession(id: string, ownership: SessionOwnershipInput = {}) {
   };
   return { session: session as unknown as SessionHandle, events, reads, raw: session };
 }
-export async function fixture(options: Pick<SpaceOptions, "subscriptions" | "worktrees" | "onNote" | "board" | "defaultWorkDir" | "servers"> = {}) {
+export async function fixture(options: Partial<Pick<SpaceOptions, "subscriptions" | "worktrees" | "onNote" | "board" | "defaultWorkDir" | "connections">> = {}) {
   const root = await mkdtemp(join(tmpdir(), "space-e-"));
   cleanup.push(() => rm(root, { force: true, recursive: true }));
   // Like the roster plugin: promote asks the live Space service about the Agent's Space.
@@ -85,9 +98,9 @@ export async function fixture(options: Pick<SpaceOptions, "subscriptions" | "wor
     modes = new Map<string, string>(),
     failPermission = new Set<string>();
   const runtime: SpaceRuntimePort = {
-    create: vi.fn(async (_cwd, ownership, _worktree) => {
+    create: vi.fn(async (cwd, ownership, _worktree) => {
       const id = randomUUID();
-      handles.set(id, fakeSession(id, ownership));
+      handles.set(id, fakeSession(id, ownership, cwd));
       return id;
     }),
     open: vi.fn(async (id) => {
@@ -113,13 +126,20 @@ export async function fixture(options: Pick<SpaceOptions, "subscriptions" | "wor
         holds.delete(id);
       };
     }),
+    stopRun: vi.fn(async (id, runId) => {
+      if (!running.delete(id)) return false;
+      await finish(handles.get(id)!.session, runId, "cancelled");
+      return true;
+    }),
     stop: vi.fn(async (id) => {
       running.delete(id);
     }),
     archive: vi.fn(async (id) => {
       archived.add(id);
     }),
-    workspace: vi.fn(async () => {}),
+    workspace: vi.fn(async (id, workspaceRoot) => {
+      await event(handles.get(id)!.session, "session/workspace-set", { workspaceRoot });
+    }),
     setPermissionMode: vi.fn(async (id, mode) => {
       if (failPermission.has(id)) throw new Error(`permission switch failed: ${id}`);
       // Like the real application: a held session (archived Space) is busy; the same mode is a no-op.
@@ -132,6 +152,7 @@ export async function fixture(options: Pick<SpaceOptions, "subscriptions" | "wor
   const errors: unknown[] = [];
   const service = new SpaceManager({
     dataRoot: root,
+    defaultWorkDir: root,
     roster,
     board,
     runtime: () => runtime,
@@ -170,6 +191,7 @@ export async function fixture(options: Pick<SpaceOptions, "subscriptions" | "wor
       await service.dispose();
       const next = new SpaceManager({
         dataRoot: root,
+        defaultWorkDir: root,
         roster,
         board,
         runtime: () => runtime,

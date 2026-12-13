@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { PendingApprovalInfo, RuntimeStreamEvent, SessionRecord } from "@actspace/shared";
@@ -193,3 +193,77 @@ for (const tool of [
     await waitFor(() => expect(screen.queryByRole("button", { name: tool.allow })).not.toBeInTheDocument());
   });
 }
+
+// 窗口必改 07：同一轮的实时 run（切走时错过了审批事件）也要把仍在等的审批挂回卡片；答过的请求号不会被旧结果带回。
+it("attaches a still-pending approval to a live-started run of the same runId", async () => {
+  const f = fixture(true);
+  await screen.findByLabelText("停止 Agent");
+  f.emit({ type: "agent_run_started" });
+  expect(screen.queryByRole("button", { name: "拒绝" })).not.toBeInTheDocument();
+  f.setPending([{ requestId: "late-approval", toolName: "read_file", reason: "outside workspace", summary: "Read fixture", createdAt: Date.now(), expiresAt: Date.now() + 60_000,
+    recovery: { agentRunId: "live-run", toolCallId: "late-call", preview: { kind: "read", filePath: "/tmp/fixture.txt", displayText: "Read fixture" } } }]);
+  // 任何一次审批相关事件都会按会话重读待答列表。
+  f.emit({ type: "tool_approval_resolved", toolCallId: "other-call", requestId: "other-approval", decision: "once" });
+  const reject = await screen.findByRole("button", { name: "拒绝" });
+  await userEvent.click(reject);
+  expect(f.decide).toHaveBeenCalledWith({ requestId: "late-approval", decision: "deny" });
+});
+
+it("a request already resolved in this window is not put back by a slower pending list", async () => {
+  const f = fixture(true);
+  await screen.findByLabelText("停止 Agent");
+  f.emit({ type: "agent_run_started" });
+  const stale = { requestId: "done-approval", toolName: "read_file", reason: "outside workspace", summary: "Read fixture", createdAt: Date.now(), expiresAt: Date.now() + 60_000,
+    recovery: { agentRunId: "live-run", toolCallId: "done-call", preview: { kind: "read" as const, filePath: "/tmp/fixture.txt", displayText: "Read fixture" } } };
+  f.emit({ type: "tool_approval_resolved", toolCallId: "done-call", requestId: "done-approval", decision: "once" });
+  f.setPending([stale]);
+  f.emit({ type: "tool_approval_resolved", toolCallId: "other-call", requestId: "other-approval", decision: "once" });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });
+  expect(screen.queryByRole("button", { name: "拒绝" })).not.toBeInTheDocument();
+});
+
+// 窗口第二轮必改 1：同一轮的重订阅重置（recoveredReset）不能把刚挂回的审批卡抹掉；查询和重置谁先到都成立。
+describe("pending approval across a same-run observation reset", () => {
+  it("query first, then reset: the restored card survives even while the re-query is still in flight", async () => {
+    const f = fixture();
+    await screen.findByRole("button", { name: "拒绝" });
+    // 重置之后的那次重读还没回来：卡只能靠重置前带过去。
+    overrideBridge({ "approvals.listPending": vi.fn(() => new Promise<PendingApprovalInfo[]>(() => undefined)) });
+    f.emit({ type: "agent_run_started", recoveredReset: true });
+    expect(screen.getByRole("button", { name: "拒绝" })).toBeInTheDocument();
+    // 主进程不会再推 required：卡仍可答，且按请求号只有一张。
+    expect(screen.getAllByRole("button", { name: "拒绝" })).toHaveLength(1);
+    await userEvent.click(screen.getByRole("button", { name: "拒绝" }));
+    expect(f.decide).toHaveBeenCalledWith({ requestId: "live-approval", decision: "deny" });
+  });
+
+  it("reset first, then the query lands: the card is attached once", async () => {
+    const f = fixture(true);
+    await screen.findByLabelText("停止 Agent");
+    f.setPending([{ requestId: "late-approval", toolName: "read_file", reason: "outside workspace", summary: "Read fixture", createdAt: Date.now(), expiresAt: Date.now() + 60_000,
+      recovery: { agentRunId: "live-run", toolCallId: "late-call", preview: { kind: "read", filePath: "/tmp/fixture.txt", displayText: "Read fixture" } } }]);
+    f.emit({ type: "agent_run_started", recoveredReset: true });
+    await screen.findByRole("button", { name: "拒绝" });
+    expect(screen.getAllByRole("button", { name: "拒绝" })).toHaveLength(1);
+    // 再来一次重置：仍是一张。
+    f.emit({ type: "agent_run_started", recoveredReset: true });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });
+    expect(screen.getAllByRole("button", { name: "拒绝" })).toHaveLength(1);
+  });
+
+  it("an answered, expired or other-run request does not come back through a reset", async () => {
+    const f = fixture();
+    await screen.findByRole("button", { name: "拒绝" });
+    await userEvent.click(screen.getByRole("button", { name: "拒绝" }));
+    f.clear();
+    f.emit({ type: "tool_approval_resolved", toolCallId: "live-call", requestId: "live-approval", decision: "deny" });
+    f.emit({ type: "agent_run_started", recoveredReset: true });
+    f.setPending([
+      { requestId: "expired", toolName: "read_file", reason: "", summary: "", createdAt: 1, expiresAt: Date.now() - 1000, recovery: { agentRunId: "live-run", toolCallId: "c-expired", preview: { kind: "read", filePath: "/tmp/a", displayText: "a" } } },
+      { requestId: "other-run", toolName: "read_file", reason: "", summary: "", createdAt: 1, expiresAt: Date.now() + 60_000, recovery: { agentRunId: "another-run", toolCallId: "c-other", preview: { kind: "read", filePath: "/tmp/b", displayText: "b" } } },
+    ]);
+    f.emit({ type: "tool_approval_resolved", toolCallId: "x", requestId: "x", decision: "once" });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });
+    expect(screen.queryByRole("button", { name: "拒绝" })).not.toBeInTheDocument();
+  });
+});

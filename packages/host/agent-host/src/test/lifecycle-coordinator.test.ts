@@ -45,7 +45,9 @@ it("blocked recovery stays diagnosable and can stop without executable capabilit
   const r = runtime({ recovery: () => ({ blocked: "bad artifact", instances: [] }), application: { listSessions: async () => { throw new Error("locked"); } } as unknown as HostRuntime["application"] });
   const host = new HostLifecycle(r, { shutdown: r.shutdown, beforeShutdown: async () => {}, close: async () => {}, onState: () => {} });
   expect(host.state()).toBe("blocked");
-  expect(await host.diagnostics()).toMatchObject({ diagnostics: [{ component: "harness-recovery", reason: "bad artifact" }, { component: "session-list" }] });
+  const result = await host.diagnostics();
+  expect(result).toMatchObject({ diagnostics: [{ component: "harness-recovery", reason: "插件组合未能就绪" }, { component: "session-list" }] });
+  expect(JSON.stringify(result)).not.toContain("bad artifact");
   await host.stop(); expect(r.shutdown).toHaveBeenCalledTimes(1);
 });
 it("releases transport after shutdown failure and retains both errors", async () => {

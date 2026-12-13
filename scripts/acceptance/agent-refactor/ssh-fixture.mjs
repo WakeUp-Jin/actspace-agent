@@ -18,11 +18,12 @@ async function port() { const s = createServer(); s.listen(0, '127.0.0.1'); awai
 let stopping;
 function stop() { return stopping ??= (async () => { for (const child of children) if (child.exitCode === null && child.signalCode === null) { const done = once(child, 'exit'); child.kill('SIGTERM'); await Promise.race([done, pause(3000)]); if (child.exitCode === null && child.signalCode === null) { child.kill('SIGKILL'); await done; } } })(); }
 process.once('SIGTERM', () => void stop()); process.once('SIGINT', () => void stop());
-async function start(command, args, logName) { const log = await open(join(root, logName), 'a', 0o600); const child = spawn(command, args, { cwd: repo, env: { ...process.env, ACTSPACE_FIXTURE_KEY: 'synthetic-host-credential' }, stdio: ['ignore', log.fd, log.fd] }); children.push(child); await log.close(); return child; }
+async function start(command, args, logName) { const log = await open(join(root, logName), 'a', 0o600); const child = spawn(command, args, { cwd: repo, env: { ...process.env }, stdio: ['ignore', log.fd, log.fd] }); children.push(child); await log.close(); return child; }
 try {
   const hostPort = await port(), sshPort = await port(), workspace = join(root, 'workspace'); await mkdir(workspace);
   const hostConfig = join(root, 'host.json');
-  await writeFile(hostConfig, JSON.stringify({ schemaVersion: 1, dataRoot: join(root, 'host-data'), listen: { address: '127.0.0.1', port: hostPort }, allowedOrigins: [], workspaces: [{ id: 'fixture', name: 'SSH Fixture', path: workspace }], providers: [{ id: 'fixture', type: 'openai-completions', baseUrl: provider, keyEnv: 'ACTSPACE_FIXTURE_KEY', models: ['fixture-main'] }], defaultModel: 'fixture/fixture-main' }), { mode: 0o600 });
+  await writeFile(hostConfig, JSON.stringify({ schemaVersion: 1, dataRoot: join(root, 'host-data'), listen: { address: '127.0.0.1', port: hostPort }, allowedOrigins: [], workspaces: [{ id: 'fixture', name: 'SSH Fixture', path: workspace }]}), { mode: 0o600 });
+  await exec(process.execPath, [join(repo, "apps/cli/dist/cli.js"), "model", "add", "--config", hostConfig, "--provider", "fixture", "--type", "openai-completions", "--base-url", provider, "--model", "fixture-main", "--key", "fixture-only"]);
   const host = await start(process.execPath, [join(repo, 'apps/cli/dist/cli.js'), 'host', 'serve', '--config', hostConfig], 'host.log');
   let ready = false;
   for (let i = 0; i < 150; i++) { if (host.exitCode !== null) throw new Error('Host exited; inspect fixture host.log'); if ((await readFile(join(root, 'host.log'), 'utf8')).includes('"state":"ready"')) { ready = true; break; } await pause(100); }

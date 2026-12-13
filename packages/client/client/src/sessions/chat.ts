@@ -1,4 +1,4 @@
-import { toolPreview } from "./tool-card.js";
+import { approvalFileArgs, recoveryOutcome, toolPreview } from "./tool-card.js";
 import { foldSubagentList, subagentListChildrenWithoutModel } from "./subagent-list.js";
 import {
   type BackgroundNotice,
@@ -14,7 +14,7 @@ import {
   usageActivityCost,
   usageActivityTokens,
 } from "@actspace/shared";
-import { foldSubagentTree, lastActivationModel, surfaceNode, type SessionSurfaceNodeV1, type RuntimeJsonValue, type RuntimeSessionSnapshot, type RuntimeToolView, type SubagentView } from "@actspace/shared/runtime-v2";
+import { foldSubagentTree, lastActivationModel, surfaceNode, TOOL_RECOVERY_SUMMARY, type SessionSurfaceNodeV1, type RuntimeJsonValue, type RuntimeSessionSnapshot, type RuntimeToolView, type SubagentView } from "@actspace/shared/runtime-v2";
 import type { LiveOutputBaseline, SessionEventEnvelopeV1 } from "@actspace/shared/runtime-v2";
 import { inheritedThroughSeq } from "@actspace/shared/session-list-page";
 
@@ -135,7 +135,7 @@ export function projectChatEvents(
       if (tool?.state === "running") {
         projected.push({ ...base, id: `${eventId(event)}-running`, type: "tool_result", payload: {
           toolCallId: callId, toolName: tool.name, status: "running", ...(tool.origin ? { origin: tool.origin } : {}),
-          uiPreview: toolPreview(tool.name, tool, {}, data, index.childByCall.get(callId), snapshot.sessionId, identity.agentRunId, "running", snapshot.workspaceRoot ?? undefined, undefined, undefined, index.describeAgent),
+          uiPreview: toolPreview(tool.name, tool, {}, index.callData.get(callId), index.childByCall.get(callId), snapshot.sessionId, identity.agentRunId, "running", snapshot.workspaceRoot ?? undefined, undefined, undefined, index.describeAgent),
         } });
       }
       continue;
@@ -146,6 +146,7 @@ export function projectChatEvents(
       const tool = index.toolByCall.get(callId);
       const toolName = tool?.name ?? string(index.callData.get(callId)?.name) ?? "tool";
       const ok = event.type === "tool/result" && string(data.status) === "completed";
+      const outcome = recoveryOutcome(tool, data);
       const preview = toolPreview(toolName, tool, data, index.callData.get(callId), index.childByCall.get(callId), snapshot.sessionId, identity.agentRunId, "finished", snapshot.workspaceRoot ?? undefined, undefined, index.backgroundByCall.get(callId), index.describeAgent);
       projected.push({
         ...base,
@@ -155,9 +156,9 @@ export function projectChatEvents(
           toolCallId: callId,
           toolName,
           ...(tool?.origin ? { origin: tool.origin } : {}),
-          ok,
-          status: tool?.state === "denied" ? "denied" : string(data.status) ?? tool?.state,
-          summary: string(data.summary) ?? tool?.summary ?? (ok ? "Tool completed" : "Tool failed"),
+          ...(outcome ? {} : { ok }),
+          status: outcome ?? (tool?.state === "denied" ? "denied" : string(data.status) ?? tool?.state),
+          summary: outcome ? TOOL_RECOVERY_SUMMARY[outcome] : string(data.summary) ?? tool?.summary ?? (ok ? "Tool completed" : "Tool failed"),
           modelOutput: modelOutputText(data.modelOutput) || toolModelOutputText(tool),
           uiPreview: preview,
           artifacts: tool?.artifacts.map((artifact) => ({ type: artifact.kind === "image" ? "image" : artifact.kind === "diff" ? "diff" : "file", name: artifact.label, path: artifact.artifactId, mimeType: artifact.mimeType })) ?? [],
@@ -343,6 +344,7 @@ export function latestRequestModel(journal: readonly SessionEventEnvelopeV1[]): 
 }
 
 function buildIndex(snapshot: RuntimeSessionSnapshot, journal: readonly SessionEventEnvelopeV1[]): EventIndex {
+  const toolByCall = new Map(snapshot.tools.map(tool => [tool.callId, tool]));
   const runByTurn = new Map<string, string>(); const turnByStep = new Map<string, string>(); const runByInboxMessage = new Map<string, string>(); const turnByInboxMessage = new Map<string, string>(); const requestById = new Map<string, RequestInfo>(); const lastRequestByStep = new Map<string, string>(); const callData = new Map<string, EventRecord>(); const childByCall = new Map<string, ChildFacts>(); const backgroundByCall = new Map<string, { status: string }>(); const callByTask = new Map<string, string>();
   const turnStarts = journal
     .filter((event) => event.type === "turn/start")
@@ -378,6 +380,17 @@ function buildIndex(snapshot: RuntimeSessionSnapshot, journal: readonly SessionE
       }
     }
     const callId = string(data.callId); if (event.type === "tool/call" && callId) callData.set(callId, data);
+    // Only use matching, already-redacted approval resources in this page.
+    // Keep the logged tool_call arguments and the journal untouched.
+    if (event.type === "permission/asked" && callId && data.toolName === "remote_hand" && Array.isArray(data.resources)) {
+      const origin = toolByCall.get(callId)?.origin;
+      const source = record(data.origin);
+      const call = callData.get(callId);
+      if (origin && origin.serverId === source.serverId && origin.tool === source.tool &&
+          (!call?.agentRunId || call.agentRunId === data.agentRunId)) {
+        callData.set(callId, { ...call, args: approvalFileArgs(origin.tool, data.resources) });
+      }
+    }
     if (event.type === "delegation/requested") {
       const parentCallId = string(data.parentCallId); const presetId = string(data.presetId);
       if (parentCallId) childByCall.set(parentCallId, { childSessionId: string(data.childSessionId) ?? "", presetId: presetId ?? "unknown", status: "running" });
@@ -400,7 +413,7 @@ function buildIndex(snapshot: RuntimeSessionSnapshot, journal: readonly SessionE
     const model = lastActivationModel(view);
     childByCall.set(view.callId, { childSessionId: view.agentId, presetId: `actspace.subagent.${view.preset ?? view.kind}`, status: subagentCardStatus(view), ...(model ? { model } : {}), subagent: view });
   }
-  return { runByTurn, turnByStep, runByInboxMessage, turnByInboxMessage, requestById, lastRequestByStep, toolByCall: new Map(snapshot.tools.map((tool) => [tool.callId, tool])), callData, childByCall, backgroundByCall, describeAgent: (agentId) => tree.agents[agentId]?.description };
+  return { runByTurn, turnByStep, runByInboxMessage, turnByInboxMessage, requestById, lastRequestByStep, toolByCall, callData, childByCall, backgroundByCall, describeAgent: (agentId) => tree.agents[agentId]?.description };
 }
 
 type ChildFacts = { readonly childSessionId: string; readonly presetId: string; readonly status: string; readonly model?: string; readonly subagent?: SubagentView };

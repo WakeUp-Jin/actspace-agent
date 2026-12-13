@@ -36,7 +36,7 @@ it("shows 等你审批 in amber with an inline approval card that stays as a gra
   expect(screen.getByLabelText("消息")).toHaveAttribute("placeholder", "等待审批…");
   await userEvent.click(screen.getByRole("button", { name: "拒绝" }));
   // 审批从待审批里消失后，对话里仍保留一行「已拒绝」
-  act(() => { connection.events.accept({ subscriptionId: "sub-1", epoch: "e1", cursor: 2, value: { kind: "approvals", requests: [] } }); });
+  act(() => { connection.events.accept({ subscriptionId: "sub-1", epoch: "e1", generation: 1, sourceHostId: "h1", sourceEpoch: "e1", cursor: 2, value: { kind: "approvals", sessionId: "s1", requests: [] } }); });
   await waitFor(() => expect(screen.queryByText("需要你的审批")).toBeNull());
   expect(screen.getByText("已拒绝")).toBeVisible();
   expect(screen.getByLabelText("消息")).toHaveAttribute("placeholder", "告诉 Agent 应该怎么做…");

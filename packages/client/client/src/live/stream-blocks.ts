@@ -15,7 +15,7 @@ export function getStreamingBashStatus(tool: {
     return "running";
   }
 
-  if (previewStatus === "denied" || previewStatus === "expired" || previewStatus === "cancelled") {
+  if (previewStatus === "not-started" || previewStatus === "outcome-unknown" || previewStatus === "denied" || previewStatus === "expired" || previewStatus === "cancelled") {
     return previewStatus;
   }
   // The launcher returning is not the task ending: a background command keeps the task status from its preview.
@@ -88,14 +88,17 @@ export function getStreamingDeleteText(
  * so the row carries `origin` for the server label. `serverName` is the name prefix: the desktop turns it into the display name
  * through its server list, and a prefix it does not know gets no label. Generic rows are left alone; they still have their name.
  */
-function withProxyOrigin(block: MessageBlock, tool: ToolEntry): MessageBlock {
+type ToolBlock = MessageBlock & Pick<ToolEntry, "origin">;
+function withProxyOrigin(block: MessageBlock, tool: ToolEntry): ToolBlock {
   if (block.kind === "tool" || tool.preview === undefined || tool.preview.kind === "generic") return block;
+  // Typed approval rows keep the actual lender across resolution and completion.
+  if (tool.origin && block.kind !== "bash") return { ...block, origin: tool.origin };
   const at = tool.toolName.indexOf("__");
   if (at <= 0 || at + 2 >= tool.toolName.length) return block;
-  return { ...block, origin: { serverId: "", serverName: tool.toolName.slice(0, at), tool: tool.toolName.slice(at + 2) } } as unknown as MessageBlock;
+  return { ...block, origin: { serverId: "", serverName: tool.toolName.slice(0, at), tool: tool.toolName.slice(at + 2) } };
 }
 
-export function toolEntryToBlock(toolCallId: string, tool: ToolEntry, now: string, agentRunId?: string): MessageBlock {
+export function toolEntryToBlock(toolCallId: string, tool: ToolEntry, now: string, agentRunId?: string): ToolBlock {
   return withProxyOrigin(buildToolBlock(toolCallId, tool, now, agentRunId), tool);
 }
 
@@ -114,19 +117,21 @@ function buildToolBlock(toolCallId: string, tool: ToolEntry, now: string, agentR
   }
 
   if (tool.preview?.kind === "bash") {
+    const status = getStreamingBashStatus(tool, tool.preview.status, tool.preview.background);
+    const recovered = status === "not-started" || status === "outcome-unknown";
     return {
       kind: "bash",
       id: blockId,
-      status: getStreamingBashStatus(tool, tool.preview.status, tool.preview.background),
+      status,
       title: tool.approvalPending
         ? (tool.approvalSummary ?? "Bash command needs approval")
         : tool.preview.title,
-      command: tool.preview.command || "Waiting for Bash result...",
+      command: tool.preview.command || (tool.finished ? "" : "Waiting for Bash result..."),
       commandPreview: tool.preview.commandPreview || "bash",
       cwd: tool.preview.cwd,
       stdout: tool.finished ? tool.preview.stdout : undefined,
-      stderr: tool.isError && !tool.preview.stdout ? (tool.preview.stderr ?? "Tool execution failed") : undefined,
-      reason: tool.approvalReason ?? tool.preview.reason,
+      stderr: !recovered && tool.isError && !tool.preview.stdout ? (tool.preview.stderr ?? "Tool execution failed") : undefined,
+      reason: recovered ? tool.preview.reason : tool.approvalReason ?? tool.preview.reason,
       approvalRequestId: tool.approvalRequestId,
       intent: tool.preview.intent,
       justification: tool.preview.justification,
@@ -265,6 +270,7 @@ function buildToolBlock(toolCallId: string, tool: ToolEntry, now: string, agentR
       id: blockId,
       path: tool.preview.path,
       entryCount: tool.finished ? tool.preview.entryCount : undefined,
+      resultPreview: tool.finished ? tool.preview.resultPreview : undefined,
       displayText: tool.finished ? tool.preview.displayText : getStreamingDirectoryText(tool.preview, tool.finished),
       createdAt: now,
       status: tool.finished ? tool.terminalStatus ?? (tool.isError ? "failed" : "completed") : "running",
@@ -287,7 +293,7 @@ function buildToolBlock(toolCallId: string, tool: ToolEntry, now: string, agentR
     return {
       kind: "delete",
       id: blockId,
-      filePath: displayFileName(tool.preview.filePath || "file..."),
+      filePath: tool.preview.filePath,
       ...(tool.preview.outputPath ? { outputPath: tool.preview.outputPath } : {}),
       ...(tool.preview.outputRelativePath ? { outputRelativePath: tool.preview.outputRelativePath } : {}),
       displayText: getStreamingDeleteText(tool.preview, status),
@@ -409,8 +415,8 @@ function buildToolBlock(toolCallId: string, tool: ToolEntry, now: string, agentR
         ? tool.isError ? "Tool execution failed" : "Completed"
         : "Executing...",
     createdAt: now,
-    isError: tool.isError,
-    status: tool.approvalPending
+    isError: tool.terminalStatus === "outcome-unknown" ? false : tool.isError,
+    status: tool.terminalStatus === "outcome-unknown" ? undefined : tool.approvalPending
       ? "pending"
       : tool.finished
         ? tool.isError ? "failed" : "completed"

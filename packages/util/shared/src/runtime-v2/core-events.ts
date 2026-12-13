@@ -1,4 +1,5 @@
 import type { RuntimeJsonValue } from "./host-dto";
+import { handCallTarget } from "./hand-origin";
 import type { ApprovalDecision, ApprovalRequest, PermissionMode, SessionGrant } from "./permission";
 import type { RuntimeAgentMode } from "./runtime";
 import type { SessionEventCandidateV1, SessionEventProvenanceV1, SessionSurfaceNodeV1, SessionSurfaceOperationV1 } from "./session-events";
@@ -31,13 +32,13 @@ export type CoreEventDataMap = {
   "llm/auxiliary-start": CoreAuxiliaryRequestData;
   "llm/auxiliary-end": CoreAuxiliaryRequestData & { readonly finishedAt: string; readonly status: "completed" | "failed" | "aborted"; readonly usage: RuntimeJsonValue };
 
-  "request/header": CoreRequestIds & { readonly routeId: string; readonly model: string; readonly contextWindow: number | null; readonly attempt: number; readonly agentMode: RuntimeAgentMode; readonly agentModeRevision: number; readonly engine?: { readonly id: string; readonly externalId?: string; readonly recordPath?: string }; readonly remote?: { readonly hostId: string; readonly sessionId: string } };
+  "request/header": CoreRequestIds & { readonly routeId: string; readonly model: string; readonly contextWindow: number | null; readonly attempt: number; readonly agentMode: RuntimeAgentMode; readonly agentModeRevision: number; readonly engine?: { readonly id: string; readonly externalId?: string; readonly recordPath?: string } };
   "request/system-prompt": CoreRequestIds & { readonly digest: string; readonly sections: readonly RuntimeJsonValue[]; readonly modelFacts: readonly RuntimeJsonValue[]; readonly contributorProvenance: readonly RuntimeJsonValue[] };
   "request/tools": CoreRequestIds & { readonly digest: string; readonly tools: readonly RuntimeJsonValue[] };
   /** 恢复时给只写了 header 的请求补的那一条只有 id，没有快照。 */
   "request/context": CoreRequestIds & ({ readonly snapshot: RuntimeJsonValue } | { readonly repairId: string });
 
-  "tool/call": CoreRequestIds & { readonly agentRunId: string; readonly callId: string; readonly pluginId: string; readonly name: string; readonly args: RuntimeJsonValue };
+  "tool/call": CoreRequestIds & { readonly agentRunId: string; readonly callId: string; readonly pluginId: string; readonly name: string; readonly args: RuntimeJsonValue; readonly server?: string; readonly tool?: string };
   "tool/result": {
     readonly approvalMode?: "auto" | "manual" | "session";
     readonly approvalReason?: string;
@@ -76,6 +77,7 @@ export type CoreEventDataMap = {
   "session/archived-set": { readonly archived: boolean };
   "session/workspace-set": { readonly workspaceRoot: string };
   "session/agent-set": import("../space/common").SessionAgentSetData;
+  "session/model-set": { readonly selection: import("./tasks").SessionModelSelection | null };
   "session/rewound": { readonly cutSeq: number; readonly droppedThroughSeq: number; readonly runId: string; readonly archive: string; readonly rewoundAt: string };
   "session/end-seed": { readonly sessionId: string; readonly lastSeq: number };
 
@@ -145,12 +147,24 @@ export const CORE_EVENT_OWNER = "@actspace/core";
  * 别处不要自己拼带这个来源的事件对象，`pnpm check:core-events` 会拦。
  */
 export function coreEvent<T extends CoreEventType>(type: T, data: CoreEventDataMap[T], options: CoreEventOptions = {}): SessionEventCandidateV1 {
+  // The descriptor marks /args sensitive. Execution uses its separate input.
+  const logged = type === "tool/call" ? loggedToolCall(data as CoreEventDataMap["tool/call"]) : data;
   return {
     type,
     eventVersion: 1,
     source: { ownerPluginId: CORE_EVENT_OWNER },
-    data,
+    data: logged,
     surface: options.surface ?? null,
     ...(options.provenance === undefined ? {} : { provenance: options.provenance }),
+  };
+}
+
+function loggedToolCall(data: CoreEventDataMap["tool/call"]): CoreEventDataMap["tool/call"] {
+  const { args, name } = data;
+  if (name !== "remote_hand" || !args || typeof args !== "object") return data;
+  return {
+    ...data,
+    ...handCallTarget(name, args),
+    args: "args" in args ? { ...args, args: "[REDACTED]" } : args,
   };
 }

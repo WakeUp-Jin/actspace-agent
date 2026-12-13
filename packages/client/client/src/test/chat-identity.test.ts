@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { RuntimeSessionSnapshot, SessionEventEnvelopeV1 } from "@actspace/shared/runtime-v2";
 import { projectChatEvents, projectChatSession, projectSubagentTranscript } from "../sessions/chat.js";
+import { toolEntryToBlock } from "../live/stream-blocks.js";
+import { toolPreview } from "../sessions/tool-card.js";
 
 // 14 T12：投影出的事件带来源 envelope 的 seq；由多条 envelope 合成的 subagent 块只带 runId。
 function snapshot(messageIds: string[]): RuntimeSessionSnapshot {
@@ -18,6 +20,34 @@ function envelope(seq: number, type: string, data: SessionEventEnvelopeV1["data"
 }
 
 describe("chat projection identity", () => {
+  it.each(["not-started", "outcome-unknown"] as const)("preserves %s in live and durable tool rows", outcome => {
+    const summary = outcome === "not-started" ? "未执行" : "已开始，结果未知";
+    const call = { callId: "c", name: "bash", args: { command: "pwd" } };
+    const data = { callId: "c", outcome, repairId: "r", content: "Internal recovery details" };
+    const journal = [envelope(0, "tool/call", call), envelope(1, "tool/recovery-outcome", data, { kind: "append" })];
+    const recovered = { ...snapshot([]), messages: [{ kind: "tool-result", callId: "c", messageId: "recovery-r-c", content: data.content }],
+      tools: [{ name: "bash", callId: "c", state: outcome, summary, failure: null, artifacts: [], detail: [] }] } as RuntimeSessionSnapshot;
+    const expected = { kind: "bash", command: "pwd", status: outcome, reason: summary };
+    const block = projectChatSession(recovered, journal, "/w").messageBlocks[0];
+    expect(block).toMatchObject(expected);
+    expect(block?.kind === "bash" && !!block.notExecuted).toBe(outcome === "not-started");
+    const deferred = envelope(1, "tool/recovery-outcome", { callId: "c", deferredDetail: true }, { kind: "append" });
+    expect(projectChatSession(recovered, [journal[0]!, deferred], "/w").messageBlocks[0]).toMatchObject(expected);
+    const preview = toolPreview("bash", undefined, data, call, undefined, "s", "run");
+    const live = toolEntryToBlock("c", { toolName: "bash", preview, finished: true, isError: true }, "t");
+    expect(live).toMatchObject(expected);
+    expect(live.kind === "bash" && live.stderr).toBeUndefined();
+    const other = projectChatSession({ ...recovered, tools: recovered.tools.map(tool => ({ ...tool, name: "write_file" })) }, journal, "/w");
+    expect(other.messageBlocks[0]).toMatchObject({ kind: "tool", title: `write_file · ${summary}`, content: "", isError: false });
+  });
+
+  it("keeps an explicit unknown tool result out of the live failure presentation", () => {
+    const status = "outcome-unknown";
+    const preview = toolPreview("read_file", undefined, { status, summary: "Tool outcome is unknown." }, undefined, undefined, "s", "run");
+    const block = toolEntryToBlock("c", { toolName: "read_file", preview, finished: true, isError: true, terminalStatus: status }, "t");
+    expect(block).toMatchObject({ kind: "tool", title: "read_file · 已开始，结果未知", isError: false });
+  });
+
   it("never shows journaled chunks of old Sessions, including orphans a crash left behind", () => {
     const journal = [
       envelope(1, "turn/start", { agentRunId: "run-1", turnId: "turn-1" }),

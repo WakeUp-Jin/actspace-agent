@@ -10,6 +10,7 @@ import { BoardPanel } from "./panel/BoardPanel";
 import { LibraryPanel } from "./panel/LibraryPanel";
 import { MembersPanel } from "./panel/MembersPanel";
 import { StatsPanel } from "./panel/StatsPanel";
+import { PanelEmptyText } from "./panel/panel-gate";
 import { PanelKindIcon } from "./panel/panel-kind-icons";
 import { PANEL_LABEL } from "./panel/panel-meta";
 import { SessionPanelBody } from "./panel/SessionPanelBody";
@@ -55,6 +56,8 @@ export function SpaceRightPanel({ spaceId }: { spaceId: string }) {
   else if (active === "library") body = <div className={SCROLL_CLASS}><LibraryPanel spaceId={spaceId} tabKey={tabKey} /></div>;
   else if (active === "stats") body = <div className={SCROLL_CLASS}><StatsPanel spaceId={spaceId} tabKey={tabKey} /></div>;
   else if (isSessionKind(active) && sessionId) body = <SessionPanelBody kind={active} sessionId={sessionId} />;
+  // 远程成员第一次调用之前没有会话，没有过程可看；不为打开面板建会话。
+  else if (isSessionKind(active) && info && sessionId === null) body = <PanelEmptyText>暂无对话过程</PanelEmptyText>;
   else body = <RightPanelLauncherList label="右侧面板对象" items={launcher} />;
 
   return (

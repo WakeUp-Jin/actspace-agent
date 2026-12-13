@@ -1,0 +1,49 @@
+{
+  "name": "@actspace/workspace",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./manifest": {
+      "types": "./dist/manifest.d.ts",
+      "import": "./dist/manifest.js",
+      "default": "./dist/manifest.js"
+    },
+    "./plugin": {
+      "types": "./dist/plugin.d.ts",
+      "import": "./dist/plugin.js",
+      "default": "./dist/plugin.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run --globals --passWithNoTests"
+  },
+  "dependencies": {
+    "@actspace/shared": "workspace:*",
+    "@actspace/cordis-adapter": "workspace:*",
+    "@actspace/host-methods": "workspace:*",
+    "@actspace/tool-browser": "workspace:*",
+    "@actspace/skill": "workspace:*",
+    "@actspace/python-runtime": "workspace:*",
+    "@actspace/engine-driver": "workspace:*",
+    "@actspace/harness-control": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

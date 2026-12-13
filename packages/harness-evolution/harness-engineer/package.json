@@ -51,7 +51,8 @@
     "@actspace/session-journal": "workspace:*",
     "@actspace/session-transcript": "workspace:*",
     "@actspace/shared": "workspace:*",
-    "@actspace/stats-read-model": "workspace:*"
+    "@actspace/stats-read-model": "workspace:*",
+    "@actspace/host-methods": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "catalog:",

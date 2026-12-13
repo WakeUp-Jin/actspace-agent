@@ -119,11 +119,11 @@ export function assembleSpaceStats(input: {
 
   const agents: SpaceStatsAgent[] = [
     { role: "coordinator", name: COORDINATOR_NAME, removed: false, ...rowOf(record.coordinator.sessionId) },
-    ...detail.members.map((m): SpaceStatsAgent => ({ role: "member", agentId: m.agentId, name: m.name, avatar: m.avatar, removed: false, ...rowOf(m.sessionId) })),
+    ...detail.members.map((m): SpaceStatsAgent => ({ role: "member", agentId: m.agentId, name: m.name, avatar: m.avatar, removed: false, ...rowOf(m.binding?.memberId ?? m.sessionId) })),
   ];
   const removed = record.removedMembers ?? [];
   for (const r of removed)
-    agents.push({ role: "member", agentId: r.agentId, name: r.name, avatar: r.avatar, removed: true, ...rowOf(r.sessionId) });
+    agents.push({ role: "member", agentId: r.agentId, name: r.name, avatar: r.avatar, removed: true, ...rowOf(r.binding?.memberId ?? r.sessionId) });
   // Sessions that belong to the Space but are nobody we know (members removed before names were kept): one summed row.
   let rest: Row | undefined;
   for (const s of usage.sessions)

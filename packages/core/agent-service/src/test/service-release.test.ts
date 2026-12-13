@@ -3,11 +3,11 @@ import { describe, expect, it } from "vitest";
 import { createCoreCodecRegistry, createSessionHeader } from "@actspace/session-journal";
 import { SessionHandle } from "@actspace/session-persistence";
 import { taskCodecs } from "../task-events.js";
-import { AgentService } from "../service.js";
+import { AgentService, type AgentServicePorts } from "../service.js";
 
 function gate() { let resolve!: () => void; const promise = new Promise<void>(done => { resolve = done; }); return { promise, resolve }; }
 
-function fixture(execute: () => Promise<void> = async () => {}) {
+function fixture(execute: () => Promise<void> = async () => {}, ports: Pick<AgentServicePorts, "admission" | "captureConfiguration"> = {}) {
   const registry = createCoreCodecRegistry(); taskCodecs.forEach(codec => { registry.register(codec); });
   const sessions = new Map<string, SessionHandle>();
   let opened = 0;
@@ -21,6 +21,7 @@ function fixture(execute: () => Promise<void> = async () => {}) {
   };
   const factory = { create: async () => ({ execute: async () => { await execute(); return { outcome: "completed" as const, value: null }; }, dispose: async () => {} }) };
   const service = new AgentService({
+    ...ports,
     openSession, harnessId: () => "main", readConfiguration: () => ({ mode: "agent" }),
     acquire: async () => ({ scope: new AgentScope("run"), context: {}, executionDigest: "d", harnessId: "main", generationId: "g", revision: 1, getService: <T>() => factory as T, release: async () => {} }),
   });
@@ -28,6 +29,45 @@ function fixture(execute: () => Promise<void> = async () => {}) {
 }
 
 describe("AgentService release", () => {
+  it("keeps concurrent submissions across admission, configuration and rejection until the queue takes over", async () => {
+    const admitting = gate(), admit = gate(), capturing = gate(), capture = gate();
+    let admissions = 0;
+    const { service, opened } = fixture(undefined, {
+      async admission() {
+        if (++admissions === 1) {
+          admitting.resolve();
+          await admit.promise;
+          return { ok: false, code: "SPACE_ARCHIVED", message: "closed" };
+        }
+        return { ok: true };
+      },
+      async captureConfiguration() {
+        capturing.resolve();
+        await capture.promise;
+        return { mode: "agent" };
+      },
+    });
+    await service.snapshot("s");
+    const rejected = service.submit("s", "rejected", "first");
+    expect(service.canRelease("s")).toBe(false);
+    await admitting.promise;
+    expect(await service.release("s")).toBe(false);
+    const accepted = service.submit("s", "accepted", "second");
+    await capturing.promise;
+    admit.resolve();
+    await expect(rejected).rejects.toMatchObject({ code: "SPACE_ARCHIVED" });
+    expect((await service.snapshot("s")).queue).toEqual([]);
+    expect(await service.release("s")).toBe(false);
+    capture.resolve();
+    await accepted;
+    await service.submit("s", "behind", "third");
+    await service.waitForIdle("s");
+    expect((await service.snapshot("s")).runs.map(run => run.state)).toEqual(["completed", "completed"]);
+    expect(opened()).toBe(1);
+    expect(await service.release("s")).toBe(true);
+    await service.dispose();
+  });
+
   it("has nothing to release for a Session it never opened, and releases an idle one", async () => {
     const { service, opened } = fixture();
     expect(service.canRelease("never")).toBe(true);

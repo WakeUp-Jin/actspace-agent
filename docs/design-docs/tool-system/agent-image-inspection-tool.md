@@ -85,7 +85,7 @@ question: <转义的问题>
 - `packages/image/tool-image-inspection/src/node-ports.ts`：artifact 校验、父执行身份传递、输出与失败。
 - `packages/image/tool-image-inspection/src/llm-image-inspector.ts`：视觉请求、逐尝试生命周期与重试。
 - `packages/core/runtime/src/session/auxiliary-request-recorder.ts`：Session 归属、持久化屏障及终结幂等。
-- `apps/desktop/src/main/runtime-v2/tool-host-services.ts`：Desktop 模型解析和 Host 端口。
+- `packages/host/agent-host/src/node-ports/tool-host-services.ts` 装配工具端口，凭据由服务按用途提供。
 - `packages/core/agent/src/agent-mode-policy.ts`：模式工具白名单。
 - `packages/image/tool-image-inspection/src/test/`：生命周期与 Node 端口测试。
 

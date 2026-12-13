@@ -44,12 +44,6 @@ export const ALLOWED = [
     reason: "CLI 只能动态加载 Runtime，拿不到服务定义这个值；类型查 Runtime 导出的 `ProfileServices`，全 CLI 只在这里断言一次。",
   },
   {
-    file: "apps/desktop/src/main/runtime-v2/profile-service.ts",
-    rule: "cast",
-    count: 1,
-    reason: "桌面端主进程同上，全主进程只在这里断言一次。",
-  },
-  {
     file: "packages/core/runtime/src/harness/agent-factory-plugin.ts",
     rule: "raw-provide",
     count: 1,

@@ -62,12 +62,25 @@ export function projectTaskQueue(snapshot: import("@actspace/shared/runtime-v2")
   return { items, steering, paused: snapshot.paused };
 }
 
+/**
+ * 服务调用（别的成员 / 用户从 Space 直发的信）的任务正文：信的原文就是已送达的 `prepared` 字符串。
+ * 它不带本机输入框的 `original.userInput`，也不能当 /compact 之类的本机命令解释。
+ * 普通带附件的任务 `prepared` 是加工过的内容块，不是原文，这里一律返回 undefined。
+ */
+export function serviceCallLetter(content: unknown): string | undefined {
+  if (!content || typeof content !== "object" || Array.isArray(content)) return undefined;
+  const envelope = content as { kind?: unknown; prepared?: unknown; serviceCall?: unknown };
+  if (envelope.kind !== "composer-task" || !envelope.serviceCall || typeof envelope.serviceCall !== "object") return undefined;
+  return typeof envelope.prepared === "string" ? envelope.prepared : undefined;
+}
+
 /** 一条用户任务提交时的正文、附件、引用和批注；排队托盘和「取消后放回输入框」共用。 */
 export function queuedMessageFromTask(sessionId: string, task: import("@actspace/shared/runtime-v2").TaskRecord): QueuedComposerMessage {
   const envelope = task.content as import("@actspace/shared/runtime-v2").TaskContentEnvelope;
   const original = envelope?.kind === "composer-task" ? envelope.original as unknown as import("@actspace/shared/runtime-v2").SubmitTaskInput : null;
-  const text = original?.userInput ?? (typeof task.content === "string" ? task.content : "待执行消息");
-  return { id: task.taskId, text, kind: text.trim() === "/compact" ? "compact" : "message", options: { attachments: taskAttachments(sessionId, envelope), fileReferences: original?.fileReferences, responseAnnotations: original?.responseAnnotations } };
+  const letter = serviceCallLetter(task.content);
+  const text = original?.userInput ?? letter ?? (typeof task.content === "string" ? task.content : "待执行消息");
+  return { id: task.taskId, text, kind: letter === undefined && text.trim() === "/compact" ? "compact" : "message", options: { attachments: taskAttachments(sessionId, envelope), fileReferences: original?.fileReferences, responseAnnotations: original?.responseAnnotations } };
 }
 
 /**

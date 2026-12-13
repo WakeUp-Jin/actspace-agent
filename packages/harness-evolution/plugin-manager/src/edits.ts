@@ -6,7 +6,7 @@ import { readApprovedState, writeApprovedState, publishHarnessCommit, type Appro
 import type { Patch } from "@actspace/bundle";
 import type { PluginArtifact, SharedArtifactModule } from "@actspace/cordis-adapter";
 import type { ApplyResult, SelectionRecord, StartupReport } from "@actspace/harness-control";
-import { repairLegacyAgentGuidance, withMainRepoWrite } from "@actspace/harness-repo";
+import { EDIT_NAME_MAX, repairLegacyAgentGuidance, withMainRepoWrite } from "@actspace/harness-repo";
 import {
   agentProfileFile, agentSource, AGENT_CONTEXT_BUNDLE, AGENT_CONTEXT_FILES, BASE_AGENT_ID, editBelongsTo, editKey, INITIAL_PROFILE, isBaseAgent, reserveAgentId, sharedPackageFailures,
   buildReview, checkContextFiles, contextReviewChanges, contextBundleNamesInRepo, gitSource, changedEntries, changedHostEntries, changedPathsBetween, checkComposition, classifyEffective, commitWorktree, discardEdit, EditInputError, editTrigger, ensureRepo, evolutionHistory, harnessPaths,
@@ -24,7 +24,6 @@ import { reviewContextWarnings } from "./context-warnings.js";
 import { buildBundle, checkImports, checkTypes, hostDigest, readBundleSources } from "./build.js";
 import { editStatusText, editView, pluginsView, type InspectInput, type InspectResult, type InspectRuntimeView, type PluginEditsInspection } from "./inspect.js";
 import { environmentProblem, EVALUATION_WORSE_NOTE, evaluationVerification, notEvaluated, renderWorseNotice, toEvolutionDetail, UNSUPPORTED_MESSAGE, worseNote } from "./passive.js";
-import { readAgentMigrationMarker } from "./migrate.js";
 import { COORDINATOR_NO_EVOLUTION, pluginEditText, type PluginEditTextName } from "./texts.js";
 import { finishPendingEdit, HOST_EDIT_SESSION, queueRestartNotice, type FinishPendingResult, type PendingOutcome } from "./restart.js";
 
@@ -129,7 +128,7 @@ export type PassiveSubmitExtra = { reason?: string; evidence?: readonly PluginEd
 /** A status change of an edit, for `subscribe` (the `harness.evolution` page follows the passive ones). */
 export type PluginEditChange = { name: string; status: EditStatus | "removed"; passive: boolean; agentId?: string };
 
-type Steps = { extra?: PassiveSubmitExtra; approval: { context: unknown } | null; merge?: { kind: CommitKind; bundle: string } };
+type Steps = { extra?: PassiveSubmitExtra; approval: { context: unknown } | null; merge?: { kind: CommitKind; bundle: string }; beforeApply?(): void };
 /** The Agent an edit changes; `undefined` is the base. */
 const agentOf = (record: Pick<EditRecord, "agentId">): string | undefined => (isBaseAgent(record.agentId) ? undefined : record.agentId);
 type Checked = { context?: Awaited<ReturnType<typeof checkContextFiles>> & { before?: ContextTextsView }; repo: RepoContent; resolved: ResolvedPatches; composition: Composition };
@@ -483,11 +482,6 @@ export class PluginEdits {
     return evolutionHistory(this.options.dataRoot, filter);
   }
 
-  /** The id of the global Agent 「我的 Agent」 the upgrade migration made (the settings page's package switch acts on it); `undefined` when there is none. */
-  async myAgentId(): Promise<string | undefined> {
-    const marker = await readAgentMigrationMarker(this.options.dataRoot);
-    return marker?.status === "done" ? marker.agentId : undefined;
-  }
 
   /**
    * What the roster shows for an Agent: the packages its approved `harness.yml` enables, and the files of its own `context/`
@@ -510,10 +504,12 @@ export class PluginEdits {
    */
   setBundleEnabled(bundle: string, enabled: boolean, scope: EditScope = {}): Promise<SubmitResult> {
     let key = "";
+    let applying = false;
     return this.#exclusive<SubmitResult>(async () => {
       const verb = enabled ? "启用" : "停用";
       const agent = (await this.#target(scope)).agentId;
-      const name = `${enabled ? "enable" : "disable"}-${bundle}`.slice(0, 40).replace(/-+$/, "") + `-${Date.now().toString(36)}`;
+      const suffix = `-${Date.now().toString(36)}`;
+      const name = `${enabled ? "enable" : "disable"}-${bundle}`.slice(0, EDIT_NAME_MAX - suffix.length).replace(/-+$/, "") + suffix;
       const { record } = await startEdit(this.options.dataRoot, { name, purpose: `${verb}插件包 ${bundle}`, sessionId: HOST_EDIT_SESSION, ...(agent ? { agentId: agent } : {}) });
       key = record.name;
       try {
@@ -527,14 +523,21 @@ export class PluginEdits {
         }
         await mkdir(join(file, ".."), { recursive: true });
         await writeFile(file, next);
-        const result = await this.#submit(record, `${verb}插件包 ${bundle}`, { approval: null, merge: { kind: "修改", bundle } });
+        const result = await this.#submit(record, `${verb}插件包 ${bundle}`, {
+          approval: null, merge: { kind: "修改", bundle }, beforeApply: () => { applying = true; },
+        });
         if (result.application !== "applied" && result.application !== "restart-required" && result.application !== "pending-idle") await discardEdit(this.options.dataRoot, record, `${verb}失败`);
         return result;
       } catch (error) {
         try { await discardEdit(this.options.dataRoot, record, `${verb}出错`); } catch { /* the original error matters more */ }
         throw error;
       }
-    }).then(async result => result.application === "pending-idle" && this.#pendingCompletions.get(key) ? await this.#pendingCompletions.get(key)! : result);
+    }).then(async result => result.application === "pending-idle" && this.#pendingCompletions.get(key) ? await this.#pendingCompletions.get(key)! : result)
+      .catch((cause): SubmitResult => {
+        // Once activation or merge has begun even an input error in a hook may follow a successful write.
+        if (applying) throw new Error("插件开关结果未确认", { cause });
+        return { application: "rejected", nextStep: "未能准备插件修改，请检查插件包后重试。" };
+      });
   }
 
   /**
@@ -585,6 +588,7 @@ export class PluginEdits {
     }
     const built = await this.#build(record, prepared.value);
     if (!built.ok) return this.#failed(record, "build-failed", built.failures);
+    steps.beforeApply?.();
     return this.#tail(record, prepared.value, built.selection, {
       summary, ...(steps.merge ? { merge: steps.merge } : {}), verification: [], passive: false, adopt: false,
       fail: (application, failures, extra) => this.#failed(record, application, failures, extra),

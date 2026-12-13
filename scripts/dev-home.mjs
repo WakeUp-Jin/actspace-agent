@@ -1,14 +1,14 @@
 // 开发版目录隔离（docs/design-docs/core-directory-layout.md 第 9 节）。
 // 只做路径计算和第一次复制，不读环境以外的真实位置：homeDir、realHome 都由调用方传入。
 
-import { chmod, copyFile, mkdir, stat } from "node:fs/promises";
+import { copyFile, mkdir, stat } from "node:fs/promises";
 import { join, posix, resolve, win32 } from "node:path";
 
 const HOME_ENV = "ACTSPACE_HOME";
 const DESKTOP_DATA_ENV = "ACTSPACE_DESKTOP_DATA_DIR";
 const DEV_HOME_NAME = ".actspace-dev";
 const DEV_DESKTOP_NAME = "ActSpace Dev";
-const SEED_FILES = ["settings.json", "secrets.json", "workspaces.json"];
+const SEED_FILES = ["settings.json", "workspaces.json"];
 
 function nonBlank(value) {
   return typeof value === "string" && value.trim() !== "" ? value : undefined;
@@ -42,7 +42,7 @@ async function exists(path) {
   }
 }
 
-/** 开发主目录里没有 settings.json 时，从正式主目录复制三份文件。返回复制了哪些文件名。 */
+/** 开发主目录里没有 settings.json 时，只复制客户端偏好和工作区，不复制服务身份、凭证或设置引用。返回复制了哪些文件名。 */
 export async function seedDevHome({ devHome, realHome }) {
   if (resolve(devHome) === resolve(realHome)) return [];
   if (await exists(join(devHome, "settings.json"))) return [];
@@ -55,7 +55,6 @@ export async function seedDevHome({ devHome, realHome }) {
     if (!(await exists(source))) continue;
     const target = join(devHome, name);
     await copyFile(source, target);
-    if (name === "secrets.json") await chmod(target, 0o600);
     copied.add(name);
   }
   return SEED_FILES.filter((name) => copied.has(name));

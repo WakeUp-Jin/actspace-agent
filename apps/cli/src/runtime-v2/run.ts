@@ -1,4 +1,5 @@
-import { readFile, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { cp, mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { PinnedHarness } from "@actspace/runtime";
 import { homePath } from "@actspace/shared";
@@ -20,9 +21,27 @@ export type RunIo = {
 };
 
 export async function runCommand(options: RuntimeRunCommandOptions, io: RunIo = {}): Promise<RuntimeCliArtifactResult> {
+  const source = resolveRuntimeDataRoot(options.dataDir, io.env);
+  const module = await import("@actspace/agent-host");
+  if (options.persist || options.resume !== undefined)
+    return module.withOfflineSettings(source, (settings, retainLease) => runInRoot(options, io, source, settings, retainLease));
+  const root = await mkdtemp(resolve(tmpdir(), "actspace-run-"));
+  try {
+    if (options.harness && !options.foreignArtifacts) {
+      await cp(resolve(source, "harness/artifacts"), resolve(root, "harness/artifacts"), { recursive: true }).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== "ENOENT") throw error;
+      });
+    }
+    const settings = await module.ServiceSettings.readOnly(options.mock ? root : source);
+    try { return await runInRoot(options, io, root, settings); }
+    finally { await settings.dispose(); }
+  } finally { await rm(root, { recursive: true, force: true }); }
+}
+
+async function runInRoot(options: RuntimeRunCommandOptions, io: RunIo, dataRoot: string, settings: import("@actspace/agent-host").ServiceSettings, retainLease?: () => void): Promise<RuntimeCliArtifactResult> {
   const workspace = await resolveWorkspace(options.workspace, io.cwd?.() ?? process.cwd()); const input = await resolveInput(options, io); const persistent = options.persist === true || options.resume !== undefined;
-  const dataRoot = resolveRuntimeDataRoot(options.dataDir, io.env); const startedAt = (io.now?.() ?? new Date()).toISOString();
-  let pinnedHarness = options.harness === undefined ? undefined : await readPinnedHarness(options.harness, dataRoot);
+  const startedAt = (io.now?.() ?? new Date()).toISOString();
+  let pinnedHarness = options.harness === undefined ? undefined : await readPinnedHarness(options.harness, options.dataDir ? resolve(options.dataDir) : dataRoot);
   if (options.foreignArtifacts) {
     if (!pinnedHarness || !options.sandboxInherited) throw new CliUsageError("Foreign artifacts require a pinned Harness in an evaluation container");
     try {
@@ -33,14 +52,15 @@ export async function runCommand(options: RuntimeRunCommandOptions, io: RunIo = 
   let liveSeq = 0; let runtimeInstanceId = "booting"; let throughJournalSeq = -1;
   let activeSessionId: string | undefined;
   let activeAbort: (() => boolean) | undefined;
-  const booted = await bootCli({ onForceCleanup: io.onForceCleanup, kind: "cli-run", workspace, dataRoot, persistentArtifacts: persistent, permissionMode: options.permissionMode, permissionModeExplicit: options.permissionModeExplicit, sandboxInherited: options.sandboxInherited, approveAll: options.approveAll, pinnedHarness, mock: options.mock, model: options.model, headlessInput: input, headlessSessionId: options.resume, env: io.env, onHeadlessSession: (sessionId, abort) => { activeSessionId = sessionId; activeAbort = abort; io.onControl?.({ sessionId, agentRunId: sessionId, abort }); }, onLiveEvent: (event) => io.onLiveEvent?.({ ...event, schemaVersion: 1, runtimeInstanceId, liveSeq: liveSeq++, throughJournalSeq }) }).catch((error: unknown) => {
+  const booted = await bootCli({ settings, onForceCleanup: io.onForceCleanup, kind: "cli-run", workspace, dataRoot, persistentArtifacts: persistent, permissionMode: options.permissionMode, permissionModeExplicit: options.permissionModeExplicit, sandboxInherited: options.sandboxInherited, approveAll: options.approveAll, pinnedHarness, mock: options.mock, model: options.model, headlessInput: input, headlessSessionId: options.resume, env: io.env, onHeadlessSession: (sessionId, abort) => { activeSessionId = sessionId; activeAbort = abort; io.onControl?.({ sessionId, agentRunId: sessionId, abort }); }, onLiveEvent: (event) => io.onLiveEvent?.({ ...event, schemaVersion: 1, runtimeInstanceId, liveSeq: liveSeq++, throughJournalSeq }) }).catch((error: unknown) => {
+    if (error instanceof Error && error.name === "StartupCleanupError") throw error;
     // Cordis startup wraps plugin failures; a pinned selection that cannot run keeps its own code.
     for (let cause = error; cause instanceof Error; cause = cause.cause)
       if ((cause as { code?: unknown }).code === "HARNESS_SELECTION_INVALID") throw new CliError(cause.message, "HARNESS_SELECTION_INVALID", 3);
     throw error;
   });
-  runtimeInstanceId = booted.profile.getState().runtimeInstanceId;
   try {
+    runtimeInstanceId = booted.profile.getState().runtimeInstanceId;
     if (io.isInterrupted?.()) activeAbort?.();
     try {
       const runner = profileService(booted.profile, "headless.runner");
@@ -65,7 +85,10 @@ export async function runCommand(options: RuntimeRunCommandOptions, io: RunIo = 
       return { schemaVersion: 1, ok: false, status: "aborted", exitCode: io.interruptionExitCode?.() ?? 130, sessionId: activeSessionId ?? options.resume ?? "unknown", agentRunId: activeSessionId ?? options.resume ?? "unknown", finalText: "", messageCount: 0, eventCount: 0, permissionMode: options.permissionMode, workspace, startedAt, endedAt: (io.now?.() ?? new Date()).toISOString(), persistent, error: { code: "ABORTED", message: error instanceof Error ? error.message : String(error) } };
     }
   } finally {
-    await booted.profile.shutdown().catch((error) => io.onDiagnostic?.("SHUTDOWN_INCOMPLETE", error instanceof Error ? error.message : String(error)));
+    await booted.profile.shutdown().catch(error => {
+      retainLease?.();
+      io.onDiagnostic?.("SHUTDOWN_INCOMPLETE", error instanceof Error ? error.message : String(error));
+    });
   }
 }
 

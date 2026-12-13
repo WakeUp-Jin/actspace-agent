@@ -85,13 +85,13 @@ describe("Space member permission", () => {
     expect((await readRecord(f, f.detail.space.id)).memberPermission).toBe("auto-review");
   });
 
-  it("one session that cannot switch is logged and skipped; the others switch and the save still succeeds", async () => {
+  it("reports a failed session switch and preserves confirmed changes without publishing a new default", async () => {
     const f = await fixture(),
       space = f.detail.space,
       [coordinator, worker] = sessionsOf(space);
     f.failPermission.add(coordinator);
-    await expect(f.service.update(space.id, { memberPermission: "full-access" })).resolves.toMatchObject({ memberPermission: "full-access" });
-    expect((await readRecord(f, space.id)).memberPermission).toBe("full-access");
+    await expect(f.service.update(space.id, { memberPermission: "full-access" })).rejects.toMatchObject({ code: "DELIVERY_FAILED" });
+    expect((await readRecord(f, space.id)).memberPermission).toBe("auto-review");
     expect(f.modes.get(worker)).toBe("full-access");
     expect(f.modes.get(coordinator)).toBe("auto-review");
     expect(f.errors).toHaveLength(1);
@@ -104,8 +104,8 @@ describe("Space member permission", () => {
     await expect(f.service.update(id, { memberPermission: "default" })).rejects.toMatchObject({ code: "ARCHIVED" });
   });
 
-  describe("upgrading a Space that has no memberPermission", () => {
-    it("switches every session once, writes the field, and does not switch again on the next start", async () => {
+  describe("loading a Space that has no memberPermission", () => {
+    it("does not upgrade any session or write missing fields on repeated starts", async () => {
       const f = await fixture(),
         id = f.detail.space.id,
         ids = sessionsOf(f.detail.space);
@@ -117,17 +117,17 @@ describe("Space member permission", () => {
       // Loading the file must not invent the marker's value.
       expect((await next.get(id))?.space.memberPermission).toBeUndefined();
       await next.start();
-      expect(vi.mocked(f.runtime.setPermissionMode).mock.calls.map((c) => c[0]).sort()).toEqual([...ids].sort());
-      expect(ids.map((s) => f.modes.get(s))).toEqual(["auto-review", "auto-review"]);
-      expect((await readRecord(f, id)).memberPermission).toBe("auto-review");
-      expect((await next.get(id))?.space.memberPermission).toBe("auto-review");
+      expect(f.runtime.setPermissionMode).not.toHaveBeenCalled();
+      expect(ids.map((s) => f.modes.get(s))).toEqual(["default", "default"]);
+      expect((await readRecord(f, id)).memberPermission).toBeUndefined();
+      expect((await next.get(id))?.space.memberPermission).toBeUndefined();
       vi.mocked(f.runtime.setPermissionMode).mockClear();
       const again = await f.reopen();
       await again.start();
       expect(f.runtime.setPermissionMode).not.toHaveBeenCalled();
     });
 
-    it("does not write the field when any session fails, and tries again on the next start", async () => {
+    it("does not attempt even a partial permission upgrade", async () => {
       const f = await fixture(),
         id = f.detail.space.id,
         ids = sessionsOf(f.detail.space);
@@ -137,15 +137,15 @@ describe("Space member permission", () => {
       f.failPermission.add(ids[1]);
       const next = await f.reopen();
       await next.start();
-      expect(f.modes.get(ids[0])).toBe("auto-review");
+      expect(f.modes.get(ids[0])).toBe("default");
       expect(f.modes.get(ids[1])).toBe("default");
       expect(await readRecord(f, id)).not.toHaveProperty("memberPermission");
-      expect(f.errors.length).toBeGreaterThan(0);
+      expect(f.errors).toEqual([]);
       f.failPermission.clear();
       const again = await f.reopen();
       await again.start();
-      expect(ids.map((s) => f.modes.get(s))).toEqual(["auto-review", "auto-review"]);
-      expect((await readRecord(f, id)).memberPermission).toBe("auto-review");
+      expect(ids.map((s) => f.modes.get(s))).toEqual(["default", "default"]);
+      expect((await readRecord(f, id)).memberPermission).toBeUndefined();
     });
 
     it("leaves a Host that cannot switch any session able to start; the Space still loads", async () => {
@@ -159,7 +159,7 @@ describe("Space member permission", () => {
       expect((await next.get(id))?.space.name).toBe("Build");
     });
 
-    it("skips an archived Space on start and upgrades it when it is restored", async () => {
+    it("does not upgrade archived records on start or restore", async () => {
       const f = await fixture(),
         id = f.detail.space.id,
         ids = sessionsOf(f.detail.space);
@@ -173,8 +173,8 @@ describe("Space member permission", () => {
       expect(f.runtime.setPermissionMode).not.toHaveBeenCalled();
       expect(await readRecord(f, id)).not.toHaveProperty("memberPermission");
       await next.restore(id);
-      expect(ids.map((s) => f.modes.get(s))).toEqual(["auto-review", "auto-review"]);
-      expect((await readRecord(f, id)).memberPermission).toBe("auto-review");
+      expect(ids.map((s) => f.modes.get(s))).toEqual(["default", "default"]);
+      expect((await readRecord(f, id)).memberPermission).toBeUndefined();
     });
 
     it("restoring an archived Space that already has the field does not switch sessions", async () => {

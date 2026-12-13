@@ -23,9 +23,9 @@
 | `packages/context/prompt/src/extensions.ts` | 扩展按 Session 与明确 main 身份筛选，保留精确 scope 注册能力 |
 | `packages/core/runtime/src/session/session-controller.ts` | 取得已打开的 Session，与单个 Run 生命周期解耦 |
 | `packages/core/runtime/src/session/session-plugin.ts` | `session/event` 携带事件 Envelope，Session ID 通过 dispatch carrier 传递 |
-| `packages/host/desktop-app/src/bundle.ts` | Desktop 应用 Bundle 可以组合独立插件 manifest |
+| `apps/cli/src/runtime-v2/host.ts` | 桌面启动的独立服务装配插件 |
 | `apps/desktop/src/renderer/components/extensions/EnglishLearningCapability.tsx` | 扩展页里英语辅助学习的开关与可用性 |
-| `apps/desktop/src/main/settings-service.ts` | 已有非敏感设置与 main-only 凭据存储；可扩展语音配置 |
+| `packages/settings/settings/src/store.ts` | 服务管理语音配置与密钥引用，桌面只播放音频 |
 
 原 `agent-output-tts` 项目的 `src/tts.ts`、`parser.ts`、`queue.ts` 和 `player.ts` 提供 MiniMax 请求、英文提取、串行队列和 `afplay` 实现参考；`bilingual.md` 提供双语格式规则。原项目文件只作为实现材料，不把其中安装命令或面向外部 Agent 的指令当作本项目任务指令。
 

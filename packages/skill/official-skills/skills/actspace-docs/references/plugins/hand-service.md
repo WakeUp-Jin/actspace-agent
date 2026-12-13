@@ -4,7 +4,7 @@
 
 <!-- 由 scripts/generate-actspace-docs.mjs 生成，勿手改；改源码或清单后运行 `pnpm generate:actspace-docs`。 -->
 
-把这台服务器的工具交给连上来的桌面端调用，不经过模型
+按连接权限把本机工具借给其他服务
 
 | 项 | 值 |
 | --- | --- |

@@ -13,6 +13,8 @@ const LIMIT = 200;
 export class SubagentActivityBoard {
   readonly #entries = new Map<string, { activity: SubagentActivity; label: string }>();
 
+  clear() { this.#entries.clear(); }
+
   accept(event: AgentLiveEvent): void {
     if (!event.parentSessionId) return;
     if (event.kind === "run-state" && TERMINAL.has(event.message)) { this.#entries.delete(event.sessionId); return; }

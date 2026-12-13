@@ -22,7 +22,7 @@ async function connect(port, code) {
   const socket = new WebSocket(`ws://127.0.0.1:${port}/rpc`); await once(socket, 'open');
   const client = new HostClient(socket); await client.authenticate({ code, name: 'lifecycle fixture' }); return client;
 }
-test('real Host drains active provider work, pauses queued content across restart, and bounds force stop', { timeout: 60000 }, async () => {
+test('real Host drains active provider work, resumes queued content on restart, and bounds force stop', { timeout: 60000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'host-lifecycle-'));
   const workspace = join(root, 'workspace'); await mkdir(workspace);
   const waiting = []; let requests = 0;
@@ -34,8 +34,9 @@ test('real Host drains active provider work, pauses queued content across restar
   });
   provider.listen(0, '127.0.0.1'); await once(provider, 'listening');
   const net = await import('node:net'), reservation = net.createServer(); reservation.listen(0, '127.0.0.1'); await once(reservation, 'listening'); const port = reservation.address().port; await new Promise(resolve => reservation.close(resolve));
-  const config = join(root, 'host.json'), env = { ...process.env, HOST_FIXTURE_KEY: 'isolated-fixture' };
-  await writeFile(config, JSON.stringify({ schemaVersion: 1, dataRoot: join(root, 'data'), listen: { address: '127.0.0.1', port }, allowedOrigins: [], workspaces: [{ id: 'main', name: 'Fixture', path: workspace }], providers: [{ id: 'fixture', type: 'openai-completions', baseUrl: `http://127.0.0.1:${provider.address().port}/v1`, keyEnv: 'HOST_FIXTURE_KEY', models: ['fixture'] }], defaultModel: 'fixture/fixture' }));
+  const config = join(root, 'host.json'), env = { ...process.env };
+  await writeFile(config, JSON.stringify({ schemaVersion: 1, dataRoot: join(root, 'data'), listen: { address: '127.0.0.1', port }, allowedOrigins: [], workspaces: [{ id: 'main', name: 'Fixture', path: workspace }]}));
+  await exec(process.execPath, [cli, "model", "add", "--config", config, "--provider", "fixture", "--type", "openai-completions", "--base-url", `http://127.0.0.1:${provider.address().port}/v1`, "--model", "fixture", "--key", "fixture-only"]);
   const children = [], clients = [];
   const management = async (command, ...args) => JSON.parse((await exec(process.execPath, [cli, 'host', command, '--config', config, ...args], { env })).stdout);
   const start = async () => {
@@ -68,9 +69,11 @@ test('real Host drains active provider work, pauses queued content across restar
     assert.equal(requests, 1, 'drain must not claim queued task');
     host = await start(); client = await connect(port, (await management('pair')).code); clients.push(client);
     const snapshot = (await client.call('tasks.command', { sessionId, op: 'snapshot' })).snapshot;
-    assert.equal(snapshot.paused, true); assert.equal(snapshot.tasks[1].state, 'pending'); assert.equal(snapshot.runs[0].state, 'completed');
-    await client.call('tasks.command', { sessionId, op: 'resume', revision: snapshot.revision });
+    assert.equal(snapshot.paused, false); assert.equal(snapshot.tasks[1].submissionId, 'second'); assert.equal(snapshot.runs[0].state, 'completed');
     await until(async () => requests, value => value === 2, 'resumed provider entry');
+    const active = (await client.call('tasks.command', { sessionId, op: 'snapshot' })).snapshot;
+    assert.equal(active.tasks[1].state, 'claimed');
+    assert.equal(active.runs[1].taskId, active.tasks[1].taskId);
     const forced = once(host, 'exit'), started = Date.now(); await management('stop', '--force'); await forced;
     assert.ok(Date.now() - started < 15000, 'force stop must be bounded');
   } finally {

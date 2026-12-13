@@ -64,17 +64,51 @@ export function buildProcessRows(items: readonly TranscriptItem[], approvalCallI
 const RUNNING: ReadonlySet<string | undefined> = new Set(["running", "pending"]);
 export const isRunningBlock = (block: MessageBlock): boolean => "status" in block && RUNNING.has(block.status as string | undefined);
 export const isFailedBlock = (block: MessageBlock): boolean => {
-  if (block.kind === "bash") return block.status === "failed" || (typeof block.exitCode === "number" && block.exitCode !== 0);
-  return "status" in block && (block.status === "failed" || block.status === "denied");
+  if (block.kind === "bash") return block.status === "failed" || block.status === "outcome-unknown" || (typeof block.exitCode === "number" && block.exitCode !== 0);
+  return "status" in block && (block.status === "failed" || block.status === "denied" || block.status === "outcome-unknown");
 };
 
-/** 合并行的文案：「读取了 3 个文件」「搜索了 2 次」「执行了 4 个命令」。 */
-export function groupLabel(group: GroupKind, count: number): string {
-  return group === "read" ? `读取了 ${count} 个文件` : group === "search" ? `搜索了 ${count} 次` : `执行了 ${count} 个命令`;
+/** 命令没有进入执行：没开始（服务重启前没派发）、被拒绝、审批过期，或块上明确带 notExecuted。实时和刷新后都按这条判断。 */
+export const isNotExecutedBlock = (block: MessageBlock): boolean =>
+  block.kind === "bash" && (block.notExecuted === true || block.status === "not-started" || block.status === "denied" || block.status === "expired");
+
+/** 已开始但没拿到结果（服务重启把调用留在半路）：不能说执行了，也不能说未执行，单独一类。 */
+export const isOutcomeUnknownBlock = (block: MessageBlock): boolean => "status" in block && block.status === "outcome-unknown";
+
+/** 被停止的命令：可能已经跑了一半、产生了效果，既不说执行了也不说未执行。 */
+export const isCancelledBlock = (block: MessageBlock): boolean => block.kind === "bash" && block.status === "cancelled" && block.notExecuted !== true;
+
+const NOT_EXECUTED_VERB: Readonly<Record<string, string>> = { denied: "已拒绝", expired: "已过期" };
+
+const GROUP_UNIT: Readonly<Record<GroupKind, { readonly ran: (count: number) => string; readonly lead: (word: string, count: number) => string }>> = {
+  read: { ran: count => `读取了 ${count} 个文件`, lead: (word, count) => `${word} ${count} 个文件` },
+  search: { ran: count => `搜索了 ${count} 次`, lead: (word, count) => `${word} ${count} 次搜索` },
+  bash: { ran: count => `执行了 ${count} 个命令`, lead: (word, count) => `${word} ${count} 个命令` },
+};
+
+/** 合并行的文案：「读取了 3 个文件」「搜索了 2 次」「执行了 4 个命令」；命令分四类：执行了、未执行（没开始/拒绝/过期）、取消（停止）、结果未知（开始了但没拿到结果，读取和搜索也有这一类）。例：「未执行 1 个命令」「执行了 2 个命令，取消 1 个，结果未知 1 个」。 */
+export function groupLabel(group: GroupKind, blocks: readonly MessageBlock[]): string {
+  const unknown = blocks.filter(isOutcomeUnknownBlock).length;
+  const skipped = group === "bash" ? blocks.filter(block => isNotExecutedBlock(block) && !isOutcomeUnknownBlock(block)).length : 0;
+  const cancelled = group === "bash" ? blocks.filter(isCancelledBlock).length : 0;
+  const ran = blocks.length - unknown - skipped - cancelled;
+  const unit = GROUP_UNIT[group];
+  const parts = [
+    ...(ran > 0 ? [{ word: "", count: ran }] : []),
+    ...(skipped > 0 ? [{ word: "未执行", count: skipped }] : []),
+    ...(cancelled > 0 ? [{ word: "取消", count: cancelled }] : []),
+    ...(unknown > 0 ? [{ word: "结果未知", count: unknown }] : []),
+  ];
+  return parts.map(({ word, count }, index) => (index === 0 ? (word ? unit.lead(word, count) : unit.ran(count)) : `${word} ${count} 个`)).join("，");
 }
 
 /** 展开后每一行的动作和目标（命令用等宽字体，由调用方按 kind 判断）。 */
 export function groupItemLine(block: MessageBlock): { readonly verb: string; readonly target: string; readonly mono: boolean } {
+  const line = toolItemLine(block);
+  return isOutcomeUnknownBlock(block) ? { ...line, verb: "结果未知" } : line;
+}
+
+function toolItemLine(block: MessageBlock): { readonly verb: string; readonly target: string; readonly mono: boolean } {
   const scope = (value?: string) => (value ? `（${value}）` : "");
   switch (block.kind) {
     case "read": return { verb: "读取", target: block.document?.name ?? block.filePath, mono: false };
@@ -83,7 +117,7 @@ export function groupItemLine(block: MessageBlock): { readonly verb: string; rea
     case "search": return { verb: "搜索", target: `${block.query}${scope(block.scope)}`, mono: false };
     case "web_search": return { verb: block.mode === "url" ? "获取" : "搜索", target: block.url ?? block.query ?? block.displayText, mono: false };
     case "deep_search": return { verb: "深度搜索", target: block.question, mono: false };
-    case "bash": return { verb: "", target: block.command || block.title, mono: true };
+    case "bash": return { verb: isNotExecutedBlock(block) ? NOT_EXECUTED_VERB[block.status] ?? "未执行" : isCancelledBlock(block) ? "已取消" : "", target: block.command || block.title, mono: true };
     default: return { verb: "", target: "", mono: false };
   }
 }

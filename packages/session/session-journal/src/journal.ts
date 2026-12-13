@@ -171,6 +171,10 @@ export class SessionJournal {
     return this.#validation;
   }
 
+  claimableInboxMessageIds(target: "next-step" | "next-turn"): readonly string[] {
+    return this.#validator.claimableInboxMessageIds(target);
+  }
+
   get lastSeq(): number {
     return this.#lastSeq;
   }

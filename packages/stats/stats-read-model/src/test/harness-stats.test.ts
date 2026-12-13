@@ -7,7 +7,10 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { SessionEventEnvelopeV1 } from "@actspace/session-journal";
 import type { HarnessStatsData, HarnessStatsFilter, HarnessStatsQueryInput } from "@actspace/shared";
 import { createReadModelSchema } from "../usage-read-model-schema.js";
+import { commitContextBatch } from "../context-history-projection.js";
 import { projectHarnessJournalBatch } from "../harness-stats-projection.js";
+import { coreEvent } from "@actspace/shared/runtime-v2";
+import { queryUsageActivity } from "../usage-activity-query.js";
 import { harnessFingerprint, queryHarnessStats } from "../harness-stats-query.js";
 import { archiveHarnessSession, ingestHarnessArchive } from "../harness-stats-archive.js";
 import { ingestHarnessRuntimeFiles } from "../harness-stats-runtime-ingest.js";
@@ -71,6 +74,58 @@ function journal(): SessionEventEnvelopeV1[] {
 }
 
 describe("Harness 统计投影", () => {
+  it("excludes an undispatched call across batches and counts an unknown outcome once", () => {
+    const db = database();
+    const facts = [
+      { type: "tool/call", data: { callId: "c1", name: "bash", turnId: "t" } },
+      { type: "tool/call", data: { callId: "c2", name: "bash", turnId: "t" } },
+      { type: "tool/recovery-outcome", data: { callId: "c1", outcome: "outcome-unknown" } },
+      { type: "tool/recovery-outcome", data: { callId: "c2", outcome: "not-started" } },
+    ].map((fact, seq) => ({ ...journal()[0]!, ...fact, seq }));
+    projectHarnessJournalBatch(db, "s", facts.slice(0, 2));
+    projectHarnessJournalBatch(db, "s", facts);
+    projectHarnessJournalBatch(db, "s", facts);
+    expect(query(db, "usage-vs").tools).toContainEqual(expect.objectContaining({ name: "bash", calls: 1, failed: 0, repeated: 0 }));
+    db.close();
+  });
+
+  it("counts one local and one borrowed bash exactly twice across batches, keeping their distinct sources", async () => {
+    const db = database();
+    const ids = { requestId: "req", turnId: "turn", stepId: "step", agentRunId: "run" };
+    const args = { command: "pwd" };
+    const origin = { serverId: "host-2", serverName: "EV2", tool: "bash" };
+    const local = { callId: "local", name: "bash", pluginId: "shell" };
+    const remote = { callId: "loan", name: "remote_hand", pluginId: "actspace.tool-remote-hand" };
+    const result = { status: "completed" as const, summary: "ok", modelOutput: [], detail: [], artifacts: [], renderer: null, failure: null };
+    const events = [
+      coreEvent("tool/call", { ...ids, ...local, args }),
+      coreEvent("tool/result", { ...local, ...result }),
+      coreEvent("tool/call", { ...ids, ...remote, args: { action: "call", server: "short-2", tool: "bash", args } }),
+      coreEvent("tool/result", { ...remote, ...result, detail: [{ label: "origin", value: origin }] }),
+      coreEvent("tool/call", { ...ids, ...remote, callId: "list", args: { action: "list", server: "EV2" } }),
+      coreEvent("tool/call", { ...ids, ...remote, callId: "read", args: { action: "read_output", server: "EV2", id: "out" } }),
+    ].map((fact, seq) => ({ ...journal()[0]!, ...fact, seq }));
+    expect(events[2]?.data).toMatchObject({ name: "remote_hand", tool: "bash", server: "short-2" });
+    expect(events[4]?.data).not.toHaveProperty("server");
+    projectHarnessJournalBatch(db, "s", events.slice(0, 3));
+    projectHarnessJournalBatch(db, "s", events);
+    projectHarnessJournalBatch(db, "s", events);
+    expect(db.prepare("SELECT call_id,server_id,server FROM harness_tool_origin WHERE tool='bash' ORDER BY seq").all())
+      .toEqual([{ call_id: "local", server_id: null, server: null }, { call_id: "loan", server_id: "host-2", server: "EV2" }]);
+    expect(query(db, "usage-vs").tools).toContainEqual(expect.objectContaining({ name: "bash", calls: 2, repeated: 0 }));
+    const activity = queryUsageActivity(db, { scope: "global", range: "total" }, false)!;
+    expect(activity.tools).toEqual([expect.objectContaining({ name: "bash", calls: 2 }), expect.objectContaining({ name: "remote_hand", calls: 2 })]);
+    // The remote command is sensitive: it must not be copied to the command breakdown.
+    expect(events[2]?.data).toMatchObject({ args: { args: "[REDACTED]" } });
+    expect(activity.commands).toEqual([expect.objectContaining({ program: "pwd", calls: 1 })]);
+    const source = { header: { sessionId: "s", cwd: "/w", lineage: null, createdAt: new Date(BASE).toISOString(), createdWith: { profileId: "test" } },
+      throughSeq: events.length - 1, stamp: "s" };
+    await commitContextBatch(db, source, events, "end", true, true, false, async () => {});
+    expect(db.prepare("SELECT calls FROM context_bash_stats WHERE session_id='s'").get()).toEqual({ calls: 2 });
+    expect(db.prepare("SELECT program,count FROM context_bash_program WHERE session_id='s'").all()).toEqual([{ program: "pwd", count: 1 }]);
+    db.close();
+  });
+
   it("把工具、命令、Skills、压缩和子 Agent 统计进各张表", () => {
     const db = database();
     projectHarnessJournalBatch(db, "s1", journal());

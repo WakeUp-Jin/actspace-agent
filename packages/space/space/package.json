@@ -32,6 +32,9 @@
     "test": "vitest run --globals --passWithNoTests"
   },
   "dependencies": {
+    "@actspace/host-methods": "workspace:*",
+    "@actspace/connections": "workspace:*",
+    "@actspace/tool-space": "workspace:*",
     "@actspace/harness-repo": "workspace:*",
     "@actspace/cordis-adapter": "workspace:*",
     "@actspace/roster": "workspace:*",

@@ -22,6 +22,9 @@
       "path": "./../../composition/cordis-adapter/tsconfig.build.json"
     },
     {
+      "path": "./../../connections/host-methods/tsconfig.build.json"
+    },
+    {
       "path": "./../../session/session-persistence-jsonl/tsconfig.build.json"
     },
     {

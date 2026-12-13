@@ -7,7 +7,7 @@ export function tool(name: string, overrides: Partial<HandToolDescriptor> = {}):
 }
 
 export function server(overrides: Partial<RemoteHandServer> = {}): RemoteHandServer {
-  return { serverId: "host-1", serverName: "Ubuntu Dev", prefix: "ubuntu-dev", online: true, enabled: true, platform: { os: "linux", arch: "x64" }, workspaceRoot: "/srv/app", sandbox: true, digest: "d1", tools: [tool("read"), tool("bash", { concurrency: "exclusive", effects: [{ capabilityId: "process", mode: "execute", resourceScope: null }] })], ...overrides };
+  return { serverId: "host-1", serverName: "Ubuntu Dev", shortId: "srv-a", pairingId: "pair-1", sharing: true, online: true, enabled: true, platform: { os: "linux", arch: "x64" }, workspaceRoot: "/srv/app", sandbox: true, digest: "d1", tools: [tool("read"), tool("bash", { concurrency: "exclusive", effects: [{ capabilityId: "process", mode: "execute", resourceScope: null }] })], ...overrides };
 }
 
 export class FakePorts implements RemoteHandPorts {
@@ -35,7 +35,7 @@ export class FakeRuntime {
 }
 
 export function context(overrides: Partial<ToolExecutionContext> = {}): ToolExecutionContext {
-  return { pluginId: "actspace.tool-remote-hand", name: "ubuntu-dev__read", callId: "call-1", sessionId: "session-1", workspaceRoot: "/local", permissionMode: "default", agentRunId: "run-1", turnId: "turn-1", stepId: "step-1", signal: new AbortController().signal, capabilities: { ids: [], has: () => false, get: () => { throw new Error("none"); } }, reportProgress: () => undefined, createArtifact: async () => { throw new Error("none"); }, defer: () => undefined, ...overrides } as ToolExecutionContext;
+  return { pluginId: "actspace.tool-remote-hand", name: "remote_hand", remoteHandViewer: () => ({ kind: "ordinary" }), callId: "call-1", sessionId: "session-1", workspaceRoot: "/local", permissionMode: "default", agentRunId: "run-1", turnId: "turn-1", stepId: "step-1", signal: new AbortController().signal, capabilities: { ids: [], has: () => false, get: () => { throw new Error("none"); } }, reportProgress: () => undefined, createArtifact: async () => { throw new Error("none"); }, defer: () => undefined, ...overrides } as ToolExecutionContext;
 }
 
 export const completed = (callId = "call-1") => ({ callId, handSessionId: "hand_1", status: "completed" as const, summary: "Read 3 lines", modelOutput: [{ type: "text" as const, text: "hello" }], detail: [{ label: "file", value: "a.txt" }], artifacts: [], failure: null, renderer: null });

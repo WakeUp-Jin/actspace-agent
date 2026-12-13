@@ -13,3 +13,7 @@ Host 全局的 `space.board`（`SPACE_BOARD_SERVICE`）。`BoardManager` 实现�
 `createBoardSkeleton()` 保留给不需要真实看板的 Space 测试，所有写入抛 `NOT_IMPLEMENTED`。
 
 插件注入 `actspace.host.session` 取数据根目录。
+
+## Host 协议
+
+全局 Space 入口统一登记 `spaces.board`，调用本包的 `space.board.read`。来访 Worker 的 `board_read` 由当前任务的回程交给来源服务。

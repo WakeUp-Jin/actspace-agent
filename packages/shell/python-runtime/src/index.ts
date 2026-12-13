@@ -4,3 +4,4 @@ export * from "./extension.js";
 export { installWheel, installPath } from "./wheel.js";
 export { readZipEntries, type ZipEntry } from "./zip.js";
 export * from "./bash.js";
+export * from "./host-methods.js";

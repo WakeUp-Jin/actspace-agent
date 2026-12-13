@@ -39,7 +39,7 @@ async function pluginPackages(repoRoot) {
  * When an entry exports one, it must name the same services as the manifest's `injects`: a copied plugin
  * is loaded from its manifest, so a service the code reads but the manifest omits is missing after the copy.
  */
-export async function checkPluginCatalog({ repoRoot, catalog, outsideDefault, resolveSpecifier, loadInject, desktopBundleManifests = [], cliEntries = [] }) {
+export async function checkPluginCatalog({ repoRoot, catalog, outsideDefault, resolveSpecifier, loadInject, cliEntries = [] }) {
   const failures = [];
   const outside = new Set(outsideDefault.map(item => item.package));
   const catalogPackages = new Set(catalog.map(entry => packageOf(entry.module)));
@@ -68,10 +68,6 @@ export async function checkPluginCatalog({ repoRoot, catalog, outsideDefault, re
   for (const pkg of await pluginPackages(repoRoot)) {
     if (!catalogPackages.has(pkg.name) && !outside.has(pkg.name)) failures.push(`${pkg.name}: has src/plugin.ts but is neither in PLUGIN_CATALOG nor in PLUGIN_PACKAGES_OUTSIDE_DEFAULT`);
   }
-  const catalogPluginIds = new Set(catalog.map(entry => entry.manifest.pluginId));
-  for (const manifest of desktopBundleManifests) {
-    if (!catalogPluginIds.has(manifest.pluginId)) failures.push(`DESKTOP_APP_BUNDLE: manifest ${manifest.pluginId} is not in PLUGIN_CATALOG`);
-  }
   for (const entry of cliEntries) {
     if (!catalogIds.has(entry.id) && !outside.has(packageOf(entry.name))) failures.push(`apps/cli/cordis.yml: ${entry.id} (${entry.name}) is neither in PLUGIN_CATALOG nor in PLUGIN_PACKAGES_OUTSIDE_DEFAULT`);
   }
@@ -94,7 +90,6 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const runtimeDir = join(repoRoot, "packages/core/runtime");
   const require = createRequire(join(runtimeDir, "package.json"));
   const catalogModule = await import(pathToFileURL(join(runtimeDir, "dist/plugin-catalog.js")).href);
-  const desktopApp = await import(pathToFileURL(require.resolve("@actspace/desktop-app")).href);
   const cliEntries = parseLoaderEntries(await readFile(join(repoRoot, "apps/cli/cordis.yml"), "utf8"));
   const failures = await checkPluginCatalog({
     repoRoot,
@@ -102,7 +97,6 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     outsideDefault: catalogModule.PLUGIN_PACKAGES_OUTSIDE_DEFAULT,
     resolveSpecifier: specifier => require.resolve(specifier),
     loadInject: async specifier => (await import(pathToFileURL(require.resolve(specifier)).href)).inject,
-    desktopBundleManifests: desktopApp.DESKTOP_APP_BUNDLE.manifests,
     cliEntries,
   });
   if (failures.length > 0) {

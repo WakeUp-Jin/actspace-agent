@@ -1,3 +1,4 @@
+import { DEFAULT_AGENT_ID } from "@actspace/shared";
 import { randomBytes } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -63,11 +64,16 @@ const DEFAULT_POLL_MS = 1000;
 const QUIET_POLLS = 2;
 const APP_EXIT = "应用退出";
 
-type ActiveRun = { readonly runId: string; readonly controller: AbortController; done: Promise<void>; /** 上一次运行的开始时间，给会话清单标「新会话」。 */ readonly previousStartedAt?: string; sessionId?: string };
+class StopError extends Error {}
+type ActiveRun = { stopError?: StopError; readonly runId: string; readonly controller: AbortController; done: Promise<void>; /** 上一次运行的开始时间，给会话清单标「新会话」。 */ readonly previousStartedAt?: string; sessionId?: string };
 
 /** `harness.evolution`：调度（定时、补跑、手动、停止）、一次运行、和自进化页要的全部方法。 */
 export class HarnessEvolution implements HarnessEvolutionService {
   readonly #deps: HarnessEvolutionDeps;
+  #settings?: import("@actspace/host-methods").Registry["evolution"];
+  bindSettings(port: NonNullable<import("@actspace/host-methods").Registry["evolution"]>) {
+    this.#settings = port;
+  }
   readonly #now: () => number;
   readonly #listeners = new Set<HarnessEvolutionListener>();
   #state: EvolutionState = { schemaVersion: 1 };
@@ -98,7 +104,7 @@ export class HarnessEvolution implements HarnessEvolutionService {
 
   async #recover(): Promise<void> {
     this.#state = await readEvolutionState(this.#deps.dataRoot);
-    const settings = await readEvolutionSettings(this.#deps.dataRoot);
+    const settings = await this.getSettings();
     let state = this.#state;
     const interrupted = state.lastRun && state.lastRun.endedAt === undefined ? state.lastRun : undefined;
     if (interrupted) state = { ...state, lastRun: { ...interrupted, endedAt: new Date(this.#now()).toISOString(), outcome: "failed", error: APP_EXIT } };
@@ -118,7 +124,7 @@ export class HarnessEvolution implements HarnessEvolutionService {
     const active = this.#active;
     // 应用退出不写结束状态：下次启动读到没有结束的记录，记为失败，原因是「应用退出」。
     active?.controller.abort();
-    if (active) { const app = this.#deps.application(); try { if (active.sessionId) app?.abortRun(active.sessionId, "dispose"); } catch { /* Host 正在关 */ } await active.done.catch(() => undefined); }
+    if (active) { const app = this.#deps.application(); try { if (active.sessionId) await app?.abortRun(active.sessionId, "dispose"); } catch { /* Host 正在关 */ } await active.done.catch(() => undefined); }
     await this.#write.catch(() => undefined);
     this.#listeners.clear();
   }
@@ -131,7 +137,7 @@ export class HarnessEvolution implements HarnessEvolutionService {
     if (this.#disposed || this.#ticking || this.#active) return;
     this.#ticking = true;
     try {
-      const settings = await readEvolutionSettings(this.#deps.dataRoot);
+      const settings = await this.getSettings();
       if (!settings.schedule.enabled) return;
       const state = this.#state;
       if (!state.nextRunAt) { await this.#commit(this.#reschedule(state, settings, "settings")); return; }
@@ -148,7 +154,8 @@ export class HarnessEvolution implements HarnessEvolutionService {
     const { nextRunAt: _next, missedSchedule: _missed, ...rest } = state;
     if (!settings.schedule.enabled) return rest;
     const now = this.#now();
-    if (reason === "open" && state.nextRunAt) {
+    // A crash can leave the timer file one publication behind the service settings.
+    if (reason === "open" && state.nextRunAt && new Date(state.nextRunAt).toTimeString().slice(0, 5) === settings.schedule.time) {
       const missed = state.missedSchedule === true || Date.parse(state.nextRunAt) <= now;
       return { ...rest, nextRunAt: state.nextRunAt, ...(missed ? { missedSchedule: true } : {}) };
     }
@@ -170,6 +177,7 @@ export class HarnessEvolution implements HarnessEvolutionService {
     if (!active) return;
     active.controller.abort();
     await active.done;
+    if (active.stopError) throw active.stopError;
   }
 
   /** 同步占住「同一时间只有一次运行」，再写状态、启动。返回运行编号。 */
@@ -182,7 +190,7 @@ export class HarnessEvolution implements HarnessEvolutionService {
     const record: EvolutionRunRecord = { runId, trigger, startedAt: new Date(this.#now()).toISOString() };
     try {
       let state: EvolutionState = { ...this.#state, lastRun: record };
-      if (trigger !== "manual") state = this.#reschedule({ ...state, missedSchedule: false }, settings ?? await readEvolutionSettings(this.#deps.dataRoot), "settings");
+      if (trigger !== "manual") state = this.#reschedule({ ...state, missedSchedule: false }, settings ?? await this.getSettings(), "settings");
       await this.#commit(state);
     } catch (error) { this.#active = undefined; throw error; }
     this.#emit({ kind: "run" });
@@ -196,7 +204,8 @@ export class HarnessEvolution implements HarnessEvolutionService {
     try {
       ({ outcome, error } = await this.#runEngineer(active, record, signal));
     } catch (cause) {
-      outcome = signal.aborted ? "stopped" : "failed";
+      if (cause instanceof StopError) active.stopError = cause;
+      outcome = signal.aborted && !active.stopError ? "stopped" : "failed";
       if (outcome === "failed") { error = describe(cause); this.#deps.onError?.(cause); }
     }
     if (this.#disposed) return;
@@ -223,6 +232,7 @@ export class HarnessEvolution implements HarnessEvolutionService {
         if (result.outcome === "stopped") return result;
         if (result.outcome === "failed") failure ??= target.agentId === undefined ? result.error : `Agent ${target.agentId}：${result.error ?? "运行失败。"}`;
       } catch (cause) {
+        if (cause instanceof StopError) throw cause;
         if (signal.aborted) return { outcome: "stopped" };
         this.#deps.onError?.(cause);
         failure ??= `${target.agentId === undefined ? "" : `Agent ${target.agentId}：`}${describe(cause)}`;
@@ -237,7 +247,7 @@ export class HarnessEvolution implements HarnessEvolutionService {
   async #agentTargets(app: EngineerApplication): Promise<{ agentId: string; previous?: string }[]> {
     let sessions: Awaited<ReturnType<EngineerApplication["listSessions"]>>;
     try { sessions = await app.listSessions(); } catch (error) { this.#deps.onError?.(error); return []; }
-    const owners = [...new Set(sessions.flatMap(session => session.ownerAgentId !== undefined && !session.harnessEngineer && !isEngineAgentId(session.ownerAgentId) ? [session.ownerAgentId] : []))].sort();
+    const owners = [...new Set(sessions.flatMap(session => session.ownerAgentId !== undefined && session.ownerAgentId !== DEFAULT_AGENT_ID && !session.harnessEngineer && !isEngineAgentId(session.ownerAgentId) ? [session.ownerAgentId] : []))].sort();
     const targets: { agentId: string; previous?: string }[] = [];
     for (const agentId of owners) {
       const previous = this.#state.agents?.[agentId]?.lastRunAt;
@@ -305,7 +315,7 @@ export class HarnessEvolution implements HarnessEvolutionService {
     const poll = this.#deps.pollMs ?? DEFAULT_POLL_MS;
     let quiet = 0;
     for (;;) {
-      if (signal.aborted) { await this.#abortSession(app, sessionId, poll); return { outcome: "stopped" }; }
+      if (signal.aborted) { await this.#abortSession(app, sessionId, taskId, poll); return { outcome: "stopped" }; }
       const { snapshot } = await app.taskCommand({ op: "snapshot", sessionId });
       const busy = app.isRunActive(sessionId)
         || snapshot.runs.some((run) => run.state === "running")
@@ -324,9 +334,20 @@ export class HarnessEvolution implements HarnessEvolutionService {
     }
   }
 
-  async #abortSession(app: EngineerApplication, sessionId: string, poll: number): Promise<void> {
-    app.abortRun(sessionId, "harness-evolution-stop");
-    for (let waited = 0; waited < 10_000 && app.isRunActive(sessionId); waited += poll) await sleep(poll);
+  async #abortSession(app: EngineerApplication, sessionId: string, taskId: string, poll: number): Promise<void> {
+    try {
+      const accepted = await app.abortRun(sessionId, "harness-evolution-stop", taskId);
+      for (let waited = 0; waited < 10_000; waited += Math.max(poll, 1)) {
+        const { snapshot } = await app.taskCommand({ op: "snapshot", sessionId });
+        const task = snapshot.tasks.find(candidate => candidate.taskId === taskId);
+        if (task && task.state !== "pending" && task.state !== "claimed") return;
+        if (!accepted || !task) throw new Error("没有找到可停止的任务。");
+        await sleep(poll);
+      }
+      throw new Error("任务停止超时。");
+    } catch (cause) {
+      throw new StopError("未能确认停止任务。" + describe(cause), { cause });
+    }
   }
 
   // ── 状态 ──
@@ -342,7 +363,7 @@ export class HarnessEvolution implements HarnessEvolutionService {
     await this.#ready;
     const last = this.#state.lastRun;
     const edits = await this.#listEdits(filter);
-    const settings = await readEvolutionSettings(this.#deps.dataRoot);
+    const settings = await this.getSettings();
     return {
       state: this.#active ? "running" : !last ? "never-run" : last.outcome === "failed" ? "last-failed" : "idle",
       ...(last ? { lastRunAt: last.startedAt } : {}),
@@ -388,12 +409,19 @@ export class HarnessEvolution implements HarnessEvolutionService {
 
   // ── 设置、环境 ──
 
-  getSettings(): Promise<HarnessEvolutionSettings> { return readEvolutionSettings(this.#deps.dataRoot); }
+  async getSettings(): Promise<HarnessEvolutionSettings> {
+    return this.#settings ? this.#settings.read() : readEvolutionSettings(this.#deps.dataRoot);
+  }
   async setSettings(patch: HarnessEvolutionSettingsPatch): Promise<HarnessEvolutionSettings> {
     await this.#ready;
+    const published = async (settings: HarnessEvolutionSettings) => {
+      if (patch.schedule) await this.#commit(this.#reschedule(this.#state, settings, "settings"))
+        .catch(error => this.#deps.onError?.(error));
+      this.#emit({ kind: "settings" });
+    };
+    if (this.#settings) return this.#settings.update(patch, published);
     const settings = await updateEvolutionSettings(this.#deps.dataRoot, patch);
-    if (patch.schedule) await this.#commit(this.#reschedule(this.#state, settings, "settings"));
-    this.#emit({ kind: "settings" });
+    await published(settings);
     return settings;
   }
   async checkEnvironment(): Promise<EvaluationEnvironment> {

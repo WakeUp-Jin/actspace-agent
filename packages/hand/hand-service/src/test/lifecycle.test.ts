@@ -6,7 +6,7 @@ import { manifest } from "../manifest.js";
 import { portOf, sessionsOf } from "./fixtures.js";
 
 describe("hand service lifecycle", () => {
-  it("provides nothing without the Host's hand port (the desktop Host has none)", async () => {
+  it("provides nothing without the Host's hand port", async () => {
     const root = await createCordisRoot();
     root.context.provide?.("session.runtime", sessionsOf());
     await root.mount("hand-test", ({ context }) => { apply(context!); });

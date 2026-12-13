@@ -28,7 +28,7 @@
 | `id` | `agt_` 开头的随机 id，创建后不变 |
 | `name`、`description`、`avatar` | 名字、一句话写它擅长什么、头像 |
 | `model` | 用哪个模型连接、哪个模型、推理强度 |
-| `scope` | `global`（在名册里）、`space:<spaceId>`（只属于一个 Space）、`session:<sessionId>`（只属于一条会话） |
+| `scope` | `"global"`（在名册里）、`{ space: spaceId }`（只属于一个 Space）、`{ session: sessionId }`（只属于一条会话） |
 | `origin` | 怎么来的：用户新建、协调 Agent 新建、会话里进化长出来、从旧的全局配置搬来、应用自带（`builtin`） |
 | `engine`、`engineModel` | 可选，只有内置的 Claude Code、Codex 有：`engine` 是 `claude-code` 或 `codex`，`engineModel` 是引擎用的模型和推理强度。有 `engine` 的 Agent 每一轮由外部引擎运行器跑，不走 ActSpace 的循环 |
 | `createdAt`、`promotedAt` | 创建时间、变成全局的时间 |
@@ -63,7 +63,7 @@ Space 新建局部 Worker 时，初始 `harness.yml` 和 guidance（带 `mode: a
 
 旧版删除遗留另有一个受限例外：同一 main 写锁内，只有 `agents/<id>/` 配置目录和独立身份 `agents/<id>/agent.json` 都已不存在，并且 main 中该 Agent 的每一个已跟踪文件都恰好是工作区未暂存删除（porcelain 状态精确为 ` D`），才按完整的精确文件集合提交「删除 Agent 配置」。可与上述未跟踪 guidance 同时修复；身份仍在、目录仍在、部分删除、已暂存删除或修改一律保留，继续由脏树检查拒绝合并。其他路径的暂存及未暂存内容不变。
 
-**依赖：上下文自进化 V3。** `context/` 这套做法在本地分支 `actspace-agent-harness-self-improve-v3` 上，还没合进 main。它要先合进 main，本功能才能动手（见总览第 7 节，Q10）。
+**依赖：上下文自进化 V3（已实现）。** `context/` 这套做法已经在 main 上，本功能直接用它（见总览第 7 节，Q10）。
 
 ## 4. 会话怎么归到一个 Agent 名下
 
@@ -76,7 +76,7 @@ Space 新建局部 Worker 时，初始 `harness.yml` 和 guidance（带 `mode: a
 | 归属存在哪 | 会话日志里的一条可变记录 `session/agent-set`，内容是 `ownerAgentId`。不放进不可变的文件头，因为普通会话可能中途长成一个 Agent（第 6 节） |
 | 每一轮用哪套 harness | 有 `ownerAgentId` 就用这个 Agent 的那一套；没有就用 `main`（底座） |
 | 一套 harness 什么时候装起来 | 这个 Agent 第一次有会话要跑时装；没有任何会话在用、空闲 10 分钟后卸掉；不限制同时装几套（V1 已定） |
-| 用哪个模型 | 有 `ownerAgentId` 就默认用 `agent.json` 里的模型。用户在输入框里临时换模型，只影响这条会话当前这次打开，和现在一样 |
+| 用哪个模型 | 有 `ownerAgentId` 就默认用 `agent.json` 里的模型。用户在输入框里临时换模型，只影响这条会话当前这次打开，和现在一样。现在的实现只在 Space 会话里套用 `agent.json` 的模型（Space 插件的 `prepare()`），Agent 名下的非 Space 会话还没有这一步 |
 | 子智能体、手动压缩 | 跟所在会话用同一套（子智能体现在已经继承父会话的，压缩要改） |
 | 会话列表 | 会话摘要里带上 `ownerAgentId`，界面据此显示头像 |
 
@@ -151,7 +151,7 @@ Host 替某条会话做事时有会话归属：标题提示词、子 Agent 的�
 
 | 事项 | 做法 |
 | --- | --- |
-| 局部 Worker Agent 怎么来 | 两种：协调 Agent 在 Space 里新建（`scope` 是 `space:<id>`）；普通会话里进化长出来（`scope` 是 `session:<id>`） |
+| 局部 Worker Agent 怎么来 | 两种：协调 Agent 在 Space 里新建（`scope` 是 `{ space: id }`）；普通会话里进化长出来（`scope` 是 `{ session: id }`） |
 | 变成全局（「留下」） | 把 `scope` 改成 `global`，记下 `promotedAt`，让用户确认一下名字。配置和工作记录本来就挂在它的 id 下，不用搬（B11） |
 | 局部的限制 | 不出现在名册里；不能在它下面新建会话；不能被拉进别的 Space（B12） |
 | 所属的 Space 归档时 | 局部的跟着停住，不能干活，不能变成全局（B16） |
@@ -184,13 +184,9 @@ A20 留了一个问题：靠记忆，还是靠查历史。**建议靠查历史�
 
 ## 8. 留到设计时定的事（12-04 已定）
 
-### 8.1 现有的全局自进化成果怎么搬（U2，已定 Q1：按建议）
+### 8.1 根目录的自进化配置
 
-现在根目录的 `harness.yml` 对所有会话生效（这台电脑上目前启用了一个包）。A26 之后底座不再带任何自进化内容。
-
-**建议：** 升级后第一次启动时，如果根目录的 `harness.yml` 里有内容，就把它变成一个全局 Worker Agent，默认名「我的 Agent」，放进名册，用户可以改名。底座回到官方的样子。已有的会话不动，仍然是普通会话；想要以前攒下来的能力，就在「我的 Agent」下面新建会话。
-
-后果：升级后，普通会话不再带以前进化出来的东西。升级说明里要写清楚。
+按[服务边界 V1-03](../架构优化/服务边界-V1-03-启动退出和密钥.md)，服务启动时直接读取已经批准的插件组合。根目录的 `harness.yml` 和批准记录留在原处。服务不会据此创建「我的 Agent」、搬动会话或写迁移标记。
 
 ### 8.2 整个应用共用的插件怎么改（已定 Q2）
 
@@ -247,7 +243,7 @@ A20 留了一个问题：靠记忆，还是靠查历史。**建议靠查历史�
 | `packages/core/runtime` 的 `session/session-controller.ts`、`packages/host/agent-host/src/rpc.ts` | `createMainSession` 第六个可选参数 `ownership: { agentId?, space? }`；Host RPC `sessions.create` 加可选 `agentId`，只接受名册里的全局 Agent，局部 Agent 和不存在的 Agent 被拒并写明原因 |
 | `packages/stats/stats-read-model`、`apps/desktop/src/main/runtime-v2/fixed-renderer-ipc.ts` | 统计库 `session_catalog` 补 `owner_agent_id`、`space_id` 两列（不升库版本）；普通列表在分页和分组前排除 Space 会话 |
 | `packages/util/shared/src/home-layout.ts`、[目录布局文档](../core-directory-layout.md) | 新增 `agents/` |
-| 升级迁移 | 第 8.1 节的搬迁，只跑一次，搬之前备份 |
+| 服务启动 | 第 8.1 节的根配置保留在原处 |
 
 ### 9.1 自进化按 Agent：实现时定下的做法（批 3）
 
@@ -267,9 +263,7 @@ A20 留了一个问题：靠记忆，还是靠查历史。**建议靠查历史�
 
 **Harness 工程师。** 状态按 Agent 存；输入来源按 `ownerAgentId` 过滤；定时运行时没有新记录的 Agent 跳过，底座这一组始终运行，协调 Agent 的会话不进底座这一组。第一版回放不含 Space 里的会话。会话文件头只认 `runId`，所以把目标 Agent 编进去：`<runId>@<agentId>`，由共享包的 `engineerRunId` / `parseEngineerRunId` 读写。指标概览按 Agent 筛（见下面「按 Agent 的统计」）。
 
-**升级迁移（8.1）。** `harness/agent-migration.json` 记状态（开始、完成、没有可搬的）。每一步可以重跑；Agent id 在动手前先写进标记。失败的下次启动重试，不留半截状态。底座的选择记录和 `hostPatch` 一起带进「我的 Agent」（`hostPatch` 在 Agent 那里不起作用）；底座回到官方。底座上待审的修改按失败结束；还在做的修改分支不动。
-
-**设置页。** 「自写插件包」开关作用于「我的 Agent」；「停用所有自定义插件」仍然全局。
+**设置页。** 服务从根配置读取自写插件包。恢复时停用的包可在正常启动后重新启用。「停用所有自定义插件」仍然全局。
 
 **投影贡献者（第 9 节批 2 那一行的取舍）。** 会话投影按 id 登记。第一个活会话打开时，当时已有的 id 集合封住：已有的 id 不能换实现，也不能删。封住之后，Agent 的 harness 可以：
 
@@ -284,9 +278,8 @@ A20 留了一个问题：靠记忆，还是靠查历史。**建议靠查历史�
 
 **Host 一侧的条目被改时（待用户定）。** 引擎类 10 项、资源类 15 项、外壳 3 项（清单见执行计划决策记录），现在被 Agent 的修改碰到一律 `check-failed`，写明「整个应用只有一份，每个 Agent 的自进化只能改它自己的 harness」。这和 8.2「所有插件都能改」有出入：引擎类按设计「只对这个 Agent 生效」做不到。用户要定三件事：引擎类和外壳是否永远不让 Agent 改；两边都装的 `llm-service`、`context-texts` 的 Host 那份要不要能替换；资源类里哪些先搬进 harness。设置里开关插件包（Host 自己发起的修改）仍走底座路径，可以重启生效。
 
-**新建会话带 Agent（RPC）。** Host RPC `sessions.create` 有可选 `agentId`，只接受名册里的全局 Agent；局部 Agent 和不存在的 Agent 被拒，错误写明原因；`agentId` 写成会话的第一条 `session/agent-set`。桌面主进程和网页端不经 `HostRpc`，现在没有传 `agentId` 的入口，等界面接口。
+**新建会话带 Agent（RPC）。** Host RPC `sessions.create` 有可选 `agentId`，只接受名册里的全局 Agent；局部 Agent 和不存在的 Agent 被拒，错误写明原因；`agentId` 写成会话的第一条 `session/agent-set`。桌面主进程不经 `HostRpc`，新建会话时直接传 `agentId`（`fixed-renderer-ipc.ts`），由 registry 按名册检查。
 
-**没做到的。** CLI 和桌面入口单独接迁移（现在由 `launchWithFallback` 默认触发）。
 
 ## 10. 核实结果
 

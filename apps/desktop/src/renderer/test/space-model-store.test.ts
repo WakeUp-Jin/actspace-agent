@@ -153,12 +153,43 @@ describe("现状加载", () => {
   });
 });
 
+describe("库的连续重读", () => {
+  it("连着读两次，先发出的慢结果晚到也不覆盖后发出的新结果", async () => {
+    const first = deferred<never[]>();
+    const second = deferred<never[]>();
+    const old = { path: "/w/a.md", name: "a.md" } as never;
+    const fresh = [old, { path: "/w/b.md", name: "b.md" } as never];
+    const library = vi.fn().mockReturnValueOnce(Promise.resolve([])).mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    const h = harness({ library });
+    h.open();
+    h.handlers().onSnapshot(makeDetail([]));
+    await flush();
+    h.store.reloadLibrary();
+    h.store.reloadLibrary();
+    second.resolve(fresh as never[]);
+    await flush();
+    first.resolve([old] as never[]);
+    await flush();
+    expect(h.store.getState().library).toEqual({ status: "ready", value: fresh });
+  });
+});
+
 describe("推送合并", () => {
   const ready = async (h: ReturnType<typeof harness>, members = [makeMember("fe")]) => {
     h.open();
     h.handlers().onSnapshot(makeDetail(members));
     await flush();
   };
+
+  it("库变化只转发一次，重读由打开的库面板触发，结果消息仍只发消息事件", async () => {
+    const h = harness();
+    await ready(h);
+    const entry = makeEntry({ kind: "result", from: agent("fe"), to: [COORD], outcome: "done" });
+    h.change({ type: "message", entry });
+    h.change({ type: "library-changed" });
+    expect(h.live).toEqual([{ type: "message", entry }, { type: "library-changed" }]);
+    expect(h.api.library).toHaveBeenCalledTimes(1);
+  });
 
   it("消息推送幂等：重复的不改状态、不再发实时事件", async () => {
     const h = harness();
@@ -287,6 +318,20 @@ describe("推送合并", () => {
     expect(h.store.getState().detail?.members.find((m) => m.agentId === "be")).toMatchObject({ status: "stopped", pendingInbox: 2 });
     h.change({ type: "member-status", sessionId: "ses_coord", role: "coordinator", state: { status: "error" } } as SpaceChange);
     expect(h.store.getState().detail?.coordinator.status).toBe("error");
+  });
+
+  it("member-status：远程成员（没有本机会话号）按 agentId 对上，不会因为会话号是空串全部匹配；连接和计数跟着状态走", async () => {
+    const h = harness();
+    await ready(h, [makeMember("agt_peer_a", { location: "server", sessionId: "" }), makeMember("agt_peer_b", { location: "server", sessionId: "" }), makeMember("fe")]);
+    const remote = { connection: "offline", pending: 1, queued: 0, running: 0, approval: 0, approvalIds: [], version: 2, stale: true };
+    h.change({ type: "member-status", sessionId: "", agentId: "agt_peer_a", role: "worker", state: { status: "idle", remote } } as SpaceChange);
+    const members = h.store.getState().detail?.members ?? [];
+    expect(members.find((m) => m.agentId === "agt_peer_a")?.remote).toEqual(remote);
+    expect(members.find((m) => m.agentId === "agt_peer_b")?.remote).toBeUndefined();
+    expect(members.find((m) => m.agentId === "fe")?.status).toBe("idle");
+    // 没带 agentId 的空串会话号不匹配任何远程成员。
+    h.change({ type: "member-status", sessionId: "", role: "worker", state: { status: "error" } } as SpaceChange);
+    expect((h.store.getState().detail?.members ?? []).some((m) => m.status === "error")).toBe(false);
   });
 
   it("keep-suggested：记进 keepSuggested 和 everSuggestedKeep，重复不重复记", async () => {

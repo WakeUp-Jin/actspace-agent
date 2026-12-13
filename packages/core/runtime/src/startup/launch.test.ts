@@ -6,7 +6,7 @@ import { approvedStatePath, markTrying, readApprovedState, writeApprovedState } 
 import type { Patch } from "@actspace/bundle";
 import { defineBuiltinPluginManifest, inspectCordisAdmission, publishPluginArtifact } from "@actspace/cordis-adapter";
 import { commitWorktree, ensureRepo, headOf, harnessPaths, history, readEdit, runGit, startEdit, writeEdit } from "@actspace/harness-repo";
-import { BUILD_INFO_FILE, hostDigest, readAgentMigrationMarker } from "@actspace/plugin-manager";
+import { BUILD_INFO_FILE, hostDigest } from "@actspace/plugin-manager";
 import { createProfileComposition, RUNTIME_PROFILE_IDS } from "../profiles/composition.js";
 import { harnessArtifactRoot } from "../profiles/host-selection.js";
 import { runtimeCordisConfigPath } from "../config-path.js";
@@ -25,11 +25,11 @@ async function temp(prefix: string): Promise<string> { const dir = await mkdtemp
 
 const host = { hostKind: "cli-run" as const, capabilityCeiling: ["filesystem.read", "filesystem.write", "network", "approval", "credential", "process"] as const, runtimeContract: "actspace.runtime.v2" as const, invocationId: "test" };
 
-async function boot(dataRoot: string, attempt: LaunchAttempt) {
+async function boot(dataRoot: string, attempt: LaunchAttempt, cleanup?: () => Promise<void>) {
   const composition = createProfileComposition(RUNTIME_PROFILE_IDS.headless, host);
   const env = { workspaceRoot: dataRoot, hostCapabilities: new Set<string>(host.capabilityCeiling), capabilitySet: { ids: host.capabilityCeiling, has: () => true, get: <T>() => ({}) as T }, createArtifact: async () => { throw new Error("unused"); } };
   const ports = Object.fromEntries(["web-tools", "image-generation", "image-inspection"].map(id => [`actspace.host.tools.${id}`, { createPorts: () => ({}) }]));
-  return bootProfileRuntime({ host, dataRoot, toolEnvironment: env, composition, harnessStats: false,
+  return bootProfileRuntime({ host, dataRoot, toolEnvironment: env, composition, harnessStats: false, disposePlugins: cleanup,
     hostServices: createRuntimeHostServices({ descriptor: host, dataRoot, workspaceRoot: dataRoot, toolEnvironment: env, services: {
       ...ports, "actspace.host.llm": { credentials: { resolve: async () => ({}) }, routes: [{ routeId: "test", providerId: "test", modelPattern: "*", credentialRef: "test", defaults: {}, adapter: { adapterVersion: "test", dispatch: async () => { throw new Error("No model calls in this test."); } } }] },
     } }),
@@ -85,7 +85,7 @@ describe("launchWithFallback", () => {
   it("a pending edit that starts is merged into main and promoted; its result is queued for the Session", async () => {
     const t = await pendingEdit("");
     const attempts: LaunchAttempt[] = [];
-    const result = await launchWithFallback({ migrateLegacy: false, dataRoot: t.dataRoot, customDisabled: false, sharedModules: async () => [],
+    const result = await launchWithFallback({ dataRoot: t.dataRoot, customDisabled: false, sharedModules: async () => [],
       boot: async attempt => { attempts.push(attempt); return boot(t.dataRoot, attempt); }, started: deliverRestartNotices });
     try {
       expect(attempts).toHaveLength(1);
@@ -104,15 +104,15 @@ describe("launchWithFallback", () => {
     } finally { await result.value.shutdown(); }
   }, 60_000);
 
-  it("a pending edit whose plugin throws falls back to approved; the edit is restart-failed with the error", async () => {
+  it("a pending edit whose plugin throws falls back to approved; the edit is restart-failed with a safe diagnostic", async () => {
     const t = await pendingEdit('throw new Error("custom side chat failed to start");');
     const levels: string[] = [];
-    const result = await launchWithFallback({ migrateLegacy: false, dataRoot: t.dataRoot, customDisabled: false, sharedModules: async () => [],
+    const result = await launchWithFallback({ dataRoot: t.dataRoot, customDisabled: false, sharedModules: async () => [],
       boot: async attempt => { levels.push(attempt.launch.level); return boot(t.dataRoot, attempt); } });
     try {
       expect(levels).toEqual(["pending", "approved"]);
       expect(result).toMatchObject({ level: "approved", commit: t.approved, pending: { status: "restart-failed", edit: "my-chat" } });
-      expect(result.fallbacks).toEqual([expect.objectContaining({ scope: "host", commit: t.branchHead, failure: expect.objectContaining({ message: expect.stringContaining("custom side chat failed to start") }) })]);
+      expect(result.fallbacks).toEqual([expect.objectContaining({ scope: "host", commit: t.branchHead, failure: expect.objectContaining({ message: expect.stringContaining("插件组合启动失败") }) })]);
       expect(await headOf(harnessPaths(t.dataRoot).repo)).toBe(t.approved);
       const state = await readApprovedState(t.dataRoot);
       expect(state.pending).toBeUndefined();
@@ -120,24 +120,32 @@ describe("launchWithFallback", () => {
       expect(state.lastGood?.commit).toBe(t.approved);
       // Queued before the approved start, so the Agent runtime wrote it while it initialized.
       expect(state.notices).toBeUndefined();
-      expect(await inbox(result.value)).toEqual([{ content: expect.stringContaining("custom side chat failed to start"), notice: expect.objectContaining({ status: "restart-failed" }) }]);
-      expect(await readEdit(t.dataRoot, "my-chat")).toMatchObject({ status: "restart-failed", failure: { stage: "restart-load", message: expect.stringContaining("custom side chat failed to start"), stack: expect.any(String) } });
+      expect(await inbox(result.value)).toEqual([{ content: expect.stringContaining("插件组合启动失败"), notice: expect.objectContaining({ status: "restart-failed" }) }]);
+      expect(await readEdit(t.dataRoot, "my-chat")).toMatchObject({ status: "restart-failed", failure: { stage: "restart-load", message: expect.stringContaining("插件组合启动失败") } });
+      expect(JSON.stringify([state, await readEdit(t.dataRoot, "my-chat"), await inbox(result.value)])).not.toContain("custom side chat failed to start");
+      expect(result.fallbacks[0]!.failure).not.toHaveProperty("stack");
     } finally { await result.value.shutdown(); }
   }, 60_000);
 
   it("every level failing ends at builtin; builtin failing throws; the settings switch starts builtin at once", async () => {
     const t = await pendingEdit("");
     const levels: string[] = [];
-    await expect(launchWithFallback({ migrateLegacy: false, dataRoot: t.dataRoot, customDisabled: false, sharedModules: async () => [],
+    await expect(launchWithFallback({ dataRoot: t.dataRoot, customDisabled: false, sharedModules: async () => [],
       boot: async attempt => { levels.push(attempt.launch.level); throw new Error(`level ${attempt.launch.level} broken`); } })).rejects.toThrow("level builtin broken");
     expect(levels).toEqual(["pending", "approved", "builtin"]);
     const state = await readApprovedState(t.dataRoot);
     expect(state.fallbacks.map(item => item.commit)).toEqual([t.branchHead, t.approved]);
+    for (const record of state.fallbacks) {
+      expect(record.failure).toEqual({ message: "插件组合启动失败，请检查最近的插件修改。" });
+    }
+    const saved = await readFile(approvedStatePath(t.dataRoot), "utf8");
+    expect(saved).not.toContain("level pending broken");
+    expect(saved).not.toContain("level approved broken");
     expect(state.trying).toBeUndefined();
 
     const switched: string[] = [];
     await writeApprovedState(t.dataRoot, { ...state, approved: { commit: t.approved, hostDigest: hostDigest([]), bundles: {}, hostEntries: [] } });
-    const result = await launchWithFallback({ migrateLegacy: false, dataRoot: t.dataRoot, customDisabled: true, sharedModules: async () => [],
+    const result = await launchWithFallback({ dataRoot: t.dataRoot, customDisabled: true, sharedModules: async () => [],
       boot: async attempt => { switched.push(attempt.launch.level); return "started"; } });
     expect(switched).toEqual(["builtin"]);
     expect(result).toEqual({ value: "started", level: "builtin", fallbacks: [] });
@@ -147,10 +155,10 @@ describe("launchWithFallback", () => {
     const state = await readApprovedState(t.dataRoot);
     const old = Array.from({ length: 20 }, (_, index) => ({ at: `old-${index}`, scope: "bundle" as const, bundle: "b", commit: "old", failure: { message: `old ${index}` } }));
     await writeApprovedState(t.dataRoot, { ...state, fallbacks: old });
-    const result = await launchWithFallback({ migrateLegacy: false, dataRoot: t.dataRoot, customDisabled: false, sharedModules: async () => [],
+    const result = await launchWithFallback({ dataRoot: t.dataRoot, customDisabled: false, sharedModules: async () => [],
       boot: async attempt => { if (attempt.launch.level === "pending") throw new Error("pending broken"); return "started"; } });
     expect(result.level).toBe("approved");
-    expect(result.fallbacks).toEqual([expect.objectContaining({ scope: "host", commit: t.branchHead, failure: expect.objectContaining({ message: "pending broken" }) })]);
+    expect(result.fallbacks).toEqual([expect.objectContaining({ scope: "host", commit: t.branchHead, failure: expect.objectContaining({ message: "插件组合启动失败，请检查最近的插件修改。" }) })]);
     expect((await readApprovedState(t.dataRoot)).fallbacks).toHaveLength(20);
   }, 60_000);
 
@@ -158,7 +166,7 @@ describe("launchWithFallback", () => {
     const t = await pendingEdit("");
     await markTrying(t.dataRoot, t.branchHead);
     const levels: string[] = [];
-    const result = await launchWithFallback({ migrateLegacy: false, dataRoot: t.dataRoot, customDisabled: false, sharedModules: async () => [],
+    const result = await launchWithFallback({ dataRoot: t.dataRoot, customDisabled: false, sharedModules: async () => [],
       boot: async attempt => { levels.push(attempt.launch.level); return "started"; } });
     expect(levels).toEqual(["approved"]);
     expect(result).toMatchObject({ level: "approved", commit: t.approved, pending: { status: "restart-failed", edit: "my-chat" } });
@@ -170,9 +178,28 @@ describe("launchWithFallback", () => {
     expect(await readEdit(t.dataRoot, "my-chat")).toMatchObject({ status: "restart-failed", failure: { stage: "restart-load", message: expect.stringContaining("中途退出") } });
   }, 60_000);
 
+  it.each([false, true])("does not retry when startup and cleanup both fail (readOnly=%s)", async readOnly => {
+    const t = await pendingEdit('throw new Error("custom failure");');
+    const state = await readApprovedState(t.dataRoot);
+    if (readOnly) await writeApprovedState(t.dataRoot, { ...state, approved: state.pending! });
+    const levels: string[] = [];
+    const cleanup = new Error("dispose failed");
+    const attempt = async (choice: LaunchAttempt) => {
+      levels.push(choice.launch.level);
+      if (levels.length > 1) throw Error("unsafe retry");
+      return boot(t.dataRoot, choice, async () => { throw cleanup; });
+    };
+    const run = readOnly
+      ? launchApprovedReadOnly({dataRoot:t.dataRoot, boot:attempt, onSkip() {}})
+      : launchWithFallback({dataRoot:t.dataRoot, customDisabled:false, sharedModules:async () => [], boot:attempt});
+    await expect(run).rejects.toMatchObject({name:"StartupCleanupError", errors:expect.arrayContaining([cleanup])});
+    expect(levels).toEqual([readOnly ? "approved" : "pending"]);
+    await expect(boot(t.dataRoot, {launch:{level:"builtin", refreshed:true}})).rejects.toBeInstanceOf(RuntimeProfileConflictError);
+  }, 60_000);
+
   it("another runtime in the process is not the selection's failure: the trying mark is cleared and the error thrown", async () => {
     const t = await pendingEdit("");
-    await expect(launchWithFallback({ migrateLegacy: false, dataRoot: t.dataRoot, customDisabled: false, sharedModules: async () => [],
+    await expect(launchWithFallback({ dataRoot: t.dataRoot, customDisabled: false, sharedModules: async () => [],
       boot: async () => { throw new RuntimeProfileConflictError(); } })).rejects.toBeInstanceOf(RuntimeProfileConflictError);
     const state = await readApprovedState(t.dataRoot);
     expect(state.trying).toBeUndefined();
@@ -184,11 +211,11 @@ describe("launchWithFallback", () => {
     const dataRoot = await temp("actspace-launch-corrupt-");
     await mkdir(join(dataRoot, "harness", "state"), { recursive: true });
     await writeFile(approvedStatePath(dataRoot), "[]", "utf8");
-    const result = await launchWithFallback({ migrateLegacy: false, dataRoot, customDisabled: false, sharedModules: async () => [], boot: async attempt => attempt.launch.level });
+    const result = await launchWithFallback({ dataRoot, customDisabled: false, sharedModules: async () => [], boot: async attempt => attempt.launch.level });
     expect(result).toMatchObject({ value: "builtin", level: "builtin", fallbacks: [expect.objectContaining({ failure: { message: expect.stringContaining("unknown shape") } })] });
   }, 60_000);
 
-  it("by default the old self-written plugins move into one global Agent before the first level is chosen; a second start does not repeat it", async () => {
+  it("leaves the existing root selection and files in place across restarts", async () => {
     const dataRoot = await temp("actspace-launch-migrate-");
     const { repo } = harnessPaths(dataRoot);
     await ensureRepo(dataRoot);
@@ -200,17 +227,14 @@ describe("launchWithFallback", () => {
     const levels: string[] = [];
     const run = () => launchWithFallback({ dataRoot, customDisabled: false, sharedModules: async () => [], boot: async attempt => { levels.push(attempt.launch.level); return "started"; } });
     await run();
-    // The base starts builtin: its custom state moved to the Agent.
-    expect(levels).toEqual(["builtin"]);
-    const marker = await readAgentMigrationMarker(dataRoot);
-    expect(marker).toMatchObject({ status: "done", agentId: expect.stringMatching(/^agt_/) });
-    const agentId = (marker as { agentId: string }).agentId;
-    expect(JSON.parse(await readFile(join(dataRoot, "agents", agentId, "agent.json"), "utf8"))).toMatchObject({ id: agentId, name: "我的 Agent" });
-    expect((await readApprovedState(dataRoot, agentId)).approved?.commit).toBe(await headOf(repo));
-    const head = await headOf(repo);
     await run();
-    expect(await headOf(repo)).toBe(head);
-    expect(levels).toEqual(["builtin", "builtin"]);
+    expect(levels).toEqual(["approved", "approved"]);
+    expect(await headOf(repo)).toBe(old.commit);
+    expect((await readApprovedState(dataRoot)).approved).toEqual(old);
+    expect(await readFile(join(repo, "harness.yml"), "utf8")).toBe("bundles:\n  - old\noverrides: []\n");
+    for (const file of [join(harnessPaths(dataRoot).home, "agent-migration.json"), join(dataRoot, "agents")]) {
+      await expect(readFile(file)).rejects.toMatchObject({ code: "ENOENT" });
+    }
   }, 60_000);
 });
 
@@ -235,12 +259,25 @@ it.each(["missing artifact", "apply error"])("read-only approved launch skips a 
 it.each([false, true])("loads a pending-idle Harness after exit and finalizes its actual result (throws=%s)", async fails => {
   const t = await pendingEdit(fails ? 'throw new Error("idle startup failed");' : "", "harness");
   const levels: string[] = [];
-  const result = await launchWithFallback({ migrateLegacy: false, dataRoot: t.dataRoot, customDisabled: false, sharedModules: async () => [], boot: async attempt => { levels.push(attempt.launch.level); return boot(t.dataRoot, attempt); }, started: deliverRestartNotices });
+  const result = await launchWithFallback({ dataRoot: t.dataRoot, customDisabled: false, sharedModules: async () => [], boot: async attempt => { levels.push(attempt.launch.level); return boot(t.dataRoot, attempt); }, started: deliverRestartNotices });
   try {
     expect(levels).toEqual(fails ? ["pending", "approved"] : ["pending"]);
     expect(result.pending?.status).toBe(fails ? "restart-failed" : "applied");
     expect((await readApprovedState(t.dataRoot)).pending).toBeUndefined();
     expect(await inbox(result.value)).toEqual([expect.objectContaining({ notice: expect.objectContaining({ status: fails ? "restart-failed" : "applied" }) })]);
-    if (fails) expect(await readEdit(t.dataRoot, "my-chat")).toMatchObject({ status: "restart-failed", failure: { message: expect.stringContaining("idle startup failed") } });
+    if (fails) expect(await readEdit(t.dataRoot, "my-chat")).toMatchObject({ status: "restart-failed", failure: { message: expect.stringContaining("插件组合启动失败") } });
   } finally { await result.value.shutdown(); }
 }, 60_000);
+
+it("omits a disabled bundle before loading artifacts and preserves the approved selection for rollback", async () => {
+  const dataRoot = await temp("disabled-bundle-");
+  const approved = { commit: "a".repeat(40), hostDigest: hostDigest([]), bundles: { broken: "b".repeat(64) }, hostEntries: [] };
+  await writeApprovedState(dataRoot, { schemaVersion: 1, fallbacks: [], approved });
+  const result = await launchWithFallback({
+    dataRoot, customDisabled: false, disabledBundles: ["broken"],
+    sharedModules: async () => [], boot: async attempt => attempt.launch.selection?.bundles,
+  });
+  expect(result.level).toBe("approved");
+  expect(result.value).toEqual({});
+  expect((await readApprovedState(dataRoot)).approved?.bundles).toEqual(approved.bundles);
+});

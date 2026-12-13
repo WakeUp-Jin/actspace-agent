@@ -52,7 +52,11 @@ export type BridgeSpec =
 
 export type BridgeContract = Readonly<Record<string, Readonly<Record<string, BridgeSpec>>>>;
 
-export function invoke<I = void, O = void>(channel: string): InvokeSpec<I, O> {
+/** A dependent call signature can narrow the output from a discriminant in its input. */
+export type DependentInvokeSpec<I, O, F> = InvokeSpec<I, O> & { readonly [PHANTOM]?: { readonly call: F } };
+export function invoke<I = void, O = void, F = never>(channel: string):
+  [F] extends [never] ? InvokeSpec<I, O> : DependentInvokeSpec<I, O, F>;
+export function invoke(channel: string): InvokeSpec<unknown, unknown> {
   return Object.freeze({ kind: "invoke", channel });
 }
 
@@ -75,7 +79,8 @@ export function local<F extends (...args: never[]) => unknown>(): LocalSpec<F> {
 type InvokeArgs<I> = [I] extends [void] ? [] : undefined extends I ? [input?: I] : [input: I];
 
 export type BridgeMethod<S> =
-  S extends DefaultedInvokeSpec<infer I, infer O> ? (input?: I) => Promise<O>
+  S extends DependentInvokeSpec<unknown, unknown, infer F> ? F
+  : S extends DefaultedInvokeSpec<infer I, infer O> ? (input?: I) => Promise<O>
   : S extends InvokeSpec<infer I, infer O> ? (...args: InvokeArgs<I>) => Promise<O>
   : S extends EventSpec<infer P> ? (listener: (payload: P) => void) => () => void
   : S extends SendSpec<infer I> ? (input: I) => void

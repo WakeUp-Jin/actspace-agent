@@ -41,12 +41,15 @@ export function applyRosterChange(agents: readonly AgentRecord[], change: Roster
 export type RosterStore = {
   getState(): RosterState;
   subscribe(listener: () => void): () => void;
+  /** 服务推来「某个 Agent 被删除」（全局或局部的都会推）。与订阅无关，模块级的缓存用它清掉已删除的记录。 */
+  observeRemoved(listener: (agentId: string) => void): () => void;
   retry(): void;
 };
 
 export function createRosterStore(watch: Watch = watchAgents): RosterStore {
   let state: RosterState = { status: "loading", agents: [] };
   const listeners = new Set<() => void>();
+  const removedListeners = new Set<(agentId: string) => void>();
   let stop: Unsubscribe | null = null;
 
   const set = (next: RosterState) => {
@@ -57,6 +60,7 @@ export function createRosterStore(watch: Watch = watchAgents): RosterStore {
     stop = watch({
       onSnapshot: (snapshot) => set({ status: "ready", agents: orderRoster(snapshot.filter((agent) => agent.scope === "global")) }),
       onChange: (change) => {
+        if (change.type === "removed") for (const listener of removedListeners) listener(change.agentId);
         const agents = applyRosterChange(state.agents, change);
         if (agents !== state.agents) set({ status: state.status === "error" ? "ready" : state.status, agents: orderRoster(agents) });
       },
@@ -76,6 +80,10 @@ export function createRosterStore(watch: Watch = watchAgents): RosterStore {
           state = { status: "loading", agents: [] };
         }
       };
+    },
+    observeRemoved(listener) {
+      removedListeners.add(listener);
+      return () => { removedListeners.delete(listener); };
     },
     retry() {
       if (!stop) return;

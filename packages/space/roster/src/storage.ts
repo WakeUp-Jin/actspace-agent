@@ -1,7 +1,8 @@
+import { PEER_PREFIX } from "./peer-roster.js";
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import { homePath, isThinkingLevel, serverAgentId, SpaceServiceError, type AgentEngineModel, type AgentRecord, type AgentScope } from "@actspace/shared";
+import { homePath, isThinkingLevel, SpaceServiceError, type AgentEngineModel, type AgentRecord, type AgentScope } from "@actspace/shared";
 
 export function assertAgentId(id: string): void {
   if (!/^agt_[A-Za-z0-9_-]{1,120}$/.test(id)) throw new SpaceServiceError("INVALID_ARGUMENT", `Agent id is not path-safe: ${id}`);
@@ -32,16 +33,10 @@ export function validateRecord(value: AgentRecord): void {
   validateServerFields(value);
 }
 
-/** 服务器 Agent 的 `server.hostId` 要和 id 对得上；`origin` 和 `server` 必须同时有。 */
-export function validateServerFields(value: AgentRecord): void {
-  const hasServer = value.server !== undefined;
-  if (hasServer !== (value.origin === "server")) throw new SpaceServiceError("INVALID_ARGUMENT", `Invalid server Agent ${value.id}: origin and server differ.`);
-  if (!hasServer) return;
-  const hostId = value.server?.hostId;
-  if (typeof hostId !== "string" || !HOST_ID.test(hostId) || serverAgentId(hostId) !== value.id || value.scope !== "global")
-    throw new SpaceServiceError("INVALID_ARGUMENT", `Invalid server Agent ${value.id}.`);
+function validateServerFields(value: AgentRecord): void {
+  if (value.server || value.origin === "server" || value.id.startsWith(PEER_PREFIX))
+    throw new SpaceServiceError("INVALID_ARGUMENT", "Imported Agents cannot own local configuration.");
 }
-export const HOST_ID = /^[A-Za-z0-9_-]{1,100}$/;
 
 function validateEngineFields(value: AgentRecord): void {
   if (value.engine !== undefined && value.engine !== "claude-code" && value.engine !== "codex") {
@@ -85,8 +80,11 @@ export async function loadAgents(dataRoot: string, onInvalidEngine?: (error: unk
     try {
       const record = JSON.parse(text) as AgentRecord;
       if (!record || record.id !== entry.name) throw new Error("Directory and record id differ.");
+      if (record.origin === "server" || record.server || record.id.startsWith(PEER_PREFIX)) {
+        onInvalidEngine?.(new Error("Remote identity in local roster")); continue;
+      }
       // New engine fields are recoverable; retain the existing startup failure for other corrupt records.
-      validateRecord({ ...record, engine: undefined, engineModel: undefined, origin: record.origin === "server" ? "builtin" : record.origin, server: undefined });
+      validateRecord({ ...record, engine: undefined, engineModel: undefined });
       // A broken server record (bad `server`, id that does not match its host) is skipped with a log line: the roster must still start.
       try { validateEngineFields(record); validateServerFields(record); }
       catch (error) { onInvalidEngine?.(new SpaceServiceError("INVALID_ARGUMENT", `Skipping Agent record ${path}`, { cause: error })); continue; }

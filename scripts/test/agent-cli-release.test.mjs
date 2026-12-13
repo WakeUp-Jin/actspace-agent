@@ -33,14 +33,14 @@ test("checks the selected archive against SHASUMS and rejects tampering or missi
     assert.notEqual(shell('verify_node "$1" missing', [root]).status, 0);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
-test("generates system and user units with private Node, env file and the right boot target", () => {
+test("generates system and user units with private Node, explicit systemd mode and the right boot target", () => {
   for (const [home, target] of [["/root", "multi-user.target"], ["/home/alice", "default.target"]]) {
     const result = shell('service_file "$1" @example/agent-cli "$2"', [home, target]);
     assert.equal(result.status, 0);
-    assert.ok(result.stdout.includes(`EnvironmentFile=${home}/.actspace/env\n`));
+    assert.doesNotMatch(result.stdout, /EnvironmentFile/);
     assert.ok(result.stdout.includes(`WorkingDirectory=${home}\n`));
     assert.ok(result.stdout.includes(`Environment="HOME=${home}"`));
-    assert.ok(result.stdout.includes(`ExecStart="${home}/.actspace/runtime/current/bin/node" "${home}/.actspace/node_modules/@example/agent-cli/bin/actspace-agent" host serve`));
+    assert.ok(result.stdout.includes(`ExecStart="${home}/.actspace/runtime/current/bin/node" "${home}/.actspace/node_modules/@example/agent-cli/bin/actspace-agent" host serve --systemd`));
     assert.ok(result.stdout.includes(`WantedBy=${target}`));
     assert.match(result.stdout, /Restart=always/);
   }
@@ -68,7 +68,7 @@ for (const mode of ["registry", "local", "missing", "duplicate", "missing-platfo
     execFileSync("mkdir", ["-p", home, mocks, join(nodeRoot, "bin"), join(nodeRoot, "lib/node_modules/npm/bin")]);
     const executable = (name, text) => { writeFileSync(name, text, { mode: 0o755 }); };
     executable(join(nodeRoot, "bin/node"), `#!/bin/sh\nexec '${process.execPath}' "$@"\n`);
-    writeFileSync(join(fixtures, "cli.js"), `const fs=require('node:fs'),p=require('node:path');const a=process.argv.slice(2);fs.appendFileSync(process.env.TRACE,JSON.stringify(a)+'\\n');if(a[0]==='host'){fs.writeFileSync(a[3],JSON.stringify({providers:[],workspaces:[{path:process.env.HOME}]}));}else if(a[0]==='pair'){console.log('actspace://192.168.1.2:4317/ABCD-EFGH');}else console.log('{}');`);
+    writeFileSync(join(fixtures, "cli.js"), `const fs=require('node:fs'),p=require('node:path');const a=process.argv.slice(2);fs.appendFileSync(process.env.TRACE,JSON.stringify(a)+'\\n');if(a[0]==='host'){fs.writeFileSync(a[3],JSON.stringify({workspaces:[{path:process.env.HOME}]}));}else if(a[0]==='pair'){console.log('actspace://192.168.1.2:4317/ABCD-EFGH');}else console.log(JSON.stringify({role:process.env.TEST_ROLE||'hand'}));`);
     writeFileSync(join(nodeRoot, "lib/node_modules/npm/bin/npm-cli.js"), `const fs=require('node:fs'),p=require('node:path'),a=process.argv.slice(2);fs.appendFileSync(process.env.TRACE,JSON.stringify(a)+'\\n');const prefix=a[a.indexOf('--prefix')+1],dir=p.join(prefix,'node_modules/@actspace/agent-cli/bin');fs.mkdirSync(dir,{recursive:true});fs.copyFileSync(p.join(process.env.FIXTURES,'cli.js'),p.join(dir,'actspace-agent'));`);
     const archive = `${release}.tar.xz`;
     execFileSync("tar", ["-cJf", join(fixtures, archive), "-C", fixtures, release]);
@@ -123,8 +123,8 @@ for (const mode of ["registry", "local", "missing", "duplicate", "missing-platfo
       }
     }
     assert.match(install(), /ActSpace Agent 2\.3\.4 installed/);
-    const envFile = join(home, ".actspace/env"), data = join(home, ".actspace/saved-data");
-    writeFileSync(envFile, "SECRET=preserved\n"); writeFileSync(data, "saved");
+    const secrets = join(home, ".actspace/secrets.json"), data = join(home, ".actspace/saved-data");
+    writeFileSync(secrets, "preserved", { mode: 0o600 }); writeFileSync(data, "saved");
     const firstTrace = execFileSync("cat", [trace], { encoding: "utf8" });
     env.TEST_LINGER = "yes";
     env.TEST_LINGER_EXIT = "1"; // Already enabled: must never attempt the denied enable operation.
@@ -146,19 +146,23 @@ for (const mode of ["registry", "local", "missing", "duplicate", "missing-platfo
     assert.match(output, /XDG_RUNTIME_DIR=\/run\/user\/1000/);
     assert.match(output, /systemctl --user restart actspace-agent.service/);
     assert.equal(output.split('"host","init"').length - 1, 1);
-    assert.equal(execFileSync("cat", [envFile], { encoding: "utf8" }), "SECRET=preserved\n");
+    assert.equal(execFileSync("cat", [secrets], { encoding: "utf8" }), "preserved");
     assert.equal(execFileSync("cat", [data], { encoding: "utf8" }), "saved");
-    assert.equal(execFileSync(process.execPath, ["-e", "process.stdout.write(String(require('fs').statSync(process.argv[1]).mode&511))", envFile], { encoding: "utf8" }), "384");
+    assert.equal(execFileSync(process.execPath, ["-e", "process.stdout.write(String(require('fs').statSync(process.argv[1]).mode&511))", secrets], { encoding: "utf8" }), "384");
     env.ACTSPACE_PAIR_ADDRESS = "192.0.2.10"; env.ACTSPACE_SSH_ALIAS = "EV2";
     const paired = install();
     assert.doesNotMatch(paired, /Cloud public IP differs/);
     assert.match(execFileSync("cat", [trace], { encoding: "utf8" }), /^\["pair","--address","192\.0\.2\.10","--ssh-alias","EV2"\]$/m);
     assert.match(paired, /^Mode: hand$/m);
-    // A provider left in host.json without its key in env counts as a hand (the Host skips it at start).
-    const hostJson = join(home, ".actspace/host.json");
-    writeFileSync(hostJson, JSON.stringify({ providers: [{ id: "deepseek", keyEnv: "DEEPSEEK_API_KEY" }], workspaces: [{ path: home }] }));
+    assert.match(execFileSync("cat", [trace], { encoding: "utf8" }), /"init","--config",.*,"--systemd"/);
     assert.match(install(), /^Mode: hand$/m);
-    writeFileSync(envFile, "SECRET=preserved\nDEEPSEEK_API_KEY=sk-test\n");
+    env.TEST_ROLE = "agent";
+    env.ACTSPACE_MODEL_KEY_FILE = join(home, "fixture-key");
+    writeFileSync(env.ACTSPACE_MODEL_KEY_FILE, "isolated-test-value");
+    Object.assign(env, { ACTSPACE_MODEL_PROVIDER: "fixture", ACTSPACE_MODEL_TYPE: "openai-completions", ACTSPACE_MODEL_NAME: "m", ACTSPACE_MODEL_BASE_URL: "http://127.0.0.1" });
     assert.match(install(), /^Mode: agent$/m);
+    const commands = execFileSync("cat", [trace], { encoding: "utf8" });
+    assert.match(commands, /"model","add",.*"--key-stdin"/);
+    assert.doesNotMatch(commands, /isolated-test-value/);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

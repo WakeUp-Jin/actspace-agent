@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { monitorEventLoopDelay } from "node:perf_hooks";
 import { app, BrowserWindow, nativeTheme, screen } from "electron";
 import { desktopBridgeContract as contract } from "@actspace/shared/desktop-bridge";
-import { desktopPath, RESOURCE_MONITOR_CHANNELS, type ResourceFloatLayout, type ResourceSampleNotice, type SettingsV4Snapshot, type SettingsV4UpdateInput } from "@actspace/shared";
+import { desktopPath, RESOURCE_MONITOR_CHANNELS, type ResourceFloatLayout, type ResourceSampleNotice, type SettingsV4Snapshot } from "@actspace/shared";
 import { createIpcRegistrar, type IpcRegistrar } from "../ipc/registry";
 import { attachNavigationGuards, createAppUrlMatcher } from "../window-security";
 import { FLOAT_HEIGHT_COLLAPSED, FLOAT_WIDTH_COLLAPSED, FLOAT_WIDTH_EXPANDED, readFloatWindowState, resolveFloatPosition, writeFloatWindowState } from "./float-bounds";
@@ -17,9 +17,9 @@ import { ResourceCollector } from "./resource-collector";
 import { formatResourceSnapshot, parseFootprint } from "./snapshot-text";
 
 export interface ResourceMonitorSettings {
-  getV4(): SettingsV4Snapshot;
+  readonly client: Pick<SettingsV4Snapshot, "revision"> & { settings: { general: { performanceMonitoring?: boolean } } };
   subscribeV4Changes(listener: () => void): () => void;
-  updateNamespaceV4(input: SettingsV4UpdateInput): Promise<SettingsV4Snapshot>;
+  changeLocal(patch: { performanceMonitoring: boolean }): Promise<void>;
 }
 
 export interface ResourceMonitorOptions {
@@ -143,7 +143,7 @@ export class ResourceMonitorController {
   }
 
   private floatEnabled(): boolean {
-    return this.options.settings.getV4().settings.general.performanceMonitoring === true;
+    return this.options.settings.client.settings.general.performanceMonitoring === true;
   }
 
   private syncFloat(): void {
@@ -155,8 +155,7 @@ export class ResourceMonitorController {
 
   private async turnFloatOff(): Promise<void> {
     try {
-      const snapshot = this.options.settings.getV4();
-      await this.options.settings.updateNamespaceV4({ expectedRevision: snapshot.revision, namespace: "general", patch: { performanceMonitoring: false } });
+      await this.options.settings.changeLocal({ performanceMonitoring: false });
     } catch (error) {
       this.options.log("resource monitor float close failed", { error: error instanceof Error ? error.message : String(error) });
       // 写设置失败也要让 × 生效；下次启动按设置决定。

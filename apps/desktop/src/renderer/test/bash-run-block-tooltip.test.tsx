@@ -154,6 +154,30 @@ describe("BashRunBlock tooltips", () => {
     },
   );
 
+  it.each([
+    ["not-started", "未执行", true],
+    ["outcome-unknown", "结果未知", false],
+  ] as const)("labels a recovered %s command in Chinese, neither failed nor ran", async (status, label, notExecuted) => {
+    renderBash({
+      id: `bash-recovered-${status}`,
+      kind: "bash",
+      createdAt: "2026-07-04T00:00:00.000Z",
+      title: "Bash command",
+      status,
+      command: "printf LIMIT-3",
+      reason: status === "not-started" ? "未执行" : "已开始，结果未知",
+      ...(notExecuted ? { notExecuted } : {}),
+    });
+    const toggle = screen.getByRole("button", { name: new RegExp(`^${label}`) });
+    expect(toggle).not.toHaveClass("text-on-danger");
+    expect(document.body).not.toHaveTextContent(/Failed|Ran\b|Cancelled|Denied/);
+    // 摘要已写明，不再叠一个「未执行」标签。
+    expect(screen.getAllByText(label)).toHaveLength(1);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(toggle);
+    expect(screen.getByText(/已开始，结果未知|# 未执行/)).toBeInTheDocument();
+  });
+
   it("keeps the trailing chevron in the same slot when the shield disappears", () => {
     const base = {
       id: "bash-sbx-layout",
@@ -287,7 +311,8 @@ describe("BashRunBlock tooltips", () => {
     expect(card.querySelector(".bash-approval-command")).toHaveTextContent("$ pnpm build");
     // 命令名单独着色。
     expect(screen.getByText("pnpm", { selector: ".bash-approval-command span" })).toHaveClass("text-(--md-hl-variable)");
-    expect(screen.getByText("/workspace/actspace-agent")).toBeInTheDocument();
+    expect(card.querySelector(".approval-card-footer [data-approval-tail]")).toHaveTextContent("/workspace/actspace-agent");
+    expect(card.querySelector(".approval-card-footer [data-approval-tail]")).toHaveAttribute("title", "/workspace/actspace-agent");
     const footer = card.querySelector(".approval-card-footer");
     expect(footer).toContainElement(screen.getByRole("button", { name: "运行" }));
     expect(footer).toContainElement(screen.getByRole("button", { name: "拒绝" }));
@@ -320,6 +345,27 @@ describe("BashRunBlock tooltips", () => {
       expect(document.body).not.toHaveTextContent("needs the keychain");
       view.unmount();
     }
+  });
+
+  it("hides the generic confirmation sentence in the justification, keeps a concrete purpose", () => {
+    const pending = {
+      id: "bash-approval-generic",
+      kind: "bash" as const,
+      createdAt: "2026-06-02T00:00:00.000Z",
+      title: "Bash",
+      intent: "核对远程落点",
+      status: "pending" as const,
+      command: "printf R3-VERIFY",
+      justification: "Allow Bash to run this command once?",
+      approvalRequestId: "approval-generic",
+    };
+    const { unmount } = renderBash(pending);
+    expect(document.querySelector(".bash-approval-justification")).toBeNull();
+    expect(screen.queryByText(/Allow Bash to run/)).toBeNull();
+    unmount();
+    renderBash({ ...pending, justification: "Allow Bash to run this command once?\nPushing over HTTPS needs the keychain." });
+    expect(document.querySelector(".bash-approval-justification")).toHaveTextContent("Pushing over HTTPS needs the keychain.");
+    expect(screen.queryByText(/Allow Bash to run/)).toBeNull();
   });
 
   it("keeps the Bash approval actionable when the bridge rejects the decision", async () => {

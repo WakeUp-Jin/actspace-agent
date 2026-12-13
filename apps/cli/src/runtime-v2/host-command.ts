@@ -1,27 +1,51 @@
 import { readFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 import { assertNoLegacyPathEnv } from "@actspace/shared";
 import { startRemoteHost } from "./host";
-import { assertWorkspacesUsableInSandbox } from "@actspace/agent-host/node-ports";
-import { defaultHostConfigPath, defaultHostEnvPath, initSeedHome, loadEnvFileInto } from "./seed-home";
-import { createHostModelWriter } from "./seed-model";
+import { defaultHostConfigPath, initSeedHome } from "./seed-home";
+import { desktopStart } from "./desktop-start";
+import { spawn } from "node:child_process";
 const dynamicImport = new Function("specifier", "return import(specifier)") as (specifier: string) => Promise<typeof import("@actspace/agent-host")>;
 export async function runHostCommand(argv: readonly string[]): Promise<number> {
+  try { return await execute(argv); }
+  catch (error) {
+    if (!desktopStart) throw error;
+    if (process.connected) {
+      const detail = error instanceof Error ? error.message : "";
+      const message = detail.includes("chmod 600") ? "请使用 chmod 600 限制 secrets.json 的访问权限。"
+        : /数据目录锁冲突|服务正在运行/.test(detail) ? "数据目录锁冲突，服务正在运行。"
+        : detail.includes("listen EADDRINUSE") ? "监听端口已被占用。"
+        : "无法启动本机服务，请检查配置和数据目录。";
+      await desktopStart.report({ kind: "failed", failure: { message } }).catch(() => {});
+      if (process.connected) process.disconnect();
+    }
+    return 1;
+  }
+}
+
+async function execute(argv: readonly string[]) {
   assertNoLegacyPathEnv(process.env);
   const [command, ...args] = argv;
   if (!command || !["init", "check", "serve", "status", "pair", "devices", "revoke", "stop"].includes(command)) throw new Error("Usage: host init|check|serve|status|pair|devices|revoke|stop [--config PATH] [--device ID] [--force] (default config: ~/.actspace/host.json)");
-  let configPath: string | undefined, deviceId: string | undefined, force = false, mock = false;
+  let configPath: string | undefined, deviceId: string | undefined, force = false, mock = false, server = false, desktop = false, replace = false;
   for (let index = 0; index < args.length; index++) {
     const flag = args[index];
     if (flag === "--config" || flag === "--device") { const value = args[++index]; if (!value || value.startsWith("--")) throw new Error(`${flag} requires a value`); if (flag === "--config") configPath = resolve(value); else deviceId = value; }
     else if (flag === "--force" && command === "stop") force = true;
     else if (flag === "--mock" && command === "serve") mock = true;
+    else if (flag === "--systemd" && ["init", "serve", "check"].includes(command)) server = true;
+    else if (flag === "--desktop" && command === "serve") desktop = true;
+    else if (flag === "--replace" && command === "serve") replace = true;
     else throw new Error(`Unknown Host option ${flag}`);
   }
+  if ((server && desktop) || (replace && !desktop)) throw new Error("Invalid Host launch mode");
+  const launch = desktop ? "desktop" : server ? "systemd" : "manual";
+  const localToken = await desktopStart?.token;
+  if (desktop && !localToken) throw new Error("Invalid Host desktop startup channel");
   configPath ??= defaultHostConfigPath();
   const module = await dynamicImport("@actspace/agent-host");
   if (command === "init") {
-    await initSeedHome(configPath);
+    await module.withOfflineSettings(dirname(configPath), () => initSeedHome(configPath!, { server }));
     process.stdout.write(`Created ${configPath}\n`); return 0;
   }
   if (["status", "pair", "devices", "revoke", "stop"].includes(command)) {
@@ -31,25 +55,42 @@ export async function runHostCommand(argv: readonly string[]): Promise<number> {
     const result = await module.requestHostAdmin(resolve(dirname(configPath), raw.dataRoot), command as import("@actspace/agent-host").AdminCommand, { ...(deviceId ? { deviceId } : {}), ...(force ? { force } : {}) });
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`); return 0;
   }
-  // Keys the install and `model add` store in the home directory's secrets file; the process environment wins.
-  await loadEnvFileInto(defaultHostEnvPath());
-  // `host serve` starts even when a configured provider has no key (an old host.json next to an emptied env file): it skips that provider and runs as a hand if none is left, so the desktop can set a model. `host check` stays strict.
-  const config = await module.readHostConfig(configPath, process.env, command === "check" ? {} : {
-    skipMissingCredentials: true,
-    onSkippedProvider: (id, keyEnv) => { process.stderr.write(`Warning: provider ${id} skipped: ${keyEnv} is not set; add it with "actspace-agent model add" or from the desktop.\n`); },
+  desktopStart?.signal.throwIfAborted();
+  const path = configPath;
+  const workspace = resolve(dirname(path), "..", "." + basename(dirname(path)) + "-workspace");
+  let initialize: (() => Promise<void>) | undefined;
+  const config: import("@actspace/agent-host").HostConfig = await module.readHostConfig(path, launch).catch(error => {
+    if (!desktop || error.code !== "ENOENT" || error.path !== path) throw error;
+    initialize = () => initSeedHome(path, { workspace });
+    return { schemaVersion: 1 as const, listen: { address: "127.0.0.1", port: 0 }, dataRoot: dirname(path),
+      workspaces: [{ id: "main", name: "Workspace", path: workspace }], providers: [], allowedOrigins: [] };
   });
-  // A workspace the sandbox cannot make writable would fail every command; say so now rather than at the first one.
-  await assertWorkspacesUsableInSandbox(config, { configPath });
+  if (!initialize) await module.assertWorkspacesUsableInSandbox(config, { configPath });
   if (command === "check") {
+    const store = await module.ServiceSettings.readOnly(config.dataRoot);
+    try {
+      for (const provider of module.modelConfig(store.current).providers)
+        if (!store.read("connection", provider.id)) throw new Error("Missing provider credential: " + provider.id);
+    } finally { await store.dispose(); }
     process.stdout.write("Host configuration valid\n");
-    if (config.webRoot && config.allowedOrigins.length === 0) process.stdout.write("Warning: webRoot is set but allowedOrigins is empty; only http://127.0.0.1 / localhost pages can connect to /rpc. Add the page origin (or \"*\") to allowedOrigins.\n");
+    if (config.webRoot && config.allowedOrigins.length === 0) process.stdout.write("Warning: webRoot is set but allowedOrigins is empty. Only local pages can connect.\n");
     return 0;
   }
-  // `host.setModel` writes this process's own configuration and secrets file, which only this command knows the paths of.
-  const modelWriter = createHostModelWriter({ configPath, envPath: defaultHostEnvPath(), reader: module });
-  const host = await startRemoteHost(config, { mock, forceExit: () => process.exit(1), modelWriter });
-  process.stdout.write(`${JSON.stringify({ hostId: host.hostId, address: config.listen.address, port: host.port, state: host.state() })}\n`);
-  const stop = () => { void host.stop().catch(error => { process.stderr.write(`Host shutdown failed: ${String(error)}\n`); process.exitCode = 1; }); };
+  const host = await startRemoteHost(config, {
+    mock, launch, replace, initialize, localToken, signal: desktopStart?.signal, connected: () => process.connected,
+    forceExit: () => process.exit(1),
+    onStopped: restart => {
+      if (desktop && process.connected) process.disconnect();
+      if (restart && launch === "manual") spawn(process.execPath, process.argv.slice(1), { stdio: "inherit" }).unref();
+    },
+  });
+  if (desktopStart) {
+    try {
+      await desktopStart.report({ kind: "listening", address: "127.0.0.1", port: host.port,
+        state: host.state() === "ready" ? "ready" : "blocked", epoch: host.epoch, owner: { ...host.owner, launch: "desktop" } });
+    } catch (error) { await host.stop(true); throw error; }
+  } else process.stdout.write(`${JSON.stringify({ hostId: host.hostId, address: host.address, port: host.port, state: host.state() })}\n`);
+  const stop = () => { void host.stop(desktop).catch(() => { process.stderr.write("Host shutdown failed\n"); process.exitCode = 1; }); };
   process.once("SIGTERM", stop); process.once("SIGINT", stop);
   return 0;
 }

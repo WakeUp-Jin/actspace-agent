@@ -133,6 +133,31 @@ describe("durable reply lifecycle", () => {
       return { ...f, first };
     }
 
+    it.each(["initial", "retry"])("returns sent for a deleted Space while another Space is sending (%s)", async mode => {
+      const f = mode === "retry" ? await failedReply() : await replyFixture();
+      let release!: () => void, started!: () => void;
+      const held = new Promise<void>(resolve => { release = resolve; });
+      const sending = new Promise<void>(resolve => { started = resolve; });
+      try {
+        const other = await f.service.create("spc_two", { source: "fake", name: "Other", replyAllowed: true });
+        await f.source.host.receive(event([other.id], { id: "other" }));
+        await f.service.flushPending();
+        f.source.send.mockImplementationOnce(async () => { started(); await held; return "sent"; });
+        const first = f.service.replyExternal({ spaceId: "spc_two", eventId: "other", text: "wait" });
+        await sending;
+        let accepted!: () => void;
+        const sent = new Promise<void>(resolve => { accepted = resolve; });
+        f.source.send.mockImplementationOnce(async () => { accepted(); return "sent"; });
+        const request = { spaceId: "spc_one", eventId: "evt-1" };
+        const target = mode === "retry" ? f.service.retryReply(request) : f.service.replyExternal({ ...request, text: "answer" });
+        await sent;
+        await f.service.forgetSpace(request.spaceId);
+        release();
+        expect((await first).state).toBe("sent");
+        expect(await target).toMatchObject({ state: "sent", replyId: f.source.send.mock.calls.at(-1)![0].replyId });
+      } finally { release(); await f.cleanup(); }
+    });
+
     it("resends a failed reply with the same id and records the sent outcome", async () => {
       const f = await failedReply();
       try {

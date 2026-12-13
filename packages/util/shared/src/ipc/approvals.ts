@@ -12,11 +12,13 @@ export type AbortAgentRunInput = {
 /** `hostId`：远端审批所在的 Host，main 按它路由（15 T10）；本机审批不带。 */
 export type ApprovalDecideInput =
   | { requestId: string; hostId?: string; decision: "once" }
+  | { requestId: string; hostId: string; decision: "full-access" }
   /** `reason`：用户在插件修改审批卡上写的拒绝原因，会回给 Agent。 */
   | { requestId: string; hostId?: string; decision: "deny"; reason?: string }
   | { requestId: string; hostId?: string; decision: "session"; suggestionId: string };
 
 export type ApprovalDecideResult = {
+  receipt?: import("../host-protocol/calls").ApprovalReceipt;
   ok: boolean;
   reason?: string;
 };

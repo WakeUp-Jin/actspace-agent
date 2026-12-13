@@ -375,9 +375,9 @@ run log 可以记录：
 - `packages/image/tool-image-generation/src/plugin.ts`：工具定义、注册和生命周期。
 - `packages/image/tool-image-generation/src/node-ports.ts`：Provider 请求、响应解析、下载与 artifact 保存。
 - `packages/image/tool-image-inspection/src/`：独立的图片分析工具和 LLM adapter。
-- `apps/desktop/src/main/runtime-v2/tool-host-services.ts`：Host 分别提供生成与分析端口；生成凭据在每次调用时读取。
+- `packages/host/agent-host/src/node-ports/tool-host-services.ts` 装配工具端口，凭据由服务按用途提供。
 - `apps/cli/src/runtime-v2/host-adapter.ts`：CLI Host 接线；是否提供具体能力由 Host 服务及组合决定，不假设 Desktop 设置会自动进入 CLI。
-- `apps/desktop/src/main/settings-service.ts`、`session-artifact-service.ts`：设置和会话产物边界。
+- `packages/settings/settings/src/store.ts` 管设置，`packages/host/agent-host/src/artifacts.ts` 管会话产物。
 - `apps/desktop/src/renderer/components/messages/TurnOutputArtifacts.tsx`：产物展示。
 
 生成插件不依赖分析插件，也不通过 Runtime 聚合导出具体执行器。当前 transport 与响应解析仍在生成包的 node-ports 中，进一步拆薄 adapter 属于后续内部重构。

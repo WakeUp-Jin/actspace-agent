@@ -29,7 +29,7 @@ describe("AgentRoster", () => {
     expect((await roster.create({ name: "E", avatar: 9 })).avatar).toBe(9);
   });
 
-  it("fills avatar 0 records on load by creation time and rewrites the files", async () => {
+  it("leaves avatar 0 untouched in memory and on disk", async () => {
     const { dataRoot } = await setup();
     const write = async (id: string, createdAt: string) => {
       const path = homePath(dataRoot, "agents", id, "agent.json");
@@ -41,10 +41,20 @@ describe("AgentRoster", () => {
     const early = await write("agt_early", "2026-01-01T00:00:00.000Z");
     const roster = new AgentRoster({ dataRoot });
     await roster.ready();
-    expect((await roster.get("agt_early"))?.avatar).toBe(1);
-    expect((await roster.get("agt_late"))?.avatar).toBe(2);
-    expect(JSON.parse(await readFile(early, "utf8")).avatar).toBe(1);
-    expect(JSON.parse(await readFile(late, "utf8")).avatar).toBe(2);
+    expect((await roster.get("agt_early"))?.avatar).toBe(0);
+    expect((await roster.get("agt_late"))?.avatar).toBe(0);
+    expect(JSON.parse(await readFile(early, "utf8")).avatar).toBe(0);
+    expect(JSON.parse(await readFile(late, "utf8")).avatar).toBe(0);
+  });
+
+  it("preserves invalid default record bytes instead of seeding over them", async () => {
+    const { dataRoot, roster } = await setup();
+    await roster.ready();
+    const file = homePath(dataRoot, "agents", "agt_main", "agent.json");
+    const data = JSON.stringify({ ...JSON.parse(await readFile(file, "utf8")), name: "Custom", engine: "invalid" });
+    await writeFile(file, data);
+    await expect(new AgentRoster({ dataRoot }).ready()).rejects.toThrow("agt_main");
+    expect(await readFile(file, "utf8")).toEqual(data);
   });
 
   it("reports missing Agents in Chinese without exposing their internal id", async () => {
@@ -109,7 +119,7 @@ describe("AgentRoster", () => {
     expect((await roster.list()).filter(item => item.origin !== "builtin")).toEqual([global]);
     expect(await listLocalAgents(roster, { space: "spc_one" })).toEqual([local]);
     expect(await roster.listLocal({ session: "session-one" })).toEqual([evolved]);
-    expect(await roster.list({ scope: "all" })).toHaveLength(5);
+    expect(await roster.list({ scope: "all" })).toHaveLength(6);
     const promoted = await roster.promote(local.id, { name: "Kept" });
     expect(promoted).toMatchObject({ id: local.id, name: "Kept", scope: "global", origin: "coordinator", createdAt: local.createdAt });
     expect(promoted.promotedAt).toBeDefined();
@@ -201,6 +211,38 @@ describe("AgentRoster", () => {
     expect(await roster.detail(agent.id)).toMatchObject({ agent, config: { bundles: [], contextFiles: [] }, spaces: [] });
   });
 
+  it.each([false, true])("rechecks busy work but preserves idle session ownership on delete (Space member: %s)", async inSpace => {
+    let busy = false;
+    const spaces = inSpace ? [{ spaceId: "spc_one", spaceName: "Build", sessionId: "s", role: "worker" as const }] : [];
+    const { roster } = await setup({
+      spacesOf: async () => spaces,
+      busy: id => busy && id === "s",
+      listSessionsByAgent: async ownerAgentId => ({ items: [{
+        sessionId: "s", ownerAgentId, createdAt: "2026-12-01", updatedAt: "2026-12-02", metadata: {},
+        throughJournalSeq: 1, accessState: "read-write" as const,
+      }] }),
+    });
+    const agent = await roster.create({ name: "Worker" });
+    roster.trackSession("s", agent.id);
+    expect(await roster.previewDelete(agent.id)).toEqual({ spaces, sessionCount: 1 });
+    busy = true;
+    await expect(roster.delete(agent.id)).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(await roster.previewDelete(agent.id)).toEqual({ spaces, sessionCount: 1, busySessionIds: ["s"] });
+    busy = false;
+    await roster.delete(agent.id);
+    expect(roster.ownerOf("s")).toBe(agent.id);
+    expect(await roster.agentOfSession("s")).toBeNull();
+    await expect(roster.assertCanOwnSession(agent.id)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
+  it("protects a busy Space member even before the session index lists it", async () => {
+    const spaces = [{ spaceId: "spc_one", spaceName: "Build", sessionId: "worker", role: "worker" as const }];
+    const { roster } = await setup({ spacesOf: async () => spaces, busy: id => id === "worker" });
+    const agent = await roster.create({ name: "Worker" });
+    expect(await roster.previewDelete(agent.id)).toMatchObject({ busySessionIds: ["worker"] });
+    await expect(roster.delete(agent.id)).rejects.toMatchObject({ code: "CONFLICT" });
+  });
+
   it("previews a delete: which Spaces it is in and how many sessions it owns, across pages, without touching anything", async () => {
     const memberships = [{ spaceId: "spc_one", spaceName: "Build", sessionId: "s-in-space", role: "worker" as const }];
     const mine = (id: string) => ({ sessionId: id, ownerAgentId: "agt_one", metadata: {}, updatedAt: "2026-12-04T00:00:00Z" });
@@ -218,4 +260,34 @@ describe("AgentRoster", () => {
     await expect(roster.previewDelete("agt_missing")).rejects.toMatchObject({ code: "NOT_FOUND" });
     await expect(roster.previewDelete("agt_../x")).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
   });
+});
+
+it("seeds the editable main, projects service availability, filters publication and rejects deletion while busy", async () => {
+  let ready = false;
+  const ref = { model: "openai:a" as const, thinking: null };
+  const changes: RosterChange[] = [];
+  const { roster } = await setup({
+    models: { default: () => ready ? ref : null, available: candidate => ready && candidate.model === ref.model,
+      setDefault: async value => { ready = !!value; } },
+    onChange: change => changes.push(change),
+    busy: id => ["active","pending","restart"].includes(id),
+    listSessionsByAgent: async ownerAgentId => ({items: ["active","pending","restart","idle"].map(sessionId => ({
+      sessionId,ownerAgentId,createdAt:"2026-11-02", updatedAt:"2026-11-03", metadata:{}, throughJournalSeq:1, accessState:"read-write" as const,
+    }))}),
+  });
+  expect(await roster.get("agt_main")).toMatchObject({origin:"builtin",runnable:false,model:null});
+  await expect(roster.create({name:"missing", model:ref})).rejects.toMatchObject({ code:"INVALID_ARGUMENT" });
+  ready = true;
+  expect(await roster.update("agt_main",{name:"Home",description:"editable",avatar:2,model:ref})).toMatchObject({name:"Home",runnable:true,model:ref});
+  await expect(roster.delete("agt_main")).rejects.toThrow();
+  await expect(roster.promote("agt_main")).rejects.toThrow();
+  const follower = await roster.create({name:"Worker"});
+  expect(changes.at(-1)).toMatchObject({agent:{id:follower.id,runnable:true}});
+  await roster.create({name:"personal",scope:{session:"private"}});
+  expect((await roster.list({scope:"published"})).map(a => a.id)).toEqual(["agt_main",follower.id]);
+  expect(await roster.list({scope:"imported"})).toEqual([]);
+  expect(await roster.previewDelete(follower.id)).toMatchObject({sessionCount:4,busySessionIds:["active","pending","restart"]});
+  await expect(roster.delete(follower.id)).rejects.toThrow();
+  await roster.update("agt_main",{model:null});
+  expect(await roster.get(follower.id)).toMatchObject({model:null,runnable:false});
 });

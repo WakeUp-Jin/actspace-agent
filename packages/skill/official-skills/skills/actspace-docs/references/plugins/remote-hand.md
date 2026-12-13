@@ -4,7 +4,7 @@
 
 <!-- 由 scripts/generate-actspace-docs.mjs 生成，勿手改；改源码或清单后运行 `pnpm generate:actspace-docs`。 -->
 
-把已连接服务器上的工具当作本机工具使用
+借用其他服务的工具
 
 | 项 | 值 |
 | --- | --- |
@@ -29,7 +29,7 @@
 
 ## 注册的工具
 
-没有。
+- `remote_hand`
 
 ## 谁依赖它
 

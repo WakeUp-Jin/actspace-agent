@@ -61,6 +61,15 @@ describe("useSpaceLiveEffects", () => {
     expect(flights.play).toHaveBeenCalledWith(COORD_TAB, "be");
   });
 
+  it("库变化不开标签，也不触发消息动画", () => {
+    viewActions.openSpace(S);
+    renderHook(() => useSpaceLiveEffects(S, COORD_TAB));
+    emit({ type: "library-changed" });
+    vi.advanceTimersByTime(40);
+    expect(ui().openTabs).toEqual([]);
+    expect(flights.play).not.toHaveBeenCalled();
+  });
+
   it("结果（成员 → 协调 Agent）飞但不开标签", () => {
     viewActions.openSpace(S);
     renderHook(() => useSpaceLiveEffects(S, COORD_TAB));
@@ -87,6 +96,6 @@ describe("useSpaceLiveEffects", () => {
     detail = makeDetail([makeMember("fe", { status: "has-result" })]);
     hook.rerender();
     expect(viewed).toHaveBeenCalledTimes(1);
-    expect(viewed).toHaveBeenCalledWith("ses_fe");
+    expect(viewed).toHaveBeenCalledWith({ spaceId: S, viewId: "ses_fe" });
   });
 });

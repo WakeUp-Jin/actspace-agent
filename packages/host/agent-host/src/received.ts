@@ -1,11 +1,10 @@
-import { createHash } from "node:crypto";
-import { constants } from "node:fs";
-import { lstat, mkdir, open, readFile, realpath, unlink } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { closeSync, constants, fstatSync, openSync, type BigIntStats } from "node:fs";
+import { link, lstat, mkdir, open, readFile, realpath, rm } from "node:fs/promises";
 import * as nodePath from "node:path";
 import { join } from "node:path";
 import { isLexicallyInside } from "@actspace/shared";
-import { HostError, HostRequestError, type SessionSpaceMember } from "@actspace/shared/host-protocol";
-import { writeDurableJson } from "./storage.js";
+import { HostError, HostRequestError } from "@actspace/shared/host-protocol";
 
 /** 电脑发来的文件落在工作区的这个目录下：`actspace-received/<Space 名>/<文件名>`。 */
 export const RECEIVED_DIRECTORY = "actspace-received";
@@ -23,12 +22,63 @@ function numbered(name: string, index: number): string {
   return dot > 0 ? `${name.slice(0, dot)} (${index})${name.slice(dot)}` : `${name} (${index})`;
 }
 
-/**
- * 把上传暂存的内容复制进工作区的 `actspace-received/<Space 名>/`。
- * 目录和文件都先 `realpath` 再复查仍在工作区里；文件用 `O_EXCL | O_NOFOLLOW` 创建，同名就换下一个序号，不覆盖、不跟符号链接；
- * 内容摘要对不上或写完后路径跑到工作区外，删掉刚写的文件再报错。返回文件的真实路径。
- */
-export async function placeReceivedFile(input: { readonly workspaceRoot: string; readonly spaceName: string; readonly name: string; readonly source: { readonly path: string; readonly size: number; readonly sha256: string } }): Promise<string> {
+export type Placement = { staging: string; target: string; identity: string; ready: boolean };
+
+function identity(s: BigIntStats) { return [s.dev, s.ino, s.birthtimeNs].join(":"); }
+// 排他占名时从描述符取身份。落盘后才重新打开写内容，写入前再核对一次。
+function reserve(staging: string) {
+  const fd = openSync(staging, "wx", 0o644);
+  try { return identity(fstatSync(fd, { bigint: true })); } finally { closeSync(fd); }
+}
+async function owned(path: string, expected: string) {
+  const stat = await lstat(path, { bigint: true }).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error;
+  });
+  return stat?.isFile() && identity(stat) === expected ? stat : undefined;
+}
+function uncertain() { return new HostError("CONFLICT", "Unable to confirm file delivery"); }
+export async function cleanupPlacement({ staging, identity }: Placement) {
+  if (await owned(staging, identity)) await rm(staging, { force: true });
+}
+
+/** 成品独立于暂存名核验。只有原暂存仍在且没有其他硬链接，才允许重新放置。 */
+export async function recoverPlacement(workspaceRoot: string, placement: Placement, source: { size: number; sha256: string; path?: string }) {
+  const { staging, target, identity: expected, ready } = placement;
+  if (typeof ready !== "boolean" || typeof staging !== "string" || typeof target !== "string"
+      || typeof expected !== "string" || !expected) throw uncertain();
+  const root = await realpath(workspaceRoot);
+  const dir = nodePath.dirname(staging);
+  if (nodePath.dirname(target) !== dir || nodePath.dirname(dir) !== join(root, RECEIVED_DIRECTORY)
+      || !/^\.[a-f0-9-]{36}\.part$/.test(nodePath.basename(staging)))
+    throw new HostError("FORBIDDEN", "Invalid placement directory");
+  if (await realpath(dir).catch(() => null) !== dir) throw uncertain();
+  if (source.path) return true;
+  if (!ready) return false;
+  if (!await owned(target, expected)) {
+    if ((await owned(staging, expected))?.nlink === 1n) return false;
+    throw uncertain();
+  }
+  const file = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW).catch(() => null);
+  if (!file) throw uncertain();
+  try {
+    const stat = await file.stat({ bigint: true });
+    if (identity(stat) !== expected || stat.size !== BigInt(source.size)) throw uncertain();
+    const hash = createHash("sha256");
+    for await (const chunk of file.createReadStream({ autoClose: false })) hash.update(chunk);
+    if (hash.digest("hex") !== source.sha256 || !await owned(target, expected)) throw uncertain();
+  } finally { await file.close(); }
+  return true;
+}
+
+/** 先持久化占名意图，再写同目录的临时文件。收据落盘前保留临时硬链接作为恢复凭据。 */
+export async function placeReceivedFile(input: {
+  readonly workspaceRoot: string;
+  readonly spaceName: string;
+  readonly name: string;
+  readonly source: { readonly path: string; readonly size: number; readonly sha256: string };
+  readonly prepare?: (placement: Placement) => Promise<void>;
+  readonly commit?: (path: string) => Promise<void>;
+}): Promise<string> {
   const root = await realpath(input.workspaceRoot);
   const received = join(root, RECEIVED_DIRECTORY), directory = join(received, safePathSegment(input.spaceName, "Space"));
   // 符号链接先拦在创建目录之前，免得顺着它在工作区外建出目录。
@@ -42,43 +92,36 @@ export async function placeReceivedFile(input: { readonly workspaceRoot: string;
   const name = safePathSegment(input.name, "file");
   const bytes = await readFile(input.source.path);
   if (bytes.length !== input.source.size || createHash("sha256").update(bytes).digest("hex") !== input.source.sha256) throw new HostError("CONFLICT", "Upload digest mismatch");
-  for (let index = 1; index <= 1000; index++) {
-    const target = join(realDirectory, numbered(name, index));
-    let file;
-    try { file = await open(target, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o644); }
-    catch (error) { if ((error as NodeJS.ErrnoException).code === "EEXIST" || (error as NodeJS.ErrnoException).code === "ELOOP") continue; throw error; }
+  const staging = join(realDirectory, `.${randomUUID()}.part`);
+  const placement = { staging, target: join(realDirectory, name), identity: reserve(staging), ready: false };
+  await input.prepare?.(placement);
+  let preserve = false;
+  try {
+    const file = await open(staging, constants.O_WRONLY | constants.O_NOFOLLOW);
     try {
-      try { await file.writeFile(bytes); await file.sync(); } finally { await file.close(); }
-      const real = await realpath(target);
-      if (!isLexicallyInside(nodePath, root, real, { includeRoot: false }) || !(await lstat(real)).isFile()) throw new HostError("FORBIDDEN", "Received file is outside the Session workspace");
-      return real;
-    } catch (error) { await unlink(target).catch(() => undefined); throw error; }
-  }
-  throw new HostRequestError("Too many files with this name");
-}
-
-/**
- * 记着哪些远程会话是 Space 成员会话、属于哪个 Space（`sessions.create` 的 `spaceMember`）。
- * 会话文件头里的 `space` 只有 `spaceId` 和角色，容不下 Space 名，所以名字落在 Host 自己的数据目录里，`files.place` 从这里取。
- */
-export class HostSpaceMembers {
-  readonly #cache = new Map<string, SessionSpaceMember>();
-  constructor(private readonly root: string) {}
-  #file(sessionId: string) { return join(this.root, `${createHash("sha256").update(sessionId).digest("hex")}.json`); }
-  async record(sessionId: string, member: SessionSpaceMember): Promise<void> {
-    await writeDurableJson(this.#file(sessionId), { version: 1, sessionId, member });
-    this.#cache.set(sessionId, member);
-  }
-  async get(sessionId: string): Promise<SessionSpaceMember | undefined> {
-    const cached = this.#cache.get(sessionId);
-    if (cached) return cached;
-    let value: unknown;
-    try { value = JSON.parse(await readFile(this.#file(sessionId), "utf8")); }
-    catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined; throw error; }
-    const record = value as { sessionId?: unknown; member?: { spaceId?: unknown; spaceName?: unknown } };
-    if (record.sessionId !== sessionId || typeof record.member?.spaceId !== "string" || typeof record.member.spaceName !== "string") return undefined;
-    const member = { spaceId: record.member.spaceId, spaceName: record.member.spaceName };
-    this.#cache.set(sessionId, member);
-    return member;
+      if (identity(await file.stat({ bigint: true })) !== placement.identity) throw uncertain();
+      await file.writeFile(bytes);
+      await file.sync();
+    } finally { await file.close(); }
+    for (let index = 1; index <= 1000; index++) {
+      const target = join(realDirectory, numbered(name, index));
+      preserve = true;
+      await input.prepare?.({ ...placement, target, ready: true });
+      if (!await owned(staging, placement.identity)) throw uncertain();
+      try { await link(staging, target); }
+      catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+        continue;
+      }
+      if (!await owned(target, placement.identity)) throw uncertain();
+      const directory = await open(realDirectory, "r");
+      try { await directory.sync(); } finally { await directory.close(); }
+      await input.commit?.(target);
+      preserve = false;
+      return target;
+    }
+    throw new HostRequestError("Too many files with this name");
+  } finally {
+    if (!preserve) await cleanupPlacement(placement);
   }
 }

@@ -14,9 +14,18 @@ export type SpaceStatus = "active" | "archived";
 export type SpaceMemberLocation = "local" | "server";
 
 export type SpaceMemberAddedBy = "user" | "coordinator";
+export type SpaceSendMemberReceipt = { readonly callId: string };
+export type SpaceStopMemberReceipt = { readonly callIds: readonly string[] };
+/** The same public projection for local and remote members, including pre-session edits. */
+export type SpaceMemberPermissionReceipt = Readonly<Pick<import("../host-protocol/calls").PermissionReceipt,
+  "permissionMode" | "version" | "stale">>;
 
 /** `space.json` 里的成员（Worker Agent）。协调 Agent 不在这个列表里，见 `SpaceCoordinator`。 */
 export type SpaceMember = {
+  readonly binding?: import("../host-protocol/calls").MemberBinding;
+  readonly address?: import("../host-protocol/calls").InstanceAddress;
+  readonly permissionVersion?: number;
+  readonly permissionMode?: PermissionMode;
   readonly agentId: string;
   /** 它在这个 Space 里的那条工作记录。 */
   readonly sessionId: string;
@@ -39,6 +48,8 @@ export type SpaceMember = {
  * 但统计的「按 Agent」、库的交付者、看板的完成数都要继续写它的名字。移出时写入，之后不改。
  */
 export type SpaceRemovedMember = {
+  readonly binding?: import("../host-protocol/calls").MemberBinding;
+  readonly address?: import("../host-protocol/calls").InstanceAddress;
   readonly agentId: string;
   /** 它在这个 Space 里的那条工作记录；统计和库靠它找回它的数。 */
   readonly sessionId: string;
@@ -48,6 +59,17 @@ export type SpaceRemovedMember = {
 };
 
 export type SpaceMemberWorktree = { readonly path: string; readonly branch: string; readonly baseBranch: string };
+
+/** No local session. Only address.sessionId names the eventual execution session. */
+export type RemoteSpaceMember = SpaceMember & {
+  readonly location: "server";
+  readonly sessionId: "";
+  readonly address: import("../host-protocol/calls").InstanceAddress;
+  readonly binding: import("../host-protocol/calls").MemberBinding;
+  readonly permissionMode: PermissionMode;
+  readonly permissionVersion: number;
+  readonly serverMode: "agent" | "hand";
+};
 
 export type SpaceCoordinator = {
   /** 协调 Agent 的工作记录（会话 id）。 */
@@ -94,6 +116,7 @@ export type MemberStatus = "awaiting-decision" | "error" | "working" | "has-resu
 export const MEMBER_STATUSES: readonly MemberStatus[] = Object.freeze(["awaiting-decision", "error", "working", "has-result", "idle", "stopped", "halted"]);
 
 export type SpaceMemberState = {
+  readonly remote?: import("../host-protocol/calls").MemberStatusSnapshot;
   readonly status: MemberStatus;
   /** `stopped` 时带上没处理的来信数量。 */
   readonly pendingInbox?: number;
@@ -102,6 +125,8 @@ export type SpaceMemberState = {
 /** 成员面板里的一项：记录加名字、状态。 */
 export type SpaceMemberView = SpaceMember &
   SpaceMemberState & {
+    /** 由执行端提供，仅显示。 */
+    readonly workDir?: string;
     readonly name: string;
     readonly description: string;
     readonly avatar: number;
@@ -215,6 +240,8 @@ export type SpaceChange =
   | { readonly type: "members-changed"; readonly members: readonly SpaceMemberView[] }
   | { readonly type: "member-status"; readonly sessionId: string; readonly agentId?: string; readonly role: SpaceRole; readonly state: SpaceMemberState }
   | { readonly type: "board-changed"; readonly change: BoardChange }
+  /** 新写入的交付改变了库清单。事件不带文件，打开的库面板收到后重读 spaces.library。 */
+  | { readonly type: "library-changed" }
   | { readonly type: "message"; readonly entry: SpaceMessageIndexEntry }
   | { readonly type: "subscription"; readonly change: SubscriptionChange }
   /** 协调 Agent 提议留下某个局部 Worker Agent。 */
@@ -240,6 +267,9 @@ export type SpaceSessionContext = {
  * 看板另有 `SpaceBoardService`，订阅另有 `SubscriptionService`；界面的 `spaces.board` 读看板服务，这里不重复。
  */
 export interface SpaceService {
+  sendMember(spaceId: string, agentId: string, input: string, requestId: string): Promise<SpaceSendMemberReceipt>;
+  stopMember(spaceId: string, agentId: string, callId?: string): Promise<SpaceStopMemberReceipt>;
+  setMemberPermission(spaceId: string, agentId: string, permissionMode: PermissionMode, version: number): Promise<SpaceMemberPermissionReceipt>;
   setServerMode(spaceId: string, agentId: string, mode: "agent" | "hand"): Promise<void>;
   list(): Promise<readonly SpaceSummary[]>;
   get(spaceId: string): Promise<SpaceDetail | null>;
@@ -263,8 +293,8 @@ export interface SpaceService {
   suggestKeep(spaceId: string, agentId: string): Promise<boolean>;
   /** 用户对「留下」卡片点「不用」：从 `keepSuggested` 去掉，以后不再提议这个 Agent。已经处理过的不报错。 */
   dismissKeep(spaceId: string, agentId: string): Promise<void>;
-  /** 用户打开了某条成员（或协调 Agent）的会话标签：「有结果」回到空闲。记在 Space 自己的存储里，重启后保留。 */
-  markViewed(sessionId: string): void;
+  /** 远程成员按本次加入的 binding.memberId，本机成员和协调者按本机会话号。 */
+  markViewed(spaceId: string, viewId: string): void;
   /** 一条会话每次请求前要看的 Space 信息。只读内存，不读文件；不在任何 Space 里返回 undefined。 */
   sessionContext(sessionId: string): SpaceSessionContext | undefined;
   /** 开始接收一个 Space 的实时事件（界面的 `spaces.observe`）；返回取消函数（`spaces.unobserve`）。 */

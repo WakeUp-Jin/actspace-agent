@@ -128,9 +128,9 @@ export const SEED_USAGE = [
   "  actspace-agent devices                     list paired devices",
   "  actspace-agent revoke <device-id>          revoke a paired device",
   "  actspace-agent model add --provider <id> --type <openai-completions|openai-responses|anthropic-messages>",
-  "                           --base-url <url> --model <name> [--model <name> ...] [--key-env <NAME>] [--key <value> | --key-stdin]",
-  "                           [--default] [--restart]",
-  "                                             add a model; the server becomes a full Agent after it restarts",
+  "                           --base-url <url> --model <name> [--model <name> ...] [--key-stdin | --key <value>]",
+  "                           [--default]",
+  "                                             add a model, effective on the next run",
 ].join("\n");
 
 export function usage(): string {

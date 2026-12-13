@@ -1,5 +1,5 @@
 // 「手」服务器列表 IPC（`hosts.handList`、`hosts.setHandEnabled`、`hosts.addByCode`、`events.handChanged`）。
-// 设计：agent-core-seed-and-hand.md 第 7、12 节。每个连接一项；main 维护，renderer 只读。
+// 设计：agent-core-seed-and-hand.md 第 7、12 节。每个连接一项；连接插件维护，renderer 只读。
 
 import type { HostRole } from "../host-protocol/index";
 
@@ -37,7 +37,7 @@ export type RemoteHandView = {
   tools: RemoteHandToolView[];
   /** 服务器命令沙箱可用与否；没取到清单时是 null。 */
   sandbox: boolean | null;
-  /** 服务器会回应 `host.setModel`（`capabilities.setModel`）；没有的旧服务器不显示「配置模型」。 */
+  /** 由服务握手里的模型连接能力决定能否配置。 */
   canSetModel: boolean;
   /** 完整 Agent 配好的模型：数量和第一个的名字。 */
   modelCount: number;

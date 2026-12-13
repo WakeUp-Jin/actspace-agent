@@ -3,7 +3,7 @@ import { hostsWrapper, fakeClient, fakeConnection, FakeHostsStore, observeResult
 import { useSessionObservation } from "../use-session-observation";
 
 const run = (state = "running") => ({ runId: "r1", taskId: "t1", harness: {}, configuration: { model: "mock/mock" }, state, result: null });
-const liveDelta = (message: string) => ({ kind: "live", event: { kind: "assistant-delta", sessionId: "s1", agentRunId: "r1", turnId: "t", requestId: "q", messageId: "m1", message } });
+const liveDelta = (message: string) => ({ kind: "live", event: { kind: "assistant-delta", sessionId: "s1", agentRunId: "r1", turnId: "t", requestId: "q", messageId: "m1", message } } as const);
 
 it("observes on mount, shows live deltas and unobserves on unmount", async () => {
   const client = fakeClient(method => method === "sessions.observe" ? observeResult("s1", { tasks: taskSnapshot({ runs: [run()] }) }) : null);
@@ -12,7 +12,7 @@ it("observes on mount, shows live deltas and unobserves on unmount", async () =>
   const { result, unmount } = renderHook(() => useSessionObservation("h1", "s1"), { wrapper: hostsWrapper(store) });
   await waitFor(() => expect(result.current.status).toBe("ready"));
   expect(result.current).toMatchObject({ title: "测试会话", running: true, runId: "r1", agentMode: "agent", agentModeRevision: 3 });
-  act(() => { connection.events.accept({ subscriptionId: "sub-1", epoch: "e1", cursor: 2, value: liveDelta("你好") }); });
+  act(() => { connection.events.accept({ subscriptionId: "sub-1", epoch: "e1", generation: 1, sourceHostId: "h1", sourceEpoch: "e1", cursor: 2, value: liveDelta("你好") }); });
   await waitFor(() => expect(result.current.items.some(item => item.type === "block" && item.block.kind === "assistant" && item.block.content === "你好")).toBe(true));
   unmount();
   expect(client.calls.map(call => call.method)).toEqual(["sessions.observe", "sessions.unobserve"]);
@@ -28,7 +28,7 @@ it("buffers events that arrive before the snapshot is applied", async () => {
   const { result } = renderHook(() => useSessionObservation("h1", "s1"), { wrapper: hostsWrapper(store) });
   release();
   await waitFor(() => expect(client.calls.length).toBe(1));
-  connection.events.accept({ subscriptionId: "sub-1", epoch: "e1", cursor: 2, value: liveDelta("早到") });
+  connection.events.accept({ subscriptionId: "sub-1", epoch: "e1", generation: 1, sourceHostId: "h1", sourceEpoch: "e1", cursor: 2, value: liveDelta("早到") });
   await waitFor(() => expect(result.current.status).toBe("ready"));
   await waitFor(() => expect(result.current.items.length).toBe(1));
 });
@@ -81,7 +81,9 @@ it("reloads the whole Session and its task snapshot when the Journal was rewound
   await waitFor(() => expect(result.current.status).toBe("ready"));
   rewound = true;
   // The rewind's own update carries a seq below what the store holds; it must not count as a gap or be merged.
-  act(() => { connection.events.accept({ subscriptionId: "sub-1", epoch: "e1", cursor: 2, value: { kind: "projection", update: { sessionId: "s1", event: { seq: 3, type: "session/rewound" } } } }); });
+  act(() => { connection.events.accept({ subscriptionId: "sub-1", epoch: "e1", generation: 1, sourceHostId: "h1", sourceEpoch: "e1", cursor: 2, value: { kind: "projection", update: { sessionId: "s1", throughJournalSeq: 3, values: {},
+    event: { recordKind: "event", seq: 3, type: "session/rewound", eventVersion: 1, criticality: "required", time: "2026-10-17T00:00:00Z",
+      source: { ownerPluginId: "session" }, data: {}, surface: null, provenance: { sourceEventSeqs: [], contributorIds: [], runtimeSelectionSeq: null } } } } }); });
   await waitFor(() => expect(result.current.title).toBe("回退后"));
   // The smaller task revision is accepted after the rewind.
   await waitFor(() => expect(result.current.tasks?.revision).toBe(1));

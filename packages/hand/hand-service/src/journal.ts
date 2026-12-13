@@ -2,6 +2,7 @@ import { coreEvent, type CoreEventDataMap } from "@actspace/shared/runtime-v2";
 import type { SessionHandle } from "@actspace/session-persistence";
 import type { SessionEventCandidateV1 } from "@actspace/session-journal";
 import type { ToolExecutionResult, ToolJournalPort } from "@actspace/tool-runtime";
+import { handApprovalFields } from "./evaluation.js";
 
 type CallIds = { readonly turnId: string; readonly stepId: string; readonly agentRunId: string };
 type Lane = CallIds & { readonly order: string[]; readonly ready: Map<string, CoreEventDataMap["tool/result"]>; readonly calls: Map<string, { readonly pluginId: string; readonly name: string }> };
@@ -48,7 +49,15 @@ export class HandJournal {
     return {
       recordDispatch: fact => this.#enqueue(async () => { await open()?.append(coreEvent("tool-workflow/run-start", fact)); }),
       checkpointBeforeBody: () => this.#enqueue(async () => { const session = open(); if (session !== undefined) await session.flush(session.lastSeq); }),
-      recordPermission: (type, data) => this.#enqueue(async () => { await open()?.append(coreEvent(type, data)); }),
+      recordPermission: (type, data) => this.#enqueue(async () => {
+        const session = open();
+        if (!session) return;
+        // Execution rebuilds the request with local suggestion IDs. Keep them linked to permission/decided.
+        const event = type === "permission/asked" && "reasons" in data
+          ? coreEvent("permission/asked", { ...data, ...handApprovalFields(data) })
+          : coreEvent(type, data);
+        await session.append(event);
+      }),
       commitResult: result => this.settle(callId, resultData(result)),
     };
   }

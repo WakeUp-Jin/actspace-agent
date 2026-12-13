@@ -36,6 +36,10 @@ const PRUNABLE_TASKS = Symbol.for("actspace.background-prunable-tasks");
 
 /** Host-level registry of background work, viewed per Session. */
 export class BackgroundTaskRegistry {
+  processes?: import("./process-journal.js").ProcessJournal;
+  async trackProcess(sessionId: string, taskId: string, pid: number) {
+    return this.processes ? this.processes.record(sessionId, taskId, pid) : async () => {};
+  }
   readonly #entries = new Map<string, Entry>();
   readonly #now: () => number;
   #disposed = false;
@@ -135,7 +139,14 @@ export class BackgroundTaskRegistry {
 
   /** After a restart, tasks started by an earlier process are lost; tell the model without waking it. */
   async reconcile(session: SessionHandle): Promise<void> {
-    const open = session.journal.project(OPEN_TASKS, () => new Map<string, { readonly kind: BackgroundTaskKind; readonly description: string; readonly transcriptPath?: string }>(), (state, event) => {
+    const open = session.journal.project(OPEN_TASKS, () => new Map<string, { readonly kind: BackgroundTaskKind; readonly description: string; readonly transcriptPath?: string; readonly notified?: boolean }>(), (state, event) => {
+      if (event.type === "agent/inbox/spliced") {
+        const data = event.data as CoreEventDataMap["agent/inbox/spliced"];
+        if (data.operation === "enqueue" && data.notice?.status === "lost") {
+          const item = state.get(data.notice.taskId);
+          if (item) return new Map(state).set(data.notice.taskId, { ...item, notified: true });
+        }
+      }
       if (event.type !== "background/task") return state;
       const data = event.data as Readonly<Record<string, RuntimeJsonValue>>;
       const taskId = typeof data.taskId === "string" ? data.taskId : undefined;
@@ -150,9 +161,13 @@ export class BackgroundTaskRegistry {
     });
     for (const [taskId, task] of open) {
       if (this.#entries.has(taskId)) continue;
-      const getText = await this.#texts(session.header.sessionId);
+      // A torn final settle is replayable. Never leave a settle without its notice.
+      if (!task.notified) {
+        const getText = await this.#texts(session.header.sessionId);
+        await new MainAgentInbox(session).enqueue(renderLostNotification({ taskId, ...task }, getText), { taskId, kind: noticeKind(task.kind), title: task.description, status: "lost" });
+      }
       await session.append(coreEvent("background/task", { op: "settle", taskId, status: "lost", endedAt: new Date(this.#now()).toISOString(), delivery: "lost" }));
-      await new MainAgentInbox(session).enqueue(renderLostNotification({ taskId, ...task }, getText), { taskId, kind: noticeKind(task.kind), title: task.description, status: "lost" });
+      await session.flush();
     }
   }
 
@@ -207,7 +222,9 @@ export class BackgroundTaskRegistry {
     return new MainAgentInbox(await this.options.openSession(sessionId)).enqueue(text, { ...notice, kind: noticeKind(notice.kind) });
   }
   async #append(sessionId: string, data: CoreEventDataMap["background/task"]): Promise<void> {
-    await (await this.options.openSession(sessionId)).append(coreEvent("background/task", data));
+    const session = await this.options.openSession(sessionId);
+    await session.append(coreEvent("background/task", data));
+    await session.flush();
   }
   #owned(sessionId: string): Entry[] { return [...this.#entries.values()].filter(entry => entry.source.sessionId === sessionId); }
   #require(sessionId: string, taskId: string): Entry {
@@ -241,13 +258,14 @@ function record(entry: Entry): BackgroundTaskRecord {
 }
 
 /** The surface Harness plugins use through `actspace.host.background-tasks`. */
-export type BackgroundTaskHost = Pick<BackgroundTaskRegistry, "register" | "list" | "get" | "output" | "stop" | "notifyOutputMatch" | "notifySubscriptionStopped" | "markPruned" | "hasRunning" | "runningCount">;
+export type BackgroundTaskHost = Partial<Pick<BackgroundTaskRegistry, "trackProcess">> & Pick<BackgroundTaskRegistry, "register" | "list" | "get" | "output" | "stop" | "notifyOutputMatch" | "notifySubscriptionStopped" | "markPruned" | "hasRunning" | "runningCount">;
 export const BACKGROUND_TASK_HOST_SERVICE = "actspace.host.background-tasks" as const;
 export const BACKGROUND_TASK_HOST_PORT = serviceKey<BackgroundTaskHost>(BACKGROUND_TASK_HOST_SERVICE);
 
 /** Late-bound Host service: the registry exists only after the Agent runtime starts. */
 export function createBackgroundTaskHost(resolve: () => BackgroundTaskRegistry): BackgroundTaskHost {
   return Object.freeze({
+    trackProcess: (sessionId, taskId, pid) => resolve().trackProcess(sessionId, taskId, pid),
     register: source => resolve().register(source),
     list: (sessionId, options) => resolve().list(sessionId, options),
     get: (sessionId, taskId) => resolve().get(sessionId, taskId),

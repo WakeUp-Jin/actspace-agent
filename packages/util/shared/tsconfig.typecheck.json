@@ -1,0 +1,6 @@
+{
+  "extends": "./tsconfig.json",
+  "files": ["src/test/service-boundary.test.ts", "src/test/server-agent-id.test.ts", "src/test/service-calls.test.ts", "src/test/desktop-bridge-build.test.ts"],
+  "include": ["src", "contract-tests"],
+  "compilerOptions": { "rootDir": "." }
+}

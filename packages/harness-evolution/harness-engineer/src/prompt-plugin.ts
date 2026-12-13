@@ -1,3 +1,4 @@
+import { DEFAULT_AGENT_ID } from "@actspace/shared";
 import { ACTSPACE_SERVICE_IDS, containNotification, getService, requireService, serviceKey, serviceView, type CordisContext } from "@actspace/cordis-adapter";
 import { PROMPT_HOST_PORT } from "@actspace/prompt";
 import type { SessionHeaderV1 } from "@actspace/session-journal";
@@ -36,7 +37,10 @@ export class HarnessEngineerPrompt {
     const session = runtime?.getOpen(sessionId);
     if (!session?.header.harnessEngineer) return;
     // Every Harness copy hears every session; only the one that runs this session's Agent gives it the prompt.
-    if (this.config.harnessId !== undefined && (runtime!.snapshot(session).ownerAgentId ?? BASE_HARNESS_ID) !== this.config.harnessId) return;
+    if (this.config.harnessId !== undefined) {
+      const owner = runtime!.snapshot(session).ownerAgentId ?? DEFAULT_AGENT_ID;
+      if ((owner === DEFAULT_AGENT_ID ? BASE_HARNESS_ID : owner) !== this.config.harnessId) return;
+    }
     const extensions = getService(this.ctx, PROMPT_HOST_PORT)?.extensions;
     if (!extensions) throw new Error("Harness 工程师提示词需要 actspace.host.prompt 的扩展点。");
     this.#registrations.set(sessionId, extensions.registerMainSession(sessionId, {

@@ -1,5 +1,5 @@
 import { useCallback, useEffect } from "react";
-import { markSpaceSessionViewed } from "../../api/spaces";
+import { markSpaceViewed } from "../../api/spaces";
 import { tabInfo, type TabKey } from "./model/space-selectors";
 import type { SpaceLiveEvent } from "./model/space-store";
 import { useSpaceLive, useSpaceModel } from "./model/space-store-registry";
@@ -33,6 +33,7 @@ export function useSpaceLiveEffects(spaceId: string, activeTab: TabKey): void {
       }
       return;
     }
+    if (event.type !== "message") return;
     const entry = event.entry;
     if (entry.kind === "agent") {
       for (const target of entry.to) if (target.kind === "agent") viewActions.ensureTabOpen(spaceId, target.agentId);
@@ -44,11 +45,12 @@ export function useSpaceLiveEffects(spaceId: string, activeTab: TabKey): void {
 
   const detail = useSpaceModel(spaceId).detail;
   const info = detail ? tabInfo(detail, activeTab) : null;
-  const sessionId = info?.sessionId ?? null;
+  // 本机成员按本机会话编号，远程成员没有本机会话，按绑定的 memberId（不拿执行方的会话地址当已读标识）。
+  const viewId = info?.member?.location === "server" ? info.member.binding?.memberId ?? null : info?.sessionId ?? null;
   const hasResult = info?.status === "has-result";
   useEffect(() => {
-    if (!sessionId || !hasResult) return;
-    void markSpaceSessionViewed(sessionId).catch(() => {});
-  }, [sessionId, hasResult]);
+    if (!viewId || !hasResult) return;
+    void markSpaceViewed(spaceId, viewId).catch(() => {});
+  }, [spaceId, viewId, hasResult]);
 }
 

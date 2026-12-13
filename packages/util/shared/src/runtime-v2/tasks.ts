@@ -37,10 +37,20 @@ export type TaskReceipt = {
   readonly durableSeq: number | null;
 };
 
+/** Persist this resolved selection on a user choice. null in session/model-set clears it. */
+export type SessionModelSelection = {
+  readonly connectionId: string;
+  readonly model: string;
+  readonly thinkingEnabled: boolean;
+  readonly reasoningEffort?: import("../model-config").ModelReasoningEffort;
+};
+
 export type TaskConfiguration = {
   readonly durationMs?: number;
   readonly deadline?: number;
-  readonly model?: string;
+  /** Omitted preserves the override. null follows the Agent again. */
+  readonly model?: string | null;
+  readonly connectionId?: string;
   readonly thinkingEnabled?: boolean;
   readonly reasoningEffort?: import("../model-config").ModelReasoningEffort;
   readonly selectedSkillIds?: readonly string[];

@@ -9,10 +9,10 @@ it("resumes at the Host acknowledged offset without resending acknowledged bytes
   try {
     const bytes = Buffer.alloc(300000, 42), path = join(root, "file.bin"); await writeFile(path, bytes);
     const calls: { method: string; params: Record<string, unknown> }[] = [];
-    const registry = { call: async (_host: string, method: string, params: Record<string, unknown>) => {
+    const registry = { request: async (method: string, params: Record<string, unknown>) => {
       calls.push({ method, params });
       if (method === "uploads.status") return { id: "existing", size: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex"), offset: 262144, complete: false };
-      return {};
+      return { id: "existing", offset: bytes.length, complete: method === "uploads.finish" };
     } };
     await new RemoteSessionRouter(registry as never).upload({ hostId: "h", sessionId: "s" }, [path], undefined, ["existing"]);
     expect(calls.map(call => call.method)).toEqual(["uploads.status", "uploads.write", "uploads.finish"]);
@@ -26,12 +26,12 @@ it("reuploads a restored remote artifact without reading a local path and resume
   const sources = attachmentUploadSources(ref, [{ id: "old", remoteArtifact: { sessionId: remoteSessionKey(ref), artifactId: "old" } }]);
   const calls: { method: string; params: Record<string, unknown> }[] = [];
   let fail = true;
-  const registry = { call: async (_host: string, method: string, params: Record<string, unknown>) => {
+  const registry = { request: async (method: string, params: Record<string, unknown>) => {
     calls.push({ method, params });
     if (method === "uploads.begin") return { id: "new", size: bytes.length, sha256, offset: 0, complete: false };
     if (method === "uploads.status") return { id: "new", size: bytes.length, sha256, offset: bytes.length, complete: false };
     if (method === "uploads.write" && fail) { fail = false; throw new Error("reply lost"); }
-    return {};
+    return { id: "new", offset: bytes.length, complete: method === "uploads.finish" };
   } };
   const router = new RemoteSessionRouter(registry as never), ids: string[] = [], read = vi.fn(async () => ({ bytes, name: "visible.png" })), save = vi.fn(async () => {});
   await expect(router.upload(ref, sources, undefined, ids, save, read)).rejects.toThrow("reply lost");

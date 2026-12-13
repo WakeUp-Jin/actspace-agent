@@ -1,9 +1,9 @@
-import { createHash, randomBytes, randomInt, randomUUID } from "node:crypto";
+import { timingSafeEqual, createHash, randomBytes, randomInt, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { HostError, HostRequestError, normalizePairCode, PAIR_CODE_ALPHABET, PAIR_CODE_LENGTH, PAIR_CODE_MAX_WRONG_ATTEMPTS, PAIR_CODE_TTL_MS } from "@actspace/shared/host-protocol";
 import { SerialGate, writeDurableJson } from "./storage.js";
-export interface Device { id: string; name: string; tokenHash: string; createdAt: number; lastUsedAt: number; revoked: boolean }
+export interface Device { serviceHostId?: string; id: string; name: string; tokenHash: string; createdAt: number; lastUsedAt: number; revoked: boolean }
 interface AuthState { schemaVersion: 1; hostId: string; devices: Device[]; codes: { hash: string; expiresAt: number; /** 这个码存活期间别人输错的次数，到 PAIR_CODE_MAX_WRONG_ATTEMPTS 就作废。 */ failures?: number }[] }
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 /** Owned by the single Host writer. Secrets never enter list/describe or logs. */
@@ -24,7 +24,7 @@ export class HostAuth {
     }
     const state = this.#state;
     if (state.schemaVersion !== 1 || typeof state.hostId !== "string" || !Array.isArray(state.devices) || !Array.isArray(state.codes)
-      || state.devices.some(d => typeof d.id !== "string" || typeof d.name !== "string" || !/^[a-f0-9]{64}$/.test(d.tokenHash) || typeof d.revoked !== "boolean" || !Number.isFinite(d.createdAt) || !Number.isFinite(d.lastUsedAt))
+      || state.devices.some(d => (d.serviceHostId !== undefined && !validService(d.serviceHostId, state.hostId)) || typeof d.id !== "string" || typeof d.name !== "string" || !/^[a-f0-9]{64}$/.test(d.tokenHash) || typeof d.revoked !== "boolean" || !Number.isFinite(d.createdAt) || !Number.isFinite(d.lastUsedAt))
       || state.codes.some(c => !/^[a-f0-9]{64}$/.test(c.hash) || !Number.isFinite(c.expiresAt))) throw new Error("Invalid Host device store");
   }
   async createPairCode(): Promise<{ code: string; expiresAt: number }> {
@@ -38,7 +38,9 @@ export class HostAuth {
       return { code, expiresAt };
     });
   }
-  async pair(code: string, name: string, source: string) {
+  async pair(code: string, name: string, source: string, serviceHostId?: string) {
+    if (serviceHostId !== undefined && !validService(serviceHostId, this.hostId))
+      throw new HostRequestError("Invalid service identity");
     this.#limit(source);
     return this.#gate.run(async () => {
       this.#assertHealthy();
@@ -57,15 +59,23 @@ export class HostAuth {
       if (!name.trim() || name.length > 128) throw new HostRequestError("Invalid device name");
       const token = randomBytes(32).toString("hex"), id = randomUUID();
       next.codes.splice(index, 1);
-      next.devices.push({ id, name: name.trim(), tokenHash: hash(token), createdAt: this.now(), lastUsedAt: this.now(), revoked: false });
+      // An offline removal cannot notify this end. Re-pairing the same service
+      // retires its previous generation atomically with issuing the new one.
+      const retired = serviceHostId ? next.devices.filter(d => !d.revoked && d.serviceHostId === serviceHostId) : [];
+      for (const old of retired) old.revoked = true;
+      next.devices.push({ id, ...(serviceHostId ? { serviceHostId } : {}), name: name.trim(), tokenHash: hash(token), createdAt: this.now(), lastUsedAt: this.now(), revoked: false });
       await this.#persist(next);
+      for (const old of retired) this.#notifyRevoke(old.id);
       return { hostId: next.hostId, deviceId: id, token };
     });
   }
-  authenticate(token: string): string {
+  matchesToken(value: string, expected: string): boolean {
+    return timingSafeEqual(Buffer.from(hash(value)), Buffer.from(hash(expected)));
+  }
+  authenticate(token: string, serviceHostId?: string): string {
     this.#assertHealthy();
     const device = this.#state.devices.find(d => d.tokenHash === hash(token));
-    if (!device) throw new HostError("UNAUTHENTICATED", "Invalid device credential");
+    if (!device || device.serviceHostId !== serviceHostId) throw new HostError("UNAUTHENTICATED", "Invalid device credential");
     this.assertDevice(device.id); return device.id;
   }
   async touch(id: string): Promise<void> {
@@ -87,8 +97,11 @@ export class HostAuth {
       const next = structuredClone(this.#state), device = next.devices.find(d => d.id === id);
       if (!device) throw new HostError("NOT_FOUND", "Device not found");
       device.revoked = true; await this.#persist(next);
-      for (const listener of this.#revocations) { try { listener(id); } catch { /* observer */ } }
+      this.#notifyRevoke(id);
     });
+  }
+  #notifyRevoke(id: string) {
+    for (const listener of this.#revocations) { try { listener(id); } catch { /* observer */ } }
   }
   #limit(source: string) {
     const minute = Math.floor(this.now() / 60_000);
@@ -104,4 +117,8 @@ export class HostAuth {
     try { await this.assertOwned(); await writeDurableJson(join(this.root, "devices.json"), next); this.#state = next; }
     catch (error) { this.#failure = error; throw error; }
   }
+}
+
+function validService(id: string, local: string) {
+  return typeof id === "string" && /^[a-zA-Z0-9_.:-]{1,128}$/.test(id) && id !== local;
 }

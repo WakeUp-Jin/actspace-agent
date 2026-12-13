@@ -3,6 +3,7 @@ import type {
   BoardSnapshot, BoardTask, BoardTaskStatus, MemberStatus, SpaceDetail, SpaceMemberView, SpaceMessageIndexEntry, SpaceParty,
   SpaceResultOutcome, SubscriptionProposal, SubscriptionView,
 } from "@actspace/shared";
+import { memberSessionKey } from "./remote-member";
 import type { SpaceModel } from "./space-store";
 
 /** 标签 key：协调 Agent 固定一个，成员用 agentId。 */
@@ -30,7 +31,8 @@ export const TASK_STATUS_LABEL: Record<BoardTaskStatus, string> = {
 
 export type TabInfo = {
   readonly key: TabKey;
-  readonly sessionId: string;
+  /** 打开这个标签用的会话。远程成员按地址（带发往哪个服务），第一次调用之前没有会话，是 null。 */
+  readonly sessionId: string | null;
   readonly agentId: string | null;
   readonly name: string;
   readonly status: MemberStatus;
@@ -43,12 +45,12 @@ export function tabInfo(detail: SpaceDetail, key: TabKey): TabInfo | null {
   }
   const member = detail.members.find((item) => item.agentId === key);
   if (!member) return null;
-  return { key, sessionId: member.sessionId, agentId: member.agentId, name: member.name, status: member.status, member };
+  return { key, sessionId: memberSessionKey(member), agentId: member.agentId, name: member.name, status: member.status, member };
 }
 
 export function tabKeyOfSession(detail: SpaceDetail, sessionId: string): TabKey | null {
   if (detail.space.coordinator.sessionId === sessionId) return COORD_TAB;
-  return detail.members.find((member) => member.sessionId === sessionId)?.agentId ?? null;
+  return detail.members.find((member) => memberSessionKey(member) === sessionId)?.agentId ?? null;
 }
 
 /** 标签上的点：只认等你决定 / 出错 / 有结果；其余不画（规范第 6 节）。 */

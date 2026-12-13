@@ -1,7 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { homePath, type SpaceListChange, type SubscriptionChange, type SubscriptionProposal } from "@actspace/shared";
 import { describe, expect, it, vi } from "vitest";
-import { begin, coreEvent, finish, fixture } from "./helpers.js";
+import { sessionFacts } from "../session-state.js";
+import { begin, coreEvent, event, finish, fixture } from "./helpers.js";
 
 const asked = (requestId: string, runId: string) =>
   coreEvent("permission/asked", { requestId, agentRunId: runId, requestedAt: new Date().toISOString() } as never);
@@ -55,14 +56,17 @@ describe("observeAll: the Space list", () => {
     expect(seen.summaries(id).at(-1)?.workDir).toBe("/host/default");
     await f.service.update(id, { workDir: "/elsewhere" });
     expect(seen.changes.at(-1)).toMatchObject({ type: "updated", summary: { id, workDir: "/elsewhere" } });
-    await f.service.update(id, { workDir: null });
+    expect((await f.service.update(id, { workDir: null })).workDir).toBe("/host/default");
+    expect(f.runtime.workspace).toHaveBeenLastCalledWith(created.space.coordinator.sessionId, "/host/default");
     expect(seen.changes.at(-1)).toMatchObject({ type: "updated", summary: { id, workDir: "/host/default" } });
   });
 
-  it("omits workDir when the Space has none and the Host gave no default", async () => {
-    const f = await fixture();
-    const created = await f.service.create({ name: "Plain" });
-    expect((await f.service.list()).find((x) => x.id === created.space.id)).not.toHaveProperty("workDir");
+  it("does not create or reset to an empty workspace if the Host supplied no default", async () => {
+    const f = await fixture({ defaultWorkDir: undefined });
+    await expect(f.service.create({ name: "Plain" })).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+    await expect(f.service.update(f.detail.space.id, { workDir: null })).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+    expect((await f.service.get(f.detail.space.id))?.space.workDir).toBe("/work");
+    expect(f.runtime.workspace).not.toHaveBeenCalled();
   });
 
   it("keeps serving the other listeners when one throws", async () => {
@@ -214,6 +218,25 @@ describe("awaitingDecision on the Space list", () => {
 });
 
 describe("has-result survives a restart", () => {
+  it("counts a restart only when the continuation actually starts, once as a wake", async () => {
+    const f = await fixture();
+    const sessionId = f.detail.space.members[0].sessionId;
+    const session = f.handles.get(sessionId)!.session;
+    const prior = await begin(session, false);
+    await finish(session, prior, "interrupted");
+    const taskId = "resume";
+    await event(session, "plugin/actspace.agent-service/task", {
+      op: "restart", sessionId, taskId, submissionId: "restart:" + prior, runId: prior,
+      continuationOf: "original", attempt: 1, messageId: "notice:" + prior,
+    });
+    expect(sessionFacts(session).notifications.filter(n => n.wake)).toHaveLength(0);
+    await event(session, "plugin/actspace.agent-service/run", { sessionId, op: "start", runId: "second", taskId });
+    expect(sessionFacts(session).running).toEqual({ id: "second", wake: true, noticeRunId: prior });
+    await finish(session, "second", "completed");
+    expect(sessionFacts(session).notifications.filter(n => n.wake)).toMatchObject([{ id: "second", noticeRunId: prior, outcome: "done" }]);
+    expect(sessionFacts(session).notifications.filter(n => n.wake)).toHaveLength(1);
+  });
+
   it("keeps 'has result' after restart, clears it on markViewed for good, and a later Run sets it again", async () => {
     const f = await fixture(),
       s = f.detail.space,
@@ -229,7 +252,7 @@ describe("has-result survives a restart", () => {
     await restarted.start();
     expect(await status(restarted)).toBe("has-result");
     // Viewing it clears it, and the mark is written to the Space's own store.
-    restarted.markViewed(id);
+    restarted.markViewed(s.id, id);
     await vi.waitFor(async () => expect(await status(restarted)).toBe("idle"));
     await vi.waitFor(async () =>
       expect(JSON.parse(await readFile(homePath(f.root, "spaces", s.id, "viewed.json"), "utf8"))).toEqual({
@@ -263,7 +286,7 @@ describe("has-result survives a restart", () => {
     await finish(session, run, "completed");
     await f.service.sessionChanged(id);
     expect((await f.service.get(s.id))!.coordinator.status).toBe("has-result");
-    f.service.markViewed(id);
+    f.service.markViewed(s.id, id);
     await vi.waitFor(async () => expect((await f.service.get(s.id))!.coordinator.status).toBe("idle"));
     await vi.waitFor(async () => expect(await readFile(homePath(f.root, "spaces", s.id, "viewed.json"), "utf8")).toContain(run));
     const { writeFile } = await import("node:fs/promises");
@@ -276,10 +299,10 @@ describe("has-result survives a restart", () => {
   it("ignores markViewed for a session that is in no Space, and for a deleted Space", async () => {
     const f = await fixture(),
       s = f.detail.space;
-    f.service.markViewed("not-a-session");
+    f.service.markViewed(s.id, "not-a-session");
     const id = s.members[0].sessionId;
     await f.service.delete(s.id);
-    f.service.markViewed(id);
+    f.service.markViewed(s.id, id);
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(f.errors).toEqual([]);
     await expect(readFile(homePath(f.root, "spaces", s.id, "viewed.json"), "utf8")).rejects.toMatchObject({ code: "ENOENT" });

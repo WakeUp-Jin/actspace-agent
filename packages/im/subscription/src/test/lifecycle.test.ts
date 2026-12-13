@@ -41,7 +41,7 @@ describe("subscription plugin", () => {
   });
   it("two installed plugin copies isolate registrations, observers, cursors and lifecycle", async () => {
     const root = await mkdtemp(join(tmpdir(), "subscription-lifecycle-"));
-    const host = (directory: string) => ({ dataRoot: join(root, directory), secrets: { get: async () => undefined, set: async () => {}, delete: async () => {} } });
+    const host = (directory: string) => ({ dataRoot: join(root, directory), secrets: { transact: <T>(write: () => Promise<T>) => write(), readConfig: async () => undefined, writeConfig: async () => {}, afterCommit: (fn: () => void) => fn(), onAbort: () => {}, get: async () => undefined, set: async () => {}, delete: async () => {} } });
     const one = fakeContext({ [SPACE_SERVICE.id]: {}, [CONTEXT_TEXTS_SERVICE_ID]: fakeTexts(), [SUBSCRIPTION_HOST_PORT.id]: host("one") });
     const two = fakeContext({ [SPACE_SERVICE.id]: {}, [CONTEXT_TEXTS_SERVICE_ID]: fakeTexts(), [SUBSCRIPTION_HOST_PORT.id]: host("two") });
     try {

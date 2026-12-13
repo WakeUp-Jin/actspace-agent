@@ -117,6 +117,7 @@
 | 2026-10-17 | Host 列表通知 | Host 每次 projection 更新都发 `sessions-changed`，流式输出时每个片段一次；web 端已改成 300ms 窗口内只刷新一次，但事件本身仍很密。 | Host 侧合并：只在会话元数据（标题、updatedAt 分钟级、归档等）变化时发。 |
 | 2026-11-05 | web Bash 输出 | `apps/web/src/pages/session/blocks/BashRow.tsx` 展开时调 `sessions.output` 取内容，那个接口返回的是模型还没定稿的回复正文，不是 bash 的输出。 | 改成读工具结果里的输出；远端没有工具输出接口时先只显示内联结果。 |
 | 2026-11-05 | 远程底稿回放测试 | 桌面远程适配器（`remote-hosts/desktop-adapter.ts`）的底稿回放、web 的 `session-observer.ts` 没有自动化测试。 | 给两处各补一条「运行中切走再切回，未定稿文字补回、不重复」的测试。 |
+| 2026-12-12 | Web / PWA 多连接 | `apps/web` 会同时连上保存的每个服务，把各处的审批合在一起。服务边界这一轮保留这个行为。 | 按[服务边界决定 28、46](../design-docs/架构优化/03-服务与客户端边界设计.md)改成只连选中的一个服务。经它看其他服务，核对审批的来源和去重。 |
 
 ## Browser Use 遗留
 
@@ -140,6 +141,7 @@
 | 2026-11-12 | 官网文档 | `apps/site/src/content/docs/subagents.md` 还是 2026-11-04 的说法：默认在后台运行、做完可以继续派活、停掉后仍可续派、子智能体之间互相发消息、面板显示模型和第几轮。现在是默认等结果、做完就结束、兄弟之间不能发消息、列表不显示模型。 | 按[子智能体运行规范](../design-docs/collaboration/agent-subagent-runtime.md)重写「默认在后台运行」「在右侧查看」两节和 `description`，配图 `subagent-running.png` 一并核对。 |
 | 2026-11-12 | 插件页说明 | `packages/subagent/subagent/src/manifest.ts` 的 `display.description` 还是「子智能体的创建、续派、插话、中断与完成通知」，显示在 扩展 › 插件 里；续派和中断工具都没有了。 | 改成现在的能力（创建、消息、停止、完成通知）。 |
 | 2026-11-07 | 对话里的通知行 | 子智能体完成通知在 `groupMessagesIntoTurns` 里被跳过，来信走 `SubagentMessageCard`，所以 `BackgroundNoticeRow.tsx` 里 `taskKind` 为 `subagent`、`agent_message` 的分支（标题、展开内容、「打开子智能体」按钮）在桌面端对话里走不到，只有 `background-notice-row.test.tsx` 在用。 | 确认 Web 端也不用之后，把这些分支和对应用例删掉，组件只留 Bash 通知。 |
+| 2026-12-12 | 服务重启后的后台进程 | [V1 重启](../design-docs/架构优化/服务边界-V1-04-重启.md) 已测命令登记后才放行。进程组身份和停止用模拟端口验证，未做原生 Seatbelt、Linux、Windows 完整重启测试。 | 在隔离目录分别测直接后台、前台转后台，核对重启后只清理身份匹配的进程组，身份不明时保留。 |
 
 ## 上下文引擎遗留
 
@@ -222,7 +224,7 @@
 | 2026-12-05 | Host 一侧条目的自进化 | Agent 的修改碰到 Host 一侧条目（引擎类 10 项、资源类 15 项、外壳 3 项）时一律 `check-failed`，写明「整个应用只有一份」。和「所有插件都能改」冲突。 | 等用户定：引擎类和外壳是否永远不让 Agent 改；资源类哪些先搬进 harness；定了再改 `plugin-manager/src/edits.ts` 和进程级用例。 |
 | 2026-12-05 | 两边都装的插件 | `llm-service`、`context-texts` 的 bundle 补丁只改 harness 那份，Host 自己那份没有替换路径。 | 加「显式指定 Host 一侧、重启生效」的补丁。 |
 | 2026-12-05 | 会话投影 | 投影封存后能追加新 id；但一个 Agent 改已有投影的逻辑（形状不变）时沿用先装上的实现，修改不生效。 | 投影注册表按 harness 分，读模型按会话归属取。 |
-| 2026-12-05 | 订阅 | CLI、无头、远程 Host 没有密钥端口，整组订阅插件关掉（`SUBSCRIPTION_UNAVAILABLE`）。 | Host 协议加密钥端口后放开。 |
+| 2026-12-05 | 订阅 | 2026-12-12 独立 Host 已接设置插件的订阅密钥端口和订阅方法。 | 一次性 CLI、无头运行的订阅能力另行核对。 |
 | 2026-12-05 | 删除 Space | 删除时会话只归档并停住，会话文件保留。 | 和通用的「删除会话」功能一起做。 |
 | 2026-12-05 | 模型连接 | `AgentModelRef.connectionId` 没接进 `TaskConfiguration`，现在靠 ModelKey 定位。 | 同一 provider 有多个连接时再接。 |
 | 2026-12-04 | 实机 | 2026-12-04 Codex 用开发版 Electron 做了基础验收，11 项 10 过（报告在本地 tmp，不进仓库）；没覆盖真实飞书/邮件/GitHub、自进化非空数据、Webhook 实际投递。 | 用户手动验收；来源各用测试账号实跑一次。 |
@@ -258,3 +260,4 @@
 | 日期 | 区域 | 债务描述 | 后续动作 |
 |---|---|---|---|
 | 2026-12-07 | engine-runner / 免审批读 | 允许读引擎记录文件的精确路径登记在内存里，应用重启后清空；旧会话要再跑一轮才重新登记，在那之前读这些路径会弹审批。 | 有用户反馈再改成从会话日志 `request/header` 的 `engine.recordPath` 启动时重建。 |
+| 2026-12-12 | 服务 / 对外连接 | 服务器上的服务默认监听所有网卡，不加密也能连，配对令牌明文传输。服务与客户端边界设计的决定 22 定了这一轮不改。 | 做对外加密时一起改：默认只听本机，对外要 `wss://` 或走 SSH。 |

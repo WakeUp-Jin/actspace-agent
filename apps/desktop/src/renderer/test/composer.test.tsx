@@ -2019,14 +2019,22 @@ describe("Composer on a remote run target", () => {
     expect(await screen.findByRole("tooltip")).toHaveTextContent("Cloud 离线。前往设置重新连接");
   });
 
-  it("pushes the execution configuration to a remote Session only when it is ready", async () => {
+  it("never writes the Session's choices on open; later changes reach a remote Session only when it is ready", async () => {
     const command = vi.fn(async () => ({ snapshot: { sessionId: "s", revision: 1, paused: false, queue: [], tasks: [], runs: [] } }));
     setupBridge({ "tasks.command": command, "events.hostUploadProgress": () => () => {} });
-    const { unmount } = renderRemote({ sessionId: "s" }, { state: "describing" });
+    const view = (skills: string[], readiness: RunTargetReadiness) => (
+      <RunTargetContext.Provider value={legacyRunTarget({ runTarget: { kind: "remote", hostId: "server", hostName: "Cloud" }, targetLocked: true, readiness, choices })}>
+        <TooltipProvider><Composer contextSnapshot={mockContextSnapshot} surface="followup" sessionId="s" selectedSkills={skills} executionContext={{ gitContext: null, runLocation: "this_mac" }} /></TooltipProvider>
+      </RunTargetContext.Provider>
+    );
+    const { rerender } = render(view([], { state: "describing" }));
+    rerender(view(["a"], { state: "describing" }));
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(command).not.toHaveBeenCalled();
-    unmount();
-    renderRemote({ sessionId: "s" }, { state: "ready" });
-    await waitFor(() => expect(command).toHaveBeenCalledWith(expect.objectContaining({ sessionId: "s", op: "configure" })));
+    rerender(view(["a"], { state: "ready" }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(command).not.toHaveBeenCalled();
+    rerender(view(["a", "b"], { state: "ready" }));
+    await waitFor(() => expect(command).toHaveBeenCalledWith({ sessionId: "s", op: "configure", configuration: { selectedSkillIds: ["a", "b"] } }));
   });
 });

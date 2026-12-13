@@ -42,6 +42,8 @@ describe("server members in the coordinator's tools", () => {
     const withServer = setup(headers, { members, serverMembers: [{ agentId: "agt_srv_h1", name: "测试服" }] });
     expect(await toolNames(withServer, "lead")).toContain("send_file");
     expect(await toolNames(withServer, "member")).not.toContain("send_file");
+    expect((await withServer.render("lead"))[0]?.tools?.find(t => t.name === "send_file"))
+      .toHaveProperty("inputSchema", SEND_FILE_TO_SERVER_DEFINITION.inputSchema);
     const refused = await withServer.call("send_file", { path: "a.md", to: "测试服" }, "member");
     expect(refused.status).toBe("failed");
     expect(refused.failure?.code).toBe("BOARD_PERMISSION_DENIED");
@@ -93,32 +95,35 @@ describe("roster summary marks for server Agents", () => {
 });
 
 describe("on a server Host (the Host gives tool-space-remote its port)", () => {
-  it("registers only session_history, so the four Space tools are left to tool-space-remote", async () => {
+  it("registers one copy of each tool regardless of the return port", async () => {
     const f = setup(headers, { serverHost: true, owners: { lead: "agt_lead", member: "agt_worker", plain: "agt_chat" } });
-    expect(f.tools.registry.listDefinitions().map((d) => d.name)).toEqual(["session_history"]);
+    const names = f.tools.registry.listDefinitions().map(d => d.name);
+    expect(new Set(names).size).toBe(10);
+    expect(names).toHaveLength(10);
     await f.dispose();
   });
 
   it("keeps session_history for sessions that belong to an Agent, space header or not, and hides it from the rest", async () => {
     const f = setup(headers, { serverHost: true, owners: { lead: "agt_lead", plain: "agt_chat" }, withTranscript: true });
     expect(f.service.planFor("plain").tools).toEqual(["session_history"]);
-    expect(f.service.planFor("lead").tools).toEqual(["session_history"]);
-    expect(f.service.planFor("member").tools).toEqual([]);
+    expect(f.service.planFor("lead").tools).toContain("session_history");
+    expect(f.service.planFor("member").tools).toEqual(["message_agents", "board_read", "board_update"]);
     expect(await toolNames(f, "plain")).toEqual(["session_history"]);
-    expect(await toolNames(f, "member")).toEqual([]);
+    expect(await toolNames(f, "member")).not.toContain("session_history");
     expect((await f.call("session_history", {}, "plain")).status).toBe("completed");
     expect((await f.call("session_history", {}, "member")).status).toBe("failed");
     await f.dispose();
   });
 
-  it("does not touch the tool names or the prompt of a Space member session", async () => {
+  it("keeps local prompts and role checks on a server", async () => {
     const f = setup(headers, { serverHost: true, owners: { lead: "agt_lead" } });
     const writes: Array<{ tools?: Array<{ name: string }>; system?: unknown }> = [];
     const tools = ["message_agents", "board_read", "board_update", "send_file", "session_history", "bash"].map((name) => ({ name }));
     await f.source.get({ request: { sessionId: "lead" }, content: { tools } } as never, (content) => writes.push(content as never));
-    expect(writes).toHaveLength(1);
-    expect(writes[0]!.tools!.map((t) => t.name)).toEqual(tools.map((t) => t.name));
-    expect(writes[0]!.system).toBeUndefined();
+    expect(writes.length).toBeGreaterThan(1);
+    expect(writes[0]!.tools!.map((t) => t.name)).toEqual(tools.map((t) => t.name).filter(name => name !== "send_file"));
+    expect(writes.some(write => write.system)).toBe(true);
+    expect((await f.call("board_read", {}, "member")).status).toBe("completed");
     await f.dispose();
   });
 });

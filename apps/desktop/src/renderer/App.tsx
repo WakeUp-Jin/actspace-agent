@@ -1,3 +1,4 @@
+import { refreshAgent } from "./components/space/model/use-roster";
 import { useShallowStable } from "./hooks/useShallowStable";
 import { remoteSessionPrefs } from "./target/remote-session-prefs";
 import { useRunTarget } from "./target/use-run-target";
@@ -5,7 +6,7 @@ import type { RunTargetValue } from "./target/run-target-context";
 import type { SideChatRuntimeValue } from "./components/right-panel/side-chat/side-chat-runtime";
 import { sideChatOpenError } from "./components/right-panel/side-chat/use-open-side-chat";
 import { REWIND_ERROR_MESSAGES, taskOperation } from "@actspace/shared/runtime-v2";
-import { createEmptyStreamingState, upsertStreamingTool, type CompactionBlock, type SessionRunState } from "@actspace/client/live";
+import { createEmptyStreamingState, type CompactionBlock, type SessionRunState } from "@actspace/client/live";
 import { getSessionTitle } from "./session/session-title";
 import { createSessionCellRetention } from "./session/session-store";
 import { useChatSessionRecord } from "./session/session-store";
@@ -15,6 +16,7 @@ import { createLiveRunStore, TERMINAL_RUN_LIMIT, useBusySessionIds, useLiveRunSe
 import { scheduleFrame } from "./session/frame-batch";
 import { applyTaskSnapshot as applyHostTaskSnapshot, createTaskQueueStore } from "./session/task-queue";
 import { attachLiveBaseline } from "./session/live-runs/live-baseline";
+import { attachRestoredApproval, carryPendingApprovals } from "./session/restored-approval";
 import { loadEarlier } from "./session/session-pages";
 import { createSessionLocalStore, useSessionLocalIds, useSessionLocalState, type ComposerSessionState, type SessionLocalState } from "./session/session-local-store";
 import type { SessionBrowseState } from "./session/SessionBrowseContext";
@@ -245,6 +247,8 @@ export function App() {
   const modeChangePendingRef = useRef(new Set<string>());
   // 页 / 审批请求的版本号全局递增，各会话在 store 里只记最近一次的值：evict 之后重新计数也不会和在途的旧请求撞号。
   const requestVersionRef = useRef(0);
+  // 已经答掉的审批请求号（请求号不复用）：慢到的旧待答列表不能把它们重新挂回去。只留最近的一批。
+  const settledApprovalsRef = useRef<Set<string>>(new Set());
   const hydratedSessionIdsRef = useRef(new Set<string>());
   // 每个会话被 evict 的次数：evict 之前发出、之后才回来的快照不能把释放掉的状态重新建出来。
   const evictionCountRef = useRef(new Map<string, number>());
@@ -437,9 +441,10 @@ export function App() {
       if (localStore.get(result.sessionId).approvalVersion !== result.version) continue;
       for (const pending of result.pending) {
         const recovery = pending.recovery;
-        if (!recovery || pending.expiresAt <= Date.now()) continue;
+        if (!recovery || pending.expiresAt <= Date.now() || settledApprovalsRef.current.has(pending.requestId)) continue;
         let run = liveRuns.get(result.sessionId);
-        if (run && (!run.recovered || run.agentRunId !== recovery.agentRunId)) continue;
+        // 同一轮的实时 run（切走时错过了审批事件）也要补上卡片；别的轮次不动。
+        if (run && run.agentRunId !== recovery.agentRunId) continue;
         if (!run) {
           run = { sessionId: result.sessionId, agentRunId: recovery.agentRunId, recovered: true,
             state: createEmptyStreamingState(), userBlock: null, aborting: false };
@@ -447,11 +452,7 @@ export function App() {
           void attachLiveBaseline(liveRuns, result.sessionId, recovery.agentRunId);
         }
         if (run.state.activeTools.get(recovery.toolCallId)?.terminalStatus) continue;
-        upsertStreamingTool(run.state, recovery.toolCallId, pending.toolName, recovery.preview);
-        Object.assign(run.state.activeTools.get(recovery.toolCallId)!, {
-          approvalPending: true, approvalRequestId: pending.requestId, approvalReason: pending.reason,
-          approvalSummary: pending.summary, approvalScope: recovery.approvalScope,
-        });
+        attachRestoredApproval(run.state, pending);
       }
       liveRuns.refresh(result.sessionId);
     }
@@ -783,8 +784,13 @@ export function App() {
         const completedThinking = event.recoveredReset && run?.agentRunId === event.agentRunId
           ? liveRuns.view(event.sessionId).blocks.filter((block): block is Extract<MessageBlock, { kind: "thinking" }> => block.kind === "thinking" && block.status === "completed")
           : [];
+        // 同一轮的重订阅重置：刚挂回的待答审批卡不在重置后的底稿里，主进程也不会为已知请求再推一次，先带过去。
+        const previousState = event.recoveredReset && run?.agentRunId === event.agentRunId ? run.state : null;
         run = { sessionId: event.sessionId, agentRunId: event.agentRunId, recovered: event.recoveredReset === true, ...(completedThinking.length ? { completedThinking } : {}), state: createEmptyStreamingState(), userBlock: null, aborting: false };
+        if (previousState) carryPendingApprovals(previousState, run.state, settledApprovalsRef.current);
         liveRuns.start(run);
+        // 重置期间别的请求可能已经变化：按会话再读一次待答列表，两种到达顺序都以 Host 当前事实为准。
+        if (event.recoveredReset) void refreshPendingApprovalStatuses([event.sessionId]);
         void readSessionPage(event.sessionId);
       }
       if (event.type === "agent_run_started" && run && !event.recoveredReset) {
@@ -795,6 +801,11 @@ export function App() {
       if (run && run.agentRunId !== event.agentRunId) return;
       if ((event.type === "tool_approval_required" || event.type === "tool_approval_resolved") &&
         run?.agentRunId === event.agentRunId && run.state.activeTools.get(event.toolCallId)?.terminalStatus) return;
+      if (event.type === "tool_approval_resolved") {
+        const settled = settledApprovalsRef.current;
+        settled.add(event.requestId);
+        if (settled.size > 200) settled.delete(settled.values().next().value as string);
+      }
       if (event.type === "tool_approval_required") {
         setApprovalPendingForSession(event.sessionId, true);
         if (!run || (run.recovered && !run.state.activeTools.has(event.toolCallId))) void refreshPendingApprovalStatuses([event.sessionId]);
@@ -938,6 +949,12 @@ export function App() {
     return () => { liveRuns.end(sessionId, run); };
   }, [liveRuns]);
 
+  // 提交被拒时重新向服务确认会话所属的 Agent 还在不在：已被删除的，侧栏和会话页随即转成只读，不等刷新。
+  const recheckSessionOwner = useCallback((sessionId: string) => {
+    const owner = sessionStore.peek(sessionId)?.snapshot?.ownerAgentId;
+    if (owner) void refreshAgent(owner);
+  }, [sessionStore]);
+
   // 向一个已存在的会话提交（主会话和右栏的侧边对话共用）：pending 记录、configure、提交和队列刷新。
   const sendToSession = useCallback(async (
     sessionId: string,
@@ -962,6 +979,7 @@ export function App() {
       result = await sessionGateway.submit(sessionId, text, options, !isLocalSession(sessionId) ? targetChoices.modelId : options.model, agentRunId ? { agentRunId } : undefined);
     } catch (error) {
       endOptimistic?.();
+      recheckSessionOwner(sessionId);
       throw error;
     } finally {
       const remaining = (inFlight.get(sessionId) ?? 1) - 1;
@@ -976,7 +994,7 @@ export function App() {
     if (resumeAfterAcceptance && snapshot?.paused && snapshot.tasks.some(task => task.taskId === acceptedTaskId && task.state === "pending")) {
       await taskCommand({ op: "resume", sessionId, revision: snapshot.revision });
     }
-  }, [sessionGateway, targetChoices, setFailedForSession, setCompactionFailureForSession, taskCommand, taskQueue, refreshTaskQueue, reportSessionFailure, patchLocal, liveRuns, startOptimisticRun]);
+  }, [sessionGateway, targetChoices, setFailedForSession, setCompactionFailureForSession, taskCommand, taskQueue, refreshTaskQueue, reportSessionFailure, patchLocal, liveRuns, startOptimisticRun, recheckSessionOwner]);
 
   /**
    * 编辑提问重发（agent-edit-resend-rewind.md §5.2）：被编辑轮及之后先从消息流拿掉，新提问作为乐观 run 显示在原位置，
@@ -1003,6 +1021,7 @@ export function App() {
     } catch (error) {
       endOptimistic();
       patchLocal(sessionId, { rewinding: undefined });
+      recheckSessionOwner(sessionId);
       throw refuse(error instanceof Error ? error.message : String(error));
     } finally {
       const remaining = (inFlight.get(sessionId) ?? 1) - 1;
@@ -1011,7 +1030,7 @@ export function App() {
     // 实时事件可能晚到或丢失：发起回退的窗口自己重载一次（重复的重载由 store 的整体替换标记合并）。
     handleSessionRewound(sessionId);
     if (activeSessionIdRef.current === sessionId) setSendScrollRequestId(value => value + 1);
-  }, [sessionStore, liveRuns, patchLocal, setFailedForSession, setCompactionFailureForSession, startOptimisticRun, sessionGateway, targetChoices, handleSessionRewound]);
+  }, [sessionStore, liveRuns, patchLocal, setFailedForSession, setCompactionFailureForSession, startOptimisticRun, sessionGateway, targetChoices, handleSessionRewound, recheckSessionOwner]);
 
   const handleSend = useCallback(async (
     text: string,
@@ -1617,7 +1636,9 @@ export function App() {
   const drafts = useSessionDrafts(localStore, activeSessionId);
   const activeComposerNotice = composerNotice && composerNotice.sessionId === activeSessionId ? composerNotice.text : null;
   const composer = useShallowStable<ComposerContextValue>({
-    ...drafts, messageQueue: messageQueueControls, composerNotice: activeComposerNotice, defaultModelId, selectedModelId: selectedChatModelId,
+    ...drafts, messageQueue: messageQueueControls, composerNotice: activeComposerNotice, defaultModelId,
+    // 新建页记住上次选的模型；已有会话只看自己保存的选择，没有就跟实例和服务默认，不沿用别的会话里选的。
+    selectedModelId: activeSessionId ? undefined : selectedChatModelId,
     onSelectedModelChange: handleSelectedChatModelChange, composerMode: activeComposerState.mode, onComposerModeChange: handleComposerModeChange,
     selectedSkills: activeComposerState.selectedSkills, onSelectedSkillsChange: handleSelectedSkillsChange, models: usableChatModels, draftRestore: composerDraftRestore,
   });
@@ -1656,6 +1677,8 @@ export function App() {
     }
     await readSessionPage(sessionId);
   }, [busySessionIds, sessionStore, readSessionPage]);
+  // Space 页里的协调者会话（和侧边对话同一套运行时）：挂载、刷新、重连后按会话取回仍在等的审批，挂回卡片。
+  const restoreSideChatApprovals = useCallback((sessionId: string) => refreshPendingApprovalStatuses([sessionId]), [refreshPendingApprovalStatuses]);
   const markSideChatRead = useCallback((sessionId: string) => setLocalFlag(sessionId, "unread", false), [setLocalFlag]);
   const renameSideChat = useCallback(async (sessionId: string, title: string) => {
     const result = await sessionsApi.rename({ sessionId, title });
@@ -1664,7 +1687,7 @@ export function App() {
   const sideChat = useShallowStable<SideChatRuntimeValue>({
     sessionStore, liveRuns, localStore, statuses: sessionStatuses, models: usableChatModels, defaultModelId, parentModelId: selectedChatModelId,
     available: isLocalTarget, notice: composerNotice, open: openSideChat, list: listSideChats, send: sendToSession, abort: abortSideChat,
-    setMode: setSideChatMode, markRead: markSideChatRead, rename: renameSideChat, retain: retainSideChat,
+    setMode: setSideChatMode, markRead: markSideChatRead, rename: renameSideChat, retain: retainSideChat, restoreApprovals: restoreSideChatApprovals,
   });
 
   return (

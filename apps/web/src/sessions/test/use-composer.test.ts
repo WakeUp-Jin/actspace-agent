@@ -106,8 +106,8 @@ it("stops retrying resume after a second real-protocol revision conflict", async
   expect(client.calls.filter(call => call.params.op === "resume")).toHaveLength(2);
 });
 
-it("clears a model override using the existing empty configure payload", async () => {
+it("clears a model override with an explicit null model", async () => {
   const { client, controller } = setup(() => ({ snapshot: taskSnapshot() }));
   await controller.setModel("p/m"); await controller.setModel(null);
-  expect(client.calls.map(call => call.params.configuration)).toEqual([{ model: "p/m" }, {}]);
+  expect(client.calls.map(call => call.params.configuration)).toEqual([{ model: "p/m" }, { model: null }]);
 });

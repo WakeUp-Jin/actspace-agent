@@ -191,4 +191,19 @@ describe("移除模型", () => {
     expect(control.requests[0]).toMatchObject({ hostId: "devbox", source: null });
     expect(region().getByRole("list", { name: "修改步骤" })).toBeInTheDocument();
   });
+  it("确认条写服务当前的默认绑定，不是手视图列表的第一项；没有读到默认绑定时不写模型名", async () => {
+    const mock = setupBridge({}, "hands");
+    const views = await mock.bridge.hosts.handList();
+    mock.dispose?.();
+    const flashFirst = views.map((view) => (view.hostId === "devbox" ? { ...view, firstModel: "Flash" } : view));
+    const describeWith = (defaultModel: string) => async ({ method }: { method: string }) => {
+      if (method !== "host.describe") throw new Error(`unexpected ${method}`);
+      return { state: "connected", workspaces: [], models: [{ id: "m-flash", name: "Flash" }, { id: "m-pro", name: "Pro" }], defaultModel, role: "agent" };
+    };
+    const { user } = await openEditor({ "hosts.handList": async () => flashFirst, "hosts.call": describeWith("m-pro") }, "开发机 devbox", "更换模型");
+    const region = () => within(screen.getByRole("region", { name: "开发机 devbox 的模型" }));
+    await user.click(region().getByRole("button", { name: "移除模型" }));
+    await waitFor(() => expect(region().getByRole("alert")).toHaveTextContent("移除 Pro，开发机 devbox 回到「手」。只清除默认绑定，模型连接和凭据保留。"));
+    expect(region().getByRole("alert")).not.toHaveTextContent("Flash");
+  });
 });

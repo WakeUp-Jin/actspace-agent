@@ -37,6 +37,7 @@ export function planSessionRecovery(events: readonly SessionEventEnvelopeV1[], o
   const closeTurn = options.closeTurn ?? true;
   let openTurnId: string | null = null;
   let openStepId: string | null = null;
+  const approvals = new Map<string, number>();
   const requests = new Map<string, { headerSeq: number; turnId: string; stepId: string; context: boolean; terminal: boolean }>();
   const tools = new Map<string, { callSeq: number; started: boolean; terminal: boolean }>();
   let activeRepairId: string | null = null;
@@ -45,6 +46,8 @@ export function planSessionRecovery(events: readonly SessionEventEnvelopeV1[], o
   for (const event of events) {
     const data = record(event.data);
     switch (event.type) {
+      case "permission/asked": if (closeTurn) approvals.set(string(data.requestId), event.seq); break;
+      case "permission/decided": approvals.delete(string(data.requestId)); break;
       case "turn/start": openTurnId = string(data.turnId); break;
       case "turn/end": openTurnId = null; break;
       case "step/start": openStepId = string(data.stepId); break;
@@ -89,7 +92,7 @@ export function planSessionRecovery(events: readonly SessionEventEnvelopeV1[], o
   const openRequests = [...requests].filter(([, request]) => !request.terminal);
   const openTools = [...tools].filter(([, tool]) => !tool.terminal);
   const openScope = closeTurn && (openTurnId !== null || openStepId !== null);
-  if (!openScope && openRequests.length === 0 && openTools.length === 0 && activeRepairId === null) return null;
+  if (!openScope && !approvals.size && openRequests.length === 0 && openTools.length === 0 && activeRepairId === null) return null;
   const sourceBoundarySeq = events.at(-1)?.seq ?? -1;
   const repairId = activeRepairId ?? stableRepairId(events);
   if (committed.has(repairId)) return null;
@@ -121,6 +124,14 @@ export function planSessionRecovery(events: readonly SessionEventEnvelopeV1[], o
   if (closeTurn && openStepId !== null && openTurnId !== null) candidates.push(recoveryEvent("step/end", { turnId: openTurnId, stepId: openStepId, reason: "interrupted", repairId }));
   if (closeTurn && openTurnId !== null) candidates.push(recoveryEvent("turn/end", { turnId: openTurnId, reason: "interrupted", repairId }));
   candidates.push(recoveryEvent("recovery/committed", { repairId, sourceBoundarySeq }));
+  // ApprovalDecision has no transaction field. Append after committed in the same batch.
+  // If the last record tears, replay sees the unanswered request and settles it once.
+  // Plugin edits also journal permission/asked. Never restore a grant or reuse an old card.
+  for (const [requestId, seq] of approvals) {
+    candidates.push(recoveryEvent("permission/decided", {
+      requestId, kind: "deny", code: "aborted", reason: "服务重启，审批已作废", decidedAt: new Date().toISOString(),
+    }, [seq]));
+  }
   return Object.freeze({ repairId, sourceBoundarySeq, candidates: Object.freeze(candidates), resumedTransaction: activeRepairId !== null });
 }
 

@@ -18,7 +18,7 @@ async function connect(port, code) {
   const socket = new WebSocket(`ws://127.0.0.1:${port}/rpc`); await once(socket, 'open');
   const client = new HostClient(socket); await client.authenticate({ code, name: 'lifecycle fixture' }); return client;
 }
-test('lost submission receipt plus Host crash retains one accepted task without automatic rerun', { timeout: 60000 }, async () => {
+test('lost submission receipt plus Host crash retains one submission and continues its interrupted run exactly once', { timeout: 60000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'host-lifecycle-'));
   const workspace = join(root, 'workspace'); await mkdir(workspace);
   const waiting = []; let requests = 0;
@@ -30,8 +30,9 @@ test('lost submission receipt plus Host crash retains one accepted task without 
   });
   provider.listen(0, '127.0.0.1'); await once(provider, 'listening');
   const net = await import('node:net'), reservation = net.createServer(); reservation.listen(0, '127.0.0.1'); await once(reservation, 'listening'); const port = reservation.address().port; await new Promise(resolve => reservation.close(resolve));
-  const config = join(root, 'host.json'), env = { ...process.env, HOST_FIXTURE_KEY: 'isolated-fixture' };
-  await writeFile(config, JSON.stringify({ schemaVersion: 1, dataRoot: join(root, 'data'), listen: { address: '127.0.0.1', port }, allowedOrigins: [], workspaces: [{ id: 'main', name: 'Fixture', path: workspace }], providers: [{ id: 'fixture', type: 'openai-completions', baseUrl: `http://127.0.0.1:${provider.address().port}/v1`, keyEnv: 'HOST_FIXTURE_KEY', models: ['fixture'] }], defaultModel: 'fixture/fixture' }));
+  const config = join(root, 'host.json'), env = { ...process.env };
+  await writeFile(config, JSON.stringify({ schemaVersion: 1, dataRoot: join(root, 'data'), listen: { address: '127.0.0.1', port }, allowedOrigins: [], workspaces: [{ id: 'main', name: 'Fixture', path: workspace }]}));
+  await exec(process.execPath, [cli, "model", "add", "--config", config, "--provider", "fixture", "--type", "openai-completions", "--base-url", `http://127.0.0.1:${provider.address().port}/v1`, "--model", "fixture", "--key", "fixture-only"]);
   const children = [], clients = [];
   const management = async (command, ...args) => JSON.parse((await exec(process.execPath, [cli, 'host', command, '--config', config, ...args], { env })).stdout);
   const start = async () => {
@@ -64,18 +65,24 @@ test('lost submission receipt plus Host crash retains one accepted task without 
     await first.authenticate({ code: (await management('pair')).code, name: 'lost receipt fixture' });
     const sessionId = (await first.call('sessions.create', { workspaceId: 'main' })).sessionId;
     await assert.rejects(first.call('tasks.submit', { sessionId, submissionId: 'uncertain', content: 'only one accepted task' }), /connection lost/i);
+    for (let i = 0; i < 200 && requests < 1; i++) await pause(25);
+    assert.equal(requests, 1);
     const exited = once(host, 'exit'); host.kill('SIGKILL'); await exited;
-    // Honor the production stale lease; never rewrite or delete the ownership lock.
-    await pause(31000);
+    // PID and process start time allow immediate recovery without modifying the lock.
     host = await start();
     const second = await connect(port, (await management('pair')).code); clients.push(second);
+    for (let i = 0; i < 200 && requests < 2; i++) await pause(25);
     const before = (await second.call('tasks.command', { sessionId, op: 'snapshot' })).snapshot;
-    assert.equal(before.tasks.length, 1); assert.equal(before.paused, true);
+    assert.equal(before.paused, false);
+    assert.equal(before.tasks.length, 2);
+    assert.equal(before.tasks[0].submissionId, "uncertain");
+    assert.equal(before.tasks[1].continuationOf, before.tasks[0].taskId);
+    assert.deepEqual(before.runs.map(run => run.state), ["interrupted", "running"]);
     const receipt = await second.call('tasks.submit', { sessionId, submissionId: 'uncertain', content: 'only one accepted task' });
     assert.equal(receipt.task.taskId, before.tasks[0].taskId);
     await assert.rejects(second.call('tasks.submit', { sessionId, submissionId: 'uncertain', content: 'different' }), /different|conflict/i);
     const after = (await second.call('tasks.command', { sessionId, op: 'snapshot' })).snapshot;
-    assert.equal(after.tasks.length, 1); assert.equal(after.runs.length, before.runs.length); assert.ok(requests <= 1);
+    assert.deepEqual(after.tasks, before.tasks); assert.equal(after.runs.length, before.runs.length); assert.equal(requests, 2);
   } finally {
     clients.forEach(client => { client.close(); }); waiting.forEach(response => { response.destroy(); });
     for (const child of children) if (child.exitCode === null && child.signalCode === null) { const exited = once(child, 'exit'); child.kill('SIGKILL'); await exited; }

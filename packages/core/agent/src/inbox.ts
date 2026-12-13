@@ -24,8 +24,8 @@ export class MainAgentInbox {
     const event = await this.session.append(coreEvent("agent/inbox/spliced", { operation: "enqueue", messageId, target, content, source, ...sender, ...(notice === undefined ? {} : { notice }) }));
     return Object.freeze({ messageId, target, content, enqueuedSeq: event.seq, source, ...sender, ...(notice === undefined ? {} : { notice }) });
   }
-  pending(): readonly InboxItem[] {
-    const pending = this.session.journal.project(INBOX_STATE, () => new Map<string, InboxItem>(), (previous, event) => {
+  #pending() {
+    return this.session.journal.project(INBOX_STATE, () => new Map<string, InboxItem>(), (previous, event) => {
       if (event.type !== "agent/inbox/spliced") return previous;
       const data = record(event.data), messageId = text(data.messageId), target = data.target;
       if (messageId === null || (target !== "next-step" && target !== "next-turn")) return previous;
@@ -37,13 +37,20 @@ export class MainAgentInbox {
       if (data.operation === "claim" || data.operation === "discard") next.delete(messageId);
       return next;
     });
-    return Object.freeze([...pending.values()].sort((a, b) => a.enqueuedSeq - b.enqueuedSeq));
+  }
+  pending(): readonly InboxItem[] {
+    return Object.freeze([...this.#pending().values()].sort((a, b) => a.enqueuedSeq - b.enqueuedSeq));
+  }
+  #available() {
+    const pending = this.#pending();
+    if (!pending.size) return [];
+    return this.session.journal.claimableInboxMessageIds("next-step").map(id => pending.get(id)!);
   }
   /** Undelivered notifications and agent messages keep a finished turn going and can wake an idle Session. */
-  hasPendingNotifications(): boolean { return this.pending().some((item) => item.target === "next-step" && isWakeSource(item.source)); }
+  hasPendingNotifications(): boolean { return this.#available().some(item => isWakeSource(item.source)); }
   /** `opensTurn` marks claims that are the first input of a Host wake turn. */
   async claim(options: { readonly opensTurn?: boolean } = {}): Promise<readonly InboxItem[]> {
-    const items = this.pending().filter((item) => item.target === "next-step" && item.source !== "steer");
+    const items = this.#available();
     for (const item of items) {
       await this.session.append(coreEvent("agent/inbox/spliced", { operation: "claim", messageId: item.messageId, target: item.target, ...(item.source === undefined ? {} : { source: item.source }), ...(item.senderId === undefined ? {} : { senderId: item.senderId }), ...(item.notice === undefined ? {} : { notice: item.notice }), ...(options.opensTurn ? { opensTurn: true } : {}), content: item.content }, {
         // claim 自带内容，只加载后半段日志时也能独立推出节点（agent-spec-surface-derived.md §8 第 2 条）。

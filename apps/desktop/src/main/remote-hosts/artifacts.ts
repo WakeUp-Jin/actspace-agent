@@ -1,27 +1,20 @@
-import { createHash } from "node:crypto";
+import { readChunks } from "../transfers";
+import type { SessionArtifactReadResult } from "@actspace/shared";
 import { open } from "node:fs/promises";
 import { dialog, Menu, type BrowserWindow } from "electron";
 import type { SessionRef } from "@actspace/shared/host-protocol";
 import type { RemoteSessionRouter } from "./session-router";
-const hash = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 export class RemoteArtifacts {
   constructor(private readonly router: RemoteSessionRouter, private readonly getWindow: () => BrowserWindow | undefined) {}
   async read(ref: SessionRef, id: string) {
-    const description = await this.router.call(ref, "artifacts.describe", { artifactId: id }) as { size: number; sha256: string; mediaType: string; name: string };
-    if (!Number.isSafeInteger(description.size) || description.size < 0 || description.size > 25 * 1024 * 1024) throw new Error("Artifact exceeds download limit");
-    const chunks: Buffer[] = []; let offset = 0;
-    while (offset < description.size) {
-      const part = await this.router.call(ref, "artifacts.read", { artifactId: id, offset, length: Math.min(262144, description.size - offset) }) as { data: string; sha256: string; size: number };
-      const bytes = Buffer.from(part.data, "base64");
-      if (!bytes.length || bytes.length > description.size - offset || part.size !== description.size || hash(bytes) !== part.sha256) throw new Error("Artifact chunk integrity failure");
-      chunks.push(bytes); offset += bytes.length;
-    }
-    const bytes = Buffer.concat(chunks);
-    if (hash(bytes) !== description.sha256) throw new Error("Artifact integrity failure");
+    const { sessionId, hostId } = ref;
+    const description = await this.router.rpc.request("artifacts.describe", { sessionId, artifactId: id }, hostId);
+    const bytes = await readChunks(description.size, 25 * 1024 * 1024,
+      (offset, length) => this.router.rpc.request("artifacts.read", { sessionId, artifactId: id, offset, length }, hostId), description.sha256);
     return { ...description, bytes };
   }
   async safePreview(ref: SessionRef, id: string) {
-    const description = await this.router.call(ref, "artifacts.describe", { artifactId: id }) as { name: string; size: number; mediaType: string };
+    const description = await this.router.rpc.request("artifacts.describe", { sessionId: ref.sessionId, artifactId: id }, ref.hostId);
     if (description.mediaType === "text/plain" && description.size <= 1024 * 1024) {
       const value = await this.read(ref, id);
       return { name: value.name, size: value.size, text: new TextDecoder("utf-8", { fatal: true }).decode(value.bytes) };
@@ -32,9 +25,9 @@ export class RemoteArtifacts {
     }
     return { name: description.name, size: description.size };
   }
-  async preview(ref: SessionRef, id: string) {
+  async preview(ref: SessionRef, id: string): Promise<SessionArtifactReadResult> {
     const value = await this.read(ref, id);
-    if (!["image/png", "image/jpeg", "image/webp"].includes(value.mediaType)) return { name: value.name, relativePath: id, size: value.size, error: "unsupported_format" };
+    if (value.mediaType !== "image/png" && value.mediaType !== "image/jpeg" && value.mediaType !== "image/webp") return { name: value.name, relativePath: id, size: value.size, error: "unsupported_format" };
     return { name: value.name, relativePath: id, size: value.size, mimeType: value.mediaType, dataUrl: `data:${value.mediaType};base64,${value.bytes.toString("base64")}` };
   }
   async menu(ref: SessionRef, id: string) {

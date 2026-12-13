@@ -1,65 +1,140 @@
-import { mkdir, mkdtemp, readFile, readdir, realpath, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, realpath, rename, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { expect, it, vi } from "vitest";
-import { HostDesk } from "../desk.js";
-import { HostRpc, type HostRpcOptions } from "../rpc.js";
+import * as storage from "../storage.js";
+import { MemberFiles } from "../member-tools.js";
+import type { HostArtifacts } from "../artifacts.js";
+import type { MemberOperation } from "@actspace/shared/host-protocol";
+import { fixtureRpc } from "./rpc-fixture.js";
+import type { HostRpcOptions } from "../rpc.js";
 import type { HostRequestContext } from "../server.js";
-import { HostSpaceMembers, placeReceivedFile, safePathSegment } from "../received.js";
+import { placeReceivedFile, safePathSegment } from "../received.js";
 import { HostUploads } from "../uploads.js";
 
 const context: HostRequestContext = { deviceId: "d", connectionId: "c", notify() {}, onClose() {}, afterReply() {} };
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
-const desk = () => new HostDesk({ online: () => true, publish() {} });
-
-async function stage(uploads: HostUploads, sessionId: string, text: string, name = "a.txt") {
-  const upload = await uploads.begin({ deviceId: "d", sessionId, name, size: Buffer.byteLength(text), sha256: sha(text) });
-  await uploads.write("d", sessionId, upload.id, 0, Buffer.from(text).toString("base64"), sha(text));
-  await uploads.finish("d", sessionId, upload.id);
-  return upload.id;
-}
-async function fixture(options: { space?: boolean; spaceName?: string } = {}) {
+const binding = {pairingId:"pair",ownerHostId:"a",hostId:"b",spaceId:"sp",memberId:"m",agentId:"agt_main"};
+async function fixture() {
   const root = await mkdtemp(join(tmpdir(), "place-"));
   const workspace = join(root, "ws"); await mkdir(workspace);
   const uploads = new HostUploads(join(root, "uploads"));
-  const spaceMembers = new HostSpaceMembers(join(root, "members"));
-  await spaceMembers.record("s", { spaceId: "sp1", spaceName: options.spaceName ?? "我的 Space" });
-  const real = await realpath(workspace);
-  const application = { inspectSession: async () => ({ workspaceRoot: real, ...(options.space === false ? {} : { space: { spaceId: "sp1", role: "worker" } }) }) };
-  const rpc = new HostRpc({ state: () => "ready", config: { workspaces: [{ id: "main", path: real }], providers: [{ id: "p", models: ["m"] }], defaultModel: "p/m" }, application, uploads, desk: desk(), spaceMembers } as unknown as HostRpcOptions);
-  return { root, workspace: real, uploads, rpc, spaceMembers };
+  const files = () => new MemberFiles(root, uploads, {} as HostArtifacts);
+  const call = (requestId: string, payload: MemberOperation["payload"], method: MemberOperation["method"]="file.upload", sessionId="s") =>
+    files().handle({ method, sessionId, binding, requestId, payload }, workspace);
+  const begin = async (id:string,name:string, text:string) => {
+    const result = await call(id,{op:"begin",name,sha256:sha(text),size:Buffer.byteLength(text)});
+    if (!result || typeof result!=="object" || !("id" in result)) throw Error("Missing upload");
+    return result.id;
+  };
+  const place = async (id:string,name:string,text:string) => {
+    const uploadId = await begin(id,name,text);
+    await call(id,{op:"write",uploadId,offset:0,data:Buffer.from(text).toString("base64"),sha256:sha(text)});
+    await call(id,{op:"finish",uploadId});
+    const result = await call(id,{uploadId,spaceName:"我的 Space"},"file.place");
+    if (!result || typeof result!=="object" || !("path" in result) || typeof result.path !== "string") throw Error("Missing path");
+    return result.path;
+  };
+  return {root,workspace:await realpath(workspace),call,begin,place};
 }
-
-it("files.place copies the staged upload into actspace-received/<Space name>/ and deletes the staging", async () => {
-  const { workspace, uploads, rpc, root } = await fixture();
-  const id = await stage(uploads, "s", "hello");
-  const result = await rpc.dispatch("files.place", { uploadId: id, sessionId: "s", name: "notes.txt" }, context) as { path: string };
-  expect(result.path).toBe(join(workspace, "actspace-received", "我的 Space", "notes.txt"));
-  expect(await readFile(result.path, "utf8")).toBe("hello");
+it.each(["created", "synced", "linked", "absent", "replaced", "unconfirmed", "modified"])("replays the same placement after %s without adopting an identical sibling", async cut => {
+  const { workspace, root, call, begin, place } = await fixture();
+  await place("first", "a.bin", "same");
+  const uploadId = await begin("second", "a.bin", "same");
+  await call("second", { op: "write", uploadId, offset: 0, data: Buffer.from("same").toString("base64"), sha256: sha("same") });
+  await call("second", { op: "finish", uploadId });
+  const retry = () => call("second", { uploadId, spaceName: "我的 Space" }, "file.place");
+  const write = storage.writeDurableJson;
+  const beforeLink = cut === "created" || cut === "synced";
+  const spy = vi.spyOn(storage, "writeDurableJson").mockImplementation(async (path, value) => {
+    const row = value as { placing?: { staging: string }; path?: string };
+    if (row.placing && row.path && !beforeLink) throw new Error("crash");
+    await write(path, value);
+    if (row.placing && beforeLink) {
+      if (cut === "synced") await writeFile(row.placing.staging, "same", { flush: true });
+      throw new Error("crash");
+    }
+  });
+  try { await expect(retry()).rejects.toThrow("crash"); } finally { spy.mockRestore(); }
+  const dir = join(workspace, "actspace-received", "我的 Space");
+  const path = join(dir, "a (2).bin");
+  const receipt = { path, sha256: sha("same") };
+  const stageName = (await readdir(dir)).find(name => name.endsWith(".part"))!;
+  const stage = join(dir, stageName);
+  const replaced = cut === "replaced" || cut === "unconfirmed";
+  if (cut === "absent" || replaced) await rename(stage, join(root, "removed"));
+  if (replaced) await writeFile(stage, "same", { flag: "wx" });
+  if (cut === "unconfirmed") {
+    await rename(path, join(root, "original"));
+    await writeFile(path, "same", { flag: "wx" });
+  }
+  if (cut === "modified") await writeFile(path, "edit");
+  const inode = beforeLink ? undefined : (await stat(path)).ino;
+  if (cut === "unconfirmed" || cut === "modified") {
+    await expect(call("second", {}, "file.lookup")).rejects.toMatchObject({ kind: "CONFLICT" });
+    await expect(retry()).rejects.toMatchObject({ kind: "CONFLICT" });
+    expect((await stat(path)).ino).toBe(inode);
+    expect(await readFile(stage, "utf8")).toBe(cut === "modified" ? "edit" : "same");
+    expect(await readdir(dir)).toHaveLength(3);
+    return;
+  }
+  expect(await call("second", {}, "file.lookup")).toEqual(beforeLink ? null : receipt);
+  expect(await retry()).toEqual({ path });
+  expect(await call("second", {}, "file.lookup")).toEqual(receipt);
+  expect(await readFile(path, "utf8")).toBe("same");
+  if (!beforeLink) expect((await stat(path)).ino).toBe(inode);
+  if (replaced) expect(await readFile(stage, "utf8")).toBe("same");
+  expect((await readdir(dir)).sort()).toEqual([...(replaced ? [stageName] : []), "a (2).bin", "a.bin"]);
   expect(await readdir(join(root, "uploads"))).toEqual([]);
 });
-it("a second file with the same name gets (2), (3) before the extension", async () => {
-  const { uploads, rpc } = await fixture();
-  const paths: string[] = [];
-  for (const text of ["one", "two", "three"]) paths.push(((await rpc.dispatch("files.place", { uploadId: await stage(uploads, "s", text), sessionId: "s", name: "r.pdf" }, context)) as { path: string }).path);
-  expect(paths.map(path => path.split("/").at(-1))).toEqual(["r.pdf", "r (2).pdf", "r (3).pdf"]);
-  expect(await readFile(paths[0]!, "utf8")).toBe("one");
+it.each(["truncated", "missing ready"])("preserves the linked file and rejects a damaged receipt (%s)", async damage => {
+  const { root, call, place } = await fixture();
+  const write = storage.writeDurableJson;
+  const spy = vi.spyOn(storage, "writeDurableJson").mockImplementation(async (path, value) => {
+    if ((value as { path?: string }).path) throw new Error("crash");
+    await write(path, value);
+  });
+  try { await expect(place("bad", "a.bin", "same")).rejects.toThrow("crash"); } finally { spy.mockRestore(); }
+  const dir = join(root, "member-files");
+  const receipt = join(dir, (await readdir(dir))[0]!);
+  const raw = await readFile(receipt, "utf8");
+  const row = JSON.parse(raw);
+  delete row.placing.ready;
+  const damaged = damage === "truncated" ? raw.slice(0, 21) : JSON.stringify(row);
+  await writeFile(receipt, damaged);
+  await expect(call("bad", {}, "file.lookup")).rejects.toMatchObject({ kind: "CONFLICT" });
+  await expect(call("bad", { uploadId: row.uploadId, spaceName: "我的 Space" }, "file.place"))
+    .rejects.toMatchObject({ kind: "CONFLICT" });
+  expect(await readFile(receipt, "utf8")).toBe(damaged);
+  expect(await readFile(row.placing.target, "utf8")).toBe("same");
+  expect((await stat(row.placing.staging)).ino).toBe((await stat(row.placing.target)).ino);
+  expect(await place("good", "a.bin", "other")).toMatch(/a \(2\)\.bin$/);
 });
-it("files.place refuses a name with a separator or .. and keeps the staging", async () => {
-  const { uploads, rpc } = await fixture();
-  const id = await stage(uploads, "s", "x");
-  for (const name of ["../evil", "a/b", "a\\b", "..", "."]) await expect(rpc.dispatch("files.place", { uploadId: id, sessionId: "s", name }, context)).rejects.toThrow();
-  await expect(uploads.status("d", "s", id)).resolves.toMatchObject({ complete: true });
+it("commits once and answers a lost receipt from disk after staging is gone", async () => {
+  const {workspace,call,place,root} = await fixture();
+  const path = await place("d","notes.txt","hello");
+  expect(path).toBe(join(workspace,"actspace-received","我的 Space","notes.txt"));
+  expect(await readFile(path,"utf8")).toBe("hello");
+  expect(await readdir(join(root, "uploads"))).toEqual([]);
+  expect(await call("d",{},"file.lookup")).toEqual({path,sha256:sha("hello")});
+  expect(await call("d",{},"file.lookup","other")).toBeNull();
+  await expect(call("d",{op:"begin",name:"notes.txt",size:3,sha256:sha("bad")})).rejects.toMatchObject({kind:"CONFLICT"});
 });
-it("files.place refuses a session that is not a Space member, a half upload and another device's upload", async () => {
-  const plain = await fixture({ space: false });
-  await expect(plain.rpc.dispatch("files.place", { uploadId: await stage(plain.uploads, "s", "x"), sessionId: "s", name: "a" }, context)).rejects.toMatchObject({ kind: "FORBIDDEN" });
-  const { uploads, rpc } = await fixture();
-  const half = await uploads.begin({ deviceId: "d", sessionId: "s", name: "a", size: 5, sha256: sha("hello") });
-  await expect(rpc.dispatch("files.place", { uploadId: half.id, sessionId: "s", name: "a" }, context)).rejects.toMatchObject({ kind: "CONFLICT" });
-  const id = await stage(uploads, "s", "x");
-  await expect(rpc.dispatch("files.place", { uploadId: id, sessionId: "s", name: "a" }, { ...context, deviceId: "other" })).rejects.toMatchObject({ kind: "FORBIDDEN" });
+it("preserves all files sharing the same name",async()=>{
+  const {place} = await fixture();
+  const paths:string[]=[];
+  for(const text of ["one","two","three"]) paths.push(await place(text,"r.pdf",text));
+  expect(paths.map(path=>path.split("/").at(-1))).toEqual(["r.pdf","r (2).pdf","r (3).pdf"]);
+  expect(await readFile(paths[0]!,"utf8")).toBe("one");
+});
+it("rejects invalid names, half uploads, foreign receipts and reads outside an offer",async()=>{
+  const {call,begin} = await fixture();
+  for (const name of ["../evil", "a/b", "a\\b", "..", "."]) await expect(begin("d",name,"x")).rejects.toThrow();
+  const uploadId = await begin("d","notes","x");
+  await expect(call("d",{uploadId,spaceName:"sp"},"file.place")).rejects.toMatchObject({kind:"CONFLICT"});
+  await expect(call("e",{uploadId,spaceName:"sp"},"file.place")).rejects.toMatchObject({kind:"FORBIDDEN"});
+  await expect(call("d",{offset:0,length:1},"file.read")).rejects.toMatchObject({kind:"FORBIDDEN"});
 });
 it("placeReceivedFile will not follow a symlinked actspace-received or Space directory out of the workspace", async () => {
   const root = await mkdtemp(join(tmpdir(), "place-link-")), outside = join(root, "outside"), workspace = join(root, "ws");
@@ -87,54 +162,10 @@ it("safePathSegment strips separators and .. but keeps a normal name", () => {
   expect(safePathSegment("a/b\\c", "x")).toBe("a_b_c"); expect(safePathSegment("..", "x")).toBe("x"); expect(safePathSegment("v1..2", "x")).toBe("v1.2"); expect(safePathSegment("我的 Space", "x")).toBe("我的 Space");
 });
 
-it("sessions.create with spaceMember writes the worker space ref and remembers the Space name; sessions.list still hides it", async () => {
-  const createMainSession = vi.fn(async (sessionId: string) => ({ sessionId }));
-  const root = await mkdtemp(join(tmpdir(), "member-"));
-  const spaceMembers = new HostSpaceMembers(join(root, "members"));
-  const rpc = new HostRpc({ state: () => "ready", config: { workspaces: [{ id: "main", path: "/ws" }], providers: [{ id: "p", models: ["m"] }], defaultModel: "p/m" },
-    application: { createMainSession, taskCommand: async () => ({}), listSessions: async () => [{ sessionId: "a" }, { sessionId: "b", space: { spaceId: "sp", role: "worker" } }] },
-    observations: { publish() {} }, desk: desk(), spaceMembers } as unknown as HostRpcOptions);
-  await rpc.dispatch("sessions.create", { sessionId: "m1", workspaceId: "main", spaceMember: { spaceId: "sp", spaceName: "报告" } }, context);
-  expect(createMainSession.mock.calls[0]![5]).toEqual({ space: { spaceId: "sp", role: "worker" } });
-  expect(await new HostSpaceMembers(join(root, "members")).get("m1")).toEqual({ spaceId: "sp", spaceName: "报告" });
+it("device operations cannot create a visitor or supply a member tool context",async()=>{
+  const rpc = fixtureRpc({state:()=>"ready", application:{listSessions:async()=>[{sessionId:"a"},{sessionId:"b",space:{spaceId:"sp",role:"worker"}}]}} as unknown as HostRpcOptions);
   expect(await rpc.dispatch("sessions.list", {}, context)).toEqual([{ sessionId: "a" }]);
-  await expect(rpc.dispatch("sessions.create", { workspaceId: "main", spaceMember: { spaceId: "sp", spaceName: "报" }, agentId: "x" }, context)).rejects.toThrow("cannot also name");
-  await expect(rpc.dispatch("sessions.create", { workspaceId: "main", spaceMember: { spaceId: "sp" } }, context)).rejects.toThrow();
-});
-it("a Host without the desk refuses spaceMember and spaceContext and does not advertise spaceMember", async () => {
-  const rpc = new HostRpc({ state: () => "ready", config: { workspaces: [{ id: "main", path: "/ws" }], providers: [{ id: "p", models: ["m"] }], defaultModel: "p/m" }, application: {}, observations: { publish() {} } } as unknown as HostRpcOptions);
-  await expect(rpc.dispatch("sessions.create", { workspaceId: "main", spaceMember: { spaceId: "s", spaceName: "n" } }, context)).rejects.toThrow("cannot serve");
-  await expect(rpc.dispatch("tasks.submit", { sessionId: "s", submissionId: "i", content: "x", spaceContext: { system: "y" } }, context)).rejects.toThrow("cannot serve");
-  expect(((await rpc.dispatch("host.describe", {}, context)) as { capabilities: Record<string, unknown> }).capabilities).not.toHaveProperty("spaceMember");
-});
-it("tasks.submit with a different spaceContext every turn is never a CONFLICT, and the context stays out of the stored content", async () => {
-  let tasks: { submissionId: string; content: unknown }[] = [];
-  const submitTask = vi.fn(async (_s: string, submissionId: string, content: unknown) => { tasks = [{ submissionId, content }]; return { accepted: true }; });
-  const d = desk();
-  const rpc = new HostRpc({ state: () => "ready", config: { workspaces: [{ id: "main", path: "/ws" }], providers: [{ id: "p", models: ["m"] }], defaultModel: "p/m" },
-    application: { submitTask, taskCommand: async () => ({ snapshot: { tasks } }), inspectSession: async () => ({ space: { spaceId: "sp", role: "worker" } }) }, desk: d } as unknown as HostRpcOptions);
-  await rpc.dispatch("tasks.submit", { sessionId: "s", submissionId: "t1", content: "go", spaceContext: { system: "成员：甲、乙" } }, context);
-  expect(submitTask.mock.calls[0]![2]).toBe("go"); expect(d.turnContext("s")).toEqual({ system: "成员：甲、乙" });
-  await rpc.dispatch("tasks.submit", { sessionId: "s", submissionId: "t1", content: "go", spaceContext: { system: "成员：甲、乙、丙", notices: "新通知" } }, context);
-  expect(d.turnContext("s")).toEqual({ system: "成员：甲、乙、丙", notices: "新通知" });
-  await expect(rpc.dispatch("tasks.submit", { sessionId: "s", submissionId: "t1", content: "other" }, context)).rejects.toThrow("different content");
-});
-it("tasks.submit refuses a spaceContext on a session without a space header", async () => {
-  const rpc = new HostRpc({ state: () => "ready", config: { workspaces: [{ id: "main", path: "/ws" }], providers: [{ id: "p", models: ["m"] }], defaultModel: "p/m" }, application: { inspectSession: async () => ({}) }, desk: desk() } as unknown as HostRpcOptions);
-  await expect(rpc.dispatch("tasks.submit", { sessionId: "s", submissionId: "i", content: "x", spaceContext: { system: "y" } }, context)).rejects.toMatchObject({ kind: "FORBIDDEN" });
-});
-it("desk.reply answers a pending call, an unknown callId is CONFLICT, desk.pending lists what is open, and files.place waits behind maintenance", async () => {
-  const published: { callId: string }[][] = [];
-  const d = new HostDesk({ online: () => true, publish: calls => { published.push([...calls]); } });
-  let state: "ready" | "draining" = "ready";
-  const rpc = new HostRpc({ state: () => state, config: { workspaces: [], providers: [] }, application: {}, desk: d } as unknown as HostRpcOptions);
-  const result = d.call({ sessionId: "s", method: "space.board", params: {} });
-  expect(await rpc.dispatch("desk.pending", {}, context)).toMatchObject({ calls: [{ callId: published[0]![0]!.callId }] });
-  await rpc.dispatch("desk.reply", { callId: published[0]![0]!.callId, result: { tasks: [] } }, context);
-  await expect(result).resolves.toEqual({ tasks: [] });
-  await expect(rpc.dispatch("desk.reply", { callId: "unknown", result: 1 }, context)).rejects.toMatchObject({ kind: "CONFLICT" });
-  await expect(rpc.dispatch("desk.reply", { callId: "x" }, context)).rejects.toThrow();
-  state = "draining";
-  await expect(rpc.dispatch("files.place", { uploadId: "u", sessionId: "s", name: "a" }, context)).rejects.toMatchObject({ kind: "MAINTENANCE" });
-  await expect(rpc.dispatch("desk.pending", {}, context)).resolves.toEqual({ calls: [] });
+  await expect(rpc.dispatch("sessions.create",{workspaceId:"main",spaceMember:{spaceId:"sp",spaceName:"报告"}},context)).rejects.toThrow();
+  await expect(rpc.dispatch("tasks.submit",{sessionId:"s",submissionId:"t",content:"x",spaceContext:{system:"fake"}},context)).rejects.toThrow();
+  expect(Object.keys(rpc.capabilities()).filter(key=>key.startsWith("desk.") || key==="files.place")).toEqual([]);
 });

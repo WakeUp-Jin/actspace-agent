@@ -34,6 +34,18 @@ export class HostArtifacts {
       return { bytes, name: basename(target) };
     } finally { await file.close(); }
   }
+  /** Both kinds of source become independent child snapshots. Upload pins stay with the original task. */
+  async copyForSession(parentSessionId: string, childSessionId: string, id: string) {
+    const upload = await this.uploads.readForSession(parentSessionId, id).catch((error: unknown) => {
+      if (!(error instanceof HostError) || error.kind !== "NOT_FOUND") throw error;
+    });
+    if (!upload) return this.store.copyForSession(parentSessionId, childSessionId, id);
+    return this.store.create({ bytes: upload.bytes, mediaType: upload.mediaType,
+      owner: { sessionId: childSessionId, callId: "upload", pluginId: "actspace.agent-host", name: upload.fileName } });
+  }
+  deleteForSession(sessionId: string, id: string) {
+    return this.store.deleteForSession(sessionId, id);
+  }
   async describe(sessionId: string, id: string) {
     try {
       const upload = await this.uploads.describe(sessionId, id), value = await this.uploads.resolve(sessionId, id);

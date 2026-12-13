@@ -218,7 +218,9 @@ export function isRuntimeProjectionKey(value: unknown): value is RuntimeProjecti
   return typeof value === "string" && value.length > 0;
 }
 
-export type RuntimeToolProjectionState = "running" | "completed" | "failed" | "denied" | "aborted";
+/** 只根据服务记录的终态展示，不能从审批卡或断线推断是否派发。 */
+export const TOOL_RECOVERY_SUMMARY = { "not-started": "未执行", "outcome-unknown": "已开始，结果未知" } as const;
+export type RuntimeToolProjectionState = "running" | "completed" | "failed" | "denied" | "aborted" | keyof typeof TOOL_RECOVERY_SUMMARY;
 export type RuntimeToolRunningPhase = "validating" | "policy" | "awaiting-approval" | "queued" | "executing" | "finalizing" | "committing";
 
 export type RuntimeToolArgsField = {
@@ -363,6 +365,10 @@ export type RuntimeSessionTiming = {
 
 export type RuntimeSessionSnapshot = {
   readonly kind: "session-snapshot";
+  /** Required on Host snapshots. Synthetic client views may have no journal. */
+  readonly historyGeneration?: number;
+  /** Only explicit choices, independent of the route actually used by the previous Run. */
+  readonly modelSelection?: import("./tasks").SessionModelSelection | null;
   readonly schemaVersion: 1;
   readonly sessionId: string;
   readonly createdAt: string;

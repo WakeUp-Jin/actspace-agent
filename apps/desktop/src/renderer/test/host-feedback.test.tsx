@@ -1,3 +1,4 @@
+import { serverAgentId } from "@actspace/shared";
 import { encodeSessionLocator } from "@actspace/shared/session-locator";
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
@@ -98,7 +99,7 @@ async function pickHost(user: User, name: string) {
 }
 
 const serverAgent = (hostId: string, name: string) => ({
-  schemaVersion: 1, id: `agt_srv_${hostId}`, name, description: "", avatar: 1, model: null, scope: "global", origin: "server", server: { hostId }, createdAt: "2026-12-10T00:00:00.000Z",
+  schemaVersion: 1, id: serverAgentId(hostId), name, description: "", avatar: 1, model: null, scope: "global", origin: "server", server: { hostId }, createdAt: "2026-12-10T00:00:00.000Z",
 });
 const rosterOf = (...agents: ReturnType<typeof serverAgent>[]) => ({ "agents.watch": async (on: boolean) => ({ ok: true, value: on ? agents : [] }) });
 

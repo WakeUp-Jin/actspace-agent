@@ -15,7 +15,17 @@ it("records where turns, requests, prompt / tool records and tool calls sit", ()
     event(10, "llm/auxiliary-start", { callId: "b" }), event(11, "tool/call", { callId: "b" }),
     event(12, "x/list", ["callId"] as never), event(13, "x/number", { callId: 7 }),
   ], index);
-  expect(index).toEqual({ floor: 8, starts: [0, 8], requests: [2, 10], prompts: [3], toolSets: [4], calls: { a: [5, 6], b: [10, 11] } });
+  expect(index).toEqual({ floor: 8, starts: [0, 8], requests: [2, 10], lastHeader: 2, subagents: [], prompts: [3], toolSets: [4], calls: { a: [5, 6], b: [10, 11] } });
+});
+
+it("keeps child events and the last model header across a cache refresh", () => {
+  const base = createHistoryIndex();
+  indexHistoryEvents([event(0, "request/header"), event(1, "subagent/spawned")], base);
+  const { index, touched } = forkHistoryIndex(base, base.floor);
+  indexHistoryEvents([event(2, "llm/auxiliary-start"), event(3, "subagent/activation"), event(4, "delegation/requested")], index, touched);
+  expect(index.lastHeader).toBe(0);
+  expect(index.subagents).toEqual([1, 3, 4]);
+  expect(base.subagents).toEqual([1]);
 });
 
 it("folding events one at a time gives the same index as folding them together", () => {
@@ -48,7 +58,7 @@ it("a fork continues the base without changing it", () => {
   const before = JSON.stringify(base);
   const { index: fork, touched } = forkHistoryIndex(base, base.floor);
   indexHistoryEvents([event(5, "turn/start"), event(6, "request/header"), event(7, "tool/result", { callId: "a" }), event(8, "tool/result", { callId: "a" }), event(9, "tool/call", { callId: "c" })], fork, touched);
-  expect(fork).toEqual({ floor: 5, starts: [0, 5], requests: [1, 6], prompts: [], toolSets: [], calls: { a: [2, 7, 8], b: [3], c: [9] } });
+  expect(fork).toEqual({ floor: 5, starts: [0, 5], requests: [1, 6], lastHeader: 6, subagents: [], prompts: [], toolSets: [], calls: { a: [2, 7, 8], b: [3], c: [9] } });
   expect(JSON.stringify(base)).toBe(before);
   // A call the fork never wrote to is shared with the base, not copied.
   expect(fork.calls.b).toBe(base.calls.b);

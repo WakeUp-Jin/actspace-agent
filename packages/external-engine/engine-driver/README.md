@@ -55,3 +55,7 @@ ACTSPACE_ENGINE_LIVE=1 pnpm --filter @actspace/engine-driver test -- live
 ```
 
 真机用例默认跳过，显式启用后两种引擎各跑一次 OK 和一次插入；检查文字、用量、结局、增量编号和记录文件存在。使用独立临时工作目录，不执行工具任务。启动参数分别为 Claude 的 `--settings '{"disableAllHooks":true}'` 和 Codex 的 `-c features.hooks=false`。本机没有 CLI 或没有登录时真机用例失败，不静默跳过。
+
+## Host 协议
+
+工作区插件登记 `engines.detect` 和 `engines.models`。探测先检查命令行是否可执行，再复用名册的 `engineRunnable` 登录检查。两个驱动都支持审批，均未向 Space 暴露原生成员工具。

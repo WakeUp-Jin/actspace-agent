@@ -1,7 +1,47 @@
 import { describe, expect, it } from "vitest";
 import { createCoreCodecRegistry, createSessionHeader, SessionJournal } from "@actspace/session-journal";
+import { planSessionRecovery } from "@actspace/session-persistence";
 import type { RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import { SessionReadModel } from "./durable-session.js";
+
+it.each(["not-started", "outcome-unknown"] as const)("keeps %s distinct on recovery commit and replay", outcome => {
+  const registry = createCoreCodecRegistry();
+  const header = createSessionHeader({ sessionId: "recovery", createdAt: "2026-12-13T00:00:00Z", lineage: null, createdWith: { profileId: "test", runtimeContractVersion: "2", manifestDigest: "test", plugins: [], codecSetDigest: registry.digest } });
+  const journal = new SessionJournal({ registry });
+  const append = (type: string, data: RuntimeJsonValue) => journal.append({ type, eventVersion: 1, source: { ownerPluginId: "@actspace/core" }, data, surface: null });
+  const ask = (callId: string, requestId: string) => append("permission/asked", {
+    schemaVersion: 1, requestId, callId, agentRunId: "run", agentId: "main", sessionId: header.sessionId,
+    pluginId: "shell", toolName: "bash", definitionDigest: "d", normalizedArgsDigest: "args",
+    requestedAt: header.createdAt, expiresAt: "2026-12-13T00:02:00Z", reasons: ["command"],
+    resources: [], grantSuggestions: [], supportedLifetimes: ["once"],
+  });
+  append("turn/start", { turnId: "t" });
+  append("step/start", { turnId: "t", stepId: "s" });
+  append("tool/call", { callId: "c", name: "bash", args: { command: "pwd" } });
+  if (outcome === "outcome-unknown") append("tool-workflow/run-start", { callId: "c" });
+  else ask("c", "old");
+  const live = new SessionReadModel(header, registry).replay(journal.events);
+  const plan = planSessionRecovery(journal.events)!;
+  for (const event of journal.appendMany(plan.candidates)) live.apply(event);
+  const tool = live.snapshot().tools[0];
+  expect(tool).toMatchObject({ state: outcome, phase: null, durationMs: null,
+    summary: outcome === "not-started" ? "未执行" : "已开始，结果未知",
+    failure: outcome === "not-started" ? null : { outcomeUnknown: true, message: "已开始，结果未知" } });
+  if (outcome === "not-started") {
+    // A service restart voids the old approval. A new approval for the same command only settles the new call.
+    expect(journal.events.at(-1)).toMatchObject({ type: "permission/decided",
+      data: { requestId: "old", kind: "deny", code: "aborted", reason: "服务重启，审批已作废" } });
+    live.apply(append("turn/start", { turnId: "t2" }));
+    live.apply(append("step/start", { turnId: "t2", stepId: "s2" }));
+    live.apply(append("tool/call", { callId: "next", name: "bash", args: { command: "pwd" } }));
+    live.apply(ask("next", "new"));
+    live.apply(append("permission/decided", { requestId: "new", kind: "once", decidedAt: new Date().toISOString() }));
+    live.apply(append("tool-workflow/run-start", { callId: "next" }));
+    live.apply(append("tool/result", { callId: "next", name: "bash", status: "completed" }));
+    expect(live.snapshot().tools).toMatchObject([tool, { callId: "next", state: "completed" }]);
+  }
+  expect(new SessionReadModel(header, registry).replay(journal.events).snapshot()).toEqual(live.snapshot());
+});
 
 it("projects the latest owner incrementally, restores base on null, and retains immutable Space identity", () => {
   const registry = createCoreCodecRegistry();

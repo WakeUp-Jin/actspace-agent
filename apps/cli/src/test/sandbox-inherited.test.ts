@@ -14,9 +14,10 @@ async function bashSummary(sandboxInherited: boolean): Promise<string> {
   try {
     const workspace = await mkdtemp(join(tmpdir(), "actspace-cli-inherit-work-"));
     const dataDir = await mkdtemp(join(tmpdir(), "actspace-cli-inherit-data-"));
+    const { configureModels } = await import("@actspace/agent-host");
+    await configureModels(dataDir, { id: "fake", key: "test-key", type: "openai-completions", baseUrl: model.url, models: ["fixture"] });
     const result = await runCommand(
       { input: "run probe", workspace, dataDir, permissionMode: "full-access", permissionModeExplicit: true, outputFormat: "json", mock: false, sandboxInherited },
-      { env: { LLM_PROVIDER: "fake", FAKE_API_KEY: "test-key", FAKE_BASE_URL: model.url } },
     );
     expect(result).toMatchObject({ ok: true, finalText: "done" });
     return model.toolResults().join("\n");

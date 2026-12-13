@@ -11,14 +11,16 @@ const TRANSACTION_BOUNDARIES: ReadonlySet<string> = new Set(["compaction/start",
  * previous answer plus the one appended event (O(1)); only a window that came from elsewhere (a snapshot/page merge) is
  * scanned once, backwards, without copying.
  */
-const pendingTransactionByWindow = new WeakMap<RuntimeEventWindow, boolean>();
+type PendingTransaction = boolean | "tool-recovery";
+const pendingTransactionByWindow = new WeakMap<RuntimeEventWindow, PendingTransaction>();
 
-function hasPendingTransaction(window: RuntimeEventWindow): boolean {
+function pendingTransactionFor(window: RuntimeEventWindow): PendingTransaction {
   const known = pendingTransactionByWindow.get(window);
   if (known !== undefined) return known;
-  let pending = false;
+  let pending: PendingTransaction = false;
   for (let index = window.events.length - 1; index >= 0; index--) {
     const type = window.events[index].type;
+    if (type === "tool/recovery-outcome") { pending = "tool-recovery"; break; }
     if (TRANSACTION_BOUNDARIES.has(type)) { pending = type.endsWith("/start"); break; }
   }
   pendingTransactionByWindow.set(window, pending);
@@ -198,13 +200,17 @@ export class ClientSessionStore {
     if (event.seq <= cell.window.throughJournalSeq) return true;
     if (event.seq !== cell.window.throughJournalSeq + 1 || update.throughJournalSeq !== event.seq) return false;
     const snapshot = cell.snapshot;
-    const pendingTransaction = hasPendingTransaction(cell.window);
+    const pendingTransaction = pendingTransactionFor(cell.window);
+    // A commit publishes all buffered tools atomically, but this delta can carry only one tool.
+    // Ask both observers to reload the committed snapshot before advancing the cursor.
+    if (event.type === "recovery/committed" && pendingTransaction === "tool-recovery") return false;
     const node = !pendingTransaction && event.surface?.kind === "append" ? surfaceNode(event) : null;
     const messages = node ? snapshot.messages.concat([{ kind: node.kind, messageId: node.messageId, content: node.content, ...(node.kind === "tool-result" ? { callId: node.callId } : {}) }]) : snapshot.messages;
     const values: Record<string, RuntimeJsonValue | undefined> = { ...cell.projectionValues, ...update.values };
     const tools = update.tool ? withToolUpdated(snapshot.tools, update.tool) : snapshot.tools;
     const nextSnapshot = { ...snapshot, throughJournalSeq: event.seq, updatedAt: event.time, messages, tools,
       metadata: (values.metadata ?? snapshot.metadata) as RuntimeSessionSnapshot["metadata"],
+      ...(update.values.modelSelection === undefined ? {} : { modelSelection: update.values.modelSelection as RuntimeSessionSnapshot["modelSelection"] }),
       todos: (values.todos ?? snapshot.todos) as RuntimeSessionSnapshot["todos"],
       usage: (values.providerUsage ?? snapshot.usage) as RuntimeSessionSnapshot["usage"],
       activity: (values.sessionStats ?? snapshot.activity) as RuntimeSessionSnapshot["activity"],
@@ -218,7 +224,8 @@ export class ClientSessionStore {
     for (const key of Object.keys(update.values)) revisions[key] = event.seq;
     // Published arrays are never mutated (consumers compare array identity/length across renders), so appending is one native copy.
     const nextWindow: RuntimeEventWindow = { ...cell.window, events: cell.window.events.concat([event]), throughJournalSeq: event.seq };
-    pendingTransactionByWindow.set(nextWindow, TRANSACTION_BOUNDARIES.has(event.type) ? event.type.endsWith("/start") : pendingTransaction);
+    pendingTransactionByWindow.set(nextWindow, event.type === "tool/recovery-outcome" ? "tool-recovery"
+      : TRANSACTION_BOUNDARIES.has(event.type) ? event.type.endsWith("/start") : pendingTransaction);
     this.#cells.set(update.sessionId, Object.freeze({ ...cell, snapshot: nextSnapshot, projectionValues: values as Record<string, RuntimeJsonValue>, projectionRevisions: revisions,
       window: nextWindow,
       liveGap: false, status: "ready" }));

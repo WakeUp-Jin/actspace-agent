@@ -32,6 +32,9 @@ kind: "package-map"
 | 目录 | 职责 | 包数 | 类别 |
 | --- | --- | --- | --- |
 | [`core/`](core/README.md) | Agent 身份与注册表、Agent 循环、任务调度、工具运行时，以及总装配 `runtime` | 6 | 全局、会话、库 |
+| [`connections/`](connections/README.md) | 服务连接和方法登记 | 2 | 全局、库 |
+| [`workspace/`](workspace/README.md) | 工作目录和审查 | 1 | 全局 |
+| [`settings/`](settings/README.md) | 服务设置、密钥和版本检查 | 1 | 全局 |
 | [`session/`](session/README.md) | 会话日志、持久化、物理存储、视图、检查点和会话记录 Markdown | 8 | 全局、会话、库 |
 | [`llm/`](llm/README.md) | 模型服务契约和提供商适配 | 2 | 全局、库 |
 | [`context/`](context/README.md) | 每一轮发给模型的上下文：引擎、提示词、各个来源、披露与压缩 | 14 | 全局、会话 |
@@ -47,17 +50,17 @@ kind: "package-map"
 | [`approval/`](approval/README.md) | 危险操作的人工审批与模型自动审批 | 2 | 会话 |
 | [`harness-evolution/`](harness-evolution/README.md) | Harness 的选择、评估、运行时统计、自进化调度与插件编写 | 7 | 全局、会话、库 |
 | [`composition/`](composition/README.md) | 插件 ABI、组合描述、解析与启动装配 | 4 | 库 |
-| [`host/`](host/README.md) | 三种宿主形态：桌面、远程、命令行 | 3 | 全局 |
+| [`host/`](host/README.md) | 独立服务和一次性命令行运行 | 2 | 全局 |
 | [`client/`](client/README.md) | 固定界面用的 IPC 与投影契约 | 1 | 库 |
 | [`side-chat/`](side-chat/README.md) | 侧边对话 | 1 | 会话 |
-| [`hand/`](hand/README.md) | 手：服务器把工具交给连上来的桌面端；桌面端把它们注册成代理工具 | 2 | 全局、会话 |
+| [`hand/`](hand/README.md) | 手：两个服务通过同一条连接借用工具，出借端直接执行；借用方只有一个固定的 `remote_hand` 工具 | 2 | 全局、会话 |
 | [`stats/`](stats/README.md) | 统计读取：用量、Harness 统计和上下文历史的读取模型，以及 Agent 查询工具 | 1 | 全局、会话 |
 | [`browser/`](browser/README.md) | 操控浏览器的工具（默认关） | 1 | 会话 |
 | [`english-learning/`](english-learning/README.md) | 英语学习（默认关） | 1 | 全局 |
 | [`skill/`](skill/README.md) | Skill 的发现、注册和官方 Skill | 2 | 库 |
 | [`space/`](space/README.md) | 多智能体协作：Agent 名册、Space、共享看板，以及 Space 里用的工具 | 4 | 全局、会话 |
 | [`im/`](im/README.md) | 外部订阅：订阅服务和飞书、定时、GitHub、邮件、Webhook 来源 | 6 | 全局 |
-| [`server-agent/`](server-agent/README.md) | 服务器 Agent：服务器当 Space 成员时，服务器这一边的 Space 工具，和电脑这一边跑它一轮的远程运行器 | 2 | 会话、库 |
+| [`server-agent/`](server-agent/README.md) | 服务器 Agent 在所属 Space 使用的四个工具和每次调用的提示 | 1 | 会话 |
 | [`external-engine/`](external-engine/README.md) | 外部引擎：把本机的 Claude Code、Codex 做成名册里的 Agent（驱动与运行器），也供子智能体的两个外部插件使用 | 2 | 库 |
 | [`local-entrance/`](local-entrance/README.md) | 本机入口：外部引擎里的命令行回调 ActSpace 用的服务（`run/entrance.sock`）、口令和 `actspace` 命令行 | 2 | 全局、库 |
 | [`util/`](util/README.md) | 跨包共享的契约、诊断和通用追加日志 | 3 | 库 |
@@ -83,7 +86,7 @@ util/shared  composition/cordis-adapter        最底层：不依赖其他 @acts
 - **目录层面不是严格分层。** 例如 `composition/boot` 依赖 `core/scope`，`core/agent` 依赖 `core/tool-runtime` 和 `session/session-persistence`。能保证的是包之间没有环，以及上面几条规则。
 - **能力之间只依赖接口包。** 例如 `tool-shell` 生产依赖 `sandbox`，不依赖 `sandbox-nono` 或 `sandbox-seatbelt`；它们只在测试里（`devDependencies`）出现。实现包（`sandbox-nono`、`sandbox-seatbelt`、`llm-pi-ai`、`session-persistence-jsonl`）的生产依赖只出现在装配层：`core/runtime`、`host/agent-host`、`harness-evolution/harness-control`，另有 `subagent` 用 JSONL 创建子会话。
 - **`core/runtime` 是总装配点。** 它在 `package.json` 里依赖几乎所有插件包（打包默认 Harness 要解析它们），但“加载哪些插件”只在 `plugin-catalog.ts` 里定义。
-- **`host/*` 在能力之上。** 没有能力包依赖 `host/*`；只有 `core/runtime` 依赖三个宿主包。
+- **`host/*` 在能力之上。** 没有能力包依赖 `host/*`；只有 `core/runtime` 依赖两个宿主包。
 - **`apps/*` 不被包依赖。** 可复用包依赖应用会被 `check:packages` 拒绝，应用之间也不能互相依赖。
 - **测试辅助不单独成包。** 测试共用的夹具放在用到它的包的测试目录里（例如 `composition/cordis-adapter/tests/fixtures/`），不再设 `test-support` 这类没有消费者的库包。
 - 包之间不能成环，`check:packages` 会检查，包括 `dependencies`、`devDependencies`、可选依赖和 peer 依赖；开发依赖也影响 pnpm 递归构建顺序。依赖只走公开 exports，不能深导入别的包的 `src`。

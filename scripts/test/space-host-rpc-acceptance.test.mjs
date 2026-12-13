@@ -85,7 +85,7 @@ test("item 19: Host RPC sessions.create with a global Agent id creates a session
 
   const config = join(dataRoot, "host.json");
   const port = await freePort();
-  const env = { ...process.env, HOST_FIXTURE_KEY: "fixture-only" };
+  const env = { ...process.env };
   await writeFile(
     config,
     JSON.stringify({
@@ -94,18 +94,9 @@ test("item 19: Host RPC sessions.create with a global Agent id creates a session
       listen: { address: "127.0.0.1", port },
       allowedOrigins: [],
       workspaces: [{ id: "main", name: "Fixture", path: workspace }],
-      providers: [
-        {
-          id: "fixture",
-          type: "openai-completions",
-          baseUrl: "http://127.0.0.1:1",
-          keyEnv: "HOST_FIXTURE_KEY",
-          models: ["test"],
-        },
-      ],
-      defaultModel: "fixture/test",
     }),
   );
+  await exec(process.execPath, [cli, "model", "add", "--config", config, "--provider", "fixture", "--type", "openai-completions", "--base-url", "http://127.0.0.1:1", "--model", "test", "--key", "fixture-only"]);
   const host = spawn(process.execPath, [cli, "host", "serve", "--config", config, "--mock"], {
     env,
     stdio: ["ignore", "pipe", "pipe"],
@@ -134,7 +125,7 @@ test("item 19: Host RPC sessions.create with a global Agent id creates a session
       JSON.parse((await exec(process.execPath, [cli, "host", command, "--config", config], { env })).stdout);
     const rpc = client(port);
     const code = await management("pair");
-    await rpc.call("host.hello", { protocol: "actspace-host/1" });
+    await rpc.call("host.hello", { protocol: "actspace-host/2", programVersion: "test", capabilities: {} });
     await rpc.call("auth.pair", { code: code.code, name: "Space acceptance" });
 
     const owned = await rpc.call("sessions.create", { workspaceId: "main", agentId: "agt_global" });
@@ -148,8 +139,8 @@ test("item 19: Host RPC sessions.create with a global Agent id creates a session
     );
     assert.equal(
       items.find((item) => item.sessionId === plain.sessionId)?.ownerAgentId,
-      undefined,
-      "a session made without agentId stays a base session",
+      "agt_main",
+      "a session made without agentId belongs to the default agent",
     );
 
     await assert.rejects(

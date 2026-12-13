@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { defineBuiltinPluginManifest, publishPluginArtifact } from "@actspace/cordis-adapter";
+import { createCordisRoot, defineBuiltinPluginManifest, publishPluginArtifact } from "@actspace/cordis-adapter";
 import { afterEach, describe, expect, it } from "vitest";
 import { bootDshCordis } from "../src/index.js";
 
@@ -59,6 +59,17 @@ describe("Host entry replaced by an artifact", () => {
     expect(stops()).not.toContain("builtin");
     // The config file on disk is untouched: patches are startup-only.
     expect(await readFile(configPath, "utf8")).not.toContain("probe-a-custom");
+  });
+
+  it("reports both preparation and root cleanup failures before returning a root", async () => {
+    const { configPath } = await fixture(provider("custom"));
+    const root = await createCordisRoot();
+    const startup = Error("prepare");
+    const cleanup = Error("cleanup");
+    await expect(bootDshCordis({
+      configPath, prepare() { throw startup; },
+      createRoot: async () => ({...root, async dispose() { await root.dispose(); throw cleanup; }}),
+    })).rejects.toMatchObject({name:"StartupCleanupError", cause:startup, errors:[startup, cleanup]});
   });
 
   it("fails startup when the inserted entry throws, and cleans up what was mounted", async () => {

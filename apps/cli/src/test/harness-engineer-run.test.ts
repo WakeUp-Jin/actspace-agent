@@ -16,7 +16,7 @@ const temp = (prefix: string) => mkdtemp(join(tmpdir(), `actspace-cli-${prefix}-
 // 一次完整的 Harness 工程师运行（--mock 模型）：会话带标记、运行目录有三份概览、会话列表看不到它、state.json 记录结束。
 it("runs the Harness engineer once with the mock model", async () => {
   const dataRoot = await temp("engineer-data");
-  const booted = await bootCli({ kind: "cli-run", workspace: await temp("engineer-work"), dataRoot, permissionMode: "default", mock: true });
+  const booted = await bootCli({ settings: await (await import("@actspace/agent-host")).ServiceSettings.readOnly(dataRoot), kind: "cli-run", workspace: await temp("engineer-work"), dataRoot, permissionMode: "default", mock: true });
   try {
     const evolution = profileService(booted.profile, "harness.evolution");
     expect(evolution).toBeDefined();

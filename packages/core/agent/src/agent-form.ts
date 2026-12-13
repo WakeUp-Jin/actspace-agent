@@ -18,7 +18,7 @@ export type AgentFormMember = Readonly<{
    */
   optionalToolNames?: readonly string[];
   /**
-   * The plugin registers tools at run time (the remote hand's proxy tools): every tool it registers is visible to
+   * The plugin registers tools at run time (the Space remote member tools): every tool it registers is visible to
    * the main Agent, not only `toolNames`. `toolNames` may be empty.
    */
   dynamicTools?: boolean;

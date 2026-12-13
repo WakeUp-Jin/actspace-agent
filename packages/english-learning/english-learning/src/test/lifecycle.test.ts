@@ -54,18 +54,20 @@ describe("English learning lifecycle and scoped prompt", () => {
     const host = fakeHost();
     const unsubscribe = vi.fn();
     host.subscribeSettings = () => unsubscribe;
-    root.context.provide?.("actspace.host.speech", host);
+    const remove = vi.fn(), add = vi.fn(()=>remove);
+    root.context.provide?.("actspace.host.speechSettings", host);
+    root.context.provide?.("actspace.host.methods", {add,publish:vi.fn()});
     await root.mount("learning-test", ({ context }) => { apply(context!); });
     const service = root.getService<EnglishLearningService>("english-learning");
     expect(service?.getState()).toMatchObject({ enabled: false, speechStatus: "unconfigured" });
     await root.dispose();
     expect(unsubscribe).toHaveBeenCalledOnce();
-    expect(host.stop).toHaveBeenCalled();
+    expect(add).toHaveBeenCalledTimes(6); expect(remove).toHaveBeenCalledTimes(6);
     await root.dispose();
     expect(unsubscribe).toHaveBeenCalledOnce();
   });
 
-  it("is a real optional plugin and stays dormant without desktop speech", () => {
+  it("is a real optional plugin and stays dormant without a speech service", () => {
     expect(manifest.behaviors[0].entryId).toBe("english-learning");
     expect(manifest.codecs).toEqual([]);
     const provide = vi.fn();

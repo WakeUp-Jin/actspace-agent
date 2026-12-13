@@ -118,7 +118,9 @@ export function defaultHandlers(clock: MockClock): MockHandlers {
             : decision === "deny" ? "已拒绝执行该命令。" : "命令已在 mock 中“执行”，没有真正运行。";
           const message = appendMockMessage(db, requireSession(db, sessionId), "assistant", reply, agentRunId);
           clock.emit("agentStream", { type: "agent_run_finished", sessionId, agentRunId, resultEventIds: [message.id] });
-          return { ok: true };
+          // 远程成员的审批由对方保管：决定落地后回一份收据，写明实际生效的权限和版本。
+          const receipt = mockSpaceStoreOf(clock).settleRemoteApproval(sessionId, requestId, decision);
+          return receipt ? { ok: true, receipt } : { ok: true };
         }
         return { ok: false, reason: "审批请求不存在或已处理。" };
       },

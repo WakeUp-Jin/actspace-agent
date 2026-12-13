@@ -21,10 +21,11 @@
 ## 提供的服务
 
 - `context.source.space-remote`
+- `tools.space.visitors`
 
 ## 依赖的服务
 
-- `tools.runtime`（必需）
+- `space.service`（必需）
 - `session.runtime`（必需）
 - `context.assembly`（必需）
 

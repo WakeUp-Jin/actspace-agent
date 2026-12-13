@@ -128,7 +128,7 @@ async function open(): Promise<DatabaseSync> {
   try {
   const appId = Number((prepare(db, "PRAGMA application_id").get() as { application_id: number }).application_id);
   const version = Number((prepare(db, "PRAGMA user_version").get() as { user_version: number }).user_version);
-  if ((appId !== 0 && appId !== 0x41555332) || (version !== 0 && version !== 19)) throw new Error("Usage read model schema mismatch; rebuild required.");
+  if ((appId !== 0 && appId !== 0x41555332) || (version !== 0 && version !== 20)) throw new Error("Usage read model schema mismatch; rebuild required.");
   await chmod(databasePath, 0o600).catch(() => undefined);
   db.exec("PRAGMA temp_store = FILE; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON; PRAGMA cache_size = -32768; PRAGMA wal_autocheckpoint = 4096;");
   memoryTemp = false;
@@ -342,11 +342,14 @@ export function sessionPage(database: DatabaseSync, input: SessionListPageInput)
   return { items, groups, indexing: false, failed: 0 };
 }
 
-// 在 SQL 分页前排除工程师会话，避免它占据 LIMIT 或产生空分组。
-const VISIBLE_SESSION = "COALESCE((SELECT value FROM index_state WHERE key='harness-kind:'||session_catalog.session_id),'')<>'harness-engineer'";
+// Match HandService.isHandSession exactly, including for the temporary fallback catalog.
+const handPattern = "hand_" + "[0-9a-f]".repeat(32);
+const visibleSession = (alias: "session_catalog" | "side") =>
+  `${alias}.session_id NOT GLOB '${handPattern}' AND COALESCE((SELECT value FROM index_state WHERE key='harness-kind:'||${alias}.session_id),'')<>'harness-engineer'`;
+const VISIBLE_SESSION = visibleSession("session_catalog");
 
 // Side chats are listed under their parent, never as sidebar rows of their own.
-const SIDE_CHAT_COUNT = "(SELECT COUNT(*) FROM session_catalog AS side WHERE side.side_chat_parent_id=session_catalog.session_id AND side.archived=0 AND side.space_id IS NULL) AS side_chat_count";
+const SIDE_CHAT_COUNT = `(SELECT COUNT(*) FROM session_catalog AS side WHERE side.side_chat_parent_id=session_catalog.session_id AND side.archived=0 AND side.space_id IS NULL AND ${visibleSession("side")}) AS side_chat_count`;
 
 /** Schema-9 indexes created before side chats get the column in place; no rebuild. */
 function addSideChatColumn(database: DatabaseSync): void {
@@ -357,7 +360,7 @@ function addSideChatColumn(database: DatabaseSync): void {
   database.exec("CREATE INDEX IF NOT EXISTS session_catalog_side_chat_idx ON session_catalog(side_chat_parent_id)");
 }
 
-/** Add nullable ownership fields to published and in-flight catalogs without invalidating schema-19 indexes. */
+/** Add nullable ownership fields to published and in-flight catalogs without invalidating existing indexes. */
 export function addOwnershipColumns(database: DatabaseSync): void {
   for (const table of ["session_catalog", "building_catalog_session_catalog", "building_usage_session_catalog"]) {
     const columns = prepare(database, `PRAGMA table_info(${table})`).all() as { name: string }[];
@@ -370,7 +373,7 @@ export function addOwnershipColumns(database: DatabaseSync): void {
 
 function toSessionListItem(row: Record<string, string | number | null>) {
   const worktree = row.worktree_json ? JSON.parse(String(row.worktree_json)) : undefined;
-  return { ...(row.owner_agent_id ? { ownerAgentId: String(row.owner_agent_id) } : {}), ...(row.has_pending_tasks == null ? {} : { hasPendingTasks: Number(row.has_pending_tasks) === 1 }), id: String(row.session_id), title: String(row.title ?? "New chat"), updatedAt: String(row.updated_at ?? ""), workspaceRoot: row.workspace_root ? String(row.workspace_root) : undefined, ...(worktree ? { worktree } : {}), pinned: Number(row.pinned ?? 0) === 1, archived: Number(row.archived ?? 0) === 1, accessState: String(row.access_state ?? "read-write") as "read-write" | "degraded" | "browse-only" | "corrupt", isChildSession: Number(row.is_child_session ?? 0) === 1, agentRunCount: Number(row.agent_run_count ?? 0), ...(row.agent_form ? { agentForm: String(row.agent_form) as "agent" | "chat" } : {}), ...(row.agent_mode ? { agentMode: String(row.agent_mode) as "chat" | "plan" | "agent" } : {}), ...(row.agent_mode_revision == null ? {} : { agentModeRevision: Number(row.agent_mode_revision) }), ...(row.side_chat_parent_id ? { sideChatParentId: String(row.side_chat_parent_id) } : {}), ...(Number(row.side_chat_count ?? 0) > 0 ? { sideChatCount: Number(row.side_chat_count) } : {}) };
+  return { ownerAgentId: String(row.owner_agent_id ?? "agt_main"), ...(row.has_pending_tasks == null ? {} : { hasPendingTasks: Number(row.has_pending_tasks) === 1 }), id: String(row.session_id), title: String(row.title ?? "New chat"), updatedAt: String(row.updated_at ?? ""), workspaceRoot: row.workspace_root ? String(row.workspace_root) : undefined, ...(worktree ? { worktree } : {}), pinned: Number(row.pinned ?? 0) === 1, archived: Number(row.archived ?? 0) === 1, accessState: String(row.access_state ?? "read-write") as "read-write" | "degraded" | "browse-only" | "corrupt", isChildSession: Number(row.is_child_session ?? 0) === 1, agentRunCount: Number(row.agent_run_count ?? 0), ...(row.agent_form ? { agentForm: String(row.agent_form) as "agent" | "chat" } : {}), ...(row.agent_mode ? { agentMode: String(row.agent_mode) as "chat" | "plan" | "agent" } : {}), ...(row.agent_mode_revision == null ? {} : { agentModeRevision: Number(row.agent_mode_revision) }), ...(row.side_chat_parent_id ? { sideChatParentId: String(row.side_chat_parent_id) } : {}), ...(Number(row.side_chat_count ?? 0) > 0 ? { sideChatCount: Number(row.side_chat_count) } : {}) };
 }
 
 async function contextFallback(source: import("@actspace/session-storage").SessionQuerySource, events: readonly SessionEventEnvelopeV1[]): Promise<ReturnType<typeof queryContextHistory>> {

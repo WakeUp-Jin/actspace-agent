@@ -1,23 +1,25 @@
-import type { STATS_HOST_VIEW, STATS_SESSIONS_VIEW } from "@actspace/stats-read-model";
+import type { HOST_METHOD_REGISTRY } from "@actspace/agent-host/plugin";
+import type { LLM_METHODS_VIEW } from "@actspace/llm-service";
+import type { SETTINGS_HOST } from "@actspace/settings";
+import type { STATS_HOST_VIEW, STATS_METHODS_VIEW, STATS_READ_MODEL_SERVICE, STATS_SESSIONS_VIEW } from "@actspace/stats-read-model";
 import type { ServiceOf } from "@actspace/cordis-adapter";
 import type { LOOP_CHECKPOINT_VIEW } from "@actspace/agent-loop";
 import type { AGENT_SESSION_ADMISSION_VIEW, APPLICATION_AGENT_RUNTIME_VIEW, APPLICATION_BROWSER_TOOLS_VIEW, APPLICATION_CONTEXT_ENGINE_VIEW, APPLICATION_SESSIONS_VIEW } from "@actspace/agent-service";
 import type { DISCLOSURE_HOST_VIEW } from "@actspace/context-disclosure";
 import type { CONTEXT_ENGINE_SERVICE } from "@actspace/context-engine";
-import type { TITLE_RUNTIME_VIEW, TITLE_SESSIONS_VIEW } from "@actspace/desktop-app";
 import type { ENGLISH_LEARNING_SESSIONS_VIEW } from "@actspace/english-learning";
 import type { HAND_SESSIONS_VIEW } from "@actspace/hand-service";
-import type { EVALUATION_HOST_VIEW, EVALUATION_STORAGE_VIEW } from "@actspace/harness-evaluation";
+import type { EVALUATION_EVOLUTION_VIEW, EVALUATION_HOST_VIEW, EVALUATION_STORAGE_VIEW } from "@actspace/harness-evaluation";
 import type { HEADLESS_AGENT_RUNTIME_VIEW, HEADLESS_SESSIONS_VIEW } from "@actspace/headless";
-import type { HARNESS_ENGINEER_AGENT_RUNTIME_VIEW, HARNESS_ENGINEER_DIAGNOSTIC_VIEW, HARNESS_ENGINEER_HOST_VIEW } from "@actspace/harness-engineer";
+import type { HARNESS_EVOLUTION_SERVICE, HARNESS_ENGINEER_AGENT_RUNTIME_VIEW, HARNESS_ENGINEER_DIAGNOSTIC_VIEW, HARNESS_ENGINEER_HOST_VIEW } from "@actspace/harness-engineer";
 import type { HARNESS_ENGINEER_SESSIONS_VIEW } from "@actspace/harness-engineer/prompt-plugin";
 import type { PLUGIN_EDITS_HOST_VIEW } from "@actspace/plugin-manager";
 import type { CHECKPOINT_SESSIONS_VIEW, SESSION_CHECKPOINT_SERVICE } from "@actspace/session-checkpoint-policy";
 import type { JSONL_STORAGE_HOST_VIEW } from "@actspace/session-persistence-jsonl";
-import type { ROSTER_AGENT_RUNTIME_VIEW, ROSTER_HOST_VIEW, ROSTER_SERVICE, ROSTER_SESSIONS_VIEW, ROSTER_SPACES_VIEW } from "@actspace/roster";
+import type { ROSTER_AGENT_RUNTIME_VIEW, ROSTER_HOST_VIEW, ROSTER_METHODS, ROSTER_MODELS_VIEW, ROSTER_SETTINGS_VIEW, ROSTER_SERVICE, ROSTER_SESSIONS_VIEW, ROSTER_SPACES_VIEW } from "@actspace/roster";
 import type { LOCAL_ENTRANCE_HOST_VIEW } from "@actspace/local-entrance";
 import type { SESSION_STORAGE_SERVICE } from "@actspace/session-storage";
-import type { SPACE_HOST_VIEW, SPACE_SERVICE, SPACE_SUBSCRIPTION_VIEW, SPACE_TEXTS_RUNTIME_VIEW } from "@actspace/space";
+import type { SPACE_HOST_VIEW, SPACE_METHODS_VIEW, SPACE_USAGE_VIEW, SPACE_SERVICE, SPACE_SUBSCRIPTION_VIEW, SPACE_TEXTS_RUNTIME_VIEW } from "@actspace/space";
 import type { SUBSCRIPTION_SERVICE } from "@actspace/subscription";
 import type { SPACE_BOARD_HOST_VIEW, SPACE_BOARD_SERVICE } from "@actspace/space-board";
 import type { TOOL_SPACE_BOARD_VIEW, TOOL_SPACE_DELIVERY_VIEW, TOOL_SPACE_ROSTER_VIEW, TOOL_SPACE_SESSIONS_VIEW, TOOL_SPACE_SPACE_VIEW, TOOL_SPACE_SUBSCRIPTION_VIEW, TOOL_SPACE_TRANSCRIPT_VIEW } from "@actspace/tool-space";
@@ -27,7 +29,7 @@ import type { SIDE_CHAT_SESSIONS_VIEW } from "@actspace/side-chat";
 import type { BROWSER_TOOLS_SERVICE } from "@actspace/tool-browser";
 import type { SHELL_SESSION_HOST_VIEW, SHELL_TOOLS_SERVICE } from "@actspace/tool-shell";
 import type { TODO_SESSIONS_VIEW } from "@actspace/tool-todo";
-import type { AGENT_RUNTIME_HOST_PORT, AGENT_RUNTIME_SERVICE, FACTORY_SHELL_TOOLS_VIEW, SESSION_RUNTIME_HOST_PORT, SESSION_RUNTIME_SERVICE } from "../service-keys.js";
+import type { AGENT_RUNTIME_HOST_PORT, AGENT_RUNTIME_SERVICE, FACTORY_SHELL_TOOLS_VIEW, MODELS_HOST_PORT, SESSION_RUNTIME_HOST_PORT, SESSION_RUNTIME_SERVICE } from "../service-keys.js";
 
 /**
  * 视图和真实服务的对照表，只做类型检查，运行时没有内容。
@@ -45,7 +47,17 @@ type AgentRuntime = ServiceOf<typeof AGENT_RUNTIME_SERVICE>;
 type SessionHost = ServiceOf<typeof SESSION_RUNTIME_HOST_PORT>;
 type AgentHost = ServiceOf<typeof AGENT_RUNTIME_HOST_PORT>;
 
+type Methods = ServiceOf<typeof HOST_METHOD_REGISTRY>;
+
 export type ServiceViewConformance = {
+  readonly rosterMethods: Covers<Methods, ServiceOf<typeof ROSTER_METHODS>>;
+  readonly llmMethods: Covers<Methods, ServiceOf<typeof LLM_METHODS_VIEW>>;
+  readonly spaceMethods: Covers<Methods, ServiceOf<typeof SPACE_METHODS_VIEW>>;
+  readonly statsMethods: Covers<Methods, ServiceOf<typeof STATS_METHODS_VIEW>>;
+  readonly rosterSettings: Covers<ServiceOf<typeof SETTINGS_HOST>, ServiceOf<typeof ROSTER_SETTINGS_VIEW>>;
+  readonly rosterModels: Covers<ServiceOf<typeof MODELS_HOST_PORT>, ServiceOf<typeof ROSTER_MODELS_VIEW>>;
+  readonly spaceUsage: Covers<ServiceOf<typeof STATS_READ_MODEL_SERVICE>, ServiceOf<typeof SPACE_USAGE_VIEW>>;
+  readonly evaluationEvolution: Covers<ServiceOf<typeof HARNESS_EVOLUTION_SERVICE>, ServiceOf<typeof EVALUATION_EVOLUTION_VIEW>>;
   readonly statsSessions: Covers<Sessions, ServiceOf<typeof STATS_SESSIONS_VIEW>>;
   readonly statsHost: Covers<SessionHost, ServiceOf<typeof STATS_HOST_VIEW>>;
   // session.runtime
@@ -56,7 +68,6 @@ export type ServiceViewConformance = {
   readonly englishLearningSessions: Covers<Sessions, ServiceOf<typeof ENGLISH_LEARNING_SESSIONS_VIEW>>;
   readonly applicationSessions: Covers<Sessions, ServiceOf<typeof APPLICATION_SESSIONS_VIEW>>;
   readonly headlessSessions: Covers<Sessions, ServiceOf<typeof HEADLESS_SESSIONS_VIEW>>;
-  readonly titleSessions: Covers<Sessions, ServiceOf<typeof TITLE_SESSIONS_VIEW>>;
   readonly handSessions: Covers<Sessions, ServiceOf<typeof HAND_SESSIONS_VIEW>>;
   readonly harnessEngineerSessions: Covers<Sessions, ServiceOf<typeof HARNESS_ENGINEER_SESSIONS_VIEW>>;
   readonly toolSpaceSessions: Covers<Sessions, ServiceOf<typeof TOOL_SPACE_SESSIONS_VIEW>>;
@@ -67,7 +78,6 @@ export type ServiceViewConformance = {
   readonly headlessAgentRuntime: Covers<AgentRuntime, ServiceOf<typeof HEADLESS_AGENT_RUNTIME_VIEW>>;
   readonly harnessEngineerAgentRuntime: Covers<AgentRuntime, ServiceOf<typeof HARNESS_ENGINEER_AGENT_RUNTIME_VIEW>>;
   readonly rosterAgentRuntime: Covers<AgentRuntime, ServiceOf<typeof ROSTER_AGENT_RUNTIME_VIEW>>;
-  readonly titleAgentRuntime: Covers<AgentRuntime, ServiceOf<typeof TITLE_RUNTIME_VIEW>>;
   readonly spaceTextsAgentRuntime: Covers<AgentRuntime, ServiceOf<typeof SPACE_TEXTS_RUNTIME_VIEW>>;
   // actspace.host.session
   readonly jsonlStorageHost: Covers<SessionHost, ServiceOf<typeof JSONL_STORAGE_HOST_VIEW>>;

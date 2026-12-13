@@ -15,14 +15,17 @@ describe("plugin catalog", () => {
   it("derives the Host loader entries from the manifests (id, name, inject)", () => {
     const hostRows = PLUGIN_CATALOG.filter(entry => entry.loaders.includes("host"));
     expect(TRUSTED_LOADER_ENTRIES.map(entry => entry.id)).toEqual([
-      "actspace-runtime", "session-journal", "session-persistence", "session-jsonl", "session-projection", "session-runtime",
-      "llm-service", "core-agent", "context-texts", "local-entrance", "roster", "space-board", "space", "space-entrance", "agent-runtime", "hand-service", "headless-runner", "agent-host", "desktop-app", "english-learning", "session-transcript",
+      "actspace-runtime", "settings", "connections", "workspace", "session-journal", "session-persistence", "session-jsonl", "session-projection", "session-runtime",
+      "llm-service", "core-agent", "context-texts", "local-entrance", "roster", "space-board", "space", "space-entrance", "agent-runtime", "hand-service", "headless-runner", "agent-host", "english-learning", "session-transcript",
       "stats-read-model", "harness-evaluation", "harness-engineer",
       "subscription", "im-feishu", "im-schedule", "im-github", "im-email", "im-webhook",
     ]);
     expect(TRUSTED_LOADER_ENTRIES).toEqual(hostRows.map(entry => ({ id: entry.id, name: entry.module, inject: [...(behavior(entry.id).injects ?? [])] })));
     // Behavior rows moved into each Harness (V1-02 §5): the Host no longer loads them.
     for (const moved of ["session-checkpoint-policy", "todo-projection", "side-chat", "harness-engineer-prompt"]) expect(TRUSTED_LOADER_ENTRIES.map(entry => entry.id), moved).not.toContain(moved);
+    for (const id of ["connections", "workspace"]) {
+      expect(TRUSTED_LOADER_ENTRIES).toContainEqual({ id, name: `@actspace/${id}/plugin`, inject: ["actspace.host.methods", `actspace.host.${id}`] });
+    }
     expect(TRUSTED_LOADER_ENTRIES).toContainEqual({ id: "context-texts", name: "@actspace/context-texts/plugin", inject: ["actspace.host.context-texts"] });
     expect(TRUSTED_LOADER_ENTRIES).toContainEqual({ id: "session-runtime", name: "@actspace/runtime/session", inject: ["actspace.host.session", "session.journal", "session.store", "session.projection"] });
   });
@@ -98,6 +101,8 @@ describe("plugin catalog", () => {
   it("names the tools a hand never gets: subagent and plugin-manager tools and `present`", () => {
     const names = handExcludedToolNames();
     expect(names).toContain("present");
+    expect(names).toContain("remote_hand");
+    expect(pluginCatalogEntry("remote-hand")?.dynamicTools).toBeUndefined();
     for (const tool of ["agent", "agent_fork", "send_message", "list_subagent_models", "harness_inspect", "plugin_edit_start"]) expect(names, tool).toContain(tool);
     for (const tool of ["read_file", "bash", "write_file", "web", "web_search", "task_list"]) expect(names, tool).not.toContain(tool);
   });
@@ -124,11 +129,15 @@ describe("plugin catalog", () => {
     expect(trimmed.members.find(member => member.toolNames.includes("web_search"))?.optionalToolNames).toEqual(["web_search"]);
     expect(agentFormFor([]).members).toHaveLength(MAIN_AGENT_FORM.members.length);
   });
-  it("space-tools may register only session_history (a server Host): the other Space tools are optional form members", () => {
+  it("space-tools owns all Space tool names and space-remote only publishes visitor executors", () => {
     const member = MAIN_AGENT_FORM.members.find(item => item.id === pluginCatalogEntry("space-tools")!.manifest.pluginId)!;
     const spaceOnly = member.toolNames.filter(name => name !== "session_history");
     expect(member.toolNames).toContain("session_history");
     expect(spaceOnly.length).toBeGreaterThan(0);
-    expect([...(member.optionalToolNames ?? [])].sort()).toEqual([...spaceOnly].sort());
+    expect(member.optionalToolNames ?? []).toEqual([]);
+    expect(spaceOnly).toContain("send_file");
+    const visitors = pluginCatalogEntry("space-remote")!.manifest.contributions;
+    expect(visitors.tools).toEqual([]);
+    expect(visitors.services).toContain("tools.space.visitors");
   });
 });

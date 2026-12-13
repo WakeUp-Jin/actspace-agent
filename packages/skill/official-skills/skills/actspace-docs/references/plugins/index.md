@@ -48,7 +48,7 @@
 | [`filesystem-write`](filesystem-write.md) | 写文件 | 新建和修改工作区里的文件；工具：`edit_file`、`write_file`、`delete_file` | `tools.filesystem-write` | 下一步生效 |
 | [`web-tools`](web-tools.md) | 网页 | 搜索网页、读取网页内容；工具：`web`、`web_search`、`web_fetch` | `tools.web-tools` | 下一步生效 |
 | [`deep-search`](deep-search.md) | 深度搜索 | 多轮搜索网页，给出带出处的结论；工具：`deep_search` | `tools.deep-search` | 下一步生效 |
-| [`remote-hand`](remote-hand.md) | 远端工具 | 把已连接服务器上的工具当作本机工具使用 | `tools.remote-hand` | 下一步生效 |
+| [`remote-hand`](remote-hand.md) | 远端工具 | 借用其他服务的工具；工具：`remote_hand` | `tools.remote-hand` | 下一步生效 |
 | [`image-generation`](image-generation.md) | 生成图片 | 按描述生成图片；工具：`generate_image` | `tools.image-generation` | 下一步生效 |
 | [`shell-tools`](shell-tools.md) | 命令行 | 运行 Bash 命令；工具：`bash` | `tools.shell-tools` | 下一步生效 |
 | [`image-inspection`](image-inspection.md) | 看图片 | 让 Agent 看懂图片内容；工具：`inspect_image` | `tools.image-inspection` | 下一步生效 |
@@ -62,13 +62,16 @@
 | [`stats-query`](stats-query.md) | Harness 指标查询 | 让 Agent 查询与统计页一致的 Harness 指标；工具：`harness_stats` |  | 下一步生效 |
 | [`plugin-manager`](plugin-manager.md) | 插件编写 | 让 Agent 查看、新增、修改和删除插件；工具：`harness_inspect`、`plugin_edit_start`、`plugin_edit_submit`、`plugin_edit_discard` | `tools.plugin-manager` | 空闲后生效 |
 | [`space-tools`](space-tools.md) | Space 工具 | Space 里 Agent 用的消息、看板和订阅工具；工具：`message_agents`、`add_member`、`suggest_keep`、`board_read`、`board_update`、`assign_task`、`reply_external`、`propose_subscription`、`send_file`、`session_history` | `tools.space`、`context.source.space` | 空闲后生效 |
-| [`space-remote`](space-remote.md) | 服务器 Space 工具 | 服务器上的 Space 成员用的消息、看板和发文件工具，经电脑执行 | `context.source.space-remote` | 空闲后生效 |
+| [`space-remote`](space-remote.md) | 服务器 Space 工具 | 服务器上的 Space 成员用的消息、看板和发文件工具，经电脑执行 | `context.source.space-remote`、`tools.space.visitors` | 空闲后生效 |
 
 ## Host
 
 | 条目 id | 名称 | 做什么 | 提供的服务 | 改动生效 |
 | --- | --- | --- | --- | --- |
 | [`actspace-runtime`](actspace-runtime.md) | 运行时底座 | 启动 ActSpace、装配插件、管理生命周期 | `actspace.runtime` | 重启应用后生效 |
+| [`settings`](settings.md) | 服务设置 | 管理连接、密钥和服务偏好 | `settings.service` | 重启应用后生效 |
+| [`connections`](connections.md) | 服务连接 | 配对、远端会话、Space 成员和手 | `connections.service`、`actspace.host.tools.remote-hand` | 重启应用后生效 |
+| [`workspace`](workspace.md) | 工作区和代码审查 | 工作目录、文件、Git 分支与差异 | `workspace.service`、`actspace.host.tools.browser` | 重启应用后生效 |
 | [`session-journal`](session-journal.md) | 会话日志 | 把会话里发生的事按类型记成日志 | `session.journal` | 重启应用后生效 |
 | [`session-persistence`](session-persistence.md) | 会话持久化 | 读写会话日志的统一接口 | `session.store` | 重启应用后生效 |
 | [`session-jsonl`](session-jsonl.md) | 会话文件存储 | 把会话保存为本机的 JSONL 文件 | `session.storage` | 重启应用后生效 |
@@ -81,10 +84,9 @@
 | [`space`](space.md) | Space | 多个 Agent 协作的空间：成员、消息投递、归档和删除 | `space.service` | 重启应用后生效 |
 | [`space-entrance`](space-entrance.md) | Space 命令 | 通过本机入口操作 Space |  | 重启应用后生效 |
 | [`agent-runtime`](agent-runtime.md) | Agent 运行时 | 为每个会话挂载 Harness 并运行 | `agent.runtime`、`agent.service`、`harness.control` | 重启应用后生效 |
-| [`hand-service`](hand-service.md) | 手服务 | 把这台服务器的工具交给连上来的桌面端调用，不经过模型 | `hand.service` | 重启应用后生效 |
+| [`hand-service`](hand-service.md) | 手服务 | 按连接权限把本机工具借给其他服务 | `hand.service` | 重启应用后生效 |
 | [`headless-runner`](headless-runner.md) | 命令行运行 | 在命令行和脚本里运行 Agent | `headless.runner` | 重启应用后生效 |
 | [`agent-host`](agent-host.md) | 远程连接 | 让手机和网页连接这台电脑上的 Agent | `host.application` | 重启应用后生效 |
-| [`desktop-app`](desktop-app.md) | 桌面接线 | 桌面端的会话与界面接口 | `desktop.app` | 重启应用后生效 |
 | [`english-learning`](english-learning.md) | 英语学习 | 双语回答、生词与朗读 | `english-learning` | 重启应用后生效 |
 | [`session-transcript`](session-transcript.md) | 会话记录 | 每轮结束把对话写成 Markdown，供 Agent 读取历史会话 | `session.transcript` | 重启应用后生效 |
 | [`stats-read-model`](stats-read-model.md) | 统计读取 | 用量、Harness 统计和上下文历史的可丢弃读取模型 | `stats.read-model` | 重启应用后生效 |

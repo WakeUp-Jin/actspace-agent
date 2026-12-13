@@ -1,24 +1,30 @@
 # @actspace/hand-service
 
-服务器当「手」的服务端：桌面端连上来之后，调用这台服务器上主 Harness 里的工具，不经过模型（设计见 `docs/design-docs/agent-plugin-runtime/agent-core-seed-and-hand.md` 第 7、8 节）。
+服务间借用工具时，出借方在自己的主 Harness 中判断和执行，使用自己的工作区、沙箱、文件规则和产物存储。两个方向都走[同一套协议](../../../docs/design-docs/架构优化/服务边界-V3-01-手.md)。
 
 ## 做什么
 
 | 能力 | 入口 |
 | --- | --- |
 | 工具清单：Harness 里注册了什么就交出什么，去掉 catalog 里 `handExcluded` 的；带整份清单的摘要、沙箱可用与否、工作区 | `HandService.tools()` |
-| 工具清单变了通知 Host（Host 发 `hand-tools-changed`） | `HandService.onToolsChanged()` |
-| 判断要不要问：走 Tool Runtime 自己的准入，只判断不执行 | `HandService.evaluate()` |
-| 执行：桌面端已批准的调用，写手会话的日志；同一个 `callId` 只执行一次 | `HandService.call()` |
-| 取消 | `HandService.cancel()`，结果是 `aborted` |
+| 工具清单变化后合并通知 Host（Host 发 `hand-tools-changed`）。读者拿到过中间版本时，即使清单恢复原状也通知一次。复查只发布当前版本，临时失败会退避重试 | `HandService.onToolsChanged()` |
+| 判断时校验并补齐参数，放行或询问都给出判断编号、摘要和到期时间 | `HandService.evaluate()` |
+| 执行前重新走 Tool Runtime 准入，判断变化时返回 `recheck`，只有匹配才记入手会话和派发 | `HandService.call()` |
+| 核对输出归属后按 UTF-8 字节读取，默认 16 KiB，最多 64 KiB。下一段从 `nextOffset` 开始，保留完整字符 | `HandService.readOutput()` |
+| 取消 | `HandService.cancel()` 释放待答判断，或中止已提交的调用 |
 | 取回结果，或接上还在执行的那一次 | `HandService.result()` |
 | 断线：执行中的调用等 30 秒，超过就作废成 `outcome-unknown` | `deviceDisconnected()` / `deviceConnected()` |
 
 ## 规则
 
-- **权限上限先压后交。** 桌面会话的权限模式在交给 Tool Runtime 之前先按 `hand.permissionCeiling`（默认 `default`）压一次：只有双方都是 `full-access` 才是 `full-access`，其余包括 `auto-review` 一律按 `default` 判断。`bash` 看到 `full-access` 会直接在沙箱外跑，所以必须在这里压。
-- **桌面端的「已批准」当作审批结果。** `approved: true` 是一次性批准，带 `sessionGrant` 是「本会话允许」，服务器把这次选中的授权建议记在手会话里。
-- **手会话。** 「设备 + 桌面会话」对应一个手会话（`hand_<32 位十六进制>`），不出现在会话列表里。同一回合同一步的并发调用共用一段 Turn 和 Step，结果按 `tool/call` 的顺序写。
+- **权限上限先压后交。** 两个服务之间按本机为这代配对设置的 `permissionCeiling` 执行，初值为 `default`。判断和执行各读一次。派发前再核对开关和生效权限。直连设备沿用 Host 的上限。双方均为 `full-access` 时才以完全权限执行，其余情况由出借方按 `default` 判断。
+- **反向借用。** 用户在拨号一端打开借用开关后，对端可以反向申请工具。开关关闭后拒绝新请求，原调用仍可按配对、会话和调用编号取消、取结果。
+- **判断。** 注册编号、定义和规则版本、规范化参数、工作区、资源、权限、双方服务、配对代次、会话、调用和判断结果共同决定摘要。摘要不含随机生成的建议编号、判断编号和时间。摘要覆盖原值。审批理由、拒绝消息、资源路径、脚本和授权标签中的敏感格式会被遮盖。若授权范围本身需要遮盖，本次只提供单次审批。借用 `bash` 需要询问时，对规范化命令做敏感格式脱敏，最多显示 4,096 个 UTF-16 单元（含 `…[truncated]` 标记）。调用日志仍整段遮盖命令。
+- **执行。** 只接受最近一次判断对应的决定。无需审批、模型允许和人工允许分开记录。判断自签发起有效 3 小时，人工审批自提问起 3 小时内须收到答复。过期只返回新判断，由调用方比较摘要后再提交。人工选择的会话授权只保存在出借方的这条手会话里。
+- **审批日志。** 出借方在执行前重新生成审批请求。手会话写入 `permission/asked` 时沿用判断返回的脱敏规则，保留本次请求的建议编号，和 `permission/decided` 对应。本机工具的审批日志不受影响。
+- **参数和结果。** 判断展示参数和手会话调用日志都遮盖 JSON 键和值中的敏感格式，重名时保留每一项。执行与摘要使用原参数。公共 Tool Runtime 在回传和记录结果前还会遮盖详情标签、附件标签和错误字段路径。
+- **手会话。** 每个配对代次和调用方会话对应一条手会话（`hand_<32 位十六进制>`）。同一回合同一步的并发调用共用一段 Turn 和 Step，结果按 `tool/call` 的顺序写。
+- **保存期限。** 单条手会话最多保留 2,000 个待提交判断，同一配对所有会话合计最多 2,000 个，全服务最多 4,000 个。满时按需回收。放行记录在编号到期时可回收。询问记录在编号到期后再保留 3 小时，覆盖晚发起的人工审批。过期编号只能复核换号。仍满则新请求返回 `HAND_BUSY`。同一调用重新判断会取代旧编号，复核期间保留名额。结果表超过 2,000 条时淘汰先进入的已完成调用。重启后查不到原号即结果未知，不重跑。完整文本输出只有成功转存为产物才有编号，读取依赖产物上的手会话、调用号、工具名和用途，不依赖内存结果表。
 - **执行环境。** 在主 Harness 的租约里执行，用它的 Tool Runtime、沙箱和文件访问规则；工作区用服务器配置里的那个。
 
 ## Host 端口
@@ -27,4 +33,4 @@
 
 ## 测试
 
-`pnpm --filter @actspace/hand-service test`。用假的 Tool Runtime 覆盖清单、权限上限、判断、去重、取消、断线和手会话日志的顺序；对真实工具的覆盖在 `core/runtime` 的 `hand-seed.test.ts`。
+`pnpm --filter @actspace/hand-service test`。用真实 Tool Runtime 检查同名替换、断线、规则和资源变化、双时限、会话授权与输出归属。另用可控执行器核对取消、去重、重连与写入次序。真实工具用例在 `core/runtime` 的 `hand-seed.test.ts`。

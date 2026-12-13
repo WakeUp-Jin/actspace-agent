@@ -4,7 +4,7 @@ import type { ToolActivationLease } from "./activation-lease.js";
 import { materializeToolArguments } from "./argument-validator.js";
 import type { ApprovalBroker, ApprovalRequest } from "@actspace/approval";
 import { canonicalJson } from "./definition.js";
-import type { ToolArtifactOwner, ToolArtifactRef, ToolBodyResult, ToolCapabilitySet, ToolExecutionContext, ToolProgressUpdate } from "./executor.js";
+import type { HandApproval, HandReview, ToolArtifactOwner, ToolArtifactRef, ToolBodyResult, ToolCapabilitySet, ToolExecutionContext, ToolProgressUpdate } from "./executor.js";
 import type { ToolArgumentsPatch, ToolExecutePatch } from "./hooks.js";
 import { enforceCoreToolGuards } from "./core-guards.js";
 import { isToolRuntimeError, ToolRuntimeError, type ToolFailure } from "./errors.js";
@@ -48,7 +48,20 @@ export interface ToolJournalPort {
 }
 
 export type AutoReviewInput = { readonly callId: string; readonly model?: string; readonly workspaceRoot: string; readonly action: unknown; readonly signal: AbortSignal };
+/** Snapshot at admission, before an approval or any dispatch fact. */
+export type ToolAdmission = {
+  readonly args: Readonly<Record<string, RuntimeJsonValue>>;
+  readonly resources: readonly ToolResource[];
+  readonly summaries: readonly ApprovalResourceSummary[];
+  readonly reasons: readonly RuntimeApprovalReason[];
+  readonly suggestions: readonly GrantSuggestion[];
+  readonly mode: PermissionMode;
+  readonly byGrant: boolean;
+  readonly decision: "ask" | "allow";
+};
 export type ToolPreparedEnvironment = {
+  /** A lending host may stop here to return a preview or invalidate a stale decision. */
+  readonly confirmAdmission?: (action: ToolAdmission) => Promise<boolean>;
   readonly texts?: import("@actspace/shared").ContextTextsService;
   readonly mainModel?: string;
   readonly autoReview?: (input: AutoReviewInput) => Promise<{ readonly approved: boolean; readonly reason?: string | null }>;
@@ -68,6 +81,9 @@ export type ToolPreparedEnvironment = {
   readonly contextGeneration?: number;
   readonly permissionMode?: PermissionMode | (() => PermissionMode);
   readonly permissionModeExplicit?: boolean;
+  /** Visiting sessions must keep outstanding human questions open across mode updates. */
+  readonly memberApproval?: boolean;
+  readonly remoteHandViewer?: ToolExecutionContext["remoteHandViewer"];
   /** Subscribe to policy invalidation; the listener only wakes a pending admission. */
   readonly subscribePermissionMode?: (listener: () => void) => () => void;
   readonly hostCapabilities: ReadonlySet<string>;
@@ -232,8 +248,17 @@ export class PreparedToolExecution {
           await this.#recordPermission("permission/scope-denied", { callId: this.callId, code: permission.code, reason: permission.reason });
           return this.#rememberTerminal(this.#failureResult("denied", { code: permission.code || "POLICY_DENIED", message: permission.reason, retryable: false, phase: "policy" }));
         }
+        let suggestions: readonly GrantSuggestion[] | undefined;
+        if (this.environment.confirmAdmission) {
+          const reasons = permission.kind === "ask" ? permission.reasons : [];
+          suggestions = permission.kind === "ask" ? await this.#grantSuggestions(reasons) : [];
+          if (!await this.environment.confirmAdmission({
+            args: this.#args, resources: this.#resources, summaries: this.#resources.map(summarizeResource),
+            mode, reasons, suggestions, decision: permission.kind, byGrant: this.#admittedBySessionGrant,
+          })) return this.#rememberTerminal(this.#failureResult("denied", { code: "ADMISSION_PENDING", message: "Awaiting a matching decision.", retryable: false, phase: "policy" }));
+        }
         if (permission.kind === "ask") {
-          const approval = await this.#requestApproval(mode, permission.reasons.map(({ code, message, risk, reusable }) => ({ code, message, risk, reusable })));
+          const approval = await this.#requestApproval(mode, permission.reasons, suggestions);
           if (approval === "mode-changed") continue;
           if (!isOnceApproval(approval)) return this.#rememberTerminal(this.#failureResult("denied", approval));
           this.#onceApproval = approval;
@@ -298,6 +323,11 @@ export class PreparedToolExecution {
         name: this.name,
       }),
       ...(this.environment.approvalBroker === undefined ? {} : { requestApproval: this.environment.approvalBroker.requestApproval.bind(this.environment.approvalBroker) }),
+      ...(this.pluginId === "actspace.tool-remote-hand" && this.name === "remote_hand" && this.environment.remoteHandViewer ? {
+        remoteHandViewer: () => { this.#checkToolScope(); return this.environment.remoteHandViewer!(); },
+        currentPermissionMode: () => this.#permissionMode(),
+        reviewHand: (review: HandReview) => this.#reviewHand(review),
+      } : {}),
       ...(this.environment.notifyAgent === undefined ? {} : { notifyAgent: this.environment.notifyAgent }),
       ...(this.environment.backgroundAllowed === false ? { backgroundAllowed: false } : {}),
       createArtifact: (input) => this.environment.createArtifact({
@@ -361,7 +391,7 @@ export class PreparedToolExecution {
     return boundToolResult(result, {
       texts: this.environment.texts,
       modelOutputChars: this.#takeOutputAllowance(result),
-      saveFullOutput: (text) => this.environment.createArtifact({ bytes: Buffer.from(text, "utf8"), mediaType: "text/plain", owner: { sessionId: this.input.sessionId, callId: this.callId, pluginId: this.pluginId, name: this.name } }),
+      saveFullOutput: (text) => this.environment.createArtifact({ bytes: Buffer.from(text, "utf8"), mediaType: "text/plain", owner: { sessionId: this.input.sessionId, callId: this.callId, pluginId: this.pluginId, name: this.name, purpose: "full-output" } }),
     });
   }
 
@@ -401,9 +431,33 @@ export class PreparedToolExecution {
     await this.#releaseAfterUse();
   }
 
-  async #requestApproval(mode: PermissionMode, reasons: readonly RuntimeApprovalReason[]): Promise<OnceApproval | ToolFailure | "mode-changed"> {
+  /** Costs one review of the current remote action. Never apply a lender's grant to this Session. */
+  async #reviewHand(review: HandReview): Promise<HandApproval> {
+    const { evaluation, mode, origin } = review;
+    if (this.#permissionMode() !== mode) return "mode-changed";
+    this.#approvalReason = undefined;
+    const reasons = evaluation.reasons.map(reason => ({ ...reason, reusable: false }));
+    if (evaluation.noSandbox) reasons.push({ code: "remote-no-sandbox", message: "这台服务器没有沙箱", risk: "medium", reusable: false });
+    const started = Date.now();
+    const result = await this.#requestApproval(mode, reasons, evaluation.grantSuggestions, review);
+    if (result === "mode-changed" || "code" in result) return result;
+    const decidedAt = Date.parse(result.issuedAt);
+    const kind = this.#approvalMode === "auto" ? "auto" : "manual";
+    if (kind === "auto") {
+      await this.#recordPermission("permission/decided", {
+        requestId: result.requestId, decidedAt: result.issuedAt, kind: "once",
+        hand: { callId: this.callId, origin, digest: evaluation.digest, mode: "auto" },
+      });
+    }
+    return {
+      decision: { kind, digest: evaluation.digest, askedAt: result.askedAt ?? started, decidedAt },
+      ...(result.suggestionId === undefined ? {} : { sessionGrant: { suggestionId: result.suggestionId } }),
+    };
+  }
+
+  async #requestApproval(mode: PermissionMode, reasons: readonly RuntimeApprovalReason[], suggestions?: readonly GrantSuggestion[], hand?: HandReview): Promise<(OnceApproval & { askedAt?: number; suggestionId?: string }) | ToolFailure | "mode-changed"> {
     if (mode === "auto-review") {
-      const result = await this.#reviewAutomatically(mode, reasons);
+      const result = await this.#reviewAutomatically(mode, reasons, hand);
       if (result === "mode-changed") return result;
       if (result) return result;
     }
@@ -413,8 +467,8 @@ export class PreparedToolExecution {
     }
     const requestedAt = new Date();
     const expiresAt = new Date(requestedAt.getTime() + (this.environment.approvalTimeoutMs ?? DEFAULT_APPROVAL_TIMEOUT_MS));
-    const normalizedArgsDigest = createHash("sha256").update(canonicalJson(this.#args)).digest("hex");
-    const grantSuggestions = await this.#grantSuggestions(reasons);
+    const normalizedArgsDigest = createHash("sha256").update(canonicalJson(hand?.evaluation.arguments ?? this.#args)).digest("hex");
+    const grantSuggestions = suggestions ?? await this.#grantSuggestions(reasons);
     const ownerAgentId = this.environment.ownerAgentId?.();
     const request: ApprovalRequest = {
       schemaVersion: 1,
@@ -429,7 +483,8 @@ export class PreparedToolExecution {
       definitionDigest: this.definitionDigest,
       normalizedArgsDigest,
       reasons: reasons.map(({ code, message, risk }) => ({ code, message, risk })),
-      resources: this.#resources.map(summarizeResource),
+      resources: hand?.evaluation.resources ?? this.#resources.map(summarizeResource),
+      ...(hand ? { origin: hand.origin, handDigest: hand.evaluation.digest } : {}),
       grantSuggestions,
       supportedLifetimes: grantSuggestions.length === 0 ? ["once"] : ["once", "session"],
       requestedAt: requestedAt.toISOString(),
@@ -443,7 +498,7 @@ export class PreparedToolExecution {
     let settled = false;
     let changed!: () => void;
     const modeChanged = new Promise<"mode-changed">(resolve => { changed = () => {
-      if (this.#permissionMode() === mode) return;
+      if (this.environment.memberApproval || this.#permissionMode() === mode) return;
       // Give an already settled human decision priority over policy invalidation.
       queueMicrotask(() => {
         if (!settled && !this.#controller.signal.aborted && this.#permissionMode() !== mode) resolve("mode-changed");
@@ -452,9 +507,20 @@ export class PreparedToolExecution {
     let unsubscribe: (() => void) | undefined;
     try {
       unsubscribe = this.environment.subscribePermissionMode?.(changed);
-      const response = this.environment.approvalBroker.requestApproval(request, requestController.signal).then(decision => { settled = true; return decision; });
+      // Attach lender display fields only after journaling, never to the persisted request.
+      const bash = hand?.origin.tool === "bash" ? hand.evaluation.arguments : undefined;
+      const pending = bash ? {
+        ...request,
+        ...(typeof bash.command === "string" ? { handCommand: bash.command } : {}),
+        ...(typeof bash.intent === "string" ? { handIntent: bash.intent } : {}),
+      } : request;
+      const response = this.environment.approvalBroker.requestApproval(pending, requestController.signal).then(decision => { settled = true; return decision; });
       changed(); // Covers changes while recording the request or registering the listener.
-      let decision = await withTimeout(Promise.race([response, modeChanged]), Math.max(0, expiresAt.getTime() - Date.now()));
+      // The executor checks expiry at commit. A second timer could otherwise record
+      // a conflicting timeout while the accepted decision is being flushed.
+      let decision = this.environment.memberApproval && this.environment.approvalBroker.isRecorded
+        ? await response
+        : await withTimeout(Promise.race([response, modeChanged]), Math.max(0, expiresAt.getTime() - Date.now()));
       if (decision === "mode-changed") {
         requestController.abort("permission-mode-changed");
         const closed = await withTimeout(response, Math.max(0, expiresAt.getTime() - Date.now()));
@@ -469,11 +535,25 @@ export class PreparedToolExecution {
         await this.#recordPermission("permission/decided", { requestId: request.requestId, kind: "deny", code: "invalid-decision", decidedAt: new Date().toISOString() });
         return { code: "APPROVAL_STALE", message: "Approval response does not match this request.", retryable: false, phase: "approval" };
       }
-      if (new Date(decision.decidedAt).getTime() > expiresAt.getTime()) {
+      const answeredAt = Date.parse(decision.decidedAt);
+      if (hand ? !Number.isFinite(answeredAt) || answeredAt < requestedAt.getTime() || answeredAt >= expiresAt.getTime() : answeredAt > expiresAt.getTime()) {
         await this.#recordPermission("permission/decided", { requestId: request.requestId, kind: "deny", code: "timeout", decidedAt: new Date().toISOString() });
-        return { code: "APPROVAL_STALE", message: "Approval response arrived after the request expired.", retryable: false, phase: "approval" };
+        return { code: hand ? "APPROVAL_TIMEOUT" : "APPROVAL_STALE", message: "Approval response arrived after the request expired.", retryable: false, phase: "approval" };
       }
-      if (decision.kind === "session") {
+      const recorded = this.environment.approvalBroker.isRecorded?.(decision);
+      if (hand) {
+        if (decision.kind === "session" && !grantSuggestions.some(item => item.suggestionId === decision.suggestionId)) {
+          await this.#recordPermission("permission/decided", { requestId: request.requestId, kind: "deny", code: "invalid-decision", decidedAt: new Date().toISOString() });
+          return { code: "APPROVAL_INVALID", message: "Approval selected an unknown grant suggestion.", retryable: false, phase: "approval" };
+        }
+        if (!recorded) await this.#recordPermission("permission/decided", {
+          ...decision, hand: { callId: this.callId, origin: hand.origin, digest: hand.evaluation.digest, mode: "manual" },
+        });
+        if (decision.kind === "session") this.#approvalMode = "session";
+      } else if (recorded && decision.kind === "session") {
+        this.#admittedBySessionGrant = true;
+        this.#approvalMode = "session";
+      } else if (decision.kind === "session") {
         const suggestion = grantSuggestions.find((candidate) => candidate.suggestionId === decision.suggestionId);
         if (suggestion === undefined) {
           await this.#recordPermission("permission/decided", { requestId: request.requestId, kind: "deny", code: "invalid-decision", decidedAt: new Date().toISOString() });
@@ -497,13 +577,14 @@ export class PreparedToolExecution {
         await this.#recordPermission("permission/grant-added", grant);
         this.#admittedBySessionGrant = true;
         this.#approvalMode = "session";
-      } else {
+      } else if (!recorded) {
         await this.#recordPermission("permission/decided", decision);
       }
       if (this.#approvalReason) this.#approvalReason += decision.kind === "once" || decision.kind === "session" ? "；人工允许" : "；人工未允许";
       if (decision.kind === "deny" && decision.code === "timeout") return { code: "APPROVAL_TIMEOUT", message: APPROVAL_TIMEOUT_MESSAGE, retryable: false, phase: "approval" };
       if (decision.kind !== "once" && decision.kind !== "session") return { code: decision.code === "broker-unavailable" ? "APPROVAL_REQUIRED" : "APPROVAL_DENIED", message: decision.code, retryable: false, phase: "approval" };
-      return { kind: "once", requestId: request.requestId, callId: this.callId, sessionId: this.input.sessionId, agentRunId: this.input.agentRunId, pluginId: this.pluginId, toolName: this.name, definitionDigest: this.definitionDigest, normalizedArgsDigest, issuedAt: decision.decidedAt, expiresAt: request.expiresAt };
+      return { kind: "once", requestId: request.requestId, callId: this.callId, sessionId: this.input.sessionId, agentRunId: this.input.agentRunId, pluginId: this.pluginId, toolName: this.name, definitionDigest: this.definitionDigest, normalizedArgsDigest, issuedAt: decision.decidedAt, expiresAt: request.expiresAt,
+        ...(hand ? { askedAt: requestedAt.getTime(), ...(decision.kind === "session" ? { suggestionId: decision.suggestionId } : {}) } : {}) };
     } catch {
       await this.#recordPermission("permission/decided", { requestId: request.requestId, kind: "deny", code: this.#controller.signal.aborted ? "aborted" : "timeout", decidedAt: new Date().toISOString() });
       return { code: "APPROVAL_TIMEOUT", message: this.#controller.signal.aborted ? "Approval was aborted." : APPROVAL_TIMEOUT_MESSAGE, retryable: !!this.#controller.signal.aborted, phase: "approval" };
@@ -514,7 +595,7 @@ export class PreparedToolExecution {
     }
   }
 
-  async #reviewAutomatically(mode: PermissionMode, reasons: readonly RuntimeApprovalReason[]): Promise<OnceApproval | "mode-changed" | undefined> {
+  async #reviewAutomatically(mode: PermissionMode, reasons: readonly RuntimeApprovalReason[], hand?: HandReview): Promise<OnceApproval | "mode-changed" | undefined> {
     this.#approvalMode = "auto";
     if (!this.environment.autoReview) { this.#approvalReason = "自动审批插件不可用，转人工审批"; return undefined; }
     const controller = new AbortController();
@@ -528,7 +609,13 @@ export class PreparedToolExecution {
     });
     try {
       if (!this.environment.autoReview) throw new Error("Reviewer unavailable");
-      const decision = await withTimeout(Promise.race([interrupted, this.environment.autoReview({ callId: this.callId, model: this.environment.mainModel, workspaceRoot: this.environment.workspaceRoot, action: { name: this.name, args: this.#args, resources: this.#resources, reasons }, signal: controller.signal })]), 30_000);
+      const action = hand
+        ? { name: hand.origin.tool, origin: hand.origin, args: hand.evaluation.arguments, resources: hand.evaluation.resources, reasons }
+        : { name: this.name, args: this.#args, resources: this.#resources, reasons };
+      const decision = await withTimeout(Promise.race([interrupted, this.environment.autoReview({
+        callId: this.callId, model: this.environment.mainModel, workspaceRoot: hand?.evaluation.workspaceRoot ?? this.environment.workspaceRoot,
+        action, signal: controller.signal,
+      })]), 30_000);
       if (this.#controller.signal.aborted) throw new ToolRuntimeError({ code: "TOOL_ABORTED", message: "Tool approval was aborted.", retryable: true, phase: "approval" });
       if (this.#permissionMode() !== mode) return "mode-changed";
       if (typeof decision.approved !== "boolean") throw new Error("Invalid review");
@@ -629,7 +716,7 @@ export class PreparedToolExecution {
     const invalid = (body.status === "completed" && body.failure !== undefined) || (body.status === "failed" && body.failure === undefined);
     const failure = invalid
       ? { code: "TOOL_EXECUTION_FAILED", message: "Executor returned an invalid result envelope.", retryable: false, phase: "body" as const }
-      : body.failure === undefined ? undefined : { ...body.failure, message: redactToolText(body.failure.message), phase: "body" as const };
+      : body.failure === undefined ? undefined : redactFailure({ ...body.failure, phase: "body" });
     const status = this.#forceOutcomeUnknown ? "outcome-unknown" : this.#controller.signal.aborted ? "aborted" : invalid ? "failed" : body.status;
     const renderer = normalizeRenderer(body.renderer);
     return Object.freeze({
@@ -643,18 +730,23 @@ export class PreparedToolExecution {
       definitionVersion: this.definitionVersion,
       definitionDigest: this.definitionDigest,
       summary: redactToolText(body.summary),
-      modelOutput: Object.freeze(body.modelOutput.map((block) => block.type === "text" ? { ...block, text: redactToolText(block.text) } : block.type === "json" ? { ...block, value: redactToolValue(block.value) } : block)),
-      detail: Object.freeze((body.detail ?? []).map((block) => ({ ...block, value: redactToolValue(block.value) }))),
+      modelOutput: Object.freeze(body.modelOutput.map(block => {
+        if (block.type === "text") return { ...block, text: redactToolText(block.text) };
+        if (block.type === "json") return { ...block, value: redactToolValue(block.value) };
+        return block.label === undefined ? block : { ...block, label: redactToolText(block.label) };
+      })),
+      detail: Object.freeze((body.detail ?? []).map((block) => ({ ...block, label: redactToolText(block.label), value: redactToolValue(block.value) }))),
       artifacts: Object.freeze([...(body.artifacts ?? [])]),
       ...(renderer === undefined ? {} : { renderer }),
       ...(failure === undefined ? {} : { failure }),
-      finalizerFailures: Object.freeze([...finalizerFailures]),
+      finalizerFailures: Object.freeze(finalizerFailures.map(redactFailure)),
       dispatched: true,
     });
   }
 
   #failureResult(status: "failed" | "denied" | "aborted", failure: ToolFailure): ToolExecutionResult {
-    const message = capToolResultText(redactToolText(failure.message));
+    const safe = redactFailure(failure);
+    const message = capToolResultText(safe.message);
     return Object.freeze({
       ...(this.#approvalMode ? { approvalMode: this.#approvalMode } : {}),
       ...(this.#approvalReason ? { approvalReason: this.#approvalReason } : {}),
@@ -669,7 +761,7 @@ export class PreparedToolExecution {
       modelOutput: Object.freeze([{ type: "text" as const, text: message }]),
       detail: Object.freeze([]),
       artifacts: Object.freeze([]),
-      failure: Object.freeze({ ...failure, message }),
+      failure: Object.freeze({ ...safe, message }),
       finalizerFailures: Object.freeze([]),
       dispatched: failure.phase === "checkpoint",
     });
@@ -701,13 +793,21 @@ function envelopeProblem(body: unknown): string | undefined {
   for (const [index, block] of value.modelOutput.entries()) {
     const item = block as Record<string, unknown> | null;
     const ok = item !== null && typeof item === "object"
-      && ((item.type === "text" && typeof item.text === "string") || (item.type === "json" && "value" in item) || (item.type === "artifact" && typeof item.artifact === "object" && item.artifact !== null));
+      && ((item.type === "text" && typeof item.text === "string") || (item.type === "json" && "value" in item) || (item.type === "artifact" && typeof item.artifact === "object" && item.artifact !== null && (item.label === undefined || typeof item.label === "string")));
     if (!ok) return `modelOutput[${index}] is not a text, json or artifact block`;
   }
   if (value.detail !== undefined && (!Array.isArray(value.detail) || value.detail.some(item => item === null || typeof item !== "object" || typeof (item as { label?: unknown }).label !== "string"))) return "detail is not an array of { label, value }";
   if (value.artifacts !== undefined && !Array.isArray(value.artifacts)) return "artifacts is not an array";
   if (value.failure !== undefined && (value.failure === null || typeof value.failure !== "object" || typeof (value.failure as { message?: unknown }).message !== "string")) return "failure is not { code, message, retryable }";
   return undefined;
+}
+
+function redactFailure(failure: ToolFailure): ToolFailure {
+  const { fieldPath, ...rest } = failure;
+  return {
+    ...rest, message: redactToolText(failure.message),
+    ...(typeof fieldPath === "string" ? { fieldPath: redactToolText(fieldPath) } : {}),
+  };
 }
 
 function normalizeRenderer(renderer: ToolBodyResult["renderer"]): NonNullable<ToolBodyResult["renderer"]> | undefined {

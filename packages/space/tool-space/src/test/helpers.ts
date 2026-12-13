@@ -176,7 +176,7 @@ export function setup(
     readonly engineAvailability?: (engine: string) => { available: boolean; reason?: string };
     /** Space 里开着的服务器成员；不给就是没有（协调 Agent 看不到 send_file）。 */
     readonly serverMembers?: Array<{ agentId: string; name: string }>;
-    /** 服务器的 Host：给了 `tool-space-remote` 的端口，本插件只留 session_history。 */
+    /** 服务器的 Host：给了 `tool-space-remote` 的端口，本机成员仍走本机。 */
     readonly serverHost?: boolean;
   } = {},
 ) {
@@ -264,7 +264,7 @@ export function setup(
   };
   apply(ctx as never);
   const service = provided.get(TOOL_SPACE_SERVICE.id) as ToolSpaceService;
-  const source = createSpaceSource(service, spaces, board.service, watchRoster(roster), undefined, { historyOnly: options.serverHost === true });
+  const source = createSpaceSource(service, spaces, board.service, watchRoster(roster));
   return {
     service,
     source,

@@ -124,12 +124,12 @@ async function freePort() {
  */
 export async function startHost(fixture, provider, options = {}) {
   const config = join(fixture.root, 'host.json'), port = await freePort();
-  const env = { ...process.env, HOST_FIXTURE_KEY: 'fixture-only' };
+  const env = { ...process.env };
   await writeFile(config, JSON.stringify({
     schemaVersion: 1, dataRoot: fixture.dataRoot, listen: { address: '127.0.0.1', port }, allowedOrigins: [], workspaces: [{ id: 'main', name: 'Fixture', path: fixture.workspace }],
-    providers: [{ id: 'fixture', type: 'openai-completions', baseUrl: `http://127.0.0.1:${provider.port}/v1`, keyEnv: 'HOST_FIXTURE_KEY', models: ['fixture'] }], defaultModel: 'fixture/fixture',
     ...(options.customPluginsDisabled !== undefined ? { customPluginsDisabled: options.customPluginsDisabled } : {}),
   }));
+  await exec(process.execPath, [cli, "model", "add", "--config", config, "--provider", "fixture", "--type", "openai-completions", "--base-url", `http://127.0.0.1:${provider.port}/v1`, "--model", "fixture", "--key", "fixture-only"]);
   const child = spawn(process.execPath, [cli, 'host', 'serve', '--config', config], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   const host = { child, config, stderrText: '', clients: [], stopped: false };
   child.stderr.on('data', bytes => { host.stderrText += bytes; });

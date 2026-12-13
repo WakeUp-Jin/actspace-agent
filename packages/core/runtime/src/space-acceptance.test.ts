@@ -15,6 +15,7 @@ import {
 import { EMPTY_LLM_USAGE, type LlmAdapterDispatchInput } from "@actspace/llm-service";
 import type { ToolPreparedEnvironment } from "@actspace/tool-runtime";
 import { IM_WEBHOOK_SERVICE } from "@actspace/im-webhook";
+import { ServiceSettings } from "@actspace/settings";
 import { SUBSCRIPTION_SERVICE, subscriptionSecretId } from "@actspace/subscription";
 import { SPACE_SERVICE } from "@actspace/space";
 import { SPACE_BOARD_SERVICE } from "@actspace/space-board";
@@ -33,7 +34,7 @@ import {
 import { paginateSessionSummaries } from "@actspace/shared/session-list-page";
 import { createProfileComposition, RUNTIME_PROFILE_IDS } from "./profiles/composition.js";
 import { runtimeCordisConfigPath } from "./config-path.js";
-import { SESSION_RUNTIME_SERVICE } from "./service-keys.js";
+import { AGENT_RUNTIME_SERVICE, SESSION_RUNTIME_SERVICE } from "./service-keys.js";
 import { bootProfileRuntime, resetRuntimeProcessGuardForTest, type BootedRuntimeProfile } from "./startup/boot.js";
 import { createRuntimeHostServices } from "./startup/host-services.js";
 
@@ -152,8 +153,11 @@ async function boot(
 
 const cleanup: string[] = [];
 let booted: BootedRuntimeProfile | undefined;
+let subscriptionSettings: ServiceSettings | undefined;
 afterEach(async () => {
   await booted?.shutdown();
+  await subscriptionSettings?.dispose();
+  subscriptionSettings = undefined;
   booted = undefined;
   resetRuntimeProcessGuardForTest();
   await Promise.all(cleanup.splice(0).map((path) => rm(path, { recursive: true, force: true })));
@@ -220,30 +224,37 @@ it.each(["shutdown", "stop"] as const)("A11: %s while Bash awaits approval prese
   }
   await booted.shutdown();
   booted = undefined;
+  reply = true;
   booted = await boot(dataRoot, workspace, adapter, extras);
   const next = handles(booted.context);
+  // This test uses a headless profile. Run both service startup passes explicitly.
+  await next.spaces.start();
+  await getService(booted.context, AGENT_RUNTIME_SERVICE)!.recoverSessions();
   await next.view.runs.service.waitForIdle(worker);
   const expectedOutcome = action === "shutdown" ? "interrupted" : "stopped";
-  expect((await next.view.runs.service.snapshot(worker)).runs).toMatchObject([{ runId, state: action === "shutdown" ? "interrupted" : "cancelled" }]);
-  await until(async () => (await next.spaces.messages(spaceId)).entries.some(entry => entry.kind === "result"), "the result notice");
+  const recovered = (await next.view.runs.service.snapshot(worker)).runs;
+  expect(recovered).toMatchObject(action === "shutdown"
+    ? [{ runId, state: "interrupted" }, { state: "completed" }]
+    : [{ runId, state: "cancelled" }]);
+  await until(async () => (await next.spaces.messages(spaceId)).entries.some(entry =>
+    entry.kind === "result" && entry.outcome === (action === "shutdown" ? "done" : "stopped")), "the final result notice");
   const results = (await next.spaces.messages(spaceId)).entries.filter(entry => entry.kind === "result");
-  expect(results).toHaveLength(1);
+  expect(results.map(entry => entry.outcome)).toEqual(action === "shutdown" ? ["interrupted", "done"] : ["stopped"]);
   expect(results[0]!.outcome).toBe(expectedOutcome);
   await next.view.runs.service.waitForIdle(detail.space.coordinator.sessionId);
   const coordinatorText = seen.filter(item => item.sessionId === detail.space.coordinator.sessionId).map(item => item.text).join("\n");
   expect(coordinatorText).toContain(action === "shutdown" ? "被打断" : "被用户停下");
   if (action === "shutdown") expect(coordinatorText).not.toContain("被用户停下");
-  expect(seen.filter(item => item.sessionId === worker)).toHaveLength(1);
+  expect(seen.filter(item => item.sessionId === worker)).toHaveLength(recovered.length);
   expect(approvals).toEqual(["bash"]);
   await expect(readFile(marker, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
 
-  reply = true;
   await send(next.spaces, "这是重启后的新信");
   await next.view.runs.service.waitForIdle(worker);
   const runs = (await next.view.runs.service.snapshot(worker)).runs;
-  expect(runs).toHaveLength(2);
-  expect(runs[1]!.state).toBe("completed");
-  expect(seen.filter(item => item.sessionId === worker)).toHaveLength(2);
+  expect(runs).toHaveLength(recovered.length + 1);
+  expect(runs.at(-1)!.state).toBe("completed");
+  expect(seen.filter(item => item.sessionId === worker)).toHaveLength(runs.length);
   expect(approvals).toEqual(["bash"]);
   await expect(readFile(marker, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
 }, 120_000);
@@ -330,13 +341,13 @@ it("items 6, 14, 17: a Space of two global members and a local one stays out of 
   }
   const archivedLocal = (await spaces.get(spaceId))!.members.find((member) => member.agentId === added.agent.id)!;
   expect(archivedLocal.status).toBe("halted"); // 停住：所在 Space 已归档
-  view.runs.configure(plain.sessionId, { ...view.runs.configuration(plain.sessionId), model: PLAIN_MODEL });
+  await view.runs.configure(plain.sessionId, { ...view.runs.configuration(plain.sessionId), model: PLAIN_MODEL });
   await app.submitTask(plain.sessionId, "plain-1", "你好");
   await view.runs.service.waitForIdle(plain.sessionId);
 
   // Restore: the sessions take messages again.
   await spaces.restore(spaceId);
-  view.runs.configure(coordinatorSession, { ...view.runs.configuration(coordinatorSession), model: COORDINATOR_MODEL });
+  await view.runs.configure(coordinatorSession, { ...view.runs.configuration(coordinatorSession), model: COORDINATOR_MODEL });
   await app.submitTask(coordinatorSession, "res-1", "回来了");
   await view.runs.service.waitForIdle(coordinatorSession);
   await spaces.deliver({
@@ -538,7 +549,7 @@ it("items 9, 10: a stopped Worker is woken by the next letter and reads both; af
   await view.runs.service.waitForIdle(worker);
   expect(requests()).toHaveLength(afterSecondFailure); // no wake: the letter waits in the mailbox
   mode = "ok";
-  view.runs.configure(worker, { ...view.runs.configuration(worker), model: WORKER_MODEL });
+  await view.runs.configure(worker, { ...view.runs.configuration(worker), model: WORKER_MODEL });
   await app.submitTask(worker, "user-after-failures", "你好，继续");
   await until(() => requests().length > afterSecondFailure, "the Run after the user's message");
   await view.runs.service.waitForIdle(worker);
@@ -550,23 +561,10 @@ it("items 9, 10: a stopped Worker is woken by the next letter and reads both; af
   await view.runs.service.waitForIdle(worker);
 }, 120_000);
 
-function subscriptionPort(dataRoot: string) {
-  const secrets = new Map<string, string>();
-  return {
-    secrets,
-    port: {
-      dataRoot,
-      secrets: {
-        get: async (id: string) => secrets.get(id),
-        set: async (id: string, value: string) => {
-          secrets.set(id, value);
-        },
-        delete: async (id: string) => {
-          secrets.delete(id);
-        },
-      },
-    },
-  };
+async function subscriptionPort(dataRoot: string) {
+  subscriptionSettings = await ServiceSettings.open(dataRoot, async () => {});
+  const secrets = subscriptionSettings.port("subscription");
+  return { secrets, port: { dataRoot, secrets } };
 }
 
 async function eventLines(file: string): Promise<{ record: { stage?: string; eventId?: string } }[]> {
@@ -578,7 +576,7 @@ async function eventLines(file: string): Promise<{ record: { stage?: string; eve
 
 it("item 12: a webhook with a correct signature is stored in events.jsonl, wakes the coordinator with the untrusted wrapper, and the same event is delivered once", async () => {
   const { dataRoot, workspace } = await fixtureRoot("actspace-space-acc-webhook-");
-  const { secrets, port } = subscriptionPort(dataRoot);
+  const { secrets, port } = await subscriptionPort(dataRoot);
   const seen: Seen[] = [];
   const script: Script = (_request, { text }) => text("收到外部事件");
   booted = await boot(dataRoot, workspace, adapterOf(script, seen), {
@@ -608,7 +606,7 @@ it("item 12: a webhook with a correct signature is stored in events.jsonl, wakes
     replyAllowed: false,
   });
   expect(sub.hasSecret).toBe(true);
-  const secret = secrets.get(subscriptionSecretId("subscription", sub.id))!;
+  const secret = (await secrets.get(subscriptionSecretId("subscription", sub.id)))!;
   expect(secret).toMatch(/^[0-9a-f]{64}$/);
   await until(() => webhook.endpoint(sub.id) !== undefined, "the webhook address");
   const url = webhook.endpoint(sub.id)!;
@@ -655,7 +653,7 @@ it("item 12: a webhook with a correct signature is stored in events.jsonl, wakes
 
 it("item 13: reply_external answers a chat event: pending then sent, and a subscription that does not allow replies refuses", async () => {
   const { dataRoot, workspace } = await fixtureRoot("actspace-space-acc-reply-");
-  const { port } = subscriptionPort(dataRoot);
+  const { port } = await subscriptionPort(dataRoot);
   const seen: Seen[] = [];
   const sent: OutboundReply[] = [];
   const letSend = gate();

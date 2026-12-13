@@ -1,4 +1,4 @@
-import { CONTEXT_TEXTS_SERVICE_ID, type ContextTextsService } from "@actspace/shared";
+import { DEFAULT_AGENT_ID, CONTEXT_TEXTS_SERVICE_ID, type ContextTextsService } from "@actspace/shared";
 import { getService, provideService, requireService, serviceKey, type CordisContext } from "@actspace/cordis-adapter";
 import { TOOL_RUNTIME_SERVICE } from "@actspace/tool-runtime";
 import { publish } from "@actspace/context-assembly";
@@ -7,6 +7,7 @@ import {
   TOOL_SPACE_BOARD_VIEW,
   TOOL_SPACE_ENGINE_AVAILABILITY,
   TOOL_SPACE_REMOTE_PORT,
+  VISITOR_EXECUTORS,
   TOOL_SPACE_ROSTER_VIEW,
   TOOL_SPACE_SERVICE,
   TOOL_SPACE_SESSIONS_VIEW,
@@ -15,6 +16,7 @@ import {
   TOOL_SPACE_TRANSCRIPT_VIEW,
   type ToolSpaceService,
 } from "./service-keys.js";
+import { SERVER_WORKER_TOOL_DEFINITIONS } from "./definitions.js";
 import { TEXTS } from "./texts.js";
 import { registerSpaceTools } from "./tools.js";
 import { createSpaceSource, watchRoster } from "./context.js";
@@ -38,15 +40,24 @@ export function apply(ctx: CordisContext): void {
   const texts = requireService(ctx, serviceKey<ContextTextsService>(CONTEXT_TEXTS_SERVICE_ID), CONSUMER);
   if (!ctx.effect) throw new Error("Space tools plugin requires effect.");
   for (const entry of TEXTS) ctx.effect(() => texts.register(entry), "space-tools.text");
-  // 服务器的 Host 给了 `tool-space-remote` 的端口：Space 成员的工具归它，这里只留 `session_history`（不然同名工具装不上）。
-  const historyOnly = getService(ctx, TOOL_SPACE_REMOTE_PORT) !== undefined;
+  const port = getService(ctx, TOOL_SPACE_REMOTE_PORT);
+  const visitors = () => getService(ctx, VISITOR_EXECUTORS);
+  // One lookup per request and execution. A local membership always wins, including archived Spaces.
   const service: ToolSpaceService = Object.freeze({
     planFor: (sessionId: string) => {
-      if (historyOnly) return spaceToolPlan(undefined, roster.ownerOf(sessionId) !== undefined);
       const header = sessions.getOpen(sessionId)?.header;
-      return header === undefined
-        ? NO_SPACE_TOOLS
-        : spaceToolPlan(header.space, roster.ownerOf(sessionId) !== undefined);
+      if (!header) return NO_SPACE_TOOLS;
+      const owner = roster.ownerOf(sessionId);
+      const owned = owner !== undefined && owner !== DEFAULT_AGENT_ID;
+      const local = spaces.sessionContext(sessionId);
+      if (local) {
+        if (local.spaceId !== header.space?.spaceId || local.role !== header.space.role) return NO_SPACE_TOOLS;
+        return spaceToolPlan(header.space, owned);
+      }
+      const plan = spaceToolPlan(undefined, owned);
+      if (header.space?.role !== "worker" || !port || header.space.binding?.spaceId !== header.space.spaceId || !visitors()?.get("message_agents")) return plan;
+      return { ...plan, active: true, visitor: true, role: header.space.role, spaceId: header.space.spaceId,
+        tools: [...plan.tools, ...SERVER_WORKER_TOOL_DEFINITIONS.map(item => item.name)] };
     },
   });
   const registrations = registerSpaceTools(
@@ -63,7 +74,7 @@ export function apply(ctx: CordisContext): void {
       engineAvailability: () => getService(ctx, TOOL_SPACE_ENGINE_AVAILABILITY),
     },
     (id, variables) => texts.get(id, variables),
-    { historyOnly },
+    { visitors, remote: !!port },
   );
   ctx.effect(
     () => async () => {
@@ -76,7 +87,7 @@ export function apply(ctx: CordisContext): void {
   publish(
     ctx,
     "space",
-    () => createSpaceSource(service, spaces, board, rosterWatch, (id, variables) => texts.get(id, variables), { historyOnly }),
+    () => createSpaceSource(service, spaces, board, rosterWatch, (id, variables) => texts.get(id, variables)),
     ["main", "subagent", "fork"],
   );
   provideService(ctx, TOOL_SPACE_SERVICE, service);

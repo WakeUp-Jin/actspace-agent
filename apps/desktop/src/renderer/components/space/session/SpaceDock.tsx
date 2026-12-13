@@ -1,5 +1,6 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo } from "react";
 import type { ComposerMode, ModelSelectionId } from "@actspace/shared";
+import { sendSpaceMember, setSpaceMemberPermission, stopSpaceMember } from "../../../api/spaces";
 import { useOptionalSessionProjection } from "../../../session";
 import { useSessionLocalState, type SessionLocalState } from "../../../session/session-local-store";
 import type { SessionTranscript } from "../../../session/use-session-transcript";
@@ -7,15 +8,16 @@ import { Composer, type ComposerSendOptions } from "../../Composer";
 import { useSessionDrafts } from "../../composer/composer-context";
 import { userInputHistory } from "../../conversation/turns";
 import type { SideChatRuntimeValue } from "../../right-panel/side-chat/side-chat-runtime";
-import { PermissionModeControl } from "../../workbench/PermissionModeControl";
-import { ApprovalTray } from "../dock/ApprovalTray";
-import { StatusPills } from "../dock/StatusPills";
-import { awaitingElsewhere, useApprovalQueue } from "../dock/use-approval-queue";
+import { PermissionModeControl, type PermissionSave } from "../../workbench/PermissionModeControl";
+import { DockTray } from "../dock/DockTray";
 import { COORD_TAB, tabInfo, type TabKey } from "../model/space-selectors";
 import { useSpaceModel } from "../model/space-store-registry";
+import { isRemoteMember, recordPermissionReceipt, useEffectivePermission } from "../model/remote-member";
 import { viewActions } from "../model/view-store";
 import { hasNarrowInput } from "../roster/engine-agent";
+import { notifySpace } from "../toast/space-toast";
 import { ArchivedBanner } from "./ArchivedBanner";
+import { ServerPlace } from "./ServerMemberHeaderParts";
 import { SpaceStatusRow } from "./SpaceStatusRow";
 import { useSpaceAgentModel } from "./use-space-agent-model";
 
@@ -56,11 +58,24 @@ export function SpaceDock({ spaceId, tabKey, sessionId, runtime, transcript, onS
   const onSelectedSkillsChange = useCallback((skills: string[]) => {
     localStore.update(sessionId, (state) => ({ ...state, composer: { mode: state.composer?.mode ?? mode, selectedSkills: skills } }));
   }, [localStore, sessionId, mode]);
-  const onSend = useCallback((text: string, options: ComposerSendOptions) => {
+  // 远程成员：输入、停止、改权限都由所属 Space 发起调用（带请求号、留调用记录），不直接对对方那条会话说话。
+  const remoteMember = info?.member && isRemoteMember(info.member) ? info.member : null;
+  const remoteAgentId = remoteMember?.agentId;
+  const onSend = useCallback(async (text: string, options: ComposerSendOptions) => {
     onSent();
-    return send(sessionId, text, options);
-  }, [send, sessionId, onSent]);
-  const onAbort = useCallback(() => abort(sessionId), [abort, sessionId]);
+    if (remoteAgentId === undefined) return send(sessionId, text, options);
+    try {
+      await sendSpaceMember(spaceId, remoteAgentId, text, crypto.randomUUID());
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "发送失败，请稍后重试。";
+      notifySpace(message);
+      throw error;
+    }
+  }, [send, sessionId, onSent, remoteAgentId, spaceId]);
+  const onAbort = useCallback(() => {
+    if (remoteAgentId === undefined) return abort(sessionId);
+    void stopSpaceMember(spaceId, remoteAgentId).catch((error: unknown) => notifySpace(error instanceof Error ? error.message : "停止失败，请稍后重试。"));
+  }, [abort, sessionId, remoteAgentId, spaceId]);
   const onModeChange = useCallback((next: ComposerMode) => setMode(sessionId, next), [setMode, sessionId]);
   const openContext = useCallback(() => {
     viewActions.setPanelOpen(true);
@@ -70,16 +85,31 @@ export function SpaceDock({ spaceId, tabKey, sessionId, runtime, transcript, onS
   // 外部引擎成员和服务器成员：没有模型切换，状态行只留本机和权限。
   const isEngine = hasNarrowInput(info?.agentId);
 
-  const queue = useApprovalQueue(spaceId, tabKey);
-  const elsewhere = awaitingElsewhere(queue.items, tabKey);
-  const [trayOpen, setTrayOpen] = useState(false);
+  // 远程成员的权限以服务按版本回的收据为准（托盘点「完全权限」后收紧到的值），不是自己猜的。
+  const effective = useEffectivePermission(info?.member ?? null);
+  const savePermission = useMemo<PermissionSave | undefined>(() => {
+    const binding = remoteMember?.binding;
+    if (!remoteMember || !binding) return undefined;
+    const version = effective?.version ?? remoteMember.permissionVersion ?? 0;
+    return async (next) => {
+      try {
+        const receipt = await setSpaceMemberPermission(spaceId, remoteMember.agentId, next, version);
+        recordPermissionReceipt(binding, receipt);
+        return { ok: true };
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : "保存失败，请稍后重试。" };
+      }
+    };
+  }, [remoteMember, effective?.version, spaceId]);
   const notice = runtime.notice?.sessionId === sessionId ? runtime.notice.text : null;
 
   const permissionControl = mode !== "chat" && snapshot ? (
     <PermissionModeControl
       sessionId={sessionId}
-      mode={snapshot.permissionMode ?? "default"}
+      mode={effective?.mode ?? snapshot.permissionMode ?? "default"}
       disabled={false}
+      {...(savePermission ? { save: savePermission } : {})}
+      settledKey={`${remoteMember?.remote?.connection ?? ""}:${remoteMember?.remote?.version ?? ""}`}
       onChanged={async () => { await projection?.bridge?.refreshRelated(sessionId); }}
     />
   ) : null;
@@ -93,27 +123,10 @@ export function SpaceDock({ spaceId, tabKey, sessionId, runtime, transcript, onS
   const placeholder = isCoordinator
     ? detail.members.length > 0 ? "对协调 Agent 说，它会派给合适的人…" : "说一件事，协调 Agent 会从名册里拉人…"
     : `直接对${info.name}说…`;
-  const showTray = trayOpen && elsewhere.length > 0;
 
   return (
     <div className="shrink-0 pb-3 pt-1">
-      {/* 和输入框同宽（Composer 的 COMPOSER_WRAP_CLASS），托盘和输入框同边；胶囊行自己缩进 12px，和状态行同一条线；和输入框之间留 10px，没有胶囊时整块不占位。 */}
-      <div className="mx-auto flex w-[min(calc(100%_-_var(--conversation-inline-padding)_*_2),var(--conversation-content-width))] flex-col gap-2 pb-2.5 empty:hidden max-[600px]:w-[calc(100%_-_36px)]">
-        {showTray ? (
-          <ApprovalTray
-            items={elsewhere}
-            onView={(item) => viewActions.openTab(spaceId, item.tabKey)}
-            onDecide={(item, decision) => queue.decide(item, decision)}
-          />
-        ) : null}
-        <StatusPills
-          spaceId={spaceId}
-          currentTab={tabKey}
-          awaitingCount={elsewhere.length}
-          trayOpen={showTray}
-          onToggleTray={() => setTrayOpen((open) => !open)}
-        />
-      </div>
+      <DockTray spaceId={spaceId} tabKey={tabKey} />
       <Composer
         surface="followup"
         sessionId={sessionId}
@@ -125,6 +138,7 @@ export function SpaceDock({ spaceId, tabKey, sessionId, runtime, transcript, onS
         statusRow={
           <SpaceStatusRow
             local={!isCoordinator}
+            place={remoteMember ? <ServerPlace member={remoteMember} /> : undefined}
             permissionControl={permissionControl}
             snapshot={sessionRecord?.contextSnapshot ?? null}
             onOpenContext={isEngine ? undefined : openContext}

@@ -1,6 +1,7 @@
 import type { MessageBlock } from "@actspace/shared";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { GenericToolRow } from "../blocks/GenericToolRow";
 import { EditLine } from "../blocks/EditLine";
 import { ToolGroup } from "../blocks/ToolGroup";
 import { UserBubble } from "../blocks/UserBubble";
@@ -14,6 +15,20 @@ it("collapses tools into one line and lists them on tap", async () => {
   expect(line).toHaveAttribute("aria-expanded", "false");
   await userEvent.click(line);
   expect(screen.getByText("/w/a.ts")).toBeVisible();
+});
+
+it("says a denied command was not executed and marks it in the list", async () => {
+  render(<ToolGroup group="bash" blocks={[mk("bash", "d", { command: "printf x > a.txt", status: "denied" })]} />);
+  const line = screen.getByRole("button", { name: "未执行 1 个命令" });
+  expect(screen.queryByText(/执行了/)).toBeNull();
+  await userEvent.click(line);
+  expect(screen.getByText("已拒绝")).toBeVisible();
+  expect(screen.getByText("printf x > a.txt")).toBeVisible();
+});
+
+it("labels a stopped command as cancelled, neither executed nor not executed", () => {
+  render(<ToolGroup group="bash" blocks={[mk("bash", "a", { command: "pwd" }), mk("bash", "c", { command: "sleep 9", status: "cancelled" })]} />);
+  expect(screen.getByRole("button", { name: "执行了 1 个命令，取消 1 个" })).toBeVisible();
 });
 
 it("shows a file edit as one line with counts and no diff", () => {
@@ -41,4 +56,18 @@ it("does not fold a short user message", () => {
 it("shows 思考 and expands the thinking text on tap", async () => {
   render(<ThinkingRow title="x" content={"第一行\n第二行"} running={false} />);
   expect(screen.getByText("思考")).toBeVisible();
+});
+
+it("shows an outcome-unknown command as its own class with an error mark, and a not-started one as not executed", async () => {
+  render(<ToolGroup group="bash" blocks={[mk("bash", "n", { command: "rm a", status: "not-started", notExecuted: true }), mk("bash", "u", { command: "make", status: "outcome-unknown" })]} />);
+  const line = screen.getByRole("button", { name: "未执行 1 个命令，结果未知 1 个" });
+  await userEvent.click(line);
+  expect(screen.getByText("未执行")).toBeVisible();
+  expect(screen.getByText("结果未知")).toBeVisible();
+});
+
+it("never says a non-bash tool with an unknown outcome was done", () => {
+  render(<GenericToolRow block={mk("delete", "x", { filePath: "/w/a.txt", status: "outcome-unknown" })} />);
+  expect(screen.getByText("结果未知")).toBeVisible();
+  expect(screen.queryByText("删除了")).toBeNull();
 });

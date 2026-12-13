@@ -1,8 +1,17 @@
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { desktopPath, homePath } from "@actspace/shared";
-import type { DesktopRuntimeRoots } from "./runtime-v2/host-ports";
-export type AppDataRoots = DesktopRuntimeRoots;
+export type AppDataRoots = {
+  /** 主目录（`~/.actspace`）：产品数据，Runtime 的 `dataRoot`。 */
+  readonly dataRoot: string;
+  /** 桌面端目录（Electron `userData`）：只属于这台电脑上桌面外壳的东西。 */
+  readonly desktopRoot: string;
+  readonly sessionRoot: string;
+  readonly logRoot: string;
+  readonly tmpRoot: string;
+  readonly defaultWorkspaceRoot: string;
+  readonly workspaceRoot: string;
+};
 
 type ReadText = (path: string) => Promise<string>;
 

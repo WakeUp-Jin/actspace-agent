@@ -1,10 +1,14 @@
 import { JsonlSessionStorage } from "@actspace/session-persistence-jsonl";
-import { mkdtemp, rm } from "node:fs/promises";
+import { RestartCandidates } from "../restart-candidates.js";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createCoreCodecRegistry, createSessionHeader, validateSessionEvents } from "@actspace/session-journal";
-import { SessionHandle, SessionStore } from "@actspace/session-persistence";
+import { coreEvent } from "@actspace/shared/runtime-v2";
+import { applySessionRecovery, SessionHandle, SessionStore } from "@actspace/session-persistence";
+import { AgentScope } from "@actspace/scope";
+import { AgentService } from "../service.js";
 import { TaskLedger } from "../task-ledger.js";
 import { taskCodecs, TASK_EVENT, RUN_EVENT, QUEUE_EVENT, QUEUE_RETURN_EVENT, eventCandidate } from "../task-events.js";
 import { projectTasks } from "../task-projection.js";
@@ -13,14 +17,16 @@ const resources: Array<() => Promise<unknown>> = [];
 afterEach(async () => { for (const dispose of resources.splice(0).reverse()) await dispose(); });
 function registry() { const codecs = createCoreCodecRegistry(); for (const codec of taskCodecs) codecs.register(codec); return codecs; }
 function header(sessionId: string) { return { sessionId, createdAt: "2026-10-03T00:00:00.000Z", lineage: null, createdWith: { profileId: "test", runtimeContractVersion: "1", manifestDigest: "test", plugins: [], codecSetDigest: registry().digest } }; }
-async function fixture() {
+async function fixture(track = false) {
   const root = await mkdtemp(join(tmpdir(), "actspace-tasks-"));
   resources.push(() => rm(root, { recursive: true, force: true }));
   const store = new SessionStore({ registry: registry() }, new JsonlSessionStorage({ dataRoot: root, runtimeId: "test", registry: registry() }));
+  const candidates = new RestartCandidates(root);
+  if (track) await candidates.install(store);
   const session = await store.create(header("tasks"));
   resources.push(() => session.close());
   const ledger = await TaskLedger.open(session);
-  return { store, session, ledger };
+  return { store, session, ledger, candidates, root };
 }
 const harness = { harnessId: "main", generationId: "generation-1", revision: 1 };
 function gate() { let resolve!: () => void; const promise = new Promise<void>(done => { resolve = done; }); return { promise, resolve }; }
@@ -301,12 +307,14 @@ it("lets withdrawal win before claim without creating a replacement task", async
 });
 
 it("recovers a compact operation without creating a Run or replaying it", async () => {
-  const { ledger, session } = await fixture();
+  const { ledger, session, candidates } = await fixture(true);
   const receipt = await ledger.submit("compact", "/compact");
   await ledger.startOperation(receipt.task.taskId);
   expect(ledger.snapshot().runs).toEqual([]);
   expect(ledger.snapshot().tasks[0].state).toBe("claimed");
+  expect(candidates.has("tasks")).toBe(true);
   const recovered = await TaskLedger.open(session);
+  expect(candidates.has("tasks")).toBe(false);
   expect(recovered.snapshot()).toMatchObject({ paused: true, tasks: [{ state: "interrupted", runId: null }], runs: [] });
 });
 
@@ -320,4 +328,254 @@ it("persists and validates the optional Harness commit while retaining old run r
   const reopened = await store.open("tasks"); resources.push(() => reopened.close());
   const recovered = await TaskLedger.open(reopened);
   expect(recovered.snapshot().runs[0]?.harness).toMatchObject({ commit: "abc123" });
+});
+
+describe("service restart with a durable queue", () => {
+  const memory = () => SessionHandle.createEphemeral({ header: createSessionHeader(header("tasks")), registry: registry() });
+  async function prefix(source: SessionHandle, count: number) {
+    const session = memory();
+    const events = source.journal.events.slice(0, count);
+    if (events.length) await session.appendMany(events);
+    const ledger = await TaskLedger.open(session);
+    await ledger.restart();
+    const again = await TaskLedger.open(session);
+    await again.restart();
+    return again;
+  }
+
+  it("repairs every accept/start/claim/message prefix once, including steering", async () => {
+    const session = memory(), ledger = await TaskLedger.open(session);
+    const first = (await ledger.submit("a", "ORIGINAL")).task;
+    await ledger.start(first.taskId, "run1", harness, {});
+    const extra = (await ledger.submit("b", "EXTRA")).task;
+    await ledger.designate(extra.taskId, "run1", ledger.snapshot().revision);
+    await ledger.claimSupplement("run1");
+    for (let n = 1; n <= session.journal.events.length; n++) {
+      const restored = await prefix(session, n);
+      for (const task of [first, extra]) {
+        if (task.acceptedSeq >= n) continue;
+        const current = restored.submission(task.submissionId)!;
+        const duplicate = await restored.submit(task.submissionId, task.content);
+        expect(duplicate.task).toEqual(current);
+        const messages = restored.session.journal.events.filter(event => event.type === "user/message" &&
+          Reflect.get(Object(event.data), "messageId") === task.taskId);
+        expect(messages, "cut " + n).toHaveLength(current.state === "pending" ? 0 : 1);
+        if (current.state === "pending") expect(restored.snapshot().queue).toContain(task.taskId);
+        else expect(messages[0].data).toMatchObject({ content: task.content });
+      }
+    }
+  });
+
+  it.each(["failed", "completed", "interrupted"] as const)("repairs a torn %s before notice withdrawal without losing ordinary mail", async outcome => {
+    const session = memory(), ledger = await TaskLedger.open(session);
+    await ledger.start((await ledger.submit("a", "first")).task.taskId, "original", harness, {});
+    const attempts = outcome === "interrupted" ? 3 : 1;
+    for (let i = 1; i <= attempts; i++) {
+      await ledger.finish(i === 1 ? "original" : `retry-${i - 1}`, "interrupted");
+      await ledger.restart();
+      await ledger.start(ledger.snapshot().queue[0], `retry-${i}`, harness, {});
+    }
+    await session.append(coreEvent("agent/inbox/spliced", { operation: "enqueue", messageId: "later",
+      source: "task_notification", target: "next-step", content: "result" }));
+    await ledger.finish(`retry-${attempts}`, outcome);
+    const finish = session.journal.events.filter(event => event.type === RUN_EVENT).at(-1)!;
+    for (let n = finish.seq + 1; n <= session.lastSeq + 1; n++) {
+      const restored = await prefix(session, n);
+      expect(restored.session.journal.validation.relations.pendingInboxMessageIds).toEqual(["later"]);
+      expect(restored.session.journal.events.filter(e => e.type === "agent/inbox/spliced" &&
+        Reflect.get(Object(e.data), "operation") === "discard")).toHaveLength(attempts);
+    }
+  });
+
+  it("counts each restart start even when every following claim is torn", async () => {
+    for (let cuts = 0; cuts < 8; cuts++) {
+      let ledger = await TaskLedger.open(memory());
+      await ledger.start((await ledger.submit("a", "ORIGINAL")).task.taskId, "run1", harness, {});
+      for (let i = 1; i <= 3; i++) {
+        const previous = ledger.session.journal.events.length;
+        ledger = await prefix(ledger.session, previous);
+        const count = ledger.session.journal.events.length;
+        for (let n = previous; n <= count; n++) {
+          const partial = await prefix(ledger.session, n);
+          expect(partial.snapshot().queue).toHaveLength(1);
+          expect(partial.session.journal.events.filter(e => e.type === "agent/inbox/spliced")).toHaveLength(i);
+        }
+        await ledger.start(ledger.snapshot().queue[0], "restart-run-" + i, harness, {});
+        if (cuts & (1 << (i - 1))) ledger = await prefix(ledger.session, count + 1);
+      }
+      const final = await prefix(ledger.session, ledger.session.journal.events.length);
+      expect(final.snapshot()).toMatchObject({ paused: true, queue: [] });
+      expect(final.session.journal.events.filter(e => e.type === TASK_EVENT && Reflect.get(Object(e.data), "op") === "restart")
+        .map(e => Reflect.get(Object(e.data), "attempt"))).toEqual([1, 2, 3]);
+    }
+  });
+  async function reopen(store: SessionStore, old: SessionHandle) {
+    await old.close();
+    const session = await store.open("tasks");
+    resources.push(() => session.close());
+    const ledger = await TaskLedger.open(session);
+    await ledger.restart();
+    return ledger;
+  }
+
+  it.each(["before", "after"] as const)("retires a continuation when expiry %s acquisition is torn at operation-start", async timing => {
+    const source = memory(), ledger = await TaskLedger.open(source);
+    const { task } = await ledger.submit("first", "input");
+    await ledger.start(task.taskId, "base", harness, {});
+    await ledger.finish("base", "interrupted");
+    await ledger.restart();
+    let acquired = false;
+    const service = new AgentService({
+      openSession: async () => source, harnessId: () => "main",
+      readConfiguration: () => ({ mode: "agent", deadline: timing === "after" && !acquired ? Date.now() + 60_000 : 0 }),
+      acquire: async () => {
+        acquired = true;
+        return { ...harness, scope: new AgentScope("expiry"), context: {}, getService: () => undefined, release: async () => {} };
+      },
+    });
+    try {
+      await service.recoverSession("tasks");
+      await service.waitForIdle("tasks");
+    } finally { await service.dispose(); }
+    expect(acquired).toBe(timing === "after");
+    const cut = source.journal.events.findIndex(e => e.type === TASK_EVENT && Reflect.get(Object(e.data), "op") === "operation-start");
+    expect(cut).toBeGreaterThan(0);
+    const { session, store, candidates, root } = await fixture(true);
+    await session.appendMany(source.journal.events.slice(0, cut + 1));
+    await session.flush();
+    expect(candidates.has("tasks")).toBe(true);
+    let current = session;
+    for (let i = 0; i < 3; i++) {
+      const restored = await reopen(store, current);
+      current = restored.session;
+      expect(restored.snapshot().tasks[1]).toMatchObject({ state: "interrupted", runId: null });
+      expect(restored.snapshot().queue).toEqual([]);
+      expect(current.journal.validation.relations.pendingInboxMessageIds).toEqual([]);
+      expect(current.journal.events.filter(e => e.type === "agent/inbox/spliced").map(e => e.data)).toEqual([
+        expect.objectContaining({ operation: "enqueue", messageId: "notice:base" }),
+        expect.objectContaining({ operation: "discard", messageId: "notice:base" }),
+      ]);
+      expect(candidates.has("tasks")).toBe(false);
+    }
+    const reloaded = new RestartCandidates(root);
+    await reloaded.install(store);
+    expect(reloaded.ids()).toEqual([]);
+  });
+
+  it("keeps other continuations and ordinary mail through a torn operation and a second crash during recovery", async () => {
+    const { ledger, session, candidates, store } = await fixture(true);
+    await ledger.start((await ledger.submit("a", "A")).task.taskId, "a", harness, {});
+    await ledger.finish("a", "interrupted");
+    await ledger.restart();
+    const a = ledger.snapshot().queue[0];
+    const b = (await ledger.submit("b", "B")).task.taskId;
+    await ledger.move(b, a, ledger.snapshot().revision);
+    await ledger.start(b, "b", harness, {});
+    await ledger.finish("b", "interrupted");
+    await ledger.restart();
+    const waiting = ledger.snapshot().queue[0];
+    await session.append(coreEvent("agent/inbox/spliced", { operation: "enqueue", messageId: "notice:ordinary",
+      source: "agent_message", senderId: "member", target: "next-step", content: "hello" }));
+    await ledger.move(a, waiting, ledger.snapshot().revision);
+    await ledger.startOperation(a);
+    const cut = session.lastSeq + 1;
+    const restored = await reopen(store, session);
+    expect(candidates.has("tasks")).toBe(true);
+    for (let n = cut; n <= restored.session.lastSeq + 1; n++) {
+      const again = await prefix(restored.session, n);
+      expect(again.snapshot().queue).toEqual([waiting]);
+      expect(again.session.journal.validation.relations.pendingInboxMessageIds).toEqual(["notice:b", "notice:ordinary"]);
+      expect(again.session.journal.claimableInboxMessageIds("next-step")).toEqual(["notice:ordinary"]);
+    }
+  });
+
+  it("resumes ahead of a nonempty queue, deduplicates notices, and stops at three actual starts", async () => {
+    const { store, ledger, candidates } = await fixture(true);
+    const original = await ledger.submit("a", "first");
+    expect(candidates.ids()).toEqual(["tasks"]);
+    await ledger.start(original.task.taskId, "initial", harness, { model: "a" });
+    const waiting = await ledger.submit("b","second");
+    let current = ledger;
+    for (let i = 1; i <= 3; i++) {
+      const prior = current.snapshot().runs.at(-1)!;
+      current = await reopen(store, current.session);
+      const next = current.snapshot().queue[0];
+      expect(current.snapshot().queue).toEqual([next, waiting.task.taskId]);
+      expect(current.snapshot().tasks.find(t => t.taskId === next)).toMatchObject({
+        continuationOf: prior.taskId, content: { kind: "background-wake" }, submissionId: "restart:" + prior.runId,
+      });
+      current = await reopen(store, current.session);
+      expect(current.snapshot().queue).toEqual([next, waiting.task.taskId]);
+      expect(current.session.journal.events.filter(e => e.type === "agent/inbox/spliced")).toHaveLength(i);
+      await current.start(next, "continue-" + i, harness, {});
+    }
+    current = await reopen(store, current.session);
+    expect(current.snapshot()).toMatchObject({ paused: true, queue: [waiting.task.taskId] });
+    const mail = current.session.journal.events.filter(e => e.type === "agent/inbox/spliced");
+    const notices = ["notice:initial", "notice:continue-1", "notice:continue-2"];
+    expect(mail.map(e => [Reflect.get(Object(e.data), "operation"), Reflect.get(Object(e.data), "messageId")])).toEqual([
+      ...notices.map(id => ["enqueue", id]), ...notices.map(id => ["discard", id]),
+    ]);
+    expect(current.session.journal.validation.relations.pendingInboxMessageIds).toEqual([]);
+  });
+  it.each(["stop","pause","failed","interrupted","queued"] as const)("preserves %s on disk", async kind => {
+    const { ledger, store } = await fixture(true);
+    const task = await ledger.submit("a", "input");
+    if (kind !== "queued") await ledger.start(task.task.taskId, "one", harness, {});
+    if (kind === "stop") await ledger.stop(task.task.taskId,"one");
+    if (kind === "pause") await ledger.pause();
+    if (kind === "failed" || kind === "interrupted") await ledger.finish("one",kind);
+    const next = await reopen(store, ledger.session);
+    expect(next.snapshot().paused).toBe(!["queued","interrupted"].includes(kind));
+    expect(next.snapshot().tasks.filter(t => t.continuationOf === task.task.taskId)).toHaveLength(["pause","interrupted"].includes(kind) ? 1 : 0);
+    if (kind === "queued") expect(next.snapshot().queue).toEqual([task.task.taskId]);
+  });
+  it("reports dispatch evidence to the model without automatically replaying either call", async () => {
+    const { ledger, store } = await fixture(true);
+    const task = await ledger.submit("a", "input");
+    await ledger.start(task.task.taskId, "first", harness, {});
+    const session = ledger.session;
+    const turn = { turnId: "turn", agentRunId: "first" };
+    const step = { ...turn, stepId: "step" };
+    const request = { ...step, requestId: "request", pluginId: "tools" };
+    await session.append(coreEvent("turn/start", { ...turn, mode: "agent", modeRevision: 0 }));
+    await session.append(coreEvent("step/start", { ...step, stepIndex: 0 }));
+    await session.append(coreEvent("tool/call", { ...request, callId: "one", name: "bash", args: { command: "pnpm test" } }));
+    await session.append(coreEvent("tool-workflow/run-start", { callId: "one", name: "bash", pluginId: request.pluginId,
+      registrationId: "bash", definitionVersion: 1, definitionDigest: "test" }));
+    await session.append(coreEvent("tool/call", { ...request, callId: "two", name: "edit", args: { path: "src/a.ts" } }));
+    await session.flush();
+    await session.close();
+    const reopened = await store.open("tasks");
+    resources.push(() => reopened.close());
+    await applySessionRecovery(reopened);
+    const next = await TaskLedger.open(reopened);
+    await next.restart();
+    const notices = reopened.journal.events.filter(e => e.type === "agent/inbox/spliced");
+    expect(notices).toHaveLength(1);
+    expect(notices[0].data).toMatchObject({ content: expect.stringContaining("bash（pnpm test）已开始，结果未知") });
+    expect(notices[0].data).toMatchObject({ content: expect.stringContaining("edit（src/a.ts）没有执行") });
+    expect(reopened.journal.events.filter(e => e.type === "tool/call")).toHaveLength(2);
+  });
+
+  it("rebuilds corrupt candidates, then drops a completed task only after flushing finish", async () => {
+    const { ledger, root, store } = await fixture(true);
+    const task = await ledger.submit("a", "input");
+    await ledger.session.close();
+    await writeFile(join(root, "run", "restart-candidates.json"), "{");
+    const candidates = new RestartCandidates(root);
+    await candidates.install(store);
+    expect(candidates.ids()).toEqual(["tasks"]);
+    const session = await store.open("tasks");
+    resources.push(() => session.close());
+    const next = await TaskLedger.open(session);
+    await next.restart();
+    await next.start(task.task.taskId,"one",harness,{});
+    expect(candidates.has("tasks")).toBe(true);
+    await next.finish("one","completed");
+    expect(candidates.ids()).toEqual([]);
+    const cold = new RestartCandidates(root);
+    await cold.install(store);
+    expect(cold.ids()).toEqual([]);
+  });
 });

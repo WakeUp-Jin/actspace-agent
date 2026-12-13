@@ -9,6 +9,14 @@ const context = async (previousRunStartedAt?: string) => { const dir = await tem
 const session = (sessionId: string, updatedAt: string, harnessEngineer?: { runId: string }) => ({ sessionId, updatedAt, ...(harnessEngineer ? { harnessEngineer } : {}) }) as never;
 
 describe("input sources", () => {
+  it("counts the default Agent once in the base inventory",()=>{
+    const main = {sessionId:"primary",ownerAgentId:"agt_main"};
+    const other = {sessionId:"other",ownerAgentId:"other"};
+    const sessions=[main,other] as Parameters<typeof sessionsOfTarget>[0];
+    expect(sessionsOfTarget(sessions,undefined)).toEqual([main]);
+    expect(sessionsOfTarget(sessions,"agt_main")).toEqual([main]);
+    expect(sessionsOfTarget(sessions,"other")).toEqual([other]);
+  });
   it("sessions: backfills the transcripts, writes the inventory without the engineer's own sessions, counts the new ones", async () => {
     const written: unknown[][] = [];
     const source = sessionsSource({

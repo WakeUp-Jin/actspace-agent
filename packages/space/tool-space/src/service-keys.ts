@@ -32,6 +32,7 @@ export const TOOL_SPACE_SPACE_VIEW =
       /** 协调 Agent 把电脑上的文件发给服务器成员，返回服务器上的路径。 */
       sendFileToServer(input: {
         readonly sessionId: string;
+        readonly deliveryId?: string;
         readonly path: string;
         readonly to: string;
         readonly description?: string;
@@ -73,9 +74,8 @@ export type EngineAvailabilityService = {
 };
 export const TOOL_SPACE_ENGINE_AVAILABILITY = serviceKey<EngineAvailabilityService>("external-engine.availability");
 
-/**
- * 服务器的 Host 给 `tool-space-remote` 的端口（id 和 `@actspace/tool-space-remote` 的 `SPACE_REMOTE_HOST_PORT_ID` 是同一个，测试核对）。
- * 这里只看有没有：有就说明这是服务器，Space 成员的四个工具由 `tool-space-remote` 提供，本插件只留 `session_history`。
- */
 export const TOOL_SPACE_REMOTE_PORT_ID = "actspace.host.space-remote" as const;
-export const TOOL_SPACE_REMOTE_PORT = serviceKey<unknown>(TOOL_SPACE_REMOTE_PORT_ID);
+export const TOOL_SPACE_REMOTE_PORT = serviceKey<{
+  online(pairingId: string): boolean;
+}>(TOOL_SPACE_REMOTE_PORT_ID);
+export const VISITOR_EXECUTORS = serviceKey<{ get(name: string): import("@actspace/tool-runtime").ToolExecutor | undefined }>("tools.space.visitors");

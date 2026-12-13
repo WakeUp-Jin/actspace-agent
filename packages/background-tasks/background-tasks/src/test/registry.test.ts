@@ -110,6 +110,17 @@ describe("BackgroundTaskRegistry", () => {
     expect(first.inbox().pending()).toEqual([]);
   });
 
+  it("finishes a lost task without repeating a notice already written before a crash", async () => {
+    const first = setup("parent");
+    await first.registry.register(source("bash_8"));
+    const session = first.sessions.get("parent")!;
+    await first.inbox().enqueue("lost", { taskId: "bash_8", kind: "bash", title: "fixture", status: "lost" });
+    const second = new BackgroundTaskRegistry({ openSession: async () => session, wake: () => undefined });
+    await second.reconcile(session);
+    expect(first.inbox().pending()).toHaveLength(1);
+    expect(first.facts().at(-1)).toMatchObject({ op: "settle", taskId: "bash_8", status: "lost" });
+  });
+
   it("marks tasks from an earlier process as lost without waking", async () => {
     const first = setup("parent");
     await first.registry.register(source("bash_9"));

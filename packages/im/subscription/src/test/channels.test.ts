@@ -1,4 +1,4 @@
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { SubscriptionRecord } from "@actspace/shared";
@@ -144,8 +144,7 @@ describe("channel save and managed subscriptions (V1-07 第 4、5 节)", () => {
       expect(f.secretValues.get(key)).toBe("app-secret");
       await expect(f.service.saveChannel({ id: channel.id, kind: "feishu", config: bot.config, secret: "", spaceId: "spc_one" })).rejects.toThrow();
       expect(f.secretValues.get(key)).toBe("app-secret");
-      const file = join(f.dataRoot, "plugins/subscription/state.json");
-      await rm(file); await mkdir(file);
+      vi.spyOn(f.secrets, "writeConfig").mockRejectedValueOnce(new Error("disk full"));
       await expect(f.service.saveChannel({ id: channel.id, kind: "feishu", config: bot.config, secret: "replacement", spaceId: "spc_one" })).rejects.toThrow();
       expect(f.secretValues.get(key)).toBe("app-secret");
     } finally { await f.cleanup(); }
@@ -219,7 +218,7 @@ describe("forgetSpace and startup alignment (V1-07 第 4.3 节)", () => {
       expect(after).toMatchObject({ id: channel.id, spaceId: "spc_one", routes: { chat_b: "spc_three" } });
       expect((await f.service.list("spc_one"))[0]!.filter.excludeChats).toEqual(["chat_b"]);
       expect((await f.service.list("spc_three"))[0]!.filter.chats).toEqual(["chat_b"]);
-      await expect(readFile(join(f.dataRoot, "spaces/spc_two/subscriptions.json"))).rejects.toMatchObject({ code: "ENOENT" });
+      expect(await f.secrets.readConfig("spc_two")).toBeUndefined();
     } finally { await f.cleanup(); }
   });
 
@@ -229,9 +228,8 @@ describe("forgetSpace and startup alignment (V1-07 第 4.3 节)", () => {
       f.service.registerSource(feishu().registration);
       const channel = await f.service.saveChannel({ ...bot, spaceId: "spc_one", routes: { chat_a: "spc_two" } });
       await f.service.dispose();
-      const path = join(f.dataRoot, "spaces/spc_two/subscriptions.json");
-      const data = JSON.parse(await readFile(path, "utf8")) as { subscriptions: SubscriptionRecord[] };
-      await writeFile(path, JSON.stringify({ ...data, subscriptions: [] }));
+      const data = await f.secrets.readConfig("spc_two") as { subscriptions: SubscriptionRecord[] };
+      await f.secrets.writeConfig("spc_two", { ...data, subscriptions: [] });
       next = createSubscriptionService(f.options);
       const source = feishu(); next.registerSource(source.registration);
       await next.open();
@@ -248,7 +246,7 @@ describe("forgetSpace and startup alignment (V1-07 第 4.3 节)", () => {
       f.service.registerSource(feishu().registration);
       await f.service.saveChannel({ ...bot, spaceId: "spc_one", routes: { chat_a: "spc_two" } });
       await f.service.dispose();
-      await writeFile(join(f.dataRoot, "spaces/spc_one/subscriptions.json"), JSON.stringify({ schemaVersion: 1, archived: false, subscriptions: [], proposals: [] }));
+      await f.secrets.writeConfig("spc_one", { schemaVersion: 1, archived: false, subscriptions: [], proposals: [] });
       next = createSubscriptionService(f.options);
       await next.open();
       expect(await next.list("spc_one")).toEqual([]);
@@ -259,62 +257,38 @@ describe("forgetSpace and startup alignment (V1-07 第 4.3 节)", () => {
   });
 });
 
-describe("one-time migration of old data (V1-07 第 9 节)", () => {
-  const now = "2026-12-04T00:00:00.000Z";
-  const legacySub = (id: string, source: string, account?: string): SubscriptionRecord => ({ id, spaceId: "spc_one", name: id, source, ...(account ? { account } : {}), filter: { chats: ["x"] }, replyAllowed: true, enabled: true, hasSecret: false, createdAt: now, createdBy: "user" });
-  const proposal = (id: string, source: string, status: "pending" | "approved") => ({ id, spaceId: "spc_one", source, reason: "r", proposedAt: now, status });
-
-  it("drops old channel subscriptions and pending channel proposals, keeps accounts (idle) and the other kinds, and runs only once", async () => {
-    const f = await fixture(); let next: ReturnType<typeof createSubscriptionService> | undefined; let third: ReturnType<typeof createSubscriptionService> | undefined;
+describe("startup never migrates subscriptions", () => {
+  it("leaves old files and credentials intact on open and source registration", async () => {
+    const f = await fixture();
+    const next = createSubscriptionService(f.options);
     try {
       await f.service.dispose();
-      await mkdir(join(f.dataRoot, "plugins/subscription"), { recursive: true });
-      await writeFile(join(f.dataRoot, "plugins/subscription/state.json"), JSON.stringify({
-        schemaVersion: 1, sourceState: {},
-        accounts: [{ id: "acc_old", kind: "feishu", name: "旧飞书", config: { appId: "cli_old" }, hasSecret: true, createdAt: now, updatedAt: now }],
-      }));
-      f.secretValues.set(subscriptionSecretId("account", "acc_old"), "old-secret");
+      const legacy = join(f.dataRoot, "spaces/spc_one/subscriptions.json");
       await mkdir(join(f.dataRoot, "spaces/spc_one"), { recursive: true });
-      await writeFile(join(f.dataRoot, "spaces/spc_one/subscriptions.json"), JSON.stringify({
-        schemaVersion: 1, archived: false,
-        subscriptions: [legacySub("sub_old_feishu", "feishu", "acc_old"), legacySub("sub_hook", "hook")],
-        proposals: [proposal("prp_feishu", "feishu", "pending"), proposal("prp_hook", "hook", "pending"), proposal("prp_done", "feishu", "approved")],
-      }));
-      next = createSubscriptionService(f.options);
-      next.registerSource(feishu().registration); next.registerSource(fakeSource("hook").registration);
+      const bytes = JSON.stringify({ schemaVersion: 1, subscriptions: [{ id: "old", account: "old" }], proposals: [] });
+      await writeFile(legacy, bytes);
+      f.secretValues.set(subscriptionSecretId("subscription", "old"), "sentinel");
+      next.registerSource(feishu().registration);
       await next.open();
-      expect((await next.list("spc_one")).map(sub => sub.id)).toEqual(["sub_hook"]);
-      expect((await next.listProposals("spc_one")).map(item => item.id)).toEqual(["prp_hook", "prp_done"]);
-      const [channel] = await next.listChannels();
-      expect(channel).toMatchObject({ id: "acc_old", name: "旧飞书", routes: {}, filter: {}, replyAllowed: true, hasSecret: true, status: { state: "idle" } });
-      expect(channel).not.toHaveProperty("spaceId");
-      expect(f.secretValues.get(subscriptionSecretId("account", "acc_old"))).toBe("old-secret");
-      expect(JSON.parse(await readFile(join(f.dataRoot, "plugins/subscription/state.json"), "utf8")).channelsMigrated).toBe(true);
-      await next.dispose();
-      // The marker is what stops a second run: an account-bearing subscription put back by hand survives the next start.
-      const path = join(f.dataRoot, "spaces/spc_one/subscriptions.json");
-      const file = JSON.parse(await readFile(path, "utf8")) as { subscriptions: SubscriptionRecord[] };
-      await writeFile(path, JSON.stringify({ ...file, subscriptions: [...file.subscriptions, legacySub("sub_again", "feishu", "acc_old")] }));
-      third = createSubscriptionService(f.options); third.registerSource(feishu().registration); third.registerSource(fakeSource("hook").registration);
-      await third.open();
-      expect((await third.list("spc_one")).map(sub => sub.id)).toEqual(["sub_hook", "sub_again"]);
-    } finally { await next?.dispose(); await third?.dispose(); await f.cleanup(); }
+      expect(await next.list("spc_one")).toEqual([]);
+      expect(await readFile(legacy, "utf8")).toBe(bytes);
+      expect(f.secretValues.get(subscriptionSecretId("subscription", "old"))).toBe("sentinel");
+      expect(await f.secrets.readConfig("global")).toBeUndefined();
+    } finally { await next.dispose(); await f.cleanup(); }
   });
-
-  it("clears a pending channel proposal that had no old subscription once its source registers, but never touches non-channel proposals", async () => {
-    const f = await fixture(); let next: ReturnType<typeof createSubscriptionService> | undefined;
+  it("keeps pending proposals when channel sources register", async () => {
+    const f = await fixture();
+    const next = createSubscriptionService(f.options);
     try {
       await f.service.dispose();
       await mkdir(join(f.dataRoot, "spaces/spc_one"), { recursive: true });
-      await writeFile(join(f.dataRoot, "spaces/spc_one/subscriptions.json"), JSON.stringify({
-        schemaVersion: 1, archived: false, subscriptions: [], proposals: [proposal("prp_feishu", "feishu", "pending"), proposal("prp_hook", "hook", "pending")],
-      }));
-      next = createSubscriptionService(f.options);
+      const proposals = ["feishu", "hook"].map(source => ({ source, id: source, status: "pending" }));
+      await f.secrets.writeConfig("spc_one", { schemaVersion: 1, archived: false, subscriptions: [], proposals });
       await next.open();
-      expect(await next.listProposals("spc_one")).toHaveLength(2);
-      next.registerSource(feishu().registration); next.registerSource(fakeSource("hook").registration);
-      expect((await next.listProposals("spc_one")).map(item => item.id)).toEqual(["prp_hook"]);
-    } finally { await next?.dispose(); await f.cleanup(); }
+      next.registerSource(feishu().registration);
+      next.registerSource(fakeSource("hook").registration);
+      expect(await next.listProposals("spc_one")).toEqual(proposals);
+    } finally { await next.dispose(); await f.cleanup(); }
   });
 });
 

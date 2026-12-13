@@ -1,6 +1,6 @@
 import { ClaudeProcess, claudeModels } from "./claude.js";
 import { CodexProcess } from "./codex.js";
-import { detectEngine } from "./detect.js";
+import { detectEngine, detectEngineCapabilities } from "./detect.js";
 import { firstLine, record, withTimeout } from "./process.js";
 import type { CodexModelResponse } from "./protocol.js";
 import {
@@ -11,7 +11,7 @@ import {
   type EngineStartOptions,
 } from "./types.js";
 export * from "./types.js";
-export { createEngineDetector, detectEngine, type EngineDetector } from "./detect.js";
+export { createEngineDetector, detectEngine, detectEngineCapabilities, type EngineDetector } from "./detect.js";
 export { claudeRecordPath } from "./claude.js";
 
 export async function startEngine(engine: EngineId, opts: EngineStartOptions): Promise<EngineProcess> {
@@ -104,4 +104,16 @@ async function codexModels(opts: { env?: NodeJS.ProcessEnv }): Promise<readonly 
     cancelled = true;
     if (driver) await driver.abortStart();
   }
+}
+
+import { install, choice, type Registry } from "@actspace/host-methods";
+export function registerEngineMethods(registry: Registry, engineRunnable: (engine: EngineId) => Promise<boolean>) {
+  const schema = {engine:choice("claude-code","codex")};
+  return install(registry,on=>{
+    on("engines.detect",schema,({engine})=>detectEngineCapabilities(engine,{engineRunnable}));
+    on("engines.models",schema,async ({engine})=>{
+      try { return (await listModels(engine)).map(({id,label,efforts,defaultEffort})=>({id,label,efforts:[...efforts],defaultEffort})); }
+      catch { return []; }
+    });
+  });
 }

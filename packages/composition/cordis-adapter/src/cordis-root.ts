@@ -4,6 +4,22 @@ import type { CordisActivationScope, CordisContext, CordisEntryFact, CordisLifec
 import { getService, serviceKey } from "./service-access.js";
 import type { JsonValue } from "./plugin-contract.js";
 
+/** The caller must keep its writer lease and stop trying other compositions. */
+export class StartupCleanupError extends AggregateError {
+  constructor(startup: unknown, failures: readonly unknown[]) {
+    super([startup, ...failures], "Startup cleanup failed", { cause: startup });
+    this.name = "StartupCleanupError";
+  }
+}
+
+export async function cleanupFailedStartup(startup: unknown, disposers: readonly (() => unknown)[]) {
+  const failures: unknown[] = [];
+  for (const dispose of disposers) {
+    try { await dispose(); } catch (error) { failures.push(error); }
+  }
+  if (failures.length) throw new StartupCleanupError(startup, failures);
+}
+
 export async function createCordisRoot(): Promise<CordisRootHandle> {
   return createCordisLoaderRootWithLoader(loadCordisRuntimeModules);
 }
@@ -49,7 +65,7 @@ export async function createCordisRootFromConfig(absoluteConfigPath: string): Pr
     if (!settlement.settled) throw new Error(`Cordis settlement pending: ${settlement.pendingServices.join(", ")}`);
     return root;
   } catch (error) {
-    await root.dispose();
+    await cleanupFailedStartup(error, [() => root.dispose()]);
     throw error;
   }
 }
@@ -104,13 +120,20 @@ function stateName(state: number | undefined): CordisEntryFact["state"] { if (st
 export async function createCordisLoaderRootWithLoader(load: () => Promise<CordisRuntimeModules>): Promise<CordisRootHandle> {
   const modules = await load(); validateRuntimeModules(modules);
   const context = new modules.cordis.Context();
-  context.baseUrl = new URL("./", import.meta.url).href;
-  await context.plugin(modules.loader.default, { baseUrl: context.baseUrl });
-  await context.plugin(modules.timer.default);
-  const loader = getService(context, CORDIS_LOADER);
-  if (loader === undefined) { await disposeContext(context); throw new Error("Cordis Loader service was not published."); }
-  loader.builtins.include = modules.include.default;
-  loader.builtins.group = modules.group.default;
+  let loader: CordisLoaderLike;
+  try {
+    context.baseUrl = new URL("./", import.meta.url).href;
+    await context.plugin(modules.loader.default, { baseUrl: context.baseUrl });
+    await context.plugin(modules.timer.default);
+    const published = getService(context, CORDIS_LOADER);
+    if (published === undefined) throw new Error("Cordis Loader service was not published.");
+    loader = published;
+    loader.builtins.include = modules.include.default;
+    loader.builtins.group = modules.group.default;
+  } catch (error) {
+    await cleanupFailedStartup(error, [() => disposeContext(context)]);
+    throw error;
+  }
   const mounted: string[] = []; const provided = new Map<string, readonly string[]>(); const failures = new Map<string, string>(); let disposed = false; let disposing: Promise<void> | undefined;
   return Object.freeze({
     context,

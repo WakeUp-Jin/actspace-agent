@@ -4,7 +4,7 @@ import type { RuntimeStreamEvent } from "@actspace/shared";
 import { runToolStreamFixture } from "@actspace/agent-loop/testing";
 import { SessionReadModel } from "@actspace/runtime";
 import { projectChatEvents } from "@actspace/client/sessions";
-import { FixedRendererStreamAdapter } from "../runtime-v2/fixed-renderer-stream-adapter";
+import { FixedRendererStreamAdapter } from "@actspace/client/live";
 
 const ids = { sessionId: "session", agentRunId: "run", turnId: "turn", stepId: "step", requestId: "request", messageId: "message" };
 

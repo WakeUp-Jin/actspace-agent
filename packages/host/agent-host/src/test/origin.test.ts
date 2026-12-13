@@ -37,6 +37,6 @@ it("allows any origin with wildcard and completes host.hello over a real socket"
   dispose.push(async () => { ws.terminate(); });
   await new Promise<void>((resolve, reject) => { ws.once("open", resolve); ws.once("error", reject); });
   const reply = new Promise<string>((resolve, reject) => { ws.once("message", data => resolve(data.toString())); ws.once("error", reject); });
-  ws.send(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "host.hello", params: { protocol: "actspace-host/1" } }));
+  ws.send(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "host.hello", params: { protocol: "actspace-host/2", programVersion: "test", capabilities: {} } }));
   expect(JSON.parse(await reply)).toMatchObject({ id: 1, result: { state: "ready" } });
 });

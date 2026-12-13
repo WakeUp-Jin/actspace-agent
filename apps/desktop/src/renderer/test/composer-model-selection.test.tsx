@@ -1,0 +1,116 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, renderHook } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { ClientSessionStore } from "@actspace/client/sessions";
+import type { UsableModelView } from "@actspace/shared";
+import type { SessionModelSelection } from "@actspace/shared/runtime-v2";
+import { useComposerModel, type ComposerModelSource } from "../components/composer/use-composer-model";
+import { SessionProjectionProvider } from "../session";
+import { projectionFixture } from "./projection-fixture";
+import { setupBridge } from "./helpers/bridge";
+
+// V1-05 §1、§4.1：会话保存的选择优先，打开、刷新、重开只读不写；只有用户的操作才改会话的选择。
+const model = (key: string, efforts: string[]) => ({
+  key, label: key, provider: "anthropic", apiModel: key, connectionId: "c", thinkingDefault: true, contextWindow: null,
+  capabilities: { thinkingToggle: true, reasoningEfforts: efforts, reasoningDefaultEffort: "high", reasoningMandatory: false },
+}) as unknown as UsableModelView;
+const MODELS = [model("kimi:one", ["low", "high"]), model("kimi:two", ["low", "high"])];
+const LOW: SessionModelSelection = { connectionId: "c", model: "kimi:two", thinkingEnabled: true, reasoningEffort: "low" };
+
+function storeWith(sessions: Record<string, SessionModelSelection | null | undefined>) {
+  const store = new ClientSessionStore();
+  for (const [id, selection] of Object.entries(sessions)) {
+    const base = projectionFixture(id);
+    store.applyEnvelope({ ...base, snapshot: { ...base.snapshot, ...(selection === undefined ? {} : { modelSelection: selection }) } });
+  }
+  return store;
+}
+
+function setup(store: ClientSessionStore, initialSession: string | null, extra: Partial<ComposerModelSource> = {}) {
+  const command = vi.fn(async () => ({ snapshot: { sessionId: "s", revision: 1, paused: false, queue: [], tasks: [], runs: [] } }));
+  setupBridge({ "tasks.command": command });
+  const wrapper = ({ children }: { children: ReactNode }) => <SessionProjectionProvider sessionId={initialSession} store={store}>{children}</SessionProjectionProvider>;
+  const hook = renderHook((props: Partial<ComposerModelSource>) => useComposerModel({
+    target: { kind: "local" }, sessionId: initialSession, models: MODELS, defaultModelId: "kimi:one", remoteReady: true, selectedSkills: [], ...extra, ...props,
+  }), { wrapper, initialProps: {} as Partial<ComposerModelSource> });
+  return { command, ...hook };
+}
+const flush = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+
+afterEach(cleanup);
+
+describe("useComposerModel saved selection", () => {
+  it("shows the saved model and thinking effort and writes nothing on open or refresh", async () => {
+    const store = storeWith({ s: LOW });
+    const first = setup(store, "s");
+    await flush();
+    expect(first.result.current.selectedModelId).toBe("kimi:two");
+    expect(first.result.current.runtimeOptions).toEqual({ thinkingEnabled: true, reasoningEffort: "low" });
+    first.unmount();
+    expect(first.command).not.toHaveBeenCalled();
+    const reopened = setup(store, "s");
+    await flush();
+    expect(reopened.result.current.selectedModelId).toBe("kimi:two");
+    expect(reopened.result.current.runtimeOptions.reasoningEffort).toBe("low");
+    expect(reopened.command).not.toHaveBeenCalled();
+  });
+
+  it("shows the thinking switch off as saved, not the model default", async () => {
+    const { result, command } = setup(storeWith({ s: { ...LOW, thinkingEnabled: false, reasoningEffort: undefined } }), "s");
+    await flush();
+    expect(result.current.runtimeOptions).toEqual({ thinkingEnabled: false });
+    expect(command).not.toHaveBeenCalled();
+  });
+
+  it("follows the default without writing when the Session has no saved selection, including after the default arrives late", async () => {
+    const { result, command, rerender } = setup(storeWith({ s: null }), "s", { defaultModelId: undefined });
+    await flush();
+    rerender({ defaultModelId: "kimi:two" });
+    await flush();
+    expect(result.current.selectedModelId).toBe("kimi:two");
+    expect(result.current.runtimeOptions.reasoningEffort).toBe("high");
+    expect(command).not.toHaveBeenCalled();
+  });
+
+  it("keeps the saved effort when only skills change, and sends no model fields", async () => {
+    const { result, command, rerender } = setup(storeWith({ s: LOW }), "s");
+    await flush();
+    rerender({ selectedSkills: ["a"] });
+    await flush();
+    expect(command).toHaveBeenCalledTimes(1);
+    expect(command).toHaveBeenCalledWith({ sessionId: "s", op: "configure", configuration: { selectedSkillIds: ["a"] } });
+    expect(result.current.runtimeOptions.reasoningEffort).toBe("low");
+  });
+
+  it("writes the choice only after the user picks, starting from the saved options", async () => {
+    const { result, command } = setup(storeWith({ s: LOW }), "s");
+    await flush();
+    act(() => result.current.pickerOptions!.onChange("kimi:two", (current) => ({ ...current, reasoningEffort: "high" })));
+    await flush();
+    expect(command).toHaveBeenCalledTimes(1);
+    expect(command).toHaveBeenCalledWith({ sessionId: "s", op: "configure", configuration: { model: "kimi:two", thinkingEnabled: true, reasoningEffort: "high", selectedSkillIds: [] } });
+    act(() => result.current.selectModel("kimi:one"));
+    await flush();
+    expect(command).toHaveBeenLastCalledWith({ sessionId: "s", op: "configure", configuration: { model: "kimi:one", thinkingEnabled: true, reasoningEffort: "high", selectedSkillIds: [] } });
+  });
+
+  it("does not carry one Session's pick into another", async () => {
+    const store = storeWith({ a: { ...LOW, model: "kimi:one" }, b: null });
+    const { result, command, rerender } = setup(store, "a");
+    await flush();
+    act(() => result.current.selectModel("kimi:two"));
+    await flush();
+    expect(result.current.selectedModelId).toBe("kimi:two");
+    command.mockClear();
+    rerender({ sessionId: "b" });
+    await flush();
+    expect(result.current.selectedModelId).toBe("kimi:one");
+    expect(result.current.runtimeOptions.reasoningEffort).toBe("high");
+    expect(command).not.toHaveBeenCalled();
+    rerender({ sessionId: "a" });
+    await flush();
+    expect(result.current.selectedModelId).toBe("kimi:one");
+    expect(result.current.runtimeOptions.reasoningEffort).toBe("low");
+    expect(command).not.toHaveBeenCalled();
+  });
+});

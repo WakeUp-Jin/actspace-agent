@@ -5,9 +5,10 @@ import { BACKGROUND_WAKE_KIND, isBackgroundWake, type RuntimeJsonValue, type Run
 import { TaskError, type HarnessIdentity, type RunOutcome, type TaskRecord, type TaskReceipt } from "./contracts.js";
 import { RunBudget } from "./execution-budget.js";
 import type { TaskLedger } from "./task-ledger.js";
+import { restartState } from "./restart.js";
 
 export const RUN_FACTORY_SERVICE = "agent.run-factory";
-export type ExecutionConfiguration = { readonly durationMs?: number; readonly deadline?: number; readonly mode: RuntimeAgentMode; readonly model?: string; readonly thinkingEnabled?: boolean; readonly reasoningEffort?: import("@actspace/shared").ModelReasoningEffort; readonly selectedSkillIds?: readonly string[] };
+export type ExecutionConfiguration = { readonly durationMs?: number; readonly deadline?: number; readonly mode: RuntimeAgentMode; readonly model?: string; readonly connectionId?: string; readonly permissionMode?: "default" | "auto-review" | "full-access"; readonly thinkingEnabled?: boolean; readonly reasoningEffort?: import("@actspace/shared").ModelReasoningEffort; readonly selectedSkillIds?: readonly string[] };
 export type RunExecutionResult = { readonly outcome: RunOutcome; readonly value: RuntimeJsonValue };
 /** Structural port: factory implementations do not depend on the concrete default Loop. */
 export interface RunInstance {
@@ -47,7 +48,8 @@ export type RunManagerOptions = {
   readonly operationForTask?: (task: TaskRecord) => ((signal: AbortSignal) => Promise<RuntimeJsonValue | void>) | undefined;
   readonly runIdForTask?: (task: TaskRecord) => string | undefined;
   readonly acquire: (harnessId: string, signal?: AbortSignal) => RunLease | Promise<RunLease>;
-  readonly readConfiguration: () => ExecutionConfiguration | Promise<ExecutionConfiguration>;
+  readonly captureConfiguration?: () => Promise<ExecutionConfiguration>;
+  readonly readConfiguration: (task?: TaskRecord) => ExecutionConfiguration | Promise<ExecutionConfiguration>;
   /** Undelivered background notifications in the Session Inbox. */
   readonly hasPendingNotifications?: () => boolean;
   readonly onFailure?: (error: unknown) => void;
@@ -68,11 +70,15 @@ export class SessionRunManager {
   #failed = false;
   #waking: Promise<void> | undefined;
   /** Two consecutive unsuccessful wake Runs require a user message or explicit resume. */
-  #wakeFailures = 0;
+  #wakeFailures: number;
   #stopsPending = 0;
   /** Only an explicit new delivery may resume after the current Run settles. */
-  #resumeWakePending = false;
-  constructor(private readonly options: RunManagerOptions) { this.ledger = options.ledger; }
+  #resumeWakePending: boolean | "failure" = false;
+  constructor(private readonly options: RunManagerOptions) {
+    this.ledger = options.ledger;
+    this.#wakeFailures = restartState(this.ledger.session).wakeFailures;
+  }
+  get activeTaskId(): string | undefined { return this.#active?.taskId; }
   get failure(): unknown { return this.#failure; }
   /**
    * Nothing runs, nothing is queued and no failure is cached, so the owner may drop this manager and
@@ -90,7 +96,9 @@ export class SessionRunManager {
     const userMessage = !isBackgroundWake(content);
     if (userMessage) this.#wakeFailures = 0;
     // A new user message after a stop/failure runs at once; stale queued work keeps the pause.
-    const receipt = await this.ledger.submit(submissionId, content, continuationOf, { resumeWhenIdle: userMessage && !this.#active && !this.#maintenance });
+    const configuration = this.options.captureConfiguration && !this.ledger.submission(submissionId)
+      ? await this.options.captureConfiguration() : undefined;
+    const receipt = await this.ledger.submit(submissionId, content, continuationOf, { configuration, resumeWhenIdle: userMessage && !this.#active && !this.#maintenance });
     this.kick();
     return receipt;
   }
@@ -102,6 +110,17 @@ export class SessionRunManager {
     void this.wake();
     this.kick();
   }
+  async stopCurrent(taskId?: string): Promise<boolean> {
+    const active = this.#active;
+    if (active && (!taskId || taskId === active.taskId)) return this.stop(active.runId);
+    if (!taskId) return false;
+    const snapshot = this.ledger.snapshot();
+    const task = snapshot.tasks.find(t => t.taskId === taskId);
+    if (task?.state !== "pending")
+      return task?.state === "cancelled" || (!!task?.runId && restartState(this.ledger.session).stopped.get(task.runId) === taskId);
+    await this.ledger.cancel(taskId, snapshot.revision);
+    return true;
+  }
   async stop(runId: string): Promise<boolean> {
     const active = this.#active;
     if (!active || active.runId !== runId) return false;
@@ -110,7 +129,7 @@ export class SessionRunManager {
     // Gate scheduling until the pause is durable, even if the Run finishes during its flush.
     this.#stopsPending++;
     try {
-      try { await this.ledger.pause(); }
+      try { await this.ledger.stop(active.taskId, active.runId); }
       catch (error) {
         active.controller.abort("host-stop");
         throw error;
@@ -152,20 +171,33 @@ export class SessionRunManager {
    * Deliver background notifications to an idle Session. Only an explicit delivery can resume a
    * paused, empty queue; automatic settlement checks never re-arm a failed or stopped Run.
    */
-  wake(options: { readonly resumePaused?: boolean } = {}): Promise<void> | undefined {
+  wake(options: { readonly resumePaused?: boolean; readonly resumeAfterFailure?: boolean } = {}): Promise<void> | undefined {
     if (this.#wakeFailures >= 2 || this.#closed || this.#failed || this.ledger.blocked) return;
     if (options.resumePaused) this.#resumeWakePending = true;
+    else if (options.resumeAfterFailure) this.#resumeWakePending ||= "failure";
     if (this.#waking || this.#maintenance || this.#active || this.#stopsPending || this.options.canStart?.() === false) return this.#waking;
     const snapshot = this.ledger.snapshot();
     if (snapshot.queue.length || snapshot.runs.some(run => run.state === "running")) return;
     if (!this.options.hasPendingNotifications?.()) { this.#resumeWakePending = false; return; }
-    if (snapshot.paused && !this.#resumeWakePending) return;
     const resumeWhenIdle = this.#resumeWakePending;
     this.#resumeWakePending = false;
-    return this.#waking = this.ledger.submit(`background-wake:${randomUUID()}`, { kind: BACKGROUND_WAKE_KIND }, null, { resumeWhenIdle })
-      .then(() => { this.kick(); })
-      .catch(error => { try { this.options.onFailure?.(error); } catch { /* observer */ } })
+    if (snapshot.paused && (!resumeWhenIdle ||
+        (resumeWhenIdle === "failure" && restartState(this.ledger.session).paused !== "failure"))) return;
+    return this.#waking = this.#submitWake(resumeWhenIdle)
+      .catch(error => {
+        if (error instanceof TaskError && error.code === "QUEUE_PAUSED") return;
+        this.#wakeFailures++;
+        try { this.options.onFailure?.(error); } catch { /* observer */ }
+      })
       .finally(() => { this.#waking = undefined; void this.wake(); });
+  }
+
+  async #submitWake(resumeWhenIdle: boolean | "failure"): Promise<void> {
+    const configuration = this.options.captureConfiguration ? await this.options.captureConfiguration() : undefined;
+    // A user submission or stop while resolving the binding wins this slot.
+    if (this.#active || this.#stopsPending || this.#closed || this.ledger.snapshot().queue.length || this.options.canStart?.() === false) return;
+    await this.ledger.submit(`background-wake:${randomUUID()}`, { kind: BACKGROUND_WAKE_KIND }, null, { resumeWhenIdle, configuration });
+    this.kick();
   }
 
   /** Called after queue edits or initial acceptance; never blocks an acceptance receipt. */
@@ -220,7 +252,7 @@ export class SessionRunManager {
     let executing = false;
     let acquiring = false;
     try {
-      const beforeAcquire = await this.options.readConfiguration();
+      const beforeAcquire = await this.options.readConfiguration(task);
       signal.throwIfAborted();
       if (beforeAcquire.deadline !== undefined && beforeAcquire.deadline <= Date.now()) {
         await this.ledger.startOperation(task.taskId);
@@ -231,7 +263,7 @@ export class SessionRunManager {
       lease = await this.options.acquire(typeof this.options.harnessId === "function" ? this.options.harnessId() : this.options.harnessId, signal);
       acquiring = false;
       signal.throwIfAborted();
-      const configuration = snapshotSessionJson(await this.options.readConfiguration());
+      const configuration = snapshotSessionJson(await this.options.readConfiguration(task));
       signal.throwIfAborted();
       if (configuration.deadline !== undefined && configuration.deadline <= Date.now()) {
         await this.ledger.startOperation(task.taskId);
@@ -259,7 +291,7 @@ export class SessionRunManager {
       executing = true;
       result = await instance.execute();
       // Preserve Host exit as an interruption in the durable Run outcome.
-      if (signal.aborted) result = { ...result, outcome: signal.reason === "host-shutdown" ? "interrupted" : "cancelled" };
+      if (signal.aborted && result.outcome !== "failed") result = { ...result, outcome: signal.reason === "host-shutdown" ? "interrupted" : "cancelled" };
     } catch (error) {
       // Once execution begins, normal cancellation is a returned outcome.
       // An exception still signals failure, even if cancellation happened concurrently.
@@ -279,7 +311,7 @@ export class SessionRunManager {
       try { await instance?.dispose(); } catch (error) { fatal = true; errors.push(error); result = { outcome: "failed", value: null }; }
       if (started) {
         try { await this.ledger.finish(runId, result.outcome, result.value); } catch (error) { fatal = true; errors.push(error); }
-      } else if (signal.aborted && !this.ledger.blocked) {
+      } else if (signal.aborted && signal.reason !== "host-shutdown" && signal.reason !== "host-stop" && !this.ledger.blocked) {
         try { await this.ledger.pause(); } catch (error) { fatal = true; errors.push(error); }
       }
       try { await lease?.release(); } catch (error) { fatal = true; errors.push(error); }

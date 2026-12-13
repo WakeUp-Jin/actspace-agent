@@ -2,7 +2,7 @@ import type * as S from "../index";
 import type * as RV2 from "../runtime-v2/index";
 import type { RuntimeSessionSnapshot } from "../runtime-v2/projection";
 import type { SessionEventEnvelopeV1 } from "../runtime-v2/session-events";
-import type { HostArtifactPreview, HostConnection, HostEvent, HostMethod, HostUploadProgress, HostPairingProgress } from "../host-protocol/index";
+import type { HostArtifactPreview, HostConnection, HostForwardedEnvelope, HostForwardMethod, HostForwardParams, HostForwardResult, HostRole, HostUploadProgress, HostPairingProgress } from "../host-protocol/index";
 import { ENGLISH_LEARNING_CHANNELS } from "../english-learning";
 import { HOST_IPC } from "../host-protocol/connections";
 import { RESOURCE_MONITOR_CHANNELS } from "../resource-monitor";
@@ -22,17 +22,31 @@ export interface DesktopFileHandle {
 }
 
 export type HostArtifactRef = { hostId: string; sessionId: string; artifactId: string };
-export type HostCallInput = { hostId: string; method: HostMethod; params: Readonly<Record<string, unknown>> };
-export type HostEventEnvelope = { hostId: string; event: HostEvent };
+export type HostCallInput<M extends HostForwardMethod = HostForwardMethod> = HostForwardParams<M>;
+/** The renderer projects host.describe to a directory entry, including an empty default for a hand. */
+export type DesktopHostDescription = {
+  state: string;
+  workspaces: { id: string; name: string; path: string }[];
+  models: { id: string; name: string }[];
+  defaultModel: string;
+  role?: HostRole;
+};
+export type HostCallOutput<M extends HostForwardMethod = HostForwardMethod> =
+  M extends "host.describe" ? DesktopHostDescription | HostForwardResult<M> : HostForwardResult<M>;
+export type HostCallHandler<Context> = <P extends HostCallInput>(
+  input: P, context: Context,
+) => HostCallOutput<P["method"]> | Promise<HostCallOutput<P["method"]>>;
+export type HostBridgeCall = <P extends HostCallInput>(input: P) => Promise<HostCallOutput<P["method"]>>;
+export type HostEventEnvelope = HostForwardedEnvelope;
 
 /**
  * 渲染进程能用的全部能力。channel 只取现有常量，不新造。
  * preload 按它生成 `window.actspace`，main 按它注册 handler，`check:ipc-channels` 以它为准。
  */
-export const desktopBridgeContract = {
+const members = {
   app: {
     getBootstrapState: invoke<void, S.BootstrapState>(CH.bootstrapState),
-    /** Quits and starts the app again, e.g. so a plugin edit waiting for a restart takes effect. */
+    /** V1 只供插件开关的重启按钮调用。重启服务后重连。应用更新自行在 Electron 重启应用。 */
     relaunch: invoke<void, void>(CH.relaunchApp),
   },
   resourceMonitor: {
@@ -108,13 +122,13 @@ export const desktopBridgeContract = {
     getSubagents: invoke<{ sessionId: string }, S.SubagentListItem[]>(CH.getSubagents),
     getSubAgentTranscript: invoke<S.SubAgentTranscriptGetInput, S.SessionEvent[]>(CH.getSubAgentTranscript),
     /**
-     * 恢复运行的起点：主进程实时底稿里还没定稿的正文与思考（先冲刷实时通道再读）。
-     * 远程会话返回 null：远程适配器在 `agent_run_started(recoveredReset)` 之后自己推 `live_output_baseline`。
+     * 从观察快照的 output 取 runId 和基线 revision，按 sessions.output 分页取回正文与思考。
+     * 未观察时先临时订阅，读完仅撤自己的订阅。快照没有正在输出的轮次时返回 null。
      */
     liveOutput: invoke<{ sessionId: string }, RV2.LiveOutputBaseline | null>(CH.getSessionLiveOutput),
     /** 子 Agent 面板的「停止」：后台的走后台任务的用户停止（模型下一步读到「用户停止了它」），同步的直接中断、等着的工具调用返回停止结果。 */
     interruptSubagent: invoke<{ sessionId: string; agentId: string }, { ok: boolean; message: string }>(CH.interruptSubagent),
-    /** 外部子智能体详情的「在 Finder 中显示」：路径由主进程从父 Journal 的 `subagent/spawned` 取，renderer 不传路径。 */
+    /** 外部子智能体详情的「在 Finder 中显示」：服务查父会话记录并校验路径。同机客户端负责显示，renderer 不传路径。 */
     revealSubagentRecord: invoke<{ sessionId: string; agentId: string }, { ok: boolean }>(CH.revealSubagentRecord),
     /** 原始投影；`apps/desktop/src/renderer/api/sessions.ts` 负责 `projectChatWindow`。 */
     create: invokeWithDefault<S.SessionCreateInput, RV2.RuntimeDesktopSessionProjection>(CH.createSession, {}),
@@ -131,8 +145,8 @@ export const desktopBridgeContract = {
     archive: invoke<S.SessionArchiveInput, S.SessionArchiveResult>(CH.archiveSession),
     archiveMany: invoke<S.SessionArchiveManyInput, S.SessionArchiveManyResult>(CH.archiveSessions),
     /**
-     * 渲染进程当前选中/订阅的会话 id 全集（每次变化整体替换）。主进程据此保护这些会话不被空闲回收；
-     * 不在其中且已空闲的会话按 LRU 最多保留 3 个，其余释放（重新打开时 resume）。
+     * 渲染进程当前选中/订阅的会话 id 全集（每次变化整体替换）。主进程按差集订阅和撤订。
+     * 服务决定何时释放空闲会话。
      */
     setObserved: send<readonly string[]>(CH.setObservedSessions),
     /** 当前 Context 与异步历史摘要，支持条件读取和有界明细。 */
@@ -202,6 +216,9 @@ export const desktopBridgeContract = {
     update: invoke<S.SpaceUpdateRequest, S.SpaceCallResult<S.SpaceRecord>>(CH.updateSpace),
     addMember: invoke<S.SpaceMemberAddRequest, S.SpaceCallResult<S.AddMemberResult>>(CH.addSpaceMember),
     setServerMode: invoke<S.SpaceServerModeRequest, S.SpaceCallResult<void>>(CH.setSpaceServerMode),
+    sendMember: invoke<S.SpaceSendMemberRequest, S.SpaceCallResult<S.SpaceSendMemberReceipt>>(CH.sendSpaceMember),
+    stopMember: invoke<S.SpaceStopMemberRequest, S.SpaceCallResult<S.SpaceStopMemberReceipt>>(CH.stopSpaceMember),
+    setMemberPermission: invoke<S.SpaceSetMemberPermissionRequest, S.SpaceCallResult<S.SpaceMemberPermissionReceipt>>(CH.setSpaceMemberPermission),
     removeMember: invoke<S.SpaceMemberRemoveRequest, S.SpaceCallResult<void>>(CH.removeSpaceMember),
     previewArchive: invoke<string, S.SpaceCallResult<S.SpaceArchivePreview>>(CH.previewArchiveSpace),
     archive: invoke<string, S.SpaceCallResult<S.SpaceRecord>>(CH.archiveSpace),
@@ -216,8 +233,7 @@ export const desktopBridgeContract = {
     stats: invoke<string, S.SpaceCallResult<S.SpaceStats>>(CH.getSpaceStats),
     /** 在 Finder 里显示库里的一个文件；主进程只接受这个 Space 交付记录里有的路径。 */
     revealLibraryFile: invoke<S.SpaceLibraryFileRequest, S.SpaceCallResult<void>>(CH.revealSpaceLibraryFile),
-    /** 打开了某条会话标签：「有结果」回到空闲。参数是会话 id。 */
-    markViewed: invoke<string, S.SpaceCallResult<void>>(CH.markSpaceSessionViewed),
+    markViewed: invoke<S.SpaceMarkViewedRequest, S.SpaceCallResult<void>>(CH.markSpaceViewed),
     /** 对「留下」卡片点「不用」。「留下」本身是 `agents.promote`。 */
     dismissKeep: invoke<S.SpaceKeepDismissRequest, S.SpaceCallResult<void>>(CH.dismissSpaceKeep),
     board: invoke<string, S.SpaceCallResult<S.BoardSnapshot>>(CH.getSpaceBoard),
@@ -307,7 +323,7 @@ export const desktopBridgeContract = {
   },
   plugins: {
     list: invoke<void, S.PluginListItem[]>(CH.listPlugins),
-    /** 自写插件包一组：Host 没起来时直接读仓库和 approved.json。 */
+    /** 自写插件包一组：业务插件启动失败时由最小组合提供。 */
     getBundles: invoke<void, S.PluginBundlesState>(CH.getPluginBundles),
     /** 启用或停用一个自写插件包；Host 检查、构建、应用，不再弹审批。 */
     setBundleEnabled: invoke<S.PluginSetBundleEnabledInput, S.PluginSetBundleEnabledResult>(CH.setPluginBundleEnabled),
@@ -339,7 +355,6 @@ export const desktopBridgeContract = {
     remove: invoke<string, void>(HOST_IPC.remove),
     reconnect: invoke<string, void>(HOST_IPC.reconnect),
     activate: invoke<string | null, void>(HOST_IPC.activate),
-    call: invoke<HostCallInput, unknown>(HOST_IPC.call),
     preview: invoke<HostArtifactRef, HostArtifactPreview>(HOST_IPC.preview),
     download: invoke<HostArtifactRef, void>(HOST_IPC.download),
     /** 每个连接一项：手或 Agent、给本机会话使用的开关、代理工具清单。 */
@@ -382,5 +397,21 @@ export const desktopBridgeContract = {
   },
 } as const;
 
+/** Bind same-name method signatures before adding the proxy that returns their union. */
+export type DirectBridgeMembers = typeof members;
+export const desktopBridgeContract = {
+  ...members,
+  hosts: {
+    ...members.hosts,
+    call: invoke<HostCallInput, HostCallOutput, HostBridgeCall>(HOST_IPC.call),
+  },
+} as const;
 export type DesktopBridgeContract = typeof desktopBridgeContract;
-export type DesktopBridge = BridgeOf<DesktopBridgeContract>;
+/** The generated preload and main-process handlers keep the target-dependent call signature. */
+export type DesktopPreloadBridge = BridgeOf<DesktopBridgeContract>;
+/** The existing renderer also installs partial mocks that answer only host.describe. */
+export type DesktopBridge = Omit<DesktopPreloadBridge, "hosts"> & {
+  readonly hosts: Omit<DesktopPreloadBridge["hosts"], "call"> & {
+    readonly call: (input: HostCallInput) => Promise<HostCallOutput>;
+  };
+};

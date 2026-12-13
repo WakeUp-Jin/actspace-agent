@@ -59,7 +59,7 @@ export async function readListenerSources(root = '.') {
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const declarations = (await Promise.all(HARNESS_EVENT_DECLARATION_PATHS.map(path => readFile(path, 'utf8')))).join('\n');
-  const sources = (await Promise.all(['packages/core/agent-loop/src', 'packages/core/tool-runtime/src', 'packages/core/runtime/src/startup', 'packages/core/runtime/src/session', 'packages/core/runtime/src/harness', 'packages/core/agent-service/src', 'packages/host/desktop-app/src', 'packages/harness-evolution/harness-control/src'].map(root => walk(root)))).flat();
+  const sources = (await Promise.all(['packages/core/agent-loop/src', 'packages/core/tool-runtime/src', 'packages/core/runtime/src/startup', 'packages/core/runtime/src/session', 'packages/core/runtime/src/harness', 'packages/core/agent-service/src', 'packages/harness-evolution/harness-control/src'].map(root => walk(root)))).flat();
   const listeners = await readListenerSources();
   const errors = [...inspectHarnessEvents(declarations, sources), ...inspectHookRegistrations(declarations, listeners)];
   if (errors.length) { console.error(errors.join('\n')); process.exitCode = 1; }

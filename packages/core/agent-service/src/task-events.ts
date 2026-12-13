@@ -11,7 +11,9 @@ export const QUEUE_EVENT = `plugin/${TASK_OWNER}/queue`;
 export const QUEUE_RETURN_EVENT = `plugin/${TASK_OWNER}/queue-return`;
 type Owned = { readonly sessionId: string };
 export type TaskEvent = Owned & (
-  | { readonly op: "accept"; readonly taskId: string; readonly submissionId: string; readonly content: RuntimeJsonValue; readonly continuationOf: string | null }
+  | { readonly op: "accept"; readonly configuration?: RuntimeJsonValue; readonly taskId: string; readonly submissionId: string; readonly content: RuntimeJsonValue; readonly continuationOf: string | null }
+  | { readonly op: "restart"; readonly taskId: string; readonly submissionId: string; readonly continuationOf: string; readonly runId: string; readonly messageId: string; readonly attempt: number }
+  | { readonly op: "stop"; readonly taskId: string; readonly runId: string }
   | { readonly op: "designate"; readonly taskId: string; readonly runId: string | null }
   | { readonly op: "cancel"; readonly taskId: string }
   | { readonly op: "operation-start"; readonly taskId: string }
@@ -56,7 +58,17 @@ export function validateSchedulingEvent(type: string, value: unknown): asserts v
       text(value.submissionId);
       if (value.continuationOf !== null) text(value.continuationOf);
       snapshotSessionJson(value.content);
-      keys = ["taskId", "submissionId", "content", "continuationOf"];
+      if (value.configuration !== undefined && !record(value.configuration)) invalid();
+      keys = ["taskId", "submissionId", "content", "continuationOf", "configuration"];
+    } else if (op === "restart") {
+      text(value.runId); text(value.continuationOf); text(value.messageId);
+      if (value.submissionId !== `restart:${value.runId}` || value.messageId !== `notice:${value.runId}`
+        || typeof value.attempt !== "number"
+        || !Number.isInteger(value.attempt) || value.attempt < 1 || value.attempt > 3) invalid();
+      keys = ["taskId", "submissionId", "continuationOf", "runId", "messageId", "attempt"];
+    } else if (op === "stop") {
+      text(value.runId);
+      keys = ["taskId", "runId"];
     } else if (op === "designate" || op === "claim") {
       if (op === "claim" || value.runId !== null) text(value.runId);
       keys = ["taskId", "runId"];

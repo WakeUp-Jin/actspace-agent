@@ -36,9 +36,8 @@ Wants=network-online.target
 Type=simple
 Environment="HOME=$service_home"
 Environment="PATH=$service_home/.actspace/runtime/current/bin:/usr/local/bin:/usr/bin:/bin"
-EnvironmentFile=$service_home/.actspace/env
 WorkingDirectory=$service_home
-ExecStart="$service_home/.actspace/runtime/current/bin/node" "$service_home/.actspace/node_modules/$2/bin/actspace-agent" host serve --config "$service_home/.actspace/host.json"
+ExecStart="$service_home/.actspace/runtime/current/bin/node" "$service_home/.actspace/node_modules/$2/bin/actspace-agent" host serve --systemd --config "$service_home/.actspace/host.json"
 Restart=always
 RestartSec=3
 TimeoutStopSec=120
@@ -128,9 +127,12 @@ exec "$node" "$cli" "\$@"
 LAUNCHER
   chmod 755 "$root/actspace-agent"
   ln -sfn "$root/actspace-agent" "$HOME/.local/bin/actspace-agent"
-  (umask 077; touch "$root/env")
-  chmod 600 "$root/env"
-  [ -f "$root/host.json" ] || "$node" "$cli" host init --config "$root/host.json"
+  [ -f "$root/host.json" ] || "$node" "$cli" host init --config "$root/host.json" --systemd
+  if [ -n "${ACTSPACE_MODEL_KEY_FILE:-}" ]; then
+    "$node" "$cli" model add --config "$root/host.json" --provider "${ACTSPACE_MODEL_PROVIDER:?}" \
+      --type "${ACTSPACE_MODEL_TYPE:?}" --base-url "${ACTSPACE_MODEL_BASE_URL:?}" \
+      --model "${ACTSPACE_MODEL_NAME:?}" --key-stdin < "$ACTSPACE_MODEL_KEY_FILE"
+  fi
   if [ "$(id -u)" = 0 ]; then
     unit=/etc/systemd/system/actspace-agent.service
     service_file "$HOME" "$package" multi-user.target > "$unit"
@@ -152,7 +154,7 @@ LAUNCHER
     sleep 1
   done
   echo "ActSpace Agent $version installed. Command: $HOME/.local/bin/actspace-agent"
-  "$node" -e 'const fs=require("fs"); const c=require(process.argv[1]); let e=""; try { e=fs.readFileSync(process.argv[2], "utf8"); } catch {} const keyed=(c.providers||[]).filter(p=>new RegExp("^"+p.keyEnv+"=\\S", "m").test(e)); console.log("Mode: "+(keyed.length ? "agent" : "hand")); console.log("Workspace: "+c.workspaces.map(w=>w.path).join(", "))' "$root/host.json" "$root/env"
+  "$node" -e 'const c=require(process.argv[1]), status=require(process.argv[2]); console.log("Mode: "+status.role); console.log("Workspace: "+c.workspaces.map(w=>w.path).join(", "))' "$root/host.json" "$work/status.json"
   set --
   [ -z "${ACTSPACE_PAIR_ADDRESS:-}" ] || set -- "$@" --address "$ACTSPACE_PAIR_ADDRESS"
   [ -z "${ACTSPACE_SSH_ALIAS:-}" ] || set -- "$@" --ssh-alias "$ACTSPACE_SSH_ALIAS"

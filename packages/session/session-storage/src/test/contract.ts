@@ -60,15 +60,20 @@ export function storageContract(name: string, fixture: () => Promise<{ storage: 
         await expect(f.storage.rewritePrefix("contract", { expectedLastSeq: 2, cutSeq: 1, closing, label: "rewind-a" })).rejects.toThrow();
         await writer.close();
         await expect(f.storage.rewritePrefix("contract", { expectedLastSeq: 1, cutSeq: 1, closing, label: "rewind-a" })).rejects.toThrow();
+        expect((await f.storage.inspect("contract")).header?.historyGeneration).toBe(0);
         const result = await f.storage.rewritePrefix("contract", { expectedLastSeq: 2, cutSeq: 1, closing, label: "rewind-a" });
         expect(result.archive).toBe("recovery/rewind-a.journal.jsonl");
         const after = await f.storage.inspect("contract");
+        expect(after.header?.historyGeneration).toBe(1);
         expect(after.events.map(event => [event.seq, event.type])).toEqual([[0, "user/message"], [1, "session/title-set"]]);
         expect(after.events[0]).toEqual(kept);
         const reopened = await f.storage.open("contract", "write");
         await reopened.append([new SessionJournal({ registry, seed: after.events }).append({ type: "user/message", eventVersion: 1, source: { ownerPluginId: "@actspace/core" }, data: { messageId: "four", content: "four" }, surface: { kind: "append" } })]);
         await reopened.flush(); await reopened.close();
         expect((await f.storage.inspect("contract")).events).toHaveLength(3);
+        expect((await f.storage.inspect("contract")).header?.historyGeneration).toBe(1);
+        await f.storage.rewritePrefix("contract", { expectedLastSeq: 2, cutSeq: 0, closing, label: "rewind-b" });
+        expect((await f.storage.inspect("contract")).header?.historyGeneration).toBe(2);
       } finally { await f.storage.close(); await f.cleanup(); }
     });
     it("retires a closed child Session out of the catalog", async () => {

@@ -480,7 +480,7 @@ test('15. an edit in a base session grows a new Agent: the session is handed to 
   await withFixture('growth', async ({ fixture, open }) => {
     const { client, sessionId, approver, turn, session } = await open({ agent: null });
     const owner = async () => (await client.call('sessions.list')).find(item => item.sessionId === sessionId)?.ownerAgentId;
-    assert.equal(await owner(), undefined, 'a base session has no owner');
+    assert.equal(await owner(), 'agt_main', 'a base session belongs to the default agent');
     await writeFile(join(fixture.workspace, 'note.txt'), 'hello from the workspace\n');
     const PLUGIN = 'bundles/my-read/plugins/filesystem-read/src/plugin.ts';
     const MARK = 'E2E-GROWN-READ';

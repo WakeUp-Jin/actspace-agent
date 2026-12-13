@@ -40,7 +40,7 @@
 
 ### 4.1 渠道记录
 
-在现有的来源账号记录（`SourceAccount`，存在 `plugins/subscription/state.json`）上加四个字段：
+来源账号记录（`SourceAccount`）由设置插件保存，含以下四个字段。
 
 | 字段 | 含义 |
 | --- | --- |
@@ -56,7 +56,6 @@
 - `saveChannel` 按整张表单处理：`routes`、`filter` 不传就是清空，`replyAllowed` 不传按开，只有密钥不传表示保持原样。
 - 自动名字的 `nameFrom` 字段名以 id 结尾（不分大小写）时取前 8 位，否则取全值。
 - 默认 Space 那条托管订阅的排除字段名是 `exclude` 加首字母大写的分流字段，飞书得到 `excludeChats`。
-- 迁移标记 `channelsMigrated: true` 写在全局 `plugins/subscription/state.json`，`schemaVersion` 不变。
 - `listChannels` 读取时现算状态，顺序是：没有 `spaceId` 或那个 Space 不存在 → `idle`；默认 Space 已归档 → `space-archived`；来源插件没装载 → `error`；其余用账号上报的健康状况。
 
 ### 4.2 托管订阅
@@ -75,7 +74,7 @@
 - 删除 Space（`forgetSpace`）：先从所有渠道里去掉这个 Space（是默认 Space 就清空 `spaceId`，在 `routes` 里就删掉那几项），再按上面的规则重算。
 - 启动时把每个渠道都对一遍。
 
-写入顺序是先写全局的渠道记录，再写各个 Space 的 `subscriptions.json`。中途失败也没关系，下次启动时会对齐。
+从服务协议保存渠道时，设置插件先核对版本，暂存密钥，再把全局渠道记录、各 Space 的订阅配置和密钥引用一起发布到 `service-settings.json`。提交成功后才发通知和清理旧密钥。
 
 归档 Space 不动渠道，那个 Space 的托管订阅按现有规则停掉。渠道行上显示「送到的 Space 已归档」（第 7.1 节），等用户取回 Space 或者改选别的 Space。
 
@@ -187,7 +186,6 @@
 ### 7.4 其他地方
 
 - **消息流水的外部事件卡片**：点订阅名时，托管订阅打开全局设置里对应渠道的编辑页，其余照旧。
-- **订阅提议卡片**：旧数据里待处理的渠道类提议，在迁移时删掉（第 9 节），卡片里不再出现。
 - **设置导航**：「来源账号」改名为「渠道」，换成渠道图标，位置不变。
 
 ## 8. 协调 Agent
@@ -198,24 +196,19 @@
 
 ## 9. 旧数据
 
-V1 在 12-04 刚合进 main，现在的数据都是验收时留下的。升级时一次性处理：
-
-- 来源账号原样保留，变成没选 Space 的渠道（状态「还没选 Space」）。
-- 各个 Space 里渠道类来源的订阅（飞书、邮件、GitHub，且没有 `managedBy`）全部删掉，待处理的渠道类提议也删掉。
-- 消息流水里引用这些订阅的旧卡片，按现有规则显示「已删除的订阅」。
-- 迁移在订阅模块启动时做，做完在全局状态里记一个标记，只做一次。
+按[服务边界 V1-03](../架构优化/服务边界-V1-03-启动退出和密钥.md)，启动不导入旧文件，不删除旧订阅、密钥或待处理提议，也不写迁移标记。
 
 ## 10. 要改的地方
 
 | 位置 | 改什么 |
 | --- | --- |
 | `packages/util/shared/src/space/subscription.ts` | 第 4、6.1、6.2 节的类型 |
-| `packages/im/subscription` | 渠道记录、托管订阅的同步、`listChannels` / `saveChannel` / `deleteChannel` / `routeTargets`、Space 接口拒绝渠道类、`propose` 拒绝渠道类、`forgetSpace` 清理、迁移；`texts.ts` 加新文案 |
+| `packages/im/subscription` | 渠道记录、托管订阅的同步、`listChannels` / `saveChannel` / `deleteChannel` / `routeTargets`、Space 接口拒绝渠道类、`propose` 拒绝渠道类、`forgetSpace` 清理；`texts.ts` 加新文案 |
 | `packages/im/im-feishu` | 字段表去掉 `chats`、标 `advanced`；`channel`；`routeTargets`；`excludeChats`；`test` 的返回文字 |
 | `packages/im/im-email` | 字段表标 `advanced`；`channel`；`accountPresets` |
 | `packages/im/im-github` | 字段表标 `advanced`；`channel`（按仓库） |
 | `packages/space/tool-space` | `propose_subscription` 说明、协调 Agent 提示里那句 |
-| `apps/desktop/src/main/space/space-ipc.ts`、`ipc/guards.ts`、`packages/util/shared/src/desktop-bridge/contract.ts` | 渠道接口 |
+| `apps/desktop/src/main/ipc/direct.ts`、`ipc/guards.ts`、`packages/util/shared/src/desktop-bridge/contract.ts` | 渠道接口 |
 | `apps/desktop/src/renderer` | `settings/source-accounts/` 改成渠道页和接入页；设置导航；Space 订阅页分两组、选来源只剩两种、表单去掉账号字段；外部事件卡片的跳转；mock 和测试 |
 | 文档 | V1-06 第 4、9、11.1 节；界面规范第 11、11.1、16 节；接口与界面清单；本专题 README；发布记录 |
 

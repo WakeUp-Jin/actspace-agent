@@ -44,6 +44,7 @@ import { NewSessionAgentChip, NewSessionHero, newSessionPlaceholder } from "./sp
 
 /** Harness 工程师的运行记录：能看，不能在里面继续对话。 */
 const HARNESS_ENGINEER_READ_ONLY = "这是 Harness 工程师的运行记录";
+const DELETED_AGENT_READ_ONLY = "这个 Agent 已被删除，会话只读";
 const CONVERSATION_SHELL_CLASS =
   "conversation-shell grid h-full min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)_auto] bg-surface pt-[var(--window-chrome-strip-height)]";
 const MESSAGE_VIEWPORT_CLASS = "conversation-message-viewport relative col-start-1 row-start-1 min-h-0 min-w-0";
@@ -108,7 +109,10 @@ export function ConversationView({
   // 会话属于某个 Agent（一对一、自进化长出来的）：头部横幅、输入框占位、末尾的「长成了一个 Agent」卡。
   const ownerAgentId = useProjectionSelect(selectOwnerAgentId, Object.is, projectionMatches ? undefined : null) ?? null;
   const draftAgentId = useDraftAgentId();
-  const placeholderAgent = useAgent(sessionId ? ownerAgentId : draftAgentId).agent ?? null;
+  const ownerLookup = useAgent(sessionId ? ownerAgentId : draftAgentId);
+  const placeholderAgent = ownerLookup.agent ?? null;
+  // 名册确认这条会话的 Agent 已被删除：会话保留为只读，不能发送也不能编辑重发；读取中和读取失败不算已删除。
+  const ownerDeleted = Boolean(sessionId && ownerAgentId) && ownerLookup.status === "missing";
   // 外部引擎会话（Claude Code、Codex）：输入框不放模型切换，没有编辑重发。
   // 服务器成员会话（本机上的那份副本）同样收窄；新建页上选了服务器 Agent 是一条远程会话，输入框照常。
   const isEngineSession = engineOfAgent(placeholderAgent) !== undefined || (sessionId ? hasNarrowInput(ownerAgentId) : engineOfAgentId(draftAgentId) !== undefined);
@@ -167,7 +171,7 @@ export function ConversationView({
     return numbers;
   }, [browse?.hasEarlier, turns]);
   const turnEditing = useTurnEditing({
-    sessionId: sessionId ?? null, turns, lineage, onResendTurn: isEngineSession ? undefined : onResendTurn, readTaskSnapshot,
+    sessionId: sessionId ?? null, turns, lineage, onResendTurn: isEngineSession || ownerDeleted ? undefined : onResendTurn, readTaskSnapshot,
     busy: isStreaming || Boolean(messageQueue && (!isQueueEmpty(messageQueue.queue) || messageQueue.queue.paused)),
   });
   const turnNavigationItems = useMemo(
@@ -393,7 +397,7 @@ export function ConversationView({
     inputHistory,
     focusRequestId,
     permissionControl,
-    readOnlyReason: projectionView?.harnessEngineer ? HARNESS_ENGINEER_READ_ONLY : undefined,
+    readOnlyReason: projectionView?.harnessEngineer ? HARNESS_ENGINEER_READ_ONLY : ownerDeleted ? DELETED_AGENT_READ_ONLY : undefined,
     placeholder: placeholderAgent ? newSessionPlaceholder(placeholderAgent) : undefined,
     engine: isEngineSession,
   };

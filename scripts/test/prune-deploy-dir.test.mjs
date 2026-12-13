@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile, rm, symlink, lstat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -45,6 +45,30 @@ test("prune-deploy-dir removes declarations, maps and test dirs but keeps the th
   assert.ok(!existsSync(join(root, "node_modules/other/test")), "test directory should be removed");
 });
 
+test("prune-deploy-dir removes broken and source-only self-links before signing", { skip: process.platform === "win32" }, async t => {
+  const root = await mkdtemp(join(tmpdir(), "actspace-link-prune-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const links = ["node_modules/.pnpm/node_modules/@actspace/desktop", "service/node_modules/.pnpm/node_modules/@actspace/agent-cli"];
+  for (const link of links) {
+    await mkdir(dirname(join(root, link)), { recursive: true });
+    await symlink("missing-workspace", join(root, link));
+  }
+  const other = join(root, "unrelated");
+  await symlink("missing", other);
+  execFileSync("bash", [script, root]);
+  for (const link of links) await assert.rejects(lstat(join(root, link)), { code: "ENOENT" });
+  assert.ok((await lstat(other)).isSymbolicLink());
+  await symlink(".", join(root, links[0]));
+  const cli = join(root, "apps/cli");
+  await mkdir(cli, { recursive: true });
+  await symlink(cli, join(root, links[1]));
+  assert.ok(existsSync(join(root, links[1])));
+  execFileSync("bash", [script, root]);
+  assert.ok((await lstat(join(root, links[0]))).isSymbolicLink());
+  await assert.rejects(lstat(join(root, links[1])), { code: "ENOENT" });
+  assert.ok(existsSync(cli));
+});
+
 test("prune-deploy-dir requires a directory argument", () => {
   assert.throws(() => execFileSync("bash", [script], { stdio: "pipe" }));
 });
@@ -62,4 +86,32 @@ test("release package ships the standalone actspace command at the entrance's re
   const bin = join(root, "actspace-cli/bin");
   for (const name of ["actspace", "actspace.cmd", "actspace.mjs"]) assert.ok(existsSync(join(bin, name)), name);
   assert.equal(execFileSync(process.execPath, [join(bin, "actspace.mjs"), "--version"], { encoding: "utf8" }), "0.1.0\n");
+});
+
+test("Windows Host deploy retries a cold cache without deleting the desktop tree", async t => {
+  const root = await mkdtemp(join(tmpdir(), "actspace-deploy-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const release = readFileSync(join(dirname(script), "release-package.sh"), "utf8");
+  const fragment = release.slice(release.indexOf('phase "deploy production dependencies"'), release.indexOf('phase "bundle actspace command"'));
+  execFileSync("bash", ["-ec", `
+    platform=windows
+    deploy_dir="$1/app"
+    phase() { :; }
+    pnpm() {
+      local dest="\${!#}"
+      [[ "$dest" == build ]] && return 0
+      [[ "$*" == *--config.node-linker=hoisted* ]] || exit 2
+      if [[ "$dest" == "$deploy_dir" ]]; then
+        mkdir -p "$dest" && touch "$dest/desktop"
+      elif [[ "$*" == *--offline* ]]; then
+        mkdir -p "$dest" && touch "$dest/partial"
+        return 1
+      else
+        [[ ! -e "$dest/partial" && -f "$deploy_dir/desktop" ]] || exit 3
+        mkdir -p "$dest" && touch "$dest/cli"
+      fi
+    }
+    ${fragment}
+  `, "test", root], { stdio: "pipe" });
+  assert.ok(existsSync(join(root, "app/service/cli")));
 });

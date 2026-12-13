@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 export default defineConfig({
   plugins: [react()],
   resolve: {
+    dedupe: ["@actspace/stats-read-model", "@actspace/python-runtime", "@actspace/session-storage", "@actspace/session-journal"],
     alias: {
       "@actspace/shared/model-catalog-data": resolve(__dirname, "../../packages/util/shared/src/generated/model-catalog.generated.ts"),
       "@actspace/shared/desktop-bridge": resolve(__dirname, "../../packages/util/shared/src/desktop-bridge/index.ts"),
@@ -28,7 +29,7 @@ export default defineConfig({
         test: {
           name: "main",
           environment: "node",
-          include: ["src/main/**/test/**/*.test.{ts,tsx}"],
+          include: ["src/main/**/test/**/*.test.{ts,tsx}", "../../scripts/test/desktop-service/**/*.test.ts"],
           setupFiles: ["./src/main/test/setup.ts"],
         },
       },

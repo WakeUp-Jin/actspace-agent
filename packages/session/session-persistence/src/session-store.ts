@@ -13,7 +13,12 @@ export type SessionInspection = SessionStorageSnapshot & {
 };
 
 /** Business rules depend only on a Host-selected storage provider. */
+export interface SessionActivity {
+  before(events: readonly import("@actspace/session-journal").SessionEventEnvelopeV1[]): Promise<void> | void;
+  flushed(through: number): Promise<void> | void;
+}
 export class SessionStore {
+  activity?: (id: string, seed: SessionStorageSnapshot["events"]) => SessionActivity;
   constructor(readonly options: SessionStoreOptions, readonly storage: SessionStorage) {}
 
   async create(input: CreateSessionHeaderInput, options: SessionPersistenceCreateOptions = {}): Promise<SessionHandle> {
@@ -89,13 +94,14 @@ export class SessionStore {
     const snapshot = await handle.read();
     const validation = validateSessionEvents(snapshot.events, this.options.registry);
     if (validation.accessState === "browse-only" || validation.accessState === "corrupt" || snapshot.integrity !== "complete") throw new SessionError("SESSION_BROWSE_ONLY", "Session is not writable.");
+    const activity = handle.header.lineage?.origin === "delegation" ? undefined : this.activity?.(handle.header.sessionId, snapshot.events);
     const coordinator = new SessionPersistenceCoordinator(handle, snapshot.events, options.onBackgroundFailure);
     const report = options.onBackgroundFailure ?? (() => undefined);
     const notify = (event: import("@actspace/session-journal").SessionEventEnvelopeV1) => { void Promise.resolve().then(() => options.onEvent?.(event)).catch(report); };
     return SessionHandle.create({ header: handle.header, registry: this.options.registry, driver: handle, seed: snapshot.events, now: options.now,
-      onEvent: async event => { await coordinator.accept(event); notify(event); },
-      onEvents: async events => { await coordinator.acceptMany(events); events.forEach(notify); },
-      onFlush: async seq => { await coordinator.flush(seq); await options.onFlush?.(seq); },
+      onEvent: async event => { if (activity) await activity.before([event]); await coordinator.accept(event); notify(event); },
+      onEvents: async events => { if (activity) await activity.before(events); await coordinator.acceptMany(events); events.forEach(notify); },
+      onFlush: async seq => { await coordinator.flush(seq); await activity?.flushed(seq); await options.onFlush?.(seq); },
       onClose: seq => coordinator.close(seq), durableSeq: () => coordinator.durableSeq, durabilityBlocked: () => coordinator.blocked,
     });
   }

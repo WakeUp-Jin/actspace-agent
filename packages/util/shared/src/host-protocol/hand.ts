@@ -1,7 +1,8 @@
 /**
  * 「手」和种子 Agent 的协议类型（设计：agent-core-seed-and-hand.md 第 7、8、10 节）。
- * 只有线上的数据形状，不带 Node、Electron 或传输对象。协议号不升：新能力靠 `host.describe` 的 `capabilities` 判断。
+ * 只有线上的数据形状，不带 Node、Electron 或传输对象。接口版本见 `host.hello`。
  */
+import type { RuntimeJsonValue } from "../runtime-v2/host-dto";
 import type { PermissionMode, ApprovalReason, ApprovalResourceSummary, GrantSuggestion, GrantLifetime } from "../runtime-v2/permission";
 import type { RuntimeAgentMode } from "../runtime-v2/runtime";
 
@@ -9,7 +10,7 @@ import type { RuntimeAgentMode } from "../runtime-v2/runtime";
 export type HostRole = "hand" | "agent";
 export type HostPlatform = { readonly os: string; readonly arch: string };
 
-/** `host.describe` 的 `capabilities`。`hand`、`panels` 是新增的：旧服务器没有，客户端按「不存在」处理。 */
+/** `host.describe` 的 `capabilities`。 */
 export type HostDescribeCapabilities = {
   readonly terminal: boolean;
   readonly gitReview: boolean;
@@ -18,10 +19,6 @@ export type HostDescribeCapabilities = {
   readonly hand?: boolean;
   /** 这台服务器会回应 `sessions.panel`。 */
   readonly panels?: boolean;
-  /** 这台服务器会回应 `host.setModel`。没有这个字段的旧服务器，客户端不显示「配置模型」。 */
-  readonly setModel?: boolean;
-  /** 这台服务器能当 Space 成员：`spaceMember` 会话、`spaceContext`、`desk.*`、`files.place`。 */
-  readonly spaceMember?: boolean;
 };
 
 export type HostDescribeResult = {
@@ -64,7 +61,7 @@ export type HandToolDescriptor = {
   readonly name: string;
   readonly pluginId: string;
   readonly description: string;
-  readonly inputSchema: Readonly<Record<string, unknown>>;
+  readonly inputSchema: Readonly<Record<string, RuntimeJsonValue>>;
   readonly effects: readonly HandToolEffect[];
   readonly modes: readonly RuntimeAgentMode[];
   readonly concurrency: HandToolConcurrency;
@@ -72,6 +69,8 @@ export type HandToolDescriptor = {
 };
 
 export type HandToolsResult = {
+  readonly hostName?: string;
+  readonly platform?: HostPlatform;
   /** 整份清单的摘要值：对比它就知道清单变没变。 */
   readonly digest: string;
   /** 服务器的命令沙箱能不能用（读沙箱服务的 `status("tool")`）。 */
@@ -86,15 +85,25 @@ export type HandToolsResult = {
 export type HandSessionParams = { readonly sessionId: string };
 
 export type HandEvaluateParams = HandSessionParams & {
+  readonly callId: string;
   readonly toolName: string;
-  readonly arguments: Readonly<Record<string, unknown>>;
-  /** 桌面会话的权限模式。服务器先按 `hand.permissionCeiling` 压一次，自动审核一律按「默认」。 */
+  readonly arguments: Readonly<Record<string, RuntimeJsonValue>>;
+  /** 出借方按连接上限收紧权限。 */
   readonly permissionMode: PermissionMode;
 };
 
+export const HAND_EVALUATION_TTL_MS = 3 * 60 * 60 * 1000;
+export type HandEvaluation = {
+  readonly evaluationId: string;
+  readonly digest: string;
+  readonly expiresAt: number;
+  readonly workspaceRoot: string;
+  readonly arguments: HandEvaluateParams["arguments"];
+};
+
 export type HandEvaluateResult =
-  | { readonly decision: "allow" }
-  | {
+  | (HandEvaluation & { readonly decision: "allow" })
+  | (HandEvaluation & {
       readonly decision: "ask";
       readonly reasons: readonly ApprovalReason[];
       readonly resources: readonly ApprovalResourceSummary[];
@@ -102,21 +111,21 @@ export type HandEvaluateResult =
       readonly supportedLifetimes: readonly GrantLifetime[];
       /** 服务器没有沙箱时为 true，审批卡写明「这台服务器没有沙箱」。 */
       readonly noSandbox: boolean;
-    }
+    })
   | { readonly decision: "deny"; readonly code: string; readonly message: string };
 
 // ---- hand.call / hand.result / hand.cancel ----
 
-export type HandCallParams = HandSessionParams & {
-  readonly callId: string;
+export type HandDecision =
+  | { readonly kind: "unneeded"; readonly digest: string }
+  | { readonly kind: "manual" | "auto"; readonly digest: string; readonly askedAt: number; readonly decidedAt: number };
+
+export type HandCallParams = HandEvaluateParams & {
   readonly turnId: string;
   readonly stepId: string;
   readonly agentRunId?: string;
-  readonly toolName: string;
-  readonly arguments: Readonly<Record<string, unknown>>;
-  readonly permissionMode: PermissionMode;
-  /** 桌面端已经批准（人工、自动审核或本机的会话授权）。服务器信任它，不再问第二遍。 */
-  readonly approved: boolean;
+  readonly evaluationId: string;
+  readonly decision: HandDecision;
   /** 「本会话允许」：服务器把这次选中的授权建议记在手会话里，之后同类调用 `hand.evaluate` 直接回「允许」。 */
   readonly sessionGrant?: { readonly suggestionId: string };
 };
@@ -125,29 +134,33 @@ export type HandToolStatus = "completed" | "failed" | "denied" | "aborted" | "ou
 
 export type HandModelOutputBlock =
   | { readonly type: "text"; readonly text: string }
-  | { readonly type: "json"; readonly value: unknown }
+  | { readonly type: "json"; readonly value: RuntimeJsonValue }
   | { readonly type: "artifact"; readonly artifact: HandArtifactRef; readonly label?: string };
 
-/** 产物存在服务器上；桌面端要看时用 `artifacts.describe` / `artifacts.read`，会话 id 用结果里的 `handSessionId`。 */
+/** 远程输出只按 outputId 经 hand.readOutput 读取。 */
 export type HandArtifactRef = { readonly artifactId: string; readonly mediaType: string; readonly size: number; readonly sha256: string };
 
 export type HandCallFailure = { readonly code: string; readonly message: string; readonly retryable: boolean; readonly fieldPath?: string };
 
 export type HandCallResult = {
+  readonly outputId?: string;
   readonly callId: string;
   /** 服务器上那个手会话的 id；取产物时用它当会话 id。 */
   readonly handSessionId: string;
   readonly status: HandToolStatus;
   readonly summary: string;
   readonly modelOutput: readonly HandModelOutputBlock[];
-  readonly detail: readonly { readonly label: string; readonly value: unknown }[];
+  readonly detail: readonly { readonly label: string; readonly value: RuntimeJsonValue }[];
   readonly artifacts: readonly HandArtifactRef[];
   readonly failure: HandCallFailure | null;
-  readonly renderer: { readonly id: string; readonly schemaVersion: number; readonly props: unknown } | null;
+  readonly renderer: { readonly id: string; readonly schemaVersion: number; readonly props: RuntimeJsonValue } | null;
   readonly approvalMode?: "auto" | "manual" | "session";
   readonly approvalReason?: string | null;
 };
 
+export type HandCallResponse = HandCallResult | { readonly recheck: HandEvaluateResult };
+export type HandReadOutputParams = HandSessionParams & { readonly id: string; readonly offset?: number; readonly length?: number };
+export type HandReadOutputResult = { readonly text: string; readonly offset: number; readonly nextOffset: number; readonly eof: boolean };
 export type HandResultParams = HandSessionParams & { readonly callId: string };
 /** `found: false`：服务器不认识这个 callId（比如服务器重启过），桌面端把这次调用当作结果未知。 */
 export type HandResultResponse = { readonly found: true; readonly result: HandCallResult } | { readonly found: false };

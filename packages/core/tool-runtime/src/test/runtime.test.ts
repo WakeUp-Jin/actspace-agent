@@ -7,10 +7,12 @@ import { createCordisRoot, onHook } from "@actspace/cordis-adapter";
 import type { RuntimeJsonValue, SessionGrant } from "@actspace/shared/runtime-v2";
 import type { ApprovalBroker } from "@actspace/approval";
 import type { ToolDefinition } from "../definition.js";
-import type { ToolBodyResult, ToolCapabilitySet } from "../executor.js";
+import type { ToolBodyResult, ToolCapabilitySet, ToolExecutor } from "../executor.js";
 import type { ToolJournalPort, ToolPreparedEnvironment } from "../prepared-execution.js";
 import type { ToolExecutionResult } from "../result.js";
 import { ToolRuntime } from "../runtime.js";
+import { ToolRuntimeError } from "../errors.js";
+import { redactToolValue } from "../redaction.js";
 import { materializeToolArguments } from "../argument-validator.js";
 
 class FakeCapabilities implements ToolCapabilitySet {
@@ -588,6 +590,65 @@ describe("Tool Runtime execution contract", () => {
     expect(registration.registration.leaseOwner.state).toBe("disposed");
   });
 
+  it("masks dynamic keys without overwriting ordinary keys or breaking original JSON pointers", () => {
+    const input = [{
+      "token-abcdefgh.txt": "one", "token-ijklmnop.txt": "two",
+      "[REDACTED].txt": "literal", "[REDACTED].txt (2)": "reserved",
+      "folder/~sk-abcdefgh": { hidden: "private", keep: "visible" },
+      password: "secret", ["__proto__"]: "data",
+    }];
+    const shown = redactToolValue(input, ["/0/folder~1~0sk-abcdefgh/hidden"]);
+    expect(shown).toEqual([{
+      "[REDACTED].txt (3)": "one", "[REDACTED].txt (4)": "two",
+      "[REDACTED].txt": "literal", "[REDACTED].txt (2)": "reserved",
+      "folder/~[REDACTED]": { hidden: "[REDACTED]", keep: "visible" },
+      password: "[REDACTED]", ["__proto__"]: "data",
+    }]);
+    expect(redactToolValue(shown)).toEqual(shown);
+    expect(input[0]?.["folder/~sk-abcdefgh"].hidden).toBe("private");
+  });
+
+  it("masks result keys, labels and failure paths before commit without changing the executor input", async () => {
+    const runtime = new ToolRuntime();
+    const name = "token-abcdefgh.txt";
+    const path = "$/files/" + name;
+    const commits: ToolExecutionResult[] = [];
+    const artifact = { artifactId: "ref", mediaType: "text/plain", size: 1, sha256: "digest" };
+    const data = { [name]: "one", "token-ijklmnop.txt": "two" };
+    const shown = { "[REDACTED].txt": "one", "[REDACTED].txt (2)": "two" };
+    const failure = { code: "INVALID_ARGUMENTS", message: name, fieldPath: path, retryable: false };
+    const execute = vi.fn<ToolExecutor["execute"]>(async (_args, context) => {
+      context.defer(async () => { throw new ToolRuntimeError({ ...failure, phase: "finalize" }); });
+      return {
+        status: "failed", summary: "report", failure,
+        modelOutput: [{ type: "json", value: data }, { type: "artifact", label: name, artifact }, { type: "artifact", artifact }],
+        detail: [{ label: name, value: data }], renderer: { id: "report", schemaVersion: 1, props: data },
+      };
+    });
+    runtime.register({ definition: definition({ inputSchema: { type: "object" } }), executor: { execute } });
+    const [result] = await runtime.executeBatch([call("report", data)], environment([], { commits }));
+    expect(execute).toHaveBeenCalledWith(data, expect.anything());
+    expect(result).toMatchObject({
+      modelOutput: [{ type: "json", value: shown }, { type: "artifact", label: "[REDACTED].txt", artifact }, { type: "artifact", artifact }],
+      detail: [{ label: "[REDACTED].txt", value: shown }], renderer: { props: shown },
+      failure: { fieldPath: "$/files/[REDACTED].txt" }, finalizerFailures: [{ fieldPath: "$/files/[REDACTED].txt" }],
+    });
+    expect(result?.modelOutput[2]).not.toHaveProperty("label");
+    expect(commits).toEqual([result]);
+    expect(JSON.stringify(commits)).not.toContain("token-");
+    expect(failure.fieldPath).toBe(path);
+  });
+
+  it("masks validation paths on terminal results that never reach the executor", async () => {
+    const runtime = new ToolRuntime();
+    const execute = vi.fn(async () => success());
+    runtime.register({ definition: definition(), executor: { execute } });
+    const [result] = await runtime.executeBatch([call("invalid", { value: "ok", "key-abcdefgh": true })], environment([]));
+    expect(execute).not.toHaveBeenCalled();
+    expect(result?.failure).toMatchObject({ code: "INVALID_ARGUMENTS", fieldPath: "$/[REDACTED]" });
+    expect(JSON.stringify(result)).not.toContain("key-abcdefgh");
+  });
+
   it("preserves body outcome when a LIFO finalizer fails and redacts outputs", async () => {
     const runtime = new ToolRuntime();
     runtime.register({
@@ -623,7 +684,7 @@ describe("Tool Runtime execution contract", () => {
         return { artifactId: "full-1", mediaType: input.mediaType, size: input.bytes.byteLength, sha256: "digest" };
       },
     });
-    expect(stored).toEqual([{ text: full.replace("token-abcdefgh", "[REDACTED]"), mediaType: "text/plain", owner: { sessionId: "session-1", callId: "big", pluginId: "plugin.test", name: "read" } }]);
+    expect(stored).toEqual([{ text: full.replace("token-abcdefgh", "[REDACTED]"), mediaType: "text/plain", owner: { sessionId: "session-1", callId: "big", pluginId: "plugin.test", name: "read", purpose: "full-output" } }]);
     // 结果是失败还是成功不变；截短的是提交进会话记录的那一份。
     expect(result).toMatchObject({ status: "failed", failure: { code: "PLUGIN_FAILED", message: "boom" }, artifacts: [{ artifactId: "full-1" }] });
     expect(commits).toEqual([result]);
@@ -712,6 +773,11 @@ describe("Tool Runtime execution contract", () => {
 
   it("admits only flat provider-safe names and captures by name directly", async () => {
     const runtime = new ToolRuntime();
+    const name = "a".repeat(128);
+    const executor = { async execute() { return success(); } };
+    runtime.register({ definition: definition({ name }), executor });
+    expect(runtime.registry.capture(name).definition.name).toBe(name);
+    expect(() => runtime.register({ definition: definition({ name: name + "a" }), executor })).toThrow("Tool name must match");
     expect(() => runtime.register({ definition: definition({ name: "plugin.test/read" }), executor: { async execute() { return success(); } } })).toThrow("Tool name must match");
     runtime.register({ definition: definition(), executor: { async execute() { return success("direct"); } } });
     expect(runtime.registry.capture("read").definition.name).toBe("read");

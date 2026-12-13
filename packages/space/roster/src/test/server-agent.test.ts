@@ -1,8 +1,9 @@
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { homePath, type AgentModelRef, type RosterChange } from "@actspace/shared";
+import { type AgentModelRef, type RosterChange } from "@actspace/shared";
+import { peerAgentId } from "../peer-roster.js";
 import { AgentRoster } from "../service.js";
 
 const roots: string[] = [];
@@ -11,74 +12,60 @@ async function setup(onObserverError?: (error: unknown) => void) {
   const dataRoot = await mkdtemp(join(tmpdir(), "roster-server-")); roots.push(dataRoot);
   const roster = new AgentRoster({ dataRoot, listSessionsByAgent: async () => ({ items: [] }), ...(onObserverError ? { onObserverError } : {}) });
   await roster.ready();
-  return { dataRoot, roster, path: (hostId: string) => homePath(dataRoot, "agents", `agt_srv_${hostId}`, "agent.json") };
+  return { dataRoot, roster, path: (hostId: string) => join(dataRoot, "peer-roster", `${hostId}.json`) };
 }
 const model: AgentModelRef = { model: "openai:gpt-x" as AgentModelRef["model"], thinking: null };
 
-describe("server Agents", () => {
-  it("writes agt_srv_<hostId> as a global server record, kept out of the avatar rotation", async () => {
-    const { roster, path } = await setup();
-    const agent = await roster.upsertServerAgent({ hostId: "h1", name: "EV2", model: null });
-    expect(agent).toMatchObject({ id: "agt_srv_h1", name: "EV2", scope: "global", origin: "server", server: { hostId: "h1" }, avatar: 0, model: null });
-    expect(JSON.parse(await readFile(path("h1"), "utf8"))).toEqual(agent);
+const item = { agentId: "agt_main", name: "Main", avatar: 3, model, runnable: true, description: "volatile" };
+const id = peerAgentId("h1", item.agentId);
+
+describe("published Agents", () => {
+  it("persists only address, name and avatar, never republishes or restores volatile fields", async () => {
+    const { roster, path, dataRoot } = await setup();
+    const second = { ...item, agentId: "agt_other", runnable: false };
+    await roster.syncServerAgents("h1", [item, second]);
+    expect(id).toBe("agt_peer_2_h1_agt_main");
+    expect((await roster.list({ scope: "imported" })).map(a => a.runnable)).toEqual([true, false]);
+    expect((await roster.list({ scope: "published" })).map(a => a.id)).toEqual(["agt_main"]);
+    expect(JSON.parse(await readFile(path("h1"), "utf8"))).toEqual([item,second].map(({ agentId, name, avatar }) => ({ agentId, name, avatar })));
+    const reboot = new AgentRoster({ dataRoot });
+    expect(await reboot.get(id)).toMatchObject({ name: "Main", model: null, description: "", server: { hostId: "h1", agentId: "agt_main", online: false } });
+    expect((await reboot.get(id))?.runnable).toBeUndefined();
     expect((await roster.create({ name: "Plain" })).avatar).toBe(1);
   });
-
-  it("cannot be changed or deleted by ordinary calls, with SERVER_READONLY", async () => {
+  it("reserves imported IDs and rejects all ordinary writes", async () => {
     const { roster } = await setup();
-    await roster.upsertServerAgent({ hostId: "h1", name: "EV2", model: null });
-    for (const call of [() => roster.update("agt_srv_h1", { name: "x" }), () => roster.update("agt_srv_h1", { description: "x" }),
-      () => roster.promote("agt_srv_h1"), () => roster.delete("agt_srv_h1")])
-      await expect(call()).rejects.toMatchObject({ code: "SERVER_READONLY" });
-    expect((await roster.get("agt_srv_h1"))?.name).toBe("EV2");
+    await expect(roster.create({ id, name: "x" })).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+    await roster.syncServerAgents("h1", [item]);
+    for (const call of [() => roster.update(id, { name: "x" }), () => roster.update(id, { description: "x" }),
+      () => roster.promote(id), () => roster.delete(id)]) await expect(call()).rejects.toMatchObject({ code: "SERVER_READONLY" });
+    expect((await roster.get(id))?.name).toBe("Main");
   });
-
-  it("follows the server: rename, role change and removal emit changes; an unchanged upsert does not", async () => {
+  it("distinguishes offline from removal, publishes changes once and scopes snapshots by host", async () => {
     const { roster, path } = await setup();
     const changes: RosterChange[] = [];
+    await roster.syncServerAgents("h2", [item]);
     roster.observe(change => changes.push(change));
-    await roster.upsertServerAgent({ hostId: "h1", name: "EV2", model: null });
-    await roster.upsertServerAgent({ hostId: "h1", name: "EV2", model: null });
-    await roster.renameServerAgent("h1", "测试服");
-    await roster.setServerAgentModel("h1", model);
-    expect((await roster.get("agt_srv_h1"))).toMatchObject({ name: "测试服", model });
-    await roster.removeServerAgent("h1");
-    await roster.removeServerAgent("h1");
+    await roster.syncServerAgents("h1", [item]);
+    await roster.syncServerAgents("h1", [item]);
+    await roster.syncServerAgents("h1", [{ ...item, name: "Renamed", model: null }]);
+    await roster.syncServerAgents("h1", null);
+    expect(await roster.get(id)).toMatchObject({ name: "Renamed", server: { online: false } });
+    await roster.syncServerAgents("h1", []);
+    await roster.syncServerAgents("h1", []);
     expect(changes.map(change => change.type)).toEqual(["added", "updated", "updated", "removed"]);
-    await expect(stat(path("h1"))).rejects.toMatchObject({ code: "ENOENT" });
+    expect(JSON.parse(await readFile(path("h1"), "utf8"))).toEqual([]);
+    expect(await roster.get(peerAgentId("h2", item.agentId))).toMatchObject({ name: "Main" });
   });
-
-  it("sync fills missing records, keeps existing ones, and drops records whose server is gone", async () => {
-    const errors: unknown[] = [];
-    const { roster } = await setup(error => errors.push(error));
-    await roster.upsertServerAgent({ hostId: "old", name: "Old", model: null });
-    await roster.upsertServerAgent({ hostId: "keep", name: "Kept", model: null });
-    await roster.syncServerAgents([{ hostId: "keep", name: "Renamed in settings", model: null }, { hostId: "new", name: "New", model }]);
-    expect((await roster.get("agt_srv_old"))).toBeNull();
-    expect((await roster.get("agt_srv_keep"))?.name).toBe("Kept");
-    expect((await roster.get("agt_srv_new"))).toMatchObject({ name: "New", model });
-    expect(errors).toHaveLength(1);
-  });
-
-  it("skips a broken server record on load and logs it", async () => {
-    const dataRoot = await mkdtemp(join(tmpdir(), "roster-server-")); roots.push(dataRoot);
-    const write = async (id: string, extra: object) => {
-      const path = homePath(dataRoot, "agents", id, "agent.json");
-      await mkdir(join(path, ".."), { recursive: true });
-      await writeFile(path, JSON.stringify({ schemaVersion: 1, id, name: id, description: "", avatar: 0, model: null, scope: "global", origin: "server", createdAt: "2026-01-01T00:00:00.000Z", ...extra }));
-    };
-    await write("agt_srv_good", { server: { hostId: "good" } });
-    await write("agt_srv_bad", { server: { hostId: "other" } });
-    await write("agt_srv_nohost", {});
+  it("isolates broken snapshots and rejects unsafe addresses", async () => {
+    const { dataRoot, roster, path } = await setup();
+    await mkdir(join(dataRoot, "peer-roster"));
+    await writeFile(path("broken"), '[{"agentId":"../x"}]');
+    await writeFile(path("invalid"), '{}');
     const onObserverError = vi.fn();
-    const roster = new AgentRoster({ dataRoot, onObserverError });
-    await roster.ready();
-    expect((await roster.list()).filter(agent => agent.origin === "server").map(agent => agent.id)).toEqual(["agt_srv_good"]);
+    const reboot = new AgentRoster({ dataRoot, onObserverError });
+    expect(await reboot.list({ scope: "imported" })).toEqual([]);
     expect(onObserverError).toHaveBeenCalledTimes(2);
-  });
-
-  it("rejects a host id that is not path safe", async () => {
-    const { roster } = await setup();
-    await expect(roster.upsertServerAgent({ hostId: "../x", name: "n", model: null })).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+    await expect(roster.syncServerAgents("../x", [item])).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
   });
 });

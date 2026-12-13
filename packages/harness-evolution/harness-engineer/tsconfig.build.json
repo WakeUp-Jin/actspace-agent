@@ -19,6 +19,9 @@
       "path": "./../harness-repo/tsconfig.build.json"
     },
     {
+      "path": "./../../connections/host-methods/tsconfig.build.json"
+    },
+    {
       "path": "./../plugin-manager/tsconfig.build.json"
     },
     {

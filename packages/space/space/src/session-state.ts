@@ -7,6 +7,7 @@ import type { SpaceResultOutcome } from "@actspace/shared";
 export type FinishedRun = {
   readonly id: string;
   readonly notificationKey?: string;
+  readonly noticeRunId?: string;
   readonly wake: boolean;
   readonly outcome: SpaceResultOutcome;
   readonly reply: string;
@@ -16,7 +17,10 @@ export type FinishedRun = {
 export type PresentedFile = { readonly callId: string; readonly path: string; readonly at: string };
 export type SessionFacts = {
   readonly pendingTasks: Map<string, boolean>;
-  running?: { id: string; wake: boolean };
+  /** Space mail actually claimed by the current Run, including its interrupted predecessors. */
+  readonly claimedCallIds: Set<string>;
+  pendingRestart?: { taskId: string; noticeRunId: string };
+  running?: { id: string; wake: boolean; noticeRunId?: string };
   finished?: FinishedRun;
   readonly notifications: FinishedRun[];
   paused: boolean;
@@ -35,6 +39,7 @@ export function sessionFacts(session: SessionHandle): SessionFacts {
     FACTS,
     (): SessionFacts => ({
       pendingTasks: new Map(),
+      claimedCallIds: new Set(),
       paused: false,
       reply: "",
       notifications: [],
@@ -45,6 +50,14 @@ export function sessionFacts(session: SessionHandle): SessionFacts {
     (state, event) => {
       if (event.type === TASK_EVENT) {
         const d = event.data as TaskEvent;
+        if (d.op === "restart") {
+          state.pendingTasks.set(d.taskId, true);
+          if (state.finished?.id !== d.runId) state.claimedCallIds.clear();
+          // A continuation counts as another wake, but answers the same delivery.
+          state.pendingRestart = { taskId: d.taskId, noticeRunId: state.finished?.id === d.runId
+            ? state.finished.noticeRunId ?? d.runId : d.runId };
+        }
+        if (d.op === "stop") { state.paused = true; state.pendingTasks.delete(d.taskId); }
         if (d.op === "accept") state.pendingTasks.set(d.taskId, isBackgroundWake(d.content));
         if (
           d.op === "cancel" ||
@@ -56,7 +69,10 @@ export function sessionFacts(session: SessionHandle): SessionFacts {
       } else if (event.type === RUN_EVENT) {
         const d = event.data as RunEvent;
         if (d.op === "start") {
-          state.running = { id: d.runId, wake: state.pendingTasks.get(d.taskId) === true };
+          if (state.pendingRestart?.taskId !== d.taskId) state.claimedCallIds.clear();
+          state.running = { id: d.runId, wake: state.pendingTasks.get(d.taskId) === true,
+            ...(state.pendingRestart?.taskId === d.taskId ? { noticeRunId: state.pendingRestart.noticeRunId } : {}) };
+          state.pendingRestart = undefined;
           state.pendingTasks.delete(d.taskId);
           state.reply = "";
           state.reason = undefined;
@@ -67,6 +83,7 @@ export function sessionFacts(session: SessionHandle): SessionFacts {
           state.finished = {
             id: d.runId,
             wake: state.running?.wake === true,
+            ...(state.running?.noticeRunId ? { noticeRunId: state.running.noticeRunId } : {}),
             outcome:
               reason === "step-limit"
                 ? "step-limit"
@@ -81,11 +98,12 @@ export function sessionFacts(session: SessionHandle): SessionFacts {
             ...(state.failure
               ? { failure: state.failure }
               : d.outcome === "failed"
-                ? { failure: "Run failed; see session transcript." }
+                ? { failure: typeof value.error === "string" ? value.error : "Run failed; see session transcript." }
                 : {}),
           };
           state.notifications.push(state.finished);
           state.running = undefined;
+          if (d.outcome !== "interrupted") state.claimedCallIds.clear();
           state.approvals.clear();
         }
       } else if (event.type === QUEUE_EVENT) {
@@ -100,6 +118,12 @@ export function sessionFacts(session: SessionHandle): SessionFacts {
           state.running = undefined;
           state.paused = true;
           state.approvals.clear();
+        }
+      } else if (event.type === "agent/inbox/spliced" && state.running) {
+        const data = record(event.data);
+        if (data.operation === "claim" && data.source === "agent_message") {
+          const taskId = record(data.notice).taskId;
+          if (typeof taskId === "string" && taskId.startsWith("space:")) state.claimedCallIds.add(taskId.slice(6));
         }
       } else if (event.type === "turn/end") {
         const d = record(event.data);

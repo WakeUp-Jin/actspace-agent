@@ -1,22 +1,7 @@
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ManagedContextProjection } from "@actspace/shared";
+import { describe, expect, it, vi } from "vitest";
 import type { SessionPanelResult } from "@actspace/shared/host-protocol";
-import { foldSubagentTree, RUNTIME_FIXED_RENDERER_CHANNELS as C, type BackgroundBashTaskView } from "@actspace/shared/runtime-v2";
-import { encodeSessionLocator } from "@actspace/shared/session-locator";
-import { RemoteDesktopAdapter } from "../remote-hosts/desktop-adapter";
-import { RemotePanels, RUNNING_REFRESH_MS, remoteBackgroundTasks, remoteContextEstimate, remoteContextProjection, remoteSubagentItems, remoteSubagentTranscript, TRANSCRIPT_MIN_INTERVAL_MS } from "../remote-hosts/panels";
-import { createSessionGateway } from "../session-gateway";
-
-// 远端会话的三个右侧面板：Host 的 `sessions.panel` 转成本机面板用的视图，缓存按 Host 的变化通知重读。
-
-vi.mock("electron", () => ({}));
-
-const roots: string[] = [];
-afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))); });
-
+import { foldSubagentTree, type BackgroundBashTaskView } from "@actspace/shared/runtime-v2";
+import { RemotePanels, RUNNING_REFRESH_MS, remoteBackgroundTasks, remoteSubagentItems, remoteSubagentTranscript, TRANSCRIPT_MIN_INTERVAL_MS } from "../remote-hosts/panels";
 const spawn = (agentId: string, description: string) => ({ type: "subagent/spawned", data: { agentId, callId: `call-${agentId}`, kind: "local", preset: "explore", description, transcriptPath: `/srv/${agentId}.md`, createdAt: "2026-12-02T10:00:00Z" } });
 const start = (agentId: string) => ({ type: "subagent/activation", data: { op: "start", agentId, activationId: `act-${agentId}`, callId: `call-${agentId}`, trigger: "spawn", background: false, model: "openai/gpt", startedAt: "2026-12-02T10:00:05Z" } });
 const settle = (agentId: string) => ({ type: "subagent/activation", data: { op: "settle", agentId, activationId: `act-${agentId}`, status: "completed", delivery: "returned", summary: "done", result: "找到了入口。", endedAt: "2026-12-02T10:01:00Z" } });
@@ -26,18 +11,6 @@ const subagentsPanel = (runningCount = 1): SessionPanelResult => ({ panel: "suba
 
 const task = (status: BackgroundBashTaskView["status"]): BackgroundBashTaskView => ({ taskId: "t1", callId: "c1", description: "构建", command: "pnpm build", cwd: "/srv/api", sandboxed: true, status, startedAt: 1000 });
 const tasksPanel = (status: BackgroundBashTaskView["status"] = "running"): SessionPanelResult => ({ panel: "background-tasks", sessionId: "s1", tasks: [task(status)] });
-
-const projection = (withManifest = true): ManagedContextProjection => ({
-  schemaVersion: 1, identity: { sessionId: "s1", logicalAgentScopeId: "main:s1" }, basis: "current-context", contextRevision: 3, throughJournalSeq: 12, surfaceGeneration: 1,
-  model: { modelKey: "openai/gpt", label: "GPT", contextWindow: 1000, autoCompactAtTokens: null },
-  ...(withManifest ? { manifest: { schemaVersion: 1, estimatorVersion: "v1", comparable: true, totalEstimatedTokens: 300, buckets: { systemPrompt: 100, conversation: 200 }, entries: [
-    { key: "system:main", bucket: "systemPrompt", title: "系统提示词", estimatedTokens: 100, fullTextAvailable: true, preview: "你是 Agent" },
-    { key: "conversation:m1", bucket: "conversation", title: "用户消息", estimatedTokens: 200, kind: "user" },
-  ] } } : {}),
-  content: { system: { sections: [], modelFacts: [] }, conversation: { replaceGeneration: 0, entries: [] }, supplements: [], tools: [] },
-  status: { throughJournalSeq: 12, cycle: 1, paths: [], facts: [], plugins: {} },
-} as ManagedContextProjection);
-const contextPanel = (value: ManagedContextProjection | null): SessionPanelResult => ({ panel: "context", sessionId: "s1", projection: value });
 
 describe("conversion to the local panel views", () => {
   it("turns the subagent tree into list rows with the same fields as a local session", () => {
@@ -60,25 +33,6 @@ describe("conversion to the local panel views", () => {
     expect(remoteBackgroundTasks({ panel: "background-tasks", sessionId: "s1", tasks: [] })).toEqual([]);
   });
 
-  it("has no context estimate until the engine published a manifest", () => {
-    expect(remoteContextEstimate(null)).toBeNull();
-    expect(remoteContextEstimate(projection(false))).toBeNull();
-  });
-
-  it("builds the estimate from the manifest: non-conversation entries only, every bucket present", () => {
-    const estimate = remoteContextEstimate(projection())!;
-    expect(estimate).toMatchObject({ totalEstimatedTokens: 300, contextWindow: 1000, percentUsed: 30, requestId: null, throughJournalSeq: 12 });
-    expect(estimate.buckets).toEqual({ systemPrompt: 100, tools: 0, rules: 0, skills: 0, summarizedConversation: 0, conversation: 200 });
-    expect(estimate.entries.map((entry) => entry.key)).toEqual(["system:main"]);
-  });
-
-  it("drops the full-text flag because Host entry text cannot be read from here", () => {
-    const stripped = remoteContextProjection(projection())!;
-    expect(stripped.manifest!.entries.every((entry) => entry.fullTextAvailable === undefined)).toBe(true);
-    expect(stripped.manifest!.entries[0].preview).toBe("你是 Agent");
-    expect(remoteContextProjection(null)).toBeNull();
-  });
-
   it("projects a child session page into transcript events, and nothing without a window", () => {
     expect(remoteSubagentTranscript({ snapshot: {}, projection: {} } as never)).toEqual([]);
   });
@@ -90,7 +44,7 @@ function panels(answers: Record<string, () => unknown>, now = { value: 1_000_000
     if (!answers[key]) throw new Error(`unexpected ${key}`);
     return answers[key]();
   });
-  return { panels: new RemotePanels({ call }, () => now.value), call, now };
+  return { panels: new RemotePanels({ request: (method, params, host) => call(host, method, params) }, () => now.value), call, now };
 }
 const ref = { hostId: "devbox", sessionId: "s1" };
 
@@ -115,7 +69,7 @@ describe("RemotePanels", () => {
     let release: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => { release = resolve; });
     const call = vi.fn(async () => { await gate; return subagentsPanel(0); });
-    const held = new RemotePanels({ call }, () => 1);
+    const held = new RemotePanels({ request: (method, params, host) => call(host, method, params) }, () => 1);
     const first = held.subagents(ref);
     held.invalidate(ref);
     release();
@@ -145,6 +99,71 @@ describe("RemotePanels", () => {
     expect(call).toHaveBeenCalledTimes(2);
   });
 
+  it("discards completed and pending panels for just the rewritten session", async () => {
+    const old = Promise.withResolvers(), fresh = Promise.withResolvers();
+    const request = vi.fn().mockResolvedValueOnce(tasksPanel("completed")).mockResolvedValueOnce(tasksPanel("completed"))
+      .mockReturnValueOnce(old.promise).mockReturnValueOnce(fresh.promise);
+    const held = new RemotePanels({ request });
+    const other = { ...ref, sessionId: "s2" };
+    await held.backgroundTasks(other);
+    await held.backgroundTasks(ref);
+    const before = held.subagents(ref);
+    held.forgetSession(ref);
+    const after = held.backgroundTasks(ref);
+    old.resolve(subagentsPanel());
+    await expect(before).rejects.toThrow("历史已变更");
+    const shared = held.backgroundTasks(ref);
+    fresh.resolve(tasksPanel("running"));
+    for (const result of await Promise.all([after, shared])) expect(result[0].status).toBe("running");
+    expect((await held.backgroundTasks(other))[0].status).toBe("completed");
+    expect(request).toHaveBeenCalledTimes(4);
+  });
+
+  it("keeps the newest child transcript when concurrent reads finish out of order", async () => {
+    const page = (historyGeneration, throughJournalSeq) => ({
+      sessionId: "child", snapshot: { historyGeneration, throughJournalSeq, messages: [], tools: [] },
+      window: { fromSeq: 0, beforeSeq: null, events: [] },
+    });
+    const old = Promise.withResolvers(), earlier = Promise.withResolvers();
+    const request = vi.fn().mockReturnValueOnce(old.promise).mockReturnValueOnce(earlier.promise)
+      .mockResolvedValueOnce(page(2, 32));
+    const held = new RemotePanels({ request }, () => 0);
+    const read = () => held.transcript("devbox", "child");
+    const first = read(), second = read(), latest = await read();
+    old.resolve(page(1, 44));
+    await expect(first).rejects.toThrow("历史已变更");
+    earlier.resolve(page(2, 19));
+    expect(await second).toBe(latest);
+    expect(await read()).toBe(latest);
+    expect(request).toHaveBeenCalledTimes(3);
+  });
+
+  it("rejects a child transcript that crosses a rewrite while paging", async () => {
+    const page = (fromSeq, throughJournalSeq, historyGeneration) => ({
+      sessionId: "child", snapshot: { historyGeneration, messages: [], tools: [] }, deferredToolCalls: [],
+      window: { fromSeq, throughJournalSeq, beforeSeq: fromSeq || null, events: [{ seq: fromSeq }] },
+    });
+    const request = vi.fn().mockResolvedValueOnce(page(45, 136, 1)).mockResolvedValueOnce(page(0, 44, 2));
+    await expect(new RemotePanels({ request }).transcript("devbox", "child")).rejects.toThrow("历史已变更");
+  });
+
+  it("drops old panel and transcript replies after forgetHost without removing the new read", async () => {
+    const old = Promise.withResolvers(), next = Promise.withResolvers(), transcript = Promise.withResolvers();
+    const request = vi.fn().mockReturnValueOnce(old.promise).mockReturnValueOnce(transcript.promise).mockReturnValueOnce(next.promise);
+    const held = new RemotePanels({ request });
+    const first = held.backgroundTasks(ref), child = held.transcript(ref.hostId, "child");
+    held.forgetHost(ref.hostId);
+    const fresh = held.backgroundTasks(ref);
+    old.resolve(tasksPanel("completed"));
+    await expect(first).rejects.toThrow("服务已断开");
+    transcript.resolve({ snapshot: { historyGeneration: 0 }, window: { events: [], fromSeq: 0, beforeSeq: null } });
+    await expect(child).rejects.toThrow("服务已断开");
+    const shared = held.backgroundTasks(ref);
+    next.resolve(tasksPanel("running"));
+    for (const result of await Promise.all([fresh, shared])) expect(result[0].status).toBe("running");
+    expect(request).toHaveBeenCalledTimes(3);
+  });
+
   it("forgets a Host's content when it goes away", async () => {
     const { panels: held, call } = panels({ "background-tasks": () => tasksPanel("completed") });
     await held.backgroundTasks(ref);
@@ -159,9 +178,21 @@ describe("RemotePanels", () => {
     await expect(panels({}).panels.subagents(ref)).rejects.toThrow("unexpected");
   });
 
+  it("rejects a premature history end on either the latest or an older page", async () => {
+    const page = (fromSeq, beforeSeq, throughJournalSeq) => ({
+      sessionId: "child", deferredToolCalls: [], snapshot: { historyGeneration: 0, messages: [], tools: [] },
+      window: { fromSeq, beforeSeq, throughJournalSeq, events: [{ seq: fromSeq }] },
+    });
+    for (const pages of [[page(2, null, 4)], [page(5, 5, 9), page(2, null, 4)], [page(5, 4, 9)]]) {
+      const request = vi.fn(async () => pages.shift());
+      await expect(new RemotePanels({ request }).transcript("devbox", "child")).rejects.toThrow("分页不完整");
+      expect(pages).toHaveLength(0);
+    }
+  });
+
   it("reads a child transcript at most once per second", async () => {
     const now = { value: 5_000 };
-    const { panels: held, call } = panels({ "sessions.page": () => ({ kind: "session-observation", snapshot: { sessionId: "child", tools: [], messages: [], lineage: {} }, window: { events: [] } }) }, now);
+    const { panels: held, call } = panels({ "sessions.page": () => ({ kind: "session-observation", snapshot: { sessionId: "child", historyGeneration: 0, tools: [], messages: [], lineage: {} }, window: { events: [], fromSeq: 0, beforeSeq: null } }) }, now);
     expect(await held.transcript("devbox", "child")).toEqual([]);
     await held.transcript("devbox", "child");
     expect(call).toHaveBeenCalledTimes(1);
@@ -171,100 +202,4 @@ describe("RemotePanels", () => {
     expect(call).toHaveBeenCalledTimes(2);
   });
 
-  describe("context panel", () => {
-    const describeInput = (sessionId: string) => ({ sessionId, consumerId: "c1" });
-    const remoteKey = encodeSessionLocator(ref);
-
-    it("shows an empty panel while the session has no projection yet", async () => {
-      const { panels: held } = panels({ context: () => contextPanel(null) });
-      const view = await held.describeContext(describeInput(remoteKey)) as { sessionId: string; current: { status: string; totalEstimatedTokens: number }; stats: unknown; history: { status: string } };
-      expect(view).toMatchObject({ sessionId: remoteKey, current: { status: "unavailable", totalEstimatedTokens: 0 }, stats: null, history: { status: "unavailable" } });
-    });
-
-    it("describes a published projection with the same view the local panel uses", async () => {
-      const { panels: held } = panels({ context: () => contextPanel(projection()) });
-      const view = await held.describeContext(describeInput(remoteKey)) as { current: { status: string; totalEstimatedTokens: number; entries: { key: string; fullTextAvailable?: boolean }[] }; model: { label: string } | null; stats: unknown };
-      expect(view.current).toMatchObject({ status: "ready", totalEstimatedTokens: 300 });
-      expect(view.current.entries.map((entry) => entry.key).sort()).toEqual(["conversation:m1", "system:main"]);
-      expect(view.current.entries.some((entry) => entry.fullTextAvailable)).toBe(false);
-      expect(view.model?.label).toBe("GPT");
-      expect(view.stats).toBeNull();
-    });
-
-    it("answers notModified with the version token and releases without a read", async () => {
-      const { panels: held, call } = panels({ context: () => contextPanel(projection()) });
-      const view = await held.describeContext(describeInput(remoteKey)) as { versionToken: string };
-      await expect(held.describeContext({ ...describeInput(remoteKey), versionToken: view.versionToken })).resolves.toMatchObject({ notModified: true });
-      await expect(held.describeContext({ sessionId: remoteKey, consumerId: "c1", release: true })).resolves.toBeNull();
-      expect(call).toHaveBeenCalledTimes(1);
-    });
-
-    it("refuses full entry text, which only the Host engine holds", async () => {
-      const { panels: held } = panels({ context: () => contextPanel(projection()) });
-      const view = await held.describeContext(describeInput(remoteKey)) as { current: { entries: unknown[] }; entriesPage?: { revision: string } };
-      await expect(held.readContextEntry({ sessionId: remoteKey, revision: view.entriesPage!.revision, key: "system:main" })).rejects.toThrow("unavailable");
-    });
-  });
-});
-
-async function adapter(answers: Record<string, () => unknown>) {
-  const root = await mkdtemp(join(tmpdir(), "remote-panels-"));
-  roots.push(root);
-  const call = vi.fn(async (_hostId: string, method: string, params: Record<string, unknown>) => {
-    const key = method === "sessions.panel" ? String(params.panel) : method;
-    if (!answers[key]) throw new Error(`unexpected ${key}`);
-    return answers[key]();
-  });
-  let emit: (hostId: string, envelope: unknown) => void = () => undefined;
-  const hosts = { list: () => [{ id: "devbox", hostId: "devbox", name: "devbox", state: "connected", endpoint: { kind: "wss", url: "wss://devbox" } }], call, subscribe: () => () => undefined, subscribeEvents: (listener: typeof emit) => { emit = listener; return () => undefined; } };
-  const value = new RemoteDesktopAdapter(hosts as never, () => undefined, root);
-  return { adapter: value, call, emit: (envelope: Record<string, unknown>) => emit("devbox", { epoch: "e", subscriptionId: "sub", cursor: ++cursor, value: envelope }) };
-}
-let cursor = 0;
-
-describe("remote adapter routing", () => {
-  const sessionId = encodeSessionLocator(ref);
-
-  it("answers the three panel channels from the Host and rereads after the Host reports a change", async () => {
-    const { adapter: value, call, emit } = await adapter({ subagents: () => subagentsPanel(0), "background-tasks": () => tasksPanel("completed"), context: () => contextPanel(null) });
-    const items = await value.handle(C.getSubagents, { sessionId }, ref) as { agentId: string }[];
-    expect(items.map((item) => item.agentId)).toEqual(["a1", "a2"]);
-    expect(await value.handle(C.listBackgroundTasks, { sessionId }, ref)).toEqual([task("completed")]);
-    expect(await value.handle(C.describeContextPanel, { sessionId, consumerId: "c" }, ref)).toMatchObject({ current: { status: "unavailable" } });
-    await value.handle(C.getSubagents, { sessionId }, ref);
-    expect(call).toHaveBeenCalledTimes(3);
-    emit({ kind: "projection", update: { sessionId: "s1", event: {} } });
-    await value.handle(C.getSubagents, { sessionId }, ref);
-    emit({ kind: "tasks", snapshot: { sessionId: "s1", runs: [] } });
-    await value.handle(C.listBackgroundTasks, { sessionId }, ref);
-    emit({ kind: "session-changed", sessionId: "s1" });
-    await value.handle(C.describeContextPanel, { sessionId, consumerId: "c" }, ref);
-    expect(call).toHaveBeenCalledTimes(6);
-    value.dispose();
-  });
-
-  it("keeps actions that need the local runtime unavailable for remote sessions", async () => {
-    const { adapter: value, call } = await adapter({});
-    for (const channel of [C.interruptSubagent, C.stopBackgroundTask, C.readBackgroundTaskOutput, C.revealSubagentRecord]) await expect(value.handle(channel, { sessionId }, ref)).rejects.toThrow("unavailable for remote sessions");
-    expect(call).not.toHaveBeenCalled();
-    value.dispose();
-  });
-
-  it("reads a child session's transcript from the Host by its raw id", async () => {
-    const { adapter: value, call } = await adapter({ "sessions.page": () => ({ kind: "session-observation", snapshot: { sessionId: "child", tools: [], messages: [], lineage: {} }, window: { events: [] } }) });
-    await expect(value.handle(C.getSubAgentTranscript, { transcriptRef: { kind: "subagent_transcript", sessionId, agentRunId: "", runId: "child" } }, ref)).resolves.toEqual([]);
-    expect(call).toHaveBeenCalledWith("devbox", "sessions.page", { sessionId: "child" });
-    value.dispose();
-  });
-
-  it("gateway routes the subagent transcript by the session in its reference, local ones stay local", async () => {
-    const { adapter: value } = await adapter({ "sessions.page": () => ({ kind: "session-observation", snapshot: { sessionId: "child", tools: [], messages: [], lineage: {} }, window: { events: [] } }) });
-    const gateway = createSessionGateway(value);
-    const next = vi.fn(async () => ["local"]);
-    const ref1 = { kind: "subagent_transcript", sessionId, agentRunId: "", runId: "child" };
-    await expect(gateway({ channel: C.getSubAgentTranscript, input: { transcriptRef: ref1 }, event: {} as never }, next)).resolves.toEqual([]);
-    expect(next).not.toHaveBeenCalled();
-    await expect(gateway({ channel: C.getSubAgentTranscript, input: { transcriptRef: { ...ref1, sessionId: "local-session" } }, event: {} as never }, next)).resolves.toEqual(["local"]);
-    value.dispose();
-  });
 });

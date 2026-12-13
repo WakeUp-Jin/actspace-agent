@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { coreEvent, isBackgroundWake, taskOperation, type BackgroundBashTaskView } from "@actspace/shared/runtime-v2";
 
 import { SessionModeWriter } from "./session-commands.js";
@@ -40,12 +41,12 @@ export type ApplicationSessionService = {
     }): Promise<SessionHandle>;
   };
   create(sessionId?: string, workspaceRoot?: string, agentForm?: MainAgentForm, worktree?: import("@actspace/shared").SessionWorktreeContext, harnessEngineer?: import("@actspace/shared").HarnessEngineerSessionMarker, ownership?: import("@actspace/shared").SessionOwnershipInput): Promise<SessionHandle>;
-  resume(sessionId: string): Promise<SessionHandle>;
+  resume(sessionId: string, beforeRecovery?: (session: SessionHandle) => Promise<void>): Promise<SessionHandle>;
   snapshot(session: SessionHandle): RuntimeSessionSnapshot;
   inspect(sessionId: string): Promise<RuntimeSessionSnapshot>;
   projectionValue(sessionId: string, key: string): Promise<RuntimeJsonValue | undefined>;
   inspectEvents(sessionId: string): Promise<readonly SessionEventEnvelopeV1[]>;
-  inspectEventsAfter(sessionId: string, afterSeq: number): Promise<SessionEventsAfter>;
+  inspectEventsAfter(sessionId: string, afterSeq: number, scope?: "subagents"): Promise<SessionEventsAfter>;
   latestEvent(sessionId: string, type: string): Promise<SessionEventEnvelopeV1 | undefined>;
   list(): Promise<readonly RuntimeSessionListItem[]>;
   browseSessions(): Promise<import("@actspace/shared/runtime-v2").RuntimeBrowseList>;
@@ -67,11 +68,11 @@ export type ApplicationRunService = {
   /** 在一次 Harness 租约内读一个服务；`key` 决定 `inspect` 拿到的类型。 */
   inspectCapability<T, R>(key: ServiceKey<T>, inspect: (service: T | undefined) => R, sessionId?: string): R | Promise<R>;
   configuration(sessionId: string): import("@actspace/shared/runtime-v2").TaskConfiguration;
-  configure(sessionId: string, configuration: import("@actspace/shared/runtime-v2").TaskConfiguration): void;
+  configure(sessionId: string, configuration: import("@actspace/shared/runtime-v2").TaskConfiguration): void | Promise<void>;
   initialize(sessionId: string): Promise<void>;
   run(sessionId: string, input: Omit<RuntimeRunTurnRequest, "sessionId">): Promise<RuntimeRunTurnResponse>;
   isActive(sessionId: string): boolean;
-  abort(sessionId: string): boolean;
+  abort(sessionId: string, taskId?: string): Promise<boolean>;
   isIdle?: () => boolean;
   /** Start `submissionId`'s task as Run `runId`; the returned function withdraws the request. */
   requestRunId?(sessionId: string, submissionId: string, runId: string): () => void;
@@ -106,7 +107,15 @@ export const APPLICATION_CONTEXT_ENGINE_VIEW = serviceView<{
   readonly readEntry?: (id: string, scope: string, key: string, revision: number, generation: string) => string | null;
 }>(ACTSPACE_SERVICE_IDS.contextEngine);
 
+export interface MemberApprovalJournal {
+  receipt: import("@actspace/shared/host-protocol").ApprovalReceipt;
+  decision: import("@actspace/shared/runtime-v2").ApprovalDecision;
+  grant?: import("@actspace/shared/runtime-v2").SessionGrant;
+  afterSeq: number;
+}
+
 export type AgentApplicationContract = {
+  readonly applyMemberApproval: (record: MemberApprovalJournal) => Promise<void>;
   readonly browserAvailable: () => Promise<boolean>;
   readonly taskCommand: (input: import("@actspace/shared/runtime-v2").TaskCommand) => Promise<import("@actspace/shared/runtime-v2").TaskCommandResult>;
   readonly submitTask: (sessionId: string, submissionId: string, content: RuntimeJsonValue, agentRunId?: string) => Promise<import("@actspace/shared/runtime-v2").TaskReceipt>;
@@ -130,7 +139,7 @@ export type AgentApplicationContract = {
   readonly inspectSession: (sessionId: string) => Promise<RuntimeSessionSnapshot>;
   readonly readSessionEventBatch: (sessionId: string, input: import("@actspace/session-storage").SessionEventBatchInput) => Promise<import("@actspace/session-storage").SessionEventBatch>;
   readonly inspectSessionEvents: (sessionId: string) => Promise<readonly SessionEventEnvelopeV1[]>;
-  readonly inspectSessionEventsAfter: (sessionId: string, afterSeq: number) => Promise<SessionEventsAfter>;
+  readonly inspectSessionEventsAfter: (sessionId: string, afterSeq: number, scope?: "subagents") => Promise<SessionEventsAfter>;
   readonly latestSessionEvent: (sessionId: string, type: string) => Promise<SessionEventEnvelopeV1 | undefined>;
   readonly readSessionProjectionValue: (sessionId: string, key: string) => Promise<RuntimeJsonValue | undefined>;
   readonly readContextEntryText: (sessionId: string, scope: string, key: string, revision: number, generation: string) => Promise<string | null>;
@@ -142,7 +151,7 @@ export type AgentApplicationContract = {
   readonly resumeMainSession: (sessionId: string) => Promise<RuntimeSessionSnapshot>;
   readonly forkMainSession: (parentSessionId: string, boundary: number | ForkBoundary, newSessionId: string) => Promise<RuntimeSessionSnapshot>;
   readonly openSideChat: (parentSessionId: string, newSessionId: string) => Promise<SideChatOpened>;
-  readonly abortRun: (sessionId: string, reason?: string) => boolean;
+  readonly abortRun: (sessionId: string, reason?: string, taskId?: string) => Promise<boolean>;
   readonly isRunActive: (sessionId: string) => boolean;
   readonly flushSession: (sessionId: string) => Promise<void>;
   readonly updateSessionMetadata: (sessionId: string, patch: { readonly title?: string | null; readonly pinned?: boolean; readonly archived?: boolean }) => Promise<RuntimeSessionSnapshot>;
@@ -276,12 +285,15 @@ export class AgentApplication implements AgentApplicationContract {
       if (input.op !== "snapshot" && input.op !== "stop") await service.admit(input.sessionId);
       switch (input.op) {
         case "snapshot": break;
-        case "configure": this.#runs.configure(input.sessionId, input.configuration); break;
+        case "configure": await this.#runs.configure(input.sessionId, input.configuration); break;
         case "designate": await service.designate(input.sessionId, input.taskId, input.runId, input.revision); break;
         case "cancel": await service.cancel(input.sessionId, input.taskId, input.revision); break;
         case "move": await service.move(input.sessionId, input.taskId, input.beforeTaskId, input.revision); break;
         case "resume": await service.resume(input.sessionId, input.revision); break;
-        case "stop": await service.stop(input.sessionId, input.runId); break;
+        case "stop":
+          if (!await service.stop(input.sessionId, input.runId))
+            return { snapshot: await service.snapshot(input.sessionId), error: "RUN_NOT_ACTIVE" };
+          break;
       }
       return { snapshot: await service.snapshot(input.sessionId) };
     } catch (error) {
@@ -336,7 +348,7 @@ export class AgentApplication implements AgentApplicationContract {
     return this.#sessions.readEventBatch(sessionId, input);
   }
   inspectSessionEvents(sessionId: string) { return this.#sessions.inspectEvents(sessionId); }
-  inspectSessionEventsAfter(sessionId: string, afterSeq: number) { return this.#sessions.inspectEventsAfter(sessionId, afterSeq); }
+  inspectSessionEventsAfter(sessionId: string, afterSeq: number, scope?: "subagents") { return this.#sessions.inspectEventsAfter(sessionId, afterSeq, scope); }
   latestSessionEvent(sessionId: string, type: string) { return this.#sessions.latestEvent(sessionId, type); }
   readSessionProjectionValue(sessionId: string, key: string) { return this.#sessions.projectionValue(sessionId, key); }
   async readContextProjection(sessionId: string, logicalAgentScopeId = `main:${sessionId}`): Promise<ManagedContextProjection | null> {
@@ -433,7 +445,7 @@ export class AgentApplication implements AgentApplicationContract {
     return this.#modeWriter.change(session, mode, value => this.#sessions.snapshot(value), this.source);
   }
 
-  abortRun(sessionId: string, _reason?: string) { return this.#runs.abort(sessionId); }
+  abortRun(sessionId: string, _reason?: string, taskId?: string) { return this.#runs.abort(sessionId, taskId); }
   isRunActive(sessionId: string) { return this.#runs.isActive(sessionId); }
 
   async flushSession(sessionId: string): Promise<void> {
@@ -482,6 +494,36 @@ export class AgentApplication implements AgentApplicationContract {
       await session.flush();
       return this.#sessions.snapshot(session);
     });
+  }
+
+  /** Complete a durable decision before releasing the tool or restarting the task.
+   * Only the tail after the decision's snapshot can contain a partial replay. */
+  async applyMemberApproval({ receipt, decision, grant, afterSeq }: MemberApprovalJournal) {
+    const { sessionId, binding, permissionMode } = receipt;
+    // On a cold open, generic recovery closes unanswered requests as aborted.
+    // Restore the committed answer first so it never produces a second decision.
+    await this.#sessions.resume(sessionId, async session => {
+      if (!isDeepStrictEqual(binding, session.header.space?.binding) || receipt.approvalId !== decision.requestId ||
+          (grant && (grant.sessionId !== sessionId || grant.sourceRequestId !== decision.requestId))) {
+        throw new Error("Member approval journal does not match the receipt");
+      }
+      let decided = false, granted = false;
+      for (const event of session.journal.iterateEvents(afterSeq + 1)) {
+        const data = event.data;
+        if (!data || typeof data !== "object") continue;
+        if (event.type === "permission/decided" && "requestId" in data && data.requestId === decision.requestId) {
+          if (!isDeepStrictEqual(decision, data)) throw new Error("Member approval conflicts with the journal");
+          decided = true;
+        }
+        if (event.type === "permission/grant-added" && grant && "grantId" in data && data.grantId === grant.grantId) granted = true;
+      }
+      const events: SessionEventCandidateV1[] = [];
+      if (!decided) events.push(coreEvent("permission/decided", decision));
+      if (grant && !granted) events.push(coreEvent("permission/grant-added", grant));
+      if (events.length) await session.appendMany(events);
+      await session.flush();
+    });
+    await this.updateSessionPermissionMode(sessionId, permissionMode);
   }
 
   async updateSessionPermissionMode(sessionId: string, mode: import("@actspace/shared/runtime-v2").PermissionMode) {

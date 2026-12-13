@@ -166,6 +166,7 @@ function tokenize(command: string): { tokens: Token[]; heredocBodyStart?: number
       index += redirect[0].length;
       continue;
     }
+    const wordStart = index;
     let text = "";
     let quoted = false;
     let expands = false;
@@ -203,6 +204,9 @@ function tokenize(command: string): { tokens: Token[]; heredocBodyStart?: number
         index += 1;
       }
     }
+    // WORD_BREAK includes non-shell whitespace such as NBSP. Each pass must consume input or
+    // stop, so work stays linear in this command. Empty quoted words still consume their quotes.
+    if (index === wordStart) return undefined;
     tokens.push({ kind: "word", text, quoted, expands });
   }
   return { tokens };

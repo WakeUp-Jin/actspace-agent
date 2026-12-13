@@ -22,21 +22,28 @@ it("真实 JSONL 工程师会话保留分类，目录、投影和 fallback 都�
   });
   try {
     const rows = [];
-    for (let i = 0; i < 27; i++) {
+    for (let i = 0; i < 30; i++) {
       const engineer = i < 15;
-      const sessionId = `${engineer ? "a-engineer" : "z-user"}-${String(i).padStart(2, "0")}`;
-      const header = createSessionHeader({ sessionId, createdAt: "2026-12-01T00:00:00Z", lineage: null, ...(engineer ? { harnessEngineer: { runId: "r" } } : {}), createdWith: { profileId: "test", runtimeContractVersion: "v2", manifestDigest: "test", plugins: [], codecSetDigest: "test" } });
+      const sessionId = i === 27 || i === 28 ? "hand_" + String(i).repeat(16)
+        : `${engineer ? "a-engineer" : "z-user"}-${String(i).padStart(2, "0")}`;
+      const workspaceRoot = i === 28 ? "/x-hidden" : i === 16 ? "/y" : "/w";
+      const header = createSessionHeader({ sessionId, cwd: workspaceRoot, createdAt: "2026-12-01T00:00:00Z", lineage: null, ...(engineer ? { harnessEngineer: { runId: "r" } } : {}), createdWith: { profileId: "test", runtimeContractVersion: "v2", manifestDigest: "test", plugins: [], codecSetDigest: "test" } });
       const file = join(root, `${sessionId}.jsonl`);
       const titleEvent = { recordKind: "event", seq: 0, type: "session/title-set", eventVersion: 1, criticality: "required", time: header.createdAt, source: { ownerPluginId: "test" }, provenance: { sourceEventSeqs: [], contributorIds: [], runtimeSelectionSeq: null }, data: { title: "needle" }, surface: null };
       await writeFile(file, JSON.stringify(header) + "\n" + JSON.stringify(titleEvent) + "\n");
       const source = await reader.source(file, sessionId);
       expect(source.header.harnessEngineer).toEqual(header.harnessEngineer);
-      rows.push({ sessionId, title: "needle", revision: -1, createdAt: header.createdAt, updatedAt: header.createdAt, workspaceRoot: "/w", pinned: false, archived: false, accessState: "read-write", isChildSession: false, agentRunCount: 0, harnessEngineer: source.header.harnessEngineer, querySource: source });
+      rows.push({ sessionId, title: "needle", revision: -1, createdAt: header.createdAt, updatedAt: header.createdAt, workspaceRoot, pinned: false, archived: false, accessState: "read-write", isChildSession: false, agentRunCount: 0, harnessEngineer: source.header.harnessEngineer, querySource: source });
     }
     await send({ type: "sync", sources: [], catalog: rows });
     const check = async (fallback: boolean) => {
       const query = (input: unknown) => send(fallback ? { type: "catalog-fallback-query", input } : { type: "query", request: "sessions", input });
-      const page = await query({});
+      const page = await query({ workspaceRoot: "/w" });
+      const all = await query({});
+      expect(all.groups.map((group: { workspaceRoot: string }) => group.workspaceRoot)).toEqual(["/w", "/y"]);
+      expect(all.groups[0].hasMore).toBe(true);
+      expect(all.items).toHaveLength(11);
+      expect(all.items.every((item: {id:string}) => item.id.startsWith("z-user"))).toBe(true);
       expect(page.items).toHaveLength(10);
       expect(page.groups[0].hasMore).toBe(true);
       expect(page.items.every((item: any) => item.id.startsWith("z-user"))).toBe(true);
@@ -44,6 +51,18 @@ it("真实 JSONL 工程师会话保留分类，目录、投影和 fallback 都�
       expect(found.items).toHaveLength(5);
       expect(found.items.every((item: any) => item.id.startsWith("z-user"))).toBe(true);
       expect(found.nextCursor).toBeDefined();
+      const ids = rows.filter(row => row.sessionId.startsWith("z-user")).map(row => row.sessionId);
+      for (const limit of [1, 10]) {
+        const seen: string[] = [];
+        let after: string | undefined;
+        do {
+          const result = await query({ search: "needle", limit, after });
+          seen.push(...result.items.map((item: { id: string }) => item.id));
+          after = result.nextCursor;
+        } while (after && seen.length <= ids.length);
+        expect(seen).toEqual(ids);
+        expect(after).toBeUndefined();
+      }
     };
     await check(false);
     await send({ type: "harness-query", input: { requestId: "r", kind: "options", filter: { range: "total", sessionKind: "all" } } });

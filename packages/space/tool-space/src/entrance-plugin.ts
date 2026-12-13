@@ -1,6 +1,6 @@
 import { EntranceError, LOCAL_ENTRANCE_SERVICE, type LocalEntranceService } from "@actspace/local-entrance";
 import { getService, requireService, serviceKey, type CordisContext } from "@actspace/cordis-adapter";
-import { type ContextTextsService } from "@actspace/shared";
+import type { ContextTextsService } from "@actspace/shared";
 import type { RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import { TOOL_SPACE_BOARD_VIEW, TOOL_SPACE_DELIVERY_VIEW, TOOL_SPACE_SPACE_VIEW } from "./service-keys.js";
 import { createSpaceOperations } from "./tools.js";
@@ -22,7 +22,7 @@ export function registerSpaceEntrance(entrance: LocalEntranceService, spaces: Pa
     },
   };
   const allowed: Record<keyof typeof methods, string[]> = {
-    "space.message": ["to", "text"], "space.board.read": ["section", "assignee", "status"],
+    "space.message": ["to", "text"], "space.board.read": ["section", "assignee", "status", "includeWithdrawn"],
     "space.board.update-task": ["taskId", "status", "note"], "space.board.post-notice": ["text"],
     "space.board.withdraw-notice": ["noticeId"], "space.present": ["path", "description"],
   };
@@ -49,5 +49,5 @@ export function apply(ctx: CordisContext): void {
   const texts = requireService(ctx, serviceKey<ContextTextsService>("context.texts"), "Space entrance");
   if (!ctx.effect) throw new Error("Space entrance requires effect.");
   for (const entry of TEXTS) ctx.effect(() => texts.register(entry), "space-entrance.text");
-  ctx.effect(() => registerSpaceEntrance(entrance, { ...spaces, recordDelivery: input => deliveries.recordDelivery(input), sessionContext: id => spaces.sessionContext(id), deliver: request => spaces.deliver(request), addMember: (id, input) => spaces.addMember(id, input), suggestKeep: (id, agentId) => spaces.suggestKeep(id, agentId) }, board, (id, vars) => texts.get(id, vars)), "space-entrance.methods");
+  ctx.effect(() => registerSpaceEntrance(entrance, { ...spaces, recordDelivery: input => deliveries.recordDelivery(input), sessionContext: id => spaces.sessionContext(id), deliver: request => spaces.deliver(request) }, board, (id, vars) => texts.get(id, vars)), "space-entrance.methods");
 }

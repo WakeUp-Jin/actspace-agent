@@ -1,20 +1,53 @@
 import { isAbsolute, relative, resolve } from "pathe";
 import { relativePathInside, subagentActivationStatusLabel, type PathRules, type ToolUiPreview } from "@actspace/shared";
-import type { RuntimeJsonValue, RuntimeToolView, SubagentKind, SubagentView } from "@actspace/shared/runtime-v2";
+import { TOOL_RECOVERY_SUMMARY, type RuntimeJsonValue, type RuntimeToolView, type SubagentKind, type SubagentView } from "@actspace/shared/runtime-v2";
 import { deepSearchPreview } from "./deep-search-preview.js";
 import { documentPreview } from "./document-preview.js";
 type EventRecord = Readonly<Record<string, RuntimeJsonValue>>;
+
+/** Deferred journal entries retain only the identity, so use the projected terminal fact too. */
+export function recoveryOutcome(tool: RuntimeToolView | undefined, data: EventRecord) {
+  const state = data.outcome ?? data.status ?? tool?.state;
+  return state === "not-started" || state === "outcome-unknown" ? state : undefined;
+}
 type FileChangeStats = { readonly additions: number; readonly deletions: number };
 /** 界面里不能用 `node:path`。pathe 两种分隔符都认，输出统一成 `/`，Windows 的路径也能比。 */
 const PATH_RULES: PathRules = { relative, isAbsolute, sep: "/" };
+
+/** Select only file display fields from a lender's already-redacted approval. */
+export function approvalFileArgs(name: string, resources: readonly RuntimeJsonValue[]): EventRecord {
+  const access = name === "delete_file" ? "delete" : name === "write_file" || name === "edit_file" ? "write" : "read";
+  const paths = resources.flatMap(value => {
+    const file = record(value);
+    return file.kind === "file" && file.access === access && typeof file.path === "string" && file.path ? [file.path] : [];
+  });
+  if (name === "present") return { files: paths.map(path => ({ path })) };
+  if (paths.length === 1) return { path: paths[0]! };
+  return {};
+}
 
 export function toolPreview(toolName: string, tool: RuntimeToolView | undefined, data: EventRecord, call: EventRecord | undefined, child: { childSessionId: string; presetId: string; status: string; model?: string; subagent?: SubagentView } | undefined, sessionId: string, agentRunId: string, phase: "streaming" | "prepared" | "running" | "finished" = "finished", workspaceRoot?: string, fileChangeStats?: FileChangeStats, background?: { readonly status: string }, describeAgent?: (agentId: string) => string | undefined): ToolUiPreview {
   data = { ...(tool?.approvalMode ? { approvalMode: tool.approvalMode } : {}), ...(tool?.approvalReason ? { approvalReason: tool.approvalReason } : {}), ...data };
   // A call that ran on a connected server looks like the original tool (`ubuntu-dev__read` renders as `read`).
   const localName = tool?.origin?.tool ?? toolName;
   const args = record(call?.args);
+  // A borrowed path is not a local workspace link. Missing journal arguments
+  // mean the target was withheld, not that the caller selected ".".
+  if (tool?.origin) workspaceRoot = undefined;
   const displayPath = (value: string) => workspaceDisplayPath(value, workspaceRoot);
+  const scope = () => displayPath(string(args.path) ?? (tool?.origin ? "[REDACTED]" : "."));
   const terminal = phase === "finished";
+  const outcome = terminal && recoveryOutcome(tool, data);
+  if (outcome) {
+    const reason = TOOL_RECOVERY_SUMMARY[outcome];
+    if (localName !== "bash" && localName !== "bash_output" && localName !== "bash_kill") {
+      return { kind: "generic", title: `${localName} · ${reason}`, content: "" };
+    }
+    const command = string(args.command) ?? "";
+    const source = tool?.origin && `${tool.origin.serverName} · ${tool.origin.tool}`;
+    return { kind: "bash", command, title: source ?? "Bash command", commandPreview: source ?? command,
+      cwd: string(args.cwd) ?? undefined, status: outcome, reason, notExecuted: outcome === "not-started" };
+  }
   // The projection settles a refusal on a connected server as `denied`; the journal fact says `failed`.
   const state = tool?.state === "denied" ? "denied" : string(data.status) ?? tool?.state;
   const failure = record(data.failure);
@@ -29,10 +62,10 @@ export function toolPreview(toolName: string, tool: RuntimeToolView | undefined,
   if (localName === "list_directory") {
     // 给模型的列表可能被截断，真实条目数在 detail 里；旧会话没有这一项，才从文本里数。
     const counted = record(detailValue(data, "result")).entryCount;
-    return { kind: "directory_list", path: displayPath(string(args.path) ?? "."), entryCount: terminal && !failed ? typeof counted === "number" ? nonNegative(counted) : directoryEntryCount(output) : undefined, displayText: summary, resultPreview };
+    return { kind: "directory_list", path: scope(), entryCount: terminal && !failed ? typeof counted === "number" ? nonNegative(counted) : directoryEntryCount(output) : undefined, displayText: summary, resultPreview };
   }
-  if (localName === "grep") return { kind: "grep", pattern: string(args.pattern) ?? "", scope: displayPath(string(args.path) ?? "."), resultCount: resultCount(summary), displayText: summary, resultPreview };
-  if (localName === "glob") return { kind: "glob", pattern: string(args.pattern) ?? "", scope: displayPath(string(args.path) ?? "."), resultCount: resultCount(summary), displayText: summary, resultPreview };
+  if (localName === "grep") return { kind: "grep", pattern: string(args.pattern) ?? "", scope: scope(), resultCount: resultCount(summary), displayText: summary, resultPreview };
+  if (localName === "glob") return { kind: "glob", pattern: string(args.pattern) ?? "", scope: scope(), resultCount: resultCount(summary), displayText: summary, resultPreview };
   if (localName === "web" || localName === "web_search" || localName === "web_fetch") { const open = localName === "web_fetch" || string(args.action) === "open"; return { kind: "web_search", mode: open ? "url" : "query", ...(open ? { url: string(args.url) ?? "" } : { query: string(args.query) ?? "" }), displayText: summary, contentPreview: output.slice(0, 2_000) }; }
   if (localName === "deep_search") return deepSearchPreview({ tool, data, args, phase });
   if (localName === "write_file" || localName === "edit_file") {
@@ -41,7 +74,8 @@ export function toolPreview(toolName: string, tool: RuntimeToolView | undefined,
     const additions = terminal ? nonNegative(result.additions) : fileChangeStats?.additions ?? 0;
     const deletions = terminal ? nonNegative(result.deletions) : fileChangeStats?.deletions ?? 0;
     const outputMetadata = terminal && !failed ? workspaceOutputMetadata(string(result.path) ?? string(args.path) ?? "", workspaceRoot) : {};
-    const common = { filePath, additions, deletions, diff: terminal && !failed ? output.split("\n\nFile ", 1)[0] ?? "" : "", collapsedLines: 0, status: fileStatus, ...outputMetadata, ...(errorMessage ? { errorMessage } : {}) };
+    const generationProgress = phase === "running" ? { phase: "saving" as const, characters: 0 } : undefined;
+    const common = { ...(generationProgress ? { generationProgress } : {}), filePath, additions, deletions, diff: terminal && !failed ? output.split("\n\nFile ", 1)[0] ?? "" : "", collapsedLines: 0, status: fileStatus, ...outputMetadata, ...(errorMessage ? { errorMessage } : {}) };
     return localName === "write_file" ? { kind: "write", ...common } : { kind: "edit_diff", ...common };
   }
   if (localName === "present") {
@@ -70,7 +104,11 @@ export function toolPreview(toolName: string, tool: RuntimeToolView | undefined,
     const detail = terminal ? [approvalDetail, summary, errorMessage].filter((value, index, all) => value && all.indexOf(value) === index && !output.includes(value)).join("\n") : undefined;
     // A background command's card follows the task, not the tool call that started it; without a settle fact it is still running.
     const status = !terminal ? "running" as const : state === "denied" ? "denied" as const : state === "aborted" ? "cancelled" as const : failed ? "failed" as const : backgroundTaskId ? bashBackgroundStatus(background?.status ?? "running") : "success" as const;
-    return { kind: "bash", ...(backgroundTaskId ? { backgroundTaskId, background: true } : {}), status, title: "Bash command", command: string(args.command) ?? "", commandPreview: string(args.command) ?? "", cwd: string(args.cwd) ?? undefined, stdout: failed ? undefined : output, stderr: failed ? output || errorMessage : undefined, reason: detail || undefined, durationMs: tool?.durationMs ?? undefined, intent: string(args.intent) ?? undefined, justification: string(args.justification) ?? undefined, ...(sandboxed === undefined ? {} : { sandboxed }) };
+    // Borrowed arguments are redacted in the journal. Both the compact row and expanded
+    // detail must identify the execution host even when no command can be displayed.
+    const source = terminal && tool?.origin ? `${tool.origin.serverName} · ${tool.origin.tool}` : undefined;
+    const command = string(args.command) ?? "";
+    return { kind: "bash", ...(backgroundTaskId ? { backgroundTaskId, background: true } : {}), status, title: source ?? "Bash command", command, commandPreview: source ?? command, cwd: string(args.cwd) ?? undefined, stdout: failed ? undefined : output, stderr: failed ? output || errorMessage : undefined, reason: detail || undefined, durationMs: tool?.durationMs ?? undefined, intent: string(args.intent) ?? undefined, justification: string(args.justification) ?? undefined, ...(sandboxed === undefined ? {} : { sandboxed }) };
   }
   if (localName === "inspect_image") return { kind: "media_analysis", mediaName: string(args.artifact_id) ?? "image", mediaKind: "image", displayText: summary };
   if (localName === "generate_image") { const images = tool?.artifacts.filter((artifact) => artifact.kind === "image").map((artifact) => ({ type: "image" as const, name: artifact.label, path: artifact.artifactId, mimeType: artifact.mimeType })) ?? (Array.isArray(data.artifacts) ? data.artifacts.map(record).filter((artifact) => string(artifact.mediaType)?.startsWith("image/")).map((artifact) => ({ type: "image" as const, name: string(artifact.artifactId) ?? "image", path: string(artifact.artifactId) ?? "", mimeType: string(artifact.mediaType) ?? undefined })) : []); return { kind: "image_generation", status: !terminal ? "running" : failed ? "failed" : images.length > 0 ? "completed" : "partial", promptPreview: string(args.prompt)?.slice(0, 240) ?? "", requestedCount: Math.max(1, nonNegative(args.n) || 1), generatedCount: images.length, size: string(args.size) ?? "1024x1024", displayText: summary, images, ...(errorMessage ? { errorMessage } : {}) }; }

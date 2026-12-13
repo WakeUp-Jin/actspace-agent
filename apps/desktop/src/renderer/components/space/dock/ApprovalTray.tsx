@@ -1,10 +1,12 @@
 import { memo, useCallback, useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { getApprovalReasonNotes } from "../../messages/ApprovalParts";
+import { ApprovalTailText, getApprovalReasonNotes } from "../../messages/ApprovalParts";
+import { ServerTagPill } from "../../messages/ServerTag";
 import { Button } from "../../ui/Button";
 import { IconButton } from "../../ui/IconButton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../ui/Tooltip";
 import { AgentAvatar, SpaceAvatar } from "../avatar/AgentAvatar";
+import { sessionGrantOf } from "../model/remote-member";
 import { COORD_TAB } from "../model/space-selectors";
 import { ApprovalPartialError, DECIDE_FAILED_MESSAGE, type ApprovalDecision, type ApprovalItem } from "./use-approval-queue";
 
@@ -46,13 +48,23 @@ const TrayCard = memo(function TrayCard({ item, index, total, busy, error, onPre
   const preview = item.approval.recovery?.preview;
   const command = item.approval.command || (preview?.kind === "bash" ? preview.command : undefined);
   const file = preview && (preview.kind === "read" || preview.kind === "write" || preview.kind === "edit_diff" || preview.kind === "delete") ? preview : undefined;
+  const directory = preview?.kind === "directory_list" ? preview : undefined;
   const action = command || preview?.kind === "bash" ? "想运行命令"
-    : file?.kind === "delete" ? "想删除文件" : file?.kind === "write" || file?.kind === "edit_diff" ? "想写文件" : file ? "想读取文件" : undefined;
-  const target = command || file?.filePath;
+    : file?.kind === "delete" ? "想删除文件" : file?.kind === "write" || file?.kind === "edit_diff" ? "想写文件" : file ? "想读取文件"
+    : directory ? "想查看目录" : undefined;
+  const target = command || file?.filePath || directory?.path;
   // 工作量只与这一条审批的说明长度成正比，不扫描会话历史。通用确认句沿用聊天审批卡的过滤规则。
+  // 没有可用目标（恢复出来的预览没带路径，或是通用审批）时，审批里的资源摘要就是作答前唯一能看到的对象，不能丢。
   const notes = getApprovalReasonNotes(item.approval.reason);
-  const fallback = action ? [] : getApprovalReasonNotes(item.approval.summary);
-  const notesText = [...new Set([...fallback, ...notes])].join(" ");
+  const fallback = target ? [] : getApprovalReasonNotes(item.approval.summary);
+  // Bash 的执行目的：和会话内审批卡同一份预览里的 intent，作答前直接读到，不用点「查看」。
+  const intent = preview?.kind === "bash" ? preview.intent?.trim() : undefined;
+  const notesText = [...new Set([...(intent ? [intent] : []), ...fallback, ...notes])].join(" ");
+  // 「本会话都允许」只给远程成员，且请求带着可复用的建议才有。
+  // 借手：协调 Agent 在别的服务上执行的操作（`item.remote` 为空），来源和实际工具直接取自请求的 origin，命令已经是脱敏后的。
+  const origin = item.approval.origin;
+  const originPill = origin?.serverName ? <ServerTagPill name={origin.serverName} tool={origin.tool || undefined} /> : null;
+  const canSession = item.remote !== undefined && sessionGrantOf(item.approval) !== undefined;
   // 甲：一条审批一行（头像、成员名、动作、对象），有原因时多一行；对象和原因都只截断不滚动，全文放 title，要看全文点「查看」。
   // 文字列有最小宽度：放不下「头像 + 文字 + 按钮」时按钮整排掉到下一行靠右，文字不被挤成几行。
   return (
@@ -64,10 +76,15 @@ const TrayCard = memo(function TrayCard({ item, index, total, busy, error, onPre
             <>
               <span className="shrink-0 font-medium text-text-main">{item.agentName}</span>
               <span className="shrink-0 text-text-muted">{action}</span>
-              {target ? <code className="min-w-0 truncate font-mono text-act-xs text-text-main" title={target} data-tray-target>{target}</code> : null}
+              {originPill}
+              {target ? (command ? <code className="min-w-0 truncate font-mono text-act-xs text-text-main" title={target} data-tray-target>{target}</code>
+                : <code className="flex min-w-0 font-mono text-act-xs text-text-main" data-tray-target><ApprovalTailText text={target} /></code>) : null}
             </>
           ) : (
-            <span className="min-w-0 truncate text-text-muted"><span className="font-medium text-text-main">{item.agentName}</span> 有一个操作等你决定</span>
+            <>
+              <span className="min-w-0 truncate text-text-muted"><span className="font-medium text-text-main">{item.agentName}</span> 有一个操作等你决定</span>
+              {originPill}
+            </>
           )}
         </div>
         {notesText ? <div className="truncate text-act-xs text-text-muted" title={notesText} data-tray-reason>{notesText}</div> : null}
@@ -89,6 +106,7 @@ const TrayCard = memo(function TrayCard({ item, index, total, busy, error, onPre
           <TooltipContent side="top" align="end">允许这一次，并把 {item.agentName} 切换为完全权限，它以后不再问。只改 {item.agentName}。</TooltipContent>
         </Tooltip>
         <Button variant="secondary" size="xs" disabled={busy} onClick={() => onDecide(item, "reject")}>拒绝</Button>
+        {canSession ? <Button variant="secondary" size="xs" disabled={busy} onClick={() => onDecide(item, "approve-session")}>本会话都允许</Button> : null}
         <Button variant="primary" size="xs" disabled={busy} onClick={() => onDecide(item, "approve")}>允许</Button>
       </div>
     </div>

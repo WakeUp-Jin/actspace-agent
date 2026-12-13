@@ -72,6 +72,6 @@ export function observationFixture(sessionId: string, options: { title?: string 
 }
 
 export const observeResult = (sessionId: string, options: { subscriptionId?: string; title?: string | null; tasks?: unknown; approvals?: unknown[]; output?: unknown } = {}) => ({
-  subscriptionId: options.subscriptionId ?? "sub-1", epoch: "e1", cursor: 1,
+  subscriptionId: options.subscriptionId ?? "sub-1", epoch: "e1", generation: 1, sourceHostId: "h1", sourceEpoch: "e1", cursor: 1,
   snapshot: { observation: observationFixture(sessionId, options.title === undefined ? {} : { title: options.title }), tasks: options.tasks ?? taskSnapshot({ sessionId }), approvals: options.approvals ?? [], output: options.output ?? null },
 });

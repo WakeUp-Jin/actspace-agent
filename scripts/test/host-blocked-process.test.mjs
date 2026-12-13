@@ -11,6 +11,7 @@ import { once } from 'node:events';
 import { createRequire } from 'node:module';
 const require = createRequire(realpathSync(resolve(process.env.ACTSPACE_HOST_TEST_PACKAGE ?? 'packages/host/agent-host/package.json')));
 const { WebSocket } = require('ws');
+const { HOST_METHODS } = require('@actspace/shared/host-protocol');
 const { HostClient } = await import(process.env.ACTSPACE_HOST_TEST_CLIENT ?? '../../packages/client/client/dist/host/client.js');
 const exec = promisify(execFile), cli = resolve(process.env.ACTSPACE_HOST_TEST_CLI ?? 'apps/cli/dist/cli.js');
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -18,7 +19,7 @@ async function connect(port, code) {
   const socket = new WebSocket(`ws://127.0.0.1:${port}/rpc`); await once(socket, 'open');
   const client = new HostClient(socket); await client.authenticate({ code, name: 'lifecycle fixture' }); return client;
 }
-for (const lockedSession of [false, true]) test(`blocked recovery retains diagnostics and can stop normally (locked Session: ${lockedSession})`, { timeout: 20000 }, async () => {
+for (const [lockedSession, extended] of [[false, false], [true, false], [false, true]]) test(`blocked recovery retains diagnostics and can stop normally (locked Session: ${lockedSession})${extended ? ' with optional domains' : ''}`, { timeout: 20000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'host-lifecycle-'));
   const workspace = join(root, 'workspace'); await mkdir(workspace);
   const waiting = [];
@@ -30,8 +31,9 @@ for (const lockedSession of [false, true]) test(`blocked recovery retains diagno
   });
   provider.listen(0, '127.0.0.1'); await once(provider, 'listening');
   const net = await import('node:net'), reservation = net.createServer(); reservation.listen(0, '127.0.0.1'); await once(reservation, 'listening'); const port = reservation.address().port; await new Promise(resolve => reservation.close(resolve));
-  const config = join(root, 'host.json'), env = { ...process.env, HOST_FIXTURE_KEY: 'isolated-fixture' };
-  await writeFile(config, JSON.stringify({ schemaVersion: 1, dataRoot: join(root, 'data'), listen: { address: '127.0.0.1', port }, allowedOrigins: [], workspaces: [{ id: 'main', name: 'Fixture', path: workspace }], providers: [{ id: 'fixture', type: 'openai-completions', baseUrl: `http://127.0.0.1:${provider.address().port}/v1`, keyEnv: 'HOST_FIXTURE_KEY', models: ['fixture'] }], defaultModel: 'fixture/fixture' }));
+  const config = join(root, 'host.json'), env = { ...process.env };
+  const plugins = extended ? { enable: ['english-learning'] } : undefined;
+  await writeFile(config, JSON.stringify({ schemaVersion: 1, plugins, dataRoot: join(root, 'data'), listen: { address: '127.0.0.1', port }, allowedOrigins: [], workspaces: [{ id: 'main', name: 'Fixture', path: workspace }]}));
   const children = [], clients = [];
   const management = async (command, ...args) => JSON.parse((await exec(process.execPath, [cli, 'host', command, '--config', config, ...args], { env })).stdout);
   const start = async () => {
@@ -44,8 +46,13 @@ for (const lockedSession of [false, true]) test(`blocked recovery retains diagno
     }); return processHandle;
   };
   try {
+    await exec(process.execPath, [cli, "model", "add", "--config", config, "--provider", "fixture", "--type", "openai-completions", "--base-url", `http://127.0.0.1:${provider.address().port}/v1`, "--model", "fixture", "--key", "fixture-only"]);
     let host = await start();
     const client = await connect(port, (await management('pair')).code); clients.push(client);
+    // The CLI seed excludes the engineer. English learning can be enabled separately.
+    const expected = HOST_METHODS.filter(name => name !== 'auth.local' && !name.startsWith('harnessEvolution.') &&
+      (extended || !name.startsWith('englishLearning.')));
+    assert.deepEqual(Object.keys(client.hello.capabilities).sort(), expected.sort());
     const session = await client.call('sessions.create', { workspaceId: 'main' });
     let exited = once(host, 'exit'); await management('stop'); await exited;
     const artifactRoot = join(root, 'data', 'harness', 'artifacts');
@@ -61,6 +68,11 @@ for (const lockedSession of [false, true]) test(`blocked recovery retains diagno
     assert.equal(status.state, 'blocked');
     assert.ok(status.diagnostics.some(item => item.component === 'harness-recovery'));
     if (lockedSession) assert.ok(status.diagnostics.some(item => item.component === 'tasks'));
+    const offline = await connect(port, (await management('pair')).code); clients.push(offline);
+    const recovery = HOST_METHODS.filter(name => /^(settings|providers|recovery|devices)\./.test(name) ||
+      ['host.hello','host.shutdown','host.restart','payloads.read','auth.pair','auth.resume','plugins.list','plugins.getBundles'].includes(name));
+    assert.deepEqual(Object.keys(offline.hello.capabilities).sort(), recovery.sort());
+    assert.equal((await offline.call('plugins.getBundles', {})).hostRunning, false);
     exited = once(host, 'exit');
     await management('stop');
     await Promise.race([exited, pause(5000).then(() => { throw new Error('Blocked Host did not stop normally'); })]);

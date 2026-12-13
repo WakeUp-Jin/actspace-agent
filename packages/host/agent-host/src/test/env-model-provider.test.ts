@@ -1,15 +1,20 @@
-import { describe, expect, it } from "vitest";
-import { resolveEnvModelProvider } from "../node-ports/env-model-provider.js";
-
-describe("resolveEnvModelProvider", () => {
-  it("reads the provider, route, base URL, key and proxy from the environment", () => {
-    expect(resolveEnvModelProvider({ LLM_PROVIDER: "OpenRouter", OPENROUTER_API_KEY: "sk-or", LLM_PROXY_URL: "http://127.0.0.1:7897" })).toEqual({
-      providerId: "openrouter", route: "openai-completions", baseUrl: "https://openrouter.ai/api/v1", apiKey: "sk-or", proxyUrl: "http://127.0.0.1:7897",
-    });
-  });
-
-  it("defaults to DeepSeek and honours an explicit route and base URL", () => {
-    expect(resolveEnvModelProvider({})).toMatchObject({ providerId: "deepseek", route: "openai-completions", baseUrl: "https://api.deepseek.com" });
-    expect(resolveEnvModelProvider({ LLM_PROVIDER: "kimi", LLM_API: "openai-responses", KIMI_BASE_URL: "http://localhost:1/v1" })).toMatchObject({ route: "openai-responses", baseUrl: "http://localhost:1/v1" });
-  });
+import { expect, it, vi } from "vitest";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { ServiceSettings, addModels, modelConfig } from "@actspace/settings";
+it("resolves only the selected connection and ignores environment credentials", async () => {
+  const root = await mkdtemp(tmpdir() + "/model-");
+  vi.stubEnv("OPENROUTER_API_KEY", "ignored");
+  const settings = await ServiceSettings.open(root, async () => {});
+  try {
+    const input = { id: "openrouter", type: "anthropic-messages" as const, baseUrl: "http://127.0.0.1:1/v1", models: ["a", "b"] };
+    await expect(addModels(settings, input, "0")).rejects.toThrow("No key");
+    expect(settings.read("connection", input.id)).toBeUndefined();
+    await addModels(settings, { ...input, authScheme: "bearer", key: "fixture" }, "0");
+    expect(modelConfig(settings.current).providers).toEqual([{
+      ...input, authScheme: "bearer",
+      modelKeys: ["openrouter:connection/openrouter/a", "openrouter:connection/openrouter/b"],
+    }]);
+    expect(settings.read("connection", input.id)).toBe("fixture");
+  } finally { vi.unstubAllEnvs(); await settings.dispose(); await rm(root, { recursive: true }); }
 });

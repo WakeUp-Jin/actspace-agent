@@ -37,6 +37,9 @@
       "path": "./../../composition/composition/tsconfig.build.json"
     },
     {
+      "path": "./../../connections/connections/tsconfig.build.json"
+    },
+    {
       "path": "./../../context/context-assembly/tsconfig.build.json"
     },
     {
@@ -77,9 +80,6 @@
     },
     {
       "path": "./../../composition/cordis-adapter/tsconfig.build.json"
-    },
-    {
-      "path": "./../../host/desktop-app/tsconfig.build.json"
     },
     {
       "path": "./../../util/diagnostics/tsconfig.build.json"
@@ -148,9 +148,6 @@
       "path": "./../../context/prompt/tsconfig.build.json"
     },
     {
-      "path": "./../../server-agent/remote-runner/tsconfig.build.json"
-    },
-    {
       "path": "./../../space/roster/tsconfig.build.json"
     },
     {
@@ -185,6 +182,9 @@
     },
     {
       "path": "./../../session/session-transcript/tsconfig.build.json"
+    },
+    {
+      "path": "./../../settings/settings/tsconfig.build.json"
     },
     {
       "path": "./../../util/shared/tsconfig.build.json"
@@ -263,6 +263,9 @@
     },
     {
       "path": "./../../web/tool-web/tsconfig.build.json"
+    },
+    {
+      "path": "./../../workspace/workspace/tsconfig.build.json"
     }
   ]
 }

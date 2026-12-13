@@ -7,6 +7,9 @@
   },
   "references": [
     {
+      "path": "./../../connections/host-methods/tsconfig.build.json"
+    },
+    {
       "path": "./../official-skills/tsconfig.build.json"
     },
     {

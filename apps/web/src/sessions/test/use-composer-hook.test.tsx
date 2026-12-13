@@ -41,3 +41,14 @@ it("does not apply a late task snapshot to a different server's observation", as
   await act(async () => { release({ snapshot: { sessionId: "same", revision: 1 } }); await pending; });
   expect(first.applyTasks).toHaveBeenCalledOnce(); expect(second.applyTasks).not.toHaveBeenCalled();
 });
+
+it("writes no configuration when a session is opened, refreshed or switched, only when the user picks a model", async () => {
+  const client = fakeClient(() => ({ snapshot: taskSnapshot() }));
+  const store = new FakeHostsStore(fakeConnection(client));
+  const observed = observation();
+  const { result, rerender } = renderHook(({ sessionId }) => useComposer("h1", sessionId, observed), { initialProps: { sessionId: "s1" }, wrapper: hostsWrapper(store) });
+  rerender({ sessionId: "s1" }); rerender({ sessionId: "s2" });
+  expect(client.calls).toHaveLength(0);
+  await act(async () => { await result.current.setModel(null); });
+  expect(client.calls.map(call => call.params.configuration)).toEqual([{ model: null }]);
+});

@@ -47,10 +47,11 @@ export class EvolutionApproval {
       }
       decision = deny(context.signal.aborted ? "aborted" : "timeout");
     }
+    const recorded = this.host.toolEnvironment.approvalBroker?.isRecorded?.(decision);
     if (context.signal.aborted && decision.kind !== "deny") decision = deny("aborted");
     const valid = decision.requestId === requestId && Number.isFinite(Date.parse(decision.decidedAt)) && (decision.kind === "deny" || (decision.kind === "once" && Date.now() < expiresAt));
     if (!valid) decision = deny("invalid-decision");
-    await append("permission/decided", decision);
+    if (!recorded) await append("permission/decided", decision);
     if (decision.kind === "once") return { approved: true };
     if (decision.kind === "deny" && decision.code === "aborted") return { approved: false, stopped: true };
     if (decision.kind === "deny" && decision.code === "timeout") return { approved: false, reason: "审批超时，没有得到回应" };

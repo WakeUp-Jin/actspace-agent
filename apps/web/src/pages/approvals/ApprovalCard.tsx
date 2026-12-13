@@ -1,3 +1,4 @@
+import { getApprovalReasonNotes } from "@actspace/shared";
 import type { ApprovalRequest } from "@actspace/shared/runtime-v2";
 import { Check, Server, ShieldHalf, Unlock } from "lucide-react";
 import { useState } from "react";
@@ -22,6 +23,8 @@ export type ApprovalCardProps = {
   /** 对话里的卡片：有头行；底部面板里标题行和服务器标签在面板上，卡片只有第 2–5 项。 */
   readonly variant: "inline" | "sheet";
   readonly command?: string;
+  /** 模型给这条命令写的执行目的；块上没有就从会话的工具调用里取回。 */
+  readonly intent?: string;
   readonly sandboxed?: boolean;
   readonly onDecided?: (kind: DecisionKind) => void;
   readonly onStale?: () => Promise<void>;
@@ -32,10 +35,11 @@ export type ApprovalCardProps = {
  * 左侧文字按钮「本会话都允许」（Host 给了授权建议才有），右侧「拒绝」描边、「允许一次」墨色实心，拒绝不用红色。
  * 提交中按钮不可用、被点的转圈；成功后整张卡换成一行灰字；失败恢复并在卡下显示原因。
  */
-export function ApprovalCard({ hostId, hostName, request, variant, command, sandboxed, onDecided, onStale }: ApprovalCardProps) {
+export function ApprovalCard({ hostId, hostName, request, variant, command, intent, sandboxed, onDecided, onStale }: ApprovalCardProps) {
   const { state, decide } = useApprovalDecision(hostId, request.sessionId, request.requestId, onDecided, onStale);
-  const detail = useApprovalCommand(hostId, request, command);
+  const detail = useApprovalCommand(hostId, request, command, intent);
   const view = describeApproval(request, detail.command, sandboxed);
+  const purpose = view.kind === "command" ? getApprovalReasonNotes(detail.intent).filter(line => !view.notes.includes(line)).join("\n") : "";
   const grant = view.kind === "command" ? commandPrefixGrant(request.grantSuggestions) : null;
   const [expanded, setExpanded] = useState(false);
   const folded = view.kind === "command" ? foldCommand(view.detail) : null;
@@ -66,6 +70,7 @@ export function ApprovalCard({ hostId, hostName, request, variant, command, sand
           <div role="status" className="approval-env">{detail.error ?? "正在恢复命令详情…"}<PillButton tone="text" size="xs" onClick={detail.retry}>重试详情</PillButton></div>
         ) : null}
         {folded ? <Pressable className="hit mt-1 w-auto text-act-xs text-text-muted" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>{expanded ? "收起命令" : "查看完整命令"}</Pressable> : null}
+        {purpose ? <p className="approval-env whitespace-pre-wrap">{purpose}</p> : null}
         {view.notes.map((note, index) => <p key={`${index}:${note}`} className="approval-env whitespace-pre-wrap">{note}</p>)}
         {view.env ? <p className="approval-env"><Unlock size={13} aria-hidden />{view.env}</p> : null}
         <div className="approval-actions">

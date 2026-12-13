@@ -130,6 +130,18 @@ describe("decide 失败的提示文案", () => {
     expect(result.current.items).toEqual([]);
   });
 
+  it("借手审批（来源是出借的服务器、审批属于本机）不带 hostId；托盘不看当前选中的服务", async () => {
+    detail = waitingDetail();
+    const submit = vi.fn(async () => ({ ok: true }));
+    const borrowed = { ...approval("hand-r1", 1), origin: { serverId: "h2", serverName: "Other", tool: "bash" } } as PendingApprovalInfo;
+    setupBridge({ "approvals.listPending": async () => [borrowed], "approvals.submit": submit });
+    const { result } = renderHook(() => useApprovalQueue("spc_1", COORD_TAB));
+    await waitFor(() => expect(result.current.items).toHaveLength(1));
+    await act(async () => { await result.current.decide(result.current.items[0]!, "approve"); });
+    expect(submit).toHaveBeenCalledWith({ requestId: "hand-r1", decision: "once" });
+    expect(result.current.items).toEqual([]);
+  });
+
   it("读取某个会话的待处理失败：该会话当作没有，不影响其他", async () => {
     detail = { ...waitingDetail(), coordinator: { sessionId: "ses_coord", model: null, status: "awaiting-decision" } } as unknown as SpaceDetail;
     setupBridge({
@@ -140,5 +152,72 @@ describe("decide 失败的提示文案", () => {
     });
     const { result } = renderHook(() => useApprovalQueue("spc_1", "a"));
     await waitFor(() => expect(result.current.items.map((i) => i.key)).toEqual(["r_a"]));
+  });
+});
+
+describe("远程成员同一会话连续两个审批", () => {
+  const binding = { pairingId: "p", ownerHostId: "o", spaceId: "spc_1", memberId: "m1", hostId: "ev2", agentId: "agt_main" };
+  const suggestion = { suggestionId: "sg1", lifetime: "session", action: "process.execute", access: "execute", selector: { kind: "command_prefix", prefix: ["rm"], cwdRoot: "/" }, audience: { pluginId: "x", permissionDomain: "p", policyVersion: 1 }, label: "rm" } as const;
+  const remoteDetail = (approvalIds: string[]): SpaceDetail => ({
+    space: { id: "spc_1", avatar: 2, coordinator: { sessionId: "ses_coord", model: null } },
+    coordinator: { sessionId: "ses_coord", model: null, status: "idle" },
+    members: [{
+      agentId: "agt_peer", sessionId: "", location: "server", name: "EV2", description: "", avatar: 1, local: false, status: "awaiting-decision", binding,
+      address: { hostId: "ev2", agentId: "agt_main", sessionId: "s1" },
+      remote: { connection: "online", pending: 0, queued: 0, running: 0, approval: approvalIds.length, approvalIds, version: 2, stale: false },
+    }],
+  }) as unknown as SpaceDetail;
+
+  // 两种路线：第二条请求有会话许可建议 / 没有。状态一直是「等你决定」、会话不变，只有请求号集合变了。
+  it.each([
+    ["第二条带会话许可建议", [suggestion]],
+    ["第二条没有建议", undefined],
+  ] as const)("%s：第一张答完后移除，第二张用新请求号重读出来", async (_name, grants) => {
+    let pending = [approval("r1", 1)];
+    detail = remoteDetail(["r1"]);
+    const submit = vi.fn(async () => ({ ok: true }));
+    const listPending = vi.fn(async () => pending);
+    setupBridge({ "approvals.listPending": listPending, "approvals.submit": submit });
+    const hook = renderHook(() => useApprovalQueue("spc_1", COORD_TAB));
+    await waitFor(() => expect(hook.result.current.items.map((entry) => entry.key)).toEqual(["r1"]));
+
+    await act(async () => { await hook.result.current.decide(hook.result.current.items[0]!, "approve"); });
+    expect(hook.result.current.items).toEqual([]);
+    expect(submit).toHaveBeenCalledWith({ requestId: "r1", hostId: "ev2", decision: "once" });
+
+    // 对方推来同一会话的新审批：计数仍是 1，状态不变，只有请求号变成 r2。
+    pending = [{ ...approval("r2", 2), ...(grants ? { grantSuggestions: grants } : {}) } as PendingApprovalInfo];
+    detail = remoteDetail(["r2"]);
+    hook.rerender();
+    await waitFor(() => expect(hook.result.current.items.map((entry) => entry.key)).toEqual(["r2"]));
+    expect(hook.result.current.items[0]?.remote?.memberId).toBe("m1");
+    expect(Boolean(hook.result.current.items[0]?.approval.grantSuggestions?.length)).toBe(grants !== undefined);
+  });
+
+  it("请求号没变（别的字段变了）不重读；答掉的请求不会被更早发出的读取结果放回来", async () => {
+    let release: (list: PendingApprovalInfo[]) => void = () => undefined;
+    let calls = 0;
+    detail = remoteDetail(["r1"]);
+    setupBridge({
+      "approvals.listPending": async () => {
+        calls += 1;
+        if (calls === 1) return [approval("r1", 1)];
+        return new Promise<PendingApprovalInfo[]>((resolve) => { release = resolve; });
+      },
+      "approvals.submit": async () => ({ ok: true }),
+    });
+    const hook = renderHook(() => useApprovalQueue("spc_1", COORD_TAB));
+    await waitFor(() => expect(hook.result.current.items).toHaveLength(1));
+    detail = remoteDetail(["r1"]);
+    hook.rerender();
+    expect(calls).toBe(1);
+
+    // 新请求号触发第二次读取，还没回来时用户先答了 r1；读取结果里仍含 r1，不能把它放回来。
+    detail = remoteDetail(["r1", "r2"]);
+    hook.rerender();
+    await waitFor(() => expect(calls).toBe(2));
+    await act(async () => { await hook.result.current.decide(hook.result.current.items[0]!, "approve"); });
+    await act(async () => { release([approval("r1", 1), approval("r2", 2)]); });
+    await waitFor(() => expect(hook.result.current.items.map((entry) => entry.key)).toEqual(["r2"]));
   });
 });

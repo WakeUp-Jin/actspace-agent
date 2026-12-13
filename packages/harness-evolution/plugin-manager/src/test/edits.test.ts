@@ -178,6 +178,31 @@ describe("PluginEdits", () => {
     expect(t.approvals).toHaveLength(0);
   }, 60_000);
 
+  it("distinguishes a closed editor from an exception after applying the selection", async () => {
+    const t = await setup();
+    await copyEdit(t.edits,"my-read");
+    expect((await t.edits.submit("my-read","加入插件",{})).application).toBe("applied");
+    const apply = t.harness.applyInPlace;
+    t.harness.applyInPlace = async (...args) => {
+      await apply(...args);
+      throw Object.assign(Error("lost reply"),{name:"EditInputError"});
+    };
+    await expect(t.edits.setBundleEnabled("my-read",false)).rejects.toMatchObject({name:"Error",cause:{name:"EditInputError"}});
+    await t.edits.close();
+    expect((await t.edits.setBundleEnabled("my-read",true)).application).toBe("rejected");
+  }, 60_000);
+
+  it("toggles the full daily-workspace-activity-reporter-tools bundle in both directions", async () => {
+    const t = await setup(), bundle = "daily-workspace-activity-reporter-tools";
+    await t.edits.start({name:"daily",purpose:"测试长包名",sessionId:"session-1",copy:["filesystem-read"],bundle});
+    expect((await t.edits.submit("daily", "加入插件", {})).application).toBe("applied");
+    for (const enabled of [false, true]) {
+      expect((await t.edits.setBundleEnabled(bundle,enabled)).application).toBe("applied");
+      expect(Object.keys((await readApprovedState(t.dataRoot)).approved!.bundles).includes(bundle)).toBe(enabled);
+      expect(await listEdits(t.dataRoot)).toEqual([]);
+    }
+  }, 60_000);
+
   it("setBundleEnabled(false) on a bundle that replaced a built-in brings the built-in back, without asking", async () => {
     const t = await setup();
     await copyEdit(t.edits, "my-read");

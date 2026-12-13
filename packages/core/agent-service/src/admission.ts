@@ -10,6 +10,7 @@ export type SessionAdmission = { readonly ok: true } | { readonly ok: false; rea
 export type SessionAdmissionCode = "SPACE_ARCHIVED" | "SPACE_GONE" | "SPACE_NOT_MEMBER";
 /** The slice of the Space service the agent service reads. Provider: `space.service` (`SpaceManager.admission`). */
 export interface SessionAdmissionProvider {
+  recoverMember?(session: import("@actspace/session-persistence").SessionHandle): Promise<void>;
   admission(sessionId: string, space: SessionSpaceRef): Promise<SessionAdmission>;
 }
 export type SessionAdmissionCheck = (sessionId: string, header: SessionHeaderV1) => SessionAdmission | Promise<SessionAdmission>;

@@ -25,6 +25,49 @@ describe("PermissionModeControl", () => {
     await waitFor(() => expect(trigger).toHaveFocus());
   });
 
+  it.each([
+    ["default", "替我审批", "auto-review"],
+    ["auto-review", "自动", "default"],
+  ] as const)("a failed menu change from %s to %s shows the reason, keeps the old mode and does not refresh", async (from, label, _to) => {
+    const user = userEvent.setup();
+    const onChanged = vi.fn(async () => undefined);
+    const save = vi.fn(async () => ({ ok: false as const, error: "Peer disconnected" }));
+    render(<PermissionModeControl sessionId="session-1" mode={from} disabled={false} onChanged={onChanged} save={save} />);
+    const trigger = screen.getByRole("button", { name: "会话权限模式" });
+    const before = trigger.getAttribute("title");
+    await user.click(trigger);
+    await user.click(screen.getByRole("menuitemradio", { name: label }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Peer disconnected");
+    expect(onChanged).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "会话权限模式" })).toHaveAttribute("title", before);
+    // 失败时菜单留着，可以直接再选；再选时先清掉上次的失败。
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+  });
+
+  it("the failure goes away once the connection or call state moves on (settledKey), and stays while it does not", async () => {
+    const user = userEvent.setup();
+    const save = vi.fn(async () => ({ ok: false as const, error: "Peer disconnected" }));
+    const view = render(<PermissionModeControl sessionId="session-1" mode="auto-review" disabled={false} onChanged={() => undefined} save={save} settledKey="offline:1" />);
+    await user.click(screen.getByRole("button", { name: "会话权限模式" }));
+    await user.click(screen.getByRole("menuitemradio", { name: "自动" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Peer disconnected");
+    await user.keyboard("{Escape}");
+    view.rerender(<PermissionModeControl sessionId="session-1" mode="auto-review" disabled={false} onChanged={() => undefined} save={save} settledKey="offline:1" />);
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    // 重连、又收发成功：连接状态和调用版本都变了。
+    view.rerender(<PermissionModeControl sessionId="session-1" mode="auto-review" disabled={false} onChanged={() => undefined} save={save} settledKey="online:2" />);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("a save that throws is shown too, instead of being lost", async () => {
+    const user = userEvent.setup();
+    const save = vi.fn(async () => { throw new Error("UNAVAILABLE"); });
+    render(<PermissionModeControl sessionId="session-1" mode="auto-review" disabled={false} onChanged={() => undefined} save={save} />);
+    await user.click(screen.getByRole("button", { name: "会话权限模式" }));
+    await user.click(screen.getByRole("menuitemradio", { name: "自动" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("UNAVAILABLE");
+  });
+
   it("shows only icon, name and check in the menu: no hint text, no separator, no grant management", async () => {
     const user = userEvent.setup();
     render(<PermissionModeControl sessionId="session-1" mode="default" disabled={false} onChanged={() => undefined} />);

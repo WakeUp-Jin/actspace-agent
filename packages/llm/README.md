@@ -18,7 +18,7 @@ kind: "package-group"
 
 - `llm-service` inject Host 端口 `actspace.host.llm`（`credentials` 凭据解析 + `routes` 路由注册）。Host 把适配器当作路由注册进来，`llm-service` 按路由选适配器并发起调用。
 - `llm-pi-ai` 依赖 `llm-service` 的 `LlmAdapter` 接口，实现 `dispatch`；它自己的插件入口只发布 `llm.route.pi-ai`，真正的适配器由桌面端（`apps/desktop`）和 `host/agent-host` 构造后注册，`core/runtime` 重新导出 `PiAiAdapter` 供应用使用。
-- 使用方 inject `llm.service`：`agent-factory`（Agent 循环）、`compaction-runtime`、`auto-review`、`image-inspection`、`desktop-app`。
+- 使用方 inject `llm.service`：`agent-factory`（Agent 循环）、`compaction-runtime`、`auto-review`、`image-inspection`。
 
 ## 关于错误归类
 

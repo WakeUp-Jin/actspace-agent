@@ -16,17 +16,18 @@ function fakeContext(runtime: FakeRuntime, host?: HostPort) {
 }
 
 describe("remote-hand lifecycle", () => {
-  it("is optional on the Host port and declares no static tool", () => {
+  it("is optional on the Host port and declares exactly one static tool", () => {
     expect(manifest.pluginId).toBe("actspace.tool-remote-hand");
     expect(JSON.stringify(manifest)).toContain(REMOTE_HAND_HOST_PORT_ID);
-    expect(manifest.contributions.tools).toEqual([]);
+    expect(manifest.contributions.tools).toEqual(["remote_hand"]);
   });
 
   it("registers nothing and reports unavailable without the Host port", async () => {
     const runtime = new FakeRuntime();
     const harness = fakeContext(runtime);
     await apply(harness.ctx);
-    expect(harness.service()).toEqual({ available: false });
+    expect(harness.service().available).toBe(false);
+    expect(harness.service().visibleTo({ kind: "ordinary" })).toBe(false);
     expect(runtime.names).toEqual([]);
   });
 
@@ -39,14 +40,17 @@ describe("remote-hand lifecycle", () => {
     expect(createPorts).not.toHaveBeenCalled();
   });
 
-  it("registers the servers' tools on apply and removes them, then disposes the ports, on dispose", async () => {
+  it("registers one tool and removes it before disposing its port", async () => {
     const runtime = new FakeRuntime();
     const ports = new FakePorts([server({ tools: [tool("read"), tool("bash")] })]);
     const portDispose = vi.fn(async () => undefined);
     const harness = fakeContext(runtime, { createPorts: () => Object.assign(ports, { dispose: portDispose }), available: () => true });
     await apply(harness.ctx);
     expect(harness.service().available).toBe(true);
-    expect(runtime.names).toEqual(["ubuntu-dev__bash", "ubuntu-dev__read"]);
+    expect(runtime.names).toEqual(["remote_hand"]);
+    expect(harness.service().visibleTo({ kind: "none" })).toBe(false);
+    expect(harness.service().visibleTo({ kind: "ordinary" })).toBe(true);
+    expect(harness.service().visibleTo({ kind: "coordinator", spaceId: "space" })).toBe(true);
     await harness.dispose();
     expect(runtime.names).toEqual([]);
     expect(portDispose).toHaveBeenCalledOnce();

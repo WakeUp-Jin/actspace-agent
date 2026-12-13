@@ -15,6 +15,11 @@
       "import": "./dist/index.js",
       "default": "./dist/index.js"
     },
+    "./admin": {
+      "types": "./dist/admin.d.ts",
+      "import": "./dist/admin.js",
+      "default": "./dist/admin.js"
+    },
     "./node-ports": {
       "types": "./dist/node-ports/index.d.ts",
       "import": "./dist/node-ports/index.js",
@@ -38,6 +43,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@actspace/settings": "workspace:*",
     "@actspace/shared": "workspace:*",
     "@actspace/cordis-adapter": "workspace:*",
     "ws": "8.23.0",
@@ -64,6 +70,7 @@
   },
   "typesVersions": {
     "*": {
+      "admin": ["dist/admin.d.ts"],
       "node-ports": [
         "dist/node-ports/index.d.ts"
       ]

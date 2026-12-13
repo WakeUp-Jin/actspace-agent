@@ -47,6 +47,7 @@
     "test": "pnpm build && vitest run --globals --passWithNoTests"
   },
   "dependencies": {
+    "@actspace/host-methods": "workspace:*",
     "@actspace/cordis-adapter": "workspace:*",
     "@actspace/session-journal": "workspace:*",
     "@actspace/session-storage": "workspace:*",

@@ -9,7 +9,7 @@ import { PromptExtensionRegistry } from "@actspace/prompt";
 import { ContextTextRegistry } from "@actspace/context-texts";
 import { createCoreCodecRegistry, type SessionEventCandidateV1 } from "@actspace/session-journal";
 import type { SessionHandle } from "@actspace/session-persistence";
-import { DesktopAppService } from "@actspace/desktop-app";
+import { AgentApplication } from "@actspace/agent-service";
 import { apply as applySideChat, PROMPT_ID } from "@actspace/side-chat";
 import { RuntimeSessionController } from "../session/session-controller.js";
 
@@ -49,7 +49,7 @@ it("opens a Plan-mode side chat from a running parent and attaches the boundary 
     initialize: async () => {},
   };
   const services = new Map<string, unknown>([["session.runtime", sessions], ["session.journal", { registry }], ["agent.runtime", { runs }], ["compaction.runtime", {}], ["llm.service", {}]]);
-  const app = new DesktopAppService({ get: (id: string) => services.get(id) } as CordisContext);
+  const app = new AgentApplication({ get: (id: string) => services.get(id) } as CordisContext, "host");
   const prompts = (sessionId: string) => extensions.list(sessionId, `main:${sessionId}`, "main").map(item => item.id);
   try {
     const parent = await sessions.create("parent", "/workspace", "agent");
@@ -79,7 +79,6 @@ it("opens a Plan-mode side chat from a running parent and attaches the boundary 
     await turn(chat, "c1", true);
     expect((await app.openSideChat("chat-parent", "chat-side")).snapshot.agentMode).toBe("chat");
   } finally {
-    await app.dispose();
     await sessions.closeAll();
     await cordis.dispose();
     await rm(root, { recursive: true, force: true });

@@ -1,140 +1,135 @@
-import { randomUUID } from "node:crypto";
-import type { HandCallParams, HandCallResult, HandEvaluateResult, HandModelOutputBlock, HandResultResponse, HandToolDescriptor } from "@actspace/shared/host-protocol";
-import type { ApprovalDecision, ApprovalReason, ApprovalRequest, GrantSuggestion, RuntimeJsonValue } from "@actspace/shared/runtime-v2";
+import type { HandCallParams, HandCallResponse, HandCallResult, HandEvaluateResult, HandModelOutputBlock, HandOrigin, HandResultResponse } from "@actspace/shared/host-protocol";
+import type { RuntimeJsonValue } from "@actspace/shared/runtime-v2";
 import type { ToolBodyResult, ToolExecutionContext, ToolModelOutputBlock } from "@actspace/tool-runtime";
-import { canonical, originOf, sha256 } from "./descriptor.js";
 import type { RemoteHandPorts, RemoteHandServer } from "./types.js";
 
-/** Mirrors `HAND_DISCONNECT_GRACE_MS` of the Host protocol: a plugin bundle may not import runtime values from `@actspace/shared`. */
 const HAND_DISCONNECT_GRACE_MS = 30_000;
-
-const APPROVAL_TIMEOUT_MS = 10 * 60_000;
 
 export type RemoteCallDeps = {
   readonly ports: RemoteHandPorts;
-  readonly serverId: string;
-  readonly tool: HandToolDescriptor;
-  readonly proxyName: string;
-  /** The server as it is now (it may have gone offline or been removed since registration). */
-  readonly server: () => RemoteHandServer | undefined;
-  /** Resolves true when the server is online again, false after `ms` or when `signal` aborts. */
-  readonly waitOnline: (serverId: string, ms: number, signal?: AbortSignal) => Promise<boolean>;
-  readonly graceMs?: number;
-  readonly now?: () => number;
+  readonly target: RemoteHandServer;
+  readonly tool: string;
+  readonly current: (settling?: boolean) => RemoteHandServer | undefined;
 };
 
-function failed(code: string, message: string, retryable: boolean, serverName: string | undefined, tool: string, serverId: string): ToolBodyResult {
+export function failed(code: string, message: string, retryable = false, origin?: HandOrigin): ToolBodyResult {
   return {
     status: "failed", modelOutput: [{ type: "text", text: message }], summary: message,
-    detail: serverName === undefined ? [] : [{ label: "origin", value: originOf({ serverId, serverName }, tool) as unknown as RuntimeJsonValue }],
+    detail: origin ? [{ label: "origin", value: origin }] : [],
     failure: { code, message, retryable },
   };
 }
 
-/** Transport errors have no protocol `kind`: the connection dropped or the request timed out, and the call may have run. */
+/** A disconnect is untyped on HostClient and retryable MAINTENANCE on reverse links. */
 function isTransportError(error: unknown): boolean {
-  return !(error && typeof error === "object" && typeof (error as { kind?: unknown }).kind === "string");
+  if (!error || typeof error !== "object" || !("kind" in error)) return true;
+  return error.kind === "MAINTENANCE" && "retryable" in error && error.retryable === true;
 }
-function messageOf(error: unknown): string { return error instanceof Error ? error.message : "Remote request failed"; }
+export function messageOf(error: unknown): string { return error instanceof Error ? error.message : "Remote request failed"; }
 
-/**
- * One proxy call (设计 7.3): ask the server whether it needs approval, ask the user on this desktop, then run it on the server.
- * The decision is made here, the execution there; a disconnect in the middle is recovered by `callId` (设计 7.5).
- */
+type Answer = Pick<HandCallParams, "decision" | "sessionGrant">;
+export const availableTools = (server: Pick<RemoteHandServer, "tools">) => server.tools.filter(item => item.name !== "remote_hand" && item.modes.includes("agent"));
 export async function executeRemoteCall(args: Readonly<Record<string, RuntimeJsonValue>>, context: ToolExecutionContext, deps: RemoteCallDeps): Promise<ToolBodyResult> {
-  const { ports, serverId, tool } = deps;
-  const known = deps.server();
-  const name = known?.serverName ?? serverId;
-  const fail = (code: string, message: string, retryable = false) => failed(code, message, retryable, name, tool.name, serverId);
-  if (!known || !known.online) return fail("SERVER_OFFLINE", `Server ${name} is offline; the command was not run.`, true);
-  const permissionMode = context.permissionMode ?? "default";
-
-  let evaluation: HandEvaluateResult;
-  try { evaluation = await ports.call(serverId, "hand.evaluate", { sessionId: context.sessionId, toolName: tool.name, arguments: args, permissionMode }) as HandEvaluateResult; }
-  catch (error) { return fail(isTransportError(error) ? "SERVER_OFFLINE" : "REMOTE_ERROR", isTransportError(error) ? `Server ${name} is offline; the command was not run.` : messageOf(error), true); }
-  if (evaluation?.decision === "deny") return fail(evaluation.code || "POLICY_DENIED", evaluation.message || "The server refused this call.");
-  if (evaluation?.decision !== "allow" && evaluation?.decision !== "ask") return fail("REMOTE_ERROR", "The server returned an unreadable decision.");
-
-  let sessionGrant: HandCallParams["sessionGrant"];
-  if (evaluation.decision === "ask") {
-    if (context.requestApproval === undefined) return fail("APPROVAL_REQUIRED", "This remote call needs approval, and this agent cannot ask for it.");
-    const reasons: ApprovalReason[] = [...evaluation.reasons];
-    if (evaluation.noSandbox) reasons.push({ code: "remote-no-sandbox", message: "这台服务器没有沙箱", risk: "medium" });
-    const requestedAt = new Date();
-    const request: ApprovalRequest = {
-      schemaVersion: 1, requestId: randomUUID(), callId: context.callId, sessionId: context.sessionId, agentRunId: context.agentRunId,
-      agentId: `main:${context.sessionId}`, pluginId: context.pluginId, toolName: context.name,
-      definitionDigest: sha256(canonical(tool)), normalizedArgsDigest: sha256(canonical(args)),
-      reasons, resources: [...evaluation.resources], grantSuggestions: [...evaluation.grantSuggestions], supportedLifetimes: [...evaluation.supportedLifetimes],
-      requestedAt: requestedAt.toISOString(), expiresAt: new Date(requestedAt.getTime() + APPROVAL_TIMEOUT_MS).toISOString(),
-      origin: originOf({ serverId, serverName: name }, tool.name),
-    };
-    let decision: ApprovalDecision;
-    try { decision = await context.requestApproval(request, context.signal); }
-    catch { return fail(context.signal.aborted ? "ABORTED" : "APPROVAL_TIMEOUT", context.signal.aborted ? "Approval was aborted." : "Approval did not finish.", context.signal.aborted); }
-    if (decision.requestId !== request.requestId) return fail("APPROVAL_STALE", "Approval response does not match this request.");
-    if (decision.kind === "deny") return fail(decision.code === "timeout" ? "APPROVAL_TIMEOUT" : decision.code === "broker-unavailable" ? "APPROVAL_REQUIRED" : "APPROVAL_DENIED", decision.reason ?? decision.code);
-    if (decision.kind === "session") {
-      const suggestion: GrantSuggestion | undefined = request.grantSuggestions.find(candidate => candidate.suggestionId === decision.suggestionId);
-      if (suggestion === undefined) return fail("APPROVAL_INVALID", "Approval selected an unknown grant suggestion.");
-      sessionGrant = { suggestionId: suggestion.suggestionId };
-    }
+  const { ports, target, tool, current } = deps;
+  const { pairingId, serverName, serverId } = target;
+  const origin = { serverId, serverName, tool };
+  const fail = (code: string, message: string, retryable = false) => failed(code, message, retryable, origin);
+  const offline = () => fail("SERVER_OFFLINE", `Server ${serverName} is offline. No command was sent.`, true);
+  if (!target.online) return offline();
+  const tools = availableTools(target);
+  if (!tools.some(item => item.name === tool)) {
+    return fail("TOOL_UNAVAILABLE", `Tool ${tool} unavailable on ${serverName}. Available: ${tools.map(item => item.name).join(", ")}.`);
   }
-  if (context.signal.aborted) return fail("ABORTED", "The call was aborted before it started.", true);
 
-  const params: HandCallParams = {
-    sessionId: context.sessionId, callId: context.callId, turnId: context.turnId, stepId: context.stepId,
-    ...(context.agentRunId ? { agentRunId: context.agentRunId } : {}),
-    toolName: tool.name, arguments: args, permissionMode, approved: true, ...(sessionGrant ? { sessionGrant } : {}),
+  const { callId, sessionId, turnId, stepId, agentRunId, signal } = context;
+  const mode = () => context.currentPermissionMode?.() ?? context.permissionMode ?? "default";
+  const action = { sessionId, callId, toolName: tool, arguments: args };
+  const cancel = () => ports.call(pairingId, "hand.cancel", { sessionId, callId }).catch(() => undefined);
+  const abort = () => { void cancel(); };
+  // Release an unsubmitted ticket on every terminal review path, including a declined recheck.
+  const decline = async (code: string, message: string) => {
+    await cancel();
+    return fail(code, message);
   };
-  const onAbort = () => { void ports.call(serverId, "hand.cancel", { sessionId: context.sessionId, callId: context.callId }).catch(() => undefined); };
-  context.signal.addEventListener("abort", onAbort, { once: true });
-  try {
-    const outcome = await callWithRecovery(params, deps, context.signal);
-    if (outcome === "unknown") return fail("OUTCOME_UNKNOWN", `The connection to ${name} dropped and did not come back in time; it is not known whether the command finished.`, false);
-    if (outcome === "offline") return fail("SERVER_OFFLINE", `Server ${name} is offline; the command was not run.`, true);
-    if ("error" in outcome) return fail("REMOTE_ERROR", outcome.error, true);
-    return toBody(outcome, serverId, name, tool.name);
-  } finally { context.signal.removeEventListener("abort", onAbort); }
+  let evaluation: HandEvaluateResult | undefined;
+  let answer: Answer | undefined;
+  // Only an explicit recheck can authorize another submission. A transport failure never does.
+  for (;;) {
+    if (signal.aborted) return fail("ABORTED", "Call cancelled before dispatch.");
+    const server = current();
+    if (!server) return fail("FORBIDDEN", `Cannot borrow from ${serverName}.`);
+    if (!server.online) return offline();
+    const permissionMode = mode();
+    if (!evaluation) {
+      try { evaluation = await ports.call(pairingId, "hand.evaluate", { ...action, permissionMode }) as HandEvaluateResult; }
+      catch (error) { return isTransportError(error) ? offline() : fail("REMOTE_ERROR", messageOf(error)); }
+    }
+    if (evaluation?.decision === "deny") return fail(evaluation.code, evaluation.message);
+    if (!evaluation?.evaluationId || !evaluation.digest || (evaluation.decision !== "ask" && evaluation.decision !== "allow")) {
+      return fail("REMOTE_ERROR", "The service returned an unreadable evaluation.");
+    }
+    if (evaluation.decision === "allow") answer = { decision: { kind: "unneeded", digest: evaluation.digest } };
+    else if (answer?.decision.digest !== evaluation.digest || answer.decision.kind === "unneeded") {
+      if (!context.reviewHand) return decline("APPROVAL_REQUIRED", "This remote call needs approval.");
+      const approval = await context.reviewHand({ origin, evaluation, mode: permissionMode }).catch(async error => {
+        await cancel();
+        throw error;
+      });
+      if (approval === "mode-changed") { evaluation = answer = undefined; continue; }
+      if ("code" in approval) return decline(approval.code, approval.message);
+      answer = approval;
+    }
+    if (signal.aborted) return decline("ABORTED", "Call cancelled before dispatch.");
+    if (mode() !== permissionMode) { evaluation = answer = undefined; continue; }
+    const live = current();
+    if (!live) return fail("FORBIDDEN", `Cannot borrow from ${serverName}.`);
+    if (!live.online) return offline();
+    const params: HandCallParams = { ...action, turnId, stepId, agentRunId, permissionMode, evaluationId: evaluation.evaluationId, ...answer };
+    signal.addEventListener("abort", abort, { once: true });
+    try {
+      const outcome = await callWithRecovery(params, deps, signal, abort);
+      if (!outcome) return fail("OUTCOME_UNKNOWN", `Unknown outcome on ${serverName}. Do not repeat this call.`);
+      if ("recheck" in outcome) {
+        if (!outcome.recheck || ("evaluationId" in outcome.recheck && outcome.recheck.evaluationId === evaluation.evaluationId)) {
+          return fail("REMOTE_ERROR", "Invalid replacement evaluation.");
+        }
+        evaluation = outcome.recheck;
+        if (mode() !== permissionMode) evaluation = answer = undefined;
+        continue;
+      }
+      if (outcome.callId !== callId || !Array.isArray(outcome.modelOutput)) return fail("OUTCOME_UNKNOWN", "No matching result.");
+      return toBody(outcome, serverId, serverName, tool);
+    } catch (error) { return fail("REMOTE_ERROR", messageOf(error)); }
+    finally { signal.removeEventListener("abort", abort); }
+  }
 }
 
-type Recovered = HandCallResult | "unknown" | "offline" | { readonly error: string };
-
-/** `hand.call`; after a dropped connection or a timeout, wait for the server (at most the grace time) and ask `hand.result` for the same `callId`. */
-async function callWithRecovery(params: HandCallParams, deps: RemoteCallDeps, signal: AbortSignal): Promise<Recovered> {
-  const { ports, serverId } = deps;
-  const graceMs = deps.graceMs ?? HAND_DISCONNECT_GRACE_MS;
-  const now = deps.now ?? Date.now;
-  try { return readResult(await ports.call(serverId, "hand.call", params)); }
-  catch (error) {
-    if (!isTransportError(error)) return { error: messageOf(error) };
-    // A request that never left (offline from the start) did not run; anything else may have.
-    if (deps.server()?.online === false && messageOf(error) === "Host is offline") return "offline";
-  }
-  let abortedAt: number | undefined = signal.aborted ? now() : undefined;
-  const deadline = now() + graceMs;
-  for (;;) {
-    if (signal.aborted && abortedAt === undefined) abortedAt = now();
-    if (abortedAt !== undefined && now() - abortedAt > graceMs) return "unknown";
-    if (deps.server()?.online !== true) {
-      const wait = Math.max(0, deadline - now());
-      if (wait === 0 || !(await deps.waitOnline(serverId, wait))) return "unknown";
+/** Once sent, recover only by the original pairing, session and call. Never queue or repeat the action. */
+async function callWithRecovery(params: HandCallParams, deps: RemoteCallDeps, signal: AbortSignal, cancel: () => void): Promise<HandCallResponse | undefined> {
+  const { ports, target: { pairingId }, current } = deps;
+  try { return await ports.call(pairingId, "hand.call", params) as HandCallResponse; }
+  catch (error) { if (!isTransportError(error)) throw error; }
+  const deadline = Date.now() + HAND_DISCONNECT_GRACE_MS;
+  while (Date.now() < deadline) {
+    if (!current(true)?.online) {
+      const online = await new Promise<boolean>(resolve => {
+        const finish = (value: boolean) => { clearTimeout(timer); unsubscribe(); resolve(value); };
+        const timer = setTimeout(() => finish(false), Math.max(0, deadline - Date.now()));
+        const unsubscribe = ports.subscribe(() => {
+          try { if (current(true)?.online) finish(true); } catch { finish(false); }
+        });
+      });
+      if (!online || !current(true)?.online) return;
+      if (signal.aborted) cancel();
     }
     try {
-      const response = await ports.call(serverId, "hand.result", { sessionId: params.sessionId, callId: params.callId }) as HandResultResponse;
-      if (response?.found === true) return readResult(response.result);
-      return "unknown";
+      const response = await ports.call(pairingId, "hand.result", { sessionId: params.sessionId, callId: params.callId }) as HandResultResponse;
+      return response?.found === true ? response.result : undefined;
     } catch (error) {
-      if (!isTransportError(error)) return "unknown";
-      // The server is connected but `hand.result` timed out: the call is still running, ask again. A drop goes back to waiting.
+      if (!isTransportError(error)) return;
+      if (current(true)?.online) await new Promise(resolve => setTimeout(resolve, 100));
     }
   }
-}
-
-function readResult(value: unknown): HandCallResult {
-  const result = value as HandCallResult | undefined;
-  if (!result || typeof result.status !== "string" || !Array.isArray(result.modelOutput)) throw Object.assign(new Error("The server returned an unreadable result."), { kind: "INVALID_RESPONSE" });
-  return result;
 }
 
 function outputBlock(block: HandModelOutputBlock, serverName: string): ToolModelOutputBlock {
@@ -146,9 +141,11 @@ function outputBlock(block: HandModelOutputBlock, serverName: string): ToolModel
 }
 
 export function toBody(result: HandCallResult, serverId: string, serverName: string, tool: string): ToolBodyResult {
-  const origin = { label: "origin", value: originOf({ serverId, serverName }, tool) as unknown as RuntimeJsonValue };
-  const detail = [...result.detail.filter(block => block.label !== "origin").map(block => ({ label: block.label, value: block.value as RuntimeJsonValue })), origin];
+  const origin = { label: "origin", value: { serverId, serverName, tool } };
+  // The caller bounds both the number and byte size of blocks again. Reserve the first slot for identity.
+  const detail = [origin, ...result.detail.filter(block => block.label !== "origin")];
   const modelOutput = result.modelOutput.map(block => outputBlock(block, serverName));
+  if (result.outputId) modelOutput.unshift({ type: "text", text: `Saved on ${serverName}. Use read_output with id ${result.outputId}.` });
   const summary = result.summary;
   if (result.status === "completed") return { status: "completed", modelOutput, summary, detail };
   const code = result.failure?.code ?? (result.status === "denied" ? "POLICY_DENIED" : result.status === "aborted" ? "ABORTED" : result.status === "outcome-unknown" ? "OUTCOME_UNKNOWN" : "REMOTE_ERROR");

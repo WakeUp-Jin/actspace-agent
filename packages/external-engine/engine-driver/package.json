@@ -25,5 +25,9 @@
     "@types/node": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
+  },
+  "dependencies": {
+    "@actspace/host-methods": "workspace:*",
+    "@actspace/shared": "workspace:*"
   }
 }

@@ -1,22 +1,28 @@
 # 独立 Agent Host
 
-Host 在服务器持有 Session、任务、审批及 Provider 凭据。Desktop Main 通过 WSS 或系统 SSH 隧道连接；网络断开不取消任务。浏览器 / PWA 客户端 `apps/web` 已实现：手机和电脑浏览器经 WebSocket `/rpc` 连接同一台 Host，可由 Host 的 `webRoot` 同源托管，设计见 [front-web-pwa客户端规范](../frontend/front-web-pwa客户端规范.md)，开发与托管流程见 [apps/web/README.md](../../../apps/web/README.md)。验证边界：自动化、真实进程测试，以及本机夹具（隔离 Host、隔离 sshd、合成 Provider）上的 Computer Use 走查已通过；真实云部署、systemd 安装、外部 Provider、新旧 Harness 升级后的恢复没有验证。
+独立 Host 持有会话、任务、审批、模型连接和凭证。断开客户端不会取消服务中的任务。Web / PWA 通过 WebSocket 的 `/rpc` 连接，可由 `webRoot` 同源托管，见 [Web 客户端设计](../frontend/front-web-pwa客户端规范.md) 和 [开发与托管流程](../../../apps/web/README.md)。
+
+> **2026-12-12　服务端与 HostClient 已使用 `actspace-host/2`。** 握手核对程序版本和实际能力，不兼容旧握手。桌面主进程仍在进程内启动内核，尚未切换到新服务。下文桌面接入说明供联调使用。
 
 ## 启动
 
-Linux x64 / arm64（glibc，需 systemd）使用安装脚本。发布包名默认是 `@actspace/agent-cli`，正式发布时以实际组织名替换；尚未发布时不能从公共 registry 安装。
+Linux x64 / arm64（glibc，需 systemd）用安装脚本。发布包名默认是 `@actspace/agent-cli`，请确认所用仓库已发布包含本版协议的版本。
 
 ```sh
 curl -fsSL https://registry.npmmirror.com/@actspace/agent-cli/latest/files/scripts/install.sh | sh
 ```
 
-脚本先从 `ACTSPACE_REGISTRY`（默认 `https://registry.npmmirror.com`）解析具体版本，再安装该版本；从 npmmirror Node 镜像选择最新 Node 22，校验 SHASUMS 后放到 `~/.actspace/runtime/`，不改系统 Node。nono 0.80.0 和 ripgrep 14.1.1 随 npm 平台可选依赖安装，不支持 Alpine/musl；文件搜索优先用 `ACTSPACE_RG_PATH`，其次用平台包内的 rg，均未提供时才从 PATH 查找。Python 使用服务器自己的 `python3`。
+脚本从 `ACTSPACE_REGISTRY`（默认 `https://registry.npmmirror.com`）解析并安装具体版本。它从 npmmirror Node 镜像选择最新 Node 22，校验 SHASUMS，放到 `~/.actspace/runtime/`，不改系统 Node。nono 0.80.0 和 ripgrep 14.1.1 随 npm 平台可选依赖安装，不支持 Alpine/musl。文件搜索依次使用 `ACTSPACE_RG_PATH`、平台包内的 rg 和 PATH。Python 使用服务器的 `python3`。
 
-程序、配置和数据在 `~/.actspace/`，命令链接在 `~/.local/bin/actspace-agent`，需要将 `~/.local/bin` 加入 PATH。首次安装默认无模型，作为「手」提供工具；工作区是 `~/workspace`（安装时创建；不用家目录，因为 Linux 沙箱做不到在可写目录里再禁读 `~/.ssh` 等，工作区和禁读路径重叠时 Host 启动就报错），监听 `0.0.0.0:4317`。重复运行安装脚本会升级并重启服务，保留现有配置、env 和数据。root 安装系统级 systemd 服务；普通用户安装用户级服务，并检查 linger：已开启则跳过，否则用 `loginctl enable-linger` 开启离线运行；无权限时在安装前退出，提示 root 执行命令后重试。没有 `XDG_RUNTIME_DIR` 的登录会话使用 `/run/user/<uid>` 连接用户总线。
+安装目录为 `~/.actspace/`。把命令链接所在的 `~/.local/bin` 加入 PATH。root 安装系统级服务，普通用户安装用户级服务。脚本检查并尝试开启 linger，无权限时按提示请管理员处理。没有 `XDG_RUNTIME_DIR` 时通过 `/run/user/<uid>` 连接用户总线。再次安装会升级并重启，已有 `host.json` 不会被初始化覆盖。旧版模型配置、环境密钥和桌面配对凭证不会自动迁移。
 
-密钥存于 `~/.actspace/env`（0600），systemd 用 `EnvironmentFile` 读取；配置文件不写 key，也不自动读取仓库 `.env`。`model add` 配置模型后，服务转为完整 Agent。`host serve` 启动时，`host.json` 里 key 不在的 provider 会被跳过并在 stderr 警告，一个不剩就以「手」启动（[设计 5.4](agent-seed-deploy-and-remote-model.md#54-缺-key-时当手起来)）；`host check` 仍按缺 key 报错。
+| 启动方式 | 入口 | 监听与认证 |
+| --- | --- | --- |
+| 手动 | `host init`、`host check`、`host serve` | 初始 `127.0.0.1:4317`，`allowedOrigins` 为空。手动运行固定回环并过滤通配来源。其他设备不能直接连回环地址 |
+| Linux 服务器 | 初始化、检查和运行都带 `--systemd`。安装脚本生成的单元用 `host serve --systemd` | 按配置监听，初始 `0.0.0.0:4317`、`allowedOrigins: ["*"]`。设备须配对 |
+| 桌面子进程 | 供应用用内置 Node 执行 `host serve --desktop --replace --config <home>/host.json` | 回环随机端口。必须有 Node IPC，父进程交付临时令牌，核对就绪消息后以 `auth.local` 认证。不能直接在终端模拟 |
 
-从仓库开发启动：
+从仓库手动启动时，选择一个新目录。`host init` 只需运行一次。
 
 ```sh
 pnpm --filter @actspace/runtime... build
@@ -26,11 +32,20 @@ node apps/cli/dist/cli.js host check --config /absolute/path/host.json
 node apps/cli/dist/cli.js host serve --config /absolute/path/host.json
 ```
 
-可编辑配置指定工作区、独立 dataRoot、Provider 地址和模型；相对路径以配置文件目录为基准。默认配置无需模型即可启动。
+### 配置和凭证
 
-连接使用明文 `ws://IP:4317/rpc`，TLS 可选。同一网络路径上的人可能看到凭据与内容；V4 加密层交付前，公网部署请在云安全组只放行自己的 IP，或使用 SSH 隧道。`pair` 检测到公网地址会打印提醒。也可保持回环监听，通过既有 SSH 配置别名转发。Desktop 不接受未知 SSH 指纹，不忽略证书错误，不转发 SSH agent。
+默认读取 `~/.actspace/host.json`，也可设置 `ACTSPACE_HOME` 或显式传 `--config`。相对路径按配置文件所在目录解析。初始化的 `dataRoot` 为 `.`，工作区为 `~/workspace`。工作区应与服务私有目录分开，避免可写范围覆盖沙箱禁读的凭据目录。
 
-配置里可选 `customPluginsDisabled: true`：自写插件包的总开关（桌面端是设置里的 `tools.customPluginsDisabled`），打开后重启，Host 只加载内置插件；改回 `false` 再重启，已批准的自写插件包恢复。
+| 文件 | 保存内容 |
+| --- | --- |
+| `host.json` | 启动配置，包括数据目录、工作区、监听、TLS 证书和私钥路径、允许来源、网页目录、主机名、手及插件选项。不能放 `providers`、`defaultModel` 或模型密钥 |
+| `<dataRoot>/service-settings.json` | 设置版本、模型连接及用途、密钥引用、插件选择和上次可用组合 |
+| `<dataRoot>/secrets.json` | 设置插件维护的第 2 版密钥，按模型连接、订阅、语音、图像、搜索、远端连接和管理用途分开。Unix 要求属于运行用户的普通文件、单一硬链接、权限 0600，检查失败拒绝启动 |
+| `<dataRoot>/host-auth/devices.json` | 配对设备和令牌哈希。桌面本机启动令牌只留内存 |
+
+安装脚本和 CLI 都通过设置插件写入模型密钥。服务和一次性命令不从 `env`、`.env` 或环境变量取模型密钥，systemd 单元不加载 `EnvironmentFile`。无模型可作为「手」启动。`host check` 会逐一检查已配置连接的凭证，缺失时报告连接编号。
+
+默认 `ws://IP:4317/rpc` 是明文。服务器请限制允许来源和网络访问范围，配置 TLS 或使用 SSH 隧道。`pair` 检测到公网地址会提示。设置 `customPluginsDisabled: true` 后重启只加载内置插件，改回 `false` 再重启可恢复已批准的自写插件。
 
 开发测试可在 `serve` 命令显式添加 `--mock`。它仍使用真实 Host、持久化和网络协议，但不证明真实 Provider 可用。
 
@@ -43,7 +58,6 @@ actspace-agent status
 actspace-agent pair
 actspace-agent pair --address YOUR_PUBLIC_IP
 actspace-agent pair --ssh-alias SSH_ALIAS
-actspace-agent model add --provider NAME --type anthropic-messages --base-url URL --model MODEL --auth-scheme bearer
 actspace-agent devices
 actspace-agent revoke DEVICE_ID
 actspace-agent upgrade
@@ -51,25 +65,35 @@ actspace-agent uninstall          # 停服务、移除服务和命令链接，�
 actspace-agent uninstall --purge  # 同时删除 ~/.actspace
 ```
 
-`upgrade` 重跑随包安装脚本，从 `ACTSPACE_REGISTRY` 取最新版本并重启服务。开发启动时将上述命令前缀换成 `node apps/cli/dist/cli.js`；可用 `--config` 指定配对等管理命令的配置。
+`upgrade` 重跑随包安装脚本，从 `ACTSPACE_REGISTRY` 取最新版本并重启服务。开发时把管理命令前缀换成 `node apps/cli/dist/cli.js`，用 `--config` 指向同一份配置。
 
-连接码形如 `actspace://192.168.1.20:4317/K7QD-M2XP`，地址取默认路由网卡；云公网 IP 不在网卡上时，用 `pair --address` 指定。`pair --ssh-alias` 在直连码后多打印一行 `actspace+ssh://别名:端口/码`，两行共用一个配对码，先用掉的那个让另一个失效，别名须是 Desktop 上的 SSH 配置别名。`model add --auth-scheme x-api-key|bearer` 只对 `anthropic-messages` 有效，写进该 provider 的 `authScheme`。两种连接码的形式和部署命令的打印内容见[设计](agent-seed-deploy-and-remote-model.md#3-部署命令打印的内容)。Desktop 添加服务器时粘贴连接码，或填写地址和配对码。8 位配对码十分钟有效且只用一次，输错五次作废。token 在 Main 使用 safeStorage 加密保存，不交给 renderer；Host 仅持久保存 hash。移除 Desktop 连接不会停止 Host；要吊销设备权限需执行服务器 revoke。
+连接码形如 `actspace://地址:4317/配对码`。云公网 IP 不在网卡上时用 `pair --address` 指定。`pair --ssh-alias` 另打印 `actspace+ssh://别名:端口/码`，别名取自客户端的 SSH 配置。两行共用一个一次性配对码，十分钟有效，输错五次作废。移除客户端连接不会停服，撤权请在服务器执行 `revoke`。服务向外配对时由连接插件通过 `remote` 端口保存凭证，旧桌面的 `safeStorage` 凭证须重新配对。
 
-重复添加已连接的 Host 会在消费配对码前按 HostId 拒绝。连接变化会刷新会话列表与标签；移除后当前已显示会话仍绑定原远端，位置显示“远端 · 未连接”。
+每个真实数据目录只允许一个写入者。`status`、`pair`、`devices`、`revoke`、`stop` 经本机管理通道访问运行中的服务。操作前核对数据目录，避免与其他实例混用。业务插件装配失败时，服务仍可报告 `blocked`，经认证后可用 `recovery.status`、`recovery.disable`、`recovery.rollback` 和 `host.restart` 处理。
 
-新会话选择运行位置与 Host 发布的工作区、模型；会话创建后归属固定。统一列表显示本地及远端会话，服务器标签用于区分。远端不提供本机 Terminal、Git Review 或本机浏览器转发。Desktop 侧的运行目标、能力表、未就绪原因和远端会话的本地记录见[执行上下文规范](../frontend/front-workspace-git-worktree-context.md)「运行目标（本机与远端）」一节。
+### 添加或更新模型
 
-### 桌面端改模型
+把示例中的连接编号、地址、模型和密钥文件路径换成自己的值。自定义配置目录时给 `model add` 也传同一个 `--config`。
 
-Desktop 经 `host.setModel` 给服务器配置、更换或移除唯一的模型（[设计 5.1](agent-seed-deploy-and-remote-model.md#51-协议)），服务器的 `host.describe` 带 `capabilities.setModel` 时才可用。该方法只在服务器空闲时接受：有进行中的 run、子 Agent、后台命令或手的工具调用时返回 `HOST_BUSY` 并带各自个数，配置不变。新配置先按启动时同一套校验整体通过再写入，key 只写进 `~/.actspace/env`，参数不进 RPC 日志。写入后在 systemd 下（有 `INVOCATION_ID`）回复发出后自动重启，否则只写配置，返回 `restart: "manual"`，需手动重启。
+```sh
+actspace-agent model add --provider NAME --type anthropic-messages \
+  --base-url URL --model MODEL --auth-scheme bearer --default \
+  --key-stdin < /path/to/private-key-file
+```
+
+`--model` 可重复，`--default` 选第一个模型为默认。`--auth-scheme` 只用于 `anthropic-messages`，可选 `x-api-key` 或 `bearer`。在线时经本机管理通道提交，离线先拿目录锁。设置插件先核对版本，再暂存新密钥、原子切换引用，生效后再清理旧值。默认、辅助和自动审批路由一起切换，后续请求生效，无需重启。发生版本冲突先重读配置。
+
+`host.setModel` 已删除。桌面桥 `hosts.setModel` 待接 `modelConnections.applyRemote`。只允许本机桌面向已配对目标提交，使用目标服务的 `settings.getV4` 版本，冲突不自动重发。新建普通会话默认归 `agt_main`，模型依次取会话选择、实例选择和服务默认。
 
 ## 文件与断线
+
+以下桌面行为沿用切换前的交互约定。服务端已支持单跳转发、分块读写和独立订阅，桌面接入后需重新验收。
 
 点击发送后才上传附件。分块及整体 hash 校验通过后接纳任务。Desktop 保存已尝试提交的 submissionId 和附件引用；重试继续使用同一身份。不会把新输入存为后台离线发送队列。单个文件上限 20 MiB、每次最多 10 个文件且合计不超过 50 MiB；明确超限拒绝会保留草稿供修改，不作为未知提交重试。
 
 远端结果按 Session 所有权下载，工作区文件先固定快照。保存到 Mac 需要用户选路径，现有文件不自动覆盖。Agent 模式的“图片与文件”可选择普通文件。图片和有限大小文本可安全预览，其余文件下载；HTML/SVG 不作为活动网页打开。
 
-断线期间保留已显示历史与草稿。发送、停止和审批在离线时禁用，草稿仍可编辑。断线自动重连、撤销后重新配对和超大单轮的分页已在本机夹具的真实界面上走查过；异常上传与大输出的其他组合没有逐项验证。
+断线重连后先重新取快照和输出起点。每个观察按连接、编号和代次隔离，保留来源和游标。断线期间保留已显示历史和草稿，发送、停止和审批待重连后恢复。
 
 历史分页在预算允许时保留完整轮次；超大单轮可分成片段，没有对应用户消息的片段不显示整轮用量和工作时长。加载更早消息后恢复完整展示。
 
@@ -80,9 +104,9 @@ node apps/cli/dist/cli.js host stop --config /absolute/path/host.json
 node apps/cli/dist/cli.js host stop --config /absolute/path/host.json --force
 ```
 
-普通停机停止接纳和领取新任务，等待现有 Run、子任务、审批和后台 shell 收尾。`host.setModel` 在回复发出后触发的也是这种普通停机。显式 force 请求取消并设置十五秒进程退出上限。下次启动不恢复 Loop 内存，已有队列保持暂停。不要删除 dataRoot 中的会话、Harness、设备及 artifact 数据来代替停机。
+普通停机停止接纳和领取新任务，等待当前轮、子任务、审批和后台命令收尾。`--force` 设 15 秒退出上限。桌面子进程断管会中断在途任务。下次启动在 Space 装好后统一恢复，按账本把符合条件的中断轮续在队首。用户已停止的不续，主动暂停仍保留，后台命令不重放。不要靠删除数据目录来停机。
 
-部署可参考 [systemd 示例](actspace-host.service.example)。示例不自动安装；路径、用户、环境文件均需按服务器调整。已在 Linux ARM64 容器内解压的 CLI 产物上验证独立 Host、审批、Shell、文件结果和维护重启；systemd 安装及真实云端部署尚未验证。
+部署单元以 [安装脚本](../../../scripts/agent-cli/install.sh) 生成为准。`Restart=always`、`RestartSec=3`、`TimeoutStopSec=120`，由 systemd 管理时请用对应的服务管理命令停机，直接停止子进程会被重新拉起。
 
 ## 可运行验证
 
@@ -96,4 +120,4 @@ pnpm test:agent-host:protocol
 
 ## 架构与验证依据
 
-内部装配、依赖与退出职责见[总体架构](agent-target-overall-architecture.md#独立-host-装配与退出)。P1–P5 与最终收尾已完成批准范围，验证边界见本页开头。
+实现分工见 [V1 启动、退出和密钥](../架构优化/服务边界-V1-03-启动退出和密钥.md) 和 [重启恢复](../架构优化/服务边界-V1-04-重启.md)。本轮执行者已用临时目录、Node 父进程、本机回环和模拟提供方验证。B、C、D 独立复验进行中。真实 systemd、SSH、云部署、外部模型、桌面交互和正式签名包尚未在本轮验证。

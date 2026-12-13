@@ -1,12 +1,12 @@
 // @vitest-environment node
 /**
  * 对话内容只存一份（agent-spec-surface-derived.md §9）：surface 只做标记、节点从 data 推出之后，
- * 同一段对话的五种读取结果必须与改前完全一致。
+ * 同一段对话的五种读取结果与基准一致。工具恢复的展示按服务边界 V1-04 区分未执行和结果未知。
  *
  * - `fixtures/surface-derived/old-format.jsonl`：run7 父会话（工具调用、4 次子 Agent 通知的 Inbox claim），
  *   末尾用改前的写入方补了一段崩溃恢复（tool/recovery-outcome）和一次压缩替换（surface/replaced）。
  *   生成脚本 `make-fixture.mjs`，只在改前的代码（0e0070a3）上跑。
- * - `fixtures/surface-derived/expected.json`：改前的代码读旧格式得到的五种结果。
+ * - `fixtures/surface-derived/expected.json`：旧格式的五种结果，仅更新未派发的 golden-call 对应的聊天事件和消息块。
  *
  * 测试里把旧格式按规范 §4.2 转成新格式，用现在的代码读一遍，与 expected 深度相等。
  */
@@ -61,6 +61,8 @@ it("derives the same conversation, model request, transcript, estimate and chat 
     usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0, costUsd: null },
     activity: { turnCount: 0, completedTurnCount: 0, stepCount: 0, activeTurnId: null, activeStepId: null, compactionCount: 0, activeCompactionId: null, lastCompactionSummary: null, timing: { llmMs: 0, ttftMs: 0, ttftSteps: 0, decodeMs: 0, decodeTokens: 0 } }, lineage: null } as unknown as RuntimeSessionSnapshot;
   const chat = projectChatSession(snapshot, journal.events, "/w");
+  expect(events.find(event => event.type === "tool/recovery-outcome")?.data).toMatchObject({ callId: "golden-call", outcome: "not-started" });
+  expect(chat.messageBlocks).toContainEqual(expect.objectContaining({ kind: "tool", title: "read_file · 未执行", isError: false }));
   expect(JSON.parse(JSON.stringify(chat.events))).toEqual(expected.chatEvents);
   expect(JSON.parse(JSON.stringify(chat.messageBlocks))).toEqual(expected.chatBlocks);
 });

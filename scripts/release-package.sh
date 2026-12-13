@@ -96,18 +96,26 @@ fi
 phase "build desktop"
 pnpm --filter @actspace/desktop build
 phase "deploy production dependencies"
-deploy_args=(--filter @actspace/desktop --prod deploy --legacy)
-if [[ "${platform}" == "windows" ]]; then
-  # pnpm's default layout links every package into node_modules/.pnpm (junctions on Windows). A zip cannot
-  # carry those, and archivers that follow them recurse forever through circular dependencies, so Windows
-  # gets a flat hoisted node_modules instead (bigger, but plain files only).
-  deploy_args+=(--config.node-linker=hoisted)
-fi
-if ! pnpm "${deploy_args[@]}" --offline "${deploy_dir}"; then
-  echo "Offline deploy failed; retrying with registry access so local packaging can hydrate the pnpm store." >&2
-  rm -rf "${deploy_dir}"
-  pnpm "${deploy_args[@]}" "${deploy_dir}"
-fi
+deploy_production_package() {
+  local package="$1" destination="$2"
+  local args=(--filter "${package}" --prod deploy --legacy)
+  if [[ "${platform}" == "windows" ]]; then
+    # Windows zips cannot preserve pnpm's junctions. Use plain files for both deployments.
+    args+=(--config.node-linker=hoisted)
+  fi
+  if ! pnpm "${args[@]}" --offline "${destination}"; then
+    echo "Offline deploy of ${package} failed; retrying with registry access." >&2
+    # A failed deploy may leave a partial tree. Only clear this package's destination.
+    rm -rf "${destination}"
+    pnpm "${args[@]}" "${destination}"
+  fi
+}
+
+deploy_production_package @actspace/desktop "${deploy_dir}"
+
+phase "deploy independent Host service"
+pnpm --filter @actspace/agent-cli build
+deploy_production_package @actspace/agent-cli "${deploy_dir}/service"
 
 phase "bundle actspace command"
 pnpm --filter @actspace/actspace-cli build
@@ -118,7 +126,7 @@ phase "prepare evaluation resources"
 node "${repo_root}/scripts/package-evaluation-resources.mjs" "${deploy_dir}" "${evaluation_cli_root}"
 
 phase "check provider proxy package"
-node "${repo_root}/scripts/check-provider-proxy-package.mjs" "${deploy_dir}"
+node "${repo_root}/scripts/check-provider-proxy-package.mjs" "${deploy_dir}/service"
 phase "build browser components"
 node "${repo_root}/scripts/package-browser-components.mjs" "${deploy_dir}/browser-components"
 # The tool sandbox only uses this bundled nono (never one on PATH); without it macOS falls back to Seatbelt and
@@ -146,6 +154,8 @@ node "${repo_root}/scripts/python-runtime/prepare.mjs" --target "${python_runtim
 
 phase "prune deploy dir"
 bash "${repo_root}/scripts/prune-deploy-dir.sh" "${deploy_dir}"
+node "${repo_root}/scripts/check-desktop-runtime.mjs" "${deploy_dir}"
+node "${repo_root}/scripts/verify-service-package.mjs" "${deploy_dir}/service"
 if [[ ! -d "${electron_runtime_dir}" ]]; then
   # Since Electron 42 the npm package no longer downloads the binary in postinstall; requiring it
   # from the desktop package fetches the runtime for this platform on demand.
@@ -192,10 +202,12 @@ case "${platform}" in
         || /usr/libexec/PlistBuddy -c "Add :CFBundleIconFile string icon.icns" "${packaged_app}/Contents/Info.plist" 2>/dev/null \
         || true
     fi
+    packaged_service="${packaged_app}/Contents/Resources/app/service"
+    node "${repo_root}/scripts/verify-service-package.mjs" "${packaged_service}"
     packaged_nono="${packaged_app}/Contents/Resources/app/${nono_relative}"
     packaged_python="${packaged_app}/Contents/Resources/app/${python_runtime_relative}"
     if [[ -n "${mac_codesign_identity}" ]]; then
-      # --deep does not reach loose executables under Resources; sign nono on its own first.
+      # --deep does not reach loose executables under Resources.
       codesign --force --options runtime --timestamp --sign "${mac_codesign_identity}" "${packaged_nono}"
       # Likewise every Mach-O in the Python runtime: extension modules and dylibs first, then the interpreter with
       # the entitlements cffi / ctypes need under the hardened runtime.
@@ -208,6 +220,10 @@ case "${platform}" in
       signed=true
       signature="developer-id"
     elif is_truthy "${mac_ad_hoc_sign}"; then
+      # Re-seal Electron's nested bundles. Keep the original nono signature in Resources.
+      for component in "${packaged_app}"/Contents/Frameworks/*.framework "${packaged_app}"/Contents/Frameworks/*.app; do
+        codesign --force --deep --sign - --timestamp=none "${component}"
+      done
       codesign --force --sign - --timestamp=none "${app_executable}"
       codesign --force --sign - --timestamp=none "${packaged_app}"
       codesign --verify --no-strict --verbose=2 "${packaged_app}"
@@ -215,6 +231,7 @@ case "${platform}" in
     else
       codesign --remove-signature "${packaged_app}" 2>/dev/null || true
     fi
+    node "${repo_root}/scripts/verify-service-package.mjs" "${packaged_service}"
     node "${repo_root}/scripts/verify-browser-components.mjs" "${packaged_app}/Contents/Resources/app/browser-components"
     # Unsigned and ad-hoc packages keep the upstream Developer ID signature on nono.
     codesign --verify --strict --verbose=2 "${packaged_nono}"
@@ -222,10 +239,8 @@ case "${platform}" in
       || { echo "Packaged nono does not report the pinned version." >&2; exit 1; }
     node "${repo_root}/scripts/verify-python-runtime.mjs" "${packaged_python}"
     # The checks above run code inside the signed bundle; anything they wrote (a stray .pyc) breaks the seal.
-    if [[ -n "${mac_codesign_identity}" ]]; then
+    if [[ -n "${mac_codesign_identity}" ]] || is_truthy "${mac_ad_hoc_sign}"; then
       codesign --verify --deep --strict --verbose=2 "${packaged_app}"
-    elif is_truthy "${mac_ad_hoc_sign}"; then
-      codesign --verify --no-strict --verbose=2 "${packaged_app}"
     fi
     if is_truthy "${mac_notarize}"; then
       if [[ "${signed}" != "true" ]]; then
@@ -275,6 +290,7 @@ case "${platform}" in
     mv "${artifact_root}/electron" "${artifact_root}/actspace" 2>/dev/null || true
     mkdir -p "${artifact_root}/resources"
     cp -R "${deploy_dir}" "${artifact_root}/resources/app"
+    node "${repo_root}/scripts/verify-service-package.mjs" "${artifact_root}/resources/app/service"
     node "${repo_root}/scripts/verify-python-runtime.mjs" "${artifact_root}/resources/app/${python_runtime_relative}"
     ;;
   windows)
@@ -288,6 +304,7 @@ case "${platform}" in
     mv "${artifact_root}/electron.exe" "${artifact_root}/${app_executable_name}.exe"
     mkdir -p "${artifact_root}/resources"
     cp -R "${deploy_dir}" "${artifact_root}/resources/app"
+    node "${repo_root}/scripts/verify-service-package.mjs" "${artifact_root}/resources/app/service"
     node "${repo_root}/scripts/verify-browser-components.mjs" "${artifact_root}/resources/app/browser-components"
     node "${repo_root}/scripts/verify-python-runtime.mjs" "${artifact_root}/resources/app/${python_runtime_relative}"
     # Fail fast instead of letting the archiver chase links; .bin shims are plain .cmd files on Windows.

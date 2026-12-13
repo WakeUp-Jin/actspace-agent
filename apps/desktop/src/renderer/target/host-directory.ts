@@ -14,6 +14,12 @@ export type HostDescription = {
   role?: "hand" | "agent";
 };
 
+/** 服务的默认模型绑定（`defaultModel`）的显示名：按完整 id 对上列表里的名字，对不上就用 id 本身；没有默认绑定（手）或还没读到是 null。不取列表第一项。 */
+export function defaultModelName(description: Pick<HostDescription, "models" | "defaultModel"> | undefined): string | null {
+  if (!description?.defaultModel) return null;
+  return description.models.find((model) => model.id === description.defaultModel)?.name ?? description.defaultModel;
+}
+
 export type HostDirectorySnapshot = {
   /** 第一次 list 已返回（成功或失败）。在此之前 `hosts` 为空不代表没有 Host。 */
   readonly loaded: boolean;
@@ -43,6 +49,8 @@ export interface HostDirectory {
   onHostRemoved(listener: (hostId: string) => void): () => void;
   /** 重新 list 一次，返回最新的 Host 列表。 */
   refresh(): Promise<readonly HostConnection[]>;
+  /** 重新读一次这台已连接 Host 的 describe（服务的模型变了之后）；没连上的不读。结果乱序时只认最后发出的那次。 */
+  redescribe(hostId: string): void;
 }
 
 const EMPTY: HostDirectorySnapshot = { loaded: false, hosts: [], listError: null, descriptions: {}, describeErrors: {}, describing: {} };
@@ -141,12 +149,19 @@ export function createHostDirectory(source: HostDirectorySource): HostDirectory 
     }
   };
 
+  const redescribe = (hostId: string) => {
+    if (!release) return;
+    if (snapshot.hosts.some((host) => host.hostId === hostId && host.state === "connected")) describe(hostId);
+  };
+
   const start = () => {
     const unchanged = source.onChanged((hosts) => { changes += 1; applyHosts(hosts, true); });
     const unevent = source.onEvent(({ hostId, event }) => {
-      const value = event.value as { kind?: string; state?: string } | undefined;
+      const value = event.value as { kind?: string; state?: string; payload?: { changedNamespaces?: readonly string[] } } | undefined;
       const description = snapshot.descriptions[hostId];
       if (value?.kind === "state" && value.state && description) set({ descriptions: { ...snapshot.descriptions, [hostId]: { ...description, state: value.state } } });
+      // 服务的模型设置变了：默认绑定和模型列表要重新读，不能留着上次 describe 的结果。
+      if (value?.kind === "settingsChanged" && value.payload?.changedNamespaces?.includes("models")) redescribe(hostId);
     });
     release = () => { unchanged(); unevent(); };
     void list().catch((error: unknown) => { console.error("Failed to list Host connections", error); });
@@ -182,6 +197,7 @@ export function createHostDirectory(source: HostDirectorySource): HostDirectory 
     onHostsChanged: (listener) => register(hostListeners, listener),
     onHostRemoved: (listener) => register(removedListeners, listener),
     refresh: list,
+    redescribe,
   };
 }
 

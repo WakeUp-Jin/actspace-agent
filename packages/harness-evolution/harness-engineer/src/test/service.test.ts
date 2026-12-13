@@ -148,13 +148,24 @@ describe("one run", () => {
     await service.dispose();
   });
 
+  it("propagates failure to durably stop an accepted task", async () => {
+    const { dataRoot, app, service } = await setup();
+    app.abortRun = async () => { throw new Error("stop flush failed"); };
+    await service.open();
+    await service.runNow();
+    await until(() => app.calls.submitted.length === 1, "submit");
+    await expect(service.stop()).rejects.toThrow("stop flush failed");
+    expect((await readEvolutionState(dataRoot)).lastRun).toMatchObject({ outcome: "failed" });
+    await service.dispose();
+  });
+
   it("stops the run: aborts the session and records stopped", async () => {
     const { dataRoot, app, service } = await setup();
     await service.open();
     await service.runNow();
     await until(() => app.calls.submitted.length === 1, "submit");
     await service.stop();
-    expect(app.calls.aborted).toEqual([["engineer-session", "harness-evolution-stop"]]);
+    expect(app.calls.aborted).toEqual([["engineer-session", "harness-evolution-stop", "task-1"]]);
     expect((await readEvolutionState(dataRoot)).lastRun).toMatchObject({ outcome: "stopped" });
     expect((await service.overview()).state).toBe("idle");
     expect((await service.runNow()).started).toBe(true);
@@ -208,6 +219,8 @@ describe("one run", () => {
     await until(() => app.calls.submitted.length === 1, "submit");
     app.taskState = "failed";
     await until(async () => (await readEvolutionState(dataRoot)).lastRun?.outcome === "failed", "failed");
+    // The persisted failure can precede release of the active run slot.
+    await until(async () => (await service.overview()).state === "last-failed", "last-failed");
     expect(await service.overview()).toMatchObject({ state: "last-failed", lastRunError: "模型 401" });
     app.runResult = null;
     app.taskState = "completed";

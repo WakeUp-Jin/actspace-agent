@@ -117,6 +117,7 @@ function openArgsFor(
 export async function openWorkspaceInTool(
   input: WorkspaceOpenInput,
   roots: AppDataRoots,
+  checkedPath: string,
   runner: OpenCommandRunner = runOpenCommand,
 ): Promise<WorkspaceOpenResult> {
   const workspaceRoot = resolve(input.workspaceRoot ?? roots.defaultWorkspaceRoot);
@@ -133,7 +134,7 @@ export async function openWorkspaceInTool(
   }
 
   // 目标解析必须在「root 是合法目录」之后做，否则越界判断的基准本身就不可信。
-  let target = workspaceRoot;
+  const target = checkedPath;
   let targetIsDirectory = true;
   const requested = (input.relativePath ?? "").replace(/\\/g, "/").replace(/^\/+/, "");
   if (requested) {
@@ -142,11 +143,11 @@ export async function openWorkspaceInTool(
       return { ok: false, workspaceRoot, toolId: input.toolId, relativePath: requested, error: "escapes_root", message: "Target escapes the workspace root." };
     }
     try {
-      targetIsDirectory = (await stat(abs)).isDirectory();
+      targetIsDirectory = (await stat(target)).isDirectory();
     } catch {
       return { ok: false, workspaceRoot, toolId: input.toolId, relativePath: requested, error: "invalid_workspace", message: "Target was not found." };
     }
-    target = abs;
+
   }
   const relativePath = requested || undefined;
 

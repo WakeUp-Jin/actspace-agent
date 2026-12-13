@@ -6,6 +6,7 @@ import { TASK_EVENT, RUN_EVENT, QUEUE_EVENT, QUEUE_RETURN_EVENT, TASK_OWNER, val
 /** Keep inherited Journal facts for provenance, but never inherit executable state. */
 export function projectTasks(sessionId: string, events: readonly SessionEventEnvelopeV1[], initial?: TaskSnapshot): TaskSnapshot {
   const tasks = new Map<string, TaskRecord>(initial?.tasks.map(task => [task.taskId, task]));
+  const submissions = new Set(initial?.tasks.map(task => task.submissionId));
   const runs = new Map<string, RunRecord>(initial?.runs.map(run => [run.runId, run]));
   let queue: string[] = [...(initial?.queue ?? [])];
   let revision = initial?.revision ?? -1;
@@ -20,8 +21,29 @@ export function projectTasks(sessionId: string, events: readonly SessionEventEnv
     if (data.sessionId !== sessionId) continue;
     revision = event.seq;
     switch (data.op) {
+      case "stop": {
+        const stopped = tasks.get(data.taskId);
+        if (!stopped || (stopped.runId && stopped.runId !== data.runId)) invalid();
+        if (stopped.state === "pending") {
+          tasks.set(data.taskId, { ...stopped, state: "cancelled", targetRunId: null });
+          queue = queue.filter(id => id !== data.taskId);
+        }
+        paused = true;
+        break;
+      }
+      case "restart": {
+        const origin = runs.get(data.runId);
+        if (origin?.taskId !== data.continuationOf || origin.state !== "interrupted" ||
+            tasks.has(data.taskId) || submissions.has(data.submissionId)) invalid();
+        submissions.add(data.submissionId);
+        tasks.set(data.taskId, { taskId: data.taskId, submissionId: data.submissionId, content: { kind: "background-wake" },
+          continuationOf: data.continuationOf, acceptedSeq: event.seq, state: "pending", runId: null, targetRunId: null });
+        queue.unshift(data.taskId);
+        break;
+      }
       case "accept":
-        if (tasks.has(data.taskId) || [...tasks.values()].some(task => task.submissionId === data.submissionId)) invalid();
+        if (tasks.has(data.taskId) || submissions.has(data.submissionId)) invalid();
+        submissions.add(data.submissionId);
         if (data.continuationOf !== null && !["failed", "interrupted", "cancelled"].includes(tasks.get(data.continuationOf)?.state ?? "")) invalid();
         tasks.set(data.taskId, { taskId: data.taskId, submissionId: data.submissionId, content: data.content, continuationOf: data.continuationOf, acceptedSeq: event.seq, state: "pending", runId: null, targetRunId: null });
         queue.push(data.taskId);
@@ -91,13 +113,15 @@ export function projectTasks(sessionId: string, events: readonly SessionEventEnv
       case "resume": paused = false; break;
       case "recover":
         paused = true;
-        for (const run of runs.values()) if (run.state === "running") runs.set(run.runId, { ...run, state: "interrupted" });
+        for (const run of runs.values()) if (run.state === "running") {
+          runs.set(run.runId, { ...run, state: "interrupted" });
+        }
         for (const task of tasks.values()) tasks.set(task.taskId, { ...task, targetRunId: null, state: task.state === "claimed" ? "interrupted" : task.state });
         break;
     }
   }
   // Records were validated individually above. A projection spans many records and
   // must not inherit the Journal's per-record byte limit.
-  return freezeRuntimeJson(structuredClone({ sessionId, revision, paused, tasks: [...tasks.values()], queue, runs: [...runs.values()] }));
+  return freezeRuntimeJson({ sessionId, revision, paused, tasks: [...tasks.values()], queue, runs: [...runs.values()] });
 }
 function invalid(): never { throw new TaskError("INVALID_EVENT"); }

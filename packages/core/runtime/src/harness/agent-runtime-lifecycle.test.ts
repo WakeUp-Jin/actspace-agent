@@ -16,9 +16,9 @@ describe("agent runtime service lifecycle", () => {
     ctx.provide("context.texts", new ContextTextRegistry());
     const codecs = createCoreCodecRegistry(); taskCodecs.forEach(codec => { codecs.register(codec); });
     const session = SessionHandle.createEphemeral({ registry: codecs, header: createSessionHeader({ sessionId: "notifications", createdAt: "2026-10-03T00:00:00Z", lineage: null, createdWith: { profileId: "test", runtimeContractVersion: "2", manifestDigest: "test", plugins: [], codecSetDigest: codecs.digest } }) });
-    ctx.provide("actspace.host.agent", { host: {}, plugins: [] });
+    ctx.provide("actspace.host.agent", { host: {}, plugins: [], toolEnvironment: {} });
     ctx.provide("agent.registry", { list: () => [] });
-    ctx.provide("session.runtime", { store: {}, getOpen: () => session, ...releaseHooks });
+    ctx.provide("session.runtime", { store: {}, getOpen: () => session, snapshot: () => ({ sessionId: "notifications", permissionMode: "default" }), ...releaseHooks });
     const runtime = new AgentRuntimeService(ctx as never);
     const states: { paused: boolean; queue: readonly string[] }[] = [];
     ctx.on("agent/tasks-updated", snapshot => { states.push(snapshot); });
@@ -92,11 +92,13 @@ it("does not let a delayed caller cancellation stop the next Run", async () => {
   const entered = new Promise<void>(resolve => { waiting = resolve; });
   vi.spyOn(runs.service, "waitForTask").mockImplementation(async () => { waiting(); return new Promise(resolve => { finish = resolve; }); });
   const stop = vi.spyOn(runs.service, "stop").mockResolvedValue(true);
+  const stopCurrent = vi.spyOn(runs.service, "stopCurrent");
   const signal = new AbortController();
   const pending = runs.run("session", { content: "first", agentRunId: "first-run" }, signal.signal);
   await entered; signal.abort();
   await Promise.resolve(); await Promise.resolve();
   expect(stop).not.toHaveBeenCalled();
+  expect(stopCurrent).not.toHaveBeenCalled();
   finish({ result: { reason: "completed", agentRunId: "first-run", turnId: "turn", steps: 1, finalText: "done" } } as never);
   expect(await pending).toMatchObject({ outcome: "completed" });
   await runs.dispose();

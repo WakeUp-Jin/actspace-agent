@@ -6,3 +6,4 @@ export * from "./host-port.js";
 export * from "./node-capability.js";
 export * from "./plugin.js";
 export * from "./redaction.js";
+export * from "./host-methods.js";

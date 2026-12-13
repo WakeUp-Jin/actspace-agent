@@ -1,312 +1,316 @@
-import { desktopPath, serverAgentId } from "@actspace/shared";
-import { isDelegatedSession } from "@actspace/shared/session-list-page";
-import { toolPreview } from "@actspace/client/sessions";
-import { RemoteArtifacts } from "./artifacts";
-import { PendingSubmissions } from "./pending-submissions";
-import { FixedRendererStreamAdapter } from "../runtime-v2/fixed-renderer-stream-adapter";
-import { executionEnvironment } from "../runtime-v2/approval-broker";
-import { randomUUID } from "node:crypto";
-import type { BrowserWindow } from "electron";
-import { RUNTIME_FIXED_RENDERER_CHANNELS as C, mergePieces, rewindErrorMessage, type LiveOutputPage, type LiveOutputPiece, type RuntimeJsonValue, type RuntimeSessionSnapshot, type SessionEventEnvelopeV1, type RuntimeSessionListItem, type RuntimeSessionObservation, type TaskSnapshot } from "@actspace/shared/runtime-v2";
-import type { ContextEntriesInput, ContextEntryInput, ContextPathsInput, DescribeContextPanelInput, SessionListItem, SessionListPage, SessionListPageInput } from "@actspace/shared";
-import { HOST_IPC, isRecord, type SessionRef } from "@actspace/shared/host-protocol";
-import { RemoteSessionRouter, attachmentUploadSources, parseRemoteSessionKey, remoteSessionKey } from "./session-router";
+import { dialog } from "electron";
+import { DEFAULT_AGENT_ID, ENGLISH_LEARNING_CHANNELS, type AgentRecord, type SpaceCallResult } from "@actspace/shared";
+import { desktopBridgeContract as contract } from "@actspace/shared/desktop-bridge";
+import { HOST_IPC, isRecord, type HostEvent, type HostHello } from "@actspace/shared/host-protocol";
+import { RUNTIME_FIXED_RENDERER_CHANNELS } from "@actspace/shared/runtime-v2";
+import { registerNative, type NativeOptions } from "../ipc/native";
+import { createIpcRegistrar } from "../ipc/registry";
+import { registerDirect } from "../ipc/direct";
+import { Approvals } from "./approvals";
+import { Observations } from "./observations";
+import { registerSessions } from "./sessions";
 import { RemoteSessionCache } from "./session-cache";
 import { RemotePanels } from "./panels";
-import { hasSessionLocatorPrefix } from "@actspace/shared/session-locator";
-import { desktopRemoteObservation, desktopRemotePage } from "./projection";
-import type { RemoteHostRegistry } from "./registry";
-/**
- * renderer 看到的远端审批 id。格式沿用改造前的写法，已有的待审批项不受影响；
- * 路由看事件和列表里单独的 `hostId`（15 T10），不再从 id 里拆。
- */
-export function remoteApprovalId(hostId: string, requestId: string): string {
-  return `remote-approval:${hostId}:${requestId}`;
+import { RemoteArtifacts } from "./artifacts";
+import { RemoteSessionRouter, remoteSessionKey, sessionRef } from "./session-router";
+import { HostTopics } from "./host-topics";
+import { Submissions } from "./submissions";
+import { SpeechReceiver } from "../transfers";
+import type { DesktopSpeechPlayback } from "../speech-playback";
+
+type Options = NativeOptions & { hello(): HostHello | undefined; speech: DesktopSpeechPlayback; log(message: string, details?: Record<string, unknown>): void };
+export type FixedRendererIpcRegistration = ReturnType<typeof registerFixedRendererIpc>;
+
+export function visibleAgents(result: SpaceCallResult<AgentRecord[]>): SpaceCallResult<AgentRecord[]> {
+  return result.ok ? { ...result, value: result.value.filter(agent => agent.id !== DEFAULT_AGENT_ID) } : result;
 }
 
-export class RemoteDesktopAdapter {
-  readonly #router: RemoteSessionRouter;
-  readonly #artifacts: RemoteArtifacts;
-  readonly #pending: PendingSubmissions;
-  readonly #approvalRefs = new Map<string, { ref: SessionRef; requestId: string }>();
-  readonly #cache: RemoteSessionCache;
-  readonly #panels: RemotePanels;
-  readonly #cacheReady: Promise<void>;
-  readonly #subscribed = new Map<string, string>();
-  #activeKey: string | null = null;
-  readonly #observing = new Map<string, Promise<void>>();
-  readonly #replaying = new Map<string, (() => void)[]>();
-  readonly #cursors = new Map<string, number>();
-  readonly #stream = new FixedRendererStreamAdapter();
-  readonly #cleanup: (() => void)[] = [];
-  #sequence = 0;
-  constructor(private readonly hosts: RemoteHostRegistry, private readonly getWindow: () => BrowserWindow | undefined, root: string) {
-    this.#cache = new RemoteSessionCache(desktopPath(root, "remoteSessionCache"));
-    this.#cacheReady = this.#cache.open();
-    this.#router = new RemoteSessionRouter(hosts);
-    this.#panels = new RemotePanels(hosts);
-    this.#pending = new PendingSubmissions(root);
-    this.#artifacts = new RemoteArtifacts(this.#router, getWindow);
-    this.#cleanup.push(this.#stream.subscribe(event => this.#send(C.agentStream, event)));
-    this.#cleanup.push(hosts.subscribeEvents((hostId, envelope) => {
-      const cursorKey = `${hostId}:${envelope.epoch}:${envelope.subscriptionId}`;
-      if ((this.#cursors.get(cursorKey) ?? -1) >= envelope.cursor) return;
-      this.#cursors.set(cursorKey, envelope.cursor);
-      const value = envelope.value;
-      if (!isRecord(value)) return;
-      // 三个右侧面板按这些通知重读（面板内容缓存在 RemotePanels，没有通知就不再问 Host）。
-      const changed = value.kind === "projection" && isRecord(value.update) ? value.update.sessionId : value.kind === "tasks" && isRecord(value.snapshot) ? value.snapshot.sessionId : value.kind === "session-changed" || value.kind === "approvals" ? value.sessionId : undefined;
-      if (typeof changed === "string") this.#panels.invalidate({ hostId, sessionId: changed });
-      if (value.kind === "live" && isRecord(value.event) && typeof value.event.sessionId === "string") {
-        const key = remoteSessionKey({ hostId, sessionId: value.event.sessionId });
-        const accept = () => this.#stream.accept({ ...value.event as object, sessionId: key } as unknown as import("@actspace/runtime").AgentLoopLiveEvent);
-        const buffer = this.#replaying.get(key); if (buffer) buffer.push(accept); else accept();
-      } else if (value.kind === "projection" && isRecord(value.update) && typeof value.update.sessionId === "string") {
-        const key = remoteSessionKey({ hostId, sessionId: value.update.sessionId });
-        this.#emitLive(key, "journal-update", "session-title-updated", { ...value.update, sessionId: key, ...(isRecord(value.update.event) ? { event: { ...value.update.event, sessionId: key } } : {}) });
-      } else if (value.kind === "tasks" && isRecord(value.snapshot) && typeof value.snapshot.sessionId === "string") this.#emitLive(remoteSessionKey({ hostId, sessionId: value.snapshot.sessionId }), "runtime-live", "task-queue-updated");
-      else if (value.kind === "approvals" && Array.isArray(value.requests)) {
-        if (isRecord(value.settled) && isRecord(value.settled.request) && isRecord(value.settled.decision)) {
-          const request = value.settled.request;
-          this.#send(C.agentStream, { type: "tool_approval_resolved", sessionId: remoteSessionKey({ hostId, sessionId: String(request.sessionId) }), agentRunId: request.agentRunId, toolCallId: request.callId, requestId: remoteApprovalId(hostId, String(request.requestId)), hostId, decision: value.settled.decision.kind });
-        }
-        this.#publishApprovals(hostId, value.requests as import("@actspace/shared/runtime-v2").ApprovalRequest[], typeof value.sessionId === "string" ? value.sessionId : undefined);
-        this.#emitLive("", "runtime-live", "session-title-updated");
-      }
-      else this.#emitLive("", "runtime-live", "session-title-updated");
-    }));
-    this.#cleanup.push(hosts.subscribe(() => {
-      for (const host of hosts.list()) if (host.state !== "connected") this.#panels.forgetHost(host.hostId);
-      for (const key of this.#subscribed.keys()) {
-        const hostId = JSON.parse(key)[0];
-        if (hosts.list().find(host => host.hostId === hostId)?.state !== "connected") this.#subscribed.delete(key);
-      }
-      this.#emitLive("", "runtime-live", "session-title-updated");
-    }));
+export function registerFixedRendererIpc(options: Options) {
+  const { rpc, settings, getMainWindow, roots } = options;
+  const ipc = createIpcRegistrar({ getWindow: getMainWindow });
+  const send = (channel: string, payload: unknown) => getMainWindow()?.webContents.send(channel, payload);
+  const approvals: Approvals = new Approvals(rpc, send, (id, request) => observations.prepared(id, request));
+  const cache: RemoteSessionCache = new RemoteSessionCache(rpc, roots.desktopRoot, ref => panels.forgetSession(ref));
+  const panels = new RemotePanels(rpc, Date.now, cache);
+  const observations = new Observations(rpc, { send, snapshotGeneration: host => cache.generation(host),
+    snapshot: (host, id, value, generation) => cache.snapshot(host, id, value, generation),
+    approvals: (host, value) => approvals.publish(host, value),
+    child: event => panels.activity.accept(event), invalidate: ref => panels.invalidate(ref) });
+  const router = new RemoteSessionRouter(rpc);
+  const topics = new HostTopics(rpc, (host, snapshot) => {
+    approvals.snapshot(host, snapshot.approvals);
+    observations.changed("");
+  }, host => { approvals.forgetHost(host); panels.forgetHost(host); });
+  const files = new RemoteArtifacts(router, getMainWindow);
+  const submissions = new Submissions(rpc, router, files, send);
+  const speech = new SpeechReceiver(rpc, options.speech);
+  const requestQuickOpen = registerNative(ipc, options, files);
+  const unsubscribe = settings.subscribeV4Changes(value => send(RUNTIME_FIXED_RENDERER_CHANNELS.settingsChangedV4, value));
+  let agents = false, list = false, restart = false, hostSubscription = "", connection = 0;
+  const spaces = new Set<string>();
+  registerDirect(ipc, rpc, cache);
+  registerSessions(ipc, rpc, cache);
+  async function relaunch() {
+    const hello = options.hello();
+    if (!hello) throw new Error("本机服务未连接");
+    restart = true;
+    try { await rpc.request("host.restart", { epoch: hello.epoch }); }
+    catch (error) { restart = false; throw error; }
   }
-  async activate(sessionId: string | null): Promise<void> {
-    const ref = sessionId ? parseRemoteSessionKey(sessionId) : null;
-    const key = ref ? JSON.stringify([ref.hostId, ref.sessionId]) : null;
-    this.#activeKey = key;
-    for (const [previous, subscriptionId] of this.#subscribed) {
-      if (previous === key) continue;
-      this.#subscribed.delete(previous);
-      const hostId = (JSON.parse(previous) as string[])[0];
-      if (subscriptionId) await this.hosts.call(hostId, "sessions.unobserve", { subscriptionId }).catch(() => undefined);
-      for (const cursor of this.#cursors.keys()) if (cursor.endsWith(`:${subscriptionId}`)) this.#cursors.delete(cursor);
+  ipc.handle(contract.app.relaunch, relaunch);
+  ipc.handle(contract.app.getBootstrapState, async () => {
+    const hello = options.hello();
+    if (!hello) throw new Error("本机服务未连接");
+    if (hello.state === "blocked") {
+      const status = await rpc.request("recovery.status", {});
+      if (status.failure) throw new Error(status.failure.message);
     }
-    if (ref && this.#activeKey === key && this.hosts.list().find(host => host.hostId === ref.hostId)?.state === "connected") await this.#observe(ref);
+    const { dataRoot, sessionRoot, logRoot, tmpRoot, workspaceRoot } = roots;
+    return { appVersion: hello.programVersion, dataRoot, sessionRoot, logRoot, tmpRoot, workspaceRoot };
+  });
+  ipc.handle(contract.tasks.submit, input => submissions.submit(input));
+  ipc.handle(contract.tasks.command, async input => {
+    const { hostId, sessionId } = sessionRef(input.sessionId);
+    const result = await rpc.request("tasks.command", { ...input, sessionId }, hostId);
+    return { ...result, snapshot: { ...result.snapshot, sessionId: input.sessionId } };
+  });
+  ipc.handle(contract.tasks.abort, async input => {
+    const { hostId, sessionId } = sessionRef(input.sessionId);
+    const result = await rpc.request("tasks.command", { sessionId, op: "stop", runId: input.agentRunId }, hostId);
+    return !result.error;
+  });
+  ipc.handle(contract.tasks.listBackground, input => panels.backgroundTasks(sessionRef(input.sessionId)));
+  ipc.handle(contract.sessions.getSubagents, input => panels.subagents(sessionRef(input.sessionId)));
+  ipc.handle(contract.sessions.getSubAgentTranscript, input => panels.transcript(sessionRef(input.transcriptRef.sessionId).hostId, input.transcriptRef.runId));
+  ipc.handle(contract.sessions.liveOutput, input => observations.liveOutput(input.sessionId));
+  ipc.handle(contract.sessions.readArtifact, input => files.preview(sessionRef(input.sessionId), input.artifactPath));
+  ipc.on(contract.sessions.setObserved, ids => {
+    if (Array.isArray(ids) && ids.every(id => typeof id === "string" && !!id)) observations.select(ids);
+  });
+  ipc.handle(contract.approvals.listPending, input => approvals.list(input?.sessionId));
+  ipc.handle(contract.approvals.submit, input => approvals.decide(input));
+  ipc.handle(contract.agents.list, async input => visibleAgents(await rpc.request("agents.list", input ?? {})));
+  function watchAgents(enabled: boolean) {
+    agents = enabled;
+    const request = () => orderedWatch("agents", () => rpc.request("agents.watch", { enabled }));
+    if (!enabled) return rpc.stop("agents", request);
+    rpc.cancelStop("agents");
+    return request();
   }
-  #publishApprovals(hostId: string, requests: readonly import("@actspace/shared/runtime-v2").ApprovalRequest[], scope?: string) {
-    const live = new Set(requests.map(request => remoteApprovalId(hostId, request.requestId)));
-    for (const [id, known] of this.#approvalRefs) {
-      if (known.ref.hostId === hostId && (!scope || known.ref.sessionId === scope) && !live.has(id)) {
-        this.#approvalRefs.delete(id); this.#emitLive(remoteSessionKey(known.ref), "runtime-live", "session-title-updated");
-      }
-    }
-    for (const request of requests) {
-      const ref = { hostId, sessionId: request.sessionId }, requestId = remoteApprovalId(hostId, request.requestId);
-      this.#approvalRefs.set(requestId, { ref, requestId: request.requestId });
-      this.#send(C.agentStream, { type: "tool_approval_required", sessionId: remoteSessionKey(ref), agentRunId: request.agentRunId, toolCallId: request.callId, toolName: request.toolName, requestId, hostId, summary: JSON.stringify(request.resources), reason: request.reasons.map(reason => reason.message).join("\n"), executionEnvironment: executionEnvironment(request.resources) });
-    }
-  }
-  #send(channel: string, value: unknown) { const window = this.getWindow(); if (window && !window.isDestroyed()) window.webContents.send(channel, value); }
-  #emitLive(sessionId: string, kind: "journal-update" | "runtime-live", message: string, update?: unknown) {
-    this.#send(C.sessionLiveEvent, { emittedAt: new Date().toISOString(), event: { schemaVersion: 1, runtimeInstanceId: "remote", liveSeq: ++this.#sequence, throughJournalSeq: isRecord(update) ? update.throughJournalSeq : -1, sessionId, kind, message, ...(update ? { update } : {}) } });
-  }
-  #observe(ref: SessionRef): Promise<void> {
-    const key = JSON.stringify([ref.hostId, ref.sessionId]);
-    const existing = this.#observing.get(key); if (existing) return existing;
-    const operation = (async () => {
-      for (let attempt = 0; ; attempt++) {
-        try { await this.#startObservation(ref); return; }
-        catch (error) { if (attempt >= 2 || !isRecord(error) || error.kind !== "CONFLICT") throw error; }
-      }
-    })().finally(() => this.#observing.delete(key));
-    this.#observing.set(key, operation); return operation;
-  }
-  async #startObservation(ref: SessionRef): Promise<void> {
-    const key = JSON.stringify([ref.hostId, ref.sessionId]); if (this.#subscribed.has(key)) return;
-    this.#subscribed.set(key, "");
-    const sessionId = remoteSessionKey(ref), buffered: (() => void)[] = []; this.#replaying.set(sessionId, buffered);
-    try {
-      const value = await this.#router.call(ref, "sessions.observe") as { subscriptionId: string; cursor: number; snapshot: { observation: RuntimeSessionObservation; tasks: TaskSnapshot; approvals: import("@actspace/shared/runtime-v2").ApprovalRequest[]; output: { runId: string; revision: number } | null } };
-      if (this.#activeKey !== key) {
-        await this.hosts.call(ref.hostId, "sessions.unobserve", { subscriptionId: value.subscriptionId });
-        this.#subscribed.delete(key); return;
-      }
-      this.#subscribed.set(key, value.subscriptionId);
-      await this.#cache.setObservation(ref, value.snapshot.observation);
-      const running = value.snapshot.tasks.runs.find(run => run.state === "running");
-      if (running) {
-        this.#send(C.agentStream, { type: "agent_run_started", sessionId, agentRunId: running.runId, recoveredReset: true });
-        // The renderer buffers this Run's text deltas until the baseline arrives, then drops frames the baseline already holds.
-        const output = value.snapshot.output;
-        const pieces: LiveOutputPiece[] = [];
-        if (output?.runId === running.runId) {
-          for (let after = 0; after < output.revision;) {
-            const page = await this.#router.call(ref, "sessions.output", { runId: output.runId, afterRevision: after }) as LiveOutputPage;
-            if (page.chunks.length === 0) break;
-            if (page.next <= after) throw new Error("Host output page did not advance");
-            pieces.push(...page.chunks.filter(chunk => chunk.revision <= output.revision));
-            after = page.next;
-          }
-        }
-        this.#send(C.agentStream, { type: "live_output_baseline", sessionId, agentRunId: running.runId, revision: output?.revision ?? 0, segments: mergePieces(pieces) });
-      }
-      this.#publishApprovals(ref.hostId, value.snapshot.approvals, ref.sessionId);
-      for (const accept of buffered) accept();
-      this.#emitLive(sessionId, "runtime-live", "task-queue-updated");
-    } catch (error) {
-      const subscriptionId = this.#subscribed.get(key); this.#subscribed.delete(key);
-      if (subscriptionId) await this.hosts.call(ref.hostId, "sessions.unobserve", { subscriptionId }).catch(() => undefined);
-      throw error;
-    }
-    finally { this.#replaying.delete(sessionId); }
-  }
-  dispose(): void { this.#cleanup.forEach(cleanup => { cleanup(); }); this.#stream.dispose(); }
-  async create(input: Record<string, unknown>): Promise<unknown> {
-    if (typeof input.hostId !== "string" || typeof input.workspaceId !== "string") throw new Error("Choose a Host workspace");
-    // 服务器上的会话归这台服务器的 Agent：运行位置就是它的服务器，建会话时不把 `agentId` 传过去（归属在 `list()` 里按服务器认）。
-    if (input.agentId !== undefined && input.agentId !== null && input.agentId !== serverAgentId(input.hostId)) throw new Error("This Agent does not run on that server");
-    const created = await this.hosts.call(input.hostId, "sessions.create", { workspaceId: input.workspaceId, agentForm: input.agentForm ?? "agent" }) as { sessionId: string };
-    return this.handle(C.getSessionPage, {}, { hostId: input.hostId, sessionId: created.sessionId });
-  }
-  async decide(input: Record<string, unknown>): Promise<unknown> {
-    const approval = this.#approvalRefs.get(String(input.requestId));
-    if (!approval) throw new Error("Remote approval is no longer available; refresh the Session");
-    if (input.hostId !== undefined && input.hostId !== approval.ref.hostId) throw new Error("Remote approval belongs to another Host");
-    await this.#router.call(approval.ref, "approvals.decide", { requestId: approval.requestId, kind: input.decision, ...(input.suggestionId ? { suggestionId: input.suggestionId } : {}) });
-    this.#approvalRefs.delete(String(input.requestId)); return { ok: true };
-  }
-  async list(archived = false): Promise<SessionListItem[]> {
-    await this.#cacheReady;
-    const connections = this.hosts.list();
-    await Promise.all(connections.filter(host => host.state === "connected").map(async host => {
-      try { await this.#cache.setList(host.hostId, await this.hosts.call(host.hostId, "sessions.list", {}) as RuntimeSessionListItem[]); }
-      catch { /* preserve last known list on connection failure */ }
-    }));
-    return this.#cache.list(connections).filter(({ session }) => session.metadata.archived === archived && !isDelegatedSession(session.lineage) && !session.space).map(({ hostId, hostName, connectionState, session }) => ({
-      id: remoteSessionKey({ hostId, sessionId: session.sessionId }), hostId, hostName, connectionState,
-      ownerAgentId: session.ownerAgentId ?? serverAgentId(hostId),
-      ...(session.space ? { space: session.space } : {}),
-      title: session.metadata.title ?? "New chat", updatedAt: session.updatedAt, agentRunCount: session.completedTurnCount ?? 0, workspaceRoot: session.workspaceRoot ?? undefined,
-      ...(session.worktree ? { worktree: session.worktree } : {}),
-      pinned: session.metadata.pinned, archived: session.metadata.archived, agentMode: session.agentMode, agentModeRevision: session.agentModeRevision, agentForm: session.agentForm, accessState: session.accessState, isChildSession: false,
-    }));
-  }
-  async mergeList(channel: string, input: unknown, local: unknown): Promise<unknown> {
-    if (channel === C.listPendingApprovals && (!isRecord(input) || !input.sessionId)) {
-      const results = await Promise.all(this.hosts.list().filter(host => host.state === "connected").map(async host => {
-        try {
-          const requests = await this.hosts.call(host.hostId, "approvals.list", {}) as import("@actspace/shared/runtime-v2").ApprovalRequest[];
-          // 服务器成员会话（`spm-` 编号）的审批已经由远程运行器写成本机成员会话里的审批，托盘从本机列；这里再列一遍会重复。
-          return requests.filter(request => !request.sessionId.startsWith("spm-")).map(request => ({ requestId: remoteApprovalId(host.hostId, request.requestId), hostId: host.hostId, toolName: request.toolName, summary: JSON.stringify(request.resources), reason: request.reasons.map(reason => reason.message).join("\n"), createdAt: Date.parse(request.requestedAt), expiresAt: Date.parse(request.expiresAt), grantSuggestions: request.grantSuggestions, supportedLifetimes: request.supportedLifetimes }));
-        } catch { return []; }
-      }));
-      return [...local as unknown[], ...results.flat()];
-    }
-    if (channel === C.listSessions) return [...local as SessionListItem[], ...await this.list(isRecord(input) && input.archived === true)].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-    if (channel === C.listSessionPage) {
-      const page = local as SessionListPage, query = (isRecord(input) ? input : {}) as SessionListPageInput;
-      const connections = this.hosts.list().filter(host => query.hostId ? host.hostId === query.hostId : query.workspaceRoot === undefined);
-      const remote = await Promise.all(connections.map(async host => {
-        const { hostId: _host, after, ...filter } = query;
-        const originalAfter = after ? parseRemoteSessionKey(after) : null;
-        if (originalAfter && originalAfter.hostId !== host.hostId) throw new Error("List cursor belongs to another Host");
-        const key = JSON.stringify([host.hostId, filter.workspaceRoot, filter.pinned, originalAfter?.sessionId]);
-        try {
-          if (host.state !== "connected") throw new Error("offline");
-          const value = await this.hosts.call(host.hostId, "sessions.browse", { ...filter, ...(originalAfter ? { after: originalAfter.sessionId } : {}) }) as SessionListPage;
-          await this.#cache.setPage(key, value);
-        } catch { /* Retain the last displayed page while offline. */ }
-        const value = await this.#cache.readPage(key);
-        const items = value?.items ?? (await this.list()).filter(item => item.hostId === host.hostId);
-        return { items: items.map(item => ({ ...item, id: hasSessionLocatorPrefix(item.id) ? item.id : remoteSessionKey({ hostId: host.hostId, sessionId: item.id }), hostId: host.hostId, hostName: host.name, connectionState: host.state })), groups: (value?.groups ?? []).map(group => ({ ...group, hostId: host.hostId })) };
-      }));
-      return { ...page, items: [...page.items, ...remote.flatMap(value => value.items)].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id)), groups: [...page.groups, ...remote.flatMap(value => value.groups)] };
-    }
-    return local;
-  }
-  async handle(channel: string, input: Record<string, unknown>, ref: SessionRef): Promise<unknown> {
-    const sessionId = remoteSessionKey(ref), call = (method: Parameters<RemoteSessionRouter["call"]>[1], params: Record<string, unknown> = {}) => this.#router.call(ref, method, params);
-    const observation = async () => {
-      const connected = this.hosts.list().find(host => host.hostId === ref.hostId)?.state === "connected";
-      if (!connected) { const cached = await this.#cache.readObservation(ref); if (!cached) throw new Error("Host is offline; no cached history"); return cached; }
-      if (this.#activeKey === JSON.stringify([ref.hostId, ref.sessionId])) await this.#observe(ref);
-      const value = await call("sessions.page", input.beforeSeq === undefined ? {} : { beforeSeq: input.beforeSeq }) as RuntimeSessionObservation;
-      if (input.beforeSeq === undefined) await this.#cache.setObservation(ref, value); return value;
+  // A stop already on the wire can finish after a remount. Order requests
+  // per watch, including retries, without blocking unrelated Spaces.
+  const watchRequests = new Map<string, Promise<unknown>>();
+  function orderedWatch<T>(key: string, request: () => Promise<T>): Promise<T> {
+    const socket = connection;
+    const previous = watchRequests.get(key);
+    const start = () => {
+      if (socket !== connection) throw new Error("服务已断开");
+      return request();
     };
-    switch (channel) {
-      case C.getSessionToolDetail: {
-        const page = await call("sessions.tool", { callId: input.callId }) as { snapshot: Record<string, unknown>; journal: Record<string, unknown>[] };
-        return { ...page, snapshot: { ...page.snapshot, sessionId }, journal: page.journal.map(event => ({ ...event, sessionId })) };
+    const current = previous ? previous.then(start, start) : start();
+    watchRequests.set(key, current);
+    return current.finally(() => {
+      if (watchRequests.get(key) === current) watchRequests.delete(key);
+    });
+  }
+  function watchList(enabled: boolean) {
+    list = enabled;
+    const request = () => orderedWatch("spaces", () => rpc.request("spaces.watchList", { enabled }));
+    if (!enabled) return rpc.stop("spaces", request);
+    rpc.cancelStop("spaces");
+    return request();
+  }
+  function observe(spaceId: string) {
+    const key = "space:" + spaceId;
+    rpc.cancelStop(key);
+    spaces.add(spaceId);
+    return orderedWatch(key, () => rpc.request("spaces.observe", { spaceId }));
+  }
+  function unobserve(spaceId: string) {
+    const key = "space:" + spaceId;
+    spaces.delete(spaceId);
+    return rpc.stop(key, () => orderedWatch(key, () => rpc.request("spaces.unobserve", { spaceId })));
+  }
+  ipc.handle(contract.agents.watch, async enabled => visibleAgents(await watchAgents(enabled)));
+  ipc.handle(contract.spaces.watchList, watchList);
+  ipc.handle(contract.spaces.observe, observe);
+  ipc.handle(contract.spaces.unobserve, unobserve);
+  ipc.handle(contract.settings.getV4, () => settings.get());
+  ipc.handle(contract.settings.updateV4, input => settings.update(input));
+  ipc.handle(contract.settings.get, () => settings.legacy());
+  ipc.handle(contract.settings.update, input => settings.legacy(input));
+  ipc.handle(contract.plugins.setBundleEnabled, async input => {
+    if (options.hello()?.state === "blocked") {
+      if (input.enabled) throw new Error("恢复模式只能停用插件");
+      await rpc.request("recovery.disable", { bundle: input.bundle, expectedRevision: (await rpc.request("recovery.status", {})).revision });
+      return { application: "restart-required" as const, nextStep: "重启服务" };
+    }
+    return rpc.request("plugins.setBundleEnabled", { ...input, expectedRevision: (await rpc.request("settings.getV4", {})).revision });
+  });
+  ipc.handle(contract.englishLearning.setTarget, async input => {
+    const state = await rpc.request("englishLearning.setTarget", input);
+    await settings.changeLocal({ englishLearning: { lastSessionId: input.sessionId } });
+    return state;
+  });
+  ipc.handle(contract.englishLearning.stopSpeech, async () => {
+    const [state] = await Promise.all([rpc.request("englishLearning.stopSpeech", {}), speech.cancel()]);
+    return state;
+  });
+  ipc.handle(contract.englishLearning.previewSpeech, () => rpc.request("englishLearning.previewSpeech", {}));
+  ipc.handle(contract.hosts.activate, id => observations.activate(id));
+  const forwarded = new Map<string, { host: string; generation: number; method: "sessions.unobserve" | "host.unobserve" }>();
+  let renderer = 0;
+  ipc.handle(contract.hosts.call, async input => {
+    const { hostId, method, params } = input;
+    if (method === "agents.watch" || method === "spaces.watchList")
+      return orderedWatch(JSON.stringify([hostId, method]), async () => rpc.forward(input, undefined));
+    if (method === "spaces.observe" || method === "spaces.unobserve")
+      return orderedWatch(JSON.stringify([hostId, "spaces.observe", params.spaceId]), async () => rpc.forward(input, undefined));
+    if (method === "sessions.unobserve" || method === "host.unobserve") {
+      const current = forwarded.get(params.subscriptionId);
+      if (current?.host === hostId && current.method === method && current.generation === params.generation)
+        forwarded.delete(params.subscriptionId);
+      await rpc.release(hostId, params, method);
+      return null;
+    }
+    const socket = connection, owner = renderer;
+    // Raw calls stay online-only. They may still reveal that a session was rewritten.
+    switch (input.method) {
+      case "sessions.page": case "sessions.tool":
+        return cache.track(hostId, rpc.forward(input, undefined), result => result.snapshot);
+      case "sessions.create": case "sessions.update": case "sessions.fork":
+        return cache.track(hostId, rpc.forward(input, undefined), result => result);
+      case "sessions.openSideChat":
+        return cache.track(hostId, rpc.forward(input, undefined), result => result.session.snapshot);
+    }
+    const value = input.method === "sessions.observe"
+      ? await cache.track(hostId, rpc.forward(input, undefined), result => result.snapshot.observation.snapshot,
+        position => { if (socket === connection) void rpc.release(hostId, position).catch(() => {}); })
+      : await rpc.forward(input, undefined);
+    if (socket === connection && (method === "sessions.observe" || method === "host.observe") &&
+        isRecord(value) && "subscriptionId" in value && "generation" in value &&
+        typeof value.subscriptionId === "string" && typeof value.generation === "number") {
+      const stop = method === "sessions.observe" ? "sessions.unobserve" : "host.unobserve";
+      const { subscriptionId, generation } = value;
+      if (owner !== renderer) void rpc.release(hostId, { subscriptionId, generation }, stop).catch(() => {});
+      else forwarded.set(subscriptionId, { host: hostId, generation, method: stop });
+    }
+    return value;
+  });
+  ipc.handle(contract.hosts.preview, input => files.safePreview(input, input.artifactId));
+  ipc.handle(contract.hosts.download, input => files.save(input, input.artifactId));
+  ipc.handle(contract.hosts.setModel, async input => {
+    const { revision } = await rpc.request("settings.getV4", {}, input.hostId);
+    return rpc.request("modelConnections.applyRemote", { ...input, expectedRevision: revision });
+  });
+
+  function reset() {
+    renderer++;
+    approvals.clear();
+    observations.select([]);
+    observations.activate(null);
+    if (agents) void watchAgents(false).catch(() => {});
+    if (list) void watchList(false).catch(() => {});
+    for (const spaceId of spaces) void unobserve(spaceId).catch(() => {});
+    for (const [subscriptionId, ref] of forwarded)
+      void rpc.release(ref.host, { subscriptionId, generation: ref.generation }, ref.method).catch(() => {});
+    forwarded.clear();
+  }
+  async function recover(current: () => boolean) {
+    const status = await rpc.request("recovery.status", {});
+    if (!current() || !status.failure) return;
+    const { pluginId, message } = status.failure;
+    const buttons = ["取消", ...(pluginId ? ["停用插件并重启"] : []), ...(status.lastGoodRevision ? ["恢复上次配置并重启"] : [])];
+    const { response } = await dialog.showMessageBox({ type: "error", message, buttons, cancelId: 0, defaultId: 0 });
+    if (!current() || !response) return;
+    const expectedRevision = status.revision;
+    if (pluginId && response === 1) await rpc.request("recovery.disable", { pluginId, expectedRevision });
+    else await rpc.request("recovery.rollback", { expectedRevision });
+    if (current()) await relaunch();
+  }
+  async function connected(hello: HostHello) {
+    const socket = connection, epoch = hello.epoch;
+    if (hello.state === "blocked") {
+      const current = () => socket === connection && options.hello()?.epoch === epoch && options.hello()?.state === "blocked";
+      void recover(current).catch(e => { if (current()) dialog.showErrorBox("恢复失败", e.message); });
+      return;
+    }
+    const position = await rpc.request("host.observe", {});
+    if (socket !== connection) return;
+    hostSubscription = position.subscriptionId;
+    if (!observations.isOnline) observations.online(hello.epoch);
+    approvals.snapshot("", position.snapshot.approvals);
+    void topics.refresh().catch(error => options.log("服务器列表读取失败", { message: error.message }));
+    if (agents) { await watchAgents(true); send(RUNTIME_FIXED_RENDERER_CHANNELS.agentsChanged, { type: "resync" }); }
+    if (list) { await watchList(true); send(RUNTIME_FIXED_RENDERER_CHANNELS.spacesChanged, { type: "resync" }); }
+    for (const spaceId of spaces) {
+      await observe(spaceId);
+      send(RUNTIME_FIXED_RENDERER_CHANNELS.spaceChanged, { type: "resync", spaceId });
+    }
+    if (restart) { restart = false; getMainWindow()?.reload(); }
+  }
+  function event(notification: HostEvent) {
+    if (notification.subscriptionId !== hostSubscription) return observations.accept(notification);
+    const value = notification.value;
+    switch (value.kind) {
+      case "hostEvent": {
+        const { hostId, event } = value.payload;
+        if (topics.owns(hostId, event)) {
+          const inner = event.value;
+          const key = (sessionId: string) => remoteSessionKey({ hostId, sessionId });
+          if (inner.kind === "hostUploadProgress") send(HOST_IPC.uploadProgress, { ...inner.payload, sessionId: key(inner.payload.sessionId) });
+          if (inner.kind === "approvals") approvals.publish(hostId, inner);
+          if (inner.kind === "activity") observations.changed(key(inner.sessionId));
+          if (inner.kind === "sessions-changed") observations.changed("");
+        } else {
+          observations.accept(event);
+          const ref = forwarded.get(event.subscriptionId);
+          if (!ref || ref.host !== hostId || ref.generation !== event.generation) return;
+        }
+        return send(HOST_IPC.event, value.payload);
       }
-      case C.readSessionArtifact: return this.#artifacts.preview(ref, String(input.artifactPath));
-      case C.showArtifactContextMenu: return this.#artifacts.menu(ref, String(input.artifactPath));
-      case C.getSession: case C.getSessionPage: case C.getSessionProjectionSnapshot: return desktopRemotePage(ref.hostId, await observation());
-      case C.getSessionObservation: return desktopRemoteObservation(ref.hostId, await observation());
-      // The adapter pushes the baseline itself right after `agent_run_started(recoveredReset)` (see #startObservation).
-      case C.getSessionLiveOutput: return null;
-      case C.getSessionPreview: { const value = await observation(); return { sessionId, workspaceRoot: value.snapshot.workspaceRoot, contextSnapshot: null }; }
-      case C.taskCommand: { const { sessionId: _ignored, ...command } = input; const result = await call("tasks.command", command) as { snapshot: TaskSnapshot; error?: string }; return { ...result, snapshot: { ...result.snapshot, sessionId } }; }
-      case C.pinSession: case C.renameSession: case C.archiveSession: {
-        const field = channel === C.pinSession ? "pinned" : channel === C.renameSession ? "title" : "archived";
-        await call("sessions.update", { patch: { [field]: input[field] } }); return { ok: true };
+      case "speechReady": void speech.receive(value.payload).catch(e => options.log("speech failed", { message: e.message })); return;
+      case "settingsChanged": return settings.notify(value.payload.revision, value.payload.changedNamespaces);
+      case "agentsChanged":
+        if (!agents) return;
+        if (value.payload.type === "change") {
+          const change = value.payload.change;
+          if ((change.type === "removed" ? change.agentId : change.agent.id) === DEFAULT_AGENT_ID) return;
+        }
+        return send(RUNTIME_FIXED_RENDERER_CHANNELS.agentsChanged, value.payload);
+      case "spacesChanged": if (list) send(RUNTIME_FIXED_RENDERER_CHANNELS.spacesChanged, value.payload); return;
+      case "spaceChanged": if (spaces.has(value.payload.spaceId)) send(RUNTIME_FIXED_RENDERER_CHANNELS.spaceChanged, value.payload); return;
+      case "reviewChanged": return send(RUNTIME_FIXED_RENDERER_CHANNELS.reviewChanged, value.payload);
+      case "harnessEvolutionChanged": return send(RUNTIME_FIXED_RENDERER_CHANNELS.harnessEvolutionChanged, value.payload);
+      case "englishLearningStateChanged": return send(ENGLISH_LEARNING_CHANNELS.stateChanged, value.payload);
+      case "hostsChanged": topics.set(value.payload); return send(HOST_IPC.changed, value.payload);
+      case "hostPairingProgress": return send(HOST_IPC.pairingProgress, value.payload);
+      case "hostModelProgress": return send(HOST_IPC.modelProgress, value.payload);
+      case "hostHandsChanged": return send(RUNTIME_FIXED_RENDERER_CHANNELS.hostHandsChanged, value.payload);
+      case "hostUploadProgress": return send(HOST_IPC.uploadProgress, value.payload);
+      case "approvals": return approvals.publish("", value);
+      case "activity": return observations.changed(value.sessionId);
+      case "sessions-changed": return observations.changed("");
+      case "resync-required": {
+        const hello = options.hello();
+        hostSubscription = "";
+        void rpc.release("", notification, "host.unobserve").catch(() => {});
+        observations.changed("", { kind: "resync-required", reason: "runtime-changed" });
+        if (hello) void connected(hello).catch(error => options.log("重新订阅失败", { message: error.message }));
+        return;
       }
-      case C.setSessionAgentMode: { const result = await call("sessions.update", { patch: { mode: input.mode, expectedRevision: input.expectedRevision } }) as { agentMode: string; agentModeRevision: number }; return { ok: true, mode: result.agentMode, revision: result.agentModeRevision }; }
-      case C.setSessionPermissionMode: await call("sessions.update", { patch: { permissionMode: input.mode } }); return { ok: true, mode: input.mode };
-      case C.forkSession: { const boundary = input.turnId !== undefined ? { turnId: input.turnId } : { boundarySeq: (await observation()).snapshot.throughJournalSeq }; const next = await call("sessions.fork", { ...boundary, newSessionId: randomUUID() }) as { sessionId: string }; return this.handle(C.getSessionPage, {}, { hostId: ref.hostId, sessionId: next.sessionId }); }
-      case C.submitTask: {
-        const paths = attachmentUploadSources(ref, input.attachments);
-        if (typeof input.submissionId !== "string") throw new Error("Missing submission identity");
-        return this.#pending.withRecord(ref, input.submissionId, JSON.stringify({ text: input.userInput, paths, fileReferences: input.fileReferences ?? [], responseAnnotations: input.responseAnnotations ?? [] }), async (record, save) => {
-          // Once prepared, the exact same Host content is used even after Main restarts.
-          const progress = (bytes: number, total: number, state = "uploading") => this.#send(HOST_IPC.uploadProgress, { sessionId, submissionId: input.submissionId, bytes, total, state });
-          let submitted = false;
-          try {
-          if (!record.ready) { await this.#router.upload(ref, paths, (bytes, total) => progress(bytes, total), record.uploadIds, save, id => this.#artifacts.read(ref, id)); record.ready = true; await save(); }
-          progress(0, 0, "submitting");
-          submitted = true;
-          const params = { submissionId: input.submissionId, content: input.userInput, fileReferences: input.fileReferences ?? [], responseAnnotations: input.responseAnnotations ?? [], ...(record.uploadIds.length ? { uploadIds: record.uploadIds } : {}), ...(input.rewind ? { rewind: input.rewind } : {}) };
-          if (!input.agentRunId) return await call("tasks.submit", params);
-          // An older Host refuses the unknown parameter before admitting anything; it then starts the Run under its own id.
-          try { return await call("tasks.submit", { ...params, agentRunId: input.agentRunId }); }
-          catch (error) { if (!input.rewind && error instanceof Error && error.message === "Unexpected Host parameter") return await call("tasks.submit", params); throw error; }
-          } catch (error) {
-            const rejected = !submitted || (isRecord(error) && typeof error.kind === "string");
-            const rewindMessage = input.rewind && rejected ? rewindErrorMessage(error) : undefined;
-            return { status: "submission-failed", acknowledgement: rejected ? "rejected" : "unknown", message: rewindMessage ?? (error instanceof Error ? error.message : "提交失败，请稍后重试。") };
-          } finally { progress(0, 0, "finished"); }
-        });
-      }
-      case C.listPendingApprovals: {
-        const requests = await call("approvals.list") as import("@actspace/shared/runtime-v2").ApprovalRequest[];
-        // Recovery reads only each pending call's indexed facts, independent of Session history length.
-        return Promise.all(requests.map(async request => {
-          const detail = await call("sessions.tool", { callId: request.callId }).catch(() => undefined) as { snapshot: RuntimeSessionSnapshot; journal: SessionEventEnvelopeV1[] } | undefined;
-          const accepted = detail?.journal.find(event => event.type === "tool/call" && isRecord(event.data) && event.data.callId === request.callId);
-          const callData = accepted?.data as Record<string, RuntimeJsonValue> | undefined;
-          const summary = JSON.stringify(request.resources);
-          // Match local recovery: one unavailable call falls back to its resource summary, not a failed list.
-          const preview = toolPreview(request.toolName, callData ? detail?.snapshot.tools.find(tool => tool.callId === request.callId) : undefined, { summary }, callData ?? { args: { resources: request.resources } }, undefined, sessionId, request.agentRunId, "running", detail?.snapshot.workspaceRoot ?? undefined);
-          const environment = executionEnvironment(request.resources);
-          if (preview.kind === "bash" && environment !== undefined) preview.sandboxed = environment === "sandbox";
-          const requestId = remoteApprovalId(ref.hostId, request.requestId);
-          this.#approvalRefs.set(requestId, { ref, requestId: request.requestId });
-          return { requestId, hostId: ref.hostId, recovery: { agentRunId: request.agentRunId, toolCallId: request.callId, preview }, toolName: request.toolName, command: preview.kind === "bash" ? preview.command : undefined, summary, reason: request.reasons.map(reason => reason.message).join("\n"), createdAt: Date.parse(request.requestedAt), expiresAt: Date.parse(request.expiresAt), grantSuggestions: request.grantSuggestions, supportedLifetimes: request.supportedLifetimes };
-        }));
-      }
-      case C.abortAgentRun: await call("tasks.command", { op: "stop", runId: input.agentRunId }); return true;
-      // 右侧三个面板（子 Agent、后台任务、上下文）；停止、后台输出、轨迹、全文 Host 没有对应方法，面板按运行目标的能力表不显示这些入口。
-      case C.getSubagents: return this.#panels.subagents(ref);
-      case C.listBackgroundTasks: return this.#panels.backgroundTasks(ref);
-      case C.getSubAgentTranscript: return this.#panels.transcript(ref.hostId, String((input.transcriptRef as { runId?: unknown } | undefined)?.runId));
-      case C.describeContextPanel: return this.#panels.describeContext(input as unknown as DescribeContextPanelInput);
-      case C.listContextPaths: return this.#panels.listContextPaths(input as unknown as ContextPathsInput);
-      case C.listContextEntries: return this.#panels.listContextEntries(input as unknown as ContextEntriesInput);
-      case C.readContextEntry: return this.#panels.readContextEntry(input as unknown as ContextEntryInput);
-      default: throw new Error("This operation is unavailable for remote sessions");
     }
   }
+  function disconnected() {
+    connection++;
+    watchRequests.clear();
+    forwarded.clear();
+    hostSubscription = "";
+    observations.offline();
+    topics.clear();
+    panels.clear();
+    approvals.clear();
+    void speech.cancel();
+  }
+  return { requestQuickOpen, event, connected, disconnected, reset, dispose() { disconnected(); unsubscribe(); ipc.dispose(); } };
 }

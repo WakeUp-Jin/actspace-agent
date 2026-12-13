@@ -16,24 +16,24 @@ import { createRuntimeHostServices } from "./host-services.js";
 
 afterEach(() => { resetRuntimeProcessGuardForTest(); vi.restoreAllMocks(); });
 
-it("loads the global texts before runtime and desktop and passes that same service into a Session engine", async () => {
+it("loads the global texts before runtime and Host and passes that same service into a Session engine", async () => {
   const root = await mkdtemp(join(tmpdir(), "context-texts-boot-"));
-  const host = { hostKind: "desktop" as const, capabilityCeiling: ["filesystem.read", "filesystem.write", "network", "approval", "credential", "process"] as const, runtimeContract: "actspace.runtime.v2" as const, invocationId: "test" };
-  const composition = createProfileComposition(RUNTIME_PROFILE_IDS.desktop, host);
+  const host = { hostKind: "host" as const, capabilityCeiling: ["filesystem.read", "filesystem.write", "network", "approval", "credential", "process"] as const, runtimeContract: "actspace.runtime.v2" as const, invocationId: "test" };
+  const composition = createProfileComposition(RUNTIME_PROFILE_IDS.host, host);
   const env = { workspaceRoot: root, hostCapabilities: new Set<string>(host.capabilityCeiling), capabilitySet: { ids: host.capabilityCeiling, has: () => true, get: <T>() => ({}) as T }, createArtifact: async () => { throw new Error("unused"); } };
   const ports = Object.fromEntries(["web-tools", "image-generation", "image-inspection", "deep-search", "document"].map(id => [`actspace.host.tools.${id}`, { createPorts: () => ({}), available: () => true }]));
   let profile: Awaited<ReturnType<typeof bootProfileRuntime>> | undefined;
   try {
     profile = await bootProfileRuntime({ host, dataRoot: root, toolEnvironment: env, composition, harnessStats: false, disabledPlugins: [],
       hostServices: createRuntimeHostServices({ descriptor: host, dataRoot: root, workspaceRoot: root, toolEnvironment: env, services: {
-        ...ports, "actspace.host.desktop": {},
+        ...ports, "actspace.host.remote": {},
         "actspace.host.llm": { credentials: { resolve: async () => ({}) }, routes: [{ routeId: "test", providerId: "test", modelPattern: "*", credentialRef: "test", defaults: {}, adapter: { adapterVersion: "test", dispatch: async () => (async function* () { yield { type: "done", stopReason: "stop", usage: EMPTY_LLM_USAGE, content: [{ type: "text", text: "done" }] }; })() } }] },
       } }), cordis: { configPath: runtimeCordisConfigPath(), admission: await inspectCordisAdmission() },
     });
     const texts = profile.context.get!("context.texts") as ContextTextsService;
     expect(texts).toBeDefined();
-    expect(profile.context.get!("desktop.app")).toBeDefined();
-    for (const id of ["agent-runtime", "desktop-app"]) expect(PLUGIN_CATALOG.find(row => row.id === id)!.manifest.behaviors[0]!.injects).toContain("context.texts");
+    expect(profile.context.get!("host.application")).toBeDefined();
+    for (const id of ["agent-runtime", "english-learning"]) expect(PLUGIN_CATALOG.find(row => row.id === id)!.manifest.behaviors[0]!.injects).toContain("context.texts");
     const runtime = profile.context.get!("agent.runtime") as AgentRuntimeService;
     const lease = await runtime.harnesses.acquire("main");
     try {

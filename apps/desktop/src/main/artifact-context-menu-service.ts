@@ -1,47 +1,29 @@
 import { clipboard, ClipboardItem, Menu, nativeImage, shell, type BrowserWindow, type MenuItemConstructorOptions } from "electron";
-import { readFile, realpath, stat } from "node:fs/promises";
-import { resolve } from "node:path";
 import type { ArtifactContextMenuInput, ArtifactContextMenuResult } from "@actspace/shared";
-import type { AppDataRoots } from "./app-paths";
-import { isPathInside } from "./workspace-access";
+import type { DesktopRpc } from "./service";
+import { readChunks } from "./transfers";
 import { openInCursor } from "./platform-actions";
 
 export type ResolvedArtifactContextTarget = {
   path: string;
   kind: ArtifactContextMenuInput["kind"];
   size: number;
+  read?: () => Promise<Buffer>;
   sessionImageDataUrl?: string;
 };
 
 const MAX_COPY_TEXT_BYTES = 2 * 1024 * 1024;
 
-async function resolveWorkspaceTarget(
-  input: Extract<ArtifactContextMenuInput, { kind: "workspace_file" }>,
-  roots: AppDataRoots,
-): Promise<ResolvedArtifactContextTarget | null> {
-  const root = resolve(input.workspaceRoot ?? roots.defaultWorkspaceRoot);
-  const requestedPath = resolve(root, input.relativePath);
-  if (!isPathInside(root, requestedPath)) return null;
-
-  try {
-    const [realRoot, realPath] = await Promise.all([realpath(root), realpath(requestedPath)]);
-    if (!isPathInside(realRoot, realPath)) return null;
-    const fileStat = await stat(realPath);
-    if (!fileStat.isFile()) return null;
-    return { path: realPath, kind: input.kind, size: fileStat.size };
-  } catch {
-    return null;
-  }
-}
-
-export async function resolveArtifactContextTarget(
-  input: ArtifactContextMenuInput,
-  roots: AppDataRoots,
-): Promise<ResolvedArtifactContextTarget | null> {
-  if (input.kind === "workspace_file") {
-    return resolveWorkspaceTarget(input, roots);
-  }
-  return null;
+export async function resolveArtifactContextTarget(input: ArtifactContextMenuInput, rpc: DesktopRpc): Promise<ResolvedArtifactContextTarget | null> {
+  if (input.kind !== "workspace_file") return null;
+  const { workspaceRoot, relativePath } = input;
+  const target = { workspaceRoot, relativePath };
+  const { path } = await rpc.request("workspaces.resolvePath", target);
+  const info = await rpc.request("workspaces.statFile", target);
+  if (info.error) return null;
+  const size = info.size;
+  return { path, kind: input.kind, size, read: () => readChunks(size, MAX_COPY_TEXT_BYTES,
+    (offset, length) => rpc.request("workspaces.readTextChunk", { ...target, offset, length })) };
 }
 
 function runMenuAction(label: string, action: () => void | Promise<void>): void {
@@ -66,7 +48,8 @@ export function createArtifactContextMenuTemplate(
         label: "Copy file contents",
         enabled: target.size <= MAX_COPY_TEXT_BYTES,
         click: () => runMenuAction("copy file contents", async () => {
-          const bytes = await readFile(target.path);
+          if (!target.read) throw new Error("文件不可读");
+          const bytes = await target.read();
           if (bytes.includes(0)) throw new Error("binary files cannot be copied as text");
           await clipboard.writeText(bytes.toString("utf8"));
         }),
@@ -99,7 +82,7 @@ export function createArtifactContextMenuTemplate(
 
 export async function showArtifactContextMenu(
   input: ArtifactContextMenuInput,
-  roots: AppDataRoots,
+  roots: DesktopRpc,
   window?: BrowserWindow,
 ): Promise<ArtifactContextMenuResult> {
   const target = await resolveArtifactContextTarget(input, roots);

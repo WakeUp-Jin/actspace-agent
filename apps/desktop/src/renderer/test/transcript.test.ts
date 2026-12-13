@@ -201,3 +201,29 @@ describe("mergeTranscript", () => {
     expect(busy).not.toContain(failure);
   });
 });
+
+// 窗口必改 02：流式一轮的 live 用户块没有正文时，保留这一轮已落盘的用户块；两边都有时只留一份。
+describe("mergeTranscript keeps the persisted letter when live has no body", () => {
+  const durable = () => durableOf(turnEvents("run-l", "l", "来信正文", "收到"));
+  const userBodies = (blocks: MessageBlock[]) => blocks.filter((block) => block.kind === "user").map((block) => (block as { content: string }).content);
+
+  it("streaming with an empty live user block shows the persisted body exactly once", () => {
+    const merged = mergeTranscript(durable(), liveOf("run-l", streaming("正在回复"), { userBlock: userBlock("run-l", "") }), NO_LOCAL);
+    expect(userBodies(merged)).toEqual(["来信正文"]);
+    expect(merged.filter((block) => block.kind === "assistant" && block.runId === "run-l")).toHaveLength(1);
+  });
+
+  it("streaming with no live user block at all keeps the persisted one", () => {
+    expect(userBodies(mergeTranscript(durable(), liveOf("run-l", streaming("正在回复")), NO_LOCAL))).toEqual(["来信正文"]);
+  });
+
+  it("a live user block with a body still replaces the persisted one (same-run dedupe unchanged)", () => {
+    const merged = mergeTranscript(durable(), liveOf("run-l", streaming("正在回复"), { userBlock: userBlock("run-l", "来信正文") }), NO_LOCAL);
+    expect(userBodies(merged)).toEqual(["来信正文"]);
+  });
+
+  it("an empty live user block with no persisted one is left as is", () => {
+    const merged = mergeTranscript(durableOf(turnEvents("run-p", "p", "之前", "ok")), liveOf("run-l", streaming("x"), { userBlock: userBlock("run-l", "") }), NO_LOCAL);
+    expect(userBodies(merged)).toEqual(["之前", ""]);
+  });
+});

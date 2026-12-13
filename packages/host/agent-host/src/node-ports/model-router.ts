@@ -1,35 +1,82 @@
-import type { LlmAdapter, LlmAdapterDispatchInput, LlmAdapterPrepareInput, LlmPreparedAdapterCall } from "@actspace/llm-service";
-import type { HostConfig } from "../config.js";
-import { NodeLlmAdapter, resolveAuthScheme } from "./llm-adapter.js";
-function optionalAuthScheme(provider: HostConfig["providers"][number], env: NodeJS.ProcessEnv) {
-  const authScheme = resolveAuthScheme(provider, env);
-  return authScheme === undefined ? {} : { authScheme };
+import { ModelSettingsView } from "@actspace/llm-service";
+import { usableModelSummary, type ModelsHostPort } from "@actspace/shared";
+import type { ServiceSettings } from "@actspace/settings";
+import type { LlmAdapter, LlmAdapterDispatchInput, LlmAdapterPrepareInput, LlmPreparedAdapterCall, LlmRouteRegistration } from "@actspace/llm-service";
+import type { ResolvedModelConnection } from "@actspace/shared";
+import { NodeLlmAdapter } from "./llm-adapter.js";
+import { connectionTable, type ModelSettings } from "./model-connection.js";
+
+type Options = { mock?: boolean; readArtifact: ConstructorParameters<typeof NodeLlmAdapter>[0]["readArtifact"] };
+function prepareTable(input: Parameters<typeof connectionTable>, options: Options, pool: Map<string, NodeLlmAdapter>) {
+  const table = connectionTable(...input);
+  const adapters = new Map<ResolvedModelConnection, NodeLlmAdapter>();
+  for (const entry of new Set(table.byKey.values())) {
+    // No keys in the cache. The provider port is immutable, credentials stay on the prepared attempt.
+    const key = JSON.stringify([entry.model, entry.provider, entry.api, entry.baseUrl, entry.authScheme, entry.proxyUrl]);
+    let adapter = pool.get(key);
+    if (!adapter) {
+      adapter = new NodeLlmAdapter({ mock: !!options.mock, model: entry.model,
+      provider: { providerId: entry.provider, route: entry.api, baseUrl: entry.baseUrl, authScheme: entry.authScheme, proxyUrl: entry.proxyUrl },
+      readArtifact: options.readArtifact });
+      pool.set(key, adapter);
+    }
+    adapters.set(entry, adapter);
+  }
+  return { table, adapters };
 }
-/** One stable Runtime route selects a Host-owned model and credential per request. */
+
+/** All three routes switch in one synchronous commit. Prepared attempts retain their original binding. */
 export class HostModelRouter implements LlmAdapter {
-  readonly adapterVersion = "actspace.host-model-router.v1";
-  readonly #models = new Map<string, { adapter: NodeLlmAdapter; keyEnv: string; baseUrl: string }>();
-  constructor(private readonly config: HostConfig, options: { mock?: boolean; readArtifact: ConstructorParameters<typeof NodeLlmAdapter>[0]["readArtifact"]; env?: NodeJS.ProcessEnv }) {
-    this.#env = options.env ?? process.env;
-    for (const provider of config.providers) for (const model of provider.models) this.#models.set(`${provider.id}/${model}`, {
-      keyEnv: provider.keyEnv, baseUrl: provider.baseUrl,
-      adapter: new NodeLlmAdapter({ mock: options.mock === true, model, provider: { providerId: provider.id, route: provider.type, baseUrl: provider.baseUrl, ...optionalAuthScheme(provider, this.#env) }, readArtifact: options.readArtifact }),
+  readonly adapterVersion = "actspace.host-model-router.v2";
+  readonly #pool = new Map<string, NodeLlmAdapter>();
+  #active: ReturnType<typeof prepareTable>;
+  readonly #unsubscribe: () => void;
+  constructor(store: ModelSettings, options: Options) {
+    this.#active = prepareTable([store.current, id => store.read("connection", id)], options, this.#pool);
+    this.#unsubscribe = store.prepareModels((settings, read) => {
+      const next = prepareTable([settings, read], options, this.#pool);
+      return () => { this.#active = next; };
     });
   }
-  readonly #env: NodeJS.ProcessEnv;
   prepare(input: LlmAdapterPrepareInput): LlmPreparedAdapterCall {
-    const key = input.request.model === "default" || !input.request.model ? this.config.defaultModel : input.request.model;
-    const entry = key === undefined ? undefined : this.#models.get(key);
-    if (!entry) throw new Error(key === undefined ? "This Host has no model configured; add one with `actspace-agent model add`." : "Model is not published by this Host");
-    const apiKey = this.#env[entry.keyEnv];
-    const prepared = entry.adapter.prepare(input);
+    const { table, adapters } = this.#active;
+    const entry = table.resolve(input.request.model, input.request.routeId);
+    if (!entry) throw new Error(table.main ? "Model is not published by this Host" : "This Host has no model configured; add one with actspace-agent model add.");
+    const prepared = adapters.get(entry)!.prepare({ ...input, request: { ...input.request, model: entry.model } });
     const bind = (call: LlmPreparedAdapterCall): LlmPreparedAdapterCall => ({
       request: call.request,
-      dispatch: dispatch => call.dispatch({ ...dispatch, credential: { apiKey, baseUrl: entry.baseUrl } }),
+      dispatch: dispatch => call.dispatch({ ...dispatch, credential: { apiKey: entry.apiKey, baseUrl: entry.baseUrl } }),
       forAttempt: call.forAttempt ? request => bind(call.forAttempt!(request)) : undefined,
     });
     return bind(prepared);
   }
   dispatch(input: LlmAdapterDispatchInput) { return this.prepare({ request: input.request, signal: input.signal }).dispatch(input); }
-  async dispose(): Promise<void> { await Promise.all([...this.#models.values()].map(entry => entry.adapter.dispose())); }
+  async dispose(): Promise<void> {
+    this.#unsubscribe();
+    await Promise.all([...this.#pool.values()].map(adapter => adapter.dispose()));
+  }
+}
+export function createHostModelRoutes(store: ModelSettings, options: Options): LlmRouteRegistration[] {
+  const adapter = new HostModelRouter(store, options);
+  return ["default", "utility", "auto-review"].map(routeId => ({
+    routeId, providerId: "host", modelPattern: "*", credentialRef: "host-router", defaults: {}, adapter,
+  }));
+}
+
+export function createHostModelsPort(store: ServiceSettings): ModelsHostPort {
+  const view = new ModelSettingsView(store);
+  let cache: { revision: string; items: ReturnType<ModelsHostPort["listUsableModels"]> } | undefined;
+  const listUsableModels = () => {
+    if (cache?.revision !== store.revision) {
+      cache = { revision: store.revision, items: Object.freeze(view.usable("chat").map(model => Object.freeze(usableModelSummary(model)))) };
+    }
+    return cache.items;
+  };
+  return {
+    listUsableModels,
+    subagentDefaultModel: () => {
+      const id = store.current.models.taskBindings.subagentDefaultModel;
+      return id && listUsableModels().some(m => m.key === id) ? id : null;
+    },
+  };
 }

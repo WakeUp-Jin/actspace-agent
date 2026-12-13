@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { HostLiveOutput } from "../live-output.js";
+import { createToolProgressReporter, HostLiveOutput } from "../live-output.js";
 const delta = (messageId: string, message: string, kind = "assistant-delta", agentRunId = "r") => ({ sessionId: "s", agentRunId, kind, messageId, message });
 function replay(output: HostLiveOutput, runId: string, through: number) {
   let after = 0, restored = "";
@@ -32,4 +32,12 @@ it("drops a settled message, keeps paging stable across a settle, and ignores no
   expect(replay(output, "r", through)).toBe("thinking");
   const later = output.accept(delta("b", "!", "reasoning-delta"));
   expect(later).toBeGreaterThan(through);
+});
+
+it("publishes tool progress only to its session with complete call identity",()=>{
+  const events:unknown[]=[];
+  const report=createToolProgressReporter({publish:(topic,event)=>events.push([topic,event])});
+  const update={sessionId:"s",agentRunId:"r",turnId:"t",stepId:"step",callId:"call",pluginId:"plugin",name:"tool",message:"working",completed:1,total:2};
+  report(update);
+  expect(events).toEqual([["s",{kind:"live",event:{...update,kind:"tool-progress"}}]]);
 });

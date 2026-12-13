@@ -42,7 +42,7 @@ export function fakeApp(): FakeApp {
       queue: [],
     } })) as never,
     isRunActive: () => app.active && app.taskState === "claimed",
-    abortRun: ((...args: unknown[]) => { app.calls.aborted.push(args); app.taskState = "interrupted"; return true; }) as never,
+    abortRun: (async (...args: unknown[]) => { app.calls.aborted.push(args); app.taskState = "interrupted"; return true; }) as never,
     listBackgroundTasks: () => [],
     listSessions: async () => [],
     isIdleForReconfigure: async () => app.idle,

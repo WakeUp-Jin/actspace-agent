@@ -58,7 +58,6 @@
 - [`hand-service`](hand-service.md)：`agent.runtime`（必需）
 - [`headless-runner`](headless-runner.md)：`agent.runtime`（必需）
 - [`agent-host`](agent-host.md)：`agent.runtime`（必需）
-- [`desktop-app`](desktop-app.md)：`agent.runtime`（必需）
 - [`harness-engineer`](harness-engineer.md)：`agent.runtime`（必需）
 
 ## 改动何时生效

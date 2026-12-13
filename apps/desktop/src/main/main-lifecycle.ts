@@ -13,6 +13,16 @@ export function attachWindowLifecycle(win: LifecycleWindow, deps: WindowLifecycl
 
 export type ShutdownStep = readonly [label: string, run: () => unknown];
 
+export function quitDesktop(steps: (startedAt: number) => readonly ShutdownStep[], log: Log, exit: (code: number) => void) {
+  const startedAt = performance.now();
+  let expired = false;
+  const timeout = setTimeout(() => { expired = true; exit(1); }, 35_000);
+  void runShutdownSteps(steps(startedAt), log).then(() => {
+    clearTimeout(timeout);
+    if (!expired) exit(0);
+  });
+}
+
 /**
  * Run quit-time cleanup in order. A failing step is logged and skipped so later steps
  * still run and the caller always reaches `app.exit`; one throw used to stall quit until the 35 s fallback.

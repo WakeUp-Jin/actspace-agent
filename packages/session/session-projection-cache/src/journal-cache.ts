@@ -7,6 +7,7 @@ export type ProjectionCacheRead = {
   readonly identity: symbol; readonly revision: string; readonly header: SessionHeaderV1;
   readonly events: readonly SessionEventEnvelopeV1[];
   readonly starts: readonly number[]; readonly requests: readonly number[];
+  readonly lastHeader?: number; readonly subagents: readonly number[];
   /** Seqs of `request/system-prompt` / `request/tools`; history windows prepend the latest one before their start. */
   readonly prompts: readonly number[]; readonly toolSets: readonly number[];
   readonly calls: Readonly<Record<string, number[]>>;
@@ -124,7 +125,7 @@ export class SessionProjectionCache {
 
   #entry(sessionId: string, snapshot: SessionStorageSnapshot, registry: SessionProjectionRegistry, index: HistoryIndex, accessState: ProjectionCacheRead["accessState"]): CacheEntry {
     const identity = this.options.storage.identity, codecDigest = this.options.codecs.digest;
-    const read: ProjectionCacheRead = { identity, revision: snapshot.revision, header: snapshot.header!, events: snapshot.events, starts: index.starts, requests: index.requests, prompts: index.prompts, toolSets: index.toolSets, calls: index.calls, checkpoint: registry.checkpoint(sessionId), accessState };
+    const read: ProjectionCacheRead = { identity, revision: snapshot.revision, header: snapshot.header!, events: snapshot.events, starts: index.starts, requests: index.requests, lastHeader: index.lastHeader, subagents: index.subagents, prompts: index.prompts, toolSets: index.toolSets, calls: index.calls, checkpoint: registry.checkpoint(sessionId), accessState };
     const stateVersions = JSON.stringify(registry.stateVersions);
     return { snapshot, key: JSON.stringify([snapshot.revision, codecDigest, registry.stateVersions]), codecDigest, stateVersions, read, registry, floor: index.floor, bytes: snapshot.bytes ?? 0 };
   }

@@ -1,7 +1,7 @@
 import { isBackgroundWake, taskOperation, type SubmitTaskInput, type TaskContentEnvelope, type TaskRecord, type TaskSnapshot } from "@actspace/shared/runtime-v2";
 import type { ComposerSendOptions } from "../components/Composer";
 import type { SessionLocalState } from "./session-local-store";
-import { projectTaskQueue, taskAttachments, type QueuedComposerMessage } from "./message-queue";
+import { projectTaskQueue, serviceCallLetter, taskAttachments, type QueuedComposerMessage } from "./message-queue";
 import type { LiveRunStore } from "./live-runs/live-run-store";
 import { createCompactionBlock, createEmptyStreamingState, upsertCompactionSegment } from "@actspace/client/live";
 
@@ -66,7 +66,7 @@ export type TaskSnapshotEffects = {
   readonly patchLocal: (sessionId: string, patch: Partial<SessionLocalState>) => void;
   readonly notice: (sessionId: string, text: string) => void;
   /** 有任务结算时重读 durable 页。 */
-  readonly refreshSession: (sessionId: string) => void;
+  readonly refreshSession: (sessionId: string) => Promise<unknown> | void;
   /** 重新挂上运行中的 run 后，取它的实时底稿（见 live-runs/live-baseline.ts）。 */
   readonly attachLiveBaseline?: (sessionId: string, agentRunId: string) => void;
 };
@@ -84,7 +84,7 @@ export function applyTaskSnapshot(snapshot: TaskSnapshot, { tasks, runs, patchLo
   const optimistic = existing && !existing.operationTaskId ? snapshot.tasks.find(starting) : undefined;
   const settled = snapshot.tasks.filter(task => !["pending", "claimed"].includes(task.state) && previous?.tasks.find(item => item.taskId === task.taskId)?.state !== task.state);
   for (const task of settled) tasks.forgetOptions(task.submissionId);
-  if (settled.length) refreshSession(snapshot.sessionId);
+  let reread: Promise<unknown> | void = settled.length ? refreshSession(snapshot.sessionId) : undefined;
   const queue = projectTaskQueue(snapshot, starting);
   patchLocal(snapshot.sessionId, { messageQueue: queue });
   const running = snapshot.runs.find(run => run.state === "running" && !runs.isTerminal(run.runId));
@@ -109,8 +109,15 @@ export function applyTaskSnapshot(snapshot: TaskSnapshot, { tasks, runs, patchLo
     runs.start({ sessionId: snapshot.sessionId, agentRunId: operation.taskId, operationTaskId: operation.taskId, recovered: true,
       state, userBlock: null, aborting: false });
   }
-  if (!running && existing?.recovered && !existing.operationTaskId && snapshot.runs.some(run => run.runId === existing.agentRunId && run.state !== "running")) {
-    runs.end(snapshot.sessionId);
+  // 快照明确说这一轮（同一个 runId）已终止：卸下它。快照里没有这一轮（旧快照、别的轮次）不算，不能误清；
+  // 另一轮或还没确认的本机乐观发送 runId 不同，同样不受影响。
+  if (!running && existing && !existing.operationTaskId && snapshot.runs.some(run => run.runId === existing.agentRunId && run.state !== "running")) {
+    if (existing.recovered) runs.end(snapshot.sessionId);
+    else {
+      // 从实时开始的轮次（切走时错过了结束事件）：先重读落盘消息，再卸下，避免这一轮在两者之间消失。
+      reread ??= refreshSession(snapshot.sessionId);
+      void Promise.resolve(reread).catch(() => undefined).then(() => { runs.end(snapshot.sessionId, existing); });
+    }
   }
   if (running && !runs.has(snapshot.sessionId)) {
     const state = createEmptyStreamingState();
@@ -128,7 +135,7 @@ export function applyTaskSnapshot(snapshot: TaskSnapshot, { tasks, runs, patchLo
     const content = initial.content as TaskContentEnvelope;
     const original = content?.kind === "composer-task" ? content.original as unknown as SubmitTaskInput : null;
     const submittedOptions = tasks.options(initial.submissionId);
-    currentRun.userBlock = { kind: "user", id: `turn:${currentRun.agentRunId}:user:0`, runId: currentRun.agentRunId, content: original?.userInput ?? (typeof initial.content === "string" ? initial.content : ""), createdAt: new Date().toISOString(),
+    currentRun.userBlock = { kind: "user", id: `turn:${currentRun.agentRunId}:user:0`, runId: currentRun.agentRunId, content: original?.userInput ?? serviceCallLetter(initial.content) ?? (typeof initial.content === "string" ? initial.content : ""), createdAt: new Date().toISOString(),
       attachments: submittedOptions?.attachments ?? taskAttachments(snapshot.sessionId, content), fileReferences: original?.fileReferences, responseAnnotations: original?.responseAnnotations };
     runs.refresh(snapshot.sessionId);
   }

@@ -151,6 +151,10 @@ type ToolExecutionContext = {
   readonly workspaceRoot: string;
   readonly contextGeneration?: number;
   readonly permissionMode?: PermissionMode;
+  /** Read again before dispatch, after approval or reconnect. */
+  readonly remoteHandViewer?: () => { kind: "ordinary" } | { kind: "coordinator"; spaceId: string } | { kind: "none" };
+  readonly currentPermissionMode?: () => PermissionMode;
+  readonly reviewHand?: (review: HandReview) => Promise<HandApproval>;
   readonly admittedResources?: readonly ToolResource[];
   readonly agentRunId: string;
   readonly turnId: string;

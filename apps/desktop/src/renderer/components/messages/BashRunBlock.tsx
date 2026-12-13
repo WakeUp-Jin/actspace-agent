@@ -8,6 +8,7 @@ import {
   ApprovalActions,
   ApprovalCard,
   getCommandPrefixGrant,
+  ApprovalTailText,
   getApprovalReasonNotes,
   useApprovalDecision,
   useCommandPrefixGrantSuggestion,
@@ -160,7 +161,8 @@ function EnvironmentBadge({
   notExecuted,
   status,
 }: Pick<BashMessage, "sandboxed" | "notExecuted" | "status">) {
-  if (notExecuted) {
+  // 恢复出来的「没派发」摘要已经写了「未执行」，不再重复标签。
+  if (notExecuted && status !== "not-started") {
     return <span className={BASH_NOT_EXECUTED_BADGE_CLASS}>未执行</span>;
   }
   if (sandboxed === undefined || status !== "running") return null;
@@ -184,7 +186,7 @@ function BashExecutionBlock({
   const script = useScriptCommand(message.command);
   // 内联脚本的命令文本就是整段代码，主行改写成「Python 脚本（N 行）」；脚本文件的命令本身很短，照常显示。
   const target =
-    script?.source !== undefined ? scriptSummary(script) : message.commandPreview || message.command || "Bash command";
+    script?.source !== undefined ? scriptSummary(script) : remoteBashTarget(message) ?? (message.commandPreview || message.command || "Bash command");
   const output = [
     !message.notExecuted && message.stdout ? message.stdout.trimEnd() : "",
     !message.notExecuted && message.stderr ? message.stderr.trimEnd() : "",
@@ -338,9 +340,11 @@ function BashApprovalBlock({
 
   // 脚本命令的摘要写「运行 Python 脚本（12 行）」而不是命令名列表；正文用代码块代替整段 shell。
   const heads = script ? scriptSummary(script, "运行 ") : getShellCommandHeads(message.command).join(", ");
+  // 和成员托盘、执行结果同一个口径：通用确认句不显示，有具体执行目的才显示。
+  const justification = getApprovalReasonNotes(message.justification).join("\n");
   return (
     <ApprovalCard
-      serverName={decision.serverName}
+      serverName={decision.serverName} serverTool={decision.serverTool}
       icon={<SquareTerminal size={14} />}
       target={
         <>
@@ -388,7 +392,7 @@ function BashApprovalBlock({
           <ScriptSourceBlock script={script} source={script.source} />
         </div>
       ) : null}
-      {message.justification ? <p className={BASH_APPROVAL_JUSTIFICATION_CLASS}>{message.justification}</p> : null}
+      {justification ? <p className={BASH_APPROVAL_JUSTIFICATION_CLASS}>{justification}</p> : null}
     </ApprovalCard>
   );
 }
@@ -402,18 +406,36 @@ function BashApprovalEnvironment({ sandboxed, cwd }: Pick<BashMessage, "sandboxe
       {sandboxed === undefined ? null : <EnvironmentIcon sandboxed={sandboxed} className="bash-approval-environment" />}
       {sandboxed !== undefined && showCwd ? <span aria-hidden="true">·</span> : null}
       {showCwd ? (
-        <code className="min-w-0 truncate font-mono" title={cwd}>
-          {cwd}
-        </code>
+        <ApprovalTailText text={cwd as string} className="font-mono" />
       ) : null}
     </>
   );
+}
+
+/**
+ * 借手（别的服务上执行）的 Bash 行：主进程把标题写成「服务名 · 实际工具」，预览写成「服务名 · 命令」。
+ * 折叠行和悬浮文字合起来写「服务名 · 实际工具 · 命令」，认得出执行的是哪个工具；完成后预览本身就是标题，原样返回。
+ * 只消费 title / commandPreview 两个展示字段，不从调用参数拼。
+ */
+export function remoteBashTarget(message: Pick<BashMessage, "title" | "commandPreview">): string | undefined {
+  const { title, commandPreview } = message;
+  if (!title || !commandPreview || title === commandPreview) return undefined;
+  const split = title.lastIndexOf(" · ");
+  if (split <= 0) return undefined;
+  const prefix = `${title.slice(0, split)} · `;
+  if (!commandPreview.startsWith(prefix) || commandPreview.length === prefix.length) return undefined;
+  return `${title} · ${commandPreview.slice(prefix.length)}`;
 }
 
 function getExecutionSummary(message: BashMessage): string {
   switch (message.status) {
     case "running":
       return "Running";
+    // 服务重启后恢复出来的两种状态：没派发不是失败，派发了但没拿到结果要明说未知，都不说「已运行」。
+    case "not-started":
+      return "未执行";
+    case "outcome-unknown":
+      return "结果未知";
     case "failed":
       return "Failed";
     case "denied":

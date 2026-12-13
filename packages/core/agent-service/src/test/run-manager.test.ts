@@ -229,6 +229,24 @@ it.each(["stop", "shutdown"] as const)("does not turn an execution settlement er
   await manager.dispose(); await session.close();
 });
 
+it("preserves the unconfirmed server stop failure after abort", async () => {
+  const entered = gate();
+  const { manager, ledger, session } = await fixture({ create: async input => ({
+    execute: async () => {
+      entered.resolve();
+      await new Promise<void>(done => input.signal.addEventListener("abort", () => done(), { once: true }));
+      return { outcome: "failed", value: { error: "server stop unconfirmed" } };
+    },
+    dispose: async () => {},
+  }) });
+  await manager.submit("one", "one");
+  await entered.promise;
+  await manager.stopCurrent();
+  await manager.waitForIdle();
+  expect(ledger.snapshot().runs[0]).toMatchObject({ state: "failed", result: { error: "server stop unconfirmed" } });
+  await manager.dispose(); await session.close();
+});
+
 it("reads updated model configuration only after the asynchronous Harness lease arrives", async () => {
   const entered = gate(); const permit = gate(); const seen: unknown[] = [];
   const { manager, ledger, session, setConfig } = await fixture({ create: async input => {

@@ -112,6 +112,12 @@ export type ApprovalRequest = {
   readonly review?: PluginEditReview;
   /** Set when the call runs on a connected server (a 「手」): the card shows the original tool and the server name. */
   readonly origin?: HandOrigin;
+  /** Digest of the lender's complete action, independent of the evaluation ticket lifetime. */
+  readonly handDigest?: string;
+  /** Lender-redacted Bash preview for pending remote_hand approvals only. Never journal this field. */
+  readonly handCommand?: string;
+  /** Same pending-only scope as handCommand. Redacted by the lender, at most 512 UTF-16 units. */
+  readonly handIntent?: string;
 };
 
 export type PluginEditReviewFile = {
@@ -320,7 +326,10 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-export type ApprovalDecision =
+export type ApprovalDecision = {
+  /** Automatic approvals have no permission/asked event to link back to. */
+  readonly hand?: { readonly callId: string; readonly origin: HandOrigin; readonly digest: string; readonly mode: "auto" | "manual" };
+} & (
   | { readonly requestId: string; readonly kind: "once"; readonly decidedAt: string }
   | { readonly requestId: string; readonly kind: "session"; readonly suggestionId: string; readonly decidedAt: string }
   | {
@@ -330,4 +339,4 @@ export type ApprovalDecision =
       readonly decidedAt: string;
       /** What the user wrote when denying, e.g. on a plugin edit; handed back to the Agent. */
       readonly reason?: string;
-    };
+    });

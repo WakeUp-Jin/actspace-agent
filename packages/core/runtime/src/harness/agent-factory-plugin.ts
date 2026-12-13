@@ -1,3 +1,4 @@
+import { stricter } from "./model-selection.js";
 import { serviceKey } from "@actspace/cordis-adapter";
 import { BUILTIN_ENGINE_AGENT_IDS, CONTEXT_TEXTS_SERVICE_ID, type ContextTextsService } from "@actspace/shared";
 import { AUTO_REVIEW_SERVICE } from "@actspace/auto-review";
@@ -11,7 +12,6 @@ import type { RUN_FACTORY, RunFactory } from "@actspace/agent-service";
 import { AgentLoop } from "@actspace/agent-loop";
 import { buildEnginePrompt, canReadEngineRecord, createEnginePromptState, createEngineChildLoop, runEngineTurn, type EngineApprovalPort, type EnginePermissionMode, type EngineEntrance, type EngineLiveEvent, type EngineSupplementPort } from "@actspace/engine-runner";
 import { createEngineDetector, startEngine, type EngineId } from "@actspace/engine-driver";
-import { REMOTE_SERVER_PORT, abandonInterruptedRemoteTurn, buildRemotePrompt, createRemotePromptState, runRemoteTurn, type RemoteLiveEvent } from "@actspace/remote-runner";
 import { REMOTE_HAND_SERVICE, type RemoteHandViewer } from "@actspace/tool-remote-hand";
 import { LOCAL_ENTRANCE_SERVICE } from "@actspace/local-entrance";
 import { TOOL_SPACE_BOARD_VIEW, TOOL_SPACE_ENGINE_AVAILABILITY, TOOL_SPACE_SPACE_VIEW } from "@actspace/tool-space";
@@ -96,7 +96,6 @@ export function composeSessionReadablePath(
 const REMOTE_HAND_PLUGIN_ID = "actspace.tool-remote-hand";
 
 export type MainToolVisibility = {
-  /** 这个会话看不看得到这个动态工具（服务器的手工具按会话筛选，服务器 Agent 设计第 12 节）。没给就都看得到。 */
   readonly visible: (definition: { readonly name: string; readonly pluginId: string }) => boolean;
   /** 筛选依据变了（总开关、成员进出）：再同步一次，下一步生效。返回取消函数。 */
   readonly onChange?: (listener: () => void) => () => void;
@@ -104,9 +103,7 @@ export type MainToolVisibility = {
 
 /**
  * The main agent's tools in its scope: the Host-declared form members, custom plugins' tools, and the tools of
- * members that register at run time (`dynamicTools`, e.g. the remote hand's proxy tools).
- * Those follow the registry for the scope's lifetime (one turn): a plugin changed in place, or a server that
- * went offline, adds or removes its tools from the next step on. `visibility` narrows the dynamic tools per session.
+ * members that register at run time. Only dynamic and custom tools follow registry changes.
  */
 export function registerMainAgentTools(form: AgentForm, scope: AgentScope, tools: ToolRuntimeContract, visibility?: MainToolVisibility): void {
   // The Host form lists every plugin the Host knows; this Harness fills the part of it that it actually loaded.
@@ -173,11 +170,15 @@ function createAgentFactory(ctx: CordisContext, hostReadableFiles: HostReadableF
     const owner = lineage?.origin === "delegation" ? lineage.parentSessionId : session.header.sessionId;
     return (canonicalPath: string, access: "read" | "write" | "delete") => getService(ctx, HOST_WRITABLE_ROOTS_SERVICE)?.has(canonicalPath, access, owner) === true;
   };
+  const limits = new WeakMap<SessionHandle, import("@actspace/shared/runtime-v2").PermissionMode>();
   const toolEnvironmentFor = (session: import("@actspace/session-persistence").SessionHandle) => {
     activeSessions.set(session.header.sessionId, session);
     const configuredMode = host.toolEnvironment.permissionMode;
+    const parent = session.header.lineage?.origin === "delegation" ? sessions.getOpen(session.header.lineage.parentSessionId) : session;
+    const binding = parent?.header.space?.binding;
     return Object.freeze({
       ...host.toolEnvironment,
+      remoteHandViewer: () => handViewerOf(session),
       isHostReadablePath: readableFor(session),
       isHostWritablePath: writableFor(session),
       autoReview: async (input: import("@actspace/tool-runtime").AutoReviewInput) => {
@@ -189,45 +190,45 @@ function createAgentFactory(ctx: CordisContext, hostReadableFiles: HostReadableF
       // Read when an approval request is built: the Agent that owns this Session (none for a base session).
       ownerAgentId: () => { try { return sessions.snapshot(session).ownerAgentId; } catch { return undefined; } },
       workspaceRoot: resolveSessionWorkspaceRoot(session.header, session.journal, host.workspaceRoot),
-      permissionMode: () => host.toolEnvironment.permissionModeExplicit
-        ? (typeof configuredMode === "function" ? configuredMode() : configuredMode ?? "default")
-        : projectPermissionMode(session.journal.latestEvents(["permission/mode-set"])),
+      permissionMode: () => {
+        const mode = stricter(limits.get(session) ?? "full-access", host.toolEnvironment.permissionModeExplicit
+          ? (typeof configuredMode === "function" ? configuredMode() : configuredMode ?? "default")
+          : projectPermissionMode(session.journal.latestEvents(["permission/mode-set"])));
+        if (!binding || !parent) return mode;
+        // One header and the latest permission event, independent of transcript size.
+        const memberMode = projectPermissionMode(parent.journal.latestEvents(["permission/mode-set"]));
+        return stricter(mode, stricter(memberMode, sessions.memberPolicy?.()?.ceiling(binding) ?? "default"));
+      },
       subscribePermissionMode: (listener: () => void) => host.toolEnvironment.permissionModeExplicit
         ? (host.toolEnvironment.subscribePermissionMode?.(listener) ?? (() => undefined))
         : sessions.subscribeProjection(update => {
           if (update.sessionId === session.header.sessionId && update.event.type === "permission/mode-set") listener();
         }),
+      memberApproval: !!binding,
       sessionGrants: () => host.toolEnvironment.sessionGrantCapability ? activeGrants(session) : [],
     });
   };
 
   if (host.agentForm === undefined) throw new Error("Agent factory plugin requires actspace.host.agent.agentForm.");
-  /**
-   * 手的工具按会话筛选：Space 的协调 Agent 看这个 Space 里关成手的服务器成员；本机 Worker 和服务器成员的副本会话没有；
-   * 其余会话看总开关开着的服务器。分叉的会话跟它的父会话。
-   */
+  // Only inspect the current session header and the active Space index, never the transcript.
   const handViewerOf = (session: SessionHandle): RemoteHandViewer => {
-    const spaces = getService(ctx, TOOL_SPACE_SPACE_VIEW);
-    const sessionIds = [session.header.sessionId, session.header.lineage?.parentSessionId];
-    for (const sessionId of sessionIds) {
-      if (sessionId === undefined) continue;
-      const info = spaces?.sessionContext(sessionId);
-      if (info !== undefined) return info.role === "coordinator" ? { kind: "coordinator", spaceId: info.spaceId } : { kind: "none" };
-    }
-    return { kind: "ordinary" };
+    if (session.header.lineage?.origin === "delegation" || session.header.space?.binding) return { kind: "none" };
+    const info = getService(ctx, TOOL_SPACE_SPACE_VIEW)?.sessionContext(session.header.sessionId) ?? session.header.space;
+    if (!info) return { kind: "ordinary" };
+    return info.role === "coordinator" ? { kind: "coordinator", spaceId: info.spaceId } : { kind: "none" };
   };
-  const registerMainTools = (scope: AgentScope, session: SessionHandle) => {
-    const sync = getService(ctx, REMOTE_HAND_SERVICE)?.sync;
-    registerMainAgentTools(host.agentForm, scope, tools, sync === undefined ? undefined : {
-      visible: definition => definition.pluginId !== REMOTE_HAND_PLUGIN_ID || sync.visibleTo(handViewerOf(session), definition.name),
-      onChange: listener => sync.subscribe(listener),
-    });
+  const registerMainTools = (scope: AgentScope, session: SessionHandle, child = false) => {
+    const visible = !child && getService(ctx, REMOTE_HAND_SERVICE)?.visibleTo(handViewerOf(session));
+    const form = visible ? host.agentForm : {
+      ...host.agentForm, members: host.agentForm.members.filter(member => member.id !== REMOTE_HAND_PLUGIN_ID),
+    };
+    registerMainAgentTools(form, scope, tools);
   };
 
   /**
    * A child Loop. `subagent`: its own descriptor, child prompt extensions and every allowed tool.
    * `fork`: the main agent's descriptor, prompt extensions and tool scope, limited to the parent's
-   * visible tools, so the request matches the parent's (agent-subagent-runtime.md「Fork」). Both run without approval.
+   * visible tools except remote_hand. Both run without approval.
    */
   const createLoop = async ({ session, scope, descriptor, role, allowedToolNames, signal, agentId }: {
     readonly session: import("@actspace/session-persistence").SessionHandle;
@@ -238,17 +239,19 @@ function createAgentFactory(ctx: CordisContext, hostReadableFiles: HostReadableF
     readonly signal?: AbortSignal;
     readonly agentId?: string;
   }): Promise<AgentLoop> => {
+    allowedToolNames = allowedToolNames?.filter(name => name !== "remote_hand");
     scope.disposer.add(sessions.registerExternal(session));
     scope.disposer.add(() => { activeSessions.delete(session.header.sessionId); });
     const workspaceRoot = resolveSessionWorkspaceRoot(session.header, session.journal, host.workspaceRoot);
     const subject: AgentSubject = Object.freeze({ agentId: agentId ?? scope.agentId, scopeId: scope.identity.scopeId, descriptorId: descriptor.id });
     // A subagent cannot ask for approval or start background work; it reuses its parent's session grants without adding any.
-    // A fork sees its parent's tools; the ones a subagent may not run fail when called.
+    // A fork inherits the parent's local tools; the ones a subagent may not run fail when called.
     const scopedToolEnvironment = (activeSession: import("@actspace/session-persistence").SessionHandle) => {
       const { approvalBroker: _approvalBroker, ...environment } = toolEnvironmentFor(activeSession);
       const parentId = activeSession.header.lineage?.parentSessionId;
       return {
         ...environment,
+        remoteHandViewer: (): RemoteHandViewer => ({ kind: "none" }),
         approvalUnavailableMessage: createSubagentMessages((id, variables) => texts.get(id, variables)).SUBAGENT_APPROVAL_UNAVAILABLE,
         backgroundAllowed: false,
         blockedToolMessage: (name: string) => isSubagentBlockedTool(name) ? createSubagentMessages((id, variables) => texts.get(id, variables)).blockedTool(name) : undefined,
@@ -261,7 +264,7 @@ function createAgentFactory(ctx: CordisContext, hostReadableFiles: HostReadableF
       };
     };
     if (role === "fork") {
-      registerMainTools(scope, session);
+      registerMainTools(scope, session, true);
       // The parent's system prompt and conversation name the parent's scratch directory; the fork keeps both, so it works there.
       const parentId = session.header.lineage?.parentSessionId;
       const shared = parentId === undefined ? undefined : getService(ctx, FACTORY_SHELL_TOOLS_VIEW)?.shareScratchDirectory?.(session.header.sessionId, parentId);
@@ -309,11 +312,15 @@ function createAgentFactory(ctx: CordisContext, hostReadableFiles: HostReadableF
       const loop = new AgentLoop({ contextSources: createSources(scope, descriptor, workspaceRoot, "main"), contextExtensions: extensions(session.header.sessionId, scope.identity.scopeId, "main"), observeContextToolResult, createContextEngine: options => engine.create({ ...options, texts }), getText: (id, variables) => texts.get(id, variables), descriptor, scope, agentSubject: subject, session, inbox, inputSource: run.inputSource, modeRuntime: async mode => { const compaction = getService(ctx, COMPACTION_RUNTIME_SERVICE); return { compaction: mode === "chat" && compaction ? engine.compaction.withStrategy(compaction.withTriggerRatio(host.chatCompactionTriggerRatio ?? (() => 0.8))) : engine.compaction }; }, llm, tools, toolEnvironment: activeSession => {
         const environment = toolEnvironmentFor(activeSession);
         const broker = environment.approvalBroker;
-        return !broker || !run.budget ? environment : { ...environment, approvalBroker: {
+        return !broker || (!run.budget && !environment.memberApproval) ? environment : { ...environment, approvalBroker: {
+          isRecorded: broker.isRecorded?.bind(broker),
           requestApproval: async (request, signal) => {
-            run.budget!.waitForApproval(request.requestId);
+            // The decision transaction can outlive this process. Persist the
+            // matching question before making it visible to either device.
+            if (environment.memberApproval) await activeSession.flush();
+            run.budget?.waitForApproval(request.requestId);
             try { return await broker.requestApproval(request, signal); }
-            finally { run.budget!.settleApproval(request.requestId); }
+            finally { run.budget?.settleApproval(request.requestId); }
           },
         } };
       }, toolScopeToken: binding.token, compositionDigest: host.compositionDigest, hostCapabilityDigest: host.hostCapabilityDigest, host: host.host, onLiveEvent: host.onLiveEvent, context: scopeContext(ctx, scope.scopeKey, scope.disposer) });
@@ -381,51 +388,6 @@ function createAgentFactory(ctx: CordisContext, hostReadableFiles: HostReadableF
   };
 
   /**
-   * 服务器 Agent 的一轮（服务器 Agent 设计第 6 节）：成员是手，这一轮直接结束（不取信、不写任何东西）；
-   * 成员是 agent，交给远程运行器在服务器上跑，本机只镜像。服务器连接端口没有（Harness 里没接）时这一轮失败并写明原因。
-   */
-  const remotePromptState = createRemotePromptState();
-  const createRemoteRun = (input: Parameters<RunFactory["create"]>[0], agentId: string, hostId: string, hostName: string): ReturnType<RunFactory["create"]> => {
-    const session = input.session;
-    const workspaceRoot = resolveSessionWorkspaceRoot(session.header, session.journal, host.workspaceRoot);
-    const ports = enginePorts(session, input.budget);
-    const spaces = getService(ctx, TOOL_SPACE_SPACE_VIEW), board = getService(ctx, TOOL_SPACE_BOARD_VIEW);
-    const serverPort = getService(ctx, REMOTE_SERVER_PORT);
-    const info = spaces?.sessionContext(session.header.sessionId);
-    const finished = (outcome: "completed" | "failed", error?: string) => Promise.resolve({
-      execute: async () => ({ outcome, value: { agentRunId: input.runId, turnId: "", reason: outcome, steps: 0, finalText: "", ...(error === undefined ? {} : { error }) } }),
-      dispose: async () => { activeSessions.delete(session.header.sessionId); },
-    });
-    if (spaces === undefined || info === undefined) return finished("failed", "这个成员不在任何 Space 里，没有执行。");
-    if (!spaces.openServerMembers(info.spaceId).some(member => member.agentId === agentId)) {
-      // 改成手之前被打断的那一轮不再接着观察：收掉，免得叫醒的判断一直为真。
-      return Promise.resolve({
-        execute: async () => { await abandonInterruptedRemoteTurn(session, input.runId, input.configuration.mode); return { outcome: "completed" as const, value: { agentRunId: input.runId, turnId: "", reason: "completed" as const, steps: 0, finalText: "" } }; },
-        dispose: async () => { activeSessions.delete(session.header.sessionId); },
-      });
-    }
-    if (serverPort === undefined) return finished("failed", "这个运行环境没有接服务器连接，没有执行。");
-    const supplements: EngineSupplementPort = {
-      has: () => input.hasPendingSupplements(),
-      claim: async () => (await input.claimSupplements()).tasks.map(task => ({ id: task.taskId, content: taskContent(task.content) })),
-    };
-    return Promise.resolve({
-      execute: async () => {
-        input.signal.throwIfAborted();
-        const result = await runRemoteTurn({
-          session, port: serverPort, hostId, hostName, agentId, agentRunId: input.runId, messageId: input.initial.taskId,
-          content: taskContent(input.initial.content), wake: isBackgroundWake(input.initial.content), mode: input.configuration.mode,
-          signal: input.signal, cwd: workspaceRoot, space: { spaceId: info.spaceId, spaceName: info.spaceName }, supplements, ...ports,
-          prompt: async () => board === undefined ? undefined : buildRemotePrompt(session.header.sessionId, { spaces, board, state: remotePromptState, getText: (id, variables) => texts.get(id, variables) }),
-          live: (event: RemoteLiveEvent) => { host.onLiveEvent?.({ ...event, workspaceRoot } as never); },
-        });
-        return { outcome: result.reason === "aborted" ? "cancelled" : result.reason === "completed" ? "completed" : "failed", value: result };
-      },
-      dispose: async () => { activeSessions.delete(session.header.sessionId); },
-    });
-  };
-
-  /**
    * 插件形式（`agent_claude_code`、`agent_codex`）的子会话：包成子智能体管理器要的四个方法。
    * 模型用名册里同一个 Agent 的 `engineModel`；权限跟会话，审批请求挂在派出它的主会话上，用户在主会话里看到。
    */
@@ -446,10 +408,12 @@ function createAgentFactory(ctx: CordisContext, hostReadableFiles: HostReadableF
 
   const runFactory: RunFactory = {
     create: async input => {
+      if (!input.session.header.space?.binding && input.initial.submissionId?.startsWith("restart:") && input.configuration.permissionMode) limits.set(input.session, input.configuration.permissionMode);
+      else limits.delete(input.session);
       const owner = ownerOfSession(input.session);
       const record = owner === undefined ? undefined : await getService(ctx, FACTORY_ROSTER_SERVICE)?.get(owner).catch(() => null);
       if (owner !== undefined && record?.engine !== undefined) return createEngineRun(input, owner, record.engine, record.engineModel);
-      if (owner !== undefined && record?.server !== undefined) return createRemoteRun(input, owner, record.server.hostId, record.name);
+      if (record?.server) throw new Error("远程成员必须通过所属 Space 发起调用。");
       const assembly = await createMainAgent(input.session, { scope: input.scope, mode: input.configuration.mode, budget: input.budget, inputSource: {
         hasPending: () => input.hasPendingSupplements(),
         claim: async () => {

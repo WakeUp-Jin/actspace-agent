@@ -1,12 +1,13 @@
-import { useRef, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Server } from "lucide-react";
 import type { MessageBlock } from "@actspace/shared";
 import type { HandOrigin } from "@actspace/shared/host-protocol";
 import { resolveServerName, useHandViews } from "../../target/hand-directory";
-import { cn } from "../ui/cn";
 
 // 远端工具行的服务器标签（agent-core-seed-and-hand.md 第 12 节，front-中间消息区规范「远端工具的服务器标签」）：
-// 执行中挂在行尾；执行完成后淡出，鼠标停在这一行上提示「在 X 上执行」；失败的行保留；重新打开历史会话时只有失败的行带它。
+// 执行中、完成后、失败后、拒绝 / 中止 / 取消、重新打开历史会话都挂在行尾，写「服务名 · 实际工具」；等审批时由审批卡自己带。
+// Bash 行的标题已经带「服务名 · 实际工具」（主进程的借用展示、packages/client 的 tool-card）：按实际可见的来源和工具去重，
+// 看得见就不再叠一个标签（失败、拒绝同规则），看不见的行仍然标明来源。
 
 export type ToolPhase = "pending" | "running" | "done" | "failed" | "none";
 
@@ -22,27 +23,31 @@ export function toolPhaseOf(block: MessageBlock): ToolPhase {
   }
 }
 
-/** 标签的显示规则：`faded` 是看过它执行、现在已完成；从没见过执行中的（历史）成功行没有标签。 */
-export function serverTagMode(phase: ToolPhase, sawRunning: boolean): "shown" | "faded" | "hidden" {
-  if (phase === "running" || phase === "failed") return "shown";
-  if (phase === "done" && sawRunning) return "faded";
-  return "hidden";
+/** 标签的显示规则：除等审批（审批卡自己带）外都显示，拒绝 / 中止 / 取消的行也要认得出是在哪台服务器上。 */
+export function serverTagMode(phase: ToolPhase): "shown" | "hidden" {
+  return phase === "pending" ? "hidden" : "shown";
 }
 
-export function ServerTagPill({ name, faded = false }: { name: string; faded?: boolean }) {
+export function ServerTagPill({ name, tool }: { name: string; tool?: string }) {
+  const label = tool ? `${name} · ${tool}` : name;
   return (
     <span
-      data-server-tag={faded ? "faded" : "shown"}
-      aria-hidden={faded || undefined}
-      className={cn(
-        "inline-flex h-[18px] shrink-0 items-center gap-1 overflow-hidden whitespace-nowrap rounded-act-pill bg-info-soft text-act-xxs leading-none text-on-info transition-[opacity,max-width,padding] duration-(--motion-slow) ease-out",
-        faded ? "max-w-0 px-0 opacity-0" : "max-w-40 px-2 opacity-100",
-      )}
+      data-server-tag="shown"
+      title={label}
+      className="inline-flex h-[18px] max-w-56 shrink-0 items-center gap-1 overflow-hidden whitespace-nowrap rounded-act-pill bg-info-soft px-2 text-act-xxs leading-none text-on-info"
     >
       <Server size={10} aria-hidden="true" className="shrink-0" />
-      <span className="min-w-0 truncate">{name}</span>
+      <span className="min-w-0 truncate">{label}</span>
     </span>
   );
+}
+
+/** Bash 行实际可见的文字（标题、预览）里已经写了「服务名 · 实际工具」（没有工具名时只认服务名）：不再叠一个标签。 */
+function visiblySourced(message: MessageBlock, name: string, tool: string | undefined): boolean {
+  if (message.kind !== "bash") return false;
+  const record = message as { title?: string; commandPreview?: string };
+  const needle = tool ? `${name} · ${tool}` : name;
+  return [record.title, record.commandPreview].some((text) => typeof text === "string" && text.includes(needle));
 }
 
 /** 给一行远端工具加服务器标签。`children` 是原来的工具行，不改它。 */
@@ -50,15 +55,14 @@ export function ServerTagged({ message, origin, children }: { message: MessageBl
   const views = useHandViews();
   const name = resolveServerName(origin, views);
   const phase = toolPhaseOf(message);
-  const sawRunning = useRef(false);
-  if (phase === "running") sawRunning.current = true;
   // 等审批时由审批卡自己带服务器名；认不出是哪台服务器的（本机工具名里恰好有 `__`）不加。
   if (!name || phase === "pending") return <>{children}</>;
-  const mode = serverTagMode(phase, sawRunning.current);
+  const tool = origin.tool || undefined;
+  const mode = visiblySourced(message, name, tool) ? "hidden" : serverTagMode(phase);
   return (
-    <div className="flex min-w-0 items-baseline gap-2" title={phase === "done" ? `在 ${name} 上执行` : undefined} data-remote-tool={phase}>
+    <div className="flex min-w-0 items-baseline gap-2" data-remote-tool={phase}>
       <div className="min-w-0 shrink [&>*]:pr-0">{children}</div>
-      {mode === "hidden" ? null : <ServerTagPill name={name} faded={mode === "faded"} />}
+      {mode === "hidden" ? null : <ServerTagPill name={name} tool={tool} />}
     </div>
   );
 }

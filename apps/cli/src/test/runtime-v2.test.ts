@@ -1,14 +1,61 @@
-import { mkdtemp, readdir, readFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+// Load the real Host and Runtime once during collection, outside the first test's timeout.
+import { HostAdmin } from "@actspace/agent-host";
+import * as runtime from "@actspace/runtime";
 import { setRuntimeLoaderForTest } from "../runtime-v2/loader";
 import { runCommand } from "../runtime-v2/run";
 
-beforeEach(() => { setRuntimeLoaderForTest(() => import("@actspace/runtime")); });
+beforeEach(() => { setRuntimeLoaderForTest(async () => runtime); });
 afterEach(() => { setRuntimeLoaderForTest(); });
 
 describe("Runtime v2 CLI candidate", () => {
+  it("reports a skipped bundle without logging the plugin exception or multiline names", async () => {
+    const root = await mkdtemp(join(tmpdir(), "actspace-cli-skip-"));
+    setRuntimeLoaderForTest(async () => ({
+      ...runtime,
+      async launchApprovedReadOnly({ onSkip }) {
+        onSkip("texts", new Error("synthetic-private-marker"));
+        onSkip("broken\nsynthetic-private-marker", "synthetic-private-marker");
+        throw new Error("end of startup fixture");
+      },
+    }));
+    const output = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    try {
+      await expect(runCommand({ input: "hello", workspace: root, dataDir: root, permissionMode: "default", outputFormat: "json", mock: true }))
+        .rejects.toThrow("end of startup fixture");
+      expect(output).toHaveBeenCalledWith("Skipped plugin bundle texts during startup.\n");
+      expect(JSON.stringify(output.mock.calls)).not.toContain("synthetic-private-marker");
+    } finally { output.mockRestore(); }
+  });
+
+  it.each(["startup", "shutdown"])("keeps persistent ownership after incomplete %s cleanup", async stage => {
+    const root = await mkdtemp(join(tmpdir(), "actspace-cli-cleanup-"));
+    const cleanup = new Error("fixture cleanup failed");
+    const invalid = Object.assign(new Error("fixture invalid"), { code: "HARNESS_SELECTION_INVALID" });
+    setRuntimeLoaderForTest(async () => ({
+      ...runtime,
+      async bootProfileRuntime(options) {
+        if (stage === "startup") throw new runtime.StartupCleanupError(invalid, [cleanup]);
+        const profile = await runtime.bootProfileRuntime(options);
+        return { ...profile, async shutdown() { await profile.shutdown(); throw cleanup; } };
+      },
+    }));
+    try {
+      const onDiagnostic = vi.fn();
+      const run = runCommand({ input: "hello", workspace: root, dataDir: root, persist: true,
+        permissionMode: "default", outputFormat: "json", mock: true }, { onDiagnostic });
+      if (stage === "startup") await expect(run).rejects.toMatchObject({ name: "StartupCleanupError", cause: invalid });
+      else {
+        expect((await run).ok).toBe(true);
+        expect(onDiagnostic).toHaveBeenCalledWith("SHUTDOWN_INCOMPLETE", cleanup.message);
+      }
+      await expect(new HostAdmin(root, async () => null).open()).rejects.toMatchObject({ code: "SESSION_WRITER_LOCKED" });
+    } finally { await rm(root, { recursive: true, force: true }); }
+  }, 60_000);
+
   it("keeps default run ephemeral and persists only when requested", async () => {
     const workspace = await mkdtemp(join(tmpdir(), "actspace-v2-cli-work-")); const dataDir = await mkdtemp(join(tmpdir(), "actspace-v2-cli-data-"));
     const ephemeral = await runCommand({ input: "hello", workspace, dataDir, permissionMode: "default", outputFormat: "json", mock: true });
@@ -27,8 +74,8 @@ describe("Runtime v2 CLI candidate", () => {
     });
     expect(ephemeral.totalUsage).toEqual(ephemeral.snapshot?.usage);
     expect(ephemeral.messageCount).toBe(ephemeral.snapshot?.messages.length);
-    // Host Harness code and selection persist independently of ephemeral conversation data.
-    expect(await readdir(dataDir)).toEqual(["harness"]);
+    // Ephemeral runs leave even the Harness in the temporary directory.
+    expect(await readdir(dataDir)).toEqual([]);
     const persistent = await runCommand({ input: "first", workspace, dataDir, permissionMode: "full-access", permissionModeExplicit: true, outputFormat: "json", mock: true, persist: true });
     expect(persistent.persistent).toBe(true);
     expect(persistent.permissionMode).toBe("full-access");
@@ -71,4 +118,15 @@ describe("Runtime v2 CLI candidate", () => {
     expect(await readdir(join(explicit, "sessions"))).toHaveLength(1);
     expect(await readdir(join(fromEnv, "sessions"))).toHaveLength(1);
   }, 30_000);
+});
+
+it.each([{ persist: true }, { resume: "existing" }])("refuses %j before touching a session in a running Host directory", async mode => {
+  const dataDir = await mkdtemp(join(tmpdir(), "actspace-owned-"));
+  const admin = new HostAdmin(dataDir, async () => null);
+  await admin.open();
+  try {
+    await expect(runCommand({ ...mode, input: "hello", workspace: join(dataDir, "missing"), dataDir,
+      permissionMode: "default", outputFormat: "json", mock: true })).rejects.toThrow("服务正在运行，已占用这个数据目录。请先退出服务再重试。");
+    expect(await readdir(dataDir)).toEqual(["host-admin"]);
+  } finally { await admin.close(); }
 });

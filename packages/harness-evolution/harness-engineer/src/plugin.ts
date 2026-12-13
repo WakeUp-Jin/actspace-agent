@@ -1,3 +1,6 @@
+import { getService as optionalService, serviceKey as methodKey } from "@actspace/cordis-adapter";
+import { METHODS, type Registry as MethodRegistry } from "@actspace/host-methods";
+import { registerEvolutionMethods } from "./host-methods.js";
 import { CONTEXT_TEXTS_SERVICE_ID, ROSTER_SERVICE_ID, type ContextTextsService, type RosterService } from "@actspace/shared";
 import { requireService as requireTextsService, serviceKey as textsServiceKey } from "@actspace/cordis-adapter";
 import { TEXTS } from "./texts.js";
@@ -58,6 +61,8 @@ export function apply(ctx: CordisContext): void | Promise<void> {
     onError: (error) => { getService(ctx, HARNESS_ENGINEER_DIAGNOSTIC_VIEW)?.onHarnessDiagnostic?.(error); },
   });
   provideService(ctx, HARNESS_EVOLUTION_SERVICE, service);
+  const methods = optionalService(ctx,methodKey<MethodRegistry>(METHODS));
+  if(methods) ctx.effect?.(()=>registerEvolutionMethods(methods,service),"host.methods");
   provideService(ctx, HARNESS_INPUT_SOURCES_SERVICE, registry);
   ctx.effect?.(() => () => service.dispose(), "harness.evolution");
   return service.open();

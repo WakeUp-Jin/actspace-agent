@@ -86,3 +86,11 @@ async function lookup(name: string, env: NodeJS.ProcessEnv, injected: boolean): 
   }
   return { available: false, reason: firstError ?? `本机没有找到 ${name} 命令` };
 }
+
+export async function detectEngineCapabilities(engine:EngineId, opts:{env?:NodeJS.ProcessEnv; engineRunnable(engine:EngineId):Promise<boolean>}):Promise<import("@actspace/shared/host-protocol").HostEngineDetection> {
+  const availability = await detectEngine(engine,opts);
+  const runnable = !!availability.command && await opts.engineRunnable(engine);
+  // Both drivers implement approval callbacks but neither exports native Space member tools.
+  const reason = runnable ? undefined : availability.available ? "外部引擎未登录或无法确认登录状态。" : "未找到可用的外部引擎。";
+  return {available:availability.available,reason,runnable,memberTools:[],approvals:runnable};
+}

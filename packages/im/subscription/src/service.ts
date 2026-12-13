@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomBytes, randomUUID } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import {
@@ -12,7 +14,7 @@ import {
 } from "@actspace/shared";
 import { SpaceEvents, type EventEntry, type EventRow, type StoredReply } from "./events.js";
 import { SourceRuntime } from "./runtime.js";
-import { SubscriptionStorage, type GlobalSubscriptions, type SpaceSubscriptions } from "./storage.js";
+import { SubscriptionStorage, type GlobalSubscriptions, type SourceCursors, type SpaceSubscriptions } from "./storage.js";
 import { subscriptionSecretId, type SubscriptionSecrets } from "./service-keys.js";
 import { formatExternalEvent, replyFailureText, subscriptionText, type SubscriptionTextName } from "./texts.js";
 
@@ -21,13 +23,15 @@ export interface SubscriptionServiceOptions {
   readonly dataRoot: string;
   readonly secrets: SubscriptionSecrets;
   readonly space: SpaceDeliverPort;
+  readonly onError?: (message: string) => void;
   /** 渲染给模型看的文字；没有就用 `texts.ts` 里的默认文字。 */
   readonly getText?: ContextTextGetter;
 }
 
 export class Subscriptions implements SubscriptionService {
   readonly #storage: SubscriptionStorage;
-  #global: GlobalSubscriptions = { schemaVersion: 1, accounts: [], sourceState: {} };
+  #global: GlobalSubscriptions = { schemaVersion: 1, accounts: [] };
+  #cursors: SourceCursors = {};
   #spaces = new Map<string, SpaceState>();
   #runtimes = new Map<string, SourceRuntime>();
   #statuses = new Map<string, SubscriptionStatus>();
@@ -44,7 +48,7 @@ export class Subscriptions implements SubscriptionService {
   #background = new Set<Promise<unknown>>();
   #inFlight = new Map<string, Promise<void>>();
 
-  constructor(private readonly options: SubscriptionServiceOptions) { this.#storage = new SubscriptionStorage(options.dataRoot); }
+  constructor(private readonly options: SubscriptionServiceOptions) { this.#storage = new SubscriptionStorage(options.dataRoot, options.secrets); }
 
   open(): Promise<void> {
     this.#open ??= this.#initialize();
@@ -52,16 +56,18 @@ export class Subscriptions implements SubscriptionService {
   }
   async #initialize(): Promise<void> {
     const stored = await this.#storage.readGlobal();
-    this.#global = { ...stored, accounts: stored.accounts.map(normalizeAccount) };
+    this.#global = stored;
+    this.#cursors = await this.#storage.readCursors();
     let directories: import("node:fs").Dirent[];
     try { directories = await readdir(homePath(this.options.dataRoot, "spaces"), { withFileTypes: true }); }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; directories = []; }
     for (const directory of directories) {
       if (directory.isDirectory() && isSpaceId(directory.name)) await this.#loadSpace(directory.name);
     }
-    await this.#migrateChannels();
     // 启动对齐：来源已经登记的渠道，托管订阅按渠道记录重算一遍（没登记的等它登记时再对）。
-    for (const kind of this.#runtimes.keys()) await this.#alignKind(kind);
+    if (this.#runtimes.size) await this.options.secrets.transact(async () => {
+      for (const kind of this.#runtimes.keys()) await this.#alignKind(kind);
+    });
     await this.#refresh();
     this.#kick();
   }
@@ -84,7 +90,59 @@ export class Subscriptions implements SubscriptionService {
     return state;
   }
 
+  readonly #writing = new AsyncLocalStorage<{ active: boolean; refresh: boolean }>();
+
+  /** Enter the subscription queue before the settings queue. A source cursor
+   * write already in progress must be able to finish without a lock inversion. */
+  serializeWrite<T>(write: () => Promise<T>): Promise<T> {
+    const next = this.#tail.then(async () => {
+      await this.open();
+      if (this.#disposed) throw new Error("Subscription service is disposed");
+      const transaction = { active: true, refresh: false };
+      try {
+        const result = await this.#writing.run(transaction, write);
+        transaction.active = false;
+        if (transaction.refresh) await this.#refresh();
+        return result;
+      } finally { transaction.active = false; }
+    });
+    this.#tail = next.catch(() => undefined);
+    return next;
+  }
+
+  // RPC writes already own both queues. Internal calls (including Space lifecycle)
+  // take the same queues in the same order, without a client revision.
+  #configure<T>(action: () => Promise<T>): Promise<T> {
+    if (this.#writing.getStore()?.active) return this.#mutate(action);
+    return this.serializeWrite(() => this.options.secrets.transact(() => this.#mutate(action)));
+  }
+
   #mutate<T>(action: () => Promise<T>): Promise<T> {
+    if (this.#writing.getStore()?.active) {
+      // Readers use the same queue. Roll back only configuration and lookup maps,
+      // never copy a Space event stream or touch a running source before commit.
+      const before = {
+        global: this.#global, known: new Map(this.#knownSecrets), statuses: new Map(this.#statuses),
+        accounts: new Map(this.#accountHealth), index: new Map(this.#subscriptionSpace),
+        records: new Map([...this.#spaces].map(([id, state]) => [id, state.data])),
+      };
+      this.options.secrets.onAbort(() => {
+        this.#global = before.global;
+        this.#knownSecrets = before.known;
+        this.#statuses = before.statuses;
+        this.#accountHealth = before.accounts;
+        this.#subscriptionSpace = before.index;
+        for (const [id, state] of this.#spaces) {
+          const data = before.records.get(id);
+          if (data) state.data = data;
+          else this.#spaces.delete(id);
+        }
+      });
+      return action().catch(error => {
+        if (error instanceof SpaceServiceError) throw error;
+        throw new Error("Subscription operation failed");
+      });
+    }
     const next = this.#tail.then(async () => {
       await this.open();
       if (this.#disposed) throw new Error("Subscription service is disposed");
@@ -105,7 +163,7 @@ export class Subscriptions implements SubscriptionService {
     });
   }
   create(spaceId: string, input: SubscriptionInput): Promise<SubscriptionSaved> {
-    return this.#mutate(() => this.#create(spaceId, input));
+    return this.#configure(() => this.#create(spaceId, input));
   }
   async #create(spaceId: string, input: SubscriptionInput, proposalId?: string): Promise<SubscriptionSaved> {
     const state = await this.#loadSpace(spaceId);
@@ -132,7 +190,7 @@ export class Subscriptions implements SubscriptionService {
     return this.#saved(this.#view(record), generated ? secret : undefined);
   }
   update(spaceId: string, subscriptionId: string, patch: SubscriptionPatch): Promise<SubscriptionSaved> {
-    return this.#mutate(async () => {
+    return this.#configure(async () => {
       const state = await this.#loadSpace(spaceId);
       const old = this.#subscription(state, subscriptionId);
       this.#assertNotManaged(old);
@@ -153,7 +211,7 @@ export class Subscriptions implements SubscriptionService {
     });
   }
   delete(spaceId: string, subscriptionId: string): Promise<void> {
-    return this.#mutate(async () => {
+    return this.#configure(async () => {
       const state = await this.#loadSpace(spaceId);
       this.#assertNotManaged(this.#subscription(state, subscriptionId));
       const data = { ...state.data, subscriptions: state.data.subscriptions.filter(item => item.id !== subscriptionId) };
@@ -176,15 +234,20 @@ export class Subscriptions implements SubscriptionService {
     const runtime = new SourceRuntime(
       { definition: structuredClone(registration.definition), plugin: registration.plugin }, // perf-allow: configuration CRUD or public snapshot; not a per-request journal clone
       {
-        get: async key => { await this.open(); return structuredClone(this.#global.sourceState[kind]?.[key]); }, // perf-allow: source cursor/configuration API; no session or event history
+        get: async key => { await this.open(); return structuredClone(this.#cursors[kind]?.[key]); }, // perf-allow: one source cursor
         set: (key, value) => this.#mutate(async () => {
-          const data = { ...this.#global, sourceState: { ...this.#global.sourceState, [kind]: { ...this.#global.sourceState[kind], [key]: structuredClone(value) } } }; // perf-allow: source cursor/configuration API; no session or event history
-          await this.#storage.writeGlobal(data); this.#global = data;
+          // A poll started before deletion can finish after the new configuration is live.
+          if (this.#orphanedCursor(key) || isDeepStrictEqual(this.#cursors[kind]?.[key], value)) return;
+          const next = { ...this.#cursors, [kind]: { ...this.#cursors[kind], [key]: structuredClone(value) } }; // perf-allow: one source cursor
+          await this.#storage.writeCursors(next);
+          this.#cursors = next;
         }),
         delete: key => this.#mutate(async () => {
-          const sourceState = { ...this.#global.sourceState[kind] }; delete sourceState[key];
-          const data = { ...this.#global, sourceState: { ...this.#global.sourceState, [kind]: sourceState } };
-          await this.#storage.writeGlobal(data); this.#global = data;
+          if (!Object.hasOwn(this.#cursors[kind] ?? {}, key)) return;
+          const next = { ...this.#cursors, [kind]: { ...this.#cursors[kind] } };
+          delete next[kind]![key];
+          await this.#storage.writeCursors(next);
+          this.#cursors = next;
         }),
       },
       event => this.#receive(kind, event),
@@ -192,7 +255,7 @@ export class Subscriptions implements SubscriptionService {
       () => "Source connection failed; check the source configuration",
     );
     this.#runtimes.set(kind, runtime);
-    this.#run(this.#mutate(async () => { await this.#alignKind(kind); await this.#dropChannelProposals(kind); await this.#refresh(); this.#kick(); }));
+    this.#run(this.#configure(async () => { await this.#alignKind(kind); await this.#refresh(); this.#kick(); }));
     return () => {
       if (this.#runtimes.get(kind) !== runtime) return;
       this.#runtimes.delete(kind);
@@ -209,7 +272,7 @@ export class Subscriptions implements SubscriptionService {
   }
   /** 一次保存就是整张表单：没给的 `routes`、`filter` 按默认（空）算，`replyAllowed` 默认打开；只有密钥「不给 = 保持原样」。 */
   saveChannel(input: ChannelInput): Promise<ChannelView> {
-    return this.#mutate(async () => {
+    return this.#configure(async () => {
       const registration = this.#source(input.kind);
       const { definition } = registration;
       if (!isChannelSource(definition)) throw new SpaceServiceError("INVALID_ARGUMENT", this.#t("channelNotSource", { source: definition.displayName }));
@@ -240,7 +303,7 @@ export class Subscriptions implements SubscriptionService {
         createdAt: old?.createdAt ?? now, updatedAt: now,
       };
       const data = { ...this.#global, accounts: [...this.#global.accounts.filter(item => item.id !== id), account] };
-      // 先写全局的渠道记录，再写各 Space 的订阅文件；中途失败，下次启动时对齐。
+      // 统一写入全局渠道、托管订阅和密钥引用。
       await this.#persistSecret("account", id, secret, () => this.#storage.writeGlobal(data)); this.#global = data;
       await this.#syncChannel(id);
       await this.#refresh();
@@ -248,7 +311,7 @@ export class Subscriptions implements SubscriptionService {
     });
   }
   deleteChannel(channelId: string): Promise<void> {
-    return this.#mutate(async () => {
+    return this.#configure(async () => {
       if (!this.#global.accounts.some(account => account.id === channelId)) throw new SpaceServiceError("NOT_FOUND", this.#t("channelNotFound"));
       const data = { ...this.#global, accounts: this.#global.accounts.filter(account => account.id !== channelId) };
       await this.#persistSecret("account", channelId, undefined, () => this.#storage.writeGlobal(data)); this.#global = data;
@@ -373,45 +436,6 @@ export class Subscriptions implements SubscriptionService {
   async #alignKind(kind: string): Promise<void> {
     for (const account of this.#global.accounts) if (account.kind === kind) await this.#syncChannel(account.id);
   }
-  /** 渠道类来源不再接受提议；这类待处理的提议（旧数据里留下的）在这个来源登记时清掉。 */
-  async #dropChannelProposals(kind: string): Promise<void> {
-    const definition = this.#runtimes.get(kind)?.registration.definition;
-    if (!definition || !isChannelSource(definition)) return;
-    for (const [spaceId, state] of this.#spaces) {
-      if (!state.data.proposals.some(proposal => proposal.source === kind && proposal.status === "pending")) continue;
-      const data = { ...state.data, proposals: state.data.proposals.filter(proposal => proposal.source !== kind || proposal.status !== "pending") };
-      await this.#storage.writeSpace(spaceId, data); state.data = data;
-    }
-  }
-  /**
-   * V1-07 第 9 节的旧数据迁移，一次：各 Space 里没有 `managedBy`、带账号的订阅（= 旧的飞书、邮件、GitHub 订阅）全部删掉，
-   * 它们的待处理提议也删掉；账号原样保留（读出来时补了默认值，没选 Space = idle）。做完在全局状态里记 `channelsMigrated`，
-   * 下次启动不再做。先写各 Space 文件、最后写全局标记：中途失败只会重做一遍，重做是空操作。
-   * 启动时来源还没登记，分不出哪些来源是渠道，所以按「带账号」判断订阅；没有旧订阅可对的提议，等来源登记时清（`#dropChannelProposals`）。
-   */
-  async #migrateChannels(): Promise<void> {
-    if (this.#global.channelsMigrated) return;
-    const kinds = new Set<string>();
-    for (const [spaceId, state] of this.#spaces) {
-      const legacy = state.data.subscriptions.filter(subscription => subscription.account !== undefined && !subscription.managedBy);
-      if (!legacy.length) continue;
-      for (const subscription of legacy) {
-        kinds.add(subscription.source);
-        await this.#deleteSecret("subscription", subscription.id);
-        this.#subscriptionSpace.delete(subscription.id); this.#statuses.delete(subscription.id);
-      }
-      const gone = new Set(legacy.map(subscription => subscription.id));
-      const data = { ...state.data, subscriptions: state.data.subscriptions.filter(subscription => !gone.has(subscription.id)) };
-      await this.#storage.writeSpace(spaceId, data); state.data = data;
-    }
-    for (const [spaceId, state] of this.#spaces) {
-      if (!state.data.proposals.some(proposal => kinds.has(proposal.source) && proposal.status === "pending")) continue;
-      const data = { ...state.data, proposals: state.data.proposals.filter(proposal => !kinds.has(proposal.source) || proposal.status !== "pending") };
-      await this.#storage.writeSpace(spaceId, data); state.data = data;
-    }
-    const data: GlobalSubscriptions = { ...this.#global, channelsMigrated: true };
-    await this.#storage.writeGlobal(data); this.#global = data;
-  }
   #assertNotManaged(record: SubscriptionRecord): void {
     if (!record.managedBy) return;
     const channel = this.#global.accounts.find(account => account.id === record.managedBy);
@@ -446,7 +470,7 @@ export class Subscriptions implements SubscriptionService {
     return this.#mutate(async () => structuredClone((await this.#loadSpace(spaceId)).data.proposals)); // perf-allow: configuration CRUD or public snapshot; not a per-request journal clone
   }
   propose(spaceId: string, input: SubscriptionProposalInput): Promise<SubscriptionProposal> {
-    return this.#mutate(async () => {
+    return this.#configure(async () => {
       const state = await this.#loadSpace(spaceId); this.#active(state);
       const definition = this.#source(input.source).definition;
       if (isChannelSource(definition)) throw new SpaceServiceError("INVALID_ARGUMENT", this.#t("proposeChannel"));
@@ -465,7 +489,7 @@ export class Subscriptions implements SubscriptionService {
     });
   }
   decideProposal(spaceId: string, proposalId: string, decision: { decision: "reject" } | { decision: "approve"; subscription: SubscriptionInput }): Promise<SubscriptionSaved | null> {
-    return this.#mutate(async () => {
+    return this.#configure(async () => {
       const state = await this.#loadSpace(spaceId);
       const proposal = state.data.proposals.find(item => item.id === proposalId);
       if (!proposal) throw new SpaceServiceError("NOT_FOUND", "Subscription proposal does not exist");
@@ -492,33 +516,48 @@ export class Subscriptions implements SubscriptionService {
       this.#kick();
     });
   }
-  forgetSpace(spaceId: string): Promise<void> {
-    return this.#mutate(async () => {
+  async forgetSpace(spaceId: string): Promise<void> {
+    const forgotten = await this.serializeWrite(async () => {
       const state = await this.#loadSpace(spaceId);
-      // 渠道先去掉这个 Space：是默认 Space 就清空 `spaceId`，在 `routes` 里的几项删掉；再按渠道记录重算托管订阅。
-      const touched = this.#global.accounts.filter(account => account.spaceId === spaceId || Object.values(account.routes).includes(spaceId));
-      if (touched.length) {
-        const ids = new Set(touched.map(account => account.id));
-        const data: GlobalSubscriptions = {
-          ...this.#global,
-          accounts: this.#global.accounts.map(account => ids.has(account.id) ? withoutSpace(account, spaceId) : account),
-        };
-        await this.#storage.writeGlobal(data); this.#global = data;
-        for (const account of touched) await this.#syncChannel(account.id);
+      await this.options.secrets.transact(() => this.#mutate(async () => {
+        // 渠道先去掉这个 Space：是默认 Space 就清空 `spaceId`，在 `routes` 里的几项删掉；再按渠道记录重算托管订阅。
+        const touched = this.#global.accounts.filter(account => account.spaceId === spaceId || Object.values(account.routes).includes(spaceId));
+        if (touched.length) {
+          const ids = new Set(touched.map(account => account.id));
+          const data: GlobalSubscriptions = {
+            ...this.#global,
+            accounts: this.#global.accounts.map(account => ids.has(account.id) ? withoutSpace(account, spaceId) : account),
+          };
+          await this.#storage.writeGlobal(data); this.#global = data;
+          for (const account of touched) await this.#syncChannel(account.id);
+        }
+        for (const subscription of state.data.subscriptions) {
+          await this.#deleteSecret("subscription", subscription.id);
+          this.#subscriptionSpace.delete(subscription.id);
+          this.#statuses.delete(subscription.id);
+        }
+        await this.#storage.forgetSpace(spaceId);
+        // The transaction restores the old snapshot on abort. After publication even
+        // a failed unlink must leave restore with no subscriptions or proposals.
+        state.data = { schemaVersion: 1, archived: true, subscriptions: [], proposals: [] };
+        await this.#refresh();
+      }));
+      return state;
+    });
+
+    // No new deliveries can start for the archived, empty Space. Existing sends
+    // may need the subscription queue to persist their receipt before settling.
+    await Promise.allSettled([...this.#inFlight].filter(([key]) => (JSON.parse(key) as string[])[0] === spaceId).map(([, task]) => task));
+    await this.#mutate(async () => {
+      if (this.#spaces.get(spaceId) !== forgotten || !forgotten.data.archived) return;
+      try {
+        await forgotten.events.close();
+        await this.#storage.removeEvents(spaceId);
+        this.#observers.delete(spaceId);
+      } finally {
+        // A retry or restore must reopen the log, never reuse a closed writer.
+        this.#spaces.delete(spaceId);
       }
-      state.data.archived = true;
-      await this.#refresh();
-      for (const subscription of state.data.subscriptions) {
-        await this.#deleteSecret("subscription", subscription.id);
-        this.#subscriptionSpace.delete(subscription.id);
-        this.#statuses.delete(subscription.id);
-      }
-      // Drain deliveries that started before archive before closing/removing their log.
-      await Promise.allSettled([...this.#inFlight].filter(([key]) => (JSON.parse(key) as string[])[0] === spaceId).map(([, task]) => task));
-      await state.events.close();
-      await this.#storage.forgetSpace(spaceId);
-      this.#spaces.delete(spaceId);
-      this.#observers.delete(spaceId);
     });
   }
   observe(spaceId: string, listener: (change: SubscriptionChange) => void): Unsubscribe {
@@ -576,19 +615,13 @@ export class Subscriptions implements SubscriptionService {
       const source = this.#source(subscription.source);
       if (!subscription.enabled || !subscription.replyAllowed || !source.plugin.send) throw new SpaceServiceError("REPLY_NOT_ALLOWED", this.#t("replyNotAllowed"));
       if (!request.text.trim()) throw new SpaceServiceError("INVALID_ARGUMENT", this.#t("replyEmpty"));
-      if (entry.reply && entry.reply.text === request.text) return this.#replyResult(entry.reply);
+      if (entry.reply && entry.reply.text === request.text) return { entry, reply: entry.reply };
       if (entry.reply?.state === "pending") throw new SpaceServiceError("CONFLICT", this.#t("replyPending"));
       const reply: StoredReply = { id: `rpl_${randomUUID()}`, text: request.text, attempt: 0, state: "pending" };
       await this.#appendReply(request.spaceId, state, entry, reply);
       this.#kick();
-      return this.#replyResult(reply);
-    }).then(async result => {
-      // Attempt the initial send immediately, but never wait through the retry delays.
-      await this.flushPending();
-      const state = this.#spaces.get(request.spaceId);
-      const entry = state?.events.entries.get(request.eventId);
-      return entry?.reply?.id === result.replyId ? this.#replyResult(entry.reply) : result;
-    });
+      return { entry, reply };
+    }).then(({ entry, reply }) => this.#sentResult(entry, reply));
   }
 
   /**
@@ -611,12 +644,15 @@ export class Subscriptions implements SubscriptionService {
       const next: StoredReply = { ...kept, attempt: 0, state: "pending" };
       await this.#appendReply(request.spaceId, state, entry, next);
       this.#kick();
-      return this.#replyResult(next);
-    }).then(async result => {
-      await this.flushPending();
-      const entry = this.#spaces.get(request.spaceId)?.events.entries.get(request.eventId);
-      return entry?.reply?.id === result.replyId ? this.#replyResult(entry.reply) : result;
-    });
+      return { entry, reply: next };
+    }).then(({ entry, reply }) => this.#sentResult(entry, reply));
+  }
+
+  async #sentResult(entry: EventEntry, reply: StoredReply): Promise<ReplyExternalResult> {
+    // The Space can be removed while another delivery drains. Keep this one
+    // entry, which receives the durable result, without looking up the Space again.
+    await this.flushPending();
+    return this.#replyResult(entry.reply?.id === reply.id ? entry.reply : reply);
   }
 
   /** Explicit drain is also used by integration tests and Host recovery. Timers call the same path. */
@@ -722,7 +758,43 @@ export class Subscriptions implements SubscriptionService {
     }
   }
 
+  // A key of the form <name>:<subscription id> belongs to that subscription.
+  // Account cursors, reply receipts and source-wide settings have other lifetimes.
+  #orphanedCursor(key: string): boolean {
+    const id = /^[^:]+:(sub_[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/.exec(key)?.[1];
+    return id !== undefined && !this.#subscriptionSpace.has(id);
+  }
+
+  async #pruneCursors(): Promise<void> {
+    const next = { ...this.#cursors };
+    let changed = false;
+    for (const [kind, entries] of Object.entries(this.#cursors)) {
+      const stale = Object.keys(entries).filter(key => this.#orphanedCursor(key));
+      if (!stale.length) continue;
+      changed = true;
+      next[kind] = { ...entries };
+      for (const key of stale) delete next[kind][key];
+    }
+    if (!changed) return;
+    await this.#storage.writeCursors(next);
+    this.#cursors = next;
+  }
+
   async #refresh(): Promise<void> {
+    const transaction = this.#writing.getStore();
+    if (transaction?.active) { transaction.refresh = true; return; }
+    // The settings writer has already published. Each follow-up is retried from
+    // the authoritative configuration on the next refresh, including at startup.
+    await this.#refreshSources().catch(() => this.#diagnose("Subscription source refresh failed"));
+    await this.#pruneCursors().catch(() => this.#diagnose("Subscription cursor cleanup failed"));
+  }
+
+  #diagnose(message: string): void {
+    // Never forward credentials, paths or raw source errors to the logger.
+    try { this.options.onError?.(message); } catch { /* Logging cannot undo a committed write. */ }
+  }
+
+  async #refreshSources(): Promise<void> {
     for (const [kind, runtime] of this.#runtimes) {
       const subscriptions: SourceConfiguration["subscriptions"][number][] = [];
       const accounts = new Map<string, SourceRuntimeAccount>();
@@ -765,6 +837,9 @@ export class Subscriptions implements SubscriptionService {
     this.#statuses.set(id, next); this.#emit(spaceId, { type: "status", subscriptionId: id, status: structuredClone(next) }); // perf-allow: configuration CRUD or public snapshot; not a per-request journal clone
   }
   #emit(spaceId: string, change: SubscriptionChange): void {
+    this.options.secrets.afterCommit(() => this.#notify(spaceId, change));
+  }
+  #notify(spaceId: string, change: SubscriptionChange) {
     for (const listener of this.#observers.get(spaceId) ?? []) { try { listener(structuredClone(change)); } catch { /* Observers cannot invalidate durable writes. */ } } // perf-allow: copy one event or notification only; independent of journal length
   }
   #view(record: SpaceSubscriptions["subscriptions"][number]): SubscriptionView {
@@ -873,10 +948,6 @@ export class Subscriptions implements SubscriptionService {
 
 /** 有账号字段的来源就是渠道（V1-07 第 2 节），不另设标记。 */
 function isChannelSource(definition: SourceDefinition): boolean { return definition.configSchema.account.length > 0; }
-/** 旧账号记录没有 `routes`、`filter`、`replyAllowed`：读出来补默认值（没选 Space、不分流、允许回复）。 */
-function normalizeAccount(account: SourceAccount): SourceAccount {
-  return { ...account, routes: account.routes ?? {}, filter: account.filter ?? {}, replyAllowed: account.replyAllowed ?? true };
-}
 /** Space 被删：是默认 Space 就清空 `spaceId`，在 `routes` 里的项删掉。 */
 function withoutSpace(account: SourceAccount, spaceId: string): SourceAccount {
   const { spaceId: current, ...rest } = account;

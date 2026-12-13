@@ -27,8 +27,10 @@ import { manifest as pluginManagerManifest } from "@actspace/plugin-manager/mani
 import { manifest as harnessEngineerManifest, promptManifest as harnessEngineerPromptManifest } from "@actspace/harness-engineer/manifest";
 import { manifest as harnessEvaluationManifest } from "@actspace/harness-evaluation/manifest";
 import { manifest as statsReadModelManifest, toolManifest as statsQueryManifest } from "@actspace/stats-read-model/manifest";
+import { manifest as workspaceManifest } from "@actspace/workspace/manifest";
+import { manifest as connectionsManifest } from "@actspace/connections/manifest";
+import { manifest as settingsManifest } from "@actspace/settings/manifest";
 import { manifest as agentHostManifest } from "@actspace/agent-host/manifest";
-import { manifest as desktopAppManifest } from "@actspace/desktop-app/manifest";
 import { manifest as headlessManifest } from "@actspace/headless/manifest";
 import { manifest as imageGenerationManifest } from "@actspace/tool-image-generation/manifest";
 import { manifest as imageInspectionManifest } from "@actspace/tool-image-inspection/manifest";
@@ -101,7 +103,7 @@ export type PluginCatalogEntry = {
    * The main Agent form does not count them as missing.
    */
   readonly optionalTools?: readonly string[];
-  /** The entry registers tools at run time (the remote hand's proxy tools): the main Agent form lets all of them through. */
+  /** The entry registers tools at run time (e.g. Space member tools): the main Agent form lets all of them through. */
   readonly dynamicTools?: true;
 };
 
@@ -116,6 +118,9 @@ const harness = ["harness"] as const;
  */
 export const PLUGIN_CATALOG: readonly PluginCatalogEntry[] = Object.freeze([
   { id: "actspace-runtime", manifest: runtimeManifest, module: "@actspace/runtime/cordis", loaders: host, directory: "core" },
+  { id: "settings", manifest: settingsManifest, module: "@actspace/settings/plugin", loaders: host, directory: "settings" },
+  { id: "connections", manifest: connectionsManifest, module: "@actspace/connections/plugin", loaders: host, directory: "connections" },
+  { id: "workspace", manifest: workspaceManifest, module: "@actspace/workspace/plugin", loaders: host, directory: "workspace" },
   { id: "session-journal", manifest: sessionJournalManifest, module: "@actspace/session-journal/plugin", loaders: host, codec: "@actspace/session-journal/codec", directory: "session" },
   { id: "session-persistence", manifest: sessionPersistenceManifest, module: "@actspace/session-persistence/plugin", loaders: host, directory: "session" },
   { id: "session-jsonl", manifest: sessionJsonlManifest, module: "@actspace/session-persistence-jsonl/plugin", loaders: host, directory: "session" },
@@ -135,7 +140,6 @@ export const PLUGIN_CATALOG: readonly PluginCatalogEntry[] = Object.freeze([
   { id: "hand-service", manifest: handServiceManifest, module: "@actspace/hand-service/plugin", loaders: host, directory: "hand" },
   { id: "headless-runner", manifest: headlessManifest, module: "@actspace/headless/plugin", loaders: host, directory: "host" },
   { id: "agent-host", manifest: agentHostManifest, module: "@actspace/agent-host/plugin", loaders: host, directory: "host" },
-  { id: "desktop-app", manifest: desktopAppManifest, module: "@actspace/desktop-app/plugin", loaders: host, directory: "host" },
   { id: "english-learning", manifest: englishLearningManifest, module: "@actspace/english-learning/plugin", loaders: host, directory: "english-learning" },
   { id: "side-chat", manifest: sideChatManifest, module: "@actspace/side-chat/plugin", loaders: harness, directory: "side-chat" },
   { id: "session-transcript", manifest: sessionTranscriptManifest, module: "@actspace/session-transcript/plugin", loaders: host, directory: "session" },
@@ -174,7 +178,7 @@ export const PLUGIN_CATALOG: readonly PluginCatalogEntry[] = Object.freeze([
   { id: "filesystem-write", manifest: fsWriteManifest, module: "@actspace/tool-fs-write/plugin", loaders: harness, directory: "fs", admitOnHost: true },
   { id: "web-tools", manifest: webManifest, module: "@actspace/tool-web/plugin", loaders: harness, directory: "web", admitOnHost: true, optionalTools: ["web_search"] },
   { id: "deep-search", manifest: deepSearchManifest, module: "@actspace/tool-deep-search/plugin", loaders: harness, directory: "web", admitOnHost: true },
-  { id: "remote-hand", manifest: remoteHandManifest, module: "@actspace/tool-remote-hand/plugin", loaders: harness, directory: "hand", dynamicTools: true },
+  { id: "remote-hand", manifest: remoteHandManifest, module: "@actspace/tool-remote-hand/plugin", loaders: harness, directory: "hand", handExcluded: true, admitOnHost: true },
   { id: "image-generation", manifest: imageGenerationManifest, module: "@actspace/tool-image-generation/plugin", loaders: harness, directory: "image", admitOnHost: true },
   { id: "shell-tools", manifest: shellManifest, module: "@actspace/tool-shell/plugin", loaders: harness, directory: "shell", admitOnHost: true },
   { id: "image-inspection", manifest: imageInspectionManifest, module: "@actspace/tool-image-inspection/plugin", loaders: harness, directory: "image", admitOnHost: true },
@@ -187,9 +191,9 @@ export const PLUGIN_CATALOG: readonly PluginCatalogEntry[] = Object.freeze([
   { id: "subagent-claude-code", manifest: subagentClaudeCodeManifest, module: "@actspace/subagent-claude-code/plugin", loaders: harness, directory: "subagent" },
   { id: "stats-query", manifest: statsQueryManifest, module: "@actspace/stats-read-model/tools", loaders: harness, directory: "stats", handExcluded: true },
   { id: "plugin-manager", manifest: pluginManagerManifest, module: "@actspace/plugin-manager/plugin", loaders: harness, directory: "harness-evolution", handExcluded: true },
-  // 服务器的 Host 给了 `actspace.host.space-remote` 端口时，这个插件只登记 `session_history`，Space 的工具由 `space-remote` 给，所以别的都算可选。
-  { id: "space-tools", manifest: spaceToolsManifest, module: "@actspace/tool-space/plugin", loaders: harness, directory: "space", handExcluded: true, optionalTools: (spaceToolsManifest.contributions.tools ?? []).filter(name => name !== "session_history") },
-  // 服务器上的 Space 成员工具：只在服务器的 Host 给了 `actspace.host.space-remote` 端口时登记，桌面端什么也不做。
+  // 工具名只由 space-tools 登记，会话归属决定可见性和使用本地或来访执行器。
+  { id: "space-tools", manifest: spaceToolsManifest, module: "@actspace/tool-space/plugin", loaders: harness, directory: "space", handExcluded: true },
+  // 来访执行器独立打包。没有反向端口时仍提供空表和空上下文源。
   { id: "space-remote", manifest: spaceRemoteManifest, module: "@actspace/tool-space-remote/plugin", loaders: harness, directory: "server-agent", handExcluded: true, dynamicTools: true },
   { id: "agent-factory", manifest: agentFactoryManifest, module: "@actspace/runtime/agent-factory", loaders: harness, directory: "core" },
 ]);
@@ -199,6 +203,7 @@ export const PLUGIN_PACKAGES_OUTSIDE_DEFAULT: readonly { readonly package: strin
   { package: "@actspace/agent-loop", reason: "只在 CLI 装配（apps/cli/cordis.yml）里加载" },
   { package: "@actspace/agent-service", reason: "Codec 由基础 Bundle 准入，行为由应用直接调用" },
   { package: "@actspace/harness-control", reason: "Agent 运行时当库用，直接调用" },
+  { package: "@actspace/host-methods", reason: "全局插件登记 Host 协议方法的类型和辅助函数" },
   { package: "@actspace/scope", reason: "只提供作用域类，由 Agent 注册表等包直接引用" },
   { package: "@actspace/subagent", reason: "子智能体管理器与工具定义，由运行时创建、tool-subagent 注册" },
   { package: "@actspace/llm-pi-ai", reason: "模型适配库，由桌面端和远程 Host 直接构造适配器，运行时只重新导出" },
@@ -254,7 +259,7 @@ export const SEED_DISABLED_HARNESS_ENTRIES: readonly string[] = Object.freeze([
   "todo-projection", "side-chat", "harness-engineer-prompt",
 ]);
 /** Host rows the seed leaves out (`disabledHostEntries`): on a CLI Host they sleep or have no effect, so switching them off only loads less. */
-export const SEED_DISABLED_HOST_ENTRIES: readonly string[] = Object.freeze(["english-learning", "desktop-app", "headless-runner", "harness-evaluation", "harness-engineer"]);
+export const SEED_DISABLED_HOST_ENTRIES: readonly string[] = Object.freeze(["english-learning", "headless-runner", "harness-evaluation", "harness-engineer"]);
 
 /** `disabledPlugins` for the seed, with the entries the server's `plugins.enable` / `plugins.disable` add or remove. */
 export function seedDisabledPlugins(overrides: { readonly enable?: readonly string[]; readonly disable?: readonly string[] } = {}): readonly string[] {

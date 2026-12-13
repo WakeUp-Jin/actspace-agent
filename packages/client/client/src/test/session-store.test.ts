@@ -31,6 +31,21 @@ function page(sessionId: string, revision: number, fromSeq: number, pageThrough:
 }
 
 describe("ClientSessionStore", () => {
+  it("updates the full saved model selection, retains omissions and honors explicit null", () => {
+    const store = new ClientSessionStore();
+    const initial = envelope("s", 0, null);
+    const high = { model: "a/one", connectionId: "a", thinkingEnabled: true, reasoningEffort: "high" } as const;
+    const low = { model: "b/two", connectionId: "b", thinkingEnabled: true, reasoningEffort: "low" } as const;
+    store.applyEnvelope({ ...initial, snapshot: { ...initial.snapshot, modelSelection: high }, values: { modelSelection: high } });
+    const choices = [low, undefined, { model: low.model, connectionId: low.connectionId, thinkingEnabled: false }, null];
+    for (const [i, selection] of choices.entries()) {
+      const seq = i + 1;
+      const event = selection === undefined ? journalEvent(seq) : { ...journalEvent(seq), type: "session/model-set", data: { selection } };
+      expect(store.applyJournalUpdate({ sessionId: "s", throughJournalSeq: seq, event, values: selection === undefined ? {} : { modelSelection: selection } })).toBe(true);
+      expect(store.get("s").snapshot?.modelSelection).toEqual(selection === undefined ? low : selection);
+    }
+  });
+
   it("replaces a rewound Session wholesale on the next envelope, ignoring stale reads and Journal updates in between", () => {
     const store = new ClientSessionStore();
     store.select("s");
@@ -183,6 +198,18 @@ describe("ClientSessionStore", () => {
     expect(store.get("session-empty").projectionValues.metadata).toMatchObject({ title: "Empty" });
     expect(store.get("session-empty").projectionRevisions.metadata).toBe(-1);
   });
+});
+
+it("requests an authoritative snapshot when recovery commits buffered tool results", () => {
+  const store = new ClientSessionStore();
+  store.applyEnvelope(envelope("s", -1, null));
+  const apply = (seq: number, type: string) => store.applyJournalUpdate({ sessionId: "s", throughJournalSeq: seq, values: {},
+    event: { ...journalEvent(seq), type, data: { repairId: "r", callId: "c", outcome: "not-started" } } });
+  expect(apply(0, "recovery/start")).toBe(true);
+  expect(apply(1, "tool/recovery-outcome")).toBe(true);
+  expect(apply(2, "turn/end")).toBe(true);
+  expect(apply(3, "recovery/committed")).toBe(false);
+  expect(store.get("s").snapshot?.throughJournalSeq).toBe(2);
 });
 
 it("accepts message surfaces after recovery/committed", () => {

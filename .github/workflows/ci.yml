@@ -140,9 +140,9 @@ jobs:
       - name: Build workspace dependencies
         run: pnpm build:deps
 
-      # test:agent-host:process 等直接 spawn apps/cli/dist/cli.js，依赖已由 build:deps 产出，这里只编 CLI 自己。
-      - name: Build Agent CLI
-        run: pnpm --filter @actspace/agent-cli build
+      # build:deps 已编出 CLI。转发和 Space 重启测试还会直接导入 dist-electron/main 下的模块。
+      - name: Build Electron main and preload
+        run: pnpm --filter @actspace/desktop build:electron
 
       - name: Test
         run: pnpm test:scripts

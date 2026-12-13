@@ -1,10 +1,11 @@
 import { useMemo } from "react";
-import { hostIdOfServerAgent, type AgentRecord } from "@actspace/shared";
+import { hostIdOfServerAgent, type AgentRecord, type SpaceMemberView } from "@actspace/shared";
 import { useHandViews } from "../../../target/hand-directory";
-import { useHostDirectory, type HostDirectorySnapshot } from "../../../target/host-directory";
+import { defaultModelName, useHostDirectory, type HostDirectorySnapshot } from "../../../target/host-directory";
 
-// 连上的服务器在名册里的 Agent（`origin: "server"`，id `agt_srv_<hostId>`）：id 固定，界面按 id 就能认出。
-// 角色、模型、连接状态来自设置里的服务器（`host-directory`、`hand-directory`），名册记录本身只有名字和 `server.hostId`。
+// 连上的服务器在名册里的 Agent（`origin: "server"`，id 由 `serverAgentId(hostId, agentId)` 生成）：id 固定，界面按 id 就能认出是哪台服务器、哪个实例。
+// 角色、模型、连接状态来自设置里的服务器（`host-directory`、`hand-directory`），名册记录本身只有名字和 `server.hostId`；
+// 成员在 Space 里的连接状态以服务按绑定报的 `member.remote.connection` 为准，没报过才按服务器列表。
 
 export function isServerAgent(record: Pick<AgentRecord, "id"> & { readonly origin?: AgentRecord["origin"] } | null | undefined): boolean {
   return record != null && (record.origin === "server" || hostIdOfServerAgent(record.id) !== null);
@@ -17,9 +18,11 @@ export type ServerAgentRole = "agent" | "hand";
 
 export type ServerAgentView = {
   readonly hostId: string;
+  /** 设置里这台服务器的名字；设置里没有（已移除、还没读到）时是 null。 */
+  readonly hostName: string | null;
   /** 配了模型是 Agent，没配是手；还没读到时是 null。 */
   readonly role: ServerAgentRole | null;
-  /** 服务器上配的模型名；手和还没读到时是 null。 */
+  /** 服务器默认绑定的模型名；手和还没读到时是 null。 */
   readonly model: string | null;
   /** 手的工具数；还没读到清单时是 null。 */
   readonly toolCount: number | null;
@@ -43,11 +46,20 @@ export function useServerAgentView(record: { readonly id: string } | null | unde
     const description = descriptions[hostId];
     const view = views.find((item) => item.hostId === hostId);
     const role: ServerAgentRole | null = description?.role ?? view?.role ?? null;
-    const described = description?.models.find((model) => model.id === description.defaultModel)?.name ?? (description?.defaultModel || null);
-    const model = role === "hand" ? null : described ?? view?.firstModel ?? null;
+    // 当前模型就是服务的默认绑定；没读到时是 null（显示「…」），不拿手视图列表的第一项顶替。
+    const model = role === "hand" ? null : defaultModelName(description);
     const state: ServerAgentState = !host ? (loaded ? "removed" : "connected") : host.state === "connected" ? "connected" : "offline";
-    return { hostId, role, model, toolCount: view ? view.tools.length : null, state };
+    return { hostId, hostName: host?.name ?? null, role, model, toolCount: view ? view.tools.length : null, state };
   }, [hosts, descriptions, loaded, views, hostId]);
+}
+
+const STATE_OF_CONNECTION = { online: "connected", offline: "offline", removed: "removed" } as const satisfies Record<NonNullable<SpaceMemberView["remote"]>["connection"], ServerAgentState>;
+
+/** Space 里的服务器成员：服务器信息同 `useServerAgentView`，连接状态改用服务按绑定报的（它还会标出「服务器已删除这个实例」）。 */
+export function useServerMemberView(member: Pick<SpaceMemberView, "agentId" | "remote">): ServerAgentView {
+  const view = useServerAgentView({ id: member.agentId });
+  const connection = member.remote?.connection;
+  return useMemo(() => (connection ? { ...view, state: STATE_OF_CONNECTION[connection] } : view), [view, connection]);
 }
 
 /** 卡片、选择器里服务器 Agent 的模型标签：Agent 写服务器上的模型名，手写「手」。 */

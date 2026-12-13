@@ -20,7 +20,9 @@ const files = readdirSync(join(repoRoot, "scripts", "test"))
 const ordered = [...SLOW_FIRST.filter((name) => files.includes(name)), ...files.filter((name) => !SLOW_FIRST.includes(name))];
 
 // 睡眠中的两个文件不占 CPU，所以 4 核及以下也给 4 个并发槽；核更多时沿用 node 的默认值（核数 - 1）。
-const concurrency = Math.max(4, availableParallelism() - 1);
+// Multiple service builds can share a machine. Limit parallel processes without changing coverage or timeouts.
+const limit = Number(process.env.ACTSPACE_SCRIPT_TEST_CONCURRENCY);
+const concurrency = Number.isSafeInteger(limit) && limit > 0 ? limit : Math.max(4, availableParallelism() - 1);
 const result = spawnSync(
   process.execPath,
   ["--test", `--test-concurrency=${concurrency}`, ...ordered.map((name) => join("scripts", "test", name))],
