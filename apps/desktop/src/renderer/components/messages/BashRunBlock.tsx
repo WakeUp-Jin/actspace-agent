@@ -340,6 +340,8 @@ function BashApprovalBlock({
 
   // 脚本命令的摘要写「运行 Python 脚本（12 行）」而不是命令名列表；正文用代码块代替整段 shell。
   const heads = script ? scriptSummary(script, "运行 ") : getShellCommandHeads(message.command).join(", ");
+  // 和成员托盘、执行结果同一个口径：通用确认句不显示，有具体执行目的才显示。
+  const justification = getApprovalReasonNotes(message.justification).join("\n");
   return (
     <ApprovalCard
       serverName={decision.serverName} serverTool={decision.serverTool}
@@ -390,7 +392,7 @@ function BashApprovalBlock({
           <ScriptSourceBlock script={script} source={script.source} />
         </div>
       ) : null}
-      {message.justification ? <p className={BASH_APPROVAL_JUSTIFICATION_CLASS}>{message.justification}</p> : null}
+      {justification ? <p className={BASH_APPROVAL_JUSTIFICATION_CLASS}>{justification}</p> : null}
     </ApprovalCard>
   );
 }

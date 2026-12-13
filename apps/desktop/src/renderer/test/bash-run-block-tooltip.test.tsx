@@ -347,6 +347,27 @@ describe("BashRunBlock tooltips", () => {
     }
   });
 
+  it("hides the generic confirmation sentence in the justification, keeps a concrete purpose", () => {
+    const pending = {
+      id: "bash-approval-generic",
+      kind: "bash" as const,
+      createdAt: "2026-06-02T00:00:00.000Z",
+      title: "Bash",
+      intent: "核对远程落点",
+      status: "pending" as const,
+      command: "printf R3-VERIFY",
+      justification: "Allow Bash to run this command once?",
+      approvalRequestId: "approval-generic",
+    };
+    const { unmount } = renderBash(pending);
+    expect(document.querySelector(".bash-approval-justification")).toBeNull();
+    expect(screen.queryByText(/Allow Bash to run/)).toBeNull();
+    unmount();
+    renderBash({ ...pending, justification: "Allow Bash to run this command once?\nPushing over HTTPS needs the keychain." });
+    expect(document.querySelector(".bash-approval-justification")).toHaveTextContent("Pushing over HTTPS needs the keychain.");
+    expect(screen.queryByText(/Allow Bash to run/)).toBeNull();
+  });
+
   it("keeps the Bash approval actionable when the bridge rejects the decision", async () => {
     const submitApproval = vi.fn(async () => ({ ok: false, reason: "expired" }));
     overrideBridge({ "approvals.submit": submitApproval });
