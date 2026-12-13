@@ -205,6 +205,7 @@ export class ClientSessionStore {
     const tools = update.tool ? withToolUpdated(snapshot.tools, update.tool) : snapshot.tools;
     const nextSnapshot = { ...snapshot, throughJournalSeq: event.seq, updatedAt: event.time, messages, tools,
       metadata: (values.metadata ?? snapshot.metadata) as RuntimeSessionSnapshot["metadata"],
+      ...(update.values.modelSelection === undefined ? {} : { modelSelection: update.values.modelSelection as RuntimeSessionSnapshot["modelSelection"] }),
       todos: (values.todos ?? snapshot.todos) as RuntimeSessionSnapshot["todos"],
       usage: (values.providerUsage ?? snapshot.usage) as RuntimeSessionSnapshot["usage"],
       activity: (values.sessionStats ?? snapshot.activity) as RuntimeSessionSnapshot["activity"],
