@@ -161,7 +161,8 @@ function EnvironmentBadge({
   notExecuted,
   status,
 }: Pick<BashMessage, "sandboxed" | "notExecuted" | "status">) {
-  if (notExecuted) {
+  // 恢复出来的「没派发」摘要已经写了「未执行」，不再重复标签。
+  if (notExecuted && status !== "not-started") {
     return <span className={BASH_NOT_EXECUTED_BADGE_CLASS}>未执行</span>;
   }
   if (sandboxed === undefined || status !== "running") return null;
@@ -428,6 +429,11 @@ function getExecutionSummary(message: BashMessage): string {
   switch (message.status) {
     case "running":
       return "Running";
+    // 服务重启后恢复出来的两种状态：没派发不是失败，派发了但没拿到结果要明说未知，都不说「已运行」。
+    case "not-started":
+      return "未执行";
+    case "outcome-unknown":
+      return "结果未知";
     case "failed":
       return "Failed";
     case "denied":

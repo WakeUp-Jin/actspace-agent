@@ -148,7 +148,7 @@ export function getToolLogLineClass(status: ToolLogStatus, className?: string) {
 export function getToolFailureLabel(status: ToolLogStatus): string | undefined {
   return status === "failed" || status === "denied" || status === "aborted"
     ? status
-    : status === "outcome-unknown" ? "outcome unknown" : undefined;
+    : status === "outcome-unknown" ? "结果未知" : undefined;
 }
 
 function getToolLogLineTextClass(status: ToolLogStatus) {

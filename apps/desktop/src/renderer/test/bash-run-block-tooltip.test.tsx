@@ -154,6 +154,30 @@ describe("BashRunBlock tooltips", () => {
     },
   );
 
+  it.each([
+    ["not-started", "未执行", true],
+    ["outcome-unknown", "结果未知", false],
+  ] as const)("labels a recovered %s command in Chinese, neither failed nor ran", async (status, label, notExecuted) => {
+    renderBash({
+      id: `bash-recovered-${status}`,
+      kind: "bash",
+      createdAt: "2026-07-04T00:00:00.000Z",
+      title: "Bash command",
+      status,
+      command: "printf LIMIT-3",
+      reason: status === "not-started" ? "未执行" : "已开始，结果未知",
+      ...(notExecuted ? { notExecuted } : {}),
+    });
+    const toggle = screen.getByRole("button", { name: new RegExp(`^${label}`) });
+    expect(toggle).not.toHaveClass("text-on-danger");
+    expect(document.body).not.toHaveTextContent(/Failed|Ran\b|Cancelled|Denied/);
+    // 摘要已写明，不再叠一个「未执行」标签。
+    expect(screen.getAllByText(label)).toHaveLength(1);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(toggle);
+    expect(screen.getByText(/已开始，结果未知|# 未执行/)).toBeInTheDocument();
+  });
+
   it("keeps the trailing chevron in the same slot when the shield disappears", () => {
     const base = {
       id: "bash-sbx-layout",
