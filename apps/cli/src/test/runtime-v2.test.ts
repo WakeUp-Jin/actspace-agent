@@ -2,16 +2,18 @@ import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+// Load the real Host and Runtime once during collection, outside the first test's timeout.
+import { HostAdmin } from "@actspace/agent-host";
+import * as runtime from "@actspace/runtime";
 import { setRuntimeLoaderForTest } from "../runtime-v2/loader";
 import { runCommand } from "../runtime-v2/run";
 
-beforeEach(() => { setRuntimeLoaderForTest(() => import("@actspace/runtime")); });
+beforeEach(() => { setRuntimeLoaderForTest(async () => runtime); });
 afterEach(() => { setRuntimeLoaderForTest(); });
 
 describe("Runtime v2 CLI candidate", () => {
   it("reports a skipped bundle without logging the plugin exception or multiline names", async () => {
     const root = await mkdtemp(join(tmpdir(), "actspace-cli-skip-"));
-    const runtime = await import("@actspace/runtime");
     setRuntimeLoaderForTest(async () => ({
       ...runtime,
       async launchApprovedReadOnly({ onSkip }) {
@@ -31,8 +33,6 @@ describe("Runtime v2 CLI candidate", () => {
 
   it.each(["startup", "shutdown"])("keeps persistent ownership after incomplete %s cleanup", async stage => {
     const root = await mkdtemp(join(tmpdir(), "actspace-cli-cleanup-"));
-    const runtime = await import("@actspace/runtime");
-    const { HostAdmin } = await import("@actspace/agent-host");
     const cleanup = new Error("fixture cleanup failed");
     const invalid = Object.assign(new Error("fixture invalid"), { code: "HARNESS_SELECTION_INVALID" });
     setRuntimeLoaderForTest(async () => ({
@@ -121,7 +121,6 @@ describe("Runtime v2 CLI candidate", () => {
 });
 
 it.each([{ persist: true }, { resume: "existing" }])("refuses %j before touching a session in a running Host directory", async mode => {
-  const { HostAdmin } = await import("@actspace/agent-host");
   const dataDir = await mkdtemp(join(tmpdir(), "actspace-owned-"));
   const admin = new HostAdmin(dataDir, async () => null);
   await admin.open();

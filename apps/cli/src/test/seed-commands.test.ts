@@ -2,6 +2,8 @@ import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+// Keep the Host's cold import out of whichever command test runs first.
+import * as agentHost from "@actspace/agent-host";
 import { parseConnectionCode } from "@actspace/shared/host-protocol";
 import { parseCliArgs, SEED_COMMANDS, usage } from "../args";
 import { runSeedCommand, type SeedCommandIo } from "../runtime-v2/seed-command";
@@ -9,7 +11,7 @@ import {
   connectionAddress, defaultHostConfigPath, defaultWorkspacePath, isPrivateAddress, publicAddressWarning, seedHostConfig,
 } from "../runtime-v2/seed-home";
 async function projection(root: string) {
-  const { ServiceSettings, modelConfig } = await import("@actspace/agent-host");
+  const { ServiceSettings, modelConfig } = agentHost;
   const store = await ServiceSettings.readOnly(root);
   try { return modelConfig(store.current); } finally { await store.dispose(); }
 }
@@ -20,7 +22,7 @@ async function home(): Promise<string> { const root = await mkdtemp(join(tmpdir(
 
 function io(root: string, overrides: Partial<SeedCommandIo> & { stdin?: string } = {}) {
   const out: string[] = [];
-  const target: SeedCommandIo = { stdout: text => { out.push(text); }, stderr: text => { out.push(text); }, readStdin: async () => overrides.stdin ?? "", env: { ACTSPACE_HOME: root, ...overrides.env }, loadHost: () => import("@actspace/agent-host"), ...(overrides.route ? { route: overrides.route } : {}) };
+  const target: SeedCommandIo = { stdout: text => { out.push(text); }, stderr: text => { out.push(text); }, readStdin: async () => overrides.stdin ?? "", env: { ACTSPACE_HOME: root, ...overrides.env }, loadHost: async () => agentHost, ...(overrides.route ? { route: overrides.route } : {}) };
   return { target, text: () => out.join("") };
 }
 
@@ -75,7 +77,7 @@ describe("server commands", () => {
   it("prints a connection code from the running server and warns about a public address", async () => {
     const root = await home();
     await writeFile(join(root, "host.json"), JSON.stringify({ ...seedHostConfig({ workspace: root, server: true }) }));
-    const { HostAdmin } = await import("@actspace/agent-host");
+    const { HostAdmin } = agentHost;
     const requests: string[] = [];
     const endpoint = { address: "0.0.0.0", port: 4317 };
     const admin = new HostAdmin(root, async request => {
@@ -209,7 +211,7 @@ describe("pair --ssh-alias", () => {
     const shown = io(root, {route:async () => undefined});
     const calls: string[] = [];
     shown.target.loadHost = async () => ({
-      ...await import("@actspace/agent-host"),
+      ...agentHost,
       requestHostAdmin: async (_root, command) => { calls.push(command); return {endpoint, code:"K7QDM2XP"}; },
     });
     await expect(runSeedCommand(["pair", ...args], shown.target)).rejects.toThrow(message);
@@ -220,7 +222,7 @@ describe("pair --ssh-alias", () => {
     const root = await home();
     const config = { ...seedHostConfig({ workspace: root }), dataRoot: root, listen: { address: "0.0.0.0", port: 0 } };
     await writeFile(join(root, "host.json"), JSON.stringify(config));
-    const { bootstrapHost, readHostConfig } = await import("@actspace/agent-host");
+    const { bootstrapHost, readHostConfig } = agentHost;
     const host = await bootstrapHost(await readHostConfig(join(root, "host.json"), "manual"), {
       log() {}, bootRuntime: async () => { throw new Error("offline"); },
     });
@@ -240,7 +242,7 @@ describe("pair --ssh-alias", () => {
   it("prints the direct code and the SSH tunnel code on two lines that share one pairing code", async () => {
     const root = await home();
     await writeFile(join(root, "host.json"), JSON.stringify(seedHostConfig({ workspace: root })));
-    const { HostAdmin } = await import("@actspace/agent-host");
+    const { HostAdmin } = agentHost;
     let pairs = 0;
     const admin = new HostAdmin(root, async request => { if (request.command === "pair") pairs++; return { code: "K7QDM2XP", endpoint: { address: "0.0.0.0", port: 4317 }, expiresAt: Date.now() + 600_000 }; });
     await admin.open(); admin.start();
