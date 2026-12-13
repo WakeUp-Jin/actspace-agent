@@ -2,7 +2,7 @@ import { createSocket } from "node:dgram";
 import { mkdir, writeFile } from "node:fs/promises";
 import { homedir, networkInterfaces } from "node:os";
 import { isIP } from "node:net";
-import { dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { resolveRuntimeDataRoot } from "./data-root";
 
 export const HOST_CONFIG_FILE = "host.json";
@@ -17,6 +17,11 @@ export function defaultHostConfigPath(env: NodeJS.ProcessEnv = process.env): str
  * such a hole, so a home-directory workspace would make every command fail.
  */
 export function defaultWorkspacePath(home: string = homedir()): string { return join(home, "workspace"); }
+/** 桌面端首次启动时的默认工作目录：数据目录旁边的同名目录加 `-workspace`（`~/.actspace-dev` → `~/.actspace-dev-workspace`）。 */
+export function desktopWorkspacePath(configPath: string): string {
+  const dataDir = dirname(configPath);
+  return resolve(dataDir, "..", "." + basename(dataDir).replace(/^\.+/, "") + "-workspace");
+}
 
 export function seedHostConfig(options: { workspace?: string; server?: boolean } = {}) {
   return {

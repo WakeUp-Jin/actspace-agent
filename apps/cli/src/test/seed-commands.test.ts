@@ -8,7 +8,7 @@ import { parseConnectionCode } from "@actspace/shared/host-protocol";
 import { parseCliArgs, SEED_COMMANDS, usage } from "../args";
 import { runSeedCommand, type SeedCommandIo } from "../runtime-v2/seed-command";
 import {
-  connectionAddress, defaultHostConfigPath, defaultWorkspacePath, isPrivateAddress, publicAddressWarning, seedHostConfig,
+  connectionAddress, defaultHostConfigPath, defaultWorkspacePath, desktopWorkspacePath, isPrivateAddress, publicAddressWarning, seedHostConfig,
 } from "../runtime-v2/seed-home";
 async function projection(root: string) {
   const { ServiceSettings, modelConfig } = agentHost;
@@ -36,6 +36,12 @@ describe("seed home", () => {
     expect(defaultWorkspacePath()).toBe(join(homedir(), "workspace"));
     expect(seedHostConfig()).toMatchObject({ workspaces: [{ id: "main", path: join(homedir(), "workspace") }] });
     expect((seedHostConfig() as { workspaces: { path: string }[] }).workspaces[0]!.path).not.toBe(homedir());
+  });
+
+  it("puts the desktop default workspace beside the data directory with a single leading dot", () => {
+    expect(desktopWorkspacePath("/Users/me/.actspace-dev/host.json")).toBe("/Users/me/.actspace-dev-workspace");
+    expect(desktopWorkspacePath("/Users/me/.actspace/host.json")).toBe("/Users/me/.actspace-workspace");
+    expect(desktopWorkspacePath("/srv/actspace/host.json")).toBe("/srv/.actspace-workspace");
   });
 
   it("ignores environment credentials and the old env file", async () => {
