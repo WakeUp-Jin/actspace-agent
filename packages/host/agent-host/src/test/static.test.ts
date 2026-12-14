@@ -14,7 +14,7 @@ async function fixture(withWebRoot = true) {
   const webRoot = join(base, "web"); await mkdir(join(webRoot, "assets"), { recursive: true });
   await writeFile(join(webRoot, "index.html"), "<html>app</html>"); await writeFile(join(webRoot, "assets", "app-1234.js"), "console.log(1)");
   await writeFile(join(webRoot, "sw.js"), "//sw"); await writeFile(join(webRoot, "manifest.webmanifest"), "{}");
-  await writeFile(join(base, "secret.txt"), "secret"); await symlink(join(base, "secret.txt"), join(webRoot, "leak.txt"));
+  await writeFile(join(base, "secret.txt"), "secret"); await symlink(base, join(webRoot, "leak"), "junction");
   const auth = new HostAuth(join(base, "auth")); await auth.open();
   const gateway = new HostGateway({ auth, port: 0, ...(withWebRoot ? { webRoot } : {}), state: () => "ready", dispatch: async () => null });
   const port = await gateway.listen(); dispose.push(() => gateway.close());
@@ -43,7 +43,7 @@ it("falls back to index.html for extensionless paths and 404s for missing files"
 it("rejects traversal and symlink escapes", async () => {
   const f = await fixture();
   expect((await raw(f.port, "/../package.json")).status).toBe(404); expect((await raw(f.port, "/%2e%2e/package.json")).status).toBe(404);
-  expect((await raw(f.port, "/%2e%2e/secret.txt")).status).toBe(404); expect((await fetch(`${f.url}/leak.txt`)).status).toBe(404);
+  expect((await raw(f.port, "/%2e%2e/secret.txt")).status).toBe(404); expect((await fetch(`${f.url}/leak/secret.txt`)).status).toBe(404);
   expect((await raw(f.port, "/%00")).status).toBe(400); expect((await raw(f.port, "/%E0%A4%A")).status).toBe(400);
 });
 it("restricts methods and omits HEAD bodies", async () => {

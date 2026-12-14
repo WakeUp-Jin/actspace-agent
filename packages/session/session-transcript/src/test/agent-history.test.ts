@@ -60,7 +60,7 @@ describe("Agent history query", () => {
     expect(first.nextCursor).toBe("s-19");
     const second = await queryAgentHistory("/data", source, "agt_one", { after: first.nextCursor });
     expect(second.items[0].sessionId).toBe("s-20");
-    expect(second.items[0]).toMatchObject({ transcriptPath: "/data/sessions/s-20/transcript.md", ownerAgentId: "agt_one", space: { spaceId: "spc_work", role: "worker" } });
+    expect(second.items[0]).toMatchObject({ transcriptPath: join("/data", "sessions", "s-20", "transcript.md"), ownerAgentId: "agt_one", space: { spaceId: "spc_work", role: "worker" } });
     const match = await queryAgentHistory("/data", source, "agt_one", { query: "TITLE s-44", updatedAfter: "2026-12-03T00:00:00Z", updatedBefore: "2026-12-05T00:00:00Z" });
     expect(match.items.map(item => item.sessionId)).toEqual(["s-44"]);
     expect(match.nextCursor).toBeUndefined();

@@ -5,6 +5,7 @@ import { PeerCalls } from "@actspace/connections";
 import { MainAgentInbox } from "@actspace/agent";
 import { serverAgentId } from "@actspace/shared";
 import { HostError, type CallExecutor, type CallResult, type PeerRequest } from "@actspace/shared/host-protocol";
+import { onFixtureClose } from "./helpers.js";
 import { setup } from "./peer-fixture.js";
 
 async function pair(ceiling: "default" | "full-access" = "default") {
@@ -37,7 +38,7 @@ async function pair(ceiling: "default" | "full-access" = "default") {
     async cancel(_,key) { finish(key,"cancelled"); },
     async permission(_,mode) { applied.push(mode); },
   });
-  onTestFinished(() => executor.dispose());
+  onFixtureClose(async () => { await executor.dispose(); });
   const before = f.peers.request;
   f.peers.request = (host,p) => p.method.startsWith("call.") || p.method.startsWith("binding.") ||
     p.method === "member.ensure" || p.method.startsWith("permission.") ? send(p) : before(host,p);

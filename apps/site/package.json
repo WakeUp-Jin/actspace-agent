@@ -4,11 +4,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "ASTRO_TELEMETRY_DISABLED=1 astro dev --host 127.0.0.1 --port 8765",
-    "build": "ASTRO_TELEMETRY_DISABLED=1 astro build",
-    "preview": "ASTRO_TELEMETRY_DISABLED=1 astro preview --host 127.0.0.1 --port 8765",
-    "check": "ASTRO_TELEMETRY_DISABLED=1 astro check",
-    "typecheck": "ASTRO_TELEMETRY_DISABLED=1 astro check",
+    "dev": "node ./run-astro.mjs dev --host 127.0.0.1 --port 8765",
+    "build": "node ./run-astro.mjs build",
+    "preview": "node ./run-astro.mjs preview --host 127.0.0.1 --port 8765",
+    "check": "node ./run-astro.mjs check",
+    "typecheck": "node ./run-astro.mjs check",
     "test": "vitest run"
   },
   "dependencies": {

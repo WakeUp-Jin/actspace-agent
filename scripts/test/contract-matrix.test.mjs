@@ -50,7 +50,7 @@ test("every intervention cites the file that declares its payload contract", asy
 
 test("matrix covers workspace packages and plugin manifests without stale sources", async () => {
   const { readdir } = await import("node:fs/promises");
-  const { join } = await import("node:path");
+  const { posix: { join } } = await import("node:path");
   const { PACKAGE_PATHS, MANIFEST_PATHS } = await import("../contract-matrix/source-registry.mjs");
   async function files(root, depth) {
     const result = [];

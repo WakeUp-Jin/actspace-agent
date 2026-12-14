@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { resolve } from "node:path";
+import { delimiter, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { signalProcessTree, startManagedCommand } from "../dev-process-runner.mjs";
@@ -19,7 +19,7 @@ test("signaling a process group that no longer exists is a no-op", { skip: proce
 });
 
 for (const buildFails of [false, true]) {
-  test(`desktop dev ${buildFails ? "stops on failed initial Electron build" : "rebuilds stale Electron artifacts before launching watchers"}`, { skip: process.platform === "win32", timeout: 10_000 }, async () => {
+  test(`desktop dev ${buildFails ? "stops on failed initial Electron build" : "rebuilds stale Electron artifacts before launching watchers"}`, { timeout: 15_000 }, async () => {
     const root = await mkdtemp(resolve(tmpdir(), "actspace-dev-barrier-"));
     try {
       await writeFile(resolve(root, "artifact"), "stale");
@@ -40,15 +40,23 @@ if (args.includes("build:electron")) {
   process.exit(fs.readFileSync(path.join(root, "artifact"), "utf8") === "fresh" ? 0 : 91);
 }
 `);
-      // Stub only browser-component packaging; execute the real dev orchestrator below.
+      // Exercise the real runner with an isolated tree, including the Windows JS pnpm entry.
+      const scripts = resolve(root, "scripts");
+      await mkdir(scripts);
+      await mkdir(resolve(root, "apps/desktop"), { recursive: true });
+      for (const name of ["desktop-dev.mjs", "dev-process-runner.mjs"]) {
+        await copyFile(resolve(testRoot, "..", name), resolve(scripts, name));
+      }
+      await writeFile(resolve(scripts, "package-browser-components.mjs"), "process.exit(0);");
       await writeFile(resolve(root, "node"), `#!${process.execPath}\nprocess.exit(0);\n`);
       await Promise.all(["pnpm", "node"].map((name) => chmod(resolve(root, name), 0o755)));
-      const cli = spawn(process.execPath, [resolve(testRoot, "..", "desktop-dev.mjs")], {
-        env: { ...process.env, PATH: `${root}:${process.env.PATH ?? ""}`, ACTSPACE_TEST_ROOT: root, ACTSPACE_TEST_BUILD_FAILS: String(buildFails) },
+      const cli = spawn(process.execPath, [resolve(scripts, "desktop-dev.mjs"), "--log"], {
+        env: { ...process.env, npm_execpath: resolve(root, "pnpm"), PATH: [root, process.env.PATH].join(delimiter), ACTSPACE_TEST_ROOT: root, ACTSPACE_TEST_BUILD_FAILS: String(buildFails) },
         stdio: "ignore",
       });
       const [code] = await new Promise((resolveExit) => cli.once("exit", (...result) => resolveExit(result)));
       assert.equal(code, buildFails ? 23 : 0);
+      assert.match(await readFile(resolve(root, "logs/latest-dev.log"), "utf8"), /actspace dev log/);
       assert.equal(await readFile(resolve(root, "events"), "utf8"), buildFails ? "build-start\n" : "build-start\nbuild-done\nlaunch\n");
     } finally {
       await rm(root, { recursive: true, force: true });
@@ -75,7 +83,7 @@ async function waitUntil(predicate, timeoutMs = 2_000) {
   assert.fail("condition was not met before timeout");
 }
 
-test("SIGINT terminates the managed child process group", { skip: process.platform === "win32" }, async () => {
+test("stopping a managed command terminates its descendants", { timeout: 12_000 }, async () => {
   let output = "";
   const managed = startManagedCommand({
     command: process.execPath,
@@ -90,7 +98,7 @@ test("SIGINT terminates the managed child process group", { skip: process.platfo
   assert.equal(isAlive(childPid), true);
   assert.equal(isAlive(grandchildPid), true);
 
-  managed.signal("SIGINT");
+  managed.signal(process.platform === "win32" ? "SIGKILL" : "SIGINT");
   await managed.completed;
   await waitUntil(() => !isAlive(childPid) && !isAlive(grandchildPid));
 });

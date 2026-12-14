@@ -7,7 +7,18 @@ import { join } from "node:path";
 
 test("workspace package boundaries are acyclic and public-exported", () => {
   const output = execFileSync(process.execPath, ["scripts/check-package-boundaries.mjs"], { encoding: "utf8" });
-  if (!output.includes("package boundary check passed")) throw new Error(output);
+  assert.match(output, /package boundary check passed \([1-9]\d* workspace package manifests\)/);
+});
+
+test("an empty workspace cannot pass the package boundary check", async () => {
+  const root = await mkdtemp(join(tmpdir(), "ActSpace 空目录 "));
+  try {
+    const result = spawnSync(process.execPath, ["scripts/check-package-boundaries.mjs"], {
+      encoding: "utf8", env: { ...process.env, ACTSPACE_PACKAGE_BOUNDARY_ROOT: root },
+    });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /No workspace package manifests found/);
+  } finally { await rm(root, { recursive: true, force: true }); }
 });
 
 test("loadable plugin packages require a lifecycle contract", async () => {

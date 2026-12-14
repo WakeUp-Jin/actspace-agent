@@ -62,6 +62,8 @@ async function owned(path: string, expected: string) {
 }
 function uncertain() { return new HostError("CONFLICT", "Unable to confirm file delivery"); }
 async function syncDirectory(dir: string) {
+  // Windows cannot fsync directory handles. File sync remains mandatory.
+  if (process.platform === "win32") return;
   const handle = await open(dir, "r");
   try { await handle.sync(); } finally { await handle.close(); }
 }

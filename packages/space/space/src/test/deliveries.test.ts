@@ -117,12 +117,12 @@ describe("Space library = delivery record", () => {
     const f = await fixture();
     const space = f.detail.space;
     const member = f.handles.get(space.members[0].sessionId)!.session;
-    await event(member, "session/workspace-set", { workspaceRoot: "/work/tree-a" });
+    await event(member, "session/workspace-set", { workspaceRoot: join(f.root, "tree-a") });
     await event(member, "tool/result", present("m1", "out/a.txt"));
     await f.service.sessionChanged(space.members[0].sessionId);
     const [entry] = await f.service.library(space.id);
     expect(entry).toMatchObject({
-      path: "/work/tree-a/out/a.txt",
+      path: join(f.root, "tree-a", "out", "a.txt"),
       name: "a.txt",
       exists: false,
       deliveredBy: { role: "member", agentId: f.agent.id, name: "Coder", removed: false },

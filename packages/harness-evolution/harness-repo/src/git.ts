@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { devNull } from "node:os";
+// Git for Windows understands /dev/null. Node's Windows device path is not a valid Git config file.
+const devNull = "/dev/null";
 
 /** Commit identity for every commit the Host makes in the Harness repository. */
 export const HARNESS_GIT_IDENTITY = Object.freeze({ name: "ActSpace", email: "harness@actspace.local" });

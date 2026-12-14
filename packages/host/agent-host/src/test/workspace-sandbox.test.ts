@@ -11,6 +11,7 @@ beforeEach(async () => {
   home = join(base, "home");
   await mkdir(home, { recursive: true });
   vi.stubEnv("HOME", home);
+  vi.stubEnv("USERPROFILE", home);
 });
 afterEach(async () => { vi.unstubAllEnvs(); await rm(base, { recursive: true, force: true }); });
 
@@ -31,7 +32,7 @@ describe("workspaces and the sandbox's unreadable paths", () => {
   });
 
   it("follows symbolic links the way the sandbox policy does", async () => {
-    await symlink(home, join(base, "alias"));
+    await symlink(home, join(base, "alias"), "junction");
     expect((await findWorkspaceSandboxConflicts(config(join(base, "alias")))).map(item => item.workspaceId)).toEqual(["main"]);
   });
 

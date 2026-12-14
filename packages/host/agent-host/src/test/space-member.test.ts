@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, readFile, readdir, realpath, rename, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { createHash } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import * as storage from "../storage.js";
@@ -125,7 +125,7 @@ it("preserves all files sharing the same name",async()=>{
   const {place} = await fixture();
   const paths:string[]=[];
   for(const text of ["one","two","three"]) paths.push(await place(text,"r.pdf",text));
-  expect(paths.map(path=>path.split("/").at(-1))).toEqual(["r.pdf","r (2).pdf","r (3).pdf"]);
+  expect(paths.map(path => basename(path))).toEqual(["r.pdf","r (2).pdf","r (3).pdf"]);
   expect(await readFile(paths[0]!,"utf8")).toBe("one");
 });
 it("rejects invalid names, half uploads, foreign receipts and reads outside an offer",async()=>{
@@ -141,11 +141,11 @@ it("placeReceivedFile will not follow a symlinked actspace-received or Space dir
   await mkdir(outside); await mkdir(workspace);
   const source = join(root, "src"); await writeFile(source, "x");
   const input = { workspaceRoot: workspace, spaceName: "S", name: "a.txt", source: { path: source, size: 1, sha256: sha("x") } };
-  await symlink(outside, join(workspace, "actspace-received"));
+  await symlink(outside, join(workspace, "actspace-received"), "junction");
   await expect(placeReceivedFile(input)).rejects.toMatchObject({ kind: "FORBIDDEN" });
   expect(await readdir(outside)).toEqual([]);
   const second = join(root, "ws2"); await mkdir(join(second, "actspace-received"), { recursive: true });
-  await symlink(outside, join(second, "actspace-received", "S"));
+  await symlink(outside, join(second, "actspace-received", "S"), "junction");
   await expect(placeReceivedFile({ ...input, workspaceRoot: second })).rejects.toMatchObject({ kind: "FORBIDDEN" });
   expect(await readdir(outside)).toEqual([]);
 });
@@ -153,7 +153,8 @@ it("placeReceivedFile will not write through a symlink already sitting at the ta
   const root = await mkdtemp(join(tmpdir(), "place-file-")), workspace = join(root, "ws"), target = join(workspace, "actspace-received", "S");
   await mkdir(target, { recursive: true });
   const victim = join(root, "victim"); await writeFile(victim, "keep");
-  await symlink(victim, join(target, "a.txt"));
+  if (process.platform === "win32") await symlink(root, join(target, "a.txt"), "junction");
+  else await symlink(victim, join(target, "a.txt"));
   const source = join(root, "src"); await writeFile(source, "x");
   const path = await placeReceivedFile({ workspaceRoot: workspace, spaceName: "S", name: "a.txt", source: { path: source, size: 1, sha256: sha("x") } });
   expect(path.endsWith("a (2).txt")).toBe(true); expect(await readFile(victim, "utf8")).toBe("keep");

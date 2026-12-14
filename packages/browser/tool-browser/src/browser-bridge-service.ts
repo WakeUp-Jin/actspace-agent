@@ -5,6 +5,7 @@
  * 安装 `abb`、注册 native host、暴露 doctor/capabilities 状态。
  */
 import { constants } from "node:fs";
+import { replaceExecutable } from "./replace-executable.js";
 import { chmod, copyFile, cp, lstat, mkdir, open, readFile, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { spawn, type ChildProcess } from "node:child_process";
@@ -128,7 +129,7 @@ export class BrowserBridgeService {
   }
 
   get binPath(): string {
-    return join(this.pluginRoot, "bin", "abb");
+    return join(this.pluginRoot, "bin", process.platform === "win32" ? "abb.exe" : "abb");
   }
 
   get skillDir(): string {
@@ -565,7 +566,7 @@ export class BrowserBridgeService {
           await rename(backup, this.extensionDir);
         } else if (!hadExtension) await rm(this.extensionDir, { recursive: true, force: true });
         if (hadBinary && await stat(binaryBackup).then(() => true, () => false)) {
-          await rename(binaryBackup, this.binPath);
+          await replaceExecutable(binaryBackup, this.binPath);
           await chmod(this.binPath, 0o755);
           await this.installNativeHost();
         } else if (!hadBinary) await rm(this.binPath, { force: true });
@@ -587,7 +588,7 @@ export class BrowserBridgeService {
     await Promise.allSettled([
       ...extensionEntries.filter((name) => /^extension\.backup-[0-9a-f-]{36}$/.test(name))
         .map((name) => rm(join(this.pluginRoot, name), { recursive: true, force: true })),
-      ...binaryEntries.filter((name) => /^abb\.backup-[0-9a-f-]{36}$/.test(name))
+      ...binaryEntries.filter((name) => /^abb(?:\.exe)?\.backup-[0-9a-f-]{36}$/.test(name))
         .map((name) => rm(join(dirname(this.binPath), name), { force: true })),
     ]);
   }
@@ -602,7 +603,7 @@ export class BrowserBridgeService {
   }
 
   async installFromFile(sourcePath: string): Promise<BrowserBridgeInstallResult> {
-    const tmpPath = `${this.binPath}.tmp-${process.pid}-${randomUUID()}`;
+    const tmpPath = `${this.binPath}.tmp-${process.pid}-${randomUUID()}${process.platform === "win32" ? ".exe" : ""}`;
     try {
       await mkdir(dirname(this.binPath), { recursive: true });
       await copyFile(sourcePath, tmpPath);
@@ -618,7 +619,7 @@ export class BrowserBridgeService {
         this.lastError = error;
         return { ok: false, error };
       }
-      await rename(tmpPath, this.binPath);
+      await replaceExecutable(tmpPath, this.binPath);
       await this.writeManagedSkill();
       this.lastError = undefined;
       this.invalidateStatusState();
@@ -662,7 +663,7 @@ export class BrowserBridgeService {
   private async isInstalled(): Promise<boolean> {
     try {
       const binary = await stat(this.binPath);
-      return binary.isFile() && (binary.mode & 0o111) !== 0;
+      return binary.isFile() && (process.platform === "win32" || (binary.mode & 0o111) !== 0);
     } catch {
       return false;
     }
@@ -796,6 +797,7 @@ function runCommand(
     try {
       child = spawn(command, args, {
         cwd,
+        windowsHide: true,
         env: toolChildEnv(process.env),
         stdio: ["ignore", "pipe", "pipe"],
       });

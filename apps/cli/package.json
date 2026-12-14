@@ -13,7 +13,7 @@
     "cordis.yml"
   ],
   "scripts": {
-    "clean": "rm -rf dist",
+    "clean": "node ../../scripts/clean-dist.mjs",
     "build": "pnpm run clean && tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run"

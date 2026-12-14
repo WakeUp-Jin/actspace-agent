@@ -1,3 +1,4 @@
+import { syncBackup, syncDirectory } from "./sync.js";
 import { access, copyFile, mkdir, open, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -34,11 +35,11 @@ export async function rewriteJsonlPrefix(options: RewindOptions, sessionId: stri
     if (input.closing.length) journal.appendMany(input.closing);
     const header = rewoundSessionHeader(inspection.header);
     await mkdir(layout.recoveryDir, { recursive: true });
-    const archive = join("recovery", `${input.label}.journal.jsonl`);
+    const archive = `recovery/${input.label}.journal.jsonl`;
     const archivePath = join(layout.sessionDir, archive);
     await copyFile(layout.journalPath, archivePath);
-    await syncPath(archivePath);
-    await syncPath(layout.recoveryDir);
+    await syncBackup(archivePath);
+    await syncDirectory(layout.recoveryDir);
     const temporary = await open(temporaryPath, "wx", 0o600);
     try {
       // perf-allow: 回退时整份重写日志前缀，只在「编辑重发」时走一次
@@ -47,7 +48,7 @@ export async function rewriteJsonlPrefix(options: RewindOptions, sessionId: stri
     } finally { await temporary.close(); }
     await lease.assertOwned();
     await rename(temporaryPath, layout.journalPath);
-    await syncPath(layout.sessionDir);
+    await syncDirectory(layout.sessionDir);
     return Object.freeze({ archive });
   } finally {
     await rm(temporaryPath, { force: true }).catch(() => undefined);
@@ -72,7 +73,7 @@ export async function retireJsonlSession(options: RewindOptions, sessionId: stri
     // Rename while owned, like discard: a later creator at the same id cannot be moved by this call.
     await rename(layout.sessionDir, target);
     moved = true;
-    await syncPath(layout.root);
+    await syncDirectory(layout.root);
   } finally {
     // The lock moved with the Session; its owner record is no longer where the lease looks, so remove it there.
     await lease.dispose().catch(() => undefined);
@@ -82,9 +83,4 @@ export async function retireJsonlSession(options: RewindOptions, sessionId: stri
 
 function assertLabel(label: string): void {
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(label)) throw new SessionError("INVALID_HEADER", "Rewind label is not path-safe.");
-}
-
-async function syncPath(path: string): Promise<void> {
-  const handle = await open(path, "r");
-  try { await handle.sync(); } finally { await handle.close(); }
 }

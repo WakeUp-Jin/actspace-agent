@@ -149,7 +149,7 @@ describe("files from the server go to received/<server name>/", () => {
     const f = await setup();
     const { id } = f.detail.space;
     const { member } = await f.service.addMember(id, { agentId: f.agent.id, addedBy: "user" });
-    await symlink(f.root, join(f.root, "spaces", id, "received"));
+    await symlink(f.root, join(f.root, "spaces", id, "received"), "junction");
     await expect(f.service.receiveServerFile({
       binding: member.binding!, sessionId: "execution", deliveryId: randomUUID(),
       name: "note.md", size: 1, sha256: sha("x"), chunks: chunks("x"),
@@ -255,9 +255,9 @@ describe("coordinator send_file to a server member", () => {
   it("refuses a path outside the work directory, a symlink, a directory and a missing file", async () => {
     const { f, dir, coordinator } = await withWorkDir();
     await writeFile(join(f.root, "secret.txt"), "s");
-    await symlink(join(f.root, "secret.txt"), join(dir, "link.txt"));
+    await symlink(f.root, join(dir, "link"), "junction");
     await mkdir(join(dir, "sub"));
-    for (const path of [join(f.root, "secret.txt"), "../secret.txt", "link.txt", "sub", "missing.md"])
+    for (const path of [join(f.root, "secret.txt"), "../secret.txt", "link/secret.txt", "sub", "missing.md"])
       await expect(f.service.sendFileToServer({ sessionId: coordinator, path, to: "测试服" })).rejects.toMatchObject({
         code: "INVALID_ARGUMENT",
       });

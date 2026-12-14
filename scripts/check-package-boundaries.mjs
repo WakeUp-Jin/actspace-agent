@@ -1,9 +1,10 @@
+import { fileURLToPath } from "node:url";
 import { access, readFile, readdir } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
 
 const repoRoot = process.env.ACTSPACE_PACKAGE_BOUNDARY_ROOT
   ? resolve(process.env.ACTSPACE_PACKAGE_BOUNDARY_ROOT)
-  : resolve(new URL("..", import.meta.url).pathname);
+  : fileURLToPath(new URL("..", import.meta.url));
 const workspaceRoots = [
   { path: join(repoRoot, "apps"), kind: "app" },
   { path: join(repoRoot, "packages"), kind: "package" },
@@ -131,7 +132,7 @@ async function scanSource(dir, name, { desktopIpcContractNames } = {}) {
     if (entry.isDirectory()) await scanSource(path, name, { desktopIpcContractNames });
     else if (/\.(?:ts|tsx|mts|mjs|cjs)$/.test(entry.name)) {
       const source = await readFile(path, "utf8");
-      const relativePath = path.replace(`${repoRoot}/`, "");
+      const relativePath = relative(repoRoot, path).split(sep).join("/");
       if (/(?:@deepseek-ai\/[^"']+\/src\/)|(?:from\s+["'][^"']*(?:apps|packages)\/[^"']*\/src\/)/.test(source)) {
         failures.push(`${name}: forbidden deep source import in ${relativePath}`);
       }
@@ -191,6 +192,7 @@ for (const [name, { manifest, dir, kind }] of manifests) {
   await scanSource(join(dir, "src"), name, { desktopIpcContractNames: guardsDesktopIpc ? desktopIpcContractNames : undefined });
 }
 findCycles();
+if (!manifests.size) failures.push("No workspace package manifests found.");
 
 if (failures.length) {
   process.stderr.write(`package boundary check failed (${failures.length}):\n${failures.join("\n")}\n`);

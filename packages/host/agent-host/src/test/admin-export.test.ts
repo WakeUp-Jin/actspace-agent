@@ -7,7 +7,7 @@ it("loads the desktop launcher via the installed admin export without bootstrapp
     const entry = import.meta.resolve("@actspace/agent-host/admin");
     const host = new URL(".", entry).href;
     registerHooks({ load(url, context, next) {
-      if (url.startsWith(host) && !["admin.js", "storage.js"].includes(url.slice(host.length))) {
+      if (url.startsWith(host) && !["admin.js", "storage.js", "windows-admin-directory.js"].includes(url.slice(host.length))) {
         throw new Error("Unexpected Host module in the desktop launcher: " + url);
       }
       return next(url, context);

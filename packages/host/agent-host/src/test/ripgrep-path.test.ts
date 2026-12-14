@@ -18,8 +18,10 @@ it("finds executable platform optional dependencies from the installed main pack
       const binary = join(pkg, "bin/rg");
       writeFileSync(binary, "binary"); chmodSync(binary, 0o755);
       expect(platformRipgrepPath(join(root, "bin/actspace-agent"), "linux", arch)).toBe(realpathSync(binary));
-      chmodSync(binary, 0o644);
-      expect(platformRipgrepPath(join(root, "bin/actspace-agent"), "linux", arch)).toBeUndefined();
+      if (process.platform !== "win32") {
+        chmodSync(binary, 0o644);
+        expect(platformRipgrepPath(join(root, "bin/actspace-agent"), "linux", arch)).toBeUndefined();
+      }
       rmSync(binary);
       expect(platformRipgrepPath(join(root, "bin/actspace-agent"), "linux", arch)).toBeUndefined();
     }

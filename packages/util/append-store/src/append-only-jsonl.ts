@@ -166,6 +166,8 @@ export class AppendOnlyJsonl<T> {
 }
 
 async function syncDirectory(path: string): Promise<void> {
+  // Windows cannot fsync directory handles. File sync remains mandatory.
+  if (process.platform === "win32") return;
   const directory = await open(path, "r");
   try { await directory.sync(); } finally { await directory.close(); }
 }

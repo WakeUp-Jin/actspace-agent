@@ -5,6 +5,15 @@ import { join } from "node:path";
 import { HostAdmin, requestHostAdmin } from "../admin.js";
 const roots: string[] = [];
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))); });
+it.runIf(process.platform === "win32")("rejects a pre-existing admin directory with inherited access", async () => {
+  const root = await mkdtemp(join(tmpdir(), "host-inherited-")); roots.push(root);
+  const { mkdir } = await import("node:fs/promises");
+  await mkdir(join(root, "host-admin"));
+  const admin = new HostAdmin(root, async () => null);
+  await expect(admin.open()).rejects.toThrow();
+  await expect(requestHostAdmin(root, "status")).rejects.toThrow();
+}, 15_000);
+
 it("keeps one Host writer and returns private management responses", async () => {
   const root = await mkdtemp(join(tmpdir(), "host-admin-")); roots.push(root);
   const admin = new HostAdmin(root, async request => ({ state: "ready", command: request.command }));
@@ -21,7 +30,7 @@ it("uses one canonical launcher lease and checks the whole owner record", async 
   const { symlink, mkdir } = await import("node:fs/promises");
   const root = await mkdtemp(join(tmpdir(), "launcher-")); roots.push(root);
   const data = join(root, "actual"), alias = join(root, "alias");
-  await mkdir(data); await symlink(data, alias);
+  await mkdir(data); await symlink(data, alias, "junction");
   const launcher = await acquireDesktopLauncher(alias);
   const admin = new HostAdmin(data, async () => null);
   await admin.open();

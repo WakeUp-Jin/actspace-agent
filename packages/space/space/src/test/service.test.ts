@@ -46,7 +46,9 @@ describe("Space membership and durable messages", () => {
       schemaVersion: 1,
       name: "Build",
     });
-    expect((await stat(homePath(f.root, "spaces", s.id, "space.json"))).mode & 0o777).toBe(0o600);
+    const metadata = await stat(homePath(f.root, "spaces", s.id, "space.json"));
+    expect(metadata.isFile()).toBe(true);
+    if (process.platform !== "win32") expect(metadata.mode & 0o777).toBe(0o600);
     expect(f.service.sessionContext(s.members[0].sessionId)?.self.agentId).toBe(f.agent.id);
     const other = await f.roster.create({ name: "Other" });
     await f.service.addMember(s.id, { agentId: other.id, addedBy: "user" });

@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { createRequire } from "node:module";
 import { CORDIS_PACKAGES, type CordisAdmissionReport, type CordisPackageFingerprint, type CordisPackageName } from "./cordis-types.js";
 
@@ -24,11 +24,14 @@ async function findForbiddenPackages(): Promise<readonly string[]> {
   const names = ["cordis", "@cordisjs/plugin-hmr", "@deepseek-ai/cordis-plugin-hmr"];
   return Object.freeze((await Promise.all(names.map(async (name) => { try { createRequire(import.meta.url).resolve(name); return name; } catch { return null; } }))).filter((name): name is string => name !== null));
 }
-function familyRootFor(packagePath: string): string {
-  const vendor = packagePath.indexOf("/vendor/");
-  if (vendor >= 0) return packagePath.slice(0, vendor + "/vendor".length);
-  const pnpm = packagePath.indexOf("/.pnpm/");
-  if (pnpm >= 0) return packagePath.slice(0, pnpm + "/.pnpm".length);
-  return dirname(packagePath);
+export function familyRootFor(packagePath: string, separator: string = sep): string {
+  for (const directory of ["vendor", ".pnpm"]) {
+    const marker = separator + directory;
+    const index = packagePath.indexOf(marker + separator);
+    if (index >= 0) return packagePath.slice(0, index + marker.length);
+  }
+  const modules = separator + "node_modules";
+  const index = packagePath.lastIndexOf(modules + separator);
+  return index < 0 ? dirname(packagePath) : packagePath.slice(0, index + modules.length);
 }
 async function findPackageJson(start: string): Promise<string> { let current = start; for (;;) { const candidate = join(current, "package.json"); try { await readFile(candidate); return candidate; } catch { const parent = dirname(current); if (parent === current) throw new Error("package.json not found"); current = parent; } } }

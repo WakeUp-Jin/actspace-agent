@@ -1,3 +1,4 @@
+import { syncDirectory } from "./storage.js";
 import { createHash, randomUUID } from "node:crypto";
 import { closeSync, constants, fstatSync, openSync, type BigIntStats } from "node:fs";
 import { link, lstat, mkdir, open, readFile, realpath, rm } from "node:fs/promises";
@@ -114,8 +115,7 @@ export async function placeReceivedFile(input: {
         continue;
       }
       if (!await owned(target, placement.identity)) throw uncertain();
-      const directory = await open(realDirectory, "r");
-      try { await directory.sync(); } finally { await directory.close(); }
+      await syncDirectory(realDirectory);
       await input.commit?.(target);
       preserve = false;
       return target;

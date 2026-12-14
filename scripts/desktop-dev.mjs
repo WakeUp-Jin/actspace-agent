@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { createWriteStream } from "node:fs";
-import { lstat, mkdir, readdir, readlink, stat, symlink, unlink } from "node:fs/promises";
+import { link, lstat, mkdir, readdir, readlink, stat, symlink, unlink, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { exitCodeForSignal, startManagedCommand } from "./dev-process-runner.mjs";
@@ -49,7 +49,13 @@ async function replaceLatestLogLink(latestLog, logFile) {
   } catch (error) {
     if (error?.code !== "ENOENT") throw error;
   }
-  await symlink(basename(logFile), latestLog);
+  if (process.platform === "win32") {
+    // File hard links work on NTFS without Developer Mode or elevation.
+    await writeFile(logFile, "", { flag: "a" });
+    await link(logFile, latestLog);
+  } else {
+    await symlink(basename(logFile), latestLog);
+  }
 }
 
 async function initializeLogging() {
@@ -84,6 +90,11 @@ process.on("SIGTERM", () => requestStop("SIGTERM"));
 
 async function run(command, args, cwd = repoRoot) {
   if (requestedSignal) return { code: exitCodeForSignal(requestedSignal), signal: requestedSignal };
+  // Reuse pnpm's JS entry point. Windows cannot spawn a .cmd shim directly.
+  if (process.platform === "win32" && command === "pnpm" && process.env.npm_execpath) {
+    command = process.execPath;
+    args = [process.env.npm_execpath, ...args];
+  }
   activeCommand = startManagedCommand({
     command,
     args,

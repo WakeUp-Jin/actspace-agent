@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { join } from "node:path";
 
 const SIGNAL_EXIT_CODES = {
   SIGINT: 130,
@@ -14,7 +15,8 @@ export function signalProcessTree(pid, signal) {
   if (process.platform === "win32") {
     const args = ["/pid", String(pid), "/T"];
     if (signal === "SIGKILL") args.push("/F");
-    const killer = spawn("taskkill", args, { stdio: "ignore", windowsHide: true });
+    const killer = spawn(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe"), args, { stdio: "ignore", windowsHide: true });
+    killer.on("error", error => console.error("Cannot stop the Windows dev process tree:", error.message));
     killer.unref();
     return true;
   }
@@ -60,6 +62,7 @@ export function startManagedCommand({
     pid: child.pid,
     completed,
     signal(signal) {
+      if (process.platform === "win32" && (child.exitCode !== null || child.signalCode !== null)) return false;
       return child.pid ? signalProcessTree(child.pid, signal) : false;
     },
   };
