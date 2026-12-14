@@ -24,6 +24,8 @@
 
 Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影响套件和源码 6 项原生测试通过。本地预览 ZIP 解压后 7 项原生回归通过，包括浏览器助手的实际安装和运行。模拟对话在中文路径验证持久化和恢复。
 
+追加 Windows 10 22H2 家庭版复测。验收脚本原来直接调用 `pwsh.exe`，在系统只有 PowerShell 5.1 时误报失败。改为复用 Host 探测并验证 5.1 与默认审批。Windows CI 仍要求两个版本都可运行。严格隔离测试在当前设备上因缺少 PSEC 能力而失败，普通模式核验了沙箱不可用时的处理。
+
 ### Unverified & Leftovers（未验证与遗留）
 
 - Windows 10 已验证隔离能力不足时拒绝执行，未验证支持 ProcessContainer 的环境。禁止写入规则在 Windows 收紧为读写禁令，需检查 Git 兼容性，已登记到[技术债追踪](../../exec-plans/tech-debt-tracker.md)。

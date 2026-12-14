@@ -230,7 +230,7 @@ SITE_URL=https://wakeup-jin.github.io SITE_BASE=/actspace-agent pnpm build:site
 ### 两层回归
 
 - 单测复用各包 Vitest 和脚本测试。使用 Node 22 和锁定的 pnpm，运行 `pnpm install --frozen-lockfile`、`pnpm build`。Windows 再运行 `node scripts/prepare-windows-sandbox.mjs` 准备隔离组件。三端运行 `pnpm --workspace-concurrency=2 --filter @actspace/tool-pwsh --filter @actspace/tool-shell --filter @actspace/sandbox --filter @actspace/sandbox-windows test --testTimeout 25000 --maxWorkers 2`。Windows 另跑插件加载、会话、Host、Space 和后台任务相关包，TLS 测试用 Git for Windows 提供的 OpenSSL。Linux 与 macOS 还会用固定版本的 nono 运行隔离测试，macOS 另测 Seatbelt。在已确认支持 PSEC 的 Windows 设备上设 `ACTSPACE_TEST_WINDOWS_SANDBOX=1` 强制验证可用性。只验证不可用分支时不能声明已验证隔离执行。
-- 原生集成使用 `node --test scripts/test/platform.test.mjs`。以中文及空格路径测试两次真实进程间的模拟会话恢复、Host 启停、命令取消和资源释放。Windows CI 需要 PowerShell 7 与 Windows PowerShell 5.1。Git Bash 可用时也要跑。桌面程序优先选择 PowerShell 7，未安装时可以使用 5.1。
+- 原生集成使用 `node --test scripts/test/platform.test.mjs`。以中文及空格路径测试两次真实进程间的模拟会话恢复、Host 启停、命令取消和资源释放。Windows CI 需要 PowerShell 7 与 Windows PowerShell 5.1。Git Bash 可用时也要跑。本地仅有 5.1 时验证 Host 回退、输出与取消，明确跳过未安装的 7。已检测到 7 的程序文件但无法选用时仍报错。原生测试同时验证默认审批与当前沙箱能力一致。设置 `ACTSPACE_TEST_WINDOWS_SANDBOX=1` 时必须提供真实隔离能力。
 - 三端构建任务均设置 `ACTSPACE_TEST_DESKTOP=1`，通过同一套用例启动真实 Electron，要求主窗口出现可输入的消息框、预加载桥就绪、会话查询成功、退出后无 Host 和渲染进程残留。Linux 使用 `xvfb-run -a` 提供显示环境。日志只保留测试名、失败环节、平台和复现命令，不上传测试数据目录。运行失败时先按对应平台命令复现。
 
 ### 版本与验收

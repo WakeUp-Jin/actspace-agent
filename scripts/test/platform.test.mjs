@@ -110,14 +110,57 @@ if (archive && win) {
   });
 }
 
+// Exercise the same discovery logic and the same backend that the packaged Host loads.
+// A stock Windows 10 installation has only 5.1. CI still requires both interpreters.
+const pwshDir = win ? dirname(runtime.resolve("@actspace/tool-pwsh")) : undefined;
+const pwsh = win ? await import(pathToFileURL(join(pwshDir, "interpreter.js")).href) : undefined;
+const selected = await pwsh?.discoverPowerShell();
+const inbox = win ? join(process.env.SystemRoot, "System32/WindowsPowerShell/v1.0/powershell.exe") : undefined;
+const hasSeven = selected?.version.startsWith("7.");
+const inboxOnly = win && !process.env.CI && selected?.version.startsWith("5.1.")
+  && !pwsh.candidates(process.env).some(path => /[\\/]pwsh\.exe$/i.test(path) && existsSync(path));
+
+if (win) {
+  test("native: Windows PowerShell fallback and default approval match actual sandbox availability", async t => {
+    const { cwd, home } = await fixture(t);
+    const shell = await pwsh.discoverPowerShell("win32", { SystemRoot: process.env.SystemRoot });
+    assert.match(shell?.version ?? "", /^5\.1\./);
+    if (inboxOnly) assert.equal(selected.path, shell.path);
+    const { permissionContract } = await import(pathToFileURL(join(pwshDir, "permission.js")).href);
+    const { createSandboxService, createNodeSandboxHostPort } = await import(pathToFileURL(runtime.resolve("@actspace/sandbox")).href);
+    const { createWindowsBackend } = await import(pathToFileURL(runtime.resolve("@actspace/sandbox-windows")).href);
+    const windowsSandboxPath = resolve(archive ? desktop : "dist", "sandbox-components/win32-x64/wxc-exec.exe");
+    if (archive || process.env.CI) assert.ok(existsSync(windowsSandboxPath), "Missing Windows sandbox component");
+    const host = createNodeSandboxHostPort({ windowsSandboxPath, dataRoot: home });
+    const sandbox = createSandboxService({ host });
+    const unregister = sandbox.register(createWindowsBackend(host));
+    t.after(unregister);
+    const status = await sandbox.status("tool");
+    t.diagnostic("Host interpreter " + selected?.version + ", testing " + shell.version + ", sandbox " +
+      (status.available ? status.backend.id : status.reasons.join(" ")));
+    if (process.env.ACTSPACE_TEST_WINDOWS_SANDBOX === "1") assert.equal(status.available, true, status.reasons.join(" "));
+    const policy = permissionContract(shell, sandbox);
+    const context = { workspaceRoot: cwd, mode: "default", hostCapabilities: ["process"] };
+    const args = { command: "Get-Location", intent: "check the working directory" };
+    const resources = await policy.extractResources(args, context);
+    assert.equal(resources[0]?.noSandbox, !status.available);
+    const decision = await policy.evaluate(args, resources, context);
+    assert.equal(decision.kind, "ask");
+    assert.equal(decision.reusable, false);
+    assert.match(decision.reason, status.available ? /in the sandbox/ : /outside the sandbox/);
+  });
+}
+
 const bash = shellPath(process.platform, process.env);
 const shells = win ? [
-  ["PowerShell 7", "pwsh.exe"],
-  ["Windows PowerShell 5.1", join(process.env.SystemRoot, "System32/WindowsPowerShell/v1.0/powershell.exe")],
+  ["PowerShell 7", hasSeven ? selected.path : undefined],
+  ["Windows PowerShell 5.1", inbox],
 ] : [[mac ? "zsh" : "bash", bash]];
 if (win && bash) shells.push(["Git Bash", bash]);
 for (const [name, command] of shells) {
   test("native: output and cancellation under " + name, async t => {
+    if (name === "PowerShell 7" && inboxOnly) return t.skip("PowerShell 7 is not installed. Testing Windows PowerShell 5.1.");
+    assert.ok(command, name + " is required but the Host could not select it");
     const { cwd, env } = await fixture(t);
     const args = name.includes("PowerShell")
       ? ["-NoProfile", "-NonInteractive", "-Command", 'Write-Output "ready-$($PSVersionTable.PSVersion.Major)-$PID"; Start-Sleep -Seconds 30']

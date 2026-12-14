@@ -22,6 +22,12 @@
 
 将 Windows、macOS 和 Linux 原生验证接入 CI 汇总。打包工作流验证 macOS 双架构、Linux x64 与 Windows x64。发布脚本要求版本、标签、提交、清单和校验和匹配，输出双语更新说明和下载指引。最终结果见[执行摘要](execution-summary.md)。
 
+### Windows 10 家庭版复测
+
+在 Windows 10 22H2 使用解压包的 `wxc-exec.exe` 探测到 `baseContainerApiPresent` 和 `baseContainerSupportsDenyPaths` 均为 false。严格模式的隔离测试按预期失败。普通模式验证 Host 不启动要求隔离的命令，PowerShell 工具在默认策略下明确请求一次沙箱外审批。当前组件缺失的能力不妨碍桌面启动和内置 PowerShell 测试。
+
+本机默认 PATH 无 PowerShell 7，旧原生脚本强制启动 7 导致假失败。复用插件的解释器探测，补测选择 5.1 和默认审批策略。只有本地确实缺少 7 且能用 5.1 时才跳过 7 的用例。另在 CI 模式下验证缺少 7 必须报错。
+
 ## 遇到的问题
 
 - 当前 GitHub HTTPS 没有可用的非交互推送认证。同名分支推送预检失败，未建 PR。
