@@ -10,7 +10,7 @@
 
 提示词注入与英文朗读由同一个插件控制。其他主会话、子 Agent、标题生成、压缩摘要及其他后台模型调用不受影响。开启状态持续绑定一个 Session；主 Run 结束不关闭能力，后续主 Run 按 Session 身份继续获得来源。用户无需安装 Skill、配置 Hook 或复制提示词。
 
-首版范围：单目标会话、成功完成回答后的英文朗读、MiniMax 同步合成、macOS 播放、固定桌面端控制界面。暂不提供逐 token 朗读、多会话混播、中文朗读、自动翻译历史消息、语音输入、发音评分、词汇本、插件市场或通用 Hook 编辑器。
+首版范围：单目标会话、成功完成回答后的英文朗读、MiniMax 同步合成、macOS 与 Windows 播放、固定桌面端控制界面。暂不提供逐 token 朗读、多会话混播、中文朗读、自动翻译历史消息、语音输入、发音评分、词汇本、插件市场或通用 Hook 编辑器。
 
 ## 2. 当前实现证据
 
@@ -70,7 +70,7 @@ Session commit ── session/event ── 完成判断与英文提取
                                                 │
                                       MiniMax 合成与串行队列
                                                 │
-工具页语音配置 ── 设置服务 ── 本机 Agent 服务 ── afplay 播放
+工具页语音配置 ── 设置服务 ── 本机 Agent 服务 ── 桌面系统播放器
 ```
 
 - 插件拥有：目标绑定、作用域监听、提示词变换、已注入请求标记、英文文本处理、MiniMax Provider 和串行语音队列。
@@ -156,7 +156,7 @@ Provider 参数参考 [MiniMax 同步语音接口](https://platform.minimaxi.com
 - 切换、关闭、停止、设置变更和 Runtime shutdown 都递增绑定或播放版本，取消 AbortController 并使迟到结果失效；仅停止播放不撤销提示词绑定。
 - MiniMax 鉴权、余额、超时或播放错误清空当前语音队列并显示脱敏错误，双语规则继续有效。取消不显示为故障。
 - Host 只在自己的临时目录生成随机文件名，不使用外部 event ID 拼路径；播放完成/失败/取消后删除音频，启动时清理本能力遗留临时目录。
-- macOS 用 `spawn('afplay', [path])`，禁止 shell 拼接；关闭后等待子进程退出并有有界清理。非 macOS 保留双语能力，显示「当前平台暂不支持语音播放」。
+- macOS 用 `spawn('afplay', [path])`。Windows 隐藏启动系统 Windows PowerShell 5.1，使用 WPF MediaPlayer 播放私有工作目录内的固定文件名，不在命令中拼接用户路径或音频。依赖系统媒体组件和音频设备。取消与关闭时等待播放器退出并限时清理。Linux 保留双语能力，显示「当前平台暂不支持语音播放」。
 
 ## 9. 控制契约与状态
 
@@ -183,7 +183,7 @@ Provider 参数参考 [MiniMax 同步语音接口](https://platform.minimaxi.com
 3. 开启前在途回答、历史读取和失败轮次不朗读；英文被提取，中文、思考和工具内容不发送至 MiniMax。
 4. 切换、关闭、停止、退出和设置变更不会让迟到结果恢复播放，取消不影响主 Agent。
 5. 缺 Key、无音色、额度不足、超时、无音频和播放器错误可见；秘密 canary 不出现在 Journal、状态、日志及读回设置中。
-6. 浏览器 mock 验证双主题和控件；真实 Electron 验证 IPC、Scope 开关、试听与系统音频；两者分别记录证据。
+6. Windows 设置 `ACTSPACE_TEST_WINDOWS_SPEECH=1`，运行桌面端 `speech-playback.test.ts`，用静音 MP3 验证播放、异常、取消与清理。此测试不调用 MiniMax。浏览器 mock 验证双主题和控件；真实 Electron 验证 IPC、Scope 开关、试听与系统音频；两者分别记录证据。
 
 回退优先关闭能力并停队列；代码回退移除 Desktop 装配与入口即可。新增设置默认值兼容旧配置，回退不改写 Session Journal、不删除历史回答。凭据只有用户显式清除时删除。
 

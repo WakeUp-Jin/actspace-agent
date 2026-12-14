@@ -27,8 +27,8 @@ function install({ applications = APPS, tools = [] as WorkspaceOpenTool[], noApp
   return openFile;
 }
 
-async function openDialog() {
-  render(<OpenFileFallbackProvider><Trigger /></OpenFileFallbackProvider>);
+async function openDialog(path?: string) {
+  render(<OpenFileFallbackProvider><Trigger path={path} /></OpenFileFallbackProvider>);
   await userEvent.click(screen.getByRole("button", { name: "点开" }));
   return screen.findByRole("dialog");
 }
@@ -70,11 +70,17 @@ describe("OpenFileFallbackDialog", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
-  it("reveals the file in Finder and closes", async () => {
+  it.each([
+    ["MacIntel", "在 Finder 中显示"],
+    ["Win32", "在文件资源管理器中显示"],
+    ["Linux x86_64", "在文件管理器中显示"],
+  ])("reveals the file on %s and closes", async (platform, label) => {
+    vi.stubGlobal("navigator", { ...navigator, platform });
     const openFile = install();
-    await openDialog();
-    await userEvent.click(screen.getByRole("button", { name: "在 Finder 中显示" }));
-    await waitFor(() => expect(openFile).toHaveBeenLastCalledWith({ workspaceRoot: "/ws", relativePath: "src/main.go", action: "reveal" }));
+    const relativePath = platform === "Win32" ? "中文 目录\\main.go" : "src/main.go";
+    expect(await openDialog(relativePath)).toHaveTextContent("没有可以打开「main.go」的应用");
+    await userEvent.click(screen.getByRole("button", { name: label }));
+    await waitFor(() => expect(openFile).toHaveBeenLastCalledWith({ workspaceRoot: "/ws", relativePath, action: "reveal" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 

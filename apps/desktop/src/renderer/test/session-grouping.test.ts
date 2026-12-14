@@ -3,6 +3,7 @@ import type { SessionListItem, WorkspaceEntry } from "@actspace/shared";
 import {
   groupSessionsByWorkspace,
   isOrphanSession,
+  sessionWorkspaceLabel,
   sessionWorkspaceRoot,
   sessionsByGroupKey,
 } from "../components/sidebar/session-grouping";
@@ -37,6 +38,21 @@ const MIXED = [
 const keyOf = (groups: ReturnType<typeof groupSessionsByWorkspace>, id: string) => groups.find((group) => group.sessions.some((item) => item.id === id))?.key;
 
 describe("groupSessionsByWorkspace", () => {
+  it.each([
+    ["D:\\Work\\命令 验收", "命令 验收"],
+    ["D:/Work\\混合分隔符\\", "混合分隔符"],
+    ["\\\\server\\共享\\项目\\", "项目"],
+    ["C:\\", "C:"],
+    ["/srv/project/", "project"],
+    ["/srv/a\\b", "a\\b"],
+  ])("extracts the local or remote display label without changing the workspace path %s", (workspaceRoot, label) => {
+    const item = session("cli", "2026-12-14", { workspaceRoot });
+    const remote = { ...item, hostId: "host", hostName: "远端" };
+    expect(groupSessionsByWorkspace([item])).toMatchObject([{ key: workspaceRoot, workspaceRoot, label }]);
+    expect(sessionWorkspaceLabel(item, [])).toBe(label);
+    expect(sessionWorkspaceLabel(remote, [])).toBe("远端 · " + label);
+  });
+
   it("puts each session into the workspace it belongs to", () => {
     const groups = groupSessionsByWorkspace(MIXED, WORKSPACES);
     expect(keyOf(groups, "by-id")).toBe("ws-a");

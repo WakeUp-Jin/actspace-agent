@@ -1,4 +1,5 @@
 import { refreshAgent } from "./components/space/model/use-roster";
+import { workspaceLabelFromRoot } from "./workspace-label";
 import { useShallowStable } from "./hooks/useShallowStable";
 import { remoteSessionPrefs } from "./target/remote-session-prefs";
 import { useRunTarget } from "./target/use-run-target";
@@ -123,18 +124,12 @@ function normalizeWorkspaceRoot(root: string | undefined | null): string | null 
   return trimmed ? trimmed : null;
 }
 
-function workspaceLabelFromRoot(root: string): string {
-  const normalized = root.replace(/\/+$/, "");
-  const segments = normalized.split("/").filter(Boolean);
-  return segments[segments.length - 1] ?? root;
-}
-
 function createWorkspaceOptionsFromRoots(roots: Array<string | undefined | null>): ComposerWorkspaceOption[] {
   const options = new Map<string, ComposerWorkspaceOption>();
   for (const root of roots) {
     const normalized = normalizeWorkspaceRoot(root);
     if (!normalized || options.has(normalized)) continue;
-    options.set(normalized, { value: normalized, label: workspaceLabelFromRoot(normalized) });
+    options.set(normalized, { value: normalized, label: workspaceLabelFromRoot(normalized, normalized) });
   }
   return [...options.values()];
 }

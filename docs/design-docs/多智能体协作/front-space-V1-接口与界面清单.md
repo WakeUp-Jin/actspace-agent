@@ -43,7 +43,7 @@
 | `spaces.archive`、`spaces.restore`、`spaces.delete` | 归档、取回、删除 |
 | `spaces.board` | 读看板：任务和通知 |
 | `spaces.messages` | 读消息流水，分页 |
-| `spaces.library`、`spaces.revealLibraryFile` | 读库里的交付文件清单；在 Finder 里显示其中一个 |
+| `spaces.library`、`spaces.revealLibraryFile` | 读库里的交付文件清单；在系统文件管理器里显示其中一个 |
 | `spaces.stats` | 读整个 Space 的统计 |
 | `spaces.observe`、`spaces.unobserve` | 开始和停止接收这个 Space 的实时事件 |
 

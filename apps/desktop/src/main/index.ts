@@ -110,6 +110,7 @@ async function createMainWindow(): Promise<BrowserWindow> {
   const win = new BrowserWindow(createMainWindowOptions({
     preload: join(__dirname, "..", "preload", "index.bundle.js"),
     title: APP_DISPLAY_NAME,
+    workArea: screen.getPrimaryDisplay().workAreaSize,
   }));
   mainWindow = win;
   attachNavigationGuards(win, createAppUrlMatcher({ devServerUrl: DEV_SERVER_URL, indexHtmlPath }));

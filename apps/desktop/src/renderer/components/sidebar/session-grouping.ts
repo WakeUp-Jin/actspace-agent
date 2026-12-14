@@ -1,13 +1,5 @@
 import type { SessionListItem, WorkspaceEntry } from "@actspace/shared";
-
-const UNNAMED_WORKSPACE_LABEL = "工作区";
-
-export function workspaceLabelFromRoot(root: string | undefined | null): string {
-  if (!root) return UNNAMED_WORKSPACE_LABEL;
-  const normalized = root.replace(/\/+$/, "");
-  const segments = normalized.split("/").filter(Boolean);
-  return segments[segments.length - 1] ?? UNNAMED_WORKSPACE_LABEL;
-}
+import { workspaceLabelFromRoot } from "../../workspace-label";
 
 function sessionRoot(session: SessionListItem): string | undefined {
   return (session.worktree?.sourceWorkspaceRoot ?? session.workspaceRoot) || undefined;

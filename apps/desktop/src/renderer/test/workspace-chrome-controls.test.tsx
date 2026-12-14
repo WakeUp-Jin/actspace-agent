@@ -114,6 +114,7 @@ describe("WorkspaceChromeControls", () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     window.localStorage.clear();
   });
 
@@ -320,7 +321,11 @@ describe("WorkspaceChromeControls", () => {
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "提交或推送" })).not.toBeInTheDocument());
   });
 
-  it("keeps Tab inside the Git panel, commits on Cmd+Enter, ignores Escape while busy and returns focus", async () => {
+  it.each([
+    ["Win32", "Ctrl+Enter", "{Control>}{Enter}{/Control}"],
+    ["MacIntel", "⌘↵", "{Meta>}{Enter}{/Meta}"],
+  ])("keeps Tab inside the Git panel, commits on the displayed shortcut on %s and returns focus", async (platform, label, keys) => {
+    vi.spyOn(navigator, "platform", "get").mockReturnValue(platform);
     let finish!: () => void;
     const bridge = installBridge({
       "workspaces.commit": vi.fn(() => new Promise((resolve) => {
@@ -335,6 +340,7 @@ describe("WorkspaceChromeControls", () => {
     await user.click(await screen.findByRole("button", { name: "提交或推送" }));
     const dialog = await screen.findByRole("dialog", { name: "提交或推送" });
     const message = within(dialog).getByRole("textbox", { name: "提交说明" });
+    expect(within(dialog).getByText(label)).toBeVisible();
     expect(message).toHaveFocus();
     await user.tab({ shift: true });
     await user.tab({ shift: true });
@@ -344,7 +350,7 @@ describe("WorkspaceChromeControls", () => {
 
     await user.click(message);
     await user.type(message, "ship it");
-    await user.keyboard("{Meta>}{Enter}{/Meta}");
+    await user.keyboard(keys);
     expect(bridge["workspaces.commit"]).toHaveBeenCalledWith(expect.objectContaining({ message: "ship it" }));
     await user.keyboard("{Escape}");
     expect(screen.getByRole("dialog", { name: "提交或推送" })).toBeInTheDocument();

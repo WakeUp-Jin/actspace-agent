@@ -18,6 +18,7 @@ beforeEach(() => {
   openInTool.mockReset().mockResolvedValue({ ok: true });
 });
 afterEach(() => {
+  vi.restoreAllMocks();
   window.localStorage.clear();
 });
 
@@ -77,11 +78,14 @@ describe("OpenInAppMenu", () => {
     expect(openInTool).not.toHaveBeenCalled();
   });
 
-  it("falls back to the last used tool when the tool list cannot be loaded", async () => {
+  it("can reveal the file in Explorer when the tool list cannot be loaded", async () => {
+    vi.spyOn(navigator, "platform", "get").mockReturnValue("Win32");
     listOpenTools.mockRejectedValue(new Error("no preload"));
     const { trigger, user } = setup();
     await user.click(trigger);
     await waitFor(() => expect(listOpenTools).toHaveBeenCalled());
-    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Finder上次"]);
+    const item = screen.getByRole("menuitem", { name: /文件资源管理器/ });
+    await user.click(item);
+    expect(openInTool).toHaveBeenCalledWith({ workspaceRoot: "/tmp/workspace", relativePath: "src/index.ts", toolId: "finder" });
   });
 });

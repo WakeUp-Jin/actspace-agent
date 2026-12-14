@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, renderHook } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import type { MessageBlock } from "@actspace/shared";
 import { collectEditedFilePaths } from "../components/workbench/edited-files";
 import { usePanelLayout, WORKBENCH_LAYOUT_STORAGE_KEY } from "../components/workbench/use-panel-layout";
 import { useSessionHistory } from "../components/workbench/use-session-history";
+import { useNewSessionShortcut } from "../components/workbench/use-new-session-shortcut";
 
 // 16 T15：WorkbenchLayout 拆出的布局 / 会话历史 / 编辑路径三个模块。
 
@@ -154,6 +155,30 @@ describe("usePanelLayout", () => {
     act(() => result.current.toggleRightPanel());
     expect(result.current.isSidebarHidden).toBe(true);
     expect(openPanel).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("useNewSessionShortcut", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each(["Win32", "Linux x86_64", "MacIntel"])("only accepts the local modifier on %s", (platform) => {
+    vi.spyOn(navigator, "platform", "get").mockReturnValue(platform);
+    const onNewSession = vi.fn();
+    const { unmount } = renderHook(() => useNewSessionShortcut(onNewSession));
+    const shortcut = { key: "n", metaKey: platform === "MacIntel", ctrlKey: platform !== "MacIntel" };
+    fireEvent.keyDown(window, { ...shortcut, metaKey: !shortcut.metaKey, ctrlKey: !shortcut.ctrlKey });
+    fireEvent.keyDown(window, { ...shortcut, metaKey: true, ctrlKey: true });
+    const handled = new KeyboardEvent("keydown", { ...shortcut, cancelable: true });
+    handled.preventDefault();
+    window.dispatchEvent(handled);
+    render(<div role="dialog"><input /></div>);
+    fireEvent.keyDown(screen.getByRole("textbox"), shortcut);
+    expect(onNewSession).not.toHaveBeenCalled();
+    fireEvent.keyDown(window, shortcut);
+    expect(onNewSession).toHaveBeenCalledTimes(1);
+    unmount();
+    fireEvent.keyDown(window, shortcut);
+    expect(onNewSession).toHaveBeenCalledTimes(1);
   });
 });
 

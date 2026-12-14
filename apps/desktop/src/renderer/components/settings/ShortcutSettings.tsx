@@ -11,6 +11,7 @@ import {
 import { SettingGroup, SettingRow, SettingsSelect, Toggle } from "./SettingsPrimitives";
 import { IconButton } from "../ui/IconButton";
 import { quickOpenApi } from "../../api/quick-open";
+import { formatAccelerator } from "../../shortcuts";
 import { SessionSearch } from "../sidebar/SessionSearch";
 import { workspacesApi } from "../../api/workspaces";
 
@@ -39,16 +40,6 @@ export function acceleratorFromKeyboardEvent(event: Pick<KeyboardEvent, "key" | 
     ArrowRight: "Right",
   } as Record<string, string>)[event.key] ?? (event.key.length === 1 ? event.key.toUpperCase() : event.key);
   return [...modifiers, key].join("+");
-}
-
-export function formatAccelerator(accelerator: string): string {
-  if (typeof navigator === "undefined" || !/Mac|iPhone|iPad/.test(navigator.platform)) return accelerator;
-  return accelerator
-    .replace("CommandOrControl+", "⌘")
-    .replace("Command+", "⌘")
-    .replace("Control+", "⌃")
-    .replace("Alt+", "⌥")
-    .replace("Shift+", "⇧");
 }
 
 export function ShortcutSettings({
@@ -229,10 +220,7 @@ export function ShortcutSettings({
   );
 }
 
-/**
- * 把格式化后的快捷键拆成键帽。macOS 的修饰符是单字符（⌘⇧），其他平台用 "+" 连接；
- * 非 macOS 保留 "+" 分隔，使按钮文字与原始 accelerator 一致。
- */
+/** 把格式化后的快捷键拆成键帽。macOS 的修饰符是单字符（⌘⇧），其他平台用 "+" 连接。 */
 function acceleratorKeys(formatted: string): Array<{ label: string; separator: boolean }> {
   if (formatted.includes("+")) {
     return formatted.split("+").map((label, index) => ({ label, separator: index > 0 }));

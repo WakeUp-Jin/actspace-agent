@@ -13,7 +13,7 @@ export function processStartedAt(pid: number): number | undefined {
 
 function probe(pid: number): number | undefined {
   const run = (file: string, args: string[]) => execFileSync(file, args, {
-    encoding: "utf8", timeout: 2000, stdio: ["ignore", "pipe", "ignore"], env: { ...process.env, LC_ALL: "C", TZ: "UTC" },
+    encoding: "utf8", timeout: 2000, windowsHide: true, stdio: ["ignore", "pipe", "ignore"], env: { ...process.env, LC_ALL: "C", TZ: "UTC" },
   }).trim();
   try {
     if (process.platform === "linux") {

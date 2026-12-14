@@ -3,13 +3,7 @@ import type { SessionListItem } from "@actspace/shared";
 import { SettingGroup } from "../SettingsPrimitives";
 import { Button } from "../../ui/Button";
 import { sessionsApi } from "../../../api/sessions";
-
-function workspaceLabelFromRoot(root: string | undefined): string {
-  if (!root) return "默认工作区";
-  const normalized = root.replace(/\/+$/, "");
-  const segments = normalized.split("/").filter(Boolean);
-  return segments[segments.length - 1] ?? "默认工作区";
-}
+import { workspaceLabelFromRoot } from "../../../workspace-label";
 
 function formatUpdatedAt(timestamp: string): string {
   const date = new Date(timestamp);
@@ -85,7 +79,7 @@ export function ArchivedChatsSection({
                 <div className="mt-0.5 flex flex-wrap gap-x-3 gap-y-1 text-act-xs text-text-muted">
                   <span>{formatUpdatedAt(session.updatedAt)}</span>
                   <span>{session.agentRunCount} 次运行</span>
-                  <span>{workspaceLabelFromRoot(session.workspaceRoot)}</span>
+                  <span>{workspaceLabelFromRoot(session.workspaceRoot, "默认工作区")}</span>
                 </div>
               </div>
               <Button

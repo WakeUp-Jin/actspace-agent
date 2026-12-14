@@ -221,10 +221,10 @@ it("opens a Codex / Claude Code agent like a local one: child session transcript
   // 记录文件只是一行入口。
   expect(screen.getByText("Codex 记录文件")).toBeInTheDocument();
   expect(screen.getByTitle("/data/sessions/codex-1/transcript.md")).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "在 Finder 中显示" }));
+  fireEvent.click(screen.getByRole("button", { name: "在文件管理器中显示" }));
   await waitFor(() => expect(reveal).toHaveBeenCalledWith({ sessionId: "parent", agentId: "codex-1" }));
   expect(screen.queryByRole("alert")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "在 Finder 中显示" }));
+  fireEvent.click(screen.getByRole("button", { name: "在文件管理器中显示" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("找不到这个记录文件");
   // 轨迹：切过去读同一个子会话。
   fireEvent.click(screen.getByRole("button", { name: "查看执行轨迹" }));

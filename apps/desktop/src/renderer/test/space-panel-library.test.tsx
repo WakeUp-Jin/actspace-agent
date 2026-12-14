@@ -77,7 +77,7 @@ describe("LibraryPanel", () => {
     expect(screen.getByText("需求.md").className).toContain("text-ellipsis");
   });
 
-  it("点文件在 Finder 中显示（传 entry.path）；失败 toast 原因", async () => {
+  it("点文件在系统文件管理器中显示，失败后提示原因", async () => {
     const user = userEvent.setup();
     render(<LibraryPanel spaceId={SPACE_ID} tabKey={COORD_TAB} />);
     await user.click(screen.getByText("需求.md"));
@@ -86,6 +86,9 @@ describe("LibraryPanel", () => {
     h.reveal.mockRejectedValueOnce(new Error("文件不存在了"));
     await user.click(screen.getByText("登录页.md"));
     await vi.waitFor(() => expect(h.toasts).toEqual(["文件不存在了"]));
+    h.reveal.mockRejectedValueOnce(new Error(""));
+    await user.click(screen.getByText("登录页.md"));
+    await vi.waitFor(() => expect(h.toasts.at(-1)).toBe("没能在文件管理器中显示这个文件。"));
   });
 
   it("文件已经被删：整行不是按钮，点了没反应", async () => {

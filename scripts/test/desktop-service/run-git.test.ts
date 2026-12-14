@@ -31,7 +31,10 @@ beforeAll(() => {
 afterEach(async () => {
   calls.length = 0;
   vi.unstubAllEnvs();
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+  // Git for Windows 退出后工作目录句柄可能稍后才释放。持续占用仍让测试失败。
+  await Promise.all(roots.splice(0).map((root) => rm(root, {
+    recursive: true, force: true, maxRetries: process.platform === "win32" ? 5 : 0, retryDelay: 100,
+  })));
 });
 
 async function tempDir(): Promise<string> {

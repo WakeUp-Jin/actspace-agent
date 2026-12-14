@@ -6,6 +6,10 @@
 
 - 2026-12-14　[Windows 命令执行](../design-docs/tool-system/agent-windows-shell.md) 在当前 Windows 10 机器已实测 AppContainer 离线隔离，MXC 只实测了不可用分支。AppContainer 跳过依赖树与源硬链接，只回写新增和修改，不支持同步删除与重命名。需在支持 ProcessContainer 和拒绝路径规则的 Windows 上，以 `ACTSPACE_TEST_WINDOWS_SANDBOX=1` 运行后端测试，验证受限父子进程并复测读取 Git 配置的兼容性。确认原生隔离前，发布说明保留能力限制。
 
+## Windows 桌面体验
+
+- 2026-12-15　[首轮实机验收](../exec-runs/20261214-windows-v020/execution-summary.md)已覆盖日常会话、文档、Space、设置和退出恢复。还需验证真实审批与后台活动卡、外部引擎和 Chrome 连接。Windows 当前可使用默认应用和资源管理器，尚无 macOS 的关联应用列表。便携 ZIP 手动更新。空配置首窗和 Host 就绪是不同指标，后续在并行构建等高负载下分别记录。
+
 ## Agent 存储遗留
 
 - 中性存储冷读采用完整一致快照和有界内存缓存；列表初次重建会遍历会话。后续在真实大历史上测量峰值内存/延迟，再决定 Provider 扩展，不恢复通用层直接读取 JSONL 偏移。

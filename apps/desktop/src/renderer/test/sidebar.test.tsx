@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ContextUsageSnapshot, SessionListItem, WorkspaceEntry } from "@actspace/shared";
 import { TestSidebar } from "./helpers/workbench";
 import { WindowChromeBar } from "../components/WindowChromeBar";
@@ -134,13 +134,20 @@ function renderSidebar(overrides: Partial<Parameters<typeof TestSidebar>[0]> = {
 }
 
 describe("Sidebar (cursor-aligned layout)", () => {
-  it("renders the stable primary actions", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each([
+    ["Win32", "Ctrl+N"],
+    ["Linux x86_64", "Ctrl+N"],
+    ["MacIntel", "⌘N"],
+  ])("renders primary actions with the local new-session shortcut on %s", (platform, keys) => {
+    vi.spyOn(navigator, "platform", "get").mockReturnValue(platform);
     renderSidebar();
 
     expect(screen.getByText("新建会话")).toBeInTheDocument();
     expect(screen.queryByText("Lab")).not.toBeInTheDocument();
     expect(screen.queryByText("Usage")).not.toBeInTheDocument();
-    expect(screen.getByText("⌘N")).toBeInTheDocument();
+    expect(screen.getByText(keys)).toBeInTheDocument();
   });
 
   it("keeps side chats out of the list and counts them on their main session", () => {

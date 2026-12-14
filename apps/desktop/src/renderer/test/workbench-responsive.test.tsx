@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { StrictMode } from "react";
 import { useState } from "react";
@@ -144,6 +144,19 @@ describe("WorkbenchLayout narrow window behavior", () => {
 
     await user.click(screen.getByRole("button", { name: "关闭会话侧栏浮层" }));
     expect(screen.queryByTestId("compact-sidebar-overlay")).not.toBeInTheDocument();
+  });
+
+  it("starts a session with Ctrl+N even when the compact sidebar is closed", async () => {
+    const onNewSession = vi.fn();
+    renderWorkbench({ onNewSession });
+    const input = screen.getByLabelText("消息输入框");
+    for (const extra of [{ shiftKey: true }, { altKey: true }, { repeat: true }, { isComposing: true }, { keyCode: 229 }]) {
+      fireEvent.keyDown(input, { key: "n", ctrlKey: true, ...extra });
+    }
+    expect(onNewSession).not.toHaveBeenCalled();
+    expect(fireEvent.keyDown(input, { key: "n", ctrlKey: true })).toBe(false);
+    expect(onNewSession).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(input).toHaveFocus());
   });
 
   it("lets approval content shrink with the 480px conversation column", async () => {

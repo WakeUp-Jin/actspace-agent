@@ -10,6 +10,8 @@
 
 > 从 main 开一个 Windows 修复分支，集中完成首次 Windows 验证、缺陷修复、独立 PowerShell 和 Windows 沙箱插件、两层回归测试、三端 CI 和发布准备，确保 Mac 和 Linux 继续可用。
 
+> 继续在同一分支使用 Computer Use 做 Windows 日常使用验收，覆盖已有功能和真实模型，发现问题后修复、复测。
+
 ### 🛠 Changes Overview
 
 **Scope**　桌面与 CLI Host、命令工具、运行时、会话存储、脚本和工作流。
@@ -17,6 +19,9 @@
 - 修复 Windows 开发日志与子进程、包路径判定、目录同步、Host 管理目录和文件占用。浏览器助手在 Windows 使用可执行文件扩展名并处理退出后的短暂锁定。
 - 新增独立的 PowerShell 工具及 Windows 沙箱后端，由执行端选择解释器，沿用共享任务、输出和审批机制。旧会话仍可回读。远程 PowerShell 预览与 Bash 采用相同的长度和脱敏约束。
 - 使包边界和应用类型检查在 Windows 实际运行。CI 增加三端原生检查，候选发布验证解压制品，生成双语变更说明及校验文件。
+- 为 Windows 和 Linux 恢复原生窗口按钮，限制首窗大小。根据客户端平台显示快捷键和文件管理器名称，接通新建会话快捷键与文件定位。更新未配置模型、PowerShell 工具和便携版更新入口。
+- Windows 桌面使用系统播放器处理英语学习音频。修复首段播放前停止仍发声的竞态，隐藏会话进程探测窗口。补充桌面回归与原生音频检查，修正 IPC 审计路径、流式事件夹具和 Git 超时后的文件占用。
+- 通过桌面读回随包 CLI 的 PowerShell 拒绝记录，发现 Windows 未登记工作区在侧栏被显示为完整路径。按路径样式解析末段名称，保持本地与远端的会话分组键不变。桌面全量回归 3,726 项通过、7 项跳过，追加路径修复后定向复测 188 项通过。
 
 ### 🧠 Design Intent (Why)
 
@@ -26,10 +31,12 @@ Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影�
 
 追加 Windows 10 22H2 家庭版复测。验收脚本原来直接调用 `pwsh.exe`，在系统只有 PowerShell 5.1 时误报失败。改为复用 Host 探测并验证 5.1 与默认审批。Windows CI 仍要求两个版本都可运行。MXC 强制测试在当前设备上因缺少 PSEC 能力而失败。追加独立 AppContainer 插件后，系统 5.1 和便携版 7 均已在受限进程中执行成功。验证临时副本回写、父子进程、禁止网络、取消与超时。修复 PowerShell 临时目录授权冲突，补测实际打包的 Harness。最新解压包 9 项原生验收全部通过，详见[执行摘要](../../exec-runs/20261214-windows-v020/execution-summary.md)。
 
+使用独立数据启动解压包。通过 Computer Use 验证中文工作区、会话与搜索、编辑保存和定位文档、重启恢复、缩放及主题。调用官方 DeepSeek 验证中文回复、读文件、停止生成和 Space 成员会话。测试连接在结束后移除。后台命令的取消、超时、父子进程释放及一次性许可由独立程序验证，未代替用户点击审批。
+
 ### Unverified & Leftovers（未验证与遗留）
 
 - Windows 10 已验证 AppContainer 离线执行与无后端时的审批，未验证支持 ProcessContainer 的环境。禁止写入规则在 Windows 收紧为读写禁令，需检查 Git 兼容性，已登记到[技术债追踪](../../exec-plans/tech-debt-tracker.md)。
-- 未实测 macOS、Linux、真实模型、跨机交互和实际 Chrome 连接。当前 GitHub 推送没有可用认证，远端 CI、必需检查设置和发布仍待处理。本地未签名 ZIP 不含正式打包要求的 Linux 评测 CLI。
+- 未实测 macOS、Linux、跨机交互、桌面命令审批、外部引擎和实际 Chrome 连接。Windows 便携包手动更新。当前 GitHub 推送没有可用认证，远端 CI、必需检查设置和发布仍待处理。本地未签名 ZIP 不含正式打包要求的 Linux 评测 CLI。
 
 ### 📁 Files Modified
 
@@ -37,3 +44,4 @@ Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影�
 - `packages/host/agent-host/`、`packages/browser/tool-browser/`、`packages/session/`、`packages/composition/cordis-adapter/`
 - `apps/desktop/`、`apps/cli/`、`apps/site/`、`apps/web/`
 - `scripts/test/platform.test.mjs`、`scripts/desktop-release.mjs`、`.github/workflows/ci.yml`、`.github/workflows/release.yml`
+- `scripts/check-ipc-channels.mjs`、`scripts/test/desktop-service/`、`docs/design-docs/`、`docs/exec-runs/20261214-windows-v020/`

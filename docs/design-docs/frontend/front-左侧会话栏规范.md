@@ -6,8 +6,8 @@
 
 自上而下四块：
 
-1. 顶部窗口区：红绿灯 + 折叠按钮 + 会话历史 Back / Forward。这些是窗口级 chrome（由 `WindowChromeBar` 渲染，不属于 sidebar 内部），顶部不放搜索按钮。
-2. 顶部主入口：`新建会话`（`⌘N`）/ `新建 Space` / `Agent 名册`（Ghost 线条图标加全局 Agent 个数，进名册页）/ `扩展` / `Harness 自进化`。选中态用中性高亮，入口共用同一套 hover / active 语言。
+1. 顶部窗口区：macOS 红绿灯 + 折叠按钮 + 会话历史 Back / Forward。这些是窗口级 chrome（由 `WindowChromeBar` 渲染，不属于 sidebar 内部），顶部不放搜索按钮。
+2. 顶部主入口：`新建会话`（macOS 用 `⌘N`，Windows 和 Linux 用 `Ctrl+N`，侧栏折叠时同样可用）/ `新建 Space` / `Agent 名册`（Ghost 线条图标加全局 Agent 个数，进名册页）/ `扩展` / `Harness 自进化`。选中态用中性高亮，入口共用同一套 hover / active 语言。
 3. 分区列表：`Space` 区（Space 的行由 Space 区自己管，见多智能体协作界面规范）→ `已置顶` → `工作区`（按工作区分组）或 `会话`（单列表 / 按时间）。带 `space` 字段的会话（Space 里的成员会话）不进这些列表，只在 Space 里看。
 4. 底部 `Settings`：页面级入口，点击后侧栏被设置导航替换；不显示账号卡片。
 
@@ -70,7 +70,7 @@
 ## 工作区
 
 - 「工作区」是父级标题，下面挂多个工作区文件夹；父级可折叠（默认展开）。
-- 工作区按会话创建时记录的 `workspaceRoot` 归类，名称取登记名，其次 `path.basename(workspaceRoot)`。
+- 工作区按会话创建时记录的 `workspaceRoot` 归类，名称优先取登记名，否则取路径末段。按路径本身识别 Windows 盘符、UNC 和 POSIX 格式，保留原路径作为分组依据和提示。
 - 文件夹行：高 30px，grid `[icon-slot 16px | name 1fr | actions auto]`，文件夹名 X 位置等于下方会话标题 X 位置。
   - icon-slot：默认文件夹图标（展开 `FolderOpen` / 收起 `Folder`，当前会话在其中时用强调色）；悬停整行时淡出、`ChevronDown` 淡入叠在同一格，收起时箭头转向右。点击折叠，不进 Tab 顺序。
   - 名称：点击折叠 / 展开（`aria-expanded`），`title` 是完整路径；`Shift+F10` / Context Menu 键打开操作菜单。

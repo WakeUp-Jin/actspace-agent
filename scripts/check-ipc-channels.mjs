@@ -210,7 +210,8 @@ function readTree(root) {
       if (entry.isDirectory()) {
         if (entry.name !== "test" && entry.name !== "node_modules") walk(full);
       } else if (/\.(ts|tsx|mts|cts)$/.test(entry.name) && !/\.test\./.test(entry.name)) {
-        out.push({ path: path.relative(repoRoot, full), text: fs.readFileSync(full, "utf8") });
+        const repoPath = path.relative(repoRoot, full).split(path.sep).join("/");
+        out.push({ path: repoPath, text: fs.readFileSync(full, "utf8") });
       }
     }
   };

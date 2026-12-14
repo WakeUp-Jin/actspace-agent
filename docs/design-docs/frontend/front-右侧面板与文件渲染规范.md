@@ -102,7 +102,7 @@ macOS 上 `shell.openPath` 对没有关联应用的文件返回 `Failed to open 
 
 - 标题「没有可以打开「文件名」的应用」。
 - 「选择应用打开」：`useFileApplications` 列出关联应用，选中后 `openFile({ action: "open", applicationId })`；列表为空时整块不显示。
-- 「在 Finder 中显示」：`openFile({ action: "reveal" })`。
+- 在系统文件管理器中显示：`openFile({ action: "reveal" })`。
 - 一行「推荐安装 VS Code 打开代码文件」加下载链接，只在 `listOpenTools` 明确返回 VS Code `available: false` 时出现。
 
 只在用户点了却打不开的那一刻出现，不在启动时检测软件。调用方拿到 `no_app` 不再提示，只处理 `reason: "error"`。
@@ -111,7 +111,7 @@ macOS 上 `shell.openPath` 对没有关联应用的文件返回 `Failed to open 
 
 文件 Tab（图片、远端 Host 文本）上方有 Workspace 操作栏（`WorkspaceOperationBar`）：左边面包屑 `<workspace 名> › <相对路径>`（根名弱化、文件名主色），右边「在外部应用中打开」菜单（`OpenInAppMenu`），下方按需挂「已变更」提示条。没有刷新按钮、文件树开关和预览 / 源码切换；需要重读的唯一场景是文件已变更，提示条自带「重新加载」。Markdown 不在这里，「MD 文档」面板有自己的操作栏。
 
-外部打开的目标是**当前文件**，不是 workspace 根；`relativePath` 越界按 `escapes_root` 拒绝。不同工具接受的目标形态不同，main 侧分派并有单测锁住实际参数：
+外部打开的目标是**当前文件**，不是 workspace 根；`relativePath` 越界按 `escapes_root` 拒绝。Windows 通过「文件资源管理器」、Linux 通过「文件管理器」定位文件。两个平台均沿用 finder 工具 ID，main 校验路径后调用 `shell.showItemInFolder`，不会执行目标。macOS 的 main 按下表传递参数。
 
 | 工具 | 传给 `open` 的目标 | 原因 |
 |---|---|---|

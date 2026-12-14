@@ -650,6 +650,8 @@ describe("Composer follow-up bar", () => {
     expect(sendButton).toHaveAttribute("aria-disabled", "true");
     await user.hover(sendButton);
     expect(await screen.findByRole("tooltip")).toHaveTextContent("请先在设置中连接模型服务");
+    await user.click(screen.getByText("未连接模型"));
+    expect(await screen.findByText("请在「设置 › 模型」中添加连接。")).toBeInTheDocument();
   });
 
   it("grows the input height to fit pasted multi-line content", async () => {

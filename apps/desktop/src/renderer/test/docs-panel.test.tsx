@@ -57,6 +57,14 @@ beforeEach(() => {
 });
 
 describe("文档面板", () => {
+  it("在本机文件管理器中定位文档，不调用默认应用", async () => {
+    const openFile = vi.fn(async () => ({ ok: true }));
+    overrideBridge({ "workspaces.openFile": openFile });
+    await renderDocs({ select: README });
+    await userEvent.click(await screen.findByRole("button", { name: "在文件管理器中显示" }));
+    expect(openFile).toHaveBeenCalledWith({ workspaceRoot: "/ws", relativePath: README, action: "reveal" });
+  });
+
   it("没选文档时给出提示，树里只有 Markdown，文件夹显示篇数", async () => {
     await renderDocs();
     expect(await screen.findByText("从右侧选择一篇文档")).toBeInTheDocument();

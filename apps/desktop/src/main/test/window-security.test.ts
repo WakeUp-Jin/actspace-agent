@@ -24,6 +24,26 @@ function navigate(win: ReturnType<typeof fakeWindow>, url: string) {
 }
 
 describe("main window options", () => {
+  const input = { preload: "/app/preload.js", title: "ActSpace" };
+
+  it.each(["win32", "linux"] as const)("keeps native caption buttons on %s", (platform) => {
+    const options = createMainWindowOptions({ ...input, platform });
+    expect(options.titleBarStyle).toBe("default");
+    expect(options.trafficLightPosition).toBeUndefined();
+    expect(options.autoHideMenuBar).toBe(true);
+  });
+
+  it("retains the inset traffic lights on macOS", () => {
+    expect(createMainWindowOptions({ ...input, platform: "darwin" })).toMatchObject({
+      titleBarStyle: "hidden", trafficLightPosition: { x: 16, y: 16 },
+    });
+  });
+
+  it("fits the initial window and minimum height into a scaled work area", () => {
+    expect(createMainWindowOptions({ ...input, platform: "win32", workArea: { width: 1093, height: 580 } }))
+      .toMatchObject({ width: 1093, height: 580, minWidth: 480, minHeight: 580 });
+  });
+
   it("keeps the renderer sandboxed and isolated", () => {
     const options = createMainWindowOptions({ preload: "/app/preload.js", title: "ActSpace" });
     expect(options.webPreferences).toMatchObject({

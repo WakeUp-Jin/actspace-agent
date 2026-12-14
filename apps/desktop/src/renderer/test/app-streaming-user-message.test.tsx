@@ -1938,7 +1938,8 @@ sessionId: input.sessionId,
 
     await userEvent.click(card);
 
-    const panel = await screen.findByRole("region", { name: "子 Agent 详情" });
+    // 首次点卡片才加载右侧详情模块，Windows 冷启动时可能超过默认的一秒。
+    const panel = await screen.findByRole("region", { name: "子 Agent 详情" }, { timeout: 5_000 });
     expect(panel).toBeTruthy();
     expect(await within(panel).findByText("Read apps/desktop/src/renderer/App.tsx")).toBeTruthy();
     expect(screen.queryByRole("dialog", { name: /SubAgent transcript: Explore renderer flow/ })).not.toBeInTheDocument();

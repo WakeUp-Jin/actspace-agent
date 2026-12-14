@@ -1,6 +1,10 @@
 # Windows 正式支持与 ActSpace v0.2.0
 
-**状态**　2026-12-14 已完成 Windows 10 本机实现和程序内验证，待桌面点击、远端三端检查及候选包验收。全部改动集中在 `codex/windows-compatibility-fix`，以 `main` 的 `9a741a76` 为基线，计划只发一个 PR。详见[执行摘要](../../../exec-runs/20261214-windows-v020/execution-summary.md)。
+**状态**　2026-12-15 已完成 Windows 10 本机实现、程序内验证和首轮日常桌面验收。远端三端检查及候选包待验。全部改动集中在 `codex/windows-compatibility-fix`，以 `main` 的 `9a741a76` 为基线，计划只发一个 PR。详见[执行摘要](../../../exec-runs/20261214-windows-v020/execution-summary.md)。
+
+### Windows 桌面追加验收
+
+使用独立主目录和桌面数据，先在原解压包用 Computer Use 验证中文工作区、会话与真实模型、文档、设置、扩展、Space 及恢复。窗口控制和快捷键缺陷先补跨平台回归，再构建桌面端，用修复包复测窗口、主题、缩放和主要交互。命令审批、沙箱和后台任务单列原生证据，区分实际点击、程序模拟、页面可达与未验证的功能。
 
 ## 目标与范围
 

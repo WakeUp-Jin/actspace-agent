@@ -3,7 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ExtensionsPage } from "../components/extensions/ExtensionsPage";
 import { extensionsSettings, extensionSkills, extensionBrowserStatus, extensionPlugins } from "./fixtures/extensionsFixture";
-import { setupBridge } from "./helpers/bridge";
+import { overrideBridge, setupBridge } from "./helpers/bridge";
 
 describe("ExtensionsPage", () => {
   const updateSettings = vi.fn();
@@ -28,6 +28,18 @@ describe("ExtensionsPage", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it("reveals the extension directory in Explorer on Windows", async () => {
+    vi.spyOn(navigator, "platform", "get").mockReturnValue("Win32");
+    const reveal = vi.fn(async () => ({ ok: true }));
+    overrideBridge({
+      "browserBridge.getStatus": async () => ({ ...extensionBrowserStatus, enabled: true, runState: "extension_offline" }),
+      "browserBridge.revealExtensionDirectory": reveal,
+    });
+    render(<ExtensionsPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "在文件资源管理器中显示" }));
+    expect(reveal).toHaveBeenCalledTimes(1);
   });
 
   it("shows Chrome connection without requiring a source path and navigates tabs with the keyboard", async () => {

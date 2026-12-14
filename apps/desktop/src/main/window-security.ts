@@ -17,15 +17,25 @@ type WebviewSource = {
   }) => void): unknown;
 };
 
-export function createMainWindowOptions(input: { preload: string; title: string }): BrowserWindowConstructorOptions {
+export function createMainWindowOptions(input: {
+  preload: string;
+  title: string;
+  platform?: NodeJS.Platform;
+  workArea?: { width: number; height: number };
+}): BrowserWindowConstructorOptions {
+  const mac = (input.platform ?? process.platform) === "darwin";
+  const width = Math.min(1440, input.workArea?.width ?? 1440);
+  const height = Math.min(960, input.workArea?.height ?? 960);
   return {
-    width: 1440,
-    height: 960,
-    minWidth: 480,
-    minHeight: 760,
+    width,
+    height,
+    minWidth: Math.min(480, width),
+    minHeight: Math.min(760, height),
     title: input.title,
-    titleBarStyle: "hidden",
-    trafficLightPosition: { x: 16, y: 16 },
+    // 只有 macOS 隐藏标题栏后仍保留系统窗口按钮。
+    ...(mac
+      ? { titleBarStyle: "hidden" as const, trafficLightPosition: { x: 16, y: 16 } }
+      : { titleBarStyle: "default" as const, autoHideMenuBar: true }),
     webPreferences: {
       preload: input.preload,
       contextIsolation: true,

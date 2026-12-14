@@ -11,6 +11,7 @@ import { SessionActionsContext } from "../../session/session-actions-context";
 import { useRunTargetContext } from "../../target/run-target-context";
 import { sessionsApi } from "../../api/sessions";
 import { formatTokenCount } from "../../context-format";
+import { revealFileLabel } from "../../../file-manager";
 import { SessionViewToggle, type SessionMainView } from "../SessionViewToggle";
 import { TrajectoryView } from "../TrajectoryView";
 import type { SubagentFocus } from "./RightPanelContext";
@@ -32,7 +33,7 @@ export const RECENT_MESSAGE_MS = 6000;
 
 /** 右侧「子 Agent」面板（front-子Agent与后台任务规范.md §2、§3）：一个子智能体一行；详情都看子会话的对话与轨迹，Codex / Claude Code 另有一行引擎记录文件入口。 */
 export function SubagentsPanel({ sessionId, focus }: { sessionId: string | null; focus?: SubagentFocus }) {
-  // 停止、轨迹、在 Finder 中显示要本机运行时；远端会话的面板只读，不显示这些入口。
+  // 停止、轨迹、在文件管理器中显示要本机运行时；远端会话的面板只读，不显示这些入口。
   const controls = useRunTargetContext().capabilities.agentPanelControls.enabled;
   const [agents, setAgents] = useState<SubagentListItem[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -277,7 +278,7 @@ const TranscriptDetail = memo(function TranscriptDetail({ sessionId, item }: { s
   </div>;
 });
 
-/** Codex / Claude Code：过程和本地子 Agent 一样读子会话；引擎自己的记录文件留一行入口（复制路径、在 Finder 中显示）。 */
+/** Codex / Claude Code：过程和本地子 Agent 一样读子会话；引擎自己的记录文件留一行入口（复制路径、在文件管理器中显示）。 */
 function EngineRecordEntry({ sessionId, item, revealable }: { sessionId: string; item: SubagentListItem; revealable: boolean }) {
   const [copied, setCopied] = useState(false);
   const [revealError, setRevealError] = useState(false);
@@ -300,7 +301,7 @@ function EngineRecordEntry({ sessionId, item, revealable }: { sessionId: string;
       <span className="shrink-0">{kindLabel(item)} 记录文件</span>
       <span className="min-w-0 flex-1 truncate font-mono text-text-muted" dir="rtl" title={item.transcriptPath}><bdi>{item.transcriptPath}</bdi></span>
       <IconButton label={copied ? "已复制" : "复制路径"} size="sm" onClick={() => void copy()}>{copied ? <Check size={14} /> : <Copy size={14} />}</IconButton>
-      {revealable ? <IconButton label="在 Finder 中显示" size="sm" onClick={() => void reveal()}><FolderOpen size={14} /></IconButton> : null}
+      {revealable ? <IconButton label={revealFileLabel(navigator.platform)} size="sm" onClick={() => void reveal()}><FolderOpen size={14} /></IconButton> : null}
     </div>
     {revealError ? <p role="alert" className="m-0 px-5 pb-1.5 text-act-xs text-on-danger">找不到这个记录文件，可能已被 {kindLabel(item)} 清理或移动。</p> : null}
   </div>;

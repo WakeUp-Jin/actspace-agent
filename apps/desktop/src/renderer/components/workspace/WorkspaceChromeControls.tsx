@@ -26,6 +26,8 @@ import type {
 import type { ComposerReviewSummary } from "../Composer";
 import { useTranscriptSelect } from "../../session/transcript-context";
 import { jsonEqual } from "../../json-equal";
+import { formatAccelerator } from "../../shortcuts";
+import { workspaceLabelFromRoot } from "../../workspace-label";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/Tooltip";
 import { Button } from "../ui/Button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/Dialog";
@@ -79,7 +81,7 @@ function sourceIcon(kind: SourceItem["kind"]) {
 
 function collectSources(workspaceRoot: string, messages: MessageBlock[]): SourceItem[] {
   const sources = new Map<string, SourceItem>();
-  const workspaceLabel = workspaceRoot.replace(/\/+$/, "").split("/").filter(Boolean).at(-1) ?? workspaceRoot;
+  const workspaceLabel = workspaceLabelFromRoot(workspaceRoot, workspaceRoot);
   sources.set(`workspace:${workspaceRoot}`, {
     id: `workspace:${workspaceRoot}`,
     kind: "workspace",
@@ -625,7 +627,7 @@ function GitActionDialog({
               <button type="button" aria-label="提交" className="flex min-h-9 w-full items-center gap-2 rounded-act-md border-0 bg-hover-overlay px-2.5 text-left text-act-sm text-text-main focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:text-text-faint" disabled={!canCommit} onClick={() => void onGitAction("commit", commitInput)}>
                 <GitCommitHorizontal size={15} aria-hidden="true" />
                 <span className="flex-1">提交</span>
-                <kbd aria-hidden="true" className="rounded bg-surface-subtle px-1.5 py-0.5 text-act-xxs text-text-faint">⌘↵</kbd>
+                <kbd aria-hidden="true" className="rounded bg-surface-subtle px-1.5 py-0.5 text-act-xxs text-text-faint">{formatAccelerator("CommandOrControl+Enter")}</kbd>
               </button>
               <button type="button" className={MENU_ITEM_CLASS} disabled={!canCommit} onClick={() => void onGitAction("commit_and_push", commitInput)}>
                 <MonitorUp size={15} aria-hidden="true" /> 提交并推送
