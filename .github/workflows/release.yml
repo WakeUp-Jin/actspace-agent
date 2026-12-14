@@ -1,6 +1,6 @@
 name: 发布
 
-# 推 `v*` tag 就在四个平台上打包并创建草稿 Release；手动触发可以只打包（不填 tag）或补一次发布（填 tag）。
+# 只给已通过 main CI 的现有标签创建草稿。手动留空 tag 仅演练打包与验证。
 # 改到打包脚本的 PR 会在四个平台上跑一遍打包做验证，但不创建 Release、不上传完整产物。
 on:
   push:
@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 要创建的 release tag（例如 v0.1.1）。留空则只打包、不创建 Release。
+        description: 指向本次提交的已推送 tag（例如 v0.2.0-rc.1）。留空则只打包、不创建 Release。
         required: false
         default: ''
       title:
@@ -20,6 +20,14 @@ on:
     paths:
       - '.github/workflows/release.yml'
       - 'scripts/release-package.sh'
+      - 'scripts/desktop-release*'
+      - 'scripts/test/desktop-release.test.mjs'
+      - 'scripts/test/platform.test.mjs'
+      - 'scripts/prepare-windows-sandbox.mjs'
+      - 'packages/shell/tool-pwsh/**'
+      - 'packages/sandbox/sandbox-windows/**'
+      - 'apps/desktop/src/main/verify-desktop.ts'
+      - 'apps/desktop/package.json'
       - 'scripts/package-agent-cli.mjs'
       - 'scripts/package-evaluation-resources.mjs'
       - 'packages/harness-evolution/harness-evaluation/**'
@@ -47,7 +55,28 @@ jobs:
     name: 准备 Linux 评估命令行包
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
     steps:
+      # 在检出源码、使用签名配置之前核对精确 SHA，PR 的预检打包不依赖 main。
+      - name: 核对 main 上的 CI 结果和标签
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          if [[ -n "$RELEASE_TAG" ]]; then
+            [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[1-9][0-9]*)?$ ]]
+            [[ "$(gh api "$repo/commits/refs/tags/$RELEASE_TAG" --jq .sha)" == "$GITHUB_SHA" ]]
+          fi
+          run="$(gh api "$repo/actions/workflows/ci.yml/runs?event=push&branch=main&head_sha=$GITHUB_SHA&per_page=1" --jq '.workflow_runs[0] | select(.conclusion == "success") | .id')"
+          [[ "$run" =~ ^[0-9]+$ ]] || { echo "::error::待发布提交尚未通过 main CI"; exit 1; }
+          gh api "$repo/actions/runs/$run/jobs?per_page=100" | jq -e '
+            [.jobs[] | select(.conclusion == "success") | .name] as $names |
+            (["CI 汇总", "构建与原生验证 (windows-latest)", "构建与原生验证 (macos-latest)", "构建与原生验证 (ubuntu-latest)"] - $names) == []'
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -72,10 +101,6 @@ jobs:
     needs: evaluation-cli
     # 正常 10–15 分钟；超时多半是某一步卡住，别让它占满 6 小时。
     timeout-minutes: 45
-    permissions:
-      contents: read
-      attestations: write
-      id-token: write
     defaults:
       run:
         shell: bash
@@ -121,12 +146,7 @@ jobs:
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      # 缓存只开读得到、读了也省时间的那部分。一次运行只读得到本分支和 main 存的缓存：
-      # - Linux：pnpm store 和 Go 编译缓存 ci.yml 都在 main 上存过（key 相同），这里直接命中。
-      # - macOS / Windows：没有任何 job 在 main 上存。发版（tag）时必然读不到，存下来也只落在别的运行读不到的
-      #   tag 作用域里，两样都不开。PR 上同一个 PR 的后续推送读得到：Go 编译缓存每个平台 14 MB，命中后少编
-      #   7–18 秒，开；pnpm store 每个平台近 200 MB，恢复后再安装和直接下载安装用时相当（在同一台 runner 上
-      #   交替测过），第一次还要花 10–50 秒压缩上传，不开。
+      # 发布沿用 Linux pnpm 缓存，其他平台上恢复 store 的耗时与冷安装接近。
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
@@ -151,12 +171,14 @@ jobs:
 
       - name: 打包 release 制品
         env:
-          # 只在仓库配置了对应 secret 时才会签名 / 公证；fork PR 拿不到 secret，走默认的无签名路径。
-          ACTSPACE_MAC_CODESIGN_IDENTITY: ${{ secrets.ACTSPACE_MAC_CODESIGN_IDENTITY }}
-          ACTSPACE_MAC_NOTARIZE: ${{ secrets.ACTSPACE_MAC_NOTARIZE }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          # 只有已核对 CI 的 macOS 非 PR 构建可以使用签名凭据。
+          # 缺少 Developer ID 时，使用临时签名以启动 Apple silicon 上的应用。
+          ACTSPACE_MAC_ADHOC_SIGN: 'true'
+          ACTSPACE_MAC_CODESIGN_IDENTITY: ${{ github.event_name != 'pull_request' && runner.os == 'macOS' && secrets.ACTSPACE_MAC_CODESIGN_IDENTITY || '' }}
+          ACTSPACE_MAC_NOTARIZE: ${{ github.event_name != 'pull_request' && runner.os == 'macOS' && secrets.ACTSPACE_MAC_NOTARIZE || '' }}
+          APPLE_ID: ${{ github.event_name != 'pull_request' && runner.os == 'macOS' && secrets.APPLE_ID || '' }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ github.event_name != 'pull_request' && runner.os == 'macOS' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ github.event_name != 'pull_request' && runner.os == 'macOS' && secrets.APPLE_TEAM_ID || '' }}
         run: ./scripts/release-package.sh
 
       - name: 列出产物
@@ -164,16 +186,15 @@ jobs:
           ls -la dist/actspace-desktop-* dist/release-manifest-*.json
           cat dist/release-manifest-*.json
 
-      - name: 生成 build provenance
-        if: github.event_name != 'pull_request'
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-path: |
-            dist/actspace-desktop-*.tar.gz
-            dist/actspace-desktop-*.zip
-            dist/actspace-desktop-*.dmg
+      - name: 解压成品并运行原生验证
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            xvfb-run -a node scripts/desktop-release.mjs verify
+          else
+            node scripts/desktop-release.mjs verify
+          fi
 
-      # PR 只证明脚本在该平台能跑通；完整产物几百 MB，不占 artifact 存储。
+      # PR 验证真实产物；完整产物几百 MB，不占 artifact 存储。
       - name: 上传 manifest（PR 验证）
         if: github.event_name == 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -205,6 +226,8 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: write
+      attestations: write
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -216,6 +239,14 @@ jobs:
           path: dist
           merge-multiple: true
 
+      - name: 生成 build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/actspace-desktop-*.tar.gz
+            dist/actspace-desktop-*.zip
+            dist/actspace-desktop-*.dmg
+
       - name: 生成 SBOM
         uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
         with:
@@ -224,28 +255,19 @@ jobs:
           output-file: dist/sbom.spdx.json
           upload-artifact: false
 
-      - name: 汇总
-        run: |
-          ls -la dist
-          # 四个平台的 manifest 合成一份，方便一眼看全。
-          node -e '
-            const fs = require("node:fs");
-            const files = fs.readdirSync("dist").filter(f => /^release-manifest-.*\.json$/.test(f)).sort();
-            const platforms = files.map(f => JSON.parse(fs.readFileSync(`dist/${f}`, "utf8")));
-            fs.writeFileSync("dist/release-manifest.json", JSON.stringify({ tag: process.env.RELEASE_TAG, platforms }, null, 2) + "\n");
-          '
+      - name: 校验四档结果，生成双语说明、清单和校验文件
+        run: node scripts/desktop-release.mjs notes
 
-      - name: 创建或更新草稿 Release
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
-        with:
-          tag_name: ${{ env.RELEASE_TAG }}
-          name: ${{ inputs.title || env.RELEASE_TAG }}
-          draft: true
-          generate_release_notes: true
-          fail_on_unmatched_files: true
-          files: |
-            dist/actspace-desktop-*.tar.gz
-            dist/actspace-desktop-*.zip
-            dist/actspace-desktop-*.dmg
-            dist/release-manifest.json
-            dist/sbom.spdx.json
+      - name: 创建草稿 Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: ${{ inputs.title || env.RELEASE_TAG }}
+        run: |
+          set -euo pipefail
+          # 已存在的发布（包括草稿）不自动修改或覆盖。
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$RELEASE_TAG" --jq .sha)" == "$GITHUB_SHA" ]]
+          flags=(--draft --verify-tag)
+          if [[ "$RELEASE_TAG" == *-rc.* ]]; then flags+=(--prerelease --latest=false); fi
+          gh release create "$RELEASE_TAG" "${flags[@]}" --title "$TITLE" --notes-file dist/release-notes.md \
+            dist/actspace-desktop-*.tar.gz dist/actspace-desktop-*.zip dist/actspace-desktop-*.dmg \
+            dist/release-manifest.json dist/sbom.spdx.json dist/SHA256SUMS

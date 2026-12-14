@@ -1,0 +1,6 @@
+{
+  "version": "0.2.0",
+  "previous": "v0.1.0",
+  "date": "2026-12-14",
+  "english": "#### New features\n\n- Windows x64 portable desktop package.\n- A dedicated PowerShell tool prefers PowerShell 7 and falls back to Windows PowerShell 5.1 when 7 is absent. Git Bash is optional.\n\n#### Bug fixes\n\n- Windows startup, plugin loading, journal writes and session recovery now handle Windows paths and open files.\n\n#### Other changes\n\n- The executing Host selects its shell. If Windows isolation is unavailable, outside-sandbox execution follows the current approval policy.\n- CI checks native session and process behavior on Windows, macOS and Linux."
+}
