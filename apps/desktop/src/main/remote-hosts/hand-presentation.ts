@@ -7,7 +7,7 @@ import {
 
 // Sanitize before the stream adapter caches prepared arguments for later previews.
 function displayArgs(tool: string, args: RuntimeJsonValue): RuntimeJsonValue {
-  if (tool !== "bash" || !isRecord(args) || typeof args.command !== "string") return redactToolValue(args);
+  if ((tool !== "bash" && tool !== "pwsh") || !isRecord(args) || typeof args.command !== "string") return redactToolValue(args);
   const fields = redactToolValue(args, ["/command"]);
   return { ...(isRecord(fields) ? fields : {}), command: handCommandPreview(args.command) };
 }

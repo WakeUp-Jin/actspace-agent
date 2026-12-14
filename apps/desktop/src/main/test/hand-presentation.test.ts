@@ -49,7 +49,7 @@ it("sends actual names and visible source labels over the existing live bridge w
   } finally { watches.offline(); }
 });
 
-it("redacts borrowed Bash before the first preview and keeps local Bash unchanged", () => {
+it.each(["bash", "pwsh"])("redacts borrowed %s before the first preview and keeps local commands unchanged", (tool) => {
   const marker = "token-abcdefgh12345678";
   const command = "sleep 9; printf safe; : " + marker;
   const masked = "sleep 9; printf safe; : [REDACTED]";
@@ -57,12 +57,12 @@ it("redacts borrowed Bash before the first preview and keeps local Bash unchange
   const stream = new FixedRendererStreamAdapter();
   const send = vi.fn();
   stream.subscribe(event => send(hand.output(event)));
-  const borrowed = { ...args, args: { command, intent: marker, justification: marker, cwd: "/" + marker } };
+  const borrowed = { ...args, tool, args: { command, intent: marker, justification: marker, cwd: "/" + marker } };
   const emit = event => stream.accept(hand.input({ ...ids, ...event }));
   emit({ kind: "tool-call-delta", argumentsDelta: JSON.stringify(borrowed) });
   emit({ kind: "tool-prepared", arguments: borrowed });
   emit({ kind: "tool-started" });
-  emit({ kind: "tool-finished", result, resultEventId: "v2-1" });
+  emit({ kind: "tool-finished", result: { ...result, detail: [{ label: "origin", value: { ...origin, tool } }] }, resultEventId: "v2-1" });
   const rows = send.mock.calls.map(([row]) => row);
   expect(rows.map(row => row.type)).toEqual(["tool_call_streaming", "tool_call_streaming", "tool_started", "tool_finished"]);
   expect(JSON.stringify(rows)).not.toContain(marker);
@@ -72,11 +72,11 @@ it("redacts borrowed Bash before the first preview and keeps local Bash unchange
     expect(JSON.stringify(toolEntryToBlock(ids.callId, row, time))).not.toContain(marker);
   }
   expect(borrowed.args.command).toBe(command);
-  emit({ kind: "tool-prepared", callId: "long", arguments: { ...args, args: { command: command + "😀".repeat(3000) } } });
+  emit({ kind: "tool-prepared", callId: "long", arguments: { ...args, tool, args: { command: command + "😀".repeat(3000) } } });
   const long = send.mock.lastCall[0].preview.command;
   expect(long).toMatch(/^sleep 9; printf safe; : \[REDACTED\]😀+…\[truncated\]$/u);
   expect(long.length).toBeLessThanOrEqual(4096);
-  emit({ kind: "tool-prepared", name: "bash", callId: "local", arguments: { command } });
+  emit({ kind: "tool-prepared", name: tool, callId: "local", arguments: { command } });
   expect(send.mock.lastCall[0].preview).toMatchObject({ command, commandPreview: command });
   stream.dispose();
 });
@@ -98,7 +98,8 @@ it.each(["", "connected"])("keeps source and the actual tool in history for host
   expect(call.data).toMatchObject({ name: "remote_hand", args: { args: "[REDACTED]" } });
 });
 
-it("restores an actionable borrowed Bash request without a live push or a readable journal", async () => {
+it.each(["bash", "pwsh"])("restores an actionable borrowed %s request without a live push or a readable journal", async tool => {
+  const origin = { serverId: "host-2", serverName: "EV2", tool };
   const command = "printf safe; : [REDACTED]";
   const request = { ...ids, toolName: "remote_hand", origin, handCommand: command, resources: [], reasons: [],
     requestedAt: time, expiresAt: "2026-12-12T03:00:00Z" };
@@ -109,7 +110,7 @@ it("restores an actionable borrowed Bash request without a live push or a readab
   expect(await approvals.list()).toMatchObject([expected]);
   const [pending] = await approvals.list(ids.sessionId);
   expect(pending).toMatchObject({ ...expected, recovery: {
-    agentRunId: ids.agentRunId, toolCallId: ids.callId, preview: { kind: "bash", command, title: "EV2 · bash", commandPreview: "EV2 · " + command },
+    agentRunId: ids.agentRunId, toolCallId: ids.callId, preview: { kind: "bash", command, title: "EV2 · " + tool, commandPreview: "EV2 · " + command },
   } });
   expect(toolEntryToBlock(ids.callId, {
     toolName: pending.toolName, preview: pending.recovery.preview, approvalPending: true, approvalRequestId: pending.requestId,
