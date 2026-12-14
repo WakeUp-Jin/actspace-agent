@@ -1,4 +1,4 @@
-import type { BackendProbe, CapabilityLevels, SandboxBackend, SandboxCapability } from "./types.js";
+import type { BackendProbe, CapabilityLevels, SandboxBackend, SandboxCapability, SandboxTool } from "./types.js";
 
 export type BackendSelection =
   | { readonly ok: true; readonly backend: SandboxBackend; readonly version: string; readonly capabilities: CapabilityLevels }
@@ -22,10 +22,14 @@ export class BackendRegistry {
     };
   }
 
-  async select(required: readonly SandboxCapability[]): Promise<BackendSelection> {
+  async select(required: readonly SandboxCapability[], tool?: SandboxTool): Promise<BackendSelection> {
     if (this.#backends.length === 0) return { ok: false, reasons: ["No sandbox backend is registered."] };
     const reasons: string[] = [];
     for (const backend of [...this.#backends]) {
+      if (tool !== undefined && backend.tools && !backend.tools.includes(tool)) {
+        reasons.push(`${backend.id}: does not support ${tool}.`);
+        continue;
+      }
       const probe = await this.#probe(backend);
       if (!probe.available) { reasons.push(`${backend.id}: ${probe.reason}`); continue; }
       const missing = required.filter(capability => probe.capabilities[capability] !== "full");

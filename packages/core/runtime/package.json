@@ -136,6 +136,7 @@
     "@actspace/sandbox-nono": "workspace:*",
     "@actspace/sandbox-seatbelt": "workspace:*",
     "@actspace/sandbox-windows": "workspace:*",
+    "@actspace/sandbox-appcontainer": "workspace:*",
     "@actspace/subagent-codex": "workspace:*",
     "@actspace/subagent-claude-code": "workspace:*",
     "@actspace/context-texts": "workspace:*",

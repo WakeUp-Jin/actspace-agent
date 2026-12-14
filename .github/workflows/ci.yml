@@ -272,12 +272,17 @@ jobs:
 
       - name: Prepare Windows sandbox
         if: runner.os == 'Windows'
-        run: node scripts/prepare-windows-sandbox.mjs
+        shell: bash
+        run: |
+          node scripts/prepare-windows-sandbox.mjs
+          node scripts/prepare-appcontainer.mjs
+          echo "ACTSPACE_TEST_APPCONTAINER=1" >> "$GITHUB_ENV"
 
       - name: Shell and backend contracts
         run: >-
           pnpm --workspace-concurrency=2 --filter @actspace/tool-pwsh --filter @actspace/tool-shell
-          --filter @actspace/sandbox --filter @actspace/sandbox-windows test --testTimeout 25000 --maxWorkers 2
+          --filter @actspace/sandbox --filter @actspace/sandbox-windows --filter @actspace/sandbox-appcontainer
+          test --testTimeout 25000 --maxWorkers 2
 
       - name: Windows session and plugin regression
         if: runner.os == 'Windows'

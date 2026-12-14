@@ -37,7 +37,7 @@
     "test:dev-runner": "node --test scripts/test/dev-process-runner.test.mjs",
     "test:fetch-nono": "node --test scripts/test/fetch-nono.test.mjs",
     "test:run-steps": "node --test scripts/test/run-steps.test.mjs",
-    "sandbox:fetch-windows": "node scripts/prepare-windows-sandbox.mjs",
+    "sandbox:fetch-windows": "node scripts/prepare-windows-sandbox.mjs && node scripts/prepare-appcontainer.mjs",
     "sandbox:fetch-nono": "node scripts/sandbox/fetch-nono.mjs",
     "python-runtime:prepare": "node scripts/python-runtime/prepare.mjs",
     "python-runtime:lock": "node scripts/python-runtime/resolve-lock.mjs",

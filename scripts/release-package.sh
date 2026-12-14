@@ -137,6 +137,9 @@ if [[ "${platform}" == "darwin" || "${platform}" == "linux" ]]; then
 elif [[ "${platform}" == "windows" ]]; then
   phase "prepare Windows sandbox"
   node "${repo_root}/scripts/prepare-windows-sandbox.mjs"
+  node "${repo_root}/scripts/prepare-appcontainer.mjs"
+  test -s "${dist_dir}/sandbox-components/win32-x64/appcontainer.exe"
+  test -s "${dist_dir}/sandbox-components/win32-x64/appcontainer.exe.sha256"
   test -s "${dist_dir}/sandbox-components/win32-x64/wxc-exec.exe"
   test -s "${dist_dir}/sandbox-components/win32-x64/LICENSE.md"
   mkdir -p "${deploy_dir}/sandbox-components"

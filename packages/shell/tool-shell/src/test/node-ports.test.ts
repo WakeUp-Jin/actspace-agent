@@ -386,11 +386,23 @@ describe("shell-tools ports", () => {
   it("allows five running background tasks per Session", async () => {
     const root = await workspace(); const tmpRoot = await workspace();
     const ports = createNodeToolPorts({ workspaceRoot: root, tmpRoot });
+    // Keep all slots occupied until the sixth request returns. Let each Bash
+    // exit on its own so teardown cannot race Git Bash spawning sleep.
+    const wait = "while [[ ! -f release && $SECONDS -lt 30 ]]; do sleep 0.1; done";
     try {
-      for (let index = 0; index < 5; index += 1) expect((await invoke(ports.bash, { command: `sleep 30 # ${index}`, intent: "fill", blockMs: 0 })).summary).toContain("running in the background");
-      expect(await invoke(ports.bash, { command: "sleep 30 # 5", intent: "one more", blockMs: 0 })).toMatchObject({ status: "failed", failure: { code: "BASH_TASK_LIMIT", message: "Background task limit reached (5)." } });
-    } finally { await ports.dispose(); }
-  });
+      for (let index = 0; index < 5; index += 1) {
+        const task = await invoke(ports.bash, { command: wait + " # " + index, intent: "fill", blockMs: 0 });
+        expect(task.summary).toContain("running in the background");
+      }
+      expect(lastHost.sources.size).toBe(5);
+      expect(await invoke(ports.bash, { command: wait + " # 5", intent: "one more", blockMs: 0 })).toMatchObject({ status: "failed", failure: { code: "BASH_TASK_LIMIT", message: "Background task limit reached (5)." } });
+    } finally {
+      try {
+        await writeFile(join(root, "release"), "");
+        await Promise.all([...lastHost.sources.values()].map(source => source.done));
+      } finally { await ports.dispose(); }
+    }
+  }, commandTestTimeout);
 
   it("prunes the oldest finished logs past the Session cap, never a running one, and reports each to the Host", async () => {
     const root = await workspace(); const tmpRoot = await workspace(); const dataRoot = await workspace();

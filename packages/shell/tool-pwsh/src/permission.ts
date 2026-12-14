@@ -43,7 +43,7 @@ export function permissionContract(shell: PowerShell, sandbox?: SandboxService):
       const directory = await workingDirectory(context.workspaceRoot, args);
       if (!directory) return [];
       const noSandbox = context.mode === "full-access" || args.sandbox_permissions === "require_escalated"
-        || !(await sandbox?.status("tool"))?.available;
+        || !(await sandbox?.status("tool", "pwsh"))?.available;
       return [{
         kind: "process", access: "execute", dynamic: true, ...directory, noSandbox,
         commandDigest: digest(shell, args, directory.cwd, noSandbox),

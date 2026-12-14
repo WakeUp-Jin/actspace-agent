@@ -24,6 +24,7 @@
 | [`sandbox-nono`](sandbox-nono.md) | 沙箱：nono | 跨平台的沙箱实现 |  | 空闲后生效 |
 | [`sandbox-seatbelt`](sandbox-seatbelt.md) | 沙箱：Seatbelt | macOS 上的沙箱实现 |  | 空闲后生效 |
 | [`sandbox-windows`](sandbox-windows.md) | Windows 沙箱 | 在支持进程隔离的 Windows 主机上运行命令 |  | 空闲后生效 |
+| [`sandbox-appcontainer`](sandbox-appcontainer.md) | AppContainer | 在 Windows 上使用 AppContainer 隔离本地命令 |  | 空闲后生效 |
 | [`tools-runtime`](tools-runtime.md) | 工具运行时 | 注册工具、执行并记录结果 | `tools.runtime`、`tools.runtime.types`、`actspace.host-writable-roots` | 空闲后生效 |
 | [`context-files`](context-files.md) | 上下文文件 | 加载插件包里的上下文文件 |  | 空闲后生效 |
 | [`context-engine`](context-engine.md) | 上下文引擎 | 组装每一轮发给模型的上下文 | `context.engine` | 空闲后生效 |

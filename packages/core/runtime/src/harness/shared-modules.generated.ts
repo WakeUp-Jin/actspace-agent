@@ -69,6 +69,7 @@ export const SHARED_MODULES = [
   { specifier: "@actspace/roster", from: "@actspace/space" },
   { specifier: "@actspace/roster/manifest", from: "@actspace/runtime" },
   { specifier: "@actspace/sandbox", from: "@actspace/tool-pwsh" },
+  { specifier: "@actspace/sandbox-appcontainer/manifest", from: "@actspace/runtime" },
   { specifier: "@actspace/sandbox-nono/manifest", from: "@actspace/runtime" },
   { specifier: "@actspace/sandbox-seatbelt/manifest", from: "@actspace/runtime" },
   { specifier: "@actspace/sandbox-windows/manifest", from: "@actspace/runtime" },

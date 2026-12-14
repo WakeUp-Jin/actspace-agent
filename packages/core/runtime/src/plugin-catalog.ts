@@ -42,6 +42,7 @@ import { manifest as sandboxManifest } from "@actspace/sandbox/manifest";
 import { manifest as sandboxNonoManifest } from "@actspace/sandbox-nono/manifest";
 import { manifest as sandboxSeatbeltManifest } from "@actspace/sandbox-seatbelt/manifest";
 import { manifest as sandboxWindowsManifest } from "@actspace/sandbox-windows/manifest";
+import { manifest as sandboxAppContainerManifest } from "@actspace/sandbox-appcontainer/manifest";
 import { manifest as checkpointPolicyManifest } from "@actspace/session-checkpoint-policy/manifest";
 import { manifest as sessionJournalManifest } from "@actspace/session-journal/manifest";
 import { manifest as sessionPersistenceManifest } from "@actspace/session-persistence/manifest";
@@ -162,6 +163,7 @@ export const PLUGIN_CATALOG: readonly PluginCatalogEntry[] = Object.freeze([
   { id: "sandbox-nono", manifest: sandboxNonoManifest, module: "@actspace/sandbox-nono/plugin", loaders: harness, directory: "sandbox", admitOnHost: true },
   { id: "sandbox-seatbelt", manifest: sandboxSeatbeltManifest, module: "@actspace/sandbox-seatbelt/plugin", loaders: harness, directory: "sandbox", admitOnHost: true },
   { id: "sandbox-windows", manifest: sandboxWindowsManifest, module: "@actspace/sandbox-windows/plugin", loaders: harness, directory: "sandbox", admitOnHost: true },
+  { id: "sandbox-appcontainer", manifest: sandboxAppContainerManifest, module: "@actspace/sandbox-appcontainer/plugin", loaders: harness, directory: "sandbox", admitOnHost: true },
   { id: "tools-runtime", manifest: toolRuntimeManifest, module: "@actspace/tool-runtime/plugin", loaders: harness, directory: "core" },
   { id: "context-files", manifest: contextFilesManifest, module: "@actspace/context-files/plugin", loaders: harness, directory: "context" },
   { id: "context-engine", manifest: contextEngineManifest, module: "@actspace/context-engine/plugin", loaders: harness, codec: "@actspace/context-engine/codec", directory: "context" },

@@ -154,6 +154,9 @@
       "path": "./../../sandbox/sandbox/tsconfig.build.json"
     },
     {
+      "path": "./../../sandbox/sandbox-appcontainer/tsconfig.build.json"
+    },
+    {
       "path": "./../../sandbox/sandbox-nono/tsconfig.build.json"
     },
     {

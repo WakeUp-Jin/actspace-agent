@@ -1,14 +1,14 @@
 # 沙箱设计
 
-> 工具沙箱（含地基）、工具沙箱的出沙箱与回退（第 9 节）已实现。评估沙箱曾经实现，现已删除，评估改用 Harbor（见第 6 节）。Windows 原生后端尚未实现。
+> 工具沙箱（含地基）、工具沙箱的出沙箱与回退（第 9 节）已实现。评估沙箱曾经实现，现已删除，评估改用 Harbor（见第 6 节）。Windows x64 的两种后端和限制见第 5.3 节。
 
 ## 1. 结论
 
 沙箱是 Harness 里的一个概念，由一组**可替换的 Harness 插件**实现：一个管理器插件，加上若干后端插件。换后端、换成自己写的沙箱、甚至完全不要沙箱，都只是改 Harness 组合。
 
 - macOS / Linux：nono 后端。nono 命令行程序随应用打包，只用我们自己打包的那份，系统里装了也不用。
-- Windows：第三期做原生后端，参考 DSH 与 Anthropic sandbox-runtime（srt）；也可以直接加一个 `sandbox-srt` 后端，到时再定。
-- **不能悄悄改为不加沙箱执行**：组合里没有沙箱，或者沙箱不可用时，bash 调用一律按“沙箱外执行”走审批。`full-access` 模式下 bash 按设计不进沙箱；其他模式下 Agent 只能带理由申请出沙箱，每次都要批准（第 9 节）。
+- Windows x64 优先探测 Microsoft ProcessContainer，能力不足时再评估仅支持 PowerShell 的 AppContainer。
+- **不能悄悄改为不加沙箱执行**：组合里没有沙箱，或者沙箱不可用时，Bash 和 PowerShell 按“沙箱外执行”走审批。`full-access` 模式下命令按设计不进沙箱；其他模式下 Agent 只能带理由申请出沙箱，每次都要批准（第 9 节）。
 
 **第一期打地基，后两期只做扩展。** 契约、策略合并、能力模型、执行生命周期、结果状态在第一期一次做完整；功能可以少，例如网络只实现“不限制 / 断网”，但第二、三期不应该需要改契约。
 
@@ -16,7 +16,7 @@
 
 | 名称 | 服务对象 | 何时启动 | 执行单位 |
 |---|---|---|---|
-| **工具沙箱** | bash 工具，以后的代码执行工具 | 每次工具调用 | 一条命令及其后代进程 |
+| **工具沙箱** | `bash` 和 `pwsh` 工具 | 每次工具调用 | 一条命令及其后代进程 |
 | ~~评估沙箱~~（已删除） | 曾用于 Harness 自进化的候选版本评估 | — | — |
 
 ## 2. 分期
@@ -25,23 +25,26 @@
 |---|---|---|---|
 | 第一期 | 全部地基 + 工具沙箱 | macOS、Linux | nono（`wrap`）、Seatbelt |
 | 第二期（已实现后删除） | 评估沙箱（沙箱能力 + 最小使用方）；评估改用 Harbor 后，`evaluation` 用途与 `harness-evaluation` 已删除，nono 的 `run` 与域名代理能力保留 | macOS、Linux | nono（`run`，域名代理） |
-| 第三期 | Windows 的工具沙箱 | Windows | 原生后端或 `sandbox-srt` |
+| 第三期 | Windows 的工具沙箱 | Windows 10 / 11 x64 | Microsoft ProcessContainer 和 AppContainer |
 
-第三期之前，Windows 上没有可用后端，bash 调用按“沙箱外执行”走审批。
+Windows 后端的可用性由实际执行命令的 Host 探测。
 
 ## 3. 插件结构
 
 ```mermaid
 flowchart TD
-    HOST["Host 进程端口<br/>起进程 · 按进程组发信号 · nono 程序路径"]
+    HOST["Host 进程端口<br/>起进程 · 终止进程 · 随包程序路径"]
     M["sandbox 插件（管理器）<br/>后端注册 · 策略合并 · 按能力选后端 · 执行生命周期"]
     N["sandbox-nono 插件"] -->|register| M
     S["sandbox-seatbelt 插件"] -->|register| M
-    W["以后：sandbox-windows / sandbox-srt"] -.->|register| M
+    W["sandbox-windows 插件"] -->|register| M
+    A["sandbox-appcontainer 插件"] -->|register| M
     HOST --> M
     HOST --> N
     HOST --> S
-    BASH["shell-tools<br/>可选依赖 sandbox"] -->|run| M
+    HOST --> W
+    HOST --> A
+    BASH["shell-tools / pwsh-tools<br/>可选依赖 sandbox"] -->|run| M
 ```
 
 | 插件 | 提供 | 依赖 |
@@ -49,11 +52,12 @@ flowchart TD
 | `sandbox`（管理器） | `sandbox` 服务：注册后端、查询状态、执行 | Host 进程端口 |
 | `sandbox-nono` | 向管理器注册 nono 后端 | `sandbox`、Host 进程端口（含 nono 路径） |
 | `sandbox-seatbelt` | 向管理器注册 Seatbelt 后端 | `sandbox`、Host 进程端口 |
-| 以后的 `sandbox-windows` / `sandbox-srt` | 同上 | 同上 |
+| `sandbox-windows` | 注册 Microsoft ProcessContainer 后端 | `sandbox`、Host 进程端口（含 MXC 路径） |
+| `sandbox-appcontainer` | 注册离线 PowerShell 后端 | `sandbox`、Host 进程端口（含随包程序路径） |
 
-- **Host 只提供资源，不决定用不用沙箱。** Host 进程端口提供最基础的能力：起进程、按进程组发信号、告诉插件 nono 程序在哪里。仓库约定只有 Host 侧代码直接起子进程，Harness 插件通过端口获得能力，沙箱插件也遵守这一点。
+- **Host 只提供资源，不决定用不用沙箱。** Host 进程端口提供最基础的能力：起进程、按进程组发信号、告诉插件随包程序在哪里。仓库约定只有 Host 侧代码直接起子进程，Harness 插件通过端口获得能力，沙箱插件也遵守这一点。
 - **后端可以热插拔。** 后端插件启动时调用 `sandbox.register(backend)`，插件释放时自动注销。
-- **shell-tools 把 `sandbox` 作为可选依赖。** 拿到了就交给沙箱执行；拿不到（组合里去掉了沙箱）就按“沙箱外执行”走审批。
+- **shell-tools 和 pwsh-tools 把 `sandbox` 作为可选依赖。** 拿到了就交给沙箱执行；拿不到（组合里去掉了沙箱）就按“沙箱外执行”走审批。
 - **为什么不怕自进化换掉沙箱：** 去掉沙箱会变成审批，不会悄悄执行；换成别的沙箱属于自进化本身的审批范围（`evolution-approval.ts`）。
 
 ## 4. 管理器契约
@@ -63,6 +67,7 @@ flowchart TD
 | 字段 | 含义 | 第一期 | 第二期 |
 |---|---|---|---|
 | `purpose` | 只有 `tool`（曾有 `evaluation`，已删除） | 模板只实现 `tool` | 曾实现 `evaluation` 模板，已删除 |
+| `tool` | 调用工具名 `bash` 或 `pwsh`，用于按后端支持的工具筛选 | — | — |
 | `argv`、`cwd`、`env` | 程序与参数（数组）、工作目录、环境变量 | 实现 | — |
 | `filesystem` | 读写、只读、禁止读取、禁止写入的路径 | 实现 | — |
 | `network` | `unrestricted` / `blocked` / `allowlist`（域名列表，可带本机端口 `localPorts` 与上游代理 `upstreamProxy`） | 实现前两种 | 实现 `allowlist`、本机端口与上游代理（nono `run`） |
@@ -94,7 +99,7 @@ flowchart TD
 | `network.credential-injection` | 沙箱外注入凭据（契约预留） |
 | `process.resource-limits` | 内存、CPU 时间上限（契约预留） |
 
-只有覆盖全部必需能力（`full`）的后端才会被选中，选择顺序按注册优先级（nono 先于 Seatbelt）。没有合格的后端就返回“不可用”和每个后端不合格的原因。
+工具审批查询 `sandbox.status("tool", tool)`，执行请求传入相同工具名。选择器跳过 `tools` 声明不支持该工具的后端。只有覆盖全部必需能力（`full`）的后端才会被选中，选择顺序按注册优先级（macOS 上 nono 先于 Seatbelt，Windows 上 ProcessContainer 先于 AppContainer）。没有合格的后端就返回“不可用”和每个后端不合格的原因。
 
 ### 4.4 执行句柄
 
@@ -139,17 +144,20 @@ flowchart TD
 
 原 shell-tools 里 `sandboxSpawn` 的 SBPL 规则已搬入 `sandbox-seatbelt`（shell-tools 不再自己起 `sandbox-exec`），注册优先级低于 nono。`sandbox-exec` 已被 Apple 标为弃用，以后可以去掉这个插件。
 
-### 5.3 Windows（第三期）
+### 5.3 Windows x64
 
-| | DSH `sandbox-windows-acl` | srt Windows（alpha） |
-|---|---|---|
-| 机制 | 受限令牌 + 低完整性 + 工作区 ACL + Job Object | 专用 `srt-sandbox` 本地账号 + 受限令牌 + ACL + WFP 网络防火墙 |
-| 用户要做什么 | 什么都不用装，也不需要管理员权限 | 装一次，需要管理员权限（UAC），对整台机器生效 |
-| 能限制什么 | 只能限制写入 | 读取、写入、网络（只能走代理） |
-| 代价 | 工作区 ACL 长期保留；硬链接可以绕过 | 用系统 TLS（Schannel）的工具连不上 HTTPS；alpha |
-| 参考代码 | `tmp/deepseek-harness/packages/sandbox/sandbox-windows-acl/` | `tmp/sandbox-runtime/`（`vendor/srt-win-src/`） |
+Windows 10 和 11 使用相同的后端选择逻辑。按本机探测结果与请求所需能力选择，系统版本号不能代替实际能力探测。两个插件只在 Windows 上注册。
 
-Windows 后端在能力表里如实报告 `partial` / `unsupported`。初步方向：工具沙箱参考 DSH，或者直接加 `sandbox-srt`。第三期再讨论确定。
+| 后端 | 优先级 | 命令与文件访问 | 网络 |
+| --- | --- | --- | --- |
+| [`windows`](../../../packages/sandbox/sandbox-windows/README.md) | 100 | Microsoft MXC 的 `wxc-exec.exe` 探测 ProcessContainer 和路径拒绝能力。可运行 PowerShell 和 Git Bash，按策略指定可写目录。写入禁令会收紧为读写禁令。 | 支持不限制或断网 |
+| [`appcontainer`](../../../packages/sandbox/sandbox-appcontainer/README.md) | 50 | 仅支持 `pwsh`，包括 PowerShell 7 和 Windows PowerShell 5.1。工作区和会话临时目录使用独立副本。 | 命令与子进程均离线，即使请求允许联网 |
+
+MXC 不满足条件时，管理器才评估 AppContainer。两者均不支持域名白名单、指定端口例外和进程资源限额。已选后端在启动准备阶段拒绝命令时，返回准备失败，不自动换后端、不自动在沙箱外执行。仅有 AppContainer 可用的主机不能据此隔离 Git Bash。
+
+AppContainer 副本保留工作区内的相对路径，跳过所有 `.git` 和禁止读写的路径。快照跳过源硬链接和常见依赖、构建目录，拒绝其他位置的符号链接、目录联接、特殊文件和超出规模限制的内容，拒绝回写链接。若应用依赖原文件的绝对路径、Git 配置或联网，应先确认命令是否适用。管理器仅在进程正常退出、退出码为 0 且没有守护恢复失败时调用 `PreparedLaunch.commit()`，回写新增或修改的普通文件。失败或取消也会调用 `dispose()` 清理副本和临时配置。回写或清理失败记录在 `facts.cleanup`。删除和重命名不支持同步，原文件发生冲突时停止回写。工作区已有目录和文件的访问控制列表保持不变。
+
+各后端的能力探测、合成目录测试和真实命令隔离分别验证。探测到 MXC 不可用只能说明拒绝分支生效。Windows 上还需分别检验两种 PowerShell 的父子进程、限制路径、网络约束、取消、超时和清理。详见[Windows 命令执行与 PowerShell 插件](../tool-system/agent-windows-shell.md)。
 
 ## 6. 评估沙箱（已删除）
 
@@ -199,7 +207,7 @@ Windows 后端在能力表里如实报告 `partial` / `unsupported`。初步方�
 
 调研了 Codex（CLI 与 App 共用 `codex-rs`）、Cursor、DSH、OpenCode 的做法后确认。
 
-**结论：每条 bash 默认进沙箱；Agent 只能申请出去，出去要过审批；命令被沙箱拦了，结果里告诉 Agent 可以申请。**
+**Bash 和 PowerShell 默认优先使用可用沙箱。** 主动申请在沙箱外运行时，需要提供理由并接受本次调用的审批。下图描述 Bash 的提示逻辑。PowerShell 有独立权限域，首版不提供前缀授权，沙箱内和沙箱外的审批都不可复用。
 
 ```mermaid
 flowchart LR
@@ -213,13 +221,13 @@ flowchart LR
     D -->|否| OK["正常返回"]
 ```
 
-- **何时进沙箱**：`default` 与 `auto-review` 模式下每条 bash 都进沙箱。`full-access` 不进：这个模式本来就自动批准出沙箱的申请，进沙箱只会多失败一次，Codex、DSH、Cursor 在完全放开时也都不用沙箱。沙箱不可用时（组合里没有沙箱、Linux、Windows）照旧按“沙箱外执行”走审批。决定在批准时作出、记在进程资源的 `noSandbox` 上，执行端只认它：切换模式从下一条命令起生效，已在后台跑的任务保持启动时的状态。
+- **何时进沙箱**：`default` 与 `auto-review` 模式下每条 bash 都进沙箱。`full-access` 不进：这个模式本来就自动批准出沙箱的申请，进沙箱只会多失败一次，Codex、DSH、Cursor 在完全放开时也都不用沙箱。沙箱不可用时（未加载沙箱或没有后端满足策略）照旧按“沙箱外执行”走审批。决定在批准时作出、记在进程资源的 `noSandbox` 上，执行端只认它：切换模式从下一条命令起生效，已在后台跑的任务保持启动时的状态。
 - **出沙箱的参数**：`sandbox_permissions: "require_escalated"`，必须同时给 `justification`（一句话，显示在审批卡上）；只给其中一个就拒绝，不弹审批。取值只有一个，因为工具沙箱只有“进”和“不进”两档；DSH 有多档模式，所以它的取值是模式名。`full-access` 下或沙箱不可用时带了也照常执行。原来的 `requiredPermissions: ["no_sandbox"]` 删除，不保留兼容。
 - **告诉模型的话**：bash 工具描述写明沙箱的范围（工作区、输出与临时目录可写；工作区外、`.git/hooks`、`.git/config`、钥匙串被拦；凭据目录不可读；网络不限）。参数描述写明：被拦了才申请，或者明确知道要写工作区外、要用钥匙串（如 `git push`）时申请；不要一开始就申请；申请会请求用户批准。Cursor 的教训是提示写得太宽，模型会一上来就申请出沙箱；没有提示，模型又会反复重试同一条命令。
 - **识别“被沙箱拦了”**：命令在沙箱里运行（结果为 `sandboxed`）、退出码不为 0 也不是 2、126、127（命令自己的用法错误与“找不到命令”），并且输出里有该后端的拦截特征串。特征串按 nono、Seatbelt 实测确定（写工作区外、写 `.git/hooks`、钥匙串、写工作区外的包缓存）。这是猜测，普通命令自己报 `permission denied` 也会带上提示；Codex 与 DSH 都接受这个代价。只在命中时提示，不是每次失败都提示，避免模型一上来就申请。
 - **提示怎么给**：命中时在工具结果末尾加一行，说明可能被沙箱拦了、可以带 `sandbox_permissions` 与 `justification` 重试一次并会请求批准、不该需要这些权限就换做法。后台任务结束的通知同样处理。沙箱没准备好、命令根本没跑（`SANDBOX_PREPARE_FAILED`）的提示不变。
 - **回退由模型驱动**：不自动弹“失败了，要不要沙箱外重跑”。Codex 只在最严的审批模式下这么做，默认也交给模型；模型知道这条命令是否真的需要那些权限，自动弹窗会把每次误判都变成一次打扰。
-- **批准只对这一次有效**：出沙箱的批准不记住，也没有前缀授权（前缀授权仍只用于沙箱内的命令）。用一段时间、看实际申请频率再决定要不要做会话内记住或前缀规则（Codex、Cursor 的做法）。
+- **批准只对这一次有效**：出沙箱的批准不记住，也没有前缀授权（前缀授权只用于符合条件的沙箱内 Bash 命令）。用一段时间、看实际申请频率再决定要不要做会话内记住或前缀规则（Codex、Cursor 的做法）。
 - **auto-review 模式**：出沙箱的申请照常交给自动审查，审查看到的调用参数里包含 `justification`。
 - **继承模式的标记**：已经运行在外层沙箱里（例如 Harbor 的容器）时，bash 不再自己进沙箱，但外层沙箱仍在，结果标 `inherited` 而不是 `none`：管理器在继承模式下优先报告 `inherited`。
 - **系统写入组不变**：工具沙箱保留 nono 默认的系统写入组（`/tmp`、macOS 的 `/private/var/folders`），与 Cursor、Codex 默认放行临时目录一致；用户的 `$TMPDIR` 本来就由 shell-tools 显式放行。以后要收紧再加设置项。

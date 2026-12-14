@@ -18,7 +18,7 @@ import { clampPermissionMode, type HandHostPort } from "./port.js";
 /** 一次取到的主 Harness：用完要 `release`。手服务只在一次调用的时间里持有它，不挡着 Harness 换代。 */
 export type HandHarness = {
   readonly tools: ToolRuntimeContract;
-  readonly sandbox: { status(purpose: "tool"): Promise<{ readonly available: boolean }> } | undefined;
+  readonly sandbox: { status(purpose: "tool", tool?: "bash" | "pwsh"): Promise<{ readonly available: boolean }> } | undefined;
   readonly writableRoots: { has(canonicalPath: string, access: "read" | "write" | "delete", sessionId?: string): boolean } | undefined;
   readonly readableFiles: { has(canonicalPath: string): boolean } | undefined;
   release(): Promise<void>;
@@ -323,7 +323,10 @@ export class HandService {
     const { workspaceRoot } = this.deps.port;
     const limit = ceiling?.() ?? this.deps.port.permissionCeiling;
     return async action => {
-      const sandbox = await this.#sandboxAvailable(harness);
+      const shell = params.toolName === "bash" || params.toolName === "pwsh" ? params.toolName : undefined;
+      // A shell may have an available backend and still request an explicitly unconfined run.
+      const sandbox = !(shell && action.resources.some(resource => resource.kind === "process" && resource.noSandbox === true))
+        && await this.#sandboxAvailable(harness, shell);
       if (registration !== harness.tools.registry.capture(params.toolName) || definition !== registration.definition ||
           workspaceRoot !== this.deps.port.workspaceRoot || limit !== (ceiling?.() ?? this.deps.port.permissionCeiling)) {
         throw new Error("Tool or policy changed during admission.");
@@ -484,8 +487,8 @@ export class HandService {
     return opening;
   }
 
-  async #sandboxAvailable(harness: HandHarness): Promise<boolean> {
-    try { return (await harness.sandbox?.status("tool"))?.available === true; } catch { return false; }
+  async #sandboxAvailable(harness: HandHarness, tool?: "bash" | "pwsh"): Promise<boolean> {
+    try { return (await harness.sandbox?.status("tool", tool))?.available === true; } catch { return false; }
   }
 
   async #describe(harness: HandHarness): Promise<HandToolsResult> {

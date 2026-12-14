@@ -24,16 +24,16 @@
 
 Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影响套件和源码 6 项原生测试通过。本地预览 ZIP 解压后 7 项原生回归通过，包括浏览器助手的实际安装和运行。模拟对话在中文路径验证持久化和恢复。
 
-追加 Windows 10 22H2 家庭版复测。验收脚本原来直接调用 `pwsh.exe`，在系统只有 PowerShell 5.1 时误报失败。改为复用 Host 探测并验证 5.1 与默认审批。Windows CI 仍要求两个版本都可运行。严格隔离测试在当前设备上因缺少 PSEC 能力而失败，普通模式核验了沙箱不可用时的处理。
+追加 Windows 10 22H2 家庭版复测。验收脚本原来直接调用 `pwsh.exe`，在系统只有 PowerShell 5.1 时误报失败。改为复用 Host 探测并验证 5.1 与默认审批。Windows CI 仍要求两个版本都可运行。MXC 强制测试在当前设备上因缺少 PSEC 能力而失败。追加独立 AppContainer 插件后，系统 5.1 和便携版 7 均已在受限进程中执行成功。验证临时副本回写、父子进程、禁止网络、取消与超时。修复 PowerShell 临时目录授权冲突，补测实际打包的 Harness。最新解压包 9 项原生验收全部通过，详见[执行摘要](../../exec-runs/20261214-windows-v020/execution-summary.md)。
 
 ### Unverified & Leftovers（未验证与遗留）
 
-- Windows 10 已验证隔离能力不足时拒绝执行，未验证支持 ProcessContainer 的环境。禁止写入规则在 Windows 收紧为读写禁令，需检查 Git 兼容性，已登记到[技术债追踪](../../exec-plans/tech-debt-tracker.md)。
+- Windows 10 已验证 AppContainer 离线执行与无后端时的审批，未验证支持 ProcessContainer 的环境。禁止写入规则在 Windows 收紧为读写禁令，需检查 Git 兼容性，已登记到[技术债追踪](../../exec-plans/tech-debt-tracker.md)。
 - 未实测 macOS、Linux、真实模型、跨机交互和实际 Chrome 连接。当前 GitHub 推送没有可用认证，远端 CI、必需检查设置和发布仍待处理。本地未签名 ZIP 不含正式打包要求的 Linux 评测 CLI。
 
 ### 📁 Files Modified
 
-- `packages/shell/tool-pwsh/`、`packages/sandbox/sandbox-windows/`、`packages/core/runtime/`
+- `packages/shell/tool-pwsh/`、`packages/sandbox/sandbox-windows/`、`packages/sandbox/sandbox-appcontainer/`、`packages/core/runtime/`
 - `packages/host/agent-host/`、`packages/browser/tool-browser/`、`packages/session/`、`packages/composition/cordis-adapter/`
 - `apps/desktop/`、`apps/cli/`、`apps/site/`、`apps/web/`
 - `scripts/test/platform.test.mjs`、`scripts/desktop-release.mjs`、`.github/workflows/ci.yml`、`.github/workflows/release.yml`

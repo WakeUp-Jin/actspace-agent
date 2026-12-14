@@ -20,10 +20,11 @@ export interface HostProcess {
 }
 export interface SandboxHostPort {
   readonly platform: NodeJS.Platform;
+  readonly system?: { readonly release: string; readonly arch: string; readonly build?: number };
   readonly homeDir: string;
   /** Absolute path of the Host's secrets file; templates deny reading it. Hosts that run tools pass it from their `dataRoot`. */
   readonly secretsPath?: string;
-  readonly resources: { readonly windowsSandboxPath?: string; readonly nonoPath?: string };
+  readonly resources: { readonly appContainerPath?: string; readonly windowsSandboxPath?: string; readonly nonoPath?: string };
   /** Set only by an explicit Host launch flag: this process already runs inside an outer sandbox. */
   readonly inherited?: true;
   spawn(spec: HostProcessSpec): HostProcess;
@@ -32,6 +33,7 @@ export interface SandboxHostPort {
 }
 
 export type SandboxPurpose = "tool";
+export type SandboxTool = "bash" | "pwsh";
 export type SandboxNetwork =
   | { readonly mode: "unrestricted" }
   | { readonly mode: "blocked" }
@@ -58,6 +60,8 @@ export type CapabilityLevels = Readonly<Record<SandboxCapability, CapabilityLeve
 export type SandboxRequest = {
   readonly beforeStart?: ProcessGate;
   readonly purpose: SandboxPurpose;
+  /** The same tool identity used for the approval-time availability check. */
+  readonly tool?: SandboxTool;
   /** `none` is only for execution outside the sandbox that the user already approved. */
   readonly isolation: "sandboxed" | "none";
   readonly argv: readonly string[];
@@ -90,9 +94,11 @@ export type SandboxPolicy = {
 };
 
 export type BackendProbe = { readonly available: true; readonly version: string; readonly capabilities: CapabilityLevels } | { readonly available: false; readonly reason: string };
-export type PreparedLaunch = { readonly spawn: HostProcessSpec; dispose(): Promise<void> };
+export type PreparedLaunch = { readonly spawn: HostProcessSpec; commit?(): Promise<void>; dispose(): Promise<void> };
 export interface SandboxBackend {
   readonly id: string;
+  /** Omit when the backend handles all tools. */
+  readonly tools?: readonly SandboxTool[];
   /** Higher wins: nono 100, seatbelt 50. */
   readonly priority: number;
   probe(): Promise<BackendProbe>;
@@ -125,7 +131,7 @@ export type SandboxStatus = { readonly available: boolean; readonly isolation: "
 export interface SandboxService {
   /** Returns the unregister function. */
   register(backend: SandboxBackend): () => void;
-  status(purpose?: SandboxPurpose): Promise<SandboxStatus>;
+  status(purpose?: SandboxPurpose, tool?: SandboxTool): Promise<SandboxStatus>;
   run(request: SandboxRequest): SandboxExecution;
 }
 /** No options: inherited mode comes from the Host port, so a Harness composition cannot turn the sandbox off. */

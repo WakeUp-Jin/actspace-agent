@@ -1,0 +1,250 @@
+import { existsSync } from "node:fs";
+import { link, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink, truncate, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import type { SandboxPolicy } from "@actspace/sandbox/types";
+import { afterEach, expect, it } from "vitest";
+import { prepareWorkspace } from "../workspace.js";
+
+const cleanup: (() => Promise<void>)[] = [];
+afterEach(async () => { for (const dispose of cleanup.splice(0).reverse()) await dispose(); });
+
+async function fixture() {
+  const temp = await realpath(tmpdir());
+  const base = await mkdtemp(join(temp, "actspace-workspace-test-"));
+  cleanup.push(() => rm(base, { recursive: true, force: true, maxRetries: 3 }));
+  const source = join(base, "中文 workspace");
+  const cwd = join(source, "项目");
+  const scratchDir = join(base, "scripts");
+  const session = join(scratchDir, "session");
+  await mkdir(cwd, { recursive: true });
+  await mkdir(session, { recursive: true });
+  await writeFile(join(cwd, "notes"), "baseline");
+  await writeFile(join(session, "script.ps1"), "Write-Output '脚本'");
+  const policy: SandboxPolicy = {
+    purpose: "tool", isolation: "sandboxed", network: { mode: "unrestricted" }, requiredCapabilities: [],
+    argv: ["pwsh.exe"], env: { ACTSPACE_SCRATCH: session }, cwd, scratchDir, fingerprint: "test",
+    filesystem: { read: { mode: "all" }, readWrite: [temp, source, scratchDir], denyRead: [], denyWrite: [] },
+  };
+  async function prepare(update: Partial<SandboxPolicy> = {}) {
+    const snapshot = await prepareWorkspace({ ...policy, ...update });
+    cleanup.push(snapshot.dispose);
+    return snapshot;
+  }
+  return { temp, base, source, cwd, scratchDir, session, policy, prepare };
+}
+
+it("uses the most specific root, isolates both trees and commits ordinary files only once", async () => {
+  const { base, cwd, source, scratchDir, session, policy, prepare } = await fixture();
+  await writeFile(join(base, "sibling"), "outside");
+  await writeFile(join(scratchDir, "other-session"), "private");
+  const view = await prepare({ filesystem: { ...policy.filesystem, readWrite: [...policy.filesystem.readWrite, base] } });
+  expect(view.cwd).toBe(join(view.root, "项目"));
+  expect(view.root).not.toBe(source);
+  expect(view.scratch).not.toBe(session);
+  expect(await readdir(view.root)).toEqual([".git", "项目"]);
+  expect(await readdir(view.scratch)).toEqual([".git", "script.ps1"]);
+  expect(await readFile(join(view.cwd, "notes"), "utf8")).toBe("baseline");
+  expect(await readFile(join(view.scratch, "script.ps1"), "utf8")).toContain("脚本");
+  await writeFile(join(view.cwd, "notes"), "短");
+  await writeFile(join(view.scratch, "script.ps1"), "changed");
+  await mkdir(join(view.cwd, "..data"));
+  for (const name of ["a", "b"]) await writeFile(join(view.cwd, "..data", name), Buffer.from([0, 128, 255]));
+  expect(await readFile(join(cwd, "notes"), "utf8")).toBe("baseline");
+  expect(existsSync(join(cwd, "..data"))).toBe(false);
+  await Promise.all([view.commit(), view.commit()]);
+  expect(await readFile(join(cwd, "notes"), "utf8")).toBe("短");
+  expect(await readFile(join(session, "script.ps1"), "utf8")).toBe("changed");
+  expect(await readFile(join(cwd, "..data", "a"))).toEqual(Buffer.from([0, 128, 255]));
+  expect(await readFile(join(cwd, "..data", "b"))).toEqual(Buffer.from([0, 128, 255]));
+  await view.dispose();
+  expect(existsSync(dirname(view.root))).toBe(false);
+  expect(existsSync(view.scratch)).toBe(false);
+  await expect(view.commit()).rejects.toThrow(/disposed/);
+});
+
+it("discards cancelled commands, including scratch changes, and cleans up idempotently", async () => {
+  const { cwd, session, prepare } = await fixture();
+  const view = await prepare();
+  await writeFile(join(view.cwd, "notes"), "cancelled");
+  await writeFile(join(view.scratch, "cancelled"), "changes");
+  await Promise.all([view.dispose(), view.dispose()]);
+  expect(await readFile(join(cwd, "notes"), "utf8")).toBe("baseline");
+  expect(existsSync(join(session, "cancelled"))).toBe(false);
+  expect(existsSync(view.root)).toBe(false);
+});
+
+it("never snapshots TEMP or a root denied by the read policy", async () => {
+  const { temp, policy, scratchDir, prepare } = await fixture();
+  await expect(prepare({ filesystem: { ...policy.filesystem, readWrite: [temp, scratchDir] } })).rejects.toThrow(/workspace root/);
+  await expect(prepare({ filesystem: { ...policy.filesystem, read: { mode: "only", paths: [temp + "-other"] } } })).rejects.toThrow(/denied/);
+});
+
+it("allows cwd itself below TEMP, with an empty, discarded scratch when the supplied path escapes", async () => {
+  const { cwd, policy, source, prepare } = await fixture();
+  const view = await prepare({ filesystem: { ...policy.filesystem, readWrite: [...policy.filesystem.readWrite, cwd] }, env: { ACTSPACE_SCRATCH: source } });
+  expect(view.root).toBe(view.cwd);
+  expect(await readdir(view.scratch)).toEqual([".git"]);
+  await writeFile(join(view.scratch, "scratch-only"), "ignored");
+  await view.commit();
+  expect(existsSync(join(source, "scratch-only"))).toBe(false);
+});
+
+it("permits an explicitly listed workspace within TEMP even if TEMP is the scratch base", async () => {
+  const { temp, cwd, session, prepare } = await fixture();
+  const view = await prepare({ scratchDir: temp });
+  expect(await readFile(join(view.cwd, "notes"), "utf8")).toBe("baseline");
+  await writeFile(join(view.scratch, "new"), "changed");
+  await view.commit();
+  expect(await readFile(join(session, "new"), "utf8")).toBe("changed");
+  expect(existsSync(join(cwd, "new"))).toBe(false);
+});
+
+it("keeps the entire shared scratch area out of the workspace copy", async () => {
+  const { cwd, source, policy, prepare } = await fixture();
+  const scratchDir = join(source, "scratch");
+  const session = join(scratchDir, "session");
+  await mkdir(session, { recursive: true });
+  await writeFile(join(scratchDir, "private"), "other-session");
+  await writeFile(join(session, "data"), "this-session");
+  const view = await prepare({ scratchDir, env: { ACTSPACE_SCRATCH: session }, filesystem: { ...policy.filesystem, readWrite: [source, scratchDir] } });
+  expect(existsSync(join(view.root, "scratch"))).toBe(false);
+  expect(await readFile(join(view.scratch, "data"), "utf8")).toBe("this-session");
+  await writeFile(join(view.cwd, "notes"), "workspace");
+  await view.commit();
+  expect(await readFile(join(cwd, "notes"), "utf8")).toBe("workspace");
+});
+
+it.each(["denyRead", "denyWrite"] as const)("omits %s subtrees and rejects writing them back", async restriction => {
+  const { cwd, policy, prepare } = await fixture();
+  const protectedPath = join(cwd, "protected");
+  await mkdir(protectedPath);
+  await writeFile(join(protectedPath, "reserved"), "private");
+  const view = await prepare({ filesystem: { ...policy.filesystem, [restriction]: [protectedPath] } });
+  expect(existsSync(join(view.cwd, "protected"))).toBe(false);
+  await writeFile(join(view.cwd, "protected"), "unexpected");
+  await expect(view.commit()).rejects.toThrow(/denied/);
+  expect(await readFile(join(protectedPath, "reserved"), "utf8")).toBe("private");
+});
+
+it.each(["root", "scratch"] as const)("isolates .git metadata under %s and checks the native placeholders", async area => {
+  const { source, session, prepare } = await fixture();
+  const git = join(area === "root" ? source : session, ".git");
+  await mkdir(git);
+  await writeFile(join(git, "config"), "original");
+  await writeFile(join(git, "HEAD"), "reserved");
+  const view = await prepare();
+  expect(await readdir(join(view[area], ".git"))).toEqual(["config", "hooks"]);
+  expect(await readFile(join(view[area], ".git", "config"), "utf8")).toBe("");
+  await writeFile(join(view[area], ".git", "config"), "changed");
+  await expect(view.commit()).rejects.toThrow(/Git placeholder/);
+  expect(await readFile(join(git, "config"), "utf8")).toBe("original");
+});
+
+it("rejects newly created nested .git content, including differently cased names", async () => {
+  const { cwd, prepare } = await fixture();
+  const view = await prepare();
+  await writeFile(join(view.cwd, ".Git"), "content");
+  await expect(view.commit()).rejects.toThrow(/denied/);
+  expect(existsSync(join(cwd, ".Git"))).toBe(false);
+});
+
+it.each(["existing", "new"] as const)("checks %s destination conflicts before any write to either tree", async kind => {
+  const { cwd, session, prepare } = await fixture();
+  const view = await prepare();
+  const name = kind === "existing" ? "script.ps1" : "other";
+  await writeFile(join(view.cwd, "notes"), "child edit");
+  await writeFile(join(view.scratch, name), "child scratch");
+  await writeFile(join(session, name), "concurrent edit");
+  await expect(view.commit()).rejects.toThrow(/conflict/);
+  expect(await readFile(join(session, name), "utf8")).toBe("concurrent edit");
+  expect(await readFile(join(cwd, "notes"), "utf8")).toBe("baseline");
+});
+
+it("rejects removal of existing files", async () => {
+  const { cwd, prepare } = await fixture();
+  const view = await prepare();
+  await rm(join(view.cwd, "notes"));
+  await expect(view.commit()).rejects.toThrow(/deletion/);
+  expect(await readFile(join(cwd, "notes"), "utf8")).toBe("baseline");
+});
+
+const linkType = process.platform === "win32" ? "junction" : "dir";
+it.each(["source", "copy"] as const)("rejects directory links in the %s and preserves the linked tree on cleanup", async where => {
+  const { cwd, base, prepare } = await fixture();
+  const view = where === "copy" ? await prepare() : undefined;
+  await symlink(base, join(view?.cwd ?? cwd, "linked"), linkType);
+  await expect(view ? view.commit() : prepare()).rejects.toThrow(/links/);
+  await view?.dispose();
+  expect(await readFile(join(cwd, "notes"), "utf8")).toBe("baseline");
+});
+
+it("also validates a disposable scratch before writing workspace changes", async () => {
+  const { cwd, base, prepare } = await fixture();
+  const view = await prepare({ env: {} });
+  await writeFile(join(view.cwd, "notes"), "changed");
+  await symlink(base, join(view.scratch, "linked"), linkType);
+  await expect(view.commit()).rejects.toThrow(/links/);
+  expect(await readFile(join(cwd, "notes"), "utf8")).toBe("baseline");
+});
+
+it("omits source hardlinks, never writes them and rejects new links in the copy", async () => {
+  const { cwd, session, prepare } = await fixture();
+  await link(join(session, "script.ps1"), join(cwd, "linked"));
+  const view = await prepare();
+  expect(existsSync(join(view.cwd, "linked"))).toBe(false);
+  await writeFile(join(view.cwd, "linked"), "replacement");
+  await expect(view.commit()).rejects.toThrow(/conflict/);
+  expect(await readFile(join(cwd, "linked"), "utf8")).toContain("Write-Output");
+  const next = await prepare();
+  await link(join(session, "script.ps1"), join(next.cwd, "other"));
+  await expect(next.commit()).rejects.toThrow(/links/);
+});
+
+it("keeps installed dependencies and output trees out of the snapshot and writeback", async () => {
+  const { cwd, base, prepare } = await fixture();
+  await symlink(base, join(cwd, "node_modules"), linkType);
+  await mkdir(join(cwd, "dist"));
+  const view = await prepare();
+  expect(existsSync(join(view.cwd, "node_modules"))).toBe(false);
+  expect(existsSync(join(view.cwd, "dist"))).toBe(false);
+  await mkdir(join(view.cwd, "node_modules"));
+  await expect(view.commit()).rejects.toThrow(/denied/);
+});
+
+it("refuses to write through a parent replaced while the child was running", async () => {
+  const { cwd, base, prepare } = await fixture();
+  const view = await prepare();
+  await writeFile(join(view.cwd, "new"), "changed");
+  await rename(cwd, join(base, "saved"));
+  await symlink(base, cwd, linkType);
+  await expect(view.commit()).rejects.toThrow(/links/);
+  expect(existsSync(join(base, "new"))).toBe(false);
+});
+
+it("rejects a directory with a different identity even when it is still inside the original root", async () => {
+  const { cwd, base, prepare } = await fixture();
+  const view = await prepare();
+  await writeFile(join(view.cwd, "new"), "changed");
+  await rename(cwd, join(base, "saved"));
+  await mkdir(cwd);
+  await expect(view.commit()).rejects.toThrow(/directory changed/);
+  expect(existsSync(join(cwd, "new"))).toBe(false);
+});
+
+it("rejects new entries in placeholder hooks even when config remains untouched", async () => {
+  const { source, prepare } = await fixture();
+  const view = await prepare();
+  await writeFile(join(view.root, ".git", "hooks", "changed"), "content");
+  await expect(view.commit()).rejects.toThrow(/placeholder/);
+  expect(existsSync(join(source, ".git"))).toBe(false);
+});
+
+it("bounds the initial snapshot and writeback before allocating large buffers", async () => {
+  const { cwd, prepare } = await fixture();
+  const view = await prepare();
+  await truncate(join(view.cwd, "notes"), 16 * 1024 * 1024 + 1);
+  await expect(view.commit()).rejects.toThrow(/size exceeded/);
+  await truncate(join(cwd, "notes"), 16 * 1024 * 1024 + 1);
+  await expect(prepare()).rejects.toThrow(/size exceeded/);
+});

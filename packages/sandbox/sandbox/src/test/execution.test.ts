@@ -25,6 +25,19 @@ describe("backend selection", () => {
     expect(await failing.select(["filesystem.write-deny"])).toEqual({ ok: false, reasons: ["nono: not bundled", "partial 2: filesystem.write-deny=partial"] });
   });
 
+  it("skips incompatible backends before probing, preserving priority and generic lookups", async () => {
+    const registry = new BackendRegistry();
+    const pwsh = fakeBackend("appcontainer", 100);
+    registry.register(Object.assign(pwsh, { tools: ["pwsh"] as const }));
+    expect(await registry.select([], "bash")).toEqual({ ok: false, reasons: ["appcontainer: does not support bash."] });
+    expect(pwsh.probes).toBe(0);
+    registry.register(fakeBackend("portable", 50));
+    expect(await registry.select([], "bash")).toMatchObject({ ok: true, backend: { id: "portable" } });
+    expect(await registry.select([], "pwsh")).toMatchObject({ ok: true, backend: { id: "appcontainer" } });
+    expect(await registry.select([])).toMatchObject({ ok: true, backend: { id: "appcontainer" } });
+    expect(pwsh.probes).toBe(1);
+  });
+
   it("caches probes until the backend is unregistered, and rejects duplicate ids", async () => {
     const registry = new BackendRegistry();
     const backend = fakeBackend("nono", 100);
@@ -46,6 +59,25 @@ describe("backend selection", () => {
 });
 
 describe("sandbox execution", () => {
+  it.each([0, 19])("commits only a clean exit, reports conflicts and always disposes (%i)", async exitCode => {
+    const host = fakeHost();
+    const service = createSandboxService({ host, timing });
+    const backend = fakeBackend("staged", 50);
+    const events: string[] = [];
+    service.register({ ...backend, async prepare(policy) {
+      return { ...await backend.prepare(policy),
+        async commit() { events.push("commit"); throw new Error("conflict"); },
+        async dispose() { events.push("dispose"); },
+      };
+    } });
+    const run = service.run(request());
+    while (!host.processes[0]) await tick();
+    host.processes[0].exit({ exitCode });
+    const result = await run.result;
+    expect(events).toEqual(exitCode === 0 ? ["commit", "dispose"] : ["dispose"]);
+    expect(result.facts.cleanup).toEqual(exitCode === 0 ? { failed: "conflict" } : "ok");
+  });
+
   it("the policy handed to the backend denies reading the Host's secrets file", async () => {
     const secretsPath = resolve("/data/actspace/secrets.json");
     const host = { ...fakeHost(), secretsPath };
@@ -208,6 +240,21 @@ describe("sandbox execution", () => {
 });
 
 describe("sandbox service status", () => {
+  it("applies the same tool restrictions at approval and launch without running outside the sandbox", async () => {
+    const host = fakeHost({ startError: "unexpected spawn" });
+    const service = createSandboxService({ host, timing });
+    const backend = fakeBackend("appcontainer", 50);
+    service.register(Object.assign(backend, { tools: ["pwsh"] as const }));
+    expect(await service.status()).toMatchObject({ available: true });
+    expect(await service.status("tool", "pwsh")).toMatchObject({ available: true });
+    const bash = await service.status("tool", "bash");
+    expect(bash.available).toBe(false);
+    const result = await service.run(request({ tool: "bash" })).result;
+    expect(result.outcome).toEqual({ status: "prepare_failed", reasons: bash.reasons });
+    expect(backend.prepared).toHaveLength(0);
+    expect(host.processes).toHaveLength(0);
+  });
+
   it("reports the selected backend or the reasons nothing qualifies", async () => {
     const service = createSandboxService({ host: fakeHost(), timing });
     expect(await service.status()).toEqual({ available: false, isolation: "sandboxed", reasons: ["No sandbox backend is registered."] });

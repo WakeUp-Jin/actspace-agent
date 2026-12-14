@@ -1,18 +1,22 @@
 import { execFileSync, spawn } from "node:child_process";
 import { accessSync, constants, statSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, release } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { homePath } from "@actspace/shared";
 import type { HostProcess, HostProcessExit, HostProcessSpec, OutputChunk, SandboxHostPort } from "./types.js";
 
 /** Host side of the sandbox: spawning and process-group signals. Whether to sandbox is decided in the Harness. */
-export function createNodeSandboxHostPort(options: { readonly windowsSandboxPath?: string; readonly nonoPath?: string; readonly inherited?: boolean; /** The Host's home directory; the secrets file under it becomes unreadable inside the sandbox. */ readonly dataRoot?: string } = {}): SandboxHostPort {
+export function createNodeSandboxHostPort(options: { readonly appContainerPath?: string; readonly windowsSandboxPath?: string; readonly nonoPath?: string; readonly inherited?: boolean; /** The Host's home directory; the secrets file under it becomes unreadable inside the sandbox. */ readonly dataRoot?: string } = {}): SandboxHostPort {
+  const version = release();
+  const build = process.platform === "win32" ? Number(version.split(".")[2]) : NaN;
   return Object.freeze({
     platform: process.platform,
+    system: Object.freeze({ release: version, arch: process.arch, ...(Number.isInteger(build) ? { build } : {}) }),
     homeDir: homedir(),
     ...options.dataRoot === undefined ? {} : { secretsPath: homePath(options.dataRoot, "secrets") },
     resources: Object.freeze({
+      ...(options.appContainerPath === undefined ? {} : { appContainerPath: options.appContainerPath }),
       ...(options.nonoPath === undefined ? {} : { nonoPath: options.nonoPath }),
       ...(options.windowsSandboxPath === undefined ? {} : { windowsSandboxPath: options.windowsSandboxPath }),
     }),

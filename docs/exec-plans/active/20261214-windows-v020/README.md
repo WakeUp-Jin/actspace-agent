@@ -1,12 +1,16 @@
 # Windows 正式支持与 ActSpace v0.2.0
 
-**状态**　2026-12-14 已完成 Windows 本机实现和验证，待远端三端检查及候选包验收。全部改动集中在 `codex/windows-compatibility-fix`，以 `main` 的 `9a741a76` 为基线，计划只发一个 PR。详见[执行摘要](../../../exec-runs/20261214-windows-v020/execution-summary.md)。
+**状态**　2026-12-14 已完成 Windows 10 本机实现和程序内验证，待桌面点击、远端三端检查及候选包验收。全部改动集中在 `codex/windows-compatibility-fix`，以 `main` 的 `9a741a76` 为基线，计划只发一个 PR。详见[执行摘要](../../../exec-runs/20261214-windows-v020/execution-summary.md)。
 
 ## 目标与范围
 
 在 Mac 上开发时，PR 能发现 Windows 和 Linux 的回归。三端的会话、文件操作、命令审批、取消和恢复遵守相同规则。Windows x64 交付便携 ZIP，macOS 和 Linux 保留现有分发方式。正式发布前先验证候选版。
 
 新增独立 PowerShell 工具和 Windows 沙箱后端。保留现有 Bash 命令语义、旧会话日志和两个 Unix 后端。本次不做安装器、自动更新、常驻 Shell、第三套测试框架或分发渠道迁移。
+
+## Win10 兼容后端补充批次
+
+2026-12-14 用户确认继续实施。仍在同一 Windows 修复分支。主会话负责 Host 系统信息、独立 AppContainer 插件和 Windows 原生启动器。并行处理工作区副本、原生测试、CI 和打包。使用 Windows 10 x64 实测，继续保留 Windows 11 上 MXC 的优先级与 Unix 现有行为。先验证默认审批、受限文件、网络和进程清理，再核对解压包、首窗及真实交互。临时工作区只在命令正常成功后提交允许范围内的变动。
 
 ## 进度与复现依据
 

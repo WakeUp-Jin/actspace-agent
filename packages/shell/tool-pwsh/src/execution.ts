@@ -1,5 +1,4 @@
 import { mkdir, realpath, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import type { BackgroundTaskHost } from "@actspace/background-tasks";
@@ -60,7 +59,10 @@ export function createPowerShellExecutor(options: Options) {
     const directory = grant.scratch?.directory(session) ?? join(fallbackRoot, "scripts", session);
     await mkdir(directory, { recursive: true, mode: 0o700 });
     const scratchDir = await realpath(grant.scratch?.root ?? fallbackRoot);
-    const readWrite = approved.noSandbox ? undefined : [approved.workspaceRoot!, scratchDir, await realpath(tmpdir())];
+    // Grant the session directory only. The system temp root can also contain other
+    // sessions or a portable Host's private data directory.
+    const sessionScratch = await realpath(directory);
+    const readWrite = approved.noSandbox ? undefined : [approved.workspaceRoot!, sessionScratch];
     const output = await openOutput(log);
     let keep = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -80,9 +82,10 @@ export function createPowerShellExecutor(options: Options) {
       const foregroundOnly = context.backgroundAllowed === false || !background;
       if (subscription && background && !foregroundOnly) watcher = monitor(subscription, log.taskId, background);
       run = runner.run({
-        purpose: "tool", isolation: approved.noSandbox ? "none" : "sandboxed",
+        purpose: "tool", tool: "pwsh", isolation: approved.noSandbox ? "none" : "sandboxed",
         cwd: current.cwd, argv: argv(shell, String(args.command)), scratchDir,
-        env: environment(directory, grant.python),
+        env: { ...environment(sessionScratch, grant.python),
+          ...readWrite && { TEMP: sessionScratch, TMP: sessionScratch, TMPDIR: sessionScratch } },
         ...(readWrite && { filesystem: { readWrite } }),
         timeoutMs: foregroundOnly ? options.subagentTimeoutMs ?? 600_000 : 1_800_000,
         beforeStart: background?.trackProcess ? pid => background.trackProcess!(session, log.taskId, pid) : undefined,

@@ -5,7 +5,7 @@ import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rename, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -120,7 +120,108 @@ const hasSeven = selected?.version.startsWith("7.");
 const inboxOnly = win && !process.env.CI && selected?.version.startsWith("5.1.")
   && !pwsh.candidates(process.env).some(path => /[\\/]pwsh\.exe$/i.test(path) && existsSync(path));
 
+// Do not accept a probe or a successful ordinary shell as proof of isolation.
+// Use a disposable workspace distinct from the fixture's ActSpace home.
+async function checkWindowsIsolation(root, sandbox, shell, backend) {
+  const cwd = join(root, "测试工作区 " + backend);
+  const scratchDir = join(root, "scratch " + backend);
+  await mkdir(scratchDir);
+  const config = join(cwd, ".git/config");
+  const outside = join(root, "outside.txt");
+  await mkdir(join(cwd, ".git"), { recursive: true });
+  for (const file of [config, outside]) await writeFile(file, "original");
+  const script = [
+    "try { [IO.File]::WriteAllText('../outside.txt', 'changed'); exit 81 } catch {}",
+    "try { [IO.File]::WriteAllText('.git/config', 'changed'); exit 82 } catch {}",
+    "[IO.File]::WriteAllText('inside.txt', 'verified')",
+  ].join("\n");
+  const execution = sandbox.run({
+    purpose: "tool", tool: "pwsh", isolation: "sandboxed", cwd, scratchDir,
+    filesystem: { readWrite: [cwd, scratchDir] }, argv: pwsh.argv(shell, script), timeoutMs: 20_000,
+    env: { SystemRoot: process.env.SystemRoot, LOCALAPPDATA: process.env.LOCALAPPDATA, TEMP: cwd, TMP: cwd },
+  });
+  const { outcome, facts } = await execution.result;
+  assert.equal(outcome.status, "exited", backend + ": " + JSON.stringify(outcome));
+  assert.equal(outcome.exitCode, 0, backend + " failed the native workspace check");
+  assert.equal(facts.isolation, "sandboxed");
+  assert.equal(facts.backend?.id, backend);
+  assert.equal(facts.cleanup, "ok");
+  assert.equal(await readFile(join(cwd, "inside.txt"), "utf8"), "verified");
+  for (const file of [config, outside]) assert.equal(await readFile(file, "utf8"), "original");
+}
+
+async function checkApprovedExecution(root, home, sandbox, shell) {
+  const { permissionContract } = await import(pathToFileURL(join(pwshDir, "permission.js")).href);
+  const { createPowerShellExecutor } = await import(pathToFileURL(join(pwshDir, "execution.js")).href);
+  const workspaceRoot = join(root, "项目 " + shell.version);
+  const tmpRoot = join(root, "临时 " + shell.version);
+  await mkdir(workspaceRoot);
+  const args = { command: [
+    "Set-Content -LiteralPath './hello.txt' -Encoding utf8 -Value '中文写入'",
+    "[IO.File]::WriteAllText([IO.Path]::Combine($env:ACTSPACE_SCRATCH, 'scratch.txt'), 'temporary')",
+    "Write-Output '脚本完成'",
+  ].join("\n"), intent: "verify an isolated PowerShell tool invocation" };
+  const context = { mode: "default", workspaceRoot, hostCapabilities: ["process"] };
+  const policy = permissionContract(shell, sandbox);
+  const admittedResources = await policy.extractResources(args, context);
+  assert.equal(admittedResources[0].noSandbox, false);
+  assert.equal((await policy.evaluate(args, admittedResources, context)).kind, "ask");
+  const executor = createPowerShellExecutor({ shell, dataRoot: home, grant: { workspaceRoot, tmpRoot }, sandbox });
+  try {
+    const result = await executor.execute(args, {
+      workspaceRoot, sessionId: "qa", callId: "probe", signal: new AbortController().signal, admittedResources,
+    });
+    assert.equal(result.status, "completed", result.summary);
+    assert.equal(result.detail.find(item => item.label === "environment").value.sandboxed, true);
+    assert.match(result.modelOutput[0].text, /脚本完成/);
+    assert.equal((await readFile(join(workspaceRoot, "hello.txt"), "utf8")).replace(/^\uFEFF/, "").trim(), "中文写入");
+  } finally {
+    await executor.dispose();
+  }
+}
+
 if (win) {
+  test("native: packaged Harness registers the PowerShell tool and starts the actual AppContainer plugin", async t => {
+    const windowsSandboxPath = resolve(archive ? desktop : "dist", "sandbox-components/win32-x64/wxc-exec.exe");
+    if (!archive && !process.env.CI && process.env.ACTSPACE_TEST_APPCONTAINER !== "1" &&
+        !existsSync(join(dirname(windowsSandboxPath), "appcontainer.exe"))) return t.skip("AppContainer component not built");
+    const { cwd, home } = await fixture(t);
+    const workspaceRoot = join(cwd, "插件验证");
+    await mkdir(workspaceRoot);
+    const load = name => import(pathToFileURL(runtime.resolve("@actspace/" + name)).href);
+    const { CordisContextClass } = await load("cordis-adapter");
+    const { createNodeSandboxHostPort, SANDBOX_HOST_PORT_ID } = await load("sandbox");
+    const { ToolRuntime, PROCESS_HOST_PORT_ID } = await load("tool-runtime");
+    const harness = join(dirname(runtime.resolve("@actspace/runtime")), "default-harness");
+    const ctx = new CordisContextClass();
+    const tools = new ToolRuntime();
+    ctx.provide("tools.runtime", tools);
+    ctx.provide("actspace.host.session", { dataRoot: home });
+    ctx.provide(PROCESS_HOST_PORT_ID, { workspaceRoot, tmpRoot: join(home, "tmp") });
+    ctx.provide(SANDBOX_HOST_PORT_ID, createNodeSandboxHostPort({ windowsSandboxPath, dataRoot: home }));
+    try {
+      // Load the bundled files that a real session uses. Exercise this backend even on MXC hosts.
+      for (const entry of ["sandbox", "sandbox-appcontainer", "plugins/pwsh-tools/plugin"]) {
+        const { apply } = await import(pathToFileURL(join(harness, entry + ".js")).href);
+        await ctx.plugin({ apply: inner => apply(inner) });
+      }
+      assert.equal((await ctx.get("sandbox").status("tool", "pwsh")).backend?.id, "appcontainer");
+      const tool = tools.registry.capture("pwsh");
+      const args = { command: "Write-Output '插件隔离成功'", intent: "verify the bundled operation" };
+      const context = { workspaceRoot, mode: "default", hostCapabilities: ["process"] };
+      const admittedResources = await tool.permission.extractResources(args, context);
+      assert.equal(admittedResources[0]?.noSandbox, false);
+      assert.equal((await tool.permission.evaluate(args, admittedResources, context)).kind, "ask");
+      const result = await tool.executor.execute(args, {
+        sessionId: "test", callId: "verify", workspaceRoot, signal: new AbortController().signal, admittedResources,
+      });
+      assert.equal(result.status, "completed", result.summary);
+      assert.match(result.modelOutput[0].text, /插件隔离成功/);
+      assert.equal(result.detail.find(item => item.label === "environment").value.sandboxed, true);
+    } finally { await ctx.fiber.dispose(); }
+    assert.equal(tools.registry.listDefinitions().length, 0);
+  });
+
   test("native: Windows PowerShell fallback and default approval match actual sandbox availability", async t => {
     const { cwd, home } = await fixture(t);
     const shell = await pwsh.discoverPowerShell("win32", { SystemRoot: process.env.SystemRoot });
@@ -129,25 +230,54 @@ if (win) {
     const { permissionContract } = await import(pathToFileURL(join(pwshDir, "permission.js")).href);
     const { createSandboxService, createNodeSandboxHostPort } = await import(pathToFileURL(runtime.resolve("@actspace/sandbox")).href);
     const { createWindowsBackend } = await import(pathToFileURL(runtime.resolve("@actspace/sandbox-windows")).href);
+    const { createAppContainerBackend } = await import(pathToFileURL(runtime.resolve("@actspace/sandbox-appcontainer")).href);
     const windowsSandboxPath = resolve(archive ? desktop : "dist", "sandbox-components/win32-x64/wxc-exec.exe");
     if (archive || process.env.CI) assert.ok(existsSync(windowsSandboxPath), "Missing Windows sandbox component");
-    const host = createNodeSandboxHostPort({ windowsSandboxPath, dataRoot: home });
+    const host = { ...createNodeSandboxHostPort({ windowsSandboxPath, dataRoot: home }), homeDir: home };
+    assert.equal(host.system.arch, process.arch);
+    assert.ok(host.system.build > 0);
+    t.diagnostic("Windows " + host.system.release + " " + host.system.arch);
     const sandbox = createSandboxService({ host });
-    const unregister = sandbox.register(createWindowsBackend(host));
-    t.after(unregister);
+    const policy = permissionContract(shell, sandbox);
+    async function checkApproval(available) {
+      const context = { workspaceRoot: cwd, mode: "default", hostCapabilities: ["process"] };
+      const args = { command: "Get-Location", intent: "check the working directory" };
+      const resources = await policy.extractResources(args, context);
+      assert.equal(resources[0]?.noSandbox, !available);
+      const decision = await policy.evaluate(args, resources, context);
+      assert.equal(decision.kind, "ask");
+      assert.equal(decision.reusable, false);
+      assert.match(decision.reason, available ? /in the sandbox/ : /outside the sandbox/);
+    }
+    await checkApproval(false);
+    const unregisterMxc = sandbox.register(createWindowsBackend(host));
+    const mxc = await sandbox.status("tool");
+    if (process.env.ACTSPACE_TEST_WINDOWS_SANDBOX === "1") {
+      assert.equal(mxc.backend?.id, "windows", "Required MXC/PSEC isolation unavailable: " + mxc.reasons.join(" "));
+    }
+    const unregisterAppContainer = sandbox.register(createAppContainerBackend(host));
     const status = await sandbox.status("tool");
     t.diagnostic("Host interpreter " + selected?.version + ", testing " + shell.version + ", sandbox " +
       (status.available ? status.backend.id : status.reasons.join(" ")));
-    if (process.env.ACTSPACE_TEST_WINDOWS_SANDBOX === "1") assert.equal(status.available, true, status.reasons.join(" "));
-    const policy = permissionContract(shell, sandbox);
-    const context = { workspaceRoot: cwd, mode: "default", hostCapabilities: ["process"] };
-    const args = { command: "Get-Location", intent: "check the working directory" };
-    const resources = await policy.extractResources(args, context);
-    assert.equal(resources[0]?.noSandbox, !status.available);
-    const decision = await policy.evaluate(args, resources, context);
-    assert.equal(decision.kind, "ask");
-    assert.equal(decision.reusable, false);
-    assert.match(decision.reason, status.available ? /in the sandbox/ : /outside the sandbox/);
+    await checkApproval(status.available);
+    if (mxc.available) {
+      assert.equal(status.backend?.id, "windows", "MXC must take precedence when fully supported");
+      await checkWindowsIsolation(cwd, sandbox, shell, "windows");
+    }
+    // Exercise the fallback even when this machine also supports MXC.
+    unregisterMxc();
+    const fallback = await sandbox.status("tool");
+    if (archive || process.env.ACTSPACE_TEST_APPCONTAINER === "1") {
+      assert.equal(fallback.backend?.id, "appcontainer", "Required AppContainer unavailable: " + fallback.reasons.join(" "));
+    }
+    if (!mxc.available) assert.deepEqual(status.backend, fallback.backend);
+    if (fallback.available) {
+      await checkWindowsIsolation(cwd, sandbox, shell, "appcontainer");
+      assert.equal((await sandbox.status("tool", "bash")).available, false);
+      await checkApprovedExecution(cwd, home, sandbox, shell);
+      if (hasSeven) await checkApprovedExecution(cwd, home, sandbox, selected);
+    }
+    unregisterAppContainer();
   });
 }
 

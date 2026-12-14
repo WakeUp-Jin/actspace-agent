@@ -314,6 +314,7 @@ it("registers the sandbox manager and all platform backends as replaceable Harne
   expect(rows.get("sandbox-nono")).toEqual(["sandbox-nono", [], ["sandbox", "actspace.host.sandbox"]]);
   expect(rows.get("sandbox-seatbelt")).toEqual(["sandbox-seatbelt", [], ["sandbox", "actspace.host.sandbox"]]);
   expect(rows.get("sandbox-windows")).toEqual(["sandbox-windows", [], ["sandbox", "actspace.host.sandbox"]]);
+  expect(rows.get("sandbox-appcontainer")).toEqual(["sandbox-appcontainer", [], ["sandbox", "actspace.host.sandbox"]]);
 });
 
 it("publishes every tool plugin as its own artifact so a patch replaces one plugin without touching the kernel", async () => {
@@ -338,6 +339,7 @@ it("publishes every tool plugin as its own artifact so a patch replaces one plug
     expect(request.composition.entries.map(entry => entry.entryId)).toEqual(DEFAULT_HARNESS_ENTRIES.map(([id]) => id));
     expect(request.composition.entries.every(entry => typeof entry.artifactId === "string" && entry.provenance.startsWith("builtin:"))).toBe(true);
     const entry = (id: string) => request.composition.entries.find(row => row.entryId === id)!;
+    expect(entry("sandbox-appcontainer")).toMatchObject({ pluginId: DEFAULT_HARNESS_KERNEL_ID, artifactId: request.artifacts.get(pluginId(DEFAULT_HARNESS_KERNEL_ID))!.artifactId });
     expect(entry("agent-factory")).toMatchObject({ pluginId: DEFAULT_HARNESS_KERNEL_ID, artifactId: request.artifacts.get(pluginId(DEFAULT_HARNESS_KERNEL_ID))!.artifactId });
     expect(entry("filesystem-read")).toMatchObject({ pluginId: "actspace.filesystem-read", pluginVersion: "2.0.0", artifactId: request.artifacts.get(pluginId("actspace.filesystem-read"))!.artifactId });
 
@@ -355,7 +357,7 @@ it("publishes every tool plugin as its own artifact so a patch replaces one plug
     expect(checkHarnessCompatibility(patched, [...request.artifacts.values(), alternative], host)).toEqual([]);
     expect(patched.digest).not.toBe(request.composition.digest);
   } finally { await rm(artifactRoot, { recursive: true, force: true }); }
-});
+}, process.platform === "win32" ? 20_000 : undefined);
 
 it("keeps kernel service implementations out of the tool plugin artifacts", async () => {
   // 每个工具插件单独打包。插件按服务定义取内核的服务，定义所在的包如果让打包器保留了整个模块，

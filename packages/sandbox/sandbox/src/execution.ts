@@ -45,7 +45,7 @@ export function startExecution(input: { readonly request: SandboxRequest; readon
     let launch: PreparedLaunch | undefined;
     let spec: HostProcessSpec;
     if (isolation === "sandboxed") {
-      const selection = await input.registry.select(policy.requiredCapabilities);
+      const selection = await input.registry.select(policy.requiredCapabilities, input.request.tool);
       if (!selection.ok) return { outcome: { status: "prepare_failed", reasons: selection.reasons }, facts: { ...facts, cleanup: "ok" } };
       facts = { ...facts, backend: { id: selection.backend.id, version: selection.version }, capabilities: selection.capabilities };
       try { launch = await selection.backend.prepare(policy); }
@@ -60,7 +60,12 @@ export function startExecution(input: { readonly request: SandboxRequest; readon
       if (killTimer !== undefined) clearTimeout(killTimer);
       const guard = snapshot === undefined ? undefined : await restoreGuardedPaths(snapshot);
       let cleanup: SandboxFacts["cleanup"] = "ok";
-      if (launch) try { await launch.dispose(); } catch (error) { cleanup = { failed: message(error) }; }
+      if (launch?.commit && outcome.status === "exited" && outcome.exitCode === 0 && !outcome.signal && !guard?.failed.length) {
+        try { await launch.commit(); } catch (error) { cleanup = { failed: message(error) }; }
+      }
+      if (launch) try { await launch.dispose(); } catch (error) {
+        cleanup = { failed: cleanup === "ok" ? message(error) : [cleanup.failed, message(error)].join(", ") };
+      }
       return { outcome, facts: { ...facts, cleanup }, ...(guard === undefined ? {} : { guard }) };
     };
     if (stopReason) return finish({ status: stopReason, exitCode: null, signal: null, residual: false });

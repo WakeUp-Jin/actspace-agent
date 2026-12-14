@@ -141,7 +141,7 @@ async function executeBash(
       ? (pid: number) => options.background!.trackProcess!(context.sessionId, log.id, pid) : undefined;
     const run = !options.sandbox
       ? directRun({ beforeStart, command: argv[0], args: argv.slice(1), cwd: realCwd, env })
-      : options.sandbox.run({ beforeStart, ...(noSandbox
+      : options.sandbox.run({ tool: "bash", beforeStart, ...(noSandbox
         ? { purpose: "tool", isolation: "none", argv, cwd: realCwd, env, scratchDir: scratchRoot }
         : await sandboxedRequest(argv, realCwd, workspaceRoot, scratchRoot, env)) });
     const sandboxed = !noSandbox;

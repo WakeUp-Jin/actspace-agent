@@ -171,6 +171,19 @@ describe("permission clamp", () => {
 });
 
 describe("hand.evaluate", () => {
+  it("checks each shell independently of the general sandbox status", async () => {
+    const fake = fakeTools(["bash", "pwsh"]);
+    fake.setStage("ask");
+    const status = vi.fn(async (_purpose: "tool", tool?: "bash" | "pwsh") => ({ available: tool !== "bash" }));
+    const service = new HandService({ port: portOf(), sessions: sessionsOf(), acquire: async () => ({ ...harnessOf(fake), sandbox: { status } }) });
+    expect((await service.tools()).sandbox).toBe(true);
+    for (const toolName of ["bash", "pwsh"]) {
+      const result = await service.evaluate("d", { sessionId: "s", callId: toolName, toolName, arguments: {}, permissionMode: "default" });
+      expect(status).toHaveBeenCalledWith("tool", toolName);
+      expect(result).toMatchObject({ decision: "ask", noSandbox: toolName === "bash" });
+    }
+  });
+
   it("answers allow, ask (with the request and the sandbox fact) and deny, and refuses excluded or unknown tools", async () => {
     const { service, fake } = setup({ sandbox: false });
     expect(await service.evaluate("d", { sessionId: "s", callId: "preview", toolName: "read_file", arguments: {}, permissionMode: "default" })).toMatchObject({ decision: "allow" });

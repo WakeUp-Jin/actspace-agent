@@ -49,6 +49,18 @@ async function validateFiles(dist, target, version, sha) {
   return { path, manifest, checksums };
 }
 
+export async function verifyWindowsSandbox(app, dist) {
+  const directory = "sandbox-components/win32-x64";
+  for (const name of ["wxc-exec.exe", "LICENSE.md", "appcontainer.exe", "appcontainer.exe.sha256"]) {
+    const path = join(app, directory, name);
+    assert.ok((await stat(path)).size > 0, "Empty Windows sandbox component: " + name);
+    assert.equal(await sha256(path), await sha256(join(dist, directory, name)), "Changed Windows sandbox component: " + name);
+  }
+  const executable = join(app, directory, "appcontainer.exe");
+  const digest = await readFile(executable + ".sha256", "utf8");
+  assert.equal(digest.replace(/\r?\n$/, ""), await sha256(executable), "Invalid AppContainer digest");
+}
+
 async function verify(dist, version, sha) {
   const target = (process.platform === "win32" ? "windows" : process.platform) + "-" + process.arch;
   const { path, manifest, checksums } = await validateFiles(dist, target, version, sha);
@@ -60,15 +72,10 @@ async function verify(dist, version, sha) {
     assert.equal((await readJson(join(app, "package.json"))).version, version);
     const cli = createRequire(join(app, "service/dist/cli.js"));
     const runtime = createRequire(cli.resolve("@actspace/runtime"));
-    for (const plugin of ["tool-pwsh", "sandbox-windows", "tool-shell"]) runtime.resolve("@actspace/" + plugin + "/plugin");
-    for (const file of process.platform === "win32" ? ["win32-x64/wxc-exec.exe", "win32-x64/LICENSE.md"] : ["bin/nono"]) {
-      assert.ok((await stat(join(app, "sandbox-components", file))).size > 0, file);
-    }
+    for (const plugin of ["tool-pwsh", "sandbox-windows", "sandbox-appcontainer", "tool-shell"]) runtime.resolve("@actspace/" + plugin + "/plugin");
+    if (process.platform === "win32") await verifyWindowsSandbox(app, dist);
+    else assert.ok((await stat(join(app, "sandbox-components/bin/nono"))).size > 0, "Missing nono");
     if (manifest.dmg_artifact) execFileSync("hdiutil", ["verify", join(dist, manifest.dmg_artifact)]);
-    if (process.platform === "win32") {
-      const component = "sandbox-components/win32-x64/wxc-exec.exe";
-      assert.equal(await sha256(join(app, component)), await sha256(join(dist, component)));
-    }
     execFileSync(process.execPath, ["--test", "scripts/test/platform.test.mjs"], {
       stdio: "inherit", env: { ...process.env, ACTSPACE_TEST_APP: unpacked },
     });

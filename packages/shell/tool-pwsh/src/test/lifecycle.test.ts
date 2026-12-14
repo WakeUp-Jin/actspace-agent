@@ -89,13 +89,15 @@ describe("PowerShell admission", () => {
   });
 
   it("keeps Bash grants separate and binds command, executable, cwd and isolation", async () => {
-    const policy = permissionContract(shell, available);
+    const status = vi.fn<SandboxService["status"]>(async (_purpose, tool) => ({ available: tool === "pwsh", isolation: "sandboxed", reasons: [] }));
+    const policy = permissionContract(shell, { ...available, status });
     const root = await temporary();
     await mkdir(join(root, "sub"));
     const env = context(root);
     const [primary] = await policy.extractResources(args, env);
     if (primary.kind !== "process") throw new Error("missing process");
     expect(primary.noSandbox).toBe(false);
+    expect(status).toHaveBeenCalledWith("tool", "pwsh");
     expect(policy.grantAudience?.permissionDomain).toBe("pwsh");
     expect(policy.suggestGrants).toBeUndefined();
     expect(grantCoversProcess({ action: "process.execute", access: "execute", selector: { kind: "command_prefix", prefix: ["Get-Location"], cwdRoot: root } }, primary)).toBe(false);
@@ -169,7 +171,12 @@ it("does not fall back when the sandbox rejects preparation", async () => {
   try {
     expect(await invoke()).toMatchObject({ failure: { code: "SANDBOX_PREPARE_FAILED" } });
     expect(run).toHaveBeenCalledTimes(1);
-    expect(run.mock.calls[0][0]).toMatchObject({ isolation: "sandboxed" });
+    const request = run.mock.calls[0][0];
+    expect(request).toMatchObject({ tool: "pwsh", isolation: "sandboxed" });
+    const session = request.env.ACTSPACE_SCRATCH;
+    expect(session).toBeTruthy();
+    expect(request.env).toMatchObject({ TEMP: session, TMP: session, TMPDIR: session });
+    expect(request.filesystem?.readWrite).toEqual([request.cwd, session]);
   } finally { await executor.dispose(); }
 });
 

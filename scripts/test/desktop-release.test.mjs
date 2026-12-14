@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { assemble, releaseNotes, sha256, targets } from "../desktop-release.mjs";
+import { assemble, releaseNotes, sha256, targets, verifyWindowsSandbox } from "../desktop-release.mjs";
 
 const copy = JSON.parse(await readFile(new URL("../desktop-release-notes.json", import.meta.url), "utf8"));
 const log = await readFile(new URL("../../docs/releases/feature-release-notes.md", import.meta.url), "utf8");
@@ -71,4 +71,28 @@ test("release accepts only the expected archives and consistent signing metadata
   const record = JSON.parse(await readFile(file, "utf8"));
   await writeFile(file, JSON.stringify({ ...record, signature: "ad-hoc", notarized: true }));
   await assert.rejects(run(), assert.AssertionError);
+});
+
+test("Windows archives must contain both sandbox executables, the generated hash and the MXC license", async t => {
+  const root = await mkdtemp(join(tmpdir(), "sandbox-release-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const dist = join(root, "dist");
+  const app = join(root, "resources/app");
+  const path = (dir, file) => join(dir, "sandbox-components/win32-x64", file);
+  for (const dir of [dist, app]) {
+    await mkdir(path(dir, ""), { recursive: true });
+    for (const file of ["appcontainer.exe", "wxc-exec.exe", "LICENSE.md"]) await writeFile(path(dir, file), file);
+    await writeFile(path(dir, "appcontainer.exe.sha256"), await sha256(path(dir, "appcontainer.exe")) + "\n");
+  }
+  await verifyWindowsSandbox(app, dist);
+  for (const file of ["appcontainer.exe", "appcontainer.exe.sha256", "wxc-exec.exe", "LICENSE.md"]) {
+    await rm(path(app, file));
+    await assert.rejects(verifyWindowsSandbox(app, dist), { code: "ENOENT" });
+    await writeFile(path(app, file), "replaced");
+    await assert.rejects(verifyWindowsSandbox(app, dist), assert.AssertionError);
+    await writeFile(path(app, file), await readFile(path(dist, file)));
+  }
+  // A stale checksum generated during compilation cannot bless an incorrect build.
+  for (const dir of [dist, app]) await writeFile(path(dir, "appcontainer.exe.sha256"), "0".repeat(64));
+  await assert.rejects(verifyWindowsSandbox(app, dist), /digest/i);
 });

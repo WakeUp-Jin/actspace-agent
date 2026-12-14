@@ -41,6 +41,7 @@ describe("shell-tools lifecycle", () => {
   it.each([
     ["no sandbox service", undefined],
     ["an unavailable sandbox", sandboxWithStatus(false)],
+    ["a PowerShell-only backend", { ...sandboxWithStatus(true), status: async (_purpose, tool) => ({ available: tool !== "bash", isolation: "sandboxed", reasons: [] }) } satisfies SandboxService],
   ] as const)("asks to run outside the sandbox with %s", async (_label, sandbox) => {
     const dir = await mkdtemp(join(tmpdir(), "bash-nosandbox-"));
     try {

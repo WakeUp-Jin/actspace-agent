@@ -10,6 +10,7 @@
 
 - Windows x64 版采用便携 ZIP。完整解压后运行 `ActSpace.exe`，无需安装器。
 - Windows 上可单独使用 PowerShell 命令工具。优先使用 PowerShell 7，未安装时使用 Windows PowerShell 5.1。安装 Git Bash 后也可用 Bash。
+- Windows 会先检查本机隔离能力。支持时优先使用 Microsoft ProcessContainer。Windows 10 等缺少该能力的主机可以用 AppContainer 离线运行 PowerShell，命令成功后同步工作区副本中的新增和修改。此模式跳过 Git 元数据、依赖和构建目录，不同步删除或重命名。
 
 #### 改进
 

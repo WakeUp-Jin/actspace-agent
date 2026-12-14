@@ -1,6 +1,6 @@
 # Windows 命令执行与 PowerShell 插件
 
-> v0.2.0-rc.1 已接入独立工具与后端。Windows 10 x64 已验证不可用分支，原生隔离仍需在具备相应能力的 Windows 上验证。当前 Bash 行为见[子进程执行规范](agent-subprocess-runner-guidelines.md)。
+> Windows 工具和后端的验收分开记录。此页描述选择策略和使用限制。Windows 10 与 11 的原生隔离结果需按后端和系统版本分别验证。当前 Bash 行为见[子进程执行规范](agent-subprocess-runner-guidelines.md)。
 
 ## 谁决定用哪个 Shell
 
@@ -16,13 +16,13 @@ Windows 探测到 Git Bash 时，额外提供 `bash`，仅处理明确调用它�
 
 ## 插件与进程边界
 
-`packages/shell/tool-pwsh` 提供独立会话插件 `@actspace/tool-pwsh`，在 Runtime 的插件清单中登记，工具名为 `pwsh`。和 `bash` 一样只在 Agent 模式可见，Chat 和 Plan 都不能启动命令。插件负责 PowerShell 的参数、语法、审批和结果解释，依赖通用进程端口与 `sandbox` 服务。Windows 隔离由独立的 `@actspace/sandbox-windows` 提供，两个 Shell 都不直接依赖具体后端。
+`packages/shell/tool-pwsh` 提供独立会话插件 `@actspace/tool-pwsh`，在 Runtime 的插件清单中登记，工具名为 `pwsh`。和 `bash` 一样只在 Agent 模式可见，Chat 和 Plan 都不能启动命令。插件负责 PowerShell 的参数、语法、审批和结果解释，依赖通用进程端口与 `sandbox` 服务。Windows 隔离由 `@actspace/sandbox-windows` 和 `@actspace/sandbox-appcontainer` 两个独立插件提供。两个 Shell 都不直接依赖具体后端。
 
 `pwsh` 接收 `command`、`intent`、可选的 `cwd`、`blockMs` 和输出订阅。工作目录按执行端的工作区解析。审批前确定解释器绝对路径与版本，执行时复核。工具名固定为 `pwsh`，实际使用 5.1 时由工具描述和审批预览说明。两个插件不能互相导入，也不共享命令解析器或前缀授权。代码依赖检查和单独挂载测试都要覆盖这一点。
 
 每次 PowerShell 调用运行新的非交互进程，不加载用户配置。命令作为单独参数交给已选解释器，保留引号、换行和中文。标准输出和错误输出按 UTF-8 处理，分别记录启动失败、执行错误、退出码、超时和取消。输出沿用[现有上限与附件回读规则](agent-tool-output-references.md)。
 
-`tools.shell-tools` 继续由 Bash 插件独占。将两个插件都需要的临时目录、子会话共享、进程生命周期和随包 Python 信息放在通用 `ProcessHostGrant` 的共享资源中，由 Host 在各自生命周期内管理。`agent-factory-plugin` 从这个公共入口读取脚本提示所需的事实。`pwsh` 不注入 `tools.shell-tools`，也不依赖它的注册顺序。单独启用 `pwsh` 时，`$env:ACTSPACE_SCRATCH` 可用，有随包 Python 时提供 `$env:ACTSPACE_PYTHON`。卸载任一插件只释放自己的任务，最后一个使用者退出后清理公共资源。
+`tools.shell-tools` 继续由 Bash 插件独占。将两个插件都需要的临时目录、子会话共享、进程生命周期和随包 Python 信息放在通用 `ProcessHostGrant` 的共享资源中，由 Host 在各自生命周期内管理。`agent-factory-plugin` 从这个公共入口读取脚本提示所需的事实。`pwsh` 不注入 `tools.shell-tools`，也不依赖它的注册顺序。单独启用 `pwsh` 时，工具侧会提供 `$env:ACTSPACE_SCRATCH`，有随包 Python 时还会提供 `$env:ACTSPACE_PYTHON`。实际子进程能得到的变量受隔离后端限制。卸载任一插件只释放自己的任务，最后一个使用者退出后清理公共资源。
 
 ## 本地与远程审批
 
@@ -32,11 +32,28 @@ Windows 探测到 Git Bash 时，额外提供 `bash`，仅处理明确调用它�
 
 ## Windows 沙箱后端
 
-`@actspace/sandbox-windows` 在 Windows Host 上通过现有 `sandbox.register` 注册，卸载时注销。其他平台不加载其原生依赖。后端只实现 `SandboxBackend` 的能力探测和启动准备，使用通用 Host 端口托管进程。后端不识别 PowerShell 语法，不拥有模型工具和审批界面。
+Windows 10 和 11 的 x64 Host 都先探测 Microsoft ProcessContainer。两个 Windows 插件通过 `sandbox.register` 注册，卸载时注销。macOS 和 Linux 不加载其原生程序。由通用 Host 端口托管进程，工具和审批界面各自独立。
+
+| 后端 | 优先级 | 使用条件和限制 |
+| --- | --- | --- |
+| [`windows`](../../../packages/sandbox/sandbox-windows/README.md) | 100 | 随包 MXC 工具检测到系统支持 ProcessContainer 和策略所需的路径禁令。可运行 PowerShell 或 Git Bash。 |
+| [`appcontainer`](../../../packages/sandbox/sandbox-appcontainer/README.md) | 50 | 高优先级后端无法满足所需能力时再评估。只支持 `pwsh` 的 PowerShell 7 和 Windows PowerShell 5.1。使用临时工作区副本，禁用网络。 |
+
+优先级只参与启动前的选择。选中的后端若准备失败，命令不执行。Git Bash 不能通过 AppContainer 运行。两个命令工具在审批时分别传入 `bash` 或 `pwsh` 查询可用性，执行时传入同一个工具名。通用的 `sandbox.status()` 不足以判断某个工具能否隔离运行。
 
 以 [策略](../../../packages/sandbox/sandbox/src/policy.ts) 计算的必需能力为准。[选择器](../../../packages/sandbox/sandbox/src/select.ts) 要求这些能力全部为 `full`。按实际支持程度分别报告写入范围、禁止读取、禁止写入、子进程继承及策略另行要求的网络限制。仅有写入限制的后端不能满足默认工具策略。若普通账户实测无法满足，记录缺失项并保留不可用状态。不得修改全局策略来使单个平台通过。插件能注册和受隔离的命令能运行要分别验证，前者不能替代后者。验证使用一次性测试目录和合成数据。
 
-打包脚本从固定版本的 Microsoft MXC SDK 提取 `wxc-exec.exe` 和许可文件，校验归档及程序摘要。后端在启动前重新验证程序，并对本次策略做能力探测。只使用支持相应拒绝路径规则的 ProcessContainer。Windows 上的写入禁令会收紧为读写禁令，依赖读取受保护 Git 配置的命令可能因此失败。网络白名单以及资源限额等未支持策略会被拒绝。Windows 10 实测不能提供要求的能力，不能据此宣称已验证容器内执行。
+### Microsoft ProcessContainer
+
+打包脚本从固定版本的 Microsoft MXC SDK 提取 `wxc-exec.exe` 和许可文件，校验归档及程序摘要。后端在启动前重新验证程序，并对本次策略做能力探测。只使用支持相应拒绝路径规则的 ProcessContainer。Windows 上的写入禁令会收紧为读写禁令，依赖读取受保护 Git 配置的命令可能因此失败。网络白名单以及资源限额等未支持策略会被拒绝。本次 Windows 10 主机上的探测结果是 ProcessContainer 不可用，该结果只覆盖此后端的拒绝分支。
+
+### AppContainer 的工作区副本
+
+后端为工作区和 `$env:ACTSPACE_SCRATCH` 各建一份临时副本，保留 `cwd` 相对位置。命令应优先使用相对路径。源工作区的 `.git`、禁止读取和禁止写入的路径均不复制。副本中的 `.git` 只保留受保护的空占位结构。AppContainer 子进程使用独立的用户目录和受限的 `PATH`，不继承用户的工具路径和 Host 的 `ACTSPACE_PYTHON`。依赖原始绝对路径、随包 Python、Git 元数据或联网的命令可能无法运行。
+
+副本只支持本地普通文件和目录，跳过源硬链接和常见依赖、构建目录，遇到其他链接、特殊文件或超出[快照上限](../../../packages/sandbox/sandbox-appcontainer/README.md)时拒绝准备。命令成功退出后才同步新增和修改的普通文件，原文件在此期间被改动会触发冲突。删除、重命名和新建空目录不作为同步操作。后台命令运行期间，外部编辑器看不到副本中的变化。命令非零退出、超时或取消时丢弃副本。
+
+### Host 数据目录
 
 Windows 本地 Host 的管理目录由当前账户创建并校验所有权及访问控制列表。已有目录的权限不符合要求时停止启动，不修改用户已有目录权限。文件仍执行同步写入。Windows 不对目录句柄执行 POSIX 目录同步，Unix 保留原有同步路径。
 
@@ -52,5 +69,7 @@ Windows 本地 Host 的管理目录由当前账户创建并校验所有权及访
 
 - **跨平台单元测试**覆盖按 Host 选择工具、版本缺失、模式可见性、权限域隔离、远程审批预览、新旧事件解码和进程启动失败后不重试。
 - **原生集成测试**在 Windows 普通用户下分别验证 PowerShell 7、5.1 和可选 Git Bash，覆盖中文与空格路径、随包 Python、前后台取消、退出清理和重启恢复。macOS 与 Linux 运行同一组命令生命周期测试，确认原有解释器与审批行为不变。测试要检查命令的真实输出、调用次数和退出后的进程状态，避免只检查工具注册成功。
+
+Windows 原生隔离还需按后端单独验证。为 MXC 设置 `ACTSPACE_TEST_WINDOWS_SANDBOX=1`，为 AppContainer 设置 `ACTSPACE_TEST_APPCONTAINER=1` 后分别运行对应包测试。AppContainer 还要检查离线约束、工作区回写、冲突和未成功退出时丢弃更改。仅有插件注册、探测结果或工作区单测通过不足以完成原生验收。
 
 插件划分参考 DeepSeek Harness 的 [Shell 组合](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/shell/README.md)、[PowerShell 执行器](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/shell/pwsh-local/README.md)和 [Windows 沙箱](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/sandbox/sandbox-windows-acl/README.md)。

@@ -41,6 +41,7 @@ export const recoveryCatalog = [
   {"id":"sandbox-nono","directory":"sandbox","title":"沙箱：nono","description":"跨平台的沙箱实现","scope":"session","canDisable":false,"defaultEnabled":true,"loaders":["harness"],"seedEnabled":true},
   {"id":"sandbox-seatbelt","directory":"sandbox","title":"沙箱：Seatbelt","description":"macOS 上的沙箱实现","scope":"session","canDisable":false,"defaultEnabled":true,"loaders":["harness"],"seedEnabled":false},
   {"id":"sandbox-windows","directory":"sandbox","title":"Windows 沙箱","description":"在支持进程隔离的 Windows 主机上运行命令","scope":"session","canDisable":false,"defaultEnabled":true,"loaders":["harness"],"seedEnabled":true},
+  {"id":"sandbox-appcontainer","directory":"sandbox","title":"AppContainer","description":"在 Windows 上使用 AppContainer 隔离本地命令","scope":"session","canDisable":false,"defaultEnabled":true,"loaders":["harness"],"seedEnabled":true},
   {"id":"tools-runtime","directory":"core","title":"工具运行时","description":"注册工具、执行并记录结果","scope":"session","canDisable":false,"defaultEnabled":true,"loaders":["harness"],"seedEnabled":true},
   {"id":"context-files","directory":"context","title":"上下文文件","description":"加载插件包里的上下文文件","scope":"session","canDisable":false,"defaultEnabled":true,"loaders":["harness"],"seedEnabled":true},
   {"id":"context-engine","directory":"context","title":"上下文引擎","description":"组装每一轮发给模型的上下文","scope":"session","canDisable":false,"defaultEnabled":true,"loaders":["harness"],"seedEnabled":true},

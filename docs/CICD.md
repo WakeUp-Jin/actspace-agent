@@ -229,8 +229,10 @@ SITE_URL=https://wakeup-jin.github.io SITE_BASE=/actspace-agent pnpm build:site
 
 ### 两层回归
 
-- 单测复用各包 Vitest 和脚本测试。使用 Node 22 和锁定的 pnpm，运行 `pnpm install --frozen-lockfile`、`pnpm build`。Windows 再运行 `node scripts/prepare-windows-sandbox.mjs` 准备隔离组件。三端运行 `pnpm --workspace-concurrency=2 --filter @actspace/tool-pwsh --filter @actspace/tool-shell --filter @actspace/sandbox --filter @actspace/sandbox-windows test --testTimeout 25000 --maxWorkers 2`。Windows 另跑插件加载、会话、Host、Space 和后台任务相关包，TLS 测试用 Git for Windows 提供的 OpenSSL。Linux 与 macOS 还会用固定版本的 nono 运行隔离测试，macOS 另测 Seatbelt。在已确认支持 PSEC 的 Windows 设备上设 `ACTSPACE_TEST_WINDOWS_SANDBOX=1` 强制验证可用性。只验证不可用分支时不能声明已验证隔离执行。
-- 原生集成使用 `node --test scripts/test/platform.test.mjs`。以中文及空格路径测试两次真实进程间的模拟会话恢复、Host 启停、命令取消和资源释放。Windows CI 需要 PowerShell 7 与 Windows PowerShell 5.1。Git Bash 可用时也要跑。本地仅有 5.1 时验证 Host 回退、输出与取消，明确跳过未安装的 7。已检测到 7 的程序文件但无法选用时仍报错。原生测试同时验证默认审批与当前沙箱能力一致。设置 `ACTSPACE_TEST_WINDOWS_SANDBOX=1` 时必须提供真实隔离能力。
+- 单测复用各包 Vitest 和脚本测试。使用 Node 22 和锁定的 pnpm，运行 `pnpm install --frozen-lockfile`、`pnpm build`。Windows 再依次运行 `node scripts/prepare-windows-sandbox.mjs` 与 `node scripts/prepare-appcontainer.mjs`，分别准备 MXC、AppContainer 组件。三端运行 `pnpm --workspace-concurrency=2 --filter @actspace/tool-pwsh --filter @actspace/tool-shell --filter @actspace/sandbox --filter @actspace/sandbox-windows --filter @actspace/sandbox-appcontainer test --testTimeout 25000 --maxWorkers 2`。Windows 另跑插件加载、会话、Host、Space 和后台任务相关包，TLS 测试用 Git for Windows 提供的 OpenSSL。Linux 与 macOS 还会用固定版本的 nono 运行隔离测试，macOS 另测 Seatbelt。
+- 原生集成使用 `node --test scripts/test/platform.test.mjs`。以中文及空格路径测试两次真实进程间的模拟会话恢复、Host 启停、命令取消和资源释放。Windows CI 需要 PowerShell 7 与 Windows PowerShell 5.1。Git Bash 可用时也要跑。本地仅有 5.1 时验证 Host 回退、输出与取消，明确跳过未安装的 7。已检测到 7 的程序文件但无法选用时仍报错。原生测试同时验证默认审批与当前沙箱能力一致。
+- Windows CI 设 `ACTSPACE_TEST_APPCONTAINER=1`，包测试和原生回归都必须成功启动 AppContainer。Windows ZIP 无条件要求通过相同的原生验收。测试用 Windows PowerShell 5.1 写入临时工作区，确认工作区外的文件和 `.git/config` 无法被改写，并检查执行后端和清理结果。两种后端都满足所需能力时优先选 MXC，随后另测 AppContainer。两者都不可用时验证沙箱外审批。
+- 在支持 PSEC 的设备上另设 `ACTSPACE_TEST_WINDOWS_SANDBOX=1`，强制要求 MXC 可用且实际执行。即使 AppContainer 成功也无法替代这项检查。两项要求可以一起开启。在 Windows 10 x64 设备上执行上述准备命令后，用 `$env:ACTSPACE_TEST_APPCONTAINER='1'` 和 `node --test scripts/test/platform.test.mjs` 验证实际回退。Windows 托管 runner 的结果不代表 Windows 10 实机结果。
 - 三端构建任务均设置 `ACTSPACE_TEST_DESKTOP=1`，通过同一套用例启动真实 Electron，要求主窗口出现可输入的消息框、预加载桥就绪、会话查询成功、退出后无 Host 和渲染进程残留。Linux 使用 `xvfb-run -a` 提供显示环境。日志只保留测试名、失败环节、平台和复现命令，不上传测试数据目录。运行失败时先按对应平台命令复现。
 
 ### 版本与验收
@@ -247,7 +249,7 @@ SITE_URL=https://wakeup-jin.github.io SITE_BASE=/actspace-agent pnpm build:site
 
 - `actspace-desktop-darwin-arm64.tar.gz` / `.dmg`、`actspace-desktop-darwin-x64.tar.gz` / `.dmg`：macOS，`.dmg` 里拖 `ActSpace.app` 到 Applications。
 - `actspace-desktop-linux-x64.tar.gz`：解压后运行 `./actspace`。
-- `actspace-desktop-windows-x64.zip`：解压后运行 `ActSpace.exe`。portable 布局，没有安装器、没有图标和 Authenticode 签名，首次运行 SmartScreen 会提示；Windows 随包提供 `sandbox-components/win32-x64`，实际隔离能力由执行主机探测。`resources/app/node_modules` 用 pnpm 的 `node-linker=hoisted` 平铺（zip 装不下 pnpm 默认布局里的 junction，归档工具跟着 junction 走还会在循环依赖里无限递归），所以 zip 比 tar.gz 大一些。
+- `actspace-desktop-windows-x64.zip`：解压后运行 `ActSpace.exe`。portable 布局，没有安装器、没有图标和 Authenticode 签名，首次运行 SmartScreen 会提示；Windows 随包在 `resources/app/sandbox-components/win32-x64` 提供 `wxc-exec.exe`、`LICENSE.md`、`appcontainer.exe` 和 `appcontainer.exe.sha256`。解包后逐个比对原始构建文件，另核对 AppContainer 的 SHA-256。实际隔离能力由执行主机探测。`resources/app/node_modules` 用 pnpm 的 `node-linker=hoisted` 平铺（zip 装不下 pnpm 默认布局里的 junction，归档工具跟着 junction 走还会在循环依赖里无限递归），所以 zip 比 tar.gz 大一些。
 - `release-manifest.json`：四个平台的 manifest 合成一份，每个平台标明 archive / dmg 大小、`signed`、`notarized`、`signature`、`packaging`。`signature: "ad-hoc"` 代表本地临时签名，不是 Developer ID 分发签名。
 - `sbom.spdx.json` 为 SPDX SBOM，`SHA256SUMS` 覆盖六个应用包、合并清单和 SBOM。
 - 每个 archive / dmg / zip 还有一份 GitHub artifact attestation（build provenance），在 Release 页或 `gh attestation verify` 里看。

@@ -20,7 +20,7 @@ kind: "package-map"
   | 模型工具（给模型调用的工具） | `tool-<名>` | `tool-fs-read`、`tool-shell`、`tool-browser` |
   | 其他 | 直接说它是什么 | `agent-loop`、`context-disclosure` |
 
-- **归属规则。** `context/` 只管“东西怎么进入模型的上下文”，东西本身住在自己的能力目录里：后台 Bash 任务的登记在 `background-tasks/`，把它的状态告诉模型的 `context-background-tasks` 在 `context/`；子智能体在 `subagent/`，后台子智能体和后台 Bash 一起由 `context-background-tasks` 告诉模型；Skill 的发现与注册在 `skill/`，把 Skill 目录告诉模型的 `context-skills` 在 `context/`；上下文压缩改的是上下文本身，所以 `context-compaction` 留在 `context/`。
+- **归属规则。** `context/` 只管“东西怎么进入模型的上下文”，东西本身住在自己的能力目录里：后台命令的登记在 `background-tasks/`，把它的状态告诉模型的 `context-background-tasks` 在 `context/`；子智能体在 `subagent/`，后台子智能体和后台命令一起由 `context-background-tasks` 告诉模型；Skill 的发现与注册在 `skill/`，把 Skill 目录告诉模型的 `context-skills` 在 `context/`；上下文压缩改的是上下文本身，所以 `context-compaction` 留在 `context/`。
 - **插件分两类。** 全局插件在 ActSpace 启动时由 Host 加载一份；会话插件在每个会话的 Harness 里各加载一份。底座（会话存储、Agent 注册表、运行时）也是全局插件，只是不能关。能关的只有操控浏览器（`browser-tools`）和英语学习（`english-learning`），默认都关，在 扩展 › 插件 里开启，重启后生效。
 - **加载清单只有一份。** `core/runtime/src/plugin-catalog.ts` 的 `PLUGIN_CATALOG`：每个插件一行（Entry id、manifest、加载入口 `module`、`loaders`、可选 `codec`）。`core/runtime/cordis.yml`（Host 加载表）、默认 Harness 条目和打包输入都从它生成或计算，不要手改，也不要另列加载表。每个插件的中文名称、说明、默认开关写在它自己的 manifest `display` 里。
 - **库和“不在默认组合”。** 不在清单里的包是库：被别的包引用，自己不作为插件加载。带 `src/plugin.ts` 却不在默认组合里的包，登记在同文件的 `PLUGIN_PACKAGES_OUTSIDE_DEFAULT`，并写明原因。
@@ -44,9 +44,9 @@ kind: "package-map"
 | [`image/`](image/README.md) | 生成图片、看图片的工具 | 2 | 会话 |
 | [`document/`](document/README.md) | 读 PDF、Word、PPT 文档的工具 | 1 | 会话 |
 | [`todo/`](todo/README.md) | 待办工具与待办视图 | 1 | 会话 |
-| [`background-tasks/`](background-tasks/README.md) | 后台 Bash 任务登记表与任务工具 | 2 | 会话、库 |
+| [`background-tasks/`](background-tasks/README.md) | 后台 Bash、PowerShell 和子智能体任务登记表与工具 | 2 | 会话、库 |
 | [`subagent/`](subagent/README.md) | 子智能体管理器、子智能体工具，以及用本机 Codex / Claude Code 跑子任务 | 4 | 会话、库 |
-| [`sandbox/`](sandbox/README.md) | 命令沙箱：策略与后端 | 4 | 会话 |
+| [`sandbox/`](sandbox/README.md) | 命令沙箱，含 nono、Seatbelt、Windows ProcessContainer 和 AppContainer 后端 | 5 | 会话 |
 | [`approval/`](approval/README.md) | 危险操作的人工审批与模型自动审批 | 2 | 会话 |
 | [`harness-evolution/`](harness-evolution/README.md) | Harness 的选择、评估、运行时统计、自进化调度与插件编写 | 7 | 全局、会话、库 |
 | [`composition/`](composition/README.md) | 插件 ABI、组合描述、解析与启动装配 | 4 | 库 |
@@ -84,7 +84,7 @@ util/shared  composition/cordis-adapter        最底层：不依赖其他 @acts
 
 - **只通过 `cordis-adapter` 接触 Cordis。** 领域包不直接依赖 Cordis。
 - **目录层面不是严格分层。** 例如 `composition/boot` 依赖 `core/scope`，`core/agent` 依赖 `core/tool-runtime` 和 `session/session-persistence`。能保证的是包之间没有环，以及上面几条规则。
-- **能力之间只依赖接口包。** 例如 `tool-shell` 生产依赖 `sandbox`，不依赖 `sandbox-nono` 或 `sandbox-seatbelt`；它们只在测试里（`devDependencies`）出现。实现包（`sandbox-nono`、`sandbox-seatbelt`、`llm-pi-ai`、`session-persistence-jsonl`）的生产依赖只出现在装配层：`core/runtime`、`host/agent-host`、`harness-evolution/harness-control`，另有 `subagent` 用 JSONL 创建子会话。
+- **能力之间只依赖接口包。** 例如 `tool-shell` 和 `tool-pwsh` 只通过 `sandbox` 使用隔离能力。具体后端只能作为工具包的测试依赖（`devDependencies`）。实现包（`sandbox-nono`、`sandbox-seatbelt`、`llm-pi-ai`、`session-persistence-jsonl`）的生产依赖只出现在装配层：`core/runtime`、`host/agent-host`、`harness-evolution/harness-control`，另有 `subagent` 用 JSONL 创建子会话。
 - **`core/runtime` 是总装配点。** 它在 `package.json` 里依赖几乎所有插件包（打包默认 Harness 要解析它们），但“加载哪些插件”只在 `plugin-catalog.ts` 里定义。
 - **`host/*` 在能力之上。** 没有能力包依赖 `host/*`；只有 `core/runtime` 依赖两个宿主包。
 - **`apps/*` 不被包依赖。** 可复用包依赖应用会被 `check:packages` 拒绝，应用之间也不能互相依赖。

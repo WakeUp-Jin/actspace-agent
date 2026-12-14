@@ -24,8 +24,10 @@ on:
       - 'scripts/test/desktop-release.test.mjs'
       - 'scripts/test/platform.test.mjs'
       - 'scripts/prepare-windows-sandbox.mjs'
+      - 'scripts/prepare-appcontainer.mjs'
       - 'packages/shell/tool-pwsh/**'
       - 'packages/sandbox/sandbox-windows/**'
+      - 'packages/sandbox/sandbox-appcontainer/**'
       - 'apps/desktop/src/main/verify-desktop.ts'
       - 'apps/desktop/package.json'
       - 'scripts/package-agent-cli.mjs'
@@ -187,6 +189,8 @@ jobs:
           cat dist/release-manifest-*.json
 
       - name: 解压成品并运行原生验证
+        env:
+          ACTSPACE_TEST_APPCONTAINER: ${{ runner.os == 'Windows' && '1' || '' }}
         run: |
           if [[ "$RUNNER_OS" == Linux ]]; then
             xvfb-run -a node scripts/desktop-release.mjs verify

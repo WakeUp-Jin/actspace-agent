@@ -121,7 +121,7 @@ function permissionContract(name: ToolName, sandbox: SandboxService | undefined,
       const command = typeof args.command === "string" ? args.command : "";
       const workspaceRoot = await realpath(context.workspaceRoot);
       const cwd = await realpath(resolve(context.workspaceRoot, typeof args.cwd === "string" ? args.cwd : "."));
-      const noSandbox = context.mode === "full-access" || escalation(args) === "requested" || !(await sandbox?.status("tool"))?.available;
+      const noSandbox = context.mode === "full-access" || escalation(args) === "requested" || !(await sandbox?.status("tool", "bash"))?.available;
       let analysis = !noSandbox && isPathWithin(workspaceRoot, cwd) ? analyzeCommandPrefixGrant(command) : undefined;
       if (analysis && !await queryPathsWithinWorkspace(analysis, cwd, workspaceRoot, scriptRoots)) analysis = undefined;
       const script = detectScriptCommand(command);
