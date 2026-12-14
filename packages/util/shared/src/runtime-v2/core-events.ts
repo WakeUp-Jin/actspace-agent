@@ -82,7 +82,7 @@ export type CoreEventDataMap = {
   "session/end-seed": { readonly sessionId: string; readonly lastSeq: number };
 
   "background/task":
-    | { readonly op: "start"; readonly taskId: string; readonly kind: "bash" | "agent"; readonly callId: string; readonly description: string; readonly startedAt: string; readonly transcriptPath?: string }
+    | { readonly op: "start"; readonly taskId: string; readonly kind: "bash" | "pwsh" | "agent"; readonly callId: string; readonly description: string; readonly startedAt: string; readonly transcriptPath?: string }
     | { readonly op: "settle"; readonly taskId: string; readonly status: "completed" | "failed" | "stopped" | "lost"; readonly exitCode?: number | null; readonly endedAt: string; readonly delivery: "notified" | "stopped" | "lost" }
     | { readonly op: "prune"; readonly taskId: string; readonly prunedAt: string; readonly reason: "session-cap" };
   /** `preset` 只有 `local` 有，`inheritedThroughSeq` 只有 `fork` 有。 */

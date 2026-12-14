@@ -21,7 +21,7 @@ function details(hostId: string, request: ApprovalRequest) {
   return { requestId: identity(hostId, request.requestId), ...(hostId ? { hostId } : {}),
     summary: resourceSummary(request), reason: request.reasons.map(r => r.message).join("\n"),
     toolName: request.toolName, origin: request.origin, review: request.review, executionEnvironment,
-    ...(request.toolName === "remote_hand" && request.origin?.tool === "bash" && request.handCommand
+    ...(request.toolName === "remote_hand" && (request.origin?.tool === "bash" || request.origin?.tool === "pwsh") && request.handCommand
       ? { command: request.handCommand } : {}),
     riskLevel: ["high", "medium", "low"].find(level => request.reasons.some(reason => reason.risk === level)),
     grantSuggestions: request.grantSuggestions, supportedLifetimes: request.supportedLifetimes,
@@ -41,7 +41,7 @@ export function resourceInput(request: ApprovalRequest): Input {
   return { args: {
     ...fields,
     ...(request.origin && !fields.path && ["list_directory", "grep", "glob"].includes(name) ? { path: "[REDACTED]" } : {}),
-    ...(name === "bash" ? { command: request.handCommand ?? "", intent: request.handIntent, justification, ...(process?.cwd ? { cwd: process.cwd } : {}) } : {}),
+    ...(name === "bash" || name === "pwsh" ? { command: request.handCommand ?? "", intent: request.handIntent, justification, ...(process?.cwd ? { cwd: process.cwd } : {}) } : {}),
   } };
 }
 

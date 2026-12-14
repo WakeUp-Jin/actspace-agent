@@ -1,0 +1,205 @@
+import { mkdtemp, mkdir, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { CordisContextClass } from "@actspace/cordis-adapter";
+import type { SandboxRequest, SandboxService } from "@actspace/sandbox/types";
+import type { BackgroundTaskHost } from "@actspace/background-tasks";
+import { grantCoversProcess, ToolRuntime, type ToolExecutionContext, type ToolPreparedEnvironment } from "@actspace/tool-runtime";
+import { discoverPowerShell, type PowerShell } from "../interpreter.js";
+import { permissionContract, type Args } from "../permission.js";
+import { apply, registerTools, type PwshToolsService } from "../plugin.js";
+import { createPowerShellExecutor } from "../execution.js";
+import { readLog } from "../output.js";
+
+const shell = { path: "D:\\Apps\\PowerShell\\7\\pwsh.exe", version: "7.5.1", identity: "fixed" };
+const args = { command: "Get-Location", intent: "确认工作区" };
+const roots: string[] = [];
+async function temporary() {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "pwsh 测试 ")));
+  roots.push(root);
+  return root;
+}
+afterEach(async () => {
+  for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true, maxRetries: 3 });
+});
+
+describe("Interpreter selection on the executing Host", () => {
+  it.each(["darwin", "linux"] as const)("does not probe or advertise on %s", async platform => {
+    const probe = vi.fn(async () => shell);
+    expect(await discoverPowerShell(platform, {}, probe)).toBeUndefined();
+    expect(probe).not.toHaveBeenCalled();
+  });
+
+  it("prefers 7 in a non-system drive, avoids relative PATH and only falls back during detection", async () => {
+    const env = { Path: '.;tools;"D:\\Apps\\PowerShell\\7"', SystemRoot: "C:\\Windows" };
+    const probe = vi.fn(async path => path === shell.path ? shell : undefined);
+    expect(await discoverPowerShell("win32", env, probe)).toEqual(shell);
+    expect(probe).toHaveBeenCalledTimes(1);
+    const fallback = { path: "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", version: "5.1.19041.1", identity: "legacy" };
+    expect(await discoverPowerShell("win32", env, async path => path === fallback.path ? fallback : undefined)).toEqual(fallback);
+    expect(await discoverPowerShell("win32", env, async () => undefined)).toBeUndefined();
+  });
+
+  it("mounts without Bash and hides unavailable PowerShell while preserving old calls", async () => {
+    const ctx = new CordisContextClass();
+    const runtime = new ToolRuntime();
+    ctx.provide("tools.runtime", runtime);
+    ctx.provide("actspace.host.session", { dataRoot: await temporary() });
+    await ctx.plugin({ apply: inner => apply(inner as never) });
+    expect(runtime.registry.listDefinitions()).toEqual([]);
+    expect((ctx.get("tools.pwsh-tools") as PwshToolsService).unavailableReason).toContain("PowerShell 7");
+    const registration = runtime.registry.capture("pwsh");
+    expect(await registration.permission.evaluate(args, [], {} as never)).toMatchObject({ kind: "deny", code: "CAPABILITY_UNAVAILABLE" });
+    await ctx.fiber.dispose();
+    expect(() => runtime.registry.capture("pwsh")).toThrow();
+  });
+});
+
+function runtimeEnv(workspaceRoot: string): ToolPreparedEnvironment {
+  return {
+    workspaceRoot, permissionMode: "default", hostCapabilities: new Set(["process"]),
+    capabilitySet: { ids: ["process"], has: () => true, get: <T>() => ({}) as T },
+    journal: { recordDispatch: async () => {}, checkpointBeforeBody: async () => {}, commitResult: async () => {} },
+    createArtifact: async () => { throw new Error("unexpected artifact"); },
+  };
+}
+
+function context(workspaceRoot: string, mode: "full-access" | "default" = "default") {
+  return { workspaceRoot, mode, canonicalizeFile: async () => { throw new Error("unexpected"); }, hostCapabilities: ["process"] };
+}
+
+const available = { status: async () => ({ available: true, isolation: "sandboxed", reasons: [] }) } as SandboxService;
+
+describe("PowerShell admission", () => {
+  it("exposes agent mode and actual version, denies unapproved execution without dispatch", async () => {
+    const runtime = new ToolRuntime();
+    const execute = vi.fn(async () => { throw new Error("should not run"); });
+    const [registration] = registerTools(runtime, { execute }, shell);
+    try {
+      expect(runtime.registry.listDefinitions()).toMatchObject([{ name: "pwsh", modes: ["agent"], description: expect.stringContaining(shell.version) }]);
+      const run = async (argv: Args) => runtime.executeBatch([{
+        name: "pwsh", callId: "call", arguments: argv, sessionId: "s", agentRunId: "r", turnId: "t", stepId: "step",
+      }], runtimeEnv(await temporary()));
+      expect((await run(args))[0]).toMatchObject({ status: "denied", failure: { code: "APPROVAL_REQUIRED" } });
+      expect((await run({ ...args, command: "Remove-Item -Recurse ." }))[0]).toMatchObject({ failure: { code: "PWSH_COMMAND_DENIED" } });
+      expect((await run({ command: "Get-Location" }))[0]).toMatchObject({ failure: { code: "INVALID_ARGUMENTS" } });
+      expect(execute).not.toHaveBeenCalled();
+    } finally { await registration.handle.dispose(); }
+  });
+
+  it("keeps Bash grants separate and binds command, executable, cwd and isolation", async () => {
+    const policy = permissionContract(shell, available);
+    const root = await temporary();
+    await mkdir(join(root, "sub"));
+    const env = context(root);
+    const [primary] = await policy.extractResources(args, env);
+    if (primary.kind !== "process") throw new Error("missing process");
+    expect(primary.noSandbox).toBe(false);
+    expect(policy.grantAudience?.permissionDomain).toBe("pwsh");
+    expect(policy.suggestGrants).toBeUndefined();
+    expect(grantCoversProcess({ action: "process.execute", access: "execute", selector: { kind: "command_prefix", prefix: ["Get-Location"], cwdRoot: root } }, primary)).toBe(false);
+    expect(await policy.evaluate(args, [primary], env)).toMatchObject({ kind: "ask", reusable: false, reason: expect.stringContaining(shell.version) });
+    for (const change of [{ cwd: "sub" }, { command: "Get-Date" }, { justification: "need access", sandbox_permissions: "require_escalated" }]) {
+      const [other] = await policy.extractResources({ ...args, ...change }, env);
+      expect(other).not.toMatchObject({ commandDigest: primary.commandDigest });
+    }
+    const changedShell = permissionContract({ ...shell, identity: "updated" }, available);
+    expect((await changedShell.extractResources(args, env))[0]).not.toMatchObject({ commandDigest: primary.commandDigest });
+  });
+
+  it("rejects malformed escalation and prohibited commands in all permission modes", async () => {
+    const root = await temporary();
+    const policy = permissionContract(shell);
+    for (const env of [context(root), context(root, "full-access")]) {
+      for (const invalid of [
+        { justification: "why" }, { sandbox_permissions: "require_escalated" },
+        { sandbox_permissions: "require_escalated", justification: " " },
+        { command: "iex $text" }, { command: "Get-Date > ../outside.txt" }, { command: "DEL ." },
+      ]) {
+        const call = { ...args, ...invalid };
+        expect(await policy.evaluate(call, await policy.extractResources(call, env), env)).toMatchObject({ kind: "deny" });
+      }
+    }
+    const escalated = { ...args, sandbox_permissions: "require_escalated", justification: "specific reason" };
+    const env = context(root);
+    const resources = await policy.extractResources(escalated, env);
+    expect(resources).toMatchObject([{ noSandbox: true }]);
+    expect(await policy.evaluate(escalated, resources, env)).toMatchObject({ kind: "ask", reusable: false, reason: expect.stringContaining("specific reason") });
+  });
+
+  it("rejects traversal and a directory link outside the workspace before approval", async () => {
+    const base = await temporary();
+    const root = join(base, "workspace");
+    await mkdir(root);
+    await symlink(base, join(root, "escape"), process.platform === "win32" ? "junction" : "dir");
+    const policy = permissionContract(shell);
+    for (const cwd of ["..", "escape"]) {
+      const input = { ...args, cwd };
+      const env = context(root);
+      expect(await policy.evaluate(input, await policy.extractResources(input, env), env)).toMatchObject({ code: "WORKSPACE_BOUNDARY_DENIED" });
+    }
+  });
+});
+
+async function setup() {
+  const root = await temporary();
+  // Ordinary synthetic file stands in for the selected executable. No OS command is launched.
+  const path = join(root, "pwsh.exe");
+  await writeFile(path, "binary");
+  const file = await stat(path, { bigint: true });
+  const selected: PowerShell = { ...shell, path, identity: [file.dev, file.ino, file.size, file.mtimeNs, file.ctimeNs].join(":") };
+  const run = vi.fn((_request: SandboxRequest) => ({
+    onOutput() {}, terminate() {}, forceTerminate() {},
+    result: Promise.resolve({ outcome: { status: "prepare_failed", reasons: ["unavailable"] }, facts: { isolation: "sandboxed", cleanup: "ok" } } as const),
+  }));
+  const sandbox = { ...available, run };
+  const background = { runningCount: vi.fn(() => 0) } as unknown as BackgroundTaskHost;
+  const executor = createPowerShellExecutor({ shell: selected, dataRoot: root, grant: { workspaceRoot: root, tmpRoot: root }, sandbox, background });
+  const admittedResources = await permissionContract(selected, sandbox).extractResources(args, context(root));
+  const control = new AbortController();
+  const invoke = (input: Args = args) => executor.execute(input, {
+    sessionId: "s", callId: "c", workspaceRoot: root, signal: control.signal, admittedResources,
+  } as ToolExecutionContext);
+  return { run, control, executor, invoke, background, path };
+}
+
+it("does not fall back when the sandbox rejects preparation", async () => {
+  const { invoke, run, executor } = await setup();
+  try {
+    expect(await invoke()).toMatchObject({ failure: { code: "SANDBOX_PREPARE_FAILED" } });
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(run.mock.calls[0][0]).toMatchObject({ isolation: "sandboxed" });
+  } finally { await executor.dispose(); }
+});
+
+it("never starts a changed, replaced or cancelled command", async () => {
+  const { invoke, run, control, executor, path } = await setup();
+  try {
+    expect(await invoke({ ...args, command: "Get-Date" })).toMatchObject({ failure: { code: "PWSH_ADMISSION_CHANGED" } });
+    await writeFile(path, "different executable");
+    expect(await invoke()).toMatchObject({ failure: { code: "PWSH_INTERPRETER_CHANGED" } });
+    control.abort();
+    expect(await invoke()).toMatchObject({ failure: { code: "TOOL_ABORTED" } });
+    expect(run).not.toHaveBeenCalled();
+  } finally { await executor.dispose(); }
+});
+
+it("shares the per-session command limit", async () => {
+  const { invoke, run, executor, background } = await setup();
+  vi.mocked(background.runningCount).mockImplementation((_session, kind) => kind === "bash" ? 3 : 2);
+  try {
+    expect(await invoke()).toMatchObject({ failure: { code: "PWSH_TASK_LIMIT" } });
+    expect(run).not.toHaveBeenCalled();
+  } finally { await executor.dispose(); }
+});
+
+it("pages output by byte offset without splitting UTF-8", async () => {
+  const log = join(await temporary(), "output.log");
+  const text = "测".repeat(15_000);
+  await writeFile(log, text);
+  const first = await readLog(log, 0);
+  const second = await readLog(log, first.nextOffset);
+  expect(first.text + second.text).toBe(text);
+  expect(second.nextOffset).toBe(Buffer.byteLength(text));
+});

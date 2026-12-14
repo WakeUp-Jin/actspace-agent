@@ -7,12 +7,15 @@ import { homePath } from "@actspace/shared";
 import type { HostProcess, HostProcessExit, HostProcessSpec, OutputChunk, SandboxHostPort } from "./types.js";
 
 /** Host side of the sandbox: spawning and process-group signals. Whether to sandbox is decided in the Harness. */
-export function createNodeSandboxHostPort(options: { readonly nonoPath?: string; readonly inherited?: boolean; /** The Host's home directory; the secrets file under it becomes unreadable inside the sandbox. */ readonly dataRoot?: string } = {}): SandboxHostPort {
+export function createNodeSandboxHostPort(options: { readonly windowsSandboxPath?: string; readonly nonoPath?: string; readonly inherited?: boolean; /** The Host's home directory; the secrets file under it becomes unreadable inside the sandbox. */ readonly dataRoot?: string } = {}): SandboxHostPort {
   return Object.freeze({
     platform: process.platform,
     homeDir: homedir(),
     ...options.dataRoot === undefined ? {} : { secretsPath: homePath(options.dataRoot, "secrets") },
-    resources: Object.freeze(options.nonoPath === undefined ? {} : { nonoPath: options.nonoPath }),
+    resources: Object.freeze({
+      ...(options.nonoPath === undefined ? {} : { nonoPath: options.nonoPath }),
+      ...(options.windowsSandboxPath === undefined ? {} : { windowsSandboxPath: options.windowsSandboxPath }),
+    }),
     ...options.inherited ? { inherited: true as const } : {},
     spawn: spawnHostProcess,
     run: runBounded,
@@ -92,12 +95,18 @@ export function spawnHostProcess(spec: HostProcessSpec): HostProcess {
   const signalGroup = (signal: NodeJS.Signals | 0): boolean => {
     try {
       if (group && child.pid !== undefined) process.kill(-child.pid, signal);
-      else if (signal !== 0 && gate && child.pid && child.exitCode === null && child.signalCode === null) {
-        execFileSync("taskkill.exe", ["/T", "/F", "/PID", String(child.pid)], { windowsHide: true, stdio: "ignore", timeout: 5000 });
+      else if (signal !== 0 && child.pid && child.exitCode === null && child.signalCode === null) {
+        execFileSync(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe"), ["/T", "/F", "/PID", String(child.pid)], { windowsHide: true, stdio: "ignore", timeout: 5000 });
       } else if (signal !== 0) child.kill(signal);
       else return child.exitCode === null && child.signalCode === null;
       return true;
-    } catch { return false; } // Group already gone.
+    } catch {
+      // A restricted Windows Host may be unable to enumerate the tree. Still stop the owned child.
+      if (!group && signal !== 0 && child.exitCode === null && child.signalCode === null) {
+        try { return child.kill(signal); } catch { return false; }
+      }
+      return false;
+    }
   };
   return Object.freeze({
     pid: child.pid,

@@ -1,3 +1,4 @@
+import { join, resolve } from "node:path";
 import { createSandboxService } from "../service.js";
 import { BackendRegistry } from "../select.js";
 import type { SandboxRequest } from "../types.js";
@@ -46,7 +47,7 @@ describe("backend selection", () => {
 
 describe("sandbox execution", () => {
   it("the policy handed to the backend denies reading the Host's secrets file", async () => {
-    const secretsPath = "/data/actspace/secrets.json";
+    const secretsPath = resolve("/data/actspace/secrets.json");
     const host = { ...fakeHost(), secretsPath };
     const service = createSandboxService({ host, timing });
     const backend = fakeBackend("nono", 100, { available: true, version: "1.0.0", capabilities: { ...FULL, "network.allowlist": "full" } });
@@ -59,11 +60,12 @@ describe("sandbox execution", () => {
   });
 
   it("refuses to run when a writable root contains the secrets file", async () => {
-    const host = { ...fakeHost(), secretsPath: "/data/actspace/secrets.json" };
+    const root = resolve("/data/actspace");
+    const host = { ...fakeHost(), secretsPath: join(root, "secrets.json") };
     const service = createSandboxService({ host, timing });
     service.register(fakeBackend("nono", 100));
-    const result = await service.run(request({ filesystem: { readWrite: ["/data/actspace", "/scratch"] } })).result;
-    expect(JSON.stringify(result.outcome)).toContain("Writable path /data/actspace overlaps denied read path /data/actspace/secrets.json.");
+    const result = await service.run(request({ filesystem: { readWrite: [root, resolve("/scratch")] } })).result;
+    expect(result.outcome).toEqual({ status: "prepare_failed", reasons: [`Writable path ${root} overlaps denied read path ${host.secretsPath}.`] });
   });
 
   it("runs through the selected backend and reports facts separately from the exit", async () => {

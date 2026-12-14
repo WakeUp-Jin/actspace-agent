@@ -153,7 +153,7 @@ export class BackgroundTaskRegistry {
       if (taskId === undefined) return state;
       const next = new Map(state);
       const description = typeof data.description === "string" ? data.description : "";
-      if (data.op === "start" && data.kind === "bash") next.set(taskId, { kind: "bash", description });
+      if (data.op === "start" && (data.kind === "bash" || data.kind === "pwsh")) next.set(taskId, { kind: data.kind, description });
       // Old `agent` starts (before subagents joined the registry) have no transcript and are not ours to settle.
       if (data.op === "start" && data.kind === "agent" && typeof data.transcriptPath === "string") next.set(taskId, { kind: "agent", description, transcriptPath: data.transcriptPath });
       if (data.op === "settle") next.delete(taskId);
@@ -213,7 +213,7 @@ export class BackgroundTaskRegistry {
   }
 
   async #output(entry: Entry, options: BackgroundTaskOutputOptions = {}): Promise<BackgroundTaskOutput> {
-    const outputPath = entry.source.bash?.outputPath;
+    const outputPath = (entry.source.bash ?? entry.source.pwsh)?.outputPath;
     if (entry.pruned) return { text: "", ...(outputPath ? { outputPath } : {}), pruned: true };
     return entry.source.output(options);
   }
@@ -244,7 +244,8 @@ function noticeKind(kind: BackgroundTaskKind): string { return kind === "agent" 
 function notified(source: BackgroundTaskSource): NotifiedTask {
   const { taskId, kind } = source;
   if (source.agent) return { taskId, kind, description: source.description, transcriptPath: source.agent.transcriptPath };
-  return source.bash?.outputPath ? { taskId, kind, outputPath: source.bash.outputPath } : { taskId, kind };
+  const outputPath = (source.bash ?? source.pwsh)?.outputPath;
+  return outputPath ? { taskId, kind, outputPath } : { taskId, kind };
 }
 
 function record(entry: Entry): BackgroundTaskRecord {
@@ -254,6 +255,7 @@ function record(entry: Entry): BackgroundTaskRecord {
     ...(entry.terminal?.exitCode === undefined ? {} : { exitCode: entry.terminal.exitCode }),
     ...(entry.terminal === undefined ? {} : { summary: entry.terminal.summary }),
     ...(source.bash === undefined ? {} : { bash: source.bash }),
+    ...(source.pwsh === undefined ? {} : { pwsh: source.pwsh }),
     ...(source.agent === undefined ? {} : { agent: source.agent }) });
 }
 

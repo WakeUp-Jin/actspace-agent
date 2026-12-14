@@ -18,7 +18,7 @@ import { createNodeBashToolPorts } from "./node-ports.js";
 import { ScratchOwners, sessionScratchDirectory } from "./scratch.js";
 
 function createGrantedPorts(grant: ProcessHostGrant, background: BackgroundTaskHost | undefined, sandbox: SandboxService | undefined, dataRoot: string, scratchOwner: (sessionId: string) => string, getText?: import("@actspace/shared").ContextTextGetter): ToolPorts {
-  const ports = createNodeBashToolPorts({ getText, lifetime: grant.lifetime, workspaceRoot: grant.workspaceRoot, tmpRoot: grant.tmpRoot, dataRoot, sandbox, background, scratchOwner, ...(grant.python === undefined ? {} : { python: grant.python }) });
+  const ports = createNodeBashToolPorts({ getText, scratch: grant.scratch, lifetime: grant.lifetime, workspaceRoot: grant.workspaceRoot, tmpRoot: grant.tmpRoot, dataRoot, sandbox, background, scratchOwner, ...(grant.python === undefined ? {} : { python: grant.python }) });
   grant.onProcesses?.(ports);
   return ports;
 }
@@ -26,6 +26,7 @@ function createGrantedPorts(grant: ProcessHostGrant, background: BackgroundTaskH
 export type ToolName = (typeof SHELL_TOOLS_TOOLS)[number];
 export type ToolHandler = (args: Readonly<Record<string, RuntimeJsonValue>>, context: ToolExecutionContext) => Promise<ToolBodyResult>;
 export type ToolPorts = Partial<Readonly<Record<ToolName, ToolHandler>>> & {
+  readonly available?: boolean;
   readonly hasRunningBackgroundTask?: (sessionId: string) => boolean;
   /** Canonical Host-owned scratch directory; registered as Host-writable and accepted as a script location. */
   readonly scratchRoot?: string;
@@ -39,7 +40,7 @@ export type ToolRegistration = { readonly name: string; readonly localName: Tool
 /** The `tools.shell-tools` service: what other plugins (the prompt, forks) read about Bash in this Harness. */
 export type ShellToolsService = {
   readonly registrations: readonly ToolRegistration[];
-  readonly definitions: typeof TOOL_DEFINITIONS;
+  readonly definitions: readonly (typeof TOOL_DEFINITIONS)[number][];
   readonly hasRunningBackgroundTask: (sessionId: string) => boolean;
   readonly scratchRoot?: string;
   /** A Session's scratch directory (`ACTSPACE_SCRATCH` of its commands); absent without a scratch root. */
@@ -76,17 +77,17 @@ export async function apply(ctx: CordisContext): Promise<void> {
   // write_file / read_file inside the scratch directory need no workspace-scope approval; the Host cleans it up.
   const writableRoots = getService(ctx, HOST_WRITABLE_ROOTS_SERVICE);
   const scratchRoot = ports.scratchRoot;
-  if (scratchRoot !== undefined) writableRoots?.add(scratchRoot);
+  const release = scratchRoot === undefined ? undefined : writableRoots?.acquire(scratchRoot);
   const service: ShellToolsService = Object.freeze({
-    registrations, definitions: TOOL_DEFINITIONS, hasRunningBackgroundTask: ports.hasRunningBackgroundTask ?? (() => false), scratchRoot, python: ports.python,
+    registrations, definitions: ports.available === false ? [] : TOOL_DEFINITIONS, hasRunningBackgroundTask: ports.hasRunningBackgroundTask ?? (() => false), scratchRoot, python: ports.python,
     ...(scratchRoot === undefined ? {} : {
-      scratchDirectory: (sessionId: string) => sessionScratchDirectory(scratchRoot, scratchOwners.ownerOf(sessionId)),
-      shareScratchDirectory: (sessionId: string, ownerSessionId: string) => scratchOwners.share(sessionId, ownerSessionId),
+      scratchDirectory: (sessionId: string) => grant?.scratch?.directory(sessionId) ?? sessionScratchDirectory(scratchRoot, scratchOwners.ownerOf(sessionId)),
+      shareScratchDirectory: (sessionId: string, ownerSessionId: string) => grant?.scratch?.share(sessionId, ownerSessionId) ?? scratchOwners.share(sessionId, ownerSessionId),
     }),
   });
   provideService(ctx, SHELL_TOOLS_SERVICE, service);
   ctx.effect?.(() => async () => {
-    if (scratchRoot !== undefined) writableRoots?.remove(scratchRoot);
+    release?.();
     const results = await Promise.allSettled([...registrations].reverse().map((item) => item.handle.dispose()));
     if (ports.dispose) results.push(...await Promise.allSettled([ports.dispose()]));
     const failures = results.filter((result): result is PromiseRejectedResult => result.status === "rejected");
@@ -98,7 +99,7 @@ export function registerTools(runtime: ToolRuntimeContract, ports: ToolPorts, sa
   try {
     for (const item of TOOL_DEFINITIONS) {
       const handler = ports[item.localName] ?? (async () => ({ status: "failed" as const, modelOutput: [{ type: "text" as const, text: `${item.localName} Host capability is unavailable.` }], summary: `${item.localName} unavailable`, failure: { code: "CAPABILITY_UNAVAILABLE", message: `${item.localName} Host capability is unavailable.`, retryable: false } }));
-      registrations.push(Object.freeze({ name: item.definition.name, localName: item.localName, handle: runtime.register({ definition: item.definition, executor: { concurrencySafe: item.definition.concurrency !== "exclusive", execute: handler }, permission: permissionContract(item.localName, sandbox, ports.scratchRoot) }) }));
+      registrations.push(Object.freeze({ name: item.definition.name, localName: item.localName, handle: runtime.register({ definition: item.definition, ...(ports.available === false ? { visible: () => false } : {}), executor: { concurrencySafe: item.definition.concurrency !== "exclusive", execute: handler }, permission: permissionContract(item.localName, sandbox, ports.scratchRoot) }) }));
     }
     return Object.freeze(registrations);
   } catch (error) {

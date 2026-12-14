@@ -21,7 +21,10 @@ const OPTIONAL_INJECT_FALLBACKS: Readonly<Record<string, string>> = Object.freez
 
 function optionalInjects(entryId: string, ids: readonly string[]): readonly DefaultHarnessOptionalInject[] {
   return ids.map(id => {
-    const fallback = OPTIONAL_INJECT_FALLBACKS[id];
+    const fallback = id === "actspace.host.process" && entryId === "agent-factory" ? "omit shell scripting guidance"
+      : entryId === "pwsh-tools" && id === "actspace.host.process" ? "pwsh is hidden and reports capability unavailable"
+      : entryId === "pwsh-tools" && id === "sandbox" ? "pwsh runs outside the sandbox after approval"
+      : OPTIONAL_INJECT_FALLBACKS[id];
     if (fallback === undefined) throw new Error(`Plugin ${entryId} has optional inject ${id} without a documented fallback.`);
     return { id, fallback };
   });

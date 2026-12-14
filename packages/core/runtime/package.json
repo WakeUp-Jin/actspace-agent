@@ -45,7 +45,7 @@
     }
   },
   "scripts": {
-    "clean": "rm -rf dist",
+    "clean": "node ../../../scripts/clean-dist.mjs",
     "build": "tsc -p tsconfig.json && node scripts/build-default-harness.mjs && node ../../../scripts/generate-plugin-sources.mjs && node ../../../scripts/generate-plugin-types.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run --globals --passWithNoTests"
@@ -103,6 +103,7 @@
     "@actspace/tool-fs-write": "workspace:*",
     "@actspace/tool-background-tasks": "workspace:*",
     "@actspace/tool-shell": "workspace:*",
+    "@actspace/tool-pwsh": "workspace:*",
     "@actspace/tool-web": "workspace:*",
     "@actspace/tool-image-generation": "workspace:*",
     "@actspace/tool-image-inspection": "workspace:*",
@@ -134,6 +135,7 @@
     "@actspace/sandbox": "workspace:*",
     "@actspace/sandbox-nono": "workspace:*",
     "@actspace/sandbox-seatbelt": "workspace:*",
+    "@actspace/sandbox-windows": "workspace:*",
     "@actspace/subagent-codex": "workspace:*",
     "@actspace/subagent-claude-code": "workspace:*",
     "@actspace/context-texts": "workspace:*",

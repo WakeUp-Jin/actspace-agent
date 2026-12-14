@@ -1,6 +1,6 @@
 # Windows 命令执行与 PowerShell 插件
 
-> v0.2.0 目标设计，尚未实现。当前 Bash 行为见[子进程执行规范](agent-subprocess-runner-guidelines.md)。
+> v0.2.0-rc.1 已接入独立工具与后端。Windows 10 x64 已验证不可用分支，原生隔离仍需在具备相应能力的 Windows 上验证。当前 Bash 行为见[子进程执行规范](agent-subprocess-runner-guidelines.md)。
 
 ## 谁决定用哪个 Shell
 
@@ -35,6 +35,10 @@ Windows 探测到 Git Bash 时，额外提供 `bash`，仅处理明确调用它�
 `@actspace/sandbox-windows` 在 Windows Host 上通过现有 `sandbox.register` 注册，卸载时注销。其他平台不加载其原生依赖。后端只实现 `SandboxBackend` 的能力探测和启动准备，使用通用 Host 端口托管进程。后端不识别 PowerShell 语法，不拥有模型工具和审批界面。
 
 以 [策略](../../../packages/sandbox/sandbox/src/policy.ts) 计算的必需能力为准。[选择器](../../../packages/sandbox/sandbox/src/select.ts) 要求这些能力全部为 `full`。按实际支持程度分别报告写入范围、禁止读取、禁止写入、子进程继承及策略另行要求的网络限制。仅有写入限制的后端不能满足默认工具策略。若普通账户实测无法满足，记录缺失项并保留不可用状态。不得修改全局策略来使单个平台通过。插件能注册和受隔离的命令能运行要分别验证，前者不能替代后者。验证使用一次性测试目录和合成数据。
+
+打包脚本从固定版本的 Microsoft MXC SDK 提取 `wxc-exec.exe` 和许可文件，校验归档及程序摘要。后端在启动前重新验证程序，并对本次策略做能力探测。只使用支持相应拒绝路径规则的 ProcessContainer。Windows 上的写入禁令会收紧为读写禁令，依赖读取受保护 Git 配置的命令可能因此失败。网络白名单以及资源限额等未支持策略会被拒绝。Windows 10 实测不能提供要求的能力，不能据此宣称已验证容器内执行。
+
+Windows 本地 Host 的管理目录由当前账户创建并校验所有权及访问控制列表。已有目录的权限不符合要求时停止启动，不修改用户已有目录权限。文件仍执行同步写入。Windows 不对目录句柄执行 POSIX 目录同步，Unix 保留原有同步路径。
 
 ## 后台任务与旧会话
 

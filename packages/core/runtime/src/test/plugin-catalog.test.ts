@@ -32,13 +32,14 @@ describe("plugin catalog", () => {
 
   it("derives the default Harness rows from the manifests", () => {
     expect(DEFAULT_HARNESS_ENTRIES.map(row => row[0])).toEqual([
-      "session-checkpoint-policy", "llm-service", "todo-projection", "context-texts", "side-chat", "harness-engineer-prompt", "auto-review", "tools-approval", "sandbox", "sandbox-nono", "sandbox-seatbelt", "tools-runtime", "context-files", "context-engine", "prompt-runtime",
+      "session-checkpoint-policy", "llm-service", "todo-projection", "context-texts", "side-chat", "harness-engineer-prompt", "auto-review", "tools-approval", "sandbox", "sandbox-nono", "sandbox-seatbelt", "sandbox-windows", "tools-runtime", "context-files", "context-engine", "prompt-runtime",
       "context-assembly", "context-system", "context-rules", "context-skills", "context-runtime", "context-conversation", "context-tools", "context-background-tasks",
-      "context-disclosure", "compaction-runtime", "filesystem-read", "filesystem-search", "filesystem-write", "web-tools", "deep-search", "remote-hand", "image-generation", "shell-tools",
+      "context-disclosure", "compaction-runtime", "filesystem-read", "filesystem-search", "filesystem-write", "web-tools", "deep-search", "remote-hand", "image-generation", "shell-tools", "pwsh-tools",
       "image-inspection", "document", "todo-tools", "browser-tools", "background-tasks", "subagent-tools", "subagent-codex", "subagent-claude-code", "stats-query", "plugin-manager", "space-tools", "space-remote", "agent-factory",
     ]);
     const rows = new Map(DEFAULT_HARNESS_ENTRIES.map(row => [row[0], row]));
     expect(rows.get("llm-service")).toEqual(["llm-service", ["llm.service", "llm.routes"], ["actspace.host.llm"]]);
+    expect(rows.get("pwsh-tools")?.slice(0, 3)).toEqual(["pwsh-tools", ["tools.pwsh-tools"], ["tools.runtime", "actspace.host.background-tasks", "actspace.host.session"]]);
     expect(rows.get("shell-tools")).toEqual(["shell-tools", ["tools.shell-tools"], ["context.texts", "tools.runtime", "actspace.host.background-tasks", "actspace.host.session"], [{ id: "sandbox", fallback: "bash runs outside the sandbox after approval" }, { id: "actspace.host.process", fallback: "bash registers but reports the capability as unavailable" }]]);
     expect(rows.get("filesystem-read")).toEqual(["filesystem-read", ["tools.filesystem-read"], ["context.texts", "tools.runtime"], [{ id: "actspace.host.filesystem", fallback: "file tools register but report the capability as unavailable" }]]);
     expect(rows.get("deep-search")).toEqual(["deep-search", ["tools.deep-search"], ["context.texts", "tools.runtime"], [{ id: "actspace.host.tools.deep-search", fallback: "deep_search is not registered" }]]);

@@ -7,7 +7,7 @@ export type BackgroundTaskToolRegistration = { readonly name: string; readonly d
 type Args = Readonly<Record<string, RuntimeJsonValue>>;
 
 const NO_POLLING = "Background tasks notify you automatically when they finish; prefer waiting for that notification. Do not poll with sleep or repeated task_output.";
-const TASK_ID = { type: "string", description: "Background task id: a Bash task (bash_…) or a background subagent's agent id." } as const;
+const TASK_ID = { type: "string", description: "Background task id: a shell task (bash_… or pwsh_…) or a background subagent's agent id." } as const;
 
 export function registerBackgroundTaskTools(runtime: ToolRuntimeContract, tasks: BackgroundTaskHost): readonly BackgroundTaskToolRegistration[] {
   const handles: ReturnType<ToolRuntimeContract["register"]>[] = [];
@@ -18,7 +18,7 @@ export function registerBackgroundTaskTools(runtime: ToolRuntimeContract, tasks:
     return Object.freeze({ name, dispose: () => handle.dispose() });
   };
   try { return Object.freeze([
-    register("task_list", `List the background tasks of this session: Bash commands moved to the background and subagents started in the background, with their status. Subagents also show their transcript path. ${NO_POLLING}`, {
+    register("task_list", `List the background tasks of this session: Shell commands moved to the background and subagents started in the background, with their status. Subagents also show their transcript path. ${NO_POLLING}`, {
       activeOnly: { type: "boolean", description: "Only running tasks. Defaults to true." },
       limit: { type: "integer", minimum: 1, maximum: 50, description: "Maximum tasks to list. Defaults to 20." },
     }, [], "read-only", async (args, context) => {
@@ -27,15 +27,15 @@ export function registerBackgroundTaskTools(runtime: ToolRuntimeContract, tasks:
       const text = [`${activeOnly ? "active_background_tasks" : "background_tasks"}: ${list.length}`, ...list.map(task => `\n${describe(task)}`)].join("\n");
       return completed(`${list.length} background task${list.length === 1 ? "" : "s"}`, text);
     }),
-    register("task_output", `Read a non-blocking snapshot of a background task. For Bash: the last 32KB of output and the output file path (use read_file for the full log); pass since with the previous next_offset to read only new output. For a subagent: the tail of its transcript; you rarely need this, since you are notified when it finishes and send_message gives it more information. ${NO_POLLING}`, {
+    register("task_output", `Read a non-blocking snapshot of a background task. For shell commands: the last 32KB of output and the output file path (use read_file for the full log); pass since with the previous next_offset to read only new output. For a subagent: the tail of its transcript; you rarely need this, since you are notified when it finishes and send_message gives it more information. ${NO_POLLING}`, {
       taskId: TASK_ID,
-      since: { type: "integer", minimum: 0, description: "Bash only: byte offset in the log to read from." },
+      since: { type: "integer", minimum: 0, description: "Shell commands only: byte offset in the log to read from." },
     }, ["taskId"], "read-only", async (args, context) => {
       const since = integer(args.since, 0, Number.MAX_SAFE_INTEGER);
       const { task, output } = await tasks.output(context.sessionId, requiredString(args.taskId, "taskId"), since === undefined ? {} : { since });
       return completed(`Background task ${task.status}`, withOutput(task, output));
     }),
-    register("task_stop", "Stop a running background task: kill a Bash command or end a subagent for good. The returned status is its result; no completion notification follows. A finished task is returned as is.", {
+    register("task_stop", "Stop a running background task: stop a shell command or end a subagent for good. The returned status is its result; no completion notification follows. A finished task is returned as is.", {
       taskId: TASK_ID,
       reason: { type: "string", description: "Optional reason for stopping." },
     }, ["taskId"], "exclusive", async (args, context) => {

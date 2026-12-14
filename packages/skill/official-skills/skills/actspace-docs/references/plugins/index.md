@@ -23,6 +23,7 @@
 | [`sandbox`](sandbox.md) | 沙箱 | 限制命令能访问的文件和网络 | `sandbox` | 空闲后生效 |
 | [`sandbox-nono`](sandbox-nono.md) | 沙箱：nono | 跨平台的沙箱实现 |  | 空闲后生效 |
 | [`sandbox-seatbelt`](sandbox-seatbelt.md) | 沙箱：Seatbelt | macOS 上的沙箱实现 |  | 空闲后生效 |
+| [`sandbox-windows`](sandbox-windows.md) | Windows 沙箱 | 在支持进程隔离的 Windows 主机上运行命令 |  | 空闲后生效 |
 | [`tools-runtime`](tools-runtime.md) | 工具运行时 | 注册工具、执行并记录结果 | `tools.runtime`、`tools.runtime.types`、`actspace.host-writable-roots` | 空闲后生效 |
 | [`context-files`](context-files.md) | 上下文文件 | 加载插件包里的上下文文件 |  | 空闲后生效 |
 | [`context-engine`](context-engine.md) | 上下文引擎 | 组装每一轮发给模型的上下文 | `context.engine` | 空闲后生效 |
@@ -51,6 +52,7 @@
 | [`remote-hand`](remote-hand.md) | 远端工具 | 借用其他服务的工具；工具：`remote_hand` | `tools.remote-hand` | 下一步生效 |
 | [`image-generation`](image-generation.md) | 生成图片 | 按描述生成图片；工具：`generate_image` | `tools.image-generation` | 下一步生效 |
 | [`shell-tools`](shell-tools.md) | 命令行 | 运行 Bash 命令；工具：`bash` | `tools.shell-tools` | 下一步生效 |
+| [`pwsh-tools`](pwsh-tools.md) | PowerShell | 在 Windows 上运行 PowerShell 命令；工具：`pwsh` | `tools.pwsh-tools` | 下一步生效 |
 | [`image-inspection`](image-inspection.md) | 看图片 | 让 Agent 看懂图片内容；工具：`inspect_image` | `tools.image-inspection` | 下一步生效 |
 | [`document`](document.md) | 读文档 | 读取 PDF、Word 和 PPT 里的文字；工具：`read_document` | `tools.document` | 下一步生效 |
 | [`todo-tools`](todo-tools.md) | 待办 | 拆分任务并跟踪进度；工具：`todo_read`、`todo_write` | `tools.todo` | 下一步生效 |

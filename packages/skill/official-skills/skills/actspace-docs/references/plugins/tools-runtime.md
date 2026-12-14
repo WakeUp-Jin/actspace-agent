@@ -44,6 +44,7 @@
 - [`remote-hand`](remote-hand.md)：`tools.runtime`（必需）
 - [`image-generation`](image-generation.md)：`tools.runtime`（必需）
 - [`shell-tools`](shell-tools.md)：`tools.runtime`（必需）
+- [`pwsh-tools`](pwsh-tools.md)：`tools.runtime`（必需）
 - [`image-inspection`](image-inspection.md)：`tools.runtime`（必需）
 - [`document`](document.md)：`tools.runtime`（必需）
 - [`todo-tools`](todo-tools.md)：`tools.runtime`（必需）

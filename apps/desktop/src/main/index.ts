@@ -137,6 +137,9 @@ async function bootRuntime(roots: AppDataRoots): Promise<void> {
   service = new DesktopService({
     entry: packaged ? join(process.resourcesPath, "app", "service", "dist", "cli.js") : join(__dirname, "../../../cli/dist/cli.js"),
     home: roots.dataRoot, desktopRoot: roots.desktopRoot, version: app.getVersion(),
+    windowsSandboxPath: process.platform === "win32" && process.arch === "x64"
+      ? join(packaged ? join(resources.resourcesPath, "app") : join(resources.repoRoot, "dist"), "sandbox-components", "win32-x64", "wxc-exec.exe")
+      : undefined,
     nono: resolveDesktopNonoPath(resources), python: resolveDesktopPythonRuntime(resources)?.root,
     onEvent: event => fixedRendererIpc?.event(event),
     onConnected: async hello => {
@@ -201,7 +204,13 @@ app.whenReady().then(async () => {
   } catch (error) {
     await logMain("v2 boot failed", { error: error instanceof Error ? error.message : String(error) });
   }
-  await createMainWindow();
+  const window = await createMainWindow();
+  if (process.env.ACTSPACE_VERIFY_DESKTOP === "1" && process.send && process.env.ACTSPACE_HOME && process.env.ACTSPACE_DESKTOP_DATA_DIR) {
+    const { verifyDesktop } = await import("./verify-desktop");
+    await verifyDesktop(window, service);
+    app.quit();
+    return;
+  }
   app.on("activate", async () => {
     // 资源监控悬浮窗也是窗口，不能按窗口总数判断主窗口在不在。
     if (!getMainWindow()) await createMainWindow();

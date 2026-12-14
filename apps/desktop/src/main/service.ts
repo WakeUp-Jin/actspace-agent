@@ -13,7 +13,7 @@ import type { HostCallHandler } from "@actspace/shared/desktop-bridge";
 type Listening = Extract<DesktopHostStartupResult, { kind: "listening" }>;
 type Instance = { child: ChildProcess; done: Promise<void>; ready?: Listening; token: string; restarting?: boolean };
 type Options = {
-  entry: string; home: string; desktopRoot: string; version: string; nono?: string; python?: string;
+  entry: string; home: string; desktopRoot: string; version: string; windowsSandboxPath?: string; nono?: string; python?: string;
   onEvent(event: HostEvent): void; onConnected(hello: HostHello): Promise<void>;
   onDisconnected(): void; onFailure(message: string): void;
 };
@@ -113,12 +113,12 @@ export class DesktopService implements Transport {
     await this.launch();
   }
   private async launch() {
-    const { entry, home, desktopRoot, nono, python } = this.options;
+    const { entry, home, desktopRoot, windowsSandboxPath, nono, python } = this.options;
     const root = await realpath(home);
     if (this.stopped) return;
     const child = spawn(process.execPath, [entry, "host", "serve", "--desktop", "--replace", "--config", join(root, "host.json")], {
       env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", ACTSPACE_HOME: root, ACTSPACE_DESKTOP_DATA_DIR: desktopRoot,
-        ACTSPACE_NONO_PATH: nono, ACTSPACE_PYTHON_RUNTIME: python },
+        ACTSPACE_WINDOWS_SANDBOX_PATH: windowsSandboxPath, ACTSPACE_NONO_PATH: nono, ACTSPACE_PYTHON_RUNTIME: python },
       stdio: ["ignore", "ignore", "inherit", "ipc"],
     });
     const done = new Promise<void>(resolve => {

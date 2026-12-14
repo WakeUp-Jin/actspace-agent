@@ -79,7 +79,7 @@ export type ApplicationRunService = {
 };
 
 /** The parts of `@actspace/background-tasks`' registry the application reads; kept structural like the other runtime services. */
-type BackgroundTaskRecordLike = Omit<BackgroundBashTaskView, "command" | "cwd" | "sandboxed"> & { readonly kind: string; readonly bash?: Pick<BackgroundBashTaskView, "command" | "cwd" | "sandboxed"> };
+type BackgroundTaskRecordLike = Omit<BackgroundBashTaskView, "command" | "cwd" | "sandboxed"> & { readonly kind: string; readonly pwsh?: Pick<BackgroundBashTaskView, "command" | "cwd" | "sandboxed">; readonly bash?: Pick<BackgroundBashTaskView, "command" | "cwd" | "sandboxed"> };
 type BackgroundTaskRegistryLike = {
   hasRunning(sessionId?: string): boolean;
   list(sessionId: string): readonly BackgroundTaskRecordLike[];
@@ -301,7 +301,7 @@ export class AgentApplication implements AgentApplicationContract {
       throw error;
     }
   }
-  /** Background Bash commands of a Session, newest first; background Agents are listed by the 子 Agent panel. */
+  /** Background shell commands of a Session, newest first; background Agents are listed by the 子 Agent panel. */
   listBackgroundTasks(sessionId: string): readonly BackgroundBashTaskView[] {
     return (this.#backgroundTasks?.list(sessionId) ?? []).flatMap(task => { const view = bashTaskView(task); return view ? [view] : []; });
   }
@@ -575,11 +575,12 @@ export interface ApplicationEvents {
 declare module "@actspace/cordis-adapter" { interface DomainEvents extends ApplicationEvents {} }
 
 function bashTaskView(task: BackgroundTaskRecordLike): BackgroundBashTaskView | undefined {
-  if (task.kind !== "bash" || !task.bash) return undefined;
-  return { taskId: task.taskId, callId: task.callId, description: task.description, ...task.bash, status: task.status, startedAt: task.startedAt, ...(task.endedAt === undefined ? {} : { endedAt: task.endedAt }), ...(task.exitCode === undefined ? {} : { exitCode: task.exitCode }) };
+  const details = task.kind === "pwsh" ? task.pwsh : task.kind === "bash" ? task.bash : undefined;
+  if (!details) return undefined;
+  return { taskId: task.taskId, callId: task.callId, description: task.description, ...details, ...(task.kind === "pwsh" ? { interpreter: "pwsh" as const } : {}), status: task.status, startedAt: task.startedAt, ...(task.endedAt === undefined ? {} : { endedAt: task.endedAt }), ...(task.exitCode === undefined ? {} : { exitCode: task.exitCode }) };
 }
 function requireBashTaskView(task: BackgroundTaskRecordLike): BackgroundBashTaskView {
   const view = bashTaskView(task);
-  if (!view) throw new Error(`Background task ${task.taskId} is not a Bash command.`);
+  if (!view) throw new Error(`Background task ${task.taskId} is not a shell command.`);
   return view;
 }

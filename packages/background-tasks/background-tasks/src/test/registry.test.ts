@@ -102,6 +102,22 @@ describe("BackgroundTaskRegistry", () => {
     await expect(registry.stop("parent", "bash_1", "x")).rejects.toMatchObject({ code: "TASK_NOT_FOUND" });
   });
 
+  it("reconciles mixed Bash and PowerShell journals exactly once per command", async () => {
+    const first = setup("parent");
+    await first.registry.register(source("bash_legacy"));
+    await first.registry.register({ ...source("pwsh_new"), kind: "pwsh" });
+    expect(first.registry.runningCount("parent", "pwsh")).toBe(1);
+    const session = first.sessions.get("parent")!;
+    const second = new BackgroundTaskRegistry({ openSession: async () => session, wake: () => undefined });
+    await second.reconcile(session);
+    await second.reconcile(session);
+    expect(first.inbox().pending()).toMatchObject([
+      { notice: { kind: "bash", taskId: "bash_legacy", status: "lost" } },
+      { notice: { kind: "pwsh", taskId: "pwsh_new", status: "lost" } },
+    ]);
+    expect(first.facts().filter(event => event.op === "settle")).toHaveLength(2);
+  });
+
   it("ignores agent tasks recorded before subagents joined the registry", async () => {
     const first = setup("parent");
     const session = first.sessions.get("parent")!;

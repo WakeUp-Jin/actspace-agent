@@ -40,7 +40,7 @@ export async function startRemoteHost(config: HostConfig, options: import("@acts
       signal?.throwIfAborted();
       const { SPACE_REMOTE_HOST_PORT_ID } = await import("@actspace/tool-space-remote");
       const { CLI_REPO_ROOT } = await import("./host-adapter");
-      const { createHostModelRoutes, createHostModelsPort, createNodeToolHostServices, resolveNodeHostNonoPath,
+      const { createHostModelRoutes, createHostModelsPort, createNodeToolHostServices, resolveNodeHostNonoPath, resolveNodeHostWindowsSandboxPath,
         resolveNodeHostPython, createHostModelConnectionPort } = await import("@actspace/agent-host/node-ports");
       const disabled = new Set(desktop ? [] : runtime.seedDisabledPlugins(config.plugins));
       const disabledHost = new Set(desktop ? ["headless-runner"] : runtime.SEED_DISABLED_HOST_ENTRIES);
@@ -90,7 +90,7 @@ export async function startRemoteHost(config: HostConfig, options: import("@acts
           [runtime.LLM_HOST_PORT_ID]: { credentials, routes, modelSettings: settings },
           [runtime.HEADLESS_HOST_PORT_ID]: { enabled: false },
           [runtime.PROMPT_HOST_PORT_ID]: { workspaceRoot, resolveUserSource: () => runtime.prepareUserPromptSource(config.dataRoot), resolveSource: (root: string) => runtime.prepareRuntimePromptSource({ dataRoot: config.dataRoot, workspaceRoot: root }) },
-          ...createNodeToolHostServices({ settings, nonoPath: resolveNodeHostNonoPath(process.env, CLI_REPO_ROOT), dataRoot: config.dataRoot, python: resolveNodeHostPython(process.env, CLI_REPO_ROOT, config.dataRoot), workspaceRoot, tmpRoot: homePath(config.dataRoot, "tmp"), readArtifact, resolveArtifact }),
+          ...createNodeToolHostServices({ settings, windowsSandboxPath: resolveNodeHostWindowsSandboxPath(process.env, CLI_REPO_ROOT), nonoPath: resolveNodeHostNonoPath(process.env, CLI_REPO_ROOT), dataRoot: config.dataRoot, python: resolveNodeHostPython(process.env, CLI_REPO_ROOT, config.dataRoot), workspaceRoot, tmpRoot: homePath(config.dataRoot, "tmp"), readArtifact, resolveArtifact }),
         } });
         return runtime.bootProfileRuntime({ host, dataRoot: config.dataRoot, hostServices, gracefulShutdownMs: 10000, finalShutdownMs: 4000,
           // The seed (design agent-core-seed-and-hand.md 5): what a freshly installed server loads; the config's `plugins` adds or removes built-in entries.

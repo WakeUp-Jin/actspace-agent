@@ -7,7 +7,6 @@ import { CONTEXT_ENGINE_SERVICE } from "@actspace/context-engine";
 import { CONTEXT_ASSEMBLY_SERVICE, CONTEXT_ASSEMBLY_SERVICE_ID, type ContextAgentRole } from "@actspace/context-assembly";
 import type { ContributorRegistry, PromptContributor } from "@actspace/prompt";
 import { PROMPT_HOST_PORT, PROMPT_RUNTIME_SERVICE, type ScriptingFacts } from "@actspace/prompt";
-import type { ShellToolsService } from "@actspace/tool-shell";
 import type { RUN_FACTORY, RunFactory } from "@actspace/agent-service";
 import { AgentLoop } from "@actspace/agent-loop";
 import { buildEnginePrompt, canReadEngineRecord, createEnginePromptState, createEngineChildLoop, runEngineTurn, type EngineApprovalPort, type EnginePermissionMode, type EngineEntrance, type EngineLiveEvent, type EngineSupplementPort } from "@actspace/engine-runner";
@@ -26,10 +25,10 @@ import { getService, provideService, requireService, type CordisContext, type Se
 import { resolveSessionWorkspaceRoot } from "@actspace/session-journal";
 import { isBashLogReadPath, isSessionTranscriptReadPath, type TranscriptReadAccess } from "@actspace/session-transcript";
 import type { SessionHandle } from "@actspace/session-persistence";
-import { HOST_READABLE_FILES_SERVICE, HOST_WRITABLE_ROOTS_SERVICE, HostReadableFiles, TOOL_RUNTIME_SERVICE, type ToolRuntimeContract } from "@actspace/tool-runtime";
+import { PROCESS_HOST_PORT, type ProcessHostGrant, HOST_READABLE_FILES_SERVICE, HOST_WRITABLE_ROOTS_SERVICE, HostReadableFiles, TOOL_RUNTIME_SERVICE, type ToolRuntimeContract } from "@actspace/tool-runtime";
 import { projectPermissionMode, applySessionGrantEvent } from "@actspace/session-projection";
 import { isBackgroundWake } from "@actspace/shared/runtime-v2";
-import { AGENT_FACTORY_SERVICE, AGENT_RUNTIME_HOST_PORT, FACTORY_ROSTER_SERVICE, FACTORY_SHELL_TOOLS_VIEW, SESSION_RUNTIME_HOST_PORT, SESSION_RUNTIME_SERVICE } from "../service-keys.js";
+import { AGENT_FACTORY_SERVICE, AGENT_RUNTIME_HOST_PORT, FACTORY_ROSTER_SERVICE, SESSION_RUNTIME_HOST_PORT, SESSION_RUNTIME_SERVICE } from "../service-keys.js";
 import { createSubagentMessages, isExternalRecordPath, isSubagentBlockedTool, type ChildLoop, type ChildLoopInput } from "@actspace/subagent";
 
 const PURPOSE_ROUTE_IDS = new Set(["utility", "auto-review"]);
@@ -146,7 +145,8 @@ function createAgentFactory(ctx: CordisContext, hostReadableFiles: HostReadableF
 
   // Which sources an agent gets, and which tool results feed context state, is what the context plugins registered for its role.
   const createSources = (scope: AgentScope, agent: import("@actspace/agent").AgentDescriptor, workspaceRoot: string, role: AgentRole) => {
-    const scripting = scriptingFacts(getService(ctx, FACTORY_SHELL_TOOLS_VIEW));
+    const commands = tools.registry.listDefinitions().filter(tool => tool.name === "pwsh" || tool.name === "bash");
+    const scripting = commands.length ? scriptingFacts(getService(ctx, PROCESS_HOST_PORT), commands.some(tool => tool.name === "pwsh")) : undefined;
     return assembly.sourcesFor(role, { scope, scopeId: scope.identity.scopeId, agent, host: host.host, workspaceRoot, prompt, ...(scripting === undefined ? {} : { scripting }) });
   };
   const observeContextToolResult = (session: SessionHandle, event: import("@actspace/session-journal").SessionEventEnvelopeV1) => assembly.observeToolResult(session, event);
@@ -267,7 +267,7 @@ function createAgentFactory(ctx: CordisContext, hostReadableFiles: HostReadableF
       registerMainTools(scope, session, true);
       // The parent's system prompt and conversation name the parent's scratch directory; the fork keeps both, so it works there.
       const parentId = session.header.lineage?.parentSessionId;
-      const shared = parentId === undefined ? undefined : getService(ctx, FACTORY_SHELL_TOOLS_VIEW)?.shareScratchDirectory?.(session.header.sessionId, parentId);
+      const shared = parentId === undefined ? undefined : getService(ctx, PROCESS_HOST_PORT)?.scratch?.share(session.header.sessionId, parentId);
       if (shared !== undefined) scope.disposer.add(shared);
     }
     const binding = tools.bindAgentScope(session.header.sessionId, subject.agentId, () => new Set(allowedToolNames ?? []));
@@ -512,13 +512,13 @@ function activeGrants(session: import("@actspace/session-persistence").SessionHa
   return session.journal.project(SESSION_GRANTS, () => [], applySessionGrantEvent).flatMap(item => item.grant && item.revokedAt === null ? [item.grant] : []);
 }
 
-/** The scripting guidance only applies when Bash is in this Harness and owns a scratch directory. */
-function scriptingFacts(shell: ShellToolsService | undefined): ScriptingFacts | undefined {
-  const scratchDirectory = shell?.scratchDirectory;
+/** Both command tools share the Host scratch directory and Python installation. */
+function scriptingFacts(shell: ProcessHostGrant | undefined, powerShell: boolean): ScriptingFacts | undefined {
+  const scratchDirectory = shell?.scratch?.directory;
   if (scratchDirectory === undefined) return undefined;
   const python = shell?.python;
   return Object.freeze({
-    scratchDirectory,
+    scratchDirectory, powerShell,
     ...(python === undefined ? {} : { python: Object.freeze({ version: python.version, corePackages: python.corePackages, extensionPackages: python.extensionPackages, extensionInstalled: () => python.extensionSitePackages?.() !== undefined }) }),
   });
 }

@@ -115,6 +115,8 @@ export function isBackgroundWake(content: RuntimeJsonValue | undefined): boolean
 
 /** A background Bash command as the right-panel 「后台任务」 shows it. Background Agents live in the 子 Agent panel. */
 export type BackgroundBashTaskView = {
+  /** Older Bash records predate the interpreter discriminator. */
+  readonly interpreter?: "bash" | "pwsh";
   readonly taskId: string;
   /** Tool call that started it; the chat's Bash row carries the same id. */
   readonly callId: string;

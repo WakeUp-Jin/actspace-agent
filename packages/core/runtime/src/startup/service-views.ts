@@ -27,9 +27,10 @@ import type { SPACE_REMOTE_SESSIONS_VIEW } from "@actspace/tool-space-remote";
 import type { SESSION_TRANSCRIPT_SERVICE, TRANSCRIPT_HOST_VIEW, TRANSCRIPT_ROSTER_VIEW, TRANSCRIPT_SESSIONS_VIEW, TRANSCRIPT_STORAGE_VIEW } from "@actspace/session-transcript";
 import type { SIDE_CHAT_SESSIONS_VIEW } from "@actspace/side-chat";
 import type { BROWSER_TOOLS_SERVICE } from "@actspace/tool-browser";
-import type { SHELL_SESSION_HOST_VIEW, SHELL_TOOLS_SERVICE } from "@actspace/tool-shell";
+import type { PWSH_SESSION_HOST_VIEW } from "@actspace/tool-pwsh";
+import type { SHELL_SESSION_HOST_VIEW } from "@actspace/tool-shell";
 import type { TODO_SESSIONS_VIEW } from "@actspace/tool-todo";
-import type { AGENT_RUNTIME_HOST_PORT, AGENT_RUNTIME_SERVICE, FACTORY_SHELL_TOOLS_VIEW, MODELS_HOST_PORT, SESSION_RUNTIME_HOST_PORT, SESSION_RUNTIME_SERVICE } from "../service-keys.js";
+import type { AGENT_RUNTIME_HOST_PORT, AGENT_RUNTIME_SERVICE, MODELS_HOST_PORT, SESSION_RUNTIME_HOST_PORT, SESSION_RUNTIME_SERVICE } from "../service-keys.js";
 
 /**
  * 视图和真实服务的对照表，只做类型检查，运行时没有内容。
@@ -82,6 +83,7 @@ export type ServiceViewConformance = {
   // actspace.host.session
   readonly jsonlStorageHost: Covers<SessionHost, ServiceOf<typeof JSONL_STORAGE_HOST_VIEW>>;
   readonly shellSessionHost: Covers<SessionHost, ServiceOf<typeof SHELL_SESSION_HOST_VIEW>>;
+  readonly pwshSessionHost: Covers<SessionHost, ServiceOf<typeof PWSH_SESSION_HOST_VIEW>>;
   readonly transcriptHost: Covers<SessionHost, ServiceOf<typeof TRANSCRIPT_HOST_VIEW>>;
   readonly evaluationHost: Covers<SessionHost, ServiceOf<typeof EVALUATION_HOST_VIEW>>;
   readonly harnessEngineerHost: Covers<SessionHost, ServiceOf<typeof HARNESS_ENGINEER_HOST_VIEW>>;
@@ -112,5 +114,4 @@ export type ServiceViewConformance = {
   readonly agentSessionAdmission: Covers<ServiceOf<typeof SPACE_SERVICE>, ServiceOf<typeof AGENT_SESSION_ADMISSION_VIEW>>;
   readonly rosterSpaces: Covers<ServiceOf<typeof SPACE_SERVICE>, ServiceOf<typeof ROSTER_SPACES_VIEW>>;
   readonly transcriptRoster: Covers<ServiceOf<typeof ROSTER_SERVICE>, ServiceOf<typeof TRANSCRIPT_ROSTER_VIEW>>;
-  readonly factoryShellTools: Covers<ServiceOf<typeof SHELL_TOOLS_SERVICE>, ServiceOf<typeof FACTORY_SHELL_TOOLS_VIEW>>;
 };

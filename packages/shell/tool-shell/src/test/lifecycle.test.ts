@@ -240,7 +240,7 @@ it("offers grants only for canonical in-workspace literal commands and retains h
     const outside = join(dir, "outside");
     await mkdir(root);
     await mkdir(outside);
-    await symlink(outside, join(root, "escape"));
+    await symlink(outside, join(root, "escape"), process.platform === "win32" ? "junction" : "dir");
     const runtime = new ToolRuntime();
     registerTools(runtime, {}, sandboxWithStatus(true));
     const policy = runtime.registry.capture("bash").permission;

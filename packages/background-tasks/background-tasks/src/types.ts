@@ -2,7 +2,7 @@
  * `bash`: a command moved to the background; `agent`: a background subagent (its `taskId` is the agent id).
  * `agent` starts written before subagents joined the registry carry no `transcriptPath` and are ignored.
  */
-export type BackgroundTaskKind = "bash" | "agent";
+export type BackgroundTaskKind = "bash" | "pwsh" | "agent";
 export type BackgroundTaskStatus = "running" | "completed" | "failed" | "stopped" | "lost";
 export type BackgroundTaskTerminalStatus = "completed" | "failed" | "stopped";
 /** How a settled task's result reached the model. Old Journals also hold `wait` (the removed `task_wait`). */
@@ -46,6 +46,7 @@ export interface BackgroundTaskSource {
   readonly description: string;
   /** Bash only: the command, where and how it runs. */
   readonly bash?: BackgroundBashDetails;
+  readonly pwsh?: BackgroundBashDetails;
   /** Subagents only. */
   readonly agent?: BackgroundAgentDetails;
   readonly done: Promise<BackgroundTaskTerminal>;
@@ -65,6 +66,7 @@ export type BackgroundTaskRecord = {
   readonly exitCode?: number | null;
   readonly summary?: string;
   readonly bash?: BackgroundBashDetails;
+  readonly pwsh?: BackgroundBashDetails;
   readonly agent?: BackgroundAgentDetails;
 };
 

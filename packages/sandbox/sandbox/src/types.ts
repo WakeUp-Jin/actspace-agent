@@ -23,7 +23,7 @@ export interface SandboxHostPort {
   readonly homeDir: string;
   /** Absolute path of the Host's secrets file; templates deny reading it. Hosts that run tools pass it from their `dataRoot`. */
   readonly secretsPath?: string;
-  readonly resources: { readonly nonoPath?: string };
+  readonly resources: { readonly windowsSandboxPath?: string; readonly nonoPath?: string };
   /** Set only by an explicit Host launch flag: this process already runs inside an outer sandbox. */
   readonly inherited?: true;
   spawn(spec: HostProcessSpec): HostProcess;

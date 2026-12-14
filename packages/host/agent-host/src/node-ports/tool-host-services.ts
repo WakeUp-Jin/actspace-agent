@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { resolveNodeHostRipgrepPath } from "./ripgrep-path.js";
 import { FILESYSTEM_HOST_PORT_ID, PROCESS_HOST_PORT_ID, TOOL_POLICY_HOST_PORT_ID, type FilesystemHostGrant, type ProcessHostGrant, type ToolPolicyHostPort } from "@actspace/tool-runtime";
 import { createNodeWebToolPorts as createWebtools, WEB_TOOLS_HOST_PORT_ID } from "@actspace/tool-web";
@@ -26,19 +27,25 @@ export function resolveNodeHostPython(env: NodeJS.ProcessEnv, repoRoot: string |
   const runtime = resolveNodeHostPythonRuntime(env, repoRoot);
   return runtime === undefined ? undefined : pythonRuntimeForBash(runtime, dataRoot);
 }
+/** Only the pinned resource is accepted by the Windows backend. Never search the workspace or PATH. */
+export function resolveNodeHostWindowsSandboxPath(env: NodeJS.ProcessEnv, repoRoot: string): string | undefined {
+  if (process.platform !== "win32" || process.arch !== "x64") return undefined;
+  return env.ACTSPACE_WINDOWS_SANDBOX_PATH ?? join(repoRoot, "dist", "sandbox-components", "win32-x64", "wxc-exec.exe");
+}
+
 /**
  * The sandbox Host port on its own (the CLI's `--mock` has no tool ports). `sandboxInherited` comes only from an
  * explicit launch flag; Desktop never sets it. `dataRoot` is the Host's home directory: the secrets file under it is
  * unreadable inside the sandbox, so every Host that runs tools passes it.
  */
-export function createNodeSandboxHostServices(options: { readonly nonoPath?: string; readonly sandboxInherited?: boolean; readonly dataRoot?: string }) {
-  return Object.freeze({ [SANDBOX_HOST_PORT_ID]: createNodeSandboxHostPort({ nonoPath: options.nonoPath ?? resolveNodeHostNonoPath(), inherited: options.sandboxInherited === true, ...options.dataRoot === undefined ? {} : { dataRoot: options.dataRoot } }) });
+export function createNodeSandboxHostServices(options: { readonly windowsSandboxPath?: string; readonly nonoPath?: string; readonly sandboxInherited?: boolean; readonly dataRoot?: string }) {
+  return Object.freeze({ [SANDBOX_HOST_PORT_ID]: createNodeSandboxHostPort({ windowsSandboxPath: options.windowsSandboxPath, nonoPath: options.nonoPath ?? resolveNodeHostNonoPath(), inherited: options.sandboxInherited === true, ...options.dataRoot === undefined ? {} : { dataRoot: options.dataRoot } }) });
 }
 /**
  * File and shell tools live in the Harness tree; the Host only grants them the filesystem (roots, artifact resolution)
  * and process execution (roots, forced-shutdown hook, the bundled Python). Web and image tools still receive Host-built ports.
  */
-export function createNodeToolHostServices(options: { readonly settings?: Pick<import("@actspace/settings").ServiceSettings, "current" | "read">; readonly onShellProcesses?: (control: { readonly forceTerminate: () => void }) => void; readonly workspaceRoot: string; readonly tmpRoot: string; readonly model?: string; readonly readArtifact: SessionArtifactReader; readonly resolveArtifact?: import("@actspace/tool-runtime").SessionArtifactResolver; readonly nonoPath?: string; readonly sandboxInherited?: boolean; readonly dataRoot?: string; readonly python?: PythonRuntimeForBash }) {
+export function createNodeToolHostServices(options: { readonly settings?: Pick<import("@actspace/settings").ServiceSettings, "current" | "read">; readonly onShellProcesses?: (control: { readonly forceTerminate: () => void }) => void; readonly workspaceRoot: string; readonly tmpRoot: string; readonly model?: string; readonly readArtifact: SessionArtifactReader; readonly resolveArtifact?: import("@actspace/tool-runtime").SessionArtifactResolver; readonly windowsSandboxPath?: string; readonly nonoPath?: string; readonly sandboxInherited?: boolean; readonly dataRoot?: string; readonly python?: PythonRuntimeForBash }) {
   const read = (id: string) => options.settings?.read("search", id) || undefined;
   const deepseek = () => options.settings?.read("connection", "deepseek") || read("deepseek");
   const tools = () => options.settings?.current.tools;

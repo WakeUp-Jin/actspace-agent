@@ -14,4 +14,4 @@ export const PERMISSION_DETAIL: Readonly<Record<(typeof PERMISSION_MODES)[number
 };
 
 /** 切到「完全权限」前的确认文案，与桌面端 FULL_ACCESS_CONFIRM 一致。 */
-export const FULL_ACCESS_CONFIRM = { title: "开启完全权限？", description: "Bash 命令将不在沙箱中运行，可直接修改本机文件。" } as const;
+export const FULL_ACCESS_CONFIRM = { title: "开启完全权限？", description: "命令将不在沙箱中运行，可直接修改本机文件。" } as const;

@@ -41,12 +41,12 @@ export function toolPreview(toolName: string, tool: RuntimeToolView | undefined,
   const outcome = terminal && recoveryOutcome(tool, data);
   if (outcome) {
     const reason = TOOL_RECOVERY_SUMMARY[outcome];
-    if (localName !== "bash" && localName !== "bash_output" && localName !== "bash_kill") {
+    if (localName !== "bash" && localName !== "pwsh" && localName !== "bash_output" && localName !== "bash_kill") {
       return { kind: "generic", title: `${localName} · ${reason}`, content: "" };
     }
     const command = string(args.command) ?? "";
     const source = tool?.origin && `${tool.origin.serverName} · ${tool.origin.tool}`;
-    return { kind: "bash", command, title: source ?? "Bash command", commandPreview: source ?? command,
+    return { kind: "bash", command, title: source ?? (localName === "pwsh" ? "PowerShell" : "Bash command"), commandPreview: source ?? command,
       cwd: string(args.cwd) ?? undefined, status: outcome, reason, notExecuted: outcome === "not-started" };
   }
   // The projection settles a refusal on a connected server as `denied`; the journal fact says `failed`.
@@ -92,7 +92,7 @@ export function toolPreview(toolName: string, tool: RuntimeToolView | undefined,
   }
   if (localName === "delete_file") return { kind: "delete", filePath: displayPath(string(record(detailValue(data, "result")).path) ?? string(args.path) ?? ""), displayText: summary, status: fileStatus };
   // bash_output / bash_kill only exist in history; task_* tools render as generic rows.
-  if (localName === "bash" || localName === "bash_output" || localName === "bash_kill") {
+  if (localName === "bash" || localName === "pwsh" || localName === "bash_output" || localName === "bash_kill") {
     // Summary is diagnostic detail, never the title of a compact tool row.
     // Missing environment/exit facts stay unknown; do not parse them from prose.
     // A command that went to the background on a connected server is a task of that server: this machine's 「后台任务」 panel has no such task, so the row has no link and is done when the call returns.
@@ -109,7 +109,7 @@ export function toolPreview(toolName: string, tool: RuntimeToolView | undefined,
     // detail must identify the execution host even when no command can be displayed.
     const source = terminal && tool?.origin ? `${tool.origin.serverName} · ${tool.origin.tool}` : undefined;
     const command = string(args.command) ?? "";
-    return { kind: "bash", ...(backgroundTaskId ? { backgroundTaskId, background: true } : {}), status, title: source ?? "Bash command", command, commandPreview: source ?? command, cwd: string(args.cwd) ?? undefined, stdout: failed ? undefined : output, stderr: failed ? output || errorMessage : undefined, reason: detail || undefined, durationMs: tool?.durationMs ?? undefined, intent: string(args.intent) ?? undefined, justification: string(args.justification) ?? undefined, ...(sandboxed === undefined ? {} : { sandboxed }) };
+    return { kind: "bash", ...(backgroundTaskId ? { backgroundTaskId, background: true } : {}), status, title: source ?? (localName === "pwsh" ? "PowerShell" : "Bash command"), command, commandPreview: source ?? command, cwd: string(args.cwd) ?? undefined, stdout: failed ? undefined : output, stderr: failed ? output || errorMessage : undefined, reason: detail || undefined, durationMs: tool?.durationMs ?? undefined, intent: string(args.intent) ?? undefined, justification: string(args.justification) ?? undefined, ...(sandboxed === undefined ? {} : { sandboxed }) };
   }
   if (localName === "inspect_image") return { kind: "media_analysis", mediaName: string(args.artifact_id) ?? "image", mediaKind: "image", displayText: summary };
   if (localName === "generate_image") { const images = tool?.artifacts.filter((artifact) => artifact.kind === "image").map((artifact) => ({ type: "image" as const, name: artifact.label, path: artifact.artifactId, mimeType: artifact.mimeType })) ?? (Array.isArray(data.artifacts) ? data.artifacts.map(record).filter((artifact) => string(artifact.mediaType)?.startsWith("image/")).map((artifact) => ({ type: "image" as const, name: string(artifact.artifactId) ?? "image", path: string(artifact.artifactId) ?? "", mimeType: string(artifact.mediaType) ?? undefined })) : []); return { kind: "image_generation", status: !terminal ? "running" : failed ? "failed" : images.length > 0 ? "completed" : "partial", promptPreview: string(args.prompt)?.slice(0, 240) ?? "", requestedCount: Math.max(1, nonNegative(args.n) || 1), generatedCount: images.length, size: string(args.size) ?? "1024x1024", displayText: summary, images, ...(errorMessage ? { errorMessage } : {}) }; }

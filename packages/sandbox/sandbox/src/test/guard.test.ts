@@ -22,7 +22,8 @@ async function repo(root: string) {
   await writeFile(join(root, ".git/config"), "config");
 }
 
-describe("Linux git guards", () => {
+// The Linux guard relies on POSIX file modes and ordinary symlinks.
+describe.skipIf(process.platform === "win32")("Linux git guards", () => {
   it.each(["add", "modify", "delete", "chmod", "config"])("restores %s and names the changed path", async change => {
     const root = await workspace(); await repo(root);
     const snapshot = await snapshotGuardedPaths([root], guarded);

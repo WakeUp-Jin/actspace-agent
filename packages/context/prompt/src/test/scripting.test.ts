@@ -12,7 +12,15 @@ const resolveById = async (options: Partial<Options>, id: string) => {
 };
 
 describe("scripting guidance", () => {
-  it("is absent without Bash and in Chat mode", () => {
+  it("follows the execution Host for PowerShell syntax without changing Unix commands", async () => {
+    const section = await resolveById({ scripting: { scratchDirectory, powerShell: true } }, "core/scripting");
+    expect(section).toContain("prefer pwsh");
+    expect(section).toContain("$env:ACTSPACE_SCRATCH");
+    expect(section).not.toContain("python3");
+    expect(await resolveById({ scripting: { scratchDirectory } }, "core/scripting")).toContain("Running scripts (Bash)");
+  });
+
+  it("is absent without a command tool and in Chat mode", () => {
     const ids = (options: Partial<Options>) => createCoreContributors({ ...base, ...options } as Options).map((item) => item.id);
     expect(ids({})).not.toContain("core/scripting");
     expect(ids({ scripting: { scratchDirectory } })).toContain("core/scripting");

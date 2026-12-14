@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
+import { link, mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -153,7 +153,8 @@ describe("rule files", () => {
     const { dataRoot, homeDir, workspace } = await layout();
     await put(join(workspace, "AGENTS.md"), "SAME\n");
     await put(join(workspace, "CLAUDE.md"), "  SAME");
-    await symlink(join(workspace, "AGENTS.md"), join(workspace, "AGENTS.local.md"));
+    const alias = process.platform === "win32" ? link : symlink;
+    await alias(join(workspace, "AGENTS.md"), join(workspace, "AGENTS.local.md"));
     await put(join(workspace, "CLAUDE.local.md"), "GLOBAL TEXT");
     await put(join(dataRoot, "AGENTS.md"), "GLOBAL TEXT");
     await put(join(homeDir, ".agents", "AGENTS.md"), "   ");

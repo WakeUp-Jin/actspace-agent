@@ -508,7 +508,7 @@ export class PreparedToolExecution {
     try {
       unsubscribe = this.environment.subscribePermissionMode?.(changed);
       // Attach lender display fields only after journaling, never to the persisted request.
-      const bash = hand?.origin.tool === "bash" ? hand.evaluation.arguments : undefined;
+      const bash = hand?.origin.tool === "bash" || hand?.origin.tool === "pwsh" ? hand.evaluation.arguments : undefined;
       const pending = bash ? {
         ...request,
         ...(typeof bash.command === "string" ? { handCommand: bash.command } : {}),

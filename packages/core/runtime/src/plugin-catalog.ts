@@ -41,12 +41,14 @@ import { manifest as llmServiceManifest } from "@actspace/llm-service/manifest";
 import { manifest as sandboxManifest } from "@actspace/sandbox/manifest";
 import { manifest as sandboxNonoManifest } from "@actspace/sandbox-nono/manifest";
 import { manifest as sandboxSeatbeltManifest } from "@actspace/sandbox-seatbelt/manifest";
+import { manifest as sandboxWindowsManifest } from "@actspace/sandbox-windows/manifest";
 import { manifest as checkpointPolicyManifest } from "@actspace/session-checkpoint-policy/manifest";
 import { manifest as sessionJournalManifest } from "@actspace/session-journal/manifest";
 import { manifest as sessionPersistenceManifest } from "@actspace/session-persistence/manifest";
 import { manifest as sessionJsonlManifest } from "@actspace/session-persistence-jsonl/manifest";
 import { manifest as sessionProjectionManifest } from "@actspace/session-projection/manifest";
 import { manifest as shellManifest } from "@actspace/tool-shell/manifest";
+import { manifest as pwshManifest } from "@actspace/tool-pwsh/manifest";
 import { manifest as sideChatManifest } from "@actspace/side-chat/manifest";
 import { manifest as sessionTranscriptManifest } from "@actspace/session-transcript/manifest";
 import { manifest as subagentToolsManifest } from "@actspace/tool-subagent/manifest";
@@ -159,6 +161,7 @@ export const PLUGIN_CATALOG: readonly PluginCatalogEntry[] = Object.freeze([
   { id: "sandbox", manifest: sandboxManifest, module: "@actspace/sandbox/plugin", loaders: harness, directory: "sandbox", admitOnHost: true },
   { id: "sandbox-nono", manifest: sandboxNonoManifest, module: "@actspace/sandbox-nono/plugin", loaders: harness, directory: "sandbox", admitOnHost: true },
   { id: "sandbox-seatbelt", manifest: sandboxSeatbeltManifest, module: "@actspace/sandbox-seatbelt/plugin", loaders: harness, directory: "sandbox", admitOnHost: true },
+  { id: "sandbox-windows", manifest: sandboxWindowsManifest, module: "@actspace/sandbox-windows/plugin", loaders: harness, directory: "sandbox", admitOnHost: true },
   { id: "tools-runtime", manifest: toolRuntimeManifest, module: "@actspace/tool-runtime/plugin", loaders: harness, directory: "core" },
   { id: "context-files", manifest: contextFilesManifest, module: "@actspace/context-files/plugin", loaders: harness, directory: "context" },
   { id: "context-engine", manifest: contextEngineManifest, module: "@actspace/context-engine/plugin", loaders: harness, codec: "@actspace/context-engine/codec", directory: "context" },
@@ -181,6 +184,7 @@ export const PLUGIN_CATALOG: readonly PluginCatalogEntry[] = Object.freeze([
   { id: "remote-hand", manifest: remoteHandManifest, module: "@actspace/tool-remote-hand/plugin", loaders: harness, directory: "hand", handExcluded: true, admitOnHost: true },
   { id: "image-generation", manifest: imageGenerationManifest, module: "@actspace/tool-image-generation/plugin", loaders: harness, directory: "image", admitOnHost: true },
   { id: "shell-tools", manifest: shellManifest, module: "@actspace/tool-shell/plugin", loaders: harness, directory: "shell", admitOnHost: true },
+  { id: "pwsh-tools", manifest: pwshManifest, module: "@actspace/tool-pwsh/plugin", loaders: harness, directory: "shell", admitOnHost: true },
   { id: "image-inspection", manifest: imageInspectionManifest, module: "@actspace/tool-image-inspection/plugin", loaders: harness, directory: "image", admitOnHost: true },
   { id: "document", manifest: documentManifest, module: "@actspace/tool-document/plugin", loaders: harness, directory: "document", admitOnHost: true },
   { id: "todo-tools", manifest: todoToolsManifest, module: "@actspace/tool-todo/plugin", loaders: harness, codec: "@actspace/tool-todo/codec", directory: "todo", admitOnHost: true },
