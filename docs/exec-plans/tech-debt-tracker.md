@@ -2,6 +2,10 @@
 
 这里记录那些暂时不阻塞当前任务、但已经值得留档的技术债。
 
+## Windows 原生隔离
+
+- 2026-12-14　[Windows 命令执行](../design-docs/tool-system/agent-windows-shell.md) 在当前 Windows 10 机器只实测了拒绝路径。需在支持 ProcessContainer 和拒绝路径规则的 Windows 上，以 `ACTSPACE_TEST_WINDOWS_SANDBOX=1` 运行后端测试，验证受限父子进程并复测读取 Git 配置的兼容性。确认原生隔离前，发布说明保留能力限制。
+
 ## Agent 存储遗留
 
 - 中性存储冷读采用完整一致快照和有界内存缓存；列表初次重建会遍历会话。后续在真实大历史上测量峰值内存/延迟，再决定 Provider 扩展，不恢复通用层直接读取 JSONL 偏移。

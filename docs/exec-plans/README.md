@@ -15,7 +15,7 @@
 
 | 计划 | 当前状态与下一步 |
 |---|---|
-| [Windows 正式支持与 v0.2.0](active/20261214-windows-v020/README.md) | 2026-12-14 设计已确认，待实施。先建立三端基线与共享契约，再并行开发 PowerShell、Windows 沙箱和兼容性修复。 |
+| [Windows 正式支持与 v0.2.0](active/20261214-windows-v020/README.md) | 2026-12-14 Windows 本机已构建并执行回归，待三端 CI 和候选包验收。详见[执行摘要](../exec-runs/20261214-windows-v020/execution-summary.md)。 |
 | [服务边界 P0 验证](active/20261212-service-boundary-p0-verify.md) | 2026-12-12 P0 已完成。启动选内置 Node，转发区分入口和来源。双服务恢复有未覆盖项，Developer ID 加固包待用户确认。 |
 | [服务边界 V1 服务独立](active/20261212-service-boundary-v1/README.md) | 2026-12-12 夜间执行。契约第二轮 `7aeaff9f`，服务端 `5b88ed5c`。B、C、D 独立复验中，E 尚未切换桌面主进程。 |
 | [服务边界 V2 服务之间的往来](active/20261212-service-boundary-v2/README.md) | 2026-12-12 草案，编排模式。等 V1 通过。先派 A 做连接和调用，再并行派 B 做成员、C 改四处界面。 |
