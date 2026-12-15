@@ -12,7 +12,7 @@
 | macOS | `bash` | 保留现有 `/bin/zsh -lc` |
 | Linux | `bash` | 保留现有 `/bin/bash -lc` |
 
-Windows 探测到 Git Bash 时，额外提供 `bash`，仅处理明确调用它的命令。缺少 Git Bash 时隐藏 `bash`，不影响 PowerShell 和文件工具。两个 PowerShell 版本都不可用时隐藏 `pwsh`，报告缺失和安装建议，其他工具仍然可用。若旧会话或远程调用引用了缺失的工具，返回能力不可用。解释器选择在审批前完成。选定的解释器启动失败、命令报错或执行超时，都不能换解释器重试。
+Windows 只注册 `pwsh`。即使已安装 Git for Windows，默认会话也不探测 Git Bash 或注册 `bash`。命令插件保留空的 `tools.shell-tools` 服务供现有调用方读取。两个 PowerShell 版本都不可用时隐藏 `pwsh`，报告缺失和安装建议，其他工具仍然可用。若旧会话或远程调用引用了缺失的工具，返回能力不可用。解释器选择在审批前完成。选定的解释器启动失败、命令报错或执行超时，都不能换解释器重试。
 
 ## 插件与进程边界
 
@@ -36,12 +36,14 @@ Windows 10 和 11 的 x64 Host 都先探测 Microsoft ProcessContainer。两个 
 
 | 后端 | 优先级 | 使用条件和限制 |
 | --- | --- | --- |
-| [`windows`](../../../packages/sandbox/sandbox-windows/README.md) | 100 | 随包 MXC 工具检测到系统支持 ProcessContainer 和策略所需的路径禁令。可运行 PowerShell 或 Git Bash。 |
+| [`windows`](../../../packages/sandbox/sandbox-windows/README.md) | 100 | 随包 MXC 工具检测到系统支持 ProcessContainer 和策略所需的路径禁令。默认命令工具为 PowerShell。 |
 | [`appcontainer`](../../../packages/sandbox/sandbox-appcontainer/README.md) | 50 | 高优先级后端无法满足所需能力时再评估。只支持 `pwsh` 的 PowerShell 7 和 Windows PowerShell 5.1。使用临时工作区副本，禁用网络。 |
 
-优先级只参与启动前的选择。选中的后端若准备失败，命令不执行。Git Bash 不能通过 AppContainer 运行。两个命令工具在审批时分别传入 `bash` 或 `pwsh` 查询可用性，执行时传入同一个工具名。通用的 `sandbox.status()` 不足以判断某个工具能否隔离运行。Bash 工具说明不承诺一定具备隔离和网络能力。默认模式下没有适用的 Bash 后端时，普通命令的审批原因明确提示「批准后，这条命令将在沙箱外运行一次」，不产生可复用授权。
+优先级只参与启动前的选择。选中的后端若准备失败，命令不执行。Windows 审批和执行均按 `pwsh` 查询能力。通用的 `sandbox.status()` 不足以判断某个工具能否隔离运行。没有可用后端时，默认模式必须展示沙箱外执行提示，只允许本次明确审批。
 
 以 [策略](../../../packages/sandbox/sandbox/src/policy.ts) 计算的必需能力为准。[选择器](../../../packages/sandbox/sandbox/src/select.ts) 要求这些能力全部为 `full`。按实际支持程度分别报告写入范围、禁止读取、禁止写入、子进程继承及策略另行要求的网络限制。仅有写入限制的后端不能满足默认工具策略。若普通账户实测无法满足，记录缺失项并保留不可用状态。不得修改全局策略来使单个平台通过。插件能注册和受隔离的命令能运行要分别验证，前者不能替代后者。验证使用一次性测试目录和合成数据。
+
+桌面启动器提供 `ACTSPACE_WINDOWS_SANDBOX_PATH`。直接运行包内服务时，CLI 按自身安装目录定位 `resources/app/sandbox-components/win32-x64`。开发构建从仓库的 `dist/sandbox-components/win32-x64` 读取，不搜索用户工作区或 PATH。
 
 ### Microsoft ProcessContainer
 
@@ -68,8 +70,8 @@ Windows 本地 Host 的管理目录由当前账户创建并校验所有权及访
 ## 两层回归验证
 
 - **跨平台单元测试**覆盖按 Host 选择工具、版本缺失、模式可见性、权限域隔离、远程审批预览、新旧事件解码和进程启动失败后不重试。
-- **原生集成测试**在 Windows 普通用户下分别验证 PowerShell 7、5.1 和可选 Git Bash，覆盖中文与空格路径、随包 Python、前后台取消、退出清理和重启恢复。macOS 与 Linux 运行同一组命令生命周期测试，确认原有解释器与审批行为不变。测试要检查命令的真实输出、调用次数和退出后的进程状态，避免只检查工具注册成功。
+- **原生集成测试**在 Windows 普通用户下分别验证 PowerShell 7 和 5.1，覆盖中文与空格路径、随包 Python、前后台取消、退出清理和重启恢复。macOS 与 Linux 运行同一组命令生命周期测试，确认原有解释器与审批行为不变。测试要检查命令的真实输出、调用次数和退出后的进程状态，避免只检查工具注册成功。
 
-Windows 原生隔离还需按后端单独验证。安装 Git Bash 的 Windows 上，`scripts/test/platform.test.mjs` 还加载随包 Bash 插件，使用临时工作区及程序模拟的一次性审批，核对拒绝不执行、中文子目录读写、授权不复用、退出码与实际隔离状态。为 MXC 设置 `ACTSPACE_TEST_WINDOWS_SANDBOX=1`，为 AppContainer 设置 `ACTSPACE_TEST_APPCONTAINER=1` 后分别运行对应包测试。AppContainer 还要检查离线约束、工作区回写、冲突和未成功退出时丢弃更改。仅有插件注册、探测结果或工作区单测通过不足以完成原生验收。
+Windows 原生隔离还需按后端单独验证。`scripts/test/platform.test.mjs` 同时加载两种命令插件，确认只注册 PowerShell。使用临时工作区及程序模拟的一次性审批，核对拒绝不执行、中文子目录读写、授权不复用、退出码与实际隔离状态。为 MXC 设置 `ACTSPACE_TEST_WINDOWS_SANDBOX=1`，为 AppContainer 设置 `ACTSPACE_TEST_APPCONTAINER=1` 后分别运行对应包测试。AppContainer 还要检查离线约束、工作区回写、冲突和未成功退出时丢弃更改。仅有插件注册、探测结果或工作区单测通过不足以完成原生验收。
 
 插件划分参考 DeepSeek Harness 的 [Shell 组合](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/shell/README.md)、[PowerShell 执行器](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/shell/pwsh-local/README.md)和 [Windows 沙箱](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/sandbox/sandbox-windows-acl/README.md)。

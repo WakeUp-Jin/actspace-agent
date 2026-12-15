@@ -112,7 +112,11 @@ export function PluginsSection({ query = "", onConfigureSpeech }: { query?: stri
   const titleOf = (id: string) => items?.find((item) => item.id === id)?.title ?? id;
 
   const needle = query.trim().toLowerCase();
-  const visible = (items ?? []).filter((item) => !needle || `${item.title} ${item.description} ${item.directory} ${item.id}`.toLowerCase().includes(needle));
+  // Keep the bundled Python controls discoverable even when Bash is absent on this host.
+  const windows = /^Win/i.test(navigator.platform);
+  const visible = (items ?? []).map(item => windows && item.id === "shell-tools"
+    ? { ...item, description: "管理内置 Python 运行时和数据扩展。Windows 命令由 PowerShell 执行。" }
+    : item).filter((item) => !needle || `${item.title} ${item.description} ${item.directory} ${item.id}`.toLowerCase().includes(needle));
 
   return (
     <SectionShell>

@@ -90,7 +90,7 @@ export async function startRemoteHost(config: HostConfig, options: import("@acts
           [runtime.LLM_HOST_PORT_ID]: { credentials, routes, modelSettings: settings },
           [runtime.HEADLESS_HOST_PORT_ID]: { enabled: false },
           [runtime.PROMPT_HOST_PORT_ID]: { workspaceRoot, resolveUserSource: () => runtime.prepareUserPromptSource(config.dataRoot), resolveSource: (root: string) => runtime.prepareRuntimePromptSource({ dataRoot: config.dataRoot, workspaceRoot: root }) },
-          ...createNodeToolHostServices({ settings, windowsSandboxPath: resolveNodeHostWindowsSandboxPath(process.env, CLI_REPO_ROOT), nonoPath: resolveNodeHostNonoPath(process.env, CLI_REPO_ROOT), dataRoot: config.dataRoot, python: resolveNodeHostPython(process.env, CLI_REPO_ROOT, config.dataRoot), workspaceRoot, tmpRoot: homePath(config.dataRoot, "tmp"), readArtifact, resolveArtifact }),
+          ...createNodeToolHostServices({ settings, windowsSandboxPath: resolveNodeHostWindowsSandboxPath(process.env, CLI_REPO_ROOT, __dirname), nonoPath: resolveNodeHostNonoPath(process.env, CLI_REPO_ROOT), dataRoot: config.dataRoot, python: resolveNodeHostPython(process.env, CLI_REPO_ROOT, config.dataRoot), workspaceRoot, tmpRoot: homePath(config.dataRoot, "tmp"), readArtifact, resolveArtifact }),
         } });
         return runtime.bootProfileRuntime({ host, dataRoot: config.dataRoot, hostServices, gracefulShutdownMs: 10000, finalShutdownMs: 4000,
           // The seed (design agent-core-seed-and-hand.md 5): what a freshly installed server loads; the config's `plugins` adds or removes built-in entries.

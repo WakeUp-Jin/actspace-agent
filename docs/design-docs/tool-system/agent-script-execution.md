@@ -134,7 +134,7 @@ Codex 没有打包 Python，靠系统 `python3` + 沙箱放行；DSH 打包但�
 
 - macOS：完整路径（nono / Seatbelt 沙箱、随包 Python、签名）。
 - Linux：随包 Python 可用；沙箱不合格时走审批，与现状一致。
-- Windows：本轮只做最简单的事——`prepare.mjs --target win-x64` 产出随包 `python.exe` 与 `actspace-python.cmd` shim，`release.yml` 的 windows-latest 矩阵打包并跑 `verify-python-runtime.mjs`（.cmd 不能带 Python 源码做参数，Windows 上的导入检查直接调 `python.exe` 加 shim 的参数）；`bash` 工具在 Windows 上的 shell 选择（Git Bash `bash.exe` 还是 PowerShell）与沙箱另立设计，不在本文范围。
+- Windows：本轮只做最简单的事——`prepare.mjs --target win-x64` 产出随包 `python.exe` 与 `actspace-python.cmd` shim，`release.yml` 的 windows-latest 矩阵打包并跑 `verify-python-runtime.mjs`（.cmd 不能带 Python 源码做参数，Windows 上的导入检查直接调 `python.exe` 加 shim 的参数）；Windows 命令使用独立的 PowerShell 插件，见[命令工具和沙箱设计](agent-windows-shell.md)。
 
 ## 4. 与现有设计的关系
 

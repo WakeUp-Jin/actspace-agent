@@ -23,7 +23,7 @@ function sandboxWithStatus(available: boolean): SandboxService {
 describe("shell-tools lifecycle", () => {
   it("describes Bash isolation as conditional on the execution host", () => {
     const description = TOOL_DEFINITIONS.find(item => item.localName === "bash")!.definition.description;
-    expect(description).toContain("Git Bash");
+    expect(description).not.toContain("Git Bash");
     expect(description).toContain("outside the sandbox");
     expect(description).not.toContain("the network is open");
   });
@@ -205,7 +205,7 @@ describe("shell-tools lifecycle", () => {
     await expect(apply({ get: (id: string) => id === "tools.runtime" ? runtime : undefined } as never)).rejects.toThrow(/requires tools.runtime and actspace.host.session/);
     expect(runtime.registry.listDefinitions()).toEqual([]);
   });
-  it("registers an unavailable bash without the process grant and hands the Host process control with it", async () => {
+  it("leaves Windows free of Bash and registers Bash with optional process control on Unix", async () => {
     const dir = await mkdtemp(join(tmpdir(), "bash-grant-"));
     try {
       const root = await realpath(dir);
@@ -216,8 +216,17 @@ describe("shell-tools lifecycle", () => {
         ctx.provide("tools.runtime", runtime); ctx.provide("actspace.host.session", { dataRoot: join(root, "data") });
         if (grant) ctx.provide(PROCESS_HOST_PORT_ID, grant);
         await ctx.plugin({ apply: inner => apply(inner as never) });
-        expect(runtime.registry.listDefinitions().map(item => item.name)).toEqual(["bash"]);
         const service = ctx.get("tools.shell-tools") as ShellToolsService;
+        if (process.platform === "win32") {
+          expect(service.registrations).toEqual([]);
+          expect(service.definitions).toEqual([]);
+          expect(runtime.registry.listDefinitions()).toEqual([]);
+          expect(() => runtime.registry.capture("bash")).toThrow(/not active/);
+          expect(onProcesses).not.toHaveBeenCalled();
+          await ctx.fiber.dispose();
+          continue;
+        }
+        expect(runtime.registry.listDefinitions().map(item => item.name)).toEqual(["bash"]);
         expect(service.hasRunningBackgroundTask("s")).toBe(false);
         if (grant) {
           // A forked subagent keeps its parent's system prompt, so its scratch directory has to be the parent's.

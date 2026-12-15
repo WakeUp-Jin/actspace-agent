@@ -95,7 +95,29 @@ test("native: desktop Host reports ready and releases ownership on disconnect", 
   assert.equal(existsSync(join(home, "host-admin/.writer-lock")), false);
 });
 
+if (archive) {
+  test("native: packaged local entrance CLI runs with the bundled Electron", async t => {
+    const { env, cliEnv, cwd } = await fixture(t);
+    const bin = join(desktop, "actspace-cli/bin");
+    const { stdout } = win
+      ? await exec(join(process.env.SystemRoot, "System32/cmd.exe"), ["/d", "/s", "/c", '""%ACTSPACE_LAUNCHER%" --version"'], {
+        env: { ...env, ACTSPACE_NODE: executable, ACTSPACE_LAUNCHER: join(bin, "actspace.cmd") },
+        cwd, windowsVerbatimArguments: true, windowsHide: true, timeout: 10000,
+      })
+      : await exec(executable, [join(bin, "actspace.mjs"), "--version"], { env: cliEnv, cwd, timeout: 10000 });
+    assert.match(stdout.trim(), /^\d+\.\d+\.\d+/);
+  });
+}
+
 if (archive && win) {
+  test("native: bundled CommonJS Host resolves the Windows sandbox without a desktop override", () => {
+    const { resolveNodeHostWindowsSandboxPath } = createRequire(cli)("@actspace/agent-host/node-ports");
+    const cliDirectory = join(dirname(cli), "runtime-v2");
+    const root = resolve(cliDirectory, "../../../..");
+    assert.equal(resolveNodeHostWindowsSandboxPath({}, root, cliDirectory),
+      join(desktop, "sandbox-components/win32-x64/wxc-exec.exe"));
+  });
+
   test("native: installed browser helper launches from its Windows executable path", async t => {
     const { home, env, cwd } = await fixture(t);
     const bridge = join(dirname(runtime.resolve("@actspace/tool-browser")), "browser-bridge-service.js");
@@ -281,11 +303,10 @@ if (win) {
   });
 }
 
-const bash = shellPath(process.platform, process.env);
-if (win && bash) {
-  test("native: packaged Git Bash tool asks once and reports its actual isolation", async t => {
+if (win) {
+  test("native: Windows exposes only PowerShell and binds one approval to one isolated command", async t => {
     const { cwd, home } = await fixture(t);
-    const workspaceRoot = join(cwd, "Bash 工作区");
+    const workspaceRoot = join(cwd, "PowerShell 工作区");
     const subdir = "中文 子目录";
     const target = join(workspaceRoot, subdir, "验收.txt");
     await mkdir(dirname(target), { recursive: true });
@@ -304,19 +325,25 @@ if (win && bash) {
     ctx.provide(PROCESS_HOST_PORT_ID, { workspaceRoot, tmpRoot: join(home, "tmp") });
     ctx.provide(SANDBOX_HOST_PORT_ID, createNodeSandboxHostPort({ windowsSandboxPath, dataRoot: home }));
     try {
-      for (const entry of ["sandbox", "sandbox-windows", "sandbox-appcontainer", "plugins/shell-tools/plugin"]) {
+      for (const entry of ["sandbox", "sandbox-windows", "sandbox-appcontainer", "plugins/shell-tools/plugin", "plugins/pwsh-tools/plugin"]) {
         const { apply } = await import(pathToFileURL(join(harness, entry + ".js")).href);
         await ctx.plugin({ apply: inner => apply(inner) });
       }
-      const status = await ctx.get("sandbox").status("tool", "bash");
-      t.diagnostic("Git Bash backend: " + (status.backend?.id ?? status.reasons.join(" ")));
-      if (status.available) assert.equal(status.backend.id, "windows");
+      assert.deepEqual(tools.registry.listDefinitions().map(item => item.name), ["pwsh"]);
+      assert.throws(() => tools.registry.capture("bash"), /not active/);
+      const status = await ctx.get("sandbox").status("tool", "pwsh");
+      t.diagnostic("PowerShell backend: " + (status.backend?.id ?? status.reasons.join(" ")));
+      // Never let an isolation test turn into ordinary execution.
+      if (!status.available && !archive && !process.env.CI && process.env.ACTSPACE_TEST_APPCONTAINER !== "1") {
+        return t.skip("No Windows isolation component built for the local checkout");
+      }
+      assert.ok(status.available, status.reasons.join(" "));
       const requests = [], dispatches = [];
-      async function invoke(decision, command = "printf '中文校验' >> 验收.txt && cat 验收.txt") {
+      async function invoke(decision, command = "Add-Content -LiteralPath './验收.txt' -Encoding utf8 -Value '中文校验'; Get-Content -LiteralPath './验收.txt' -Encoding utf8") {
         const callId = "call-" + (requests.length + 1);
         const [result] = await tools.executeBatch([{
-          name: "bash", callId, sessionId: "qa", agentRunId: "run", turnId: "turn", stepId: "step",
-          arguments: { command, cwd: subdir, intent: "Git Bash 文件验证" },
+          name: "pwsh", callId, sessionId: "qa", agentRunId: "run", turnId: "turn", stepId: "step",
+          arguments: { command, cwd: subdir, intent: "PowerShell 文件验证" },
         }], {
           workspaceRoot, permissionMode: "default", hostCapabilities: new Set(["process"]),
           capabilitySet: { ids: ["process"], has: id => id === "process", get: () => ({}) },
@@ -340,17 +367,16 @@ if (win && bash) {
       assert.match(result.modelOutput[0].text, /中文校验/);
       assert.equal(result.detail.find(item => item.label === "environment").value.sandboxed, status.available);
       assert.equal((await invoke("deny")).status, "denied");
-      assert.equal(await readFile(target, "utf8"), "中文校验");
+      assert.equal((await readFile(target, "utf8")).trim(), "中文校验");
       assert.deepEqual(dispatches, ["call-2"]);
       const failure = await invoke("once", "exit 17");
-      assert.equal(failure.failure?.code, "BASH_EXIT_NONZERO");
+      assert.equal(failure.failure?.code, "PWSH_EXIT_NONZERO");
       assert.match(failure.summary, /exit 17/);
       assert.equal(requests.length, 4);
       for (const req of requests) {
         assert.equal(req.resources[0].noSandbox, !status.available);
-        if (status.available) continue;
         assert.deepEqual(req.supportedLifetimes, ["once"]);
-        assert.ok(req.reasons.some(reason => reason.message.includes("沙箱外")));
+        assert.ok(req.reasons.some(reason => reason.message.includes("in the sandbox")));
       }
     } finally { await ctx.fiber.dispose(); }
   });
@@ -359,8 +385,7 @@ if (win && bash) {
 const shells = win ? [
   ["PowerShell 7", hasSeven ? selected.path : undefined],
   ["Windows PowerShell 5.1", inbox],
-] : [[mac ? "zsh" : "bash", bash]];
-if (win && bash) shells.push(["Git Bash", bash]);
+] : [[mac ? "zsh" : "bash", shellPath(process.platform, process.env)]];
 for (const [name, command] of shells) {
   test("native: output and cancellation under " + name, async t => {
     if (name === "PowerShell 7" && inboxOnly) return t.skip("PowerShell 7 is not installed. Testing Windows PowerShell 5.1.");

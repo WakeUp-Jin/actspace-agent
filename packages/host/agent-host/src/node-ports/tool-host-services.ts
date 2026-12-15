@@ -29,9 +29,11 @@ export function resolveNodeHostPython(env: NodeJS.ProcessEnv, repoRoot: string |
   return runtime === undefined ? undefined : pythonRuntimeForBash(runtime, dataRoot);
 }
 /** Only the pinned resource is accepted by the Windows backend. Never search the workspace or PATH. */
-export function resolveNodeHostWindowsSandboxPath(env: NodeJS.ProcessEnv, repoRoot: string): string | undefined {
+export function resolveNodeHostWindowsSandboxPath(env: NodeJS.ProcessEnv, repoRoot: string, cliDirectory?: string): string | undefined {
   if (process.platform !== "win32" || process.arch !== "x64") return undefined;
-  return env.ACTSPACE_WINDOWS_SANDBOX_PATH ?? join(repoRoot, "dist", "sandbox-components", "win32-x64", "wxc-exec.exe");
+  // The desktop service runs from resources/app/service/dist/runtime-v2. In that layout repoRoot is resources.
+  const deployed = cliDirectory === join(repoRoot, "app", "service", "dist", "runtime-v2");
+  return env.ACTSPACE_WINDOWS_SANDBOX_PATH ?? join(repoRoot, deployed ? "app" : "dist", "sandbox-components", "win32-x64", "wxc-exec.exe");
 }
 
 /**

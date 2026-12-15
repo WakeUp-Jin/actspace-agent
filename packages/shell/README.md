@@ -19,9 +19,9 @@ kind: "package-group"
 
 ## 包之间怎么连
 
-- Windows 默认使用 PowerShell 7，缺失时探测 5.1。安装 Git for Windows 后可显式使用 Bash。两个插件共享 Host 生命周期内的临时目录、Python 和后台任务额度，命令权限各自评估。详见[设计](../../docs/design-docs/tool-system/agent-windows-shell.md)。
+- Windows 默认使用 PowerShell 7，缺失时探测 5.1。Windows 不注册 Bash。macOS 和 Linux 继续使用 Bash。两个插件分别评估命令权限，保留旧会话记录。详见[设计](../../docs/design-docs/tool-system/agent-windows-shell.md)。
 
-- inject `tools.runtime`、`actspace.host.background-tasks`（后台任务登记）和 `actspace.host.session`（命令日志目录）；**可选** inject 能力授予 `actspace.host.process`（类型 `ProcessHostGrant`，定义在 `tool-runtime/src/host-ports.ts`：`workspaceRoot`、`tmpRoot`、`onProcesses` 强制结束钩子、可选 `python` 随包 Python 描述 `BundledPythonGrant`）。真正启动进程的实现是本包的 `node-ports.ts`，随 Harness 产物打包；没有授予时 `bash` 照常注册，但每次调用返回 `CAPABILITY_UNAVAILABLE`。
+- inject `tools.runtime`、`actspace.host.background-tasks`（后台任务登记）和 `actspace.host.session`（命令日志目录）；**可选** inject 能力授予 `actspace.host.process`（类型 `ProcessHostGrant`，定义在 `tool-runtime/src/host-ports.ts`：`workspaceRoot`、`tmpRoot`、`onProcesses` 强制结束钩子、可选 `python` 随包 Python 描述 `BundledPythonGrant`）。真正启动进程的实现是本包的 `node-ports.ts`，随 Harness 产物打包；在 macOS 和 Linux 上没有授予时 `bash` 照常注册，但每次调用返回 `CAPABILITY_UNAVAILABLE`。
 - **可选** inject `sandbox`：有沙箱服务时命令进沙箱；没有（例如沙箱插件被移除）时，Bash 改走审批。依赖的是接口包 `sandbox`，不是 `sandbox-nono` / `sandbox-seatbelt`。
 - manifest 声明 Host 能力 `process`。
 - 转后台的进程仍归本包持有，卸载 Harness 会结束进程；完成通知、输出匹配通知、`task_output` / `task_stop` 由 Host 登记表负责，对应工具在 `background-tasks/tool-background-tasks`。

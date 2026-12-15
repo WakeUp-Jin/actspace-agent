@@ -407,16 +407,15 @@ describe("SettingsPage", () => {
       const powerShell = await screen.findByRole("switch", { name: "PowerShell 终端" });
       expect(screen.getByText(/本机 Windows.*PowerShell 7.*5\.1/)).toBeInTheDocument();
       expect(powerShell).toHaveAttribute("aria-checked", "true");
-      const review = screen.getByRole("switch", { name: "Bash 执行前确认" });
-      expect(review).toBeDisabled();
+      expect(screen.queryByRole("switch", { name: "Bash 终端" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("switch", { name: /执行前确认/ })).not.toBeInTheDocument();
       await userEvent.click(powerShell);
       await waitFor(() => expect(powerShell).toHaveAttribute("aria-checked", "false"));
       expect(update.mock.calls[0]?.[0]?.patch).toEqual({ disabledTools: ["bash", "grep", "pwsh"] });
       await userEvent.click(powerShell);
       await waitFor(() => expect(powerShell).toHaveAttribute("aria-checked", "true"));
       expect(update.mock.calls[1]?.[0]?.patch).toEqual({ disabledTools: ["bash", "grep"] });
-      expect(review).toBeDisabled();
-      expect(review).toHaveAttribute("aria-checked", "true");
+      expect(screen.queryByRole("switch", { name: /Bash/ })).not.toBeInTheDocument();
     } finally { platform.mockRestore(); }
   });
 

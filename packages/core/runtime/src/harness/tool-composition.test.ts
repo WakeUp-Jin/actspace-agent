@@ -16,6 +16,7 @@ it("boots the checked-in tree with shell and Todo disabled, leaves file tools av
   const composition = createProfileComposition(RUNTIME_PROFILE_IDS.headless, host, { invocationPatch: {
     id: "tools-disabled", provenance: "test", operations: [
       { id: "shell", kind: "disable", target: "tools.shell-tools" },
+      { id: "pwsh", kind: "disable", target: "tools.pwsh-tools" },
       { id: "todo", kind: "disable", target: "tools.todo" },
     ],
   } });
@@ -47,6 +48,7 @@ it("boots the checked-in tree with shell and Todo disabled, leaves file tools av
     const names = tools.registry.listDefinitions().map(item => item.name);
     expect(names).toContain("read_file");
     expect(names).not.toContain("bash");
+    expect(names).not.toContain("pwsh");
     expect(names).not.toContain("todo_read");
     expect(mounted).toContain("web-tools");
     expect(onProcesses).not.toHaveBeenCalled();

@@ -48,7 +48,7 @@ async function bootCliAttempt(options: BootCliOptions, runtime: Awaited<ReturnTy
       ? [{ routeId: "default", providerId: "mock", credentialRef: "mock", defaults: {}, modelPattern: "*", adapter: new NodeLlmAdapter({ mock: true, model, provider: { providerId: "mock", route: "openai-completions", baseUrl: "http://127.0.0.1" }, readArtifact }) }]
       : createHostModelRoutes(settings, { readArtifact });
     const credentials = { resolve: async () => ({}) };
-    const sandbox = { windowsSandboxPath: toolModule.resolveNodeHostWindowsSandboxPath(process.env, CLI_REPO_ROOT), nonoPath: toolModule.resolveNodeHostNonoPath(process.env, CLI_REPO_ROOT), sandboxInherited: options.sandboxInherited === true, dataRoot: options.dataRoot };
+    const sandbox = { windowsSandboxPath: toolModule.resolveNodeHostWindowsSandboxPath(process.env, CLI_REPO_ROOT, __dirname), nonoPath: toolModule.resolveNodeHostNonoPath(process.env, CLI_REPO_ROOT), sandboxInherited: options.sandboxInherited === true, dataRoot: options.dataRoot };
     const approval = new CliApprovalBroker(options.approveAll === true);
     const capabilities = host.capabilityCeiling;
     const capabilitySet = Object.freeze({

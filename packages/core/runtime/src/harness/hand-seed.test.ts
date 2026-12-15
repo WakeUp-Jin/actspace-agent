@@ -18,7 +18,10 @@ import { createRuntimeHostServices } from "../startup/host-services.js";
  * service has no route, and the hand serves the real tools of the main Harness.
  */
 const KEYS = ["ZHIPU_API_KEY", "TAVILY_API_KEY", "TINYFISH_API_KEY", "EXA_API_KEY"] as const;
-const HAND_TOOLS_WITHOUT_SEARCH = ["bash", "delete_file", "edit_file", "glob", "grep", "list_directory", "read_file", "task_list", "task_output", "task_stop", "web", "web_fetch", "write_file"];
+const localCommand = process.platform === "win32"
+  ? { toolName: "pwsh", command: "Start-Sleep -Seconds 30" }
+  : { toolName: "bash", command: "sleep 30" };
+const HAND_TOOLS_WITHOUT_SEARCH = [localCommand.toolName, "delete_file", "edit_file", "glob", "grep", "list_directory", "read_file", "task_list", "task_output", "task_stop", "web", "web_fetch", "write_file"].sort();
 
 let cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -119,7 +122,7 @@ describe("seed server without a model", () => {
 
   it("ends a cancelled command as aborted", async () => {
     const { service } = await bootSeed();
-    const running = service.call("device-a", await call(service, { callId: "sleep", toolName: "bash", arguments: { command: "sleep 30", intent: "wait" } }));
+    const running = service.call("device-a", await call(service, { callId: "sleep", toolName: localCommand.toolName, arguments: { command: localCommand.command, intent: "wait" } }));
     await new Promise(resolve => setTimeout(resolve, 1500));
     expect(await service.cancel("device-a", { sessionId: "desk-1", callId: "sleep" })).toEqual({ cancelled: true });
     expect(await running).toMatchObject({ callId: "sleep", status: "aborted" });
@@ -127,7 +130,7 @@ describe("seed server without a model", () => {
 
   it("voids a running command as outcome-unknown when the device stays away past the grace time", async () => {
     const { service } = await bootSeed({ graceMs: 300 });
-    const running = service.call("device-a", await call(service, { callId: "away", toolName: "bash", arguments: { command: "sleep 30", intent: "wait" } }));
+    const running = service.call("device-a", await call(service, { callId: "away", toolName: localCommand.toolName, arguments: { command: localCommand.command, intent: "wait" } }));
     await new Promise(resolve => setTimeout(resolve, 1500));
     service.deviceDisconnected("device-a");
     expect(await running).toMatchObject({ callId: "away", status: "outcome-unknown", failure: { code: "HAND_DISCONNECTED" } });
