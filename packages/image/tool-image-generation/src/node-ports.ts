@@ -27,7 +27,11 @@ async function generateImage(args: Readonly<Record<string, RuntimeJsonValue>>, c
   let endpoint: URL;
   try { endpoint = new URL("images/generations", `${credential.baseUrl.replace(/\/$/, "")}/`); }
   catch { return failed("IMAGE_GENERATION_NOT_CONFIGURED", "Image generation base URL is invalid.", false); }
-  if (endpoint.protocol !== "https:" && endpoint.hostname !== "localhost") return failed("IMAGE_GENERATION_NOT_CONFIGURED", "Image generation endpoint must use HTTPS.", false);
+  // Match the configured provider rules in Settings. Returned image URLs have a separate download policy.
+  const localHttp = endpoint.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(endpoint.hostname);
+  if (endpoint.username || endpoint.password || (endpoint.protocol !== "https:" && !localHttp)) {
+    return failed("IMAGE_GENERATION_NOT_CONFIGURED", "Image generation requires HTTPS or a local loopback provider.", false);
+  }
   const fetchImpl = options.fetchImpl ?? fetch;
   try {
     const response = await fetchImpl(endpoint, { method: "POST", redirect: "error", signal: combinedSignal(context.signal, IMAGE_REQUEST_TIMEOUT_MS), headers: { Authorization: `Bearer ${credential.apiKey}`, "Content-Type": "application/json" }, body: JSON.stringify({ model: credential.model, prompt, size, n: count }) });

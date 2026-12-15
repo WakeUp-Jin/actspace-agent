@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { SEARCH_PROVIDER_IDS, type SearchProviderId } from "@actspace/shared";
 import { resolveNodeHostRipgrepPath } from "./ripgrep-path.js";
 import { FILESYSTEM_HOST_PORT_ID, PROCESS_HOST_PORT_ID, TOOL_POLICY_HOST_PORT_ID, type FilesystemHostGrant, type ProcessHostGrant, type ToolPolicyHostPort } from "@actspace/tool-runtime";
 import { createNodeWebToolPorts as createWebtools, WEB_TOOLS_HOST_PORT_ID } from "@actspace/tool-web";
@@ -63,18 +64,35 @@ export function createNodeToolHostServices(options: { readonly settings?: Pick<i
     return disabled.has(name);
   };
   const imageKey = () => options.settings?.read("image", "generation");
-  const credentials = (): WebSearchCredentials => {
-    const keys = { deepseek: tools()?.searchProviders.deepseek?.enabled ? deepseek() : undefined, zhipu: read("zhipu"), tavily: read("tavily"), tinyfish: read("tinyfish"), exa: read("exa") };
-    return Object.fromEntries(Object.entries(keys).filter(([, value]) => value));
+  // Chat searches through the combined web tool, so hiding web_search alone is insufficient.
+  const searchKey = (id: SearchProviderId) => {
+    if (isDisabled("web_search")) return;
+    // DeepSeek shares a model credential and requires an explicit search opt-in.
+    if (!(tools()?.searchProviders[id]?.enabled ?? (id !== "deepseek"))) return;
+    return id === "deepseek" ? deepseek() : read(id);
   };
-  const deepSearchKey = () => tools()?.deepseekDeepSearchEnabled ? deepseek() : undefined;
+  const credentials = (): WebSearchCredentials => {
+    const keys: Partial<Record<SearchProviderId, string>> = {};
+    for (const id of SEARCH_PROVIDER_IDS) {
+      const key = searchKey(id);
+      if (key) keys[id] = key;
+    }
+    return keys;
+  };
+  const deepSearchKey = () => !isDisabled("web_search") && tools()?.deepseekDeepSearchEnabled ? deepseek() : undefined;
   const documentKey = () => tools()?.deepseekDocumentEnabled ? deepseek() : undefined;
   return Object.freeze({
     ...createNodeSandboxHostServices(options),
     [TOOL_POLICY_HOST_PORT_ID]: Object.freeze({ isDisabled } satisfies ToolPolicyHostPort),
     [FILESYSTEM_HOST_PORT_ID]: Object.freeze({ workspaceRoot: options.workspaceRoot, ripgrepPath: resolveNodeHostRipgrepPath(), resolveArtifact: options.resolveArtifact } satisfies FilesystemHostGrant),
     [PROCESS_HOST_PORT_ID]: Object.freeze({ workspaceRoot: options.workspaceRoot, tmpRoot: options.tmpRoot, onProcesses: options.onShellProcesses, python: options.python } satisfies ProcessHostGrant),
-    [WEB_TOOLS_HOST_PORT_ID]: { available: (tool: string) => tool !== "web_search" || Object.keys(credentials()).length > 0, createPorts: () => createWebtools({ credentials: credentials(), deepseekFetchApiKey: tools()?.deepseekFetchEnabled ? deepseek() : undefined }) } satisfies import("@actspace/tool-web").HostPort,
+    [WEB_TOOLS_HOST_PORT_ID]: {
+      available: (tool: string) => tool !== "web_search" || SEARCH_PROVIDER_IDS.some(searchKey),
+      createPorts: () => createWebtools({
+        get credentials() { return credentials(); },
+        get deepseekFetchApiKey() { return tools()?.deepseekFetchEnabled ? deepseek() : undefined; },
+      }),
+    } satisfies import("@actspace/tool-web").HostPort,
     [DEEP_SEARCH_HOST_PORT_ID]: { available: () => deepSearchKey() !== undefined, createPorts: (getText) => createNodeDeepSearchPorts({ getText, available: () => deepSearchKey() !== undefined, apiKey: deepSearchKey }) } satisfies import("@actspace/tool-deep-search").HostPort,
     // Attachments here carry no file name, so an artifact_id read is named `attachment`.
     [DOCUMENT_HOST_PORT_ID]: { available: () => documentKey() !== undefined, createPorts: (getText) => createNodeDocumentPorts({ getText, available: () => documentKey() !== undefined, apiKey: documentKey, workspaceRoot: options.workspaceRoot, readArtifact: options.readArtifact }) } satisfies import("@actspace/tool-document").HostPort,

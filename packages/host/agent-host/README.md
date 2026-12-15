@@ -19,6 +19,8 @@ Deployment and operation are described in the
 
 服务从设置插件取得 `default`、`utility`、`auto-review` 三条路由。图像检查通过默认路由取当前模型。切换配置后，新请求用新绑定，已准备的请求保留原选择。启动时先等 Space 就绪，再由 `agentRuntime.recoverSessions()` 恢复会话。
 
+每次搜索或读取网页时，Host 按当前设置提供所需的凭据。关闭「允许联网搜索」后，Chat、Plan 和 Agent 都停止发起新的搜索，包括深度搜索。普通搜索的 DeepSeek 来源需显式启用，其他来源保留已有默认值并遵守各自的开关。深度搜索和使用 DeepSeek 抓取网页各自需要单独启用，网页读取独立于联网搜索。
+
 服务描述与管理状态按可用的默认聊天模型报告角色。创建会话和提交任务共用 `agent-admission.ts`。指定实例可以使用独立绑定，外部引擎始终检查可用性。
 
 ## Space 成员文件

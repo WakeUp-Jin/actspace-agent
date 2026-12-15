@@ -2,6 +2,7 @@ import { mkdtemp, readFile, writeFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { expect, it, vi } from "vitest";
+import type { SettingsV4Tools } from "@actspace/shared";
 import { ServiceSettings, addModels, modelConfig, apply, SETTINGS_HOST, SETTINGS_SERVICE } from "../index.js";
 const home = () => mkdtemp(join(tmpdir(), "service-settings-"));
 const owned = async () => {};
@@ -29,6 +30,23 @@ it("serializes writers, rejects stale revisions and preserves fields on re-read"
   expect(reopened.current).toMatchObject({ skills: { disabled: ["x"] }, tools: { disabledTools: ["y"] } });
   expect(reopened.current.general).not.toHaveProperty("shortcuts");
 });
+it("persists independent plugin and search switches when the next patch changes another row", async () => {
+  const store = await ServiceSettings.open(await home(), owned);
+  for (const patch of [
+    { plugins: { "browser-tools": true }, searchProviders: { tavily: { enabled: false } } },
+    { plugins: { "english-learning": true }, searchProviders: { deepseek: { enabled: true } } },
+    { plugins: { "browser-tools": false }, disabledTools: ["read_file"] },
+  ] satisfies Partial<SettingsV4Tools>[]) {
+    const result = await store.update({ expectedRevision: store.revision, namespace: "tools", patch });
+    expect(result.ok).toBe(true);
+  }
+  await store.dispose();
+  const reopened = await ServiceSettings.open(store.root, owned);
+  expect(reopened.current.tools.plugins).toEqual({ "browser-tools": false, "english-learning": true });
+  expect(reopened.current.tools.searchProviders).toEqual({ tavily: { enabled: false }, deepseek: { enabled: true } });
+  expect(reopened.current.tools.disabledTools).toEqual(["read_file"]);
+  await reopened.dispose();
+});
 it("switches references atomically, prepares before commit and never exposes credentials", async () => {
   const root = await home(), store = await ServiceSettings.open(root, owned);
   const first = "fixture-connection-before-rotation";
@@ -53,7 +71,10 @@ it("switches references atomically, prepares before commit and never exposes cre
   expect(reopened.read("connection", "fixture")).toBe(second);
   expect(modelConfig(reopened.current).defaultModel).toBe("fixture/m");
   const path = join(root, "secrets.json");
-  expect((await stat(path)).mode & 511).toBe(384);
+  const info = await stat(path);
+  expect(info.isFile()).toBe(true);
+  expect(info.nlink).toBe(1);
+  if (process.platform !== "win32") expect(info.mode & 0o777).toBe(0o600);
   expect(await readFile(path, "utf8")).not.toContain(first);
   const settings = await readFile(store.path, "utf8");
   const snapshot = JSON.stringify(store.snapshot());
@@ -62,11 +83,12 @@ it("switches references atomically, prepares before commit and never exposes cre
     expect(snapshot).not.toContain(value);
   }
 });
-it("rejects broad permissions without repairing them or migrating old keys", async () => {
+it("rejects old keys without migrating them or repairing Unix permissions", async () => {
   const root = await home(), path = join(root, "secrets.json");
   await writeFile(path, "{}", { mode: 0o644 });
-  await expect(ServiceSettings.open(root, owned)).rejects.toThrow("chmod 600");
-  expect((await stat(path)).mode & 511).toBe(420);
+  await expect(ServiceSettings.open(root, owned)).rejects.toThrow(process.platform === "win32" ? "第 2 版" : "chmod 600");
+  expect(await readFile(path, "utf8")).toBe("{}");
+  if (process.platform !== "win32") expect((await stat(path)).mode & 0o777).toBe(0o644);
 });
 
 it("uses the last published reference after losing ownership between staging and publication", async () => {
