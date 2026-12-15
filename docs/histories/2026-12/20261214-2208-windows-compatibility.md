@@ -14,6 +14,7 @@
 
 ### 🛠 Changes Overview
 
+- 让 PowerShell 前台摘要识别 CLI 已继承的外层隔离，标记与 Bash 一致。修正 Windows 的 CLI 主目录、配置路径、后台任务报错和权限断言，Runtime 改用平台实际 shell 及工具文本、Git 原生工作树路径与按需仓库初始化。
 - Markdown 文档编辑时统一草稿的换行表示，暂存和保存时保留文件首个换行符及 UTF-8 BOM，避免 Ctrl+S 将 CRLF 整篇转换为 LF。
 - 统一文件工具和插件复制清单在 Windows 的相对路径格式。grep 只转换文件名，不再把工作区绝对路径放进正文，保留命中内容的反斜杠。搜索错误与无匹配分开，启动 ripgrep 隐藏控制台窗口。目录链接夹具使用本机联接，工作树测试固定样本换行。
 - 修正统计页命令汇总与未知用量费用。Windows 的 pwsh 也计入命令执行，保留显式零价，辅助模型及子 Agent 无已知美元费用时显示「费用未知」。会话搜索支持无引号中文词前缀，保留引号精确搜索和统计筛选原语义。
@@ -66,6 +67,7 @@ Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影�
 
 ### 📁 Files Modified
 
+- `apps/cli/src/test`、`packages/shell/tool-pwsh`、`packages/core/runtime/src/{space-acceptance.test.ts,startup/context-texts-boot.test.ts,test/tool-boundaries.test.ts}`、`scripts/test/desktop-service/remote-host-ssh-cancel.test.ts`
 - `apps/desktop/src/renderer/components/right-panel/{RightPanelContext.tsx,docs/docs-draft-store.ts,docs/use-docs-draft.ts}`、`apps/desktop/src/renderer/test/docs-panel.test.tsx` 和文档面板规范
 - `packages/{fs,util/shared/src/path-containment.ts,harness-evolution/harness-repo,workspace/workspace/src/test,core/tool-runtime/src/test}` 和工具插件边界文档
 - `packages/{stats/stats-read-model,util/shared}`、`apps/desktop/src/renderer/{components/usage,components/sidebar,components/UsageStatisticsPage.tsx,test/usage-statistics-page.test.tsx}`、存储设计、会话栏和统计规范

@@ -105,7 +105,8 @@ const C_TEXT_IDS = [
   "message/tool-output/not-saved",
   "message/tool-output/references-omitted",
   "message/tool-output/detail-omitted",
-  "message/tool-result/shell-background-started",
+  // Bash supplies this background hint. Windows registers PowerShell instead.
+  process.platform === "win32" ? "tool/pwsh/description" : "message/tool-result/shell-background-started",
   "message/tool-result/list-directory-truncated",
   "message/tool-result/document-unsupported",
   "message/harness-engineer/first-task",

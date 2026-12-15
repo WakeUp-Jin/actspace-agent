@@ -41,7 +41,7 @@ it("reads and searches only a Session-owned full-output file outside the workspa
 
 describe("file boundaries across plugins", () => {
   it("rejects lexical and symlink workspace escapes", async () => {
-    const root = await workspace(); const outside = await workspace(); await writeFile(join(outside, "secret.txt"), "secret"); await symlink(outside, join(root, "escape"));
+    const root = await workspace(); const outside = await workspace(); await writeFile(join(outside, "secret.txt"), "secret"); await symlink(outside, join(root, "escape"), "junction");
     const ports = createTestToolPorts({ workspaceRoot: root });
     await expect(invoke(ports.read_file, { path: "../secret.txt" })).resolves.toMatchObject({ status: "failed" });
     await expect(invoke(ports.read_file, { path: "escape/secret.txt" })).resolves.toMatchObject({ status: "failed" });

@@ -2,7 +2,7 @@ import { EventEmitter } from "node:events";
 import { afterEach, expect, it, vi } from "vitest";
 import { openSshTunnel } from "../../../packages/connections/connections/dist/ssh.js";
 const { spawn, child } = vi.hoisted(() => {
-  const child = { exitCode: null as number | null, signalCode: null as string | null, kill: vi.fn() };
+  const child = { pid: 12345, exitCode: null as number | null, signalCode: null as string | null, kill: vi.fn() };
   return { spawn: vi.fn(), child };
 });
 vi.mock("node:child_process", () => ({ spawn }));

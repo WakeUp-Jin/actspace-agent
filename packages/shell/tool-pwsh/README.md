@@ -10,6 +10,8 @@ Windows Host 挂载插件时，先检查 PowerShell 7 的安装目录和 PATH �
 
 ## 审批和隔离
 
+CLI 用 `--sandbox-inherited` 标明运行环境已隔离时，前台命令摘要按执行结果标记 `sandboxed=false, sandbox=inherited`，和 Bash 一样区分外层隔离与本次新建的工具沙箱。
+
 `pwsh` 有独立权限域，不复用命令前缀授权。默认模式逐条审批。审批绑定命令、解释器、规范化工作目录和隔离状态，执行前再核验。解释器被替换、沙箱准备失败和命令退出失败均直接报错，不会更换解释器重试。
 
 主动申请在沙箱外执行时，需要同时提供 `sandbox_permissions: "require_escalated"` 和 `justification`。沙箱不可用时，审批会明确说明将在沙箱外运行。完全访问模式沿用 Host 策略。命令检查会拒绝一些常见的删除、动态求值和文件重定向写法，实际隔离能力由 Host 探测的沙箱决定。

@@ -90,7 +90,7 @@ export async function openOutput(log: Log) {
       if (restored && !stream.destroyed) stream.write("\n" + restored);
       await close();
       const exitCode = outcome.status === "prepare_failed" ? null : outcome.exitCode;
-      const sandboxed = facts.isolation !== "none";
+      const sandboxed = facts.isolation === "sandboxed";
       const failure = (code: string, message: string) => ({ code, message: redactToolText(message) });
       const error = guard?.failed.length ? failure("SANDBOX_RESTORE_FAILED", "PowerShell sandbox restoration failed.")
         : facts.cleanup !== "ok" ? failure("SANDBOX_CLEANUP_FAILED", facts.cleanup.failed)
@@ -101,7 +101,8 @@ export async function openOutput(log: Log) {
         : outcome.status === "cancelled" ? failure("TOOL_ABORTED", "PowerShell was stopped.")
         : exitCode !== 0 ? failure("PWSH_EXIT_NONZERO", "PowerShell failed (exit " + (exitCode ?? outcome.signal) + ").")
         : undefined;
-      const summary = error?.message ?? "PowerShell completed (exit 0).";
+      const summary = (error?.message ?? "PowerShell completed (exit 0).")
+        + (facts.isolation === "inherited" ? " (sandboxed=false, sandbox=inherited)" : "");
       const terminal: BackgroundTaskTerminal = {
         status: !error ? "completed" : error.code === "TOOL_ABORTED" ? "stopped" : "failed",
         summary, exitCode, body: redactToolText(tail + (restored ? "\n" + restored : "")),

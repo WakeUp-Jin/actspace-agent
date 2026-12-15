@@ -9,6 +9,7 @@ beforeEach(async () => {
   base = await mkdtemp(join(tmpdir(), "host-init-"));
   await mkdir(join(base, "home"), { recursive: true });
   vi.stubEnv("HOME", join(base, "home"));
+  vi.stubEnv("USERPROFILE", join(base, "home"));
 });
 afterEach(async () => { vi.unstubAllEnvs(); await rm(base, { recursive: true, force: true }); });
 
