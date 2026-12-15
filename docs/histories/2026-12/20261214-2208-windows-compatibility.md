@@ -14,6 +14,9 @@
 
 ### 🛠 Changes Overview
 
+- 第五轮实机复现缺少 Git 时普通和 Agent 本机会话都无法发送。工作区按错误码识别缺失，只有未要求分支的本地会话可以继续。顶栏按实际 Git 能力呈现，图片结果和预览隐藏存储 UUID。扩展解压包回归并在无开发工具的 PATH 下复测。
+- Host 将随包 Python 入口传入沙箱资源，AppContainer 按需复制核心运行时并提供给受限进程。验证两种 PowerShell、中文文件、失败丢弃和清理。Windows 工作区目录测试使用目录联接，不需要放宽系统配置。
+
 **Scope**　桌面与 CLI Host、命令工具、运行时、会话存储、脚本和工作流。
 
 - 修复 Windows 开发日志与子进程、包路径判定、目录同步、Host 管理目录和文件占用。浏览器助手在 Windows 使用可执行文件扩展名并处理退出后的短暂锁定。
@@ -43,12 +46,15 @@ Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影�
 
 ### Unverified & Leftovers（未验证与遗留）
 
+- 第五轮网页接口和图片响应为回环模拟。未测试 Python 可选扩展层，普通用户缺少文件符号链接权限的 4 项测试跳过。
 - 未实测系统 DPI 变更、多屏切换、Win 键全局组合和所有输入法。旧版已误录为 Ctrl 的 Win 组合需重录。
 
 - Windows 10 已验证 AppContainer 离线执行与无后端时的审批，未验证支持 ProcessContainer 的环境。禁止写入规则在 Windows 收紧为读写禁令，需检查 Git 兼容性，已登记到[技术债追踪](../../exec-plans/tech-debt-tracker.md)。
 - 未实测 macOS、Linux、跨机交互、桌面命令审批、外部引擎和实际 Chrome 连接。Windows 便携包手动更新。当前 GitHub 推送没有可用认证，远端 CI、必需检查设置和发布仍待处理。本地未签名 ZIP 不含正式打包要求的 Linux 评测 CLI。
 
 ### 📁 Files Modified
+
+- `packages/workspace/workspace/`、`packages/sandbox/sandbox/`、`packages/context/prompt/`
 
 - `packages/settings/settings/`、`packages/web/tool-web/`、`packages/image/tool-image-generation/`、`packages/external-engine/`、`browser-bridge/apps/cli/`
 - `packages/shell/tool-shell/`、`packages/shell/tool-pwsh/`、`packages/sandbox/sandbox-windows/`、`packages/sandbox/sandbox-appcontainer/`、`packages/core/runtime/`
