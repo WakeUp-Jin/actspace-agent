@@ -1,6 +1,17 @@
 import { readFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
-import { desktopPath, homePath } from "@actspace/shared";
+import { basename, dirname, isAbsolute, join } from "node:path";
+import { desktopPath, desktopWorkspaceDirectoryName, homePath } from "@actspace/shared";
+
+export function desktopFallbackWorkspace(dataRoot: string, getDocuments: () => string): string {
+  // A redirected or incomplete Windows profile can lack a Documents known
+  // folder. This fallback is not required to open an existing Host workspace.
+  try {
+    const documents = getDocuments();
+    if (isAbsolute(documents)) return join(documents, "ActSpace", "default-workspace");
+  } catch { /* Use the same sibling directory as the desktop Host. */ }
+  return join(dirname(dataRoot), desktopWorkspaceDirectoryName(basename(dataRoot)));
+}
+
 export type AppDataRoots = {
   /** 主目录（`~/.actspace`）：产品数据，Runtime 的 `dataRoot`。 */
   readonly dataRoot: string;

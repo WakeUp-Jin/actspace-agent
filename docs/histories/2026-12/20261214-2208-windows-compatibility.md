@@ -14,6 +14,7 @@
 
 ### 🛠 Changes Overview
 
+- 修复 Windows 文档目录不可解析时桌面在创建窗口之前静默退出的问题。保留可用的重定向文档目录，否则回退到与桌面 Host 同名的工作区。启动异常提示用户并以非零状态退出。
 - 修复打开工作区环境时变更计数仍用旧快照的问题，隔离已过期请求的返回值并显示读取失败。移除输入框上没有菜单内容也没有操作的审查省略号。
 - 让 PowerShell 前台摘要识别 CLI 已继承的外层隔离，标记与 Bash 一致。修正 Windows 的 CLI 主目录、配置路径、后台任务报错和权限断言，Runtime 改用平台实际 shell 及工具文本、Git 原生工作树路径与按需仓库初始化。
 - Markdown 文档编辑时统一草稿的换行表示，暂存和保存时保留文件首个换行符及 UTF-8 BOM，避免 Ctrl+S 将 CRLF 整篇转换为 LF。
@@ -68,6 +69,7 @@ Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影�
 
 ### 📁 Files Modified
 
+- `apps/desktop/src/main/{app-paths,index,test/app-paths.test}.ts`、`apps/cli/src/runtime-v2/seed-home.ts`、`packages/util/shared/src/home-layout.ts`、`scripts/test/platform.test.mjs`。
 - `apps/desktop/src/renderer/{components/{composer/ReviewStrip,workspace/WorkspaceChromeControls},test}`、环境与输入框规范和技术债表。
 - `apps/cli/src/test`、`packages/shell/tool-pwsh`、`packages/core/runtime/src/{space-acceptance.test.ts,startup/context-texts-boot.test.ts,test/tool-boundaries.test.ts}`、`scripts/test/desktop-service/remote-host-ssh-cancel.test.ts`
 - `apps/desktop/src/renderer/components/right-panel/{RightPanelContext.tsx,docs/docs-draft-store.ts,docs/use-docs-draft.ts}`、`apps/desktop/src/renderer/test/docs-panel.test.tsx` 和文档面板规范

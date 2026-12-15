@@ -75,6 +75,11 @@ export function desktopPath(desktopRoot: string, entry: keyof typeof DESKTOP_LAY
   return layoutPath(desktopRoot, DESKTOP_LAYOUT[entry], segments);
 }
 
+/** 桌面 Host 首次启动创建在数据目录旁的工作区名称。 */
+export function desktopWorkspaceDirectoryName(dataDirectoryName: string): string {
+  return "." + dataDirectoryName.replace(/^\.+/, "") + "-workspace";
+}
+
 export type ActSpaceHomeOptions = {
   readonly explicit?: string;
   readonly env?: Readonly<Record<string, string | undefined>>;

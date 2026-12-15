@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { join, resolve } from "node:path";
-import { resolveAppDataRoots, resolveRepoRoot } from "../app-paths";
+import { desktopFallbackWorkspace, resolveAppDataRoots, resolveRepoRoot } from "../app-paths";
 
 const root = resolve("/");
 const home = join(root, "Users", "me");
@@ -16,6 +16,17 @@ function makePackageReader(packages: Record<string, unknown>) {
     return JSON.stringify(value);
   };
 }
+
+describe("desktopFallbackWorkspace", () => {
+  it("keeps a usable Documents path including redirected folders", () => {
+    const redirected = join(home, "同步 目录", "文档");
+    expect(desktopFallbackWorkspace(dataRoot, () => redirected)).toBe(join(redirected, "ActSpace", "default-workspace"));
+  });
+  it("uses the Host's sibling default if Documents is unavailable or not absolute", () => {
+    expect(desktopFallbackWorkspace(dataRoot, () => { throw new Error("Failed to get 'documents' path"); })).toBe(join(home, ".actspace-workspace"));
+    expect(desktopFallbackWorkspace(join(home, "数据 目录"), () => "")).toBe(join(home, ".数据 目录-workspace"));
+  });
+});
 
 describe("resolveRepoRoot", () => {
   it("walks up to the actspace repo root in development", async () => {

@@ -494,8 +494,33 @@ for (const [name, command] of shells) {
 }
 
 if (archive || process.env.ACTSPACE_TEST_DESKTOP === "1") {
+  test("native: an unusable data directory exits with a failure status", async t => {
+    const { cwd, home, env } = await fixture(t, { systemPath: true });
+    const notDirectory = join(home, "无法创建目录");
+    await writeFile(notDirectory, "keep");
+    const electron = archive ? executable : createRequire(join(desktop, "package.json"))("electron");
+    const app = spawn(electron, archive ? [] : [desktop], {
+      cwd, env: { ...env, ACTSPACE_HOME: notDirectory, ACTSPACE_VERIFY_DESKTOP: "1", ACTSPACE_LOG_STDERR: "1" },
+      stdio: ["ignore", "ignore", "pipe", "ipc"], timeout: 60_000,
+    });
+    let stderr = "";
+    app.stderr.setEncoding("utf8").on("data", text => { stderr += text; });
+    assert.deepEqual(await once(app, "close"), [1, null]);
+    assert.match(stderr, /desktop bootstrap failed/);
+    assert.equal(await readFile(notDirectory, "utf8"), "keep");
+  });
+
   test("native: renderer mounts with preload and a ready Host, then quits cleanly", async t => {
     const { cwd, home, env } = await fixture(t, { systemPath: true });
+    if (win) {
+      // Exercise a fresh profile without a Documents folder. Electron may throw
+      // on getPath("documents") even when home and userData are both usable.
+      env.USERPROFILE = join(cwd, "空白 用户");
+      env.APPDATA = join(env.USERPROFILE, "AppData", "Roaming");
+      env.LOCALAPPDATA = join(env.USERPROFILE, "AppData", "Local");
+      await mkdir(env.APPDATA, { recursive: true });
+      await mkdir(env.LOCALAPPDATA, { recursive: true });
+    }
     const electron = archive ? executable : createRequire(join(desktop, "package.json"))("electron");
     const app = spawn(electron, archive ? [] : [desktop], {
       cwd, env: { ...env, ACTSPACE_VERIFY_DESKTOP: "1" },

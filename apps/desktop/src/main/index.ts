@@ -11,7 +11,7 @@ import type { AppDataRoots } from "./app-paths";
 import { homedir } from "node:os";
 import { ActSpaceLegacyPathEnvError, homePath, resolveActSpaceDesktopDataRoot, resolveActSpaceHome, type ActSpaceDataRootPlatform } from "@actspace/shared";
 import { RUNTIME_FIXED_RENDERER_CHANNELS } from "@actspace/shared/runtime-v2";
-import { resolveAppDataRoots } from "./app-paths";
+import { desktopFallbackWorkspace, resolveAppDataRoots } from "./app-paths";
 import { rotateLogIfOversized } from "./log-rotation";
 import { resolveDesktopNonoPath } from "./sandbox-resources";
 import { QuickOpenShortcutController } from "./quick-open-shortcut-controller";
@@ -33,6 +33,7 @@ let fixedRendererIpc: FixedRendererIpcRegistration | undefined;
 let quickOpenShortcutController: QuickOpenShortcutController | undefined;
 let localUpdateService: LocalUpdateService | undefined;
 let shuttingDown = false;
+let bootstrapFailed = false;
 
 blockWebviewAttachment(app);
 
@@ -69,10 +70,11 @@ function configureAppPaths(): void {
 configureAppPaths();
 
 async function ensureDataDirectories(): Promise<AppDataRoots> {
+  const dataRoot = resolveActSpaceHome({ env: process.env, platform: pathPlatform(), homeDir: homedir() });
   const roots = await resolveAppDataRoots({
-    dataRoot: resolveActSpaceHome({ env: process.env, platform: pathPlatform(), homeDir: homedir() }),
+    dataRoot,
     desktopRoot: app.getPath("userData"),
-    defaultWorkspaceRoot: join(app.getPath("documents"), "ActSpace", "default-workspace"),
+    defaultWorkspaceRoot: desktopFallbackWorkspace(dataRoot, () => app.getPath("documents")),
     cwd: process.cwd(),
     env: process.env,
   });
@@ -216,9 +218,19 @@ app.whenReady().then(async () => {
     // 资源监控悬浮窗也是窗口，不能按窗口总数判断主窗口在不在。
     if (!getMainWindow()) await createMainWindow();
   });
-}).catch((error: unknown) => {
-  void logMain("desktop bootstrap failed", { error: error instanceof Error ? error.message : String(error) });
-  app.quit();
+}).catch(async (error: unknown) => {
+  if (shuttingDown) return;
+  bootstrapFailed = true;
+  const message = error instanceof Error ? error.message : String(error);
+  try {
+    await logMain("desktop bootstrap failed", { error: message });
+    if (process.env.ACTSPACE_VERIFY_DESKTOP !== "1") {
+      const hint = startupLogPath ? "\n\n启动日志位于 " + startupLogPath : "";
+      dialog.showErrorBox("ActSpace 无法启动", "请检查数据目录是否可用、磁盘空间是否充足，然后重试。" + hint);
+    }
+  } finally {
+    app.quit();
+  }
 });
 
 app.on("window-all-closed", () => {
@@ -237,5 +249,5 @@ app.on("before-quit", (event) => {
     ["resource monitor", () => resourceMonitor?.dispose()],
     ["speech playback", () => speechPlayback?.dispose()],
     ["fixed renderer ipc", () => fixedRendererIpc?.dispose()],
-  ], (message, details) => void logMain(message, details), code => app.exit(code));
+  ], (message, details) => void logMain(message, details), code => app.exit(bootstrapFailed ? 1 : code));
 });
