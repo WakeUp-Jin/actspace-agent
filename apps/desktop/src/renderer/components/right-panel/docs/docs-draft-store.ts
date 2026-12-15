@@ -11,6 +11,8 @@ export type StashedDocsDraft = {
   /** 草稿所基于的原文，以及当时读到的 mtime / size，用来在恢复时判断磁盘上的文件有没有变过。 */
   original: string;
   draft: string;
+  /** 编辑器内统一为 LF，保存时还原这份草稿读入时的文件格式。 */
+  format?: { eol: string; bom: boolean };
   mtimeMs: number;
   size: number;
 };

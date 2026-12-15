@@ -14,6 +14,7 @@
 
 ### 🛠 Changes Overview
 
+- Markdown 文档编辑时统一草稿的换行表示，暂存和保存时保留文件首个换行符及 UTF-8 BOM，避免 Ctrl+S 将 CRLF 整篇转换为 LF。
 - 统一文件工具和插件复制清单在 Windows 的相对路径格式。grep 只转换文件名，不再把工作区绝对路径放进正文，保留命中内容的反斜杠。搜索错误与无匹配分开，启动 ripgrep 隐藏控制台窗口。目录链接夹具使用本机联接，工作树测试固定样本换行。
 - 修正统计页命令汇总与未知用量费用。Windows 的 pwsh 也计入命令执行，保留显式零价，辅助模型及子 Agent 无已知美元费用时显示「费用未知」。会话搜索支持无引号中文词前缀，保留引号精确搜索和统计筛选原语义。
 - Windows 服务进程测试改为套件结束后清理临时目录，避免早于 SQLite 和连接关闭的清理钩子报文件占用；目录写入失败按平台核对错误码，审批中断夹具用文件 URL 加载。单独复跑 50 项通过，测试进程正常退出。
@@ -65,6 +66,7 @@ Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影�
 
 ### 📁 Files Modified
 
+- `apps/desktop/src/renderer/components/right-panel/{RightPanelContext.tsx,docs/docs-draft-store.ts,docs/use-docs-draft.ts}`、`apps/desktop/src/renderer/test/docs-panel.test.tsx` 和文档面板规范
 - `packages/{fs,util/shared/src/path-containment.ts,harness-evolution/harness-repo,workspace/workspace/src/test,core/tool-runtime/src/test}` 和工具插件边界文档
 - `packages/{stats/stats-read-model,util/shared}`、`apps/desktop/src/renderer/{components/usage,components/sidebar,components/UsageStatisticsPage.tsx,test/usage-statistics-page.test.tsx}`、存储设计、会话栏和统计规范
 - `scripts/test/{service-domains,v2-member-approval}.test.mjs`
