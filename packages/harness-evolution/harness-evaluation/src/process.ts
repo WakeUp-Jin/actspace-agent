@@ -18,7 +18,7 @@ export async function abortable<T>(promise: Promise<T>, signal: EvaluationAbortS
 export async function runCommand(command: string, args: readonly string[], options: { env: NodeJS.ProcessEnv; signal?: EvaluationAbortSignal; logPath?: string; secrets?: readonly string[] }): Promise<{ code: number; stdout: string }> {
   if (options.signal?.aborted) throw abortError();
   return new Promise((resolve, reject) => {
-    const child = spawn(command, [...args], { env: options.env, detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(command, [...args], { env: options.env, windowsHide: true, detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"] });
     let stdout = "";
     let pending = "";
     let writes = Promise.resolve();
@@ -33,14 +33,14 @@ export async function runCommand(command: string, args: readonly string[], optio
         void writes.catch(() => undefined);
       }
     };
-    const collect = (data: Buffer) => {
-      const value = data.toString("utf8");
+    const collect = (value: string) => {
       stdout = (stdout + value).slice(-1_048_576);
       pending += value; flush();
       // 异常进程持续输出无换行内容时不无限占内存，也不把截断的凭据写进日志。
       if (pending.length > 1_048_576) pending = "[单行输出过长，已省略]\n";
     };
-    child.stdout.on("data", collect); child.stderr.on("data", collect);
+    child.stdout.setEncoding("utf8").on("data", collect);
+    child.stderr.setEncoding("utf8").on("data", collect);
     const kill = (signal: NodeJS.Signals) => {
       if (!child.pid) return;
       try { if (process.platform === "win32") child.kill(signal); else process.kill(-child.pid, signal); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ESRCH") child.kill(signal); }

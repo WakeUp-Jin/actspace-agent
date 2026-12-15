@@ -61,8 +61,23 @@ describe("回放准备", () => {
     const path = await root(); const source = join(path, "workspace"); await mkdir(source);
     execFileSync("git", ["init", "-q", source]);
     await writeFile(join(source, "tracked.txt"), "current contents"); await writeFile(join(source, "untracked.txt"), "private");
-    await symlink(join(path, "outside"), join(source, "link"));
-    execFileSync("git", ["-C", source, "add", "tracked.txt", "link"]);
+    const outside = join(path, "outside");
+    const link = join(source, "link");
+    if (process.platform === "win32") {
+      // Track the child before replacing its parent with a directory junction.
+      // Git for Windows would otherwise follow the junction during add.
+      await mkdir(link);
+      await writeFile(join(link, "entry"), "tracked");
+      execFileSync("git", ["-C", source, "add", "tracked.txt", "link/entry"]);
+      await rm(join(link, "entry"));
+      await mkdir(outside);
+      await writeFile(join(outside, "entry"), "outside");
+      await rm(link, { recursive: true });
+      await symlink(outside, link, "junction");
+    } else {
+      await symlink(outside, link);
+      execFileSync("git", ["-C", source, "add", "tracked.txt", "link"]);
+    }
     const target = join(path, "copy");
     expect(await copyReplayWorkspace(source, target)).toEqual({ bytes: 16, tracked: true });
     expect(await readdir(target)).toEqual(["tracked.txt"]);
@@ -87,7 +102,7 @@ describe("回放准备", () => {
     for (const dir of [data, join(home, ".agents/skills"), join(home, ".claude/skills/s"), join(path, "external")]) await mkdir(dir, { recursive: true });
     await writeFile(join(data, "AGENTS.md"), "data rule"); await writeFile(join(home, ".agents/AGENTS.md"), "home rule");
     await writeFile(join(home, ".claude/skills/s/SKILL.md"), "claude skill"); await writeFile(join(path, "external/SKILL.md"), "linked skill");
-    await symlink(join(path, "external"), join(home, ".agents/skills/linked"));
+    await symlink(join(path, "external"), join(home, ".agents/skills/linked"), "junction");
     const target = await snapshotReplayUserContext(data, join(path, "context"), undefined, home);
     expect(await readFile(join(target, "data/AGENTS.md"), "utf8")).toBe("data rule");
     expect(await readFile(join(target, "home/.agents/AGENTS.md"), "utf8")).toBe("home rule");

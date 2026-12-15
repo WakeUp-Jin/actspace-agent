@@ -1,6 +1,7 @@
-import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import "./node-commands.js";
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { prepareDockerEvaluation } from "../docker.js";
 
@@ -13,13 +14,12 @@ async function fixture() {
   roots.push(root);
   const bin = join(root, "bin");
   await mkdir(bin);
-  const command = join(bin, "docker");
+  const command = join(bin, "docker.cjs");
   await writeFile(
     command,
-    '#!/bin/sh\nif [ "$1" = info ]; then echo "$FIXTURE_ARCH"; else test "$FIXTURE_PLUGIN_FAIL" != "$1"; fi\n',
+    'if (process.argv[2] === "info") console.log(process.env.FIXTURE_ARCH); else if (process.env.FIXTURE_PLUGIN_FAIL === process.argv[2]) process.exit(1);',
   );
-  await chmod(command, 0o755);
-  return { root, env: { PATH: `${bin}:${process.env.PATH}`, HOME: root, FIXTURE_ARCH: "aarch64" } };
+  return { root, env: { FIXTURE_BIN: bin, HOME: root, FIXTURE_ARCH: "aarch64" } };
 }
 it("配置按 Docker 服务端 arm64 / x64 / 云端生成，无代理不创建目录", async () => {
   const f = await fixture();
@@ -69,7 +69,7 @@ it("临时配置保留认证、上下文和插件，注入代理并清理，原�
     cliPluginsExtraDirs: config.cliPluginsExtraDirs,
     proxies: { default: { noProxy: "local", httpProxy: options.containerProxy, httpsProxy: options.containerProxy } },
   });
-  expect(config.cliPluginsExtraDirs).toEqual(["/extra", join(source, "cli-plugins")]);
+  expect(config.cliPluginsExtraDirs).toEqual([resolve("/extra"), join(source, "cli-plugins")]);
   expect(await readFile(join(directory, "contexts/marker"), "utf8")).toBe("context");
   expect(JSON.parse(await readFile(join(source, "config.json"), "utf8"))).toEqual(original);
   await result.cleanup();
@@ -81,4 +81,5 @@ it("临时配置保留认证、上下文和插件，注入代理并清理，原�
     prepareDockerEvaluation({ ...options, env: { ...f.env, FIXTURE_PLUGIN_FAIL: "compose" } }),
   ).rejects.toThrow("compose");
   expect(await readdir(options.resultDir)).toEqual([]);
+  expect(await readFile(join(source, "contexts/marker"), "utf8")).toBe("context");
 });

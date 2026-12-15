@@ -1,4 +1,5 @@
-import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import "./node-commands.js";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -15,9 +16,9 @@ async function fixture(mode = "passed", timeoutMs?: number) {
   const root = await mkdtemp(join(tmpdir(), "evaluation-")); roots.push(root);
   const bin = join(root, "bin"); await mkdir(bin);
   await writeEvolutionSettings(root, { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS, evaluation: { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS.evaluation, trialsPerTask: 1 } });
-  await writeFile(join(bin, "docker"), '#!/bin/sh\necho 29.3.1\n');
-  await writeFile(join(bin, "python3"), `#!/bin/sh\necho 'Python ${mode === "old-python" ? "3.11.9" : "3.13.0"}'\n`);
-  const harbor = `#!${process.execPath}
+  await writeFile(join(bin, "docker.cjs"), 'console.log("29.3.1");');
+  await writeFile(join(bin, "python3.cjs"), `console.log('Python ${mode === "old-python" ? "3.11.9" : "3.13.0"}');`);
+  const harbor = `
 const fs = require('node:fs'); const path = require('node:path');
 if (process.argv.includes('--version')) { console.log('harbor 0.20.0'); process.exit(0); }
 const config = JSON.parse(fs.readFileSync(process.argv[process.argv.indexOf('-c') + 1], 'utf8'));
@@ -46,11 +47,10 @@ for (const agent of config.agents) for (let r = 0; r < config.n_attempts; r++) f
 }
 fs.writeFileSync(path.join(dir, 'result.json'), JSON.stringify({finished_at:'done',n_total_trials:count,stats:{n_completed_trials:count,n_errored_trials:0,n_pending_trials:0,n_running_trials:0,n_cancelled_trials:0}}));
 `;
-  await writeFile(join(bin, "harbor"), harbor);
-  for (const command of ["docker", "python3", "harbor"]) await chmod(join(bin, command), 0o755);
+  await writeFile(join(bin, "harbor.cjs"), harbor);
   const adapter = join(root, "actspace_agent.py"); await writeFile(adapter, "# fixture\n");
   const calls = join(root, "calls.jsonl");
-  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, FIXTURE_MODE: mode, FIXTURE_CALLS: calls };
+  const env = { ...process.env, FIXTURE_BIN: bin, FIXTURE_MODE: mode, FIXTURE_CALLS: calls };
   const service = createHarnessEvaluation({ dataRoot: root, env, resources: { archiveRoot: root, adapter }, modelConnection: { resolveDefaultModel: async () => model }, timeoutMs });
   return { root, env, service, calls: async () => (await readFile(calls, "utf8")).trim().split("\n").map(line => JSON.parse(line)) };
 }
@@ -225,7 +225,7 @@ it("云端或没有 Docker 明确跳过回放，不上传工作区", async () =>
   await writeEvolutionSettings(f.root, { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS, evaluation: { ...DEFAULT_HARNESS_EVOLUTION_SETTINGS.evaluation, place: "cloud" } });
   expect(await f.service.evaluate({ ...request, replay: ["s"] })).toMatchObject({ replay: { status: "skipped", reason: expect.stringContaining("云端") } });
   await writeEvolutionSettings(f.root, DEFAULT_HARNESS_EVOLUTION_SETTINGS);
-  await writeFile(join(f.root, "bin/docker"), "#!/bin/sh\nexit 1\n");
+  await writeFile(join(f.root, "bin/docker.cjs"), "process.exit(1);");
   expect(await f.service.evaluate({ ...request, replay: ["s"] })).toMatchObject({ replay: { status: "skipped", reason: expect.stringContaining("Docker") } });
   expect(f.lookup).not.toHaveBeenCalled();
 });
