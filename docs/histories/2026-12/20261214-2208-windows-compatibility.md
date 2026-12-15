@@ -26,6 +26,8 @@
 - 第二轮修复紧凑面板遮住导航、设置项滚出视口、插件提示遮挡入口、分隔条无法吸附和窄窗覆写分栏偏好。补齐输入法合成边界、Windows 快捷键录制和配对存储提示。
 - 解压 UI2 后通过 Computer Use 验证拖动、方向键、缩放、真实拼音选词、草稿隔离和重启。新增[可重复的布局检查](../../FRONTEND_VERIFICATION.md#可复现的桌面布局检查)，分开记录[实机与浏览器模拟结果](../../exec-runs/20261214-windows-v020/ui-acceptance.md)。
 
+- 第三轮修正 Bash 对隔离环境的错误承诺，普通请求在没有可用后端时明确提示沙箱外单次执行。修正前台取消返回非零退出的问题，补充真实 Git Bash 工具的审批、中文路径和退出码原生回归。见[第三轮结果](../../exec-runs/20261214-windows-v020/execution-summary.md#12-月-15-日第三轮命令和沙箱验收)。
+
 ### 🧠 Design Intent (Why)
 
 解释器由执行命令的机器决定。把系统特有操作收在 Host、插件与少量文件系统适配处，保留 Unix 的同步、进程和沙箱语义。跨平台单测验证规则，原生用例验证真实文件系统、子进程和 Electron 行为。
@@ -45,7 +47,7 @@ Windows 本地构建、类型检查、lint、包边界、契约矩阵、受影�
 
 ### 📁 Files Modified
 
-- `packages/shell/tool-pwsh/`、`packages/sandbox/sandbox-windows/`、`packages/sandbox/sandbox-appcontainer/`、`packages/core/runtime/`
+- `packages/shell/tool-shell/`、`packages/shell/tool-pwsh/`、`packages/sandbox/sandbox-windows/`、`packages/sandbox/sandbox-appcontainer/`、`packages/core/runtime/`
 - `packages/host/agent-host/`、`packages/browser/tool-browser/`、`packages/session/`、`packages/composition/cordis-adapter/`
 - `apps/desktop/`、`apps/cli/`、`apps/site/`、`apps/web/`
 - `scripts/test/platform.test.mjs`、`scripts/desktop-release.mjs`、`.github/workflows/ci.yml`、`.github/workflows/release.yml`

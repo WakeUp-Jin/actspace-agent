@@ -139,11 +139,14 @@ async function executeBash(
     const argv = [shell, "-lc", command];
     const beforeStart = options.background?.trackProcess
       ? (pid: number) => options.background!.trackProcess!(context.sessionId, log.id, pid) : undefined;
+    const request = noSandbox
+      ? { purpose: "tool" as const, isolation: "none" as const, argv, cwd: realCwd, env, scratchDir: scratchRoot }
+      : await sandboxedRequest(argv, realCwd, workspaceRoot, scratchRoot, env);
+    // Resolving the sandbox roots can outlive the turn that requested the command.
+    if (context.signal.aborted) return failed("TOOL_ABORTED", "Bash was cancelled before process creation.", true);
     const run = !options.sandbox
       ? directRun({ beforeStart, command: argv[0], args: argv.slice(1), cwd: realCwd, env })
-      : options.sandbox.run({ tool: "bash", beforeStart, ...(noSandbox
-        ? { purpose: "tool", isolation: "none", argv, cwd: realCwd, env, scratchDir: scratchRoot }
-        : await sandboxedRequest(argv, realCwd, workspaceRoot, scratchRoot, env)) });
+      : options.sandbox.run({ tool: "bash", beforeStart, ...request });
     const sandboxed = !noSandbox;
     const monitor = new OutputMonitor(subscription, options.subscriptionMatchTimeoutMs);
     const processHandle = new ProcessHandle(run, log.path, monitor.handleChunk);
@@ -161,7 +164,8 @@ async function executeBash(
         processHandle.wait.then(() => true),
         boundary.promise,
       ]);
-      if (completedInTime || processHandle.settled) { monitor.dispose(); return await foreground(command, realCwd, await processHandle.wait, processHandle.outputPath, context); }
+      // Cancellation can race the foreground deadline. Never register a dying command as a new task.
+      if (completedInTime || processHandle.settled || context.signal.aborted) { monitor.dispose(); return await foreground(command, realCwd, await processHandle.wait, processHandle.outputPath, context); }
       if (foregroundOnly) {
         processHandle.kill();
         await processHandle.wait;
@@ -480,6 +484,9 @@ async function foreground(command: string, cwd: string, status: ProcessStatus, o
       : failed("SANDBOX_PREPARE_FAILED", `The sandbox could not run this command, so it did not run (sandbox=${status.sandbox}):\n- ${status.notStarted.join("\n- ")}`, false);
   }
   if (status.outputError !== undefined) return failed("BASH_OUTPUT_FAILED", `Failed to persist Bash output: ${status.outputError}`, true);
+  if (context.signal.aborted && status.stopped) {
+    return { ...failed("TOOL_ABORTED", "Bash was cancelled during execution.", false), detail: [environmentDetail(status.isolation === "sandboxed")] };
+  }
   const summary = `Bash ${status.exitCode === 0 ? "completed" : "failed"} in ${status.durationMs}ms (exit ${status.exitCode ?? "signal"}, sandboxed=${status.isolation === "sandboxed"}, sandbox=${status.sandbox}).`;
   const detail = [environmentDetail(status.isolation === "sandboxed")];
   const image = status.exitCode === 0 && status.totalChars <= INLINE_OUTPUT_CHARS ? dataImage(status.output) : undefined;

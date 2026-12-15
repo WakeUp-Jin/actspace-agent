@@ -282,6 +282,80 @@ if (win) {
 }
 
 const bash = shellPath(process.platform, process.env);
+if (win && bash) {
+  test("native: packaged Git Bash tool asks once and reports its actual isolation", async t => {
+    const { cwd, home } = await fixture(t);
+    const workspaceRoot = join(cwd, "Bash 工作区");
+    const subdir = "中文 子目录";
+    const target = join(workspaceRoot, subdir, "验收.txt");
+    await mkdir(dirname(target), { recursive: true });
+    const load = name => import(pathToFileURL(runtime.resolve("@actspace/" + name)).href);
+    const { CordisContextClass } = await load("cordis-adapter");
+    const { ContextTextRegistry } = await load("context-texts");
+    const { createNodeSandboxHostPort, SANDBOX_HOST_PORT_ID } = await load("sandbox");
+    const { ToolRuntime, PROCESS_HOST_PORT_ID } = await load("tool-runtime");
+    const windowsSandboxPath = resolve(archive ? desktop : "dist", "sandbox-components/win32-x64/wxc-exec.exe");
+    const harness = join(dirname(runtime.resolve("@actspace/runtime")), "default-harness");
+    const ctx = new CordisContextClass();
+    const tools = new ToolRuntime();
+    ctx.provide("context.texts", new ContextTextRegistry());
+    ctx.provide("tools.runtime", tools);
+    ctx.provide("actspace.host.session", { dataRoot: home });
+    ctx.provide(PROCESS_HOST_PORT_ID, { workspaceRoot, tmpRoot: join(home, "tmp") });
+    ctx.provide(SANDBOX_HOST_PORT_ID, createNodeSandboxHostPort({ windowsSandboxPath, dataRoot: home }));
+    try {
+      for (const entry of ["sandbox", "sandbox-windows", "sandbox-appcontainer", "plugins/shell-tools/plugin"]) {
+        const { apply } = await import(pathToFileURL(join(harness, entry + ".js")).href);
+        await ctx.plugin({ apply: inner => apply(inner) });
+      }
+      const status = await ctx.get("sandbox").status("tool", "bash");
+      t.diagnostic("Git Bash backend: " + (status.backend?.id ?? status.reasons.join(" ")));
+      if (status.available) assert.equal(status.backend.id, "windows");
+      const requests = [], dispatches = [];
+      async function invoke(decision, command = "printf '中文校验' >> 验收.txt && cat 验收.txt") {
+        const callId = "call-" + (requests.length + 1);
+        const [result] = await tools.executeBatch([{
+          name: "bash", callId, sessionId: "qa", agentRunId: "run", turnId: "turn", stepId: "step",
+          arguments: { command, cwd: subdir, intent: "Git Bash 文件验证" },
+        }], {
+          workspaceRoot, permissionMode: "default", hostCapabilities: new Set(["process"]),
+          capabilitySet: { ids: ["process"], has: id => id === "process", get: () => ({}) },
+          journal: {
+            recordDispatch: async fact => dispatches.push(fact.callId), checkpointBeforeBody: async () => {},
+            commitResult: async () => {}, recordPermission: async () => {},
+          },
+          approvalBroker: { requestApproval: async req => {
+            requests.push(req);
+            return { requestId: req.requestId, kind: decision, decidedAt: new Date().toISOString(),
+              ...(decision === "deny" ? { code: "user-denied" } : {}) };
+          } },
+        });
+        return result;
+      }
+      assert.equal((await invoke("deny")).status, "denied");
+      assert.equal(existsSync(target), false);
+      assert.deepEqual(dispatches, []);
+      const result = await invoke("once");
+      assert.equal(result.status, "completed", result.summary);
+      assert.match(result.modelOutput[0].text, /中文校验/);
+      assert.equal(result.detail.find(item => item.label === "environment").value.sandboxed, status.available);
+      assert.equal((await invoke("deny")).status, "denied");
+      assert.equal(await readFile(target, "utf8"), "中文校验");
+      assert.deepEqual(dispatches, ["call-2"]);
+      const failure = await invoke("once", "exit 17");
+      assert.equal(failure.failure?.code, "BASH_EXIT_NONZERO");
+      assert.match(failure.summary, /exit 17/);
+      assert.equal(requests.length, 4);
+      for (const req of requests) {
+        assert.equal(req.resources[0].noSandbox, !status.available);
+        if (status.available) continue;
+        assert.deepEqual(req.supportedLifetimes, ["once"]);
+        assert.ok(req.reasons.some(reason => reason.message.includes("沙箱外")));
+      }
+    } finally { await ctx.fiber.dispose(); }
+  });
+}
+
 const shells = win ? [
   ["PowerShell 7", hasSeven ? selected.path : undefined],
   ["Windows PowerShell 5.1", inbox],

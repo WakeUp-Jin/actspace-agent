@@ -215,7 +215,7 @@ describe("shell-tools ports", () => {
       const started = Date.now();
       controller.abort();
       const result = await pending;
-      expect(result.status).toBe("failed");
+      expect(result).toMatchObject({ status: "failed", failure: { code: "TOOL_ABORTED" } });
       expect(Date.now() - started).toBeLessThan(2_000);
       expect(ports.hasRunningBackgroundTask("session")).toBe(false);
     } finally { controller.abort(); await ports.dispose(); }

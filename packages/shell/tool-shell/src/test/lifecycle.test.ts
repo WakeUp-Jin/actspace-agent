@@ -21,6 +21,12 @@ function sandboxWithStatus(available: boolean): SandboxService {
 }
 
 describe("shell-tools lifecycle", () => {
+  it("describes Bash isolation as conditional on the execution host", () => {
+    const description = TOOL_DEFINITIONS.find(item => item.localName === "bash")!.definition.description;
+    expect(description).toContain("Git Bash");
+    expect(description).toContain("outside the sandbox");
+    expect(description).not.toContain("the network is open");
+  });
   it("allows full-access Bash after hard guards while default mode still asks", async () => {
     const runtime = new ToolRuntime();
     const registrations = registerTools(runtime, {});
@@ -62,6 +68,7 @@ describe("shell-tools lifecycle", () => {
       const permissionContext = { workspaceRoot: root, hostCapabilities: ["process"] };
       expect(await policy.evaluate(args, resources, { ...permissionContext, mode: "default" })).toMatchObject({
         kind: "ask",
+        reason: expect.stringContaining("沙箱外"),
         reusable: false,
       });
       expect(await policy.evaluate(args, resources, { ...permissionContext, mode: "full-access" })).toMatchObject({

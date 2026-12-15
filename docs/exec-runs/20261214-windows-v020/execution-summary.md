@@ -4,9 +4,26 @@
 
 **Windows 10 已完成首轮真实桌面验收。** 通过 Computer Use 操作解压包，实测官方 DeepSeek 会话、文件、Space 和重启恢复。命令审批决定由程序模拟。以下区分各轮次、实际操作与未覆盖的功能。[总计划](../../exec-plans/active/20261214-windows-v020/README.md)和[执行过程](execution-process.md)覆盖本次夜间工作。只在 `codex/windows-compatibility-fix` 开发，基线为 `9a741a76`。尚无远端 PR 和三端 CI 结果。
 
+### 12 月 15 日第三轮命令和沙箱验收
+
+本机系统为 Windows 10 22H2 x64（19045）。**PowerShell 能在 AppContainer 离线运行。Git Bash 可用，但本机没有支持它的沙箱。** MXC 探测未满足 PSEC 条件，AppContainer 不接收 Bash 请求。不能用 PowerShell 的隔离结果推断 Bash 已隔离。
+
+| 范围 | 实测结论 |
+| --- | --- |
+| 随包 Git Bash 工具 | 使用真实 Harness 及模拟审批，拒绝时不派发，批准一次后在中文空格子目录追加并读回中文，再次拒绝未重复写入。退出 17 返回非零退出错误。进程资源为 `noSandbox: true`，实际运行记录为 `sandboxed: false`，只有一次性审批。 |
+| 常用开发操作 | 在临时目录中通过 Bash 工具依次验证当前路径、读中文文件、Git 版本、初始化空仓库、Git 状态、Node 22.24.0 与随包 Python 3.12.16 读取中文文件，7/7 通过。使用本机安装的 Git 2.37.2 和测试环境提供的 Node。 |
+| PowerShell 和 AppContainer | 7.7.1 和 5.1.19041.5848 都走 AppContainer。程序模拟审批 2/2 通过。拒绝时没有进程，批准一次成功回写，超出单文件上限时只返回 `SANDBOX_PREPARE_FAILED`，没有在沙箱外重试。 |
+| 进程生命周期 | Git Bash、PowerShell 7、5.1 各 6 项，覆盖成功、失败、前台超时、取消、后台停止和卸载。检查任务终态、进程清理和登记记录。PowerShell 还检查成功前原文件不变，失败、超时、取消和停止不回写。Bash 在本机直接操作临时测试工作区，没有副本回滚能力。 |
+| CLI 与 Computer Use | 本机模拟模型经随包 CLI 请求 Bash。工具说明、审批原因和资源标记均与本机能力一致。CLI 无审批端，返回 `APPROVAL_REQUIRED` 和退出码 4。打开桌面历史，展开回合及命令，看到 Denied、中文意图、命令、人工审批不可用原因。未通过桌面点击批准或执行命令。 |
+
+本轮最新本地包为 `ActSpace-0.2.0-rc.1-windows-x64-WIN10-SHELL2-TEST.zip`，SHA-256 为 `2aa949c9bc48d854191a4ed9e51abefb7bba6104b7e6f4ef8106501927f57b3d`。在 UI2 的基础上替换重建的 Bash 插件、默认 Harness 对应产物和源码副本，保留原包。未签名，仍缺两份正式发布所需的 Linux 评测 CLI。
+
+- 校验并解压后，严格模式下运行 [platform.test.mjs](../../../scripts/test/platform.test.mjs) 10/10 通过。五个 Shell 与沙箱包共 330 项通过、19 项跳过，其中 AppContainer 37/37。不同层级的检查有重叠，不合并计数。上表的开发命令和进程生命周期为本地追加验证。
+- 本轮仍未实机验收桌面待批卡上的批准与拒绝按钮、实时后台任务卡和 Windows 11 MXC 成功路径。AppContainer 的网络、Git 元数据、依赖目录及文件同步限制见[后端说明](../../../packages/sandbox/sandbox-appcontainer/README.md)。此前未覆盖的跨机与外部集成项仍待验收。
+
 ### 12 月 15 日第二轮界面验收
 
-最新本地测试包为 `WIN10-UI2-TEST`。[界面验收记录](ui-acceptance.md)列明判据、缩放复现路径、实机结果、自动化数据和未验范围。实机复测了侧栏拖动与键盘调宽、窄窗标签命中、设置末项和真实中文输入法。程序验证包括 110 组 Windows 布局、44 组其他平台模拟布局、3,764 项桌面测试和 9 项解压包原生测试。
+该轮本地测试包为 `WIN10-UI2-TEST`。[界面验收记录](ui-acceptance.md)列明判据、缩放复现路径、实机结果、自动化数据和未验范围。实机复测了侧栏拖动与键盘调宽、窄窗标签命中、设置末项和真实中文输入法。程序验证包括 110 组 Windows 布局、44 组其他平台模拟布局、3,764 项桌面测试和 9 项解压包原生测试。
 
 ### 12 月 14 日至 15 日 Windows 10 22H2 首轮桌面验收
 

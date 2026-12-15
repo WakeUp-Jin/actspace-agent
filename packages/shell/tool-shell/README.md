@@ -10,8 +10,10 @@
 
 ## 沙箱
 
-- `default`、`auto-review` 下每条 bash 进沙箱；`full-access` 下不进。是否进沙箱在批准时算出，记在进程资源的 `noSandbox` 上，执行端只认它。
-- 出沙箱：`sandbox_permissions: "require_escalated"` 加 `justification`（1–200 字），只给一个返回 `BASH_ESCALATION_INVALID`；成对时审批原因是 `justification`，每次单独批准，没有前缀授权。`full-access` 或沙箱不可用时成对的参数不起作用。
+- `default`、`auto-review` 按执行端的 `sandbox.status("tool", "bash")` 判定是否支持隔离。缺少兼容后端时，普通请求提示需单次批准才能在沙箱外运行，不提供前缀授权。`full-access` 不使用沙箱。审批时的隔离结果记在进程资源的 `noSandbox` 上，已选沙箱准备失败时直接返回错误。
+- Windows 的 `bash` 使用 Git Bash。AppContainer 目前只接收 PowerShell，无法用于 Git Bash。支持 MXC 的主机还须满足本次策略。见 [Windows Shell](../../../docs/design-docs/tool-system/agent-windows-shell.md)。
+- 前台执行中收到取消信号，等进程结束后报告 `TOOL_ABORTED`。正常非零退出报告 `BASH_EXIT_NONZERO`，仅前台模式超时报告 `BASH_TIMEOUT`。
+- 出沙箱：`sandbox_permissions: "require_escalated"` 加 `justification`（1–200 字），只给一个返回 `BASH_ESCALATION_INVALID`；成对时审批原因是 `justification`，每次单独批准，没有前缀授权。`full-access` 下成对参数不改变执行环境。
 - 被拦提示：`sandboxDenial` 判断沙箱内失败（退出码不是 0/2/126/127）且输出文件末尾 8KB 含 `operation not permitted` / `eperm`，命中时在前台结果的模型文字末尾、后台任务结束通知的摘要末尾加一行提示；用户看到的摘要不变。特征串来自 macOS nono 与 Seatbelt 的实测，见[沙箱设计](../../../docs/design-docs/execution-safety/agent-沙箱设计.md)第 9 节。
 
 详细契约见 [Tool 插件边界](../../../docs/design-docs/agent-plugin-runtime/agent-tool-plugin-boundaries.md)。
